@@ -34,11 +34,11 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W = 64, H = 128, N = W * H;
 constexpr int32_t TICK = 16667;  // 60 ticks a second
 constexpr int32_t Q = 4096;      // places are in 4096ths of a LED and turns in 2^20ths
-constexpr int32_t NB = 30;       // most pompoms
+constexpr int32_t NB = 28;       // most pompoms
 constexpr int32_t NE = 8;        // most eyes on one
 constexpr int32_t NP = 400;      // most pairs of them near enough to touch
-static const uint8_t MANY[5] = {5, 8, 12, 19, 30};
-static const int16_t MEAN[5] = {4250, 3400, 2720, 2160, 1720};  // how many, and their radius in 256ths of a LED
+static const uint8_t MANY[5] = {5, 8, 12, 19, 28};
+static const int16_t MEAN[5] = {4250, 3400, 2720, 2120, 1650};  // how many, and their radius in 256ths of a LED
 static const uint32_t DYES[10] = {0xff2e7a, 0xffc21a, 0x20c8f0, 0x7be028, 0x9a4cff, 0xff6a1a, 0xfff0e0, 0x18d0a0, 0xff3030, 0x3a66ff};
 static const uint8_t MATES[10] = {6, 5, 6, 1, 0, 6, 8, 1, 1, 2};  // the yarn wound in with each
 constexpr int32_t TS = 64, TC = 16;  // the wool is drawn once, 64 cells across and 16 to a pompom's radius
@@ -71,7 +71,7 @@ static uint8_t* WOOL[3];  // clipped, plain and long, each 4096 cells and then a
 static uint8_t* OWN;      // the last pompom to cover each LED whole, so those behind it are not drawn there
 static uint8_t* NEED;     // how long the wool must be to reach a cell, 255 for never
 static uint8_t* YARN;     // which tufts are of the other yarn: here and there, a belt, a half
-static uint32_t EYE[256];  // an eye from the black of the pupil to the white, blue where the white is in shade
+static uint32_t PEARL[33];  // the white of an eye, from the light round to the shade
 static int16_t SINE[1024];
 static uint32_t seed = 0, rs = 1;
 static int32_t acc = 0, k1 = 0, k3 = 0, k4 = 0, len = 999, solid[2], sag = 0, want = 2, have = 0, np = 0, card = 0, dealt = 0;
@@ -170,12 +170,11 @@ void setup() {
   }
   for (int32_t c = 0; c < 10; c++)
     for (int32_t k = 0; k < RUNG; k++) RAMP[c * RUNG + k] = k < 32 ? dim(DYES[c], (uint32_t)(k * 8 + 8)) : mix(DYES[c], 0xffffff, (uint32_t)((imin(k, 63) - 32) * 4));
-  for (int32_t i = 0; i < 256; i++) EYE[i] = i < 196 ? mix(0x060410, 0xb8c4e0, (uint32_t)(i * 256 / 196)) : mix(0xb8c4e0, 0xffffff, (uint32_t)((i - 196) * 256 / 59));
-  // the wool under the tufts is thick enough to show nothing through it
+  for (int32_t i = 0; i < 33; i++) PEARL[i] = mix(0xffffff, 0xb8c4e0, (uint32_t)(i * 8));
   for (int32_t y = 0, p = 0; y < TS; y++)
     for (int32_t x = 0; x < TS; x++, p++) {
-      const int32_t u = x * 2 - 63, v = y * 2 - 63, d = isqrt((u * u + v * v) * 64);
-      NEED[p] = (uint8_t)(d < 330 ? clip(((d - 244) * 28) >> 4, 0, 254) : 255);
+      const int32_t u = x * 2 - 63, v = y * 2 - 63;
+      NEED[p] = u * u + v * v < 760 ? 0 : 255;
     }
   wool(WOOL[0], 500, 0);
   wool(WOOL[1], 1520, 1);
@@ -211,7 +210,7 @@ static int32_t deal(uint8_t* cards, int32_t n, int32_t at) {
 // Where its eyes are glued and how big they are, in 256ths of its radius, in the three ways K3 goes between: one great
 // eye, a pair, a faceful.
 static void face(Pom& b) {
-  const int32_t sp = 82 + rnd(20), up = -18 - rnd(40), kind = rnd(9), few = want > 2, n = few ? 3 + rnd(2) : 5 + rnd(3), a0 = rnd(1024);
+  const int32_t sp = 82 + rnd(20), up = -18 - rnd(40), kind = rnd(9), few = want > 2, n = few ? 3 + (rnd(3) >> 1) : 5 + rnd(3), a0 = rnd(1024);
   for (int32_t i = 0; i < NE; i++) {
     Eye& e = b.e[i];
     memset(&e, 0, sizeof(Eye));
@@ -540,23 +539,23 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-// The wool as long as K4 has it: how much of a cell it covers, how light it is and which yarn, in 6, 7 and 3 bits.
+// The wool as long as K4 has it: how much of a cell it covers, how light it is and which yarn, in 7, 6 and 3 bits.
 static void trim() {
   const int32_t j = k4 < 0 ? 0 : 1, f = k4 < 0 ? k4 + 256 : k4, reach = ((k4 + 256) >> 1) + 36;
   const uint8_t *S = WOOL[j], *L = WOOL[j + 1];
   for (int32_t p = 0; p < 5120; p++)
-    CUT[p] = (uint16_t)(((NEED[p] > 250 ? 0 : clip((reach - NEED[p]) * 2, 0, 63)) << 10) | (((S[p] + (((L[p] - S[p]) * f) >> 8)) >> 1) << 3) | YARN[p]);
+    CUT[p] = (uint16_t)(((NEED[p] > 250 ? 0 : clip((reach - NEED[p]) * 2, 0, 64)) << 9) | (((S[p] + (((L[p] - S[p]) * f) >> 8)) >> 2) << 3) | YARN[p]);
   len = k4;
   // how far out from the middle nothing shows through it, in 256ths of a radius
   int32_t in = 1 << 24, on = 1 << 24;
   for (int32_t y = 0, p = 0; y < 64; y++)
     for (int32_t x = 0; x < 64; x++, p++)
-      if (CUT[p] < 63 << 10) in = imin(in, (x * 2 - 63) * (x * 2 - 63) + (y * 2 - 63) * (y * 2 - 63));
+      if (CUT[p] < 64 << 9) in = imin(in, (x * 2 - 63) * (x * 2 - 63) + (y * 2 - 63) * (y * 2 - 63));
   for (int32_t y = 0, p = 4096; y < 32; y++)
     for (int32_t x = 0; x < 32; x++, p++)
-      if (CUT[p] < 63 << 10) on = imin(on, (x * 2 - 31) * (x * 2 - 31) + (y * 2 - 31) * (y * 2 - 31));
-  solid[0] = isqrt(in * 64) - 15;
-  solid[1] = isqrt(on * 256) - 26;
+      if (CUT[p] < 64 << 9) on = imin(on, (x * 2 - 31) * (x * 2 - 31) + (y * 2 - 31) * (y * 2 - 31));
+  solid[0] = isqrt(in * 64) - 24;
+  solid[1] = isqrt(on * 256) - 40;
   sag = clip(((solid[0] - 100) * 14) >> 4, 0, 275);
 }
 // how far the wool of each hangs, and what each hides of those behind it
@@ -579,16 +578,18 @@ static void hide() {
 template <int32_t small>
 static void ball(const Pom& b, int32_t me) {
   const int32_t r = b.r, X = b.x >> 4, Y = b.y >> 4, ir = 1048576 / r, c = cs(b.a >> 10), z = sn(b.a >> 10), lng = (k4 + 256) >> 1;
-  constexpr int32_t ts = 6 - small, m = (64 >> small) - 1, tc = TC >> small;
-  const int32_t yarn = b.yarn;
+  constexpr uint32_t m = (64 >> small) - 1;
+  constexpr int32_t tc = TC >> small;
+  const uint32_t yarn = (uint32_t)b.yarn;
   const uint16_t* const T = CUT + (small << 12);
   const uint32_t* const g[2] = {RAMP + b.c * RUNG, RAMP + b.d * RUNG};
   // which way the wool hangs, as the pompom sees it, and how far down that puts it all
-  const int32_t hu = (((b.sx * c + b.sy * z) >> 14) * tc) >> 2, hv = (((b.sy * c - b.sx * z) >> 14) * tc) >> 2;
-  const int32_t CX = X + ((b.sx * r) >> 10), CY = Y + ((b.sy * r) >> 10), reach = 292 + ((lng * 130) >> 8), R = (r * reach) >> 8, far = reach * reach;
+  const uint32_t hang = ((uint32_t)((((b.sy * c - b.sx * z) >> 14) * tc) >> 8) << 16) + (uint32_t)((((b.sx * c + b.sy * z) >> 14) * tc) >> 8);
+  const int32_t CX = X + ((b.sx * r) >> 10), CY = Y + ((b.sy * r) >> 10), reach = 298 + ((lng * 110) >> 8), R = (r * reach) >> 8, far = reach * reach;
   const int32_t R1 = b.mr;
-  // from one LED to the next in 65536ths of a cell
-  const int32_t k = (tc << 18) / r, kc = (k * c) >> 8, kz = (k * z) >> 8, dv = ir * 256;
+  // from one LED to the next in 1024ths of a cell, down in the high half of the word and across in the low
+  const int32_t k = (tc << 18) / r, kc = (k * c) >> 14, kz = (k * z) >> 14, dv = ir * 256;
+  const uint32_t on = ((uint32_t)kc << 16) + (uint32_t)kz;
   for (int32_t x = imax((CX - R) >> 8, 0), xe = imin((CX + R) >> 8, W - 1); x <= xe; x++) {
     const int32_t dx = x * 256 + 128 - X, u = (dx * ir) >> 12, u2 = ((x * 256 + 128 - CX) * ir) >> 12;
     if (u2 * u2 >= far) continue;
@@ -600,7 +601,8 @@ static void ball(const Pom& b, int32_t me) {
     while (y0 <= y1 && own[y1] > me) y1--;
     if (y0 > y1) continue;
     const int32_t dy = y0 * 256 + 128 - Y;
-    int32_t v = dy * ir, tu = ((dx * kc) >> 8) + ((dy * kz) >> 8) + ((8192 >> small) << 8), tv = ((dy * kc) >> 8) - ((dx * kz) >> 8) + ((8192 >> small) << 8);
+    int32_t v = dy * ir;
+    uint32_t t = ((uint32_t)(((dy * kc - dx * kz) >> 8) + (32768 >> small)) << 16) + (uint32_t)(((dx * kc + dy * kz) >> 8) + (32768 >> small));
     uint32_t *p = BUF + x * H + y0, *const pe = BUF + x * H + y1 + 1, *in = pe, *out = pe;  // nothing shows through between in and out
     const int32_t mx = x * 256 + 128 - b.mx;
     if (iabs(mx) < R1) {
@@ -609,16 +611,14 @@ static void ball(const Pom& b, int32_t me) {
       out = BUF + x * H + clip((b.my + w + 128) >> 8, y0, y1 + 1);
     }
     for (;;) {
-      for (uint32_t* const e1 = p < in ? in : pe; p < e1; p++, v += dv, tu += kz, tv += kc) {
-        const int32_t l = col[v >> 16], h = (l >> 9) & 511, t = T[((((tv - h * hv) >> 16) & m) << ts) + (((tu - h * hu) >> 16) & m)], a = t >> 10;
-        const uint32_t q = g[(t & yarn) != 0][(((t >> 3) & 127) * (l & 511)) >> 9];
-        const int32_t k = (a + (a == 63)) * 4;
-        *p = over(*p, q, (uint32_t)k, (uint32_t)(((256 - k) * (256 - (l >> 18))) >> 8));  // what stands behind is in its shade
+      for (uint32_t* const e1 = p < in ? in : pe; p < e1; p++, v += dv, t += on) {
+        const uint32_t l = (uint32_t)col[v >> 16], w = t - ((l >> 9) & 511) * hang, c = T[((w >> (20 + small)) & (m * (m + 1))) | ((w >> 10) & m)], a = (c >> 9) * 4;
+        *p = over(*p, g[(c & yarn) != 0][(((c >> 3) & 63) * (l & 511)) >> 8], a, ((256 - a) * (256 - (l >> 18))) >> 8);  // what stands behind is in its shade
       }
       if (p >= pe) break;
-      for (; p < out; p++, v += dv, tu += kz, tv += kc) {
-        const int32_t l = col[v >> 16], h = (l >> 9) & 511, t = T[((((tv - h * hv) >> 16) & m) << ts) + (((tu - h * hu) >> 16) & m)];
-        *p = g[(t & yarn) != 0][(((t >> 3) & 127) * (l & 511)) >> 9];
+      for (; p < out; p++, v += dv, t += on) {
+        const uint32_t l = (uint32_t)col[v >> 16], w = t - ((l >> 9) & 511) * hang, c = T[((w >> (20 + small)) & (m * (m + 1))) | ((w >> 10) & m)];
+        *p = g[(c & yarn) != 0][(((c >> 3) & 63) * (l & 511)) >> 8];
       }
       in = p;
       if (p >= pe) break;
@@ -628,29 +628,33 @@ static void ball(const Pom& b, int32_t me) {
 // how much of a LED a disc covers, from the square of the way to its middle
 static inline int32_t cover(int32_t rr, int32_t inv, int32_t d2) { return clip((((rr - d2) * inv) >> 20) + 128, 0, 256); }
 static inline int32_t sq(int32_t v) { return v * v; }
+static void dot(int32_t X, int32_t Y, int32_t r, uint32_t c, int32_t me) {
+  const int32_t ir = 524288 / r, rr = r * r, out = sq(r + 128);
+  for (int32_t x = imax((X - r) >> 8, 0), xe = imin((X + r) >> 8, W - 1); x <= xe; x++) {
+    const int32_t dx = x * 256 + 128 - X, xx = dx * dx, e = isqrt(out - xx);
+    for (int32_t p = x * H + imax((Y - e + 127) >> 8, 0), pe = x * H + imin((Y + e - 128) >> 8, H - 1), dy = (p & 127) * 256 + 128 - Y; p <= pe; p++, dy += 256)
+      if (OWN[p] <= me) BUF[p] = mix(BUF[p], c, (uint32_t)cover(rr, ir, xx + dy * dy));
+  }
+}
 static void eye(const Pom& b, const Eye& e, int32_t me) {
   const int32_t r = (e.er * b.r) >> 8;
   if (r < 200) return;
-  const int32_t X = e.X >> 4, Y = e.Y >> 4, rp = (r * 143) >> 8, px = X + (e.qx >> 4), py = Y + (e.qy >> 4), rh = imax(r >> 2, 130), hx = X - ((r * 90) >> 8), hy = Y - ((r * 100) >> 8);
-  const int32_t deep = clip((r - 500) >> 1, 0, 140), rs2 = deep ? r + 90 : r, fx = deep ? 40 : 0, fy = deep ? 130 : 0;
-  const int32_t ir = 524288 / r, ip = 524288 / rp, ih = 524288 / rh, is = 524288 / rs2, slope = 1363000 / r;
-  const int32_t rr = r * r, out = sq(r + 128), pp = rp * rp, po = sq(rp + 128), hh = rh * rh, ho = sq(rh + 128), ss = rs2 * rs2, so = sq(rs2 + 128);
+  const int32_t X = e.X >> 4, Y = e.Y >> 4, deep = clip((r - 700) >> 1, 0, 140), rs2 = deep ? r + 90 : r, fx = deep ? 40 : 0, fy = deep ? 130 : 0;  // its shadow, but none from a tiny one
+  const int32_t ir = 524288 / r, is = 524288 / rs2, slope = 737280 / r, rr = r * r, out = sq(r + 128), ss = rs2 * rs2, so = sq(rs2 + 128);
   for (int32_t x = imax((X - r) >> 8, 0), xe = imin((X + rs2 + fx) >> 8, W - 1); x <= xe; x++) {
-    const int32_t cx = x * 256 + 128, dx = cx - X, xx = dx * dx, sx = sq(dx - fx), wx = sq(cx - px), ux = sq(cx - hx);
+    const int32_t dx = x * 256 + 128 - X, xx = dx * dx, sx = sq(dx - fx);
     const uint8_t* const own = OWN + x * H;
     int32_t y = imax((Y - isqrt(out - xx) + 127) >> 8, 0), ye = imin((Y + fy - 128 + isqrt(so - sx)) >> 8, H - 1);
     while (y <= ye && own[y] > me) y++;
     while (y <= ye && own[ye] > me) ye--;
     for (uint32_t* p = BUF + x * H + y; y <= ye; y++, p++) {
-      const int32_t cy = y * 256 + 128, dy = cy - Y;
-      const int32_t shade = (cover(ss, is, sx + sq(dy - fy)) * deep) >> 8, w = cover(rr, ir, xx + dy * dy);
-      // the white, darker round from the light, the pupil on it and the light caught in the dome over both
-      int32_t l = 255 - clip(((dx + dy * 2 + r) * slope) >> 16, 0, 59);
-      l = (l * (256 - cover(pp, ip, imin(wx + sq(cy - py), po)))) >> 8;
-      l += ((255 - l) * cover(hh, ih, imin(ux + sq(cy - hy), ho))) >> 8;
-      *p = over(*p, EYE[l], (uint32_t)w, (uint32_t)(((256 - w) * (256 - shade)) >> 8));
+      const int32_t dy = y * 256 + 128 - Y, w = cover(rr, ir, xx + dy * dy);
+      *p = over(*p, PEARL[clip(((dx + dy * 2 + r) * slope) >> 21, 0, 32)], (uint32_t)w, (uint32_t)(((256 - w) * (256 - ((cover(ss, is, sx + sq(dy - fy)) * deep) >> 8))) >> 8));
     }
   }
+  // the pupil, and the light caught in the dome over it
+  dot(X + (e.qx >> 4), Y + (e.qy >> 4), (r * 143) >> 8, 0x060410, me);
+  dot(X - ((r * 90) >> 8), Y - ((r * 100) >> 8), imax(r >> 2, 130), 0xffffff, me);
 }
 
 void draw() {
