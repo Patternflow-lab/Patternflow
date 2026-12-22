@@ -22,7 +22,7 @@ const TICK = 16667; // 60 ticks a second
 const NB = 132; // most sticks
 const LEN = [10240, 8192, 6400, 4864, 3840]; // how long, 256ths of a LED
 const WID = [1860, 1536, 1230, 980, 790]; // and how wide
-const NUM = [21, 33, 52, 82, 120];
+const NUM = [23, 34, 52, 82, 120];
 const G = 296; // falls this much faster each tick, 4096ths of a LED
 const CAM = 160; // the eye is this many LEDs up
 const tdiv = (a, b) => Math.trunc(a / b);
@@ -67,9 +67,9 @@ function newState() {
   return {
     rs: 1, acc: 0, k1: 0, k2: 0, k3: 0, k4: 0, init: false, t: 0, st, count: 0, n: 0,
     L: 0, wd: 0, th: 0, d: 1, gL: 0, gT: 0,
-    Q: new Uint8Array(256), T: new Int32Array(256), head: 0, tail: 0, hx: 0, hy: 0, ha: 0, next: 0, want: 0, tx: 0, ty: 0,
+    Q: new Uint8Array(256), T: new Int32Array(256), R: new Uint8Array(256), head: 0, tail: 0, hx: 0, hy: 0, ha: 0, ax: 0, nth: 0, sway: 0, wave1: 0, phase: 0, next: 0, want: 0,
     pile: new Uint8Array(NB), np: 0, air: new Uint8Array(NB), na: 0,
-    run: 0, speed: 0, wave: 0, held: 0, rise: 0, buf: new Uint32Array(N),
+    run: 0, some: 256, slip: 0, speed: 0, wave: 0, held: 0, rise: 0, buf: new Uint32Array(N),
   };
 }
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -83,69 +83,81 @@ function rnd(s, m) {
 }
 const step = (T, k) => T[k >> 8] + (((T[Math.min((k >> 8) + 1, 4)] - T[k >> 8]) * (k & 255)) >> 8);
 
-// the ribbon laid again from its head back, for the length and the splay the sticks have now
+// the ribbons laid again from the loose end on, for the length and the splay the sticks have now
 function relay(s) {
-  const { st, Q, T } = s;
+  const { st, Q, T, R } = s;
   s.d = Math.max((((s.L * 73) >> 8) * cs(s.th)) >> 14, 128);
-  let x = s.hx, y = s.hy;
-  for (let i = s.head - 1; i >= s.tail; i--) {
+  for (let i = s.tail; i < s.head; i++) {
     const q = st[Q[i & 255]], pa = T[i & 255];
-    q.x1 = x;
-    q.y1 = y;
+    if (i > s.tail && R[i & 255]) {
+      q.x1 = s.hx + ((s.d * cs(pa)) >> 14);
+      q.y1 = s.hy + ((s.d * sn(pa)) >> 14);
+    }
+    s.hx = q.x1;
+    s.hy = q.y1;
     q.a1 = (pa + (i & 1 ? s.th : -s.th)) & 65535;
     if (q.m === WOVE) {
-      q.x = x * 16;
-      q.y = y * 16;
+      q.x = q.x1 * 16;
+      q.y = q.y1 * 16;
       q.a = q.a1;
     }
-    x -= (s.d * cs(pa)) >> 14;
-    y -= (s.d * sn(pa)) >> 14;
   }
 }
-// somewhere to go: of a few places on the table, the one with most room round it
-function aim(s) {
-  let best = -1;
+// A ribbon comes in over one edge of the table and goes out over another, swaying as it goes. Of a few ways across,
+// this takes the one with most room round it.
+function begin(s) {
+  let best = -1, dx = 0, dy = 0;
   for (let i = 0; i < 7; i++) {
-    const x = (6 + rnd(s, W - 12)) << 4, y = (8 + rnd(s, H - 16)) << 4;
-    let near = iabs(x - (s.hx >> 4)) + iabs(y - (s.hy >> 4));
-    if (near > 1100) near = 1100;
-    for (let j = s.tail; j < s.head; j += 3) {
-      const q = s.st[s.Q[j & 255]], e = iabs(x - (q.x1 >> 4)) + iabs(y - (q.y1 >> 4));
-      if (e < near) near = e;
+    const kind = rnd(s, 8), x = 10 + rnd(s, W - 20), y = 12 + rnd(s, H - 24);
+    let x0 = x, y0 = -3, x1 = 10 + rnd(s, W - 20), y1 = H + 3;
+    if (kind > 3) {
+      x0 = -3;
+      y0 = y;
+      x1 = W + 3;
+      y1 = y + (y < H >> 1 ? 44 + rnd(s, 20) : -44 - rnd(s, 20));
+      if (kind > 6) {
+        x1 = x;
+        y1 = y < H >> 1 ? H + 3 : -3;
+      }
+    }
+    if (rnd(s, 2)) {
+      let e = x0;
+      x0 = x1;
+      x1 = e;
+      e = y0;
+      y0 = y1;
+      y1 = e;
+    }
+    let near = 0;
+    for (let k = 1; k < 4; k++) {
+      const X = (x0 * (4 - k) + x1 * k) << 6, Y = (y0 * (4 - k) + y1 * k) << 6;
+      let e = 12000;
+      for (let j = s.tail; j < s.head; j += 2) {
+        const q = s.st[s.Q[j & 255]];
+        e = Math.min(e, iabs(X - q.x1) + iabs(Y - q.y1));
+      }
+      near += e;
     }
     if (near > best) {
       best = near;
-      s.tx = x;
-      s.ty = y;
+      s.hx = x0 << 8;
+      s.hy = y0 << 8;
+      dx = x1 - x0;
+      dy = y1 - y0;
     }
   }
-}
-// the way the next stick is to point: towards where it is going, clear of the edge and of the ribbon itself
-function steer(s) {
-  if (iabs(s.tx - (s.hx >> 4)) + iabs(s.ty - (s.hy >> 4)) < 260) aim(s);
-  const wide = ((s.L * sn(s.th)) >> 14) >> 4, r = wide + 24, rr = r * r, reach = s.d >> 4;
-  let best = 0x7fffffff, turn = 0;
-  for (let k = -4; k <= 4; k++) {
-    const t = k * 880;
-    let c = iabs(k) * 12, x = s.hx >> 4, y = s.hy >> 4;
-    for (let j = 1; j <= 6; j++) {
-      const a = s.ha + t * Math.min(j, 4);
-      x += (reach * cs(a)) >> 13;
-      y += (reach * sn(a)) >> 13;
-      const out = Math.max(90 - x, 0) + Math.max(x - W * 16 + 90, 0) + Math.max(100 - y, 0) + Math.max(y - H * 16 + 100, 0);
-      c += tdiv(out * 3, j + 1);
-      for (let i = s.tail; i < s.head - 7; i += 2) {
-        const q = s.st[s.Q[i & 255]], dx = (q.x1 >> 4) - x, dy = (q.y1 >> 4) - y, e = dx * dx + dy * dy;
-        if (e < rr) c += tdiv((rr - e) >> 2, r * (j + 1));
-      }
-    }
-    c += (iabs(s.tx - x) + iabs(s.ty - y)) >> 2;
-    if (c < best) {
-      best = c;
-      turn = t;
+  best = -1;
+  for (let a = 0; a < 65536; a += 512) {
+    const e = (dx * cs(a) + dy * sn(a)) >> 10;
+    if (e > best) {
+      best = e;
+      s.ax = a;
     }
   }
-  return turn;
+  s.nth = 0;
+  s.sway = (3000 + rnd(s, 7000)) * (rnd(s, 2) ? 1 : -1);
+  s.wave1 = 1000 + rnd(s, 560); // how long a sway is, 256ths of a stick
+  s.phase = 0;
 }
 // a stick let go
 function free(s, q, pa) {
@@ -219,9 +231,14 @@ function tick(s) {
     drop(s, bi);
     s.want = (q.hue + 1) & 255;
     s.next = tdiv(92160, s.n);
-    s.ha += steer(s);
-    s.hx += (s.d * cs(s.ha)) >> 14;
-    s.hy += (s.d * sn(s.ha)) >> 14;
+    const edge = s.L >> 2;
+    if (s.nth > 5 && (s.hx < -edge || s.hx > W * 256 + edge || s.hy < -edge || s.hy > H * 256 + edge)) begin(s);
+    s.ha = s.ax + ((s.sway * cs(s.phase)) >> 14);
+    s.phase += tdiv(s.d * 65536, (s.L * s.wave1) >> 8);
+    if (s.nth) {
+      s.hx += (s.d * cs(s.ha)) >> 14;
+      s.hy += (s.d * sn(s.ha)) >> 14;
+    }
     q.m = HAND;
     q.k = 0;
     q.x0 = q.x >> 4;
@@ -229,6 +246,7 @@ function tick(s) {
     q.a0 = q.a & 65535;
     Q[s.head & 255] = id;
     T[s.head & 255] = s.ha & 65535;
+    s.R[s.head & 255] = Math.min(s.nth++, 9);
     q.x1 = s.hx;
     q.y1 = s.hy;
     q.a1 = (s.ha + (s.head & 1 ? s.th : -s.th)) & 65535;
@@ -238,10 +256,10 @@ function tick(s) {
   let ready = 0;
   while (s.tail + ready < s.head && st[Q[(s.tail + ready) & 255]].m === WOVE) ready++;
   const f0 = (s.k1 + 256) >> 1, f = f0 + ((f0 * (256 - f0)) >> 9);
-  const hi = 6 + (((s.n - 12) * f) >> 8), lo = (hi * ((256 - f) * (256 - f) >> 8)) >> 8;
+  const hi = 6 + ((((s.n - 10) * f) >> 8) * s.some >> 8), lo = s.slip ? 0 : (hi * ((256 - f) * (256 - f) >> 8)) >> 8;
   if (!s.run) {
     if (ready >= hi) {
-      if (++s.held > 6 + ((f * f) >> 10)) s.run = 1;
+      if (++s.held > 4 + ((f * f) >> 9)) s.run = 1;
     } else s.held = 0;
   }
   if (s.run) {
@@ -252,6 +270,8 @@ function tick(s) {
       s.wave -= 256;
       if (ready <= lo || !ready) {
         s.run = 0;
+        s.some = 200 + rnd(s, 57);
+        s.slip = rnd(s, 7) ? 0 : 1; // and sometimes nobody catches it
         s.held = 0;
         s.wave = 0;
         break;
@@ -265,10 +285,12 @@ function tick(s) {
     s.rise -= s.rise >> 3;
     if (s.rise < 8) s.rise = 0;
   }
-  // the end rears up before it goes
+  // the end shivers when it is about to go, and rears up as it goes
+  const shiver = s.run ? 0 : Math.min(s.held * 12, 500);
   for (let i = 0; i < 7 && i < ready; i++) {
     const q = st[Q[(s.tail + i) & 255]], z = 7 - i;
     q.h = z * z * s.rise * 5;
+    q.a = (q.a1 + ((sn(s.t * 11000 + i * 14000) * ((shiver * z) >> 3)) >> 14)) & 65535;
   }
   if (ready > 7) st[Q[(s.tail + 7) & 255]].h = 0;
   for (let i = 0; i < NB; i++) {
@@ -298,8 +320,11 @@ function tick(s) {
       q.y += q.vy;
       q.a = (q.a + q.va) & 65535;
       q.p = (q.p + q.vp) & 65535;
-      if ((q.x < 8192 && q.vx < 0) || (q.x > (W - 2) << 12 && q.vx > 0)) q.vx = -q.vx >> 1;
-      if ((q.y < 8192 && q.vy < 0) || (q.y > (H - 2) << 12 && q.vy > 0)) q.vy = -q.vy >> 1;
+      // the table has a rim
+      if (q.x < 12288) q.vx = Math.max(iabs(q.vx) >> 1, 700);
+      if (q.x > (W - 3) << 12) q.vx = -Math.max(iabs(q.vx) >> 1, 700);
+      if (q.y < 12288) q.vy = Math.max(iabs(q.vy) >> 1, 700);
+      if (q.y > (H - 3) << 12) q.vy = -Math.max(iabs(q.vy) >> 1, 700);
       if (q.h <= 0 && q.vh < 0) {
         q.h = 0;
         if (q.hits || q.vh > -1200) {
@@ -341,11 +366,8 @@ export function update(dt, input, params) {
     s.rs = rnd32() >>> 0 || 1;
     s.L = step(LEN, s.k2);
     s.th = 4400 + (((s.k3 + 256) * 7300) >> 9);
-    s.hx = (20 + rnd(s, 24)) << 8;
-    s.hy = 110 << 8;
-    s.ha = 49152;
     relay(s);
-    aim(s);
+    begin(s);
     for (let i = 0; i < 420; i++) tick(s);
     s.init = true;
   }
@@ -362,7 +384,7 @@ const U = { x: 0, y: 0, c: 0, s: 0, hl: 0, on: false, bend: 0 };
 function bar(buf, X, Y, a, hl, r, paint, lum, ox, oy, dark, up) {
   const c = cs(a) >> 2, si = sn(a) >> 2; // Q12
   const su = (ox * c + oy * si) >> 12, sv = (oy * c - ox * si) >> 12;
-  const ir = tdiv(32768, r), rr = r * r, R = r + 128;
+  const ir = tdiv(32768, r), iw = tdiv(65536, r), rr = r * r, R = r + 128;
   const u0 = -hl - R + Math.min(su, 0), u1 = hl + R + Math.max(su, 0), v0 = -R + Math.min(sv, 0), v1 = R + Math.max(sv, 0);
   const ey = ((iabs(si) * hl) >> 12) + R;
   const y0 = Math.max((Y - ey + Math.min(oy, 0)) >> 8, 0), y1 = Math.min((Y + ey + Math.max(oy, 0)) >> 8, H - 1);
@@ -423,10 +445,10 @@ function bar(buf, X, Y, a, hl, r, paint, lum, ox, oy, dark, up) {
       let b = buf[p];
       if (sh && k < 256) b = dim(b, 256 - ((sh * dark) >> 8));
       if (k) {
-        const w = tdiv(vv * 256, r); // across it, -256 to 256
+        const w = (vv * iw) >> 8; // across it, -256 to 256
         l += (edge * w * iabs(w)) >> 19;
         if (up) l += (SIN[((uu * up.bend) >> 12) & 1023] * 26) >> 14;
-        const q = l > 256 ? lift(paint, (l - 256) * 2 >> 1) : dim(paint, Math.max(l, 40));
+        const q = l > 256 ? lift(paint, l - 256) : dim(paint, Math.max(l, 40));
         b = k === 256 ? q : mix(b, q, k);
       }
       buf[p] = b;
@@ -450,7 +472,7 @@ export function draw(display, params) {
   for (let i = s.tail; i < s.head; i++) {
     const q = st[Q[i & 255]];
     if (q.m !== WOVE) break;
-    const o = i - 3 >= s.tail ? st[Q[(i - 3) & 255]] : null;
+    const o = i - 3 >= s.tail && s.R[i & 255] > 2 ? st[Q[(i - 3) & 255]] : null;
     U.bend = -bend;
     U.on = o !== null;
     if (o) {
@@ -475,11 +497,9 @@ export function draw(display, params) {
   }
   for (let pass = 0; pass < 2; pass++)
     for (let i = 0; i < na; i++) {
-      const q = st[air[i]], z = q.h >> 12, co = iabs(cs(q.p));
-      if (z > 135) continue;
+      const q = st[air[i]], z = Math.min(q.h >> 12, 118), co = iabs(cs(q.p));
       if (!pass) {
-        const l = Math.max((hl * co) >> 14, 0);
-        shade(buf, (q.x >> 4) + 220 + z * 90, (q.y >> 4) + 280 + z * 110, q.a, l, r, clip(130 - z, 40, 130));
+        shade(buf, (q.x >> 4) + 220 + z * 90, (q.y >> 4) + 280 + z * 110, q.a, (hl * co) >> 14, r, clip(130 - z, 40, 130));
         continue;
       }
       const sc = tdiv(CAM * 4096, CAM - z);
