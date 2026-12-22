@@ -101,6 +101,7 @@ static bool tablesBuilt = false;
 struct Fruit {
   int32_t k, x, y, r, q;               // its kind, its middle and half its width, LEDs Q8, and how big for its kind
   int32_t th, to, pr, sp, go, sg;      // 0 cut across to 65536 cut along, where it rolls to, how far on it is
+  int32_t lx, ly;                      // where it was the frame before
   int32_t op;                          // how far its slices have slid apart
   int32_t be, ga, fa, wb, wg, wf, ph;  // which way its axis lies, how far it has spun, where its fan points
 };
@@ -108,7 +109,7 @@ static Fruit F[MF];
 struct Slice {
   const uint8_t *S, *D;
   const uint16_t *Z, *R;
-  int32_t s, g;
+  int32_t s, g, at;
   int32_t ex, ey, hx, hy, m, iv;  // the ellipse it is looked for in, LEDs Q8, how it leans, Q14
   int32_t x, y, ax, ay, bx, by, b0, cx, cy, c0;
   uint32_t P[32];  // its colours at half their light, lit and in shade, the top bit set, and none
@@ -579,11 +580,14 @@ static bool frame(Slice& o, int32_t r, int32_t w, int32_t ca, int32_t sa, int32_
 }
 
 // the slices there are to draw, the uppermost first, and how each one lies in its fruit
-static int32_t slices() {
+static int32_t slices(int32_t half) {
   const int32_t fan = (k3 + 256) >> 1;  // 0..256
   int32_t no = 0;
   for (int32_t j = 0; j < MF; j++) {
-    const Fruit& b = F[j];
+    Fruit& b = F[j];
+    const int32_t at = iabs(b.x - b.lx) + iabs(b.y - b.ly) < 110 ? half : 128;
+    b.lx = b.x;
+    b.ly = b.y;
     if (b.r < 128) continue;
     const Kind& K = PAL[b.k];
     // how it is cut, a quarter turn 16384
@@ -622,6 +626,7 @@ static int32_t slices() {
       o.Z = ZT + K.k * 128 + 64;
       o.R = RT + K.k * 64;
       o.s = (K.k & 1) * 4;
+      o.at = at;
       o.g = b.ga >> 6;
       const int32_t lv = 256 - i * 34;
       o.P[0] = o.P[16] = 0;
@@ -649,7 +654,7 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  const int32_t no = slices(), at = AT[fr & 1];
+  const int32_t half = AT[fr & 1], no = slices(half);
   const bool first = fr == 0;
   fr = fr == 2 ? 1 : fr + 1;
   // two rows of the cloth, where a thread of the colour runs along it and where none does, each as it is and
@@ -681,7 +686,7 @@ void draw() {
   uint32_t out[W];                // a row
   uint64_t cov[4] = {0, 0, 0, 0};  // what of the last four rows is covered
   for (int32_t y = 0; y < H; y++) {
-    const int32_t th = ((y * 256 + at - fl) >> 11) & 1;
+    const int32_t th = ((y * 256 + half - fl) >> 11) & 1;
     memcpy(out, cloth[th], sizeof out);
     // the slices this row crosses, the uppermost first
     for (int32_t i = from[y]; i >= 0; i = SL[i].next) {
@@ -690,7 +695,7 @@ void draw() {
       row[j] = (int8_t)i;
     }
     uint64_t V = 0;  // what is covered
-    const int32_t yc = y * 256 + at;
+    uint64_t fast = 0;  // and by what goes too fast to be blurred with where it was
     int32_t left = 0;
     for (int32_t j = 0; j < nr; j++) {
       Slice& o = SL[row[j]];
@@ -698,11 +703,12 @@ void draw() {
       row[left++] = row[j];
       const uint64_t dark = o.M[(y - 2) & 3] << 1;
       o.M[y & 3] = V;
-      const int32_t e = yc - o.ey, t = (iabs(e) * (o.iv >> 4)) >> 12;
+      const int32_t at = o.at, yc = y * 256 + at, e = yc - o.ey, t = (iabs(e) * (o.iv >> 4)) >> 12;
       if (t >= 256) continue;
       const int32_t h = (o.hx * CH[t]) >> 8, c = o.ex + ((e * o.m) >> 14) - at;
       const uint64_t todo = run(clip((c - h + 255) >> 8, 0, W), clip(((c + h) >> 8) + 1, 0, W)) & ~V;
       if (!todo) continue;
+      const uint64_t V0 = V;
       const int32_t dy = yc - o.y, dx = at - o.x, ax = o.ax, bx = o.bx, cx = o.cx, sg = o.g, hi = o.s;
       const int32_t X0 = (ax * dx + o.ay * dy) >> 8, Y0 = ((bx * dx + o.by * dy) >> 8) + o.b0, Z0 = ((cx * dx + o.cy * dy) >> 8) + o.c0;
       const uint8_t *S = o.S, *D = o.D;
@@ -723,6 +729,7 @@ void draw() {
         }
         V |= (uint64_t)(hit >> (32 - n)) << x;
       }
+      if (at == 128) fast |= V & ~V0;
     }
     nr = left;
     cov[y & 3] = V;
@@ -734,6 +741,10 @@ void draw() {
     }
     uint32_t* was = WAS + y * W;
     if (first) memcpy(was, out, sizeof out);
+    for (; fast; fast &= fast - 1) {
+      const int32_t x = __builtin_ctzll(fast);
+      was[x] = out[x];
+    }
     for (int32_t x = 0; x < W; x++) {
       const uint32_t a = out[x], v = a + was[x];
       was[x] = a;

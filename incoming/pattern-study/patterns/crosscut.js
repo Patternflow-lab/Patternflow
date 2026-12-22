@@ -324,6 +324,7 @@ const AT = [64, 192];
 const newFruit = () => ({
   k: 0, x: 0, y: 0, r: 0, q: 256, // its colours, its middle and half its width, LEDs Q8, and how big for its kind
   th: 0, to: 0, pr: 256, sp: 2, go: 0, sg: 1, // 0 cut across to 65536 cut along, where it rolls to, how far on it is
+  lx: 0, ly: 0, // and where it was the frame before
   op: 256, be: 0, ga: 0, fa: 0, wb: 0, wg: 0, wf: 0, ph: 0, // how far its slices have slid apart, which way its axis lies, how far it has spun, where its fan points
 });
 const newState = () => ({
@@ -495,7 +496,7 @@ export function update(dt, input, params) {
 }
 
 const newSlice = () => ({
-  S: SOLID[0], D: FOLD[0], Z: ZT[0], R: RT[0], s: 0, g: 0,
+  S: SOLID[0], D: FOLD[0], Z: ZT[0], R: RT[0], s: 0, g: 0, at: 0,
   ex: 0, ey: 0, hx: 0, hy: 0, m: 0, iv: 0, // the ellipse it is looked for in, LEDs Q8, how it leans, Q14
   x: 0, y: 0, ax: 0, ay: 0, bx: 0, by: 0, b0: 0, cx: 0, cy: 0, c0: 0,
   P: new Int32Array(32), // its colours at half their light, lit and in shade
@@ -532,9 +533,12 @@ function frame(o, r, w, ca, sa, cb, sb, ea, ec) {
 export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
-  const fan = (s.k3 + 256) >> 1; // 0..256
+  const fan = (s.k3 + 256) >> 1, half = AT[s.fr & 1]; // 0..256
   let no = 0;
   for (const b of s.F) {
+    const at = iabs(b.x - b.lx) + iabs(b.y - b.ly) < 110 ? half : 128;
+    b.lx = b.x;
+    b.ly = b.y;
     if (b.r < 128) continue;
     const [k, K] = PAL[b.k], [, , , , , ea, ec] = SHAPE[k];
     // how it is cut, a quarter turn 16384
@@ -572,6 +576,7 @@ export function draw(display, params) {
       o.Z = ZT[k];
       o.R = RT[k];
       o.s = (k & 1) * 4;
+      o.at = at;
       o.g = b.ga >> 6;
       const lv = 256 - i * 34;
       for (let j = 0; j < 15; j++) {
@@ -589,7 +594,7 @@ export function draw(display, params) {
       no++;
     }
   }
-  const at = AT[s.fr & 1], first = s.fr === 0;
+  const first = s.fr === 0;
   s.fr = s.fr === 2 ? 1 : s.fr + 1;
   // two rows of the cloth, where a thread of the colour runs along it and where none does, each as it is and
   // in one shadow and two
@@ -603,12 +608,12 @@ export function draw(display, params) {
   for (const v of COV) v.fill(0);
   for (let y = 0; y < H; y++) {
     const s1 = COV[(y - 2) & 3], s2 = COV[(y - 3) & 3];
-    const th = ((y * 256 + at - s.fl) >> 11) & 1;
+    const th = ((y * 256 + half - s.fl) >> 11) & 1;
     for (let x = 0; x < W; x++) OUT[x] = CL[((x > 0 ? s1[x - 1] : 0) + (x > 1 ? s2[x - 2] : 0)) * 2 * W + th * W + x];
     const V = COV[y & 3];
     V.fill(0);
     for (let i = 0; i < no; i++) {
-      const o = SL[i], M = o.M, q0 = ((y - 2) & 3) * W;
+      const o = SL[i], at = o.at, M = o.M, q0 = ((y - 2) & 3) * W;
       M.set(V, (y & 3) * W);
       const e = y * 256 + at - o.ey, t = (iabs(e) * (o.iv >> 4)) >> 12;
       if (t < 256) {
@@ -625,6 +630,7 @@ export function draw(display, params) {
           if (!v) continue;
           V[x] = 1;
           OUT[x] = o.P[v + (x > 0 && M[q0 + x - 1] ? 16 : 0)];
+          if (at === 128) s.was[y * W + x] = OUT[x]; // what goes fast is not blurred with where it was
         }
       }
     }
