@@ -11,9 +11,9 @@
 // @matrix 64x128
 // @knobs Knot=-1..1, Dragons=0..4, Ruffle=-1..1, Lift=-1..1
 //
-// Knob 1: Knot. How the pearl leads. At -1 long runs and lazy bends that seldom cross; in the middle
-// loops and figures of eight between the runs; at 1 nothing but tight coils and eights, each dragon
-// tied up in itself.
+// Knob 1: Knot. How the pearl leads. At -1 long runs and wide, lazy bends, and the dragons lie across
+// one another; in the middle loops and figures of eight between the runs; at 1 nothing but tight coils
+// and eights, each dragon tied up in itself.
 // Knob 2: Dragons. How many dance: one giant at 0, two, three, four, or five small ones at 4. The
 // ones that are not wanted run off the square and new ones run in.
 // Knob 3: Ruffle. How much cloth is sewn on. At -1 a bare, slender silk tube; in the middle a short
