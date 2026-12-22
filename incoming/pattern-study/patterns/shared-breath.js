@@ -241,6 +241,7 @@ function setup(s, i) {
 
 function tick(s) {
   const { B, Q, PT, D } = s, n = s.n, rl = RL[CNT.indexOf(n)];
+  const ft = 300 - (s.k1 > 0 ? (s.k1 * 190) >> 8 : 0); // how soon a big one tires
   s.t++;
   if ((s.t & 7) === 0) s.ph = (s.ph + ((s.t >> 3) & 1 ? 0 : 1)) & 1023;
   // the air the pump wants in all of them, Q8, coming and going like a breath
@@ -253,7 +254,7 @@ function tick(s) {
     b.v = (L8 * l8) >> 8;
     sum += b.v;
     const nz = (SIN[(((s.t * 37) >> 6) + b.ph) & 1023] + SIN[(((s.t * 23) >> 6) + b.ph * 3) & 1023]) >> 6; // +-512
-    const tg = 4096 + Math.min((L8 * 300) >> 8, 6400) + nz;
+    const tg = 4096 + Math.min((L8 * ft) >> 8, 6400) + nz;
     b.k += ((tg << 8) - b.k) >> 9;
     b.g = tdiv(52 * L8, L8 + 512);
     b.q = 0;
