@@ -53,6 +53,7 @@ const LONG = [23600, 20400, 16800, 14400, 12600];
 const WIDE = [6900, 5500, 4500, 3800, 3300];
 const RIBS = [13, 9, 9, 8, 7]; // and a few more for every ruffle
 const SIDE = [6, 5, 4, 4, 3];
+const ROOM = [16, 11, 7, 5, 4]; // and how much of the water it takes up, of 33
 
 // the coats: back, back lit, mark, rim, inside the rim, belly, belly rim, spare
 const COATS = [
@@ -375,14 +376,24 @@ function tick(s) {
   if (s.t & 1) water(s, ((s.t >> 1) & 7) * 16);
   else drift(s);
   const n = (s.k2 + 128) >> 8;
-  let in_ = 0;
-  for (const d of s.D) if (d.on && !d.out) in_++;
-  if (in_ < n) {
-    for (const d of s.D)
-      if (!d.on) {
-        enter(s, d, 0);
-        break;
+  let in_ = 0, room = 33 - ROOM[n - 1];
+  for (const d of s.D)
+    if (d.on) {
+      room -= ROOM[d.lv];
+      // one far too big or too small for the company makes way
+      if (!d.out && iabs(d.lv - n + 1) > 1) {
+        d.out = 1;
+        d.tl = 0;
       }
+      if (!d.out) in_++;
+    }
+  if (in_ < n) {
+    if (room >= 0)
+      for (const d of s.D)
+        if (!d.on) {
+          enter(s, d, 0);
+          break;
+        }
   } else if (in_ > n)
     for (const d of s.D)
       if (d.on && !d.out) {

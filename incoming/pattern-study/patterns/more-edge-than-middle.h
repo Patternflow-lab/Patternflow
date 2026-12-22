@@ -51,6 +51,8 @@ static const int32_t LONG[5] = {23600, 20400, 16800, 14400, 12600};
 static const int32_t WIDE[5] = {6900, 5500, 4500, 3800, 3300};
 static const int32_t RIBS[5] = {13, 9, 9, 8, 7};
 static const int32_t SIDE[5] = {6, 5, 4, 4, 3};
+// and how much of the water it takes up, of 33
+static const int32_t ROOM[5] = {16, 11, 7, 5, 4};
 // the coats: back, back lit, mark, rim, inside the rim, belly, belly rim, spare
 static const uint32_t COATS[NT][8] = {
     {0x9c0c22, 0xd82a30, 0xf08a60, 0xfff4e4, 0xf0648c, 0xf08478, 0xfff0e0, 0x600818},  // the Spanish dancer
@@ -418,15 +420,24 @@ static void tick() {
   if (t & 1) water((int32_t)((t >> 1) & 7) * 16);
   else drift();
   const int32_t n = wanted();
-  int32_t in = 0;
-  for (const Worm& d : D)
-    if (d.on && !d.out) in++;
-  if (in < n) {
-    for (Worm& d : D)
-      if (!d.on) {
-        enter(d, 0);
-        break;
+  int32_t in = 0, room = 33 - ROOM[n - 1];
+  for (Worm& d : D)
+    if (d.on) {
+      room -= ROOM[d.lv];
+      // one far too big or too small for the company makes way
+      if (!d.out && iabs(d.lv - n + 1) > 1) {
+        d.out = true;
+        d.tl = 0;
       }
+      if (!d.out) in++;
+    }
+  if (in < n) {
+    if (room >= 0)
+      for (Worm& d : D)
+        if (!d.on) {
+          enter(d, 0);
+          break;
+        }
   } else if (in > n)
     for (Worm& d : D)
       if (d.on && !d.out) {
