@@ -42,7 +42,7 @@ const PALS = [ // four soaps to a loaf
 ];
 const CELL = [4096, 3264, 2432, 1984, 1600]; // how wide a die is, 256ths of a LED
 const NL = 6, MC = 26, MR = 46, NP = 160; // layers kept, most columns and rows of one, most pieces in the air
-const GAP = 92 * 256, TALL = 13 * 256; // from one blade to the next, and how tall a blade is
+const GAP = 92 * 256, TALL = 17; // from one blade to the next, and how tall a blade is
 const ST = sn(76), CT = cs(76); // the eye looks down on the wall by 27 degrees
 const FLAT = 214;
 
@@ -75,7 +75,7 @@ function paint(L, rows) { // some more rows of its picture
     if (L.kind === 4) { for (let i = 0; i < 28; i += 4) if (root(x - L.disc[i], y - L.disc[i + 1]) < L.disc[i + 2] * 16) v = L.disc[i + 3]; }
     else {
       const n = noise(x * 9, y * 9, L.seed);
-      if (L.kind === 0) v = n * 5 + x * (L.w ? 5 : 2) + y * 3;
+      if (L.kind === 0) v = n * 3 + x * (L.w ? 3 : 1) + y * 2;
       else if (L.kind === 1) v = clip(y * 2 + n - 128, 0, 255);
       else if (L.kind === 2) v = (root(x - L.u, y - L.v) >> 1) + n;
       else v = ((L.w ? x : 64 - x) + y) * 7 + (n >> 1);
@@ -120,6 +120,8 @@ function turn(a, ax, ay, az, th) {
   }
 }
 const lean = (p) => -((p * p * 56) >> 16); // the blade pushes the top of it out
+// how far the blade is behind the clump in CL, 0 to 256
+const past = (L) => { const v0 = L.YB[CL[1]], v1 = L.YB[CL[1] + CL[3]]; return clip(tdiv(edge(L, (L.XB[CL[0]] + L.XB[CL[0] + CL[2]]) >> 1) - v0 * 256, v1 - v0), 0, 256); };
 function release(s, l, L) { // the clump in CL comes loose
   let f = null; for (let i = 0; i < NP; i++) if (!s.P[i].on) { f = s.P[i]; break; }
   if (!f) return;
@@ -155,8 +157,8 @@ function ready(s, L, e) { design(s, L); grid(s, L); L.gone.fill(0); L.e = e; L.s
 function tick(s) {
   s.t++;
   const go = 70 + ((sn(s.t * 3) * 22) >> 14) + ((sn(s.t * 7) * 14) >> 14); // the hands go down in pushes
-  for (let i = 0; i < 3; i++) {
-    const L = at(s, i); L.e += go; if (L.e < -40 * 256) continue;
+  for (let i = 0; i < 4; i++) {
+    const L = at(s, i); L.e += go; if (i > 2 || L.e < -40 * 256) continue;
     L.sl = ((s.k3 * 130) >> 8) + ((sn(s.t * 2 + L.seed) * 34) >> 14); // and rock the blade
     for (let c = 0; c < L.nc; ) {
       if (L.gone[c] >= L.nr) { c++; continue; }
@@ -221,15 +223,15 @@ function box(L, cx, cy, A, u0, v0, u1, v1, d, near, dark) {
     const a = A[i * 3 + 1], b = A[i * 3 + 2], x = A[i * 3], y = (a * CT + b * ST) >> 14, z = (b * CT - a * ST) >> 14, g = z < 0 ? -1 : 1, mz = Math.max(z * g, 700);
     V[i * 3] = x; V[i * 3 + 1] = y; V[i * 3 + 2] = z; ex += (iabs(x) * HF[i]) >> 14; ey += (iabs(y) * HF[i]) >> 14;
     nx[i] = tdiv(-x * g * 256, mz); ny[i] = tdiv(-y * g * 256, mz); n0[i] = tdiv(HF[i] * 16384, mz);
-    lu[i] = clip(168 + ((g * (z * 52 - y * 104 - x * 70)) >> 14), 64, 256);
+    lu[i] = clip(110 + ((g * (z * 43 - y * 46 - x * 34)) >> 14), 40, 170);
   }
   for (let i = 0; i < 3; i++) { const a = i === 0 ? 1 : 0, b = i === 2 ? 1 : 2, p = nx[a] - nx[b], q = ny[a] - ny[b]; sc[i] = tdiv(65536, Math.max(1, isqrt(p * p + q * q))); }
   const front = V[8] >= 0, x0 = Math.max(0, (cx - ex) >> 8), x1 = Math.min(W - 1, (cx + ex) >> 8), y0 = Math.max(0, (cy - ey) >> 8), y1 = Math.min(H - 1, (cy + ey) >> 8);
   const um = (u0 + u1) * 128, vm = (v0 + v1) * 128, back = tdiv(65536, near);
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     const dx = x * 256 + 128 - cx, dy = y * 256 + 128 - cy;
-    let a = 1 << 30, b = -(1 << 30), ni = 0, fi = 0;
-    for (let i = 0; i < 3; i++) { const q = (nx[i] * dx + ny[i] * dy) >> 8; if (q + n0[i] < a) { a = q + n0[i]; ni = i; } if (q - n0[i] > b) { b = q - n0[i]; fi = i; } }
+    let a = 1 << 30, b = -(1 << 30), m = 1 << 30, ni = 0, fi = 0, mi = 0;
+    for (let i = 0; i < 3; i++) { const q = (nx[i] * dx + ny[i] * dy) >> 8; if (q + n0[i] < a) { m = a; mi = ni; a = q + n0[i]; ni = i; } else if (q + n0[i] < m) { m = q + n0[i]; mi = i; } if (q - n0[i] > b) { b = q - n0[i]; fi = i; } }
     let cov = 256; if (ni !== fi) cov = clip((((a - b) * sc[3 - ni - fi]) >> 8) + 110, 0, 256);
     if (cov <= 0) continue;
     const p = y * W + x;
@@ -237,30 +239,31 @@ function box(L, cx, cy, A, u0, v0, u1, v1, d, near, dark) {
     a = clip(a, -16383, 16383);
     const u = (V[0] * dx + V[1] * dy + V[2] * a) >> 14, v = (V[3] * dx + V[4] * dy + V[5] * a) >> 14;
     const tx = clip((um + ((u * back) >> 8)) >> 8, Math.max(u0, 0), Math.min(u1, W) - 1), ty = clip((vm + ((((v * back) >> 8) * CT) >> 14)) >> 8, Math.max(v0, 0), Math.min(v1, H) - 1);
-    let k = lu[ni]; if (ni === 2 && front) k = Math.min(256, (k * shade(L.CX[tx], L.CY[ty], wear(L.CI[tx], L.RI[ty]))) >> 8 );
-    const c = dim(L.ramp[L.pic[ty * W + tx]], k);
+    const k = Math.min(256, (lu[ni] * (ni === 2 && front ? shade(L.CX[tx], L.CY[ty], wear(L.CI[tx], L.RI[ty])) : FLAT)) >> 7);
+    let c = dim(L.ramp[L.pic[ty * W + tx]], k);
+    const t = 230 - (((m - a) * sc[3 - ni - mi]) >> 8); if (t > 0) c = mix(c, 0xffffff, t >> 1); // the edge where two of its faces meet
     FB[p] = cov < 256 ? mix(FB[p], c, cov) : c;
   }
 }
 function steel(x, d, e) { // the blade, d LEDs down from its back
-  if (d > 11) return 0xe8f4ff;
+  if (d > TALL - 3) return 0xe8f4ff;
   const g = (x * 9 + d * 6 + (e >> 5)) & 255;
-  let c = d < 1 ? 0x2c3448 : mix(0x5c6884, 0xb4c0d6, d * 20);
+  let c = d < 2 ? 0x1c2234 : d < 3 ? 0xd2dcf0 : mix(0x46526e, 0xa0aeca, d * 14);
   if (g < 46) c = mix(c, 0xffffff, g < 8 || g > 38 ? 70 : 170);
   return c;
 }
 function faces(s) {
   for (let i = 0; i < 3; i++) { // the first LED of each column that still stands and does not lean
     const L = at(s, i);
-    for (let c = 0; c < L.nc; c++) { let r = L.gone[c]; if (r < L.nr) { clump(s, L, c, r); if (loose(L)) r += CL[3]; } const y = r >= L.nr ? H : L.YB[r]; for (let x = Math.max(0, L.XB[c]); x < Math.min(W, L.XB[c + 1]); x++) TP[i][x] = y; }
+    for (let c = 0; c < L.nc; c++) { let r = L.gone[c]; if (r < L.nr) { clump(s, L, c, r); if (past(L) && loose(L)) r += CL[3]; } const y = r >= L.nr ? H : L.YB[r]; for (let x = Math.max(0, L.XB[c]); x < Math.min(W, L.XB[c + 1]); x++) TP[i][x] = y; if (r > L.gone[c] && L.XB[c] >= 0) TP[i][L.XB[c]] = L.YB[L.gone[c]]; }
   }
   for (let i = 0; i < 4; i++) {
-    const L = at(s, i), comb = i ? at(s, i - 1).e - 38 * 256 : 1 << 20; // the face behind a blade is scored again once it has gone by
+    const L = at(s, i), comb = i ? at(s, i - 1).e - 44 * 256 : 1 << 20; // the face behind a blade is scored again once it has gone by
     for (let y = 0; y < H; y++) {
       const r = L.RI[y], cy = L.CY[y], g = (q) => tdiv((comb - 512 - L.YB[q] * 256) * W, s.ch), a = g(r), b = g(r + 1), up = r & 1;
       for (let x = 0; x < W; x++) {
         if (i < 3 && y < TP[i][x]) continue; let hid = 0; for (let j = 0; j < i; j++) if (y >= TP[j][x]) hid = 1; if (hid) continue;
-        for (let j = 0; j < i; j++) { const B = at(s, j), e = (edge(B, x) + 128 >> 8) - y; if (e >= 0 && e < 13) { hid = 1; FB[y * W + x] = steel(x, 12 - e, B.e); break; } } if (hid) continue;
+        for (let j = 0; j < i; j++) { const B = at(s, j), e = (edge(B, x) + 128 >> 8) - y; if (e >= 0 && e < TALL) { hid = 1; FB[y * W + x] = steel(x, TALL - 1 - e, B.e); break; } } if (hid) continue;
         let k = FLAT + 10;
         if (y * 256 < comb) { const over = (up ? W - 1 - x : x) < a, under = (up ? x : W - 1 - x) < b; k = shade(L.CX[x], cy === 0 || cy === 1 ? (over ? cy : 2) : cy === 3 && !under ? 2 : cy, under ? wear(L.CI[x], r) : 0); }
         FB[y * W + x] = dim(L.ramp[L.pic[y * W + x]], k);
@@ -280,9 +283,9 @@ export function draw(display, params) {
   for (let i = 2; i >= 0; i--) { // what the blade is behind leans out
     const L = at(s, i);
     for (let c = 0; c < L.nc; c++) {
-      if (L.gone[c] >= L.nr) continue; clump(s, L, c, L.gone[c]); if (c !== CL[0] || !loose(L)) continue;
+      if (L.gone[c] >= L.nr) continue; clump(s, L, c, L.gone[c]); const p = past(L); if (!p || c !== CL[0] || !loose(L)) continue;
       const u0 = L.XB[c] + 1, u1 = L.XB[c + CL[2]], v0 = L.YB[CL[1]] + 1, v1 = L.YB[CL[1] + CL[3]]; if (v0 >= H) continue;
-      const p = clip(tdiv((edge(L, (u0 + u1) >> 1) - v0 * 256) * 2, v1 - v0), 0, 256), th = lean(p); turn(A0, 16384, 0, 0, th);
+      const th = lean(p); turn(A0, 16384, 0, 0, th);
       const z = -(s.d >> 1) - (((v1 - v0) * 128 * sn(th)) >> 14); // it turns about its foot
       box(L, (u0 + u1) * 128, (v0 + v1) * 128 + ((z * ST) >> 14), RT, u0, v0, u1, v1, s.d, 256, 0);
     }
