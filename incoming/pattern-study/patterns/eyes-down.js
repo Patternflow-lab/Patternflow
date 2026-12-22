@@ -11,8 +11,8 @@
 // @matrix 64x128
 // @knobs Tip=-1..1, Pompoms=0..4, Eyes=-1..1, Shag=-1..1
 //
-// Knob 1: Tip. Which way the box is held. Upright in the middle, on its side half way out either way and upside down at
-// both ends: the heap pours to the new floor and every pupil goes with it.
+// Knob 1: Tip. Which way the box is held. Upright in the middle, near enough on its side half way out, and past that
+// over until the heap lies in one top corner at -1 and in the other at 1. Every pupil goes with it.
 // Knob 2: Pompoms. How many share the box, from five as wide as half the panel at 0 to a crowd of twenty-eight at 4.
 // Knob 3: Eyes. What is glued to each one: a single great eye at -1, mostly pairs in the middle, a whole faceful at 1.
 // Knob 4: Shag. How long the wool is. Clipped to felt at -1, and at 1 so long that it hangs and swings with the pupils.
@@ -279,8 +279,8 @@ function tick(s) {
   s.gx = 0;
   s.gy = 0;
   hands(s);
-  // down is an angle in 65536ths of a turn, and the short way round to where it is going
-  const to = s.k1 * 128 + s.lean + s.turn, d = ((to - s.dn + 98304) & 65535) - 32768;
+  // down is an angle in 65536ths of a turn, and the short way round to where it is going; far over it is held firmer
+  const to = s.k1 * 96 + tdiv(s.lean * (360 - iabs(s.k1)), 360) + s.turn, d = ((to - s.dn + 98304) & 65535) - 32768;
   s.dn = (s.dn + tdiv(d, 7)) & 65535;
   const a = 256 + (s.dn >> 6);
   s.gx += (cs(a) * s.G) >> 14;
@@ -446,7 +446,7 @@ export function update(dt, input, params) {
   s.k4 = kn(kv[3], -256, 256);
   if (!s.init) {
     s.rs = rnd32() >>> 0 || 1;
-    s.dn = (s.k1 * 128) & 65535;
+    s.dn = (s.k1 * 96) & 65535;
     s.next = 1000;
     s.want = want;
     crowd(s);

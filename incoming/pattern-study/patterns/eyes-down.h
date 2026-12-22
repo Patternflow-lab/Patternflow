@@ -455,8 +455,8 @@ static void tick() {
   gx = 0;
   gy = 0;
   hands();
-  // down is an angle in 65536ths of a turn, and the short way round to where it is going
-  const int32_t to = k1 * 128 + lean + turn, d = ((to - dn + 98304) & 65535) - 32768;
+  // down is an angle in 65536ths of a turn, and the short way round to where it is going; far over it is held firmer
+  const int32_t to = k1 * 96 + lean * (360 - iabs(k1)) / 360 + turn, d = ((to - dn + 98304) & 65535) - 32768;
   dn = (dn + d / 7) & 65535;
   const int32_t a = 256 + (dn >> 6);
   gx += (cs(a) * G) >> 14;
@@ -520,7 +520,7 @@ void update(float dt, const InputFrame& input) {
   if (!init) {
     rs = (uint32_t)esp_random();
     if (!rs) rs = 1;
-    dn = (k1 * 128) & 65535;
+    dn = (k1 * 96) & 65535;
     next = 1000;
     want = n;
     crowd();
