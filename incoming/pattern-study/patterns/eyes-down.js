@@ -19,7 +19,7 @@
 
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
-const NB = 48; // most pompoms, those on their way out among them
+const Q = 4096; // places are in 4096ths of a LED and turns in 2^20ths
 const NE = 8; // most eyes on one
 const MANY = [5, 8, 13, 23, 40], MEAN = [4250, 3400, 2660, 2000, 1500]; // how many, and their radius in 256ths of a LED
 const tdiv = (a, b) => Math.trunc(a / b);
@@ -46,11 +46,15 @@ const RAMP = new Uint32Array(640);
 for (let c = 0; c < 10; c++)
   for (let k = 0; k < 64; k++) RAMP[c * 64 + k] = k < 32 ? dim(DYES[c], k * 8 + 8) : mix(DYES[c], 0xffffff, (k - 32) * 4);
 
+const PEARL = new Uint32Array(33); // the white of an eye, from the light round to the shade
+for (let i = 0; i < 33; i++) PEARL[i] = mix(0xffffff, 0xb8c4e0, i * 8);
+
 const TS = 64, TC = 16; // the wool is drawn once, 64 cells across and 16 to a pompom's radius
 const TUFTS = 520;
-const WOOL = [new Uint8Array(4096), new Uint8Array(4096), new Uint8Array(4096)]; // clipped, plain and long
-const NEED = new Uint8Array(4096); // how long the wool must be to reach a cell
-const YARN = new Uint8Array(4096); // which tufts are of the other yarn: here and there, a belt, a half
+// each of these is 4096 cells and then a quarter as many for small pompoms
+const WOOL = [0, 1, 2].map(() => new Uint8Array(5120)); // clipped, plain and long
+const NEED = new Uint8Array(5120); // how long the wool must be to reach a cell, 255 for never
+const YARN = new Uint8Array(5120); // which tufts are of the other yarn: here and there, a belt, a half
 let seed = 0;
 function step(m) {
   seed ^= seed << 13;
@@ -94,30 +98,27 @@ for (let y = 0, p = 0; y < TS; y++)
 wool(WOOL[0], 500, 0);
 wool(WOOL[1], 1520, 1);
 wool(WOOL[2], 2700, 2);
-// a quarter of the cells, for small pompoms
-const SMALL = [0, 1, 2, 3, 4].map(() => new Uint8Array(1024));
-for (let y = 0, p = 0; y < 32; y++)
+for (let y = 0, p = 4096; y < 32; y++)
   for (let x = 0; x < 32; x++, p++) {
     const q = y * 128 + x * 2;
-    for (let i = 0; i < 3; i++) SMALL[i][p] = (WOOL[i][q] + WOOL[i][q + 1] + WOOL[i][q + 64] + WOOL[i][q + 65] + 2) >> 2;
-    SMALL[3][p] = (NEED[q] + NEED[q + 1] + NEED[q + 64] + NEED[q + 65] + 2) >> 2;
-    SMALL[4][p] = YARN[q];
+    for (const T of [...WOOL, NEED]) T[p] = (T[q] + T[q + 1] + T[q + 64] + T[q + 65] + 2) >> 2;
+    YARN[p] = YARN[q];
   }
-// by the square of the way out from the middle, 128 to the radius: the light on wool there, how far it can hang,
-// and how much of the light's own side it still shows
-const ROUND = new Int32Array(768), HANG = new Int32Array(768), LEAN = new Int32Array(768);
-for (let i = 0; i < 768; i++) {
-  const d = i * 512;
-  ROUND[i] = 226 - (d >> 10) + (d > 50000 ? Math.min((d - 50000) >> 9, 150) : 0);
-  HANG[i] = clip((isqrt(d) - 100) * 14, 0, 4400);
-  LEAN[i] = d > 52000 ? tdiv(58400, isqrt(d)) : 256;
-}
+// The light, for each 16th of a radius across and down from the middle of a pompom: how much falls on wool there, how
+// far wool there can hang and how much of its shade falls on what stands behind, in 9, 9 and 7 bits.
+const LAMP = new Int32Array(5776);
+for (let i = 0, p = 0; i < 76; i++)
+  for (let j = 0; j < 76; j++, p++) {
+    const u = i * 16 - 600, v = j * 16 - 600, d = u * u + v * v, r = isqrt(d);
+    const on = 226 - (d >> 10) + (d > 50000 ? Math.min((d - 50000) >> 9, 150) : 0) - tdiv(u * 41 + v * 60, Math.max(r, 228) + 28);
+    LAMP[p] = clip(on, 60, 310) | (clip(((r - 100) * 14) >> 4, 0, 275) << 9) | (clip((87000 - d + 76 * u + 120 * v) >> 9, 0, 120) << 18);
+  }
 
 function newState() {
   return {
     rs: 1, acc: 0, k1: 0, k3: 0, k4: 0, want: 2, init: false, b: [], deck: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], card: 0,
     lean: 0, aim: 0, hold: 0, way: 1, dn: 0, G: 0, gx: 0, gy: 0, next: 0, ev: 0, et: 0, turn: 0, side: 1, hand: [0, 1, 2, 3], dealt: 0,
-    buf: new Uint32Array(N),
+    buf: new Uint32Array(N), cut: new Uint16Array(5120), len: 999, P: new Int32Array(1600), np: 0,
   };
 }
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -185,11 +186,10 @@ function look(s, b) {
     e.er = e.r[j] + (((e.r[j + 1] - e.r[j]) * f) >> 8);
   }
 }
-// Places are in 4096ths of a LED and turns in 2^20ths.
 function pompom(s) {
-  const b = { x: 0, y: 0, a: 0, vx: 0, vy: 0, w: 0, x0: 0, y0: 0, a0: 0, r: 0, goal: 0, big: 0, c: 0, d: 0, yarn: 0, hx: 0, hy: 0, hu: 0, hv: 0, e: [] };
-  b.x = (8 + rnd(s, 48)) * 4096;
-  b.y = (8 + rnd(s, 112)) * 4096;
+  const b = { x: 0, y: 0, a: 0, vx: 0, vy: 0, w: 0, x0: 0, y0: 0, a0: 0, r: 0, q: 1, goal: 0, big: 0, c: 0, d: 0, yarn: 0, hx: 0, hy: 0, hu: 0, hv: 0, e: [] };
+  b.x = (8 + rnd(s, 48)) * Q;
+  b.y = (8 + rnd(s, 112)) * Q;
   b.a = rnd(s, 1024) * 1024;
   b.big = 206 + rnd(s, 100);
   b.c = deal(s, s.deck, s.card);
@@ -207,9 +207,8 @@ function crowd(s) {
   for (let i = 0; i < s.b.length; i++) s.b[i].goal = i < n ? (MEAN[s.want] * s.b[i].big) >> 8 : 0;
 }
 
-// how far round a turn carries the rim, and how much of a turn a way along the rim is
+// how far round a turn carries the rim
 const along = (a, r) => (((a * r) >> 12) * 402) >> 10;
-const about = (l, r) => tdiv(l * 10433, r);
 
 // what the hands do now and then
 function hands(s) {
@@ -279,7 +278,8 @@ function tick(s) {
     b.y += b.vy;
     b.a += b.w;
   }
-  for (let it = 0; it < 5; it++) press(s);
+  near(s);
+  for (let i = 0; i < 5; i++) press(s);
   for (const b of B) {
     b.vx = b.x - b.x0;
     b.vy = b.y - b.y0;
@@ -300,51 +300,64 @@ function tick(s) {
     }
   }
 }
+// which are near enough to touch before the next tick
+function near(s) {
+  const { b: B, P } = s, n = B.length, thick = 244 + ((s.k4 + 256) >> 4); // longer wool keeps them further apart
+  let k = 0;
+  for (let i = 0; i < n; i++) {
+    const p = B[i], rp = (p.r * thick) >> 8, m = (p.r >> 4) * (p.r >> 4);
+    p.q = tdiv(10683392, p.r);
+    for (let j = i + 1; j < n && k < 1600; j++) {
+      const q = B[j], R = rp + ((q.r * thick) >> 8), far = R + 700, dx = (p.x - q.x) >> 4, dy = (p.y - q.y) >> 4;
+      if (dx >= far || dx <= -far || dy >= far || dy <= -far || dx * dx + dy * dy >= far * far) continue;
+      const mj = (q.r >> 4) * (q.r >> 4);
+      P[k] = i | (j << 8);
+      P[k + 1] = R;
+      P[k + 2] = tdiv(mj * 256, m + mj);
+      k += 4;
+    }
+  }
+  s.np = k;
+}
 // everything out of everything else, the lighter one further, and what rubs turns
 function press(s) {
-  const B = s.b, n = B.length;
-  const thick = 244 + ((s.k4 + 256) >> 4); // longer wool keeps them further apart
-  for (let i = 0; i < n; i++) {
-    const p = B[i], rp = (p.r * thick) >> 8;
-    for (let j = i + 1; j < n; j++) {
-      const q = B[j], R = rp + ((q.r * thick) >> 8), dx = (p.x - q.x) >> 4, dy = (p.y - q.y) >> 4;
-      if (dx >= R || dx <= -R || dy >= R || dy <= -R) continue;
-      const d2 = dx * dx + dy * dy;
-      if (d2 >= R * R) continue;
-      const d = Math.max(isqrt(d2), 1), nx = tdiv(dx * 1024, d), ny = d2 ? tdiv(dy * 1024, d) : 1024, o = (R - d) * 10; // wool gives
-      const mi = (p.r >> 4) * (p.r >> 4), mj = (q.r >> 4) * (q.r >> 4), wi = tdiv(mj * 256, mi + mj), wj = 256 - wi;
-      const oi = (o * wi) >> 8, oj = (o * wj) >> 8;
-      p.x += (oi * nx) >> 10;
-      p.y += (oi * ny) >> 10;
-      q.x -= (oj * nx) >> 10;
-      q.y -= (oj * ny) >> 10;
-      const sx = p.x - p.x0 - q.x + q.x0, sy = p.y - p.y0 - q.y + q.y0;
-      const slip = ((sy * nx - sx * ny) >> 10) - along(p.a - p.a0, p.r) - along(q.a - q.a0, q.r);
-      const l = clip(tdiv(-slip, 3), -(o >> 3), o >> 3), li = (l * wi) >> 8, lj = (l * wj) >> 8;
-      p.x -= (li * ny) >> 10;
-      p.y += (li * nx) >> 10;
-      q.x += (lj * ny) >> 10;
-      q.y -= (lj * nx) >> 10;
-      p.a -= about(2 * li, p.r);
-      q.a -= about(2 * lj, q.r);
-    }
+  const { b: B, P, np } = s;
+  for (let k = 0; k < np; k += 4) {
+    const p = B[P[k] & 255], q = B[P[k] >> 8], R = P[k + 1], dx = (p.x - q.x) >> 4, dy = (p.y - q.y) >> 4;
+    if (dx >= R || dx <= -R || dy >= R || dy <= -R) continue;
+    const d2 = dx * dx + dy * dy;
+    if (d2 >= R * R) continue;
+    const d = Math.max(isqrt(d2), 1), v = tdiv(1048576, d), nx = (dx * v) >> 10, ny = d2 ? (dy * v) >> 10 : 1024, o = (R - d) * 10; // wool gives
+    const wi = P[k + 2], wj = 256 - wi, oi = (o * wi) >> 8, oj = (o * wj) >> 8;
+    p.x += (oi * nx) >> 10;
+    p.y += (oi * ny) >> 10;
+    q.x -= (oj * nx) >> 10;
+    q.y -= (oj * ny) >> 10;
+    const sx = p.x - p.x0 - q.x + q.x0, sy = p.y - p.y0 - q.y + q.y0;
+    const slip = ((sy * nx - sx * ny) >> 10) - along(p.a - p.a0, p.r) - along(q.a - q.a0, q.r);
+    const l = clip((-slip * 85) >> 8, -(o >> 3), o >> 3), li = (l * wi) >> 8, lj = (l * wj) >> 8;
+    p.x -= (li * ny) >> 10;
+    p.y += (li * nx) >> 10;
+    q.x += (lj * ny) >> 10;
+    q.y -= (lj * nx) >> 10;
+    p.a -= (li * p.q) >> 9;
+    q.a -= (lj * q.q) >> 9;
   }
   for (const p of B) {
     const r = (p.r * 250) >> 4;
-    wall(p, r - p.x, 1, 0);
-    wall(p, p.x + r - W * 4096, -1, 0);
-    wall(p, r - p.y, 0, 1);
-    wall(p, p.y + r - H * 4096, 0, -1);
+    if (p.x < r) wall(p, r - p.x, 1, 0);
+    else if (p.x > W * Q - r) wall(p, p.x + r - W * Q, -1, 0);
+    if (p.y < r) wall(p, r - p.y, 0, 1);
+    else if (p.y > H * Q - r) wall(p, p.y + r - H * Q, 0, -1);
   }
 }
 function wall(p, o, nx, ny) {
-  if (o <= 0) return;
   p.x += nx * o;
   p.y += ny * o;
-  const slip = (p.y - p.y0) * nx - (p.x - p.x0) * ny - along(p.a - p.a0, p.r), l = clip(tdiv(-slip, 3), -(o >> 3), o >> 3);
+  const slip = (p.y - p.y0) * nx - (p.x - p.x0) * ny - along(p.a - p.a0, p.r), l = clip((-slip * 85) >> 8, -(o >> 3), o >> 3);
   p.x -= l * ny;
   p.y += l * nx;
-  p.a -= about(2 * l, p.r);
+  p.a -= (l * p.q) >> 9;
 }
 // A pupil falls like anything else, until the rim of its eye stops it. It keeps no more than a little of the knock and
 // slides on round, so it swings to rest at the bottom.
@@ -414,8 +427,16 @@ export function update(dt, input, params) {
   }
 }
 
+// The wool as long as K4 has it: how much of a cell it covers, how light it is and which yarn, in 6, 7 and 3 bits.
+function trim(s) {
+  const { cut, k4 } = s, j = k4 < 0 ? 0 : 1, f = k4 < 0 ? k4 + 256 : k4, S = WOOL[j], L = WOOL[j + 1], long = ((k4 + 256) >> 1) + 36;
+  for (let p = 0; p < 5120; p++) cut[p] = ((NEED[p] > 250 ? 0 : clip((long - NEED[p]) * 2, 0, 63)) << 10) | ((S[p] + (((L[p] - S[p]) * f) >> 8)) >> 1 << 3) | YARN[p];
+  s.len = k4;
+}
+
 export function draw(display, params) {
   const s = params.st, { buf } = s;
+  if (s.len !== s.k4) trim(s);
   for (let y = 0; y < H; y++) {
     const c = mix(0x4a24a0, 0x180a50, y * 2);
     for (let x = 0, p = y; x < W; x++, p += H) buf[p] = c;
@@ -430,65 +451,60 @@ export function draw(display, params) {
       display.setPixel(x, y, (c >> 16) & 255, (c >> 8) & 255, c & 255);
     }
 }
+// how much of a LED a disc covers, from the square of the way to its middle
+const cover = (rr, inv, d2) => clip((((rr - d2) * inv) >> 20) + 128, 0, 256);
 function ball(s, b) {
-  const { buf, k4 } = s, r = b.r;
+  const { buf, cut, k4 } = s, { r, yarn } = b;
   if (r < 200) return;
-  const X = b.x >> 4, Y = b.y >> 4, ir = tdiv(1048576, r), c = cs(b.a >> 10), z = sn(b.a >> 10);
-  const small = r < 2200, T = small ? SMALL : WOOL, j = k4 < 0 ? 0 : 1, f = k4 < 0 ? k4 + 256 : k4, S = T[j], S2 = T[j + 1], Q = small ? SMALL[3] : NEED, Y2 = small ? SMALL[4] : YARN;
-  const sh = small ? 1 : 0, ts = 6 - sh, lim = 64 >> sh, tc = TC >> sh, mid = 8192 >> sh;
-  const long = (k4 + 256) >> 1; // 0 to 256
-  const reach = 296 + ((long * 150) >> 8), R = (r * reach) >> 8, far = reach * reach;
-  const g0 = b.c * 64, g1 = b.d * 64, { yarn } = b;
-  // which way the wool hangs, as the pompom sees it
-  const hu = ((b.hx * c + b.hy * z) >> 14) * long >> 8, hv = ((b.hy * c - b.hx * z) >> 14) * long >> 8;
-  const ox = (((b.hx * long) >> 8) * r) >> 10, oy = (((b.hy * long) >> 8) * r) >> 10; // and how far down that puts it all
-  for (let x = Math.max((X + ox - R) >> 8, 0); x <= Math.min((X + ox + R) >> 8, W - 1); x++) {
-    const u = ((x * 256 + 128 - X) * ir) >> 12, uu = u * u, u2 = ((x * 256 + 128 - X - ox) * ir) >> 12;
+  const X = b.x >> 4, Y = b.y >> 4, ir = tdiv(1048576, r), c = cs(b.a >> 10), z = sn(b.a >> 10), long = (k4 + 256) >> 1;
+  const small = r < 2200 ? 1 : 0, T0 = small << 12, ts = 6 - small, m = (64 >> small) - 1, tc = TC >> small, g0 = b.c * 64, g1 = b.d * 64;
+  // which way the wool hangs, as the pompom sees it, and how far down that puts it all
+  const hx = (clip(b.hx, -512, 512) * long) >> 8, hy = (clip(b.hy, -512, 512) * long) >> 8;
+  const hu = (((hx * c + hy * z) >> 14) * tc) >> 2, hv = (((hy * c - hx * z) >> 14) * tc) >> 2;
+  const CX = X + ((hx * r) >> 10), CY = Y + ((hy * r) >> 10), reach = 296 + ((long * 150) >> 8), R = (r * reach) >> 8, far = reach * reach;
+  // from one LED to the next in 65536ths of a cell
+  const k = tdiv(tc << 18, r), kc = (k * c) >> 8, kz = (k * z) >> 8;
+  for (let x = Math.max((CX - R) >> 8, 0), xe = Math.min((CX + R) >> 8, W - 1); x <= xe; x++) {
+    const dx = x * 256 + 128 - X, u = (dx * ir) >> 12, u2 = ((x * 256 + 128 - CX) * ir) >> 12;
     if (u2 * u2 >= far) continue;
-    const e = (isqrt(far - u2 * u2) * r) >> 8;
-    for (let y = Math.max((Y + oy - e) >> 8, 0), p = x * H + y, ye = Math.min((Y + oy + e) >> 8, H - 1); y <= ye; y++, p++) {
-      const v = ((y * 256 + 128 - Y) * ir) >> 12, d = uu + v * v, i = Math.min(d >> 9, 767), h = HANG[i];
-      const tu = ((((u * c + v * z) >> 14) - ((h * hu) >> 14)) * tc + mid) >> 8, tv = ((((v * c - u * z) >> 14) - ((h * hv) >> 14)) * tc + mid) >> 8;
-      let a = 0, q = 0;
-      if (tu >= 0 && tv >= 0 && tu < lim && tv < lim) {
-        q = (tv << ts) + tu;
-        a = clip((long + 36 - Q[q]) * 8, 0, 256);
-      }
-      if (a < 256) {
-        // what stands behind is in its shade
-        const w = clip((92000 - (d - 76 * u - 120 * v + 5000)) >> 9, 0, 120);
+    const e = (isqrt(far - u2 * u2) * r) >> 8, col = ((u + 608) >> 4) * 76 + 38;
+    const y0 = Math.max((CY - e + 127) >> 8, 0), pe = x * H + Math.min((CY + e - 128) >> 8, H - 1), dy = y0 * 256 + 128 - Y;
+    let v = dy * ir, tu = ((dx * kc) >> 8) + ((dy * kz) >> 8) + (8192 >> small << 8), tv = ((dy * kc) >> 8) - ((dx * kz) >> 8) + (8192 >> small << 8);
+    for (let p = x * H + y0; p <= pe; p++, v += ir * 256, tu += kz, tv += kc) {
+      const l = LAMP[col + (v >> 16)], h = (l >> 9) & 511, t = cut[T0 + ((((tv - h * hv) >> 16) & m) << ts) + (((tu - h * hu) >> 16) & m)], a = t >> 10;
+      if (a < 63) {
+        const w = l >> 18; // what stands behind is in its shade
         if (w) buf[p] = dim(buf[p], 256 - w);
+        if (!a) continue;
       }
-      if (!a) continue;
-      const wool = S[q] + (((S2[q] - S[q]) * f) >> 8), li = clip(ROUND[i] - ((((u * 41 + v * 60) >> 8) * LEAN[i]) >> 8), 60, 310);
-      const col = RAMP[(Y2[q] & yarn ? g1 : g0) + Math.min((wool * li) >> 10, 63)];
-      buf[p] = a > 255 ? col : mix(buf[p], col, a);
+      const q = RAMP[(t & yarn ? g1 : g0) + Math.min((((t >> 3) & 127) * (l & 511)) >> 9, 63)];
+      buf[p] = a < 63 ? mix(buf[p], q, a * 4) : q;
     }
   }
 }
-// how much of a LED a disc covers, from the square of the way to its middle
-const cover = (r, inv, d2) => (d2 >= (r + 128) * (r + 128) ? 0 : r > 128 && d2 <= (r - 128) * (r - 128) ? 256 : clip((((r * r - d2) * inv) >> 20) + 128, 0, 256));
 function eye(buf, b, e) {
   const r = (e.er * b.r) >> 8;
   if (r < 200) return;
-  const X = e.X >> 4, Y = e.Y >> 4, rp = (r * 143) >> 8, px = X + (e.qx >> 4), py = Y + (e.qy >> 4), rh = Math.max(r >> 2, 130), hx = X - ((r * 90) >> 8), hy = Y - ((r * 100) >> 8);
-  const ir = tdiv(524288, r), ip = tdiv(524288, rp), ih = tdiv(524288, rh), is = tdiv(23040, r), rs = r + 90;
-  const iS = tdiv(524288, rs);
-  for (let x = Math.max((X - r - 200) >> 8, 0); x <= Math.min((X + r + 260) >> 8, W - 1); x++) {
-    const cx = x * 256 + 128, dx = cx - X;
-    for (let y = Math.max((Y - r - 128) >> 8, 0), p = x * H + y; y <= Math.min((Y + r + 330) >> 8, H - 1); y++, p++) {
-      const cy = y * 256 + 128, dy = cy - Y, w = cover(r, ir, dx * dx + dy * dy);
-      if (w < 256) {
-        const k = cover(rs, iS, (dx - 40) * (dx - 40) + (dy - 130) * (dy - 130));
-        if (k) buf[p] = dim(buf[p], 256 - ((k * 140) >> 8));
-        if (!w) continue;
+  const X = e.X >> 4, Y = e.Y >> 4, rp = (r * 143) >> 8, px = X + (e.qx >> 4), py = Y + (e.qy >> 4), rh = Math.max(r >> 2, 130), hx = X - ((r * 90) >> 8), hy = Y - ((r * 100) >> 8), rs = r + 90;
+  const ir = tdiv(524288, r), ip = tdiv(524288, rp), ih = tdiv(524288, rh), is = tdiv(524288, rs), slope = tdiv(737280, r);
+  const rr = r * r, out = (r + 128) * (r + 128), inn = (r - 128) * (r - 128), pp = rp * rp, po = (rp + 128) * (rp + 128), hh = rh * rh, ho = (rh + 128) * (rh + 128), ss = rs * rs, so = (rs + 128) * (rs + 128);
+  for (let x = Math.max((X - r) >> 8, 0), xe = Math.min((X + r + 130) >> 8, W - 1); x <= xe; x++) {
+    const cx = x * 256 + 128, dx = cx - X, xx = dx * dx, sx = (dx - 40) * (dx - 40), wx = (cx - px) * (cx - px), gx = (cx - hx) * (cx - hx);
+    for (let y = Math.max((Y - r) >> 8, 0), p = x * H + y, ye = Math.min((Y + r + 220) >> 8, H - 1); y <= ye; y++, p++) {
+      const cy = y * 256 + 128, dy = cy - Y, d = xx + dy * dy;
+      let w = 256;
+      if (d > inn) {
+        const g = sx + (dy - 130) * (dy - 130);
+        if (g < so) buf[p] = dim(buf[p], 256 - ((cover(ss, is, g) * 140) >> 8));
+        if (d >= out) continue;
+        w = cover(rr, ir, d);
       }
-      let q = mix(0xffffff, 0xb8c4e0, clip(((dx + dy * 2 + r) * is) >> 8, 0, 256));
-      const k = cover(rp, ip, (cx - px) * (cx - px) + (cy - py) * (cy - py));
-      if (k) {
-        q = mix(q, 0x060410, k);
-        const g = cover(rh, ih, (cx - hx) * (cx - hx) + (cy - hy) * (cy - hy));
-        if (g) q = mix(q, 0xffffff, g);
+      let q = PEARL[clip(((dx + dy * 2 + r) * slope) >> 21, 0, 32)];
+      const f = wx + (cy - py) * (cy - py);
+      if (f < po) {
+        q = mix(q, 0x060410, cover(pp, ip, f));
+        const g = gx + (cy - hy) * (cy - hy);
+        if (g < ho) q = mix(q, 0xffffff, cover(hh, ih, g));
       }
       buf[p] = w > 255 ? q : mix(buf[p], q, w);
     }

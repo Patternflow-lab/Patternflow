@@ -33,14 +33,17 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W = 64, H = 128, N = W * H;
 constexpr int32_t TICK = 16667;  // 60 ticks a second
-constexpr int32_t NB = 80;       // most pompoms, those on their way out among them
+constexpr int32_t Q = 4096;      // places are in 4096ths of a LED and turns in 2^20ths
+constexpr int32_t NB = 40;       // most pompoms
 constexpr int32_t NE = 8;        // most eyes on one
+constexpr int32_t NP = 400;      // most pairs of them near enough to touch
 static const uint8_t MANY[5] = {5, 8, 13, 23, 40};
 static const int16_t MEAN[5] = {4250, 3400, 2660, 2000, 1500};  // how many, and their radius in 256ths of a LED
 static const uint32_t DYES[10] = {0xff2e7a, 0xffc21a, 0x20c8f0, 0x7be028, 0x9a4cff, 0xff6a1a, 0xfff0e0, 0x18d0a0, 0xff3030, 0x3a66ff};
 static const uint8_t MATES[10] = {6, 5, 6, 1, 0, 6, 8, 1, 1, 2};  // the yarn wound in with each
 constexpr int32_t TS = 64, TC = 16;  // the wool is drawn once, 64 cells across and 16 to a pompom's radius
 constexpr int32_t TUFTS = 520;
+constexpr int32_t RUNG = 80;  // a yarn's place in RAMP: 64 steps and room to run over
 
 float tipK = 0.0f, pompomsK = 2.0f, eyesK = 0.0f, shagK = 0.06f;  // where the Lab opens them
 
@@ -49,20 +52,29 @@ struct Eye {
   int32_t X, Y, qx, qy, vx, vy, on;
 };
 struct Pom {
-  int32_t x, y, a, vx, vy, w, x0, y0, a0, r, goal, big, c, d, yarn, hx, hy, hu, hv;
+  int32_t x, y, a, vx, vy, w, x0, y0, a0, r, q, goal, big, c, d, yarn, hx, hy, hu, hv, sx, sy, mx, my, mr;
   Eye e[NE];
+};
+struct Pair {
+  uint8_t i, j;
+  int16_t R, wi;
 };
 
 static uint8_t* mem = nullptr;
 static uint32_t* BUF;     // the frame a column at a time, packed colours
 static uint32_t* RAMP;    // each yarn from the dark between its tufts to the light on their tips
 static Pom* B;
-static uint8_t* WOOL[5];   // clipped, plain and long wool, then how long it must be to reach a cell, and which tufts are of the other yarn
-static uint8_t* SMALL[5];  // a quarter of the cells, for small pompoms
+static Pair* P;
+static int32_t* LAMP;     // the light, for each 16th of a radius across and down from the middle of a pompom
+static uint16_t* CUT;     // the wool as long as K4 has it
+static uint8_t* WOOL[3];  // clipped, plain and long, each 4096 cells and then a quarter as many for small pompoms
+static uint8_t* OWN;      // the last pompom to cover each LED whole, so those behind it are not drawn there
+static uint8_t* NEED;     // how long the wool must be to reach a cell, 255 for never
+static uint8_t* YARN;     // which tufts are of the other yarn: here and there, a belt, a half
+static uint32_t PEARL[33];  // the white of an eye, from the light round to the shade
 static int16_t SINE[1024];
-static int16_t ROUND[768], HANG[768], LEAN[768];
 static uint32_t seed = 0, rs = 1;
-static int32_t acc = 0, k1 = 0, k3 = 0, k4 = 0, want = 2, have = 0, card = 0, dealt = 0;
+static int32_t acc = 0, k1 = 0, k3 = 0, k4 = 0, len = 999, solid = 0, sag = 0, want = 2, have = 0, np = 0, card = 0, dealt = 0;
 static int32_t lean = 0, aim = 0, hold = 0, way = 1, dn = 0, G = 0, gx = 0, gy = 0, next = 0, ev = 0, et = 0, turn = 0, side = 1;
 static uint8_t deck[10] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, hand[4] = {0, 1, 2, 3};
 static bool init = false;
@@ -71,18 +83,14 @@ static inline int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
 static inline int32_t imin(int32_t a, int32_t b) { return a < b ? a : b; }
 static inline int32_t imax(int32_t a, int32_t b) { return a > b ? a : b; }
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
-static int32_t isqrt(int32_t n) {
-  if (n <= 0) return 0;
-  uint32_t v = (uint32_t)n, r = 0, b = 1u << 30;
-  while (b > v) b >>= 2;
-  while (b) {
-    if (v >= r + b) {
-      v -= r + b;
-      r = (r >> 1) + b;
-    } else r >>= 1;
-    b >>= 2;
-  }
-  return (int32_t)r;
+static uint8_t ROOT[256];  // 16 times the root of each number up to 255
+static inline int32_t isqrt(int32_t n) {
+  if (n < 256) return n > 0 ? ROOT[n] >> 4 : 0;
+  // the root of the top 8 bits, put right once by dividing, is out by one at most
+  const int32_t s = (25 - __builtin_clz((uint32_t)n)) & ~1;
+  int32_t r = ((ROOT[n >> s] + 1) << (s >> 1)) >> 4;
+  r = (r + n / r) >> 1;
+  return r - (r * r > n);
 }
 static inline int32_t sn(int32_t a) { return SINE[a & 1023]; }
 static inline int32_t cs(int32_t a) { return SINE[(a + 256) & 1023]; }
@@ -107,7 +115,6 @@ static int32_t knob256(float v, int32_t lo, int32_t hi) { return clip(PFMath::if
 
 // tuft over tuft, from the rim in to the middle
 static void wool(uint8_t* S, int32_t L, int32_t k) {
-  uint8_t *need = WOOL[3], *yarns = WOOL[4];
   seed = 0x5eed1234;
   memset(S, k ? 64 : 150, TS * TS);
   for (int32_t i = 0; i < TUFTS; i++) {
@@ -128,25 +135,32 @@ static void wool(uint8_t* S, int32_t L, int32_t k) {
         if (e >= (r + 128) * (r + 128)) continue;
         const int32_t a = imin(r + 128 - isqrt(e), 256), p = y * TS + x;
         S[p] = (uint8_t)(S[p] + (((((v * (k == 2 ? 88 + ((168 * t) >> 8) : 108 + ((148 * t) >> 8))) >> 8) - S[p]) * a) >> 8));
-        if (k == 1 && a > 128) yarns[p] = yarn;
-        if (k == 2 && a > 128) need[p] = (uint8_t)imin(need[p], clip(((t - 30) * 290) >> 8, 0, 254));
+        if (k == 1 && a > 128) YARN[p] = yarn;
+        if (k == 2 && a > 128) NEED[p] = (uint8_t)imin(NEED[p], clip(((t - 30) * 290) >> 8, 0, 254));
       }
   }
 }
 
 void setup() {
   if (mem) return;
-  constexpr size_t size = 4 * (N + 640) + sizeof(Pom) * NB + 5 * (4096 + 1024);
+  constexpr size_t size = 4 * (N + RUNG * 10) + sizeof(Pom) * NB + 4 * 5776 + sizeof(Pair) * NP + 7 * 5120 + N;
   mem = (uint8_t*)PFMem::alloc(size);
   if (!mem) return;
   memset(mem, 0, size);
   BUF = (uint32_t*)mem;
   RAMP = BUF + N;
-  B = (Pom*)(RAMP + 640);
-  uint8_t* at = (uint8_t*)(B + NB);
-  for (int32_t i = 0; i < 5; i++, at += 5120) {
-    WOOL[i] = at;
-    SMALL[i] = at + 4096;
+  B = (Pom*)(RAMP + RUNG * 10);
+  LAMP = (int32_t*)(B + NB);
+  P = (Pair*)(LAMP + 5776);
+  CUT = (uint16_t*)(P + NP);
+  uint8_t* at = (uint8_t*)(CUT + 5120);
+  for (int32_t i = 0; i < 3; i++, at += 5120) WOOL[i] = at;
+  NEED = at;
+  YARN = at + 5120;
+  OWN = YARN + 5120;
+  for (int32_t i = 0, r = 0; i < 256; i++) {
+    while ((r + 1) * (r + 1) <= i * 256) r++;
+    ROOT[i] = (uint8_t)r;
   }
   // Bhaskara's sine, 1024 to the turn, Q14
   for (int32_t a = 0; a < 1024; a++) {
@@ -154,29 +168,33 @@ void setup() {
     SINE[a] = (int16_t)(a < 512 ? v : -v);
   }
   for (int32_t c = 0; c < 10; c++)
-    for (int32_t k = 0; k < 64; k++) RAMP[c * 64 + k] = k < 32 ? dim(DYES[c], (uint32_t)(k * 8 + 8)) : mix(DYES[c], 0xffffff, (uint32_t)((k - 32) * 4));
+    for (int32_t k = 0; k < RUNG; k++) RAMP[c * RUNG + k] = k < 32 ? dim(DYES[c], (uint32_t)(k * 8 + 8)) : mix(DYES[c], 0xffffff, (uint32_t)((imin(k, 63) - 32) * 4));
+  for (int32_t i = 0; i < 33; i++) PEARL[i] = mix(0xffffff, 0xb8c4e0, (uint32_t)(i * 8));
   for (int32_t y = 0, p = 0; y < TS; y++)
     for (int32_t x = 0; x < TS; x++, p++) {
       const int32_t u = x * 2 - 63, v = y * 2 - 63;
-      WOOL[3][p] = u * u + v * v < 760 ? 0 : 255;
+      NEED[p] = u * u + v * v < 760 ? 0 : 255;
     }
   wool(WOOL[0], 500, 0);
   wool(WOOL[1], 1520, 1);
   wool(WOOL[2], 2700, 2);
-  for (int32_t y = 0, p = 0; y < 32; y++)
+  for (int32_t y = 0, p = 4096; y < 32; y++)
     for (int32_t x = 0; x < 32; x++, p++) {
       const int32_t q = y * 128 + x * 2;
-      for (int32_t i = 0; i < 4; i++) SMALL[i][p] = (uint8_t)((WOOL[i][q] + WOOL[i][q + 1] + WOOL[i][q + 64] + WOOL[i][q + 65] + 2) >> 2);
-      SMALL[4][p] = WOOL[4][q];
+      for (int32_t i = 0; i < 4; i++) {
+        uint8_t* T = i < 3 ? WOOL[i] : NEED;
+        T[p] = (uint8_t)((T[q] + T[q + 1] + T[q + 64] + T[q + 65] + 2) >> 2);
+      }
+      YARN[p] = YARN[q];
     }
-  // by the square of the way out from the middle, 128 to the radius: the light on wool there, how far it can hang,
-  // and how much of the light's own side it still shows
-  for (int32_t i = 0; i < 768; i++) {
-    const int32_t d = i * 512;
-    ROUND[i] = (int16_t)(226 - (d >> 10) + (d > 50000 ? imin((d - 50000) >> 9, 150) : 0));
-    HANG[i] = (int16_t)clip((isqrt(d) - 100) * 14, 0, 4400);
-    LEAN[i] = (int16_t)(d > 52000 ? 58400 / isqrt(d) : 256);
-  }
+  // how much light falls on wool there, how far wool there can hang and how much of its shade falls on what stands
+  // behind, in 9, 9 and 7 bits
+  for (int32_t i = 0, p = 0; i < 76; i++)
+    for (int32_t j = 0; j < 76; j++, p++) {
+      const int32_t u = i * 16 - 600, v = j * 16 - 600, d = u * u + v * v, r = isqrt(d);
+      const int32_t on = 226 - (d >> 10) + (d > 50000 ? imin((d - 50000) >> 9, 150) : 0) - (u * 41 + v * 60) / (imax(r, 228) + 28);
+      LAMP[p] = clip(on, 60, 310) | (clip(((r - 100) * 14) >> 4, 0, 275) << 9) | (clip((87000 - d + 76 * u + 120 * v) >> 9, 0, 120) << 18);
+    }
 }
 
 // the next of a shuffled hand, each once before any comes again
@@ -236,11 +254,10 @@ static void look(Pom& b) {
     e.er = (int16_t)(e.r[j] + (((e.r[j + 1] - e.r[j]) * f) >> 8));
   }
 }
-// Places are in 4096ths of a LED and turns in 2^20ths.
 static void pompom(Pom& b) {
   memset(&b, 0, sizeof(Pom));
-  b.x = (8 + rnd(48)) * 4096;
-  b.y = (8 + rnd(112)) * 4096;
+  b.x = (8 + rnd(48)) * Q;
+  b.y = (8 + rnd(112)) * Q;
   b.a = rnd(1024) * 1024;
   b.big = 206 + rnd(100);
   b.c = deal(deck, 10, card);
@@ -257,9 +274,8 @@ static void crowd() {
   for (int32_t i = 0; i < have; i++) B[i].goal = i < n ? (MEAN[want] * B[i].big) >> 8 : 0;
 }
 
-// how far round a turn carries the rim, and how much of a turn a way along the rim is
+// how far round a turn carries the rim
 static inline int32_t along(int32_t a, int32_t r) { return (((a * r) >> 12) * 402) >> 10; }
-static inline int32_t about(int32_t l, int32_t r) { return l * 10433 / r; }
 
 // what the hands do now and then
 static void hands() {
@@ -294,51 +310,61 @@ static void hands() {
 }
 
 static void wall(Pom& p, int32_t o, int32_t nx, int32_t ny) {
-  if (o <= 0) return;
   p.x += nx * o;
   p.y += ny * o;
-  const int32_t slip = (p.y - p.y0) * nx - (p.x - p.x0) * ny - along(p.a - p.a0, p.r), l = clip(-slip / 3, -(o >> 3), o >> 3);
+  const int32_t slip = (p.y - p.y0) * nx - (p.x - p.x0) * ny - along(p.a - p.a0, p.r), l = clip((-slip * 85) >> 8, -(o >> 3), o >> 3);
   p.x -= l * ny;
   p.y += l * nx;
-  p.a -= about(2 * l, p.r);
+  p.a -= (l * p.q) >> 9;
+}
+// which are near enough to touch before the next tick
+static void near() {
+  const int32_t thick = 244 + ((k4 + 256) >> 4);  // longer wool keeps them further apart
+  np = 0;
+  for (int32_t i = 0; i < have; i++) {
+    Pom& p = B[i];
+    const int32_t rp = (p.r * thick) >> 8, m = (p.r >> 4) * (p.r >> 4);
+    p.q = 10683392 / p.r;
+    for (int32_t j = i + 1; j < have && np < NP; j++) {
+      const Pom& q = B[j];
+      const int32_t R = rp + ((q.r * thick) >> 8), far = R + 700, dx = (p.x - q.x) >> 4, dy = (p.y - q.y) >> 4;
+      if (dx >= far || dx <= -far || dy >= far || dy <= -far || dx * dx + dy * dy >= far * far) continue;
+      const int32_t mj = (q.r >> 4) * (q.r >> 4);
+      P[np++] = {(uint8_t)i, (uint8_t)j, (int16_t)R, (int16_t)(mj * 256 / (m + mj))};
+    }
+  }
 }
 // everything out of everything else, the lighter one further, and what rubs turns
 static void press() {
-  const int32_t thick = 244 + ((k4 + 256) >> 4);  // longer wool keeps them further apart
-  for (int32_t i = 0; i < have; i++) {
-    Pom& p = B[i];
-    const int32_t rp = (p.r * thick) >> 8;
-    for (int32_t j = i + 1; j < have; j++) {
-      Pom& q = B[j];
-      const int32_t R = rp + ((q.r * thick) >> 8), dx = (p.x - q.x) >> 4, dy = (p.y - q.y) >> 4;
-      if (dx >= R || dx <= -R || dy >= R || dy <= -R) continue;
-      const int32_t d2 = dx * dx + dy * dy;
-      if (d2 >= R * R) continue;
-      const int32_t d = imax(isqrt(d2), 1), nx = dx * 1024 / d, ny = d2 ? dy * 1024 / d : 1024, o = (R - d) * 10;  // wool gives
-      const int32_t mi = (p.r >> 4) * (p.r >> 4), mj = (q.r >> 4) * (q.r >> 4), wi = mj * 256 / (mi + mj), wj = 256 - wi;
-      const int32_t oi = (o * wi) >> 8, oj = (o * wj) >> 8;
-      p.x += (oi * nx) >> 10;
-      p.y += (oi * ny) >> 10;
-      q.x -= (oj * nx) >> 10;
-      q.y -= (oj * ny) >> 10;
-      const int32_t sx = p.x - p.x0 - q.x + q.x0, sy = p.y - p.y0 - q.y + q.y0;
-      const int32_t slip = ((sy * nx - sx * ny) >> 10) - along(p.a - p.a0, p.r) - along(q.a - q.a0, q.r);
-      const int32_t l = clip(-slip / 3, -(o >> 3), o >> 3), li = (l * wi) >> 8, lj = (l * wj) >> 8;
-      p.x -= (li * ny) >> 10;
-      p.y += (li * nx) >> 10;
-      q.x += (lj * ny) >> 10;
-      q.y -= (lj * nx) >> 10;
-      p.a -= about(2 * li, p.r);
-      q.a -= about(2 * lj, q.r);
-    }
+  for (const Pair *k = P, *end = P + np; k < end; k++) {
+    Pom &p = B[k->i], &q = B[k->j];
+    const int32_t R = k->R, dx = (p.x - q.x) >> 4, dy = (p.y - q.y) >> 4;
+    if (dx >= R || dx <= -R || dy >= R || dy <= -R) continue;
+    const int32_t d2 = dx * dx + dy * dy;
+    if (d2 >= R * R) continue;
+    const int32_t d = imax(isqrt(d2), 1), v = 1048576 / d, nx = (dx * v) >> 10, ny = d2 ? (dy * v) >> 10 : 1024, o = (R - d) * 10;  // wool gives
+    const int32_t wi = k->wi, wj = 256 - wi, oi = (o * wi) >> 8, oj = (o * wj) >> 8;
+    p.x += (oi * nx) >> 10;
+    p.y += (oi * ny) >> 10;
+    q.x -= (oj * nx) >> 10;
+    q.y -= (oj * ny) >> 10;
+    const int32_t sx = p.x - p.x0 - q.x + q.x0, sy = p.y - p.y0 - q.y + q.y0;
+    const int32_t slip = ((sy * nx - sx * ny) >> 10) - along(p.a - p.a0, p.r) - along(q.a - q.a0, q.r);
+    const int32_t l = clip((-slip * 85) >> 8, -(o >> 3), o >> 3), li = (l * wi) >> 8, lj = (l * wj) >> 8;
+    p.x -= (li * ny) >> 10;
+    p.y += (li * nx) >> 10;
+    q.x += (lj * ny) >> 10;
+    q.y -= (lj * nx) >> 10;
+    p.a -= (li * p.q) >> 9;
+    q.a -= (lj * q.q) >> 9;
   }
   for (int32_t i = 0; i < have; i++) {
     Pom& p = B[i];
     const int32_t r = (p.r * 250) >> 4;
-    wall(p, r - p.x, 1, 0);
-    wall(p, p.x + r - W * 4096, -1, 0);
-    wall(p, r - p.y, 0, 1);
-    wall(p, p.y + r - H * 4096, 0, -1);
+    if (p.x < r) wall(p, r - p.x, 1, 0);
+    else if (p.x > W * Q - r) wall(p, p.x + r - W * Q, -1, 0);
+    if (p.y < r) wall(p, r - p.y, 0, 1);
+    else if (p.y > H * Q - r) wall(p, p.y + r - H * Q, 0, -1);
   }
 }
 // A pupil falls like anything else, until the rim of its eye stops it. It keeps no more than a little of the knock and
@@ -376,10 +402,6 @@ static void roll(const Pom& b, Eye& e, int32_t c, int32_t z) {
 }
 
 static void tick() {
-  G = 430;
-  gx = 0;
-  gy = 0;
-  hands();
   // tipped one way, given time to settle, and tipped the other
   if (--hold <= 0) {
     hold = 90 + rnd(150);
@@ -387,6 +409,10 @@ static void tick() {
     aim = way * (rnd(4) ? 6000 + rnd(7500) : 14000 + rnd(9000));
   }
   lean += (aim - lean) / 26;
+  G = 430;
+  gx = 0;
+  gy = 0;
+  hands();
   // down is an angle in 65536ths of a turn, and the short way round to where it is going
   const int32_t to = k1 * 128 + lean + turn, d = ((to - dn + 98304) & 65535) - 32768;
   dn = (dn + d / 7) & 65535;
@@ -416,7 +442,8 @@ static void tick() {
     b.y += b.vy;
     b.a += b.w;
   }
-  for (int32_t it = 0; it < 5; it++) press();
+  near();
+  for (int32_t i = 0; i < 5; i++) press();
   for (int32_t i = 0; i < have; i++) {
     Pom& b = B[i];
     b.vx = b.x - b.x0;
@@ -471,74 +498,118 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-static void ball(const Pom& b) {
-  const int32_t r = b.r;
-  if (r < 200) return;
-  const int32_t X = b.x >> 4, Y = b.y >> 4, ir = 1048576 / r, c = cs(b.a >> 10), z = sn(b.a >> 10);
-  uint8_t* const* T = r < 2200 ? SMALL : WOOL;
-  const int32_t sh = r < 2200 ? 1 : 0, j = k4 < 0 ? 0 : 1, f = k4 < 0 ? k4 + 256 : k4, ts = 6 - sh, lim = 64 >> sh, tc = TC >> sh, mid = 8192 >> sh;
-  const uint8_t *S = T[j], *S2 = T[j + 1], *Q = T[3], *Y2 = T[4];
-  const int32_t lng = (k4 + 256) >> 1;  // 0 to 256
-  const int32_t reach = 296 + ((lng * 150) >> 8), R = (r * reach) >> 8, far = reach * reach;
-  const uint32_t *g0 = RAMP + b.c * 64, *g1 = RAMP + b.d * 64;
-  // which way the wool hangs, as the pompom sees it
-  const int32_t hu = (((b.hx * c + b.hy * z) >> 14) * lng) >> 8, hv = (((b.hy * c - b.hx * z) >> 14) * lng) >> 8;
-  const int32_t ox = (((b.hx * lng) >> 8) * r) >> 10, oy = (((b.hy * lng) >> 8) * r) >> 10;  // and how far down that puts it all
-  for (int32_t x = imax((X + ox - R) >> 8, 0); x <= imin((X + ox + R) >> 8, W - 1); x++) {
-    const int32_t u = ((x * 256 + 128 - X) * ir) >> 12, uu = u * u, u2 = ((x * 256 + 128 - X - ox) * ir) >> 12;
+// The wool as long as K4 has it: how much of a cell it covers, how light it is and which yarn, in 6, 7 and 3 bits.
+static void trim() {
+  const int32_t j = k4 < 0 ? 0 : 1, f = k4 < 0 ? k4 + 256 : k4, reach = ((k4 + 256) >> 1) + 36;
+  const uint8_t *S = WOOL[j], *L = WOOL[j + 1];
+  for (int32_t p = 0; p < 5120; p++)
+    CUT[p] = (uint16_t)(((NEED[p] > 250 ? 0 : clip((reach - NEED[p]) * 2, 0, 63)) << 10) | (((S[p] + (((L[p] - S[p]) * f) >> 8)) >> 1) << 3) | YARN[p]);
+  len = k4;
+  // how far out from the middle nothing shows through it, in 256ths of a radius
+  int32_t in = 1 << 30;
+  for (int32_t y = 0, p = 0; y < 64; y++)
+    for (int32_t x = 0; x < 64; x++, p++)
+      if (CUT[p] < 63 << 10) in = imin(in, (x * 2 - 63) * (x * 2 - 63) + (y * 2 - 63) * (y * 2 - 63));
+  for (int32_t y = 0, p = 4096; y < 32; y++)
+    for (int32_t x = 0; x < 32; x++, p++)
+      if (CUT[p] < 63 << 10) in = imin(in, 4 * ((x * 2 - 31) * (x * 2 - 31) + (y * 2 - 31) * (y * 2 - 31)));
+  solid = isqrt(in * 64) - 10;
+  sag = clip(((solid - 100) * 14) >> 4, 0, 275);
+}
+// what each pompom hides of those behind it, and how far its wool hangs
+static void hide() {
+  const int32_t lng = (k4 + 256) >> 1;
+  memset(OWN, 0, N);
+  for (int32_t i = 0; i < have; i++) {
+    Pom& b = B[i];
+    b.sx = (clip(b.hx, -512, 512) * lng) >> 8;
+    b.sy = (clip(b.hy, -512, 512) * lng) >> 8;
+    // the middle of its wool has sunk with the rest
+    const int32_t X = b.mx = (b.x >> 4) + ((((b.sx * sag) >> 8) * b.r) >> 10), Y = b.my = (b.y >> 4) + ((((b.sy * sag) >> 8) * b.r) >> 10), R = b.mr = (b.r * solid) >> 8;
+    if (!i || b.r < 200) continue;
+    for (int32_t x = imax((X - R + 127) >> 8, 0), xe = imin((X + R - 128) >> 8, W - 1); x <= xe; x++) {
+      const int32_t dx = x * 256 + 128 - X, e = isqrt(R * R - dx * dx), y0 = imax((Y - e + 127) >> 8, 0), y1 = imin((Y + e - 128) >> 8, H - 1);
+      if (y1 >= y0) memset(OWN + x * H + y0, i, (size_t)(y1 - y0 + 1));
+    }
+  }
+}
+template <int32_t small>
+static void ball(const Pom& b, int32_t me) {
+  const int32_t r = b.r, X = b.x >> 4, Y = b.y >> 4, ir = 1048576 / r, c = cs(b.a >> 10), z = sn(b.a >> 10), lng = (k4 + 256) >> 1;
+  constexpr int32_t ts = 6 - small, m = (64 >> small) - 1, tc = TC >> small;
+  const int32_t yarn = b.yarn;
+  const uint16_t* const T = CUT + (small << 12);
+  const uint32_t* const g[2] = {RAMP + b.c * RUNG, RAMP + b.d * RUNG};
+  // which way the wool hangs, as the pompom sees it, and how far down that puts it all
+  const int32_t hu = (((b.sx * c + b.sy * z) >> 14) * tc) >> 2, hv = (((b.sy * c - b.sx * z) >> 14) * tc) >> 2;
+  const int32_t CX = X + ((b.sx * r) >> 10), CY = Y + ((b.sy * r) >> 10), reach = 296 + ((lng * 150) >> 8), R = (r * reach) >> 8, far = reach * reach;
+  const int32_t R1 = b.mr;
+  // from one LED to the next in 65536ths of a cell
+  const int32_t k = (tc << 18) / r, kc = (k * c) >> 8, kz = (k * z) >> 8, dv = ir * 256;
+  for (int32_t x = imax((CX - R) >> 8, 0), xe = imin((CX + R) >> 8, W - 1); x <= xe; x++) {
+    const int32_t dx = x * 256 + 128 - X, u = (dx * ir) >> 12, u2 = ((x * 256 + 128 - CX) * ir) >> 12;
     if (u2 * u2 >= far) continue;
-    const int32_t e = (isqrt(far - u2 * u2) * r) >> 8, ye = imin((Y + oy + e) >> 8, H - 1);
-    int32_t y = imax((Y + oy - e) >> 8, 0);
-    uint32_t* p = BUF + x * H + y;
-    for (; y <= ye; y++, p++) {
-      const int32_t v = ((y * 256 + 128 - Y) * ir) >> 12, d = uu + v * v, i = imin(d >> 9, 767), h = HANG[i];
-      const int32_t tu = ((((u * c + v * z) >> 14) - ((h * hu) >> 14)) * tc + mid) >> 8, tv = ((((v * c - u * z) >> 14) - ((h * hv) >> 14)) * tc + mid) >> 8;
-      int32_t a = 0, q = 0;
-      if (tu >= 0 && tv >= 0 && tu < lim && tv < lim) {
-        q = (tv << ts) + tu;
-        a = clip((lng + 36 - Q[q]) * 8, 0, 256);
+    const int32_t e = (isqrt(far - u2 * u2) * r) >> 8;
+    const int32_t* const col = LAMP + ((u + 608) >> 4) * 76 + 38;
+    const uint8_t* const own = OWN + x * H;
+    int32_t y0 = imax((CY - e + 127) >> 8, 0), y1 = imin((CY + e - 128) >> 8, H - 1);
+    while (y0 <= y1 && own[y0] > me) y0++;
+    while (y0 <= y1 && own[y1] > me) y1--;
+    const int32_t dy = y0 * 256 + 128 - Y;
+    int32_t v = dy * ir, tu = ((dx * kc) >> 8) + ((dy * kz) >> 8) + ((8192 >> small) << 8), tv = ((dy * kc) >> 8) - ((dx * kz) >> 8) + ((8192 >> small) << 8);
+    uint32_t *p = BUF + x * H + y0, *const pe = BUF + x * H + y1 + 1, *in = pe, *out = pe;  // nothing shows through between in and out
+    const int32_t mx = x * 256 + 128 - b.mx;
+    if (iabs(mx) < R1) {
+      const int32_t w = isqrt(R1 * R1 - mx * mx);
+      in = BUF + x * H + clip((b.my - w + 127) >> 8, y0, y1 + 1);
+      out = BUF + x * H + clip((b.my + w + 128) >> 8, y0, y1 + 1);
+    }
+    for (;;) {
+      for (uint32_t* const e1 = p < in ? in : pe; p < e1; p++, v += dv, tu += kz, tv += kc) {
+        const int32_t l = col[v >> 16], h = (l >> 9) & 511, t = T[((((tv - h * hv) >> 16) & m) << ts) + (((tu - h * hu) >> 16) & m)], a = t >> 10;
+        const uint32_t q = g[(t & yarn) != 0][(((t >> 3) & 127) * (l & 511)) >> 9];
+        *p = mix(dim(*p, (uint32_t)(256 - (l >> 18))), q, (uint32_t)((a + (a == 63)) * 4));  // what stands behind is in its shade
       }
-      if (a < 256) {
-        // what stands behind is in its shade
-        const int32_t w = clip((92000 - (d - 76 * u - 120 * v + 5000)) >> 9, 0, 120);
-        if (w) *p = dim(*p, (uint32_t)(256 - w));
+      if (p >= pe) break;
+      for (; p < out; p++, v += dv, tu += kz, tv += kc) {
+        const int32_t l = col[v >> 16], h = (l >> 9) & 511, t = T[((((tv - h * hv) >> 16) & m) << ts) + (((tu - h * hu) >> 16) & m)];
+        *p = g[(t & yarn) != 0][(((t >> 3) & 127) * (l & 511)) >> 9];
       }
-      if (!a) continue;
-      const int32_t wl = S[q] + (((S2[q] - S[q]) * f) >> 8), li = clip(ROUND[i] - ((((u * 41 + v * 60) >> 8) * LEAN[i]) >> 8), 60, 310);
-      const uint32_t col = (Y2[q] & b.yarn ? g1 : g0)[imin((wl * li) >> 10, 63)];
-      *p = a > 255 ? col : mix(*p, col, (uint32_t)a);
+      in = p;
+      if (p >= pe) break;
     }
   }
 }
 // how much of a LED a disc covers, from the square of the way to its middle
-static inline int32_t cover(int32_t r, int32_t inv, int32_t d2) {
-  if (d2 >= (r + 128) * (r + 128)) return 0;
-  if (r > 128 && d2 <= (r - 128) * (r - 128)) return 256;
-  return clip((((r * r - d2) * inv) >> 20) + 128, 0, 256);
-}
-static void eye(const Pom& b, const Eye& e) {
+static inline int32_t cover(int32_t rr, int32_t inv, int32_t d2) { return clip((((rr - d2) * inv) >> 20) + 128, 0, 256); }
+static inline int32_t sq(int32_t v) { return v * v; }
+static void eye(const Pom& b, const Eye& e, int32_t me) {
   const int32_t r = (e.er * b.r) >> 8;
   if (r < 200) return;
-  const int32_t X = e.X >> 4, Y = e.Y >> 4, rp = (r * 143) >> 8, px = X + (e.qx >> 4), py = Y + (e.qy >> 4);
-  const int32_t rh = imax(r >> 2, 130), hx = X - ((r * 90) >> 8), hy = Y - ((r * 100) >> 8);
-  const int32_t ir = 524288 / r, ip = 524288 / rp, ih = 524288 / rh, is = 23040 / r, rs2 = r + 90, iS = 524288 / rs2;
-  for (int32_t x = imax((X - r - 200) >> 8, 0); x <= imin((X + r + 260) >> 8, W - 1); x++) {
-    const int32_t cx = x * 256 + 128, dx = cx - X, ye = imin((Y + r + 330) >> 8, H - 1);
-    int32_t y = imax((Y - r - 128) >> 8, 0);
-    uint32_t* p = BUF + x * H + y;
-    for (; y <= ye; y++, p++) {
-      const int32_t cy = y * 256 + 128, dy = cy - Y, w = cover(r, ir, dx * dx + dy * dy);
-      if (w < 256) {
-        const int32_t k = cover(rs2, iS, (dx - 40) * (dx - 40) + (dy - 130) * (dy - 130));
-        if (k) *p = dim(*p, (uint32_t)(256 - ((k * 140) >> 8)));
-        if (!w) continue;
+  const int32_t X = e.X >> 4, Y = e.Y >> 4, rp = (r * 143) >> 8, px = X + (e.qx >> 4), py = Y + (e.qy >> 4), rh = imax(r >> 2, 130), hx = X - ((r * 90) >> 8), hy = Y - ((r * 100) >> 8), rs2 = r + 90;
+  const int32_t ir = 524288 / r, ip = 524288 / rp, ih = 524288 / rh, is = 524288 / rs2, slope = 737280 / r;
+  const int32_t rr = r * r, out = sq(r + 128), inn = sq(r - 128), pp = rp * rp, po = sq(rp + 128), hh = rh * rh, ho = sq(rh + 128), ss = rs2 * rs2, so = sq(rs2 + 128);
+  for (int32_t x = imax((X - r) >> 8, 0), xe = imin((X + r + 130) >> 8, W - 1); x <= xe; x++) {
+    const int32_t cx = x * 256 + 128, dx = cx - X, xx = dx * dx, sx = sq(dx - 40), wx = sq(cx - px), ux = sq(cx - hx);
+    const uint8_t* const own = OWN + x * H;
+    int32_t y = imax((Y - r) >> 8, 0), ye = imin((Y + r + 220) >> 8, H - 1);
+    while (y <= ye && own[y] > me) y++;
+    while (y <= ye && own[ye] > me) ye--;
+    for (uint32_t* p = BUF + x * H + y; y <= ye; y++, p++) {
+      const int32_t cy = y * 256 + 128, dy = cy - Y, d = xx + dy * dy;
+      int32_t w = 256;
+      if (d > inn) {
+        const int32_t g = sx + sq(dy - 130);
+        if (g < so) *p = dim(*p, (uint32_t)(256 - ((cover(ss, is, g) * 140) >> 8)));
+        if (d >= out) continue;
+        w = cover(rr, ir, d);
       }
-      uint32_t q = mix(0xffffff, 0xb8c4e0, (uint32_t)clip(((dx + dy * 2 + r) * is) >> 8, 0, 256));
-      const int32_t k = cover(rp, ip, (cx - px) * (cx - px) + (cy - py) * (cy - py));
-      if (k) {
-        q = mix(q, 0x060410, (uint32_t)k);
-        const int32_t g = cover(rh, ih, (cx - hx) * (cx - hx) + (cy - hy) * (cy - hy));
-        if (g) q = mix(q, 0xffffff, (uint32_t)g);
+      uint32_t q = PEARL[clip(((dx + dy * 2 + r) * slope) >> 21, 0, 32)];
+      const int32_t f = wx + sq(cy - py);
+      if (f < po) {
+        q = mix(q, 0x060410, (uint32_t)cover(pp, ip, f));
+        const int32_t g = ux + sq(cy - hy);
+        if (g < ho) q = mix(q, 0xffffff, (uint32_t)cover(hh, ih, g));
       }
       *p = w > 255 ? q : mix(*p, q, (uint32_t)w);
     }
@@ -548,14 +619,16 @@ static void eye(const Pom& b, const Eye& e) {
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (mem) {
-    for (int32_t y = 0; y < H; y++) {
-      const uint32_t c = mix(0x4a24a0, 0x180a50, (uint32_t)(y * 2));
-      for (uint32_t *p = BUF + y, *e = p + N; p < e; p += H) *p = c;
-    }
+    if (len != k4) trim();
+    for (int32_t y = 0; y < H; y++) BUF[y] = mix(0x4a24a0, 0x180a50, (uint32_t)(y * 2));
+    for (int32_t x = 1; x < W; x++) memcpy(BUF + x * H, BUF, H * 4);
+    hide();
     for (int32_t i = 0; i < have; i++) {
-      ball(B[i]);
+      if (B[i].r < 200) continue;
+      if (B[i].r < 2200) ball<1>(B[i], i);
+      else ball<0>(B[i], i);
       for (const Eye& e : B[i].e)
-        if (e.on) eye(B[i], e);
+        if (e.on) eye(B[i], e, i);
     }
     const uint32_t* p = BUF;
     for (int32_t x = 0; x < W; x++)
