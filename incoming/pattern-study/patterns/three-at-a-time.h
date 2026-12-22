@@ -418,12 +418,13 @@ static void shadow(const Ball& b) {
     const int32_t X = (((b.w >> 4) * cx) >> 14) - (((k * D - cd + f) * sx) >> 14) + 8192, top = k * P - cp + 16384, down = f * ST / cx;
     for (int32_t x = imax((X - rx) >> 8, 0); x <= imin((X + rx) >> 8, W - 1); x++) {
       const int32_t dx = x * 256 + 128 - X, back = top + (((x * 256 - 8064) * m) >> 14), yc = back + down;
-      const int32_t end = imin(imin((back + T + 127) >> 8, (yc + half) >> 8), H);
-      int32_t y = imax(imax((back + 127) >> 8, (yc - half) >> 8), 0);
+      const int32_t end = imin(imin((back + T + 255) >> 8, (yc + half) >> 8), H);
+      int32_t y = imax(imax(back >> 8, (yc - half) >> 8), 0);
       for (uint32_t* p = BUF + x * H + y; y < end; y++, p++) {
-        const int32_t u = (((y * 256 + 128 - back) * deep) >> 8) - f, w = ((dx + ((u * sx) >> 14)) * side) >> 8;
+        const int32_t q = y * 256 + 128 - back, u = ((q * deep) >> 8) - f, w = ((dx + ((u * sx) >> 14)) * side) >> 8;
         const int32_t a = (u * ir) >> 12, c = (w * ir) >> 12, d = a * a + c * c;
-        if (d < 65536) *p = dim(*p, (uint32_t)(256 - ((dark * imin((65536 - d) >> 7, 256)) >> 8)));
+        // a LED on an edge of the tread takes as much of it as is tread
+        if (d < 65536) *p = dim(*p, (uint32_t)(256 - ((dark * imin(imin((65536 - d) >> 7, 256), imin(q, T - q) + 128)) >> 8)));
       }
     }
   }
