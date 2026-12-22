@@ -29,10 +29,10 @@ const WADE = 17; // how far under its middle a bird meets the water
 // by how many: rows, birds a row, LEDs between two of them Q8, how big a bird is Q8, the first row and the way to the next
 const ROWS = [2, 3, 4, 5, 6];
 const LINE = [4, 4, 6, 6, 8];
-const GAP = [10240, 9216, 6144, 4992, 3968];
-const SIZE = [404, 320, 256, 206, 166];
+const GAP = [10240, 9728, 7168, 5632, 4480];
+const SIZE = [404, 320, 244, 206, 166];
 const TOPY = [70, 50, 40, 32, 25];
-const STEP = [50, 39, 31, 25, 20];
+const STEP = [50, 39, 32, 25, 20];
 
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
@@ -129,7 +129,9 @@ const SEA = [
   [22, 60, 132, 150, 160, 250],
   [6, 112, 112, 60, 226, 196],
 ];
+const PINK = [236, 70, 110]; // a bird in the water
 const WS = 2300; // ticks from one to the next
+const LAP = WS * 5 * 256; // every turn of every sine and every water comes out even here, some thirteen hours on
 
 // Pictures the birds are made of, four cells to the unit: a shade and one of four colours, and how far
 // a cell lies inside the outline, 16ths of a cell, 128 on it.
@@ -212,7 +214,7 @@ const bodyPic = picture(112, 64, -16, -8, (u, v) => {
   return M0 | clip(l + (u > 60 ? tdiv(u - 60, 5) : 0), 6, 63);
 });
 // a head, facing right, the neck coming in from the left
-const headPic = picture(64, 56, -4, -4, (u, v) => {
+const headPic = picture(104, 104, -10, -11, (u, v) => {
   const eu = u - 10, ev = v + 5;
   if (eu * eu + ev * ev < 44) return M3 | 44;
   if (seg(u, v, 54, 12, 66, 40, 13, 6)) return M2 | (u + v < 66 ? 40 : 22);
@@ -233,9 +235,13 @@ const wingPic = picture(96, 96, 0, -18, (u, v) => {
   return ((r >> 4) & 1 ? M1 : M0) | clip(44 - (g < 5 ? 12 : 0) - tdiv(r, 12), 6, 63);
 });
 
-// how round a neck is, by 64ths across half of it: what is left of the way to the eye, Q8
-const RND = new Int32Array(65);
-for (let i = 0; i <= 64; i++) RND[i] = isqrt(65536 - i * i * 16);
+// a neck's shade, by how the light falls across it, 32 ways, and by where across it, 32nds of its half from the middle
+const NK = new Uint8Array(32 * 128);
+for (let a = 0; a < 32; a++)
+  for (let i = 0; i < 128; i++) {
+    const u = clip(i * 2 - 127, -64, 64);
+    NK[a * 128 + i] = clip(8 + ((isqrt(65536 - u * u * 16) * 34) >> 8) + ((u * (a * 16 - 248)) >> 9), 0, 63);
+  }
 
 const rnd = (s, n) => {
   s.rs = (Math.imul(s.rs, 1664525) + 1013904223) >>> 0;
@@ -249,8 +255,8 @@ const newBird = () => ({
   roll: 0, nr: 0, wait: 0, fig: 0, // which figure it dances, the one it has seen, and when it takes it up
   fw: 0, nf: 0, // when it turns, and which way
   wo: 0, wt: 0, ww: 0, wr: 0, // how far its wings are open, for how long yet, when they open, how willing it is
-  fl: 0, ph: 0, st: 0, pl: 0, pr: 0, hy: 0, sz: 256,
-  X: new Int32Array(17), Y: new Int32Array(17), D: new Int32Array(17),
+  ph: 0, st: 0, pl: 0, pr: 0, hy: 0, sz: 256,
+  X: new Int32Array(17), Y: new Int32Array(17), DX: new Int32Array(16), DY: new Int32Array(16),
 });
 const newState = () => ({
   init: 0, t: 0, acc: 0, rs: 1, n: -1, k1: 0, k2: 512, k3: 0, k4: 15,
@@ -260,7 +266,8 @@ const newState = () => ({
   R: new Uint8Array(N), G: new Uint8Array(N), BL: new Uint8Array(N), L: new Uint16Array(N), // what is painted, and how much shows through
   SB: new Uint8Array(N), TL: new Int32Array(N), tn: 0, // what lies in the dark round something nearer
   Q: [], // a row of birds by how near they are
-  PK: new Int32Array(W), WT: new Int32Array(192), // the birds' pink in a row of water, and the water by how much light it gives back
+  PK: new Int32Array(W), WT: new Int32Array(22 * 192), // the birds' pink in a row of water, and the water by how much of that and how much light it gives back
+  WC: new Uint8Array(N * 3), fr: 0, wt: 0, // the water as it was worked out last, a row in eight a frame
 });
 
 const HUES = [0, 1, 2, 3, 4, 5, 0, 1, 3, 4, 1, 0, 3, 4, 1, 0];
@@ -286,7 +293,7 @@ function setup(s, n) {
       b.f = b.nf = s.dir;
       b.ff = b.hf = s.dir * 256;
       b.roll = i >> 1 === 0 || rnd(s, 3) ? 124 + rnd(s, 80) : rnd(s, 256);
-      b.wait = b.fw = b.wt = b.ww = b.wo = b.fl = 0;
+      b.wait = b.fw = b.wt = b.ww = b.wo = 0;
       b.wr = rnd(s, 256);
       b.ph = rnd(s, 1024);
       b.pl = dress(s);
@@ -309,7 +316,7 @@ const apart = (a, b) => {
 
 function tick(s) {
   const { B } = s, n = s.n, R = ROWS[n], P = LINE[n], ring = P * GAP[n];
-  s.t++;
+  if (++s.t === LAP) s.t = 0;
   // somebody starts a figure, and those who see it take it up, the near ones first
   if (--s.next <= 0) {
     const o = B[rnd(s, s.nb)], big = rnd(s, 5) === 0, far = big ? 400 : (30 + rnd(s, 50)), roll = rnd(s, 256);
@@ -377,10 +384,7 @@ function tick(s) {
       const f = pair ? (h & 1 ? -1 : 1) : b.f;
       b.ff += clip(((f * 256 - b.ff) * 3) >> 5, -14, 14) + (f * 256 > b.ff ? 1 : f * 256 < b.ff ? -1 : 0);
       // which figure
-      if (b.wait > 0 && --b.wait === 0) {
-        b.roll = b.nr;
-        b.fl = 40 + rnd(s, 40);
-      }
+      if (b.wait > 0 && --b.wait === 0) b.roll = b.nr;
       const v = lo + ((b.roll * (hi - lo)) >> 8);
       const g = pair ? (v < 74 ? LOW : v < 214 ? HEART : UP) : v < 50 ? 0 : v < 90 ? 1 : v < 120 ? 2 : v < 168 ? 3 : v < 200 ? 4 : UP;
       b.fig = g;
@@ -400,7 +404,6 @@ function tick(s) {
         b.A[j] += b.V[j];
       }
       // a straight neck flicks its head from side to side
-      if (b.fl > 0) b.fl--;
       const fk = g === UP ? sn(s.t * 7 + b.ph) : 0;
       const hf = fk < -3000 ? -f : f;
       b.hf += clip((hf * 256 - b.hf) >> 2, -40, 40);
@@ -425,7 +428,7 @@ export function update(dt, input, params) {
   if (!s.init) s.rs = rnd32() >>> 0;
   if (s.n !== c) {
     setup(s, c);
-    if (!s.init) s.flash = 460; // the first wings open some four seconds in
+    if (!s.init) s.next = 270, s.flash = 460; // it opens on hearts, and the first wings open some four seconds in
     for (let i = 0; i < 240; i++) tick(s);
     s.init = 1;
   }
@@ -490,15 +493,24 @@ function bird(s, b) {
   if (cx < -36 * S || cx > W * 256 + 36 * S) return;
   const pl = b.pl, inv = tdiv(4 * 4096 * 256, S); // cells an LED, Q12
   // where its neck runs
-  const X = b.X, Y = b.Y, D = b.D, sl = (S * 717) >> 8; // a sixteenth of it, LEDs Q8
+  const { X, Y, DX, DY } = b, sl = (S * 717) >> 8; // a sixteenth of it, LEDs Q8
   X[0] = cx + ((f * S * 8) >> 8);
   Y[0] = cy - S * 2;
   for (let j = 0; j < 16; j++) {
     const i = j >> 1, k = clip(j & 1 ? i + 1 : i - 1, 0, 7);
-    const a = (b.A[i] * 3 + b.A[k]) >> 8;
-    D[j] = a;
-    X[j + 1] = X[j] + ((((cs(a) * sl) >> 14) * f) >> 8);
-    Y[j + 1] = Y[j] - ((sn(a) * sl) >> 14);
+    const a = (b.A[i] * 3 + b.A[k]) >> 8, c = cs(a), n = sn(a);
+    const dx = (((c * sl) >> 14) * f) >> 8, dy = -((n * sl) >> 14);
+    X[j + 1] = X[j] + dx;
+    Y[j + 1] = Y[j] + dy;
+    // which way that is, Q8
+    if (f === 256 || f === -256) {
+      DX[j] = (c * f) >> 14;
+      DY[j] = -(n >> 6);
+      continue;
+    }
+    const m = isqrt(dx * dx + dy * dy);
+    DX[j] = m < 8 ? 0 : tdiv(dx * 256, m);
+    DY[j] = m < 8 ? 0 : tdiv(dy * 256, m);
   }
   // the head
   {
@@ -552,35 +564,31 @@ function bird(s, b) {
   edge(s);
 }
 
-// a sixteenth of a neck, cut square where it meets the next
+// a sixteenth of a neck
+const steep = (x, y) => iabs(y) >= iabs(x);
 function neck(s, b, j, S, pl, dk) {
-  const X = b.X, Y = b.Y;
+  const { X, Y, DX, DY } = b, dx = DX[j], dy = DY[j];
+  if (dx === 0 && dy === 0) return;
   const x0 = X[j], y0 = Y[j], x1 = X[j + 1], y1 = Y[j + 1];
   const w = (S * (500 - j * 14 + (j < 3 ? (3 - j) * 40 : 0))) >> 8; // half its width, LEDs Q8
-  let dx = x1 - x0, dy = y1 - y0;
-  const m = isqrt(dx * dx + dy * dy);
-  if (m < 8) return;
-  dx = tdiv(dx * 256, m);
-  dy = tdiv(dy * 256, m);
-  // where it is cut: across the way halfway between its own and its neighbour's
-  const cut = (i, k) => {
-    if (i < 0 || i > 15) return [dx, dy];
-    const ex = X[i + 1] - X[i], ey = Y[i + 1] - Y[i], e = isqrt(ex * ex + ey * ey);
-    return e < 8 ? [dx, dy] : [dx + tdiv(ex * 256, e), dy + tdiv(ey * 256, e)];
+  // where it is cut: along a row while the neck climbs, along a column while it runs level, and where the
+  // one turns into the other across the way halfway between the two
+  const up = steep(dx, dy);
+  const cut = (i) => {
+    const ex = i < 0 || i > 15 ? 0 : DX[i], ey = i < 0 || i > 15 ? 0 : DY[i];
+    if (dx * ex + dy * ey > 0 && (steep(ex, ey) !== up || (up ? dy * ey : dx * ex) < 0)) return [dx + ex, dy + ey];
+    return up ? [0, dy < 0 ? -1 : 1] : [dx < 0 ? -1 : 1, 0];
   };
-  const [ax, ay] = cut(j - 1), [bx, by] = cut(j + 1);
-  const lx = clip((Math.min(x0, x1) - w - 256) >> 8, 0, W), rx = clip(((Math.max(x0, x1) + w + 256) >> 8) + 1, 0, W);
-  const ty = clip((Math.min(y0, y1) - w - 256) >> 8, 0, H), by1 = clip(((Math.max(y0, y1) + w + 256) >> 8) + 1, 0, H);
-  const iw = tdiv(1 << 14, w), lt = -(-dy * 118 + dx * 190) >> 8; // the light comes from up and to the left
-  for (let y = ty; y < by1; y++)
+  const [ax, ay] = cut(j - 1), [bx, by] = cut(j + 1), r = ((w + 128) * 3) >> 1;
+  const lx = clip((Math.min(x0, x1) - r) >> 8, 0, W), rx = clip(((Math.max(x0, x1) + r) >> 8) + 1, 0, W);
+  const ty = clip((Math.min(y0, y1) - r) >> 8, 0, H), uy = clip(((Math.max(y0, y1) + r) >> 8) + 1, 0, H);
+  const iw = tdiv(1 << 14, w), lt = ((dy * 118 - dx * 190 + 65536) >> 12) * 128 + 64; // the light comes from up and to the left
+  for (let y = ty; y < uy; y++)
     for (let x = lx; x < rx; x++) {
       const px = x * 256 + 128, py = y * 256 + 128;
       if ((px - x0) * ax + (py - y0) * ay < 0 || (px - x1) * bx + (py - y1) * by >= 0) continue;
       const c = ((py - y0) * dx - (px - x0) * dy) >> 8, al = w - iabs(c) + 128;
-      if (al <= 0) continue;
-      const u = clip((c * iw) >> 8, -64, 64);
-      const l = 8 + ((RND[iabs(u)] * 34) >> 8) + ((u * lt) >> 9);
-      plot(s, y * W + x, al, pl, clip(l - dk, 0, 63));
+      if (al > 0) plot(s, y * W + x, al, pl, clip(NK[lt + ((c * iw) >> 9)] - dk, 0, 63));
     }
 }
 
@@ -616,45 +624,38 @@ export function draw(display, params) {
     for (let q = 0; q < 64; q++)
       for (let c = 0; c < 3; c++) {
         const lo = a[c] * 256 + (b[c] - a[c]) * m, hi = a[c + 3] * 256 + (b[c + 3] - a[c + 3]) * m;
-        WT[q * 3 + c] = q < 40 ? (lo * (q + 14)) >> 13 : (lo + ((hi - lo) >> 5) * (q - 40)) >> 8;
+        const v = q < 40 ? (lo * (q + 14)) >> 13 : (lo + ((hi - lo) >> 5) * (q - 40)) >> 8;
+        WT[q * 3 + c] = v;
+        for (let e = 1; e < 22; e++) WT[(e * 64 + q) * 3 + c] = v + (((PINK[c] - v) * (e * 8 + 4)) >> 8);
       }
   }
-  for (let y = 0, p = 0; y < H; y++) {
+  // the water moves slowly: a row in eight is worked out anew each frame
+  const all = !s.fr || iabs(t - s.wt) > 12, turn = [0, 4, 2, 6, 1, 5, 3, 7][s.fr & 7], { WC } = s;
+  s.fr = ((s.fr + 1) & 7) | 8;
+  s.wt = t;
+  for (let y = 0; y < H; y++) {
+    if (!all && (y & 7) !== turn) continue;
     PK.fill(0);
-    let any = 0;
     for (let k = 0; k < s.nb; k++) {
       const b = s.B[k], S = b.sz, v = tdiv((y * 256 + 128 - b.y) * 16, S) - WADE * 16; // 16ths of a unit under the water line
       if (v < 24 || v > 320) continue;
       const e = v - 192, h = 256 - tdiv(e * e, v < 192 ? 144 : 100);
       if (h <= 0) continue;
       const cx = b.x + (sn(y * 190 + t * 9) >> 6), rx = S * 13, iv = tdiv(1 << 20, rx);
-      any = 1;
       for (let x = clip((cx - rx) >> 8, 0, W); x < clip((cx + rx) >> 8, 0, W); x++) {
         const d = ((x * 256 + 128 - cx) * iv) >> 12, z = h - ((d * d) >> 8);
         if (z > PK[x]) PK[x] = z;
       }
     }
     const a = y * 172 + t * 5, c = y * 113, f = 34 - (y >> 3);
-    for (let x = 0; x < W; x++, p++) {
-      const l = L[p];
-      let r = R[p], g = G[p], b = BL[p];
-      if (l) {
-        const k = (sn(a + (sn(x * 21 + t * 3) >> 6)) * (sn(x * f - t * 2 + c) >> 7)) >> 14; // -128..127
-        let q = 13 + (y >> 4) + (k > 58 ? k - 26 : k >> 4);
-        if (SB[p]) q = (q * 9) >> 4;
-        if (q > 63) q = 63;
-        let wr = WT[q * 3], wg = WT[q * 3 + 1], wb = WT[q * 3 + 2];
-        if (any && PK[x] > 0) {
-          const m = (PK[x] * (k > 10 ? 90 : 170)) >> 8;
-          wr += ((236 - wr) * m) >> 8;
-          wg += ((70 - wg) * m) >> 8;
-          wb += ((110 - wb) * m) >> 8;
-        }
-        r += (wr * l) >> 8;
-        g += (wg * l) >> 8;
-        b += (wb * l) >> 8;
-      }
-      display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+    for (let x = 0; x < W; x++) {
+      const k = (sn(a + (sn(x * 21 + t * 3) >> 6)) * (sn(x * f - t * 2 + c) >> 7)) >> 14; // -128..127
+      const q = Math.min(13 + (y >> 4) + (k > 58 ? k - 26 : k >> 4), 63) + ((PK[x] * (k > 10 ? 90 : 170)) >> 11) * 64;
+      for (let i = 0; i < 3; i++) WC[(y * W + x) * 3 + i] = WT[q * 3 + i];
     }
+  }
+  for (let p = 0; p < N; p++) {
+    const a = (L[p] * (SB[p] ? 184 : 256)) >> 8;
+    display.setPixel(p & 63, p >> 6, R[p] + ((WC[p * 3] * a) >> 8), G[p] + ((WC[p * 3 + 1] * a) >> 8), BL[p] + ((WC[p * 3 + 2] * a) >> 8));
   }
 }
