@@ -502,7 +502,7 @@ void update(float dt, const InputFrame& input) {
     rs = (uint32_t)esp_random();
     ph = rnd(1024);
     string(c);
-    for (int32_t i = 0; i < 1200; i++) tick();  // twenty seconds in when the panel opens
+    for (int32_t i = 0; i < 700; i++) tick();  // twelve seconds in when the panel opens
     init = 1;
   }
   if (nr != c) string(c);

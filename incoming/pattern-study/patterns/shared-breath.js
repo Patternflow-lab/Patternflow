@@ -445,7 +445,7 @@ export function update(dt, input, params) {
     s.rs = rnd32() >>> 0;
     s.ph = rnd(s, 1024);
     setup(s, c);
-    for (let i = 0; i < 1200; i++) tick(s);
+    for (let i = 0; i < 700; i++) tick(s);
     s.init = 1;
   }
   if (s.n !== CNT[c]) setup(s, c);
