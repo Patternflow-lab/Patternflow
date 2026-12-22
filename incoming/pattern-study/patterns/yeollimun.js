@@ -127,7 +127,7 @@ function fresh() {
   return {
     rs: 1, acc: 0, t: 0, init: 0, spin: 0, rate: 0,
     R: new Int32Array(M), S: new Int32Array(M), wet: new Int32Array(M), hq: new Int32Array(M + 1),
-    warp: new Int8Array(256 * 128), stack: new Uint8Array(256), head: 0, feed: 0, left: 0, now: 0,
+    warp: new Uint8Array(M * 256), stack: new Uint8Array(M), head: 0, feed: 0, left: 0, now: 0,
     am: [0, 0, 0, 0], to: [0, 0, 0, 0], ph: [0, 0, 0, 0], dp: [0, 0, 0, 0],
     ht: 0, span: 0, K: 1, form: [0, 0, 0, 0, 0, 0, 0], up: -1, passes: 0, rest: 0, wob: 0, sag: 0,
     k1: 0, k2: 0, k3: 0, k4: 0, o1: 0,
@@ -136,7 +136,7 @@ function fresh() {
 
 // A new row of clay at the foot: which way its layers lie
 function lay(s) {
-  s.head = (s.head + 1) & 255;
+  s.head = (s.head + 1) & (M - 1);
   if (--s.left <= 0) {
     s.left = 90 + rnd(s, 90);
     s.now = (s.now + 1 + rnd(s, STACK.length - 1)) % STACK.length;
@@ -148,11 +148,11 @@ function lay(s) {
     if (rnd(s, 24) === 0) s.to[k] = 64 + rnd(s, BEND[k]);
     s.am[k] += (s.to[k] - s.am[k]) >> 4;
   }
-  const o = s.head * 128;
-  for (let a = 0; a < 128; a++) {
+  const o = s.head * 256;
+  for (let a = 0; a < 256; a++) {
     let v = 0;
-    for (let k = 0; k < 4; k++) v += s.am[k] * sn(a * 8 * (k + 1) + s.ph[k]);
-    s.warp[o + a] = clip(v >> 18, -127, 127);
+    for (let k = 0; k < 4; k++) v += s.am[k] * sn(a * 4 * (k + 1) + s.ph[k]);
+    s.warp[o + a] = a + (v >> 18);
   }
 }
 
@@ -304,8 +304,8 @@ const RR = new Int32Array(256), RL = new Int32Array(256), RG = new Int32Array(25
 const LUT = new Uint8Array(256 * STACK.length), LEAN = new Int32Array(256), DIM = new Int32Array(256), OUT = new Int32Array(W * H);
 // which clay is at y on the wall, a round it, 1024 to the turn; 8 more where another is near
 const clay = (s, y, a) => {
-  const m = (s.head - ROW[y]) & 255, o = m * 128, j = (a >> 3) & 127, w = s.warp[o + j];
-  return LUT[(s.stack[m] << 8) | (((a >> 2) + w + (((s.warp[o + ((j + 1) & 127)] - w) * (a & 7)) >> 3)) & 255)];
+  const m = (s.head - ROW[y]) & (M - 1);
+  return LUT[s.stack[m] * 256 + s.warp[m * 256 + ((a >> 2) & 255)]];
 };
 
 export function draw(display, params) {
@@ -333,7 +333,7 @@ export function draw(display, params) {
     // a ridge is a wave; a lobe swells between two creases
     const d = 16384 - sn(i * (lobe ? 2 : 4));
     LEAN[i] = (sn(i * (lobe ? 2 : 4) + 256) * cut) >> (lobe ? 18 : 19);
-    DIM[i] = 256 - (lobe ? (((d * d) >> 14) * cut * 3) >> 16 : (d * cut) >> 16);
+    DIM[i] = 256 - (((lobe ? (d * d) >> 14 : d) * cut * 3) >> (lobe ? 16 : 17));
   }
   // the wall from the foot up
   const foot = BASE >> 11;
@@ -347,7 +347,7 @@ export function draw(display, params) {
     if (s.up >= 0) {
       // the hand pinches the wall, and it stands out just above
       const d = (h >> 4) - s.up, a = iabs(d), b = iabs(d - 1100);
-      if (a < 900) r = Math.max(r - (((900 - a) * 5) >> 3), 900);
+      if (a < 900) r = Math.max(r - (((900 - a) * 5) >> 3), 1024);
       if (b < 1000) r += ((1000 - b) * 3) >> 3;
     }
     const t = tw >> 4, cx = 8064 + ((sn(spin + (h >> 10)) * (((s.wob + 30) * (h >> 12)) >> 6)) >> 14);
@@ -362,8 +362,8 @@ export function draw(display, params) {
       RR[y] = r; RL[y] = rl; RG[y] = rg; CX[y] = cx;
       ROW[y] = i; AT[y] = spin - t + 8192; PH[y] = f; WE[y] = s.wet[i];
       if (ridge) {
-        RL[y] += (sn(f + spin - 256) * ridge * 3) >> 15;
-        RG[y] += (sn(f + spin + 256) * ridge * 3) >> 15;
+        RL[y] += (sn(f + spin - 256) * ridge) >> 13;
+        RG[y] += (sn(f + spin + 256) * ridge) >> 13;
       }
       rim = y;
     }

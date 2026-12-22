@@ -11,8 +11,8 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer. The pot is 128 rows of clay, each a radius, a twist and how wet it is, so a
-// step of the wheel is one walk up those rows. setup() takes 55 KB in one piece from the heap: 256 rows of 128
-// places for how the layers bend in the clay, the light on the wall by how it leans and how far across it is,
+// step of the wheel is one walk up those rows. setup() takes 55 KB in one piece from the heap: 256 places
+// round each row for how the layers bend in the clay, the light on the wall by how it leans and how far across it is,
 // and the wheel head as we see it. A frame lays the rows out by half LEDs from the foot up. An LED on the pot
 // then takes one table for how far round it is, one for where on the wall it is, one for the light, and two
 // looks into the clay half an LED apart. There is no frame buffer: a row is drawn at a time. No libm call runs.
@@ -86,7 +86,7 @@ struct Wheel {
   uint8_t v, s;  // how bright, 1 its edge; and a slant
 };
 struct Big {
-  int8_t warp[256 * 128];  // how the layers bend, by row of clay and round it
+  uint8_t warp[M * 256];   // how the layers bend: where in the stack each place round a row of clay is
   uint32_t lit[32 * 64];   // the light by lean and across: lamp, wet shine, the cool light from behind
   Wheel wheel[(H - WT) * W];
   uint8_t room[H * W];     // how much light the room behind has
@@ -97,7 +97,7 @@ static bool tablesBuilt = false;
 // The clay on the wheel
 static int32_t R[M], S[M], hq[M];
 static uint16_t wet[M];
-static uint8_t stackOf[256];
+static uint8_t stackOf[M];
 static uint32_t rs, t;
 static int32_t acc, spin18, rate, head, feed, left, now;
 static int32_t am[4], to[4], ph[4], dp[4];
@@ -108,7 +108,7 @@ static int32_t lutFor = -1;  // the layers and reach LUT was made for
 
 // By half LEDs from the top
 struct Row {
-  const int8_t* warp;                 // how the layers bend there
+  const uint8_t* warp;                // how the layers bend there
   const uint8_t* lut;                 // and which clays they are
   const uint32_t* lit;                // the light by how it leans
   int32_t rr, rl, rg, cx;             // radius Q8, the same at the left edge and the right, middle
@@ -213,7 +213,7 @@ static void tables() {
 
 // A new row of clay at the foot: which way its layers lie
 static void lay() {
-  head = (head + 1) & 255;
+  head = (head + 1) & (M - 1);
   if (--left <= 0) {
     left = 90 + rnd(90);
     now = (now + 1 + rnd(NS - 1)) % NS;
@@ -225,11 +225,11 @@ static void lay() {
     if (rnd(24) == 0) to[k] = 64 + rnd(BEND[k]);
     am[k] += (to[k] - am[k]) >> 4;
   }
-  int8_t* w = big->warp + head * 128;
-  for (int32_t a = 0; a < 128; a++) {
+  uint8_t* w = big->warp + head * 256;
+  for (int32_t a = 0; a < 256; a++) {
     int32_t v = 0;
-    for (int32_t k = 0; k < 4; k++) v += am[k] * sn(a * 8 * (k + 1) + ph[k]);
-    w[a] = (int8_t)clip(v >> 18, -127, 127);
+    for (int32_t k = 0; k < 4; k++) v += am[k] * sn(a * 4 * (k + 1) + ph[k]);
+    w[a] = (uint8_t)(a + (v >> 18));
   }
 }
 
@@ -420,8 +420,7 @@ void update(float dt, const InputFrame& input) {
 
 // which clay is there, a round it, 1024 to the turn; 8 more where another is near
 static inline int32_t clay(const Row& o, int32_t a) {
-  const int32_t j = (a >> 3) & 127, w = o.warp[j];
-  return o.lut[((a >> 2) + w + (((o.warp[(j + 1) & 127] - w) * (a & 7)) >> 3)) & 255];
+  return o.lut[o.warp[(a >> 2) & 255]];
 }
 
 // One LED of the wall by the light and which clay is there
@@ -500,7 +499,7 @@ void draw() {
       // a ridge is a wave; a lobe swells between two creases
       const int32_t d = 16384 - sn(i * (lobe ? 2 : 4));
       lean[i] = (int16_t)((sn(i * (lobe ? 2 : 4) + 256) * cut) >> (lobe ? 18 : 19));
-      dims[i] = (int16_t)(256 - (lobe ? (((d * d) >> 14) * cut * 3) >> 16 : (d * cut) >> 16));
+      dims[i] = (int16_t)(256 - (((lobe ? (d * d) >> 14 : d) * cut * 3) >> (lobe ? 16 : 17)));
     }
   // the wall from the foot up
   int32_t rim = FOOT;
@@ -515,10 +514,10 @@ void draw() {
       if (up >= 0) {
         // the hand pinches the wall, and it stands out just above
         const int32_t d = (h >> 4) - up, a = iabs(d), b = iabs(d - 1100);
-        if (a < 900) r = imax(r - (((900 - a) * 5) >> 3), 900);
+        if (a < 900) r = imax(r - (((900 - a) * 5) >> 3), 1024);
         if (b < 1000) r += ((1000 - b) * 3) >> 3;
       }
-      const int32_t m = (head - i) & 255, T = tw >> 4, cx = 8064 + ((sn(spin + (h >> 10)) * (((wob + 30) * (h >> 12)) >> 6)) >> 14);
+      const int32_t m = (head - i) & (M - 1), T = tw >> 4, cx = 8064 + ((sn(spin + (h >> 10)) * (((wob + 30) * (h >> 12)) >> 6)) >> 14);
       int32_t rl = r, rg = r;
       if (lobe) {
         const int32_t c = (r * lobe) >> 11;
@@ -527,7 +526,7 @@ void draw() {
       }
       for (int32_t y = y1; y >= y0; y--) {
         Row& o = RW[y];
-        o.warp = big->warp + m * 128;
+        o.warp = big->warp + m * 256;
         o.lut = LUT + stackOf[m] * 256;
         o.rr = r;
         o.rl = rl;
@@ -537,8 +536,8 @@ void draw() {
         o.ph = (int16_t)((y * 73 + 4096) & 1023);
         o.we = (int16_t)wet[i];
         if (ridge) {
-          o.rl += (sn(o.ph + spin - 256) * ridge * 3) >> 15;
-          o.rg += (sn(o.ph + spin + 256) * ridge * 3) >> 15;
+          o.rl += (sn(o.ph + spin - 256) * ridge) >> 13;
+          o.rg += (sn(o.ph + spin + 256) * ridge) >> 13;
         }
         rim = y;
       }
