@@ -400,7 +400,20 @@ static void pick(Fruit& b, int32_t y) {
   }
   b.q = 224 + rnd(64);
   b.y = y;
-  b.x = rnd(W * 256);
+  // where there is most room of four places
+  int32_t far = -1;
+  for (int32_t i = 0; i < 4; i++) {
+    const int32_t x = rnd(W * 256);
+    int32_t d = 1 << 29;
+    for (const Fruit& c : F) {
+      const int32_t u = (x - c.x) >> 3, v = (y - c.y) >> 3;
+      if (&c != &b && c.r && u * u + v * v < d) d = u * u + v * v;
+    }
+    if (d > far) {
+      far = d;
+      b.x = x;
+    }
+  }
   b.th = b.to = rnd(2) << 16;
   b.pr = b.op = 256;
   b.go = 60 + rnd(500);
@@ -449,7 +462,7 @@ static void tick() {
     b.be = (b.be + b.wb) & 65535;
     b.ga = (b.ga + b.wg) & 65535;
     b.fa = (b.fa + b.wf) & 65535;
-    b.y += 9;
+    b.y += b.y < 0 ? 26 : 9;  // it comes in quicker than it goes, where there is room
     if (--b.go <= 0) roll(b);
     // the slices close up before it goes over and slide out another way after
     b.op = clip(b.op + (b.pr < 190 ? -11 : 6), 0, 256);

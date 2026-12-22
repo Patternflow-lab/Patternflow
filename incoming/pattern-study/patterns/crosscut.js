@@ -345,7 +345,17 @@ function pick(s, b, y) {
   }
   b.q = 224 + rnd(s, 64);
   b.y = y;
-  b.x = rnd(s, W * 256);
+  // where there is most room of four places
+  let far = -1;
+  for (let i = 0; i < 4; i++) {
+    const x = rnd(s, W * 256);
+    let d = 1 << 29;
+    for (const c of s.F) if (c !== b && c.r) d = Math.min(d, ((x - c.x) >> 3) * ((x - c.x) >> 3) + ((y - c.y) >> 3) * ((y - c.y) >> 3));
+    if (d > far) {
+      far = d;
+      b.x = x;
+    }
+  }
   b.th = b.to = rnd(s, 2) << 16;
   b.pr = b.op = 256;
   b.go = 60 + rnd(s, 500);
@@ -394,7 +404,7 @@ function tick(s) {
     b.be = (b.be + b.wb) & 65535;
     b.ga = (b.ga + b.wg) & 65535;
     b.fa = (b.fa + b.wf) & 65535;
-    b.y += 9;
+    b.y += b.y < 0 ? 26 : 9; // it comes in quicker than it goes, where there is room
     if (--b.go <= 0) roll(s, b);
     // the slices close up before it goes over and slide out another way after
     b.op = clip(b.op + (b.pr < 190 ? -11 : 6), 0, 256);
