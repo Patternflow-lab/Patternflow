@@ -67,9 +67,10 @@ const CUT = 0, UP = 1, DOWN = 2, HEAL = 3;
 function newState() {
   const st = [];
   // P and Q: the corners of each column's staircase, from the top of the wall down and out along the floor
-  for (let i = 0; i < NS; i++) st.push({ m: CUT, t: 0, a: FLAT, v: 0, cut: 0, pal: 0, n: new Uint8Array(W), P: new Uint8Array(W * NC), Q: new Uint8Array(W * NC) });
+  for (let i = 0; i < NS; i++) st.push({ m: CUT, t: 0, a: FLAT, v: 0, cut: 0, pal: 0, k: 0, n: new Uint8Array(W), P: new Uint8Array(W * NC), Q: new Uint8Array(W * NC) });
   return {
-    rs: 1, acc: 0, k1: 0, k2: 0, k3: 0, k4: 0, init: false, t: 0, L: 0, H: 0, st,
+    rs: 1, acc: 0, k1: 0, k2: 0, k3: 0, k4: 0, init: false, t: 0, L: 0, H: 0, st, m: 0, y: 0, shut: 0, next: 0,
+    al: new Int32Array(NS), be: new Int32Array(NS), ht: new Int32Array(NS),
     col: new Uint32Array(N), off: new Int16Array(N), S: new Int32Array(100), M: new Int32Array(100), sub: new Uint32Array(W * 4), band: new Uint8Array(H),
   };
 }
@@ -126,6 +127,7 @@ function strips(s, st, a, b) {
 // new slits
 function slit(s, st) {
   const f = s.k1 + 256; // 0 to 512
+  st.k = s.k1;
   st.n.fill(0);
   let x = 1 + rnd(s, 6);
   while (x < W - 7) {
@@ -136,34 +138,44 @@ function slit(s, st) {
     x += w + 2 + rnd(s, 5);
   }
 }
-const goal = (s) => FLAT - 24000 - (((s.k4 + 256) * 145000) >> 9);
+const goal = (s) => FLAT - 45000 - (((s.k4 + 256) * 122000) >> 9);
+const ring = (i) => (i + NS) % NS;
 
 function tick(s) {
   s.t++;
+  // now and then the whole sheet is pressed nearly shut and let go
+  if (s.shut) s.shut--;
+  else if (--s.next <= 0) {
+    s.shut = 150;
+    s.next = 1900 + rnd(s, 1500);
+  }
   for (let i = 0; i < NS; i++) {
-    const q = s.st[i];
+    const q = s.st[i], old = iabs(s.k1 - q.k) > 20;
     let to = FLAT;
     q.t++;
     if (q.m === CUT) {
-      q.cut += 3;
+      if (old) {
+        slit(s, q);
+        q.cut = 0;
+      }
+      q.cut += 4;
       if (q.cut >= 300) {
         q.m = UP;
-        q.t = -rnd(s, 400);
+        q.t = -rnd(s, 300);
       }
     } else if (q.m === UP) {
-      to = goal(s);
-      if (q.t > 520) q.m = DOWN;
+      const w = s.shut - 30 - ring(i - s.m + 5) * 8;
+      to = w > 0 && w < 60 ? 78000 : goal(s) + (sn(s.t * 3 + i * 300) >> 2);
+      if (q.t > 480 || old) q.m = DOWN;
     } else if (q.m === DOWN) {
-      if (q.a > FLAT - 900) {
-        q.m = HEAL;
-      }
+      if (q.a > FLAT - 900) q.m = HEAL;
     } else {
-      q.cut -= 6;
+      q.cut -= 8;
       if (q.cut <= 0) {
         q.cut = 0;
         q.m = CUT;
         slit(s, q);
-        q.pal = (q.pal + 1 + rnd(s, PAPER.length - 1)) % PAPER.length;
+        dye(s, i);
       }
     }
     // paper has a spring in it
@@ -174,6 +186,29 @@ function tick(s) {
       q.v = 0;
     }
   }
+  s.y += 12;
+  place(s);
+}
+// another paper than it had, and than the ones beside it have
+function dye(s, i) {
+  const { st } = s, q = st[i], a = st[ring(i + 1)].pal, b = st[ring(i - 1)].pal, o = q.pal;
+  do q.pal = rnd(s, PAPER.length);
+  while (q.pal === o || q.pal === a || q.pal === b);
+}
+// How high each storey is on the panel. The fold nearest the middle of the panel is the one the rest hang from.
+function place(s) {
+  const { st, al, be, ht } = s, nod = sn((s.t * 3) >> 2) + sn(((s.t * 13) >> 5) + 200);
+  for (let i = 0; i < NS; i++) {
+    const a = st[i].a, n = (nod * ((FLAT - a) >> 9)) >> 9;
+    al[i] = Math.min(a + n, FLAT);
+    be[i] = Math.min(a - n, FLAT);
+    ht[i] = ((sq(al[i]) + sq(be[i])) * s.H) >> 6;
+  }
+  const up = ht[ring(s.m - 1)];
+  if (s.y > 16384 + (up >> 1)) {
+    s.m = ring(s.m - 1);
+    s.y -= up;
+  }
 }
 
 export function setup() {}
@@ -181,16 +216,20 @@ export function setup() {}
 function lay(s, L) {
   s.L = L;
   s.H = tdiv(91, L);
+  s.m = 5;
   for (let i = 0; i < NS; i++) {
     const q = s.st[i];
     slit(s, q);
+    dye(s, i);
     q.cut = 300;
     q.m = UP;
-    q.t = i % 3 === 0 ? 0 : i % 3 === 1 ? 260 : 130;
-    q.a = goal(s);
     q.v = 0;
-    q.pal = (i * 5 + (s.t & 1)) % PAPER.length;
+    // it opens on one storey just getting up, over or under others that stand
+    q.t = (i & 1 ? 0 : 200) + i * 12;
+    q.a = i === 5 ? FLAT - 9000 : goal(s);
   }
+  place(s);
+  s.y = L & 1 ? 16384 - ((sq(s.al[5]) * s.H) >> 6) : 16384;
 }
 
 export function update(dt, input, params) {
@@ -204,6 +243,7 @@ export function update(dt, input, params) {
   s.k4 = kn(kv[3], -256, 256);
   if (!s.init) {
     s.rs = rnd32() >>> 0 || 1;
+    s.next = 1500;
     s.init = true;
   }
   const L = (s.k2 + 128) >> 8;
@@ -216,16 +256,17 @@ export function update(dt, input, params) {
 }
 
 // One storey, its top edge at y0 (256ths of a LED), into col and off.
-function storey(s, q, y0, al, be, Z, sun, up, out, tan) {
+function storey(s, q, y0, al, be, Z, sun, up, out, tan, night) {
   const { col, off, S, M } = s, R = s.H;
   const cw = sq(al), cf = sq(be), dw = sq(FLAT - al), df = sq(FLAT - be), f = clip(sq(al + be) >> 6, 0, 256);
-  const P = PAPER[q.pal], night = s.k3 + 256; // 0 to 512
-  const day = 256 - (night >> 1), lampOn = clip(night - 100, 0, 412) * 160 >> 8;
+  const P = PAPER[q.pal], day = daylight(night), lampOn = lamplight(night);
   const blue = 0x182048;
   const flat = mix(P[0], P[1], 90);
   const tone = (c, k) => mix(dim(c, 40 + ((day * 216) >> 8)), blue, clip(((night - 256) * k) >> 9, 0, 200));
-  const FL = tone(mix(flat, P[0], f), 180), WL = tone(mix(flat, P[1], f), 180), FS = tone(mix(flat, P[2], f), 200), WS = tone(mix(flat, P[3], f), 200);
-  const glow = P[5], hollow = mix(dim(P[4], 256), glow, Math.min(lampOn, 256));
+  // the higher the sun the brighter the treads, the lower the brighter the risers
+  const hi = 256 - ((clip(44 - ((up * 60) >> 7), 0, 60) * f) >> 8), lo = 256 - ((clip((up >> 1) - 44, 0, 60) * f) >> 8);
+  const FL = tone(dim(mix(flat, P[0], f), hi), 180), WL = tone(dim(mix(flat, P[1], f), lo), 180), FS = tone(mix(flat, P[2], f), 200), WS = tone(mix(flat, P[3], f), 200);
+  const glow = P[5];
   const iw = tdiv(1 << 22, Math.max(cw, 1)), jf = tdiv(1 << 22, Math.max(cf, 1)); // units to a LED, Q8
   // the light, for every column away from it: how far it has come down and in
   const side = sun < 0 ? -1 : 1, low = Math.max((iabs(sun) * Math.max(f, 2)) >> 8, 1);
@@ -255,7 +296,7 @@ function storey(s, q, y0, al, be, Z, sun, up, out, tan) {
         if (i && at < 260) t = mix(t, 0xffffff, (90 * day * f) >> 16);
         t = leak(q, c, pi, qa, t, lampOn, glow, P[4], y0, r, day);
         col[d] = (cov === 256 ? 0 : col[d]) + (cov === 256 ? t : dim(t, cov));
-        if (cov >= 128) off[d] = Math.min(Z + ((((pq * dw) >> 14) + ((qa << 8) * df >> 14)) * tan >> 12), 32000);
+        if (cov >= 128 || e === r << 8) off[d] = Math.min(Z + ((((pq * dw) >> 14) + ((qa << 8) * df >> 14)) * tan >> 12), 32000);
       }
       y = y1;
       // out along the floor
@@ -270,7 +311,7 @@ function storey(s, q, y0, al, be, Z, sun, up, out, tan) {
         if (from < 7) t = dim(t, 256 - (((7 - from) * 10 * f) >> 8));
         t = leak(q, c, pb, qq >> 8, t, lampOn, glow, P[4], y0, r, day);
         col[d] = (cov === 256 ? 0 : col[d]) + (cov === 256 ? t : dim(t, cov));
-        if (cov >= 128) off[d] = Math.min(Z + ((((pb << 8) * dw >> 14) + ((qq * df) >> 14)) * tan >> 12), 32000);
+        if (cov >= 128 || e === r << 8) off[d] = Math.min(Z + ((((pb << 8) * dw >> 14) + ((qq * df) >> 14)) * tan >> 12), 32000);
       }
       y = y2;
       // the staircase of this column, for the next one's shadow
@@ -296,33 +337,34 @@ function leak(q, c, p, out, t, lamp, glow, dark, y0, r, day) {
   if (!g) return t;
   const seen = clip((q.cut * 160 >> 8) - (r - (y0 >> 8)) + 0, 0, 24);
   g = tdiv(g * seen, 24);
-  t = mix(t, dark, (g * day) >> 9);
+  t = mix(t, dark, (((g * g) >> 8) * day) >> 9);
   return mix(t, glow, (g * lamp) >> 8);
 }
 
+// how much of the sun there is, and of the lamp behind the sheet; night is 0 to 512
+const daylight = (night) => 256 - clip(((night - 130) * 171) >> 8, 0, 256);
+const lamplight = (night) => clip(((night - 140) * 200) >> 8, 0, 256);
+
 export function draw(display, params) {
-  const s = params.st, { col, off, sub, st, band, L } = s, R = s.H;
+  const s = params.st, { col, off, sub, st, band, al, be, ht } = s, R = s.H;
   col.fill(0);
-  const nod = sn(s.t >> 2) + sn((s.t * 7 >> 5) + 200), tan = ((sn(s.t * 5 >> 4) * 3 + sn((s.t >> 3) + 300) * 2) * 560) >> 16;
-  const sun = ((sn((s.t * 3 >> 4) + 90) * 3 + sn((s.t * 5 >> 5) + 700)) >> 8), high = 120 + (sn((s.t >> 3) + 160) >> 8);
-  // where each storey is: the middle of the sheet stays in the middle of the panel
-  const al = [], be = [], ht = [];
-  for (let i = 0; i < NS; i++) {
-    const n = (nod * ((FLAT - st[i].a) >> 9)) >> 10;
-    al.push(Math.min(st[i].a + n, FLAT));
-    be.push(Math.min(st[i].a - n, FLAT));
-    ht.push(((sq(al[i]) + sq(be[i])) * R) >> 6);
+  const tan = ((sn(s.t) * 3 + sn(((s.t * 3) >> 3) + 300) * 2) * 600) >> 16;
+  const sun = (sn(((s.t * 13) >> 4) + 90) * 3 + sn(((s.t * 5) >> 4) + 700)) >> 8, high = 120 + (sn((s.t >> 1) + 160) >> 8);
+  const night = clip(((s.k3 * 360) >> 8) + 110 - ((sn((s.t >> 2) + 60) * 100) >> 14), 0, 512);
+  // up to the first storey that shows, then down
+  let y = s.y, i = s.m;
+  while (y > 0) {
+    i = ring(i - 1);
+    y -= ht[i];
   }
-  const m = NS >> 1;
-  let y = 16384 - (L & 1 ? (sq(al[m]) * R) >> 6 : 0), i = m;
-  while (y > 0 && i > 0) y -= ht[--i];
-  for (; i < NS && y < H << 8; i++) {
+  for (let k = 0; k < NS && y < H << 8; k++) {
     for (let r = Math.max(y >> 8, 0); r < H && r << 8 < y + ht[i]; r++) band[r] = i;
-    storey(s, st[i], y, al[i], be[i], -((R * sq(FLAT - al[i]) >> 6) * tan >> 12), sun, high, 230 - high, tan);
+    storey(s, st[i], y, al[i], be[i], -((((R * sq(FLAT - al[i])) >> 6) * tan) >> 12), sun, high, 230 - high, tan, night);
     y += ht[i];
+    i = ring(i + 1);
   }
   // the sheet seen a little from one side: what is nearer moves over what is farther
-  const night = s.k3 + 256, lampOn = Math.min((clip(night - 100, 0, 412) * 160) >> 8, 256);
+  const lampOn = lamplight(night);
   for (let r = 0; r < H; r++) {
     const o = r * W, P = PAPER[st[band[r]].pal], hole = mix(P[4], P[5], lampOn);
     if (tan >= 0) {
