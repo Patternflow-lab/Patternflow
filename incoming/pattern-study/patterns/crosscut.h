@@ -38,7 +38,7 @@ constexpr int32_t MS = 4;        // most slices of one
 constexpr int32_t ONE = 64000;   // a fruit's own size in its table, which is 65536
 
 static const int32_t CNT[5] = {4, 6, 9, 15, 20};             // how many there are
-static const int32_t RL[5] = {8300, 6300, 5100, 3850, 3150};  // and how big, half across, LEDs Q8
+static const int32_t RL[5] = {8300, 6300, 4950, 3850, 3150};  // and how big, half across, LEDs Q8
 
 constexpr int32_t NV = 15;   // solids
 constexpr int32_t NK = 23;   // kinds of fruit
@@ -101,6 +101,7 @@ static bool tablesBuilt = false;
 struct Fruit {
   int32_t k, x, y, r, q;               // its kind, its middle and half its width, LEDs Q8, and how big for its kind
   int32_t th, to, pr, sp, go, sg;      // 0 cut across to 65536 cut along, where it rolls to, how far on it is
+  int32_t op;                          // how far its slices have slid apart
   int32_t be, ga, fa, wb, wg, wf, ph;  // which way its axis lies, how far it has spun, where its fan points
 };
 static Fruit F[MF];
@@ -110,7 +111,7 @@ struct Slice {
   int32_t s, g;
   int32_t ex, ey, hx, hy, m, iv;  // the ellipse it is looked for in, LEDs Q8, how it leans, Q14
   int32_t x, y, ax, ay, bx, by, b0, cx, cy, c0;
-  uint32_t P[32];  // its colours, lit and in shade, the top bit set, and none
+  uint32_t P[32];  // its colours at half their light, lit and in shade, the top bit set, and none
   uint64_t M[4];  // where what lies above it is, the last four rows
   int32_t y1, next;
 };
@@ -123,20 +124,15 @@ static inline int32_t tdiv(int32_t a, int32_t b) { return a / b; }
 static inline int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
 
+// Newton from above, down to the whole number under the root
 static int32_t isqrt(int32_t v) {
   if (v <= 0) return 0;
-  int32_t r = 0, b = 1 << 30;
-  while (b > v) b >>= 2;
-  while (b) {
-    if (v >= r + b) {
-      v -= r + b;
-      r = (r >> 1) + b;
-    } else {
-      r >>= 1;
-    }
-    b >>= 2;
+  uint32_t r = 1u << ((33 - __builtin_clz((uint32_t)v)) >> 1);
+  for (;;) {
+    const uint32_t q = (r + (uint32_t)v / r) >> 1;
+    if (q >= r) return (int32_t)r;
+    r = q;
   }
-  return r;
 }
 static inline int32_t hyp(int32_t a, int32_t b) { return isqrt(a * a + b * b); }
 
@@ -406,7 +402,7 @@ static void pick(Fruit& b, int32_t y) {
   b.y = y;
   b.x = rnd(W * 256);
   b.th = b.to = rnd(2) << 16;
-  b.pr = 256;
+  b.pr = b.op = 256;
   b.go = 60 + rnd(500);
   b.be = rnd(1024) << 6;
   b.ga = rnd(1024) << 6;
@@ -421,7 +417,7 @@ static void pick(Fruit& b, int32_t y) {
 static void roll(Fruit& b) {
   b.to = b.to ? 0 : 65536;
   b.pr = 0;
-  b.sp = 2 + rnd(2);
+  b.sp = 3 + rnd(2);
   // inward three times in four
   b.sg = (rnd(4) > 0) == (-sn(b.be) * ((8192 - b.x) >> 4) + cs(b.be) * ((16384 - b.y) >> 4) > 0) ? 1 : -1;
   b.go = 200 + rnd(420);
@@ -455,12 +451,15 @@ static void tick() {
     b.fa = (b.fa + b.wf) & 65535;
     b.y += 9;
     if (--b.go <= 0) roll(b);
+    // the slices close up before it goes over and slide out another way after
+    b.op = clip(b.op + (b.pr < 190 ? -11 : 6), 0, 256);
     if (b.pr < 256) {
+      if (b.pr < 128 && b.pr + b.sp >= 128) b.fa = rnd(1024) << 6;
       b.pr += b.sp;
       const int32_t e = 8192 - (SIN[(clip(b.pr, 0, 256) * 2 + 256) & 1023] >> 1);  // 0..16384
       b.th = b.to ? e << 2 : 65536 - (e << 2);
       // it rolls over the way it leans
-      const int32_t v = (((b.r * 5) >> 8) * SIN[clip(b.pr, 0, 256) * 2]) >> 14;
+      const int32_t v = (((b.r * b.sp * 2) >> 8) * SIN[clip(b.pr, 0, 256) * 2]) >> 14;
       b.x += (-sn(b.be) * v * b.sg) >> 14;
       b.y += (cs(b.be) * v * b.sg) >> 14;
       if (b.pr >= 60 && b.pr - b.sp < 60)
@@ -584,7 +583,8 @@ static int32_t slices() {
     const int32_t w0 = ((k4 * hyp((ea * sa) >> 14, (ec * ca) >> 14) * 170) >> 16) + ((sn(t * 41 + b.ph * 192) * 50) >> 14);
     // it comes up toward the eye as it goes over, 0..64, and catches a little light
     const int32_t up = b.pr < 256 ? SIN[clip(b.pr, 0, 256) * 2] >> 8 : 0, r = b.r + ((b.r * up) >> 9) + ((b.r * k4 * 5) >> 12), turn = up >> 2;
-    const int32_t gap = (((r * fan) >> 8) * (440 + ((sn(t * 53 + b.ph * 128) * 130) >> 14))) >> 10;  // between slices
+    const int32_t open = (b.op * b.op * (768 - 2 * b.op)) >> 16;  // 0..256
+    const int32_t gap = ((((r * fan) >> 8) * open) >> 8) * (440 + ((sn(t * 53 + b.ph * 128) * 130) >> 14)) >> 10;  // between slices
     const int32_t m = gap < 100 ? 1 : fan < 160 ? 3 : 4;
     const int32_t cf = cs(b.fa), sf = sn(b.fa), A = ONE * 256 / r;
     for (int32_t i = 0; i < m; i++) {
@@ -616,8 +616,8 @@ static int32_t slices() {
         int32_t p = 0, d = 0;
         for (int32_t h = 0; h < 3; h++) {
           const int32_t e = K.c[q][h], v = ((e + (((255 - e) * turn) >> 8)) * lv) >> 8;
-          p = (p << 8) | v;
-          d = (d << 8) | ((v * 130) >> 8);
+          p = (p << 8) | (v >> 1);
+          d = (d << 8) | ((v * 130) >> 9);
         }
         o.P[q + 1] = (uint32_t)p | 1u << 31;
         o.P[q + 17] = (uint32_t)d | 1u << 31;
@@ -649,7 +649,7 @@ void draw() {
       uint32_t p = 0;
       for (int32_t h = 0; h < 3; h++) {
         const int32_t c = CLOTH[cl][h];
-        p = p << 8 | (uint32_t)(((c + (CLOTH[cn][h] - c) * dye / 300) * l) >> 8);
+        p = p << 8 | (uint32_t)(((c + (CLOTH[cn][h] - c) * dye / 300) * l) >> 9);
       }
       for (int32_t x = 0; x < W; x++)
         if ((((x + 4) >> 3) & 1) == i) cloth[k][x] = p;
@@ -722,7 +722,7 @@ void draw() {
     uint32_t* was = WAS + y * W;
     if (first) memcpy(was, out, sizeof out);
     for (int32_t x = 0; x < W; x++) {
-      const uint32_t a = out[x], b = was[x], v = (a & b) + (((a ^ b) & 0xFEFEFE) >> 1);
+      const uint32_t a = out[x], v = a + was[x];
       was[x] = a;
       PFCanvas::setPixel(x, y, (uint8_t)(v >> 16), (uint8_t)(v >> 8), (uint8_t)v);
     }

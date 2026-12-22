@@ -22,19 +22,7 @@
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
-const isqrt = (v) => {
-  if (v <= 0) return 0;
-  let r = 0, b = 1 << 30;
-  while (b > v) b >>= 2;
-  while (b) {
-    if (v >= r + b) {
-      v -= r + b;
-      r = (r >> 1) + b;
-    } else r >>= 1;
-    b >>= 2;
-  }
-  return r;
-};
+const isqrt = (v) => (v > 0 ? Math.floor(Math.sqrt(v)) : 0);
 // Bhaskara's sine, 1024 to the turn, Q14
 const SIN = new Int32Array(1025);
 for (let a = 0; a < 1025; a++) {
@@ -266,7 +254,7 @@ const TICK = 16667; // 60 ticks a second
 const MF = 20; // most fruit
 const MS = 4; // most slices of one
 const CNT = [4, 6, 9, 15, 20]; // how many there are
-const RL = [8300, 6300, 5100, 3850, 3150]; // and how big, half across, LEDs Q8
+const RL = [8300, 6300, 4950, 3850, 3150]; // and how big, half across, LEDs Q8
 const NK = PAL.length, NV = VOX.length;
 const ONE = 64000; // a fruit's own size in its table, which is 65536
 
@@ -336,7 +324,7 @@ const AT = [64, 192];
 const newFruit = () => ({
   k: 0, x: 0, y: 0, r: 0, q: 256, // its colours, its middle and half its width, LEDs Q8, and how big for its kind
   th: 0, to: 0, pr: 256, sp: 2, go: 0, sg: 1, // 0 cut across to 65536 cut along, where it rolls to, how far on it is
-  be: 0, ga: 0, fa: 0, wb: 0, wg: 0, wf: 0, ph: 0, // which way its axis lies, how far it has spun, where its fan points
+  op: 256, be: 0, ga: 0, fa: 0, wb: 0, wg: 0, wf: 0, ph: 0, // how far its slices have slid apart, which way its axis lies, how far it has spun, where its fan points
 });
 const newState = () => ({
   init: 0, t: 0, acc: 0, rs: 1, n: 0, k1: 0, k2: 512, k3: 0, k4: 15, jolt: 1500, cl: 0, cn: 0, ct: 0, fl: 0, fr: 0,
@@ -359,7 +347,7 @@ function pick(s, b, y) {
   b.y = y;
   b.x = rnd(s, W * 256);
   b.th = b.to = rnd(s, 2) << 16;
-  b.pr = 256;
+  b.pr = b.op = 256;
   b.go = 60 + rnd(s, 500);
   b.be = rnd(s, 1024) << 6;
   b.ga = rnd(s, 1024) << 6;
@@ -373,7 +361,7 @@ function pick(s, b, y) {
 function roll(s, b) {
   b.to = b.to ? 0 : 65536;
   b.pr = 0;
-  b.sp = 2 + rnd(s, 2);
+  b.sp = 3 + rnd(s, 2);
   // inward three times in four
   b.sg = (rnd(s, 4) > 0) === (((-sn(b.be) * ((8192 - b.x) >> 4)) + cs(b.be) * ((16384 - b.y) >> 4)) > 0) ? 1 : -1;
   b.go = 200 + rnd(s, 420);
@@ -408,12 +396,15 @@ function tick(s) {
     b.fa = (b.fa + b.wf) & 65535;
     b.y += 9;
     if (--b.go <= 0) roll(s, b);
+    // the slices close up before it goes over and slide out another way after
+    b.op = clip(b.op + (b.pr < 190 ? -11 : 6), 0, 256);
     if (b.pr < 256) {
+      if (b.pr < 128 && b.pr + b.sp >= 128) b.fa = rnd(s, 1024) << 6;
       b.pr += b.sp;
       const e = 8192 - (SIN[(clip(b.pr, 0, 256) * 2 + 256) & 1023] >> 1); // 0..16384
       b.th = b.to ? e << 2 : 65536 - (e << 2);
       // it rolls over the way it leans
-      const v = (((b.r * 5) >> 8) * SIN[clip(b.pr, 0, 256) * 2]) >> 14;
+      const v = (((b.r * b.sp * 2) >> 8) * SIN[clip(b.pr, 0, 256) * 2]) >> 14;
       b.x += (-sn(b.be) * v * b.sg) >> 14;
       b.y += (cs(b.be) * v * b.sg) >> 14;
       if (b.pr >= 60 && b.pr - b.sp < 60)
@@ -497,7 +488,7 @@ const newSlice = () => ({
   S: SOLID[0], D: FOLD[0], Z: ZT[0], R: RT[0], s: 0, g: 0,
   ex: 0, ey: 0, hx: 0, hy: 0, m: 0, iv: 0, // the ellipse it is looked for in, LEDs Q8, how it leans, Q14
   x: 0, y: 0, ax: 0, ay: 0, bx: 0, by: 0, b0: 0, cx: 0, cy: 0, c0: 0,
-  P: new Int32Array(32), // its colours, lit and in shade
+  P: new Int32Array(32), // its colours at half their light, lit and in shade
   M: new Uint8Array(4 * W), // where what lies above it is, the last four rows
 });
 const SL = Array.from({ length: MF * MS }, newSlice);
@@ -545,7 +536,8 @@ export function draw(display, params) {
     const w0 = ((s.k4 * hyp((ea * sa) >> 14, (ec * ca) >> 14) * 170) >> 16) + ((sn(s.t * 41 + b.ph * 192) * 50) >> 14);
     // it comes up toward the eye as it goes over, 0..64, and catches a little light
     const up = b.pr < 256 ? SIN[clip(b.pr, 0, 256) * 2] >> 8 : 0, r = b.r + ((b.r * up) >> 9) + ((b.r * s.k4 * 5) >> 12), turn = up >> 2;
-    const gap = (((r * fan) >> 8) * (440 + ((sn(s.t * 53 + b.ph * 128) * 130) >> 14))) >> 10; // between slices
+    const open = (b.op * b.op * (768 - 2 * b.op)) >> 16; // 0..256
+    const gap = ((((r * fan) >> 8) * open) >> 8) * (440 + ((sn(s.t * 53 + b.ph * 128) * 130) >> 14)) >> 10; // between slices
     const m = gap < 100 ? 1 : fan < 160 ? 3 : 4;
     const cf = cs(b.fa), sf = sn(b.fa), A = tdiv(ONE * 256, r);
     for (let i = 0; i < m; i++) {
@@ -577,8 +569,8 @@ export function draw(display, params) {
         let p = 0, d = 0;
         for (let h = 0; h < 3; h++) {
           const v = ((c[h] + (((255 - c[h]) * turn) >> 8)) * lv) >> 8;
-          p = (p << 8) | v;
-          d = (d << 8) | ((v * 130) >> 8);
+          p = (p << 8) | (v >> 1);
+          d = (d << 8) | ((v * 130) >> 9);
         }
         o.P[j + 1] = p;
         o.P[j + 17] = d;
@@ -595,7 +587,7 @@ export function draw(display, params) {
   for (let k = 0; k < 6; k++)
     for (let i = 0; i < 2; i++) {
       const l = (CHK[(k & 1) + i] * (256 - (k >> 1) * 72)) >> 8;
-      const p = c0.reduce((p, c, h) => (p << 8) | (((c + tdiv((c1[h] - c) * dye, 300)) * l) >> 8), 0);
+      const p = c0.reduce((p, c, h) => (p << 8) | (((c + tdiv((c1[h] - c) * dye, 300)) * l) >> 9), 0);
       for (let x = 0; x < W; x++) if ((((x + 4) >> 3) & 1) === i) CL[k * W + x] = p;
     }
   for (const v of COV) v.fill(0);
@@ -627,7 +619,7 @@ export function draw(display, params) {
       }
     }
     for (let x = 0; x < W; x++) {
-      const p = y * W + x, a = OUT[x], b = first ? a : s.was[p], v = (a & b) + (((a ^ b) & 0xfefefe) >> 1);
+      const p = y * W + x, a = OUT[x], v = a + (first ? a : s.was[p]);
       s.was[p] = a;
       display.setPixel(x, y, v >> 16, (v >> 8) & 255, v & 255);
     }
