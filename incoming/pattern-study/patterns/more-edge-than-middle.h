@@ -137,7 +137,7 @@ static int32_t dye(int32_t c, int32_t u, int32_t v) {
   switch (c) {
     case 0: return a < 3 ? 3 : a < 6 ? 4 : n > 158 ? 2 : n > 110 ? 1 : 0;
     case 1: return a < 3 ? 3 : a < 5 ? 4 : v < 3 ? 2 : v < 5 ? 7 : n > 120 ? 1 : 0;
-    case 2: return a < 5 ? 3 : a < 7 ? 4 : ((v * 4 + (SINE[(u * 97) & 4095] >> 10) + (n >> 4) + 4) >> 4) & 1 ? 2 : n > 120 ? 1 : 0;
+    case 2: return a < 5 ? 3 : a < 7 ? 4 : ((v * 3 + (SINE[(u * 97) & 4095] >> 10) + (n >> 4) + 4) >> 4) & 1 ? 2 : n > 120 ? 1 : 0;
     case 3: return a < 3 ? 3 : a < 6 ? 4 : dot(u, v, 10, 8, 6) ? 2 : n > 120 ? 1 : 0;
     case 4: return a < 3 ? 3 : a < 6 ? 7 : a < 9 ? 4 : v < 2 ? 2 : n > 128 ? 1 : 0;
     case 5: {
