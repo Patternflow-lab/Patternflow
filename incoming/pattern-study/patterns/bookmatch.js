@@ -14,7 +14,7 @@
 // Knob 1: Melt. How far the kiln let the layers run, from the straight stripes they were stacked in at -1 to folds full of eyes at 1.
 // Knob 2: Leaves. How many leaves cover the panel: two tall ones make one book, then four, eight and sixteen, each mirrored across every seam it has.
 // Knob 3: Kerf. How much glass the saw eats between two leaves. At 0 they mirror each other exactly, and the more is lost the less the halves know each other.
-// Knob 4: Riffle. How the leaves come over, from one left to lie for five seconds at -1 to a flip book with several in the air at 1.
+// Knob 4: Riffle. How the leaves come over, from one left to lie for five seconds at -1 to a flip book of three a second at 1. While it is turned it runs a thumb over the edges and lifts them itself.
 
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second

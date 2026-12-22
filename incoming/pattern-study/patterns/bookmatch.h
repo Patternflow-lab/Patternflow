@@ -57,7 +57,7 @@ static const Layer BLOCKS[NBLOCK][6] = {
     {{0x0a1c46, 8}, {0x4696e1, 6}, {0xebf5ff, 3}, {0x46123c, 7}, {0xeb6e87, 6}},
     {{0x0a2e34, 8}, {0x3c9b78, 6}, {0xf0f5be, 3}, {0x501628, 7}, {0xeb823c, 6}},
 };
-// how the leaves are laid: across, down, and how fine and how lively the glass is cut for them
+// how the leaves are laid, across and down. FINE is how fine the glass is cut for them, CALM and ROUGH how much it folds
 static const int32_t ACROSS[4] = {2, 2, 4, 4}, DOWN[4] = {1, 2, 2, 4}, FINE[4] = {256, 300, 350, 380}, CALM[4] = {256, 230, 175, 150}, ROUGH[4] = {70, 60, 44, 36};
 static const int32_t GAP[5] = {330, 230, 130, 46, 17};  // ticks from one turning to the next
 static const int32_t DUR[5] = {92, 84, 76, 58, 40};     // and how long one takes
