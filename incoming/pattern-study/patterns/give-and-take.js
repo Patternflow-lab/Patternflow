@@ -19,7 +19,8 @@
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
 const PRE = 1300; // ticks run before the panel opens
-const NC = 20; // cuts at once
+const NC = 16; // cuts at once
+const BUD = 90; // how much of the cuts' shapes is worked out in a tick, LEDs of half a row
 const NM = 19; // sheets and the groups they were split from
 const MR = 5; // how deep cuts nest
 const NQ = 40; // edges between sheets
@@ -87,12 +88,16 @@ for (let t = 0; t <= 256; t++) {
     EASE[t] = 256 - ((b * (255 - b)) >> 12);
   }
 }
+// how light each paper is: half by the eye, half by its brightest colour of LED
 const LUM = new Int32Array(NP * NG);
-for (let i = 0; i < NP * NG; i++) LUM[i] = (PAL[i * 3] * 77 + PAL[i * 3 + 1] * 150 + PAL[i * 3 + 2] * 29) >> 8;
+for (let i = 0; i < NP * NG; i++) {
+  const r = PAL[i * 3], g = PAL[i * 3 + 1], b = PAL[i * 3 + 2];
+  LUM[i] = (r * 77 + g * 150 + b * 29 + imax(r, imax(g, b)) * 256) >> 9;
+}
 
 const newCut = () => ({
   on: 0, ax: 0, m: 0, s0: 0, w: 0, D: 0, sg: 1, lb: 1, rb: 0, ln: 0, tw: 0, am: 0, ai: 0,
-  K: 1, off: 0, j: 0, dir: 1, mode: 0, tm: 0, tr: 0, t: 0, T: 1, sig: 0, row: 0, left: 0, shut: 0, ph: 0,
+  K: 1, off: 0, j: 0, up: 0, dir: 1, mode: 0, tm: 0, tr: 0, t: 0, T: 1, sig: 0, row: 0, left: 0, shut: 0, ph: 0,
   x0: 0, y0: 0, x1: 0, y1: 0,
   A: new Int32Array(MR + 1), // the angle each ring of the piece stands at: 0 home, 2048 turned over
 });
@@ -102,7 +107,7 @@ function newState() {
   for (let i = 0; i < NC; i++) C.push(newCut());
   return {
     C,
-    BS: new Uint8Array(N * 3), // the sheets with everything on them that lies flat
+    BS: new Uint8Array(N * 3), // the sheets with everything on them that lies flat, lit
     HT: new Uint8Array(N), // how high the paper is: 0 in a hole, 1 a sheet, 2 a piece on a sheet
     FB: new Uint8Array(N * 3), // the frame
     SH: new Uint8Array(N), // whose sheet each LED is
@@ -117,7 +122,7 @@ function newState() {
     OL: new Uint8Array(N * 3), // the picture on the page being turned away
     cn: -1, ch: 0, ct: 0, cT: 1, cx: 0, cy: 0, cw: 0, cg: 0, // whether a page turns, the side it hangs on, how far along, and where it lay
     pn: -1, // the node about to turn, waiting for the cuts across its border to shut
-    nt: 200, wait: 1, sc: 0, ss: 1, st: 0,
+    nt: 200, wait: 1, bud: 0, sc: 0, ss: 1, st: 0,
     init: 0, acc: 0, tk: 0, rs: 1, ns: 0, k1: 0, k2: 512, k3: 0, k4: 15, g1: 0,
   };
 }
@@ -302,8 +307,11 @@ function bake(s, i, d) {
     s.FL[p] = s.FL[q] = t * 2;
   }
 }
-// the sheets under a box and what lies flat on them
+// the sheets under a box and what lies flat on them, and the light on every edge of paper there
 function paint(s, x0, y0, x1, y1) {
+  // an edge shades or lights the LED to its lower right, so the box takes one more row and column
+  x1 = imin(W, x1 + 1);
+  y1 = imin(H, y1 + 1);
   const PH = s.PH, BS = s.BS;
   let last = -1, c = null;
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
@@ -341,6 +349,16 @@ function paint(s, x0, y0, x1, y1) {
     BS[p * 3 + 1] = PAL[a + 1];
     BS[p * 3 + 2] = PAL[a + 2];
     s.HT[p] = h;
+  }
+  // a step up in the paper catches the lamp on its upper left, and shades what is under its lower right
+  const HT = s.HT;
+  for (let y = imax(1, y0); y < y1; y++) for (let x = imax(1, x0); x < x1; x++) {
+    const p = y * W + x, a = HT[p - W - 1], b = HT[p];
+    if (a === b) continue;
+    const m = a > b ? 158 : 300, q = p * 3;
+    BS[q] = imin(255, (BS[q] * m) >> 8);
+    BS[q + 1] = imin(255, (BS[q + 1] * m) >> 8);
+    BS[q + 2] = imin(255, (BS[q + 2] * m) >> 8);
   }
 }
 function drop(s, c) {
@@ -453,8 +471,9 @@ function rest(s, c, f, lift) {
 }
 function step(s, c, i) {
   if (c.left > 0) {
-    // two rows of the shape a tick
-    for (let k = 0; k < 2 && c.left > 0; k++) {
+    // a few rows of the shape, as many as this tick still has time for
+    while (c.left > 0 && s.bud > 0) {
+      s.bud -= c.w;
       bake(s, i, c.row);
       c.row = c.row + 1 === c.D ? 0 : c.row + 1;
       c.left--;
@@ -556,7 +575,11 @@ function turn(s, i, k) {
 }
 function tick(s) {
   s.tk = (s.tk + 1) >>> 0;
-  for (let i = 0; i < NC; i++) if (s.C[i].on) step(s, s.C[i], i);
+  s.bud = BUD;
+  for (let k = 0; k < NC; k++) {
+    const i = (s.tk + k) & (NC - 1);
+    if (s.C[i].on) step(s, s.C[i], i);
+  }
   if (s.cn >= 0) {
     if (++s.ct >= s.cT) s.cn = -1;
   } else if (s.pn >= 0) {
@@ -590,6 +613,13 @@ function tick(s) {
   }
 }
 
+// how much lies turned over and will lie for a second yet
+function lying(s) {
+  let a = 0;
+  for (let i = 0; i < NC; i++) if (s.C[i].on && s.C[i].mode === 0 && s.C[i].tm > 90 && !s.C[i].shut) a += s.C[i].w * s.C[i].D;
+  return a;
+}
+
 export function update(dt, input, params) {
   if (!params.st) params.st = newState();
   const s = params.st;
@@ -615,7 +645,8 @@ export function update(dt, input, params) {
     paint(s, 0, 0, W, H);
     s.ns = ns;
     s.init = 1;
-    for (let k = 0; k < PRE; k++) tick(s);
+    // and it opens on a moment when enough has just been given and taken
+    for (let k = 0; k < PRE || (k < 3 * PRE && lying(s) < 700); k++) tick(s);
   }
   if (ns !== s.ns) {
     // the whole panel is one page, and under it lies the new count
@@ -772,17 +803,7 @@ function page(s) {
 
 // the sheets, what lies on them, what is in the air and the page that turns
 function compose(s) {
-  const FB = s.FB, BS = s.BS, HT = s.HT;
-  FB.set(BS);
-  // each step up in the paper catches the lamp on its upper left and shades what is under its lower right
-  for (let p = W + 1; p < N; p++) {
-    const a = HT[p - W - 1], b = HT[p];
-    if (a === b || (p & 63) === 0) continue;
-    const m = a > b ? 158 : 300, q = p * 3;
-    FB[q] = imin(255, (FB[q] * m) >> 8);
-    FB[q + 1] = imin(255, (FB[q + 1] * m) >> 8);
-    FB[q + 2] = imin(255, (FB[q + 2] * m) >> 8);
-  }
+  s.FB.set(s.BS);
   for (let i = 0; i < NC; i++) if (s.C[i].on && s.C[i].mode === 1) trace(s, s.C[i]);
   for (let e = 1; e >= 0; e--)
     for (let i = 0; i < NC; i++) {
