@@ -23,7 +23,6 @@ const CNT = [6, 10, 14, 20, 28]; // how many hang on the hose
 const RL = [1690, 1340, 1150, 980, 830]; // how wide a limp one is, by how many: half its width, LEDs Q8
 const NC = 10; // colours
 const NB = 24; // most drops of colour in the hose
-const NS = 14; // shreds of a burst one
 
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
@@ -181,7 +180,6 @@ const newState = () => ({
   Q: new Int32Array(MB + 2), // pressure along the hose, Q14
   hf: new Int32Array(MB + 2), // what flows past each nozzle
   D: Array.from({ length: NB }, () => ({ on: 0, y: 0, c: 0, a: 0 })),
-  S: Array.from({ length: NS }, () => ({ on: 0, x: 0, y: 0, vx: 0, vy: 0, c: 0 })),
   fx: 0, fy: 0, fr: 0, ft: 0, // where one burst and how long ago
   pop: 1500, // ticks to the next burst
   ph: 0, // how far along the hose's bends have moved
@@ -242,7 +240,7 @@ function setup(s, i) {
 }
 
 function tick(s) {
-  const { B, Q, PT, D, S } = s, n = s.n, rl = RL[CNT.indexOf(n)];
+  const { B, Q, PT, D } = s, n = s.n, rl = RL[CNT.indexOf(n)];
   s.t++;
   if ((s.t & 7) === 0) s.ph = (s.ph + ((s.t >> 3) & 1 ? 0 : 1)) & 1023;
   // the air the pump wants in all of them, Q8, coming and going like a breath
@@ -294,6 +292,12 @@ function tick(s) {
       b.z += 8;
       b.ra = (b.ra * b.z) >> 8;
       b.rb = (b.rb * b.z) >> 8;
+    }
+    if (b.off) {
+      // torn into strips, they snap back to the neck and hang there
+      const k = b.off > 98 ? b.off - 98 : 0; // 12..0
+      b.ra = 700 + tdiv(s.fr * k * k, 160);
+      b.rb = 520 + tdiv(s.fr * k, 13);
     }
     if (b.ra < 300) b.ra = 300;
     if (b.rb < 300) b.rb = 300;
@@ -385,12 +389,20 @@ function drops(s) {
 }
 
 function burst(s) {
-  const { B, S } = s, n = s.n;
+  const { B } = s, n = s.n;
   if (s.ft > 0) s.ft--;
   if (s.pop > 0) s.pop--;
   for (let j = 0; j < n; j++) {
     const b = B[j];
     if (b.off) {
+      // everything near is thrown back
+      if (b.off > 100)
+        for (let i = 0; i < n; i++) {
+          const e = B[i], dx = (e.x - s.fx) >> 5, dy = (e.y - s.fy) >> 5, d2 = dx * dx + dy * dy;
+          if (i === j || e.off || d2 > 160000) continue;
+          e.ux += (dx * (160000 - d2)) >> 14;
+          e.uy += (dy * (160000 - d2)) >> 14;
+        }
       if (--b.off === 0) {
         hang(s, b, true);
         b.ux = 0;
@@ -404,27 +416,9 @@ function burst(s) {
       s.fy = b.y;
       s.fr = b.ra;
       s.ft = 24;
-      for (let i = 0; i < NS; i++) {
-        const e = S[i], a = tdiv(i * 1024, NS) + rnd(s, 60), r = b.ra >> 1;
-        e.on = 70 + rnd(s, 40);
-        e.x = b.x + ((SIN[(a + 256) & 1023] * r) >> 14);
-        e.y = b.y + ((SIN[a & 1023] * r) >> 14);
-        const v = 300 + rnd(s, 300);
-        e.vx = (SIN[(a + 256) & 1023] * v) >> 14;
-        e.vy = (SIN[a & 1023] * v) >> 14;
-        e.c = b.c;
-      }
       b.off = 110;
     }
   }
-  for (const e of S)
-    if (e.on) {
-      e.on--;
-      e.x += e.vx;
-      e.y += e.vy;
-      e.vx -= e.vx >> 4;
-      e.vy += 5 - (e.vy >> 5);
-    }
 }
 
 export function update(dt, input, params) {
@@ -478,7 +472,7 @@ function dye(s, b, sk) {
 export function draw(display, params) {
   const s = params.st;
   if (!s || !s.init) return;
-  const { B, D, S } = s, n = s.n;
+  const { B, D } = s, n = s.n;
   // how much of the light is inside the balloons and how much is left on the wall, 0..256
   const back = ((s.k4 + 256) * (s.k4 + 256)) >> 10, front = 256 - ((back * 226) >> 8);
   // the wall's colour, turning from one to the next
@@ -488,8 +482,8 @@ export function draw(display, params) {
   const wc = [0, 1, 2].map((c) => ((w0[c] + tdiv((w1[c] - w0[c]) * wf, 324)) * wk) >> 8);
   for (let j = 0; j < n; j++) {
     const b = B[j];
-    if (b.off) continue;
-    const st = clip((b.l - 65536) >> 13, 0, 31); // how stretched, 0..31
+    if (b.off && b.off < 40) continue;
+    const st = b.off ? 6 : clip((b.l - 65536) >> 13, 0, 31); // how stretched, 0..31
     if (b.rk !== st) dye(s, b, st);
     // the light that comes through the skin, by how near the edge: least at the rim, where it is thick
     const thru = 12 + st;
@@ -521,7 +515,7 @@ export function draw(display, params) {
     const yc = y * 256 + 128;
     for (let j = 0; j < n; j++) {
       const b = B[j];
-      if (b.off || y < b.y0 || y > b.y1) continue;
+      if ((b.off && b.off < 40) || y < b.y0 || y > b.y1) continue;
       const rx = b.x0 * 256 + 128 - b.x, ry = yc - b.y;
       let A = 56 * 65536 + (rx >> 2) * (b.ax >> 6) + (ry >> 2) * (b.ay >> 6);
       let C = 64 * 65536 + (rx >> 2) * (b.bx >> 6) + (ry >> 2) * (b.by >> 6);
@@ -529,7 +523,7 @@ export function draw(display, params) {
         const ia = A >> 16, ic = C >> 16;
         if ((ia | ic) & ~127) continue;
         const m = ic * 128 + ia, r2 = RM[m];
-        if (r2 >= b.lim) continue;
+        if (r2 >= b.lim || (b.off && !(PM[m] & 4))) continue;
         const q = (r2 - 128) * b.rr;
         if (q < QB[x]) {
           QB[x] = q;
@@ -585,26 +579,22 @@ export function draw(display, params) {
         }
         const t = tdiv((xc - hx) * 64, hw);
         if (t > -64 && t < 64) {
-          // a clear tube, bright along both its walls and where the lamp runs down it
-          const e = iabs(t);
-          let add = e > 42 ? 84 : t > -36 && t < -10 ? 150 : 40, keep = 150;
-          let cr = 230, cg = 240, cb = 255;
+          // a white tube, lit from the left, and what runs in it
+          const e = iabs(t + 14);
+          let cr = 255, cg = 246, cb = 232;
           for (const d of D) {
             if (!d.on) continue;
-            const dy = iabs(yc - d.y);
-            if (dy < 620 && e < 54) {
+            if (iabs(yc - d.y) < 660) {
               const K = SKIN[d.c];
               cr = K[3];
               cg = K[4];
               cb = K[5];
-              add = t > -36 && t < -10 ? 256 : 216;
-              keep = 0;
             }
           }
-          add = (add * (256 - ((back * 120) >> 8))) >> 8;
-          wr = ((wr * keep) >> 8) + ((cr * add) >> 8);
-          wg = ((wg * keep) >> 8) + ((cg * add) >> 8);
-          wb = ((wb * keep) >> 8) + ((cb * add) >> 8);
+          const lv = ((250 - ((e * e) >> 5)) * (256 - ((back * 170) >> 8))) >> 8;
+          wr = (cr * lv) >> 8;
+          wg = (cg * lv) >> 8;
+          wb = (cb * lv) >> 8;
         }
         r = wr + (((r - wr) * al) >> 8);
         g = wg + (((g - wg) * al) >> 8);
@@ -620,13 +610,6 @@ export function draw(display, params) {
           bl += k;
         }
       }
-      for (const e of S)
-        if (e.on && iabs(xc - e.x) < 330 && iabs(yc - e.y) < 330) {
-          const K = SKIN[e.c];
-          r = K[0];
-          g = K[1];
-          bl = K[2];
-        }
       display.setPixel(x, y, clip(r, 0, 255), clip(g, 0, 255), clip(bl, 0, 255));
     }
     UP.set(OW);
