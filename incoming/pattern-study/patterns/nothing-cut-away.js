@@ -52,6 +52,12 @@ const PAPER = [
   [0xffd8ec, 0xff68a8, 0x6c58dc, 0x4030a0, 0x140c48, 0x50d8ff],
   [0xf0f6ff, 0x78a8ff, 0x3858d0, 0x1c34a0, 0x080e40, 0xffd048],
   [0xf0ffc0, 0x70c838, 0x1c8878, 0x0c5060, 0x04202c, 0xffe060],
+  [0xe8d8ff, 0xa060ff, 0x5038b8, 0x301c80, 0x100838, 0xffa040],
+  [0xd0f8ff, 0x20b0f0, 0x2850c0, 0x143088, 0x061038, 0xff7050],
+  [0xffd0c8, 0xf02c50, 0x881868, 0x500c50, 0x200420, 0xffd040],
+  [0xa8b4e0, 0x505ca8, 0x2c3078, 0x181c50, 0x060818, 0xff5030],
+  [0xffe0c0, 0xe07830, 0x287c80, 0x14505c, 0x081c24, 0x80ffd0],
+  [0xfff0f8, 0xe040c0, 0x3c48c8, 0x24248c, 0x0a0a38, 0xc0ff50],
 ];
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -67,7 +73,7 @@ const CUT = 0, UP = 1, DOWN = 2, HEAL = 3;
 function newState() {
   const st = [];
   // P and Q: the corners of each column's staircase, from the top of the wall down and out along the floor
-  for (let i = 0; i < NS; i++) st.push({ m: CUT, t: 0, a: FLAT, v: 0, cut: 0, pal: 0, k: 0, n: new Uint8Array(W), e: new Uint8Array(W), P: new Uint8Array(W * NC), Q: new Uint8Array(W * NC) });
+  for (let i = 0; i < NS; i++) st.push({ m: CUT, t: 0, a: FLAT, v: 0, cut: 0, pal: i, k: 0, n: new Uint8Array(W), e: new Uint8Array(W), P: new Uint8Array(W * NC), Q: new Uint8Array(W * NC) });
   return {
     rs: 1, acc: 0, k1: 0, k2: 0, k3: 0, k4: 0, init: false, t: 0, L: 0, H: 0, st, m: 0, y: 0, shut: 0, next: 0,
     al: new Int32Array(NS), be: new Int32Array(NS), ht: new Int32Array(NS),
@@ -116,7 +122,7 @@ function box(s, st, a, b, p, pp, q, qq, deep) {
 }
 // strips whose tops and fronts run in a curve
 function strips(s, st, a, b) {
-  const w = 2 + rnd(s, 2), n = tdiv(b - a, w), k = rnd(s, 4), R = s.H, lo = 40 + rnd(s, 40), hi = 130 + rnd(s, 70), turn = rnd(s, 2);
+  const w = 2 + rnd(s, 2), n = tdiv(b - a, w), k = rnd(s, 4), R = s.H, lo = 30 + rnd(s, 40), hi = 120 + rnd(s, 50), turn = rnd(s, 2);
   for (let i = 0; i < n; i++) {
     const t = tdiv((i * 2 + 1) * 256, n), e = t - 256; // 0 to 512, and from the middle
     const dome = isqrt(65536 - e * e), ramp = turn ? t >> 1 : 256 - (t >> 1), wave = 128 + (sn(t * 2 + turn * 512) >> 7);
@@ -200,11 +206,15 @@ function tick(s) {
   s.y += 12;
   place(s);
 }
-// another paper than it had, and than the ones beside it have
+// another paper than it had, and than any other storey has
 function dye(s, i) {
-  const { st } = s, q = st[i], a = st[ring(i + 1)].pal, b = st[ring(i - 1)].pal, o = q.pal;
-  do q.pal = rnd(s, PAPER.length);
-  while (q.pal === o || q.pal === a || q.pal === b);
+  for (let p = rnd(s, PAPER.length); ; p = (p + 1) % PAPER.length) {
+    let k = 0;
+    while (k < NS && s.st[k].pal !== p) k++;
+    if (k < NS) continue;
+    s.st[i].pal = p;
+    return;
+  }
 }
 // How high each storey is on the panel. The fold nearest the middle of the panel is the one the rest hang from.
 function place(s) {
@@ -277,8 +287,8 @@ function storey(s, q, y0, al, be, sun, up, tan, day, lamp) {
   const tone = (c, d, k) => mix(dim(mix(dusk, d, f), k), c, day);
   // the higher the sun the brighter the treads, the lower the brighter the risers
   const hi = 256 - ((clip(44 - ((up * 60) >> 7), 0, 60) * f) >> 8), lo = 256 - ((clip((up >> 1) - 44, 0, 60) * f) >> 8);
-  const FL = tone(dim(mix(mix(flat, P[0], f), P[1], (low * 150) >> 8), hi), P[2], 140), FS = tone(mix(flat, P[2], f), P[2], 80);
-  const WL = tone(dim(mix(flat, P[1], f), lo), P[3], 150), WS = tone(mix(flat, P[3], f), P[3], 90);
+  const FL = tone(dim(mix(mix(flat, P[0], f), P[1], (low * 150) >> 8), hi), P[2], 145), FS = tone(mix(flat, P[2], f), P[2], 145 - ((65 * f) >> 8));
+  const WL = tone(dim(mix(flat, P[1], f), lo), P[3], 145), WS = tone(mix(flat, P[3], f), P[3], 145 - ((55 * f) >> 8));
   const rim = (90 * day * f) >> 16;
   for (let c = 0; c < W; c++) {
     const o = c * NC, n = q.n[c];
@@ -291,17 +301,20 @@ function storey(s, q, y0, al, be, sun, up, tan, day, lamp) {
     }
   }
   // what comes out of a slit k columns away, where the paper there stands d farther out: dark by day, lamplight by night
-  const leak = (t, k, d, r) => {
-    const seen = clip((cut - (r - top)) * 11, 0, 256);
+  const leak = (t, k, deep, r) => {
+    const seen = clip((cut - (r - top)) * 11, 0, 256), d = Math.min(deep, 63);
     // a slit is a hairline until the paper opens it
-    const w = Math.min((d * f * 22) >> 8, 256), g = k === 1 ? 110 + ((w * 146) >> 8) : (FALL[k] * w) >> 8, h = k === 1 ? 120 : g >> 2;
-    return mix(mix(t, hollow, (((h * seen) >> 8) * day) >> 8), glow, (((g * seen) >> 8) * lamp) >> 8);
+    const w = Math.min((d * f * 22) >> 8, 256), g = ((k === 1 ? 110 + ((w * 146) >> 8) : (FALL[k] * w) >> 8) * lamp) >> 8, h = ((k === 1 ? 120 : (FALL[k] * w) >> 10) * day) >> 8;
+    const b = (g * seen) >> 8, a = (((h * seen) >> 8) * (256 - b)) >> 8;
+    return dim(t, 256 - a - b) + dim(hollow, a) + dim(glow, b);
   };
   const put = (d, t, cov, z, first) => {
     if (cov === 256) col[d] = t;
     else col[d] += dim(t, cov);
-    if (cov >= 128 || first) off[d] = Z + ((z * tan) >> 12);
+    if (cov >= 128 || first) off[d] = z >> 12;
   };
+  // sideways, as a face goes down and as it comes out
+  const zw = -((((iw * dw) >> 14) * tan) >> 8), zf = (((jf * df) >> 14) * tan) >> 8;
   // the light, for every column away from it: how far it has come down and in
   const side = sun < 0 ? -1 : 1, slant = Math.max((iabs(sun) * Math.max(f, 2)) >> 8, 1);
   const a = Math.min(tdiv(up * 256, slant), 20000), b = Math.min(tdiv((230 - up) * 256, slant), 20000), ai = a >> 8, af = a & 255;
@@ -318,15 +331,13 @@ function storey(s, q, y0, al, be, sun, up, tan, day, lamp) {
     for (let i = 0; i <= n; i++) {
       const pb = i < n ? q.P[o + i] : 0, qb = i < n ? q.Q[o + i] : R;
       // down the wall
-      const y1 = y + (((pa - pb) * cw) >> 6), za = ((qa << 8) * df) >> 14;
+      const y1 = y + (((pa - pb) * cw) >> 6), za = (Z << 12) + ((((pa << 8) * dw) >> 14) + (((qa << 8) * df) >> 14)) * tan;
       for (let r = Math.max(y >> 8, 0); r < H && r << 8 < y1; r++) {
         const g0 = Math.max(r << 8, y), g1 = Math.min((r + 1) << 8, y1), at = ((g0 + g1) >> 1) - y;
-        const pq = clip((pa << 8) - ((at * iw) >> 8), pb << 8, pa << 8), pi = Math.min(pq >> 8, R - 1);
-        const l = (clip((((S[pi] - (qa << 8)) * 3) >> 3) + 128, 0, 256) * f) >> 8;
-        let t = l ? mix(WL, WS, l) : WL;
-        const above = (pq >> 8) - pb;
-        if (above < 7) t = dim(t, 256 - (((7 - above) * 14 * f) >> 8));
-        if (i && at < 260) t = mix(t, 0xffffff, rim);
+        const pq = (pa << 8) - ((at * iw) >> 8), pi = Math.min(pq >> 8, R - 1);
+        const l = clip(((S[pi] - (qa << 8)) * 3) >> 3, 0, 256), above = (pq >> 8) - pb, ao = above < 7 ? 256 - (((7 - above) * 14 * f) >> 8) : 256;
+        const face = (c) => (i && at < 260 ? mix(dim(c, ao), 0xffffff, rim) : dim(c, ao));
+        let t = mix(face(WL), face(WS), l);
         for (let k = e; k < 5; k++) {
           const d = Math.max(c >= k ? T[(c - k) * R + pi] : 0, c + k < W ? T[(c + k) * R + pi] : 0) - qa;
           if (d > 0) {
@@ -334,11 +345,11 @@ function storey(s, q, y0, al, be, sun, up, tan, day, lamp) {
             break;
           }
         }
-        put(r * W + c, t, g1 - g0, ((pq * dw) >> 14) + za, g0 === r << 8);
+        put(r * W + c, t, g1 - g0, za + at * zw, g0 === r << 8);
       }
       y = y1;
       // out along the floor
-      const y2 = y + (((qb - qa) * cf) >> 6), sh = S[Math.min(pb, R - 1)], zb = ((pb << 8) * dw) >> 14;
+      const y2 = y + (((qb - qa) * cf) >> 6), sh = S[pb], zb = (Z << 12) + ((((pb << 8) * dw) >> 14) + (((qa << 8) * df) >> 14)) * tan;
       let most = 0;
       for (let k = e; k < 5; k++) {
         const m = Math.max(c >= k ? T[(c - k) * R + pb] : 0, c + k < W ? T[(c + k) * R + pb] : 0);
@@ -347,16 +358,15 @@ function storey(s, q, y0, al, be, sun, up, tan, day, lamp) {
       }
       for (let r = Math.max(y >> 8, 0); r < H && r << 8 < y2; r++) {
         const g0 = Math.max(r << 8, y), g1 = Math.min((r + 1) << 8, y2), at = ((g0 + g1) >> 1) - y;
-        const qq = clip((qa << 8) + ((at * jf) >> 8), qa << 8, qb << 8), qi = qq >> 8;
-        const l = (clip((((sh - qq) * 3) >> 3) + 128, 0, 256) * f) >> 8;
-        let t = l ? mix(FL, FS, l) : FL;
-        if (qi - qa < 7) t = dim(t, 256 - (((7 - qi + qa) * 10 * f) >> 8));
+        const qq = (qa << 8) + ((at * jf) >> 8), qi = qq >> 8;
+        const l = clip(((sh - qq) * 3) >> 3, 0, 256), ao = qi - qa < 7 ? 256 - (((7 - qi + qa) * 10 * f) >> 8) : 256;
+        let t = mix(dim(FL, ao), dim(FS, ao), l);
         if (qi < most) {
           let k = e;
           while (near[k] <= qi) k++;
           t = leak(t, k, near[k] - qi, r);
         }
-        put(r * W + c, t, g1 - g0, zb + ((qq * df) >> 14), g0 === r << 8);
+        put(r * W + c, t, g1 - g0, zb + at * zf, g0 === r << 8);
       }
       y = y2;
       // the staircase of this column, for the next one's shadow

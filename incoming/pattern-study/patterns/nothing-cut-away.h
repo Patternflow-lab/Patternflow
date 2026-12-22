@@ -10,7 +10,7 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integer. setup() takes 48 KB in one piece from the heap, a colour and a sideways shift for each
+// Cost. Everything is integer. setup() takes 53 KB in one piece from the heap, a colour and a sideways shift for each
 // LED. PFMem takes PSRAM first. A column is walked down its own staircase, so a LED is worked out once, and what a LED
 // needs from the columns beside it is read only where one of the four on either side is folded otherwise. No libm call
 // runs after setup().
@@ -34,7 +34,8 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W = 64, H = 128, N = W * H;
+constexpr int32_t W = 64, H = 128;
+constexpr int32_t PITCH = H + 12, N = W * PITCH;  // the frame is kept a column at a time, a little apart in the cache
 constexpr int32_t TICK = 16667;   // 60 ticks a second
 constexpr int32_t NS = 10;        // storeys kept
 constexpr int32_t NC = 9;         // most corners in a column, and one more for the end
@@ -42,11 +43,14 @@ constexpr int32_t RM = 92;        // longest a storey's wall is, and one more
 constexpr int32_t FLAT = 262144;  // half the angle between the two halves of a fold, 1048576 to the turn
 
 // The papers: a tread in the sun, a riser in the sun, the two in the shade, the hollow behind, and the lamp in it.
-constexpr int32_t NP = 6;
+constexpr int32_t NP = 12;
 static const uint32_t PAPER[NP][6] = {
     {0xffe2b8, 0xff6440, 0x9a4090, 0x561a70, 0x260a38, 0xffb838}, {0xd8fff0, 0x14b8a4, 0x2060a8, 0x103878, 0x061838, 0xff9040},
     {0xfff0a0, 0xffa814, 0xd04838, 0x942444, 0x340a24, 0xff5890}, {0xffd8ec, 0xff68a8, 0x6c58dc, 0x4030a0, 0x140c48, 0x50d8ff},
     {0xf0f6ff, 0x78a8ff, 0x3858d0, 0x1c34a0, 0x080e40, 0xffd048}, {0xf0ffc0, 0x70c838, 0x1c8878, 0x0c5060, 0x04202c, 0xffe060},
+    {0xe8d8ff, 0xa060ff, 0x5038b8, 0x301c80, 0x100838, 0xffa040}, {0xd0f8ff, 0x20b0f0, 0x2850c0, 0x143088, 0x061038, 0xff7050},
+    {0xffd0c8, 0xf02c50, 0x881868, 0x500c50, 0x200420, 0xffd040}, {0xa8b4e0, 0x505ca8, 0x2c3078, 0x181c50, 0x060818, 0xff5030},
+    {0xffe0c0, 0xe07830, 0x287c80, 0x14505c, 0x081c24, 0x80ffd0}, {0xfff0f8, 0xe040c0, 0x3c48c8, 0x24248c, 0x0a0a38, 0xc0ff50},
 };
 static const int32_t FALL[5] = {0, 256, 150, 80, 34};
 enum { CUT, UP, DOWN, HEAL };
@@ -55,18 +59,26 @@ float slitsK = 0.0f, storeysK = 2.0f, duskK = 0.0f, bendK = 0.06f;  // where the
 
 struct Storey {
   int32_t t, a, v, cut, k;
-  uint8_t m, pal, n[W], e[W];
+  uint8_t m, pal, deep, n[W], u[W];  // u: the first column that stands the same way
   // the corners of each column's staircase, from the top of the wall down and out along the floor
   uint8_t P[W * NC], Q[W * NC];
 };
 
 static uint32_t* col = nullptr;
 static int16_t* off;
+// For each storey and column, at every step up the wall and then at every step out along the floor: whether a column
+// within four stands farther out there, how near the nearest of them is (less one, times 64), and how much farther.
+static uint8_t* beside;
+constexpr int32_t STEPS = 2 * (RM - 1);
 static Storey st[NS];
 static int16_t SINE[1025];
-static int32_t al[NS], be[NS], ht[NS], S[RM], M[RM], near4[5];
+static int32_t al[NS], be[NS], ht[NS], S[RM + 1], M[RM + 1];
 static uint8_t T[W * RM], band[H];
-static uint32_t sub[W * 4];
+static const uint8_t* out[W];
+static uint32_t sub[W * 4 + 256];
+// by that same byte: how much of a LED's own colour is left beside a slit, and what the hollow and the lamp add to it
+static uint32_t ADD[256];
+static uint16_t KEEP[256], DARK[256], GLOW[256];
 static uint32_t rs = 1, t = 0;
 static int32_t acc = 0, k1 = 0, k2 = 512, k3 = 0, k4 = 0, L = 0, R = 0, mid = 0, ys = 0, shut = 0, next = 0;
 static bool init = false;
@@ -103,10 +115,11 @@ static inline int32_t ring(int32_t i) { return (i + NS) % NS; }
 
 void setup() {
   if (col) return;
-  col = (uint32_t*)PFMem::alloc(N * 6);
+  col = (uint32_t*)PFMem::alloc(N * 6 + NS * W * STEPS);
   if (!col) return;
   off = (int16_t*)(col + N);
-  memset(col, 0, N * 6);
+  beside = (uint8_t*)(off + N);
+  memset(col, 0, N * 6 + NS * W * STEPS);
   // Bhaskara's sine, 1024 to the turn, Q14
   for (int32_t a = 0; a < 1025; a++) {
     const int32_t p = a & 511, q = p * (512 - p), v = (int32_t)((int64_t)65536 * q / (327680 - q));
@@ -162,8 +175,8 @@ static void box(Storey& s, int32_t a, int32_t b, int32_t p, int32_t pp, int32_t 
 // strips whose tops and fronts run in a curve
 static void strips(Storey& s, int32_t a, int32_t b) {
   const int32_t w = 2 + rnd(2), n = (b - a) / w, k = rnd(4);
-  const int32_t lo = 40 + rnd(40);
-  const int32_t hi = 130 + rnd(70);
+  const int32_t lo = 30 + rnd(40);
+  const int32_t hi = 120 + rnd(50);
   const int32_t turn = rnd(2);
   for (int32_t i = 0; i < n; i++) {
     const int32_t u = (i * 2 + 1) * 256 / n, e = u - 256;  // 0 to 512, and from the middle
@@ -174,6 +187,31 @@ static void strips(Storey& s, int32_t a, int32_t b) {
 }
 static bool other(const Storey& s, int32_t a, int32_t b) {
   return s.n[a] != s.n[b] || memcmp(s.P + a * NC, s.P + b * NC, s.n[a]) || memcmp(s.Q + a * NC, s.Q + b * NC, s.n[a]);
+}
+// how far out each column stands, at each step up the wall
+static void reach(const Storey& s) {
+  for (int32_t c = 0; c < W; c++) {
+    if (s.u[c] != c) {
+      out[c] = out[s.u[c]];
+      continue;
+    }
+    const int32_t o = c * NC, n = s.n[c];
+    uint8_t* to = T + c * RM;
+    out[c] = to;
+    int32_t pa = R, qa = 0;
+    for (int32_t i = 0; i <= n; i++) {
+      const int32_t pb = i < n ? s.P[o + i] : 0;
+      for (int32_t p = pb; p < pa; p++) to[p] = (uint8_t)qa;
+      pa = pb;
+      qa = s.Q[o + i];
+    }
+  }
+}
+static inline void near1(Storey& s, uint8_t& to, int32_t k, int32_t a, int32_t b, int32_t mine) {
+  const int32_t d = imin(imax(a, b) - mine, 63);
+  if (d <= 0) return;
+  to = (uint8_t)((k - 1) * 64 + d);
+  if (d > s.deep) s.deep = (uint8_t)d;
 }
 // new slits
 static void slit(Storey& s) {
@@ -188,23 +226,43 @@ static void slit(Storey& s) {
     else box(s, x, x + w, 0, R, 0, R, f < 90 ? 0 : f < 200 ? 1 : 2);
     x += w + 2 + rnd(5);
   }
-  // how far away each column has one that stands otherwise
   for (int32_t c = 0; c < W; c++) {
-    int32_t k = 1;
-    for (; k < 5; k++)
-      if ((c >= k && other(s, c, c - k)) || (c + k < W && other(s, c, c + k))) break;
-    s.e[c] = (uint8_t)k;
+    int32_t u = c;
+    for (int32_t i = 0; i < c && u == c; i++)
+      if (s.u[i] == i && !other(s, c, i)) u = i;
+    s.u[c] = (uint8_t)u;
+  }
+  s.deep = 0;
+  reach(s);
+  uint8_t* to = beside + (&s - st) * W * STEPS;
+  memset(to, 0, W * STEPS);
+  for (int32_t c = 0; c < W; c++, to += STEPS) {
+    const uint8_t* mine = out[c];
+    for (int32_t k = 4; k > 0; k--)
+      for (int32_t g = 0; g < 2; g++) {
+        // the nearer ones last, over what the farther ones left
+        const int32_t a = g ? c + k : c - k, b = g ? c - k : c + k;
+        if (a < 0 || a >= W || out[a] == mine) continue;
+        const uint8_t *A = out[a], *B = b >= 0 && b < W ? out[b] : mine;
+        for (int32_t p = 0; p < R; p++) near1(s, to[p], k, A[p], B[p], mine[p]);
+        for (int32_t i = 0, q = 0; i <= s.n[c]; i++) {
+          const int32_t p = i < s.n[c] ? s.P[c * NC + i] : 0, e = i < s.n[c] ? s.Q[c * NC + i] : R;
+          for (; q < e; q++) near1(s, to[R + q], k, A[p], B[p], q);
+        }
+      }
   }
 }
 static inline int32_t goal() { return FLAT - 45000 - (((k4 + 256) * 122000) >> 9); }
 
-// another paper than it had, and than the ones beside it have
+// another paper than it had, and than any other storey has
 static void dye(int32_t i) {
-  const uint8_t a = st[ring(i + 1)].pal, b = st[ring(i - 1)].pal, o = st[i].pal;
-  uint8_t p;
-  do p = (uint8_t)rnd(NP);
-  while (p == o || p == a || p == b);
-  st[i].pal = p;
+  for (int32_t p = rnd(NP);; p = (p + 1) % NP) {
+    int32_t k = 0;
+    while (k < NS && st[k].pal != p) k++;
+    if (k < NS) continue;
+    st[i].pal = (uint8_t)p;
+    return;
+  }
 }
 // How high each storey is on the panel. The fold nearest the middle of the panel is the one the rest hang from.
 static void place() {
@@ -305,7 +363,7 @@ void update(float dt, const InputFrame& input) {
   if (!init) {
     rs = (uint32_t)esp_random();
     if (!rs) rs = 1;
-    for (int32_t i = 0; i < NS; i++) st[i].a = FLAT;
+    for (int32_t i = 0; i < NS; i++) st[i].pal = (uint8_t)i;
     next = 1500;
     init = true;
   }
@@ -318,113 +376,163 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-// What all the LEDs of a storey share: its top row, how far its slits are cut, the fold, and the light.
-struct Light {
-  int32_t top, cut, f, day, lamp;
-  uint32_t hollow, glow;
+// Columns that stand alike share their faces. FACE is the whole rows of one, n of them from i in the frame on: a wall
+// from pq down or a floor from pq out, both in 256ths, with the corner under it or behind it at p, q. PART is a LED a
+// face covers less than all of, or its upper edge: in the shade where the column's shadow at p comes out past ref.
+struct Face {
+  int32_t i, n, pq, z, p, q;
+  bool floor;
 };
-// what comes out of a slit k columns away, where the paper there stands d farther out: dark by day, lamplight by night
-static inline uint32_t leak(const Light& q, uint32_t c, int32_t k, int32_t d, int32_t r) {
-  const int32_t seen = clip((q.cut - (r - q.top)) * 11, 0, 256);
-  // a slit is a hairline until the paper opens it
-  const int32_t w = imin((d * q.f * 22) >> 8, 256), g = k == 1 ? 110 + ((w * 146) >> 8) : (FALL[k] * w) >> 8, h = k == 1 ? 120 : g >> 2;
-  return mix(mix(c, q.hollow, (uint32_t)((((h * seen) >> 8) * q.day) >> 8)), q.glow, (uint32_t)((((g * seen) >> 8) * q.lamp) >> 8));
-}
-static inline void put(int32_t d, uint32_t c, int32_t cov, int32_t z, bool first) {
-  if (cov == 256) col[d] = c;
-  else col[d] += dim(c, (uint32_t)cov);
-  if (cov >= 128 || first) off[d] = (int16_t)z;
-}
+struct Part {
+  uint32_t lit, shd;
+  int32_t ref, i, p, z, cov;
+  bool floor;
+};
+static Face face[2 * NC];
+static Part part[6 * NC];
+
 // by night a face keeps the colour it has in the shade, darker
-static inline uint32_t tone(uint32_t c, uint32_t dusk, uint32_t d, uint32_t k, uint32_t f, uint32_t day) { return mix(dim(mix(dusk, d, f), k), c, day); }
+static inline uint32_t tone(uint32_t c, uint32_t dusk, uint32_t d, int32_t k, uint32_t f, uint32_t day) { return mix(dim(mix(dusk, d, f), (uint32_t)k), c, day); }
 
 // One storey, its top edge at y0 (256ths of a LED), into col and off.
 static void storey(const Storey& q, int32_t y0, int32_t a0, int32_t b0, int32_t sun, int32_t up, int32_t tan, int32_t day, int32_t lamp) {
   const uint32_t* P = PAPER[q.pal];
+  const uint32_t hollow = P[4], glow = P[5];
   const int32_t cw = sq(a0), cf = sq(b0), dw = sq(FLAT - a0), df = sq(FLAT - b0), f = clip(sq(a0 + b0) >> 6, 0, 256);
   const int32_t iw = (1 << 22) / imax(cw, 1), jf = (1 << 22) / imax(cf, 1);  // units to a LED, Q8
-  const int32_t Z = -((((R * dw) >> 6) * tan) >> 12);
-  const Light li = {y0 >> 8, (q.cut * 224) >> 8, f, day, lamp, P[4], P[5]};
+  const int32_t Z = -((((R * dw) >> 6) * tan) >> 12), cut = ((q.cut * 224) >> 8) + (y0 >> 8);
+  const bool half = q.cut < 300;
   const uint32_t uf = (uint32_t)f, ud = (uint32_t)day;
   const uint32_t flat = mix(P[0], P[1], 90), dusk = mix(P[2], P[3], 128), low = ((((ud * (256u - ud)) >> 6) * uf) >> 8);
   // the higher the sun the brighter the treads, the lower the brighter the risers
   const uint32_t hi = (uint32_t)(256 - ((clip(44 - ((up * 60) >> 7), 0, 60) * f) >> 8)), lo = (uint32_t)(256 - ((clip((up >> 1) - 44, 0, 60) * f) >> 8));
-  const uint32_t FL = tone(dim(mix(mix(flat, P[0], uf), P[1], (low * 150) >> 8), hi), dusk, P[2], 140, uf, ud), FS = tone(mix(flat, P[2], uf), dusk, P[2], 80, uf, ud);
-  const uint32_t WL = tone(dim(mix(flat, P[1], uf), lo), dusk, P[3], 150, uf, ud), WS = tone(mix(flat, P[3], uf), dusk, P[3], 90, uf, ud);
+  const uint32_t FL = tone(dim(mix(mix(flat, P[0], uf), P[1], (low * 150) >> 8), hi), dusk, P[2], 145, uf, ud);
+  const uint32_t FS = tone(mix(flat, P[2], uf), dusk, P[2], 145 - ((65 * f) >> 8), uf, ud);
+  const uint32_t WL = tone(dim(mix(flat, P[1], uf), lo), dusk, P[3], 145, uf, ud);
+  const uint32_t WS = tone(mix(flat, P[3], uf), dusk, P[3], 145 - ((55 * f) >> 8), uf, ud);
   const uint32_t rim = (uint32_t)((90 * day * f) >> 16);
-  for (int32_t c = 0; c < W; c++) {
-    const int32_t o = c * NC, n = q.n[c];
-    int32_t pa = R, qa = 0;
-    for (int32_t i = 0; i <= n; i++) {
-      const int32_t pb = i < n ? q.P[o + i] : 0;
-      if (pa > pb) memset(T + c * R + pb, qa, (size_t)(pa - pb));
-      pa = pb;
-      qa = q.Q[o + i];
+  // What comes out of a slit k columns away, where the paper there stands d farther out: dark by day, lamplight by
+  // night. A slit is a hairline until the paper opens it.
+  for (int32_t d = 1; d <= q.deep; d++) {
+    const int32_t w = imin((d * f * 22) >> 8, 256);
+    for (int32_t k = 1; k < 5; k++) {
+      const int32_t i = (k - 1) * 64 + d, g = ((k == 1 ? 110 + ((w * 146) >> 8) : (FALL[k] * w) >> 8) * lamp) >> 8, h = ((k == 1 ? 120 : (FALL[k] * w) >> 10) * day) >> 8;
+      GLOW[i] = (uint16_t)g;
+      DARK[i] = (uint16_t)h;
+      const int32_t v = (h * (256 - g)) >> 8;
+      KEEP[i] = (uint16_t)(256 - v - g);
+      ADD[i] = dim(hollow, (uint32_t)v) + dim(glow, (uint32_t)g);
     }
   }
+  const auto leak = [&](uint32_t x, int32_t i, int32_t r) {
+    if (!half) return dim(x, KEEP[i]) + ADD[i];
+    const uint32_t seen = (uint32_t)clip((cut - r) * 11, 0, 256), g = (GLOW[i] * seen) >> 8, h = (((DARK[i] * seen) >> 8) * (256u - g)) >> 8;
+    return dim(x, 256u - h - g) + dim(hollow, h) + dim(glow, g);
+  };
+  reach(q);
+  const uint8_t* near = beside + (&q - st) * W * STEPS;
   // the light, for every column away from it: how far it has come down and in
   const int32_t slant = imax((iabs(sun) * imax(f, 2)) >> 8, 1);
   const int32_t a = imin(up * 256 / slant, 20000), b = imin((230 - up) * 256 / slant, 20000), ai = a >> 8, af = a & 255;
+  // each face's colours by how near the crease is, in the sun and in the shade
+  uint32_t wall[2][8], floor[2][8];
+  for (int32_t k = 0; k < 8; k++) {
+    const uint32_t aw = (uint32_t)(256 - (((7 - k) * 14 * f) >> 8)), af8 = (uint32_t)(256 - (((7 - k) * 10 * f) >> 8));
+    wall[0][k] = dim(WL, aw);
+    wall[1][k] = dim(WS, aw);
+    floor[0][k] = dim(FL, af8);
+    floor[1][k] = dim(FS, af8);
+  }
+  // sideways, as a face goes down and as it comes out
+  const int32_t zw = -((((iw * dw) >> 14) * tan) >> 8), zf = (((jf * df) >> 14) * tan) >> 8;
+  int32_t faces = 0, parts = 0;
+  for (int32_t p = 0; p <= R; p++) M[p] = 0;
   for (int32_t j = 0; j < W; j++) {
-    const int32_t c = sun < 0 ? W - 1 - j : j, o = c * NC, n = q.n[c], e = q.e[c];
+    const int32_t c = sun < 0 ? W - 1 - j : j;
+    const uint8_t* mine = out[c];
     int32_t p = 0;
     if (j)
       for (; p + ai < R; p++) {
-        const int32_t u = M[p + ai], v = p + ai + 1 < R ? M[p + ai + 1] : 0;
-        S[p] = u + (((v - u) * af) >> 8) - b;
+        const int32_t u = M[p + ai], v = u + (((M[p + ai + 1] - u) * af) >> 8) - b;
+        S[p] = v;
+        M[p] = imax(v, mine[p] << 8);
       }
-    for (; p < R; p++) S[p] = -99999;
-    int32_t y = y0, pa = R, qa = 0;
-    for (int32_t i = 0; i <= n; i++) {
-      const int32_t pb = i < n ? q.P[o + i] : 0, qb = i < n ? q.Q[o + i] : R;
-      // down the wall
-      const int32_t y1 = y + (((pa - pb) * cw) >> 6), za = ((qa << 8) * df) >> 14;
-      for (int32_t r = imax(y >> 8, 0); r < H && r * 256 < y1; r++) {
-        const int32_t g0 = imax(r * 256, y), g1 = imin((r + 1) * 256, y1), at = ((g0 + g1) >> 1) - y;
-        const int32_t pq = clip((pa << 8) - ((at * iw) >> 8), pb << 8, pa << 8), pi = imin(pq >> 8, R - 1);
-        const int32_t l = (clip((((S[pi] - (qa << 8)) * 3) >> 3) + 128, 0, 256) * f) >> 8;
-        uint32_t x = l ? mix(WL, WS, (uint32_t)l) : WL;
-        const int32_t above = (pq >> 8) - pb;
-        if (above < 7) x = dim(x, (uint32_t)(256 - (((7 - above) * 14 * f) >> 8)));
-        if (i && at < 260) x = mix(x, 0xffffff, rim);
-        for (int32_t k = e; k < 5; k++) {
-          const int32_t d = imax(c >= k ? T[(c - k) * R + pi] : 0, c + k < W ? T[(c + k) * R + pi] : 0) - qa;
-          if (d > 0) {
-            x = leak(li, x, k, d, r);
-            break;
+    for (; p < R; p++) {
+      S[p] = -99999;
+      M[p] = mine[p] << 8;
+    }
+    if (!j || mine != out[sun < 0 ? c + 1 : c - 1]) {
+      // the faces of the columns that stand like this one
+      const int32_t o = c * NC, n = q.n[c];
+      int32_t y = y0, pa = R, qa = 0;
+      faces = parts = 0;
+      for (int32_t i = 0; i <= n * 2 + 1 && y < H * 256; i++) {
+        const bool out1 = i & 1;
+        const int32_t pb = i < n * 2 ? q.P[o + (i >> 1)] : 0, qb = i < n * 2 ? q.Q[o + (i >> 1)] : R;
+        const int32_t y1 = y + (out1 ? ((qb - qa) * cf) >> 6 : ((pa - pb) * cw) >> 6), zs = out1 ? zf : zw;
+        const int32_t z = (Z << 12) + ((((pa << 8) * dw) >> 14) + (((qa << 8) * df) >> 14)) * tan, from = (out1 ? qa : pa) << 8;
+        int32_t r = imax(y >> 8, 0);
+        const int32_t last = imin(y1 >> 8, H);  // the first row that is not all this face's
+        while (r < H && r * 256 < y1) {
+          const int32_t g0 = imax(r * 256, y), g1 = imin((r + 1) * 256, y1), at = ((g0 + g1) >> 1) - y, pq = out1 ? from + ((at * jf) >> 8) : from - ((at * iw) >> 8);
+          const bool edge = !out1 && i && at < 260;
+          if (g1 - g0 == 256 && !edge) {
+            face[faces++] = {r, last - r, pq, z + at * zs, pb, qa, out1};
+            r = last;
+            continue;
           }
+          const int32_t near = out1 ? (pq >> 8) - qa : (pq >> 8) - pb;
+          uint32_t *const F = out1 ? floor[0] : wall[0], *const G = out1 ? floor[1] : wall[1], k = (uint32_t)imin(near, 7);
+          part[parts++] = {edge ? mix(F[k], 0xffffff, rim) : F[k], edge ? mix(G[k], 0xffffff, rim) : G[k], out1 ? pq : qa << 8, r, out1 ? pb : imin(pq >> 8, R - 1),
+                           (z + at * zs) >> 12, (g1 - g0) | (g0 == r * 256 ? 512 : 0), out1};
+          r++;
         }
-        put(r * W + c, x, g1 - g0, Z + ((((pq * dw) >> 14) + za) * tan >> 12), g0 == r * 256);
+        y = y1;
+        if (out1) qa = qb;
+        else pa = pb;
       }
-      y = y1;
-      // out along the floor
-      const int32_t y2 = y + (((qb - qa) * cf) >> 6), sh = S[imin(pb, R - 1)], zb = ((pb << 8) * dw) >> 14;
-      int32_t most = 0;
-      for (int32_t k = e; k < 5; k++) {
-        near4[k] = imax(c >= k ? T[(c - k) * R + pb] : 0, c + k < W ? T[(c + k) * R + pb] : 0);
-        most = imax(most, near4[k]);
-      }
-      for (int32_t r = imax(y >> 8, 0); r < H && r * 256 < y2; r++) {
-        const int32_t g0 = imax(r * 256, y), g1 = imin((r + 1) * 256, y2), at = ((g0 + g1) >> 1) - y;
-        const int32_t qq = clip((qa << 8) + ((at * jf) >> 8), qa << 8, qb << 8), qi = qq >> 8;
-        const int32_t l = (clip((((sh - qq) * 3) >> 3) + 128, 0, 256) * f) >> 8;
-        uint32_t x = l ? mix(FL, FS, (uint32_t)l) : FL;
-        if (qi - qa < 7) x = dim(x, (uint32_t)(256 - (((7 - qi + qa) * 10 * f) >> 8)));
-        if (qi < most) {
-          int32_t k = e;
-          while (near4[k] <= qi) k++;
-          x = leak(li, x, k, near4[k] - qi, r);
+    }
+    const uint8_t *const up1 = near + c * STEPS, *const out1 = up1 + R;
+    uint32_t* const Cc = col + c * PITCH;
+    int16_t* const Oc = off + c * PITCH;
+    for (int32_t k = 0; k < parts; k++) {
+      const Part& w = part[k];
+      const int32_t l = ((S[w.p] - w.ref) * 3) >> 3, i = w.i, e = w.floor ? out1[w.ref >> 8] : up1[w.p];
+      uint32_t x = l <= 0 ? w.lit : l >= 256 ? w.shd : mix(w.lit, w.shd, (uint32_t)l);
+      if (e) x = leak(x, e, i);
+      if (w.cov == 768) Cc[i] = x;
+      else Cc[i] += dim(x, (uint32_t)(w.cov & 511));
+      if (w.cov >= 128) Oc[i] = (int16_t)w.z;
+    }
+    for (int32_t k = 0; k < faces; k++) {
+      const Face& w = face[k];
+      uint32_t* C = Cc + w.i;
+      int16_t* O = Oc + w.i;
+      int32_t pq = w.pq, z = w.z;
+      if (w.floor) {
+        const int32_t sh = S[w.p];
+        for (int32_t i = w.i, end = i + w.n; i < end; i++, pq += jf, z += zf * 256) {
+          const int32_t l = ((sh - pq) * 3) >> 3, in = imin((pq >> 8) - w.q, 7), e = out1[pq >> 8];
+          uint32_t x = l <= 0 ? floor[0][in] : l >= 256 ? floor[1][in] : mix(floor[0][in], floor[1][in], (uint32_t)l);
+          if (e) x = leak(x, e, i);
+          *C++ = x;
+          *O++ = (int16_t)(z >> 12);
         }
-        put(r * W + c, x, g1 - g0, Z + ((zb + ((qq * df) >> 14)) * tan >> 12), g0 == r * 256);
+      } else {
+        const int32_t ref = w.q << 8;
+        for (int32_t i = w.i, end = i + w.n; i < end; i++, pq -= iw, z += zw * 256) {
+          const int32_t p = pq >> 8, l = ((S[p] - ref) * 3) >> 3, in = imin(p - w.p, 7), e = up1[p];
+          uint32_t x = l <= 0 ? wall[0][in] : l >= 256 ? wall[1][in] : mix(wall[0][in], wall[1][in], (uint32_t)l);
+          if (e) x = leak(x, e, i);
+          *C++ = x;
+          *O++ = (int16_t)(z >> 12);
+        }
       }
-      y = y2;
-      // the staircase of this column, for the next one's shadow
-      for (int32_t u = pb; u < pa; u++) M[u] = imax(S[u], qa << 8);
-      pa = pb;
-      qa = qb;
     }
   }
 }
+
+static inline uint32_t wide(uint32_t c) { return ((c & 0xff0000u) << 4) | ((c & 0xff00u) << 2) | (c & 0xffu); }
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
@@ -452,34 +560,44 @@ void draw() {
   }
   // the sheet seen a little from one side: what is nearer moves over what is farther
   for (int32_t r = 0; r < H; r++) {
-    const uint32_t *C = col + r * W, *P = PAPER[st[band[r]].pal], hole = mix(P[4], P[5], (uint32_t)lamp);
-    const int16_t* O = off + r * W;
+    const uint32_t *C = col + r, *P = PAPER[st[band[r]].pal];
+    const int16_t* O = off + r;
+    uint32_t* const at = sub + 128;  // quarters of a LED; a column is never moved more than 128 of them
+    // ten bits to a colour, so that four add up without spilling
+    const uint32_t hole = wide(mix(P[4], P[5], (uint32_t)lamp));
     if (tan >= 0) {
-      int32_t edge = W * 4;
+      int32_t edge = W * 4, last = 0;
       for (int32_t c = W - 1; c >= 0; c--) {
-        const int32_t x = c * 4 + (O[c] >> 6);
-        const uint32_t v = C[c], fill = c < W - 1 && O[c + 1] - O[c] > 40 ? hole : v;
-        for (int32_t k = imax(x + 4, 0); k < edge; k++) sub[k] = fill;
-        for (int32_t k = imax(x, 0), z = imin(x + 4, W * 4); k < z; k++) sub[k] = v;
-        edge = imax(x, 0);
+        const int32_t z = O[c * PITCH], x = c * 4 + (z >> 6);
+        const uint32_t v = wide(C[c * PITCH]);
+        if (x + 4 < edge) {
+          const uint32_t fill = c < W - 1 && last - z > 40 ? hole : v;
+          for (int32_t k = x + 4; k < edge; k++) at[k] = fill;
+        }
+        at[x] = at[x + 1] = at[x + 2] = at[x + 3] = v;
+        edge = x;
+        last = z;
       }
-      for (int32_t k = 0; k < edge; k++) sub[k] = C[0];
+      for (int32_t k = 0, v = (int32_t)wide(C[0]); k < edge; k++) at[k] = (uint32_t)v;
     } else {
-      int32_t edge = 0;
+      int32_t edge = 0, last = 0;
       for (int32_t c = 0; c < W; c++) {
-        const int32_t x = c * 4 + (O[c] >> 6), z = imin(x + 4, W * 4);
-        const uint32_t v = C[c], fill = c && O[c] - O[c - 1] > 40 ? hole : v;
-        for (int32_t k = edge; k < x && k < W * 4; k++) sub[k] = fill;
-        for (int32_t k = imax(x, 0); k < z; k++) sub[k] = v;
-        edge = imax(z, 0);
+        const int32_t z = O[c * PITCH], x = c * 4 + (z >> 6);
+        const uint32_t v = wide(C[c * PITCH]);
+        if (edge < x) {
+          const uint32_t fill = c && z - last > 40 ? hole : v;
+          for (int32_t k = edge; k < x; k++) at[k] = fill;
+        }
+        at[x] = at[x + 1] = at[x + 2] = at[x + 3] = v;
+        edge = x + 4;
+        last = z;
       }
-      for (int32_t k = edge; k < W * 4; k++) sub[k] = C[W - 1];
+      for (int32_t k = edge, v = (int32_t)wide(C[(W - 1) * PITCH]); k < W * 4; k++) at[k] = (uint32_t)v;
     }
-    const uint32_t* p = sub;
+    const uint32_t* p = at;
     for (int32_t x = 0; x < W; x++, p += 4) {
-      const uint32_t rb = ((p[0] & 0xff00ffu) + (p[1] & 0xff00ffu) + (p[2] & 0xff00ffu) + (p[3] & 0xff00ffu)) >> 2;
-      const uint32_t g = ((p[0] & 0xff00u) + (p[1] & 0xff00u) + (p[2] & 0xff00u) + (p[3] & 0xff00u)) >> 2;
-      PFCanvas::setPixel(x, r, (uint8_t)(rb >> 16), (uint8_t)(g >> 8), (uint8_t)rb);
+      const uint32_t v = p[0] + p[1] + p[2] + p[3];
+      PFCanvas::setPixel(x, r, (uint8_t)(v >> 22), (uint8_t)(v >> 12), (uint8_t)(v >> 2));
     }
   }
   PFCanvas::present();
