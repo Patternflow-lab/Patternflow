@@ -10,7 +10,11 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// COST
+// Cost. Everything is integer. setup() takes 119 KB in one piece from the heap: the frame, which pompom owns each LED,
+// three textures of wool, and the light on a ball for each of 76 by 76 places across it. PFMem takes PSRAM first. The
+// wool is cut to length again only when K4 moves, so a LED of it is one read of the light, one of the cut wool and one
+// of its colour, and a LED behind a nearer pompom is not drawn. The first frame runs 200 ticks, so that the heap has
+// already settled. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -254,10 +258,12 @@ static void face(Pom& b) {
 }
 static void look(Pom& b) {
   const int32_t j = k3 < 0 ? 0 : 1, f = k3 < 0 ? k3 + 256 : k3;
-  for (Eye& e : b.e) {
+  for (int32_t i = 0; i < NE; i++) {
+    Eye& e = b.e[i];
     e.ex = (int16_t)(e.x[j] + (((e.x[j + 1] - e.x[j]) * f) >> 8));
     e.ey = (int16_t)(e.y[j] + (((e.y[j + 1] - e.y[j]) * f) >> 8));
-    e.er = (int16_t)(e.r[j] + (((e.r[j + 1] - e.r[j]) * f) >> 8));
+    // the faceful is glued on one eye after another
+    e.er = (int16_t)(j && !e.r[1] ? (e.r[2] * clip((f - i * 36 + 36) * 6, 0, 256)) >> 8 : e.r[j] + (((e.r[j + 1] - e.r[j]) * f) >> 8));
   }
 }
 static void style(Pom& b) {
@@ -641,7 +647,7 @@ static void dot(int32_t X, int32_t Y, int32_t r, uint32_t c, int32_t me) {
 }
 static void eye(const Pom& b, const Eye& e, int32_t me) {
   const int32_t r = (e.er * b.r) >> 8;
-  if (r < 200) return;
+  if (r < 300) return;
   const int32_t X = e.X >> 4, Y = e.Y >> 4, deep = clip((r - 700) >> 1, 0, 140), rs2 = deep ? r + 90 : r, fx = deep ? 40 : 0, fy = deep ? 130 : 0;  // its shadow, but none from a tiny one
   const int32_t ir = 262144 / r, is = 262144 / rs2, slope = 737280 / r, rr = r * r, out = sq(r + 128), ss = rs2 * rs2, so = sq(rs2 + 128);
   for (int32_t x = imax((X - r) >> 8, 0), xe = imin((X + rs2 + fx) >> 8, W - 1); x <= xe; x++) {
@@ -676,8 +682,8 @@ void draw() {
       if (B[i].r < 200) continue;
       if (B[i].r < 2200) ball<1>(B[i], i);
       else ball<0>(B[i], i);
-      for (const Eye& e : B[i].e)
-        if (e.on) eye(B[i], e, i);
+      for (int32_t j = NE - 1; j >= 0; j--)
+        if (B[i].e[j].on) eye(B[i], B[i].e[j], i);  // the second comes out from behind the great one
     }
     const uint32_t* p = BUF;
     for (int32_t x = 0; x < W; x++)

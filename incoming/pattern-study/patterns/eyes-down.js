@@ -177,10 +177,12 @@ function face(s, b) {
 }
 function look(s, b) {
   const j = s.k3 < 0 ? 0 : 1, f = s.k3 < 0 ? s.k3 + 256 : s.k3;
-  for (const e of b.e) {
+  for (let i = 0; i < NE; i++) {
+    const e = b.e[i];
     e.ex = e.x[j] + (((e.x[j + 1] - e.x[j]) * f) >> 8);
     e.ey = e.y[j] + (((e.y[j + 1] - e.y[j]) * f) >> 8);
-    e.er = e.r[j] + (((e.r[j + 1] - e.r[j]) * f) >> 8);
+    // the faceful is glued on one eye after another
+    e.er = j && !e.r[1] ? (e.r[2] * clip((f - i * 36 + 36) * 6, 0, 256)) >> 8 : e.r[j] + (((e.r[j + 1] - e.r[j]) * f) >> 8);
   }
 }
 function pompom(s) {
@@ -484,7 +486,7 @@ export function draw(display, params) {
   }
   for (const b of s.b) {
     ball(s, b);
-    for (const e of b.e) if (e.on) eye(buf, b, e);
+    for (let i = NE - 1; i >= 0; i--) if (b.e[i].on) eye(buf, b, b.e[i]); // the second comes out from behind the great one
   }
   for (let x = 0, p = 0; x < W; x++)
     for (let y = 0; y < H; y++, p++) {
@@ -520,7 +522,7 @@ function ball(s, b) {
 }
 function eye(buf, b, e) {
   const r = (e.er * b.r) >> 8;
-  if (r < 200) return;
+  if (r < 300) return;
   const X = e.X >> 4, Y = e.Y >> 4, deep = clip((r - 700) >> 1, 0, 140), rs = deep ? r + 90 : r, fx = deep ? 40 : 0, fy = deep ? 130 : 0; // its shadow, but none from a tiny one
   const ir = tdiv(262144, r), is = tdiv(262144, rs), slope = tdiv(737280, r), rr = r * r, out = (r + 128) * (r + 128), ss = rs * rs, so = (rs + 128) * (rs + 128);
   for (let x = Math.max((X - r) >> 8, 0), xe = Math.min((X + rs + fx) >> 8, W - 1); x <= xe; x++) {
