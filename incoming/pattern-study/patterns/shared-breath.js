@@ -590,6 +590,19 @@ export function draw(display, params) {
         }
       }
     }
+    if (s.ft) {
+      // the puff of a burst, running outward over the wall
+      const R = (s.fr >> 5) + (24 - s.ft) * 6, dy = (yc - s.fy) >> 5, R2 = R * R;
+      const h = dy * dy;
+      for (let x = x0; x < x1; x++) {
+        const dx = (x * 256 + 128 - s.fx) >> 5, d2 = dx * dx + h;
+        if (AL[x] === 256 || d2 >= R2) continue;
+        const k = tdiv(d2 * 40, R2), e = (((k * k) >> 4) * s.ft) >> 4;
+        R3[x] += e;
+        G3[x] += e;
+        B3[x] += e;
+      }
+    }
     // the hose: a white tube, lit from the left, and the colour that runs in it
     {
       const hx = hoseX(s, yc), sl = iabs(hoseX(s, yc + 128) - hoseX(s, yc - 128)); // x a row, Q8
@@ -626,17 +639,6 @@ export function draw(display, params) {
           r += (((c >> 16) - r) * al) >> 8;
           g += ((((c >> 8) & 255) - g) * al) >> 8;
           bl += (((c & 255) - bl) * al) >> 8;
-        }
-      }
-      if (s.ft) {
-        // the ring of a burst
-        const dx = (x * 256 + 128 - s.fx) >> 5, dy = (yc - s.fy) >> 5, R = (s.fr >> 5) + (24 - s.ft) * 5;
-        const d2 = dx * dx + dy * dy;
-        if (d2 < (R + 16) * (R + 16) && (R < 16 || d2 >= (R - 15) * (R - 15))) {
-          const k = (16 - iabs(isqrt(d2) - R)) * s.ft;
-          r += k;
-          g += k;
-          bl += k;
         }
       }
       display.setPixel(x, y, clip(r, 0, 255), clip(g, 0, 255), clip(bl, 0, 255));
