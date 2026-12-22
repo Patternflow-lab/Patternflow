@@ -92,7 +92,7 @@ static const Kind PAL[NK] = {
 // the checked cloth under them, by turns
 constexpr int32_t NL = 6;
 static const uint8_t CLOTH[NL][3] = {{18, 74, 92}, {70, 26, 96}, {16, 50, 120}, {110, 22, 60}, {20, 84, 60}, {50, 56, 84}};
-static const int16_t CHK[3] = {150, 214, 290};  // its checks, where two threads of the colour cross, one, and none, 256 to the colour
+static const int16_t CHK[3] = {150, 214, 290};  // its checks by how many threads of the colour cross there, two to none, 256 to the colour
 
 // where in an LED it is looked up, by turns, LEDs Q8: a frame is half its own and half the one before
 static const int32_t AT[2] = {64, 192};

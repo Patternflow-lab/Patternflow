@@ -317,7 +317,7 @@ const CLOTH = [
   [20, 84, 60],
   [50, 56, 84],
 ];
-const CHK = [150, 214, 290]; // its checks, where two threads of the colour cross, one, and none, 256 to the colour
+const CHK = [150, 214, 290]; // its checks by how many threads of the colour cross there, two to none, 256 to the colour
 // where in an LED it is looked up, by turns, LEDs Q8: a frame is half its own and half the one before
 const AT = [64, 192];
 
