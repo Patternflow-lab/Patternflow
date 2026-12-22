@@ -39,7 +39,7 @@ constexpr int32_t NE = 8;        // most eyes on one
 constexpr int32_t NP = 400;      // most pairs of them near enough to touch
 static const uint8_t MANY[5] = {5, 8, 12, 19, 28};
 static const int16_t MEAN[5] = {4250, 3400, 2720, 2120, 1650};  // how many, and their radius in 256ths of a LED
-static const uint32_t DYES[14] = {0xff2e7a, 0xffc21a, 0x20c8f0, 0x7be028, 0x9a4cff, 0xff6a1a, 0xfff0e0, 0x18d0a0, 0xff3030, 0x3a66ff, 0xff9ac0, 0x9cf4c0, 0xb8a8ff, 0xe030d8};
+static const uint32_t DYES[14] = {0xff2e7a, 0xffc21a, 0x20c8f0, 0x7be028, 0x9a4cff, 0xff6a1a, 0xffdaa8, 0x18d0a0, 0xff3030, 0x3a66ff, 0xff9ac0, 0x9cf4c0, 0xb8a8ff, 0xe030d8};
 static const uint8_t MATES[14] = {6, 5, 6, 1, 0, 6, 8, 1, 1, 2, 4, 9, 1, 2};  // the yarn wound in with each
 constexpr int32_t TS = 64, TC = 16;  // the wool is drawn once, 64 cells across and 16 to a pompom's radius
 constexpr int32_t TUFTS = 520;

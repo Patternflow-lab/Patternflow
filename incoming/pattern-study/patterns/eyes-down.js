@@ -40,7 +40,7 @@ function over(a, b, k, z) {
 }
 const dim = (c, k) => ((((c & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((c & 0xff00) * k) >>> 8) & 0xff00);
 
-const DYES = [0xff2e7a, 0xffc21a, 0x20c8f0, 0x7be028, 0x9a4cff, 0xff6a1a, 0xfff0e0, 0x18d0a0, 0xff3030, 0x3a66ff, 0xff9ac0, 0x9cf4c0, 0xb8a8ff, 0xe030d8];
+const DYES = [0xff2e7a, 0xffc21a, 0x20c8f0, 0x7be028, 0x9a4cff, 0xff6a1a, 0xffdaa8, 0x18d0a0, 0xff3030, 0x3a66ff, 0xff9ac0, 0x9cf4c0, 0xb8a8ff, 0xe030d8];
 const MATES = [6, 5, 6, 1, 0, 6, 8, 1, 1, 2, 4, 9, 1, 2]; // the yarn wound in with each
 // each yarn from the dark between its tufts to the light on their tips
 const RAMP = new Uint32Array(896);
