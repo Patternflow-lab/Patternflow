@@ -101,7 +101,9 @@ struct Wheel {
 struct Big {
   uint8_t warp[M * 256];   // how the layers bend: where in the stack each place round a row of clay is
   uint8_t skin[M * 256];   // and which clay that is
-  uint32_t lit[32 * 64];   // the light by lean and across: lamp, wet shine, the cool light from behind
+  // the light by lean and across: the lamp in the top 6 bits, the wet shine in 5, under them the cool light from
+  // behind as a colour
+  uint32_t lit[32 * 64];
   Wheel wheel[64 * W];     // the wheel from right above
   int32_t reach[W];        // and how far it reaches up and down in each column
   uint8_t room[H * W];     // how much light the room behind has
@@ -198,7 +200,7 @@ static void tables() {
       int32_t g = clip((-112 * nx - 70 * ny + 220 * nz) >> 8, 0, 256);
       for (int32_t k = 0; k < 5; k++) g = (g * g) >> 8;
       const int32_t b = clip((236 * nx - 40 * ny - 90 * nz) >> 8, 0, 256);
-      big->lit[j * 64 + i] = (uint32_t)((3 + ((l * 39) >> 8)) | ((g * 30) >> 8) << 8 | ((b * b) >> 11) << 16);
+      big->lit[j * 64 + i] = (uint32_t)(3 + ((l * 39) >> 8)) << 26 | (uint32_t)((g * 30) >> 8) << 21 | (uint32_t)((b * b) >> 11) * 0x010204u;
     }
   for (int32_t y = 0, i = 0; y < 64; y++)
     for (int32_t x = 0; x < W; x++, i++) {
@@ -503,34 +505,38 @@ static int32_t mouth(int32_t X, int32_t rings, int32_t spin, const Row& top, int
     }
     const int32_t z = lobe ? ((b + g.at) << 1) & 255 : ((g.ph + b + spin) >> 2) & 255;
     const uint32_t l = g.lit[g.flat ? 28 : clip(ACR[416 - p].f - LEAN[z], 0, 63)];
-    int32_t v = (int32_t)(l & 255) + (int32_t)((l >> 8) & 255);
+    int32_t v = (int32_t)(l >> 26) + (int32_t)((l >> 21) & 31);
     if (!g.flat) v = (((v * (256 - k) + 14 * k) >> 8) * DIM[z]) >> 8;
     col[F].c = look(g, RI[imin(o + 1, rings - 1)], b, (v * g.dim) >> 8);
   }
   return F;
 }
 
+static inline void put(int32_t x, int32_t y, uint32_t c) { PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c); }
 // What is behind the pot shows where that is not all
-static inline void under(Dot& o, uint32_t b) { o.c = o.k > 0 ? mix(b, o.c, (uint32_t)o.k) : b; }
+static inline uint32_t under(const Dot& o, uint32_t b) { return o.k > 0 ? mix(b, o.c, (uint32_t)o.k) : b; }
 
-// The room in column x from the LED a to before b, and the pot's shadow there: how far that reaches either side of its
-// middle, the middle and how dark it gets, by two LEDs at a time
+// The room in column x from the LED a to before b, and from dark to before light the pot's shadow on it: how far that
+// reaches either side of its middle, the middle and how dark it gets, by two LEDs at a time
 struct Shade {
   int32_t r, x, d;
 };
-static void behindRoom(int32_t x, int32_t a, int32_t b, bool shade, const Shade* at, Dot* col) {
+static void behindRoom(int32_t x, int32_t a, int32_t b, int32_t dark, int32_t light, const Shade* at, const Dot* col) {
   const uint8_t* room = big->room + a * W + x;
-  Dot *o = col + a, *const end = col + b;
-  if (!shade) {
-    for (; o < end; o++, room += W)
-      if (o->k < 256) under(*o, WALL[*room]);
-    return;
-  }
   const int32_t X = x * 256;
-  for (int32_t y = a; o < end; o++, y++, room += W) {
-    if (o->k >= 256) continue;
-    const Shade& s = at[y >> 1];
-    under(*o, WALL[(*room * (256 - clip((s.r - iabs(X - s.x)) >> 3, 0, s.d))) >> 8]);
+  int32_t y = a;
+  for (;;) {
+    for (const int32_t e = imin(dark, b); y < e; y++, room += W) put(x, y, col[y].k < 256 ? under(col[y], WALL[*room]) : col[y].c);
+    if (y >= b) return;
+    for (const int32_t e = imin(light, b); y < e; y++, room += W) {
+      uint32_t c = col[y].c;
+      if (col[y].k < 256) {
+        const Shade& s = at[y >> 1];
+        c = under(col[y], WALL[(*room * (256 - clip((s.r - iabs(X - s.x)) >> 3, 0, s.d))) >> 8]);
+      }
+      put(x, y, c);
+    }
+    dark = H;
   }
 }
 
@@ -538,15 +544,15 @@ static void behindRoom(int32_t x, int32_t a, int32_t b, bool shade, const Shade*
 template <bool CUT>
 static inline uint32_t wallAt(const Row* o, const Across& q, int32_t spin) {
   uint32_t l = o->lit[q.f];
-  int32_t v = (int32_t)(l & 255);
+  int32_t v = (int32_t)(l >> 26);
   if (CUT) {
     const int32_t i = lobe ? ((q.a + o->at) << 1) & 255 : ((o->ph + q.a + spin) >> 2) & 255;
     l = lobe ? o->lit[clip(q.f + LEAN[i], 0, 63)] : big->lit[clip(((int32_t)(o->lit - big->lit) >> 6) + LEAN[i], 0, 31) * 64 + q.f];
-    v = ((int32_t)(l & 255) * DIM[i]) >> 8;
+    v = ((int32_t)(l >> 26) * DIM[i]) >> 8;
   }
-  v += ((int32_t)((l >> 8) & 255) * o->we) >> 8;
+  v += ((int32_t)((l >> 21) & 31) * o->we) >> 8;
   // the light from behind is only where the lamp is weak, so the sum stays below 255
-  return look(o[0], o[1], q.a, v) + (l >> 16) * 0x010204u;
+  return look(o[0], o[1], q.a, v) + (l & 0x1fffffu);
 }
 
 // The wall down column X from the row w to end, nearest first, an LED at a time, from the LED at next Q8. The row
@@ -708,7 +714,7 @@ void draw() {
   // the row of the wheel there, and the pot's shadow on the wall behind
   const Wheel* wu[H];
   Shade shade[H / 2];
-  int32_t shLeft = W * 256;
+  int32_t shLeft = W * 256, shTop = H, shEnd = 0;  // where it begins across, and down, and where it is over
   for (int32_t y = 0; y < H; y++) {
     wu[y] = big->wheel + clip(((y * 256 + 128 - (base >> 4)) * 256 / tilt >> 8) + 32, 0, 63) * W;
   }
@@ -718,6 +724,8 @@ void draw() {
     if (j < rim || j > foot) continue;
     shade[y] = {RW[j].rr + 700, RW[j].cx + 3300, imin((j - rim) * 10, 150)};
     shLeft = imin(shLeft, shade[y].x - shade[y].r);
+    shTop = imin(shTop, y * 2);
+    shEnd = y * 2 + 2;
   }
   const int32_t footR = RW[foot].rr >> 5;
   Dot col[H];
@@ -737,19 +745,21 @@ void draw() {
     else wallDown<false>(X, &top, w, RW + last[x], F * 256, was, from, spin, col);
     // what is behind: the room and the pot's shadow there, the wheel with the slip that rides round on it, its edge
     const int32_t reach = (big->reach[x] * tilt) >> 8, w0 = ((base >> 4) - reach + 127) >> 8, w1 = ((base >> 4) + reach + 127) >> 8, w2 = w1 + ((640 * tall) >> 16);
-    behindRoom(x, 0, w0, X > shLeft, shade, col);
+    const int32_t dark = X > shLeft ? shTop : H;
+    behindRoom(x, 0, w0, dark, shEnd, shade, col);
     for (int32_t y = w0; y < w1; y++) {
-      if (col[y].k >= 256) continue;
+      if (col[y].k >= 256) {
+        put(x, y, col[y].c);
+        continue;
+      }
       const Wheel& e = wu[y][x];
       uint32_t u = e.v;
       if (e.a >= 0) u += (uint32_t)clip((sn((e.a + spin) * 2 + e.s) + sn((e.a + spin) * 3 + 300) - 15000) >> 7, 0, 60);
       u = (u * (uint32_t)clip(96 + (e.s - footR) * 3, 96, 256)) >> 8;
-      under(col[y], u << 16 | u << 8 | (u + 18));
+      put(x, y, under(col[y], u << 16 | u << 8 | (u + 18)));
     }
-    for (int32_t y = w1; y < w2; y++)
-      if (col[y].k < 256) under(col[y], 0x1c1a2cu);
-    behindRoom(x, w2, H, X > shLeft, shade, col);
-    for (int32_t y = 0; y < H; y++) PFCanvas::setPixel(x, y, (uint8_t)(col[y].c >> 16), (uint8_t)(col[y].c >> 8), (uint8_t)col[y].c);
+    for (int32_t y = w1; y < w2; y++) put(x, y, col[y].k < 256 ? under(col[y], 0x1c1a2cu) : col[y].c);
+    behindRoom(x, w2, H, w2 < shEnd ? dark : H, shEnd, shade, col);
   }
   PFCanvas::present();
 }
