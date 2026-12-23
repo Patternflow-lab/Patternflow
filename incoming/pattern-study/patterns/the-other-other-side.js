@@ -61,7 +61,10 @@ for (let k = 0; k < SHEETS; k++) {
   const S = PAINTS[k];
   for (let j = 0; j < 64; j++) {
     for (let i = 0; i < 64; i++) {
-      const u = i < 48 ? i : i - 64, v = j < 48 ? j : j - 64, x = u * 32 + v * 16, y = tdiv(v * 887, 32);
+      let u = Math.max(i < 48 ? i : i - 64, 0), v = Math.max(j < 48 ? j : j - 64, 0);
+      const over = u + v - 32; // off the sheet it is as it is at the edge
+      if (over > 0) u = clip(u - (over >> 1), 0, 32), v = 32 - u;
+      const x = u * 32 + v * 16, y = tdiv(v * 887, 32);
       let up = 0, dn = 0;
       for (let q = 0; q < S.length; q += 6) {
         const dx = S[q + 2] - S[q], dy = S[q + 3] - S[q + 1], l = dx * dx + dy * dy, px = x - S[q], py = y - S[q + 1];
@@ -83,7 +86,7 @@ const POTS = [
   [0x2c0814, 0xfff0d2, 0xd2143c, 0xffa014, 0xff5a14, 0xb41478],
   [0x281450, 0xf0e6ff, 0xa078ff, 0xffaa6e, 0x3ce6dc, 0xff4696],
 ];
-const GLOW = [0xffb43c, 0xffd25a, 0xfff096, 0xffa03c, 0xff783c, 0xffc8a0];
+const GLOW = [[0xfff0a0, 0xff7828], [0xffe678, 0xff3c5a], [0xfffac8, 0xffb400], [0xffebb4, 0xff641e], [0xffe696, 0xf03c1e], [0xfff0c8, 0xff508c]]; // near the lamp and far from it
 // how the pots are used: the bare paper, three rings of the one, three rings of the other, inmost first
 const USES = [
   [0, 2, 1, 3, 3, 0, 4],
@@ -103,6 +106,11 @@ function mix(a, b, k) {
   return ((((a & 0xff00ff) * z + (b & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((a & 0xff00) * z + (b & 0xff00) * k) >>> 8) & 0xff00);
 }
 const dim = (a, k) => ((((a & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((a & 0xff00) * k) >>> 8) & 0xff00);
+// paper laid over what is there, which is let through less
+const over = (a, b, k) => {
+  const z = 256 - k;
+  return ((((a & 0xff00ff) * z + (b & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((a >>> 8) & 0xff00ff) * z + ((b >> 8) & 255) * k) & 0xff00ff00);
+};
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 function rnd(s, n) {
   s.rs = (Math.imul(s.rs, 1664525) + 1013904223) >>> 0;
@@ -111,9 +119,9 @@ function rnd(s, n) {
 
 const newHex = () => ({ x: 0, y: 0, row: 0, col: 0, s: 0, v: 0, goal: 0, face: 0, wait: 0, own: 0, ox: 0, oy: 0, odd: 0, paint: [0, 0, 0], use: [0, 0, 0], era: [0, 0, 0], seen: [0, 0, 0] });
 const newState = () => ({
-  rs: 1, acc: 0, t: 0, init: false, k1: 0, k2: 2, k3: 0, k4: 0, n: 0, per: 0, rows: 0,
-  A: Array.from({ length: MOST }, newHex), many: 0, era: 0, next: 0, sweep: 0, grand: 0, bag: 0,
-  lut: new Uint32Array(2 * 6 * 3 * 256), made: -1, floor: new Uint8Array(W * H), pix: new Uint32Array(W * H),
+  rs: 1, acc: 0, init: false, k1: 0, k3: 0, k4: 0, n: 0, per: 0, rows: 0, lampx: 0, lampy: 0,
+  A: Array.from({ length: MOST }, newHex), many: 0, era: 0, pots: [0, 0], shine: 256, next: 0, sweep: 0, grand: 0,
+  lut: new Uint32Array(2 * 6 * 3 * 256), made: false, sums: new Int32Array(513 * 3), ramp: new Uint32Array(256), lit: -1, pix: new Uint32Array(W * H),
 });
 
 // ---- the wall ------------------------------------------------------------------
@@ -159,6 +167,11 @@ function hang(s, n) {
   }
   for (let i = 0; i < s.many; i++) for (let q = 0; q < 3; q++) repaint(s, i, q);
 }
+function open(s) { // begin with the middle one coming open, and one beside it about to
+  const m = ((s.rows >> 1) * s.per) + (s.per >> 1), h = s.A[m], g = s.A[beside(s, m, 2)];
+  h.s -= 25000, h.face = 9;
+  g.wait = 50;
+}
 const seenAt = (h) => h.x > -4000 && h.x < 20400 && h.y > -4000 && h.y < 36800;
 // who turns next, and after how many ticks
 function stir(s) {
@@ -168,7 +181,7 @@ function stir(s) {
     const a = rnd(s, 1024), cx = SIN[a + 256] >> 6, cy = SIN[a] >> 6;
     for (let i = 0; i < s.many; i++) {
       const h = s.A[i];
-      if (!h.wait) h.wait = 100 + (((h.x - 8192) >> 6) * cx + ((h.y - 16384) >> 6) * cy >> 10);
+      if (!h.wait) h.wait = Math.max(100 + ((((h.x - 8192) >> 6) * cx + ((h.y - 16384) >> 6) * cy) >> 10), 1);
     }
     s.next = 330;
     return;
@@ -182,13 +195,17 @@ function stir(s) {
   s.next = 80 + rnd(s, 60);
 }
 function tick(s) {
-  s.t++;
+  s.lampx = (s.lampx + 8) & 16383, s.lampy = (s.lampy + 5) & 16383;
+  if (s.shine < 256) s.shine++;
   if (--s.next <= 0) stir(s);
   if (--s.grand <= 0) { // once in a while everything is painted afresh from other pots, from the top down
     s.grand = 2700 + rnd(s, 900);
-    s.era = (s.era + 1 + rnd(s, POTS.length - 1)) % POTS.length;
-    s.made = -1;
-    for (let i = 0; i < s.many; i++) s.A[i].wait = 20 + ((s.A[i].y + 6000) >> 7) + rnd(s, 20);
+    const was = s.pots[s.era & 1];
+    s.era = (s.era + 1) & 255;
+    s.pots[s.era & 1] = (was + 1 + rnd(s, POTS.length - 1)) % POTS.length;
+    s.made = false;
+    s.shine = 0;
+    for (let i = 0; i < s.many; i++) s.A[i].wait = Math.max(20 + ((s.A[i].y + 6000) >> 7), 1) + rnd(s, 20);
     s.next = 460;
   }
   const rest = s.k1 * 72; // of ONE
@@ -197,8 +214,9 @@ function tick(s) {
     if (h.wait && !--h.wait) h.goal++;
     const d = h.goal * ONE + rest - h.s;
     h.v += ((d * 5) >> 10) - ((h.v * 34) >> 8);
-    h.v = clip(h.v, -900, 900);
+    h.v = clip(h.v, -400, 400);
     h.s += h.v;
+    if (h.goal > 900) h.goal -= 900, h.face -= 900, h.s -= 900 * ONE;
     const n = (h.s + 32768) >> 16;
     if (n > h.face) { // through the middle: here comes the other other side
       h.face = n;
@@ -213,28 +231,38 @@ function tick(s) {
 }
 
 // ---- colours -------------------------------------------------------------------
-// every pot used every way, as the paint goes from the one middle to the other, with the edges as soft as an LED is wide
+// how fast the paint changes across a sheet, Q8
+const fine = (s) => (s.k3 < 0 ? 256 + ((s.k3 * 140) >> 8) : 256 + ((s.k3 * 330) >> 8));
+// every pot used every way, as the paint goes from the one middle to the other, with the edges as soft as an LED is wide,
+// and twice and four times as soft for when the sheet is seen from the side
 function mixPots(s) {
-  s.made = s.era;
-  const per = tdiv(128 * 256 * (s.k3 < 0 ? 256 + ((s.k3 * 140) >> 8) : 256 + ((s.k3 * 330) >> 8)), RSIZE[s.n] * 100) + 1; // levels to the LED, about
-  for (let u = 0; u < 6; u++) {
-    const U = USES[u], P = POTS[s.era];
-    for (let b = 0; b < 3; b++) {
-      const w = clip(per << b, 2, 100), o = (s.era & 1) * 4608 + (u * 3 + b) * 256;
-      for (let i = 0; i < 256; i++) {
-        let r = 0, g = 0, bl = 0, sum = 0;
-        for (let k = 0; k < 7; k++) {
-          for (let m = -256; m <= 256; m += 256) {
-            const a = Math.max(RINGS[k] + m, i - (w >> 1)), z = Math.min(RINGS[k + 1] + m, i - (w >> 1) + w);
-            if (z <= a) continue;
-            const c = P[U[k < 3 ? k + 1 : k === 3 ? 0 : 10 - k]], n = z - a;
-            r += (c >> 16) * n, g += ((c >> 8) & 255) * n, bl += (c & 255) * n, sum += n;
-          }
+  s.made = true;
+  const { sums, lut } = s, per = tdiv(128 * 256 * fine(s), RSIZE[s.n] * 100) + 1; // levels to the LED, about
+  for (let e = 0; e < 2; e++) {
+    for (let u = 0; u < 6; u++) {
+      const U = USES[u], P = POTS[s.pots[e]];
+      for (let i = 0, k = 3; i < 512; i++) { // added up from 128 before to 128 after
+        const l = (i + 128) & 255;
+        if (l === 0) k = 0;
+        while (l >= RINGS[k + 1]) k++;
+        const c = P[U[k < 3 ? k + 1 : k === 3 ? 0 : 10 - k]];
+        sums[i * 3 + 3] = sums[i * 3] + (c >> 16), sums[i * 3 + 4] = sums[i * 3 + 1] + ((c >> 8) & 255), sums[i * 3 + 5] = sums[i * 3 + 2] + (c & 255);
+      }
+      for (let b = 0; b < 3; b++) {
+        const w = clip(per << b, 2, 100), o = (e * 18 + u * 3 + b) * 256;
+        for (let i = 0; i < 256; i++) {
+          const a = (i + 128 - (w >> 1)) * 3, z = a + w * 3;
+          lut[o + i] = rgb(tdiv(sums[z] - sums[a], w), tdiv(sums[z + 1] - sums[a + 1], w), tdiv(sums[z + 2] - sums[a + 2], w));
         }
-        s.lut[o + i] = rgb(tdiv(r, sum), tdiv(g, sum), tdiv(bl, sum));
       }
     }
   }
+}
+// what comes through from behind, by how far the lamp is; when the pots change it changes with them
+function mixGlow(s) {
+  const a = GLOW[s.pots[(s.era + 1) & 1]], b = GLOW[s.pots[s.era & 1]], near = mix(a[0], b[0], s.shine), far = mix(a[1], b[1], s.shine);
+  for (let i = 0; i < 256; i++) s.ramp[i] = dim(mix(far, near, tdiv(65536, 256 + i * 14)), 256 - (i >> 1));
+  s.lit = s.shine;
 }
 
 export function setup() {}
@@ -248,22 +276,27 @@ export function update(dt, input, params) {
   if (!s.init) {
     s.init = true;
     s.rs = rnd32() || 1;
-    s.era = rnd(s, POTS.length);
-    s.next = 1, s.grand = 2400;
+    s.pots[0] = rnd(s, POTS.length);
+    s.next = 150, s.grand = 2400;
   }
-  if (n !== s.n || k3 !== s.k3) s.made = -1;
+  if (n !== s.n || k3 !== s.k3) s.made = false;
   s.k3 = k3;
-  if (n !== s.n) hang(s, n);
+  if (n !== s.n) {
+    const first = !s.n;
+    hang(s, n);
+    if (first) open(s);
+  }
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) {
     s.acc -= TICK;
     tick(s);
   }
-  if (s.made < 0) mixPots(s);
+  if (!s.made) mixPots(s);
+  if (s.lit !== s.shine) mixGlow(s);
 }
 
 // ---- drawing ---------------------------------------------------------------------
-const LEAN = 5734; // how far up the panel a thing goes that stands one out from the wall, Q14
+const LEAN = 5734, SLANT = 2200; // how far up and to the left on the panel a thing goes that stands one out from the wall, Q14
 const LX = -7400, LY = -8600, LZ = 11700; // where the lamp is, Q14
 const X = new Int32Array(7), Y = new Int32Array(7), PX = new Int32Array(7), PY = new Int32Array(7), PZ = new Int32Array(7);
 const ORDER = new Int32Array(6), KEY = new Int32Array(6), FACING = new Int32Array(6), RANK = new Int32Array(6);
@@ -313,7 +346,7 @@ function triangle(s, a, b, c, ta, tb, tc, tex, lut, shade, gain, soft) {
       if (e1 < 65536) k = (k * (180 + (Math.max(e1, 0) >> 10))) >> 8;
       c0 = dim(c0, k);
       const cov = (m + 32768) >> 8;
-      pix[p] = cov >= 256 ? c0 : mix(pix[p], c0, cov);
+      pix[p] = cov >= 256 ? c0 : over(pix[p], c0, cov);
     }
     E0[2] += E0[1], E1[2] += E1[1], E2[2] += E2[1], u0 += uy, v0 += vy;
   }
@@ -335,7 +368,7 @@ function hexagon(s, h) {
     PX[k + 1] = (SIN[a + 256] * r) >> 14, PY[k + 1] = (SIN[a] * r) >> 14, PZ[k + 1] = z0 + sign * (fin ? se : sb);
   }
   for (let k = 0; k < 7; k++) {
-    X[k] = x + ((PX[k] * R) >> 14);
+    X[k] = x + (((PX[k] - ((PZ[k] * SLANT) >> 14)) * R) >> 14);
     Y[k] = y + (((PY[k] - ((PZ[k] * LEAN) >> 14)) * R) >> 14);
   }
   for (let k = 0; k < 6; k++) {
@@ -348,7 +381,7 @@ function hexagon(s, h) {
   }
   for (let j = 0; j < 6; j++) RANK[ORDER[j]] = j;
   const tex = TEX.subarray(h.paint[q] * 4096, h.paint[q] * 4096 + 4096);
-  const gain = s.k3 < 0 ? 256 + ((s.k3 * 140) >> 8) : 256 + ((s.k3 * 330) >> 8);
+  const gain = fine(s);
   for (let j = 0; j < 6; j++) {
     const k = ORDER[j], b = k + 1, c = ((k + 1) % 6) + 1, before = (k + 5) % 6, after = (k + 1) % 6;
     // the light on it: its normal always comes out as long as the triangle is big, 0.866
@@ -356,18 +389,27 @@ function hexagon(s, h) {
     const nx = (ay * bz - az * by) >> 10, ny = (az * bx - ax * bz) >> 10, nz = (ax * by - ay * bx) >> 10;
     let lit = (nx * LX + ny * LY + nz * LZ) >> 14;
     if (!FACING[k]) lit = -lit;
-    const shade = clip(70 + ((Math.max(lit, 0) * 256) >> 10), 0, 256);
+    const shade = clip(96 + ((Math.max(lit, 0) * 246) >> 10), 0, 256);
     const seen = FACING[k];
     const soft = (FACING[before] === seen && RANK[before] > j ? 1 : 0) | (FACING[after] === seen && RANK[after] > j ? 2 : 0);
     const p1 = (turn + 1 + (k & 1)) % 3, p2 = (turn + 2 - (k & 1)) % 3;
     const blur = cb > 13000 ? 0 : cb > 7000 ? 1 : 2;
-    const o = (h.era[q] & 1) * 4608 + ((h.use[q] % 6) * 3 + blur) * 256;
+    const o = ((h.era[q] & 1) * 18 + h.use[q] * 3 + blur) * 256;
     triangle(s, 0, b, c, turn, p1, p2, tex, s.lut.subarray(o, o + 256), shade, seen ? gain : 0, soft);
   }
 }
 export function draw(display, params) {
-  const s = params.st, { pix } = s, g = GLOW[s.era];
-  for (let i = 0; i < W * H; i++) pix[i] = g;
+  const s = params.st, { pix, ramp } = s;
+  // a lamp wanders about behind the wall
+  const cx = 32 + ((SIN[s.lampx >> 4] * 26) >> 14), cy = 64 + ((SIN[s.lampy >> 4] * 52) >> 14);
+  pix.fill(0xff000000); // the top byte is how much still shows from behind
   for (let i = 0; i < s.many; i++) hexagon(s, s.A[i]);
-  for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p++) display.setPixel(x, y, pix[p] >> 16, (pix[p] >> 8) & 255, pix[p] & 255);
+  for (let y = 0, p = 0; y < H; y++) {
+    for (let x = 0; x < W; x++, p++) {
+      let c = pix[p];
+      const t = c >>> 24;
+      if (t) c = (c & 0xffffff) + dim(ramp[((x - cx) * (x - cx) + (((y - cy) * (y - cy)) >> 1)) >> 6], t);
+      display.setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
+    }
+  }
 }
