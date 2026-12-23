@@ -65,7 +65,7 @@ static const uint32_t PAINTS[16][5] = {
     {0x70d0ff, 0x2030d0, 0x081470, 0xff4890, 0xff9020},
     {0x00c868, 0xf8ff90, 0x003c50, 0xffe0f0, 0xc020a0},
 };
-constexpr uint32_t HOT = 0xfff0c0;
+constexpr uint32_t HOT = 0xfff4d0;
 
 struct Shell {
   int32_t a, v;               // its age, and how fast it is getting older
@@ -73,7 +73,7 @@ struct Shell {
   int32_t kind, size, n, ph, sp;
   int32_t reach, k0, k1;        // how far its rims swing, and the rows it is on
   bool open, on;
-  uint32_t pal[5], dim, white, lip[38];
+  uint32_t pal[5], dim, lip[38];
   uint32_t* lut;
   uint8_t* tile;
 };
@@ -304,7 +304,7 @@ static void born(int32_t i) {
   past[0] = p;
   // no two are quite one paint, nor one size
   const int32_t q = cold + rnd(8);
-  const uint32_t much = (uint32_t)rnd(90);
+  const uint32_t much = (uint32_t)rnd(64);
   uint32_t* const P = c.pal;
   for (int32_t t = 0; t < 5; t++) P[t] = mix(PAINTS[p][t], PAINTS[q][t], much);
   c.size = 232 + rnd(45);
@@ -317,7 +317,6 @@ static void born(int32_t i) {
   }
   // from the rim in: the lip, the line under it, and the paint
   for (int32_t t = 0; t < 38; t++) c.lip[t] = over(mix(mix(P[3], P[2], (uint32_t)imin(t * 16, 256)), P[0], (uint32_t)clip(t * 16 - 344, 0, 256)), c.dim);
-  c.white = 255u - (uint32_t)imax(imax((int32_t)(c.dim >> 16), (int32_t)((c.dim >> 8) & 255u)), (int32_t)(c.dim & 255u));  // what is left for the gloss
   int32_t m = rnd(8);
   if (m == lastM) m = (m + 1) % 8;
   lastM = m;
@@ -538,14 +537,16 @@ static void outside(const Shell& c, const Shell* n, int32_t h, int32_t sg, int32
     for (int32_t t = 0; t < 38; t++) hot[t] = mix(c.lip[t], 0xffffffu, (uint32_t)((heat * (44 - t)) >> 6));
     lips = hot;
   }
-  const int32_t kr = ROWS * 65536 / (c.h + 520);
-  Coat o = {c.tile, c.lut, c.dim, c.white, c.n, (c.ph + sg * (c.rho >> 1)) * c.n + (sg < 0 ? 49152 : 16384), (((c.w * c.tip) >> 8) * kr) >> 8, 0, 0};
+  const int32_t kr = ROWS * 65536 / (c.h + 520), young = c.a < ONE ? heat : 0;
+  const uint32_t dim = mix(c.dim, HOT, (uint32_t)young);  // one just born glows, all of it, and cools to its paint as it grows
+  const int32_t most = imax(imax((int32_t)(dim >> 16), (int32_t)((dim >> 8) & 255u)), (int32_t)(dim & 255u));  // and what it leaves for the gloss
+  Coat o = {c.tile, c.lut, dim, (uint32_t)(255 - most), c.n, (c.ph + sg * (c.rho >> 1)) * c.n + (sg < 0 ? 49152 : 16384), (((c.w * c.tip) >> 8) * kr) >> 8, 0, 0};
   const int32_t last = n ? imin(c.k1, row(n->rho + n->reach)) : c.k1;
   for (int32_t k = c.k0; k < last; k++) {
     const int32_t y = sg * (k * 256 + 128), yi = 128 + ((sg * (k * 256 + 128 - c.rho) * kp) >> 16);
     // what stands round it keeps the lamp off it: a long shadow under the rim above, a short one in the cup below
     const int32_t sh = clip(imin(132 + ((y + rn) >> 4), 150 + ((rn - y) >> 3)), 132, 256);
-    ROWS_AT[k + 64] = {127 * 65536 / imax(R[k], 128), (int16_t)(((k * 256 + 128 - c.rho) * kr) >> 8), (int16_t)((clip(360 - yi, 205, 256) * sh) >> 8), (int16_t)((clip(330 - iabs(yi - 84) * 3, 0, 256) * sh) >> 8), R[k]};
+    ROWS_AT[k + 64] = {127 * 65536 / imax(R[k], 128), (int16_t)(((k * 256 + 128 - c.rho) * kr) >> 8), (int16_t)((((clip(360 - yi, 205, 256) * sh) >> 8) * (256 - young)) >> 8), (int16_t)((clip(330 - iabs(yi - 84) * 3, 0, 256) * sh) >> 8), R[k]};
   }
   const int32_t x0 = (8192 - wide(c)) >> 8, step = 127 * 65536 / c.w;
   for (int32_t x = x0; x < W - x0; x++) {
@@ -650,7 +651,7 @@ void draw() {
   }
   for (int32_t j = 0; j < M; j++) {
     const Shell &c = *o[j], *n = j + 1 < M && o[j + 1]->on ? o[j + 1] : nullptr;
-    const int32_t h = c.a > ONE ? glow(c) : clip((ONE - c.a) >> 8, 0, 256);
+    const int32_t h = c.a > ONE ? glow(c) : clip((ONE - c.a) >> 7, 0, 256);
     if (!c.on) continue;
     outside(c, n, j * 2, -1, h);
     outside(c, n, j * 2 + 1, 1, h);

@@ -97,7 +97,7 @@ const PAINTS = [
   [0x70d0ff, 0x2030d0, 0x081470, 0xff4890, 0xff9020],
   [0x00c868, 0xf8ff90, 0x003c50, 0xffe0f0, 0xc020a0],
 ];
-const HOT = 0xfff0c0;
+const HOT = 0xfff4d0;
 // what a height is worth across a line that climbs i / 4 LEDs a LED, and how far up and down the line is half a LED wide
 const LEAN = new Int32Array(64), REACH = new Int32Array(64);
 for (let i = 0; i < 64; i++) {
@@ -207,7 +207,7 @@ function born(s, i) {
   while (s.last.includes(p)) p = s.cold + ((p + 1) & 7);
   s.last = [p, ...s.last.slice(0, 3)];
   // no two are quite one paint, nor one size
-  const q = s.cold + rnd(s, 8), much = rnd(s, 90);
+  const q = s.cold + rnd(s, 8), much = rnd(s, 64);
   for (let i = 0; i < 5; i++) c.pal[i] = mix(PAINTS[p][i], PAINTS[q][i], much);
   c.size = 232 + rnd(s, 45);
   const P = c.pal;
@@ -216,7 +216,6 @@ function born(s, i) {
   for (let t = 0; t < 256; t++) c.lut[t] = over(mix(P[t >> 6], P[(t >> 4) & 3], tdiv((t & 15) * 256, 15)), c.dim);
   // from the rim in: the lip, the line under it, and the paint
   for (let t = 0; t < 38; t++) c.lip[t] = over(mix(mix(P[3], P[2], Math.min(t * 16, 256)), P[0], clip(t * 16 - 344, 0, 256)), c.dim);
-  c.white = 255 - Math.max(c.dim >> 16, (c.dim >> 8) & 255, c.dim & 255); // what is left for the gloss
   let m = rnd(s, 8);
   if (m === s.lastM) m = (m + 1) % 8;
   s.lastM = m;
@@ -231,7 +230,7 @@ function born(s, i) {
 }
 function newState() {
   const sh = [];
-  for (let i = 0; i < SL; i++) sh.push({ a: 0, v: 0, f: 0, size: 256, pal: new Uint32Array(5), dim: 0, white: 0, lip: new Uint32Array(38), n: 8, ph: 0, sp: 0, lut: new Uint32Array(256), tile: new Uint8Array(ROWS * COLS) });
+  for (let i = 0; i < SL; i++) sh.push({ a: 0, v: 0, f: 0, size: 256, pal: new Uint32Array(5), dim: 0, lip: new Uint32Array(38), n: 8, ph: 0, sp: 0, lut: new Uint32Array(256), tile: new Uint8Array(ROWS * COLS) });
   return { rs: 1, acc: 0, init: false, k1: 0, k3: 0, k4: 0, want: 512, nq: 512, sh, head: 0, wait: 60, run: 0, cold: 0, last: [99, 99, 99, 99], lastF: 9, lastM: 9, bg: [0, 0, 0] };
 }
 function beat(s) {
@@ -378,7 +377,9 @@ function hole(m, h) { // m is the next one in, on this side
 function outside(buf, c, n, h, sg, heat) {
   const b = h * H + 64, kr = tdiv(ROWS * 65536, c.h + 520), tw = (((c.w * c.tip) >> 8) * kr) >> 8, kp = tdiv(128 * 65536, c.h), rn = n ? n.rho : 40000;
   const ph = (c.ph + sg * (c.rho >> 1)) * c.n + (sg < 0 ? 49152 : 16384);
-  const { tile, lut, dim } = c, lip = Math.min((c.rho >> 1) - 256, 200 + (c.rho >> 3), 500), deep = lip + 600;
+  // one just born glows, all of it, and cools to its paint as it grows
+  const young = c.a < ONE ? heat : 0, dim = mix(c.dim, HOT, young), white = 255 - Math.max(dim >> 16, (dim >> 8) & 255, dim & 255); // what is left for the gloss
+  const { tile, lut } = c, lip = Math.min((c.rho >> 1) - 256, 200 + (c.rho >> 3), 500), deep = lip + 600;
   for (let t = 0; t < 38; t++) HOTLIP[t] = mix(c.lip[t], 0xffffff, (heat * (44 - t)) >> 6);
   const last = n ? Math.min(c.k1, row(n.rho + n.reach)) : c.k1;
   for (let k = c.k0; k < last; k++) {
@@ -386,7 +387,7 @@ function outside(buf, c, n, h, sg, heat) {
     STEP[k + 64] = tdiv(127 * 65536, Math.max(RAD[b + k], 128));
     // what stands round it keeps the lamp off it: a long shadow under the rim above, a short one in the cup below
     const sh = clip(Math.min(132 + ((y + rn) >> 4), 150 + ((rn - y) >> 3)), 132, 256);
-    ROWL[k + 64] = (clip(360 - yi, 205, 256) * sh) >> 8;
+    ROWL[k + 64] = (((clip(360 - yi, 205, 256) * sh) >> 8) * (256 - young)) >> 8;
     ROWG[k + 64] = (clip(330 - iabs(yi - 84) * 3, 0, 256) * sh) >> 8;
   }
   const x0 = (8192 - wide(c)) >> 8, up = sg < 0 ? 63 : 64;
@@ -407,7 +408,7 @@ function outside(buf, c, n, h, sg, heat) {
       else {
         col = lut[tile[(((TURN[i] * c.n + ph) >> 5) & 0x7c0) + (iabs((((k * 256 + 128 - c.rho) * kr) >> 8) - ((tw * OUT[i]) >> 8)) >> 8)]];
       }
-      col = dim + (((((col & 0xff00ff) * l) >>> 8) & 0xff00ff) | ((((col & 0xff00) * l) >>> 8) & 0xff00)) + ((g * c.white) >> 8) * 0x10101;
+      col = dim + (((((col & 0xff00ff) * l) >>> 8) & 0xff00ff) | ((((col & 0xff00) * l) >>> 8) & 0xff00)) + ((g * white) >> 8) * 0x10101;
       buf[p] = cov < 256 ? mix(buf[p], col, cov) : col;
     }
   }
@@ -462,7 +463,7 @@ export function draw(display, params) {
     inside(buf, c, j * 2 + 1, 1, heat(c));
   }
   for (let j = 0; j < M; j++) {
-    const c = o[j], n = j + 1 < M && o[j + 1].on ? o[j + 1] : null, h = c.a > ONE ? heat(c) : clip((ONE - c.a) >> 8, 0, 256);
+    const c = o[j], n = j + 1 < M && o[j + 1].on ? o[j + 1] : null, h = c.a > ONE ? heat(c) : clip((ONE - c.a) >> 7, 0, 256);
     if (!c.on) continue;
     outside(buf, c, n, j * 2, -1, h);
     outside(buf, c, n, j * 2 + 1, 1, h);
