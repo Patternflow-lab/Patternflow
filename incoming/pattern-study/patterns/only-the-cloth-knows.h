@@ -74,10 +74,10 @@ static const int16_t LAMP[5][4] = {{32, 150, 330, 21}, {-20, 30, 330, 25}, {32, 
 // what stands under the cloth: where up to five are, how wide and how tall, in LEDs
 static const int8_t STAND[5][5][4] = {
     {{0, 0, 19, 98}},
-    {{-15, -1, 10, 108}, {15, 1, 9, 100}},
-    {{0, -4, 7, 114}, {-19, 2, 7, 102}, {19, 3, 7, 106}},
-    {{-8, -4, 5, 114}, {9, -2, 5, 110}, {-23, 4, 5, 100}, {23, 3, 5, 104}},
-    {{0, -5, 5, 116}, {-12, 0, 4, 108}, {12, 0, 4, 111}, {-24, 4, 4, 101}, {24, 4, 4, 104}},
+    {{-15, -1, 10, 104}, {15, 1, 9, 96}},
+    {{0, -4, 7, 104}, {-19, 2, 7, 92}, {19, 3, 7, 96}},
+    {{-8, -4, 5, 102}, {9, -2, 5, 98}, {-23, 4, 5, 88}, {23, 3, 5, 92}},
+    {{0, -5, 5, 103}, {-12, 0, 4, 95}, {12, 0, 4, 98}, {-24, 4, 4, 88}, {24, 4, 4, 91}},
 };
 
 struct Thread {
@@ -93,7 +93,7 @@ static uint32_t rs = 1;
 static bool started = false;
 static int32_t acc = 0, now_ = 0, mid = 0, end_ = 0, how = 0, nth = 0, next = 0, ready = 0, flip = 1, handX = 0, handY = 0, sideways = 0;
 static Thing things[5];
-static int16_t SINE[1024], PULL[NF], BEND[NF], BACK[512];
+static int16_t SINE[1024], PULL[NF], BEND[NF], STIFF[NF], BACK[512];
 static uint16_t RT[1024], NRM[1024];
 static int32_t IN[17];
 // from the heap: the cloth now, a tick ago and which way it faces, then the frame
@@ -304,8 +304,9 @@ static void starch() {
   starched = k3;
   const int32_t k = k3 + 256, b = (k * k) >> 10;
   for (int32_t i = 0; i < NF; i++) {
-    const int32_t v = together(i, LEN * LEN * 9 >> 16);
+    const int32_t v = together(i, LEN * LEN * 9 >> 16), u = together(i, (LEN * LEN >> 8) * 25 >> 9);
     BEND[i] = (int16_t)(v > 0 ? v : (v * b) >> 8);
+    STIFF[i] = (int16_t)((imin(u, 0) * imax(k3, 0)) >> 8);
   }
 }
 static void stir() {  // what they do
@@ -338,7 +339,7 @@ static void stir() {  // what they do
       if (t.up <= 0) t.up = t.v = 0;
     } else if (--t.hop < 0) {
       t.hop = 30 + rnd(70);
-      const int32_t v = 300 + rnd(300);
+      const int32_t v = 200 + rnd(200);
       if (h > 200) {
         t.v = -((h * v) >> 8);
         t.up = 1;
@@ -550,6 +551,9 @@ static void tick() {
       down<3 * N, 16>(BEND, 0, N, N - 3);
       if (now_ & 1) down<N + 1, 14>(PULL, 0, N - 1, N - 1);  // cornerwise, one way at a tick
       else down<N - 1, 14>(PULL, 1, N, N - 1);
+    } else if (k3 > 0) {
+      across<5, 17>(STIFF);
+      down<5 * N, 17>(STIFF, 0, N, N - 5);
     }
     across<1, 13>(PULL);
     down<N, 13>(PULL, 0, N, N - 1);
@@ -603,7 +607,9 @@ static void patch(int32_t a, int32_t i, int32_t j) {  // four threads, and the c
   const int32_t xa = SX[a], ya = SY[a], ux = SX[b] - xa, uy = SY[b] - ya, vx = SX[c] - xa, vy = SY[c] - ya, tx = SX[d] - SX[c], ty = SY[d] - SY[c], ex = SX[d] - SX[b], ey = SY[d] - SY[b];
   const int32_t m = (imax(iabs(ux) + iabs(uy), iabs(tx) + iabs(ty)) + 180) >> 8, n = (imax(iabs(vx) + iabs(vy), iabs(ex) + iabs(ey)) + 180) >> 8;
   if (m > 16 || n > 16 || !m || !n) return;
-  const bool side = wmul(ux + tx, vy + ey) - wmul(uy + ty, vx + ex) < 0;
+  const int32_t face = wadd(wmul(ux + tx, vy + ey), -wmul(uy + ty, vx + ex));
+  const bool side = face < 0;
+  const int32_t back = (side ? 1400 : 0) + (iabs(face) < 1500000 ? 1400 : 0);  // of two layers that lie together the lining is under, and what is seen edge on
   const int32_t *L = side ? SZ + NN * 2 : SZ + NN, im = IN[m], jn = IN[n];
   // from dot to dot along the cloth and across it: where on the panel, how near, and where on the print and how lit
   const int32_t wx = ((((tx - ux) * jn) >> 16) * im) >> 16, wy = ((((ty - uy) * jn) >> 16) * im) >> 16, mx = (ux * im) >> 16, my = (uy * im) >> 16, nx = (vx * jn) >> 16, ny = (vy * jn) >> 16;
@@ -611,7 +617,7 @@ static void patch(int32_t a, int32_t i, int32_t j) {  // four threads, and the c
   const int32_t cu = (CELL * im) >> 16, cv = (CELL * jn) >> 16, du = zu * 2048, dv = zv * 2048, dw = wadd(wmul(wx, 65536), wy), dn = wadd(wmul(nx, 65536), ny);
   int32_t q = wadd(wmul(xa + ((mx + nx) >> 1), 65536), ya + ((my + ny) >> 1)), step = wadd(wmul(mx + (wx >> 1), 65536), my + (wy >> 1));
   const int32_t g0 = i * CELL + 512 + (cu >> 1);
-  int32_t z = ((za * 3 + zb + zc - zd - (side ? 240 : 0)) * 8 + ((zu + zv) >> 1)) * 2048, lu = (((lb - la) * im) >> 12) + (luv >> 1), l = la * 16 + ((lu + lv) >> 1), v = j * CELL + 512 + (cv >> 1);
+  int32_t z = ((za * 3 + zb + zc - zd - back) * 8 + ((zu + zv) >> 1)) * 2048, lu = (((lb - la) * im) >> 12) + (luv >> 1), l = la * 16 + ((lu + lv) >> 1), v = j * CELL + 512 + (cv >> 1);
   for (int32_t k = 0; k < n; k++) {
     const uint16_t* T = side ? LINING : TEX + (v >> 10) * TX;
     const int32_t dy = du + (lu >> 4);

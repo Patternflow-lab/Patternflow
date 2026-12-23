@@ -30,7 +30,7 @@ const sin = (a) => SIN[a & 1023], cos = (a) => SIN[(a + 256) & 1023];
 const mix = (a, b, k) => { const z = 256 - k; return ((((a & 0xff00ff) * z + (b & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((a & 0xff00) * z + (b & 0xff00) * k) >>> 8) & 0xff00); };
 
 // How much of the way two threads go to each other, by the square of how far apart they are
-const NF = 512, PULL = new Int16Array(NF), BEND = new Int16Array(NF);
+const NF = 512, PULL = new Int16Array(NF), BEND = new Int16Array(NF), STIFF = new Int16Array(NF);
 const together = (i, r) => Math.max(-1400, 2048 - isqrt(tdiv(r << 21, i * 2 + 1)) * 2);
 for (let i = 0; i < NF; i++) PULL[i] = together(i, LEN * LEN >> 13);
 // one over a root: a corner is round by the first, and a normal is made one long by the second
@@ -91,8 +91,8 @@ function room(s) {
 }
 
 // ---- what stands under the cloth: where up to five are, how wide and how tall, in LEDs
-const STAND = [[[0, 0, 19, 98]], [[-15, -1, 10, 108], [15, 1, 9, 100]], [[0, -4, 7, 114], [-19, 2, 7, 102], [19, 3, 7, 106]], [[-8, -4, 5, 114], [9, -2, 5, 110], [-23, 4, 5, 100], [23, 3, 5, 104]],
-  [[0, -5, 5, 116], [-12, 0, 4, 108], [12, 0, 4, 111], [-24, 4, 4, 101], [24, 4, 4, 104]]];
+const STAND = [[[0, 0, 19, 98]], [[-15, -1, 10, 104], [15, 1, 9, 96]], [[0, -4, 7, 104], [-19, 2, 7, 92], [19, 3, 7, 96]], [[-8, -4, 5, 102], [9, -2, 5, 98], [-23, 4, 5, 88], [23, 3, 5, 92]],
+  [[0, -5, 5, 103], [-12, 0, 4, 95], [12, 0, 4, 98], [-24, 4, 4, 88], [24, 4, 4, 91]]];
 function newState() {
   const a = () => new Int32Array(NN), b = () => new Int16Array(NN);
   const s = { init: 0, rs: 1, acc: 0, X: a(), Y: a(), Z: a(), OX: a(), OY: a(), OZ: a(), NX: b(), NY: b(), NZ: b(), S: b(), HOLD: new Uint8Array(NN), tex: new Uint16Array(TX * TX), ramp: new Uint32Array(INK * ROW), bg: new Uint32Array(W * H),
@@ -114,7 +114,7 @@ function thrown(s) {
     s.Y[q] = -4096 + ((x * tx + z * tz) >> 8) + (sin(i * 62 + f) + sin(j * 53 + g)) * 3; s.OY[q] = s.Y[q] - 700;
   }
 }
-function starch(s) { s.starch = s.k3; const k = s.k3 + 256, b = (k * k) >> 10; for (let i = 0; i < NF; i++) { const v = together(i, LEN * LEN * 9 >> 16); BEND[i] = v > 0 ? v : (v * b) >> 8; } }
+function starch(s) { s.starch = s.k3; const k = s.k3 + 256, b = (k * k) >> 10; for (let i = 0; i < NF; i++) { const v = together(i, LEN * LEN * 9 >> 16), u = together(i, (LEN * LEN >> 8) * 25 >> 9); BEND[i] = v > 0 ? v : (v * b) >> 8; STIFF[i] = (Math.min(u, 0) * Math.max(s.k3, 0)) >> 8; } }
 function stir(s) { // what they do
   const h = s.k4 + 256, P = STAND[s.k2 - 1], gone = (s.t >= s.mid && s.t < s.mid + 34) || (s.how === 2 && s.t > s.end - 44); // they can be gone before the cloth is
   if (s.t === s.mid) others(s);
@@ -129,7 +129,7 @@ function stir(s) { // what they do
     t.ph += 7 + i;
     const sway = (sin(t.ph) * h) >> 8, nod = (sin(t.ph * 2 + 300) * h) >> 8, bob = (sin(t.ph + (t.ph >> 1) + 200) * h) >> 6;
     if (t.up > 0 || t.v < 0) { t.v += 70; t.up -= t.v; if (t.up <= 0) t.up = t.v = 0; } // it jumps
-    else if (--t.hop < 0) { t.hop = 30 + rnd(s, 70); const v = 300 + rnd(s, 300); if (h > 200) { t.v = -((h * v) >> 8); t.up = 1; } }
+    else if (--t.hop < 0) { t.hop = 30 + rnd(s, 70); const v = 200 + rnd(s, 200); if (h > 200) { t.v = -((h * v) >> 8); t.up = 1; } }
     if (p) { t.x = 8192 + p[0] * s.flip * close + sway * 2; t.z = p[1] * 256 + nod * 2; }
     t.y = YP - (t.h >> 1) + t.low - t.up - bob;
     const a = t.a0 + ((sin(t.ph + t.turn) * h) >> 9); t.da = (a - t.a) * 3; t.a = a; t.c = cos(a); t.s = sin(a);
@@ -143,7 +143,7 @@ function stir(s) { // what they do
 function pass(s, off, i0, i1, j1, sh, F) { // each thread and the one `off` on, two rows of them that do not touch at a time
   const { X, Y, Z } = s;
   for (let j = 0; j < j1; j++) for (let k = 0; k < 2; k++) for (let i = i0; i < i1; i++) {
-    if (off < 5 ? (tdiv(i - i0, off) & 1) !== k : k) continue;
+    if (off < N - 1 ? (tdiv(i - i0, off) & 1) !== k : k) continue;
     const a = j * N + i, b = a + off, dx = X[b] - X[a], dy = Y[b] - Y[a], dz = Z[b] - Z[a], f = F[Math.min((dx * dx + dy * dy + dz * dz) >>> sh, NF - 1)];
     const mx = (dx * f) >> 12, my = (dy * f) >> 12, mz = (dz * f) >> 12;
     X[a] += mx; Y[a] += my; Z[a] += mz; X[b] -= mx; Y[b] -= my; Z[b] -= mz;
@@ -231,6 +231,7 @@ function tick(s) {
   }
   for (let it = 0; it < 2; it++) {
     if (!it) { pass(s, 3, 0, N - 3, N, 16, BEND); pass(s, 3 * N, 0, N, N - 3, 16, BEND); }
+    else if (s.k3 > 0) { pass(s, 5, 0, N - 5, N, 17, STIFF); pass(s, 5 * N, 0, N, N - 5, 17, STIFF); }
     if (!it) { if (s.t & 1) pass(s, N + 1, 0, N - 1, N - 1, 14, PULL); else pass(s, N - 1, 1, N, N - 1, 14, PULL); } // cornerwise, one way at a tick
     pass(s, 1, 0, N - 1, N, 13, PULL); pass(s, N, 0, N, N - 1, 13, PULL);
     if (it) { pins(s); for (const t of T) touch(s, t, it); table(s); }
@@ -260,12 +261,12 @@ function patch(s, a, i, j) { // four threads, and the cloth between them
   if (SEEN[AT[a]] >> 16 > za + 150 && SEEN[AT[b]] >> 16 > zb + 150 && SEEN[AT[c]] >> 16 > zc + 150 && SEEN[AT[d]] >> 16 > zd + 150) return; // behind something
   const xa = SX[a], ya = SY[a], ux = SX[b] - xa, uy = SY[b] - ya, vx = SX[c] - xa, vy = SY[c] - ya, tx = SX[d] - SX[c], ty = SY[d] - SY[c], ex = SX[d] - SX[b], ey = SY[d] - SY[b];
   const m = (Math.max(iabs(ux) + iabs(uy), iabs(tx) + iabs(ty)) + 180) >> 8, n = (Math.max(iabs(vx) + iabs(vy), iabs(ex) + iabs(ey)) + 180) >> 8; if (m > 16 || n > 16 || !m || !n) return;
-  const side = Math.imul(ux + tx, vy + ey) - Math.imul(uy + ty, vx + ex) < 0, L = side ? LB : LF, im = IN[m], jn = IN[n];
+  const face = Math.imul(ux + tx, vy + ey) - Math.imul(uy + ty, vx + ex) | 0, side = face < 0, back = (side ? 1400 : 0) + (iabs(face) < 1500000 ? 1400 : 0), L = side ? LB : LF, im = IN[m], jn = IN[n];
   // from dot to dot along the cloth and across it: where on the panel, how near, and where on the print and how lit
   const wx = (((tx - ux) * jn) >> 16) * im >> 16, wy = (((ty - uy) * jn) >> 16) * im >> 16, mx = (ux * im) >> 16, my = (uy * im) >> 16, nx = (vx * jn) >> 16, ny = (vy * jn) >> 16;
   const zu = ((zb - za + zd - zc) * im) >> 12, zv = ((zc - za + zd - zb) * jn) >> 12, la = L[a], lb = L[b], lc = L[c], ld = L[d], luv = ((((ld - lc - lb + la) * im) >> 12) * jn) >> 16, lv = (((lc - la) * jn) >> 12) + (luv >> 1);
   const cu = (CELL * im) >> 16, cv = (CELL * jn) >> 16, du = zu * 2048, dv = zv * 2048, dw = wx * 65536 + wy | 0, dn = nx * 65536 + ny | 0;
-  let q = (xa + ((mx + nx) >> 1)) * 65536 + ya + ((my + ny) >> 1) | 0, step = (mx + (wx >> 1)) * 65536 + my + (wy >> 1) | 0, z = ((za * 3 + zb + zc - zd - (side ? 240 : 0)) * 8 + ((zu + zv) >> 1)) * 2048, lu = (((lb - la) * im) >> 12) + (luv >> 1), l = la * 16 + ((lu + lv) >> 1), v = j * CELL + 512 + (cv >> 1);
+  let q = (xa + ((mx + nx) >> 1)) * 65536 + ya + ((my + ny) >> 1) | 0, step = (mx + (wx >> 1)) * 65536 + my + (wy >> 1) | 0, z = ((za * 3 + zb + zc - zd - back) * 8 + ((zu + zv) >> 1)) * 2048, lu = (((lb - la) * im) >> 12) + (luv >> 1), l = la * 16 + ((lu + lv) >> 1), v = j * CELL + 512 + (cv >> 1);
   const g0 = i * CELL + 512 + (cu >> 1);
   for (let k = 0; k < n; k++) {
     const T = side ? LINING : s.tex, row = side ? 0 : (v >> 10) * TX, dy = du + (lu >> 4);
