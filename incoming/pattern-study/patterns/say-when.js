@@ -34,16 +34,16 @@ for (let a = 0; a < 1024; a++) {
 }
 const CIRC = Int32Array.from({ length: 129 }, (_, i) => isqrt(65536 - i * i * 4)); // half as wide as a circle is there, Q8
 // A ray that comes in u of the way out from the middle of a round glass of water leaves it turned by twice what each side
-// bends it: it meets a picture D behind the middle at R * NEAR - D * FAR. Both Q10, by 128ths of the way out.
-const NEAR = new Int32Array(130), FAR = new Int32Array(130), MID = new Int32Array(130); // and MID for a thing that stands in the water, in the middle
-for (let i = 0; i <= 128; i++) {
+// bends it: it meets a picture D behind the middle at R * NEAR - D * FAR. Both Q10, by 2048ths of the way out.
+const NEAR = new Int32Array(2048), FAR = new Int32Array(2048), MID = new Int32Array(129); // and MID for a thing that stands in the water, in the middle
+for (let i = 0, n0 = 0, f0 = 0; i <= 128; i++) {
   const u = i * 128, ca = isqrt(268435456 - u * u), sb = (u * 3) >> 2, cb = isqrt(268435456 - sb * sb); // water bends by 4/3
   const s = (u * cb - ca * sb) >> 14, c = (ca * cb + u * sb) >> 14, turn = 16384 - ((s * s) >> 13);
-  NEAR[i] = tdiv(u * 1024, turn);
-  FAR[i] = tdiv(((s * c) >> 13) * 1024, turn);
+  const n = tdiv(u * 1024, turn), f = tdiv(((s * c) >> 13) * 1024, turn);
+  for (let k = 0; i && k < 16; k++) NEAR[i * 16 - 16 + k] = (n0 * (16 - k) + n * k) >> 4, FAR[i * 16 - 16 + k] = (f0 * (16 - k) + f * k) >> 4;
+  n0 = n, f0 = f;
   MID[i] = (u - tdiv(ca * s, c)) >> 4;
 }
-NEAR[129] = NEAR[128], FAR[129] = FAR[128], MID[129] = MID[128];
 // a glass from its rim to its foot, 255 for as wide as it gets: pinched, straight, round on a stem; and where the water starts, 256 for the foot
 const SHAPES = [
   [238, 246, 240, 222, 194, 166, 146, 138, 142, 158, 182, 208, 230, 246, 255, 252, 246],
@@ -157,7 +157,7 @@ function nextPiece(s) {
 function paintColumn(s) {
   if (!s.left) nextPiece(s);
   s.left--;
-  const { sums, ink, kind } = s, x = s.head * 3, x1 = ((s.head + 1) & 255) * 3, u = s.left * 8;
+  const { sums, cols, ink, kind } = s, x = s.head * 3, x1 = ((s.head + 1) & 255) * 3, u = s.left * 8;
   for (let y = 0; y < H; y++) {
     let r = 0, g = 0, b = 0;
     for (let i = 0; i < 8; i++) {
@@ -168,6 +168,7 @@ function paintColumn(s) {
     sums[p + x1] = sums[p + x] + (r >> 3);
     sums[p + x1 + 1] = sums[p + x + 1] + (g >> 3);
     sums[p + x1 + 2] = sums[p + x + 2] + (b >> 3);
+    cols[y * 256 + s.head] = rgb((r * 23) >> 8, (g * 23) >> 8, (b * 23) >> 8); // the wall itself is in the shade
   }
   s.head = (s.head + 1) & 255;
   s.ahead += 256;
@@ -185,10 +186,11 @@ const EASE = new Int32Array(SLIDE + 1); // a quick push and a long glide, Q12
 const newGlass = () => ({ on: false, x: 0, x1: 0, x2: 0, from: 0, to: 0, p: SLIDE, wait: 0, out: false, r: 0, own: 0, tall: 0, shape: 0, drink: 0, tint: [0, 0, 0], fizz: false, straw: 0, want: 0, lev: 0, tilt: 0, tv: 0, rip: 0, R: new Int32Array(H + 8), S: new Int32Array(H + 8), top: 0, bot: 0, base: 0, wy: 0 });
 const newState = () => ({
   rs: 1, t: 0, acc: 0, init: false, k1: 0, k2: 2, k3: 0, k4: 15,
-  sums: new Uint16Array(H * 768), head: 0, ahead: 0, scroll: 0, left: 0, kind: 0, lastK: -1, lastJ: -1, nth: 0, ink: [0, 0, 0, 0],
+  sums: new Uint16Array(H * 768), cols: new Uint32Array(H * 256), head: 0, ahead: 0, scroll: 0, left: 0, kind: 0, lastK: -1, lastJ: -1, nth: 0, ink: [0, 0, 0, 0],
   G: Array.from({ length: MOST }, newGlass), n: 2, phase: 0, hold: 0, side: 1, pg: -1, y0: 0, y1: 0, v0: 0, v1: 0,
   B: Array.from({ length: BUBBLES }, () => ({ on: false, x: 0, y: 0, r: 0, g: 0 })), nb: 0,
   line: new Uint32Array(W), keep: new Uint32Array(W * 12),
+  M: new Int32Array(W + 1), F: new Int32Array(W * 3), D: new Uint32Array(W),
 });
 const place = (n, i) => tdiv((2 * i + 1) * 32 * 4096, n); // Q12
 const goal = (s, g) => (s.k3 < 0 ? (g.want * (256 + s.k3)) >> 8 : g.want + (((4096 - g.want) * s.k3) >> 8));
@@ -379,16 +381,10 @@ export function update(dt, input, params) {
 const distance = (s) => (WIDE[s.n] * (s.k1 < 0 ? 1000 + s.k1 * 3 : 1000 + ((s.k1 * 5) >> 1))) >> 8;
 
 // ---- drawing ---------------------------------------------------------------------
-// the picture itself, a little in the shade
-function wall(s, y, x0, x1) {
-  const { sums, line } = s, f = s.scroll & 255, z = 256 - f, p = y * 768;
-  let i = ((s.scroll >> 8) - x0 - 1) & 255, a = p + ((i + 1) & 255) * 3, b = p + ((i + 2) & 255) * 3;
-  let r1 = (sums[b] - sums[a]) & 65535, g1 = (sums[b + 1] - sums[a + 1]) & 65535, b1 = (sums[b + 2] - sums[a + 2]) & 65535;
-  for (let x = x0; x <= x1; x++, i = (i - 1) & 255) {
-    const c = p + i * 3, r0 = (sums[a] - sums[c]) & 65535, g0 = (sums[a + 1] - sums[c + 1]) & 65535, b0 = (sums[a + 2] - sums[c + 2]) & 65535;
-    line[x] = rgb(((r0 * z + r1 * f) * 184) >> 16, ((g0 * z + g1 * f) * 184) >> 16, ((b0 * z + b1 * f) * 184) >> 16);
-    r1 = r0, g1 = g0, b1 = b0, a = c;
-  }
+// the picture itself
+function wall(s, y) {
+  const { cols, line } = s, f = s.scroll & 255, p = y * 256, i = (s.scroll >> 8) - 1;
+  for (let x = 0; x < W; x++) line[x] = mix(cols[p + ((i - x) & 255)], cols[p + ((i - x + 1) & 255)], f);
 }
 const at = new Int32Array(3);
 // everything between two places in the picture, added up
@@ -398,7 +394,7 @@ function upTo(s, p, m) {
 }
 const SHINE = 0xebf8ff, DARK = 0x141e46;
 function glass(s, g, y, far) {
-  const { line, sums } = s, cx = g.x >> 4, Y = y * 256 + 128;
+  const { line, M, F, D } = s, cx = g.x >> 4, Y = y * 256 + 128;
   const ryT = (g.r * 41) >> 8, top = g.top << 8;
   let R, foot = 0;
   if (y < g.top) { // the far side of the rim
@@ -417,7 +413,8 @@ function glass(s, g, y, far) {
   const wet = Y > g.wy - ry - lean - 300 && Y < g.base && g.lev > 0, sure = Y > g.wy + ry + lean + 500;
   const p = clip(y + g.S[clip(y, g.top, g.bot)], 0, H - 1) * 768;
   const sx = strawAt(g, Y), sw = g.r > 5000 ? 420 : 300, straw = g.straw && s.n < 3, sc = (dx) => ((Y + dx) >> 10 & 1 ? 0xfff5f0 : 0xff1e46);
-  let have = -99, a0 = 0, a1 = 0, a2 = 0, m0 = 0;
+  const xa = Math.max(((cx - Rw - 128) >> 8) + 1, 0), xb = Math.min((cx + Rw - 129) >> 8, W - 1);
+  if (wet && xa <= xb) look(s, g, cx, (Rw + 32) & -64, far, xa, xb); // by quarters of an LED
   for (let x = xl; x <= xr; x++) {
     const dx = x * 256 + 128 - cx, ax = iabs(dx), e = R - ax;
     let c = line[x];
@@ -431,20 +428,10 @@ function glass(s, g, y, far) {
       const arc = (ry * CIRC[u]) >> 8, face = g.wy + ((dx * (g.tilt >> 8)) >> 8) + ((g.rip * SIN[((dx >> 1) - s.t * 24) & 1023]) >> 14), d = Y - face - arc;
       if (sure || d > -128) {
         // the picture through the water: all of it that falls on this LED
-        if (have !== x) {
-          m0 = through(s, g, dx - 128, Rw, inv, far);
-          upTo(s, p, m0);
-          a0 = at[0], a1 = at[1], a2 = at[2];
-        }
-        let m1 = through(s, g, dx + 128, Rw, inv, far);
-        if (iabs(m1 - m0) < 64) m1 = m0 + (m1 < m0 ? -64 : 64);
-        upTo(s, p, m1);
-        const len = m1 - m0, rec = tdiv(4194304, iabs(len));
-        let r = (at[0] - a0) & 0xffffff, gg = (at[1] - a1) & 0xffffff, b = (at[2] - a2) & 0xffffff;
-        if (len < 0) r = -r & 0xffffff, gg = -gg & 0xffffff, b = -b & 0xffffff;
-        c = rgb(((r >> 6) * ((rec * g.tint[0]) >> 8)) >> 16, ((gg >> 6) * ((rec * g.tint[1]) >> 8)) >> 16, ((b >> 6) * ((rec * g.tint[2]) >> 8)) >> 16);
-        a0 = at[0], a1 = at[1], a2 = at[2], m0 = m1, have = x + 1;
-        if (q > 1500) c = mix(c, DARK, (q - 1500) >> 2);
+        upTo(s, p, M[x]);
+        const r = at[0], gg = at[1], b = at[2], up = M[x + 1] > M[x] ? 1 : -1;
+        upTo(s, p, M[x + 1]);
+        c = rgb(((((at[0] - r) * up & 0xffffff) >> 6) * F[x * 3]) >>> 16, ((((at[1] - gg) * up & 0xffffff) >> 6) * F[x * 3 + 1]) >>> 16, ((((at[2] - b) * up & 0xffffff) >> 6) * F[x * 3 + 2]) >>> 16) + D[x];
         if (straw) { // it stands in the middle, so the water moves it out by a third and makes it as much thicker
           const z = (Rw * MID[u]) >> 10, k = clip(sw + 128 - iabs((dx < 0 ? -z : z) - sx), 0, 256);
           if (k) c = mix(c, sc(dx), k);
@@ -475,18 +462,31 @@ function strawTop(s, g, y) {
   for (let x = Math.max((sx - sw) >> 8, 0); x <= Math.min((sx + sw) >> 8, W - 1); x++) line[x] = mix(line[x], (Y + x * 256 + 128 - (g.x >> 4)) >> 10 & 1 ? 0xfff5f0 : 0xff1e46, clip(sw + 128 - iabs(x * 256 + 128 - sx), 0, 256));
 }
 // where in the picture you look when you look through the water dx from the middle
-function through(s, g, dx, Rw, inv, far) {
-  const q = Math.min((iabs(dx) * inv) >> 12, 2047), u = q >> 4, f = q & 15;
-  const n = (NEAR[u] * (16 - f) + NEAR[u + 1] * f) >> 4, t = (FAR[u] * (16 - f) + FAR[u + 1] * f) >> 4;
-  const off = ((Rw * n) >> 10) - ((far * t) >> 10), X = clip((g.x >> 4) + (dx < 0 ? -off : off), -92 * 256, 156 * 256);
-  return s.scroll + 65536 - X;
+function through(s, cx, dx, R, inv, far) {
+  const q = Math.min((iabs(dx) * inv) >> 12, 2047), off = (R * NEAR[q] - far * FAR[q]) >> 10;
+  return s.scroll + 65536 - clip(cx + (dx < 0 ? -off : off), -92 * 256, 156 * 256);
+}
+// where every LED from xa to xb looks, and how much of each colour comes through: the light spreads the thinner the more
+// of the picture falls on one LED, the drink takes some out, and it gets dark near the edge
+function look(s, g, cx, R, far, xa, xb) {
+  const { M, F, D } = s, inv = tdiv(8388608, R);
+  let m = M[xa] = through(s, cx, xa * 256 - cx, R, inv, far);
+  for (let x = xa; x <= xb; x++) {
+    const dx = x * 256 + 128 - cx;
+    let len = through(s, cx, dx + 128, R, inv, far) - m;
+    if (iabs(len) < 64) len = len < 0 ? -64 : 64;
+    M[x + 1] = m += len;
+    const rec = tdiv(4194304, iabs(len)), k = clip((((iabs(dx) * inv) >> 12) - 1500) >> 2, 0, 136);
+    for (let i = 0; i < 3; i++) F[x * 3 + i] = Math.min((((rec * g.tint[i]) >> 8) * (256 - k)) >> 8, 65535);
+    D[x] = mix(0, DARK, k);
+  }
 }
 export function draw(display, params) {
   const s = params.st, { line, keep } = s, far = distance(s);
   const pg = s.pg < 0 ? null : s.G[s.pg], pour = pg && (s.phase === 1 || s.phase === 2);
   for (let y = 0; y < FLOOR + 3; y++) {
     const Y = y * 256 + 128;
-    if (y < FLOOR) wall(s, y, 0, W - 1);
+    if (y < FLOOR) wall(s, y);
     else for (let x = 0; x < W; x++) line[x] = mix(COUNTER, keep[((FLOOR - 1 - (y - FLOOR)) % 12) * W + x], 110 - (y - FLOOR) * 8);
     if (pour && Y > s.y0 && Y < s.y1) { // what is poured
       const w = Math.max((pg.r * 44) >> 8, 330) - ((y * pg.r) >> 12), cx = (pg.x >> 4) + (SIN[(y * 14 - s.t * 40) & 1023] >> 8);
