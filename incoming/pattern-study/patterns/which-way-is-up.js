@@ -539,12 +539,13 @@ export function draw(display, params) {
     // a hoop thins to nothing on its way off, the odd ones first
     const thin = clip((((no % 24 ? (no % 12 ? (no % 6 ? 15 : 24) : 40) : 60) << 8) - z) >> 2, 0, 256);
     if (s.step && no % s.step === 0 && thin) {
+      const wide = s.step > 6 ? 77 : s.step > 3 ? 100 : 130; // and the closer they stand the bolder they are
       const m = z > 7000 ? 8 : z > 4000 ? 10 : z > 2200 ? 14 : 20, hc = mix(0, RAMP[(hue + 32 + (tdiv(no, s.step) % 3) * 6) & 63], fog);
       spot(g0, i, 0, 1305);
       for (let q = 1; q <= m; q++) {
         const g = tdiv(q * 1024, m) & 1023;
         spot(g1, i, (SIN[g] * 870) >> 14, 435 + ((SIN[(g + 256) & 1023] * 870) >> 14));
-        rod(g0, g1, (77 * thin) >> 8, ((215 * thin) >> 8) - 100, hc);
+        rod(g0, g1, (wide * thin) >> 8, ((215 * thin) >> 8) - 100, hc);
         Object.assign(g0, g1);
       }
     }

@@ -610,13 +610,14 @@ void draw() {
     // a hoop thins to nothing on its way off, the odd ones first
     const int32_t thin = clip((((no % 24 ? (no % 12 ? (no % 6 ? 15 : 24) : 40) : 60) << 8) - z) >> 2, 0, 256);
     if (step && no % step == 0 && thin) {
+      const int32_t wide = step > 6 ? 77 : step > 3 ? 100 : 130;  // and the closer they stand the bolder they are
       const int32_t m = z > 7000 ? 8 : z > 4000 ? 10 : z > 2200 ? 14 : 20;
       const uint32_t hc = mix(0, RAMP[(hue + 32 + (no / step % 3) * 6) & 63], fog);
       spot(a, i, 0, 1305);
       for (int32_t q = 1; q <= m; q++) {
         const int32_t g = (q * 1024 / m) & 1023;
         spot(b, i, (SINE[g] * 870) >> 14, 435 + ((SINE[(g + 256) & 1023] * 870) >> 14));
-        rod(a, b, (77 * thin) >> 8, ((215 * thin) >> 8) - 100, hc);
+        rod(a, b, (wide * thin) >> 8, ((215 * thin) >> 8) - 100, hc);
         a = b;
       }
     }
