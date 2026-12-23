@@ -319,7 +319,7 @@ void update(float dt, const InputFrame& input) {
 
 // a stroke between two points of the panel, 256ths of a LED, ha and hb half as wide as it is there
 static void stroke(int32_t x0, int32_t y0, int32_t ha, int32_t x1, int32_t y1, int32_t hb, uint32_t col) {
-  const int32_t hm = imax(ha, hb) + 128;
+  const int32_t hm = imax(ha, hb) + 128, tail = 200 + ((hm * 41) >> 8);  // and how far past its ends it goes, to meet the next one round a bend
   if (imax(x0, x1) + hm < 0 || imin(x0, x1) - hm > W * 256 || imax(y0, y1) + hm < 0 || imin(y0, y1) - hm > H * 256) return;
   const int32_t dx = x1 - x0, dy = y1 - y0, sh = imax(iabs(dx), iabs(dy)) > 16383 ? 5 : 0;
   const int32_t n = (dx >> sh) * (dx >> sh) + (dy >> sh) * (dy >> sh);
@@ -332,7 +332,7 @@ static void stroke(int32_t x0, int32_t y0, int32_t ha, int32_t x1, int32_t y1, i
     hs = clip((((hb - ha) * inv) >> d), -1024, 1024);
   }
   // the box round it, and where a row can meet it at all, unless it lies almost along the row
-  const int32_t bx = ((hm * iabs(uy)) >> 12) + ((iabs(ux) * 220) >> 12), by = ((hm * iabs(ux)) >> 12) + ((iabs(uy) * 220) >> 12);
+  const int32_t bx = ((hm * iabs(uy)) >> 12) + ((iabs(ux) * tail) >> 12), by = ((hm * iabs(ux)) >> 12) + ((iabs(uy) * tail) >> 12);
   const int32_t ra = imax((imin(y0, y1) - by + 127) >> 8, 0), rb = imin((imax(y0, y1) + by - 128) >> 8, H - 1);
   const int32_t xa = imax((imin(x0, x1) - bx + 127) >> 8, 0), xb = imin((imax(x0, x1) + bx - 128) >> 8, W - 1);
   if (ra > rb || xa > xb) return;
@@ -341,7 +341,7 @@ static void stroke(int32_t x0, int32_t y0, int32_t ha, int32_t x1, int32_t y1, i
     int32_t xq = qy * sl, lq = (uy < 0 ? -qy : qy) * rec, aq = qy * ux;
     for (int32_t y = ra; y <= rb; y++, xq += sl * 256, lq += (uy < 0 ? -256 : 256) * rec, aq += ux * 256) {
       const int32_t xc = x0 + (xq >> 8), a = imax(xa, (xc - ex + 127) >> 8), b = imin(xb, (xc + ex - 128) >> 8), l = lq >> 6;
-      const int32_t wide = ha + ((clip(l, 0, L) * hs) >> 12) + 128, most = clip(imin(l, L - l) + 220, 0, 256);
+      const int32_t wide = ha + ((clip(l, 0, L) * hs) >> 12) + 128, most = clip(imin(l, L - l) + tail, 0, 256);
       int32_t pd = aq - (a * 256 + 128 - x0) * uy;
       for (uint32_t *p = BUF + y * W + a, *end = BUF + y * W + b; p <= end; p++, pd -= uy * 256) *p = mix(*p, col, (uint32_t)clip(wide - iabs(pd >> 12), 0, most));
     }
@@ -363,7 +363,7 @@ static void stroke(int32_t x0, int32_t y0, int32_t ha, int32_t x1, int32_t y1, i
     const int32_t wide = ha + ((clip((al >> 12) + (((b - a) * ux) >> 5), 0, L) * hs) >> 12) + 128;
     for (uint32_t *p = BUF + y * W + a, *end = BUF + y * W + b; p <= end; p++, al += ux * 256, pd -= uy * 256) {
       const int32_t l = al >> 12;
-      *p = mix(*p, col, (uint32_t)clip(imin(wide - iabs(pd >> 12), imin(l, L - l) + 220), 0, 256));
+      *p = mix(*p, col, (uint32_t)clip(imin(wide - iabs(pd >> 12), imin(l, L - l) + tail), 0, 256));
     }
   }
 }

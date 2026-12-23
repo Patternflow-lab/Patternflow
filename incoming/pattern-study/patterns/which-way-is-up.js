@@ -275,7 +275,7 @@ export function update(dt, input, params) {
 const buf = new Uint32Array(N);
 // a stroke between two points of the panel, 256ths of a LED, ha and hb half as wide as it is there
 function stroke(x0, y0, ha, x1, y1, hb, col) {
-  const hm = Math.max(ha, hb) + 128;
+  const hm = Math.max(ha, hb) + 128, tail = 200 + ((hm * 41) >> 8); // and how far past its ends it goes, to meet the next one round a bend
   if (Math.max(x0, x1) + hm < 0 || Math.min(x0, x1) - hm > W * 256 || Math.max(y0, y1) + hm < 0 || Math.min(y0, y1) - hm > H * 256) return;
   const dx = x1 - x0, dy = y1 - y0, sh = Math.max(iabs(dx), iabs(dy)) > 16383 ? 5 : 0;
   const n = (dx >> sh) * (dx >> sh) + (dy >> sh) * (dy >> sh);
@@ -288,7 +288,7 @@ function stroke(x0, y0, ha, x1, y1, hb, col) {
     hs = clip(((hb - ha) * inv) >> d, -1024, 1024);
   }
   // the box round it, and where a row can meet it at all, unless it lies almost along the row
-  const bx = ((hm * iabs(uy)) >> 12) + ((iabs(ux) * 220) >> 12), by = ((hm * iabs(ux)) >> 12) + ((iabs(uy) * 220) >> 12);
+  const bx = ((hm * iabs(uy)) >> 12) + ((iabs(ux) * tail) >> 12), by = ((hm * iabs(ux)) >> 12) + ((iabs(uy) * tail) >> 12);
   const ra = Math.max((Math.min(y0, y1) - by + 127) >> 8, 0), rb = Math.min((Math.max(y0, y1) + by - 128) >> 8, H - 1);
   const xa = Math.max((Math.min(x0, x1) - bx + 127) >> 8, 0), xb = Math.min((Math.max(x0, x1) + bx - 128) >> 8, W - 1);
   if (ra > rb || xa > xb) return;
@@ -297,7 +297,7 @@ function stroke(x0, y0, ha, x1, y1, hb, col) {
     let xq = qy * sl, lq = (uy < 0 ? -qy : qy) * rec, aq = qy * ux;
     for (let y = ra; y <= rb; y++, xq += sl * 256, lq += (uy < 0 ? -256 : 256) * rec, aq += ux * 256) {
       const xc = x0 + (xq >> 8), a = Math.max(xa, (xc - ex + 127) >> 8), b = Math.min(xb, (xc + ex - 128) >> 8), l = lq >> 6;
-      const wide = ha + ((clip(l, 0, L) * hs) >> 12) + 128, most = clip(Math.min(l, L - l) + 220, 0, 256);
+      const wide = ha + ((clip(l, 0, L) * hs) >> 12) + 128, most = clip(Math.min(l, L - l) + tail, 0, 256);
       let pd = aq - (a * 256 + 128 - x0) * uy;
       for (let p = y * W + a, end = y * W + b; p <= end; p++, pd -= uy * 256) buf[p] = mix(buf[p], col, clip(wide - iabs(pd >> 12), 0, most));
     }
@@ -319,7 +319,7 @@ function stroke(x0, y0, ha, x1, y1, hb, col) {
     const wide = ha + ((clip((al >> 12) + (((b - a) * ux) >> 5), 0, L) * hs) >> 12) + 128;
     for (let p = y * W + a, end = y * W + b; p <= end; p++, al += ux * 256, pd -= uy * 256) {
       const l = al >> 12;
-      buf[p] = mix(buf[p], col, clip(Math.min(wide - iabs(pd >> 12), Math.min(l, L - l) + 220), 0, 256));
+      buf[p] = mix(buf[p], col, clip(Math.min(wide - iabs(pd >> 12), Math.min(l, L - l) + tail), 0, 256));
     }
   }
 }
