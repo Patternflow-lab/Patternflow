@@ -571,8 +571,10 @@ function openCard(slug: string) {
 
   const tools = el("div", "tools");
   const buttons = el("div", "buttons");
+  const buttonsLine = code.match(/^\/\/[ \t]*Buttons:[ \t]*(.+)$/m)?.[1].trim() ?? "";
   for (let i = 0; i < 4; i++) {
-    const b = el("button", "press", `K${i + 1}`);
+    // The knobs that do something when pressed wear the pattern's colour.
+    const b = el("button", new RegExp(`\\bK${i + 1} (?:tap|press)`).test(buttonsLine) ? "press live" : "press", `K${i + 1}`);
     b.title = `K${i + 1} 누르기`;
     buttons.append(b);
     b.addEventListener("pointerdown", (event) => {
@@ -628,7 +630,6 @@ function openCard(slug: string) {
     showLook();
   });
 
-  const buttonsLine = code.match(/^\/\/[ \t]*Buttons:[ \t]*(.+)$/m)?.[1].trim() ?? "";
   const pressNote = el("p", "press-note", buttonsLine ? `버튼: ${buttonsLine}` : "");
 
   const measured = el("details", "measured");

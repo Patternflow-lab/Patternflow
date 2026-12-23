@@ -15,7 +15,7 @@
 // Knob 2: Stir. How far the air moves it. At 0 the sheet only turns, slow and smooth; at 2 it swells and crosses itself; at 4 it billows from side to side.
 // Knob 3: Twist. How the sheet is wound from top to bottom. At 0 it hangs and turns by itself; toward -1 and 1 it is wrung one way or the other into a chain of crossings.
 // Knob 4: Gather. Where it is held. At -1 it is drawn in at the waist to one bright knot; at 0 it is let go; at 1 it is tied at both ends and full in the middle.
-// Buttons: K1 tap blows the sheet open from the middle; it opens like petals, the edges flare, and it takes some eight seconds to settle.
+// Buttons: K1 tap blows the sheet open from the middle; it opens like petals, the edges flare, and in three or four seconds it has folded back.
 
 const W = 64, H = 128;
 const T = 48, R = 65; // threads across the sheet, rows down it, a row every two LEDs
