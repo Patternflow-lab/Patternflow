@@ -185,7 +185,7 @@ function seed(s, y0, y1) {
   const x = rnd(s, W * 256), y = y0 + rnd(s, y1 - y0);
   let room = Math.max(size(s, LEAST) >> 1, 1900);
   for (const q of s.B) if (q.on && !q.old) {
-    const dx = (q.x - x) >> 4, dy = (q.y - y) >> 4, m = (q.full + 760) >> 4;
+    const dx = (q.x - x) >> 4, dy = (q.y - y) >> 4, m = (q.full + 1150) >> 4;
     if (iabs(dx) > 420 || iabs(dy) > 420) { if (iabs(dx) - (q.full >> 4) < 130 && iabs(dy) - (q.full >> 4) < 130) return false; continue; }
     if (dx * dx + dy * dy < m * m) return false;
     room = Math.min(room, isqrt(dx * dx + dy * dy) * 16 - q.full);

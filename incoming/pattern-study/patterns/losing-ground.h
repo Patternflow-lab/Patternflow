@@ -250,7 +250,7 @@ static bool seed(int32_t y0, int32_t y1) {
   int32_t room = imax(size(LEAST) >> 1, 1900);
   for (const Bloom& q : B) {
     if (!q.on || q.old) continue;
-    const int32_t dx = (q.x - x) >> 4, dy = (q.y - y) >> 4, m = (q.full + 760) >> 4;
+    const int32_t dx = (q.x - x) >> 4, dy = (q.y - y) >> 4, m = (q.full + 1150) >> 4;
     if (iabs(dx) > 420 || iabs(dy) > 420) {
       if (iabs(dx) - (q.full >> 4) < 130 && iabs(dy) - (q.full >> 4) < 130) return false;
       continue;
