@@ -75,7 +75,8 @@ for (let i = 0, e = 65536; i < LEVELS; i++) {
 }
 // three colours over 0..256, packed in tens so that two of them add without a carry
 function shade(c0, c1, c2, g) {
-  const c = g < 40 ? mix(0, c0, tdiv(g * 256, 40)) : g < 150 ? mix(c0, c1, tdiv((g - 40) * 256, 110)) : mix(c1, c2, tdiv((g - 150) * 256, 106));
+  const h = tdiv((g - 150) * 256, 106); // it turns pale late, only in the folds
+  const c = g < 40 ? mix(0, c0, tdiv(g * 256, 40)) : g < 150 ? mix(c0, c1, tdiv((g - 40) * 256, 110)) : mix(c1, c2, (h * h) >> 8);
   return (((c >> 16) & 255) << 20) | (((c >> 8) & 255) << 10) | (c & 255);
 }
 

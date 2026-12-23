@@ -87,7 +87,8 @@ static inline uint32_t lane(uint32_t a, uint32_t b, int sh, uint32_t k) { return
 static inline uint32_t mix(uint32_t a, uint32_t b, uint32_t k) { return (lane(a, b, 16, k) << 16) | (lane(a, b, 8, k) << 8) | lane(a, b, 0, k); }
 // three colours over 0..256, packed in tens so that two of them add without a carry
 static uint32_t shade(uint32_t c0, uint32_t c1, uint32_t c2, int32_t g) {
-  const uint32_t c = g < 40 ? mix(0, c0, g * 256 / 40) : g < 150 ? mix(c0, c1, (g - 40) * 256 / 110) : mix(c1, c2, (g - 150) * 256 / 106);
+  const int32_t h = (g - 150) * 256 / 106;  // it turns pale late, only in the folds
+  const uint32_t c = g < 40 ? mix(0, c0, g * 256 / 40) : g < 150 ? mix(c0, c1, (g - 40) * 256 / 110) : mix(c1, c2, (uint32_t)(h * h) >> 8);
   return (((c >> 16) & 255) << 20) | (((c >> 8) & 255) << 10) | (c & 255);
 }
 
