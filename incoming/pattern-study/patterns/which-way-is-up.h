@@ -282,7 +282,7 @@ void update(float dt, const InputFrame& input) {
   k1 = knob256(course, -256, 256);
   k3 = knob256(seat, -256, 256);
   k4 = knob256(drop, -256, 256);
-  static const uint8_t STEP[5] = {0, 16, 8, 4, 2};
+  static const uint8_t STEP[5] = {0, 24, 12, 6, 3};
   step = STEP[clip(PFMath::ifloor(hoops + 0.5f), 0, 4)];
   const int32_t top = topOf();
   if (!init) {
@@ -332,30 +332,35 @@ static void stroke(int32_t x0, int32_t y0, int32_t ha, int32_t x1, int32_t y1, i
   const int32_t ra = imax((imin(y0, y1) - by + 127) >> 8, 0), rb = imin((imax(y0, y1) + by - 128) >> 8, H - 1);
   const int32_t xa = imax((imin(x0, x1) - bx + 127) >> 8, 0), xb = imin((imax(x0, x1) + bx - 128) >> 8, W - 1);
   if (ra > rb || xa > xb) return;
-  const bool steep = iabs(dx) <= 12 * iabs(dy) && iabs(dy) > 64, up = iabs(dy) > iabs(dx);
-  const int32_t sl = steep ? dx * 256 / dy : 0, ex = steep ? ((hm * REC[imin(iabs(uy) >> 2, 1024)]) >> 6) + 16 : 0;
+  if (iabs(dy) > iabs(dx)) {  // the steep ones: what a row needs follows from the row before, and the ends fade a row at a time
+    const int32_t rec = REC[imin(iabs(uy) >> 2, 1024)], ex = ((hm * rec) >> 6) + 16, qy = ra * 256 + 128 - y0, sl = dx * 256 / dy;
+    int32_t xq = qy * sl, lq = (uy < 0 ? -qy : qy) * rec, aq = qy * ux;
+    for (int32_t y = ra; y <= rb; y++, xq += sl * 256, lq += (uy < 0 ? -256 : 256) * rec, aq += ux * 256) {
+      const int32_t xc = x0 + (xq >> 8), a = imax(xa, (xc - ex + 127) >> 8), b = imin(xb, (xc + ex - 128) >> 8), l = lq >> 6;
+      const int32_t wide = ha + ((clip(l, 0, L) * hs) >> 12) + 128, most = clip(imin(l, L - l) + 220, 0, 256);
+      int32_t pd = aq - (a * 256 + 128 - x0) * uy;
+      for (uint32_t *p = BUF + y * W + a, *end = BUF + y * W + b; p <= end; p++, pd -= uy * 256) *p = mix(*p, col, (uint32_t)clip(wide - iabs(pd >> 12), 0, most));
+    }
+    return;
+  }
+  const bool some = iabs(dx) <= 12 * iabs(dy) && iabs(dy) > 64;
+  const int32_t sl = some ? dx * 256 / dy : 0, ex = some ? ((hm * REC[imin(iabs(uy) >> 2, 1024)]) >> 6) + 16 : 0;
   for (int32_t y = ra; y <= rb; y++) {
     const int32_t qy = y * 256 + 128 - y0;
     int32_t a = xa, b = xb;
-    if (steep) {
+    if (some) {
       const int32_t xc = x0 + ((qy * sl) >> 8);
       a = imax(a, (xc - ex + 127) >> 8);
       b = imin(b, (xc + ex - 128) >> 8);
     }
     if (a > b) continue;
-    uint32_t* p = BUF + y * W + a;
     const int32_t qx = a * 256 + 128 - x0;
     int32_t al = qx * ux + qy * uy, pd = qy * ux - qx * uy;
-    const int32_t mid = (al >> 12) + (((b - a) * ux) >> 5), wide = ha + ((clip(mid, 0, L) * hs) >> 12) + 128;
-    uint32_t* const end = p + (b - a);
-    if (up) {  // its ends fade a row at a time
-      const int32_t most = clip(imin(mid, L - mid) + 220, 0, 256);
-      for (; p <= end; p++, pd -= uy * 256) *p = mix(*p, col, (uint32_t)clip(wide - iabs(pd >> 12), 0, most));
-    } else
-      for (; p <= end; p++, al += ux * 256, pd -= uy * 256) {
-        const int32_t l = al >> 12;
-        *p = mix(*p, col, (uint32_t)clip(imin(wide - iabs(pd >> 12), imin(l, L - l) + 220), 0, 256));
-      }
+    const int32_t wide = ha + ((clip((al >> 12) + (((b - a) * ux) >> 5), 0, L) * hs) >> 12) + 128;
+    for (uint32_t *p = BUF + y * W + a, *end = BUF + y * W + b; p <= end; p++, al += ux * 256, pd -= uy * 256) {
+      const int32_t l = al >> 12;
+      *p = mix(*p, col, (uint32_t)clip(imin(wide - iabs(pd >> 12), imin(l, L - l) + 220), 0, 256));
+    }
   }
 }
 // a point as the eye has it, 256ths of a metre right, up and ahead, and where on the panel that is
@@ -532,7 +537,7 @@ void draw() {
   for (int32_t i = 0; i < AHEAD - 1;) {
     const int32_t z = cc[i][2], no = head + i;
     int32_t m = 1;
-    while (m < (z > 14 * 256 ? 4 : 2) && !(no & (m * 2 - 1)) && i + m * 2 < AHEAD && near(rl[i], rl[i + m * 2]) && near(rr[i], rr[i + m * 2])) m *= 2;
+    while (m < (z > 14 * 256 ? 4 : 2) && !(no & (m * 2 - 1)) && i + m * 2 < AHEAD && (!step || no % step + m * 2 <= step) && near(rl[i], rl[i + m * 2]) && near(rr[i], rr[i + m * 2])) m *= 2;
     if (z >= -900) {
       int32_t j = n++;
       for (; j > 0 && cc[order[j - 1]][2] <= z; j--) order[j] = order[j - 1];
@@ -548,7 +553,7 @@ void draw() {
     const uint32_t fog = (uint32_t)clip(300 - (z >> 6), 70, 256);
     const int32_t hue = (no * 11) >> 6;
     const uint32_t ca = mix(0, RAMP[hue & 63], fog);
-    if (z < 14 * 256) rod(sp[i], sp[j], 72, 90, mix(0, ca, 115));
+    if (z < 10 * 256) rod(sp[i], sp[j], 72, 90, mix(0, ca, 115));
     if (!(no & (z > 14 * 256 ? 3 : 1))) rod(rl[i], rr[i], 72, 77, mix(0, RAMP[(hue + 28) & 63], fog));
     rod(rl[i], rl[j], 67, 128, ca);
     rod(rr[i], rr[j], 67, 128, ca);
@@ -561,14 +566,16 @@ void draw() {
         rod(a, b, 18, 0, hi);
       }
     }
-    if (step && no % imax(step, z > 28 * 256 ? 8 : z > 14 * 256 ? 4 : 1) == 0) {
+    // a hoop thins to nothing on its way off, the odd ones first
+    const int32_t thin = clip((((no % 24 ? (no % 12 ? (no % 6 ? 15 : 24) : 40) : 60) << 8) - z) >> 2, 0, 256);
+    if (step && no % step == 0 && thin) {
       const int32_t m = z > 7000 ? 8 : z > 4000 ? 10 : z > 2200 ? 14 : 20;
       const uint32_t hc = mix(0, RAMP[(hue + 32 + (no / step % 3) * 6) & 63], fog);
       spot(a, i, 0, 1305);
       for (int32_t q = 1; q <= m; q++) {
         const int32_t g = (q * 1024 / m) & 1023;
         spot(b, i, (SINE[g] * 870) >> 14, 435 + ((SINE[(g + 256) & 1023] * 870) >> 14));
-        rod(a, b, 77, 115, hc);
+        rod(a, b, (77 * thin) >> 8, ((215 * thin) >> 8) - 100, hc);
         a = b;
       }
     }

@@ -241,7 +241,7 @@ export function update(dt, input, params) {
   s.k1 = kn(kv[0], -256, 256);
   s.k3 = kn(kv[2], -256, 256);
   s.k4 = kn(kv[3], -256, 256);
-  s.step = [0, 16, 8, 4, 2][clip(Math.floor(kv[1] + 0.5), 0, 4)];
+  s.step = [0, 24, 12, 6, 3][clip(Math.floor(kv[1] + 0.5), 0, 4)];
   const top = 16 + (((s.k4 + 256) * 20) >> 8);
   if (!s.init) {
     s.init = true;
@@ -292,12 +292,23 @@ function stroke(x0, y0, ha, x1, y1, hb, col) {
   const ra = Math.max((Math.min(y0, y1) - by + 127) >> 8, 0), rb = Math.min((Math.max(y0, y1) + by - 128) >> 8, H - 1);
   const xa = Math.max((Math.min(x0, x1) - bx + 127) >> 8, 0), xb = Math.min((Math.max(x0, x1) + bx - 128) >> 8, W - 1);
   if (ra > rb || xa > xb) return;
-  const steep = iabs(dx) <= 12 * iabs(dy) && iabs(dy) > 64, up = iabs(dy) > iabs(dx);
-  const sl = steep ? tdiv(dx * 256, dy) : 0, ex = steep ? ((hm * REC[Math.min(iabs(uy) >> 2, 1024)]) >> 6) + 16 : 0;
+  if (iabs(dy) > iabs(dx)) { // the steep ones: what a row needs follows from the row before, and the ends fade a row at a time
+    const rec = REC[Math.min(iabs(uy) >> 2, 1024)], ex = ((hm * rec) >> 6) + 16, qy = ra * 256 + 128 - y0, sl = tdiv(dx * 256, dy);
+    let xq = qy * sl, lq = (uy < 0 ? -qy : qy) * rec, aq = qy * ux;
+    for (let y = ra; y <= rb; y++, xq += sl * 256, lq += (uy < 0 ? -256 : 256) * rec, aq += ux * 256) {
+      const xc = x0 + (xq >> 8), a = Math.max(xa, (xc - ex + 127) >> 8), b = Math.min(xb, (xc + ex - 128) >> 8), l = lq >> 6;
+      const wide = ha + ((clip(l, 0, L) * hs) >> 12) + 128, most = clip(Math.min(l, L - l) + 220, 0, 256);
+      let pd = aq - (a * 256 + 128 - x0) * uy;
+      for (let p = y * W + a, end = y * W + b; p <= end; p++, pd -= uy * 256) buf[p] = mix(buf[p], col, clip(wide - iabs(pd >> 12), 0, most));
+    }
+    return;
+  }
+  const some = iabs(dx) <= 12 * iabs(dy) && iabs(dy) > 64;
+  const sl = some ? tdiv(dx * 256, dy) : 0, ex = some ? ((hm * REC[Math.min(iabs(uy) >> 2, 1024)]) >> 6) + 16 : 0;
   for (let y = ra; y <= rb; y++) {
     const qy = y * 256 + 128 - y0;
     let a = xa, b = xb;
-    if (steep) {
+    if (some) {
       const xc = x0 + ((qy * sl) >> 8);
       a = Math.max(a, (xc - ex + 127) >> 8);
       b = Math.min(b, (xc + ex - 128) >> 8);
@@ -305,17 +316,11 @@ function stroke(x0, y0, ha, x1, y1, hb, col) {
     if (a > b) continue;
     const qx = a * 256 + 128 - x0;
     let al = qx * ux + qy * uy, pd = qy * ux - qx * uy;
-    const mid = (al >> 12) + (((b - a) * ux) >> 5), wide = ha + ((clip(mid, 0, L) * hs) >> 12) + 128;
-    let p = y * W + a;
-    const end = p + b - a;
-    if (up) { // its ends fade a row at a time
-      const most = clip(Math.min(mid, L - mid) + 220, 0, 256);
-      for (; p <= end; p++, pd -= uy * 256) buf[p] = mix(buf[p], col, clip(wide - iabs(pd >> 12), 0, most));
-    } else
-      for (; p <= end; p++, al += ux * 256, pd -= uy * 256) {
-        const l = al >> 12;
-        buf[p] = mix(buf[p], col, clip(Math.min(wide - iabs(pd >> 12), Math.min(l, L - l) + 220), 0, 256));
-      }
+    const wide = ha + ((clip((al >> 12) + (((b - a) * ux) >> 5), 0, L) * hs) >> 12) + 128;
+    for (let p = y * W + a, end = y * W + b; p <= end; p++, al += ux * 256, pd -= uy * 256) {
+      const l = al >> 12;
+      buf[p] = mix(buf[p], col, clip(Math.min(wide - iabs(pd >> 12), Math.min(l, L - l) + 220), 0, 256));
+    }
   }
 }
 // a point as the eye has it, 256ths of a metre right, up and ahead, and where on the panel that is
@@ -470,7 +475,7 @@ export function draw(display, params) {
   for (let i = 0; i < AHEAD - 1; ) {
     const z = cc[i * 3 + 2], no = s.head + i;
     let m = 1;
-    while (m < (z > 14 * 256 ? 4 : 2) && !(no & (m * 2 - 1)) && i + m * 2 < AHEAD && near(rl[i], rl[i + m * 2]) && near(rr[i], rr[i + m * 2])) m *= 2;
+    while (m < (z > 14 * 256 ? 4 : 2) && !(no & (m * 2 - 1)) && i + m * 2 < AHEAD && (!s.step || (no % s.step) + m * 2 <= s.step) && near(rl[i], rl[i + m * 2]) && near(rr[i], rr[i + m * 2])) m *= 2;
     if (z >= -900) {
       let j = n++;
       for (; j > 0 && cc[order[j - 1] * 3 + 2] <= z; j--) order[j] = order[j - 1];
@@ -484,7 +489,7 @@ export function draw(display, params) {
   for (let k = 0; k < n; k++) {
     const i = order[k], j = i + span[i], z = cc[i * 3 + 2], no = s.head + i;
     const fog = clip(300 - (z >> 6), 70, 256), hue = (no * 11) >> 6, ca = mix(0, RAMP[hue & 63], fog);
-    if (z < 14 * 256) rod(sp[i], sp[j], 72, 90, mix(0, ca, 115));
+    if (z < 10 * 256) rod(sp[i], sp[j], 72, 90, mix(0, ca, 115));
     if (!(no & (z > 14 * 256 ? 3 : 1))) rod(rl[i], rr[i], 72, 77, mix(0, RAMP[(hue + 28) & 63], fog));
     rod(rl[i], rl[j], 67, 128, ca);
     rod(rr[i], rr[j], 67, 128, ca);
@@ -496,13 +501,15 @@ export function draw(display, params) {
         rod(g0, g1, 18, 0, hi);
       }
     }
-    if (s.step && no % Math.max(s.step, z > 28 * 256 ? 8 : z > 14 * 256 ? 4 : 1) === 0) {
+    // a hoop thins to nothing on its way off, the odd ones first
+    const thin = clip((((no % 24 ? (no % 12 ? (no % 6 ? 15 : 24) : 40) : 60) << 8) - z) >> 2, 0, 256);
+    if (s.step && no % s.step === 0 && thin) {
       const m = z > 7000 ? 8 : z > 4000 ? 10 : z > 2200 ? 14 : 20, hc = mix(0, RAMP[(hue + 32 + (tdiv(no, s.step) % 3) * 6) & 63], fog);
       spot(g0, i, 0, 1305);
       for (let q = 1; q <= m; q++) {
         const g = tdiv(q * 1024, m) & 1023;
         spot(g1, i, (SIN[g] * 870) >> 14, 435 + ((SIN[(g + 256) & 1023] * 870) >> 14));
-        rod(g0, g1, 77, 115, hc);
+        rod(g0, g1, (77 * thin) >> 8, ((215 * thin) >> 8) - 100, hc);
         Object.assign(g0, g1);
       }
     }
