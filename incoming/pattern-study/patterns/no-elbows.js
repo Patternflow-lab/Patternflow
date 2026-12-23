@@ -201,7 +201,7 @@ const SKINS = [
   [255, 84, 36, 255, 160, 110, 255, 238, 210, 120, 8, 40],
   [240, 24, 116, 255, 140, 180, 255, 232, 238, 70, 0, 96],
   [255, 190, 16, 255, 224, 130, 255, 255, 236, 16, 50, 220],
-  [236, 224, 255, 255, 176, 186, 255, 250, 240, 170, 16, 50],
+  [255, 236, 206, 255, 112, 120, 255, 246, 232, 214, 20, 40],
   [134, 44, 255, 214, 150, 255, 250, 234, 255, 20, 214, 200],
   [10, 206, 214, 160, 242, 224, 255, 255, 240, 226, 30, 96],
   [236, 20, 28, 255, 130, 100, 255, 230, 200, 255, 210, 50],
@@ -261,7 +261,7 @@ function reach(s, o, i, quick) {
 }
 function life(s, o, k) {
   // it goes where the picture goes, and overshoots
-  const seat = (s.n - 1) * 10 + k * 2, tx = s.cx + SEATS[seat] * LED + ((sin(s.t * (71 + k * 17) + k * 9000) * s.sc) >> 11), ty = s.cy + (s.n > 1 ? SEATS[seat + 1] * LED : s.sy) + ((sin(s.t * (53 + k * 13) + k * 21000) * s.sc) >> 11);
+  const seat = (s.n - 1) * 10 + k * 2, one = s.n === 1, tx = s.cx + SEATS[seat] * LED + (one ? s.ax - ((cos(o.be) * 11 * s.sc) >> 14) : 0) + ((sin(s.t * (71 + k * 17) + k * 9000) * s.sc) >> 11), ty = s.cy + (one ? s.sy + s.ay : SEATS[seat + 1] * LED) + ((sin(s.t * (53 + k * 13) + k * 21000) * s.sc) >> 11);
   const ox = o.vx;
   o.vx += (((tx - o.x) * 5) >> 9) - (((o.vx - s.vx) * 26) >> 8);
   o.vy += (((ty - o.y) * 5) >> 9) - (((o.vy - s.vy) * 26) >> 8);
@@ -278,7 +278,8 @@ function life(s, o, k) {
   o.y += o.vy;
   // the mantle leans back from where it is going and wobbles
   const lean = clip((o.vx * 34 * (256 - s.sw)) >> 8, -5200, 5200) + ((sin(s.t * 47 + k * 14000) * 5) >> 4) - ((o.vx * 40 * s.sw) >> 8) * -1;
-  o.bv += (((49152 + clip(lean, -7000, 7000) - o.be) * 5) >> 8) - ((o.bv * 40) >> 8);
+  const turn = tdiv(((k & 1 ? -s.turn : s.turn) >> (one ? 0 : 1)) * (256 - s.sw), 256);
+  o.bv += (((49152 + turn + clip(lean, -7000, 7000) - o.be) * 5) >> 8) - ((o.bv * 40) >> 8);
   o.be += o.bv;
   o.bend += ((clip((ox - o.vx) * 90 + o.bv * 3, -2600, 2600) - o.bend) * 24) >> 8;
   for (let i = 0; i < ARMS; i++) {
@@ -321,9 +322,9 @@ function life(s, o, k) {
   if (o.front < FAR * 2) o.front += o.front < o.at ? 1 : 2;
   else if (o.tap < 0 && --o.wait < 0) {
     if (o.hid) (o.hid = 0), (o.wait = 60);
-    else if (s.mode === 0 && !s.sw && s.k3 > -200 && rnd(s, 5) === 0) (o.hid = 1), (o.wait = 150 + rnd(s, 130));
     else if (s.sw || !hunt(s, o)) {
-      if (o.wait < -300) taste(s, o, suit(s), -1, 0);
+      if (s.mode === 0 && !s.sw && s.k3 > -200 && rnd(s, 90) === 0) (o.hid = 1), (o.wait = 150 + rnd(s, 130));
+      else if (o.wait < -300) taste(s, o, suit(s), -1, 0);
     }
   }
   o.veil += clip((o.hid ? 0 : FAR) - o.veil, -3, 3);
@@ -340,13 +341,13 @@ function taste(s, o, c, i, at) {
 function suit(s) {
   let j = rnd(s, 5);
   for (let i = 0; i < 5; i++, j = (j + 1) % 5) {
-    const c = SUITS[s.land1 * 5 + j];
+    const c = SUITS[s.land * 5 + j];
     let ok = true;
     for (let m = 0; m < s.n; m++) if (s.oct[m].now === c) ok = false;
     for (let m = 0; m < STARS; m++) if (s.star[m].big && !s.star[m].wan && s.star[m].c === c) ok = false;
     if (ok) break;
   }
-  return SUITS[s.land1 * 5 + j];
+  return SUITS[s.land * 5 + j];
 }
 // the nearest starfish an arm can get to
 function hunt(s, o) {
@@ -406,11 +407,25 @@ function sea(s) {
     }
   }
 }
-function land(s) { // somewhere else, coming in from the top
-  s.land0 = s.land1;
-  s.land1 = (s.land1 + 1 + rnd(s, LANDS.length - 1)) % LANDS.length;
+function pose(s) { // how it will sit there, and how near
+  s.turn = rnd(s, 26000) - 13000;
+  s.ax = rnd(s, 12 * LED) - 6 * LED;
+  s.ay = rnd(s, 26 * LED) - 8 * LED;
+  s.far = 214 + rnd(s, 80);
+}
+function land(s) { // somewhere else, coming in from the top; all of them before any comes back
+  const G = s.G0;
+  s.G0 = s.G1;
+  s.G1 = G;
+  s.T0 = s.T1;
+  if (s.bag === 255) s.bag = 1 << s.land;
+  do s.land = rnd(s, LANDS.length); while ((s.bag >> s.land) & 1);
+  s.bag |= 1 << s.land;
+  const L = LANDS[s.land], sun = rnd(s, 3);
+  s.T1 = (rnd(s, 3) ? L[0] : rnd(s, TILES)) * N + rnd(s, H) * W + rnd(s, W);
+  ramp(G, L, sun === 0 ? 256 : 140 + rnd(s, 116), sun === 1 ? 256 : 140 + rnd(s, 116), sun === 2 ? 256 : 140 + rnd(s, 116));
   s.edge = s.cy - 10 * LED;
-  s.sx = rnd(s, W);
+  pose(s);
 }
 function cue(s) {
   // the knob makes the walks shorter and the swims longer
@@ -436,8 +451,8 @@ function cue(s) {
 function crowd(s, jump) {
   const k = s.k2, n = k < 640 ? 1 : k < 800 ? 2 : k < 896 ? 3 : k < 976 ? 4 : 5; // 256 to a step of the knob
   const want = k < 512 ? 256 + tdiv((512 - k) * 200, 512) : k < 640 ? 256 - tdiv((k - 512) * 30, 128) : 190 - tdiv((k - 640) * 68, 384), seat = k < 512 ? 54 * LED + tdiv((512 - k) * 12 * LED, 512) : 54 * LED;
-  if (jump) (s.sc = want), (s.sy = seat);
-  else (s.sc += clip(want - s.sc, -3, 3)), (s.sy += clip(seat - s.sy, -60, 60));
+  if (jump) (s.zoom = s.far), (s.sc = (want * s.zoom) >> 8), (s.sy = seat);
+  else (s.zoom += s.t & 1 ? clip(s.far - s.zoom, -1, 1) : 0), (s.sc += clip(((want * s.zoom) >> 8) - s.sc, -3, 3)), (s.sy += clip(seat - s.sy, -60, 60));
   for (let i = s.n; i < n; i++) { // newcomers swim in from the side
     const o = s.oct[i], seat = (n - 1) * 10 + i * 2, right = SEATS[seat] > 32;
     o.x = s.cx + (jump ? SEATS[seat] * LED : right ? 110 * LED : -46 * LED);
@@ -471,7 +486,7 @@ function newState() {
   }
   const star = [];
   for (let k = 0; k < STARS; k++) star.push({ x: 0, y: 0, c: 0, big: 0, grow: 0, rot: 0, wan: 0, wait: 0 });
-  return { star, rs: 1, t: 0, acc: 0, init: false, k1: 0, k2: 512, k3: 0, k4: 0, n: 0, sc: 256, sy: 54 * LED, cx: 0, cy: 0, fx: 0, fy: 0, vx: 0, vy: 0, bx: 0, by: 0, hd: 0, mode: 0, left: 0, sw: 0, land0: 0, land1: 0, edge: 0, sx: 0, oct, px: new Uint32Array(N), best: new Uint16Array(N).fill(65535), list: new Uint16Array(4096), lay: new Uint8Array(N), nl: 0, dye: new Uint32Array(MOST * 2 * 5 * 64), X: new Int32Array(64), Y: new Int32Array(64), R: new Int32Array(64), C: new Int32Array(64), S: new Int32Array(64), L: new Int32Array(64), A: new Int32Array(64), G0: new Uint32Array(256), G1: new Uint32Array(256) };
+  return { star, rs: 1, t: 0, acc: 0, init: false, k1: 0, k2: 512, k3: 0, k4: 0, n: 0, sc: 256, sy: 54 * LED, cx: 0, cy: 0, fx: 0, fy: 0, vx: 0, vy: 0, bx: 0, by: 0, hd: 0, mode: 0, left: 0, sw: 0, land: 0, bag: 0, T0: 0, T1: 0, edge: 0, turn: 0, ax: 0, ay: 0, far: 256, zoom: 256, oct, px: new Uint32Array(N), bg: new Uint32Array(N), best: new Uint16Array(N).fill(65535), list: new Uint16Array(4096), lay: new Uint8Array(N), nl: 0, dye: new Uint32Array(MOST * 2 * 5 * 64), X: new Int32Array(64), Y: new Int32Array(64), R: new Int32Array(64), C: new Int32Array(64), S: new Int32Array(64), L: new Int32Array(64), A: new Int32Array(64), G0: new Uint32Array(384), G1: new Uint32Array(384) };
 }
 export function setup() {}
 export function update(dt, input, params) {
@@ -486,7 +501,8 @@ export function update(dt, input, params) {
     s.init = true;
     s.rs = rnd32() || 1;
     s.t = rnd(s, 65536);
-    s.land0 = s.land1 = rnd(s, LANDS.length);
+    land(s);
+    s.edge = s.cy + 2 * H * LED;
     s.hd = rnd(s, 65536);
     s.left = 500 + rnd(s, 300);
     crowd(s, true);
@@ -506,27 +522,31 @@ const part = (v, k) => (((((v & 0xff00ff) * k) >>> 7) & 0xff00ff) | ((((v & 0xff
 // 64 shades of one colour, from its shade to its shine
 function shades(D, o, r, g, b) {
   for (let i = 0; i < 64; i++) {
-    const k = Math.min(20 + i * 6, 256), hi = Math.max(i - 44, 0) * 9, f = (c) => ((c * k) >> 8) + (((255 - c) * hi) >> 8);
-    D[o + i] = rgb(f(r), f(g), f(b));
+    const k = Math.min(36 + tdiv(i * 9, 2), 256), hi = Math.max(i - 42, 0) * 9, f = (c, w) => ((c * k + w * (256 - k)) >> 8) + (((255 - c) * hi) >> 8);
+    D[o + i] = rgb(f(r, 34), f(g, 0), f(b, 70)); // what the light misses goes violet
   }
 }
-function ramp(D, L) {
-  for (let i = 0; i < 256; i++) {
-    const j = Math.min(tdiv(i * 3, 256), 2), f = i * 3 - j * 256, c = (k) => (L[1 + j * 3 + k] * (256 - f) + L[4 + j * 3 + k] * f) >> 8;
-    D[i] = rgb(c(0), c(1), c(2));
+function ramp(D, L, r, g, b) {
+  for (let e = 0; e < 384; e++) {
+    const i = clip(e - 64, 0, 255), j = Math.min(tdiv(i * 3, 256), 2), f = i * 3 - j * 256, c = (k, m) => (((L[1 + j * 3 + k] * (256 - f) + L[4 + j * 3 + k] * f) >> 8) * m) >> 8;
+    D[e] = rgb(c(0, r), c(1, g), c(2, b));
   }
 }
 function ground(s) {
-  ramp(s.G0, LANDS[s.land0]);
-  ramp(s.G1, LANDS[s.land1]);
-  const F = s.px, T0 = LANDS[s.land0][0] * N, T1 = LANDS[s.land1][0] * N, gx = s.cx >> 8, gy = s.cy >> 8, fx = (s.cx & 255) >> 4, fy = (s.cy & 255) >> 4, edge = (s.edge - s.cy) >> 8;
+  const F = s.bg, gx = s.cx >> 8, gy = s.cy >> 8, fx = (s.cx & 255) >> 4, fy = (s.cy & 255) >> 4, edge = (s.edge - s.cy) >> 8, U = s.X;
+  // the sun through the waves: big soft patches that drift, worked out every 8 LEDs
+  const sun = (i, y) => ((sin((gx + i * 8) * 700 + (gy + y) * 390 + s.t * 61) + sin((gx + i * 8) * -910 + (gy + y) * 520 + s.t * 43 + (sin((gy + y) * 330 - s.t * 29) >> 1))) * 17) >> 9;
   for (let y = 0, p = 0; y < H; y++) {
-    const r0 = ((y + gy) & 127) * W, r1 = ((y + gy + 1) & 127) * W;
+    if (!(y & 7)) for (let i = 0; i < 9; i++) (U[i] = sun(i, y)), (U[i + 16] = (sun(i, y + 8) - U[i]) >> 3);
+    else for (let i = 0; i < 9; i++) U[i] += U[i + 16];
+    let lit = 0, more = 0;
     for (let x = 0; x < W; x++, p++) {
-      const x0 = (x + gx) & 63, x1 = (x0 + 1) & 63;
-      const up = y - edge < ((LAND[3 * N + ((x + gx) & 63)] - 128) >> 4), T = up ? T1 : T0;
-      const v = ((LAND[T + r0 + x0] * (16 - fx) + LAND[T + r0 + x1] * fx) * (16 - fy) + (LAND[T + r1 + x0] * (16 - fx) + LAND[T + r1 + x1] * fx) * fy) >> 8;
-      F[p] = ((up ? s.G1 : s.G0)[v] | (FULL << 24)) >>> 0;
+      if (!(x & 7)) (lit = U[x >> 3]), (more = (U[(x >> 3) + 1] - lit) >> 3);
+      else lit += more;
+      const up = y - edge < ((LAND[3 * N + ((x + gx) & 63)] - 128) >> 4), O = up ? s.T1 : s.T0, T = O - (O & (N - 1));
+      const x0 = (x + gx + O) & 63, x1 = (x0 + 1) & 63, r0 = T + ((((y + gy) << 6) + O) & 8128), r1 = T + ((((y + gy + 1) << 6) + O) & 8128);
+      const v = ((LAND[r0 + x0] * (16 - fx) + LAND[r0 + x1] * fx) * (16 - fy) + (LAND[r1 + x0] * (16 - fx) + LAND[r1 + x1] * fx) * fy) >> 8;
+      F[p] = (up ? s.G1 : s.G0)[v + (lit >> 4) + 64];
     }
   }
 }
@@ -560,7 +580,7 @@ function mix(a, b, k) {
 const HOLD = 0x1000000;
 function put(s, p, v, a, id) {
   const q = s.px[p], k = ((q >>> 24) * a) >> 8;
-  s.px[p] = (q - k * HOLD - part(q & 0xffffff, k) + part(v, k)) >>> 0;
+  s.px[p] = (q - k * HOLD + part(v, k)) >>> 0;
   if (a >= 128 && !s.lay[p]) s.lay[p] = id;
 }
 const dim = (v, k) => ((((v & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((v & 0xff00) * k) >>> 8) & 0xff00);
@@ -593,21 +613,17 @@ function paint(s, o, k, id, nn, side, from, tip) {
     if (kind < 1 && far > loud && ((sl + o.front * 40) >> 11) & 1) kind = 4;
     // what is over it keeps the light off
     const up = p - W * 2 - 1;
-    let shade = 256;
+    let shade = false;
     if (up >= 0 && (p & 63) > 0) {
       const q = s.lay[up];
-      if (q && q !== id) shade = 170;
+      shade = q > 0 && q !== id;
     }
-    l = kind && kind < 4 ? clip(20 + ((l * 5) >> 3), 0, 63) : clip(l, 0, 63);
+    if (kind && kind < 4) l = 24 + ((l * 5) >> 3);
+    l = clip(shade ? (l >> 1) - 1 : l, 0, 63);
     let c;
     if (far > bare) {
-      const g = s.px[p] & 0xffffff;
-      shade = (shade * (110 + l * 4)) >> 8;
-      c = dim(g, Math.min(shade, 256));
-    } else {
-      c = s.dye[D + set + kind * 64 + l];
-      if (shade < 256) c = dim(c, shade);
-    }
+      c = dim(s.bg[p], Math.min(110 + l * 4, 256));
+    } else c = s.dye[D + set + kind * 64 + l];
     put(s, p, c, a, id);
   }
   s.nl = 0;
@@ -681,7 +697,7 @@ function octopus(s, o, k) {
   paint(s, o, k, k * 16 + 1, nn, 0, 0, false);
   for (const i of [7, 0, 6, 1, 5, 2, 4, 3]) arm(s, o, k, i);
   // the web they all grow out of
-  node(s, 0, x0 - ((c * 6 * sc) >> 14), y0 - ((n * 6 * sc) >> 14), ((2500 - o.shut * 2) * sc) >> 8, o.be, 0);
+  node(s, 0, x0 - ((c * 6 * sc) >> 14), y0 - ((n * 6 * sc) >> 14), ((3300 - o.shut * 5) * sc) >> 8, o.be, 0);
   s.nl = 0;
   stamp(s, 0);
   paint(s, o, k, k * 16 + 10, 1, 0, 8, false);
@@ -697,28 +713,29 @@ function starfish(s, S) {
       if (d > R + 128) continue;
       const w = iabs((((angle(dx, dy) + S.rot) & 65535) % 13107) - 6553), q = 256 - tdiv(w * 256, 6554), rim = (R * (106 + ((150 * q * q) >> 16))) >> 8, a = clip(rim - d + 128, 0, 256), p = py * W + px;
       if (!a) continue;
-      const v = s.px[p] & 0xffffff;
-      if (low) s.px[p] = ((FULL << 24) | dim(v, 256 - ((a * 90) >> 8))) >>> 0;
+      const v = s.bg[p];
+      if (low) s.bg[p] = dim(v, 256 - ((a * 90) >> 8));
       else {
         const l = clip(256 - tdiv(d * 110, R) - tdiv((dx * 9 + dy * 15) * 4, R) + (q > 200 && (d >> 8) & 1 ? 60 : 0), 90, 330), wan = Math.min(S.wan, 256), c = (j, g) => Math.min((((K[j] * (256 - wan) + g * wan) >> 8) * l) >> 8, 255);
-        s.px[p] = ((FULL << 24) | mix(v, rgb(c(0, 226), c(1, 220), c(2, 214)), a)) >>> 0;
+        s.bg[p] = mix(v, rgb(c(0, 226), c(1, 220), c(2, 214)), a);
       }
     }
   }
 }
 export function draw(display, params) {
-  const s = params.st, F = s.px;
+  const s = params.st, F = s.px, B = s.bg;
   ground(s);
   for (let k = 0; k < STARS; k++) if (s.star[k].big) starfish(s, s.star[k]);
   s.lay.fill(0);
+  F.fill(FULL * HOLD);
   for (let k = 0; k < s.n; k++) octopus(s, s.oct[k], k);
   // their shadow on the ground, further off the further up they are
   const ox = 1 + ((s.sw * 5) >> 8), oy = 2 + ((s.sw * 9) >> 8), o2 = (oy + 1) * W + ox + 1, o1 = oy * W + ox;
   for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p++) {
-    let v = F[p];
-    if (!s.lay[p]) {
+    let v = F[p], left = v >>> 24;
+    if (left) {
       const k = 256 - (x >= ox && y >= oy && s.lay[p - o1] ? 70 : 0) - (x > ox && y > oy && s.lay[p - o2] ? 60 : 0);
-      if (k < 256) v = dim(v & 0xffffff, k);
+      v = (v & 0xffffff) + dim(B[p], (left * k) >> 7);
     }
     display.setPixel(x, y, (v >> 16) & 255, (v >> 8) & 255, v & 255);
   }
