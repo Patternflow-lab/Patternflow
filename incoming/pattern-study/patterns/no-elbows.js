@@ -280,7 +280,7 @@ function life(s, o, k) {
   const ox = o.vx;
   o.vx += (((tx - o.x) * 5) >> 9) - (((o.vx - s.vx) * 26) >> 8);
   o.vy += (((ty - o.y) * 5) >> 9) - (((o.vy - s.vy) * 26) >> 8);
-  // the stroke: shut quickly, glide, and open
+  // the stroke: it snaps shut and eases open again
   const stroke = s.sw > 100;
   if (stroke) {
     o.ph++;

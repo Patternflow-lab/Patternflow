@@ -463,7 +463,7 @@ static void life(Octo& o, int32_t k) {
   const int32_t ox = o.vx;
   o.vx += (((tx - o.x) * 5) >> 9) - (((o.vx - vx) * 26) >> 8);
   o.vy += (((ty - o.y) * 5) >> 9) - (((o.vy - vy) * 26) >> 8);
-  // the stroke: shut quickly, glide, and open
+  // the stroke: it snaps shut and eases open again
   const bool stroke = sw > 100;
   if (stroke) {
     o.ph++;
@@ -752,7 +752,6 @@ ELBOWS_INLINE void rung(const Skin& K, int32_t q, int32_t mid, int32_t r, bool f
   const int8_t* tone = TONE[((C * 15 - S * 9) >> 14) * way + 18] + 32;  // how light it is across
   const uint16_t* cup = SMALL ? nullptr : r > 1450 ? SUCKER + 256 : r > 330 ? SUCKER : nullptr;
   const uint8_t* row = LAND + 3 * N + (((at_ >> 7) + K.lane) & 127) * W + 32;
-  const uint32_t id = K.id;
   int32_t U = ((a0 * 256 - mid) * dU) >> 8, L = PLAIN ? 0 : (a0 * 256 - mid) * (dL >> 8);
   uint32_t* F = px + (flat ? a0 * RUN + q : q * RUN + a0);
   for (const uint32_t* end = F + (a1 - a0) * go; F <= end; F += go, U += dU, L += PLAIN ? 0 : dL) {
