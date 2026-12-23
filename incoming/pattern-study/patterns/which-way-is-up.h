@@ -36,7 +36,7 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W = 64, H = 128, N = W * H;
 constexpr int32_t F = 52, CX = 32 * 256, CY = 58 * 256;  // LEDs to the radian, and where on the panel straight ahead is
-constexpr int32_t KN = 64, AHEAD = 58;  // knots of track kept, a metre apart, and how many of them are drawn
+constexpr int32_t KN = 64, AHEAD = 52;  // knots of track kept, a metre apart, and how many of them are drawn
 constexpr int32_t SHORT = 9 * 256;      // how long a stretch of rail may look and still go down as one stroke
 constexpr int32_t NEAR = 180;           // 256ths of a metre: nothing nearer than this is drawn
 constexpr int32_t GW = W / 4 + 1, GH = H / 4 + 1;  // the corners of the 4 by 4 blocks the sky and the sea are worked out at
@@ -594,13 +594,13 @@ void draw() {
     const uint32_t fog = (uint32_t)clip(300 - (z >> 6), 70, 256);
     const int32_t hue = (no * 7) >> 6;
     const uint32_t ca = mix(0, RAMP[hue & 63], fog);
-    if (z < 10 * 256) rod(sp[i], sp[j], 72, 90, mix(0, ca, 115));
+    if (z < 8 * 256) rod(sp[i], sp[j], 72, 90, mix(0, ca, 115));
     if (!(no & (z > 14 * 256 ? 3 : 1))) rod(rl[i], rr[i], 72, 77, mix(0, RAMP[(hue + 28) & 63], fog));
     rod(rl[i], rl[j], 67, 128, ca);
     rod(rr[i], rr[j], 67, 128, ca);
     Pt a, b;
-    if (z < 1100) {
-      const uint32_t hi = mix(ca, 0xffffff, (uint32_t)(150 - (z >> 3)));
+    if (z < 800) {
+      const uint32_t hi = mix(ca, 0xffffff, (uint32_t)(150 - (z * 3 >> 4)));
       for (int32_t r = -182; r < 300; r += 384) {
         spot(a, i, r, 22);
         spot(b, j, r, 22);

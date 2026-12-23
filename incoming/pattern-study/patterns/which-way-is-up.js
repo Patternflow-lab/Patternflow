@@ -18,7 +18,7 @@
 
 const W = 64, H = 128, N = W * H;
 const F = 52, CX = 32 * 256, CY = 58 * 256; // LEDs to the radian, and where on the panel straight ahead is
-const KN = 64, AHEAD = 58; // knots of track kept, a metre apart, and how many of them are drawn
+const KN = 64, AHEAD = 52; // knots of track kept, a metre apart, and how many of them are drawn
 const SHORT = 9 * 256; // how long a stretch of rail may look and still go down as one stroke
 const NEAR = 180; // 256ths of a metre: nothing nearer than this is drawn
 const tdiv = (a, b) => Math.trunc(a / b);
@@ -524,12 +524,12 @@ export function draw(display, params) {
   for (let k = 0; k < n; k++) {
     const i = order[k], j = i + span[i], z = cc[i * 3 + 2], no = s.head + i;
     const fog = clip(300 - (z >> 6), 70, 256), hue = (no * 7) >> 6, ca = mix(0, RAMP[hue & 63], fog);
-    if (z < 10 * 256) rod(sp[i], sp[j], 72, 90, mix(0, ca, 115));
+    if (z < 8 * 256) rod(sp[i], sp[j], 72, 90, mix(0, ca, 115));
     if (!(no & (z > 14 * 256 ? 3 : 1))) rod(rl[i], rr[i], 72, 77, mix(0, RAMP[(hue + 28) & 63], fog));
     rod(rl[i], rl[j], 67, 128, ca);
     rod(rr[i], rr[j], 67, 128, ca);
-    if (z < 1100) {
-      const hi = mix(ca, 0xffffff, 150 - (z >> 3));
+    if (z < 800) {
+      const hi = mix(ca, 0xffffff, 150 - (z * 3 >> 4));
       for (let r = -182; r < 300; r += 384) {
         spot(g0, i, r, 22);
         spot(g1, j, r, 22);
