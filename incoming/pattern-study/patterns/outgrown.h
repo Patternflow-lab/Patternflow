@@ -47,29 +47,33 @@ static const int16_t SHAPES[KINDS][34] = {
     {0, 19, 37, 55, 73, 90, 106, 121, 136, 149, 162, 176, 190, 207, 226, 243, 256, 263, 264, 260, 252, 242, 228, 212, 194, 174, 153, 130, 105, 80, 54, 27, 0, 448},
 };
 // base, light, dark, rim, inside
-static const uint32_t PAINTS[12][5] = {
+static const uint32_t PAINTS[16][5] = {
     {0xe81420, 0xffe4a4, 0x30085c, 0xffb010, 0xff7a10},
     {0xffa800, 0xfff0a0, 0xb00838, 0xe81c28, 0x1450e0},
     {0xf83c90, 0xfff0c8, 0x380c80, 0xffc820, 0x10b8d0},
     {0xffeec0, 0xe81c30, 0x1034a8, 0xf89810, 0xe01c30},
     {0xff5c08, 0xfff0b0, 0x5a0830, 0x10ccb8, 0x8c18d0},
     {0xe09000, 0xfff090, 0x803000, 0xfff0c0, 0xffd840},
+    {0xff8468, 0xffffd8, 0x8c0c48, 0x18c0e8, 0x2438d0},
+    {0xc80868, 0xffb8a0, 0x28063c, 0xffd030, 0x10c890},
     {0x0840d8, 0xffd840, 0x040c48, 0xe8f0ff, 0xff2c50},
     {0x009868, 0xffecb0, 0x043048, 0xffa818, 0xf83418},
     {0x7c10c0, 0xff90c8, 0x180850, 0x30e8d0, 0xffac18},
     {0x1818a0, 0x30d8f0, 0x060838, 0xff5030, 0xffc830},
     {0x00a8c8, 0xfff4c0, 0x082078, 0xff4870, 0xffb818},
     {0x80cc10, 0xfffbc8, 0x065848, 0xff3888, 0xff8010},
+    {0x70d0ff, 0x2030d0, 0x081470, 0xff4890, 0xff9020},
+    {0x00c868, 0xf8ff90, 0x003c50, 0xffe0f0, 0xc020a0},
 };
 constexpr uint32_t HOT = 0xfff0c0;
 
 struct Shell {
   int32_t a, v;               // its age, and how fast it is getting older
   int32_t rho, w, h, amp, tip;  // where its rims stand and how big it is this frame
-  int32_t kind, paint, n, ph, sp;
+  int32_t kind, size, n, ph, sp;
   int32_t reach, k0, k1;        // how far its rims swing, and the rows it is on
   bool open, on;
-  uint32_t dim, white, lip[38];
+  uint32_t pal[5], dim, white, lip[38];
   uint32_t* lut;
   uint8_t* tile;
 };
@@ -108,7 +112,7 @@ static Row ROWS_AT[H];
 static int32_t WIDEST[KINDS];
 static uint32_t rs = 1;
 static int32_t acc = 0, k1 = 0, k3 = 0, k4 = 0, want = 512, nq = 512, head = 0, wait = 60, more = 0, cold = 0;
-static int32_t last0 = 99, last1 = 99, lastF = 9, lastM = 9, bg[3] = {0, 0, 0};
+static int32_t past[4] = {99, 99, 99, 99}, lastF = 9, lastM = 9, bg[3] = {0, 0, 0};
 static bool init = false;
 
 static inline int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
@@ -293,13 +297,17 @@ static void born(int32_t i) {
   if (c.kind == lastF) c.kind = (c.kind + 1) % KINDS;
   lastF = c.kind;
   // warm and cold paint by turns, so that each stands out from what held it
-  cold ^= 6;
-  int32_t p = cold + rnd(6);
-  if (p == last0 || p == last1) p = cold + ((p - cold + 1 + rnd(3)) % 6);
-  last1 = last0;
-  last0 = p;
-  c.paint = p;
-  const uint32_t* P = PAINTS[p];
+  cold ^= 8;
+  int32_t p = cold + rnd(8);
+  while (p == past[0] || p == past[1] || p == past[2] || p == past[3]) p = cold + ((p + 1) & 7);
+  for (int32_t t = 3; t > 0; t--) past[t] = past[t - 1];
+  past[0] = p;
+  // no two are quite one paint, nor one size
+  const int32_t q = cold + rnd(8);
+  const uint32_t much = (uint32_t)rnd(90);
+  uint32_t* const P = c.pal;
+  for (int32_t t = 0; t < 5; t++) P[t] = mix(PAINTS[p][t], PAINTS[q][t], much);
+  c.size = 232 + rnd(45);
   // the paint is kept as what the lamp adds to what it looks like in the dark
   c.dim = mix(0, mix(P[0], P[2], 128), 80);
   for (int32_t t = 0; t < 256; t++) {
@@ -342,7 +350,7 @@ static void tick() {
     c.ph = (c.ph + c.sp) & 65535;
     to = c.a + ONE;
   }
-  const uint32_t* P = PAINTS[shells[(head + 1) % SL].paint];
+  const uint32_t* P = shells[(head + 1) % SL].pal;
   const uint32_t b = mix(P[2], P[4], 40);
   for (int32_t i = 0; i < 3; i++) bg[i] += ((int32_t)((b >> (i * 8)) & 255u) * 256 - bg[i]) >> 5;
 }
@@ -383,7 +391,7 @@ static void place(Shell& c) {
   const int32_t e = 13300 + k3 * 16;
   c.rho = (e * (u + (((bent - u) * iabs(k3)) >> 8))) >> 12;
   if (q > 4096) c.rho += (imin(q - 4096, 8192) * 24000) >> 12;
-  const int32_t w1 = 20 * 256 + k4 * 10;
+  const int32_t w1 = ((20 * 256 + k4 * 10) * c.size) >> 8;
   if (a < 4096) {
     const int32_t z = 4096 - imax(a, 0);
     c.w = (w1 * (4096 - ((((z * z) >> 12) * 3400) >> 12))) >> 12;
@@ -566,7 +574,7 @@ static void outside(const Shell& c, const Shell* n, int32_t h, int32_t sg, int32
 // and the inside, but for what the next one in hides
 static void inside(const Shell& c, int32_t h, int32_t sg, int32_t heat) {
   const int16_t* R = RAD + h * H + 64;
-  const uint32_t dim = c.dim, inner = over(mix(PAINTS[c.paint][4], HOT, (uint32_t)heat), dim), rim = PAINTS[c.paint][3];
+  const uint32_t dim = c.dim, inner = over(mix(c.pal[4], HOT, (uint32_t)heat), dim), rim = c.pal[3];
   const int32_t x0 = (8192 - wide(c)) >> 8, step = 127 * 65536 / c.w, least = heat >> 2;
   uint32_t depth[65];
   for (uint32_t l = 0; l <= 64; l++) depth[l] = lamp(dim, inner, l * 4);
