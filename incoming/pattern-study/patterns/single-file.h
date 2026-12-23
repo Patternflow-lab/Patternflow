@@ -206,7 +206,7 @@ static void dance() {
   A[SWAY] = (int16_t)(sway >> 1);
   sk += ((sway * 5 - sk) * 9) >> 8;
   A[SKIRT] = (int16_t)sk;
-  sp = (sp + ((sine((int32_t)(t * 61u)) * 5 + sine((int32_t)(t * 143u)) * 3) >> 9)) & 65535;
+  sp = (sp + ((sine((int32_t)(t * 61u)) * 5 + sine((int32_t)(t * 143u)) * 3) >> 9) + ((w * 90) >> 8)) & 65535;
   A[SPIN] = (int16_t)sp;
   A[PEEK] = (int16_t)ease(clip(imin(peek * 5, (LEAN - peek) * 5), 0, 256));
   if (peek > 0) peek--;
@@ -420,14 +420,14 @@ static void place(int32_t i) {
 // everything of one dancer but her arms and her head, from the neck down off the foot of the panel
 static void dress(int32_t i) {
   const uint32_t *G = gold + i * 64, *E = gown + i * GOWN;
-  const int32_t spin = D.P[SPIN] >> 3, inv = 65536 / D.sc;
+  const int32_t spin = D.P[SPIN] >> 3, inv = 65536 / D.sc, flare = 256 + ((k1 * (k1 < 0 ? 130 : 90)) >> 8);  // a skirt hangs straight on one who holds still and stands out on one who goes round
   // her skirt's pleats are the same all the way down once they are full
   uint8_t fold[257];
   const bool folded = i == 0;
   if (folded)
     for (int32_t j = 32; j < 225; j++) fold[j] = (uint8_t)imax(BODY[j] + ((SINE[(PLEAT[j] + spin) & 1023] * 13) >> 14), 0);
   for (int32_t y = clip((D.y - 900) >> 8, 0, H); y < H; y++) {
-    const int32_t v = ((y * 256 - D.y) * inv) >> 8, hw = (WIDE[clip((v + 1024) >> 5, 0, WIDES - 1)] * D.sc) >> 8;  // how far down her, 256ths of an LED, and how wide she is there
+    const int32_t v = ((y * 256 - D.y) * inv) >> 8, wide = WIDE[clip((v + 1024) >> 5, 0, WIDES - 1)], hw = ((v < WAIST ? wide : 820 + (((wide - 820) * flare) >> 8)) * D.sc) >> 8;  // how far down her, 256ths of an LED, and how wide she is there
     if (hw < 200) continue;
     const int32_t d = v < WAIST ? 0 : (v - WAIST) >> 4, cx = D.x + ((D.P[SKIRT] * d) >> 10);
     int32_t xa = clip((cx - hw + 128) >> 8, 0, W), xb = clip((cx + hw + 383) >> 8, 0, W);
@@ -483,15 +483,18 @@ static void dancer(int32_t i) {
     limb(x1, y1, c1, s1, a2, S(560), S(400), C, G, S(3300), true);
     limb(x0, y0, c0, s0, a1, S(720), S(560), C, G, 0, false);
   }
-  // face, crown, hair and neck
-  if (sc > 170) {
+  // face, crown, hair and neck; of one right behind another only the crown and the hair can be seen
+  static int32_t lx, ly;
+  const bool near = i && iabs(x - lx) + iabs(y - ly) < 300;
+  lx = x, ly = y;
+  if (!near && sc > 170) {
     limb(x - S(100), (y - S(1450)) & -256, 16384, 0, S(200), 130, 130, lips, G, 0, false);  // on a row of LEDs, or two rows are half dark
     for (int32_t a = -1; a < 2; a += 2) limb(x + a * S(580) - S(170), (y - S(2300)) & -256, 16384, 0, S(340), 130, 130, dark, G, 0, false);
   }
   limb(x, y - S(4500), 0, -16384, S(1700), S(620), S(110), G, G, 0, false);
-  limb(x, y - S(2500), 0, 16384, S(900), S(1090), S(700), K, G, 0, false);
+  if (!near) limb(x, y - S(2500), 0, 16384, S(900), S(1090), S(700), K, G, 0, false);
   limb(x, y - S(3250), 0, 16384, S(500), S(1380), S(1290), C, G, 0, false);
-  limb(x, y - S(900), 0, 16384, S(500), S(400), S(470), K, G, 0, false);
+  if (!near) limb(x, y - S(900), 0, 16384, S(500), S(400), S(470), K, G, 0, false);
   dress(i);
   if (i < n - 1) close((y - S(5000)) >> 8);
 }

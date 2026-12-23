@@ -156,7 +156,7 @@ function dance(s) {
   A[o + SWAY] = sway >> 1;
   s.sk += ((sway * 5 - s.sk) * 9) >> 8;
   A[o + SKIRT] = s.sk;
-  s.sp = (s.sp + ((sin(s.t * 61) * 5 + sin(s.t * 143) * 3) >> 9)) & 65535;
+  s.sp = (s.sp + ((sin(s.t * 61) * 5 + sin(s.t * 143) * 3) >> 9) + ((w * 90) >> 8)) & 65535;
   A[o + SPIN] = i16(s.sp);
   A[o + PEEK] = ease(clip(Math.min(s.peek * 5, (LEAN - s.peek) * 5), 0, 256));
   if (s.peek > 0) s.peek--;
@@ -204,7 +204,7 @@ function tick(s) {
   s.t = (s.t + 1) >>> 0;
 }
 function newState() {
-  return { rs: 1, t: 0, acc: 0, init: false, k1: 0, n: 6, k3: 0, k4: 0, kt: 0, kl: 0, pose: 0, pair: 0, same: 3, last: 0, now: new Int32Array(6), from: new Int32Array(6), to: new Int32Array(6), arm: new Int32Array(6), mill: 0, sk: 0, sp: 0, peek: 0, q: 160, alone: 60, end: 700, look: 0, late: 256, p0: 0, p1: 0, worn: 0, round: 0, z0: 240, z1: 240, zoom: 240, x0: 0, x1: 0, shift: 0, dye: 256, back: null, hist: new Int16Array(HL * CH), P: new Int32Array(CH), px: new Uint32Array(N), free: new Uint8Array(N), glow: new Uint32Array(256), cloth: new Uint32Array(MOST * 64), gown: new Uint32Array(MOST * GOWN), skin: new Uint32Array(MOST * 64), gold: new Uint32Array(MOST * 64), dark: new Uint32Array(64).fill(0x380c24), lips: new Uint32Array(64).fill(0xdc1e32) };
+  return { rs: 1, t: 0, acc: 0, init: false, k1: 0, n: 6, k3: 0, k4: 0, kt: 0, kl: 0, pose: 0, pair: 0, same: 3, last: 0, now: new Int32Array(6), from: new Int32Array(6), to: new Int32Array(6), arm: new Int32Array(6), mill: 0, sk: 0, sp: 0, peek: 0, q: 160, alone: 60, end: 700, look: 0, late: 256, p0: 0, p1: 0, worn: 0, round: 0, z0: 240, z1: 240, zoom: 240, x0: 0, x1: 0, shift: 0, lx: 0, ly: 0, dye: 256, back: null, hist: new Int16Array(HL * CH), P: new Int32Array(CH), px: new Uint32Array(N), free: new Uint8Array(N), glow: new Uint32Array(256), cloth: new Uint32Array(MOST * 64), gown: new Uint32Array(MOST * GOWN), skin: new Uint32Array(MOST * 64), gold: new Uint32Array(MOST * 64), dark: new Uint32Array(64).fill(0x380c24), lips: new Uint32Array(64).fill(0xdc1e32) };
 }
 export function setup() {}
 export function update(dt, input, params) {
@@ -318,9 +318,9 @@ function limb(s, x, y, c, n, len, r0, r1, L, o, band, grown) {
 }
 // everything of one dancer but her arms and her head, from the neck down off the foot of the panel
 function dress(s, i, x, y, sc) {
-  const o = i * 64, spin = s.P[SPIN] >> 3, inv = tdiv(65536, sc);
+  const o = i * 64, spin = s.P[SPIN] >> 3, inv = tdiv(65536, sc), flare = 256 + ((s.k1 * (s.k1 < 0 ? 130 : 90)) >> 8); // a skirt hangs straight on one who holds still and stands out on one who goes round
   for (let py = clip((y - 900) >> 8, 0, H); py < H; py++) {
-    const v = ((py * 256 - y) * inv) >> 8, hw = (WIDE[clip((v + 1024) >> 5, 0, WIDES - 1)] * sc) >> 8; // how far down her, 256ths of an LED, and how wide she is there
+    const v = ((py * 256 - y) * inv) >> 8, wide = WIDE[clip((v + 1024) >> 5, 0, WIDES - 1)], hw = ((v < WAIST ? wide : 820 + (((wide - 820) * flare) >> 8)) * sc) >> 8; // how far down her, 256ths of an LED, and how wide she is there
     if (hw < 200) continue;
     const d = v < WAIST ? 0 : (v - WAIST) >> 4, cx = x + ((s.P[SKIRT] * d) >> 10), xa = clip((cx - hw + 128) >> 8, 0, W), xb = clip((cx + hw + 383) >> 8, 0, W);
     const per = tdiv(4194304, hw), deep = Math.min(d, 256) * 13, belt = v >= WAIST - 380 && v < WAIST + 500, T = i * GOWN + clip((d - 100) >> 6, 0, 7) * 32;
@@ -359,15 +359,18 @@ function dancer(s, i) {
     limb(s, x1, y1, C(FORE), D(FORE), a2, S(560), S(400), s.cloth, o, S(3300), true);
     limb(s, x0, y0, C(UP), D(UP), a1, S(720), S(560), s.cloth, o, 0, false);
   }
-  // face, crown, hair and neck
-  if (sc > 170) {
+  // face, crown, hair and neck; of one right behind another only the crown and the hair can be seen
+  const near = i && iabs(x - s.lx) + iabs(y - s.ly) < 300;
+  s.lx = x;
+  s.ly = y;
+  if (!near && sc > 170) {
     limb(s, x - S(100), (y - S(1450)) & -256, 16384, 0, S(200), 130, 130, s.lips, 0, 0, false); // on a row of LEDs, or two rows are half dark
     for (let a = -1; a < 2; a += 2) limb(s, x + a * S(580) - S(170), (y - S(2300)) & -256, 16384, 0, S(340), 130, 130, s.dark, 0, 0, false);
   }
   limb(s, x, y - S(4500), 0, -16384, S(1700), S(620), S(110), s.gold, o, 0, false);
-  limb(s, x, y - S(2500), 0, 16384, S(900), S(1090), S(700), s.skin, o, 0, false);
+  if (!near) limb(s, x, y - S(2500), 0, 16384, S(900), S(1090), S(700), s.skin, o, 0, false);
   limb(s, x, y - S(3250), 0, 16384, S(500), S(1380), S(1290), s.cloth, o, 0, false);
-  limb(s, x, y - S(900), 0, 16384, S(500), S(400), S(470), s.skin, o, 0, false);
+  if (!near) limb(s, x, y - S(900), 0, 16384, S(500), S(400), S(470), s.skin, o, 0, false);
   dress(s, i, x, y, sc);
 }
 export function draw(display, params) {
