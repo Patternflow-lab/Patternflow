@@ -10,7 +10,11 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Still being cut: about 8 ms a frame at the opening.
+// Cost. Everything is integer. setup() takes 54 KB from the heap in one piece: the frame, 256 heights of sky and sea in
+// 16 steps of roughness, and the tables that stand in for roots and divisions. A tick mixes four of those heights again,
+// and a metre ridden lays a metre of rail. A frame is the sky and the sea, worked out at the corners of 4 by 4 blocks
+// and looked up between them, then the track from its far end as strokes. Far off, a stroke stands for two or four
+// metres of rail and a hoop has 8 sides where a near one has 20. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
