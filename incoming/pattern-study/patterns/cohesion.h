@@ -61,7 +61,7 @@ static int16_t SIN[1025];  // Q14, Bhaskara's rational sine
 static int16_t D2[NEAR_], D3[NEAR_], M1[NEAR_], M2[NEAR_];
 static int16_t LUMP[LUMPS];  // what a particle adds to the outline, Q10, by the square of the distance to it, to 6 cells; nothing past 576
 static int16_t HALF[48];     // how far to either side it reaches, in 256ths of a cell, by how far above or below, in 32nds
-static int32_t RS[2048];     // 2 to the 20th over a root: 1024 fine steps, then 1024 coarse
+static int32_t RS[2048];     // one over a root, Q20: 1024 fine steps, then 1024 coarse
 static int16_t UP[1025];     // how far a face turns to the front, Q12, from the square of how far it turns away
 static uint32_t RIM[513];     // the lights, ten bits a channel, by the cosine in 512ths; the other three run from under -1 to over 1
 constexpr int32_t SIDE = 540;
@@ -70,8 +70,8 @@ static int32_t x[N], y[N], vx[N], vy[N], rho[N], near_[N];
 static uint8_t who[N];
 static int32_t tx[6], ty[6];
 static Pair* pairs = nullptr;
-static int16_t *f = nullptr, *m = nullptr, *gx = nullptr, *gy = nullptr;
-static int32_t* h = nullptr;
+static int16_t *f = nullptr, *m = nullptr;
+static int32_t *h = nullptr, *g = nullptr;  // the thickness, and its two slopes in one word, across in the high half
 static int16_t lo_[Y], hi_[Y];  // where the liquid begins and ends on each row of the grid
 static uint32_t ph[8], rs = 1;
 static int32_t acc = 0, apart = 0, parts = 0, k1 = 0, k2 = 512, k3 = 0, k4 = 0, lit_ = -999;
@@ -232,7 +232,7 @@ static void step() {
 }
 
 // The outline, and how thick the liquid stands behind it: a Poisson equation, sagging nowhere, zero at the edge. It starts from
-// the thickness it had a frame ago, so a few sweeps a frame are enough.
+// the thickness it had a frame ago, and does every other cell and then the rest, so three sweeps a frame are enough.
 static void fill(int32_t sweeps) {
   const int32_t ago = (TICK - acc) * 256 / TICK;
   memset(f, 0, X * Y * sizeof(int16_t));
@@ -265,34 +265,32 @@ static void fill(int32_t sweeps) {
     }
     lo_[v] = lo, hi_[v] = hi;
   }
-  for (int32_t k = 0; k < sweeps; k++)
+  for (int32_t k = 0; k < 2 * sweeps; k++)
     for (int32_t v = 1; v < Y - 1; v++) {
       const int32_t from = imax(1, lo_[v]), to = imin(X - 2, hi_[v]);
       int32_t* p = h + v * X;
       const int16_t* e = m + v * X;
-      for (int32_t u = from; u <= to; u++) {
+      for (int32_t u = from + ((from + v + k + 1) & 1); u <= to; u += 2) {
         if (!e[u]) continue;
         const int32_t t = ((((p[u - 1] + p[u + 1] + p[u - X] + p[u + X]) >> 2) + 1024) * e[u]) >> 8;
-        p[u] = imax(0, p[u] + (((t - p[u]) * 3) >> 1));
+        p[u] = imax(0, p[u] + (((t - p[u]) * 7) >> 2));
       }
     }
 }
 
-static bool ready() { return pairs && f && m && gx && gy && h && ROSE && BLUE && SPOT; }
+static bool ready() { return pairs && f && m && g && h && ROSE && BLUE && SPOT; }
 
 void setup() {
   if (!pairs) pairs = (Pair*)PFMem::alloc(PAIRS * sizeof(Pair));
   if (!f) f = (int16_t*)PFMem::alloc(X * Y * sizeof(int16_t));
   if (!m) m = (int16_t*)PFMem::alloc(X * Y * sizeof(int16_t));
-  if (!gx) gx = (int16_t*)PFMem::alloc(X * Y * sizeof(int16_t));
-  if (!gy) gy = (int16_t*)PFMem::alloc(X * Y * sizeof(int16_t));
+  if (!g) g = (int32_t*)PFMem::alloc(X * Y * sizeof(int32_t));
   if (!h) h = (int32_t*)PFMem::alloc(X * Y * sizeof(int32_t));
   if (!ROSE) ROSE = (uint32_t*)PFMem::alloc(2 * SIDE * sizeof(uint32_t));
   if (!BLUE) BLUE = (uint32_t*)PFMem::alloc(2 * SIDE * sizeof(uint32_t));
   if (!SPOT) SPOT = (uint32_t*)PFMem::alloc(2 * SIDE * sizeof(uint32_t));
   if (!ready()) return;
-  memset(gx, 0, X * Y * sizeof(int16_t));
-  memset(gy, 0, X * Y * sizeof(int16_t));
+  memset(g, 0, X * Y * sizeof(int32_t));
   memset(h, 0, X * Y * sizeof(int32_t));
   for (int32_t i = 0; i <= 512; i++) {
     const int32_t v = i * (512 - i), q = (int32_t)(((int64_t)v * 262144) / (1310720 - 4 * v));
@@ -312,8 +310,8 @@ void setup() {
     LUMP[i] = (((q * q) >> 10) * q * 5) >> 13;
   }
   for (int32_t i = 0; i < 1024; i++) {
-    RS[i] = 1048576 / root(i * 512 + 256);
-    RS[i + 1024] = 1048576 / root(i * 16384 + 8192);
+    RS[i] = 2097152 / root(i * 512 + 256);
+    RS[i + 1024] = 2097152 / root(i * 16384 + 8192);
   }
   for (int32_t i = 0; i <= 1024; i++) UP[i] = root((1024 - i) * 16384);
   for (int32_t c = 0; c <= 512; c++) RIM[c] = lit(pw(512 - c, 2), 100, 75, 110);
@@ -329,7 +327,7 @@ void setup() {
     y[i] = (40 * 256 + rnd(12288)) * 256;
   }
   for (int32_t i = 0; i < 200; i++) step();
-  fill(80);
+  fill(40);
 }
 
 void update(float dt, const InputFrame& input) {
@@ -348,7 +346,7 @@ void update(float dt, const InputFrame& input) {
   }
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   while (acc >= TICK) acc -= TICK, step();
-  fill(6);
+  fill(3);
 }
 
 struct Aim {
@@ -369,8 +367,8 @@ void draw() {
     // one cell farther than the liquid either way, on its own row and its neighbours'
     const int32_t from = imax(1, imin(lo_[v], imin(lo_[v - 1], lo_[v + 1])) - 1), to = imin(X - 2, imax(hi_[v], imax(hi_[v - 1], hi_[v + 1])) + 1);
     const int32_t* p = h + v * X;
-    int16_t *a = gx + v * X, *b = gy + v * X;
-    for (int32_t u = from; u <= to; u++) a[u] = (p[u - 1] - p[u + 1]) >> 4, b[u] = (p[u - X] - p[u + X]) >> 4;
+    int32_t* a = g + v * X;
+    for (int32_t u = from; u <= to; u++) a[u] = ((p[u - 1] - p[u + 1]) >> 5) * 65536 + ((p[u - X] - p[u + X]) >> 5);
   }
   if (k4 != lit_) paint(lit_ = k4);
   // the two lights, as directions in Q12
@@ -380,27 +378,27 @@ void draw() {
   for (int32_t j = 1; j < H - 1; j++) {
     const int32_t v = (j - 1) >> 1, q0 = j & 1 ? 3 : 1, q1 = 4 - q0, b = v * X;
     const int32_t from = imax(0, imin(lo_[v], lo_[v + 1]) - 1), to = imin(X - 2, imax(hi_[v], hi_[v + 1]));
-    const int16_t *fa = f + b, *fb = fa + X, *xa = gx + b, *xb = xa + X, *ya = gy + b, *yb = ya + X;
-    const int32_t *ha = h + b, *hb = ha + X;
+    const int16_t *fa = f + b, *fb = fa + X;
+    const int32_t *ha = h + b, *hb = ha + X, *ga = g + b, *gb = ga + X;
     if (from > to) continue;
-    int32_t f1 = fa[from] * q0 + fb[from] * q1, x1 = xa[from] * q0 + xb[from] * q1, y1 = ya[from] * q0 + yb[from] * q1, h1 = ha[from] * q0 + hb[from] * q1;
+    int32_t f1 = fa[from] * q0 + fb[from] * q1, g1 = ga[from] * q0 + gb[from] * q1, h1 = ha[from] * q0 + hb[from] * q1;
     for (int32_t a = from; a <= to; a++) {
-      const int32_t f0 = f1, x0 = x1, y0 = y1, h0 = h1;
-      f1 = fa[a + 1] * q0 + fb[a + 1] * q1, x1 = xa[a + 1] * q0 + xb[a + 1] * q1, y1 = ya[a + 1] * q0 + yb[a + 1] * q1, h1 = ha[a + 1] * q0 + hb[a + 1] * q1;
+      const int32_t f0 = f1, g0 = g1, h0 = h1;
+      f1 = fa[a + 1] * q0 + fb[a + 1] * q1, g1 = ga[a + 1] * q0 + gb[a + 1] * q1, h1 = ha[a + 1] * q0 + hb[a + 1] * q1;
       // two LEDs lie between two cells, a quarter of the way in from either
-      const auto led = [&](int32_t i, int32_t fv, int32_t xv, int32_t yv, int32_t hv) {
+      const auto led = [&](int32_t i, int32_t fv, int32_t both, int32_t hv) {
         const int32_t e = ((fv >> 4) - 973) * 3 >> 2;
         if (e <= 0) return;
-        const int32_t gu = xv >> 4, gv = yv >> 4;
-        const int32_t l = imax(8192, gu * gu + gv * gv + (hv >> 4) * 16), r = l < 524288 ? RS[l >> 9] : RS[1024 + imin(1023, l >> 14)];
+        const int32_t down = (int16_t)both, gu = (both - down) >> 20, gv = down >> 4;
+        const int32_t l = imax(2048, gu * gu + gv * gv + (hv >> 6) * 16), r = l < 131072 ? RS[l >> 7] : RS[1024 + imin(1023, l >> 12)];
         const int32_t nx = (gu * r) >> 8, ny = (gv * r) >> 8, nz = UP[imin(1024, (nx * nx + ny * ny) >> 14)];
         const uint32_t c = rose[(nx * L.x + ny * L.y + nz * L.z) >> 15] + blue[(nx * M.x + ny * M.y + nz * M.z) >> 15] + spot[(nx * S.x + ny * S.y + nz * S.z) >> 15] + RIM[nz >> 3];
         int32_t cr = imin(255, c >> 20), cg = imin(255, (c >> 10) & 1023), cb = imin(255, c & 1023);
         if (e < 256) cr = (cr * e) >> 8, cg = (cg * e) >> 8, cb = (cb * e) >> 8;
         PFCanvas::setPixel(i, j, cr, cg, cb);
       };
-      led(2 * a + 1, f0 * 3 + f1, x0 * 3 + x1, y0 * 3 + y1, h0 * 3 + h1);
-      led(2 * a + 2, f0 + f1 * 3, x0 + x1 * 3, y0 + y1 * 3, h0 + h1 * 3);
+      led(2 * a + 1, f0 * 3 + f1, g0 * 3 + g1, h0 * 3 + h1);
+      led(2 * a + 2, f0 + f1 * 3, g0 + g1 * 3, h0 + h1 * 3);
     }
   }
   PFCanvas::present();

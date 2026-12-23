@@ -57,10 +57,10 @@ for (let i = 0; i < 576; i++) {
   const q = 1024 - Math.floor(((2 * i + 1) * 1024) / 1152);
   LUMP[i] = (((q * q) >> 10) * q * 5) >> 13;
 }
-const RS = new Int32Array(2048); // 2 to the 20th over a root: 1024 fine steps, then 1024 coarse
+const RS = new Int32Array(2048); // one over a root, Q20: 1024 fine steps, then 1024 coarse
 for (let i = 0; i < 1024; i++) {
-  RS[i] = Math.floor(1048576 / root(i * 512 + 256));
-  RS[i + 1024] = Math.floor(1048576 / root(i * 16384 + 8192));
+  RS[i] = Math.floor(2097152 / root(i * 512 + 256));
+  RS[i + 1024] = Math.floor(2097152 / root(i * 16384 + 8192));
 }
 const UP = new Int32Array(1025); // how far a face turns to the front, Q12, from the square of how far it turns away
 for (let i = 0; i <= 1024; i++) UP[i] = root((1024 - i) * 16384);
@@ -208,7 +208,7 @@ function step(s) {
 }
 
 // The outline, and how thick the liquid stands behind it: a Poisson equation, sagging nowhere, zero at the edge. It starts from
-// the thickness it had a frame ago, so a few sweeps a frame are enough.
+// the thickness it had a frame ago, and does every other cell and then the rest, so three sweeps a frame are enough.
 function fill(s, sweeps) {
   const { x, y, vx, vy, f, m, h } = s, ago = Math.floor(((TICK - s.acc) * 256) / TICK);
   f.fill(0);
@@ -227,10 +227,10 @@ function fill(s, sweeps) {
     m[c] = clip(((f[c] - 768) * 563) >> 10, 0, 256);
     if (!m[c]) h[c] = 0;
   }
-  for (let k = 0; k < sweeps; k++) for (let v = 1; v < Y - 1; v++) for (let u = 1, c = v * X + 1; u < X - 1; u++, c++) {
+  for (let k = 0; k < 2 * sweeps; k++) for (let v = 1; v < Y - 1; v++) for (let u = 1 + ((v + k) & 1), c = v * X + u; u < X - 1; u += 2, c += 2) {
     if (!m[c]) continue;
     const t = ((((h[c - 1] + h[c + 1] + h[c - X] + h[c + X]) >> 2) + 1024) * m[c]) >> 8;
-    h[c] = Math.max(0, h[c] + (((t - h[c]) * 3) >> 1));
+    h[c] = Math.max(0, h[c] + (((t - h[c]) * 7) >> 2));
   }
 }
 
@@ -244,7 +244,7 @@ export function update(dt, input, params) {
     for (let i = 0; i < 8; i++) s.ph[i] = rnd(s, 65536) * 65536;
     for (let i = 0; i < N; i++) s.x[i] = (20 * 256 + rnd(s, 6144)) * 256, s.y[i] = (40 * 256 + rnd(s, 12288)) * 256;
     for (let i = 0; i < 200; i++) step(s);
-    fill(s, 80);
+    fill(s, 40);
   }
   const kn = (v, a, b) => clip(Math.floor(v * 256), a, b);
   s.k1 = kn(kv[0], -256, 256);
@@ -257,12 +257,12 @@ export function update(dt, input, params) {
   }
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) s.acc -= TICK, step(s);
-  fill(s, 6);
+  fill(s, 3);
 }
 
 export function draw(display, params) {
   const s = params.st, { f, h, gx, gy } = s;
-  for (let v = 1; v < Y - 1; v++) for (let u = 1, c = v * X + 1; u < X - 1; u++, c++) gx[c] = (h[c - 1] - h[c + 1]) >> 4, gy[c] = (h[c - X] - h[c + X]) >> 4;
+  for (let v = 1; v < Y - 1; v++) for (let u = 1, c = v * X + 1; u < X - 1; u++, c++) gx[c] = (h[c - 1] - h[c + 1]) >> 5, gy[c] = (h[c - X] - h[c + X]) >> 5;
   if (s.k4 !== s.lit) paint(s.lit = s.k4);
   // the two lights, as directions in Q12
   const roll = 8192 + ((sin(s.ph[7] >>> 16) * 9000) >> 14), up = s.k4 < 0 ? s.k4 * 34 : s.k4 * 18;
@@ -275,8 +275,8 @@ export function draw(display, params) {
       const a = (i - 1) >> 1, p = i & 1 ? 3 : 1;
       const e = Math.min(256, ((mid(f, a, b, p, q) - 973) * 3) >> 2);
       if (e <= 0) continue;
-      const x = mid(gx, a, b, p, q), y = mid(gy, a, b, p, q), z = mid(h, a, b, p, q);
-      const l = Math.max(8192, x * x + y * y + z * 16), r = l < 524288 ? RS[l >> 9] : RS[1024 + Math.min(1023, l >> 14)];
+      const x = mid(gx, a, b, p, q), y = mid(gy, a, b, p, q), z = mid(h, a, b, p, q) >> 2;
+      const l = Math.max(2048, x * x + y * y + z * 16), r = l < 131072 ? RS[l >> 7] : RS[1024 + Math.min(1023, l >> 12)];
       const nx = (x * r) >> 8, ny = (y * r) >> 8, nz = UP[Math.min(1024, (nx * nx + ny * ny) >> 14)];
       const dot = (V) => clip((nx * V[0] + ny * V[1] + nz * V[2]) >> 15, 0, 512);
       const c = ROSE[dot(L)] + BLUE[dot(M)] + SPOT[dot(S)] + RIM[nz >> 3];
