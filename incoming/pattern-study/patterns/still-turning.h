@@ -247,8 +247,8 @@ void update(float dt, const InputFrame& input) {
 }
 
 // setFrame() has cleared the panel, so an LED with no sheet over it is left alone
-static inline void row(int32_t y, const uint32_t* L, uint32_t lit) {
-  for (int32_t x = 0; x < W; x++) {
+static inline void row(int32_t y, const uint32_t* L, uint32_t lit, int32_t xa, int32_t xb) {
+  for (int32_t x = xa; x < xb; x++) {
     const uint32_t v = L[x];
     if (!v) continue;
     const uint32_t a = ((v >> 16) * lit) >> 13, b = ((v & 65535) * lit) >> 13, c = NEARC[a > 511 ? 511 : a] + FARC[b > 511 ? 511 : b], r = c >> 20, g = (c >> 10) & 1023, u = c & 1023;
@@ -288,7 +288,7 @@ void draw() {
   }
   const int32_t len = 14600 + ((slow(1590000u, 5000) * 900) >> 14), cy = 16384 + ((slow(1021000u, 40000) * 900) >> 14), perLen = 16777216 / len;
   const int32_t w1 = turnAt(1490000u), w2 = turnAt(2017000u), w3 = turnAt(1193000u), w4 = turnAt(811000u);
-  int32_t last = 0;
+  int32_t last = 0, wasA = 0, wasB = 0;
   // every other row is worked out, and the row between lies halfway from the one before it
   for (int32_t y = 1; y < H; y += 2) {
     const int32_t v = (iabs(y * 256 + 128 - cy) * perLen) >> 16, was = last;
@@ -326,8 +326,12 @@ void draw() {
       B[i1] += (p1 << 4) - q1;
       B[i1 + 1] += q1;
     }
-    if (was) row(y - 1, A, (uint32_t)(was + last) >> 1);
-    row(y, B, (uint32_t)last);
+    // only the LEDs the sheet reaches
+    const int32_t xa = (cx - reach - 8) >> 8, xb = ((cx + reach + 8) >> 8) + 2;
+    if (was) row(y - 1, A, (uint32_t)(was + last) >> 1, wasA < xa ? wasA : xa, wasB > xb ? wasB : xb);
+    row(y, B, (uint32_t)last, xa, xb);
+    wasA = xa;
+    wasB = xb;
   }
   PFCanvas::present();
 }
