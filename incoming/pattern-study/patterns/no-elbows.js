@@ -586,7 +586,7 @@ function paint(s, o, k, id, nn, side, from, tip) {
         kind = 1;
         if (w > 64 && r > 330) {
           const m = Math.min(sp, ROWS - 2), ph = KISS[m] + (((KISS[m + 1] - KISS[m]) * (sl & 255)) >> 8), q = SUCKER[(((w - 64) * 21) >> 8) * 16 + ((ph & 255) >> 4)];
-          if (q) kind = q === 2 && r > 1100 ? 3 : 2;
+          if (q) kind = q === 2 && r > 1450 ? 3 : 2;
         }
       } else l += (grain - 128) >> 4;
     } else l += (grain - 110) >> 4;
@@ -598,7 +598,7 @@ function paint(s, o, k, id, nn, side, from, tip) {
       const q = s.lay[up];
       if (q && q !== id) shade = 170;
     }
-    l = clip(l, 0, 63);
+    l = kind && kind < 4 ? clip(20 + ((l * 5) >> 3), 0, 63) : clip(l, 0, 63);
     let c;
     if (far > bare) {
       const g = s.px[p] & 0xffffff;
