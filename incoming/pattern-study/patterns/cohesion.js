@@ -9,11 +9,11 @@
 // Round:   681
 // ===============================
 // @matrix 64x128
-// @knobs Part=-1..1, Sway=0..4, Turn=-1..1, Edge=-1..1
+// @knobs Part=-1..1, Sway=0..4, Waist=-1..1, Edge=-1..1
 //
-// Knob 1: Part. How far it comes apart. At -1 it stays one whole drop; at 0 it is drawn to a thread, breaks in two or three and closes again; at 1 it hangs as a chain of beads.
+// Knob 1: Part. How many it comes apart into. At -1 it stays one whole drop; at 0 it is drawn to a thread and breaks where it is thinnest; from there to 1 it parts into three, four, five and six beads.
 // Knob 2: Sway. How much the pull wanders from side to side. At 0 it is drawn straight; at 2 it leans and bends; at 4 it swings through an S.
-// Knob 3: Turn. Which way it is pulled. At -1 from side to side; at 0 up and down; at 1 the pull goes round and round and the drop turns with it.
+// Knob 3: Waist. Where it thins. At -1 near the top, a small drop leaving a large one below; at 0 about the middle; at 1 near the bottom.
 // Knob 4: Edge. Where the two lights stand. At -1 behind it, so only a thin edge burns round a black body; at 0 to its sides; at 1 in front, and it is lit through.
 // Buttons: K1 tap bursts it into six beads that hang apart, then drift back and close into one.
 
@@ -94,17 +94,17 @@ function rnd(s, n) {
 
 function newState() {
   const a = (n) => new Int32Array(n);
-  return { x: a(N), y: a(N), vx: a(N), vy: a(N), rho: a(N), near: a(N), who: a(N), tx: a(6), ty: a(6), pi: a(PAIRS), pj: a(PAIRS), pk: a(PAIRS), pdx: a(PAIRS), pdy: a(PAIRS), f: a(X * Y), m: a(X * Y), h: a(X * Y), gx: a(X * Y), gy: a(X * Y), ph: new Uint32Array(8), rs: 1, acc: 0, apart: 0, k1: 0, k2: 512, k3: 0, k4: 0 };
+  return { x: a(N), y: a(N), vx: a(N), vy: a(N), rho: a(N), near: a(N), who: a(N), tx: a(6), ty: a(6), pi: a(PAIRS), pj: a(PAIRS), pk: a(PAIRS), pdx: a(PAIRS), pdy: a(PAIRS), f: a(X * Y), m: a(X * Y), h: a(X * Y), gx: a(X * Y), gy: a(X * Y), ph: new Uint32Array(8), rs: 1, acc: 0, apart: 0, n: 0, k1: 0, k2: 512, k3: 0, k4: 0 };
 }
 
-// The liquid flies into six: the particles nearest each of six far apart places go together, the highest to the highest perch.
-function burst(s) {
+// The liquid is shared out into n: the particles nearest each of n far apart places go together, the highest to the highest perch.
+function part(s, n) {
   const { x, y, who, tx, ty } = s, seat = [rnd(s, N)];
   const d2 = (i, j) => {
     const dx = (x[i] - x[j]) >> 8, dy = (y[i] - y[j]) >> 8;
     return dx * dx + dy * dy;
   };
-  while (seat.length < 6) {
+  while (seat.length < n) {
     let best = 0, far = -1;
     for (let i = 0; i < N; i++) {
       let d = 0x7fffffff;
@@ -113,51 +113,55 @@ function burst(s) {
     }
     seat.push(best);
   }
-  for (let a = 1; a < 6; a++) for (let b = a; b > 0 && y[seat[b]] < y[seat[b - 1]]; b--) {
+  for (let a = 1; a < n; a++) for (let b = a; b > 0 && y[seat[b]] < y[seat[b - 1]]; b--) {
     const t = seat[b];
     seat[b] = seat[b - 1], seat[b - 1] = t;
   }
   for (let i = 0; i < N; i++) {
     let d = 0x7fffffff;
-    for (let k = 0; k < 6; k++) {
+    for (let k = 0; k < n; k++) {
       const e = d2(i, seat[k]);
       if (e < d) d = e, who[i] = k;
     }
   }
-  const side = rnd(s, 2);
-  for (let k = 0; k < 6; k++) {
-    tx[k] = (((k + side) & 1 ? 46 : 18) * 256 + rnd(s, 1537) - 768) * 256;
-    ty[k] = ((14 + 20 * k) * 256 + rnd(s, 2049) - 1024) * 256;
+  const side = rnd(s, 2), far = 8192 + n * 768, step = Math.floor((2 * far) / (n - 1));
+  for (let k = 0; k < n; k++) {
+    tx[k] = 8192 + ((k + side) & 1 ? 1 : -1) * (1280 + n * 384) + rnd(s, 1537) - 768;
+    ty[k] = 16384 - far + k * step + rnd(s, 2049) - 1024;
   }
-  s.apart = 200;
+  s.n = n;
 }
 
 function step(s) {
   const { x, y, vx, vy, rho, near, ph, who, tx, ty, pi, pj, pk, pdx, pdy } = s;
-  ph[0] += 2900000, ph[1] += 1640000, ph[2] += 2300000, ph[3] += 1130000, ph[4] += 830000, ph[5] += 1471000;
+  ph[0] += 2300000, ph[1] += 1290000, ph[2] += 1800000, ph[3] += 910000, ph[4] += 670000, ph[5] += 1190000, ph[6] += 1010000, ph[7] += 353000;
   const at = (k) => sin(ph[k] >>> 16);
   // out when it is over nothing, in when under
-  const pull = at(0) + ((at(1) * 9011) >> 14) + s.k1 * 64, sway = s.k2;
-  const gain = pull > 0 ? (Math.min(16384, (pull * 23) >> 4) * 489) >> 14 : (Math.max(pull, -24576) * 932) >> 14;
-  const turn = s.k3 < 0 ? -s.k3 * 64 : 0;
-  if (s.k3 > 24) ph[6] += (s.k3 - 24) * 22000;
-  const angle = turn + (ph[6] >>> 16) + ((at(4) * sway * 5) >> 14);
+  const pull = at(0) + ((at(1) * 9011) >> 14) + (s.k1 < 0 ? s.k1 * 72 : 0), sway = s.k2;
+  const gain = pull > 0 ? (Math.min(16384, (pull * 23) >> 4) * 470) >> 14 : (Math.max(pull, -24576) * 800) >> 14;
+  // K1 past the middle: each time it is pulled out it is shared into more than two
+  const more = s.k1 > 24 ? 3 + ((s.k1 - 25) >> 6) : 0;
+  if (!s.apart) {
+    if (!more || pull < 0) s.n = 0;
+    else if (s.n !== more) part(s, more);
+  }
+  const held = s.apart ? Math.min(256, s.apart * 4) : s.n ? Math.min(256, pull >> 4) : 0;
+  const angle = (at(4) * sway * 5) >> 14, waist = s.k3 * 26 + ((at(6) * 2300) >> 14); // the place it thins at, in 256ths of an LED up or down the pull
   const ax = sin(angle), ay = sin(angle + 16384);
-  const span = 11776 - ((Math.abs(ax) * 6144) >> 14); // how far out it may be pulled, less when it lies across
+  const span = 11776; // how far out it may be pulled
   const cx = 8192 + ((at(3) * sway) >> 15), cy = 16384 + ((at(5) * 1200) >> 14), bend = sway * 3, wave = ph[2] >>> 16;
-  const held = Math.min(256, s.apart * 4);
   for (let i = 0; i < N; i++) {
     const rx = (x[i] >> 8) - cx, ry = (y[i] >> 8) - cy;
     const u = (rx * ax + ry * ay) >> 14, v = (rx * ay - ry * ax) >> 14, off = u < 0 ? -u : u;
     let du, dv;
-    if (gain > 0) du = (((u * gain) >> 8) * clip((span - off) >> 4, -256, 256)) >> 14;
+    if (gain > 0) du = ((((u - waist + clip(u - waist, -3072, 3072)) * gain) >> 8) * clip((span - off) >> 4, 0, 256)) >> 14;
     else du = (u * gain) >> 14;
     if (off > span) du -= ((u < 0 ? off - span : span - off) * -3500) >> 14;
     const lean = (((bend * sin(((u * 91) >> 6) + wave)) >> 14) * Math.min(256, 76 + (off >> 5))) >> 8;
     dv = ((lean - v) * 1049) >> 14;
     let fx = (du * ax + dv * ay) >> 14, fy = (du * ay - dv * ax) >> 14;
     if (held) {
-      const k = who[i], hx = ((tx[k] - x[i]) >> 8) * 5 >> 3, hy = ((ty[k] - y[i]) >> 8) * 5 >> 3;
+      const k = who[i], hx = ((tx[k] + ((sin(wave + k * 17000) * 500) >> 14) - (x[i] >> 8)) * 80 - vx[i] * 16) >> 8, hy = ((ty[k] - (y[i] >> 8)) * 80 - vy[i] * 16) >> 8;
       fx += ((hx - fx) * held) >> 8, fy += ((hy - fy) * held) >> 8;
     }
     vx[i] += fx - ((vx[i] * 230) >> 14), vy[i] += fy - ((vy[i] * 230) >> 14);
@@ -180,7 +184,7 @@ function step(s) {
       pi[n] = i, pj[n] = j, pk[n] = k, pdx[n] = dx, pdy[n++] = dy;
     }
   }
-  for (let i = 0; i < N; i++) rho[i] = ((rho[i] - 11059) * 98) >> 10, near[i] = (near[i] * 118) >> 10;
+  for (let i = 0; i < N; i++) rho[i] = ((rho[i] - 11059) * 144) >> 10, near[i] = (near[i] * 172) >> 10;
   // too crowded pushes them apart, too few draws them together, and the near pressure keeps them from closing
   for (let p = 0; p < n; p++) {
     const i = pi[p], j = pj[p], k = pk[p], d = (rho[i] + rho[j]) * M1[k] + (near[i] + near[j]) * M2[k];
@@ -229,12 +233,15 @@ export function update(dt, input, params) {
   s.k4 = kn(kv[3], -256, 256);
   if (first) {
     s.rs = rnd32() || 1;
-    for (let i = 0; i < 6; i++) s.ph[i] = rnd(s, 65536) * 65536;
+    for (let i = 0; i < 8; i++) s.ph[i] = rnd(s, 65536) * 65536;
     for (let i = 0; i < N; i++) s.x[i] = (20 * 256 + rnd(s, 6144)) * 256, s.y[i] = (40 * 256 + rnd(s, 12288)) * 256;
     for (let i = 0; i < 400; i++) step(s);
     fill(s, 80);
   }
-  if (input && input.btnPressed && input.btnPressed[0]) burst(s);
+  if (input && input.btnPressed && input.btnPressed[0]) {
+    part(s, 6);
+    s.apart = 270;
+  }
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) s.acc -= TICK, step(s);
   fill(s, 6);
@@ -244,7 +251,9 @@ export function draw(display, params) {
   const s = params.st, { f, h, gx, gy } = s;
   for (let v = 1; v < Y - 1; v++) for (let u = 1, c = v * X + 1; u < X - 1; u++, c++) gx[c] = (h[c - 1] - h[c + 1]) >> 4, gy[c] = (h[c - X] - h[c + X]) >> 4;
   // the two lights, as directions in Q12
-  const L = [-2540, -2540, 1966], M = [2950, 2376, 1556], S = [-1843, -1638, 3277];
+  const roll = 8192 + ((sin(s.ph[7] >>> 16) * 9000) >> 14), up = s.k4 < 0 ? s.k4 * 34 : s.k4 * 18;
+  const aim = (a, e) => [(sin(a) * sin(e + 16384)) >> 16, (sin(a + 16384) * sin(e + 16384)) >> 16, sin(e) >> 2];
+  const L = aim(roll + 32768, 5200 + up), M = aim(roll + 1400, 4000 + up), S = aim(roll + 31600, 9600);
   const mid = (F, a, b, p, q) => ((F[b + a] * p + F[b + a + 1] * (4 - p)) * q + (F[b + X + a] * p + F[b + X + a + 1] * (4 - p)) * (4 - q)) >> 4;
   for (let j = 1; j < H - 1; j++) {
     const v = (j - 1) >> 1, q = j & 1 ? 3 : 1, b = v * X;
