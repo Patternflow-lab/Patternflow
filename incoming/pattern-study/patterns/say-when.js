@@ -215,13 +215,13 @@ function setGlass(s, g) {
   g.drink = DRINKS[rnd(s, DRINKS.length)];
   g.body = 0;
   for (let i = 0; i < 3; i++) { // it takes some colour out of what comes through, and has a little light of its own
-    const c = (g.drink >> (16 - i * 8)) & 255, own = (Math.max(c - 150, 0) * 110) >> 8;
+    const c = (g.drink >> (16 - i * 8)) & 255, own = (Math.max(c - 150, 0) * 98) >> 8;
     g.tint[i] = ((256 - (((255 - c) * 90) >> 8)) * (256 - own)) >> 8;
     g.body = (g.body << 8) | own;
   }
   g.fizz = !rnd(s, 3);
   g.straw = !rnd(s, 4) ? 1 - 2 * rnd(s, 2) : 0;
-  g.want = 2900 + rnd(s, 1000);
+  g.want = 3100 + rnd(s, 800);
   g.lev = g.tilt = g.tv = g.rip = 0;
   g.r = (WIDE[s.n] * g.own) >> 8;
 }
@@ -382,7 +382,7 @@ export function update(dt, input, params) {
       g.straw = 0; // the first ones are for seeing through
     }
     s.pg = s.n - 1;
-    s.G[s.pg].lev = (s.G[s.pg].lev * 5) >> 3;
+    s.G[s.pg].lev = (s.G[s.pg].lev * 11) >> 4;
     s.phase = goal(s, s.G[s.pg]) > 40 ? 1 : 3;
     s.hold = 160;
     s.y1 = 100 * 256;
@@ -500,13 +500,26 @@ function look(s, g, cx, R, far, xa, xb) {
     D[x] = mix(g.body, DARK, k);
   }
 }
+// the counter: what stands on it upside down, and the light that comes through each drink
+function counter(s, y) {
+  const { line, keep } = s, dn = y - FLOOR, p = ((FLOOR - 1 - dn) % 12) * W;
+  for (let x = 0; x < W; x++) line[x] = mix(COUNTER, keep[p + x], 110 - dn * 8);
+  for (const g of s.G) {
+    if (!g.on || g.lev <= 0) continue;
+    const cx = g.x >> 4, R = g.r + dn * 60, most = (g.lev * (236 - dn * 14)) >> 12, inv = tdiv(65536, R);
+    for (let x = Math.max((cx - R) >> 8, 0); x <= Math.min((cx + R) >> 8, W - 1); x++) {
+      const e = (Math.max(R - iabs(x * 256 + 128 - cx), 0) * inv) >> 8;
+      line[x] = mix(line[x], g.drink, (((e * e) >> 8) * most) >> 8);
+    }
+  }
+}
 export function draw(display, params) {
   const s = params.st, { line, keep } = s, far = distance(s);
   const pg = s.pg < 0 ? null : s.G[s.pg], pour = pg && (s.phase === 1 || s.phase === 2);
-  for (let y = 0; y < FLOOR + 3; y++) {
+  for (let y = 0; y < H; y++) {
     const Y = y * 256 + 128;
     if (y < FLOOR) wall(s, y);
-    else for (let x = 0; x < W; x++) line[x] = mix(COUNTER, keep[((FLOOR - 1 - (y - FLOOR)) % 12) * W + x], 110 - (y - FLOOR) * 8);
+    else counter(s, y);
     if (pour && Y > s.y0 && Y < s.y1) { // what is poured
       const w = Math.max((pg.r * 44) >> 8, 330) - ((y * pg.r) >> 12), cx = (pg.x >> 4) + (SIN[(y * 14 - s.t * 40) & 1023] >> 8);
       for (let x = Math.max((cx - w) >> 8, 0); x <= Math.min((cx + w) >> 8, W - 1); x++) {
@@ -530,9 +543,4 @@ export function draw(display, params) {
     if (y >= FLOOR - 12 && y < FLOOR) keep.set(line, (y % 12) * W);
     for (let x = 0; x < W; x++) display.setPixel(x, y, line[x] >> 16, (line[x] >> 8) & 255, line[x] & 255);
   }
-  for (let y = FLOOR + 3; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      const c = mix(COUNTER, keep[((FLOOR - 1 - (y - FLOOR)) % 12) * W + x], 110 - (y - FLOOR) * 8);
-      display.setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
-    }
 }

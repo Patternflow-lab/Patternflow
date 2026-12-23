@@ -231,13 +231,13 @@ static void setGlass(Glass& g) {
   g.drink = DRINKS[rnd(DRINKS_N)];
   g.body = 0;
   for (int32_t i = 0; i < 3; i++) {  // it takes some colour out of what comes through, and has a little light of its own
-    const uint32_t c = (g.drink >> (16 - i * 8)) & 255, own = c > 150 ? ((c - 150) * 110) >> 8 : 0;
+    const uint32_t c = (g.drink >> (16 - i * 8)) & 255, own = c > 150 ? ((c - 150) * 98) >> 8 : 0;
     g.tint[i] = ((256 - (((255 - c) * 90) >> 8)) * (256 - own)) >> 8;
     g.body = (g.body << 8) | own;
   }
   g.fizz = !rnd(3);
   g.straw = !rnd(4) ? 1 - 2 * rnd(2) : 0;
-  g.want = 2900 + rnd(1000);
+  g.want = 3100 + rnd(800);
   g.lev = g.tilt = g.tv = g.rip = 0;
   g.r = (WIDE[n] * g.own) >> 8;
 }
@@ -469,7 +469,7 @@ void update(float dt, const InputFrame& input) {
       g.straw = 0;  // the first ones are for seeing through
     }
     pg = n - 1;
-    G[pg].lev = (G[pg].lev * 5) >> 3;
+    G[pg].lev = (G[pg].lev * 11) >> 4;
     phase = goal(G[pg]) > 40 ? 1 : 3;
     hold = 160;
     y1 = 100 * 256;
@@ -679,6 +679,21 @@ static void glass(const Glass& g, int32_t y, int32_t far) {
   }
 }
 
+// the counter: what stands on it upside down, and the light that comes through each drink
+static void counter(int32_t y) {
+  const int32_t dn = y - FLOOR_;
+  const uint32_t* p = keep + ((FLOOR_ - 1 - dn) % 12) * W;
+  for (int32_t x = 0; x < W; x++) line[x] = mix(COUNTER, p[x], 110 - dn * 8);
+  for (const Glass& g : G) {
+    if (!g.on || g.lev <= 0) continue;
+    const int32_t cx = g.x >> 4, R = g.r + dn * 60, most = (g.lev * (236 - dn * 14)) >> 12, inv = 65536 / R;
+    for (int32_t x = imax((cx - R) >> 8, 0), to = imin((cx + R) >> 8, W - 1); x <= to; x++) {
+      const int32_t e = (imax(R - iabs(x * 256 + 128 - cx), 0) * inv) >> 8;
+      line[x] = mix(line[x], g.drink, (((e * e) >> 8) * most) >> 8);
+    }
+  }
+}
+
 void draw() {
   if (!sums || !init) return;
   PFCanvas::setFrame(FRAME_W, FRAME_H);
@@ -715,8 +730,7 @@ void draw() {
         x = to;
       }
     }
-    else
-      for (int32_t x = 0; x < W; x++) line[x] = mix(COUNTER, keep[((FLOOR_ - 1 - (y - FLOOR_)) % 12) * W + x], 110 - (y - FLOOR_) * 8);
+    else counter(y);
     if (y < FLOOR_ + 3) {
       if (pour && Y > y0 && Y < y1) {  // what is poured
         const int32_t w = imax((pour->r * 44) >> 8, 330) - ((y * pour->r) >> 12), cx = (pour->x >> 4) + (SINE[(y * 14 - t * 40) & 1023] >> 8);
