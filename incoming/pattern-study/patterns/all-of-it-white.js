@@ -19,6 +19,7 @@
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
 const HW = 13 * 256; // half the comb, 256ths of an LED
+const TURN = 386, REACH = 13; // as tight as the hand turns, 65536ths of a turn to the half LED, and how far off that puts the middle of the turn, LEDs
 const LAMPS = 4;
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
@@ -75,47 +76,42 @@ function cutComb(s) {
 }
 // which way the hand is turning, 65536ths of a turn to the half LED
 function bend(s, i) {
-  const m = 348; // as tight as the comb will go: 15 LEDs to its middle
-  const wave = (m * sin(i * s.wl + s.ph)) >> 14, a = iabs(s.k1);
-  return s.k1 < 0 ? (wave * (256 - a)) >> 8 : (wave * (256 - a) + s.dir * m * a) >> 8;
+  const wave = (TURN * sin(i * s.wl + s.ph)) >> 14, a = iabs(s.k1);
+  return s.k1 < 0 ? (wave * (256 - a)) >> 8 : (wave * (256 - a) + s.dir * TURN * a) >> 8;
 }
+const out = (s) => s.X < -(16 << 12) || s.X > (80 << 12) || s.Y < -(16 << 12) || s.Y > (144 << 12);
 function newStroke(s) {
   // it goes where the cream has stood longest
   let best = 0, old = 1 << 30;
-  const o = rnd(s, 32);
+  const o = rnd(s, 32), round = Math.max(s.k1, 0);
   for (let k = 0; k < 32; k++) {
     const c = (k + o) & 31;
     if (s.age[c] < old) (old = s.age[c]), (best = c);
   }
   s.n++;
   s.dir = rnd(s, 2) ? 1 : -1;
-  s.wl = 65536 / 256 + rnd(s, 200) | 0;
+  s.wl = 256 + rnd(s, 200);
   s.ph = rnd(s, 65536);
-  let X = ((best & 3) * 16 + 4 + rnd(s, 8)) << 12, Y = ((best >> 2) * 16 + 4 + rnd(s, 8)) << 12, a = (s.a + 12000 + rnd(s, 20000)) & 65535;
-  s.a = a;
-  if (s.k1 > 128) {
-    // a turn goes round that spot
-    X = (X + 15 * sin(a) * s.dir * -0) | 0;
+  s.h = (s.h + 12000 + rnd(s, 20000)) & 65535;
+  let x = (best & 3) * 16 + 4 + rnd(s, 8), y = (best >> 2) * 16 + 4 + rnd(s, 8);
+  x += ((clip(x, 20, 44) - x) * round) >> 8;
+  s.X = (x << 12) + ((sin(s.h) * s.dir * REACH * round) >> 10);
+  s.Y = (y << 12) - ((cos(s.h) * s.dir * REACH * round) >> 10);
+  // and it starts far enough back to be at full stretch there
+  s.i = 0;
+  while (s.i > round - 260 && !out(s)) {
+    s.X -= cos(s.h) >> 3;
+    s.Y -= sin(s.h) >> 3;
+    s.h = (s.h - bend(s, --s.i)) & 65535;
   }
-  let i = 0;
-  const far = s.k1 > 128 ? 40 : 260;
-  while (i > -far && X > -(16 << 12) && X < (80 << 12) && Y > -(16 << 12) && Y < (144 << 12)) {
-    X -= cos(a) >> 3;
-    Y -= sin(a) >> 3;
-    a -= bend(s, --i);
-  }
-  s.X = X;
-  s.Y = Y;
-  s.h = a;
-  s.i = i;
   s.go = 0;
-  s.end = s.k1 > 128 ? i + 220 + rnd(s, 60) : i + 300 + rnd(s, 200);
+  s.end = s.i + 230 + rnd(s, 120) + ((rnd(s, 160) * (256 - round)) >> 8);
   cutComb(s);
 }
 function stamp(s) {
   const c = cos(s.h), n = sin(s.h), X = s.X >> 4, Y = s.Y >> 4, Z = s.Z, C = s.comb;
   const rx = ((iabs(n) * (HW + 1024)) >> 14) + ((iabs(c) * 1500) >> 14) + 256, ry = ((iabs(c) * (HW + 1024)) >> 14) + ((iabs(n) * 1500) >> 14) + 256;
-  const bow = Math.min(s.go * 24, 3000);
+  const bow = Math.min(s.go * 24, 2600, (s.end - s.i) * 60 + 500);
   const y0 = clip((Y - ry) >> 8, 0, H), y1 = clip((Y + ry) >> 8, 0, H), x0 = clip((X - rx) >> 8, 0, W), x1 = clip((X + rx) >> 8, 0, W);
   for (let y = y0; y < y1; y++)
     for (let x = x0, p = y * W + x0; x < x1; x++, p++) {
@@ -142,15 +138,46 @@ function stroke(s) {
   s.h = (s.h + bend(s, s.i++)) & 65535;
   s.X += cos(s.h) >> 3;
   s.Y += sin(s.h) >> 3;
-  if (s.i >= s.end || (s.i > 0 && (s.X < -(16 << 12) || s.X > (80 << 12) || s.Y < -(16 << 12) || s.Y > (144 << 12)))) {
-    s.wait = 16 + rnd(s, 40);
-    newStroke(s);
-    return true;
+  if (s.i < s.end && (s.i <= 0 || !out(s))) return false;
+  // off the cream, and over to where the next one starts
+  s.fx = s.X;
+  s.fy = s.Y;
+  s.fh = s.h;
+  newStroke(s);
+  s.wait = s.fly = 14 + rnd(s, 20) + (Math.max(iabs(s.X - s.fx), iabs(s.Y - s.fy)) >> 14);
+  s.th = ((s.h - s.fh + 16384) & 32767) - 16384; // a comb is the same comb the other way round
+  return true;
+}
+// where the comb is: its middle in 256ths of an LED, which way it faces, and how far off the cream
+function pose(s, P) {
+  if (!s.wait) {
+    P.x = s.X >> 4;
+    P.y = s.Y >> 4;
+    P.a = s.h;
+    P.up = 0;
+    return;
   }
-  return false;
+  const t = 256 - tdiv(s.wait * 256, s.fly), k = (t * t * (768 - 2 * t)) >> 16;
+  P.x = (s.fx >> 4) + ((((s.X - s.fx) >> 6) * k) >> 6);
+  P.y = (s.fy >> 4) + ((((s.Y - s.fy) >> 6) * k) >> 6);
+  P.a = s.h - s.th + ((s.th * k) >> 8);
+  P.up = (t * (256 - t) * 7) >> 8;
+}
+// the lamps: a while of colour, then the plain light, then the next colours one lamp at a time
+const ramp = (t, a, n) => clip(tdiv((t - a) * 256, n), 0, 256);
+function lamps(s) {
+  s.q++;
+  if (s.q === 130) {
+    for (let k = 0; k < 2; k++) s.gel[k] = (s.gel[k] + 1 + rnd(s, 2)) % GELS.length;
+    if (s.gel[0] === s.gel[1]) s.gel[1] = (s.gel[1] + 1) % GELS.length;
+  }
+  if (s.q > s.act) {
+    s.q = 0;
+    s.act = 2700 + rnd(s, 1800);
+  }
 }
 function sink(s, first, step) {
-  const b = s.k3 >= 0 ? 420 - ((s.k3 * 420) >> 8) : 420 + ((s.k3 * s.k3 * 5000) >> 16), a = b >> 1;
+  const b = s.k3 >= 0 ? 620 - ((s.k3 * 620) >> 8) : 620 + ((s.k3 * s.k3 * 5000) >> 16), a = b;
   const Z = s.Z;
   for (let y = first; y < H; y += step)
     for (let x = 0, p = y * W; x < W; x++, p++) {
@@ -160,15 +187,22 @@ function sink(s, first, step) {
 }
 function tick(s) {
   s.t = (s.t + 1) >>> 0;
+  lamps(s);
   if (s.wait > 0) s.wait--;
   else {
-    let k = 3;
-    while (k-- && !stroke(s));
+    s.v += Math.min(s.go * 5 + 260, 860, (s.end - s.i) * 7 + 300);
+    while (s.v >= 256) {
+      s.v -= 256;
+      if (stroke(s)) {
+        s.v = 0;
+        break;
+      }
+    }
   }
   if (s.k3 < 256) sink(s, s.t & 15, 16);
 }
 function newState() {
-  return { rs: 1, t: 0, acc: 0, init: false, k1: 0, k2: 2, k3: 0, k4: 0, n: 0, a: 0, dir: 1, wl: 0, ph: 0, X: 0, Y: 0, h: 0, i: 0, go: 0, end: 0, wait: 0, Z: new Int16Array(N), age: new Int32Array(32), comb: new Int32Array(105), lut: new Uint32Array(4096) };
+  return { rs: 1, t: 0, acc: 0, init: false, k1: 0, k2: 2, k3: 0, k4: 0, n: 0, dir: 1, wl: 0, ph: 0, X: 0, Y: 0, h: 0, i: 0, go: 0, end: 0, v: 0, wait: 0, fly: 1, fx: 0, fy: 0, fh: 0, th: 0, q: 0, act: 0, gel: [0, 1], Z: new Int16Array(N), age: new Int32Array(32), comb: new Int32Array(105), lut: new Uint32Array(4096) };
 }
 export function setup() {}
 export function update(dt, input, params) {
@@ -182,14 +216,18 @@ export function update(dt, input, params) {
   if (!s.init) {
     s.init = true;
     s.rs = rnd32() || 1;
-    s.a = rnd(s, 65536);
+    s.h = rnd(s, 65536);
     newStroke(s);
     for (let k = 0; k < 16; k++) {
       while (!stroke(s));
       for (let j = 0; j < 9 && s.k3 < 256; j++) sink(s, 0, 1);
     }
     s.wait = 0;
-    while (s.go < 90) stroke(s);
+    while (s.go < 60) stroke(s);
+    s.q = 500;
+    s.act = 2100 + rnd(s, 900);
+    s.gel[0] = rnd(s, GELS.length);
+    s.gel[1] = (s.gel[0] + 1 + rnd(s, GELS.length - 1)) % GELS.length;
   }
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) {
@@ -197,16 +235,21 @@ export function update(dt, input, params) {
     tick(s);
   }
 }
+const M = new Uint8Array(N); // how much of each lamp the comb keeps off an LED, two bits a lamp
+const P = { x: 0, y: 0, a: 0, up: 0 };
 export function draw(display, params) {
   const s = params.st, Z = s.Z, T = s.lut;
   const el = s.k4 > 0 ? 3600 - ((s.k4 * 2400) >> 8) : 3600, lz = sin(el) >> 4, ch = cos(el), spread = s.k4 < 0 ? 256 + s.k4 : 256;
   const kh = tdiv(262144, isqrt((2048 + 2 * lz) * 1024)); // 1 / |lamp + eye|, Q8
+  const wa = 165 + ((110 * sin(s.t * 23 + 9000)) >> 14), house = s.q < 260 ? Math.min(ramp(s.q, 30, 40), 256 - ramp(s.q, 200, 60)) : 0;
+  const col = [], gx = [], gy = [], sx = [], sy = [];
   T.fill(0);
-  const col = [], gx = [], gy = [];
-  const wa = 170 + ((110 * sin(s.t * 23 + 9000)) >> 14), wb = 330 - wa;
+  M.fill(0);
+  pose(s, P);
   for (let l = 0; l < LAMPS; l++) {
-    const g = GELS[(l & 1) ? 1 : 4], o = l & 2 ? 3 : 0, w = l & 1 ? wb : wa;
-    col.push([(g[o] * w) >> 7, (g[o + 1] * w) >> 7, (g[o + 2] * w) >> 7]);
+    const g = GELS[s.gel[l & 1]], o = l & 2 ? 3 : 0, up = 200 + [0, 120, 60, 180][l];
+    const own = l & 1 ? 330 - wa : wa, w = ((240 + (((own - 240) * ramp(s.q, 440, 240)) >> 8)) * (s.q < 130 ? 256 - ramp(s.q, l * 14, 40) : ramp(s.q, up, 60))) >> 8, c = l ? 0 : 440 * house;
+    for (let k = 0; k < 3; k++) col.push((g[o + k] * w * 2 + c) >> 8);
     const az = s.t * 14 + (((l - 1) * 16384 * spread) >> 8), lx = (cos(az) * ch) >> 18, ly = (sin(az) * ch) >> 18;
     gx.push(lx >> 1);
     gy.push(ly >> 1);
@@ -218,18 +261,64 @@ export function draw(display, params) {
         T[q] |= Math.min(((d * 210) >> 8) + (SPEC[h] >> 1), 255) << (l * 8);
       }
     }
+    shade(l, tdiv(-lx * 256, Math.max(lz, 200)), tdiv(-ly * 256, Math.max(lz, 200)));
   }
-  for (let y = 0, p = 0; y < H; y++)
-    for (let x = 0; x < W; x++, p++) {
-      const i = clip(((Z[x < W - 1 ? p + 1 : p] - Z[x ? p - 1 : p]) >> 7) + 32, 0, 63), j = clip(((Z[y < H - 1 ? p + W : p] - Z[y ? p - W : p]) >> 7) + 32, 0, 63);
-      const v = T[j * 64 + i], k = clip(200 + (Z[p] >> 4), 60, 300);
-      let r = 1500, g = 1500, b = 2500;
-      for (let l = 0; l < LAMPS; l++) {
-        const e = (((v >>> (l * 8)) & 255) * (32768 + (x - 32) * gx[l] + (y - 64) * gy[l])) >> 15;
-        r += col[l][0] * e;
-        g += col[l][1] * e;
-        b += col[l][2] * e;
-      }
-      display.setPixel(x, y, TONE[Math.min((r * k) >> 16, 1023)], TONE[Math.min((g * k) >> 16, 1023)], TONE[Math.min((b * k) >> 16, 1023)]);
+  const put = (x, y, v) => display.setPixel(x, y, v >> 16, (v >> 8) & 255, v & 255);
+  const cream = (x, y, p) => {
+    const i = clip(((Z[x < W - 1 ? p + 1 : p] - Z[x ? p - 1 : p]) >> 7) + 32, 0, 63), j = clip(((Z[y < H - 1 ? p + W : p] - Z[y ? p - W : p]) >> 7) + 32, 0, 63);
+    return lit(x, y, T[j * 64 + i], M[p], clip(160 + (Z[p] >> 4), 50, 256), col, gx, gy);
+  };
+  for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p++) put(x, y, cream(x, y, p));
+  // the comb leans the way it goes, and is as white as the cream
+  const c = cos(P.a), n = sin(P.a), X = P.x + ((c * 640) >> 14), Y = P.y + ((n * 640) >> 14);
+  const rx = ((iabs(n) * HW + iabs(c) * 900) >> 14) + 256, ry = ((iabs(c) * HW + iabs(n) * 900) >> 14) + 256;
+  const face = T[(32 + ((n * 9) >> 14)) * 64 + 32 + ((c * 9) >> 14)], back = T[(32 - ((n * 24) >> 14)) * 64 + 32 - ((c * 24) >> 14)];
+  for (let y = clip((Y - ry) >> 8, 0, H); y < clip(((Y + ry) >> 8) + 1, 0, H); y++)
+    for (let x = clip((X - rx) >> 8, 0, W); x < clip(((X + rx) >> 8) + 1, 0, W); x++) {
+      const ax = x * 256 - X, ay = y * 256 - Y, u = iabs((ay * c - ax * n) >> 14), t = (ax * c + ay * n) >> 14, e = Math.min(HW + 256 - u, 900 - iabs(t), 256);
+      if (e <= 0) continue;
+      const v = t > 520 ? lit(x, y, back, 0, 250, col, gx, gy) : lit(x, y, face, 0, 236 + (t >> 4), col, gx, gy);
+      put(x, y, e < 256 ? mix(cream(x, y, y * W + x), v, e) : v);
+    }
+}
+function mix(a, b, k) {
+  const z = 256 - k;
+  return ((((a & 0xff00ff) * z + (b & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((a & 0xff00) * z + (b & 0xff00) * k) >>> 8) & 0xff00);
+}
+function lit(x, y, v, m, k, col, gx, gy) {
+  let r = 1500, g = 1500, b = 2500;
+  for (let l = 0; l < LAMPS; l++) {
+    const e = (((v >>> (l * 8)) & 255) * (32768 + (x - 32) * gx[l] + (y - 64) * gy[l]) * (4 - ((m >> (l * 2)) & 3))) >> 17;
+    r += col[l * 3] * e;
+    g += col[l * 3 + 1] * e;
+    b += col[l * 3 + 2] * e;
+  }
+  r = (r * k) >> 16;
+  g = (g * k) >> 16;
+  b = (b * k) >> 16;
+  const o = Math.max(r, g, b) - 230; // more than a colour can be goes to white
+  if (o > 0) {
+    r += (o * 7) >> 4;
+    g += (o * 7) >> 4;
+    b += (o * 7) >> 4;
+  }
+  return (TONE[Math.min(r, 1023)] << 16) | (TONE[Math.min(g, 1023)] << 8) | TONE[Math.min(b, 1023)];
+}
+// what the comb keeps off the cream of one lamp: a slanted patch from its teeth to its back
+const TALL = 5;
+function shade(l, dx, dy) {
+  const c = cos(P.a), n = sin(P.a), of = ((dx * c + dy * n) >> 14) * TALL, ou = ((dy * c - dx * n) >> 14) * TALL;
+  if (iabs(of) < 256) return;
+  // where the patch starts, if the comb is in the air
+  const X = P.x + ((dx * P.up) >> 8), Y = P.y + ((dy * P.up) >> 8), rec = tdiv(65536, of), fx = dx * TALL, fy = dy * TALL;
+  const rx = (iabs(n) * HW) >> 14, ry = (iabs(c) * HW) >> 14;
+  const x0 = clip((X + Math.min(fx, 0) - rx) >> 8, 0, W), x1 = clip(((X + Math.max(fx, 0) + rx) >> 8) + 2, 0, W), y0 = clip((Y + Math.min(fy, 0) - ry) >> 8, 0, H), y1 = clip(((Y + Math.max(fy, 0) + ry) >> 8) + 2, 0, H);
+  for (let y = y0; y < y1; y++)
+    for (let x = x0, p = y * W + x0; x < x1; x++, p++) {
+      const ax = x * 256 - X, ay = y * 256 - Y, t = (((ax * c + ay * n) >> 14) * rec) >> 8; // 256 at the far edge
+      if (t < 0 || t > 280) continue;
+      const u = HW - iabs(((ay * c - ax * n) >> 14) - ((t * ou) >> 8));
+      if (u <= 0) continue;
+      M[p] |= Math.min(Math.min(u >> 7, (t >> 4) + 1, (280 - t) >> 4), 3) << (l * 2);
     }
 }
