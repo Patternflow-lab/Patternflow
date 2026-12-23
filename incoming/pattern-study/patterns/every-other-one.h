@@ -540,9 +540,9 @@ void draw() {
     v += climb > 0 ? (climb * (127 - y)) >> 7 : (-climb * y) >> 7;
     v = (v + px * 256) % (px * 256);
     const int32_t k = v >> 8, e = EASE[v & 255], u = k * 512 + e;
+    const int32_t m = e == 0 ? 3 : 7, fx = dealt ? ((e + 16) >> 5) * 2 : (e + 8) >> 4, z = k * 32 + (e == 0 ? 31 : fx);
     if (u != last) {
       last = u;
-      const int32_t m = e == 0 ? 3 : 7, fx = dealt ? ((e + 16) >> 5) * 2 : (e + 8) >> 4, z = k * 32 + (e == 0 ? 31 : fx);
       if (k != held) {
         held = k;
         for (int32_t x = 0; x < W; x++) {
@@ -566,18 +566,20 @@ void draw() {
           xt[x] = col[p];
           xz[x] = cz[p];
         }
-      if (z != seen) {
-        seen = z;
-        for (int32_t sc = from; sc < 2; sc++)
-          for (int32_t a = 0; a <= m; a++) {
-            const uint32_t *A = py4 + (sc * 32 + (a & 3) * 8) * INKS, *B = py4 + (sc * 32 + (k == px - 1 ? 0 : a >> 1) * 8) * INKS;
-            uint32_t* o = pal + (sc * 64 + a * 8) * INKS;
-            // how much of either ink, and less of both under the other pile
-            const uint32_t d = a > 3 ? 16 - under(fx) : 16, v = fx * d, w = (16 - fx) * d;
-            for (int32_t j = 0; j < ny; j++, A += INKS, B += INKS, o += INKS)
-              for (int32_t i = 0; i < LIVE; i++) o[i] = e == 0 ? A[i] : blend(A[i], B[i], w, v);
-          }
-      }
+    }
+    // the inks of the shares this row will meet: with the rows at rest it lies all in one of them
+    const int32_t only = dealt ? 0 : yz[yr[y]], key = z * 256 + only;
+    if (key != seen) {
+      seen = key;
+      for (int32_t sc = from; sc < 2; sc++)
+        for (int32_t a = 0; a <= m; a++) {
+          const uint32_t *A = py4 + (sc * 32 + (a & 3) * 8) * INKS + only, *B = py4 + (sc * 32 + (k == px - 1 ? 0 : a >> 1) * 8) * INKS + only;
+          uint32_t* o = pal + (sc * 64 + a * 8) * INKS + only;
+          // how much of either ink, and less of both under the other pile
+          const uint32_t d = a > 3 ? 16 - under(fx) : 16, v = fx * d, w = (16 - fx) * d;
+          for (int32_t j = 0; j < (dealt ? ny : 1); j++, A += INKS, B += INKS, o += INKS)
+            for (int32_t i = 0; i < LIVE; i++) o[i] = e == 0 ? A[i] : blend(A[i], B[i], w, v);
+        }
     }
     if (!dealt) {
       const int32_t r = yr[y];
