@@ -9,11 +9,11 @@
 // Round:   682
 // ===============================
 // @matrix 64x128
-// @knobs Lamps=-1..1, Wind=0..4, Crest=-1..1, Eye=-1..1
+// @knobs Lamps=-1..1, Wind=0..4, Cross=-1..1, Eye=-1..1
 //
 // Knob 1: Lamps. How far apart the two lights stand. At -1 they are one thin pale line; at 0 they touch, ember on one side and ice on the other; at 1 they are two streams that trade islands.
 // Knob 2: Wind. How rough the water is. At 0 the lights stand almost straight; at 2 the stream wavers and lets islands go; at 4 it is in pieces from edge to edge.
-// Knob 3: Crest. The shape of the ripples. At -1 round ones that open loops in the light; at 1 long low crests that draw it out sideways.
+// Knob 3: Cross. How the two lights lean. At -1 they bow apart in the middle and meet at both ends; at 0 they stand side by side; at 1 they cross like an X.
 // Knob 4: Eye. How high the eye is over the water. At -1 it looks straight down; at 1 it looks along the water, fine ripples far off at the top and broad slow ones near the bottom.
 // Buttons: K1 tap lets one drop fall into the water; a ring opens through the dark, carrying the light out with it.
 
@@ -22,7 +22,7 @@ const X = 48, Y = 84; // the water, in cells
 const N = X * Y;
 const TICK = 50000; // microseconds, 20 ticks a second, drawn as a straight line from one to the next
 const NG = 10; // breaths of air at once
-const SPAN = 256, HEAT = 16; // the lights, in quarters of an LED across, at so many heats
+const SPAN = 256, HEAT = 16; // each light, in quarters of an LED across, at so many heats
 const EMBER = [0x000000, 0x30100a, 0x84341a, 0xd0703a, 0xf0b070, 0xfff0d2];
 const ICE = [0x000000, 0x0a1c34, 0x1c4a78, 0x3e8cb4, 0x86c8d8, 0xe2f6f2];
 // e to the minus z squared, z in sixteenths, Q14
@@ -58,6 +58,17 @@ for (let y = 0; y < Y; y++) for (let x = 0; x < X; x++) {
   HOLD[y * X + x] = 900 + (e < 5 ? (5 - e) * 2200 : 0);
 }
 
+// a colour of the ramp at 0 to 1019, ten bits a channel, so that two add without a carry
+function pot(P, l) {
+  const k = Math.min(4, Math.floor(l / 204)), f = l - 204 * k;
+  let c = 0;
+  for (let i = 16; i >= 0; i -= 8) {
+    const a = (P[k] >> i) & 255, b = (P[k + 1] >> i) & 255;
+    c = c * 1024 + a + Math.trunc(((b - a) * f) / 204);
+  }
+  return c;
+}
+
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 function rnd(s, n) {
   let r = s.rs;
@@ -68,21 +79,20 @@ function rnd(s, n) {
   return (r >>> 8) % n;
 }
 function newState() {
-  const s = { rs: 1, acc: 0, h: new Int16Array(N), o: new Int16Array(N), A: new Int16Array(N), B: new Int16Array(N), G: [], ph: [0, 0, 0], eye: 999, lamps: 999, LIGHT: new Uint32Array(SPAN * HEAT), AT: new Int32Array(H), PER: new Int32Array(H), L: new Int32Array(X), k1: 0, k2: 0, k3: 0, k4: 0 };
+  const s = { rs: 1, acc: 0, h: new Int16Array(N), o: new Int16Array(N), A: new Int16Array(N), B: new Int16Array(N), G: [], ph: [0, 0, 0], eye: 999, lamps: 999, WARM: new Uint32Array(SPAN * HEAT), COLD: new Uint32Array(SPAN * HEAT), APART: new Int32Array(H), cross: 999, AT: new Int32Array(H), PER: new Int32Array(H), L: new Int32Array(X), k1: 0, k2: 0, k3: 0, k4: 0, drop: 0, dx: 0, dy: 0 };
   for (let g = 0; g < NG; g++) s.G.push({ n: 0, d: 0, x: 0, y: 0, rx: 0, ry: 0, a: 0 });
   return s;
 }
 // a new breath of air: how many ticks, where, how wide and how long, how strong and which way first
 function breath(s, g) {
-  const c = s.k3 + 256; // 0 round, 512 long
   g.n = 0;
   g.d = 60 + rnd(s, 70);
   g.x = rnd(s, X * 256);
   g.y = rnd(s, Y * 256);
-  g.rx = (560 + ((c * 420) >> 8)) * (200 + rnd(s, 160)) >> 8;
-  g.ry = (720 - ((c * 130) >> 8)) * (200 + rnd(s, 160)) >> 8;
+  g.rx = 980 * (200 + rnd(s, 160)) >> 8;
+  g.ry = 590 * (200 + rnd(s, 160)) >> 8;
   const calm = 150 + ((sin(s.ph[0] >>> 16) * 70 + sin(s.ph[1] >>> 16) * 60) >> 14);
-  g.a = ((8 + ((s.k2 * 60) >> 8)) * calm) >> 7;
+  g.a = ((12 + ((s.k2 * 4) >> 8) + ((s.k2 * s.k2 * 30) >> 16)) * calm) >> 8;
   if (rnd(s, 2)) g.a = -g.a;
 }
 const FX = new Int32Array(X);
@@ -114,7 +124,7 @@ function step(s) {
   s.A = s.B;
   s.B = t;
   // how the water leans across at each cell, smoothed down the columns
-  for (let y = 1; y < Y - 1; y++) for (let x = 1, c = y * X + 1; x < X - 1; x++, c++) t[c] = clip((2 * (o[c + 1] - o[c - 1]) + o[c + X + 1] - o[c + X - 1] + o[c - X + 1] - o[c - X - 1]) >> 1, -32767, 32767);
+  for (let y = 1; y < Y - 1; y++) for (let x = 1, c = y * X + 1; x < X - 1; x++, c++) t[c] = clip((2 * (o[c + 1] - o[c - 1]) + o[c + X + 1] - o[c + X - 1] + o[c - X + 1] - o[c - X - 1]), -32767, 32767);
 }
 
 export function setup() {}
@@ -130,7 +140,7 @@ export function update(dt, input, params) {
   if (s.k4 !== s.eye) {
     // where each row of the panel looks: at which row of the water, and how many cells to an LED
     s.eye = s.k4;
-    const e = s.k4 + 256, per = (e * 410) >> 8; // Q8, how much nearer the bottom row is than the top one, less one
+    const e = s.k4 + 256, per = (e * 480) >> 8; // Q8, how much nearer the bottom row is than the top one, less one
     const top = Math.min(39000, 23000 + e * 40); // cells to an LED at the top row, Q16
     s.cy = 2400 - ((e * 2000) >> 9);
     let at = 0;
@@ -139,15 +149,26 @@ export function update(dt, input, params) {
     if (at > room) for (let y = 0; y < H; y++) s.AT[y] = Math.floor(s.AT[y] / 256) * Math.floor(room / (at >> 8));
     for (let y = 0; y < H; y++) s.AT[y] += (5 << 16) + gap;
   }
+  if (s.k1 !== s.lamps || s.k3 !== s.cross) {
+    // how far each light stands from the middle on each row, 32nds of an LED
+    s.cross = s.k3;
+    const base = s.k1 > 0 ? (s.k1 * 420) >> 8 : 0;
+    for (let y = 0; y < H; y++) {
+      const v = 2 * y - 127, bow = 16129 - v * v; // from one end to the other, and how near the middle
+      s.APART[y] = base + (s.k3 > 0 ? (((v * s.k3 * 5) >> 8) - ((base * s.k3) >> 8)) : (((bow >> 5) * -s.k3) >> 8));
+    }
+  }
   if (s.k1 !== s.lamps) {
     s.lamps = s.k1;
-    const wide = s.k1 < 0 ? 18 + ((s.k1 * 8) >> 8) : 18, sep = s.k1 < 0 ? 12 + ((s.k1 * 12) >> 8) : 12 + ((s.k1 * 50) >> 8); // quarters of an LED
-    const pot = (P, l) => { const k = Math.min(4, Math.floor(l / 204)), f = l - 204 * k; const c = (S) => { const a = (P[k] >> S) & 255, b = (P[k + 1] >> S) & 255; return a + (((b - a) * f / 204) | 0); }; return [c(16), c(8), c(0)]; };
-    for (let j = 0; j < HEAT; j++) for (let i = 0; i < SPAN; i++) {
-      const u = i - (SPAN >> 1), hot = 380 + j * 40;
-      const lamp = (P, at) => pot(P, Math.min(1019, (bell(Math.min(16384, Math.floor((Math.abs(u - at) * 2896) / wide))) * hot) >> 14));
-      const a = lamp(EMBER, -sep), b = lamp(ICE, sep);
-      s.LIGHT[j * SPAN + i] = (Math.min(255, a[0] + b[0]) << 16) | (Math.min(255, a[1] + b[1]) << 8) | Math.min(255, a[2] + b[2]);
+    const wide = s.k1 < 0 ? 18 + ((s.k1 * 6) >> 8) : 18, off = s.k1 < 0 ? 12 + ((s.k1 * 12) >> 8) : 12 - ((s.k1 * 12) >> 8); // quarters of an LED
+    for (let j = 0; j < HEAT; j++) {
+      const hot = 380 + j * 40;
+      for (let i = 0; i < SPAN; i++) {
+        const u = i - (SPAN >> 1);
+        const lamp = (P, at) => pot(P, Math.min(1019, (bell(Math.min(16384, Math.floor((Math.abs(u - at) * 2896) / wide))) * hot) >> 14));
+        s.WARM[j * SPAN + i] = lamp(EMBER, -off);
+        s.COLD[j * SPAN + i] = lamp(ICE, off);
+      }
     }
   }
   if (first) {
@@ -156,16 +177,16 @@ export function update(dt, input, params) {
     for (const g of s.G) breath(s, g), (g.n = rnd(s, g.d));
     for (let i = 0; i < 400; i++) step(s);
   }
-  if (input && input.btnPressed && input.btnPressed[0]) s.drop = 6;
+  if (input && input.btnPressed && input.btnPressed[0]) s.drop = 6, s.dx = X * 128 - 768 + rnd(s, 1536), s.dy = Y * 100 + rnd(s, Y * 40);
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) {
     s.acc -= TICK;
-    if (s.drop > 0) s.drop--, push(s.h, X * 128, Y * 118, 480, 380, -2600);
+    if (s.drop > 0) s.drop--, push(s.h, s.dx, s.dy, 680, 500, -4200), push(s.o, s.dx, s.dy, 680, 500, -4200);
     step(s);
   }
 }
 export function draw(display, params) {
-  const s = params.st, { A, B, AT, PER, L, LIGHT } = s, f = Math.floor((s.acc * 32) / TICK);
+  const s = params.st, { A, B, AT, PER, L, WARM, COLD, APART } = s, f = Math.floor((s.acc * 32) / TICK);
   for (let y = 0; y < H; y++) {
     const at = AT[y], per = PER[y], r = (at >> 16) * X, q = (at >> 11) & 31, b0 = B0[q], b1 = B1[q], b2 = B2[q], b3 = B3[q];
     let p = (X << 15) - 63 * (per >> 1);
@@ -180,10 +201,11 @@ export function draw(display, params) {
       const lean = (B0[v] * L[i - 1] + B1[v] * L[i] + B2[v] * L[i + 1] + B3[v] * L[i + 2]) >> 8;
       const u = u0 + ((lean * 60) >> 9), d = u - was; // which part of the lights this LED sees, 32nds of an LED
       was = u;
-      if (x < 0 || u < 3072 || u >= 5120) continue;
-      // light drawn out wide is thin, light squeezed into a thread is hot
-      const c = LIGHT[Math.min(HEAT - 1, (d < 0 ? -d : d) >> 2) * SPAN + ((u - 3072) >> 3)];
-      if (c) display.setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
+      if (x < 0) continue;
+      const e = d < 0 ? -d : d, j = Math.min(HEAT - 1, e >> 2) * SPAN; // light drawn out wide is thin, light squeezed into a thread is hot
+      const a = u - 3072 + APART[y], b = u - 3072 - APART[y];
+      const c = (a >= 0 && a < 2048 ? WARM[j + (a >> 3)] : 0) + (b >= 0 && b < 2048 ? COLD[j + (b >> 3)] : 0);
+      if (c) display.setPixel(x, y, Math.min(255, c >> 20), Math.min(255, (c >> 10) & 1023), Math.min(255, c & 1023));
     }
   }
 }
