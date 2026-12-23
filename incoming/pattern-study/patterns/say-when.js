@@ -35,24 +35,26 @@ for (let a = 0; a < 1024; a++) {
 const CIRC = Int32Array.from({ length: 129 }, (_, i) => isqrt(65536 - i * i * 4)); // half as wide as a circle is there, Q8
 // A ray that comes in u of the way out from the middle of a round glass of water leaves it turned by twice what each side
 // bends it: it meets a picture D behind the middle at R * NEAR - D * FAR. Both Q10, by 128ths of the way out.
-const NEAR = new Int32Array(130), FAR = new Int32Array(130);
+const NEAR = new Int32Array(130), FAR = new Int32Array(130), MID = new Int32Array(130); // and MID for a thing that stands in the water, in the middle
 for (let i = 0; i <= 128; i++) {
   const u = i * 128, ca = isqrt(268435456 - u * u), sb = (u * 3) >> 2, cb = isqrt(268435456 - sb * sb); // water bends by 4/3
   const s = (u * cb - ca * sb) >> 14, c = (ca * cb + u * sb) >> 14, turn = 16384 - ((s * s) >> 13);
   NEAR[i] = tdiv(u * 1024, turn);
   FAR[i] = tdiv(((s * c) >> 13) * 1024, turn);
+  MID[i] = (u - tdiv(ca * s, c)) >> 4;
 }
-NEAR[129] = NEAR[128], FAR[129] = FAR[128];
+NEAR[129] = NEAR[128], FAR[129] = FAR[128], MID[129] = MID[128];
 // a glass from its rim to its foot, 255 for as wide as it gets: pinched, straight, round on a stem; and where the water starts, 256 for the foot
 const SHAPES = [
   [238, 246, 240, 222, 194, 166, 146, 138, 142, 158, 182, 208, 230, 246, 255, 252, 246],
   [255, 253, 251, 249, 247, 244, 242, 239, 237, 234, 232, 229, 227, 224, 222, 219, 217],
-  [186, 204, 222, 238, 250, 255, 252, 240, 218, 182, 130, 70, 34, 26, 26, 36, 170],
+  [186, 204, 222, 238, 250, 255, 252, 240, 218, 182, 130, 70, 34, 26, 26, 26, 26],
 ];
 const DEEP = [240, 242, 180];
 const SIDE = SHAPES.map((S) => { // the same in 129 steps, Q4, with the corners taken off
   let v = Int32Array.from({ length: 129 }, (_, i) => { const j = i >> 3, f = i & 7; return (S[j] * (8 - f) + S[Math.min(j + 1, 16)] * f) * 2; });
   for (let n = 0; n < 3; n++) v = v.map((_, i) => tdiv(v[Math.max(i - 2, 0)] + v[Math.max(i - 1, 0)] + v[i] + v[Math.min(i + 1, 128)] + v[Math.min(i + 2, 128)], 5));
+  if (S[16] < 99) for (let i = 0; i < 5; i++) v[124 + i] = [900, 2100, 2900, 3200, 3300][i]; // a foot under the stem
   return v;
 });
 const WIDE = [0, 25 * 256, 3600, 2400, 1800, 1450]; // the widest a glass gets, by how many there are
@@ -97,7 +99,12 @@ function motif(kind, u, v) {
     const a = u & 255, b = 255 - (v & 255), r = a * a + b * b;
     return r < 7056 ? 3 : r < 27556 ? 1 : r < 61504 ? 2 : 0;
   }
-  if (kind === 5) return ((((u >> 6) + (v >> 6)) >> 1) & 3); // stairs
+  if (kind === 5) { // balls with their colours streaming out behind
+    const odd = (v >> 8) & 1, a = ((u + odd * 256) & 511) - 384, b = (v & 255) - 128;
+    if (a * a + b * b < 12544) return 1 + odd;
+    const k = (b + 96) >> 6;
+    return a < 0 && k >= 0 && k < 3 && a > k * 60 - 330 ? (k === 1 ? 3 : 2 - odd) : 0;
+  }
   if (kind === 6) { // fish
     const row = v >> 8, a = ((u + (row & 1) * 192) % 384) - 212, b = (v & 255) - 128, main = row & 1 ? 1 : 2;
     if (oval(a, b, 124, 84)) {
@@ -163,12 +170,12 @@ const EASE = new Int32Array(SLIDE + 1); // a quick push and a long glide, Q12
   for (let i = 1; i <= SLIDE; i++) v = i <= 10 ? v + 440 : v - 100, x += Math.max(v, 0), at.push(x);
   for (let i = 0; i <= SLIDE; i++) EASE[i] = tdiv(at[i] * 4096, x);
 }
-const newGlass = () => ({ on: false, x: 0, x1: 0, x2: 0, from: 0, to: 0, p: SLIDE, wait: 0, out: false, r: 0, own: 0, tall: 0, shape: 0, drink: 0, want: 0, lev: 0, tilt: 0, tv: 0, rip: 0, R: new Int32Array(H + 8), S: new Int32Array(H + 8), top: 0, bot: 0, base: 0, wy: 0 });
+const newGlass = () => ({ on: false, x: 0, x1: 0, x2: 0, from: 0, to: 0, p: SLIDE, wait: 0, out: false, r: 0, own: 0, tall: 0, shape: 0, drink: 0, fizz: false, straw: 0, want: 0, lev: 0, tilt: 0, tv: 0, rip: 0, R: new Int32Array(H + 8), S: new Int32Array(H + 8), top: 0, bot: 0, base: 0, wy: 0 });
 const newState = () => ({
   rs: 1, t: 0, acc: 0, init: false, k1: 0, k2: 2, k3: 0, k4: 15,
   sums: new Uint16Array(H * 768), head: 0, ahead: 0, scroll: 0, left: 0, kind: 0, lastK: -1, lastJ: -1, ink: [0, 0, 0, 0],
   G: Array.from({ length: MOST }, newGlass), n: 2, phase: 0, hold: 0, side: 1, pg: -1, y0: 0, y1: 0, v0: 0, v1: 0,
-  B: Array.from({ length: BUBBLES }, () => ({ on: false, x: 0, y: 0, r: 0 })), nb: 0,
+  B: Array.from({ length: BUBBLES }, () => ({ on: false, x: 0, y: 0, r: 0, g: 0 })), nb: 0,
   line: new Uint32Array(W), keep: new Uint32Array(W * 12),
 });
 const place = (n, i) => tdiv((2 * i + 1) * 32 * 4096, n); // Q12
@@ -179,7 +186,9 @@ function setGlass(s, g) {
   g.tall = rnd(s, 256);
   g.shape = rnd(s, 200) - 100;
   g.drink = DRINKS[rnd(s, DRINKS.length)];
-  g.want = 1900 + rnd(s, 1700);
+  g.fizz = !rnd(s, 3);
+  g.straw = rnd(s, 5) < 2 ? 1 - 2 * rnd(s, 2) : 0;
+  g.want = 2500 + rnd(s, 1300);
   g.lev = g.tilt = g.tv = g.rip = 0;
   g.r = (WIDE[s.n] * g.own) >> 8;
 }
@@ -250,8 +259,9 @@ function tick(s) {
     }
     const a = g.x - 2 * g.x1 + g.x2; // water leans back when the glass is pushed and forward when it stops
     g.x2 = g.x1, g.x1 = g.x;
-    g.tv += (((-a * 220 - g.tilt) * 7) >> 8) - ((g.tv * 12) >> 8);
-    g.tilt = clip(g.tilt + g.tv, -30000, 30000);
+    g.tv += (((-a * 100 - g.tilt) * 7) >> 8) - ((g.tv * 11) >> 8);
+    g.tilt += g.tv;
+    if (iabs(g.tilt) > 28000) g.tilt = clip(g.tilt, -28000, 28000), g.tv = 0;
     const r = (WIDE[s.n] * g.own) >> 8;
     if (!g.out) g.r += clip(r - g.r, -60, 60);
     if (i !== s.pg || s.phase === 3) { // the rest keep to what they said
@@ -259,6 +269,7 @@ function tick(s) {
       g.lev += clip(d, -48, 48);
     }
     g.rip -= (g.rip + 31) >> 5;
+    if (g.fizz && !((s.t + i * 5) % 14)) bubble(s, i, 30000);
   }
   const g = s.pg < 0 ? null : s.G[s.pg];
   if (s.phase === 0) {
@@ -269,7 +280,7 @@ function tick(s) {
       s.y1 = g.wy;
       g.lev += 15;
       g.rip = Math.min(g.rip + 14, 200);
-      if (!(s.t & 3)) bubble(s, g);
+      if (!(s.t & 3)) bubble(s, s.pg, 9000);
       if (g.lev >= goal(s, g)) s.phase = 2;
     }
   } else if (s.phase === 2) { // when
@@ -279,20 +290,20 @@ function tick(s) {
   } else if (--s.hold <= 0) along(s);
   for (const b of s.B) {
     if (!b.on) continue;
-    b.y -= 60 + b.r;
+    b.y -= 40 + b.r;
     b.x += SIN[(b.y >> 2) & 1023] >> 10;
-    if (!g || b.y < g.wy + 200) b.on = false;
+    if (!s.G[b.g].on || b.y < s.G[b.g].wy + 200) b.on = false;
   }
 }
-function bubble(s, g) {
-  const b = s.B[s.nb];
-  s.nb = (s.nb + 1) % BUBBLES;
-  const deep = g.base - g.wy;
+function bubble(s, i, down) {
+  const g = s.G[i], b = s.B[s.nb], deep = g.base - g.wy;
   if (deep < 1500) return;
+  s.nb = (s.nb + 1) % BUBBLES;
   b.on = true;
+  b.g = i;
   b.x = rnd(s, g.r) - (g.r >> 1);
-  b.y = g.wy + 400 + rnd(s, Math.min(deep - 800, 9000));
-  b.r = 150 + rnd(s, 130);
+  b.y = g.wy + 400 + rnd(s, Math.min(deep - 800, down));
+  b.r = 130 + rnd(s, 110);
 }
 // how wide a glass is on every row, and how far up or down water throws the picture there
 function shapeUp(s, g, far) {
@@ -307,7 +318,7 @@ function shapeUp(s, g, far) {
   }
   for (let y = g.top; y <= g.bot; y++) {
     const d = g.R[Math.min(y + 2, g.bot)] - g.R[Math.max(y - 2, g.top)]; // four rows' worth
-    g.S[y] = clip((((far >> 8) * d) * 43) >> 16, -60, 60);
+    g.S[y] = clip((((far >> 8) * d) * 24) >> 16, -40, 40);
   }
   const deep = DEEP[1] + (((DEEP[k < 0 ? 0 : 2] - DEEP[1]) * q) >> 8);
   g.base = (g.top << 8) + tall * deep;
@@ -350,8 +361,8 @@ export function update(dt, input, params) {
   const far = distance(s);
   for (const g of s.G) if (g.on) shapeUp(s, g, far);
 }
-// from the middle of a glass back to the picture, Q8: once its own radius, four times, nine times
-const distance = (s) => (WIDE[s.n] * (s.k1 < 0 ? 1024 + 3 * s.k1 : 1024 + 5 * s.k1)) >> 8;
+// from the middle of a glass back to the picture, Q8: once its own radius, three and a half times, nine times
+const distance = (s) => (WIDE[s.n] * (s.k1 < 0 ? 896 + ((s.k1 * 5) >> 1) : 896 + ((s.k1 * 11) >> 1))) >> 8;
 
 // ---- drawing ---------------------------------------------------------------------
 // the picture itself, a little in the shade
@@ -391,6 +402,7 @@ function glass(s, g, y, far) {
   const lean = iabs(g.tilt >> 8) * (Rw >> 4) >> 4;
   const wet = Y > g.wy - ry - lean - 300 && Y < g.base && g.lev > 0, sure = Y > g.wy + ry + lean + 500;
   const p = clip(y + g.S[clip(y, g.top, g.bot)], 0, H - 1) * 768;
+  const sx = strawAt(g, Y), sw = g.r > 5000 ? 420 : 300, straw = g.straw && s.n < 4, sc = (dx) => ((Y + dx) >> 10 & 1 ? 0xfff5f0 : 0xff1e46);
   let have = -99, a0 = 0, a1 = 0, a2 = 0, m0 = 0;
   for (let x = xl; x <= xr; x++) {
     const dx = x * 256 + 128 - cx, ax = iabs(dx), e = R - ax;
@@ -420,9 +432,17 @@ function glass(s, g, y, far) {
         a0 = at[0], a1 = at[1], a2 = at[2], m0 = m1, have = x + 1;
         c = mix(c, g.drink, 34);
         if (q > 1500) c = mix(c, DARK, (q - 1500) >> 2);
+        if (straw) { // it stands in the middle, so the water moves it out by a third and makes it as much thicker
+          const z = (Rw * MID[u]) >> 10, k = clip(sw + 128 - iabs((dx < 0 ? -z : z) - sx), 0, 256);
+          if (k) c = mix(c, sc(dx), k);
+        }
         if (!sure && d < 300) c = mix(c, SHINE, clip(330 - d, 0, 210));
-      } else if (Y - face + arc > 0) c = mix(c, mix(g.drink, SHINE, 110), 130); // the top of the water
-    } else if (Y >= g.base) c = mix(c, 0xb4dcff, 96);
+      } else {
+        if (Y - face + arc > 0) c = mix(c, mix(g.drink, SHINE, 110), 130); // the top of the water
+        if (straw) c = mix(c, sc(dx), clip(sw + 128 - iabs(dx - sx), 0, 256));
+      }
+    } else if (Y >= g.base) c = mix(c, 0xb4dcff, clip(150 - ((Y - g.base) >> 4), 40, 150)); // thick glass at the bottom
+    else if (straw && Y < g.wy + 300) c = mix(c, sc(dx), clip(sw + 128 - iabs(dx - sx), 0, 256));
     // the glass itself
     if (e < 256) c = mix(c, SHINE, clip(e + 128, 0, 256) * 200 >> 8);
     else if (e < 540) c = mix(c, DARK, 120);
@@ -434,6 +454,12 @@ function glass(s, g, y, far) {
     if (foot && Y - (g.bot << 8) > 500) c = mix(c, SHINE, 90);
     line[x] = c;
   }
+}
+// how far from the middle a straw is on that row
+const strawAt = (g, Y) => (g.straw * (((g.r * 140) >> 8) - tdiv(((g.r * 265) >> 8) * ((Y - (g.top << 8)) >> 4), (g.base - (g.top << 8)) >> 4)));
+function strawTop(s, g, y) {
+  const { line } = s, Y = y * 256 + 128, sx = strawAt(g, Y) + (g.x >> 4), sw = g.r > 5000 ? 420 : 300;
+  for (let x = Math.max((sx - sw) >> 8, 0); x <= Math.min((sx + sw) >> 8, W - 1); x++) line[x] = mix(line[x], (Y + x * 256 + 128 - (g.x >> 4)) >> 10 & 1 ? 0xfff5f0 : 0xff1e46, clip(sw + 128 - iabs(x * 256 + 128 - sx), 0, 256));
 }
 // where in the picture you look when you look through the water dx from the middle
 function through(s, g, dx, Rw, inv, far) {
@@ -456,10 +482,14 @@ export function draw(display, params) {
         line[x] = mix(line[x], dx < -(w >> 2) ? SHINE : dx > w >> 1 ? mix(pg.drink, DARK, 90) : pg.drink, (k * 220) >> 8);
       }
     }
-    for (const g of s.G) if (g.on && y >= g.top - 6 && y <= g.bot + 3) glass(s, g, y, far);
-    if (pg && Y > pg.wy) for (const b of s.B) {
+    for (const g of s.G) {
+      if (!g.on) continue;
+      if (g.straw && s.n < 4 && y >= g.top - 14 && y < g.top) strawTop(s, g, y);
+      if (y >= g.top - 6 && y <= g.bot + 3) glass(s, g, y, far);
+    }
+    for (const b of s.B) {
       if (!b.on || iabs(b.y - Y) >= b.r + 128) continue;
-      const cx = (pg.x >> 4) + b.x;
+      const cx = (s.G[b.g].x >> 4) + b.x;
       for (let x = Math.max((cx - 400) >> 8, 0); x <= Math.min((cx + 400) >> 8, W - 1); x++) {
         const k = clip(b.r + 100 - iabs(x * 256 + 128 - cx) - (iabs(b.y - Y) >> 1), 0, 200);
         if (k) line[x] = mix(line[x], SHINE, k);

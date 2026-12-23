@@ -1,0 +1,599 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Pattern: Say When
+// Author:  patternflow-lab
+// Lineage: refraction through a cylinder of water (Snell's law), the arrow that turns round behind a glass
+// Twin:    incoming/pattern-study/patterns/say-when.js (the JavaScript is the source of truth)
+// Round:   677
+//
+// The device's copy of Say When, in the form Pattern Lab's C++ export writes:
+// one namespace with NAME, KNOB_LABELS, setup(), update() and draw(). Paste it
+// into Pattern Lab's To hardware and Apply, or build it with
+// firmware/toolchain/port_preset.py and build_module.py into a .pfm.
+//
+// Cost. TODO
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
+#include "src/core_encoders.h"
+#include "src/core_canvas.h"
+#include "src/core_params.h"
+#include "src/core_math.h"
+#include "src/core_mem.h"
+
+namespace SayWhen {
+const char* NAME = "Say When";
+const char* const KNOB_LABELS[4] = {"Behind", "Glasses", "When", "Belly"};
+
+constexpr bool ABSOLUTE_READY = true;
+constexpr int FRAME_W = 64;
+constexpr int FRAME_H = 128;
+
+constexpr int32_t W = 64, H = 128, FLOOR_ = 118;  // the counter begins there
+constexpr int32_t TICK = 16667;                   // 60 ticks a second
+constexpr int32_t AHEAD = 96 * 256;               // how much of the picture is ready before it comes in on the left
+constexpr int32_t MOTIFS = 9, BUBBLES = 24, MOST = 8, INKS_N = 8, DRINKS_N = 6, SLIDE = 54;
+// a glass from its rim to its foot, 255 for as wide as it gets: pinched, straight, round on a stem; and where the water starts, 256 for the foot
+static const uint8_t SHAPES[3][17] = {
+    {238, 246, 240, 222, 194, 166, 146, 138, 142, 158, 182, 208, 230, 246, 255, 252, 246},
+    {255, 253, 251, 249, 247, 244, 242, 239, 237, 234, 232, 229, 227, 224, 222, 219, 217},
+    {186, 204, 222, 238, 250, 255, 252, 240, 218, 182, 130, 70, 34, 26, 26, 26, 26},
+};
+static const int32_t FOOT[5] = {900, 2100, 2900, 3200, 3300};
+static const int32_t DEEP[3] = {240, 242, 180};
+static const int32_t WIDE[6] = {0, 25 * 256, 3600, 2400, 1800, 1450};  // the widest a glass gets, by how many there are
+static const uint32_t DRINKS[DRINKS_N] = {0x8cdcff, 0x8cdcff, 0xff78a0, 0xbeff5a, 0xffb43c, 0xbe96ff};  // what is in it: mostly water
+constexpr uint32_t COUNTER = 0x1c0c34, SHINE = 0xebf8ff, DARK = 0x141e46;
+// what goes by: the ground, and three colours on it
+static const uint32_t INKS[INKS_N][4] = {
+    {0xfff0d2, 0x0a50c8, 0xff3c1e, 0xffbe1e},
+    {0x0a2878, 0xff5a1e, 0xffe6c8, 0x28bee6},
+    {0xffbe14, 0xe61e3c, 0x1e1450, 0xfff5dc},
+    {0x00a08c, 0xffe1b4, 0xff4628, 0x0a285a},
+    {0xff5a78, 0x3c0a5a, 0xffdc50, 0xffffff},
+    {0x3c14a0, 0xffc81e, 0xff508c, 0x1ed2c8},
+    {0xe6321e, 0xffebc8, 0x1e1e50, 0xffaa14},
+    {0x1eaae6, 0xffffff, 0xff321e, 0x142864},
+};
+static const uint8_t REACH[MOTIFS] = {128, 128, 128, 128, 128, 128, 144, 144, 144};  // how long a piece of each goes before it may change
+
+struct Glass {
+  int32_t x, x1, x2, from, to, p, wait, r, own, tall, shape, want, lev, tilt, tv, rip, top, bot, base, wy, straw;
+  uint32_t drink;
+  bool on, out, fizz;
+  int16_t R[H];  // how wide it is on every row
+  int8_t S[H];   // how far up or down water throws the picture there
+};
+struct Bubble {
+  int32_t x, y, r, g;
+  bool on;
+};
+
+float behindK = 0.0f, glassesK = 2.0f, whenK = 0.0f, bellyK = 0.06f;  // where the Lab opens them
+
+static uint16_t* sums = nullptr;  // the picture, 256 columns of it, each as the sum of all that came before
+static int16_t SINE[1024], NEAR_[130], FAR_[130], MID[130], SIDE[3][129], EASE[SLIDE + 1];
+static uint16_t CIRC[129];
+static Glass G[MOST];
+static Bubble B[BUBBLES];
+static uint32_t line[W], keep[W * 12], ink[4];
+static uint32_t rs = 1;
+static int32_t t = 0, acc = 0, k1 = 0, k2 = 2, k3 = 0, k4 = 15;
+static int32_t head = 0, ahead = 0, scroll = 0, left = 0, kind = 0, lastK = -1, lastJ = -1;
+static int32_t n = 2, phase = 0, hold = 0, side = 1, pg = -1, y0 = 0, y1 = 0, v0 = 0, v1 = 0, nb = 0;
+static bool init = false;
+
+static inline int32_t iabs(int32_t a) { return a < 0 ? -a : a; }
+static inline int32_t imin(int32_t a, int32_t b) { return a < b ? a : b; }
+static inline int32_t imax(int32_t a, int32_t b) { return a > b ? a : b; }
+static inline int32_t clip(int32_t a, int32_t lo, int32_t hi) { return a < lo ? lo : a > hi ? hi : a; }
+static int32_t knob256(float a) { return clip(PFMath::ifloor(a * 256.0f), -256, 256); }
+static int32_t rnd(int32_t m) {
+  rs = rs * 1664525u + 1013904223u;
+  return (int32_t)(((rs >> 16) * (uint32_t)m) >> 16);
+}
+static int32_t isqrt(int32_t a) {
+  int32_t r = 0;
+  for (int32_t b = 1 << 15; b; b >>= 1)
+    if ((int64_t)(r + b) * (r + b) <= a) r += b;
+  return r;
+}
+static inline uint32_t rgb(uint32_t r, uint32_t g, uint32_t b) { return (r << 16) | (g << 8) | b; }
+static inline uint32_t mix(uint32_t a, uint32_t b, uint32_t k) {
+  const uint32_t z = 256 - k;
+  return ((((a & 0xff00ff) * z + (b & 0xff00ff) * k) >> 8) & 0xff00ff) | ((((a & 0xff00) * z + (b & 0xff00) * k) >> 8) & 0xff00);
+}
+
+// ---- the picture that goes by ------------------------------------------------
+static bool oval(int32_t u, int32_t v, int32_t a, int32_t b) {
+  u = u * 128 / a, v = v * 128 / b;
+  return u * u + v * v < 16384;
+}
+// which ink: u to the right, v down, eighths of an LED; every one of them faces right
+static int32_t motif(int32_t u, int32_t v) {
+  switch (kind) {
+    case 0: return ((u + v) >> 7) & 3;                         // stripes
+    case 1: return ((u + iabs((v & 511) - 256)) >> 7) & 3;     // chevrons, two rows
+    case 2: return ((u + iabs((v & 1023) - 512)) >> 7) & 3;    // one row
+    case 3: {                                                  // pennants
+      const bool odd = ((u >> 8) + (v >> 8)) & 1;
+      return iabs((v & 255) - 128) * 2 + (u & 255) < 250 ? (odd ? 1 : 2) : odd ? 0 : 3;
+    }
+    case 4: {  // quarter rounds
+      const int32_t a = u & 255, b = 255 - (v & 255), r = a * a + b * b;
+      return r < 7056 ? 3 : r < 27556 ? 1 : r < 61504 ? 2 : 0;
+    }
+    case 5: {  // balls with their colours streaming out behind
+      const int32_t odd = (v >> 8) & 1, a = ((u + odd * 256) & 511) - 384, b = (v & 255) - 128;
+      if (a * a + b * b < 12544) return 1 + odd;
+      const int32_t k = (b + 96) >> 6;
+      return a < 0 && k >= 0 && k < 3 && a > k * 60 - 330 ? (k == 1 ? 3 : 2 - odd) : 0;
+    }
+    case 6: {  // fish
+      const int32_t row = v >> 8, a = (u + (row & 1) * 192) % 384 - 212, b = (v & 255) - 128;
+      if (oval(a, b, 124, 84)) {
+        if (oval(a - 72, b + 18, 15, 15)) return 0;
+        return iabs(a - 26 + ((b * b) >> 8)) < 13 ? 0 : row & 1 ? 1 : 2;
+      }
+      const int32_t q = -100 - a;  // tail
+      return q > 0 && q < 88 && iabs(b) < 14 + ((q * 3) >> 2) && iabs(b) > (q - 56) * 2 ? 3 : 0;
+    }
+    case 7: {  // ducks
+      const int32_t row = v >> 9, a = (u + (row & 1) * 192) % 384 - 180, b = (v & 511) - 256;
+      if (oval(a - 66, b + 62, 14, 14)) return 0;
+      if (oval(a - 52, b + 56, 62, 60)) return 1;
+      if (a > 96 && a < 164 && iabs(b + 46) < 26 - ((a - 96) >> 2)) return 2;
+      if (b > 0 && oval(a + 6, b - 58, 128, 82)) return oval(a + 26, b - 44, 66, 38) ? 3 : 1;
+      if (a < -60 && a > -140 && b <= 14 && b > -30 - ((a + 60) >> 1) - 60 && b > (a + 140) - 44) return 1;
+      return b > 118 && b < 150 + (SINE[(u * 4) & 1023] >> 11) ? 3 : 0;
+    }
+  }
+  // sails
+  const int32_t row = v >> 9, a = (u + (row & 1) * 192) % 384 - 192, b = (v & 511) - 256;
+  if (a < -6 && b < 96 && b > -190 && a > -6 - (((b + 190) * 130) >> 8)) return 1;
+  if (a > 8 && b < 96 && b > -120 && a < 8 + (((b + 120) * 100) >> 8)) return 2;
+  if (b > 112 && b < 176 && a > -150 + (b - 112) && a < 160 - (b - 112) * 2) return 3;
+  return 0;
+}
+static void nextPiece() {
+  int32_t k = lastK, j = lastJ;
+  while (k == lastK) k = rnd(MOTIFS);
+  while (j == lastJ) j = rnd(INKS_N);
+  kind = lastK = k;
+  lastJ = j;
+  left = REACH[k] + (rnd(2) ? (k < 6 ? 64 : 48) : 0);
+  const int32_t turn = rnd(3);  // the ground stays the ground; the others take turns
+  ink[0] = INKS[j][0];
+  for (int32_t i = 0; i < 3; i++) ink[1 + i] = INKS[j][1 + (turn + i) % 3];
+}
+// one more column of it on the left, as the sums of what is to its right
+static void paintColumn() {
+  if (!left) nextPiece();
+  left--;
+  const int32_t u = left * 8;
+  const uint16_t* a = sums + head * 3;
+  uint16_t* b = sums + ((head + 1) & 255) * 3;
+  for (int32_t y = 0; y < H; y++, a += 768, b += 768) {
+    uint32_t r = 0, g = 0, l = 0;
+    for (int32_t i = 0; i < 8; i++) {
+      const uint32_t c = ink[motif(u + ((i & 1) << 2) + 2, y * 8 + (i & 6) + 1)];
+      r += c >> 16, g += (c >> 8) & 255, l += c & 255;
+    }
+    b[0] = (uint16_t)(a[0] + (r >> 3));
+    b[1] = (uint16_t)(a[1] + (g >> 3));
+    b[2] = (uint16_t)(a[2] + (l >> 3));
+  }
+  head = (head + 1) & 255;
+  ahead += 256;
+}
+
+// ---- the glasses ---------------------------------------------------------------
+static int32_t place(int32_t m, int32_t i) { return (2 * i + 1) * 32 * 4096 / m; }  // Q12
+static int32_t goal(const Glass& g) { return k3 < 0 ? (g.want * (256 + k3)) >> 8 : g.want + (((4096 - g.want) * k3) >> 8); }
+static void setGlass(Glass& g) {
+  g.on = true, g.out = false;
+  g.own = 222 + rnd(35);
+  g.tall = rnd(256);
+  g.shape = rnd(200) - 100;
+  g.drink = DRINKS[rnd(DRINKS_N)];
+  g.fizz = !rnd(3);
+  g.straw = rnd(5) < 2 ? 1 - 2 * rnd(2) : 0;
+  g.want = 2500 + rnd(1300);
+  g.lev = g.tilt = g.tv = g.rip = 0;
+  g.r = (WIDE[n] * g.own) >> 8;
+}
+static void send(Glass& g, int32_t to, int32_t wait) { g.from = g.x, g.to = to, g.p = 0, g.wait = wait; }
+static int32_t spare() {
+  for (int32_t i = 0; i < MOST; i++)
+    if (!G[i].on) return i;
+  return -1;
+}
+static int32_t row(Glass** R) {  // the ones that stay, from left to right
+  int32_t m = 0;
+  for (Glass& g : G) {
+    if (!g.on || g.out) continue;
+    int32_t i = m++;
+    while (i > 0 && R[i - 1]->to > g.to) R[i] = R[i - 1], i--;
+    R[i] = &g;
+  }
+  return m;
+}
+// everybody moves one place along, one goes and an empty one comes
+static void along() {
+  side = rnd(5) < 3 ? side : -side;  // which side the new one comes from
+  Glass* R[MOST];
+  const int32_t m = row(R), d = -side, k = spare();
+  if (k < 0) return;
+  for (int32_t i = 0; i < m; i++) {
+    const int32_t to = i + d, near = side > 0 ? i : n - 1 - i;
+    if (to < 0 || to >= n) R[i]->out = true, send(*R[i], (d < 0 ? -1 : 1) * 40 * 4096 + 32 * 4096, 0);
+    else send(*R[i], place(n, to), near * 5);
+  }
+  Glass& g = G[k];
+  setGlass(g);
+  g.x = g.x1 = g.x2 = (32 + side * 62) * 4096;
+  send(g, place(n, side > 0 ? n - 1 : 0), n * 5 + 6);
+  pg = k;
+  phase = 0;
+}
+// somebody turned the second knob
+static void recount(int32_t m) {
+  n = m;
+  Glass* R[MOST + 1];
+  int32_t c = row(R);
+  while (c > n) {
+    Glass* g = side > 0 ? R[c - 1] : R[0];
+    c--;
+    if (side <= 0)
+      for (int32_t i = 0; i < c; i++) R[i] = R[i + 1];
+    g->out = true;
+    send(*g, (32 + side * 72) * 4096, 0);
+  }
+  while (c < n) {
+    const int32_t k = spare();
+    if (k < 0) break;
+    Glass& g = G[k];
+    setGlass(g);
+    g.x = g.x1 = g.x2 = (32 + side * (60 + c * 8)) * 4096;
+    g.lev = goal(g);
+    if (side <= 0)
+      for (int32_t i = c; i > 0; i--) R[i] = R[i - 1];
+    R[side > 0 ? c : 0] = &g;
+    c++;
+  }
+  for (int32_t i = 0; i < c; i++) send(*R[i], place(n, i), 0);
+  pg = -1;
+  phase = 0;
+}
+static void bubble(int32_t i, int32_t down) {
+  const Glass& g = G[i];
+  const int32_t deep = g.base - g.wy;
+  if (deep < 1500) return;
+  Bubble& b = B[nb];
+  nb = (nb + 1) % BUBBLES;
+  b.on = true;
+  b.g = i;
+  b.x = rnd(g.r) - (g.r >> 1);
+  b.y = g.wy + 400 + rnd(imin(deep - 800, down));
+  b.r = 130 + rnd(110);
+}
+static void tick() {
+  t = (t + 1) & 0xffffff;
+  scroll = (scroll + 47) & 0xffff;  // eleven LEDs a second
+  ahead -= 47;
+  while (ahead < AHEAD) paintColumn();
+  bool still = true;
+  for (int32_t i = 0; i < MOST; i++) {
+    Glass& g = G[i];
+    if (!g.on) continue;
+    if (g.wait > 0) g.wait--, still = false;
+    else if (g.p < SLIDE) {
+      g.p++;
+      g.x = g.from + (((g.to - g.from) >> 6) * EASE[g.p] >> 6);
+      if (g.p == SLIDE) {
+        g.x = g.to;
+        if (g.out) {
+          g.on = false;
+          continue;
+        }
+      }
+      still = false;
+    }
+    const int32_t a = g.x - 2 * g.x1 + g.x2;  // water leans back when the glass is pushed and forward when it stops
+    g.x2 = g.x1, g.x1 = g.x;
+    g.tv += (((-a * 100 - g.tilt) * 7) >> 8) - ((g.tv * 11) >> 8);
+    g.tilt += g.tv;
+    if (iabs(g.tilt) > 28000) g.tilt = clip(g.tilt, -28000, 28000), g.tv = 0;
+    const int32_t r = (WIDE[n] * g.own) >> 8;
+    if (!g.out) g.r += clip(r - g.r, -60, 60);
+    if (i != pg || phase == 3) g.lev += clip(goal(g) - g.lev, -48, 48);  // the rest keep to what they said
+    g.rip -= (g.rip + 31) >> 5;
+    if (g.fizz && !((t + i * 5) % 14)) bubble(i, 30000);
+  }
+  Glass* g = pg < 0 ? nullptr : &G[pg];
+  if (phase == 0) {
+    if (still) {
+      phase = g && goal(*g) > g->lev + 40 ? 1 : 3;
+      hold = 200 + rnd(160);
+      y0 = y1 = 0, v0 = v1 = 300;
+    }
+  } else if (phase == 1) {  // pouring
+    v1 += 26, y1 += v1;
+    if (y1 >= g->wy) {
+      y1 = g->wy;
+      g->lev += 15;
+      g->rip = imin(g->rip + 14, 200);
+      if (!(t & 3)) bubble(pg, 9000);
+      if (g->lev >= goal(*g)) phase = 2;
+    }
+  } else if (phase == 2) {  // when
+    y1 = g->wy;
+    v0 += 26, y0 += v0;
+    if (y0 >= g->wy) phase = 3;
+  } else if (--hold <= 0) along();
+  for (Bubble& b : B) {
+    if (!b.on) continue;
+    b.y -= 40 + b.r;
+    b.x += SINE[(b.y >> 2) & 1023] >> 10;
+    if (!G[b.g].on || b.y < G[b.g].wy + 200) b.on = false;
+  }
+}
+// how wide a glass is on every row, and how far up or down water throws the picture there
+static void shapeUp(Glass& g, int32_t far) {
+  const int32_t k = clip(k4 + (((256 - iabs(k4)) * g.shape) >> 8), -256, 256), q = iabs(k), other = k < 0 ? 0 : 2;
+  const int16_t *A = SIDE[1], *C = SIDE[other];
+  const int32_t tall = 82 + ((g.tall * 20) >> 8) + (n == 1 ? 6 : 0);
+  g.bot = 117, g.top = 117 - tall;
+  const int32_t step = 128 * 256 / tall;
+  for (int32_t y = g.top, p = 0; y <= g.bot; y++, p += step) {
+    const int32_t i = imin(p >> 8, 127), f = p & 255;
+    const int32_t a = A[i] * (256 - f) + A[i + 1] * f, b = C[i] * (256 - f) + C[i + 1] * f;
+    g.R[y] = (int16_t)((g.r * (((a >> 8) * (256 - q) + (b >> 8) * q) >> 8)) >> 12);
+  }
+  for (int32_t y = g.top; y <= g.bot; y++) {
+    const int32_t d = g.R[imin(y + 2, g.bot)] - g.R[imax(y - 2, g.top)];  // four rows' worth
+    g.S[y] = (int8_t)clip((((far >> 8) * d) * 24) >> 16, -40, 40);
+  }
+  const int32_t deep = DEEP[1] + (((DEEP[other] - DEEP[1]) * q) >> 8);
+  g.base = (g.top << 8) + tall * deep;
+  const int32_t brim = (g.top << 8) + ((g.r * 41) >> 8) + 300;
+  g.wy = g.base - (((g.base - brim) >> 4) * g.lev >> 8);
+}
+// from the middle of a glass back to the picture, Q8: once its own radius, three and a half times, nine times
+static int32_t distance() { return (WIDE[n] * (k1 < 0 ? 896 + ((k1 * 5) >> 1) : 896 + ((k1 * 11) >> 1))) >> 8; }
+
+void setup() {
+  if (!sums) sums = (uint16_t*)PFMem::alloc(H * 768 * 2);
+  for (int32_t a = 0; a < 1024; a++) {  // Bhaskara's sine, 1024 to the turn, Q14
+    const int32_t p = a & 511, q = p * (512 - p), v = 65536 * q / (327680 - q);
+    SINE[a] = (int16_t)(a < 512 ? v : -v);
+  }
+  for (int32_t i = 0; i <= 128; i++) {
+    CIRC[i] = (uint16_t)isqrt(65536 - i * i * 4);  // half as wide as a circle is there, Q8
+    // A ray that comes in u of the way out from the middle of a round glass of water leaves it turned by twice what each side
+    // bends it: it meets a picture D behind the middle at R * NEAR - D * FAR. Both Q10, by 128ths of the way out.
+    const int32_t u = i * 128, ca = isqrt(268435456 - u * u), sb = (u * 3) >> 2, cb = isqrt(268435456 - sb * sb);  // water bends by 4/3
+    const int32_t s = (u * cb - ca * sb) >> 14, c = (ca * cb + u * sb) >> 14, turn = 16384 - ((s * s) >> 13);
+    NEAR_[i] = (int16_t)(u * 1024 / turn);
+    FAR_[i] = (int16_t)(((s * c) >> 13) * 1024 / turn);
+    MID[i] = (int16_t)((u - ca * s / c) >> 4);  // and MID for a thing that stands in the water, in the middle
+  }
+  NEAR_[129] = NEAR_[128], FAR_[129] = FAR_[128], MID[129] = MID[128];
+  for (int32_t j = 0; j < 3; j++) {  // the sides in 129 steps, Q4, with the corners taken off
+    int16_t was[129];
+    for (int32_t i = 0; i < 129; i++) SIDE[j][i] = (int16_t)((SHAPES[j][i >> 3] * (8 - (i & 7)) + SHAPES[j][imin((i >> 3) + 1, 16)] * (i & 7)) * 2);
+    for (int32_t k = 0; k < 3; k++) {
+      memcpy(was, SIDE[j], sizeof(was));
+      for (int32_t i = 0; i < 129; i++) SIDE[j][i] = (int16_t)((was[imax(i - 2, 0)] + was[imax(i - 1, 0)] + was[i] + was[imin(i + 1, 128)] + was[imin(i + 2, 128)]) / 5);
+    }
+  }
+  for (int32_t i = 0; i < 5; i++) SIDE[2][124 + i] = (int16_t)FOOT[i];  // a foot under the stem
+  int32_t at[SLIDE + 1], v = 0, x = 0;  // a quick push and a long glide, Q12
+  at[0] = 0;
+  for (int32_t i = 1; i <= SLIDE; i++) {
+    v = i <= 10 ? v + 440 : v - 100;
+    x += imax(v, 0);
+    at[i] = x;
+  }
+  for (int32_t i = 0; i <= SLIDE; i++) EASE[i] = (int16_t)(at[i] * 4096 / x);
+}
+
+void update(float dt, const InputFrame& input) {
+  PFParams::apply(input, 0, &behindK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 1, &glassesK, 1.0f, 5.0f, 4.0f / 48.0f);
+  PFParams::apply(input, 2, &whenK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 3, &bellyK, -1.0f, 1.0f, 2.0f / 48.0f);
+  if (!sums) return;
+  k1 = knob256(behindK);
+  k2 = clip(PFMath::ifloor(glassesK + 0.5f), 1, 5);
+  k3 = knob256(whenK);
+  k4 = knob256(bellyK);
+  if (!init) {
+    init = true;
+    rs = esp_random();
+    if (!rs) rs = 1;
+    n = k2;
+    while (ahead < 256 * 256) paintColumn();
+    ahead = AHEAD;
+    scroll = (head * 256 - AHEAD) & 0xffff;
+    for (int32_t i = 0; i < n; i++) {
+      Glass& g = G[i];
+      setGlass(g);
+      g.x = g.x1 = g.x2 = g.from = g.to = place(n, i);
+      g.p = SLIDE;
+      g.lev = goal(g);
+    }
+    pg = n - 1;
+    G[pg].lev >>= 2;
+    phase = goal(G[pg]) > 40 ? 1 : 3;
+    hold = 200;
+    y1 = 100 * 256;
+  } else if (k2 != n) recount(k2);
+  acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
+  while (acc >= TICK) {
+    acc -= TICK;
+    tick();
+  }
+  const int32_t far = distance();
+  for (Glass& g : G)
+    if (g.on) shapeUp(g, far);
+}
+
+// ---- drawing ---------------------------------------------------------------------
+// the picture itself, a little in the shade
+static void wall(int32_t y, int32_t x0, int32_t x1) {
+  const uint32_t f = scroll & 255, z = 256 - f;
+  const uint16_t* S = sums + y * 768;
+  int32_t i = ((scroll >> 8) - x0 - 1) & 255;
+  const uint16_t *a = S + ((i + 1) & 255) * 3, *b = S + ((i + 2) & 255) * 3;
+  uint32_t ar = a[0], ag = a[1], ab = a[2];
+  uint32_t r1 = (b[0] - ar) & 65535, g1 = (b[1] - ag) & 65535, b1 = (b[2] - ab) & 65535;
+  for (int32_t x = x0; x <= x1; x++, i = (i - 1) & 255) {
+    const uint16_t* c = S + i * 3;
+    const uint32_t r0 = (ar - c[0]) & 65535, g0 = (ag - c[1]) & 65535, b0 = (ab - c[2]) & 65535;
+    line[x] = rgb(((r0 * z + r1 * f) * 220) >> 16, ((g0 * z + g1 * f) * 220) >> 16, ((b0 * z + b1 * f) * 220) >> 16);
+    r1 = r0, g1 = g0, b1 = b0, ar = c[0], ag = c[1], ab = c[2];
+  }
+}
+struct Sum {
+  uint32_t r, g, b;
+};
+// everything between two places in the picture, added up
+static inline Sum upTo(const uint16_t* S, int32_t m) {
+  const uint16_t *i = S + ((m >> 8) & 255) * 3, *j = S + (((m >> 8) + 1) & 255) * 3;
+  const uint32_t f = m & 255;
+  return {((uint32_t)i[0] << 8) + ((uint32_t)(j[0] - i[0]) & 65535) * f, ((uint32_t)i[1] << 8) + ((uint32_t)(j[1] - i[1]) & 65535) * f,
+          ((uint32_t)i[2] << 8) + ((uint32_t)(j[2] - i[2]) & 65535) * f};
+}
+// where in the picture you look when you look through the water dx from the middle
+static inline int32_t through(int32_t gx, int32_t dx, int32_t Rw, int32_t inv, int32_t far) {
+  const int32_t q = imin((iabs(dx) * inv) >> 12, 2047), u = q >> 4, f = q & 15;
+  const int32_t m = (NEAR_[u] * (16 - f) + NEAR_[u + 1] * f) >> 4, k = (FAR_[u] * (16 - f) + FAR_[u + 1] * f) >> 4;
+  const int32_t off = ((Rw * m) >> 10) - ((far * k) >> 10);
+  return scroll + 65536 - clip(gx + (dx < 0 ? -off : off), -92 * 256, 156 * 256);
+}
+// how far from the middle a straw is on that row
+static int32_t strawAt(const Glass& g, int32_t Y) {
+  return g.straw * (((g.r * 140) >> 8) - ((g.r * 265) >> 8) * ((Y - (g.top << 8)) >> 4) / ((g.base - (g.top << 8)) >> 4));
+}
+static inline uint32_t strawInk(int32_t at) { return (at >> 10) & 1 ? 0xfff5f0 : 0xff1e46; }
+static void strawTop(const Glass& g, int32_t y) {
+  const int32_t Y = y * 256 + 128, sx = strawAt(g, Y) + (g.x >> 4), sw = g.r > 5000 ? 420 : 300;
+  for (int32_t x = imax((sx - sw) >> 8, 0); x <= imin((sx + sw) >> 8, W - 1); x++)
+    line[x] = mix(line[x], strawInk(Y + x * 256 + 128 - (g.x >> 4)), clip(sw + 128 - iabs(x * 256 + 128 - sx), 0, 256));
+}
+static void glass(const Glass& g, int32_t y, int32_t far) {
+  const int32_t cx = g.x >> 4, Y = y * 256 + 128, ryT = (g.r * 41) >> 8, top = g.top << 8;
+  int32_t R;
+  bool foot = false;
+  if (y < g.top) {  // the far side of the rim
+    const int32_t up = top - Y;
+    if (up > ryT) return;
+    R = (g.R[g.top] * CIRC[up * 128 / imax(ryT, 1)]) >> 8;
+  } else if (y > g.bot) {
+    const int32_t ryB = (g.R[g.bot] * 36) >> 8, dn = Y - (g.bot << 8) - 256;
+    if (dn > ryB) return;
+    R = (g.R[g.bot] * CIRC[dn * 128 / imax(ryB, 1)]) >> 8;
+    foot = true;
+  } else R = g.R[y];
+  const int32_t xl = imax((cx - R - 128 + 255) >> 8, 0), xr = imin((cx + R - 128) >> 8, W - 1);
+  if (y < g.top) {  // only an outline
+    const int32_t up = top - Y;
+    for (int32_t x = xl; x <= xr; x++) {
+      const int32_t ax = iabs(x * 256 + 128 - cx), arc = (ryT * CIRC[imin(ax * 128 / g.R[g.top], 128)]) >> 8, d = imin(R - ax, iabs(arc - up));
+      if (d < 260) line[x] = mix(line[x], SHINE, clip(300 - d, 0, 200));
+    }
+    return;
+  }
+  const int32_t Rw = imax(R - 300, 64), inv = 8388608 / Rw, ry = (Rw * 41) >> 8;
+  const int32_t lean = iabs(g.tilt >> 8) * (Rw >> 4) >> 4;
+  const bool wet = Y > g.wy - ry - lean - 300 && Y < g.base && g.lev > 0, sure = Y > g.wy + ry + lean + 500;
+  const uint16_t* S = sums + clip(y + g.S[clip(y, g.top, g.bot)], 0, H - 1) * 768;
+  const bool straw = g.straw && n < 4;
+  const int32_t sx = strawAt(g, Y), sw = g.r > 5000 ? 420 : 300;
+  int32_t have = -99, m0 = 0;
+  Sum a = {0, 0, 0};
+  for (int32_t x = xl; x <= xr; x++) {
+    const int32_t dx = x * 256 + 128 - cx, ax = iabs(dx), e = R - ax;
+    uint32_t c = line[x];
+    const int32_t q = imin((ax * inv) >> 12, 2047), u = q >> 4;
+    if (wet && ax < Rw) {
+      const int32_t arc = (ry * CIRC[u]) >> 8, face = g.wy + ((dx * (g.tilt >> 8)) >> 8) + ((g.rip * SINE[((dx >> 1) - t * 24) & 1023]) >> 14), d = Y - face - arc;
+      if (sure || d > -128) {
+        // the picture through the water: all of it that falls on this LED
+        if (have != x) {
+          m0 = through(cx, dx - 128, Rw, inv, far);
+          a = upTo(S, m0);
+        }
+        int32_t m1 = through(cx, dx + 128, Rw, inv, far);
+        if (iabs(m1 - m0) < 64) m1 = m0 + (m1 < m0 ? -64 : 64);
+        const Sum b = upTo(S, m1);
+        const uint32_t rec = 4194304u / (uint32_t)iabs(m1 - m0);
+        if (m1 > m0) c = rgb(((((b.r - a.r) & 0xffffff) >> 6) * rec) >> 16, ((((b.g - a.g) & 0xffffff) >> 6) * rec) >> 16, ((((b.b - a.b) & 0xffffff) >> 6) * rec) >> 16);
+        else c = rgb(((((a.r - b.r) & 0xffffff) >> 6) * rec) >> 16, ((((a.g - b.g) & 0xffffff) >> 6) * rec) >> 16, ((((a.b - b.b) & 0xffffff) >> 6) * rec) >> 16);
+        a = b, m0 = m1, have = x + 1;
+        c = mix(c, g.drink, 34);
+        if (q > 1500) c = mix(c, DARK, (q - 1500) >> 2);
+        if (straw) {  // it stands in the middle, so the water moves it out by a third and makes it as much thicker
+          const int32_t k = (Rw * MID[u]) >> 10, s = clip(sw + 128 - iabs((dx < 0 ? -k : k) - sx), 0, 256);
+          if (s) c = mix(c, strawInk(Y + dx), s);
+        }
+        if (!sure && d < 300) c = mix(c, SHINE, clip(330 - d, 0, 210));
+      } else {
+        if (Y - face + arc > 0) c = mix(c, mix(g.drink, SHINE, 110), 130);  // the top of the water
+        if (straw) c = mix(c, strawInk(Y + dx), clip(sw + 128 - iabs(dx - sx), 0, 256));
+      }
+    } else if (Y >= g.base) c = mix(c, 0xb4dcff, clip(150 - ((Y - g.base) >> 4), 40, 150));  // thick glass at the bottom
+    else if (straw && Y < g.wy + 300) c = mix(c, strawInk(Y + dx), clip(sw + 128 - iabs(dx - sx), 0, 256));
+    // the glass itself
+    if (e < 256) c = mix(c, SHINE, clip(e + 128, 0, 256) * 200 >> 8);
+    else if (e < 540) c = mix(c, DARK, 120);
+    else if (dx < 0 && q > 1130 && q < 1480 && Y > top + 2000 && Y < g.base - 1200) c = mix(c, SHINE, 150);
+    if (y <= g.top + 6) {  // the near side of the rim
+      const int32_t arc = (ryT * CIRC[imin(ax * 128 / R, 128)]) >> 8, d = iabs(arc - (Y - top));
+      if (d < 260) c = mix(c, SHINE, clip(300 - d, 0, 200));
+    }
+    if (foot && Y - (g.bot << 8) > 500) c = mix(c, SHINE, 90);
+    line[x] = c;
+  }
+}
+
+void draw() {
+  if (!sums || !init) return;
+  PFCanvas::setFrame(FRAME_W, FRAME_H);
+  const int32_t far = distance();
+  const Glass* pour = pg >= 0 && (phase == 1 || phase == 2) ? &G[pg] : nullptr;
+  for (int32_t y = 0; y < H; y++) {
+    const int32_t Y = y * 256 + 128;
+    if (y < FLOOR_) wall(y, 0, W - 1);
+    else
+      for (int32_t x = 0; x < W; x++) line[x] = mix(COUNTER, keep[((FLOOR_ - 1 - (y - FLOOR_)) % 12) * W + x], 110 - (y - FLOOR_) * 8);
+    if (y < FLOOR_ + 3) {
+      if (pour && Y > y0 && Y < y1) {  // what is poured
+        const int32_t w = imax((pour->r * 44) >> 8, 330) - ((y * pour->r) >> 12), cx = (pour->x >> 4) + (SINE[(y * 14 - t * 40) & 1023] >> 8);
+        for (int32_t x = imax((cx - w) >> 8, 0); x <= imin((cx + w) >> 8, W - 1); x++) {
+          const int32_t dx = x * 256 + 128 - cx, k = clip(w - iabs(dx) + 128, 0, 256);
+          line[x] = mix(line[x], dx < -(w >> 2) ? SHINE : dx > w >> 1 ? mix(pour->drink, DARK, 90) : pour->drink, (k * 220) >> 8);
+        }
+      }
+      for (const Glass& g : G) {
+        if (!g.on) continue;
+        if (g.straw && n < 4 && y >= g.top - 14 && y < g.top) strawTop(g, y);
+        if (y >= g.top - 6 && y <= g.bot + 3) glass(g, y, far);
+      }
+      for (const Bubble& b : B) {
+        if (!b.on || iabs(b.y - Y) >= b.r + 128) continue;
+        const int32_t cx = (G[b.g].x >> 4) + b.x;
+        for (int32_t x = imax((cx - 400) >> 8, 0); x <= imin((cx + 400) >> 8, W - 1); x++) {
+          const int32_t k = clip(b.r + 100 - iabs(x * 256 + 128 - cx) - (iabs(b.y - Y) >> 1), 0, 200);
+          if (k) line[x] = mix(line[x], SHINE, k);
+        }
+      }
+      if (y >= FLOOR_ - 12 && y < FLOOR_) memcpy(keep + (y % 12) * W, line, sizeof(line));
+    }
+    for (int32_t x = 0; x < W; x++) PFCanvas::setPixel(x, y, (uint8_t)(line[x] >> 16), (uint8_t)(line[x] >> 8), (uint8_t)line[x]);
+  }
+  PFCanvas::present();
+}
+}  // namespace SayWhen
