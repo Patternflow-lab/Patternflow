@@ -87,7 +87,8 @@ const newState = () => ({
   from: 0, to: 0, fade: 256, shown: -1, near: new Int32Array(LEVELS), far: new Int32Array(LEVELS),
   X0: new Int32Array(NS), Z0: new Int32Array(NS), X1: new Int32Array(NS), Z1: new Int32Array(NS), wt: new Int32Array(NS),
 });
-const slow = (s, inc, ph) => sinA(((Math.imul(s.t, inc) >>> 16) + ph) & 65535); // inc is 71582788 over the period in seconds
+const turnAt = (s, inc) => Math.imul(s.t, inc) >>> 16;
+const slow = (s, inc, ph) => sinA((turnAt(s, inc) + ph) & 65535); // inc is 71582788 over the period in seconds
 
 function kick(s, where, size) {
   for (let i = 0; i < KICKS; i++)
@@ -114,7 +115,7 @@ function tick(s) {
   s.loose += (s.k4 * 256 - s.loose) >> 4;
   const { th, om, set } = s, lo = s.loose >> 8, wind = s.wind >> 8;
   // a slow wandering of how far each row would like to stand from the next
-  const base = 236000 + wind * 9200, amp = 70 + ((lo + 256) >> 2), p1 = (Math.imul(s.t, 1936000) >>> 16), p2 = (Math.imul(s.t, -1223000) >>> 16);
+  const base = 236000 + wind * 9200, amp = 70 + ((lo + 256) >> 2), p1 = turnAt(s, 1936000), p2 = turnAt(s, -1223000);
   for (let y = 0; y < H - 1; y++) set[y] = base + Math.imul((sinA((y * 620 + p1) & 65535) * 3 + sinA((y * 1130 + p2) & 65535) * 2) >> 4, amp) >> 0;
   const c2 = lo < 0 ? 60 + ((-lo * 90) >> 8) : 60 - ((lo * 52) >> 8); // the speed of a turn, squared, in rows a tick
   const spin = 9000 * 1 + ((slow(s, 737000, 0) * 5 + slow(s, 1170000, 20000) * 4) >> 3); // the air turns it, and thinks better of it
@@ -151,7 +152,7 @@ function section(s, X, Z, end) {
   const base = roll < 512 ? 110 + ((roll * 460) >> 9) : 570 + (((roll - 512) * 1350) >> 9); // 1024 to the turn
   const arc = ((base * w) >> 8) * 64, half = arc >> 1, cap = half < 16384 ? sinA(half) : 16384;
   const gain = tdiv(16384 * 4096, cap) >> 0, inn = clip((arc - 36000) >> 6, 0, 700); // the inner edge comes in as the roll closes
-  const q1 = (Math.imul(s.t, 1025000) >>> 16) + end * 9000, q2 = (Math.imul(s.t, 3532000) >>> 16) + end * 22000;
+  const q1 = turnAt(s, 1025000) + end * 9000, q2 = turnAt(s, 3532000) + end * 22000;
   let mx = 0, mz = 0;
   for (let i = 0; i < NS; i++) {
     const u = i * 2 - (NS - 1), a = tdiv(half * u, NS - 1);
@@ -204,7 +205,14 @@ export function update(dt, input, params) {
   }
 }
 
-const A = new Int32Array(W + 2), B = new Int32Array(W + 2);
+const A = new Uint32Array(W + 1), B = new Uint32Array(W + 1), PX = new Int32Array(NS), PP = new Uint32Array(NS);
+function row(display, s, y, L) {
+  for (let x = 0; x < W; x++) {
+    const v = L[x], a = ((v >>> 16) * 5) >> 8, b = ((v & 65535) * 5) >> 8, c = s.near[a > 511 ? 511 : a] + s.far[b > 511 ? 511 : b];
+    const r = c >> 20, g = (c >> 10) & 1023, u = c & 1023;
+    display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, u > 255 ? 255 : u);
+  }
+}
 export function draw(display, params) {
   const s = params.st, { th, X0, Z0, X1, Z1, wt } = s;
   if (s.shown !== s.from * 100000 + s.to * 1000 + s.fade) {
@@ -230,34 +238,44 @@ export function draw(display, params) {
     wt[i] = (((104 * (512 - k) + ((th1 * 5) >> 1) * k) >> 9) * edge) >> 8;
   }
   const len = 14600 + ((slow(s, 1590000, 5000) * 900) >> 14), cy = 16384 + ((slow(s, 1021000, 40000) * 900) >> 14), perLen = tdiv(16777216, len);
-  for (let y = 0; y < H; y++) {
-    const Y = y * 256 + 128 - cy, v = (iabs(Y) * perLen) >> 16;
-    if (v >= 256) {
-      for (let x = 0; x < W; x++) display.setPixel(x, y, 0, 0, 0);
-      continue;
-    }
-    const tw = iabs(th[y < H - 1 ? y + 1 : y] - th[y ? y - 1 : y]) >> 16, keep = WRING[tw > 256 ? 256 : tw];
-    let R = 5000 + ((sinA((y * 300 + (Math.imul(s.t, 1490000) >>> 16)) & 65535) * 1000 + sinA((y * 560 - (Math.imul(s.t, 2017000) >>> 16)) & 65535) * 560) >> 14);
-    R = (((R * keep) >> 8) * ENV[v]) >> 8;
-    const cx = 8192 - 128 + ((sinA((y * 210 + (Math.imul(s.t, 1193000) >>> 16)) & 65535) * 1500 + sinA((y * 430 - (Math.imul(s.t, 811000) >>> 16)) & 65535) * 800) >> 14);
-    const a = (th[y] >> 10) & 65535, co = cosA(a), si = sinA(a), cR = (co * R) >> 14, sR = (si * R) >> 14, c8 = co >> 6, s8 = si >> 6;
-    const lit = 40 + tdiv(R * 216, 6200);
+  const w1 = turnAt(s, 1490000), w2 = turnAt(s, 2017000), w3 = turnAt(s, 1193000), w4 = turnAt(s, 811000);
+  let last = 0;
+  // every other row is worked out, and the row between lies halfway from the one before it
+  for (let y = 1; y < H; y += 2) {
+    const v = (iabs(y * 256 + 128 - cy) * perLen) >> 16, was = last;
+    let R = 0;
+    last = 0;
     A.fill(0);
     B.fill(0);
-    for (let i = 0; i < NS; i++) {
-      const X = X0[i] + ((X1[i] * y) >> 7), Z = Z0[i] + ((Z1[i] * y) >> 7);
-      const x = cx + ((X * cR + Z * sR) >> 12), xi = x >> 8;
-      if (xi < 0 || xi >= W - 1) continue;
-      const w = (wt[i] * lit) >> 8, n = clip((((Z * c8 - X * s8) >> 12) + 256) >> 1, 0, 256), f = x & 255, wn = (w * n) >> 8, wf = w - wn;
-      A[xi] += wn * (256 - f);
-      A[xi + 1] += wn * f;
-      B[xi] += wf * (256 - f);
-      B[xi + 1] += wf * f;
+    if (v < 256) {
+      const tw = iabs(th[y < H - 1 ? y + 1 : y] - th[y - 1]) >> 16, keep = WRING[tw > 256 ? 256 : tw];
+      R = 5000 + ((sinA((y * 300 + w1) & 65535) * 1000 + sinA((y * 560 - w2) & 65535) * 560) >> 14);
+      R = (((R * keep) >> 8) * ENV[v]) >> 8;
+      last = 40 + tdiv(R * 216, 6200);
     }
-    for (let x = 0; x < W; x++) {
-      const a1 = A[x] * 5 >> 14, b1 = B[x] * 5 >> 14, c = s.near[a1 > 511 ? 511 : a1] + s.far[b1 > 511 ? 511 : b1];
-      const r = c >> 20, g = (c >> 10) & 1023, b = c & 1023;
-      display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+    if (was | last) {
+      const cx = 8192 - 128 + ((sinA((y * 210 + w3) & 65535) * 1500 + sinA((y * 430 - w4) & 65535) * 800) >> 14);
+      const a = (th[y] >> 10) & 65535, co = cosA(a), si = sinA(a), cR = (co * R) >> 14, sR = (si * R) >> 14, c8 = co >> 6, s8 = si >> 6;
+      for (let i = 0; i < NS; i++) {
+        const X = X0[i] + ((X1[i] * y) >> 7), Z = Z0[i] + ((Z1[i] * y) >> 7), x1 = cx + ((X * cR + Z * sR) >> 12);
+        const n = clip((((Z * c8 - X * s8) >> 12) + 256) >> 3, 0, 64);
+        const p1 = (Math.imul((wt[i] * last) >> 10, 64 + n * 65535) >>> 6) & 0xff00ff; // the side near you in the top half, the side away in the bottom one
+        const x0 = (PX[i] + x1) >> 1, p0 = ((PP[i] + p1) >>> 1) & 0xff00ff, i0 = x0 >> 8, i1 = x1 >> 8;
+        PX[i] = x1;
+        PP[i] = p1;
+        if (i0 >= 0 && i0 < W) {
+          const q = Math.imul(p0, (x0 & 255) >> 4);
+          A[i0] += (p0 << 4) - q;
+          A[i0 + 1] += q;
+        }
+        if (i1 >= 0 && i1 < W) {
+          const q = Math.imul(p1, (x1 & 255) >> 4);
+          B[i1] += (p1 << 4) - q;
+          B[i1 + 1] += q;
+        }
+      }
     }
+    row(display, s, y - 1, A);
+    row(display, s, y, B);
   }
 }

@@ -54,7 +54,8 @@ float windK = 0.0f, rollK = 2.0f, threadsK = 0.0f, looseK = 0.06f;  // where the
 static int16_t SINE[1025], ENV[257], WRING[257], TONE[LEVELS];
 static uint32_t NEARC[LEVELS], FARC[LEVELS];  // the two sides' colours by how much sheet lies over an LED, packed in tens
 static int32_t TH[H], OM[H], SET[H];          // each row's angle, its speed, and where it would like to stand from the next
-static int32_t X0[NS], Z0[NS], X1[NS], Z1[NS], WT[NS];
+static int32_t X0[NS], Z0[NS], X1[NS], Z1[NS], WT[NS], PX[NS];
+static uint32_t PP[NS];
 static int32_t KW[KICKS], KN[KICKS], KS[KICKS];
 static int32_t k1 = 0, k2 = 0, k3 = 0, k4 = 0, windS = 0, rollS = 0, filmS = 0, looseS = 0, waitT = 0;
 static int32_t from = 0, to = 0, fade = 256, shown = -1;
@@ -228,6 +229,16 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
+// setFrame() has cleared the panel, so an LED with no sheet over it is left alone
+static inline void row(int32_t y, const uint32_t* L) {
+  for (int32_t x = 0; x < W; x++) {
+    const uint32_t v = L[x];
+    if (!v) continue;
+    const uint32_t a = ((v >> 16) * 5) >> 8, b = ((v & 65535) * 5) >> 8, c = NEARC[a > 511 ? 511 : a] + FARC[b > 511 ? 511 : b], r = c >> 20, g = (c >> 10) & 1023, u = c & 1023;
+    PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(u > 255 ? 255 : u));
+  }
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!init) {
@@ -259,36 +270,45 @@ void draw() {
   }
   const int32_t len = 14600 + ((slow(1590000u, 5000) * 900) >> 14), cy = 16384 + ((slow(1021000u, 40000) * 900) >> 14), perLen = 16777216 / len;
   const int32_t w1 = turnAt(1490000u), w2 = turnAt(2017000u), w3 = turnAt(1193000u), w4 = turnAt(811000u);
-  int32_t A[W + 1], B[W + 1];
-  for (int32_t y = 0; y < H; y++) {
-    const int32_t Y = y * 256 + 128 - cy, v = (iabs(Y) * perLen) >> 16;
-    if (v >= 256) {
-      for (int32_t x = 0; x < W; x++) PFCanvas::setPixel(x, y, 0, 0, 0);
-      continue;
+  int32_t last = 0;
+  // every other row is worked out, and the row between lies halfway from the one before it
+  for (int32_t y = 1; y < H; y += 2) {
+    const int32_t v = (iabs(y * 256 + 128 - cy) * perLen) >> 16, was = last;
+    int32_t R = 0;
+    last = 0;
+    if (v < 256) {
+      const int32_t tw = iabs(TH[y < H - 1 ? y + 1 : y] - TH[y - 1]) >> 16, keep = WRING[tw > 256 ? 256 : tw];
+      R = 5000 + ((sinA((y * 300 + w1) & 65535) * 1000 + sinA((y * 560 - w2) & 65535) * 560) >> 14);
+      R = (((R * keep) >> 8) * ENV[v]) >> 8;
+      last = 40 + R * 216 / 6200;
     }
-    const int32_t tw = iabs(TH[y < H - 1 ? y + 1 : y] - TH[y ? y - 1 : y]) >> 16, keep = WRING[tw > 256 ? 256 : tw];
-    int32_t R = 5000 + ((sinA((y * 300 + w1) & 65535) * 1000 + sinA((y * 560 - w2) & 65535) * 560) >> 14);
-    R = (((R * keep) >> 8) * ENV[v]) >> 8;
+    if (!(was | last)) continue;
     const int32_t cx = 8192 - 128 + ((sinA((y * 210 + w3) & 65535) * 1500 + sinA((y * 430 - w4) & 65535) * 800) >> 14);
-    const int32_t a = (TH[y] >> 10) & 65535, co = cosA(a), si = sinA(a), cR = (co * R) >> 14, sR = (si * R) >> 14, c8 = co >> 6, s8 = si >> 6;
-    const int32_t lit = 40 + R * 216 / 6200;
+    const int32_t a = (TH[y] >> 10) & 65535, co = cosA(a), si = sinA(a), cR = (co * R) >> 14, sR = (si * R) >> 14, c8 = co >> 6, s8 = si >> 6, lit = last;
+    uint32_t A[W + 1], B[W + 1];
     for (int32_t x = 0; x <= W; x++) A[x] = B[x] = 0;
     for (int32_t i = 0; i < NS; i++) {
-      const int32_t X = X0[i] + ((X1[i] * y) >> 7), Z = Z0[i] + ((Z1[i] * y) >> 7);
-      const int32_t x = cx + ((X * cR + Z * sR) >> 12), xi = x >> 8;
-      if ((uint32_t)xi >= (uint32_t)(W - 1)) continue;
-      const int32_t w = (WT[i] * lit) >> 8, n = clip((((Z * c8 - X * s8) >> 12) + 256) >> 1, 0, 256), f = x & 255, wn = (w * n) >> 8, wf = w - wn;
-      const int32_t na = wn * f, fa = wf * f;
-      A[xi] += (wn << 8) - na;
-      A[xi + 1] += na;
-      B[xi] += (wf << 8) - fa;
-      B[xi + 1] += fa;
+      const int32_t X = X0[i] + ((X1[i] * y) >> 7), Z = Z0[i] + ((Z1[i] * y) >> 7), x1 = cx + ((X * cR + Z * sR) >> 12);
+      const uint32_t n = (uint32_t)clip((((Z * c8 - X * s8) >> 12) + 256) >> 3, 0, 64);
+      const uint32_t p1 = (((uint32_t)(WT[i] * lit) >> 10) * (64 + n * 65535) >> 6) & 0xff00ffu;  // the side near you in the top half, the side away in the bottom one
+      const int32_t x0 = (PX[i] + x1) >> 1;
+      const uint32_t p0 = ((PP[i] + p1) >> 1) & 0xff00ffu;
+      PX[i] = x1;
+      PP[i] = p1;
+      const uint32_t i0 = (uint32_t)(x0 >> 8), i1 = (uint32_t)(x1 >> 8);
+      if (i0 < (uint32_t)W) {
+        const uint32_t q = p0 * ((uint32_t)(x0 & 255) >> 4);
+        A[i0] += (p0 << 4) - q;
+        A[i0 + 1] += q;
+      }
+      if (i1 < (uint32_t)W) {
+        const uint32_t q = p1 * ((uint32_t)(x1 & 255) >> 4);
+        B[i1] += (p1 << 4) - q;
+        B[i1 + 1] += q;
+      }
     }
-    for (int32_t x = 0; x < W; x++) {
-      const int32_t a1 = (A[x] * 5) >> 14, b1 = (B[x] * 5) >> 14;
-      const uint32_t c = NEARC[a1 > 511 ? 511 : a1] + FARC[b1 > 511 ? 511 : b1], r = c >> 20, g = (c >> 10) & 1023, b = c & 1023;
-      PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));
-    }
+    row(y - 1, A);
+    row(y, B);
   }
   PFCanvas::present();
 }
