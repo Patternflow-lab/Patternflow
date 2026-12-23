@@ -69,7 +69,7 @@ struct Shell {
   int32_t kind, paint, n, ph, sp;
   int32_t reach, k0, k1;        // how far its rims swing, and the rows it is on
   bool open, on;
-  uint32_t dim, rim, line;
+  uint32_t dim, white, lip[38];
   uint32_t* lut;
   uint8_t* tile;
 };
@@ -80,20 +80,32 @@ static uint32_t* BUF = nullptr;
 static uint8_t *BROAD = nullptr, *CAPS = nullptr;
 static Shell shells[SL];
 static int16_t SINE[1024], PROF[KINDS][257];
-static uint16_t TURN[256];
-static int16_t OUTW[256], WAVE[256], LIT[256], GLOSS[256], DEEP[256], LEAN[64], REACH[64];
-static uint8_t AROUND[4][256], GLOW[32 * 64];
+// what a place across a shell is: how far it stands out, how much of the lamp it gets and throws back, and how far round
+struct Place {
+  int16_t out, lit, gloss;
+  uint16_t turn;
+};
+static Place ACROSS[256];
+static int16_t WAVE[256], DEEP[256], LEAN[64], REACH[64], PETAL[256];
+static uint8_t GLOW[32 * 64];
 static uint32_t HAZE[60];
 // The halves of the seven that show, two a shell, along each column of LEDs. A row k is counted from the middle of the
 // panel out, so that both halves of a shell read the same. FRONT and BACK are where its rim crosses the column on our side
 // and on the far one, and FS and BS how steeply; RAD is how wide it is at row k; and it is solid from row TOP to row END,
 // and gone by row GONE, in the columns that far from the middle
 constexpr int32_t M = SL - 1;
-static int16_t FRONT[M * 2 * W], BACK[M * 2 * W], RAD[M * 2 * H];
+static int16_t *FRONT = nullptr, *BACK = nullptr, *RAD = nullptr;
 static uint8_t FS[M * 2 * W], BS[M * 2 * W];
+static int8_t FRONTA[M * 2 * W], FRONTB[M * 2 * W], BACKA[M * 2 * W], BACKB[M * 2 * W], HOLEA[M * 2 * W], HOLEB[M * 2 * W];
 static int8_t TOP[M * 2 * 32], END[M * 2 * 32], GONE[M * 2 * 32];
-static int32_t STEP[H];
-static int16_t ROWL[H], ROWG[H];
+// a row of the half in hand: how fast it goes across, how far down the painting it is, what it gets of the lamp and of the
+// gloss, and how wide it is
+struct Row {
+  int32_t step;
+  int16_t q, lamp, gloss, wide;
+};
+static Row ROWS_AT[H];
+static int32_t WIDEST[KINDS];
 static uint32_t rs = 1;
 static int32_t acc = 0, k1 = 0, k3 = 0, k4 = 0, want = 512, nq = 512, head = 0, wait = 60, more = 0, cold = 0;
 static int32_t last0 = 99, last1 = 99, lastF = 9, lastM = 9, bg[3] = {0, 0, 0};
@@ -214,10 +226,13 @@ void setup() {
   BUF = (uint32_t*)PFMem::alloc(N * 4);
   BROAD = (uint8_t*)PFMem::alloc(8 * CUT * COLS + 15 * REST);
   CAPS = BROAD + 8 * CUT * COLS;
-  uint32_t* luts = (uint32_t*)PFMem::alloc(SL * (256 * 4 + ROWS * COLS));
-  uint8_t* tiles = (uint8_t*)(luts + SL * 256);
+  FRONT = (int16_t*)PFMem::alloc(M * 2 * (W + W + H) * 2);
+  BACK = FRONT + M * 2 * W;
+  RAD = BACK + M * 2 * W;
+  uint32_t* luts = (uint32_t*)PFMem::alloc(SL * (512 * 4 + ROWS * COLS));
+  uint8_t* tiles = (uint8_t*)(luts + SL * 512);
   for (int32_t i = 0; i < SL; i++) {
-    shells[i].lut = luts + i * 256;
+    shells[i].lut = luts + i * 512;
     shells[i].tile = tiles + i * ROWS * COLS;
   }
   // Bhaskara's sine, 1024 to the turn, Q14
@@ -231,6 +246,7 @@ void setup() {
       while (j < 31 && -SINE[((j + 1) * 16 + 256) & 1023] < y) j++;
       const int32_t a = -SINE[(j * 16 + 256) & 1023], b = -SINE[((j + 1) * 16 + 256) & 1023];
       PROF[k][i] = (int16_t)(SHAPES[k][j] + (SHAPES[k][j + 1] - SHAPES[k][j]) * clip(y - a, 0, b - a) / (b - a));
+      WIDEST[k] = imax(WIDEST[k], PROF[k][i]);
     }
   // Across a shell, from its left edge at 0 to its right at 255: how far round it that is, how far it stands out towards
   // us, how far the seam may swing there (the petals close up towards the edge, where they would be slivers), how much of
@@ -239,23 +255,23 @@ void setup() {
     const int32_t x = i * 2 - 255;
     while (a < 255 && SINE[(a + 1) & 1023] <= x * 64) a++;
     const int32_t s = SINE[a & 1023];
-    TURN[i] = (uint16_t)((a + 256) * 64 + (x * 64 - s) * 64 / imax(SINE[(a + 1) & 1023] - s, 1));  // 65536 to the turn
-    OUTW[i] = (int16_t)isqrt(65536 - x * x);
-    WAVE[i] = (int16_t)imin(OUTW[i] * 4 / 3, 256);
-    const int32_t l = (OUTW[i] * 215 - x * 150) >> 8, e = clip(iabs(x) - 205, 0, 50);  // up and to the left
-    LIT[i] = (int16_t)clip(112 + l + (x > 0 ? e * 2 : 0), 112, 256);
+    ACROSS[i].turn = (uint16_t)((a + 256) * 64 + (x * 64 - s) * 64 / imax(SINE[(a + 1) & 1023] - s, 1));  // 65536 to the turn
+    const int32_t out = isqrt(65536 - x * x);
+    ACROSS[i].out = (int16_t)out;
+    WAVE[i] = (int16_t)imin(out * 4 / 3, 256);
+    const int32_t l = (out * 215 - x * 150) >> 8, e = clip(iabs(x) - 205, 0, 50);  // up and to the left
+    ACROSS[i].lit = (int16_t)clip(112 + l + (x > 0 ? e * 2 : 0), 112, 256);
     const int32_t g = x + 122, h = x - 190;
-    GLOSS[i] = (int16_t)(clip(330 * 330 / (330 + g * g) - 40, 0, 256) + clip(80 * 260 / (260 + h * h) - 14, 0, 256));
-    DEEP[i] = (int16_t)clip(120 + ((x * 90 + OUTW[i] * 60) >> 8), 0, 256);
+    ACROSS[i].gloss = (int16_t)(clip(330 * 330 / (330 + g * g) - 40, 0, 256) + clip(80 * 260 / (260 + h * h) - 14, 0, 256));
+    DEEP[i] = (int16_t)clip(120 + ((x * 90 + out * 60) >> 8), 0, 256);
   }
   // what a height is worth across a line that climbs i / 4 LEDs a LED, and how far up and down the line is half a LED wide
   for (int32_t i = 0; i < 64; i++) {
     REACH[i] = (int16_t)(isqrt(65536 + i * i * 4096) >> 1);
     LEAN[i] = (int16_t)(128 * 256 / REACH[i]);
   }
-  // how far round a shell of 7 to 10 repeats each place across it is, 256 to the repeat
-  for (int32_t n = 0; n < 4; n++)
-    for (int32_t i = 0; i < 256; i++) AROUND[n][i] = (uint8_t)((TURN[i] * (n + 7)) >> 8);
+  // a seam's way up and down, 256 to the petal: they are narrower than what is between them
+  for (int32_t i = 0; i < 256; i++) PETAL[i] = (int16_t)(((SINE[i * 4] >> 6) * (256 - clip(SINE[i * 4] >> 8, -44, 64))) >> 8);
   // the light behind them all, at every other LED
   for (int32_t x = 0; x < W; x += 2)
     for (int32_t y = 0; y < H; y += 2) GLOW[x * 32 + (y >> 1)] = (uint8_t)(50 * 500 / (500 + (((y - 63) * (y - 63)) >> 2) + (x - 31) * (x - 31)));
@@ -264,9 +280,9 @@ void setup() {
     for (int32_t x = 0; x < COLS; x++) {
       const int32_t px = iabs(x * 2 - 31) * 5, po = 160 - px, py = r * 10;
       if (r < CUT)
-        for (int32_t m = 0; m < 8; m++) broad(BROAD + (m * CUT + r) * COLS + x, m, px, po, py);
+        for (int32_t m = 0; m < 8; m++) broad(BROAD + (m * COLS + x) * CUT + r, m, px, po, py);
       else
-        for (int32_t b = 0; b < 15; b++) caps(CAPS + b * REST + (r - CUT) * COLS + x, b, px, po, py);
+        for (int32_t b = 0; b < 15; b++) caps(CAPS + b * REST + x * (ROWS - CUT) + r - CUT, b, px, po, py);
     }
 }
 
@@ -286,16 +302,23 @@ static void born(int32_t i) {
   const uint32_t* P = PAINTS[p];
   // the paint is kept as what the lamp adds to what it looks like in the dark
   c.dim = mix(0, mix(P[0], P[2], 128), 80);
-  for (int32_t t = 0; t < 256; t++) c.lut[t] = over(mix(P[t >> 6], P[(t >> 4) & 3], (uint32_t)((t & 15) * 256 / 15)), c.dim);
-  c.rim = over(P[3], c.dim);
-  c.line = over(P[2], c.dim);
+  for (int32_t t = 0; t < 256; t++) {
+    const uint32_t v = over(mix(P[t >> 6], P[(t >> 4) & 3], (uint32_t)((t & 15) * 256 / 15)), c.dim);
+    c.lut[t * 2] = v & 0xff00ffu;  // red and blue, and green
+    c.lut[t * 2 + 1] = (v >> 8) & 255u;
+  }
+  // from the rim in: the lip, the line under it, and the paint
+  for (int32_t t = 0; t < 38; t++) c.lip[t] = over(mix(mix(P[3], P[2], (uint32_t)imin(t * 16, 256)), P[0], (uint32_t)clip(t * 16 - 344, 0, 256)), c.dim);
+  c.white = 255u - (uint32_t)imax(imax((int32_t)(c.dim >> 16), (int32_t)((c.dim >> 8) & 255u)), (int32_t)(c.dim & 255u));  // what is left for the gloss
   int32_t m = rnd(8);
   if (m == lastM) m = (m + 1) % 8;
   lastM = m;
   const int32_t b = m == 5 ? 12 : rnd(12);
-  memcpy(c.tile, BROAD + m * CUT * COLS, CUT * COLS);
-  memcpy(c.tile + CUT * COLS, CAPS + b * (ROWS - CUT) * COLS, (ROWS - CUT) * COLS);
-  c.n = 7 + rnd(4);
+  for (int32_t x = 0; x < COLS; x++) {
+    memcpy(c.tile + x * ROWS, BROAD + (m * COLS + x) * CUT, CUT);
+    memcpy(c.tile + x * ROWS + CUT, CAPS + (b * COLS + x) * (ROWS - CUT), ROWS - CUT);
+  }
+  c.n = 7 + rnd(3);
   c.ph = rnd(65536);
   c.sp = (40 + rnd(40)) * (cold ? 1 : -1);
 }
@@ -356,7 +379,7 @@ void update(float dt, const InputFrame& input) {
 // how far each rim stands from the middle, and how wide the shell is, 256ths of a LED
 static void place(Shell& c) {
   const int32_t a = c.a >> 4, q = a > 4096 ? (a - 4096) * 256 / nq : 0, u = imin(q, 4096);
-  const int32_t bent = k3 < 0 ? (u * u) >> 12 : isqrt(u << 12);
+  const int32_t bent = k3 < 0 ? (u * u) >> 12 : k3 ? isqrt(u << 12) : 0;
   const int32_t e = 13300 + k3 * 16;
   c.rho = (e * (u + (((bent - u) * iabs(k3)) >> 8))) >> 12;
   if (q > 4096) c.rho += (imin(q - 4096, 8192) * 24000) >> 12;
@@ -368,36 +391,44 @@ static void place(Shell& c) {
     c.w = w1 + (((34 * 256 - w1) * u) >> 12);
   }
   c.h = (c.w * SHAPES[c.kind][33]) >> 8;
-  c.amp = (((c.h * (k1 + 256)) >> 9) * (k1 + 256) * 6) >> 13;  // the seam's petals, up to 3 parts in 8 of the way to the pole
+  c.amp = (((c.h * (k1 + 256)) >> 9) * (k1 + 512) * 3) >> 13;  // the seam's petals, up to a quarter of the way to the pole
   c.amp = imin(c.amp, e * 200 / nq);                           // and no further than the next rim
   c.tip = clip(c.rho / 190, 0, 96);                            // how much we look into a rim, from half way up
 }
 
 static int32_t row(int32_t v) { return (v + 127) >> 8; }  // the first row whose middle is past v
+static int32_t wide(const Shell& c) { return imin((c.w * WIDEST[c.kind] + 255) >> 8, 8191); }  // as far out as it gets
 static void rims(const Shell& c, int32_t h, int32_t sg, bool back) {
   static int32_t l[W + 2];  // a rim, with a column to spare at both ends
-  const int32_t step = 127 * 65536 / c.w, kp = 128 * 65536 / c.h, tw = (c.w * c.tip) >> 8, ph = ((c.ph + sg * (c.rho >> 1)) * c.n) >> 8;
-  const uint8_t* tn = AROUND[c.n - 7];
-  for (int32_t x = 0; x < W; x++) {
-    const int32_t i = clip((128 * 65536 + (x * 256 - 8064) * step) >> 16, 0, 255), dip = (tw * OUTW[i]) >> 8;
-    const int32_t sw = sg * WAVE[i] * (SINE[((back ? ph - tn[i] : ph + tn[i]) & 255) << 2] >> 6), v = (c.amp * sw) >> 16;
-    l[x + 1] = c.rho + (back ? -dip : dip) + ((v * (256 - clip((v * kp) >> 15, -44, 256))) >> 8);
-  }
-  l[0] = l[1];
-  l[W + 1] = l[W];
+  const int32_t tw = (c.w * c.tip) >> 8, ph = sg * (c.ph + sg * (c.rho >> 1)) * c.n, at = back ? -1 : 1, way = sg * at * c.n;
   int16_t* to = (back ? BACK : FRONT) + h * W;
   uint8_t* st = (back ? BS : FS) + h * W;
-  for (int32_t x = 0; x < W; x++) {
-    to[x] = (int16_t)l[x + 1];
-    st[x] = (uint8_t)imin(iabs(l[x + 2] - l[x]) >> 7, 63);
+  const int32_t x0 = (8192 - wide(c)) >> 8, x1 = W - x0, step = 127 * 65536 / c.w;
+  for (int32_t x = x0, i16 = 128 * 65536 + (x0 * 256 - 8064) * step; x < x1; x++, i16 += step * 256) {
+    const int32_t i = clip(i16 >> 16, 0, 255);
+    l[x + 1] = c.rho + at * ((tw * ACROSS[i].out) >> 8) + ((c.amp * WAVE[i] * PETAL[((ph + way * ACROSS[i].turn) >> 8) & 255]) >> 16);
   }
+  l[x0] = l[x0 + 1];
+  l[x1 + 1] = l[x1];
+  int8_t *from = (back ? BACKA : FRONTA) + h * W, *full = (back ? BACKB : FRONTB) + h * W;
+  const auto put = [&](int32_t x, int32_t v, int32_t s) {
+    to[x] = (int16_t)v;
+    st[x] = (uint8_t)s;
+    from[x] = (int8_t)clip(row(v - REACH[s]), -64, 64);
+    full[x] = (int8_t)clip(row(v + REACH[s]), -64, 64);
+  };
+  for (int32_t x = 0; x < x0; x++) {
+    put(x, c.rho, 0);
+    put(W - 1 - x, c.rho, 0);
+  }
+  for (int32_t x = x0; x < x1; x++) put(x, l[x + 1], imin(iabs(l[x + 2] - l[x]) >> 7, 63));
 }
 static void shape(Shell& c, int32_t h, int32_t sg) {
   const int32_t kp = 128 * 65536 / c.h;
   const int16_t* P = PROF[c.kind];
   int16_t* R = RAD + h * H + 64;
   int8_t *top = TOP + h * 32, *end = END + h * 32, *gone = GONE + h * 32;
-  const int32_t k0 = clip((c.rho - c.reach) >> 8, -64, 63), k1 = clip(((c.rho + c.h) >> 8) + 1, k0 + 1, 64), kc = clip(c.rho >> 8, k0, k1 - 1);
+  const int32_t k0 = clip((c.rho - c.reach) >> 8, -64, 62) & ~1, k1 = clip((((c.rho + c.h) >> 8) + 2) & ~1, k0 + 2, 64), kc = clip(c.rho >> 8, k0, k1 - 1);
   for (int32_t k = k0; k < k1; k++) {
     const int32_t yi = 128 + ((sg * (k * 256 + 128 - c.rho) * kp) >> 16), r = yi < 0 || yi > 256 ? 0 : (c.w * P[yi]) >> 8;
     R[k] = (int16_t)(r < 128 ? 0 : r);
@@ -417,91 +448,158 @@ static void shape(Shell& c, int32_t h, int32_t sg) {
   rims(c, h, sg, false);
   if (c.open) rims(c, h, sg, true);
 }
-// the outside of a half, as far as the rim of the next one out hides it
+
+static inline uint32_t lamp(uint32_t dim, uint32_t col, uint32_t l) { return dim + ((((col & 0xff00ffu) * l) >> 8) & 0xff00ffu) + ((((col & 0xff00u) * l) >> 8) & 0xff00u); }
+static inline uint32_t gloss(uint32_t dim, uint32_t white, uint32_t col, int32_t l, int32_t g) { return lamp(dim, col, (uint32_t)((l * (256 - g)) >> 8)) + (((uint32_t)g * white) >> 8) * 0x10101u; }
+// The outside of a half as one column of LEDs meets it: the painting there, the lamp, and the colour it has in the dark
+struct Coat {
+  const uint8_t* tile;
+  const uint32_t* lut;
+  uint32_t dim, white;
+  int32_t n, ph, tw, X, ax;
+};
+// the painting down a column, p the LED of row r. EDGE is where the shell may end
+template <bool EDGE>
+static __attribute__((noinline)) void paint(const Coat& c, uint32_t* p, const int32_t sg, const Row* r, const Row* const last) {
+  const uint32_t* const lut = c.lut;
+  const uint8_t* const tile = c.tile;
+  const int32_t ph = c.ph, n = c.n, tw = c.tw, X = c.X;
+  for (; r < last; r++, p += sg) {
+    int32_t i = (128 * 65536 + X * r->step) >> 16, cov = 256;
+    if (EDGE) {
+      cov = r->wide - c.ax;
+      if (cov <= 0) continue;
+      i = clip(i, 0, 255);
+    }
+    const Place& a = ACROSS[i];
+    const uint32_t* const q = lut + tile[(((a.turn * n + ph) >> 5) & 0x7c0) + (iabs(r->q - ((tw * a.out) >> 8)) >> 8)] * 2;
+    uint32_t l = (uint32_t)((a.lit * r->lamp) >> 8), add = c.dim;
+    if (a.gloss) {
+      const uint32_t g = (uint32_t)(a.gloss * r->gloss) >> 8;
+      l = (l * (256u - g)) >> 8;
+      add += ((g * c.white) >> 8) * 0x10101u;
+    }
+    const uint32_t col = ((q[0] * l) >> 8 & 0xff00ffu) + (q[1] * l & 0xff00u) + add;
+    *p = EDGE && cov < 256 ? mix(*p, col, (uint32_t)cov) : col;
+  }
+}
+// the lip, and the line under it: as far as d inside the rim is short of deep. Gives back the row it got to
+static __attribute__((noinline)) const Row* edge(const Coat& c, uint32_t* p, const int32_t sg, const Row* r, const Row* const last, const uint32_t* const lips, int32_t d, const int32_t lean, const int32_t deep, const Place& a) {
+  const int32_t L = a.lit, G = a.gloss, ax = c.ax, lip = deep - 600;
+  for (; r < last && d < deep; r++, d += lean, p += sg) {
+    const int32_t cov = imin(r->wide - ax, d + 128);
+    if (cov <= 0) continue;
+    uint32_t col = lips[imax(d - lip, 0) >> 4];
+    const int32_t l = (L * r->lamp) >> 8;
+    col = G ? gloss(c.dim, c.white, col, l, (G * r->gloss) >> 8) : lamp(c.dim, col, (uint32_t)l);
+    *p = cov < 256 ? mix(*p, col, (uint32_t)cov) : col;
+  }
+  return r;
+}
+// where what is inside a half hides it, all of them together. m is the next one in, on this side
+static void hole(const Shell* m, int32_t h) {
+  int8_t *A = HOLEA + h * W, *B = HOLEB + h * W;
+  if (!m) {
+    memset(A, 64, W);
+    memset(B, 64, W);
+    return;
+  }
+  const int8_t *f = FRONTB + h * W - 128, *g = BACKB + h * W - 128, *top = TOP + h * 32 - 64, *end = END + h * 32 - 64;
+  for (int32_t x = 0; x < W; x++) {
+    const int32_t q = x < 32 ? 31 - x : x - 32, a1 = h > 3 ? A[x - 128] : 64, b1 = h > 3 ? B[x - 128] : 64;
+    int32_t a = imax(m->open ? imin(f[x], g[x]) : f[x], top[q]), b = end[q];
+    if (b <= a) {
+      a = a1;
+      b = b1;
+    } else if (a1 < b1 && a <= b1 && a1 <= b) {
+      a = imin(a, a1);
+      b = imax(b, b1);
+    }
+    A[x] = (int8_t)a;
+    B[x] = (int8_t)b;
+  }
+}
+// as far as the rim of the next one out hides it
 static void outside(const Shell& c, const Shell* n, int32_t h, int32_t sg, int32_t heat) {
-  const int16_t* R = RAD + h * H + 64;
-  const int32_t tw = (c.w * c.tip) >> 8, kr = ROWS * 65536 / c.h, kp = 128 * 65536 / c.h, rn = n ? n->rho : 40000;
-  const uint8_t *tn = AROUND[c.n - 7], *tile = c.tile;
-  const int32_t ph = (((c.ph + sg * (c.rho >> 1)) * c.n) >> 8) + (sg < 0 ? 192 : 64);
-  const uint32_t *lut = c.lut, dim = c.dim, rim = c.rim, line = c.line;
-  const int32_t lip = 200 + imin(c.rho >> 3, 300), deep = heat ? 2048 : lip + 600;
+  static uint32_t hot[38];
+  const int16_t *R = RAD + h * H + 64, *F = FRONT + h * W;
+  const uint8_t* S = FS + h * W;
+  const int32_t kp = 128 * 65536 / c.h, rn = n ? n->rho : 40000, lip = imin(imin((c.rho >> 1) - 256, 200 + (c.rho >> 3)), 500), deep = lip + 600;
+  const uint32_t* lips = c.lip;
+  if (heat) {
+    for (int32_t t = 0; t < 38; t++) hot[t] = mix(c.lip[t], 0xffffffu, (uint32_t)((heat * (44 - t)) >> 6));
+    lips = hot;
+  }
+  const int32_t kr = ROWS * 65536 / (c.h + 520);
+  Coat o = {c.tile, c.lut, c.dim, c.white, c.n, (c.ph + sg * (c.rho >> 1)) * c.n + (sg < 0 ? 49152 : 16384), (((c.w * c.tip) >> 8) * kr) >> 8, 0, 0};
   const int32_t last = n ? imin(c.k1, row(n->rho + n->reach)) : c.k1;
   for (int32_t k = c.k0; k < last; k++) {
-    const int32_t r = R[k], y = sg * (k * 256 + 128), yi = 128 + ((sg * (k * 256 + 128 - c.rho) * kp) >> 16);
-    STEP[k + 64] = r ? 127 * 65536 / r : 0;
+    const int32_t y = sg * (k * 256 + 128), yi = 128 + ((sg * (k * 256 + 128 - c.rho) * kp) >> 16);
     // what stands round it keeps the lamp off it: a long shadow under the rim above, a short one in the cup below
     const int32_t sh = clip(imin(132 + ((y + rn) >> 4), 150 + ((rn - y) >> 3)), 132, 256);
-    ROWL[k + 64] = (int16_t)((clip(360 - yi, 205, 256) * sh) >> 8);
-    ROWG[k + 64] = (int16_t)((clip(330 - iabs(yi - 84) * 3, 0, 256) * sh) >> 8);
+    ROWS_AT[k + 64] = {127 * 65536 / imax(R[k], 128), (int16_t)(((k * 256 + 128 - c.rho) * kr) >> 8), (int16_t)((clip(360 - yi, 205, 256) * sh) >> 8), (int16_t)((clip(330 - iabs(yi - 84) * 3, 0, 256) * sh) >> 8), R[k]};
   }
-  const int32_t wide = imin((c.w * 268) >> 8, 8191), x0 = (8192 - wide) >> 8, x1 = (8192 + wide + 255) >> 8;
-  const int16_t* F = FRONT + h * W;
-  for (int32_t x = x0; x < x1; x++) {
-    const int32_t X = x * 256 - 8064, a = h * 32 + (X < 0 ? 31 - x : x - 32), f = F[x], s = FS[h * W + x], lean = LEAN[s], w = REACH[s];
-    int32_t end = imin(GONE[a], last), k = imax(row(f - w), c.k0);
+  const int32_t x0 = (8192 - wide(c)) >> 8, step = 127 * 65536 / c.w;
+  for (int32_t x = x0; x < W - x0; x++) {
+    const int32_t a = h * 32 + (x < 32 ? 31 - x : x - 32), f = F[x], lean = LEAN[S[x]];
+    int32_t end = imin(GONE[a], last), k = imax(FRONTA[h * W + x], c.k0);
     if (n) {
-      const int32_t t = imax(row(F[128 + x] + REACH[FS[h * W + 128 + x]]), TOP[a + 64]);
+      const int32_t t = imax(FRONTB[h * W + 128 + x], TOP[a + 64]);
       if (t < END[a + 64]) end = imin(end, t);
     }
-    const int32_t near = imin(imax(row(f + ((deep * w) >> 7)), TOP[a]), end), solid = imin(END[a], end);
+    if (k >= end) continue;
+    o.X = x * 256 - 8064;
+    o.ax = iabs(o.X) - 128;
+    const int32_t i = clip((128 * 65536 + o.X * step) >> 16, 0, 255);
     uint32_t* const p = BUF + x * H + (sg < 0 ? 63 : 64);
-    // by the rim, down the middle of it, and where it turns away from us
-    const auto at = [&](int32_t i, int32_t z) __attribute__((always_inline)) { return lut[tile[imin((iabs(z) * kr) >> 16, 63) * COLS + (((tn[i] + ph) & 255) >> 3)]]; };
-    const auto lit = [&](uint32_t c, int32_t k, int32_t i, int32_t g) __attribute__((always_inline)) {
-      const uint32_t l = (uint32_t)((LIT[i] * ROWL[k + 64]) >> 8);
-      c = dim + ((((c & 0xff00ffu) * l) >> 8) & 0xff00ffu) + ((((c & 0xff00u) * l) >> 8) & 0xff00u);
-      return g > 0 ? mix(c, 0xffffffu, (uint32_t)g) : c;
-    };
-    const auto edge = [&](int32_t to, bool by) __attribute__((always_inline)) {
-      for (; k < to; k++) {
-        const int32_t d = by ? ((k * 256 + 128 - f) * lean) >> 8 : 128, cov = imin(imin(R[k] + 128 - iabs(X), 256), d + 128);
-        if (cov <= 0) continue;
-        const int32_t i = clip((128 * 65536 + X * STEP[k + 64]) >> 16, 0, 255), z = k * 256 + 128 - c.rho - ((tw * OUTW[i]) >> 8);
-        uint32_t col = at(i, z);
-        int32_t g = (GLOSS[i] * ROWG[k + 64]) >> 8;
-        if (by) {
-          if (d < lip + 600) col = mix(mix(rim, line, (uint32_t)clip(d - lip, 0, 256)), col, (uint32_t)clip(d - lip - 344, 0, 256));  // the lip, and the line under it
-          if (heat) g = imin(g + ((heat * clip(2048 - d, 0, 2048)) >> 12), 256);
-        }
-        col = lit(col, k, i, g);
-        p[sg * k] = cov < 256 ? mix(p[sg * k], col, (uint32_t)cov) : col;
-      }
-    };
-    edge(near, true);
-    for (; k < solid; k++) {
-      const int32_t i = (128 * 65536 + X * STEP[k + 64]) >> 16, z = k * 256 + 128 - c.rho - ((tw * OUTW[i]) >> 8);
-      p[sg * k] = lit(at(i, z), k, i, (GLOSS[i] * ROWG[k + 64]) >> 8);
-    }
-    edge(end, false);
+    const Row* const at = ROWS_AT + 64;
+    k = (int32_t)(edge(o, p + sg * k, sg, at + k, at + end, lips, (((128 - f) * lean) >> 8) + k * lean, lean, deep, ACROSS[i]) - at);
+    // down the middle of it, and where it turns away from us
+    const int32_t top = imin(TOP[a], end), solid = imin(END[a], end);
+    if (k < top) paint<true>(o, p + sg * k, sg, at + k, at + top);
+    k = imax(k, top);
+    if (k < solid) paint<false>(o, p + sg * k, sg, at + k, at + solid);
+    k = imax(k, solid);
+    if (k < end) paint<true>(o, p + sg * k, sg, at + k, at + end);
   }
 }
 // and the inside, but for what the next one in hides
-static void inside(const Shell& c, const Shell* m, int32_t h, int32_t sg, int32_t heat) {
+static void inside(const Shell& c, int32_t h, int32_t sg, int32_t heat) {
   const int16_t* R = RAD + h * H + 64;
-  const uint32_t inner = mix(PAINTS[c.paint][4], HOT, (uint32_t)heat), rim = PAINTS[c.paint][3], dim = c.dim;
-  const int32_t wide = imin((c.w * 268) >> 8, 8191), x0 = (8192 - wide) >> 8, x1 = (8192 + wide + 255) >> 8;
-  for (int32_t k = c.k0; k < c.k1; k++) STEP[k + 64] = R[k] ? 127 * 65536 / R[k] : 0;
-  for (int32_t x = x0; x < x1; x++) {
-    const int32_t X = x * 256 - 8064, a = h * 32 + (X < 0 ? 31 - x : x - 32), o = h * W + x, f = BACK[o], lean = LEAN[BS[o]];
-    const int32_t t = imax(row(FRONT[o] + REACH[FS[o]]), TOP[a]), end = imin(GONE[a], t < END[a] ? t : c.k1);
-    int32_t k = imax(row(f - REACH[BS[o]]), c.k0), from = 64, to = 64;
-    if (m) {
-      const int32_t i = o - 128;
-      from = row(FRONT[i] + REACH[FS[i]]);
-      if (m->open) from = imin(from, row(BACK[i] + REACH[BS[i]]));
-      from = imax(from, TOP[a - 64]);
-      to = END[a - 64];
+  const uint32_t dim = c.dim, inner = over(mix(PAINTS[c.paint][4], HOT, (uint32_t)heat), dim), rim = PAINTS[c.paint][3];
+  const int32_t x0 = (8192 - wide(c)) >> 8, step = 127 * 65536 / c.w, least = heat >> 2;
+  uint32_t depth[65];
+  for (uint32_t l = 0; l <= 64; l++) depth[l] = lamp(dim, inner, l * 4);
+  for (int32_t x = x0; x < W - x0; x++) {
+    const int32_t a = h * 32 + (x < 32 ? 31 - x : x - 32), o = h * W + x, f = BACK[o];
+    const int32_t t = imax(FRONTB[o], TOP[a]), end = imin(GONE[a], t < END[a] ? t : c.k1);
+    int32_t k = imax(BACKA[o], c.k0), stop = imin(end, HOLEA[o]);
+    if (k >= stop) {
+      k = imax(k, HOLEB[o]);
+      stop = end;
+      if (k >= stop) continue;
     }
+    const int32_t X = x * 256 - 8064, ax = iabs(X) - 128, lean = LEAN[BS[o]], lit = DEEP[clip((128 * 65536 + X * step) >> 16, 0, 255)], by = row(f + 3 * REACH[BS[o]]), d0 = ((128 - f) * lean) >> 8;
     uint32_t* const p = BUF + x * H + (sg < 0 ? 63 : 64);
-    for (; k < end; k++) {
-      if (k >= from && k < to) k = to;
-      if (k >= end) break;
-      const int32_t d = ((k * 256 + 128 - f) * lean) >> 8, cov = imin(imin(d + 128, R[k] + 128 - iabs(X)), 256);
-      if (cov <= 0) continue;
-      const int32_t i = clip((128 * 65536 + X * STEP[k + 64]) >> 16, 0, 255);
-      uint32_t col = mix(dim, inner, (uint32_t)imax((DEEP[i] * clip(256 - (d >> 5), 60, 256)) >> 8, heat));
-      if (d < 384) col = mix(rim, col, (uint32_t)clip(d - 128, 0, 256));
-      p[sg * k] = cov < 256 ? mix(p[sg * k], col, (uint32_t)cov) : col;
+    const auto some = [&](int32_t to) {
+      for (; k < to; k++) {
+        const int32_t d = d0 + k * lean, cov = imin(d + 128, R[k] - ax);
+        if (cov <= 0) continue;
+        uint32_t col = depth[imax((lit * imax(256 - (d >> 5), 60)) >> 10, least)];
+        if (k < by) col = mix(rim, col, (uint32_t)clip(d - 128, 0, 256));
+        p[sg * k] = cov < 256 ? mix(p[sg * k], col, (uint32_t)cov) : col;
+      }
+    };
+    for (;;) {
+      some(imin(imax(by, TOP[a]), stop));
+      uint32_t* q = p + sg * k;
+      const int32_t sure = imin(END[a], stop);
+      for (int32_t d = d0 + k * lean; k < sure; k++, d += lean, q += sg) *q = depth[imax((lit * imax(256 - (d >> 5), 60)) >> 10, least)];
+      some(stop);
+      if (stop == end) break;
+      k = imax(k, HOLEB[o]);
+      stop = end;
+      if (k >= stop) break;
     }
   }
 }
@@ -513,10 +611,11 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const uint32_t b0 = (uint32_t)((bg[0] >> 8) | (bg[1] & 0xff00) | ((bg[2] & 0xff00) << 8));
   for (int32_t i = 0; i < 60; i++) HAZE[i] = mix(0, b0, (uint32_t)(40 + i * 4));
+  const uint8_t* g = GLOW;
   for (int32_t x = 0; x < W; x += 2) {
-    uint32_t* p = BUF + x * H;
-    for (int32_t y = 0; y < H; y += 2) p[y] = p[y + 1] = HAZE[GLOW[x * 32 + (y >> 1)]];
-    memcpy(p + H, p, H * 4);
+    uint32_t *q = BUF + x * H, *const end = q + H;
+    for (; q < end; q += 2) q[0] = q[1] = HAZE[*g++];
+    memcpy(end, end - H, H * 4);
   }
   Shell* o[M];
   for (int32_t j = 0; j < M; j++) {
@@ -529,13 +628,17 @@ void draw() {
     if (!c.on) continue;
     shape(c, j * 2, -1);
     shape(c, j * 2 + 1, 1);
+    if (!c.open) continue;
+    const Shell* m = j && o[j - 1]->on ? o[j - 1] : nullptr;
+    hole(m, j * 2);
+    hole(m, j * 2 + 1);
   }
   // the insides from the outermost in, then the outsides from the innermost out
   for (int32_t j = M - 1; j >= 0; j--) {
-    const Shell &c = *o[j], *m = j && o[j - 1]->on ? o[j - 1] : nullptr;
+    const Shell& c = *o[j];
     if (!c.on || !c.open) continue;
-    inside(c, m, j * 2, -1, glow(c));
-    inside(c, m, j * 2 + 1, 1, glow(c));
+    inside(c, j * 2, -1, glow(c));
+    inside(c, j * 2 + 1, 1, glow(c));
   }
   for (int32_t j = 0; j < M; j++) {
     const Shell &c = *o[j], *n = j + 1 < M && o[j + 1]->on ? o[j + 1] : nullptr;
@@ -544,9 +647,10 @@ void draw() {
     outside(c, n, j * 2, -1, h);
     outside(c, n, j * 2 + 1, 1, h);
   }
-  const uint32_t* p = BUF;
-  for (int32_t x = 0; x < W; x++)
-    for (int32_t y = 0; y < H; y++, p++) PFCanvas::setPixel(x, y, (uint8_t)(*p >> 16), (uint8_t)(*p >> 8), (uint8_t)*p);
+  for (int32_t x = 0; x < W; x++) {
+    const uint8_t* p = (const uint8_t*)(BUF + x * H);  // blue first
+    for (int32_t y = 0; y < H; y++) PFCanvas::setPixel(x, y, p[y * 4 + 2], p[y * 4 + 1], p[y * 4]);
+  }
   PFCanvas::present();
 }
 }  // namespace Outgrown
