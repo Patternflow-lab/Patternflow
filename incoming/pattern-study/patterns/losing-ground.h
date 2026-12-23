@@ -188,7 +188,7 @@ static void paint(int32_t i) {
 }
 static void dress(int32_t i) {
   Bloom& b = B[i];
-  b.a = (uint8_t)(b.full > 2000 ? rnd(PETALS) : PETALS + rnd(5));
+  b.a = (uint8_t)(b.full > 2350 ? rnd(PETALS) : PETALS + rnd(5));
   b.b = (uint8_t)(b.full > 5000 ? rnd(PETALS) : PETALS + rnd(4));
   b.c = (uint8_t)(PETALS + rnd(4));
   b.rot = rnd(4096);
@@ -488,7 +488,7 @@ static void develop() {
     if (b.y + k.halo < -256 || b.y - k.halo > H * 256 + 256) continue;
     looks++;
     k.i = i, k.x = b.x, k.y = b.y, k.r = r, k.hh = k.halo >> 4, k.ih = 262144 / k.hh, k.rr = (r >> 4) * (r >> 4), k.iw = 65536 / k.wide, k.ir = 1048576 / r;
-    k.parts = r > 5000 ? 3 : r > 2000 ? 2 : 1, k.rb = (r * (k.parts > 2 ? 160 : 116)) >> 8, k.rc = (r * 76) >> 8;
+    k.parts = r > 5000 ? 3 : r > 2350 ? 2 : 1, k.rb = (r * (k.parts > 2 ? 160 : 116)) >> 8, k.rc = (r * 76) >> 8;
     k.odd = odd(b), k.spin = b.spin * k.parts * 256;  // the wider, the more often the light is met on the way round
     k.RA = RIMS + b.a * BINS, k.RB = RIMS + b.b * BINS, k.RC = RIMS + b.c * BINS, k.ma = KINDS[b.a][1], k.mb = KINDS[b.b][1], k.mc = KINDS[b.c][1], k.ra = b.rot;
     // the outer line is looked for out from here, and the other two in from there

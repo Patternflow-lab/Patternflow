@@ -127,7 +127,7 @@ const place = (s, y) => clip(tdiv(wrap(s.alt - y), HIGH), 0, PLACES.length - 1);
 const wrap = (v) => { const m = HIGH * PLACES.length; v %= m; return v < 0 ? v + m : v; };
 function dress(s, i) {
   const b = s.B[i];
-  b.a = b.full > 2000 ? rnd(s, PETALS) : PETALS + rnd(s, 5);
+  b.a = b.full > 2350 ? rnd(s, PETALS) : PETALS + rnd(s, 5);
   b.b = b.full > 5000 ? rnd(s, PETALS) : PETALS + rnd(s, 4);
   b.c = PETALS + rnd(s, 4);
   b.rot = rnd(s, 4096);
@@ -279,7 +279,7 @@ function aspect(s, b, i) {
   if (!b.on || r < 200) return;
   const wide = clip(tdiv(r, 11), 300, 720), reach = (wide * 5) >> 1, halo = r + reach;
   if (b.y + halo < -256 || b.y - halo > H * 256 + 256) return;
-  const hh = halo >> 4, parts = r > 5000 ? 3 : r > 2000 ? 2 : 1, rb = (r * (parts > 2 ? 160 : 116)) >> 8, rc = (r * 76) >> 8;
+  const hh = halo >> 4, parts = r > 5000 ? 3 : r > 2350 ? 2 : 1, rb = (r * (parts > 2 ? 160 : 116)) >> 8, rc = (r * 76) >> 8;
   s.looks.push({
     i, x: b.x, y: b.y, r, halo, hh, ih: tdiv(262144, hh), rr: (r >> 4) * (r >> 4), iw: tdiv(65536, wide), ir: tdiv(1048576, r), parts, rb, rc,
     odd: odd(s, b), spin: b.spin * parts * 256, // the wider, the more often the light is met on the way round
