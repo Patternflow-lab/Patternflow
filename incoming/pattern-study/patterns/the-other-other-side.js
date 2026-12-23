@@ -12,8 +12,8 @@
 // @knobs Pinch=-1..1, Hexagons=1..5, Brush=-1..1, Askew=-1..1
 //
 // Knob 1: Pinch. Where in the fold they stop to rest: as cups that have not opened all the way at -1, lying flat at 0, as peaks already pinched for the next turn at 1.
-// Knob 2: Hexagons. How many are on the wall: one across the whole panel at 1, five rows of small ones at 5.
-// Knob 3: Brush. What they were painted with: a broad brush and one big shape each at -1, a fine one and many thin lines at 1.
+// Knob 2: Hexagons. How many are on the wall: one as wide as the panel at 1, seven rows of small ones at 5.
+// Knob 3: Brush. How much was painted on them: a line or a dot on bare paper at -1, thin bands one inside another at 1.
 // Knob 4: Askew. How they hang: all turned the same way at -1, corner to corner with light in between, close as a honeycomb at 0, each at an angle of its own and lapping over the next at 1.
 
 const W = 64, H = 128;
@@ -239,7 +239,7 @@ function tick(s) {
 
 // ---- colours -------------------------------------------------------------------
 // how fast the paint changes across a sheet, Q8
-const fine = (s) => (s.k3 < 0 ? 256 + ((s.k3 * 140) >> 8) : 256 + ((s.k3 * 330) >> 8));
+const fine = (s) => (s.k3 < 0 ? 256 + ((s.k3 * 175) >> 8) : 256 + ((s.k3 * 330) >> 8));
 // every pot used every way, as the paint goes from the one middle to the other, with the edges as soft as an LED is wide,
 // and twice and four times as soft for when the sheet is seen from the side
 function mixPots(s) {

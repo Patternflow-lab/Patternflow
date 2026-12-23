@@ -267,7 +267,7 @@ static void tick() {
 
 // ---- colours -------------------------------------------------------------------
 // how fast the paint changes across a sheet, Q8
-static inline int32_t fine() { return k3 < 0 ? 256 + ((k3 * 140) >> 8) : 256 + ((k3 * 330) >> 8); }
+static inline int32_t fine() { return k3 < 0 ? 256 + ((k3 * 175) >> 8) : 256 + ((k3 * 330) >> 8); }
 // every pot used every way, as the paint goes from the one middle to the other, with the edges as soft as an LED is wide,
 // and twice and four times as soft for when the sheet is seen from the side
 static void mixPots() {
