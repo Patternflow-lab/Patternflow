@@ -96,7 +96,7 @@ function newState() {
     px: new Int32Array(KN), py: new Int32Array(KN), pz: new Int32Array(KN),
     t0: new Int32Array(KN * 3), n0: new Int32Array(KN * 3), r0: new Int32Array(KN * 3), q0: new Uint32Array(KN * 3), // and the pilot's hands and his dice there
     head: 0, count: 0, // the knot the eye is at, and the next one to be laid
-    p: [0, 0, 0], tv: [0, 16384, 0], nv: [0, 0, 16384], mode: 0, left: 0, len: 1, side: 1, bend: 0, want: 0, pr: 0, w: 0, seq: 0, from: 0, last: -99, c1: 0, c4: 0,
+    p: [0, 0, 0], tv: [0, 16384, 0], nv: [0, 0, 16384], mode: 0, left: 0, len: 1, side: 1, bend: 0, want: 0, pr: 0, w: 0, seq: 0, from: 0, last: -99, hands: 0, c1: 0, c4: 0,
     sky: new Uint32Array(4096), // 256 heights from straight down to straight up, 16 colours each from still to rough
   };
 }
@@ -260,6 +260,8 @@ export function update(dt, input, params) {
   while (s.us >= 16667) {
     s.us -= 16667;
     s.t++;
+    const i = ((s.head + 2) % KN) * 3 + 2;
+    s.hands += s.t0[i] < -5200 && s.n0[i] > 0 ? (300 - s.hands) >> 4 : -((s.hands + 15) >> 4); // hands up while the track falls away
     for (let i = 0; i < 4; i++) skies(s, (s.row = (s.row + 1) & 255)); // round the whole of it once a second
   }
   while (s.run >= 256000000) {
@@ -373,6 +375,19 @@ function corners(row, R, U, T, S, A, tt, o) {
     } else {
       const a = SIN[((wx >> 4) - (wy >> 5) + (tt >> 3)) & 1023];
       o.k[i] = Math.max((((a + SIN[((wy >> 3) + (wx >> 5) + (a >> 5)) & 1023]) * (255 - ((D * 60) >> 13))) >> 15) - ((D * 60) >> 13), -256);
+    }
+  }
+}
+// your own hands, so far up, first a little larger in the dark and then in the light of the hour
+function hands(up, tt, lit) {
+  for (let k = -1; k < 2; k += 2) {
+    const x = (32 + k * 23) * 256 + (SIN[(tt * 23 + k * 90) & 1023] >> 5), y = 40400 - up * 54 + (SIN[(tt * 17 + k * 200) & 1023] >> 5);
+    for (let g = 250; g >= 0; g -= 250) {
+      const c = g ? 0x140820 : lit;
+      stroke(x + k * 900, y + 9500, 850 + g, x, y, 670 + g, c); // the arm, the palm, the thumb and four fingers
+      stroke(x, y, 940 + g, x - k * 60, y - 1350, 1050 + g, c);
+      stroke(x - k * 720, y - 300, 340 + g, x - k * 2100, y - 2000, 250 + g, c);
+      for (let r = -3; r < 4; r += 2) stroke(x + r * 280, y - 1750, 280 + g, x + r * 445, y - (iabs(r) > 1 ? 3550 : 4150), 215 + g, c);
     }
   }
 }
@@ -492,6 +507,7 @@ export function draw(display, params) {
       }
     }
   }
+  if (s.hands > 12 && s.k3 > -40) hands(Math.min(s.hands, 256), tt, mix(sun, 0xf07846, 140));
   for (let y = 0, p = 0; y < H; y++)
     for (let x = 0; x < W; x++, p++) {
       const c = buf[p];

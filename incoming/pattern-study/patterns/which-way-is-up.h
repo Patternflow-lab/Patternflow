@@ -71,6 +71,7 @@ static struct { int16_t pr, lean; uint32_t rs; } kd[KN];  // the pilot's hands a
 static uint32_t rs = 1, t = 0;
 static int32_t us = 0, run = 0, row = 0, k1 = 0, k3 = 0, k4 = 0, step = 8, head = 0, count = 0;
 static int32_t P[3] = {0, 0, 0}, T[3] = {0, 16384, 0}, U[3] = {0, 0, 16384};  // where the rails have got to, along them and up from them
+static int32_t lift = 0;  // how far up your hands are
 static int32_t root = 0, last = -99, c1 = 0, c4 = 0;  // the knot the rails were last laid again from, when, and the knobs then
 static int32_t left = 0, len = 1, side = 1, bend = 0, want = 0, pr = 0, lean = 0, seq = 0;
 static Mode mode = STEER;
@@ -301,6 +302,8 @@ void update(float dt, const InputFrame& input) {
   while (us >= 16667) {
     us -= 16667;
     t++;
+    const int32_t i2 = (head + 2) % KN;
+    lift += kt[i2][2] < -5200 && ku[i2][2] > 0 ? (300 - lift) >> 4 : -((lift + 15) >> 4);  // hands up while the track falls away
     for (int32_t i = 0; i < 4; i++) skies(row = (row + 1) & 255);  // round the whole of it once a second
   }
   while (run >= 256000000) {
@@ -424,6 +427,20 @@ static void corners(int32_t row, const int32_t (*V)[3], const int32_t* S, const 
   }
 }
 
+// your own hands, so far up, first a little larger in the dark and then in the light of the hour
+static void hands(int32_t high, int32_t tt, uint32_t lit) {
+  for (int32_t k = -1; k < 2; k += 2) {
+    const int32_t x = (32 + k * 23) * 256 + (SINE[(tt * 23 + k * 90) & 1023] >> 5), y = 40400 - high * 54 + (SINE[(tt * 17 + k * 200) & 1023] >> 5);
+    for (int32_t g = 250; g >= 0; g -= 250) {
+      const uint32_t c = g ? 0x140820 : lit;
+      stroke(x + k * 900, y + 9500, 850 + g, x, y, 670 + g, c);  // the arm, the palm, the thumb and four fingers
+      stroke(x, y, 940 + g, x - k * 60, y - 1350, 1050 + g, c);
+      stroke(x - k * 720, y - 300, 340 + g, x - k * 2100, y - 2000, 250 + g, c);
+      for (int32_t r = -3; r < 4; r += 2) stroke(x + r * 280, y - 1750, 280 + g, x + r * 445, y - (iabs(r) > 1 ? 3550 : 4150), 215 + g, c);
+    }
+  }
+}
+
 void draw() {
   if (!BUF) return;
   PFCanvas::setFrame(FRAME_W, FRAME_H);
@@ -450,7 +467,7 @@ void draw() {
   for (int32_t a = 0; a < 3; a++) S[a] = (V[a][0] * SX + V[a][1] * SY) >> 14;
   uint32_t* p = BUF;
   const int32_t sunx = S[2] > 1000 ? 32 * 16 + F * 16 * S[0] / S[2] : -9999, suny = S[2] > 1000 ? 58 * 16 - F * 16 * S[1] / S[2] : 0;  // 16ths of a LED
-  Air edge[2][GW], at[GW], lift[GW];
+  Air edge[2][GW], at[GW], rise[GW];
   const uint32_t* sky = SKY + 128 * 16;
   corners(0, V, S, A, tt, edge[0]);
   for (int32_t y = 0; y < H; y++) {
@@ -460,13 +477,13 @@ void draw() {
       corners((y >> 2) + 1, V, S, A, tt, f1);
       for (int32_t i = 0; i < GW; i++) {
         at[i] = {f0[i].e * 4, f0[i].sd * 4, f0[i].k * 4};
-        lift[i] = {f1[i].e - f0[i].e, f1[i].sd - f0[i].sd, f1[i].k - f0[i].k};
+        rise[i] = {f1[i].e - f0[i].e, f1[i].sd - f0[i].sd, f1[i].k - f0[i].k};
       }
     } else
       for (int32_t i = 0; i < GW; i++) {
-        at[i].e += lift[i].e;
-        at[i].sd += lift[i].sd;
-        at[i].k += lift[i].k;
+        at[i].e += rise[i].e;
+        at[i].sd += rise[i].sd;
+        at[i].k += rise[i].k;
       }
     // four LEDs at a time: the bare colour first, then the rough of it, then the sun, and only where there is any
     for (int32_t i = 0; i < W / 4; i++, p += 4) {
@@ -556,6 +573,7 @@ void draw() {
       }
     }
   }
+  if (lift > 12 && k3 > -40) hands(imin(lift, 256), tt, mix(sun, 0xf07846, 140));
   p = BUF;
   for (int32_t y = 0; y < H; y++)
     for (int32_t x = 0; x < W; x++, p++) PFCanvas::setPixel(x, y, (uint8_t)(*p >> 16), (uint8_t)(*p >> 8), (uint8_t)*p);
