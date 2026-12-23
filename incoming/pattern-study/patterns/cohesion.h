@@ -248,7 +248,7 @@ static void fill(int32_t sweeps) {
       int32_t du = u0 * 256 - a, q = du * du + dv * dv;
       for (int32_t u = u0; u <= u1; u++) {
         to[u] += LUMP[q >> 12];
-        q += (du << 9) + 65536, du += 256;
+        q += du * 512 + 65536, du += 256;
       }
     }
   }
