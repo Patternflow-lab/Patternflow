@@ -20,7 +20,7 @@
 const W = 64, H = 128;
 const N = 96; // particles
 const X = 32, Y = 64; // the grid the outline and the thickness are kept on, a cell two LEDs
-const TICK = 16667; // microseconds, 60 ticks a second
+const TICK = 33333; // microseconds, 30 ticks a second, drawn as a straight line from one to the next
 const NEAR = 484; // squared distances told apart, to 11 LEDs, in quarters of an LED squared
 const PAIRS = 2600;
 
@@ -135,18 +135,18 @@ function part(s, n) {
 
 function step(s) {
   const { x, y, vx, vy, rho, near, ph, who, tx, ty, pi, pj, pk, pdx, pdy } = s;
-  ph[0] += s.idle ? 5600000 : 2100000, ph[1] += s.idle ? 3100000 : 1210000, ph[2] += 7300000, ph[3] += 910000, ph[4] += 670000, ph[5] += 1190000, ph[6] += 1010000, ph[7] += 353000;
+  ph[0] += s.idle ? 11200000 : 4200000, ph[1] += s.idle ? 6200000 : 2420000, ph[2] += 14600000, ph[3] += 1820000, ph[4] += 1340000, ph[5] += 2380000, ph[6] += 2020000, ph[7] += 706000;
   const at = (k) => sin(ph[k] >>> 16);
   // out when it is over nothing, in when under
   const pull = at(0) + ((at(1) * 9011) >> 14) + ((at(2) * 5000) >> 14) + 3300 + (s.k1 < 0 ? s.k1 * 72 : 0), sway = s.k2;
-  const gain = pull > 0 ? (Math.min(16384, (pull * 23) >> 4) * 640) >> 14 : (Math.max(pull, -14000) * 800) >> 14;
+  const gain = pull > 0 ? (Math.min(16384, (pull * 23) >> 4) * 2560) >> 14 : (Math.max(pull, -14000) * 3200) >> 14;
   // K1 past the middle: each time it is pulled out it is shared into more than two
   const more = s.k1 > 24 ? 3 + ((s.k1 - 25) >> 6) : 0;
   if (!s.apart) {
     if (!more || pull < 0) s.n = 0;
     else if (s.n !== more) part(s, more);
   }
-  const held = s.apart ? Math.min(256, s.apart * 4) : s.n ? Math.min(256, pull >> 4) : 0;
+  const held = s.apart ? Math.min(256, s.apart * 8) : s.n ? Math.min(256, pull >> 4) : 0;
   const angle = (at(4) * sway * 4) >> 14, waist = s.k3 * 18 + ((at(6) * 2300) >> 14); // the place it thins at, in 256ths of an LED up or down the pull
   const ax = sin(angle), ay = sin(angle + 16384);
   const cx = 8192 + ((at(3) * sway) >> 15), cy = 16384 + ((at(5) * 1200) >> 14), bend = sway * 3, wave = (ph[2] >>> 18) + (ph[3] >>> 16);
@@ -160,28 +160,35 @@ function step(s) {
     if (gain > 0) du = ((((u - waist + clip(u - waist, -3072, 3072)) * gain) >> 8) * clip((9984 - off) >> 5, -256, 256)) >> 14;
     else du = (u * gain) >> 14;
     const lean = (((bend * sin(((u * 91) >> 6) + wave)) >> 14) * Math.min(256, 76 + (off >> 5))) >> 8;
-    dv = ((lean - v) * 680) >> 14;
+    dv = ((lean - v) * 2720) >> 14;
     let fx = (du * ax + dv * ay) >> 14, fy = (du * ay - dv * ax) >> 14;
     if (held) {
-      const k = who[i], hx = ((tx[k] + ((sin(wave + k * 17000) * 500) >> 14) - (x[i] >> 8)) * 80 - vx[i] * 16) >> 8, hy = ((ty[k] - (y[i] >> 8)) * 80 - vy[i] * 16) >> 8;
+      const k = who[i], hx = ((tx[k] + ((sin(wave + k * 17000) * 500) >> 14) - (x[i] >> 8)) * 320 - vx[i] * 32) >> 8, hy = ((ty[k] - (y[i] >> 8)) * 320 - vy[i] * 32) >> 8;
       fx += ((hx - fx) * held) >> 8, fy += ((hy - fy) * held) >> 8;
     }
     const ex = rx + cx - 8192, ey = ry + cy - 16384; // and nothing leaves the panel
-    if (ex > 4096 || ex < -4096) fx += ((ex < 0 ? -4096 : 4096) - ex) >> 3;
-    if (ey > 13824 || ey < -13824) fy += ((ey < 0 ? -13824 : 13824) - ey) >> 2;
-    vx[i] += fx - ((vx[i] * 230) >> 14), vy[i] += fy - ((vy[i] * 230) >> 14);
+    if (ex > 4096 || ex < -4096) fx += ((ex < 0 ? -4096 : 4096) - ex) >> 1;
+    if (ey > 13824 || ey < -13824) fy += (ey < 0 ? -13824 : 13824) - ey;
+    vx[i] += fx - ((vx[i] * 457) >> 14), vy[i] += fy - ((vy[i] * 457) >> 14);
     x[i] += vx[i], y[i] += vy[i];
     rho[i] = 0, near[i] = 0;
   }
   s.idle = pull > 0 ? !thin : !far; // broken, or whole and round: the pull turns sooner
   if (s.apart) s.apart--;
+  // kept in order of height, so that a particle need only look as far down the list as it can feel
+  for (let i = 1; i < N; i++) {
+    const a = x[i], b = y[i], c = vx[i], d = vy[i], e = who[i];
+    let j = i;
+    for (; j > 0 && y[j - 1] > b; j--) x[j] = x[j - 1], y[j] = y[j - 1], vx[j] = vx[j - 1], vy[j] = vy[j - 1], who[j] = who[j - 1];
+    x[j] = a, y[j] = b, vx[j] = c, vy[j] = d, who[j] = e;
+  }
   // every pair near enough to feel one another, and how crowded each particle is
   let n = 0;
   for (let i = 0; i < N; i++) {
     const xi = x[i], yi = y[i];
     for (let j = i + 1; j < N; j++) {
       const dy = (y[j] - yi) >> 8;
-      if (dy > 2815 || dy < -2815) continue;
+      if (dy > 2815) break;
       const dx = (x[j] - xi) >> 8;
       if (dx > 2815 || dx < -2815) continue;
       const k = (dx * dx + dy * dy) >> 14;
@@ -190,7 +197,7 @@ function step(s) {
       pi[n] = i, pj[n] = j, pk[n] = k, pdx[n] = dx, pdy[n++] = dy;
     }
   }
-  for (let i = 0; i < N; i++) rho[i] = ((rho[i] - 11059) * 144) >> 10, near[i] = (near[i] * 172) >> 10;
+  for (let i = 0; i < N; i++) rho[i] = ((rho[i] - 11059) * 576) >> 10, near[i] = (near[i] * 688) >> 10;
   // too crowded pushes them apart, too few draws them together, and the near pressure keeps them from closing
   for (let p = 0; p < n; p++) {
     const i = pi[p], j = pj[p], k = pk[p], d = (rho[i] + rho[j]) * M1[k] + (near[i] + near[j]) * M2[k];
@@ -203,10 +210,10 @@ function step(s) {
 // The outline, and how thick the liquid stands behind it: a Poisson equation, sagging nowhere, zero at the edge. It starts from
 // the thickness it had a frame ago, so a few sweeps a frame are enough.
 function fill(s, sweeps) {
-  const { x, y, f, m, h } = s;
+  const { x, y, vx, vy, f, m, h } = s, ago = Math.floor(((TICK - s.acc) * 256) / TICK);
   f.fill(0);
   for (let i = 0; i < N; i++) {
-    const a = (x[i] >> 9) - 64, b = (y[i] >> 9) - 64; // the place in 256ths of a cell
+    const a = ((x[i] - ((vx[i] >> 8) * ago)) >> 9) - 64, b = ((y[i] - ((vy[i] >> 8) * ago)) >> 9) - 64; // the place in 256ths of a cell
     const u0 = Math.max(0, (a - 1280) >> 8), u1 = Math.min(X - 1, (a + 1536) >> 8), v0 = Math.max(0, (b - 1280) >> 8), v1 = Math.min(Y - 1, (b + 1536) >> 8);
     for (let v = v0; v <= v1; v++) {
       const dv = v * 256 - b;
@@ -232,21 +239,21 @@ export function update(dt, input, params) {
   const first = !params.st;
   if (first) params.st = newState();
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
+  if (first) {
+    s.rs = rnd32() || 1;
+    for (let i = 0; i < 8; i++) s.ph[i] = rnd(s, 65536) * 65536;
+    for (let i = 0; i < N; i++) s.x[i] = (20 * 256 + rnd(s, 6144)) * 256, s.y[i] = (40 * 256 + rnd(s, 12288)) * 256;
+    for (let i = 0; i < 200; i++) step(s);
+    fill(s, 80);
+  }
   const kn = (v, a, b) => clip(Math.floor(v * 256), a, b);
   s.k1 = kn(kv[0], -256, 256);
   s.k2 = kn(kv[1], 0, 1024);
   s.k3 = kn(kv[2], -256, 256);
   s.k4 = kn(kv[3], -256, 256);
-  if (first) {
-    s.rs = rnd32() || 1;
-    for (let i = 0; i < 8; i++) s.ph[i] = rnd(s, 65536) * 65536;
-    for (let i = 0; i < N; i++) s.x[i] = (20 * 256 + rnd(s, 6144)) * 256, s.y[i] = (40 * 256 + rnd(s, 12288)) * 256;
-    for (let i = 0; i < 400; i++) step(s);
-    fill(s, 80);
-  }
   if (input && input.btnPressed && input.btnPressed[0]) {
     part(s, 6);
-    s.apart = 270;
+    s.apart = 135;
   }
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) s.acc -= TICK, step(s);
@@ -269,8 +276,8 @@ export function draw(display, params) {
       const e = Math.min(256, ((mid(f, a, b, p, q) - 973) * 3) >> 2);
       if (e <= 0) continue;
       const x = mid(gx, a, b, p, q), y = mid(gy, a, b, p, q), z = mid(h, a, b, p, q);
-      const l = x * x + y * y + z * 16, r = l < 524288 ? RS[l >> 9] : RS[1024 + Math.min(1023, l >> 14)];
-      const nx = clip((x * r) >> 8, -4096, 4096), ny = clip((y * r) >> 8, -4096, 4096), nz = UP[Math.min(1024, (nx * nx + ny * ny) >> 14)];
+      const l = Math.max(8192, x * x + y * y + z * 16), r = l < 524288 ? RS[l >> 9] : RS[1024 + Math.min(1023, l >> 14)];
+      const nx = (x * r) >> 8, ny = (y * r) >> 8, nz = UP[Math.min(1024, (nx * nx + ny * ny) >> 14)];
       const dot = (V) => clip((nx * V[0] + ny * V[1] + nz * V[2]) >> 15, 0, 512);
       const c = ROSE[dot(L)] + BLUE[dot(M)] + SPOT[dot(S)] + RIM[nz >> 3];
       display.setPixel(i, j, (Math.min(255, c >> 20) * e) >> 8, (Math.min(255, (c >> 10) & 1023) * e) >> 8, (Math.min(255, c & 1023) * e) >> 8);
