@@ -24,7 +24,7 @@ const FULL = 65535, SWELL = 56;
 const RATE = [1090000, 1790000, 1340000, 2230000, 940000, 1560000, 1540000, 2540000, 1240000, 1910000, 1130000, 1810000, 477218]; // the slow clocks, 2^32 to a turn
 const GOAL = 280000, HOT = 84;
 // what a veil, a thread and a fold look like where the light is cool, between, and warm
-const DYE = [[[22, 6, 62], [104, 52, 200], [204, 176, 255]], [[60, 4, 30], [228, 64, 98], [255, 164, 146]], [[80, 24, 0], [255, 156, 44], [255, 224, 156]]];
+const DYE = [[[20, 8, 60], [92, 62, 178], [208, 190, 250]], [[56, 6, 32], [216, 80, 104], [255, 178, 156]], [[78, 24, 2], [250, 152, 52], [255, 224, 164]]];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SIN = new Int16Array(2048); // Q14, Bhaskara's rational sine
@@ -72,7 +72,7 @@ function step(s) {
   for (let i = 0; i < N; i++) D[i] -= (D[i] * q + 255) >> 8;
   for (let i = 0; i < CELLS; i++) M[i] -= (M[i] * q + 255) >> 8, C[i] -= (C[i] * q + 255) >> 8;
   // the four numbers of the map, 4096 to one
-  const sway = wander(s, 0, 650), a = 8020 + k[0] * 6 + sway, b = 7960 + (k[1] - 512) * 4 + (sway >> 1) + wander(s, 2, 600), c = -6850 + wander(s, 4, 800), e = -500 + k[2] * 9 + wander(s, 6, 800);
+  const sway = wander(s, 0, 650), a = 8020 + k[0] * 6 + sway, b = 7960 + (k[1] - 512) * 4 + (sway >> 1) + wander(s, 2, 600), c = -6850 + wander(s, 4, 800), e = -900 + k[2] * 9 + wander(s, 6, 700);
   const A = (a * 5215) >> 12, B = (b * 5215) >> 12;
   // the way it is turned: it lingers where the loops face the panel and passes quickly through the side
   const way = ph[12] >>> 21, th = (k[3] * 2 + 120 + wander(s, 8, 120) + way - ((SIN[(way * 2) & 2047] * 326) >> 14) + (s.turn >> 8)) & 2047, tip = wander(s, 10, 130) & 2047, lean = wander(s, 1, 250) & 2047, near = 320 + wander(s, 5, 50); // 256 to one
@@ -84,7 +84,7 @@ function step(s) {
   for (let n = 0; n < CHAINS; n++) {
     const r = next(s), q = next(s);
     // each start takes its map from a range of them, so a loop is drawn as a sheet and not as a wire
-    const far = r & 4095, cc = c + ((1500 * far) >> 12), ee = e + ((2400 * far) >> 12);
+    const far = r & 4095, cc = c + ((1500 * far) >> 12), ee = e + ((4200 * far) >> 12);
     let x = ((r >>> 16) - 32768), y = (q >>> 17) - 16384;
     for (let i = -SKIP; i < KEEP; i++) {
       const p = SIN[((A * y) >> 18) & 2047] + ((cc * SIN[(((A * x) >> 18) + 512) & 2047]) >> 12), w = SIN[((B * x) >> 18) & 2047] + ((ee * SIN[(((B * y) >> 18) + 512) & 2047]) >> 12);

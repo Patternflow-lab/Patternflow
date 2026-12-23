@@ -42,7 +42,7 @@ constexpr int32_t CHAINS = 130, SKIP = 4, KEEP = 36;
 constexpr int32_t FULL = 65535, SWELL = 56, GOAL = 280000, HOT = 84;
 static const uint32_t RATE[13] = {1090000, 1790000, 1340000, 2230000, 940000, 1560000, 1540000, 2540000, 1240000, 1910000, 1130000, 1810000, 477218};  // the slow clocks, 2^32 to a turn; the last carries the lace round
 // what a veil, a thread and a fold look like where the light is cool, between, and warm
-static const uint8_t DYE[3][3][3] = {{{22, 6, 62}, {104, 52, 200}, {204, 176, 255}}, {{60, 4, 30}, {228, 64, 98}, {255, 164, 146}}, {{80, 24, 0}, {255, 156, 44}, {255, 224, 156}}};
+static const uint8_t DYE[3][3][3] = {{{20, 8, 60}, {92, 62, 178}, {208, 190, 250}}, {{56, 6, 32}, {216, 80, 104}, {255, 178, 156}}, {{78, 24, 2}, {250, 152, 52}, {255, 224, 164}}};
 
 float foldsK = 0.0f, weaveK = 2.0f, veilK = 0.0f, turnK = 0.06f;  // where the Lab opens them
 
@@ -93,7 +93,7 @@ static void step() {
     C[i] = (uint16_t)(C[i] - ((C[i] * (uint32_t)fade + 255) >> 8));
   }
   // the four numbers of the map, 4096 to one
-  const int32_t sway = wander(0, 650), a = 8020 + knob[0] * 6 + sway, b = 7960 + (knob[1] - 512) * 4 + (sway >> 1) + wander(2, 600), c = -6850 + wander(4, 800), e = -500 + knob[2] * 9 + wander(6, 800);
+  const int32_t sway = wander(0, 650), a = 8020 + knob[0] * 6 + sway, b = 7960 + (knob[1] - 512) * 4 + (sway >> 1) + wander(2, 600), c = -6850 + wander(4, 800), e = -900 + knob[2] * 9 + wander(6, 700);
   const int32_t A = (a * 5215) >> 12, B = (b * 5215) >> 12;
   // the way it is turned: it lingers where the loops face the panel and passes quickly through the side
   const int32_t way = (int32_t)(ph[12] >> 21), th = (knob[3] * 2 + 120 + wander(8, 120) + way - ((SIN[(way * 2) & 2047] * 326) >> 14) + (turn >> 8)) & 2047;
@@ -106,7 +106,7 @@ static void step() {
   for (int32_t n = 0; n < CHAINS; n++) {
     const uint32_t r = rnd(), q = rnd();
     // each start takes its map from a range of them, so a loop is drawn as a sheet and not as a wire
-    const int32_t far = (int32_t)(r & 4095), cc = c + ((1500 * far) >> 12), ee = e + ((2400 * far) >> 12);
+    const int32_t far = (int32_t)(r & 4095), cc = c + ((1500 * far) >> 12), ee = e + ((4200 * far) >> 12);
     int32_t x = (int32_t)(r >> 16) - 32768, y = (int32_t)(q >> 17) - 16384;
     for (int32_t i = -SKIP; i < KEEP; i++) {
       const int32_t p = SIN[((A * y) >> 18) & 2047] + ((cc * SIN[(((A * x) >> 18) + 512) & 2047]) >> 12), w = SIN[((B * x) >> 18) & 2047] + ((ee * SIN[(((B * y) >> 18) + 512) & 2047]) >> 12), z = y;
