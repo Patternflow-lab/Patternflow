@@ -13,7 +13,7 @@
 //
 // Knob 1: Course. What the track is made of: long hills at -1, then banked turns, loops at 0, half loops, and one corkscrew after another at 1.
 // Knob 2: Hoops. How close together the lit hoops the track runs through stand: none at 0, a tunnel of them at 4.
-// Knob 3: Seat. Where you sit: on top of the rails at 0, round their side to hanging underneath at -1, high above the train at 1.
+// Knob 3: Seat. Where you sit: on top of the rails at 0, round their side to hanging underneath at -1, in the back row at 1, high up, with everybody's arms in front of you.
 // Knob 4: Drop. How high the hills are, so how far there is to fall: skimming the waves at -1, straight down from the clouds at 1.
 
 const W = 64, H = 128, N = W * H;
@@ -396,6 +396,41 @@ function hands(up, tt, lit) {
     }
   }
 }
+// the rows in front of you, the farthest first: the back of a car, and two heads with their hands up as high as yours
+const seen = [point(), point()];
+function rows(s, f, up, lit) {
+  const at = (p, i, g, r, u) => { // r right of the track and u up from it, g 4096ths of the way from knot i to the next
+    const a = seen[0], b = seen[1];
+    spot(a, i, r, u);
+    spot(b, i + 1, r, u);
+    p.x = a.x + (((b.x - a.x) * g) >> 12);
+    p.y = a.y + (((b.y - a.y) * g) >> 12);
+    p.z = a.z + (((b.z - a.z) * g) >> 12);
+    see(p);
+  };
+  for (let n = 4; n > 0; n--) {
+    const far = f + n * 10240 - (256 - s.k3) * 160, i = far >> 12, g = far & 4095;
+    if (far < 4096) continue;
+    const car = RAMP[(n * 16 + 40) & 63], dark = mix(0, car, 90);
+    at(g0, i, g, -130, 70);
+    at(g1, i, g, 130, 70);
+    rod(g0, g1, 230, 200, dark);
+    at(g0, i, g, -150, 170);
+    at(g1, i, g, 150, 170);
+    rod(g0, g1, 60, 150, car);
+    for (let k = -1; k < 2; k += 2) {
+      at(g0, i, g, k * 88, 215);
+      at(g1, i, g, k * 88, 280);
+      rod(g0, g1, 92, 190, mix(0x30101c, lit, (n * 5 + k) % 3 * 50));
+      for (let q = -1; q < 2; q += 2) {
+        const sway = SIN[(s.t * 19 + n * 300 + k * 90 + q * 40) & 1023] >> 10;
+        at(g0, i, g, k * 88 + q * 48, 190);
+        at(g1, i, g, k * 88 + q * 60 + ((sway * up) >> 8), 190 + ((up * 230) >> 8));
+        if (up > 12) rod(g0, g1, 34, 120, lit);
+      }
+    }
+  }
+}
 export function draw(display, params) {
   const s = params.st, f = tdiv(s.run, 62500); // 4096ths of a metre past the knot
   const at = (i) => (s.head + i) % KN;
@@ -411,7 +446,7 @@ export function draw(display, params) {
   }
   unit(T);
   // where the seat is
-  const up = s.k3 >= 0 ? 440 + s.k3 * 4 : (440 * SIN[(256 - s.k3 * 2) & 1023]) >> 14, out = s.k3 >= 0 ? 0 : (440 * SIN[(-s.k3 * 2) & 1023]) >> 14;
+  const up = s.k3 >= 0 ? 440 + tdiv(s.k3 * 5, 2) : (440 * SIN[(256 - s.k3 * 2) & 1023]) >> 14, out = s.k3 >= 0 ? 0 : (440 * SIN[(-s.k3 * 2) & 1023]) >> 14;
   for (let a = 0; a < 3; a++) A[a] += (U[a] * up + lerp(s.r0[i0 * 3 + a], s.r0[i1 * 3 + a]) * out) >> 14;
   const d = mul(T[0], U[0]) + mul(T[1], U[1]) + mul(T[2], U[2]);
   for (let a = 0; a < 3; a++) U[a] -= mul(T[a], d);
@@ -514,7 +549,9 @@ export function draw(display, params) {
       }
     }
   }
-  if (s.hands > 12 && s.k3 > -40) hands(Math.min(s.hands, 256), tt, mix(sun, 0xf07846, 140));
+  const lit = mix(sun, 0xf07846, 140), high = Math.min(s.hands, 256);
+  if (s.k3 > 0) rows(s, f, high, lit);
+  if (high > 12 && s.k3 > -40) hands(high, tt, lit);
   for (let y = 0, p = 0; y < H; y++)
     for (let x = 0; x < W; x++, p++) {
       const c = buf[p];

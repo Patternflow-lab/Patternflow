@@ -446,6 +446,43 @@ static void hands(int32_t high, int32_t tt, uint32_t lit) {
   }
 }
 
+// the rows in front of you, the farthest first: the back of a car, and two heads with their hands up as high as yours
+static void between(Pt& p, int32_t i, int32_t g, int32_t r, int32_t u) {  // r right of the track and u up from it, g 4096ths of the way from knot i to the next
+  Pt a, b;
+  spot(a, i, r, u);
+  spot(b, i + 1, r, u);
+  p.x = a.x + (((b.x - a.x) * g) >> 12);
+  p.y = a.y + (((b.y - a.y) * g) >> 12);
+  p.z = a.z + (((b.z - a.z) * g) >> 12);
+  see(p);
+}
+static void rows(int32_t f, int32_t high, uint32_t lit) {
+  Pt a, b;
+  for (int32_t n = 4; n > 0; n--) {
+    const int32_t far = f + n * 10240 - (256 - k3) * 160, i = far >> 12, g = far & 4095;
+    if (far < 4096) continue;
+    const uint32_t car = RAMP[(n * 16 + 40) & 63];
+    between(a, i, g, -130, 70);
+    between(b, i, g, 130, 70);
+    rod(a, b, 230, 200, mix(0, car, 90));
+    between(a, i, g, -150, 170);
+    between(b, i, g, 150, 170);
+    rod(a, b, 60, 150, car);
+    for (int32_t k = -1; k < 2; k += 2) {
+      between(a, i, g, k * 88, 215);
+      between(b, i, g, k * 88, 280);
+      rod(a, b, 92, 190, mix(0x30101c, lit, (uint32_t)((n * 5 + k) % 3 * 50)));
+      if (high > 12)
+        for (int32_t q = -1; q < 2; q += 2) {
+          const int32_t sway = SINE[(t * 19 + (uint32_t)(n * 300 + k * 90 + q * 40)) & 1023] >> 10;
+          between(a, i, g, k * 88 + q * 48, 190);
+          between(b, i, g, k * 88 + q * 60 + ((sway * high) >> 8), 190 + ((high * 230) >> 8));
+          rod(a, b, 34, 120, lit);
+        }
+    }
+  }
+}
+
 void draw() {
   if (!BUF) return;
   PFCanvas::setFrame(FRAME_W, FRAME_H);
@@ -454,7 +491,7 @@ void draw() {
   int32_t *R = V[0], *Up = V[1], *Fw = V[2];
   const int32_t i0 = head % KN, i1 = (head + 1) % KN, j0 = (head + 3) % KN, j1 = (head + 4) % KN;
   // where the seat is
-  const int32_t up = k3 >= 0 ? 440 + k3 * 4 : (440 * SINE[(256 - k3 * 2) & 1023]) >> 14, out = k3 >= 0 ? 0 : (440 * SINE[(-k3 * 2) & 1023]) >> 14;
+  const int32_t up = k3 >= 0 ? 440 + k3 * 5 / 2 : (440 * SINE[(256 - k3 * 2) & 1023]) >> 14, out = k3 >= 0 ? 0 : (440 * SINE[(-k3 * 2) & 1023]) >> 14;
   for (int32_t a = 0; a < 3; a++) {
     Up[a] = ku[i0][a] + (((ku[i1][a] - ku[i0][a]) * f) >> 12);
     Fw[a] = kt[j0][a] + (((kt[j1][a] - kt[j0][a]) * f) >> 12);
@@ -580,7 +617,10 @@ void draw() {
       }
     }
   }
-  if (lift > 12 && k3 > -40) hands(imin(lift, 256), tt, mix(sun, 0xf07846, 140));
+  const uint32_t lit = mix(sun, 0xf07846, 140);
+  const int32_t high = imin(lift, 256);
+  if (k3 > 0) rows(f, high, lit);
+  if (high > 12 && k3 > -40) hands(high, tt, lit);
   p = BUF;
   for (int32_t y = 0; y < H; y++)
     for (int32_t x = 0; x < W; x++, p++) PFCanvas::setPixel(x, y, (uint8_t)(*p >> 16), (uint8_t)(*p >> 8), (uint8_t)*p);
