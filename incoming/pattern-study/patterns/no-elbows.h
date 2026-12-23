@@ -711,10 +711,11 @@ ELBOWS_INLINE void put(uint32_t* F, uint32_t id, uint32_t v, int32_t a) {
   F[BED] = b + ((id << 24) & -(uint32_t)((a >= 128) & (b < HOLD)));
 }
 // the skin of the LED at F: how light l, which of the five colours, and where on the part it is
+template <bool PLAIN = false>
 ELBOWS_INLINE void cover(uint32_t* F, const Skin& K, int32_t a, int32_t l, int32_t kind, int32_t sl, int32_t grain) {
   const uint32_t up = F[BED - 2 * RUN - 1] >> 24;
   l -= ((l >> 1) + (l & 1) + 1) & -(int32_t)(up - 1 < K.id - 1);  // what is over it keeps the light off
-  if (K.odd) {
+  if (!PLAIN && K.odd) {
     const int32_t sp = sl >> 8, out = K.from + sp + (grain >> 5);
     if (!kind && out > K.loud && (((sl + K.crawl) >> 11) & 1)) kind = KIND * 4;
     if (out > K.bare) return put(F, K.id, dim(F[BED], (uint32_t)clip(110 + l * 4, 110, 256)), a);  // the bed, as dark as it is round
@@ -723,7 +724,8 @@ ELBOWS_INLINE void cover(uint32_t* F, const Skin& K, int32_t a, int32_t l, int32
   put(F, K.id, K.D[kind + l], a);
 }
 // An arm, through its nodes: a line of LEDs across it for every LED it goes along, upright ones where it goes sideways.
-static void limb(const Skin& K_, int32_t nn, int32_t way) {
+template <bool SMALL, bool PLAIN>
+static void limb(const Skin& K_, int32_t nn, int32_t way) {  // SMALL: too small for a grain and for one sucker from the next. PLAIN: and one skin all over
   const Skin K = K_;
   for (int32_t j = 0; j < nn - 1; j++) {
     const int32_t C = NC[j], S = NS[j];
@@ -738,7 +740,7 @@ static void limb(const Skin& K_, int32_t nn, int32_t way) {
     const int32_t sec = (1 << 26) / iabs(c), slope = ((c < 0 ? -n : n) * sec) >> 12, dr = X1 == X ? 0 : (NR[j + 1] - r0) * 256 / (X1 - X);
     const int8_t* tone = TONE[((C * 15 - S * 9) >> 14) * way + 18] + 32;  // how light it is across
     const int32_t under = 40 + imax(15 - (at_ >> 8), 0) * 18;
-    const uint16_t* cup = r0 > 1450 ? SUCKER + 256 : r0 > 330 ? SUCKER : nullptr;
+    const uint16_t* cup = SMALL ? nullptr : r0 > 1450 ? SUCKER + 256 : r0 > 330 ? SUCKER : nullptr;
     const uint8_t* row = LAND + 3 * N + (((at_ >> 7) + (int32_t)K.id * 5) & 127) * W + 32;
     // from line to line, and from LED to LED of a line
     const int32_t go = flat ? RUN : 1, down = flat ? 1 : RUN, dal = flat ? S : C, dac = (flat ? C : -S) * way, dsl = dal * K.inv;
@@ -749,20 +751,21 @@ static void limb(const Skin& K_, int32_t nn, int32_t way) {
       const int32_t wide = ((r + 128) * sec) >> 12, a0 = imax((mid - wide + 255) >> 8, least), a1 = imin((mid + wide) >> 8, most);
       if (a0 > a1) continue;
       const int32_t per = PER[r >> 3], dU = dac * per;
-      int32_t U = (ac + a0 * dac) * per, L = (al + a0 * dal) * K.inv;
+      int32_t U = (ac + a0 * dac) * per, L = PLAIN ? 0 : (al + a0 * dal) * K.inv - dsl;
       uint32_t* F = P + a0 * go;
-      for (const uint32_t* end = P + a1 * go; F <= end; F += go, U += dU, L += dsl) {
+      for (const uint32_t* end = P + a1 * go; F <= end; F += go, U += dU) {
+        if (!PLAIN) L += dsl;
         if (*F < HOLD) continue;
         const int32_t u = U >> 14, a = imin((((256 - iabs(u)) * r) >> 8) + 128, 256);
         if (a <= 0) continue;
-        const int32_t sl = at_ + (L >> 14);
-        const int32_t l0 = tone[u >> 4], below = -(int32_t)(u > under), grain = below ? 128 : row[u >> 4];
-        int32_t l = l0 + ((24 + ((l0 * 5) >> 3) - l0) & below) + ((grain - 120) >> 4), kind = KIND & below;
+        const int32_t sl = PLAIN ? 0 : at_ + (L >> 14);
+        const int32_t l0 = tone[u >> 4], below = -(int32_t)(u > under), grain = SMALL || below ? 128 : row[u >> 4];
+        int32_t l = l0 + ((24 + ((l0 * 5) >> 3) - l0) & below) + ((grain - 120) >> 4), kind = (SMALL ? KIND * 2 : KIND) & below;
         if (cup && below) {
             const int32_t m = clip(sl >> 8, 0, ROWS - 2), ph = KISS[m] + (((KISS[m + 1] - KISS[m]) * (sl & 255)) >> 8);
             kind = cup[(imax((imin(u, 256) - 64) * 21, 0) >> 8) * 16 + ((ph & 255) >> 4)];
         }
-        cover(F, K, a, l, kind, sl, grain);
+        cover<PLAIN>(F, K, a, l, kind, sl, grain);
       }
     }
   }
@@ -825,24 +828,29 @@ static void arm(const Octo& o, int32_t k, int32_t i, int32_t id) {
   const Arm& A = o.arm[i];
   const int32_t a = mouth(o, i);
   const int32_t th = A.loose ? A.sth : A.th + ((i16(A.sth - A.th) * sw) >> 8), b = imax(A.loose ? A.sb : A.b + ((((A.sb - A.b) >> 4) * sw) >> 4), 4 * LED);
-  const int32_t most = imin((b * 3) >> 1, 8000), bow = clip(i16(a - th) >> 1, -most, most), wave = 1500 + ((sw * 1500) >> 8), over = b >> 4, least = 65536 / sc;  // no tighter a bend than it is thick
+  const int32_t most = imin((b * 3) >> 1, 8000), bow = clip(i16(a - th) >> 1, -most, most), wave = 1500 + ((sw * 1500) >> 8), over = b >> 4, least = (sc < 170 ? 90000 : 65536) / sc, kink = sc < 170 ? KINK * 2 : KINK;  // no tighter a bend than it is thick
   const int32_t bent = iabs(bow) * 2 / (b >> 8) + (wave >> 3);
   int32_t x = bx - cx, y = by - cy, hc = th - bow, nn = 0;
   for (int32_t s = 0; nn < NODES; nn++) {
     const int32_t m = imin(s >> 8, ROWS - 2), r = THICK[m] + (((THICK[m + 1] - THICK[m]) * (s & 255)) >> 8);
     // how fast it turns there, by the LED, and so how far to the next node
-    const int32_t rate = s < b ? 0 : (A.q * 11 / (((LEN - s) >> 8) + 3) * imin((s - b) >> 3, 256)) >> 8, step = clip(KINK * 256 / (bent + rate), least, least * 7), mid = s + (step >> 1);
+    const int32_t rate = s < b ? 0 : (A.q * 11 / (((LEN - s) >> 8) + 3) * imin((s - b) >> 3, 256)) >> 8, step = clip(kink * 256 / (bent + rate), least, least * 7), mid = s + (step >> 1);
     int32_t h = s < b ? th + bow - bow * 2 * (mid >> 4) / over : hc + A.side * ((rate * step) >> 9);
     if (s >= b) hc += A.side * ((rate * step) >> 8);
     h += (((((sine((mid * 5 - A.w) & 65535) * wave) >> 14) * imin(mid, 20 * LED)) >> 8) * 13) >> 8;
     node(nn, x, y, imax((r * sc) >> 8, 150), h, s);
     ND[nn] = (step * sc) >> 8;
-    if (s >= LEN) break;
+    // the end of it, or what is left of it cannot get to these rows
+    const int32_t rest = ((LEN - s) * sc) >> 8, wide = NR[nn] + 2 * LED;
+    if (s >= LEN || y + wide + rest < ya * LED || y - wide - rest > yb * LED) break;
     x += (NC[nn] * ND[nn]) >> 14;
     y += (NS[nn] * ND[nn]) >> 14;
     s = imin(s + step, LEN);
   }
-  limb(skin(o, k, id, 8, i == o.src), imin(nn + 1, NODES), A.side);
+  const Skin K = skin(o, k, id, 8, i == o.src);
+  if (sc >= 170) limb<false, false>(K, imin(nn + 1, NODES), A.side);
+  else if (K.odd) limb<true, false>(K, imin(nn + 1, NODES), A.side);
+  else limb<true, true>(K, imin(nn + 1, NODES), A.side);
 }
 static inline int32_t near(int32_t d2, int32_t inv, int32_t R) { return (ROOT[imin((d2 * inv) >> 16, 1023)] * R) >> 8; }  // the root of it, 256ths of an LED
 static void eye(const Octo& o, const Skin& K, int32_t x, int32_t y) {  // the pupil stays level whichever way the head leans

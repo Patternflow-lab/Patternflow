@@ -591,6 +591,7 @@ function cover(s, K, p, a, l, kind, sl, grain) {
 }
 // An arm, through its nodes: a line of LEDs across it for every LED it goes along, upright ones where it goes sideways.
 function limb(s, K, nn, way) {
+  const small = s.sc < 170; // too small for a grain and for one sucker from the next
   for (let j = 0; j < nn - 1; j++) {
     const C = s.C[j], S = s.S[j], flat = iabs(C) >= iabs(S), c = flat ? C : S, n = flat ? S : C; // how much of it goes along, and how much across
     const X = flat ? s.X[j] : s.Y[j], Y = flat ? s.Y[j] : s.X[j], X1 = flat ? s.X[j + 1] : s.Y[j + 1], r0 = s.R[j], at = s.A[j];
@@ -599,7 +600,7 @@ function limb(s, K, nn, way) {
     const lo = Math.max((Math.min(X, E) + 255) >> 8, flat ? 0 : s.ya), hi = Math.min(((Math.max(X, E) + 255) >> 8) - 1, flat ? W - 1 : s.yb), least = flat ? s.ya : 0, most = flat ? s.yb : W - 1;
     if (lo > hi) continue;
     const sec = tdiv(1 << 26, iabs(c)), slope = ((c < 0 ? -n : n) * sec) >> 12, dr = X1 === X ? 0 : tdiv((s.R[j + 1] - r0) * 256, X1 - X), tone = (((C * 15 - S * 9) >> 14) * way + 18) * 64 + 32; // how light it is across
-    const under = 40 + Math.max(15 - (at >> 8), 0) * 18, cup = r0 > 1450 ? 512 : r0 > 330 ? 256 : 0, row = 3 * N + (((at >> 7) + K.id * 5) & 127) * W + 32;
+    const under = 40 + Math.max(15 - (at >> 8), 0) * 18, cup = small ? 0 : r0 > 1450 ? 512 : r0 > 330 ? 256 : 0, row = 3 * N + (((at >> 7) + K.id * 5) & 127) * W + 32;
     // from line to line, and from LED to LED of a line
     const go = flat ? W : 1, dal = flat ? S : C, dac = (flat ? C : -S) * way, dsl = dal * K.inv;
     let d = lo * 256 - X, r = r0 + ((d * dr) >> 8), mid = Y + ((d * slope) >> 14), al = (flat ? d * C - Y * S : d * S - Y * C) >> 8, ac = ((flat ? -d * S - Y * C : d * C + Y * S) >> 8) * way;
@@ -613,13 +614,13 @@ function limb(s, K, nn, way) {
         const sl = at + (L >> 14);
         let l = TONE[tone + (u >> 4)], kind = 0, grain = 128;
         if (u > under) {
-          kind = KIND;
+          kind = small ? KIND * 2 : KIND;
           l = 24 + ((l * 5) >> 3);
           if (cup) {
             const m = clip(sl >> 8, 0, ROWS - 2), ph = KISS[m] + (((KISS[m + 1] - KISS[m]) * (sl & 255)) >> 8);
             kind = SUCKER[cup + (Math.max((Math.min(u, 256) - 64) * 21, 0) >> 8) * 16 + ((ph & 255) >> 4)];
           }
-        } else (grain = LAND[row + (u >> 4)]), (l += (grain - 120) >> 4);
+        } else if (!small) (grain = LAND[row + (u >> 4)]), (l += (grain - 120) >> 4);
         cover(s, K, p, a, l, kind, sl, grain);
       }
     }
@@ -679,19 +680,21 @@ function node(s, j, x, y, r, h, at) {
 function arm(s, o, k, i, id) {
   const A = o.arm[i], sc = s.sc, a = mouth(s, o, i), sw = s.sw;
   const th = A.loose ? A.sth : A.th + ((i16(A.sth - A.th) * sw) >> 8), b = Math.max(A.loose ? A.sb : A.b + ((((A.sb - A.b) >> 4) * sw) >> 4), 4 * LED);
-  const most = Math.min((b * 3) >> 1, 8000), bow = clip(i16(a - th) >> 1, -most, most), wave = 1500 + ((sw * 1500) >> 8), over = b >> 4, least = tdiv(65536, sc); // no tighter a bend than it is thick
+  const most = Math.min((b * 3) >> 1, 8000), bow = clip(i16(a - th) >> 1, -most, most), wave = 1500 + ((sw * 1500) >> 8), over = b >> 4, least = tdiv(sc < 170 ? 90000 : 65536, sc), kink = sc < 170 ? KINK * 2 : KINK; // no tighter a bend than it is thick
   const bent = tdiv(iabs(bow) * 2, b >> 8) + (wave >> 3);
   let x = s.bx - s.cx, y = s.by - s.cy, hc = th - bow, nn = 0;
   for (let at = 0; nn < NODES; nn++) {
     const m = Math.min(at >> 8, ROWS - 2), r = THICK[m] + (((THICK[m + 1] - THICK[m]) * (at & 255)) >> 8);
     // how fast it turns there, by the LED, and so how far to the next node
-    const rate = at < b ? 0 : (tdiv(A.q * 11, ((LEN - at) >> 8) + 3) * Math.min((at - b) >> 3, 256)) >> 8, step = clip(tdiv(KINK * 256, bent + rate), least, least * 7), mid = at + (step >> 1);
+    const rate = at < b ? 0 : (tdiv(A.q * 11, ((LEN - at) >> 8) + 3) * Math.min((at - b) >> 3, 256)) >> 8, step = clip(tdiv(kink * 256, bent + rate), least, least * 7), mid = at + (step >> 1);
     let h = at < b ? th + bow - tdiv(bow * 2 * (mid >> 4), over) : hc + A.side * ((rate * step) >> 9);
     if (at >= b) hc += A.side * ((rate * step) >> 8);
     h += (((((sin((mid * 5 - A.w) & 65535) * wave) >> 14) * Math.min(mid, 20 * LED)) >> 8) * 13) >> 8;
     node(s, nn, x, y, Math.max((r * sc) >> 8, 150), h, at);
     s.D[nn] = (step * sc) >> 8;
-    if (at >= LEN) break;
+    // the end of it, or what is left of it cannot get to these rows
+    const rest = ((LEN - at) * sc) >> 8, wide = s.R[nn] + 2 * LED;
+    if (at >= LEN || y + wide + rest < s.ya * LED || y - wide - rest > s.yb * LED) break;
     x += (s.C[nn] * s.D[nn]) >> 14;
     y += (s.S[nn] * s.D[nn]) >> 14;
     at = Math.min(at + step, LEN);
