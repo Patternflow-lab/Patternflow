@@ -38,13 +38,13 @@ constexpr int32_t TICK = 16667;             // 60 ticks a second
 constexpr int32_t HW = 13 * 256;            // half the comb, 256ths of an LED
 constexpr int32_t TURN = 386, REACH = 13;   // as tight as the hand turns, 65536ths of a turn to the half LED, and how far off that puts the middle of the turn, LEDs
 constexpr int32_t LAMPS = 4, TALL = 5, GEL = 6;
-static const uint8_t GELS[GEL][6] = {  // a lamp and the one across from it: the two together are white
-    {255, 84, 56, 0, 171, 199},
-    {255, 150, 0, 0, 105, 255},
-    {255, 40, 90, 0, 215, 165},
-    {255, 200, 0, 0, 55, 255},
-    {255, 60, 150, 0, 195, 105},
-    {150, 60, 255, 105, 195, 0},
+static const uint8_t GELS[GEL][6] = {  // a lamp and the one across from it: the two together are white. Round the wheel, and a set is two that lie side by side
+    {255, 70, 48, 0, 180, 205},
+    {255, 140, 8, 0, 112, 250},
+    {255, 205, 0, 20, 60, 255},
+    {140, 225, 0, 120, 50, 255},
+    {0, 215, 85, 255, 40, 165},
+    {0, 205, 150, 255, 50, 95},
 };
 static const int16_t ORDER[LAMPS] = {200, 320, 260, 380};  // when each comes back after the plain light, ticks
 
@@ -240,8 +240,8 @@ static void pose() {
 }
 // the lamps: a while of colour, then the plain light, then the next colours one lamp at a time
 static void gels(bool first) {
-  g0 = first ? rnd(GEL) : (g0 + 1 + rnd(GEL - 1)) % GEL;
-  g1 = (g0 + 1 + rnd(GEL - 1)) % GEL;
+  g0 = first ? rnd(GEL) : (g0 + 2 + rnd(3)) % GEL;
+  g1 = (g0 + 1) % GEL;
 }
 static void lamps() {
   if (++q == 130) gels(false);

@@ -48,13 +48,13 @@ const DOME = new Int32Array(65); // a ridge from its top to the cut beside it, 1
 for (let i = 0; i <= 64; i++) DOME[i] = 1024 - tdiv(i * (i * 3 + 64) * 2048, 64 * 256);
 const TONE = new Uint8Array(1024);
 for (let i = 0; i < 1024; i++) TONE[i] = i < 176 ? i : 255 - tdiv(80 * 80, i - 176 + 80);
-const GELS = [ // a lamp and the one across from it: the two together are white
-  [255, 84, 56, 0, 171, 199],
-  [255, 150, 0, 0, 105, 255],
-  [255, 40, 90, 0, 215, 165],
-  [255, 200, 0, 0, 55, 255],
-  [255, 60, 150, 0, 195, 105],
-  [150, 60, 255, 105, 195, 0],
+const GELS = [ // a lamp and the one across from it: the two together are white. Round the wheel, and a set is two that lie side by side
+  [255, 70, 48, 0, 180, 205],
+  [255, 140, 8, 0, 112, 250],
+  [255, 205, 0, 20, 60, 255],
+  [140, 225, 0, 120, 50, 255],
+  [0, 215, 85, 255, 40, 165],
+  [0, 205, 150, 255, 50, 95],
 ];
 const ORDER = [200, 320, 260, 380]; // when each comes back after the plain light, ticks
 
@@ -167,8 +167,8 @@ function pose(s, P) {
 // the lamps: a while of colour, then the plain light, then the next colours one lamp at a time
 function lamps(s) {
   if (++s.q === 130) {
-    s.g0 = (s.g0 + 1 + rnd(s, GELS.length - 1)) % GELS.length;
-    s.g1 = (s.g0 + 1 + rnd(s, GELS.length - 1)) % GELS.length;
+    s.g0 = (s.g0 + 2 + rnd(s, 3)) % GELS.length;
+    s.g1 = (s.g0 + 1) % GELS.length;
   }
   if (s.q <= s.act) return;
   s.q = 0;
@@ -223,7 +223,7 @@ export function update(dt, input, params) {
     s.h = rnd(s, 65536);
     s.act = 2100 + rnd(s, 900);
     s.g0 = rnd(s, GELS.length);
-    s.g1 = (s.g0 + 1 + rnd(s, GELS.length - 1)) % GELS.length;
+    s.g1 = (s.g0 + 1) % GELS.length;
     newStroke(s);
     for (let k = 0; k < 16; k++) {
       while (!stroke(s));
