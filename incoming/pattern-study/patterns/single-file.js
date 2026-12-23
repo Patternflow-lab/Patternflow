@@ -21,6 +21,7 @@ const TICK = 16667; // 60 ticks a second
 const MOST = 17; // dancers
 const HL = 512, CH = 10; // ticks the line remembers, and numbers to a tick
 const UP = 0, FORE = 1, HAND = 2, SWAY = 6, SKIRT = 7, SPIN = 8, PEEK = 9; // what they are; 3, 4 and 5 are the other arm
+const LEAN = 180; // how long they lean out to see, ticks
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -45,6 +46,8 @@ for (let i = 0, a = 0; i <= 128; i++) {
   while (a < 512 && SIN[(a + 256) & 1023] > (64 - i) * 256) a++;
   ARC[i] = a;
 }
+const PER = new Int32Array(512), PER2 = new Int32Array(512); // one over how thick a limb is, Q16, and over the square of it, Q28, by fours
+for (let i = 0; i < 512; i++) (PER[i] = tdiv(65536, i * 4 + 2)), (PER2[i] = i < 16 ? 65535 : tdiv(268435456, (i * 4 + 2) * (i * 4 + 2)));
 const deg = (d) => tdiv(d * 65536, 360);
 // poses: upper arm, forearm and hand, degrees up from level. Soft, and the same thing said square
 const SOFT = [[-58, -34, 8], [54, 96, 128], [2, 66, 104], [26, 4, 44], [62, 58, 44], [-36, 24, 70], [22, -42, -80], [82, 84, 88], [-74, -60, -20], [40, 78, 20]];
@@ -72,8 +75,14 @@ const BACK = [ // the disc of light behind them, and what is round it
   [116, 20, 160, 0, 52, 66],
   [168, 60, 0, 60, 4, 44],
   [0, 104, 136, 34, 6, 84],
+  [96, 0, 90, 84, 26, 0],
+  [14, 24, 120, 104, 6, 30],
+  [124, 88, 0, 0, 44, 52],
+  [0, 112, 104, 84, 0, 40],
+  [140, 0, 40, 0, 56, 34],
+  [58, 20, 160, 0, 56, 104],
 ];
-const BEHIND = [0, 2, 5, 1, 3, 4, 0, 3, 1, 5, 2, 0, 1, 4, 3, 3, 1, 0, 5, 4, 2, 0, 3, 5, 2, 0, 1, 2, 5, 0, 4, 1, 3, 5, 2, 0]; // three of those lights go with each
+const BEHIND = [0, 10, 3, 1, 6, 4, 9, 8, 7, 5, 1, 11, 10, 8, 2, 6, 3, 10, 5, 2, 8, 0, 7, 11, 1, 7, 9, 11, 2, 5, 3, 5, 9, 4, 10, 11]; // three of those go with each, and none that goes with another set as like it
 const SKIN = [255, 214, 176], GOLD = [255, 206, 70];
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -134,9 +143,9 @@ function dance(s) {
   A[o + SWAY] = sway >> 1;
   s.sk += ((sway * 5 - s.sk) * 9) >> 8;
   A[o + SKIRT] = s.sk;
-  s.sp += (sin(s.t * 61) * 5 + sin(s.t * 143) * 3) >> 9;
+  s.sp = (s.sp + ((sin(s.t * 61) * 5 + sin(s.t * 143) * 3) >> 9)) & 65535;
   A[o + SPIN] = i16(s.sp);
-  A[o + PEEK] = s.peek > 0 ? (256 - iabs(ease(clip(s.peek * 3, 0, 256)) - 256)) * 1 : 0;
+  A[o + PEEK] = ease(clip(Math.min(s.peek * 5, (LEAN - s.peek) * 5), 0, 256));
   if (s.peek > 0) s.peek--;
 }
 // what they wear next: all twelve before one comes again, and then before another light
@@ -169,7 +178,7 @@ function cue(s) {
     s.shift = s.x0 + (((s.x1 - s.x0) * e) >> 8);
   }
   if (s.dye < 256) s.dye = Math.min(s.dye + 8, 256);
-  if (s.q === s.look) s.peek = 170;
+  if (s.q === s.look) s.peek = LEAN;
   if (s.q < s.end) return;
   s.q = 0;
   s.alone = 50 + rnd(s, 40);
@@ -223,7 +232,7 @@ function shades(L, o, r, g, b, br, bg, bb) {
   }
 }
 function dye(s) {
-  s.lutn.fill(rgb(70, 20, 40), 0, 64);
+  s.lutn.fill(rgb(56, 12, 36), 0, 64);
   s.lutn.fill(rgb(220, 30, 50), 64);
   const ramp = (p, x, c) => { // x: 0 for the first of the line, 1024 for the last
     const R = RAMPS[p], j = Math.min(x >> 8, 3), f = x - j * 256;
@@ -251,12 +260,12 @@ function limb(s, x, y, c, n, len, r0, r1, L, o, band, grown) {
       const dx = px * 256 - x, dy = py * 256 - y, at = (dx * c + dy * n) >> 14, t = clip(at, 0, len);
       if (grown && at < 0) continue; // it goes on from the limb before it
       const ox = dx - ((t * c) >> 14), oy = dy - ((t * n) >> 14), r = r0 + ((t * taper) >> 8);
-      if (iabs(ox) > R || iabs(oy) > R) continue;
-      const q = tdiv(ox * ox + oy * oy, (r * r) >> 8);
+      if (iabs(ox) > r + 200 || iabs(oy) > r + 200) continue;
+      const q = (((ox * ox + oy * oy) >> 2) * PER2[r >> 2]) >>> 18;
       if (q > 1023) continue;
       const a = ((r * (256 - FAR[q])) >> 8) + 128;
       if (a <= 0) continue;
-      const l = clip(9 + (ROUND[q] * 30 >> 8) - tdiv((ox * 9 + oy * 15), r), 0, 63);
+      const l = clip(9 + (ROUND[q] * 30 >> 8) - (((ox * 9 + oy * 15) * PER[r >> 2]) >> 16), 0, 63);
       const v = band && t >= band && t < band + 420 ? s.lutg[(o & ~63) + Math.min(l + 8, 63)] : L[o + l];
       F[p] = a >= 256 ? v : mix(F[p], v, a);
     }
@@ -279,11 +288,11 @@ function dress(s, i, x, y, sc, P) {
     }
     hw = (hw * sc) >> 8;
     if (hw < 200) continue;
-    const cx = x + off, xa = clip((cx - hw - 128 + 255) >> 8, 0, W), xb = clip(((cx + hw + 128) >> 8) + 1, 0, W);
+    const per = tdiv(4194304, hw), cx = x + off, xa = clip((cx - hw - 128 + 255) >> 8, 0, W), xb = clip(((cx + hw + 128) >> 8) + 1, 0, W);
     for (let px = xa, p = py * W + xa; px < xb; px++, p++) {
       const u = px * 256 - cx, a = Math.min(hw + 128 - iabs(u), 256);
       if (a <= 0) continue;
-      const e = clip(tdiv(u * 64, hw) + 64, 0, 128), g = ARC[e];
+      const e = clip(((u * per) >> 16) + 64, 0, 128), g = ARC[e];
       let l = 8 + ((sin(g << 6) * 34) >> 14) - ((e - 64) >> 3);
       if (deep) l += (sin((g << 6) * 8 + P[SPIN] * 8) * deep * 13) >> 22;
       let T = s.lutd;
@@ -298,7 +307,6 @@ function dress(s, i, x, y, sc, P) {
     }
   }
 }
-const HAIR = rgb(46, 14, 40);
 function dancer(s, i) {
   const P = s.P, A = s.hist, k3 = s.k3;
   // where the first one was when this one is
@@ -310,7 +318,7 @@ function dancer(s, i) {
   }
   const sc = tdiv(s.zoom * 256, 256 + i * 5), side = i & 1 ? 1 : -1, rank = (i + 1) >> 1, st = s.k4 > 18 ? s.k4 - 18 : s.k4 < -18 ? s.k4 + 18 : 0;
   let x = 32 * 256 - 128 + s.shift + (P[SWAY] >> 1), y = 57 * 256 + (s.zoom - 196) * 20;
-  if (i) x += (side * P[PEEK] * (9 + rank)) ;
+  if (i) x += side * P[PEEK] * (9 + rank);
   if (st > 0) {
     x += (side * rank * tdiv(st * 1900, 238) * s.zoom) >> 8;
     y -= rank * tdiv(st * 700, 238);
@@ -318,13 +326,13 @@ function dancer(s, i) {
   const S = (v) => (v * sc) >> 8, o = i * 64;
   dress(s, i, x, y, sc, P);
   // neck, hair, face and crown
-  limb(s, x, y - S(1000), 0, 16384, S(700), S(420), S(460), s.luts, o, 0, false);
-  limb(s, x, y - S(3500), 0, 16384, S(500), S(1260), S(1180), s.lutd, o, 0, false);
-  limb(s, x, y - S(2900), 0, 16384, S(1000), S(960), S(640), s.luts, o, 0, false);
-  limb(s, x, y - S(4600), 0, -16384, S(1500), S(560), S(110), s.lutg, o, 0, false);
-  if (sc > 200) {
-    for (let a = -1; a < 2; a += 2) limb(s, x + a * S(480) - 100, y - S(2750), 16384, 0, 200, 90, 90, s.lutn, 0, 0, false);
-    limb(s, x - 70, y - S(2130), 16384, 0, 140, 110, 110, s.lutn, 64, 0, false);
+  limb(s, x, y - S(900), 0, 16384, S(500), S(400), S(470), s.luts, o, 0, false);
+  limb(s, x, y - S(3250), 0, 16384, S(500), S(1380), S(1290), s.lutd, o, 0, false);
+  limb(s, x, y - S(2500), 0, 16384, S(900), S(1090), S(700), s.luts, o, 0, false);
+  limb(s, x, y - S(4500), 0, -16384, S(1700), S(620), S(110), s.lutg, o, 0, false);
+  if (sc > 170) {
+    for (let a = -1; a < 2; a += 2) limb(s, x + a * S(580) - S(170), (y - S(2300)) & -256, 16384, 0, S(340), 130, 130, s.lutn, 0, 0, false); // on a row of LEDs, or two rows are half dark
+    limb(s, x - S(100), (y - S(1450)) & -256, 16384, 0, S(200), 130, 130, s.lutn, 64, 0, false);
   }
   for (let a = 0; a < 2; a++) {
     const sd = a ? -1 : 1, j = a * 3;
