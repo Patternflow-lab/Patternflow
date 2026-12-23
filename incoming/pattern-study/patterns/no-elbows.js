@@ -64,10 +64,10 @@ const REST = new Int32Array(ROWS); // one over what is left of the arm there, Q1
 for (let i = 0; i < ROWS; i++) REST[i] = tdiv(16384, ROWS + 2 - i);
 const THICK = new Int32Array(ROWS), KISS = new Int32Array(ROWS); // half an arm's width by LEDs along it, and how many suckers there are up to there, 256 to one
 for (let i = 0, k = 0; i < ROWS; i++) {
-  const x = tdiv((80 - i) * 65536, 80), h = isqrt(x), f = Math.max(9 - i, 0);
-  THICK[i] = ((1090 * ((h * isqrt(h << 8)) >> 8)) >> 8) + 190 + ((f * f * 540) >> 7);
+  const x = tdiv((80 - i) * 65536, 80), h = isqrt(x), f = Math.max(9 - i, 0), g = Math.max(6 - i, 0), wide = ((1090 * ((h * isqrt(h << 8)) >> 8)) >> 8) + 190 + ((f * f * 540) >> 7);
+  THICK[i] = wide - tdiv(wide * g * g * g, 360); // round where it starts
   KISS[i] = k;
-  k += tdiv(65536, Math.max((THICK[i] * 3) >> 2, 400));
+  k += tdiv(65536, Math.max((wide * 3) >> 2, 400));
 }
 // the head and the mantle from the chin up: how far from the last, and half the width, 256ths of an LED
 const BULB = [0, 300, 256, 900, 512, 1440, 832, 1700, 768, 1960, 768, 2010, 768, 1860, 768, 1760, 768, 1990, 768, 2480, 768, 2900, 768, 3130, 768, 3200, 768, 3150, 768, 2960, 768, 2620, 768, 2080, 512, 1560, 384, 900, 192, 300];
@@ -691,7 +691,7 @@ function arm(s, o, k, i, id) {
     sec = tdiv(1 << 26, iabs(c));
     slope = ((want ? S : C) * sec) >> 18; // from one line to the next
     const d = q * LED - X, step = ((sec >> 4) * K.inv) >> 8, turn = at < b ? iabs(bend) : (((tight * REST[m]) >> 14) * Math.min((at - b) >> 3, 256)) >> 8; // the further out the tighter
-    const n = clip(tdiv(kink, (turn + (wave >> 3)) * step), 1, 6), far = ((iabs(d) * step) >> 8) + (n - 1) * step;
+    const n = clip(tdiv(kink, (turn + (wave >> 3)) * step), 1, at < 5 * LED ? 1 : 6), far = ((iabs(d) * step) >> 8) + (n - 1) * step;
     mid = (want ? y : x) + ((d * dir * slope) >> 8);
     dr = r > 150 ? (((THICK[m + 1] - THICK[m]) * sc) >> 8) * step >> 8 : 0;
     for (let j = 0, z = at + ((iabs(d) * step) >> 8); ; z += step) {

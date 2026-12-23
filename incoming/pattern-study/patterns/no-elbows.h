@@ -320,10 +320,10 @@ void setup() {
     for (int32_t j = 0; j < 64; j++) TONE[i][j] = (int8_t)(FACE[imin(iabs(j * 16 - 504), 511)] - (((j * 16 - 504) * (i - 18)) >> 8));
   for (int32_t i = 0, k = 0; i < ROWS; i++) {
     REST[i] = (int16_t)(16384 / (ROWS + 2 - i));
-    const int32_t h = isqrt((80 - i) * 65536 / 80), f = imax(9 - i, 0);
-    THICK[i] = (int16_t)(((1090 * ((h * isqrt(h << 8)) >> 8)) >> 8) + 190 + ((f * f * 540) >> 7));
+    const int32_t h = isqrt((80 - i) * 65536 / 80), f = imax(9 - i, 0), g = imax(6 - i, 0), wide = ((1090 * ((h * isqrt(h << 8)) >> 8)) >> 8) + 190 + ((f * f * 540) >> 7);
+    THICK[i] = (int16_t)(wide - wide * g * g * g / 360);  // round where it starts
     KISS[i] = (int16_t)k;
-    k += 65536 / imax((THICK[i] * 3) >> 2, 400);
+    k += 65536 / imax((wide * 3) >> 2, 400);
   }
   for (int32_t i = 0; i < 256; i++) {
     const int32_t x = (i & 15) * 2 - 15, y = (i >> 4) * 2 - 15, d = x * x + y * y;
@@ -864,7 +864,7 @@ static void walk(const Arm& A, const Skin& K_, int32_t a) {
       slope = ((want ? S : C) * sec) >> 18;  // from one line to the next
       step = ((sec >> 4) * K.inv) >> 8;
       const int32_t d = q * LED - X, turn = s < b ? iabs(bend) : (((tight * REST[m]) >> 14) * imin((s - b) >> 3, 256)) >> 8;  // the further out the tighter
-      n = clip(kink / ((turn + (wave >> 3)) * step), 1, 6);
+      n = clip(kink / ((turn + (wave >> 3)) * step), 1, s < 5 * LED ? 1 : 6);
       z += (iabs(d) * step) >> 8;
       const int32_t end = z + (n - 1) * step;
       mid = (want ? y : x) + ((d * dir * slope) >> 8);
