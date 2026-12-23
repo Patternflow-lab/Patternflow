@@ -9,21 +9,21 @@
 // Round:   683
 // ===============================
 // @matrix 64x128
-// @knobs Folds=-1..1, Wind=0..4, Lean=-1..1, Reach=-1..1
+// @knobs Points=-1..1, Wind=0..4, Lean=-1..1, Reach=-1..1
 //
-// Knob 1: Folds. How many times the light folds in one turn round a point.
-// Knob 2: Wind. How far the edges curl round the points they begin at.
-// Knob 3: Lean. Which way the folds lie.
-// Knob 4: Reach. How far the light reaches from its edge.
-// Buttons: K1 tap winds every edge into a spiral round its point, and it unwinds again.
+// Knob 1: Points. How many points the light turns round: one at -1, two at 0, four at 1.
+// Knob 2: Wind. How far the edges curl round their points, from nearly straight to a shell.
+// Knob 3: Lean. Which way the folds lie: level one way at -1, level the other way at 1, on end between.
+// Knob 4: Reach. How far the light carries from its edge, from a thin arc to a fold that meets the next.
+// Buttons: K1 tap winds every edge up into a shell round its point, and over the next seconds it unwinds.
 
-const W = 64, H = 128;
 const X = 40, Y = 72, N = X * Y; // the field, two LEDs to a cell, four cells past the panel on every side
 const ONE = 16384;
 const TICK = 33333; // microseconds
-const NP = 5; // points the light turns round, at most
-const SWAY = 260, TAP = 60;
-const RAMP = [0x000000, 0x000e22, 0x002c4a, 0x04686e, 0x46b07e, 0xc8e08c, 0xfff6d2];
+const NP = 4; // points the light turns round, at most
+const EVEN = 2621, HOLD = 4600; // how fast the light evens out between cells, and how hard it is pulled back to full, Q14 a tick
+const WOUND = 60; // ticks a tap winds for
+const RAMP = [0x000000, 0x000e24, 0x002a4c, 0x04626e, 0x1c9c80, 0x86cc9c, 0xfff0d8];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SIN = new Int32Array(1025); // Q14, Bhaskara's rational sine
@@ -58,28 +58,38 @@ function rnd(s, n) {
   return (r >>> 8) % n;
 }
 const RATE = [2600000, 1900000, 3300000, 2300000, 1500000, 2900000, 2100000, 1700000, 1300000, 3100000]; // the slow clocks, 2^32 to a turn
-const HX = [0, 0, 0, 0, 0], HY = [-13, 13, 0, -25, 25]; // where each point is at home, in cells from the middle
-const FROM = [0, 0, 1, -1, 1]; // the side it comes in from
+// where each point is at home with Folds at 0, at a half and at 1, in cells from the middle
+const HX = [[0, -6, -6], [0, -6, 6], [7, 7, 6], [-6, -6, -6]], HY = [[-13, -18, -25], [13, 18, 25], [0, 0, -9], [9, 9, 9]];
 
 function newState() {
-  return { rs: 1, acc: 0, a: new Int16Array(N), b: new Int16Array(N), c: new Int16Array(N), d: new Int16Array(N), ph: new Uint32Array(10), px: new Int32Array(NP), py: new Int32Array(NP), tx: new Int32Array(NP), ty: new Int32Array(NP), turn: 0, k1: 0, k2: 0, k3: 0, k4: 999, wind: 0, tap: 0, LUT: new Uint32Array(1025), EX: new Int32Array(X), P: [0, 0].map(() => new Int32Array(33)), S: [0, 0].map(() => new Int32Array(33)) };
+  return { rs: 1, acc: 0, a: new Int16Array(N), b: new Int16Array(N), c: new Int16Array(N), d: new Int16Array(N), ph: new Uint32Array(10), px: new Int32Array(NP), py: new Int32Array(NP), tx: new Int32Array(NP), ty: new Int32Array(NP), turn: 0, pace: 0, lean: 0, k1: 0, k3: 0, k4: 999, wind: 0, grip: 0, tap: 0, sway: 0, way: new Int32Array(NP), LUT: new Uint32Array(1025), EX: new Int32Array(X), P: [0, 0].map(() => new Int32Array(33)), S: [0, 0].map(() => new Int32Array(33)) };
 }
 // where the points want to be, 256ths of a cell: each wanders about its home, and K1 brings them in from the sides one after another
 function wish(s) {
-  const { ph, tx, ty, k1 } = s, lone = k1 < 0 ? -k1 : 0;
+  const { ph, tx, ty, k1 } = s, lone = k1 < 0 ? -k1 : 0, half = k1 < 128 ? 0 : 1, part = clip(k1, 0, 255) * 2 - half * 256;
   for (let n = 0; n < NP; n++) {
-    const u = sin((ph[n] >>> 16) + n * 17000) * 5 + sin((ph[n + 5] >>> 16) + n * 9000) * 4, v = sin((ph[n + 3] >>> 16) + n * 23000) * 5 + sin((ph[(n + 7) % 10] >>> 16) + n * 31000) * 5;
-    tx[n] = X * 128 - 128 + (u >> 6);
-    ty[n] = Y * 128 - 128 + HY[n] * 256 + (v >> 6);
+    const u = sin((ph[n] >>> 16) + n * 17000) * 6 + sin((ph[n + 5] >>> 16) + n * 9000) * 5, v = sin((ph[n + 3] >>> 16) + n * 23000) * 9 + sin((ph[(n + 7) % 10] >>> 16) + n * 31000) * 6;
+    const hx = HX[n], hy = HY[n], far = n < 2 ? 0 : (n === 2 ? 1 : -1) * clip(256 * (n - 1) - k1 * 2, 0, 256);
+    tx[n] = X * 128 - 128 + hx[half] * 256 + (hx[half + 1] - hx[half]) * part + far * 44 + (u >> 6);
+    ty[n] = Y * 128 - 128 + hy[half] * 256 + (hy[half + 1] - hy[half]) * part + (v >> 6);
   }
-  ty[0] += (lone * 13), ty[1] += lone * 56; // alone, the first one takes the middle and the second one leaves below
-  for (let n = 2; n < NP; n++) { const out = clip(256 * (n - 1) - k1 * 3, 0, 256); tx[n] += FROM[n] * out * 44; }
+  ty[0] += lone * 13, ty[1] += lone * 56; // alone, the first one takes the middle and the second one leaves below
 }
 // the angle at a cell, were the points alone in the world
 function about(s, x, y) {
   let t = 0;
   for (let n = 0; n < NP; n++) t += angle(x * 256 - s.px[n], y * 256 - s.py[n]);
   return t & 65535;
+}
+// which way the light already curls round a point: how far the angle three cells out is ahead of the angle nine cells out
+function curl(s, c, d, n) {
+  const cx = clip((s.px[n] + 128) >> 8, 9, X - 10), cy = clip((s.py[n] + 128) >> 8, 9, Y - 10);
+  let t = 0;
+  for (let k = 0; k < 4; k++) {
+    const u = k === 0 ? 1 : k === 2 ? -1 : 0, v = k === 1 ? 1 : k === 3 ? -1 : 0, i = (cy + 3 * v) * X + cx + 3 * u, j = (cy + 9 * v) * X + cx + 9 * u;
+    t += wrap(angle(c[i], d[i]) - angle(c[j], d[j]));
+  }
+  return t < 0 ? -1 : 1;
 }
 function step(s) {
   const { a, b, c, d, ph, px, py, tx, ty, EX } = s;
@@ -90,11 +100,12 @@ function step(s) {
     if (!on || x < 1 || x > X - 2) { const t = about(s, x, y); c[i] = sin(t + 16384), d[i] = sin(t); continue; }
     const p = a[i], q = b[i], m = ONE - ((p * p + q * q) >> 14); // how far short of full
     const lp = a[i - 1] + a[i + 1] + a[i - X] + a[i + X] - 4 * p, lq = b[i - 1] + b[i + 1] + b[i - X] + b[i + X] - 4 * q;
-    const f = (m * 1640) >> 14, w = (f * s.wind) >> 8;
-    c[i] = clip(p + ((lp * 3277 + f * p - w * q + 8192) >> 14), -32000, 32000);
-    d[i] = clip(q + ((lq * 3277 + f * q + w * p + 8192) >> 14), -32000, 32000);
+    const f = (m * HOLD + 8192) >> 14;
+    c[i] = clip(p + ((lp * EVEN + f * p + 8192) >> 14), -32000, 32000);
+    d[i] = clip(q + ((lq * EVEN + f * q + 8192) >> 14), -32000, 32000);
   }
   if (s.tap > 0) s.tap--;
+  const wound = (s.tap * (WOUND - s.tap) * s.grip) >> 4;
   for (let n = 0; n < NP; n++) {
     // the light is held down at each point, so the turn in it stays there
     const cx = (px[n] + 128) >> 8, cy = (py[n] + 128) >> 8;
@@ -102,17 +113,26 @@ function step(s) {
       const u = x * 256 - px[n], v = y * 256 - py[n], r = (u * u + v * v) >> 8, k = 1024 - r; // out to two cells
       if (k > 0) { const i = y * X + x; c[i] -= (c[i] * k) >> 12, d[i] -= (d[i] * k) >> 12; }
     }
-    // and turned about it, a little one way and the other, and hard for a moment after a tap
-    const g = ((sin((ph[(n * 3 + 2) % 10] >>> 16) + n * 11000) * SWAY) >> 14) + (s.tap ? s.tap * TAP : 0);
+    // and turned about it, a little one way and the other, and a turn and a half for a tap
+    const sway = (sin((ph[(n * 3 + 2) % 10] >>> 16) + n * 11000) * s.sway) >> 14;
+    if (s.tap === WOUND - 1) s.way[n] = curl(s, c, d, n);
+    const g = s.wind + sway + s.way[n] * wound;
     if (px[n] < -2560 || px[n] > (X + 10) * 256) continue;
     const x0 = Math.max(1, (px[n] - 2600) >> 8), x1 = Math.min(X - 2, (px[n] + 2600) >> 8), y0 = Math.max(1, (py[n] - 3600) >> 8), y1 = Math.min(Y - 2, (py[n] + 3600) >> 8);
-    for (let x = x0; x <= x1; x++) { const u = x * 256 - px[n]; EX[x] = Math.max(0, 16384 - ((u * u) * 5 >> 11)); }
+    for (let x = x0; x <= x1; x++) { const u = x * 256 - px[n]; EX[x] = Math.min(Math.min(x, X - 1 - x) * 1400, Math.max(0, 16384 - ((u * u * 5) >> 11))); }
     for (let y = y0; y <= y1; y++) {
-      const v = y * 256 - py[n], e = (g * Math.max(0, 16384 - ((v * v) >> 10))) >> 14;
-      if (e) for (let x = x0, i = y * X + x0; x <= x1; x++, i++) { const w = (e * EX[x]) >> 14, p = c[i], q = d[i]; c[i] = clip(p - ((w * q + 8192) >> 14), -32000, 32000), d[i] = clip(q + ((w * p + 8192) >> 14), -32000, 32000); }
+      const v = y * 256 - py[n], e = (g * Math.min(Math.min(y, Y - 1 - y) * 1400, Math.max(0, 16384 - ((v * v) >> 10)))) >> 14;
+      if (e) for (let x = x0, i = y * X + x0; x <= x1; x++, i++) { const w = (e * EX[x]) >> 14, k = (w * w) >> 15, p = c[i], q = d[i]; c[i] = clip(p - ((w * q + k * p + 8192) >> 14), -32000, 32000), d[i] = clip(q + ((w * p - k * q + 8192) >> 14), -32000, 32000); }
     }
   }
   s.a = c, s.b = d, s.c = a, s.d = b;
+  // The light goes round only as far as it must to keep a clean edge across the picture: too dark and it turns one way, too full and it turns back.
+  let n = 0;
+  s.lean = s.k3 + ((sin(ph[9] >>> 16) * 170) >> 14); // which way the folds lie wanders too
+  for (let y = 6; y < Y - 4; y += 4) for (let x = 6; x < X - 4; x += 4) if (((angle(c[y * X + x], d[y * X + x]) + (s.turn >> 8) + (y - 36) * s.lean * 4) & 65535) < 34000) n++;
+  const goal = clip((50 + ((sin(ph[8] >>> 16) * 14) >> 14) - n) * 1200, -60000, 60000); // 256ths of a 65536th of a turn, a tick
+  s.pace += (goal - s.pace) >> 5;
+  s.turn = (s.turn + s.pace) & 16777215;
 }
 
 export function setup() {}
@@ -121,14 +141,15 @@ export function update(dt, input, params) {
   if (first) params.st = newState();
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   const kn = (v, a, b) => clip(Math.floor(v * 256), a, b);
-  const k1 = kn(kv[0], -256, 256), k4 = kn(kv[3], -256, 256);
-  s.k2 = kn(kv[1], 0, 1024);
-  s.k3 = kn(kv[2], -256, 256);
-  s.wind = s.k2 >> 2;
+  const k1 = kn(kv[0], -256, 256), k2 = kn(kv[1], 0, 1024), k3 = kn(kv[2], -256, 256), k4 = kn(kv[3], -256, 256);
+  s.sway = 20 + ((k2 * 110) >> 8);
+  s.wind = (k2 * 24) >> 8;
+  s.grip = 24 - (Math.max(0, k2 - 512) >> 6) - (Math.max(0, k1) >> 5); // a tap winds less where the light is wound or crowded already, or it would tear
   s.k1 = k1;
+  s.k3 = k3;
   if (k4 !== s.k4) {
     s.k4 = k4;
-    const reach = 680 + ((k4 * 330) >> 8); // how much of a fold is lit, in 1024ths
+    const reach = 680 + k4 * (k4 < 0 ? 2 : 3); // how much of a fold is lit, in 1024ths
     for (let i = 0; i <= 1024; i++) {
       const u = i >= reach ? 0 : Math.floor(((reach - i) * 1536) / reach), l = Math.floor((u * u) / 1536); // 0 to 1536
       const k = Math.min(5, l >> 8), f = l - (k << 8), A = RAMP[k], B = RAMP[k + 1];
@@ -140,21 +161,20 @@ export function update(dt, input, params) {
   if (first) {
     s.rs = rnd32() || 1;
     for (let i = 0; i < 10; i++) s.ph[i] = rnd(s, 65536) * 65536;
-    s.turn = rnd(s, 65536) * 16;
+    s.turn = rnd(s, 65536) * 256;
     wish(s);
     for (let n = 0; n < NP; n++) s.px[n] = s.tx[n], s.py[n] = s.ty[n];
     for (let y = 0, i = 0; y < Y; y++) for (let x = 0; x < X; x++, i++) { const t = about(s, x, y); s.a[i] = sin(t + 16384), s.b[i] = sin(t); }
-    for (let i = 0; i < 200; i++) step(s);
+    for (let i = 0; i < 400; i++) step(s);
   }
-  if (input && input.btnPressed && input.btnPressed[0]) s.tap = 30;
+  if (input && input.btnPressed && input.btnPressed[0]) s.tap = WOUND;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
-  s.turn = (s.turn + Math.floor((clip(Math.floor(dt * 1000000 + 0.5), 0, 100000) * 17) / 1000)) & 1048575; // sixteenths, a turn in a minute
   while (s.acc >= TICK) s.acc -= TICK, step(s);
 }
 export function draw(display, params) {
   const s = params.st, { a, b, P, S, LUT } = s;
   for (let j = 0; j <= 64; j++) {
-    const p1 = P[j & 1], s1 = S[j & 1], r = (j + 4) * X + 4, base = (s.turn >> 4) + (j - 32) * s.k3 * 4;
+    const p1 = P[j & 1], s1 = S[j & 1], r = (j + 4) * X + 4, base = (s.turn >> 8) + (j - 32) * s.lean * 4;
     for (let i = 0; i <= 32; i++) {
       const u = a[r + i], v = b[r + i], q = u < 0 ? -u : u, w = v < 0 ? -v : v;
       p1[i] = (angle(u, v) + base) & 65535;
