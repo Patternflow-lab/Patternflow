@@ -64,7 +64,7 @@ const RATE = [2210000, 1610000, 2800000, 1950000, 1270000, 2460000, 1780000, 144
 const HX = [[0, -6, -6], [0, -6, 6], [7, 7, 6], [-6, -6, -6]], HY = [[-13, -18, -25], [13, 18, 25], [0, 0, -9], [9, 9, 9]];
 
 function newState() {
-  return { rs: 1, acc: 0, a: new Int16Array(N), b: new Int16Array(N), c: new Int16Array(N), d: new Int16Array(N), ph: new Uint32Array(10), px: new Int32Array(NP), py: new Int32Array(NP), tx: new Int32Array(NP), ty: new Int32Array(NP), turn: 0, pace: 0, lean: 0, k1: 0, k3: 0, k4: 999, wind: 0, go: 0, grip: 0, tap: 0, sway: 0, way: new Int32Array(NP), LUT: new Uint32Array(1025), EX: new Int32Array(X), P: [0, 0].map(() => new Int32Array(33)), S: [0, 0].map(() => new Int32Array(33)) };
+  return { rs: 1, acc: 0, a: new Int16Array(N), b: new Int16Array(N), c: new Int16Array(N), d: new Int16Array(N), ph: new Uint32Array(10), px: new Int32Array(NP), py: new Int32Array(NP), tx: new Int32Array(NP), ty: new Int32Array(NP), turn: 0, pace: 0, lean: 0, k1: 0, k3: 0, k4: 999, wind: 0, owe: 0, go: 0, grip: 0, tap: 0, sway: 0, way: new Int32Array(NP), LUT: new Uint32Array(1025), EX: new Int32Array(X), P: [0, 0].map(() => new Int32Array(33)), S: [0, 0].map(() => new Int32Array(33)) };
 }
 // where the points want to be, 256ths of a cell: each wanders about its home, and K1 brings them in from the sides one after another
 function wish(s) {
@@ -94,24 +94,32 @@ function curl(s, c, d, n) {
   return t < 0 ? -1 : 1;
 }
 // how much the light turns round the corner of four cells: 65536 where a point is, 0 elsewhere
-function round(s, x, y) {
+function turns(s, x, y) {
   const { a, b } = s, i = y * X + x, p = angle(a[i], b[i]), q = angle(a[i + 1], b[i + 1]), u = angle(a[i + X + 1], b[i + X + 1]), v = angle(a[i + X], b[i + X]);
   return wrap(q - p) + wrap(u - q) + wrap(v - u) + wrap(p - v);
 }
 // A point moves, and takes the light with it: every cell is turned by as much as the point turned, seen from there. Left to itself
 // the light would hang on where it was.
 function carry(s, n, u, v) {
-  const { a, b, px, py } = s;
-  let x0 = px[n], y0 = py[n], near = 1 << 30;
-  // where the light really turns, if that is not in the same cell
-  const cx = x0 >> 8, cy = y0 >> 8;
-  for (let y = Math.max(1, cy - 5); y <= Math.min(Y - 3, cy + 5); y++) for (let x = Math.max(1, cx - 5); x <= Math.min(X - 3, cx + 5); x++) {
-    const d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
-    if (d < near && round(s, x, y) > 0) near = d, x0 = d ? x * 256 + 128 : px[n], y0 = d ? y * 256 + 128 : py[n];
+  const { a, b, px, py } = s, cx = px[n] >> 8, cy = py[n] >> 8, inside = cx > 0 && cy > 0 && cx < X - 2 && cy < Y - 2;
+  let x0 = px[n], y0 = py[n], far = 65536; // from four cells out the turn is as good as a straight line's
+  if (!inside || turns(s, cx, cy) <= 0) {
+    // the light does not turn in the point's own cell: where nearby does it?
+    let near = 1 << 30;
+    for (let y = Math.max(1, cy - 5); y <= Math.min(Y - 3, cy + 5); y++) for (let x = Math.max(1, cx - 5); x <= Math.min(X - 3, cx + 5); x++) {
+      const d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+      if (d < near && turns(s, x, y) > 0) near = d, x0 = x * 256 + 128, y0 = y * 256 + 128, far = 1 << 30;
+    }
   }
   px[n] += u, py[n] += v;
+  const mx = (x0 + px[n]) >> 1, my = (y0 + py[n]) >> 1;
   for (let y = 0, i = 0; y < Y; y++) for (let x = 0; x < X; x++, i++) {
-    const t = angle(x * 256 - px[n], y * 256 - py[n]) - angle(x * 256 - x0, y * 256 - y0), k = sin(t + 16384), w = sin(t), p = a[i], q = b[i];
+    const f = (x * 256 - mx) >> 2, g = (y * 256 - my) >> 2, r = f * f + g * g, p = a[i], q = b[i];
+    let k, w;
+    if (r < far) {
+      const t = angle(x * 256 - px[n], y * 256 - py[n]) - angle(x * 256 - x0, y * 256 - y0);
+      k = sin(t + 16384), w = sin(t);
+    } else w = (((g * u - f * v) * 16) / (r >> 8)) | 0, k = ONE - ((w * w) >> 15); // Q14
     a[i] = clip((p * k - q * w + 8192) >> 14, -32000, 32000), b[i] = clip((p * w + q * k + 8192) >> 14, -32000, 32000);
   }
 }
@@ -135,7 +143,8 @@ function step(s) {
     d[i] = clip(q + ((lq * EVEN + f * q + 8192) >> 14), -32000, 32000);
   }
   if (s.tap > 0) s.tap--;
-  const wound = (s.tap * (WOUND - s.tap) * s.grip) >> 4;
+  const wound = (s.tap * (WOUND - s.tap) * s.grip) >> 4, wrung = clip(s.owe, -700, 700);
+  s.owe -= wrung;
   for (let n = 0; n < NP; n++) {
     // the light is held down at each point, so the turn in it stays there
     const cx = (px[n] + 128) >> 8, cy = (py[n] + 128) >> 8;
@@ -143,10 +152,10 @@ function step(s) {
       const u = x * 256 - px[n], v = y * 256 - py[n], r = (u * u + v * v) >> 8, k = 1024 - r; // out to two cells
       if (k > 0) { const i = y * X + x; c[i] -= (c[i] * k) >> 12, d[i] -= (d[i] * k) >> 12; }
     }
-    // and turned about it, a little one way and the other, and a turn and a half for a tap
+    // and turned about it, a little one way and the other, and half a turn for a tap
     const sway = (sin((ph[(n * 3 + 2) % 10] >>> 16) + n * 11000) * s.sway) >> 14;
     if (s.tap === WOUND - 1) s.way[n] = curl(s, c, d, n);
-    const g = s.wind + sway + s.way[n] * wound;
+    const g = s.wind + sway + s.way[n] * wound + wrung;
     if (px[n] < -2560 || px[n] > (X + 10) * 256) continue;
     const x0 = Math.max(1, (px[n] - 2600) >> 8), x1 = Math.min(X - 2, (px[n] + 2600) >> 8), y0 = Math.max(1, (py[n] - 3600) >> 8), y1 = Math.min(Y - 2, (py[n] + 3600) >> 8);
     for (let x = x0; x <= x1; x++) { const u = x * 256 - px[n]; EX[x] = Math.min(Math.min(x, X - 1 - x) * 1400, Math.max(0, 16384 - ((u * u * 5) >> 11))); }
@@ -170,9 +179,11 @@ function turned(s, k1, k2, k3, k4) {
   const more = Math.max(0, k2 - 512), many = Math.max(0, k1);
   s.k1 = k1;
   s.k3 = k3;
-  s.sway = 20 + ((k2 * 110) >> 8);
-  s.wind = (((k2 * 56 - more * 32) >> 8) * (512 - many)) >> 9;
-  s.grip = 24 - (more >> 6) - (many >> 5); // a tap winds less where the light is wound or crowded already, or it would tear
+  const wind = (((k2 * 56 - more * 8) >> 8) * (512 - many)) >> 9;
+  s.sway = 20 + ((k2 * 110 - more * 90) >> 8);
+  s.owe += (wind - s.wind) * 180; // a turn of K2 is wrung into the light at once, not over the next ten seconds
+  s.wind = wind;
+  s.grip = Math.max(4, 20 - (more >> 5) - (many >> 5)); // a tap winds less where the light is wound or crowded already, or it would tear
   if (k4 === s.k4) return;
   s.k4 = k4;
   const reach = 680 + k4 * (k4 < 0 ? 2 : 3); // how much of a fold is lit, in 1024ths
@@ -192,6 +203,7 @@ export function update(dt, input, params) {
   if (first) {
     // it has been running for a while with the knobs where they open
     turned(s, 0, 512, 0, 15);
+    s.owe = 0;
     s.rs = rnd32() || 1;
     for (let i = 0; i < 10; i++) s.ph[i] = rnd(s, 65536) * 65536;
     s.turn = rnd(s, 65536) * 256;
