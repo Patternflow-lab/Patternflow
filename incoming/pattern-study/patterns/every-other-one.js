@@ -16,23 +16,25 @@ const FLOOR = 102; // first row of the floor
 const REST_Y = 88; // the ball's centre when it stands
 const R = 19;
 const NW = 12; // colourways
+const NI = 8; // inks a colourway: ground, its stripe, the ball's two, floor, dark, shine, table
 const INKS = [
-  0x1b1f8a, 0x2f4fd8, 0xff4a2a, 0xfff0c8, 0xffb81a, 0x0a0a30,
-  0xff4f86, 0xff86aa, 0x12c8b0, 0xfff4dc, 0x3a1a78, 0x5c0f3a,
-  0x0f8a5c, 0x35b87a, 0xffcf33, 0xfff6d8, 0xe8385a, 0x06351f,
-  0xf26a10, 0xffa03a, 0x3412a0, 0xffeccc, 0x36b8ee, 0x5a1e00,
-  0x4a1fb8, 0x7a4ae8, 0xb8f03a, 0xf4ffd8, 0xff5aa0, 0x180548,
-  0x189fd8, 0x62c8f0, 0xff3f78, 0xffffff, 0xffdf40, 0x003a58,
-  0xd8203a, 0xf04a50, 0x2ad0e0, 0xffefd8, 0x1a2a78, 0x4a0414,
-  0xf0b010, 0xffd040, 0xd82070, 0xfff8e0, 0x1878c0, 0x5a3400,
-  0x0a7a88, 0x20a8b0, 0xff8a30, 0xfff2d0, 0x7a2a90, 0x02303a,
-  0xe8d0a0, 0xfff0d0, 0xe03030, 0x2048b0, 0x20a070, 0x201830,
-  0x16161e, 0x34344a, 0xff3a50, 0xf8f8f8, 0xd8d8e8, 0x000008,
-  0x88c818, 0xb0e040, 0x5a18a8, 0xfff8e0, 0xf04828, 0x1c3a00,
+  0x1b1f8a, 0x2f4fd8, 0xff4a2a, 0xfff0c8, 0xffb81a, 0x0a0a30, 0xffffff, 0x06060e,
+  0xff4f86, 0xff86aa, 0x12c8b0, 0xfff4dc, 0x3a1a78, 0x5c0f3a, 0xffffff, 0x06060e,
+  0x0f8a5c, 0x35b87a, 0xffcf33, 0xfff6d8, 0xe8385a, 0x06351f, 0xffffff, 0x06060e,
+  0xf26a10, 0xffa03a, 0x3412a0, 0xffeccc, 0x36b8ee, 0x5a1e00, 0xffffff, 0x06060e,
+  0x4a1fb8, 0x7a4ae8, 0xb8f03a, 0xf4ffd8, 0xff5aa0, 0x180548, 0xffffff, 0x06060e,
+  0x189fd8, 0x62c8f0, 0xff3f78, 0xffffff, 0xffdf40, 0x003a58, 0xffffff, 0x06060e,
+  0xd8203a, 0xf04a50, 0x2ad0e0, 0xffefd8, 0x1a2a78, 0x4a0414, 0xffffff, 0x06060e,
+  0xf0b010, 0xffd040, 0xd82070, 0xfff8e0, 0x1878c0, 0x5a3400, 0xffffff, 0x06060e,
+  0x0a7a88, 0x20a8b0, 0xff8a30, 0xfff2d0, 0x7a2a90, 0x02303a, 0xffffff, 0x06060e,
+  0xe8d0a0, 0xfff0d0, 0xe03030, 0x2048b0, 0x20a070, 0x201830, 0xffffff, 0x06060e,
+  0x16161e, 0x34344a, 0xff3a50, 0xf8f8f8, 0xd8d8e8, 0x000008, 0xffffff, 0x06060e,
+  0x88c818, 0xb0e040, 0x5a18a8, 0xfff8e0, 0xf04828, 0x1c3a00, 0xffffff, 0x06060e,
 ];
 // which colourway each of the sixteen shares wears, counted on from the whole picture's
 const WEAR = [0, 3, 7, 5, 2, 8, 4, 10, 6, 1, 9, 11, 5, 4, 3, 2];
 
+const LEAN = [176, 118, 62]; // how far each skin's pole leans our way
 const SIN = new Int32Array(1024);
 for (let i = 0; i < 1024; i++) SIN[i] = Math.round(Math.sin((i * 2 * Math.PI) / 1024) * 16384);
 const ANG = new Uint16Array(N), RAD = new Uint16Array(N); // round the foot of the rays; RAD in 1/16 LED
@@ -62,10 +64,10 @@ function newState() {
     lb: 0, px: 6, py: 7, kx: 0, ky: 0, ax: -1, dir: 1, prog: 0, dur: 60, rest: 40, mode: 0,
     tx: 1, ty: 1, climb: 0, wx: true, wy: true, n: 2,
     // the ball
-    ph: 0, fly: 40, flyN: 72, apex: 62 * 256, x0: 24 * 256, x1: 40 * 256, sq: 0, hit: 0, skin: 0, roll: 0, spin: 0, rv: 500, sv: 900, tilt: 90,
+    ph: 0, fly: 40, flyN: 72, apex: 62 * 256, x0: 24 * 256, x1: 40 * 256, sq: 0, hit: 0, skin: 0, roll: 0, spin: 0, rv: 500, sv: 900, tilt: 170, tw: 0,
     // two backdrops, the old and the one bursting over it
     bg: [{ k: 0, a: 0, v: 40, w: 0 }, { k: 0, a: 0, v: 40, w: 0 }], burst: 400, bx: 32, since: 0,
-    pic: new Uint16Array(N), yt: new Uint8Array(N), xt: new Uint8Array(W), pal: new Int32Array(2 * 16 * 6), pr: new Int32Array(2 * 16 * 6),
+    pic: new Uint16Array(N), yt: new Uint8Array(N), xt: new Uint8Array(W), pal: new Int32Array(2 * 16 * NI), pr: new Int32Array(2 * 16 * NI),
   };
   s.bg[1].w = rnd(NW);
   s.bg[0].w = s.bg[1].w;
@@ -108,6 +110,8 @@ function dealer(s) {
 function ball(s) {
   s.roll = (s.roll + s.rv) & 65535;
   s.spin = (s.spin + s.sv) & 65535;
+  s.tw = (s.tw + 113) & 65535;
+  s.tilt = LEAN[s.skin] + ((SIN[s.tw >> 6] * 46) >> 14);
   s.burst += 5 + (s.burst >> 5);
   s.since++;
   for (const b of s.bg) b.a = (b.a + b.v) & 0xffffff;
@@ -168,7 +172,7 @@ function backdrop(s, b, i, x, y, base) {
       ph = (x + y) * 2600 + b.a * 2; d = Math.abs((ph & 65535) - 32768) - 16384; w = 8 + (d >> 9); break;
     case 4: { // halftone dots
       const yy = y * 16 + (b.a >> 6), xx = x * 16 + (((yy >> 7) & 1) << 6);
-      const cx = (xx & 127) - 64 + 8, cy = (yy & 127) - 64, r = 20 + ((y * 68) >> 7); w = 8 + ((r * r - cx * cx - cy * cy) >> 8); break; }
+      const cx = (xx & 127) - 64 + 8, cy = (yy & 127) - 64, r = 18 + ((y * 58) >> 7); w = 8 + ((r * r - cx * cx - cy * cy) >> 8); break; }
     default: { // zigzags
       const tr = Math.abs((x & 31) - 16); ph = (y + tr) * 4096 + b.a * 2; d = Math.abs((ph & 65535) - 32768) - 16384; w = 8 + (d >> 9); }
   }
@@ -227,13 +231,13 @@ function poster(s) {
       const av = va < 0 ? -va : va;
       if (s.skin === 1) { const m = (va + 300) % 150; par = m > 75 ? 1 : 0; near = m > 75 ? Math.min(m - 75, 150 - m) : Math.min(m, 75 - m); }
       else if (s.skin === 2) { if (va > 0) par ^= 1; if (av < near) near = av; }
-      if (s.skin !== 1 && av > 236) { par = 0; near = 20; }
       let a = par ? 2 : 3, bb = par ? 3 : 2, w = near < 14 ? 8 - (near >> 1) - 1 : 0;
+      if (s.skin !== 1 && av > 238) { a = 4; bb = 4; w = 0; } // the cap at the pole
       if (w < 0) w = 0;
       // light from the upper left: a shaded crescent and a highlight
       const nl = (-u * 9 - v * 11 + wz * 12) >> 4;
       if (nl < 40 && w === 0) { bb = 5; w = Math.min(9, (40 - nl) >> 4); }
-      else if (nl > 262) { bb = 3; w = Math.min(16, (nl - 262) >> 0); }
+      else if (nl > 272) { bb = 6; w = Math.min(13, (nl - 272) >> 1) + 3; }
       pic[i] = a | (bb << 3) | (w << 6) | sc;
     }
 }
@@ -284,15 +288,15 @@ export function draw(display, params) {
     const b = u < 256 ? 0 : u < 512 ? u - 256 : u < max * 256 ? 256 : u < max * 256 + 256 ? max * 256 + 256 - u : 0;
     return [a >> 4, b >> 4];
   };
-  const [w0, w1] = weight(kyw, Math.min(4, by - 1));
+  const [w0, w1] = weight(kyw, Math.min(Math.max(2, s.ty), by - 1));
   const pal = s.pal, pr = s.pr;
   for (let sc = 0; sc < 2; sc++)
     for (let zx = 0; zx < 4; zx++)
-      for (let k = 0; k < 6; k++) {
-        const c = (z) => INKS[((s.bg[sc].w + WEAR[zx * 4 + z]) % NW) * 6 + k];
+      for (let k = 0; k < NI; k++) {
+        const c = (z) => INKS[((s.bg[sc].w + WEAR[zx * 4 + z]) % NW) * NI + k];
         const a0 = c(0), a1 = mix(a0, c(1), w0), b2 = mix(a0, c(2), w1), b3 = mix(a1, mix(a1, c(3), w1), 16);
-        const o = (sc * 16 + zx * 4) * 6 + k;
-        pal[o] = a0; pal[o + 6] = a1; pal[o + 12] = b2; pal[o + 18] = b3;
+        const o = (sc * 16 + zx * 4) * NI + k;
+        pal[o] = a0; pal[o + NI] = a1; pal[o + 2 * NI] = b2; pal[o + 3 * NI] = b3;
       }
   let last = -1;
   for (let y = 0; y < H; y++) {
@@ -304,17 +308,17 @@ export function draw(display, params) {
     if (u !== last) {
       last = u;
       for (let x = 0; x < W; x++) { const p = before(x, W, lb, e); xt[x] = p < 0 ? 255 : turn(p, k, bx, lb); }
-      const [x0, x1] = weight(u, Math.min(3, bx - 1));
+      const [x0, x1] = weight(u, Math.min(Math.max(2, s.tx + (Math.abs(s.climb) >> 8)), bx - 1));
       for (let sc = 0; sc < 2; sc++)
-        for (let j = 0; j < 24; j++) {
-          const o = sc * 96, a0 = pal[o + j], a1 = mix(a0, pal[o + 24 + j], x0);
-          pr[o + j] = a0; pr[o + 24 + j] = a1; pr[o + 48 + j] = mix(a0, pal[o + 48 + j], x1); pr[o + 72 + j] = mix(a1, pal[o + 72 + j], x1);
+        for (let j = 0; j < 32; j++) {
+          const o = sc * 128, a0 = pal[o + j], a1 = mix(a0, pal[o + 32 + j], x0);
+          pr[o + j] = a0; pr[o + 32 + j] = a1; pr[o + 64 + j] = mix(a0, pal[o + 64 + j], x1); pr[o + 96 + j] = mix(a1, pal[o + 96 + j], x1);
         }
     }
     for (let x = 0; x < W; x++) {
       const c = xt[x], r = c === 255 ? 255 : yt[c * H + y];
       if (r === 255) { display.setPixel(x, y, 6, 6, 14); continue; }
-      const p = pic[r * W + c], o = ((p >> 11) * 16 + ((c >> lb) & 3) * 4 + ((r >> lb) & 3)) * 6;
+      const p = pic[r * W + c], o = ((p >> 11) * 16 + ((c >> lb) & 3) * 4 + ((r >> lb) & 3)) * NI;
       const col = mix(pr[o + (p & 7)], pr[o + ((p >> 3) & 7)], (p >> 6) & 31);
       display.setPixel(x, y, col >> 16, (col >> 8) & 255, col & 255);
     }
