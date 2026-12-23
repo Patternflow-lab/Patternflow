@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Filigree
 // Family:  sim
-// Idea:    Loops of light blown thin as glass. A point is folded over on itself again and again; thousands of them settle into two linked loops with a veil between, violet at the back and amber at the front. It turns in the dark, leans past the edges of the panel, and the veil fills and clears.
+// Idea:    Loops of light blown thin as glass. A point is folded over on itself again and again; thousands of them settle into two linked loops with a veil between, one violet and one amber. It turns in the dark, leans past the edges of the panel, and the veil fills and clears.
 // Author:  patternflow-lab
 // Date:    2026-12-24
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -23,7 +23,7 @@ const CHAINS = 130, SKIP = 4, KEEP = 36; // points dropped into the map each tic
 const FULL = 65535, SWELL = 56;
 const RATE = [1090000, 1790000, 1340000, 2230000, 940000, 1560000, 1540000, 2540000, 1240000, 1910000, 1130000, 1810000, 477218]; // the slow clocks, 2^32 to a turn
 const GOAL = 280000, HOT = 84;
-// what a veil, a thread and a fold look like where the light is cool, between, and warm
+// each colour as it looks dim, then where it is brighter; the first is the cool one
 const DYE = [[[20, 8, 60], [92, 62, 178], [208, 190, 250]], [[56, 6, 32], [216, 80, 104], [255, 178, 156]], [[78, 24, 2], [250, 152, 52], [255, 224, 164]]];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);

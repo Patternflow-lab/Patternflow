@@ -11,13 +11,14 @@
 //
 // Cost. Everything is integers. A tick, thirty a second, dims the 8192 LEDs
 // and drops 130 points into the map. Each is folded 40 times, four reads of
-// the sine and six multiplies a fold, and after the first four folds it is
-// turned to face the panel, six multiplies more, and shared out among four
-// LEDs. That is 5200 folds and most of the time. A frame reads each lit LED
-// with the four beside it and looks up its light and its colour. setup()
-// builds the tables and runs the first 4 seconds. The statics are 30 KB, the
-// light of every LED and the sine, so that they stay in fast memory; PFMem
-// gives 8.5 KB for the colours. No libm, and nothing allocated after setup().
+// the sine and six multiplies a fold. After the first four folds it is also
+// turned to face the panel, which is six multiplies more, and its light is
+// shared out among four LEDs. That is 5200 folds and most of the time. A frame
+// reads each lit LED with the four beside it and looks up its light and its
+// colour. setup() builds the tables and runs the first 4 seconds. The statics
+// are 30 KB, the light of every LED and the sine, so that they stay in fast
+// memory; PFMem gives 8.5 KB for the colours. No libm, and nothing allocated
+// after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -41,7 +42,7 @@ constexpr int32_t TICK = 33333;  // microseconds
 constexpr int32_t CHAINS = 130, SKIP = 4, KEEP = 36;
 constexpr int32_t FULL = 65535, SWELL = 56, GOAL = 280000, HOT = 84;
 static const uint32_t RATE[13] = {1090000, 1790000, 1340000, 2230000, 940000, 1560000, 1540000, 2540000, 1240000, 1910000, 1130000, 1810000, 477218};  // the slow clocks, 2^32 to a turn; the last carries the lace round
-// what a veil, a thread and a fold look like where the light is cool, between, and warm
+// each colour as it looks dim, then where it is brighter; the first is the cool one
 static const uint8_t DYE[3][3][3] = {{{20, 8, 60}, {92, 62, 178}, {208, 190, 250}}, {{56, 6, 32}, {216, 80, 104}, {255, 178, 156}}, {{78, 24, 2}, {250, 152, 52}, {255, 224, 164}}};
 
 float foldsK = 0.0f, weaveK = 2.0f, veilK = 0.0f, turnK = 0.06f;  // where the Lab opens them
