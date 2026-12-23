@@ -13,7 +13,7 @@
 //
 // Knob 1: Going. Where they seem to be going while they stay: up at 0, round and round half way to either side, toward you at 1 and away from you at -1.
 // Knob 2: Blooms. How many: one that fills the panel at 0, about a dozen at 2, a bed of sixty at 4.
-// Knob 3: Quarrel. Who disagrees: nobody at 0, every other bloom goes against its neighbours at 1, and every bloom goes against its own heart at -1.
+// Knob 3: Quarrel. Who disagrees: nobody at 0, every other bloom goes against its neighbours at 1, and at -1 they are of one mind and pass the light on from bloom to bloom.
 // Knob 4: Truth. What they are really doing: falling fast at -1, slipping an LED a second at 0, and truly climbing at 1.
 
 const W = 64, H = 128, N = W * H;
@@ -22,7 +22,9 @@ const MOST = 80; // blooms
 const BINS = 128; // steps round one petal
 const KINDS = [ // how a bloom's outline runs: 0 soft, 1 round petals, 2 points, 3 square teeth; how many of them; how deep, 256 for not at all
   [1, 5, 150], [1, 6, 165], [1, 8, 185], [2, 5, 130], [0, 5, 160], [0, 7, 180], [3, 8, 195], [1, 11, 205], [0, 3, 190], [0, 4, 185], [2, 8, 170], [3, 6, 180],
+  [0, 3, 214], [0, 4, 222], [0, 5, 224], [1, 5, 205], // and these four are for hearts
 ];
+const PETALS = 12;
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -98,31 +100,36 @@ function rnd(s, n) {
   return Math.floor(((s.rs >>> 16) * n) / 65536);
 }
 const newState = () => ({
-  rs: 1, t: 0, acc: 0, init: false, k1: 0, k2: 512, k3: 0, k4: 15, kb: 512, alt: 0, beat: 0, hush: 0, next: 900, turn: 240, one: -1, fold: 0,
+  rs: 1, t: 0, acc: 0, init: false, k1: 0, k2: 512, k3: 0, k4: 15, kb: 512, alt: 0, all: 0, slip: 0, beat: 0, hush: 0, next: 900, turn: 240, one: -1, fold: 0,
   wc: 256, wp: 0, ws: 0, n: 0,
-  B: Array.from({ length: MOST }, () => ({ on: false, x: 0, y: 0, r: 0, full: 0, open: 0, a: 0, b: 0, c: 0, rot: 0, own: 0, light: 0, ph: 0 })),
+  B: Array.from({ length: MOST }, () => ({ on: false, x: 0, y: 0, r: 0, full: 0, open: 0, a: 0, b: 0, c: 0, rot: 0, own: 0, turn: 0, light: 0, ph: 0 })),
   map: new Uint32Array(N), tint: new Uint32Array(MOST * 48 + H), pow: new Int32Array(W),
 });
 
+const apart = (a, b) => iabs((a >> 16) - (b >> 16)) + iabs(((a >> 8) & 255) - ((b >> 8) & 255)) + iabs((a & 255) - (b & 255));
 // a bloom's colours, sixteen steps from its middle out
 function paint(s, i) {
   const b = s.B[i], P = PLACES[place(s, b.y)], u = rnd(s, 4), v = (u + 1 + rnd(s, 3)) & 3, T = [P[1 + u], P[1 + v], P[5 + rnd(s, 2)]];
-  b.light = P[7 + rnd(s, 2)];
-  for (let p = 0; p < 3; p++) for (let j = 0; j < 16; j++) s.tint[i * 48 + p * 16 + j] = mix(mix(P[0], T[p], 110), mix(T[p], 0xffffff, 30), j * 17);
+  const off = (l) => apart(T[0], LIGHTS[l][1]) + apart(T[0], LIGHTS[l][3]);
+  b.light = off(P[7]) + rnd(s, 200) > off(P[8]) + rnd(s, 200) ? P[7] : P[8];
+  for (let j = 0; j < 16; j++) {
+    for (let p = 0; p < 2; p++) s.tint[i * 48 + p * 16 + j] = mix(mix(P[0], T[p], 130), mix(T[p], 0xffffff, 30), j * 17);
+    s.tint[i * 48 + 32 + j] = mix(mix(T[2], 0xffffff, 120), T[2], Math.min(j * 40, 256)); // a heart is lightest in its middle
+  }
 }
 const place = (s, y) => clip(tdiv(wrap(s.alt - y), HIGH), 0, PLACES.length - 1);
 const wrap = (v) => { const m = HIGH * PLACES.length; v %= m; return v < 0 ? v + m : v; };
 function dress(s, i) {
   const b = s.B[i];
-  b.a = rnd(s, KINDS.length);
-  b.b = rnd(s, KINDS.length);
-  b.c = rnd(s, KINDS.length);
+  b.a = rnd(s, PETALS);
+  b.b = b.full > 5000 ? rnd(s, PETALS) : PETALS + rnd(s, 4);
+  b.c = PETALS + rnd(s, 4);
   b.rot = rnd(s, 4096);
   b.ph = rnd(s, 65536);
   paint(s, i);
 }
 // how big they grow, 256ths of an LED: from and to
-const LEAST = [7600, 4700, 2700, 1900, 1250], WIDEST = [9000, 6900, 5200, 3300, 2100];
+const LEAST = [7800, 5600, 3700, 2300, 1500], WIDEST = [9200, 7400, 6000, 3900, 2500];
 const size = (s, T) => { const j = Math.min(s.kb >> 8, 3), f = s.kb - j * 256; return (T[j] * (256 - f) + T[j + 1] * f) >> 8; };
 function put(s, x, y, r) {
   for (let i = 0; i < MOST; i++) if (!s.B[i].on) {
@@ -134,6 +141,7 @@ function put(s, x, y, r) {
       if (d < near) near = d, own = q.own ^ 1;
     }
     b.own = own;
+    b.turn = tdiv(wrap(s.alt - y) & 16383, 64) ^ 255; // when the light would get to it, if they passed it on
     dress(s, i);
     return i;
   }
@@ -159,15 +167,19 @@ function sow(s, up, tries) {
 }
 // and a small one where there is room between
 function pip(s, y0, y1) {
+  for (let k = 0; k < 3; k++) if (seed(s, y0, y1)) return;
+}
+function seed(s, y0, y1) {
   const x = rnd(s, W * 256), y = y0 + rnd(s, y1 - y0);
   let room = 1900;
   for (const q of s.B) if (q.on) {
     const dx = (q.x - x) >> 4, dy = (q.y - y) >> 4, m = (q.full + 760) >> 4;
-    if (iabs(dx) > 420 || iabs(dy) > 420) { if (iabs(dx) - (q.full >> 4) < 130 && iabs(dy) - (q.full >> 4) < 130) return; continue; }
-    if (dx * dx + dy * dy < m * m) return;
+    if (iabs(dx) > 420 || iabs(dy) > 420) { if (iabs(dx) - (q.full >> 4) < 130 && iabs(dy) - (q.full >> 4) < 130) return false; continue; }
+    if (dx * dx + dy * dy < m * m) return false;
     room = Math.min(room, isqrt(dx * dx + dy * dy) * 16 - q.full);
   }
-  if (room > 760) put(s, x, y, room);
+  put(s, x, y, room);
+  return true;
 }
 function plant(s) {
   for (const b of s.B) b.on = false;
@@ -193,13 +205,15 @@ function tick(s) {
   s.wc = Math.max(256 - a, 0);
   s.wp = sg * (a < 256 ? a : 512 - a);
   s.ws = sg * Math.max(a - 256, 0);
+  const run = (1420 * (256 - hold)) >> 8;
+  s.all = (s.all + run) & 65535;
   for (let i = 0; i < MOST; i++) {
     const b = s.B[i];
     if (!b.on) continue;
     b.y -= step;
     if (b.y - b.full > (H + 40) * 256 || b.y + b.full < -40 * 256) { b.on = false; if (s.one === i) s.one = -1; continue; }
     if (s.one !== i && b.open < 256) b.open = Math.min(b.open + 8, 256);
-    b.ph = (b.ph + ((1420 * (256 - hold)) >> 8)) & 65535;
+    b.ph = (b.ph + run) & 65535;
   }
   // one of them folds and opens as another
   if (s.one >= 0) {
@@ -239,8 +253,8 @@ function survey(s, from) {
       const x0 = Math.max((b.x - half + 127) >> 8, 0), x1 = Math.min((b.x + half + 128) >> 8, W);
       const rr = (r >> 4) * (r >> 4), iw = tdiv(65536, wide), ir = tdiv(1048576, r);
       const A = b.a * BINS, B = b.b * BINS, C = b.c * BINS, ma = KINDS[b.a][1], mb = KINDS[b.b][1], mc = KINDS[b.c][1];
-      const rb = (r * 150) >> 8, rc = (r * 78) >> 8, parts = r > 3000 ? 3 : r > 1500 ? 2 : 1;
-      const dir = b.own && k3 > 0 ? 256 - 2 * k3 : 256, din = k3 < 0 ? 256 + 2 * k3 : dir;
+      const parts = r > 5000 ? 3 : r > 1700 ? 2 : 1, rb = (r * (parts > 2 ? 160 : 116)) >> 8, rc = (r * 76) >> 8;
+      const dir = b.own && k3 > 0 ? 256 - 2 * k3 : 256;
       for (let x = x0; x < x1; x++) {
         const dx = x * 256 + 128 - b.x, q = (dx >> 4) * (dx >> 4) + dd * dd - rr;
         if (q >= pow[x]) continue;
@@ -251,24 +265,24 @@ function survey(s, from) {
         if (dx < 0) a = 2048 - a;
         if (dy < 0) a = 4096 - a;
         // the nearest of its lines
-        let u = A + (((a * ma + b.rot) >> 5) & 127), d = ((far - ((r * OUT[u]) >> 12)) * NR[u]) >> 8, w = u, part = d < 0 ? 0 : -1, turned = dir;
+        let u = A + (((a * ma + b.rot) >> 5) & 127), d = ((far - ((r * OUT[u]) >> 12)) * NR[u]) >> 8, w = u, part = d < 0 ? 0 : -1;
         if (parts > 1) {
           const u2 = B + (((a * mb + b.rot * 3) >> 5) & 127), d2 = ((far - ((rb * OUT[u2]) >> 12)) * NR[u2]) >> 8;
-          if (d2 < 0) part = 1;
-          if (iabs(d2) < iabs(d)) d = d2, w = u2, turned = din;
+          if (d2 < 0) part = parts > 2 ? 1 : 2;
+          if (iabs(d2) < iabs(d)) d = d2, w = u2;
         }
         if (parts > 2) {
           const u3 = C + (((a * mc + b.rot * 5) >> 5) & 127), d3 = ((far - ((rc * OUT[u3]) >> 12)) * NR[u3]) >> 8;
           if (d3 < 0) part = 2;
-          if (iabs(d3) < iabs(d)) d = d3, w = u3, turned = dir;
+          if (iabs(d3) < iabs(d)) d = d3, w = u3;
         }
         const e = (d * iw) >> 8, n = ENV[Math.min(iabs(e) >> 3, 95)];
         const tint = part < 0 ? G + y : i * 48 + part * 16 + Math.min((far * ir) >> 16, 15);
         if (n < 8) { map[row + x] = tint; continue; }
         const ux = SIN[((a >> 2) + 256) & 1023] >> 6, uy = SIN[(a >> 2) & 1023] >> 6;
         const go = (wc * -((uy * NR[w] + ux * NT[w]) >> 8) + wp * NT[w] + ws * NR[w]) >> 8;
-        const turn = clip((((go * 3) >> 1) * turned) >> 8, -256, 256);
-        const ph = (((e * turn) >> 8) * -56) >> 8;
+        const turn = clip((((go * 3) >> 1) * dir) >> 8, -256, 256);
+        const ph = (((e * turn) >> 8) * -64) >> 8;
         map[row + x] = ((i << 25) | ((n >> 3) << 20) | ((ph & 255) << 12) | tint) >>> 0;
       }
     }
@@ -285,7 +299,6 @@ export function update(dt, input, params) {
   s.k4 = kn(kv[3]);
   if (!s.init) {
     s.init = true;
-    s.slip = 0;
     s.rs = rnd32() || 1;
     s.t = rnd(s, 65536);
     s.beat = 200;
@@ -301,12 +314,17 @@ export function update(dt, input, params) {
   }
 }
 export function draw(display, params) {
-  const s = params.st, { map, tint, B } = s;
+  const s = params.st, { map, tint, B } = s, pass = Math.max(-s.k3, 0), at = new Int32Array(128);
+  // when it is whose turn: each in its own time, or one after another up the garden
+  for (let i = 0; i < MOST; i++) {
+    const b = B[i], own = b.ph >> 8, one = (s.all >> 8) + b.turn;
+    at[i] = own + (((((one - own) << 24) >> 24) * pass) >> 8);
+  }
   for (let y = 0, p = 0; y < H; y++)
     for (let x = 0; x < W; x++, p++) {
       const q = map[p], n = (q >>> 20) & 31, b = B[q >>> 25];
       let c = tint[q & 4095];
-      if (n) c = mix(c, RIM[b.light * 256 + ((((q >> 12) & 255) + (b.ph >> 8)) & 255)], n * 8 + (n >> 2));
+      if (n) c = mix(c, RIM[b.light * 256 + ((((q >> 12) & 255) + at[q >>> 25]) & 255)], n * 8 + (n >> 2));
       display.setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
     }
 }
