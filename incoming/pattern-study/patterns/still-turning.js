@@ -21,6 +21,7 @@ const W = 64, H = 128;
 const TICK = 16667; // 60 ticks a second
 const NS = 160; // samples across the sheet
 const TURN = 1 << 26; // one turn of a row
+const REACH = 6400; // the farthest a point of the cross-section may lie from the axis, 4096 to the body's half width
 const LEVELS = 512, KICKS = 4;
 const iabs = (v) => (v < 0 ? -v : v);
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -152,7 +153,8 @@ function section(s, X, Z, end) {
   const w = 256 + ((slow(s, end ? 1301000 : 1789000, end * 21000) * 90) >> 14);
   const base = roll < 512 ? 110 + ((roll * 460) >> 9) : 570 + (((roll - 512) * 980) >> 9); // 1024 to the turn
   const arc = ((base * w) >> 8) * 64, half = arc >> 1, cap = half < 16384 ? sinA(half) : 16384;
-  const gain = tdiv(16384 * 4096, cap) >> 0, inn = clip((arc - 36000) >> 5, 0, 1100); // the inner edge comes in as the roll closes
+  // the same sheet rolled tighter stands thinner
+  const slim = arc < 36000 ? 4096 : tdiv(4096 * 256, 256 + (((arc - 36000) * 3) >> 10)), gain = tdiv(16384 * slim, cap), inn = clip((arc - 36000) >> 5, 0, 1100); // the inner edge comes in as the roll closes
   const q1 = turnAt(s, 1025000) + end * 9000, q2 = turnAt(s, 3532000) + end * 22000;
   let mx = 0, mz = 0;
   for (let i = 0; i < NS; i++) {
@@ -173,7 +175,13 @@ function section(s, X, Z, end) {
     Z[i] -= mz;
     far = Math.max(far, X[i] * X[i] + Z[i] * Z[i]);
   }
-  return isqrt(far) + 1;
+  far = isqrt(far) + 1;
+  if (far <= REACH) return far;
+  for (let i = 0; i < NS; i++) {
+    X[i] = tdiv(X[i] * REACH, far);
+    Z[i] = tdiv(Z[i] * REACH, far);
+  }
+  return REACH;
 }
 
 export function setup() {}
@@ -209,10 +217,10 @@ export function update(dt, input, params) {
   }
 }
 
-const A = new Uint32Array(W + 1), B = new Uint32Array(W + 1), PX = new Int32Array(NS), PP = new Uint32Array(NS);
-const SIDE = new Uint32Array(128); // how a point's light is shared by its depth: the side near you in the top half, the side away in the bottom one
-for (let i = 0; i < 128; i++) {
-  const d = clip((i - 32) * 4, 0, 256), n = (d * d * (768 - 2 * d)) >> 18;
+const A = new Uint32Array(W + 1), B = new Uint32Array(W + 1), PX = new Int32Array(NS), PP = new Uint32Array(NS), LEAN = new Int32Array(NS);
+const SIDE = new Uint32Array(192); // how a point's light is shared by its depth: the side near you in the top half, the side away in the bottom one
+for (let i = 0; i < 192; i++) {
+  const d = clip((i - 64) * 4, 0, 256), n = (d * d * (768 - 2 * d)) >> 18;
   SIDE[i] = (n << 16) | (64 - n);
 }
 function row(display, s, y, L, lit) {
@@ -240,7 +248,9 @@ export function draw(display, params) {
   }
   // light along the width: a film and threads in it, and the two edges fade out
   const film = s.film >> 8, k = film < 0 ? ((film + 256) * 150) >> 8 : 150 + ((film * 362) >> 8); // 0..512
+  const core = clip((s.roll >> 8) - 512, 0, 512) * 3; // rolled past half, its outside keeps to the near colour and its core to the far one
   for (let i = 0; i < NS; i++) {
+    LEAN[i] = 96 + ((core * (NS - 1 - i * 2)) >> 13);
     const m = i % 10, d = iabs(m * 2 - 9), th1 = d < 2 ? 256 : d < 4 ? 120 : 0; // ten samples to a thread
     const e = Math.min(i, NS - 1 - i), edge = e < 10 ? e * 24 + 24 : 256;
     wt[i] = (((125 * (512 - k) + ((th1 * 5) >> 1) * k) >> 9) * edge) >> 11;
@@ -273,7 +283,7 @@ export function draw(display, params) {
       const a = (th[y] >> 10) & 65535, co = cosA(a), si = sinA(a), cR = (co * R) >> 14, sR = (si * R) >> 14, c8 = co >> 6, s8 = si >> 6;
       for (let i = 0; i < NS; i++) {
         const X = X0[i] + ((X1[i] * y) >> 7), Z = Z0[i] + ((Z1[i] * y) >> 7), x1 = cx + ((X * cR + Z * sR) >> 12);
-        const p1 = (Math.imul(wt[i], SIDE[((Z * c8 - X * s8) >> 15) + 64]) >>> 6) & 0xff00ff;
+        const p1 = (Math.imul(wt[i], SIDE[((Z * c8 - X * s8) >> 15) + LEAN[i]]) >>> 6) & 0xff00ff;
         const x0 = (PX[i] + x1) >> 1, p0 = ((PP[i] + p1) >>> 1) & 0xff00ff, i0 = x0 >> 8, i1 = x1 >> 8;
         PX[i] = x1;
         PP[i] = p1;

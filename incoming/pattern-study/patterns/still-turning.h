@@ -38,6 +38,7 @@ constexpr int32_t W = 64, H = 128;
 constexpr uint32_t TICK = 16667;     // 60 ticks a second
 constexpr int32_t NS = 160;          // samples across the sheet
 constexpr int32_t TURN = 1 << 26;    // one turn of a row
+constexpr int32_t REACH = 6400;      // the farthest a point of the cross-section may lie from the axis, 4096 to the body's half width
 constexpr int32_t LEVELS = 512, KICKS = 4, PAIRN = 6;
 // two colours at a time, the side near you and the side away: where the sheet is thin, where it is seen through itself, where it folds
 static const uint32_t PAIRS[PAIRN][6] = {
@@ -54,8 +55,8 @@ float windK = 0.0f, rollK = 2.0f, threadsK = 0.0f, looseK = 0.06f;  // where the
 static int16_t SINE[1025], ENV[257], WRING[257], TONE[LEVELS];
 static uint32_t NEARC[LEVELS], FARC[LEVELS];  // the two sides' colours by how much sheet lies over an LED, packed in tens
 static int32_t TH[H], OM[H], SET[H];          // each row's angle, its speed, and where it would like to stand from the next
-static int32_t X0[NS], Z0[NS], X1[NS], Z1[NS], WT[NS], PX[NS];
-static uint32_t PP[NS], SIDE[128];
+static int32_t X0[NS], Z0[NS], X1[NS], Z1[NS], WT[NS], PX[NS], LEAN[NS];
+static uint32_t PP[NS], SIDE[192];
 static int32_t KW[KICKS], KN[KICKS], KS[KICKS];
 static int32_t k1 = 0, k2 = 0, k3 = 0, k4 = 0, windS = 0, rollS = 0, filmS = 0, looseS = 0, waitT = 0;
 static int32_t from = 0, to = 0, fade = 256, shown = -1;
@@ -154,7 +155,8 @@ static int32_t section(int32_t* X, int32_t* Z, int32_t end) {
   const int32_t w = 256 + ((slow(end ? 1301000u : 1789000u, end * 21000) * 90) >> 14);
   const int32_t base = roll < 512 ? 110 + ((roll * 460) >> 9) : 570 + (((roll - 512) * 980) >> 9);  // 1024 to the turn
   const int32_t arc = ((base * w) >> 8) * 64, half = arc >> 1, cap = half < 16384 ? sinA(half) : 16384;
-  const int32_t gain = 16384 * 4096 / cap, inn = clip((arc - 36000) >> 5, 0, 1100);  // the inner edge comes in as the roll closes
+  // the same sheet rolled tighter stands thinner
+  const int32_t slim = arc < 36000 ? 4096 : 4096 * 256 / (256 + (((arc - 36000) * 3) >> 10)), gain = 16384 * slim / cap, inn = clip((arc - 36000) >> 5, 0, 1100);  // the inner edge comes in as the roll closes
   const int32_t q1 = turnAt(1025000u) + end * 9000, q2 = turnAt(3532000u) + end * 22000;
   int32_t mx = 0, mz = 0;
   for (int32_t i = 0; i < NS; i++) {
@@ -176,7 +178,13 @@ static int32_t section(int32_t* X, int32_t* Z, int32_t end) {
     const int32_t d = X[i] * X[i] + Z[i] * Z[i];
     if (d > far) far = d;
   }
-  return isqrt((uint32_t)far) + 1;
+  far = isqrt((uint32_t)far) + 1;
+  if (far <= REACH) return far;
+  for (int32_t i = 0; i < NS; i++) {
+    X[i] = X[i] * REACH / far;
+    Z[i] = Z[i] * REACH / far;
+  }
+  return REACH;
 }
 
 void setup() {
@@ -194,8 +202,8 @@ void setup() {
     TONE[i] = (int16_t)(256 - (e >> 8));
     e -= e / 74;
   }
-  for (int32_t i = 0; i < 128; i++) {  // how a point's light is shared by its depth: the side near you in the top half, the side away in the bottom one
-    const int32_t d = clip((i - 32) * 4, 0, 256), n = (d * d * (768 - 2 * d)) >> 18;
+  for (int32_t i = 0; i < 192; i++) {  // how a point's light is shared by its depth: the side near you in the top half, the side away in the bottom one
+    const int32_t d = clip((i - 64) * 4, 0, 256), n = (d * d * (768 - 2 * d)) >> 18;
     SIDE[i] = ((uint32_t)n << 16) | (uint32_t)(64 - n);
   }
   ready = true;
@@ -271,7 +279,9 @@ void draw() {
   }
   // light along the width: a film and threads in it, and the two edges fade out
   const int32_t film = filmS >> 8, k = film < 0 ? ((film + 256) * 150) >> 8 : 150 + ((film * 362) >> 8);  // 0..512
+  const int32_t core = clip((rollS >> 8) - 512, 0, 512) * 3;  // rolled past half, its outside keeps to the near colour and its core to the far one
   for (int32_t i = 0; i < NS; i++) {
+    LEAN[i] = 96 + ((core * (NS - 1 - i * 2)) >> 13);
     const int32_t m = i % 10, d = iabs(m * 2 - 9), th1 = d < 2 ? 256 : d < 4 ? 120 : 0;  // ten samples to a thread
     const int32_t e = i < NS - 1 - i ? i : NS - 1 - i, edge = e < 10 ? e * 24 + 24 : 256;
     WT[i] = (((125 * (512 - k) + ((th1 * 5) >> 1) * k) >> 9) * edge) >> 11;
@@ -304,7 +314,7 @@ void draw() {
     for (int32_t x = 0; x <= W; x++) A[x] = B[x] = 0;
     for (int32_t i = 0; i < NS; i++) {
       const int32_t X = X0[i] + ((X1[i] * y) >> 7), Z = Z0[i] + ((Z1[i] * y) >> 7), x1 = cx + ((X * cR + Z * sR) >> 12);
-      const uint32_t p1 = (((uint32_t)WT[i] * SIDE[((Z * c8 - X * s8) >> 15) + 64]) >> 6) & 0xff00ffu;
+      const uint32_t p1 = (((uint32_t)WT[i] * SIDE[((Z * c8 - X * s8) >> 15) + LEAN[i]]) >> 6) & 0xff00ffu;
       const int32_t x0 = (PX[i] + x1) >> 1;
       const uint32_t p0 = ((PP[i] + p1) >> 1) & 0xff00ffu;
       PX[i] = x1;
