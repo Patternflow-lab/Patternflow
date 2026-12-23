@@ -113,7 +113,7 @@ function breath(s, d, row, wide, push, n, side, skew) {
   }
 }
 // which way the sheet faces on a row of the panel, in 65536ths of a turn
-const facing = (s, y) => (s.ph[0] >>> 16) + ((sin(s.ph[1] >>> 16) * 5215) >> 14) + ((s.k3 * 313 * (y - 64)) >> 8) + ((sin((s.ph[2] >>> 16) + y * 219) * 11995) >> 14) + ((sin((s.ph[3] >>> 16) + y * 448) * 5215) >> 14);
+const facing = (s, y) => (s.ph[0] >>> 16) + ((sin(s.ph[1] >>> 16) * 5215) >> 14) + ((s.k3 * 313 * (y - 64)) >> 8) + ((sin((s.ph[2] >>> 16) + y * 384) * 15000) >> 14) + ((sin((s.ph[3] >>> 16) + y * 640) * 3000) >> 14);
 const FAR = 180 * 65536;
 function step(s) {
   const { x, o, ph } = s;
@@ -174,7 +174,7 @@ export function draw(display, params) {
     const f = 384 + ((s.k1 * 330) >> 8), deep = 2304 + ((s.k1 * 512) >> 8); // how many half waves of pleat, Q8, and how deep they are
     for (let i = 0; i < T; i++) S[i] = (sin(((2 * i - 47) * f * 697) >> 8) * deep) >> 14;
   }
-  const air = 51 + ((s.k2 * 102) >> 8);
+  const air = 12 + ((s.k2 * 118) >> 8);
   const hold = s.k4 > 24 ? s.k4 - 24 : s.k4 < -24 ? s.k4 + 24 : 0;
   // three slow things besides the turning: how wide the whole sheet stands, where it hangs, and a light gliding along it
   const wide = 15400 + ((sin(ph[6] >>> 16) * 2600) >> 14), hang = (sin(ph[7] >>> 16) * 1150) >> 14, lamp = 16384 + ((sin(ph[5] >>> 16) * 13824) >> 14);

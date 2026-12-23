@@ -12,14 +12,15 @@
 // Cost. Everything is integers. A tick, 60 a second, moves the 48 x 65 nodes of
 // the cloth once: five reads, four multiplies and a shift each, and a multiply
 // more on the rows a breath of air is pushing. A row of the picture places 48
-// threads and lays 47 strips of light between them. A strip is four additions a
-// colour, where it begins and where it ends, and one running sum along the row
-// fills every strip at once, so the cost does not grow as the sheet opens. The
-// sum is exact, so an edge moves by 256ths of an LED. An LED under the sheet
-// takes a three-tap blur of the sums and two table reads; an LED outside it is
-// only blacked. setup() builds the sine, the fade, the reciprocals and the two
-// colour tables, and runs the first eight seconds of the cloth. PFMem gives the
-// 24.4 KB the cloth stands in. No libm, and nothing allocated after setup().
+// threads, three multiplies each, and lays the 47 strips of light between them.
+// Each thread writes down one jump, the light of the strip it begins less that
+// of the strip it ends, and one running sum along the row fills every strip at
+// once, so the cost does not grow as the sheet opens. The sum is exact, so an
+// edge moves by 256ths of an LED. An LED under the sheet takes a three-tap blur
+// of the sums and two table reads. The dark is left as setFrame() cleared it.
+// setup() builds the sine, the fade, the reciprocals and the two colour tables,
+// and runs the first eight seconds of the cloth. PFMem gives the 24.4 KB the
+// cloth stands in. No libm, and nothing allocated after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -112,7 +113,7 @@ static void breath(int32_t d, int32_t row, int32_t wide, int32_t push, int32_t n
 }
 // which way the sheet faces on a row of the panel, in 65536ths of a turn
 static int32_t facing(int32_t y) {
-  return (int32_t)(ph[0] >> 16) + ((sin16(ph[1] >> 16) * 5215) >> 14) + ((k3 * 313 * (y - 64)) >> 8) + ((sin16((int32_t)(ph[2] >> 16) + y * 219) * 11995) >> 14) + ((sin16((int32_t)(ph[3] >> 16) + y * 448) * 5215) >> 14);
+  return (int32_t)(ph[0] >> 16) + ((sin16(ph[1] >> 16) * 5215) >> 14) + ((k3 * 313 * (y - 64)) >> 8) + ((sin16((int32_t)(ph[2] >> 16) + y * 384) * 15000) >> 14) + ((sin16((int32_t)(ph[3] >> 16) + y * 640) * 3000) >> 14);
 }
 static void step() {
   ph[0] += 569646u, ph[1] += 945612u, ph[2] += 1481079u, ph[3] -= 2164654u, ph[4] += 1936796u, ph[5] += 1253221u, ph[6] += 797504u, ph[7] += 603834u;
@@ -216,7 +217,7 @@ void draw() {
     const int32_t f = 384 + ((k1 * 330) >> 8), deep = 2304 + ((k1 * 512) >> 8);  // how many half waves of pleat, Q8, and how deep they are
     for (int32_t i = 0; i < T; i++) S[i] = (sin16(((2 * i - 47) * f * 697) >> 8) * deep) >> 14;
   }
-  const int32_t air = 51 + ((k2 * 102) >> 8);
+  const int32_t air = 12 + ((k2 * 118) >> 8);
   const int32_t hold = k4 > 24 ? k4 - 24 : k4 < -24 ? k4 + 24 : 0;
   // three slow things besides the turning: how wide the whole sheet stands, where it hangs, and a light gliding along it
   const int32_t wide = 15400 + ((sin16(ph[6] >> 16) * 2600) >> 14), hang = (sin16(ph[7] >> 16) * 1150) >> 14, lamp = 16384 + ((sin16(ph[5] >> 16) * 13824) >> 14);
