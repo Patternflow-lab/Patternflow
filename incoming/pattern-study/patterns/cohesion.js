@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Cohesion
 // Family:  liquidmetal
-// Idea:    A liquid with no weight hangs in the dark, lit rose from one side and blue from the other. Something slow pulls it long; the waist thins to a thread, the thread lets go and leaves a bead behind, and then the pieces drift back and close over one another.
+// Idea:    A liquid with no weight hangs in the dark, lit pearl from one side and violet from the other. Something slow pulls it long; the waist thins to a thread, the thread lets go and leaves a bead behind, and then the pieces drift back and close over one another.
 // Author:  patternflow-lab
 // Date:    2026-12-23
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -14,7 +14,7 @@
 // Knob 1: Part. How many it comes apart into. At -1 it stays one whole drop; at 0 it is drawn to a thread and breaks where it is thinnest; from there to 1 it parts into three, four, five and six beads.
 // Knob 2: Sway. How much the pull wanders from side to side. At 0 it is drawn straight; at 2 it leans and bends; at 4 it swings through an S.
 // Knob 3: Waist. Where it thins. At -1 near the top, a small drop leaving a large one below; at 0 about the middle; at 1 near the bottom.
-// Knob 4: Edge. Where the two lights stand. At -1 behind it, so only a thin edge burns round a black body; at 0 to its sides; at 1 in front, and it is lit through.
+// Knob 4: Edge. Where the two lights stand. At -1 behind it, so only its edges burn round a dark body; at 0 to its sides; at 1 in front, and it is lit through.
 // Buttons: K1 tap bursts it into six beads that hang apart, then drift back and close into one.
 
 const W = 64, H = 128;
@@ -139,7 +139,7 @@ function step(s) {
   const at = (k) => sin(ph[k] >>> 16);
   // out when it is over nothing, in when under
   const pull = at(0) + ((at(1) * 9011) >> 14) + ((at(2) * 5000) >> 14) + 3300 + (s.k1 < 0 ? s.k1 * 72 : 0), sway = s.k2;
-  const gain = pull > 0 ? (Math.min(16384, (pull * 23) >> 4) * 2560) >> 14 : (Math.max(pull, -9000) * 3200) >> 14;
+  const gain = pull > 0 ? (Math.min(16384, (pull * 23) >> 4) * 2560) >> 14 : ((Math.max(pull, -9000) - 2600) * 3200) >> 14;
   // K1 past the middle: each time it is pulled out it is shared into more than two
   const more = s.k1 > 24 ? 3 + ((s.k1 - 25) >> 6) : 0;
   if (!s.apart) {
@@ -163,7 +163,7 @@ function step(s) {
     dv = ((lean - v) * 2720) >> 14;
     let fx = (du * ax + dv * ay) >> 14, fy = (du * ay - dv * ax) >> 14;
     if (held) {
-      const k = who[i], hx = ((tx[k] + ((sin(wave + k * 17000) * 500) >> 14) - (x[i] >> 8)) * 320 - vx[i] * 32) >> 8, hy = ((ty[k] - (y[i] >> 8)) * 320 - vy[i] * 32) >> 8;
+      const k = who[i], hx = ((tx[k] + ((sin(wave + k * 17000) * 900) >> 14) - (x[i] >> 8)) * 320 - vx[i] * 32) >> 8, hy = ((ty[k] + ((sin(wave + k * 23000) * 700) >> 14) - (y[i] >> 8)) * 320 - vy[i] * 32) >> 8;
       fx += ((hx - fx) * held) >> 8, fy += ((hy - fy) * held) >> 8;
     }
     const ex = rx + cx - 8192, ey = ry + cy - 16384; // and nothing leaves the panel

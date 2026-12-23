@@ -9,19 +9,19 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integers. A tick, 60 a second, moves 96 particles: two
-// rotations and some twenty multiplies each, then every pair of them once, a
-// subtraction and a test, and the thousand or so pairs nearer than 11 LEDs
-// four additions from two tables, then again four multiplies and eight
-// additions to move them. A frame draws the outline on a grid of 32 x 64, each
-// particle some 110 cells from a table, and sweeps the thickness six times, an
-// average and a multiply a cell, only over cells inside the outline. Then the
-// panel: only LEDs inside the outline are visited, some two thousand of the
-// 8192. Each takes four values from the grid in fixed quarters, one table for
-// its length, one for the way it faces the front, three dot products and four
+// Cost. Everything is integers. A tick, 22 a second, moves 96 particles: two
+// rotations and some twenty multiplies each, then every pair of them near in
+// height once, a subtraction and a test, and the thousand or so pairs nearer
+// than 11 LEDs four additions from two tables, then again four multiplies and
+// eight additions to move them. A frame draws the outline on a grid of 32 x 64,
+// each particle some 110 cells from a table, and sweeps the thickness three
+// times, an average and a multiply a cell, only over cells inside the outline.
+// Then the panel: only LEDs inside the outline are visited, some 2300 of the
+// 8192. Each takes three values from the grid in fixed quarters, one table for
+// its length, one for the way it faces the front, two dot products and three
 // colours packed ten bits a channel. setup() builds the tables and runs the
-// first seven seconds of the liquid. PFMem gives 45 KB, 24 for the grid and 21
-// for the pairs. No libm, and nothing allocated after setup().
+// first nine seconds of the liquid. PFMem gives 56 KB, 24 for the grid, 21 for
+// the pairs and 11 for the lights. No libm, and nothing allocated after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -155,7 +155,7 @@ static void step() {
   const auto at = [](int32_t k) { return sin16((int32_t)(ph[k] >> 16)); };
   // out when it is over nothing, in when under
   const int32_t pull = at(0) + ((at(1) * 9011) >> 14) + ((at(2) * 5000) >> 14) + 3300 + (k1 < 0 ? k1 * 72 : 0), sway = k2;
-  const int32_t gain = pull > 0 ? (imin(16384, (pull * 23) >> 4) * 2560) >> 14 : (imax(pull, -9000) * 3200) >> 14;
+  const int32_t gain = pull > 0 ? (imin(16384, (pull * 23) >> 4) * 2560) >> 14 : ((imax(pull, -9000) - 2600) * 3200) >> 14;
   // K1 past the middle: each time it is pulled out it is shared into more than two
   const int32_t more = k1 > 24 ? 3 + ((k1 - 25) >> 6) : 0;
   if (!apart) {
@@ -166,9 +166,9 @@ static void step() {
   const int32_t angle = (at(4) * sway * 4) >> 14, waist = k3 * 28 + ((at(6) * 2300) >> 14);  // the place it thins at, in 256ths of an LED up or down the pull
   const int32_t ax = sin16(angle), ay = sin16(angle + 16384);
   const int32_t cx = 8192 + ((at(3) * sway * 3) >> 15), cy = 16384 + ((at(5) * 2400) >> 14), bend = sway * 2, wave = (int32_t)((ph[2] >> 18) + (ph[3] >> 16));
-  int32_t perch[6];
+  int32_t perchX[6], perchY[6];
   if (held)
-    for (int32_t k = 0; k < parts; k++) perch[k] = tx[k] + ((sin16(wave + k * 17000) * 500) >> 14);
+    for (int32_t k = 0; k < parts; k++) perchX[k] = tx[k] + ((sin16(wave + k * 17000) * 900) >> 14), perchY[k] = ty[k] + ((sin16(wave + k * 23000) * 700) >> 14);
   int32_t far = 0, thin = 0;
   for (int32_t i = 0; i < N; i++) {
     const int32_t rx = (x[i] >> 8) - cx, ry = (y[i] >> 8) - cy;
@@ -180,7 +180,7 @@ static void step() {
     const int32_t dv = ((lean - v) * 2720) >> 14;
     int32_t fx = (du * ax + dv * ay) >> 14, fy = (du * ay - dv * ax) >> 14;
     if (held) {
-      const int32_t k = who[i], hx = ((perch[k] - (x[i] >> 8)) * 320 - vx[i] * 32) >> 8, hy = ((ty[k] - (y[i] >> 8)) * 320 - vy[i] * 32) >> 8;
+      const int32_t k = who[i], hx = ((perchX[k] - (x[i] >> 8)) * 320 - vx[i] * 32) >> 8, hy = ((perchY[k] - (y[i] >> 8)) * 320 - vy[i] * 32) >> 8;
       fx += ((hx - fx) * held) >> 8, fy += ((hy - fy) * held) >> 8;
     }
     const int32_t ex = rx + cx - 8192, ey = ry + cy - 16384;  // and nothing leaves the panel
