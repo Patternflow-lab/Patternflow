@@ -63,11 +63,9 @@ static int16_t LUMP[LUMPS];  // what a particle adds to the outline, Q10, by the
 static int16_t HALF[48];     // how far to either side it reaches, in 256ths of a cell, by how far above or below, in 32nds
 static int32_t RS[2048];     // one over a root, Q20: 1024 fine steps, then 1024 coarse
 static int16_t UP[1025];     // how far a face turns to the front, Q12, from the square of how far it turns away
-// The lights, ten bits a channel so that three add without a carry, by the cosine in 512ths: the rim, and from -GLOW to GLOW
-// the lamp, which reaches a little past square on, and the liquid's own colour, brightest beside the lamp's edge.
-static uint32_t RIM[513];
+static uint32_t RIM[513];     // the lights, ten bits a channel, by the cosine in 512ths; the other two run from -GLOW to GLOW
 constexpr int32_t GLOW = 700;
-static uint32_t *LAMP = nullptr, *WINE = nullptr;
+static uint32_t *WARM = nullptr, *COOL = nullptr;
 static int32_t x[N], y[N], vx[N], vy[N], rho[N], near_[N];
 static uint8_t who[N];
 static int32_t tx[6], ty[6];
@@ -77,7 +75,7 @@ static int32_t *h = nullptr, *g = nullptr;  // the thickness, and its two slopes
 static int16_t lo_[Y], hi_[Y];  // where the liquid begins and ends on each row of the grid
 static uint32_t ph[8], rs = 1;
 static int32_t acc = 0, apart = 0, parts = 0, k1 = 0, k2 = 512, k3 = 0, k4 = 0, lit_ = -999;
-static bool idle = false, neck = false;
+static bool idle = false;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
 static inline int32_t imin(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -106,17 +104,13 @@ static int32_t pw(int32_t c, int32_t n) {
   return v;
 }
 static uint32_t lit(int32_t v, int32_t r, int32_t g, int32_t b) { return (uint32_t)((v * r) >> 16) << 20 | (uint32_t)((v * g) >> 16) << 10 | (uint32_t)((v * b) >> 16); }
-// a near light can pass full strength, so its curve rounds over instead of being cut off flat
-static int32_t curve(int32_t c, int32_t n) {
-  const int32_t v = pw(c, n);
-  return v * 768 / (65536 + 2 * v) * 256;
-}
 static void paint(int32_t edge) {
-  const int32_t g = edge < 0 ? 256 - edge : 256, own = edge < 0 ? 256 + (edge >> 1) : 256;
-  for (int32_t i = 0; i < 2 * GLOW; i++) {
-    const int32_t c = i - GLOW, front = imax(0, c), wrap = imax(0, (c + 512) >> 1);
-    LAMP[i] = lit((curve(front, 3) * g) >> 8, 212, 152, 112);
-    WINE[i] = lit((((curve(wrap, 2) * (512 - ((front * 110) >> 8))) >> 9) * own) >> 8, 150, 46, 116);
+  const int32_t g = edge < 0 ? 256 - edge : 256;
+  for (int32_t c = 0; c < GLOW; c++) {
+    // a near light can pass full strength, so its curve rounds over instead of being cut off flat
+    const int32_t v = pw(c, 4), w = ((v * 768 / (65536 + 2 * v) << 8) * g) >> 8;
+    WARM[GLOW + c] = lit(w, 226, 186, 170) + lit(pw(imin(c, 512), 16), 40, 40, 38);
+    COOL[GLOW + c] = lit(w, 90, 84, 172);
   }
 }
 
@@ -161,7 +155,7 @@ static void step() {
   const auto at = [](int32_t k) { return sin16((int32_t)(ph[k] >> 16)); };
   // out when it is over nothing, in when under
   const int32_t pull = at(0) + ((at(1) * 9011) >> 14) + ((at(2) * 5000) >> 14) + 3300 + (k1 < 0 ? k1 * 72 : 0), sway = k2;
-  const int32_t gain = pull > 0 ? (imin(16384, (pull * 23) >> 4) * (neck ? 4200 : 2560)) >> 14 : ((imax(pull, -9000) - 2600) * 3200) >> 14;
+  const int32_t gain = pull > 0 ? (imin(16384, (pull * 23) >> 4) * 2560) >> 14 : ((imax(pull, -9000) - 2600) * 3200) >> 14;
   // K1 past the middle: each time it is pulled out it is shared into more than two
   const int32_t more = k1 > 24 ? 3 + ((k1 - 25) >> 6) : 0;
   if (!apart) {
@@ -169,9 +163,9 @@ static void step() {
     else if (parts != more) part(more);
   }
   const int32_t held = apart ? imin(256, apart * 8) : parts ? imin(256, pull >> 4) : 0;
-  const int32_t angle = (at(4) * sway * 3) >> 14, waist = k3 * 32 + ((at(6) * 2300) >> 14);  // the place it thins at, in 256ths of an LED up or down the pull
+  const int32_t angle = (at(4) * sway * 4) >> 14, waist = k3 * 28 + ((at(6) * 2300) >> 14);  // the place it thins at, in 256ths of an LED up or down the pull
   const int32_t ax = sin16(angle), ay = sin16(angle + 16384);
-  const int32_t cx = 8192 + ((at(3) * sway * 3) >> 15), cy = 16384 + ((at(5) * clip(5000 - pull, 600, 4200)) >> 14), bend = sway * 2, wave = (int32_t)((ph[2] >> 18) + (ph[3] >> 16));
+  const int32_t cx = 8192 + ((at(3) * sway * 3) >> 15), cy = 16384 + ((at(5) * 2400) >> 14), bend = sway * 2, wave = (int32_t)((ph[2] >> 18) + (ph[3] >> 16));
   int32_t perchX[6], perchY[6];
   if (held)
     for (int32_t k = 0; k < parts; k++) perchX[k] = tx[k] + ((sin16(wave + k * 17000) * 900) >> 14), perchY[k] = ty[k] + ((sin16(wave + k * 23000) * 700) >> 14);
@@ -181,7 +175,7 @@ static void step() {
     const int32_t u = (rx * ax + ry * ay) >> 14, v = (rx * ay - ry * ax) >> 14, off = u < 0 ? -u : u, w = u - waist;
     if (off > 6400) far++;
     if (w < 1280 && w > -1280) thin++;
-    const int32_t du = gain > 0 ? ((((w + clip(w, -3072, 3072)) * gain) >> 8) * clip((9984 - off) >> 5, -256, 256)) >> 14 : (clip(u, -3072, 3072) * gain) >> 14;
+    const int32_t du = gain > 0 ? ((((w + clip(w, -3072, 3072)) * gain) >> 8) * clip((9984 - off) >> 5, -256, 256)) >> 14 : (u * gain) >> 14;
     const int32_t lean = (((bend * sin16(((u * 91) >> 6) + wave)) >> 14) * imin(256, 76 + (off >> 5))) >> 8;
     const int32_t dv = ((lean - v) * 2720) >> 14;
     int32_t fx = (du * ax + dv * ay) >> 14, fy = (du * ay - dv * ax) >> 14;
@@ -196,8 +190,7 @@ static void step() {
     x[i] += vx[i], y[i] += vy[i];
     rho[i] = 0, near_[i] = 0;
   }
-  neck = pull > 0 && thin > 0 && thin < 7;  // a thread is pulled harder, or it would hang there
-  idle = pull > 0 ? (parts ? held == 256 : !thin) : !far;  // come apart, or whole and round: the pull turns sooner
+  idle = pull > 0 ? (parts && !apart ? held == 256 : !thin) : !far;  // come apart, or whole and round: the pull turns sooner
   if (apart) apart--;
   // kept in order of height, so that a particle need only look as far down the list as it can feel
   for (int32_t i = 1; i < N; i++) {
@@ -286,7 +279,7 @@ static void fill(int32_t sweeps) {
     }
 }
 
-static bool ready() { return pairs && f && m && g && h && LAMP && WINE; }
+static bool ready() { return pairs && f && m && g && h && WARM && COOL; }
 
 void setup() {
   if (!pairs) pairs = (Pair*)PFMem::alloc(PAIRS * sizeof(Pair));
@@ -294,8 +287,8 @@ void setup() {
   if (!m) m = (int16_t*)PFMem::alloc(X * Y * sizeof(int16_t));
   if (!g) g = (int32_t*)PFMem::alloc(X * Y * sizeof(int32_t));
   if (!h) h = (int32_t*)PFMem::alloc(X * Y * sizeof(int32_t));
-  if (!LAMP) LAMP = (uint32_t*)PFMem::alloc(2 * GLOW * sizeof(uint32_t));
-  if (!WINE) WINE = (uint32_t*)PFMem::alloc(2 * GLOW * sizeof(uint32_t));
+  if (!WARM) WARM = (uint32_t*)PFMem::alloc(2 * GLOW * sizeof(uint32_t));
+  if (!COOL) COOL = (uint32_t*)PFMem::alloc(2 * GLOW * sizeof(uint32_t));
   if (!ready()) return;
   memset(g, 0, X * Y * sizeof(int32_t));
   memset(h, 0, X * Y * sizeof(int32_t));
@@ -321,7 +314,8 @@ void setup() {
     RS[i + 1024] = 2097152 / root(i * 16384 + 8192);
   }
   for (int32_t i = 0; i <= 1024; i++) UP[i] = root((1024 - i) * 16384);
-  for (int32_t c = 0; c <= 512; c++) RIM[c] = lit(pw(512 - c, 3), 44, 40, 116);
+  for (int32_t c = 0; c <= 512; c++) RIM[c] = lit(pw(512 - c, 2), 96, 60, 98) + lit(pw(c, 2), 54, 18, 38);
+  for (int32_t i = 0; i < GLOW; i++) WARM[i] = COOL[i] = 0;
   rs = esp_random();
   if (!rs) rs = 1;
   for (int32_t i = 0; i < 8; i++) ph[i] = (uint32_t)rnd(65536) << 16;
@@ -374,12 +368,12 @@ void draw() {
     for (int32_t u = from; u <= to; u++) a[u] = clip((p[u - 1] - p[u + 1]) >> 5, -2047, 2047) * 65536 + clip((p[u - X] - p[u + X]) >> 5, -2047, 2047);
   }
   if (k4 != lit_) paint(lit_ = k4);
-  // the two lights, as directions in Q12 from the middle of the panel. They stand near, so each drop is lit from its own side, and go round once in four and a half minutes
+  // the two lights, as directions in Q12 from the middle of the panel. They stand near, so each drop is lit from its own side
   const int32_t roll = (int32_t)(ph[7] >> 16), up = k4 < 0 ? k4 * 34 : k4 * 18;
-  const Aim L = aim(roll + 32768, 5200 + up), M = aim(roll + 1400, 4000 + imax(0, up));
-  const uint32_t *lamp = LAMP + GLOW, *wine = WINE + GLOW;
+  const Aim L = aim(roll + 32768, 5200 + up), M = aim(roll + 1400, 4000 + up);
+  const uint32_t *warm = WARM + GLOW, *cool = COOL + GLOW;
   for (int32_t j = 1; j < H - 1; j++) {
-    const int32_t v = (j - 1) >> 1, q0 = j & 1 ? 3 : 1, q1 = 4 - q0, b = v * X, over = (j - 64) * 12;
+    const int32_t v = (j - 1) >> 1, q0 = j & 1 ? 3 : 1, q1 = 4 - q0, b = v * X, ly = L.y - (j - 64) * 12, my = M.y - (j - 64) * 12;
     const int32_t from = imax(0, imin(lo_[v], lo_[v + 1]) - 1), to = imin(X - 2, imax(hi_[v], hi_[v + 1]));
     const int16_t *fa = f + b, *fb = fa + X;
     const int32_t *ha = h + b, *hb = ha + X, *ga = g + b, *gb = ga + X;
@@ -395,8 +389,8 @@ void draw() {
         const int32_t down = (int16_t)both, gu = (both - down) >> 20, gv = down >> 4;
         const int32_t l = imax(2048, gu * gu + gv * gv + (hv >> 6) * 16), r = l < 131072 ? RS[l >> 7] : RS[1024 + imin(1023, l >> 12)];
         const int32_t nx = (gu * r) >> 8, ny = (gv * r) >> 8, nz = UP[imin(1024, (nx * nx + ny * ny) >> 14)];
-        const int32_t o = nx * (i - 32) * 22 + ny * over;  // how far this LED is from the middle, the same for both lights
-        const uint32_t c = lamp[(nx * L.x + ny * L.y + nz * L.z - o) >> 15] + wine[(nx * M.x + ny * M.y + nz * M.z - o) >> 15] + RIM[nz >> 3];
+        const int32_t o = (i - 32) * 22;  // how far this LED is from the middle, the same for both lights
+        const uint32_t c = warm[(nx * (L.x - o) + ny * ly + nz * L.z) >> 15] + cool[(nx * (M.x - o) + ny * my + nz * M.z) >> 15] + RIM[nz >> 3];
         int32_t cr = imin(255, c >> 20), cg = imin(255, (c >> 10) & 1023), cb = imin(255, c & 1023);
         if (e < 256) cr = (cr * e) >> 8, cg = (cg * e) >> 8, cb = (cb * e) >> 8;
         PFCanvas::setPixel(i, j, cr, cg, cb);
