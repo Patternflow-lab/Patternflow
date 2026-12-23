@@ -37,16 +37,18 @@ constexpr int32_t SHORT = 9 * 256;      // how long a stretch of rail may look a
 constexpr int32_t NEAR = 180;           // 256ths of a metre: nothing nearer than this is drawn
 constexpr int32_t GW = W / 4 + 1, GH = H / 4 + 1;  // the corners of the 4 by 4 blocks the sky and the sea are worked out at
 // Hours of the day. The sky from its edge up, the sea from its edge down, the sun, the cloud, the crest of a wave
-constexpr int32_t HOURS = 6, HOUR = 2400;  // and how many sixtieths of a second each lasts
+constexpr int32_t HOURS = 8, HOUR = 1800;  // and how many sixtieths of a second each lasts
 static const uint32_t SETS[HOURS][12] = {
-    {0xffb046, 0xf0505a, 0x822896, 0x28186e, 0x100c3c, 0x1c6478, 0x0c3c60, 0x061c44, 0x040c24, 0xfff0be, 0xff7a6e, 0x2896a0},
-    {0xff8cc8, 0xc83cc8, 0x5a28c8, 0x1e1e96, 0x0a0a46, 0x641e82, 0x321464, 0x140a3c, 0x08061e, 0xffe6f0, 0xf06ed2, 0xa03cb4},
-    {0x50f0be, 0x1ea0aa, 0x1e50a0, 0x281e78, 0x140a3c, 0x146e78, 0x0a3c5a, 0x081e3c, 0x040c1e, 0xe6fff0, 0x3cc8b4, 0x1eaa96},
-    {0xffe08c, 0xff8c8c, 0x64a0d2, 0x2864c8, 0x143c96, 0x46a0aa, 0x147896, 0x0a4678, 0x06284e, 0xffffe6, 0xffc8b4, 0x50c8be},
-    {0xd2ffff, 0x64d2ff, 0x2896f0, 0x1464d2, 0x0a3caa, 0x3cd2c8, 0x0aa0aa, 0x066e96, 0x043c6e, 0xffffff, 0xf0ffff, 0x78f0dc},
-    {0xffdc50, 0xff6e28, 0xc81e46, 0x641464, 0x280a3c, 0x8c2846, 0x46143c, 0x1e0a32, 0x0c0618, 0xfffac8, 0xff963c, 0xdc3c50},
+    {0xffb046, 0xf0505a, 0x822896, 0x28186e, 0x100c3c, 0x28808c, 0x105468, 0x0a3450, 0x08223c, 0xfff0be, 0xff7a6e, 0x2896a0},
+    {0x5078d2, 0x2838a0, 0x182070, 0x101450, 0x0c0c34, 0x3c5ac8, 0x1e3896, 0x14246e, 0x0e1850, 0xf0f4ff, 0x6478c8, 0x7896e6},
+    {0x50f0be, 0x1ea0aa, 0x1e50a0, 0x281e78, 0x140a3c, 0x1ea082, 0x0c6e5a, 0x084638, 0x062e28, 0xe6fff0, 0x3cc8b4, 0x1eaa96},
+    {0xffe08c, 0xff8c8c, 0x64a0d2, 0x2864c8, 0x143c96, 0x5ac8c8, 0x1ea0b4, 0x0c78a0, 0x08587e, 0xffffe6, 0xffc8b4, 0x50c8be},
+    {0xffdc50, 0xff6e28, 0xc81e46, 0x641464, 0x280a3c, 0xa03246, 0x6e1a3c, 0x460e2c, 0x300a22, 0xfffac8, 0xff963c, 0xdc3c50},
+    {0xff8cc8, 0xc83cc8, 0x5a28c8, 0x1e1e96, 0x0a0a46, 0x8c32b4, 0x5a1e96, 0x38126e, 0x260c50, 0xffe6f0, 0xf06ed2, 0xa03cb4},
+    {0xf0ff78, 0x8cdc50, 0x28a064, 0x0f6464, 0x083c50, 0x6ea028, 0x32782d, 0x1a5426, 0x123c1e, 0xffffe0, 0xc8f08c, 0xb4e650},
+    {0xd2ffff, 0x64d2ff, 0x2896f0, 0x1464d2, 0x0a3caa, 0x50e6dc, 0x14bed2, 0x0a8cc8, 0x0666a8, 0xffffff, 0xf0ffff, 0x78f0dc},
 };
-// the track's colours, going round once in 160 m
+// the track's colours, going round once in 370 m
 static const uint32_t PAINT[8] = {0xff2d6f, 0xff7a1a, 0xffd21a, 0x78ff3c, 0x14e6a0, 0x14b4ff, 0x5a5cff, 0xc83cff};
 static const int16_t SKYAT[5] = {0, 20, 90, 240, 512}, SEAAT[4] = {0, 40, 170, 512};
 
@@ -65,10 +67,12 @@ static uint32_t RAMP[64];
 enum Mode : uint8_t { STEER, LOOP, ROLL, IMMEL, DIVE, TURN };
 static int32_t kp[KN][3];
 static int16_t kt[KN][3], ku[KN][3], kr[KN][3];
+static struct { int16_t pr, lean; uint32_t rs; } kd[KN];  // the pilot's hands and his dice there
 static uint32_t rs = 1, t = 0;
 static int32_t us = 0, run = 0, row = 0, k1 = 0, k3 = 0, k4 = 0, step = 8, head = 0, count = 0;
 static int32_t P[3] = {0, 0, 0}, T[3] = {0, 16384, 0}, U[3] = {0, 0, 16384};  // where the rails have got to, along them and up from them
-static int32_t left = 0, len = 1, side = 1, want = 0, pr = 0, lean = 0, seq = 0;
+static int32_t root = 0, last = -99, c1 = 0, c4 = 0;  // the knot the rails were last laid again from, when, and the knobs then
+static int32_t left = 0, len = 1, side = 1, bend = 0, want = 0, pr = 0, lean = 0, seq = 0;
 static Mode mode = STEER;
 static bool init = false;
 
@@ -120,24 +124,33 @@ static void lay() {
   const int32_t top = topOf();
   int32_t R[3], o[3] = {0, 0, 0}, slip = 0;
   across(T, U, R);
+  const int32_t pr0 = pr, lean0 = lean;
+  const uint32_t rs0 = rs;
   if (left <= 0) {
-    const int32_t inv = clip(100 + ((k1 * 150) >> 8), 0, 245), r = rnd(256), h = P[2] >> 8, q = seq++;
+    // hills, banked turns, loops, half loops and corkscrews stand in a row, and Course is how far along it he picks
+    const int32_t q = seq++, h = P[2] >> 8, half = top >> 1, spread = rnd(240), v = (((k1 + 256) * 3) >> 1) + (q < 2 ? 0 : spread - 120);
+    const Mode way = v < 130 ? STEER : v < 330 ? TURN : v < 450 ? LOOP : v < 560 ? (h > half && h > 21 ? DIVE : IMMEL) : ROLL, was = mode;
+    const bool level = iabs(T[2]) < 6000 && U[2] > 12000;
     side = rnd(2) ? 1 : -1;
+    bend = q < 2 ? 0 : (rnd(3) - 1) * 420;
     mode = STEER;
-    if (!q) {
+    if (!q && way != ROLL) {
       want = 4;
       left = 26;
-    } else if (r < inv && iabs(T[2]) < 6000 && U[2] > 12000) {
-      const int32_t k = rnd(3);
-      mode = h > 24 ? DIVE : k == 0 && h < 20 ? IMMEL : k == 1 ? ROLL : LOOP;
-      len = left = mode == LOOP ? 46 : mode == ROLL ? 30 : 41;
-    } else if (r < inv + 80) {
+    } else if (way == TURN) {
       mode = TURN;
       left = 24 + rnd(24);
-      want = 5 + rnd(top >> 1);
+      want = 5 + rnd(half);
+    } else if (way == STEER || (was != STEER && was != TURN)) {
+      // over a hill or down it, and always between two that go over
+      want = h > half ? 4 + rnd(5) : top - rnd(top >> 2);
+      left = 14 + (((256 - k1) * 14) >> 9) + rnd(8);
+    } else if (way == ROLL ? U[2] > 7000 && (h > 8 || T[2] > -3000) : level) {
+      mode = way;
+      len = left = way == LOOP ? 46 : way == ROLL ? 30 : 41;
     } else {
-      want = h > top >> 1 ? 4 + rnd(5) : top - rnd(top >> 2);
-      left = 18 + rnd(16);
+      want = h;
+      left = 8;
     }
   }
   left--;
@@ -154,7 +167,7 @@ static void lay() {
   else {
     const int32_t to = clip((want * 256 - P[2]) * 6, -14100, 12300);
     pr += clip(clip(((to - T[2]) * 90) >> 8, -1800, 2130) - pr, -500, 500);
-    lean += (((mode == TURN ? side * 1230 : 0) - lean) * 31) >> 8;
+    lean += (((mode == TURN ? side * 1230 : bend) - lean) * 31) >> 8;
     const int32_t flat = imax(isqrt((uint32_t)(T[0] * T[0] + T[1] * T[1])), 3000);
     o[0] += T[1] * pr / flat;
     o[1] -= T[0] * pr / flat;
@@ -163,6 +176,7 @@ static void lay() {
     turn(o, T, U[2] < 0 ? (R[2] < 0 ? -1970 : 1970) : clip(((lean * 11 + R[2]) * 77) >> 8, -2460, 2460));
   }
   const int32_t i = count++ % KN;
+  kd[i] = {(int16_t)pr0, (int16_t)lean0, rs0};
   for (int32_t a = 0; a < 3; a++) {
     kp[i][a] = P[a];
     kt[i][a] = (int16_t)T[a];
@@ -179,6 +193,26 @@ static void lay() {
   const int32_t d = dot(T, U);
   for (int32_t a = 0; a < 3; a++) U[a] -= mul(T[a], d);
   unit(U);
+}
+
+// Course or Drop has moved: back to the knot a second ahead, and the rails from there on again. While the hand is on the
+// knob it stays the same knot and the same dice, so the track bends with it
+static void relay() {
+  if ((int32_t)t - last > 45 || root < head + 9) root = head + 16;
+  last = (int32_t)t;
+  const int32_t i = root % KN;
+  for (int32_t a = 0; a < 3; a++) {
+    P[a] = kp[i][a];
+    T[a] = kt[i][a];
+    U[a] = ku[i][a];
+  }
+  pr = kd[i].pr;
+  lean = kd[i].lean;
+  rs = kd[i].rs;
+  count = root;
+  left = seq = 0;
+  mode = STEER;
+  while (count < head + KN - 1) lay();
 }
 
 static uint32_t tint(int32_t i, int32_t e) {
@@ -253,7 +287,9 @@ void update(float dt, const InputFrame& input) {
     P[2] = (top - 6) * 256;
     for (int32_t i = 0; i < 256; i++) skies(i);
     while (count < KN - 1) lay();
-  }
+  } else if (k1 != c1 || k4 != c4) relay();
+  c1 = k1;
+  c4 = k4;
   const int32_t took = clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   const int32_t h = kp[head % KN][2] >> 8;
   run += isqrt((uint32_t)(40 + 10 * imax(top + 2 - h, 0)) << 16) * took;  // a metre a second, 256ths, and a metre is 256 million
@@ -366,7 +402,7 @@ static void corners(int32_t row, const int32_t (*V)[3], const int32_t* S, const 
     o->e = clip(e, -1020, 1020);
     o->sd = ((sr >> 2) * il) >> 16;
     o->k = 0;
-    const int32_t D = ((e >= 0 ? 60 * 256 : A[2]) * REC[clip(iabs(e), 1, 1024)]) >> 6;  // how far off it meets the water, or the cloud
+    const int32_t D = ((e >= 0 ? 60 * 256 : imax(A[2], 64)) * REC[clip(iabs(e), 1, 1024)]) >> 6;  // how far off it meets the water, or the cloud
     if (D >= (e >= 0 ? 90 * 256 : 64 * 256)) continue;
     const int32_t wx = ((((xr >> 4) * il) >> 16) * D >> 10) + A[0], wy = ((((yr >> 4) * il) >> 16) * D >> 10) + A[1];
     if (e < 0) {
@@ -484,7 +520,7 @@ void draw() {
   for (int32_t k = 0; k < n; k++) {
     const int32_t i = order[k], j = i + span[i], z = cc[i][2], no = head + i;
     const uint32_t fog = (uint32_t)clip(300 - (z >> 6), 70, 256);
-    const int32_t hue = (no * 26) >> 6;
+    const int32_t hue = (no * 11) >> 6;
     const uint32_t ca = mix(0, RAMP[hue & 63], fog);
     if (z < 24 * 256) rod(sp[i], sp[j], 90, 90, mix(0, ca, 115));
     if (!(no & (z > 14 * 256 ? 3 : 1))) rod(rl[i], rr[i], 72, 77, mix(0, RAMP[(hue + 28) & 63], fog));

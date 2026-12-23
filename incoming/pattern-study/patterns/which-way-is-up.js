@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Course=-1..1, Hoops=0..4, Seat=-1..1, Drop=-1..1
 //
-// Knob 1: Course. What the track is made of: long hills and banked turns at -1, a loop or a roll now and then at 0, one after another at 1.
+// Knob 1: Course. What the track is made of: long hills at -1, then banked turns, loops at 0, half loops, and one corkscrew after another at 1.
 // Knob 2: Hoops. How close together the lit hoops the track runs through stand: none at 0, a tunnel of them at 4.
 // Knob 3: Seat. Where you sit: on top of the rails at 0, round their side to hanging underneath at -1, high above the train at 1.
 // Knob 4: Drop. How high the hills are, so how far there is to fall: skimming the waves at -1, straight down from the clouds at 1.
@@ -57,15 +57,17 @@ function rnd(s, m) {
 }
 // Hours of the day. The sky from its edge up, the sea from its edge down, the sun, the cloud, the crest of a wave
 const SETS = [
-  [0xffb046, 0xf0505a, 0x822896, 0x28186e, 0x100c3c, 0x1c6478, 0x0c3c60, 0x061c44, 0x040c24, 0xfff0be, 0xff7a6e, 0x2896a0],
-  [0xff8cc8, 0xc83cc8, 0x5a28c8, 0x1e1e96, 0x0a0a46, 0x641e82, 0x321464, 0x140a3c, 0x08061e, 0xffe6f0, 0xf06ed2, 0xa03cb4],
-  [0x50f0be, 0x1ea0aa, 0x1e50a0, 0x281e78, 0x140a3c, 0x146e78, 0x0a3c5a, 0x081e3c, 0x040c1e, 0xe6fff0, 0x3cc8b4, 0x1eaa96],
-  [0xffe08c, 0xff8c8c, 0x64a0d2, 0x2864c8, 0x143c96, 0x46a0aa, 0x147896, 0x0a4678, 0x06284e, 0xffffe6, 0xffc8b4, 0x50c8be],
-  [0xd2ffff, 0x64d2ff, 0x2896f0, 0x1464d2, 0x0a3caa, 0x3cd2c8, 0x0aa0aa, 0x066e96, 0x043c6e, 0xffffff, 0xf0ffff, 0x78f0dc],
-  [0xffdc50, 0xff6e28, 0xc81e46, 0x641464, 0x280a3c, 0x8c2846, 0x46143c, 0x1e0a32, 0x0c0618, 0xfffac8, 0xff963c, 0xdc3c50],
+  [0xffb046, 0xf0505a, 0x822896, 0x28186e, 0x100c3c, 0x28808c, 0x105468, 0x0a3450, 0x08223c, 0xfff0be, 0xff7a6e, 0x2896a0],
+  [0x5078d2, 0x2838a0, 0x182070, 0x101450, 0x0c0c34, 0x3c5ac8, 0x1e3896, 0x14246e, 0x0e1850, 0xf0f4ff, 0x6478c8, 0x7896e6],
+  [0x50f0be, 0x1ea0aa, 0x1e50a0, 0x281e78, 0x140a3c, 0x1ea082, 0x0c6e5a, 0x084638, 0x062e28, 0xe6fff0, 0x3cc8b4, 0x1eaa96],
+  [0xffe08c, 0xff8c8c, 0x64a0d2, 0x2864c8, 0x143c96, 0x5ac8c8, 0x1ea0b4, 0x0c78a0, 0x08587e, 0xffffe6, 0xffc8b4, 0x50c8be],
+  [0xffdc50, 0xff6e28, 0xc81e46, 0x641464, 0x280a3c, 0xa03246, 0x6e1a3c, 0x460e2c, 0x300a22, 0xfffac8, 0xff963c, 0xdc3c50],
+  [0xff8cc8, 0xc83cc8, 0x5a28c8, 0x1e1e96, 0x0a0a46, 0x8c32b4, 0x5a1e96, 0x38126e, 0x260c50, 0xffe6f0, 0xf06ed2, 0xa03cb4],
+  [0xf0ff78, 0x8cdc50, 0x28a064, 0x0f6464, 0x083c50, 0x6ea028, 0x32782d, 0x1a5426, 0x123c1e, 0xffffe0, 0xc8f08c, 0xb4e650],
+  [0xd2ffff, 0x64d2ff, 0x2896f0, 0x1464d2, 0x0a3caa, 0x50e6dc, 0x14bed2, 0x0a8cc8, 0x0666a8, 0xffffff, 0xf0ffff, 0x78f0dc],
 ];
-const HOUR = 2400; // sixtieths of a second an hour lasts
-// the track's colours, going round once in 160 m
+const HOURS = SETS.length, HOUR = 1800; // sixtieths of a second an hour lasts
+// the track's colours, going round once in 370 m
 const PAINT = [0xff2d6f, 0xff7a1a, 0xffd21a, 0x78ff3c, 0x14e6a0, 0x14b4ff, 0x5a5cff, 0xc83cff];
 const RAMP = new Uint32Array(64);
 for (let i = 0; i < 64; i++) RAMP[i] = mix(PAINT[i >> 3], PAINT[((i >> 3) + 1) & 7], (i & 7) * 32);
@@ -92,35 +94,43 @@ function newState() {
   return {
     rs: 1, init: false, t: 0, us: 0, run: 0, row: 0, k1: 0, k3: 0, k4: 0, step: 8,
     px: new Int32Array(KN), py: new Int32Array(KN), pz: new Int32Array(KN),
-    t0: new Int32Array(KN * 3), n0: new Int32Array(KN * 3), r0: new Int32Array(KN * 3),
+    t0: new Int32Array(KN * 3), n0: new Int32Array(KN * 3), r0: new Int32Array(KN * 3), q0: new Uint32Array(KN * 3), // and the pilot's hands and his dice there
     head: 0, count: 0, // the knot the eye is at, and the next one to be laid
-    p: [0, 0, 0], tv: [0, 16384, 0], nv: [0, 0, 16384], mode: 0, left: 0, len: 1, side: 1, want: 0, pr: 0, w: 0, seq: 0,
+    p: [0, 0, 0], tv: [0, 16384, 0], nv: [0, 0, 16384], mode: 0, left: 0, len: 1, side: 1, bend: 0, want: 0, pr: 0, w: 0, seq: 0, from: 0, last: -99, c1: 0, c4: 0,
     sky: new Uint32Array(4096), // 256 heights from straight down to straight up, 16 colours each from still to rough
   };
 }
 // ---- laying the track: a pilot flies ahead and the rails go where he went
 const LOOP = 1, ROLL = 2, IMMEL = 3, DIVE = 4, STEER = 0, TURN = 5;
 function lay(s) {
+  const pr = s.pr, lean = s.w, seed = s.rs;
   const T = s.tv, U = s.nv, P = s.p, top = 16 + (((s.k4 + 256) * 20) >> 8);
   const R = [mul(T[1], U[2]) - mul(T[2], U[1]), mul(T[2], U[0]) - mul(T[0], U[2]), mul(T[0], U[1]) - mul(T[1], U[0])];
   if (s.left <= 0) {
-    const inv = clip(100 + ((s.k1 * 150) >> 8), 0, 245), r = rnd(s, 256), h = P[2] >> 8, q = s.seq++;
+    // hills, banked turns, loops, half loops and corkscrews stand in a row, and Course is how far along it he picks
+    const q = s.seq++, h = P[2] >> 8, half = top >> 1, spread = rnd(s, 240), v = (((s.k1 + 256) * 3) >> 1) + (q < 2 ? 0 : spread - 120);
+    const way = v < 130 ? STEER : v < 330 ? TURN : v < 450 ? LOOP : v < 560 ? (h > half && h > 21 ? DIVE : IMMEL) : ROLL, level = iabs(T[2]) < 6000 && U[2] > 12000;
+    const was = s.mode;
     s.side = rnd(s, 2) ? 1 : -1;
+    s.bend = q < 2 ? 0 : (rnd(s, 3) - 1) * 420;
     s.mode = STEER;
-    if (!q) {
+    if (!q && way !== ROLL) {
       s.want = 4;
       s.left = 26;
-    } else if (r < inv && iabs(T[2]) < 6000 && U[2] > 12000) {
-      const k = rnd(s, 3);
-      s.mode = h > 24 ? DIVE : k === 0 && h < 20 ? IMMEL : k === 1 ? ROLL : LOOP;
-      s.len = s.left = s.mode === LOOP ? 46 : s.mode === ROLL ? 30 : 41;
-    } else if (r < inv + 80) {
+    } else if (way === TURN) {
       s.mode = TURN;
       s.left = 24 + rnd(s, 24);
-      s.want = 5 + rnd(s, top >> 1);
+      s.want = 5 + rnd(s, half);
+    } else if (way === STEER || (was !== STEER && was !== TURN)) {
+      // over a hill or down it, and always between two that go over
+      s.want = h > half ? 4 + rnd(s, 5) : top - rnd(s, top >> 2);
+      s.left = 14 + (((256 - s.k1) * 14) >> 9) + rnd(s, 8);
+    } else if (way === ROLL ? U[2] > 7000 && (h > 8 || T[2] > -3000) : level) {
+      s.mode = way;
+      s.len = s.left = way === LOOP ? 46 : way === ROLL ? 30 : 41;
     } else {
-      s.want = h > top >> 1 ? 4 + rnd(s, 5) : top - rnd(s, top >> 2);
-      s.left = 18 + rnd(s, 16);
+      s.want = h;
+      s.left = 8;
     }
   }
   s.left--;
@@ -144,7 +154,7 @@ function lay(s) {
   else {
     const to = clip((s.want * 256 - P[2]) * 6, -14100, 12300);
     s.pr += clip(clip(((to - T[2]) * 90) >> 8, -1800, 2130) - s.pr, -500, 500);
-    s.w += (((s.mode === TURN ? s.side * 1230 : 0) - s.w) * 31) >> 8;
+    s.w += (((s.mode === TURN ? s.side * 1230 : s.bend) - s.w) * 31) >> 8;
     const flat = Math.max(isqrt(T[0] * T[0] + T[1] * T[1]), 3000);
     ox += tdiv(T[1] * s.pr, flat);
     oy -= tdiv(T[0] * s.pr, flat);
@@ -153,6 +163,9 @@ function lay(s) {
     turn(T, U[2] < 0 ? (R[2] < 0 ? -1970 : 1970) : clip(((s.w * 11 + R[2]) * 77) >> 8, -2460, 2460));
   }
   const i = s.count++ % KN;
+  s.q0[i * 3] = pr;
+  s.q0[i * 3 + 1] = lean;
+  s.q0[i * 3 + 2] = seed;
   s.px[i] = P[0];
   s.py[i] = P[1];
   s.pz[i] = P[2];
@@ -173,14 +186,33 @@ function lay(s) {
   for (let a = 0; a < 3; a++) U[a] -= mul(T[a], d);
   unit(U);
 }
+// Course or Drop has moved: back to the knot a second ahead, and the rails from there on again. While the hand is on the
+// knob it stays the same knot and the same dice, so the track bends with it
+function relay(s) {
+  if (s.t - s.last > 45 || s.from < s.head + 9) s.from = s.head + 16;
+  s.last = s.t;
+  const i = s.from % KN;
+  s.p = [s.px[i], s.py[i], s.pz[i]];
+  for (let a = 0; a < 3; a++) {
+    s.tv[a] = s.t0[i * 3 + a];
+    s.nv[a] = s.n0[i * 3 + a];
+  }
+  s.pr = s.q0[i * 3] | 0;
+  s.w = s.q0[i * 3 + 1] | 0;
+  s.rs = s.q0[i * 3 + 2];
+  s.count = s.from;
+  s.left = s.seq = 0;
+  s.mode = STEER;
+  while (s.count < s.head + KN - 1) lay(s);
+}
 function unit(v) {
   const l = isqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
   for (let a = 0; a < 3; a++) v[a] = tdiv(v[a] * 16384, l);
 }
 const SKYAT = [0, 20, 90, 240, 512], SEAAT = [0, 40, 170, 512];
 function tint(s, i, e) {
-  const t = s.t + 6 * HOUR + 700 - e, n = tdiv(t, HOUR);
-  return mix(SETS[n % 6][i], SETS[(n + 1) % 6][i], clip((t - (n + 1) * HOUR + 360) * 256 / 360 | 0, 0, 256));
+  const t = s.t + HOURS * HOUR + 700 - e, n = tdiv(t, HOUR);
+  return mix(SETS[n % HOURS][i], SETS[(n + 1) % HOURS][i], clip((t - (n + 1) * HOUR + 360) * 256 / 360 | 0, 0, 256));
 }
 // one of the 256 heights a LED can look at, bare and then as rough water, or a cloud, more and more
 function skies(s, i) {
@@ -213,7 +245,9 @@ export function update(dt, input, params) {
     s.p[2] = (top - 6) * 256;
     for (let i = 0; i < 256; i++) skies(s, i);
     while (s.count < KN - 1) lay(s);
-  }
+  } else if (s.k1 !== s.c1 || s.k4 !== s.c4) relay(s);
+  s.c1 = s.k1;
+  s.c4 = s.k4;
   const us = clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   const h = s.pz[s.head % KN] >> 8;
   const v = isqrt((40 + 10 * Math.max(top + 2 - h, 0)) << 16); // a metre a second, 256ths
@@ -319,7 +353,7 @@ function corners(row, R, U, T, S, A, tt, o) {
     o.e[i] = clip(e, -1020, 1020);
     o.sd[i] = (((S[0] * u + S[1] * v + S[2] * 2 * F) >> 2) * il) >> 16;
     o.k[i] = 0;
-    const D = ((e >= 0 ? 60 * 256 : A[2]) * REC[clip(iabs(e), 1, 1024)]) >> 6; // how far off it meets the water, or the cloud
+    const D = ((e >= 0 ? 60 * 256 : Math.max(A[2], 64)) * REC[clip(iabs(e), 1, 1024)]) >> 6; // how far off it meets the water, or the cloud
     if (D >= (e >= 0 ? 90 * 256 : 64 * 256)) continue;
     const wx = (((((R[0] * u + U[0] * v + T[0] * 2 * F) >> 4) * il >> 16) * D) >> 10) + A[0];
     const wy = (((((R[1] * u + U[1] * v + T[1] * 2 * F) >> 4) * il >> 16) * D) >> 10) + A[1];
@@ -424,7 +458,7 @@ export function draw(display, params) {
   }
   for (let k = 0; k < n; k++) {
     const i = order[k], j = i + span[i], z = cc[i * 3 + 2], no = s.head + i;
-    const fog = clip(300 - (z >> 6), 70, 256), hue = (no * 26) >> 6, ca = mix(0, RAMP[hue & 63], fog);
+    const fog = clip(300 - (z >> 6), 70, 256), hue = (no * 11) >> 6, ca = mix(0, RAMP[hue & 63], fog);
     if (z < 24 * 256) rod(sp[i], sp[j], 90, 90, mix(0, ca, 115));
     if (!(no & (z > 14 * 256 ? 3 : 1))) rod(rl[i], rr[i], 72, 77, mix(0, RAMP[(hue + 28) & 63], fog));
     rod(rl[i], rl[j], 67, 128, ca);
