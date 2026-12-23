@@ -63,7 +63,7 @@ struct Breath {
 float foldsK = 0.0f, stirK = 2.0f, braidK = 0.0f, gatherK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[1025];  // Q14, Bhaskara's rational sine
-static int32_t AT[RAYS];  // where a ray points, in 65536ths of a turn
+static int32_t AT[RAYS + 1], PER[RAYS];  // where a ray points, in 65536ths of a turn, and what a step from the ray before it to the ray after it is worth
 static int16_t TIE[RAYS];
 // Where each LED looks on the unrolled ring, for a quarter of the panel; the other three are its mirrors. In one word: the ray
 // it lies past, how far it is from the middle in eighths of a step, how far past the ray in eighths, its row and its column.
@@ -176,6 +176,9 @@ static void step() {
   o = was;
 }
 
+// the angle q eighths of a ray round
+static int32_t past(int32_t q) { return AT[q >> 3] + (((AT[(q >> 3) + 1] - AT[q >> 3]) * (q & 7)) >> 3); }
+
 void setup() {
   if (!x) x = (int32_t*)PFMem::alloc(T * R * sizeof(int32_t));
   if (!o) o = (int32_t*)PFMem::alloc(T * R * sizeof(int32_t));
@@ -186,14 +189,16 @@ void setup() {
     SIN[i] = q;
     SIN[i + 512] = -q;
   }
-  for (int32_t y = 0; y < RAYS; y++) AT[y] = y * 4096 / 5, TIE[y] = (16384 + sin16(AT[y])) >> 1;  // how near a ray is to the bottom of the ring
+  // the rays stand closer above and below, where a tall ring bends
+  for (int32_t y = 0; y <= RAYS; y++) AT[y] = y * 4096 / 5 + ((sin16(y * 8192 / 5) * 1669) >> 14);
+  for (int32_t y = 0; y < RAYS; y++) TIE[y] = (16384 + sin16(AT[y])) >> 1, PER[y] = 667520 / (AT[y + 1] - (y ? AT[y - 1] : AT[RAYS - 1] - 65536));  // TIE: how near a ray is to the bottom of the ring
   int32_t n = 0;
   for (int32_t y = 0; y < 64; y++)
     for (int32_t i = 0; i < 32; i++) {
       const int32_t dx = 2 * i + 1, dy = 2 * y + 1;
       int32_t q = 0;
       for (int32_t b = 128; b; b >>= 1)
-        if (q + b < 160 && dx * sin16((q + b) * 512 / 5) <= dy * sin16(16384 - (q + b) * 512 / 5)) q += b;
+        if (q + b < 160 && dx * sin16(past(q + b)) <= dy * sin16(16384 - past(q + b))) q += b;
       MAP[n++] = (uint32_t)(((q >> 3) << 24) | (root(36 * (dx * dx + dy * dy)) << 14) | ((q & 7) << 11) | (y << 5) | i);
     }
   for (int32_t gap = 701; gap; gap = gap == 701 ? 301 : gap == 301 ? 132 : gap == 132 ? 57 : gap == 57 ? 23 : gap == 23 ? 10 : gap == 10 ? 4 : gap == 4 ? 1 : 0)
@@ -236,7 +241,7 @@ void update(float dt, const InputFrame& input) {
   k3 = clip(PFMath::ifloor(braidK * 256.0f), -256, 256);
   k4 = clip(PFMath::ifloor(gatherK * 256.0f), -256, 256);
   lean_ = k3 < 0 ? 15000 + ((k3 * 15000) >> 8) : 15000;
-  braid_ = 1500 + ((k3 * (k3 < 0 ? 1500 : 14500)) >> 8);
+  braid_ = 1500 + ((k3 * (k3 < 0 ? 1500 : 9500)) >> 8);
   if (input.btnPressed[0]) breath(33, 0, 0, 480, 1, 1, 90);
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   while (acc >= TICK) acc -= TICK, step();
@@ -261,13 +266,13 @@ void draw() {
     const int32_t f = 384 + ((k1 * 330) >> 8), deep = 2304 + ((k1 * 512) >> 8);  // how many half waves of pleat, Q8, and how deep they are
     for (int32_t i = 0; i < T; i++) S[i] = (sin16(((2 * i - 39) * f * 840) >> 8) * deep) >> 14;
   }
-  const int32_t air = 12 + ((k2 * k2 * 62) >> 16);
+  const int32_t air = 12 + ((k2 * k2 * 40) >> 16);
   const int32_t hold = k4 > 24 ? k4 - 24 : k4 < -24 ? k4 + 24 : 0;
   // slow things besides the turning: how wide the sheet stands, which way the ring leans, and a light gliding round it
-  const int32_t wide = 13600 + ((sin16(ph[6] >> 16) * 2200) >> 14), lean = ((500 + ((sin16(ph[7] >> 16) * 400) >> 14)) * ((k2 * k2) >> 10)) >> 8, lamp = ph[5] >> 16;
-  // and the ring itself, drawn out from a circle to a tall loop and back, tipping a little to either side: how far its middle line
+  const int32_t wide = 12200 + ((sin16(ph[6] >> 16) * 1800) >> 14), lean = ((500 + ((sin16(ph[7] >> 16) * 400) >> 14)) * ((k2 * k2) >> 10)) >> 8, lamp = ph[5] >> 16;
+  // and the ring itself, drawn out from nearly a circle to a tall loop and back, tipping a little to either side: how far its middle line
   // is from the middle of the panel on each ray, in 256ths of a step
-  const int32_t wd = 4864 + ((sin16(ph[9] >> 16) * 512) >> 14), ht = 8450 + ((sin16(ph[8] >> 16) * 3300) >> 14), tip = (sin16(ph[10] >> 16) * 2000) >> 14;
+  const int32_t wd = 5220 + ((sin16(ph[9] >> 16) * 380) >> 14), ht = 9100 + ((sin16(ph[8] >> 16) * 2300) >> 14), tip = (sin16(ph[10] >> 16) * 2000) >> 14;
   // A tall ring is long at its ends and short at its waist, so the cloth is laid along it by length, not by angle, or the waist
   // would crowd: the angle on the circle the ring was drawn out from, to two terms.
   const int32_t skew = (ht - wd) * 10430 / (ht + wd), skew2 = skew * skew / 20860;
@@ -279,7 +284,7 @@ void draw() {
   for (int32_t y = 0; y < RAYS; y++) {
     // the way the sheet faces on this ray and how far it is let out, farther where the ray crosses the ring at a slant
     const int32_t t2 = 2 * (AT[y] - tip), at = (AT[y] + 65536 - ((sin16(t2) * skew) >> 14) + ((sin16(2 * t2) * skew2) >> 14)) & 65535;
-    const int32_t a = facing(at), rho = RHO[y], slant = ((RHO[y + 1] - RHO[y ? y - 1 : RAYS - 1]) * 407) >> 6;
+    const int32_t a = facing(at), rho = RHO[y], slant = ((RHO[y + 1] - RHO[y ? y - 1 : RAYS - 1]) * PER[y]) >> 6;
     const int32_t full = wide * root(rho * rho + slant * slant) / rho;
     const int32_t open = (full * (256 - ((((hold < 0 ? -hold * 16384 : hold * TIE[y]) >> 8) * 226) >> 14))) >> 8;
     const int32_t cs = (sin16(a + 16384) * open) >> 14, sn = (sin16(a) * open) >> 14, am = (air * open) >> 14;
@@ -312,10 +317,12 @@ void draw() {
     for (int32_t i = upto + 1; i < W; i++) to[i] = 0;
     int32_t a0 = 0, a1 = 0, a2 = A[from], b0 = 0, b1 = 0, b2 = B[from];
     A[from] = B[from] = 0;
-    for (int32_t i = from; i <= upto; i++) {
+    int32_t g0 = (from - 32) * thin;
+    const int32_t g1 = e >> 1, g2 = (e * 3) >> 1;
+    for (int32_t i = from; i <= upto; i++, g0 += thin) {
       a0 = a1, a1 = a2, a2 += A[i + 1], b0 = b1, b1 = b2, b2 += B[i + 1];
       A[i + 1] = B[i + 1] = 0;
-      const int32_t g = clip(e - (((i - 32) * thin) >> 8), e >> 1, (e * 3) >> 1);
+      const int32_t g = clip(e - (g0 >> 8), g1, g2);
       to[i] = (uint32_t)imin(NL - 1, (((a0 + 2 * a1 + a2) >> 10) * g) >> 14) | (uint32_t)imin(NL - 1, (((b0 + 2 * b1 + b2) >> 10) * g) >> 14) << 16;
     }
   }

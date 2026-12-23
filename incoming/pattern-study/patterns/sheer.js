@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Sheer
 // Family:  light
-// Idea:    One sheer sheet of light, joined end to end into a ring, floats in the dark and never stops breathing, amber along one edge and violet along the other, and wherever it folds over itself or the two edges cross, the light adds up to rose and burns white.
+// Idea:    One sheer sheet of light, joined end to end into a ring, floats in the dark, draws itself out tall and lets itself go round again, amber along one edge and violet along the other, and wherever it folds over itself or the two edges cross, the light adds up to rose and burns white.
 // Author:  patternflow-lab
 // Date:    2026-12-23
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -12,10 +12,10 @@
 // @knobs Folds=-1..1, Stir=0..4, Braid=-1..1, Gather=-1..1
 //
 // Knob 1: Folds. How often the sheet is pleated across. At -1 it is one open wave; at 0 a fold and a half; at 1 three tight pleats, each with its own bright edges.
-// Knob 2: Stir. How far the air moves it. At 0 the ring only turns, slow and round; at 2 it swells and leans; at 4 it billows out of round.
+// Knob 2: Stir. How far the air moves it. At 0 the ring only turns, slow and even; at 2 it swells and leans; at 4 it billows out of round.
 // Knob 3: Braid. How the sheet is wound on its way round. At -1 it lies unwound, a violet ring round an amber one or the other way about; at 0 the two edges change places on opposite sides; at 1 they are plaited three times over.
 // Knob 4: Gather. How it is held. At -1 it is drawn into one thin bright thread; at 0 it is let go; at 1 it is tied at the bottom and full at the top.
-// Buttons: K1 tap parts the two colours; an amber ring and a violet one slide out of each other, hang linked for a second and swing back into one.
+// Buttons: K1 tap springs the two edges apart into an amber loop and a violet one; they hang there for a second and swing back into one.
 
 const W = 64, H = 128;
 const T = 40, R = 32; // threads across the sheet, rows round the ring
@@ -42,8 +42,11 @@ const sin = (a) => {
 // the bell at z in Q12
 const bell = (z) => (z >= 16384 ? 0 : BELL[z >> 8] + (((BELL[(z >> 8) + 1] - BELL[z >> 8]) * (z & 255)) >> 8));
 
-const AT = new Int32Array(A2), TIE = new Int32Array(A2); // where a ray points, in 65536ths of a turn, and how near it is to the bottom of the ring, Q14
-for (let y = 0; y < A2; y++) AT[y] = Math.floor((y * 4096) / 5), TIE[y] = (16384 + sin(AT[y])) >> 1;
+// Where a ray points, in 65536ths of a turn, how near it is to the bottom of the ring, Q14, and what a step from the ray before it
+// to the ray after it is worth. The rays stand closer above and below, where a tall ring bends.
+const AT = new Int32Array(A2 + 1), TIE = new Int32Array(A2), PER = new Int32Array(A2);
+for (let y = 0; y <= A2; y++) AT[y] = Math.floor((y * 4096) / 5) + ((sin(Math.floor((y * 8192) / 5)) * 1669) >> 14);
+for (let y = 0; y < A2; y++) TIE[y] = (16384 + sin(AT[y])) >> 1, PER[y] = Math.floor(667520 / (AT[y + 1] - (y ? AT[y - 1] : AT[A2 - 1] - 65536)));
 const RCP = new Int32Array(1024); // one over a width in 256ths of an LED, Q12 of an LED
 for (let i = 0; i < 1024; i++) RCP[i] = Math.floor(1048576 / Math.max(i, 77)); // no strip is thinner than 0.3 of an LED
 // How bright a thickness of light is drawn: the logarithm of it, so one layer is seen and ten do not burn out.
@@ -76,10 +79,11 @@ const root = (n) => {
 // the ray it lies past, how far it is from the middle in eighths of a step, how far past the ray in eighths, its row and its
 // column. Sorted, so that the LEDs past one ray stand together, the nearest to the middle first. A step is two thirds of an LED.
 const MAP = [];
+const past = (q) => AT[q >> 3] + (((AT[(q >> 3) + 1] - AT[q >> 3]) * (q & 7)) >> 3); // the angle q eighths of a ray round
 for (let y = 0; y < 64; y++) for (let x = 0; x < 32; x++) {
   const dx = 2 * x + 1, dy = 2 * y + 1;
   let q = 0;
-  for (let b = 128; b; b >>= 1) if (q + b < 160 && dx * sin(Math.floor(((q + b) * 512) / 5)) <= dy * sin(16384 - Math.floor(((q + b) * 512) / 5))) q += b;
+  for (let b = 128; b; b >>= 1) if (q + b < 160 && dx * sin(past(q + b)) <= dy * sin(16384 - past(q + b))) q += b;
   MAP.push(((q >> 3) << 24) | (root(36 * (dx * dx + dy * dy)) << 14) | ((q & 7) << 11) | (y << 5) | x);
 }
 MAP.sort((a, b) => a - b);
@@ -169,7 +173,7 @@ export function update(dt, input, params) {
   s.k3 = kn(kv[2], -256, 256);
   s.k4 = kn(kv[3], -256, 256);
   s.lean = s.k3 < 0 ? 15000 + ((s.k3 * 15000) >> 8) : 15000;
-  s.braid = 1500 + ((s.k3 * (s.k3 < 0 ? 1500 : 14500)) >> 8);
+  s.braid = 1500 + ((s.k3 * (s.k3 < 0 ? 1500 : 9500)) >> 8);
   if (first) {
     s.rs = rnd32() || 1;
     for (let i = 0; i < 11; i++) s.ph[i] = rnd(s, 65536) << 16;
@@ -189,13 +193,13 @@ export function draw(display, params) {
     const f = 384 + ((s.k1 * 330) >> 8), deep = 2304 + ((s.k1 * 512) >> 8); // how many half waves of pleat, Q8, and how deep they are
     for (let i = 0; i < T; i++) S[i] = (sin(((2 * i - 39) * f * 840) >> 8) * deep) >> 14;
   }
-  const air = 12 + ((s.k2 * s.k2 * 62) >> 16);
+  const air = 12 + ((s.k2 * s.k2 * 40) >> 16);
   const hold = s.k4 > 24 ? s.k4 - 24 : s.k4 < -24 ? s.k4 + 24 : 0;
   // slow things besides the turning: how wide the sheet stands, which way the ring leans, and a light gliding round it
-  const wide = 13600 + ((sin(ph[6] >>> 16) * 2200) >> 14), lean = ((500 + ((sin(ph[7] >>> 16) * 400) >> 14)) * ((s.k2 * s.k2) >> 10)) >> 8, lamp = ph[5] >>> 16;
-  // and the ring itself, drawn out from a circle to a tall loop and back, tipping a little to either side: how far its middle line
+  const wide = 12200 + ((sin(ph[6] >>> 16) * 1800) >> 14), lean = ((500 + ((sin(ph[7] >>> 16) * 400) >> 14)) * ((s.k2 * s.k2) >> 10)) >> 8, lamp = ph[5] >>> 16;
+  // and the ring itself, drawn out from nearly a circle to a tall loop and back, tipping a little to either side: how far its middle line
   // is from the middle of the panel on each ray, in 256ths of a step
-  const wd = 4864 + ((sin(ph[9] >>> 16) * 512) >> 14), ht = 8450 + ((sin(ph[8] >>> 16) * 3300) >> 14), tip = (sin(ph[10] >>> 16) * 2000) >> 14;
+  const wd = 5220 + ((sin(ph[9] >>> 16) * 380) >> 14), ht = 9100 + ((sin(ph[8] >>> 16) * 2300) >> 14), tip = (sin(ph[10] >>> 16) * 2000) >> 14;
   // A tall ring is long at its ends and short at its waist, so the cloth is laid along it by length, not by angle, or the waist
   // would crowd: the angle on the circle the ring was drawn out from, to two terms.
   const skew = Math.floor(((ht - wd) * 10430) / (ht + wd)), skew2 = Math.floor((skew * skew) / 20860);
@@ -207,7 +211,7 @@ export function draw(display, params) {
   for (let y = 0; y < A2; y++) {
     // the way the sheet faces on this ray and how far it is let out, farther where the ray crosses the ring at a slant
     const t2 = 2 * (AT[y] - tip), at = (AT[y] + 65536 - ((sin(t2) * skew) >> 14) + ((sin(2 * t2) * skew2) >> 14)) & 65535;
-    const a = facing(s, at), rho = RHO[y], slant = ((RHO[y + 1] - RHO[y ? y - 1 : A2 - 1]) * 407) >> 6;
+    const a = facing(s, at), rho = RHO[y], slant = ((RHO[y + 1] - RHO[y ? y - 1 : A2 - 1]) * PER[y]) >> 6;
     const full = Math.floor((wide * root(rho * rho + slant * slant)) / rho);
     const open = (full * (256 - ((((hold < 0 ? -hold << 14 : hold * TIE[y]) >> 8) * 226) >> 14))) >> 8;
     const cs = (sin(a + 16384) * open) >> 14, sn = (sin(a) * open) >> 14, am = (air * open) >> 14;
