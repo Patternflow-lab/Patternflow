@@ -65,6 +65,9 @@ for (let i = 0; i <= 256; i++) { const t = tdiv(clip(i - 40, 0, 176) * 256, 176)
 const REC = new Int32Array(257);
 for (let i = 0; i <= 256; i++) REC[i] = tdiv(16777216, 512 - i);
 
+const BAND = new Uint8Array(512); // a stripe and the ground, soft where they meet, and half as soft for the backdrops drawn large
+for (let i = 0; i < 256; i++) { const d = Math.abs(i * 256 - 32640) - 16384; BAND[i] = clip(8 + (d >> 9), 0, 16); BAND[256 + i] = clip(8 + (d >> 8), 0, 16); }
+
 const scene = () => ({ kind: 0, big: 0, bold: 0, at: 0, pace: 160, floor: 0, ways: new Uint8Array(16) });
 
 function newState() {
@@ -77,7 +80,7 @@ function newState() {
     fly: 36, flyN: 62, apex: 60 * 256, x0: 20 * 256, x1: 44 * 256, hit: 0, sq: 0, skin: 0, many: 0, big: false, roll: 0, spin: 0, rv: 400, sv: 900, tilt: 176, tw: 0,
     // two backdrops, the old one and the one bursting over it
     bag: new Uint8Array(WAYS), worn: new Uint8Array(WAYS), next: WAYS, old: scene(), now: scene(), burst: 400, bx: 32, since: 0,
-    pic: new Uint16Array(N), yt: new Uint8Array(N), yz: new Uint16Array(H), xt: new Uint8Array(W), xz: new Uint16Array(W),
+    pic: new Uint16Array(N), ex: new Int32Array(W), yt: new Uint8Array(N), yz: new Uint16Array(H), xt: new Uint8Array(W), xz: new Uint16Array(W),
     py4: new Int32Array(2 * 32 * INKS), pal: new Int32Array(2 * 64 * INKS),
   };
 }
@@ -214,20 +217,19 @@ export function update(dt, input, params) {
 // how much of the stripe's ink the backdrop has at an LED, 0 to 16
 function backdrop(b, i, x, y) {
   const big = b.big;
-  let p, r = 0, f = 9;
+  let p, r = 0;
   switch (b.kind) {
     case 0: p = ANG[i] * (big ? 8 : 14) + b.at * 4; r = big ? RAD[i] * 2 : RAD[i]; break; // rays
-    case 1: p = RAD[i] * (big ? 112 : 208) - b.at * 6; f = big ? 8 : 9; break; // rings
-    case 2: p = y * (big ? 1800 : 3300) + ((SINE[(x * (big ? 16 : 24) + (b.at >> 6)) & 1023] * 5) >> 1) + b.at * 4; f = big ? 8 : 9; break; // waves
-    case 3: p = (x + y) * (big ? 1100 : 2300) + b.at * 5; f = big ? 8 : 9; break; // slanting stripes
+    case 1: p = RAD[i] * (big ? 112 : 208) - b.at * 6; break; // rings
+    case 2: p = y * (big ? 1800 : 3300) + ((SINE[(x * (big ? 16 : 24) + (b.at >> 6)) & 1023] * 5) >> 1) + b.at * 4; break; // waves
+    case 3: p = (x + y) * (big ? 1100 : 2300) + b.at * 5; break; // slanting stripes
     case 4: { // dots, bigger lower down
       const g = big ? 10 : 16, v = y * g + (b.at >> 4), u = x * g + ((v >> 7) & 1) * 64, cx = (u & 127) - 60, cy = (v & 127) - 60, q = 18 + ((y * 58) >> 7);
       return clip(8 + ((q * q - cx * cx - cy * cy) >> (big ? 7 : 8)), 0, 16);
     }
-    default: p = (y + Math.abs((x & 31) - 16)) * (big ? 2200 : 3900) + b.at * 6; f = big ? 8 : 9; // zigzags
+    default: p = (y + Math.abs((x & 31) - 16)) * (big ? 2200 : 3900) + b.at * 6; // zigzags
   }
-  const d = Math.abs((p & 65535) - 32768) - 16384;
-  return clip(8 + (r ? (d * r) >> 17 : d >> f), 0, 16);
+  return r ? clip(8 + (((Math.abs((p & 65535) - 32768) - 16384) * r) >> 17), 0, 16) : BAND[big * 256 + ((p >> 8) & 255)];
 }
 
 // one LED of the poster: an ink, another ink << 3, how much of the other << 6, which backdrop's colours << 11
@@ -238,13 +240,14 @@ function poster(s) {
   const cx = s.hit > 0 ? s.x1 : s.x0 + tdiv((s.x1 - s.x0) * f, fn);
   const ry = R * (256 - s.sq), rx = R * (256 + (s.sq >> 1)), cy = REST_Y * 256 - h + (R * 256 - ry) - 128;
   const sx = (R * (256 - Math.min(150, h >> 7))) >> 8; // the shadow draws in as the ball climbs
+  for (let x = 0; x < W; x++) { const e = tdiv(x * 256 - cx, sx); s.ex[x] = e * e; }
   for (let y = 0; y < H; y++) {
     const by = y - 106, by2 = by * by, ey = tdiv((y - 109) * 256, 5), g = (y - FLOOR) >> 3;
     for (let x = 0; x < W; x++) {
       const i = y * W + x, bx = x - s.bx, sc = all || bx * bx + by2 < r2 ? 1 : 0;
       let v;
       if (y >= FLOOR) {
-        const ex = tdiv(x * 256 - cx, sx), w = clip(8 + ((65536 - ex * ex - ey * ey) >> 12), 0, 14);
+        const w = clip(8 + ((65536 - s.ex[x] - ey * ey) >> 12), 0, 14);
         v = 4 | (5 << 3) | (Math.max(w, g) << 6);
       } else v = (1 << 3) | (backdrop(sc ? s.now : s.old, i, x, y) << 6);
       pic[i] = v | (sc << 11);
@@ -322,7 +325,7 @@ export function draw(display, params) {
     if (s.dir < 0) k0 = (k0 + by - 1) % by;
     for (let c = 0; c < W; c++) {
       const g = clip(q - c * 2, 0, 256), e = EASE[s.dir > 0 ? g : 256 - g];
-      for (let y = 0; y < H; y++) yt[c * H + y] = turn(before(y, H, lc, e), k0, by, lc);
+      for (let y = 0; y < H; y++) yt[y * W + c] = turn(before(y, H, lc, e), k0, by, lc);
     }
     const g = clip(q - 64, 0, 256);
     fy = (EASE[s.dir > 0 ? g : 256 - g] + 8) >> 4;
@@ -352,7 +355,7 @@ export function draw(display, params) {
     const k = v >> 8, e = EASE[v & 255], u = k * 512 + e;
     if (u !== last) {
       last = u;
-      const m = e === 0 ? 3 : 7, fx = (e + 8) >> 4, z = k * 32 + (e === 0 ? 31 : fx);
+      const m = e === 0 ? 3 : 7, fx = ((e + 16) >> 5) * 2, z = k * 32 + (e === 0 ? 31 : fx);
       for (let x = 0; x < W; x++) { const p = turn(before(x, W, lb, e), k, bx, lb); xt[x] = p; xz[x] = ((((p >> lb) << 2) >> k) & m) * 8 * INKS; }
       if (z !== seen) {
         seen = z;
@@ -364,7 +367,7 @@ export function draw(display, params) {
       }
     }
     for (let x = 0; x < W; x++) {
-      const c = xt[x], r = s.ax === 1 ? yt[c * H + y] : yt[y], p = pic[r * W + c], o = (p >> 11) * 64 * INKS + xz[x] + yz[r];
+      const c = xt[x], r = s.ax === 1 ? yt[y * W + c] : yt[y], p = pic[r * W + c], o = (p >> 11) * 64 * INKS + xz[x] + yz[r];
       const w = (p >> 6) & 31, a = pal[o + (p & 7)], e = ((c & mx) === nx ? 6 : 0) + ((r & my) === nq ? 6 : 0);
       let col = w ? mix(a, pal[o + ((p >> 3) & 7)], w) : a;
       if (e) col = mix(col, 0, e);
