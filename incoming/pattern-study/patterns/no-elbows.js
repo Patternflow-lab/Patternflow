@@ -60,6 +60,8 @@ for (let i = 0; i < 256; i++) FACE[i] = 8 + tdiv(isqrt(65536 - i * i) * 32, 256)
 const PER = new Int32Array(1024); // one over a radius, Q16, by every eighth one
 for (let i = 0; i < 1024; i++) PER[i] = tdiv(65536, i * 8 + 4);
 const ROWS = 81;
+const REST = new Int32Array(ROWS); // one over what is left of the arm there, Q14
+for (let i = 0; i < ROWS; i++) REST[i] = tdiv(16384, ROWS + 2 - i);
 const THICK = new Int32Array(ROWS), KISS = new Int32Array(ROWS); // half an arm's width by LEDs along it, and how many suckers there are up to there, 256 to one
 for (let i = 0, k = 0; i < ROWS; i++) {
   const x = tdiv((80 - i) * 65536, 80), h = isqrt(x), f = Math.max(9 - i, 0);
@@ -89,7 +91,7 @@ for (let i = 0; i < 256; i++) {
 
 // ---- grounds: five tiles of 64 by 128 --------------------------------------
 const TILES = 5;
-const LAND = new Uint8Array(N * TILES), KINK = 1800; // an arm is straight for as long as it turns this much
+const LAND = new Uint8Array(N * TILES);
 let seed = 676676;
 function dice(m) {
   seed ^= seed << 13;
@@ -589,41 +591,28 @@ function cover(s, K, p, a, l, kind, sl, grain) {
   }
   put(s, K, p, s.dye[K.D + kind + l], a);
 }
-// An arm, through its nodes: a line of LEDs across it for every LED it goes along, upright ones where it goes sideways.
-function limb(s, K, nn, way) {
-  const small = s.sc < 170; // too small for a grain and for one sucker from the next
-  for (let j = 0; j < nn - 1; j++) {
-    const C = s.C[j], S = s.S[j], flat = iabs(C) >= iabs(S), c = flat ? C : S, n = flat ? S : C; // how much of it goes along, and how much across
-    const X = flat ? s.X[j] : s.Y[j], Y = flat ? s.Y[j] : s.X[j], X1 = flat ? s.X[j + 1] : s.Y[j + 1], r0 = s.R[j], at = s.A[j];
-    // where the next piece goes the other way there is a corner to fill
-    const turn = j < nn - 2 && iabs(s.C[j + 1]) >= iabs(s.S[j + 1]) !== flat, ext = turn ? (c < 0 ? -r0 : r0) : 0, E = X1 + ((ext * 3) >> 2);
-    const lo = Math.max((Math.min(X, E) + 255) >> 8, flat ? 0 : s.ya), hi = Math.min(((Math.max(X, E) + 255) >> 8) - 1, flat ? W - 1 : s.yb), least = flat ? s.ya : 0, most = flat ? s.yb : W - 1;
-    if (lo > hi) continue;
-    const sec = tdiv(1 << 26, iabs(c)), slope = ((c < 0 ? -n : n) * sec) >> 12, dr = X1 === X ? 0 : tdiv((s.R[j + 1] - r0) * 256, X1 - X), tone = (((C * 15 - S * 9) >> 14) * way + 18) * 64 + 32; // how light it is across
-    const under = 40 + Math.max(15 - (at >> 8), 0) * 18, cup = small ? 0 : r0 > 1450 ? 512 : r0 > 330 ? 256 : 0, row = 3 * N + (((at >> 7) + K.id * 5) & 127) * W + 32;
-    // from line to line, and from LED to LED of a line
-    const go = flat ? W : 1, dal = flat ? S : C, dac = (flat ? C : -S) * way, dsl = dal * K.inv;
-    let d = lo * 256 - X, r = r0 + ((d * dr) >> 8), mid = Y + ((d * slope) >> 14), al = (flat ? d * C - Y * S : d * S - Y * C) >> 8, ac = ((flat ? -d * S - Y * C : d * C + Y * S) >> 8) * way;
-    for (let q = lo; q <= hi; q++, r += dr, mid += slope >> 6, al += flat ? C : S, ac += (flat ? -S : C) * way) {
-      const half = ((r + 128) * sec) >> 12, a0 = Math.max((mid - half + 255) >> 8, least), a1 = Math.min((mid + half) >> 8, most), per = PER[r >> 3];
-      let U = (ac + a0 * dac) * per, L = (al + a0 * dal) * K.inv;
-      for (let i = a0, p = flat ? a0 * W + q : q * W + a0; i <= a1; i++, p += go, U += dac * per, L += dsl) {
-        if (s.px[p] < HOLD) continue;
-        const u = U >> 14, a = Math.min((((256 - iabs(u)) * r) >> 8) + 128, 256);
-        if (a <= 0) continue;
-        const sl = at + (L >> 14);
-        let l = TONE[tone + (u >> 4)], kind = 0, grain = 128;
-        if (u > under) {
-          kind = small ? KIND * 2 : KIND;
-          l = 24 + ((l * 5) >> 3);
-          if (cup) {
-            const m = clip(sl >> 8, 0, ROWS - 2), ph = KISS[m] + (((KISS[m + 1] - KISS[m]) * (sl & 255)) >> 8);
-            kind = SUCKER[cup + (Math.max((Math.min(u, 256) - 64) * 21, 0) >> 8) * 16 + ((ph & 255) >> 4)];
-          }
-        } else if (!small) (grain = LAND[row + (u >> 4)]), (l += (grain - 120) >> 4);
-        cover(s, K, p, a, l, kind, sl, grain);
+// Where an arm crosses line q, upright if it goes sideways there and level if it does not: the LEDs of that line, round mid.
+function rung(s, K, q, mid, r, flat, sec, C, S, way, at) {
+  const small = s.sc < 170, half = ((r + 128) * sec) >> 12, a0 = Math.max((mid - half + 255) >> 8, flat ? s.ya : 0), a1 = Math.min((mid + half) >> 8, flat ? s.yb : W - 1); // small: too small for a grain and for one sucker from the next
+  if (q < (flat ? 0 : s.ya) || q > (flat ? W - 1 : s.yb) || a0 > a1) return;
+  const per = PER[r >> 3], dU = (flat ? C : -S) * way * per, dL = (flat ? S : C) * K.inv, tone = (((C * 15 - S * 9) >> 14) * way + 18) * 64 + 32; // how light it is across
+  const under = 40 + Math.max(15 - (at >> 8), 0) * 18, cup = small ? 0 : r > 1450 ? 512 : r > 330 ? 256 : 0, row = 3 * N + (((at >> 7) + K.id * 5) & 127) * W + 32, go = flat ? W : 1;
+  let U = ((a0 * 256 - mid) * dU) >> 8, L = ((a0 * 256 - mid) * dL) >> 8;
+  for (let i = a0, p = flat ? a0 * W + q : q * W + a0; i <= a1; i++, p += go, U += dU, L += dL) {
+    if (s.px[p] < HOLD) continue;
+    const u = U >> 14, a = Math.min((((256 - iabs(u)) * r) >> 8) + 128, 256);
+    if (a <= 0) continue;
+    const sl = at + (L >> 14);
+    let l = TONE[tone + (u >> 4)], kind = 0, grain = 128;
+    if (u > under) {
+      kind = small ? KIND * 2 : KIND;
+      l = 24 + ((l * 5) >> 3);
+      if (cup) {
+        const m = clip(sl >> 8, 0, ROWS - 2), ph = KISS[m] + (((KISS[m + 1] - KISS[m]) * (sl & 255)) >> 8);
+        kind = SUCKER[cup + (Math.max((Math.min(u, 256) - 64) * 21, 0) >> 8) * 16 + ((ph & 255) >> 4)];
       }
-    }
+    } else if (!small) (grain = LAND[row + (u >> 4)]), (l += (grain - 120) >> 4);
+    cover(s, K, p, a, l, kind, sl, grain);
   }
 }
 // The head and the mantle, through its nodes, whose width changes quickly. Every LED belongs to the piece between the two
@@ -677,29 +666,46 @@ function node(s, j, x, y, r, h, at) {
   s.S[j] = sin(h);
   s.A[j] = at;
 }
+// An arm, walked from the head to its tip a line of LEDs at a time, and straight on until it has turned by this much, a big one less and a small one more.
+const KINK = 1100;
 function arm(s, o, k, i, id) {
-  const A = o.arm[i], sc = s.sc, a = mouth(s, o, i), sw = s.sw;
+  const A = o.arm[i], K = skin(s, o, k, id, 8, i === o.src), sc = s.sc, a = mouth(s, o, i), sw = s.sw;
   const th = A.loose ? A.sth : A.th + ((i16(A.sth - A.th) * sw) >> 8), b = Math.max(A.loose ? A.sb : A.b + ((((A.sb - A.b) >> 4) * sw) >> 4), 4 * LED);
-  const most = Math.min((b * 3) >> 1, 8000), bow = clip(i16(a - th) >> 1, -most, most), wave = 1500 + ((sw * 1500) >> 8), over = b >> 4, least = tdiv(sc < 170 ? 90000 : 65536, sc), kink = sc < 170 ? KINK * 2 : KINK; // no tighter a bend than it is thick
-  const bent = tdiv(iabs(bow) * 2, b >> 8) + (wave >> 3);
-  let x = s.bx - s.cx, y = s.by - s.cy, hc = th - bow, nn = 0;
-  for (let at = 0; nn < NODES; nn++) {
-    const m = Math.min(at >> 8, ROWS - 2), r = THICK[m] + (((THICK[m + 1] - THICK[m]) * (at & 255)) >> 8);
-    // how fast it turns there, by the LED, and so how far to the next node
-    const rate = at < b ? 0 : (tdiv(A.q * 11, ((LEN - at) >> 8) + 3) * Math.min((at - b) >> 3, 256)) >> 8, step = clip(tdiv(kink * 256, bent + rate), least, least * 7), mid = at + (step >> 1);
-    let h = at < b ? th + bow - tdiv(bow * 2 * (mid >> 4), over) : hc + A.side * ((rate * step) >> 9);
-    if (at >= b) hc += A.side * ((rate * step) >> 8);
-    h += (((((sin((mid * 5 - A.w) & 65535) * wave) >> 14) * Math.min(mid, 20 * LED)) >> 8) * 13) >> 8;
-    node(s, nn, x, y, Math.max((r * sc) >> 8, 150), h, at);
-    s.D[nn] = (step * sc) >> 8;
-    // the end of it, or what is left of it cannot get to these rows
-    const rest = ((LEN - at) * sc) >> 8, wide = s.R[nn] + 2 * LED;
-    if (at >= LEN || y + wide + rest < s.ya * LED || y - wide - rest > s.yb * LED) break;
-    x += (s.C[nn] * s.D[nn]) >> 14;
-    y += (s.S[nn] * s.D[nn]) >> 14;
-    at = Math.min(at + step, LEN);
+  const most = Math.min((b * 3) >> 1, 8000), bow = clip(i16(a - th) >> 1, -most, most), bend = tdiv(bow * 512, b), wave = 1500 + ((sw * 1500) >> 8), tight = A.q * 11, kink = tdiv(KINK << 16, sc); // no tighter a bend than it is thick
+  let x = s.bx - s.cx, y = s.by - s.cy, hc = th - bow, flat = 0, q = 0, mid = 0, dir = 0, slope = 0, sec = 0, r = 0, dr = 0, C = 0, S = 0;
+  for (let at = 0; ; ) {
+    const m = Math.min(at >> 8, ROWS - 2), rest = ((LEN - at) * sc) >> 8, r0 = r;
+    const h = (at < b ? th + bow - ((bend * at) >> 8) : hc) + ((((((sin((at * 5 - A.w) & 65535) * wave) >> 14) * Math.min(at, 20 * LED)) >> 8) * 13) >> 8);
+    const c1 = cos(h), s1 = sin(h), want = iabs(c1) * (flat ? 9 : 8) > iabs(s1) * (flat ? 8 : 9) ? 1 : 0;
+    // the corner where it goes over from lines of one kind to lines of the other
+    if (dir && want !== flat) for (let j = (r * 3) >> 10; j > 0; j--) (q += dir), (mid += slope), rung(s, K, q, mid, r0, flat, sec, C, S, A.side, Math.min(at, LEN - 1));
+    r = Math.max(((THICK[m] + (((THICK[m + 1] - THICK[m]) * (at & 255)) >> 8)) * sc) >> 8, 150);
+    // the end of it, or what is left of it cannot get back to where it shows
+    if (at >= LEN || Math.max(x - W * LED, y - (s.yb + 1) * LED, -x, s.ya * LED - y) > r + 2 * LED + rest) break;
+    C = c1;
+    S = s1;
+    const c = want ? C : S, to = c < 0 ? -1 : 1, X = want ? x : y;
+    q = want !== flat || dir !== to ? (to > 0 ? (X + 255) >> 8 : X >> 8) : q + to;
+    dir = to;
+    flat = want;
+    sec = tdiv(1 << 26, iabs(c));
+    slope = ((want ? S : C) * sec) >> 18; // from one line to the next
+    const d = q * LED - X, step = ((sec >> 4) * K.inv) >> 8, turn = at < b ? iabs(bend) : (((tight * REST[m]) >> 14) * Math.min((at - b) >> 3, 256)) >> 8; // the further out the tighter
+    const n = clip(tdiv(kink, (turn + (wave >> 3)) * step), 1, 6), far = ((iabs(d) * step) >> 8) + (n - 1) * step;
+    mid = (want ? y : x) + ((d * dir * slope) >> 8);
+    dr = r > 150 ? (((THICK[m + 1] - THICK[m]) * sc) >> 8) * step >> 8 : 0;
+    for (let j = 0, z = at + ((iabs(d) * step) >> 8); ; z += step) {
+      rung(s, K, q, mid, r, flat, sec, C, S, A.side, Math.min(z, LEN - 1));
+      if (++j === n) break;
+      q += dir;
+      mid += slope;
+      r = Math.max(r + dr, 150);
+    }
+    if (want) (x = q * LED), (y = mid);
+    else (y = q * LED), (x = mid);
+    if (at >= b) hc += A.side * ((turn * far) >> 8);
+    at = Math.min(at + far, LEN);
   }
-  limb(s, skin(s, o, k, id, 8, i === o.src), Math.min(nn + 1, NODES), A.side);
 }
 const near = (d2, inv, R) => (ROOT[Math.min(Math.imul(d2, inv) >> 16, 1023)] * R) >> 8; // the root of it, 256ths of an LED
 function eye(s, o, K, x, y) { // the pupil stays level whichever way the head leans
@@ -752,7 +758,7 @@ function octopus(s, o, k) {
   [7, 0, 6, 1, 5, 2, 4, 3].forEach((i, j) => arm(s, o, k, i, j + 2));
   web(s, skin(s, o, k, 10, 8, false), x0 - ((c * 6 * sc) >> 14), y0 - ((n * 6 * sc) >> 14), ((3300 - o.shut * 5) * sc) >> 8);
 }
-// a starfish and its shadow, lying on the bed
+// a starfish and its shadow, lying on the bed, from row ya to row yb
 function starfish(s, S) {
   const R = (((1700 * Math.max(s.sc, 170)) >> 8) * ease(S.big)) >> 8, x = S.x - s.cx, y = S.y - s.cy;
   if (R < 200) return;
@@ -785,6 +791,7 @@ function line(s, T, y, D) {
     c = d;
   }
 }
+// the bed, from row ya to row yb
 function ground(s) {
   const gx = s.cx >> 8, gy = s.cy >> 8, rim = (s.edge - s.cy) >> 8, U = s.X, V = s.Y, D = s.row, E = s.row1;
   // the sun through the waves: big soft patches that drift, worked out every 8 LEDs
@@ -813,19 +820,21 @@ function paint(s, ya, yb) {
   s.px.set(s.bed.subarray(a, b), a);
   s.id.fill(0, a, b);
   for (let k = 0; k < s.n; k++) octopus(s, s.oct[k], k);
-  // Their shadows, on what is left of the bed: further off the further up they are.
+  // Their shadows, where the bed is what shows: further off the further up they are.
   const ox = 1 + ((s.sw * 5) >> 8), oy = 2 + ((s.sw * 9) >> 8), who = (x, y) => (x < 0 || y < 0 ? 0 : s.id[y * W + x]);
-  for (let y = ya, p = a; y <= yb; y++) for (let x = 0; x < W; x++, p++) {
-    const v = s.px[p], dark = (who(x - ox, y - oy) ? 70 : 0) + (who(x - ox - 1, y - oy - 1) ? 60 : 0);
-    if (v >= HOLD && dark) s.px[p] = v - dim(s.bed[p], ((v >>> 24) * dark) >> 7);
+  for (let y = ya, p = a; y <= yb; y++) for (let x = 0; x < W; x++, p++) if (!s.id[p]) {
+    const v = s.px[p];
+    s.px[p] = v - dim(s.bed[p], ((v >>> 24) * ((who(x - ox, y - oy) ? 70 : 0) + (who(x - ox - 1, y - oy - 1) ? 60 : 0))) >> 7);
   }
 }
-// A picture takes two frames, its upper half in the one and its lower half in the other, and shows when both are there.
+// One that swims is all new in every frame. Otherwise little of it moves far, or there are many of them: then a picture
+// takes two frames, its upper half in the one and its lower half in the other, and shows when both are there.
 export function draw(display, params) {
-  const s = params.st;
-  if (!s.drawn) paint(s, 0, H / 2 - 1), (s.half = 1), (s.drawn = true);
+  const s = params.st, whole = !s.drawn || (s.n === 1 && s.sw > 0);
   if (s.half) paint(s, H / 2, H - 1);
+  else if (whole) paint(s, 0, H - 1);
   for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p++) display.setPixel(x, y, (s.px[p] >> 16) & 255, (s.px[p] >> 8) & 255, s.px[p] & 255);
-  if (!s.half) paint(s, 0, H / 2 - 1);
-  s.half ^= 1;
+  if (s.half || whole) s.half = 0;
+  else paint(s, 0, H / 2 - 1), (s.half = 1);
+  s.drawn = true;
 }
