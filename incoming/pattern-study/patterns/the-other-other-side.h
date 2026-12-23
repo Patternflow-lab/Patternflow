@@ -10,7 +10,10 @@
 // draw(). Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integer.
+// Cost. The paper is kept from frame to frame in a layer of its own, with how much still shows through it in the top
+// byte, and only the rows a hexagon has moved on are drawn again, from the first LED of it to the last. What is behind
+// the wall changes all the time and is put under it at the very end. Every pixel is integer; three float divisions an
+// edge say where on a row to start and stop, and err to the side of looking.
 
 #pragma once
 #include <Arduino.h>
@@ -114,7 +117,7 @@ static int32_t rnd(int32_t n) {
 }
 
 void setup() {
-  if (!TEX) TEX = (uint8_t*)PFMem::alloc(SHEETS * 4096);
+  if (!TEX) TEX = (uint8_t*)PFMem::alloc(SHEETS * 4096 + 65);
   if (!lut) lut = (uint32_t*)PFMem::alloc(36 * 256 * sizeof(uint32_t));
   if (!sums) sums = (int32_t*)PFMem::alloc(513 * 3 * sizeof(int32_t));
   if (!pix) pix = (uint32_t*)PFMem::alloc(W * H * sizeof(uint32_t));
@@ -129,11 +132,11 @@ void setup() {
     const int32_t c = SIN[256 + i], s = SIN[i], a = c >> 1, n = (a * a + s * s) >> 14, r = isqrt((uint32_t)imax((n << 14) - 67108864, 0));
     FOLD[i][0] = c, FOLD[i][1] = s, FOLD[i][2] = (a * 8192 + s * r) / n, FOLD[i][3] = (s * 8192 - a * r) / n;
   }
-  // each sheet on 64 x 64, the triangle 32 to a side; 128 is bare paper
+  // each sheet on 64 x 64, the triangle 32 to a side and 16 in from the edges; 128 is bare paper
   for (int32_t k = 0; k < SHEETS; k++) {
     for (int32_t j = 0; j < 64; j++) {
       for (int32_t i = 0; i < 64; i++) {
-        int32_t u = imax(i < 48 ? i : i - 64, 0), v = imax(j < 48 ? j : j - 64, 0);
+        int32_t u = imax(i - 16, 0), v = imax(j - 16, 0);
         const int32_t over = u + v - 32;  // off the sheet it is as it is at the edge
         if (over > 0) u = clip(u - (over >> 1), 0, 32), v = 32 - u;
         const int32_t x = u * 32 + v * 16, y = v * 887 / 32;
@@ -338,7 +341,7 @@ void update(float dt, const InputFrame& input) {
 // ---- drawing ---------------------------------------------------------------------
 constexpr int32_t LEAN = 5734, SLANT = 2200;                 // how far up and to the left on the panel a thing goes that stands one out from the wall, Q14
 constexpr int32_t LX = -7400, LY = -8600, LZ = 11700;        // where the lamp is, Q14
-static const int32_t TU[3] = {0, 8192, 0}, TV[3] = {0, 0, 8192};  // the corners of a sheet, 256ths of a 32nd
+static const int32_t TU[3] = {4096, 12288, 4096}, TV[3] = {4096, 4096, 12288};  // the corners of a sheet, 256ths of a 32nd
 static int32_t X[7], Y[7], PX[7], PY[7], PZ[7];
 
 struct Edge {
@@ -351,6 +354,13 @@ static inline Edge edge(int32_t xa, int32_t ya, int32_t xb, int32_t yb, int32_t 
   o.e = (((sx - xa) * (o.dx >> 4) + (sy - ya) * (o.dy >> 4)) >> 4) + more;
   return o;
 }
+// what is painted there, Q8, from the four nearest
+static inline int32_t paint(const uint8_t* tex, uint32_t u, uint32_t v) {
+  const uint8_t* t = tex + (((v >> 10) & 0xfc0) | ((u >> 16) & 63));
+  const uint32_t fu = (u >> 8) & 255, fv = (v >> 8) & 255;
+  const uint32_t f = (t[0] | ((uint32_t)t[64] << 16)) * (256 - fu) + (t[1] | ((uint32_t)t[65] << 16)) * fu;  // two at a time
+  return (int32_t)((((f & 0xffff) >> 4) * (256 - fv) + (f >> 20) * fv) >> 4);
+}
 static void triangle(int32_t b, int32_t c, int32_t ta, int32_t tb, int32_t tc, const uint8_t* tex, const uint32_t* L, int32_t shade, int32_t gain, int32_t soft) {
   const int32_t x0 = X[0], y0 = Y[0], x1 = X[b], y1 = Y[b], x2 = X[c], y2 = Y[c];
   const int32_t D = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0), sg = D < 0 ? -1 : 1;
@@ -361,7 +371,7 @@ static void triangle(int32_t b, int32_t c, int32_t ta, int32_t tb, int32_t tc, c
   const int32_t sx = lft * 256 + 128, sy = top * 256 + 128;
   Edge E0 = edge(x0, y0, x1, y1, sx, sy, sg, (soft & 1) * 65536), E1 = edge(x1, y1, x2, y2, sx, sy, sg, 0), E2 = edge(x2, y2, x0, y0, sx, sy, sg, (soft >> 1) * 65536);
   int32_t ux = 0, uy = 0, vx = 0, vy = 0;
-  uint32_t u0 = 2730 * 256, v0 = 2730 * 256;
+  uint32_t u0 = 6826 * 256, v0 = 6826 * 256;
   if (iabs(D) > 40000) {
     const int32_t du1 = TU[tb] - TU[ta], du2 = TU[tc] - TU[ta], dv1 = TV[tb] - TV[ta], dv2 = TV[tc] - TV[ta];
     ux = (int32_t)((int64_t)(du1 * (y2 - y0) - du2 * (y1 - y0)) * 65536 / D), uy = (int32_t)((int64_t)(du2 * (x1 - x0) - du1 * (x2 - x0)) * 65536 / D);
@@ -369,27 +379,45 @@ static void triangle(int32_t b, int32_t c, int32_t ta, int32_t tb, int32_t tc, c
     u0 = (uint32_t)(TU[ta] * 256 + ((int32_t)(uint32_t)((int64_t)(sx - x0) * (ux >> 4) + (int64_t)(sy - y0) * (uy >> 4)) >> 4));
     v0 = (uint32_t)(TV[ta] * 256 + ((int32_t)(uint32_t)((int64_t)(sx - x0) * (vx >> 4) + (int64_t)(sy - y0) * (vy >> 4)) >> 4));
   }
-  for (int32_t y = top; y <= bot; y++) {
-    const int32_t skip = imax(from[y] - lft, 0), end = imin(rgt, upto[y]);
-    int32_t e0 = E0.e + skip * E0.dx, e1 = E1.e + skip * E1.dx, e2 = E2.e + skip * E2.dx, x = lft + skip;
-    uint32_t u = u0 + (uint32_t)skip * (uint32_t)ux, v = v0 + (uint32_t)skip * (uint32_t)vx, *p = pix + y * W + x;
-    for (; x <= end && imin(imin(e0, e2), e1) <= -32768; x++, p++) e0 += E0.dx, e1 += E1.dx, e2 += E2.dx, u += (uint32_t)ux, v += (uint32_t)vx;
-    for (; x <= end; x++, p++) {
-      const int32_t m = imin(imin(e0, e2), e1);
-      if (m <= -32768) break;
-      const uint32_t uu = (uint32_t)((int32_t)u >> 8), vv = (uint32_t)((int32_t)v >> 8), i = ((vv >> 2) & 0xfc0) | ((uu >> 8) & 63);
-      const int32_t fu = (int32_t)(uu & 255), fv = (int32_t)(vv & 255);
-      const uint32_t j = (i & 0xfc0) | ((i + 1) & 63), i2 = (i + 64) & 4095, j2 = (j + 64) & 4095;
-      const int32_t f0 = tex[i] * (256 - fu) + tex[j] * fu, f1 = tex[i2] * (256 - fu) + tex[j2] * fu;
-      const int32_t f = ((f0 >> 4) * (256 - fv) + (f1 >> 4) * fv) >> 4;  // Q8
-      int32_t k = shade;
-      if (e1 < 65536) k = (k * (180 + (imax(e1, 0) >> 10))) >> 8;
-      const uint32_t q = dim(L[((((f - 32768) * gain) >> 16) + 128) & 255], (uint32_t)k);
-      const int32_t cov = (m + 32768) >> 8;
-      *p = cov >= 256 ? q : over(*p, q, (uint32_t)cov);
-      e0 += E0.dx, e1 += E1.dx, e2 += E2.dx, u += (uint32_t)ux, v += (uint32_t)vx;
+  // Where each edge crosses the row, Q16, how much further the paper is all paper with no edge to see to, and how far the
+  // crossing moves to the next row. It need only be near, and errs to the safe side by 256: the LEDs at the ends are looked at.
+  const Edge* const E[3] = {&E0, &E1, &E2};
+  int32_t at[3], solid[3], move[3], way[3];
+  for (int32_t k = 0; k < 3; k++) {
+    const int32_t d = E[k]->dx, hard = k == 1 ? 65536 : 32768;
+    way[k] = d > 1024 ? 1 : d < -1024 ? -1 : 0;
+    if (!way[k]) continue;
+    const float per1 = 65536.0f / (float)d;
+    at[k] = (int32_t)((float)(-32768 - E[k]->e) * per1), move[k] = (int32_t)((float)-E[k]->dy * per1), solid[k] = (int32_t)((float)(hard + 32768) * per1);
+    if (way[k] > 0) at[k] -= 256, solid[k] += 512;
+    else at[k] += 256, solid[k] -= 512;
+  }
+  const int32_t wide1 = rgt - lft;
+  for (int32_t y = top; y <= bot; y++, E0.e += E0.dy, E1.e += E1.dy, E2.e += E2.dy, u0 += (uint32_t)uy, v0 += (uint32_t)vy) {
+    int32_t in = imax(from[y] - lft, 0), out = imin(wide1, upto[y] - lft), a = in, z = out;
+    for (int32_t k = 0; k < 3; k++) {
+      if (way[k] > 0) in = imax(in, (at[k] >> 16) + 1), a = imax(a, ((at[k] + solid[k]) >> 16) + 1), at[k] += move[k];
+      else if (way[k]) out = imin(out, at[k] >> 16), z = imin(z, (at[k] + solid[k]) >> 16), at[k] += move[k];
+      else if (imin(E[k]->e, E[k]->e + wide1 * E[k]->dx) < (k == 1 ? 65536 : 32768)) z = -1;
     }
-    E0.e += E0.dy, E1.e += E1.dy, E2.e += E2.dy, u0 += (uint32_t)uy, v0 += (uint32_t)vy;
+    if (in > out) continue;
+    if (a > z) a = out + 1;
+    uint32_t u = u0 + (uint32_t)in * (uint32_t)ux, v = v0 + (uint32_t)in * (uint32_t)vx, *p = pix + y * W + lft + in;
+    for (int32_t x = in;; a = W) {
+      int32_t e0 = E0.e + x * E0.dx, e1 = E1.e + x * E1.dx, e2 = E2.e + x * E2.dx;
+      for (const int32_t to = imin(a - 1, out); x <= to; x++, p++) {
+        const int32_t cov = (imin(imin(e0, e2), e1) + 32768) >> 8;
+        if (cov > 0) {
+          const int32_t k = e1 < 65536 ? (shade * (180 + (imax(e1, 0) >> 10))) >> 8 : shade;
+          const uint32_t q = dim(L[((((paint(tex, u, v) - 32768) * gain) >> 16) + 128) & 255], (uint32_t)k);
+          *p = cov >= 256 ? q : over(*p, q, (uint32_t)cov);
+        }
+        e0 += E0.dx, e1 += E1.dx, e2 += E2.dx, u += (uint32_t)ux, v += (uint32_t)vx;
+      }
+      if (x > out) break;
+      for (; x <= z; x++, u += (uint32_t)ux, v += (uint32_t)vx) *p++ = dim(L[((((paint(tex, u, v) - 32768) * gain) >> 16) + 128) & 255], (uint32_t)shade);
+      if (x > out) break;
+    }
   }
 }
 
@@ -421,7 +449,7 @@ static void look() {
   for (int32_t y = 0; y < H; y++) from[y] = all ? 0 : W, upto[y] = all ? W - 1 : -1;
   for (int32_t i = 0; i < many; i++) {
     Hex& h = A[i];
-    const int32_t n = (h.s + 32768) >> 16, d = h.s - n * ONE, bent = imin(iabs(d) >> 7, 256), as = (n << 10) | (d < 0 ? 512 : 0) | bent;
+    const int32_t n = (h.s + 32768) >> 16, d = h.s - n * ONE, bent = (iabs(d) >> 8) << 1, as = (n << 10) | (d < 0 ? 512 : 0) | bent;
     if (as == h.as && !all) continue;
     h.as = as;
     again(h.l, h.t, h.r, h.b);

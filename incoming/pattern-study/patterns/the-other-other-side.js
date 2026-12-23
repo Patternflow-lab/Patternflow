@@ -56,12 +56,12 @@ const PAINTS = [
   [1024, 0, 256, 443, 170, -1, 512, 887, 512, 887, 420, 1, 0, 0, 0, 0, 240, 1],
 ];
 const SHEETS = PAINTS.length;
-const TEX = new Uint8Array(SHEETS * 4096); // each on 64 x 64, the triangle 32 to a side; 128 is bare paper
+const TEX = new Uint8Array(SHEETS * 4096 + 65); // each on 64 x 64, the triangle 32 to a side and 16 in from the edges; 128 is bare paper
 for (let k = 0; k < SHEETS; k++) {
   const S = PAINTS[k];
   for (let j = 0; j < 64; j++) {
     for (let i = 0; i < 64; i++) {
-      let u = Math.max(i < 48 ? i : i - 64, 0), v = Math.max(j < 48 ? j : j - 64, 0);
+      let u = Math.max(i - 16, 0), v = Math.max(j - 16, 0);
       const over = u + v - 32; // off the sheet it is as it is at the edge
       if (over > 0) u = clip(u - (over >> 1), 0, 32), v = 32 - u;
       const x = u * 32 + v * 16, y = tdiv(v * 887, 32);
@@ -300,7 +300,7 @@ const LEAN = 5734, SLANT = 2200; // how far up and to the left on the panel a th
 const LX = -7400, LY = -8600, LZ = 11700; // where the lamp is, Q14
 const X = new Int32Array(7), Y = new Int32Array(7), PX = new Int32Array(7), PY = new Int32Array(7), PZ = new Int32Array(7);
 const ORDER = new Int32Array(6), KEY = new Int32Array(6), FACING = new Int32Array(6), RANK = new Int32Array(6);
-const TU = [0, 8192, 0], TV = [0, 0, 8192]; // the corners of a sheet, 256ths of a 32nd
+const TU = [4096, 12288, 4096], TV = [4096, 4096, 12288]; // the corners of a sheet, 256ths of a 32nd
 
 function triangle(s, a, b, c, ta, tb, tc, tex, lut, shade, gain, soft) {
   const { pix } = s, x0 = X[a], y0 = Y[a], x1 = X[b], y1 = Y[b], x2 = X[c], y2 = Y[c];
@@ -326,7 +326,7 @@ function triangle(s, a, b, c, ta, tb, tc, tex, lut, shade, gain, soft) {
     vx = g(dv1 * (y2 - y0) - dv2 * (y1 - y0)), vy = g(dv2 * (x1 - x0) - dv1 * (x2 - x0));
     u0 = TU[ta] * 256 + (((sx - x0) * (ux >> 4) + (sy - y0) * (uy >> 4)) >> 4);
     v0 = TV[ta] * 256 + (((sx - x0) * (vx >> 4) + (sy - y0) * (vy >> 4)) >> 4);
-  } else u0 = v0 = 2730 * 256;
+  } else u0 = v0 = 6826 * 256;
   for (let y = top; y <= bot; y++) {
     let e0 = E0[2], e1 = E1[2], e2 = E2[2], u = u0, v = v0, on = false;
     for (let x = lft, p = y * W + lft; x <= rgt; x++, p++, e0 += E0[0], e1 += E1[0], e2 += E2[0], u += ux, v += vx) {
@@ -337,9 +337,9 @@ function triangle(s, a, b, c, ta, tb, tc, tex, lut, shade, gain, soft) {
         continue;
       }
       on = true;
-      const uu = u >> 8, vv = v >> 8, i = ((vv >> 2) & 0xfc0) | ((uu >> 8) & 63), fu = uu & 255, fv = vv & 255;
-      const j = (i & 0xfc0) | ((i + 1) & 63), i2 = (i + 64) & 4095, j2 = (j + 64) & 4095;
-      const f0 = tex[i] * (256 - fu) + tex[j] * fu, f1 = tex[i2] * (256 - fu) + tex[j2] * fu;
+      // what is painted there, from the four nearest
+      const i = tex + (((v >> 10) & 0xfc0) | ((u >> 16) & 63)), fu = (u >> 8) & 255, fv = (v >> 8) & 255;
+      const f0 = TEX[i] * (256 - fu) + TEX[i + 1] * fu, f1 = TEX[i + 64] * (256 - fu) + TEX[i + 65] * fu;
       const f = ((f0 >> 4) * (256 - fv) + (f1 >> 4) * fv) >> 4; // Q8
       let c0 = lut[((((f - 32768) * gain) >> 16) + 128) & 255];
       let k = shade;
@@ -354,7 +354,7 @@ function triangle(s, a, b, c, ta, tb, tc, tex, lut, shade, gain, soft) {
 const E0 = new Int32Array(3), E1 = new Int32Array(3), E2 = new Int32Array(3);
 
 function hexagon(s, h) {
-  const n = (h.s + 32768) >> 16, d = h.s - n * ONE, cup = d < 0, F = Math.min(iabs(d) >> 7, 256) * 4;
+  const n = (h.s + 32768) >> 16, d = h.s - n * ONE, cup = d < 0, F = (iabs(d) >> 8) * 8;
   const q = n % 3, turn = tdiv(n, 3) % 3, odd = (n + h.odd + (cup ? 1 : 0)) & 1;
   let R = RSIZE[s.n], x = h.x, y = h.y, th = 768;
   if (s.k4 < 0) th += (-s.k4 * 94) >> 8, R -= (R * -s.k4 * 34) >> 16;
@@ -380,7 +380,7 @@ function hexagon(s, h) {
     ORDER[j] = k;
   }
   for (let j = 0; j < 6; j++) RANK[ORDER[j]] = j;
-  const tex = TEX.subarray(h.paint[q] * 4096, h.paint[q] * 4096 + 4096);
+  const tex = h.paint[q] * 4096;
   const gain = fine(s);
   for (let j = 0; j < 6; j++) {
     const k = ORDER[j], b = k + 1, c = ((k + 1) % 6) + 1, before = (k + 5) % 6, after = (k + 1) % 6;
