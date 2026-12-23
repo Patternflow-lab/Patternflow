@@ -64,7 +64,7 @@ const RATE = [2210000, 1610000, 2800000, 1950000, 1270000, 2460000, 1780000, 144
 const HX = [[0, -6, -6], [0, -6, 6], [7, 7, 6], [-6, -6, -6]], HY = [[-13, -18, -25], [13, 18, 25], [0, 0, -9], [9, 9, 9]];
 
 function newState() {
-  return { rs: 1, acc: 0, a: new Int16Array(N), b: new Int16Array(N), c: new Int16Array(N), d: new Int16Array(N), ph: new Uint32Array(10), px: new Int32Array(NP), py: new Int32Array(NP), tx: new Int32Array(NP), ty: new Int32Array(NP), turn: 0, pace: 0, lean: 0, k1: 0, k3: 0, k4: 999, wind: 0, owe: 0, go: 0, grip: 0, tap: 0, sway: 0, way: new Int32Array(NP), LUT: new Uint32Array(1025), EX: new Int32Array(X), P: [0, 0].map(() => new Int32Array(33)), S: [0, 0].map(() => new Int32Array(33)) };
+  return { rs: 1, acc: 0, a: new Int16Array(N), b: new Int16Array(N), c: new Int16Array(N), d: new Int16Array(N), ph: new Uint32Array(10), px: new Int32Array(NP), py: new Int32Array(NP), tx: new Int32Array(NP), ty: new Int32Array(NP), turn: 0, pace: 0, lean: 0, k1: 0, k3: 0, k4: 999, cool: 0, wind: 0, owe: 0, go: 0, grip: 0, tap: 0, sway: 0, way: new Int32Array(NP), LUT: new Uint32Array(1025), EX: new Int32Array(X), P: [0, 0].map(() => new Int32Array(33)), S: [0, 0].map(() => new Int32Array(33)) };
 }
 // where the points want to be, 256ths of a cell: each wanders about its home, and K1 brings them in from the sides one after another
 function wish(s) {
@@ -187,6 +187,7 @@ function turned(s, k1, k2, k3, k4) {
   if (k4 === s.k4) return;
   s.k4 = k4;
   const reach = 680 + k4 * (k4 < 0 ? 2 : 3); // how much of a fold is lit, in 1024ths
+  s.cool = reach >> 3; // as far as an edge cools where the light is flat
   for (let i = 0; i <= 1024; i++) {
     const u = i >= reach ? 0 : Math.floor(((reach - i) * 1536) / reach), l = Math.floor((u * u) / 1536); // 0 to 1536
     const k = Math.min(5, l >> 8), f = l - (k << 8), A = RAMP[k], B = RAMP[k + 1];
@@ -201,9 +202,8 @@ export function update(dt, input, params) {
   if (first) params.st = newState();
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06], kn = (v, a, b) => clip(Math.floor(v * 256), a, b);
   if (first) {
-    // it has been running for a while with the knobs where they open
+    // it has been running for eight seconds with the knobs where they open
     turned(s, 0, 512, 0, 15);
-    s.owe = 0;
     s.rs = rnd32() || 1;
     for (let i = 0; i < 10; i++) s.ph[i] = rnd(s, 65536) * 65536;
     s.turn = rnd(s, 65536) * 256;
@@ -232,22 +232,23 @@ export function draw(display, params) {
       const o = p0[i], d1 = wrap(p0[i + 1] - o), d2 = wrap(p1[i] - o), d3 = d2 + wrap(p1[i + 1] - p1[i]);
       const gx = d1 + d3 - d2, gy = d2 + d3 - d1, ax = gx < 0 ? -gx : gx, ay = gy < 0 ? -gy : gy;
       const g = clip((ax > ay ? ax + ((3 * ay) >> 3) : ay + ((3 * ax) >> 3)) >> 6, 1, 2047); // the angle one LED takes in, by 16ths
+      const cool = (Math.max(0, 32 - g) * s.cool) >> 5; // light drawn out wide is cooler at its edge than light in a tight turn
       const dim = (s0[i] + s0[i + 1] + s1[i] + s1[i + 1]) >> 2;
-      led(display, LUT, 2 * i, y, o + ((3 * d1 + 3 * d2 + d3) >> 4), g, dim);
-      led(display, LUT, 2 * i + 1, y, o + ((9 * d1 + d2 + 3 * d3) >> 4), g, dim);
-      led(display, LUT, 2 * i, y + 1, o + ((d1 + 9 * d2 + 3 * d3) >> 4), g, dim);
-      led(display, LUT, 2 * i + 1, y + 1, o + ((3 * d1 + 3 * d2 + 9 * d3) >> 4), g, dim);
+      led(display, LUT, 2 * i, y, o + ((3 * d1 + 3 * d2 + d3) >> 4), g, cool, dim);
+      led(display, LUT, 2 * i + 1, y, o + ((9 * d1 + d2 + 3 * d3) >> 4), g, cool, dim);
+      led(display, LUT, 2 * i, y + 1, o + ((d1 + 9 * d2 + 3 * d3) >> 4), g, cool, dim);
+      led(display, LUT, 2 * i + 1, y + 1, o + ((3 * d1 + 3 * d2 + 9 * d3) >> 4), g, cool, dim);
     }
   }
 }
-function led(display, LUT, x, y, t, g, dim) {
+function led(display, LUT, x, y, t, g, cool, dim) {
   const f = t & 65535, up = 65536 - f; // past the edge, and short of it
   let c;
   if (f < 8 * g || up < 8 * g) {
     // the edge passes through this LED: it takes so much of the light and so much of the dark
-    const cov = f < up ? 128 + ((f * PER[g]) >> 16) : 128 - ((up * PER[g]) >> 16), A = LUT[0];
+    const cov = f < up ? 128 + ((f * PER[g]) >> 16) : 128 - ((up * PER[g]) >> 16), A = LUT[cool];
     c = (((A & 0xff00ff) * cov) >>> 8) & 0xff00ff | (((A & 0xff00) * cov) >>> 8) & 0xff00;
-  } else c = LUT[f >> 6];
+  } else { const i = f >> 6; c = LUT[i < 256 ? i + ((cool * (256 - i)) >> 8) : i]; }
   if (!c) return;
   if (dim < 256) c = (((c & 0xff00ff) * dim) >>> 8) & 0xff00ff | (((c & 0xff00) * dim) >>> 8) & 0xff00;
   display.setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);

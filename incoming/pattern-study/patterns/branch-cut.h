@@ -61,7 +61,7 @@ static int32_t* PER = nullptr;   // one over how much angle an LED takes in, by 
 static int32_t EX[X], P[2][33], S[2][33];
 static int32_t px[NP], py[NP], tx[NP], ty[NP], way[NP];
 static uint32_t rs, ph[10];
-static int32_t acc, turn, pace, lean, k1, k3, k4, wind, owe, sway, grip, tap, go;
+static int32_t acc, turn, pace, lean, k1, k3, k4, wind, owe, sway, grip, tap, go, flat;
 
 static inline int32_t clip(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
 static inline int32_t imin(int32_t p, int32_t q) { return p < q ? p : q; }
@@ -256,6 +256,7 @@ static void turned(int32_t n1, int32_t n2, int32_t n3, int32_t n4) {
   if (n4 == k4) return;
   k4 = n4;
   const int32_t reach = 680 + k4 * (k4 < 0 ? 2 : 3);  // how much of a fold is lit, in 1024ths
+  flat = reach >> 3;  // as far as an edge cools where the light is flat
   for (int32_t i = 0; i <= 1024; i++) {
     const int32_t u = i >= reach ? 0 : ((reach - i) * 1536) / reach, l = (u * u) / 1536;  // 0 to 1536
     const int32_t k = imin(5, l >> 8), f = l - (k << 8);
@@ -282,8 +283,8 @@ void setup() {
   acc = pace = lean = tap = go = 0;
   for (int32_t n = 0; n < NP; n++) way[n] = 0;
   k4 = 999;
+  owe = wind = 0;
   turned(0, 512, 0, 15);  // where the Lab opens the knobs
-  owe = 0;
   rs = esp_random();
   if (!rs) rs = 1;
   for (int32_t i = 0; i < 10; i++) ph[i] = (uint32_t)rnd(65536) << 16;
@@ -314,13 +315,13 @@ void update(float dt, const InputFrame& input) {
 }
 
 static inline uint32_t faded(uint32_t col, int32_t by) { return (((col & 0xff00ff) * (uint32_t)by) >> 8 & 0xff00ff) | (((col & 0xff00) * (uint32_t)by) >> 8 & 0xff00); }
-static inline void led(int32_t x, int32_t y, int32_t t, int32_t g, int32_t dim) {
-  const int32_t f = t & 65535, up = 65536 - f;  // past the edge, and short of it
+static inline void led(int32_t x, int32_t y, int32_t t, int32_t g, int32_t cool, int32_t dim) {
+  const int32_t f = t & 65535, up = 65536 - f, i = f >> 6;  // past the edge, and short of it
   uint32_t col;
   if (f < 8 * g || up < 8 * g)  // the edge passes through this LED: it takes so much of the light and so much of the dark
-    col = faded(LUT[0], f < up ? 128 + ((f * PER[g]) >> 16) : 128 - ((up * PER[g]) >> 16));
+    col = faded(LUT[cool], f < up ? 128 + ((f * PER[g]) >> 16) : 128 - ((up * PER[g]) >> 16));
   else
-    col = LUT[f >> 6];
+    col = LUT[i < 256 ? i + ((cool * (256 - i)) >> 8) : i];
   if (!col) return;
   if (dim < 256) col = faded(col, dim);
   PFCanvas::setPixel(x, y, col >> 16, (col >> 8) & 255, col & 255);
@@ -346,11 +347,12 @@ void draw() {
       const int32_t o = p0[i], d1 = wrap(p0[i + 1] - o), d2 = wrap(p1[i] - o), d3 = d2 + wrap(p1[i + 1] - p1[i]);
       const int32_t ax = mag(d1 + d3 - d2), ay = mag(d2 + d3 - d1);
       const int32_t g = clip((ax > ay ? ax + ((3 * ay) >> 3) : ay + ((3 * ax) >> 3)) >> 6, 1, 2047);  // the angle one LED takes in, by 16ths
+      const int32_t cool = (imax(0, 32 - g) * flat) >> 5;  // light drawn out wide is cooler at its edge than light in a tight turn
       const int32_t dim = (s0[i] + s0[i + 1] + s1[i] + s1[i + 1]) >> 2;
-      led(2 * i, y, o + ((3 * d1 + 3 * d2 + d3) >> 4), g, dim);
-      led(2 * i + 1, y, o + ((9 * d1 + d2 + 3 * d3) >> 4), g, dim);
-      led(2 * i, y + 1, o + ((d1 + 9 * d2 + 3 * d3) >> 4), g, dim);
-      led(2 * i + 1, y + 1, o + ((3 * d1 + 3 * d2 + 9 * d3) >> 4), g, dim);
+      led(2 * i, y, o + ((3 * d1 + 3 * d2 + d3) >> 4), g, cool, dim);
+      led(2 * i + 1, y, o + ((9 * d1 + d2 + 3 * d3) >> 4), g, cool, dim);
+      led(2 * i, y + 1, o + ((d1 + 9 * d2 + 3 * d3) >> 4), g, cool, dim);
+      led(2 * i + 1, y + 1, o + ((3 * d1 + 3 * d2 + 9 * d3) >> 4), g, cool, dim);
     }
   }
   PFCanvas::present();
