@@ -302,17 +302,13 @@ static void facing(int32_t l, int32_t first, int32_t step) {
 }
 // the four lamps on a face that leans the way p says, m what the comb keeps off it; a steep one lies in its neighbour's shade
 static uint32_t lit(int32_t p, uint32_t m) {
-  uint32_t a = lut[p];
+  const uint32_t a = lut[p];
   const int32_t w = (INV[p] >> 4) - 16;
-  int32_t r = 1500, g = 1500, b = 2500;
-  for (const Lamp& L : lamp) {
-    const int32_t e = (int32_t)(a & 255u) * (4 - (int32_t)(m & 3u));
-    r += L.r * e;
-    g += L.g * e;
-    b += L.b * e;
-    a >>= 8;
-    m >>= 2;
-  }
+  const int32_t e0 = (int32_t)((a & 255u) * (4u - (m & 3u))), e1 = (int32_t)(((a >> 8) & 255u) * (4u - ((m >> 2) & 3u)));
+  const int32_t e2 = (int32_t)(((a >> 16) & 255u) * (4u - ((m >> 4) & 3u))), e3 = (int32_t)((a >> 24) * (4u - (m >> 6)));
+  int32_t r = 1500 + lamp[0].r * e0 + lamp[1].r * e1 + lamp[2].r * e2 + lamp[3].r * e3;
+  int32_t g = 1500 + lamp[0].g * e0 + lamp[1].g * e1 + lamp[2].g * e2 + lamp[3].g * e3;
+  int32_t b = 2500 + lamp[0].b * e0 + lamp[1].b * e1 + lamp[2].b * e2 + lamp[3].b * e3;
   r = (r * w) >> 18;
   g = (g * w) >> 18;
   b = (b * w) >> 18;
@@ -440,6 +436,21 @@ static inline uint32_t see(int32_t x, int32_t y) {
   return dim(M[p] ? lit(q1, M[p]) : tint[q1], DEEP[(Z[p] >> 5) + 512]);
 }
 
+// a row of cream, and whether the comb may keep a lamp off some of it
+template <bool shaded>
+static inline void row(int32_t y) {
+  const int16_t *p = Z + y * W, *up = y ? p - W : p, *dn = y < H - 1 ? p + W : p, *ox = OX[y & 3];
+  const uint8_t* m = M + y * W;
+  int32_t a = p[0], z = a, dy = (32 - y) * NEAR;
+  for (int32_t x = 0; x < W; x++, dy += NEAR) {
+    const int32_t b = x < W - 1 ? p[x + 1] : z, o = ox[x], at1 = place(b - a + o, dn[x] - up[x] + o + dy);
+    const uint32_t c = shaded && m[x] ? lit(at1, m[x]) : tint[at1], k = DEEP[(z >> 5) + 512], rb = (c & 0xff00ffu) * k;
+    PFCanvas::setPixel(x, y, (uint8_t)(rb >> 24), (uint8_t)(((c >> 8) & 255u) * k >> 8), (uint8_t)(rb >> 8));
+    a = z;
+    z = b;
+  }
+}
+
 void draw() {
   if (!lut) return;
   PFCanvas::setFrame(FRAME_W, FRAME_H);
@@ -449,19 +460,9 @@ void draw() {
   const int32_t z1 = imax(lz, 200);
   for (int32_t l = 0; l < LAMPS; l++) shade(l, -lamp[l].lx * 256 / z1, -lamp[l].ly * 256 / z1);
   for (int32_t y = 0; y < H; y++) {
-    const int16_t *p = Z + y * W, *up = y ? p - W : p, *dn = y < H - 1 ? p + W : p, *ox = OX[y & 3];
-    int32_t a = p[0], z = a, dy = (32 - y) * NEAR;
-    for (int32_t x = 0; x < W; x++, dy += NEAR) {
-      const int32_t b = x < W - 1 ? p[x + 1] : z, o = ox[x];
-      const uint32_t c = tint[place(b - a + o, dn[x] - up[x] + o + dy)], k = DEEP[(z >> 5) + 512], rb = (c & 0xff00ffu) * k;
-      PFCanvas::setPixel(x, y, (uint8_t)(rb >> 24), (uint8_t)(((c >> 8) & 255u) * k >> 8), (uint8_t)(rb >> 8));
-      a = z;
-      z = b;
-    }
+    if (y >= box.y0 && y < box.y1) row<true>(y);
+    else row<false>(y);
   }
-  for (int32_t y = box.y0; y < box.y1; y++)
-    for (int32_t x = box.x0; x < box.x1; x++)
-      if (M[y * W + x]) put(x, y, see(x, y));
   // the comb leans the way it goes, and is as white as the cream
   const int32_t c = cosine(P.a), n = sine(P.a), cx = P.x + ((c * 640) >> 14), cy = P.y + ((n * 640) >> 14);
   const int32_t rx = ((iabs(n) * HW + iabs(c) * 900) >> 14) + 256, ry = ((iabs(c) * HW + iabs(n) * 900) >> 14) + 256;
