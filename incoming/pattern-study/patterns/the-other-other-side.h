@@ -485,13 +485,14 @@ static void hexagon(const Hex& h) {
   const uint32_t* L = lut + ((h.era[q] & 1) * 18 + h.use[q] * 3 + blur) * 256;
   for (int32_t j = 0; j < 6; j++) {
     const int32_t k = order[j], b = k + 1, c = (k + 1) % 6 + 1, before = (k + 5) % 6, after = (k + 1) % 6;
-    // the light on it: its normal always comes out as long as the triangle is big, 0.866
+    // The light on it: its normal always comes out as long as the triangle is big, 0.866. Paper that has once been folded
+    // never lies quite flat again, so each leans out a little from the middle, for the light alone.
     const int32_t ax = (PX[b] - PX[0]) >> 4, ay = (PY[b] - PY[0]) >> 4, az = (PZ[b] - PZ[0]) >> 4, bx = (PX[c] - PX[0]) >> 4, by = (PY[c] - PY[0]) >> 4, bz = (PZ[c] - PZ[0]) >> 4;
-    const int32_t nx = (ay * bz - az * by) >> 10, ny = (az * bx - ax * bz) >> 10, nz = (ax * by - ay * bx) >> 10;
+    const int32_t nx = ((ay * bz - az * by) >> 10) + ((PX[b] + PX[c]) >> 7), ny = ((az * bx - ax * bz) >> 10) + ((PY[b] + PY[c]) >> 7), nz = (ax * by - ay * bx) >> 10;
     int32_t lit = (nx * LX + ny * LY + nz * LZ) >> 14;
     const bool seen = facing[k];
     if (!seen) lit = -lit;
-    const int32_t shade = clip(128 + ((imax(lit, 0) * 194) >> 10), 0, 256);
+    const int32_t shade = clip(128 + ((imax(lit, 0) * 178) >> 10), 0, 256);
     const int32_t soft = (facing[before] == seen && rank[before] > j ? 1 : 0) | (facing[after] == seen && rank[after] > j ? 2 : 0);
     triangle(b, c, turn, (turn + 1 + (k & 1)) % 3, (turn + 2 - (k & 1)) % 3, tex, L, shade, seen ? gain : 0, soft);
   }

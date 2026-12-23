@@ -384,12 +384,13 @@ function hexagon(s, h) {
   const gain = fine(s);
   for (let j = 0; j < 6; j++) {
     const k = ORDER[j], b = k + 1, c = ((k + 1) % 6) + 1, before = (k + 5) % 6, after = (k + 1) % 6;
-    // the light on it: its normal always comes out as long as the triangle is big, 0.866
+    // The light on it: its normal always comes out as long as the triangle is big, 0.866. Paper that has once been folded
+    // never lies quite flat again, so each leans out a little from the middle, for the light alone.
     const ax = (PX[b] - PX[0]) >> 4, ay = (PY[b] - PY[0]) >> 4, az = (PZ[b] - PZ[0]) >> 4, bx = (PX[c] - PX[0]) >> 4, by = (PY[c] - PY[0]) >> 4, bz = (PZ[c] - PZ[0]) >> 4;
-    const nx = (ay * bz - az * by) >> 10, ny = (az * bx - ax * bz) >> 10, nz = (ax * by - ay * bx) >> 10;
+    const nx = ((ay * bz - az * by) >> 10) + ((PX[b] + PX[c]) >> 7), ny = ((az * bx - ax * bz) >> 10) + ((PY[b] + PY[c]) >> 7), nz = (ax * by - ay * bx) >> 10;
     let lit = (nx * LX + ny * LY + nz * LZ) >> 14;
     if (!FACING[k]) lit = -lit;
-    const shade = clip(128 + ((Math.max(lit, 0) * 194) >> 10), 0, 256);
+    const shade = clip(128 + ((Math.max(lit, 0) * 178) >> 10), 0, 256);
     const seen = FACING[k];
     const soft = (FACING[before] === seen && RANK[before] > j ? 1 : 0) | (FACING[after] === seen && RANK[after] > j ? 2 : 0);
     const p1 = (turn + 1 + (k & 1)) % 3, p2 = (turn + 2 - (k & 1)) % 3;
