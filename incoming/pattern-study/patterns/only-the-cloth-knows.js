@@ -16,8 +16,8 @@
 // Knob 3: Starch. How stiff the cloth is: at -1 it clings and falls in fine folds, at 1 it stands out in a few hard ones.
 // Knob 4: Haunt. How restless they are: at -1 they stand still, at 1 they turn, lean and jump.
 //
-const W = 64, H = 128, N = 20, NN = N * N, TICK = 33333; // 30 ticks a second, and the frames between are drawn between
-const LEN = 1347; // from thread to thread, 256 to a LED
+const W = 64, H = 128, N = 18, NN = N * N, TICK = 33333; // 30 ticks a second, and the frames between are drawn between
+const LEN = 1470; // from thread to thread, 256 to a LED
 const CP = 222, SP = 128; // we look down on it by 30 degrees
 const YP = 131 * 256, RP = 23 * 256; // the pedestal: how far down its top is, and how wide
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v), iabs = (v) => (v < 0 ? -v : v), tdiv = (a, b) => (a / b) | 0;
@@ -36,8 +36,8 @@ for (let i = 0; i < NF; i++) PULL[i] = Math.max(-1400, 2048 - isqrt(tdiv((LEN * 
 const RT = new Uint16Array(1024), NRM = new Uint16Array(1024);
 for (let i = 0; i < 1024; i++) { RT[i] = Math.min(65535, tdiv(8388608, isqrt((i * 2 + 1) << 15))); NRM[i] = Math.min(65535, tdiv(16777216, isqrt((i * 2 + 1) << 16))); }
 // how far two threads can be from each other, squared, by how many there are between, and how much of the way back
-const REST = new Int32Array(1300), BACK = new Int16Array(512);
-for (let i = 0; i < 1300; i++) REST[i] = i * ((LEN * LEN) >> 12);
+const REST = new Int32Array(600), BACK = new Int16Array(512);
+for (let i = 0; i < 600; i++) REST[i] = i * ((LEN * LEN) >> 12);
 for (let i = 128; i < 512; i++) BACK[i] = 4096 - isqrt(tdiv(256 << 20, i * 2 + 1)) * 4;
 
 // ---- cloths: dark, body and light of a dye
@@ -95,7 +95,7 @@ const STAND = [[[0, 0, 19, 98]], [[-15, -1, 10, 108], [15, 1, 9, 100]], [[0, -4,
 function newState() {
   const a = () => new Int32Array(NN), b = () => new Int16Array(NN);
   const s = { init: 0, rs: 1, acc: 0, X: a(), Y: a(), Z: a(), OX: a(), OY: a(), OZ: a(), NX: b(), NY: b(), NZ: b(), S: b(), HOLD: new Uint8Array(NN), tex: new Uint16Array(TX * TX), ramp: new Uint32Array(INK * ROW), bg: new Uint32Array(W * H),
-    t: 0, mid: 0, end: 0, how: 0, nth: 0, cut: 0, lamp: 0, flip: 1, hx: 0, hy: 0, vx: 0, T: [], k1: 0, k2: 2, k3: 0, k4: 15, starch: 999 };
+    t: 0, mid: 0, end: 0, how: 0, nth: 0, next: 0, cut: 0, lamp: 0, flip: 1, hx: 0, hy: 0, vx: 0, T: [], k1: 0, k2: 2, k3: 0, k4: 15, starch: 999 };
   for (let i = 0; i < 5; i++) s.T.push({ x: 0, y: 0, z: 0, w: 0, h: 0, a: 0, a0: 0, c: 256, s: 0, r: 0, tip: 0, ph: 0, turn: 0, k: 100, hop: 0, up: 0, low: 0, v: 0, pin: -1, mx: 0, my: 0, mz: 0, da: 0 });
   return s;
 }
@@ -104,7 +104,7 @@ function others(s) { // whoever is there next
   for (const t of s.T) { t.k = 92 + rnd(s, 15); t.a0 = t.a = rnd(s, 1024); t.turn = rnd(s, 1024); t.ph = rnd(s, 1024); t.hop = 60 + rnd(s, 60); t.w = t.h = t.up = t.v = 0; t.pin = -1; }
 }
 function thrown(s) {
-  s.nth++; s.cut = s.nth * 5 % NC; s.lamp = s.nth * 2 % 5; print(s, rnd(s, 6)); room(s);
+  s.nth++; s.cut = s.nth * 5 % NC; s.lamp = s.nth * 2 % 5; print(s, s.next); room(s); s.next = rnd(s, 6);
   s.t = 0; s.mid = 140 + rnd(s, 50); s.end = s.mid + 150 + rnd(s, 60); s.how = rnd(s, 3); others(s);
   const a = rnd(s, 1024), c = cos(a), n = sin(a), tx = rnd(s, 60) - 30, tz = rnd(s, 60) - 30, f = rnd(s, 1024), g = rnd(s, 1024);
   for (let j = 0, q = 0; j < N; j++) for (let i = 0; i < N; i++, q++) {
@@ -241,7 +241,7 @@ export function update(dt, input, params) {
   if (!params.st) params.st = newState();
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06], kn = (v) => clip(Math.floor(v * 256 + 0.5), -256, 256);
   s.k1 = kn(kv[0]); s.k2 = clip(Math.floor(kv[1] + 0.5), 1, 5); s.k3 = kn(kv[2]); s.k4 = kn(kv[3]);
-  if (!s.init) { s.init = 1; s.rs = rnd32() | 1; s.nth = rnd(s, 120); thrown(s); normals(s); for (let i = 0; i < 40; i++) tick(s); }
+  if (!s.init) { s.init = 1; s.rs = rnd32() | 1; s.nth = rnd(s, 120); s.next = rnd(s, 6); thrown(s); normals(s); for (let i = 0; i < 40; i++) tick(s); }
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) { s.acc -= TICK; tick(s); }
 }
@@ -257,7 +257,7 @@ function patch(s, a, i, j) { // four threads, and the cloth between them
   if (AT[a] < 0 || AT[b] < 0 || AT[c] < 0 || AT[d] < 0) return;
   if (SEEN[AT[a]] >> 16 > za + 150 && SEEN[AT[b]] >> 16 > zb + 150 && SEEN[AT[c]] >> 16 > zc + 150 && SEEN[AT[d]] >> 16 > zd + 150) return; // behind something
   const xa = SX[a], ya = SY[a], ux = SX[b] - xa, uy = SY[b] - ya, vx = SX[c] - xa, vy = SY[c] - ya, tx = SX[d] - SX[c], ty = SY[d] - SY[c], ex = SX[d] - SX[b], ey = SY[d] - SY[b];
-  const m = (Math.max(iabs(ux) + iabs(uy), iabs(tx) + iabs(ty)) + 216) >> 8, n = (Math.max(iabs(vx) + iabs(vy), iabs(ex) + iabs(ey)) + 216) >> 8; if (m > 16 || n > 16 || !m || !n) return;
+  const m = (Math.max(iabs(ux) + iabs(uy), iabs(tx) + iabs(ty)) + 180) >> 8, n = (Math.max(iabs(vx) + iabs(vy), iabs(ex) + iabs(ey)) + 180) >> 8; if (m > 16 || n > 16 || !m || !n) return;
   const side = Math.imul(ux + tx, vy + ey) - Math.imul(uy + ty, vx + ex) < 0, L = side ? LB : LF, im = IN[m], jn = IN[n];
   // from dot to dot along the cloth and across it: where on the panel, how near, and where on the print and how lit
   const wx = (((tx - ux) * jn) >> 16) * im >> 16, wy = (((ty - uy) * jn) >> 16) * im >> 16, mx = (ux * im) >> 16, my = (uy * im) >> 16, nx = (vx * jn) >> 16, ny = (vy * jn) >> 16;

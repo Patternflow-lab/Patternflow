@@ -29,9 +29,9 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W = 64, H = 128, N = 20, NN = N * N;
+constexpr int32_t W = 64, H = 128, N = 18, NN = N * N;
 constexpr int32_t TICK = 33333;           // 30 ticks a second, and the frames between are drawn between
-constexpr int32_t LEN = 1347;             // from thread to thread, 256 to a LED
+constexpr int32_t LEN = 1470;             // from thread to thread, 256 to a LED
 constexpr int32_t CP = 222, SP = 128;     // we look down on it by 30 degrees
 constexpr int32_t YP = 131 * 256, RP = 23 * 256;  // the pedestal: how far down its top is, and how wide
 constexpr int32_t NF = 512, NC = 12, TX = 64, ROW = 512, INK = 4;  // a dye is a row of 512 lights
@@ -91,7 +91,7 @@ static float cornersK = 0.0f, hiddenK = 2.0f, starchK = 0.0f, hauntK = 0.06f;  /
 static int32_t k1, k2 = 2, k3, k4 = 15, starched = 999;
 static uint32_t rs = 1;
 static bool started = false;
-static int32_t acc = 0, now_ = 0, mid = 0, end_ = 0, how = 0, nth = 0, cut = 0, lamp = 0, flip = 1, handX = 0, handY = 0, sideways = 0;
+static int32_t acc = 0, now_ = 0, mid = 0, end_ = 0, how = 0, nth = 0, next = 0, ready = 0, flip = 1, handX = 0, handY = 0, sideways = 0;
 static Thing things[5];
 static int16_t SINE[1024], PULL[NF], BEND[NF], BACK[512];
 static uint16_t RT[1024], NRM[1024];
@@ -100,9 +100,9 @@ static int32_t IN[17];
 static Thread *P = nullptr, *Q = nullptr, *F = nullptr;
 static int32_t *REST = nullptr, *DEPTH = nullptr, *SX = nullptr, *SEEN = nullptr;
 static int16_t* LIT = nullptr;
-static uint16_t *TEX = nullptr, *LINING = nullptr;
+static uint16_t *TEX = nullptr, *TEX2 = nullptr, *LINING = nullptr;
 static uint8_t *PED = nullptr, *HOLD = nullptr;
-static uint32_t *RAMP = nullptr, *ROOM = nullptr;
+static uint32_t *RAMP = nullptr, *RAMP2 = nullptr, *ROOM = nullptr, *ROOM2 = nullptr;
 
 static inline int32_t imin(int32_t a, int32_t b) { return a < b ? a : b; }
 static inline int32_t imax(int32_t a, int32_t b) { return a > b ? a : b; }
@@ -144,53 +144,70 @@ static void shades(uint32_t* R, const uint32_t* d) {
     R[i] = l < 192 ? mix(d[0], d[1], l * 4 / 3) : l < 272 ? mix(d[1], d[2], (l - 192) >> 1) : mix(mix(d[1], d[2], 40), d[2], (l - 272) * 4);
   }
 }
-static void print(int32_t k) {  // the cloth laid flat, 64 by 64
-  const int32_t flop = (nth / NC) & 1;  // every other time round the dyes change places
-  for (int32_t j = 0; j < INK; j++) shades(RAMP + j * ROW, DYE[CUTS[cut][j < 2 ? j ^ flop : j]]);
-  uint16_t* t = TEX;
-  for (int32_t y = 0; y < TX; y++)
-    for (int32_t x = 0; x < TX; x++) {
-      const int32_t ax = iabs(x * 2 - 63), ay = iabs(y * 2 - 63), m = imax(ax, ay);
-      int32_t q = 0;
-      if (k == 0) {  // a border
-        q = m > 48 ? 1 : 0;
-      } else if (k == 1) {  // a windowpane
-        const bool a = x % 11 < 2, b = y % 11 < 2;
-        q = a && b ? 2 : a || b ? 1 : 0;
-      } else if (k == 2) {  // stripes
-        q = x % 8 < 3 ? 1 : 0;
-      } else if (k == 3) {  // dots
-        const int32_t e = (x & 15) * 2 - 15, f = ((x & 16 ? y + 8 : y) & 15) * 2 - 15;
-        q = e * e + f * f < 58 ? 1 : 0;
-      } else if (k == 4) {  // a sun
-        const int32_t h = isqrt(ax * ax + ay * ay);
-        q = h < 12 ? 2 : h < 24 ? 0 : h < 32 ? 1 : h < 48 ? 0 : 1;
-      } else {  // a scarf
-        const int32_t d = ax + ay;
-        q = d < 20 ? 2 : d < 30 ? 1 : d < 62 ? 0 : d < 74 ? 1 : 0;
-      }
-      if (k && m > 57) q = 2;  // a hem
-      *t++ = (uint16_t)(q * ROW);
+// The next cloth and its wall are made while this one is still on, a piece at a tick, so that no frame has to wait for them.
+static int32_t cutOf(int32_t n) { return n * 5 % NC; }
+static int32_t lampOf(int32_t n) { return n * 2 % 5; }
+static void print(int32_t y) {  // a row of the cloth laid flat, 64 by 64
+  const int32_t k = next;
+  uint16_t* t = TEX2 + y * TX;
+  for (int32_t x = 0; x < TX; x++) {
+    const int32_t ax = iabs(x * 2 - 63), ay = iabs(y * 2 - 63), m = imax(ax, ay);
+    int32_t q = 0;
+    if (k == 0) {  // a border
+      q = m > 48 ? 1 : 0;
+    } else if (k == 1) {  // a windowpane
+      const bool a = x % 11 < 2, b = y % 11 < 2;
+      q = a && b ? 2 : a || b ? 1 : 0;
+    } else if (k == 2) {  // stripes
+      q = x % 8 < 3 ? 1 : 0;
+    } else if (k == 3) {  // dots
+      const int32_t e = (x & 15) * 2 - 15, f = ((x & 16 ? y + 8 : y) & 15) * 2 - 15;
+      q = e * e + f * f < 58 ? 1 : 0;
+    } else if (k == 4) {  // a sun
+      const int32_t h = isqrt(ax * ax + ay * ay);
+      q = h < 12 ? 2 : h < 24 ? 0 : h < 32 ? 1 : h < 48 ? 0 : 1;
+    } else {  // a scarf
+      const int32_t d = ax + ay;
+      q = d < 20 ? 2 : d < 30 ? 1 : d < 62 ? 0 : d < 74 ? 1 : 0;
     }
+    if (k && m > 57) q = 2;  // a hem
+    *t++ = (uint16_t)(q * ROW);
+  }
 }
-static void room() {  // a column at a time
-  const uint32_t *c = CUTS[cut] + 4 + ((nth / NC) & 1) * 2, dim = c[0], lit = c[1], tint = mix(0xc8b8a8, lit, 90);
-  const int16_t* p = LAMP[lamp];
-  uint32_t* q = ROOM;
-  for (int32_t x = 0; x < W; x++)
-    for (int32_t y = 0; y < H; y++) {
-      const int32_t e = y < PED0 ? 0 : PED[x * LOW + y - PED0], ax = x - p[0], ay = y - p[1];
-      if (e) *q++ = e < 128 ? mix(0x20182c, tint, e * 2) : mix(0x100818, 0x80688c, (e - 128) * 2);
-      else *q++ = mix(dim, lit, clip(p[2] - ((isqrt((ax * ax + ay * ay) << 6) * p[3]) >> 6), 0, 256));
-    }
+static void room(int32_t x) {  // a column of the wall and the pedestal
+  const int32_t n = nth + 1;
+  const uint32_t *c = CUTS[cutOf(n)] + 4 + ((n / NC) & 1) * 2, dim = c[0], lit = c[1], tint = mix(0xc8b8a8, lit, 90);
+  const int16_t* p = LAMP[lampOf(n)];
+  uint32_t* q = ROOM2 + x * H;
+  for (int32_t y = 0; y < H; y++) {
+    const int32_t e = y < PED0 ? 0 : PED[x * LOW + y - PED0], ax = x - p[0], ay = y - p[1];
+    if (e) *q++ = e < 128 ? mix(0x20182c, tint, e * 2) : mix(0x100818, 0x80688c, (e - 128) * 2);
+    else *q++ = mix(dim, lit, clip(p[2] - ((isqrt((ax * ax + ay * ay) << 6) * p[3]) >> 6), 0, 256));
+  }
+}
+template <typename T>
+static inline void trade(T*& a, T*& b) {
+  T* const c = a;
+  a = b;
+  b = c;
+}
+static void ahead() {
+  if (ready >= 64) return;
+  const int32_t n = nth + 1, flop = (n / NC) & 1;  // every other time round the dyes change places
+  if (!(ready & 15)) {
+    const int32_t j = ready >> 4;
+    shades(RAMP2 + j * ROW, DYE[CUTS[cutOf(n)][j < 2 ? j ^ flop : j]]);
+  }
+  print(ready);
+  room(ready++);
 }
 static inline int32_t nearness(int32_t y, int32_t z) { return ((z * CP - y * SP) >> 9) + 10240; }  // how near something is, 128 to a LED
 
 void setup() {
   if (SEEN) return;
   P = (Thread*)PFMem::alloc(NN * ((int32_t)sizeof(Thread) * 3 + 4 * 6 + 2 + 1));
-  REST = (int32_t*)PFMem::alloc((1300 + W * LOW + INK * ROW) * 4 + (TX * TX + TX) * 2 + W * LOW);
-  ROOM = (uint32_t*)PFMem::alloc(W * H * 4);
+  REST = (int32_t*)PFMem::alloc((600 + W * LOW + INK * ROW * 2) * 4 + (TX * TX * 2 + TX) * 2 + W * LOW);
+  ROOM = (uint32_t*)PFMem::alloc(W * H * 4 * 2);
   int32_t* frame = (int32_t*)PFMem::alloc((W + EX * 2) * COL * 4);
   if (!P || !REST || !ROOM || !frame) return;
   Q = P + NN;
@@ -198,10 +215,13 @@ void setup() {
   SX = (int32_t*)(F + NN);
   LIT = (int16_t*)(SX + NN * 6);
   HOLD = (uint8_t*)(LIT + NN);
-  DEPTH = REST + 1300;
+  DEPTH = REST + 600;
   RAMP = (uint32_t*)(DEPTH + W * LOW);
-  TEX = (uint16_t*)(RAMP + INK * ROW);
-  LINING = TEX + TX * TX;
+  RAMP2 = RAMP + INK * ROW;
+  TEX = (uint16_t*)(RAMP2 + INK * ROW);
+  TEX2 = TEX + TX * TX;
+  LINING = TEX2 + TX * TX;
+  ROOM2 = ROOM + W * H;
   PED = (uint8_t*)(LINING + TX);
   for (int32_t i = 0; i < TX; i++) LINING[i] = 3 * ROW;
   for (int32_t i = 0; i < 512; i++) {
@@ -217,7 +237,7 @@ void setup() {
     NRM[i] = (uint16_t)imin(65535, 16777216 / isqrt((i * 2 + 1) << 16));
   }
   // how far two threads can be from each other, squared, by how many there are between, and how much of the way back
-  for (int32_t i = 0; i < 1300; i++) REST[i] = i * ((LEN * LEN) >> 12);
+  for (int32_t i = 0; i < 600; i++) REST[i] = i * ((LEN * LEN) >> 12);
   for (int32_t i = 0; i < 512; i++) BACK[i] = i < 128 ? 0 : (int16_t)(4096 - isqrt((256 << 20) / (i * 2 + 1)) * 4);
   IN[0] = 0;
   for (int32_t i = 1; i < 17; i++) IN[i] = 65536 / i;
@@ -254,11 +274,13 @@ static void others() {  // whoever is there next
   }
 }
 static void thrown() {
+  while (ready < 64) ahead();
+  trade(TEX, TEX2);
+  trade(RAMP, RAMP2);
+  trade(ROOM, ROOM2);
+  ready = 0;
   nth++;
-  cut = nth * 5 % NC;
-  lamp = nth * 2 % 5;
-  print(rnd(6));
-  room();
+  next = rnd(6);
   now_ = 0;
   mid = 140 + rnd(50);
   end_ = mid + 150 + rnd(60);
@@ -530,6 +552,10 @@ static void tick() {
   for (Thing& t : things) touch(t);
   table();
   normals();
+  if (now_ > 40) {
+    ahead();
+    ahead();
+  }
   if (off && (lowest < 0 || now_ > end_ + 70)) {  // the last of it has gone out at the top
     thrown();
     normals();
@@ -550,6 +576,7 @@ void update(float dt, const InputFrame& input) {
     started = true;
     rs = esp_random() | 1;
     nth = rnd(120);
+    next = rnd(6);
     thrown();
     normals();
     for (int32_t i = 0; i < 40; i++) tick();
@@ -568,7 +595,7 @@ static void patch(int32_t a, int32_t i, int32_t j) {  // four threads, and the c
   if ((AT[a] | AT[b] | AT[c] | AT[d]) < 0) return;
   if ((SEEN[AT[a]] >> 16) > za + 150 && (SEEN[AT[b]] >> 16) > zb + 150 && (SEEN[AT[c]] >> 16) > zc + 150 && (SEEN[AT[d]] >> 16) > zd + 150) return;  // behind something
   const int32_t xa = SX[a], ya = SY[a], ux = SX[b] - xa, uy = SY[b] - ya, vx = SX[c] - xa, vy = SY[c] - ya, tx = SX[d] - SX[c], ty = SY[d] - SY[c], ex = SX[d] - SX[b], ey = SY[d] - SY[b];
-  const int32_t m = (imax(iabs(ux) + iabs(uy), iabs(tx) + iabs(ty)) + 216) >> 8, n = (imax(iabs(vx) + iabs(vy), iabs(ex) + iabs(ey)) + 216) >> 8;
+  const int32_t m = (imax(iabs(ux) + iabs(uy), iabs(tx) + iabs(ty)) + 180) >> 8, n = (imax(iabs(vx) + iabs(vy), iabs(ex) + iabs(ey)) + 180) >> 8;
   if (m > 16 || n > 16 || !m || !n) return;
   const bool side = wmul(ux + tx, vy + ey) - wmul(uy + ty, vx + ex) < 0;
   const int32_t *L = side ? SZ + NN * 2 : SZ + NN, im = IN[m], jn = IN[n];
