@@ -528,7 +528,7 @@ export function draw(display, params) {
     if (y < FLOOR) wall(s, y);
     else counter(s, y);
     if (pour && Y > s.y0 && Y < s.y1) { // what is poured
-      const w = Math.max((pg.r * 44) >> 8, 330) - ((y * pg.r) >> 12), cx = (pg.x >> 4) + (SIN[(y * 14 - s.t * 40) & 1023] >> 8);
+      const w = clip((pg.r * 44) >> 8, 330, 720) - ((y * Math.min(pg.r, 4000)) >> 12), cx = (pg.x >> 4) + (SIN[(y * 14 - s.t * 40) & 1023] >> 8);
       for (let x = Math.max((cx - w) >> 8, 0); x <= Math.min((cx + w) >> 8, W - 1); x++) {
         const dx = x * 256 + 128 - cx, k = clip(w - iabs(dx) + 128, 0, 256);
         line[x] = mix(line[x], dx < -(w >> 2) ? SHINE : dx > w >> 1 ? mix(pg.drink, DARK, 90) : pg.drink, (k * 220) >> 8);

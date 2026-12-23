@@ -737,7 +737,7 @@ void draw() {
     else counter(y);
     if (y < FLOOR_ + 3) {
       if (pour && Y > y0 && Y < y1) {  // what is poured
-        const int32_t w = imax((pour->r * 44) >> 8, 330) - ((y * pour->r) >> 12), cx = (pour->x >> 4) + (SINE[(y * 14 - t * 40) & 1023] >> 8);
+        const int32_t w = clip((pour->r * 44) >> 8, 330, 720) - ((y * imin(pour->r, 4000)) >> 12), cx = (pour->x >> 4) + (SINE[(y * 14 - t * 40) & 1023] >> 8);
         for (int32_t x = imax((cx - w) >> 8, 0); x <= imin((cx + w) >> 8, W - 1); x++) {
           const int32_t dx = x * 256 + 128 - cx, k = clip(w - iabs(dx) + 128, 0, 256);
           line[x] = mix(line[x], dx < -(w >> 2) ? SHINE : dx > w >> 1 ? mix(pour->drink, DARK, 90) : pour->drink, (k * 220) >> 8);
