@@ -1,0 +1,263 @@
+// ===== Patternflow pattern =====
+// Title:   Still Turning
+// Family:  torsion
+// Idea:    One thin sheet of light, loosely rolled, stands in the dark and every row of it can do nothing but turn, each row pulling on the two beside it, so a turn given at one end runs through the whole body as a knot, bounces off the other end and dies away, and wherever the sheet folds over itself its own light piles up into a bright line.
+// Author:  patternflow-lab
+// Date:    2026-12-23
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: the torsional wave machine John Shive built at Bell Labs in 1959, rows free to turn on one line and coupled to their neighbours (from memory, not checked), here with a rolled translucent sheet in place of the rods; the bright lines are the folds of a projected sheet, where light per LED goes as one over how fast the sheet moves across it; original, pattern round 679
+// Round:   679
+// ===============================
+// @matrix 64x128
+// @knobs Wind=-1..1, Roll=0..4, Threads=-1..1, Loose=-1..1
+//
+// Knob 1: Wind. How far the sheet is wound between its two ends when it is left alone. At 0 it is about half a turn; to the right it is wrung up to two and a half turns; to the left it goes flat and then winds the other way. The winding goes in at the ends and reaches the middle last.
+// Knob 2: Roll. How tightly the sheet is rolled round its own axis. At 0 it is a nearly flat band that goes thin when it turns edge on; at 2 it is an open roll with one edge inside; at 4 it is a scroll of two turns.
+// Knob 3: Threads. How the sheet's light is shared out. At -1 it is one smooth film; at 0 a film with fine threads in it; at 1 there is no film and only a few bright threads are left.
+// Knob 4: Loose. How hard a row pulls on the next. At -1 the sheet is stiff and turns as one piece; at 1 a turn creeps along it, and it stays wrung in several places at once.
+// Buttons: K1 tap gives the top end a turn, and it runs down. K2 tap gives the bottom end one, and it runs up; two of them pass through each other. K3 tap turns the middle, and it runs both ways. K4 tap brings in the next two colours.
+
+const W = 64, H = 128;
+const TICK = 16667; // 60 ticks a second
+const NS = 192; // samples across the sheet
+const TURN = 1 << 26; // one turn of a row
+const LEVELS = 512, KICKS = 4;
+const iabs = (v) => (v < 0 ? -v : v);
+const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
+const tdiv = (a, b) => Math.trunc(a / b);
+function isqrt(v) {
+  let r = 0;
+  for (let b = 1 << 15; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b;
+  return r;
+}
+const SIN = new Int32Array(1025); // Bhaskara's sine, 1024 to the turn, Q14
+for (let a = 0; a < 1024; a++) {
+  const p = a & 511, q = p * (512 - p), v = tdiv(65536 * q, 327680 - q);
+  SIN[a] = a < 512 ? v : -v;
+}
+const sinA = (a) => { // 65536 to the turn
+  const i = (a >> 6) & 1023;
+  return SIN[i] + (((SIN[i + 1] - SIN[i]) * (a & 63)) >> 6);
+};
+const cosA = (a) => sinA(a + 16384);
+const ENV = new Int32Array(257); // the half width along the body, from the middle to a tip, Q8
+for (let i = 0; i <= 256; i++) {
+  const a = (i * i) >> 8, x = 65536 - ((a * i * 3 + a * a) >> 2), r = isqrt(x);
+  ENV[i] = (r + ((r * r) >> 8)) >> 1;
+}
+const WRING = new Int32Array(257); // how much of its width a row keeps by how hard it is wrung: 256 is an eighth of a turn from one row to the next
+for (let i = 0; i <= 256; i++) WRING[i] = tdiv(256 * 256, isqrt(65536 + i * i * 26));
+
+const rnd32 = () => Math.floor(Math.random() * 4294967296);
+function rnd(s, m) {
+  let r = s.rs;
+  r ^= r << 13;
+  r ^= r >>> 17;
+  r ^= r << 5;
+  s.rs = r >>> 0;
+  return (s.rs >>> 16) % m;
+}
+// two colours at a time, the side near you and the side away: where the sheet is thin, where it is seen through itself, where it folds
+const PAIRS = [
+  [0x3c0c00, 0xff5a18, 0xffe2b4, 0x080a3c, 0x3040e6, 0xc4d0ff],
+  [0x3c001c, 0xff2864, 0xffd8cc, 0x001c26, 0x0096a0, 0xbefff0],
+  [0x341a00, 0xffa014, 0xfff0be, 0x1c0432, 0x7c28dc, 0xe6c8ff],
+  [0x2c0614, 0xff7882, 0xfff0e6, 0x02142e, 0x1464f0, 0xbedcff],
+  [0x002416, 0x28d28c, 0xe6ffdc, 0x0c0634, 0x4c32e0, 0xd0c8ff],
+  [0x2a1c10, 0xf0c08c, 0xfffaeb, 0x2e0006, 0xdc1428, 0xffbeaa],
+];
+const lane = (a, b, sh, k) => (((a >> sh) & 255) * (256 - k) + ((b >> sh) & 255) * k) >> 8;
+const mix = (a, b, k) => (lane(a, b, 16, k) << 16) | (lane(a, b, 8, k) << 8) | lane(a, b, 0, k);
+const TONE = new Int32Array(LEVELS); // how full an LED is by how much sheet lies over it
+for (let i = 0, e = 65536; i < LEVELS; i++) {
+  TONE[i] = 256 - (e >> 8);
+  e -= tdiv(e, 74);
+}
+// three colours over 0..256, packed in tens so that two of them add without a carry
+function shade(c0, c1, c2, g) {
+  const c = g < 40 ? mix(0, c0, tdiv(g * 256, 40)) : g < 150 ? mix(c0, c1, tdiv((g - 40) * 256, 110)) : mix(c1, c2, tdiv((g - 150) * 256, 106));
+  return (((c >> 16) & 255) << 20) | (((c >> 8) & 255) << 10) | (c & 255);
+}
+
+const newState = () => ({
+  init: false, acc: 0, t: 0, rs: 1, k1: 0, k2: 0, k3: 0, k4: 0,
+  th: new Int32Array(H), om: new Int32Array(H), set: new Int32Array(H),
+  roll: 0, film: 0, wind: 0, loose: 0,
+  kw: new Int32Array(KICKS), kn: new Int32Array(KICKS), ks: new Int32Array(KICKS), wait: 0, // where, for how long yet, how hard
+  from: 0, to: 0, fade: 256, shown: -1, near: new Int32Array(LEVELS), far: new Int32Array(LEVELS),
+  X0: new Int32Array(NS), Z0: new Int32Array(NS), X1: new Int32Array(NS), Z1: new Int32Array(NS), wt: new Int32Array(NS),
+});
+const slow = (s, inc, ph) => sinA(((Math.imul(s.t, inc) >>> 16) + ph) & 65535); // inc is 71582788 over the period in seconds
+
+function kick(s, where, size) {
+  for (let i = 0; i < KICKS; i++)
+    if (!s.kn[i]) {
+      s.kw[i] = where;
+      s.kn[i] = 24;
+      s.ks[i] = size;
+      return;
+    }
+}
+function nextPair(s) {
+  if (s.fade < 256) return;
+  s.from = s.to;
+  s.to = (s.to + 1 + rnd(s, PAIRS.length - 1)) % PAIRS.length;
+  s.fade = 0;
+}
+
+function tick(s) {
+  s.t++;
+  // the hand on a knob moves in steps, the sheet does not
+  s.wind += (s.k1 * 256 - s.wind) >> 5;
+  s.roll += (s.k2 * 256 - s.roll) >> 5;
+  s.film += (s.k3 * 256 - s.film) >> 4;
+  s.loose += (s.k4 * 256 - s.loose) >> 4;
+  const { th, om, set } = s, lo = s.loose >> 8, wind = s.wind >> 8;
+  // a slow wandering of how far each row would like to stand from the next
+  const base = 236000 + wind * 9200, amp = 70 + ((lo + 256) >> 2), p1 = (Math.imul(s.t, 1936000) >>> 16), p2 = (Math.imul(s.t, -1223000) >>> 16);
+  for (let y = 0; y < H - 1; y++) set[y] = base + Math.imul((sinA((y * 620 + p1) & 65535) * 3 + sinA((y * 1130 + p2) & 65535) * 2) >> 4, amp) >> 0;
+  const c2 = lo < 0 ? 60 + ((-lo * 90) >> 8) : 60 - ((lo * 52) >> 8); // the speed of a turn, squared, in rows a tick
+  const spin = 9000 * 1 + ((slow(s, 737000, 0) * 5 + slow(s, 1170000, 20000) * 4) >> 3); // the air turns it, and thinks better of it
+  let d0 = 0, o0 = om[0];
+  for (let y = 0; y < H; y++) {
+    const d1 = y < H - 1 ? th[y + 1] - th[y] - set[y] : 0, o = om[y], o1 = y < H - 1 ? om[y + 1] : o;
+    let v = o + ((d1 - d0) >> 8) * c2 + ((o1 - o - o + o0) >> 4);
+    v += ((spin * 4 - v) >> 8);
+    d0 = d1;
+    o0 = o;
+    om[y] = v;
+  }
+  for (let i = 0; i < KICKS; i++) {
+    if (!s.kn[i]) continue;
+    const n = s.kn[i]--, push = (s.ks[i] * (n > 12 ? 25 - n : n)) >> 3, w = s.kw[i];
+    for (let y = w < 0 ? 0 : w > 0 ? H - 14 : 57; y < (w < 0 ? 14 : w > 0 ? H : 71); y++) om[y] += push;
+  }
+  for (let y = 0; y < H; y++) th[y] += om[y];
+  if (iabs(th[64]) > TURN * 4) {
+    const back = th[64] > 0 ? TURN * 4 : -TURN * 4;
+    for (let y = 0; y < H; y++) th[y] -= back;
+  }
+  if (--s.wait <= 0) {
+    s.wait = 540 + rnd(s, 900);
+    kick(s, rnd(s, 2) ? 1 : -1, (rnd(s, 4) ? 1 : -1) * (12000 + rnd(s, 18000)));
+  }
+  if (s.fade < 256 && (s.t & 1)) s.fade++;
+}
+
+// one end of the sheet's cross-section, seen along its axis
+function section(s, X, Z, end) {
+  const roll = s.roll >> 8; // Q8 of 0..4
+  const w = 256 + ((slow(s, end ? 1301000 : 1789000, end * 21000) * 90) >> 14);
+  const base = roll < 512 ? 110 + ((roll * 460) >> 9) : 570 + (((roll - 512) * 1350) >> 9); // 1024 to the turn
+  const arc = ((base * w) >> 8) * 64, half = arc >> 1, cap = half < 16384 ? sinA(half) : 16384;
+  const gain = tdiv(16384 * 4096, cap) >> 0, inn = clip((arc - 36000) >> 6, 0, 700); // the inner edge comes in as the roll closes
+  const q1 = (Math.imul(s.t, 1025000) >>> 16) + end * 9000, q2 = (Math.imul(s.t, 3532000) >>> 16) + end * 22000;
+  let mx = 0, mz = 0;
+  for (let i = 0; i < NS; i++) {
+    const u = i * 2 - (NS - 1), a = tdiv(half * u, NS - 1);
+    let r = 1024 - ((inn * (u + NS)) >> 9);
+    r += (sinA((u * 80 + q1) & 65535) * 260 + sinA((u * 245 + q2) & 65535) * 110) >> 14;
+    const g = (r * gain) >> 10;
+    X[i] = (sinA(a & 65535) * g) >> 14;
+    Z[i] = (cosA(a & 65535) * g) >> 14;
+    mx += X[i];
+    mz += Z[i];
+  }
+  mx = tdiv(mx, NS);
+  mz = tdiv(mz, NS);
+  for (let i = 0; i < NS; i++) {
+    X[i] -= mx;
+    Z[i] -= mz;
+  }
+}
+
+export function setup() {}
+export function update(dt, input, params) {
+  if (!params.st) params.st = newState();
+  const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06], btn = (input && input.btnPressed) || [];
+  const kn = (v) => clip(Math.floor(v * 256), -256, 256);
+  s.k1 = kn(kv[0]);
+  s.k2 = clip(Math.floor(kv[1] * 256), 0, 1024);
+  s.k3 = kn(kv[2]);
+  s.k4 = kn(kv[3]);
+  if (!s.init) {
+    s.init = true;
+    s.rs = rnd32() || 1;
+    s.t = rnd(s, 65536) * 16;
+    s.wind = s.k1 * 256;
+    s.roll = s.k2 * 256;
+    s.film = s.k3 * 256;
+    s.loose = s.k4 * 256;
+    s.to = s.from = rnd(s, PAIRS.length);
+    s.wait = 300;
+    for (let y = 1, a = 0; y < H; y++) s.th[y] = a += 236000 + s.k1 * 9200;
+    for (let i = 0; i < 240; i++) tick(s);
+  }
+  if (btn[0]) kick(s, -1, 52000);
+  if (btn[1]) kick(s, 1, 52000);
+  if (btn[2]) kick(s, 0, 52000);
+  if (btn[3]) nextPair(s);
+  s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
+  while (s.acc >= TICK) {
+    s.acc -= TICK;
+    tick(s);
+  }
+}
+
+const A = new Int32Array(W + 2), B = new Int32Array(W + 2);
+export function draw(display, params) {
+  const s = params.st, { th, X0, Z0, X1, Z1, wt } = s;
+  if (s.shown !== s.from * 100000 + s.to * 1000 + s.fade) {
+    s.shown = s.from * 100000 + s.to * 1000 + s.fade;
+    const p = PAIRS[s.from], q = PAIRS[s.to], c = [];
+    for (let i = 0; i < 6; i++) c[i] = mix(p[i], q[i], s.fade);
+    for (let i = 0; i < LEVELS; i++) {
+      s.near[i] = shade(c[0], c[1], c[2], TONE[i]);
+      s.far[i] = shade(c[3], c[4], c[5], TONE[i]);
+    }
+  }
+  section(s, X0, Z0, 0);
+  section(s, X1, Z1, 1);
+  for (let i = 0; i < NS; i++) {
+    X1[i] -= X0[i];
+    Z1[i] -= Z0[i];
+  }
+  // light along the width: a film and threads in it, and the two edges fade out
+  const film = s.film >> 8, k = film < 0 ? ((film + 256) * 150) >> 8 : 150 + ((film * 362) >> 8); // 0..512
+  for (let i = 0; i < NS; i++) {
+    const m = (i + 4) % 12, d = iabs(m * 2 - 11), th1 = d < 2 ? 256 : d < 4 ? 150 : d < 6 ? 30 : 0; // twelve samples to a thread
+    const e = Math.min(i, NS - 1 - i), edge = e < 12 ? e * 20 + 20 : 256;
+    wt[i] = (((104 * (512 - k) + ((th1 * 5) >> 1) * k) >> 9) * edge) >> 8;
+  }
+  const len = 14600 + ((slow(s, 1590000, 5000) * 900) >> 14), cy = 16384 + ((slow(s, 1021000, 40000) * 900) >> 14), perLen = tdiv(16777216, len);
+  for (let y = 0; y < H; y++) {
+    const Y = y * 256 + 128 - cy, v = (iabs(Y) * perLen) >> 16;
+    if (v >= 256) {
+      for (let x = 0; x < W; x++) display.setPixel(x, y, 0, 0, 0);
+      continue;
+    }
+    const tw = iabs(th[y < H - 1 ? y + 1 : y] - th[y ? y - 1 : y]) >> 16, keep = WRING[tw > 256 ? 256 : tw];
+    let R = 5000 + ((sinA((y * 300 + (Math.imul(s.t, 1490000) >>> 16)) & 65535) * 1000 + sinA((y * 560 - (Math.imul(s.t, 2017000) >>> 16)) & 65535) * 560) >> 14);
+    R = (((R * keep) >> 8) * ENV[v]) >> 8;
+    const cx = 8192 - 128 + ((sinA((y * 210 + (Math.imul(s.t, 1193000) >>> 16)) & 65535) * 1500 + sinA((y * 430 - (Math.imul(s.t, 811000) >>> 16)) & 65535) * 800) >> 14);
+    const a = (th[y] >> 10) & 65535, co = cosA(a), si = sinA(a), cR = (co * R) >> 14, sR = (si * R) >> 14, c8 = co >> 6, s8 = si >> 6;
+    const lit = 40 + tdiv(R * 216, 6200);
+    A.fill(0);
+    B.fill(0);
+    for (let i = 0; i < NS; i++) {
+      const X = X0[i] + ((X1[i] * y) >> 7), Z = Z0[i] + ((Z1[i] * y) >> 7);
+      const x = cx + ((X * cR + Z * sR) >> 12), xi = x >> 8;
+      if (xi < 0 || xi >= W - 1) continue;
+      const w = (wt[i] * lit) >> 8, n = clip((((Z * c8 - X * s8) >> 12) + 256) >> 1, 0, 256), f = x & 255, wn = (w * n) >> 8, wf = w - wn;
+      A[xi] += wn * (256 - f);
+      A[xi + 1] += wn * f;
+      B[xi] += wf * (256 - f);
+      B[xi + 1] += wf * f;
+    }
+    for (let x = 0; x < W; x++) {
+      const a1 = A[x] * 5 >> 14, b1 = B[x] * 5 >> 14, c = s.near[a1 > 511 ? 511 : a1] + s.far[b1 > 511 ? 511 : b1];
+      const r = c >> 20, g = (c >> 10) & 1023, b = c & 1023;
+      display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+    }
+  }
+}

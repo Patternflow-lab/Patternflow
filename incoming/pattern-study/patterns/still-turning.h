@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Pattern: Still Turning
+// Author:  patternflow-lab
+// Lineage: the torsional wave machine of John Shive (Bell Labs, 1959), with a rolled translucent sheet in place of the rods; original, pattern round 679
+// Twin:    incoming/pattern-study/patterns/still-turning.js (the JavaScript is the source of truth)
+// Round:   679
+//
+// The device's copy of Still Turning, in the form Pattern Lab's C++ export
+// writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
+// Paste it into Pattern Lab's To hardware and Apply, or build it with
+// firmware/toolchain/port_preset.py and build_module.py into a .pfm.
+//
+// Cost. Everything is integer, nothing is taken from the heap and no frame is kept. The physics is 128 angles and 128
+// speeds, one pass over them 60 times a second. A frame is drawn a row at a time into two lines of 64 sums: 192 points
+// of the sheet are turned by the row's one angle, six multiplies each, and each point's light is split between the two
+// LEDs it falls between. So the work is the same whatever the sheet does, and the bright folds cost nothing: they are
+// where the points land close together. No libm call runs after setup().
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
+#include "src/core_encoders.h"
+#include "src/core_canvas.h"
+#include "src/core_params.h"
+#include "src/core_math.h"
+#include "src/core_mem.h"
+
+namespace StillTurning {
+const char* NAME = "Still Turning";
+const char* const KNOB_LABELS[4] = {"Wind", "Roll", "Threads", "Loose"};
+
+constexpr bool ABSOLUTE_READY = true;
+constexpr int FRAME_W = 64;
+constexpr int FRAME_H = 128;
+
+constexpr int32_t W = 64, H = 128;
+constexpr uint32_t TICK = 16667;     // 60 ticks a second
+constexpr int32_t NS = 192;          // samples across the sheet
+constexpr int32_t TURN = 1 << 26;    // one turn of a row
+constexpr int32_t LEVELS = 512, KICKS = 4, PAIRN = 6;
+// two colours at a time, the side near you and the side away: where the sheet is thin, where it is seen through itself, where it folds
+static const uint32_t PAIRS[PAIRN][6] = {
+    {0x3c0c00, 0xff5a18, 0xffe2b4, 0x080a3c, 0x3040e6, 0xc4d0ff},
+    {0x3c001c, 0xff2864, 0xffd8cc, 0x001c26, 0x0096a0, 0xbefff0},
+    {0x341a00, 0xffa014, 0xfff0be, 0x1c0432, 0x7c28dc, 0xe6c8ff},
+    {0x2c0614, 0xff7882, 0xfff0e6, 0x02142e, 0x1464f0, 0xbedcff},
+    {0x002416, 0x28d28c, 0xe6ffdc, 0x0c0634, 0x4c32e0, 0xd0c8ff},
+    {0x2a1c10, 0xf0c08c, 0xfffaeb, 0x2e0006, 0xdc1428, 0xffbeaa},
+};
+
+float windK = 0.0f, rollK = 2.0f, threadsK = 0.0f, looseK = 0.06f;  // where the Lab opens them
+
+static int16_t SINE[1025], ENV[257], WRING[257], TONE[LEVELS];
+static uint32_t NEARC[LEVELS], FARC[LEVELS];  // the two sides' colours by how much sheet lies over an LED, packed in tens
+static int32_t TH[H], OM[H], SET[H];          // each row's angle, its speed, and where it would like to stand from the next
+static int32_t X0[NS], Z0[NS], X1[NS], Z1[NS], WT[NS];
+static int32_t KW[KICKS], KN[KICKS], KS[KICKS];
+static int32_t k1 = 0, k2 = 0, k3 = 0, k4 = 0, windS = 0, rollS = 0, filmS = 0, looseS = 0, waitT = 0;
+static int32_t from = 0, to = 0, fade = 256, shown = -1;
+static uint32_t rs = 1, acc = 0, t = 0;
+static bool init = false, ready = false;
+
+static inline int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
+static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
+static int32_t isqrt(uint32_t v) {
+  uint32_t r = 0;
+  for (uint32_t b = 1u << 15; b; b >>= 1)
+    if ((r + b) * (r + b) <= v) r += b;
+  return (int32_t)r;
+}
+static inline int32_t sinA(int32_t a) {  // 65536 to the turn
+  const int32_t i = (a >> 6) & 1023;
+  return SINE[i] + (((SINE[i + 1] - SINE[i]) * (a & 63)) >> 6);
+}
+static inline int32_t cosA(int32_t a) { return sinA(a + 16384); }
+static int32_t rnd(int32_t m) {
+  rs ^= rs << 13;
+  rs ^= rs >> 17;
+  rs ^= rs << 5;
+  return (int32_t)((rs >> 16) % (uint32_t)m);
+}
+static inline int32_t turnAt(uint32_t inc) { return (int32_t)((t * inc) >> 16); }
+static inline int32_t slow(uint32_t inc, int32_t ph) { return sinA((turnAt(inc) + ph) & 65535); }  // inc is 71582788 over the period in seconds
+static inline uint32_t lane(uint32_t a, uint32_t b, int sh, uint32_t k) { return (((a >> sh) & 255) * (256 - k) + ((b >> sh) & 255) * k) >> 8; }
+static inline uint32_t mix(uint32_t a, uint32_t b, uint32_t k) { return (lane(a, b, 16, k) << 16) | (lane(a, b, 8, k) << 8) | lane(a, b, 0, k); }
+// three colours over 0..256, packed in tens so that two of them add without a carry
+static uint32_t shade(uint32_t c0, uint32_t c1, uint32_t c2, int32_t g) {
+  const uint32_t c = g < 40 ? mix(0, c0, g * 256 / 40) : g < 150 ? mix(c0, c1, (g - 40) * 256 / 110) : mix(c1, c2, (g - 150) * 256 / 106);
+  return (((c >> 16) & 255) << 20) | (((c >> 8) & 255) << 10) | (c & 255);
+}
+
+static void kick(int32_t where, int32_t size) {
+  for (int32_t i = 0; i < KICKS; i++)
+    if (!KN[i]) {
+      KW[i] = where;
+      KN[i] = 24;
+      KS[i] = size;
+      return;
+    }
+}
+static void nextPair() {
+  if (fade < 256) return;
+  from = to;
+  to = (to + 1 + rnd(PAIRN - 1)) % PAIRN;
+  fade = 0;
+}
+
+static void tick() {
+  t++;
+  // the hand on a knob moves in steps, the sheet does not
+  windS += (k1 * 256 - windS) >> 5;
+  rollS += (k2 * 256 - rollS) >> 5;
+  filmS += (k3 * 256 - filmS) >> 4;
+  looseS += (k4 * 256 - looseS) >> 4;
+  const int32_t lo = looseS >> 8, wind = windS >> 8;
+  // a slow wandering of how far each row would like to stand from the next
+  const int32_t base = 236000 + wind * 9200, amp = 70 + ((lo + 256) >> 2), p1 = turnAt(1936000u), p2 = turnAt((uint32_t)-1223000);
+  for (int32_t y = 0; y < H - 1; y++) SET[y] = base + ((sinA((y * 620 + p1) & 65535) * 3 + sinA((y * 1130 + p2) & 65535) * 2) >> 4) * amp;
+  const int32_t c2 = lo < 0 ? 60 + ((-lo * 90) >> 8) : 60 - ((lo * 52) >> 8);  // the speed of a turn, squared, in rows a tick
+  const int32_t spin = (9000 + ((slow(737000u, 0) * 5 + slow(1170000u, 20000) * 4) >> 3)) * 4;  // the air turns it, and thinks better of it
+  int32_t d0 = 0, o0 = OM[0];
+  for (int32_t y = 0; y < H; y++) {
+    const int32_t d1 = y < H - 1 ? TH[y + 1] - TH[y] - SET[y] : 0, o = OM[y], o1 = y < H - 1 ? OM[y + 1] : o;
+    int32_t v = o + ((d1 - d0) >> 8) * c2 + ((o1 - o - o + o0) >> 4);
+    v += (spin - v) >> 8;
+    d0 = d1;
+    o0 = o;
+    OM[y] = v;
+  }
+  for (int32_t i = 0; i < KICKS; i++) {
+    if (!KN[i]) continue;
+    const int32_t n = KN[i]--, push = (KS[i] * (n > 12 ? 25 - n : n)) >> 3, w = KW[i], ya = w < 0 ? 0 : w > 0 ? H - 14 : 57;
+    for (int32_t y = ya; y < ya + 14; y++) OM[y] += push;
+  }
+  for (int32_t y = 0; y < H; y++) TH[y] += OM[y];
+  if (iabs(TH[64]) > TURN * 4) {
+    const int32_t back = TH[64] > 0 ? TURN * 4 : -TURN * 4;
+    for (int32_t y = 0; y < H; y++) TH[y] -= back;
+  }
+  if (--waitT <= 0) {
+    waitT = 540 + rnd(900);
+    const int32_t where = rnd(2) ? 1 : -1, way = rnd(4) ? 1 : -1;
+    kick(where, way * (12000 + rnd(18000)));
+  }
+  if (fade < 256 && (t & 1)) fade++;
+}
+
+// one end of the sheet's cross-section, seen along its axis
+static void section(int32_t* X, int32_t* Z, int32_t end) {
+  const int32_t roll = rollS >> 8;  // Q8 of 0..4
+  const int32_t w = 256 + ((slow(end ? 1301000u : 1789000u, end * 21000) * 90) >> 14);
+  const int32_t base = roll < 512 ? 110 + ((roll * 460) >> 9) : 570 + (((roll - 512) * 1350) >> 9);  // 1024 to the turn
+  const int32_t arc = ((base * w) >> 8) * 64, half = arc >> 1, cap = half < 16384 ? sinA(half) : 16384;
+  const int32_t gain = 16384 * 4096 / cap, inn = clip((arc - 36000) >> 6, 0, 700);  // the inner edge comes in as the roll closes
+  const int32_t q1 = turnAt(1025000u) + end * 9000, q2 = turnAt(3532000u) + end * 22000;
+  int32_t mx = 0, mz = 0;
+  for (int32_t i = 0; i < NS; i++) {
+    const int32_t u = i * 2 - (NS - 1), a = half * u / (NS - 1);
+    int32_t r = 1024 - ((inn * (u + NS)) >> 9);
+    r += (sinA((u * 80 + q1) & 65535) * 260 + sinA((u * 245 + q2) & 65535) * 110) >> 14;
+    const int32_t g = (r * gain) >> 10;
+    X[i] = (sinA(a & 65535) * g) >> 14;
+    Z[i] = (cosA(a & 65535) * g) >> 14;
+    mx += X[i];
+    mz += Z[i];
+  }
+  mx /= NS;
+  mz /= NS;
+  for (int32_t i = 0; i < NS; i++) {
+    X[i] -= mx;
+    Z[i] -= mz;
+  }
+}
+
+void setup() {
+  for (int32_t a = 0; a <= 1024; a++) {  // Bhaskara's sine, 1024 to the turn, Q14
+    const int32_t p = a & 511, q = p * (512 - p), v = (int32_t)((int64_t)65536 * q / (327680 - q));
+    SINE[a] = (int16_t)(a == 1024 ? 0 : a < 512 ? v : -v);
+  }
+  for (int32_t i = 0; i <= 256; i++) {  // the half width along the body, from the middle to a tip, Q8
+    const int32_t a = (i * i) >> 8, r = isqrt((uint32_t)(65536 - ((a * i * 3 + a * a) >> 2)));
+    ENV[i] = (int16_t)((r + ((r * r) >> 8)) >> 1);
+    // how much of its width a row keeps by how hard it is wrung: 256 is an eighth of a turn from one row to the next
+    WRING[i] = (int16_t)(65536 / isqrt((uint32_t)(65536 + i * i * 26)));
+  }
+  for (int32_t i = 0, e = 65536; i < LEVELS; i++) {  // how full an LED is by how much sheet lies over it
+    TONE[i] = (int16_t)(256 - (e >> 8));
+    e -= e / 74;
+  }
+  ready = true;
+}
+
+static inline int32_t knob256(float v, int32_t lo, int32_t hi) { return clip(PFMath::ifloor(v * 256.0f), lo, hi); }
+
+void update(float dt, const InputFrame& input) {
+  if (!ready) return;
+  PFParams::apply(input, 0, &windK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 1, &rollK, 0.0f, 4.0f, 4.0f / 48.0f);
+  PFParams::apply(input, 2, &threadsK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 3, &looseK, -1.0f, 1.0f, 2.0f / 48.0f);
+  k1 = knob256(windK, -256, 256);
+  k2 = knob256(rollK, 0, 1024);
+  k3 = knob256(threadsK, -256, 256);
+  k4 = knob256(looseK, -256, 256);
+  if (!init) {
+    init = true;
+    rs = esp_random();
+    if (!rs) rs = 1;
+    t = (uint32_t)rnd(65536) * 16;
+    windS = k1 * 256;
+    rollS = k2 * 256;
+    filmS = k3 * 256;
+    looseS = k4 * 256;
+    to = from = rnd(PAIRN);
+    waitT = 300;
+    for (int32_t y = 1; y < H; y++) TH[y] = TH[y - 1] + 236000 + k1 * 9200;
+    for (int32_t i = 0; i < 240; i++) tick();
+  }
+  if (input.btnPressed[0]) kick(-1, 52000);
+  if (input.btnPressed[1]) kick(1, 52000);
+  if (input.btnPressed[2]) kick(0, 52000);
+  if (input.btnPressed[3]) nextPair();
+  acc += (uint32_t)clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
+  while (acc >= TICK) {
+    acc -= TICK;
+    tick();
+  }
+}
+
+void draw() {
+  PFCanvas::setFrame(FRAME_W, FRAME_H);
+  if (!init) {
+    PFCanvas::present();
+    return;
+  }
+  const int32_t show = from * 100000 + to * 1000 + fade;
+  if (shown != show) {
+    shown = show;
+    uint32_t c[6];
+    for (int32_t i = 0; i < 6; i++) c[i] = mix(PAIRS[from][i], PAIRS[to][i], (uint32_t)fade);
+    for (int32_t i = 0; i < LEVELS; i++) {
+      NEARC[i] = shade(c[0], c[1], c[2], TONE[i]);
+      FARC[i] = shade(c[3], c[4], c[5], TONE[i]);
+    }
+  }
+  section(X0, Z0, 0);
+  section(X1, Z1, 1);
+  for (int32_t i = 0; i < NS; i++) {
+    X1[i] -= X0[i];
+    Z1[i] -= Z0[i];
+  }
+  // light along the width: a film and threads in it, and the two edges fade out
+  const int32_t film = filmS >> 8, k = film < 0 ? ((film + 256) * 150) >> 8 : 150 + ((film * 362) >> 8);  // 0..512
+  for (int32_t i = 0; i < NS; i++) {
+    const int32_t m = (i + 4) % 12, d = iabs(m * 2 - 11), th1 = d < 2 ? 256 : d < 4 ? 150 : d < 6 ? 30 : 0;  // twelve samples to a thread
+    const int32_t e = i < NS - 1 - i ? i : NS - 1 - i, edge = e < 12 ? e * 20 + 20 : 256;
+    WT[i] = (((104 * (512 - k) + ((th1 * 5) >> 1) * k) >> 9) * edge) >> 8;
+  }
+  const int32_t len = 14600 + ((slow(1590000u, 5000) * 900) >> 14), cy = 16384 + ((slow(1021000u, 40000) * 900) >> 14), perLen = 16777216 / len;
+  const int32_t w1 = turnAt(1490000u), w2 = turnAt(2017000u), w3 = turnAt(1193000u), w4 = turnAt(811000u);
+  int32_t A[W + 1], B[W + 1];
+  for (int32_t y = 0; y < H; y++) {
+    const int32_t Y = y * 256 + 128 - cy, v = (iabs(Y) * perLen) >> 16;
+    if (v >= 256) {
+      for (int32_t x = 0; x < W; x++) PFCanvas::setPixel(x, y, 0, 0, 0);
+      continue;
+    }
+    const int32_t tw = iabs(TH[y < H - 1 ? y + 1 : y] - TH[y ? y - 1 : y]) >> 16, keep = WRING[tw > 256 ? 256 : tw];
+    int32_t R = 5000 + ((sinA((y * 300 + w1) & 65535) * 1000 + sinA((y * 560 - w2) & 65535) * 560) >> 14);
+    R = (((R * keep) >> 8) * ENV[v]) >> 8;
+    const int32_t cx = 8192 - 128 + ((sinA((y * 210 + w3) & 65535) * 1500 + sinA((y * 430 - w4) & 65535) * 800) >> 14);
+    const int32_t a = (TH[y] >> 10) & 65535, co = cosA(a), si = sinA(a), cR = (co * R) >> 14, sR = (si * R) >> 14, c8 = co >> 6, s8 = si >> 6;
+    const int32_t lit = 40 + R * 216 / 6200;
+    for (int32_t x = 0; x <= W; x++) A[x] = B[x] = 0;
+    for (int32_t i = 0; i < NS; i++) {
+      const int32_t X = X0[i] + ((X1[i] * y) >> 7), Z = Z0[i] + ((Z1[i] * y) >> 7);
+      const int32_t x = cx + ((X * cR + Z * sR) >> 12), xi = x >> 8;
+      if ((uint32_t)xi >= (uint32_t)(W - 1)) continue;
+      const int32_t w = (WT[i] * lit) >> 8, n = clip((((Z * c8 - X * s8) >> 12) + 256) >> 1, 0, 256), f = x & 255, wn = (w * n) >> 8, wf = w - wn;
+      const int32_t na = wn * f, fa = wf * f;
+      A[xi] += (wn << 8) - na;
+      A[xi + 1] += na;
+      B[xi] += (wf << 8) - fa;
+      B[xi + 1] += fa;
+    }
+    for (int32_t x = 0; x < W; x++) {
+      const int32_t a1 = (A[x] * 5) >> 14, b1 = (B[x] * 5) >> 14;
+      const uint32_t c = NEARC[a1 > 511 ? 511 : a1] + FARC[b1 > 511 ? 511 : b1], r = c >> 20, g = (c >> 10) & 1023, b = c & 1023;
+      PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));
+    }
+  }
+  PFCanvas::present();
+}
+}  // namespace StillTurning
