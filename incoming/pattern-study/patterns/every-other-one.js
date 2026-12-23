@@ -11,315 +11,363 @@
 // @matrix 64x128
 // @knobs Way=-1..1, Shares=0..4, Climb=-1..1, Handful=0..1
 const W = 64, H = 128, N = W * H;
-const TICK = 16667;
+const TICK = 16667; // 60 ticks a second
 const FLOOR = 102; // first row of the floor
 const REST_Y = 88; // the ball's centre when it stands
-const R = 19;
-const NW = 12; // colourways
-const NI = 8; // inks a colourway: ground, its stripe, the ball's two, floor, dark, shine, table
-const INKS = [
-  0x1b1f8a, 0x2f4fd8, 0xff4a2a, 0xfff0c8, 0xffb81a, 0x0a0a30, 0xffffff, 0x06060e,
-  0xff4f86, 0xff86aa, 0x12c8b0, 0xfff4dc, 0x3a1a78, 0x5c0f3a, 0xffffff, 0x06060e,
-  0x0f8a5c, 0x35b87a, 0xffcf33, 0xfff6d8, 0xe8385a, 0x06351f, 0xffffff, 0x06060e,
-  0xf26a10, 0xffa03a, 0x3412a0, 0xffeccc, 0x36b8ee, 0x5a1e00, 0xffffff, 0x06060e,
-  0x4a1fb8, 0x7a4ae8, 0xb8f03a, 0xf4ffd8, 0xff5aa0, 0x180548, 0xffffff, 0x06060e,
-  0x189fd8, 0x62c8f0, 0xff3f78, 0xffffff, 0xffdf40, 0x003a58, 0xffffff, 0x06060e,
-  0xd8203a, 0xf04a50, 0x2ad0e0, 0xffefd8, 0x1a2a78, 0x4a0414, 0xffffff, 0x06060e,
-  0xf0b010, 0xffd040, 0xd82070, 0xfff8e0, 0x1878c0, 0x5a3400, 0xffffff, 0x06060e,
-  0x0a7a88, 0x20a8b0, 0xff8a30, 0xfff2d0, 0x7a2a90, 0x02303a, 0xffffff, 0x06060e,
-  0xe8d0a0, 0xfff0d0, 0xe03030, 0x2048b0, 0x20a070, 0x201830, 0xffffff, 0x06060e,
-  0x16161e, 0x34344a, 0xff3a50, 0xf8f8f8, 0xd8d8e8, 0x000008, 0xffffff, 0x06060e,
-  0x88c818, 0xb0e040, 0x5a18a8, 0xfff8e0, 0xf04828, 0x1c3a00, 0xffffff, 0x06060e,
+const R = 19; // its radius
+const WAYS = 12; // colourways
+const INKS = 8; // to a colourway: ground, its stripe, the ball's two, the floor, the dark, the shine, spare
+const INK = [
+  0x1b1f8a, 0x2f4fd8, 0xff4a2a, 0xfff0c8, 0xffb81a, 0x0a0a30, 0xffffff, 0,
+  0xff4f86, 0xff86aa, 0x12c8b0, 0xfff4dc, 0x3a1a78, 0x5c0f3a, 0xffffff, 0,
+  0x0f8a5c, 0x35b87a, 0xffcf33, 0xfff6d8, 0xe8385a, 0x06351f, 0xffffff, 0,
+  0xf26a10, 0xffa03a, 0x3412a0, 0xffeccc, 0x36b8ee, 0x5a1e00, 0xffffff, 0,
+  0x4a1fb8, 0x7a4ae8, 0xb8f03a, 0xf4ffd8, 0xff5aa0, 0x180548, 0xffffff, 0,
+  0x189fd8, 0x62c8f0, 0xff3f78, 0xffffff, 0xffdf40, 0x003a58, 0xffffff, 0,
+  0xd8203a, 0xf04a50, 0x2ad0e0, 0xffefd8, 0x1a2a78, 0x4a0414, 0xffffff, 0,
+  0xf0b010, 0xffd040, 0xd82070, 0xfff8e0, 0x1878c0, 0x5a3400, 0xffffff, 0,
+  0x0a7a88, 0x20a8b0, 0xff8a30, 0xfff2d0, 0x7a2a90, 0x02303a, 0xffffff, 0,
+  0xe8d0a0, 0xfff0d0, 0xe03030, 0x2048b0, 0x20a070, 0x201830, 0xffffff, 0,
+  0x16161e, 0x34344a, 0xff3a50, 0xf8f8f8, 0xd8d8e8, 0x000008, 0xffffff, 0,
+  0x88c818, 0xb0e040, 0x5a18a8, 0xfff8e0, 0xf04828, 0x1c3a00, 0xffffff, 0,
 ];
-// which colourway each of the sixteen shares wears, counted on from the whole picture's
-const WEAR = [0, 3, 7, 5, 2, 8, 4, 10, 6, 1, 9, 11, 5, 4, 3, 2];
+// two more floors each colourway will stand on
+const FLOORS = [
+  0x18b0a0, 0xffc830, 0xffc830, 0x1c68c8, 0xff8a28, 0x282070, 0xffb020, 0x18a078, 0xffb428, 0x6a2a98, 0xf0641e, 0x5a28a0,
+  0xe82850, 0x108870, 0x2a50d0, 0x207a58, 0x18b878, 0xe03c60, 0x10a090, 0xff6a5a, 0xe83850, 0xe82860, 0x2868d8, 0x1888d0,
+];
+// and two bolder stripes, for the backdrops drawn large
+const STRIPES = [
+  0xf03c78, 0xffc830, 0x0a4a90, 0xffd84a, 0xe0408a, 0x1c48b8, 0xff9a28, 0xf0602a, 0x40d8a0, 0xf08a70, 0x2a5ad0, 0xffe040,
+  0x12a0b0, 0x7a2ad0, 0xc8dc30, 0xd81e5a, 0x2090e0, 0xf4f0d8, 0x5a1a90, 0xfff0c0, 0xffd8a0, 0x80c8c0, 0xb01e46, 0x0c8a6a,
+];
+const HAND = [0, 0, 1, 1, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4]; // how thick a handful is, 2^this columns and 2^this rows, for each eighth of the knob
+const LEAN = [176, 118, 62]; // how far each skin's pole leans our way, 1024 to the turn
 
-const LEAN = [176, 118, 62]; // how far each skin's pole leans our way
-const SIN = new Int32Array(1024);
-for (let i = 0; i < 1024; i++) SIN[i] = Math.round(Math.sin((i * 2 * Math.PI) / 1024) * 16384);
-const ANG = new Uint16Array(N), RAD = new Uint16Array(N); // round the foot of the rays; RAD in 1/16 LED
+const tdiv = (a, b) => Math.trunc(a / b);
+const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
+const isqrt = (a) => { let r = 0; for (let b = 1 << 15; b; b >>= 1) if ((r + b) * (r + b) <= a) r += b; return r; };
+
+const SINE = new Int16Array(1024); // Bhaskara's, Q14
+for (let a = 0; a < 1024; a++) { const p = a & 511, q = p * (512 - p), v = tdiv(65536 * q, 327680 - q); SINE[a] = a < 512 ? v : -v; }
+const ANG = new Uint16Array(N), RAD = new Uint16Array(N); // each LED from the foot of the rays: the angle, 65536 to the turn, and how far, 1/16 LED
 for (let y = 0; y < H; y++)
   for (let x = 0; x < W; x++) {
-    const dx = x - 31.5, dy = y - FLOOR + 0.5;
-    ANG[y * W + x] = Math.round((Math.atan2(dy, dx) / (2 * Math.PI)) * 65536) & 65535;
-    RAD[y * W + x] = Math.round(Math.sqrt(dx * dx + dy * dy) * 16);
+    const dx = 2 * x - 63, dy = 2 * (y - FLOOR) + 1, ax = Math.abs(dx), ay = Math.abs(dy), lo = Math.min(ax, ay), hi = Math.max(ax, ay);
+    const t = tdiv(lo * 1024, hi), a = t * 8 + ((t * (1024 - t) * 2848) >> 20), b = ax >= ay ? a : 16384 - a, c = dx < 0 ? 32768 - b : b;
+    ANG[y * W + x] = (dy < 0 ? -c : c) & 65535;
+    RAD[y * W + x] = isqrt(64 * (dx * dx + dy * dy));
   }
-const ROOT = new Uint8Array(1025); // sqrt(1 - q) in 1/255, q in 1/1024
-for (let i = 0; i <= 1024; i++) ROOT[i] = Math.round(Math.sqrt(1 - i / 1024) * 255);
-const EASE = new Uint16Array(257);
-for (let i = 0; i <= 256; i++) {
-  const t = Math.min(1, Math.max(0, (i - 40) / 176));
-  EASE[i] = Math.round(t * t * (3 - 2 * t) * 256);
-}
+const ROOT = new Uint8Array(1025); // the root of 1 - q, 255 for one, q in 1/1024
+for (let i = 0; i <= 1024; i++) ROOT[i] = (isqrt((1024 - i) * 1024) * 255) >> 10;
+const EASE = new Uint16Array(257); // still, then over, then still
+for (let i = 0; i <= 256; i++) { const t = tdiv(clip(i - 40, 0, 176) * 256, 176); EASE[i] = (t * t * (768 - 2 * t)) >> 16; }
 const REC = new Int32Array(257);
-for (let i = 0; i <= 256; i++) REC[i] = Math.floor(16777216 / (512 - i));
+for (let i = 0; i <= 256; i++) REC[i] = tdiv(16777216, 512 - i);
 
-const rnd = (n) => Math.floor(Math.random() * n);
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const scene = () => ({ kind: 0, big: 0, bold: 0, at: 0, pace: 160, floor: 0, ways: new Uint8Array(16) });
 
 function newState() {
-  const s = {
-    acc: 0, tick: 0,
-    // the dealer
-    lb: 0, px: 6, py: 7, kx: 0, ky: 0, ax: -1, dir: 1, prog: 0, dur: 60, rest: 40, mode: 0,
-    tx: 1, ty: 1, climb: 0, wx: true, wy: true, n: 2,
+  return {
+    rs: 1, init: false, acc: 0,
+    // the dealer. lb, lc: a handful is 2^lb columns or 2^lc rows. px, py: how many deals bring it round. kx, ky: how many it has had. ax: which way it is being dealt now.
+    lb: 0, lc: 0, px: 6, py: 7, kx: 0, ky: 0, ax: -1, dir: 1, prog: 0, dur: 48, rest: 22, first: true,
+    n: 2, tx: 1, ty: 1, side: 0, climb: 0, byCount: false, gx: 0, gy: 0, whole: false,
     // the ball
-    ph: 0, fly: 40, flyN: 72, apex: 62 * 256, x0: 24 * 256, x1: 40 * 256, sq: 0, hit: 0, skin: 0, roll: 0, spin: 0, rv: 500, sv: 900, tilt: 170, tw: 0,
-    // two backdrops, the old and the one bursting over it
-    bg: [{ k: 0, a: 0, v: 40, w: 0 }, { k: 0, a: 0, v: 40, w: 0 }], burst: 400, bx: 32, since: 0,
-    pic: new Uint16Array(N), yt: new Uint8Array(N), xt: new Uint8Array(W), pal: new Int32Array(2 * 16 * NI), pr: new Int32Array(2 * 16 * NI),
+    fly: 36, flyN: 62, apex: 60 * 256, x0: 20 * 256, x1: 44 * 256, hit: 0, sq: 0, skin: 0, many: 0, big: false, roll: 0, spin: 0, rv: 400, sv: 900, tilt: 176, tw: 0,
+    // two backdrops, the old one and the one bursting over it
+    bag: new Uint8Array(WAYS), worn: new Uint8Array(WAYS), next: WAYS, old: scene(), now: scene(), burst: 400, bx: 32, since: 0,
+    pic: new Uint16Array(N), yt: new Uint8Array(N), yz: new Uint16Array(H), xt: new Uint8Array(W), xz: new Uint16Array(W),
+    py4: new Int32Array(2 * 32 * INKS), pal: new Int32Array(2 * 64 * INKS),
   };
-  s.bg[1].w = rnd(NW);
-  s.bg[0].w = s.bg[1].w;
-  return s;
+}
+function rnd(s, n) {
+  s.rs = (Math.imul(s.rs, 1664525) + 1013904223) >>> 0;
+  return ((s.rs >>> 16) * n) >>> 16;
 }
 
-function chooseAxis(s) {
-  // where to next: 0 on the way to the favourite, 1 on round to the whole again
-  let rx, ry;
-  if (s.mode === 0) { rx = s.tx - s.kx; ry = s.ty - s.ky; }
-  else { rx = s.wx && s.kx !== 0 || s.wx && s.left0 ? s.px - s.kx : 0; ry = s.wy && s.ky !== 0 || s.wy && s.left0 ? s.py - s.ky : 0; }
-  return [rx, ry];
+function shuffle(s, p) {
+  for (let i = 0; i < WAYS; i++) p[i] = i;
+  for (let i = 0; i < WAYS - 1; i++) { const j = i + rnd(s, WAYS - i), t = p[i]; p[i] = p[j]; p[j] = t; }
 }
+// a new backdrop: what is drawn on it, how fast it goes, and which colourway each of the sixteen shares wears
+function dress(s, b, last) {
+  let k = rnd(s, 5);
+  if (k >= last.kind) k++;
+  b.kind = k;
+  b.at = rnd(s, 65536);
+  b.pace = (120 + rnd(s, 160)) * (rnd(s, 2) ? 1 : -1);
+  // the whole picture goes through all twelve before any comes back, and comes back on another floor
+  if (s.next === WAYS) { shuffle(s, s.bag); s.next = 0; if (s.bag[0] === last.ways[0]) { s.bag[0] = s.bag[7]; s.bag[7] = last.ways[0]; } }
+  const w = s.bag[s.next++], c = s.worn[w], p = b.ways;
+  s.worn[w] = c === 8 ? 0 : c + 1;
+  b.floor = c % 3;
+  b.bold = (c + tdiv(c, 3)) % 3;
+  b.big = b.bold ? 1 : rnd(s, 2);
+  shuffle(s, p);
+  let j = 0;
+  while (p[j] !== w) j++;
+  p[j] = p[0]; p[0] = w;
+  for (let i = 0; i < 4; i++) p[12 + i] = p[(i + 2) & 3];
+}
+
+const short = (d, p) => { const a = ((d % p) + p) % p; return a * 2 > p ? a - p : a; };
 
 function dealer(s) {
   if (s.ax >= 0) {
     if (++s.prog < s.dur) return;
-    if (s.ax === 0) s.kx = (s.kx + s.dir + s.px) % s.px; else s.ky = (s.ky + s.dir + s.py) % s.py;
+    if (s.ax === 0) { s.kx = (s.kx + s.dir + s.px) % s.px; s.gx -= s.dir; } else { s.ky = (s.ky + s.dir + s.py) % s.py; s.gy -= s.dir; }
     s.ax = -1;
-    s.left0 = false;
-    if (s.mode === 0 && s.kx === s.tx && s.ky === s.ty) { s.rest = s.n === 0 ? 300 : 330 + rnd(120); s.mode = 1; s.left0 = true; if (s.n > 0) s.left0 = false; }
-    else if (s.mode === 1 && s.kx === 0 && s.ky === 0) { s.rest = 150; s.mode = 0; if (s.n === 0) { s.mode = 1; s.left0 = true; s.rest = 360 + rnd(120); } }
-    else { const deep = (s.kx > 3 ? 1 : 0) + (s.ky > 3 ? 1 : 0) + (s.kx > 2 && s.ky > 2 ? 1 : 0); s.rest = deep ? 5 : 22; }
+    if (!s.byCount) { s.gx = short(s.tx - s.kx, s.px); s.gy = short(s.ty - s.ky, s.py); }
+    if (s.gx || s.gy) s.rest = s.first ? 12 : s.kx > 2 || s.ky > 3 ? 4 : 18;
+    else { s.first = false; s.rest = s.whole ? 130 + rnd(s, 90) : 240 + rnd(s, 150); }
     return;
   }
   if (--s.rest > 0) return;
-  let [rx, ry] = chooseAxis(s);
-  if (rx === 0 && ry === 0) {
-    if (s.mode === 0) { s.mode = 1; s.left0 = true; s.rest = 1; } else { s.mode = 0; s.rest = 60; }
-    return;
+  if (!s.byCount) { s.gx = short(s.tx - s.kx, s.px); s.gy = short(s.ty - s.ky, s.py); s.whole = false; }
+  if (s.gx === 0 && s.gy === 0) {
+    s.byCount = true;
+    if (s.whole) { s.whole = false; s.gx = s.tx; s.gy = s.ty; } // out to the favourite again
+    else {
+      const r = rnd(s, 4);
+      if (s.n === 0 || s.side !== 0 || r === 2) { // one way all round, and back to here
+        if (s.side > 0 || (s.side === 0 && rnd(s, 2))) s.gx = s.px; else s.gy = s.py;
+      } else if (r === 3) { s.gx = -s.kx; s.gy = -s.ky; s.whole = true; } // gather them up again
+      else { s.gx = (s.px - s.kx) % s.px; s.gy = (s.py - s.ky) % s.py; s.whole = true; } // go on dealing until it is one
+    }
+    if (s.gx === 0 && s.gy === 0) { s.rest = 60; return; }
   }
-  s.dir = 1;
-  if (Math.abs(ry) * s.px >= Math.abs(rx) * s.py) s.ax = 1; else s.ax = 0;
-  if ((s.ax ? ry : rx) < 0) s.dir = -1;
+  s.ax = Math.abs(s.gy) * s.px >= Math.abs(s.gx) * s.py ? 1 : 0;
+  s.dir = (s.ax ? s.gy : s.gx) < 0 ? -1 : 1;
   s.prog = 0;
-  const deep = s.kx > 2 && s.ky > 2 || s.kx > 3 || s.ky > 4;
-  s.dur = deep ? 40 : 62;
+  s.dur = s.first ? 46 : s.kx > 2 || s.ky > 3 ? 40 : 58;
 }
 
 function ball(s) {
   s.roll = (s.roll + s.rv) & 65535;
   s.spin = (s.spin + s.sv) & 65535;
   s.tw = (s.tw + 113) & 65535;
-  s.tilt = LEAN[s.skin] + ((SIN[s.tw >> 6] * 46) >> 14);
-  s.burst += 5 + (s.burst >> 5);
+  s.tilt = LEAN[s.skin] + ((SINE[s.tw >> 6] * 46) >> 14);
   s.since++;
-  for (const b of s.bg) b.a = (b.a + b.v) & 0xffffff;
+  s.burst = Math.min(400, s.burst + 5 + (s.burst >> 5));
+  s.old.at = (s.old.at + s.old.pace) & 0xfffff;
+  s.now.at = (s.now.at + s.now.pace) & 0xfffff;
   if (s.hit > 0) {
     s.hit--;
-    s.sq = (SIN[((12 - s.hit) * 512 / 12) | 0] * 88) >> 14;
-    if (s.hit === 0) {
-      s.sq = 0; s.fly = 0;
-      s.x0 = s.x1;
-      s.x1 = (20 + rnd(25)) * 256;
-      const big = rnd(7) === 0;
-      s.apex = (big ? 122 : 46 + rnd(28)) * 256;
-      s.flyN = big ? 96 : 52 + (((s.apex >> 8) - 46) * 17 / 28 | 0);
-      s.big = big;
-      s.sv = 500 + rnd(900);
-      s.rv = (s.x1 > s.x0 ? 1 : -1) * (200 + rnd(400));
-    }
+    s.sq = (SINE[tdiv((12 - s.hit) * 512, 12) & 1023] * 88) >> 14;
+    if (s.hit > 0) return;
+    s.sq = 0; s.fly = 0;
+    s.x0 = s.x1;
+    s.x1 = (20 + rnd(s, 25)) * 256;
+    s.big = s.many > 3 && rnd(s, 7) === 0; // thrown off the top; it comes down in another skin
+    s.many++;
+    const h = s.big ? 112 : 46 + rnd(s, 28);
+    s.apex = h * 256;
+    s.flyN = s.big ? 96 : 52 + tdiv((h - 46) * 17, 28);
+    s.sv = 500 + rnd(s, 900);
+    s.rv = (s.x1 > s.x0 ? 1 : -1) * (200 + rnd(s, 400));
     return;
   }
-  if (++s.fly >= s.flyN) {
-    s.hit = 12; s.fly = s.flyN;
-    if (s.since > 200 && rnd(2) === 0) {
-      s.bg[0] = s.bg[1];
-      let k = rnd(5); if (k >= s.bg[0].k) k++;
-      s.bg[1] = { k, a: rnd(65536) * 16, v: (rnd(2) ? 1 : -1) * (30 + rnd(40)), w: (s.bg[0].w + 1 + rnd(NW - 1)) % NW };
-      s.burst = 0; s.bx = s.x1 >> 8; s.since = 0;
-    }
+  if (s.big && s.fly === s.flyN >> 1) s.skin = (s.skin + 1 + rnd(s, 2)) % 3;
+  if (++s.fly < s.flyN) return;
+  s.hit = 12;
+  if (s.since > 150 && (s.since > 420 || rnd(s, 2))) {
+    const t = s.old; s.old = s.now; s.now = t;
+    dress(s, t, s.old);
+    s.burst = 0; s.bx = s.x1 >> 8; s.since = 0;
   }
-  if (s.big && s.fly === (s.flyN >> 1)) s.skin = (s.skin + 1 + rnd(2)) % 3;
 }
 
 export function update(dt, input, params) {
   if (!params.st) params.st = newState();
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
-  const way = clamp(kv[0], -1, 1), n = Math.floor(clamp(kv[1], 0, 4) + 0.5), lb = Math.floor(clamp(kv[3], 0, 1) * 4 + 0.5);
-  s.climb = Math.round(clamp(kv[2], -1, 1) * 640);
-  let tx = Math.floor((n * (1 + way)) / 2 + 0.499);
-  if (lb !== s.lb) { s.lb = lb; s.px = 6 - lb; s.py = 7 - lb; s.kx = 0; s.ky = 0; s.ax = -1; s.rest = 20; s.mode = 0; }
-  let ty = n - tx;
-  tx = Math.min(tx, s.px - 1); ty = Math.min(ty, s.py - 1);
-  s.wx = way > -0.6; s.wy = way < 0.6;
-  if (tx !== s.tx || ty !== s.ty || n !== s.n) { s.tx = tx; s.ty = ty; s.n = n; s.mode = 0; if (s.ax < 0) s.rest = Math.min(s.rest, 20); }
-  s.acc += Math.round(dt * 1e6);
-  while (s.acc >= TICK) { s.acc -= TICK; s.tick++; dealer(s); ball(s); }
+  const way = Math.floor(clip(kv[0], -1, 1) * 256), n = Math.floor(clip(kv[1], 0, 4) + 0.5), hand = Math.floor(clip(kv[3], 0, 1) * 8 + 0.5), lb = HAND[hand * 2], lc = HAND[hand * 2 + 1];
+  s.climb = Math.floor(clip(kv[2], -1, 1) * 640);
+  // of so many deals, how many go side by side and how many one over the other
+  const d = way * n; // 512 for one deal
+  let tx = n & 1 ? ((n - 1) >> 1) + ((d - 44 * n + 512) >> 9) : (n >> 1) + (d < 0 ? -((-d + 255) >> 9) : (d + 255) >> 9);
+  tx = clip(tx, 0, n);
+  const px = 6 - lb, py = 7 - lc, ty = Math.min(n - tx, py - 1);
+  tx = Math.min(tx, px - 1);
+  const side = way > 100 ? 1 : way < -100 ? -1 : 0;
+  if (!s.init) {
+    s.init = true;
+    s.rs = Math.floor(Math.random() * 4294967296) >>> 0;
+    s.old.kind = 5; s.old.ways[0] = 255;
+    for (let i = 0; i < WAYS; i++) s.worn[i] = rnd(s, 9);
+    dress(s, s.now, s.old);
+    s.now.kind = 0;
+    s.px = px; s.py = py; s.lb = lb; s.lc = lc; s.n = -1;
+    if (tx + ty > 2) { s.kx = Math.max(0, tx - 1); s.ky = Math.max(0, tx + ty - 2 - s.kx); }
+  }
+  if (lb !== s.lb || lc !== s.lc) { s.lb = lb; s.lc = lc; s.px = px; s.py = py; s.kx = Math.min(s.kx, px - 1); s.ky = Math.min(s.ky, py - 1); s.ax = -1; s.n = -1; }
+  if (tx !== s.tx || ty !== s.ty || n !== s.n || side !== s.side) {
+    s.tx = tx; s.ty = ty; s.n = n; s.side = side;
+    s.byCount = false;
+    if (s.ax < 0 && s.rest > 12 && !s.first) s.rest = 12;
+  }
+  s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
+  while (s.acc >= TICK) { s.acc -= TICK; dealer(s); ball(s); }
 }
 
 // ---- the poster ----
-function backdrop(s, b, i, x, y, base) {
-  let ph, d, w;
-  switch (b.k) {
-    case 0: // rays
-      ph = ANG[i] * 14 + (b.a >> 2) * 14; d = Math.abs((ph & 65535) - 32768) - 16384; w = 8 + ((d * RAD[i]) >> 17); break;
-    case 1: // rings
-      ph = RAD[i] * 256 - b.a * 3; d = Math.abs((ph & 65535) - 32768) - 16384; w = 8 + (d >> 9); break;
-    case 2: // waves
-      ph = y * 4096 + ((SIN[(x * 24 + (b.a >> 5)) & 1023] * 5) >> 1) + b.a; d = Math.abs((ph & 65535) - 32768) - 16384; w = 8 + (d >> 9); break;
-    case 3: // slanting stripes
-      ph = (x + y) * 2600 + b.a * 2; d = Math.abs((ph & 65535) - 32768) - 16384; w = 8 + (d >> 9); break;
-    case 4: { // halftone dots
-      const yy = y * 16 + (b.a >> 6), xx = x * 16 + (((yy >> 7) & 1) << 6);
-      const cx = (xx & 127) - 64 + 8, cy = (yy & 127) - 64, r = 18 + ((y * 58) >> 7); w = 8 + ((r * r - cx * cx - cy * cy) >> 8); break; }
-    default: { // zigzags
-      const tr = Math.abs((x & 31) - 16); ph = (y + tr) * 4096 + b.a * 2; d = Math.abs((ph & 65535) - 32768) - 16384; w = 8 + (d >> 9); }
+// how much of the stripe's ink the backdrop has at an LED, 0 to 16
+function backdrop(b, i, x, y) {
+  const big = b.big;
+  let p, r = 0, f = 9;
+  switch (b.kind) {
+    case 0: p = ANG[i] * (big ? 8 : 14) + b.at * 4; r = big ? RAD[i] * 2 : RAD[i]; break; // rays
+    case 1: p = RAD[i] * (big ? 112 : 208) - b.at * 6; f = big ? 8 : 9; break; // rings
+    case 2: p = y * (big ? 1800 : 3300) + ((SINE[(x * (big ? 16 : 24) + (b.at >> 6)) & 1023] * 5) >> 1) + b.at * 4; f = big ? 8 : 9; break; // waves
+    case 3: p = (x + y) * (big ? 1100 : 2300) + b.at * 5; f = big ? 8 : 9; break; // slanting stripes
+    case 4: { // dots, bigger lower down
+      const g = big ? 10 : 16, v = y * g + (b.at >> 4), u = x * g + ((v >> 7) & 1) * 64, cx = (u & 127) - 60, cy = (v & 127) - 60, q = 18 + ((y * 58) >> 7);
+      return clip(8 + ((q * q - cx * cx - cy * cy) >> (big ? 7 : 8)), 0, 16);
+    }
+    default: p = (y + Math.abs((x & 31) - 16)) * (big ? 2200 : 3900) + b.at * 6; f = big ? 8 : 9; // zigzags
   }
-  w = w < 0 ? 0 : w > 16 ? 16 : w;
-  return (1 << 3) | (w << 6);
+  const d = Math.abs((p & 65535) - 32768) - 16384;
+  return clip(8 + (r ? (d * r) >> 17 : d >> f), 0, 16);
 }
 
+// one LED of the poster: an ink, another ink << 3, how much of the other << 6, which backdrop's colours << 11
 function poster(s) {
-  const pic = s.pic, r2 = s.burst * s.burst;
-  // where the ball is
+  const pic = s.pic, r2 = s.burst * s.burst, all = s.burst > 130;
   const f = s.hit > 0 ? 0 : s.fly, fn = s.flyN;
-  const h = s.hit > 0 ? 0 : Math.floor((s.apex * 4 * f * (fn - f)) / (fn * fn)); // Q8
-  const cx = s.hit > 0 ? s.x1 : s.x0 + Math.floor(((s.x1 - s.x0) * f) / fn);
-  const ry = Math.floor((R * 256 * (256 - s.sq)) / 256), rx = Math.floor((R * 256 * (256 + (s.sq >> 1))) / 256);
-  const cy = REST_Y * 256 - h + (R * 256 - ry) - 128;
-  const sr = 256 - Math.min(150, h >> 7); // the shadow draws in as the ball climbs
-  const sx = Math.floor((R * sr) / 256), bcx = s.bx;
+  const h = tdiv(s.apex * 4 * f * (fn - f), fn * fn); // how high it is, Q8
+  const cx = s.hit > 0 ? s.x1 : s.x0 + tdiv((s.x1 - s.x0) * f, fn);
+  const ry = R * (256 - s.sq), rx = R * (256 + (s.sq >> 1)), cy = REST_Y * 256 - h + (R * 256 - ry) - 128;
+  const sx = (R * (256 - Math.min(150, h >> 7))) >> 8; // the shadow draws in as the ball climbs
   for (let y = 0; y < H; y++) {
-    const by = y - 106, by2 = by * by;
+    const by = y - 106, by2 = by * by, ey = tdiv((y - 109) * 256, 5), g = (y - FLOOR) >> 3;
     for (let x = 0; x < W; x++) {
-      const i = y * W + x, bx = x - bcx;
-      const sc = bx * bx + by2 < r2 ? 1 : 0;
+      const i = y * W + x, bx = x - s.bx, sc = all || bx * bx + by2 < r2 ? 1 : 0;
       let v;
       if (y >= FLOOR) {
-        const ex = ((x * 256 - cx) / sx) | 0, ey = (((y - 109) * 256) / 5) | 0;
-        let w = 8 + ((65536 - ex * ex - ey * ey) >> 12); w = w < 0 ? 0 : w > 14 ? 14 : w;
-        const g = (y - FLOOR) >> 3;
-        v = 4 | (5 << 3) | ((w > g ? w : g) << 6);
-      } else v = backdrop(s, s.bg[sc], i, x, y);
+        const ex = tdiv(x * 256 - cx, sx), w = clip(8 + ((65536 - ex * ex - ey * ey) >> 12), 0, 14);
+        v = 4 | (5 << 3) | (Math.max(w, g) << 6);
+      } else v = (1 << 3) | (backdrop(sc ? s.now : s.old, i, x, y) << 6);
       pic[i] = v | (sc << 11);
     }
   }
-  // the ball
-  const co = SIN[((s.roll >> 6) + 256) & 1023], si = SIN[s.roll >> 6], ct = SIN[(s.tilt + 256) & 1023], stl = SIN[s.tilt];
+  const co = SINE[((s.roll >> 6) + 256) & 1023], si = SINE[s.roll >> 6], ct = SINE[(s.tilt + 256) & 1023], st = SINE[s.tilt];
   const y0 = Math.max(0, (cy - ry) >> 8), y1 = Math.min(H - 1, (cy + ry + 255) >> 8), xa = Math.max(0, (cx - rx) >> 8), xb = Math.min(W - 1, (cx + rx + 255) >> 8);
-  const irx = Math.floor(16777216 / rx), iry = Math.floor(16777216 / ry);
-  const pl = []; for (let k = 0; k < 3; k++) { const a = ((s.spin >> 6) + k * 171) & 1023; pl.push(SIN[(a + 256) & 1023], SIN[a]); }
+  const irx = tdiv(16777216, rx), iry = tdiv(16777216, ry), sp = s.spin >> 6;
+  const ca = SINE[(sp + 256) & 1023], sa = SINE[sp], cb = SINE[(sp + 427) & 1023], sb = SINE[(sp + 171) & 1023], cc = SINE[(sp + 598) & 1023], sd = SINE[(sp + 342) & 1023];
   for (let y = y0; y <= y1; y++)
     for (let x = xa; x <= xb; x++) {
-      const u = ((x * 256 - cx) * irx) >> 16, v = ((y * 256 - cy) * iry) >> 16; // Q8
-      const q = u * u + v * v;
-      if (q >= 65536 + 3400) continue;
+      const u = ((x * 256 - cx) * irx) >> 16, v = ((y * 256 - cy) * iry) >> 16, q = u * u + v * v; // 256 to the edge
+      if (q >= 66100) continue;
       const i = y * W + x, sc = pic[i] & 2048;
-      if (q >= 58000) {
-        // the dark rim, and its outside edge over whatever is behind
-        let w = 16 - ((q - 62000) >> 8); w = w < 0 ? 0 : w > 16 ? 16 : w;
-        if (q >= 62000) { const p = pic[i], a = ((p >> 6) & 31) > 8 ? (p >> 3) & 7 : p & 7; pic[i] = a | (5 << 3) | (w << 6) | sc; }
-        else pic[i] = 5 | (5 << 3) | sc;
+      if (q >= 58000) { // the rim, and its soft edge over whatever is behind
+        if (q < 62000) pic[i] = 5 | (5 << 3) | sc;
+        else { const p = pic[i], a = ((p >> 6) & 31) > 8 ? (p >> 3) & 7 : p & 7; pic[i] = a | (5 << 3) | ((16 - ((q - 62000) >> 8)) << 6) | sc; }
         continue;
       }
-      const wz = ROOT[q >> 6];
-      const uu = (u * co + v * si) >> 14, vv = (v * co - u * si) >> 14;
-      const va = (vv * ct - wz * stl) >> 14, wa = (vv * stl + wz * ct) >> 14;
-      let par = 0, near = 9999;
-      for (let k = 0; k < 3; k++) { const d = (uu * pl[2 * k] + wa * pl[2 * k + 1]) >> 14; if (d > 0) par ^= 1; const e = d < 0 ? -d : d; if (e < near) near = e; }
-      const av = va < 0 ? -va : va;
-      if (s.skin === 1) { const m = (va + 300) % 150; par = m > 75 ? 1 : 0; near = m > 75 ? Math.min(m - 75, 150 - m) : Math.min(m, 75 - m); }
-      else if (s.skin === 2) { if (va > 0) par ^= 1; if (av < near) near = av; }
-      let a = par ? 2 : 3, bb = par ? 3 : 2, w = near < 14 ? 8 - (near >> 1) - 1 : 0;
-      if (s.skin !== 1 && av > 238) { a = 4; bb = 4; w = 0; } // the cap at the pole
-      if (w < 0) w = 0;
-      // light from the upper left: a shaded crescent and a highlight
-      const nl = (-u * 9 - v * 11 + wz * 12) >> 4;
-      if (nl < 40 && w === 0) { bb = 5; w = Math.min(9, (40 - nl) >> 4); }
-      else if (nl > 272) { bb = 6; w = Math.min(13, (nl - 272) >> 1) + 3; }
-      pic[i] = a | (bb << 3) | (w << 6) | sc;
+      // turn it: the roll in the picture's plane, then the pole towards us; the segments run round the pole
+      const wz = ROOT[q >> 6], uu = (u * co + v * si) >> 14, vv = (v * co - u * si) >> 14;
+      const va = (vv * ct - wz * st) >> 14, wa = (vv * st + wz * ct) >> 14, av = Math.abs(va);
+      let odd, near;
+      if (s.skin === 1) { const m = (va + 300) % 150; odd = m > 75 ? 1 : 0; near = odd ? Math.min(m - 75, 150 - m) : Math.min(m, 75 - m); } // hoops
+      else {
+        const e = (uu * ca + wa * sa) >> 14, g = (uu * cb + wa * sb) >> 14, k = (uu * cc + wa * sd) >> 14;
+        odd = (e > 0 ? 1 : 0) ^ (g > 0 ? 1 : 0) ^ (k > 0 ? 1 : 0);
+        near = Math.min(Math.abs(e), Math.abs(g), Math.abs(k));
+        if (s.skin === 2) { if (va > 0) odd ^= 1; near = Math.min(near, av); }
+      }
+      let a = odd ? 2 : 3, b = odd ? 3 : 2, w = near < 14 ? 7 - (near >> 1) : 0;
+      if (s.skin !== 1 && av > 238) { a = 4; b = 4; w = 0; } // the cap at the pole
+      const nl = (wz * 12 - u * 9 - v * 11) >> 4; // light from the upper left
+      if (nl > 272) { b = 6; w = Math.min(16, 3 + ((nl - 272) >> 1)); }
+      else if (nl < 40 && w === 0) { b = 5; w = Math.min(9, (40 - nl) >> 4); }
+      pic[i] = a | (b << 3) | (w << 6) | sc;
     }
 }
 
 // ---- the deal ----
-// from a place in the arrangement s/256 of the way through a deal to its place before the deal
+// a line's place s/256 of the way through a deal, to its place before the deal
 function before(x, n, lb, s) {
-  const half = n >> 1;
+  const c = REC[s];
   if (lb === 0) {
-    const rec = REC[s], j = (x * rec) >> 16, jb = half - 1 - (((n - 1 - x) * rec) >> 16);
-    if (j < half && (jb < 0 || !(x & 1))) return 2 * j;
-    return 2 * jb + 1;
+    const half = n >> 1, j = (x * c) >> 16, k = half - 1 - (((n - 1 - x) * c) >> 16);
+    return j < half && (k < 0 || !(x & 1)) ? 2 * j : 2 * k + 1;
   }
   if (s === 0) return x;
-  const b = 1 << lb, p = 512 - s, m = half >> lb;
-  let j = (((x * REC[s]) >> 16) >> lb), r = x - ((j * b * p) >> 8);
-  if (j < m && r < b) return 2 * j * b + r;
-  const xr = n - 1 - x;
-  j = ((xr * REC[s]) >> 16) >> lb; r = xr - ((j * b * p) >> 8);
-  if (j < m && r < b) return (2 * (m - 1 - j) + 1) * b + b - 1 - r;
-  return -1;
+  // by the handful: the first pile's stay on top, and where neither pile lies the nearer one's edge is drawn out
+  const b = 1 << lb, p = 512 - s, m = n >> (lb + 1), xr = n - 1 - x;
+  const j = Math.min(m - 1, ((x * c) >> 16) >> lb), r = x - ((j * b * p) >> 8);
+  if (r < b) return 2 * j * b + r;
+  const k = Math.min(m - 1, ((xr * c) >> 16) >> lb), q = xr - ((k * b * p) >> 8);
+  if (q < b) return (2 * (m - 1 - k) + 1) * b + b - 1 - q;
+  return r <= q ? 2 * j * b + b - 1 : (2 * (m - 1 - k) + 1) * b;
 }
-const turn = (p, k, bits, lb) => { const hi = p >> lb, m = (1 << bits) - 1; return ((((hi << k) | (hi >> (bits - k))) & m) << lb) | (p & ((1 << lb) - 1)); };
+// k deals take a line's number and turn its bits round by k
+const turn = (p, k, bits, lb) => { const h = p >> lb; return ((((h << k) | (h >> (bits - k))) & ((1 << bits) - 1)) << lb) | (p & ((1 << lb) - 1)); };
 
-const mix = (a, b, w) => { // two inks, w/16
+const mix = (a, b, w) => { // w/16 of b
   const rb = (a & 0xff00ff) * (16 - w) + (b & 0xff00ff) * w, g = (a & 0xff00) * (16 - w) + (b & 0xff00) * w;
   return ((rb >>> 4) & 0xff00ff) | ((g >>> 4) & 0xff00);
 };
 
+const ink = (b, w, i) => (i === 4 && b.floor ? FLOORS[(b.floor - 1) * WAYS + w] : i === 1 && b.bold ? STRIPES[(b.bold - 1) * WAYS + w] : INK[w * INKS + i]);
+
 export function draw(display, params) {
   if (!params.st) update(0, null, params);
-  const s = params.st, lb = s.lb, bx = 6 - lb, by = 7 - lb, pic = s.pic, yt = s.yt, xt = s.xt;
+  const s = params.st, lb = s.lb, lc = s.lc, bx = s.px, by = s.py, pic = s.pic, yt = s.yt, yz = s.yz, xt = s.xt, xz = s.xz, py4 = s.py4, pal = s.pal;
   poster(s);
-  const q = s.ax < 0 ? 0 : Math.floor((s.prog * (256 + 128)) / s.dur);
-  // rows: one table for each column of the picture
-  let kyw = 0;
-  for (let c = 0; c < W; c++) {
-    let v = s.ky * 256;
-    if (s.ax === 1) v += s.dir * clamp(q - c * 2, 0, 256);
-    v = (v + by * 256) % (by * 256);
-    const k = v >> 8, e = EASE[v & 255];
-    if (c === 32) kyw = k * 256 + e;
-    if (c > 0 && s.ax !== 1) { for (let y = 0; y < H; y++) yt[c * H + y] = yt[y]; continue; }
-    for (let y = 0; y < H; y++) { const p = before(y, H, lb, e); yt[c * H + y] = p < 0 ? 255 : turn(p, k, by, lb); }
-  }
-  const weight = (u, max) => { // how far the first and second deals show in the colours, 0..16
-    const a = u < 256 ? u : u < max * 256 ? 256 : u < max * 256 + 256 ? max * 256 + 256 - u : 0;
-    const b = u < 256 ? 0 : u < 512 ? u - 256 : u < max * 256 ? 256 : u < max * 256 + 256 ? max * 256 + 256 - u : 0;
-    return [a >> 4, b >> 4];
-  };
-  const [w0, w1] = weight(kyw, Math.min(Math.max(2, s.ty), by - 1));
-  const pal = s.pal, pr = s.pr;
-  for (let sc = 0; sc < 2; sc++)
-    for (let zx = 0; zx < 4; zx++)
-      for (let k = 0; k < NI; k++) {
-        const c = (z) => INKS[((s.bg[sc].w + WEAR[zx * 4 + z]) % NW) * NI + k];
-        const a0 = c(0), a1 = mix(a0, c(1), w0), b2 = mix(a0, c(2), w1), b3 = mix(a1, mix(a1, c(3), w1), 16);
-        const o = (sc * 16 + zx * 4) * NI + k;
-        pal[o] = a0; pal[o + NI] = a1; pal[o + 2 * NI] = b2; pal[o + 3 * NI] = b3;
+  const q = s.ax < 0 ? 0 : tdiv(s.prog * 384, s.dur); // 256 for a line, and 128 for the last to start
+  // the rows, a table for each column. Coming to deal k + 1, a share is known by its last three deals.
+  let k0 = s.ky, fy = 0;
+  if (s.ax === 1) {
+    if (s.dir < 0) k0 = (k0 + by - 1) % by;
+    for (let c = 0; c < W; c++) {
+      const g = clip(q - c * 2, 0, 256), e = EASE[s.dir > 0 ? g : 256 - g];
+      for (let y = 0; y < H; y++) yt[c * H + y] = turn(before(y, H, lc, e), k0, by, lc);
+    }
+    const g = clip(q - 64, 0, 256);
+    fy = (EASE[s.dir > 0 ? g : 256 - g] + 8) >> 4;
+  } else
+    for (let y = 0; y < H; y++) yt[y] = turn(y, k0, by, lc);
+  for (let r = 0; r < H; r++) yz[r] = ((((r >> lc) << 2) >> k0) & (s.ax === 1 ? 7 : 3)) * INKS;
+  const from = s.burst > 130 ? 1 : 0, ny = s.ax === 1 ? 8 : 4;
+  for (let sc = from; sc < 2; sc++) {
+    const b = sc ? s.now : s.old;
+    for (let u = 0; u < 4; u++)
+      for (let v = 0; v < ny; v++) {
+        const a = b.ways[u * 4 + (v & 3)], c = b.ways[u * 4 + (k0 === by - 1 ? 0 : v >> 1)], o = (sc * 32 + u * 8 + v) * INKS;
+        for (let i = 0; i < INKS; i++) {
+          const l = ink(b, a, i);
+          py4[o + i] = fy === 0 ? l : mix(l, ink(b, c, i), fy);
+        }
       }
-  let last = -1;
+  }
+  // a handful of four lines or more has its first one dark, like the joint between two tiles
+  const mx = lb > 1 ? (1 << lb) - 1 : 0, nx = lb > 1 ? 0 : 1, my = lc > 1 ? (1 << lc) - 1 : 0, nq = lc > 1 ? 0 : 1;
+  let last = -1, seen = -1;
   for (let y = 0; y < H; y++) {
     let v = s.kx * 256;
-    if (s.ax === 0) v += s.dir * clamp(q - y, 0, 256);
+    if (s.ax === 0) v += s.dir * clip(q - y, 0, 256);
     v += s.climb > 0 ? (s.climb * (127 - y)) >> 7 : (-s.climb * y) >> 7;
     v = (v + bx * 256) % (bx * 256);
-    const k = v >> 8, e = EASE[v & 255], u = k * 256 + e;
+    const k = v >> 8, e = EASE[v & 255], u = k * 512 + e;
     if (u !== last) {
       last = u;
-      for (let x = 0; x < W; x++) { const p = before(x, W, lb, e); xt[x] = p < 0 ? 255 : turn(p, k, bx, lb); }
-      const [x0, x1] = weight(u, Math.min(Math.max(2, s.tx + (Math.abs(s.climb) >> 8)), bx - 1));
-      for (let sc = 0; sc < 2; sc++)
-        for (let j = 0; j < 32; j++) {
-          const o = sc * 128, a0 = pal[o + j], a1 = mix(a0, pal[o + 32 + j], x0);
-          pr[o + j] = a0; pr[o + 32 + j] = a1; pr[o + 64 + j] = mix(a0, pal[o + 64 + j], x1); pr[o + 96 + j] = mix(a1, pal[o + 96 + j], x1);
-        }
+      const m = e === 0 ? 3 : 7, fx = (e + 8) >> 4, z = k * 32 + (e === 0 ? 31 : fx);
+      for (let x = 0; x < W; x++) { const p = turn(before(x, W, lb, e), k, bx, lb); xt[x] = p; xz[x] = ((((p >> lb) << 2) >> k) & m) * 8 * INKS; }
+      if (z !== seen) {
+        seen = z;
+        for (let sc = from; sc < 2; sc++)
+          for (let a = 0; a <= m; a++) {
+            const f = (sc * 32 + (a & 3) * 8) * INKS, t = (sc * 32 + (k === bx - 1 ? 0 : a >> 1) * 8) * INKS, o = (sc * 64 + a * 8) * INKS;
+            for (let j = 0; j < ny * INKS; j++) pal[o + j] = e === 0 ? py4[f + j] : mix(py4[f + j], py4[t + j], fx);
+          }
+      }
     }
     for (let x = 0; x < W; x++) {
-      const c = xt[x], r = c === 255 ? 255 : yt[c * H + y];
-      if (r === 255) { display.setPixel(x, y, 6, 6, 14); continue; }
-      const p = pic[r * W + c], o = ((p >> 11) * 16 + ((c >> lb) & 3) * 4 + ((r >> lb) & 3)) * NI;
-      const col = mix(pr[o + (p & 7)], pr[o + ((p >> 3) & 7)], (p >> 6) & 31);
+      const c = xt[x], r = s.ax === 1 ? yt[c * H + y] : yt[y], p = pic[r * W + c], o = (p >> 11) * 64 * INKS + xz[x] + yz[r];
+      const w = (p >> 6) & 31, a = pal[o + (p & 7)], e = ((c & mx) === nx ? 6 : 0) + ((r & my) === nq ? 6 : 0);
+      let col = w ? mix(a, pal[o + ((p >> 3) & 7)], w) : a;
+      if (e) col = mix(col, 0, e);
       display.setPixel(x, y, col >> 16, (col >> 8) & 255, col & 255);
     }
   }
