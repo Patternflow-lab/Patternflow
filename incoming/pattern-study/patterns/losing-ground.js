@@ -107,7 +107,7 @@ function rnd(s, n) {
 const newState = () => ({
   rs: 1, t: 0, acc: 0, init: false, k1: 0, k2: 512, k3: 0, k4: 15, kb: 512, alt: 0, all: 0, slip: 0, beat: 0, fill: 0, next: 900, turn: 240, one: -1, fold: 0,
   wc: 256, wp: 0, ws: 0, pos: 0, film: -1, scan: 0, roll: 0, d1: 0, d3: 0, stirred: false,
-  B: Array.from({ length: MOST }, () => ({ on: false, x: 0, y: 0, full: 0, open: 0, a: 0, b: 0, c: 0, rot: 0, own: 0, turn: 0, light: 0, ph: 0, pace: 0, old: 0 })),
+  B: Array.from({ length: MOST }, () => ({ on: false, x: 0, y: 0, full: 0, open: 0, a: 0, b: 0, c: 0, rot: 0, own: 0, turn: 0, light: 0, ph: 0, pace: 0, spin: 0, old: 0 })),
   map: new Uint32Array(N * FILMS), tint: new Uint32Array(MOST * 48 + H), pow: new Int32Array(W), who: new Uint8Array(W), turned: new Int32Array(256), looks: [],
   good: new Uint8Array(H), // which of the films are right on each row, a bit for each
 });
@@ -232,6 +232,9 @@ function tick(s) {
       if (!b.open) { b.on = false; continue; }
     } else if (s.one !== i && b.open < 256) stir(s, b, Math.min(b.open + 8, 256));
     b.ph = (b.ph + ((run * b.pace) >> 8)) & 65535;
+    // those who go round enough have the light run round them: one after another as the knob turns
+    const o = odd(s, b), round = (s.wp * SIN8[(o + 256) & 1023] + s.ws * SIN8[o]) >> 8, spin = iabs(round) > 96 + (b.pace - 232) * 2 ? (round < 0 ? -1 : 1) : 0;
+    if (spin !== b.spin) b.spin = spin, stir(s, b, b.open);
   }
   // one of them folds and opens as another
   if (s.one >= 0) {
@@ -263,6 +266,7 @@ function tick(s) {
   else if ((t & 7) === 4) truth < 0 ? pip(s, -40 * 256, -8 * 256) : pip(s, (H + 8) * 256, (H + 40) * 256);
   s.t = (t + 1) >>> 0;
 }
+const odd = (s, b) => (b.own && s.k3 > 0 ? s.k3 * 2 : 0); // those who disagree have turned off the way the others go
 // where a bloom opens or folds no film is right any more
 function stir(s, b, open) {
   const r = ((b.full * Math.max(open, b.open)) >> 8) + 2200, y1 = Math.min((b.y + r) >> 8, H - 1);
@@ -278,7 +282,7 @@ function aspect(s, b, i) {
   const hh = halo >> 4, parts = r > 5000 ? 3 : r > 2000 ? 2 : 1, rb = (r * (parts > 2 ? 160 : 116)) >> 8, rc = (r * 76) >> 8;
   s.looks.push({
     i, x: b.x, y: b.y, r, halo, hh, ih: tdiv(262144, hh), rr: (r >> 4) * (r >> 4), iw: tdiv(65536, wide), ir: tdiv(1048576, r), parts, rb, rc,
-    odd: b.own && s.k3 > 0 ? s.k3 * 2 : 0, // those who disagree have turned off the way the others go
+    odd: odd(s, b), spin: b.spin * parts * 256, // the wider, the more often the light is met on the way round
     A: b.a * BINS, B: b.b * BINS, C: b.c * BINS, ma: KINDS[b.a][1], mb: KINDS[b.b][1], mc: KINDS[b.c][1], ra: b.rot,
     inner: ((r * KINDS[b.a][2]) >> 8) - reach, middle: rb + reach, outer: rc + reach, // the outer line is looked for out from here, and the other two in from there
   });
@@ -339,7 +343,7 @@ function survey(s, f, most) {
       const e = (d * k.iw) >> 8, n = ENV[Math.min(iabs(e) >> 3, 95)];
       if (n) {
         const face = TURNED[u] - k.odd, go = clip(turned[(face >> 2) & 255] - ((wc * SIN8[((a >> 2) + face) & 1023]) >> 8), -170, 170); // how far it goes the way it faces
-        tint = (tint | (k.i << 25) | (n << 20) | ((e * go * -6) & 0xff000)) >>> 0;
+        tint = (tint | (k.i << 25) | (n << 20) | ((e * go * -6 - k.spin * a) & 0xff000)) >>> 0;
       }
       map[M + x] = tint;
     }

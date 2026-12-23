@@ -71,6 +71,7 @@ static const int32_t LEAST[5] = {7800, 5600, 3700, 2300, 1500}, WIDEST[5] = {920
 struct Bloom {
   int32_t x, y, full, open, rot, ph, pace, turn;
   uint8_t a, b, c, own, light, old;
+  int8_t spin;
   bool on;
 };
 struct Rim {  // one step round one petal: how far out it is, Q12 of the bloom, how squarely it faces out, Q8, and how far it is turned from that, 1024 to the turn
@@ -269,6 +270,7 @@ static void plant() {
   for (int32_t k = 0; k < MOST - 8 && sow(1, 24); k++) {}
   for (int32_t k = 0; k < 160; k++) pip(-20 * 256, (H + 10) * 256);
 }
+static inline int32_t odd(const Bloom& b) { return b.own && k3 > 0 ? k3 * 2 : 0; }  // those who disagree have turned off the way the others go
 // where a bloom opens or folds no film is right any more
 static void stir(Bloom& b, int32_t open) {
   const int32_t r = ((b.full * imax(open, b.open)) >> 8) + 2200, y1 = imin((b.y + r) >> 8, H - 1);
@@ -317,6 +319,9 @@ static void tick() {
       stir(b, imin(b.open + 8, 256));
     }
     b.ph = (b.ph + ((run * b.pace) >> 8)) & 65535;
+    // those who go round enough have the light run round them: one after another as the knob turns
+    const int32_t o = odd(b), round = (wp * SIN8[(o + 256) & 1023] + ws * SIN8[o]) >> 8, spin = iabs(round) > 96 + (b.pace - 232) * 2 ? (round < 0 ? -1 : 1) : 0;
+    if (spin != b.spin) b.spin = (int8_t)spin, stir(b, b.open);
   }
   // one of them folds and opens as another
   if (one >= 0) {
@@ -356,14 +361,14 @@ static void tick() {
 }
 // some of the rows again: whose each LED is, how much of it is rim, and how far along in its round the light is there
 struct Look {  // a bloom as it looks now
-  int32_t i, x, y, r, wide, halo, hh, ih, rr, iw, ir, parts, rb, rc, odd, ma, mb, mc, ra, inner, middle, outer;
+  int32_t i, x, y, r, wide, halo, hh, ih, rr, iw, ir, parts, rb, rc, odd, ma, mb, mc, ra, spin, inner, middle, outer;
   const Rim *RA, *RB, *RC;
 };
 // how one of them looks along a row, from x to x1, all of it left of its middle or all of it right
 template <int32_t LINES>
 static void look(uint32_t* M, const Look& k, int32_t x, int32_t x1, int32_t dy, int32_t bare) {
   const int32_t ay = iabs(dy), base = k.i * 48, tag = k.i << 25;
-  const int32_t r = k.r, ma = k.ma, ra = k.ra, iw = k.iw, ir = k.ir, odd = k.odd, c = wc;
+  const int32_t r = k.r, ma = k.ma, ra = k.ra, iw = k.iw, ir = k.ir, odd = k.odd, spin = k.spin, c = wc;
   const int32_t inner = k.inner, middle = k.middle, outer = k.outer;
   const Rim* RA = k.RA;
   int32_t dx = x * 256 + 128 - k.x;
@@ -407,7 +412,7 @@ static void look(uint32_t* M, const Look& k, int32_t x, int32_t x1, int32_t dy, 
     const int32_t e = (d * iw) >> 8, n = ENV[imin(iabs(e) >> 3, 95)];
     if (n) {
       const int32_t face = u->turned - odd, go = clip(TURN[(face >> 2) & 255] - ((c * SIN8[((a >> 2) + face) & 1023]) >> 8), -170, 170);  // how far it goes the way it faces
-      shade |= tag | (n << 20) | ((e * go * -6) & 0xff000);
+      shade |= tag | (n << 20) | ((e * go * -6 - a * spin) & 0xff000);
     }
     M[x] = (uint32_t)shade;
   }
@@ -484,7 +489,7 @@ static void develop() {
     looks++;
     k.i = i, k.x = b.x, k.y = b.y, k.r = r, k.hh = k.halo >> 4, k.ih = 262144 / k.hh, k.rr = (r >> 4) * (r >> 4), k.iw = 65536 / k.wide, k.ir = 1048576 / r;
     k.parts = r > 5000 ? 3 : r > 2000 ? 2 : 1, k.rb = (r * (k.parts > 2 ? 160 : 116)) >> 8, k.rc = (r * 76) >> 8;
-    k.odd = b.own && k3 > 0 ? k3 * 2 : 0;  // those who disagree have turned off the way the others go
+    k.odd = odd(b), k.spin = b.spin * k.parts * 256;  // the wider, the more often the light is met on the way round
     k.RA = RIMS + b.a * BINS, k.RB = RIMS + b.b * BINS, k.RC = RIMS + b.c * BINS, k.ma = KINDS[b.a][1], k.mb = KINDS[b.b][1], k.mc = KINDS[b.c][1], k.ra = b.rot;
     // the outer line is looked for out from here, and the other two in from there
     k.inner = ((r * KINDS[b.a][2]) >> 8) - ((k.wide * 5) >> 1), k.middle = k.rb + ((k.wide * 5) >> 1), k.outer = k.rc + ((k.wide * 5) >> 1);
