@@ -161,13 +161,13 @@ function dance(s) {
   A[o + PEEK] = ease(clip(Math.min(s.peek * 5, (LEAN - s.peek) * 5), 0, 256));
   if (s.peek > 0) s.peek--;
 }
-// what they wear next: all twelve before one comes again, and then before another light
+// what they wear next: nothing they wore in the last eight scenes, and when it does come again, before another light
 function nextRamp(s) {
   let k = rnd(s, 12);
-  if (s.worn === 4095) (s.worn = 0), (s.round = (s.round + 1) % 3);
-  while ((s.worn >> k) & 1 || tdiv(s.p1, 3) === k) k = (k + 5) % 12;
-  s.worn |= 1 << k;
-  return k * 3 + (k + s.round) % 3;
+  s.scene++;
+  while (s.worn[k] && s.scene - s.worn[k] <= 8) k = (k + 5) % 12;
+  s.worn[k] = s.scene; // when each set was last worn
+  return k * 3 + ((k + s.times[k]++) % 3);
 }
 // together, apart and together again
 function cue(s) {
@@ -183,12 +183,16 @@ function cue(s) {
       s.x0 = s.shift;
       s.z1 = 184 + ((s.z0 - 184 + 34 + rnd(s, 46)) % 104);
       s.x1 = (rnd(s, 11) - 5) * 256;
+      s.g0 = s.ring; // with a small light behind them or a big one
+      s.size = (s.size + 1 + rnd(s, 3)) % 5;
+      s.g1 = (20 + s.size * 6) * 256;
     }
   } else s.late = ease(Math.min(tdiv((s.q - 50 - s.alone) * 256, 90), 256));
   if (s.q >= 60 && s.q <= 160) {
     const e = ease(tdiv((s.q - 60) * 256, 100));
     s.zoom = s.z0 + (((s.z1 - s.z0) * e) >> 8);
     s.shift = s.x0 + (((s.x1 - s.x0) * e) >> 8);
+    s.ring = s.g0 + (((s.g1 - s.g0) * e) >> 8);
   }
   if (s.dye < 256) s.dye = Math.min(s.dye + 4, 256);
   if (s.q === s.look) s.peek = LEAN;
@@ -204,7 +208,7 @@ function tick(s) {
   s.t = (s.t + 1) >>> 0;
 }
 function newState() {
-  return { rs: 1, t: 0, acc: 0, init: false, k1: 0, n: 6, k3: 0, k4: 0, kt: 0, kl: 0, pose: 0, pair: 0, same: 3, last: 0, now: new Int32Array(6), from: new Int32Array(6), to: new Int32Array(6), arm: new Int32Array(6), mill: 0, sk: 0, sp: 0, peek: 0, q: 160, alone: 60, end: 700, look: 0, late: 256, p0: 0, p1: 0, worn: 0, round: 0, z0: 240, z1: 240, zoom: 240, x0: 0, x1: 0, shift: 0, lx: 0, ly: 0, dye: 256, back: null, hist: new Int16Array(HL * CH), P: new Int32Array(CH), px: new Uint32Array(N), free: new Uint8Array(N), glow: new Uint32Array(256), cloth: new Uint32Array(MOST * 64), gown: new Uint32Array(MOST * GOWN), skin: new Uint32Array(MOST * 64), gold: new Uint32Array(MOST * 64), dark: new Uint32Array(64).fill(0x380c24), lips: new Uint32Array(64).fill(0xdc1e32) };
+  return { rs: 1, t: 0, acc: 0, init: false, k1: 0, n: 6, k3: 0, k4: 0, kt: 0, kl: 0, pose: 0, pair: 0, same: 3, last: 0, now: new Int32Array(6), from: new Int32Array(6), to: new Int32Array(6), arm: new Int32Array(6), mill: 0, sk: 0, sp: 0, peek: 0, q: 160, alone: 60, end: 700, look: 0, late: 256, p0: 0, p1: 0, scene: 0, worn: new Int32Array(12), times: new Int32Array(12), z0: 240, z1: 240, zoom: 240, x0: 0, x1: 0, shift: 0, size: 1, g0: 26 * 256, g1: 26 * 256, ring: 26 * 256, lx: 0, ly: 0, dye: 256, back: null, hist: new Int16Array(HL * CH), P: new Int32Array(CH), px: new Uint32Array(N), free: new Uint8Array(N), glow: new Uint32Array(256), cloth: new Uint32Array(MOST * 64), gown: new Uint32Array(MOST * GOWN), skin: new Uint32Array(MOST * 64), gold: new Uint32Array(MOST * 64), dark: new Uint32Array(64).fill(0x380c24), lips: new Uint32Array(64).fill(0xdc1e32) };
 }
 export function setup() {}
 export function update(dt, input, params) {
@@ -379,7 +383,7 @@ export function draw(display, params) {
   const s = params.st, F = s.px, G = s.glow;
   dye(s);
   // the disc of light behind them is small round the one and opens as they do
-  const rim = ((27 * 256 + s.late * 15 + (sin(s.t * 83) >> 7)) * s.zoom) >> 8, bowl = tdiv(tdiv(838860800, rim), rim >> 7);
+  const rim = ((s.ring + s.late * 15 + (sin(s.t * 83) >> 7)) * s.zoom) >> 8, bowl = tdiv(tdiv(838860800, rim), rim >> 7);
   for (let i = 0; i < 256; i++) {
     const d = i * 128 - rim, a = clip(d + 128, 0, 256);
     const v = (84 + Math.min((i * i * bowl) >> 16, 110) + clip(tdiv(d + 900, 10), 0, 90)) * (256 - a), u = clip(300 - (d >> 5), 90, 300) * a; // brightest just inside the rim

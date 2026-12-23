@@ -83,10 +83,11 @@ static int16_t SINE[1024], FAR[1024], WIDE[WIDES], PLEAT[257], HANG[257];
 static uint8_t FACE[1024], BODY[257];
 static uint16_t PER[512], PER2[512];
 static uint32_t dark[64], lips[64], glow[256];
-static uint32_t rs = 1, t = 0, worn = 0;
+static uint32_t rs = 1, t = 0;
+static int32_t scene = 0, worn[SETS], times[SETS];  // when each set was last worn, and how often
 static int32_t acc = 0, k1 = 0, n = 9, k3 = 0, k4 = 0;
 static int32_t kt = 0, kl = 0, pose = 0, pair = 0, same = 3, last = 0, from[6], now[6], to[6], arm[6], mill = 0, sk = 0, sp = 0, peek = 0;
-static int32_t q = 160, alone = 60, end = 700, look = 0, late = 256, p0 = 0, p1 = 0, turn = 0, z0 = 240, z1 = 240, zoom = 240, x0 = 0, x1 = 0, shift = 0, wet = 256, back[6];
+static int32_t q = 160, alone = 60, end = 700, look = 0, late = 256, p0 = 0, p1 = 0, z0 = 240, z1 = 240, zoom = 240, x0 = 0, x1 = 0, shift = 0, size = 1, g0 = 26 * 256, g1 = 26 * 256, ring = 26 * 256, wet = 256, back[6];
 static uint32_t dyed = 0xffffffffu;
 static bool init = false;
 
@@ -211,13 +212,13 @@ static void dance() {
   A[PEEK] = (int16_t)ease(clip(imin(peek * 5, (LEAN - peek) * 5), 0, 256));
   if (peek > 0) peek--;
 }
-// what they wear next: all twelve before one comes again, and then before another light
+// what they wear next: nothing they wore in the last eight scenes, and when it does come again, before another light
 static int32_t nextRamp() {
   int32_t k = rnd(12);
-  if (worn == 4095u) worn = 0, turn = (turn + 1) % 3;
-  while (((worn >> k) & 1u) || p1 / 3 == k) k = (k + 5) % 12;
-  worn |= 1u << k;
-  return k * 3 + (k + turn) % 3;
+  scene++;
+  while (worn[k] && scene - worn[k] <= 8) k = (k + 5) % 12;
+  worn[k] = scene;
+  return k * 3 + (k + times[k]++) % 3;
 }
 // together, apart and together again
 static void cue() {
@@ -233,12 +234,16 @@ static void cue() {
       x0 = shift;
       z1 = 184 + ((z0 - 184 + 34 + rnd(46)) % 104);
       x1 = (rnd(11) - 5) * 256;
+      g0 = ring;  // with a small light behind them or a big one
+      size = (size + 1 + rnd(3)) % 5;
+      g1 = (20 + size * 6) * 256;
     }
   } else late = ease(imin((q - 50 - alone) * 256 / 90, 256));
   if (q >= 60 && q <= 160) {
     const int32_t e = ease((q - 60) * 256 / 100);
     zoom = z0 + (((z1 - z0) * e) >> 8);
     shift = x0 + (((x1 - x0) * e) >> 8);
+    ring = g0 + (((g1 - g0) * e) >> 8);
   }
   if (wet < 256) wet = imin(wet + 4, 256);
   if (q == look) peek = LEAN;
@@ -506,7 +511,7 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   dye();
   // the disc of light behind them is small round the one and opens as they do
-  const int32_t rim = ((27 * 256 + late * 15 + (sine((int32_t)(t * 83u)) >> 7)) * zoom) >> 8;
+  const int32_t rim = ((ring + late * 15 + (sine((int32_t)(t * 83u)) >> 7)) * zoom) >> 8;
   const int32_t bowl = 838860800 / rim / (rim >> 7);
   for (int32_t i = 0; i < 169; i++) {
     const int32_t d = i * 128 - rim, a = clip(d + 128, 0, 256);
