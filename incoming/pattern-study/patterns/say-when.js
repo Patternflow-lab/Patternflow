@@ -141,11 +141,24 @@ function motif(kind, u, v) {
   return b > 162 + (SIN[tdiv(a * 16, 3) & 1023] >> 11) ? 2 : 0;
 }
 const REACH = [128, 128, 128, 128, 128, 144, 144, 144, 128, 144]; // how long a piece of each goes before it may change
+// one of n out of a bag, and none comes twice before the bag is empty
+function pick(s, bag, n, last) {
+  if (s[bag] === (1 << n) - 1) s[bag] = last < 0 ? 0 : 1 << last;
+  let k = rnd(s, n);
+  while ((s[bag] >> k) & 1) k = (k + 1) % n;
+  s[bag] |= 1 << k;
+  return k;
+}
 function nextPiece(s) {
-  let k = s.lastK, j = s.lastJ;
-  if (k < 0) k = 7; // ducks first
-  while (k === s.lastK) k = rnd(s, MOTIFS);
-  while (j === s.lastJ) j = (s.nth & 3) === 3 ? 8 + rnd(s, 4) : rnd(s, 8); // every fourth by day
+  const k = s.nth ? pick(s, "kinds", MOTIFS, s.lastK) : 7; // ducks first
+  const night = () => pick(s, "nights", 8, s.lastJ < 8 ? s.lastJ : -1);
+  let j = (s.nth & 3) === 3 ? 8 + pick(s, "days", 4, -1) : night(); // every fourth by day
+  if (j === s.was[k]) { // not in what it wore last time
+    const back = j;
+    j = night();
+    s.nights &= ~(1 << back);
+  }
+  s.was[k] = j;
   s.kind = s.lastK = k;
   s.lastJ = j;
   s.left = REACH[k] + (rnd(s, 2) || !s.nth ? REACH[k] - 80 : 0);
@@ -186,7 +199,7 @@ const EASE = new Int32Array(SLIDE + 1); // a quick push and a long glide, Q12
 const newGlass = () => ({ on: false, x: 0, x1: 0, x2: 0, from: 0, to: 0, p: SLIDE, wait: 0, out: false, r: 0, own: 0, tall: 0, shape: 0, drink: 0, tint: [0, 0, 0], fizz: false, straw: 0, want: 0, lev: 0, tilt: 0, tv: 0, rip: 0, R: new Int32Array(H + 8), S: new Int32Array(H + 8), top: 0, bot: 0, base: 0, wy: 0 });
 const newState = () => ({
   rs: 1, t: 0, acc: 0, init: false, k1: 0, k2: 2, k3: 0, k4: 15,
-  sums: new Uint16Array(H * 768), cols: new Uint32Array(H * 256), head: 0, ahead: 0, scroll: 0, left: 0, kind: 0, lastK: -1, lastJ: -1, nth: 0, ink: [0, 0, 0, 0],
+  sums: new Uint16Array(H * 768), cols: new Uint32Array(H * 256), head: 0, ahead: 0, scroll: 0, left: 0, kind: 0, lastK: -1, lastJ: -1, nth: 0, kinds: 1 << 7, nights: 0, days: 0, was: new Int32Array(MOTIFS).fill(-1), ink: [0, 0, 0, 0],
   G: Array.from({ length: MOST }, newGlass), n: 2, phase: 0, hold: 0, side: 1, pg: -1, y0: 0, y1: 0, v0: 0, v1: 0,
   B: Array.from({ length: BUBBLES }, () => ({ on: false, x: 0, y: 0, r: 0, g: 0 })), nb: 0,
   line: new Uint32Array(W), keep: new Uint32Array(W * 12),

@@ -84,7 +84,8 @@ static uint16_t CIRC[129];
 static Glass G[MOST];
 static Bubble B[BUBBLES];
 static uint32_t line[W], keep[W * 12], ink[4];
-static uint32_t rs = 1;
+static int8_t was[MOTIFS];  // the ink each had last time, and one
+static uint32_t rs = 1, kinds = 1u << 7, nights = 0, days = 0;
 static int32_t t = 0, acc = 0, k1 = 0, k2 = 2, k3 = 0, k4 = 15;
 static int32_t head = 0, ahead = 0, scroll = 0, left = 0, kind = 0, lastK = -1, lastJ = -1, nth = 0;
 static int32_t n = 2, phase = 0, hold = 0, side = 1, pg = -1, y0 = 0, y1 = 0, v0 = 0, v1 = 0, nb = 0;
@@ -169,11 +170,24 @@ static int32_t motif(int32_t u, int32_t v) {
   if (b > 112 && b < 176 && a > -150 + (b - 112) && a < 160 - (b - 112) * 2) return 1;
   return b > 162 + (SINE[(a * 16 / 3) & 1023] >> 11) ? 2 : 0;
 }
+// one of m out of a bag, and none comes twice before the bag is empty
+static int32_t pick(uint32_t& bag, int32_t m, int32_t last) {
+  if (bag == (1u << m) - 1) bag = last < 0 ? 0 : 1u << last;
+  int32_t k = rnd(m);
+  while ((bag >> k) & 1) k = (k + 1) % m;
+  bag |= 1u << k;
+  return k;
+}
 static void nextPiece() {
-  int32_t k = lastK, j = lastJ;
-  if (k < 0) k = 7;  // ducks first
-  while (k == lastK) k = rnd(MOTIFS);
-  while (j == lastJ) j = (nth & 3) == 3 ? 8 + rnd(4) : rnd(8);  // every fourth by day
+  const int32_t k = nth ? pick(kinds, MOTIFS, lastK) : 7;  // ducks first
+  const int32_t last = lastJ < 8 ? lastJ : -1;
+  int32_t j = (nth & 3) == 3 ? 8 + pick(days, 4, -1) : pick(nights, 8, last);  // every fourth by day
+  if (j + 1 == was[k]) {  // not in what it wore last time
+    const int32_t back = j;
+    j = pick(nights, 8, last);
+    nights &= ~(1u << back);
+  }
+  was[k] = (int8_t)(j + 1);
   kind = lastK = k;
   lastJ = j;
   left = REACH[k] + (rnd(2) || !nth ? REACH[k] - 80 : 0);
