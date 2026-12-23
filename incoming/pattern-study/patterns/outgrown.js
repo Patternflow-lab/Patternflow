@@ -214,8 +214,8 @@ function born(s, i) {
   // the paint is kept as what the lamp adds to what it looks like in the dark
   c.dim = mix(0, mix(P[0], P[2], 128), 80);
   for (let t = 0; t < 256; t++) c.lut[t] = over(mix(P[t >> 6], P[(t >> 4) & 3], tdiv((t & 15) * 256, 15)), c.dim);
-  // from the rim in: the lip, the line under it, and the paint
-  for (let t = 0; t < 38; t++) c.lip[t] = over(mix(mix(P[3], P[2], Math.min(t * 16, 256)), P[0], clip(t * 16 - 344, 0, 256)), c.dim);
+  // from the rim in: the lip, and the line under it
+  for (let t = 0; t < 24; t++) c.lip[t] = over(mix(P[3], P[2], Math.min(t * 16, 256)), c.dim);
   let m = rnd(s, 8);
   if (m === s.lastM) m = (m + 1) % 8;
   s.lastM = m;
@@ -230,7 +230,7 @@ function born(s, i) {
 }
 function newState() {
   const sh = [];
-  for (let i = 0; i < SL; i++) sh.push({ a: 0, v: 0, f: 0, size: 256, pal: new Uint32Array(5), dim: 0, lip: new Uint32Array(38), n: 8, ph: 0, sp: 0, lut: new Uint32Array(256), tile: new Uint8Array(ROWS * COLS) });
+  for (let i = 0; i < SL; i++) sh.push({ a: 0, v: 0, f: 0, size: 256, pal: new Uint32Array(5), dim: 0, lip: new Uint32Array(24), n: 8, ph: 0, sp: 0, lut: new Uint32Array(256), tile: new Uint8Array(ROWS * COLS) });
   return { rs: 1, acc: 0, init: false, k1: 0, k3: 0, k4: 0, want: 512, nq: 512, sh, head: 0, wait: 60, run: 0, cold: 0, last: [99, 99, 99, 99], lastF: 9, lastM: 9, bg: [0, 0, 0] };
 }
 function beat(s) {
@@ -316,7 +316,7 @@ const RAD = new Int32Array(M * 2 * H), TOP = new Int32Array(M * 2 * 32), END = n
 const STEP = new Int32Array(H), ROWL = new Int32Array(H), ROWG = new Int32Array(H);
 const FRONTA = new Int32Array(M * 2 * W), FRONTB = new Int32Array(M * 2 * W), BACKA = new Int32Array(M * 2 * W), BACKB = new Int32Array(M * 2 * W);
 const row = (v) => (v + 127) >> 8; // the first row whose middle is past v
-const HOTLIP = new Uint32Array(38), DEPTH = new Uint32Array(65);
+const HOTLIP = new Uint32Array(24), DEPTH = new Uint32Array(65);
 const LINE = new Int32Array(W + 2); // a rim, with a column to spare at both ends
 const wide = (c) => Math.min((c.w * WIDEST[c.f] + 255) >> 8, 8191); // as far out as it gets
 const across = (c, x) => clip((128 * 65536 + (x * 256 - 8064) * tdiv(127 * 65536, c.w)) >> 16, 0, 255); // where a column is across its rim
@@ -386,8 +386,8 @@ function outside(buf, c, n, h, sg, heat) {
   const ph = (c.ph + sg * (c.rho >> 1)) * c.n + (sg < 0 ? 49152 : 16384);
   // one just born glows, all of it, and cools to its paint as it grows
   const young = c.a < ONE ? (heat * 7) >> 3 : 0, dim = mix(c.dim, HOT, young), white = 255 - Math.max(dim >> 16, (dim >> 8) & 255, dim & 255); // what is left for the gloss
-  const { tile, lut } = c, lip = c.edge, deep = lip + 600;
-  for (let t = 0; t < 38; t++) HOTLIP[t] = mix(c.lip[t], 0xffffff, (heat * (44 - t)) >> 6);
+  const { tile, lut } = c, lip = c.edge, deep = lip + 384;
+  for (let t = 0; t < 24; t++) HOTLIP[t] = mix(c.lip[t], 0xffffff, (heat * (44 - t)) >> 6);
   const last = n ? Math.min(c.k1, row(n.rho + n.reach)) : c.k1;
   for (let k = c.k0; k < last; k++) {
     const y = sg * (k * 256 + 128), yi = 128 + ((sg * (k * 256 + 128 - c.rho) * kp) >> 16);

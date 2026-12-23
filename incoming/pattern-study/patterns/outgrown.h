@@ -73,7 +73,7 @@ struct Shell {
   int32_t kind, size, n, ph, sp;
   int32_t reach, k0, k1;        // how far its rims swing, and the rows it is on
   bool open, on;
-  uint32_t pal[5], dim, lip[38];
+  uint32_t pal[5], dim, lip[24];
   uint32_t* lut;
   uint8_t* tile;
 };
@@ -315,8 +315,8 @@ static void born(int32_t i) {
     c.lut[t * 2] = v & 0xff00ffu;  // red and blue, and green
     c.lut[t * 2 + 1] = (v >> 8) & 255u;
   }
-  // from the rim in: the lip, the line under it, and the paint
-  for (int32_t t = 0; t < 38; t++) c.lip[t] = over(mix(mix(P[3], P[2], (uint32_t)imin(t * 16, 256)), P[0], (uint32_t)clip(t * 16 - 344, 0, 256)), c.dim);
+  // from the rim in: the lip, and the line under it
+  for (int32_t t = 0; t < 24; t++) c.lip[t] = over(mix(P[3], P[2], (uint32_t)imin(t * 16, 256)), c.dim);
   int32_t m = rnd(8);
   if (m == lastM) m = (m + 1) % 8;
   lastM = m;
@@ -499,7 +499,7 @@ static __attribute__((noinline)) void paint(const Coat& c, uint32_t* p, const in
 }
 // the lip, and the line under it: as far as d inside the rim is short of deep. Gives back the row it got to
 static __attribute__((noinline)) const Row* edge(const Coat& c, uint32_t* p, const int32_t sg, const Row* r, const Row* const last, const uint32_t* const lips, int32_t d, const int32_t lean, const int32_t deep, const Place& a) {
-  const int32_t L = a.lit, G = a.gloss, ax = c.ax, lip = deep - 600;
+  const int32_t L = a.lit, G = a.gloss, ax = c.ax, lip = deep - 384;
   for (; r < last && d < deep; r++, d += lean, p += sg) {
     const int32_t cov = imin(r->wide - ax, d + 128);
     if (cov <= 0) continue;
@@ -535,13 +535,13 @@ static void hole(const Shell* m, int32_t h) {
 }
 // as far as the rim of the next one out hides it
 static void outside(const Shell& c, const Shell* n, int32_t h, int32_t sg, int32_t heat) {
-  static uint32_t hot[38];
+  static uint32_t hot[24];
   const int16_t *R = RAD + h * H + 64, *F = FRONT + h * W;
   const uint8_t* S = FS + h * W;
-  const int32_t kp = 128 * 65536 / c.h, rn = n ? n->rho : 40000, lip = c.edge, deep = lip + 600;
+  const int32_t kp = 128 * 65536 / c.h, rn = n ? n->rho : 40000, lip = c.edge, deep = lip + 384;
   const uint32_t* lips = c.lip;
   if (heat) {
-    for (int32_t t = 0; t < 38; t++) hot[t] = mix(c.lip[t], 0xffffffu, (uint32_t)((heat * (44 - t)) >> 6));
+    for (int32_t t = 0; t < 24; t++) hot[t] = mix(c.lip[t], 0xffffffu, (uint32_t)((heat * (44 - t)) >> 6));
     lips = hot;
   }
   const int32_t kr = ROWS * 65536 / (c.h + 520), young = c.a < ONE ? (heat * 7) >> 3 : 0;
