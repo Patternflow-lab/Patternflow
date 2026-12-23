@@ -62,7 +62,7 @@ KINDS.forEach(([type, m, deep], k) => {
     const at = (j) => (V[(i + j - 2) & 127] + V[(i + j - 1) & 127] + V[(i + j) & 127] * 2 + V[(i + j + 1) & 127] + V[(i + j + 2) & 127]) / 6 | 0;
     const v = at(0), slope = clip(tdiv(m * (at(3) - at(-3)) * 870, v), -900, 900), s = iabs(slope), off = (s <= 256 ? ATAN[s * 2] : 1024 - ATAN[tdiv(131072, s)]) >> 2;
     OUT[k * BINS + i] = v;
-    SQUARE[k * BINS + i] = tdiv(65536, isqrt(65536 + slope * slope));
+    SQUARE[k * BINS + i] = Math.max(tdiv(65536, isqrt(65536 + slope * slope)), 200); // or a rim would leak along the valley between two petals
     TURNED[k * BINS + i] = slope < 0 ? off : -off;
   }
 });
@@ -243,7 +243,7 @@ function tick(s) {
     if (s.fold === 40) dress(s, s.one);
     stir(s, b, s.fold < 40 ? 256 - ease(tdiv(s.fold * 256, 40)) : ease(tdiv((s.fold - 40) * 256, 50)));
     if (s.fold >= 90) s.one = -1;
-  } else if (--s.turn <= 0) {
+  } else if (--s.turn <= 0 && s.beat > 150 && s.beat < s.next - 90) { // but not while the light stands still
     s.turn = 100 + rnd(s, 160);
     const i = rnd(s, MOST);
     if (s.B[i].on && s.B[i].open === 256) s.one = i, s.fold = 0;
@@ -342,7 +342,7 @@ function survey(s, f, most) {
       if (tint !== bare) tint += Math.min((far * k.ir) >> 16, 15);
       const e = (d * k.iw) >> 8, n = ENV[Math.min(iabs(e) >> 3, 95)];
       if (n) {
-        const face = TURNED[u] - k.odd, go = clip(turned[(face >> 2) & 255] - ((wc * SIN8[((a >> 2) + face) & 1023]) >> 8), -170, 170); // how far it goes the way it faces
+        const face = TURNED[u] - k.odd, go = k.spin ? 120 : clip(turned[(face >> 2) & 255] - ((wc * SIN8[((a >> 2) + face) & 1023]) >> 8), -170, 170); // how far it goes the way it faces; round and round it is a spiral
         tint = (tint | (k.i << 25) | (n << 20) | ((e * go * -6 - k.spin * a) & 0xff000)) >>> 0;
       }
       map[M + x] = tint;

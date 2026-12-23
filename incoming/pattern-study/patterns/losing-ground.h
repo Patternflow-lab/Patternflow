@@ -152,7 +152,7 @@ void setup() {
     }
     auto at = [&V](int32_t j) { return (V[(j - 2) & 127] + V[(j - 1) & 127] + V[j & 127] * 2 + V[(j + 1) & 127] + V[(j + 2) & 127]) / 6; };
     for (int32_t i = 0; i < BINS; i++) {
-      const int32_t v = at(i), slope = clip(petals * (at(i + 3) - at(i - 3)) * 870 / v, -900, 900), g = 65536 / isqrt(65536 + slope * slope);
+      const int32_t v = at(i), slope = clip(petals * (at(i + 3) - at(i - 3)) * 870 / v, -900, 900), g = imax(65536 / isqrt(65536 + slope * slope), 200);  // or a rim would leak along the valley between two petals
       const int32_t s = iabs(slope), off = (s <= 256 ? ATAN[s * 2] : 1024 - ATAN[131072 / s]) >> 2;
       RIMS[k * BINS + i] = {(int16_t)v, (int16_t)g, (int16_t)(slope < 0 ? off : -off)};
     }
@@ -329,7 +329,7 @@ static void tick() {
     if (fold == 40) dress(one);
     stir(B[one], fold < 40 ? 256 - ease(fold * 256 / 40) : ease((fold - 40) * 256 / 50));
     if (fold >= 90) one = -1;
-  } else if (--turn <= 0) {
+  } else if (--turn <= 0 && beat > 150 && beat < next - 90) {  // but not while the light stands still
     turn = 100 + rnd(160);
     const int32_t i = rnd(MOST);
     if (B[i].on && B[i].open == 256) one = i, fold = 0;
@@ -411,7 +411,7 @@ static void look(uint32_t* M, const Look& k, int32_t x, int32_t x1, int32_t dy, 
     if (shade != bare) shade += imin((far * ir) >> 16, 15);
     const int32_t e = (d * iw) >> 8, n = ENV[imin(iabs(e) >> 3, 95)];
     if (n) {
-      const int32_t face = u->turned - odd, go = clip(TURN[(face >> 2) & 255] - ((c * SIN8[((a >> 2) + face) & 1023]) >> 8), -170, 170);  // how far it goes the way it faces
+      const int32_t face = u->turned - odd, go = spin ? 120 : clip(TURN[(face >> 2) & 255] - ((c * SIN8[((a >> 2) + face) & 1023]) >> 8), -170, 170);  // how far it goes the way it faces; round and round it is a spiral
       shade |= tag | (n << 20) | ((e * go * -6 - a * spin) & 0xff000);
     }
     M[x] = (uint32_t)shade;
