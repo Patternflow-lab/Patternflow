@@ -291,7 +291,8 @@ static void tick() {
   // the films roll with the bed, and the row that comes in is new to all of them
   const int32_t was = pos >> 8;
   pos = (pos - step) & (H * 256 - 1);
-  if (pos >> 8 != was) good[(step < 0 ? -(pos >> 8) : H - 1 - (pos >> 8)) & 127] = 0;
+  const bool rolled = pos >> 8 != was;
+  if (rolled) good[(step < 0 ? -(pos >> 8) : H - 1 - (pos >> 8)) & 127] = 0;
   for (int32_t i = 0; i < 6 && film >= 0; i++) good[roll] &= ~(1 << film), roll = (roll + 1) & 127;  // and in time each row is looked at again
   // where they seem to be going
   const int32_t g = clip(k1 + ((SINE[(t >> 2) & 1023] * 13) >> 14) + ((SINE[((t * 5) >> 5) & 1023] * 13) >> 14), -256, 256) * 2, a = iabs(g), sg = g < 0 ? -1 : 1;
@@ -304,7 +305,7 @@ static void tick() {
     Bloom& b = B[i];
     if (!b.on) continue;
     b.y -= step;
-    if (b.y - b.full > (H + 40) * 256 || b.y + b.full < -40 * 256) {
+    if (b.y - b.full > (truth < 0 ? H + 8 : H + 40) * 256 || b.y + b.full < (truth < 0 ? -40 : -8) * 256) {
       b.on = false;
       if (one == i) one = -1;
       continue;
@@ -351,11 +352,12 @@ static void tick() {
   } else if (fill) {
     pip(0, H * 256);
     fill = fill < 50 ? fill + 1 : 0;
-  } else if ((t & 7) == 0) {
-    sow(up, 10);
-  } else if ((t & 7) == 4) {
-    if (truth < 0) pip(-40 * 256, -8 * 256);
-    else pip((H + 8) * 256, (H + 40) * 256);
+  } else {
+    if ((t & 7) == 0) sow(up, 10);
+    if (rolled) {  // where no more of the big ones will come
+      if (truth < 0) pip(-16 * 256, -8 * 256);
+      else pip((H + 8) * 256, (H + 16) * 256);
+    }
   }
   t++;
 }
@@ -367,7 +369,7 @@ struct Look {  // a bloom as it looks now
 // how one of them looks along a row, from x to x1, all of it left of its middle or all of it right
 template <int32_t LINES>
 static void look(uint32_t* M, const Look& k, int32_t x, int32_t x1, int32_t dy, int32_t bare) {
-  const int32_t ay = iabs(dy), base = k.i * 48, tag = k.i << 25;
+  const int32_t ay = iabs(dy), base = k.i * 48, tag = (int32_t)((uint32_t)k.i << 25);
   const int32_t r = k.r, ma = k.ma, ra = k.ra, iw = k.iw, ir = k.ir, odd = k.odd, spin = k.spin, c = wc;
   const int32_t inner = k.inner, middle = k.middle, outer = k.outer;
   const Rim* RA = k.RA;
@@ -450,7 +452,7 @@ static int32_t survey(int32_t f, int32_t most) {
       const Look& k = K[i];
       const int32_t dy = yy - k.y;
       if (iabs(dy) >= k.halo) continue;
-      const int32_t dd = dy >> 4, half = (k.hh * CIRC[(iabs(dd) * k.ih) >> 12]) >> 4;
+      const int32_t dd = dy >> 4, half = (k.hh * CIRC[imin((iabs(dd) * k.ih) >> 12, 64)]) >> 4;
       const int32_t x0 = imax((k.x - half + 127) >> 8, 0), x1 = imin((k.x + half + 128) >> 8, W), dx = (x0 * 256 + 128 - k.x) >> 4;
       int32_t q = dx * dx + dd * dd - k.rr, dq = dx * 32 + 256;
       for (int32_t x = x0; x < x1; x++, q += dq, dq += 512)

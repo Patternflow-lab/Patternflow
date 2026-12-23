@@ -213,7 +213,8 @@ function tick(s) {
   // the films roll with the bed, and the row that comes in is new to all of them
   const was = s.pos >> 8;
   s.pos = (s.pos - step) & (H * 256 - 1);
-  if (s.pos >> 8 !== was) s.good[(step < 0 ? -(s.pos >> 8) : H - 1 - (s.pos >> 8)) & 127] = 0;
+  const rolled = s.pos >> 8 !== was;
+  if (rolled) s.good[(step < 0 ? -(s.pos >> 8) : H - 1 - (s.pos >> 8)) & 127] = 0;
   for (let i = 0; i < 6 && s.film >= 0; i++) s.good[s.roll] &= ~(1 << s.film), s.roll = (s.roll + 1) & 127; // and in time each row is looked at again
   // where they seem to be going
   const g = clip(s.k1 + ((SIN[(t >> 2) & 1023] * 13) >> 14) + ((SIN[((t * 5) >> 5) & 1023] * 13) >> 14), -256, 256) * 2, a = iabs(g), sg = g < 0 ? -1 : 1;
@@ -226,7 +227,7 @@ function tick(s) {
     const b = s.B[i];
     if (!b.on) continue;
     b.y -= step;
-    if (b.y - b.full > (H + 40) * 256 || b.y + b.full < -40 * 256) { b.on = false; if (s.one === i) s.one = -1; continue; }
+    if (b.y - b.full > (truth < 0 ? H + 8 : H + 40) * 256 || b.y + b.full < (truth < 0 ? -40 : -8) * 256) { b.on = false; if (s.one === i) s.one = -1; continue; }
     if (b.old > 1) {
       stir(s, b, Math.max(b.open - 24, 0));
       if (!b.open) { b.on = false; continue; }
@@ -262,8 +263,10 @@ function tick(s) {
     }
   }
   else if (s.fill) pip(s, 0, H * 256), s.fill = s.fill < 50 ? s.fill + 1 : 0;
-  else if ((t & 7) === 0) sow(s, up, 10);
-  else if ((t & 7) === 4) truth < 0 ? pip(s, -40 * 256, -8 * 256) : pip(s, (H + 8) * 256, (H + 40) * 256);
+  else {
+    if ((t & 7) === 0) sow(s, up, 10);
+    if (rolled) truth < 0 ? pip(s, -16 * 256, -8 * 256) : pip(s, (H + 8) * 256, (H + 16) * 256); // where no more of the big ones will come
+  }
   s.t = (t + 1) >>> 0;
 }
 const odd = (s, b) => (b.own && s.k3 > 0 ? s.k3 * 2 : 0); // those who disagree have turned off the way the others go
@@ -306,7 +309,7 @@ function survey(s, f, most) {
     for (let i = 0; i < looks.length; i++) {
       const k = looks[i], dy = yy - k.y;
       if (iabs(dy) >= k.halo) continue;
-      const dd = dy >> 4, half = (k.hh * CIRC[(iabs(dd) * k.ih) >> 12]) >> 4;
+      const dd = dy >> 4, half = (k.hh * CIRC[Math.min((iabs(dd) * k.ih) >> 12, 64)]) >> 4;
       const x0 = Math.max((k.x - half + 127) >> 8, 0), x1 = Math.min((k.x + half + 128) >> 8, W);
       for (let x = x0; x < x1; x++) {
         const dx = (x * 256 + 128 - k.x) >> 4, q = dx * dx + dd * dd - k.rr;
