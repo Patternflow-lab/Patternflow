@@ -1,10 +1,22 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Filigree
 // Author:  patternflow-lab
-// Lineage: original, pattern round 684
+// Lineage: original, pattern round 684; where points settle under a two-dimensional sine map of the Clifford and de Jong kind, drawn as light, with the step before for depth
 // Twin:    incoming/pattern-study/patterns/filigree.js (the JavaScript is the source of truth)
 //
-// Cost.
+// The device's copy of Filigree, in the form Pattern Lab's C++ export writes:
+// one namespace with NAME, KNOB_LABELS, setup(), update() and draw(). Paste it
+// into Pattern Lab's To hardware and Apply, or build it with
+// firmware/toolchain/port_preset.py and build_module.py into a .pfm.
+//
+// Cost. Everything is integers. A tick, thirty a second, dims the 8192 LEDs
+// and drops 160 points into the map. Each is folded 42 times, four reads of
+// the sine and six multiplies a fold, and the last 36 are shared out among
+// four LEDs. That is 6720 folds and most of the time. A frame reads each lit
+// LED with the four beside it and looks up its light and its colour. setup()
+// builds the tables and runs the first 4 seconds. The statics are 30 KB, the
+// light of every LED and the sine, so that they stay in fast memory; PFMem
+// gives 8.5 KB for the colours. No libm, and nothing allocated after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -18,7 +30,7 @@
 
 namespace Filigree {
 const char* NAME = "Filigree";
-const char* const KNOB_LABELS[4] = {"Folds", "Weave", "Open", "Side"};
+const char* const KNOB_LABELS[4] = {"Folds", "Weave", "Veil", "Turn"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
@@ -29,9 +41,9 @@ constexpr int32_t CHAINS = 160, SKIP = 6, KEEP = 36;
 constexpr int32_t FULL = 65535, SWELL = 60, GOAL = 210000, HOT = 92;
 static const uint32_t RATE[10] = {1810000, 2990000, 2230000, 3710000, 1570000, 2600000, 2560000, 4240000, 2070000, 3190000};
 // what a veil, a thread and a fold look like where the light is cool, between, and warm
-static const uint8_t DYE[3][3][3] = {{{0, 16, 78}, {0, 104, 214}, {214, 240, 255}}, {{44, 6, 52}, {206, 96, 120}, {255, 236, 226}}, {{84, 8, 0}, {255, 124, 22}, {255, 234, 190}}};
+static const uint8_t DYE[3][3][3] = {{{0, 16, 78}, {0, 104, 214}, {168, 214, 255}}, {{44, 6, 52}, {206, 96, 120}, {255, 214, 206}}, {{84, 8, 0}, {255, 124, 22}, {255, 206, 128}}};
 
-float foldsK = 0.0f, weaveK = 2.0f, openK = 0.0f, sideK = 0.06f;  // where the Lab opens them
+float foldsK = 0.0f, weaveK = 2.0f, veilK = 0.0f, turnK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[2048];
 static uint16_t held[N + 2 * W], many[CELLS + 64], warm[CELLS + 64];  // a dark row above and below, for the reads beside
@@ -79,7 +91,7 @@ static void step() {
     M[i] = (uint16_t)(M[i] - ((M[i] * (uint32_t)fade + 255) >> 8));
     C[i] = (uint16_t)(C[i] - ((C[i] * (uint32_t)fade + 255) >> 8));
   }
-  const int32_t sway = wander(0, 650), a = 8350 + knob[0] * 8 + sway, b = 8150 + (knob[1] - 512) * 4 + (sway >> 1) + wander(2, 350), c = -6850 + wander(4, 500), e = 1900 + knob[2] * 9 + wander(6, 550);
+  const int32_t sway = wander(0, 650), a = 8020 + knob[0] * 6 + sway, b = 7960 + (knob[1] - 512) * 4 + (sway >> 1) + wander(2, 350), c = -6850 + wander(4, 500), e = 1900 + knob[2] * 9 + wander(6, 550);
   const int32_t th = (knob[3] * 2 + wander(8, 200) + (turn >> 8)) & 2047;
   const int32_t wide = 4096 + mag(e), tall = 4096 + mag(c), fit = ((7077888 / wide) * 16384) / (16384 + ((mag(SIN[th]) * SWELL) >> 8));
   const int32_t uy = (SIN[(th + 512) & 2047] * fit) >> 14, uz = (SIN[th] * fit) >> 14, vx = 1769472 / tall, hz = 8388608 / wide;
@@ -161,13 +173,13 @@ void setup() {
 void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &foldsK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 1, &weaveK, 0.0f, 4.0f, 4.0f / 48.0f);
-  PFParams::apply(input, 2, &openK, -1.0f, 1.0f, 2.0f / 48.0f);
-  PFParams::apply(input, 3, &sideK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 2, &veilK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 3, &turnK, -1.0f, 1.0f, 2.0f / 48.0f);
   if (!INK) return;
   knob[0] = clip(PFMath::ifloor(foldsK * 256.0f), -256, 256);
   knob[1] = clip(PFMath::ifloor(weaveK * 256.0f), 0, 1024);
-  knob[2] = clip(PFMath::ifloor(openK * 256.0f), -256, 256);
-  knob[3] = clip(PFMath::ifloor(sideK * 256.0f), -256, 256);
+  knob[2] = clip(PFMath::ifloor(veilK * 256.0f), -256, 256);
+  knob[3] = clip(PFMath::ifloor(turnK * 256.0f), -256, 256);
   if (input.btnPressed[0]) goal += 262144;
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   while (acc >= TICK) {

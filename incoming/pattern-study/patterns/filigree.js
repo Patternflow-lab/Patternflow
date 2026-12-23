@@ -1,21 +1,21 @@
 // ===== Patternflow pattern =====
 // Title:   Filigree
 // Family:  sim
-// Idea:    One loop of light, folded over on itself again and again until it is lace.
+// Idea:    One loop of light, folded over on itself again and again until it is lace. The folds burn pale and the veils between them stay deep, blue at the back and amber at the front; the lace turns a little to either side while its loops slide through one another.
 // Author:  patternflow-lab
 // Date:    2026-12-24
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 684
+// Lineage: original, pattern round 684; where points settle under a two-dimensional sine map of the Clifford and de Jong kind, drawn as light, with the step before for depth
 // Round:   684
 // ===============================
 // @matrix 64x128
-// @knobs Folds=-1..1, Weave=0..4, Open=-1..1, Side=-1..1
+// @knobs Folds=-1..1, Weave=0..4, Veil=-1..1, Turn=-1..1
 //
-// Knob 1: Folds.
-// Knob 2: Weave.
-// Knob 3: Open.
-// Knob 4: Side.
-// Buttons: K1 tap
+// Knob 1: Folds. How often the loop is folded on its way up the panel: a few crossing threads at -1, tall pleats at 1.
+// Knob 2: Weave. How often it is folded across: narrow leaves at 0, a round close mesh at 4.
+// Knob 3: Veil. How much is drawn between the loops: two bare rings at -1, a full veil round a small dark eye at 1.
+// Knob 4: Turn. The side it is seen from: nearly edge on one way at -1, nearly face on at 0, nearly edge on the other way at 1.
+// Buttons: K1 tap turns the lace half way round, on a soft spring, and it stays there until the next.
 
 const W = 64, H = 128, N = W * H, CELLS = N / 4;
 const TICK = 33333; // microseconds
@@ -24,7 +24,7 @@ const FULL = 65535, SWELL = 60;
 const RATE = [1810000, 2990000, 2230000, 3710000, 1570000, 2600000, 2560000, 4240000, 2070000, 3190000]; // the slow clocks, 2^32 to a turn
 const GOAL = 210000, HOT = 92;
 // what a veil, a thread and a fold look like where the light is cool, between, and warm
-const DYE = [[[0, 16, 78], [0, 104, 214], [214, 240, 255]], [[44, 6, 52], [206, 96, 120], [255, 236, 226]], [[84, 8, 0], [255, 124, 22], [255, 234, 190]]];
+const DYE = [[[0, 16, 78], [0, 104, 214], [168, 214, 255]], [[44, 6, 52], [206, 96, 120], [255, 214, 206]], [[84, 8, 0], [255, 124, 22], [255, 206, 128]]];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SIN = new Int16Array(2048); // Q14, Bhaskara's rational sine
@@ -58,7 +58,7 @@ function next(s) {
   return (s.rs = r);
 }
 function newState() {
-  return { rs: 1, acc: 0, D: new Uint16Array(N), M: new Uint16Array(CELLS), C: new Uint16Array(CELLS), ph: new Uint32Array(10), a: 0, b: 0, c: 0, e: 0, g: 256, sum: 0, k: [0, 512, 0, 15], turn: 0, spin: 0, goal: 0, quick: 8 };
+  return { rs: 1, acc: 0, D: new Uint16Array(N), M: new Uint16Array(CELLS), C: new Uint16Array(CELLS), ph: new Uint32Array(10), g: 256, sum: 0, k: [0, 512, 0, 15], turn: 0, spin: 0, goal: 0, quick: 8 };
 }
 const wander = (s, i, by) => ((SIN[s.ph[i] >>> 21] * 5 + SIN[s.ph[i + 1] >>> 21] * 3) * by) >> 17; // up to by, either way
 function step(s) {
@@ -72,7 +72,7 @@ function step(s) {
   for (let i = 0; i < N; i++) D[i] -= (D[i] * q + 255) >> 8;
   for (let i = 0; i < CELLS; i++) M[i] -= (M[i] * q + 255) >> 8, C[i] -= (C[i] * q + 255) >> 8;
   // the four numbers of the map, 4096 to one
-  const sway = wander(s, 0, 650), a = 8350 + k[0] * 8 + sway, b = 8150 + (k[1] - 512) * 4 + (sway >> 1) + wander(s, 2, 350), c = -6850 + wander(s, 4, 500), e = 1900 + k[2] * 9 + wander(s, 6, 550);
+  const sway = wander(s, 0, 650), a = 8020 + k[0] * 6 + sway, b = 7960 + (k[1] - 512) * 4 + (sway >> 1) + wander(s, 2, 350), c = -6850 + wander(s, 4, 500), e = 1900 + k[2] * 9 + wander(s, 6, 550);
   const th = (k[3] * 2 + wander(s, 8, 200) + (s.turn >> 8)) & 2047;
   const wide = 4096 + Math.abs(e), tall = 4096 + Math.abs(c), side = Math.abs(SIN[th]), fit = Math.floor((Math.floor(7077888 / wide) * 16384) / (16384 + ((side * SWELL) >> 8)));
   const uy = (SIN[(th + 512) & 2047] * fit) >> 14, uz = (SIN[th] * fit) >> 14, vx = Math.floor(1769472 / tall), hz = Math.floor(8388608 / wide);
