@@ -93,8 +93,17 @@ const PAINTS = [
   [0x80cc10, 0xfffbc8, 0x065848, 0xff3888, 0xff8010],
 ];
 const HOT = 0xfff0c0;
-const LEAN = new Int32Array(64); // what a height is worth across a line that climbs i / 4 LEDs a LED
-for (let i = 0; i < 64; i++) LEAN[i] = tdiv(256 * 256, isqrt(65536 + i * i * 4096));
+// what a height is worth across a line that climbs i / 4 LEDs a LED, and how far up and down the line is half a LED wide
+const LEAN = new Int32Array(64), REACH = new Int32Array(64);
+for (let i = 0; i < 64; i++) {
+  REACH[i] = isqrt(65536 + i * i * 4096) >> 1;
+  LEAN[i] = tdiv(128 * 256, REACH[i]);
+}
+// how far round a shell of 7 to 10 repeats each place across it is, 256 to the repeat
+const AROUND = [7, 8, 9, 10].map((n) => TURN.map((t) => ((t * n) >> 8) & 255));
+// the light behind them all, at every other LED
+const GLOW = new Uint8Array(32 * 64), HAZE = new Uint32Array(60);
+for (let x = 0; x < W; x += 2) for (let y = 0; y < H; y += 2) GLOW[x * 32 + (y >> 1)] = tdiv(50 * 500, 500 + (((y - 63) * (y - 63)) >> 2) + (x - 31) * (x - 31));
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 function rnd(s, m) {
@@ -109,6 +118,7 @@ function mix(a, b, k) {
   const z = 256 - k;
   return ((((a & 0xff00ff) * z + (b & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((a & 0xff00) * z + (b & 0xff00) * k) >>> 8) & 0xff00);
 }
+const over = (a, b) => Math.max((a & 0xff0000) - (b & 0xff0000), 0) | Math.max((a & 0xff00) - (b & 0xff00), 0) | Math.max((a & 255) - (b & 255), 0);
 // ---- the painting. A texel is two of the shell's four colours and how much of the second, 2 + 2 + 4 bits. It is drawn
 // in 16ths of a LED on a middling shell: px from the middle of a repeat, po from its edge, py from where it is widest
 let T = null, TI = 0;
@@ -192,8 +202,11 @@ function born(s, i) {
   s.last[1] = s.last[0];
   s.last[0] = p;
   c.p = p;
+  // the paint is kept as what the lamp adds to what it looks like in the dark
   c.dim = mix(0, mix(PAINTS[p][0], PAINTS[p][2], 128), 80);
-  for (let t = 0; t < 256; t++) c.lut[t] = mix(PAINTS[p][t >> 6], PAINTS[p][(t >> 4) & 3], tdiv((t & 15) * 256, 15));
+  for (let t = 0; t < 256; t++) c.lut[t] = over(mix(PAINTS[p][t >> 6], PAINTS[p][(t >> 4) & 3], tdiv((t & 15) * 256, 15)), c.dim);
+  c.rim = over(PAINTS[p][3], c.dim);
+  c.line = over(PAINTS[p][2], c.dim);
   let m = rnd(s, 8);
   if (m === s.lastM) m = (m + 1) % 8;
   s.lastM = m;
@@ -206,7 +219,7 @@ function born(s, i) {
 }
 function newState() {
   const sh = [];
-  for (let i = 0; i < SL; i++) sh.push({ a: 0, v: 0, f: 0, p: 0, dim: 0, n: 8, ph: 0, sp: 0, lut: new Uint32Array(256), tile: new Uint8Array(ROWS * COLS) });
+  for (let i = 0; i < SL; i++) sh.push({ a: 0, v: 0, f: 0, p: 0, dim: 0, rim: 0, line: 0, n: 8, ph: 0, sp: 0, lut: new Uint32Array(256), tile: new Uint8Array(ROWS * COLS) });
   return { rs: 1, acc: 0, init: false, k1: 0, k3: 0, k4: 0, want: 512, nq: 512, sh, head: 0, wait: 60, run: 0, cold: 0, last: [99, 99], lastF: 9, lastM: 9, bg: [0, 0, 0] };
 }
 function beat(s) {
@@ -276,89 +289,156 @@ function place(s, c) {
   c.amp = Math.min(c.amp, tdiv(e * 200, s.nq)); // and no further than the next rim
   c.tip = clip(tdiv(c.rho, 190), 0, 96); // how much we look into a rim, from half way up
 }
-// Across the half in hand: how far its curve moves it down the panel, how the seam swings, and the column of the painting
-const DIP = new Int32Array(256), SWING = new Int32Array(256), COL = new Uint8Array(256);
-// One half of a shell, its outside or its inside, on rows y0 to y1. sg is 1 for the lower half and -1 for the upper
-function half(buf, c, sg, inside, y0, y1, heat, rn) {
-  const cy = 64 * 256 + sg * c.rho, P = PROF[c.f], tw = (c.w * c.tip) >> 8;
-  const kp = tdiv(128 * 65536, c.h), kr = tdiv(ROWS * 65536, c.h), kx = c.n, ph = ((c.ph + sg * (c.rho >> 1)) * kx) >> 8;
-  const tile = c.tile, lut = c.lut, rim = PAINTS[c.p][3], line = PAINTS[c.p][2], inner = mix(PAINTS[c.p][4], HOT, heat);
-  const lip = 200 + Math.min(c.rho >> 3, 300), shift = sg < 0 ? 192 : 64;
-  for (let i = 0; i < 256; i++) {
-    const w = (((inside ? 65536 - TURN[i] : TURN[i]) * kx) >> 8) + ph;
-    DIP[i] = inside ? -((tw * OUT[i]) >> 8) : (tw * OUT[i]) >> 8;
-    SWING[i] = sg * WAVE[i] * (SIN[(w & 255) << 2] >> 6);
-    COL[i] = ((w + shift) & 255) >> 3;
+// The halves of the seven that show, two a shell, along each column of LEDs. A row k is counted from the middle of the
+// panel out, so that both halves of a shell read the same. FRONT and BACK are where its rim crosses the column on our side
+// and on the far one, and FS and BS how steeply; RAD is how wide it is at row k; and it is solid from row TOP to row END,
+// and gone by row GONE, in the columns that far from the middle
+const M = SL - 1, FRONT = new Int32Array(M * 2 * W), BACK = new Int32Array(M * 2 * W), FS = new Uint8Array(M * 2 * W), BS = new Uint8Array(M * 2 * W);
+const RAD = new Int32Array(M * 2 * H), TOP = new Int32Array(M * 2 * 32), END = new Int32Array(M * 2 * 32), GONE = new Int32Array(M * 2 * 32);
+const STEP = new Int32Array(H), ROWL = new Int32Array(H), ROWG = new Int32Array(H);
+const steep = (l, x) => Math.min(iabs(l[x + 1] - l[x - 1]) >> 7, 63);
+const LINE = new Int32Array(W + 2); // a rim, with a column to spare at both ends
+function rims(c, h, sg, back) {
+  const l = LINE, step = tdiv(127 * 65536, c.w), kp = tdiv(128 * 65536, c.h), tw = (c.w * c.tip) >> 8, ph = ((c.ph + sg * (c.rho >> 1)) * c.n) >> 8, tn = AROUND[c.n - 7];
+  for (let x = 0; x < W; x++) {
+    const i = clip((128 * 65536 + (x * 256 - 8064) * step) >> 16, 0, 255), dip = (tw * OUT[i]) >> 8;
+    const sw = sg * WAVE[i] * (SIN[((back ? ph - tn[i] : ph + tn[i]) & 255) << 2] >> 6), v = (c.amp * sw) >> 16;
+    l[x + 1] = c.rho + (back ? -dip : dip) + ((v * (256 - clip((v * kp) >> 15, -44, 256))) >> 8);
   }
-  for (let y = Math.max(y0, 0); y < Math.min(y1, H); y++) {
-    const Y = (y * 256 + 128 - cy) * sg, yi = 128 + ((sg * Y * kp) >> 16);
-    if (yi < 0 || yi > 256) continue;
-    const r = (c.w * P[yi]) >> 8;
-    if (r < 128) continue;
-    const step = tdiv(127 * 65536, r), A = (c.amp * clip(256 - ((Y * kp) >> 15), 0, 300)) >> 8;
+  l[0] = l[1];
+  l[W + 1] = l[W];
+  const to = back ? BACK : FRONT, st = back ? BS : FS;
+  for (let x = 0, p = h * W; x < W; x++, p++) {
+    to[p] = l[x + 1];
+    st[p] = steep(l, x + 1);
+  }
+}
+function shape(c, h, sg) {
+  const kp = tdiv(128 * 65536, c.h), P = PROF[c.f], b = h * H + 64, q = h * 32;
+  const k0 = clip((c.rho - c.reach) >> 8, -64, 63), k1 = clip(((c.rho + c.h) >> 8) + 1, k0 + 1, 64), kc = clip(c.rho >> 8, k0, k1 - 1);
+  for (let k = k0; k < k1; k++) {
+    const yi = 128 + ((sg * (k * 256 + 128 - c.rho) * kp) >> 16), r = yi < 0 || yi > 256 ? 0 : (c.w * P[yi]) >> 8;
+    RAD[b + k] = r < 128 ? 0 : r;
+  }
+  let n = 32;
+  for (let k = kc; k < k1; k++) while (n > RAD[b + k] >> 8) END[q + --n] = k;
+  while (n > 0) END[q + --n] = k1;
+  for (let k = k1 - 1; k >= kc; k--) while (n < 32 && n < (RAD[b + k] + 255) >> 8) GONE[q + n++] = k + 1;
+  while (n < 32) GONE[q + n++] = kc;
+  for (let k = kc - 1; k >= k0; k--) while (n > RAD[b + k] >> 8) TOP[q + --n] = k + 1;
+  while (n > 0) TOP[q + --n] = k0;
+  c.k0 = k0;
+  c.k1 = k1;
+  rims(c, h, sg, false);
+  if (c.open) rims(c, h, sg, true);
+}
+// the first row whose middle is past v
+const row = (v) => (v + 127) >> 8;
+// the outside of a half, as far as the rim of the next one out hides it
+function outside(buf, c, n, h, sg, heat) {
+  const b = h * H + 64, tw = (c.w * c.tip) >> 8, kr = tdiv(ROWS * 65536, c.h), kp = tdiv(128 * 65536, c.h), rn = n ? n.rho : 40000;
+  const tn = AROUND[c.n - 7], ph = (((c.ph + sg * (c.rho >> 1)) * c.n) >> 8) + (sg < 0 ? 192 : 64);
+  const { tile, lut, dim } = c, rim = c.rim, line = c.line, lip = 200 + Math.min(c.rho >> 3, 300), deep = heat ? 2048 : lip + 600;
+  const last = n ? Math.min(c.k1, row(n.rho + n.reach)) : c.k1;
+  for (let k = c.k0; k < last; k++) {
+    const r = RAD[b + k], y = sg * (k * 256 + 128), yi = 128 + ((sg * (k * 256 + 128 - c.rho) * kp) >> 16);
+    STEP[k + 64] = r ? tdiv(127 * 65536, r) : 0;
     // what stands round it keeps the lamp off it: a long shadow under the rim above, a short one in the cup below
-    const sh = clip(Math.min(132 + ((y * 256 - 16384 + rn) >> 4), 150 + ((16384 + rn - y * 256) >> 3)), 132, 256);
-    const rl = (clip(360 - yi, 205, 256) * sh) >> 8, rg = (clip(330 - iabs(yi - 84) * 3, 40, 256) * sh) >> 8;
-    const x0 = Math.max((8192 - r) >> 8, 0), x1 = Math.min((8192 + r + 255) >> 8, W);
-    let X = x0 * 256 + 128 - 8192, at = 128 * 65536 + X * step, was = 1 << 20;
-    for (let p = y * W + x0, end = y * W + x1; p < end; p++, X += 256, at += step * 256) {
-      const i = clip(at >> 16, 0, 255), z = Y - DIP[i], e = z - ((A * SWING[i]) >> 16);
-      const d = (e * LEAN[was === 1 << 20 ? 0 : Math.min(iabs(e - was) >> 6, 63)]) >> 8, cov = Math.min(d + 128, r + 128 - iabs(X), 256);
-      was = e;
+    const sh = clip(Math.min(132 + ((y + rn) >> 4), 150 + ((rn - y) >> 3)), 132, 256);
+    ROWL[k + 64] = (clip(360 - yi, 205, 256) * sh) >> 8;
+    ROWG[k + 64] = (clip(330 - iabs(yi - 84) * 3, 0, 256) * sh) >> 8;
+  }
+  const wide = Math.min((c.w * 268) >> 8, 8191), x0 = (8192 - wide) >> 8, x1 = (8192 + wide + 255) >> 8;
+  for (let x = x0; x < x1; x++) {
+    const X = x * 256 - 8064, a = X < 0 ? 31 - x : x - 32, f = FRONT[h * W + x], s = FS[h * W + x], lean = LEAN[s], w = REACH[s];
+    let end = Math.min(GONE[h * 32 + a], last), k = Math.max(row(f - w), c.k0);
+    if (n) {
+      const t = Math.max(row(FRONT[h * W + 128 + x] + REACH[FS[h * W + 128 + x]]), TOP[h * 32 + 64 + a]);
+      if (t < END[h * 32 + 64 + a]) end = Math.min(end, t);
+    }
+    const near = Math.min(Math.max(row(f + ((deep * w) >> 7)), TOP[h * 32 + a]), end), solid = Math.min(END[h * 32 + a], end), up = sg < 0 ? 63 : 64;
+    let p = x * H + up + sg * k;
+    // by the rim, down the middle of it, and where it turns away from us
+    for (; k < end; k++, p += sg) {
+      const plain = k >= near && k < solid, r = RAD[b + k];
+      const cov = plain ? 256 : Math.min(r + 128 - iabs(X), 256, k < near ? (((k * 256 + 128 - f) * lean) >> 8) + 128 : 256);
       if (cov <= 0) continue;
-      let col;
-      if (inside) {
-        col = mix(c.dim, inner, Math.max((DEEP[i] * clip(256 - (d >> 5), 60, 256)) >> 8, heat));
-        if (d < 384) col = mix(rim, col, clip(d - 128, 0, 256));
-      } else {
-        col = lut[tile[Math.min((iabs(z) * kr) >> 16, 63) * COLS + COL[i]]];
+      const i = clip((128 * 65536 + X * STEP[k + 64]) >> 16, 0, 255), z = k * 256 + 128 - c.rho - ((tw * OUT[i]) >> 8);
+      let col = lut[tile[Math.min((iabs(z) * kr) >> 16, 63) * COLS + (((tn[i] + ph) & 255) >> 3)]], g = (GLOSS[i] * ROWG[k + 64]) >> 8;
+      if (k < near) {
+        const d = ((k * 256 + 128 - f) * lean) >> 8;
         if (d < lip + 600) col = mix(mix(rim, line, clip(d - lip, 0, 256)), col, clip(d - lip - 344, 0, 256)); // the lip, and the line under it
-        col = mix(c.dim, col, (LIT[i] * rl) >> 8);
-        let g = (GLOSS[i] * rg) >> 8;
-        if (heat && d < 2048) g = Math.min(g + ((heat * (2048 - Math.max(d, 0))) >> 12), 256);
-        if (g > 0) col = mix(col, 0xffffff, g);
+        if (heat) g = Math.min(g + ((heat * clip(2048 - d, 0, 2048)) >> 12), 256);
       }
+      const l = (LIT[i] * ROWL[k + 64]) >> 8;
+      col = dim + (((((col & 0xff00ff) * l) >>> 8) & 0xff00ff) | ((((col & 0xff00) * l) >>> 8) & 0xff00));
+      if (g > 0) col = mix(col, 0xffffff, g);
+      buf[p] = cov < 256 ? mix(buf[p], col, cov) : col;
+    }
+  }
+}
+// and the inside, but for what the next one in hides
+function inside(buf, c, m, h, sg, heat) {
+  const b = h * H + 64, inner = mix(PAINTS[c.p][4], HOT, heat), rim = PAINTS[c.p][3];
+  const wide = Math.min((c.w * 268) >> 8, 8191), x0 = (8192 - wide) >> 8, x1 = (8192 + wide + 255) >> 8, up = sg < 0 ? 63 : 64;
+  for (let k = c.k0; k < c.k1; k++) STEP[k + 64] = RAD[b + k] ? tdiv(127 * 65536, RAD[b + k]) : 0;
+  for (let x = x0; x < x1; x++) {
+    const X = x * 256 - 8064, a = X < 0 ? 31 - x : x - 32, o = h * W + x, f = BACK[o], lean = LEAN[BS[o]];
+    let k = Math.max(row(f - REACH[BS[o]]), c.k0), t = Math.max(row(FRONT[o] + REACH[FS[o]]), TOP[h * 32 + a]);
+    const end = Math.min(GONE[h * 32 + a], t < END[h * 32 + a] ? t : c.k1);
+    // the hole
+    let from = 64, to = 64;
+    if (m) {
+      const i = o - 128, q = h * 32 - 64 + a;
+      from = row(FRONT[i] + REACH[FS[i]]);
+      if (m.open) from = Math.min(from, row(BACK[i] + REACH[BS[i]]));
+      from = Math.max(from, TOP[q]);
+      to = END[q];
+    }
+    for (; k < end; k++) {
+      if (k >= from && k < to) k = to;
+      if (k >= end) break;
+      const d = ((k * 256 + 128 - f) * lean) >> 8, cov = Math.min(d + 128, RAD[b + k] + 128 - iabs(X), 256);
+      if (cov <= 0) continue;
+      const i = clip((128 * 65536 + X * STEP[k + 64]) >> 16, 0, 255), p = x * H + up + sg * k;
+      let col = mix(c.dim, inner, Math.max((DEEP[i] * clip(256 - (d >> 5), 60, 256)) >> 8, heat));
+      if (d < 384) col = mix(rim, col, clip(d - 128, 0, 256));
       buf[p] = cov < 256 ? mix(buf[p], col, cov) : col;
     }
   }
 }
 export function draw(display, params) {
   const s = params.st, buf = params.buf || (params.buf = new Uint32Array(N));
-  const b0 = (s.bg[0] >> 8) | (s.bg[1] & 0xff00) | ((s.bg[2] & 0xff00) << 8);
-  for (let y = 0; y < H; y += 2) {
-    const dy = ((y - 63) * (y - 63)) >> 2, p = y * W;
-    for (let x = 0; x < W; x += 2) {
-      const g = tdiv(200 * 500, 500 + dy + (x - 31) * (x - 31));
-      buf[p + x] = buf[p + x + 1] = mix(0, b0, 40 + g);
-    }
-    buf.copyWithin(p + W, p, p + W);
-  }
-  const o = [];
-  for (let j = 1; j < SL; j++) {
-    const c = s.sh[(s.head + j) % SL];
+  const b0 = (s.bg[0] >> 8) | (s.bg[1] & 0xff00) | ((s.bg[2] & 0xff00) << 8), o = [];
+  for (let i = 0; i < 60; i++) HAZE[i] = mix(0, b0, 40 + i * 4);
+  for (let x = 0; x < W; x++) for (let y = 0; y < H; y++) buf[x * H + y] = HAZE[GLOW[(x >> 1) * 64 + (y >> 1)]];
+  for (let j = 0; j < M; j++) {
+    const c = s.sh[(s.head + 1 + j) % SL];
     place(s, c);
     o.push(c);
+    c.open = c.a > ONE + 400;
+    c.reach = ((c.w * c.tip) >> 8) + c.amp + 300;
+    c.on = c.a >= 2000 && c.rho - c.reach < 16384;
+    if (!c.on) continue;
+    shape(c, j * 2, -1);
+    shape(c, j * 2 + 1, 1);
   }
-  const M = SL - 1, heat = (c) => clip(Math.min((c.a - ONE) >> 3, 300 - ((c.a - ONE) >> 7)), 0, 256); // the light that gets out when one cracks
-  const L = (v) => v >> 8;
-  // the insides from the outermost in, the whole one, then the outsides from the innermost out
+  const heat = (c) => clip(Math.min((c.a - ONE) >> 3, 300 - ((c.a - ONE) >> 7)), 0, 256); // the light that gets out when one cracks
+  // the insides from the outermost in, then the outsides from the innermost out
   for (let j = M - 1; j >= 0; j--) {
-    const c = o[j];
-    if (c.a <= ONE + 400 || c.rho > 100 * 256) continue;
-    const reach = ((c.w * c.tip) >> 8) + c.amp + 300, h = heat(c);
-    half(buf, c, -1, true, L(16384 - c.rho - reach), L(16384 - c.rho + c.amp + 400), h, 40000);
-    half(buf, c, 1, true, L(16384 + c.rho - c.amp - 400), L(16384 + c.rho + reach) + 1, h, 40000);
+    const c = o[j], m = j && o[j - 1].on ? o[j - 1] : null;
+    if (!c.on || !c.open) continue;
+    inside(buf, c, m, j * 2, -1, heat(c));
+    inside(buf, c, m, j * 2 + 1, 1, heat(c));
   }
   for (let j = 0; j < M; j++) {
-    const c = o[j], n = j + 1 < M ? o[j + 1] : null;
-    if (c.a < 2000) continue;
-    const rn = n ? n.rho : 40000, ra = n ? ((n.w * n.tip) >> 8) + n.amp + 300 : 0; // where the next one out hides it
-    const h = c.a > ONE ? heat(c) : clip(((ONE - c.a) >> 8), 0, 256);
-    half(buf, c, -1, false, Math.max(L(16384 - c.rho - c.h), L(16384 - rn - ra)), L(16384 - c.rho + c.amp + 400), h, rn);
-    half(buf, c, 1, false, L(16384 + c.rho - c.amp - 400), Math.min(L(16384 + c.rho + c.h) + 1, L(16384 + rn + ra) + 1), h, rn);
+    const c = o[j], n = j + 1 < M && o[j + 1].on ? o[j + 1] : null, h = c.a > ONE ? heat(c) : clip((ONE - c.a) >> 8, 0, 256);
+    if (!c.on) continue;
+    outside(buf, c, n, j * 2, -1, h);
+    outside(buf, c, n, j * 2 + 1, 1, h);
   }
-  for (let y = 0, p = 0; y < H; y++)
-    for (let x = 0; x < W; x++, p++) {
+  for (let x = 0, p = 0; x < W; x++)
+    for (let y = 0; y < H; y++, p++) {
       const c = buf[p];
       display.setPixel(x, y, (c >> 16) & 255, (c >> 8) & 255, c & 255);
     }
