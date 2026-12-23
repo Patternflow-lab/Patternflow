@@ -53,13 +53,27 @@ const POSES = SOFT.length;
 // what they wear, from the first of the line to the last, and the light behind them
 const RAMPS = [
   [255, 196, 44, 255, 104, 16, 240, 30, 56, 196, 20, 140, 96, 40, 235],
-  [255, 236, 205, 255, 130, 150, 236, 34, 96, 160, 16, 110, 90, 24, 170],
   [120, 250, 220, 0, 176, 232, 40, 84, 250, 130, 40, 230, 226, 30, 150],
-  [226, 240, 60, 70, 210, 60, 0, 170, 150, 10, 96, 220, 90, 40, 210],
   [255, 70, 40, 255, 140, 16, 255, 220, 50, 70, 200, 100, 0, 140, 190],
+  [255, 236, 205, 255, 130, 150, 236, 34, 96, 160, 16, 110, 90, 24, 170],
+  [60, 110, 255, 0, 200, 230, 120, 240, 160, 250, 220, 50, 255, 110, 20],
+  [226, 240, 60, 70, 210, 60, 0, 170, 150, 10, 96, 220, 90, 40, 210],
+  [255, 40, 150, 170, 40, 230, 50, 80, 250, 0, 190, 235, 120, 245, 190],
+  [20, 220, 110, 230, 230, 50, 255, 140, 16, 240, 40, 50, 150, 16, 100],
   [226, 170, 255, 255, 80, 200, 255, 76, 70, 255, 164, 20, 240, 226, 70],
+  [255, 130, 20, 255, 80, 100, 230, 30, 160, 130, 40, 230, 30, 100, 250],
+  [215, 235, 255, 70, 180, 255, 40, 90, 250, 110, 40, 235, 200, 30, 170],
+  [150, 70, 255, 220, 40, 190, 250, 50, 60, 255, 140, 20, 255, 220, 70],
 ];
-const BACK = [[16, 44, 150], [0, 104, 104], [140, 10, 66], [112, 20, 140], [26, 50, 160], [0, 116, 76]];
+const BACK = [ // the disc of light behind them, and what is round it
+  [10, 40, 170, 44, 0, 70],
+  [150, 8, 60, 10, 16, 84],
+  [0, 116, 74, 0, 26, 74],
+  [116, 20, 160, 0, 52, 66],
+  [168, 60, 0, 60, 4, 44],
+  [0, 104, 136, 34, 6, 84],
+];
+const BEHIND = [0, 2, 5, 1, 3, 4, 0, 3, 1, 5, 2, 0, 1, 4, 3, 3, 1, 0, 5, 4, 2, 0, 3, 5, 2, 0, 1, 2, 5, 0, 4, 1, 3, 5, 2, 0]; // three of those lights go with each
 const SKIN = [255, 214, 176], GOLD = [255, 206, 70];
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -125,6 +139,14 @@ function dance(s) {
   A[o + PEEK] = s.peek > 0 ? (256 - iabs(ease(clip(s.peek * 3, 0, 256)) - 256)) * 1 : 0;
   if (s.peek > 0) s.peek--;
 }
+// what they wear next: all twelve before one comes again, and then before another light
+function nextRamp(s) {
+  let k = rnd(s, 12);
+  if (s.worn === 4095) (s.worn = 0), (s.round = (s.round + 1) % 3);
+  while ((s.worn >> k) & 1 || tdiv(s.p1, 3) === k) k = (k + 5) % 12;
+  s.worn |= 1 << k;
+  return k * 3 + (k + s.round) % 3;
+}
 // together, apart and together again
 function cue(s) {
   s.q++;
@@ -133,10 +155,19 @@ function cue(s) {
     s.late = 0;
     if (s.q === 60) {
       s.p0 = s.p1;
-      s.p1 = (s.p1 + 1 + rnd(s, RAMPS.length - 1)) % RAMPS.length;
+      s.p1 = nextRamp(s);
       s.dye = 0;
+      s.z0 = s.zoom; // and we see them from nearer or from further off
+      s.x0 = s.shift;
+      s.z1 = 196 + ((s.z0 - 196 + 34 + rnd(s, 46)) % 110);
+      s.x1 = (rnd(s, 11) - 5) * 256;
     }
   } else s.late = ease(Math.min(tdiv((s.q - 50 - s.alone) * 256, 90), 256));
+  if (s.q >= 60 && s.q <= 160) {
+    const e = ease(tdiv((s.q - 60) * 256, 100));
+    s.zoom = s.z0 + (((s.z1 - s.z0) * e) >> 8);
+    s.shift = s.x0 + (((s.x1 - s.x0) * e) >> 8);
+  }
   if (s.dye < 256) s.dye = Math.min(s.dye + 8, 256);
   if (s.q === s.look) s.peek = 170;
   if (s.q < s.end) return;
@@ -151,7 +182,7 @@ function tick(s) {
   s.t = (s.t + 1) >>> 0;
 }
 function newState() {
-  return { rs: 1, t: 0, acc: 0, init: false, k1: 0, n: 9, k3: 0, k4: 0, kt: 0, kl: 0, pose: 0, pair: 0, same: 3, last: 0, now: new Int32Array(6), from: new Int32Array(6), to: new Int32Array(6), arm: new Int32Array(6), mill: 0, sk: 0, sp: 0, peek: 0, q: 160, alone: 60, end: 700, look: 0, late: 256, p0: 0, p1: 0, dye: 256, hist: new Int16Array(HL * CH), px: new Uint32Array(N), lutd: new Uint32Array(MOST * 64), luts: new Uint32Array(MOST * 64), lutg: new Uint32Array(MOST * 64), P: new Int32Array(CH), lutn: new Uint32Array(128), skirt: new Uint32Array(MOST * 64) };
+  return { rs: 1, t: 0, acc: 0, init: false, k1: 0, n: 9, k3: 0, k4: 0, kt: 0, kl: 0, pose: 0, pair: 0, same: 3, last: 0, now: new Int32Array(6), from: new Int32Array(6), to: new Int32Array(6), arm: new Int32Array(6), mill: 0, sk: 0, sp: 0, peek: 0, q: 160, alone: 60, end: 700, look: 0, late: 256, p0: 0, p1: 0, worn: 0, round: 0, z0: 256, z1: 256, zoom: 256, x0: 0, x1: 0, shift: 0, dye: 256, hist: new Int16Array(HL * CH), px: new Uint32Array(N), lutd: new Uint32Array(MOST * 64), luts: new Uint32Array(MOST * 64), lutg: new Uint32Array(MOST * 64), P: new Int32Array(CH), lutn: new Uint32Array(128), skirt: new Uint32Array(MOST * 64) };
 }
 export function setup() {}
 export function update(dt, input, params) {
@@ -166,7 +197,7 @@ export function update(dt, input, params) {
     s.init = true;
     s.rs = rnd32() || 1;
     s.t = rnd(s, 65536);
-    s.p0 = s.p1 = rnd(s, RAMPS.length);
+    s.p0 = s.p1 = nextRamp(s);
     s.end = 560 + rnd(s, 200);
     nextKey(s);
     for (let i = 0; i < HL; i++) dance(s), (s.t = (s.t + 1) >>> 0);
@@ -198,12 +229,12 @@ function dye(s) {
     const R = RAMPS[p], j = Math.min(x >> 8, 3), f = x - j * 256;
     return (R[j * 3 + c] * (256 - f) + R[j * 3 + 3 + c] * f) >> 8;
   };
-  const B = [0, 1, 2].map((c) => (BACK[s.p0][c] * (256 - s.dye) + BACK[s.p1][c] * s.dye) >> 8);
+  const B = [0, 1, 2, 3, 4, 5].map((c) => (BACK[BEHIND[s.p0]][c] * (256 - s.dye) + BACK[BEHIND[s.p1]][c] * s.dye) >> 8);
   s.back = B;
   for (let i = 0; i < s.n; i++) {
-    const x = s.n > 1 ? tdiv(i * 1024, s.n - 1) : 0, c = [0, 1, 2].map((k) => (ramp(s.p0, x, k) * (256 - s.dye) + ramp(s.p1, x, k) * s.dye) >> 8), far = x >> 4;
+    const x = s.n > 1 ? tdiv(i * 1024, s.n - 1) : 0, c = [0, 1, 2].map((k) => (ramp(tdiv(s.p0, 3), x, k) * (256 - s.dye) + ramp(tdiv(s.p1, 3), x, k) * s.dye) >> 8), far = x >> 4;
     shades(s.lutd, i * 64, c[0], c[1], c[2], B[0], B[1], B[2]);
-    const h = [0, 1, 2].map((k) => (ramp(s.p0, Math.min(x + 300, 1024), k) * (256 - s.dye) + ramp(s.p1, Math.min(x + 300, 1024), k) * s.dye) >> 8); // her hem is dyed with the colour of those behind
+    const h = [0, 1, 2].map((k) => (ramp(tdiv(s.p0, 3), Math.min(x + 300, 1024), k) * (256 - s.dye) + ramp(tdiv(s.p1, 3), Math.min(x + 300, 1024), k) * s.dye) >> 8); // her hem is dyed with the colour of those behind
     shades(s.skirt, i * 64, (h[0] * 200) >> 8, (h[1] * 200) >> 8, (h[2] * 200) >> 8, B[0], B[1], B[2]);
     const tint = (k, m) => (k[0] * (256 - m) + c[0] * m) >> 8;
     shades(s.luts, i * 64, tint(SKIN, 30 + far * 2), (SKIN[1] * (226 - far * 2) + c[1] * (30 + far * 2)) >> 8, (SKIN[2] * (226 - far * 2) + c[2] * (30 + far * 2)) >> 8, B[0], B[1], B[2]);
@@ -277,11 +308,11 @@ function dancer(s, i) {
     const a = A[h0 * CH + j];
     P[j] = a + ((i16(A[h1 * CH + j] - a) * f) >> 8);
   }
-  const sc = tdiv(65536, 256 + i * 5), side = i & 1 ? 1 : -1, rank = (i + 1) >> 1, st = s.k4 > 18 ? s.k4 - 18 : s.k4 < -18 ? s.k4 + 18 : 0;
-  let x = 32 * 256 - 128 + (P[SWAY] >> 1), y = 62 * 256;
+  const sc = tdiv(s.zoom * 256, 256 + i * 5), side = i & 1 ? 1 : -1, rank = (i + 1) >> 1, st = s.k4 > 18 ? s.k4 - 18 : s.k4 < -18 ? s.k4 + 18 : 0;
+  let x = 32 * 256 - 128 + s.shift + (P[SWAY] >> 1), y = 57 * 256 + (s.zoom - 196) * 20;
   if (i) x += (side * P[PEEK] * (9 + rank)) ;
   if (st > 0) {
-    x += side * rank * tdiv(st * 1900, 238);
+    x += (side * rank * tdiv(st * 1900, 238) * s.zoom) >> 8;
     y -= rank * tdiv(st * 700, 238);
   } else if (st < 0) y += tdiv(-st * (s.n > 1 ? 24 * 256 : 0), 238) - i * tdiv(-st * tdiv(60 * 256, Math.max(s.n - 1, 7)), 238);
   const S = (v) => (v * sc) >> 8, o = i * 64;
@@ -315,13 +346,13 @@ export function draw(display, params) {
   const s = params.st, F = s.px, G = [];
   dye(s);
   // the disc of light behind them is small round the one and opens as they do
-  const rim = 27 * 256 + s.late * 15 + (sin(s.t * 83) >> 7);
+  const rim = ((27 * 256 + s.late * 15 + (sin(s.t * 83) >> 7)) * s.zoom) >> 8;
   for (let i = 0; i < 256; i++) {
-    const d = i * 128 - rim, k = d < 0 ? 84 + tdiv(tdiv(i * i * 128, rim) * 100, rim >> 7) + Math.max(tdiv((d + 900) * 90, 900), 0) : Math.max(56 - (d >> 7), 22);
-    const a = clip(d + 128, 0, 256), v = d < 0 ? k : k;
-    G[i] = v;
+    const d = i * 128 - rim, a = clip(d + 128, 0, 256);
+    const v = 84 + Math.min(tdiv(tdiv(i * i * 128, rim) * 100, rim >> 7), 110) + clip(tdiv((d + 900) * 90, 900), 0, 90), u = clip(300 - (d >> 5), 90, 300); // brightest just inside the rim
+    const c = (j) => clip((s.back[j] * v * (256 - a) + s.back[j + 3] * u * a) >> 16, 0, 255);
+    G[i] = rgb(c(0), c(1), c(2));
   }
-  for (let i = 0; i < 256; i++) G[i] = rgb(Math.min((s.back[0] * G[i]) >> 8, 255), Math.min((s.back[1] * G[i]) >> 8, 255), Math.min((s.back[2] * G[i]) >> 8, 255));
   for (let p = 0; p < N; p++) F[p] = G[RAD[p]];
   for (let i = s.n - 1; i >= 0; i--) dancer(s, i);
   for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p++) display.setPixel(x, y, F[p] >> 16, (F[p] >> 8) & 255, F[p] & 255);
