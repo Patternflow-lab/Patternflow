@@ -69,7 +69,7 @@ constexpr uint32_t HOT = 0xfff4d0;
 
 struct Shell {
   int32_t a, v;               // its age, and how fast it is getting older
-  int32_t rho, w, h, amp, tip;  // where its rims stand and how big it is this frame
+  int32_t rho, w, h, amp, tip, edge;  // where its rims stand and how big it is this frame
   int32_t kind, size, n, ph, sp;
   int32_t reach, k0, k1;        // how far its rims swing, and the rows it is on
   bool open, on;
@@ -93,11 +93,11 @@ static Place ACROSS[256];
 static int16_t WAVE[256], DEEP[256], LEAN[64], REACH[64], PETAL[256];
 static uint8_t GLOW[32 * 64];
 static uint32_t HAZE[60];
-// The halves of the seven that show, two a shell, along each column of LEDs. A row k is counted from the middle of the
+// The halves of them all, two a shell, along each column of LEDs. A row k is counted from the middle of the
 // panel out, so that both halves of a shell read the same. FRONT and BACK are where its rim crosses the column on our side
 // and on the far one, and FS and BS how steeply; RAD is how wide it is at row k; and it is solid from row TOP to row END,
 // and gone by row GONE, in the columns that far from the middle
-constexpr int32_t M = SL - 1;
+constexpr int32_t M = SL;
 static int16_t *FRONT = nullptr, *BACK = nullptr, *RAD = nullptr;
 static uint8_t FS[M * 2 * W], BS[M * 2 * W];
 static int8_t FRONTA[M * 2 * W], FRONTB[M * 2 * W], BACKA[M * 2 * W], BACKB[M * 2 * W], HOLEA[M * 2 * W], HOLEB[M * 2 * W];
@@ -346,9 +346,15 @@ static void tick() {
     c.v += (((to - c.a) >> 4) * 62) >> 8;
     c.v -= (c.v * 38) >> 8;
     c.a += c.v;
+    if (j == 1 && c.a > to) {
+      c.a = to;  // the whole one stops when it is as big as it gets
+      c.v = 0;
+    }
     c.ph = (c.ph + c.sp) & 65535;
     to = c.a + ONE;
   }
+  // and what is inside it shows as soon as there is a crack
+  shells[head].a = clip((shells[(head + 1) % SL].a - ONE) * 3, 0, 12000);
   const uint32_t* P = shells[(head + 1) % SL].pal;
   const uint32_t b = mix(P[2], P[4], 40);
   for (int32_t i = 0; i < 3; i++) bg[i] += ((int32_t)((b >> (i * 8)) & 255u) * 256 - bg[i]) >> 5;
@@ -399,8 +405,9 @@ static void place(Shell& c) {
   }
   c.h = (c.w * SHAPES[c.kind][33]) >> 8;
   c.amp = (((c.h * (k1 + 256)) >> 9) * (k1 + 512) * 3) >> 13;  // the seam's petals, up to a quarter of the way to the pole
-  c.amp = imin(c.amp, e * 200 / nq);                           // and no further than the next rim
-  c.tip = clip(c.rho / 190, 0, 96);                            // how much we look into a rim, from half way up
+  c.amp = imin(c.amp, e * 110 / nq);  // and no further than half way to the next rim
+  c.edge = imin(imin((c.rho >> 1) - 256, 200 + (c.rho >> 3)), e * 20 / nq);  // how wide its lip is: there is none until it opens
+  c.tip = clip(c.rho / 190, 0, 96);  // how much we look into a rim, from half way up
 }
 
 static int32_t row(int32_t v) { return (v + 127) >> 8; }  // the first row whose middle is past v
@@ -531,13 +538,13 @@ static void outside(const Shell& c, const Shell* n, int32_t h, int32_t sg, int32
   static uint32_t hot[38];
   const int16_t *R = RAD + h * H + 64, *F = FRONT + h * W;
   const uint8_t* S = FS + h * W;
-  const int32_t kp = 128 * 65536 / c.h, rn = n ? n->rho : 40000, lip = imin(imin((c.rho >> 1) - 256, 200 + (c.rho >> 3)), 500), deep = lip + 600;
+  const int32_t kp = 128 * 65536 / c.h, rn = n ? n->rho : 40000, lip = c.edge, deep = lip + 600;
   const uint32_t* lips = c.lip;
   if (heat) {
     for (int32_t t = 0; t < 38; t++) hot[t] = mix(c.lip[t], 0xffffffu, (uint32_t)((heat * (44 - t)) >> 6));
     lips = hot;
   }
-  const int32_t kr = ROWS * 65536 / (c.h + 520), young = c.a < ONE ? heat : 0;
+  const int32_t kr = ROWS * 65536 / (c.h + 520), young = c.a < ONE ? (heat * 7) >> 3 : 0;
   const uint32_t dim = mix(c.dim, HOT, (uint32_t)young);  // one just born glows, all of it, and cools to its paint as it grows
   const int32_t most = imax(imax((int32_t)(dim >> 16), (int32_t)((dim >> 8) & 255u)), (int32_t)(dim & 255u));  // and what it leaves for the gloss
   Coat o = {c.tile, c.lut, dim, (uint32_t)(255 - most), c.n, (c.ph + sg * (c.rho >> 1)) * c.n + (sg < 0 ? 49152 : 16384), (((c.w * c.tip) >> 8) * kr) >> 8, 0, 0};
@@ -628,7 +635,7 @@ void draw() {
   }
   Shell* o[M];
   for (int32_t j = 0; j < M; j++) {
-    Shell& c = shells[(head + 1 + j) % SL];
+    Shell& c = shells[(head + j) % SL];
     o[j] = &c;
     place(c);
     c.open = c.a > ONE + 400;

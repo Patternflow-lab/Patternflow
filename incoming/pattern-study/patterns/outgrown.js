@@ -250,9 +250,15 @@ function tick(s) {
     c.v += (((to - c.a) >> 4) * 62) >> 8;
     c.v -= (c.v * 38) >> 8;
     c.a += c.v;
+    if (j === 1 && c.a > to) {
+      c.a = to; // the whole one stops when it is as big as it gets
+      c.v = 0;
+    }
     c.ph = (c.ph + c.sp) & 65535;
     to = c.a + ONE;
   }
+  // and what is inside it shows as soon as there is a crack
+  s.sh[s.head].a = clip((s.sh[(s.head + 1) % SL].a - ONE) * 3, 0, 12000);
   const p = s.sh[(s.head + 1) % SL].pal, bg = mix(p[2], p[4], 40);
   for (let i = 0; i < 3; i++) s.bg[i] += (((bg >> (i * 8)) & 255) * 256 - s.bg[i]) >> 5;
 }
@@ -297,14 +303,15 @@ function place(s, c) {
   } else c.w = w1 + (((34 * 256 - w1) * u) >> 12);
   c.h = (c.w * SHAPES[c.f][33]) >> 8;
   c.amp = (((c.h * (s.k1 + 256)) >> 9) * (s.k1 + 512) * 3) >> 13; // the seam's petals, up to a quarter of the way to the pole
-  c.amp = Math.min(c.amp, tdiv(e * 200, s.nq)); // and no further than the next rim
+  c.amp = Math.min(c.amp, tdiv(e * 110, s.nq)); // and no further than half way to the next rim
+  c.edge = Math.min((c.rho >> 1) - 256, 200 + (c.rho >> 3), tdiv(e * 20, s.nq)); // how wide its lip is: there is none until it opens
   c.tip = clip(tdiv(c.rho, 190), 0, 96); // how much we look into a rim, from half way up
 }
-// The halves of the seven that show, two a shell, along each column of LEDs. A row k is counted from the middle of the
+// The halves of them all, two a shell, along each column of LEDs. A row k is counted from the middle of the
 // panel out, so that both halves of a shell read the same. FRONT and BACK are where its rim crosses the column on our side
 // and on the far one, and FS and BS how steeply; RAD is how wide it is at row k; and it is solid from row TOP to row END,
 // and gone by row GONE, in the columns that far from the middle
-const M = SL - 1, FRONT = new Int32Array(M * 2 * W), BACK = new Int32Array(M * 2 * W), FS = new Uint8Array(M * 2 * W), BS = new Uint8Array(M * 2 * W);
+const M = SL, FRONT = new Int32Array(M * 2 * W), BACK = new Int32Array(M * 2 * W), FS = new Uint8Array(M * 2 * W), BS = new Uint8Array(M * 2 * W);
 const RAD = new Int32Array(M * 2 * H), TOP = new Int32Array(M * 2 * 32), END = new Int32Array(M * 2 * 32), GONE = new Int32Array(M * 2 * 32);
 const STEP = new Int32Array(H), ROWL = new Int32Array(H), ROWG = new Int32Array(H);
 const FRONTA = new Int32Array(M * 2 * W), FRONTB = new Int32Array(M * 2 * W), BACKA = new Int32Array(M * 2 * W), BACKB = new Int32Array(M * 2 * W);
@@ -378,8 +385,8 @@ function outside(buf, c, n, h, sg, heat) {
   const b = h * H + 64, kr = tdiv(ROWS * 65536, c.h + 520), tw = (((c.w * c.tip) >> 8) * kr) >> 8, kp = tdiv(128 * 65536, c.h), rn = n ? n.rho : 40000;
   const ph = (c.ph + sg * (c.rho >> 1)) * c.n + (sg < 0 ? 49152 : 16384);
   // one just born glows, all of it, and cools to its paint as it grows
-  const young = c.a < ONE ? heat : 0, dim = mix(c.dim, HOT, young), white = 255 - Math.max(dim >> 16, (dim >> 8) & 255, dim & 255); // what is left for the gloss
-  const { tile, lut } = c, lip = Math.min((c.rho >> 1) - 256, 200 + (c.rho >> 3), 500), deep = lip + 600;
+  const young = c.a < ONE ? (heat * 7) >> 3 : 0, dim = mix(c.dim, HOT, young), white = 255 - Math.max(dim >> 16, (dim >> 8) & 255, dim & 255); // what is left for the gloss
+  const { tile, lut } = c, lip = c.edge, deep = lip + 600;
   for (let t = 0; t < 38; t++) HOTLIP[t] = mix(c.lip[t], 0xffffff, (heat * (44 - t)) >> 6);
   const last = n ? Math.min(c.k1, row(n.rho + n.reach)) : c.k1;
   for (let k = c.k0; k < last; k++) {
@@ -440,7 +447,7 @@ export function draw(display, params) {
   for (let i = 0; i < 60; i++) HAZE[i] = mix(0, b0, 40 + i * 4);
   for (let x = 0; x < W; x++) for (let y = 0; y < H; y++) buf[x * H + y] = HAZE[GLOW[(x >> 1) * 64 + (y >> 1)]];
   for (let j = 0; j < M; j++) {
-    const c = s.sh[(s.head + 1 + j) % SL];
+    const c = s.sh[(s.head + j) % SL];
     place(s, c);
     o.push(c);
     c.open = c.a > ONE + 400;
