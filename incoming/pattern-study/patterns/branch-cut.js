@@ -129,8 +129,8 @@ function step(s) {
   // The light goes round only as far as it must to keep a clean edge across the picture: too dark and it turns one way, too full and it turns back.
   let n = 0;
   s.lean = s.k3 + ((sin(ph[9] >>> 16) * 170) >> 14); // which way the folds lie wanders too
-  for (let y = 6; y < Y - 4; y += 4) for (let x = 6; x < X - 4; x += 4) if (((angle(c[y * X + x], d[y * X + x]) + (s.turn >> 8) + (y - 36) * s.lean * 4) & 65535) < 34000) n++;
-  const goal = clip((50 + ((sin(ph[8] >>> 16) * 14) >> 14) - n) * 1200, -60000, 60000); // 256ths of a 65536th of a turn, a tick
+  for (let y = 6; y < Y - 4; y += 4) for (let x = 6; x < X - 4; x += 4) if (((angle(c[y * X + x], d[y * X + x]) + (s.turn >> 8) + (y - 36) * s.lean * 4) & 65535) < 20000) n++;
+  const goal = clip((36 + ((sin(ph[8] >>> 16) * 12) >> 14) - n) * 1800, -60000, 60000); // 256ths of a 65536th of a turn, a tick
   s.pace += (goal - s.pace) >> 5;
   s.turn = (s.turn + s.pace) & 16777215;
 }
@@ -143,8 +143,9 @@ export function update(dt, input, params) {
   const kn = (v, a, b) => clip(Math.floor(v * 256), a, b);
   const k1 = kn(kv[0], -256, 256), k2 = kn(kv[1], 0, 1024), k3 = kn(kv[2], -256, 256), k4 = kn(kv[3], -256, 256);
   s.sway = 20 + ((k2 * 110) >> 8);
-  s.wind = (k2 * 24) >> 8;
-  s.grip = 24 - (Math.max(0, k2 - 512) >> 6) - (Math.max(0, k1) >> 5); // a tap winds less where the light is wound or crowded already, or it would tear
+  const more = Math.max(0, k2 - 512), many = Math.max(0, k1);
+  s.wind = (((k2 * 56 - more * 32) >> 8) * (512 - many)) >> 9;
+  s.grip = 24 - (more >> 6) - (many >> 5); // a tap winds less where the light is wound or crowded already, or it would tear
   s.k1 = k1;
   s.k3 = k3;
   if (k4 !== s.k4) {
