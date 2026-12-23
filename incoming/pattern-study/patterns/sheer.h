@@ -63,8 +63,8 @@ static uint32_t HOT[NL], COLD[NL];
 static int16_t WW[T], WC[T];
 static Breath G[NG];
 static int32_t *x = nullptr, *o = nullptr;  // the cloth now and a tick ago, Q16 LEDs from rest
-static int32_t S[T], X[T], A[W + 2], B[W + 2];
-static uint32_t ph[5], rs = 1;
+static int32_t S[T], A[W + 2], B[W + 2];
+static uint32_t ph[8], rs = 1;
 static int32_t acc = 0, next_ = 0, folds = -999, k1 = 0, k2 = 512, k3 = 0, k4 = 0;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -110,8 +110,12 @@ static void breath(int32_t d, int32_t row, int32_t wide, int32_t push, int32_t n
     b->m[i] = side ? v : -v;
   }
 }
+// which way the sheet faces on a row of the panel, in 65536ths of a turn
+static int32_t facing(int32_t y) {
+  return (int32_t)(ph[0] >> 16) + ((sin16(ph[1] >> 16) * 5215) >> 14) + ((k3 * 313 * (y - 64)) >> 8) + ((sin16((int32_t)(ph[2] >> 16) + y * 219) * 11995) >> 14) + ((sin16((int32_t)(ph[3] >> 16) + y * 448) * 5215) >> 14);
+}
 static void step() {
-  ph[0] += 569646u, ph[1] += 945612u, ph[2] += 1481079u, ph[3] -= 2164654u, ph[4] += 1936796u;
+  ph[0] += 569646u, ph[1] += 945612u, ph[2] += 1481079u, ph[3] -= 2164654u, ph[4] += 1936796u, ph[5] += 1253221u, ph[6] += 797504u, ph[7] += 603834u;
   if (--next_ <= 0) {
     const int32_t d = 132 + rnd(97), row = 1536 + rnd(13312), wide = 1536 + rnd(1792), push = 144 + rnd(113);
     const int32_t n = 1 + rnd(3), side = rnd(2), skew = rnd(230);
@@ -165,7 +169,7 @@ void setup() {
     WAIST[y] = bell(d * 143);
     SPIN[y] = d * d * 4;
   }
-  for (int32_t i = 1; i < 1024; i++) RCP[i] = 1048576 / i;
+  for (int32_t i = 0; i < 1024; i++) RCP[i] = 1048576 / (i < 77 ? 77 : i);  // no strip is thinner than 0.3 of an LED
   int32_t p = 1048576, l = 0;
   for (int32_t i = 0; i < NL; i++) {
     while (l < 1020 && p - 1048576 <= i * 24576) p = (int32_t)(((int64_t)p * 65708) >> 16), l++;
@@ -179,7 +183,7 @@ void setup() {
   }
   rs = esp_random();
   if (!rs) rs = 1;
-  for (int32_t i = 0; i < 5; i++) ph[i] = (uint32_t)rnd(65536) << 16;
+  for (int32_t i = 0; i < 8; i++) ph[i] = (uint32_t)rnd(65536) << 16;
   for (int32_t i = 0; i < 480; i++) step();
 }
 
@@ -194,8 +198,8 @@ void update(float dt, const InputFrame& input) {
   k3 = clip(PFMath::ifloor(twistK * 256.0f), -256, 256);
   k4 = clip(PFMath::ifloor(gatherK * 256.0f), -256, 256);
   if (input.btnPressed[0]) {
-    const int32_t row = 7168 + rnd(2048), side = rnd(2);
-    breath(33, row, 2304, 608, 1, side, 90);
+    const int32_t row = 7168 + rnd(2048);
+    breath(33, row, 2304, 608, 1, sin16(facing(row >> 7) + 16384) >= 0 ? 1 : 0, 90);  // pushed the way it already lies, so it always opens
   }
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   while (acc >= TICK) acc -= TICK, step();
@@ -212,48 +216,50 @@ void draw() {
     const int32_t f = 384 + ((k1 * 330) >> 8), deep = 2304 + ((k1 * 512) >> 8);  // how many half waves of pleat, Q8, and how deep they are
     for (int32_t i = 0; i < T; i++) S[i] = (sin16(((2 * i - 47) * f * 697) >> 8) * deep) >> 14;
   }
-  const int32_t air = 51 + ((k2 * 102) >> 8), turn = (int32_t)(ph[0] >> 16) + ((sin16(ph[1] >> 16) * 5215) >> 14);
+  const int32_t air = 51 + ((k2 * 102) >> 8);
   const int32_t hold = k4 > 24 ? k4 - 24 : k4 < -24 ? k4 + 24 : 0;
+  // three slow things besides the turning: how wide the whole sheet stands, where it hangs, and a light gliding along it
+  const int32_t wide = 15400 + ((sin16(ph[6] >> 16) * 2600) >> 14), hang = (sin16(ph[7] >> 16) * 1150) >> 14, lamp = 16384 + ((sin16(ph[5] >> 16) * 13824) >> 14);
   for (int32_t y = 0; y < H; y++) {
     // the way the sheet faces on this row, how far it is let out, and where its middle is
-    const int32_t a = turn + ((k3 * 313 * (y - 64)) >> 8) + ((sin16((int32_t)(ph[2] >> 16) + y * 219) * 11995) >> 14) + ((sin16((int32_t)(ph[3] >> 16) + y * 448) * 5215) >> 14);
-    const int32_t open = 16384 - ((((hold < 0 ? -hold * WAIST[y] : hold * SPIN[y]) >> 8) * 226) >> 8);
+    const int32_t a = facing(y);
+    const int32_t open = (wide * (256 - ((((hold < 0 ? -hold * WAIST[y] : hold * SPIN[y]) >> 8) * 226) >> 14))) >> 8;
     const int32_t cs = (sin16(a + 16384) * open) >> 14, sn = (sin16(a) * open) >> 14, am = (air * open) >> 14;
-    const int32_t mid = 8192 + ((sin16((int32_t)(ph[4] >> 16) + y * 167) * 768) >> 14);
+    const int32_t mid = 8192 + hang + ((sin16((int32_t)(ph[4] >> 16) + y * 167) * 768) >> 14);
     const int32_t* p0 = x + (y >> 1) * T;
     const int32_t* p1 = y & 1 ? p0 + T : p0;
-    int32_t lo = W << 8, hi = 0, side = -47 * 93 * cs;
-    for (int32_t i = 0; i < T; i++, side += 186 * cs) {
-      const int32_t v = mid + ((side + S[i] * sn) >> 14) + ((((p0[i] + p1[i]) >> 7) * am) >> 10);
-      X[i] = v;
-      if (v < lo) lo = v;
-      if (v > hi) hi = v;
+    // Each strip between two threads lays its light evenly over the width it covers. Only the jump in light at each thread is
+    // written down, the strip it begins less the strip it ends; the running sum along the row fills in the rest, so a wide
+    // strip costs what a narrow one does, and the sum is exact.
+    int32_t lo = W << 8, hi = 0, last = 0, h0 = 0, c0 = 0, side = -47 * 93 * cs;
+    for (int32_t i = 0; i <= T; i++, side += 186 * cs) {
+      int32_t v = 0, h = 0, c = 0;
+      if (i < T) {
+        v = mid + ((side + S[i] * sn) >> 14) + ((((p0[i] + p1[i]) >> 7) * am) >> 10);
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+        if (i) {
+          const int32_t w = v - last, n = w < 0 ? -w : w, d = n < 1024 ? RCP[n] : n < 65536 ? RCP[n >> 6] >> 6 : 0;
+          h = (d * WW[i - 1]) >> 8, c = (d * WC[i - 1]) >> 8;
+          if (w < 0) h = -h, c = -c;
+        }
+      }
+      if (i && last < W << 8) {
+        const int32_t at = last < 0 ? 0 : last, k = at >> 8, f = at & 255, jh = h - h0, jc = c - c0;
+        if (jh) A[k] += jh * (256 - f), A[k + 1] += jh * f;
+        if (jc) B[k] += jc * (256 - f), B[k + 1] += jc * f;
+      }
+      last = v, h0 = h, c0 = c;
     }
-    // Each strip lays its light evenly over the width it covers. Only where it begins and where it ends is written down;
-    // the running sum along the row fills in the rest, so a wide strip costs what a narrow one does.
-    for (int32_t i = 0; i < T - 1; i++) {
-      int32_t p = X[i], q = X[i + 1];
-      if (p > q) p = X[i + 1], q = X[i];
-      int32_t w = q - p;
-      if (w < 77) p = (p + q - 77) >> 1, q = p + 77, w = 77;
-      if (q <= 0 || p >= W << 8) continue;
-      const int32_t d = w < 1024 ? RCP[w] : w < 65536 ? RCP[w >> 6] >> 6 : 0, h = (d * WW[i]) >> 8, c = (d * WC[i]) >> 8;
-      if (p < 0) p = 0;
-      if (q > W << 8) q = W << 8;
-      const int32_t ip = p >> 8, fp = p & 255, iq = q >> 8, fq = q & 255;
-      if (h) A[ip] += h * (256 - fp), A[ip + 1] += h * fp, A[iq] -= h * (256 - fq), A[iq + 1] -= h * fq;
-      if (c) B[ip] += c * (256 - fp), B[ip + 1] += c * fp, B[iq] -= c * (256 - fq), B[iq + 1] -= c * fq;
-    }
-    const int32_t from = clip((lo >> 8) - 2, 0, W), upto = clip((hi >> 8) + 2, -1, W - 1), e = EDGE[y];
-    for (int32_t i = 0; i < from; i++) PFCanvas::setPixel(i, y, 0, 0, 0);
-    for (int32_t i = upto + 1; i < W; i++) PFCanvas::setPixel(i, y, 0, 0, 0);
+    const int32_t from = clip((lo >> 8) - 2, 0, W), upto = clip((hi >> 8) + 2, -1, W - 1), far = y * 256 - lamp;
+    const int32_t e = (EDGE[y] * (168 + ((bell(imin(16384, ((far < 0 ? -far : far) * 100) >> 8)) * 150) >> 14))) >> 8;
     int32_t a0 = 0, a1 = 0, a2 = A[from], b0 = 0, b1 = 0, b2 = B[from];
     A[from] = B[from] = 0;
     for (int32_t i = from; i <= upto; i++) {
       a0 = a1, a1 = a2, a2 += A[i + 1], b0 = b1, b1 = b2, b2 += B[i + 1];
       A[i + 1] = B[i + 1] = 0;
       const uint32_t h = HOT[imin(NL - 1, (((a0 + 2 * a1 + a2) >> 10) * e) >> 14)], c = COLD[imin(NL - 1, (((b0 + 2 * b1 + b2) >> 10) * e) >> 14)];
-      PFCanvas::setPixel(i, y, imin(255, (int32_t)((h >> 16) + (c >> 16))), imin(255, (int32_t)(((h >> 8) & 255) + ((c >> 8) & 255))), imin(255, (int32_t)((h & 255) + (c & 255))));
+      if (h | c) PFCanvas::setPixel(i, y, imin(255, (int32_t)((h >> 16) + (c >> 16))), imin(255, (int32_t)(((h >> 8) & 255) + ((c >> 8) & 255))), imin(255, (int32_t)((h & 255) + (c & 255))));
     }
   }
   PFCanvas::present();

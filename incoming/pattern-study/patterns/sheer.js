@@ -51,7 +51,7 @@ for (let y = 0; y < H; y++) {
   SPIN[y] = d * d * 4;
 }
 const RCP = new Int32Array(1024); // one over a width in 256ths of an LED, Q12 of an LED
-for (let i = 1; i < 1024; i++) RCP[i] = Math.floor(1048576 / i);
+for (let i = 0; i < 1024; i++) RCP[i] = Math.floor(1048576 / Math.max(i, 77)); // no strip is thinner than 0.3 of an LED
 // How bright a thickness of light is drawn: the logarithm of it, so one layer is seen and ten do not burn out.
 const NL = 640; // to ten layers, in 64ths
 const HOT = new Int32Array(NL), COLD = new Int32Array(NL);
@@ -91,7 +91,7 @@ function rnd(s, n) {
 }
 
 function newState() {
-  const s = { x: new Int32Array(T * R), o: new Int32Array(T * R), G: [], S: new Int32Array(T), X: new Int32Array(T), A: new Int32Array(W + 2), B: new Int32Array(W + 2), ph: new Int32Array(5), rs: 1, acc: 0, next: 0, folds: -999, k1: 0, k2: 512, k3: 0, k4: 0 };
+  const s = { x: new Int32Array(T * R), o: new Int32Array(T * R), G: [], S: new Int32Array(T), A: new Int32Array(W + 2), B: new Int32Array(W + 2), ph: new Uint32Array(8), rs: 1, acc: 0, next: 0, folds: -999, k1: 0, k2: 512, k3: 0, k4: 0 };
   for (let g = 0; g < NG; g++) s.G.push({ n: 0, d: 0, rate: 0, amp: 0, gy: new Int32Array(R), m: new Int32Array(T) });
   return s;
 }
@@ -112,10 +112,12 @@ function breath(s, d, row, wide, push, n, side, skew) {
     b.m[i] = side ? v : -v;
   }
 }
+// which way the sheet faces on a row of the panel, in 65536ths of a turn
+const facing = (s, y) => (s.ph[0] >>> 16) + ((sin(s.ph[1] >>> 16) * 5215) >> 14) + ((s.k3 * 313 * (y - 64)) >> 8) + ((sin((s.ph[2] >>> 16) + y * 219) * 11995) >> 14) + ((sin((s.ph[3] >>> 16) + y * 448) * 5215) >> 14);
 const FAR = 180 * 65536;
 function step(s) {
   const { x, o, ph } = s;
-  ph[0] += 569646, ph[1] += 945612, ph[2] += 1481079, ph[3] -= 2164654, ph[4] += 1936796;
+  ph[0] += 569646, ph[1] += 945612, ph[2] += 1481079, ph[3] -= 2164654, ph[4] += 1936796, ph[5] += 1253221, ph[6] += 797504, ph[7] += 603834;
   if (--s.next <= 0) {
     const d = 132 + rnd(s, 97), row = 1536 + rnd(s, 13312), wide = 1536 + rnd(s, 1792), push = 144 + rnd(s, 113);
     breath(s, d, row, wide, push, 1 + rnd(s, 3), rnd(s, 2), rnd(s, 230));
@@ -154,53 +156,60 @@ export function update(dt, input, params) {
   s.k4 = kn(kv[3], -256, 256);
   if (first) {
     s.rs = rnd32() || 1;
-    for (let i = 0; i < 5; i++) s.ph[i] = rnd(s, 65536) << 16;
+    for (let i = 0; i < 8; i++) s.ph[i] = rnd(s, 65536) << 16;
     for (let i = 0; i < 480; i++) step(s);
   }
-  if (input && input.btnPressed && input.btnPressed[0]) breath(s, 33, 7168 + rnd(s, 2048), 2304, 608, 1, rnd(s, 2), 90);
+  if (input && input.btnPressed && input.btnPressed[0]) {
+    const row = 7168 + rnd(s, 2048);
+    breath(s, 33, row, 2304, 608, 1, sin(facing(s, row >> 7) + 16384) >= 0 ? 1 : 0, 90); // pushed the way it already lies, so it always opens
+  }
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) s.acc -= TICK, step(s);
 }
 
 export function draw(display, params) {
-  const s = params.st, { x, X, S, A, B, ph } = s;
+  const s = params.st, { x, S, A, B, ph } = s;
   if (s.k1 !== s.folds) {
     s.folds = s.k1;
     const f = 384 + ((s.k1 * 330) >> 8), deep = 2304 + ((s.k1 * 512) >> 8); // how many half waves of pleat, Q8, and how deep they are
     for (let i = 0; i < T; i++) S[i] = (sin(((2 * i - 47) * f * 697) >> 8) * deep) >> 14;
   }
-  const air = 51 + ((s.k2 * 102) >> 8), turn = (ph[0] >> 16) + ((sin(ph[1] >> 16) * 5215) >> 14);
+  const air = 51 + ((s.k2 * 102) >> 8);
   const hold = s.k4 > 24 ? s.k4 - 24 : s.k4 < -24 ? s.k4 + 24 : 0;
+  // three slow things besides the turning: how wide the whole sheet stands, where it hangs, and a light gliding along it
+  const wide = 15400 + ((sin(ph[6] >>> 16) * 2600) >> 14), hang = (sin(ph[7] >>> 16) * 1150) >> 14, lamp = 16384 + ((sin(ph[5] >>> 16) * 13824) >> 14);
   for (let y = 0; y < H; y++) {
     // the way the sheet faces on this row, how far it is let out, and where its middle is
-    const a = turn + ((s.k3 * 313 * (y - 64)) >> 8) + ((sin((ph[2] >> 16) + y * 219) * 11995) >> 14) + ((sin((ph[3] >> 16) + y * 448) * 5215) >> 14);
-    const open = 16384 - ((((hold < 0 ? -hold * WAIST[y] : hold * SPIN[y]) >> 8) * 226) >> 8);
+    const a = facing(s, y);
+    const open = (wide * (256 - ((((hold < 0 ? -hold * WAIST[y] : hold * SPIN[y]) >> 8) * 226) >> 14))) >> 8;
     const cs = (sin(a + 16384) * open) >> 14, sn = (sin(a) * open) >> 14, am = (air * open) >> 14;
-    const mid = 8192 + ((sin((ph[4] >> 16) + y * 167) * 768) >> 14);
+    const mid = 8192 + hang + ((sin((ph[4] >>> 16) + y * 167) * 768) >> 14);
     const r = (y >> 1) * T, odd = y & 1 ? T : 0;
-    let lo = W << 8, hi = 0;
-    for (let i = 0; i < T; i++) {
-      const v = mid + (((2 * i - 47) * 93 * cs + S[i] * sn) >> 14) + ((((x[r + i] + x[r + odd + i]) >> 7) * am) >> 10);
-      X[i] = v;
-      if (v < lo) lo = v;
-      if (v > hi) hi = v;
+    // Each strip between two threads lays its light evenly over the width it covers. Only the jump in light at each thread is
+    // written down, the strip it begins less the strip it ends; the running sum along the row fills in the rest, so a wide
+    // strip costs what a narrow one does, and the sum is exact.
+    let lo = W << 8, hi = 0, last = 0, h0 = 0, c0 = 0;
+    for (let i = 0; i <= T; i++) {
+      let v = 0, h = 0, c = 0;
+      if (i < T) {
+        v = mid + (((2 * i - 47) * 93 * cs + S[i] * sn) >> 14) + ((((x[r + i] + x[r + odd + i]) >> 7) * am) >> 10);
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+        if (i) {
+          const w = v - last, n = w < 0 ? -w : w, d = n < 1024 ? RCP[n] : n < 65536 ? RCP[n >> 6] >> 6 : 0;
+          h = (d * WW[i - 1]) >> 8, c = (d * WC[i - 1]) >> 8;
+          if (w < 0) h = -h, c = -c;
+        }
+      }
+      if (i && last < W << 8) {
+        const at = last < 0 ? 0 : last, k = at >> 8, f = at & 255, jh = h - h0, jc = c - c0;
+        A[k] += jh * (256 - f), A[k + 1] += jh * f;
+        B[k] += jc * (256 - f), B[k + 1] += jc * f;
+      }
+      last = v, h0 = h, c0 = c;
     }
-    // Each strip lays its light evenly over the width it covers. Only where it begins and where it ends is written down;
-    // the running sum along the row fills in the rest, so a wide strip costs what a narrow one does.
-    for (let i = 0; i < T - 1; i++) {
-      let p = X[i], q = X[i + 1];
-      if (p > q) p = X[i + 1], q = X[i];
-      let w = q - p;
-      if (w < 77) p = (p + q - 77) >> 1, q = p + 77, w = 77;
-      if (q <= 0 || p >= W << 8) continue;
-      const d = w < 1024 ? RCP[w] : w < 65536 ? RCP[w >> 6] >> 6 : 0, h = (d * WW[i]) >> 8, c = (d * WC[i]) >> 8;
-      if (p < 0) p = 0;
-      if (q > W << 8) q = W << 8;
-      const ip = p >> 8, fp = p & 255, iq = q >> 8, fq = q & 255;
-      A[ip] += h * (256 - fp), A[ip + 1] += h * fp, A[iq] -= h * (256 - fq), A[iq + 1] -= h * fq;
-      B[ip] += c * (256 - fp), B[ip + 1] += c * fp, B[iq] -= c * (256 - fq), B[iq + 1] -= c * fq;
-    }
-    const from = clip((lo >> 8) - 2, 0, W), upto = clip((hi >> 8) + 2, -1, W - 1), e = EDGE[y];
+    const from = clip((lo >> 8) - 2, 0, W), upto = clip((hi >> 8) + 2, -1, W - 1), far = y * 256 - lamp;
+    const e = (EDGE[y] * (168 + ((bell(Math.min(16384, ((far < 0 ? -far : far) * 100) >> 8)) * 150) >> 14))) >> 8;
     for (let i = 0; i < from; i++) display.setPixel(i, y, 0, 0, 0);
     for (let i = upto + 1; i < W; i++) display.setPixel(i, y, 0, 0, 0);
     let a0 = 0, a1 = 0, a2 = A[from], b0 = 0, b1 = 0, b2 = B[from];
