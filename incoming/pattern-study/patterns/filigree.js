@@ -24,7 +24,7 @@ const FULL = 65535, SWELL = 56;
 const RATE = [1090000, 1790000, 1340000, 2230000, 940000, 1560000, 1540000, 2540000, 1240000, 1910000, 1130000, 1810000, 477218]; // the slow clocks, 2^32 to a turn
 const GOAL = 210000, HOT = 92;
 // what a veil, a thread and a fold look like where the light is cool, between, and warm
-const DYE = [[[0, 16, 78], [0, 104, 214], [168, 214, 255]], [[44, 6, 52], [206, 96, 120], [255, 214, 206]], [[84, 8, 0], [255, 124, 22], [255, 206, 128]]];
+const DYE = [[[0, 16, 78], [0, 104, 214], [168, 214, 255]], [[50, 4, 34], [226, 84, 96], [255, 214, 206]], [[84, 8, 0], [255, 124, 22], [255, 206, 128]]];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SIN = new Int16Array(2048); // Q14, Bhaskara's rational sine
@@ -35,11 +35,11 @@ for (let i = 0; i < 1024; i++) {
 }
 const INK = new Uint32Array(17 * 128), TONE = new Uint8Array(1024);
 for (let h = 0; h <= 16; h++) for (let l = 0; l < 128; l++) {
-  const n = h > 8 ? 1 : 0, f = h - 8 * n, m = l < 40 ? 0 : l < 92 ? 1 : 2, from = [0, 40, 92][m], wide = [40, 52, 35][m];
+  const s = (h * h * (48 - 2 * h)) >> 4, n = s > 128 ? 1 : 0, f = s - 128 * n, m = l < 40 ? 0 : l < 92 ? 1 : 2, from = [0, 40, 92][m], wide = [40, 52, 35][m];
   let c = 0;
   for (let k = 0; k < 3; k++) {
-    const at = (i) => (i < 0 ? 0 : DYE[n][i][k] * (8 - f) + DYE[n + 1][i][k] * f); // 8ths
-    c = c * 256 + Math.floor((at(m - 1) * (wide - (l - from)) + at(m) * (l - from)) / (8 * wide));
+    const at = (i) => (i < 0 ? 0 : DYE[n][i][k] * (128 - f) + DYE[n + 1][i][k] * f); // 128ths
+    c = c * 256 + Math.floor((at(m - 1) * (wide - (l - from)) + at(m) * (l - from)) / (128 * wide));
   }
   INK[h * 128 + l] = c;
 }
@@ -72,7 +72,7 @@ function step(s) {
   for (let i = 0; i < N; i++) D[i] -= (D[i] * q + 255) >> 8;
   for (let i = 0; i < CELLS; i++) M[i] -= (M[i] * q + 255) >> 8, C[i] -= (C[i] * q + 255) >> 8;
   // the four numbers of the map, 4096 to one
-  const sway = wander(s, 0, 650), a = 8020 + k[0] * 6 + sway, b = 7960 + (k[1] - 512) * 4 + (sway >> 1) + wander(s, 2, 350), c = -6850 + wander(s, 4, 500), e = 1700 + k[2] * 9 + wander(s, 6, 1500);
+  const sway = wander(s, 0, 650), a = 8020 + k[0] * 6 + sway, b = 7960 + (k[1] - 512) * 4 + (sway >> 1) + wander(s, 2, 350), c = -6850 + wander(s, 4, 500), e = 1000 + k[2] * 9 + wander(s, 6, 1300);
   const th = (k[3] * 2 + wander(s, 8, 120) + (ph[12] >>> 21) + (s.turn >> 8)) & 2047, tip = wander(s, 10, 130) & 2047;
   const wide = 4096 + Math.abs(e), tall = 4096 + Math.abs(c), fit = Math.floor((Math.floor(7077888 / wide) * 16384) / (16384 + ((Math.abs(SIN[(th * 2) & 2047]) * SWELL) >> 8))); // seen from between it is widest
   const uy = (SIN[(th + 512) & 2047] * fit) >> 14, uz = (SIN[th] * fit) >> 14, down = SIN[tip], vx = (Math.floor(1769472 / tall) * SIN[(tip + 512) & 2047]) >> 11, vy = (uz * down) >> 14, vz = (uy * down) >> 14, hz = Math.floor(8388608 / wide);

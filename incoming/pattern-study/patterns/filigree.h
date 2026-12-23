@@ -41,7 +41,7 @@ constexpr int32_t CHAINS = 160, SKIP = 6, KEEP = 36;
 constexpr int32_t FULL = 65535, SWELL = 56, GOAL = 210000, HOT = 92;
 static const uint32_t RATE[13] = {1090000, 1790000, 1340000, 2230000, 940000, 1560000, 1540000, 2540000, 1240000, 1910000, 1130000, 1810000, 477218};  // the slow clocks, 2^32 to a turn; the last carries the lace round
 // what a veil, a thread and a fold look like where the light is cool, between, and warm
-static const uint8_t DYE[3][3][3] = {{{0, 16, 78}, {0, 104, 214}, {168, 214, 255}}, {{44, 6, 52}, {206, 96, 120}, {255, 214, 206}}, {{84, 8, 0}, {255, 124, 22}, {255, 206, 128}}};
+static const uint8_t DYE[3][3][3] = {{{0, 16, 78}, {0, 104, 214}, {168, 214, 255}}, {{50, 4, 34}, {226, 84, 96}, {255, 214, 206}}, {{84, 8, 0}, {255, 124, 22}, {255, 206, 128}}};
 
 float foldsK = 0.0f, weaveK = 2.0f, veilK = 0.0f, turnK = 0.06f;  // where the Lab opens them
 
@@ -91,7 +91,7 @@ static void step() {
     M[i] = (uint16_t)(M[i] - ((M[i] * (uint32_t)fade + 255) >> 8));
     C[i] = (uint16_t)(C[i] - ((C[i] * (uint32_t)fade + 255) >> 8));
   }
-  const int32_t sway = wander(0, 650), a = 8020 + knob[0] * 6 + sway, b = 7960 + (knob[1] - 512) * 4 + (sway >> 1) + wander(2, 350), c = -6850 + wander(4, 500), e = 1700 + knob[2] * 9 + wander(6, 1500);
+  const int32_t sway = wander(0, 650), a = 8020 + knob[0] * 6 + sway, b = 7960 + (knob[1] - 512) * 4 + (sway >> 1) + wander(2, 350), c = -6850 + wander(4, 500), e = 1000 + knob[2] * 9 + wander(6, 1300);
   const int32_t th = (knob[3] * 2 + wander(8, 120) + (int32_t)(ph[12] >> 21) + (turn >> 8)) & 2047, tip = wander(10, 130) & 2047;
   const int32_t wide = 4096 + mag(e), tall = 4096 + mag(c), fit = ((7077888 / wide) * 16384) / (16384 + ((mag(SIN[(th * 2) & 2047]) * SWELL) >> 8));  // seen from between it is widest
   const int32_t uy = (SIN[(th + 512) & 2047] * fit) >> 14, uz = (SIN[th] * fit) >> 14, down = SIN[tip], vx = ((1769472 / tall) * SIN[(tip + 512) & 2047]) >> 11, vy = (uz * down) >> 14, vz = (uy * down) >> 14, hz = 8388608 / wide;
@@ -139,11 +139,11 @@ void setup() {
   for (int32_t t = 0; t <= 16; t++)
     for (int32_t l = 0; l < 128; l++) {
       static const uint8_t from[3] = {0, 40, 92}, wide[3] = {40, 52, 35};
-      const int32_t n = t > 8 ? 1 : 0, f = t - 8 * n, m = l < 40 ? 0 : l < 92 ? 1 : 2, past = l - from[m];
+      const int32_t s = (t * t * (48 - 2 * t)) >> 4, n = s > 128 ? 1 : 0, f = s - 128 * n, m = l < 40 ? 0 : l < 92 ? 1 : 2, past = l - from[m];
       uint32_t col = 0;
       for (int32_t k = 0; k < 3; k++) {
-        const int32_t p = m ? DYE[n][m - 1][k] * (8 - f) + DYE[n + 1][m - 1][k] * f : 0, q = DYE[n][m][k] * (8 - f) + DYE[n + 1][m][k] * f;  // 8ths
-        col = col << 8 | (uint32_t)((p * (wide[m] - past) + q * past) / (8 * wide[m]));
+        const int32_t p = m ? DYE[n][m - 1][k] * (128 - f) + DYE[n + 1][m - 1][k] * f : 0, q = DYE[n][m][k] * (128 - f) + DYE[n + 1][m][k] * f;  // 128ths
+        col = col << 8 | (uint32_t)((p * (wide[m] - past) + q * past) / (128 * wide[m]));
       }
       INK[t * 128 + l] = col;
     }
