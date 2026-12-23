@@ -25,17 +25,19 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W = 64, N = 64 * 128, CELLS = N / 4;
 constexpr int32_t TICK = 33333;  // microseconds
-constexpr int32_t CHAINS = 200, SKIP = 6, KEEP = 34;
-constexpr int32_t FULL = 65535, SWELL = 60, GOAL = 330000;
-static const uint32_t RATE[10] = {1140000, 1890000, 1400000, 2330000, 990000, 1640000, 1610000, 2670000, 1300000, 2010000};
-static const uint8_t GOLD[3] = {255, 196, 120}, ROSE[3] = {230, 40, 90};
+constexpr int32_t CHAINS = 160, SKIP = 6, KEEP = 36;
+constexpr int32_t FULL = 65535, SWELL = 60, GOAL = 210000, HOT = 92;
+static const uint32_t RATE[10] = {1810000, 2990000, 2230000, 3710000, 1570000, 2600000, 2560000, 4240000, 2070000, 3190000};
+// what a veil, a thread and a fold look like where the light is cool, between, and warm
+static const uint8_t DYE[3][3][3] = {{{0, 16, 78}, {0, 104, 214}, {214, 240, 255}}, {{44, 6, 52}, {206, 96, 120}, {255, 236, 226}}, {{84, 8, 0}, {255, 124, 22}, {255, 234, 190}}};
 
 float foldsK = 0.0f, weaveK = 2.0f, openK = 0.0f, sideK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[2048];
-static uint16_t D[N], M[CELLS], C[CELLS];
-static uint32_t HUE[33];
-static uint16_t* TONE = nullptr;
+static uint16_t held[N + 2 * W], many[CELLS + 64], warm[CELLS + 64];  // a dark row above and below, for the reads beside
+static uint16_t *const D = held + W, *const M = many + 32, *const C = warm + 32;
+static uint8_t TONE[1024];
+static uint32_t* INK = nullptr;
 static uint32_t rs, ph[10];
 static int32_t acc, gain, sum, turn, spin, goal, quick, knob[4];
 
@@ -77,7 +79,7 @@ static void step() {
     M[i] = (uint16_t)(M[i] - ((M[i] * (uint32_t)fade + 255) >> 8));
     C[i] = (uint16_t)(C[i] - ((C[i] * (uint32_t)fade + 255) >> 8));
   }
-  const int32_t a = 7900 + knob[0] * 8 + wander(0, 700), b = 8100 + (knob[1] - 512) * 4 + wander(2, 700), c = -6900 + wander(4, 500), e = 2000 + knob[2] * 9 + wander(6, 500);
+  const int32_t sway = wander(0, 650), a = 8350 + knob[0] * 8 + sway, b = 8150 + (knob[1] - 512) * 4 + (sway >> 1) + wander(2, 350), c = -6850 + wander(4, 500), e = 1900 + knob[2] * 9 + wander(6, 550);
   const int32_t th = (knob[3] * 2 + wander(8, 200) + (turn >> 8)) & 2047;
   const int32_t wide = 4096 + mag(e), tall = 4096 + mag(c), fit = ((7077888 / wide) * 16384) / (16384 + ((mag(SIN[th]) * SWELL) >> 8));
   const int32_t uy = (SIN[(th + 512) & 2047] * fit) >> 14, uz = (SIN[th] * fit) >> 14, vx = 1769472 / tall, hz = 8388608 / wide;
@@ -90,44 +92,53 @@ static void step() {
       x = p;
       y = w;
       if (i < 0) continue;
-      const int32_t u = 252 + ((y * uy + z * uz) >> 17), v = 508 + ((x * vx) >> 14);
-      if ((uint32_t)u >= 504u || (uint32_t)v >= 1016u) continue;
-      const int32_t f = u & 7, g = v & 7, k = (v >> 4) * 32 + (u >> 4);
+      const int32_t u = 252 + ((y * uy + z * uz) >> 17), v = 508 + ((x * vx) >> 14);  // 8ths of an LED
+      if ((uint32_t)u >= 504u) continue;
+      // one point of light, shared between the four LEDs it falls among
+      const uint32_t f = u & 7, g = v & 7;
       uint16_t* o = D + (v >> 3) * W + (u >> 3);
-      add(o, (uint32_t)((8 - f) * (8 - g)));
-      add(o + 1, (uint32_t)(f * (8 - g)));
-      add(o + W, (uint32_t)((8 - f) * g));
-      add(o + W + 1, (uint32_t)(f * g));
+      add(o, (8 - f) * (8 - g));
+      add(o + 1, f * (8 - g));
+      add(o + W, (8 - f) * g);
+      add(o + W + 1, f * g);
+      if (i & 1) continue;
+      const int32_t k = (v >> 4) * 32 + (u >> 4);
       if (M[k] >= 65000) continue;
-      M[k] = (uint16_t)(M[k] + 16);
-      C[k] = (uint16_t)(C[k] + clip(8 + ((z * hz) >> 22), 0, 16));
+      M[k] = (uint16_t)(M[k] + 32);
+      C[k] = (uint16_t)(C[k] + clip(16 + ((z * hz) >> 21), 0, 32));
     }
   }
 }
-static inline uint32_t toned(uint32_t held, uint32_t by) {
+static inline int32_t toned(uint32_t held, uint32_t by) {
   const uint32_t i = (held * by) >> 14;
   return TONE[i > 1023u ? 1023u : i];
 }
-static void expose() { gain = clip(gain + clip((GOAL - sum) >> 12, -4, 4), 180, 420); }
+static inline int32_t burns(int32_t l) { return l > HOT ? l * 5 - HOT * 4 : l; }
+static void expose() { gain = clip(gain + clip((GOAL - sum) >> 11, -4, 4), 110, 500); }
 
 void setup() {
-  if (!TONE) TONE = (uint16_t*)PFMem::alloc(1024 * sizeof(uint16_t));
-  if (!TONE) return;
+  if (!INK) INK = (uint32_t*)PFMem::alloc(17 * 128 * sizeof(uint32_t));
+  if (!INK) return;
   for (int32_t i = 0; i < 1024; i++) {
     const int32_t v = i * (1024 - i), q = (int32_t)(((int64_t)v * 65536) / (1310720 - v));
     SIN[i] = (int16_t)q;
     SIN[i + 1024] = (int16_t)-q;
   }
-  for (int32_t i = 0; i <= 32; i++) {
-    uint32_t col = 0;
-    for (int32_t k = 0; k < 3; k++) col = col << 8 | (uint32_t)(ROSE[k] + (((GOLD[k] - ROSE[k]) * i) >> 5));
-    HUE[i] = col;
-  }
+  for (int32_t t = 0; t <= 16; t++)
+    for (int32_t l = 0; l < 128; l++) {
+      static const uint8_t from[3] = {0, 40, 92}, wide[3] = {40, 52, 35};
+      const int32_t n = t > 8 ? 1 : 0, f = t - 8 * n, m = l < 40 ? 0 : l < 92 ? 1 : 2, past = l - from[m];
+      uint32_t col = 0;
+      for (int32_t k = 0; k < 3; k++) {
+        const int32_t p = m ? DYE[n][m - 1][k] * (8 - f) + DYE[n + 1][m - 1][k] * f : 0, q = DYE[n][m][k] * (8 - f) + DYE[n + 1][m][k] * f;  // 8ths
+        col = col << 8 | (uint32_t)((p * (wide[m] - past) + q * past) / (8 * wide[m]));
+      }
+      INK[t * 128 + l] = col;
+    }
   for (int32_t i = 0, e = 16777216; i < 1024; i++) {
-    const int32_t v = 65536 - (e >> 8);
-    const int32_t l = (int32_t)(((int64_t)v * root(v >= 65536 ? 4294967295u : (uint32_t)v << 16)) >> 16), w = (l > 39322 ? l - 39322 : 0) >> 7, h = (w * w * 179) >> 16;
-    const int32_t top = (l * 9) >> 11;
-    TONE[i] = (uint16_t)(((((top > 255 ? 255 : top) * (255 - h)) >> 8) << 8) | h);
+    // light by the points an LED holds: e falls away
+    const int32_t v = 65536 - (e >> 8), l = (int32_t)(((int64_t)v * root(v >= 65536 ? 4294967295u : (uint32_t)v << 16)) / 33554432);
+    TONE[i] = (uint8_t)(l > 127 ? 127 : l);
     e -= (int32_t)(((int64_t)e * 171) / 16384);
   }
   for (int32_t i = 0; i < N; i++) D[i] = 0;
@@ -140,9 +151,9 @@ void setup() {
   if (!rs) rs = 1;
   for (int32_t i = 0; i < 10; i++) ph[i] = rnd();
   for (int32_t i = 0; i < 120; i++) step();
-  for (int32_t i = 0; i < 40; i++) {
+  for (int32_t i = 0; i < 60; i++) {
     sum = 0;
-    for (int32_t n = 0; n < N; n++) sum += (int32_t)(toned(D[n], (uint32_t)gain) >> 8);
+    for (int32_t n = 0; n < N; n++) sum += burns(toned(D[n], (uint32_t)gain));
     expose();
   }
 }
@@ -152,7 +163,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 1, &weaveK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &openK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &sideK, -1.0f, 1.0f, 2.0f / 48.0f);
-  if (!TONE) return;
+  if (!INK) return;
   knob[0] = clip(PFMath::ifloor(foldsK * 256.0f), -256, 256);
   knob[1] = clip(PFMath::ifloor(weaveK * 256.0f), 0, 1024);
   knob[2] = clip(PFMath::ifloor(openK * 256.0f), -256, 256);
@@ -168,20 +179,24 @@ void update(float dt, const InputFrame& input) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (TONE) {
+  if (INK) {
     const uint32_t by = (uint32_t)((gain * quick) >> 3);
     int32_t total = 0;
     for (int32_t j = 0, q = 0; j < FRAME_H; j += 2)
       for (int32_t i = 0; i < W; i += 2, q++) {
-        if (!M[q]) continue;
-        const uint32_t part = (C[q] * 32u) / M[q], col = HUE[part > 32u ? 32u : part], rb = col & 0xff00ff, gr = (col >> 8) & 255;
+        // the colour is shared by four LEDs, and leans a little on the cells beside
+        const uint32_t m = M[q] * 4u + M[q - 1] + M[q + 1] + M[q - 32] + M[q + 32];
+        if (!m) continue;
+        const uint32_t c = C[q] * 4u + C[q - 1] + C[q + 1] + C[q - 32] + C[q + 32], part = (c * 16 + (m >> 1)) / m;
+        const uint32_t* ink = INK + (part > 16u ? 16u : part) * 128;
         for (int32_t n = 0; n < 4; n++) {
           const int32_t x = i + (n & 1), y = j + (n >> 1);
-          const uint32_t t = toned(D[y * W + x], by), l = t >> 8, w = t & 255;
-          total += (int32_t)l;
-          if (l < 8) continue;
-          const uint32_t two = ((rb * l) >> 8) & 0xff00ff;
-          PFCanvas::setPixel(x, y, (uint8_t)((two >> 16) + w), (uint8_t)(((gr * l) >> 8) + w), (uint8_t)((two & 255) + w));
+          const uint16_t* o = D + y * W + x;
+          const int32_t l = toned((o[0] * 4u + o[-1] + o[1] + o[-W] + o[W]) >> 3, by);
+          if (l < 4) continue;
+          total += burns(l);
+          const uint32_t k = ink[l];
+          PFCanvas::setPixel(x, y, (uint8_t)(k >> 16), (uint8_t)(k >> 8), (uint8_t)k);
         }
       }
     sum = total;

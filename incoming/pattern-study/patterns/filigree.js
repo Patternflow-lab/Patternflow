@@ -19,10 +19,12 @@
 
 const W = 64, H = 128, N = W * H, CELLS = N / 4;
 const TICK = 33333; // microseconds
-const CHAINS = 200, SKIP = 6, KEEP = 34; // points dropped into the map each tick, folds before one is seen, folds it is then seen for
+const CHAINS = 160, SKIP = 6, KEEP = 36; // points dropped into the map each tick, folds before one is seen, folds it is then seen for
 const FULL = 65535, SWELL = 60;
-const RATE = [1140000, 1890000, 1400000, 2330000, 990000, 1640000, 1610000, 2670000, 1300000, 2010000]; // the slow clocks, 2^32 to a turn
-const GOAL = 330000, GOLD = [255, 196, 120], ROSE = [230, 40, 90];
+const RATE = [1810000, 2990000, 2230000, 3710000, 1570000, 2600000, 2560000, 4240000, 2070000, 3190000]; // the slow clocks, 2^32 to a turn
+const GOAL = 210000, HOT = 92;
+// what a veil, a thread and a fold look like where the light is cool, between, and warm
+const DYE = [[[0, 16, 78], [0, 104, 214], [214, 240, 255]], [[44, 6, 52], [206, 96, 120], [255, 236, 226]], [[84, 8, 0], [255, 124, 22], [255, 234, 190]]];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SIN = new Int16Array(2048); // Q14, Bhaskara's rational sine
@@ -31,12 +33,20 @@ for (let i = 0; i < 1024; i++) {
   SIN[i] = Math.min(16384, q);
   SIN[i + 1024] = -SIN[i];
 }
-const HUE = new Uint32Array(33), TONE = new Uint32Array(1024);
-for (let i = 0; i <= 32; i++) HUE[i] = [0, 1, 2].reduce((c, k) => c * 256 + ROSE[k] + (((GOLD[k] - ROSE[k]) * i) >> 5), 0);
+const INK = new Uint32Array(17 * 128), TONE = new Uint8Array(1024);
+for (let h = 0; h <= 16; h++) for (let l = 0; l < 128; l++) {
+  const n = h > 8 ? 1 : 0, f = h - 8 * n, m = l < 40 ? 0 : l < 92 ? 1 : 2, from = [0, 40, 92][m], wide = [40, 52, 35][m];
+  let c = 0;
+  for (let k = 0; k < 3; k++) {
+    const at = (i) => (i < 0 ? 0 : DYE[n][i][k] * (8 - f) + DYE[n + 1][i][k] * f); // 8ths
+    c = c * 256 + Math.floor((at(m - 1) * (wide - (l - from)) + at(m) * (l - from)) / (8 * wide));
+  }
+  INK[h * 128 + l] = c;
+}
 for (let i = 0, e = 16777216; i < 1024; i++) {
-  // light by the points an LED holds: e falls away, and a fold is whiter than a veil
-  const v = 65536 - (e >> 8), l = Math.floor((v * Math.floor(Math.sqrt(v * 65536))) / 65536), w = Math.max(0, l - 39322) >> 7, h = (w * w * 179) >> 16;
-  TONE[i] = (((Math.min(255, (l * 9) >> 11) * (255 - h)) >> 8) << 8) | h;
+  // light by the points an LED holds: e falls away
+  const v = 65536 - (e >> 8);
+  TONE[i] = Math.min(127, Math.floor((v * Math.floor(Math.sqrt(v * 65536))) / 33554432));
   e -= Math.floor((e * 171) / 16384);
 }
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -51,21 +61,6 @@ function newState() {
   return { rs: 1, acc: 0, D: new Uint16Array(N), M: new Uint16Array(CELLS), C: new Uint16Array(CELLS), ph: new Uint32Array(10), a: 0, b: 0, c: 0, e: 0, g: 256, sum: 0, k: [0, 512, 0, 15], turn: 0, spin: 0, goal: 0, quick: 8 };
 }
 const wander = (s, i, by) => ((SIN[s.ph[i] >>> 21] * 5 + SIN[s.ph[i + 1] >>> 21] * 3) * by) >> 17; // up to by, either way
-// one point of light, shared between the four LEDs it falls among
-function drop(s, x, y, z, V) {
-  const u = 252 + ((y * V.uy + z * V.uz) >> 17), v = 508 + ((x * V.vx) >> 14); // 8ths of an LED
-  if (u < 0 || v < 0 || u >= 504 || v >= 1016) return;
-  const { D, M, C } = s, i = u >> 3, j = v >> 3, f = u & 7, g = v & 7, o = j * W + i, q = (j >> 1) * 32 + (i >> 1);
-  let t = D[o] + (8 - f) * (8 - g);
-  D[o] = t > FULL ? FULL : t;
-  t = D[o + 1] + f * (8 - g);
-  D[o + 1] = t > FULL ? FULL : t;
-  t = D[o + W] + (8 - f) * g;
-  D[o + W] = t > FULL ? FULL : t;
-  t = D[o + W + 1] + f * g;
-  D[o + W + 1] = t > FULL ? FULL : t;
-  if (M[q] < 65000) M[q] += 16, C[q] += clip(8 + ((z * V.h) >> 22), 0, 16);
-}
 function step(s) {
   const { D, M, C, ph } = s, k = s.k;
   for (let i = 0; i < 10; i++) ph[i] = ph[i] + RATE[i];
@@ -77,23 +72,39 @@ function step(s) {
   for (let i = 0; i < N; i++) D[i] -= (D[i] * q + 255) >> 8;
   for (let i = 0; i < CELLS; i++) M[i] -= (M[i] * q + 255) >> 8, C[i] -= (C[i] * q + 255) >> 8;
   // the four numbers of the map, 4096 to one
-  const a = 7900 + k[0] * 8 + wander(s, 0, 700), b = 8100 + (k[1] - 512) * 4 + wander(s, 2, 700), c = -6900 + wander(s, 4, 500), e = 2000 + k[2] * 9 + wander(s, 6, 500);
+  const sway = wander(s, 0, 650), a = 8350 + k[0] * 8 + sway, b = 8150 + (k[1] - 512) * 4 + (sway >> 1) + wander(s, 2, 350), c = -6850 + wander(s, 4, 500), e = 1900 + k[2] * 9 + wander(s, 6, 550);
   const th = (k[3] * 2 + wander(s, 8, 200) + (s.turn >> 8)) & 2047;
   const wide = 4096 + Math.abs(e), tall = 4096 + Math.abs(c), side = Math.abs(SIN[th]), fit = Math.floor((Math.floor(7077888 / wide) * 16384) / (16384 + ((side * SWELL) >> 8)));
-  const V = { uy: (SIN[(th + 512) & 2047] * fit) >> 14, uz: (SIN[th] * fit) >> 14, vx: Math.floor(1769472 / tall), h: Math.floor(8388608 / wide) };
+  const uy = (SIN[(th + 512) & 2047] * fit) >> 14, uz = (SIN[th] * fit) >> 14, vx = Math.floor(1769472 / tall), hz = Math.floor(8388608 / wide);
   for (let n = 0; n < CHAINS; n++) {
     const r = next(s), q = next(s);
     const A = ((a + (r & 31) - 16) * 5215) >> 12, B = ((b + ((r >>> 5) & 31) - 16) * 5215) >> 12;
     let x = ((r >>> 16) - 32768), y = (q >>> 17) - 16384;
     for (let i = -SKIP; i < KEEP; i++) {
       const p = SIN[((A * y) >> 18) & 2047] + ((c * SIN[(((A * x) >> 18) + 512) & 2047]) >> 12), w = SIN[((B * x) >> 18) & 2047] + ((e * SIN[(((B * y) >> 18) + 512) & 2047]) >> 12);
-      if (i >= 0) drop(s, p, w, y, V);
+      const z = y; // where it came from, across: its depth, and its colour
       x = p, y = w;
+      if (i < 0) continue;
+      const u = 252 + ((y * uy + z * uz) >> 17), v = 508 + ((x * vx) >> 14); // 8ths of an LED
+      if (u < 0 || u >= 504) continue;
+      // one point of light, shared between the four LEDs it falls among
+      const f = u & 7, g = v & 7, o = (v >> 3) * W + (u >> 3);
+      let t = D[o] + (8 - f) * (8 - g);
+      D[o] = t > FULL ? FULL : t;
+      t = D[o + 1] + f * (8 - g);
+      D[o + 1] = t > FULL ? FULL : t;
+      t = D[o + W] + (8 - f) * g;
+      D[o + W] = t > FULL ? FULL : t;
+      t = D[o + W + 1] + f * g;
+      D[o + W + 1] = t > FULL ? FULL : t;
+      if (i & 1) continue;
+      const cell = (v >> 4) * 32 + (u >> 4);
+      if (M[cell] < 65000) M[cell] += 32, C[cell] += clip(16 + ((z * hz) >> 21), 0, 32);
     }
   }
 }
 // the whole picture is kept near one brightness: a loose lace burns no brighter than a close one
-function expose(s) { s.g = clip(s.g + clip((GOAL - s.sum) >> 12, -4, 4), 180, 420); }
+function expose(s) { s.g = clip(s.g + clip((GOAL - s.sum) >> 11, -4, 4), 110, 500); }
 export function setup() {}
 export function update(dt, input, params) {
   const first = !params.st;
@@ -103,7 +114,11 @@ export function update(dt, input, params) {
     s.rs = rnd32() || 1;
     for (let i = 0; i < 10; i++) s.ph[i] = next(s);
     for (let i = 0; i < 120; i++) step(s);
-    for (let i = 0; i < 40; i++) { s.sum = 0; for (let n = 0; n < N; n++) s.sum += TONE[Math.min(1023, (s.D[n] * s.g) >>> 14)] >> 8; expose(s); }
+    for (let i = 0; i < 60; i++) {
+      s.sum = 0;
+      for (let n = 0; n < N; n++) { const l = TONE[Math.min(1023, (s.D[n] * s.g) >>> 14)]; s.sum += l > HOT ? l * 5 - HOT * 4 : l; }
+      expose(s);
+    }
   }
   s.k = [kn(kv[0], -256, 256), kn(kv[1], 0, 1024), kn(kv[2], -256, 256), kn(kv[3], -256, 256)];
   if (input && input.btnPressed && input.btnPressed[0]) s.goal += 262144;
@@ -114,14 +129,17 @@ export function draw(display, params) {
   const st = params.st, { D, M, C, g } = st, gain = (g * st.quick) >> 3;
   let sum = 0;
   for (let j = 0, q = 0; j < H; j += 2) for (let i = 0; i < W; i += 2, q++) {
-    if (!M[q]) continue;
-    const col = HUE[Math.min(32, Math.floor((C[q] * 32) / M[q]))];
+    // the colour is shared by four LEDs, and leans a little on the cells beside
+    const m = M[q] * 4 + (M[q - 1] | 0) + (M[q + 1] | 0) + (M[q - 32] | 0) + (M[q + 32] | 0);
+    if (!m) continue;
+    const c = C[q] * 4 + (C[q - 1] | 0) + (C[q + 1] | 0) + (C[q - 32] | 0) + (C[q + 32] | 0), ink = Math.min(16, Math.floor((c * 16 + (m >> 1)) / m)) * 128;
     for (let n = 0; n < 4; n++) {
-      const x = i + (n & 1), y = j + (n >> 1), t = TONE[Math.min(1023, (D[y * W + x] * gain) >>> 14)], l = t >> 8, w = t & 255;
-      sum += l;
-      if (l < 8) continue;
-      const rb = (((col & 0xff00ff) * l) >>> 8) & 0xff00ff, g = ((((col >> 8) & 255) * l) >> 8) + w;
-      display.setPixel(x, y, (rb >> 16) + w, g, (rb & 255) + w);
+      const x = i + (n & 1), y = j + (n >> 1), o = y * W + x;
+      const l = TONE[Math.min(1023, (((D[o] * 4 + (D[o - 1] | 0) + (D[o + 1] | 0) + (D[o - W] | 0) + (D[o + W] | 0)) >> 3) * gain) >>> 14)];
+      if (l < 4) continue;
+      sum += l > HOT ? l * 5 - HOT * 4 : l;
+      const k = INK[ink + l];
+      display.setPixel(x, y, k >> 16, (k >> 8) & 255, k & 255);
     }
   }
   st.sum = sum;
