@@ -12,10 +12,10 @@
 // @knobs Lamps=-1..1, Wind=0..4, Cross=-1..1, Eye=-1..1
 //
 // Knob 1: Lamps. How far apart the two lights stand. At -1 they are one thin pale line; at 0 they touch, ember on one side and ice on the other; at 1 they are two streams that trade islands.
-// Knob 2: Wind. How rough the water is. At 0 the lights stand almost straight; at 2 the stream wavers and lets islands go; at 4 it is in pieces from edge to edge.
+// Knob 2: Wind. How rough the water is. At 0 the stream hangs broad and only sways; at 2 it wavers and lets islands go; at 4 it is thin loops from edge to edge.
 // Knob 3: Cross. How the two lights lean. At -1 they bow apart in the middle and meet at both ends; at 0 they stand side by side; at 1 they cross like an X.
 // Knob 4: Eye. How high the eye is over the water. At -1 it looks straight down; at 1 it looks along the water, fine ripples far off at the top and broad slow ones near the bottom.
-// Buttons: K1 tap lets one drop fall into the water; a ring opens through the dark, carrying the light out with it.
+// Buttons: K1 tap lets one drop fall into the water; it wakes for a few seconds, and a ring opens through the dark, carrying the light out with it.
 
 const W = 64, H = 128;
 const X = 48, Y = 84; // the water, in cells
