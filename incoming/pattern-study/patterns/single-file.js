@@ -11,9 +11,9 @@
 // @matrix 64x128
 // @knobs Dance=-1..1, Line=0..4, Late=-1..1, Stand=-1..1
 //
-// Knob 1: Dance. What the first one does and the rest copy: held poses with square elbows at -1, long soft arms at 0, arms that go right round like a mill at 1.
+// Knob 1: Dance. What the first one does and the rest copy: held poses with square elbows and a straight skirt at -1, long soft arms at 0, arms that go right round like a mill over a skirt that stands out at 1.
 // Knob 2: Line. How many stand in the line: one alone at 0, five more behind her with every two steps, and eleven at 4.
-// Knob 3: Late. How long each waits before she copies the one ahead: next to nothing at -1, so all the arms are one thick wing, and at 1 so long that the last is still on the dance before.
+// Knob 3: Late. How long each waits before she copies the one ahead: next to nothing at -1, so all the arms are one thick wing, and over half a second at 1, so that the last is still on the dance before.
 // Knob 4: Stand. Where the others are: one step up behind each other at -1, so the line is a tower, right behind her at 0, and out to the left and right by turns at 1.
 
 const W = 64, H = 128, N = W * H;

@@ -10,7 +10,12 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integer.
+// Cost. Everything is integer. setup() takes 69 KB from the heap: the picture, how far every LED is from the middle of
+// the light, the shades of what each dancer wears, and the last 512 ticks of what the first one did, which is all the
+// others need to know. She is drawn first and they after her, over the light, so an LED that is full is passed over, and
+// close() keeps the part of each row that is full from one dancer to the next. A limb is looked for only between the
+// lines of its two sides and its two ends. Another dancer costs about 0.9 ms on the board. The shades are worked out
+// again only while the colours change or the line grows. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
