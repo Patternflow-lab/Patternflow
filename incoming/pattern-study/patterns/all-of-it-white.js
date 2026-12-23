@@ -113,6 +113,7 @@ function newStroke(s) {
 function stamp(s) {
   const c = cos(s.h), n = sin(s.h), X = s.X >> 4, Y = s.Y >> 4, Z = s.Z, C = s.comb, U = s.U, left = Math.max(s.k3, 0) * LEFT, own = 65536 - (left >> 2);
   const rx = ((iabs(n) * (HW + 1024)) >> 14) + ((iabs(c) * 1500) >> 14) + 256, ry = ((iabs(c) * (HW + 1024)) >> 14) + ((iabs(n) * 1500) >> 14) + 256;
+  const deep = Math.min(s.go, s.end - s.i); // it goes in a little at a time and comes out the same way
   const bow = Math.min(s.go * 24, 2600, (s.end - s.i) * 60 + 500);
   const y0 = clip((Y - ry) >> 8, 0, H), y1 = clip((Y + ry) >> 8, 0, H), x0 = clip((X - rx) >> 8, 0, W), x1 = clip((X + rx) >> 8, 0, W);
   for (let y = y0; y < y1; y++)
@@ -121,12 +122,15 @@ function stamp(s) {
       if (f < -512 || f > 1400) continue;
       const e = iabs(u) - HW;
       if (e < 0) {
-        if (f < 128) Z[p] = (C[(u + HW) >> 6] * own + U[p] * left) >> 16;
+        if (f < 128) {
+          const h = (C[(u + HW) >> 6] * own + U[p] * left) >> 16;
+          Z[p] = deep < 16 ? Z[p] + (((h - Z[p]) * deep) >> 4) : h;
+        }
         else {
           const h = (bow * (1400 - f)) >> 11;
           if (h > Z[p]) Z[p] = h;
         }
-      } else if (e < 1024 && f < 128) {
+      } else if (e < 1024 && f < 128 && deep > 15) {
         const h = C[0] + e * 5;
         if (h < Z[p]) Z[p] = h;
       }

@@ -175,12 +175,13 @@ static void newStroke() {
   stop = at + 230 + rnd(120);
   stop += (rnd(160) * (256 - round)) >> 8;
   cutComb();
-  if (k3 > 0) memcpy(U, Z, N * 2);  // what this one is combed over
+  if (k3 > 0) memcpy(U, Z, N * 2);  // what this one is combed over, N further on than Z
 }
 static void stamp() {
   const int32_t c = cosine(head), n = sine(head), X8 = X >> 4, Y8 = Y >> 4;
   const int32_t rx = ((iabs(n) * (HW + 1024)) >> 14) + ((iabs(c) * 1500) >> 14) + 256, ry = ((iabs(c) * (HW + 1024)) >> 14) + ((iabs(n) * 1500) >> 14) + 256;
   const int32_t left = imax(k3, 0) * LEFT, own = 65536 - (left >> 2);
+  const int32_t deep = imin(go, stop - at);  // it goes in a little at a time and comes out the same way
   const int32_t bow = imin(imin(go * 24, 2600), (stop - at) * 60 + 500);
   const int32_t y0 = clip((Y8 - ry) >> 8, 0, H), y1 = clip((Y8 + ry) >> 8, 0, H), x0 = clip((X8 - rx) >> 8, 0, W), x1 = clip((X8 + rx) >> 8, 0, W);
   for (int32_t y = y0; y < y1; y++) {
@@ -199,12 +200,14 @@ static void stamp() {
       if (f < -512 || f > 1400) continue;
       const int32_t u = ru >> 14, d = iabs(u) - HW;
       if (d < 0) {
-        if (f < 128) *p = left ? (int16_t)((comb[(u + HW) >> 6] * own + p[N] * left) >> 16) : comb[(u + HW) >> 6];
-        else {
+        if (f < 128) {
+          const int32_t h = left ? (comb[(u + HW) >> 6] * own + p[N] * left) >> 16 : comb[(u + HW) >> 6];
+          *p = (int16_t)(deep < 16 ? *p + (((h - *p) * deep) >> 4) : h);
+        } else {
           const int32_t h = (bow * (1400 - f)) >> 11;
           if (h > *p) *p = (int16_t)h;
         }
-      } else if (d < 1024 && f < 128) {
+      } else if (d < 1024 && f < 128 && deep > 15) {
         const int32_t h = comb[0] + d * 5;
         if (h < *p) *p = (int16_t)h;
       }
