@@ -81,7 +81,7 @@ for (let x = 0; x < W; x++) for (let k = 0; k < LOW; k++) {
   if (ey <= d) { PED[x * LOW + k] = 1 + (clip(236 - ((dx * dx) >> 4) - ey * 3, 40, 252) >> 1); DEPTH[x * LOW + k] = (near(YP, ey * 256) - 200) * 65536; }
   else { PED[x * LOW + k] = 128 + (clip(200 - (dx + 63) * 2, 20, 252) >> 1); DEPTH[x * LOW + k] = (near(YP + 4096, h * 128) - 200) * 65536; }
 }
-const LAMP = [[32, 150, 330, 21], [-20, 30, 330, 25], [32, 44, 300, 40], [84, 90, 330, 25], [32, -30, 330, 21]]; // where the light on the wall comes from, how strong, and how fast it dies away
+const LAMP = [[32, 150, 330, 21], [-20, 30, 330, 25], [32, 44, 300, 40], [84, 90, 330, 25], [32, -30, 330, 21]]; // where the light on the wall comes from, and how hard and fast it dies away
 function room(s) {
   const c = CUTS[s.cut], B = s.bg, p = s.lamp, flop = (tdiv(s.nth, NC) & 1) * 2, dim = c[4 + flop], lit = c[5 + flop], tint = mix(0xc8b8a8, lit, 90);
   for (let x = 0, o = 0; x < W; x++) for (let y = 0; y < H; y++, o++) {

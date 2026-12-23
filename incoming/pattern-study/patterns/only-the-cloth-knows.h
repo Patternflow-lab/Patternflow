@@ -9,7 +9,12 @@
 // KNOB_LABELS, setup(), update() and draw(). Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. @COST@
+// Cost. Everything is integer. setup() takes 173 KB from the heap in four pieces: the 18 by 18 threads, the tables with two
+// cloths laid flat and their colours, two walls, and a frame with 8 LEDs more all round. The cloth moves 30 times a second,
+// and that is a third of a frame. Between its threads it is put on as dots, about 9,000 a frame, each no more than an LED from
+// the next, and an LED keeps the nearest: how near, which dye and how lit are one word, so that is one comparison. What the
+// near end of the cloth hides is not dotted. The next cloth and its wall are made two rows and two columns at a tick while
+// this one is still on; made at once they held up a frame three times as long. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
