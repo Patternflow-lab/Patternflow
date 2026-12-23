@@ -10,10 +10,10 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integer. setup() takes 80 KB from the heap: how high the cream stands, how it stood before this stroke, how much of each lamp a
-// face catches by its slope, and what the comb keeps off it. An LED costs four neighbours, one look at that table and
-// four lamps added up. The table is worked out again every frame because the lamps never stop; the comb costs the box
-// it is in. No libm call runs after setup().
+// Cost. Everything is integer. setup() takes 80 KB from the heap: how high the cream stands, how it stood before this
+// stroke, how much of each lamp a face catches by its slope, what that comes to, and what the comb keeps off it. An LED
+// costs four neighbours and one look at that table. The table is worked out a sixteenth at a time because the lamps are
+// slow, and all of it only while they change colour; the comb costs the box it is in. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -332,7 +332,7 @@ static void light() {
   for (int32_t l = 0; l < LAMPS; l++) {
     Lamp& L = lamp[l];
     const uint8_t* g = GELS[l & 1 ? g1 : g0] + (l & 2 ? 3 : 0);
-    const int32_t own = l & 1 ? 330 - wa : wa, plain = l ? 0 : 440 * house;
+    const int32_t own = l & 1 ? 330 - wa : wa, plain = (l ? 120 : 560) * house;
     const int32_t w = ((240 + (((own - 240) * ramp(q, 440, 240)) >> 8)) * (q < 130 ? 256 - ramp(q, l * 14, 40) : ramp(q, ORDER[l], 60))) >> 8;
     L.r = (g[0] * w * 2 + plain) >> 8;
     L.g = (g[1] * w * 2 + plain) >> 8;
@@ -341,7 +341,7 @@ static void light() {
     L.lx = (cosine(az) * ch) >> 18;
     L.ly = (sine(az) * ch) >> 18;
   }
-  const int32_t step = all ? 1 : q < 700 ? 4 : 16;
+  const int32_t step = all || q < 440 ? 1 : q < 700 ? 4 : 16;
   if (all) {
     do facing(--all & 3, 0, 1);
     while (all >= LAMPS);
@@ -423,7 +423,7 @@ static inline uint32_t mix(uint32_t a, uint32_t b, uint32_t k) {
 static inline void put(int32_t x, int32_t y, uint32_t c) { PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c); }
 
 static inline uint32_t dim(uint32_t c, uint32_t k) { return ((((c & 0xff00ffu) * k) >> 8) & 0xff00ffu) | ((((c & 0xff00u) * k) >> 8) & 0xff00u); }
-static inline uint32_t more(uint32_t a) { return a * 362u >> 8 > 255u ? 255u : a * 362u >> 8; }
+static inline uint32_t more(uint32_t a, uint32_t k) { return a * k >> 8 > 255u ? 255u : a * k >> 8; }
 // where in the tables a lean is: i across, j down, in 128ths of a step
 static inline int32_t place(int32_t i, int32_t j) {
   i >>= 7;
@@ -464,7 +464,7 @@ void draw() {
   // the comb leans the way it goes, and is as white as the cream
   const int32_t c = cosine(P.a), n = sine(P.a), cx = P.x + ((c * 640) >> 14), cy = P.y + ((n * 640) >> 14);
   const int32_t rx = ((iabs(n) * HW + iabs(c) * 900) >> 14) + 256, ry = ((iabs(c) * HW + iabs(n) * 900) >> 14) + 256;
-  const uint32_t flat = tint[32 * 64 + 32], top = (more(flat >> 16) << 16) | (more((flat >> 8) & 255u) << 8) | more(flat & 255u);  // it is up nearer the lamps
+  const uint32_t flat = tint[32 * 64 + 32], k = (uint32_t)(1400 - lz * 3), top = (more(flat >> 16, k) << 16) | (more((flat >> 8) & 255u, k) << 8) | more(flat & 255u, k);  // it is up nearer the lamps
   const uint32_t face = tint[(32 + ((n * 9) >> 14)) * 64 + 32 + ((c * 9) >> 14)], back = tint[(32 + ((n * -22) >> 14)) * 64 + 32 + ((c * -22) >> 14)];
   const int32_t x0 = clip((cx - rx) >> 8, 0, W), x1 = clip(((cx + rx) >> 8) + 1, 0, W), y1 = clip(((cy + ry) >> 8) + 1, 0, H);
   for (int32_t y = clip((cy - ry) >> 8, 0, H); y < y1; y++)

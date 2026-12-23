@@ -288,12 +288,12 @@ function light(s) {
   for (let l = 0; l < LAMPS; l++) {
     const g = GELS[l & 1 ? s.g1 : s.g0], o = l & 2 ? 3 : 0, own = l & 1 ? 330 - wa : wa;
     const w = ((240 + (((own - 240) * ramp(s.q, 440, 240)) >> 8)) * (s.q < 130 ? 256 - ramp(s.q, l * 14, 40) : ramp(s.q, ORDER[l], 60))) >> 8;
-    for (let k = 0; k < 3; k++) s.col[l * 3 + k] = (g[o + k] * w * 2 + (l ? 0 : 440 * house)) >> 8;
+    for (let k = 0; k < 3; k++) s.col[l * 3 + k] = (g[o + k] * w * 2 + (l ? 120 : 560) * house) >> 8;
     const az = s.t * 14 + (((l - 1) * 16384 * spread) >> 8);
     s.lx[l] = (cos(az) * ch) >> 18;
     s.ly[l] = (sin(az) * ch) >> 18;
   }
-  const step = s.all ? 1 : s.q < 700 ? 4 : 16;
+  const step = s.all || s.q < 440 ? 1 : s.q < 700 ? 4 : 16;
   if (s.all) do facing(s, --s.all & 3, 0, 1); while (s.all >= LAMPS);
   else facing(s, s.f >> 2, s.f & 3, 4);
   for (let j = LOW + (s.f & (step - 1)); j < TOP; j += step) for (let q = j * 64 + LOW; q < j * 64 + TOP; q++) s.tint[q] = lit(s, q, 0);
@@ -310,7 +310,7 @@ function slope(Z, x, y) {
   const i = clip((Z[x < W - 1 ? p + 1 : p] - Z[x ? p - 1 : p] + 4096 + d - (x - 32) * NEAR) >> 7, LOW, TOP - 1), j = clip((Z[y < H - 1 ? p + W : p] - Z[y ? p - W : p] + 4096 + d - (y - 64) * NEAR) >> 7, LOW, TOP - 1);
   return j * 64 + i;
 }
-const more = (v) => Math.min((v * 362) >> 8, 255), bright = (c) => (more(c >> 16) << 16) | (more((c >> 8) & 255) << 8) | more(c & 255); // it is up nearer the lamps
+const more = (v, k) => Math.min((v * k) >> 8, 255), bright = (c, k) => (more(c >> 16, k) << 16) | (more((c >> 8) & 255, k) << 8) | more(c & 255, k); // it is up nearer the lamps
 const DEEP = new Int32Array(1024); // how much light gets down to where it lies, in 32nds of an LED from -16
 for (let i = 0; i < 1024; i++) DEEP[i] = clip(205 + (((i - 512) * 21) >> 3), 45, 256);
 export function draw(display, params) {
@@ -326,7 +326,7 @@ export function draw(display, params) {
   // the comb leans the way it goes, and is as white as the cream
   const c = cos(P.a), n = sin(P.a), X = P.x + ((c * 640) >> 14), Y = P.y + ((n * 640) >> 14);
   const rx = ((iabs(n) * HW + iabs(c) * 900) >> 14) + 256, ry = ((iabs(c) * HW + iabs(n) * 900) >> 14) + 256;
-  const lean = (k) => s.tint[(32 + ((n * k) >> 14)) * 64 + 32 + ((c * k) >> 14)], top = bright(lean(0)), face = lean(9), back = lean(-22);
+  const lean = (k) => s.tint[(32 + ((n * k) >> 14)) * 64 + 32 + ((c * k) >> 14)], k = 1400 - s.lz * 3, top = bright(lean(0), k), face = lean(9), back = lean(-22);
   for (let y = clip((Y - ry) >> 8, 0, H); y < clip(((Y + ry) >> 8) + 1, 0, H); y++)
     for (let x = clip((X - rx) >> 8, 0, W); x < clip(((X + rx) >> 8) + 1, 0, W); x++) {
       const ax = x * 256 - X, ay = y * 256 - Y, u = iabs((ay * c - ax * n) >> 14), t = (ax * c + ay * n) >> 14, e = Math.min(HW + 256 - u, 900 - iabs(t), 256);
