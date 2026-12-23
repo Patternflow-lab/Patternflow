@@ -9,7 +9,11 @@
 // setup(), update() and draw(). Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. COST
+// Cost. Everything is integer. setup() takes 93 KB from the heap in four pieces: a frame, the two banks of painting,
+// where every rim crosses every column, and a tile and 256 colours for each of the eight shells. A frame goes across the
+// panel column by column and paints only what no shell in front hides, so five shells round the middle one cost about a
+// third more than two do. An LED on a shell is a look at its tile, one at its colours, and the lamp. A new shell copies
+// its painting out of the banks once. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
