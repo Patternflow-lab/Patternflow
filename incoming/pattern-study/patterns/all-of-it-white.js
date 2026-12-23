@@ -175,13 +175,14 @@ function lamps(s) {
   s.q = 0;
   s.act = 2700 + rnd(s, 1800);
 }
-function sink(s, first, step) {
-  const b = s.k3 >= 0 ? 620 - ((s.k3 * 620) >> 8) : 620 + ((s.k3 * s.k3 * 5000) >> 16), a = b;
+// how far the cream sinks in one go, or in several at once
+function sink(s, first, step, times) {
+  const b = Math.min((s.k3 >= 0 ? 620 - ((s.k3 * 620) >> 8) : 620 + ((s.k3 * s.k3 * 5000) >> 16)) * times, 12000);
   const Z = s.Z;
   for (let y = first; y < H; y += step)
     for (let x = 0, p = y * W; x < W; x++, p++) {
       const z = Z[p], m = (Z[x ? p - 1 : p] + Z[x < W - 1 ? p + 1 : p] + Z[y ? p - W : p] + Z[y < H - 1 ? p + W : p]) >> 2;
-      Z[p] = z + (((m - z) * a * 4 - z * b + 32768) >> 16);
+      Z[p] = z + (((m * 4 - z * 5) * b + 32768) >> 16);
     }
 }
 function tick(s) {
@@ -199,7 +200,7 @@ function tick(s) {
       break;
     }
   }
-  if (s.k3 < 256) sink(s, s.t & 15, 16);
+  if (s.k3 < 256) sink(s, s.t & 15, 16, 1);
 }
 function newState() {
   return { rs: 1, t: 0, acc: 0, init: false, k1: 0, k2: 2, k3: 0, k4: 0, n: 0, dir: 1, wl: 0, ph: 0, X: 0, Y: 0, h: 0, i: 0, go: 0, end: 0, v: 0, wait: 0, fly: 1, fx: 0, fy: 0, th: 0, rush: 0, q: 700, act: 0, g0: 0, g1: 0, Z: new Int16Array(N), U: new Int16Array(N), age: new Int32Array(32), comb: new Int32Array(105), f: 0, all: 0, lut: new Uint32Array(4096), tint: new Uint32Array(4096), M: new Uint8Array(N), P: { x: 0, y: 0, a: 0, up: 0 }, box: [W, H, 0, 0], col: new Int32Array(12), lx: new Int32Array(4), ly: new Int32Array(4), lz: 0 };
@@ -227,9 +228,9 @@ export function update(dt, input, params) {
     s.g0 = rnd(s, GELS.length);
     s.g1 = (s.g0 + 1) % GELS.length;
     newStroke(s);
-    for (let k = 0; k < 16; k++) {
+    for (let k = 0; k < 12; k++) {
       while (!stroke(s));
-      if (s.k3 < 256) for (let j = 0; j < 9; j++) sink(s, 0, 1);
+      if (s.k3 < 256) for (let j = 0; j < 2; j++) sink(s, 0, 1, 5);
     }
     s.wait = 0;
     while (s.go < 60) stroke(s);

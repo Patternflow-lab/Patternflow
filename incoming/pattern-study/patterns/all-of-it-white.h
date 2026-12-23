@@ -252,8 +252,9 @@ static void lamps() {
   q = 0;
   act = 2700 + rnd(1800);
 }
-static void sink(int32_t first, int32_t step) {
-  const int32_t b = k3 >= 0 ? 620 - ((k3 * 620) >> 8) : 620 + ((k3 * k3 * 5000) >> 16);
+// how far the cream sinks in one go, or in several at once
+static void sink(int32_t first, int32_t step, int32_t times) {
+  const int32_t b = imin((k3 >= 0 ? 620 - ((k3 * 620) >> 8) : 620 + ((k3 * k3 * 5000) >> 16)) * times, 12000);
   for (int32_t y = first; y < H; y += step) {
     int16_t* p = Z + y * W;
     const int16_t *up = y ? p - W : p, *dn = y < H - 1 ? p + W : p;
@@ -280,7 +281,7 @@ static void tick() {
       break;
     }
   }
-  if (k3 < 256) sink((int32_t)(t & 15u), 16);
+  if (k3 < 256) sink((int32_t)(t & 15u), 16, 1);
 }
 
 static inline int32_t ramp(int32_t a, int32_t from, int32_t n) { return clip((a - from) * 256 / n, 0, 256); }
@@ -374,11 +375,11 @@ void update(float dt, const InputFrame& input) {
     act = 2100 + rnd(900);
     gels(true);
     newStroke();
-    for (int32_t k = 0; k < 16; k++) {
+    for (int32_t k = 0; k < 12; k++) {
       while (!stroke()) {
       }
       if (k3 < 256)
-        for (int32_t j = 0; j < 9; j++) sink(0, 1);
+        for (int32_t j = 0; j < 2; j++) sink(0, 1, 5);
     }
     rest = 0;
     while (go < 60) stroke();
