@@ -590,7 +590,7 @@ static void water(const Glass& g, int32_t y, int32_t far) {
 static void sides(const Glass& g, int32_t y) {
   const Cut k = cuts[&g - G];
   const int32_t cx = g.x >> 4, Y = y * 256 + 128;
-  if (Y > (g.top << 8) + 2000 && Y < g.base - 1200) {  // a long light down the left of it
+  if (n < 4 && Y > (g.top << 8) + 2000 && Y < g.base - 1200) {  // a long light down the left of it
     const int32_t inv = 8388608 / k.Rw;
     for (int32_t x = imax((cx - k.Rw * 3 / 4) >> 8, 0), to = imin((cx - k.Rw / 2) >> 8, W - 1); x <= to; x++) {
       const int32_t ax = cx - x * 256 - 128, q = (ax * inv) >> 12;
@@ -664,7 +664,7 @@ static void glass(const Glass& g, int32_t y, int32_t far) {
     // the glass itself
     if (e < 256) c = mix(c, SHINE, clip(e + 128, 0, 256) * 200 >> 8);
     else if (e < thick) c = mix(c, DARK, 120);
-    else if (dx < 0 && q > 1130 && q < 1480 && e >= 540 && Y > top + 2000 && Y < g.base - 1200) c = mix(c, SHINE, 150);
+    else if (dx < 0 && n < 4 && q > 1130 && q < 1480 && e >= 540 && Y > top + 2000 && Y < g.base - 1200) c = mix(c, SHINE, 150);
     if (rim) {  // the near side of the rim
       const int32_t arc = (ryT * CIRC[imin(ax * 128 / R, 128)]) >> 8, d = iabs(arc - (Y - top));
       if (d < 260) c = mix(c, SHINE, clip(300 - d, 0, 200));
