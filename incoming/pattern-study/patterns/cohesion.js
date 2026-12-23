@@ -52,10 +52,10 @@ for (let i = 0; i < NEAR; i++) {
   M1[i] = Math.floor((w * 256) / l);
   M2[i] = Math.floor((D2[i] * 256) / l);
 }
-const LUMP = new Int32Array(401); // what a particle adds to the outline, Q10, by the square of the distance to it, to 5 cells
-for (let i = 0; i < 400; i++) {
-  const q = 1024 - Math.floor(((2 * i + 1) * 1024) / 800);
-  LUMP[i] = (((q * q) >> 10) * q) >> 10;
+const LUMP = new Int32Array(577); // what a particle adds to the outline, Q10, by the square of the distance to it, to 6 cells
+for (let i = 0; i < 576; i++) {
+  const q = 1024 - Math.floor(((2 * i + 1) * 1024) / 1152);
+  LUMP[i] = (((q * q) >> 10) * q * 5) >> 13;
 }
 const RS = new Int32Array(2048); // 2 to the 20th over a root: 1024 fine steps, then 1024 coarse
 for (let i = 0; i < 1024; i++) {
@@ -67,7 +67,7 @@ for (let i = 0; i <= 1024; i++) UP[i] = root((1024 - i) * 16384);
 // The lights, ten bits a channel so that four add without a carry, by the cosine in 512ths.
 const pack = (r, g, b) => r * 1048576 + g * 1024 + b;
 const ROSE = new Int32Array(513), BLUE = new Int32Array(513), RIM = new Int32Array(513), SPOT = new Int32Array(513);
-(function () {
+const paint = (edge) => {
   const pw = (c, n) => {
     let v = 65536;
     for (let i = 0; i < n; i++) v = Math.floor((v * c) / 512);
@@ -75,12 +75,13 @@ const ROSE = new Int32Array(513), BLUE = new Int32Array(513), RIM = new Int32Arr
   };
   const lit = (v, r, g, b) => pack((v * r) >> 16, (v * g) >> 16, (v * b) >> 16);
   for (let c = 0; c <= 512; c++) {
-    ROSE[c] = lit(pw(c, 2), 240, 145, 140);
-    BLUE[c] = lit(pw(c, 3), 30, 120, 150);
+    const g = edge < 0 ? 256 - edge : 256;
+    ROSE[c] = lit(pw(c, 2), (240 * g) >> 8, (145 * g) >> 8, (140 * g) >> 8);
+    BLUE[c] = lit(pw(c, 3), (30 * g) >> 8, (120 * g) >> 8, (150 * g) >> 8);
     RIM[c] = lit(pw(512 - c, 2), 100, 75, 110);
     SPOT[c] = lit(pw(c, 48), 150, 150, 140);
   }
-})();
+};
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 function rnd(s, n) {
@@ -94,7 +95,7 @@ function rnd(s, n) {
 
 function newState() {
   const a = (n) => new Int32Array(n);
-  return { x: a(N), y: a(N), vx: a(N), vy: a(N), rho: a(N), near: a(N), who: a(N), tx: a(6), ty: a(6), pi: a(PAIRS), pj: a(PAIRS), pk: a(PAIRS), pdx: a(PAIRS), pdy: a(PAIRS), f: a(X * Y), m: a(X * Y), h: a(X * Y), gx: a(X * Y), gy: a(X * Y), ph: new Uint32Array(8), rs: 1, acc: 0, apart: 0, n: 0, k1: 0, k2: 512, k3: 0, k4: 0 };
+  return { x: a(N), y: a(N), vx: a(N), vy: a(N), rho: a(N), near: a(N), who: a(N), tx: a(6), ty: a(6), pi: a(PAIRS), pj: a(PAIRS), pk: a(PAIRS), pdx: a(PAIRS), pdy: a(PAIRS), f: a(X * Y), m: a(X * Y), h: a(X * Y), gx: a(X * Y), gy: a(X * Y), ph: new Uint32Array(8), rs: 1, acc: 0, apart: 0, n: 0, k1: 0, k2: 512, k3: 0, k4: 0, lit: -999, idle: false };
 }
 
 // The liquid is shared out into n: the particles nearest each of n far apart places go together, the highest to the highest perch.
@@ -134,11 +135,11 @@ function part(s, n) {
 
 function step(s) {
   const { x, y, vx, vy, rho, near, ph, who, tx, ty, pi, pj, pk, pdx, pdy } = s;
-  ph[0] += 2300000, ph[1] += 1290000, ph[2] += 1800000, ph[3] += 910000, ph[4] += 670000, ph[5] += 1190000, ph[6] += 1010000, ph[7] += 353000;
+  ph[0] += s.idle ? 5600000 : 2100000, ph[1] += s.idle ? 3100000 : 1210000, ph[2] += 7300000, ph[3] += 910000, ph[4] += 670000, ph[5] += 1190000, ph[6] += 1010000, ph[7] += 353000;
   const at = (k) => sin(ph[k] >>> 16);
   // out when it is over nothing, in when under
-  const pull = at(0) + ((at(1) * 9011) >> 14) + (s.k1 < 0 ? s.k1 * 72 : 0), sway = s.k2;
-  const gain = pull > 0 ? (Math.min(16384, (pull * 23) >> 4) * 470) >> 14 : (Math.max(pull, -24576) * 800) >> 14;
+  const pull = at(0) + ((at(1) * 9011) >> 14) + ((at(2) * 5000) >> 14) + 3300 + (s.k1 < 0 ? s.k1 * 72 : 0), sway = s.k2;
+  const gain = pull > 0 ? (Math.min(16384, (pull * 23) >> 4) * 640) >> 14 : (Math.max(pull, -14000) * 800) >> 14;
   // K1 past the middle: each time it is pulled out it is shared into more than two
   const more = s.k1 > 24 ? 3 + ((s.k1 - 25) >> 6) : 0;
   if (!s.apart) {
@@ -146,28 +147,33 @@ function step(s) {
     else if (s.n !== more) part(s, more);
   }
   const held = s.apart ? Math.min(256, s.apart * 4) : s.n ? Math.min(256, pull >> 4) : 0;
-  const angle = (at(4) * sway * 5) >> 14, waist = s.k3 * 26 + ((at(6) * 2300) >> 14); // the place it thins at, in 256ths of an LED up or down the pull
+  const angle = (at(4) * sway * 4) >> 14, waist = s.k3 * 18 + ((at(6) * 2300) >> 14); // the place it thins at, in 256ths of an LED up or down the pull
   const ax = sin(angle), ay = sin(angle + 16384);
-  const span = 11776; // how far out it may be pulled
-  const cx = 8192 + ((at(3) * sway) >> 15), cy = 16384 + ((at(5) * 1200) >> 14), bend = sway * 3, wave = ph[2] >>> 16;
+  const cx = 8192 + ((at(3) * sway) >> 15), cy = 16384 + ((at(5) * 1200) >> 14), bend = sway * 3, wave = (ph[2] >>> 18) + (ph[3] >>> 16);
+  let far = 0, thin = 0;
   for (let i = 0; i < N; i++) {
     const rx = (x[i] >> 8) - cx, ry = (y[i] >> 8) - cy;
     const u = (rx * ax + ry * ay) >> 14, v = (rx * ay - ry * ax) >> 14, off = u < 0 ? -u : u;
+    if (off > 6400) far++;
+    if (u - waist < 1280 && waist - u < 1280) thin++;
     let du, dv;
-    if (gain > 0) du = ((((u - waist + clip(u - waist, -3072, 3072)) * gain) >> 8) * clip((span - off) >> 4, 0, 256)) >> 14;
+    if (gain > 0) du = ((((u - waist + clip(u - waist, -3072, 3072)) * gain) >> 8) * clip((9984 - off) >> 5, -256, 256)) >> 14;
     else du = (u * gain) >> 14;
-    if (off > span) du -= ((u < 0 ? off - span : span - off) * -3500) >> 14;
     const lean = (((bend * sin(((u * 91) >> 6) + wave)) >> 14) * Math.min(256, 76 + (off >> 5))) >> 8;
-    dv = ((lean - v) * 1049) >> 14;
+    dv = ((lean - v) * 680) >> 14;
     let fx = (du * ax + dv * ay) >> 14, fy = (du * ay - dv * ax) >> 14;
     if (held) {
       const k = who[i], hx = ((tx[k] + ((sin(wave + k * 17000) * 500) >> 14) - (x[i] >> 8)) * 80 - vx[i] * 16) >> 8, hy = ((ty[k] - (y[i] >> 8)) * 80 - vy[i] * 16) >> 8;
       fx += ((hx - fx) * held) >> 8, fy += ((hy - fy) * held) >> 8;
     }
+    const ex = rx + cx - 8192, ey = ry + cy - 16384; // and nothing leaves the panel
+    if (ex > 4096 || ex < -4096) fx += ((ex < 0 ? -4096 : 4096) - ex) >> 3;
+    if (ey > 13824 || ey < -13824) fy += ((ey < 0 ? -13824 : 13824) - ey) >> 2;
     vx[i] += fx - ((vx[i] * 230) >> 14), vy[i] += fy - ((vy[i] * 230) >> 14);
     x[i] += vx[i], y[i] += vy[i];
     rho[i] = 0, near[i] = 0;
   }
+  s.idle = pull > 0 ? !thin : !far; // broken, or whole and round: the pull turns sooner
   if (s.apart) s.apart--;
   // every pair near enough to feel one another, and how crowded each particle is
   let n = 0;
@@ -201,12 +207,12 @@ function fill(s, sweeps) {
   f.fill(0);
   for (let i = 0; i < N; i++) {
     const a = (x[i] >> 9) - 64, b = (y[i] >> 9) - 64; // the place in 256ths of a cell
-    const u0 = Math.max(0, (a - 1024) >> 8), u1 = Math.min(X - 1, (a + 1280) >> 8), v0 = Math.max(0, (b - 1024) >> 8), v1 = Math.min(Y - 1, (b + 1280) >> 8);
+    const u0 = Math.max(0, (a - 1280) >> 8), u1 = Math.min(X - 1, (a + 1536) >> 8), v0 = Math.max(0, (b - 1280) >> 8), v1 = Math.min(Y - 1, (b + 1536) >> 8);
     for (let v = v0; v <= v1; v++) {
       const dv = v * 256 - b;
       for (let u = u0; u <= u1; u++) {
         const du = u * 256 - a, k = (du * du + dv * dv) >> 12;
-        if (k < 400) f[v * X + u] += LUMP[k];
+        if (k < 576) f[v * X + u] += LUMP[k];
       }
     }
   }
@@ -250,6 +256,7 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   const s = params.st, { f, h, gx, gy } = s;
   for (let v = 1; v < Y - 1; v++) for (let u = 1, c = v * X + 1; u < X - 1; u++, c++) gx[c] = (h[c - 1] - h[c + 1]) >> 4, gy[c] = (h[c - X] - h[c + X]) >> 4;
+  if (s.k4 !== s.lit) paint(s.lit = s.k4);
   // the two lights, as directions in Q12
   const roll = 8192 + ((sin(s.ph[7] >>> 16) * 9000) >> 14), up = s.k4 < 0 ? s.k4 * 34 : s.k4 * 18;
   const aim = (a, e) => [(sin(a) * sin(e + 16384)) >> 16, (sin(a + 16384) * sin(e + 16384)) >> 16, sin(e) >> 2];
