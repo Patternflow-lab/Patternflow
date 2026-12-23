@@ -21,9 +21,9 @@ const W = 64, H = 128;
 const X = 48, Y = 84; // the water, in cells
 const N = X * Y;
 const TICK = 80000; // microseconds, 12.5 ticks a second, drawn as a straight line from one to the next
-const FULL = 30000; // as high as the water goes, 8192 to a cell
+const FULL = 30000; // as high as the water goes, 4096 to a cell
 const NG = 10; // breaths of air at once
-const SPAN = 256, HEAT = 16; // each light, in quarters of an LED across, at so many heats
+const SPAN = 128, HEAT = 16; // each light, in quarters of an LED across, at so many heats
 const EMBER = [0x000000, 0x30100a, 0x84341a, 0xd0703a, 0xf0b070, 0xffe8c4];
 const ICE = [0x000000, 0x08182e, 0x163e68, 0x2c729c, 0x64acc4, 0xc4e6e6];
 // e to the minus z squared, z in sixteenths, Q14
@@ -54,8 +54,8 @@ for (let i = 0; i < 32; i++) {
 }
 // How far the lights are let out where the water squeezes them, Q8, by how many 32nds of an LED of them one LED takes in: a thread
 // is never drawn thinner than an eye across a room can follow.
-const LET = new Int32Array(1024);
-for (let i = 0; i < 1024; i++) LET[i] = i <= 64 ? 256 : Math.floor(40960 / (i + 96));
+const LET = new Int32Array(1024), HOT = new Int32Array(1024); // and where the lights begin at the heat that goes with it
+for (let i = 0; i < 1024; i++) LET[i] = i <= 64 ? 256 : Math.floor(40960 / (i + 96)), HOT[i] = Math.min(HEAT - 1, (i * 3) >> 4) * SPAN + (SPAN >> 1);
 // how hard the water is held, Q16: everywhere a little, and harder near an edge, so that nothing comes back from it
 const hold = (i, n) => 900 + Math.max(0, 5 - Math.min(i, n - 1 - i)) * 2200;
 const HX = new Int32Array(X), HY = new Int32Array(Y);
@@ -64,6 +64,7 @@ for (let y = 0; y < Y; y++) HY[y] = hold(y, Y);
 
 // a colour of the ramp at 0 to 1019, ten bits a channel, so that two add without a carry
 function pot(P, l) {
+  if (l < 40) return 0; // too dark for the panel to show
   const k = Math.min(4, Math.floor(l / 204)), f = l - 204 * k;
   let c = 0;
   for (let i = 16; i >= 0; i -= 8) {
@@ -83,7 +84,7 @@ function rnd(s, n) {
   return (r >>> 8) % n;
 }
 function newState() {
-  const s = { rs: 1, acc: 0, h: new Int16Array(N), o: new Int16Array(N), G: [], ph: [0, 0, 0], eye: 999, lamps: 999, WARM: new Uint32Array(SPAN * HEAT), COLD: new Uint32Array(SPAN * HEAT), APART: new Int32Array(H), cross: 999, AT: new Int32Array(H), PER: new Int32Array(H), D: new Int32Array(X), L: new Int32Array(X), U: [new Int32Array(W + 2), new Int32Array(W + 2), new Int32Array(W + 2)], k1: 0, k2: 0, k3: 0, k4: 0, drop: 0, dx: 0, dy: 0 };
+  const s = { rs: 1, acc: 0, h: new Int16Array(N), o: new Int16Array(N), G: [], ph: [0, 0, 0], eye: 999, lamps: 999, WARM: new Uint32Array(SPAN * HEAT), COLD: new Uint32Array(SPAN * HEAT), APART: new Int32Array(H), cross: 999, AT: new Int32Array(H), PER: new Int32Array(H), D: new Int32Array(X), L: new Int32Array(X), V: [0, 0, 0, 0].map(() => new Int32Array(35)), Q: [0, 0].map(() => new Int32Array(35)), k1: 0, k2: 0, k3: 0, k4: 0, drop: 0, dx: 0, dy: 0, dip: 0, wind: 0 };
   for (let g = 0; g < NG; g++) s.G.push({ n: 0, d: 0, x: 0, y: 0, rx: 0, ry: 0, a: 0 });
   return s;
 }
@@ -96,7 +97,7 @@ function breath(s, g) {
   g.rx = 1040 * (200 + rnd(s, 160)) >> 8;
   g.ry = 680 * (200 + rnd(s, 160)) >> 8;
   const calm = 135 + ((sin(s.ph[0] >>> 16) * 60 + sin(s.ph[1] >>> 16) * 50) >> 14);
-  g.a = ((12 + ((s.k2 * 4) >> 8) + ((s.k2 * s.k2 * 15) >> 16)) * calm) >> 8;
+  g.a = (40 * calm) >> 8;
   if (rnd(s, 2)) g.a = -g.a;
 }
 const FX = new Int32Array(X);
@@ -112,7 +113,7 @@ function step(s) {
   const { h, o } = s;
   s.ph[0] = (s.ph[0] + 9300000) >>> 0;
   s.ph[1] = (s.ph[1] + 5600000) >>> 0;
-  const cx = 3775, cy = s.cy;
+  const cx = 3775, cy = 1342; // the water is seen at a slant, so a ring runs across faster than it runs down
   for (let y = 1; y < Y - 1; y++) for (let x = 1, c = y * X + 1; x < X - 1; x++, c++) {
     const v = h[c], w = v - o[c];
     o[c] = clip(v + w + ((cx * (h[c - 1] + h[c + 1] - 2 * v) + cy * (h[c - X] + h[c + X] - 2 * v) - w * Math.max(HX[x], HY[y]) + 32768) >> 16), -FULL, FULL);
@@ -136,12 +137,12 @@ export function update(dt, input, params) {
   s.k2 = kn(kv[1], 0, 1024);
   s.k3 = kn(kv[2], -256, 256);
   s.k4 = kn(kv[3], -256, 256);
+  s.wind = 96 + ((s.k2 * 11) >> 8) + ((s.k2 * s.k2 * 90) >> 16) + 2; // how steep the water is taken to be, 480 as it is moved
   if (s.k4 !== s.eye) {
     // where each row of the panel looks: at which row of the water, and how many cells to an LED
     s.eye = s.k4;
     const e = s.k4 + 256, per = (e * 480) >> 8; // Q8, how much nearer the bottom row is than the top one, less one
     const top = Math.min(39000, 23000 + e * 40); // cells to an LED at the top row, Q16
-    s.cy = 2400 - ((e * 2000) >> 9);
     let at = 0;
     for (let y = 0; y < H; y++) { s.PER[y] = Math.floor((top * 256) / (256 + ((per * y) >> 7))); s.AT[y] = at; at += s.PER[y] + (s.PER[y] >> 1); }
     const room = (Y - 10) << 16, gap = at > room ? 0 : (room - at) >> 1;
@@ -176,44 +177,61 @@ export function update(dt, input, params) {
     for (const g of s.G) breath(s, g), (g.n = rnd(s, g.d));
     for (let i = 0; i < 400; i++) step(s);
   }
-  if (input && input.btnPressed && input.btnPressed[0]) s.drop = 6, s.dx = X * 128 - 768 + rnd(s, 1536), s.dy = Y * 100 + rnd(s, Y * 40);
+  // a drop falls as deep into calm water as into rough, as far as the water can hold it
+  if (input && input.btnPressed && input.btnPressed[0]) s.drop = 6, s.dx = X * 128 - 768 + rnd(s, 1536), s.dy = Y * 100 + rnd(s, Y * 40), s.dip = -Math.min(5000, Math.floor(1008000 / s.wind));
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) {
     s.acc -= TICK;
-    if (s.drop > 0) s.drop--, push(s.h, s.dx, s.dy, 680, 500, -4200), push(s.o, s.dx, s.dy, 680, 500, -4200);
+    if (s.drop > 0) s.drop--, push(s.h, s.dx, s.dy, 680, 500, s.dip), push(s.o, s.dx, s.dy, 680, 500, s.dip);
     step(s);
   }
 }
 export function draw(display, params) {
-  const s = params.st, { h, o, AT, PER, D, WARM, COLD, APART, U, L } = s, f = Math.floor((s.acc * 32) / TICK), e = 32 - f;
-  for (let y = -1; y <= H; y++) {
+  const s = params.st, { h, o, AT, PER, D, L, V, Q, APART, wind } = s, f = Math.floor((s.acc * 32) / TICK), e = 32 - f;
+  // Which part of the lights an LED sees is worked out at every second LED of every second row, 32 to an LED and from the middle
+  // between the lights, and the LEDs between two are half way between.
+  for (let j = -1; j <= 65; j++) {
     // the water along this row, from the six rows of cells about it, between one tick and the next
-    const k = clip(y, 0, H - 1), per = PER[k], at = AT[k] + (y - k) * (per + (per >> 1)), r = ((at >> 16) - 2) * X, q = (at >> 11) & 31, b0 = B0[q], b1 = B1[q], b2 = B2[q], b3 = B3[q];
+    const y = 2 * j, k = clip(y, 0, H - 1), per = PER[k], at = AT[k] + (y - k) * (per + (per >> 1)), r = ((at >> 16) - 2) * X, q = (at >> 11) & 31, b0 = B0[q], b1 = B1[q], b2 = B2[q], b3 = B3[q];
     const c0 = b0, c1 = 2 * b0 + b1, c2 = b0 + 2 * b1 + b2, c3 = b1 + 2 * b2 + b3, c4 = b2 + 2 * b3, c5 = b3;
-    let p = (X << 15) - 65 * (per >> 1);
-    const x0 = (p >> 16) - 2, x1 = ((p + 65 * per) >> 16) + 3;
+    let p = (X << 15) - 67 * (per >> 1);
+    const x0 = (p >> 16) - 2, x1 = ((p + 68 * per) >> 16) + 3;
     for (let i = x0, c = r + x0; i <= x1; i++, c++) {
       D[i] = e * (c0 * o[c] + c1 * o[c + X] + c2 * o[c + 2 * X] + c3 * o[c + 3 * X] + c4 * o[c + 4 * X] + c5 * o[c + 5 * X]) + f * (c0 * h[c] + c1 * h[c + X] + c2 * h[c + 2 * X] + c3 * h[c + 3 * X] + c4 * h[c + 4 * X] + c5 * h[c + 5 * X]);
     }
-    // how it leans across, and so which part of the lights each LED sees, in 32nds of an LED from the middle between them
-    for (let i = x0 + 1, was = D[x0]; i < x1; i++) { const v = D[i]; L[i] = (D[i + 1] - was) >> 13; was = v; }
-    const u = U[(y + 3) % 3];
-    for (let x = 0, u0 = -65 * 16; x < W + 2; x++, p += per, u0 += 32) {
-      const i = p >> 16, v = (p >> 11) & 31;
-      u[x] = u0 + ((((B0[v] * L[i - 1] + B1[v] * L[i] + B2[v] * L[i + 1] + B3[v] * L[i + 2]) >> 8) * 60) >> 9);
+    // how it leans across, and what that throws to the eye
+    for (let i = x0 + 1; i < x1; i++) L[i] = (D[i + 1] - D[i - 1]) >> 13;
+    const v = V[j & 3];
+    for (let x = 0, u = -67 * 16; x < 35; x++, p += 2 * per, u += 64) {
+      const i = p >> 16, n = (p >> 11) & 31;
+      v[x] = u + ((((B0[n] * L[i - 1] + B1[n] * L[i] + B2[n] * L[i + 1] + B3[n] * L[i + 2]) >> 8) * wind) >> 11);
     }
-    if (y < 1) continue;
-    // The row above can be drawn now that both its neighbours are known. Light drawn out wide is thin and deep, light squeezed into
-    // a thread is hot: how much of the lights an LED takes in is how far its neighbours look from where it does.
-    const m = U[(y + 2) % 3], n = U[(y + 1) % 3], apart = APART[y - 1];
-    for (let x = 1; x <= W; x++) {
-      const v = m[x], a0 = v + apart, b0 = v - apart;
-      if (a0 < -2400 || b0 > 2400) continue;
-      const dx = Math.abs(v - m[x - 1]) + Math.abs(m[x + 1] - v), dy = Math.abs(v - n[x]) + Math.abs(u[x] - v);
-      const w = (dx > dy ? dx + ((dy * 3) >> 3) : dy + ((dx * 3) >> 3)) >> 1, g = LET[Math.min(w, 1023)], j = Math.min(HEAT - 1, (w * 3) >> 4) * SPAN + (SPAN >> 1);
-      const a = (a0 * g) >> 11, b = (b0 * g) >> 11;
-      const c = (a >= -128 && a < 128 ? WARM[j + a] : 0) + (b >= -128 && b < 128 ? COLD[j + b] : 0);
-      if (c) display.setPixel(x - 1, y - 1, Math.min(255, c >> 20), Math.min(255, (c >> 10) & 1023), Math.min(255, c & 1023));
+    if (j < 1) continue;
+    // How much of the lights an LED takes in: how far its neighbours look from where it does. Light drawn out wide is thin and
+    // deep, light squeezed into a thread is hot.
+    const m = V[(j - 1) & 3], n = V[(j - 2) & 3], w = Q[(j - 1) & 1], z = Q[j & 1];
+    for (let x = 1; x < 34; x++) {
+      const c = m[x], dx = Math.abs(c - m[x - 1]) + Math.abs(m[x + 1] - c), dy = Math.abs(c - n[x]) + Math.abs(v[x] - c);
+      w[x] = Math.min(1023, (dx > dy ? dx + ((dy * 3) >> 3) : dy + ((dx * 3) >> 3)) >> 2);
+    }
+    if (j < 2) continue;
+    // the two rows of LEDs from the last but one to the last
+    for (let i = 0; i < 2; i++) {
+      const y = 2 * (j - 2) + i, apart = APART[y];
+      let c = n[1], d = z[1];
+      if (i) c = (c + m[1]) >> 1, d = (d + w[1]) >> 1;
+      for (let x = 0; x < W; x += 2) {
+        let c2 = n[(x >> 1) + 2], d2 = z[(x >> 1) + 2];
+        if (i) c2 = (c2 + m[(x >> 1) + 2]) >> 1, d2 = (d2 + w[(x >> 1) + 2]) >> 1;
+        lit(display, s, x, y, c, d, apart);
+        lit(display, s, x + 1, y, (c + c2) >> 1, (d + d2) >> 1, apart);
+        c = c2, d = d2;
+      }
     }
   }
+}
+function lit(display, s, x, y, v, w, apart) {
+  const g = LET[w], j = HOT[w], a = ((v + apart) * g) >> 11, b = ((v - apart) * g) >> 11;
+  const c = (a >= -64 && a < 64 ? s.WARM[j + a] : 0) + (b >= -64 && b < 64 ? s.COLD[j + b] : 0);
+  if (c) display.setPixel(x, y, Math.min(255, c >> 20), Math.min(255, (c >> 10) & 1023), Math.min(255, c & 1023));
 }
