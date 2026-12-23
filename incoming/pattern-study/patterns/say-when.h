@@ -10,7 +10,13 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. TODO
+// Cost. Everything is integer and no libm call runs. setup() takes 321 KB from the heap once: 256 columns of the picture,
+// each as the sum of all that came before it, and the same columns as they hang on the wall. A column is painted when it
+// comes in on the left, one every five or six ticks. Through water an LED sees a stretch of the picture, wide or narrow,
+// and the sums at its two ends give the average of it in one step. Where each LED looks, one over how long the stretch
+// is, the colour of the drink and the dark at the edge are worked out once for as long as the glass stays as wide to a
+// quarter of an LED, which is most rows of a straight one. The wall is not drawn behind water. A row of a glass that has
+// no water in it only touches the glass's two sides and the line of light.
 
 #pragma once
 #include <Arduino.h>

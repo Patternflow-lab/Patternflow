@@ -11,9 +11,9 @@
 // @matrix 64x128
 // @knobs Behind=-1..1, Glasses=1..5, When=-1..1, Belly=-1..1
 //
-// Knob 1: Behind. How far behind the glasses the picture goes by: right against them at -1, where water only makes it big, far enough at 0 to come out turned round at its own size, and so far at 1 that a whole crowd of it fits in one glass.
+// Knob 1: Behind. How far behind the glasses the picture goes by: right against them at -1, where water only makes it wide, far enough at 0 to come out turned round at its own size, and so far at 1 that two or three ducks fit side by side in one glass.
 // Knob 2: Glasses. How many stand on the counter: one big one at 1, two at 2, five tall thin ones at 5.
-// Knob 3: When. How soon they say when: before a drop is poured at -1, each at a height of its own at 0, and not until the brim at 1.
+// Knob 3: When. How soon they say when: before a drop is poured at -1, each at a height of its own at 0, not until the brim at 1.
 // Knob 4: Belly. What they are like: pinched in the waist at -1, straight at 0, round on a stem at 1.
 
 const W = 64, H = 128, FLOOR = 118; // the counter begins there
