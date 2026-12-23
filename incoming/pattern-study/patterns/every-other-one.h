@@ -14,7 +14,7 @@
 // the shares wear different ones. Then each LED looks up which column and which row of the poster it was dealt, and mixes
 // two inks of the share it belongs to. The column and row tables are the whole of the deal. They are worked out once a frame,
 // or once a line for the lines that are on their way. setup() takes 40 KB from the heap for how far and which way each LED
-// lies from the foot of the rays, and for the rows of a deal under way. No libm call runs after setup(), nor in it.
+// lies from the eye of the swirl, and for the rows of a deal under way. No libm call runs after setup(), nor in it.
 
 #pragma once
 #include <Arduino.h>
@@ -52,7 +52,7 @@ static const uint32_t INK[WAYS * INKS] = {
     0xf0b010, 0xffd040, 0xd82070, 0xfff8e0, 0x1878c0, 0x5a3400, 0xffffff, 0,
     0x0a7a88, 0x20a8b0, 0xff8a30, 0xfff2d0, 0x7a2a90, 0x02303a, 0xffffff, 0,
     0xe8d0a0, 0xfff0d0, 0xe03030, 0x2048b0, 0x20a070, 0x201830, 0xffffff, 0,
-    0x16161e, 0x34344a, 0xff3a50, 0xf8f8f8, 0xd8d8e8, 0x000008, 0xffffff, 0,
+    0x140f28, 0x4a36a4, 0xff3a50, 0xf8f8f8, 0xd8d8e8, 0x000008, 0xffffff, 0,
     0x88c818, 0xb0e040, 0x5a18a8, 0xfff8e0, 0xf04828, 0x1c3a00, 0xffffff, 0,
 };
 static const uint32_t FLOORS[WAYS * 2] = {  // two more floors each colourway will stand on
@@ -67,7 +67,7 @@ static const uint8_t HAND[18] = {0, 0, 1, 1, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4,
 static const uint32_t BALLS[WAYS] = {  // and another first colour for the ball
     0x60e040, 0x2848e0, 0xff5a9a, 0x10a0b0, 0xffa020, 0x6a20c0, 0xffd830, 0x2a40d0, 0xf03a8a, 0xf08a18, 0x30d8c0, 0xe8206a,
 };
-static const uint8_t BOLD[12] = {0, 1, 2, 1, 0, 1, 2, 1, 0, 2, 1, 2};  // which stripe a colourway wears, from one time to the next
+static const uint8_t BOLD[9] = {0, 1, 2, 1, 2, 0, 2, 0, 1};  // which stripe a colourway wears, from one time to the next
 static const int16_t LEAN[3] = {176, 118, 62};  // how far each skin's pole leans our way, 1024 to the turn
 
 struct Scene {
@@ -77,7 +77,7 @@ struct Scene {
 
 float wayK = 0.0f, sharesK = 2.0f, climbK = 0.0f, handfulK = 0.06f;  // where the Lab opens them
 
-static uint16_t *ANG = nullptr, *RAD = nullptr;  // each LED from the foot of the rays: the angle, 65536 to the turn, and how far, 1/16 LED
+static uint16_t *ANG = nullptr, *RAD = nullptr;  // each LED from the eye of the swirl: the angle, 65536 to the turn, and how far, 1/16 LED
 static uint8_t* yt = nullptr;                    // the rows of a deal under way, one table for each column
 static int16_t SINE[1024];
 static uint8_t ROOT[1025];
@@ -182,7 +182,7 @@ static void dress(Scene& b, const Scene& last) {
   }
   const int32_t w = bag[next++], c = worn[w];
   uint8_t* p = b.ways;
-  worn[w] = (uint8_t)(c == 11 ? 0 : c + 1);
+  worn[w] = (uint8_t)(c == 8 ? 0 : c + 1);
   b.floor = c % 3;
   b.bold = BOLD[c];
   b.ball = (c >> 1) & 1;
@@ -207,7 +207,7 @@ static void dealer() {
     else ky = (ky + dir + py) % py, gy -= dir;
     ax = -1;
     if (!byCount) gx = nearest(tx - kx, px), gy = nearest(ty - ky, py);
-    if (gx || gy) rest = first ? 8 : kx > 2 || ky > 3 ? 4 : 18;
+    if (gx || gy) rest = first ? 8 : kx > 2 || ky > 3 ? 1 : 18;
     else {
       first = false;
       byCount = true;
@@ -243,7 +243,7 @@ static void dealer() {
   ax = iabs(gy) * px >= iabs(gx) * py ? 1 : 0;
   dir = (ax ? gy : gx) < 0 ? -1 : 1;
   prog = 0;
-  dur = first ? 42 : kx > 2 || ky > 3 ? 40 : 58;
+  dur = first ? 42 : kx > 2 || ky > 3 ? 28 : 58;
 }
 
 static void ball() {
@@ -262,21 +262,21 @@ static void ball() {
     fly = 0;
     x0 = x1;
     x1 = (20 + rnd(25)) * 256;
-    high = many > 3 && rnd(7) == 0;  // thrown off the top; it comes down in another skin
+    high = many > 3 && rnd(7) == 0;  // thrown half off the top
     many++;
-    const int32_t h = high ? 112 : 46 + rnd(28);
+    const int32_t h = high ? 98 : 46 + rnd(28);
     apex = h * 256;
     flyN = high ? 96 : 52 + (h - 46) * 17 / 28;
     sv = 500 + rnd(900);
     rv = (x1 > x0 ? 1 : -1) * (200 + rnd(400));
     return;
   }
-  if (high && fly == flyN >> 1) skin = (skin + 1 + rnd(2)) % 3;
   if (++fly < flyN) return;
   hit = 12;
   if (since > 150 && (since > 420 || rnd(2))) {
     cur ^= 1;
     dress(scenes[cur], scenes[cur ^ 1]);
+    if (rnd(2)) skin = (skin + 1 + rnd(2)) % 3;
     burst = 0;
     burstX = x1 >> 8;
     since = 0;
@@ -291,7 +291,7 @@ void update(float dt, const InputFrame& input) {
   if (!yt) return;
   const int32_t way = clip(PFMath::ifloor(wayK * 256.0f), -256, 256), k = clip(PFMath::ifloor(sharesK + 0.5f), 0, 4), hand = clip(PFMath::ifloor(handfulK * 8.0f + 0.5f), 0, 8);
   const int32_t b = HAND[hand * 2], c = HAND[hand * 2 + 1];
-  climb = clip(PFMath::ifloor(climbK * 640.0f), -640, 640);
+  climb = clip(PFMath::ifloor(climbK * 512.0f), -512, 512);
   // of so many deals, how many go side by side and how many one over the other
   const int32_t d = way * k;  // 512 for one deal
   int32_t u = (k & 1) ? ((k - 1) >> 1) + ((d - 44 * k + 512) >> 9) : (k >> 1) + (d < 0 ? -((-d + 256) >> 9) : (d + 256) >> 9);
@@ -305,7 +305,7 @@ void update(float dt, const InputFrame& input) {
     scenes[0].kind = 5;
     scenes[0].ways[0] = 255;
     scenes[0].pace = 160;
-    for (int32_t i = 0; i < WAYS; i++) worn[i] = (uint8_t)rnd(12);
+    for (int32_t i = 0; i < WAYS; i++) worn[i] = (uint8_t)rnd(9);
     dress(scenes[1], scenes[0]);
     scenes[1].kind = 0;
     px = qx, py = qy, lb = b, lc = c, n = -1;
@@ -332,10 +332,10 @@ static void backdrop(const Scene& s, int32_t y, int32_t a, int32_t b, uint16_t* 
   const bool big = s.big;
   const uint16_t* B = BAND + (big ? 256 : 0);
   switch (s.kind) {
-    case 0: {  // rays
-      const int32_t k = big ? 8 : 14, p = s.at * 4, g = big ? 1 : 0;
+    case 0: {  // a swirl
+      const int32_t k = big ? 4 : 8, l = big ? 70 : 120, p = s.at * 6, g = big ? 1 : 0;
       for (int32_t x = a; x < b; x++) {
-        const int32_t d = iabs(((A[x] * k + p) & 65535) - 32768) - 16384;
+        const int32_t d = iabs(((A[x] * k + D[x] * l - p) & 65535) - 32768) - 16384;
         out[x] = set | shade((d * (D[x] << g)) >> 17);
       }
       break;
@@ -429,9 +429,9 @@ static void poster() {
         const int32_t e = (uu * ca + wa * sa) >> 14, g = (uu * cb + wa * sb) >> 14, k = (uu * cc + wa * sd) >> 14;
         odd = (e > 0 ? 1 : 0) ^ (g > 0 ? 1 : 0) ^ (k > 0 ? 1 : 0);
         near = imin(imin(iabs(e), iabs(g)), iabs(k));
-        if (skin == 2) {
-          if (va > 0) odd ^= 1;
-          near = imin(near, av);
+        if (skin == 2) {  // checks
+          if (av < 86) odd ^= 1;
+          near = imin(near, iabs(av - 86));
         }
       }
       int32_t a = odd ? 2 : 3, b = odd ? 3 : 2, w = near < 14 ? 7 - (near >> 1) : 0;
@@ -482,7 +482,7 @@ static inline __attribute__((always_inline)) void put(int32_t x, int32_t y, uint
 }
 
 // how far the inks of so many pictures sink into one colour, 0 to 16: when they are too small to be pictures
-static int32_t sunk(int32_t x, int32_t y) { return lb > 1 ? 0 : clip((x + y - 6) * 4, 0, 13); }
+static int32_t sunk(int32_t x, int32_t y) { return lb > 1 ? 0 : clip((x + y - 5) * 4, 0, 13); }
 
 void draw() {
   if (!yt || !init) return;
@@ -525,8 +525,7 @@ void draw() {
         if (v > 3)
           for (int32_t i = 0; i < LIVE; i++) o[i] = mix(o[i], 0, under(fy));
         if (calm) {
-          const uint32_t l = mix(o[0], o[1], 8);
-          for (int32_t i = 0; i < LIVE; i++) o[i] = mix(o[i], l, calm);
+          for (int32_t i = 1; i < LIVE; i++) o[i] = mix(o[i], o[0], calm);
         }
       }
   }
@@ -585,16 +584,16 @@ void draw() {
       const int32_t r = yr[y];
       const uint16_t* P = pic + r * W;
       const uint32_t* O = pal + yz[r];
-      const uint32_t dark = (r & my) == nq ? 6 : 0;
+      const uint32_t dark = (r & my) == nq ? lc + 3 : 0;
       if (plain)
         for (int32_t x = 0; x < W; x++) put(x, y, P[xt[x]], O + xz[x], 0);
       else
-        for (int32_t x = 0; x < W; x++) put(x, y, P[xt[x]], O + xz[x], dark + ((xt[x] & mx) == nx ? 6 : 0));
+        for (int32_t x = 0; x < W; x++) put(x, y, P[xt[x]], O + xz[x], dark + ((xt[x] & mx) == nx ? lb + 3 : 0));
     } else {
       const uint8_t* T = yt + y * W;
       for (int32_t x = 0; x < W; x++) {
         const int32_t c = xt[x], r = T[c];
-        put(x, y, pic[r * W + c], pal + xz[x] + yz[r], plain ? 0 : ((c & mx) == nx ? 6 : 0) + ((r & my) == nq ? 6 : 0));
+        put(x, y, pic[r * W + c], pal + xz[x] + yz[r], plain ? 0 : ((c & mx) == nx ? lb + 3 : 0) + ((r & my) == nq ? lc + 3 : 0));
       }
     }
   }

@@ -10,6 +10,12 @@
 // ===============================
 // @matrix 64x128
 // @knobs Way=-1..1, Shares=0..4, Climb=-1..1, Handful=0..1
+//
+// Knob 1: Way. How the piles lie: one over the other at -1, side by side at 1, both by turns at 0.
+// Knob 2: Shares. How many deals it stops at: none and the picture stays whole at 0, four small ones at 2, sixteen at 4.
+// Knob 3: Climb. Deals more the farther up the panel at 1, the farther down at -1, so that one picture parts into more on its way.
+// Knob 4: Handful. How thick a slice goes to each pile: a single line at 0 and the small ones are whole, tiles of sixteen at 1 and they are in pieces.
+
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
 const FLOOR = 102; // first row of the floor
@@ -28,7 +34,7 @@ const INK = [
   0xf0b010, 0xffd040, 0xd82070, 0xfff8e0, 0x1878c0, 0x5a3400, 0xffffff, 0,
   0x0a7a88, 0x20a8b0, 0xff8a30, 0xfff2d0, 0x7a2a90, 0x02303a, 0xffffff, 0,
   0xe8d0a0, 0xfff0d0, 0xe03030, 0x2048b0, 0x20a070, 0x201830, 0xffffff, 0,
-  0x16161e, 0x34344a, 0xff3a50, 0xf8f8f8, 0xd8d8e8, 0x000008, 0xffffff, 0,
+  0x140f28, 0x4a36a4, 0xff3a50, 0xf8f8f8, 0xd8d8e8, 0x000008, 0xffffff, 0,
   0x88c818, 0xb0e040, 0x5a18a8, 0xfff8e0, 0xf04828, 0x1c3a00, 0xffffff, 0,
 ];
 // two more floors each colourway will stand on
@@ -45,7 +51,7 @@ const HAND = [0, 0, 1, 1, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4]; // how thic
 const BALLS = [ // and another first colour for the ball
   0x60e040, 0x2848e0, 0xff5a9a, 0x10a0b0, 0xffa020, 0x6a20c0, 0xffd830, 0x2a40d0, 0xf03a8a, 0xf08a18, 0x30d8c0, 0xe8206a,
 ];
-const BOLD = [0, 1, 2, 1, 0, 1, 2, 1, 0, 2, 1, 2]; // which stripe a colourway wears, from one time to the next
+const BOLD = [0, 1, 2, 1, 2, 0, 2, 0, 1]; // which stripe a colourway wears, from one time to the next
 const LEAN = [176, 118, 62]; // how far each skin's pole leans our way, 1024 to the turn
 
 const tdiv = (a, b) => Math.trunc(a / b);
@@ -54,7 +60,7 @@ const isqrt = (a) => { let r = 0; for (let b = 1 << 15; b; b >>= 1) if ((r + b) 
 
 const SINE = new Int16Array(1024); // Bhaskara's, Q14
 for (let a = 0; a < 1024; a++) { const p = a & 511, q = p * (512 - p), v = tdiv(65536 * q, 327680 - q); SINE[a] = a < 512 ? v : -v; }
-const ANG = new Uint16Array(N), RAD = new Uint16Array(N); // each LED from the foot of the rays: the angle, 65536 to the turn, and how far, 1/16 LED
+const ANG = new Uint16Array(N), RAD = new Uint16Array(N); // each LED from the eye of the swirl: the angle, 65536 to the turn, and how far, 1/16 LED
 for (let y = 0; y < H; y++)
   for (let x = 0; x < W; x++) {
     const dx = 2 * x - 63, dy = 2 * (y - FLOOR) + 1, ax = Math.abs(dx), ay = Math.abs(dy), lo = Math.min(ax, ay), hi = Math.max(ax, ay);
@@ -107,7 +113,7 @@ function dress(s, b, last) {
   // the whole picture goes through all twelve before any comes back, and comes back on another floor
   if (s.next === WAYS) { shuffle(s, s.bag); s.next = 0; if (s.bag[0] === last.ways[0]) { s.bag[0] = s.bag[7]; s.bag[7] = last.ways[0]; } }
   const w = s.bag[s.next++], c = s.worn[w], p = b.ways;
-  s.worn[w] = c === 11 ? 0 : c + 1;
+  s.worn[w] = c === 8 ? 0 : c + 1;
   b.floor = c % 3;
   b.bold = BOLD[c];
   b.ball = (c >> 1) & 1;
@@ -127,7 +133,7 @@ function dealer(s) {
     if (s.ax === 0) { s.kx = (s.kx + s.dir + s.px) % s.px; s.gx -= s.dir; } else { s.ky = (s.ky + s.dir + s.py) % s.py; s.gy -= s.dir; }
     s.ax = -1;
     if (!s.byCount) { s.gx = short(s.tx - s.kx, s.px); s.gy = short(s.ty - s.ky, s.py); }
-    if (s.gx || s.gy) s.rest = s.first ? 8 : s.kx > 2 || s.ky > 3 ? 4 : 18;
+    if (s.gx || s.gy) s.rest = s.first ? 8 : s.kx > 2 || s.ky > 3 ? 1 : 18;
     else { s.first = false; s.byCount = true; s.rest = s.whole ? 130 + rnd(s, 90) : 240 + rnd(s, 150); }
     return;
   }
@@ -150,7 +156,7 @@ function dealer(s) {
   s.ax = Math.abs(s.gy) * s.px >= Math.abs(s.gx) * s.py ? 1 : 0;
   s.dir = (s.ax ? s.gy : s.gx) < 0 ? -1 : 1;
   s.prog = 0;
-  s.dur = s.first ? 42 : s.kx > 2 || s.ky > 3 ? 40 : 58;
+  s.dur = s.first ? 42 : s.kx > 2 || s.ky > 3 ? 28 : 58;
 }
 
 function ball(s) {
@@ -169,21 +175,21 @@ function ball(s) {
     s.sq = 0; s.fly = 0;
     s.x0 = s.x1;
     s.x1 = (20 + rnd(s, 25)) * 256;
-    s.big = s.many > 3 && rnd(s, 7) === 0; // thrown off the top; it comes down in another skin
+    s.big = s.many > 3 && rnd(s, 7) === 0; // thrown half off the top
     s.many++;
-    const h = s.big ? 112 : 46 + rnd(s, 28);
+    const h = s.big ? 98 : 46 + rnd(s, 28);
     s.apex = h * 256;
     s.flyN = s.big ? 96 : 52 + tdiv((h - 46) * 17, 28);
     s.sv = 500 + rnd(s, 900);
     s.rv = (s.x1 > s.x0 ? 1 : -1) * (200 + rnd(s, 400));
     return;
   }
-  if (s.big && s.fly === s.flyN >> 1) s.skin = (s.skin + 1 + rnd(s, 2)) % 3;
   if (++s.fly < s.flyN) return;
   s.hit = 12;
   if (s.since > 150 && (s.since > 420 || rnd(s, 2))) {
     const t = s.old; s.old = s.now; s.now = t;
     dress(s, t, s.old);
+    if (rnd(s, 2)) s.skin = (s.skin + 1 + rnd(s, 2)) % 3;
     s.burst = 0; s.bx = s.x1 >> 8; s.since = 0;
   }
 }
@@ -192,7 +198,7 @@ export function update(dt, input, params) {
   if (!params.st) params.st = newState();
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   const way = Math.floor(clip(kv[0], -1, 1) * 256), n = Math.floor(clip(kv[1], 0, 4) + 0.5), hand = Math.floor(clip(kv[3], 0, 1) * 8 + 0.5), lb = HAND[hand * 2], lc = HAND[hand * 2 + 1];
-  s.climb = Math.floor(clip(kv[2], -1, 1) * 640);
+  s.climb = Math.floor(clip(kv[2], -1, 1) * 512);
   // of so many deals, how many go side by side and how many one over the other
   const d = way * n; // 512 for one deal
   let tx = n & 1 ? ((n - 1) >> 1) + ((d - 44 * n + 512) >> 9) : (n >> 1) + (d < 0 ? -((-d + 256) >> 9) : (d + 256) >> 9);
@@ -204,7 +210,7 @@ export function update(dt, input, params) {
     s.init = true;
     s.rs = Math.floor(Math.random() * 4294967296) >>> 0;
     s.old.kind = 5; s.old.ways[0] = 255;
-    for (let i = 0; i < WAYS; i++) s.worn[i] = rnd(s, 12);
+    for (let i = 0; i < WAYS; i++) s.worn[i] = rnd(s, 9);
     dress(s, s.now, s.old);
     s.now.kind = 0;
     s.px = px; s.py = py; s.lb = lb; s.lc = lc; s.n = -1;
@@ -226,7 +232,7 @@ function backdrop(b, i, x, y) {
   const big = b.big;
   let p, r = 0;
   switch (b.kind) {
-    case 0: p = ANG[i] * (big ? 8 : 14) + b.at * 4; r = big ? RAD[i] * 2 : RAD[i]; break; // rays
+    case 0: p = ANG[i] * (big ? 4 : 8) + RAD[i] * (big ? 70 : 120) - b.at * 6; r = big ? RAD[i] * 2 : RAD[i]; break; // a swirl
     case 1: p = RAD[i] * (big ? 112 : 208) - b.at * 6; break; // rings
     case 2: p = y * (big ? 1800 : 3300) + ((SINE[(x * (big ? 16 : 24) + (b.at >> 6)) & 1023] * 5) >> 1) + b.at * 4; break; // waves
     case 3: p = (x + y) * (big ? 1100 : 2300) + b.at * 5; break; // slanting stripes
@@ -283,7 +289,7 @@ function poster(s) {
         const e = (uu * ca + wa * sa) >> 14, g = (uu * cb + wa * sb) >> 14, k = (uu * cc + wa * sd) >> 14;
         odd = (e > 0 ? 1 : 0) ^ (g > 0 ? 1 : 0) ^ (k > 0 ? 1 : 0);
         near = Math.min(Math.abs(e), Math.abs(g), Math.abs(k));
-        if (s.skin === 2) { if (va > 0) odd ^= 1; near = Math.min(near, av); }
+        if (s.skin === 2) { if (av < 86) odd ^= 1; near = Math.min(near, Math.abs(av - 86)); } // checks
       }
       let a = odd ? 2 : 3, b = odd ? 3 : 2, w = near < 14 ? 7 - (near >> 1) : 0;
       if (s.skin !== 1 && av > 238) { a = 4; b = 4; w = 0; } // the cap at the pole
@@ -320,7 +326,7 @@ const mix = (a, b, w) => { // w/16 of b
 };
 
 // how far the inks of so many pictures sink into one colour, 0 to 16: when they are too small to be pictures
-const sunk = (s, x, y) => (s.lb > 1 ? 0 : clip((x + y - 6) * 4, 0, 13));
+const sunk = (s, x, y) => (s.lb > 1 ? 0 : clip((x + y - 5) * 4, 0, 13));
 const under = (f) => (f * (16 - f) * 5) >> 6; // while two piles pass, the second lies in the shade of the first
 const ink = (b, w, i) => (i === 4 && b.floor ? FLOORS[(b.floor - 1) * WAYS + w] : i === 1 && b.bold ? STRIPES[(b.bold - 1) * WAYS + w] : i === 2 && b.ball ? BALLS[w] : INK[w * INKS + i]);
 
@@ -363,7 +369,7 @@ export function draw(display, params) {
           py4[o + i] = fy === 0 ? l : mix(l, ink(b, c, i), fy);
         }
         if (v > 3) { const d = under(fy); for (let i = 0; i < 7; i++) py4[o + i] = mix(py4[o + i], 0, d); }
-        if (calm) { const l = mix(py4[o], py4[o + 1], 8); for (let i = 0; i < 7; i++) py4[o + i] = mix(py4[o + i], l, calm); }
+        if (calm) { const l = py4[o]; for (let i = 1; i < 7; i++) py4[o + i] = mix(py4[o + i], l, calm); }
       }
   }
   // a handful of four lines or more has its first one dark, like the joint between two tiles
@@ -390,7 +396,7 @@ export function draw(display, params) {
     }
     for (let x = 0; x < W; x++) {
       const c = xt[x], r = s.ax === 1 ? yt[y * W + c] : yt[y], p = pic[r * W + c], o = (p >> 11) * 64 * INKS + xz[x] + yz[r];
-      const w = (p >> 6) & 31, a = pal[o + (p & 7)], e = ((c & mx) === nx ? 6 : 0) + ((r & my) === nq ? 6 : 0);
+      const w = (p >> 6) & 31, a = pal[o + (p & 7)], e = ((c & mx) === nx ? lb + 3 : 0) + ((r & my) === nq ? lc + 3 : 0);
       let col = w ? mix(a, pal[o + ((p >> 3) & 7)], w) : a;
       if (e) col = mix(col, 0, e);
       display.setPixel(x, y, col >> 16, (col >> 8) & 255, col & 255);
