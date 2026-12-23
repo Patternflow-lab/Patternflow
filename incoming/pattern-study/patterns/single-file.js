@@ -12,13 +12,14 @@
 // @knobs Dance=-1..1, Line=0..4, Late=-1..1, Stand=-1..1
 //
 // Knob 1: Dance. What the first one does and the rest copy: held poses with square elbows at -1, long soft arms at 0, arms that go right round like a mill at 1.
-// Knob 2: Line. How many stand in the line: one alone at 0, and four more behind her with every step.
+// Knob 2: Line. How many stand in the line: one alone at 0, five more behind her with every two steps, and eleven at 4.
 // Knob 3: Late. How long each waits before she copies the one ahead: next to nothing at -1, so all the arms are one thick wing, and at 1 so long that the last is still on the dance before.
 // Knob 4: Stand. Where the others are: one step up behind each other at -1, so the line is a tower, right behind her at 0, and out to the left and right by turns at 1.
 
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
-const MOST = 17; // dancers
+const MOST = 11; // dancers
+const GOWN = 8 * 32; // shades of a skirt, in 8 steps from cloth to hem
 const HL = 512, CH = 10; // ticks the line remembers, and numbers to a tick
 const UP = 0, FORE = 1, HAND = 2, SWAY = 6, SKIRT = 7, SPIN = 8, PEEK = 9; // what they are; 3, 4 and 5 are the other arm
 const LEAN = 180; // how long they lean out to see, ticks
@@ -39,15 +40,27 @@ for (let a = 0; a < 1024; a++) {
 const sin = (a) => SIN[(a >> 6) & 1023], cos = (a) => SIN[((a >> 6) + 256) & 1023]; // 65536 to the turn
 const FAR = new Int32Array(1024); // how far off the middle, 256 at the rim, by the square of it
 for (let i = 0; i < 1024; i++) FAR[i] = isqrt(i * 256);
-const ROUND = new Int32Array(1024); // and how much of a round thing faces us there
-for (let i = 0; i < 1024; i++) ROUND[i] = i < 256 ? isqrt((256 - i) * 256) : 0;
-const ARC = new Int32Array(129); // the angle across a round thing, 1024 to the turn, by where it is seen from -64 to 64
+const FACE = new Int32Array(1024); // and how light a round thing is there
+for (let i = 0; i < 1024; i++) FACE[i] = i < 256 ? 9 + tdiv(isqrt(65536 - i * i) * 30, 256) : 9;
+// across a dress, 64 for its left edge and 192 for its right: which way its pleats face, how light it is and how far its hem hangs
+const PLEAT = new Int32Array(257), BODY = new Int32Array(257), HANG = new Int32Array(257);
 for (let i = 0, a = 0; i <= 128; i++) {
-  while (a < 512 && SIN[(a + 256) & 1023] > (64 - i) * 256) a++;
-  ARC[i] = a;
+  while (a < 512 && SIN[(a + 256) & 1023] > (64 - i) * 256) a++; // the angle there, 1024 to the turn
+  PLEAT[64 + i] = (a * 8) & 1023;
+  BODY[64 + i] = 16 + ((SIN[a & 1023] * 34) >> 14) - (i >> 3);
+  HANG[64 + i] = (isqrt(65536 - Math.min((i - 64) * (i - 64), 4095) * 16) >> 1) * 5;
+}
+for (const T of [PLEAT, BODY, HANG]) T.fill(T[64], 0, 64), T.fill(T[192], 193); // its rim, half an LED more
+const WAIST = 15 * 256, WIDES = 1536;
+const WIDE = new Int32Array(WIDES); // how wide a dress is, by eighths of an LED down from the shoulders and four LEDs above them
+for (let i = 0; i < WIDES; i++) {
+  const v = i * 32 - 1024, d = (v - WAIST) >> 4;
+  WIDE[i] = v < 0 ? 1380 + ((v * 3) >> 1) - ((v * v) >> 11) : v < WAIST ? 1380 - tdiv(v * 560, WAIST) : 820 + ((d * 64) >> 4) + tdiv(d * d, 1000);
 }
 const PER = new Int32Array(512), PER2 = new Int32Array(512); // one over how thick a limb is, Q16, and over the square of it, Q28, by fours
 for (let i = 0; i < 512; i++) (PER[i] = tdiv(65536, i * 4 + 2)), (PER2[i] = i < 16 ? 65535 : tdiv(268435456, (i * 4 + 2) * (i * 4 + 2)));
+const RAD = new Uint8Array(N); // how far an LED is from the middle of the light behind them
+for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) RAD[y * W + x] = Math.min(isqrt((x * 2 - 63) * (x * 2 - 63) + (y * 2 - 100) * (y * 2 - 100)), 255); // half LEDs
 const deg = (d) => tdiv(d * 65536, 360);
 // poses: upper arm, forearm and hand, degrees up from level. Soft, and the same thing said square
 const SOFT = [[-58, -34, 8], [54, 96, 128], [2, 66, 104], [26, 4, 44], [62, 58, 44], [-36, 24, 70], [22, -42, -80], [82, 84, 88], [-74, -60, -20], [40, 78, 20]];
@@ -168,7 +181,7 @@ function cue(s) {
       s.dye = 0;
       s.z0 = s.zoom; // and we see them from nearer or from further off
       s.x0 = s.shift;
-      s.z1 = 196 + ((s.z0 - 196 + 34 + rnd(s, 46)) % 110);
+      s.z1 = 184 + ((s.z0 - 184 + 34 + rnd(s, 46)) % 104);
       s.x1 = (rnd(s, 11) - 5) * 256;
     }
   } else s.late = ease(Math.min(tdiv((s.q - 50 - s.alone) * 256, 90), 256));
@@ -191,7 +204,7 @@ function tick(s) {
   s.t = (s.t + 1) >>> 0;
 }
 function newState() {
-  return { rs: 1, t: 0, acc: 0, init: false, k1: 0, n: 9, k3: 0, k4: 0, kt: 0, kl: 0, pose: 0, pair: 0, same: 3, last: 0, now: new Int32Array(6), from: new Int32Array(6), to: new Int32Array(6), arm: new Int32Array(6), mill: 0, sk: 0, sp: 0, peek: 0, q: 160, alone: 60, end: 700, look: 0, late: 256, p0: 0, p1: 0, worn: 0, round: 0, z0: 256, z1: 256, zoom: 256, x0: 0, x1: 0, shift: 0, dye: 256, hist: new Int16Array(HL * CH), px: new Uint32Array(N), lutd: new Uint32Array(MOST * 64), luts: new Uint32Array(MOST * 64), lutg: new Uint32Array(MOST * 64), P: new Int32Array(CH), lutn: new Uint32Array(128), skirt: new Uint32Array(MOST * 64) };
+  return { rs: 1, t: 0, acc: 0, init: false, k1: 0, n: 6, k3: 0, k4: 0, kt: 0, kl: 0, pose: 0, pair: 0, same: 3, last: 0, now: new Int32Array(6), from: new Int32Array(6), to: new Int32Array(6), arm: new Int32Array(6), mill: 0, sk: 0, sp: 0, peek: 0, q: 160, alone: 60, end: 700, look: 0, late: 256, p0: 0, p1: 0, worn: 0, round: 0, z0: 240, z1: 240, zoom: 240, x0: 0, x1: 0, shift: 0, dye: 256, back: null, hist: new Int16Array(HL * CH), P: new Int32Array(CH), px: new Uint32Array(N), free: new Uint8Array(N), glow: new Uint32Array(256), cloth: new Uint32Array(MOST * 64), gown: new Uint32Array(MOST * GOWN), skin: new Uint32Array(MOST * 64), gold: new Uint32Array(MOST * 64), dark: new Uint32Array(64).fill(0x380c24), lips: new Uint32Array(64).fill(0xdc1e32) };
 }
 export function setup() {}
 export function update(dt, input, params) {
@@ -199,7 +212,7 @@ export function update(dt, input, params) {
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   const kn = (v) => clip(Math.floor(v * 256), -256, 256);
   s.k1 = kn(kv[0]);
-  s.n = clip(Math.floor(kv[1] * 4 + 1.5), 1, MOST);
+  s.n = clip(Math.floor(kv[1] * 2.5 + 1.5), 1, MOST);
   s.k3 = kn(kv[2]);
   s.k4 = kn(kv[3]);
   if (!s.init) {
@@ -224,94 +237,109 @@ function mix(a, b, k) {
   return ((((a & 0xff00ff) * z + (b & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((a & 0xff00) * z + (b & 0xff00) * k) >>> 8) & 0xff00);
 }
 // 64 steps of one colour from its shade to its shine
-function shades(L, o, r, g, b, br, bg, bb) {
+function shades(L, o, c, back) {
   for (let i = 0; i < 64; i++) {
     const k = Math.min(i * 6, 256), hi = Math.max(i - 46, 0) * 9, sh = Math.max(20 - i, 0) * 5; // the darkest of it takes the colour of the light behind
-    const f = (c, d) => clip(((c * k) >> 8) + (((255 - c) * hi) >> 8) + ((d * sh) >> 8), 0, 255);
-    L[o + i] = rgb(f(r, br), f(g, bg), f(b, bb));
+    const f = (j) => clip(((c[j] * k) >> 8) + (((255 - c[j]) * hi) >> 8) + ((back[j] * sh) >> 8), 0, 255);
+    L[o + i] = rgb(f(0), f(1), f(2));
   }
 }
+const half = new Uint32Array(64);
+// everybody's colours
 function dye(s) {
-  s.lutn.fill(rgb(56, 12, 36), 0, 64);
-  s.lutn.fill(rgb(220, 30, 50), 64);
-  const ramp = (p, x, c) => { // x: 0 for the first of the line, 1024 for the last
-    const R = RAMPS[p], j = Math.min(x >> 8, 3), f = x - j * 256;
-    return (R[j * 3 + c] * (256 - f) + R[j * 3 + 3 + c] * f) >> 8;
+  const a = 256 - s.dye, b = s.dye, B0 = BACK[BEHIND[s.p0]], B1 = BACK[BEHIND[s.p1]], R0 = RAMPS[tdiv(s.p0, 3)], R1 = RAMPS[tdiv(s.p1, 3)], RGB = [0, 1, 2];
+  const back = (s.back = B0.map((v, c) => (v * a + B1[c] * b) >> 8));
+  const ramp = (x, c) => { // x: 0 for the first of the line, 1024 for the last
+    const j = Math.min(x >> 8, 3), f = x - j * 256, of = (R) => (R[j * 3 + c] * (256 - f) + R[j * 3 + 3 + c] * f) >> 8;
+    return (of(R0) * a + of(R1) * b) >> 8;
   };
-  const B = [0, 1, 2, 3, 4, 5].map((c) => (BACK[BEHIND[s.p0]][c] * (256 - s.dye) + BACK[BEHIND[s.p1]][c] * s.dye) >> 8);
-  s.back = B;
   for (let i = 0; i < s.n; i++) {
-    const x = s.n > 1 ? tdiv(i * 1024, s.n - 1) : 0, c = [0, 1, 2].map((k) => (ramp(tdiv(s.p0, 3), x, k) * (256 - s.dye) + ramp(tdiv(s.p1, 3), x, k) * s.dye) >> 8), far = x >> 4;
-    shades(s.lutd, i * 64, c[0], c[1], c[2], B[0], B[1], B[2]);
-    const h = [0, 1, 2].map((k) => (ramp(tdiv(s.p0, 3), Math.min(x + 300, 1024), k) * (256 - s.dye) + ramp(tdiv(s.p1, 3), Math.min(x + 300, 1024), k) * s.dye) >> 8); // her hem is dyed with the colour of those behind
-    shades(s.skirt, i * 64, (h[0] * 200) >> 8, (h[1] * 200) >> 8, (h[2] * 200) >> 8, B[0], B[1], B[2]);
-    const tint = (k, m) => (k[0] * (256 - m) + c[0] * m) >> 8;
-    shades(s.luts, i * 64, tint(SKIN, 30 + far * 2), (SKIN[1] * (226 - far * 2) + c[1] * (30 + far * 2)) >> 8, (SKIN[2] * (226 - far * 2) + c[2] * (30 + far * 2)) >> 8, B[0], B[1], B[2]);
-    shades(s.lutg, i * 64, (GOLD[0] * (256 - far) + c[0] * far) >> 8, (GOLD[1] * (256 - far) + c[1] * far) >> 8, (GOLD[2] * (256 - far) + c[2] * far) >> 8, B[0], B[1], B[2]);
+    const x = s.n > 1 ? tdiv(i * 1024, s.n - 1) : 0, far = x >> 4, own = 30 + far * 2, c = RGB.map((k) => ramp(x, k)), E = i * GOWN;
+    const tint = (T, m) => RGB.map((k) => (T[k] * (256 - m) + c[k] * m) >> 8);
+    shades(s.cloth, i * 64, c, back);
+    shades(s.skin, i * 64, tint(SKIN, own), back);
+    shades(s.gold, i * 64, tint(GOLD, far), back);
+    shades(half, 0, RGB.map((k) => (ramp(Math.min(x + 300, 1024), k) * 200) >> 8), back); // her hem is dyed with the colour of those behind
+    for (let j = 0; j < 8; j++) for (let k = 0; k < 32; k++) s.gown[E + j * 32 + k] = j < 7 ? mix(s.cloth[i * 64 + k * 2], half[k * 2], tdiv(j * 256, 7)) : half[k * 2];
   }
+}
+// One LED of something, a of 256 of it covered. Everything is drawn from the
+// nearest back, over the light that is there already. free is how much of an
+// LED nearer things leave, 128 for all of it.
+const part = (v, k) => ((((v & 0xff00ff) * k) >>> 7) & 0xff00ff) + ((((v & 0xff00) * k) >>> 7) & 0xff00);
+function put(s, p, v, a) {
+  const k = (s.free[p] * Math.min(a, 256)) >> 8;
+  s.free[p] -= k;
+  s.px[p] += part(v, k) - part(s.glow[RAD[p]], k);
 }
 // a round limb from x, y along c, n for len, r0 thick at one end and r1 at the other, all 256ths of an LED. Lit from the upper left
 function limb(s, x, y, c, n, len, r0, r1, L, o, band, grown) {
-  const R = Math.max(r0, r1) + 200, ex = x + ((c * len) >> 14), ey = y + ((n * len) >> 14);
+  const R0 = r0 + 128, R1 = r1 + 128, R = Math.max(R0, R1), ex = x + ((c * len) >> 14), ey = y + ((n * len) >> 14);
   const xa = clip((Math.min(x, ex) - R + 255) >> 8, 0, W), xb = clip(((Math.max(x, ex) + R) >> 8) + 1, 0, W), ya = clip((Math.min(y, ey) - R + 255) >> 8, 0, H), yb = clip(((Math.max(y, ey) + R) >> 8) + 1, 0, H);
-  const taper = len ? tdiv((r1 - r0) * 256, len) : 0, F = s.px;
-  for (let py = ya; py < yb; py++)
-    for (let px = xa, p = py * W + xa; px < xb; px++, p++) {
-      const dx = px * 256 - x, dy = py * 256 - y, at = (dx * c + dy * n) >> 14, t = clip(at, 0, len);
-      if (grown && at < 0) continue; // it goes on from the limb before it
-      const ox = dx - ((t * c) >> 14), oy = dy - ((t * n) >> 14), r = r0 + ((t * taper) >> 8);
-      if (iabs(ox) > r + 200 || iabs(oy) > r + 200) continue;
-      const q = (((ox * ox + oy * oy) >> 2) * PER2[r >> 2]) >>> 18;
-      if (q > 1023) continue;
-      const a = ((r * (256 - FAR[q])) >> 8) + 128;
-      if (a <= 0) continue;
-      const l = clip(9 + (ROUND[q] * 30 >> 8) - (((ox * 9 + oy * 15) * PER[r >> 2]) >> 16), 0, 63);
-      const v = band && t >= band && t < band + 420 ? s.lutg[(o & ~63) + Math.min(l + 8, 63)] : L[o + l];
-      F[p] = a >= 256 ? v : mix(F[p], v, a);
+  if (xa >= xb || ya >= yb) return;
+  const taper = tdiv((r1 - r0) * 256, len), lit = (n * 9 - c * 15) >> 6;
+  // where its two sides cross a row, and its two ends
+  const steep = iabs(n) > 6000, flat = iabs(c) > 6000, kc = (taper * c) >> 8, kn = (taper * n) >> 8;
+  const m0 = steep ? tdiv((c + kn) * 4096, n - kc) : 0, b0 = steep ? x + tdiv(R0 * 16384, n - kc) : 0, m1 = steep ? tdiv((c - kn) * 4096, n + kc) : 0, b1 = steep ? x - tdiv(R0 * 16384, n + kc) : 0;
+  const m2 = flat ? tdiv(-n * 4096, c) : 0, b2 = flat ? x + (grown ? 0 : tdiv(-R0 * 16384, c)) : 0, b3 = flat ? x + tdiv((len + R1) * 16384, c) : 0;
+  for (let py = ya; py < yb; py++) {
+    const dy = py * 256 - y;
+    let a0 = xa, a1 = xb;
+    if (steep) {
+      const e0 = b0 + ((dy * m0) >> 12), e1 = b1 + ((dy * m1) >> 12);
+      a0 = Math.max(a0, (Math.min(e0, e1) + 239) >> 8);
+      a1 = Math.min(a1, (Math.max(e0, e1) + 272) >> 8);
     }
-}
-const WAIST = 15 * 256;
-// everything of one dancer but her arms, from the neck down off the foot of the panel
-function dress(s, i, x, y, sc, P) {
-  const F = s.px, o = i * 64;
-  for (let py = clip((y - 900) >> 8, 0, H); py < H; py++) {
-    const v = tdiv((py * 256 - y) * 256, sc); // how far down her, 256ths of an LED
-    let hw, off = 0, deep = 0, hem = 0;
-    if (v < 0) hw = 1380 + ((v * 3) >> 1) - ((v * v) >> 11);
-    else if (v < WAIST) hw = 1380 - tdiv(v * 560, WAIST);
-    else {
-      const d = (v - WAIST) >> 4; // 16 to the LED
-      hw = 820 + ((d * 64) >> 4) + tdiv(d * d, 1000);
-      off = (P[SKIRT] * d) >> 10;
-      deep = Math.min(d >> 1, 256);
-      hem = clip((d - 120) >> 1, 0, 256);
+    if (flat) {
+      const m = (dy * m2) >> 12;
+      a0 = Math.max(a0, (Math.min(b2, b3) + m + 239) >> 8);
+      a1 = Math.min(a1, (Math.max(b2, b3) + m + 272) >> 8);
     }
-    hw = (hw * sc) >> 8;
-    if (hw < 200) continue;
-    const per = tdiv(4194304, hw), cx = x + off, xa = clip((cx - hw - 128 + 255) >> 8, 0, W), xb = clip(((cx + hw + 128) >> 8) + 1, 0, W);
-    for (let px = xa, p = py * W + xa; px < xb; px++, p++) {
-      const u = px * 256 - cx, a = Math.min(hw + 128 - iabs(u), 256);
-      if (a <= 0) continue;
-      const e = clip(((u * per) >> 16) + 64, 0, 128), g = ARC[e];
-      let l = 8 + ((sin(g << 6) * 34) >> 14) - ((e - 64) >> 3);
-      if (deep) l += (sin((g << 6) * 8 + P[SPIN] * 8) * deep * 13) >> 22;
-      let T = s.lutd;
-      if (v >= WAIST - 380 && v < WAIST + 500) (T = s.lutg), (l += 6);
-      l = clip(l, 0, 63);
-      let c = T[o + l];
-      if (hem > 0 && T === s.lutd) {
-        const b = v + ((ROUND[(((e - 64) * (e - 64)) >> 4) & 255] * 5) >> 1); // hems hang round
-        c = (b > 13900 && b < 14500) || (b > 15100 && b < 15500) ? s.lutg[o + l] : mix(c, s.skirt[o + l], hem);
+    for (let px = a0, p = py * W + a0; px < a1; px++, p++) {
+      if (!s.free[p]) continue;
+      const dx = px * 256 - x, t = (dx * c + dy * n) >> 14;
+      let a, l;
+      if (t >= 0 && t <= len) {
+        const w = (dx * n - dy * c) >> 14, r = r0 + ((t * taper) >> 8), e = (w * PER[r >> 2]) >> 8;
+        a = r + 128 - iabs(w);
+        if (a <= 0) continue;
+        l = FACE[iabs(e)] - ((e * lit) >> 16);
+      } else { // a round end
+        if (t < 0 && grown) continue; // it goes on from the limb before it
+        const r = t < 0 ? r0 : r1, ox = px * 256 - (t < 0 ? x : ex), oy = py * 256 - (t < 0 ? y : ey), f = FAR[Math.min((((ox * ox + oy * oy) >> 4) * PER2[r >> 2]) >>> 16, 1023)];
+        a = ((r * (256 - f)) >> 8) + 128;
+        if (a <= 0) continue;
+        l = Math.min(FACE[f] - (((ox * 9 + oy * 15) * PER[r >> 2]) >> 16), 63);
       }
-      F[p] = a >= 256 ? c : mix(F[p], c, a);
+      l = Math.max(l, 0);
+      put(s, p, band && t >= band && t < band + 420 ? s.gold[o + l + 8] : L[o + l], a);
     }
   }
 }
+// everything of one dancer but her arms and her head, from the neck down off the foot of the panel
+function dress(s, i, x, y, sc) {
+  const o = i * 64, spin = s.P[SPIN] >> 3, inv = tdiv(65536, sc);
+  for (let py = clip((y - 900) >> 8, 0, H); py < H; py++) {
+    const v = ((py * 256 - y) * inv) >> 8, hw = (WIDE[clip((v + 1024) >> 5, 0, WIDES - 1)] * sc) >> 8; // how far down her, 256ths of an LED, and how wide she is there
+    if (hw < 200) continue;
+    const d = v < WAIST ? 0 : (v - WAIST) >> 4, cx = x + ((s.P[SKIRT] * d) >> 10), xa = clip((cx - hw + 128) >> 8, 0, W), xb = clip((cx + hw + 383) >> 8, 0, W);
+    const per = tdiv(4194304, hw), deep = Math.min(d, 256) * 13, belt = v >= WAIST - 380 && v < WAIST + 500, T = i * GOWN + clip((d - 100) >> 6, 0, 7) * 32;
+    for (let px = xa, p = py * W + xa; px < xb; px++, p++) {
+      if (!s.free[p]) continue;
+      const u = px * 256 - cx, j = (u * per + (128 << 16)) >> 16;
+      let l = BODY[j];
+      if (deep) l = Math.max(l + ((SIN[(PLEAT[j] + spin) & 1023] * deep) >> 22), 0);
+      const b = v + HANG[j]; // hems hang round
+      put(s, p, belt ? s.gold[o + l + 6] : (b > 13900 && b < 14500) || (b > 15100 && b < 15500) ? s.gold[o + l] : s.gown[T + (l >> 1)], hw + 128 - iabs(u));
+    }
+  }
+}
+// her hands first and her dress last, because the nearest thing is drawn first
 function dancer(s, i) {
   const P = s.P, A = s.hist, k3 = s.k3;
   // where the first one was when this one is
-  const wait = k3 < 0 ? 2900 + ((k3 * 2300) >> 8) : 2900 + ((k3 * 2800) >> 8), back = Math.min((((wait * s.late) >> 8) * i), (HL - 3) * 256);
-  const h0 = (s.t - 1 - (back >> 8)) & (HL - 1), h1 = (h0 - 1) & (HL - 1), f = back & 255;
+  const wait = 4400 + ((k3 * (k3 < 0 ? 3500 : 4300)) >> 8), ago = Math.min(((wait * s.late) >> 8) * i, (HL - 3) * 256);
+  const h0 = (s.t - 1 - (ago >> 8)) & (HL - 1), h1 = (h0 - 1) & (HL - 1), f = ago & 255;
   for (let j = 0; j < CH; j++) {
     const a = A[h0 * CH + j];
     P[j] = a + ((i16(A[h1 * CH + j] - a) * f) >> 8);
@@ -320,48 +348,41 @@ function dancer(s, i) {
   let x = 32 * 256 - 128 + s.shift + (P[SWAY] >> 1), y = 57 * 256 + (s.zoom - 196) * 20;
   if (i) x += side * P[PEEK] * (9 + rank);
   if (st > 0) {
-    x += (side * rank * tdiv(st * 1900, 238) * s.zoom) >> 8;
+    x += (side * rank * tdiv(st * 2900, 238) * s.zoom) >> 8;
     y -= rank * tdiv(st * 700, 238);
   } else if (st < 0) y += tdiv(-st * (s.n > 1 ? 24 * 256 : 0), 238) - i * tdiv(-st * tdiv(60 * 256, Math.max(s.n - 1, 7)), 238);
-  const S = (v) => (v * sc) >> 8, o = i * 64;
-  dress(s, i, x, y, sc, P);
-  // neck, hair, face and crown
-  limb(s, x, y - S(900), 0, 16384, S(500), S(400), S(470), s.luts, o, 0, false);
-  limb(s, x, y - S(3250), 0, 16384, S(500), S(1380), S(1290), s.lutd, o, 0, false);
-  limb(s, x, y - S(2500), 0, 16384, S(900), S(1090), S(700), s.luts, o, 0, false);
-  limb(s, x, y - S(4500), 0, -16384, S(1700), S(620), S(110), s.lutg, o, 0, false);
+  const S = (v) => (v * sc) >> 8, o = i * 64, a1 = S(4200), a2 = S(4000);
+  for (let a = 1; a >= 0; a--) {
+    const sd = a ? -1 : 1, C = (j) => cos(P[a * 3 + j] & 65535) * sd, D = (j) => -sin(P[a * 3 + j] & 65535);
+    const x0 = x + sd * S(1150), y0 = y + S(260), x1 = x0 + ((C(UP) * a1) >> 14), y1 = y0 + ((D(UP) * a1) >> 14), x2 = x1 + ((C(FORE) * a2) >> 14), y2 = y1 + ((D(FORE) * a2) >> 14);
+    limb(s, x2, y2, C(HAND), D(HAND), S(1800), S(430), S(160), s.skin, o, 0, true);
+    limb(s, x1, y1, C(FORE), D(FORE), a2, S(560), S(400), s.cloth, o, S(3300), true);
+    limb(s, x0, y0, C(UP), D(UP), a1, S(720), S(560), s.cloth, o, 0, false);
+  }
+  // face, crown, hair and neck
   if (sc > 170) {
-    for (let a = -1; a < 2; a += 2) limb(s, x + a * S(580) - S(170), (y - S(2300)) & -256, 16384, 0, S(340), 130, 130, s.lutn, 0, 0, false); // on a row of LEDs, or two rows are half dark
-    limb(s, x - S(100), (y - S(1450)) & -256, 16384, 0, S(200), 130, 130, s.lutn, 64, 0, false);
+    limb(s, x - S(100), (y - S(1450)) & -256, 16384, 0, S(200), 130, 130, s.lips, 0, 0, false); // on a row of LEDs, or two rows are half dark
+    for (let a = -1; a < 2; a += 2) limb(s, x + a * S(580) - S(170), (y - S(2300)) & -256, 16384, 0, S(340), 130, 130, s.dark, 0, 0, false);
   }
-  for (let a = 0; a < 2; a++) {
-    const sd = a ? -1 : 1, j = a * 3;
-    let ax = x + sd * S(1150), ay = y + S(260);
-    const leg = (g, len, r0, r1, L, band, grown) => {
-      const c = cos(P[j + g] & 65535) * sd, n = -sin(P[j + g] & 65535);
-      limb(s, ax, ay, c, n, S(len), S(r0), S(r1), L, o, band, grown);
-      ax += (c * S(len)) >> 14;
-      ay += (n * S(len)) >> 14;
-    };
-    leg(UP, 4200, 720, 560, s.lutd, 0, false);
-    leg(FORE, 4000, 560, 400, s.lutd, S(3300), true);
-    leg(HAND, 1800, 430, 160, s.luts, 0, true);
-  }
+  limb(s, x, y - S(4500), 0, -16384, S(1700), S(620), S(110), s.gold, o, 0, false);
+  limb(s, x, y - S(2500), 0, 16384, S(900), S(1090), S(700), s.skin, o, 0, false);
+  limb(s, x, y - S(3250), 0, 16384, S(500), S(1380), S(1290), s.cloth, o, 0, false);
+  limb(s, x, y - S(900), 0, 16384, S(500), S(400), S(470), s.skin, o, 0, false);
+  dress(s, i, x, y, sc);
 }
-const RAD = new Uint8Array(N); // how far an LED is from the middle of the light behind them
-for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) RAD[y * W + x] = Math.min(isqrt((x * 2 - 63) * (x * 2 - 63) + (y * 2 - 100) * (y * 2 - 100)), 255); // half LEDs
 export function draw(display, params) {
-  const s = params.st, F = s.px, G = [];
+  const s = params.st, F = s.px, G = s.glow;
   dye(s);
   // the disc of light behind them is small round the one and opens as they do
-  const rim = ((27 * 256 + s.late * 15 + (sin(s.t * 83) >> 7)) * s.zoom) >> 8;
+  const rim = ((27 * 256 + s.late * 15 + (sin(s.t * 83) >> 7)) * s.zoom) >> 8, bowl = tdiv(tdiv(838860800, rim), rim >> 7);
   for (let i = 0; i < 256; i++) {
     const d = i * 128 - rim, a = clip(d + 128, 0, 256);
-    const v = 84 + Math.min(tdiv(tdiv(i * i * 128, rim) * 100, rim >> 7), 110) + clip(tdiv((d + 900) * 90, 900), 0, 90), u = clip(300 - (d >> 5), 90, 300); // brightest just inside the rim
-    const c = (j) => clip((s.back[j] * v * (256 - a) + s.back[j + 3] * u * a) >> 16, 0, 255);
+    const v = (84 + Math.min((i * i * bowl) >> 16, 110) + clip(tdiv(d + 900, 10), 0, 90)) * (256 - a), u = clip(300 - (d >> 5), 90, 300) * a; // brightest just inside the rim
+    const c = (j) => Math.min((s.back[j] * v + s.back[j + 3] * u) >> 16, 255);
     G[i] = rgb(c(0), c(1), c(2));
   }
   for (let p = 0; p < N; p++) F[p] = G[RAD[p]];
-  for (let i = s.n - 1; i >= 0; i--) dancer(s, i);
+  s.free.fill(128);
+  for (let i = 0; i < s.n; i++) dancer(s, i);
   for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p++) display.setPixel(x, y, F[p] >> 16, (F[p] >> 8) & 255, F[p] & 255);
 }

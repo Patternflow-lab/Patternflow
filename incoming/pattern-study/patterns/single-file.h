@@ -32,11 +32,11 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W = 64, H = 128, N = W * H;
 constexpr int32_t TICK = 16667;       // 60 ticks a second
-constexpr int32_t MOST = 17;          // dancers
+constexpr int32_t MOST = 11;          // dancers
 constexpr int32_t HL = 512, CH = 10;  // ticks the line remembers, and numbers to a tick
 constexpr int32_t UP = 0, FORE = 1, HAND = 2, SWAY = 6, SKIRT = 7, SPIN = 8, PEEK = 9;  // what they are; 3, 4 and 5 are the other arm
 constexpr int32_t LEAN = 180;         // how long they lean out to see, ticks
-constexpr int32_t WAIST = 15 * 256, POSES = 10, SETS = 12;
+constexpr int32_t WAIST = 15 * 256, POSES = 10, SETS = 12, WIDES = 1536, GOWN = 8 * 32;
 // poses: upper arm, forearm and hand, degrees up from level. Soft, and the same thing said square
 static const int16_t SOFT[POSES][3] = {{-58, -34, 8}, {54, 96, 128}, {2, 66, 104}, {26, 4, 44}, {62, 58, 44}, {-36, 24, 70}, {22, -42, -80}, {82, 84, 88}, {-74, -60, -20}, {40, 78, 20}};
 static const int16_t SQUARE[POSES][3] = {{-45, 45, 45}, {45, 135, 180}, {0, 90, 90}, {0, 0, 90}, {90, 90, 0}, {0, -90, -90}, {45, -45, 0}, {90, 90, 180}, {-90, 0, 0}, {0, 90, 0}};
@@ -75,16 +75,18 @@ static const uint8_t SKIN[3] = {255, 214, 176}, GOLD[3] = {255, 206, 70};
 
 float danceK = 0.0f, lineK = 2.0f, lateK = 0.0f, standK = 0.06f;  // where the Lab opens them
 
-static uint32_t *px = nullptr, *cloth = nullptr, *hems = nullptr, *skin = nullptr, *gold = nullptr;  // the picture, and 64 shades of each thing for each dancer
+static uint32_t *px = nullptr, *cloth = nullptr, *gown = nullptr, *skin = nullptr, *gold = nullptr;  // the picture, with how much of an LED nearer things leave free over its colour, 128 for all; and 64 shades of each thing for each dancer, her skirt in 8 steps from cloth to hem
 static int16_t* hist = nullptr;    // what the first one did
-static uint8_t *RAD = nullptr, *free0 = nullptr, *free1 = nullptr;  // how far an LED is from the middle of the light, and which part of a row nearer dresses hide
-static int16_t SINE[1024], FAR[1024], ROUND[1024], ARC[129];
+static uint8_t* RAD = nullptr;     // how far an LED is from the middle of the light
+static uint8_t hid0[128], hid1[128];               // the part of each row that nearer things fill
+static int16_t SINE[1024], FAR[1024], WIDE[WIDES], PLEAT[257], HANG[257];
+static uint8_t FACE[1024], BODY[257];
 static uint16_t PER[512], PER2[512];
 static uint32_t dark[64], lips[64], glow[256];
 static uint32_t rs = 1, t = 0, worn = 0;
 static int32_t acc = 0, k1 = 0, n = 9, k3 = 0, k4 = 0;
 static int32_t kt = 0, kl = 0, pose = 0, pair = 0, same = 3, last = 0, from[6], now[6], to[6], arm[6], mill = 0, sk = 0, sp = 0, peek = 0;
-static int32_t q = 160, alone = 60, end = 700, look = 0, late = 256, p0 = 0, p1 = 0, turn = 0, z0 = 256, z1 = 256, zoom = 256, x0 = 0, x1 = 0, shift = 0, wet = 256, back[6];
+static int32_t q = 160, alone = 60, end = 700, look = 0, late = 256, p0 = 0, p1 = 0, turn = 0, z0 = 240, z1 = 240, zoom = 240, x0 = 0, x1 = 0, shift = 0, wet = 256, back[6];
 static uint32_t dyed = 0xffffffffu;
 static bool init = false;
 
@@ -112,28 +114,37 @@ static inline int32_t deg(int32_t d) { return d * 65536 / 360; }
 
 void setup() {
   if (px) return;
-  uint8_t* m = (uint8_t*)PFMem::alloc(N * 5 + MOST * 64 * 16 + HL * CH * 2 + MOST * H * 2);
+  uint8_t* m = (uint8_t*)PFMem::alloc(N * 5 + MOST * (64 * 3 + GOWN) * 4 + HL * CH * 2);
   if (!m) return;
   cloth = (uint32_t*)m + N;
-  hems = cloth + MOST * 64;
-  skin = hems + MOST * 64;
+  gown = cloth + MOST * 64;
+  skin = gown + MOST * GOWN;
   gold = skin + MOST * 64;
   hist = (int16_t*)(gold + MOST * 64);
   RAD = (uint8_t*)(hist + HL * CH);
-  free0 = RAD + N;
-  free1 = free0 + MOST * H;
   // Bhaskara's sine, 1024 to the turn, Q14
   for (int32_t a = 0; a < 1024; a++) {
     const int32_t p = a & 511, r = p * (512 - p), s = (int32_t)((int64_t)65536 * r / (327680 - r));
     SINE[a] = (int16_t)(a < 512 ? s : -s);
   }
   for (int32_t i = 0; i < 1024; i++) {
-    FAR[i] = (int16_t)isqrt(i * 256);                           // how far off the middle, 256 at the rim, by the square of it
-    ROUND[i] = (int16_t)(i < 256 ? isqrt((256 - i) * 256) : 0);  // and how much of a round thing faces us there
+    FAR[i] = (int16_t)isqrt(i * 256);                                     // how far off the middle, 256 at the rim, by the square of it
+    FACE[i] = (uint8_t)(i < 256 ? 9 + isqrt(65536 - i * i) * 30 / 256 : 9);  // how light a round thing is there
   }
-  for (int32_t i = 0, a = 0; i <= 128; i++) {  // the angle across a round thing, 1024 to the turn, by where it is seen from -64 to 64
+  for (int32_t i = 0, a = 0; i <= 128; i++) {  // a: the angle across a round thing, 1024 to the turn, by where it is seen from -64 to 64
     while (a < 512 && SINE[(a + 256) & 1023] > (64 - i) * 256) a++;
-    ARC[i] = (int16_t)a;
+    PLEAT[64 + i] = (int16_t)((a * 8) & 1023);                                         // eight pleats across a skirt
+    BODY[64 + i] = (uint8_t)(16 + ((SINE[a & 1023] * 34) >> 14) - (i >> 3));            // how light a dress is there
+    HANG[64 + i] = (int16_t)((isqrt(65536 - imin((i - 64) * (i - 64), 4095) * 16) >> 1) * 5);  // and how far its hem hangs
+  }
+  for (int32_t i = 0; i < 64; i++) {  // its rim, half an LED more
+    PLEAT[i] = PLEAT[64], BODY[i] = BODY[64], HANG[i] = HANG[64];
+    PLEAT[193 + i] = PLEAT[192], BODY[193 + i] = BODY[192], HANG[193 + i] = HANG[192];
+  }
+  // how wide a dress is, by eighths of an LED down from the shoulders and four LEDs above them
+  for (int32_t i = 0; i < WIDES; i++) {
+    const int32_t v = i * 32 - 1024, d = (v - WAIST) >> 4;
+    WIDE[i] = (int16_t)(v < 0 ? 1380 + ((v * 3) >> 1) - ((v * v) >> 11) : v < WAIST ? 1380 - v * 560 / WAIST : 820 + ((d * 64) >> 4) + d * d / 1000);
   }
   // one over how thick a limb is, Q16, and over the square of it, Q28, by fours
   for (int32_t i = 0; i < 512; i++) {
@@ -220,7 +231,7 @@ static void cue() {
       wet = 0;
       z0 = zoom;  // and we see them from nearer or from further off
       x0 = shift;
-      z1 = 196 + ((z0 - 196 + 34 + rnd(46)) % 110);
+      z1 = 184 + ((z0 - 184 + 34 + rnd(46)) % 104);
       x1 = (rnd(11) - 5) * 256;
     }
   } else late = ease(imin((q - 50 - alone) * 256 / 90, 256));
@@ -245,7 +256,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 2, &lateK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &standK, -1.0f, 1.0f, 2.0f / 48.0f);
   k1 = knob256(danceK);
-  n = clip(PFMath::ifloor(lineK * 4.0f + 1.5f), 1, MOST);
+  n = clip(PFMath::ifloor(lineK * 2.5f + 1.5f), 1, MOST);
   k3 = knob256(lateK);
   k4 = knob256(standK);
   if (!init) {
@@ -299,46 +310,88 @@ static void dye() {
       h[k] = (((ramp(R0 + k, xh) * (256 - wet) + ramp(R1 + k, xh) * wet) >> 8) * 200) >> 8;  // her hem is dyed with the colour of those behind
     }
     shades(cloth + i * 64, c[0], c[1], c[2]);
-    shades(hems + i * 64, h[0], h[1], h[2]);
+    uint32_t* E = gown + i * GOWN;  // half the shades, in 8 steps down to the hem
+    shades(E, h[0], h[1], h[2]);
+    for (int32_t k = 0; k < 32; k++) E[7 * 32 + k] = E[k * 2];
+    for (int32_t j = 0; j < 7; j++)
+      for (int32_t k = 0; k < 32; k++) E[j * 32 + k] = mix(cloth[i * 64 + k * 2], E[7 * 32 + k], (uint32_t)(j * 256 / 7));
     shades(skin + i * 64, (SKIN[0] * (256 - own) + c[0] * own) >> 8, (SKIN[1] * (256 - own) + c[1] * own) >> 8, (SKIN[2] * (256 - own) + c[2] * own) >> 8);
     shades(gold + i * 64, (GOLD[0] * (256 - far) + c[0] * far) >> 8, (GOLD[1] * (256 - far) + c[1] * far) >> 8, (GOLD[2] * (256 - far) + c[2] * far) >> 8);
   }
 }
 
+// One LED of something, a of 256 of it covered. Everything is drawn from the
+// nearest back, over the light that is there already, so an LED that is full is
+// never looked at again.
+constexpr uint32_t FREE = 128u << 24, FULL = 1u << 24;  // all of it free, and under this none
+static inline uint32_t part(uint32_t v, uint32_t k) { return ((((v & 0xff00ffu) * k) >> 7) & 0xff00ffu) | ((((v & 0xff00u) * k) >> 7) & 0xff00u); }
+static inline void put(int32_t p, uint32_t q, uint32_t v, int32_t a) {
+  if (a >= 256 && q >= FREE) {
+    px[p] = v;
+    return;
+  }
+  const uint32_t k = ((q >> 24) * (uint32_t)imin(a, 256)) >> 8;
+  px[p] = q - (k << 24) - part(glow[RAD[p]], k) + part(v, k);
+}
+// a row from a0 to a1, less what nearer things fill of it
+static inline void trim(int32_t y, int32_t& a0, int32_t& a1) {
+  const int32_t h0 = hid0[y], h1 = hid1[y];
+  if (a0 >= h0) a0 = imax(a0, h1);
+  if (a1 <= h1) a1 = imin(a1, h0);
+}
 // a round limb from x, y along c, s for len, r0 thick at one end and r1 at the other, all 256ths of an LED. Lit from the upper left
 static void limb(int32_t x, int32_t y, int32_t c, int32_t s, int32_t len, int32_t r0, int32_t r1, const uint32_t* L, const uint32_t* bands, int32_t band, bool grown) {
-  const int32_t R = imax(r0, r1) + 200, ex = x + ((c * len) >> 14), ey = y + ((s * len) >> 14);
+  const int32_t R0 = r0 + 128, R1 = r1 + 128, R = imax(R0, R1), ex = x + ((c * len) >> 14), ey = y + ((s * len) >> 14);
   const int32_t xa = clip((imin(x, ex) - R + 255) >> 8, 0, W), xb = clip(((imax(x, ex) + R) >> 8) + 1, 0, W), ya = clip((imin(y, ey) - R + 255) >> 8, 0, H), yb = clip(((imax(y, ey) + R) >> 8) + 1, 0, H);
   if (xa >= xb || ya >= yb) return;
-  const int32_t taper = len ? (r1 - r0) * 256 / len : 0;
-  // a slanted one only has to be looked for near its middle line
-  const bool slant = iabs(s) > 3000;
-  const int32_t lean = slant ? c * 256 / s : 0, half = slant ? R * 64 / (iabs(s) >> 8) + 256 : 0;
+  const int32_t taper = (r1 - r0) * 256 / len, lit = (s * 9 - c * 15) >> 6;
+  // where its two sides cross a row, and its two ends
+  const bool steep = iabs(s) > 6000, flat = iabs(c) > 6000;
+  int32_t m0 = 0, b0 = 0, m1 = 0, b1 = 0, m2 = 0, b2 = 0, b3 = 0;
+  if (steep) {
+    const int32_t kc = (taper * c) >> 8, ks = (taper * s) >> 8;
+    m0 = (c + ks) * 4096 / (s - kc), b0 = x + R0 * 16384 / (s - kc);
+    m1 = (c - ks) * 4096 / (s + kc), b1 = x - R0 * 16384 / (s + kc);
+  }
+  if (flat) m2 = -s * 4096 / c, b2 = x + (grown ? 0 : -R0 * 16384 / c), b3 = x + (len + R1) * 16384 / c;
+  const uint32_t from = band ? (uint32_t)band : 0x40000000u;
   for (int32_t yy = ya; yy < yb; yy++) {
     const int32_t dy = yy * 256 - y;
     int32_t a0 = xa, a1 = xb;
-    if (slant) {
-      const int32_t mid = x + ((dy * lean) >> 8);
-      a0 = imax(a0, (mid - half) >> 8);
-      a1 = imin(a1, ((mid + half) >> 8) + 1);
+    if (steep) {
+      const int32_t e0 = b0 + ((dy * m0) >> 12), e1 = b1 + ((dy * m1) >> 12);
+      a0 = imax(a0, (imin(e0, e1) + 239) >> 8);
+      a1 = imin(a1, (imax(e0, e1) + 272) >> 8);
     }
-    int32_t dx = a0 * 256 - x, along = dx * c + dy * s;
-    uint32_t* F = px + yy * W + a0;
-    for (int32_t xx = a0; xx < a1; xx++, F++, dx += 256, along += c * 256) {
-      int32_t u = along >> 14;
-      if (u < 0) {
-        if (grown) continue;  // it goes on from the limb before it
-        u = 0;
-      } else if (u > len) u = len;
-      const int32_t ox = dx - ((u * c) >> 14), oy = dy - ((u * s) >> 14), r = r0 + ((u * taper) >> 8);
-      if (iabs(ox) > r + 200 || iabs(oy) > r + 200) continue;
-      const uint32_t d = ((uint32_t)((ox * ox + oy * oy) >> 2) * PER2[r >> 2]) >> 18;
-      if (d > 1023u) continue;
-      const int32_t a = ((r * (256 - FAR[d])) >> 8) + 128;
-      if (a <= 0) continue;
-      const int32_t l = clip(9 + (ROUND[d] * 30 >> 8) - (((ox * 9 + oy * 15) * PER[r >> 2]) >> 16), 0, 63);
-      const uint32_t v = band && u >= band && u < band + 420 ? bands[imin(l + 8, 63)] : L[l];
-      *F = a >= 256 ? v : mix(*F, v, (uint32_t)a);
+    if (flat) {
+      const int32_t m = (dy * m2) >> 12;
+      a0 = imax(a0, (imin(b2, b3) + m + 239) >> 8);
+      a1 = imin(a1, (imax(b2, b3) + m + 272) >> 8);
+    }
+    trim(yy, a0, a1);
+    const int32_t dx = a0 * 256 - x;
+    int32_t along = dx * c + dy * s, off = dx * s - dy * c;
+    for (int32_t p = yy * W + a0, pe = yy * W + a1; p < pe; p++, along += c * 256, off += s * 256) {
+      const uint32_t q = px[p];
+      if (q < FULL) continue;
+      const int32_t u = along >> 14;
+      int32_t a, l;
+      if ((uint32_t)u <= (uint32_t)len) {
+        const int32_t w = off >> 14, r = r0 + ((u * taper) >> 8);
+        a = r + 128 - iabs(w);
+        if (a <= 0) continue;
+        const int32_t e = (w * PER[r >> 2]) >> 8;
+        l = FACE[iabs(e)] - ((e * lit) >> 16);
+      } else {
+        if (u < 0 && grown) continue;  // it goes on from the limb before it
+        const int32_t r = u < 0 ? r0 : r1, ox = (p & (W - 1)) * 256 - (u < 0 ? x : ex), oy = yy * 256 - (u < 0 ? y : ey);
+        const int32_t f = FAR[imin((int32_t)(((uint32_t)((ox * ox + oy * oy) >> 4) * PER2[r >> 2]) >> 16), 1023)];
+        a = ((r * (256 - f)) >> 8) + 128;
+        if (a <= 0) continue;
+        l = imin(FACE[f] - (((ox * 9 + oy * 15) * PER[r >> 2]) >> 16), 63);
+      }
+      l = imax(l, 0);
+      put(p, q, (uint32_t)u - from < 420u ? bands[l + 8] : L[l], a);
     }
   }
 }
@@ -349,7 +402,7 @@ struct Dancer {
 static Dancer D;
 // where dancer i stands, and what the first one was doing when this one does it
 static void place(int32_t i) {
-  const int32_t wait = 2900 + ((k3 * (k3 < 0 ? 2300 : 2800)) >> 8), ago = imin(((wait * late) >> 8) * i, (HL - 3) * 256), f = ago & 255;
+  const int32_t wait = 4400 + ((k3 * (k3 < 0 ? 3500 : 4300)) >> 8), ago = imin(((wait * late) >> 8) * i, (HL - 3) * 256), f = ago & 255;
   const int32_t h0 = (int32_t)(t - 1u - (uint32_t)(ago >> 8)) & (HL - 1), h1 = (h0 - 1) & (HL - 1);
   const int16_t *A = hist + h0 * CH, *B = hist + h1 * CH;
   for (int32_t j = 0; j < CH; j++) D.P[j] = A[j] + (((int16_t)(B[j] - A[j]) * f) >> 8);
@@ -358,98 +411,89 @@ static void place(int32_t i) {
   int32_t x = 32 * 256 - 128 + shift + (D.P[SWAY] >> 1), y = 57 * 256 + (zoom - 196) * 20;
   if (i) x += side * D.P[PEEK] * (9 + rank);
   if (st > 0) {
-    x += (side * rank * (st * 1900 / 238) * zoom) >> 8;
+    x += (side * rank * (st * 2900 / 238) * zoom) >> 8;
     y -= rank * (st * 700 / 238);
   } else if (st < 0) y += -st * (n > 1 ? 24 * 256 : 0) / 238 - i * (-st * (60 * 256 / imax(n - 1, 7)) / 238);
   D.x = x;
   D.y = y;
 }
-// how wide her dress is a row down, and what is dyed there
-struct Row {
-  int32_t v, cx, hw, deep, hem;
-};
-static inline bool cut(int32_t y, Row& r) {
-  const int32_t v = (y * 256 - D.y) * 256 / D.sc;  // how far down her, 256ths of an LED
-  int32_t hw, off = 0;
-  r.v = v;
-  r.deep = r.hem = 0;
-  if (v < 0) hw = 1380 + ((v * 3) >> 1) - ((v * v) >> 11);
-  else if (v < WAIST) hw = 1380 - v * 560 / WAIST;
-  else {
-    const int32_t d = (v - WAIST) >> 4;  // 16 to the LED
-    hw = 820 + ((d * 64) >> 4) + d * d / 1000;
-    off = (D.P[SKIRT] * d) >> 10;
-    r.deep = imin(d >> 1, 256);
-    r.hem = clip((d - 120) >> 1, 0, 256);
-  }
-  r.hw = (hw * D.sc) >> 8;
-  r.cx = D.x + off;
-  return r.hw >= 200;
-}
-static inline int32_t neckline() { return clip((D.y - 900) >> 8, 0, H); }
-// everything of one dancer but her arms, from the neck down off the foot of the panel, where nearer ones do not hide it
+// everything of one dancer but her arms and her head, from the neck down off the foot of the panel
 static void dress(int32_t i) {
-  const uint32_t *C = cloth + i * 64, *G = gold + i * 64, *E = hems + i * 64;
-  const uint8_t *f0 = free0 + i * H, *f1 = free1 + i * H;
-  const int32_t spin = D.P[SPIN] * 8;
-  Row r;
-  for (int32_t y = neckline(); y < H; y++) {
-    if (!cut(y, r)) continue;
-    const int32_t v = r.v, hw = r.hw, per = 4194304 / hw, xa = clip((r.cx - hw + 127) >> 8, 0, W), xb = clip(((r.cx + hw + 128) >> 8) + 1, 0, W), h0 = f0[y], h1 = f1[y];
-    const bool belt = v >= WAIST - 380 && v < WAIST + 500;
-    uint32_t* F = px + y * W;
-    for (int32_t x = xa; x < xb; x++) {
-      if (x >= h0 && x < h1) {
-        x = h1 - 1;
-        continue;
+  const uint32_t *G = gold + i * 64, *E = gown + i * GOWN;
+  const int32_t spin = D.P[SPIN] >> 3, inv = 65536 / D.sc;
+  // her skirt's pleats are the same all the way down once they are full
+  uint8_t fold[257];
+  const bool folded = i == 0;
+  if (folded)
+    for (int32_t j = 32; j < 225; j++) fold[j] = (uint8_t)imax(BODY[j] + ((SINE[(PLEAT[j] + spin) & 1023] * 13) >> 14), 0);
+  for (int32_t y = clip((D.y - 900) >> 8, 0, H); y < H; y++) {
+    const int32_t v = ((y * 256 - D.y) * inv) >> 8, hw = (WIDE[clip((v + 1024) >> 5, 0, WIDES - 1)] * D.sc) >> 8;  // how far down her, 256ths of an LED, and how wide she is there
+    if (hw < 200) continue;
+    const int32_t d = v < WAIST ? 0 : (v - WAIST) >> 4, cx = D.x + ((D.P[SKIRT] * d) >> 10);
+    int32_t xa = clip((cx - hw + 128) >> 8, 0, W), xb = clip((cx + hw + 383) >> 8, 0, W);
+    trim(y, xa, xb);
+    if (xa >= xb) continue;
+    const int32_t per = 4194304 / hw, deep = imin(d, 256) * 13;
+    const uint8_t* const B = folded && d >= 256 ? fold : BODY;
+    const bool belt = v >= WAIST - 380 && v < WAIST + 500, trims = v > 13260 && v < 15500;
+    const uint32_t* T = E + (clip((d - 100) >> 6, 0, 7) << 5);
+    int32_t u = xa * 256 - cx, e = u * per + (128 << 16);
+    for (int32_t p = y * W + xa, pe = y * W + xb; p < pe; p++, u += 256, e += per * 256) {
+      const uint32_t q = px[p];
+      if (q < FULL) continue;
+      const int32_t j = e >> 16;
+      int32_t l = B[j];
+      if (B == BODY && deep) l = imax(l + ((SINE[(PLEAT[j] + spin) & 1023] * deep) >> 22), 0);
+      uint32_t c = belt ? G[l + 6] : T[l >> 1];
+      if (trims) {
+        const int32_t b = v + HANG[j];  // hems hang round
+        if ((b > 13900 && b < 14500) || (b > 15100 && b < 15500)) c = G[l];
       }
-      const int32_t u = x * 256 - r.cx, a = imin(hw + 128 - iabs(u), 256);
-      if (a <= 0) continue;
-      const int32_t e = clip(((u * per) >> 16) + 64, 0, 128), g = ARC[e] << 6;
-      int32_t l = 8 + ((sine(g) * 34) >> 14) - ((e - 64) >> 3);
-      if (r.deep) l += (sine(g * 8 + spin) * r.deep * 13) >> 22;
-      uint32_t c;
-      if (belt) c = G[clip(l + 6, 0, 63)];
-      else {
-        l = clip(l, 0, 63);
-        c = C[l];
-        if (r.hem) {
-          const int32_t b = v + ((ROUND[(((e - 64) * (e - 64)) >> 4) & 255] * 5) >> 1);  // hems hang round
-          c = (b > 13900 && b < 14500) || (b > 15100 && b < 15500) ? G[l] : mix(c, E[l], (uint32_t)r.hem);
-        }
-      }
-      F[x] = a >= 256 ? c : mix(F[x], c, (uint32_t)a);
+      put(p, q, c, hw + 128 - iabs(u));
     }
   }
 }
+// what is full now, out from the middle, need not be looked at again
+static void close(int32_t top) {
+  const int32_t mid = clip(D.x >> 8, 0, W - 1);
+  for (int32_t y = clip(top, 0, H); y < H; y++) {
+    const uint32_t* F = px + y * W;
+    int32_t h0 = hid0[y], h1 = hid1[y];
+    if (h0 >= h1) {
+      if (F[mid] >= FULL) continue;
+      h0 = mid, h1 = mid + 1;
+    }
+    while (h0 > 0 && F[h0 - 1] < FULL) h0--;
+    while (h1 < W && F[h1] < FULL) h1++;
+    hid0[y] = (uint8_t)h0, hid1[y] = (uint8_t)h1;
+  }
+}
+// her hands first and her dress last, because the nearest thing is drawn first
 static void dancer(int32_t i) {
   const int32_t sc = D.sc, x = D.x, y = D.y;
   const uint32_t *C = cloth + i * 64, *K = skin + i * 64, *G = gold + i * 64;
   auto S = [sc](int32_t v) { return (v * sc) >> 8; };
-  dress(i);
-  // neck, hair, face and crown
-  limb(x, y - S(900), 0, 16384, S(500), S(400), S(470), K, G, 0, false);
-  limb(x, y - S(3250), 0, 16384, S(500), S(1380), S(1290), C, G, 0, false);
-  limb(x, y - S(2500), 0, 16384, S(900), S(1090), S(700), K, G, 0, false);
-  limb(x, y - S(4500), 0, -16384, S(1700), S(620), S(110), G, G, 0, false);
-  if (sc > 170) {
-    for (int32_t a = -1; a < 2; a += 2) limb(x + a * S(580) - S(170), (y - S(2300)) & -256, 16384, 0, S(340), 130, 130, dark, G, 0, false);  // on a row of LEDs, or two rows are half dark
-    limb(x - S(100), (y - S(1450)) & -256, 16384, 0, S(200), 130, 130, lips, G, 0, false);
-  }
-  for (int32_t a = 0; a < 2; a++) {
+  const int32_t a1 = S(4200), a2 = S(4000);
+  for (int32_t a = 1; a >= 0; a--) {
     const int32_t sd = a ? -1 : 1;
     const int32_t* P = D.P + a * 3;
-    int32_t ax = x + sd * S(1150), ay = y + S(260);
-    auto leg = [&](int32_t g, int32_t len, int32_t r0, int32_t r1, const uint32_t* L, int32_t band, bool grown) {
-      const int32_t c = cosine(P[g] & 65535) * sd, s = -sine(P[g] & 65535);
-      limb(ax, ay, c, s, S(len), S(r0), S(r1), L, G, band, grown);
-      ax += (c * S(len)) >> 14;
-      ay += (s * S(len)) >> 14;
-    };
-    leg(UP, 4200, 720, 560, C, 0, false);
-    leg(FORE, 4000, 560, 400, C, S(3300), true);
-    leg(HAND, 1800, 430, 160, K, 0, true);
+    const int32_t c0 = cosine(P[UP] & 65535) * sd, s0 = -sine(P[UP] & 65535), c1 = cosine(P[FORE] & 65535) * sd, s1 = -sine(P[FORE] & 65535), c2 = cosine(P[HAND] & 65535) * sd, s2 = -sine(P[HAND] & 65535);
+    const int32_t x0 = x + sd * S(1150), y0 = y + S(260), x1 = x0 + ((c0 * a1) >> 14), y1 = y0 + ((s0 * a1) >> 14), x2 = x1 + ((c1 * a2) >> 14), y2 = y1 + ((s1 * a2) >> 14);
+    limb(x2, y2, c2, s2, S(1800), S(430), S(160), K, G, 0, true);
+    limb(x1, y1, c1, s1, a2, S(560), S(400), C, G, S(3300), true);
+    limb(x0, y0, c0, s0, a1, S(720), S(560), C, G, 0, false);
   }
+  // face, crown, hair and neck
+  if (sc > 170) {
+    limb(x - S(100), (y - S(1450)) & -256, 16384, 0, S(200), 130, 130, lips, G, 0, false);  // on a row of LEDs, or two rows are half dark
+    for (int32_t a = -1; a < 2; a += 2) limb(x + a * S(580) - S(170), (y - S(2300)) & -256, 16384, 0, S(340), 130, 130, dark, G, 0, false);
+  }
+  limb(x, y - S(4500), 0, -16384, S(1700), S(620), S(110), G, G, 0, false);
+  limb(x, y - S(2500), 0, 16384, S(900), S(1090), S(700), K, G, 0, false);
+  limb(x, y - S(3250), 0, 16384, S(500), S(1380), S(1290), C, G, 0, false);
+  limb(x, y - S(900), 0, 16384, S(500), S(400), S(470), K, G, 0, false);
+  dress(i);
+  if (i < n - 1) close((y - S(5000)) >> 8);
 }
 
 void draw() {
@@ -458,36 +502,21 @@ void draw() {
   dye();
   // the disc of light behind them is small round the one and opens as they do
   const int32_t rim = ((27 * 256 + late * 15 + (sine((int32_t)(t * 83u)) >> 7)) * zoom) >> 8;
-  for (int32_t i = 0; i < 256; i++) {
+  const int32_t bowl = 838860800 / rim / (rim >> 7);
+  for (int32_t i = 0; i < 169; i++) {
     const int32_t d = i * 128 - rim, a = clip(d + 128, 0, 256);
-    const int32_t v = 84 + imin(i * i * 128 / rim * 100 / (rim >> 7), 110) + clip((d + 900) * 90 / 900, 0, 90), u = clip(300 - (d >> 5), 90, 300);  // brightest just inside the rim
-    int32_t c[3];
-    for (int32_t j = 0; j < 3; j++) c[j] = clip((back[j] * v * (256 - a) + back[j + 3] * u * a) >> 16, 0, 255);
-    glow[i] = rgb(c[0], c[1], c[2]);
+    const int32_t v = (84 + imin((i * i * bowl) >> 16, 110) + clip((d + 900) / 10, 0, 90)) * (256 - a), u = clip(300 - (d >> 5), 90, 300) * a;  // brightest just inside the rim
+    glow[i] = rgb(imin((back[0] * v + back[3] * u) >> 16, 255), imin((back[1] * v + back[4] * u) >> 16, 255), imin((back[2] * v + back[5] * u) >> 16, 255));
   }
-  for (int32_t p = 0; p < N; p++) px[p] = glow[RAD[p]];
-  // from the first back: what of each row is already hidden by the time it is this one's turn
-  uint8_t a0[H], a1[H];
-  memset(a0, 0, H);
-  memset(a1, 0, H);
+  for (int32_t p = 50 * W; p < N; p++) px[p] = glow[RAD[p]] | FREE;
+  for (int32_t y = 0; y < 50; y++) memcpy(px + y * W, px + (100 - y) * W, W * 4);
+  memset(hid0, 0, H);
+  memset(hid1, 0, H);
   for (int32_t i = 0; i < n; i++) {
-    memcpy(free0 + i * H, a0, H);
-    memcpy(free1 + i * H, a1, H);
-    if (i == n - 1) break;
-    place(i);
-    Row r;
-    for (int32_t y = neckline(); y < H; y++) {
-      if (!cut(y, r)) continue;
-      const int32_t b0 = clip((r.cx - r.hw + 128 + 255) >> 8, 0, W), b1 = clip(((r.cx + r.hw - 128) >> 8) + 1, 0, W);
-      if (b0 >= b1) continue;
-      if (a0[y] >= a1[y]) a0[y] = (uint8_t)b0, a1[y] = (uint8_t)b1;
-      else if (b0 <= a1[y] && b1 >= a0[y]) a0[y] = (uint8_t)imin(a0[y], b0), a1[y] = (uint8_t)imax(a1[y], b1);
-    }
-  }
-  for (int32_t i = n - 1; i >= 0; i--) {
     place(i);
     dancer(i);
   }
+  // and the light where nobody stands
   for (int32_t y = 0, p = 0; y < H; y++)
     for (int32_t x = 0; x < W; x++, p++) PFCanvas::setPixel(x, y, (uint8_t)(px[p] >> 16), (uint8_t)(px[p] >> 8), (uint8_t)px[p]);
   PFCanvas::present();
