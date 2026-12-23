@@ -115,7 +115,7 @@ static void breath(Breath& g) {
   g.y = rnd(Y * 256);
   g.rx = 1040 * (200 + rnd(160)) >> 8;
   g.ry = 680 * (200 + rnd(160)) >> 8;
-  const int32_t calm = 135 + ((sin16((int32_t)(ph[0] >> 16)) * 60 + sin16((int32_t)(ph[1] >> 16)) * 50) >> 14);
+  const int32_t calm = 150 + ((sin16((int32_t)(ph[0] >> 16)) * 45 + sin16((int32_t)(ph[1] >> 16)) * 40) >> 14);  // the air rises and drops over minutes
   g.a = (40 * calm) >> 8;
   if (rnd(2)) g.a = -g.a;
 }

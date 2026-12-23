@@ -96,7 +96,7 @@ function breath(s, g) {
   g.y = rnd(s, Y * 256);
   g.rx = 1040 * (200 + rnd(s, 160)) >> 8;
   g.ry = 680 * (200 + rnd(s, 160)) >> 8;
-  const calm = 135 + ((sin(s.ph[0] >>> 16) * 60 + sin(s.ph[1] >>> 16) * 50) >> 14);
+  const calm = 150 + ((sin(s.ph[0] >>> 16) * 45 + sin(s.ph[1] >>> 16) * 40) >> 14); // the air rises and drops over minutes
   g.a = (40 * calm) >> 8;
   if (rnd(s, 2)) g.a = -g.a;
 }
