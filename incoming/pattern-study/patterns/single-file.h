@@ -240,7 +240,7 @@ static void cue() {
     zoom = z0 + (((z1 - z0) * e) >> 8);
     shift = x0 + (((x1 - x0) * e) >> 8);
   }
-  if (wet < 256) wet = imin(wet + 8, 256);
+  if (wet < 256) wet = imin(wet + 4, 256);
   if (q == look) peek = LEAN;
   if (q < end) return;
   q = 0;
@@ -301,13 +301,15 @@ static void dye() {
   if (key == dyed) return;
   dyed = key;
   const uint8_t *R0 = RAMPS[p0 / 3], *R1 = RAMPS[p1 / 3], *B0 = BACK[BEHIND[p0]], *B1 = BACK[BEHIND[p1]];
-  for (int32_t c = 0; c < 6; c++) back[c] = (B0[c] * (256 - wet) + B1[c] * wet) >> 8;
+  // the light changes first, and then the new colour soaks up from her hem
+  const int32_t lit = ease(imin(wet * 2, 256)), low = ease(clip(wet * 2 - 64, 0, 256)), up = ease(clip(wet * 2 - 256, 0, 256));
+  for (int32_t c = 0; c < 6; c++) back[c] = (B0[c] * (256 - lit) + B1[c] * lit) >> 8;
   for (int32_t i = 0; i < n; i++) {
     const int32_t x = n > 1 ? i * 1024 / (n - 1) : 0, xh = imin(x + 300, 1024), far = x >> 4, own = 30 + far * 2;
     int32_t c[3], h[3];
     for (int32_t k = 0; k < 3; k++) {
-      c[k] = (ramp(R0 + k, x) * (256 - wet) + ramp(R1 + k, x) * wet) >> 8;
-      h[k] = (((ramp(R0 + k, xh) * (256 - wet) + ramp(R1 + k, xh) * wet) >> 8) * 200) >> 8;  // her hem is dyed with the colour of those behind
+      c[k] = (ramp(R0 + k, x) * (256 - up) + ramp(R1 + k, x) * up) >> 8;
+      h[k] = (((ramp(R0 + k, xh) * (256 - low) + ramp(R1 + k, xh) * low) >> 8) * 200) >> 8;  // her hem is dyed with the colour of those behind
     }
     shades(cloth + i * 64, c[0], c[1], c[2]);
     uint32_t* E = gown + i * GOWN;  // half the shades, in 8 steps down to the hem

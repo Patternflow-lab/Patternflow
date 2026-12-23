@@ -190,7 +190,7 @@ function cue(s) {
     s.zoom = s.z0 + (((s.z1 - s.z0) * e) >> 8);
     s.shift = s.x0 + (((s.x1 - s.x0) * e) >> 8);
   }
-  if (s.dye < 256) s.dye = Math.min(s.dye + 8, 256);
+  if (s.dye < 256) s.dye = Math.min(s.dye + 4, 256);
   if (s.q === s.look) s.peek = LEAN;
   if (s.q < s.end) return;
   s.q = 0;
@@ -247,19 +247,21 @@ function shades(L, o, c, back) {
 const half = new Uint32Array(64);
 // everybody's colours
 function dye(s) {
-  const a = 256 - s.dye, b = s.dye, B0 = BACK[BEHIND[s.p0]], B1 = BACK[BEHIND[s.p1]], R0 = RAMPS[tdiv(s.p0, 3)], R1 = RAMPS[tdiv(s.p1, 3)], RGB = [0, 1, 2];
-  const back = (s.back = B0.map((v, c) => (v * a + B1[c] * b) >> 8));
-  const ramp = (x, c) => { // x: 0 for the first of the line, 1024 for the last
+  // the light changes first, and then the new colour soaks up from her hem
+  const lit = ease(Math.min(s.dye * 2, 256)), low = ease(clip(s.dye * 2 - 64, 0, 256)), up = ease(clip(s.dye * 2 - 256, 0, 256));
+  const B0 = BACK[BEHIND[s.p0]], B1 = BACK[BEHIND[s.p1]], R0 = RAMPS[tdiv(s.p0, 3)], R1 = RAMPS[tdiv(s.p1, 3)], RGB = [0, 1, 2];
+  const back = (s.back = B0.map((v, c) => (v * (256 - lit) + B1[c] * lit) >> 8));
+  const ramp = (x, c, b) => { // x: 0 for the first of the line, 1024 for the last
     const j = Math.min(x >> 8, 3), f = x - j * 256, of = (R) => (R[j * 3 + c] * (256 - f) + R[j * 3 + 3 + c] * f) >> 8;
-    return (of(R0) * a + of(R1) * b) >> 8;
+    return (of(R0) * (256 - b) + of(R1) * b) >> 8;
   };
   for (let i = 0; i < s.n; i++) {
-    const x = s.n > 1 ? tdiv(i * 1024, s.n - 1) : 0, far = x >> 4, own = 30 + far * 2, c = RGB.map((k) => ramp(x, k)), E = i * GOWN;
+    const x = s.n > 1 ? tdiv(i * 1024, s.n - 1) : 0, far = x >> 4, own = 30 + far * 2, c = RGB.map((k) => ramp(x, k, up)), E = i * GOWN;
     const tint = (T, m) => RGB.map((k) => (T[k] * (256 - m) + c[k] * m) >> 8);
     shades(s.cloth, i * 64, c, back);
     shades(s.skin, i * 64, tint(SKIN, own), back);
     shades(s.gold, i * 64, tint(GOLD, far), back);
-    shades(half, 0, RGB.map((k) => (ramp(Math.min(x + 300, 1024), k) * 200) >> 8), back); // her hem is dyed with the colour of those behind
+    shades(half, 0, RGB.map((k) => (ramp(Math.min(x + 300, 1024), k, low) * 200) >> 8), back); // her hem is dyed with the colour of those behind
     for (let j = 0; j < 8; j++) for (let k = 0; k < 32; k++) s.gown[E + j * 32 + k] = j < 7 ? mix(s.cloth[i * 64 + k * 2], half[k * 2], tdiv(j * 256, 7)) : half[k * 2];
   }
 }
