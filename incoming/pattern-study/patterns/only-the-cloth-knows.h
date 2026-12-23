@@ -676,8 +676,8 @@ void draw() {
     }
   // the cloth is nowhere past these, and there the wall can be put straight on
   const int32_t x0 = (left >> 8) - EX - 1, x1 = (right >> 8) - EX + 2, y0 = clip((top >> 8) - EX - 1, 0, H), y1 = clip((foot >> 8) - EX + 2, y0, H);
-  const uint32_t* B = ROOM;
-  for (int32_t x = 0; x < W; x++, B += H) {
+  for (int32_t x = 0; x < W; x++) {
+    const uint32_t* B = (iabs(x * 2 - 63) < now_ * 5 ? ROOM : ROOM2) + x * H;  // the last wall parts in the middle like a curtain, and the next is behind it
     const bool in = x >= x0 && x < x1;
     const int32_t *q = SEEN + (x + EX) * COL + EX, a = in ? y0 : H, b = in ? y1 : H;
     int32_t y = 0;
@@ -690,6 +690,12 @@ void draw() {
           v = q[y - COL] & 2047;
           if (!(q[y + COL] & 2047)) v = 0;
         }
+      } else if (v >= 3 * ROW) {  // and a lining one LED wide between the cloth and the wall is the cloth's
+        const int32_t l = q[y - COL] & 2047, r = q[y + COL] & 2047, u = q[y - 1] & 2047, d = q[y + 1] & 2047;
+        if (!r && l && l < 3 * ROW) v = l;
+        else if (!l && r && r < 3 * ROW) v = r;
+        else if (!u && d && d < 3 * ROW) v = d;
+        else if (!d && u && u < 3 * ROW) v = u;
       }
       put(x, y, v ? RAMP + v : B + y);
     }

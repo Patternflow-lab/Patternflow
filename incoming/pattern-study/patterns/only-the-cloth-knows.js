@@ -95,7 +95,7 @@ const STAND = [[[0, 0, 19, 98]], [[-15, -1, 10, 104], [15, 1, 9, 96]], [[0, -4, 
   [[0, -5, 5, 103], [-12, 0, 4, 95], [12, 0, 4, 98], [-24, 4, 4, 88], [24, 4, 4, 91]]];
 function newState() {
   const a = () => new Int32Array(NN), b = () => new Int16Array(NN);
-  const s = { init: 0, rs: 1, acc: 0, X: a(), Y: a(), Z: a(), OX: a(), OY: a(), OZ: a(), NX: b(), NY: b(), NZ: b(), S: b(), HOLD: new Uint8Array(NN), tex: new Uint16Array(TX * TX), ramp: new Uint32Array(INK * ROW), bg: new Uint32Array(W * H),
+  const s = { init: 0, rs: 1, acc: 0, X: a(), Y: a(), Z: a(), OX: a(), OY: a(), OZ: a(), NX: b(), NY: b(), NZ: b(), S: b(), HOLD: new Uint8Array(NN), tex: new Uint16Array(TX * TX), ramp: new Uint32Array(INK * ROW), bg: new Uint32Array(W * H), old: new Uint32Array(W * H),
     t: 0, mid: 0, end: 0, how: 0, nth: 0, next: 0, cut: 0, lamp: 0, flip: 1, hx: 0, hy: 0, vx: 0, T: [], k1: 0, k2: 2, k3: 0, k4: 15, starch: 999 };
   for (let i = 0; i < 5; i++) s.T.push({ x: 0, y: 0, z: 0, w: 0, h: 0, a: 0, a0: 0, c: 256, s: 0, r: 0, tip: 0, ph: 0, turn: 0, k: 100, hop: 0, up: 0, low: 0, v: 0, pin: -1, mx: 0, my: 0, mz: 0, da: 0 });
   return s;
@@ -105,7 +105,7 @@ function others(s) { // whoever is there next
   for (const t of s.T) { t.k = 92 + rnd(s, 15); t.a0 = t.a = rnd(s, 1024); t.turn = rnd(s, 1024); t.ph = rnd(s, 1024); t.hop = 60 + rnd(s, 60); t.w = t.h = t.up = t.v = 0; t.pin = -1; }
 }
 function thrown(s) {
-  s.nth++; s.cut = s.nth * 5 % NC; s.lamp = s.nth * 2 % 5; print(s, s.next); room(s); s.next = rnd(s, 6);
+  s.nth++; s.cut = s.nth * 5 % NC; s.lamp = s.nth * 2 % 5; print(s, s.next); s.old.set(s.bg); room(s); s.next = rnd(s, 6);
   s.t = 0; s.mid = 140 + rnd(s, 50); s.end = s.mid + 150 + rnd(s, 60); s.how = rnd(s, 3); others(s);
   const a = rnd(s, 1024), c = cos(a), n = sin(a), tx = rnd(s, 60) - 30, tz = rnd(s, 60) - 30, f = rnd(s, 1024), g = rnd(s, 1024);
   for (let j = 0, q = 0; j < N; j++) for (let i = 0; i < N; i++, q++) {
@@ -278,7 +278,7 @@ function patch(s, a, i, j) { // four threads, and the cloth between them
   }
 }
 export function draw(display, params) {
-  const s = params.st, { X, Y, Z, OX, OY, OZ, S } = s, f = tdiv(s.acc * 256, TICK), R = s.ramp, B = s.bg;
+  const s = params.st, { X, Y, Z, OX, OY, OZ, S } = s, f = tdiv(s.acc * 256, TICK), R = s.ramp;
   SEEN.fill(0);
   for (let x = 0; x < W; x++) for (let k = 0; k < LOW; k++) SEEN[(x + EX) * COL + EX + PED0 + k] = DEPTH[x * LOW + k];
   for (let q = 0; q < NN; q++) {
@@ -290,8 +290,13 @@ export function draw(display, params) {
   const fj = SZ[(N >> 1)] > SZ[NN - (N >> 1)] ? 0 : N - 2, fi = SZ[(N >> 1) * N] > SZ[(N >> 1) * N + N - 1] ? 0 : N - 2;
   for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) { const u = iabs(fi - i), v = iabs(fj - j); patch(s, v * N + u, u, v); }
   for (let x = 0, o = 0; x < W; x++) for (let y = 0; y < H; y++, o++) {
+    const B = iabs(x * 2 - 63) < s.t * 5 ? s.bg : s.old; // the last wall parts in the middle like a curtain, and the next is behind it
     const q = (x + EX) * COL + EX + y; let v = SEEN[q] & 2047;
     if (!v) { v = SEEN[q - 1] & 2047; if (!v || !(SEEN[q + 1] & 2047)) { v = SEEN[q - COL] & 2047; if (!(SEEN[q + COL] & 2047)) v = 0; } } // a gap of one LED in the cloth is closed
+    else if (v >= 3 * ROW) { // and a lining one LED wide between the cloth and the wall is the cloth's
+      const l = SEEN[q - COL] & 2047, r = SEEN[q + COL] & 2047, u = SEEN[q - 1] & 2047, d = SEEN[q + 1] & 2047;
+      if (!r && l && l < 3 * ROW) v = l; else if (!l && r && r < 3 * ROW) v = r; else if (!u && d && d < 3 * ROW) v = d; else if (!d && u && u < 3 * ROW) v = u;
+    }
     const c = v ? R[v] : B[o]; display.setPixel(x, y, c >>> 16, (c >> 8) & 255, c & 255);
   }
 }
