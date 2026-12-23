@@ -39,7 +39,8 @@ constexpr uint32_t TICK = 16667;     // 60 ticks a second
 constexpr int32_t NS = 160;          // samples across the sheet
 constexpr int32_t TURN = 1 << 26;    // one turn of a row
 constexpr int32_t REACH = 6400;      // the farthest a point of the cross-section may lie from the axis, 4096 to the body's half width
-constexpr int32_t LEVELS = 512, KICKS = 4, PAIRN = 6;
+constexpr int32_t LEVELS = 256, KICKS = 4, PAIRN = 6, STAGES = 5;
+constexpr int32_t DONE = (H + 24) * 256;  // the new colours have run off the other end
 // two colours at a time, the side near you and the side away: where the sheet is thin, where it is seen through itself, where it folds
 static const uint32_t PAIRS[PAIRN][6] = {
     {0x3c0c00, 0xff5a18, 0xffe2b4, 0x080a3c, 0x3040e6, 0xc4d0ff},
@@ -53,13 +54,13 @@ static const uint32_t PAIRS[PAIRN][6] = {
 float windK = 0.0f, rollK = 2.0f, threadsK = 0.0f, looseK = 0.06f;  // where the Lab opens them
 
 static int16_t SINE[1025], ENV[257], WRING[257], TONE[LEVELS];
-static uint32_t NEARC[LEVELS], FARC[LEVELS];  // the two sides' colours by how much sheet lies over an LED, packed in tens
+static uint32_t NEARC[STAGES][LEVELS], FARC[STAGES][LEVELS];  // the two sides' colours by how much sheet lies over an LED, packed in tens: the old pair, three between, the new pair
 static int32_t TH[H], OM[H], SET[H];          // each row's angle, its speed, and where it would like to stand from the next
 static int32_t X0[NS], Z0[NS], X1[NS], Z1[NS], WT[NS], PX[NS], LEAN[NS];
 static uint32_t PP[NS], SIDE[192];
 static int32_t KW[KICKS], KN[KICKS], KS[KICKS];
 static int32_t k1 = 0, k2 = 0, k3 = 0, k4 = 0, windS = 0, rollS = 0, filmS = 0, looseS = 0, waitT = 0;
-static int32_t from = 0, to = 0, fade = 256, shown = -1;
+static int32_t from = 0, to = 0, front = DONE, side = -1, more = 0, shown = -1;  // the new colours come in from one side and are this far, Q8 rows
 static uint32_t rs = 1, acc = 0, t = 0;
 static bool init = false, ready = false;
 
@@ -102,11 +103,17 @@ static void kick(int32_t where, int32_t size) {
       return;
     }
 }
-static void nextPair() {
-  if (fade < 256) return;
+// the next two colours come in with a turn, and run through the body as fast as the turn does
+static void nextPair(int32_t where, int32_t size) {
+  kick(where, size);
+  if (front < DONE) {
+    more = where;
+    return;
+  }
   from = to;
   to = (to + 1 + rnd(PAIRN - 1)) % PAIRN;
-  fade = 0;
+  side = where;
+  front = 0;
 }
 
 static void tick() {
@@ -143,10 +150,16 @@ static void tick() {
   }
   if (--waitT <= 0) {
     waitT = 540 + rnd(900);
-    const int32_t where = rnd(2) ? 1 : -1, way = rnd(4) ? 1 : -1;
-    kick(where, way * (12000 + rnd(18000)));
+    const int32_t where = rnd(2) ? 1 : -1, way = rnd(4) ? 1 : -1, size = way * (12000 + rnd(18000));
+    if (rnd(4)) kick(where, size);
+    else nextPair(where, size);
   }
-  if (fade < 256 && (t & 1)) fade++;
+  if (front < DONE) front += isqrt((uint32_t)(c2 * 256));
+  if (more && front >= DONE) {
+    const int32_t where = more;
+    more = 0;
+    nextPair(where, 0);
+  }
 }
 
 // one end of the sheet's cross-section, seen along its axis; returns how far it reaches
@@ -200,7 +213,7 @@ void setup() {
   }
   for (int32_t i = 0, e = 65536; i < LEVELS; i++) {  // how full an LED is by how much sheet lies over it
     TONE[i] = (int16_t)(256 - (e >> 8));
-    e -= e / 74;
+    e -= e / 37;
   }
   for (int32_t i = 0; i < 192; i++) {  // how a point's light is shared by its depth: the side near you in the top half, the side away in the bottom one
     const int32_t d = clip((i - 64) * 4, 0, 256), n = (d * d * (768 - 2 * d)) >> 18;
@@ -238,7 +251,7 @@ void update(float dt, const InputFrame& input) {
   if (input.btnPressed[0]) kick(-1, 52000);
   if (input.btnPressed[1]) kick(1, 52000);
   if (input.btnPressed[2]) kick(0, 52000);
-  if (input.btnPressed[3]) nextPair();
+  if (input.btnPressed[3]) nextPair(-1, 40000);
   acc += (uint32_t)clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   while (acc >= TICK) {
     acc -= TICK;
@@ -248,10 +261,12 @@ void update(float dt, const InputFrame& input) {
 
 // setFrame() has cleared the panel, so an LED with no sheet over it is left alone
 static inline void row(int32_t y, const uint32_t* L, uint32_t lit, int32_t xa, int32_t xb) {
+  const int32_t stage = clip(((front >> 8) - (side < 0 ? y : H - 1 - y)) >> 2, 0, STAGES - 1);
+  const uint32_t *nc = NEARC[stage], *fc = FARC[stage];
   for (int32_t x = xa; x < xb; x++) {
     const uint32_t v = L[x];
     if (!v) continue;
-    const uint32_t a = ((v >> 16) * lit) >> 13, b = ((v & 65535) * lit) >> 13, c = NEARC[a > 511 ? 511 : a] + FARC[b > 511 ? 511 : b], r = c >> 20, g = (c >> 10) & 1023, u = c & 1023;
+    const uint32_t a = ((v >> 16) * lit) >> 14, b = ((v & 65535) * lit) >> 14, c = nc[a > 255 ? 255 : a] + fc[b > 255 ? 255 : b], r = c >> 20, g = (c >> 10) & 1023, u = c & 1023;
     PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(u > 255 ? 255 : u));
   }
 }
@@ -262,14 +277,15 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  const int32_t show = from * 100000 + to * 1000 + fade;
-  if (shown != show) {
-    shown = show;
-    uint32_t c[6];
-    for (int32_t i = 0; i < 6; i++) c[i] = mix(PAIRS[from][i], PAIRS[to][i], (uint32_t)fade);
-    for (int32_t i = 0; i < LEVELS; i++) {
-      NEARC[i] = shade(c[0], c[1], c[2], TONE[i]);
-      FARC[i] = shade(c[3], c[4], c[5], TONE[i]);
+  if (shown != from * PAIRN + to) {
+    shown = from * PAIRN + to;
+    for (int32_t k = 0; k < STAGES; k++) {
+      uint32_t c[6];
+      for (int32_t i = 0; i < 6; i++) c[i] = mix(PAIRS[from][i], PAIRS[to][i], (uint32_t)k * 64);
+      for (int32_t i = 0; i < LEVELS; i++) {
+        NEARC[k][i] = shade(c[0], c[1], c[2], TONE[i]);
+        FARC[k][i] = shade(c[3], c[4], c[5], TONE[i]);
+      }
     }
   }
   const int32_t e0 = section(X0, Z0, 0), e1 = section(X1, Z1, 1);

@@ -22,7 +22,8 @@ const TICK = 16667; // 60 ticks a second
 const NS = 160; // samples across the sheet
 const TURN = 1 << 26; // one turn of a row
 const REACH = 6400; // the farthest a point of the cross-section may lie from the axis, 4096 to the body's half width
-const LEVELS = 512, KICKS = 4;
+const LEVELS = 256, KICKS = 4, STAGES = 5;
+const DONE = (H + 24) * 256; // the new colours have run off the other end
 const iabs = (v) => (v < 0 ? -v : v);
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const tdiv = (a, b) => Math.trunc(a / b);
@@ -72,7 +73,7 @@ const mix = (a, b, k) => (lane(a, b, 16, k) << 16) | (lane(a, b, 8, k) << 8) | l
 const TONE = new Int32Array(LEVELS); // how full an LED is by how much sheet lies over it
 for (let i = 0, e = 65536; i < LEVELS; i++) {
   TONE[i] = 256 - (e >> 8);
-  e -= tdiv(e, 74);
+  e -= tdiv(e, 37);
 }
 // three colours over 0..256, packed in tens so that two of them add without a carry
 function shade(c0, c1, c2, g) {
@@ -86,7 +87,8 @@ const newState = () => ({
   th: new Int32Array(H), om: new Int32Array(H), set: new Int32Array(H),
   roll: 0, film: 0, wind: 0, loose: 0,
   kw: new Int32Array(KICKS), kn: new Int32Array(KICKS), ks: new Int32Array(KICKS), wait: 0, // where, for how long yet, how hard
-  from: 0, to: 0, fade: 256, shown: -1, near: new Int32Array(LEVELS), far: new Int32Array(LEVELS),
+  from: 0, to: 0, front: DONE, side: -1, more: 0, shown: -1, // the new colours come in from one side and are this far, Q8 rows
+  near: new Int32Array(STAGES * LEVELS), far: new Int32Array(STAGES * LEVELS), // the old pair, three between, the new pair
   X0: new Int32Array(NS), Z0: new Int32Array(NS), X1: new Int32Array(NS), Z1: new Int32Array(NS), wt: new Int32Array(NS),
 });
 const turnAt = (s, inc) => Math.imul(s.t, inc) >>> 16;
@@ -101,11 +103,17 @@ function kick(s, where, size) {
       return;
     }
 }
-function nextPair(s) {
-  if (s.fade < 256) return;
+// the next two colours come in with a turn, and run through the body as fast as the turn does
+function nextPair(s, where, size) {
+  kick(s, where, size);
+  if (s.front < DONE) {
+    s.more = where;
+    return;
+  }
   s.from = s.to;
   s.to = (s.to + 1 + rnd(s, PAIRS.length - 1)) % PAIRS.length;
-  s.fade = 0;
+  s.side = where;
+  s.front = 0;
 }
 
 function tick(s) {
@@ -142,9 +150,16 @@ function tick(s) {
   }
   if (--s.wait <= 0) {
     s.wait = 540 + rnd(s, 900);
-    kick(s, rnd(s, 2) ? 1 : -1, (rnd(s, 4) ? 1 : -1) * (12000 + rnd(s, 18000)));
+    const where = rnd(s, 2) ? 1 : -1, way = rnd(s, 4) ? 1 : -1, size = way * (12000 + rnd(s, 18000));
+    if (rnd(s, 4)) kick(s, where, size);
+    else nextPair(s, where, size);
   }
-  if (s.fade < 256 && (s.t & 1)) s.fade++;
+  if (s.front < DONE) s.front += isqrt(c2 * 256);
+  if (s.more && s.front >= DONE) {
+    const where = s.more;
+    s.more = 0;
+    nextPair(s, where, 0);
+  }
 }
 
 // one end of the sheet's cross-section, seen along its axis; returns how far it reaches
@@ -209,7 +224,7 @@ export function update(dt, input, params) {
   if (btn[0]) kick(s, -1, 52000);
   if (btn[1]) kick(s, 1, 52000);
   if (btn[2]) kick(s, 0, 52000);
-  if (btn[3]) nextPair(s);
+  if (btn[3]) nextPair(s, -1, 40000);
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) {
     s.acc -= TICK;
@@ -224,21 +239,24 @@ for (let i = 0; i < 192; i++) {
   SIDE[i] = (n << 16) | (64 - n);
 }
 function row(display, s, y, L, lit) {
+  const o = clip(((s.front >> 8) - (s.side < 0 ? y : H - 1 - y)) >> 2, 0, STAGES - 1) * LEVELS;
   for (let x = 0; x < W; x++) {
-    const v = L[x], a = Math.imul(v >>> 16, lit) >>> 13, b = Math.imul(v & 65535, lit) >>> 13, c = s.near[a > 511 ? 511 : a] + s.far[b > 511 ? 511 : b];
+    const v = L[x], a = Math.imul(v >>> 16, lit) >>> 14, b = Math.imul(v & 65535, lit) >>> 14, c = s.near[o + (a > 255 ? 255 : a)] + s.far[o + (b > 255 ? 255 : b)];
     const r = c >> 20, g = (c >> 10) & 1023, u = c & 1023;
     display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, u > 255 ? 255 : u);
   }
 }
 export function draw(display, params) {
   const s = params.st, { th, X0, Z0, X1, Z1, wt } = s;
-  if (s.shown !== s.from * 100000 + s.to * 1000 + s.fade) {
-    s.shown = s.from * 100000 + s.to * 1000 + s.fade;
+  if (s.shown !== s.from * PAIRS.length + s.to) {
+    s.shown = s.from * PAIRS.length + s.to;
     const p = PAIRS[s.from], q = PAIRS[s.to], c = [];
-    for (let i = 0; i < 6; i++) c[i] = mix(p[i], q[i], s.fade);
-    for (let i = 0; i < LEVELS; i++) {
-      s.near[i] = shade(c[0], c[1], c[2], TONE[i]);
-      s.far[i] = shade(c[3], c[4], c[5], TONE[i]);
+    for (let k = 0; k < STAGES; k++) {
+      for (let i = 0; i < 6; i++) c[i] = mix(p[i], q[i], k * 64);
+      for (let i = 0; i < LEVELS; i++) {
+        s.near[k * LEVELS + i] = shade(c[0], c[1], c[2], TONE[i]);
+        s.far[k * LEVELS + i] = shade(c[3], c[4], c[5], TONE[i]);
+      }
     }
   }
   const e0 = section(s, X0, Z0, 0), e1 = section(s, X1, Z1, 1);
