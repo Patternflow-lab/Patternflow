@@ -42,6 +42,10 @@ const STRIPES = [
   0x12a0b0, 0x7a2ad0, 0xc8dc30, 0xd81e5a, 0x2090e0, 0xf4f0d8, 0x5a1a90, 0xfff0c0, 0xffd8a0, 0x80c8c0, 0xb01e46, 0x0c8a6a,
 ];
 const HAND = [0, 0, 1, 1, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4]; // how thick a handful is, 2^this columns and 2^this rows, for each eighth of the knob
+const BALLS = [ // and another first colour for the ball
+  0x60e040, 0x2848e0, 0xff5a9a, 0x10a0b0, 0xffa020, 0x6a20c0, 0xffd830, 0x2a40d0, 0xf03a8a, 0xf08a18, 0x30d8c0, 0xe8206a,
+];
+const BOLD = [0, 1, 2, 1, 0, 1, 2, 1, 0, 2, 1, 2]; // which stripe a colourway wears, from one time to the next
 const LEAN = [176, 118, 62]; // how far each skin's pole leans our way, 1024 to the turn
 
 const tdiv = (a, b) => Math.trunc(a / b);
@@ -68,7 +72,7 @@ for (let i = 0; i <= 256; i++) REC[i] = tdiv(16777216, 512 - i);
 const BAND = new Uint8Array(512); // a stripe and the ground, soft where they meet, and half as soft for the backdrops drawn large
 for (let i = 0; i < 256; i++) { const d = Math.abs(i * 256 - 32640) - 16384; BAND[i] = clip(8 + (d >> 9), 0, 16); BAND[256 + i] = clip(8 + (d >> 8), 0, 16); }
 
-const scene = () => ({ kind: 0, big: 0, bold: 0, at: 0, pace: 160, floor: 0, ways: new Uint8Array(16) });
+const scene = () => ({ kind: 0, big: 0, bold: 0, ball: 0, at: 0, pace: 160, floor: 0, ways: new Uint8Array(16) });
 
 function newState() {
   return {
@@ -103,9 +107,10 @@ function dress(s, b, last) {
   // the whole picture goes through all twelve before any comes back, and comes back on another floor
   if (s.next === WAYS) { shuffle(s, s.bag); s.next = 0; if (s.bag[0] === last.ways[0]) { s.bag[0] = s.bag[7]; s.bag[7] = last.ways[0]; } }
   const w = s.bag[s.next++], c = s.worn[w], p = b.ways;
-  s.worn[w] = c === 8 ? 0 : c + 1;
+  s.worn[w] = c === 11 ? 0 : c + 1;
   b.floor = c % 3;
-  b.bold = (c + tdiv(c, 3)) % 3;
+  b.bold = BOLD[c];
+  b.ball = (c >> 1) & 1;
   b.big = b.bold ? 1 : rnd(s, 2);
   shuffle(s, p);
   let j = 0;
@@ -122,14 +127,16 @@ function dealer(s) {
     if (s.ax === 0) { s.kx = (s.kx + s.dir + s.px) % s.px; s.gx -= s.dir; } else { s.ky = (s.ky + s.dir + s.py) % s.py; s.gy -= s.dir; }
     s.ax = -1;
     if (!s.byCount) { s.gx = short(s.tx - s.kx, s.px); s.gy = short(s.ty - s.ky, s.py); }
-    if (s.gx || s.gy) s.rest = s.first ? 12 : s.kx > 2 || s.ky > 3 ? 4 : 18;
-    else { s.first = false; s.rest = s.whole ? 130 + rnd(s, 90) : 240 + rnd(s, 150); }
+    if (s.gx || s.gy) s.rest = s.first ? 8 : s.kx > 2 || s.ky > 3 ? 4 : 18;
+    else { s.first = false; s.byCount = true; s.rest = s.whole ? 130 + rnd(s, 90) : 240 + rnd(s, 150); }
     return;
   }
   if (--s.rest > 0) return;
-  if (!s.byCount) { s.gx = short(s.tx - s.kx, s.px); s.gy = short(s.ty - s.ky, s.py); s.whole = false; }
+  if (!s.byCount) {
+    s.gx = short(s.tx - s.kx, s.px); s.gy = short(s.ty - s.ky, s.py); s.whole = false;
+    if (s.gx === 0 && s.gy === 0) { s.first = false; s.byCount = true; s.rest = 240; return; } // here already
+  }
   if (s.gx === 0 && s.gy === 0) {
-    s.byCount = true;
     if (s.whole) { s.whole = false; s.gx = s.tx; s.gy = s.ty; } // out to the favourite again
     else {
       const r = rnd(s, 4);
@@ -143,7 +150,7 @@ function dealer(s) {
   s.ax = Math.abs(s.gy) * s.px >= Math.abs(s.gx) * s.py ? 1 : 0;
   s.dir = (s.ax ? s.gy : s.gx) < 0 ? -1 : 1;
   s.prog = 0;
-  s.dur = s.first ? 46 : s.kx > 2 || s.ky > 3 ? 40 : 58;
+  s.dur = s.first ? 42 : s.kx > 2 || s.ky > 3 ? 40 : 58;
 }
 
 function ball(s) {
@@ -188,16 +195,16 @@ export function update(dt, input, params) {
   s.climb = Math.floor(clip(kv[2], -1, 1) * 640);
   // of so many deals, how many go side by side and how many one over the other
   const d = way * n; // 512 for one deal
-  let tx = n & 1 ? ((n - 1) >> 1) + ((d - 44 * n + 512) >> 9) : (n >> 1) + (d < 0 ? -((-d + 255) >> 9) : (d + 255) >> 9);
+  let tx = n & 1 ? ((n - 1) >> 1) + ((d - 44 * n + 512) >> 9) : (n >> 1) + (d < 0 ? -((-d + 256) >> 9) : (d + 256) >> 9);
   tx = clip(tx, 0, n);
   const px = 6 - lb, py = 7 - lc, ty = Math.min(n - tx, py - 1);
   tx = Math.min(tx, px - 1);
-  const side = way > 100 ? 1 : way < -100 ? -1 : 0;
+  const side = way > 200 ? 1 : way < -200 ? -1 : 0;
   if (!s.init) {
     s.init = true;
     s.rs = Math.floor(Math.random() * 4294967296) >>> 0;
     s.old.kind = 5; s.old.ways[0] = 255;
-    for (let i = 0; i < WAYS; i++) s.worn[i] = rnd(s, 9);
+    for (let i = 0; i < WAYS; i++) s.worn[i] = rnd(s, 12);
     dress(s, s.now, s.old);
     s.now.kind = 0;
     s.px = px; s.py = py; s.lb = lb; s.lc = lc; s.n = -1;
@@ -312,7 +319,7 @@ const mix = (a, b, w) => { // w/16 of b
   return ((rb >>> 4) & 0xff00ff) | ((g >>> 4) & 0xff00);
 };
 
-const ink = (b, w, i) => (i === 4 && b.floor ? FLOORS[(b.floor - 1) * WAYS + w] : i === 1 && b.bold ? STRIPES[(b.bold - 1) * WAYS + w] : INK[w * INKS + i]);
+const ink = (b, w, i) => (i === 4 && b.floor ? FLOORS[(b.floor - 1) * WAYS + w] : i === 1 && b.bold ? STRIPES[(b.bold - 1) * WAYS + w] : i === 2 && b.ball ? BALLS[w] : INK[w * INKS + i]);
 
 export function draw(display, params) {
   if (!params.st) update(0, null, params);

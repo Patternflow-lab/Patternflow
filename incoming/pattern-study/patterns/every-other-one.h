@@ -64,10 +64,14 @@ static const uint32_t STRIPES[WAYS * 2] = {  // and two bolder stripes, for the 
     0x12a0b0, 0x7a2ad0, 0xc8dc30, 0xd81e5a, 0x2090e0, 0xf4f0d8, 0x5a1a90, 0xfff0c0, 0xffd8a0, 0x80c8c0, 0xb01e46, 0x0c8a6a,
 };
 static const uint8_t HAND[18] = {0, 0, 1, 1, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4};  // how thick a handful is, 2^this columns and 2^this rows, for each eighth of the knob
+static const uint32_t BALLS[WAYS] = {  // and another first colour for the ball
+    0x60e040, 0x2848e0, 0xff5a9a, 0x10a0b0, 0xffa020, 0x6a20c0, 0xffd830, 0x2a40d0, 0xf03a8a, 0xf08a18, 0x30d8c0, 0xe8206a,
+};
+static const uint8_t BOLD[12] = {0, 1, 2, 1, 0, 1, 2, 1, 0, 2, 1, 2};  // which stripe a colourway wears, from one time to the next
 static const int16_t LEAN[3] = {176, 118, 62};  // how far each skin's pole leans our way, 1024 to the turn
 
 struct Scene {
-  int32_t kind, big, bold, at, pace, floor;
+  int32_t kind, big, bold, ball, at, pace, floor;
   uint8_t ways[16];
 };
 
@@ -176,9 +180,10 @@ static void dress(Scene& b, const Scene& last) {
   }
   const int32_t w = bag[next++], c = worn[w];
   uint8_t* p = b.ways;
-  worn[w] = (uint8_t)(c == 8 ? 0 : c + 1);
+  worn[w] = (uint8_t)(c == 11 ? 0 : c + 1);
   b.floor = c % 3;
-  b.bold = (c + c / 3) % 3;
+  b.bold = BOLD[c];
+  b.ball = (c >> 1) & 1;
   b.big = b.bold ? 1 : rnd(2);
   shuffle(p);
   int32_t j = 0;
@@ -200,17 +205,25 @@ static void dealer() {
     else ky = (ky + dir + py) % py, gy -= dir;
     ax = -1;
     if (!byCount) gx = nearest(tx - kx, px), gy = nearest(ty - ky, py);
-    if (gx || gy) rest = first ? 12 : kx > 2 || ky > 3 ? 4 : 18;
+    if (gx || gy) rest = first ? 8 : kx > 2 || ky > 3 ? 4 : 18;
     else {
       first = false;
+      byCount = true;
       rest = whole ? 130 + rnd(90) : 240 + rnd(150);
     }
     return;
   }
   if (--rest > 0) return;
-  if (!byCount) gx = nearest(tx - kx, px), gy = nearest(ty - ky, py), whole = false;
+  if (!byCount) {
+    gx = nearest(tx - kx, px), gy = nearest(ty - ky, py), whole = false;
+    if (gx == 0 && gy == 0) {  // here already
+      first = false;
+      byCount = true;
+      rest = 240;
+      return;
+    }
+  }
   if (gx == 0 && gy == 0) {
-    byCount = true;
     if (whole) whole = false, gx = tx, gy = ty;  // out to the favourite again
     else {
       const int32_t r = rnd(4);
@@ -228,7 +241,7 @@ static void dealer() {
   ax = iabs(gy) * px >= iabs(gx) * py ? 1 : 0;
   dir = (ax ? gy : gx) < 0 ? -1 : 1;
   prog = 0;
-  dur = first ? 46 : kx > 2 || ky > 3 ? 40 : 58;
+  dur = first ? 42 : kx > 2 || ky > 3 ? 40 : 58;
 }
 
 static void ball() {
@@ -279,18 +292,18 @@ void update(float dt, const InputFrame& input) {
   climb = clip(PFMath::ifloor(climbK * 640.0f), -640, 640);
   // of so many deals, how many go side by side and how many one over the other
   const int32_t d = way * k;  // 512 for one deal
-  int32_t u = (k & 1) ? ((k - 1) >> 1) + ((d - 44 * k + 512) >> 9) : (k >> 1) + (d < 0 ? -((-d + 255) >> 9) : (d + 255) >> 9);
+  int32_t u = (k & 1) ? ((k - 1) >> 1) + ((d - 44 * k + 512) >> 9) : (k >> 1) + (d < 0 ? -((-d + 256) >> 9) : (d + 256) >> 9);
   u = clip(u, 0, k);
   const int32_t qx = 6 - b, qy = 7 - c, v = imin(k - u, qy - 1);
   u = imin(u, qx - 1);
-  const int32_t lean = way > 100 ? 1 : way < -100 ? -1 : 0;
+  const int32_t lean = way > 200 ? 1 : way < -200 ? -1 : 0;
   if (!init) {
     init = true;
     rs = esp_random();
     scenes[0].kind = 5;
     scenes[0].ways[0] = 255;
     scenes[0].pace = 160;
-    for (int32_t i = 0; i < WAYS; i++) worn[i] = (uint8_t)rnd(9);
+    for (int32_t i = 0; i < WAYS; i++) worn[i] = (uint8_t)rnd(12);
     dress(scenes[1], scenes[0]);
     scenes[1].kind = 0;
     px = qx, py = qy, lb = b, lc = c, n = -1;
@@ -452,7 +465,7 @@ static inline int32_t turn(int32_t p, int32_t k, int32_t bits, int32_t l) {
   return ((((h << k) | (h >> (bits - k))) & ((1 << bits) - 1)) << l) | (p & ((1 << l) - 1));
 }
 static uint32_t ink(const Scene& b, int32_t w, int32_t i) {
-  return i == 4 && b.floor ? FLOORS[(b.floor - 1) * WAYS + w] : i == 1 && b.bold ? STRIPES[(b.bold - 1) * WAYS + w] : INK[w * INKS + i];
+  return i == 4 && b.floor ? FLOORS[(b.floor - 1) * WAYS + w] : i == 1 && b.bold ? STRIPES[(b.bold - 1) * WAYS + w] : i == 2 && b.ball ? BALLS[w] : INK[w * INKS + i];
 }
 
 // one LED: the poster's two inks in the colours of its share, darker by j/16
