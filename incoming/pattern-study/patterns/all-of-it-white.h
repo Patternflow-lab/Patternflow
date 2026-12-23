@@ -37,13 +37,12 @@ constexpr int32_t W = 64, H = 128, N = W * H;
 constexpr int32_t TICK = 16667;             // 60 ticks a second
 constexpr int32_t HW = 13 * 256;            // half the comb, 256ths of an LED
 constexpr int32_t TURN = 386, REACH = 13;   // as tight as the hand turns, 65536ths of a turn to the half LED, and how far off that puts the middle of the turn, LEDs
-constexpr int32_t LAMPS = 4, TALL = 5, GEL = 6;
+constexpr int32_t LAMPS = 4, TALL = 5, GEL = 5, LOW = 4, TOP = 60;  // nothing leans further than the slopes between these two
 static const uint8_t GELS[GEL][6] = {  // a lamp and the one across from it: the two together are white. Round the wheel, and a set is two that lie side by side
     {255, 70, 48, 0, 180, 205},
     {255, 140, 8, 0, 112, 250},
     {255, 205, 0, 20, 60, 255},
     {140, 225, 0, 120, 50, 255},
-    {0, 215, 85, 255, 40, 165},
     {0, 205, 150, 255, 50, 95},
 };
 static const int16_t ORDER[LAMPS] = {200, 320, 260, 380};  // when each comes back after the plain light, ticks
@@ -140,7 +139,7 @@ static int32_t bend(int32_t i) {
   const int32_t wave = (TURN * sine(i * wl + ph)) >> 14, a = iabs(k1);
   return k1 < 0 ? (wave * (256 - a)) >> 8 : (wave * (256 - a) + dir * TURN * a) >> 8;
 }
-static bool out() { return X < -(16 << 12) || X > (80 << 12) || Y < -(16 << 12) || Y > (144 << 12); }
+static bool off(int32_t m) { return X < -(m << 12) || X > ((W + m) << 12) || Y < -(m << 12) || Y > ((H + m) << 12); }
 static void newStroke() {
   // it goes where the cream has stood longest
   int32_t best = 0, old = 1 << 30;
@@ -165,7 +164,7 @@ static void newStroke() {
   Y = (y << 12) - ((cosine(head) * dir * REACH * round) >> 10);
   // and it starts far enough back to be at full stretch there
   at = 0;
-  while (at > round - 260 && !out()) {
+  while (at > round - 260 && !off(15)) {
     X -= cosine(head) >> 3;
     Y -= sine(head) >> 3;
     head = (head - bend(--at)) & 65535;
@@ -184,7 +183,7 @@ static void stamp() {
     const int32_t dy = y * 256 - Y8;
     int32_t a = x0, e = x1;
     if (iabs(c) > 1600) {  // only as far along the row as the teeth and the wave before them reach
-      const int32_t s0 = (-320 * 16384 - dy * n) / c, s1 = (1401 * 16384 - dy * n) / c;
+      const int32_t s0 = (-512 * 16384 - dy * n) / c, s1 = (1401 * 16384 - dy * n) / c;
       a = imax(a, (X8 + imin(s0, s1) - 1) >> 8);
       e = imin(e, ((X8 + imax(s0, s1)) >> 8) + 2);
     }
@@ -193,7 +192,7 @@ static void stamp() {
     int32_t rf = dx * c + dy * n, ru = dy * c - dx * n;
     for (int32_t x = a; x < e; x++, p++, rf += c * 256, ru -= n * 256) {
       const int32_t f = rf >> 14;
-      if (f < -320 || f > 1400) continue;
+      if (f < -512 || f > 1400) continue;
       const int32_t u = ru >> 14, d = iabs(u) - HW;
       if (d < 0) {
         if (f < 128) *p = comb[(u + HW) >> 6];
@@ -207,22 +206,22 @@ static void stamp() {
       }
     }
   }
-  go++;
 }
 static bool stroke() {
-  stamp();
+  if (at & 1) stamp();
+  go++;
   const int32_t cx = X >> 16, cy = Y >> 16;
   if (cx >= 0 && cx < 4 && cy >= 0 && cy < 8) age[cy * 4 + cx] = strokes;
   head = (head + bend(at++)) & 65535;
   X += cosine(head) >> 3;
   Y += sine(head) >> 3;
-  if (at < stop && (at <= 0 || !out())) return false;
+  if (at < stop && (at <= 0 || !off(15))) return false;
   // off the cream, and over to where the next one starts
   fx = X;
   fy = Y;
   const int32_t from = head;
   newStroke();
-  rest = fly = 14 + rnd(20) + (imax(iabs(X - fx), iabs(Y - fy)) >> 14);
+  rest = fly = 10 + rnd(14) + (imax(iabs(X - fx), iabs(Y - fy)) >> 15);
   th = ((head - from + 16384) & 32767) - 16384;  // a comb is the same comb the other way round
   return true;
 }
@@ -240,7 +239,7 @@ static void pose() {
 }
 // the lamps: a while of colour, then the plain light, then the next colours one lamp at a time
 static void gels(bool first) {
-  g0 = first ? rnd(GEL) : (g0 + 2 + rnd(3)) % GEL;
+  g0 = first ? rnd(GEL) : (g0 + 2 + rnd(2)) % GEL;
   g1 = (g0 + 1) % GEL;
 }
 static void lamps() {
@@ -265,7 +264,7 @@ static void sink(int32_t first, int32_t step) {
 static void tick() {
   t++;
   lamps();
-  const int32_t hurry = rush > 0 ? 3 : 1;  // a turned knob is combed in at once
+  const int32_t hurry = rush > 0 ? 3 : off(2) ? 2 : 1;  // a turned knob is combed in at once, and nobody waits for a comb that is out of sight
   if (rush > 0) rush--;
   if (rest > 0) rest = imax(rest - hurry, 0);
   else {
@@ -285,11 +284,11 @@ static inline int32_t ramp(int32_t a, int32_t from, int32_t n) { return clip((a 
 static void facing(int32_t l, int32_t first, int32_t step) {
   const int32_t lx = lamp[l].lx, ly = lamp[l].ly, kh = 262144 / isqrt((2048 + 2 * lz) * 1024);  // one over the length of lamp and eye together, Q8
   const uint32_t keep = ~(255u << (l * 8));
-  for (int32_t j = first; j < 64; j += step) {
+  for (int32_t j = LOW + first; j < TOP; j += step) {
     const int16_t* inv = INV + j * 64;
     uint32_t* T = lut + j * 64;
-    int32_t a = 32 * lx - (j - 32) * ly + 16 * lz;
-    for (int32_t i = 0; i < 64; i++, a -= lx) {
+    int32_t a = (32 - LOW) * lx - (j - 32) * ly + 16 * lz;
+    for (int32_t i = LOW; i < TOP; i++, a -= lx) {
       uint32_t e = 0;
       if (a > 0) e = (uint32_t)imin((((a * inv[i]) >> 18) * 210 >> 8) + SPEC[imin((((a + 16384) * inv[i]) >> 18) * kh >> 8, 256)], 255);
       T[i] = (T[i] & keep) | (e << (l * 8));
@@ -338,11 +337,13 @@ static void light() {
     L.lx = (cosine(az) * ch) >> 18;
     L.ly = (sine(az) * ch) >> 18;
   }
-  if (all) facing(--all, 0, 1);
-  else facing(turn >> 2, turn & 3, 4);
-  const int32_t step = all ? 1 : q < 700 ? 4 : 8;
-  for (int32_t j = turn & (step - 1); j < 64; j += step)
-    for (int32_t i = j * 64; i < j * 64 + 64; i++) tint[i] = lit(i, 0);
+  const int32_t step = all ? 1 : q < 700 ? 4 : 16;
+  if (all) {
+    do facing(--all & 3, 0, 1);
+    while (all >= LAMPS);
+  } else facing(turn >> 2, turn & 3, 4);
+  for (int32_t j = LOW + (turn & (step - 1)); j < TOP; j += step)
+    for (int32_t i = j * 64 + LOW; i < j * 64 + TOP; i++) tint[i] = lit(i, 0);
 }
 
 void update(float dt, const InputFrame& input) {
@@ -358,7 +359,8 @@ void update(float dt, const InputFrame& input) {
   k2 = n2;
   k3 = n3;
   const int32_t n4 = knob256(lampsK);
-  if (n4 != k4 || !init) all = LAMPS;
+  if (n4 != k4) all = LAMPS;
+  if (!init) all = LAMPS * 2 - 1;  // all four before the first frame, and one a frame after that
   k4 = n4;
   if (!init) {
     init = true;
@@ -418,12 +420,19 @@ static inline void put(int32_t x, int32_t y, uint32_t c) { PFCanvas::setPixel(x,
 
 static inline uint32_t dim(uint32_t c, uint32_t k) { return ((((c & 0xff00ffu) * k) >> 8) & 0xff00ffu) | ((((c & 0xff00u) * k) >> 8) & 0xff00u); }
 static inline uint32_t more(uint32_t a) { return a * 362u >> 8 > 255u ? 255u : a * 362u >> 8; }
-static inline int32_t edge(int32_t a) { return (uint32_t)a > 63u ? (a < 0 ? 0 : 63) : a; }  // of the tables
+// where in the tables a lean is: i across, j down, in 128ths of a step
+static inline int32_t place(int32_t i, int32_t j) {
+  i >>= 7;
+  j >>= 7;
+  if ((uint32_t)(i - LOW) >= (uint32_t)(TOP - LOW)) i = i < LOW ? LOW : TOP - 1;
+  if ((uint32_t)(j - LOW) >= (uint32_t)(TOP - LOW)) j = j < LOW ? LOW : TOP - 1;
+  return j * 64 + i;
+}
 // an LED of cream, by which way it leans and how deep it lies
 static inline uint32_t see(int32_t x, int32_t y) {
   const int32_t p = y * W + x, d = OX[y & 3][x] + (x - y + 32) * NEAR;
-  const int32_t i = edge((Z[x < W - 1 ? p + 1 : p] - Z[x ? p - 1 : p] + OX[y & 3][x]) >> 7), j = edge((Z[y < H - 1 ? p + W : p] - Z[y ? p - W : p] + d) >> 7);
-  return dim(M[p] ? lit(j * 64 + i, M[p]) : tint[j * 64 + i], DEEP[(Z[p] >> 5) + 160]);
+  const int32_t q1 = place(Z[x < W - 1 ? p + 1 : p] - Z[x ? p - 1 : p] + OX[y & 3][x], Z[y < H - 1 ? p + W : p] - Z[y ? p - W : p] + d);
+  return dim(M[p] ? lit(q1, M[p]) : tint[q1], DEEP[(Z[p] >> 5) + 160]);
 }
 
 void draw() {
@@ -435,16 +444,15 @@ void draw() {
   const int32_t z1 = imax(lz, 200);
   for (int32_t l = 0; l < LAMPS; l++) shade(l, -lamp[l].lx * 256 / z1, -lamp[l].ly * 256 / z1);
   for (int32_t y = 0; y < H; y++) {
-    put(0, y, see(0, y));
-    const int16_t *p = Z + y * W + 1, *up = y ? p - W : p, *dn = y < H - 1 ? p + W : p, *ox = OX[y & 3] + 1;
-    int32_t a = p[-1], z = p[0], dy = (33 - y) * NEAR;
-    for (int32_t x = 1; x < W - 1; x++, p++, up++, dn++, ox++, dy += NEAR) {
-      const int32_t b = p[1], i = edge((b - a + *ox) >> 7), j = edge((*dn - *up + *ox + dy) >> 7);
-      put(x, y, dim(tint[j * 64 + i], DEEP[(z >> 5) + 160]));
+    const int16_t *p = Z + y * W, *up = y ? p - W : p, *dn = y < H - 1 ? p + W : p, *ox = OX[y & 3];
+    int32_t a = p[0], z = a, dy = (32 - y) * NEAR;
+    for (int32_t x = 0; x < W; x++, dy += NEAR) {
+      const int32_t b = x < W - 1 ? p[x + 1] : z, o = ox[x];
+      const uint32_t c = tint[place(b - a + o, dn[x] - up[x] + o + dy)], k = DEEP[(z >> 5) + 160], rb = (c & 0xff00ffu) * k;
+      PFCanvas::setPixel(x, y, (uint8_t)(rb >> 24), (uint8_t)(((c >> 8) & 255u) * k >> 8), (uint8_t)(rb >> 8));
       a = z;
       z = b;
     }
-    put(W - 1, y, see(W - 1, y));
   }
   for (int32_t y = box.y0; y < box.y1; y++)
     for (int32_t x = box.x0; x < box.x1; x++)

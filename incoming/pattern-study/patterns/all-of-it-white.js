@@ -20,7 +20,7 @@ const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
 const HW = 13 * 256; // half the comb, 256ths of an LED
 const TURN = 386, REACH = 13; // as tight as the hand turns, 65536ths of a turn to the half LED, and how far off that puts the middle of the turn, LEDs
-const LAMPS = 4;
+const LAMPS = 4, LOW = 4, TOP = 60; // nothing leans further than the slopes between these
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -53,7 +53,6 @@ const GELS = [ // a lamp and the one across from it: the two together are white.
   [255, 140, 8, 0, 112, 250],
   [255, 205, 0, 20, 60, 255],
   [140, 225, 0, 120, 50, 255],
-  [0, 215, 85, 255, 40, 165],
   [0, 205, 150, 255, 50, 95],
 ];
 const ORDER = [200, 320, 260, 380]; // when each comes back after the plain light, ticks
@@ -80,7 +79,7 @@ function bend(s, i) {
   const wave = (TURN * sin(i * s.wl + s.ph)) >> 14, a = iabs(s.k1);
   return s.k1 < 0 ? (wave * (256 - a)) >> 8 : (wave * (256 - a) + s.dir * TURN * a) >> 8;
 }
-const out = (s) => s.X < -(16 << 12) || s.X > (80 << 12) || s.Y < -(16 << 12) || s.Y > (144 << 12);
+const off = (s, m) => s.X < -(m << 12) || s.X > ((W + m) << 12) || s.Y < -(m << 12) || s.Y > ((H + m) << 12);
 function newStroke(s) {
   // it goes where the cream has stood longest
   let best = 0, old = 1 << 30;
@@ -100,7 +99,7 @@ function newStroke(s) {
   s.Y = (y << 12) - ((cos(s.h) * s.dir * REACH * round) >> 10);
   // and it starts far enough back to be at full stretch there
   s.i = 0;
-  while (s.i > round - 260 && !out(s)) {
+  while (s.i > round - 260 && !off(s, 15)) {
     s.X -= cos(s.h) >> 3;
     s.Y -= sin(s.h) >> 3;
     s.h = (s.h - bend(s, --s.i)) & 65535;
@@ -117,7 +116,7 @@ function stamp(s) {
   for (let y = y0; y < y1; y++)
     for (let x = x0, p = y * W + x0; x < x1; x++, p++) {
       const dx = x * 256 - X, dy = y * 256 - Y, f = (dx * c + dy * n) >> 14, u = (dy * c - dx * n) >> 14;
-      if (f < -320 || f > 1400) continue;
+      if (f < -512 || f > 1400) continue;
       const e = iabs(u) - HW;
       if (e < 0) {
         if (f < 128) Z[p] = C[(u + HW) >> 6];
@@ -130,22 +129,22 @@ function stamp(s) {
         if (h < Z[p]) Z[p] = h;
       }
     }
-  s.go++;
 }
 function stroke(s) {
-  stamp(s);
+  if (s.i & 1) stamp(s);
+  s.go++;
   const cx = s.X >> 16, cy = s.Y >> 16;
   if (cx >= 0 && cx < 4 && cy >= 0 && cy < 8) s.age[cy * 4 + cx] = s.n;
   s.h = (s.h + bend(s, s.i++)) & 65535;
   s.X += cos(s.h) >> 3;
   s.Y += sin(s.h) >> 3;
-  if (s.i < s.end && (s.i <= 0 || !out(s))) return false;
+  if (s.i < s.end && (s.i <= 0 || !off(s, 15))) return false;
   // off the cream, and over to where the next one starts
   s.fx = s.X;
   s.fy = s.Y;
   const from = s.h;
   newStroke(s);
-  s.wait = s.fly = 14 + rnd(s, 20) + (Math.max(iabs(s.X - s.fx), iabs(s.Y - s.fy)) >> 14);
+  s.wait = s.fly = 10 + rnd(s, 14) + (Math.max(iabs(s.X - s.fx), iabs(s.Y - s.fy)) >> 15);
   s.th = ((s.h - from + 16384) & 32767) - 16384; // a comb is the same comb the other way round
   return true;
 }
@@ -167,7 +166,7 @@ function pose(s, P) {
 // the lamps: a while of colour, then the plain light, then the next colours one lamp at a time
 function lamps(s) {
   if (++s.q === 130) {
-    s.g0 = (s.g0 + 2 + rnd(s, 3)) % GELS.length;
+    s.g0 = (s.g0 + 2 + rnd(s, 2)) % GELS.length;
     s.g1 = (s.g0 + 1) % GELS.length;
   }
   if (s.q <= s.act) return;
@@ -186,7 +185,7 @@ function sink(s, first, step) {
 function tick(s) {
   s.t = (s.t + 1) >>> 0;
   lamps(s);
-  const hurry = s.rush > 0 ? 3 : 1; // a turned knob is combed in at once
+  const hurry = s.rush > 0 ? 3 : off(s, 2) ? 2 : 1; // a turned knob is combed in at once, and nobody waits for a comb that is out of sight
   if (s.rush > 0) s.rush--;
   if (s.wait > 0) s.wait = Math.max(s.wait - hurry, 0);
   else {
@@ -215,7 +214,8 @@ export function update(dt, input, params) {
   s.k2 = k2;
   s.k3 = k3;
   const k4 = kn(kv[3]);
-  if (k4 !== s.k4 || !s.init) s.all = LAMPS;
+  if (k4 !== s.k4) s.all = LAMPS;
+  if (!s.init) s.all = LAMPS * 2 - 1; // all four before the first frame, and one a frame after that
   s.k4 = k4;
   if (!s.init) {
     s.init = true;
@@ -245,9 +245,9 @@ const ramp = (t, a, n) => clip(tdiv((t - a) * 256, n), 0, 256);
 // how much of lamp l a face catches by the way it leans, a byte a lamp, every step-th row of slopes
 function facing(s, l, first, step) {
   const lx = s.lx[l], ly = s.ly[l], lz = s.lz, kh = tdiv(262144, isqrt((2048 + 2 * lz) * 1024)), keep = ~(255 << (l * 8)); // kh: one over the length of lamp and eye together, Q8
-  for (let j = first; j < 64; j += step) {
-    let a = 32 * lx - (j - 32) * ly + 16 * lz;
-    for (let i = 0, q = j * 64; i < 64; i++, q++, a -= lx) {
+  for (let j = LOW + first; j < TOP; j += step) {
+    let a = (32 - LOW) * lx - (j - 32) * ly + 16 * lz;
+    for (let i = LOW, q = j * 64 + LOW; i < TOP; i++, q++, a -= lx) {
       let e = 0;
       if (a > 0) {
         const v = INV[q];
@@ -291,10 +291,10 @@ function light(s) {
     s.lx[l] = (cos(az) * ch) >> 18;
     s.ly[l] = (sin(az) * ch) >> 18;
   }
-  if (s.all) facing(s, --s.all, 0, 1);
+  const step = s.all ? 1 : s.q < 700 ? 4 : 16;
+  if (s.all) do facing(s, --s.all & 3, 0, 1); while (s.all >= LAMPS);
   else facing(s, s.f >> 2, s.f & 3, 4);
-  const step = s.all ? 1 : s.q < 700 ? 4 : 8;
-  for (let j = s.f & (step - 1); j < 64; j += step) for (let q = j * 64; q < j * 64 + 64; q++) s.tint[q] = lit(s, q, 0);
+  for (let j = LOW + (s.f & (step - 1)); j < TOP; j += step) for (let q = j * 64 + LOW; q < j * 64 + TOP; q++) s.tint[q] = lit(s, q, 0);
 }
 const dim = (c, k) => ((((c & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((c & 0xff00) * k) >>> 8) & 0xff00);
 function mix(a, b, k) {
@@ -305,7 +305,7 @@ function mix(a, b, k) {
 const NEAR = 14, BAY = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 function slope(Z, x, y) {
   const p = y * W + x, d = BAY[(y & 3) * 4 + (x & 3)] * 8;
-  const i = clip((Z[x < W - 1 ? p + 1 : p] - Z[x ? p - 1 : p] + 4096 + d - (x - 32) * NEAR) >> 7, 0, 63), j = clip((Z[y < H - 1 ? p + W : p] - Z[y ? p - W : p] + 4096 + d - (y - 64) * NEAR) >> 7, 0, 63);
+  const i = clip((Z[x < W - 1 ? p + 1 : p] - Z[x ? p - 1 : p] + 4096 + d - (x - 32) * NEAR) >> 7, LOW, TOP - 1), j = clip((Z[y < H - 1 ? p + W : p] - Z[y ? p - W : p] + 4096 + d - (y - 64) * NEAR) >> 7, LOW, TOP - 1);
   return j * 64 + i;
 }
 const more = (v) => Math.min((v * 362) >> 8, 255), bright = (c) => (more(c >> 16) << 16) | (more((c >> 8) & 255) << 8) | more(c & 255); // it is up nearer the lamps
