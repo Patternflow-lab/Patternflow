@@ -45,10 +45,11 @@ const DYE = [
   [0x40000c, 0xe8102c, 0xffa090], [0x001448, 0x1450ff, 0x9cc8ff], [0x003018, 0x00b464, 0xb4ffc8], [0x280048, 0xa028ff, 0xe8b8ff], [0x482000, 0xff9c0a, 0xffec9c], [0x4c0028, 0xff2c88, 0xffc0dc],
   [0x003040, 0x0ac8dc, 0xc8fcff], [0x38304c, 0xf4ecff, 0xffffff], [0x3c0c00, 0xff5a14, 0xffc896], [0x0c1030, 0x2c3c78, 0x8ca0e0], [0x3c3000, 0xffdc1e, 0xfff8b4], [0x181028, 0x4a3468, 0xb090d8],
 ];
-// the dyes of a cloth, its print, its hem and its lining, and then the room behind it, high and low
+// the dyes of a cloth, its print, its hem and its lining, and then the wall behind it, far from the light and near, for each way round
 const CUTS = [
-  [0, 4, 7, 6, 0x2c1458, 0x0894a4], [1, 7, 10, 5, 0x3c1400, 0xb81c48], [2, 10, 7, 8, 0x58102c, 0x7424c0], [3, 7, 6, 4, 0x043c5c, 0x149c50], [4, 0, 7, 1, 0x500848, 0x2828d8], [5, 7, 10, 2, 0x043c28, 0x1078d8],
-  [6, 1, 7, 0, 0x481c00, 0xb8186c], [7, 0, 1, 0, 0x2c0838, 0x10346c], [8, 7, 9, 6, 0x0c2c40, 0x7c7884], [10, 1, 5, 3, 0x2c0c50, 0xa82418], [9, 8, 10, 8, 0x4c2404, 0x5c8408], [7, 5, 10, 2, 0x3c0828, 0xa86404],
+  [0, 4, 7, 6, 0x031e3a, 0x670fbe, 0x3a3a03, 0x0d9e7a], [1, 7, 10, 5, 0x3a3a03, 0x9e0d9e, 0x03033a, 0x9e0d9e], [2, 10, 7, 8, 0x3a0303, 0x9e550d, 0x3a3a03, 0x3b0fbe], [3, 7, 6, 4, 0x1a030e, 0x9e0d31, 0x3a033a, 0x0d9e9e],
+  [4, 0, 7, 1, 0x033a03, 0x0d9e9e, 0x1a030e, 0x1d095a], [5, 7, 10, 2, 0x033a03, 0x0f0fbe, 0x1a0303, 0x7a9e0d], [6, 1, 7, 0, 0x3a0303, 0x9e0d9e, 0x03033a, 0x358435], [7, 0, 1, 0, 0x03033a, 0x0d9e9e, 0x3a0303, 0x3b0fbe],
+  [8, 7, 9, 6, 0x033a3a, 0x9e0d9e, 0x3a0303, 0x1d5a09], [10, 1, 5, 3, 0x033a03, 0x0b840b, 0x1e033a, 0x686674], [9, 8, 10, 8, 0x033a3a, 0x7a9e0d, 0x3a033a, 0x7a9e0d], [7, 5, 10, 2, 0x03033a, 0x0f0fbe, 0x3a3a03, 0x0f3bbe],
 ];
 const NC = CUTS.length, TX = 64, ROW = 512, INK = 4; // a dye is a row of 512 lights
 function shades(R, o, d) {
@@ -81,7 +82,7 @@ for (let x = 0; x < W; x++) for (let k = 0; k < LOW; k++) {
 }
 const LAMP = [[32, 150, 330, 21], [-20, 30, 330, 25], [32, 44, 300, 40], [84, 90, 330, 25], [32, -30, 330, 21]]; // where the light on the wall comes from, how strong, and how fast it dies away
 function room(s) {
-  const c = CUTS[s.cut], B = s.bg, p = s.lamp, flop = tdiv(s.nth, NC) & 1, lit = flop ? c[4] * 2 : c[5], dim = flop ? (c[5] >> 2) & 0x3f3f3f : c[4], tint = mix(0xc8b8a8, lit, 90);
+  const c = CUTS[s.cut], B = s.bg, p = s.lamp, flop = (tdiv(s.nth, NC) & 1) * 2, dim = c[4 + flop], lit = c[5 + flop], tint = mix(0xc8b8a8, lit, 90);
   for (let x = 0, o = 0; x < W; x++) for (let y = 0; y < H; y++, o++) {
     const e = y < PED0 ? 0 : PED[x * LOW + y - PED0], ax = x - LAMP[p][0], ay = y - LAMP[p][1], g = clip(LAMP[p][2] - (isqrt((ax * ax + ay * ay) << 6) * LAMP[p][3] >> 6), 0, 256);
     B[o] = e ? (e < 128 ? mix(0x20182c, tint, e * 2) : mix(0x100818, 0x80688c, (e - 128) * 2)) : mix(dim, lit, g);
@@ -228,7 +229,7 @@ function tick(s) {
   }
   for (let it = 0; it < 2; it++) {
     if (!it) { pass(s, 2, 0, N - 2, N, 15, BEND); pass(s, 2 * N, 0, N, N - 2, 15, BEND); }
-    if (!it) { pass(s, N + 1, 0, N - 1, N - 1, 14, PULL); pass(s, N - 1, 1, N, N - 1, 14, PULL); }
+    if (!it) { if (s.t & 1) pass(s, N + 1, 0, N - 1, N - 1, 14, PULL); else pass(s, N - 1, 1, N, N - 1, 14, PULL); } // cornerwise, one way at a tick
     pass(s, 1, 0, N - 1, N, 13, PULL); pass(s, N, 0, N, N - 1, 13, PULL);
     if (it) { pins(s); for (const t of T) touch(s, t, it); table(s); }
   }
@@ -256,7 +257,7 @@ function patch(s, a, i, j) { // four threads, and the cloth between them
   if (AT[a] < 0 || AT[b] < 0 || AT[c] < 0 || AT[d] < 0) return;
   if (SEEN[AT[a]] >> 16 > za + 150 && SEEN[AT[b]] >> 16 > zb + 150 && SEEN[AT[c]] >> 16 > zc + 150 && SEEN[AT[d]] >> 16 > zd + 150) return; // behind something
   const xa = SX[a], ya = SY[a], ux = SX[b] - xa, uy = SY[b] - ya, vx = SX[c] - xa, vy = SY[c] - ya, tx = SX[d] - SX[c], ty = SY[d] - SY[c], ex = SX[d] - SX[b], ey = SY[d] - SY[b];
-  const m = (Math.max(iabs(ux) + iabs(uy), iabs(tx) + iabs(ty)) + 255) >> 8, n = (Math.max(iabs(vx) + iabs(vy), iabs(ex) + iabs(ey)) + 255) >> 8; if (m > 16 || n > 16 || !m || !n) return;
+  const m = (Math.max(iabs(ux) + iabs(uy), iabs(tx) + iabs(ty)) + 216) >> 8, n = (Math.max(iabs(vx) + iabs(vy), iabs(ex) + iabs(ey)) + 216) >> 8; if (m > 16 || n > 16 || !m || !n) return;
   const side = Math.imul(ux + tx, vy + ey) - Math.imul(uy + ty, vx + ex) < 0, L = side ? LB : LF, im = IN[m], jn = IN[n];
   // from dot to dot along the cloth and across it: where on the panel, how near, and where on the print and how lit
   const wx = (((tx - ux) * jn) >> 16) * im >> 16, wy = (((ty - uy) * jn) >> 16) * im >> 16, mx = (ux * im) >> 16, my = (uy * im) >> 16, nx = (vx * jn) >> 16, ny = (vy * jn) >> 16;
@@ -285,5 +286,9 @@ export function draw(display, params) {
   // the near end of it first, and then what that hides need not be drawn
   const fj = SZ[(N >> 1)] > SZ[NN - (N >> 1)] ? 0 : N - 2, fi = SZ[(N >> 1) * N] > SZ[(N >> 1) * N + N - 1] ? 0 : N - 2;
   for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) { const u = iabs(fi - i), v = iabs(fj - j); patch(s, v * N + u, u, v); }
-  for (let x = 0, o = 0; x < W; x++) for (let y = 0; y < H; y++, o++) { const v = SEEN[(x + EX) * COL + EX + y] & 2047, c = v ? R[v] : B[o]; display.setPixel(x, y, c >>> 16, (c >> 8) & 255, c & 255); }
+  for (let x = 0, o = 0; x < W; x++) for (let y = 0; y < H; y++, o++) {
+    const q = (x + EX) * COL + EX + y; let v = SEEN[q] & 2047;
+    if (!v) { v = SEEN[q - 1] & 2047; if (!v || !(SEEN[q + 1] & 2047)) { v = SEEN[q - COL] & 2047; if (!(SEEN[q + COL] & 2047)) v = 0; } } // a gap of one LED in the cloth is closed
+    const c = v ? R[v] : B[o]; display.setPixel(x, y, c >>> 16, (c >> 8) & 255, c & 255);
+  }
 }

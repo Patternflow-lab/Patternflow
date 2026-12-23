@@ -54,20 +54,20 @@ static const uint32_t DYE[NC][3] = {
     {0x3c3000, 0xffdc1e, 0xfff8b4},
     {0x181028, 0x4a3468, 0xb090d8},
 };
-// the dyes of a cloth, its print, its hem and its lining, and then the room behind it, high and low
-static const uint32_t CUTS[NC][6] = {
-    {0, 4, 7, 6, 0x2c1458, 0x0894a4},
-    {1, 7, 10, 5, 0x3c1400, 0xb81c48},
-    {2, 10, 7, 8, 0x58102c, 0x7424c0},
-    {3, 7, 6, 4, 0x043c5c, 0x149c50},
-    {4, 0, 7, 1, 0x500848, 0x2828d8},
-    {5, 7, 10, 2, 0x043c28, 0x1078d8},
-    {6, 1, 7, 0, 0x481c00, 0xb8186c},
-    {7, 0, 1, 0, 0x2c0838, 0x10346c},
-    {8, 7, 9, 6, 0x0c2c40, 0x7c7884},
-    {10, 1, 5, 3, 0x2c0c50, 0xa82418},
-    {9, 8, 10, 8, 0x4c2404, 0x5c8408},
-    {7, 5, 10, 2, 0x3c0828, 0xa86404},
+// the dyes of a cloth, its print, its hem and its lining, and then the wall behind it, far from the light and near, for each way round
+static const uint32_t CUTS[NC][8] = {
+    {0, 4, 7, 6, 0x031e3a, 0x670fbe, 0x3a3a03, 0x0d9e7a},
+    {1, 7, 10, 5, 0x3a3a03, 0x9e0d9e, 0x03033a, 0x9e0d9e},
+    {2, 10, 7, 8, 0x3a0303, 0x9e550d, 0x3a3a03, 0x3b0fbe},
+    {3, 7, 6, 4, 0x1a030e, 0x9e0d31, 0x3a033a, 0x0d9e9e},
+    {4, 0, 7, 1, 0x033a03, 0x0d9e9e, 0x1a030e, 0x1d095a},
+    {5, 7, 10, 2, 0x033a03, 0x0f0fbe, 0x1a0303, 0x7a9e0d},
+    {6, 1, 7, 0, 0x3a0303, 0x9e0d9e, 0x03033a, 0x358435},
+    {7, 0, 1, 0, 0x03033a, 0x0d9e9e, 0x3a0303, 0x3b0fbe},
+    {8, 7, 9, 6, 0x033a3a, 0x9e0d9e, 0x3a0303, 0x1d5a09},
+    {10, 1, 5, 3, 0x033a03, 0x0b840b, 0x1e033a, 0x686674},
+    {9, 8, 10, 8, 0x033a3a, 0x7a9e0d, 0x3a033a, 0x7a9e0d},
+    {7, 5, 10, 2, 0x03033a, 0x0f0fbe, 0x3a3a03, 0x0f3bbe},
 };
 // where the light on the wall comes from, how strong it is, and how fast it dies away
 static const int16_t LAMP[5][4] = {{32, 150, 330, 21}, {-20, 30, 330, 25}, {32, 44, 300, 40}, {84, 90, 330, 25}, {32, -30, 330, 21}};
@@ -174,7 +174,7 @@ static void print(int32_t k) {  // the cloth laid flat, 64 by 64
     }
 }
 static void room() {  // a column at a time
-  const uint32_t *c = CUTS[cut], flop = (nth / NC) & 1, lit = flop ? c[4] * 2 : c[5], dim = flop ? (c[5] >> 2) & 0x3f3f3f : c[4], tint = mix(0xc8b8a8, lit, 90);
+  const uint32_t *c = CUTS[cut] + 4 + ((nth / NC) & 1) * 2, dim = c[0], lit = c[1], tint = mix(0xc8b8a8, lit, 90);
   const int16_t* p = LAMP[lamp];
   uint32_t* q = ROOM;
   for (int32_t x = 0; x < W; x++)
@@ -348,17 +348,17 @@ static inline void pull(Thread& a, Thread& b, int32_t sh, const int16_t* f) {
   b.y -= my;
   b.z -= mz;
 }
-template <int32_t OFF, int32_t SH>
-static void across(const int16_t* f) {  // each thread and the one OFF on, two rows of them that do not touch at a time
+template <int32_t BY, int32_t SH>
+static void across(const int16_t* f) {  // each thread and the one BY on, two rows of them that do not touch at a time
   for (Thread* p = P; p < P + NN; p += N)
     for (int32_t k = 0; k < 2; k++)
-      for (int32_t i = k * OFF; i < N - OFF; i += OFF * 2)
-        for (int32_t e = i; e < i + OFF && e < N - OFF; e++) pull(p[e], p[e + OFF], SH, f);
+      for (int32_t i = k * BY; i < N - BY; i += BY * 2)
+        for (int32_t e = i; e < i + BY && e < N - BY; e++) pull(p[e], p[e + BY], SH, f);
 }
-template <int32_t OFF, int32_t SH>
+template <int32_t BY, int32_t SH>
 static void down(const int16_t* f, int32_t i0, int32_t i1, int32_t j1) {
   for (int32_t j = 0; j < j1; j++)
-    for (Thread *p = P + j * N + i0, *const e = P + j * N + i1; p < e; p++) pull(p[0], p[OFF], SH, f);
+    for (Thread *p = P + j * N + i0, *const e = P + j * N + i1; p < e; p++) pull(p[0], p[BY], SH, f);
 }
 static void pins() {  // the thread on the top of each thing stays there, and no other gets farther from it than there is cloth between them
   for (const Thing& t : things) {
@@ -520,8 +520,8 @@ static void tick() {
     if (!it) {
       across<2, 15>(BEND);
       down<2 * N, 15>(BEND, 0, N, N - 2);
-      down<N + 1, 14>(PULL, 0, N - 1, N - 1);
-      down<N - 1, 14>(PULL, 1, N, N - 1);
+      if (now_ & 1) down<N + 1, 14>(PULL, 0, N - 1, N - 1);  // cornerwise, one way at a tick
+      else down<N - 1, 14>(PULL, 1, N, N - 1);
     }
     across<1, 13>(PULL);
     down<N, 13>(PULL, 0, N, N - 1);
@@ -568,7 +568,7 @@ static void patch(int32_t a, int32_t i, int32_t j) {  // four threads, and the c
   if ((AT[a] | AT[b] | AT[c] | AT[d]) < 0) return;
   if ((SEEN[AT[a]] >> 16) > za + 150 && (SEEN[AT[b]] >> 16) > zb + 150 && (SEEN[AT[c]] >> 16) > zc + 150 && (SEEN[AT[d]] >> 16) > zd + 150) return;  // behind something
   const int32_t xa = SX[a], ya = SY[a], ux = SX[b] - xa, uy = SY[b] - ya, vx = SX[c] - xa, vy = SY[c] - ya, tx = SX[d] - SX[c], ty = SY[d] - SY[c], ex = SX[d] - SX[b], ey = SY[d] - SY[b];
-  const int32_t m = (imax(iabs(ux) + iabs(uy), iabs(tx) + iabs(ty)) + 255) >> 8, n = (imax(iabs(vx) + iabs(vy), iabs(ex) + iabs(ey)) + 255) >> 8;
+  const int32_t m = (imax(iabs(ux) + iabs(uy), iabs(tx) + iabs(ty)) + 216) >> 8, n = (imax(iabs(vx) + iabs(vy), iabs(ex) + iabs(ey)) + 216) >> 8;
   if (m > 16 || n > 16 || !m || !n) return;
   const bool side = wmul(ux + tx, vy + ey) - wmul(uy + ty, vx + ex) < 0;
   const int32_t *L = side ? SZ + NN * 2 : SZ + NN, im = IN[m], jn = IN[n];
@@ -601,6 +601,10 @@ static void patch(int32_t a, int32_t i, int32_t j) {  // four threads, and the c
   }
 }
 
+static inline void put(int32_t x, int32_t y, const uint32_t* colour) {
+  const uint8_t* c = (const uint8_t*)colour;  // blue first
+  PFCanvas::setPixel(x, y, c[2], c[1], c[0]);
+}
 void draw() {
   if (!SEEN) return;
   PFCanvas::setFrame(FRAME_W, FRAME_H);
@@ -608,6 +612,7 @@ void draw() {
   int32_t *SY = SX + NN, *SZ = SY + NN, *LF = SZ + NN, *LB = LF + NN, *AT = LB + NN;
   memset(SEEN, 0, (W + EX * 2) * COL * 4);
   for (int32_t x = 0; x < W; x++) memcpy(SEEN + (x + EX) * COL + EX + PED0, DEPTH + x * LOW, LOW * 4);
+  int32_t left = COL * 256, right = 0, top = COL * 256, foot = 0;
   for (int32_t q = 0; q < NN; q++) {
     const Thread &p = P[q], &o = Q[q];
     const int32_t x = o.x + (((p.x - o.x) * f) >> 8), y = o.y + (((p.y - o.y) * f) >> 8), z = o.z + (((p.z - o.z) * f) >> 8), l = LIT[q];
@@ -615,6 +620,10 @@ void draw() {
     SX[q] = a;
     SY[q] = b;
     SZ[q] = nearness(y, z);
+    left = imin(left, a);
+    right = imax(right, a);
+    top = imin(top, b);
+    foot = imax(foot, b);
     AT[q] = a < 320 || a >= (W + EX * 2) * 256 - 320 || b < 320 || b >= COL * 256 - 320 ? -1 : (a >> 8) * COL + (b >> 8);
     LF[q] = clip((l * 3 >> 6) + 74, 24, 496);
     LB[q] = clip((l * -3 >> 6) + 60, 24, 496);
@@ -626,14 +635,26 @@ void draw() {
       const int32_t u = iabs(fi - i), v = iabs(fj - j);
       patch(v * N + u, u, v);
     }
+  // the cloth is nowhere past these, and there the wall can be put straight on
+  const int32_t x0 = (left >> 8) - EX - 1, x1 = (right >> 8) - EX + 2, y0 = clip((top >> 8) - EX - 1, 0, H), y1 = clip((foot >> 8) - EX + 2, y0, H);
   const uint32_t* B = ROOM;
   for (int32_t x = 0; x < W; x++, B += H) {
-    const int32_t* q = SEEN + (x + EX) * COL + EX;
-    for (int32_t y = 0; y < H; y++) {
-      const int32_t v = q[y] & 2047;
-      const uint8_t* c = (const uint8_t*)(v ? RAMP + v : B + y);  // blue first
-      PFCanvas::setPixel(x, y, c[2], c[1], c[0]);
+    const bool in = x >= x0 && x < x1;
+    const int32_t *q = SEEN + (x + EX) * COL + EX, a = in ? y0 : H, b = in ? y1 : H;
+    int32_t y = 0;
+    for (; y < a; y++) put(x, y, B + y);
+    for (; y < b; y++) {
+      int32_t v = q[y] & 2047;
+      if (!v) {  // a gap of one LED in the cloth is closed
+        v = q[y - 1] & 2047;
+        if (!v || !(q[y + 1] & 2047)) {
+          v = q[y - COL] & 2047;
+          if (!(q[y + COL] & 2047)) v = 0;
+        }
+      }
+      put(x, y, v ? RAMP + v : B + y);
     }
+    for (; y < H; y++) put(x, y, B + y);
   }
   PFCanvas::present();
 }
