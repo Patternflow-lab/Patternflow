@@ -605,7 +605,7 @@ static void cue() {
 // how many and how near
 static void crowd(bool jump) {
   const int32_t k = k2, n = k < 640 ? 1 : k < 800 ? 2 : k < 896 ? 3 : k < 976 ? 4 : 5;  // 256 to a step of the knob
-  const int32_t want = k < 512 ? 256 + (512 - k) * 200 / 512 : k < 640 ? 256 - (k - 512) * 30 / 128 : 190 - (k - 640) * 68 / 384, seat = k < 512 ? 54 * LED + (512 - k) * 12 * LED / 512 : 54 * LED;
+  const int32_t want = k < 512 ? 246 + (512 - k) * 210 / 512 : k < 640 ? 246 - (k - 512) * 22 / 128 : 190 - (k - 640) * 80 / 384, seat = k < 512 ? 54 * LED + (512 - k) * 12 * LED / 512 : 54 * LED;
   if (jump) zoom = far_, sc = (want * zoom) >> 8, sy = seat;
   else {
     if (t & 1) zoom += clip(far_ - zoom, -1, 1);

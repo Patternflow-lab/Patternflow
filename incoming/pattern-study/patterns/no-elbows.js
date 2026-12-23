@@ -467,7 +467,7 @@ function cue(s) {
 // how many and how near
 function crowd(s, jump) {
   const k = s.k2, n = k < 640 ? 1 : k < 800 ? 2 : k < 896 ? 3 : k < 976 ? 4 : 5; // 256 to a step of the knob
-  const want = k < 512 ? 256 + tdiv((512 - k) * 200, 512) : k < 640 ? 256 - tdiv((k - 512) * 30, 128) : 190 - tdiv((k - 640) * 68, 384), seat = k < 512 ? 54 * LED + tdiv((512 - k) * 12 * LED, 512) : 54 * LED;
+  const want = k < 512 ? 246 + tdiv((512 - k) * 210, 512) : k < 640 ? 246 - tdiv((k - 512) * 22, 128) : 190 - tdiv((k - 640) * 80, 384), seat = k < 512 ? 54 * LED + tdiv((512 - k) * 12 * LED, 512) : 54 * LED;
   if (jump) (s.zoom = s.far), (s.sc = (want * s.zoom) >> 8), (s.sy = seat);
   else (s.zoom += s.t & 1 ? clip(s.far - s.zoom, -1, 1) : 0), (s.sc += clip(((want * s.zoom) >> 8) - s.sc, -3, 3)), (s.sy += clip(seat - s.sy, -60, 60));
   for (let i = s.n; i < n; i++) { // newcomers swim in from the side
