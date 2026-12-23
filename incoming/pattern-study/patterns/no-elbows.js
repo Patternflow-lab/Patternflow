@@ -18,7 +18,7 @@
 
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
-const MOST = 5, ARMS = 8, NODES = 63, STARS = 4;
+const MOST = 5, ARMS = 8, NODES = 64, STARS = 4;
 const LED = 256; // everything is in 256ths of an LED
 const LEN = 80 * LED; // an arm
 const FAR = 140; // further than any part of it is from its eyes, LEDs
@@ -55,8 +55,8 @@ const ease = (t) => (((t * t) >> 8) * (768 - 2 * t)) >> 8; // 0 to 256
 // ---- what never changes ----------------------------------------------------
 const ROOT = new Int32Array(1024); // how far off the middle, 256 at the rim, by the square of it, 384 at the rim
 for (let i = 0; i < 1024; i++) ROOT[i] = isqrt(tdiv(i * 65536, 384));
-const FACE = new Int32Array(257); // how light a round thing is there, of 64
-for (let i = 0; i <= 256; i++) FACE[i] = 8 + tdiv(isqrt(65536 - i * i) * 32, 256);
+const FACE = new Int32Array(512).fill(8); // how light a round thing is there, of 64, and a rim of half an LED round the thinnest
+for (let i = 0; i < 256; i++) FACE[i] = 8 + tdiv(isqrt(65536 - i * i) * 32, 256);
 const PER = new Int32Array(1024); // one over a radius, Q16, by every eighth one
 for (let i = 0; i < 1024; i++) PER[i] = tdiv(65536, i * 8 + 4);
 const ROWS = 81;
@@ -67,16 +67,27 @@ for (let i = 0, k = 0; i < ROWS; i++) {
   KISS[i] = k;
   k += tdiv(65536, Math.max((THICK[i] * 3) >> 2, 400));
 }
-const BULB = [1700, 1960, 2010, 1860, 1760, 1990, 2480, 2900, 3130, 3200, 3150, 2960, 2600, 2100]; // half the head and the mantle, every three LEDs up from the mouth
-const SUCKER = new Uint8Array(256); // a sucker in 16 by 16: 1 its rim, 2 its cup
+// the head and the mantle from the chin up: how far from the last, and half the width, 256ths of an LED
+const BULB = [0, 300, 256, 900, 512, 1440, 832, 1700, 768, 1960, 768, 2010, 768, 1860, 768, 1760, 768, 1990, 768, 2480, 768, 2900, 768, 3130, 768, 3200, 768, 3150, 768, 2960, 768, 2620, 768, 2080, 512, 1560, 384, 900, 192, 300];
+const TEX = 28; // the rays of a starfish in its own little picture
+const FLAT = new Uint8Array(4096), RIDGE = new Uint8Array(4096); // a starfish: how far inside its rim, 128 on it, and how light it is
+for (let i = 0; i < 4096; i++) {
+  const x = ((i & 63) - 32) * 64, y = ((i >> 6) - 32) * 64, d = isqrt(x * x + y * y), R = TEX * 64, w = iabs((angle(x, y) % 13107) - 6553), q = 256 - tdiv(w * 256, 6554), rim = (R * (106 + ((150 * q * q) >> 16))) >> 8;
+  FLAT[i] = clip(128 + tdiv((rim - d) * 256, R), 0, 255);
+  RIDGE[i] = clip(128 - tdiv(d * 55, R) + (q > 200 && ((d * 7) >> 8) & 1 ? 30 : 0), 40, 160);
+}
+const PAD = 32, KIND = 104, SUIT = KIND * 5; // 64 shades of a colour with room on either side, and the five colours of a suit
+const SUCKER = new Int32Array(768); // a sucker in 16 by 16, over what is under the arm: none for the thinnest, its rim, and its cup too for the thickest
 for (let i = 0; i < 256; i++) {
   const x = (i & 15) * 2 - 15, y = (i >> 4) * 2 - 15, d = x * x + y * y;
-  SUCKER[i] = d < 40 ? 2 : d < 190 ? 1 : 0;
+  SUCKER[i] = KIND;
+  SUCKER[256 + i] = d < 190 ? KIND * 2 : KIND;
+  SUCKER[512 + i] = d < 40 ? KIND * 3 : d < 190 ? KIND * 2 : KIND;
 }
 
 // ---- grounds: five tiles of 64 by 128 --------------------------------------
 const TILES = 5;
-const LAND = new Uint8Array(N * TILES);
+const LAND = new Uint8Array(N * TILES), KINK = 1800; // an arm is straight for as long as it turns this much
 let seed = 676676;
 function dice(m) {
   seed ^= seed << 13;
@@ -493,6 +504,7 @@ function tick(s) {
   for (let k = 0; k < s.n; k++) life(s, s.oct[k], k);
   s.t = (s.t + 1) >>> 0;
 }
+const FREE = 0x80000000; // an LED with nothing on it: how much of it is free, of 128, in the top byte over its colour
 function newState() {
   const oct = [];
   for (let k = 0; k < MOST; k++) {
@@ -502,7 +514,7 @@ function newState() {
   }
   const star = [];
   for (let k = 0; k < STARS; k++) star.push({ x: 0, y: 0, c: 0, big: 0, grow: 0, rot: 0, wan: 0, wait: 0 });
-  return { star, rs: 1, t: 0, acc: 0, init: false, k1: 0, k2: 512, k3: 0, k4: 0, n: 0, sc: 256, sy: 54 * LED, cx: 0, cy: 0, fx: 0, fy: 0, vx: 0, vy: 0, bx: 0, by: 0, hd: 0, mode: 0, left: 0, sw: 0, land: 0, bag: 0, T0: 0, T1: 0, edge: 0, turn: 0, ax: 0, ay: 0, far: 256, zoom: 256, oct, px: new Uint32Array(N), bg: new Uint32Array(N), best: new Uint16Array(N).fill(65535), list: new Uint16Array(4096), lay: new Uint8Array(N), nl: 0, dye: new Uint32Array(MOST * 2 * 5 * 64), X: new Int32Array(64), Y: new Int32Array(64), R: new Int32Array(64), C: new Int32Array(64), S: new Int32Array(64), L: new Int32Array(64), A: new Int32Array(64), G0: new Uint32Array(384), G1: new Uint32Array(384) };
+  return { star, rs: 1, t: 0, acc: 0, init: false, k1: 0, k2: 512, k3: 0, k4: 0, n: 0, sc: 256, sy: 54 * LED, cx: 0, cy: 0, fx: 0, fy: 0, vx: 0, vy: 0, bx: 0, by: 0, hd: 0, mode: 0, left: 0, sw: 0, land: 0, bag: 0, T0: 0, T1: 0, edge: 0, turn: 0, ax: 0, ay: 0, far: 256, zoom: 256, oct, px: new Uint32Array(N), bed: new Uint32Array(N), id: new Uint8Array(N), dye: new Uint32Array(MOST * 2 * SUIT), X: new Int32Array(64), Y: new Int32Array(64), R: new Int32Array(64), C: new Int32Array(64), S: new Int32Array(64), D: new Int32Array(64), A: new Int32Array(64), half: 0, drawn: false, e: 0, m: 0, row: new Int32Array(W), row1: new Int32Array(W), G0: new Uint32Array(384), G1: new Uint32Array(384) };
 }
 export function setup() {}
 export function update(dt, input, params) {
@@ -532,226 +544,273 @@ export function update(dt, input, params) {
 }
 
 // ---- how it looks ----------------------------------------------------------
+// from the front to the back: eyes, heads, arms, webs, over a bed with the starfish on it
 const rgb = (r, g, b) => (r << 16) | (g << 8) | b;
-const FULL = 128; // all of an LED free, in the top byte over its colour
+const HOLD = 0x1000000;
 const part = (v, k) => (((((v & 0xff00ff) * k) >>> 7) & 0xff00ff) | ((((v & 0xff00) * k) >>> 7) & 0xff00)) >>> 0;
-// 64 shades of one colour, from its shade to its shine
+const dim = (v, k) => ((((v & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((v & 0xff00) * k) >>> 8) & 0xff00);
+const mix = (a, b, k) => ((((a & 0xff00ff) * (256 - k) + (b & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((a & 0xff00) * (256 - k) + (b & 0xff00) * k) >>> 8) & 0xff00);
+// 64 shades of one colour, from its shade to its shine; what the light misses goes violet
 function shades(D, o, r, g, b) {
-  for (let i = 0; i < 64; i++) {
-    const k = Math.min(36 + tdiv(i * 9, 2), 256), hi = Math.max(i - 42, 0) * 9, f = (c, w) => ((c * k + w * (256 - k)) >> 8) + (((255 - c) * hi) >> 8);
-    D[o + i] = rgb(f(r, 34), f(g, 0), f(b, 70)); // what the light misses goes violet
+  for (let e = 0; e < KIND; e++) {
+    const i = clip(e - PAD, 0, 63), k = Math.min(36 + tdiv(i * 9, 2), 256), hi = Math.max(i - 42, 0) * 9, f = (c, w) => ((c * k + w * (256 - k)) >> 8) + (((255 - c) * hi) >> 8);
+    D[o + e] = rgb(f(r, 34), f(g, 0), f(b, 70));
   }
 }
 function ramp(D, L, r, g, b) {
   for (let e = 0; e < 384; e++) {
     const i = clip(e - 64, 0, 255), j = Math.min(tdiv(i * 3, 256), 2), f = i * 3 - j * 256, c = (k, m) => (((L[1 + j * 3 + k] * (256 - f) + L[4 + j * 3 + k] * f) >> 8) * m) >> 8;
-    D[e] = rgb(c(0, r), c(1, g), c(2, b));
+    D[e] = (rgb(c(0, r), c(1, g), c(2, b)) | FREE) >>> 0;
   }
 }
-function ground(s) {
-  const F = s.bg, gx = s.cx >> 8, gy = s.cy >> 8, fx = (s.cx & 255) >> 4, fy = (s.cy & 255) >> 4, edge = (s.edge - s.cy) >> 8, U = s.X;
-  // the sun through the waves: big soft patches that drift, worked out every 8 LEDs
-  const sun = (i, y) => ((sin((gx + i * 8) * 700 + (gy + y) * 390 + s.t * 61) + sin((gx + i * 8) * -910 + (gy + y) * 520 + s.t * 43 + (sin((gy + y) * 330 - s.t * 29) >> 1))) * 17) >> 9;
-  for (let y = 0, p = 0; y < H; y++) {
-    if (!(y & 7)) for (let i = 0; i < 9; i++) (U[i] = sun(i, y)), (U[i + 16] = (sun(i, y + 8) - U[i]) >> 3);
-    else for (let i = 0; i < 9; i++) U[i] += U[i + 16];
-    let lit = 0, more = 0;
-    for (let x = 0; x < W; x++, p++) {
-      if (!(x & 7)) (lit = U[x >> 3]), (more = (U[(x >> 3) + 1] - lit) >> 3);
-      else lit += more;
-      const up = y - edge < ((LAND[3 * N + ((x + gx) & 63)] - 128) >> 4), O = up ? s.T1 : s.T0, T = O - (O & (N - 1));
-      const x0 = (x + gx + O) & 63, x1 = (x0 + 1) & 63, r0 = T + ((((y + gy) << 6) + O) & 8128), r1 = T + ((((y + gy + 1) << 6) + O) & 8128);
-      const v = ((LAND[r0 + x0] * (16 - fx) + LAND[r0 + x1] * fx) * (16 - fy) + (LAND[r1 + x0] * (16 - fx) + LAND[r1 + x1] * fx) * fy) >> 8;
-      F[p] = (up ? s.G1 : s.G0)[v + (lit >> 4) + 64];
-    }
-  }
+// what one part of one of them is painted with
+function skin(s, o, k, id, from, tip) {
+  const bare = Math.min(o.veil, s.k3 < 0 ? tdiv((256 + s.k3) * 104, 256) - 8 : FAR), loud = s.k3 > 0 ? tdiv((256 - s.k3) * 104, 256) - 8 : FAR * 2, sweep = o.front < FAR * 2;
+  return { D: k * 2 * SUIT + PAD, id: k * 16 + id, from, tip, at: o.at, front: o.front, crawl: o.front * 40, sweep, bare, loud, odd: sweep || bare < FAR || loud < FAR, inv: tdiv(65536, s.sc), spin: 32 + (k * 16 + id) * 11 };
 }
-// a round thing at node j: which LEDs are nearest to it of all of its own kind
-function stamp(s, j) {
-  const X = s.X[j], Y = s.Y[j], r = s.R[j], R = r + 128;
-  const xa = Math.max((X - R + 255) >> 8, 0), xb = Math.min((X + R) >> 8, W - 1), ya = Math.max((Y - R + 255) >> 8, 0), yb = Math.min((Y + R) >> 8, H - 1);
-  if (xa > xb || ya > yb) return;
-  const r16 = r >> 4, inv = tdiv(384 << 16, r16 * r16), lim = (r16 + 8) * (r16 + 8), B = s.best, F = s.px;
-  for (let y = ya; y <= yb; y++) {
-    const dy = (y * 256 - Y) >> 4, d0 = dy * dy;
-    for (let x = xa, p = y * W + xa; x <= xb; x++, p++) {
-      const dx = (x * 256 - X) >> 4, d = dx * dx + d0;
-      if (d >= lim || F[p] < 0x1000000) continue;
-      const key = (Math.min(Math.imul(d, inv) >> 16, 1022) << 6) | j, b = B[p];
-      if (key < b) {
-        if (b === 65535) {
-          if (s.nl >= 4096) continue;
-          s.list[s.nl++] = p;
-        }
-        B[p] = key;
+// a share a, of 256, of LED p goes to v: from what is left of the bed there
+function put(s, K, p, v, a) {
+  const q = s.px[p], k = ((q >>> 24) * a) >> 8;
+  s.px[p] = (q - k * HOLD - part(s.bed[p], k) + part(v, k)) >>> 0;
+  if (a >= 128 && !s.id[p]) s.id[p] = K.id;
+}
+// the skin of LED p: how light l, which of the five colours, and where on the part it is
+function cover(s, K, p, a, l, kind, sl, grain) {
+  const up = p >= W * 2 && p & 63 ? s.id[p - W * 2 - 1] : 0;
+  if (up && up !== K.id) l = (l >> 1) - 1; // what is over it keeps the light off
+  if (K.odd) {
+    const sp = sl >> 8, out = K.from + sp + (grain >> 5);
+    if (!kind && out > K.loud && ((sl + K.crawl) >> 11) & 1) kind = KIND * 4;
+    if (out > K.bare) return put(s, K, p, dim(s.bed[p], clip(110 + l * 4, 110, 256)), a); // the bed, as dark as it is round
+    if (K.sweep && (K.tip ? iabs(K.at - sp) + (grain >> 5) : K.at + out) >= K.front) kind += SUIT;
+  }
+  put(s, K, p, s.dye[K.D + kind + l], a);
+}
+// An arm, through its nodes: a line of LEDs across it for every LED it goes along, upright ones where it goes sideways.
+function limb(s, K, nn, way) {
+  for (let j = 0; j < nn - 1; j++) {
+    const C = s.C[j], S = s.S[j], flat = iabs(C) >= iabs(S), c = flat ? C : S, n = flat ? S : C; // how much of it goes along, and how much across
+    const X = flat ? s.X[j] : s.Y[j], Y = flat ? s.Y[j] : s.X[j], X1 = flat ? s.X[j + 1] : s.Y[j + 1], r0 = s.R[j], r1 = s.R[j + 1], at = s.A[j];
+    // where the next piece goes the other way there is a corner to fill
+    const turn = j < nn - 2 && iabs(s.C[j + 1]) >= iabs(s.S[j + 1]) !== flat, ext = turn ? (c < 0 ? -r0 : r0) : 0, E = X1 + ((ext * 3) >> 2);
+    const lo = Math.max((Math.min(X, E) + 255) >> 8, 0), hi = Math.min((Math.max(X, E) + 255) >> 8, flat ? W : H) - 1;
+    if (lo > hi) continue;
+    const slope = tdiv(n * 16384, c), sec = tdiv(1 << 26, iabs(c)), dr = tdiv((r1 - r0) * 256, X1 - X), per = PER[Math.min((r0 + r1) >> 4, 1023)], light = ((C * 15 - S * 9) >> 14) * way; // how much one side of it faces the light
+    const under = 40 + Math.max(15 - (at >> 8), 0) * 18, cup = r0 > 1450 ? 512 : r0 > 330 ? 256 : 0, row = 3 * N + (((at >> 7) + K.id * 5) & 127) * W, most = flat ? H : W, go = flat ? W : 1, dal = (flat ? S : C) * 256, dac = (flat ? C : -S) * 256;
+    for (let q = lo; q <= hi; q++) {
+      const d = q * 256 - X, r = r0 + ((d * dr) >> 8), half = ((r + 128) * sec) >> 12, mid = Y + ((d * slope) >> 14), a0 = Math.max((mid - half + 255) >> 8, 0), a1 = Math.min((mid + half) >> 8, most - 1);
+      const dx = flat ? d : a0 * 256 - Y, dy = flat ? a0 * 256 - Y : d;
+      let al = dx * C + dy * S, ac = dy * C - dx * S;
+      for (let i = a0, p = flat ? a0 * W + q : q * W + a0; i <= a1; i++, p += go, al += dal, ac += dac) {
+        if (s.px[p] < HOLD) continue;
+        const across = ac >> 14, a = Math.min(r - iabs(across) + 128, 256);
+        if (a <= 0) continue;
+        const u = ((across * per) >> 8) * way, sl = at + (((al >> 14) * K.inv) >> 8), grain = LAND[row + (((across >> 7) + K.spin) & 63)];
+        let l = FACE[iabs(u)] - ((u * light) >> 8), kind = 0;
+        if (u > under) {
+          const m = clip(sl >> 8, 0, ROWS - 2), ph = KISS[m] + (((KISS[m + 1] - KISS[m]) * (sl & 255)) >> 8);
+          kind = SUCKER[cup + (Math.max((Math.min(u, 256) - 64) * 21, 0) >> 8) * 16 + ((ph & 255) >> 4)];
+          l = 24 + ((l * 5) >> 3);
+        } else l += (grain - 120) >> 4;
+        cover(s, K, p, a, l, kind, sl, grain);
       }
     }
   }
 }
-const EYE = [0xffc828, 0x9cf0ff];
-function mix(a, b, k) {
-  const z = 256 - k;
-  return ((((a & 0xff00ff) * z + (b & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((a & 0xff00) * z + (b & 0xff00) * k) >>> 8) & 0xff00);
+// The head and the mantle, through its nodes, whose width changes quickly. Every LED belongs to the piece between the two
+// cuts it lies between, and a row of a piece goes from one of its four sides to another: an edge is where it crosses the
+// row, 2^18 to an LED, and how far it moves in a row.
+const STEEP = 512; // less than this and the row runs along it
+function side(s, X, Y, nx, ny, y) {
+  const m = tdiv(-ny * 1024, nx);
+  s.e = X * 1024 + (y * 256 - Y) * m;
+  s.m = m * 256;
 }
-const HOLD = 0x1000000;
-function put(s, p, v, a, id) {
-  const q = s.px[p], k = ((q >>> 24) * a) >> 8;
-  s.px[p] = (q - k * HOLD + part(v, k)) >>> 0;
-  if (a >= 128 && !s.lay[p]) s.lay[p] = id;
-}
-const dim = (v, k) => ((((v & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((v & 0xff00) * k) >>> 8) & 0xff00);
-// everything the nodes of one part cover
-function paint(s, o, k, id, nn, side, from, tip) {
-  const inv = tdiv(65536, s.sc), D = k * 640, bare = Math.min(o.veil, s.k3 < 0 ? tdiv((256 + s.k3) * 104, 256) - 8 : FAR), loud = s.k3 > 0 ? tdiv((256 - s.k3) * 104, 256) - 8 : FAR * 2, big = s.sc > 200;
-  for (let i = 0; i < s.nl; i++) {
-    const p = s.list[i], key = s.best[p], j = key & 63, r = s.R[j];
-    s.best[p] = 65535;
-    const a = Math.min(((r * (256 - ROOT[key >> 6])) >> 8) + 128, 256);
-    if (a <= 0) continue;
-    const dx = (p & 63) * 256 - s.X[j], dy = (p >> 6) * 256 - s.Y[j], per = PER[Math.min(r >> 3, 1023)];
-    const across = (dy * s.C[j] - dx * s.S[j]) >> 14, along = (dx * s.C[j] + dy * s.S[j]) >> 14, u = clip((across * per) >> 8, -256, 256);
-    const sl = s.A[j] + ((along * inv) >> 8), sp = Math.max(sl >> 8, 0);
-    let l = FACE[iabs(u)] - ((u * s.L[j]) >> 8);
-    if (!side && j === nn - 1 && along > 0) l = FACE[Math.min(ROOT[key >> 6], 256)] - (((dx * 9 + dy * 15) * per) >> 16);
-    const grain = LAND[3 * N + ((sp * 2 + id * 5) & 127) * W + ((((across * inv) >> 15) + 32 + id * 11) & 63)];
-    const far = from + sp + (grain >> 5), set = (tip ? iabs(o.at - sp) + (grain >> 5) : o.at + far) < o.front ? 0 : 320;
-    let kind = 0;
-    if (side) {
-      const w = u * side;
-      if (w > 40 + Math.max(15 - sp, 0) * 18) {
-        kind = 1;
-        if (w > 64 && r > 330) {
-          const m = Math.min(sp, ROWS - 2), ph = KISS[m] + (((KISS[m + 1] - KISS[m]) * (sl & 255)) >> 8), q = SUCKER[(((w - 64) * 21) >> 8) * 16 + ((ph & 255) >> 4)];
-          if (q) kind = q === 2 && r > 1450 ? 3 : 2;
-        }
-      } else l += (grain - 128) >> 4;
-    } else l += (grain - 110) >> 4;
-    if (kind < 1 && far > loud && ((sl + o.front * 40) >> 11) & 1) kind = 4;
-    // what is over it keeps the light off
-    const up = p - W * 2 - 1;
-    let shade = false;
-    if (up >= 0 && (p & 63) > 0) {
-      const q = s.lay[up];
-      shade = q > 0 && q !== id;
+function bulb(s, K, nn) {
+  for (let j = 0; j < nn - 1; j++) {
+    const X = s.X[j], Y = s.Y[j], X1 = s.X[j + 1], Y1 = s.Y[j + 1], C = s.C[j], S = s.S[j], b = j ? j - 1 : 0, e = j < nn - 2 ? j + 1 : j, r0 = s.R[j], r1 = s.R[j + 1], at = s.A[j], thick = Math.max(r0, r1) + 128;
+    const ax = (s.C[b] + C) >> 1, ay = (s.S[b] + S) >> 1, bx = (s.C[e] + C) >> 1, by = (s.S[e] + S) >> 1;
+    const kink = Math.max(iabs((s.C[b] * S - s.S[b] * C) >> 14), iabs((s.C[e] * S - s.S[e] * C) >> 14)), wy = (iabs(C) * thick + iabs(S) * ((thick * kink) >> 14)) >> 14;
+    const ya = Math.max((Math.min(Y, Y1) - wy + 255) >> 8, 0), yb = Math.min((Math.max(Y, Y1) + wy) >> 8, H - 1);
+    if (ya > yb || Math.min(X, X1) - thick * 2 >= W * LED || Math.max(X, X1) + thick * 2 < 0) continue;
+    // the cut it starts at, the cut it ends at, and its two long sides
+    let e0 = 0, m0 = 0, e1 = 0, m1 = 0, e2 = 0, m2 = 0, half = 0;
+    if (iabs(ax) >= STEEP) side(s, X, Y, ax, ay, ya), (e0 = s.e), (m0 = s.m);
+    if (iabs(bx) >= STEEP) side(s, X1, Y1, bx, by, ya), (e1 = s.e), (m1 = s.m);
+    if (iabs(S) >= STEEP) side(s, X, Y, S, -C, ya), (e2 = s.e), (m2 = s.m), (half = tdiv(thick << 14, iabs(S)) * 1024);
+    const slope = tdiv((r1 - r0) * 256, s.D[j]), norm = tdiv(65536, isqrt(65536 + slope * slope)), light = (C * 15 - S * 9) >> 14;
+    for (let y = ya; y <= yb; y++, e0 += m0, e1 += m1, e2 += m2) {
+      const dy = y * 256 - Y;
+      let lo = 0, hi = W - 1;
+      if (ax >= STEEP) lo = Math.max(lo, (e0 + 262143) >> 18);
+      else if (ax <= -STEEP) hi = Math.min(hi, e0 >> 18);
+      else if (dy * ay < 0) continue;
+      if (bx >= STEEP) hi = Math.min(hi, (e1 - 1) >> 18);
+      else if (bx <= -STEEP) lo = Math.max(lo, (e1 >> 18) + 1);
+      else if ((y * 256 - Y1) * by >= 0) continue;
+      if (half) (lo = Math.max(lo, (e2 - half + 262143) >> 18)), (hi = Math.min(hi, (e2 + half) >> 18));
+      let al = (lo * 256 - X) * C + dy * S, ac = dy * C - (lo * 256 - X) * S;
+      for (let x = lo, p = y * W + lo; x <= hi; x++, p++, al += C * 256, ac -= S * 256) {
+        if (s.px[p] < HOLD) continue;
+        const along = al >> 14, across = ac >> 14, r = r0 + ((along * slope) >> 8), a = Math.min((((r - iabs(across)) * norm) >> 8) + 128, 256);
+        if (a <= 0) continue;
+        const u = clip((across * PER[clip(r >> 3, 0, 1023)]) >> 8, -256, 256), sl = at + ((along * K.inv) >> 8), grain = LAND[3 * N + (((sl >> 7) + K.id * 5) & 127) * W + (((across >> 7) + K.spin) & 63)];
+        cover(s, K, p, a, FACE[iabs(u)] - ((u * light) >> 8) + ((grain - 120) >> 4), 0, sl, grain);
+      }
     }
-    if (kind && kind < 4) l = 24 + ((l * 5) >> 3);
-    l = clip(shade ? (l >> 1) - 1 : l, 0, 63);
-    let c;
-    if (far > bare) {
-      c = dim(s.bg[p], Math.min(110 + l * 4, 256));
-    } else c = s.dye[D + set + kind * 64 + l];
-    put(s, p, c, a, id);
   }
-  s.nl = 0;
 }
 function node(s, j, x, y, r, h, at) {
-  const c = cos(h), n = sin(h);
   s.X[j] = x;
   s.Y[j] = y;
   s.R[j] = r;
-  s.C[j] = c;
-  s.S[j] = n;
+  s.C[j] = cos(h);
+  s.S[j] = sin(h);
   s.A[j] = at;
-  s.L[j] = (c * 15 - n * 9) >> 14; // how much one side of it faces the light
 }
 function arm(s, o, k, i) {
   const A = o.arm[i], sc = s.sc, a = mouth(s, o, i), sw = s.sw;
-  const th = A.loose ? A.sth : A.th + ((i16(A.sth - A.th) * sw) >> 8), b = Math.max(A.loose ? A.sb : A.b + (((A.sb - A.b) >> 4) * sw >> 4), 4 * LED), side = A.side;
-  const bow = clip(i16(a - th) >> 1, -8000, 8000), wave = 1500 + ((sw * 1500) >> 8);
+  const th = A.loose ? A.sth : A.th + ((i16(A.sth - A.th) * sw) >> 8), b = Math.max(A.loose ? A.sb : A.b + ((((A.sb - A.b) >> 4) * sw) >> 4), 4 * LED);
+  const most = Math.min((b * 3) >> 1, 8000), bow = clip(i16(a - th) >> 1, -most, most), wave = 1500 + ((sw * 1500) >> 8), over = b >> 4, least = tdiv(65536, sc); // no tighter a bend than it is thick
+  const bent = tdiv(iabs(bow) * 2, b >> 8) + (wave >> 3);
   let x = s.bx - s.cx, y = s.by - s.cy, hc = th - bow, nn = 0;
-  for (let at = 0; at < LEN && nn < NODES; nn++) {
-    const m = at >> 8, r = THICK[m] + (((THICK[m + 1] - THICK[m]) * (at & 255)) >> 8), step = Math.max((r * 115) >> 8, tdiv(65536, sc));
-    let h = hc;
-    if (at < b) h = th + bow - tdiv(bow * 2 * (at >> 4), b >> 4);
-    h += (((sin((at * 5 - A.w) & 65535) * wave) >> 14) * Math.min(at, 20 * LED) >> 8) * 13 >> 8;
+  for (let at = 0; nn < NODES; nn++) {
+    const m = Math.min(at >> 8, ROWS - 2), r = THICK[m] + (((THICK[m + 1] - THICK[m]) * (at & 255)) >> 8);
+    // how fast it turns there, by the LED, and so how far to the next node
+    const rate = at < b ? 0 : (tdiv(A.q * 11, ((LEN - at) >> 8) + 3) * Math.min((at - b) >> 3, 256)) >> 8, step = clip(tdiv(KINK * 256, bent + rate), least, least * 7), mid = at + (step >> 1);
+    let h = at < b ? th + bow - tdiv(bow * 2 * (mid >> 4), over) : hc + A.side * ((rate * step) >> 9);
+    if (at >= b) hc += A.side * ((rate * step) >> 8);
+    h += (((((sin((mid * 5 - A.w) & 65535) * wave) >> 14) * Math.min(mid, 20 * LED)) >> 8) * 13) >> 8;
     node(s, nn, x, y, Math.max((r * sc) >> 8, 150), h, at);
-    const d = (step * sc) >> 8;
-    x += (s.C[nn] * d) >> 14;
-    y += (s.S[nn] * d) >> 14;
-    at += step;
-    if (at > b) hc += side * ((tdiv(A.q * 256, ((LEN - at) >> 8) + 3) >> 8) * 11 * Math.min((at - b) >> 3, 256) >> 8) * step >> 8;
+    s.D[nn] = (step * sc) >> 8;
+    if (at >= LEN) break;
+    x += (s.C[nn] * s.D[nn]) >> 14;
+    y += (s.S[nn] * s.D[nn]) >> 14;
+    at = Math.min(at + step, LEN);
   }
-  s.nl = 0;
-  for (let j = 0; j < nn; j++) stamp(s, j);
-  paint(s, o, k, k * 16 + i + 2, nn, side, 8, i === o.src);
+  limb(s, skin(s, o, k, i + 2, 8, i === o.src), Math.min(nn + 1, NODES), A.side);
 }
-function eye(s, o, k, x, y) { // the pupil stays level whichever way the head leans
-  const R = (860 * s.sc) >> 8, r = (640 * s.sc) >> 8, cy = (y + 128) & -256, id = k * 16 + 1, thin = Math.max((R * 40) >> 8, 130), D = k * 640 + (o.front > o.at + 8 ? 0 : 320);
-  for (let py = Math.max((cy - R - 128) >> 8, 0); py <= Math.min((cy + R + 255) >> 8, H - 1); py++) for (let px = Math.max((x - R - 128) >> 8, 0); px <= Math.min((x + R + 255) >> 8, W - 1); px++) {
-    const dx = px * 256 - x, dy = py * 256 - cy, d = isqrt(dx * dx + dy * dy), a = clip(R + 128 - d, 0, 256);
-    if (!a) continue;
-    const q = py * W + px, slit = (clip(thin + 128 - iabs(dy), 0, 256) * clip(((r * 210) >> 8) + 128 - iabs(dx), 0, 256)) >> 8, iris = clip(r + 128 - d, 0, 256);
-    let v = s.dye[D + 64 + clip(38 - tdiv((dx * 9 + dy * 15), R), 0, 63)];
-    v = mix(v, mix(d > r - 60 ? 0x140a28 : EYE[o.now === 2 ? 1 : 0], 0x08041c, slit), iris);
-    put(s, q, v, a, id);
+const near = (d2, inv, R) => (ROOT[Math.min(Math.imul(d2, inv) >> 16, 1023)] * R) >> 8; // the root of it, 256ths of an LED
+function eye(s, o, K, x, y) { // the pupil stays level whichever way the head leans
+  const R = ((860 * s.sc) >> 8) + 128, r = (640 * s.sc) >> 8, my = (y + 128) & -256, thin = Math.max((R * 38) >> 8, 130), D = K.D + KIND + (o.front > o.at + 8 ? 0 : SUIT), inv = tdiv(384 << 16, (R >> 4) * (R >> 4)), gold = o.now === 2 ? 0x9cf0ff : 0xffc828, li = tdiv(65536, R);
+  for (let qy = Math.max((my - R + 255) >> 8, 0); qy <= Math.min((my + R) >> 8, H - 1); qy++) for (let qx = Math.max((x - R + 255) >> 8, 0); qx <= Math.min((x + R) >> 8, W - 1); qx++) {
+    const dx = qx * 256 - x, dy = qy * 256 - my, d = near((dx >> 4) * (dx >> 4) + (dy >> 4) * (dy >> 4), inv, R), a = Math.min(R - d, 256);
+    if (a <= 0) continue;
+    const slit = (clip(thin + 128 - iabs(dy), 0, 256) * clip(((r * 210) >> 8) + 128 - iabs(dx), 0, 256)) >> 8, iris = clip(r + 128 - d, 0, 256), v = s.dye[D + clip(38 - (((dx * 9 + dy * 15) * li) >> 16), 0, 63)];
+    put(s, K, qy * W + qx, mix(v, mix(d > r - 60 ? 0x140a28 : gold, 0x08041c, slit), iris), a);
+  }
+}
+// the web they all grow out of
+function web(s, K, x, y, r) {
+  const R = r + 128, inv = tdiv(384 << 16, (R >> 4) * (R >> 4)), li = tdiv(65536, R);
+  for (let qy = Math.max((y - R + 255) >> 8, 0); qy <= Math.min((y + R) >> 8, H - 1); qy++) for (let qx = Math.max((x - R + 255) >> 8, 0); qx <= Math.min((x + R) >> 8, W - 1); qx++) {
+    const p = qy * W + qx;
+    if (s.px[p] < HOLD) continue;
+    const dx = qx * 256 - x, dy = qy * 256 - y, d = near((dx >> 4) * (dx >> 4) + (dy >> 4) * (dy >> 4), inv, R), a = Math.min(R - d, 256);
+    if (a > 0) cover(s, K, p, a, 26 - (((dx * 9 + dy * 15) * li) >> 16), 0, d, 128);
   }
 }
 function octopus(s, o, k) {
-  const D = k * 640, sc = s.sc;
+  const D = k * 2 * SUIT, sc = s.sc;
   for (let e = 0; e < 2; e++) {
-    const S = SKINS[e ? o.old : o.now], at = D + e * 320;
+    const S = SKINS[e ? o.old : o.now], at = D + e * SUIT;
     shades(s.dye, at, S[0], S[1], S[2]);
-    shades(s.dye, at + 64, S[3], S[4], S[5]);
-    shades(s.dye, at + 128, S[6], S[7], S[8]);
-    shades(s.dye, at + 192, S[3] >> 1, S[4] >> 1, S[5] >> 1);
-    shades(s.dye, at + 256, S[9], S[10], S[11]);
+    shades(s.dye, at + KIND, S[3], S[4], S[5]);
+    shades(s.dye, at + KIND * 2, S[6], S[7], S[8]);
+    shades(s.dye, at + KIND * 3, S[3] >> 1, S[4] >> 1, S[5] >> 1);
+    shades(s.dye, at + KIND * 4, S[9], S[10], S[11]);
   }
-  const x0 = o.x - s.cx, y0 = o.y - s.cy, c = cos(o.be), n = sin(o.be);
+  const x0 = o.x - s.cx, y0 = o.y - s.cy, c = cos(o.be), n = sin(o.be), K = skin(s, o, k, 1, 0, false);
   // eyes, then the head and the mantle, then the arms from the outside in
-  for (let e = -1; e < 2; e += 2) eye(s, o, k, x0 + ((c * 5 * sc) >> 14) - ((n * e * 7 * sc) >> 14), y0 + ((n * 5 * sc) >> 14) + ((c * e * 7 * sc) >> 14));
-  s.nl = 0;
-  let x = x0 - ((c * 2 * sc) >> 14), y = y0 - ((n * 2 * sc) >> 14), h = o.be;
-  const nn = BULB.length, puff = (sin(s.t * 420 + k * 9000) >> 9) - ((o.shut * 34) >> 8);
-  for (let j = 0; j < nn; j++) {
-    const r = BULB[j] + (j > 4 ? (BULB[j] * puff) >> 8 : 0);
-    node(s, j, x, y, (r * sc) >> 8, h, j * 3 * LED);
-    x += (s.C[j] * 3 * sc) >> 14;
-    y += (s.S[j] * 3 * sc) >> 14;
-    h += j > 3 ? o.bend >> 2 : 0;
+  for (let e = -1; e < 2; e += 2) eye(s, o, K, x0 + ((c * 5 * sc) >> 14) - ((n * e * 7 * sc) >> 14), y0 + ((n * 5 * sc) >> 14) + ((c * e * 7 * sc) >> 14));
+  let x = x0 - ((((c * 2112) >> 8) * sc) >> 14), y = y0 - ((((n * 2112) >> 8) * sc) >> 14), h = o.be, at = -1600;
+  const puff = (sin(s.t * 420 + k * 9000) >> 9) - ((o.shut * 34) >> 8), skip = sc < 170 ? 2 : 1; // small ones by every other node
+  let nn = 0;
+  for (let j = 0; j < 20; j += skip, nn++) {
+    let step = 0;
+    for (let i = 1; i <= skip && j + i < 20; i++) step += BULB[(j + i) * 2];
+    const r = BULB[j * 2 + 1] + (j > 7 ? (BULB[j * 2 + 1] * puff) >> 8 : 0), d = (step * sc) >> 8;
+    node(s, nn, x, y, (r * sc) >> 8, h, at);
+    s.D[nn] = d;
+    x += (s.C[nn] * d) >> 14;
+    y += (s.S[nn] * d) >> 14;
+    at += step;
+    if (j > 6) h += (o.bend * skip) >> 2;
   }
-  for (let j = 0; j < nn; j++) stamp(s, j);
-  paint(s, o, k, k * 16 + 1, nn, 0, 0, false);
+  bulb(s, K, nn);
   for (const i of [7, 0, 6, 1, 5, 2, 4, 3]) arm(s, o, k, i);
-  // the web they all grow out of
-  node(s, 0, x0 - ((c * 6 * sc) >> 14), y0 - ((n * 6 * sc) >> 14), ((3300 - o.shut * 5) * sc) >> 8, o.be, 0);
-  s.nl = 0;
-  stamp(s, 0);
-  paint(s, o, k, k * 16 + 10, 1, 0, 8, false);
+  web(s, skin(s, o, k, 10, 8, false), x0 - ((c * 6 * sc) >> 14), y0 - ((n * 6 * sc) >> 14), ((3300 - o.shut * 5) * sc) >> 8);
 }
-// a starfish, lying on the ground
-function starfish(s, S) {
+// a starfish and its shadow, lying on the bed, from row ya to row yb
+function starfish(s, S, ya, yb) {
   const R = (((1700 * Math.max(s.sc, 170)) >> 8) * ease(S.big)) >> 8, x = S.x - s.cx, y = S.y - s.cy;
   if (R < 200) return;
-  const K = SKINS[S.c];
-  for (let py = Math.max((y - R - 128) >> 8, 0); py <= Math.min((y + R + 640) >> 8, H - 1); py++) for (let px = Math.max((x - R - 128) >> 8, 0); px <= Math.min((x + R + 640) >> 8, W - 1); px++) {
-    for (let low = 1; low >= 0; low--) { // its shadow, and then it
-      const dx = px * 256 - x - low * 300, dy = py * 256 - y - low * 400, d = isqrt(dx * dx + dy * dy);
-      if (d > R + 128) continue;
-      const w = iabs((((angle(dx, dy) + S.rot) & 65535) % 13107) - 6553), q = 256 - tdiv(w * 256, 6554), rim = (R * (106 + ((150 * q * q) >> 16))) >> 8, a = clip(rim - d + 128, 0, 256), p = py * W + px;
-      if (!a) continue;
-      const v = s.bg[p];
-      if (low) s.bg[p] = dim(v, 256 - ((a * 90) >> 8));
-      else {
-        const l = clip(256 - tdiv(d * 110, R) - tdiv((dx * 9 + dy * 15) * 4, R) + (q > 200 && (d >> 8) & 1 ? 60 : 0), 90, 330), wan = Math.min(S.wan, 256), c = (j, g) => Math.min((((K[j] * (256 - wan) + g * wan) >> 8) * l) >> 8, 255);
-        s.bg[p] = mix(v, rgb(c(0, 226), c(1, 220), c(2, 214)), a);
+  const wan = Math.min(S.wan, 256), tone = (j, v) => (SKINS[S.c][j] * (256 - wan) + v * wan) >> 8, r = tone(0, 226), g = tone(1, 220), b = tone(2, 214);
+  const c = cos(S.rot), n = sin(S.rot), li = tdiv(65536, R), into = (v) => tdiv((v >> 8) * TEX, R) * 256, du = tdiv(TEX * 256 * c, R), dv = tdiv(TEX * 256 * n, R), su = into(300 * c - 400 * n), sv = into(300 * n + 400 * c);
+  const xa = Math.max((x - R - 128 + 255) >> 8, 0), xb = Math.min((x + R + 428) >> 8, W - 1);
+  const inside = (u, v) => ((u | v) >>> 0 < 1048576 ? clip((((FLAT[(v >> 14) * 64 + (u >> 14)] - 128) * R) >> 8) + 128, 0, 256) : 0);
+  for (let qy = Math.max((y - R - 128 + 255) >> 8, ya); qy <= Math.min((y + R + 528) >> 8, yb); qy++) {
+    const dy = qy * 256 - y;
+    let dx = xa * 256 - x, u = into(dx * c - dy * n) + 524288, v = into(dx * n + dy * c) + 524288;
+    for (let qx = xa, p = qy * W + xa; qx <= xb; qx++, p++, dx += 256, u += du, v += dv) {
+      const a = inside(u, v), low = a < 256 ? inside(u - su, v - sv) : 0;
+      let q = s.bed[p] & 0xffffff;
+      if (low) q = dim(q, 256 - ((low * 90) >> 8));
+      if (a) {
+        const l = clip(RIDGE[(v >> 14) * 64 + (u >> 14)] * 2 - (((dx * 9 + dy * 15) * li) >> 14), 90, 330);
+        q = mix(q, rgb(Math.min((r * l) >> 8, 255), Math.min((g * l) >> 8, 255), Math.min((b * l) >> 8, 255)), a);
       }
+      s.bed[p] = (q | FREE) >>> 0;
+    }
+  }
+}
+// one row of a ground, between its LEDs as the picture is, 256 to a step
+function line(s, T, y, D) {
+  const O = T & (N - 1), u = (s.cx & 255) >> 4, v = (s.cy & 255) >> 4, r0 = T - O + (((y << 6) + O) & 8128), r1 = T - O + ((((y + 1) << 6) + O) & 8128), x0 = (s.cx >> 8) + O;
+  let c = LAND[r0 + (x0 & 63)] * (16 - v) + LAND[r1 + (x0 & 63)] * v;
+  for (let x = 0; x < W; x++) {
+    const x1 = (x0 + x + 1) & 63, d = LAND[r0 + x1] * (16 - v) + LAND[r1 + x1] * v;
+    D[x] = c * 16 + (d - c) * u;
+    c = d;
+  }
+}
+// the bed, from row ya to row yb
+function ground(s, ya, yb) {
+  const gx = s.cx >> 8, gy = s.cy >> 8, rim = (s.edge - s.cy) >> 8, U = s.X, V = s.Y, D = s.row, E = s.row1;
+  // the sun through the waves: big soft patches that drift, worked out every 8 LEDs
+  const sun = (x, y) => ((sin(x * 700 + y * 390 + s.t * 61) + sin(x * -910 + y * 520 + s.t * 43 + (sin(y * 330 - s.t * 29) >> 1))) * 15) >> 5;
+  for (let y = ya, p = ya * W; y <= yb; y++) {
+    for (let i = 0; i < 9; i++) {
+      if (y & 7) U[i] += V[i];
+      else (U[i] = sun(gx + i * 8, gy + y)), (V[i] = (sun(gx + i * 8, gy + y + 8) - U[i]) >> 3);
+    }
+    // the new ground above its edge, the old one below, and both where the edge is
+    if (y >= rim - 8) line(s, s.T0, y + gy, D);
+    if (y < rim + 8) line(s, s.T1, y + gy, E);
+    for (let x = 0; x < W; x++, p++) {
+      const up = y < rim + 8 && (y < rim - 8 || y < rim + ((LAND[3 * N + ((x + gx) & 63)] - 128) >> 4)), i = x >> 3;
+      s.bed[p] = (up ? s.G1 : s.G0)[((up ? E : D)[x] + U[i] + ((U[i + 1] - U[i]) >> 3) * (x & 7) + 16384) >> 8];
     }
   }
 }
 export function draw(display, params) {
-  const s = params.st, F = s.px, B = s.bg;
-  ground(s);
-  for (let k = 0; k < STARS; k++) if (s.star[k].big) starfish(s, s.star[k]);
-  s.lay.fill(0);
-  F.fill(FULL * HOLD);
+  const s = params.st;
+  // While they sit the bed hardly moves, and half of it is new in every frame.
+  s.half ^= 1;
+  const all = s.sw > 0 || !s.drawn, ya = !all && s.half ? H >> 1 : 0, yb = all || s.half ? H - 1 : (H >> 1) - 1;
+  s.drawn = true;
+  ground(s, ya, yb);
+  for (let k = 0; k < STARS; k++) if (s.star[k].big) starfish(s, s.star[k], ya, yb);
+  s.px.set(s.bed);
+  s.id.fill(0);
   for (let k = 0; k < s.n; k++) octopus(s, s.oct[k], k);
-  // their shadow on the ground, further off the further up they are
-  const ox = 1 + ((s.sw * 5) >> 8), oy = 2 + ((s.sw * 9) >> 8), o2 = (oy + 1) * W + ox + 1, o1 = oy * W + ox;
+  // Their shadows, on what is left of the bed: further off the further up they are.
+  const ox = 1 + ((s.sw * 5) >> 8), oy = 2 + ((s.sw * 9) >> 8), who = (x, y) => (x < 0 || y < 0 ? 0 : s.id[y * W + x]);
   for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p++) {
-    let v = F[p], left = v >>> 24;
-    if (left) {
-      const k = 256 - (x >= ox && y >= oy && s.lay[p - o1] ? 70 : 0) - (x > ox && y > oy && s.lay[p - o2] ? 60 : 0);
-      v = (v & 0xffffff) + dim(B[p], (left * k) >> 7);
+    let v = s.px[p];
+    if (v >= HOLD) {
+      const dark = (who(x - ox, y - oy) ? 70 : 0) + (who(x - ox - 1, y - oy - 1) ? 60 : 0);
+      if (dark) v -= dim(s.bed[p], ((v >>> 24) * dark) >> 7);
     }
     display.setPixel(x, y, (v >> 16) & 255, (v >> 8) & 255, v & 255);
   }
