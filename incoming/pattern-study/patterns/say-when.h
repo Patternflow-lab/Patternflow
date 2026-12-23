@@ -632,7 +632,7 @@ static void glass(const Glass& g, int32_t y, int32_t far) {
   else if (!rim) {
     if (k.sure) return water(g, y, far), sides(g, y);
     if (Y >= g.base) {  // thick glass at the bottom
-      for (int32_t x = imax((cx - R + 127) >> 8, 0), to = imin((cx + R - 128) >> 8, W - 1), z = clip(230 - ((Y - g.base) >> 1), 56, 200); x <= to; x++) line[x] = mix(line[x], 0xb4dcff, z);
+      for (int32_t x = imax((cx - R + 127) >> 8, 0), to = imin((cx + R - 128) >> 8, W - 1), z = clip(230 - ((Y - g.base) >> 1), 90, 200); x <= to; x++) line[x] = mix(line[x], g.lev > 0 ? g.drink : 0xb4dcff, z);
       return sides(g, y);
     }
     if (!k.wet && !(g.straw && n < 3)) return sides(g, y);
@@ -668,7 +668,7 @@ static void glass(const Glass& g, int32_t y, int32_t far) {
         if (Y - face + arc > 0) c = mix(c, mix(g.drink, SHINE, 70), 170);  // the top of the water
         if (straw) c = mix(c, strawInk(Y + g.up + dx), clip(sw + 128 - iabs(dx - sx), 0, 256));
       }
-    } else if (Y >= g.base) c = mix(c, 0xb4dcff, clip(230 - ((Y - g.base) >> 1), 56, 200));  // thick glass at the bottom
+    } else if (Y >= g.base) c = mix(c, g.lev > 0 ? g.drink : 0xb4dcff, clip(230 - ((Y - g.base) >> 1), 90, 200));  // thick glass at the bottom
     else if (straw && Y < g.wy + 300) c = mix(c, strawInk(Y + g.up + dx), clip(sw + 128 - iabs(dx - sx), 0, 256));
     // the glass itself
     if (e < 256) c = mix(c, SHINE, clip(e + 128, 0, 256) * 200 >> 8);

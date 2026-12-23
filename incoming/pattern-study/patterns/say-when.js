@@ -467,7 +467,7 @@ function glass(s, g, y, far) {
         if (Y - face + arc > 0) c = mix(c, mix(g.drink, SHINE, 70), 170); // the top of the water
         if (straw) c = mix(c, sc(dx), clip(sw + 128 - iabs(dx - sx), 0, 256));
       }
-    } else if (Y >= g.base) c = mix(c, 0xb4dcff, clip(230 - ((Y - g.base) >> 1), 56, 200)); // thick glass at the bottom
+    } else if (Y >= g.base) c = mix(c, g.lev > 0 ? g.drink : 0xb4dcff, clip(230 - ((Y - g.base) >> 1), 90, 200)); // thick glass at the bottom
     else if (straw && Y < g.wy + 300) c = mix(c, sc(dx), clip(sw + 128 - iabs(dx - sx), 0, 256));
     // the glass itself
     if (e < 256) c = mix(c, SHINE, clip(e + 128, 0, 256) * 200 >> 8);
