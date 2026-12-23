@@ -54,13 +54,16 @@ function rnd(s, m) {
   s.rs = r >>> 0;
   return (s.rs >>> 16) % m;
 }
-// Hours of the day. The sky from its edge up, the sea from its edge down, the sun, the cloud
+// Hours of the day. The sky from its edge up, the sea from its edge down, the sun, the cloud, the crest of a wave
 const SETS = [
-  [0xffb046, 0xf0505a, 0x822896, 0x28186e, 0x100c3c, 0x1c6478, 0x0c3c60, 0x061c44, 0x040c24, 0xfff0be, 0xff7a6e],
-  [0xffe08c, 0xff8c8c, 0x64a0d2, 0x2864c8, 0x143c96, 0x46a0aa, 0x147896, 0x0a4678, 0x06284e, 0xffffe6, 0xffc8b4],
-  [0x50f0be, 0x1ea0aa, 0x1e50a0, 0x281e78, 0x140a3c, 0x146e78, 0x0a3c5a, 0x081e3c, 0x040c1e, 0xe6fff0, 0x3cc8b4],
-  [0xff8cc8, 0xc83cc8, 0x5a28c8, 0x1e1e96, 0x0a0a46, 0x641e82, 0x321464, 0x140a3c, 0x08061e, 0xffe6f0, 0xf06ed2],
+  [0xffb046, 0xf0505a, 0x822896, 0x28186e, 0x100c3c, 0x1c6478, 0x0c3c60, 0x061c44, 0x040c24, 0xfff0be, 0xff7a6e, 0x2896a0],
+  [0xff8cc8, 0xc83cc8, 0x5a28c8, 0x1e1e96, 0x0a0a46, 0x641e82, 0x321464, 0x140a3c, 0x08061e, 0xffe6f0, 0xf06ed2, 0xa03cb4],
+  [0x50f0be, 0x1ea0aa, 0x1e50a0, 0x281e78, 0x140a3c, 0x146e78, 0x0a3c5a, 0x081e3c, 0x040c1e, 0xe6fff0, 0x3cc8b4, 0x1eaa96],
+  [0xffe08c, 0xff8c8c, 0x64a0d2, 0x2864c8, 0x143c96, 0x46a0aa, 0x147896, 0x0a4678, 0x06284e, 0xffffe6, 0xffc8b4, 0x50c8be],
+  [0xd2ffff, 0x64d2ff, 0x2896f0, 0x1464d2, 0x0a3caa, 0x3cd2c8, 0x0aa0aa, 0x066e96, 0x043c6e, 0xffffff, 0xf0ffff, 0x78f0dc],
+  [0xffdc50, 0xff6e28, 0xc81e46, 0x641464, 0x280a3c, 0x8c2846, 0x46143c, 0x1e0a32, 0x0c0618, 0xfffac8, 0xff963c, 0xdc3c50],
 ];
+const HOUR = 2400; // sixtieths of a second an hour lasts
 // the track's colours, going round once in 160 m
 const PAINT = [0xff2d6f, 0xff7a1a, 0xffd21a, 0x78ff3c, 0x14e6a0, 0x14b4ff, 0x5a5cff, 0xc83cff];
 const RAMP = new Uint32Array(64);
@@ -74,10 +77,12 @@ for (let y = 0; y < H; y++)
   }
 const REC = new Int32Array(1025); // 65536 over it
 for (let i = 1; i <= 1024; i++) REC[i] = tdiv(65536, i);
+const COS = new Int32Array(1025); // and how much of it is along the level, 4096 all
+for (let i = 0; i <= 1024; i++) COS[i] = isqrt((1048576 - i * i) * 16);
 
 function newState() {
   return {
-    rs: 1, init: false, t: 0, us: 0, run: 0, k1: 0, k3: 0, k4: 0, step: 8,
+    rs: 1, init: false, t: 0, us: 0, run: 0, row: 0, k1: 0, k3: 0, k4: 0, step: 8,
     px: new Int32Array(KN), py: new Int32Array(KN), pz: new Int32Array(KN),
     t0: new Int32Array(KN * 3), n0: new Int32Array(KN * 3), r0: new Int32Array(KN * 3),
     head: 0, count: 0, // the knot the eye is at, and the next one to be laid
@@ -165,18 +170,21 @@ function unit(v) {
   for (let a = 0; a < 3; a++) v[a] = tdiv(v[a] * 16384, l);
 }
 const SKYAT = [0, 20, 90, 240, 512], SEAAT = [0, 40, 170, 512];
+function tint(s, i, e) {
+  const t = s.t + 6 * HOUR + 700 - e, n = tdiv(t, HOUR);
+  return mix(SETS[n % 6][i], SETS[(n + 1) % 6][i], clip((t - (n + 1) * HOUR + 360) * 256 / 360 | 0, 0, 256));
+}
 function skies(s, i) {
-  const S = SETS[0];
   let e = i - 512, c;
   if (e >= 0) {
     let j = 0;
     while (j < 3 && e >= SKYAT[j + 1]) j++;
-    c = mix(S[j], S[j + 1], tdiv((e - SKYAT[j]) * 256, SKYAT[j + 1] - SKYAT[j]));
+    c = mix(tint(s, j, i), tint(s, j + 1, i), tdiv((e - SKYAT[j]) * 256, SKYAT[j + 1] - SKYAT[j]));
   } else {
     e = -e - 1;
     let j = 0;
     while (j < 2 && e >= SEAAT[j + 1]) j++;
-    c = mix(S[5 + j], S[6 + j], tdiv((e - SEAAT[j]) * 256, SEAAT[j + 1] - SEAAT[j]));
+    c = mix(tint(s, 5 + j, i), tint(s, 6 + j, i), tdiv((e - SEAAT[j]) * 256, SEAAT[j + 1] - SEAAT[j]));
   }
   s.sky[i] = c;
 }
@@ -201,7 +209,12 @@ export function update(dt, input, params) {
   const h = s.pz[s.head % KN] >> 8;
   const v = isqrt((40 + 10 * Math.max(top + 2 - h, 0)) << 16); // a metre a second, 256ths
   s.run += v * us; // a metre is 256 million
-  s.t += us;
+  s.us += us;
+  while (s.us >= 16667) {
+    s.us -= 16667;
+    s.t++;
+    for (let i = 0; i < 16; i++) skies(s, (s.row = (s.row + 1) & 1023)); // round the whole of it once a second
+  }
   while (s.run >= 256000000) {
     s.run -= 256000000;
     s.head++;
@@ -221,7 +234,7 @@ function stroke(x0, y0, ha, x1, y1, hb, col) {
   const L = Math.max(isqrt((dx >> sh) * (dx >> sh) + (dy >> sh) * (dy >> sh)) << sh, 1);
   const ux = tdiv(dx * 4096, L), uy = tdiv(dy * 4096, L), hs = tdiv((hb - ha) * 4096, L);
   const steep = iabs(dx) <= 4 * iabs(dy) && iabs(dy) > 64;
-  const sl = steep ? tdiv(dx * 256, dy) : 0, ex = steep ? tdiv(hm * L, iabs(dy)) : 0;
+  const sl = steep ? tdiv(dx * 256, dy) : 0, ex = steep ? (hm * tdiv(L * 1024, iabs(dy))) >> 10 : 0;
   for (let y = ra; y <= rb; y++) {
     const qy = y * 256 + 128 - y0;
     let a = xa, b = xb;
@@ -261,7 +274,6 @@ function rod(ax, ay, az, bx, by, bz, w, least, col) {
   stroke(CX + x0, CY - y0, Math.max((w * m) >> 9, least), CX + x1, CY - y1, Math.max((w * n) >> 9, least), col);
 }
 const cc = new Int32Array(KN * 3), cr = new Int32Array(KN * 3), cn = new Int32Array(KN * 3), order = new Int32Array(KN);
-const SX = 8192, SY = 14189; // the sun stands on the edge of the sea, there
 export function draw(display, params) {
   const s = params.st, f = tdiv(s.run, 62500); // 4096ths of a metre past the knot
   const at = (i) => (s.head + i) % KN;
@@ -284,14 +296,15 @@ export function draw(display, params) {
   unit(U);
   const R = [mul(T[1], U[2]) - mul(T[2], U[1]), mul(T[2], U[0]) - mul(T[0], U[2]), mul(T[0], U[1]) - mul(T[1], U[0])];
   // the sky and the sea
-  const S = SETS[0], tt = (s.t / 16384) | 0;
+  const sun = tint(s, 9, 512), cloud = tint(s, 10, 700), crest = tint(s, 11, 300), tt = s.t, az = s.t >> 5;
+  const SX = SIN[(az + 85) & 1023], SY = SIN[(az + 341) & 1023];
   const sr = (R[0] * SX + R[1] * SY) >> 14, su = (U[0] * SX + U[1] * SY) >> 14, sf = (T[0] * SX + T[1] * SY) >> 14;
   for (let y = 0, p = 0; y < H; y++) {
     const v = 115 - 2 * y;
     for (let x = 0; x < W; x++, p++) {
       const u = 2 * x - 63, il = IL[y * 32 + (iabs(u) >> 1)];
       const e = (((R[2] * u + U[2] * v + T[2] * 2 * F) >> 4) * il) >> 16; // 1024 straight up
-      let c = s.sky[clip((e >> 1) + 512, 0, 1023)];
+      let c = s.sky[clip((e >> 1) + 512, 0, 1023)], glit = 0;
       const sd = (((sr * u + su * v + sf * 2 * F) >> 2) * il) >> 16; // 4096 at the sun
       const hgt = e >= 0 ? 60 * 256 : A[2], ae = Math.max(iabs(e), 1);
       const D = (hgt * REC[ae]) >> 6; // how far off it meets the water, or the cloud
@@ -302,17 +315,23 @@ export function draw(display, params) {
         if (e < 0) {
           const a1 = SIN[((wx >> 1) + (wy >> 3) + tt) & 1023], a2 = SIN[((wy >> 1) - (wx >> 2) + (a1 >> 6) + (tt >> 1)) & 1023];
           const k = a1 + a2;
-          if (k > 0) c = mix(c, S[5], (((k * 120) >> 15) * fade) >> 8);
+          if (k > 0) {
+            glit = (k * fade) >> 15;
+            c = mix(c, crest, (((k * 170) >> 15) * fade) >> 8);
+          }
         } else {
           const a1 = SIN[((wx >> 5) + (wy >> 6) + (tt >> 3)) & 1023], a2 = SIN[((wy >> 4) - (wx >> 6) + (a1 >> 6)) & 1023];
           const k = a1 + a2 - 6000;
-          if (k > 0) c = mix(c, S[10], (((k * 200) >> 15) * fade) >> 8);
+          if (k > 0) c = mix(c, cloud, (((k * 200) >> 15) * fade) >> 8);
         }
       }
-      if (sd > 2600) {
+      if (e >= 0) {
         const g = 4096 - sd;
-        const k = e >= 0 ? (g < 26 ? 256 : tdiv(200 * 90, 90 + g)) : tdiv(150 * 60, 60 + g);
-        c = mix(c, S[9], k);
+        if (g < 1500) c = mix(c, sun, g < 22 ? 256 : tdiv(230 * 100, 100 + g) - 14);
+      } else if (ae < 700) {
+        // the sun's road on the water, wider the nearer it comes
+        const g = COS[ae] - sd;
+        if (g < 700) c = mix(c, sun, clip((((tdiv(256 * 70, 70 + g) - 23) * (60 + glit)) >> 8) - (ae >> 4), 0, 256));
       }
       buf[p] = c;
     }
@@ -350,6 +369,11 @@ export function draw(display, params) {
     if (!(no & 1)) bar(i, -192, 0, i, 192, 0, 87, 77, cb);
     bar(i, -192, 0, j, -192, 0, 67, 128, ca);
     bar(i, 192, 0, j, 192, 0, 67, 128, ca);
+    if (z < 2600) {
+      const hi = mix(ca, 0xffffff, 150 - (z >> 5));
+      bar(i, -182, 22, j, -182, 22, 18, 0, hi);
+      bar(i, 202, 22, j, 202, 22, 18, 0, hi);
+    }
     if (s.step && no % s.step === 0) {
       const m = z > 6000 ? 10 : z > 2500 ? 14 : 20, hc = mix(0, RAMP[(hue + 32 + (tdiv(no, s.step) % 3) * 6) & 63], fog);
       for (let q = 0; q < m; q++) {

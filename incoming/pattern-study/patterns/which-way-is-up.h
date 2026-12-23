@@ -1,0 +1,427 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Pattern: Which Way Is Up
+// Author:  patternflow-lab
+// Lineage: original, pattern round 668
+// Twin:    incoming/pattern-study/patterns/which-way-is-up.js (the JavaScript is the source of truth)
+// Round:   668
+//
+// The device's copy of Which Way Is Up, in the form Pattern Lab's C++ export
+// writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
+// Paste it into Pattern Lab's To hardware and Apply, or build it with
+// firmware/toolchain/port_preset.py and build_module.py into a .pfm.
+//
+// Cost. Still being cut: about 20 ms a frame, and 8 is the aim.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
+#include "src/core_encoders.h"
+#include "src/core_canvas.h"
+#include "src/core_params.h"
+#include "src/core_math.h"
+#include "src/core_mem.h"
+
+namespace WhichWayIsUp {
+const char* NAME = "Which Way Is Up";
+const char* const KNOB_LABELS[4] = {"Course", "Hoops", "Seat", "Drop"};
+
+constexpr bool ABSOLUTE_READY = true;
+constexpr int FRAME_W = 64;
+constexpr int FRAME_H = 128;
+
+constexpr int32_t W = 64, H = 128, N = W * H;
+constexpr int32_t F = 52, CX = 32 * 256, CY = 58 * 256;  // LEDs to the radian, and where on the panel straight ahead is
+constexpr int32_t KN = 64, AHEAD = 58;  // knots of track kept, a metre apart, and how many of them are drawn
+constexpr int32_t NEAR = 180;           // 256ths of a metre: nothing nearer than this is drawn
+// Hours of the day. The sky from its edge up, the sea from its edge down, the sun, the cloud, the crest of a wave
+constexpr int32_t HOURS = 6, HOUR = 2400;  // and how many sixtieths of a second each lasts
+static const uint32_t SETS[HOURS][12] = {
+    {0xffb046, 0xf0505a, 0x822896, 0x28186e, 0x100c3c, 0x1c6478, 0x0c3c60, 0x061c44, 0x040c24, 0xfff0be, 0xff7a6e, 0x2896a0},
+    {0xff8cc8, 0xc83cc8, 0x5a28c8, 0x1e1e96, 0x0a0a46, 0x641e82, 0x321464, 0x140a3c, 0x08061e, 0xffe6f0, 0xf06ed2, 0xa03cb4},
+    {0x50f0be, 0x1ea0aa, 0x1e50a0, 0x281e78, 0x140a3c, 0x146e78, 0x0a3c5a, 0x081e3c, 0x040c1e, 0xe6fff0, 0x3cc8b4, 0x1eaa96},
+    {0xffe08c, 0xff8c8c, 0x64a0d2, 0x2864c8, 0x143c96, 0x46a0aa, 0x147896, 0x0a4678, 0x06284e, 0xffffe6, 0xffc8b4, 0x50c8be},
+    {0xd2ffff, 0x64d2ff, 0x2896f0, 0x1464d2, 0x0a3caa, 0x3cd2c8, 0x0aa0aa, 0x066e96, 0x043c6e, 0xffffff, 0xf0ffff, 0x78f0dc},
+    {0xffdc50, 0xff6e28, 0xc81e46, 0x641464, 0x280a3c, 0x8c2846, 0x46143c, 0x1e0a32, 0x0c0618, 0xfffac8, 0xff963c, 0xdc3c50},
+};
+// the track's colours, going round once in 160 m
+static const uint32_t PAINT[8] = {0xff2d6f, 0xff7a1a, 0xffd21a, 0x78ff3c, 0x14e6a0, 0x14b4ff, 0x5a5cff, 0xc83cff};
+static const int16_t SKYAT[5] = {0, 20, 90, 240, 512}, SEAAT[4] = {0, 40, 170, 512};
+
+float course = 0.0f, hoops = 2.0f, seat = 0.0f, drop = 0.06f;  // where the Lab opens them
+
+static uint32_t* BUF = nullptr;
+static uint32_t* SKY = nullptr;   // 1024 colours from straight down to straight up
+static uint16_t* IL = nullptr;    // for every LED: 65536 over how far it is from the eye, in half LEDs
+static uint16_t* REC = nullptr;   // 65536 over it
+static int16_t* COS = nullptr;    // and how much of it is along the level, 4096 all
+static int16_t SINE[1024];
+static uint32_t RAMP[64];
+enum Mode : uint8_t { STEER, LOOP, ROLL, IMMEL, DIVE, TURN };
+static int32_t kp[KN][3];
+static int16_t kt[KN][3], ku[KN][3], kr[KN][3];
+static uint32_t rs = 1, t = 0;
+static int32_t us = 0, run = 0, row = 0, k1 = 0, k3 = 0, k4 = 0, step = 8, head = 0, count = 0;
+static int32_t P[3] = {0, 0, 0}, T[3] = {0, 16384, 0}, U[3] = {0, 0, 16384};  // where the rails have got to, along them and up from them
+static int32_t left = 0, len = 1, side = 1, want = 0, pr = 0, lean = 0, seq = 0;
+static Mode mode = STEER;
+static bool init = false;
+
+static inline int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
+static inline int32_t imin(int32_t a, int32_t b) { return a < b ? a : b; }
+static inline int32_t imax(int32_t a, int32_t b) { return a > b ? a : b; }
+static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
+static inline int32_t mul(int32_t a, int32_t b) { return (a * b + 8192) >> 14; }
+static int32_t knob256(float v, int32_t lo, int32_t hi) { return clip(PFMath::ifloor(v * 256.0f), lo, hi); }
+static int32_t rnd(int32_t m) {
+  rs ^= rs << 13;
+  rs ^= rs >> 17;
+  rs ^= rs << 5;
+  return (int32_t)(rs >> 16) % m;
+}
+static int32_t isqrt(uint32_t v) {
+  uint32_t r = 0, b = 1u << 30;
+  while (b > v) b >>= 2;
+  while (b) {
+    if (v >= r + b) {
+      v -= r + b;
+      r = (r >> 1) + b;
+    } else r >>= 1;
+    b >>= 2;
+  }
+  return (int32_t)r;
+}
+static inline uint32_t mix(uint32_t a, uint32_t b, uint32_t k) {
+  const uint32_t z = 256u - k;
+  return ((((a & 0xff00ffu) * z + (b & 0xff00ffu) * k) >> 8) & 0xff00ffu) | ((((a & 0xff00u) * z + (b & 0xff00u) * k) >> 8) & 0xff00u);
+}
+static void unit(int32_t* v) {
+  const int32_t l = isqrt((uint32_t)(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
+  for (int32_t a = 0; a < 3; a++) v[a] = v[a] * 16384 / l;
+}
+static void across(const int32_t* a, const int32_t* b, int32_t* o) {
+  o[0] = mul(a[1], b[2]) - mul(a[2], b[1]);
+  o[1] = mul(a[2], b[0]) - mul(a[0], b[2]);
+  o[2] = mul(a[0], b[1]) - mul(a[1], b[0]);
+}
+static inline int32_t dot(const int32_t* a, const int32_t* b) { return mul(a[0], b[0]) + mul(a[1], b[1]) + mul(a[2], b[2]); }
+static inline void turn(int32_t* o, const int32_t* a, int32_t k) {
+  for (int32_t i = 0; i < 3; i++) o[i] += mul(a[i], k);
+}
+
+static int32_t topOf() { return 16 + (((k4 + 256) * 20) >> 8); }
+// laying the track: a pilot flies ahead and the rails go where he went
+static void lay() {
+  const int32_t top = topOf();
+  int32_t R[3], o[3] = {0, 0, 0}, slip = 0;
+  across(T, U, R);
+  if (left <= 0) {
+    const int32_t inv = clip(100 + ((k1 * 150) >> 8), 0, 245), r = rnd(256), h = P[2] >> 8, q = seq++;
+    side = rnd(2) ? 1 : -1;
+    mode = STEER;
+    if (!q) {
+      want = 4;
+      left = 26;
+    } else if (r < inv && iabs(T[2]) < 6000 && U[2] > 12000) {
+      const int32_t k = rnd(3);
+      mode = h > 24 ? DIVE : k == 0 && h < 20 ? IMMEL : k == 1 ? ROLL : LOOP;
+      len = left = mode == LOOP ? 46 : mode == ROLL ? 30 : 41;
+    } else if (r < inv + 80) {
+      mode = TURN;
+      left = 24 + rnd(24);
+      want = 5 + rnd(top >> 1);
+    } else {
+      want = h > top >> 1 ? 4 + rnd(5) : top - rnd(top >> 2);
+      left = 18 + rnd(16);
+    }
+  }
+  left--;
+  const int32_t at = len - left;
+  if (mode == LOOP) {
+    turn(o, R, 2238);
+    o[2] += 197 * side;
+    slip = 18 * side;
+  } else if (mode == ROLL) {
+    turn(o, T, 3431 * side);
+    turn(o, R, 819);
+  } else if (mode == IMMEL) turn(o, at <= 25 ? R : T, at <= 25 ? 2059 : 3217 * side);
+  else if (mode == DIVE) turn(o, at <= 16 ? T : R, at <= 16 ? 3217 * side : 2059);
+  else {
+    const int32_t to = clip((want * 256 - P[2]) * 6, -14100, 12300);
+    pr += clip(clip(((to - T[2]) * 90) >> 8, -1800, 2130) - pr, -500, 500);
+    lean += (((mode == TURN ? side * 1230 : 0) - lean) * 31) >> 8;
+    const int32_t flat = imax(isqrt((uint32_t)(T[0] * T[0] + T[1] * T[1])), 3000);
+    o[0] += T[1] * pr / flat;
+    o[1] -= T[0] * pr / flat;
+    o[2] -= lean;
+    // lean into it, or come back upright
+    turn(o, T, U[2] < 0 ? (R[2] < 0 ? -1970 : 1970) : clip(((lean * 11 + R[2]) * 77) >> 8, -2460, 2460));
+  }
+  const int32_t i = count++ % KN;
+  for (int32_t a = 0; a < 3; a++) {
+    kp[i][a] = P[a];
+    kt[i][a] = (int16_t)T[a];
+    ku[i][a] = (int16_t)U[a];
+    kr[i][a] = (int16_t)R[a];
+    P[a] += ((T[a] + 32) >> 6) + ((R[a] * slip) >> 14);
+  }
+  int32_t c[3];
+  across(o, T, c);
+  for (int32_t a = 0; a < 3; a++) T[a] += c[a];
+  across(o, U, c);
+  for (int32_t a = 0; a < 3; a++) U[a] += c[a];
+  unit(T);
+  const int32_t d = dot(T, U);
+  for (int32_t a = 0; a < 3; a++) U[a] -= mul(T[a], d);
+  unit(U);
+}
+
+static uint32_t tint(int32_t i, int32_t e) {
+  const int32_t at = (int32_t)(t % (uint32_t)(HOURS * HOUR)) + HOURS * HOUR + 700 - e, n = at / HOUR;
+  return mix(SETS[n % HOURS][i], SETS[(n + 1) % HOURS][i], (uint32_t)clip((at - (n + 1) * HOUR + 360) * 256 / 360, 0, 256));
+}
+static void skies(int32_t i) {
+  int32_t e = i - 512, j = 0;
+  if (e >= 0) {
+    while (j < 3 && e >= SKYAT[j + 1]) j++;
+    SKY[i] = mix(tint(j, i), tint(j + 1, i), (uint32_t)((e - SKYAT[j]) * 256 / (SKYAT[j + 1] - SKYAT[j])));
+  } else {
+    e = -e - 1;
+    while (j < 2 && e >= SEAAT[j + 1]) j++;
+    SKY[i] = mix(tint(5 + j, i), tint(6 + j, i), (uint32_t)((e - SEAAT[j]) * 256 / (SEAAT[j + 1] - SEAAT[j])));
+  }
+}
+
+void setup() {
+  if (BUF) return;
+  uint8_t* m = (uint8_t*)PFMem::alloc(N * 4 + 1024 * 4 + 32 * H * 2 + 1025 * 2 * 2);
+  if (!m) return;
+  SKY = (uint32_t*)(m + N * 4);
+  IL = (uint16_t*)(SKY + 1024);
+  REC = IL + 32 * H;
+  COS = (int16_t*)(REC + 1025);
+  // Bhaskara's sine, 1024 to the turn, Q14
+  for (int32_t a = 0; a < 1024; a++) {
+    const int32_t p = a & 511, q = p * (512 - p), v = (int32_t)((int64_t)65536 * q / (327680 - q));
+    SINE[a] = (int16_t)(a < 512 ? v : -v);
+  }
+  for (int32_t i = 0; i < 64; i++) RAMP[i] = mix(PAINT[i >> 3], PAINT[((i >> 3) + 1) & 7], (uint32_t)((i & 7) * 32));
+  for (int32_t y = 0; y < H; y++)
+    for (int32_t x = 0; x < 32; x++) {
+      const int32_t u = 2 * x + 1, v = 115 - 2 * y;
+      IL[y * 32 + x] = (uint16_t)(65536 * 16 / isqrt((uint32_t)((u * u + v * v + 4 * F * F) * 256)));
+    }
+  for (int32_t i = 1; i <= 1024; i++) REC[i] = (uint16_t)imin(65536 / i, 65535);
+  for (int32_t i = 0; i <= 1024; i++) COS[i] = (int16_t)isqrt((uint32_t)((1048576 - i * i) * 16));
+  BUF = (uint32_t*)m;
+}
+
+void update(float dt, const InputFrame& input) {
+  if (!BUF) return;
+  PFParams::apply(input, 0, &course, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 1, &hoops, 0.0f, 4.0f, 4.0f / 48.0f);
+  PFParams::apply(input, 2, &seat, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 3, &drop, -1.0f, 1.0f, 2.0f / 48.0f);
+  k1 = knob256(course, -256, 256);
+  k3 = knob256(seat, -256, 256);
+  k4 = knob256(drop, -256, 256);
+  static const uint8_t STEP[5] = {0, 16, 8, 4, 2};
+  step = STEP[clip(PFMath::ifloor(hoops + 0.5f), 0, 4)];
+  const int32_t top = topOf();
+  if (!init) {
+    init = true;
+    rs = esp_random();
+    if (!rs) rs = 1;
+    P[2] = (top - 6) * 256;
+    for (int32_t i = 0; i < 1024; i++) skies(i);
+    while (count < KN - 1) lay();
+  }
+  const int32_t took = clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
+  const int32_t h = kp[head % KN][2] >> 8;
+  run += isqrt((uint32_t)(40 + 10 * imax(top + 2 - h, 0)) << 16) * took;  // a metre a second, 256ths, and a metre is 256 million
+  us += took;
+  while (us >= 16667) {
+    us -= 16667;
+    t++;
+    for (int32_t i = 0; i < 16; i++) skies(row = (row + 1) & 1023);  // round the whole of it once a second
+  }
+  while (run >= 256000000) {
+    run -= 256000000;
+    head++;
+    lay();
+  }
+}
+
+// a stroke between two points of the panel, 256ths of a LED, ha and hb half as wide as it is there
+static void stroke(int32_t x0, int32_t y0, int32_t ha, int32_t x1, int32_t y1, int32_t hb, uint32_t col) {
+  const int32_t hm = imax(ha, hb) + 128;
+  const int32_t ra = imax((imin(y0, y1) - hm) >> 8, 0), rb = imin((imax(y0, y1) + hm) >> 8, H - 1);
+  const int32_t xa = imax((imin(x0, x1) - hm) >> 8, 0), xb = imin((imax(x0, x1) + hm) >> 8, W - 1);
+  if (ra > rb || xa > xb) return;
+  const int32_t dx = x1 - x0, dy = y1 - y0, sh = imax(iabs(dx), iabs(dy)) > 16383 ? 5 : 0;
+  const int32_t L = imax(isqrt((uint32_t)((dx >> sh) * (dx >> sh) + (dy >> sh) * (dy >> sh))) << sh, 1);
+  const int32_t ux = dx * 4096 / L, uy = dy * 4096 / L, hs = (hb - ha) * 4096 / L;
+  const bool steep = iabs(dx) <= 4 * iabs(dy) && iabs(dy) > 64;
+  const int32_t sl = steep ? dx * 256 / dy : 0, ex = steep ? (hm * (L * 1024 / iabs(dy))) >> 10 : 0;
+  for (int32_t y = ra; y <= rb; y++) {
+    const int32_t qy = y * 256 + 128 - y0;
+    int32_t a = xa, b = xb;
+    if (steep) {
+      const int32_t xc = x0 + ((qy * sl) >> 8);
+      a = imax(a, (xc - ex) >> 8);
+      b = imin(b, (xc + ex) >> 8);
+    }
+    uint32_t* p = BUF + y * W + a;
+    const int32_t qx = a * 256 + 128 - x0;
+    int32_t al = qx * ux + qy * uy, pd = qy * ux - qx * uy;
+    for (int32_t x = a; x <= b; x++, p++, al += ux * 256, pd -= uy * 256) {
+      const int32_t l = al >> 12;
+      const int32_t cov = imin(imin(ha + ((clip(l, 0, L) * hs) >> 12) + 128 - iabs(pd >> 12), imin(l, L - l) + 220), 256);
+      if (cov > 0) *p = mix(*p, col, (uint32_t)cov);
+    }
+  }
+}
+// the same between two points in front of the eye, w wide in 256ths of a metre and never under least
+static void rod(const int32_t* A, const int32_t* B, int32_t w, int32_t least, uint32_t col) {
+  if (A[2] < NEAR && B[2] < NEAR) return;
+  int32_t a[3] = {A[0], A[1], A[2]}, b[3] = {B[0], B[1], B[2]};
+  if (a[2] < NEAR) {
+    const int32_t k = (NEAR - a[2]) * 4096 / (b[2] - a[2]);
+    a[0] += ((b[0] - a[0]) * k) >> 12;
+    a[1] += ((b[1] - a[1]) * k) >> 12;
+    a[2] = NEAR;
+  } else if (b[2] < NEAR) {
+    const int32_t k = (NEAR - b[2]) * 4096 / (a[2] - b[2]);
+    b[0] += ((a[0] - b[0]) * k) >> 12;
+    b[1] += ((a[1] - b[1]) * k) >> 12;
+    b[2] = NEAR;
+  }
+  const int32_t m = F * 65536 / a[2], n = F * 65536 / b[2];
+  const int32_t x0 = (a[0] * m) >> 8, y0 = (a[1] * m) >> 8, x1 = (b[0] * n) >> 8, y1 = (b[1] * n) >> 8;
+  if (imax(imax(iabs(x0), iabs(y0)), imax(iabs(x1), iabs(y1))) > 131071) return;
+  stroke(CX + x0, CY - y0, imax((w * m) >> 9, least), CX + x1, CY - y1, imax((w * n) >> 9, least), col);
+}
+static int32_t cc[KN][3], cr[KN][3], cn[KN][3];
+static inline void bar(int32_t i, int32_t r0, int32_t u0, int32_t j, int32_t r1, int32_t u1, int32_t w, int32_t l, uint32_t c) {
+  int32_t a[3], b[3];
+  for (int32_t k = 0; k < 3; k++) {
+    a[k] = cc[i][k] + ((cr[i][k] * r0 + cn[i][k] * u0) >> 14);
+    b[k] = cc[j][k] + ((cr[j][k] * r1 + cn[j][k] * u1) >> 14);
+  }
+  rod(a, b, w, l, c);
+}
+
+void draw() {
+  if (!BUF) return;
+  PFCanvas::setFrame(FRAME_W, FRAME_H);
+  const int32_t f = run / 62500;  // 4096ths of a metre past the knot
+  int32_t A[3], V[3][3];  // where the eye is, and what is right of it, up from it and ahead
+  int32_t *R = V[0], *Up = V[1], *Fw = V[2];
+  const int32_t i0 = head % KN, i1 = (head + 1) % KN, j0 = (head + 3) % KN, j1 = (head + 4) % KN;
+  // where the seat is
+  const int32_t up = k3 >= 0 ? 440 + k3 * 4 : (440 * SINE[(256 - k3 * 2) & 1023]) >> 14, out = k3 >= 0 ? 0 : (440 * SINE[(-k3 * 2) & 1023]) >> 14;
+  for (int32_t a = 0; a < 3; a++) {
+    Up[a] = ku[i0][a] + (((ku[i1][a] - ku[i0][a]) * f) >> 12);
+    Fw[a] = kt[j0][a] + (((kt[j1][a] - kt[j0][a]) * f) >> 12);
+    A[a] = kp[i0][a] + (((kp[i1][a] - kp[i0][a]) * f) >> 12) + ((Up[a] * up + (kr[i0][a] + (((kr[i1][a] - kr[i0][a]) * f) >> 12)) * out) >> 14);
+  }
+  unit(Fw);
+  const int32_t d = dot(Fw, Up);
+  for (int32_t a = 0; a < 3; a++) Up[a] -= mul(Fw[a], d);
+  unit(Up);
+  across(Fw, Up, R);
+  // the sky and the sea
+  const uint32_t sun = tint(9, 512), cloud = tint(10, 700), crest = tint(11, 300);
+  const int32_t tt = (int32_t)(t & 0xfffffu), az = tt >> 5, SX = SINE[(az + 85) & 1023], SY = SINE[(az + 341) & 1023];
+  int32_t S[3];
+  for (int32_t a = 0; a < 3; a++) S[a] = (V[a][0] * SX + V[a][1] * SY) >> 14;
+  uint32_t* p = BUF;
+  for (int32_t y = 0; y < H; y++) {
+    const int32_t v = 115 - 2 * y;
+    const uint16_t* ir = IL + y * 32;
+    int32_t er = R[2] * -63 + Up[2] * v + Fw[2] * 2 * F, sr = S[0] * -63 + S[1] * v + S[2] * 2 * F;
+    int32_t xr = R[0] * -63 + Up[0] * v + Fw[0] * 2 * F, yr = R[1] * -63 + Up[1] * v + Fw[1] * 2 * F;
+    for (int32_t u = -63; u < 64; u += 2, p++, er += R[2] * 2, sr += S[0] * 2, xr += R[0] * 2, yr += R[1] * 2) {
+      const int32_t il = ir[iabs(u) >> 1];
+      const int32_t e = ((er >> 4) * il) >> 16;  // 1024 straight up
+      uint32_t c = SKY[clip((e >> 1) + 512, 0, 1023)];
+      int32_t glit = 0;
+      const int32_t sd = ((sr >> 2) * il) >> 16;  // 4096 at the sun
+      const int32_t ae = imax(iabs(e), 1);
+      const int32_t D = ((e >= 0 ? 60 * 256 : A[2]) * REC[ae]) >> 6;  // how far off it meets the water, or the cloud
+      if (D < 90 * 256) {
+        const int32_t fade = 256 - D / 90;
+        const int32_t wx = ((((xr >> 4) * il) >> 16) * D >> 10) + A[0], wy = ((((yr >> 4) * il) >> 16) * D >> 10) + A[1];
+        if (e < 0) {
+          const int32_t a1 = SINE[((wx >> 1) + (wy >> 3) + tt) & 1023], a2 = SINE[((wy >> 1) - (wx >> 2) + (a1 >> 6) + (tt >> 1)) & 1023];
+          const int32_t k = a1 + a2;
+          if (k > 0) {
+            glit = (k * fade) >> 15;
+            c = mix(c, crest, (uint32_t)((((k * 170) >> 15) * fade) >> 8));
+          }
+        } else {
+          const int32_t a1 = SINE[((wx >> 5) + (wy >> 6) + (tt >> 3)) & 1023], a2 = SINE[((wy >> 4) - (wx >> 6) + (a1 >> 6)) & 1023];
+          const int32_t k = a1 + a2 - 6000;
+          if (k > 0) c = mix(c, cloud, (uint32_t)((((k * 200) >> 15) * fade) >> 8));
+        }
+      }
+      if (e >= 0) {
+        const int32_t g = 4096 - sd;
+        if (g < 1500) c = mix(c, sun, (uint32_t)(g < 22 ? 256 : 230 * 100 / (100 + g) - 14));
+      } else if (ae < 700) {
+        // the sun's road on the water, wider the nearer it comes
+        const int32_t g = COS[ae] - sd;
+        if (g < 700) c = mix(c, sun, (uint32_t)clip((((256 * 70 / (70 + g) - 23) * (60 + glit)) >> 8) - (ae >> 4), 0, 256));
+      }
+      *p = c;
+    }
+  }
+  // the track, seen from here
+  for (int32_t i = 0; i < AHEAD; i++) {
+    const int32_t q = (head + i) % KN, x = kp[q][0] - A[0], y = kp[q][1] - A[1], z = kp[q][2] - A[2];
+    for (int32_t a = 0; a < 3; a++) {
+      const int32_t* v = V[a];
+      cc[i][a] = (x * v[0] + y * v[1] + z * v[2]) >> 14;
+      cr[i][a] = (kr[q][0] * v[0] + kr[q][1] * v[1] + kr[q][2] * v[2]) >> 14;
+      cn[i][a] = (ku[q][0] * v[0] + ku[q][1] * v[1] + ku[q][2] * v[2]) >> 14;
+    }
+  }
+  // the farthest first
+  static uint8_t order[KN];
+  int32_t n = 0;
+  for (int32_t i = AHEAD - 2; i >= 0; i--) {
+    const int32_t z = cc[i][2];
+    if (z < -900) continue;
+    int32_t j = n++;
+    for (; j > 0 && cc[order[j - 1]][2] < z; j--) order[j] = order[j - 1];
+    order[j] = (uint8_t)i;
+  }
+  for (int32_t k = 0; k < n; k++) {
+    const int32_t i = order[k], j = i + 1, z = cc[i][2], no = head + i;
+    const uint32_t fog = (uint32_t)clip(300 - (z >> 6), 70, 256);
+    const int32_t hue = (no * 26) >> 6;
+    const uint32_t ca = mix(0, RAMP[hue & 63], fog);
+    bar(i, 0, -205, j, 0, -205, 128, 115, mix(0, ca, 115));
+    if (!(no & 1)) bar(i, -192, 0, i, 192, 0, 87, 77, mix(0, RAMP[(hue + 28) & 63], fog));
+    bar(i, -192, 0, j, -192, 0, 67, 128, ca);
+    bar(i, 192, 0, j, 192, 0, 67, 128, ca);
+    if (z < 2600) {
+      const uint32_t hi = mix(ca, 0xffffff, (uint32_t)(150 - (z >> 5)));
+      bar(i, -182, 22, j, -182, 22, 18, 0, hi);
+      bar(i, 202, 22, j, 202, 22, 18, 0, hi);
+    }
+    if (step && no % step == 0) {
+      const int32_t m = z > 6000 ? 10 : z > 2500 ? 14 : 20;
+      const uint32_t hc = mix(0, RAMP[(hue + 32 + (no / step % 3) * 6) & 63], fog);
+      for (int32_t q = 0; q < m; q++) {
+        const int32_t a0 = q * 1024 / m, a1 = ((q + 1) * 1024 / m) & 1023;
+        bar(i, (SINE[a0] * 870) >> 14, 435 + ((SINE[(a0 + 256) & 1023] * 870) >> 14), i, (SINE[a1] * 870) >> 14, 435 + ((SINE[(a1 + 256) & 1023] * 870) >> 14), 77, 115, hc);
+      }
+    }
+  }
+  p = BUF;
+  for (int32_t y = 0; y < H; y++)
+    for (int32_t x = 0; x < W; x++, p++) PFCanvas::setPixel(x, y, (uint8_t)(*p >> 16), (uint8_t)(*p >> 8), (uint8_t)*p);
+  PFCanvas::present();
+}
+}  // namespace WhichWayIsUp
