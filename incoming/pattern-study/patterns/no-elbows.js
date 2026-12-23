@@ -57,8 +57,8 @@ const ROOT = new Int32Array(1024); // how far off the middle, 256 at the rim, by
 for (let i = 0; i < 1024; i++) ROOT[i] = isqrt(tdiv(i * 65536, 384));
 const FACE = new Int32Array(257); // how light a round thing is there, of 64
 for (let i = 0; i <= 256; i++) FACE[i] = 8 + tdiv(isqrt(65536 - i * i) * 32, 256);
-const PER = new Int32Array(1024); // one over a radius, Q16, by eighths... of 32 256ths
-for (let i = 0; i < 1024; i++) PER[i] = tdiv(65536 * 4, i * 4 + 2);
+const PER = new Int32Array(1024); // one over a radius, Q16, by every eighth one
+for (let i = 0; i < 1024; i++) PER[i] = tdiv(65536, i * 8 + 4);
 const ROWS = 81;
 const THICK = new Int32Array(ROWS), KISS = new Int32Array(ROWS); // half an arm's width by LEDs along it, and how many suckers there are up to there, 256 to one
 for (let i = 0, k = 0; i < ROWS; i++) {
@@ -194,7 +194,7 @@ const LANDS = [
   [2, 4, 6, 44, 16, 30, 112, 40, 70, 176, 100, 140, 226],
   [0, 96, 4, 34, 140, 12, 42, 176, 30, 48, 226, 84, 66],
   [2, 96, 50, 66, 176, 96, 96, 226, 150, 130, 255, 214, 180],
-  [3, 0, 44, 90, 0, 96, 150, 30, 150, 190, 150, 220, 200],
+  [3, 44, 50, 0, 116, 116, 0, 186, 170, 16, 240, 226, 90],
 ];
 // skin, under the arms, suckers and bands
 const SKINS = [
@@ -208,7 +208,7 @@ const SKINS = [
   [140, 226, 30, 220, 250, 140, 255, 255, 230, 0, 96, 84],
   [34, 84, 255, 140, 180, 255, 240, 246, 255, 255, 160, 10],
 ];
-const SUITS = [0, 1, 2, 6, 3, 4, 8, 5, 1, 6, 2, 5, 7, 3, 0, 1, 0, 6, 3, 2, 0, 2, 7, 6, 1, 3, 5, 2, 7, 8, 8, 4, 6, 1, 5, 6, 0, 1, 2, 4]; // five of them stand out on each ground
+const SUITS = [0, 1, 2, 6, 3, 4, 8, 5, 1, 6, 2, 5, 7, 3, 0, 1, 0, 6, 3, 2, 0, 2, 7, 6, 1, 3, 5, 2, 7, 8, 8, 4, 6, 1, 5, 6, 8, 1, 5, 4]; // five of them stand out on each ground
 // where they sit, by how many there are
 const SEATS = [32, 54, 0, 0, 0, 0, 0, 0, 0, 0, 20, 34, 42, 92, 0, 0, 0, 0, 0, 0, 17, 30, 46, 66, 18, 104, 0, 0, 0, 0, 16, 26, 47, 50, 17, 78, 46, 108, 0, 0, 15, 22, 47, 40, 21, 66, 48, 90, 16, 114];
 
@@ -322,11 +322,12 @@ function life(s, o, k) {
   if (o.front < FAR * 2) o.front += o.front < o.at ? 1 : 2;
   else if (o.tap < 0 && --o.wait < 0) {
     if (o.hid) (o.hid = 0), (o.wait = 60);
+    else if (o.wait === -1 && !s.sw && s.k3 > -200 && rnd(s, 6) === 0) (o.hid = 1), (o.wait = 170 + rnd(s, 130));
     else if (s.sw || !hunt(s, o)) {
-      if (s.mode === 0 && !s.sw && s.k3 > -200 && rnd(s, 90) === 0) (o.hid = 1), (o.wait = 150 + rnd(s, 130));
-      else if (o.wait < -300) taste(s, o, suit(s), -1, 0);
+      if (o.wait < -300) taste(s, o, suit(s), -1, 0);
     }
   }
+  if (o.hid && s.sw) (o.hid = 0), (o.wait = 60);
   o.veil += clip((o.hid ? 0 : FAR) - o.veil, -3, 3);
 }
 function taste(s, o, c, i, at) {
@@ -470,7 +471,21 @@ function crowd(s, jump) {
   }
   s.n = n;
 }
+// a long way out the ground is the same again, so go back there
+function home(s, dx, dy) {
+  s.cx += dx;
+  s.cy += dy;
+  s.edge += dy;
+  for (const S of s.star) (S.x += dx), (S.y += dy);
+  for (const o of s.oct) {
+    o.x += dx;
+    o.y += dy;
+    for (const A of o.arm) (A.px += dx), (A.py += dy);
+  }
+}
+const ROUND = 1 << 24;
 function tick(s) {
+  if (iabs(s.cx) > ROUND || iabs(s.cy) > ROUND) home(s, s.cx > ROUND ? -ROUND : s.cx < -ROUND ? ROUND : 0, s.cy > ROUND ? -ROUND : s.cy < -ROUND ? ROUND : 0);
   crowd(s, false);
   cue(s);
   sea(s);
@@ -592,7 +607,7 @@ function paint(s, o, k, id, nn, side, from, tip) {
     s.best[p] = 65535;
     const a = Math.min(((r * (256 - ROOT[key >> 6])) >> 8) + 128, 256);
     if (a <= 0) continue;
-    const dx = (p & 63) * 256 - s.X[j], dy = (p >> 6) * 256 - s.Y[j], per = PER[Math.min(r >> 2, 1023)] >> 2;
+    const dx = (p & 63) * 256 - s.X[j], dy = (p >> 6) * 256 - s.Y[j], per = PER[Math.min(r >> 3, 1023)];
     const across = (dy * s.C[j] - dx * s.S[j]) >> 14, along = (dx * s.C[j] + dy * s.S[j]) >> 14, u = clip((across * per) >> 8, -256, 256);
     const sl = s.A[j] + ((along * inv) >> 8), sp = Math.max(sl >> 8, 0);
     let l = FACE[iabs(u)] - ((u * s.L[j]) >> 8);
