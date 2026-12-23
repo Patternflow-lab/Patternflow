@@ -41,7 +41,7 @@ constexpr int32_t ROWS = 81, HEAD = 20, GN = 384, SP = 64 * 64;
 constexpr int32_t PAD = 32, KIND = 104, SUIT = KIND * 5;  // 64 shades of a colour with room on either side, and the five colours of a suit
 constexpr int32_t KINK = 1800;       // an arm is straight for as long as it turns this much
 constexpr int32_t STEEP = 512;       // less than this and the row runs along it
-constexpr int32_t RUN = 72, TOPS = 12 * RUN + 8, ONS = RUN * (H + 12);  // the rows of id[], with room above and beside them to look for a shadow
+constexpr int32_t RUN = 72, TOPS = 12 * RUN + 8, BED = RUN * (H + 12);  // the rows of px[], with room above and beside them to look for a shadow, and how far behind them the bed is
 constexpr int32_t ROUND = 1 << 24;   // so far out the ground is the same again
 constexpr uint32_t FREE = 0x80000000u;  // an LED with nothing on it: how much of it is free, of 128, in the top byte over its colour
 constexpr uint32_t HOLD = 0x1000000;
@@ -68,9 +68,10 @@ struct Star {
 static int16_t SINE[1025];                          // 1024 to the turn, Q14
 static int16_t ROOT[1024];                          // how far off the middle, 256 at the rim, by the square of it, 384 at the rim
 static uint8_t FACE[512];                           // how light a round thing is there, of 64, and a rim of half an LED round the thinnest
+static int8_t TONE[37][64];                         // and how light an arm is there: by how much one side of it faces the light, then across it
 static uint16_t PER[1024];                          // one over a radius, Q16, by every eighth one
 static int16_t THICK[ROWS], KISS[ROWS];             // half an arm's width by LEDs along it, and how many suckers there are up to there, 256 to one
-static uint16_t SUCKER[768];                        // a sucker in 16 by 16, over what is under the arm: none for the thinnest, its rim, and its cup too for the thickest
+static uint16_t SUCKER[512];                        // a sucker in 16 by 16, over what is under the arm: its rim, and its cup too for the thickest
 // the head and the mantle from the chin up: how far from the last, and half the width, 256ths of an LED
 static const int16_t BULB[HEAD][2] = {{0, 300}, {256, 900}, {512, 1440}, {832, 1700}, {768, 1960}, {768, 2010}, {768, 1860}, {768, 1760}, {768, 1990}, {768, 2480}, {768, 2900}, {768, 3130}, {768, 3200}, {768, 3150}, {768, 2960}, {768, 2620}, {768, 2080}, {512, 1560}, {384, 900}, {192, 300}};
 // tile, and its colours from the hollows up
@@ -100,9 +101,9 @@ static const uint8_t SUITS[LANDS_N * 5] = {0, 1, 2, 6, 3, 4, 8, 5, 1, 6, 2, 5, 7
 // where they sit, by how many there are
 static const uint8_t SEATS[50] = {32, 54, 0, 0, 0, 0, 0, 0, 0, 0, 20, 34, 42, 92, 0, 0, 0, 0, 0, 0, 17, 30, 46, 66, 18, 104, 0, 0, 0, 0, 16, 26, 47, 50, 17, 78, 46, 108, 0, 0, 15, 22, 47, 40, 21, 66, 48, 90, 16, 114};
 
-static uint32_t* px = nullptr;  // the picture so far, and in its top byte how much of the LED is still bed
-static uint32_t* bed;           // the ground with the starfish on it
-static uint8_t* id;             // which part of whom is on top there
+// The picture so far, and in its top byte how much of the LED is still bed; and behind it the bed, the ground with the
+// starfish on it, and in its top byte which part of whom is on top there.
+static uint32_t* px = nullptr;
 static uint32_t *dye, *G0, *G1;  // the shades of what each of them wears, and of the two grounds
 static uint8_t *LAND, *FLAT, *RIDGE;  // the grounds; a starfish: how far inside its rim, 128 on it, and how light it is
 static int16_t worn[MOST * 2];
@@ -117,6 +118,7 @@ static bool ready = false;
 static int32_t acc, cnt, sc = 256, sy = 54 * LED, cx, cy, fx, fy, vx, vy, bx, by, hd, mode, left, sw;
 static int32_t ground_, bag, T0, T1, edge, turn, ax, ay, far_ = 256, zoom = 256;
 static bool half, drawn;
+static int32_t ya, yb;  // the rows being painted
 
 static inline int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
 static inline int32_t imin(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -283,20 +285,18 @@ static void ramp(uint32_t* D, const uint8_t* L, int32_t r, int32_t g, int32_t b)
   for (int32_t e = 0; e < GN; e++) {
     const int32_t i = clip(e - 64, 0, 255), j = imin(i * 3 / 256, 2), f = i * 3 - j * 256;
     const uint8_t* K = L + 1 + j * 3;
-    D[e] = FREE | rgb((((K[0] * (256 - f) + K[3] * f) >> 8) * r) >> 8, (((K[1] * (256 - f) + K[4] * f) >> 8) * g) >> 8, (((K[2] * (256 - f) + K[5] * f) >> 8) * b) >> 8);
+    D[e] = rgb((((K[0] * (256 - f) + K[3] * f) >> 8) * r) >> 8, (((K[1] * (256 - f) + K[4] * f) >> 8) * g) >> 8, (((K[2] * (256 - f) + K[5] * f) >> 8) * b) >> 8);
   }
 }
 
 void setup() {
   if (px) return;
-  uint8_t* m = (uint8_t*)PFMem::alloc((N * 2 + MOST * 2 * SUIT + GN * 2) * 4 + ONS + N * TILES + SP * 2);
+  uint8_t* m = (uint8_t*)PFMem::alloc((BED * 2 + MOST * 2 * SUIT + GN * 2) * 4 + N * TILES + SP * 2);
   if (!m) return;
-  bed = (uint32_t*)m + N;
-  dye = bed + N;
+  dye = (uint32_t*)m + BED * 2;
   G0 = dye + MOST * 2 * SUIT;
   G1 = G0 + GN;
-  id = (uint8_t*)(G1 + GN) + TOPS;
-  LAND = (uint8_t*)(G1 + GN) + ONS;
+  LAND = (uint8_t*)(G1 + GN);
   FLAT = LAND + N * TILES;
   RIDGE = FLAT + SP;
   // Bhaskara's sine
@@ -309,6 +309,8 @@ void setup() {
     PER[i] = (uint16_t)(65536 / (i * 8 + 4));
   }
   for (int32_t i = 0; i < 512; i++) FACE[i] = (uint8_t)(8 + (i < 256 ? isqrt(65536 - i * i) * 32 / 256 : 0));
+  for (int32_t i = 0; i < 37; i++)
+    for (int32_t j = 0; j < 64; j++) TONE[i][j] = (int8_t)(FACE[imin(iabs(j * 16 - 504), 511)] - (((j * 16 - 504) * (i - 18)) >> 8));
   for (int32_t i = 0, k = 0; i < ROWS; i++) {
     const int32_t h = isqrt((80 - i) * 65536 / 80), f = imax(9 - i, 0);
     THICK[i] = (int16_t)(((1090 * ((h * isqrt(h << 8)) >> 8)) >> 8) + 190 + ((f * f * 540) >> 7));
@@ -317,16 +319,16 @@ void setup() {
   }
   for (int32_t i = 0; i < 256; i++) {
     const int32_t x = (i & 15) * 2 - 15, y = (i >> 4) * 2 - 15, d = x * x + y * y;
-    SUCKER[i] = KIND;
-    SUCKER[256 + i] = d < 190 ? KIND * 2 : KIND;
-    SUCKER[512 + i] = d < 40 ? KIND * 3 : d < 190 ? KIND * 2 : KIND;
+    SUCKER[i] = d < 190 ? KIND * 2 : KIND;
+    SUCKER[256 + i] = d < 40 ? KIND * 3 : d < 190 ? KIND * 2 : KIND;
   }
   for (int32_t i = 0; i < SP; i++) {
     const int32_t x = ((i & 63) - 32) * 64, y = ((i >> 6) - 32) * 64, d = isqrt(x * x + y * y), R = TEX * 64, w = iabs(angle(x, y) % 13107 - 6553), q = 256 - w * 256 / 6554, rim = (R * (106 + ((150 * q * q) >> 16))) >> 8;
     FLAT[i] = (uint8_t)clip(128 + (rim - d) * 256 / R, 0, 255);
     RIDGE[i] = (uint8_t)clip(128 - d * 55 / R + (q > 200 && (((d * 7) >> 8) & 1) ? 30 : 0), 40, 160);
   }
-  tiles((int32_t*)m, (int32_t*)bed, (int32_t*)dye);
+  tiles((int32_t*)m, (int32_t*)m + N, (int32_t*)m + N * 2);
+  memset(m, 0, BED * 8);
   for (int32_t k = 0; k < MOST * 2; k++) worn[k] = -1;
   for (int32_t k = 0; k < MOST; k++) {
     Octo& o = oct[k];
@@ -344,7 +346,7 @@ void setup() {
       A.w = (i * 9000 + k * 3000) & 65535;
     }
   }
-  px = (uint32_t*)m;
+  px = (uint32_t*)m + TOPS;
 }
 
 static int32_t rnd(int32_t m) {
@@ -651,6 +653,8 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 1, &companyK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &moodK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &swimK, -1.0f, 1.0f, 2.0f / 48.0f);
+  acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
+  if (half) return;  // nothing moves until the other half of the picture is there
   k1 = clip(PFMath::ifloor(reachK * 256.0f), -256, 256);
   k2 = clip(PFMath::ifloor(companyK * 256.0f), 0, 1024);
   k3 = clip(PFMath::ifloor(moodK * 256.0f), -256, 256);
@@ -667,7 +671,6 @@ void update(float dt, const InputFrame& input) {
     crowd(true);
     for (int32_t i = 0; i < 90; i++) tick();
   }
-  acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   while (acc >= TICK) {
     acc -= TICK;
     tick();
@@ -680,13 +683,14 @@ void update(float dt, const InputFrame& input) {
 // what one part of one of them is painted with
 struct Skin {
   const uint32_t* D;
-  int32_t id, from, at, front, crawl, bare, loud, inv, spin;
+  uint32_t id;
+  int32_t from, at, front, crawl, bare, loud, inv, spin;
   bool tip, sweep, odd;
 };
 static Skin skin(const Octo& o, int32_t k, int32_t id, int32_t from, bool tip) {
   Skin K;
   K.D = dye + k * 2 * SUIT + PAD;
-  K.id = k * 16 + id;
+  K.id = (uint32_t)(k * 16 + id);
   K.from = from;
   K.at = o.at;
   K.front = o.front;
@@ -694,33 +698,29 @@ static Skin skin(const Octo& o, int32_t k, int32_t id, int32_t from, bool tip) {
   K.bare = imin(o.veil, k3 < 0 ? (256 + k3) * 104 / 256 - 8 : FAR);
   K.loud = k3 > 0 ? (256 - k3) * 104 / 256 - 8 : FAR * 2;
   K.inv = 65536 / sc;
-  K.spin = 32 + K.id * 11;
+  K.spin = 32 + (k * 16 + id) * 11;
   K.tip = tip;
   K.sweep = o.front < FAR * 2;
   K.odd = K.sweep || K.bare < FAR || K.loud < FAR;
   return K;
 }
-// a share a, of 256, of LED p goes to v: from what is left of the bed there
-ELBOWS_INLINE void put(int32_t p, uint8_t* I, const Skin& K, uint32_t v, int32_t a) {
-  const uint32_t q = px[p];
-  if (a == 256 && q >= FREE) px[p] = v;
-  else {
-    const uint32_t k = ((q >> 24) * (uint32_t)a) >> 8;
-    px[p] = q - k * HOLD - part(bed[p], k) + part(v, k);
-  }
-  if (a >= 128 && !*I) *I = (uint8_t)K.id;
+// a share a, of 256, of the LED at F goes to v: from what is left of the bed there
+ELBOWS_INLINE void put(uint32_t* F, uint32_t id, uint32_t v, int32_t a) {
+  const uint32_t q = *F, b = F[BED], k = ((q >> 24) * (uint32_t)a) >> 8;
+  *F = q - (k << 24) - part(b, k) + part(v, k);
+  F[BED] = b + ((id << 24) & -(uint32_t)((a >= 128) & (b < HOLD)));
 }
-// the skin of LED p: how light l, which of the five colours, and where on the part it is
-ELBOWS_INLINE void cover(int32_t p, uint8_t* I, const Skin& K, int32_t a, int32_t l, int32_t kind, int32_t sl, int32_t grain) {
-  const int32_t up = I[-2 * RUN - 1];
-  if (up && up != K.id) l = (l >> 1) - 1;  // what is over it keeps the light off
+// the skin of the LED at F: how light l, which of the five colours, and where on the part it is
+ELBOWS_INLINE void cover(uint32_t* F, const Skin& K, int32_t a, int32_t l, int32_t kind, int32_t sl, int32_t grain) {
+  const uint32_t up = F[BED - 2 * RUN - 1] >> 24;
+  l -= ((l >> 1) + (l & 1) + 1) & -(int32_t)(up - 1 < K.id - 1);  // what is over it keeps the light off
   if (K.odd) {
     const int32_t sp = sl >> 8, out = K.from + sp + (grain >> 5);
     if (!kind && out > K.loud && (((sl + K.crawl) >> 11) & 1)) kind = KIND * 4;
-    if (out > K.bare) return put(p, I, K, dim(bed[p], (uint32_t)clip(110 + l * 4, 110, 256)), a);  // the bed, as dark as it is round
+    if (out > K.bare) return put(F, K.id, dim(F[BED], (uint32_t)clip(110 + l * 4, 110, 256)), a);  // the bed, as dark as it is round
     if (K.sweep && (K.tip ? iabs(K.at - sp) + (grain >> 5) : K.at + out) >= K.front) kind += SUIT;
   }
-  put(p, I, K, K.D[kind + l], a);
+  put(F, K.id, K.D[kind + l], a);
 }
 // An arm, through its nodes: a line of LEDs across it for every LED it goes along, upright ones where it goes sideways.
 static void limb(const Skin& K_, int32_t nn, int32_t way) {
@@ -729,34 +729,40 @@ static void limb(const Skin& K_, int32_t nn, int32_t way) {
     const int32_t C = NC[j], S = NS[j];
     const bool flat = iabs(C) >= iabs(S);
     const int32_t c = flat ? C : S, n = flat ? S : C;  // how much of it goes along, and how much across
-    const int32_t X = flat ? NX[j] : NY[j], Y = flat ? NY[j] : NX[j], X1 = flat ? NX[j + 1] : NY[j + 1], r0 = NR[j], r1 = NR[j + 1], at_ = NA[j];
+    const int32_t X = flat ? NX[j] : NY[j], Y = flat ? NY[j] : NX[j], X1 = flat ? NX[j + 1] : NY[j + 1], r0 = NR[j], at_ = NA[j];
     // where the next piece goes the other way there is a corner to fill
     const bool corner = j < nn - 2 && (iabs(NC[j + 1]) >= iabs(NS[j + 1])) != flat;
     const int32_t ext = corner ? (c < 0 ? -r0 : r0) : 0, E = X1 + ((ext * 3) >> 2);
-    const int32_t lo = imax((imin(X, E) + 255) >> 8, 0), hi = imin((imax(X, E) + 255) >> 8, flat ? W : H) - 1;
+    const int32_t lo = imax((imin(X, E) + 255) >> 8, flat ? 0 : ya), hi = imin(((imax(X, E) + 255) >> 8) - 1, flat ? W - 1 : yb), least = flat ? ya : 0, most = flat ? yb : W - 1;
     if (lo > hi) continue;
-    const int32_t slope = n * 16384 / c, sec = (1 << 26) / iabs(c), dr = X1 == X ? 0 : (r1 - r0) * 256 / (X1 - X), per = PER[imin((r0 + r1) >> 4, 1023)], light = ((C * 15 - S * 9) >> 14) * way;  // how much one side of it faces the light
-    const int32_t under = 40 + imax(15 - (at_ >> 8), 0) * 18, most = flat ? H : W, go = flat ? W : 1, on = flat ? RUN : 1, dal = (flat ? S : C) * 256, dac = (flat ? C : -S) * 256;
-    const uint16_t* cup = SUCKER + (r0 > 1450 ? 512 : r0 > 330 ? 256 : 0);
-    const uint8_t* row = LAND + 3 * N + (((at_ >> 7) + K.id * 5) & 127) * W;
-    for (int32_t q = lo; q <= hi; q++) {
-      const int32_t d = q * 256 - X, r = r0 + ((d * dr) >> 8), wide = ((r + 128) * sec) >> 12, mid = Y + ((d * slope) >> 14), a0 = imax((mid - wide + 255) >> 8, 0), a1 = imin((mid + wide) >> 8, most - 1);
+    const int32_t sec = (1 << 26) / iabs(c), slope = ((c < 0 ? -n : n) * sec) >> 12, dr = X1 == X ? 0 : (NR[j + 1] - r0) * 256 / (X1 - X);
+    const int8_t* tone = TONE[((C * 15 - S * 9) >> 14) * way + 18] + 32;  // how light it is across
+    const int32_t under = 40 + imax(15 - (at_ >> 8), 0) * 18;
+    const uint16_t* cup = r0 > 1450 ? SUCKER + 256 : r0 > 330 ? SUCKER : nullptr;
+    const uint8_t* row = LAND + 3 * N + (((at_ >> 7) + (int32_t)K.id * 5) & 127) * W + 32;
+    // from line to line, and from LED to LED of a line
+    const int32_t go = flat ? RUN : 1, down = flat ? 1 : RUN, dal = flat ? S : C, dac = (flat ? C : -S) * way, dsl = dal * K.inv;
+    const int32_t d = lo * 256 - X, ln = flat ? C : S, cn = (flat ? -S : C) * way;
+    int32_t r = r0 + ((d * dr) >> 8), mid = Y + ((d * slope) >> 14), al = (flat ? d * C - Y * S : d * S - Y * C) >> 8, ac = ((flat ? -d * S - Y * C : d * C + Y * S) >> 8) * way;
+    uint32_t* P = px + lo * down;
+    for (int32_t q = lo; q <= hi; q++, P += down, r += dr, mid += slope >> 6, al += ln, ac += cn) {
+      const int32_t wide = ((r + 128) * sec) >> 12, a0 = imax((mid - wide + 255) >> 8, least), a1 = imin((mid + wide) >> 8, most);
       if (a0 > a1) continue;
-      const int32_t dx = flat ? d : a0 * 256 - Y, dy = flat ? a0 * 256 - Y : d;
-      int32_t al = dx * C + dy * S, ac = dy * C - dx * S, p = flat ? a0 * W + q : q * W + a0;
-      uint8_t* I = id + (flat ? a0 * RUN + q : q * RUN + a0);
-      for (int32_t i = a0; i <= a1; i++, p += go, I += on, al += dal, ac += dac) {
-        if (px[p] < HOLD) continue;
-        const int32_t across = ac >> 14, a = imin(r - iabs(across) + 128, 256);
+      const int32_t per = PER[r >> 3], dU = dac * per;
+      int32_t U = (ac + a0 * dac) * per, L = (al + a0 * dal) * K.inv;
+      uint32_t* F = P + a0 * go;
+      for (const uint32_t* end = P + a1 * go; F <= end; F += go, U += dU, L += dsl) {
+        if (*F < HOLD) continue;
+        const int32_t u = U >> 14, a = imin((((256 - iabs(u)) * r) >> 8) + 128, 256);
         if (a <= 0) continue;
-        const int32_t u = ((across * per) >> 8) * way, sl = at_ + (((al >> 14) * K.inv) >> 8), grain = row[((across >> 7) + K.spin) & 63];
-        int32_t l = FACE[iabs(u)] - ((u * light) >> 8), kind = 0;
-        if (u > under) {
-          const int32_t m = clip(sl >> 8, 0, ROWS - 2), ph = KISS[m] + (((KISS[m + 1] - KISS[m]) * (sl & 255)) >> 8);
-          kind = cup[(imax((imin(u, 256) - 64) * 21, 0) >> 8) * 16 + ((ph & 255) >> 4)];
-          l = 24 + ((l * 5) >> 3);
-        } else l += (grain - 120) >> 4;
-        cover(p, I, K, a, l, kind, sl, grain);
+        const int32_t sl = at_ + (L >> 14);
+        const int32_t l0 = tone[u >> 4], below = -(int32_t)(u > under), grain = below ? 128 : row[u >> 4];
+        int32_t l = l0 + ((24 + ((l0 * 5) >> 3) - l0) & below) + ((grain - 120) >> 4), kind = KIND & below;
+        if (cup && below) {
+            const int32_t m = clip(sl >> 8, 0, ROWS - 2), ph = KISS[m] + (((KISS[m + 1] - KISS[m]) * (sl & 255)) >> 8);
+            kind = cup[(imax((imin(u, 256) - 64) * 21, 0) >> 8) * 16 + ((ph & 255) >> 4)];
+        }
+        cover(F, K, a, l, kind, sl, grain);
       }
     }
   }
@@ -777,14 +783,14 @@ static void bulb(const Skin& K_, int32_t nn) {
   for (int32_t j = 0; j < nn - 1; j++) {
     const int32_t X = NX[j], Y = NY[j], X1 = NX[j + 1], Y1 = NY[j + 1], C = NC[j], S = NS[j], b = j ? j - 1 : 0, e = j < nn - 2 ? j + 1 : j, r0 = NR[j], r1 = NR[j + 1], at_ = NA[j], thick = imax(r0, r1) + 128;
     const int32_t kink = imax(iabs((NC[b] * S - NS[b] * C) >> 14), iabs((NC[e] * S - NS[e] * C) >> 14)), wy = (iabs(C) * thick + iabs(S) * ((thick * kink) >> 14)) >> 14;
-    const int32_t ya = imax((imin(Y, Y1) - wy + 255) >> 8, 0), yb = imin((imax(Y, Y1) + wy) >> 8, H - 1);
-    if (ya > yb || imin(X, X1) - thick * 2 >= W * LED || imax(X, X1) + thick * 2 < 0) continue;
+    const int32_t y0 = imax((imin(Y, Y1) - wy + 255) >> 8, ya), y1 = imin((imax(Y, Y1) + wy) >> 8, yb);
+    if (y0 > y1 || imin(X, X1) - thick * 2 >= W * LED || imax(X, X1) + thick * 2 < 0) continue;
     // the cut it starts at, the cut it ends at, and its two long sides
     const int32_t nx0 = (NC[b] + C) >> 1, ny0 = (NS[b] + S) >> 1, nx1 = (NC[e] + C) >> 1, ny1 = (NS[e] + S) >> 1;
-    Side s0 = side(X, Y, nx0, ny0, ya), s1 = side(X1, Y1, nx1, ny1, ya), s2 = side(X, Y, S, -C, ya);
+    Side s0 = side(X, Y, nx0, ny0, y0), s1 = side(X1, Y1, nx1, ny1, y0), s2 = side(X, Y, S, -C, y0);
     const int32_t wide = iabs(S) >= STEEP ? (thick << 14) / iabs(S) * 1024 : 0;
     const int32_t slope = (r1 - r0) * 256 / ND[j], norm = 65536 / isqrt(65536 + slope * slope), light = (C * 15 - S * 9) >> 14;
-    for (int32_t y = ya; y <= yb; y++, s0.e += s0.m, s1.e += s1.m, s2.e += s2.m) {
+    for (int32_t y = y0; y <= y1; y++, s0.e += s0.m, s1.e += s1.m, s2.e += s2.m) {
       const int32_t dy = y * 256 - Y;
       int32_t lo = 0, hi = W - 1;
       if (nx0 >= STEEP) lo = imax(lo, (s0.e + 262143) >> 18);
@@ -796,13 +802,13 @@ static void bulb(const Skin& K_, int32_t nn) {
       if (wide) lo = imax(lo, (s2.e - wide + 262143) >> 18), hi = imin(hi, (s2.e + wide) >> 18);
       if (lo > hi) continue;
       int32_t al = (lo * 256 - X) * C + dy * S, ac = dy * C - (lo * 256 - X) * S;
-      uint8_t* I = id + y * RUN + lo;
-      for (int32_t x = lo, p = y * W + lo; x <= hi; x++, p++, I++, al += C * 256, ac -= S * 256) {
-        if (px[p] < HOLD) continue;
+      uint32_t* F = px + y * RUN + lo;
+      for (const uint32_t* end = F + hi - lo; F <= end; F++, al += C * 256, ac -= S * 256) {
+        if (*F < HOLD) continue;
         const int32_t along = al >> 14, across = ac >> 14, r = r0 + ((along * slope) >> 8), a = imin((((r - iabs(across)) * norm) >> 8) + 128, 256);
         if (a <= 0) continue;
-        const int32_t u = clip((across * PER[clip(r >> 3, 0, 1023)]) >> 8, -256, 256), sl = at_ + ((along * K.inv) >> 8), grain = LAND[3 * N + (((sl >> 7) + K.id * 5) & 127) * W + (((across >> 7) + K.spin) & 63)];
-        cover(p, I, K, a, FACE[iabs(u)] - ((u * light) >> 8) + ((grain - 120) >> 4), 0, sl, grain);
+        const int32_t u = clip((across * PER[clip(r >> 3, 0, 1023)]) >> 8, -256, 256), sl = at_ + ((along * K.inv) >> 8), grain = LAND[3 * N + (((sl >> 7) + (int32_t)K.id * 5) & 127) * W + (((across >> 7) + K.spin) & 63)];
+        cover(F, K, a, FACE[iabs(u)] - ((u * light) >> 8) + ((grain - 120) >> 4), 0, sl, grain);
       }
     }
   }
@@ -815,7 +821,7 @@ static void node(int32_t j, int32_t x, int32_t y, int32_t r, int32_t h, int32_t 
   NS[j] = sine(h);
   NA[j] = at_;
 }
-static void arm(const Octo& o, int32_t k, int32_t i) {
+static void arm(const Octo& o, int32_t k, int32_t i, int32_t id) {
   const Arm& A = o.arm[i];
   const int32_t a = mouth(o, i);
   const int32_t th = A.loose ? A.sth : A.th + ((i16(A.sth - A.th) * sw) >> 8), b = imax(A.loose ? A.sb : A.b + ((((A.sb - A.b) >> 4) * sw) >> 4), 4 * LED);
@@ -836,30 +842,30 @@ static void arm(const Octo& o, int32_t k, int32_t i) {
     y += (NS[nn] * ND[nn]) >> 14;
     s = imin(s + step, LEN);
   }
-  limb(skin(o, k, i + 2, 8, i == o.src), imin(nn + 1, NODES), A.side);
+  limb(skin(o, k, id, 8, i == o.src), imin(nn + 1, NODES), A.side);
 }
 static inline int32_t near(int32_t d2, int32_t inv, int32_t R) { return (ROOT[imin((d2 * inv) >> 16, 1023)] * R) >> 8; }  // the root of it, 256ths of an LED
 static void eye(const Octo& o, const Skin& K, int32_t x, int32_t y) {  // the pupil stays level whichever way the head leans
   const int32_t R = ((860 * sc) >> 8) + 128, r = (640 * sc) >> 8, my = (y + 128) & -256, thin = imax((R * 38) >> 8, 130), inv = (384 << 16) / ((R >> 4) * (R >> 4)), li = 65536 / R;
   const uint32_t *D = K.D + KIND + (o.front > o.at + 8 ? 0 : SUIT), gold = o.now == 2 ? 0x9cf0ff : 0xffc828;
-  for (int32_t qy = imax((my - R + 255) >> 8, 0); qy <= imin((my + R) >> 8, H - 1); qy++)
+  for (int32_t qy = imax((my - R + 255) >> 8, ya); qy <= imin((my + R) >> 8, yb); qy++)
     for (int32_t qx = imax((x - R + 255) >> 8, 0); qx <= imin((x + R) >> 8, W - 1); qx++) {
       const int32_t dx = qx * 256 - x, dy = qy * 256 - my, d = near((dx >> 4) * (dx >> 4) + (dy >> 4) * (dy >> 4), inv, R), a = imin(R - d, 256);
       if (a <= 0) continue;
       const int32_t slit = (clip(thin + 128 - iabs(dy), 0, 256) * clip(((r * 210) >> 8) + 128 - iabs(dx), 0, 256)) >> 8, iris = clip(r + 128 - d, 0, 256);
       const uint32_t v = D[clip(38 - (((dx * 9 + dy * 15) * li) >> 16), 0, 63)];
-      put(qy * W + qx, id + qy * RUN + qx, K, mix(v, mix(d > r - 60 ? 0x140a28u : gold, 0x08041cu, (uint32_t)slit), (uint32_t)iris), a);
+      put(px + qy * RUN + qx, K.id, mix(v, mix(d > r - 60 ? 0x140a28u : gold, 0x08041cu, (uint32_t)slit), (uint32_t)iris), a);
     }
 }
 // the web they all grow out of
 static void web(const Skin K, int32_t x, int32_t y, int32_t r) {
   const int32_t R = r + 128, inv = (384 << 16) / ((R >> 4) * (R >> 4)), li = 65536 / R;
-  for (int32_t qy = imax((y - R + 255) >> 8, 0); qy <= imin((y + R) >> 8, H - 1); qy++)
+  for (int32_t qy = imax((y - R + 255) >> 8, ya); qy <= imin((y + R) >> 8, yb); qy++)
     for (int32_t qx = imax((x - R + 255) >> 8, 0); qx <= imin((x + R) >> 8, W - 1); qx++) {
-      const int32_t p = qy * W + qx;
-      if (px[p] < HOLD) continue;
+      uint32_t* F = px + qy * RUN + qx;
+      if (*F < HOLD) continue;
       const int32_t dx = qx * 256 - x, dy = qy * 256 - y, d = near((dx >> 4) * (dx >> 4) + (dy >> 4) * (dy >> 4), inv, R), a = imin(R - d, 256);
-      if (a > 0) cover(p, id + qy * RUN + qx, K, a, 26 - (((dx * 9 + dy * 15) * li) >> 16), 0, d, 128);
+      if (a > 0) cover(F, K, a, 26 - (((dx * 9 + dy * 15) * li) >> 16), 0, d, 128);
     }
 }
 static void octopus(const Octo& o, int32_t k) {
@@ -895,14 +901,14 @@ static void octopus(const Octo& o, int32_t k) {
   }
   bulb(K, nn);
   static const uint8_t ORDER[ARMS] = {7, 0, 6, 1, 5, 2, 4, 3};
-  for (int32_t i = 0; i < ARMS; i++) arm(o, k, ORDER[i]);
+  for (int32_t i = 0; i < ARMS; i++) arm(o, k, ORDER[i], i + 2);
   web(skin(o, k, 10, 8, false), x0 - ((c * 6 * sc) >> 14), y0 - ((n * 6 * sc) >> 14), ((3300 - o.shut * 5) * sc) >> 8);
 }
-// a starfish and its shadow, lying on the bed, from row ya to row yb
+// a starfish and its shadow, lying on the bed
 static inline int32_t inside(int32_t u, int32_t v, int32_t R) {
   return (uint32_t)(u | v) < 1048576u ? clip((((FLAT[(v >> 14) * 64 + (u >> 14)] - 128) * R) >> 8) + 128, 0, 256) : 0;
 }
-static void starfish(const Star& S, int32_t ya, int32_t yb) {
+static void starfish(const Star& S) {
   const int32_t R = (((1700 * imax(sc, 170)) >> 8) * ease(S.big)) >> 8, x = S.x - cx, y = S.y - cy;
   if (R < 200) return;
   const uint8_t* T = SKINS[S.c];
@@ -910,11 +916,11 @@ static void starfish(const Star& S, int32_t ya, int32_t yb) {
   const int32_t c = cosine(S.rot), n = sine(S.rot), li = 65536 / R, du = TEX * 256 * c / R, dv = TEX * 256 * n / R;
   const int32_t su = ((300 * c - 400 * n) >> 8) * TEX / R * 256, sv = ((300 * n + 400 * c) >> 8) * TEX / R * 256;
   const int32_t xa = imax((x - R - 128 + 255) >> 8, 0), xb = imin((x + R + 428) >> 8, W - 1);
-  yb = imin((y + R + 528) >> 8, yb);
-  for (int32_t qy = imax((y - R - 128 + 255) >> 8, ya); qy <= yb; qy++) {
+  const int32_t y1 = imin((y + R + 528) >> 8, yb);
+  for (int32_t qy = imax((y - R - 128 + 255) >> 8, ya); qy <= y1; qy++) {
     const int32_t dy = qy * 256 - y;
     int32_t dx = xa * 256 - x, u = ((dx * c - dy * n) >> 8) * TEX / R * 256 + 524288, v = ((dx * n + dy * c) >> 8) * TEX / R * 256 + 524288;
-    uint32_t* B = bed + qy * W;
+    uint32_t* B = px + BED + qy * RUN;
     for (int32_t qx = xa; qx <= xb; qx++, dx += 256, u += du, v += dv) {
       const int32_t a = inside(u, v, R), low = a < 256 ? inside(u - su, v - sv, R) : 0;
       uint32_t q = B[qx];
@@ -923,7 +929,7 @@ static void starfish(const Star& S, int32_t ya, int32_t yb) {
         const int32_t l = clip(RIDGE[(v >> 14) * 64 + (u >> 14)] * 2 - (((dx * 9 + dy * 15) * li) >> 14), 90, 330);
         q = mix(q, rgb(imin((r * l) >> 8, 255), imin((g * l) >> 8, 255), imin((b * l) >> 8, 255)), (uint32_t)a);
       }
-      B[qx] = q | FREE;
+      B[qx] = q;
     }
   }
 }
@@ -943,13 +949,12 @@ static int32_t sun(int32_t x, int32_t y) {
   const uint32_t a = (uint32_t)(x * 700 + y * 390) + t * 61u, b = (uint32_t)(x * -910 + y * 520 + (sine((int32_t)((uint32_t)(y * 330) - t * 29u)) >> 1)) + t * 43u;
   return ((sine((int32_t)a) + sine((int32_t)b)) * 15) >> 5;
 }
-// the bed, from row ya to row yb
-static void ground(int32_t ya, int32_t yb) {
+static void ground() {
   const int32_t gx = cx >> 8, gy = cy >> 8, rim = (edge - cy) >> 8;
   int32_t U[9], V[9], D[W], E[W];
   const uint8_t* M = LAND + 3 * N;
-  uint32_t* B = bed + ya * W;
-  for (int32_t y = ya; y <= yb; y++) {
+  uint32_t* B = px + BED + ya * RUN;
+  for (int32_t y = ya; y <= yb; y++, B += RUN - W) {
     for (int32_t i = 0; i < 9; i++) {
       if (y & 7) U[i] += V[i];
       else U[i] = sun(gx + i * 8, gy + y), V[i] = (sun(gx + i * 8, gy + y + 8) - U[i]) >> 3;
@@ -971,31 +976,39 @@ static void ground(int32_t ya, int32_t yb) {
   }
 }
 
-void draw() {
-  if (!px) return;
-  // While they sit the bed hardly moves, and half of it is new in every frame.
-  half = !half;
-  const bool all = sw > 0 || !drawn;
-  const int32_t ya = !all && half ? H >> 1 : 0, yb = all || half ? H - 1 : (H >> 1) - 1;
-  drawn = true;
-  ground(ya, yb);
+// the picture from row a to row b
+static void paint(int32_t a, int32_t b) {
+  ya = a;
+  yb = b;
+  ground();
   for (const Star& S : star)
-    if (S.big) starfish(S, ya, yb);
-  memcpy(px, bed, N * 4);
-  memset(id - TOPS, 0, ONS);
+    if (S.big) starfish(S);
+  for (int32_t y = a; y <= b; y++) {
+    uint32_t* F = px + y * RUN;
+    for (int32_t x = 0; x < W; x++) F[x] = F[BED + x] | FREE;
+  }
   for (int32_t k = 0; k < cnt; k++) octopus(oct[k], k);
   // Their shadows, on what is left of the bed: further off the further up they are.
+  const int32_t o1 = BED - (2 + ((sw * 9) >> 8)) * RUN - 1 - ((sw * 5) >> 8), o2 = o1 - RUN - 1;
+  for (int32_t y = a; y <= b; y++) {
+    uint32_t* F = px + y * RUN;
+    for (const uint32_t* end = F + W; F < end; F++)
+      if (*F >= HOLD && (F[o1] | F[o2]) >= HOLD) *F -= dim(F[BED], ((*F >> 24) * ((F[o1] >= HOLD ? 70u : 0u) + (F[o2] >= HOLD ? 60u : 0u))) >> 7);
+  }
+}
+// A picture takes two frames, its upper half in the one and its lower half in the other, and shows when both are there.
+void draw() {
+  if (!px) return;
+  if (!drawn) paint(0, H / 2 - 1), half = drawn = true;
+  if (half) paint(H / 2, H - 1);
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t ox = 1 + ((sw * 5) >> 8), oy = 2 + ((sw * 9) >> 8);
-  const uint32_t *F = px, *B = bed;
-  for (int32_t y = 0; y < H; y++) {
-    const uint8_t *I = id + (y - oy) * RUN - ox, *J = I - RUN - 1;
-    for (int32_t x = 0; x < W; x++, F++, B++) {
-      uint32_t v = *F;
-      if (v >= HOLD && (I[x] | J[x])) v -= dim(*B, ((v >> 24) * (uint32_t)((I[x] ? 70 : 0) + (J[x] ? 60 : 0))) >> 7);
+  for (int32_t y = 0; y < H; y++)
+    for (int32_t x = 0; x < W; x++) {
+      const uint32_t v = px[y * RUN + x];
       PFCanvas::setPixel(x, y, (uint8_t)(v >> 16), (uint8_t)(v >> 8), (uint8_t)v);
     }
-  }
+  if (!half) paint(0, H / 2 - 1);
+  half = !half;
   PFCanvas::present();
 }
 }  // namespace NoElbows
