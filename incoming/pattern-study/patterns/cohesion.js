@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Cohesion
 // Family:  liquidmetal
-// Idea:    A liquid with no weight hangs in the dark, garnet inside, lit pearl from one side and violet from the other. Something slow pulls it long; the waist thins to a thread, the thread lets go and leaves a bead behind, and then the pieces drift back and close over one another.
+// Idea:    A liquid with no weight hangs in the dark, wine dark, lit peach from one side. Something slow pulls it long; the waist thins to a thread, the thread lets go and leaves a bead behind, and then the pieces drift back and close over one another.
 // Author:  patternflow-lab
 // Date:    2026-12-23
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -14,7 +14,7 @@
 // Knob 1: Part. How many it comes apart into. At -1 it stays one whole drop; at 0 it is drawn to a thread and breaks where it is thinnest; from there to 1 it parts into three, four, five and six beads.
 // Knob 2: Sway. How much the pull wanders from side to side. At 0 it is drawn straight; at 2 it leans and bends; at 4 it swings through an S.
 // Knob 3: Waist. Where it thins. At -1 near the top, a small drop leaving a large one below; at 0 about the middle; at 1 near the bottom.
-// Knob 4: Edge. Where the two lights stand. At -1 behind it, so only its edges burn round a dark body; at 0 to its sides; at 1 in front, and it is lit through.
+// Knob 4: Edge. Where the light stands. At -1 behind it, a crescent burning on the edge of a dark body; at 0 to one side; at 1 in front, and it is lit through.
 // Buttons: K1 tap bursts it into six beads that hang apart, then drift back and close into one.
 
 const W = 64, H = 128;
@@ -64,23 +64,29 @@ for (let i = 0; i < 1024; i++) {
 }
 const UP = new Int32Array(1025); // how far a face turns to the front, Q12, from the square of how far it turns away
 for (let i = 0; i <= 1024; i++) UP[i] = root((1024 - i) * 16384);
-// The lights, ten bits a channel so that four add without a carry, by the cosine in 512ths.
+// The lights, ten bits a channel so that three add without a carry, by the cosine in 512ths: the lamp, which reaches a little
+// past square on, the liquid's own colour, brightest beside the lamp's edge and sinking where it faces away, and the rim.
 const pack = (r, g, b) => r * 1048576 + g * 1024 + b;
-const GLOW = 700, WARM = new Int32Array(GLOW), COOL = new Int32Array(GLOW), RIM = new Int32Array(513);
+const GLOW = 700, LAMP = new Int32Array(2 * GLOW), WINE = new Int32Array(2 * GLOW), RIM = new Int32Array(513);
 const paint = (edge) => {
   const pw = (c, n) => {
     let v = 65536;
     for (let i = 0; i < n; i++) v = Math.floor((v * c) / 512);
     return v;
   };
+  // a near light can pass full strength, so its curve rounds over instead of being cut off flat
+  const curve = (c, n) => {
+    const v = pw(c, n);
+    return Math.floor((v * 768) / (65536 + 2 * v)) << 8;
+  };
   const lit = (v, r, g, b) => pack((v * r) >> 16, (v * g) >> 16, (v * b) >> 16);
-  for (let c = 0; c < GLOW; c++) {
-    // a near light can pass full strength, so its curve rounds over instead of being cut off flat
-    const v = pw(c, 4), k = Math.floor((v * 768) / (65536 + 2 * v)) << 8, g = edge < 0 ? 256 - edge : 256, w = (k * g) >> 8;
-    WARM[c] = lit(w, 226, 186, 170) + lit(pw(Math.min(c, 512), 16), 40, 40, 38);
-    COOL[c] = lit(w, 90, 84, 172);
-    if (c <= 512) RIM[c] = lit(pw(512 - c, 3), 120, 80, 126) + lit(pw(c, 3), 112, 18, 50);
+  const g = edge < 0 ? 256 - edge : 256, own = edge < 0 ? 256 + (edge >> 1) : 256;
+  for (let i = 0; i < 2 * GLOW; i++) {
+    const c = i - GLOW, front = Math.max(0, c), wrap = Math.max(0, (c + 512) >> 1);
+    LAMP[i] = lit((curve(front, 3) * g) >> 8, 212, 152, 112);
+    WINE[i] = lit((((curve(wrap, 2) * (512 - ((front * 110) >> 8))) >> 9) * own) >> 8, 150, 46, 116);
   }
+  for (let c = 0; c <= 512; c++) RIM[c] = lit(pw(512 - c, 3), 44, 40, 116);
 };
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -95,7 +101,7 @@ function rnd(s, n) {
 
 function newState() {
   const a = (n) => new Int32Array(n);
-  return { x: a(N), y: a(N), vx: a(N), vy: a(N), rho: a(N), near: a(N), who: a(N), tx: a(6), ty: a(6), pi: a(PAIRS), pj: a(PAIRS), pk: a(PAIRS), pdx: a(PAIRS), pdy: a(PAIRS), f: a(X * Y), m: a(X * Y), h: a(X * Y), gx: a(X * Y), gy: a(X * Y), ph: new Uint32Array(8), rs: 1, acc: 0, apart: 0, n: 0, k1: 0, k2: 512, k3: 0, k4: 0, lit: -999, idle: false };
+  return { x: a(N), y: a(N), vx: a(N), vy: a(N), rho: a(N), near: a(N), who: a(N), tx: a(6), ty: a(6), pi: a(PAIRS), pj: a(PAIRS), pk: a(PAIRS), pdx: a(PAIRS), pdy: a(PAIRS), f: a(X * Y), m: a(X * Y), h: a(X * Y), gx: a(X * Y), gy: a(X * Y), ph: new Uint32Array(8), rs: 1, acc: 0, apart: 0, n: 0, k1: 0, k2: 512, k3: 0, k4: 0, lit: -999, idle: false, neck: false };
 }
 
 // The liquid is shared out into n: the particles nearest each of n far apart places go together, the highest to the highest perch.
@@ -135,11 +141,11 @@ function part(s, n) {
 
 function step(s) {
   const { x, y, vx, vy, rho, near, ph, who, tx, ty, pi, pj, pk, pdx, pdy } = s;
-  ph[0] += s.idle ? 11200000 : 4200000, ph[1] += s.idle ? 6200000 : 2420000, ph[2] += 14600000, ph[3] += 1820000, ph[4] += 1340000, ph[5] += 2380000, ph[6] += 2020000, ph[7] += 1150000;
+  ph[0] += s.idle ? 11200000 : 4200000, ph[1] += s.idle ? 6200000 : 2420000, ph[2] += 14600000, ph[3] += 1820000, ph[4] += 1340000, ph[5] += 2380000, ph[6] += 2020000, ph[7] += 706000;
   const at = (k) => sin(ph[k] >>> 16);
   // out when it is over nothing, in when under
   const pull = at(0) + ((at(1) * 9011) >> 14) + ((at(2) * 5000) >> 14) + 3300 + (s.k1 < 0 ? s.k1 * 72 : 0), sway = s.k2;
-  const gain = pull > 0 ? (Math.min(16384, (pull * 23) >> 4) * 2560) >> 14 : ((Math.max(pull, -9000) - 2600) * 3200) >> 14;
+  const gain = pull > 0 ? (Math.min(16384, (pull * 23) >> 4) * (s.neck ? 4200 : 2560)) >> 14 : ((Math.max(pull, -9000) - 2600) * 3200) >> 14;
   // K1 past the middle: each time it is pulled out it is shared into more than two
   const more = s.k1 > 24 ? 3 + ((s.k1 - 25) >> 6) : 0;
   if (!s.apart) {
@@ -147,9 +153,9 @@ function step(s) {
     else if (s.n !== more) part(s, more);
   }
   const held = s.apart ? Math.min(256, s.apart * 8) : s.n ? Math.min(256, pull >> 4) : 0;
-  const angle = (at(4) * sway * 4) >> 14, waist = s.k3 * 28 + ((at(6) * 2300) >> 14); // the place it thins at, in 256ths of an LED up or down the pull
+  const angle = (at(4) * sway * 3) >> 14, waist = s.k3 * 32 + ((at(6) * 2300) >> 14); // the place it thins at, in 256ths of an LED up or down the pull
   const ax = sin(angle), ay = sin(angle + 16384);
-  const cx = 8192 + ((at(3) * sway * 3) >> 15), cy = 16384 + ((at(5) * 2400) >> 14), bend = sway * 2, wave = (ph[2] >>> 18) + (ph[3] >>> 16);
+  const cx = 8192 + ((at(3) * sway * 3) >> 15), cy = 16384 + ((at(5) * clip(5000 - pull, 600, 4200)) >> 14), bend = sway * 2, wave = (ph[2] >>> 18) + (ph[3] >>> 16);
   let far = 0, thin = 0;
   for (let i = 0; i < N; i++) {
     const rx = (x[i] >> 8) - cx, ry = (y[i] >> 8) - cy;
@@ -158,7 +164,7 @@ function step(s) {
     if (u - waist < 1280 && waist - u < 1280) thin++;
     let du, dv;
     if (gain > 0) du = ((((u - waist + clip(u - waist, -3072, 3072)) * gain) >> 8) * clip((9984 - off) >> 5, -256, 256)) >> 14;
-    else du = (u * gain) >> 14;
+    else du = (clip(u, -3072, 3072) * gain) >> 14;
     const lean = (((bend * sin(((u * 91) >> 6) + wave)) >> 14) * Math.min(256, 76 + (off >> 5))) >> 8;
     dv = ((lean - v) * 2720) >> 14;
     let fx = (du * ax + dv * ay) >> 14, fy = (du * ay - dv * ax) >> 14;
@@ -173,7 +179,8 @@ function step(s) {
     x[i] += vx[i], y[i] += vy[i];
     rho[i] = 0, near[i] = 0;
   }
-  s.idle = pull > 0 ? !thin : !far; // broken, or whole and round: the pull turns sooner
+  s.neck = pull > 0 && thin > 0 && thin < 7; // a thread is pulled harder, or it would hang there
+  s.idle = pull > 0 ? (s.n ? held === 256 : !thin) : !far; // come apart, or whole and round: the pull turns sooner
   if (s.apart) s.apart--;
   // kept in order of height, so that a particle need only look as far down the list as it can feel
   for (let i = 1; i < N; i++) {
@@ -264,10 +271,10 @@ export function draw(display, params) {
   const s = params.st, { f, h, gx, gy } = s;
   for (let v = 1; v < Y - 1; v++) for (let u = 1, c = v * X + 1; u < X - 1; u++, c++) gx[c] = clip((h[c - 1] - h[c + 1]) >> 5, -2047, 2047), gy[c] = clip((h[c - X] - h[c + X]) >> 5, -2047, 2047);
   if (s.k4 !== s.lit) paint(s.lit = s.k4);
-  // the two lights, as directions in Q12 from the middle of the panel. They stand near, so each drop is lit from its own side
+  // the two lights, as directions in Q12 from the middle of the panel. They stand near, so each drop is lit from its own side, and go round once in four and a half minutes
   const roll = s.ph[7] >>> 16, up = s.k4 < 0 ? s.k4 * 34 : s.k4 * 18;
   const aim = (a, e) => [(sin(a) * sin(e + 16384)) >> 16, (sin(a + 16384) * sin(e + 16384)) >> 16, sin(e) >> 2];
-  const L = aim(roll + 32768, 5200 + up), M = aim(roll + 1400, 4000 + up);
+  const L = aim(roll + 32768, 5200 + up), M = aim(roll + 1400, 4000 + Math.max(0, up));
   const mid = (F, a, b, p, q) => ((F[b + a] * p + F[b + a + 1] * (4 - p)) * q + (F[b + X + a] * p + F[b + X + a + 1] * (4 - p)) * (4 - q)) >> 4;
   for (let j = 1; j < H - 1; j++) {
     const v = (j - 1) >> 1, q = j & 1 ? 3 : 1, b = v * X;
@@ -278,8 +285,8 @@ export function draw(display, params) {
       const x = mid(gx, a, b, p, q), y = mid(gy, a, b, p, q), z = mid(h, a, b, p, q) >> 2;
       const l = Math.max(2048, x * x + y * y + z * 16), r = l < 131072 ? RS[l >> 7] : RS[1024 + Math.min(1023, l >> 12)];
       const nx = (x * r) >> 8, ny = (y * r) >> 8, nz = UP[Math.min(1024, (nx * nx + ny * ny) >> 14)];
-      const dot = (V) => clip((nx * (V[0] - (i - 32) * 22) + ny * (V[1] - (j - 64) * 12) + nz * V[2]) >> 15, 0, GLOW - 1);
-      const c = WARM[dot(L)] + COOL[dot(M)] + RIM[nz >> 3];
+      const dot = (V) => clip((nx * (V[0] - (i - 32) * 22) + ny * (V[1] - (j - 64) * 12) + nz * V[2]) >> 15, -GLOW, GLOW - 1) + GLOW;
+      const c = LAMP[dot(L)] + WINE[dot(M)] + RIM[nz >> 3];
       display.setPixel(i, j, (Math.min(255, c >> 20) * e) >> 8, (Math.min(255, (c >> 10) & 1023) * e) >> 8, (Math.min(255, c & 1023) * e) >> 8);
     }
   }
