@@ -9,14 +9,14 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integers. A tick, 12.5 a second, moves 48 x 84 cells of
+// Cost. Everything is integers. A tick, ten a second, moves 48 x 84 cells of
 // water, five reads and three multiplies a cell, and ten breaths of air push
 // some 300 cells each. A frame reads the water for every second row of LEDs:
 // six rows of cells at two ticks, twelve multiplies for each of the 20 to 40
 // cells the row crosses, then four weights and four multiplies for each of the
 // 35 points along it. The 8192 LEDs take theirs half way between two points,
 // and a multiply and a table for each light. setup() builds the tables and runs
-// the first 32 seconds of the water. The statics hold the water, 16 KB, so that
+// the first 40 seconds of the water. The statics hold the water, 16 KB, so that
 // it stays in fast memory; PFMem gives 16 KB for the two lights. No libm, and
 // nothing allocated after setup().
 
@@ -39,7 +39,7 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W = 64, H = 128;
 constexpr int32_t X = 48, Y = 84;          // the water, in cells
-constexpr int32_t TICK = 80000;            // microseconds, 12.5 ticks a second, drawn as a straight line from one to the next
+constexpr int32_t TICK = 100000;           // microseconds, ten ticks a second, drawn as a straight line from one to the next
 constexpr int32_t FULL = 30000;            // as high as the water goes, 4096 to a cell
 constexpr int32_t NG = 10;                 // breaths of air at once
 constexpr int32_t SPAN = 128, HEAT = 16;   // each light, in quarters of an LED across, at so many heats
@@ -63,7 +63,7 @@ static int16_t HX[X], HY[Y];                    // how hard the water is held, Q
 static int16_t water[2][X * Y];                 // the water now and a tick ago
 static int16_t *h = water[0], *o = water[1];
 static uint32_t *WARM = nullptr, *COLD = nullptr;
-static int32_t APART[H], AT[H], PER[H];
+static int32_t APART[H], AT[H], PER[H], CAST[H];
 static int32_t D[X], L[X], FX[X];
 static int32_t V[4][35], Q[2][35];
 static Breath G[NG];
@@ -161,15 +161,17 @@ static void turned() {
   k2 = clip(PFMath::ifloor(windK * 256.0f), 0, 1024);
   k3 = clip(PFMath::ifloor(crossK * 256.0f), -256, 256);
   k4 = clip(PFMath::ifloor(eyeK * 256.0f), -256, 256);
-  wind = 96 + ((k2 * 11) >> 8) + ((k2 * k2 * 90) >> 16) + 2;  // how steep the water is taken to be, 480 as it is moved
+  wind = 96 + ((k2 * 11) >> 8) + ((k2 * k2 * 90) >> 16) + 2;  // how steep the water is taken to be
   if (k4 != eye) {
-    // where each row of the panel looks: at which row of the water, and how many cells to an LED
+    // Where each row of the panel looks: at which row of the water, and how many cells to an LED. And how far a slope there throws
+    // the light, Q8: the further off the water, the nearer it lands.
     eye = k4;
     const int32_t e = k4 + 256, per = (e * 480) >> 8;       // Q8, how much nearer the bottom row is than the top one, less one
     const int32_t top = imin(39000, 23000 + e * 40);        // cells to an LED at the top row, Q16
     int32_t at = 0;
     for (int32_t y = 0; y < H; y++) {
       PER[y] = top * 256 / (256 + ((per * y) >> 7));
+      CAST[y] = imin(272, 4600000 / PER[y]);
       AT[y] = at;
       at += PER[y] + (PER[y] >> 1);
     }
@@ -249,15 +251,15 @@ void update(float dt, const InputFrame& input) {
     drop = 6;
     dropX = X * 128 - 768 + rnd(1536);
     dropY = Y * 100 + rnd(Y * 40);
-    dip = -imin(5000, 1008000 / wind);  // as deep into calm water as into rough, as far as the water can hold it
+    dip = -imin(5000, 1800000 / wind);  // as deep into calm water as into rough, as far as the water can hold it
   }
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   while (acc >= TICK) {
     acc -= TICK;
     if (drop > 0) {
       drop--;
-      push(h, dropX, dropY, 680, 500, dip);
-      push(o, dropX, dropY, 680, 500, dip);
+      push(h, dropX, dropY, 760, 560, dip);
+      push(o, dropX, dropY, 760, 560, dip);
     }
     step();
   }
@@ -292,10 +294,11 @@ void draw() {
     }
     // how it leans across, and what that throws to the eye
     for (int32_t i = x0 + 1; i < x1; i++) L[i] = (D[i + 1] - D[i - 1]) >> 13;
+    const int32_t far = (wind * CAST[k]) >> 8;
     int32_t* v = V[j & 3];
     for (int32_t x = 0, u = -67 * 16; x < 35; x++, p += 2 * per, u += 64) {
       const int32_t n = (p >> 11) & 31, *l = L + (p >> 16);
-      v[x] = u + ((((B0[n] * l[-1] + B1[n] * l[0] + B2[n] * l[1] + B3[n] * l[2]) >> 8) * wind) >> 11);
+      v[x] = u + ((((B0[n] * l[-1] + B1[n] * l[0] + B2[n] * l[1] + B3[n] * l[2]) >> 8) * far) >> 11);
     }
     if (j < 1) continue;
     // How much of the lights an LED takes in: how far its neighbours look from where it does. Light drawn out wide is thin and
