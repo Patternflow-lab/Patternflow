@@ -23,7 +23,7 @@
 // packed in one word, six multiplies in all, and looks two colours up. setup()
 // builds the sine, the reciprocals, the colour tables and one quarter of the map
 // from LED to ray, sorted by ray, and runs the first eight seconds of the cloth.
-// PFMem gives 34 KB, 10 for the cloth and 24 for the unrolled ring. No libm, and
+// PFMem gives 30 KB, 10 for the cloth and 20 for the unrolled ring. No libm, and
 // nothing allocated after setup().
 
 #pragma once
