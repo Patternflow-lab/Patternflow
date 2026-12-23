@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Pattern: Branch Cut
+// Pattern: Volute
 // Author:  patternflow-lab
 // Lineage: original, pattern round 683; the angle of a complex Ginzburg-Landau field on 40 by 72 cells, read as light that jumps where the angle comes full circle
-// Twin:    incoming/pattern-study/patterns/branch-cut.js (the JavaScript is the source of truth)
+// Twin:    incoming/pattern-study/patterns/volute.js (the JavaScript is the source of truth)
 //
-// The device's copy of Branch Cut, in the form Pattern Lab's C++ export writes:
+// The device's copy of Volute, in the form Pattern Lab's C++ export writes:
 // one namespace with NAME, KNOB_LABELS, setup(), update() and draw(). Paste it
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
@@ -30,8 +30,8 @@
 #include "src/core_math.h"
 #include "src/core_mem.h"
 
-namespace BranchCut {
-const char* NAME = "Branch Cut";
+namespace Volute {
+const char* NAME = "Volute";
 const char* const KNOB_LABELS[4] = {"Points", "Wind", "Lean", "Reach"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
@@ -357,4 +357,4 @@ void draw() {
   }
   PFCanvas::present();
 }
-}  // namespace BranchCut
+}  // namespace Volute
