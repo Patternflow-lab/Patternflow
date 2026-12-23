@@ -80,6 +80,7 @@ function mix(a, b, k) {
   const z = 256 - k;
   return ((((a & 0xff00ff) * z + (b & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((a & 0xff00) * z + (b & 0xff00) * k) >>> 8) & 0xff00);
 }
+const luma = (c) => ((c >> 16) * 77 + ((c >> 8) & 255) * 150 + (c & 255) * 29) >> 8;
 const newCoat = () => ({ m: 0, tilt: 0, jit: 0, off: 0, seed: 0, col: 0, ax: 0, dots: 0, co: 0, si: 0, P: 1, rec: 1, shift: 0, fold: 0, kk: 0, ctr: new Int32Array(IDX), hw: new Int32Array(IDX), cs: new Int32Array(IDX) });
 // what the next coat is: its colour, and how its tape will lie
 function mixCoat(s, c) {
@@ -95,7 +96,8 @@ function mixCoat(s, c) {
   c.jit = rnd(s, 48) - 24;
   c.off = rnd(s, 256);
   c.seed = rnd(s, 4096);
-  c.col = PAINTS[s.pal][s.ink];
+  for (let i = 0; i < 5 && iabs(luma(PAINTS[s.pal][s.ink]) - luma(s.last)) < 52; i++) s.ink = (s.ink + 1) % 6; // told from the last coat by how bright it is
+  c.col = s.last = PAINTS[s.pal][s.ink];
   c.ax = rnd(s, 6144) - 3072;
   c.dots = !s.dotted && rnd(s, 5) === 0 ? 1 : 0;
   s.dotted = c.dots;
@@ -163,7 +165,7 @@ const nap = (c, p) => NAP[(p + c.seed) & 4095] >> 4; // how thick the paint is t
 const paint = (c, p) => mix(0, c.col, 240 + nap(c, p));
 // the coat being put on: its colour in every thickness, dry and at 15 stages of wet
 function pour(s) {
-  const col = s.cur.col, up = (v) => Math.min(v + (v >> 1) + 26, 255);
+  const col = s.cur.col, up = (v) => Math.min(v + ((v * 5) >> 3) + 10, 255);
   const gloss = (up(col >> 16) << 16) | (up((col >> 8) & 255) << 8) | up(col & 255);
   for (let w = 0; w < 16; w++) for (let n = 0; n < 16; n++) s.tab[w * 16 + n] = mix(mix(0, col, 240 + n), gloss, w * 14);
 }
@@ -272,13 +274,13 @@ function painted(s, q, a) {
 function tick(s) {
   s.t++;
   const dry = s.wet;
-  for (let y = s.t & 3; y < H; y += 4) for (let p = y * W, e = p + W; p < e; p++) if (dry[p] > 1) dry[p] = Math.max(dry[p] - 14, 1);
+  if (!(s.t & 3)) for (let p = 0; p < N; p++) if (dry[p] > 1) dry[p] = Math.max(dry[p] - 14, 1);
   if (!s.live) {
     if (--s.rest <= 0) begin(s);
     return;
   }
   s.q++;
-  for (const q of s.piece) if (s.q > q.at && q.down < 65536) q.down += 1280;
+  for (const q of s.piece) if (s.q > q.at && q.down < 65536) q.down += s.cur.dots ? 800 : 1280;
   // the roller
   s.on = 0;
   if (++s.roll > 0) {
@@ -324,7 +326,7 @@ function tick(s) {
   }
 }
 function newState() {
-  return { rs: 1, t: 0, acc: 0, init: false, k1: 0, k2: 2, k3: 0, k4: 0, left: 0, pal: 0, ink: 0, tilt: 0, m: 0, dotted: 0, old: Array.from({ length: OLD }, newCoat), cur: newCoat(), top: 0, tab: new Uint32Array(256), A: new Uint32Array(N), M: new Uint16Array(N), wet: new Uint8Array(N), piece: Array.from({ length: PIECES }, () => ({ on: 0, dx: 0, dy: 0, bc: 0, lo: 0, hi: 0, len: 0, hb: 0, hs: 0, at: 0, down: 0, g: -1, v: 0 })), px: 0, py: 1, live: 0, rest: 0, q: 0, roll: 0, next: 0, gap: 0, on: 0, along: 0, lane: 0 };
+  return { rs: 1, t: 0, acc: 0, init: false, k1: 0, k2: 2, k3: 0, k4: 0, left: 0, pal: 0, ink: 0, last: 0, tilt: 0, m: 0, dotted: 0, old: Array.from({ length: OLD }, newCoat), cur: newCoat(), top: 0, tab: new Uint32Array(256), A: new Uint32Array(N), M: new Uint16Array(N), wet: new Uint8Array(N), piece: Array.from({ length: PIECES }, () => ({ on: 0, dx: 0, dy: 0, bc: 0, lo: 0, hi: 0, len: 0, hb: 0, hs: 0, at: 0, down: 0, g: -1, v: 0 })), px: 0, py: 1, live: 0, rest: 0, q: 0, roll: 0, next: 0, gap: 0, on: 0, along: 0, lane: 0 };
 }
 export function setup() {}
 export function update(dt, input, params) {
@@ -412,6 +414,17 @@ function reel(s, B, q) {
       B[p] = mix(0, a >> 8 === 3 ? STICKY : 0xe6be78, BARREL[a >> 8]);
     }
 }
+// a round one on its way down to the wall, and its shadow
+function drop(s, B, q, i) {
+  const c = s.cur, z = (q.len - q.down) >> 8, R = (c.hw[i] + z * 34) >> 4, cx = c.cs[i] - z * 12, cy = c.ctr[i] - z * 30, d = z * 60;
+  const y1 = clip((cy + d + R * 16 + 16640) >> 8, 0, H), x1 = clip((cx + d + R * 16 + 8448) >> 8, 0, W);
+  for (let y = clip((cy - R * 16 + 16256) >> 8, 0, H); y < y1; y++)
+    for (let x = clip((cx - R * 16 + 8064) >> 8, 0, W), p = y * W + x; x < x1; x++, p++) {
+      const X = (x * 256 - 8064 - cx) >> 4, Y = (y * 256 - 16256 - cy) >> 4, u = X - (d >> 4), v = Y - (d >> 4), e = R * R - X * X - Y * Y, f = R * R - u * u - v * v;
+      if (e > 0) B[p] = mix(0, mix(TAPE, CREPE, NAP[(p * 7) & 4095] >> 2), clip(256 - ((X + Y) >> 5), 200, 256));
+      else if (f > 0) B[p] = mix(B[p], 0, clip(130 - z, 60, 130));
+    }
+}
 const ROD = [[22, 24, -1, 9, 0xd2dce6], [10, 24, 8, 10, 0xaab4c8], [10, 12, 9, 20, 0xc8d2e6], [8, 14, 19, 38, 0xe63c28]];
 function roller(s, B) {
   const across = s.px !== 0, L = s.lane, K = s.along;
@@ -438,8 +451,8 @@ export function draw(display, params) {
           if (wet) B[p] = s.tab[(wet & 240) + nap(c, p)];
           continue;
         }
-        const q = s.piece[(m >> 9) & 63], cov = m & 511, a = (((x * 256 - 8064) * q.dx + (y * 256 - 16256) * q.dy) >> 14) - q.lo;
-        const kept = a < q.g || a >= q.down; // its tape is off again, or not on yet
+        const q = s.piece[(m >> 9) & 63], cov = m & 511, down = c.dots && q.down < q.len ? 0 : q.down, a = (((x * 256 - 8064) * q.dx + (y * 256 - 16256) * q.dy) >> 14) - q.lo;
+        const kept = a < q.g || a >= down; // its tape is off again, or not on yet
         if (wet) {
           const v = s.tab[(wet & 240) + nap(c, p)];
           B[p] = kept ? mix(v, B[p], cov) : cov < 256 ? mix(v, m & 32768 ? 0xffffff : 0, 56) : v;
@@ -448,7 +461,7 @@ export function draw(display, params) {
   if (s.live) {
     for (let i = 0; i < PIECES; i++) {
       const q = s.piece[i];
-      if (q.on && !c.dots && s.q > q.at && q.down < q.len + 1200) reel(s, B, q);
+      if (q.on && s.q > q.at) c.dots ? q.down < q.len && drop(s, B, q, i >> 1) : q.down < q.len + 1200 && reel(s, B, q);
     }
     for (let i = 0; i < PIECES; i++) {
       const q = s.piece[i];

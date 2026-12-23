@@ -75,7 +75,7 @@ static int32_t RW[512], LX[W];
 static Coat coats[OLD + 1];
 static uint8_t oldAt[OLD], curAt = OLD;  // which of them each is
 static Piece piece[PIECES];
-static uint32_t rs = 1, t = 0;
+static uint32_t rs = 1, t = 0, last = 0;
 static int32_t acc = 0, k1 = 0, k2 = 2, k3 = 0, k4 = 0, coatsLeft = 0, pal = 0, ink = 0, tilt = 0, lean = 0, top = 0;
 static int32_t px = 0, py = 1, rest = 0, q0 = 0, roll = 0, nextPull = 0, gap = 0, along = 0, lane0 = 0;
 static bool init = false, dotted = false, live = false, rolling = false;
@@ -91,6 +91,7 @@ static int32_t rnd(int32_t m) {
   rs ^= rs << 5;
   return (int32_t)(rs >> 16) % m;
 }
+static inline int32_t luma(uint32_t c) { return (int32_t)(((c >> 16) * 77 + ((c >> 8) & 255) * 150 + (c & 255) * 29) >> 8); }
 static int32_t isqrt(int32_t v) {
   int32_t r = 0;
   for (int32_t b = 1 << 15; b; b >>= 1)
@@ -147,7 +148,8 @@ static void mixCoat(Coat& c) {
   c.jit = rnd(48) - 24;
   c.off = rnd(256);
   c.seed = rnd(4096);
-  c.col = PAINTS[pal][ink];
+  for (int32_t i = 0; i < 5 && iabs(luma(PAINTS[pal][ink]) - luma(last)) < 52; i++) ink = (ink + 1) % 6;  // told from the last coat by how bright it is
+  c.col = last = PAINTS[pal][ink];
   c.ax = rnd(6144) - 3072;
   c.dots = !dotted && rnd(5) == 0;
   dotted = c.dots;
@@ -214,7 +216,7 @@ static inline int32_t under(const Coat& c, int32_t X, int32_t Y) {
 }
 static inline int32_t nap(const Coat& c, int32_t p) { return NAP[(p + c.seed) & 4095] >> 4; }  // how thick the paint is there, 16 steps
 static inline uint32_t paint(const Coat& c, int32_t p) { return dim(c.col, (uint32_t)(240 + nap(c, p))); }
-static inline uint32_t up(uint32_t v) { return v + (v >> 1) + 26 > 255 ? 255 : v + (v >> 1) + 26; }
+static inline uint32_t up(uint32_t v) { return v + ((v * 5) >> 3) + 10 > 255 ? 255 : v + ((v * 5) >> 3) + 10; }
 // the coat being put on: its colour in every thickness, dry and at 15 stages of wet
 static void pour() {
   const uint32_t col = coats[curAt].col, gloss = (up(col >> 16) << 16) | (up((col >> 8) & 255) << 8) | up(col & 255);
@@ -330,18 +332,16 @@ static bool painted(const Piece& q, int32_t a) {
 }
 static void tick() {
   t++;
-  for (int32_t y = (int32_t)(t & 3u); y < H; y += 4) {
-    uint8_t* w = wet + y * W;
-    for (int32_t x = 0; x < W; x++)
-      if (w[x] > 1) w[x] = (uint8_t)(w[x] > 15 ? w[x] - 14 : 1);
-  }
+  if (!(t & 3u))
+    for (uint8_t *w = wet, *e = wet + N; w < e; w++)
+      if (*w > 1) *w = (uint8_t)(*w > 15 ? *w - 14 : 1);
   if (!live) {
     if (--rest <= 0) begin();
     return;
   }
   q0++;
   for (Piece& q : piece)
-    if (q0 > q.at && q.down < 65536) q.down += 1280;
+    if (q0 > q.at && q.down < 65536) q.down += coats[curAt].dots ? 800 : 1280;
   // the roller
   rolling = false;
   const bool across = px != 0;
@@ -498,6 +498,20 @@ static void reel(const Piece& q) {
     }
   }
 }
+// a round one on its way down to the wall, and its shadow
+static void drop(const Piece& q, int32_t i) {
+  const Coat& c = coats[curAt];
+  const int32_t z = (q.len - q.down) >> 8, R = (c.hw[i] + z * 34) >> 4, cx = c.cs[i] - z * 12, cy = c.ctr[i] - z * 30, d = z * 60;
+  const int32_t x0 = clip((cx - R * 16 + 8064) >> 8, 0, W), x1 = clip((cx + d + R * 16 + 8448) >> 8, 0, W), y1 = clip((cy + d + R * 16 + 16640) >> 8, 0, H);
+  for (int32_t y = clip((cy - R * 16 + 16256) >> 8, 0, H); y < y1; y++)
+    for (int32_t x = x0, p = y * W + x0; x < x1; x++, p++) {
+      const int32_t X = (x * 256 - 8064 - cx) >> 4, Y = (y * 256 - 16256 - cy) >> 4, u = X - (d >> 4), v = Y - (d >> 4);
+      if (X * X + Y * Y < R * R)
+        B[p] = dim(mix(TAPE, CREPE, NAP[(p * 7) & 4095] >> 2), (uint32_t)clip(256 - ((X + Y) >> 5), 200, 256));
+      else if (u * u + v * v < R * R)
+        B[p] = dim(B[p], (uint32_t)(256 - clip(130 - z, 60, 130)));
+    }
+}
 struct Bar {
   int16_t j0, j1, i0, i1;
   uint32_t c;
@@ -536,15 +550,20 @@ void draw() {
           continue;
         }
         const Piece& q = piece[(m >> 9) & 63];
-        const int32_t cov = m & 511, a = (((x * 256 - 8064) * q.dx + (y * 256 - 16256) * q.dy) >> 14) - q.lo;
-        const bool kept = a < q.g || a >= q.down;  // its tape is off again, or not on yet
+        const int32_t cov = m & 511, down = c.dots && q.down < q.len ? 0 : q.down, a = (((x * 256 - 8064) * q.dx + (y * 256 - 16256) * q.dy) >> 14) - q.lo;
+        const bool kept = a < q.g || a >= down;  // its tape is off again, or not on yet
         if (w) {
           const uint32_t v = tab[(w & 240) + nap(c, p)];
           B[p] = kept ? mix(v, B[p], (uint32_t)cov) : cov < 256 ? mix(v, m & 32768 ? 0xffffffu : 0u, 56) : v;
         } else if (!kept) B[p] = mix(B[p], mix(TAPE, CREPE, NAP[(p * 7) & 4095] >> 2), (uint32_t)cov);
       }
-    for (const Piece& q : piece)
-      if (q.on && !c.dots && q0 > q.at && q.down < q.len + 1200) reel(q);
+    for (int32_t i = 0; i < PIECES; i++) {
+      const Piece& q = piece[i];
+      if (!q.on || q0 <= q.at) continue;
+      if (c.dots) {
+        if (q.down < q.len) drop(q, i >> 1);
+      } else if (q.down < q.len + 1200) reel(q);
+    }
     for (int32_t i = 0; i < PIECES; i++) {
       const Piece& q = piece[i];
       if (q.on && q.g > 0 && q.g < q.len + (c.dots ? 30000 : 800)) flap(q, i);
