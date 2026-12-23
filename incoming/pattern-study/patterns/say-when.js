@@ -50,7 +50,7 @@ const SHAPES = [
   [255, 254, 253, 252, 251, 249, 247, 245, 243, 241, 239, 237, 235, 233, 231, 229, 227],
   [186, 204, 222, 238, 250, 255, 252, 240, 218, 182, 130, 70, 34, 26, 26, 26, 26],
 ];
-const DEEP = [240, 242, 180];
+const DEEP = [246, 248, 180];
 const SIDE = SHAPES.map((S) => { // the same in 129 steps, Q4, with the corners taken off
   let v = Int32Array.from({ length: 129 }, (_, i) => { const j = i >> 3, f = i & 7; return (S[j] * (8 - f) + S[Math.min(j + 1, 16)] * f) * 2; });
   for (let n = 0; n < 3; n++) v = v.map((_, i) => tdiv(v[Math.max(i - 2, 0)] + v[Math.max(i - 1, 0)] + v[i] + v[Math.min(i + 1, 128)] + v[Math.min(i + 2, 128)], 5));
@@ -301,12 +301,12 @@ function tick(s) {
   }
   const g = s.pg < 0 ? null : s.G[s.pg];
   if (s.phase === 0) {
-    if (still) s.phase = g && goal(s, g) > g.lev + 40 ? 1 : 3, s.hold = 200 + rnd(s, 160), s.y0 = s.y1 = 0, s.v0 = s.v1 = 300;
+    if (still) s.phase = g && goal(s, g) > g.lev + 40 ? 1 : 3, s.hold = 120 + rnd(s, 140), s.y0 = s.y1 = 0, s.v0 = s.v1 = 300;
   } else if (s.phase === 1) { // pouring
     s.v1 += 26, s.y1 += s.v1;
     if (s.y1 >= g.wy) {
       s.y1 = g.wy;
-      g.lev += 15;
+      g.lev += 10;
       g.rip = Math.min(g.rip + 14, 200);
       if (!(s.t & 3)) bubble(s, s.pg, 9000);
       if (g.lev >= goal(s, g)) s.phase = 2;
@@ -348,7 +348,7 @@ function shapeUp(s, g, far) {
     const d = g.R[Math.min(y + 2, g.bot)] - g.R[Math.max(y - 2, g.top)]; // four rows' worth
     g.S[y] = clip((((far >> 8) * d) * 24) >> 16, -40, 40);
   }
-  const deep = DEEP[1] + (((DEEP[k < 0 ? 0 : 2] - DEEP[1]) * q) >> 8);
+  const deep = DEEP[1] + (((DEEP[k < 0 ? 0 : 2] - DEEP[1]) * q * q) >> 16);
   g.base = (g.top << 8) + tall * deep;
   const brim = (g.top << 8) + ((g.r * 41) >> 8) + 300;
   g.wy = g.base - (((g.base - brim) >> 4) * g.lev >> 8);
@@ -377,9 +377,9 @@ export function update(dt, input, params) {
       g.straw = 0; // the first ones are for seeing through
     }
     s.pg = s.n - 1;
-    s.G[s.pg].lev = (s.G[s.pg].lev * 3) >> 2;
+    s.G[s.pg].lev = (s.G[s.pg].lev * 5) >> 3;
     s.phase = goal(s, s.G[s.pg]) > 40 ? 1 : 3;
-    s.hold = 200;
+    s.hold = 160;
     s.y1 = 100 * 256;
   } else if (s.k2 !== s.n) recount(s, s.k2);
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
@@ -390,8 +390,9 @@ export function update(dt, input, params) {
   const far = distance(s);
   for (const g of s.G) if (g.on) shapeUp(s, g, far);
 }
-// from the middle of a glass back to the picture, Q8: a little less than its own radius, four times, six and a half
-const distance = (s) => (WIDE[s.n] * (s.k1 < 0 ? 1000 + s.k1 * 3 : 1000 + ((s.k1 * 5) >> 1))) >> 8;
+// from the middle of a glass back to the picture, Q8: a little less than its own radius, four to six times, two and a half more
+const BACK = [0, 1000, 1000, 1120, 1300, 1480];
+const distance = (s) => (WIDE[s.n] * (s.k1 < 0 ? BACK[s.n] + (((BACK[s.n] - 232) * s.k1) >> 8) : BACK[s.n] + ((s.k1 * 5) >> 1))) >> 8;
 
 // ---- drawing ---------------------------------------------------------------------
 // the picture itself
@@ -422,7 +423,7 @@ function glass(s, g, y, far) {
   } else R = g.R[y];
   const xl = Math.max((cx - R - 128 + 255) >> 8, 0), xr = Math.min((cx + R - 128) >> 8, W - 1);
   const Rw = Math.max(R - 300, 64), inv = tdiv(8388608, Rw), ry = (Rw * 41) >> 8;
-  const lean = iabs(g.tilt >> 8) * (Rw >> 4) >> 4;
+  const lean = iabs(g.tilt >> 8) * (Rw >> 4) >> 4, thick = s.n > 3 ? 256 : 540;
   const wet = Y > g.wy - ry - lean - 300 && Y < g.base && g.lev > 0, sure = Y > g.wy + ry + lean + 500;
   const p = clip(y + g.S[clip(y, g.top, g.bot)], 0, H - 1) * 768;
   const sx = strawAt(g, Y), sw = g.r > 5000 ? 420 : 300, straw = g.straw && s.n < 3, sc = (dx) => ((Y + dx) >> 10 & 1 ? 0xfff5f0 : 0xff1e46);
@@ -451,15 +452,15 @@ function glass(s, g, y, far) {
         }
         if (!sure && d < 300) c = mix(c, SHINE, clip(330 - d, 0, 210));
       } else {
-        if (Y - face + arc > 0) c = mix(c, mix(g.drink, SHINE, 110), 130); // the top of the water
+        if (Y - face + arc > 0) c = mix(c, mix(g.drink, SHINE, 70), 170); // the top of the water
         if (straw) c = mix(c, sc(dx), clip(sw + 128 - iabs(dx - sx), 0, 256));
       }
     } else if (Y >= g.base) c = mix(c, 0xb4dcff, clip(230 - ((Y - g.base) >> 1), 56, 200)); // thick glass at the bottom
     else if (straw && Y < g.wy + 300) c = mix(c, sc(dx), clip(sw + 128 - iabs(dx - sx), 0, 256));
     // the glass itself
     if (e < 256) c = mix(c, SHINE, clip(e + 128, 0, 256) * 200 >> 8);
-    else if (e < 540) c = mix(c, DARK, 120);
-    else if (dx < 0 && q > 1130 && q < 1480 && Y > top + 2000 && Y < g.base - 1200) c = mix(c, SHINE, 150);
+    else if (e < thick) c = mix(c, DARK, 120);
+    else if (dx < 0 && q > 1130 && q < 1480 && e >= 540 && Y > top + 2000 && Y < g.base - 1200) c = mix(c, SHINE, 150);
     if (y <= g.top + 6) { // the near side of the rim
       const arc = (ryT * CIRC[Math.min(tdiv(ax * 128, R), 128)]) >> 8, d = iabs(arc - (Y - top));
       if (d < 260) c = mix(c, SHINE, clip(300 - d, 0, 200));

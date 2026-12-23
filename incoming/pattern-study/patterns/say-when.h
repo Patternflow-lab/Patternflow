@@ -42,8 +42,9 @@ static const uint8_t SHAPES[3][17] = {
     {186, 204, 222, 238, 250, 255, 252, 240, 218, 182, 130, 70, 34, 26, 26, 26, 26},
 };
 static const int32_t FOOT[5] = {900, 2100, 2900, 3200, 3300};
-static const int32_t DEEP[3] = {240, 242, 180};
+static const int32_t DEEP[3] = {246, 248, 180};
 static const int32_t WIDE[6] = {0, 26 * 256, 3860, 2520, 1860, 1480};  // the widest a glass gets, by how many there are
+static const int32_t BACK[6] = {0, 1000, 1000, 1120, 1300, 1480};
 static const uint32_t DRINKS[DRINKS_N] = {0x8cdcff, 0x8cdcff, 0xff78a0, 0xbeff5a, 0xffb43c, 0xbe96ff};  // what is in it: mostly water
 constexpr uint32_t COUNTER = 0x1c0c34, SHINE = 0xebf8ff, DARK = 0x141e46;
 // what goes by: the ground, and three colours on it; the first and the last stand out from the ground, the middle one does not. Eight by night, four by day
@@ -347,14 +348,14 @@ static void tick() {
   if (phase == 0) {
     if (still) {
       phase = g && goal(*g) > g->lev + 40 ? 1 : 3;
-      hold = 200 + rnd(160);
+      hold = 120 + rnd(140);
       y0 = y1 = 0, v0 = v1 = 300;
     }
   } else if (phase == 1) {  // pouring
     v1 += 26, y1 += v1;
     if (y1 >= g->wy) {
       y1 = g->wy;
-      g->lev += 15;
+      g->lev += 10;
       g->rip = imin(g->rip + 14, 200);
       if (!(t & 3)) bubble(pg, 9000);
       if (g->lev >= goal(*g)) phase = 2;
@@ -387,13 +388,13 @@ static void shapeUp(Glass& g, int32_t far) {
     const int32_t d = g.R[imin(y + 2, g.bot)] - g.R[imax(y - 2, g.top)];  // four rows' worth
     g.S[y] = (int8_t)clip((((far >> 8) * d) * 24) >> 16, -40, 40);
   }
-  const int32_t deep = DEEP[1] + (((DEEP[other] - DEEP[1]) * q) >> 8);
+  const int32_t deep = DEEP[1] + (((DEEP[other] - DEEP[1]) * q * q) >> 16);
   g.base = (g.top << 8) + tall * deep;
   const int32_t brim = (g.top << 8) + ((g.r * 41) >> 8) + 300;
   g.wy = g.base - (((g.base - brim) >> 4) * g.lev >> 8);
 }
-// from the middle of a glass back to the picture, Q8: a little less than its own radius, four times, six and a half
-static int32_t distance() { return (WIDE[n] * (k1 < 0 ? 1000 + k1 * 3 : 1000 + ((k1 * 5) >> 1))) >> 8; }
+// from the middle of a glass back to the picture, Q8: a little less than its own radius, four to six times, two and a half more
+static int32_t distance() { return (WIDE[n] * (k1 < 0 ? BACK[n] + (((BACK[n] - 232) * k1) >> 8) : BACK[n] + ((k1 * 5) >> 1))) >> 8; }
 
 void setup() {
   if (!cols) cols = (uint32_t*)PFMem::alloc(H * 256 * 4 + H * COLS3 * 2);
@@ -463,9 +464,9 @@ void update(float dt, const InputFrame& input) {
       g.straw = 0;  // the first ones are for seeing through
     }
     pg = n - 1;
-    G[pg].lev = (G[pg].lev * 3) >> 2;
+    G[pg].lev = (G[pg].lev * 5) >> 3;
     phase = goal(G[pg]) > 40 ? 1 : 3;
-    hold = 200;
+    hold = 160;
     y1 = 100 * 256;
   } else if (k2 != n) recount(k2);
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
@@ -597,9 +598,10 @@ static void sides(const Glass& g, int32_t y) {
     }
   }
   const int32_t xl = imax((cx - k.R - 128 + 255) >> 8, 0), xr = imin((cx + k.R - 128) >> 8, W - 1);
+  const int32_t thick = n > 3 ? 256 : 540;
   int32_t x = xl, e;
-  for (; x <= xr && (e = k.R - iabs(x * 256 + 128 - cx)) < 540; x++) line[x] = e < 256 ? mix(line[x], SHINE, clip(e + 128, 0, 256) * 200 >> 8) : mix(line[x], DARK, 120);
-  for (int32_t z = xr; z > x && (e = k.R - iabs(z * 256 + 128 - cx)) < 540; z--) line[z] = e < 256 ? mix(line[z], SHINE, clip(e + 128, 0, 256) * 200 >> 8) : mix(line[z], DARK, 120);
+  for (; x <= xr && (e = k.R - iabs(x * 256 + 128 - cx)) < thick; x++) line[x] = e < 256 ? mix(line[x], SHINE, clip(e + 128, 0, 256) * 200 >> 8) : mix(line[x], DARK, 120);
+  for (int32_t z = xr; z > x && (e = k.R - iabs(z * 256 + 128 - cx)) < thick; z--) line[z] = e < 256 ? mix(line[z], SHINE, clip(e + 128, 0, 256) * 200 >> 8) : mix(line[z], DARK, 120);
 }
 static void glass(const Glass& g, int32_t y, int32_t far) {
   const int32_t cx = g.x >> 4, Y = y * 256 + 128, ryT = (g.r * 41) >> 8, top = g.top << 8;
@@ -635,7 +637,7 @@ static void glass(const Glass& g, int32_t y, int32_t far) {
     }
     return;
   }
-  const int32_t Rw = k.Rw, inv = 8388608 / Rw, ry = k.ry;
+  const int32_t Rw = k.Rw, inv = 8388608 / Rw, ry = k.ry, thick = n > 3 ? 256 : 540;
   const uint16_t* S = sums + clip(y + g.S[clip(y, g.top, g.bot)], 0, H - 1) * COLS3;
   const bool straw = g.straw && n < 3;
   const int32_t sx = strawAt(g, Y), sw = g.r > 5000 ? 420 : 300;
@@ -654,15 +656,15 @@ static void glass(const Glass& g, int32_t y, int32_t far) {
         }
         if (!k.sure && d < 300) c = mix(c, SHINE, clip(330 - d, 0, 210));
       } else {
-        if (Y - face + arc > 0) c = mix(c, mix(g.drink, SHINE, 110), 130);  // the top of the water
+        if (Y - face + arc > 0) c = mix(c, mix(g.drink, SHINE, 70), 170);  // the top of the water
         if (straw) c = mix(c, strawInk(Y + dx), clip(sw + 128 - iabs(dx - sx), 0, 256));
       }
     } else if (Y >= g.base) c = mix(c, 0xb4dcff, clip(230 - ((Y - g.base) >> 1), 56, 200));  // thick glass at the bottom
     else if (straw && Y < g.wy + 300) c = mix(c, strawInk(Y + dx), clip(sw + 128 - iabs(dx - sx), 0, 256));
     // the glass itself
     if (e < 256) c = mix(c, SHINE, clip(e + 128, 0, 256) * 200 >> 8);
-    else if (e < 540) c = mix(c, DARK, 120);
-    else if (dx < 0 && q > 1130 && q < 1480 && Y > top + 2000 && Y < g.base - 1200) c = mix(c, SHINE, 150);
+    else if (e < thick) c = mix(c, DARK, 120);
+    else if (dx < 0 && q > 1130 && q < 1480 && e >= 540 && Y > top + 2000 && Y < g.base - 1200) c = mix(c, SHINE, 150);
     if (rim) {  // the near side of the rim
       const int32_t arc = (ryT * CIRC[imin(ax * 128 / R, 128)]) >> 8, d = iabs(arc - (Y - top));
       if (d < 260) c = mix(c, SHINE, clip(300 - d, 0, 200));
