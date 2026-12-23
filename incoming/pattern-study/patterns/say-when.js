@@ -196,7 +196,7 @@ const EASE = new Int32Array(SLIDE + 1); // a quick push and a long glide, Q12
   for (let i = 1; i <= SLIDE; i++) v = i <= 10 ? v + 440 : v - 100, x += Math.max(v, 0), at.push(x);
   for (let i = 0; i <= SLIDE; i++) EASE[i] = tdiv(at[i] * 4096, x);
 }
-const newGlass = () => ({ on: false, x: 0, x1: 0, x2: 0, from: 0, to: 0, p: SLIDE, wait: 0, out: false, r: 0, own: 0, tall: 0, shape: 0, drink: 0, tint: [0, 0, 0], body: 0, fizz: false, straw: 0, want: 0, lev: 0, tilt: 0, tv: 0, rip: 0, R: new Int32Array(H + 8), S: new Int32Array(H + 8), top: 0, bot: 0, base: 0, wy: 0 });
+const newGlass = () => ({ on: false, x: 0, x1: 0, x2: 0, from: 0, to: 0, p: SLIDE, wait: 0, out: false, r: 0, own: 0, tall: 0, shape: 0, drink: 0, tint: [0, 0, 0], body: 0, fizz: false, straw: 0, up: 0, fall: 0, want: 0, lev: 0, tilt: 0, tv: 0, rip: 0, R: new Int32Array(H + 8), S: new Int32Array(H + 8), top: 0, bot: 0, base: 0, wy: 0 });
 const newState = () => ({
   rs: 1, t: 0, acc: 0, init: false, k1: 0, k2: 2, k3: 0, k4: 15,
   sums: new Uint16Array(H * 768), cols: new Uint32Array(H * 256), head: 0, ahead: 0, scroll: 0, left: 0, kind: 0, lastK: -1, lastJ: -1, nth: 0, kinds: 1 << 7, nights: 2, days: 0, was: new Int32Array(MOTIFS).fill(-1), ink: [0, 0, 0, 0],
@@ -220,7 +220,8 @@ function setGlass(s, g) {
     g.body = (g.body << 8) | own;
   }
   g.fizz = !rnd(s, 3);
-  g.straw = !rnd(s, 4) ? 1 - 2 * rnd(s, 2) : 0;
+  g.straw = !rnd(s, 3) ? 1 - 2 * rnd(s, 2) : 0;
+  g.up = 120 * 256, g.fall = 0; // the straw waits above until the glass is poured
   g.want = 3100 + rnd(s, 800);
   g.lev = g.tilt = g.tv = g.rip = 0;
   g.r = (WIDE[s.n] * g.own) >> 8;
@@ -300,6 +301,11 @@ function tick(s) {
     if (i !== s.pg || s.phase === 3) { // the rest keep to what they said
       const d = goal(s, g) - g.lev;
       g.lev += clip(d, -48, 48);
+      if (g.straw && g.up > 0) {
+        const above = g.base - g.up < g.wy;
+        g.fall += 24, g.up = Math.max(g.up - g.fall, 0);
+        if (above && g.base - g.up >= g.wy) g.rip = 200;
+      }
     }
     g.rip -= (g.rip + 31) >> 5;
     if (g.fizz && !((s.t + i * 5) % 14)) bubble(s, i, 30000);
@@ -432,7 +438,7 @@ function glass(s, g, y, far) {
   const lit = s.n > 3 ? -1 : (cx - ((Rw * 163) >> 8)) >> 8; // a long light down the left of it
   const wet = Y > g.wy - ry - lean - 300 && Y < g.base && g.lev > 0, sure = Y > g.wy + ry + lean + 500;
   const p = clip(y + g.S[clip(y, g.top, g.bot)], 0, H - 1) * 768;
-  const sx = strawAt(g, Y), sw = g.r > 5000 ? 420 : 300, straw = g.straw && s.n < 3, sc = (dx) => ((Y + dx) >> 10 & 1 ? 0xfff5f0 : 0xff1e46);
+  const sx = strawAt(g, Y), sw = g.r > 5000 ? 420 : 300, straw = g.straw && s.n < 3 && Y < g.base - g.up, sc = (dx) => ((Y + g.up + dx) >> 10 & 1 ? 0xfff5f0 : 0xff1e46);
   const xa = Math.max(((cx - Rw - 128) >> 8) + 1, 0), xb = Math.min((cx + Rw - 129) >> 8, W - 1);
   if (wet && xa <= xb) look(s, g, cx, (Rw + 32) & -64, far, xa, xb); // by quarters of an LED
   for (let x = xl; x <= xr; x++) {
@@ -479,7 +485,7 @@ function glass(s, g, y, far) {
 const strawAt = (g, Y) => (g.straw * (((g.r * 140) >> 8) - tdiv(((g.r * 265) >> 8) * ((Y - (g.top << 8)) >> 4), (g.base - (g.top << 8)) >> 4)));
 function strawTop(s, g, y) {
   const { line } = s, Y = y * 256 + 128, sx = strawAt(g, Y) + (g.x >> 4), sw = g.r > 5000 ? 420 : 300;
-  for (let x = Math.max((sx - sw) >> 8, 0); x <= Math.min((sx + sw) >> 8, W - 1); x++) line[x] = mix(line[x], (Y + x * 256 + 128 - (g.x >> 4)) >> 10 & 1 ? 0xfff5f0 : 0xff1e46, clip(sw + 128 - iabs(x * 256 + 128 - sx), 0, 256));
+  for (let x = Math.max((sx - sw) >> 8, 0); x <= Math.min((sx + sw) >> 8, W - 1); x++) line[x] = mix(line[x], (Y + g.up + x * 256 + 128 - (g.x >> 4)) >> 10 & 1 ? 0xfff5f0 : 0xff1e46, clip(sw + 128 - iabs(x * 256 + 128 - sx), 0, 256));
 }
 // where in the picture you look when you look through the water dx from the middle
 function through(s, cx, dx, R, inv, far) {
@@ -530,7 +536,7 @@ export function draw(display, params) {
     }
     for (const g of s.G) {
       if (!g.on) continue;
-      if (g.straw && s.n < 3 && y >= g.top - 14 && y < g.top) strawTop(s, g, y);
+      if (g.straw && s.n < 3 && y >= g.top - 14 - (g.up >> 8) && y < g.top && Y < g.base - g.up) strawTop(s, g, y);
       if (y >= g.top - 6 && y <= g.bot + 3) glass(s, g, y, far);
     }
     for (const b of s.B) {

@@ -65,7 +65,7 @@ static const uint32_t INKS[INKS_N][4] = {
 static const uint8_t REACH[MOTIFS] = {128, 128, 128, 128, 128, 144, 144, 144, 128, 144};  // how long a piece of each goes before it may change
 
 struct Glass {
-  int32_t x, x1, x2, from, to, p, wait, r, own, tall, shape, want, lev, tilt, tv, rip, top, bot, base, wy, straw;
+  int32_t x, x1, x2, from, to, p, wait, r, own, tall, shape, want, lev, tilt, tv, rip, top, bot, base, wy, straw, up, fall;
   uint32_t drink, body, tint[3];
   bool on, out, fizz;
   int16_t R[H];  // how wide it is on every row
@@ -236,7 +236,8 @@ static void setGlass(Glass& g) {
     g.body = (g.body << 8) | own;
   }
   g.fizz = !rnd(3);
-  g.straw = !rnd(4) ? 1 - 2 * rnd(2) : 0;
+  g.straw = !rnd(3) ? 1 - 2 * rnd(2) : 0;
+  g.up = 120 * 256, g.fall = 0;  // the straw waits above until the glass is poured
   g.want = 3100 + rnd(800);
   g.lev = g.tilt = g.tv = g.rip = 0;
   g.r = (WIDE[n] * g.own) >> 8;
@@ -345,7 +346,14 @@ static void tick() {
     if (iabs(g.tilt) > 28000) g.tilt = clip(g.tilt, -28000, 28000), g.tv = 0;
     const int32_t r = (WIDE[n] * g.own) >> 8;
     if (!g.out) g.r += clip(r - g.r, -60, 60);
-    if (i != pg || phase == 3) g.lev += clip(goal(g) - g.lev, -48, 48);  // the rest keep to what they said
+    if (i != pg || phase == 3) {  // the rest keep to what they said
+      g.lev += clip(goal(g) - g.lev, -48, 48);
+      if (g.straw && g.up > 0) {
+        const bool above = g.base - g.up < g.wy;
+        g.fall += 24, g.up = imax(g.up - g.fall, 0);
+        if (above && g.base - g.up >= g.wy) g.rip = 200;
+      }
+    }
     g.rip -= (g.rip + 31) >> 5;
     if (g.fizz && !((t + i * 5) % 14)) bubble(i, 30000);
   }
@@ -519,7 +527,7 @@ static inline uint32_t strawInk(int32_t at) { return (at >> 10) & 1 ? 0xfff5f0 :
 static void strawTop(const Glass& g, int32_t y) {
   const int32_t Y = y * 256 + 128, sx = strawAt(g, Y) + (g.x >> 4), sw = g.r > 5000 ? 420 : 300;
   for (int32_t x = imax((sx - sw) >> 8, 0); x <= imin((sx + sw) >> 8, W - 1); x++)
-    line[x] = mix(line[x], strawInk(Y + x * 256 + 128 - (g.x >> 4)), clip(sw + 128 - iabs(x * 256 + 128 - sx), 0, 256));
+    line[x] = mix(line[x], strawInk(Y + g.up + x * 256 + 128 - (g.x >> 4)), clip(sw + 128 - iabs(x * 256 + 128 - sx), 0, 256));
 }
 // what a glass does to a row: how wide it is there, how wide the water, and whether the water fills it from side to side
 struct Cut {
@@ -583,12 +591,13 @@ static void water(const Glass& g, int32_t y, int32_t far) {
     line[x] = light(o, x, a, b);
     a = b;
   }
-  if (!g.straw || n > 2) return;
-  const int32_t Y = y * 256 + 128, sx = strawAt(g, Y), sw = g.r > 5000 ? 420 : 300, inv = 8388608 / k.Rw;
+  const int32_t Y = y * 256 + 128;
+  if (!g.straw || n > 2 || Y >= g.base - g.up) return;
+  const int32_t sx = strawAt(g, Y), sw = g.r > 5000 ? 420 : 300, inv = 8388608 / k.Rw;
   int32_t dx = k.xa * 256 + 128 - (g.x >> 4);
   for (int32_t x = k.xa; x <= k.xb; x++, dx += 256) {
     const int32_t z = (k.Rw * MID[imin((iabs(dx) * inv) >> 12, 2047) >> 4]) >> 10, s = clip(sw + 128 - iabs((dx < 0 ? -z : z) - sx), 0, 256);
-    if (s) line[x] = mix(line[x], strawInk(Y + dx), s);
+    if (s) line[x] = mix(line[x], strawInk(Y + g.up + dx), s);
   }
 }
 // the glass itself, on a row between its rim and its foot
@@ -639,7 +648,7 @@ static void glass(const Glass& g, int32_t y, int32_t far) {
   }
   const int32_t Rw = k.Rw, inv = 8388608 / Rw, ry = k.ry, thick = n > 3 ? 256 : 540, lit = n > 3 ? -1 : (cx - ((Rw * 163) >> 8)) >> 8;
   const uint16_t* S = sums + clip(y + g.S[clip(y, g.top, g.bot)], 0, H - 1) * COLS3;
-  const bool straw = g.straw && n < 3;
+  const bool straw = g.straw && n < 3 && Y < g.base - g.up;
   const int32_t sx = strawAt(g, Y), sw = g.r > 5000 ? 420 : 300;
   const Look& o = k.wet && k.xa <= k.xb ? look(g, far) : looks[0];
   for (int32_t x = xl; x <= xr; x++) {
@@ -652,15 +661,15 @@ static void glass(const Glass& g, int32_t y, int32_t far) {
         c = light(o, x, upTo(S, o.m[x]), upTo(S, o.m[x + 1]));
         if (straw) {  // it stands in the middle, so the water moves it out by a third and makes it as much thicker
           const int32_t k = (Rw * MID[u]) >> 10, s = clip(sw + 128 - iabs((dx < 0 ? -k : k) - sx), 0, 256);
-          if (s) c = mix(c, strawInk(Y + dx), s);
+          if (s) c = mix(c, strawInk(Y + g.up + dx), s);
         }
         if (!k.sure && d < 300) c = mix(c, SHINE, clip(330 - d, 0, 210));
       } else {
         if (Y - face + arc > 0) c = mix(c, mix(g.drink, SHINE, 70), 170);  // the top of the water
-        if (straw) c = mix(c, strawInk(Y + dx), clip(sw + 128 - iabs(dx - sx), 0, 256));
+        if (straw) c = mix(c, strawInk(Y + g.up + dx), clip(sw + 128 - iabs(dx - sx), 0, 256));
       }
     } else if (Y >= g.base) c = mix(c, 0xb4dcff, clip(230 - ((Y - g.base) >> 1), 56, 200));  // thick glass at the bottom
-    else if (straw && Y < g.wy + 300) c = mix(c, strawInk(Y + dx), clip(sw + 128 - iabs(dx - sx), 0, 256));
+    else if (straw && Y < g.wy + 300) c = mix(c, strawInk(Y + g.up + dx), clip(sw + 128 - iabs(dx - sx), 0, 256));
     // the glass itself
     if (e < 256) c = mix(c, SHINE, clip(e + 128, 0, 256) * 200 >> 8);
     else if (e < thick) c = mix(c, DARK, 120);
@@ -736,7 +745,7 @@ void draw() {
       }
       for (int32_t i = 0; i < many; i++) {
         const Glass& g = *here[i];
-        if (g.straw && n < 3 && y >= g.top - 14 && y < g.top) strawTop(g, y);
+        if (g.straw && n < 3 && y >= g.top - 14 - (g.up >> 8) && y < g.top && Y < g.base - g.up) strawTop(g, y);
         if (y >= g.top - 6 && y <= g.bot + 3) glass(g, y, far);
       }
       for (uint32_t rest = up[y]; rest; rest &= rest - 1) {
