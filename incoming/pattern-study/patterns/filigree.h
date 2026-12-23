@@ -38,8 +38,8 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W = 64, N = 64 * 128, CELLS = N / 4;
 constexpr int32_t TICK = 33333;  // microseconds
 constexpr int32_t CHAINS = 160, SKIP = 6, KEEP = 36;
-constexpr int32_t FULL = 65535, SWELL = 60, GOAL = 210000, HOT = 92;
-static const uint32_t RATE[10] = {1810000, 2990000, 2230000, 3710000, 1570000, 2600000, 2560000, 4240000, 2070000, 3190000};
+constexpr int32_t FULL = 65535, SWELL = 56, GOAL = 210000, HOT = 92;
+static const uint32_t RATE[13] = {1090000, 1790000, 1340000, 2230000, 940000, 1560000, 1540000, 2540000, 1240000, 1910000, 1130000, 1810000, 477218};  // the slow clocks, 2^32 to a turn; the last carries the lace round
 // what a veil, a thread and a fold look like where the light is cool, between, and warm
 static const uint8_t DYE[3][3][3] = {{{0, 16, 78}, {0, 104, 214}, {168, 214, 255}}, {{44, 6, 52}, {206, 96, 120}, {255, 214, 206}}, {{84, 8, 0}, {255, 124, 22}, {255, 206, 128}}};
 
@@ -50,7 +50,7 @@ static uint16_t held[N + 2 * W], many[CELLS + 64], warm[CELLS + 64];  // a dark 
 static uint16_t *const D = held + W, *const M = many + 32, *const C = warm + 32;
 static uint8_t TONE[1024];
 static uint32_t* INK = nullptr;
-static uint32_t rs, ph[10];
+static uint32_t rs, ph[13];
 static int32_t acc, gain, sum, turn, spin, goal, quick, knob[4];
 
 static inline int32_t clip(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -81,7 +81,7 @@ static inline void add(uint16_t* p, uint32_t by) {
 }
 
 static void step() {
-  for (int32_t i = 0; i < 10; i++) ph[i] += RATE[i];
+  for (int32_t i = 0; i < 13; i++) ph[i] += RATE[i];
   spin += ((goal - turn) - spin * 64) >> 10;
   turn += spin;
   const int32_t fade = clip(8 + (mag(spin) >> 8), 8, 32);
@@ -91,10 +91,10 @@ static void step() {
     M[i] = (uint16_t)(M[i] - ((M[i] * (uint32_t)fade + 255) >> 8));
     C[i] = (uint16_t)(C[i] - ((C[i] * (uint32_t)fade + 255) >> 8));
   }
-  const int32_t sway = wander(0, 650), a = 8020 + knob[0] * 6 + sway, b = 7960 + (knob[1] - 512) * 4 + (sway >> 1) + wander(2, 350), c = -6850 + wander(4, 500), e = 1900 + knob[2] * 9 + wander(6, 550);
-  const int32_t th = (knob[3] * 2 + wander(8, 200) + (turn >> 8)) & 2047;
-  const int32_t wide = 4096 + mag(e), tall = 4096 + mag(c), fit = ((7077888 / wide) * 16384) / (16384 + ((mag(SIN[th]) * SWELL) >> 8));
-  const int32_t uy = (SIN[(th + 512) & 2047] * fit) >> 14, uz = (SIN[th] * fit) >> 14, vx = 1769472 / tall, hz = 8388608 / wide;
+  const int32_t sway = wander(0, 650), a = 8020 + knob[0] * 6 + sway, b = 7960 + (knob[1] - 512) * 4 + (sway >> 1) + wander(2, 350), c = -6850 + wander(4, 500), e = 1700 + knob[2] * 9 + wander(6, 1500);
+  const int32_t th = (knob[3] * 2 + wander(8, 120) + (int32_t)(ph[12] >> 21) + (turn >> 8)) & 2047, tip = wander(10, 130) & 2047;
+  const int32_t wide = 4096 + mag(e), tall = 4096 + mag(c), fit = ((7077888 / wide) * 16384) / (16384 + ((mag(SIN[(th * 2) & 2047]) * SWELL) >> 8));  // seen from between it is widest
+  const int32_t uy = (SIN[(th + 512) & 2047] * fit) >> 14, uz = (SIN[th] * fit) >> 14, down = SIN[tip], vx = ((1769472 / tall) * SIN[(tip + 512) & 2047]) >> 11, vy = (uz * down) >> 14, vz = (uy * down) >> 14, hz = 8388608 / wide;
   for (int32_t n = 0; n < CHAINS; n++) {
     const uint32_t r = rnd(), q = rnd();
     const int32_t A = ((a + (int32_t)(r & 31) - 16) * 5215) >> 12, B = ((b + (int32_t)((r >> 5) & 31) - 16) * 5215) >> 12;
@@ -104,8 +104,8 @@ static void step() {
       x = p;
       y = w;
       if (i < 0) continue;
-      const int32_t u = 252 + ((y * uy + z * uz) >> 17), v = 508 + ((x * vx) >> 14);  // 8ths of an LED
-      if ((uint32_t)u >= 504u) continue;
+      const int32_t u = 252 + ((y * uy + z * uz) >> 17), v = 508 + ((x * vx + z * vz - y * vy) >> 17);  // 8ths of an LED
+      if ((uint32_t)u >= 504u || (uint32_t)v >= 1016u) continue;
       // one point of light, shared between the four LEDs it falls among
       const uint32_t f = u & 7, g = v & 7;
       uint16_t* o = D + (v >> 3) * W + (u >> 3);
@@ -161,7 +161,7 @@ void setup() {
   knob[0] = 0, knob[1] = 512, knob[2] = 0, knob[3] = 15;
   rs = esp_random();
   if (!rs) rs = 1;
-  for (int32_t i = 0; i < 10; i++) ph[i] = rnd();
+  for (int32_t i = 0; i < 13; i++) ph[i] = rnd();
   for (int32_t i = 0; i < 120; i++) step();
   for (int32_t i = 0; i < 60; i++) {
     sum = 0;

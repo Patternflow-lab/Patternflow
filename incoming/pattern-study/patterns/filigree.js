@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Filigree
 // Family:  sim
-// Idea:    One loop of light, folded over on itself again and again until it is lace. The folds burn pale and the veils between them stay deep, blue at the back and amber at the front; the lace turns a little to either side while its loops slide through one another.
+// Idea:    One loop of light, folded over on itself again and again until it is lace. The folds burn pale and the veils between them stay deep, blue at the back and amber at the front; the lace turns right round once in five minutes, nodding a little, while its loops slide through one another.
 // Author:  patternflow-lab
 // Date:    2026-12-24
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -14,14 +14,14 @@
 // Knob 1: Folds. How often the loop is folded on its way up the panel: a few crossing threads at -1, tall pleats at 1.
 // Knob 2: Weave. How often it is folded across: narrow leaves at 0, a round close mesh at 4.
 // Knob 3: Veil. How much is drawn between the loops: two bare rings at -1, a full veil round a small dark eye at 1.
-// Knob 4: Turn. The side it is seen from: nearly edge on one way at -1, nearly face on at 0, nearly edge on the other way at 1.
+// Knob 4: Turn. Turns the lace by hand from where it has come to: a quarter turn one way at -1, a quarter the other way at 1.
 // Buttons: K1 tap turns the lace half way round, on a soft spring, and it stays there until the next.
 
 const W = 64, H = 128, N = W * H, CELLS = N / 4;
 const TICK = 33333; // microseconds
 const CHAINS = 160, SKIP = 6, KEEP = 36; // points dropped into the map each tick, folds before one is seen, folds it is then seen for
-const FULL = 65535, SWELL = 60;
-const RATE = [1810000, 2990000, 2230000, 3710000, 1570000, 2600000, 2560000, 4240000, 2070000, 3190000]; // the slow clocks, 2^32 to a turn
+const FULL = 65535, SWELL = 56;
+const RATE = [1090000, 1790000, 1340000, 2230000, 940000, 1560000, 1540000, 2540000, 1240000, 1910000, 1130000, 1810000, 477218]; // the slow clocks, 2^32 to a turn
 const GOAL = 210000, HOT = 92;
 // what a veil, a thread and a fold look like where the light is cool, between, and warm
 const DYE = [[[0, 16, 78], [0, 104, 214], [168, 214, 255]], [[44, 6, 52], [206, 96, 120], [255, 214, 206]], [[84, 8, 0], [255, 124, 22], [255, 206, 128]]];
@@ -58,12 +58,12 @@ function next(s) {
   return (s.rs = r);
 }
 function newState() {
-  return { rs: 1, acc: 0, D: new Uint16Array(N), M: new Uint16Array(CELLS), C: new Uint16Array(CELLS), ph: new Uint32Array(10), g: 256, sum: 0, k: [0, 512, 0, 15], turn: 0, spin: 0, goal: 0, quick: 8 };
+  return { rs: 1, acc: 0, D: new Uint16Array(N), M: new Uint16Array(CELLS), C: new Uint16Array(CELLS), ph: new Uint32Array(13), g: 256, sum: 0, k: [0, 512, 0, 15], turn: 0, spin: 0, goal: 0, quick: 8 };
 }
 const wander = (s, i, by) => ((SIN[s.ph[i] >>> 21] * 5 + SIN[s.ph[i + 1] >>> 21] * 3) * by) >> 17; // up to by, either way
 function step(s) {
   const { D, M, C, ph } = s, k = s.k;
-  for (let i = 0; i < 10; i++) ph[i] = ph[i] + RATE[i];
+  for (let i = 0; i < 13; i++) ph[i] = ph[i] + RATE[i];
   // a tap turns the lace half way round, on a soft spring
   s.spin += ((s.goal - s.turn) - s.spin * 64) >> 10, s.turn += s.spin; // 256ths of a 2048th of a turn
   // the quicker it turns the sooner the light it has left behind goes out
@@ -72,10 +72,10 @@ function step(s) {
   for (let i = 0; i < N; i++) D[i] -= (D[i] * q + 255) >> 8;
   for (let i = 0; i < CELLS; i++) M[i] -= (M[i] * q + 255) >> 8, C[i] -= (C[i] * q + 255) >> 8;
   // the four numbers of the map, 4096 to one
-  const sway = wander(s, 0, 650), a = 8020 + k[0] * 6 + sway, b = 7960 + (k[1] - 512) * 4 + (sway >> 1) + wander(s, 2, 350), c = -6850 + wander(s, 4, 500), e = 1900 + k[2] * 9 + wander(s, 6, 550);
-  const th = (k[3] * 2 + wander(s, 8, 200) + (s.turn >> 8)) & 2047;
-  const wide = 4096 + Math.abs(e), tall = 4096 + Math.abs(c), side = Math.abs(SIN[th]), fit = Math.floor((Math.floor(7077888 / wide) * 16384) / (16384 + ((side * SWELL) >> 8)));
-  const uy = (SIN[(th + 512) & 2047] * fit) >> 14, uz = (SIN[th] * fit) >> 14, vx = Math.floor(1769472 / tall), hz = Math.floor(8388608 / wide);
+  const sway = wander(s, 0, 650), a = 8020 + k[0] * 6 + sway, b = 7960 + (k[1] - 512) * 4 + (sway >> 1) + wander(s, 2, 350), c = -6850 + wander(s, 4, 500), e = 1700 + k[2] * 9 + wander(s, 6, 1500);
+  const th = (k[3] * 2 + wander(s, 8, 120) + (ph[12] >>> 21) + (s.turn >> 8)) & 2047, tip = wander(s, 10, 130) & 2047;
+  const wide = 4096 + Math.abs(e), tall = 4096 + Math.abs(c), fit = Math.floor((Math.floor(7077888 / wide) * 16384) / (16384 + ((Math.abs(SIN[(th * 2) & 2047]) * SWELL) >> 8))); // seen from between it is widest
+  const uy = (SIN[(th + 512) & 2047] * fit) >> 14, uz = (SIN[th] * fit) >> 14, down = SIN[tip], vx = (Math.floor(1769472 / tall) * SIN[(tip + 512) & 2047]) >> 11, vy = (uz * down) >> 14, vz = (uy * down) >> 14, hz = Math.floor(8388608 / wide);
   for (let n = 0; n < CHAINS; n++) {
     const r = next(s), q = next(s);
     const A = ((a + (r & 31) - 16) * 5215) >> 12, B = ((b + ((r >>> 5) & 31) - 16) * 5215) >> 12;
@@ -85,8 +85,8 @@ function step(s) {
       const z = y; // where it came from, across: its depth, and its colour
       x = p, y = w;
       if (i < 0) continue;
-      const u = 252 + ((y * uy + z * uz) >> 17), v = 508 + ((x * vx) >> 14); // 8ths of an LED
-      if (u < 0 || u >= 504) continue;
+      const u = 252 + ((y * uy + z * uz) >> 17), v = 508 + ((x * vx + z * vz - y * vy) >> 17); // 8ths of an LED
+      if (u < 0 || u >= 504 || v < 0 || v >= 1016) continue;
       // one point of light, shared between the four LEDs it falls among
       const f = u & 7, g = v & 7, o = (v >> 3) * W + (u >> 3);
       let t = D[o] + (8 - f) * (8 - g);
@@ -112,7 +112,7 @@ export function update(dt, input, params) {
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06], kn = (v, a, b) => clip(Math.floor(v * 256), a, b);
   if (first) {
     s.rs = rnd32() || 1;
-    for (let i = 0; i < 10; i++) s.ph[i] = next(s);
+    for (let i = 0; i < 13; i++) s.ph[i] = next(s);
     for (let i = 0; i < 120; i++) step(s);
     for (let i = 0; i < 60; i++) {
       s.sum = 0;
