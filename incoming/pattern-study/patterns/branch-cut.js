@@ -38,7 +38,9 @@ const sin = (a) => {
   return SIN[i] + (((SIN[i + 1] - SIN[i]) * (a & 63)) >> 6);
 };
 const ATAN = new Int32Array(1025); // an eighth of a turn, 8192, by the slope in 1024ths
-for (let i = 0; i <= 1024; i++) ATAN[i] = Math.floor((Math.atan(i / 1024) * 65536) / (2 * Math.PI) + 0.5);
+for (let i = 0; i <= 1024; i++) ATAN[i] = 8 * i + ((i * (1024 - i) * (2552 + ((692 * i) >> 10))) >> 20);
+const PER = new Int32Array(2048); // one over how much angle an LED takes in, by 16ths of it
+for (let i = 1; i < 2048; i++) PER[i] = Math.floor(1048576 / i);
 // the angle of (a, b), 65536 to a turn
 function angle(a, b) {
   const p = a < 0 ? -a : a, q = b < 0 ? -b : b;
@@ -57,12 +59,12 @@ function rnd(s, n) {
   s.rs = r;
   return (r >>> 8) % n;
 }
-const RATE = [2600000, 1900000, 3300000, 2300000, 1500000, 2900000, 2100000, 1700000, 1300000, 3100000]; // the slow clocks, 2^32 to a turn
+const RATE = [2210000, 1610000, 2800000, 1950000, 1270000, 2460000, 1780000, 1440000, 1100000, 2630000]; // the slow clocks, 2^32 to a turn
 // where each point is at home with Folds at 0, at a half and at 1, in cells from the middle
 const HX = [[0, -6, -6], [0, -6, 6], [7, 7, 6], [-6, -6, -6]], HY = [[-13, -18, -25], [13, 18, 25], [0, 0, -9], [9, 9, 9]];
 
 function newState() {
-  return { rs: 1, acc: 0, a: new Int16Array(N), b: new Int16Array(N), c: new Int16Array(N), d: new Int16Array(N), ph: new Uint32Array(10), px: new Int32Array(NP), py: new Int32Array(NP), tx: new Int32Array(NP), ty: new Int32Array(NP), turn: 0, pace: 0, lean: 0, k1: 0, k3: 0, k4: 999, wind: 0, grip: 0, tap: 0, sway: 0, way: new Int32Array(NP), LUT: new Uint32Array(1025), EX: new Int32Array(X), P: [0, 0].map(() => new Int32Array(33)), S: [0, 0].map(() => new Int32Array(33)) };
+  return { rs: 1, acc: 0, a: new Int16Array(N), b: new Int16Array(N), c: new Int16Array(N), d: new Int16Array(N), ph: new Uint32Array(10), px: new Int32Array(NP), py: new Int32Array(NP), tx: new Int32Array(NP), ty: new Int32Array(NP), turn: 0, pace: 0, lean: 0, k1: 0, k3: 0, k4: 999, wind: 0, go: 0, grip: 0, tap: 0, sway: 0, way: new Int32Array(NP), LUT: new Uint32Array(1025), EX: new Int32Array(X), P: [0, 0].map(() => new Int32Array(33)), S: [0, 0].map(() => new Int32Array(33)) };
 }
 // where the points want to be, 256ths of a cell: each wanders about its home, and K1 brings them in from the sides one after another
 function wish(s) {
@@ -91,11 +93,39 @@ function curl(s, c, d, n) {
   }
   return t < 0 ? -1 : 1;
 }
+// how much the light turns round the corner of four cells: 65536 where a point is, 0 elsewhere
+function round(s, x, y) {
+  const { a, b } = s, i = y * X + x, p = angle(a[i], b[i]), q = angle(a[i + 1], b[i + 1]), u = angle(a[i + X + 1], b[i + X + 1]), v = angle(a[i + X], b[i + X]);
+  return wrap(q - p) + wrap(u - q) + wrap(v - u) + wrap(p - v);
+}
+// A point moves, and takes the light with it: every cell is turned by as much as the point turned, seen from there. Left to itself
+// the light would hang on where it was.
+function carry(s, n, u, v) {
+  const { a, b, px, py } = s;
+  let x0 = px[n], y0 = py[n], near = 1 << 30;
+  // where the light really turns, if that is not in the same cell
+  const cx = x0 >> 8, cy = y0 >> 8;
+  for (let y = Math.max(1, cy - 5); y <= Math.min(Y - 3, cy + 5); y++) for (let x = Math.max(1, cx - 5); x <= Math.min(X - 3, cx + 5); x++) {
+    const d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+    if (d < near && round(s, x, y) > 0) near = d, x0 = d ? x * 256 + 128 : px[n], y0 = d ? y * 256 + 128 : py[n];
+  }
+  px[n] += u, py[n] += v;
+  for (let y = 0, i = 0; y < Y; y++) for (let x = 0; x < X; x++, i++) {
+    const t = angle(x * 256 - px[n], y * 256 - py[n]) - angle(x * 256 - x0, y * 256 - y0), k = sin(t + 16384), w = sin(t), p = a[i], q = b[i];
+    a[i] = clip((p * k - q * w + 8192) >> 14, -32000, 32000), b[i] = clip((p * w + q * k + 8192) >> 14, -32000, 32000);
+  }
+}
 function step(s) {
   const { a, b, c, d, ph, px, py, tx, ty, EX } = s;
   for (let i = 0; i < 10; i++) ph[i] = ph[i] + RATE[i];
   wish(s);
-  for (let n = 0; n < NP; n++) px[n] += clip(tx[n] - px[n], -200, 200), py[n] += clip(ty[n] - py[n], -200, 200);
+  // one point a tick has its turn to move, and any point a knob has sent far off moves every tick
+  s.go = (s.go + 1) & 3;
+  for (let n = 0; n < NP; n++) {
+    const u = tx[n] - px[n], v = ty[n] - py[n];
+    if (u * u + v * v > 1048576) carry(s, n, clip(u >> 4, -320, 320), clip(v >> 4, -320, 320));
+    else if (n === s.go) carry(s, n, (u + 2) >> 2, (v + 2) >> 2);
+  }
   for (let y = 0; y < Y; y++) for (let x = 0, i = y * X, on = y > 0 && y < Y - 1; x < X; x++, i++) {
     if (!on || x < 1 || x > X - 2) { const t = about(s, x, y); c[i] = sin(t + 16384), d[i] = sin(t); continue; }
     const p = a[i], q = b[i], m = ONE - ((p * p + q * q) >> 14); // how far short of full
@@ -135,39 +165,42 @@ function step(s) {
   s.turn = (s.turn + s.pace) & 16777215;
 }
 
+// what the knobs decide once
+function turned(s, k1, k2, k3, k4) {
+  const more = Math.max(0, k2 - 512), many = Math.max(0, k1);
+  s.k1 = k1;
+  s.k3 = k3;
+  s.sway = 20 + ((k2 * 110) >> 8);
+  s.wind = (((k2 * 56 - more * 32) >> 8) * (512 - many)) >> 9;
+  s.grip = 24 - (more >> 6) - (many >> 5); // a tap winds less where the light is wound or crowded already, or it would tear
+  if (k4 === s.k4) return;
+  s.k4 = k4;
+  const reach = 680 + k4 * (k4 < 0 ? 2 : 3); // how much of a fold is lit, in 1024ths
+  for (let i = 0; i <= 1024; i++) {
+    const u = i >= reach ? 0 : Math.floor(((reach - i) * 1536) / reach), l = Math.floor((u * u) / 1536); // 0 to 1536
+    const k = Math.min(5, l >> 8), f = l - (k << 8), A = RAMP[k], B = RAMP[k + 1];
+    let c = 0;
+    for (let j = 16; j >= 0; j -= 8) { const p = (A >> j) & 255, q = (B >> j) & 255; c = c * 256 + p + (((q - p) * f) >> 8); }
+    s.LUT[i] = c;
+  }
+}
 export function setup() {}
 export function update(dt, input, params) {
   const first = !params.st;
   if (first) params.st = newState();
-  const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
-  const kn = (v, a, b) => clip(Math.floor(v * 256), a, b);
-  const k1 = kn(kv[0], -256, 256), k2 = kn(kv[1], 0, 1024), k3 = kn(kv[2], -256, 256), k4 = kn(kv[3], -256, 256);
-  s.sway = 20 + ((k2 * 110) >> 8);
-  const more = Math.max(0, k2 - 512), many = Math.max(0, k1);
-  s.wind = (((k2 * 56 - more * 32) >> 8) * (512 - many)) >> 9;
-  s.grip = 24 - (more >> 6) - (many >> 5); // a tap winds less where the light is wound or crowded already, or it would tear
-  s.k1 = k1;
-  s.k3 = k3;
-  if (k4 !== s.k4) {
-    s.k4 = k4;
-    const reach = 680 + k4 * (k4 < 0 ? 2 : 3); // how much of a fold is lit, in 1024ths
-    for (let i = 0; i <= 1024; i++) {
-      const u = i >= reach ? 0 : Math.floor(((reach - i) * 1536) / reach), l = Math.floor((u * u) / 1536); // 0 to 1536
-      const k = Math.min(5, l >> 8), f = l - (k << 8), A = RAMP[k], B = RAMP[k + 1];
-      let c = 0;
-      for (let j = 16; j >= 0; j -= 8) { const p = (A >> j) & 255, q = (B >> j) & 255; c = c * 256 + p + (((q - p) * f) >> 8); }
-      s.LUT[i] = c;
-    }
-  }
+  const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06], kn = (v, a, b) => clip(Math.floor(v * 256), a, b);
   if (first) {
+    // it has been running for a while with the knobs where they open
+    turned(s, 0, 512, 0, 15);
     s.rs = rnd32() || 1;
     for (let i = 0; i < 10; i++) s.ph[i] = rnd(s, 65536) * 65536;
     s.turn = rnd(s, 65536) * 256;
     wish(s);
     for (let n = 0; n < NP; n++) s.px[n] = s.tx[n], s.py[n] = s.ty[n];
     for (let y = 0, i = 0; y < Y; y++) for (let x = 0; x < X; x++, i++) { const t = about(s, x, y); s.a[i] = sin(t + 16384), s.b[i] = sin(t); }
-    for (let i = 0; i < 400; i++) step(s);
+    for (let i = 0; i < 240; i++) step(s);
   }
+  turned(s, kn(kv[0], -256, 256), kn(kv[1], 0, 1024), kn(kv[2], -256, 256), kn(kv[3], -256, 256));
   if (input && input.btnPressed && input.btnPressed[0]) s.tap = WOUND;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) s.acc -= TICK, step(s);
@@ -186,7 +219,7 @@ export function draw(display, params) {
     for (let i = 0; i < 32; i++) {
       const o = p0[i], d1 = wrap(p0[i + 1] - o), d2 = wrap(p1[i] - o), d3 = d2 + wrap(p1[i + 1] - p1[i]);
       const gx = d1 + d3 - d2, gy = d2 + d3 - d1, ax = gx < 0 ? -gx : gx, ay = gy < 0 ? -gy : gy;
-      const g = Math.max(16, (ax > ay ? ax + ((3 * ay) >> 3) : ay + ((3 * ax) >> 3)) >> 2); // the angle one LED takes in
+      const g = clip((ax > ay ? ax + ((3 * ay) >> 3) : ay + ((3 * ax) >> 3)) >> 6, 1, 2047); // the angle one LED takes in, by 16ths
       const dim = (s0[i] + s0[i + 1] + s1[i] + s1[i + 1]) >> 2;
       led(display, LUT, 2 * i, y, o + ((3 * d1 + 3 * d2 + d3) >> 4), g, dim);
       led(display, LUT, 2 * i + 1, y, o + ((9 * d1 + d2 + 3 * d3) >> 4), g, dim);
@@ -198,9 +231,9 @@ export function draw(display, params) {
 function led(display, LUT, x, y, t, g, dim) {
   const f = t & 65535, up = 65536 - f; // past the edge, and short of it
   let c;
-  if (2 * f < g || 2 * up < g) {
+  if (f < 8 * g || up < 8 * g) {
     // the edge passes through this LED: it takes so much of the light and so much of the dark
-    const cov = clip(f < up ? 128 + Math.floor((f * 256) / g) : 128 - Math.floor((up * 256) / g), 0, 256), A = LUT[0];
+    const cov = f < up ? 128 + ((f * PER[g]) >> 16) : 128 - ((up * PER[g]) >> 16), A = LUT[0];
     c = (((A & 0xff00ff) * cov) >>> 8) & 0xff00ff | (((A & 0xff00) * cov) >>> 8) & 0xff00;
   } else c = LUT[f >> 6];
   if (!c) return;
