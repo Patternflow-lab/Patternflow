@@ -18,7 +18,7 @@
 
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
-const MOST = 5, ARMS = 8, NODES = 63;
+const MOST = 5, ARMS = 8, NODES = 63, STARS = 4;
 const LED = 256; // everything is in 256ths of an LED
 const LEN = 80 * LED; // an arm
 const FAR = 140; // further than any part of it is from its eyes, LEDs
@@ -187,12 +187,12 @@ function dice(m) {
 }
 // tile, and its colours from the hollows up
 const LANDS = [
-  [0, 0, 26, 52, 0, 74, 98, 0, 118, 128, 60, 176, 160],
+  [0, 0, 44, 68, 0, 78, 100, 0, 108, 122, 40, 150, 146],
   [1, 120, 58, 14, 186, 106, 30, 232, 158, 58, 255, 214, 120],
   [3, 38, 0, 70, 92, 10, 124, 150, 26, 150, 226, 84, 176],
   [4, 0, 30, 26, 0, 76, 48, 16, 130, 60, 140, 196, 70],
   [2, 4, 6, 44, 16, 30, 112, 40, 70, 176, 100, 140, 226],
-  [0, 70, 0, 26, 136, 8, 38, 196, 34, 46, 250, 110, 70],
+  [0, 96, 4, 34, 140, 12, 42, 176, 30, 48, 226, 84, 66],
   [2, 96, 50, 66, 176, 96, 96, 226, 150, 130, 255, 214, 180],
   [3, 0, 44, 90, 0, 96, 150, 30, 150, 190, 150, 220, 200],
 ];
@@ -261,7 +261,7 @@ function reach(s, o, i, quick) {
 }
 function life(s, o, k) {
   // it goes where the picture goes, and overshoots
-  const seat = (s.n - 1) * 10 + k * 2, tx = s.cx + SEATS[seat] * LED + (sin(s.t * (131 + k * 17) + k * 9000) >> 5) , ty = s.cy + (s.n > 1 ? SEATS[seat + 1] * LED : s.sy) + (sin(s.t * (97 + k * 13) + k * 21000) >> 5);
+  const seat = (s.n - 1) * 10 + k * 2, tx = s.cx + SEATS[seat] * LED + ((sin(s.t * (71 + k * 17) + k * 9000) * s.sc) >> 11), ty = s.cy + (s.n > 1 ? SEATS[seat + 1] * LED : s.sy) + ((sin(s.t * (53 + k * 13) + k * 21000) * s.sc) >> 11);
   const ox = o.vx;
   o.vx += (((tx - o.x) * 5) >> 9) - (((o.vx - s.vx) * 26) >> 8);
   o.vy += (((ty - o.y) * 5) >> 9) - (((o.vy - s.vy) * 26) >> 8);
@@ -277,7 +277,7 @@ function life(s, o, k) {
   o.x += o.vx;
   o.y += o.vy;
   // the mantle leans back from where it is going and wobbles
-  const lean = clip((o.vx * 34 * (256 - s.sw)) >> 8, -5200, 5200) + ((sin(s.t * 71 + k * 14000) * 3) >> 4) - ((o.vx * 40 * s.sw) >> 8) * -1;
+  const lean = clip((o.vx * 34 * (256 - s.sw)) >> 8, -5200, 5200) + ((sin(s.t * 47 + k * 14000) * 5) >> 4) - ((o.vx * 40 * s.sw) >> 8) * -1;
   o.bv += (((49152 + clip(lean, -7000, 7000) - o.be) * 5) >> 8) - ((o.bv * 40) >> 8);
   o.be += o.bv;
   o.bend += ((clip((ox - o.vx) * 90 + o.bv * 3, -2600, 2600) - o.bend) * 24) >> 8;
@@ -308,28 +308,103 @@ function life(s, o, k) {
     A.w = (A.w + 190 + i * 13 + ((s.sw * 260) >> 8)) & 65535;
     A.side = side;
   }
-  // the skin
-  if (o.front < FAR) o.front += 2;
-  else if (--o.wait < 0) {
-    if (o.hid) (o.hid = 0), blush(s, o, k), (o.wait = 200 + rnd(s, 240));
-    else if (s.mode === 0 && rnd(s, 3) === 0) (o.hid = 1), (o.wait = 130 + rnd(s, 130));
-    else blush(s, o, k), (o.wait = 200 + rnd(s, 260));
+  // the skin: what an arm touches it tastes, and the colour of it runs in along that arm and all over
+  const T = o.tap;
+  if (T >= 0) {
+    if (o.arm[T].loose) o.tap = -1;
+    else if (o.arm[T].t >= o.arm[T].run) {
+      const S = s.star[o.prey];
+      if (S.big > 200 && !S.wan) taste(s, o, S.c, T, o.arm[T].b >> 8), (S.wan = 1);
+      o.tap = -1;
+    }
   }
-  const want = o.hid ? 0 : FAR;
-  o.veil += clip(want - o.veil, -3, 3);
+  if (o.front < FAR * 2) o.front += o.front < o.at ? 1 : 2;
+  else if (o.tap < 0 && --o.wait < 0) {
+    if (o.hid) (o.hid = 0), (o.wait = 60);
+    else if (s.mode === 0 && !s.sw && s.k3 > -200 && rnd(s, 5) === 0) (o.hid = 1), (o.wait = 150 + rnd(s, 130));
+    else if (s.sw || !hunt(s, o)) {
+      if (o.wait < -300) taste(s, o, suit(s), -1, 0);
+    }
+  }
+  o.veil += clip((o.hid ? 0 : FAR) - o.veil, -3, 3);
 }
-// another colour, from the eyes out, and one that stands out here
-function blush(s, o, k) {
+function taste(s, o, c, i, at) {
   o.old = o.now;
+  o.now = c;
+  o.src = i;
+  o.at = at;
+  o.front = 0;
+  o.wait = 150 + rnd(s, 200);
+}
+// a colour that stands out here and that nobody wears
+function suit(s) {
   let j = rnd(s, 5);
   for (let i = 0; i < 5; i++, j = (j + 1) % 5) {
     const c = SUITS[s.land1 * 5 + j];
-    let ok = c !== o.now;
-    for (let m = 0; m < MOST; m++) if (m !== k && m < s.n && s.oct[m].now === c) ok = false;
+    let ok = true;
+    for (let m = 0; m < s.n; m++) if (s.oct[m].now === c) ok = false;
+    for (let m = 0; m < STARS; m++) if (s.star[m].big && !s.star[m].wan && s.star[m].c === c) ok = false;
     if (ok) break;
   }
-  o.now = SUITS[s.land1 * 5 + j];
-  o.front = 0;
+  return SUITS[s.land1 * 5 + j];
+}
+// the nearest starfish an arm can get to
+function hunt(s, o) {
+  let best = -1, near = 1 << 30;
+  for (let k = 0; k < STARS; k++) {
+    const S = s.star[k];
+    if (S.big < 256 || S.wan || S.c === o.now) continue;
+    const dx = (S.x - o.x) >> 4, dy = (S.y - o.y) >> 4, d = tdiv(isqrt(dx * dx + dy * dy) * 4096, s.sc);
+    if (d > 20 * LED && d < 66 * LED && d < near) (near = d), (best = k);
+  }
+  if (best < 0) return false;
+  const S = s.star[best];
+  let arm = 0, off = 1 << 30;
+  for (let i = 0; i < ARMS; i++) {
+    const a = mouth(s, o, i), w = iabs(i16(angle(S.x - s.bx, S.y - s.by) - a));
+    if (w < off) (off = w), (arm = i);
+  }
+  if (off > 9000) return false;
+  const A = o.arm[arm];
+  A.px = S.x;
+  A.py = S.y;
+  A.t0 = A.th;
+  A.b0 = A.b;
+  A.t = 0;
+  A.run = 34;
+  A.hold = 110 + rnd(s, 80);
+  A.q0 = A.q;
+  A.q1 = 2400;
+  A.far = near;
+  o.tap = arm;
+  o.prey = best;
+  return true;
+}
+// starfish open where nobody sits, and when they have been tasted they go
+function sea(s) {
+  for (let k = 0; k < STARS; k++) {
+    const S = s.star[k], y = (S.y - s.cy) >> 8, x = (S.x - s.cx) >> 8;
+    if (S.big) {
+      if (S.wan && S.wan < 256) S.wan = Math.min(S.wan + 6, 256);
+      if (S.wan === 256 && --S.wait < 0) S.grow = -5;
+      if (y > H + 10 || y < -10 || x < -10 || x > W + 10) S.big = S.grow = 0, S.wait = 40 + rnd(s, 60);
+      S.big = clip(S.big + S.grow, 0, 256);
+      if (!S.big) S.wait = 40 + rnd(s, 90);
+      S.rot = (S.rot + 20) & 65535;
+    } else if (--S.wait < 0) {
+      const nx = 6 + rnd(s, W - 12), ny = 8 + rnd(s, H - 16);
+      let ok = true;
+      for (let m = 0; m < s.n; m++) {
+        const o = s.oct[m], dx = nx - ((o.x - s.cx) >> 8), dy = ny - ((o.y - s.cy) >> 8), lim = (22 * s.sc) >> 8;
+        if (dx * dx + dy * dy < lim * lim || (iabs(dx) < lim && dy < 0 && dy > -2 * lim)) ok = false;
+      }
+      for (let m = 0; m < STARS; m++) if (m !== k && s.star[m].big) {
+        const dx = nx - ((s.star[m].x - s.cx) >> 8), dy = ny - ((s.star[m].y - s.cy) >> 8);
+        if (dx * dx + dy * dy < 400) ok = false;
+      }
+      if (ok) (S.c = suit(s)), (S.x = s.cx + nx * LED), (S.y = s.cy + ny * LED), (S.big = 1), (S.grow = 7), (S.wan = 0), (S.wait = 60 + rnd(s, 60)), (S.rot = rnd(s, 65536));
+    }
+  }
 }
 function land(s) { // somewhere else, coming in from the top
   s.land0 = s.land1;
@@ -369,8 +444,8 @@ function crowd(s, jump) {
     o.y = s.cy + (n > 1 ? SEATS[seat + 1] * LED : s.sy);
     o.vx = o.vy = 0;
     s.n = Math.max(s.n, i + 1);
-    blush(s, o, i);
-    o.front = FAR;
+    o.old = o.now = suit(s);
+    o.front = FAR * 2;
     for (let a = 0; a < ARMS; a++) {
       const w = mouth(s, o, a);
       o.arm[a].th = i16(w);
@@ -383,6 +458,7 @@ function crowd(s, jump) {
 function tick(s) {
   crowd(s, false);
   cue(s);
+  sea(s);
   for (let k = 0; k < s.n; k++) life(s, s.oct[k], k);
   s.t = (s.t + 1) >>> 0;
 }
@@ -391,9 +467,11 @@ function newState() {
   for (let k = 0; k < MOST; k++) {
     const arm = [];
     for (let i = 0; i < ARMS; i++) arm.push({ px: 0, py: 0, th: 0, b: 0, t0: 0, b0: 0, t: 0, run: 1, hold: 0, q: 1500, q0: 1500, q1: 1500, far: 0, sth: 0, sb: 0, loose: 0, w: (i * 9000 + k * 3000) & 65535, side: 1 });
-    oct.push({ x: 0, y: 0, vx: 0, vy: 0, be: 49152, bv: 0, bend: 0, ph: 34, per: 70, shut: 0, now: 0, old: 0, front: FAR, wait: 240 + k * 70, hid: 0, veil: FAR, arm });
+    oct.push({ x: 0, y: 0, vx: 0, vy: 0, be: 49152, bv: 0, bend: 0, ph: 34, per: 70, shut: 0, now: 0, old: 0, front: FAR * 2, wait: 240 + k * 70, hid: 0, veil: FAR, tap: -1, prey: 0, src: -1, at: 0, arm });
   }
-  return { rs: 1, t: 0, acc: 0, init: false, k1: 0, k2: 512, k3: 0, k4: 0, n: 0, sc: 256, sy: 54 * LED, cx: 0, cy: 0, fx: 0, fy: 0, vx: 0, vy: 0, bx: 0, by: 0, hd: 0, mode: 0, left: 0, sw: 0, land0: 0, land1: 0, edge: 0, sx: 0, oct, px: new Uint32Array(N), best: new Uint16Array(N).fill(65535), list: new Uint16Array(4096), lay: new Uint8Array(N), nl: 0, dye: new Uint32Array(MOST * 2 * 5 * 64), X: new Int32Array(64), Y: new Int32Array(64), R: new Int32Array(64), C: new Int32Array(64), S: new Int32Array(64), L: new Int32Array(64), A: new Int32Array(64), G0: new Uint32Array(256), G1: new Uint32Array(256) };
+  const star = [];
+  for (let k = 0; k < STARS; k++) star.push({ x: 0, y: 0, c: 0, big: 0, grow: 0, rot: 0, wan: 0, wait: 0 });
+  return { star, rs: 1, t: 0, acc: 0, init: false, k1: 0, k2: 512, k3: 0, k4: 0, n: 0, sc: 256, sy: 54 * LED, cx: 0, cy: 0, fx: 0, fy: 0, vx: 0, vy: 0, bx: 0, by: 0, hd: 0, mode: 0, left: 0, sw: 0, land0: 0, land1: 0, edge: 0, sx: 0, oct, px: new Uint32Array(N), best: new Uint16Array(N).fill(65535), list: new Uint16Array(4096), lay: new Uint8Array(N), nl: 0, dye: new Uint32Array(MOST * 2 * 5 * 64), X: new Int32Array(64), Y: new Int32Array(64), R: new Int32Array(64), C: new Int32Array(64), S: new Int32Array(64), L: new Int32Array(64), A: new Int32Array(64), G0: new Uint32Array(256), G1: new Uint32Array(256) };
 }
 export function setup() {}
 export function update(dt, input, params) {
@@ -474,6 +552,7 @@ function stamp(s, j) {
     }
   }
 }
+const EYE = [0xffc828, 0x9cf0ff];
 function mix(a, b, k) {
   const z = 256 - k;
   return ((((a & 0xff00ff) * z + (b & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((a & 0xff00) * z + (b & 0xff00) * k) >>> 8) & 0xff00);
@@ -486,7 +565,7 @@ function put(s, p, v, a, id) {
 }
 const dim = (v, k) => ((((v & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((v & 0xff00) * k) >>> 8) & 0xff00);
 // everything the nodes of one part cover
-function paint(s, o, k, id, nn, side, from) {
+function paint(s, o, k, id, nn, side, from, tip) {
   const inv = tdiv(65536, s.sc), D = k * 640, bare = Math.min(o.veil, s.k3 < 0 ? tdiv((256 + s.k3) * 104, 256) - 8 : FAR), loud = s.k3 > 0 ? tdiv((256 - s.k3) * 104, 256) - 8 : FAR * 2, big = s.sc > 200;
   for (let i = 0; i < s.nl; i++) {
     const p = s.list[i], key = s.best[p], j = key & 63, r = s.R[j];
@@ -499,7 +578,7 @@ function paint(s, o, k, id, nn, side, from) {
     let l = FACE[iabs(u)] - ((u * s.L[j]) >> 8);
     if (!side && j === nn - 1 && along > 0) l = FACE[Math.min(ROOT[key >> 6], 256)] - (((dx * 9 + dy * 15) * per) >> 16);
     const grain = LAND[3 * N + ((sp * 2 + id * 5) & 127) * W + ((((across * inv) >> 15) + 32 + id * 11) & 63)];
-    const far = from + sp + (grain >> 5), set = far < o.front ? 0 : 320;
+    const far = from + sp + (grain >> 5), set = (tip ? iabs(o.at - sp) + (grain >> 5) : o.at + far) < o.front ? 0 : 320;
     let kind = 0;
     if (side) {
       const w = u * side;
@@ -562,16 +641,16 @@ function arm(s, o, k, i) {
   }
   s.nl = 0;
   for (let j = 0; j < nn; j++) stamp(s, j);
-  paint(s, o, k, k * 16 + i + 2, nn, side, 8);
+  paint(s, o, k, k * 16 + i + 2, nn, side, 8, i === o.src);
 }
 function eye(s, o, k, x, y) { // the pupil stays level whichever way the head leans
-  const R = (860 * s.sc) >> 8, r = (640 * s.sc) >> 8, cy = (y + 128) & -256, id = k * 16 + 1, thin = Math.max((R * 40) >> 8, 130), D = k * 640 + (o.front > 6 ? 0 : 320);
+  const R = (860 * s.sc) >> 8, r = (640 * s.sc) >> 8, cy = (y + 128) & -256, id = k * 16 + 1, thin = Math.max((R * 40) >> 8, 130), D = k * 640 + (o.front > o.at + 8 ? 0 : 320);
   for (let py = Math.max((cy - R - 128) >> 8, 0); py <= Math.min((cy + R + 255) >> 8, H - 1); py++) for (let px = Math.max((x - R - 128) >> 8, 0); px <= Math.min((x + R + 255) >> 8, W - 1); px++) {
     const dx = px * 256 - x, dy = py * 256 - cy, d = isqrt(dx * dx + dy * dy), a = clip(R + 128 - d, 0, 256);
     if (!a) continue;
     const q = py * W + px, slit = (clip(thin + 128 - iabs(dy), 0, 256) * clip(((r * 210) >> 8) + 128 - iabs(dx), 0, 256)) >> 8, iris = clip(r + 128 - d, 0, 256);
-    let v = s.dye[D + clip(34 - tdiv((dx * 9 + dy * 15), R), 0, 63)];
-    v = mix(v, mix(rgb(255, 226 - tdiv(d * 60, r + 1), 70), 0x08041c, slit), iris);
+    let v = s.dye[D + 64 + clip(38 - tdiv((dx * 9 + dy * 15), R), 0, 63)];
+    v = mix(v, mix(d > r - 60 ? 0x140a28 : EYE[o.now === 2 ? 1 : 0], 0x08041c, slit), iris);
     put(s, q, v, a, id);
   }
 }
@@ -599,17 +678,38 @@ function octopus(s, o, k) {
     h += j > 3 ? o.bend >> 2 : 0;
   }
   for (let j = 0; j < nn; j++) stamp(s, j);
-  paint(s, o, k, k * 16 + 1, nn, 0, 0);
+  paint(s, o, k, k * 16 + 1, nn, 0, 0, false);
   for (const i of [7, 0, 6, 1, 5, 2, 4, 3]) arm(s, o, k, i);
   // the web they all grow out of
   node(s, 0, x0 - ((c * 6 * sc) >> 14), y0 - ((n * 6 * sc) >> 14), ((2500 - o.shut * 2) * sc) >> 8, o.be, 0);
   s.nl = 0;
   stamp(s, 0);
-  paint(s, o, k, k * 16 + 10, 1, 0, 8);
+  paint(s, o, k, k * 16 + 10, 1, 0, 8, false);
+}
+// a starfish, lying on the ground
+function starfish(s, S) {
+  const R = (((1700 * Math.max(s.sc, 170)) >> 8) * ease(S.big)) >> 8, x = S.x - s.cx, y = S.y - s.cy;
+  if (R < 200) return;
+  const K = SKINS[S.c];
+  for (let py = Math.max((y - R - 128) >> 8, 0); py <= Math.min((y + R + 640) >> 8, H - 1); py++) for (let px = Math.max((x - R - 128) >> 8, 0); px <= Math.min((x + R + 640) >> 8, W - 1); px++) {
+    for (let low = 1; low >= 0; low--) { // its shadow, and then it
+      const dx = px * 256 - x - low * 300, dy = py * 256 - y - low * 400, d = isqrt(dx * dx + dy * dy);
+      if (d > R + 128) continue;
+      const w = iabs((((angle(dx, dy) + S.rot) & 65535) % 13107) - 6553), q = 256 - tdiv(w * 256, 6554), rim = (R * (106 + ((150 * q * q) >> 16))) >> 8, a = clip(rim - d + 128, 0, 256), p = py * W + px;
+      if (!a) continue;
+      const v = s.px[p] & 0xffffff;
+      if (low) s.px[p] = ((FULL << 24) | dim(v, 256 - ((a * 90) >> 8))) >>> 0;
+      else {
+        const l = clip(256 - tdiv(d * 110, R) - tdiv((dx * 9 + dy * 15) * 4, R) + (q > 200 && (d >> 8) & 1 ? 60 : 0), 90, 330), wan = Math.min(S.wan, 256), c = (j, g) => Math.min((((K[j] * (256 - wan) + g * wan) >> 8) * l) >> 8, 255);
+        s.px[p] = ((FULL << 24) | mix(v, rgb(c(0, 226), c(1, 220), c(2, 214)), a)) >>> 0;
+      }
+    }
+  }
 }
 export function draw(display, params) {
   const s = params.st, F = s.px;
   ground(s);
+  for (let k = 0; k < STARS; k++) if (s.star[k].big) starfish(s, s.star[k]);
   s.lay.fill(0);
   for (let k = 0; k < s.n; k++) octopus(s, s.oct[k], k);
   // their shadow on the ground, further off the further up they are
