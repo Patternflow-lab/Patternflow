@@ -26,6 +26,7 @@ const KINDS = [ // how a bloom's outline runs: 0 soft, 1 round petals, 2 points,
   [0, 5, 180],
 ];
 const PETALS = 12;
+const FILMS = 8; // pictures of the bed kept, an eighth of an LED apart
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -39,14 +40,17 @@ for (let a = 0; a < 1024; a++) {
   const p = a & 511, q = p * (512 - p), v = tdiv(65536 * q, 327680 - q);
   SIN[a] = a < 512 ? v : -v;
 }
+const SIN8 = SIN.map((v) => v >> 6);
 const ATAN = new Int32Array(513), SEC = new Int32Array(513); // by the short side over the long, 512 for as long: the angle, 4096 to the turn, and how much longer the slant is, Q14
 for (let i = 0, a = 0; i <= 512; i++) {
   while (a < 512 && SIN[(a >> 2) & 1023] * 512 < SIN[((a >> 2) + 256) & 1023] * i) a++;
   ATAN[i] = a;
   SEC[i] = isqrt((262144 + i * i) * 1024);
 }
-// round one petal: how far out the rim is, Q12 of the bloom, and which way it faces, out and along, Q8
-const OUT = new Int32Array(KINDS.length * BINS), NR = new Int32Array(KINDS.length * BINS), NT = new Int32Array(KINDS.length * BINS);
+const REC = Int32Array.from({ length: 704 }, (_, i) => tdiv(2097152, i * 16 + 15)); // one over the long side
+const CIRC = Int32Array.from({ length: 65 }, (_, i) => isqrt(65536 - i * i * 16)); // half as wide as a circle is there
+// round one petal: how far out the rim is, Q12 of the bloom, how squarely it faces out, Q8, and how far it is turned from that, 1024 to the turn
+const OUT = new Int32Array(KINDS.length * BINS), SQUARE = new Int32Array(KINDS.length * BINS), TURNED = new Int32Array(KINDS.length * BINS);
 KINDS.forEach(([type, m, deep], k) => {
   const V = new Int32Array(BINS);
   for (let i = 0; i < BINS; i++) {
@@ -56,16 +60,16 @@ KINDS.forEach(([type, m, deep], k) => {
   }
   for (let i = 0; i < BINS; i++) {
     const at = (j) => (V[(i + j - 2) & 127] + V[(i + j - 1) & 127] + V[(i + j) & 127] * 2 + V[(i + j + 1) & 127] + V[(i + j + 2) & 127]) / 6 | 0;
-    const v = at(0), slope = clip(tdiv(m * (at(3) - at(-3)) * 870, v), -900, 900), g = tdiv(65536, isqrt(65536 + slope * slope));
+    const v = at(0), slope = clip(tdiv(m * (at(3) - at(-3)) * 870, v), -900, 900), s = iabs(slope), off = (s <= 256 ? ATAN[s * 2] : 1024 - ATAN[tdiv(131072, s)]) >> 2;
     OUT[k * BINS + i] = v;
-    NR[k * BINS + i] = g;
-    NT[k * BINS + i] = -((slope * g) >> 8);
+    SQUARE[k * BINS + i] = tdiv(65536, isqrt(65536 + slope * slope));
+    TURNED[k * BINS + i] = slope < 0 ? off : -off;
   }
 });
-const ENV = new Int32Array(96); // how much of an LED is rim, by how far it is from the line, 32 to a rim's width
+const ENV = new Int32Array(96); // how much of an LED is rim, 31 for all, by how far it is from the line, 32 to a rim's width
 for (let i = 0; i < 84; i++) {
   const q = 256 - tdiv(i * i * 256, 84 * 84);
-  ENV[i] = Math.min((((q * q * q) >> 16) * 345) >> 8, 255);
+  ENV[i] = Math.min((((q * q * q) >> 16) * 345) >> 8, 255) >> 3;
 }
 const rgb = (r, g, b) => (r << 16) | (g << 8) | b;
 function mix(a, b, k) {
@@ -102,9 +106,10 @@ function rnd(s, n) {
 }
 const newState = () => ({
   rs: 1, t: 0, acc: 0, init: false, k1: 0, k2: 512, k3: 0, k4: 15, kb: 512, alt: 0, all: 0, slip: 0, beat: 0, fill: 0, next: 900, turn: 240, one: -1, fold: 0,
-  wc: 256, wp: 0, ws: 0,
+  wc: 256, wp: 0, ws: 0, pos: 0, film: -1, scan: 0, roll: 0, d1: 0, d3: 0, stirred: false,
   B: Array.from({ length: MOST }, () => ({ on: false, x: 0, y: 0, full: 0, open: 0, a: 0, b: 0, c: 0, rot: 0, own: 0, turn: 0, light: 0, ph: 0, pace: 0, old: 0 })),
-  map: new Uint32Array(N), tint: new Uint32Array(MOST * 48 + H), pow: new Int32Array(W), busy: new Uint8Array(H).fill(1), rows: 0,
+  map: new Uint32Array(N * FILMS), tint: new Uint32Array(MOST * 48 + H), pow: new Int32Array(W), who: new Uint8Array(W), turned: new Int32Array(256), looks: [],
+  good: new Uint8Array(H), // which of the films are right on each row, a bit for each
 });
 
 const apart = (a, b) => iabs((a >> 16) - (b >> 16)) + iabs(((a >> 8) & 255) - ((b >> 8) & 255)) + iabs((a & 255) - (b & 255));
@@ -150,9 +155,9 @@ function put(s, x, y, r) {
     b.own = own;
     b.turn = tdiv(wrap(s.alt - y) & 16383, 64) ^ 255; // when the light would get to it, if they passed it on
     dress(s, i);
-    return i;
+    return;
   }
-  return -1;
+  for (const b of s.B) if (b.old) b.old = 2; // no more can be kept: what is left of the last bed folds
 }
 // the next one off the top (up is 1) or off the foot (-1) of the panel, let down on the ones there until it touches
 function sow(s, up, tries) {
@@ -205,6 +210,11 @@ function tick(s) {
   const step = tdiv(s.slip, 60);
   s.slip -= step * 60;
   s.alt = wrap(s.alt - step);
+  // the films roll with the bed, and the row that comes in is new to all of them
+  const was = s.pos >> 8;
+  s.pos = (s.pos - step) & (H * 256 - 1);
+  if (s.pos >> 8 !== was) s.good[(step < 0 ? -(s.pos >> 8) : H - 1 - (s.pos >> 8)) & 127] = 0;
+  for (let i = 0; i < 6 && s.film >= 0; i++) s.good[s.roll] &= ~(1 << s.film), s.roll = (s.roll + 1) & 127; // and in time each row is looked at again
   // where they seem to be going
   const g = clip(s.k1 + ((SIN[(t >> 2) & 1023] * 13) >> 14) + ((SIN[((t * 5) >> 5) & 1023] * 13) >> 14), -256, 256) * 2, a = iabs(g), sg = g < 0 ? -1 : 1;
   s.wc = Math.max(256 - a, 0);
@@ -240,88 +250,120 @@ function tick(s) {
     s.kb = s.k2;
     s.one = -1;
     s.fill = 1;
-    for (const b of s.B) b.old = Math.max(b.old, 1);
+    for (const b of s.B) if (!b.old) b.old = 1;
   }
   if (s.fill === 1) {
     if (!sow(s, up, 10)) {
       s.fill = 2;
-      for (const b of s.B) b.old *= 2;
+      for (const b of s.B) if (b.old) b.old = 2;
     }
   }
   else if (s.fill) pip(s, 0, H * 256), s.fill = s.fill < 50 ? s.fill + 1 : 0;
   else if ((t & 7) === 0) sow(s, up, 10);
   else if ((t & 7) === 4) truth < 0 ? pip(s, -40 * 256, -8 * 256) : pip(s, (H + 8) * 256, (H + 40) * 256);
-  s.rows |= (iabs(v) > 640 ? 5 : 1) << (t & (iabs(v) > 640 ? 1 : 3)); // the faster they slip, the more rows at a time
   s.t = (t + 1) >>> 0;
 }
-// a bloom that opens or folds is looked at whole
+// where a bloom opens or folds no film is right any more
 function stir(s, b, open) {
-  const r = ((b.full * Math.max(open, b.open)) >> 8) + 1900, y1 = Math.min((b.y + r) >> 8, H - 1);
+  const r = ((b.full * Math.max(open, b.open)) >> 8) + 2200, y1 = Math.min((b.y + r) >> 8, H - 1);
   b.open = open;
-  for (let y = Math.max((b.y - r) >> 8, 0); y <= y1; y++) s.busy[y] = 1;
+  for (let y = Math.max((b.y - r) >> 8, 0); y <= y1; y++) s.good[(y - (s.pos >> 8)) & 127] = 0, s.stirred = true;
 }
-// some of the rows again: whose each LED is, how much of it is rim, and how far along in its round the light is there
-function survey(s) {
-  const { map, pow, busy, wc, wp, ws, k3 } = s, G = MOST * 48;
-  for (let y = 0; y < H; y++) {
-    if (!busy[y] && !((s.rows >> (y & 3)) & 1)) continue;
-    busy[y] = 0;
-    const row = y * W;
+// a bloom as it looks now
+function aspect(s, b, i) {
+  const r = (b.full * b.open) >> 8;
+  if (!b.on || r < 200) return;
+  const wide = clip(tdiv(r, 11), 300, 720), reach = (wide * 5) >> 1, halo = r + reach;
+  if (b.y + halo < -256 || b.y - halo > H * 256 + 256) return;
+  const hh = halo >> 4, parts = r > 5000 ? 3 : r > 2000 ? 2 : 1, rb = (r * (parts > 2 ? 160 : 116)) >> 8, rc = (r * 76) >> 8;
+  s.looks.push({
+    i, x: b.x, y: b.y, r, halo, hh, ih: tdiv(262144, hh), rr: (r >> 4) * (r >> 4), iw: tdiv(65536, wide), ir: tdiv(1048576, r), parts, rb, rc,
+    odd: b.own && s.k3 > 0 ? s.k3 * 2 : 0, // those who disagree have turned off the way the others go
+    A: b.a * BINS, B: b.b * BINS, C: b.c * BINS, ma: KINDS[b.a][1], mb: KINDS[b.b][1], mc: KINDS[b.c][1], ra: b.rot,
+    inner: ((r * KINDS[b.a][2]) >> 8) - reach, middle: rb + reach, outer: rc + reach, // the outer line is looked for out from here, and the other two in from there
+  });
+}
+// up to `most` rows of a film that are not right, looked at again: whose each LED is, how much of it is rim, and how far along in its round the light is there
+function survey(s, f, most) {
+  const { map, pow, who, good, looks, turned, wc } = s, top = s.pos >> 8, lag = (s.pos & 255) - f * 32;
+  for (let j = 0; j < H && most > 0; j++) {
+    const y = s.scan, row = (y - top) & 127;
+    s.scan = (y + 1) & 127;
+    if ((good[row] >> f) & 1) continue;
+    good[row] |= 1 << f;
+    most--;
+    const yy = y * 256 + 128 + lag, bare = MOST * 48 + row, M = f * N + row * W;
     // the ground
-    const alt = wrap(s.alt - y * 256), j = tdiv(alt, HIGH), f = ease(tdiv((alt - j * HIGH) >> 3, HIGH >> 11));
-    s.tint[G + y] = mix(PLACES[j][0], PLACES[(j + 1) % PLACES.length][0], f);
-    for (let x = 0; x < W; x++) map[row + x] = G + y, pow[x] = 1 << 30;
-    for (let i = 0; i < MOST; i++) {
-      const b = s.B[i];
-      if (!b.on) continue;
-      const r = (b.full * b.open) >> 8;
-      if (r < 200) continue;
-      const wide = clip(tdiv(r, 11), 300, 720), halo = r + ((wide * 5) >> 1), dy = y * 256 + 128 - b.y;
-      if (iabs(dy) >= halo) continue;
-      const hh = halo >> 4, dd = dy >> 4, half = isqrt(hh * hh - dd * dd) * 16;
-      const x0 = Math.max((b.x - half + 127) >> 8, 0), x1 = Math.min((b.x + half + 128) >> 8, W);
-      const rr = (r >> 4) * (r >> 4), iw = tdiv(65536, wide), ir = tdiv(1048576, r);
-      const A = b.a * BINS, B = b.b * BINS, C = b.c * BINS, ma = KINDS[b.a][1], mb = KINDS[b.b][1], mc = KINDS[b.c][1];
-      const parts = r > 5000 ? 3 : r > 2000 ? 2 : 1, rb = (r * (parts > 2 ? 160 : 116)) >> 8, rc = (r * 76) >> 8;
-      const odd = b.own && k3 > 0 ? k3 * 2 : 0, co = SIN[(odd + 256) & 1023] >> 6, si = SIN[odd & 1023] >> 6; // those who disagree have turned off the way the others go
+    const alt = wrap(s.alt + 128 - yy), at = tdiv(alt, HIGH);
+    s.tint[bare] = mix(PLACES[at][0], PLACES[(at + 1) % PLACES.length][0], ease(tdiv((alt - at * HIGH) >> 3, 14)));
+    // whose
+    pow.fill(1 << 30);
+    who.fill(255);
+    for (let i = 0; i < looks.length; i++) {
+      const k = looks[i], dy = yy - k.y;
+      if (iabs(dy) >= k.halo) continue;
+      const dd = dy >> 4, half = (k.hh * CIRC[(iabs(dd) * k.ih) >> 12]) >> 4;
+      const x0 = Math.max((k.x - half + 127) >> 8, 0), x1 = Math.min((k.x + half + 128) >> 8, W);
       for (let x = x0; x < x1; x++) {
-        const dx = x * 256 + 128 - b.x, q = (dx >> 4) * (dx >> 4) + dd * dd - rr;
-        if (q >= pow[x]) continue;
-        pow[x] = q;
-        // how far from its middle, and round it
-        const ax = iabs(dx), ay = iabs(dy), big = Math.max(ax, ay) + 1, e0 = tdiv(Math.min(ax, ay) * 512, big), far = (big * SEC[e0]) >> 14;
-        let a = ax >= ay ? ATAN[e0] : 1024 - ATAN[e0];
-        if (dx < 0) a = 2048 - a;
-        if (dy < 0) a = 4096 - a;
-        // the nearest of its lines
-        let u = A + (((a * ma + b.rot) >> 5) & 127), d = ((far - ((r * OUT[u]) >> 12)) * NR[u]) >> 8, w = u, part = d < 0 ? 0 : -1;
-        if (parts > 1) {
-          const u2 = B + (((a * mb + b.rot * 3) >> 5) & 127), d2 = ((far - ((rb * OUT[u2]) >> 12)) * NR[u2]) >> 8;
-          if (d2 < 0) part = parts > 2 ? 1 : 2;
-          if (iabs(d2) < iabs(d)) d = d2, w = u2;
-        }
-        if (parts > 2) {
-          const u3 = C + (((a * mc + b.rot * 5) >> 5) & 127), d3 = ((far - ((rc * OUT[u3]) >> 12)) * NR[u3]) >> 8;
-          if (d3 < 0) part = 2;
-          if (iabs(d3) < iabs(d)) d = d3, w = u3;
-        }
-        const e = (d * iw) >> 8, n = ENV[Math.min(iabs(e) >> 3, 95)];
-        const tint = part < 0 ? G + y : i * 48 + part * 16 + Math.min((far * ir) >> 16, 15);
-        if (n < 8) { map[row + x] = tint; continue; }
-        const ux = SIN[((a >> 2) + 256) & 1023] >> 6, uy = SIN[(a >> 2) & 1023] >> 6;
-        let fo = ws - ((wc * uy) >> 8), fa = wp - ((wc * ux) >> 8); // the way it seems to go here, out and along
-        if (odd) {
-          const f = fo;
-          fo = (f * co - fa * si) >> 8;
-          fa = (f * si + fa * co) >> 8;
-        }
-        const go = (fo * NR[w] + fa * NT[w]) >> 8, turn = clip((go * 3) >> 1, -256, 256);
-        const ph = (((e * turn) >> 8) * -64) >> 8;
-        map[row + x] = ((i << 25) | ((n >> 3) << 20) | ((ph & 255) << 12) | tint) >>> 0;
+        const dx = (x * 256 + 128 - k.x) >> 4, q = dx * dx + dd * dd - k.rr;
+        if (q < pow[x]) pow[x] = q, who[x] = i;
       }
     }
+    // and how it looks there
+    for (let x = 0; x < W; x++) {
+      if (who[x] === 255) { map[M + x] = bare; continue; }
+      const k = looks[who[x]], dx = x * 256 + 128 - k.x, dy = yy - k.y;
+      // how far from its middle, and round it
+      const ax = iabs(dx), ay = iabs(dy), big = Math.max(ax, ay), e0 = (Math.min(ax, ay) * REC[big >> 4]) >> 12, far = (big * SEC[e0]) >> 14;
+      let a = ax < ay ? 1024 - ATAN[e0] : ATAN[e0];
+      if (dx < 0) a = 2048 - a;
+      if (dy < 0) a = 4096 - a;
+      // the nearest of its lines, of those that can be near
+      let u = k.A, d = -(1 << 20), tint = k.i * 48;
+      if (k.parts === 1 || far > k.inner) {
+        u = k.A + (((a * k.ma + k.ra) >> 5) & 127);
+        d = ((far - ((k.r * OUT[u]) >> 12)) * SQUARE[u]) >> 8;
+        if (d >= 0) tint = bare;
+      }
+      if (k.parts > 1 && far < k.middle) {
+        const v = k.B + (((a * k.mb + k.ra * 3) >> 5) & 127), e = ((far - ((k.rb * OUT[v]) >> 12)) * SQUARE[v]) >> 8;
+        if (e < 0) tint = k.i * 48 + (k.parts > 2 ? 16 : 32);
+        if (iabs(e) < iabs(d)) d = e, u = v;
+      }
+      if (k.parts > 2 && far < k.outer && far < k.middle) {
+        const v = k.C + (((a * k.mc + k.ra * 5) >> 5) & 127), e = ((far - ((k.rc * OUT[v]) >> 12)) * SQUARE[v]) >> 8;
+        if (e < 0) tint = k.i * 48 + 32;
+        if (iabs(e) < iabs(d)) d = e, u = v;
+      }
+      if (tint !== bare) tint += Math.min((far * k.ir) >> 16, 15);
+      const e = (d * k.iw) >> 8, n = ENV[Math.min(iabs(e) >> 3, 95)];
+      if (n) {
+        const face = TURNED[u] - k.odd, go = clip(turned[(face >> 2) & 255] - ((wc * SIN8[((a >> 2) + face) & 1023]) >> 8), -170, 170); // how far it goes the way it faces
+        tint = (tint | (k.i << 25) | (n << 20) | ((e * go * -6) & 0xff000)) >>> 0;
+      }
+      map[M + x] = tint;
+    }
   }
-  s.rows = 0;
+  return most;
+}
+// which film to show, and what of the films there is time to put right
+function develop(s) {
+  for (let i = 0; i < 256; i++) s.turned[i] = (s.ws * SIN8[(i * 4 + 256) & 1023] + s.wp * SIN8[i * 4]) >> 8;
+  s.looks.length = 0;
+  s.B.forEach((b, i) => aspect(s, b, i));
+  const bad = new Int32Array(FILMS), want = (s.pos >> 5) & 7;
+  for (let y = 0; y < H; y++) for (let f = 0; f < FILMS; f++) bad[f] += ((s.good[y] >> f) & 1) ^ 1;
+  let most = 56;
+  if (s.film < 0 || bad[want] <= 88) s.film = want, most = H; // it can be right in one go; or else the last one stays, and is put right as far as there is time
+  most = survey(s, s.film, most);
+  if (s.stirred || most <= 0) return;
+  // there is time for some of another: the one that wants the least, or the next
+  let next = -1;
+  for (let i = 1; i < FILMS; i++) {
+    const f = (want + i) & 7;
+    if (f !== s.film && bad[f] && (next < 0 || bad[f] < bad[next])) next = f;
+  }
+  if (next >= 0) survey(s, next, 20);
 }
 export function setup() {}
 export function update(dt, input, params) {
@@ -342,11 +384,13 @@ export function update(dt, input, params) {
     for (const b of s.B) b.open = 256;
   }
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
+  s.stirred = false;
   while (s.acc >= TICK) {
     s.acc -= TICK;
     tick(s);
   }
-  survey(s);
+  if (s.d1 !== s.k1 || s.d3 !== Math.max(s.k3, 0)) s.d1 = s.k1, s.d3 = Math.max(s.k3, 0), s.good.fill(0);
+  develop(s);
 }
 export function draw(display, params) {
   const s = params.st, { map, tint, B } = s, pass = Math.max(-s.k3, 0), at = new Int32Array(128);
@@ -355,11 +399,14 @@ export function draw(display, params) {
     const b = B[i], own = b.ph >> 8, one = (s.all >> 8) + b.turn;
     at[i] = own + (((((one - own) << 24) >> 24) * pass) >> 8);
   }
-  for (let y = 0, p = 0; y < H; y++)
-    for (let x = 0; x < W; x++, p++) {
+  for (let y = 0; y < H; y++)
+    for (let x = 0, p = s.film * N + ((y - (s.pos >> 8)) & 127) * W; x < W; x++, p++) {
       const q = map[p], n = (q >>> 20) & 31, b = B[q >>> 25];
       let c = tint[q & 4095];
-      if (n) c = mix(c, RIM[b.light * 256 + ((((q >> 12) & 255) + at[q >>> 25]) & 255)], n * 8 + (n >> 2));
+      if (n) {
+        const l = RIM[b.light * 256 + ((((q >> 12) & 255) + at[q >>> 25]) & 255)];
+        c = n < 31 ? mix(c, l, n * 8 + (n >> 2)) : l;
+      }
       display.setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
     }
 }
