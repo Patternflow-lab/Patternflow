@@ -81,7 +81,7 @@ function mix(a, b, k) {
   return ((((a & 0xff00ff) * z + (b & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((a & 0xff00) * z + (b & 0xff00) * k) >>> 8) & 0xff00);
 }
 const luma = (c) => ((c >> 16) * 77 + ((c >> 8) & 255) * 150 + (c & 255) * 29) >> 8;
-const newCoat = () => ({ m: 0, tilt: 0, jit: 0, off: 0, seed: 0, col: 0, ax: 0, dots: 0, co: 0, si: 0, P: 1, rec: 1, shift: 0, fold: 0, kk: 0, ctr: new Int32Array(IDX), hw: new Int32Array(IDX), cs: new Int32Array(IDX) });
+const newCoat = () => ({ m: 0, tilt: 0, jit: 0, off: 0, seed: 0, col: 0, ax: 0, dots: 0, co: 0, si: 0, P: 1, rec: 1, end: 0, shift: 0, fold: 0, kk: 0, ctr: new Int32Array(IDX), hw: new Int32Array(IDX), cs: new Int32Array(IDX) });
 // what the next coat is: its colour, and how its tape will lie
 function mixCoat(s, c) {
   if (s.left-- <= 0) {
@@ -122,10 +122,11 @@ function lay(s, c) {
   c.kk = s.k1 > 0 ? tdiv(s.k1 * 245, (32 * iabs(si) + 64 * iabs(co)) >> 14) : 0;
   const P = (c.P = PITCH[s.k2] * (256 + ((c.fold * 106) >> 8)));
   c.rec = tdiv(67108864, P);
+  c.end = tdiv(220000, P); // rays stop where they would crowd, at a little over three LEDs
   c.shift = IDX / 2 * P + ((c.off * P) >> 8);
   for (let i = 0; i < IDX; i++) {
     const h = Math.imul(c.seed + 1, 40503 + i * 7919) >>> 4;
-    const hw = clip((((P * r) >> 9) * (184 + (((h & 63) * 9) >> 2))) >> 8, 230, (P >> 1) - 220);
+    const hw = clip((((P * r) >> 9) * (184 + (((h & 63) * 9) >> 2))) >> 8, 280, (P >> 1) - 290);
     c.hw[i] = hw;
     c.ctr[i] = (P >> 1) + tdiv(((P >> 1) - hw) * (((h >> 6) & 63) - 32), 60);
     const sl = c.fold || clip(((i * P + c.ctr[i] - c.shift) >> 4) * c.kk >> 12, -8000, 8000); // how far it leans, 256ths
@@ -152,12 +153,14 @@ function under(c, X, Y) {
     }
     u += (q * c.fold) >> 8;
   } else if (c.kk) {
-    w = Math.max(256 + ((t * c.kk) >> 16), 10);
+    w = 256 + ((t * c.kk) >> 16);
+    if (w < c.end) return 0;
     u = (u * RW[w]) >> 8;
   }
   u += c.shift;
   if (u < 0 || u >= IDX * c.P) return 0;
   const i = (u * c.rec) >> 26, d = u - i * c.P - c.ctr[i];
+  if (c.kk && (w * c.cs[i]) >> 8 < c.end) return 0;
   const cov = clip(((((c.hw[i] - iabs(d)) * w) >> 8) * c.cs[i] >> 8) + 128, 0, 256);
   return cov ? cov | half | (i << 10) | ((d < 0) === (c.co + c.si > 0) ? 32768 : 0) : 0;
 }

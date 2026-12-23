@@ -56,7 +56,7 @@ constexpr uint32_t TAPE = 0xf0dca0, CREPE = 0xc8a864, STICKY = 0xfff0cd;
 float fanK = 0.0f, stripsK = 2.0f, keepK = 0.0f, crossK = 0.06f;  // where the Lab opens them
 
 struct Coat {
-  int32_t m, tilt, jit, off, seed, ax, co, si, P, rec, shift, fold, kk;
+  int32_t m, tilt, jit, off, seed, ax, co, si, P, rec, end, shift, fold, kk;
   uint32_t col;
   bool dots;
   int16_t ctr[IDX], hw[IDX], cs[IDX];
@@ -175,10 +175,11 @@ static void lay(Coat& c) {
   c.kk = k1 > 0 ? k1 * 245 / ((32 * iabs(c.si) + 64 * iabs(c.co)) >> 14) : 0;
   const int32_t P = c.P = PITCH[k2] * (256 + ((c.fold * 106) >> 8));
   c.rec = 67108864 / P;
+  c.end = 220000 / P;  // rays stop where they would crowd, at a little over three LEDs
   c.shift = IDX / 2 * P + ((c.off * P) >> 8);
   for (int32_t i = 0; i < IDX; i++) {
     const int32_t h = (int32_t)(((uint32_t)(c.seed + 1) * (uint32_t)(40503 + i * 7919)) >> 4);
-    const int32_t hw = clip((((P * r) >> 9) * (184 + (((h & 63) * 9) >> 2))) >> 8, 230, (P >> 1) - 220);
+    const int32_t hw = clip((((P * r) >> 9) * (184 + (((h & 63) * 9) >> 2))) >> 8, 280, (P >> 1) - 290);
     c.hw[i] = (int16_t)hw;
     c.ctr[i] = (int16_t)((P >> 1) + ((P >> 1) - hw) * (((h >> 6) & 63) - 32) / 60);
     const int32_t sl = c.fold ? c.fold : clip((((i * P + c.ctr[i] - c.shift) >> 4) * c.kk) >> 12, -8000, 8000);  // how far it leans, 256ths
@@ -205,12 +206,14 @@ static inline int32_t under(const Coat& c, int32_t X, int32_t Y) {
     }
     u += (q * c.fold) >> 8;
   } else if (c.kk) {
-    w = imax(256 + ((((Y * c.co - X * c.si) >> 14) * c.kk) >> 16), 10);
+    w = 256 + ((((Y * c.co - X * c.si) >> 14) * c.kk) >> 16);
+    if (w < c.end) return 0;
     u = (u * RW[w]) >> 8;
   }
   u += c.shift;
   if (u < 0 || u >= IDX * c.P) return 0;
   const int32_t i = (u * c.rec) >> 26, d = u - i * c.P - c.ctr[i];
+  if (c.kk && (w * c.cs[i]) >> 8 < c.end) return 0;
   const int32_t cov = imin(((((((c.hw[i] - iabs(d)) * w) >> 8) * c.cs[i]) >> 8) + 128), 256);
   return cov > 0 ? cov | half | (i << 10) | ((d < 0) == (c.co + c.si > 0) ? 32768 : 0) : 0;
 }
