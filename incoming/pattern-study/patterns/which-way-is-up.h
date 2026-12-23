@@ -531,7 +531,7 @@ void draw() {
         at[i].sd += rise[i].sd;
         at[i].k += rise[i].k;
       }
-    // four LEDs at a time: the bare colour first, then the rough of it, then the sun, and only where there is any
+    // four LEDs at a time: the sky or the water first, and over it the sun where there is any
     for (int32_t i = 0; i < W / 4; i++, p += 4) {
       const Air &a = at[i], &b = at[i + 1];
       const int32_t de = b.e - a.e, dk = b.k - a.k, ds = b.sd - a.sd;

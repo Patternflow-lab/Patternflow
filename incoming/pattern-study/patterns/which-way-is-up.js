@@ -467,7 +467,7 @@ export function draw(display, params) {
           lift[q][i] = f1[q][i] - f0[q][i];
         }
     } else for (const q of ["e", "sd", "k"]) for (let i = 0; i < GW; i++) cor[q][i] += lift[q][i];
-    // four LEDs at a time: the sky or the water first, then the sun, and only where there is any
+    // four LEDs at a time: the sky or the water first, and over it the sun where there is any
     for (let i = 0; i < W / 4; i++, p += 4) {
       const e0 = cor.e[i], k0 = cor.k[i], s0 = cor.sd[i], de = cor.e[i + 1] - e0, dk = cor.k[i + 1] - k0, ds = cor.sd[i + 1] - s0;
       for (let q = 0; q < 4; q++) buf[p + q] = sky[(((e0 * 4 + de * q) >> 7) + 128) * 16 + ((k0 * 4 + dk * q + 4096) >> 9)];
