@@ -380,7 +380,10 @@ export function draw(display, params) {
     if (s.ax === 0) v += s.dir * clip(q - y, 0, 256);
     v += s.climb > 0 ? (s.climb * (127 - y)) >> 7 : (-s.climb * y) >> 7;
     v = (v + bx * 256) % (bx * 256);
-    const k = v >> 8, e = EASE[v & 255], u = k * 512 + e;
+    let k = v >> 8, e = v & 255;
+    if (s.climb) { e = clip((e - 64) * 2, 0, 256); if (e === 256) { e = 0; k = k + 1 === bx ? 0 : k + 1; } } // whole pictures for half the way, and the parting between them
+    e = EASE[e];
+    const u = k * 512 + e;
     if (u !== last) {
       last = u;
       const m = e === 0 ? 3 : 7, fx = s.ax === 1 ? ((e + 16) >> 5) * 2 : (e + 8) >> 4, z = k * 32 + (e === 0 ? 31 : fx);

@@ -538,7 +538,16 @@ void draw() {
     if (ax == 0) v += dir * clip(q - y, 0, 256);
     v += climb > 0 ? (climb * (127 - y)) >> 7 : (-climb * y) >> 7;
     v = (v + px * 256) % (px * 256);
-    const int32_t k = v >> 8, e = EASE[v & 255], u = k * 512 + e;
+    int32_t k = v >> 8, e = v & 255;
+    if (climb) {  // whole pictures for half the way, and the parting between them
+      e = clip((e - 64) * 2, 0, 256);
+      if (e == 256) {
+        e = 0;
+        k = k + 1 == px ? 0 : k + 1;
+      }
+    }
+    e = EASE[e];
+    const int32_t u = k * 512 + e;
     const int32_t m = e == 0 ? 3 : 7, fx = dealt ? ((e + 16) >> 5) * 2 : (e + 8) >> 4, z = k * 32 + (e == 0 ? 31 : fx);
     if (u != last) {
       last = u;
