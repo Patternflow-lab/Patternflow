@@ -43,7 +43,7 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W = 64, H = 128;
 constexpr int32_t N = 96;           // particles
 constexpr int32_t X = 32, Y = 64;   // the grid the outline and the thickness are kept on, a cell two LEDs
-constexpr int32_t TICK = 33333;     // microseconds, 30 ticks a second, drawn as a straight line from one to the next
+constexpr int32_t TICK = 45000;     // microseconds, 22 ticks a second, drawn as a straight line from one to the next
 constexpr int32_t NEAR_ = 484;      // squared distances told apart, to 11 LEDs, in quarters of an LED squared
 constexpr int32_t PAIRS = 2600;
 constexpr int32_t LUMPS = 604;
@@ -63,9 +63,9 @@ static int16_t LUMP[LUMPS];  // what a particle adds to the outline, Q10, by the
 static int16_t HALF[48];     // how far to either side it reaches, in 256ths of a cell, by how far above or below, in 32nds
 static int32_t RS[2048];     // one over a root, Q20: 1024 fine steps, then 1024 coarse
 static int16_t UP[1025];     // how far a face turns to the front, Q12, from the square of how far it turns away
-static uint32_t RIM[513];     // the lights, ten bits a channel, by the cosine in 512ths; the other three run from under -1 to over 1
-constexpr int32_t SIDE = 540;
-static uint32_t *ROSE = nullptr, *BLUE = nullptr, *SPOT = nullptr;
+static uint32_t RIM[513];     // the lights, ten bits a channel, by the cosine in 512ths; the other three run from -GLOW to GLOW
+constexpr int32_t GLOW = 700;
+static uint32_t *WARM = nullptr, *COOL = nullptr, *SPOT = nullptr;
 static int32_t x[N], y[N], vx[N], vy[N], rho[N], near_[N];
 static uint8_t who[N];
 static int32_t tx[6], ty[6];
@@ -106,10 +106,11 @@ static int32_t pw(int32_t c, int32_t n) {
 static uint32_t lit(int32_t v, int32_t r, int32_t g, int32_t b) { return (uint32_t)((v * r) >> 16) << 20 | (uint32_t)((v * g) >> 16) << 10 | (uint32_t)((v * b) >> 16); }
 static void paint(int32_t edge) {
   const int32_t g = edge < 0 ? 256 - edge : 256;
-  for (int32_t i = SIDE; i < 2 * SIDE; i++) {
-    const int32_t c = imin(512, i - SIDE);
-    ROSE[i] = lit(pw(c, 2), (240 * g) >> 8, (145 * g) >> 8, (140 * g) >> 8);
-    BLUE[i] = lit(pw(c, 3), (30 * g) >> 8, (120 * g) >> 8, (150 * g) >> 8);
+  for (int32_t c = 0; c < GLOW; c++) {
+    // a near light can pass full strength, so its curve rounds over instead of being cut off flat
+    const int32_t v = pw(c, 3), w = ((v * 256 / (65536 + (v >> 1)) << 8) * g) >> 8;
+    WARM[GLOW + c] = lit(w, 340, 288, 266);
+    COOL[GLOW + c] = lit(w, 132, 126, 252);
   }
 }
 
@@ -154,7 +155,7 @@ static void step() {
   const auto at = [](int32_t k) { return sin16((int32_t)(ph[k] >> 16)); };
   // out when it is over nothing, in when under
   const int32_t pull = at(0) + ((at(1) * 9011) >> 14) + ((at(2) * 5000) >> 14) + 3300 + (k1 < 0 ? k1 * 72 : 0), sway = k2;
-  const int32_t gain = pull > 0 ? (imin(16384, (pull * 23) >> 4) * 2560) >> 14 : (imax(pull, -14000) * 3200) >> 14;
+  const int32_t gain = pull > 0 ? (imin(16384, (pull * 23) >> 4) * 2560) >> 14 : (imax(pull, -9000) * 3200) >> 14;
   // K1 past the middle: each time it is pulled out it is shared into more than two
   const int32_t more = k1 > 24 ? 3 + ((k1 - 25) >> 6) : 0;
   if (!apart) {
@@ -164,7 +165,7 @@ static void step() {
   const int32_t held = apart ? imin(256, apart * 8) : parts ? imin(256, pull >> 4) : 0;
   const int32_t angle = (at(4) * sway * 4) >> 14, waist = k3 * 18 + ((at(6) * 2300) >> 14);  // the place it thins at, in 256ths of an LED up or down the pull
   const int32_t ax = sin16(angle), ay = sin16(angle + 16384);
-  const int32_t cx = 8192 + ((at(3) * sway) >> 15), cy = 16384 + ((at(5) * 1200) >> 14), bend = sway * 3, wave = (int32_t)((ph[2] >> 18) + (ph[3] >> 16));
+  const int32_t cx = 8192 + ((at(3) * sway) >> 15), cy = 16384 + ((at(5) * 1200) >> 14), bend = sway * 2, wave = (int32_t)((ph[2] >> 18) + (ph[3] >> 16));
   int32_t perch[6];
   if (held)
     for (int32_t k = 0; k < parts; k++) perch[k] = tx[k] + ((sin16(wave + k * 17000) * 500) >> 14);
@@ -183,7 +184,7 @@ static void step() {
       fx += ((hx - fx) * held) >> 8, fy += ((hy - fy) * held) >> 8;
     }
     const int32_t ex = rx + cx - 8192, ey = ry + cy - 16384;  // and nothing leaves the panel
-    if (ex > 4096 || ex < -4096) fx += ((ex < 0 ? -4096 : 4096) - ex) >> 1;
+    if (ex > 5632 || ex < -5632) fx += (ex < 0 ? -5632 : 5632) - ex;
     if (ey > 13824 || ey < -13824) fy += (ey < 0 ? -13824 : 13824) - ey;
     vx[i] += fx - ((vx[i] * 457) >> 14), vy[i] += fy - ((vy[i] * 457) >> 14);
     x[i] += vx[i], y[i] += vy[i];
@@ -221,7 +222,7 @@ static void step() {
     }
     rho[i] = r, near_[i] = q;
   }
-  for (int32_t i = 0; i < N; i++) rho[i] = ((rho[i] - 11059) * 576) >> 10, near_[i] = (near_[i] * 688) >> 10;
+  for (int32_t i = 0; i < N; i++) rho[i] = ((rho[i] - 11059) * 704) >> 10, near_[i] = (near_[i] * 840) >> 10;
   // too crowded pushes them apart, too few draws them together, and the near pressure keeps them from closing
   for (const Pair* e = pairs; e < p; e++) {
     const int32_t i = e->i, j = e->j, k = e->k, d = ((rho[i] + rho[j]) * M1[k] + (near_[i] + near_[j]) * M2[k]) >> 6;
@@ -278,7 +279,7 @@ static void fill(int32_t sweeps) {
     }
 }
 
-static bool ready() { return pairs && f && m && g && h && ROSE && BLUE && SPOT; }
+static bool ready() { return pairs && f && m && g && h && WARM && COOL && SPOT; }
 
 void setup() {
   if (!pairs) pairs = (Pair*)PFMem::alloc(PAIRS * sizeof(Pair));
@@ -286,9 +287,9 @@ void setup() {
   if (!m) m = (int16_t*)PFMem::alloc(X * Y * sizeof(int16_t));
   if (!g) g = (int32_t*)PFMem::alloc(X * Y * sizeof(int32_t));
   if (!h) h = (int32_t*)PFMem::alloc(X * Y * sizeof(int32_t));
-  if (!ROSE) ROSE = (uint32_t*)PFMem::alloc(2 * SIDE * sizeof(uint32_t));
-  if (!BLUE) BLUE = (uint32_t*)PFMem::alloc(2 * SIDE * sizeof(uint32_t));
-  if (!SPOT) SPOT = (uint32_t*)PFMem::alloc(2 * SIDE * sizeof(uint32_t));
+  if (!WARM) WARM = (uint32_t*)PFMem::alloc(2 * GLOW * sizeof(uint32_t));
+  if (!COOL) COOL = (uint32_t*)PFMem::alloc(2 * GLOW * sizeof(uint32_t));
+  if (!SPOT) SPOT = (uint32_t*)PFMem::alloc(2 * GLOW * sizeof(uint32_t));
   if (!ready()) return;
   memset(g, 0, X * Y * sizeof(int32_t));
   memset(h, 0, X * Y * sizeof(int32_t));
@@ -314,10 +315,10 @@ void setup() {
     RS[i + 1024] = 2097152 / root(i * 16384 + 8192);
   }
   for (int32_t i = 0; i <= 1024; i++) UP[i] = root((1024 - i) * 16384);
-  for (int32_t c = 0; c <= 512; c++) RIM[c] = lit(pw(512 - c, 2), 100, 75, 110);
-  for (int32_t i = 0; i < 2 * SIDE; i++) {
-    ROSE[i] = BLUE[i] = 0;
-    SPOT[i] = lit(pw(clip(i - SIDE, 0, 512), 48), 150, 150, 140);
+  for (int32_t c = 0; c <= 512; c++) RIM[c] = lit(pw(512 - c, 2), 96, 60, 98) + lit(pw(c, 2), 54, 18, 38);
+  for (int32_t i = 0; i < 2 * GLOW; i++) {
+    WARM[i] = COOL[i] = 0;
+    SPOT[i] = lit(pw(clip(i - GLOW, 0, 512), 16), 84, 74, 64);
   }
   rs = esp_random();
   if (!rs) rs = 1;
@@ -371,12 +372,12 @@ void draw() {
     for (int32_t u = from; u <= to; u++) a[u] = ((p[u - 1] - p[u + 1]) >> 5) * 65536 + ((p[u - X] - p[u + X]) >> 5);
   }
   if (k4 != lit_) paint(lit_ = k4);
-  // the two lights, as directions in Q12
+  // the two lights, as directions in Q12 from the middle of the panel. They stand near, so each drop is lit from its own side
   const int32_t roll = 8192 + ((sin16((int32_t)(ph[7] >> 16)) * 9000) >> 14), up = k4 < 0 ? k4 * 34 : k4 * 18;
   const Aim L = aim(roll + 32768, 5200 + up), M = aim(roll + 1400, 4000 + up), S = aim(roll + 31600, 9600);
-  const uint32_t *rose = ROSE + SIDE, *blue = BLUE + SIDE, *spot = SPOT + SIDE;
+  const uint32_t *warm = WARM + GLOW, *cool = COOL + GLOW, *spot = SPOT + GLOW;
   for (int32_t j = 1; j < H - 1; j++) {
-    const int32_t v = (j - 1) >> 1, q0 = j & 1 ? 3 : 1, q1 = 4 - q0, b = v * X;
+    const int32_t v = (j - 1) >> 1, q0 = j & 1 ? 3 : 1, q1 = 4 - q0, b = v * X, over = (j - 64) * 12;
     const int32_t from = imax(0, imin(lo_[v], lo_[v + 1]) - 1), to = imin(X - 2, imax(hi_[v], hi_[v + 1]));
     const int16_t *fa = f + b, *fb = fa + X;
     const int32_t *ha = h + b, *hb = ha + X, *ga = g + b, *gb = ga + X;
@@ -387,12 +388,13 @@ void draw() {
       f1 = fa[a + 1] * q0 + fb[a + 1] * q1, g1 = ga[a + 1] * q0 + gb[a + 1] * q1, h1 = ha[a + 1] * q0 + hb[a + 1] * q1;
       // two LEDs lie between two cells, a quarter of the way in from either
       const auto led = [&](int32_t i, int32_t fv, int32_t both, int32_t hv) {
-        const int32_t e = ((fv >> 4) - 973) * 3 >> 2;
+        const int32_t e = ((fv >> 4) - 900) >> 1;
         if (e <= 0) return;
         const int32_t down = (int16_t)both, gu = (both - down) >> 20, gv = down >> 4;
         const int32_t l = imax(2048, gu * gu + gv * gv + (hv >> 6) * 16), r = l < 131072 ? RS[l >> 7] : RS[1024 + imin(1023, l >> 12)];
         const int32_t nx = (gu * r) >> 8, ny = (gv * r) >> 8, nz = UP[imin(1024, (nx * nx + ny * ny) >> 14)];
-        const uint32_t c = rose[(nx * L.x + ny * L.y + nz * L.z) >> 15] + blue[(nx * M.x + ny * M.y + nz * M.z) >> 15] + spot[(nx * S.x + ny * S.y + nz * S.z) >> 15] + RIM[nz >> 3];
+        const int32_t o = nx * (i - 32) * 22 + ny * over;  // how far this LED is from the middle, the same for every light
+        const uint32_t c = warm[(nx * L.x + ny * L.y + nz * L.z - o) >> 15] + cool[(nx * M.x + ny * M.y + nz * M.z - o) >> 15] + spot[(nx * S.x + ny * S.y + nz * S.z - o) >> 15] + RIM[nz >> 3];
         int32_t cr = imin(255, c >> 20), cg = imin(255, (c >> 10) & 1023), cb = imin(255, c & 1023);
         if (e < 256) cr = (cr * e) >> 8, cg = (cg * e) >> 8, cb = (cb * e) >> 8;
         PFCanvas::setPixel(i, j, cr, cg, cb);

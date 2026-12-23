@@ -20,7 +20,7 @@
 const W = 64, H = 128;
 const N = 96; // particles
 const X = 32, Y = 64; // the grid the outline and the thickness are kept on, a cell two LEDs
-const TICK = 33333; // microseconds, 30 ticks a second, drawn as a straight line from one to the next
+const TICK = 45000; // microseconds, 22 ticks a second, drawn as a straight line from one to the next
 const NEAR = 484; // squared distances told apart, to 11 LEDs, in quarters of an LED squared
 const PAIRS = 2600;
 
@@ -66,7 +66,7 @@ const UP = new Int32Array(1025); // how far a face turns to the front, Q12, from
 for (let i = 0; i <= 1024; i++) UP[i] = root((1024 - i) * 16384);
 // The lights, ten bits a channel so that four add without a carry, by the cosine in 512ths.
 const pack = (r, g, b) => r * 1048576 + g * 1024 + b;
-const ROSE = new Int32Array(513), BLUE = new Int32Array(513), RIM = new Int32Array(513), SPOT = new Int32Array(513);
+const GLOW = 700, WARM = new Int32Array(GLOW), COOL = new Int32Array(GLOW), SPOT = new Int32Array(GLOW), RIM = new Int32Array(513);
 const paint = (edge) => {
   const pw = (c, n) => {
     let v = 65536;
@@ -74,12 +74,13 @@ const paint = (edge) => {
     return v;
   };
   const lit = (v, r, g, b) => pack((v * r) >> 16, (v * g) >> 16, (v * b) >> 16);
-  for (let c = 0; c <= 512; c++) {
-    const g = edge < 0 ? 256 - edge : 256;
-    ROSE[c] = lit(pw(c, 2), (240 * g) >> 8, (145 * g) >> 8, (140 * g) >> 8);
-    BLUE[c] = lit(pw(c, 3), (30 * g) >> 8, (120 * g) >> 8, (150 * g) >> 8);
-    RIM[c] = lit(pw(512 - c, 2), 100, 75, 110);
-    SPOT[c] = lit(pw(c, 48), 150, 150, 140);
+  for (let c = 0; c < GLOW; c++) {
+    // a near light can pass full strength, so its curve rounds over instead of being cut off flat
+    const v = pw(c, 3), k = Math.floor((v * 256) / (65536 + (v >> 1))) << 8, g = edge < 0 ? 256 - edge : 256, w = (k * g) >> 8;
+    WARM[c] = lit(w, 340, 288, 266);
+    COOL[c] = lit(w, 132, 126, 252);
+    SPOT[c] = lit(pw(Math.min(c, 512), 16), 84, 74, 64);
+    if (c <= 512) RIM[c] = lit(pw(512 - c, 2), 96, 60, 98) + lit(pw(c, 2), 54, 18, 38);
   }
 };
 
@@ -139,7 +140,7 @@ function step(s) {
   const at = (k) => sin(ph[k] >>> 16);
   // out when it is over nothing, in when under
   const pull = at(0) + ((at(1) * 9011) >> 14) + ((at(2) * 5000) >> 14) + 3300 + (s.k1 < 0 ? s.k1 * 72 : 0), sway = s.k2;
-  const gain = pull > 0 ? (Math.min(16384, (pull * 23) >> 4) * 2560) >> 14 : (Math.max(pull, -14000) * 3200) >> 14;
+  const gain = pull > 0 ? (Math.min(16384, (pull * 23) >> 4) * 2560) >> 14 : (Math.max(pull, -9000) * 3200) >> 14;
   // K1 past the middle: each time it is pulled out it is shared into more than two
   const more = s.k1 > 24 ? 3 + ((s.k1 - 25) >> 6) : 0;
   if (!s.apart) {
@@ -149,7 +150,7 @@ function step(s) {
   const held = s.apart ? Math.min(256, s.apart * 8) : s.n ? Math.min(256, pull >> 4) : 0;
   const angle = (at(4) * sway * 4) >> 14, waist = s.k3 * 18 + ((at(6) * 2300) >> 14); // the place it thins at, in 256ths of an LED up or down the pull
   const ax = sin(angle), ay = sin(angle + 16384);
-  const cx = 8192 + ((at(3) * sway) >> 15), cy = 16384 + ((at(5) * 1200) >> 14), bend = sway * 3, wave = (ph[2] >>> 18) + (ph[3] >>> 16);
+  const cx = 8192 + ((at(3) * sway) >> 15), cy = 16384 + ((at(5) * 1200) >> 14), bend = sway * 2, wave = (ph[2] >>> 18) + (ph[3] >>> 16);
   let far = 0, thin = 0;
   for (let i = 0; i < N; i++) {
     const rx = (x[i] >> 8) - cx, ry = (y[i] >> 8) - cy;
@@ -167,7 +168,7 @@ function step(s) {
       fx += ((hx - fx) * held) >> 8, fy += ((hy - fy) * held) >> 8;
     }
     const ex = rx + cx - 8192, ey = ry + cy - 16384; // and nothing leaves the panel
-    if (ex > 4096 || ex < -4096) fx += ((ex < 0 ? -4096 : 4096) - ex) >> 1;
+    if (ex > 5632 || ex < -5632) fx += (ex < 0 ? -5632 : 5632) - ex;
     if (ey > 13824 || ey < -13824) fy += (ey < 0 ? -13824 : 13824) - ey;
     vx[i] += fx - ((vx[i] * 457) >> 14), vy[i] += fy - ((vy[i] * 457) >> 14);
     x[i] += vx[i], y[i] += vy[i];
@@ -197,7 +198,7 @@ function step(s) {
       pi[n] = i, pj[n] = j, pk[n] = k, pdx[n] = dx, pdy[n++] = dy;
     }
   }
-  for (let i = 0; i < N; i++) rho[i] = ((rho[i] - 11059) * 576) >> 10, near[i] = (near[i] * 688) >> 10;
+  for (let i = 0; i < N; i++) rho[i] = ((rho[i] - 11059) * 704) >> 10, near[i] = (near[i] * 840) >> 10;
   // too crowded pushes them apart, too few draws them together, and the near pressure keeps them from closing
   for (let p = 0; p < n; p++) {
     const i = pi[p], j = pj[p], k = pk[p], d = (rho[i] + rho[j]) * M1[k] + (near[i] + near[j]) * M2[k];
@@ -264,7 +265,7 @@ export function draw(display, params) {
   const s = params.st, { f, h, gx, gy } = s;
   for (let v = 1; v < Y - 1; v++) for (let u = 1, c = v * X + 1; u < X - 1; u++, c++) gx[c] = (h[c - 1] - h[c + 1]) >> 5, gy[c] = (h[c - X] - h[c + X]) >> 5;
   if (s.k4 !== s.lit) paint(s.lit = s.k4);
-  // the two lights, as directions in Q12
+  // the two lights, as directions in Q12 from the middle of the panel. They stand near, so each drop is lit from its own side
   const roll = 8192 + ((sin(s.ph[7] >>> 16) * 9000) >> 14), up = s.k4 < 0 ? s.k4 * 34 : s.k4 * 18;
   const aim = (a, e) => [(sin(a) * sin(e + 16384)) >> 16, (sin(a + 16384) * sin(e + 16384)) >> 16, sin(e) >> 2];
   const L = aim(roll + 32768, 5200 + up), M = aim(roll + 1400, 4000 + up), S = aim(roll + 31600, 9600);
@@ -273,13 +274,13 @@ export function draw(display, params) {
     const v = (j - 1) >> 1, q = j & 1 ? 3 : 1, b = v * X;
     for (let i = 1; i < W - 1; i++) {
       const a = (i - 1) >> 1, p = i & 1 ? 3 : 1;
-      const e = Math.min(256, ((mid(f, a, b, p, q) - 973) * 3) >> 2);
+      const e = Math.min(256, (mid(f, a, b, p, q) - 900) >> 1);
       if (e <= 0) continue;
       const x = mid(gx, a, b, p, q), y = mid(gy, a, b, p, q), z = mid(h, a, b, p, q) >> 2;
       const l = Math.max(2048, x * x + y * y + z * 16), r = l < 131072 ? RS[l >> 7] : RS[1024 + Math.min(1023, l >> 12)];
       const nx = (x * r) >> 8, ny = (y * r) >> 8, nz = UP[Math.min(1024, (nx * nx + ny * ny) >> 14)];
-      const dot = (V) => clip((nx * V[0] + ny * V[1] + nz * V[2]) >> 15, 0, 512);
-      const c = ROSE[dot(L)] + BLUE[dot(M)] + SPOT[dot(S)] + RIM[nz >> 3];
+      const dot = (V) => clip((nx * (V[0] - (i - 32) * 22) + ny * (V[1] - (j - 64) * 12) + nz * V[2]) >> 15, 0, GLOW - 1);
+      const c = WARM[dot(L)] + COOL[dot(M)] + SPOT[dot(S)] + RIM[nz >> 3];
       display.setPixel(i, j, (Math.min(255, c >> 20) * e) >> 8, (Math.min(255, (c >> 10) & 1023) * e) >> 8, (Math.min(255, c & 1023) * e) >> 8);
     }
   }
