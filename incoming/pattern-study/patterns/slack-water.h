@@ -9,14 +9,14 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integers. A tick, ten a second, moves 48 x 84 cells of
+// Cost. Everything is integers. A tick, five or six a second, moves 48 x 84 cells of
 // water, five reads and three multiplies a cell, and ten breaths of air push
 // some 300 cells each. A frame reads the water for every second row of LEDs:
 // six rows of cells at two ticks, twelve multiplies for each of the 20 to 40
 // cells the row crosses, then four weights and four multiplies for each of the
 // 35 points along it. The 8192 LEDs take theirs half way between two points,
 // and a multiply and a table for each light. setup() builds the tables and runs
-// the first 40 seconds of the water. The statics hold the water, 16 KB, so that
+// the first 72 seconds of the water. The statics hold the water, 16 KB, so that
 // it stays in fast memory; PFMem gives 16 KB for the two lights. No libm, and
 // nothing allocated after setup().
 
@@ -39,7 +39,7 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W = 64, H = 128;
 constexpr int32_t X = 48, Y = 84;          // the water, in cells
-constexpr int32_t TICK = 100000;           // microseconds, ten ticks a second, drawn as a straight line from one to the next
+constexpr int32_t TICK = 180000;           // microseconds, five or six ticks a second, drawn as a straight line from one to the next
 constexpr int32_t FULL = 30000;            // as high as the water goes, 4096 to a cell
 constexpr int32_t NG = 10;                 // breaths of air at once
 constexpr int32_t SPAN = 128, HEAT = 16;   // each light, in quarters of an LED across, at so many heats
@@ -68,7 +68,7 @@ static int32_t D[X], L[X], FX[X];
 static int32_t V[4][35], Q[2][35];
 static Breath G[NG];
 static uint32_t rs, ph[2];
-static int32_t acc, eye, lamps, cross_, k1, k2, k3, k4, wind, drop, dropX, dropY, dip;
+static int32_t acc, eye, lamps, cross_, k1, k2, k3, k4, wind, drop, dropX, dropY, dip, quick;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
 static inline int32_t imin(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -226,7 +226,7 @@ void setup() {
   memset(water, 0, sizeof(water));
   h = water[0];
   o = water[1];
-  acc = drop = 0;
+  acc = drop = quick = 0;
   eye = lamps = cross_ = 999;
   turned();
   rs = esp_random();
@@ -249,13 +249,15 @@ void update(float dt, const InputFrame& input) {
   turned();
   if (input.btnPressed[0]) {
     drop = 6;
+    quick = 512;  // it wakes the water, which runs three times as fast for it and slows down again as the ring goes out
     dropX = X * 128 - 768 + rnd(1536);
     dropY = Y * 100 + rnd(Y * 40);
     dip = -imin(5000, 1800000 / wind);  // as deep into calm water as into rough, as far as the water can hold it
   }
-  acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
+  acc += (clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000) * (256 + quick)) >> 8;
   while (acc >= TICK) {
     acc -= TICK;
+    if (quick > 0) quick -= (quick >> 5) + 1;
     if (drop > 0) {
       drop--;
       push(h, dropX, dropY, 760, 560, dip);

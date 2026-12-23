@@ -20,7 +20,7 @@
 const W = 64, H = 128;
 const X = 48, Y = 84; // the water, in cells
 const N = X * Y;
-const TICK = 100000; // microseconds, ten ticks a second, drawn as a straight line from one to the next
+const TICK = 180000; // microseconds, five or six ticks a second, drawn as a straight line from one to the next
 const FULL = 30000; // as high as the water goes, 4096 to a cell
 const NG = 10; // breaths of air at once
 const SPAN = 128, HEAT = 16; // each light, in quarters of an LED across, at so many heats
@@ -84,7 +84,7 @@ function rnd(s, n) {
   return (r >>> 8) % n;
 }
 function newState() {
-  const s = { rs: 1, acc: 0, h: new Int16Array(N), o: new Int16Array(N), G: [], ph: [0, 0, 0], eye: 999, lamps: 999, WARM: new Uint32Array(SPAN * HEAT), COLD: new Uint32Array(SPAN * HEAT), APART: new Int32Array(H), cross: 999, AT: new Int32Array(H), PER: new Int32Array(H), CAST: new Int32Array(H), D: new Int32Array(X), L: new Int32Array(X), V: [0, 0, 0, 0].map(() => new Int32Array(35)), Q: [0, 0].map(() => new Int32Array(35)), k1: 0, k2: 0, k3: 0, k4: 0, drop: 0, dx: 0, dy: 0, dip: 0, wind: 0 };
+  const s = { rs: 1, acc: 0, h: new Int16Array(N), o: new Int16Array(N), G: [], ph: [0, 0, 0], eye: 999, lamps: 999, WARM: new Uint32Array(SPAN * HEAT), COLD: new Uint32Array(SPAN * HEAT), APART: new Int32Array(H), cross: 999, AT: new Int32Array(H), PER: new Int32Array(H), CAST: new Int32Array(H), D: new Int32Array(X), L: new Int32Array(X), V: [0, 0, 0, 0].map(() => new Int32Array(35)), Q: [0, 0].map(() => new Int32Array(35)), k1: 0, k2: 0, k3: 0, k4: 0, drop: 0, dx: 0, dy: 0, dip: 0, quick: 0, wind: 0 };
   for (let g = 0; g < NG; g++) s.G.push({ n: 0, d: 0, x: 0, y: 0, rx: 0, ry: 0, a: 0 });
   return s;
 }
@@ -178,11 +178,13 @@ export function update(dt, input, params) {
     for (const g of s.G) breath(s, g), (g.n = rnd(s, g.d));
     for (let i = 0; i < 400; i++) step(s);
   }
-  // a drop falls as deep into calm water as into rough, as far as the water can hold it
-  if (input && input.btnPressed && input.btnPressed[0]) s.drop = 6, s.dx = X * 128 - 768 + rnd(s, 1536), s.dy = Y * 100 + rnd(s, Y * 40), s.dip = -Math.min(5000, Math.floor(1800000 / s.wind));
-  s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
+  // A drop falls as deep into calm water as into rough, as far as the water can hold it. It wakes the water, which runs three times
+  // as fast for it and slows down again as the ring goes out.
+  if (input && input.btnPressed && input.btnPressed[0]) s.drop = 6, s.quick = 512, s.dx = X * 128 - 768 + rnd(s, 1536), s.dy = Y * 100 + rnd(s, Y * 40), s.dip = -Math.min(5000, Math.floor(1800000 / s.wind));
+  s.acc += (clip(Math.floor(dt * 1000000 + 0.5), 0, 100000) * (256 + s.quick)) >> 8;
   while (s.acc >= TICK) {
     s.acc -= TICK;
+    if (s.quick > 0) s.quick -= (s.quick >> 5) + 1;
     if (s.drop > 0) s.drop--, push(s.h, s.dx, s.dy, 760, 560, s.dip), push(s.o, s.dx, s.dy, 760, 560, s.dip);
     step(s);
   }
