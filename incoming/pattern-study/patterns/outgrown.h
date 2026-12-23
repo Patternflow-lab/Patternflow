@@ -549,7 +549,7 @@ static void outside(const Shell& c, const Shell* n, int32_t h, int32_t sg, int32
     lips = hot;
   }
   const int32_t kr = ROWS * 65536 / (c.h + 520), young = c.a < ONE ? (heat * 7) >> 3 : 0;
-  const uint32_t dim = mix(c.dim, HOT, (uint32_t)young);  // one just born glows, all of it, and cools to its paint as it grows
+  const uint32_t dim = mix(c.dim, HOT, (uint32_t)young);  // one just born glows all over and cools to its paint as it grows
   const int32_t most = imax(imax((int32_t)(dim >> 16), (int32_t)((dim >> 8) & 255u)), (int32_t)(dim & 255u));  // and what it leaves for the gloss
   Coat o = {c.tile, c.lut, dim, (uint32_t)(255 - most), c.n, (c.ph + sg * (c.rho >> 1)) * c.n + (sg < 0 ? 49152 : 16384), (((c.w * c.tip) >> 8) * kr) >> 8, 0, 0};
   const int32_t last = n ? imin(c.k1, row(n->rho + n->reach)) : c.k1;

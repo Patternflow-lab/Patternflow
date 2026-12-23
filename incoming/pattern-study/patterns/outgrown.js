@@ -141,7 +141,7 @@ const stripes = (px, po) => { // from pole to pole
   lay(1, 82 - px);
   lay(2, 24 - po);
 };
-// the broad band either side of the middle, eight of them, and past it the narrow one with the cap, five in three colours
+// eight broad bands for either side of the middle. The narrow one past it has the cap on it: five, in three colours
 const BROAD = new Uint8Array(8 * CUT * COLS), CAPS = new Uint8Array(15 * (ROWS - CUT) * COLS);
 for (let r = 0; r < ROWS; r++)
   for (let x = 0; x < COLS; x++) {
@@ -384,7 +384,7 @@ function hole(m, h) { // m is the next one in, on this side
 function outside(buf, c, n, h, sg, heat) {
   const b = h * H + 64, kr = tdiv(ROWS * 65536, c.h + 520), tw = (((c.w * c.tip) >> 8) * kr) >> 8, kp = tdiv(128 * 65536, c.h), rn = n ? n.rho : 40000;
   const ph = (c.ph + sg * (c.rho >> 1)) * c.n + (sg < 0 ? 49152 : 16384);
-  // one just born glows, all of it, and cools to its paint as it grows
+  // one just born glows all over and cools to its paint as it grows
   const young = c.a < ONE ? (heat * 7) >> 3 : 0, dim = mix(c.dim, HOT, young), white = 255 - Math.max(dim >> 16, (dim >> 8) & 255, dim & 255); // what is left for the gloss
   const { tile, lut } = c, lip = c.edge, deep = lip + 384;
   for (let t = 0; t < 24; t++) HOTLIP[t] = mix(c.lip[t], 0xffffff, (heat * (44 - t)) >> 6);
