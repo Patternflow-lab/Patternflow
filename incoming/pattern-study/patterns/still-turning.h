@@ -11,7 +11,7 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer, nothing is taken from the heap and no frame is kept. The physics is 128 angles and 128
-// speeds, one pass over them 60 times a second. A frame is drawn a row at a time into two lines of 64 sums: 192 points
+// speeds, one pass over them 60 times a second. A frame is drawn a row at a time into two lines of 64 sums: 160 points
 // of the sheet are turned by the row's one angle, six multiplies each, and each point's light is split between the two
 // LEDs it falls between. So the work is the same whatever the sheet does, and the bright folds cost nothing: they are
 // where the points land close together. No libm call runs after setup().
@@ -36,7 +36,7 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W = 64, H = 128;
 constexpr uint32_t TICK = 16667;     // 60 ticks a second
-constexpr int32_t NS = 192;          // samples across the sheet
+constexpr int32_t NS = 160;          // samples across the sheet
 constexpr int32_t TURN = 1 << 26;    // one turn of a row
 constexpr int32_t LEVELS = 512, KICKS = 4, PAIRN = 6;
 // two colours at a time, the side near you and the side away: where the sheet is thin, where it is seen through itself, where it folds
@@ -55,7 +55,7 @@ static int16_t SINE[1025], ENV[257], WRING[257], TONE[LEVELS];
 static uint32_t NEARC[LEVELS], FARC[LEVELS];  // the two sides' colours by how much sheet lies over an LED, packed in tens
 static int32_t TH[H], OM[H], SET[H];          // each row's angle, its speed, and where it would like to stand from the next
 static int32_t X0[NS], Z0[NS], X1[NS], Z1[NS], WT[NS], PX[NS];
-static uint32_t PP[NS];
+static uint32_t PP[NS], SIDE[128];
 static int32_t KW[KICKS], KN[KICKS], KS[KICKS];
 static int32_t k1 = 0, k2 = 0, k3 = 0, k4 = 0, windS = 0, rollS = 0, filmS = 0, looseS = 0, waitT = 0;
 static int32_t from = 0, to = 0, fade = 256, shown = -1;
@@ -147,19 +147,19 @@ static void tick() {
   if (fade < 256 && (t & 1)) fade++;
 }
 
-// one end of the sheet's cross-section, seen along its axis
-static void section(int32_t* X, int32_t* Z, int32_t end) {
+// one end of the sheet's cross-section, seen along its axis; returns how far it reaches
+static int32_t section(int32_t* X, int32_t* Z, int32_t end) {
   const int32_t roll = rollS >> 8;  // Q8 of 0..4
   const int32_t w = 256 + ((slow(end ? 1301000u : 1789000u, end * 21000) * 90) >> 14);
-  const int32_t base = roll < 512 ? 110 + ((roll * 460) >> 9) : 570 + (((roll - 512) * 1350) >> 9);  // 1024 to the turn
+  const int32_t base = roll < 512 ? 110 + ((roll * 460) >> 9) : 570 + (((roll - 512) * 980) >> 9);  // 1024 to the turn
   const int32_t arc = ((base * w) >> 8) * 64, half = arc >> 1, cap = half < 16384 ? sinA(half) : 16384;
-  const int32_t gain = 16384 * 4096 / cap, inn = clip((arc - 36000) >> 6, 0, 700);  // the inner edge comes in as the roll closes
+  const int32_t gain = 16384 * 4096 / cap, inn = clip((arc - 36000) >> 5, 0, 1100);  // the inner edge comes in as the roll closes
   const int32_t q1 = turnAt(1025000u) + end * 9000, q2 = turnAt(3532000u) + end * 22000;
   int32_t mx = 0, mz = 0;
   for (int32_t i = 0; i < NS; i++) {
     const int32_t u = i * 2 - (NS - 1), a = half * u / (NS - 1);
     int32_t r = 1024 - ((inn * (u + NS)) >> 9);
-    r += (sinA((u * 80 + q1) & 65535) * 260 + sinA((u * 245 + q2) & 65535) * 110) >> 14;
+    r += (sinA((u * 96 + q1) & 65535) * 260 + sinA((u * 294 + q2) & 65535) * 110) >> 14;
     const int32_t g = (r * gain) >> 10;
     X[i] = (sinA(a & 65535) * g) >> 14;
     Z[i] = (cosA(a & 65535) * g) >> 14;
@@ -168,10 +168,14 @@ static void section(int32_t* X, int32_t* Z, int32_t end) {
   }
   mx /= NS;
   mz /= NS;
+  int32_t far = 0;
   for (int32_t i = 0; i < NS; i++) {
     X[i] -= mx;
     Z[i] -= mz;
+    const int32_t d = X[i] * X[i] + Z[i] * Z[i];
+    if (d > far) far = d;
   }
+  return isqrt((uint32_t)far) + 1;
 }
 
 void setup() {
@@ -188,6 +192,10 @@ void setup() {
   for (int32_t i = 0, e = 65536; i < LEVELS; i++) {  // how full an LED is by how much sheet lies over it
     TONE[i] = (int16_t)(256 - (e >> 8));
     e -= e / 74;
+  }
+  for (int32_t i = 0; i < 128; i++) {  // how a point's light is shared by its depth: the side near you in the top half, the side away in the bottom one
+    const int32_t d = clip((i - 32) * 4, 0, 256), n = (d * d * (768 - 2 * d)) >> 18;
+    SIDE[i] = ((uint32_t)n << 16) | (uint32_t)(64 - n);
   }
   ready = true;
 }
@@ -230,11 +238,11 @@ void update(float dt, const InputFrame& input) {
 }
 
 // setFrame() has cleared the panel, so an LED with no sheet over it is left alone
-static inline void row(int32_t y, const uint32_t* L) {
+static inline void row(int32_t y, const uint32_t* L, uint32_t lit) {
   for (int32_t x = 0; x < W; x++) {
     const uint32_t v = L[x];
     if (!v) continue;
-    const uint32_t a = ((v >> 16) * 5) >> 8, b = ((v & 65535) * 5) >> 8, c = NEARC[a > 511 ? 511 : a] + FARC[b > 511 ? 511 : b], r = c >> 20, g = (c >> 10) & 1023, u = c & 1023;
+    const uint32_t a = ((v >> 16) * lit) >> 13, b = ((v & 65535) * lit) >> 13, c = NEARC[a > 511 ? 511 : a] + FARC[b > 511 ? 511 : b], r = c >> 20, g = (c >> 10) & 1023, u = c & 1023;
     PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(u > 255 ? 255 : u));
   }
 }
@@ -255,8 +263,7 @@ void draw() {
       FARC[i] = shade(c[3], c[4], c[5], TONE[i]);
     }
   }
-  section(X0, Z0, 0);
-  section(X1, Z1, 1);
+  const int32_t e0 = section(X0, Z0, 0), e1 = section(X1, Z1, 1);
   for (int32_t i = 0; i < NS; i++) {
     X1[i] -= X0[i];
     Z1[i] -= Z0[i];
@@ -264,9 +271,9 @@ void draw() {
   // light along the width: a film and threads in it, and the two edges fade out
   const int32_t film = filmS >> 8, k = film < 0 ? ((film + 256) * 150) >> 8 : 150 + ((film * 362) >> 8);  // 0..512
   for (int32_t i = 0; i < NS; i++) {
-    const int32_t m = (i + 4) % 12, d = iabs(m * 2 - 11), th1 = d < 2 ? 256 : d < 4 ? 150 : d < 6 ? 30 : 0;  // twelve samples to a thread
-    const int32_t e = i < NS - 1 - i ? i : NS - 1 - i, edge = e < 12 ? e * 20 + 20 : 256;
-    WT[i] = (((104 * (512 - k) + ((th1 * 5) >> 1) * k) >> 9) * edge) >> 8;
+    const int32_t m = i % 10, d = iabs(m * 2 - 9), th1 = d < 2 ? 256 : d < 4 ? 120 : 0;  // ten samples to a thread
+    const int32_t e = i < NS - 1 - i ? i : NS - 1 - i, edge = e < 10 ? e * 24 + 24 : 256;
+    WT[i] = (((125 * (512 - k) + ((th1 * 5) >> 1) * k) >> 9) * edge) >> 11;
   }
   const int32_t len = 14600 + ((slow(1590000u, 5000) * 900) >> 14), cy = 16384 + ((slow(1021000u, 40000) * 900) >> 14), perLen = 16777216 / len;
   const int32_t w1 = turnAt(1490000u), w2 = turnAt(2017000u), w3 = turnAt(1193000u), w4 = turnAt(811000u);
@@ -280,35 +287,35 @@ void draw() {
       const int32_t tw = iabs(TH[y < H - 1 ? y + 1 : y] - TH[y - 1]) >> 16, keep = WRING[tw > 256 ? 256 : tw];
       R = 5000 + ((sinA((y * 300 + w1) & 65535) * 1000 + sinA((y * 560 - w2) & 65535) * 560) >> 14);
       R = (((R * keep) >> 8) * ENV[v]) >> 8;
-      last = 40 + R * 216 / 6200;
+      last = 50 + R * 270 / 6200;
+    }
+    int32_t reach = ((e0 + (((e1 - e0) * y) >> 7)) * R) >> 12;
+    if (reach > 7800) {
+      R = R * 7800 / reach;
+      reach = 7808;
     }
     if (!(was | last)) continue;
-    const int32_t cx = 8192 - 128 + ((sinA((y * 210 + w3) & 65535) * 1500 + sinA((y * 430 - w4) & 65535) * 800) >> 14);
-    const int32_t a = (TH[y] >> 10) & 65535, co = cosA(a), si = sinA(a), cR = (co * R) >> 14, sR = (si * R) >> 14, c8 = co >> 6, s8 = si >> 6, lit = last;
+    // the body sways, by less where it is wide, so it never meets the panel's two sides
+    const int32_t sway = (sinA((y * 210 + w3) & 65535) * 2100 + sinA((y * 430 - w4) & 65535) * 1100) >> 14, cx = 8064 + ((sway * (7900 - reach)) >> 12);
+    const int32_t a = (TH[y] >> 10) & 65535, co = cosA(a), si = sinA(a), cR = (co * R) >> 14, sR = (si * R) >> 14, c8 = co >> 6, s8 = si >> 6;
     uint32_t A[W + 1], B[W + 1];
     for (int32_t x = 0; x <= W; x++) A[x] = B[x] = 0;
     for (int32_t i = 0; i < NS; i++) {
       const int32_t X = X0[i] + ((X1[i] * y) >> 7), Z = Z0[i] + ((Z1[i] * y) >> 7), x1 = cx + ((X * cR + Z * sR) >> 12);
-      const uint32_t n = (uint32_t)clip((((Z * c8 - X * s8) >> 12) + 256) >> 3, 0, 64);
-      const uint32_t p1 = (((uint32_t)(WT[i] * lit) >> 10) * (64 + n * 65535) >> 6) & 0xff00ffu;  // the side near you in the top half, the side away in the bottom one
+      const uint32_t p1 = (((uint32_t)WT[i] * SIDE[((Z * c8 - X * s8) >> 15) + 64]) >> 6) & 0xff00ffu;
       const int32_t x0 = (PX[i] + x1) >> 1;
       const uint32_t p0 = ((PP[i] + p1) >> 1) & 0xff00ffu;
       PX[i] = x1;
       PP[i] = p1;
       const uint32_t i0 = (uint32_t)(x0 >> 8), i1 = (uint32_t)(x1 >> 8);
-      if (i0 < (uint32_t)W) {
-        const uint32_t q = p0 * ((uint32_t)(x0 & 255) >> 4);
-        A[i0] += (p0 << 4) - q;
-        A[i0 + 1] += q;
-      }
-      if (i1 < (uint32_t)W) {
-        const uint32_t q = p1 * ((uint32_t)(x1 & 255) >> 4);
-        B[i1] += (p1 << 4) - q;
-        B[i1 + 1] += q;
-      }
+      const uint32_t q0 = p0 * ((uint32_t)(x0 & 255) >> 4), q1 = p1 * ((uint32_t)(x1 & 255) >> 4);
+      A[i0] += (p0 << 4) - q0;
+      A[i0 + 1] += q0;
+      B[i1] += (p1 << 4) - q1;
+      B[i1 + 1] += q1;
     }
-    row(y - 1, A);
-    row(y, B);
+    if (was) row(y - 1, A, (uint32_t)(was + last) >> 1);
+    row(y, B, (uint32_t)last);
   }
   PFCanvas::present();
 }

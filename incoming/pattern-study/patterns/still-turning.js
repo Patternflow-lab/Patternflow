@@ -19,7 +19,7 @@
 
 const W = 64, H = 128;
 const TICK = 16667; // 60 ticks a second
-const NS = 192; // samples across the sheet
+const NS = 160; // samples across the sheet
 const TURN = 1 << 26; // one turn of a row
 const LEVELS = 512, KICKS = 4;
 const iabs = (v) => (v < 0 ? -v : v);
@@ -145,19 +145,19 @@ function tick(s) {
   if (s.fade < 256 && (s.t & 1)) s.fade++;
 }
 
-// one end of the sheet's cross-section, seen along its axis
+// one end of the sheet's cross-section, seen along its axis; returns how far it reaches
 function section(s, X, Z, end) {
   const roll = s.roll >> 8; // Q8 of 0..4
   const w = 256 + ((slow(s, end ? 1301000 : 1789000, end * 21000) * 90) >> 14);
-  const base = roll < 512 ? 110 + ((roll * 460) >> 9) : 570 + (((roll - 512) * 1350) >> 9); // 1024 to the turn
+  const base = roll < 512 ? 110 + ((roll * 460) >> 9) : 570 + (((roll - 512) * 980) >> 9); // 1024 to the turn
   const arc = ((base * w) >> 8) * 64, half = arc >> 1, cap = half < 16384 ? sinA(half) : 16384;
-  const gain = tdiv(16384 * 4096, cap) >> 0, inn = clip((arc - 36000) >> 6, 0, 700); // the inner edge comes in as the roll closes
+  const gain = tdiv(16384 * 4096, cap) >> 0, inn = clip((arc - 36000) >> 5, 0, 1100); // the inner edge comes in as the roll closes
   const q1 = turnAt(s, 1025000) + end * 9000, q2 = turnAt(s, 3532000) + end * 22000;
   let mx = 0, mz = 0;
   for (let i = 0; i < NS; i++) {
     const u = i * 2 - (NS - 1), a = tdiv(half * u, NS - 1);
     let r = 1024 - ((inn * (u + NS)) >> 9);
-    r += (sinA((u * 80 + q1) & 65535) * 260 + sinA((u * 245 + q2) & 65535) * 110) >> 14;
+    r += (sinA((u * 96 + q1) & 65535) * 260 + sinA((u * 294 + q2) & 65535) * 110) >> 14;
     const g = (r * gain) >> 10;
     X[i] = (sinA(a & 65535) * g) >> 14;
     Z[i] = (cosA(a & 65535) * g) >> 14;
@@ -166,10 +166,13 @@ function section(s, X, Z, end) {
   }
   mx = tdiv(mx, NS);
   mz = tdiv(mz, NS);
+  let far = 0;
   for (let i = 0; i < NS; i++) {
     X[i] -= mx;
     Z[i] -= mz;
+    far = Math.max(far, X[i] * X[i] + Z[i] * Z[i]);
   }
+  return isqrt(far) + 1;
 }
 
 export function setup() {}
@@ -206,9 +209,14 @@ export function update(dt, input, params) {
 }
 
 const A = new Uint32Array(W + 1), B = new Uint32Array(W + 1), PX = new Int32Array(NS), PP = new Uint32Array(NS);
-function row(display, s, y, L) {
+const SIDE = new Uint32Array(128); // how a point's light is shared by its depth: the side near you in the top half, the side away in the bottom one
+for (let i = 0; i < 128; i++) {
+  const d = clip((i - 32) * 4, 0, 256), n = (d * d * (768 - 2 * d)) >> 18;
+  SIDE[i] = (n << 16) | (64 - n);
+}
+function row(display, s, y, L, lit) {
   for (let x = 0; x < W; x++) {
-    const v = L[x], a = ((v >>> 16) * 5) >> 8, b = ((v & 65535) * 5) >> 8, c = s.near[a > 511 ? 511 : a] + s.far[b > 511 ? 511 : b];
+    const v = L[x], a = Math.imul(v >>> 16, lit) >>> 13, b = Math.imul(v & 65535, lit) >>> 13, c = s.near[a > 511 ? 511 : a] + s.far[b > 511 ? 511 : b];
     const r = c >> 20, g = (c >> 10) & 1023, u = c & 1023;
     display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, u > 255 ? 255 : u);
   }
@@ -224,8 +232,7 @@ export function draw(display, params) {
       s.far[i] = shade(c[3], c[4], c[5], TONE[i]);
     }
   }
-  section(s, X0, Z0, 0);
-  section(s, X1, Z1, 1);
+  const e0 = section(s, X0, Z0, 0), e1 = section(s, X1, Z1, 1);
   for (let i = 0; i < NS; i++) {
     X1[i] -= X0[i];
     Z1[i] -= Z0[i];
@@ -233,9 +240,9 @@ export function draw(display, params) {
   // light along the width: a film and threads in it, and the two edges fade out
   const film = s.film >> 8, k = film < 0 ? ((film + 256) * 150) >> 8 : 150 + ((film * 362) >> 8); // 0..512
   for (let i = 0; i < NS; i++) {
-    const m = (i + 4) % 12, d = iabs(m * 2 - 11), th1 = d < 2 ? 256 : d < 4 ? 150 : d < 6 ? 30 : 0; // twelve samples to a thread
-    const e = Math.min(i, NS - 1 - i), edge = e < 12 ? e * 20 + 20 : 256;
-    wt[i] = (((104 * (512 - k) + ((th1 * 5) >> 1) * k) >> 9) * edge) >> 8;
+    const m = i % 10, d = iabs(m * 2 - 9), th1 = d < 2 ? 256 : d < 4 ? 120 : 0; // ten samples to a thread
+    const e = Math.min(i, NS - 1 - i), edge = e < 10 ? e * 24 + 24 : 256;
+    wt[i] = (((125 * (512 - k) + ((th1 * 5) >> 1) * k) >> 9) * edge) >> 11;
   }
   const len = 14600 + ((slow(s, 1590000, 5000) * 900) >> 14), cy = 16384 + ((slow(s, 1021000, 40000) * 900) >> 14), perLen = tdiv(16777216, len);
   const w1 = turnAt(s, 1490000), w2 = turnAt(s, 2017000), w3 = turnAt(s, 1193000), w4 = turnAt(s, 811000);
@@ -251,31 +258,31 @@ export function draw(display, params) {
       const tw = iabs(th[y < H - 1 ? y + 1 : y] - th[y - 1]) >> 16, keep = WRING[tw > 256 ? 256 : tw];
       R = 5000 + ((sinA((y * 300 + w1) & 65535) * 1000 + sinA((y * 560 - w2) & 65535) * 560) >> 14);
       R = (((R * keep) >> 8) * ENV[v]) >> 8;
-      last = 40 + tdiv(R * 216, 6200);
+      last = 50 + tdiv(R * 270, 6200);
     }
     if (was | last) {
-      const cx = 8192 - 128 + ((sinA((y * 210 + w3) & 65535) * 1500 + sinA((y * 430 - w4) & 65535) * 800) >> 14);
+      // the body sways, by less where it is wide, so it never meets the panel's two sides
+      let reach = ((e0 + (((e1 - e0) * y) >> 7)) * R) >> 12;
+      if (reach > 7800) {
+        R = tdiv(R * 7800, reach);
+        reach = 7808;
+      }
+      const sway = (sinA((y * 210 + w3) & 65535) * 2100 + sinA((y * 430 - w4) & 65535) * 1100) >> 14, cx = 8064 + ((sway * (7900 - reach)) >> 12);
       const a = (th[y] >> 10) & 65535, co = cosA(a), si = sinA(a), cR = (co * R) >> 14, sR = (si * R) >> 14, c8 = co >> 6, s8 = si >> 6;
       for (let i = 0; i < NS; i++) {
         const X = X0[i] + ((X1[i] * y) >> 7), Z = Z0[i] + ((Z1[i] * y) >> 7), x1 = cx + ((X * cR + Z * sR) >> 12);
-        const n = clip((((Z * c8 - X * s8) >> 12) + 256) >> 3, 0, 64);
-        const p1 = (Math.imul((wt[i] * last) >> 10, 64 + n * 65535) >>> 6) & 0xff00ff; // the side near you in the top half, the side away in the bottom one
+        const p1 = (Math.imul(wt[i], SIDE[((Z * c8 - X * s8) >> 15) + 64]) >>> 6) & 0xff00ff;
         const x0 = (PX[i] + x1) >> 1, p0 = ((PP[i] + p1) >>> 1) & 0xff00ff, i0 = x0 >> 8, i1 = x1 >> 8;
         PX[i] = x1;
         PP[i] = p1;
-        if (i0 >= 0 && i0 < W) {
-          const q = Math.imul(p0, (x0 & 255) >> 4);
-          A[i0] += (p0 << 4) - q;
-          A[i0 + 1] += q;
-        }
-        if (i1 >= 0 && i1 < W) {
-          const q = Math.imul(p1, (x1 & 255) >> 4);
-          B[i1] += (p1 << 4) - q;
-          B[i1 + 1] += q;
-        }
+        const q0 = Math.imul(p0, (x0 & 255) >> 4), q1 = Math.imul(p1, (x1 & 255) >> 4);
+        A[i0] += (p0 << 4) - q0;
+        A[i0 + 1] += q0;
+        B[i1] += (p1 << 4) - q1;
+        B[i1 + 1] += q1;
       }
     }
-    row(display, s, y - 1, A);
-    row(display, s, y, B);
+    row(display, s, y - 1, A, was ? (was + last) >> 1 : 0);
+    row(display, s, y, B, last);
   }
 }
