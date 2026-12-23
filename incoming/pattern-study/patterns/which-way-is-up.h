@@ -242,7 +242,7 @@ static void skies(int32_t i) {
 
 void setup() {
   if (BUF) return;
-  uint8_t* m = (uint8_t*)PFMem::alloc(N * 4 + 4096 * 4 + GW * GH * 2 + 1025 * 2 * 2 + 420 + 176);
+  uint8_t* m = (uint8_t*)PFMem::alloc(N * 4 + 4096 * 4 + GW * GH * 2 + 1025 * 2 * 2 + 420 + 104);
   if (!m) return;
   SKY = (uint32_t*)(m + N * 4);
   IL = (uint16_t*)(SKY + 4096);
@@ -268,7 +268,7 @@ void setup() {
     const int32_t far = 23000 / (100 + 2 * i) - 25;
     GLOW[i] = (uint8_t)clip(far, 0, 180);
   }
-  for (int32_t i = 0; i < 176; i++) ROAD[i] = (uint8_t)imax(17920 / (70 + 4 * i) - 23, 0);
+  for (int32_t i = 0; i < 104; i++) ROAD[i] = (uint8_t)imax(18900 / (70 + 4 * i) - 39, 0);
   BUF = (uint32_t*)m;
 }
 
@@ -329,7 +329,7 @@ static void stroke(int32_t x0, int32_t y0, int32_t ha, int32_t x1, int32_t y1, i
   const int32_t ra = imax((imin(y0, y1) - by + 127) >> 8, 0), rb = imin((imax(y0, y1) + by - 128) >> 8, H - 1);
   const int32_t xa = imax((imin(x0, x1) - bx + 127) >> 8, 0), xb = imin((imax(x0, x1) + bx - 128) >> 8, W - 1);
   if (ra > rb || xa > xb) return;
-  const bool steep = iabs(dx) <= 12 * iabs(dy) && iabs(dy) > 64;
+  const bool steep = iabs(dx) <= 12 * iabs(dy) && iabs(dy) > 64, up = iabs(dy) > iabs(dx);
   const int32_t sl = steep ? dx * 256 / dy : 0, ex = steep ? ((hm * REC[imin(iabs(uy) >> 2, 1024)]) >> 6) + 16 : 0;
   for (int32_t y = ra; y <= rb; y++) {
     const int32_t qy = y * 256 + 128 - y0;
@@ -343,11 +343,16 @@ static void stroke(int32_t x0, int32_t y0, int32_t ha, int32_t x1, int32_t y1, i
     uint32_t* p = BUF + y * W + a;
     const int32_t qx = a * 256 + 128 - x0;
     int32_t al = qx * ux + qy * uy, pd = qy * ux - qx * uy;
-    const int32_t wide = ha + ((clip((al >> 12) + (((b - a) * ux) >> 5), 0, L) * hs) >> 12) + 128;
-    for (uint32_t* end = p + (b - a); p <= end; p++, al += ux * 256, pd -= uy * 256) {
-      const int32_t l = al >> 12;
-      *p = mix(*p, col, (uint32_t)clip(imin(wide - iabs(pd >> 12), imin(l, L - l) + 220), 0, 256));
-    }
+    const int32_t mid = (al >> 12) + (((b - a) * ux) >> 5), wide = ha + ((clip(mid, 0, L) * hs) >> 12) + 128;
+    uint32_t* const end = p + (b - a);
+    if (up) {  // its ends fade a row at a time
+      const int32_t most = clip(imin(mid, L - mid) + 220, 0, 256);
+      for (; p <= end; p++, pd -= uy * 256) *p = mix(*p, col, (uint32_t)clip(wide - iabs(pd >> 12), 0, most));
+    } else
+      for (; p <= end; p++, al += ux * 256, pd -= uy * 256) {
+        const int32_t l = al >> 12;
+        *p = mix(*p, col, (uint32_t)clip(imin(wide - iabs(pd >> 12), imin(l, L - l) + 220), 0, 256));
+      }
   }
 }
 // a point as the eye has it, 256ths of a metre right, up and ahead, and where on the panel that is
@@ -469,7 +474,7 @@ void draw() {
       const int32_t de = b.e - a.e, dk = b.k - a.k, ds = b.sd - a.sd;
       int32_t e = a.e * 4, k = a.k * 4;
       for (uint32_t* o = p; o < p + 4; o++, e += de, k += dk) *o = sky[((e >> 7) * 16) + ((k + 4096) >> 9)];
-      if (a.sd <= 2290 * 4 && b.sd <= 2290 * 4) continue;
+      if (a.sd <= 2590 * 4 && b.sd <= 2590 * 4) continue;
       int32_t sd = a.sd * 4;
       e = a.e * 4;
       for (int32_t q = 0; q < 4; q++, e += de, sd += ds) {
@@ -483,7 +488,7 @@ void draw() {
         } else {
           // its road on the water, wider the nearer it comes
           const int32_t g = COS[imin(-e >> 4, 1024)] - (sd >> 4);
-          if (g < 700) m = imin(((ROAD[imax(g, 0) >> 2] * (60 + imax((a.k * 4 + dk * q) >> 4, 0))) >> 8) + (e >> 8), 256);
+          if (g < 414) m = imin(((ROAD[imax(g, 0) >> 2] * (60 + imax((a.k * 4 + dk * q) >> 4, 0))) >> 8) + (e >> 8), 256);
         }
         if (m > 0) p[q] = mix(p[q], sun, (uint32_t)m);
       }
@@ -526,13 +531,13 @@ void draw() {
     const uint32_t fog = (uint32_t)clip(300 - (z >> 6), 70, 256);
     const int32_t hue = (no * 11) >> 6;
     const uint32_t ca = mix(0, RAMP[hue & 63], fog);
-    if (z < 24 * 256) rod(sp[i], sp[j], 90, 90, mix(0, ca, 115));
+    if (z < 14 * 256) rod(sp[i], sp[j], 72, 90, mix(0, ca, 115));
     if (!(no & (z > 14 * 256 ? 3 : 1))) rod(rl[i], rr[i], 72, 77, mix(0, RAMP[(hue + 28) & 63], fog));
     rod(rl[i], rl[j], 67, 128, ca);
     rod(rr[i], rr[j], 67, 128, ca);
     Pt a, b;
-    if (z < 1900) {
-      const uint32_t hi = mix(ca, 0xffffff, (uint32_t)(150 - (z >> 4)));
+    if (z < 1100) {
+      const uint32_t hi = mix(ca, 0xffffff, (uint32_t)(150 - (z >> 3)));
       for (int32_t r = -182; r < 300; r += 384) {
         spot(a, i, r, 22);
         spot(b, j, r, 22);
@@ -540,7 +545,7 @@ void draw() {
       }
     }
     if (step && no % imax(step, z > 28 * 256 ? 8 : z > 14 * 256 ? 4 : 1) == 0) {
-      const int32_t m = z > 6000 ? 8 : z > 2500 ? 10 : z > 1000 ? 14 : 16;
+      const int32_t m = z > 7000 ? 8 : z > 4000 ? 10 : z > 2200 ? 14 : 20;
       const uint32_t hc = mix(0, RAMP[(hue + 32 + (no / step % 3) * 6) & 63], fog);
       spot(a, i, 0, 1305);
       for (int32_t q = 1; q <= m; q++) {

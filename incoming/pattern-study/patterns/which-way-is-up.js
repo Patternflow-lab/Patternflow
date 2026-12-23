@@ -86,9 +86,9 @@ for (let i = 0; i <= 1024; i++) COS[i] = isqrt((1048576 - i * i) * 16);
 const INV = new Int32Array(256); // 32768 over the root of it
 for (let i = 1; i < 256; i++) INV[i] = isqrt(tdiv(1 << 30, i));
 // the sun and the air round it, by how far off the sun it is, and its road on the water
-const GLOW = new Int32Array(420), ROAD = new Int32Array(176);
+const GLOW = new Int32Array(420), ROAD = new Int32Array(104);
 for (let i = 0; i < 420; i++) GLOW[i] = clip(tdiv(23000, 100 + 2 * i) - 25, 0, 180);
-for (let i = 0; i < 176; i++) ROAD[i] = Math.max(tdiv(17920, 70 + 4 * i) - 23, 0);
+for (let i = 0; i < 104; i++) ROAD[i] = Math.max(tdiv(18900, 70 + 4 * i) - 39, 0);
 
 function newState() {
   return {
@@ -290,7 +290,7 @@ function stroke(x0, y0, ha, x1, y1, hb, col) {
   const ra = Math.max((Math.min(y0, y1) - by + 127) >> 8, 0), rb = Math.min((Math.max(y0, y1) + by - 128) >> 8, H - 1);
   const xa = Math.max((Math.min(x0, x1) - bx + 127) >> 8, 0), xb = Math.min((Math.max(x0, x1) + bx - 128) >> 8, W - 1);
   if (ra > rb || xa > xb) return;
-  const steep = iabs(dx) <= 12 * iabs(dy) && iabs(dy) > 64;
+  const steep = iabs(dx) <= 12 * iabs(dy) && iabs(dy) > 64, up = iabs(dy) > iabs(dx);
   const sl = steep ? tdiv(dx * 256, dy) : 0, ex = steep ? ((hm * REC[Math.min(iabs(uy) >> 2, 1024)]) >> 6) + 16 : 0;
   for (let y = ra; y <= rb; y++) {
     const qy = y * 256 + 128 - y0;
@@ -303,11 +303,17 @@ function stroke(x0, y0, ha, x1, y1, hb, col) {
     if (a > b) continue;
     const qx = a * 256 + 128 - x0;
     let al = qx * ux + qy * uy, pd = qy * ux - qx * uy;
-    const wide = ha + ((clip((al >> 12) + (((b - a) * ux) >> 5), 0, L) * hs) >> 12) + 128;
-    for (let p = y * W + a, end = p + b - a; p <= end; p++, al += ux * 256, pd -= uy * 256) {
-      const l = al >> 12;
-      buf[p] = mix(buf[p], col, clip(Math.min(wide - iabs(pd >> 12), Math.min(l, L - l) + 220), 0, 256));
-    }
+    const mid = (al >> 12) + (((b - a) * ux) >> 5), wide = ha + ((clip(mid, 0, L) * hs) >> 12) + 128;
+    let p = y * W + a;
+    const end = p + b - a;
+    if (up) { // its ends fade a row at a time
+      const most = clip(Math.min(mid, L - mid) + 220, 0, 256);
+      for (; p <= end; p++, pd -= uy * 256) buf[p] = mix(buf[p], col, clip(wide - iabs(pd >> 12), 0, most));
+    } else
+      for (; p <= end; p++, al += ux * 256, pd -= uy * 256) {
+        const l = al >> 12;
+        buf[p] = mix(buf[p], col, clip(Math.min(wide - iabs(pd >> 12), Math.min(l, L - l) + 220), 0, 256));
+      }
   }
 }
 // a point as the eye has it, 256ths of a metre right, up and ahead, and where on the panel that is
@@ -410,7 +416,7 @@ export function draw(display, params) {
     for (let i = 0; i < W / 4; i++, p += 4) {
       const e0 = cor.e[i], k0 = cor.k[i], s0 = cor.sd[i], de = cor.e[i + 1] - e0, dk = cor.k[i + 1] - k0, ds = cor.sd[i + 1] - s0;
       for (let q = 0; q < 4; q++) buf[p + q] = sky[(((e0 * 4 + de * q) >> 7) + 128) * 16 + ((k0 * 4 + dk * q + 4096) >> 9)];
-      if (s0 <= 2290 * 4 && cor.sd[i + 1] <= 2290 * 4) continue;
+      if (s0 <= 2590 * 4 && cor.sd[i + 1] <= 2590 * 4) continue;
       for (let q = 0; q < 4; q++) {
         const e = e0 * 4 + de * q, sd = s0 * 4 + ds * q;
         let m = 0;
@@ -423,7 +429,7 @@ export function draw(display, params) {
         } else {
           // its road on the water, wider the nearer it comes
           const g = COS[Math.min(-e >> 4, 1024)] - (sd >> 4);
-          if (g < 700) m = Math.min(((ROAD[Math.max(g, 0) >> 2] * (60 + Math.max((k0 * 4 + dk * q) >> 4, 0))) >> 8) + (e >> 8), 256);
+          if (g < 414) m = Math.min(((ROAD[Math.max(g, 0) >> 2] * (60 + Math.max((k0 * 4 + dk * q) >> 4, 0))) >> 8) + (e >> 8), 256);
         }
         if (m > 0) buf[p + q] = mix(buf[p + q], sun, m);
       }
@@ -463,12 +469,12 @@ export function draw(display, params) {
   for (let k = 0; k < n; k++) {
     const i = order[k], j = i + span[i], z = cc[i * 3 + 2], no = s.head + i;
     const fog = clip(300 - (z >> 6), 70, 256), hue = (no * 11) >> 6, ca = mix(0, RAMP[hue & 63], fog);
-    if (z < 24 * 256) rod(sp[i], sp[j], 90, 90, mix(0, ca, 115));
+    if (z < 14 * 256) rod(sp[i], sp[j], 72, 90, mix(0, ca, 115));
     if (!(no & (z > 14 * 256 ? 3 : 1))) rod(rl[i], rr[i], 72, 77, mix(0, RAMP[(hue + 28) & 63], fog));
     rod(rl[i], rl[j], 67, 128, ca);
     rod(rr[i], rr[j], 67, 128, ca);
-    if (z < 1900) {
-      const hi = mix(ca, 0xffffff, 150 - (z >> 4));
+    if (z < 1100) {
+      const hi = mix(ca, 0xffffff, 150 - (z >> 3));
       for (let r = -182; r < 300; r += 384) {
         spot(g0, i, r, 22);
         spot(g1, j, r, 22);
@@ -476,7 +482,7 @@ export function draw(display, params) {
       }
     }
     if (s.step && no % Math.max(s.step, z > 28 * 256 ? 8 : z > 14 * 256 ? 4 : 1) === 0) {
-      const m = z > 6000 ? 8 : z > 2500 ? 10 : z > 1000 ? 14 : 16, hc = mix(0, RAMP[(hue + 32 + (tdiv(no, s.step) % 3) * 6) & 63], fog);
+      const m = z > 7000 ? 8 : z > 4000 ? 10 : z > 2200 ? 14 : 20, hc = mix(0, RAMP[(hue + 32 + (tdiv(no, s.step) % 3) * 6) & 63], fog);
       spot(g0, i, 0, 1305);
       for (let q = 1; q <= m; q++) {
         const g = tdiv(q * 1024, m) & 1023;
