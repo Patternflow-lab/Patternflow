@@ -31,7 +31,8 @@ const mix = (a, b, k) => { const z = 256 - k; return ((((a & 0xff00ff) * z + (b 
 
 // How much of the way two threads go to each other, by the square of how far apart they are
 const NF = 512, PULL = new Int16Array(NF), BEND = new Int16Array(NF);
-for (let i = 0; i < NF; i++) PULL[i] = Math.max(-1400, 2048 - isqrt(tdiv((LEN * LEN >> 13) << 21, i * 2 + 1)) * 2);
+const together = (i, r) => Math.max(-1400, 2048 - isqrt(tdiv(r << 21, i * 2 + 1)) * 2);
+for (let i = 0; i < NF; i++) PULL[i] = together(i, LEN * LEN >> 13);
 // one over a root: a corner is round by the first, and a normal is made one long by the second
 const RT = new Uint16Array(1024), NRM = new Uint16Array(1024);
 for (let i = 0; i < 1024; i++) { RT[i] = Math.min(65535, tdiv(8388608, isqrt((i * 2 + 1) << 15))); NRM[i] = Math.min(65535, tdiv(16777216, isqrt((i * 2 + 1) << 16))); }
@@ -113,13 +114,14 @@ function thrown(s) {
     s.Y[q] = -4096 + ((x * tx + z * tz) >> 8) + (sin(i * 62 + f) + sin(j * 53 + g)) * 3; s.OY[q] = s.Y[q] - 700;
   }
 }
-function starch(s) { s.starch = s.k3; const k = s.k3 + 256, b = 6 + ((k * k) >> 11); for (let i = 0; i < NF; i++) BEND[i] = PULL[i] > 0 ? PULL[i] : (PULL[i] * b) >> 8; }
+function starch(s) { s.starch = s.k3; const k = s.k3 + 256, b = (k * k) >> 10; for (let i = 0; i < NF; i++) { const v = together(i, LEN * LEN * 9 >> 16); BEND[i] = v > 0 ? v : (v * b) >> 8; } }
 function stir(s) { // what they do
   const h = s.k4 + 256, P = STAND[s.k2 - 1], gone = (s.t >= s.mid && s.t < s.mid + 34) || (s.how === 2 && s.t > s.end - 44); // they can be gone before the cloth is
   if (s.t === s.mid) others(s);
+  const wide = s.k1 < 0 ? -s.k1 >> 2 : 0, high = s.k1 > 0 ? s.k1 >> 3 : 0; // the round ones are stout, the spires tall
   const close = clip(520 - s.t * 3, 256, 380); // once the cloth is on them they draw together, so that it hangs between
   for (let i = 0; i < 5; i++) {
-    const t = s.T[i], ox = t.x, oy = t.y, oz = t.z, p = i < s.k2 ? P[i] : null, w = p && !gone ? p[2] * 256 : 0, tall = p && !gone ? tdiv(p[3] * 256 * t.k, 100) : 0;
+    const t = s.T[i], ox = t.x, oy = t.y, oz = t.z, p = i < s.k2 ? P[i] : null, w = p && !gone ? p[2] * (256 + wide) : 0, tall = p && !gone ? tdiv(p[3] * (256 + high) * t.k, 100) : 0;
     if (s.t === 1 || gone) { t.w = w; t.h = tall; }
     if (s.t === s.mid + 34) { t.w = w; t.h = t.low = tall; } // the next one gets up out of the pedestal
     t.low -= Math.min(560, (t.low >> 3) + 7 & -8);
@@ -132,7 +134,7 @@ function stir(s) { // what they do
     t.y = YP - (t.h >> 1) + t.low - t.up - bob;
     const a = t.a0 + ((sin(t.ph + t.turn) * h) >> 9); t.da = (a - t.a) * 3; t.a = a; t.c = cos(a); t.s = sin(a);
     t.mx = t.x - ox; t.my = t.y - oy; t.mz = t.z - oz;
-    const e = s.k1, half = Math.min(t.w, t.h >> 1); t.r = (half * (90 - ((e * (e < 0 ? 166 : 50)) >> 8))) >> 8;
+    const e = s.k1, half = Math.min(t.w, t.h >> 1); t.r = (half * (56 - ((e * (e < 0 ? 200 : 20)) >> 8))) >> 8;
     t.tip = e > 0 && t.w > 900 ? (e * clip(256 - tdiv(900 * 256, t.w), 0, 230)) >> 8 : 0;
     if (t.h < 2048 || t.w < 512) t.pin = -1;
   }
@@ -228,7 +230,7 @@ function tick(s) {
     low = Math.max(low, Y[q] * CP + Z[q] * SP);
   }
   for (let it = 0; it < 2; it++) {
-    if (!it) { pass(s, 2, 0, N - 2, N, 15, BEND); pass(s, 2 * N, 0, N, N - 2, 15, BEND); }
+    if (!it) { pass(s, 3, 0, N - 3, N, 16, BEND); pass(s, 3 * N, 0, N, N - 3, 16, BEND); }
     if (!it) { if (s.t & 1) pass(s, N + 1, 0, N - 1, N - 1, 14, PULL); else pass(s, N - 1, 1, N, N - 1, 14, PULL); } // cornerwise, one way at a tick
     pass(s, 1, 0, N - 1, N, 13, PULL); pass(s, N, 0, N, N - 1, 13, PULL);
     if (it) { pins(s); for (const t of T) touch(s, t, it); table(s); }

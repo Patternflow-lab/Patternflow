@@ -137,6 +137,8 @@ static inline uint32_t mix(uint32_t a, uint32_t b, uint32_t k) {
   return ((((a & 0xff00ff) * z + (b & 0xff00ff) * k) >> 8) & 0xff00ff) | ((((a & 0xff00) * z + (b & 0xff00) * k) >> 8) & 0xff00);
 }
 
+static int32_t together(int32_t i, int32_t rest) { return imax(-1400, 2048 - isqrt((rest << 21) / (i * 2 + 1)) * 2); }
+
 // ---- cloths
 static void shades(uint32_t* R, const uint32_t* d) {
   for (int32_t i = 0; i < ROW; i++) {
@@ -230,7 +232,7 @@ void setup() {
     SINE[i + 512] = (int16_t)-q;
   }
   // how much of the way two threads go to each other, by the square of how far apart they are
-  for (int32_t i = 0; i < NF; i++) PULL[i] = (int16_t)imax(-1400, 2048 - isqrt(((LEN * LEN >> 13) << 21) / (i * 2 + 1)) * 2);
+  for (int32_t i = 0; i < NF; i++) PULL[i] = (int16_t)together(i, LEN * LEN >> 13);
   // one over a root: a corner is round by the first, and a normal is made one long by the second
   for (int32_t i = 0; i < 1024; i++) {
     RT[i] = (uint16_t)imin(65535, 8388608 / isqrt((i * 2 + 1) << 15));
@@ -300,19 +302,23 @@ static void thrown() {
 }
 static void starch() {
   starched = k3;
-  const int32_t k = k3 + 256, b = 6 + ((k * k) >> 11);
-  for (int32_t i = 0; i < NF; i++) BEND[i] = PULL[i] > 0 ? PULL[i] : (int16_t)((PULL[i] * b) >> 8);
+  const int32_t k = k3 + 256, b = (k * k) >> 10;
+  for (int32_t i = 0; i < NF; i++) {
+    const int32_t v = together(i, LEN * LEN * 9 >> 16);
+    BEND[i] = (int16_t)(v > 0 ? v : (v * b) >> 8);
+  }
 }
 static void stir() {  // what they do
   const int32_t h = k4 + 256;
   const bool gone = (now_ >= mid && now_ < mid + 34) || (how == 2 && now_ > end_ - 44);  // they can be gone before the cloth is
   const int32_t close = clip(520 - now_ * 3, 256, 380);  // once the cloth is on them they draw together, so that it hangs between
   if (now_ == mid) others();
+  const int32_t wide = k1 < 0 ? -k1 >> 2 : 0, high = k1 > 0 ? k1 >> 3 : 0;  // the round ones are stout, the spires tall
   for (int32_t i = 0; i < 5; i++) {
     Thing& t = things[i];
     const int8_t* p = STAND[k2 - 1][i];
     const bool on = i < k2, up = on && !gone;
-    const int32_t ox = t.x, oy = t.y, oz = t.z, w = up ? p[2] * 256 : 0, tall = up ? p[3] * 256 * t.k / 100 : 0;
+    const int32_t ox = t.x, oy = t.y, oz = t.z, w = up ? p[2] * (256 + wide) : 0, tall = up ? p[3] * (256 + high) * t.k / 100 : 0;
     if (now_ == 1 || gone) {
       t.w = w;
       t.h = tall;
@@ -352,7 +358,7 @@ static void stir() {  // what they do
     t.my = t.y - oy;
     t.mz = t.z - oz;
     const int32_t half = imin(t.w, t.h >> 1);
-    t.r = (half * (90 - ((k1 * (k1 < 0 ? 166 : 50)) >> 8))) >> 8;
+    t.r = (half * (56 - ((k1 * (k1 < 0 ? 200 : 20)) >> 8))) >> 8;
     t.tip = k1 > 0 && t.w > 900 ? (k1 * clip(256 - 900 * 256 / t.w, 0, 230)) >> 8 : 0;
     if (t.h < 2048 || t.w < 512) t.pin = -1;
   }
@@ -540,8 +546,8 @@ static void tick() {
     }
   for (int32_t it = 0; it < 2; it++) {
     if (!it) {
-      across<2, 15>(BEND);
-      down<2 * N, 15>(BEND, 0, N, N - 2);
+      across<3, 16>(BEND);
+      down<3 * N, 16>(BEND, 0, N, N - 3);
       if (now_ & 1) down<N + 1, 14>(PULL, 0, N - 1, N - 1);  // cornerwise, one way at a tick
       else down<N - 1, 14>(PULL, 1, N, N - 1);
     }
