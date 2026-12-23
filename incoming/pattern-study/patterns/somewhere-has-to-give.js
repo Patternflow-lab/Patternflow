@@ -147,6 +147,7 @@ function thread(s) {
 function measure(s) {
   const e = INSET[s.k2];
   let p = 0;
+  s.all = 1;
   for (let h = 0; h < s.nh; h++) {
     const a = s.ha[h], b = s.hb[h], i = a >> 1, j = b >> 1;
     const dx = ((a ^ b) & 1 ? s.g[i] + s.g[j] + 2 * e : s.g[i] - s.g[j]) >> 4, dy = (s.y[j] - s.y[i]) >> 4;
@@ -189,7 +190,6 @@ function lay(s) {
   }
   thread(s);
   cutToLength(s);
-  s.all = 1;
   measure(s);
   shareOut(s);
   if (s.phase) hold(s);
@@ -330,7 +330,7 @@ function tick(s) {
     for (let k = 0; k < s.strands; k++) { // a new lace is longer than it should be until it is drawn up
       let sum = 0;
       for (let h = s.first[k]; h < s.first[k + 1]; h++) sum += s.rest[h];
-      const h = s.up ? s.first[k] : s.first[k + 1] - 1, f = clip(sum - s.total[k], -24, 24);
+      const h = s.up ? s.first[k] : s.first[k + 1] - 1, f = clip(sum - s.total[k], -24, s.rest[h] * 2 > s.len[h] ? 24 : 0);
       s.rest[h] -= f;
       s.ten[h] += f * 4;
     }
@@ -350,7 +350,7 @@ function tick(s) {
   let shut = OPEN;
   for (let i = 0; i < n; i++) {
     let R = girth(s, v0 + clip(s.y[i] >> 8, -6, 134));
-    R += (R * s.heave) >> 9;
+    R += (R * s.heave) >> 8;
     const up = s.g[Math.max(i - 1, 0)], dn = s.g[Math.min(i + 1, n - 1)];
     let F = -s.pull[i] + ((up + dn - 2 * s.g[i]) >> 5);
     if (ph === 2 && !s.held[i]) F += (OPEN + 1500 - s.g[i]) >> 4;
@@ -377,12 +377,13 @@ function tick(s) {
     }
   } else if (ph === 1) {
     s.heave = Math.min(s.heave + 2, 256);
-    if (s.clock < 0) { // it goes where it is pulled hardest
+    if (s.clock < 0) { // it goes where the gap is widest
       let w = -1, y = 64;
       for (let h = 0; h < s.nh; h++) {
         const m = (s.y[s.ha[h] >> 1] + s.y[s.hb[h] >> 1]) >> 9;
-        if (m > 16 && m < 112 && s.ten[h] > w) {
-          w = s.ten[h];
+        const o = s.g[s.ha[h] >> 1] + s.g[s.hb[h] >> 1];
+        if (m > 16 && m < 112 && o > w) {
+          w = o;
           y = m;
         }
       }
@@ -499,9 +500,9 @@ function drawRun(s, B, h) {
 export function draw(display, params) {
   const s = params.st, B = params.buf || (params.buf = new Uint32Array(N)), n = s.n, e = INSET[s.k2], bf = s.scroll & 255, sv = s.scroll >> 8, tw = (e * 2 + 128) >> 8;
   for (let q = 0; q < n * 2; q++) HX[q] = mid(s, s.y[q >> 1] >> 8) + (q & 1 ? s.g[q >> 1] + e : -s.g[q >> 1] - e);
-  const ridge = tdiv(65536, s.D);
+  const rec = tdiv(16777216, s.D);
   for (let y = 0; y < H; y++) {
-    const Y = y * 256 + 128 - s.y[0], i = clip(tdiv(Y, s.D), 0, n - 2), f = ((Y - i * s.D) * ridge) >> 8, ff = (f * f * (768 - 2 * f)) >> 16, bv = sv + y;
+    const Y = y * 256 + 128 - s.y[0], i = clip(tdiv(Y, s.D), 0, n - 2), f = ((Y - i * s.D) * rec) >> 16, ff = (f * f * (768 - 2 * f)) >> 16, bv = sv + y;
     const Ry = (girth(s, bv) * (256 - bf) + girth(s, bv + 1) * bf) >> 8;
     let g = (s.g[i] * (256 - ff) + s.g[i + 1] * ff) >> 8;
     g += (Math.max(Ry - g, 0) * ((f * (256 - f)) >> 6) * 56) >> 16; // it bellies out between the holes
