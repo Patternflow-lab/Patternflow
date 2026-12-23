@@ -22,7 +22,8 @@ const MOST = 80; // blooms
 const BINS = 128; // steps round one petal
 const KINDS = [ // how a bloom's outline runs: 0 soft, 1 round petals, 2 points, 3 square teeth; how many of them; how deep, 256 for not at all
   [1, 5, 150], [1, 6, 165], [1, 8, 185], [2, 5, 130], [0, 5, 160], [0, 7, 180], [3, 8, 195], [1, 11, 205], [0, 3, 190], [0, 4, 185], [2, 8, 170], [3, 6, 180],
-  [0, 3, 214], [0, 4, 222], [0, 5, 224], [1, 5, 205], // and these four are for hearts
+  [0, 3, 214], [0, 4, 222], [0, 5, 224], [1, 5, 205], // these four are for hearts, and with the last for the smallest
+  [0, 5, 180],
 ];
 const PETALS = 12;
 const tdiv = (a, b) => Math.trunc(a / b);
@@ -121,7 +122,7 @@ const place = (s, y) => clip(tdiv(wrap(s.alt - y), HIGH), 0, PLACES.length - 1);
 const wrap = (v) => { const m = HIGH * PLACES.length; v %= m; return v < 0 ? v + m : v; };
 function dress(s, i) {
   const b = s.B[i];
-  b.a = rnd(s, PETALS);
+  b.a = b.full > 2000 ? rnd(s, PETALS) : PETALS + rnd(s, 5);
   b.b = b.full > 5000 ? rnd(s, PETALS) : PETALS + rnd(s, 4);
   b.c = PETALS + rnd(s, 4);
   b.rot = rnd(s, 4096);
@@ -253,8 +254,8 @@ function survey(s, from) {
       const x0 = Math.max((b.x - half + 127) >> 8, 0), x1 = Math.min((b.x + half + 128) >> 8, W);
       const rr = (r >> 4) * (r >> 4), iw = tdiv(65536, wide), ir = tdiv(1048576, r);
       const A = b.a * BINS, B = b.b * BINS, C = b.c * BINS, ma = KINDS[b.a][1], mb = KINDS[b.b][1], mc = KINDS[b.c][1];
-      const parts = r > 5000 ? 3 : r > 1700 ? 2 : 1, rb = (r * (parts > 2 ? 160 : 116)) >> 8, rc = (r * 76) >> 8;
-      const dir = b.own && k3 > 0 ? 256 - 2 * k3 : 256;
+      const parts = r > 5000 ? 3 : r > 2000 ? 2 : 1, rb = (r * (parts > 2 ? 160 : 116)) >> 8, rc = (r * 76) >> 8;
+      const odd = b.own && k3 > 0 ? k3 * 2 : 0, co = SIN[(odd + 256) & 1023] >> 6, si = SIN[odd & 1023] >> 6; // those who disagree have turned off the way the others go
       for (let x = x0; x < x1; x++) {
         const dx = x * 256 + 128 - b.x, q = (dx >> 4) * (dx >> 4) + dd * dd - rr;
         if (q >= pow[x]) continue;
@@ -280,8 +281,13 @@ function survey(s, from) {
         const tint = part < 0 ? G + y : i * 48 + part * 16 + Math.min((far * ir) >> 16, 15);
         if (n < 8) { map[row + x] = tint; continue; }
         const ux = SIN[((a >> 2) + 256) & 1023] >> 6, uy = SIN[(a >> 2) & 1023] >> 6;
-        const go = (wc * -((uy * NR[w] + ux * NT[w]) >> 8) + wp * NT[w] + ws * NR[w]) >> 8;
-        const turn = clip((((go * 3) >> 1) * dir) >> 8, -256, 256);
+        let fo = ws - ((wc * uy) >> 8), fa = wp - ((wc * ux) >> 8); // the way it seems to go here, out and along
+        if (odd) {
+          const f = fo;
+          fo = (f * co - fa * si) >> 8;
+          fa = (f * si + fa * co) >> 8;
+        }
+        const go = (fo * NR[w] + fa * NT[w]) >> 8, turn = clip((go * 3) >> 1, -256, 256);
         const ph = (((e * turn) >> 8) * -64) >> 8;
         map[row + x] = ((i << 25) | ((n >> 3) << 20) | ((ph & 255) << 12) | tint) >>> 0;
       }
