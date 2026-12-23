@@ -201,7 +201,7 @@ function tick(s) {
   if (s.k3 < 256) sink(s, s.t & 15, 16);
 }
 function newState() {
-  return { rs: 1, t: 0, acc: 0, init: false, k1: 0, k2: 2, k3: 0, k4: 0, n: 0, dir: 1, wl: 0, ph: 0, X: 0, Y: 0, h: 0, i: 0, go: 0, end: 0, v: 0, wait: 0, fly: 1, fx: 0, fy: 0, th: 0, rush: 0, q: 700, act: 0, g0: 0, g1: 0, Z: new Int16Array(N), age: new Int32Array(32), comb: new Int32Array(105), lut: new Uint32Array(4096), M: new Uint8Array(N), P: { x: 0, y: 0, a: 0, up: 0 }, col: new Int32Array(12), gx: new Int32Array(4), gy: new Int32Array(4) };
+  return { rs: 1, t: 0, acc: 0, init: false, k1: 0, k2: 2, k3: 0, k4: 0, n: 0, dir: 1, wl: 0, ph: 0, X: 0, Y: 0, h: 0, i: 0, go: 0, end: 0, v: 0, wait: 0, fly: 1, fx: 0, fy: 0, th: 0, rush: 0, q: 700, act: 0, g0: 0, g1: 0, Z: new Int16Array(N), age: new Int32Array(32), comb: new Int32Array(105), f: 0, all: 0, lut: new Uint32Array(4096), tint: new Uint32Array(4096), M: new Uint8Array(N), P: { x: 0, y: 0, a: 0, up: 0 }, box: [W, H, 0, 0], col: new Int32Array(12), lx: new Int32Array(4), ly: new Int32Array(4), lz: 0 };
 }
 export function setup() {}
 export function update(dt, input, params) {
@@ -214,7 +214,9 @@ export function update(dt, input, params) {
   s.k1 = k1;
   s.k2 = k2;
   s.k3 = k3;
-  s.k4 = kn(kv[3]);
+  const k4 = kn(kv[3]);
+  if (k4 !== s.k4 || !s.init) s.all = LAMPS;
+  s.k4 = k4;
   if (!s.init) {
     s.init = true;
     s.rs = rnd32() || 1;
@@ -235,47 +237,39 @@ export function update(dt, input, params) {
     s.acc -= TICK;
     tick(s);
   }
+  s.f = (s.f + 1) & 15;
+  light(s);
 }
 
 const ramp = (t, a, n) => clip(tdiv((t - a) * 256, n), 0, 256);
-// how much of each lamp a face catches by the way it leans, a byte a lamp, and what the comb keeps off the cream
-function light(s) {
-  const T = s.lut, P = s.P;
-  const el = s.k4 > 0 ? 3600 - ((s.k4 * 2400) >> 8) : 3600, lz = sin(el) >> 4, ch = cos(el), spread = s.k4 < 0 ? 256 + s.k4 : 256;
-  const kh = tdiv(262144, isqrt((2048 + 2 * lz) * 1024)); // one over the length of lamp and eye together, Q8
-  const wa = 165 + ((110 * sin(s.t * 23 + 9000)) >> 14), house = s.q < 260 ? Math.min(ramp(s.q, 30, 40), 256 - ramp(s.q, 200, 60)) : 0;
-  T.fill(0);
-  s.M.fill(0);
-  for (let l = 0; l < LAMPS; l++) {
-    const g = GELS[l & 1 ? s.g1 : s.g0], o = l & 2 ? 3 : 0, own = l & 1 ? 330 - wa : wa;
-    const w = ((240 + (((own - 240) * ramp(s.q, 440, 240)) >> 8)) * (s.q < 130 ? 256 - ramp(s.q, l * 14, 40) : ramp(s.q, ORDER[l], 60))) >> 8;
-    for (let k = 0; k < 3; k++) s.col[l * 3 + k] = (g[o + k] * w * 2 + (l ? 0 : 440 * house)) >> 8;
-    const az = s.t * 14 + (((l - 1) * 16384 * spread) >> 8), lx = (cos(az) * ch) >> 18, ly = (sin(az) * ch) >> 18;
-    s.gx[l] = (lx * 7) >> 4;
-    s.gy[l] = (ly * 7) >> 4;
-    for (let j = 0, q = 0; j < 64; j++) {
-      let a = 32 * lx - (j - 32) * ly + 16 * lz;
-      for (let i = 0; i < 64; i++, q++, a -= lx) {
-        if (a <= 0) continue;
-        const v = INV[q], h = Math.min((((a + 16384) * v) >> 18) * kh >> 8, 256);
-        T[q] |= Math.min((((a * v) >> 18) * 210 >> 8) + (SPEC[h] >> 1), 255) << (l * 8);
+// how much of lamp l a face catches by the way it leans, a byte a lamp, every step-th row of slopes
+function facing(s, l, first, step) {
+  const lx = s.lx[l], ly = s.ly[l], lz = s.lz, kh = tdiv(262144, isqrt((2048 + 2 * lz) * 1024)), keep = ~(255 << (l * 8)); // kh: one over the length of lamp and eye together, Q8
+  for (let j = first; j < 64; j += step) {
+    let a = 32 * lx - (j - 32) * ly + 16 * lz;
+    for (let i = 0, q = j * 64; i < 64; i++, q++, a -= lx) {
+      let e = 0;
+      if (a > 0) {
+        const v = INV[q];
+        e = Math.min((((a * v) >> 18) * 210 >> 8) + (SPEC[Math.min((((a + 16384) * v) >> 18) * kh >> 8, 256)] >> 1), 255);
       }
+      s.lut[q] = (s.lut[q] & keep) | (e << (l * 8));
     }
-    shade(s, P, l, tdiv(-lx * 256, Math.max(lz, 200)), tdiv(-ly * 256, Math.max(lz, 200)));
   }
 }
-// a face in that light: v is how much of each lamp it catches, m what the comb keeps off it, k how deep in the cream it lies
-function lit(s, x, y, v, m, k) {
+// the four lamps on a face that leans the way q says, m what the comb keeps off it; a steep one lies in its neighbour's shade
+function lit(s, q, m) {
+  const v = s.lut[q], w = (INV[q] >> 4) - 16;
   let r = 1500, g = 1500, b = 2500;
   for (let l = 0; l < LAMPS; l++) {
-    const e = (((v >>> (l * 8)) & 255) * (32768 + (x - 32) * s.gx[l] + (y - 64) * s.gy[l]) * (4 - ((m >> (l * 2)) & 3))) >> 17;
+    const e = ((v >>> (l * 8)) & 255) * (4 - ((m >> (l * 2)) & 3));
     r += s.col[l * 3] * e;
     g += s.col[l * 3 + 1] * e;
     b += s.col[l * 3 + 2] * e;
   }
-  r = (r * k) >> 16;
-  g = (g * k) >> 16;
-  b = (b * k) >> 16;
+  r = (r * w) >> 18;
+  g = (g * w) >> 18;
+  b = (b * w) >> 18;
   const o = Math.max(r, g, b) - 230; // more than a colour can be goes to white
   if (o > 0) {
     r += (o * 7) >> 4;
@@ -284,31 +278,59 @@ function lit(s, x, y, v, m, k) {
   }
   return (TONE[Math.min(r, 1023)] << 16) | (TONE[Math.min(g, 1023)] << 8) | TONE[Math.min(b, 1023)];
 }
-function cream(s, x, y) {
-  const Z = s.Z, p = y * W + x;
-  const i = clip(((Z[x < W - 1 ? p + 1 : p] - Z[x ? p - 1 : p]) >> 7) + 32, 0, 63), j = clip(((Z[y < H - 1 ? p + W : p] - Z[y ? p - W : p]) >> 7) + 32, 0, 63);
-  return lit(s, x, y, s.lut[j * 64 + i], s.M[p], clip(160 + (Z[p] >> 4), 50, 256));
+// where the lamps are and how bright, and a part of the slopes looked at again: they are slow, so sixteen frames see to all of them
+function light(s) {
+  const el = s.k4 > 0 ? 3600 - ((s.k4 * 2400) >> 8) : 3600, ch = cos(el), spread = s.k4 < 0 ? 256 + s.k4 : 256;
+  const wa = 165 + ((110 * sin(s.t * 23 + 9000)) >> 14), house = s.q < 260 ? Math.min(ramp(s.q, 30, 40), 256 - ramp(s.q, 200, 60)) : 0;
+  s.lz = sin(el) >> 4;
+  for (let l = 0; l < LAMPS; l++) {
+    const g = GELS[l & 1 ? s.g1 : s.g0], o = l & 2 ? 3 : 0, own = l & 1 ? 330 - wa : wa;
+    const w = ((240 + (((own - 240) * ramp(s.q, 440, 240)) >> 8)) * (s.q < 130 ? 256 - ramp(s.q, l * 14, 40) : ramp(s.q, ORDER[l], 60))) >> 8;
+    for (let k = 0; k < 3; k++) s.col[l * 3 + k] = (g[o + k] * w * 2 + (l ? 0 : 440 * house)) >> 8;
+    const az = s.t * 14 + (((l - 1) * 16384 * spread) >> 8);
+    s.lx[l] = (cos(az) * ch) >> 18;
+    s.ly[l] = (sin(az) * ch) >> 18;
+  }
+  if (s.all) facing(s, --s.all, 0, 1);
+  else facing(s, s.f >> 2, s.f & 3, 4);
+  const step = s.all ? 1 : s.q < 700 ? 4 : 8;
+  for (let j = s.f & (step - 1); j < 64; j += step) for (let q = j * 64; q < j * 64 + 64; q++) s.tint[q] = lit(s, q, 0);
 }
+const dim = (c, k) => ((((c & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((c & 0xff00) * k) >>> 8) & 0xff00);
 function mix(a, b, k) {
   const z = 256 - k;
   return ((((a & 0xff00ff) * z + (b & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((a & 0xff00) * z + (b & 0xff00) * k) >>> 8) & 0xff00);
 }
+// which way the cream leans at x, y, as a place in the tables: the lamps are near, so one side of the panel sees them from another side
+const NEAR = 14, BAY = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+function slope(Z, x, y) {
+  const p = y * W + x, d = BAY[(y & 3) * 4 + (x & 3)] * 8;
+  const i = clip((Z[x < W - 1 ? p + 1 : p] - Z[x ? p - 1 : p] + 4096 + d - (x - 32) * NEAR) >> 7, 0, 63), j = clip((Z[y < H - 1 ? p + W : p] - Z[y ? p - W : p] + 4096 + d - (y - 64) * NEAR) >> 7, 0, 63);
+  return j * 64 + i;
+}
+const more = (v) => Math.min((v * 362) >> 8, 255), bright = (c) => (more(c >> 16) << 16) | (more((c >> 8) & 255) << 8) | more(c & 255); // it is up nearer the lamps
+const DEEP = new Int32Array(320); // how much light gets down to where it lies, in 32nds of an LED from -5
+for (let i = 0; i < 320; i++) DEEP[i] = clip(205 + (i - 160) * 2, 60, 256);
 export function draw(display, params) {
-  const s = params.st, P = s.P, T = s.lut;
+  const s = params.st, P = s.P, Z = s.Z, M = s.M;
   const put = (x, y, v) => display.setPixel(x, y, v >> 16, (v >> 8) & 255, v & 255);
+  const see = (x, y) => dim(M[y * W + x] ? lit(s, slope(Z, x, y), M[y * W + x]) : s.tint[slope(Z, x, y)], DEEP[(Z[y * W + x] >> 5) + 160]);
+  for (let y = s.box[1]; y < s.box[3]; y++) M.fill(0, y * W + s.box[0], y * W + s.box[2]);
+  s.box = [W, H, 0, 0];
   pose(s, P);
-  light(s);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) put(x, y, cream(s, x, y));
+  const lz = Math.max(s.lz, 200);
+  for (let l = 0; l < LAMPS; l++) shade(s, P, l, tdiv(-s.lx[l] * 256, lz), tdiv(-s.ly[l] * 256, lz));
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) put(x, y, see(x, y));
   // the comb leans the way it goes, and is as white as the cream
   const c = cos(P.a), n = sin(P.a), X = P.x + ((c * 640) >> 14), Y = P.y + ((n * 640) >> 14);
   const rx = ((iabs(n) * HW + iabs(c) * 900) >> 14) + 256, ry = ((iabs(c) * HW + iabs(n) * 900) >> 14) + 256;
-  const face = T[(32 + ((n * 9) >> 14)) * 64 + 32 + ((c * 9) >> 14)], back = T[(32 - ((n * 24) >> 14)) * 64 + 32 - ((c * 24) >> 14)];
+  const lean = (k) => s.tint[(32 + ((n * k) >> 14)) * 64 + 32 + ((c * k) >> 14)], top = bright(lean(0)), face = lean(9), back = lean(-22);
   for (let y = clip((Y - ry) >> 8, 0, H); y < clip(((Y + ry) >> 8) + 1, 0, H); y++)
     for (let x = clip((X - rx) >> 8, 0, W); x < clip(((X + rx) >> 8) + 1, 0, W); x++) {
       const ax = x * 256 - X, ay = y * 256 - Y, u = iabs((ay * c - ax * n) >> 14), t = (ax * c + ay * n) >> 14, e = Math.min(HW + 256 - u, 900 - iabs(t), 256);
       if (e <= 0) continue;
-      const v = t > 520 ? lit(s, x, y, back, 0, 250) : lit(s, x, y, face, 0, 236 + (t >> 4));
-      put(x, y, e < 256 ? mix(cream(s, x, y), v, e) : v);
+      const v = t > 560 ? back : t < -560 ? face : top;
+      put(x, y, e < 256 ? mix(see(x, y), v, e) : v);
     }
 }
 // what the comb keeps off the cream of one lamp: a slanted patch from its teeth to its back
@@ -320,6 +342,8 @@ function shade(s, P, l, dx, dy) {
   const X = P.x + ((dx * P.up) >> 8), Y = P.y + ((dy * P.up) >> 8), rec = tdiv(65536, of), fx = dx * TALL, fy = dy * TALL;
   const rx = (iabs(n) * HW) >> 14, ry = (iabs(c) * HW) >> 14;
   const x0 = clip((X + Math.min(fx, 0) - rx) >> 8, 0, W), x1 = clip(((X + Math.max(fx, 0) + rx) >> 8) + 2, 0, W), y0 = clip((Y + Math.min(fy, 0) - ry) >> 8, 0, H), y1 = clip(((Y + Math.max(fy, 0) + ry) >> 8) + 2, 0, H);
+  if (x0 >= x1 || y0 >= y1) return;
+  s.box = [Math.min(s.box[0], x0), Math.min(s.box[1], y0), Math.max(s.box[2], x1), Math.max(s.box[3], y1)];
   for (let y = y0; y < y1; y++)
     for (let x = x0, p = y * W + x0; x < x1; x++, p++) {
       const ax = x * 256 - X, ay = y * 256 - Y, t = (((ax * c + ay * n) >> 14) * rec) >> 8; // 256 at the far edge
