@@ -426,7 +426,7 @@ static bool place(const Hex& h, int32_t n, int32_t bent, bool cup) {
   const int32_t *F = FOLD[bent], odd = (n + h.odd + (cup ? 1 : 0)) & 1;
   int32_t R = RSIZE[wide], x = h.x, y = h.y, th = 768;
   if (k4 < 0) th += (-k4 * 94) >> 8, R -= (R * -k4 * 34) >> 16;
-  else if (k4) th += (h.own * k4) >> 9, x += (((h.ox * k4) >> 8) * R) >> 10, y += (((h.oy * k4) >> 8) * R) >> 10;
+  else if (k4) th += (h.own * k4) >> 9, x += (((h.ox * k4) >> 8) * R) >> 9, y += (((h.oy * k4) >> 8) * R) >> 9;
   if (x + R < -2000 || x - R > W * 256 + 2000 || y + R * 2 < 0 || y - R * 2 > H * 256) return false;
   const int32_t cb = F[0], sb = F[1], ce = F[2], se = F[3], sign = cup ? 1 : -1;
   const int32_t z0 = cup ? -(sb >> 3) : (sb * 7) >> 3;
@@ -491,7 +491,7 @@ static void hexagon(const Hex& h) {
     int32_t lit = (nx * LX + ny * LY + nz * LZ) >> 14;
     const bool seen = facing[k];
     if (!seen) lit = -lit;
-    const int32_t shade = clip(96 + ((imax(lit, 0) * 246) >> 10), 0, 256);
+    const int32_t shade = clip(128 + ((imax(lit, 0) * 194) >> 10), 0, 256);
     const int32_t soft = (facing[before] == seen && rank[before] > j ? 1 : 0) | (facing[after] == seen && rank[after] > j ? 2 : 0);
     triangle(b, c, turn, (turn + 1 + (k & 1)) % 3, (turn + 2 - (k & 1)) % 3, tex, L, shade, seen ? gain : 0, soft);
   }

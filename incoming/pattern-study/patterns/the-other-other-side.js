@@ -358,7 +358,7 @@ function hexagon(s, h) {
   const q = n % 3, turn = tdiv(n, 3) % 3, odd = (n + h.odd + (cup ? 1 : 0)) & 1;
   let R = RSIZE[s.n], x = h.x, y = h.y, th = 768;
   if (s.k4 < 0) th += (-s.k4 * 94) >> 8, R -= (R * -s.k4 * 34) >> 16;
-  else if (s.k4) th += (h.own * s.k4) >> 9, x += (((h.ox * s.k4) >> 8) * R) >> 10, y += (((h.oy * s.k4) >> 8) * R) >> 10;
+  else if (s.k4) th += (h.own * s.k4) >> 9, x += (((h.ox * s.k4) >> 8) * R) >> 9, y += (((h.oy * s.k4) >> 8) * R) >> 9;
   if (x + R < -2000 || x - R > W * 256 + 2000 || y + R * 2 < 0 || y - R * 2 > H * 256) return;
   const cb = FOLD[F], sb = FOLD[F + 1], ce = FOLD[F + 2], se = FOLD[F + 3], sign = cup ? 1 : -1;
   const z0 = cup ? -(sb >> 3) : (sb * 7) >> 3;
@@ -389,7 +389,7 @@ function hexagon(s, h) {
     const nx = (ay * bz - az * by) >> 10, ny = (az * bx - ax * bz) >> 10, nz = (ax * by - ay * bx) >> 10;
     let lit = (nx * LX + ny * LY + nz * LZ) >> 14;
     if (!FACING[k]) lit = -lit;
-    const shade = clip(96 + ((Math.max(lit, 0) * 246) >> 10), 0, 256);
+    const shade = clip(128 + ((Math.max(lit, 0) * 194) >> 10), 0, 256);
     const seen = FACING[k];
     const soft = (FACING[before] === seen && RANK[before] > j ? 1 : 0) | (FACING[after] === seen && RANK[after] > j ? 2 : 0);
     const p1 = (turn + 1 + (k & 1)) % 3, p2 = (turn + 2 - (k & 1)) % 3;
