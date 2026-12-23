@@ -595,13 +595,8 @@ static void water(const Glass& g, int32_t y, int32_t far) {
 static void sides(const Glass& g, int32_t y) {
   const Cut k = cuts[&g - G];
   const int32_t cx = g.x >> 4, Y = y * 256 + 128;
-  if (n < 4 && Y > (g.top << 8) + 2000 && Y < g.base - 1200) {  // a long light down the left of it
-    const int32_t inv = 8388608 / k.Rw;
-    for (int32_t x = imax((cx - k.Rw * 3 / 4) >> 8, 0), to = imin((cx - k.Rw / 2) >> 8, W - 1); x <= to; x++) {
-      const int32_t ax = cx - x * 256 - 128, q = (ax * inv) >> 12;
-      if (q > 1130 && q < 1480 && k.R - ax >= 540) line[x] = mix(line[x], SHINE, 150);
-    }
-  }
+  const int32_t lit = (cx - ((k.Rw * 163) >> 8)) >> 8;  // a long light down the left of it
+  if (n < 4 && lit >= 0 && lit < W && k.R - iabs(lit * 256 + 128 - cx) >= 540 && Y > (g.top << 8) + 2000 && Y < g.base - 1200) line[lit] = mix(line[lit], SHINE, 170);
   const int32_t xl = imax((cx - k.R - 128 + 255) >> 8, 0), xr = imin((cx + k.R - 128) >> 8, W - 1);
   const int32_t thick = n > 3 ? 256 : 540;
   int32_t x = xl, e;
@@ -642,7 +637,7 @@ static void glass(const Glass& g, int32_t y, int32_t far) {
     }
     return;
   }
-  const int32_t Rw = k.Rw, inv = 8388608 / Rw, ry = k.ry, thick = n > 3 ? 256 : 540;
+  const int32_t Rw = k.Rw, inv = 8388608 / Rw, ry = k.ry, thick = n > 3 ? 256 : 540, lit = n > 3 ? -1 : (cx - ((Rw * 163) >> 8)) >> 8;
   const uint16_t* S = sums + clip(y + g.S[clip(y, g.top, g.bot)], 0, H - 1) * COLS3;
   const bool straw = g.straw && n < 3;
   const int32_t sx = strawAt(g, Y), sw = g.r > 5000 ? 420 : 300;
@@ -669,7 +664,7 @@ static void glass(const Glass& g, int32_t y, int32_t far) {
     // the glass itself
     if (e < 256) c = mix(c, SHINE, clip(e + 128, 0, 256) * 200 >> 8);
     else if (e < thick) c = mix(c, DARK, 120);
-    else if (dx < 0 && n < 4 && q > 1130 && q < 1480 && e >= 540 && Y > top + 2000 && Y < g.base - 1200) c = mix(c, SHINE, 150);
+    else if (x == lit && Y > top + 2000 && Y < g.base - 1200) c = mix(c, SHINE, 170);
     if (rim) {  // the near side of the rim
       const int32_t arc = (ryT * CIRC[imin(ax * 128 / R, 128)]) >> 8, d = iabs(arc - (Y - top));
       if (d < 260) c = mix(c, SHINE, clip(300 - d, 0, 200));

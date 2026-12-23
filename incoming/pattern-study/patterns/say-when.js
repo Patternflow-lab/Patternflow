@@ -429,6 +429,7 @@ function glass(s, g, y, far) {
   const xl = Math.max((cx - R - 128 + 255) >> 8, 0), xr = Math.min((cx + R - 128) >> 8, W - 1);
   const Rw = Math.max(R - 300, 64), inv = tdiv(8388608, Rw), ry = (Rw * 41) >> 8;
   const lean = iabs(g.tilt >> 8) * (Rw >> 4) >> 4, thick = s.n > 3 ? 256 : 540;
+  const lit = s.n > 3 ? -1 : (cx - ((Rw * 163) >> 8)) >> 8; // a long light down the left of it
   const wet = Y > g.wy - ry - lean - 300 && Y < g.base && g.lev > 0, sure = Y > g.wy + ry + lean + 500;
   const p = clip(y + g.S[clip(y, g.top, g.bot)], 0, H - 1) * 768;
   const sx = strawAt(g, Y), sw = g.r > 5000 ? 420 : 300, straw = g.straw && s.n < 3, sc = (dx) => ((Y + dx) >> 10 & 1 ? 0xfff5f0 : 0xff1e46);
@@ -465,7 +466,7 @@ function glass(s, g, y, far) {
     // the glass itself
     if (e < 256) c = mix(c, SHINE, clip(e + 128, 0, 256) * 200 >> 8);
     else if (e < thick) c = mix(c, DARK, 120);
-    else if (dx < 0 && s.n < 4 && q > 1130 && q < 1480 && e >= 540 && Y > top + 2000 && Y < g.base - 1200) c = mix(c, SHINE, 150);
+    else if (x === lit && Y > top + 2000 && Y < g.base - 1200) c = mix(c, SHINE, 170);
     if (y <= g.top + 6) { // the near side of the rim
       const arc = (ryT * CIRC[Math.min(tdiv(ax * 128, R), 128)]) >> 8, d = iabs(arc - (Y - top));
       if (d < 260) c = mix(c, SHINE, clip(300 - d, 0, 200));
