@@ -151,7 +151,7 @@ static void part(int32_t n) {
 }
 
 static void step() {
-  ph[0] += idle ? 11200000u : 4200000u, ph[1] += idle ? 6200000u : 2420000u, ph[2] += 14600000u, ph[3] += 1820000u, ph[4] += 1340000u, ph[5] += 2380000u, ph[6] += 2020000u, ph[7] += 706000u;
+  ph[0] += idle ? 11200000u : 4200000u, ph[1] += idle ? 6200000u : 2420000u, ph[2] += 14600000u, ph[3] += 1820000u, ph[4] += 1340000u, ph[5] += 2380000u, ph[6] += 2020000u, ph[7] += 1150000u;
   const auto at = [](int32_t k) { return sin16((int32_t)(ph[k] >> 16)); };
   // out when it is over nothing, in when under
   const int32_t pull = at(0) + ((at(1) * 9011) >> 14) + ((at(2) * 5000) >> 14) + 3300 + (k1 < 0 ? k1 * 72 : 0), sway = k2;
@@ -314,7 +314,7 @@ void setup() {
     RS[i + 1024] = 2097152 / root(i * 16384 + 8192);
   }
   for (int32_t i = 0; i <= 1024; i++) UP[i] = root((1024 - i) * 16384);
-  for (int32_t c = 0; c <= 512; c++) RIM[c] = lit(pw(512 - c, 2), 96, 60, 98) + lit(pw(c, 2), 54, 18, 38);
+  for (int32_t c = 0; c <= 512; c++) RIM[c] = lit(pw(512 - c, 3), 120, 80, 126) + lit(pw(c, 3), 112, 18, 50);
   for (int32_t i = 0; i < GLOW; i++) WARM[i] = COOL[i] = 0;
   rs = esp_random();
   if (!rs) rs = 1;

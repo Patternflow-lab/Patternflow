@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Cohesion
 // Family:  liquidmetal
-// Idea:    A liquid with no weight hangs in the dark, lit pearl from one side and violet from the other. Something slow pulls it long; the waist thins to a thread, the thread lets go and leaves a bead behind, and then the pieces drift back and close over one another.
+// Idea:    A liquid with no weight hangs in the dark, garnet inside, lit pearl from one side and violet from the other. Something slow pulls it long; the waist thins to a thread, the thread lets go and leaves a bead behind, and then the pieces drift back and close over one another.
 // Author:  patternflow-lab
 // Date:    2026-12-23
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -79,7 +79,7 @@ const paint = (edge) => {
     const v = pw(c, 4), k = Math.floor((v * 768) / (65536 + 2 * v)) << 8, g = edge < 0 ? 256 - edge : 256, w = (k * g) >> 8;
     WARM[c] = lit(w, 226, 186, 170) + lit(pw(Math.min(c, 512), 16), 40, 40, 38);
     COOL[c] = lit(w, 90, 84, 172);
-    if (c <= 512) RIM[c] = lit(pw(512 - c, 2), 96, 60, 98) + lit(pw(c, 2), 54, 18, 38);
+    if (c <= 512) RIM[c] = lit(pw(512 - c, 3), 120, 80, 126) + lit(pw(c, 3), 112, 18, 50);
   }
 };
 
@@ -135,7 +135,7 @@ function part(s, n) {
 
 function step(s) {
   const { x, y, vx, vy, rho, near, ph, who, tx, ty, pi, pj, pk, pdx, pdy } = s;
-  ph[0] += s.idle ? 11200000 : 4200000, ph[1] += s.idle ? 6200000 : 2420000, ph[2] += 14600000, ph[3] += 1820000, ph[4] += 1340000, ph[5] += 2380000, ph[6] += 2020000, ph[7] += 706000;
+  ph[0] += s.idle ? 11200000 : 4200000, ph[1] += s.idle ? 6200000 : 2420000, ph[2] += 14600000, ph[3] += 1820000, ph[4] += 1340000, ph[5] += 2380000, ph[6] += 2020000, ph[7] += 1150000;
   const at = (k) => sin(ph[k] >>> 16);
   // out when it is over nothing, in when under
   const pull = at(0) + ((at(1) * 9011) >> 14) + ((at(2) * 5000) >> 14) + 3300 + (s.k1 < 0 ? s.k1 * 72 : 0), sway = s.k2;
