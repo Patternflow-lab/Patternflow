@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Sheer
 // Family:  light
-// Idea:    One sheer sheet of light hangs in the dark and never stops breathing, warm at one edge and cool at the other, and wherever it folds over itself or the two edges cross, the light adds up and burns white.
+// Idea:    One sheer sheet of light hangs in the dark and never stops breathing, amber at one edge and violet at the other, and wherever it folds over itself or the two edges cross, the light adds up to rose and burns white at the knots.
 // Author:  patternflow-lab
 // Date:    2026-12-23
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -21,8 +21,8 @@ const W = 64, H = 128;
 const T = 48, R = 65; // threads across the sheet, rows down it, a row every two LEDs
 const TICK = 16667; // microseconds, 60 ticks a second
 const NG = 8; // breaths of air at once
-const WARM = [0x000000, 0x2c100a, 0x7c341a, 0xd2743a, 0xfab876, 0xffe2ba];
-const COOL = [0x000000, 0x081228, 0x163868, 0x3870a8, 0x76aad2, 0xbad6e8];
+const WARM = [0x000000, 0x2e1807, 0x7a4a12, 0xcc8f34, 0xf4c97a, 0xffeec4];
+const COOL = [0x000000, 0x1a1238, 0x46347e, 0x7a64bc, 0xaa9cdc, 0xd6cdf2];
 // e to the minus z squared, z in sixteenths, Q14
 const BELL = [16384, 16320, 16130, 15818, 15391, 14860, 14235, 13530, 12760, 11940, 11086, 10213, 9335, 8467, 7619, 6803, 6027, 5298, 4621, 3999, 3434, 2926, 2474, 2075, 1727, 1426, 1168, 950, 766, 613, 487, 384, 300, 233, 179, 137, 104, 78, 58, 43, 32, 23, 17, 12, 9, 6, 4, 3, 2, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
@@ -117,11 +117,11 @@ const facing = (s, y) => (s.ph[0] >>> 16) + ((sin(s.ph[1] >>> 16) * 5215) >> 14)
 const FAR = 180 * 65536;
 function step(s) {
   const { x, o, ph } = s;
-  ph[0] += 569646, ph[1] += 945612, ph[2] += 1481079, ph[3] -= 2164654, ph[4] += 1936796, ph[5] += 1253221, ph[6] += 797504, ph[7] += 603834;
+  ph[0] += 370269, ph[1] += 614647, ph[2] += 962701, ph[3] -= 1407025, ph[4] += 1258917, ph[5] += 814593, ph[6] += 518377, ph[7] += 392492;
   if (--s.next <= 0) {
-    const d = 132 + rnd(s, 97), row = 1536 + rnd(s, 13312), wide = 1536 + rnd(s, 1792), push = 144 + rnd(s, 113);
+    const d = 180 + rnd(s, 121), row = 1536 + rnd(s, 13312), wide = 1536 + rnd(s, 1792), push = 168 + rnd(s, 137);
     breath(s, d, row, wide, push, 1 + rnd(s, 3), rnd(s, 2), rnd(s, 230));
-    s.next = 66 + rnd(s, 78);
+    s.next = 90 + rnd(s, 106);
   }
   // the wave down the sheet, the pull of one thread on the next, the pull back to rest and the drag of the air
   for (let y = 0, c = 0; y < R; y++) {
@@ -177,7 +177,7 @@ export function draw(display, params) {
   const air = 12 + ((s.k2 * 118) >> 8);
   const hold = s.k4 > 24 ? s.k4 - 24 : s.k4 < -24 ? s.k4 + 24 : 0;
   // three slow things besides the turning: how wide the whole sheet stands, where it hangs, and a light gliding along it
-  const wide = 15400 + ((sin(ph[6] >>> 16) * 2600) >> 14), hang = (sin(ph[7] >>> 16) * 1150) >> 14, lamp = 16384 + ((sin(ph[5] >>> 16) * 13824) >> 14);
+  const wide = 15400 + ((sin(ph[6] >>> 16) * 2600) >> 14), hang = (sin(ph[7] >>> 16) * 560) >> 14, lamp = 16384 + ((sin(ph[5] >>> 16) * 13824) >> 14);
   for (let y = 0; y < H; y++) {
     // the way the sheet faces on this row, how far it is let out, and where its middle is
     const a = facing(s, y);

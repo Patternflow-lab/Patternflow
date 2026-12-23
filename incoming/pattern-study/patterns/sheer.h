@@ -45,8 +45,8 @@ constexpr int32_t TICK = 16667;    // microseconds, 60 ticks a second
 constexpr int32_t NG = 8;          // breaths of air at once
 constexpr int32_t NL = 640;        // thicknesses of light told apart: to ten layers, in 64ths
 constexpr int32_t FAR_ = 180 * 65536;
-static const uint32_t WARM[6] = {0x000000, 0x2c100a, 0x7c341a, 0xd2743a, 0xfab876, 0xffe2ba};
-static const uint32_t COOL[6] = {0x000000, 0x081228, 0x163868, 0x3870a8, 0x76aad2, 0xbad6e8};
+static const uint32_t WARM[6] = {0x000000, 0x2e1807, 0x7a4a12, 0xcc8f34, 0xf4c97a, 0xffeec4};
+static const uint32_t COOL[6] = {0x000000, 0x1a1238, 0x46347e, 0x7a64bc, 0xaa9cdc, 0xd6cdf2};
 // e to the minus z squared, z in sixteenths, Q14
 static const int16_t BELL[66] = {16384, 16320, 16130, 15818, 15391, 14860, 14235, 13530, 12760, 11940, 11086, 10213, 9335, 8467, 7619, 6803, 6027, 5298, 4621, 3999, 3434, 2926, 2474, 2075, 1727, 1426, 1168, 950, 766, 613, 487, 384, 300, 233, 179, 137, 104, 78, 58, 43, 32, 23, 17, 12, 9, 6, 4, 3, 2, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
@@ -116,12 +116,12 @@ static int32_t facing(int32_t y) {
   return (int32_t)(ph[0] >> 16) + ((sin16(ph[1] >> 16) * 5215) >> 14) + ((k3 * 313 * (y - 64)) >> 8) + ((sin16((int32_t)(ph[2] >> 16) + y * 384) * 15000) >> 14) + ((sin16((int32_t)(ph[3] >> 16) + y * 640) * 3000) >> 14);
 }
 static void step() {
-  ph[0] += 569646u, ph[1] += 945612u, ph[2] += 1481079u, ph[3] -= 2164654u, ph[4] += 1936796u, ph[5] += 1253221u, ph[6] += 797504u, ph[7] += 603834u;
+  ph[0] += 370269u, ph[1] += 614647u, ph[2] += 962701u, ph[3] -= 1407025u, ph[4] += 1258917u, ph[5] += 814593u, ph[6] += 518377u, ph[7] += 392492u;
   if (--next_ <= 0) {
-    const int32_t d = 132 + rnd(97), row = 1536 + rnd(13312), wide = 1536 + rnd(1792), push = 144 + rnd(113);
+    const int32_t d = 180 + rnd(121), row = 1536 + rnd(13312), wide = 1536 + rnd(1792), push = 168 + rnd(137);
     const int32_t n = 1 + rnd(3), side = rnd(2), skew = rnd(230);
     breath(d, row, wide, push, n, side, skew);
-    next_ = 66 + rnd(78);
+    next_ = 90 + rnd(106);
   }
   // the wave down the sheet, the pull of one thread on the next, the pull back to rest and the drag of the air
   for (int32_t y = 0; y < R; y++) {
@@ -220,7 +220,7 @@ void draw() {
   const int32_t air = 12 + ((k2 * 118) >> 8);
   const int32_t hold = k4 > 24 ? k4 - 24 : k4 < -24 ? k4 + 24 : 0;
   // three slow things besides the turning: how wide the whole sheet stands, where it hangs, and a light gliding along it
-  const int32_t wide = 15400 + ((sin16(ph[6] >> 16) * 2600) >> 14), hang = (sin16(ph[7] >> 16) * 1150) >> 14, lamp = 16384 + ((sin16(ph[5] >> 16) * 13824) >> 14);
+  const int32_t wide = 15400 + ((sin16(ph[6] >> 16) * 2600) >> 14), hang = (sin16(ph[7] >> 16) * 560) >> 14, lamp = 16384 + ((sin16(ph[5] >> 16) * 13824) >> 14);
   for (int32_t y = 0; y < H; y++) {
     // the way the sheet faces on this row, how far it is let out, and where its middle is
     const int32_t a = facing(y);
