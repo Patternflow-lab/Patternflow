@@ -12,7 +12,7 @@
 // @knobs Going=-1..1, Blooms=0..4, Quarrel=-1..1, Truth=-1..1
 //
 // Knob 1: Going. Where they seem to be going while they stay: up at 0, round and round half way to either side, toward you at 1 and away from you at -1.
-// Knob 2: Blooms. How many: one that fills the panel at 0, about a dozen at 2, a bed of sixty at 4.
+// Knob 2: Blooms. How many: one that fills the panel at 0, about ten at 2, a bed of forty at 4.
 // Knob 3: Quarrel. Who disagrees: nobody at 0, every other bloom goes against its neighbours at 1, and at -1 they are of one mind and pass the light on from bloom to bloom.
 // Knob 4: Truth. What they are really doing: falling fast at -1, slipping an LED a second at 0, and truly climbing at 1.
 
