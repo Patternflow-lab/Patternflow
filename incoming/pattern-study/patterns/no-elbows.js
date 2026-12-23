@@ -175,7 +175,7 @@ function dice(m) {
   noise(A, 16, 256);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const p = y * W + x, lean = sin(y * 512 + A[p] * 60) >> 11;
-    B[p] = ((x + lean) & 63) * 7 + tdiv(y, 1);
+    B[p] = ((x + lean) & 63) * 7 + y;
   }
   const root = new Int32Array(64);
   for (let i = 0; i < 64; i++) root[i] = dice(128);
@@ -277,7 +277,7 @@ function life(s, o, k) {
   o.x += o.vx;
   o.y += o.vy;
   // the mantle leans back from where it is going and wobbles
-  const lean = clip((o.vx * 34 * (256 - s.sw)) >> 8, -5200, 5200) + ((sin(s.t * 47 + k * 14000) * 5) >> 4) - ((o.vx * 40 * s.sw) >> 8) * -1;
+  const lean = clip((o.vx * 34 * (256 - s.sw)) >> 8, -5200, 5200) + ((sin(s.t * 47 + k * 14000) * 5) >> 4) + ((o.vx * 40 * s.sw) >> 8);
   const turn = tdiv(((k & 1 ? -s.turn : s.turn) >> (one ? 0 : 1)) * (256 - s.sw), 256);
   o.bv += (((49152 + turn + clip(lean, -7000, 7000) - o.be) * 5) >> 8) - ((o.bv * 40) >> 8);
   o.be += o.bv;
@@ -422,9 +422,10 @@ function land(s) { // somewhere else, coming in from the top; all of them before
   if (s.bag === 255) s.bag = 1 << s.land;
   do s.land = rnd(s, LANDS.length); while ((s.bag >> s.land) & 1);
   s.bag |= 1 << s.land;
-  const L = LANDS[s.land], sun = rnd(s, 3);
-  s.T1 = (rnd(s, 3) ? L[0] : rnd(s, TILES)) * N + rnd(s, H) * W + rnd(s, W);
-  ramp(G, L, sun === 0 ? 256 : 140 + rnd(s, 116), sun === 1 ? 256 : 140 + rnd(s, 116), sun === 2 ? 256 : 140 + rnd(s, 116));
+  const L = LANDS[s.land], tile = rnd(s, 3) ? L[0] : rnd(s, TILES), y = rnd(s, H), x = rnd(s, W), sun = rnd(s, 3);
+  const r = 140 + rnd(s, 116), g = 140 + rnd(s, 116), b = 140 + rnd(s, 116);
+  s.T1 = tile * N + y * W + x;
+  ramp(G, L, sun === 0 ? 256 : r, sun === 1 ? 256 : g, sun === 2 ? 256 : b);
   s.edge = s.cy - 10 * LED;
   pose(s);
 }
@@ -662,7 +663,7 @@ function arm(s, o, k, i) {
     const m = at >> 8, r = THICK[m] + (((THICK[m + 1] - THICK[m]) * (at & 255)) >> 8), step = Math.max((r * 115) >> 8, tdiv(65536, sc));
     let h = hc;
     if (at < b) h = th + bow - tdiv(bow * 2 * (at >> 4), b >> 4);
-    h += (((sin((at * 5 - A.w * 1) & 65535) * wave) >> 14) * Math.min(at, 20 * LED) >> 8) * 13 >> 8;
+    h += (((sin((at * 5 - A.w) & 65535) * wave) >> 14) * Math.min(at, 20 * LED) >> 8) * 13 >> 8;
     node(s, nn, x, y, Math.max((r * sc) >> 8, 150), h, at);
     const d = (step * sc) >> 8;
     x += (s.C[nn] * d) >> 14;
