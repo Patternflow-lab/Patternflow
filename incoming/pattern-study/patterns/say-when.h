@@ -66,7 +66,7 @@ static const uint8_t REACH[MOTIFS] = {128, 128, 128, 128, 128, 144, 144, 144, 12
 
 struct Glass {
   int32_t x, x1, x2, from, to, p, wait, r, own, tall, shape, want, lev, tilt, tv, rip, top, bot, base, wy, straw;
-  uint32_t drink, tint[3];
+  uint32_t drink, body, tint[3];
   bool on, out, fizz;
   int16_t R[H];  // how wide it is on every row
   int8_t S[H];   // how far up or down water throws the picture there
@@ -86,7 +86,7 @@ static Glass G[MOST];
 static Bubble B[BUBBLES];
 static uint32_t line[W], keep[W * 12], ink[4];
 static int8_t was[MOTIFS];  // the ink each had last time, and one
-static uint32_t rs = 1, kinds = 1u << 7, nights = 0, days = 0;
+static uint32_t rs = 1, kinds = 1u << 7, nights = 2, days = 0;
 static int32_t t = 0, acc = 0, k1 = 0, k2 = 2, k3 = 0, k4 = 15;
 static int32_t head = 0, ahead = 0, scroll = 0, left = 0, kind = 0, lastK = -1, lastJ = -1, nth = 0;
 static int32_t n = 2, phase = 0, hold = 0, side = 1, pg = -1, y0 = 0, y1 = 0, v0 = 0, v1 = 0, nb = 0;
@@ -180,9 +180,9 @@ static int32_t pick(uint32_t& bag, int32_t m, int32_t last) {
   return k;
 }
 static void nextPiece() {
-  const int32_t k = nth ? pick(kinds, MOTIFS, lastK) : 7;  // ducks first
+  const int32_t k = nth ? pick(kinds, MOTIFS, lastK) : 7;  // yellow ducks first
   const int32_t last = lastJ < 8 ? lastJ : -1;
-  int32_t j = (nth & 3) == 3 ? 8 + pick(days, 4, -1) : pick(nights, 8, last);  // every fourth by day
+  int32_t j = (nth & 3) == 3 ? 8 + pick(days, 4, -1) : nth ? pick(nights, 8, last) : 1;  // every fourth by day
   if (j + 1 == was[k]) {  // not in what it wore last time
     const int32_t back = j;
     j = pick(nights, 8, last);
@@ -229,7 +229,12 @@ static void setGlass(Glass& g) {
   g.tall = rnd(256);
   g.shape = rnd(120) - 60;
   g.drink = DRINKS[rnd(DRINKS_N)];
-  for (int32_t i = 0; i < 3; i++) g.tint[i] = 256 - (((255 - ((g.drink >> (16 - i * 8)) & 255)) * 90) >> 8);
+  g.body = 0;
+  for (int32_t i = 0; i < 3; i++) {  // it takes some colour out of what comes through, and has a little light of its own
+    const uint32_t c = (g.drink >> (16 - i * 8)) & 255, own = c > 150 ? ((c - 150) * 110) >> 8 : 0;
+    g.tint[i] = ((256 - (((255 - c) * 90) >> 8)) * (256 - own)) >> 8;
+    g.body = (g.body << 8) | own;
+  }
   g.fizz = !rnd(3);
   g.straw = !rnd(4) ? 1 - 2 * rnd(2) : 0;
   g.want = 2900 + rnd(1000);
@@ -555,7 +560,7 @@ static const Look& look(const Glass& g, int32_t far) {
     o.down[x] = len < 0 ? ~0u : 0u;
     const uint32_t rec = 4194304u / (uint32_t)iabs(len), s = clip((((iabs(dx) * inv) >> 12) - 1500) >> 2, 0, 136);
     for (int32_t i = 0; i < 3; i++) o.f[x][i] = (uint16_t)imin((((rec * g.tint[i]) >> 8) * (256 - s)) >> 8, 65535);
-    o.dark[x] = mix(0, DARK, s);
+    o.dark[x] = mix(g.body, DARK, s);
   }
   return o;
 }

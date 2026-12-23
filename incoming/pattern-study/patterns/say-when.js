@@ -150,8 +150,8 @@ function pick(s, bag, n, last) {
   return k;
 }
 function nextPiece(s) {
-  const k = s.nth ? pick(s, "kinds", MOTIFS, s.lastK) : 7; // ducks first
-  const night = () => pick(s, "nights", 8, s.lastJ < 8 ? s.lastJ : -1);
+  const k = s.nth ? pick(s, "kinds", MOTIFS, s.lastK) : 7; // yellow ducks first
+  const night = () => !s.nth ? 1 : pick(s, "nights", 8, s.lastJ < 8 ? s.lastJ : -1);
   let j = (s.nth & 3) === 3 ? 8 + pick(s, "days", 4, -1) : night(); // every fourth by day
   if (j === s.was[k]) { // not in what it wore last time
     const back = j;
@@ -196,10 +196,10 @@ const EASE = new Int32Array(SLIDE + 1); // a quick push and a long glide, Q12
   for (let i = 1; i <= SLIDE; i++) v = i <= 10 ? v + 440 : v - 100, x += Math.max(v, 0), at.push(x);
   for (let i = 0; i <= SLIDE; i++) EASE[i] = tdiv(at[i] * 4096, x);
 }
-const newGlass = () => ({ on: false, x: 0, x1: 0, x2: 0, from: 0, to: 0, p: SLIDE, wait: 0, out: false, r: 0, own: 0, tall: 0, shape: 0, drink: 0, tint: [0, 0, 0], fizz: false, straw: 0, want: 0, lev: 0, tilt: 0, tv: 0, rip: 0, R: new Int32Array(H + 8), S: new Int32Array(H + 8), top: 0, bot: 0, base: 0, wy: 0 });
+const newGlass = () => ({ on: false, x: 0, x1: 0, x2: 0, from: 0, to: 0, p: SLIDE, wait: 0, out: false, r: 0, own: 0, tall: 0, shape: 0, drink: 0, tint: [0, 0, 0], body: 0, fizz: false, straw: 0, want: 0, lev: 0, tilt: 0, tv: 0, rip: 0, R: new Int32Array(H + 8), S: new Int32Array(H + 8), top: 0, bot: 0, base: 0, wy: 0 });
 const newState = () => ({
   rs: 1, t: 0, acc: 0, init: false, k1: 0, k2: 2, k3: 0, k4: 15,
-  sums: new Uint16Array(H * 768), cols: new Uint32Array(H * 256), head: 0, ahead: 0, scroll: 0, left: 0, kind: 0, lastK: -1, lastJ: -1, nth: 0, kinds: 1 << 7, nights: 0, days: 0, was: new Int32Array(MOTIFS).fill(-1), ink: [0, 0, 0, 0],
+  sums: new Uint16Array(H * 768), cols: new Uint32Array(H * 256), head: 0, ahead: 0, scroll: 0, left: 0, kind: 0, lastK: -1, lastJ: -1, nth: 0, kinds: 1 << 7, nights: 2, days: 0, was: new Int32Array(MOTIFS).fill(-1), ink: [0, 0, 0, 0],
   G: Array.from({ length: MOST }, newGlass), n: 2, phase: 0, hold: 0, side: 1, pg: -1, y0: 0, y1: 0, v0: 0, v1: 0,
   B: Array.from({ length: BUBBLES }, () => ({ on: false, x: 0, y: 0, r: 0, g: 0 })), nb: 0,
   line: new Uint32Array(W), keep: new Uint32Array(W * 12),
@@ -213,7 +213,12 @@ function setGlass(s, g) {
   g.tall = rnd(s, 256);
   g.shape = rnd(s, 120) - 60;
   g.drink = DRINKS[rnd(s, DRINKS.length)];
-  for (let i = 0; i < 3; i++) g.tint[i] = 256 - (((255 - ((g.drink >> (16 - i * 8)) & 255)) * 90) >> 8);
+  g.body = 0;
+  for (let i = 0; i < 3; i++) { // it takes some colour out of what comes through, and has a little light of its own
+    const c = (g.drink >> (16 - i * 8)) & 255, own = (Math.max(c - 150, 0) * 110) >> 8;
+    g.tint[i] = ((256 - (((255 - c) * 90) >> 8)) * (256 - own)) >> 8;
+    g.body = (g.body << 8) | own;
+  }
   g.fizz = !rnd(s, 3);
   g.straw = !rnd(s, 4) ? 1 - 2 * rnd(s, 2) : 0;
   g.want = 2900 + rnd(s, 1000);
@@ -492,7 +497,7 @@ function look(s, g, cx, R, far, xa, xb) {
     M[x + 1] = m += len;
     const rec = tdiv(4194304, iabs(len)), k = clip((((iabs(dx) * inv) >> 12) - 1500) >> 2, 0, 136);
     for (let i = 0; i < 3; i++) F[x * 3 + i] = Math.min((((rec * g.tint[i]) >> 8) * (256 - k)) >> 8, 65535);
-    D[x] = mix(0, DARK, k);
+    D[x] = mix(g.body, DARK, k);
   }
 }
 export function draw(display, params) {
