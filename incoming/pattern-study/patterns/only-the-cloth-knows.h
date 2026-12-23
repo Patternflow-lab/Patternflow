@@ -29,9 +29,9 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W = 64, H = 128, N = 22, NN = N * N;
+constexpr int32_t W = 64, H = 128, N = 20, NN = N * N;
 constexpr int32_t TICK = 33333;           // 30 ticks a second, and the frames between are drawn between
-constexpr int32_t LEN = 1219;             // from thread to thread, 256 to a LED
+constexpr int32_t LEN = 1347;             // from thread to thread, 256 to a LED
 constexpr int32_t CP = 222, SP = 128;     // we look down on it by 30 degrees
 constexpr int32_t YP = 131 * 256, RP = 23 * 256;  // the pedestal: how far down its top is, and how wide
 constexpr int32_t NF = 512, NC = 12, TX = 64, ROW = 512, INK = 4;  // a dye is a row of 512 lights
@@ -56,19 +56,21 @@ static const uint32_t DYE[NC][3] = {
 };
 // the dyes of a cloth, its print, its hem and its lining, and then the room behind it, high and low
 static const uint32_t CUTS[NC][6] = {
-    {0, 4, 7, 6, 0x04203c, 0x086070},
-    {1, 7, 10, 5, 0x3c0628, 0x90204c},
-    {2, 10, 7, 8, 0x280848, 0x682088},
-    {3, 7, 6, 4, 0x04302c, 0x147450},
-    {4, 0, 7, 1, 0x100c44, 0x3828a0},
-    {5, 7, 10, 2, 0x04184c, 0x1460a4},
-    {6, 1, 7, 0, 0x400830, 0x902070},
-    {7, 0, 1, 0, 0x042c40, 0x087088},
-    {8, 7, 9, 6, 0x1c0848, 0x502898},
-    {10, 1, 5, 3, 0x3c0440, 0x8c1c70},
-    {9, 8, 10, 8, 0x501008, 0xa83018},
-    {7, 5, 10, 2, 0x240850, 0x6c2cb0},
+    {0, 4, 7, 6, 0x2c1458, 0x0894a4},
+    {1, 7, 10, 5, 0x3c1400, 0xb81c48},
+    {2, 10, 7, 8, 0x58102c, 0x7424c0},
+    {3, 7, 6, 4, 0x043c5c, 0x149c50},
+    {4, 0, 7, 1, 0x500848, 0x2828d8},
+    {5, 7, 10, 2, 0x043c28, 0x1078d8},
+    {6, 1, 7, 0, 0x481c00, 0xb8186c},
+    {7, 0, 1, 0, 0x2c0838, 0x10346c},
+    {8, 7, 9, 6, 0x0c2c40, 0x7c7884},
+    {10, 1, 5, 3, 0x2c0c50, 0xa82418},
+    {9, 8, 10, 8, 0x4c2404, 0x5c8408},
+    {7, 5, 10, 2, 0x3c0828, 0xa86404},
 };
+// where the light on the wall comes from, how strong it is, and how fast it dies away
+static const int16_t LAMP[5][4] = {{32, 150, 330, 21}, {-20, 30, 330, 25}, {32, 44, 300, 40}, {84, 90, 330, 25}, {32, -30, 330, 21}};
 // what stands under the cloth: where up to five are, how wide and how tall, in LEDs
 static const int8_t STAND[5][5][4] = {
     {{0, 0, 19, 98}},
@@ -82,14 +84,14 @@ struct Thread {
   int32_t x, y, z;
 };
 struct Thing {
-  int32_t x, y, z, w, h, a, a0, c, s, r, tip, ph, turn, k, hop, up, v, pin, mx, my, mz, da;
+  int32_t x, y, z, w, h, a, a0, c, s, r, tip, ph, turn, k, hop, up, low, v, pin, mx, my, mz, da;
 };
 
 static float cornersK = 0.0f, hiddenK = 2.0f, starchK = 0.0f, hauntK = 0.06f;  // where the Lab opens them
 static int32_t k1, k2 = 2, k3, k4 = 15, starched = 999;
 static uint32_t rs = 1;
 static bool started = false;
-static int32_t acc = 0, now_ = 0, end_ = 0, how = 0, cut = 0, flip = 1, handX = 0, handY = 0, sideways = 0;
+static int32_t acc = 0, now_ = 0, mid = 0, end_ = 0, how = 0, nth = 0, cut = 0, lamp = 0, flip = 1, handX = 0, handY = 0, sideways = 0;
 static Thing things[5];
 static int16_t SINE[1024], PULL[NF], BEND[NF], BACK[512];
 static uint16_t RT[1024], NRM[1024];
@@ -143,7 +145,8 @@ static void shades(uint32_t* R, const uint32_t* d) {
   }
 }
 static void print(int32_t k) {  // the cloth laid flat, 64 by 64
-  for (int32_t j = 0; j < INK; j++) shades(RAMP + j * ROW, DYE[CUTS[cut][j]]);
+  const int32_t flop = (nth / NC) & 1;  // every other time round the dyes change places
+  for (int32_t j = 0; j < INK; j++) shades(RAMP + j * ROW, DYE[CUTS[cut][j < 2 ? j ^ flop : j]]);
   uint16_t* t = TEX;
   for (int32_t y = 0; y < TX; y++)
     for (int32_t x = 0; x < TX; x++) {
@@ -171,13 +174,14 @@ static void print(int32_t k) {  // the cloth laid flat, 64 by 64
     }
 }
 static void room() {  // a column at a time
-  const uint32_t* c = CUTS[cut];
+  const uint32_t *c = CUTS[cut], flop = (nth / NC) & 1, lit = flop ? c[4] * 2 : c[5], dim = flop ? (c[5] >> 2) & 0x3f3f3f : c[4], tint = mix(0xc8b8a8, lit, 90);
+  const int16_t* p = LAMP[lamp];
   uint32_t* q = ROOM;
   for (int32_t x = 0; x < W; x++)
     for (int32_t y = 0; y < H; y++) {
-      const int32_t wx = iabs(x * 2 - 63), p = y < PED0 ? 0 : PED[x * LOW + y - PED0];
-      if (p) *q++ = p < 128 ? mix(0x302838, 0xfff0e0, p * 2) : mix(0x181020, 0xb8a0c0, (p - 128) * 2);
-      else *q++ = mix(0, mix(c[4], c[5], imin(256, y * 2 + (wx >> 2))), imin(256, 300 - ((wx * wx) >> 4)));
+      const int32_t e = y < PED0 ? 0 : PED[x * LOW + y - PED0], ax = x - p[0], ay = y - p[1];
+      if (e) *q++ = e < 128 ? mix(0x20182c, tint, e * 2) : mix(0x100818, 0x80688c, (e - 128) * 2);
+      else *q++ = mix(dim, lit, clip(p[2] - ((isqrt((ax * ax + ay * ay) << 6) * p[3]) >> 6), 0, 256));
     }
 }
 static inline int32_t nearness(int32_t y, int32_t z) { return ((z * CP - y * SP) >> 9) + 10240; }  // how near something is, 128 to a LED
@@ -228,25 +232,19 @@ void setup() {
       if (ey < -d) continue;
       if (ey <= d) {
         PED[o] = (uint8_t)(1 + (clip(236 - ((dx * dx) >> 4) - ey * 3, 40, 252) >> 1));
-        DEPTH[o] = nearness(YP, ey * 256) * 65536;
+        DEPTH[o] = (nearness(YP, ey * 256) - 200) * 65536;
       } else {
         PED[o] = (uint8_t)(128 + (clip(200 - (dx + 63) * 2, 20, 252) >> 1));
-        DEPTH[o] = nearness(YP + 4096, h * 128) * 65536;
+        DEPTH[o] = (nearness(YP + 4096, h * 128) - 200) * 65536;
       }
     }
   SEEN = frame;
 }
 
-static void thrown() {
-  cut = (cut + 1 + rnd(NC - 1)) % NC;
-  print(rnd(6));
-  room();
-  now_ = 0;
-  end_ = 200 + rnd(90);
-  how = rnd(3);
+static void others() {  // whoever is there next
   flip = rnd(2) ? 1 : -1;
   for (Thing& t : things) {
-    t.k = 94 + rnd(11);
+    t.k = 92 + rnd(15);
     t.a0 = t.a = rnd(1024);
     t.turn = rnd(1024);
     t.ph = rnd(1024);
@@ -254,6 +252,18 @@ static void thrown() {
     t.w = t.h = t.up = t.v = 0;
     t.pin = -1;
   }
+}
+static void thrown() {
+  nth++;
+  cut = nth * 5 % NC;
+  lamp = nth * 2 % 5;
+  print(rnd(6));
+  room();
+  now_ = 0;
+  mid = 140 + rnd(50);
+  end_ = mid + 150 + rnd(60);
+  how = rnd(3);
+  others();
   const int32_t a = rnd(1024), c = cosine(a), n = sine(a), tx = rnd(60) - 30, tz = rnd(60) - 30, f = rnd(1024), g = rnd(1024);
   for (int32_t j = 0, q = 0; j < N; j++)
     for (int32_t i = 0; i < N; i++, q++) {
@@ -273,8 +283,9 @@ static void starch() {
 }
 static void stir() {  // what they do
   const int32_t h = k4 + 256;
-  const bool gone = how == 2 && now_ > end_ - 44;        // they can be gone before the cloth is
+  const bool gone = (now_ >= mid && now_ < mid + 34) || (how == 2 && now_ > end_ - 44);  // they can be gone before the cloth is
   const int32_t close = clip(520 - now_ * 3, 256, 380);  // once the cloth is on them they draw together, so that it hangs between
+  if (now_ == mid) others();
   for (int32_t i = 0; i < 5; i++) {
     Thing& t = things[i];
     const int8_t* p = STAND[k2 - 1][i];
@@ -284,6 +295,11 @@ static void stir() {  // what they do
       t.w = w;
       t.h = tall;
     }
+    if (now_ == mid + 34) {  // the next one gets up out of the pedestal
+      t.w = w;
+      t.h = t.low = tall;
+    }
+    t.low -= imin(560, ((t.low >> 3) + 7) & -8);
     t.w += (w - t.w) >> 3;
     t.h += (tall - t.h) >> 3;
     t.ph += 7 + i;
@@ -304,7 +320,7 @@ static void stir() {  // what they do
       t.x = 8192 + p[0] * flip * close + sway * 2;
       t.z = p[1] * 256 + nod * 2;
     }
-    t.y = YP - (t.h >> 1) - t.up - bob;
+    t.y = YP - (t.h >> 1) + t.low - t.up - bob;
     const int32_t a = t.a0 + ((sine(t.ph + t.turn) * h) >> 9);
     t.da = (a - t.a) * 3;
     t.a = a;
@@ -437,20 +453,24 @@ static void normals() {  // which way the cloth faces, and how lit that is: the 
       const int32_t su = i && i < N - 1 ? 1 : 2, sv = j && j < N - 1 ? 1 : 2;
       const int32_t ux = (b.x - a.x) * su, uy = (b.y - a.y) * su, uz = (b.z - a.z) * su, vx = (d.x - c.x) * sv, vy = (d.y - c.y) * sv, vz = (d.z - c.z) * sv;
       int32_t nx = (uy * vz - uz * vy) >> 10, ny = (uz * vx - ux * vz) >> 10, nz = (ux * vy - uy * vx) >> 10;
-      uint32_t m = (uint32_t)(nx * nx + ny * ny + nz * nz) >> 17;
-      if (m > 1023) {  // pulled far out of shape
-        nx >>= 4;
-        ny >>= 4;
-        nz >>= 4;
-        m = (uint32_t)(nx * nx + ny * ny + nz * nz) >> 17;
-        if (m > 1023) m = 1023;
+      if (iabs(nx) + iabs(ny) + iabs(nz) > 40000) {  // pulled far out of shape
+        nx >>= 6;
+        ny >>= 6;
+        nz >>= 6;
       }
-      const int32_t k = NRM[m];
+      int32_t m = (nx * nx + ny * ny + nz * nz) >> 17;
+      if (m > 1023) {
+        nx >>= 2;
+        ny >>= 2;
+        nz >>= 2;
+        m >>= 4;
+      }
+      const int32_t k = NRM[imin(m, 1023)];
       nx = (nx * k) >> 16;
       ny = (ny * k) >> 16;
       nz = (nz * k) >> 16;
       F[q] = {nx, ny, nz};
-      LIT[q] = (int16_t)clip((nx * -122 + ny * -150 + nz * 150) >> 3, -8191, 8191);
+      LIT[q] = (int16_t)clip((nx * -152 + ny * -118 + nz * 154) >> 3, -8191, 8191);
     }
 }
 static void tick() {
@@ -465,6 +485,7 @@ static void tick() {
   }
   if (off)
     for (Thing& t : things) t.pin = -1;
+  int32_t lowest = -1;
   const int32_t M = (N >> 1) * N + (N >> 1), ax = off ? 0 : (things[0].x - P[M].x) >> 5, az = off ? 0 : (things[0].z - P[M].z) >> 5;  // it finds them
   for (int32_t j = 0, q = 0; j < N; j++)
     for (int32_t i = 0; i < N; i++, q++) {
@@ -486,13 +507,14 @@ static void tick() {
         const int32_t far = imax(iabs(i - handX), iabs(j - handY));
         HOLD[q] = 0;
         if (far < (now_ - end_ + 1) * 3) {
-          vy = imax(vy - 420, -1900);
+          vy = imax(vy - 300, -1100);
           vx = clip(vx + sideways, -600, 600);
         }
       }
       p.x = o.x + vx;
       p.y += vy + 84;
       p.z = o.z + vz;
+      lowest = imax(lowest, p.y * CP + p.z * SP);
     }
   for (int32_t it = 0; it < 2; it++) {
     if (!it) {
@@ -508,7 +530,7 @@ static void tick() {
   for (Thing& t : things) touch(t);
   table();
   normals();
-  if (now_ > end_ + 28) {
+  if (off && (lowest < 0 || now_ > end_ + 70)) {  // the last of it has gone out at the top
     thrown();
     normals();
   }
@@ -527,6 +549,7 @@ void update(float dt, const InputFrame& input) {
   if (!started) {
     started = true;
     rs = esp_random() | 1;
+    nth = rnd(120);
     thrown();
     normals();
     for (int32_t i = 0; i < 40; i++) tick();
@@ -551,26 +574,29 @@ static void patch(int32_t a, int32_t i, int32_t j) {  // four threads, and the c
   const int32_t *L = side ? SZ + NN * 2 : SZ + NN, im = IN[m], jn = IN[n];
   // from dot to dot along the cloth and across it: where on the panel, how near, and where on the print and how lit
   const int32_t wx = ((((tx - ux) * jn) >> 16) * im) >> 16, wy = ((((ty - uy) * jn) >> 16) * im) >> 16, mx = (ux * im) >> 16, my = (uy * im) >> 16, nx = (vx * jn) >> 16, ny = (vy * jn) >> 16;
-  const int32_t zu = ((zb - za + zd - zc) * im) >> 12, zv = ((zc - za + zd - zb) * jn) >> 12, la = L[a], lb = L[b], lc = L[c], ld = L[d], lu = ((lb - la + ld - lc) * im) >> 17, lv = ((lc - la + ld - lb) * jn) >> 17;
-  const int32_t cu = (CELL * im) >> 16, cv = (CELL * jn) >> 16, du = zu * 2048 + lu, dv = zv * 2048 + lv, dw = wadd(wmul(wx, 65536), wy), dn = wadd(wmul(nx, 65536), ny);
+  const int32_t zu = ((zb - za + zd - zc) * im) >> 12, zv = ((zc - za + zd - zb) * jn) >> 12, la = L[a], lb = L[b], lc = L[c], ld = L[d], luv = ((((ld - lc - lb + la) * im) >> 12) * jn) >> 16, lv = (((lc - la) * jn) >> 12) + (luv >> 1);
+  const int32_t cu = (CELL * im) >> 16, cv = (CELL * jn) >> 16, du = zu * 2048, dv = zv * 2048, dw = wadd(wmul(wx, 65536), wy), dn = wadd(wmul(nx, 65536), ny);
   int32_t q = wadd(wmul(xa + ((mx + nx) >> 1), 65536), ya + ((my + ny) >> 1)), step = wadd(wmul(mx + (wx >> 1), 65536), my + (wy >> 1));
   const int32_t g0 = i * CELL + 512 + (cu >> 1);
-  int32_t z = ((za * 3 + zb + zc - zd) * 8 + ((zu + zv) >> 1)) * 2048 + ((la * 3 + lb + lc - ld + lu * 2 + lv * 2) >> 2), v = j * CELL + 512 + (cv >> 1);
+  int32_t z = ((za * 3 + zb + zc - zd - (side ? 240 : 0)) * 8 + ((zu + zv) >> 1)) * 2048, lu = (((lb - la) * im) >> 12) + (luv >> 1), l = la * 16 + ((lu + lv) >> 1), v = j * CELL + 512 + (cv >> 1);
   for (int32_t k = 0; k < n; k++) {
     const uint16_t* T = side ? LINING : TEX + (v >> 10) * TX;
-    int32_t p = q, y = z, g = g0;
+    const int32_t dy = du + (lu >> 4);
+    int32_t p = q, y = z + (l >> 4), g = g0;
     for (int32_t e = 0; e < m; e++) {
       int32_t* o = SEEN + ((uint32_t)p >> 24) * COL + ((p >> 8) & 255);
       const int32_t t = y + T[g >> 10];
       const int32_t was = *o;
       *o = t > was ? t : was;
       p = wadd(p, step);
-      y += du;
+      y += dy;
       g += cu;
     }
     q = wadd(q, dn);
     step = wadd(step, dw);
     z += dv;
+    l += lv;
+    lu += luv;
     v += cv;
   }
 }
@@ -590,8 +616,8 @@ void draw() {
     SY[q] = b;
     SZ[q] = nearness(y, z);
     AT[q] = a < 320 || a >= (W + EX * 2) * 256 - 320 || b < 320 || b >= COL * 256 - 320 ? -1 : (a >> 8) * COL + (b >> 8);
-    LF[q] = clip((l >> 4) + 100, 96, 416);
-    LB[q] = clip((-l >> 4) + 90, 96, 416);
+    LF[q] = clip((l * 3 >> 6) + 74, 24, 496);
+    LB[q] = clip((l * -3 >> 6) + 60, 24, 496);
   }
   // the near end of it first, and then what that hides need not be drawn
   const int32_t fj = SZ[N >> 1] > SZ[NN - (N >> 1)] ? 0 : N - 2, fi = SZ[(N >> 1) * N] > SZ[(N >> 1) * N + N - 1] ? 0 : N - 2;
@@ -601,12 +627,12 @@ void draw() {
       patch(v * N + u, u, v);
     }
   const uint32_t* B = ROOM;
-  for (int32_t x = 0; x < W; x++) {
+  for (int32_t x = 0; x < W; x++, B += H) {
     const int32_t* q = SEEN + (x + EX) * COL + EX;
-    for (int32_t y = 0; y < H; y++, B++) {
-      const int32_t v = *q++ & 2047;
-      const uint32_t c = v ? RAMP[v] : *B;
-      PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
+    for (int32_t y = 0; y < H; y++) {
+      const int32_t v = q[y] & 2047;
+      const uint8_t* c = (const uint8_t*)(v ? RAMP + v : B + y);  // blue first
+      PFCanvas::setPixel(x, y, c[2], c[1], c[0]);
     }
   }
   PFCanvas::present();

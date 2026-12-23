@@ -16,8 +16,8 @@
 // Knob 3: Starch. How stiff the cloth is: at -1 it clings and falls in fine folds, at 1 it stands out in a few hard ones.
 // Knob 4: Haunt. How restless they are: at -1 they stand still, at 1 they turn, lean and jump.
 //
-const W = 64, H = 128, N = 22, NN = N * N, TICK = 33333; // 30 ticks a second, and the frames between are drawn between
-const LEN = 1219; // from thread to thread, 256 to a LED
+const W = 64, H = 128, N = 20, NN = N * N, TICK = 33333; // 30 ticks a second, and the frames between are drawn between
+const LEN = 1347; // from thread to thread, 256 to a LED
 const CP = 222, SP = 128; // we look down on it by 30 degrees
 const YP = 131 * 256, RP = 23 * 256; // the pedestal: how far down its top is, and how wide
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v), iabs = (v) => (v < 0 ? -v : v), tdiv = (a, b) => (a / b) | 0;
@@ -47,16 +47,16 @@ const DYE = [
 ];
 // the dyes of a cloth, its print, its hem and its lining, and then the room behind it, high and low
 const CUTS = [
-  [0, 4, 7, 6, 0x04203c, 0x086070], [1, 7, 10, 5, 0x3c0628, 0x90204c], [2, 10, 7, 8, 0x280848, 0x682088], [3, 7, 6, 4, 0x04302c, 0x147450], [4, 0, 7, 1, 0x100c44, 0x3828a0], [5, 7, 10, 2, 0x04184c, 0x1460a4],
-  [6, 1, 7, 0, 0x400830, 0x902070], [7, 0, 1, 0, 0x042c40, 0x087088], [8, 7, 9, 6, 0x1c0848, 0x502898], [10, 1, 5, 3, 0x3c0440, 0x8c1c70], [9, 8, 10, 8, 0x501008, 0xa83018], [7, 5, 10, 2, 0x240850, 0x6c2cb0],
+  [0, 4, 7, 6, 0x2c1458, 0x0894a4], [1, 7, 10, 5, 0x3c1400, 0xb81c48], [2, 10, 7, 8, 0x58102c, 0x7424c0], [3, 7, 6, 4, 0x043c5c, 0x149c50], [4, 0, 7, 1, 0x500848, 0x2828d8], [5, 7, 10, 2, 0x043c28, 0x1078d8],
+  [6, 1, 7, 0, 0x481c00, 0xb8186c], [7, 0, 1, 0, 0x2c0838, 0x10346c], [8, 7, 9, 6, 0x0c2c40, 0x7c7884], [10, 1, 5, 3, 0x2c0c50, 0xa82418], [9, 8, 10, 8, 0x4c2404, 0x5c8408], [7, 5, 10, 2, 0x3c0828, 0xa86404],
 ];
 const NC = CUTS.length, TX = 64, ROW = 512, INK = 4; // a dye is a row of 512 lights
 function shades(R, o, d) {
   for (let i = 0; i < ROW; i++) { const l = clip(i - 88, 0, 335); R[o + i] = l < 192 ? mix(d[0], d[1], tdiv(l * 4, 3)) : l < 272 ? mix(d[1], d[2], (l - 192) >> 1) : mix(mix(d[1], d[2], 40), d[2], (l - 272) * 4); }
 }
 function print(s, k) { // the cloth laid flat, 64 by 64
-  const T = s.tex, dots = (v) => (v & 15) * 2 - 15;
-  for (let j = 0; j < INK; j++) shades(s.ramp, j * ROW, DYE[CUTS[s.cut][j]]);
+  const T = s.tex, flop = tdiv(s.nth, NC) & 1, dots = (v) => (v & 15) * 2 - 15;
+  for (let j = 0; j < INK; j++) shades(s.ramp, j * ROW, DYE[CUTS[s.cut][j < 2 ? j ^ flop : j]]);
   for (let y = 0; y < TX; y++) for (let x = 0; x < TX; x++) {
     const ax = iabs(x * 2 - 63), ay = iabs(y * 2 - 63), m = Math.max(ax, ay); let q = 0;
     if (k === 0) q = m > 48 ? 1 : 0; // a border
@@ -76,14 +76,15 @@ const near = (y, z) => ((z * CP - y * SP) >> 9) + 10240; // how near something i
 for (let x = 0; x < W; x++) for (let k = 0; k < LOW; k++) {
   const dx = x * 2 - 63, h2 = 2116 - dx * dx, ey = (PED0 + k - ((YP * CP) >> 16)) * 2; if (h2 <= 0) continue;
   const h = isqrt(h2), d = h >> 1; if (ey < -d) continue;
-  if (ey <= d) { PED[x * LOW + k] = 1 + (clip(236 - ((dx * dx) >> 4) - ey * 3, 40, 252) >> 1); DEPTH[x * LOW + k] = near(YP, ey * 256) * 65536; }
-  else { PED[x * LOW + k] = 128 + (clip(200 - (dx + 63) * 2, 20, 252) >> 1); DEPTH[x * LOW + k] = near(YP + 4096, h * 128) * 65536; }
+  if (ey <= d) { PED[x * LOW + k] = 1 + (clip(236 - ((dx * dx) >> 4) - ey * 3, 40, 252) >> 1); DEPTH[x * LOW + k] = (near(YP, ey * 256) - 200) * 65536; }
+  else { PED[x * LOW + k] = 128 + (clip(200 - (dx + 63) * 2, 20, 252) >> 1); DEPTH[x * LOW + k] = (near(YP + 4096, h * 128) - 200) * 65536; }
 }
+const LAMP = [[32, 150, 330, 21], [-20, 30, 330, 25], [32, 44, 300, 40], [84, 90, 330, 25], [32, -30, 330, 21]]; // where the light on the wall comes from, how strong, and how fast it dies away
 function room(s) {
-  const c = CUTS[s.cut], B = s.bg;
+  const c = CUTS[s.cut], B = s.bg, p = s.lamp, flop = tdiv(s.nth, NC) & 1, lit = flop ? c[4] * 2 : c[5], dim = flop ? (c[5] >> 2) & 0x3f3f3f : c[4], tint = mix(0xc8b8a8, lit, 90);
   for (let x = 0, o = 0; x < W; x++) for (let y = 0; y < H; y++, o++) {
-    const wx = iabs(x * 2 - 63), p = y < PED0 ? 0 : PED[x * LOW + y - PED0];
-    B[o] = p ? (p < 128 ? mix(0x302838, 0xfff0e0, p * 2) : mix(0x181020, 0xb8a0c0, (p - 128) * 2)) : mix(0, mix(c[4], c[5], Math.min(256, y * 2 + (wx >> 2))), Math.min(256, 300 - ((wx * wx) >> 4)));
+    const e = y < PED0 ? 0 : PED[x * LOW + y - PED0], ax = x - LAMP[p][0], ay = y - LAMP[p][1], g = clip(LAMP[p][2] - (isqrt((ax * ax + ay * ay) << 6) * LAMP[p][3] >> 6), 0, 256);
+    B[o] = e ? (e < 128 ? mix(0x20182c, tint, e * 2) : mix(0x100818, 0x80688c, (e - 128) * 2)) : mix(dim, lit, g);
   }
 }
 
@@ -93,14 +94,17 @@ const STAND = [[[0, 0, 19, 98]], [[-15, -1, 10, 108], [15, 1, 9, 100]], [[0, -4,
 function newState() {
   const a = () => new Int32Array(NN), b = () => new Int16Array(NN);
   const s = { init: 0, rs: 1, acc: 0, X: a(), Y: a(), Z: a(), OX: a(), OY: a(), OZ: a(), NX: b(), NY: b(), NZ: b(), S: b(), HOLD: new Uint8Array(NN), tex: new Uint16Array(TX * TX), ramp: new Uint32Array(INK * ROW), bg: new Uint32Array(W * H),
-    t: 0, end: 0, how: 0, cut: 0, flip: 1, hx: 0, hy: 0, vx: 0, T: [], k1: 0, k2: 2, k3: 0, k4: 15, starch: 999 };
-  for (let i = 0; i < 5; i++) s.T.push({ x: 0, y: 0, z: 0, w: 0, h: 0, a: 0, a0: 0, c: 256, s: 0, r: 0, tip: 0, ph: 0, turn: 0, k: 100, hop: 0, up: 0, v: 0, pin: -1, mx: 0, my: 0, mz: 0, da: 0 });
+    t: 0, mid: 0, end: 0, how: 0, nth: 0, cut: 0, lamp: 0, flip: 1, hx: 0, hy: 0, vx: 0, T: [], k1: 0, k2: 2, k3: 0, k4: 15, starch: 999 };
+  for (let i = 0; i < 5; i++) s.T.push({ x: 0, y: 0, z: 0, w: 0, h: 0, a: 0, a0: 0, c: 256, s: 0, r: 0, tip: 0, ph: 0, turn: 0, k: 100, hop: 0, up: 0, low: 0, v: 0, pin: -1, mx: 0, my: 0, mz: 0, da: 0 });
   return s;
 }
+function others(s) { // whoever is there next
+  s.flip = rnd(s, 2) ? 1 : -1;
+  for (const t of s.T) { t.k = 92 + rnd(s, 15); t.a0 = t.a = rnd(s, 1024); t.turn = rnd(s, 1024); t.ph = rnd(s, 1024); t.hop = 60 + rnd(s, 60); t.w = t.h = t.up = t.v = 0; t.pin = -1; }
+}
 function thrown(s) {
-  s.cut = (s.cut + 1 + rnd(s, NC - 1)) % NC; print(s, rnd(s, 6)); room(s);
-  s.t = 0; s.end = 200 + rnd(s, 90); s.how = rnd(s, 3); s.flip = rnd(s, 2) ? 1 : -1;
-  for (const t of s.T) { t.k = 94 + rnd(s, 11); t.a0 = t.a = rnd(s, 1024); t.turn = rnd(s, 1024); t.ph = rnd(s, 1024); t.hop = 60 + rnd(s, 60); t.w = t.h = t.up = t.v = 0; t.pin = -1; }
+  s.nth++; s.cut = s.nth * 5 % NC; s.lamp = s.nth * 2 % 5; print(s, rnd(s, 6)); room(s);
+  s.t = 0; s.mid = 140 + rnd(s, 50); s.end = s.mid + 150 + rnd(s, 60); s.how = rnd(s, 3); others(s);
   const a = rnd(s, 1024), c = cos(a), n = sin(a), tx = rnd(s, 60) - 30, tz = rnd(s, 60) - 30, f = rnd(s, 1024), g = rnd(s, 1024);
   for (let j = 0, q = 0; j < N; j++) for (let i = 0; i < N; i++, q++) {
     const u = (i * 2 - N + 1) * (LEN >> 1), v = (j * 2 - N + 1) * (LEN >> 1), x = (u * c - v * n) >> 8, z = (u * n + v * c) >> 8;
@@ -110,18 +114,21 @@ function thrown(s) {
 }
 function starch(s) { s.starch = s.k3; const k = s.k3 + 256, b = 6 + ((k * k) >> 11); for (let i = 0; i < NF; i++) BEND[i] = PULL[i] > 0 ? PULL[i] : (PULL[i] * b) >> 8; }
 function stir(s) { // what they do
-  const h = s.k4 + 256, P = STAND[s.k2 - 1], gone = s.how === 2 && s.t > s.end - 44; // they can be gone before the cloth is
+  const h = s.k4 + 256, P = STAND[s.k2 - 1], gone = (s.t >= s.mid && s.t < s.mid + 34) || (s.how === 2 && s.t > s.end - 44); // they can be gone before the cloth is
+  if (s.t === s.mid) others(s);
   const close = clip(520 - s.t * 3, 256, 380); // once the cloth is on them they draw together, so that it hangs between
   for (let i = 0; i < 5; i++) {
     const t = s.T[i], ox = t.x, oy = t.y, oz = t.z, p = i < s.k2 ? P[i] : null, w = p && !gone ? p[2] * 256 : 0, tall = p && !gone ? tdiv(p[3] * 256 * t.k, 100) : 0;
     if (s.t === 1 || gone) { t.w = w; t.h = tall; }
+    if (s.t === s.mid + 34) { t.w = w; t.h = t.low = tall; } // the next one gets up out of the pedestal
+    t.low -= Math.min(560, (t.low >> 3) + 7 & -8);
     t.w += (w - t.w) >> 3; t.h += (tall - t.h) >> 3;
     t.ph += 7 + i;
     const sway = (sin(t.ph) * h) >> 8, nod = (sin(t.ph * 2 + 300) * h) >> 8, bob = (sin(t.ph + (t.ph >> 1) + 200) * h) >> 6;
     if (t.up > 0 || t.v < 0) { t.v += 70; t.up -= t.v; if (t.up <= 0) t.up = t.v = 0; } // it jumps
     else if (--t.hop < 0) { t.hop = 30 + rnd(s, 70); const v = 300 + rnd(s, 300); if (h > 200) { t.v = -((h * v) >> 8); t.up = 1; } }
     if (p) { t.x = 8192 + p[0] * s.flip * close + sway * 2; t.z = p[1] * 256 + nod * 2; }
-    t.y = YP - (t.h >> 1) - t.up - bob;
+    t.y = YP - (t.h >> 1) + t.low - t.up - bob;
     const a = t.a0 + ((sin(t.ph + t.turn) * h) >> 9); t.da = (a - t.a) * 3; t.a = a; t.c = cos(a); t.s = sin(a);
     t.mx = t.x - ox; t.my = t.y - oy; t.mz = t.z - oz;
     const e = s.k1, half = Math.min(t.w, t.h >> 1); t.r = (half * (90 - ((e * (e < 0 ? 166 : 50)) >> 8))) >> 8;
@@ -189,11 +196,12 @@ function normals(s) { // which way the cloth faces, and how lit that is: the lam
   for (let j = 0, q = 0; j < N; j++) for (let i = 0; i < N; i++, q++) {
     const a = i ? q - 1 : q, b = i < N - 1 ? q + 1 : q, c = j ? q - N : q, d = j < N - 1 ? q + N : q, su = i && i < N - 1 ? 0 : 1, sv = j && j < N - 1 ? 0 : 1;
     const ux = (X[b] - X[a]) << su, uy = (Y[b] - Y[a]) << su, uz = (Z[b] - Z[a]) << su, vx = (X[d] - X[c]) << sv, vy = (Y[d] - Y[c]) << sv, vz = (Z[d] - Z[c]) << sv;
-    let nx = (uy * vz - uz * vy) >> 10, ny = (uz * vx - ux * vz) >> 10, nz = (ux * vy - uy * vx) >> 10, m = (nx * nx + ny * ny + nz * nz) >>> 17;
-    if (m > 1023) { nx >>= 4; ny >>= 4; nz >>= 4; m = Math.min(1023, (nx * nx + ny * ny + nz * nz) >>> 17); } // pulled far out of shape
-    const k = NRM[m];
+    let nx = (uy * vz - uz * vy) >> 10, ny = (uz * vx - ux * vz) >> 10, nz = (ux * vy - uy * vx) >> 10;
+    if (iabs(nx) + iabs(ny) + iabs(nz) > 40000) { nx >>= 6; ny >>= 6; nz >>= 6; } // pulled far out of shape
+    let m = (nx * nx + ny * ny + nz * nz) >> 17; if (m > 1023) { nx >>= 2; ny >>= 2; nz >>= 2; m >>= 4; }
+    const k = NRM[Math.min(m, 1023)];
     NX[q] = nx = (nx * k) >> 16; NY[q] = ny = (ny * k) >> 16; NZ[q] = nz = (nz * k) >> 16;
-    S[q] = clip((nx * -122 + ny * -150 + nz * 150) >> 3, -8191, 8191);
+    S[q] = clip((nx * -152 + ny * -118 + nz * 154) >> 3, -8191, 8191);
   }
 }
 function tick(s) {
@@ -203,6 +211,7 @@ function tick(s) {
   stir(s);
   if (s.t === s.end) { s.hx = s.how === 1 ? rnd(s, 2) * (N - 1) : N >> 1; s.hy = s.how === 1 ? rnd(s, 2) * (N - 1) : N >> 1; s.vx = s.how === 1 ? (X[s.hy * N + s.hx] < 8192 ? -90 : 90) : 0; }
   if (off) for (const t of T) t.pin = -1;
+  let low = -1;
   const M = (N >> 1) * N + (N >> 1), ax = off ? 0 : (T[0].x - X[M]) >> 5, az = off ? 0 : (T[0].z - Z[M]) >> 5; // it finds them
   for (let j = 0, q = 0; j < N; j++) for (let i = 0; i < N; i++, q++) {
     let vx = X[q] - OX[q], vy = Y[q] - OY[q], vz = Z[q] - OZ[q];
@@ -212,9 +221,10 @@ function tick(s) {
     OX[q] = X[q] + ax; OY[q] = Y[q]; OZ[q] = Z[q] + az;
     if (off) { // it is whipped away, and the pull runs out through the cloth from the hand
       const far = Math.max(iabs(i - s.hx), iabs(j - s.hy)); HOLD[q] = 0;
-      if (far < (s.t - s.end + 1) * 3) { vy = Math.max(vy - 420, -1900); vx = clip(vx + s.vx, -600, 600); }
+      if (far < (s.t - s.end + 1) * 3) { vy = Math.max(vy - 300, -1100); vx = clip(vx + s.vx, -600, 600); }
     }
     X[q] = OX[q] + vx; Y[q] += vy + 84; Z[q] = OZ[q] + vz;
+    low = Math.max(low, Y[q] * CP + Z[q] * SP);
   }
   for (let it = 0; it < 2; it++) {
     if (!it) { pass(s, 2, 0, N - 2, N, 15, BEND); pass(s, 2 * N, 0, N, N - 2, 15, BEND); }
@@ -223,14 +233,14 @@ function tick(s) {
     if (it) { pins(s); for (const t of T) touch(s, t, it); table(s); }
   }
   normals(s);
-  if (s.t > s.end + 28) { thrown(s); normals(s); }
+  if (off && (low < 0 || s.t > s.end + 70)) { thrown(s); normals(s); } // the last of it has gone out at the top
 }
 export function setup() {}
 export function update(dt, input, params) {
   if (!params.st) params.st = newState();
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06], kn = (v) => clip(Math.floor(v * 256 + 0.5), -256, 256);
   s.k1 = kn(kv[0]); s.k2 = clip(Math.floor(kv[1] + 0.5), 1, 5); s.k3 = kn(kv[2]); s.k4 = kn(kv[3]);
-  if (!s.init) { s.init = 1; s.rs = rnd32() | 1; thrown(s); normals(s); for (let i = 0; i < 40; i++) tick(s); }
+  if (!s.init) { s.init = 1; s.rs = rnd32() | 1; s.nth = rnd(s, 120); thrown(s); normals(s); for (let i = 0; i < 40; i++) tick(s); }
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) { s.acc -= TICK; tick(s); }
 }
@@ -250,17 +260,17 @@ function patch(s, a, i, j) { // four threads, and the cloth between them
   const side = Math.imul(ux + tx, vy + ey) - Math.imul(uy + ty, vx + ex) < 0, L = side ? LB : LF, im = IN[m], jn = IN[n];
   // from dot to dot along the cloth and across it: where on the panel, how near, and where on the print and how lit
   const wx = (((tx - ux) * jn) >> 16) * im >> 16, wy = (((ty - uy) * jn) >> 16) * im >> 16, mx = (ux * im) >> 16, my = (uy * im) >> 16, nx = (vx * jn) >> 16, ny = (vy * jn) >> 16;
-  const zu = ((zb - za + zd - zc) * im) >> 12, zv = ((zc - za + zd - zb) * jn) >> 12, la = L[a], lb = L[b], lc = L[c], ld = L[d], lu = ((lb - la + ld - lc) * im) >> 17, lv = ((lc - la + ld - lb) * jn) >> 17;
-  const cu = (CELL * im) >> 16, cv = (CELL * jn) >> 16, du = zu * 2048 + lu, dv = zv * 2048 + lv, dw = wx * 65536 + wy | 0, dn = nx * 65536 + ny | 0;
-  let q = (xa + ((mx + nx) >> 1)) * 65536 + ya + ((my + ny) >> 1) | 0, step = (mx + (wx >> 1)) * 65536 + my + (wy >> 1) | 0, z = ((za * 3 + zb + zc - zd) * 8 + ((zu + zv) >> 1)) * 2048 + ((la * 3 + lb + lc - ld + lu * 2 + lv * 2) >> 2), v = j * CELL + 512 + (cv >> 1);
+  const zu = ((zb - za + zd - zc) * im) >> 12, zv = ((zc - za + zd - zb) * jn) >> 12, la = L[a], lb = L[b], lc = L[c], ld = L[d], luv = ((((ld - lc - lb + la) * im) >> 12) * jn) >> 16, lv = (((lc - la) * jn) >> 12) + (luv >> 1);
+  const cu = (CELL * im) >> 16, cv = (CELL * jn) >> 16, du = zu * 2048, dv = zv * 2048, dw = wx * 65536 + wy | 0, dn = nx * 65536 + ny | 0;
+  let q = (xa + ((mx + nx) >> 1)) * 65536 + ya + ((my + ny) >> 1) | 0, step = (mx + (wx >> 1)) * 65536 + my + (wy >> 1) | 0, z = ((za * 3 + zb + zc - zd - (side ? 240 : 0)) * 8 + ((zu + zv) >> 1)) * 2048, lu = (((lb - la) * im) >> 12) + (luv >> 1), l = la * 16 + ((lu + lv) >> 1), v = j * CELL + 512 + (cv >> 1);
   const g0 = i * CELL + 512 + (cu >> 1);
   for (let k = 0; k < n; k++) {
-    const T = side ? LINING : s.tex, row = side ? 0 : (v >> 10) * TX;
-    for (let e = 0, p = q, y = z, g = g0; e < m; e++) {
+    const T = side ? LINING : s.tex, row = side ? 0 : (v >> 10) * TX, dy = du + (lu >> 4);
+    for (let e = 0, p = q, y = z + (l >> 4), g = g0; e < m; e++) {
       const o = (p >>> 24) * COL + ((p >> 8) & 255), t = y + T[row + (g >> 10)]; if (t > SEEN[o]) SEEN[o] = t;
-      p = p + step | 0; y += du; g += cu;
+      p = p + step | 0; y += dy; g += cu;
     }
-    q = q + dn | 0; step = step + dw | 0; z += dv; v += cv;
+    q = q + dn | 0; step = step + dw | 0; z += dv; l += lv; lu += luv; v += cv;
   }
 }
 export function draw(display, params) {
@@ -270,7 +280,7 @@ export function draw(display, params) {
   for (let q = 0; q < NN; q++) {
     const x = OX[q] + (((X[q] - OX[q]) * f) >> 8), y = OY[q] + (((Y[q] - OY[q]) * f) >> 8), z = OZ[q] + (((Z[q] - OZ[q]) * f) >> 8), a = x + EX * 256, b = ((y * CP + z * SP) >> 8) + EX * 256;
     SX[q] = a; SY[q] = b; SZ[q] = near(y, z); AT[q] = a < 320 || a >= (W + EX * 2) * 256 - 320 || b < 320 || b >= COL * 256 - 320 ? -1 : (a >> 8) * COL + (b >> 8);
-    LF[q] = clip((S[q] >> 4) + 100, 96, 416); LB[q] = clip((-S[q] >> 4) + 90, 96, 416);
+    LF[q] = clip((S[q] * 3 >> 6) + 74, 24, 496); LB[q] = clip((S[q] * -3 >> 6) + 60, 24, 496);
   }
   // the near end of it first, and then what that hides need not be drawn
   const fj = SZ[(N >> 1)] > SZ[NN - (N >> 1)] ? 0 : N - 2, fi = SZ[(N >> 1) * N] > SZ[(N >> 1) * N + N - 1] ? 0 : N - 2;
