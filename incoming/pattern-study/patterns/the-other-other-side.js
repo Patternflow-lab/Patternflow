@@ -86,7 +86,14 @@ const POTS = [
   [0x2c0814, 0xfff0d2, 0xd2143c, 0xffa014, 0xff5a14, 0xb41478],
   [0x281450, 0xf0e6ff, 0xa078ff, 0xffaa6e, 0x3ce6dc, 0xff4696],
 ];
-const GLOW = [[0xfff0a0, 0xff7828], [0xffe678, 0xff3c5a], [0xfffac8, 0xffb400], [0xffebb4, 0xff641e], [0xffe696, 0xf03c1e], [0xfff0c8, 0xff508c]]; // near the lamp and far from it
+const GLOW = [
+  [0xfff0d2, 0xff6eb4],
+  [0xfffcb4, 0xbef032],
+  [0xffebff, 0xb978ff],
+  [0xf5ffbe, 0x78eb82],
+  [0xdcffff, 0x32c3f5],
+  [0xfffcd2, 0xffdc1e],
+]; // near the lamp and far from it
 // how the pots are used: the bare paper, three rings of the one, three rings of the other, inmost first
 const USES = [
   [0, 2, 1, 3, 3, 0, 4],
@@ -302,7 +309,7 @@ const X = new Int32Array(7), Y = new Int32Array(7), PX = new Int32Array(7), PY =
 const ORDER = new Int32Array(6), KEY = new Int32Array(6), FACING = new Int32Array(6), RANK = new Int32Array(6);
 const TU = [4096, 12288, 4096], TV = [4096, 4096, 12288]; // the corners of a sheet, 256ths of a 32nd
 
-function triangle(s, a, b, c, ta, tb, tc, tex, lut, shade, gain, soft) {
+function triangle(s, a, b, c, ta, tb, tc, tex, lut, shade, rim, gain, soft) {
   const { pix } = s, x0 = X[a], y0 = Y[a], x1 = X[b], y1 = Y[b], x2 = X[c], y2 = Y[c];
   let D = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
   const sg = D < 0 ? -1 : 1;
@@ -343,7 +350,7 @@ function triangle(s, a, b, c, ta, tb, tc, tex, lut, shade, gain, soft) {
       const f = ((f0 >> 4) * (256 - fv) + (f1 >> 4) * fv) >> 4; // Q8
       let c0 = lut[((((f - 32768) * gain) >> 16) + 128) & 255];
       let k = shade;
-      if (e1 < 65536) k = (k * (180 + (Math.max(e1, 0) >> 10))) >> 8;
+      if (e1 < 65536) k = (k * (rim + (((Math.max(e1, 0) >> 8) * (250 - rim)) >> 8))) >> 8;
       c0 = dim(c0, k);
       const cov = (m + 32768) >> 8;
       pix[p] = cov >= 256 ? c0 : over(pix[p], c0, cov);
@@ -390,13 +397,13 @@ function hexagon(s, h) {
     const nx = ((ay * bz - az * by) >> 10) + ((PX[b] + PX[c]) >> 7), ny = ((az * bx - ax * bz) >> 10) + ((PY[b] + PY[c]) >> 7), nz = (ax * by - ay * bx) >> 10;
     let lit = (nx * LX + ny * LY + nz * LZ) >> 14;
     if (!FACING[k]) lit = -lit;
-    const shade = clip(128 + ((Math.max(lit, 0) * 178) >> 10), 0, 256);
+    const lamp = (Math.max(lit, 0) * 178) >> 10, shade = Math.min(lamp < 72 ? 164 + (lamp >> 1) : 128 + lamp, 256); // the shadows are half as deep as they would be
     const seen = FACING[k];
     const soft = (FACING[before] === seen && RANK[before] > j ? 1 : 0) | (FACING[after] === seen && RANK[after] > j ? 2 : 0);
     const p1 = (turn + 1 + (k & 1)) % 3, p2 = (turn + 2 - (k & 1)) % 3;
-    const blur = cb > 13000 ? 0 : cb > 7000 ? 1 : 2;
+    const blur = cb > 11000 ? 0 : cb > 3000 ? 1 : 2;
     const o = ((h.era[q] & 1) * 18 + h.use[q] * 3 + blur) * 256;
-    triangle(s, 0, b, c, turn, p1, p2, tex, s.lut.subarray(o, o + 256), shade, seen ? gain : 0, soft);
+    triangle(s, 0, b, c, turn, p1, p2, tex, s.lut.subarray(o, o + 256), shade, 180 - ((16384 - cb) >> 7), seen ? gain : 0, soft);
   }
 }
 export function draw(display, params) {
