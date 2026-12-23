@@ -219,7 +219,9 @@ static uint32_t tint(int32_t i, int32_t e) {
   const int32_t at = (int32_t)(t % (uint32_t)(HOURS * HOUR)) + HOURS * HOUR + 700 - e, n = at / HOUR;
   return mix(SETS[n % HOURS][i], SETS[(n + 1) % HOURS][i], (uint32_t)clip((at - (n + 1) * HOUR + 360) * 256 / 360, 0, 256));
 }
-// one of the 256 heights a LED can look at, bare and then as rough water, or a cloud, more and more
+// how much of a wave's colour, or a cloud's, 16 steps of roughness get: a wave is brightest along its top, a cloud has an edge
+static const uint8_t WAVE[16] = {0, 0, 0, 0, 0, 0, 0, 0, 14, 36, 64, 96, 130, 164, 196, 220}, PUFF[16] = {0, 0, 0, 0, 0, 0, 24, 56, 90, 116, 132, 144, 152, 160, 166, 170};
+// one of the 256 heights a LED can look at, in every step of roughness
 static void skies(int32_t i) {
   const int32_t e = i >= 128 ? (i - 128) * 4 : 508 - i * 4, late = i * 4;
   int32_t j = 0;
@@ -233,7 +235,9 @@ static void skies(int32_t i) {
     c = mix(tint(5 + j, late), tint(6 + j, late), (uint32_t)((e - SEAAT[j]) * 256 / (SEAAT[j + 1] - SEAAT[j])));
     over = tint(11, 300);
   }
-  for (int32_t k = 0; k < 16; k++) SKY[i * 16 + k] = mix(c, over, (uint32_t)(k * 12));
+  if (i == 128) c = mix(c, tint(5, late), 70);  // the edge of the sea is not a stair
+  if (i == 127) c = mix(c, tint(0, late), 70);
+  for (int32_t k = 0; k < 16; k++) SKY[i * 16 + k] = mix(c, over, i >= 128 ? PUFF[k] : WAVE[k]);
 }
 
 void setup() {
@@ -401,16 +405,16 @@ static void corners(int32_t row, const int32_t (*V)[3], const int32_t* S, const 
     const int32_t il = ir[i], e = ((er >> 4) * il) >> 16;
     o->e = clip(e, -1020, 1020);
     o->sd = ((sr >> 2) * il) >> 16;
-    o->k = 0;
-    const int32_t D = ((e >= 0 ? 60 * 256 : imax(A[2], 64)) * REC[clip(iabs(e), 1, 1024)]) >> 6;  // how far off it meets the water, or the cloud
-    if (D >= (e >= 0 ? 90 * 256 : 64 * 256)) continue;
+    o->k = -256;
+    const int32_t D = ((e >= 0 ? 46 * 256 : imax(A[2], 64)) * REC[clip(iabs(e), 1, 1024)]) >> 6;  // how far off it meets the water, or the cloud
+    if (D >= (e >= 0 ? 130 * 256 : 96 * 256)) continue;
     const int32_t wx = ((((xr >> 4) * il) >> 16) * D >> 10) + A[0], wy = ((((yr >> 4) * il) >> 16) * D >> 10) + A[1];
     if (e < 0) {
-      const int32_t a = SINE[((wx >> 1) + (wy >> 3) + tt) & 1023];
-      o->k = ((a + SINE[((wy >> 1) - (wx >> 2) + (a >> 6) + (tt >> 1)) & 1023]) * (255 - (D >> 6))) >> 15;
+      const int32_t a = SINE[((wx >> 3) + (wy >> 5) + (tt >> 1)) & 1023], q = (D * 85) >> 13;  // a swell, and where along itself it breaks
+      o->k = (((a + SINE[((wy * 5 >> 4) + (wx >> 4) + (a >> 6) + tt) & 1023]) * (255 - q)) >> 15) - q;
     } else {
-      const int32_t a = SINE[((wx >> 5) + (wy >> 6) + (tt >> 3)) & 1023];
-      o->k = ((a + SINE[((wy >> 4) - (wx >> 6) + (a >> 6)) & 1023] - 6000) * (255 - ((D * 91) >> 13))) >> 15;
+      const int32_t a = SINE[((wx >> 4) - (wy >> 5) + (tt >> 3)) & 1023], q = (D * 60) >> 13;
+      o->k = imax((((a + SINE[((wy >> 3) + (wx >> 5) + (a >> 5)) & 1023]) * (255 - q)) >> 15) - q, -256);
     }
   }
 }
@@ -464,7 +468,7 @@ void draw() {
       const Air &a = at[i], &b = at[i + 1];
       const int32_t de = b.e - a.e, dk = b.k - a.k, ds = b.sd - a.sd;
       int32_t e = a.e * 4, k = a.k * 4;
-      for (uint32_t* o = p; o < p + 4; o++, e += de, k += dk) *o = sky[((e >> 7) * 16) + (imax(k, 0) >> 8)];
+      for (uint32_t* o = p; o < p + 4; o++, e += de, k += dk) *o = sky[((e >> 7) * 16) + ((k + 4096) >> 9)];
       if (a.sd <= 2290 * 4 && b.sd <= 2290 * 4) continue;
       int32_t sd = a.sd * 4;
       e = a.e * 4;

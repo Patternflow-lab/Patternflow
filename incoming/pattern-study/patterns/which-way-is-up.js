@@ -214,7 +214,9 @@ function tint(s, i, e) {
   const t = s.t + HOURS * HOUR + 700 - e, n = tdiv(t, HOUR);
   return mix(SETS[n % HOURS][i], SETS[(n + 1) % HOURS][i], clip((t - (n + 1) * HOUR + 360) * 256 / 360 | 0, 0, 256));
 }
-// one of the 256 heights a LED can look at, bare and then as rough water, or a cloud, more and more
+// how much of a wave's colour, or a cloud's, 16 steps of roughness get: a wave is brightest along its top, a cloud has an edge
+const WAVE = [0, 0, 0, 0, 0, 0, 0, 0, 14, 36, 64, 96, 130, 164, 196, 220], PUFF = [0, 0, 0, 0, 0, 0, 24, 56, 90, 116, 132, 144, 152, 160, 166, 170];
+// one of the 256 heights a LED can look at, in every step of roughness
 function skies(s, i) {
   const e = i >= 128 ? (i - 128) * 4 : 508 - i * 4, late = i * 4;
   let j = 0, c, over;
@@ -227,7 +229,9 @@ function skies(s, i) {
     c = mix(tint(s, 5 + j, late), tint(s, 6 + j, late), tdiv((e - SEAAT[j]) * 256, SEAAT[j + 1] - SEAAT[j]));
     over = tint(s, 11, 300);
   }
-  for (let k = 0; k < 16; k++) s.sky[i * 16 + k] = mix(c, over, k * 12);
+  if (i === 128) c = mix(c, tint(s, 5, late), 70); // the edge of the sea is not a stair
+  if (i === 127) c = mix(c, tint(s, 0, late), 70);
+  for (let k = 0; k < 16; k++) s.sky[i * 16 + k] = mix(c, over, i >= 128 ? PUFF[k] : WAVE[k]);
 }
 export function setup() {}
 export function update(dt, input, params) {
@@ -352,17 +356,17 @@ function corners(row, R, U, T, S, A, tt, o) {
     const e = (((R[2] * u + U[2] * v + T[2] * 2 * F) >> 4) * il) >> 16;
     o.e[i] = clip(e, -1020, 1020);
     o.sd[i] = (((S[0] * u + S[1] * v + S[2] * 2 * F) >> 2) * il) >> 16;
-    o.k[i] = 0;
-    const D = ((e >= 0 ? 60 * 256 : Math.max(A[2], 64)) * REC[clip(iabs(e), 1, 1024)]) >> 6; // how far off it meets the water, or the cloud
-    if (D >= (e >= 0 ? 90 * 256 : 64 * 256)) continue;
+    o.k[i] = -256;
+    const D = ((e >= 0 ? 46 * 256 : Math.max(A[2], 64)) * REC[clip(iabs(e), 1, 1024)]) >> 6; // how far off it meets the water, or the cloud
+    if (D >= (e >= 0 ? 130 * 256 : 96 * 256)) continue;
     const wx = (((((R[0] * u + U[0] * v + T[0] * 2 * F) >> 4) * il >> 16) * D) >> 10) + A[0];
     const wy = (((((R[1] * u + U[1] * v + T[1] * 2 * F) >> 4) * il >> 16) * D) >> 10) + A[1];
     if (e < 0) {
-      const a = SIN[((wx >> 1) + (wy >> 3) + tt) & 1023];
-      o.k[i] = ((a + SIN[((wy >> 1) - (wx >> 2) + (a >> 6) + (tt >> 1)) & 1023]) * (255 - (D >> 6))) >> 15;
+      const a = SIN[((wx >> 3) + (wy >> 5) + (tt >> 1)) & 1023]; // a swell, and where along itself it breaks
+      o.k[i] = (((a + SIN[((wy * 5 >> 4) + (wx >> 4) + (a >> 6) + tt) & 1023]) * (255 - ((D * 85) >> 13))) >> 15) - ((D * 85) >> 13);
     } else {
-      const a = SIN[((wx >> 5) + (wy >> 6) + (tt >> 3)) & 1023];
-      o.k[i] = ((a + SIN[((wy >> 4) - (wx >> 6) + (a >> 6)) & 1023] - 6000) * (255 - ((D * 91) >> 13))) >> 15;
+      const a = SIN[((wx >> 4) - (wy >> 5) + (tt >> 3)) & 1023];
+      o.k[i] = Math.max((((a + SIN[((wy >> 3) + (wx >> 5) + (a >> 5)) & 1023]) * (255 - ((D * 60) >> 13))) >> 15) - ((D * 60) >> 13), -256);
     }
   }
 }
@@ -405,7 +409,7 @@ export function draw(display, params) {
     // four LEDs at a time: the sky or the water first, then the sun, and only where there is any
     for (let i = 0; i < W / 4; i++, p += 4) {
       const e0 = cor.e[i], k0 = cor.k[i], s0 = cor.sd[i], de = cor.e[i + 1] - e0, dk = cor.k[i + 1] - k0, ds = cor.sd[i + 1] - s0;
-      for (let q = 0; q < 4; q++) buf[p + q] = sky[(((e0 * 4 + de * q) >> 7) + 128) * 16 + (Math.max(k0 * 4 + dk * q, 0) >> 8)];
+      for (let q = 0; q < 4; q++) buf[p + q] = sky[(((e0 * 4 + de * q) >> 7) + 128) * 16 + ((k0 * 4 + dk * q + 4096) >> 9)];
       if (s0 <= 2290 * 4 && cor.sd[i + 1] <= 2290 * 4) continue;
       for (let q = 0; q < 4; q++) {
         const e = e0 * 4 + de * q, sd = s0 * 4 + ds * q;
