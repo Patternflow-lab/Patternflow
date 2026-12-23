@@ -289,6 +289,7 @@ void draw() {
       R = 5000 + ((sinA((y * 300 + w1) & 65535) * 1000 + sinA((y * 560 - w2) & 65535) * 560) >> 14);
       R = (((R * keep) >> 8) * ENV[v]) >> 8;
       last = 50 + R * 270 / 6200;
+      if (v > 224) last = (last * (256 - v)) >> 5;  // the tips fade, so they can grow and shrink without a step
     }
     int32_t reach = ((e0 + (((e1 - e0) * y) >> 7)) * R) >> 12;
     if (reach > 7800) {

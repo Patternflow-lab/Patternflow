@@ -260,6 +260,7 @@ export function draw(display, params) {
       R = 5000 + ((sinA((y * 300 + w1) & 65535) * 1000 + sinA((y * 560 - w2) & 65535) * 560) >> 14);
       R = (((R * keep) >> 8) * ENV[v]) >> 8;
       last = 50 + tdiv(R * 270, 6200);
+      if (v > 224) last = (last * (256 - v)) >> 5; // the tips fade, so they can grow and shrink without a step
     }
     if (was | last) {
       // the body sways, by less where it is wide, so it never meets the panel's two sides
