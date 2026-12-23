@@ -13,13 +13,14 @@
 //
 // Knob 1: Wrist. How the hand turns as it combs: straight pulls at -1, long bends at 0, whole turns that leave rings at 1.
 // Knob 2: Teeth. How many teeth the comb has, from a bare blade that leaves one fat fold to five that leave six ridges.
-// Knob 3: Linger. How long a stroke stands before the cream sinks level again: a few seconds at -1, for good at 1.
+// Knob 3: Linger. How long a stroke lasts: at -1 the cream sinks level in a few seconds, at 0 it stands until it is combed over, at 1 it still shows through what is combed over it.
 // Knob 4: Lamps. Where the lamps stand: all in one place at -1, where their colours add up to white, spread right round at 0, and down low at 1, where only what faces them is lit.
 
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // 60 ticks a second
 const HW = 13 * 256; // half the comb, 256ths of an LED
 const TURN = 386, REACH = 13; // as tight as the hand turns, 65536ths of a turn to the half LED, and how far off that puts the middle of the turn, LEDs
+const LEFT = 140; // of 256, how much of what was there shows through the next stroke at the most
 const LAMPS = 4, LOW = 4, TOP = 60; // nothing leans further than the slopes between these
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
@@ -107,9 +108,10 @@ function newStroke(s) {
   s.go = 0;
   s.end = s.i + 230 + rnd(s, 120) + ((rnd(s, 160) * (256 - round)) >> 8);
   cutComb(s);
+  if (s.k3 > 0) s.U.set(s.Z); // what this one is combed over
 }
 function stamp(s) {
-  const c = cos(s.h), n = sin(s.h), X = s.X >> 4, Y = s.Y >> 4, Z = s.Z, C = s.comb;
+  const c = cos(s.h), n = sin(s.h), X = s.X >> 4, Y = s.Y >> 4, Z = s.Z, C = s.comb, U = s.U, left = Math.max(s.k3, 0) * LEFT, own = 65536 - (left >> 2);
   const rx = ((iabs(n) * (HW + 1024)) >> 14) + ((iabs(c) * 1500) >> 14) + 256, ry = ((iabs(c) * (HW + 1024)) >> 14) + ((iabs(n) * 1500) >> 14) + 256;
   const bow = Math.min(s.go * 24, 2600, (s.end - s.i) * 60 + 500);
   const y0 = clip((Y - ry) >> 8, 0, H), y1 = clip((Y + ry) >> 8, 0, H), x0 = clip((X - rx) >> 8, 0, W), x1 = clip((X + rx) >> 8, 0, W);
@@ -119,7 +121,7 @@ function stamp(s) {
       if (f < -512 || f > 1400) continue;
       const e = iabs(u) - HW;
       if (e < 0) {
-        if (f < 128) Z[p] = C[(u + HW) >> 6];
+        if (f < 128) Z[p] = (C[(u + HW) >> 6] * own + U[p] * left) >> 16;
         else {
           const h = (bow * (1400 - f)) >> 11;
           if (h > Z[p]) Z[p] = h;
@@ -200,7 +202,7 @@ function tick(s) {
   if (s.k3 < 256) sink(s, s.t & 15, 16);
 }
 function newState() {
-  return { rs: 1, t: 0, acc: 0, init: false, k1: 0, k2: 2, k3: 0, k4: 0, n: 0, dir: 1, wl: 0, ph: 0, X: 0, Y: 0, h: 0, i: 0, go: 0, end: 0, v: 0, wait: 0, fly: 1, fx: 0, fy: 0, th: 0, rush: 0, q: 700, act: 0, g0: 0, g1: 0, Z: new Int16Array(N), age: new Int32Array(32), comb: new Int32Array(105), f: 0, all: 0, lut: new Uint32Array(4096), tint: new Uint32Array(4096), M: new Uint8Array(N), P: { x: 0, y: 0, a: 0, up: 0 }, box: [W, H, 0, 0], col: new Int32Array(12), lx: new Int32Array(4), ly: new Int32Array(4), lz: 0 };
+  return { rs: 1, t: 0, acc: 0, init: false, k1: 0, k2: 2, k3: 0, k4: 0, n: 0, dir: 1, wl: 0, ph: 0, X: 0, Y: 0, h: 0, i: 0, go: 0, end: 0, v: 0, wait: 0, fly: 1, fx: 0, fy: 0, th: 0, rush: 0, q: 700, act: 0, g0: 0, g1: 0, Z: new Int16Array(N), U: new Int16Array(N), age: new Int32Array(32), comb: new Int32Array(105), f: 0, all: 0, lut: new Uint32Array(4096), tint: new Uint32Array(4096), M: new Uint8Array(N), P: { x: 0, y: 0, a: 0, up: 0 }, box: [W, H, 0, 0], col: new Int32Array(12), lx: new Int32Array(4), ly: new Int32Array(4), lz: 0 };
 }
 export function setup() {}
 export function update(dt, input, params) {
@@ -309,12 +311,12 @@ function slope(Z, x, y) {
   return j * 64 + i;
 }
 const more = (v) => Math.min((v * 362) >> 8, 255), bright = (c) => (more(c >> 16) << 16) | (more((c >> 8) & 255) << 8) | more(c & 255); // it is up nearer the lamps
-const DEEP = new Int32Array(320); // how much light gets down to where it lies, in 32nds of an LED from -5
-for (let i = 0; i < 320; i++) DEEP[i] = clip(205 + (i - 160) * 2, 60, 256);
+const DEEP = new Int32Array(1024); // how much light gets down to where it lies, in 32nds of an LED from -16
+for (let i = 0; i < 1024; i++) DEEP[i] = clip(205 + (((i - 512) * 21) >> 3), 45, 256);
 export function draw(display, params) {
   const s = params.st, P = s.P, Z = s.Z, M = s.M;
   const put = (x, y, v) => display.setPixel(x, y, v >> 16, (v >> 8) & 255, v & 255);
-  const see = (x, y) => dim(M[y * W + x] ? lit(s, slope(Z, x, y), M[y * W + x]) : s.tint[slope(Z, x, y)], DEEP[(Z[y * W + x] >> 5) + 160]);
+  const see = (x, y) => dim(M[y * W + x] ? lit(s, slope(Z, x, y), M[y * W + x]) : s.tint[slope(Z, x, y)], DEEP[(Z[y * W + x] >> 5) + 512]);
   for (let y = s.box[1]; y < s.box[3]; y++) M.fill(0, y * W + s.box[0], y * W + s.box[2]);
   s.box = [W, H, 0, 0];
   pose(s, P);

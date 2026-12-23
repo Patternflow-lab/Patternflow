@@ -10,7 +10,7 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integer. setup() takes 64 KB from the heap: how high the cream stands, how much of each lamp a
+// Cost. Everything is integer. setup() takes 80 KB from the heap: how high the cream stands, how it stood before this stroke, how much of each lamp a
 // face catches by its slope, and what the comb keeps off it. An LED costs four neighbours, one look at that table and
 // four lamps added up. The table is worked out again every frame because the lamps never stop; the comb costs the box
 // it is in. No libm call runs after setup().
@@ -37,6 +37,7 @@ constexpr int32_t W = 64, H = 128, N = W * H;
 constexpr int32_t TICK = 16667;             // 60 ticks a second
 constexpr int32_t HW = 13 * 256;            // half the comb, 256ths of an LED
 constexpr int32_t TURN = 386, REACH = 13;   // as tight as the hand turns, 65536ths of a turn to the half LED, and how far off that puts the middle of the turn, LEDs
+constexpr int32_t LEFT = 140;  // of 256, how much of what was there shows through the next stroke at the most
 constexpr int32_t LAMPS = 4, TALL = 5, GEL = 5, LOW = 4, TOP = 60;  // nothing leans further than the slopes between these two
 static const uint8_t GELS[GEL][6] = {  // a lamp and the one across from it: the two together are white. Round the wheel, and a set is two that lie side by side
     {255, 70, 48, 0, 180, 205},
@@ -50,14 +51,14 @@ static const int16_t ORDER[LAMPS] = {200, 320, 260, 380};  // when each comes ba
 float wristK = 0.0f, teethK = 2.0f, lingerK = 0.0f, lampsK = 0.06f;  // where the Lab opens them
 
 static uint32_t *lut = nullptr, *tint = nullptr;
-static int16_t *Z = nullptr, *INV = nullptr;
+static int16_t *Z = nullptr, *U = nullptr, *INV = nullptr;
 static uint8_t* M = nullptr;
 static int16_t SINE[1024], DOME[65], comb[105];
 static uint8_t SPEC[257], TONE[1024];
 constexpr int32_t NEAR = 14;     // the lamps are near, so one side of the panel sees them from another side
 static const uint8_t BAY[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
 static int16_t OX[4][W];  // where an LED is, and a grain, as a lean
-static uint16_t DEEP[320];  // how much light gets down to where it lies, in 32nds of an LED from -5
+static uint16_t DEEP[1024];  // how much light gets down to where it lies, in 32nds of an LED from -16
 static int32_t age[32];
 static uint32_t rs = 1, t = 0;
 static int32_t acc = 0, k1 = 0, k2 = 2, k3 = 0, k4 = 0, strokes = 0, dir = 1, wl = 0, ph = 0, X = 0, Y = 0, head = 0, at = 0, go = 0, stop = 0, v = 0;
@@ -98,14 +99,15 @@ static inline int32_t cosine(int32_t a) { return SINE[((a >> 6) + 256) & 1023]; 
 
 void setup() {
   if (lut) return;
-  uint8_t* m = (uint8_t*)PFMem::alloc(4096 * 10 + N * 3);
+  uint8_t* m = (uint8_t*)PFMem::alloc(4096 * 10 + N * 5);
   if (!m) return;
   lut = (uint32_t*)m;
   tint = lut + 4096;
   INV = (int16_t*)(tint + 4096);
   Z = INV + 4096;
-  M = (uint8_t*)(Z + N);
-  memset(Z, 0, N * 3);
+  U = Z + N;
+  M = (uint8_t*)(U + N);
+  memset(Z, 0, N * 5);
   // Bhaskara's sine, 1024 to the turn, Q14
   for (int32_t a = 0; a < 1024; a++) {
     const int32_t p = a & 511, r = p * (512 - p), s = (int32_t)((int64_t)65536 * r / (327680 - r));
@@ -121,7 +123,7 @@ void setup() {
   }
   for (int32_t i = 0; i <= 64; i++) DOME[i] = (int16_t)(1024 - i * (i * 3 + 64) * 2048 / (64 * 256));  // a ridge from its top to the cut beside it
   for (int32_t i = 0; i < 1024; i++) TONE[i] = (uint8_t)(i < 176 ? i : 255 - 6400 / (i - 96));
-  for (int32_t i = 0; i < 320; i++) DEEP[i] = (uint16_t)clip(205 + (i - 160) * 2, 60, 256);
+  for (int32_t i = 0; i < 1024; i++) DEEP[i] = (uint16_t)clip(205 + (((i - 512) * 21) >> 3), 45, 256);
   for (int32_t j = 0; j < 4; j++)
     for (int32_t x = 0; x < W; x++) OX[j][x] = (int16_t)(4096 + BAY[j * 4 + (x & 3)] * 8 - (x - 32) * NEAR);
 }
@@ -173,10 +175,12 @@ static void newStroke() {
   stop = at + 230 + rnd(120);
   stop += (rnd(160) * (256 - round)) >> 8;
   cutComb();
+  if (k3 > 0) memcpy(U, Z, N * 2);  // what this one is combed over
 }
 static void stamp() {
   const int32_t c = cosine(head), n = sine(head), X8 = X >> 4, Y8 = Y >> 4;
   const int32_t rx = ((iabs(n) * (HW + 1024)) >> 14) + ((iabs(c) * 1500) >> 14) + 256, ry = ((iabs(c) * (HW + 1024)) >> 14) + ((iabs(n) * 1500) >> 14) + 256;
+  const int32_t left = imax(k3, 0) * LEFT, own = 65536 - (left >> 2);
   const int32_t bow = imin(imin(go * 24, 2600), (stop - at) * 60 + 500);
   const int32_t y0 = clip((Y8 - ry) >> 8, 0, H), y1 = clip((Y8 + ry) >> 8, 0, H), x0 = clip((X8 - rx) >> 8, 0, W), x1 = clip((X8 + rx) >> 8, 0, W);
   for (int32_t y = y0; y < y1; y++) {
@@ -195,7 +199,7 @@ static void stamp() {
       if (f < -512 || f > 1400) continue;
       const int32_t u = ru >> 14, d = iabs(u) - HW;
       if (d < 0) {
-        if (f < 128) *p = comb[(u + HW) >> 6];
+        if (f < 128) *p = left ? (int16_t)((comb[(u + HW) >> 6] * own + p[N] * left) >> 16) : comb[(u + HW) >> 6];
         else {
           const int32_t h = (bow * (1400 - f)) >> 11;
           if (h > *p) *p = (int16_t)h;
@@ -432,7 +436,7 @@ static inline int32_t place(int32_t i, int32_t j) {
 static inline uint32_t see(int32_t x, int32_t y) {
   const int32_t p = y * W + x, d = OX[y & 3][x] + (x - y + 32) * NEAR;
   const int32_t q1 = place(Z[x < W - 1 ? p + 1 : p] - Z[x ? p - 1 : p] + OX[y & 3][x], Z[y < H - 1 ? p + W : p] - Z[y ? p - W : p] + d);
-  return dim(M[p] ? lit(q1, M[p]) : tint[q1], DEEP[(Z[p] >> 5) + 160]);
+  return dim(M[p] ? lit(q1, M[p]) : tint[q1], DEEP[(Z[p] >> 5) + 512]);
 }
 
 void draw() {
@@ -448,7 +452,7 @@ void draw() {
     int32_t a = p[0], z = a, dy = (32 - y) * NEAR;
     for (int32_t x = 0; x < W; x++, dy += NEAR) {
       const int32_t b = x < W - 1 ? p[x + 1] : z, o = ox[x];
-      const uint32_t c = tint[place(b - a + o, dn[x] - up[x] + o + dy)], k = DEEP[(z >> 5) + 160], rb = (c & 0xff00ffu) * k;
+      const uint32_t c = tint[place(b - a + o, dn[x] - up[x] + o + dy)], k = DEEP[(z >> 5) + 512], rb = (c & 0xff00ffu) * k;
       PFCanvas::setPixel(x, y, (uint8_t)(rb >> 24), (uint8_t)(((c >> 8) & 255u) * k >> 8), (uint8_t)(rb >> 8));
       a = z;
       z = b;
