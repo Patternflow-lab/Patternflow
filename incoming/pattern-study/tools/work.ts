@@ -7,12 +7,16 @@
  *   ... work.ts <slug> --quick     between passes: no 900-second run, no recur at the corners
  *
  * study.ts --only <slug> stays the gate a round has to pass. This asks more
- * of the same piece, in four parts:
+ * of the same piece, in five parts:
  *
  *   knobs   each knob's response and how far it moves the form, read the way
  *           study.ts reads them (five stops, three seconds each, the last
  *           second compared), held to WORK.knob and WORK.shape. The one plain
  *           knob a pattern may have (knobs.ts) is held to the response alone.
+ *   press   for a pattern whose "// Buttons:" line gives a knob a tap: the
+ *           opening run once with the tap at three seconds and once without,
+ *           and how far apart the two are over the one second, of the four
+ *           after the tap, that differs most. A tap nobody can see misses.
  *   watch   recur over 240 seconds, the measure ROUND.md's 8 November section
  *           defines: a frame every half second cut to 8x8-LED block means,
  *           the closest pair more than 20 seconds apart over the median of
@@ -24,6 +28,9 @@
  *   twin    thirty seconds frame for frame against the JavaScript at the
  *           opening and with every knob at 0, 1/2 and 1 of its range: how
  *           many LEDs differ, and the block gap study.ts compares (twin.ts).
+ *           A pattern with a tap runs three of the settings again with every
+ *           tap it has at 2, 9, 16 and 23 seconds, so the page and the panel
+ *           do the same thing when a knob is pressed.
  *   cost    the board estimate (twin.ts) at eleven knob settings: the
  *           opening, all minimum, all maximum, and each knob at either end
  *           with the others at the opening. Each is the median of three
@@ -45,11 +52,13 @@ export const WORK = {
   knob: 0.05,
   /** Form moved by every knob that is not the one plain knob; study.ts fails below 0.06. */
   shape: 0.1,
+  /** What a tap changes in the second that differs most, in the units of a knob's response. */
+  press: 0.05,
   /** recur at the opening. Domain Warp and Inverse Cascade measure about 0.7, a loop 0. */
   recur: 0.4,
   /** The 900-second quarters' mean level, how far the farthest strays from their mean. */
   drift: 0.1,
-  /** The twin's block gap, the worst of the four settings; study.ts fails above 0.03. */
+  /** The twin's block gap, the worst of the settings; study.ts fails above 0.03. */
   gap: 0.005,
   /** Board frame estimate at the opening, ms. */
   openMs: 8,
@@ -86,9 +95,14 @@ const mark = (ok: boolean) => {
 const at = (u: number) => pattern.knobs.map((k) => k.min + (k.max - k.min) * u);
 const opening = pattern.knobs.map((k, i) => (pattern.start[i] - k.min) / (k.max - k.min || 1));
 
-function frames(knobs: number[], seconds: number): Frame[] {
+// The knobs the header gives a tap. A line that names none, "any button", is K1.
+const buttons = pattern.code.match(/^\/\/[ \t]*Buttons:[ \t]*(.+)$/m)?.[1] ?? "";
+const tapped = [...new Set([...buttons.matchAll(/\bK([1-4])(?= (?:tap|press))/g)].map((m) => Number(m[1]) - 1))];
+const taps = tapped.length || !buttons ? tapped : [0];
+
+function frames(knobs: number[], seconds: number, presses: [number, number][] = []): Frame[] {
   const out: Frame[] = [];
-  const r = run(pattern, { knobs, seconds, onFrame: (f) => out.push(f) });
+  const r = run(pattern, { knobs, seconds, presses, onFrame: (f) => out.push(f) });
   if (r.error) {
     console.log(`FAIL ${slug} throws: ${r.error.split("\n")[0]}`);
     process.exit(1);
@@ -123,6 +137,23 @@ console.log(`work ${slug} · ${pattern.title}${quick ? " · quick" : ""}`);
   });
   console.log("knobs");
   for (const row of rows) console.log(row);
+}
+
+// What a tap does to the picture, against the same seconds without it.
+if (taps.length) {
+  console.log("press");
+  const still = frames(pattern.start, 7);
+  for (const k of taps) {
+    const pressed = frames(pattern.start, 7, [[3, k]]);
+    const apart = pressed.map((f, i) => difference(f.rgb, still[i].rgb));
+    let most = 0;
+    let when = 3;
+    for (let i = 3 * FPS; i + FPS <= apart.length; i++) {
+      const mean = apart.slice(i, i + FPS).reduce((a, b) => a + b, 0) / FPS;
+      if (mean > most) (most = mean), (when = i / FPS);
+    }
+    console.log(`  K${k + 1} tap         moves ${most.toFixed(3)} (${WORK.press}) ${mark(most >= WORK.press)}   most from ${(when - 3).toFixed(1)} s after it`);
+  }
 }
 
 // recur over 240 seconds, from frames every half second.
@@ -214,11 +245,15 @@ if (!build.exe) {
   const exe = build.exe;
   console.log("twin, 30 s frame for frame");
   let worst = 0;
-  for (const [name, u] of [["opening", null], ["all 0", 0], ["all 1/2", 0.5], ["all 1", 1]] as const) {
-    const js = frames(u === null ? pattern.start : at(u), 30);
-    const twin = runTwin(exe, pattern, { seconds: 30, knobs: u === null ? null : [u, u, u, u] });
+  const untouched = [["opening", null], ["all 0", 0], ["all 1/2", 0.5], ["all 1", 1]] as const;
+  const press = taps.length ? ([["tap, opening", null], ["tap, all 0", 0], ["tap, all 1", 1]] as const) : [];
+  const times = [2, 9, 16, 23].flatMap((t) => taps.map((k): [number, number] => [t + k / 2, k]));
+  for (const [name, u] of [...untouched, ...press]) {
+    const presses = name.startsWith("tap") ? times : [];
+    const js = frames(u === null ? pattern.start : at(u), 30, presses);
+    const twin = runTwin(exe, pattern, { seconds: 30, knobs: u === null ? null : [u, u, u, u], presses });
     if (twin.error) {
-      console.log(`  ${name.padEnd(12)}${twin.error} ${mark(false)}`);
+      console.log(`  ${name.padEnd(14)}${twin.error} ${mark(false)}`);
       continue;
     }
     let leds = 0;
@@ -235,9 +270,9 @@ if (!build.exe) {
     }
     const gap = runGap(js, twin.frames, w, h);
     worst = Math.max(worst, gap);
-    console.log(`  ${name.padEnd(12)}${leds} LEDs differ in ${n} frames, by ${channel} at most, gap ${gap.toFixed(4)}`);
+    console.log(`  ${name.padEnd(14)}${leds} LEDs differ in ${n} frames, by ${channel} at most, gap ${gap.toFixed(4)}`);
   }
-  console.log(`  worst gap   ${worst.toFixed(4)} (${WORK.gap}) ${mark(worst <= WORK.gap)}`);
+  console.log(`  worst gap     ${worst.toFixed(4)} (${WORK.gap}) ${mark(worst <= WORK.gap)}`);
 
   const median = (v: number[]) => [...v].sort((a, b) => a - b)[v.length >> 1];
   const origin = buildTwin(ORIGIN, "origin-work");
