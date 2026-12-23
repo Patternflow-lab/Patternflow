@@ -10,7 +10,13 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// @COST@
+// Cost. Everything is integer. setup() takes 150 KB from the heap: the picture, the ground with the starfish on it, the
+// shades every octopus wears, and five tiles the grounds and the grain of the skin come from. What is on top is drawn
+// first, so an LED that is full is passed over. An arm is walked from the head to its tip a line of LEDs at a time, and
+// goes straight on until it has turned enough to show, so no LED outside it is looked at. Small ones have neither grain nor single suckers and get a copy of the loop
+// without them. Unless there is one octopus and it swims, a picture is made in two frames, half the rows in each, and
+// shows when both are there: sitting still, half the arm moves less than a tenth of an LED from one frame to the next.
+// The shades are worked out again only when a colour changes. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -521,7 +527,7 @@ static void life(Octo& o, int32_t k) {
     }
   }
   if (o.hid && sw) o.hid = 0, o.wait = 60;
-  o.veil += clip((o.hid ? 0 : FAR) - o.veil, -3, 3);
+  o.veil += clip((o.hid ? -8 : FAR) - o.veil, -3, 3);
 }
 // starfish open where nobody sits, and when they have been tasted they go
 static void sea() {
@@ -747,7 +753,7 @@ ELBOWS_INLINE void rung(const Skin& K, int32_t q, int32_t mid, int32_t r, bool f
   const uint16_t* cup = SMALL ? nullptr : r > 1450 ? SUCKER + 256 : r > 330 ? SUCKER : nullptr;
   const uint8_t* row = LAND + 3 * N + (((at_ >> 7) + K.lane) & 127) * W + 32;
   const uint32_t id = K.id;
-  int32_t U = ((a0 * 256 - mid) * dU) >> 8, L = PLAIN ? 0 : ((a0 * 256 - mid) * dL) >> 8;
+  int32_t U = ((a0 * 256 - mid) * dU) >> 8, L = PLAIN ? 0 : (a0 * 256 - mid) * (dL >> 8);
   uint32_t* F = px + (flat ? a0 * RUN + q : q * RUN + a0);
   for (const uint32_t* end = F + (a1 - a0) * go; F <= end; F += go, U += dU, L += PLAIN ? 0 : dL) {
     if (*F < HOLD) continue;
@@ -977,7 +983,7 @@ static void starfish(const Star& S) {
 // one row of a ground, between its LEDs as the picture is, 256 to a step
 static void line(int32_t T, int32_t y, int32_t* D) {
   const int32_t O = T & (N - 1), u = (cx & 255) >> 4, v = (cy & 255) >> 4, z = 16 - v, x0 = (cx >> 8) + O;
-  const uint8_t *r0 = LAND + T - O + (((y << 6) + O) & 8128), *r1 = LAND + T - O + ((((y + 1) << 6) + O) & 8128);
+  const uint8_t *r0 = LAND + T - O + ((y * W + O) & 8128), *r1 = LAND + T - O + (((y + 1) * W + O) & 8128);
   int32_t c = r0[x0 & 63] * z + r1[x0 & 63] * v;
   for (int32_t x = 0; x < W; x++) {
     const int32_t x1 = (x0 + x + 1) & 63, d = r0[x1] * z + r1[x1] * v;

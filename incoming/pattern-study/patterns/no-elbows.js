@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   No Elbows
 // Family:  octopus
-// Idea:    An octopus has no bones, so an elbow is wherever it puts one: it reaches by running one bend out along an arm, holds on with what is left curled up, and each of the eight makes up its own mind while the skin takes on the ground and gives it back in another colour.
+// Idea:    An octopus has no bones, so an elbow is wherever it puts one: it reaches by running one bend out along an arm, holds on with what is left curled up, and each of the eight makes up its own mind. What an arm touches it tastes, and the colour of it runs up that arm and out over the whole skin.
 // Author:  patternflow-lab
 // Date:    2026-12-23
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -343,7 +343,7 @@ function life(s, o, k) {
     }
   }
   if (o.hid && s.sw) (o.hid = 0), (o.wait = 60);
-  o.veil += clip((o.hid ? 0 : FAR) - o.veil, -3, 3);
+  o.veil += clip((o.hid ? -8 : FAR) - o.veil, -3, 3);
 }
 function taste(s, o, c, i, at) {
   o.old = o.now;
@@ -597,7 +597,7 @@ function rung(s, K, q, mid, r, flat, sec, C, S, way, at) {
   if (q < (flat ? 0 : s.ya) || q > (flat ? W - 1 : s.yb) || a0 > a1) return;
   const per = PER[r >> 3], dU = (flat ? C : -S) * way * per, dL = (flat ? S : C) * K.inv, tone = (((C * 15 - S * 9) >> 14) * way + 18) * 64 + 32; // how light it is across
   const under = 40 + Math.max(15 - (at >> 8), 0) * 18, cup = small ? 0 : r > 1450 ? 512 : r > 330 ? 256 : 0, row = 3 * N + (((at >> 7) + K.id * 5) & 127) * W + 32, go = flat ? W : 1;
-  let U = ((a0 * 256 - mid) * dU) >> 8, L = ((a0 * 256 - mid) * dL) >> 8;
+  let U = ((a0 * 256 - mid) * dU) >> 8, L = (a0 * 256 - mid) * (dL >> 8);
   for (let i = a0, p = flat ? a0 * W + q : q * W + a0; i <= a1; i++, p += go, U += dU, L += dL) {
     if (s.px[p] < HOLD) continue;
     const u = U >> 14, a = Math.min((((256 - iabs(u)) * r) >> 8) + 128, 256);
