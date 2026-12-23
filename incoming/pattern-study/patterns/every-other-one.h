@@ -40,7 +40,7 @@ constexpr int32_t FLOOR_ = 102;  // first row of the floor
 constexpr int32_t REST_Y = 88;   // the ball's centre when it stands
 constexpr int32_t R = 19;        // its radius
 constexpr int32_t WAYS = 12;     // colourways
-constexpr int32_t INKS = 8, LIVE = 6;  // to a colourway: ground, its stripe, the ball's two, the floor, the dark, and two that never change: the shine and a spare
+constexpr int32_t INKS = 8, LIVE = 7;  // to a colourway: ground, its stripe, the ball's two, the floor, the dark, the shine, and a spare
 static const uint32_t INK[WAYS * INKS] = {
     0x1b1f8a, 0x2f4fd8, 0xff4a2a, 0xfff0c8, 0xffb81a, 0x0a0a30, 0xffffff, 0,
     0xff4f86, 0xff86aa, 0x12c8b0, 0xfff4dc, 0x3a1a78, 0x5c0f3a, 0xffffff, 0,
@@ -122,6 +122,9 @@ static inline uint32_t mix(uint32_t a, uint32_t b, uint32_t w) {  // w/16 of b
 // ground and stripe, and how much of the stripe, 0 to 16; either end is one ink and needs no mixing
 static const uint16_t SHADE[17] = {0, 72, 136, 200, 264, 328, 392, 456, 520, 584, 648, 712, 776, 840, 904, 968, 1};
 static inline uint16_t shade(int32_t w) { return SHADE[clip(8 + w, 0, 16)]; }
+static inline uint32_t blend(uint32_t a, uint32_t b, uint32_t v, uint32_t w) {  // v/256 of a and w/256 of b
+  return ((((a & 0xff00ff) * v + (b & 0xff00ff) * w) >> 8) & 0xff00ff) | ((((a & 0xff00) * v + (b & 0xff00) * w) >> 8) & 0xff00);
+}
 
 void setup() {
   if (yt) return;
@@ -151,7 +154,6 @@ void setup() {
     BAND[i] = shade(v >> 9);
     BAND[256 + i] = shade(v >> 8);
   }
-  for (uint32_t i = 6; i < 2 * 64 * INKS; i += INKS) pal[i] = 0xffffff;
   yt = m + N * 4;
 }
 
@@ -464,6 +466,7 @@ static inline int32_t turn(int32_t p, int32_t k, int32_t bits, int32_t l) {
   const int32_t h = p >> l;
   return ((((h << k) | (h >> (bits - k))) & ((1 << bits) - 1)) << l) | (p & ((1 << l) - 1));
 }
+static inline uint32_t under(int32_t f) { return (uint32_t)((f * (16 - f) * 5) >> 6); }  // while two piles pass, the second lies in the shade of the first
 static uint32_t ink(const Scene& b, int32_t w, int32_t i) {
   return i == 4 && b.floor ? FLOORS[(b.floor - 1) * WAYS + w] : i == 1 && b.bold ? STRIPES[(b.bold - 1) * WAYS + w] : i == 2 && b.ball ? BALLS[w] : INK[w * INKS + i];
 }
@@ -477,6 +480,9 @@ static inline __attribute__((always_inline)) void put(int32_t x, int32_t y, uint
   if (j) l = mix(l, 0, j);
   PFCanvas::setPixel(x, y, (uint8_t)(l >> 16), (uint8_t)(l >> 8), (uint8_t)l);
 }
+
+// how far the inks of so many pictures sink into one colour, 0 to 16: when they are too small to be pictures
+static int32_t sunk(int32_t x, int32_t y) { return lb > 1 ? 0 : clip((x + y - 6) * 4, 0, 13); }
 
 void draw() {
   if (!yt || !init) return;
@@ -503,6 +509,11 @@ void draw() {
   } else
     for (int32_t y = 0; y < H; y++) yr[y] = (uint8_t)turn(y, k0, py, lc);
   for (int32_t r = 0; r < H; r++) yz[r] = (uint16_t)(((((r >> lc) << 2) >> k0) & (dealt ? 7 : 3)) * INKS);
+  int32_t calm = sunk(kx, ky);
+  if (ax >= 0) {
+    const int32_t to = ax ? sunk(kx, (ky + dir + py) % py) : sunk((kx + dir + px) % px, ky);
+    calm += ((to - calm) * EASE[clip(to < calm ? q + 40 : q - 64, 0, 256)]) >> 8;  // it comes up sooner than it goes under
+  }
   const int32_t from = burst > 130 ? 1 : 0, ny = dealt ? 8 : 4;
   for (int32_t sc = from; sc < 2; sc++) {
     const Scene& b = scenes[sc ? cur : cur ^ 1];
@@ -511,6 +522,12 @@ void draw() {
         const int32_t a = b.ways[u * 4 + (v & 3)], c = b.ways[u * 4 + (k0 == py - 1 ? 0 : v >> 1)];
         uint32_t* o = py4 + (sc * 32 + u * 8 + v) * INKS;
         for (int32_t i = 0; i < LIVE; i++) o[i] = fy == 0 ? ink(b, a, i) : mix(ink(b, a, i), ink(b, c, i), fy);
+        if (v > 3)
+          for (int32_t i = 0; i < LIVE; i++) o[i] = mix(o[i], 0, under(fy));
+        if (calm) {
+          const uint32_t l = mix(o[0], o[1], 8);
+          for (int32_t i = 0; i < LIVE; i++) o[i] = mix(o[i], l, calm);
+        }
       }
   }
   // a handful of four lines or more has its first one dark, like the joint between two tiles
@@ -525,7 +542,7 @@ void draw() {
     const int32_t k = v >> 8, e = EASE[v & 255], u = k * 512 + e;
     if (u != last) {
       last = u;
-      const int32_t m = e == 0 ? 3 : 7, fx = ((e + 16) >> 5) * 2, z = k * 32 + (e == 0 ? 31 : fx);
+      const int32_t m = e == 0 ? 3 : 7, fx = dealt ? ((e + 16) >> 5) * 2 : (e + 8) >> 4, z = k * 32 + (e == 0 ? 31 : fx);
       if (k != held) {
         held = k;
         for (int32_t x = 0; x < W; x++) {
@@ -555,8 +572,10 @@ void draw() {
           for (int32_t a = 0; a <= m; a++) {
             const uint32_t *A = py4 + (sc * 32 + (a & 3) * 8) * INKS, *B = py4 + (sc * 32 + (k == px - 1 ? 0 : a >> 1) * 8) * INKS;
             uint32_t* o = pal + (sc * 64 + a * 8) * INKS;
+            // how much of either ink, and less of both under the other pile
+            const uint32_t d = a > 3 ? 16 - under(fx) : 16, v = fx * d, w = (16 - fx) * d;
             for (int32_t j = 0; j < ny; j++, A += INKS, B += INKS, o += INKS)
-              for (int32_t i = 0; i < LIVE; i++) o[i] = e == 0 ? A[i] : mix(A[i], B[i], fx);
+              for (int32_t i = 0; i < LIVE; i++) o[i] = e == 0 ? A[i] : blend(A[i], B[i], w, v);
           }
       }
     }

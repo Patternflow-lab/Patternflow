@@ -319,7 +319,15 @@ const mix = (a, b, w) => { // w/16 of b
   return ((rb >>> 4) & 0xff00ff) | ((g >>> 4) & 0xff00);
 };
 
+// how far the inks of so many pictures sink into one colour, 0 to 16: when they are too small to be pictures
+const sunk = (s, x, y) => (s.lb > 1 ? 0 : clip((x + y - 6) * 4, 0, 13));
+const under = (f) => (f * (16 - f) * 5) >> 6; // while two piles pass, the second lies in the shade of the first
 const ink = (b, w, i) => (i === 4 && b.floor ? FLOORS[(b.floor - 1) * WAYS + w] : i === 1 && b.bold ? STRIPES[(b.bold - 1) * WAYS + w] : i === 2 && b.ball ? BALLS[w] : INK[w * INKS + i]);
+
+const blend = (a, b, v, w) => { // v/256 of a and w/256 of b
+  const rb = (a & 0xff00ff) * v + (b & 0xff00ff) * w, g = (a & 0xff00) * v + (b & 0xff00) * w;
+  return ((rb >>> 8) & 0xff00ff) | ((g >>> 8) & 0xff00);
+};
 
 export function draw(display, params) {
   if (!params.st) update(0, null, params);
@@ -339,6 +347,11 @@ export function draw(display, params) {
   } else
     for (let y = 0; y < H; y++) yt[y] = turn(y, k0, by, lc);
   for (let r = 0; r < H; r++) yz[r] = ((((r >> lc) << 2) >> k0) & (s.ax === 1 ? 7 : 3)) * INKS;
+  let calm = sunk(s, s.kx, s.ky);
+  if (s.ax >= 0) {
+    const to = s.ax ? sunk(s, s.kx, (s.ky + s.dir + by) % by) : sunk(s, (s.kx + s.dir + bx) % bx, s.ky);
+    calm += ((to - calm) * EASE[clip(to < calm ? q + 40 : q - 64, 0, 256)]) >> 8; // it comes up sooner than it goes under
+  }
   const from = s.burst > 130 ? 1 : 0, ny = s.ax === 1 ? 8 : 4;
   for (let sc = from; sc < 2; sc++) {
     const b = sc ? s.now : s.old;
@@ -349,6 +362,8 @@ export function draw(display, params) {
           const l = ink(b, a, i);
           py4[o + i] = fy === 0 ? l : mix(l, ink(b, c, i), fy);
         }
+        if (v > 3) { const d = under(fy); for (let i = 0; i < 7; i++) py4[o + i] = mix(py4[o + i], 0, d); }
+        if (calm) { const l = mix(py4[o], py4[o + 1], 8); for (let i = 0; i < 7; i++) py4[o + i] = mix(py4[o + i], l, calm); }
       }
   }
   // a handful of four lines or more has its first one dark, like the joint between two tiles
@@ -362,14 +377,14 @@ export function draw(display, params) {
     const k = v >> 8, e = EASE[v & 255], u = k * 512 + e;
     if (u !== last) {
       last = u;
-      const m = e === 0 ? 3 : 7, fx = ((e + 16) >> 5) * 2, z = k * 32 + (e === 0 ? 31 : fx);
+      const m = e === 0 ? 3 : 7, fx = s.ax === 1 ? ((e + 16) >> 5) * 2 : (e + 8) >> 4, z = k * 32 + (e === 0 ? 31 : fx);
       for (let x = 0; x < W; x++) { const p = turn(before(x, W, lb, e), k, bx, lb); xt[x] = p; xz[x] = ((((p >> lb) << 2) >> k) & m) * 8 * INKS; }
       if (z !== seen) {
         seen = z;
         for (let sc = from; sc < 2; sc++)
           for (let a = 0; a <= m; a++) {
-            const f = (sc * 32 + (a & 3) * 8) * INKS, t = (sc * 32 + (k === bx - 1 ? 0 : a >> 1) * 8) * INKS, o = (sc * 64 + a * 8) * INKS;
-            for (let j = 0; j < ny * INKS; j++) pal[o + j] = e === 0 ? py4[f + j] : mix(py4[f + j], py4[t + j], fx);
+            const f = (sc * 32 + (a & 3) * 8) * INKS, t = (sc * 32 + (k === bx - 1 ? 0 : a >> 1) * 8) * INKS, o = (sc * 64 + a * 8) * INKS, d = a > 3 ? 16 - under(fx) : 16;
+            for (let j = 0; j < ny * INKS; j++) pal[o + j] = e === 0 ? py4[f + j] : blend(py4[f + j], py4[t + j], (16 - fx) * d, fx * d);
           }
       }
     }
