@@ -11,10 +11,10 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integer, nothing is taken from the heap and no frame is kept. The physics is 128 angles and 128
-// speeds, one pass over them 60 times a second. A frame is drawn a row at a time into two lines of 64 sums: 160 points
-// of the sheet are turned by the row's one angle, six multiplies each, and each point's light is split between the two
-// LEDs it falls between. So the work is the same whatever the sheet does, and the bright folds cost nothing: they are
-// where the points land close together. No libm call runs after setup().
+// speeds, one pass over them 60 times a second. In every other row 160 points of the sheet are turned by the row's
+// one angle, and each point's light is split between the two LEDs it falls between. The row between takes the middle of
+// its two neighbours, and only the LEDs the sheet reaches are looked up. The bright folds cost nothing: they are where
+// the points land close together. No libm call runs after setup().
 
 #pragma once
 #include <Arduino.h>

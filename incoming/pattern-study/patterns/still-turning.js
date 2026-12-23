@@ -11,11 +11,11 @@
 // @matrix 64x128
 // @knobs Wind=-1..1, Roll=0..4, Threads=-1..1, Loose=-1..1
 //
-// Knob 1: Wind. How far the sheet is wound between its two ends when it is left alone. At 0 it is about half a turn; to the right it is wrung up to two and a half turns; to the left it goes flat and then winds the other way. The winding goes in at the ends and reaches the middle last.
-// Knob 2: Roll. How tightly the sheet is rolled round its own axis. At 0 it is a nearly flat band that goes thin when it turns edge on; at 2 it is an open roll with one edge inside; at 4 it is a scroll of two turns.
+// Knob 1: Wind. How far the sheet is wound between its two ends when it is left alone. At 0 it is about half a turn; to the right it is wrung up to nearly five turns; a little to the left it goes flat, and from there it winds the other way, up to four. The winding goes in at the ends and reaches the middle last.
+// Knob 2: Roll. How tightly the sheet is rolled round its own axis. At 0 it is a nearly flat band that goes thin when it turns edge on; at 2 it is an open roll with one edge inside; past half way it stands thinner, and at 4 it is a slim scroll of a turn and a half with the far colour at its core.
 // Knob 3: Threads. How the sheet's light is shared out. At -1 it is one smooth film; at 0 a film with fine threads in it; at 1 there is no film and only a few bright threads are left.
 // Knob 4: Loose. How hard a row pulls on the next. At -1 the sheet is stiff and turns as one piece; at 1 a turn creeps along it, and it stays wrung in several places at once.
-// Buttons: K1 tap gives the top end a turn, and it runs down. K2 tap gives the bottom end one, and it runs up; two of them pass through each other. K3 tap turns the middle, and it runs both ways. K4 tap brings in the next two colours.
+// Buttons: K1 tap gives the top end a turn, and it runs down. K2 tap gives the bottom end one, and it runs up; two of them pass through each other. K3 tap turns the middle, and it runs both ways. K4 tap turns the top end and sends the next two colours down with that turn.
 
 const W = 64, H = 128;
 const TICK = 16667; // 60 ticks a second
@@ -128,7 +128,7 @@ function tick(s) {
   const base = 236000 + wind * 9200, amp = 70 + ((lo + 256) >> 2), p1 = turnAt(s, 1936000), p2 = turnAt(s, -1223000);
   for (let y = 0; y < H - 1; y++) set[y] = base + Math.imul((sinA((y * 620 + p1) & 65535) * 3 + sinA((y * 1130 + p2) & 65535) * 2) >> 4, amp) >> 0;
   const c2 = lo < 0 ? 60 + ((-lo * 90) >> 8) : 60 - ((lo * 52) >> 8); // the speed of a turn, squared, in rows a tick
-  const spin = 9000 * 1 + ((slow(s, 737000, 0) * 5 + slow(s, 1170000, 20000) * 4) >> 3); // the air turns it, and thinks better of it
+  const spin = 9000 + ((slow(s, 737000, 0) * 5 + slow(s, 1170000, 20000) * 4) >> 3); // the air turns it, and thinks better of it
   let d0 = 0, o0 = om[0];
   for (let y = 0; y < H; y++) {
     const d1 = y < H - 1 ? th[y + 1] - th[y] - set[y] : 0, o = om[y], o1 = y < H - 1 ? om[y + 1] : o;
