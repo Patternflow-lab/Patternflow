@@ -101,10 +101,10 @@ function rnd(s, n) {
   return Math.floor(((s.rs >>> 16) * n) / 65536);
 }
 const newState = () => ({
-  rs: 1, t: 0, acc: 0, init: false, k1: 0, k2: 512, k3: 0, k4: 15, kb: 512, alt: 0, all: 0, slip: 0, beat: 0, hush: 0, next: 900, turn: 240, one: -1, fold: 0,
-  wc: 256, wp: 0, ws: 0, n: 0,
-  B: Array.from({ length: MOST }, () => ({ on: false, x: 0, y: 0, r: 0, full: 0, open: 0, a: 0, b: 0, c: 0, rot: 0, own: 0, turn: 0, light: 0, ph: 0 })),
-  map: new Uint32Array(N), tint: new Uint32Array(MOST * 48 + H), pow: new Int32Array(W),
+  rs: 1, t: 0, acc: 0, init: false, k1: 0, k2: 512, k3: 0, k4: 15, kb: 512, alt: 0, all: 0, slip: 0, beat: 0, fill: 0, next: 900, turn: 240, one: -1, fold: 0,
+  wc: 256, wp: 0, ws: 0,
+  B: Array.from({ length: MOST }, () => ({ on: false, x: 0, y: 0, full: 0, open: 0, a: 0, b: 0, c: 0, rot: 0, own: 0, turn: 0, light: 0, ph: 0, pace: 0, old: 0 })),
+  map: new Uint32Array(N), tint: new Uint32Array(MOST * 48 + H), pow: new Int32Array(W), busy: new Uint8Array(H).fill(1), rows: 0,
 });
 
 const apart = (a, b) => iabs((a >> 16) - (b >> 16)) + iabs(((a >> 8) & 255) - ((b >> 8) & 255)) + iabs((a & 255) - (b & 255));
@@ -127,6 +127,7 @@ function dress(s, i) {
   b.c = PETALS + rnd(s, 4);
   b.rot = rnd(s, 4096);
   b.ph = rnd(s, 65536);
+  b.pace = 232 + rnd(s, 48);
   paint(s, i);
 }
 // how big they grow, 256ths of an LED: from and to
@@ -135,9 +136,14 @@ const size = (s, T) => { const j = Math.min(s.kb >> 8, 3), f = s.kb - j * 256; r
 function put(s, x, y, r) {
   for (let i = 0; i < MOST; i++) if (!s.B[i].on) {
     const b = s.B[i];
-    b.on = true, b.x = x, b.y = y, b.full = r, b.open = 0;
+    b.on = true, b.old = 0, b.x = x, b.y = y, b.full = r, b.open = 0;
     let near = 1 << 30, own = 0;
     for (const q of s.B) if (q.on && q !== b) {
+      if (q.old) { // one of the last bed makes room
+        const dx = (q.x - x) >> 4, dy = (q.y - y) >> 4, m = (q.full + r) >> 4;
+        if (iabs(dx) < m && iabs(dy) < m && dx * dx + dy * dy < m * m) q.old = 2;
+        continue;
+      }
       const d = iabs(q.x - x) + iabs(q.y - y) - q.full;
       if (d < near) near = d, own = q.own ^ 1;
     }
@@ -154,8 +160,8 @@ function sow(s, up, tries) {
   let by = -(1 << 30), bx = 0, br = 0;
   for (let k = 0; k < tries; k++) {
     const r = lo + rnd(s, hi - lo), x = rnd(s, 72 * 256) - 4 * 256;
-    let y = up > 0 ? (H + 20) * 256 : 20 * 256; // measured down from the far side, so that more is deeper in
-    for (const q of s.B) if (q.on) {
+    let y = (H + 20) * 256; // measured in from the side they come from
+    for (const q of s.B) if (q.on && !q.old) {
       const d = iabs(q.x - x) >> 4, m = (r + q.full + 60) >> 4;
       if (d < m) y = Math.min(y, (up > 0 ? q.y : H * 256 - q.y) - isqrt(m * m - d * d) * 16);
     }
@@ -172,8 +178,8 @@ function pip(s, y0, y1) {
 }
 function seed(s, y0, y1) {
   const x = rnd(s, W * 256), y = y0 + rnd(s, y1 - y0);
-  let room = 1900;
-  for (const q of s.B) if (q.on) {
+  let room = Math.max(size(s, LEAST) >> 1, 1900);
+  for (const q of s.B) if (q.on && !q.old) {
     const dx = (q.x - x) >> 4, dy = (q.y - y) >> 4, m = (q.full + 760) >> 4;
     if (iabs(dx) > 420 || iabs(dy) > 420) { if (iabs(dx) - (q.full >> 4) < 130 && iabs(dy) - (q.full >> 4) < 130) return false; continue; }
     if (dx * dx + dy * dy < m * m) return false;
@@ -183,9 +189,7 @@ function seed(s, y0, y1) {
   return true;
 }
 function plant(s) {
-  for (const b of s.B) b.on = false;
   s.kb = s.k2;
-  s.one = -1;
   for (let k = 0; k < MOST - 8 && sow(s, 1, 24); k++);
   for (let k = 0; k < 160; k++) pip(s, -20 * 256, (H + 10) * 256);
 }
@@ -213,31 +217,55 @@ function tick(s) {
     if (!b.on) continue;
     b.y -= step;
     if (b.y - b.full > (H + 40) * 256 || b.y + b.full < -40 * 256) { b.on = false; if (s.one === i) s.one = -1; continue; }
-    if (s.one !== i && b.open < 256) b.open = Math.min(b.open + 8, 256);
-    b.ph = (b.ph + run) & 65535;
+    if (b.old > 1) {
+      stir(s, b, Math.max(b.open - 24, 0));
+      if (!b.open) { b.on = false; continue; }
+    } else if (s.one !== i && b.open < 256) stir(s, b, Math.min(b.open + 8, 256));
+    b.ph = (b.ph + ((run * b.pace) >> 8)) & 65535;
   }
   // one of them folds and opens as another
   if (s.one >= 0) {
     const b = s.B[s.one];
     s.fold++;
     if (s.fold === 40) dress(s, s.one);
-    b.open = s.fold < 40 ? 256 - ease(tdiv(s.fold * 256, 40)) : ease(Math.min(tdiv((s.fold - 40) * 256, 50), 256));
+    stir(s, b, s.fold < 40 ? 256 - ease(tdiv(s.fold * 256, 40)) : ease(tdiv((s.fold - 40) * 256, 50)));
     if (s.fold >= 90) s.one = -1;
   } else if (--s.turn <= 0) {
     s.turn = 100 + rnd(s, 160);
     const i = rnd(s, MOST);
     if (s.B[i].on && s.B[i].open === 256) s.one = i, s.fold = 0;
   }
-  if (s.kb !== s.k2) plant(s);
-  else if ((t & 7) === 0) sow(s, truth < 0 ? 1 : -1, 10);
+  const up = truth < 0 ? 1 : -1;
+  if (s.kb !== s.k2) { // the bed is dug over from the far side on: these fold as others open
+    s.kb = s.k2;
+    s.one = -1;
+    s.fill = 1;
+    for (const b of s.B) b.old = Math.max(b.old, 1);
+  }
+  if (s.fill === 1) {
+    if (!sow(s, up, 10)) {
+      s.fill = 2;
+      for (const b of s.B) b.old *= 2;
+    }
+  }
+  else if (s.fill) pip(s, 0, H * 256), s.fill = s.fill < 50 ? s.fill + 1 : 0;
+  else if ((t & 7) === 0) sow(s, up, 10);
   else if ((t & 7) === 4) truth < 0 ? pip(s, -40 * 256, -8 * 256) : pip(s, (H + 8) * 256, (H + 40) * 256);
-  survey(s, t & 3);
+  s.rows |= (iabs(v) > 640 ? 5 : 1) << (t & (iabs(v) > 640 ? 1 : 3)); // the faster they slip, the more rows at a time
   s.t = (t + 1) >>> 0;
 }
-// every fourth row again: whose each LED is, how much of it is rim, and how far along in its round the light is there
-function survey(s, from) {
-  const { map, pow, wc, wp, ws, k3 } = s, G = MOST * 48;
-  for (let y = from; y < H; y += 4) {
+// a bloom that opens or folds is looked at whole
+function stir(s, b, open) {
+  const r = ((b.full * Math.max(open, b.open)) >> 8) + 1900, y1 = Math.min((b.y + r) >> 8, H - 1);
+  b.open = open;
+  for (let y = Math.max((b.y - r) >> 8, 0); y <= y1; y++) s.busy[y] = 1;
+}
+// some of the rows again: whose each LED is, how much of it is rim, and how far along in its round the light is there
+function survey(s) {
+  const { map, pow, busy, wc, wp, ws, k3 } = s, G = MOST * 48;
+  for (let y = 0; y < H; y++) {
+    if (!busy[y] && !((s.rows >> (y & 3)) & 1)) continue;
+    busy[y] = 0;
     const row = y * W;
     // the ground
     const alt = wrap(s.alt - y * 256), j = tdiv(alt, HIGH), f = ease(tdiv((alt - j * HIGH) >> 3, HIGH >> 11));
@@ -293,6 +321,7 @@ function survey(s, from) {
       }
     }
   }
+  s.rows = 0;
 }
 export function setup() {}
 export function update(dt, input, params) {
@@ -311,13 +340,13 @@ export function update(dt, input, params) {
     s.alt = rnd(s, PLACES.length) * HIGH + 60 * 256;
     plant(s);
     for (const b of s.B) b.open = 256;
-    for (let i = 0; i < 4; i++) survey(s, i);
   }
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) {
     s.acc -= TICK;
     tick(s);
   }
+  survey(s);
 }
 export function draw(display, params) {
   const s = params.st, { map, tint, B } = s, pass = Math.max(-s.k3, 0), at = new Int32Array(128);
