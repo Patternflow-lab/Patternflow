@@ -19,6 +19,7 @@
 const W = 64, H = 128, N = W * H;
 const F = 52, CX = 32 * 256, CY = 58 * 256; // LEDs to the radian, and where on the panel straight ahead is
 const KN = 64, AHEAD = 58; // knots of track kept, a metre apart, and how many of them are drawn
+const SHORT = 9 * 256; // how long a stretch of rail may look and still go down as one stroke
 const NEAR = 180; // 256ths of a metre: nothing nearer than this is drawn
 const tdiv = (a, b) => Math.trunc(a / b);
 const iabs = (v) => (v < 0 ? -v : v);
@@ -42,8 +43,8 @@ function isqrt(v) {
 }
 const mul = (a, b) => (a * b + 8192) >> 14;
 function mix(a, b, k) {
-  const z = 256 - k;
-  return ((((a & 0xff00ff) * z + (b & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((a & 0xff00) * z + (b & 0xff00) * k) >>> 8) & 0xff00);
+  const rb = a & 0xff00ff, g = a & 0xff00;
+  return (((rb * 256 + ((b & 0xff00ff) - rb) * k) >>> 8) & 0xff00ff) | (((g * 256 + ((b & 0xff00) - g) * k) >>> 8) & 0xff00);
 }
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 function rnd(s, m) {
@@ -68,17 +69,24 @@ const HOUR = 2400; // sixtieths of a second an hour lasts
 const PAINT = [0xff2d6f, 0xff7a1a, 0xffd21a, 0x78ff3c, 0x14e6a0, 0x14b4ff, 0x5a5cff, 0xc83cff];
 const RAMP = new Uint32Array(64);
 for (let i = 0; i < 64; i++) RAMP[i] = mix(PAINT[i >> 3], PAINT[((i >> 3) + 1) & 7], (i & 7) * 32);
-// for every LED: 65536 over how far it is from the eye, in half LEDs
-const IL = new Int32Array(32 * H);
-for (let y = 0; y < H; y++)
-  for (let x = 0; x < 32; x++) {
-    const u = 2 * x + 1, v = 115 - 2 * y;
-    IL[y * 32 + x] = tdiv(65536 * 16, isqrt((u * u + v * v + 4 * F * F) * 256));
+const GW = W / 4 + 1, GH = H / 4 + 1; // the corners of the 4 by 4 blocks the sky and the sea are worked out at
+// for every fourth LED of every fourth row: 65536 over how far it is from the eye, in half LEDs
+const IL = new Int32Array(GW * GH);
+for (let y = 0; y < GH; y++)
+  for (let x = 0; x < GW; x++) {
+    const u = 8 * x - 63, v = 115 - 8 * y;
+    IL[y * GW + x] = tdiv(65536 * 16, isqrt((u * u + v * v + 4 * F * F) * 256));
   }
 const REC = new Int32Array(1025); // 65536 over it
 for (let i = 1; i <= 1024; i++) REC[i] = tdiv(65536, i);
 const COS = new Int32Array(1025); // and how much of it is along the level, 4096 all
 for (let i = 0; i <= 1024; i++) COS[i] = isqrt((1048576 - i * i) * 16);
+const INV = new Int32Array(256); // 32768 over the root of it
+for (let i = 1; i < 256; i++) INV[i] = isqrt(tdiv(1 << 30, i));
+// the sun and the air round it, by how far off the sun it is, and its road on the water
+const GLOW = new Int32Array(420), ROAD = new Int32Array(176);
+for (let i = 0; i < 420; i++) GLOW[i] = clip(tdiv(23000, 100 + 2 * i) - 25, 0, 180);
+for (let i = 0; i < 176; i++) ROAD[i] = Math.max(tdiv(17920, 70 + 4 * i) - 23, 0);
 
 function newState() {
   return {
@@ -87,7 +95,7 @@ function newState() {
     t0: new Int32Array(KN * 3), n0: new Int32Array(KN * 3), r0: new Int32Array(KN * 3),
     head: 0, count: 0, // the knot the eye is at, and the next one to be laid
     p: [0, 0, 0], tv: [0, 16384, 0], nv: [0, 0, 16384], mode: 0, left: 0, len: 1, side: 1, want: 0, pr: 0, w: 0, seq: 0,
-    sky: new Uint32Array(1024),
+    sky: new Uint32Array(4096), // 256 heights from straight down to straight up, 16 colours each from still to rough
   };
 }
 // ---- laying the track: a pilot flies ahead and the rails go where he went
@@ -174,19 +182,20 @@ function tint(s, i, e) {
   const t = s.t + 6 * HOUR + 700 - e, n = tdiv(t, HOUR);
   return mix(SETS[n % 6][i], SETS[(n + 1) % 6][i], clip((t - (n + 1) * HOUR + 360) * 256 / 360 | 0, 0, 256));
 }
+// one of the 256 heights a LED can look at, bare and then as rough water, or a cloud, more and more
 function skies(s, i) {
-  let e = i - 512, c;
-  if (e >= 0) {
-    let j = 0;
+  const e = i >= 128 ? (i - 128) * 4 : 508 - i * 4, late = i * 4;
+  let j = 0, c, over;
+  if (i >= 128) {
     while (j < 3 && e >= SKYAT[j + 1]) j++;
-    c = mix(tint(s, j, i), tint(s, j + 1, i), tdiv((e - SKYAT[j]) * 256, SKYAT[j + 1] - SKYAT[j]));
+    c = mix(tint(s, j, late), tint(s, j + 1, late), tdiv((e - SKYAT[j]) * 256, SKYAT[j + 1] - SKYAT[j]));
+    over = tint(s, 10, 700);
   } else {
-    e = -e - 1;
-    let j = 0;
     while (j < 2 && e >= SEAAT[j + 1]) j++;
-    c = mix(tint(s, 5 + j, i), tint(s, 6 + j, i), tdiv((e - SEAAT[j]) * 256, SEAAT[j + 1] - SEAAT[j]));
+    c = mix(tint(s, 5 + j, late), tint(s, 6 + j, late), tdiv((e - SEAAT[j]) * 256, SEAAT[j + 1] - SEAAT[j]));
+    over = tint(s, 11, 300);
   }
-  s.sky[i] = c;
+  for (let k = 0; k < 16; k++) s.sky[i * 16 + k] = mix(c, over, k * 12);
 }
 export function setup() {}
 export function update(dt, input, params) {
@@ -202,7 +211,7 @@ export function update(dt, input, params) {
     s.init = true;
     s.rs = rnd32() >>> 0 || 1;
     s.p[2] = (top - 6) * 256;
-    for (let i = 0; i < 1024; i++) skies(s, i);
+    for (let i = 0; i < 256; i++) skies(s, i);
     while (s.count < KN - 1) lay(s);
   }
   const us = clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
@@ -213,7 +222,7 @@ export function update(dt, input, params) {
   while (s.us >= 16667) {
     s.us -= 16667;
     s.t++;
-    for (let i = 0; i < 16; i++) skies(s, (s.row = (s.row + 1) & 1023)); // round the whole of it once a second
+    for (let i = 0; i < 4; i++) skies(s, (s.row = (s.row + 1) & 255)); // round the whole of it once a second
   }
   while (s.run >= 256000000) {
     s.run -= 256000000;
@@ -227,53 +236,102 @@ const buf = new Uint32Array(N);
 // a stroke between two points of the panel, 256ths of a LED, ha and hb half as wide as it is there
 function stroke(x0, y0, ha, x1, y1, hb, col) {
   const hm = Math.max(ha, hb) + 128;
-  const ra = Math.max((Math.min(y0, y1) - hm) >> 8, 0), rb = Math.min((Math.max(y0, y1) + hm) >> 8, H - 1);
-  const xa = Math.max((Math.min(x0, x1) - hm) >> 8, 0), xb = Math.min((Math.max(x0, x1) + hm) >> 8, W - 1);
-  if (ra > rb || xa > xb) return;
+  if (Math.max(x0, x1) + hm < 0 || Math.min(x0, x1) - hm > W * 256 || Math.max(y0, y1) + hm < 0 || Math.min(y0, y1) - hm > H * 256) return;
   const dx = x1 - x0, dy = y1 - y0, sh = Math.max(iabs(dx), iabs(dy)) > 16383 ? 5 : 0;
-  const L = Math.max(isqrt((dx >> sh) * (dx >> sh) + (dy >> sh) * (dy >> sh)) << sh, 1);
-  const ux = tdiv(dx * 4096, L), uy = tdiv(dy * 4096, L), hs = tdiv((hb - ha) * 4096, L);
-  const steep = iabs(dx) <= 4 * iabs(dy) && iabs(dy) > 64;
-  const sl = steep ? tdiv(dx * 256, dy) : 0, ex = steep ? (hm * tdiv(L * 1024, iabs(dy))) >> 10 : 0;
+  const n = (dx >> sh) * (dx >> sh) + (dy >> sh) * (dy >> sh);
+  let ux = 4096, uy = 0, L = 0, hs = 0; // along it, Q12, how long it is and how fast it widens
+  if (n >= 64) {
+    const e = (31 - Math.clz32(n)) & ~1, inv = INV[n >> (e - 6)], d = (e >> 1) + sh;
+    ux = (dx * inv) >> d;
+    uy = (dy * inv) >> d;
+    L = (dx * ux + dy * uy) >> 12;
+    hs = clip(((hb - ha) * inv) >> d, -1024, 1024);
+  }
+  // the box round it, and where a row can meet it at all, unless it lies almost along the row
+  const bx = ((hm * iabs(uy)) >> 12) + ((iabs(ux) * 220) >> 12), by = ((hm * iabs(ux)) >> 12) + ((iabs(uy) * 220) >> 12);
+  const ra = Math.max((Math.min(y0, y1) - by + 127) >> 8, 0), rb = Math.min((Math.max(y0, y1) + by - 128) >> 8, H - 1);
+  const xa = Math.max((Math.min(x0, x1) - bx + 127) >> 8, 0), xb = Math.min((Math.max(x0, x1) + bx - 128) >> 8, W - 1);
+  if (ra > rb || xa > xb) return;
+  const steep = iabs(dx) <= 12 * iabs(dy) && iabs(dy) > 64;
+  const sl = steep ? tdiv(dx * 256, dy) : 0, ex = steep ? ((hm * REC[Math.min(iabs(uy) >> 2, 1024)]) >> 6) + 16 : 0;
   for (let y = ra; y <= rb; y++) {
     const qy = y * 256 + 128 - y0;
     let a = xa, b = xb;
     if (steep) {
       const xc = x0 + ((qy * sl) >> 8);
-      a = Math.max(a, (xc - ex) >> 8);
-      b = Math.min(b, (xc + ex) >> 8);
+      a = Math.max(a, (xc - ex + 127) >> 8);
+      b = Math.min(b, (xc + ex - 128) >> 8);
     }
-    for (let x = a; x <= b; x++) {
-      const qx = x * 256 + 128 - x0;
-      const al = (qx * ux + qy * uy) >> 12, pd = (qy * ux - qx * uy) >> 12;
-      const cov = Math.min(ha + ((clip(al, 0, L) * hs) >> 12) + 128 - iabs(pd), al + 220, L - al + 220, 256);
-      if (cov > 0) {
-        const p = y * W + x;
-        buf[p] = mix(buf[p], col, cov);
-      }
+    if (a > b) continue;
+    const qx = a * 256 + 128 - x0;
+    let al = qx * ux + qy * uy, pd = qy * ux - qx * uy;
+    const wide = ha + ((clip((al >> 12) + (((b - a) * ux) >> 5), 0, L) * hs) >> 12) + 128;
+    for (let p = y * W + a, end = p + b - a; p <= end; p++, al += ux * 256, pd -= uy * 256) {
+      const l = al >> 12;
+      buf[p] = mix(buf[p], col, clip(Math.min(wide - iabs(pd >> 12), Math.min(l, L - l) + 220), 0, 256));
     }
   }
 }
-// the same between two points in front of the eye, w wide in 256ths of a metre and never under least
-function rod(ax, ay, az, bx, by, bz, w, least, col) {
-  if (az < NEAR && bz < NEAR) return;
-  if (az < NEAR) {
-    const t = tdiv((NEAR - az) * 4096, bz - az);
-    ax += ((bx - ax) * t) >> 12;
-    ay += ((by - ay) * t) >> 12;
-    az = NEAR;
-  } else if (bz < NEAR) {
-    const t = tdiv((NEAR - bz) * 4096, az - bz);
-    bx += ((ax - bx) * t) >> 12;
-    by += ((ay - by) * t) >> 12;
-    bz = NEAR;
-  }
-  const m = tdiv(F * 65536, az), n = tdiv(F * 65536, bz);
-  const x0 = (ax * m) >> 8, y0 = (ay * m) >> 8, x1 = (bx * n) >> 8, y1 = (by * n) >> 8;
-  if (Math.max(iabs(x0), iabs(y0), iabs(x1), iabs(y1)) > 131071) return;
-  stroke(CX + x0, CY - y0, Math.max((w * m) >> 9, least), CX + x1, CY - y1, Math.max((w * n) >> 9, least), col);
+// a point as the eye has it, 256ths of a metre right, up and ahead, and where on the panel that is
+const point = () => ({ x: 0, y: 0, z: 0, sx: 0, sy: 0, m: 0 });
+const many = () => Array.from({ length: KN }, point);
+function see(p) {
+  if (p.z < NEAR) return;
+  p.m = tdiv(F * 65536, p.z);
+  p.sx = (p.x * p.m) >> 8;
+  p.sy = (p.y * p.m) >> 8;
 }
-const cc = new Int32Array(KN * 3), cr = new Int32Array(KN * 3), cn = new Int32Array(KN * 3), order = new Int32Array(KN);
+const near = (a, b) => a.z > 1500 && b.z > 1500 && Math.max(iabs(a.sx - b.sx), iabs(a.sy - b.sy)) < SHORT;
+const cut = point();
+function nearer(p, b) { // p is too near: bring it up to where it can be seen
+  const a = Object.assign(cut, p), k = tdiv((NEAR - a.z) * 4096, b.z - a.z);
+  a.x += ((b.x - a.x) * k) >> 12;
+  a.y += ((b.y - a.y) * k) >> 12;
+  a.z = NEAR;
+  see(a);
+  return a;
+}
+// a rod between two of them, w wide in 256ths of a metre and never under least
+function rod(p, q, w, least, col) {
+  if (p.z < NEAR && q.z < NEAR) return;
+  const a = p.z < NEAR ? nearer(p, q) : p, b = q.z < NEAR ? nearer(q, p) : q;
+  if (Math.max(iabs(a.sx), iabs(a.sy), iabs(b.sx), iabs(b.sy)) > 131071) return;
+  stroke(CX + a.sx, CY - a.sy, Math.max((w * a.m) >> 9, least), CX + b.sx, CY - b.sy, Math.max((w * b.m) >> 9, least), col);
+}
+const cc = new Int32Array(KN * 3), cr = new Int32Array(KN * 3), cn = new Int32Array(KN * 3), order = new Int32Array(KN), span = new Int32Array(KN);
+const rl = many(), rr = many(), sp = many(), g0 = point(), g1 = point();
+function spot(p, i, r, u) { // r right of knot i and u up from it
+  const o = i * 3;
+  p.x = cc[o] + ((cr[o] * r + cn[o] * u) >> 14);
+  p.y = cc[o + 1] + ((cr[o + 1] * r + cn[o + 1] * u) >> 14);
+  p.z = cc[o + 2] + ((cr[o + 2] * r + cn[o + 2] * u) >> 14);
+  see(p);
+}
+// a corner of a block: how far up it looks, 1024 straight up, how near the sun, 4096 at it, and how rough the water or
+// the cloud is there, nothing where that is far off
+const air = (n) => ({ e: new Int32Array(n), sd: new Int32Array(n), k: new Int32Array(n) });
+const edge = [air(GW), air(GW)], cor = air(GW), lift = air(GW);
+function corners(row, R, U, T, S, A, tt, o) {
+  const v = 115 - 8 * row;
+  for (let i = 0; i < GW; i++) {
+    const u = 8 * i - 63, il = IL[row * GW + i];
+    const e = (((R[2] * u + U[2] * v + T[2] * 2 * F) >> 4) * il) >> 16;
+    o.e[i] = clip(e, -1020, 1020);
+    o.sd[i] = (((S[0] * u + S[1] * v + S[2] * 2 * F) >> 2) * il) >> 16;
+    o.k[i] = 0;
+    const D = ((e >= 0 ? 60 * 256 : A[2]) * REC[clip(iabs(e), 1, 1024)]) >> 6; // how far off it meets the water, or the cloud
+    if (D >= (e >= 0 ? 90 * 256 : 64 * 256)) continue;
+    const wx = (((((R[0] * u + U[0] * v + T[0] * 2 * F) >> 4) * il >> 16) * D) >> 10) + A[0];
+    const wy = (((((R[1] * u + U[1] * v + T[1] * 2 * F) >> 4) * il >> 16) * D) >> 10) + A[1];
+    if (e < 0) {
+      const a = SIN[((wx >> 1) + (wy >> 3) + tt) & 1023];
+      o.k[i] = ((a + SIN[((wy >> 1) - (wx >> 2) + (a >> 6) + (tt >> 1)) & 1023]) * (255 - (D >> 6))) >> 15;
+    } else {
+      const a = SIN[((wx >> 5) + (wy >> 6) + (tt >> 3)) & 1023];
+      o.k[i] = ((a + SIN[((wy >> 4) - (wx >> 6) + (a >> 6)) & 1023] - 6000) * (255 - ((D * 91) >> 13))) >> 15;
+    }
+  }
+}
 export function draw(display, params) {
   const s = params.st, f = tdiv(s.run, 62500); // 4096ths of a metre past the knot
   const at = (i) => (s.head + i) % KN;
@@ -296,44 +354,41 @@ export function draw(display, params) {
   unit(U);
   const R = [mul(T[1], U[2]) - mul(T[2], U[1]), mul(T[2], U[0]) - mul(T[0], U[2]), mul(T[0], U[1]) - mul(T[1], U[0])];
   // the sky and the sea
-  const sun = tint(s, 9, 512), cloud = tint(s, 10, 700), crest = tint(s, 11, 300), tt = s.t, az = s.t >> 5;
-  const SX = SIN[(az + 85) & 1023], SY = SIN[(az + 341) & 1023];
-  const sr = (R[0] * SX + R[1] * SY) >> 14, su = (U[0] * SX + U[1] * SY) >> 14, sf = (T[0] * SX + T[1] * SY) >> 14;
+  const sun = tint(s, 9, 512), tt = s.t, az = s.t >> 5, sky = s.sky;
+  const SX = SIN[(az + 85) & 1023], SY = SIN[(az + 341) & 1023], S = [R, U, T].map((v) => (v[0] * SX + v[1] * SY) >> 14);
+  const sunx = S[2] > 1000 ? 32 * 16 + tdiv(F * 16 * S[0], S[2]) : -9999, suny = S[2] > 1000 ? 58 * 16 - tdiv(F * 16 * S[1], S[2]) : 0; // 16ths of a LED
+  corners(0, R, U, T, S, A, tt, edge[0]);
   for (let y = 0, p = 0; y < H; y++) {
-    const v = 115 - 2 * y;
-    for (let x = 0; x < W; x++, p++) {
-      const u = 2 * x - 63, il = IL[y * 32 + (iabs(u) >> 1)];
-      const e = (((R[2] * u + U[2] * v + T[2] * 2 * F) >> 4) * il) >> 16; // 1024 straight up
-      let c = s.sky[clip((e >> 1) + 512, 0, 1023)], glit = 0;
-      const sd = (((sr * u + su * v + sf * 2 * F) >> 2) * il) >> 16; // 4096 at the sun
-      const hgt = e >= 0 ? 60 * 256 : A[2], ae = Math.max(iabs(e), 1);
-      const D = (hgt * REC[ae]) >> 6; // how far off it meets the water, or the cloud
-      if (D < 90 * 256) {
-        const fade = 256 - tdiv(D, 90);
-        const dx = (((R[0] * u + U[0] * v + T[0] * 2 * F) >> 4) * il) >> 16, dy = (((R[1] * u + U[1] * v + T[1] * 2 * F) >> 4) * il) >> 16;
-        const wx = ((dx * D) >> 10) + A[0], wy = ((dy * D) >> 10) + A[1];
-        if (e < 0) {
-          const a1 = SIN[((wx >> 1) + (wy >> 3) + tt) & 1023], a2 = SIN[((wy >> 1) - (wx >> 2) + (a1 >> 6) + (tt >> 1)) & 1023];
-          const k = a1 + a2;
-          if (k > 0) {
-            glit = (k * fade) >> 15;
-            c = mix(c, crest, (((k * 170) >> 15) * fade) >> 8);
+    if (!(y & 3)) {
+      const f0 = edge[(y >> 2) & 1], f1 = edge[((y >> 2) + 1) & 1];
+      corners((y >> 2) + 1, R, U, T, S, A, tt, f1);
+      for (const q of ["e", "sd", "k"])
+        for (let i = 0; i < GW; i++) {
+          cor[q][i] = f0[q][i] * 4;
+          lift[q][i] = f1[q][i] - f0[q][i];
+        }
+    } else for (const q of ["e", "sd", "k"]) for (let i = 0; i < GW; i++) cor[q][i] += lift[q][i];
+    // four LEDs at a time: the sky or the water first, then the sun, and only where there is any
+    for (let i = 0; i < W / 4; i++, p += 4) {
+      const e0 = cor.e[i], k0 = cor.k[i], s0 = cor.sd[i], de = cor.e[i + 1] - e0, dk = cor.k[i + 1] - k0, ds = cor.sd[i + 1] - s0;
+      for (let q = 0; q < 4; q++) buf[p + q] = sky[(((e0 * 4 + de * q) >> 7) + 128) * 16 + (Math.max(k0 * 4 + dk * q, 0) >> 8)];
+      if (s0 <= 2290 * 4 && cor.sd[i + 1] <= 2290 * 4) continue;
+      for (let q = 0; q < 4; q++) {
+        const e = e0 * 4 + de * q, sd = s0 * 4 + ds * q;
+        let m = 0;
+        if (e >= 0) {
+          if (sd > 3260 * 16) m = GLOW[Math.max(65536 - sd, 0) >> 5];
+          if (sd > 4030 * 16) { // its edge is worked out to the LED
+            const dx = (i * 4 + q) * 16 + 8 - sunx, dy = y * 16 + 8 - suny;
+            m = Math.max(m, clip((8600 - dx * dx - dy * dy) >> 3, 0, 256));
           }
         } else {
-          const a1 = SIN[((wx >> 5) + (wy >> 6) + (tt >> 3)) & 1023], a2 = SIN[((wy >> 4) - (wx >> 6) + (a1 >> 6)) & 1023];
-          const k = a1 + a2 - 6000;
-          if (k > 0) c = mix(c, cloud, (((k * 200) >> 15) * fade) >> 8);
+          // its road on the water, wider the nearer it comes
+          const g = COS[Math.min(-e >> 4, 1024)] - (sd >> 4);
+          if (g < 700) m = Math.min(((ROAD[Math.max(g, 0) >> 2] * (60 + Math.max((k0 * 4 + dk * q) >> 4, 0))) >> 8) + (e >> 8), 256);
         }
+        if (m > 0) buf[p + q] = mix(buf[p + q], sun, m);
       }
-      if (e >= 0) {
-        const g = 4096 - sd;
-        if (g < 1500) c = mix(c, sun, g < 22 ? 256 : tdiv(230 * 100, 100 + g) - 14);
-      } else if (ae < 700) {
-        // the sun's road on the water, wider the nearer it comes
-        const g = COS[ae] - sd;
-        if (g < 700) c = mix(c, sun, clip((((tdiv(256 * 70, 70 + g) - 23) * (60 + glit)) >> 8) - (ae >> 4), 0, 256));
-      }
-      buf[p] = c;
     }
   }
   // the track, seen from here
@@ -347,38 +402,49 @@ export function draw(display, params) {
       cn[o + a] = (s.n0[q3] * v[0] + s.n0[q3 + 1] * v[1] + s.n0[q3 + 2] * v[2]) >> 14;
     }
   }
-  // the farthest first
-  let n = 0;
-  for (let i = AHEAD - 2; i >= 0; i--) {
-    const z = cc[i * 3 + 2];
-    if (z < -900) continue;
-    let j = n++;
-    while (j > 0 && cc[order[j - 1] * 3 + 2] < z) {
-      order[j] = order[j - 1];
-      j--;
-    }
-    order[j] = i;
+  // a stretch of it is a metre, or two or four of them together where that looks short, and the farthest goes first
+  for (let i = 0; i < AHEAD; i++) {
+    spot(rl[i], i, -192, 0);
+    spot(rr[i], i, 192, 0);
   }
-  const pt = (i, r, u, a) => cc[i * 3 + a] + ((cr[i * 3 + a] * r + cn[i * 3 + a] * u) >> 14);
-  for (let k = 0; k < n; k++) {
-    const i = order[k], j = i + 1, z = cc[i * 3 + 2], no = s.head + i;
-    const fog = clip(300 - (z >> 6), 70, 256), hue = (no * 26) >> 6;
-    const ca = mix(0, RAMP[hue & 63], fog), cb = mix(0, RAMP[(hue + 28) & 63], fog);
-    const bar = (a, r0, u0, b, r1, u1, w, l, c) => rod(pt(a, r0, u0, 0), pt(a, r0, u0, 1), pt(a, r0, u0, 2), pt(b, r1, u1, 0), pt(b, r1, u1, 1), pt(b, r1, u1, 2), w, l, c);
-    bar(i, 0, -205, j, 0, -205, 128, 115, mix(0, ca, 115));
-    if (!(no & 1)) bar(i, -192, 0, i, 192, 0, 87, 77, cb);
-    bar(i, -192, 0, j, -192, 0, 67, 128, ca);
-    bar(i, 192, 0, j, 192, 0, 67, 128, ca);
-    if (z < 2600) {
-      const hi = mix(ca, 0xffffff, 150 - (z >> 5));
-      bar(i, -182, 22, j, -182, 22, 18, 0, hi);
-      bar(i, 202, 22, j, 202, 22, 18, 0, hi);
+  let n = 0;
+  for (let i = 0; i < AHEAD - 1; ) {
+    const z = cc[i * 3 + 2], no = s.head + i;
+    let m = 1;
+    while (m < (z > 14 * 256 ? 4 : 2) && !(no & (m * 2 - 1)) && i + m * 2 < AHEAD && near(rl[i], rl[i + m * 2]) && near(rr[i], rr[i + m * 2])) m *= 2;
+    if (z >= -900) {
+      let j = n++;
+      for (; j > 0 && cc[order[j - 1] * 3 + 2] <= z; j--) order[j] = order[j - 1];
+      order[j] = i;
+      span[i] = m;
     }
-    if (s.step && no % s.step === 0) {
-      const m = z > 6000 ? 10 : z > 2500 ? 14 : 20, hc = mix(0, RAMP[(hue + 32 + (tdiv(no, s.step) % 3) * 6) & 63], fog);
-      for (let q = 0; q < m; q++) {
-        const a0 = tdiv(q * 1024, m), a1 = tdiv((q + 1) * 1024, m) & 1023;
-        bar(i, (SIN[a0] * 870) >> 14, 435 + ((SIN[(a0 + 256) & 1023] * 870) >> 14), i, (SIN[a1] * 870) >> 14, 435 + ((SIN[(a1 + 256) & 1023] * 870) >> 14), 77, 115, hc);
+    spot(sp[i], i, 0, -205);
+    i += m;
+    spot(sp[i], i, 0, -205);
+  }
+  for (let k = 0; k < n; k++) {
+    const i = order[k], j = i + span[i], z = cc[i * 3 + 2], no = s.head + i;
+    const fog = clip(300 - (z >> 6), 70, 256), hue = (no * 26) >> 6, ca = mix(0, RAMP[hue & 63], fog);
+    if (z < 24 * 256) rod(sp[i], sp[j], 90, 90, mix(0, ca, 115));
+    if (!(no & (z > 14 * 256 ? 3 : 1))) rod(rl[i], rr[i], 72, 77, mix(0, RAMP[(hue + 28) & 63], fog));
+    rod(rl[i], rl[j], 67, 128, ca);
+    rod(rr[i], rr[j], 67, 128, ca);
+    if (z < 1900) {
+      const hi = mix(ca, 0xffffff, 150 - (z >> 4));
+      for (let r = -182; r < 300; r += 384) {
+        spot(g0, i, r, 22);
+        spot(g1, j, r, 22);
+        rod(g0, g1, 18, 0, hi);
+      }
+    }
+    if (s.step && no % Math.max(s.step, z > 28 * 256 ? 8 : z > 14 * 256 ? 4 : 1) === 0) {
+      const m = z > 6000 ? 8 : z > 2500 ? 10 : z > 1000 ? 14 : 16, hc = mix(0, RAMP[(hue + 32 + (tdiv(no, s.step) % 3) * 6) & 63], fog);
+      spot(g0, i, 0, 1305);
+      for (let q = 1; q <= m; q++) {
+        const g = tdiv(q * 1024, m) & 1023;
+        spot(g1, i, (SIN[g] * 870) >> 14, 435 + ((SIN[(g + 256) & 1023] * 870) >> 14));
+        rod(g0, g1, 77, 115, hc);
+        Object.assign(g0, g1);
       }
     }
   }
