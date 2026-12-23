@@ -57,21 +57,23 @@ const SIDE = SHAPES.map((S) => { // the same in 129 steps, Q4, with the corners 
   if (S[16] < 99) for (let i = 0; i < 5; i++) v[124 + i] = [900, 2100, 2900, 3200, 3300][i]; // a foot under the stem
   return v;
 });
-const WIDE = [0, 25 * 256, 3600, 2400, 1800, 1450]; // the widest a glass gets, by how many there are
+const WIDE = [0, 26 * 256, 3860, 2520, 1860, 1480]; // the widest a glass gets, by how many there are
 const DRINKS = [0x8cdcff, 0x8cdcff, 0xff78a0, 0xbeff5a, 0xffb43c, 0xbe96ff]; // what is in it: mostly water
 const COUNTER = 0x1c0c34;
-// what goes by: the ground, and three colours on it
+// what goes by: the ground, and three colours on it; the first and the last stand out from the ground, the middle one does not
 const INKS = [
-  [0xfff0d2, 0x0a50c8, 0xff3c1e, 0xffbe1e],
-  [0x0a2878, 0xff5a1e, 0xffe6c8, 0x28bee6],
-  [0xffbe14, 0xe61e3c, 0x1e1450, 0xfff5dc],
-  [0x00a08c, 0xffe1b4, 0xff4628, 0x0a285a],
-  [0xff5a78, 0x3c0a5a, 0xffdc50, 0xffffff],
-  [0x3c14a0, 0xffc81e, 0xff508c, 0x1ed2c8],
-  [0xe6321e, 0xffebc8, 0x1e1e50, 0xffaa14],
-  [0x1eaae6, 0xffffff, 0xff321e, 0x142864],
+  [0x0a1446, 0xff6414, 0x0046aa, 0xfff0d2],
+  [0xfff0d2, 0x0a32a0, 0xffc31e, 0xb41428],
+  [0xffc814, 0x1e0a32, 0xfff8e6, 0xaa0f32],
+  [0x00b4a0, 0x0a1450, 0xffc8a0, 0x96230a],
+  [0x32083c, 0xff468c, 0x6414a0, 0xffe650],
+  [0x32b4ff, 0x0a1e64, 0xffffff, 0xb4141e],
+  [0x003c32, 0xbef01e, 0x007850, 0xffa0be],
+  [0xff321e, 0x14081e, 0xffe6be, 0x281482],
+  [0x0c0616, 0xffd21e, 0x5a1e96, 0x28dcf0],
+  [0xff8cb4, 0x500a28, 0xfff0dc, 0x00643c],
 ];
-const MOTIFS = 9, BUBBLES = 24, MOST = 8;
+const MOTIFS = 10, BUBBLES = 24, MOST = 8;
 
 const rgb = (r, g, b) => (r << 16) | (g << 8) | b;
 function mix(a, b, k) {
@@ -93,53 +95,58 @@ function motif(kind, u, v) {
   if (kind === 2) return ((u + iabs((v & 1023) - 512)) >> 7) & 3; // one row
   if (kind === 3) { // pennants
     const odd = ((u >> 8) + (v >> 8)) & 1;
-    return iabs((v & 255) - 128) * 2 + (u & 255) < 250 ? (odd ? 1 : 2) : odd ? 0 : 3;
+    return iabs((v & 255) - 128) * 2 + (u & 255) < 250 ? (odd ? 1 : 3) : odd ? 0 : 2;
   }
   if (kind === 4) { // quarter rounds
     const a = u & 255, b = 255 - (v & 255), r = a * a + b * b;
-    return r < 7056 ? 3 : r < 27556 ? 1 : r < 61504 ? 2 : 0;
+    return r < 7056 ? 3 : r < 27556 ? 2 : r < 61504 ? 1 : 0;
   }
-  if (kind === 5) { // balls with their colours streaming out behind
-    const odd = (v >> 8) & 1, a = ((u + odd * 256) & 511) - 384, b = (v & 255) - 128;
-    if (a * a + b * b < 12544) return 1 + odd;
-    const k = (b + 96) >> 6;
-    return a < 0 && k >= 0 && k < 3 && a > k * 60 - 330 ? (k === 1 ? 3 : 2 - odd) : 0;
+  if (kind === 5) { // snails
+    const odd = (v >> 8) & 1, a = ((u + odd * 192) % 384) - 192, b = (v & 255) - 128, main = odd ? 1 : 3;
+    if (oval(a + 28, b + 8, 92, 92)) return oval(a + 28, b + 8, 76, 76) && !oval(a + 16, b - 2, 52, 52) || oval(a + 26, b + 2, 30, 30) ? 4 - main : 0;
+    if (b > 66 && b < 104 && a > -160 + (b - 66) * -1 && a < 130 - ((b - 66) >> 1)) return main;
+    if (a > 72 && a < 128 && b > -20 && b < 80 || oval(a - 108, b + 14, 40, 34)) return main;
+    return b < -40 && b > -100 && (iabs(a - 100 + (b >> 3)) < 7 || iabs(a - 128 - (b >> 3) * -2) < 7) ? main : 0;
   }
   if (kind === 6) { // fish
-    const row = v >> 8, a = ((u + (row & 1) * 192) % 384) - 212, b = (v & 255) - 128, main = row & 1 ? 1 : 2;
+    const row = v >> 8, a = ((u + (row & 1) * 192) % 384) - 212, b = (v & 255) - 128, main = row & 1 ? 1 : 3;
     if (oval(a, b, 124, 84)) {
       if (oval(a - 72, b + 18, 15, 15)) return 0;
       return iabs(a - 26 + ((b * b) >> 8)) < 13 ? 0 : main;
     }
     const t = -100 - a; // tail
-    return t > 0 && t < 88 && iabs(b) < 14 + ((t * 3) >> 2) && iabs(b) > ((t - 56) * 2) ? 3 : 0;
+    return t > 0 && t < 88 && iabs(b) < 14 + ((t * 3) >> 2) && iabs(b) > ((t - 56) * 2) ? 4 - main : 0;
   }
   if (kind === 7) { // ducks
-    const row = v >> 9, a = ((u + (row & 1) * 192) % 384) - 180, b = (v & 511) - 256;
+    const row = v >> 9, a = ((u + (row & 1) * 192) % 384) - 180, b = (v & 511) - 256, main = row & 1 ? 1 : 3;
     if (oval(a - 66, b + 62, 14, 14)) return 0;
-    if (oval(a - 52, b + 56, 62, 60)) return 1;
-    if (a > 96 && a < 164 && iabs(b + 46) < 26 - ((a - 96) >> 2)) return 2;
-    if (oval(a + 6, b - 58, 128, 82) && b > 0) return oval(a + 26, b - 44, 66, 38) ? 3 : 1;
-    if (a < -60 && a > -140 && b <= 14 && b > -30 - ((a + 60) >> 1) - 60 && b > (a + 140) - 44) return 1;
-    return b > 118 && b < 150 + (SIN[(u * 4) & 1023] >> 11) ? 3 : 0;
+    if (oval(a - 52, b + 56, 62, 60)) return main;
+    if (a > 96 && a < 164 && iabs(b + 46) < 26 - ((a - 96) >> 2)) return 4 - main;
+    if (b > 0 && oval(a + 6, b - 58, 128, 82)) return oval(a + 26, b - 44, 66, 38) ? 4 - main : main;
+    if (a < -60 && a > -140 && b <= 14 && b > -30 - ((a + 60) >> 1) - 60 && b > a + 96) return main;
+    return b > 118 && b < 150 + (SIN[(u * 4) & 1023] >> 11) ? 2 : 0;
+  }
+  if (kind === 8) { // half rounds
+    const odd = ((u >> 8) + (v >> 8)) & 1, a = u & 255, b = (v & 255) - 128;
+    return a * a + b * b < 14400 ? (odd ? 1 : 3) : odd ? 0 : 2;
   }
   // sails
   const row = v >> 9, a = ((u + (row & 1) * 192) % 384) - 192, b = (v & 511) - 256;
-  if (a < -6 && b < 96 && b > -190 && a > -6 - (((b + 190) * 130) >> 8)) return 1;
-  if (a > 8 && b < 96 && b > -120 && a < 8 + (((b + 120) * 100) >> 8)) return 2;
-  if (b > 112 && b < 176 && a > -150 + (b - 112) && a < 160 - (b - 112) * 2) return 3;
+  if (a < -6 && b < 96 && b > -190 && a > -6 - (((b + 190) * 130) >> 8)) return 3;
+  if (a > 8 && b < 96 && b > -120 && a < 8 + (((b + 120) * 100) >> 8)) return 1;
+  if (b > 112 && b < 176 && a > -150 + (b - 112) && a < 160 - (b - 112) * 2) return 1;
   return 0;
 }
-const REACH = [128, 128, 128, 128, 128, 128, 144, 144, 144]; // how long a piece of each goes before it may change
+const REACH = [128, 128, 128, 128, 128, 144, 144, 144, 128, 144]; // how long a piece of each goes before it may change
 function nextPiece(s) {
   let k = s.lastK, j = s.lastJ;
   while (k === s.lastK) k = rnd(s, MOTIFS);
   while (j === s.lastJ) j = rnd(s, INKS.length);
   s.kind = s.lastK = k;
   s.lastJ = j;
-  s.left = REACH[k] + (rnd(s, 2) ? (k < 6 ? 64 : 48) : 0);
-  const I = INKS[j], turn = rnd(s, 3); // the ground stays the ground; the others take turns
-  s.ink = [I[0], I[1 + turn], I[1 + ((turn + 1) % 3)], I[1 + ((turn + 2) % 3)]];
+  s.left = REACH[k] + (rnd(s, 2) ? REACH[k] - 80 : 0);
+  const I = INKS[j], turn = rnd(s, 2) * 2; // the two that stand out may change places
+  s.ink = [I[0], I[1 + turn], I[2], I[3 - turn]];
 }
 // one more column of it on the left, as the sums of what is to its right
 function paintColumn(s) {
@@ -182,12 +189,12 @@ const place = (n, i) => tdiv((2 * i + 1) * 32 * 4096, n); // Q12
 const goal = (s, g) => (s.k3 < 0 ? (g.want * (256 + s.k3)) >> 8 : g.want + (((4096 - g.want) * s.k3) >> 8));
 function setGlass(s, g) {
   g.on = true, g.out = false;
-  g.own = 222 + rnd(s, 35);
+  g.own = 232 + rnd(s, 25);
   g.tall = rnd(s, 256);
   g.shape = rnd(s, 200) - 100;
   g.drink = DRINKS[rnd(s, DRINKS.length)];
   g.fizz = !rnd(s, 3);
-  g.straw = rnd(s, 5) < 2 ? 1 - 2 * rnd(s, 2) : 0;
+  g.straw = !rnd(s, 4) ? 1 - 2 * rnd(s, 2) : 0;
   g.want = 2500 + rnd(s, 1300);
   g.lev = g.tilt = g.tv = g.rip = 0;
   g.r = (WIDE[s.n] * g.own) >> 8;
@@ -308,7 +315,7 @@ function bubble(s, i, down) {
 // how wide a glass is on every row, and how far up or down water throws the picture there
 function shapeUp(s, g, far) {
   const k = clip(s.k4 + (((256 - iabs(s.k4)) * g.shape) >> 8), -256, 256), A = SIDE[1], B = SIDE[k < 0 ? 0 : 2], q = iabs(k);
-  const tall = 82 + ((g.tall * 20) >> 8) + (s.n === 1 ? 6 : 0);
+  const tall = 86 + ((g.tall * 20) >> 8) + (s.n === 1 ? 4 : 0);
   g.bot = 117, g.top = 117 - tall;
   const step = tdiv(128 * 256, tall);
   for (let y = g.top, p = 0; y <= g.bot; y++, p += step) {
@@ -346,9 +353,10 @@ export function update(dt, input, params) {
       setGlass(s, g);
       g.x = g.x1 = g.x2 = g.from = g.to = place(s.n, i);
       g.lev = goal(s, g);
+      if (!i) g.straw = 0; // the first one is for seeing through
     }
     s.pg = s.n - 1;
-    s.G[s.pg].lev >>= 2;
+    s.G[s.pg].lev >>= 1;
     s.phase = goal(s, s.G[s.pg]) > 40 ? 1 : 3;
     s.hold = 200;
     s.y1 = 100 * 256;
@@ -402,7 +410,7 @@ function glass(s, g, y, far) {
   const lean = iabs(g.tilt >> 8) * (Rw >> 4) >> 4;
   const wet = Y > g.wy - ry - lean - 300 && Y < g.base && g.lev > 0, sure = Y > g.wy + ry + lean + 500;
   const p = clip(y + g.S[clip(y, g.top, g.bot)], 0, H - 1) * 768;
-  const sx = strawAt(g, Y), sw = g.r > 5000 ? 420 : 300, straw = g.straw && s.n < 4, sc = (dx) => ((Y + dx) >> 10 & 1 ? 0xfff5f0 : 0xff1e46);
+  const sx = strawAt(g, Y), sw = g.r > 5000 ? 420 : 300, straw = g.straw && s.n < 3, sc = (dx) => ((Y + dx) >> 10 & 1 ? 0xfff5f0 : 0xff1e46);
   let have = -99, a0 = 0, a1 = 0, a2 = 0, m0 = 0;
   for (let x = xl; x <= xr; x++) {
     const dx = x * 256 + 128 - cx, ax = iabs(dx), e = R - ax;
@@ -484,7 +492,7 @@ export function draw(display, params) {
     }
     for (const g of s.G) {
       if (!g.on) continue;
-      if (g.straw && s.n < 4 && y >= g.top - 14 && y < g.top) strawTop(s, g, y);
+      if (g.straw && s.n < 3 && y >= g.top - 14 && y < g.top) strawTop(s, g, y);
       if (y >= g.top - 6 && y <= g.bot + 3) glass(s, g, y, far);
     }
     for (const b of s.B) {

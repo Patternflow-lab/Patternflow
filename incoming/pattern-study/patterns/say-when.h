@@ -33,7 +33,7 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W = 64, H = 128, FLOOR_ = 118;  // the counter begins there
 constexpr int32_t TICK = 16667;                   // 60 ticks a second
 constexpr int32_t AHEAD = 96 * 256;               // how much of the picture is ready before it comes in on the left
-constexpr int32_t MOTIFS = 9, BUBBLES = 24, MOST = 8, INKS_N = 8, DRINKS_N = 6, SLIDE = 54;
+constexpr int32_t MOTIFS = 10, BUBBLES = 24, MOST = 8, INKS_N = 10, DRINKS_N = 6, SLIDE = 54;
 // a glass from its rim to its foot, 255 for as wide as it gets: pinched, straight, round on a stem; and where the water starts, 256 for the foot
 static const uint8_t SHAPES[3][17] = {
     {238, 246, 240, 222, 194, 166, 146, 138, 142, 158, 182, 208, 230, 246, 255, 252, 246},
@@ -42,21 +42,23 @@ static const uint8_t SHAPES[3][17] = {
 };
 static const int32_t FOOT[5] = {900, 2100, 2900, 3200, 3300};
 static const int32_t DEEP[3] = {240, 242, 180};
-static const int32_t WIDE[6] = {0, 25 * 256, 3600, 2400, 1800, 1450};  // the widest a glass gets, by how many there are
+static const int32_t WIDE[6] = {0, 26 * 256, 3860, 2520, 1860, 1480};  // the widest a glass gets, by how many there are
 static const uint32_t DRINKS[DRINKS_N] = {0x8cdcff, 0x8cdcff, 0xff78a0, 0xbeff5a, 0xffb43c, 0xbe96ff};  // what is in it: mostly water
 constexpr uint32_t COUNTER = 0x1c0c34, SHINE = 0xebf8ff, DARK = 0x141e46;
-// what goes by: the ground, and three colours on it
+// what goes by: the ground, and three colours on it; the first and the last stand out from the ground, the middle one does not
 static const uint32_t INKS[INKS_N][4] = {
-    {0xfff0d2, 0x0a50c8, 0xff3c1e, 0xffbe1e},
-    {0x0a2878, 0xff5a1e, 0xffe6c8, 0x28bee6},
-    {0xffbe14, 0xe61e3c, 0x1e1450, 0xfff5dc},
-    {0x00a08c, 0xffe1b4, 0xff4628, 0x0a285a},
-    {0xff5a78, 0x3c0a5a, 0xffdc50, 0xffffff},
-    {0x3c14a0, 0xffc81e, 0xff508c, 0x1ed2c8},
-    {0xe6321e, 0xffebc8, 0x1e1e50, 0xffaa14},
-    {0x1eaae6, 0xffffff, 0xff321e, 0x142864},
+    {0x0a1446, 0xff6414, 0x0046aa, 0xfff0d2},
+    {0xfff0d2, 0x0a32a0, 0xffc31e, 0xb41428},
+    {0xffc814, 0x1e0a32, 0xfff8e6, 0xaa0f32},
+    {0x00b4a0, 0x0a1450, 0xffc8a0, 0x96230a},
+    {0x32083c, 0xff468c, 0x6414a0, 0xffe650},
+    {0x32b4ff, 0x0a1e64, 0xffffff, 0xb4141e},
+    {0x003c32, 0xbef01e, 0x007850, 0xffa0be},
+    {0xff321e, 0x14081e, 0xffe6be, 0x281482},
+    {0x0c0616, 0xffd21e, 0x5a1e96, 0x28dcf0},
+    {0xff8cb4, 0x500a28, 0xfff0dc, 0x00643c},
 };
-static const uint8_t REACH[MOTIFS] = {128, 128, 128, 128, 128, 128, 144, 144, 144};  // how long a piece of each goes before it may change
+static const uint8_t REACH[MOTIFS] = {128, 128, 128, 128, 128, 144, 144, 144, 128, 144};  // how long a piece of each goes before it may change
 
 struct Glass {
   int32_t x, x1, x2, from, to, p, wait, r, own, tall, shape, want, lev, tilt, tv, rip, top, bot, base, wy, straw;
@@ -118,42 +120,47 @@ static int32_t motif(int32_t u, int32_t v) {
     case 2: return ((u + iabs((v & 1023) - 512)) >> 7) & 3;    // one row
     case 3: {                                                  // pennants
       const bool odd = ((u >> 8) + (v >> 8)) & 1;
-      return iabs((v & 255) - 128) * 2 + (u & 255) < 250 ? (odd ? 1 : 2) : odd ? 0 : 3;
+      return iabs((v & 255) - 128) * 2 + (u & 255) < 250 ? (odd ? 1 : 3) : odd ? 0 : 2;
     }
     case 4: {  // quarter rounds
       const int32_t a = u & 255, b = 255 - (v & 255), r = a * a + b * b;
-      return r < 7056 ? 3 : r < 27556 ? 1 : r < 61504 ? 2 : 0;
+      return r < 7056 ? 3 : r < 27556 ? 2 : r < 61504 ? 1 : 0;
     }
-    case 5: {  // balls with their colours streaming out behind
-      const int32_t odd = (v >> 8) & 1, a = ((u + odd * 256) & 511) - 384, b = (v & 255) - 128;
-      if (a * a + b * b < 12544) return 1 + odd;
-      const int32_t k = (b + 96) >> 6;
-      return a < 0 && k >= 0 && k < 3 && a > k * 60 - 330 ? (k == 1 ? 3 : 2 - odd) : 0;
+    case 5: {  // snails
+      const int32_t odd = (v >> 8) & 1, a = (u + odd * 192) % 384 - 192, b = (v & 255) - 128, main = odd ? 1 : 3;
+      if (oval(a + 28, b + 8, 92, 92)) return (oval(a + 28, b + 8, 76, 76) && !oval(a + 16, b - 2, 52, 52)) || oval(a + 26, b + 2, 30, 30) ? 4 - main : 0;
+      if (b > 66 && b < 104 && a > -160 + (b - 66) * -1 && a < 130 - ((b - 66) >> 1)) return main;
+      if ((a > 72 && a < 128 && b > -20 && b < 80) || oval(a - 108, b + 14, 40, 34)) return main;
+      return b < -40 && b > -100 && (iabs(a - 100 + (b >> 3)) < 7 || iabs(a - 128 - (b >> 3) * -2) < 7) ? main : 0;
     }
     case 6: {  // fish
-      const int32_t row = v >> 8, a = (u + (row & 1) * 192) % 384 - 212, b = (v & 255) - 128;
+      const int32_t row = v >> 8, a = (u + (row & 1) * 192) % 384 - 212, b = (v & 255) - 128, main = row & 1 ? 1 : 3;
       if (oval(a, b, 124, 84)) {
         if (oval(a - 72, b + 18, 15, 15)) return 0;
-        return iabs(a - 26 + ((b * b) >> 8)) < 13 ? 0 : row & 1 ? 1 : 2;
+        return iabs(a - 26 + ((b * b) >> 8)) < 13 ? 0 : main;
       }
       const int32_t q = -100 - a;  // tail
-      return q > 0 && q < 88 && iabs(b) < 14 + ((q * 3) >> 2) && iabs(b) > (q - 56) * 2 ? 3 : 0;
+      return q > 0 && q < 88 && iabs(b) < 14 + ((q * 3) >> 2) && iabs(b) > (q - 56) * 2 ? 4 - main : 0;
     }
     case 7: {  // ducks
-      const int32_t row = v >> 9, a = (u + (row & 1) * 192) % 384 - 180, b = (v & 511) - 256;
+      const int32_t row = v >> 9, a = (u + (row & 1) * 192) % 384 - 180, b = (v & 511) - 256, main = row & 1 ? 1 : 3;
       if (oval(a - 66, b + 62, 14, 14)) return 0;
-      if (oval(a - 52, b + 56, 62, 60)) return 1;
-      if (a > 96 && a < 164 && iabs(b + 46) < 26 - ((a - 96) >> 2)) return 2;
-      if (b > 0 && oval(a + 6, b - 58, 128, 82)) return oval(a + 26, b - 44, 66, 38) ? 3 : 1;
-      if (a < -60 && a > -140 && b <= 14 && b > -30 - ((a + 60) >> 1) - 60 && b > (a + 140) - 44) return 1;
-      return b > 118 && b < 150 + (SINE[(u * 4) & 1023] >> 11) ? 3 : 0;
+      if (oval(a - 52, b + 56, 62, 60)) return main;
+      if (a > 96 && a < 164 && iabs(b + 46) < 26 - ((a - 96) >> 2)) return 4 - main;
+      if (b > 0 && oval(a + 6, b - 58, 128, 82)) return oval(a + 26, b - 44, 66, 38) ? 4 - main : main;
+      if (a < -60 && a > -140 && b <= 14 && b > -30 - ((a + 60) >> 1) - 60 && b > a + 96) return main;
+      return b > 118 && b < 150 + (SINE[(u * 4) & 1023] >> 11) ? 2 : 0;
+    }
+    case 8: {  // half rounds
+      const int32_t odd = ((u >> 8) + (v >> 8)) & 1, a = u & 255, b = (v & 255) - 128;
+      return a * a + b * b < 14400 ? (odd ? 1 : 3) : odd ? 0 : 2;
     }
   }
   // sails
   const int32_t row = v >> 9, a = (u + (row & 1) * 192) % 384 - 192, b = (v & 511) - 256;
-  if (a < -6 && b < 96 && b > -190 && a > -6 - (((b + 190) * 130) >> 8)) return 1;
-  if (a > 8 && b < 96 && b > -120 && a < 8 + (((b + 120) * 100) >> 8)) return 2;
-  if (b > 112 && b < 176 && a > -150 + (b - 112) && a < 160 - (b - 112) * 2) return 3;
+  if (a < -6 && b < 96 && b > -190 && a > -6 - (((b + 190) * 130) >> 8)) return 3;
+  if (a > 8 && b < 96 && b > -120 && a < 8 + (((b + 120) * 100) >> 8)) return 1;
+  if (b > 112 && b < 176 && a > -150 + (b - 112) && a < 160 - (b - 112) * 2) return 1;
   return 0;
 }
 static void nextPiece() {
@@ -162,10 +169,9 @@ static void nextPiece() {
   while (j == lastJ) j = rnd(INKS_N);
   kind = lastK = k;
   lastJ = j;
-  left = REACH[k] + (rnd(2) ? (k < 6 ? 64 : 48) : 0);
-  const int32_t turn = rnd(3);  // the ground stays the ground; the others take turns
-  ink[0] = INKS[j][0];
-  for (int32_t i = 0; i < 3; i++) ink[1 + i] = INKS[j][1 + (turn + i) % 3];
+  left = REACH[k] + (rnd(2) ? REACH[k] - 80 : 0);
+  const int32_t turn = rnd(2) * 2;  // the two that stand out may change places
+  ink[0] = INKS[j][0], ink[1] = INKS[j][1 + turn], ink[2] = INKS[j][2], ink[3] = INKS[j][3 - turn];
 }
 // one more column of it on the left, as the sums of what is to its right
 static void paintColumn() {
@@ -193,12 +199,12 @@ static int32_t place(int32_t m, int32_t i) { return (2 * i + 1) * 32 * 4096 / m;
 static int32_t goal(const Glass& g) { return k3 < 0 ? (g.want * (256 + k3)) >> 8 : g.want + (((4096 - g.want) * k3) >> 8); }
 static void setGlass(Glass& g) {
   g.on = true, g.out = false;
-  g.own = 222 + rnd(35);
+  g.own = 232 + rnd(25);
   g.tall = rnd(256);
   g.shape = rnd(200) - 100;
   g.drink = DRINKS[rnd(DRINKS_N)];
   g.fizz = !rnd(3);
-  g.straw = rnd(5) < 2 ? 1 - 2 * rnd(2) : 0;
+  g.straw = !rnd(4) ? 1 - 2 * rnd(2) : 0;
   g.want = 2500 + rnd(1300);
   g.lev = g.tilt = g.tv = g.rip = 0;
   g.r = (WIDE[n] * g.own) >> 8;
@@ -343,7 +349,7 @@ static void tick() {
 static void shapeUp(Glass& g, int32_t far) {
   const int32_t k = clip(k4 + (((256 - iabs(k4)) * g.shape) >> 8), -256, 256), q = iabs(k), other = k < 0 ? 0 : 2;
   const int16_t *A = SIDE[1], *C = SIDE[other];
-  const int32_t tall = 82 + ((g.tall * 20) >> 8) + (n == 1 ? 6 : 0);
+  const int32_t tall = 86 + ((g.tall * 20) >> 8) + (n == 1 ? 4 : 0);
   g.bot = 117, g.top = 117 - tall;
   const int32_t step = 128 * 256 / tall;
   for (int32_t y = g.top, p = 0; y <= g.bot; y++, p += step) {
@@ -423,9 +429,10 @@ void update(float dt, const InputFrame& input) {
       g.x = g.x1 = g.x2 = g.from = g.to = place(n, i);
       g.p = SLIDE;
       g.lev = goal(g);
+      if (!i) g.straw = 0;  // the first one is for seeing through
     }
     pg = n - 1;
-    G[pg].lev >>= 2;
+    G[pg].lev >>= 1;
     phase = goal(G[pg]) > 40 ? 1 : 3;
     hold = 200;
     y1 = 100 * 256;
@@ -510,7 +517,7 @@ static void glass(const Glass& g, int32_t y, int32_t far) {
   const int32_t lean = iabs(g.tilt >> 8) * (Rw >> 4) >> 4;
   const bool wet = Y > g.wy - ry - lean - 300 && Y < g.base && g.lev > 0, sure = Y > g.wy + ry + lean + 500;
   const uint16_t* S = sums + clip(y + g.S[clip(y, g.top, g.bot)], 0, H - 1) * 768;
-  const bool straw = g.straw && n < 4;
+  const bool straw = g.straw && n < 3;
   const int32_t sx = strawAt(g, Y), sw = g.r > 5000 ? 420 : 300;
   int32_t have = -99, m0 = 0;
   Sum a = {0, 0, 0};
@@ -579,7 +586,7 @@ void draw() {
       }
       for (const Glass& g : G) {
         if (!g.on) continue;
-        if (g.straw && n < 4 && y >= g.top - 14 && y < g.top) strawTop(g, y);
+        if (g.straw && n < 3 && y >= g.top - 14 && y < g.top) strawTop(g, y);
         if (y >= g.top - 6 && y <= g.bot + 3) glass(g, y, far);
       }
       for (const Bubble& b : B) {
