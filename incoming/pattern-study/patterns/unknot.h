@@ -31,7 +31,7 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W = 64, H = 128, N = W * H;
 constexpr int32_t TICK = 16667;                       // microseconds, 60 ticks a second
-constexpr int32_t M = 96, J = 9;                      // places along the band, and across it
+constexpr int32_t M = 80, J = 7;                      // places along the band, and across it
 // each light from its dimmest to its brightest, and the brightest only comes where the band lies over itself: on the lamp's side, jade and later ice, and on the other, rose and later ember
 static const uint32_t NEAR_[2][6] = {{0x000000, 0x04221e, 0x145e50, 0x56ac8c, 0xc4eac4, 0xfffce6}, {0x000000, 0x061c30, 0x1c4e78, 0x6aa4c4, 0xcce4ec, 0xfffcf4}};
 static const uint32_t AWAY[2][5] = {{0x000000, 0x2c0c10, 0x84303a, 0xe07c74, 0xffd0b8}, {0x000000, 0x2e1404, 0x8a4412, 0xe8903c, 0xffd490}};
@@ -42,13 +42,14 @@ static const int32_t PACE[CLOCKS] = {1935000, 1140000, -1843000, 1290000, -20870
 float twistK = 0.0f, curlK = 2.0f, taperK = 0.0f, lampK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[1025];                           // Q14, Bhaskara's rational sine
-static uint8_t TONE[2048];                          // how the light at a place shows, in half levels: it never quite fills up, so a fold keeps its shading
+static uint16_t ROOTS[1024];
+static uint8_t TONE[4096];                          // how the light at a place shows, level by level: it never quite fills up, so a fold keeps its shading
 static uint32_t RAMP[4][256], INK[256], GLOW[256];  // the two pairs of lights, and what they are now
-static uint32_t* S = nullptr;                       // the light at each LED, in 16ths of a level: the lamp's side in the high half, the other in the low
-static uint32_t line_[3][W];                        // three rows of it as they show
+static uint32_t* S = nullptr;                       // the light at each LED, in eighths of a level: the lamp's side in the high half, the other in the low
 // nine numbers for each place along the band, 256ths of an LED: its middle, then the way across it, then the way it is cupped
 static int32_t P[M][9], G[M];
 static int32_t V[M][J], F[M][J];                    // how much light it gives off there, on either side
+static int32_t dyed = -1;                           // how far the lights are from one pair to the other
 static int32_t box[4];                              // the LEDs it can reach
 static uint32_t ph[CLOCKS];
 static int32_t want[4], is_[4];                     // where the knobs are and where the picture has them, Q8
@@ -69,6 +70,12 @@ static int32_t root(uint32_t v) {
   for (uint32_t b = 32768; b; b >>= 1)
     if ((r + b) * (r + b) <= v) r += b;
   return (int32_t)r;
+}
+// the root of a number to one part in five hundred, from its ten highest bits
+static inline int32_t len(uint32_t v) {
+  if (!v) return 1;
+  const int32_t z = __builtin_clz(v) & 30;
+  return ROOTS[(v << z) >> 22] >> (z >> 1);
 }
 // between two colours, 256 to the whole way; red and blue share a word with sixteen bits each
 static inline uint32_t blend(uint32_t a, uint32_t b, uint32_t t) {
@@ -109,7 +116,7 @@ static void shape() {
   const int32_t wide = 1330 - (((k1 + 256) * 190) >> 9) + wander(4, 130), high = 3200 + wander(5, 300), far_ = 4000 + wander(2, 460);  // 64ths of an LED; 4096 is as near as it was made
   const int32_t b1 = wander(6, 900), b2 = wander(8, 520), b3 = wander(10, 700);
   const int32_t lean = wander(7, 2600), cr = cos16(lean), sr = sin16(lean), tip = wander(9, 2600), cp = cos16(tip), sp = sin16(tip);
-  const int32_t heavy = 90 + ((k3 * (k3 < 0 ? 90 : 34)) >> 8), base = 152 + ((k3 * (k3 < 0 ? 0 : -8)) >> 8), cup = (k2 * 5) >> 4;  // 16ths of an LED, and 256ths
+  const int32_t heavy = 87 + ((k3 * (k3 < 0 ? 87 : 34)) >> 8), base = 148 + ((k3 * (k3 < 0 ? 0 : -8)) >> 8), cup = (k2 * 5) >> 4;  // 16ths of an LED, and 256ths
   const int32_t at = ph[11] >> 16, roll = ph[12] >> 16, f1 = ph[15] >> 16, f2 = ph[16] >> 16;
   int32_t mx = 0, my = 0, mz = 0;
   for (int32_t i = 0; i < M; i++) {
@@ -128,19 +135,21 @@ static void shape() {
   for (int32_t i = 0; i < M; i++) {
     int32_t* const o = P[i];
     const int32_t *p = P[i ? i - 1 : M - 1], *q = P[i < M - 1 ? i + 1 : 0], a = i * 65536 / M;
-    const int32_t dx = (q[0] - p[0]) >> 2, dy = (q[1] - p[1]) >> 2, dz = (q[2] - p[2]) >> 2, l = imax(1, root((uint32_t)(dx * dx + dy * dy + dz * dz)));
+    const int32_t dx = (q[0] - p[0]) >> 2, dy = (q[1] - p[1]) >> 2, dz = (q[2] - p[2]) >> 2, l = imax(1, len((uint32_t)(dx * dx + dy * dy + dz * dz)));
     const int32_t tx = dx * 4096 / l, ty = dy * 4096 / l, tz = dz * 4096 / l;  // Q12
     // away from the middle of it, less what of that runs along it; and the third way
     const int32_t ex = (o[0] - mx) >> 3, ey = (o[1] - my) >> 5, ez = (o[2] - mz) >> 3, d = (ex * tx + ey * ty + ez * tz) >> 12;
-    const int32_t e0 = ex - ((d * tx) >> 12), e1 = ey - ((d * ty) >> 12), e2 = ez - ((d * tz) >> 12), m = imax(1, root((uint32_t)(e0 * e0 + e1 * e1 + e2 * e2)));
+    const int32_t e0 = ex - ((d * tx) >> 12), e1 = ey - ((d * ty) >> 12), e2 = ez - ((d * tz) >> 12), m = imax(1, len((uint32_t)(e0 * e0 + e1 * e1 + e2 * e2)));
     const int32_t ux = e0 * 4096 / m, uy = e1 * 4096 / m, uz = e2 * 4096 / m, vx = (ty * uz - tz * uy) >> 12, vy = (tz * ux - tx * uz) >> 12, vz = (tx * uy - ty * ux) >> 12;
     // it turns inside out as it goes, like a ring of smoke
     const int32_t phi = roll + ((5200 * sin16(a + at)) >> 14), c = cos16(phi), n = sin16(phi), w = base + ((heavy * sin16(a + at)) >> 14), h = (w * cup) >> 8;
     o[3] = (((c * ux + n * vx) >> 14) * w) >> 8, o[4] = (((c * uy + n * vy) >> 14) * w) >> 8, o[5] = (((c * uz + n * vz) >> 14) * w) >> 8;
     o[6] = (((c * vx - n * ux) >> 14) * h) >> 8, o[7] = (((c * vy - n * uy) >> 14) * h) >> 8, o[8] = (((c * vz - n * uz) >> 14) * h) >> 8;
-    // its two edges and its middle, for the room it takes
-    const int32_t gx = (o[6] * 154) >> 8, gy = (o[7] * 154) >> 8, bx = iabs(o[3]), by = iabs(o[4]), hx = o[0] - o[6] + gx, hy = o[1] - o[7] + gy;
-    left = imin(left, imin(o[0] + gx - bx, hx)), right = imax(right, imax(o[0] + gx + bx, hx)), top = imin(top, imin(o[1] + gy - by, hy)), foot = imax(foot, imax(o[1] + gy + by, hy));
+    // its two edges, its middle and halfway to them, for the room it takes: no more than a sixteenth of the cup is left out
+    for (int32_t v = -256; v <= 256; v += 128) {
+      const int32_t g = ((v * v) >> 8) - 102, x = o[0] + ((o[3] * v + o[6] * g) >> 8), y = o[1] + ((o[4] * v + o[7] * g) >> 8);
+      left = imin(left, x), right = imax(right, x), top = imin(top, y), foot = imax(foot, y);
+    }
   }
   // it hangs in the middle of the panel and never leaves it
   const int32_t fit = imin(4500, imin(60293120 / (right - left), 124518400 / (foot - top))), ox = 8064 - ((((left + right) >> 1) * fit) >> 12), oy = 16256 - ((((top + foot) >> 1) * fit) >> 12);
@@ -148,8 +157,8 @@ static void shape() {
     for (int32_t k = 0; k < 9; k++) P[i][k] = (P[i][k] * fit) >> 12;
     P[i][0] += ox, P[i][1] += oy;
   }
-  box[0] = imax(1, (((left * fit) >> 12) + ox - 768) >> 8), box[1] = imin(W - 2, (((right * fit) >> 12) + ox + 1024) >> 8);
-  box[2] = imax(1, (((top * fit) >> 12) + oy - 768) >> 8), box[3] = imin(H - 2, (((foot * fit) >> 12) + oy + 1024) >> 8);
+  box[0] = imax(1, (((left * fit) >> 12) + ox - 512) >> 8), box[1] = imin(W - 2, (((right * fit) >> 12) + ox + 1024) >> 8);
+  box[2] = imax(1, (((top * fit) >> 12) + oy - 512) >> 8), box[3] = imin(H - 2, (((foot * fit) >> 12) + oy + 1024) >> 8);
   // the lamp goes round it in two and a half minutes, and by hand
   const int32_t go = (int32_t)(ph[13] >> 16) + wander(11, 7000) + ((k4 * 32000) >> 8), up = 5200 + wander(9, 2600);
   const int32_t lx = (cos16(go) * cos16(up)) >> 14, ly = (sin16(go) * cos16(up)) >> 14, lz = sin16(up);
@@ -159,18 +168,20 @@ static void shape() {
     int32_t s[9];
     for (int32_t k = 0; k < 9; k++) s[k] = q[k] - p[k];
     for (int32_t j = 0; j < J; j++) {
-      const int32_t v = j * 64 - 256, g = ((v * v) >> 8) - 102;
+      const int32_t v = j * 256 / 3 - 256, g = ((v * v) >> 8) - 102;
       const int32_t ax = (s[0] + ((s[3] * v + s[6] * g) >> 8)) >> 1, ay = (s[1] + ((s[4] * v + s[7] * g) >> 8)) >> 1, az = (s[2] + ((s[5] * v + s[8] * g) >> 8)) >> 1;
       const int32_t bx = o[3] + ((o[6] * v) >> 7), by = o[4] + ((o[7] * v) >> 7), bz = o[5] + ((o[8] * v) >> 7);
       const int32_t nx = clip((ay * bz - az * by) >> 10, -32767, 32767), ny = clip((az * bx - ax * bz) >> 10, -32767, 32767), nz = clip((ax * by - ay * bx) >> 10, -32767, 32767);
-      const int32_t l = root((uint32_t)(nx * nx) + (uint32_t)(ny * ny) + (uint32_t)(nz * nz)), d = (nx * lx + ny * ly + nz * lz) >> 14, e = nz < 0 ? -d : d, k = j % (J - 1) ? G[i] : G[i] >> 2;
+      const int32_t l = len((uint32_t)(nx * nx) + (uint32_t)(ny * ny) + (uint32_t)(nz * nz)), d = (nx * lx + ny * ly + nz * lz) >> 14, e = nz < 0 ? -d : d, k = j % (J - 1) ? G[i] : G[i] >> 2;
       V[i][j] = (((imax(0, e + ((l * 38) >> 8)) * 5) >> 2) * k) >> 4, F[i][j] = (((imax(0, ((l * 90) >> 8) - e) * 5) >> 2) * k) >> 4;
     }
   }
 }
-// the light of it, scattered: less than an LED from one point to the next, each shared out among the four LEDs it falls between
+// the light of it, scattered: about an LED from one point to the next, each shared out among the four LEDs it falls between
+static inline int32_t part(int32_t v, int32_t r) { return v < 0 ? -((-v * r) >> 13) : (v * r) >> 13; }
 static void cast() {
-  memset(S, 0, N * sizeof(uint32_t));
+  uint32_t* const all = S;
+  memset(all, 0, N * sizeof(uint32_t));
   for (int32_t i = 0; i < M; i++) {
     const int32_t e = i < M - 1 ? i + 1 : 0, *o = P[i], *q = P[e];
     // how many lines of points to the next place, and how many points between two places across
@@ -179,52 +190,45 @@ static void cast() {
       const int32_t a = q[k] - o[k], b = q[3 + k] - o[3 + k], g = ((q[6 + k] - o[6 + k]) * 154) >> 8;
       far_ = imax(far_, imax(iabs(a + g + b), iabs(a + g - b))), wide = imax(wide, iabs(o[3 + k]) + iabs(o[6 + k]));
     }
-    const int32_t n = clip((far_ + 170) >> 8, 1, 10), m = clip((wide + 640) >> 10, 1, 6), rec = 4096 / (m * n), mm = m * m;
+    const int32_t n = clip((far_ + 150) >> 8, 1, 10), m = clip((wide + 384) / 768, 1, 8), rec = 8192 / (3 * m * n), r0 = 8192 / m, r1 = 32768 / (3 * m), r2 = 65536 / (9 * m * m);
+    // the light of each point in a line, the same for them all: both sides in one word, sixteen bits each
+    uint32_t L[(J - 1) * 8], *to = L;
+    for (int32_t j = 0, v = 0, f = 0; j < J; j++) {
+      const int32_t v1 = imin(4095, (((V[i][j] + V[e][j]) >> 4) * rec) >> 11), f1 = imin(4095, (((F[i][j] + F[e][j]) >> 4) * rec) >> 11);
+      if (j) {
+        const int32_t sv = part(v1 - v, r0), sf = part(f1 - f, r0);
+        const uint32_t st = (uint32_t)sv * 65536u + (uint32_t)sf;
+        uint32_t p = (uint32_t)(v + (sv >> 1)) * 65536u + (uint32_t)(f + (sf >> 1));
+        for (int32_t c = 0; c < m; c++) *to++ = p, p += st;
+      }
+      v = v1, f = f1;
+    }
     for (int32_t k = 0; k < n; k++) {
       const int32_t t = (2 * k + 1) * 128 / n;
-      int32_t LV[J], LF[J], C[9];
-      for (int32_t j = 0; j < J; j++) {
-        LV[j] = imin(4095, (((V[i][j] * (256 - t) + V[e][j] * t) >> 12) * rec) >> 10);
-        LF[j] = imin(4095, (((F[i][j] * (256 - t) + F[e][j] * t) >> 12) * rec) >> 10);
+      int32_t C[6];
+      for (int32_t c = 0; c < 3; c++) {
+        const int32_t *a = o + c * 3, *b = q + c * 3;
+        C[c] = a[0] + (((b[0] - a[0]) * t) >> 8), C[c + 3] = a[1] + (((b[1] - a[1]) * t) >> 8);
       }
-      for (int32_t c = 0; c < 9; c++) C[c] = o[c] + (((q[c] - o[c]) * t) >> 8);
       // across it the place goes by a square, so two sums a point; 65536 to an LED
-      const int32_t hx = C[6] * 32 / mm, hy = C[7] * 32 / mm, gx = C[3] - 2 * C[6], gy = C[4] - 2 * C[7];
-      int32_t dx = gx * 64 / m + hx, dy = gy * 64 / m + hy;
-      int32_t x = (C[0] - C[3]) * 256 + ((C[6] * 614) >> 2) + gx * 32 / m + (hx >> 3), y = (C[1] - C[4]) * 256 + ((C[7] * 614) >> 2) + gy * 32 / m + (hy >> 3);
-      for (int32_t j = 0; j < J - 1; j++) {
-        // both lights in one word, sixteen bits each
-        const int32_t sv = (LV[j + 1] - LV[j]) / m, sf = (LF[j + 1] - LF[j]) / m;
-        const uint32_t st = (uint32_t)sv * 65536u + (uint32_t)sf;
-        uint32_t p = (uint32_t)(LV[j] + (sv >> 1)) * 65536u + (uint32_t)(LF[j] + (sf >> 1));
-        for (int32_t c = 0; c < m; c++) {
-          const uint32_t X = (uint32_t)x >> 16, Y = (uint32_t)y >> 16;
-          if (X < (uint32_t)(W - 1) && Y < (uint32_t)(H - 1)) {
-            uint32_t* const s = S + Y * W + X;
-            const uint32_t fx = (x >> 14) & 3, fy = (y >> 14) & 3, b = p * fx, a = p * 4 - b, up = 4 - fy;
-            s[0] += ((a * up) >> 4) & 0x0fff0fff, s[1] += ((b * up) >> 4) & 0x0fff0fff, s[W] += ((a * fy) >> 4) & 0x0fff0fff, s[W + 1] += ((b * fy) >> 4) & 0x0fff0fff;
-          }
-          p += st, x += dx, y += dy, dx += hx, dy += hy;
-        }
+      const int32_t hx = (C[2] * r2) >> 7, hy = (C[5] * r2) >> 7, gx = ((C[1] - 2 * C[2]) * r1) >> 7, gy = ((C[4] - 2 * C[5]) * r1) >> 7;
+      int32_t dx = gx + hx, dy = gy + hy, x = (C[0] - C[1]) * 256 + ((C[2] * 614) >> 2) + (gx >> 1) + (hx >> 3), y = (C[3] - C[4]) * 256 + ((C[5] * 614) >> 2) + (gy >> 1) + (hy >> 3);
+      for (const uint32_t* l = L; l < to; l++) {
+        uint32_t* const s = all + (y >> 16) * W + (x >> 16);
+        const uint32_t p = *l, fx = (x >> 14) & 3, fy = (y >> 14) & 3, b = p * fx, a = p * 4 - b, up = 4 - fy;
+        s[0] += ((a * up) >> 4) & 0x0fff0fff, s[1] += ((b * up) >> 4) & 0x0fff0fff, s[W] += ((a * fy) >> 4) & 0x0fff0fff, s[W + 1] += ((b * fy) >> 4) & 0x0fff0fff;
+        x += dx, y += dy, dx += hx, dy += hy;
       }
     }
   }
 }
 // the two lights go from one pair to the other and back in three minutes and a third
 static void dye() {
-  const uint32_t t = 128 + (sin16((int32_t)(ph[14] >> 16)) >> 7);
-  for (int32_t i = 0; i < 256; i++) INK[i] = blend(RAMP[0][i], RAMP[1][i], t), GLOW[i] = blend(RAMP[2][i], RAMP[3][i], t);
+  const int32_t t = 128 + (sin16((int32_t)(ph[14] >> 16)) >> 7);
+  if (t == dyed) return;  // two or three times a second it has moved on
+  dyed = t;
+  for (int32_t i = 0; i < 256; i++) INK[i] = blend(RAMP[0][i], RAMP[1][i], (uint32_t)t), GLOW[i] = blend(RAMP[2][i], RAMP[3][i], (uint32_t)t);
 }
-// a row of it as it shows, one LED wider at both ends than the band
-static void show(int32_t y) {
-  const uint32_t* s = S + y * W;
-  uint32_t* const t = line_[y % 3];
-  for (int32_t x = box[0] - 1; x <= box[1] + 1; x++) {
-    const uint32_t p = s[x];
-    t[x] = p ? ((uint32_t)TONE[imin(2047, (int32_t)(p >> 19))] << 16) | TONE[imin(2047, (int32_t)((p & 65535) >> 3))] : 0;
-  }
-}
-
 void setup() {
   if (!S) S = (uint32_t*)PFMem::alloc(N * sizeof(uint32_t));
   if (!S) return;
@@ -234,9 +238,11 @@ void setup() {
     SIN[i] = s;
     SIN[i + 512] = -s;
   }
-  for (int32_t i = 0, e = 16711680; i < 2048; i++, e -= e / 300) TONE[i] = (16711680 - e) >> 16;
+  for (int32_t i = 0; i < 1024; i++) ROOTS[i] = root((uint32_t)i << 22);
+  for (int32_t i = 0, e = 16711680; i < 4096; i++, e -= e / 150) TONE[i] = (16711680 - e) >> 16;
   for (int32_t i = 0; i < 256; i++)
     for (int32_t k = 0; k < 2; k++) RAMP[k][i] = pot(NEAR_[k], 5, i), RAMP[k + 2][i] = pot(AWAY[k], 4, i);
+  dyed = -1;
   acc = spin_ = 0, hand = 1, wind_ = 4096;
   box[0] = box[2] = 1, box[1] = box[3] = 0;
   readKnobs();
@@ -260,18 +266,18 @@ void update(float dt, const InputFrame& input) {
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (S && box[2] <= box[3]) {
-    show(box[2] - 1), show(box[2]);
     for (int32_t y = box[2]; y <= box[3]; y++) {
-      show(y + 1);
-      const uint32_t *a0 = line_[(y + 2) % 3], *a1 = line_[y % 3], *a2 = line_[(y + 1) % 3];
-      for (int32_t x = box[0]; x <= box[1]; x++) {
+      const uint32_t* s = S + y * W + box[0];
+      for (int32_t x = box[0], x1 = box[1]; x <= x1; x++, s++) {
+        if (!(s[0] | s[-1] | s[1])) continue;
         // each LED runs a little into the ones beside it
-        const uint32_t p = a1[x] * 6 + a1[x - 1] + a1[x + 1] + a0[x] + a2[x];
-        if (!p) continue;
-        // a tenth of each; red and blue share a word, and what goes over 255 stays there
-        const uint32_t a = INK[((p >> 16) * 6554) >> 16], b = GLOW[((p & 65535) * 6554) >> 16], rb = (a & 0xff00ff) + (b & 0xff00ff), g = (a & 0xff00) + (b & 0xff00);
-        const uint32_t c = ((rb | ((rb >> 8) & 0x10001) * 255) & 0xff00ff) | ((g | ((g >> 8) & 0x100) * 255) & 0xff00);
-        if (c & 0xf0f0f0) PFCanvas::setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
+        const uint32_t p = (((s[-1] + s[1] + s[-W] + s[W]) >> 2) & 0x3fff3fff) + s[0];
+        // red and blue share a word, and what goes over 255 stays there
+        const uint32_t a = INK[TONE[p >> 20]], b = GLOW[TONE[(p >> 4) & 4095]];
+        uint32_t rb = (a & 0xff00ff) + (b & 0xff00ff), g = ((a >> 8) & 255) + ((b >> 8) & 255);
+        if (rb & 0x1000100) rb |= ((rb >> 8) & 0x10001) * 255;
+        if (g > 255) g = 255;
+        if ((rb & 0xf000f0) | (g & 0xf0)) PFCanvas::setPixel(x, y, (rb >> 16) & 255, g, rb & 255);
       }
     }
   }
