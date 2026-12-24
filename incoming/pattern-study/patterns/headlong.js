@@ -22,10 +22,10 @@ const W = 64, H = 128;
 const GW = 17, GH = 33, NODES = GW * GH;
 const MAXN = 720;
 const TICK = 16667;
-const PACE = 340, PULL = 150, TRACKS = 4, G0 = 1640;
+const PACE = 340, PULL = 150, TRACKS = 4, G0 = 1640, EDDY = 32768;
 const PALS = [
-  [0x000000, 0x003040, 0x00707c, 0x18b8b0, 0xd8fff4],
-  [0x000000, 0x0a3a1c, 0x1c8c3c, 0x84e048, 0xf8ffd8],
+  [0x000000, 0x062a3a, 0x10606e, 0x34acb0, 0xe4fff8],
+  [0x000000, 0x0c3820, 0x248a4c, 0x80dc80, 0xfaffe0],
 ];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SIN = new Int32Array(1025);
@@ -78,61 +78,54 @@ function newState() {
 const lay = (s, from) => {
   const { VX, VY, SX, SY, CX, CY, BD, ph, k1, k3 } = s;
   const p = (i) => ph[i] >>> 16;
-  // the wandering law: a tilted set of stripes bent by three waves
-  const al = p(0) + ((sin(p(1)) * 5000) >> 14);
-  const bx = (cos(al) * G0) >> 14, by = (sin(al) * G0) >> 14;
-  const K = [[620, 540, p(2), 11000], [-760, 420, p(3), 9000], [260, -900, p(4), 9000]];
-  const wl = k1 < 0 ? -k1 : 0, wh = k1 > 0 ? k1 : 0, wo = 256 - wl - wh;
+  const wl = k1 < 0 ? -k1 : 0, reach = k1 > 0 ? 8 + ((k1 * 100) >> 8) : 0, wo = 256 - wl, e = k3 > 0 ? k3 : 0;
+  // the stripes the currents run along: how they are tilted, and what three waves and the eddies add to them
+  const al = (((sin(p(0)) * 12500 + sin(p(1)) * 5500) >> 14) * wo) >> 8, g0 = G0 - ((G0 * e) >> 9);
+  const g1 = g0 + (((2048 - g0) * wl) >> 8), bx = (cos(al) * g1) >> 14, by = (sin(al) * g1) >> 14;
+  const K = [[620, 540, p(2), (11000 * wo) >> 8], [-760, 420, p(3), (9000 * wo) >> 8], [260, -900, p(4), (9000 * wo) >> 8]];
+  const EA = EDDY * e >> 8, EG = (EA * 6434 >> 10) * 1280 >> 16;
   const cx = 32 * 16 + ((sin(p(5)) * 110) >> 14), cy = 64 * 16 + ((sin(p(6)) * 260) >> 14), spin = p(7);
-  const e = k3 > 0 ? k3 : 0;
   for (let j = from; j < GH; j += 4) {
     const y = j * 4;
     for (let i = 0, c = j * GW; i < GW; i++, c++) {
       const x = i * 4;
-      let vx = 0, vy = 0, b = 0, sx = 0, sy = 0, kx = 0, ky = 0;
-      if (wo) {
-        let q = (x - 32) * bx + (y - 64) * by + p(8), gx = bx, gy = by;
+      let vx = 0, vy = 0, b = 0, sx = 0, sy = 0, kx = 0, ky = 0, eq = 0, egx = 0, egy = 0;
+      if (e) {
+        const X = x * 1280 + p(9) + ((sin(y * 500 + p(10)) * 8000) >> 14), Y = y * 1100 + p(10) + ((sin(x * 700 + p(3)) * 7000) >> 14);
+        const sX = sin(X) >> 6, cX = cos(X) >> 6, sY = sin(Y) >> 6, cY = cos(Y) >> 6; // Q8
+        eq = (((sX * sY) >> 8) * EA) >> 8, egx = (((cX * sY) >> 8) * EG) >> 8, egy = (((sX * cY) >> 8) * EG) >> 8;
+      }
+      const emit = (cq, sq, gx, gy, w, alt) => {
+        const ax = gx < 0 ? -gx : gx, ay = gy < 0 ? -gy : gy, m = Math.max(ax, ay) + ((3 * Math.min(ax, ay)) >> 3) + 1;
+        const r = RCP[Math.min(1023, (m >> 3) + 1)], nx = clip((gx * r) >> 11, -256, 256), ny = clip((gy * r) >> 11, -256, 256); // Q8
+        const sr = -((((sq * cq) >> 13) * PULL) >> 14), cr = (((cq * cq - sq * sq) >> 14) * PULL) >> 14;
+        const way = alt ? clip(cq >> 4, -256, 256) : 256;
+        const sp = (((PACE * clip(150 + ((m * 15) >> 8), 170, 340)) >> 8) * way) >> 8;
+        vx += ((-ny * sp) >> 8) * w, vy += ((nx * sp) >> 8) * w;
+        sx += ((nx * sr) >> 8) * w, sy += ((ny * sr) >> 8) * w, kx += ((nx * cr) >> 8) * w, ky += ((ny * cr) >> 8) * w;
+        b += (cq * w) >> 8;
+      };
+      const dx = x * 16 - cx, dy = y * 16 - cy, r = reach ? root(dx * dx + dy * dy) + 1 : 0, wh = reach ? clip((reach * 16 - r) * 2, 0, 256) : 0;
+      if (wh < 256) {
+        let q = (x - 32) * bx + (y - 64) * by + 192 * wl + eq, gx = bx + egx, gy = by + egy;
         for (let w = 0; w < 3; w++) {
           const [jx, jy, f, a] = K[w], t = x * jx + y * jy + f;
           q += (sin(t) * a) >> 14;
           const g = (((cos(t) * a) >> 14) * 6434) >> 10; // Q? a * 2pi/65536 in Q16: 6.2832
           gx += (g * jx) >> 16, gy += (g * jy) >> 16;
         }
-        const ax = gx < 0 ? -gx : gx, ay = gy < 0 ? -gy : gy, m = Math.max(ax, ay) + ((3 * Math.min(ax, ay)) >> 3) + 1;
-        const r = RCP[Math.min(1023, (m >> 3) + 1)], nx = (gx * r) >> 11, ny = (gy * r) >> 11; // Q8
-        const sp = (PACE * clip(150 + ((m * 100) / G0 | 0), 170, 400)) >> 8, sr = -((sin(2 * q) * PULL) >> 14), cr = (cos(2 * q) * PULL) >> 14;
-        vx = ((-ny * sp) >> 8) * wo, vy = ((nx * sp) >> 8) * wo;
-        sx = ((nx * sr) >> 8) * wo, sy = ((ny * sr) >> 8) * wo, kx = ((nx * cr) >> 8) * wo, ky = ((ny * cr) >> 8) * wo;
-        b = ((cos(q) * wo) >> 8);
-      }
-      if (wl) {
-        const q = (x - 8) * 2048;
-        sx -= ((sin(2 * q) * PULL) >> 14) * wl, kx += ((cos(2 * q) * PULL) >> 14) * wl, vy += clip((cos(q) * 480) >> 14, -400, 400) * wl;
-        b += (cos(q) * wl) >> 8;
+        emit(cos(q), sin(q), gx, gy, 256 - wh, wl > 40);
       }
       if (wh) {
-        const dx = x * 16 - cx, dy = y * 16 - cy, r = root(dx * dx + dy * dy) + 1, ir = RCP[Math.min(1023, r >> 2)];
+        const ir = RCP[Math.min(1023, r >> 2)];
         const ux = clip((dx * ir) >> 10, -256, 256), uy = clip((dy * ir) >> 10, -256, 256);
         const c2 = (ux * ux - uy * uy) >> 8, s2 = (2 * ux * uy) >> 8, c3 = (c2 * ux - s2 * uy) >> 8, s3 = (s2 * ux + c2 * uy) >> 8;
-        const lg = LOG[Math.min(199, r >> 4)] + spin, cu = cos(lg), su = sin(lg);
+        const lg = LOG[Math.min(199, r >> 4)] + spin + eq, cu = cos(lg), su = sin(lg);
         const cb = (c3 * cu - s3 * su) >> 8, sb = (s3 * cu + c3 * su) >> 8; // Q14
-        const sr = -((((sb * cb) >> 13) * PULL) >> 14), cr = (((cb * cb - sb * sb) >> 14) * PULL) >> 14;
-        const sp = Math.min(700, PACE + (3000 / (r >> 4 || 1) | 0)), nx = (ux * 219 - uy * 132) >> 8, ny = (uy * 219 + ux * 132) >> 8;
-        vx += ((-ny * sp) >> 8) * wh, vy += ((nx * sp) >> 8) * wh;
-        sx += ((nx * sr) >> 8) * wh, sy += ((ny * sr) >> 8) * wh, kx += ((nx * cr) >> 8) * wh, ky += ((ny * cr) >> 8) * wh;
-        b += (cb * wh) >> 8;
+        const g = Math.min(3500, ir * 9 >> 4);  // about 10430 * 5.83 / r in LEDs
+        emit(cb, sb, ((ux * 219 - uy * 132) >> 8) * g >> 8 | 0, ((uy * 219 + ux * 132) >> 8) * g >> 8, wh, 0);
       }
       vx >>= 8, vy >>= 8, sx >>= 8, sy >>= 8, kx >>= 8, ky >>= 8;
-      if (e) {
-        const X = x * 1536 + p(9) + ((sin(y * 420 + p(10)) * 3000) >> 14), Y = y * 1536 + p(10);
-        const sX = sin(X) >> 6, cX = cos(X) >> 6, sY = sin(Y) >> 6, cY = cos(Y) >> 6; // Q8
-        const gx = (cX * sY) >> 8, gy = (sX * cY) >> 8, ps = (sX * sY) >> 8, gs = ps < 0 ? -1 : 1, pull = 128 - ps * gs;
-        const ex = (-gy * 480 + gx * gs * pull * 3) >> 8, ey = (gx * 480 + gy * gs * pull * 3) >> 8;
-        vx += ((ex - vx) * e) >> 8, vy += ((ey - vy) * e) >> 8;
-        sx -= (sx * e) >> 8, sy -= (sy * e) >> 8;
-        kx += ((gx * gs - kx) * e) >> 8, ky += ((gy * gs - ky) * e) >> 8;
-        b += (((ps * 100) - b) * e) >> 8;
-      }
       if (s.burst) {
         const w = Math.min(256, s.burst * 4), v = 200 + s.burst * 6;
         vx += ((((OX[c] * v) >> 8) - vx) * w) >> 8, vy += ((((OY[c] * v) >> 8) - vy) * w) >> 8;
@@ -159,7 +152,7 @@ function spawn(s, i, edge) {
     }
   }
   s.x[i] = x, s.y[i] = y;
-  s.life[i] = 90 + rnd(s, 200);
+  s.life[i] = 60 + rnd(s, 150);
   s.spd[i] = 220 + rnd(s, 80);
   s.bias[i] = TRACKS ? rnd(s, TRACKS) * 512 / (TRACKS - 1) - 256 | 0 : rnd(s, 513) - 256;
   const c = node(x, y), vx = s.VX[c], vy = s.VY[c];
@@ -191,7 +184,7 @@ function step(s) {
     const gx = clip(px >> 10, 0, GW - 2), gy = clip(py >> 10, 0, GH - 2), fx = (px >> 2) - gx * 256, fy = (py >> 2) - gy * 256, c = gy * GW + gx;
     const w11 = (fx * fy) >> 8, w10 = fx - w11, w01 = fy - w11, w00 = 256 - fx - fy + w11;
     const at = (A) => (A[c] * w00 + A[c + 1] * w10 + A[c + GW] * w01 + A[c + GW + 1] * w11) >> 8;
-    const o = s.bias[i] * s.wide, co = cos(o), so = sin(o), q = s.spd[i];
+    const o = s.bias[i] * s.wide, co = cos(o), so = sin(o), q = 256 + (((s.spd[i] - 256) * s.step) >> 9);
     let vx = (at(VX) * q >> 8) + ((at(SX) * co + at(CX) * so) >> 14), vy = (at(VY) * q >> 8) + ((at(SY) * co + at(CY) * so) >> 14);
     if (cir) {
       const ax = vx < 0 ? -vx : vx, ay = vy < 0 ? -vy : vy, sp = Math.max(ax, ay) + ((3 * Math.min(ax, ay)) >> 3);
@@ -210,7 +203,7 @@ function step(s) {
       vx += ((tx - vx) * cir) >> 8, vy += ((ty - vy) * cir) >> 8;
     }
     const m = Math.max(vx < 0 ? -vx : vx, vy < 0 ? -vy : vy), sub = m < 260 ? 1 : m < 520 ? 2 : m < 1040 ? 4 : 8, sh = sub === 1 ? 0 : sub === 2 ? 1 : sub === 4 ? 2 : 3;
-    const hue = BD[clip((py + 512) >> 10, 0, GH - 1) * GW + clip((px + 512) >> 10, 0, GW - 1)] < 0 ? 64 : 0;
+    const hue = (cir > 128 ? s.dir[i] === 1 : BD[clip((py + 512) >> 10, 0, GH - 1) * GW + clip((px + 512) >> 10, 0, GW - 1)] < 0) ? 64 : 0;
     for (let k = 1; k <= sub; k++) {
       const qx = px + ((vx * k) >> sh), qy = py + ((vy * k) >> sh), X = qx >> 8, Y = qy >> 8;
       let o = (((qy >> 6) & 3) * 4 + ((qx >> 6) & 3)) * sq;
@@ -226,7 +219,7 @@ function step(s) {
     x[i] = px, y[i] = py;
     if (px < -512 || py < -512 || px > W * 256 + 512 || py > H * 256 + 512) spawn(s, i, 1);
     else if (--s.life[i] < 0) spawn(s, i, 0);
-    else if (s.k1 > 64) {
+    else if (s.k1 > 0) {
       const cx = 32 * 256 + ((sin(ph[5] >>> 16) * 110) >> 10), cy = 64 * 256 + ((sin(ph[6] >>> 16) * 260) >> 10);
       if (Math.abs(px - cx) < 700 && Math.abs(py - cy) < 700) spawn(s, i, 1);
     }
@@ -249,11 +242,14 @@ export function update(dt, input, params) {
     s.all = 1;
     for (let k = 0; k < 4; k++) lay(s, k);
   }
-  s.wide = s.k4 < 0 ? 76 + ((s.k4 * 40) >> 8) : 76 + ((s.k4 * 50) >> 8);
-  const k = s.k4, want = k < 0 ? 14 + (((256 + k) * (256 + k) * 116) >> 16) : 130 + ((k * 480) >> 8);
+  s.wide = s.k1 < -40 ? 60 + (s.k4 > 0 ? s.k4 >> 2 : 0) : s.k4 < 0 ? 76 + ((s.k4 * 40) >> 8) : 76 + ((s.k4 * 50) >> 8);
+  const short = s.k2 < 512 ? 512 - s.k2 : 0; // few ticks to a streak: the heads grow, and keep step
+  const k = s.k4; let want = k < 0 ? 14 + (((256 + k) * (256 + k) * 146) >> 16) : 160 + ((k * 460) >> 8) ;
+  want -= (want * short) >> 11;
   while (s.n < want) spawn(s, s.n++, 0);
   s.n = want;
-  const R = k < 0 ? 22 + ((k * k * 46) >> 16) : 22 - ((k * 4) >> 8);
+  const R = (k < 0 ? 22 + ((k * k * 46) >> 16) : 22 - ((k * 4) >> 8)) + ((short * 12) >> 9);
+  s.step = 512 - short;
   if (R !== s.rk) s.rk = R, stamps(s, R);
   if (first) for (let i = 0; i < 240; i++) step(s);
   if (input && input.btnPressed && input.btnPressed[0]) s.burst = 90, s.all = 1;
