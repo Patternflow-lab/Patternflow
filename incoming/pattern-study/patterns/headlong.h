@@ -64,7 +64,7 @@ struct Node {
   int16_t vx, vy, sx, sy, tx, ty, band;
 };
 static Node G[NODES];
-// The heads: place in Q8 LEDs, ticks to live, own speed, how it moves, track, and which way it goes on the wires.
+// The heads: place in Q8 LEDs, ticks to live, own speed and track, how it moves, and which way it goes on the wires.
 struct Head {
   int32_t x, y;
   int16_t life, spd, vx, vy;
@@ -352,7 +352,7 @@ void update(float dt, const InputFrame& input) {
   // How many tracks a current has, how far apart they are, in 512ths of a band, and how many heads there are. When the streaks
   // are short the heads grow, all keep one pace, and march in ranks of twelve.
   const int32_t brief = k2 < 512 ? 512 - k2 : 0;
-  const int32_t tracks = k4 < -170 ? 1 : k4 < -85 ? 2 : k4 > 85 ? 6 : k1 < -40 ? 3 : 4, rank = k2 < 256 && tracks > 2 ? 12 : 1;
+  const int32_t tracks = k4 < -170 ? 1 : k4 < -85 ? 2 : k4 > 85 ? 6 : k1 < -40 ? 3 : 4, rank = k2 < 320 && tracks > 2 ? 12 : 1;
   gap_ = tracks < 3 ? 60 * (tracks - 1) : tracks == 3 ? 60 : tracks == 4 ? 50 + (brief >> 6) : 43;
   step_ = 512 - brief;
   int32_t want = k4 < 0 ? 11 + (((256 + k4) * (256 + k4) * 139) >> 16) : 150 + ((k4 * 220) >> 8);

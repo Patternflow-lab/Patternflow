@@ -13,7 +13,7 @@
 // @knobs Law=-1..1, Tail=0..4, Corner=-1..1, Many=-1..1
 //
 // Knob 1: Law. What the currents obey. At -1 they are straight lanes, one up and the next down; at 0 they wander; at 1 everything is drawn into one whirlpool.
-// Knob 2: Tail. How long a streak lasts. At 0 only the heads are left, bigger, and they march in ranks of twelve; at 2 each draws a streak of twenty-odd LEDs; at 4 the streaks run together into ropes.
+// Knob 2: Tail. How long a streak lasts. At 0 only the heads are left, and they march in ranks of twelve; at 2 each draws a streak of twenty-odd LEDs; at 4 the streaks run together into ropes.
 // Knob 3: Corner. How a current turns. At -1 the swarm runs on straight wires and turns at right angles; at 0 the currents bend; at 1 they curl up into eddies.
 // Knob 4: Many. How many there are, and how big. At -1 there are eleven heavy comets; at 0 a hundred and fifty heads, four abreast in each current; at 1 a crowd of 370 that fills the panel.
 // Buttons: K1 tap throws the whole swarm outward from the middle; it finds its currents again within two seconds.
@@ -86,7 +86,7 @@ function newState() {
     B: new Uint8Array(W * H), // each LED's level, 0..63, and 64 for jade
     // at each node: the way the water runs, the pull to the middle of the band and the pull a quarter turn on, and which band it is
     VX: nodes(), VY: nodes(), SX: nodes(), SY: nodes(), CX: nodes(), CY: nodes(), BAND: nodes(),
-    // the heads: place in Q8 LEDs, ticks to live, own speed, track, which way it goes on the wires, and how it moves
+    // the heads: place in Q8 LEDs, ticks to live, own speed and track, how it moves, and which way it goes on the wires
     x: heads(), y: heads(), life: heads(), spd: heads(), track: heads(), dir: heads(), vx: heads(), vy: heads(), left: heads(),
     STAMP: new Uint8Array(16 * 121), half: 0, size: -1,
     ph: new Uint32Array(10), rs: 1, acc: 0, fade: 0, tick: 0, all: 1, burst: 0,
@@ -288,7 +288,7 @@ export function update(dt, input, params) {
   // How many tracks a current has, how far apart they are, in 512ths of a band, and how many heads there are. When the streaks
   // are short the heads grow, all keep one pace, and march in ranks of twelve.
   const short = s.k2 < 512 ? 512 - s.k2 : 0;
-  const T = k4 < -170 ? 1 : k4 < -85 ? 2 : k4 > 85 ? 6 : k1 < -40 ? 3 : 4, M = s.k2 < 256 && T > 2 ? 12 : 1;
+  const T = k4 < -170 ? 1 : k4 < -85 ? 2 : k4 > 85 ? 6 : k1 < -40 ? 3 : 4, M = s.k2 < 320 && T > 2 ? 12 : 1;
   s.gap = T < 3 ? 60 * (T - 1) : T === 3 ? 60 : T === 4 ? 50 + (short >> 6) : 43;
   s.step = 512 - short;
   let want = k4 < 0 ? 11 + (((256 + k4) * (256 + k4) * 139) >> 16) : 150 + ((k4 * 220) >> 8);
