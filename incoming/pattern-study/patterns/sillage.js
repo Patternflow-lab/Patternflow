@@ -11,11 +11,11 @@
 // @matrix 64x128
 // @knobs Bend=-1..1, Turn=0..4, Linger=-1..1, Part=-1..1
 //
-// Knob 1: Bend. How soft the rod is. At -1 it is a straight blade and sweeps fans and sails; at 0 it lags at the ends and sweeps shells; at 1 it curls into hooks as it goes.
+// Knob 1: Bend. Which way the rod bends as it goes. At -1 its ends lead and it sweeps crescents and rings; near -0.4 it is a straight blade; at 0 its ends lag and it sweeps shells; at 1 it curls into hooks and pleats.
 // Knob 2: Turn. How much it turns on its way. At 0 it glides broadside and leaves one long sheet; at 2 it turns over in half a minute; at 4 it wheels, and the sheet closes into rosettes.
-// Knob 3: Linger. How long the light stays. At -1 a narrow blade with a short wake; at 1 half a minute of folds lie over each other.
+// Knob 3: Linger. How long the light stays. At -1 it is a narrow blade with a short wake; at 1 half a minute of folds lie over each other, each laid thinner.
 // Knob 4: Part. Where on the rod the light is. At -1 only in the middle, one narrow ribbon; at 0 all along it; at 1 only at the two ends, which wind about each other.
-// Buttons: K1 tap swings the rod. It wheels once round, laying down a bright whorl, and settles back to its slow turn.
+// Buttons: K1 tap swings the rod. It wheels once round and sheds its old light, so the two colours wind into a bright whorl, and then it settles back to its slow turn.
 
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // microseconds, 60 ticks a second
@@ -57,7 +57,7 @@ for (let i = 0; i < M * FINE; i++) {
   LIT[i] = ease(((16384 - mag(u)) * 256) >> 12);
   FAR[i] = ease((u + 16384) >> 7);
 }
-const SIDE = new Int32Array(W); // and it thins toward the two sides of the panel, so that nothing is cut off there
+const SIDE = new Int32Array(W); // the light thins toward the two sides of the panel, so that nothing is cut off there
 for (let x = 0; x < W; x++) SIDE[x] = ease(((2 * Math.min(x, W - 2 - x) + 1) * 256) / 12 | 0);
 const LAY = new Int32Array(2048); // light laid in a second by how fast the rod goes sideways, by eighths of an LED: speed to the three quarters, Q8, 256 at ten LEDs a second
 for (let i = 0; i < 2048; i++) { const v = i * 32 + 154; LAY[i] = Math.floor((root(v * (root(v * 16384) >> 1)) * 256) / 2879); }
@@ -79,7 +79,7 @@ const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const sway = (s, k, f) => (128 * f(s.ph[k] >>> 16) + 82 * f(s.ph[k + 1] >>> 16) + 46 * f(s.ph[k + 2] >>> 16)) >> 8;
 function lay(s, x, y, a, q1, q2, subs) {
   const c = cos(a), d = sin(a), len = (((LEN * (138 + ((118 * ((d * d) >> 14)) >> 14))) >> 8) * (256 + ((38 * sin(s.ph[9] >>> 16)) >> 14))) >> 8;
-  const side = (s.vy * c - s.vx * d) >> 14, give = Math.floor(((len >> 2) * (256 + (s.kick >> 7))) / (10 * subs));
+  const side = (s.vy * c - s.vx * d) >> 14, give = Math.floor(((((len >> 2) * (256 + (s.kick >> 6))) >> 8) * s.gain) / (10 * subs));
   const { F } = s;
   s.grain = (s.grain + 3) & 3;
   for (let i = s.grain; i < M * FINE; i += FINE) {
@@ -101,7 +101,8 @@ function place(s) {
   s.x = 8192 + ((2300 * sway(s, 0, sin)) >> 14), s.y = 16384 + ((11264 * sway(s, 3, sin)) >> 14);
 }
 function step(s) {
-  const { F, ph } = s, keep = 65536 - s.fade;
+  // a swung rod sheds its old light, so that the whorl shows
+  const { F, ph } = s, keep = 65536 - s.fade - (s.kick >> 4);
   for (let i = 0; i < N; i++) { const v = F[i]; if (v) F[i] = (Math.imul(v & 65535, keep) >>> 16) + (((Math.imul(v >>> 16, keep) >>> 16) << 16) >>> 0); }
   for (let k = 0; k < 10; k++) ph[k] = (ph[k] + PACE[k]) >>> 0;
   place(s);
@@ -123,19 +124,21 @@ function step(s) {
 }
 function hand(s, bend, turn, linger, part) {
   const kn = (v, a, b) => clip(Math.floor(v * 256), a, b), k1 = kn(bend, -256, 256), k2 = kn(turn, 0, 1024), k3 = kn(linger, -256, 256), k4 = kn(part, -256, 256);
-  s.soft = 256 + ((k1 * (k1 < 0 ? 256 : 420)) >> 8);
+  s.soft = 256 + ((k1 * (k1 < 0 ? 700 : 760)) >> 8);
   s.much = k2 < 512 ? 40 + ((k2 * 216) >> 9) : 256 + (((k2 - 512) * 300) >> 9);
   s.fade = 120 - ((k3 * (k3 < 0 ? 300 : 90)) >> 8);
+  // the longer the light stays, the more folds lie over each other: each is laid thinner
+  s.gain = 256 - ((Math.max(0, k3) * 130) >> 8);
   if (k4 !== s.k4) {
     s.k4 = k4;
-    for (let i = 0; i < M * FINE; i++) { const u = mag(OUT[i]) >> 6, e = k4 < 0 ? ease(((150 - u) * 256) / 150 | 0) : ease(((u - 100) * 256) / 110 | 0); s.part[i] = 256 + (((((e * 330) >> 8) - 256) * mag(k4)) >> 8); }
+    for (let i = 0; i < M * FINE; i++) { const u = mag(OUT[i]) >> 6, e = k4 < 0 ? ease(((150 - u) * 256) / 150 | 0) : ease(((u - 100) * 256) / 110 | 0); s.part[i] = 256 + (((((e * 450) >> 8) - 256) * mag(k4)) >> 8); }
   }
 }
 
 export function setup() {}
 export function update(dt, input, params) {
   const first = !params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
-  if (first) params.st = { F: new Uint32Array(N), ph: new Uint32Array(10), part: new Int32Array(M * FINE), k4: -999, acc: 0, a: 0, x: 0, y: 0, ox: 0, oy: 0, vx: 0, vy: 0, turn: 0, kick: 0, q1: 0, q2: 0, v1: 0, v2: 0, grain: 0, soft: 256, much: 256, fade: 120 };
+  if (first) params.st = { F: new Uint32Array(N), ph: new Uint32Array(10), part: new Int32Array(M * FINE), k4: -999, acc: 0, a: 0, x: 0, y: 0, ox: 0, oy: 0, vx: 0, vy: 0, turn: 0, kick: 0, q1: 0, q2: 0, v1: 0, v2: 0, grain: 0, soft: 256, much: 256, fade: 120, gain: 256 };
   const s = params.st;
   if (first) {
     // the light it opens with was laid at the opening's knobs

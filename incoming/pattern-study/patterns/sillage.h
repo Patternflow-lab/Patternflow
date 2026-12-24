@@ -57,7 +57,7 @@ static int16_t SIDE[W];  // the light thins toward the two sides of the panel, s
 static uint8_t RISE[2048];
 static uint32_t *F = nullptr, *TINT = nullptr;
 static uint32_t ph[10], ang = 0;
-static int32_t acc = 0, k4 = -999, x_ = 0, y_ = 0, ox = 0, oy = 0, vx = 0, vy = 0, turn_ = 0, kick = 0, q1 = 0, q2 = 0, v1 = 0, v2 = 0, grain = 0, soft = 256, much = 256, fade = 120;
+static int32_t acc = 0, k4 = -999, x_ = 0, y_ = 0, ox = 0, oy = 0, vx = 0, vy = 0, turn_ = 0, kick = 0, q1 = 0, q2 = 0, v1 = 0, v2 = 0, grain = 0, soft = 256, much = 256, fade = 120, gain = 256;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
 static inline int32_t mag(int32_t v) { return v < 0 ? -v : v; }
@@ -86,7 +86,7 @@ static inline void drop(int32_t o, int32_t a, int32_t b, int32_t w) {
 }
 static void lay(int32_t x, int32_t y, int32_t a, int32_t b1, int32_t b2, int32_t subs) {
   const int32_t c = cos16(a), d = sin16(a), len = (((LEN * (138 + ((118 * ((d * d) >> 14)) >> 14))) >> 8) * (256 + ((38 * clockSin(9)) >> 14))) >> 8;
-  const int32_t side = (vy * c - vx * d) >> 14, give = ((len >> 2) * (256 + (kick >> 7))) / (10 * subs);
+  const int32_t side = (vy * c - vx * d) >> 14, give = (((len >> 2) * (256 + (kick >> 6))) >> 8) * gain / (10 * subs);
   grain = (grain + 3) & 3;
   for (int32_t i = grain; i < M * FINE; i += FINE) {
     const int32_t lit = (LIT[i] * part_[i]) >> 8;
@@ -104,7 +104,7 @@ static void place() {
   y_ = 16384 + ((11264 * sway(3)) >> 14);
 }
 static void step() {
-  const uint32_t keep = 65536 - fade;
+  const uint32_t keep = 65536 - fade - (kick >> 4);  // a swung rod sheds its old light, so that the whorl shows
   for (int32_t i = 0; i < N; i++) {
     const uint32_t v = F[i];
     if (v) F[i] = (((v & 65535) * keep) >> 16) | (((v >> 16) * keep) & 0xffff0000u);
@@ -131,14 +131,16 @@ static void setPart(int32_t v) {
   k4 = v;
   for (int32_t i = 0; i < M * FINE; i++) {
     const int32_t u = mag(OUT_[i]) >> 6, e = k4 < 0 ? ease((150 - u) * 256 / 150) : ease((u - 100) * 256 / 110);
-    part_[i] = 256 + ((((e * 330) >> 8) - 256) * mag(k4) >> 8);
+    part_[i] = 256 + ((((e * 450) >> 8) - 256) * mag(k4) >> 8);
   }
 }
 static void readKnobs() {
   const int32_t k1 = clip(PFMath::ifloor(bendK * 256.0f), -256, 256), k2 = clip(PFMath::ifloor(turnK * 256.0f), 0, 1024), k3 = clip(PFMath::ifloor(lingerK * 256.0f), -256, 256);
-  soft = 256 + ((k1 * (k1 < 0 ? 256 : 420)) >> 8);
+  soft = 256 + ((k1 * (k1 < 0 ? 700 : 760)) >> 8);
   much = k2 < 512 ? 40 + ((k2 * 216) >> 9) : 256 + (((k2 - 512) * 300) >> 9);
   fade = 120 - ((k3 * (k3 < 0 ? 300 : 90)) >> 8);
+  // the longer the light stays, the more folds lie over each other: each is laid thinner
+  gain = 256 - ((k3 > 0 ? k3 * 130 : 0) >> 8);
   setPart(clip(PFMath::ifloor(partK * 256.0f), -256, 256));
 }
 
