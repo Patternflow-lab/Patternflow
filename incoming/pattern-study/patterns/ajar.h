@@ -227,7 +227,7 @@ void update(float dt, const InputFrame& input) {
   ground();
 }
 
-// two colours, each at its own strength; red and blue share a word, sixteen bits each, and neither reaches the other
+// two colours, each at its own strength; red and blue share a word with sixteen bits each, so neither reaches the other
 static inline __attribute__((always_inline)) void put(int32_t x, int32_t y, uint32_t p, uint32_t m, uint32_t l, uint32_t w) {
   const uint32_t rb = ((p & 0xff00ff) * l + (m & 0xff00ff) * w) >> 8;
   PFCanvas::setPixel(x, y, (rb >> 16) & 255, (((p >> 8) & 255) * l + ((m >> 8) & 255) * w) >> 8, rb & 255);
