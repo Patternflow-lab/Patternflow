@@ -37,11 +37,11 @@ constexpr int FRAME_H = 128;
 constexpr int32_t SETS = 7, COLOURS = 5, RINGS = 1136;  // sets of lines at most; steps of the radius, 16 to an LED
 constexpr int32_t TICK = 16667;                         // microseconds, 60 ticks a second
 constexpr int32_t HITS = 3, REACH = 272;                // knocks on their way out at once, and how far to each side of itself one bends the lines
-constexpr int32_t CLOCKS = 8;
+constexpr int32_t CLOCKS = 10;
 static const uint32_t PAINT[COLOURS] = {0x0e1238, 0x1f7f86, 0xf0deb4, 0xe0523a, 0x4c1638};  // ink, teal, cream, coral, wine, and ink again
 static const uint32_t STONE[COLOURS] = {0x2c48b0, 0x24a0a0, 0xf4e4c0, 0xf0603c, 0xa82c60};  // the same as stones in the dark
-// how fast each clock runs, 2^32 to a turn: the two that swell it, the one that turns it, two that carry it about, two that slide the sets, the wave
-static const uint32_t RATE[CLOCKS] = {21646236, 13329525, 10823118, 2392479, 1560808, 2164624, 7177436, 26203339};
+// how fast each clock runs, 2^32 to a turn: the two that swell it, the one that turns it, two that carry it about, two that slide the sets, the wave, and two for the way the colours lean
+static const uint32_t RATE[CLOCKS] = {15949858, 9797770, 7974929, 1936769, 1287381, 1583593, 6038161, 17089134, 808886, 489889};
 
 float bowK = 0.0f, foldsK = 2.0f, inlayK = 0.0f, sizeK = 0.06f;  // where the Lab opens them
 
@@ -110,7 +110,7 @@ static void step() {
   spin += (way * 16384 - spin) >> 4;
   // it turns in surges, a little further one way than back
   turn_ += (uint32_t)(((((1139276 >> 7) * 16384 + 30262 * cos16((int32_t)(ph[2] >> 16))) >> 14) * spin) >> 7);
-  tint += 7158272 / (768 + (k_[1] >> 8));  // the colours move up by one in some ten seconds
+  tint += 5600000 / (768 + (k_[1] >> 8));  // the colours move up by one in some thirteen seconds
   if (tint >= 83886080) tint -= 83886080;
   for (int32_t i = 0; i < HITS; i++)
     if (hit[i] >= 0 && ++hit[i] > 110) hit[i] = -1;
@@ -147,9 +147,11 @@ void draw() {
   // each set: which way it looks, how far along it is, and how much of it there is yet
   int32_t X[SETS], Y[SETS], at[SETS], sets = 0, own = 256;
   const int32_t slide = swing(5, 27525), tx = swing(3, 28087), ty = swing(4, 43691);
+  // one slope laid under every set alike: it hardly turns a line, but the colours lean across the panel by it
+  const int32_t lean = 430 + swing(9, 430), lx = (cos16((int32_t)(ph[8] >> 16)) * lean) >> 14, ly = (sin16((int32_t)(ph[8] >> 16)) * lean) >> 14;
   for (int32_t i = 0; i < SETS && folds > i * 256; i++, sets++) {
     const int32_t w = imin(256, folds - i * 256), u = (w * w * (768 - 2 * w)) >> 16, a = (i * 16777216) / folds + (int32_t)(turn_ >> 16) - 16384, c = cos16(a), n = sin16(a);
-    X[i] = (((c * per) >> 14) * u) >> 8, Y[i] = (((n * per) >> 14) * u) >> 8, own = u;  // only the last can be on its way
+    X[i] = ((((c * per) >> 14) + lx) * u) >> 8, Y[i] = ((((n * per) >> 14) + ly) * u) >> 8, own = u;  // only the last can be on its way
     const int32_t p = (tint >> 8) + ((slide * cos16(2 * a + (int32_t)(ph[6] >> 16))) >> 14) + ((tx * c + ty * n) >> 14);
     at[i] = ((p * u) >> 8) + 128 * (256 - u);
   }
@@ -157,7 +159,7 @@ void draw() {
   const int32_t bend = bow > 0 ? (bow * per * 5) >> 10 : 0, wave = (int32_t)(ph[7] >> 16);
   const bool wound = bow < 0;
   for (int32_t i = 0; i < RINGS; i++) {
-    push[i] = ((bend * BOWED[i]) >> 8) + ((sin16(((i * 855) >> 4) - wave) * 15000) >> 14);
+    push[i] = ((bend * BOWED[i]) >> 8) + ((sin16(((i * 855) >> 4) - wave) * per * 2) >> 14);
     if (wound) {
       const int32_t a = ((int32_t)WOUND[i] * -bow) >> 8;
       windC[i] = cos16(a), windS[i] = sin16(a);
@@ -171,7 +173,7 @@ void draw() {
   const int32_t dark = imax(0, -k[2]), frame = imax(0, k[2]);
   uint32_t P[COLOURS];
   for (int32_t i = 0; i < COLOURS; i++) P[i] = mix(PAINT[i], STONE[i], dark);
-  const int32_t gap = (dark * apart * 28) >> 16, rim = 1894 - ((1280 * root(frame * 256)) >> 8), rims = 1048576 / rim, full = imin(256, frame * 4);
+  const int32_t gap = (dark * apart * 22) >> 16, rim = 1894 - ((1280 * root(frame * 256)) >> 8), rims = 1048576 / rim, full = imin(256, frame * 4);
   const int32_t whole = own == 256 ? sets : sets - 1;
   static int32_t add[FRAME_W], px[FRAME_W], py[FRAME_W], n[FRAME_W], near_[FRAME_W];
   for (int32_t y = 0; y < FRAME_H; y++) {
@@ -207,7 +209,7 @@ void draw() {
         if (w < 256) c = mix(0, c, w);
       } else {
         if (frame && d > 256) {
-          const int32_t q = ((d - 256) * rims) >> 12, f = q & 255;
+          const int32_t q = (((d - 256) * rims) >> 12) + 96, f = q & 255;
           if (q & 256) c = mix(c, P[five(n[x] + 2)], (imin(256, ((imin(f, 256 - f) * rim) >> 8) + 128) * full) >> 8);
         }
         c = mix(c, P[five(n[x] - 1 + ((near_[x] & 1) << 1))], imax(0, 128 - d));  // the same work on a line and off it

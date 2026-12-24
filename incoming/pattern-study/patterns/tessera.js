@@ -22,8 +22,8 @@ const TICK = 16667; // microseconds, 60 ticks a second
 const HITS = 3, REACH = 272; // knocks on their way out at once, and how far to each side of itself one bends the lines
 const PAINT = [0x0e1238, 0x1f7f86, 0xf0deb4, 0xe0523a, 0x4c1638]; // ink, teal, cream, coral, wine, and ink again
 const STONE = [0x2c48b0, 0x24a0a0, 0xf4e4c0, 0xf0603c, 0xa82c60]; // the same as stones in the dark
-// how fast each clock runs, 2^32 to a turn: the two that swell it, the one that turns it, two that carry it about, two that slide the sets, the wave
-const RATE = [21646236, 13329525, 10823118, 2392479, 1560808, 2164624, 7177436, 26203339];
+// how fast each clock runs, 2^32 to a turn: the two that swell it, the one that turns it, two that carry it about, two that slide the sets, the wave, and two for the way the colours lean
+const RATE = [15949858, 9797770, 7974929, 1936769, 1287381, 1583593, 6038161, 17089134, 808886, 489889];
 
 const fl = Math.floor;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -71,7 +71,7 @@ function step(s) {
   s.spin += (s.way * 16384 - s.spin) >> 4;
   // it turns in surges, a little further one way than back
   s.turn = (s.turn + ((((1139276 >> 7) * 16384 + 30262 * cos16(s.ph[2] >>> 16)) >> 14) * s.spin >> 7)) >>> 0;
-  s.tint += fl(7158272 / (768 + (s.k[1] >> 8))); // the colours move up by one in some ten seconds
+  s.tint += fl(5600000 / (768 + (s.k[1] >> 8))); // the colours move up by one in some thirteen seconds
   if (s.tint >= 83886080) s.tint -= 83886080;
   for (let i = 0; i < HITS; i++) if (s.hit[i] >= 0 && ++s.hit[i] > 110) s.hit[i] = -1;
   s.kick += (s.jolt - s.kick) >> 2, s.jolt -= s.jolt >> 4;
@@ -84,16 +84,18 @@ export function draw(display, params) {
   const apart = (5376 * two(swing(0, 983) + swing(1, 541) + s.kick - k[3] * 12 + ((750 * more) >> 8) - ((((77 * more) >> 8) * more) >> 8))) >> 14, per = fl(16777216 / apart);
   // each set: which way it looks, how far along it is, and how much of it there is yet
   const X = [], Y = [], at = [], own = [], slide = swing(5, 27525), tx = swing(3, 28087), ty = swing(4, 43691);
+  // one slope laid under every set alike: it hardly turns a line, but the colours lean across the panel by it
+  const lean = 430 + swing(9, 430), lx = (cos16(s.ph[8] >>> 16) * lean) >> 14, ly = (sin16(s.ph[8] >>> 16) * lean) >> 14;
   for (let i = 0; i < SETS && folds > i * 256; i++) {
     const w = Math.min(256, folds - i * 256), u = (w * w * (768 - 2 * w)) >> 16, a = fl((i * 16777216) / folds) + (s.turn >>> 16) - 16384, c = cos16(a), n = sin16(a);
-    X.push((((c * per) >> 14) * u) >> 8), Y.push((((n * per) >> 14) * u) >> 8), own.push(u);
+    X.push(((((c * per) >> 14) + lx) * u) >> 8), Y.push(((((n * per) >> 14) + ly) * u) >> 8), own.push(u);
     const p = (s.tint >> 8) + ((slide * cos16(2 * a + (s.ph[6] >>> 16))) >> 14) + ((tx * c + ty * n) >> 14);
     at.push(((p * u) >> 8) + 128 * (256 - u));
   }
   // what the radius adds to every set: the bow, the wave, the knocks; and how far it is wound
   const bend = bow > 0 ? (bow * per * 5) >> 10 : 0, wound = bow < 0;
   for (let i = 0; i < RINGS; i++) {
-    s.push[i] = ((bend * BOWED[i]) >> 8) + ((sin16(((i * 855) >> 4) - (s.ph[7] >>> 16)) * 15000) >> 14);
+    s.push[i] = ((bend * BOWED[i]) >> 8) + ((sin16(((i * 855) >> 4) - (s.ph[7] >>> 16)) * per * 2) >> 14);
     if (wound) { const a = (WOUND[i] * -bow) >> 8; s.wc[i] = cos16(a), s.ws[i] = sin16(a); }
   }
   for (const h of s.hit) if (h >= 0) {
@@ -101,7 +103,7 @@ export function draw(display, params) {
     for (let i = Math.max(0, mid - REACH); i < Math.min(RINGS, mid + REACH); i++) s.push[i] += ((16384 + cos16((i - mid) * 120)) * 29491) >> 14;
   }
   const dark = Math.max(0, -k[2]), frame = Math.max(0, k[2]), P = PAINT.map((c, i) => mix(c, STONE[i], dark));
-  const gap = (dark * apart * 28) >> 16, rim = 1894 - ((1280 * root(frame * 256)) >> 8), rims = fl(1048576 / rim), full = Math.min(256, frame * 4);
+  const gap = (dark * apart * 22) >> 16, rim = 1894 - ((1280 * root(frame * 256)) >> 8), rims = fl(1048576 / rim), full = Math.min(256, frame * 4);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const r = FAR[(y < 64 ? 63 - y : y - 64) * 32 + (x < 32 ? 31 - x : x - 32)], g = s.push[r];
     let px = (2 * x - 63) * 128, py = (2 * y - 127) * 128;
@@ -117,7 +119,7 @@ export function draw(display, params) {
     if (dark) c = mix(0, c, clip(d - gap + 128, 0, 256));
     else {
       if (frame && d > 256) {
-        const q = ((d - 256) * rims) >> 12, f = q & 255;
+        const q = (((d - 256) * rims) >> 12) + 96, f = q & 255;
         if (q & 256) c = mix(c, P[(n + 2) % COLOURS], (Math.min(256, ((Math.min(f, 256 - f) * rim) >> 8) + 128) * full) >> 8);
       }
       if (d < 128) c = mix(c, P[(near & 1 ? n + 1 : n - 1) % COLOURS], 128 - d);
