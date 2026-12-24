@@ -64,10 +64,10 @@ struct Node {
   int16_t vx, vy, sx, sy, tx, ty, band;
 };
 static Node G[NODES];
-// The heads: place in Q8 LEDs, ticks to live, own speed, track, and which way it goes on the wires.
+// The heads: place in Q8 LEDs, ticks to live, own speed, how it moves, track, and which way it goes on the wires.
 struct Head {
   int32_t x, y;
-  int16_t life, spd;
+  int16_t life, spd, vx, vy;
   int8_t track, dir;
 };
 static Head P[MAXN];
@@ -204,7 +204,7 @@ static void spawn(int32_t g, int32_t edge) {
     a.track = o;
     a.life = life;
     a.spd = 216 + rnd(81);
-    a.dir = dir;
+    a.dir = dir, a.vx = vx, a.vy = vy;
   }
 }
 // The mark a head leaves: a round spot, R sixteenths of an LED from its middle to its rim, at each of 4 x 4 places inside an LED.
@@ -244,20 +244,23 @@ static void step() {
     }
   }
   uint8_t* const L = (uint8_t*)B;
-  const int32_t h = half_, side = 2 * h + 1, wires = k3 < 0 ? imin(256, (-k3 * 5) >> 2) : 0;
+  const int32_t h = half_, side = 2 * h + 1, pace = size_ * 17, wires = k3 < 0 ? imin(256, (-k3 * 5) >> 2) : 0;
   const int32_t ex = 8192 + ((sin16((int32_t)(ph[5] >> 16)) * 110) >> 10), ey = 16384 + ((sin16((int32_t)(ph[6] >> 16)) * 260) >> 10);
   for (int32_t i = 0; i < n_; i++) {
     Head& a = P[i];
     if (a.life < 0) continue;
     int32_t x = a.x, y = a.y, dir = a.dir;
-    const int32_t gx = clip(x >> 10, 0, GW - 2), gy = clip(y >> 10, 0, GH - 2), fx = clip((x >> 2) - gx * 256, 0, 256), fy = clip((y >> 2) - gy * 256, 0, 256);
-    const Node *n0 = &G[gy * GW + gx], *n1 = n0 + 1, *n2 = n0 + GW, *n3 = n2 + 1;
-    const int32_t w3 = (fx * fy) >> 8, w1 = fx - w3, w2 = fy - w3, w0 = 256 - fx - w2;
-    const int32_t rx = (n0->vx * w0 + n1->vx * w1 + n2->vx * w2 + n3->vx * w3) >> 8, ry = (n0->vy * w0 + n1->vy * w1 + n2->vy * w2 + n3->vy * w3) >> 8;
-    const int32_t sx = (n0->sx * w0 + n1->sx * w1 + n2->sx * w2 + n3->sx * w3) >> 8, sy = (n0->sy * w0 + n1->sy * w1 + n2->sy * w2 + n3->sy * w3) >> 8;
-    const int32_t qx = (n0->tx * w0 + n1->tx * w1 + n2->tx * w2 + n3->tx * w3) >> 8, qy = (n0->ty * w0 + n1->ty * w1 + n2->ty * w2 + n3->ty * w3) >> 8;
-    const int32_t o = a.track * gap_ * 128, co = cos16(o), so = sin16(o), q = 256 + (((a.spd - 256) * step_) >> 9);
-    int32_t vx = ((rx * q) >> 8) + ((sx * co + qx * so) >> 14), vy = ((ry * q) >> 8) + ((sy * co + qy * so) >> 14);
+    if ((i ^ tick_) & 1) {  // every other tick it looks where the water goes
+      const int32_t gx = clip(x >> 10, 0, GW - 2), gy = clip(y >> 10, 0, GH - 2), fx = clip((x >> 2) - gx * 256, 0, 256), fy = clip((y >> 2) - gy * 256, 0, 256);
+      const Node *n0 = &G[gy * GW + gx], *n1 = n0 + 1, *n2 = n0 + GW, *n3 = n2 + 1;
+      const int32_t w3 = (fx * fy) >> 8, w1 = fx - w3, w2 = fy - w3, w0 = 256 - fx - w2;
+      const int32_t rx = (n0->vx * w0 + n1->vx * w1 + n2->vx * w2 + n3->vx * w3) >> 8, ry = (n0->vy * w0 + n1->vy * w1 + n2->vy * w2 + n3->vy * w3) >> 8;
+      const int32_t sx = (n0->sx * w0 + n1->sx * w1 + n2->sx * w2 + n3->sx * w3) >> 8, sy = (n0->sy * w0 + n1->sy * w1 + n2->sy * w2 + n3->sy * w3) >> 8;
+      const int32_t qx = (n0->tx * w0 + n1->tx * w1 + n2->tx * w2 + n3->tx * w3) >> 8, qy = (n0->ty * w0 + n1->ty * w1 + n2->ty * w2 + n3->ty * w3) >> 8;
+      const int32_t o = a.track * gap_ * 128, co = cos16(o), so = sin16(o), q = 256 + (((a.spd - 256) * step_) >> 9);
+      a.vx = ((rx * q) >> 8) + ((sx * co + qx * so) >> 14), a.vy = ((ry * q) >> 8) + ((sy * co + qy * so) >> 14);
+    }
+    int32_t vx = a.vx, vy = a.vy;
     if (wires) {
       // on the wires it goes straight on, and turns only at a crossing, when the water has turned
       const int32_t ax = iabs(vx), ay = iabs(vy), sp = imax(ax, ay) + ((3 * imin(ax, ay)) >> 3), go = dir < 2 ? sp : -sp, along = dir & 1 ? y : x;
@@ -275,7 +278,7 @@ static void step() {
     }
     // it takes the colour of the current it is in, or on the wires jade going down and teal any other way
     const uint8_t hue = (wires > 128 ? dir == 1 : G[node(x, y)].band < 0) ? 64 : 0;
-    const int32_t m = imax(iabs(vx), iabs(vy)), sh = m < 260 ? 0 : m < 520 ? 1 : m < 1040 ? 2 : 3;
+    const int32_t m = imax(iabs(vx), iabs(vy)), sh = m < pace ? 0 : m < 2 * pace ? 1 : m < 4 * pace ? 2 : 3;
     for (int32_t k = 1; k <= 1 << sh; k++) {
       const int32_t px = x + ((vx * k) >> sh), py = y + ((vy * k) >> sh), X = (px >> 8) - h, Y = (py >> 8) - h;
       const int32_t i0 = imax(0, -X), i1 = imin(side, W - X), j0 = imax(0, -Y), j1 = imin(side, H - Y);
@@ -352,7 +355,7 @@ void update(float dt, const InputFrame& input) {
   const int32_t tracks = k4 < -170 ? 1 : k4 < -85 ? 2 : k4 > 85 ? 6 : k1 < -40 ? 3 : 4, rank = k2 < 256 && tracks > 2 ? 12 : 1;
   gap_ = tracks < 3 ? 60 * (tracks - 1) : tracks == 3 ? 60 : tracks == 4 ? 50 + (brief >> 6) : 43;
   step_ = 512 - brief;
-  int32_t want = k4 < 0 ? 11 + (((256 + k4) * (256 + k4) * 109) >> 16) : 120 + ((k4 * 300) >> 8);
+  int32_t want = k4 < 0 ? 11 + (((256 + k4) * (256 + k4) * 109) >> 16) : 120 + ((k4 * 250) >> 8);
   want -= (want * brief) >> 11;
   want += (want * (k3 > 0 ? k3 : 0)) >> 10;
   want -= (want * (k1 < 0 ? -k1 : 0)) >> 10;

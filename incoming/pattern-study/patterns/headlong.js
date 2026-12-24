@@ -86,8 +86,8 @@ function newState() {
     B: new Uint8Array(W * H), // each LED's level, 0..63, and 64 for jade
     // at each node: the way the water runs, the pull to the middle of the band and the pull a quarter turn on, and which band it is
     VX: nodes(), VY: nodes(), SX: nodes(), SY: nodes(), CX: nodes(), CY: nodes(), BAND: nodes(),
-    // the heads: place in Q8 LEDs, ticks to live, own speed, track, and which way it goes on the wires
-    x: heads(), y: heads(), life: heads(), spd: heads(), track: heads(), dir: heads(), left: heads(),
+    // the heads: place in Q8 LEDs, ticks to live, own speed, track, which way it goes on the wires, and how it moves
+    x: heads(), y: heads(), life: heads(), spd: heads(), track: heads(), dir: heads(), vx: heads(), vy: heads(), left: heads(),
     STAMP: new Uint8Array(16 * 121), half: 0, size: -1,
     ph: new Uint32Array(10), rs: 1, acc: 0, fade: 0, tick: 0, all: 1, burst: 0,
     n: 0, T: 0, M: 1, gap: 0, step: 512, k1: 0, k2: 512, k3: 0, k4: 15,
@@ -194,7 +194,7 @@ function spawn(s, g, edge) {
     s.track[i] = o;
     s.life[i] = life;
     s.spd[i] = 216 + rnd(s, 81);
-    s.dir[i] = dir;
+    s.dir[i] = dir, s.vx[i] = vx, s.vy[i] = vy;
   }
 }
 // The mark a head leaves: a round spot, R sixteenths of an LED from its middle to its rim, at each of 4 x 4 places inside an LED.
@@ -220,16 +220,20 @@ function step(s) {
   const d = s.fade >> 8;
   s.fade &= 255;
   if (d) for (let i = 0; i < W * H; i++) if (B[i]) B[i] = (B[i] & 63) > d ? B[i] - d : 0;
-  const h = s.half, side = 2 * h + 1, wires = s.k3 < 0 ? Math.min(256, (-s.k3 * 5) >> 2) : 0;
+  const h = s.half, side = 2 * h + 1, pace = s.size * 17, wires = s.k3 < 0 ? Math.min(256, (-s.k3 * 5) >> 2) : 0;
   const ex = 8192 + ((sin(ph[5] >>> 16) * 110) >> 10), ey = 16384 + ((sin(ph[6] >>> 16) * 260) >> 10);
   for (let i = 0; i < s.n; i++) {
     if (s.life[i] < 0) continue;
     let x = s.x[i], y = s.y[i], dir = s.dir[i];
-    const gx = clip(x >> 10, 0, GW - 2), gy = clip(y >> 10, 0, GH - 2), fx = clip((x >> 2) - gx * 256, 0, 256), fy = clip((y >> 2) - gy * 256, 0, 256);
-    const c = gy * GW + gx, w3 = (fx * fy) >> 8, w1 = fx - w3, w2 = fy - w3, w0 = 256 - fx - w2;
-    const at = (A) => (A[c] * w0 + A[c + 1] * w1 + A[c + GW] * w2 + A[c + GW + 1] * w3) >> 8;
-    const o = s.track[i] * s.gap * 128, co = cos(o), so = sin(o), q = 256 + (((s.spd[i] - 256) * s.step) >> 9);
-    let vx = ((at(VX) * q) >> 8) + ((at(SX) * co + at(CX) * so) >> 14), vy = ((at(VY) * q) >> 8) + ((at(SY) * co + at(CY) * so) >> 14);
+    if ((i ^ s.tick) & 1) { // every other tick it looks where the water goes
+      const gx = clip(x >> 10, 0, GW - 2), gy = clip(y >> 10, 0, GH - 2), fx = clip((x >> 2) - gx * 256, 0, 256), fy = clip((y >> 2) - gy * 256, 0, 256);
+      const c = gy * GW + gx, w3 = (fx * fy) >> 8, w1 = fx - w3, w2 = fy - w3, w0 = 256 - fx - w2;
+      const at = (A) => (A[c] * w0 + A[c + 1] * w1 + A[c + GW] * w2 + A[c + GW + 1] * w3) >> 8;
+      const o = s.track[i] * s.gap * 128, co = cos(o), so = sin(o), q = 256 + (((s.spd[i] - 256) * s.step) >> 9);
+      s.vx[i] = ((at(VX) * q) >> 8) + ((at(SX) * co + at(CX) * so) >> 14);
+      s.vy[i] = ((at(VY) * q) >> 8) + ((at(SY) * co + at(CY) * so) >> 14);
+    }
+    let vx = s.vx[i], vy = s.vy[i];
     if (wires) {
       // on the wires it goes straight on, and turns only at a crossing, when the water has turned
       const ax = abs(vx), ay = abs(vy), sp = Math.max(ax, ay) + ((3 * Math.min(ax, ay)) >> 3), go = dir < 2 ? sp : -sp, along = dir & 1 ? y : x;
@@ -246,7 +250,7 @@ function step(s) {
     }
     // it takes the colour of the current it is in, or on the wires jade going down and teal any other way
     const hue = (wires > 128 ? dir === 1 : BAND[node(x, y)] < 0) ? 64 : 0;
-    const m = Math.max(abs(vx), abs(vy)), sh = m < 260 ? 0 : m < 520 ? 1 : m < 1040 ? 2 : 3;
+    const m = Math.max(abs(vx), abs(vy)), sh = m < pace ? 0 : m < 2 * pace ? 1 : m < 4 * pace ? 2 : 3;
     for (let k = 1; k <= 1 << sh; k++) {
       const px = x + ((vx * k) >> sh), py = y + ((vy * k) >> sh), X = (px >> 8) - h, Y = (py >> 8) - h;
       const from = (((py >> 6) & 3) * 4 + ((px >> 6) & 3)) * side * side, i0 = Math.max(0, -X), i1 = Math.min(side, W - X), j1 = Math.min(side, H - Y);
@@ -287,7 +291,7 @@ export function update(dt, input, params) {
   const T = k4 < -170 ? 1 : k4 < -85 ? 2 : k4 > 85 ? 6 : k1 < -40 ? 3 : 4, M = s.k2 < 256 && T > 2 ? 12 : 1;
   s.gap = T < 3 ? 60 * (T - 1) : T === 3 ? 60 : T === 4 ? 50 + (short >> 6) : 43;
   s.step = 512 - short;
-  let want = k4 < 0 ? 11 + (((256 + k4) * (256 + k4) * 109) >> 16) : 120 + ((k4 * 300) >> 8);
+  let want = k4 < 0 ? 11 + (((256 + k4) * (256 + k4) * 109) >> 16) : 120 + ((k4 * 250) >> 8);
   want -= (want * short) >> 11;
   want += (want * (k3 > 0 ? k3 : 0)) >> 10;
   want -= (want * (k1 < 0 ? -k1 : 0)) >> 10;
