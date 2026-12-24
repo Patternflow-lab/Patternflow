@@ -39,7 +39,12 @@ const RULES = [
 const CELL = [160, 48, 32]; // sixteenths of an LED to a cell, with Cell at 0, 2 and 4
 const INK = [0x000000, 0x28106c, 0x9030b8, 0xd8dc38, 0xe0b0e8];
 // A colourway: the ink of its thread, then of its gaps from the narrowest to the widest. Eight deep ones and eight light, used by turns.
-const WAYS = [0, 2, 2, 3, 1, 1, 4, 4, 2, 0, 2, 0, 0, 4, 1, 1, 2, 2, 3, 0, 0, 1, 1, 3, 2, 1, 3, 3, 2, 4, 2, 1, 1, 3, 0, 1, 2, 2, 4, 0, 3, 1, 1, 2, 0, 4, 2, 2, 1, 0, 3, 2, 2, 0, 1, 4, 1, 1, 3, 2, 3, 2, 2, 4, 0, 4, 2, 2, 0, 3, 3, 1, 1, 4, 2, 4, 2, 2, 3, 1];
+const WAYS = [
+  0, 2, 2, 3, 1,  1, 4, 4, 2, 0,  2, 0, 0, 4, 1,  1, 2, 2, 3, 0,
+  0, 1, 1, 4, 2,  1, 3, 3, 2, 4,  2, 1, 1, 3, 0,  1, 2, 2, 4, 0,
+  3, 1, 1, 2, 0,  4, 2, 2, 1, 0,  3, 2, 2, 1, 4,  4, 1, 1, 3, 2,
+  3, 2, 2, 4, 0,  4, 1, 1, 2, 3,  3, 1, 1, 4, 2,  4, 2, 2, 3, 1,
+];
 const BARE = [2, 2, 2, 2, 2, 2, 2, 2, 3, 4, 3, 4, 3, 4, 3, 4]; // the ink of its thread when the gaps are open
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -62,7 +67,7 @@ const mixed = (a) => {
 
 function newState() {
   return {
-    seed: 1, y: 8192, f: 0, e: 0, g: 0, id: 0, turn: 0, edge: 0, blank: 0, acc: 0, c: 0, half: 0, rule: -1, k3: 0, k4: 0, tight: -1, ph: new Uint32Array(3),
+    seed: 1, y: 8192, f: 0, e: 0, g: 0, id: 0, turn: 0, edge: 0, blank: 0, pick: 8, acc: 0, c: 0, half: 0, rule: -1, k3: 0, k4: 0, tight: -1, ph: new Uint32Array(3),
     v: new Uint8Array(NC), v2: new Uint8Array(NC), o: new Int32Array(NC), o2: new Int32Array(NC), k: new Uint8Array(NC), k2: new Uint8Array(NC),
     way: new Uint8Array(32), law: new Uint8Array(32), cell: new Uint8Array(NC * NR), LUT: new Int32Array(128), ROW: new Int32Array(DEEP), CX: new Int32Array(W), LX: new Int32Array(W), RX: new Int32Array(W), CY: new Int32Array(W), LY: new Int32Array(H),
   };
@@ -86,22 +91,32 @@ function weave(s) {
   }
   // a seed is due, or the cloth has gone blank from side to side and needs one
   let same = 1, due = 0;
-  for (let i = 1; i <= half; i++) if (v2[i] !== v2[0] || o2[i] !== o2[0]) same = 0;
+  for (let i = 1; i <= half - (half >> 2); i++) if (v2[i] !== v2[0] || o2[i] !== o2[0]) same = 0;
   s.blank = same ? s.blank + 1 : 0;
   while (at(s, s.e) * 16 < (g + 1) * c) s.e++, due = 1;
   if (due) s.id = s.e * 8;
-  else if (s.blank > 1) s.id++, due = 1;
+  else if (s.blank > 2) s.id++, due = 1;
   if (due) {
-    const h = mixed(s.id + s.seed);
+    const h = mixed(s.id + s.seed), aside = c > 80 ? 0 : (h >>> 12) & 3;
     s.blank = 0;
     s.turn++;
     const light = s.turn & 1, lilac = (s.turn >> 1) & 1;
-    s.way[s.id & 31] = light * 8 + ((h >>> 8) & 3) * 2 + lilac;
+    let pick = 8 + ((h >>> 8) & 3) * 2 + lilac;
+    if (!light) {
+      // the first deep one from a random place whose thread is not the ink of the last cloth's wide gaps, nor its wide gaps the next cloth's thread
+      const last = s.pick * 5, next = 3 + (((s.turn + 1) >> 1) & 1), from = (h >>> 8) & 7;
+      pick = from;
+      for (let i = 7; i >= 0; i--) {
+        const q = (from + i) & 7, w = q * 5;
+        if (WAYS[w] !== WAYS[last + 3] && WAYS[w] !== WAYS[last + 4] && WAYS[w + 3] !== next && WAYS[w + 4] !== next) pick = q;
+      }
+    }
+    s.way[s.id & 31] = s.pick = pick;
     s.law[s.id & 31] = RULES[s.rule * 3 + (light ? 1 + lilac : 0)];
     // at the fold and at the edge by turns, up to three cells aside, and now and then at both
-    if (s.edge) drop(s, (h >>> 12) & 3), s.edge = 0;
+    if (s.edge) drop(s, aside), s.edge = 0;
     else {
-      drop(s, half + ((h >>> 12) & 3)), s.edge = 1;
+      drop(s, half + aside), s.edge = 1;
       if (!(h & 3)) drop(s, 0);
     }
   }
@@ -127,7 +142,7 @@ function again(s) {
   s.v.fill(0), s.o.fill(0), s.k.fill(0);
   s.e = Math.floor(from / NAP) - 1;
   while (at(s, s.e) * 16 < s.g * s.c) s.e++;
-  s.id = s.e * 8, s.turn = s.e, s.edge = s.blank = 0;
+  s.id = s.e * 8, s.turn = s.e, s.edge = s.blank = 0, s.pick = 8;
 }
 
 export function setup() {}
@@ -163,8 +178,9 @@ export function draw(display, params) {
   if (tight !== s.tight) {
     s.tight = tight;
     for (let i = 0; i < 128; i++) {
-      const w = i >> 3, z = Math.min(4, i & 7), open = tight * 33 > ((w * 13 + z * 8) & 31) * 232;
-      LUT[i] = INK[z ? (open ? 0 : WAYS[w * 5 + z]) : tight ? BARE[w] : WAYS[w * 5]];
+      // the gaps come open one after another, first those that are the colour the thread turns
+      const w = i >> 3, z = Math.min(4, i & 7), ink = WAYS[w * 5 + z], open = tight * 33 > ((w * 13 + z * 8) & 31) * 232 || (tight && ink === BARE[w]);
+      LUT[i] = INK[!z && tight ? BARE[w] : z && open ? 0 : ink];
     }
   }
   // the pleat in cells, the line the cloth is folded along from top to bottom, and how far round the corner it goes
