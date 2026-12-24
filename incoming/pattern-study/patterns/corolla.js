@@ -58,13 +58,13 @@ const SEEN = new Uint8Array(2048); // how bright that much light looks: faint li
 for (let i = 0; i < 2048; i++) {
   const v = root(i * 2097152), r = (v + i * 224) >> 3, w = Math.floor((r * r) / (r + 4000)); // Q16
   const l = Math.min(255, Math.floor((w * 256 * 9) / (w * 7 + 65536)));
-  SEEN[i] = Math.floor((l * (l + 80)) / 335); // and the sheets lie dark, so that the folds are what is seen
+  SEEN[i] = Math.floor((l * (l + 500)) / 755); // and the sheets lie dark, so that the folds are what is seen
 }
 const INV = Uint16Array.from({ length: 2048 }, (_, i) => Math.min(65535, Math.floor(2097152 / (i + 1)))); // to divide by that much light
 const TINT = new Uint32Array(81 * 256); // by how much of the light is the outer kind, and how bright it is
 for (let f = 0; f <= 80; f++)
   for (let l = 0; l < 256; l++) {
-    const w = ease(Math.floor((l * 256) / 150)), h = ease(Math.floor(((l - 206) * 256) / 49));
+    const w = ease(Math.floor((l * 256) / 150)), h = ease(Math.floor(((l - 226) * 256) / 29));
     let c = 0;
     for (let s = 16; s >= 0; s -= 8) {
       const e = Math.min(4, f >> 4), t = f - 16 * e, at = (k) => (((HUE[e][k] >> s) & 255) * (16 - t) + ((HUE[e + 1][k] >> s) & 255) * t) >> 4;
@@ -123,13 +123,13 @@ function curve(s) {
     const e = ease(Math.floor(((i - 32 + lo) * 256) / hi));
     s.LIT[i] = (((e * e) >> 8) * s.dim) >> 8;
   }
-  const al = ((-2600 + k2 * 9 + ((2000 * sway(s, 8, 2)) >> 14)) * slack + 2400 * (256 - slack)) >> 8, ep = 1500 + ((900 * sway(s, 4, 9)) >> 14), rip = ((3300 + ((k3 * (k3 < 0 ? 3300 : 500)) >> 8)) * slack) >> 8, wave = 270000 + (k3 > 0 ? k3 * 400 : 0), run = s.ph[10] >>> 16, deep = 60 - ((k3 * (k3 < 0 ? 196 : 60)) >> 8), fine = 80 + (k3 > 0 ? k3 >> 2 : 0);
+  const al = ((-2600 + k2 * 9 + ((2000 * sway(s, 8, 2)) >> 14)) * slack + 2400 * (256 - slack)) >> 8, ep = 1500 + ((900 * sway(s, 4, 9)) >> 14), rip = ((3300 + ((k3 * (k3 < 0 ? 3300 : 500)) >> 8)) * slack) >> 8, wave = 270000 + (k3 > 0 ? k3 * 400 : 0), run = s.ph[10] >>> 16, deep = 96 - ((k3 * (k3 < 0 ? 196 : 60)) >> 8), fine = 80 + (k3 > 0 ? k3 >> 2 : 0);
   for (let i = 0; i < BINS; i++) {
     const r = RAD[i], near = ease((r - 6800) >> 5);
     T[i] = al - ((ep * i) >> 9) + ((((rip * near) >> 8) * cos(((r * (wave >> 4)) >> 10) - run)) >> 14);
     // how much light goes through: none at the very rim, and none in the middle, where it would all come down in a knot
     const lit = (ease((15200 - r) >> 5) * ((ease((r - 5500) >> 5) * ease((r - 5500) >> 5)) >> 8) * 2040) >> 16, pleat = deep + (((cos(r * fine - (s.ph[8] >>> 16)) + 16384) * (256 - deep)) >> 15);
-    E[i] = (lit * pleat) >> 8;
+    E[i] = (lit * (256 + (((pleat - 256) * ease((r - 7600) >> 4)) >> 8))) >> 8;
     M[i] = 28 + ((ease((r - 8300) >> 5) * 199) >> 8);
   }
 }
@@ -140,7 +140,7 @@ function frame(s, by) {
   const x = (sum[1] / n) | 0, y = (sum[2] / n) | 0; // Q6 LEDs
   if (s.slack < 240) by = 4; // the bud is drawn to the middle quicker, and is not made larger
   else {
-    const w = clip(Math.floor((s.sx * (710 + ((60 * sway(s, 7, 3)) >> 14))) / Math.max(64, (sum[3] / n) | 0)), 2200, 14000), h = clip(Math.floor((s.sy * (1700 + ((120 * sway(s, 6, 8)) >> 14))) / Math.max(128, (sum[4] / n) | 0)), 4800, Math.min(24000, w * 3));
+    const w = clip(Math.floor((s.sx * (640 + ((60 * sway(s, 7, 3)) >> 14))) / Math.max(64, (sum[3] / n) | 0)), 2200, 14000), h = clip(Math.floor((s.sy * (1700 + ((120 * sway(s, 6, 8)) >> 14))) / Math.max(128, (sum[4] / n) | 0)), 4800, Math.min(24000, w * 3));
     s.sx += (w - s.sx) >> by, s.sy += (h - s.sy) >> by;
   }
   s.cx += ((2048 - x) * 4) >> by, s.cy += ((4352 - y) * 4) >> by;
