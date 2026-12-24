@@ -9,8 +9,8 @@
 // Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integers. The cloth runs at some 18 LEDs a second, so at
-// the opening six rows of it are woven a second, 40 cells each: a cell takes the
+// Cost. Everything is integers. The cloth runs at some 24 LEDs a second, so at
+// the opening eight rows of it are woven a second, 40 cells each: a cell takes the
 // newest of three owners, looks one bit up in the rule, and is written down once
 // more as the colour of its gap. Turning Rule or Cell weaves the 360 LEDs behind
 // the edge over again in that frame, 120 rows at the opening and 180 at the
@@ -204,7 +204,7 @@ void update(float dt, const InputFrame& input) {
     acc -= TICK;
     // the cloth does not run evenly: it is drawn on and let rest
     ph[0] += 11930465u, ph[1] += 27682471u, ph[2] += 30000000u;
-    f_ += 78 + ((sin16(ph[0] >> 16) * 24 + sin16(ph[1] >> 16) * 16) >> 14);
+    f_ += 102 + ((sin16(ph[0] >> 16) * 30 + sin16(ph[1] >> 16) * 20) >> 14);
     y_ += f_ >> 8;
     f_ &= 255;
   }

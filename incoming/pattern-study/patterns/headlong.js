@@ -22,7 +22,7 @@ const W = 64, H = 128;
 const GW = 17, GH = 33, NODES = GW * GH; // the current is worked out every fourth LED and read between
 const MAXN = 480;
 const TICK = 16667; // microseconds, 60 ticks a second
-const PACE = 280; // how fast the water runs, 256ths of an LED a tick
+const PACE = 304; // how fast the water runs, 256ths of an LED a tick
 const PULL = 150; // how hard a head is drawn to its own track
 const LANE = 1640; // the tilt of the bands: 65536ths of a turn an LED, two bands to a turn
 const EDDY = 32768; // how deep the eddies cut, 65536ths of a turn

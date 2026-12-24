@@ -44,7 +44,7 @@ constexpr int32_t W = 64, H = 128;
 constexpr int32_t GW = 17, GH = 33, NODES = GW * GH;  // the current is worked out every fourth LED and read between
 constexpr int32_t MAXN = 480;
 constexpr int32_t TICK = 16667;  // microseconds, 60 ticks a second
-constexpr int32_t PACE = 280;    // how fast the water runs, 256ths of an LED a tick
+constexpr int32_t PACE = 304;    // how fast the water runs, 256ths of an LED a tick
 constexpr int32_t PULL = 150;    // how hard a head is drawn to its own track
 constexpr int32_t LANE = 1640;   // the tilt of the bands: 65536ths of a turn an LED, two bands to a turn
 constexpr int32_t EDDY = 32768;  // how deep the eddies cut, 65536ths of a turn

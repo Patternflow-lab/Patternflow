@@ -164,7 +164,7 @@ export function update(dt, input, params) {
     s.acc -= TICK;
     // the cloth does not run evenly: it is drawn on and let rest
     s.ph[0] += 11930465, s.ph[1] += 27682471, s.ph[2] += 30000000;
-    s.f += 78 + ((sin(s.ph[0] >>> 16) * 24 + sin(s.ph[1] >>> 16) * 16) >> 14);
+    s.f += 102 + ((sin(s.ph[0] >>> 16) * 30 + sin(s.ph[1] >>> 16) * 20) >> 14);
     s.y += s.f >> 8;
     s.f &= 255;
   }
