@@ -148,7 +148,7 @@ static void ground() {
   for (int32_t k = 0; k < ALONG; k++) {
     const int32_t u = k * 128 - 9216, e = clip(u - mouth, -6000, 6000);
     mid_[k] = at + ((a1 * sin16(((u * 900) >> 8) + p0) + a2 * sin16(((u * f2) >> 8) + p1)) >> 14);
-    skew[k] = -110 + ((70 * sin16(((u * 700) >> 8) + p2)) >> 14);
+    skew[k] = -90 + ((50 * sin16(((u * 700) >> 8) + p2)) >> 14);
     bed[k] = ((((e * e) >> 11) * bowl) >> 11) + ((330 * sin16(((u * 1000) >> 8) + p2 + p3 + 9000)) >> 14);
   }
   // the light is under the middle of it, a little to one side: sixteenths of an LED across the panel and down it
@@ -202,7 +202,7 @@ void setup() {
     SHADE_[i] = 15 + ((ease(i * 256 / 160) * 241) >> 8);
     EDGE_[i] = (up * (b >> 16)) >> 8;
     FALL_[i] = (((up * (5 + (((a >> 16) * 243) >> 8))) >> 8) * (256 - ((EDGE_[i] * 215) >> 8))) >> 8;
-    a -= a / 220, b -= b / 34;
+    a -= a / 110, b -= b / 34;
   }
   acc = gust = puff = tide = 0;
   for (int32_t i = 0; i < LAYERS; i++) lit[i] = 0;
@@ -249,7 +249,7 @@ void draw() {
       // at its edge the opening has the colour and the light of the first sheet, and it comes to its own further down
       if (!n) for (int32_t i = 0; i < 256; i++) {
         const int32_t k = ease(i * 3);
-        hue_[i] = blend(c, CORE[(i * heat) >> 8], k), lid_[i] = ((166 * k) >> 8) - FOLD_[i], lip_[i] = (((FALL_[60] * l) >> 8) * (256 - k)) >> 8, gilt_[i] = (EDGE_[60] * (256 - k)) >> 8;
+        hue_[i] = blend(c, CORE[(i * heat) >> 8], k), lid_[i] = (((70 + ((i * 130) >> 8)) * k) >> 8) - ((FOLD_[i] * (i >> 1)) >> 7), lip_[i] = (((FALL_[60] * l) >> 8) * (256 - k)) >> 8, gilt_[i] = (EDGE_[60] * (256 - k)) >> 8;
       }
       if (bright(body[n]) || bright(rim[n])) last = n;
       under = c;
@@ -286,7 +286,7 @@ void draw() {
           if (v < 0) {
             // the opening, dark under its edge
             const int32_t down = (imin(255, (-v * depth) >> 16) * core) >> 8;
-            put(x, y, hue_[down], rim[0], (lip_[down] * face + (lid_[down] + ((SHADE_[imin(255, (-v * per) >> 16)] * 90) >> 8)) * near_) >> 8, (gilt_[down] * firm) >> 8);
+            put(x, y, hue_[down], rim[0], imin(256, (lip_[down] * face + (lid_[down] + ((SHADE_[imin(255, (-v * per) >> 16)] * 90) >> 8)) * near_) >> 8), (gilt_[down] * firm) >> 8);
             return;
           }
           const int32_t n = imin(LAYERS, v >> 12), part = n ? PART_[(along + n * 150) & 255] : 256;

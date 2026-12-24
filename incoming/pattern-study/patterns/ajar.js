@@ -62,7 +62,7 @@ for (let i = 0, a = 1 << 24, b = 1 << 24; i < 256; i++) {
   SHADE[i] = 15 + ((ease(Math.floor((i * 256) / 160)) * 241) >> 8);
   EDGE[i] = (up * (b >> 16)) >> 8;
   FALL[i] = (((up * (5 + (((a >> 16) * 243) >> 8))) >> 8) * (256 - ((EDGE[i] * 215) >> 8))) >> 8;
-  a -= Math.floor(a / 220), b -= Math.floor(b / 34);
+  a -= Math.floor(a / 110), b -= Math.floor(b / 34);
 }
 // a colour between two, 256 to the whole way
 function blend(p, q, t) {
@@ -128,7 +128,7 @@ function ground(s) {
   for (let k = 0; k < ALONG; k++) {
     const u = k * 128 - 9216, e = clip(u - mouth, -6000, 6000);
     mid[k] = at + ((a1 * sin(((u * 900) >> 8) + p0) + a2 * sin(((u * f2) >> 8) + p1)) >> 14);
-    skew[k] = -110 + ((70 * sin(((u * 700) >> 8) + p2)) >> 14);
+    skew[k] = -90 + ((50 * sin(((u * 700) >> 8) + p2)) >> 14);
     bed[k] = ((((e * e) >> 11) * s.bowl) >> 11) + ((330 * sin(((u * 1000) >> 8) + p2 + p3 + 9000)) >> 14);
   }
   // the light is under the middle of it, a little to one side: sixteenths of an LED across the panel and down it
@@ -191,7 +191,7 @@ export function draw(display, params) {
     // at its edge the opening has the colour and the light of the first sheet, and it comes to its own further down
     if (!n) for (let i = 0; i < 256; i++) {
       const k = ease(i * 3);
-      hue[i] = blend(c, CORE[(i * heat) >> 8], k), lid[i] = ((166 * k) >> 8) - FOLD[i], lip[i] = (((FALL[60] * l) >> 8) * (256 - k)) >> 8, gilt[i] = (EDGE[60] * (256 - k)) >> 8;
+      hue[i] = blend(c, CORE[(i * heat) >> 8], k), lid[i] = (((70 + ((i * 130) >> 8)) * k) >> 8) - ((FOLD[i] * (i >> 1)) >> 7), lip[i] = (((FALL[60] * l) >> 8) * (256 - k)) >> 8, gilt[i] = (EDGE[60] * (256 - k)) >> 8;
     }
     if (bright(body[n]) || bright(rim[n])) last = n;
     under = c;
@@ -212,7 +212,7 @@ export function draw(display, params) {
         if (v < 0) {
           // the opening, dark under its edge
           const down = (Math.min(255, (-v * depth) >> 16) * core) >> 8;
-          p = hue[down], m = rim[0], w = (gilt[down] * firm) >> 8, l = (lip[down] * face + (lid[down] + ((SHADE[Math.min(255, (-v * per) >> 16)] * 90) >> 8)) * near) >> 8;
+          p = hue[down], m = rim[0], w = (gilt[down] * firm) >> 8, l = Math.min(256, (lip[down] * face + (lid[down] + ((SHADE[Math.min(255, (-v * per) >> 16)] * 90) >> 8)) * near) >> 8);
         } else {
           // a sheet, bright by its own edge and dark under the next
           const n = Math.min(LAYERS, v >> 12), part = n ? PART[(along + n * 150) & 255] : 256;
