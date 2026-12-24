@@ -33,8 +33,8 @@ constexpr int32_t TICK = 16667;                                    // microsecon
 constexpr int32_t LAYERS = 16, ALONG = 146;                        // more sheets than are ever lit; places along the opening, 128 apart
 constexpr int32_t WIDE = 9000;                                     // a gentle slope is shaded as if it were this steep, so that no sheet lies flat and black
 // the light underneath, from the side of the opening to the middle of it, and the sheets, from the lowest up; the last is the dark of the room
-static const uint32_t DEEP_[5] = {0xff5848, 0xff7850, 0xff9c60, 0xffc890, 0xffe8d0};
-static const uint32_t PAPER_[6] = {0xff5058, 0xd83098, 0x7838e8, 0x3060f0, 0x103880, 0x000000};
+static const uint32_t DEEP_[5] = {0xff5848, 0xff7850, 0xff9c60, 0xffc080, 0xffe0c0};
+static const uint32_t PAPER_[6] = {0xff5058, 0x9040f0, 0xe840a0, 0x5450ff, 0x2868d0, 0x000000};
 // how far the clocks go in a tick, 2^32 to a turn: two for the bends, two for which side is steep, two for how far it stands open, two for where the light is, one for the glow that passes from sheet to sheet and one for their colours
 static const int32_t PACE[10] = {945600, -649500, 1150700, -843000, 535400, 600500, 262000, 801000, 1420300, 391700};
 
@@ -128,7 +128,7 @@ static void ground() {
   const int32_t p0 = ph[0] >> 16, p1 = ph[1] >> 16, p2 = ph[2] >> 16, p3 = ph[3] >> 16;
   // which way the opening runs, some way either side of level, and how far down the panel the middle of it is
   const int32_t way = -1800 + ((4200 * sin16((int32_t)(ph[6] >> 15)) + 2000 * sin16(p1)) >> 14), ct = sin16(way + 16384), st = sin16(way), mouth = (1000 * sin16((int32_t)(ph[9] >> 15))) >> 14;
-  const int32_t at = (2600 * clockSin(7) + 1300 * clockSin(4)) >> 14;
+  const int32_t at = (3300 * clockSin(7) + 1600 * clockSin(4)) >> 14;
   // u is along the opening, 4096 to half the width of the panel
   for (int32_t k = 0; k < ALONG; k++) {
     const int32_t u = k * 128 - 9216, e = clip(u - mouth, -6000, 6000);
@@ -150,7 +150,7 @@ static void ground() {
       const int32_t m = imin(16383, mag(d)), n = m >> 6, lean = 256 + (d < 0 ? -skew[k] : skew[k]);
       int32_t v = (((SIDE[n] + (((SIDE[n + 1] - SIDE[n]) * (m & 63)) >> 6)) * lean) >> 8) + bed[k] + (((bed[k + 1] - bed[k]) * f) >> 7);
       // a slow swell runs through it, so that some sheets are broad and some are hairlines
-      if (m > 1500) v += (SIN[((((u * 1337) >> 8) + p3 - ((d * 8084) >> 10)) >> 6) & 1023] * imin(m - 1500, 4096)) >> 16;
+      if (m > 1500) v += (SIN[((((u * 1337) >> 8) + p3 - ((d * 8084) >> 10)) >> 6) & 1023] * imin(m - 1500, 4096)) >> (d < 0 ? 15 : 16);
       p[i] = v;
     }
     between(p, 1, GW);
@@ -217,7 +217,7 @@ void draw() {
     int32_t last = 0;
     uint32_t under = DEEP_[3];
     for (int32_t n = 0; n < LAYERS; n++) {
-      const int32_t l = clip(((lit[n] >> 4) * (256 + ((95 * sin16(pass - n * 13000)) >> 14))) >> 8, 0, 256);
+      const int32_t l = clip(((lit[n] >> 4) * ((n ? 310 : 256) + ((95 * sin16(pass - n * 13000)) >> 14))) >> 8, 0, 256);
       const uint32_t c = pot(PAPER_, 6, n * 76800 / many + (n ? turn : turn >> 1));
       body[n] = blend(0, c, l);
       rim[n] = blend(0, blend(c, under, 150), l);
@@ -240,7 +240,7 @@ void draw() {
           uint32_t p, m = 0, l, w = 0;
           if (v < 0) {
             // the opening, dark under its edge
-            p = CORE[(imin(255, (-v * depth) >> 16) * near_) >> 8], l = 96 + ((SHADE_[imin(255, 48 + ((-v * slope) >> 16))] * 160) >> 8);
+            p = CORE[(imin(255, (-v * depth) >> 16) * near_) >> 8], l = ((166 + ((SHADE_[imin(255, (-v * slope) >> 16)] * 90) >> 8)) * near_) >> 8;
           } else {
             // a sheet, bright by its own edge and dark under the next
             const int32_t from = imin(255, (((v & 4095) * per) >> 16) + (v < 4096 ? 28 : 0)), to = clip((per >> 4) - from, 0, 255), n = imin(LAYERS, v >> 12);

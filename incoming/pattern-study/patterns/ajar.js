@@ -22,7 +22,7 @@ const TICK = 16667; // microseconds, 60 ticks a second
 const LAYERS = 16, ALONG = 146; // more sheets than are ever lit; places along the opening, 128 apart
 const WIDE = 9000; // a gentle slope is shaded as if it were this steep, so that no sheet lies flat and black; 65536 is one sixteenth of an LED to a sheet's 4096
 // the light underneath, from the side of the opening to the middle of it, and the sheets, from the lowest up; the last is the dark of the room
-const DEEP = [0xff5848, 0xff7850, 0xff9c60, 0xffc890, 0xffe8d0], PAPER = [0xff5058, 0xd83098, 0x7838e8, 0x3060f0, 0x103880, 0x000000];
+const DEEP = [0xff5848, 0xff7850, 0xff9c60, 0xffc080, 0xffe0c0], PAPER = [0xff5058, 0x9040f0, 0xe840a0, 0x5450ff, 0x2868d0, 0x000000];
 // how far the clocks go in a tick, 2^32 to a turn: two for the bends, two for which side is steep, two for how far it stands open, two for where the light is, one for the glow that passes from sheet to sheet and one for their colours
 const PACE = [945600, -649500, 1150700, -843000, 535400, 600500, 262000, 801000, 1420300, 391700];
 
@@ -117,7 +117,7 @@ function ground(s) {
   const { h, ph, a1, a2, f2, many, mid, skew, bed } = s, p0 = ph[0] >>> 16, p1 = ph[1] >>> 16, p2 = ph[2] >>> 16, p3 = ph[3] >>> 16;
   // which way the opening runs, some way either side of level, and how far down the panel the middle of it is
   const way = -1800 + ((4200 * sin(ph[6] >>> 15) + 2000 * sin(p1)) >> 14), ct = sin(way + 16384), st = sin(way), mouth = (1000 * sin(ph[9] >>> 15)) >> 14;
-  const at = (2600 * sin(ph[7] >>> 16) + 1300 * sin(ph[4] >>> 16)) >> 14;
+  const at = (3300 * sin(ph[7] >>> 16) + 1600 * sin(ph[4] >>> 16)) >> 14;
   // u is along the opening, 4096 to half the width of the panel: where across it the middle lies, how much steeper one side is than the other, and how high the floor is
   for (let k = 0; k < ALONG; k++) {
     const u = k * 128 - 9216, e = clip(u - mouth, -6000, 6000);
@@ -138,7 +138,7 @@ function ground(s) {
       const m = Math.min(16383, mag(d)), n = m >> 6, lean = d < 0 ? 256 - skew[k] : 256 + skew[k];
       let v = (((SIDE[n] + (((SIDE[n + 1] - SIDE[n]) * (m & 63)) >> 6)) * lean) >> 8) + bed[k] + (((bed[k + 1] - bed[k]) * f) >> 7);
       // a slow swell runs through it, so that some sheets are broad and some are hairlines
-      if (m > 1500) v += (SIN[((((u * 1337) >> 8) + p3 - ((d * 8084) >> 10)) >> 6) & 1023] * Math.min(m - 1500, 4096)) >> 16;
+      if (m > 1500) v += (SIN[((((u * 1337) >> 8) + p3 - ((d * 8084) >> 10)) >> 6) & 1023] * Math.min(m - 1500, 4096)) >> (d < 0 ? 15 : 16);
       h[o] = v;
     }
     between(h, j * GW, 1, GW);
@@ -177,7 +177,7 @@ export function draw(display, params) {
   const pass = ph[8] >>> 16, turn = 80 + ((80 * sin(ph[9] >>> 16)) >> 14);
   let last = 0;
   for (let n = 0, under = DEEP[3]; n < LAYERS; n++) {
-    const l = clip(((lit[n] >> 4) * (256 + ((95 * sin(pass - n * 13000)) >> 14))) >> 8, 0, 256), c = pot(PAPER, Math.floor((n * 76800) / many) + (n ? turn : turn >> 1));
+    const l = clip(((lit[n] >> 4) * ((n ? 310 : 256) + ((95 * sin(pass - n * 13000)) >> 14))) >> 8, 0, 256), c = pot(PAPER, Math.floor((n * 76800) / many) + (n ? turn : turn >> 1));
     body[n] = blend(0, c, l);
     rim[n] = blend(0, blend(c, under, 150), l);
     if (bright(body[n]) || bright(rim[n])) last = n;
@@ -198,7 +198,7 @@ export function draw(display, params) {
         let p, m = 0, l, w = 0;
         if (v < 0) {
           // the opening, dark under its edge
-          p = CORE[(Math.min(255, (-v * depth) >> 16) * near) >> 8], l = 96 + ((SHADE[Math.min(255, 48 + ((-v * slope) >> 16))] * 160) >> 8);
+          p = CORE[(Math.min(255, (-v * depth) >> 16) * near) >> 8], l = ((166 + ((SHADE[Math.min(255, (-v * slope) >> 16)] * 90) >> 8)) * near) >> 8;
         } else {
           // a sheet, bright by its own edge and dark under the next
           const from = Math.min(255, (((v & 4095) * per) >> 16) + (v < 4096 ? 28 : 0)), to = clip((per >> 4) - from, 0, 255), n = Math.min(LAYERS, v >> 12);
