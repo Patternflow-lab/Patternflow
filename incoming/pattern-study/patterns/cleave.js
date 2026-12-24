@@ -21,13 +21,15 @@ const W = 64, H = 128;
 const FACES = 16, LAMPS = 3, SUB = 8; // SUB lines to an LED for the edges
 const TICK = 16667; // microseconds, 60 ticks a second
 const LN = 448; // steps of the light, 128 to one breadth of a lamp
-const KEEP = 500000; // how much light it likes to have, and by how much the lamps are turned up for it
+const KEEP = 380000; // how much light it likes to have, and by how much the lamps are turned up for it
 // the way each face looks, Q14, the first four round a solid and each after it where there is most room left
 const LOOK = [0, 0, 16384, 15401, 0, -5407, -7700, 13435, -5407, -7700, -13435, -5407, -15241, -928, 5939, -955, 654, -16343, 7728, -12896, 6513, 6286, 14147, 5366, -13919, 32, -8643, 6271, 12007, -9216, 6543, -12669, -8069, 12668, 2368, 10117, -6851, -12231, 8479, -7650, 9779, 10691, 9086, 2069, -13476, 14840, -6508, 2417];
 // where the lamps hang, 64ths of an LED, and their light: none, a quarter, all of it
-const LAMP = [-2496, 3456, 2880, -832, -3840, 3904, 5568, 1152, 1088];
-const LIGHT = [[0x000000, 0x083a30, 0x32be96], [0x000000, 0x5a3a18, 0xffe6be], [0x000000, 0x141450, 0x5a5adc]];
-const SPIN = [70, 123, 71, 149, 97]; // seconds to a turn of the clocks it tumbles by
+const LAMP = [-1152, 704, 4352, 3904, 1152, 4480, -640, -4032, 1856];
+const LIGHT = [[0x000000, 0x4c2440, 0xffe6be], [0x000000, 0x381a40, 0xb080d0], [0x000000, 0x122a40, 0x6ea6dc]];
+// each is a tube: the way it lies, Q14, and how much longer than broad, squared and less one, Q8
+const TUBE = [6000, 14200, -5500, -7200, 13800, 5000, 14500, 4600, 6100], LONG = 3600;
+const SPIN = [61, 103, 83, 167]; // seconds to a turn of the clocks it tumbles by
 
 const fl = Math.floor;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -39,13 +41,13 @@ for (let i = 0; i <= 512; i++) {
 const sin16 = (a) => { const i = (a >> 6) & 1023; return SIN[i] + (((SIN[i + 1] - SIN[i]) * (a & 63)) >> 6); };
 const cos16 = (a) => sin16(a + 16384);
 function root(v) { let r = 0; for (let b = 32768; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b; return r; }
-// how a lamp falls off, Q12: e to the minus x to the one and a half, so it is broad on top and ends
+// the root of anything, a little under, from the root of its first eight bits
+const ROOT = new Int32Array(256);
+for (let i = 0; i < 256; i++) ROOT[i] = root(i * 16777216);
+const near = (v) => { const s = Math.clz32(v) & 30; return ROOT[(v << s) >>> 24] >> (s >> 1); };
+// how a lamp falls off from its middle, Q12: e to the minus the square of the way out
 const FALL = new Int32Array(LN);
-for (let i = 0, v = 1 << 28, at = 0; i < LN; i++) {
-  const x = (i * root(i << 15)) >> 11;
-  while (at < x) v = fl((v * 65026) / 65536), at++;
-  FALL[i] = v >> 16;
-}
+for (let i = 0, v = 1 << 28; i < LN; i++) FALL[i] = v >> 16, v = fl((v * 65026) / 65536);
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const mul = (a, b) => (a * b) >> 14;
@@ -56,7 +58,7 @@ export function setup() {}
 export function update(dt, input, params) {
   const first = !params.st;
   if (first) {
-    const s = params.st = { ph: new Uint32Array(SPIN.length), k: new Int32Array(4), want: new Int32Array(4), n: [], d: [], bp: new Uint32Array(FACES), acc: 0, open: 0, pull: 0, hold: 0, cut: null, along: null, gain: 65536, rate: 65536, got: KEEP, rb: new Uint32Array(W * H), gr: new Uint32Array(W * H) };
+    const s = params.st = { ph: new Uint32Array(SPIN.length), k: new Int32Array(4), want: new Int32Array(4), n: [], d: [], bp: new Uint32Array(FACES), acc: 0, open: 0, pull: 0, hold: 0, cut: null, gain: 65536, rate: 65536, got: KEEP, rb: new Uint32Array(W * H), gr: new Uint32Array(W * H) };
     for (let i = 0; i < SPIN.length; i++) s.ph[i] = rnd32();
     for (let i = 0; i < FACES; i++) {
       const j = [0, 1, 2].map((c) => LOOK[i * 3 + c] + ((rnd32() >>> 19) - 4096));
@@ -101,14 +103,10 @@ function turn(R, v) {
   const x = mul(R[0], v[0]) + mul(R[1], v[2]), z = mul(R[0], v[2]) - mul(R[1], v[0]), y = mul(R[2], v[1]) - mul(R[3], z);
   return [mul(R[4], x) - mul(R[5], y), mul(R[5], x) + mul(R[4], y), mul(R[3], v[1]) + mul(R[2], z)];
 }
-function back(R, v) {
-  const x = mul(R[4], v[0]) + mul(R[5], v[1]), y = mul(R[4], v[1]) - mul(R[5], v[0]), z = mul(R[2], v[2]) - mul(R[3], y);
-  return [mul(R[0], x) - mul(R[1], z), mul(R[2], y) + mul(R[3], v[2]), mul(R[1], x) + mul(R[0], z)];
-}
-// a new split, more across the panel than along it, and the way the halves slide on it
+// a new split, across the axis it spins on, so it stays across the panel while it is held open
 function split(s) {
-  const R = pose(s), side = (rnd32() >>> 17) - 16384, near = (rnd32() >>> 18) - 8192;
-  s.cut = back(R, unit(side, 16384, near)), s.along = back(R, unit(16384, -side, 0));
+  const side = (rnd32() >>> 17) - 16384, front = (rnd32() >>> 17) - 16384;
+  s.cut = unit(side >> 1, 16384, front >> 1);
 }
 
 // The solid as it stands now, whole or in two: each piece a list of the planes that bound it, x y z Q14 and how far out, 64ths of an
@@ -122,14 +120,16 @@ function solid(s) {
   for (let i = 0; i < FACES; i++) {
     const u = clip(cuts - i * 256, 0, 256); // the last of them slides in from outside
     if (!u) break;
-    const q = face(s.n[i]), d = s.d[i] + ((sin16(s.bp[i] >>> 16) * 150) >> 14) + (256 - u) * 10;
+    // each face wanders and comes and goes in its own time, so no turn finds the solid as the last one left it
+    const [x, y, z] = s.n[i], w = s.bp[(i * 7 + 3) & 15] >>> 16;
+    const q = face(unit(x + (cos16(w) >> 1), y + (sin16(w) >> 1), z + (sin16(w + 21845) >> 1))), d = s.d[i] + ((sin16(s.bp[i] >>> 16) * 280) >> 14) + (256 - u) * 10;
     P.push([q[0], q[1], q[2], fl((((d * thin) >> 8) * 16384) / q[3]), 256]);
   }
-  const apart = Math.max(s.open >> 8, k[0]), slid = k[0] < 0 ? -k[0] : 0, gap = Math.max(apart, slid);
-  if (gap <= 0) return [P];
+  const apart = Math.max(0, s.open >> 8, k[0]), slid = k[0] < 0 ? -k[0] : 0, gap = Math.max(apart, slid);
+  if (!gap) return [P];
   // two pieces: each is all of it on one side of the split, moved off and tipped
-  const c = face(s.cut), way = turn(R, s.cut), on = turn(R, s.along), show = Math.min(256, gap * 4);
-  const o = [0, 1, 2].map((i) => { const y = i === 1 ? tall : 256; return ((((way[i] * y) >> 8) * Math.max(0, apart) * 3) >> 14) + ((((on[i] * y) >> 8) * slid * 3) >> 14); });
+  const c = face(s.cut), way = turn(R, s.cut), on = [way[1], -way[0], 0], show = Math.min(256, gap * 4);
+  const o = [0, 1, 2].map((i) => { const y = i === 1 ? tall : 256; return ((((way[i] * y) >> 8) * apart * 3) >> 14) + ((((on[i] * y) >> 8) * slid * 3) >> 14); });
   return [1, -1].map((m) => {
     const ct = cos16(m * apart * 7), st = sin16(m * apart * 7);
     return [...P, [-m * c[0], -m * c[1], -m * c[2], 0, show]].map((p) => {
@@ -146,7 +146,7 @@ function corners(P, i) {
   for (let j = 0; j < P.length && V.length; j++) {
     if (j === i) continue;
     const q = P[j], A = sg * (p[2] * q[0] - q[2] * p[0]), B = sg * (p[2] * q[1] - q[2] * p[1]), C = sg * (p[2] * q[3] - q[2] * p[3]) * 65536;
-    const at = (v) => fl((C - A * v[0] - B * v[1]) / 4096), N = [];
+    const at = (v) => fl((C - A * v[0] - B * v[1]) / 65536), N = [];
     let a = V[V.length - 1], fa = at(a);
     for (const b of V) {
       const fb = at(b);
@@ -163,11 +163,13 @@ function corners(P, i) {
 function lights(s) {
   const rb = s.rb, gr = s.gr, k3 = (s.k[3] + 128) >> 8, gain = s.gain >> 8;
   rb.fill(0), gr.fill(0);
-  const breadth = 33 + ((k3 * (k3 < 0 ? 15 : 34)) >> 8), KQ = fl(524288 / (breadth * breadth));
+  // a lamp is turned up by spreading, and only a little by burning brighter
+  const lit = 256 + ((gain - 256) >> 2), wide = 188 + ((k3 * (k3 < 0 ? 36 : 260)) >> 8), breadth = (wide * (1024 + clip((gain - 256) * 4, -300, 1024))) >> 8;
+  const KQ = fl(34359738368 / (breadth * breadth)); // Q16 of a step for an LED squared
   const L = LIGHT.map((c) => {
     const o = new Uint32Array(LN), g = new Uint32Array(LN);
     for (let i = 0; i < LN; i++) {
-      const v = Math.min(8191, (FALL[i] * gain) >> 8), up = v >= 1024 ? 1 : 0, f = up ? v - 1024 : v, den = up ? 3072 : 1024;
+      const v = Math.min(8191, (FALL[i] * lit) >> 8), up = v >= 1024 ? 1 : 0, f = up ? v - 1024 : v, den = up ? 3072 : 1024;
       const m = (sh) => clip(fl(((((c[up] >> sh) & 255) * (den - f) + ((c[up + 1] >> sh) & 255) * f) * 8) / den), 0, 4095);
       o[i] = m(16) * 65536 + m(0), g[i] = m(8);
     }
@@ -188,11 +190,18 @@ function lights(s) {
   for (const [p, V] of F) {
     for (const v of V) v[0] = ((v[0] - mx) * fit) >> 12, v[1] = ((v[1] - my) * fit) >> 12;
     const d = ((p[3] - ((p[0] * mx + p[1] * my) >> 16)) * fit) >> 12;
-    // where each lamp stands in this mirror
+    // where each lamp stands in this mirror and how it lies there: a x x + 2 b x y + c y y is how far out in its light an LED is
     const M = [];
     for (let l = 0; l < LAMPS; l++) {
       const x = LAMP[l * 3], y = LAMP[l * 3 + 1], z = LAMP[l * 3 + 2], e = ((p[0] * x + p[1] * y + p[2] * z) >> 14) - d;
-      if (p[2] > 0 ? e > 0 : e < 0) M.push([x - ((e * p[0]) >> 13), y - ((e * p[1]) >> 13), L[l][0], L[l][1]]);
+      if (p[2] > 0 ? e <= 0 : e >= 0) continue;
+      const u = TUBE[l * 3], v = TUBE[l * 3 + 1], lie = (p[0] * u + p[1] * v + p[2] * TUBE[l * 3 + 2]) >> 14;
+      const tx = u - ((lie * p[0]) >> 13), ty = v - ((lie * p[1]) >> 13), xx = (tx * tx) >> 14, xy = (tx * ty) >> 14, yy = (ty * ty) >> 14;
+      const n = fl((LONG * 16384) / (256 + ((LONG * (xx + yy)) >> 14))); // Q14
+      const a = Math.max(1, fl((KQ * (16384 - ((n * xx) >> 14))) / 16384)), b = -fl((KQ * ((n * xy) >> 14)) / 16384), c = fl((KQ * (16384 - ((n * yy) >> 14))) / 16384);
+      // its middle leans as it goes down, and it reaches less far to the sides the further down it is
+      const lean = fl((-b * 4096) / a), reach = fl((LN * 268435456) / a), less = fl(((c - fl((b * b) / a)) * 4096) / a);
+      M.push({ x: x - ((e * p[0]) >> 13), y: y - ((e * p[1]) >> 13), a, b, c, lean, reach, less, rb: L[l][0], gr: L[l][1] });
     }
     const E = [];
     let top = H, low = -1;
@@ -213,16 +222,19 @@ function lights(s) {
         cover[c] += e.up * (256 - f), cover[c + 1] += e.up * f, from = Math.min(from, c), to = Math.max(to, c);
         e.x += e.by, e.n++;
       }
-      const Y = y * 64 - 4064;
-      for (let x = from, sum = 0; x <= to && x < W; x++) {
-        sum += cover[x];
-        const w = ((Math.abs(sum) >> 3) * p[4]) >> 8, o = y * W + x, X = x * 64 - 2016;
-        if (!w) continue;
-        for (const m of M) {
-          const dx = X - m[0], dy = Y - m[1], q = (((dx * dx + dy * dy) >> 8) * KQ) >> 16;
-          if (q >= LN) continue;
-          const c = m[2][q];
-          rb[o] += (((c >>> 16) * w) >> 8) * 65536 + (((c & 65535) * w) >> 8), gr[o] += (m[3][q] * w) >> 8;
+      const last = Math.min(to, W - 1), Y = y * 64 - 4064;
+      for (let x = from, sum = 0; x <= last; x++) sum += cover[x], cover[x] = ((Math.abs(sum) >> 3) * p[4]) >> 8;
+      for (const m of M) {
+        // from where to where along this row its light comes
+        const dy = Y - m.y, left = m.reach - fl((m.less * dy * dy) / 4096);
+        if (left <= 0) continue;
+        const h = near(left), mid = m.x + ((m.lean * dy) >> 12) + 2016, lo = Math.max(from, (mid - h + 63) >> 6), hi = Math.min(last, (mid + h) >> 6), dx = lo * 64 - 2016 - m.x;
+        let q = fl((m.a * dx * dx + 2 * m.b * dx * dy + m.c * dy * dy) / 4096) + 128, by = fl((m.a * (2 * dx + 64) + 2 * m.b * dy) / 64);
+        for (let x = lo; x <= hi; x++, q += by, by += 2 * m.a) {
+          const w = cover[x], i = q >> 16, o = y * W + x;
+          if (!w || i >>> 0 >= LN) continue;
+          const c = m.rb[i];
+          rb[o] += (((c >>> 16) * w) >> 8) * 65536 + (((c & 65535) * w) >> 8), gr[o] += (m.gr[i] * w) >> 8;
         }
       }
     }
