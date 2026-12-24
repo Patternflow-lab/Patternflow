@@ -81,12 +81,17 @@ const STIFF = [353, 870, 1841], DAMP = 4800;
 
 // a clock's swing, Q14, from two of them
 const sway = (s, k, j) => (150 * sin(s.ph[k] >>> 16) + 106 * sin(s.ph[j] >>> 16)) >> 8;
+// which side the lamp is on. It lingers at the sides, where the light stands tall, and passes quickly over and under
+function walk(s) {
+  const a = s.ph[5] >>> 16;
+  s.lamp = a - ((1200 * sin(a * 2 + 3640)) >> 14);
+}
 // where the lobes are being drawn to, Q13
 function aim(s, i) {
   const { ph } = s, k1 = s.is[0];
   let a, q;
   if (i === 0) a = 1300 + ((1200 * sway(s, 1, 4)) >> 14), q = (ph[0] >>> 16) * 2 + ((9000 * sway(s, 5, 8)) >> 14);
-  else if (i === 1) a = 8200 + ((1500 * sway(s, 3, 6)) >> 14), q = (ph[5] >>> 16) * 3 + 45000 + ((5000 * sway(s, 2, 7)) >> 14);
+  else if (i === 1) a = 8200 + ((1500 * sway(s, 3, 6)) >> 14), q = s.lamp * 3 + 32768 - ((6700 * sin(s.lamp * 2)) >> 14) + ((9000 * sway(s, 2, 7)) >> 14);
   else a = 2000 + ((1300 * sway(s, 9, 1)) >> 14), q = (ph[11] >>> 16) + ((9000 * sway(s, 6, 3)) >> 14);
   // toward two lobes or toward four
   if (k1 < 0) a += i === 0 ? (-k1 * 5200) >> 8 : i === 1 ? (k1 * 2600) >> 8 : (k1 * 1200) >> 8;
@@ -96,6 +101,7 @@ function aim(s, i) {
 function sim(s) {
   const { ph, q, v, L } = s;
   for (let k = 0; k < PACE.length; k++) ph[k] = (ph[k] + PACE[k]) >>> 0;
+  walk(s);
   for (let i = 0; i < 3; i++) {
     aim(s, i);
     // Q13 with 8 more bits
@@ -103,7 +109,6 @@ function sim(s) {
     v[2 * i] -= ((v[2 * i] >> 4) * DAMP) >> 12, v[2 * i + 1] -= ((v[2 * i + 1] >> 4) * DAMP) >> 12;
     q[2 * i] += v[2 * i], q[2 * i + 1] += v[2 * i + 1];
   }
-  s.lamp = ph[5] >>> 16;
   // a tap draws the drop up round, all but still, and then it slackens again
   if (s.held) s.held--, s.round = Math.min(4096, s.round + 200);
   else s.round = Math.max(0, s.round - 30);
@@ -116,13 +121,13 @@ function curve(s) {
   s.dim = 256 - ((k4 * (k4 < 0 ? 240 : 216)) >> 8);
   // the lamp, by how far a ray is to its side of the drop
   for (let i = 0; i < 64; i++) s.LIT[i] = (ease(Math.floor(((i - 32 + lo) * 256) / hi)) * s.dim) >> 8;
-  const al = ((-2600 + k2 * 9 + ((1400 * sway(s, 8, 2)) >> 14)) * slack + 2400 * (256 - slack)) >> 8, ep = 1500 + ((900 * sway(s, 4, 9)) >> 14), rip = ((1600 + ((k3 * (k3 < 0 ? 1600 : 500)) >> 8)) * slack) >> 8, wave = 270000 + (k3 > 0 ? k3 * 400 : 0), run = s.ph[10] >>> 16;
+  const al = ((-2600 + k2 * 9 + ((2000 * sway(s, 8, 2)) >> 14)) * slack + 2400 * (256 - slack)) >> 8, ep = 1500 + ((900 * sway(s, 4, 9)) >> 14), rip = ((1600 + ((k3 * (k3 < 0 ? 1600 : 500)) >> 8)) * slack) >> 8, wave = 270000 + (k3 > 0 ? k3 * 400 : 0), run = s.ph[10] >>> 16;
   for (let i = 0; i < BINS; i++) {
     const r = RAD[i], near = ease((r - 4000) >> 5);
     T[i] = al - ((ep * i) >> 9) + ((((rip * near) >> 8) * cos(((r * (wave >> 4)) >> 10) - run)) >> 14);
     // how much light goes through: none at the very rim, and none in the middle, where it would all come down in a knot
-    E[i] = (ease((15200 - r) >> 5) * ease((r - 4500) >> 4) * 580) >> 16;
-    M[i] = 28 + ((ease(((r - 5600) * 3) >> 7) * 199) >> 8);
+    E[i] = (ease((15200 - r) >> 5) * ease(((r - 4100) * 3) >> 6) * 800) >> 16;
+    M[i] = 28 + ((ease(((r - 6400) * 3) >> 7) * 199) >> 8);
   }
 }
 // how far the light reaches, from three rings of rays, those the lamp is on, so that the picture fills the panel and stays on it
@@ -138,9 +143,9 @@ function frame(s, first) {
     l = Math.min(l, U), r = Math.max(r, U), a = Math.min(a, V), b = Math.max(b, V);
   }
   // Q8 LEDs to a unit of the drop
-  const w = clip(Math.floor(((30 * 256 + ((1000 * sway(s, 7, 3)) >> 14)) * 16384) / Math.max(1, r - l)), 4200, 16000), h = clip(Math.floor(((74 * 256 + ((3000 * sway(s, 6, 8)) >> 14)) * 16384) / Math.max(1, b - a)), 6800, (w * 34) >> 4), by = first ? 0 : 5;
+  const w = clip(Math.floor(((25 * 256 + ((600 * sway(s, 7, 3)) >> 14)) * 16384) / Math.max(1, r - l)), 2800, 16000), h = clip(Math.floor(((84 * 256 + ((2500 * sway(s, 6, 8)) >> 14)) * 16384) / Math.max(1, b - a)), 6800, (w * 46) >> 4), by = first ? 0 : 5;
   s.sx += (w - s.sx) >> by, s.sy += (h - s.sy) >> by;
-  s.cx += (8192 - ((300 * cos(s.lamp)) >> 14) - ((((l + r) >> 1) * s.sx) >> 13) - s.cx) >> by, s.cy += (16384 - ((1800 * sin(s.lamp)) >> 14) - ((((a + b) >> 1) * s.sy) >> 13) - s.cy) >> by;
+  s.cx += (8192 - ((1700 * cos(s.lamp)) >> 14) - ((((l + r) >> 1) * s.sx) >> 13) - s.cx) >> by, s.cy += (16384 - ((1800 * sin(s.lamp)) >> 14) - ((((a + b) >> 1) * s.sy) >> 13) - s.cy) >> by;
 }
 function trace(s) {
   const { F, T, E, M, LIT } = s, p = s.turn = (s.turn + 1) & 15, ox = OX[p], oy = OY[p];
@@ -180,6 +185,7 @@ export function update(dt, input, params) {
   if (first) {
     hand(s, [0, 2, 0, 0.06], 1024);
     for (let k = 0; k < PACE.length; k++) s.ph[k] = rnd32();
+    walk(s);
     for (let i = 0; i < 3; i++) aim(s, i), s.q[2 * i] = s.gx * 256, s.q[2 * i + 1] = s.gy * 256;
     for (let i = 0; i < 200; i++) sim(s);
     curve(s), frame(s, true);
@@ -193,7 +199,7 @@ export function update(dt, input, params) {
   }
 }
 export function draw(display, params) {
-  const { F } = params.st, wash = 5 + ((5 * sin(params.st.ph[11] >>> 16)) >> 14);
+  const { F } = params.st, wash = 4 + ((4 * sway(params.st, 8, 11)) >> 14);
   for (let y = 0, o = 0; y < H; y++) {
     const tall = TALL[y];
     for (let x = 0; x < W; x++, o++) {
