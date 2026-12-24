@@ -24,7 +24,7 @@ const NAP = 56, STRAY = 40; // LEDs from one seed to the next, and how far it st
 const DEEP = 192; // how far back the picture looks, in LEDs
 const RULES = [57, 54, 109, 150, 131, 126, 165, 73, 30, 90, 129];
 const CELL = [160, 48, 32]; // sixteenths of an LED to a cell, with Cell at 0, 2 and 4
-const INK = [0x000000, 0x2a0c70, 0x8a2ac8, 0xd4e628, 0xd8a4f0];
+const INK = [0x000000, 0x28106c, 0x9030b8, 0xd8dc38, 0xe0b0e8];
 // A colourway: the ink of its thread, then of its gaps from the narrowest to the widest. Four deep ones and four light, used by turns.
 const WAYS = [0, 2, 2, 3, 1, 1, 4, 4, 2, 0, 2, 0, 0, 4, 1, 1, 2, 2, 3, 0, 3, 1, 1, 2, 0, 4, 2, 2, 1, 0, 3, 2, 2, 0, 1, 4, 1, 1, 3, 2];
 const BARE = [2, 2, 2, 2, 3, 4, 3, 4]; // the ink of its thread when the gaps are open
@@ -49,7 +49,7 @@ const mixed = (a) => {
 
 function newState() {
   return {
-    seed: 1, y: 8192, f: 0, e: 0, g: 0, id: 0, light: 0, edge: 0, blank: 0, acc: 0, c: 0, half: 0, rule: 0, k3: 0, k4: 0, tight: -1, ph: new Uint32Array(3),
+    seed: 1, y: 8192, f: 0, e: 0, g: 0, id: 0, turn: 0, edge: 0, blank: 0, acc: 0, c: 0, half: 0, rule: 0, k3: 0, k4: 0, tight: -1, ph: new Uint32Array(3),
     v: new Uint8Array(NC), v2: new Uint8Array(NC), o: new Int32Array(NC), o2: new Int32Array(NC), k: new Uint8Array(NC), k2: new Uint8Array(NC),
     way: new Uint8Array(32), cell: new Uint8Array(NC * NR), LUT: new Int32Array(64), ROW: new Int32Array(DEEP), CX: new Int32Array(W), LX: new Int32Array(W), RX: new Int32Array(W), CY: new Int32Array(W), LY: new Int32Array(H),
   };
@@ -79,14 +79,15 @@ function weave(s) {
   if (due) s.id = s.e * 8;
   else if (s.blank > 1) s.id++, due = 1;
   if (due) {
-    const h = mixed(s.id + s.seed), t = h & 3;
+    const h = mixed(s.id + s.seed);
     s.blank = 0;
-    s.light ^= 1;
-    s.way[s.id & 31] = s.light * 4 + ((h >>> 8) & 3);
+    s.turn++;
+    s.way[s.id & 31] = (s.turn & 1) * 4 + ((s.turn >> 1) & 1) + ((h >>> 8) & 1) * 2;
     if (s.edge) drop(s, 0), s.edge = 0;
-    else if (t < 2) drop(s, half), s.edge = 1;
-    else if (t === 2) drop(s, half >> 1);
-    else drop(s, 0), drop(s, half), s.edge = 1;
+    else {
+      drop(s, half), s.edge = 1;
+      if (!(h & 3)) drop(s, 0);
+    }
   }
   // a gap keeps the colour it opened with, and that goes by its width
   for (let a = 0, b = 0; a < NC; a = b) {
@@ -110,7 +111,7 @@ function again(s) {
   s.v.fill(0), s.o.fill(0), s.k.fill(0);
   s.e = Math.floor(from / NAP) - 1;
   while (at(s, s.e) * 16 < s.g * s.c) s.e++;
-  s.id = s.e * 8, s.light = s.edge = s.blank = 0;
+  s.id = s.e * 8, s.turn = s.e, s.edge = s.blank = 0;
 }
 
 export function setup() {}
