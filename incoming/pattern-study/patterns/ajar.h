@@ -18,7 +18,7 @@
 // multiplies and five looks into tables. A cell that lies wholly above the last
 // sheet that would be seen is passed over. There is no division in the loops;
 // the few in a frame are for the sheets' colours. The ground is 8.6 KB from
-// PFMem and the tables are 10.1 KB of statics.
+// PFMem and the tables are 11.7 KB of statics.
 
 #pragma once
 #include <Arduino.h>
@@ -57,6 +57,8 @@ static uint8_t FIRM[256], FACE[256];  // and how plain the edge and the sheet ar
 static uint16_t FALL_[256], SHADE_[256], EDGE_[256];
 static uint32_t CORE[256];
 static uint8_t FOLD_[256];  // one more sheet lies in the opening itself, thin enough to see through: how much light it takes, by how far down the ground is
+static uint32_t hue_[256];  // this frame's CORE and how much light it has, by how far down the ground is
+static int16_t lid_[256];
 static uint32_t body[LAYERS + 1], rim[LAYERS + 1];
 static int32_t* h = nullptr;  // the ground, 4096 to a sheet
 static int16_t mid_[ALONG], skew[ALONG], bed[ALONG], wide_[GW];  // along the opening: where across it the middle lies, how much steeper one side is than the other, how high the floor is; and the light across the panel
@@ -137,7 +139,7 @@ static void between(int32_t* p, int32_t s, int32_t n) {
 static void ground() {
   const int32_t p0 = ph[0] >> 16, p1 = ph[1] >> 16, p2 = ph[2] >> 16, p3 = ph[3] >> 16;
   // which way the opening runs, some way either side of level, and how far down the panel the middle of it is
-  const int32_t way = -1800 + ((4200 * sin16((int32_t)(ph[6] >> 15)) + 2000 * sin16(p1)) >> 14), ct = sin16(way + 16384), st = sin16(way), mouth = (1000 * sin16((int32_t)(ph[9] >> 15))) >> 14;
+  const int32_t way = -4600 + ((6600 * sin16((int32_t)(ph[6] >> 15)) + 2400 * sin16(p1)) >> 14), ct = sin16(way + 16384), st = sin16(way), mouth = (1000 * sin16((int32_t)(ph[9] >> 15))) >> 14;
   const int32_t at = (3300 * clockSin(7) + 1600 * clockSin(4)) >> 14;
   // u is along the opening, 4096 to half the width of the panel
   for (int32_t k = 0; k < ALONG; k++) {
@@ -188,7 +190,7 @@ void setup() {
     FIRM[i] = g * 215 / (g + 197);
     FACE[i] = 140 + g * 65 / (g + 197);
     CORE[i] = pot(DEEP_, 5, i * 4);
-    FOLD_[i] = i < 150 ? i * i * 72 / 22500 : imax(0, 72 - (i - 150) * 4);
+    FOLD_[i] = (ease(i < 130 ? i * 2 : 256 - (i - 130) * 256 / 70) * 50) >> 8;
   }
   int32_t a = 1 << 24, b = 1 << 24;
   for (int32_t i = 0; i < 256; i++) {
@@ -232,6 +234,11 @@ void draw() {
       const uint32_t c = pot(PAPER_, 6, n * 76800 / many + (n ? turn : turn >> 1));
       body[n] = blend(0, c, l);
       rim[n] = blend(0, blend(c, n == 1 ? 0xff8048 : under, n == 1 ? 170 : 150), l);
+      // the opening starts from the first sheet's colour and light, and comes to its own further down
+      if (!n) for (int32_t i = 0; i < 256; i++) {
+        const int32_t k = ease(i * 3);
+        hue_[i] = k < 256 ? blend(c, CORE[i], k) : CORE[i], lid_[i] = ((166 * (l + (((256 - l) * k) >> 8))) >> 8) - FOLD_[i];
+      }
       if (bright(body[n]) || bright(rim[n])) last = n;
       under = c;
     }
@@ -252,7 +259,7 @@ void draw() {
           if (v < 0) {
             // the opening, dark under its edge
             const int32_t down = imin(255, (-v * depth) >> 16);
-            p = CORE[(down * near_) >> 8], l = ((166 + ((SHADE_[imin(255, (-v * slope) >> 16)] * 90) >> 8) - FOLD_[down]) * near_) >> 8;
+            p = hue_[(down * near_) >> 8], l = ((lid_[down] + ((SHADE_[imin(255, (-v * slope) >> 16)] * 90) >> 8)) * near_) >> 8;
           } else {
             // a sheet, bright by its own edge and dark under the next
             const int32_t from = imin(255, (((v & 4095) * per) >> 16) + (v < 4096 ? 28 : 0)), to = clip((per >> 4) - from, 0, 255), n = imin(LAYERS, v >> 12);
