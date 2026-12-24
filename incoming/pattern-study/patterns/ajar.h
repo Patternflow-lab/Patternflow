@@ -60,6 +60,7 @@ static uint8_t FOLD_[256];  // one more sheet lies in the opening itself, thin e
 static uint16_t PART_[256];  // each sheet but the first is lit along a part of its length, and is lost in the dark along the rest
 static uint32_t hue_[256];  // this frame's CORE and how much light it has, by how far down the ground is
 static int16_t lid_[256];
+static uint8_t lip_[256], gilt_[256];
 static uint32_t body[LAYERS + 1], rim[LAYERS + 1];
 static int32_t* h = nullptr;  // the ground, 4096 to a sheet
 static int16_t mid_[ALONG], skew[ALONG], bed[ALONG], wide_[GW];  // along the opening: where across it the middle lies, how much steeper one side is than the other, how high the floor is; and the light across the panel
@@ -244,10 +245,10 @@ void draw() {
       const uint32_t c = pot(PAPER_, 6, n * 76800 / many + (n ? turn : turn >> 1));
       body[n] = blend(0, c, l);
       rim[n] = blend(0, blend(c, n == 1 ? 0xff8048 : under, n == 1 ? 170 : 150), l);
-      // the opening starts from the first sheet's colour and light, and comes to its own further down
+      // at its edge the opening has the colour and the light of the first sheet, and it comes to its own further down
       if (!n) for (int32_t i = 0; i < 256; i++) {
         const int32_t k = ease(i * 3);
-        hue_[i] = blend(c, CORE[(i * heat) >> 8], k), lid_[i] = ((166 * (l + (((256 - l) * k) >> 8))) >> 8) - FOLD_[i];
+        hue_[i] = blend(c, CORE[(i * heat) >> 8], k), lid_[i] = ((166 * k) >> 8) - FOLD_[i], lip_[i] = (((FALL_[28] * l) >> 8) * (256 - k)) >> 8, gilt_[i] = (EDGE_[28] * (256 - k)) >> 8;
       }
       if (bright(body[n]) || bright(rim[n])) last = n;
       under = c;
@@ -263,7 +264,7 @@ void draw() {
         if (a >= end && b >= end && c >= end && d >= end) continue;
         // four LEDs share how steep it is and how much light there is
         const int32_t gx = mag(b + d - a - c), gy = mag(c + d - a - b), slope = PER[imin(1023, (gx > gy ? gx + ((gy * 3) >> 3) : gy + ((gx * 3) >> 3)) >> 3)];
-        const int32_t per = imin(slope, WIDE), near_ = (glow * wide_[i]) >> 8, firm = (FIRM[slope >> 8] * near_) >> 8, along = i * 4 + j + (pass >> 8), core = (near_ * near_) >> 8, face = (FACE[slope >> 8] * near_) >> 8;
+        const int32_t per = imin(slope, WIDE), near_ = (glow * wide_[i]) >> 8, flat = (a < 4096 ? per : slope) >> 8, firm = (FIRM[flat] * near_) >> 8, along = i * 4 + j + (pass >> 8), core = (near_ * near_) >> 8, face = (FACE[flat] * near_) >> 8;
         const int32_t ab = 3 * a + b, ba = a + 3 * b, cd = 3 * c + d, dc = c + 3 * d, x = 2 * i, y = 2 * j;
         const int32_t v0 = (3 * ab + cd) >> 4, v1 = (3 * ba + dc) >> 4, v2 = (ab + 3 * cd) >> 4, v3 = (ba + 3 * dc) >> 4;
         // an LED of a sheet, bright by the sheet's own edge and dark under the next
@@ -284,7 +285,7 @@ void draw() {
           if (v < 0) {
             // the opening, dark under its edge
             const int32_t down = (imin(255, (-v * depth) >> 16) * core) >> 8;
-            put(x, y, hue_[down], 0, ((lid_[down] + ((SHADE_[imin(255, (-v * per) >> 16)] * 90) >> 8)) * near_) >> 8, 0);
+            put(x, y, hue_[down], rim[0], (lip_[down] * face + (lid_[down] + ((SHADE_[imin(255, (-v * per) >> 16)] * 90) >> 8)) * near_) >> 8, (gilt_[down] * firm) >> 8);
             return;
           }
           const int32_t n = imin(LAYERS, v >> 12), part = n ? PART_[(along + n * 150) & 255] : 256;

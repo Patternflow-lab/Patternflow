@@ -160,7 +160,7 @@ function ground(s) {
 export function setup() {}
 export function update(dt, input, params) {
   const first = !params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
-  if (first) params.st = { h: new Int32Array(N), mid: new Int32Array(ALONG), skew: new Int32Array(ALONG), bed: new Int32Array(ALONG), wide: new Int32Array(GW), hue: new Uint32Array(256), lid: new Int32Array(256), body: new Uint32Array(LAYERS + 1), rim: new Uint32Array(LAYERS + 1), ph: new Uint32Array(10), lit: new Int32Array(LAYERS), acc: 0, gust: 0, puff: 0, tide: 0, floor: 0, over: 512, lamp: 1024, want: new Int32Array(4), is: new Int32Array(4), a1: 0, a2: 0, f2: 0, many: 0, deep: 0, bowl: 0 };
+  if (first) params.st = { h: new Int32Array(N), mid: new Int32Array(ALONG), skew: new Int32Array(ALONG), bed: new Int32Array(ALONG), wide: new Int32Array(GW), hue: new Uint32Array(256), lid: new Int32Array(256), lip: new Int32Array(256), gilt: new Int32Array(256), body: new Uint32Array(LAYERS + 1), rim: new Uint32Array(LAYERS + 1), ph: new Uint32Array(10), lit: new Int32Array(LAYERS), acc: 0, gust: 0, puff: 0, tide: 0, floor: 0, over: 512, lamp: 1024, want: new Int32Array(4), is: new Int32Array(4), a1: 0, a2: 0, f2: 0, many: 0, deep: 0, bowl: 0 };
   const s = params.st, { want } = s;
   if (first) {
     // it opens as the Lab's knobs have it, and goes from there to wherever they are
@@ -178,7 +178,7 @@ export function update(dt, input, params) {
 const bright = (c) => (c >> 16) > 15 || ((c >> 8) & 255) > 15 || (c & 255) > 15;
 
 export function draw(display, params) {
-  const s = params.st, { h, body, rim, wide, hue, lid, lit, ph, many } = s;
+  const s = params.st, { h, body, rim, wide, hue, lid, lip, gilt, lit, ph, many } = s;
   // this frame's colour of each sheet, by how high it lies, and of its edge, which takes some of the colour below, the first one gold from the opening itself; a glow passes outwards over them, and the colours come and go a little
   const pass = ph[8] >>> 16, turn = 80 + ((80 * sin(ph[9] >>> 16)) >> 14);
   // and the light itself cools to red and comes back
@@ -188,10 +188,10 @@ export function draw(display, params) {
     const l = clip(((lit[n] >> 4) * ((n ? 480 : 256) + ((95 * sin(pass - n * 13000)) >> 14))) >> 8, 0, 256), c = pot(PAPER, Math.floor((n * 76800) / many) + (n ? turn : turn >> 1));
     body[n] = blend(0, c, l);
     rim[n] = blend(0, blend(c, n === 1 ? 0xff8048 : under, n === 1 ? 170 : 150), l);
-    // the opening starts from the first sheet's colour and light, and comes to its own further down
+    // at its edge the opening has the colour and the light of the first sheet, and it comes to its own further down
     if (!n) for (let i = 0; i < 256; i++) {
       const k = ease(i * 3);
-      hue[i] = blend(c, CORE[(i * heat) >> 8], k), lid[i] = ((166 * (l + (((256 - l) * k) >> 8))) >> 8) - FOLD[i];
+      hue[i] = blend(c, CORE[(i * heat) >> 8], k), lid[i] = ((166 * k) >> 8) - FOLD[i], lip[i] = (((FALL[28] * l) >> 8) * (256 - k)) >> 8, gilt[i] = (EDGE[28] * (256 - k)) >> 8;
     }
     if (bright(body[n]) || bright(rim[n])) last = n;
     under = c;
@@ -206,13 +206,13 @@ export function draw(display, params) {
       if (a >= end && b >= end && c >= end && d >= end) continue;
       // four LEDs share how steep it is and how much light there is
       const gx = mag(b + d - a - c), gy = mag(c + d - a - b), slope = PER[Math.min(1023, (gx > gy ? gx + ((gy * 3) >> 3) : gy + ((gx * 3) >> 3)) >> 3)];
-      const per = Math.min(slope, WIDE), near = (glow * wide[i]) >> 8, firm = (FIRM[slope >> 8] * near) >> 8, along = i * 4 + j + (pass >> 8), core = (near * near) >> 8, face = (FACE[slope >> 8] * near) >> 8;
+      const per = Math.min(slope, WIDE), near = (glow * wide[i]) >> 8, flat = (a < 4096 ? per : slope) >> 8, firm = (FIRM[flat] * near) >> 8, along = i * 4 + j + (pass >> 8), core = (near * near) >> 8, face = (FACE[flat] * near) >> 8;
       const led = (x, y, v) => {
         let p, m = 0, l, w = 0;
         if (v < 0) {
           // the opening, dark under its edge
           const down = (Math.min(255, (-v * depth) >> 16) * core) >> 8;
-          p = hue[down], l = ((lid[down] + ((SHADE[Math.min(255, (-v * per) >> 16)] * 90) >> 8)) * near) >> 8;
+          p = hue[down], m = rim[0], w = (gilt[down] * firm) >> 8, l = (lip[down] * face + (lid[down] + ((SHADE[Math.min(255, (-v * per) >> 16)] * 90) >> 8)) * near) >> 8;
         } else {
           // a sheet, bright by its own edge and dark under the next
           const n = Math.min(LAYERS, v >> 12), part = n ? PART[(along + n * 150) & 255] : 256;
