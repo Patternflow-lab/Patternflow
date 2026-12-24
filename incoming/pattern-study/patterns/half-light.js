@@ -1,32 +1,34 @@
 // ===== Patternflow pattern =====
 // Title:   Half-Light
 // Family:  shadow
-// Idea:    A long soft band hangs between a wall and two lamps, and only its shadows are seen: where one lamp is hidden the wall keeps the colour of the other, so one band draws two, which sway, turn from broad to thin, and cross in a deeper dark.
+// Idea:    Two lamps shine through one long band of silk in a dark room. Each throws it on the wall in its own colour, so one band is seen twice, in ember and in sea, and where the two cross the light burns ivory.
 // Author:  patternflow-lab
 // Date:    2026-12-24
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 686; coloured shadows from two lamps, thrown by a band whose sway and twist are three damped wave equations along its length; each edge of a shadow is as soft as that edge of the band is far from the wall
+// Lineage: original, pattern round 686; coloured shadows from two lamps, turned inside out, of a band whose sway, depth and twist are three damped wave equations along its length; each edge is as soft as that edge of the band is far from the wall
 // Round:   686
 // ===============================
 // @matrix 64x128
 // @knobs Split=-1..1, Bends=0..4, Twist=-1..1, Away=-1..1
 //
-// Knob 1: Split. How far apart the two lamps stand. At -1 they are nearly one and the band throws one dark shadow; at 0 the two shadows weave; at 1 they stand wide apart.
+// Knob 1: Split. How far apart the two lamps stand. At -1 they are nearly one and the two colours lie over each other in ivory; at 0 they weave; at 1 each goes its own way.
 // Knob 2: Bends. How much of the band is gathered into the panel. At 0 one long slow lean; at 2 an S; at 4 bend after bend.
-// Knob 3: Twist. How the band turns along its length. At -1 it hangs flat and broad; at 0 it narrows to an edge once or twice; at 1 it is wound like a cord.
-// Knob 4: Away. How far the band hangs from the wall. At -1 it all but touches, and its shadows are sharp and close together; at 1 it is near the lamps, and they are wide and soft.
-// Buttons: K1 tap swings the band across; the wave runs out both ways along it and it settles in a few seconds.
+// Knob 3: Twist. How the band turns along its length. At -1 it hangs broad and flat; at 0 it narrows to its edge once or twice; at 1 it is wound like a cord.
+// Knob 4: Away. How far the band hangs from the wall. At -1 it all but touches and its edges are sharp; at 1 it is close to the lamps and they melt.
+// Buttons: K1 tap trades light and shadow. From the middle outwards the wall lights up and the band throws two coloured shadows on it, until the next tap.
 
 const W = 64, H = 128;
 const N = 144, MID = 72; // the band, in nodes, and the one at the middle of the panel
 const TICK = 200000; // microseconds; the frames between two ticks are drawn between them
-const FULL = 180000; // as far as a node goes, 4096 to an LED
-const RUB = 9000;
-const LEVEL = 235, SLANT = -18;
+const FULL = 180000; // as far as a node may go, 1024 to an LED; it comes nowhere near
+const RUB = 9000; // how the band's own stuff wears its kinks out, Q16
+const LEVEL = 235, SLANT = -27; // how bright the band is where the light comes through, and how much more on its near side
+const WARM = 130, COOL = -60; // where both lamps come through, the warm one burns up and the cool one steps back, Q8
 const SWAP = 3200000; // microseconds a tap takes to turn the picture inside out
 const NG = 5; // breaths of air at once, for each of sway, depth and twist
-const BROAD = 2900, THICK = 760; // the band is flat but not thin: half its breadth and half its thickness, Q8
-const LAMP_A = [0x000000, 0x742c38, 0xf49c74, 0xffdcb0], LAMP_B = [0x000000, 0x10465c, 0x286c8c, 0x74bccc], DEEP = [0x000000, 0x3a0c26, 0x701e4c, 0x701e4c];
+const BROAD = 3400, THICK = 860; // the band is flat but not thin: half its breadth and half its thickness, Q8
+const FREE = 4608, REST = 3584; // how far aside a lamp may throw the band before it is held back, and how much further it can go at all, Q8
+const LAMP_A = [0x000000, 0x80203c, 0xf88068, 0xffe2b0], LAMP_B = [0x000000, 0x0c3e4c, 0x1c889c, 0xa4ecdc], DEEP = [0x000000, 0x3a0c26, 0x701e4c, 0x701e4c];
 // e to the minus z squared, z in sixteenths, Q14
 const BELL = [16384, 16320, 16130, 15818, 15391, 14860, 14235, 13530, 12760, 11940, 11086, 10213, 9335, 8467, 7619, 6803, 6027, 5298, 4621, 3999, 3434, 2926, 2474, 2075, 1727, 1426, 1168, 950, 766, 613, 487, 384, 300, 233, 179, 137, 104, 78, 58, 43, 32, 23, 17, 12, 9, 6, 4, 3, 2, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
@@ -87,7 +89,7 @@ function rnd(s, n) {
   s.rs = r;
   return (r >>> 8) % n;
 }
-const PUSH = [480, 420, 200]; // how strong the air is on sway, depth and twist
+const PUSH = [1536, 1664, 2048]; // how strong the air is on sway, depth and twist, in 64ths of a node's unit
 function breath(s, g, f) {
   g.n = 0;
   g.d = 110 + rnd(s, 130);
@@ -98,12 +100,12 @@ function breath(s, g, f) {
 }
 function push(o, at, r, a) {
   const i0 = Math.max(1, (at - 3 * r) >> 8), i1 = Math.min(N - 2, (at + 3 * r) >> 8);
-  for (let i = i0; i <= i1; i++) o[i] = clip(o[i] + ((a * bell(Math.min(16384, Math.floor((mag(i * 256 - at) * 4096) / r)))) >> 14), -FULL, FULL);
+  for (let i = i0; i <= i1; i++) o[i] = clip(o[i] + ((a * bell(Math.min(16384, Math.floor((mag(i * 256 - at) * 4096) / r))) + 524288) >> 20), -FULL, FULL);
 }
 function step(s) {
-  s.spin = (s.spin + 110) & 65535; // the whole band turns to one side and back in two minutes
+  s.spin = (s.spin + 71) & 65535; // the whole band turns to one side and back in three minutes
   s.lead = (s.lead + 57) & 65535; // and the lamps swing about each other once in four
-  s.coil = (s.coil + 120) & 65535; // it hangs in a loose coil, which goes round once in under two
+  s.coil = (s.coil + 151) & 65535; // it hangs in a loose coil, which goes round once in a minute and a half
   s.ph[0] = (s.ph[0] + 3900000) >>> 0;
   s.ph[1] = (s.ph[1] + 2700000) >>> 0;
   for (let f = 0; f < 3; f++) {
@@ -148,7 +150,6 @@ export function update(dt, input, params) {
     s.ph[0] = rnd(s, 65536) * 65536, s.ph[1] = rnd(s, 65536) * 65536;
     for (let f = 0; f < 3; f++) for (const g of s.G[f]) breath(s, g, f), (g.n = rnd(s, g.d));
     for (let i = 0; i < 700; i++) step(s);
-    /*LIT*/
     s.lead = 65536 - 16384 + rnd(s, 6000); // it opens with the warm lamp above and to the left
   }
   // A tap trades light and shadow: from the middle outwards the band lets the lamps through and the wall goes dark, or back again.
@@ -167,15 +168,24 @@ export function draw(display, params) {
   for (let k = 0; k < 3; k++) {
     const h = s.h[k], o = s.o[k], v = V[k], m = k === 0 ? 34 * 256 : 26 * 256;
     for (let i = 0; i < N; i++) {
-      let a = (o[i] * e + h[i] * f) >> 9;
-      if (k < 2) a += (sin(s.coil + i * 1640 + k * 16384) * (k ? 1700 : 5200)) >> 14;
-      v[i] = k === 2 ? a : Math.trunc((a * m) / (mag(a) + m));
+      let a = (o[i] * e + h[i] * f) >> 7;
+      if (k < 2) a += (sin(s.coil + i * 1250 + k * 16384) * (k ? 1700 : 6400)) >> 14;
+      v[i] = a;
+    }
+    if (k === 2) break;
+    // the bends come out wide, and three quarters of what carries the whole band to one side is taken away
+    let c = 0;
+    if (!k) for (let i = MID - 24; i < MID + 24; i++) c += v[i];
+    c >>= 6;
+    for (let i = 0; i < N; i++) {
+      const a = k ? v[i] : ((v[i] - c) * 3) >> 1;
+      v[i] = Math.trunc((a * m) / (mag(a) + m));
     }
   }
   const per = 9000 + s.k2 * 18 + ((s.k2 * s.k2) >> 6); // nodes to an LED, Q16
   const slack = s.k3 + 256, turn = 40 + ((slack * slack) >> 7) + (s.k3 > 0 ? s.k3 * 3 : 0); // how far it turns from one node to the next
   const face = (((sin(s.spin) * Math.min(256, slack)) >> 8) * 5) >> 2; // and which way its middle faces
-  const back = (18 * 256) + s.k4 * 14 + (s.k4 > 0 ? s.k4 * 6 : 0); // how far the band hangs from the wall
+  const back = 18 * 256 + s.k4 * 14 + (s.k4 > 0 ? s.k4 * 6 : 0); // how far the band hangs from the wall
   // how far a lamp throws, across and down, Q8 to an LED of depth: the lamps are opposite each other
   const cast = 205 + ((s.k1 * 190) >> 8), tip = 16384 + ((sin(s.lead) * 9000) >> 14), over = (sin(tip + 16384) * cast) >> 14, down = (sin(tip) * cast * 3) >> 15;
   const fall = Math.min(7168, (down * back) >> 8);
@@ -189,7 +199,8 @@ export function draw(display, params) {
       const c = sin(a + 16384), d = sin(a);
       // the band cut across is an oval; what it hides from the lamp ends where the lamp's light grazes it
       const p = (BROAD * (c + ((d * tx) >> 8))) >> 14, r = (THICK * (((c * tx) >> 8) - d)) >> 14, half = Math.max(1, root(p * p + r * r));
-      const lean = Math.trunc((((BROAD * d) >> 14) * p + ((THICK * c) >> 14) * r) / half), x = 32 * 256 + at(V[0]) + ((tx * z) >> 8);
+      const lean = Math.trunc((((BROAD * d) >> 14) * p + ((THICK * c) >> 14) * r) / half), s = at(V[0]) + ((tx * z) >> 8), o = mag(s) - FREE;
+      const aside = o > 0 ? FREE + Math.trunc((o * REST) / (o + REST)) : mag(s), x = 32 * 256 + (s < 0 ? -aside : aside);
       E1[y] = x - half, E2[y] = x + half, Z1[y] = Math.max(0, z - lean), Z2[y] = Math.max(0, z + lean);
     }
   }
@@ -220,8 +231,9 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) {
       const ha = 256 - clip(ca[x], 0, 256), hb = 256 - clip(cb[x], 0, 256); // how much of each lamp the band meets
       const ga = (ha * sa[x]) >> 8, gb = (hb * sb[x]) >> 8, va = ga + (((256 - ha - ga) * m) >> 8), vb = gb + (((256 - hb - gb) * m) >> 8);
-      let c = TA[Math.min(383, (((a[x] * ya) >> 8) * va) >> 8)] + TB[Math.min(383, (((b[x] * yb) >> 8) * vb) >> 8)];
-      if (m && ha && hb) c += TE[Math.min(255, (((EX[x] * ye) >> 8) * ((ha * hb) >> 8)) >> 8)];
+      const hot = (((ha * hb) >> 8) * (256 - m)) >> 8, wa = (va * (256 + ((hot * WARM) >> 8))) >> 8, wb = (vb * (256 + ((hot * COOL) >> 8))) >> 8;
+      let c = TA[Math.min(383, (((a[x] * ya) >> 8) * wa) >> 8)] + TB[Math.min(383, (((b[x] * yb) >> 8) * wb) >> 8)];
+      if (m && ha && hb) c += TE[Math.min(383, (((EX[x] * ye) >> 8) * ((ha * hb) >> 8)) >> 8)];
       display.setPixel(x, y, Math.min(255, c >>> 20), Math.min(255, (c >> 10) & 1023), Math.min(255, c & 1023));
     }
   }
