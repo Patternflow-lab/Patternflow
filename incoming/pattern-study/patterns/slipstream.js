@@ -65,6 +65,7 @@ function turned(s, k1, k2, k3, k4) {
   if (k1 === s.apart && k3 === s.veil && k4 === s.lining) return;
   s.apart = k1, s.lining = k4, s.veil = k3;
   const lit = 204 + ((k3 * (k3 < 0 ? 114 : 52)) >> 8), gap = Math.max(3, 10 + ((lit * 15) >> 8) + ((k1 * (k1 < 0 ? 19 : 31)) >> 8)); // of 256, how much of the sheet is lit and how wide it parts
+  const edge = Math.max(2, Math.floor((lit - gap) / 5)); // and how softly it comes up beside the parting
   s.dark = Math.max(0, (256 - lit) * 32 - 256); // nothing of the sheet is seen nearer its sides than this
   k4 = k4 > 24 ? k4 - 24 : k4 < -24 ? k4 + 24 : 0;
   // one colour across the sheet, 256 steps, and then the mean of it over ever more of the sheet
@@ -72,7 +73,7 @@ function turned(s, k1, k2, k3, k4) {
   const one = (u, P, c) => { const l = clip(u, 0, 1023), k = l >> 8, f = l & 255, a = (P[k] >> c) & 255, b = (P[k + 1] >> c) & 255; return a * 256 + (b - a) * f; };
   for (let i = 0; i < 256; i++) {
     const m = Math.abs(2 * i - 255), P = i < 128 ? WARM : COOL; // 1 at the middle, 255 at the rim
-    const u = clip(Math.floor(((m - gap) * 1024) / (lit - gap)), 0, 1024); // from the parting to the rim
+    const u = clip(Math.floor(((m - gap - edge) * 1024) / (lit - gap - edge)), 0, 1024); // from the parting to the rim
     let l;
     if (k4 >= 0) { // the light lies along the parting and goes out toward the rim, once or in folds
       const f = (u * (256 + ((k4 * 330) >> 8))) >> 8;
@@ -81,7 +82,7 @@ function turned(s, k1, k2, k3, k4) {
       const top = (-k4 * 960) >> 8;
       l = u < top ? Math.floor((u * 1023) / top) : Math.floor(((1024 - u) * 1023) / (1024 - top));
     }
-    l = m < gap ? 0 : Math.min(l, (m - gap) * 90, (1024 - u) * 6);
+    l = m < gap ? 0 : Math.min(l, Math.floor(((m - gap) * 1023) / edge), (1024 - u) * 6);
     for (let c = 0; c < 3; c++) row[(i + 1) * 3 + c] = row[i * 3 + c] + one(l, P, 16 - 8 * c);
   }
   for (let j = 0; j < LEVELS; j++) for (let i = 0; i < 256; i++) {
@@ -96,7 +97,7 @@ function place(s) {
   const a = (i) => sin(s.ph[i] >>> 16);
   s.mx = 10112 + ((a(0) * 2200 + a(1) * 900) >> 14);
   s.bx = s.mx + ((a(4) * 500) >> 14);
-  s.by = 6200 + ((a(2) * 2800) >> 14);
+  s.by = 4600 + ((a(2) * 2600) >> 14);
   s.rad = s.part + ((((a(5) * 280) >> 14) * s.part) >> 10); // Q8 cells
 }
 function flow(s) {
@@ -194,7 +195,7 @@ function carry(s) {
 }
 // What a row looks like: which colour, 256 across the sheet; how much of the sheet each LED takes in, 16 steps; and how bright, 0 to 340.
 function look(s, y) {
-  const { G, SU, dark } = s, d = s.d[1], to = s.see[2], at = (y + UP) * DW, j = (y >> 1) + 3, near = Math.min(256, 30 + y * 9); // it comes up out of the dark at the top
+  const { G, SU, dark } = s, d = s.d[1], to = s.see[2], at = (y + UP) * DW, j = (y >> 1) + 3, near = Math.min(256, 8 + y * 6); // it comes up out of the dark at the top
   if (!y) glow(s, 3);
   if (y & 1) glow(s, j + 1);
   const A = G[j & 1], B = y & 1 ? G[(j + 1) & 1] : A;

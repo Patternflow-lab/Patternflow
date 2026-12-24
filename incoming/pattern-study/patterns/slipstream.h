@@ -93,12 +93,13 @@ static void turned(int32_t k1, int32_t k2, int32_t k3, int32_t k4) {
   lining = k4;
   veil = k3;
   const int32_t lit = 204 + ((k3 * (k3 < 0 ? 114 : 52)) >> 8), gap = imax(3, 10 + ((lit * 15) >> 8) + ((k1 * (k1 < 0 ? 19 : 31)) >> 8));  // of 256, how much of the sheet is lit and how wide it parts
+  const int32_t edge = imax(2, (lit - gap) / 5);  // and how softly it comes up beside the parting
   dark = imax(0, (256 - lit) * 32 - 256);  // nothing of the sheet is seen nearer its sides than this
   k4 = k4 > 24 ? k4 - 24 : k4 < -24 ? k4 + 24 : 0;
   // one colour across the sheet, 256 steps, and then the mean of it over ever more of the sheet
   static int32_t sum[257][3];
   for (int32_t i = 0; i < 256; i++) {
-    const int32_t m = mag(2 * i - 255), u = clip(((m - gap) * 1024) / (lit - gap), 0, 1024);  // 1 at the middle, 255 at the rim; from the parting to the rim
+    const int32_t m = mag(2 * i - 255), u = clip(((m - gap - edge) * 1024) / (lit - gap - edge), 0, 1024);  // 1 at the middle, 255 at the rim; from the parting to the rim
     const uint32_t* P = i < 128 ? WARM : COOL;
     int32_t l;
     if (k4 >= 0) {  // the light lies along the parting and goes out toward the rim, once or in folds
@@ -107,7 +108,7 @@ static void turned(int32_t k1, int32_t k2, int32_t k3, int32_t k4) {
       const int32_t top = (-k4 * 960) >> 8;
       l = u < top ? (u * 1023) / top : ((1024 - u) * 1023) / (1024 - top);
     }
-    l = m < gap ? 0 : imin(l, imin((m - gap) * 90, (1024 - u) * 6));
+    l = m < gap ? 0 : imin(l, imin(((m - gap) * 1023) / edge, (1024 - u) * 6));
     for (int32_t c = 0; c < 3; c++) sum[i + 1][c] = sum[i][c] + one(l, P, 16 - 8 * c);
   }
   for (int32_t j = 0; j < LEVELS; j++)
@@ -122,7 +123,7 @@ static void turned(int32_t k1, int32_t k2, int32_t k3, int32_t k4) {
 static void place() {
   mx = 10112 + ((wave(0) * 2200 + wave(1) * 900) >> 14);
   bx = mx + ((wave(4) * 500) >> 14);
-  by = 6200 + ((wave(2) * 2800) >> 14);
+  by = 4600 + ((wave(2) * 2600) >> 14);
   rad = part + ((((wave(5) * 280) >> 14) * part) >> 10);  // Q8 cells
 }
 static void put(int32_t j) {
@@ -271,7 +272,7 @@ static void glow(int32_t j) {
 }
 // What a row looks like: which colour, 256 across the sheet; how much of the sheet each LED takes in, 16 steps; and how bright, 0 to 340.
 static void look(int32_t y) {
-  const int32_t j = (y >> 1) + 3, near = imin(256, 30 + y * 9), bright = TOP - dim;  // it comes up out of the dark at the top
+  const int32_t j = (y >> 1) + 3, near = imin(256, 8 + y * 6), bright = TOP - dim;  // it comes up out of the dark at the top
   if (!y) glow(3);
   if (y & 1) glow(j + 1);
   const int32_t *A = G[j & 1], *B = y & 1 ? G[(j + 1) & 1] : A;
