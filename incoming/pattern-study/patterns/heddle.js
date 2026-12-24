@@ -2,7 +2,7 @@
 // Title:   Heddle
 // Family:  automata
 // Fabric:  automaton
-// Idea:    A cloth of violet, lilac and lime is woven a row at a time, each row worked out from the one before, and runs up the panel without end; every seed dropped into it opens a triangle in another yarn and another weave that grows until it has taken the whole width, so great diamonds slide by with smaller ones inside them, and a turn of Rule weaves all of it over again at once.
+// Idea:    A cloth of crimson, amber and cream on indigo is woven a row at a time, each row worked out from the one before, and runs up the panel without end; every seed dropped into it opens a triangle in another yarn and another weave that grows until it has taken the whole width, so great diamonds slide by with smaller ones inside them, and a turn of Rule weaves all of it over again at once.
 // Author:  patternflow-lab
 // Date:    2026-12-24
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -22,7 +22,7 @@ const NC = 40, NR = 128; // cells woven from the fold outward, rows kept
 const TICK = 16667; // microseconds, 60 ticks a second
 const NAP = 48, STRAY = 48; // LEDs from one seed to the next, and how far it strays
 const DEEP = 208; // how far back the picture looks, in LEDs
-// Wolfram's numbers, eleven sets of three, one for each yarn: the deep cloths, the lime ones and the lilac ones. The knob goes from set
+// Wolfram's numbers, eleven sets of three, one for each yarn: the deep cloths, the amber ones and the cream ones. The knob goes from set
 // to set a yarn at a time.
 const RULES = [
   57, 122, 57, // checks
@@ -38,7 +38,7 @@ const RULES = [
   129, 161, 129, // wedges between bars
 ];
 const CELL = [160, 48, 32]; // sixteenths of an LED to a cell, with Cell at 0, 2 and 4
-const INK = [0x000000, 0x220e5c, 0x842aa8, 0xd8dc38, 0xe0b0e8];
+const INK = [0x000000, 0x261858, 0x8e2348, 0xdc9236, 0xe0c4a8];
 // A colourway: the ink of its thread, then of its gaps from the narrowest to the widest. Eight deep ones and eight light, used by turns.
 const WAYS = [
   0, 2, 2, 3, 1,  1, 4, 4, 2, 0,  2, 0, 1, 4, 1,  1, 2, 2, 3, 0,
@@ -101,8 +101,8 @@ function weave(s) {
     const h = mixed(s.id + s.seed), aside = c > 80 ? 0 : (h >>> 12) & 3;
     s.blank = 0;
     s.turn++;
-    const light = s.turn & 1, lilac = (s.turn >> 1) & 1;
-    let pick = 8 + ((h >>> 8) & 3) * 2 + lilac;
+    const light = s.turn & 1, cream = (s.turn >> 1) & 1;
+    let pick = 8 + ((h >>> 8) & 3) * 2 + cream;
     if (!light) {
       // the first deep one from a random place whose thread is not the ink of the last cloth's wide gaps, nor its wide gaps the next cloth's thread
       const last = s.pick * 5, next = 3 + (((s.turn + 1) >> 1) & 1), from = (h >>> 8) & 7;
@@ -113,7 +113,7 @@ function weave(s) {
       }
     }
     s.way[s.id & 31] = s.pick = pick;
-    const yarn = light ? 1 + lilac : 0;
+    const yarn = light ? 1 + cream : 0;
     s.law[s.id & 31] = RULES[Math.floor((s.rule + 2 - yarn) / 3) * 3 + yarn];
     // at the fold and at the edge by turns, up to three cells aside, and now and then at both
     if (s.edge) drop(s, aside), s.edge = 0;
@@ -164,7 +164,7 @@ export function update(dt, input, params) {
     s.acc -= TICK;
     // the cloth does not run evenly: it is drawn on and let rest
     s.ph[0] += 11930465, s.ph[1] += 27682471, s.ph[2] += 30000000;
-    s.f += 132 + ((sin(s.ph[0] >>> 16) * 38 + sin(s.ph[1] >>> 16) * 26) >> 14);
+    s.f += 78 + ((sin(s.ph[0] >>> 16) * 24 + sin(s.ph[1] >>> 16) * 16) >> 14);
     s.y += s.f >> 8;
     s.f &= 255;
   }

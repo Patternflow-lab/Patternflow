@@ -9,8 +9,8 @@
 // Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integers. The cloth runs at some 31 LEDs a second, so at
-// the opening ten rows of it are woven a second, 40 cells each: a cell takes the
+// Cost. Everything is integers. The cloth runs at some 18 LEDs a second, so at
+// the opening six rows of it are woven a second, 40 cells each: a cell takes the
 // newest of three owners, looks one bit up in the rule, and is written down once
 // more as the colour of its gap. Turning Rule or Cell weaves the 360 LEDs behind
 // the edge over again in that frame, 120 rows at the opening and 180 at the
@@ -42,7 +42,7 @@ constexpr int32_t NC = 40, NR = 128;     // cells woven from the fold outward, r
 constexpr int32_t TICK = 16667;          // microseconds, 60 ticks a second
 constexpr int32_t NAP = 48, STRAY = 48;  // LEDs from one seed to the next, and how far it strays
 constexpr int32_t DEEP = 208;            // how far back the picture looks, in LEDs
-// Wolfram's numbers, eleven sets of three, one for each yarn: the deep cloths, the lime ones and the lilac ones. The knob goes from set
+// Wolfram's numbers, eleven sets of three, one for each yarn: the deep cloths, the amber ones and the cream ones. The knob goes from set
 // to set a yarn at a time.
 static const uint8_t RULES[33] = {
   57, 122, 57,  // checks
@@ -58,7 +58,7 @@ static const uint8_t RULES[33] = {
   129, 161, 129,  // wedges between bars
 };
 static const int32_t CELL[3] = {160, 48, 32};  // sixteenths of an LED to a cell, with Cell at 0, 2 and 4
-static const uint32_t INK[5] = {0x000000, 0x220e5c, 0x842aa8, 0xd8dc38, 0xe0b0e8};
+static const uint32_t INK[5] = {0x000000, 0x261858, 0x8e2348, 0xdc9236, 0xe0c4a8};
 // A colourway: the ink of its thread, then of its gaps from the narrowest to the widest. Eight deep ones and eight light, used by turns.
 static const uint8_t WAYS[80] = {
   0, 2, 2, 3, 1,  1, 4, 4, 2, 0,  2, 0, 1, 4, 1,  1, 2, 2, 3, 0,
@@ -126,8 +126,8 @@ static void weave() {
     const uint32_t h = mixed((uint32_t)id + (uint32_t)seed_);
     blank = 0;
     turn++;
-    const int32_t aside = c_ > 80 ? 0 : (h >> 12) & 3, light = turn & 1, lilac = (turn >> 1) & 1;
-    int32_t pick = 8 + ((h >> 8) & 3) * 2 + lilac;
+    const int32_t aside = c_ > 80 ? 0 : (h >> 12) & 3, light = turn & 1, cream = (turn >> 1) & 1;
+    int32_t pick = 8 + ((h >> 8) & 3) * 2 + cream;
     if (!light) {
       // the first deep one from a random place whose thread is not the ink of the last cloth's wide gaps, nor its wide gaps the next cloth's thread
       const uint8_t* last = WAYS + pick_ * 5;
@@ -140,7 +140,7 @@ static void weave() {
       }
     }
     way[id & 31] = pick_ = pick;
-    const int32_t yarn = light ? 1 + lilac : 0;
+    const int32_t yarn = light ? 1 + cream : 0;
     law[id & 31] = RULES[(rule_ + 2 - yarn) / 3 * 3 + yarn];
     // at the fold and at the edge by turns, up to three cells aside, and now and then at both
     if (edge) drop(aside), edge = 0;
@@ -204,7 +204,7 @@ void update(float dt, const InputFrame& input) {
     acc -= TICK;
     // the cloth does not run evenly: it is drawn on and let rest
     ph[0] += 11930465u, ph[1] += 27682471u, ph[2] += 30000000u;
-    f_ += 132 + ((sin16(ph[0] >> 16) * 38 + sin16(ph[1] >> 16) * 26) >> 14);
+    f_ += 78 + ((sin16(ph[0] >> 16) * 24 + sin16(ph[1] >> 16) * 16) >> 14);
     y_ += f_ >> 8;
     f_ &= 255;
   }

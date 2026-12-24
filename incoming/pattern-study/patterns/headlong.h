@@ -44,13 +44,13 @@ constexpr int32_t W = 64, H = 128;
 constexpr int32_t GW = 17, GH = 33, NODES = GW * GH;  // the current is worked out every fourth LED and read between
 constexpr int32_t MAXN = 480;
 constexpr int32_t TICK = 16667;  // microseconds, 60 ticks a second
-constexpr int32_t PACE = 340;    // how fast the water runs, 256ths of an LED a tick
+constexpr int32_t PACE = 280;    // how fast the water runs, 256ths of an LED a tick
 constexpr int32_t PULL = 150;    // how hard a head is drawn to its own track
 constexpr int32_t LANE = 1640;   // the tilt of the bands: 65536ths of a turn an LED, two bands to a turn
 constexpr int32_t EDDY = 32768;  // how deep the eddies cut, 65536ths of a turn
 static const int32_t RATE[10] = {330000, 1900000, 4300000, -5100000, 3700000, 1500000, 1130000, 2600000, 2100000, -3300000};
-static const uint32_t TEAL[5] = {0x000000, 0x062a3a, 0x10606e, 0x34acb0, 0xe4fff8};
-static const uint32_t JADE[5] = {0x000000, 0x0c3820, 0x248a4c, 0x80dc80, 0xfaffe0};
+static const uint32_t TEAL[5] = {0x000000, 0x04282a, 0x0e6264, 0x3cb0a4, 0xc0f0e0};
+static const uint32_t COPPER[5] = {0x000000, 0x301408, 0x90482a, 0xf09a68, 0xffdcc0};
 
 float lawK = 0.0f, tailK = 2.0f, cornerK = 0.0f, manyK = 0.06f;  // where the Lab opens them
 
@@ -73,7 +73,7 @@ struct Head {
 static Head P[MAXN];
 static int8_t left_[MAXN];           // how many of a rank are still going
 static uint8_t STAMP[16 * 121];
-static uint32_t* B = nullptr;        // each LED's level, 0..63, and 64 for jade, four LEDs to a word
+static uint32_t* B = nullptr;        // each LED's level, 0..63, and 64 for copper, four LEDs to a word
 static uint32_t ph[10], rs = 1;
 static int32_t half_ = 0, size_ = -1, acc = 0, fade_ = 0, tick_ = 0, burst = 0, n_ = 0, T = 0, M = 1, gap_ = 0, step_ = 512;
 static int32_t k1 = 0, k2 = 512, k3 = 0;
@@ -276,7 +276,7 @@ static void step() {
       const int32_t run = dir < 2 ? sp : -sp, tx = dir & 1 ? (wire(x) - x) >> 2 : run, ty = dir & 1 ? run : (wire(y) - y) >> 2;
       vx += ((tx - vx) * wires) >> 8, vy += ((ty - vy) * wires) >> 8;
     }
-    // it takes the colour of the current it is in, or on the wires jade going down and teal any other way
+    // it takes the colour of the current it is in, or on the wires copper going down and teal any other way
     const uint8_t hue = (wires > 128 ? dir == 1 : G[node(x, y)].band < 0) ? 64 : 0;
     const int32_t m = imax(iabs(vx), iabs(vy)), sh = m < pace ? 0 : m < 2 * pace ? 1 : m < 4 * pace ? 2 : 3;
     for (int32_t k = 1; k <= 1 << sh; k++) {
@@ -313,7 +313,7 @@ void setup() {
   for (int32_t i = 1; i < 200; i++) LOG_[i] = LOG_[i - 1] + 114736 / (2 * i - 1);
   // what a panel would not show is left out
   for (int32_t i = 1; i < 128; i++) {
-    const uint32_t* C = i & 64 ? JADE : TEAL;
+    const uint32_t* C = i & 64 ? COPPER : TEAL;
     const int32_t l = i & 63, k = imin(3, l >> 4), f = l - 16 * k;
     uint32_t c = 0;
     int32_t most = 0;

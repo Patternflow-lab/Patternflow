@@ -2,7 +2,7 @@
 // Title:   Square Dance
 // Family:  geometry
 // Fabric:  geometry
-// Idea:    Big flat squares nested in one another fill the panel to its edges, cream, violet, red and teal; the one in the middle swings round, each one outside it follows a moment later, and new ones keep growing out from the middle until they pass over the edges.
+// Idea:    Big flat squares nested in one another fill the panel to its edges, sand, teal and blue on ink; the one in the middle swings round, each one outside it follows a moment later, and new ones keep growing out from the middle until they pass over the edges.
 // Author:  patternflow-lab
 // Date:    2026-12-24
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -21,10 +21,10 @@ const W = 64, H = 128;
 const TICK = 16667; // microseconds, 60 ticks a second
 const NH = 512; // ticks the middle square's steps are remembered
 const NR = 32, NE = 480; // rings at once, and edges of all of them together
-const INK = [0xffe9c4, 0x24104c, 0xd02c48, 0x1a9e9a]; // cream, violet, red, teal
-// Four rings at a time take one of these orders. Each begins with cream or violet and ends with red or teal, so any may follow any;
-// red never lies on teal, and no four go without violet.
-const BAR = [0x0213, 0x0312, 0x1203, 0x1302, 0x0213, 0x0312, 0x1203, 0x1302, 0x1012, 0x1013, 0x1213, 0x1312, 0x0102, 0x0103, 0x1202, 0x1303];
+const INK = [0xd8c8a8, 0x060c20, 0x30a0a0, 0x203c90]; // sand, ink, teal, blue
+// Four rings at a time take one of these orders. Each begins with sand or ink and ends with teal or blue, so any may follow any;
+// teal never lies on blue, and no four go without ink.
+const BAR = [0x0213, 0x0312, 0x1203, 0x1302, 0x0213, 0x0312, 0x1203, 0x1302, 0x1012, 0x1013, 0x1213, 0x1312, 0x1213, 0x1312, 0x1202, 0x1303];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SIN = new Int32Array(1025); // Q14, Bhaskara's rational sine
@@ -104,7 +104,7 @@ function step(s) {
   s.vfy += ((s.tfy - s.fy) >> 11) - (s.vfy >> 4);
   s.fy += s.vfy;
   s.push -= s.push >> 5;
-  s.phase = (s.phase + ((((720 + ((s.push * 1000) >> 8)) * (768 + (s.k2 >> 1))) >> 10))) >>> 0;
+  s.phase = (s.phase + ((((640 + ((s.push * 700) >> 8)) * (768 + (s.k2 >> 1))) >> 10))) >>> 0;
   s.vw += ((s.tw - s.w) >> 11) - (s.vw >> 4);
   s.w += s.vw;
   s.vh += ((s.th - s.h) >> 11) - (s.vh >> 4);

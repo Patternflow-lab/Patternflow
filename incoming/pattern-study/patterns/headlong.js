@@ -2,7 +2,7 @@
 // Title:   Headlong
 // Family:  particle
 // Fabric:  swarm
-// Idea:    A swarm of bright heads rushes along shared currents, each drawing a streak behind it, teal in one current and green in the next, and on the black between them the currents squeeze together, fan out and split.
+// Idea:    A swarm of bright heads rushes along shared currents, each drawing a streak behind it, teal in one current and copper in the next, and on the black between them the currents squeeze together, fan out and split.
 // Author:  patternflow-lab
 // Date:    2026-12-24
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -13,7 +13,7 @@
 // @knobs Law=-1..1, Tail=0..4, Corner=-1..1, Many=-1..1
 //
 // Knob 1: Law. What the currents obey. At -1 they are straight lanes, one up and the next down; at 0 they wander; at 1 everything is drawn into one whirlpool.
-// Knob 2: Tail. How long a streak lasts. At 0 only the heads are left, and they march in ranks of twelve; at 2 each draws a streak of twenty-odd LEDs; at 4 the streaks run together into ropes.
+// Knob 2: Tail. How long a streak lasts. At 0 only the heads are left, and they march in ranks of twelve; at 2 each draws a streak of some twenty LEDs; at 4 the streaks run together into ropes.
 // Knob 3: Corner. How a current turns. At -1 the swarm runs on straight wires and turns at right angles; at 0 the currents bend; at 1 they curl up into eddies.
 // Knob 4: Many. How many there are, and how big. At -1 there are eleven heavy comets; at 0 a hundred and fifty heads, four abreast in each current; at 1 a crowd of 370 that fills the panel.
 // Buttons: K1 tap throws the whole swarm outward from the middle; it finds its currents again within two seconds.
@@ -22,13 +22,13 @@ const W = 64, H = 128;
 const GW = 17, GH = 33, NODES = GW * GH; // the current is worked out every fourth LED and read between
 const MAXN = 480;
 const TICK = 16667; // microseconds, 60 ticks a second
-const PACE = 340; // how fast the water runs, 256ths of an LED a tick
+const PACE = 280; // how fast the water runs, 256ths of an LED a tick
 const PULL = 150; // how hard a head is drawn to its own track
 const LANE = 1640; // the tilt of the bands: 65536ths of a turn an LED, two bands to a turn
 const EDDY = 32768; // how deep the eddies cut, 65536ths of a turn
 const RATE = [330000, 1900000, 4300000, -5100000, 3700000, 1500000, 1130000, 2600000, 2100000, -3300000];
-const TEAL = [0x000000, 0x062a3a, 0x10606e, 0x34acb0, 0xe4fff8];
-const JADE = [0x000000, 0x0c3820, 0x248a4c, 0x80dc80, 0xfaffe0];
+const TEAL = [0x000000, 0x04282a, 0x0e6264, 0x3cb0a4, 0xc0f0e0];
+const COPPER = [0x000000, 0x301408, 0x90482a, 0xf09a68, 0xffdcc0];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const abs = (v) => (v < 0 ? -v : v);
@@ -54,7 +54,7 @@ const root = (n) => {
 // what a level of light looks like, 64 of them in each colour; what a panel would not show is left out
 const COL = new Int32Array(128);
 for (let i = 1; i < 128; i++) {
-  const P = i & 64 ? JADE : TEAL, l = i & 63, k = Math.min(3, l >> 4), f = l - 16 * k;
+  const P = i & 64 ? COPPER : TEAL, l = i & 63, k = Math.min(3, l >> 4), f = l - 16 * k;
   let c = 0, most = 0;
   for (let s = 16; s >= 0; s -= 8) {
     const a = (P[k] >> s) & 255, b = (P[k + 1] >> s) & 255, v = a + (((b - a) * f) >> 4);
@@ -83,7 +83,7 @@ function rnd(s, n) {
 function newState() {
   const nodes = () => new Int32Array(NODES), heads = () => new Int32Array(MAXN);
   return {
-    B: new Uint8Array(W * H), // each LED's level, 0..63, and 64 for jade
+    B: new Uint8Array(W * H), // each LED's level, 0..63, and 64 for copper
     // at each node: the way the water runs, the pull to the middle of the band and the pull a quarter turn on, and which band it is
     VX: nodes(), VY: nodes(), SX: nodes(), SY: nodes(), CX: nodes(), CY: nodes(), BAND: nodes(),
     // the heads: place in Q8 LEDs, ticks to live, own speed and track, how it moves, and which way it goes on the wires
@@ -248,7 +248,7 @@ function step(s) {
       const run = dir < 2 ? sp : -sp, tx = dir & 1 ? (wire(x) - x) >> 2 : run, ty = dir & 1 ? run : (wire(y) - y) >> 2;
       vx += ((tx - vx) * wires) >> 8, vy += ((ty - vy) * wires) >> 8;
     }
-    // it takes the colour of the current it is in, or on the wires jade going down and teal any other way
+    // it takes the colour of the current it is in, or on the wires copper going down and teal any other way
     const hue = (wires > 128 ? dir === 1 : BAND[node(x, y)] < 0) ? 64 : 0;
     const m = Math.max(abs(vx), abs(vy)), sh = m < pace ? 0 : m < 2 * pace ? 1 : m < 4 * pace ? 2 : 3;
     for (let k = 1; k <= 1 << sh; k++) {

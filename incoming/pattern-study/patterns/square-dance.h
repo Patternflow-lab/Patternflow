@@ -42,10 +42,10 @@ constexpr int32_t W = 64, H = 128;
 constexpr int32_t TICK = 16667;       // microseconds, 60 ticks a second
 constexpr int32_t NH = 512;           // ticks the middle square's steps are remembered
 constexpr int32_t NR = 32, NE = 480;  // rings at once, and edges of all of them together
-static const uint32_t INK[4] = {0xffe9c4, 0x24104c, 0xd02c48, 0x1a9e9a};  // cream, violet, red, teal
-// Four rings at a time take one of these orders. Each begins with cream or violet and ends with red or teal, so any may follow any;
-// red never lies on teal, and no four go without violet.
-static const uint16_t BAR[16] = {0x0213, 0x0312, 0x1203, 0x1302, 0x0213, 0x0312, 0x1203, 0x1302, 0x1012, 0x1013, 0x1213, 0x1312, 0x0102, 0x0103, 0x1202, 0x1303};
+static const uint32_t INK[4] = {0xd8c8a8, 0x060c20, 0x30a0a0, 0x203c90};  // sand, ink, teal, blue
+// Four rings at a time take one of these orders. Each begins with sand or ink and ends with teal or blue, so any may follow any;
+// teal never lies on blue, and no four go without ink.
+static const uint16_t BAR[16] = {0x0213, 0x0312, 0x1203, 0x1302, 0x0213, 0x0312, 0x1203, 0x1302, 0x1012, 0x1013, 0x1213, 0x1312, 0x1213, 0x1312, 0x1202, 0x1303};
 
 float sidesK = 0.0f, ringsK = 2.0f, lagK = 0.0f, setsK = 0.06f;  // where the Lab opens them
 
@@ -146,7 +146,7 @@ static void step() {
   floorX.pull(11);
   floorY.pull(11);
   push -= push >> 5;
-  phase += (uint32_t)(((720 + ((push * 1000) >> 8)) * (768 + (k2 >> 1))) >> 10);
+  phase += (uint32_t)(((640 + ((push * 700) >> 8)) * (768 + (k2 >> 1))) >> 10);
   wide_.pull(11);
   high_.pull(11);
   reach.pull(11);
