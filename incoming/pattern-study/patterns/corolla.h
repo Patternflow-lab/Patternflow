@@ -40,11 +40,11 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W = 64, H = 128, N = W * H;
 constexpr int32_t TICK = 33333;                      // microseconds, 30 ticks a second
-constexpr int32_t GX = 76, GY = 126, BINS = 512;     // rays across the drop and down it, as the panel is taller than it is wide; steps of the squared radius
+constexpr int32_t GX = 78, GY = 140, BINS = 512;     // rays across the drop and down it, as the panel is taller than it is wide; steps of the squared radius
 static const uint32_t HUE[5][3] = {{0x641a10, 0xff8232, 0xffb688}, {0x8c2e14, 0xffc878, 0xffdfb0}, {0x142882, 0xd7e1fa, 0xe7edfc}, {0x062282, 0x3296ff, 0x88c2ff}, {0x0a1478, 0x284bfa, 0x8296fc}};  // from the innermost light to the outermost: low, full, hottest
 // how far the clocks go in a tick, 2^32 to a turn
 constexpr int32_t CLOCKS = 12;
-static const uint32_t PACE[CLOCKS] = {830000, 1640000, 1090000, 1260000, 1860000, 560000, 1460000, 740000, 2040000, 1160000, 2900000, 520000};
+static const uint32_t PACE[CLOCKS] = {830000, 1640000, 1090000, 1260000, 1860000, 850000, 1460000, 740000, 2040000, 1160000, 2900000, 520000};
 // the three ways the drop is out of round: two lobes, three and four. How stiff each is and how it is damped, Q16 a tick
 static const int32_t STIFF[3] = {353, 870, 1841};
 constexpr int32_t DAMP = 4800;
@@ -89,7 +89,7 @@ static void aim(int32_t i) {
   const int32_t k1 = is_[0];
   int32_t a, r;
   if (i == 0) a = 1300 + ((1200 * sway(1, 4)) >> 14), r = (int32_t)(ph[0] >> 16) * 2 + ((9000 * sway(5, 8)) >> 14);
-  else if (i == 1) a = 8200 + ((1500 * sway(3, 6)) >> 14), r = (int32_t)(ph[5] >> 16) * 3 + 40960 + ((7000 * sway(2, 7)) >> 14);
+  else if (i == 1) a = 8200 + ((1500 * sway(3, 6)) >> 14), r = (int32_t)(ph[5] >> 16) * 3 + 45000 + ((5000 * sway(2, 7)) >> 14);
   else a = 2000 + ((1300 * sway(9, 1)) >> 14), r = (int32_t)(ph[11] >> 16) + ((9000 * sway(6, 3)) >> 14);
   // toward two lobes or toward four
   if (k1 < 0) a += i == 0 ? (-k1 * 5200) >> 8 : i == 1 ? (k1 * 2600) >> 8 : (k1 * 1200) >> 8;
@@ -116,15 +116,15 @@ static void sim() {
 }
 // the drop's own curve by the squared radius: how much a ray is bent toward the middle for each step out, Q13
 static void curve() {
-  const int32_t k2 = is_[1], k3 = is_[2], k4 = is_[3], lo = -8 + ((k4 * (k4 < 0 ? 10 : 58)) >> 8), hi = 26 + ((k4 * (k4 < 0 ? 16 : 30)) >> 8);
-  dim = 256 - ((k4 * (k4 < 0 ? 160 : 216)) >> 8);
+  const int32_t k2 = is_[1], k3 = is_[2], k4 = is_[3], lo = -8 + ((k4 * (k4 < 0 ? 10 : 58)) >> 8), hi = 34 + ((k4 * (k4 < 0 ? 24 : 30)) >> 8);
+  dim = 256 - ((k4 * (k4 < 0 ? 240 : 216)) >> 8);
   for (int32_t i = 0; i < 64; i++) LIT[i] = (ease((i - 32 + lo) * 256 / hi) * dim) >> 8;
   const int32_t al = ((-2600 + k2 * 9 + ((1400 * sway(8, 2)) >> 14)) * slack + 2400 * (256 - slack)) >> 8, ep = 1500 + ((900 * sway(4, 9)) >> 14), rip = ((1600 + ((k3 * (k3 < 0 ? 1600 : 500)) >> 8)) * slack) >> 8, wave = 270000 + (k3 > 0 ? k3 * 400 : 0), run = ph[10] >> 16;
   for (int32_t i = 0; i < BINS; i++) {
     const int32_t r = RAD[i];
     T[i] = al - ((ep * i) >> 9) + ((((rip * ease((r - 4000) >> 5)) >> 8) * cos16(((r * (wave >> 4)) >> 10) - run)) >> 14);
     // how much light goes through: none at the very rim, and none in the middle, where it would all come down in a knot
-    E[i] = (ease((15200 - r) >> 5) * ease((r - 4500) >> 4) * 584) >> 16;
+    E[i] = (ease((15200 - r) >> 5) * ease((r - 4500) >> 4) * 580) >> 16;
   }
 }
 // how far the light reaches, from three rings of rays, those the lamp is on, so that the picture fills the panel and stays on it
@@ -140,9 +140,9 @@ static void frame(bool first) {
     l = imin(l, U), r = imax(r, U), a = imin(a, V), b = imax(b, V);
   }
   // Q8 LEDs to a unit of the drop
-  const int32_t w = clip((33 * 256 * 16384) / imax(1, r - l), 4200, 16000), h = clip((74 * 256 * 16384) / imax(1, b - a), 6800, (w * 34) >> 4), by = first ? 0 : 5;
+  const int32_t w = clip(((30 * 256 + ((1000 * sway(7, 3)) >> 14)) * 16384) / imax(1, r - l), 4200, 16000), h = clip(((74 * 256 + ((3000 * sway(6, 8)) >> 14)) * 16384) / imax(1, b - a), 6800, (w * 34) >> 4), by = first ? 0 : 5;
   sx += (w - sx) >> by, sy += (h - sy) >> by;
-  cx += (8192 - ((900 * cos16(lamp)) >> 14) - ((((l + r) >> 1) * sx) >> 13) - cx) >> by, cy += (16384 - ((1800 * sin16(lamp)) >> 14) - ((((a + b) >> 1) * sy) >> 13) - cy) >> by;
+  cx += (8192 - ((300 * cos16(lamp)) >> 14) - ((((l + r) >> 1) * sx) >> 13) - cx) >> by, cy += (16384 - ((1800 * sin16(lamp)) >> 14) - ((((a + b) >> 1) * sy) >> 13) - cy) >> by;
 }
 static void trace() {
   turn_ = (turn_ + 1) & 15;
@@ -197,7 +197,7 @@ void setup() {
     FROM[j] = i;
   }
   // one grid, shifted every tick, sixteen ways in turn, so that the light falls between where it fell before
-  for (int32_t i = 0; i < 16; i++) OX[i] = (((i * 3) & 15) * (XS[1] - XS[0])) >> 4, OY[i] = (((i * 7) & 15) * (YS[1] - YS[0])) >> 4;
+  for (int32_t i = 0; i < 16; i++) OX[i] = (((i * 7) & 15) * (XS[1] - XS[0])) >> 4, OY[i] = (((i * 5) & 15) * (YS[1] - YS[0])) >> 4;
   for (int32_t i = 0; i < BINS; i++) RAD[i] = root((i * 2 + 1) * 262144), M[i] = 28 + ((ease(((RAD[i] - 5600) * 3) >> 7) * 199) >> 8);
   // faint light is lifted a little, so that the thin part of a petal shows
   for (int32_t i = 0; i < 2048; i++) {

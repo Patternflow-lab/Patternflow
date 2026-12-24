@@ -19,7 +19,7 @@
 
 const W = 64, H = 128, N = W * H;
 const TICK = 33333; // microseconds, 30 ticks a second
-const GX = 76, GY = 126, BINS = 512; // rays across the drop and down it, as the panel is taller than it is wide; steps of the squared radius
+const GX = 78, GY = 140, BINS = 512; // rays across the drop and down it, as the panel is taller than it is wide; steps of the squared radius
 const HUE = [[0x641a10, 0xff8232, 0xffb688], [0x8c2e14, 0xffc878, 0xffdfb0], [0x142882, 0xd7e1fa, 0xe7edfc], [0x062282, 0x3296ff, 0x88c2ff], [0x0a1478, 0x284bfa, 0x8296fc]]; // from the innermost light to the outermost: low, full, hottest
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -50,7 +50,7 @@ const FROM = Uint8Array.from(YS, (y) => {
   while (i < GX / 2 && ((XS[i + 1] * XS[i + 1]) >> 14) + ((n * n) >> 14) >= 14288) i++;
   return i;
 }); // the first ray of a row that can meet the drop
-const OX = Int32Array.from({ length: 16 }, (_, i) => (((i * 3) & 15) * (XS[1] - XS[0])) >> 4), OY = Int32Array.from({ length: 16 }, (_, i) => (((i * 7) & 15) * (YS[1] - YS[0])) >> 4);
+const OX = Int32Array.from({ length: 16 }, (_, i) => (((i * 7) & 15) * (XS[1] - XS[0])) >> 4), OY = Int32Array.from({ length: 16 }, (_, i) => (((i * 5) & 15) * (YS[1] - YS[0])) >> 4);
 const X1 = new Int32Array(GX), X2 = new Int32Array(GX), XM = new Int32Array(GX), XU = new Int32Array(GX), XV = new Int32Array(GX); // the grid as it is shifted in this tick, its square, what it does to the colour, and the part of where a ray lands that is the same in every row
 const RAD = Int32Array.from({ length: BINS }, (_, i) => root((i * 2 + 1) * 262144)); // the radius of a bin, Q14
 const SEEN = new Uint8Array(2048); // how bright that much light looks: faint light is lifted a little, so that the thin part of a petal shows
@@ -75,7 +75,7 @@ for (let x = 0; x < W; x++) SIDE[x] = ease(Math.floor(((2 * Math.min(x, W - 1 - 
 for (let y = 0; y < H; y++) TALL[y] = ease(Math.floor(((2 * Math.min(y, H - 1 - y) + 1) * 256) / 32));
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 // how far the clocks go in a tick, 2^32 to a turn
-const PACE = [830000, 1640000, 1090000, 1260000, 1860000, 560000, 1460000, 740000, 2040000, 1160000, 2900000, 520000];
+const PACE = [830000, 1640000, 1090000, 1260000, 1860000, 850000, 1460000, 740000, 2040000, 1160000, 2900000, 520000];
 // the three ways the drop is out of round: two lobes, three and four. How stiff each is and how it is damped, Q16 a tick
 const STIFF = [353, 870, 1841], DAMP = 4800;
 
@@ -86,7 +86,7 @@ function aim(s, i) {
   const { ph } = s, k1 = s.is[0];
   let a, q;
   if (i === 0) a = 1300 + ((1200 * sway(s, 1, 4)) >> 14), q = (ph[0] >>> 16) * 2 + ((9000 * sway(s, 5, 8)) >> 14);
-  else if (i === 1) a = 8200 + ((1500 * sway(s, 3, 6)) >> 14), q = (ph[5] >>> 16) * 3 + 40960 + ((7000 * sway(s, 2, 7)) >> 14);
+  else if (i === 1) a = 8200 + ((1500 * sway(s, 3, 6)) >> 14), q = (ph[5] >>> 16) * 3 + 45000 + ((5000 * sway(s, 2, 7)) >> 14);
   else a = 2000 + ((1300 * sway(s, 9, 1)) >> 14), q = (ph[11] >>> 16) + ((9000 * sway(s, 6, 3)) >> 14);
   // toward two lobes or toward four
   if (k1 < 0) a += i === 0 ? (-k1 * 5200) >> 8 : i === 1 ? (k1 * 2600) >> 8 : (k1 * 1200) >> 8;
@@ -112,8 +112,8 @@ function sim(s) {
 }
 // the drop's own curve by the squared radius: how much a ray is bent toward the middle for each step out, Q13
 function curve(s) {
-  const { T, E, M, slack } = s, k2 = s.is[1], k3 = s.is[2], k4 = s.is[3], lo = -8 + ((k4 * (k4 < 0 ? 10 : 58)) >> 8), hi = 26 + ((k4 * (k4 < 0 ? 16 : 30)) >> 8);
-  s.dim = 256 - ((k4 * (k4 < 0 ? 160 : 216)) >> 8);
+  const { T, E, M, slack } = s, k2 = s.is[1], k3 = s.is[2], k4 = s.is[3], lo = -8 + ((k4 * (k4 < 0 ? 10 : 58)) >> 8), hi = 34 + ((k4 * (k4 < 0 ? 24 : 30)) >> 8);
+  s.dim = 256 - ((k4 * (k4 < 0 ? 240 : 216)) >> 8);
   // the lamp, by how far a ray is to its side of the drop
   for (let i = 0; i < 64; i++) s.LIT[i] = (ease(Math.floor(((i - 32 + lo) * 256) / hi)) * s.dim) >> 8;
   const al = ((-2600 + k2 * 9 + ((1400 * sway(s, 8, 2)) >> 14)) * slack + 2400 * (256 - slack)) >> 8, ep = 1500 + ((900 * sway(s, 4, 9)) >> 14), rip = ((1600 + ((k3 * (k3 < 0 ? 1600 : 500)) >> 8)) * slack) >> 8, wave = 270000 + (k3 > 0 ? k3 * 400 : 0), run = s.ph[10] >>> 16;
@@ -121,7 +121,7 @@ function curve(s) {
     const r = RAD[i], near = ease((r - 4000) >> 5);
     T[i] = al - ((ep * i) >> 9) + ((((rip * near) >> 8) * cos(((r * (wave >> 4)) >> 10) - run)) >> 14);
     // how much light goes through: none at the very rim, and none in the middle, where it would all come down in a knot
-    E[i] = (ease((15200 - r) >> 5) * ease((r - 4500) >> 4) * 584) >> 16;
+    E[i] = (ease((15200 - r) >> 5) * ease((r - 4500) >> 4) * 580) >> 16;
     M[i] = 28 + ((ease(((r - 5600) * 3) >> 7) * 199) >> 8);
   }
 }
@@ -138,9 +138,9 @@ function frame(s, first) {
     l = Math.min(l, U), r = Math.max(r, U), a = Math.min(a, V), b = Math.max(b, V);
   }
   // Q8 LEDs to a unit of the drop
-  const w = clip(Math.floor((33 * 256 * 16384) / Math.max(1, r - l)), 4200, 16000), h = clip(Math.floor((74 * 256 * 16384) / Math.max(1, b - a)), 6800, (w * 34) >> 4), by = first ? 0 : 5;
+  const w = clip(Math.floor(((30 * 256 + ((1000 * sway(s, 7, 3)) >> 14)) * 16384) / Math.max(1, r - l)), 4200, 16000), h = clip(Math.floor(((74 * 256 + ((3000 * sway(s, 6, 8)) >> 14)) * 16384) / Math.max(1, b - a)), 6800, (w * 34) >> 4), by = first ? 0 : 5;
   s.sx += (w - s.sx) >> by, s.sy += (h - s.sy) >> by;
-  s.cx += (8192 - ((900 * cos(s.lamp)) >> 14) - ((((l + r) >> 1) * s.sx) >> 13) - s.cx) >> by, s.cy += (16384 - ((1800 * sin(s.lamp)) >> 14) - ((((a + b) >> 1) * s.sy) >> 13) - s.cy) >> by;
+  s.cx += (8192 - ((300 * cos(s.lamp)) >> 14) - ((((l + r) >> 1) * s.sx) >> 13) - s.cx) >> by, s.cy += (16384 - ((1800 * sin(s.lamp)) >> 14) - ((((a + b) >> 1) * s.sy) >> 13) - s.cy) >> by;
 }
 function trace(s) {
   const { F, T, E, M, LIT } = s, p = s.turn = (s.turn + 1) & 15, ox = OX[p], oy = OY[p];
