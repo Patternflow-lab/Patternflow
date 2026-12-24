@@ -19,7 +19,7 @@
 // light does not reach is passed over. An LED is then some ten multiplies and
 // three looks into tables. There is no division in the loops; the few in a
 // frame are for the sheets' colours. The ground is 8.6 KB from PFMem and the
-// tables are 12.6 KB of statics.
+// tables are 12.9 KB of statics.
 
 #pragma once
 #include <Arduino.h>

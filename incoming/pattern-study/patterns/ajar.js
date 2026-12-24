@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Ajar
 // Family:  light
-// Idea:    A room is dark but for a door left ajar somewhere below. Its gold light comes up through sheets of darkness laid one over another, and a sheet shows only where the light happens to touch it, violet near the opening and blue far from it. The opening swings from one slant to the other and wanders up and down the room. Its light cools to red and comes back to gold.
+// Idea:    A room is dark but for a door left ajar somewhere below. Its gold light comes up through sheets of darkness laid one over another, and a sheet shows only where the light happens to touch its edge. The light cools as it climbs: red by the opening, then rose and violet. It is blue where the dark begins. The opening swings from one slant to the other and wanders up and down the room, wide at one end and drawn to nothing at the other.
 // Author:  patternflow-lab
 // Date:    2026-12-24
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -13,8 +13,8 @@
 //
 // Knob 1: Bend. How far the opening winds. At -1 it is one straight slanting bar; at 0 it bends once across the panel; at 1 it winds two or three times and the edges follow in tight folds.
 // Knob 2: Sheets. How many sheets lie over the light. At 0 two or three broad ones cross the panel, far apart; at 2 there are five or six; at 4 there are ten or more, and their edges are fine lines.
-// Knob 3: Open. How wide it stands. At -1 a crack, with a thread of gold in it; at 0 the gold is a narrow streak in a red band; at 1 it is a broad pool, an eighth of the panel.
-// Knob 4: Reach. How far along it is open. At -1 it is one small hole and the edges close round it; at 0 it runs nearly from side to side and fades at the ends; at 1 it runs off both sides of the panel, and the light is spread thin along it.
+// Knob 3: Open. How wide it stands. At -1 a crack, with a thread of gold in it; at 0 the gold is a streak that thins out to red; at 1 it is a broad pool, some twelfth of the panel.
+// Knob 4: Reach. How far along it is open. At -1 it is one small hole and the edges close round it; at 0 it is a long leaf that comes to a point; at 1 it runs off both sides of the panel, and the light is spread thin along it.
 // Buttons: K1 tap swings it wide open. The light climbs out from sheet to sheet, and over some six seconds it draws shut again.
 
 const W = 64, H = 128, GW = 33, GH = 65, N = GW * GH; // the ground is worked out at every other LED
