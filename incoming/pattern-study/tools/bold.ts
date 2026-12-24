@@ -57,7 +57,7 @@ export const BOLD = {
   others: 2,
   /**
    * study.ts's motion, over the first two seconds and over the six after
-   * them. Under it a pattern is calm. The creator's own 48 presets have a
+   * them. Under it a pattern is calm. The 48 Lab presets have a
    * median of 0.61, and three in four are over 0.24. Rounds 680 to 692 have a
    * median of 0.08, and the most any of them has is 0.25.
    */
