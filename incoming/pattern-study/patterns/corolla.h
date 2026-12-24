@@ -40,7 +40,7 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W = 64, H = 128, P = W + 2, N = P * (H + 2);  // the light is kept with a rim of one LED round the panel, so that it runs off the edge as bright as it came
 constexpr int32_t TICK = 33333;                      // microseconds, 30 ticks a second
-constexpr int32_t GX = 66, GY = 126, BINS = 512;     // rays across the drop and down it, as the panel is taller than it is wide; steps of the squared radius
+constexpr int32_t GX = 48, GY = 94, BINS = 512;     // rays across the drop and down it, as the panel is taller than it is wide; steps of the squared radius
 static const uint32_t HUE[6][3] = {{0x6e160a, 0xff7d2d, 0xffb78b}, {0x8c2c14, 0xffc369, 0xffdeac}, {0x731240, 0xff8ca5, 0xffbfcd}, {0x2c1287, 0xa06eff, 0xcaafff}, {0x06208c, 0x3296ff, 0x8ec5ff}, {0x003260, 0x32d7eb, 0x8ee9f4}};  // from the innermost light to the outermost: low, full, hottest
 // how far the clocks go in a tick, 2^32 to a turn
 constexpr int32_t CLOCKS = 12;
@@ -61,9 +61,12 @@ static int16_t T[BINS], M[BINS];          // the drop's curve, and how much of t
 static int16_t LIT[64];                   // the lamp, by how far a ray is to its side of the drop
 static int16_t E[BINS + 128];              // how much light goes through; past the rim, none
 static uint32_t DOWN[P];                  // a row of light, shared out with the rows above and below
+static uint16_t LIGHT[5 * W];             // five rows of how much light there is
+static uint16_t OUTER[5 * W];             // and how much of it is the outer kind
+static int32_t WIDE[W + 4];               // a row of it with those two away
 static uint32_t *F = nullptr, *TINT = nullptr;
 static uint32_t ph[CLOCKS];
-static int32_t q[6], v[6], L[6], is_[4];
+static int32_t q[6], v[6], L[6], is_[4], sum[5];
 static int32_t acc = 0, turn_ = 0, held = 0, round_ = 0, slack = 256, dim = 256, gx = 0, gy = 0, sx = 0, sy = 0, cx = 0, cy = 0, lamp = 0;
 
 static inline int32_t clip(int32_t a, int32_t lo, int32_t hi) { return a < lo ? lo : a > hi ? hi : a; }
@@ -129,29 +132,20 @@ static void curve() {
     const int32_t r = RAD[i];
     T[i] = al - ((ep * i) >> 9) + ((((rip * ease((r - 4000) >> 5)) >> 8) * cos16(((r * (wave >> 4)) >> 10) - run)) >> 14);
     // how much light goes through: none at the very rim, and none in the middle, where it would all come down in a knot
-    E[i] = (ease((15200 - r) >> 5) * ease(r >> 6) * 1064) >> 16;
+    E[i] = (ease((15200 - r) >> 5) * ease((r + 3000) >> 6) * 996) >> 16;
   }
 }
-// how far the light reaches, from three rings of rays, those the lamp is on, so that the picture fills the panel and stays on it
-static void frame(bool first) {
-  if (slack < 240) {  // the bud is drawn to the middle of the panel, and nothing else moves
-    cx += (8192 - cx) >> 4, cy += (16384 - cy) >> 4;
-    return;
+// the frame follows the light: where the rays of the last tick came down, and how far from the middle, so that the flower stays whole and in the middle of the panel
+static void frame(int32_t by) {
+  const int32_t n = sum[0] >> 6;
+  if (n < 1) return;
+  const int32_t x = sum[1] / n, y = sum[2] / n;  // Q6 LEDs
+  if (slack < 240) by = 4;  // the bud is drawn to the middle quicker, and is not made larger
+  else {
+    const int32_t w = clip(sx * (600 + ((60 * sway(7, 3)) >> 14)) / imax(64, sum[3] / n), 2200, 14000), h = clip(sy * (1400 + ((120 * sway(6, 8)) >> 14)) / imax(128, sum[4] / n), 4800, imin(24000, w * 3));
+    sx += (w - sx) >> by, sy += (h - sy) >> by;
   }
-  const int32_t cd = L[0], sd = L[1], cb = L[2], sb = L[3], cg = L[4], sg = L[5], mx = (28 * cos16(lamp)) >> 14, my = (28 * sin16(lamp)) >> 14;
-  int32_t l = 1 << 20, r = -l, a = l, b = -l, mu = 0, mv = 0, n = 1;
-  for (int32_t k = 0; k < 96; k++) {
-    const int32_t g = 15 - (k >> 5) * 2, t = T[2 * g * g - 1], x = (cos16(k * 2048) * g) >> 4, y = (sin16(k * 2048) * g) >> 4;
-    const int32_t on = LIT[((mx * x + my * y) >> 14) + 32] * 5 - dim;
-    if (on < 0) continue;
-    const int32_t xx = (x * x - y * y) >> 14, xy = -((x * y) >> 13), c3 = (x * xx + y * xy) >> 14, s3 = (x * xy - y * xx) >> 14;
-    const int32_t U = ((t + cd) * x + cb * xx - sb * xy + cg * c3 - sg * s3 + sd * y) >> 14, V = ((t - cd) * y + sb * xx + cb * xy + sg * c3 + cg * s3 + sd * x) >> 14;
-    l = imin(l, U), r = imax(r, U), a = imin(a, V), b = imax(b, V), mu += U * (on >> 3), mv += V * (on >> 3), n += on >> 3;
-  }
-  // Q8 LEDs to a unit of the drop; and the middle of the panel is near where the most light comes down
-  const int32_t w = clip(((44 * 256 + ((1500 * sway(7, 3)) >> 14)) * 16384) / imax(1, r - l), 2800, 16000), h = clip(((130 * 256 + ((4000 * sway(6, 8)) >> 14)) * 16384) / imax(1, b - a), 6800, (w * 48) >> 4), by = first ? 0 : 5;
-  sx += (w - sx) >> by, sy += (h - sy) >> by;
-  cx += (8192 - ((1800 * cos16(lamp)) >> 14) - ((((mu / n * 5 + ((l + r) >> 1) * 3) >> 3) * sx) >> 13) - cx) >> by, cy += (16384 - ((((mv / n * 5 + ((a + b) >> 1) * 3) >> 3) * sy) >> 13) - cy) >> by;
+  cx += ((2048 - x) * 4) >> by, cy += ((4096 - y) * 4) >> by;
 }
 static void trace() {
   turn_ = (turn_ + 1) & 31;
@@ -164,6 +158,7 @@ static void trace() {
   int32_t dark = 0;  // where the lamp begins
   while (dark < 64 && LIT[dark] < 3) dark++;
   dark = (dark - 32) * 16384;
+  int32_t n = 0, U = 0, V = 0, du = 0, dv = 0;  // all the light there is, where its middle is and how far it lies from the panel's
   for (int32_t j = 0; j < GY; j++) {
     const int32_t y = YS[j] + OY[(p + ROW[j]) & 31], yy = (y * y) >> 14, y3 = (yy * y) >> 14, tint = my * y;
     int32_t from = FROM[j], end = GX - from;
@@ -183,6 +178,8 @@ static void trace() {
       }
       const int32_t t = T[b], xx = X2[i], u = ((XU[i] + u2 * xx + (u1 + t) * x) >> 14) + u0, w = ((XV[i] + v2 * xx + v1 * x + t * y) >> 14) + v0;
       const int32_t px = CX + ((u * SX) >> 13), py = CY + ((w * SY) >> 13), X = px >> 8, Y = py >> 8;
+      const int32_t e = g >> 3;
+      n += e, U += e * X, V += e * Y, du += e * (X < 32 ? 32 - X : X - 32), dv += e * (Y < 64 ? 64 - Y : Y - 64);
       if ((uint32_t)X > W || (uint32_t)Y > H) continue;
       const int32_t m = clip(M[b] + sl * 3, 0, 255), gb = (g * m + (((i * 5 + grain) & 15) << 4) + 8) >> 8, fx = (px & 255) >> 4, fy = (py & 255) >> 4, w3 = (fx * fy) >> 4, w2 = fy - w3, w1 = fx - w3, w0 = 16 - fx - w2;
       const uint32_t c = (uint32_t)(g - gb) | (uint32_t)gb << 16;
@@ -190,6 +187,7 @@ static void trace() {
       if (!((o[0] | o[1] | o[P] | o[P + 1]) & 0x80008000u)) o[0] += c * w0, o[1] += c * w1, o[P] += c * w2, o[P + 1] += c * w3;
     }
   }
+  sum[0] = n, sum[1] = U, sum[2] = V, sum[3] = du, sum[4] = dv;
 }
 static void hand(int32_t by) {
   const float k[4] = {petalsK, focusK, veilsK, lampK};
@@ -238,14 +236,16 @@ void setup() {
       }
       TINT[f * 256 + l] = c;
     }
-  for (int32_t i = 0; i < N; i++) F[i] = 0;
   hand(1024);
   for (int32_t k = 0; k < CLOCKS; k++) ph[k] = esp_random();
   walk();
   for (int32_t i = 0; i < 3; i++) aim(i), q[2 * i] = gx * 256, q[2 * i + 1] = gy * 256;
   for (int32_t i = 0; i < 200; i++) sim();
-  curve(), frame(true);
-  for (int32_t i = 0; i < 24; i++) sim(), curve(), frame(false), trace();
+  curve(), sx = 5000, sy = 9000, cx = 8192, cy = 16384;
+  for (int32_t i = 0; i < N; i++) F[i] = 0;
+  for (int32_t i = 0; i < 16; i++) trace(), frame(1);
+  for (int32_t i = 0; i < N; i++) F[i] = 0;
+  for (int32_t i = 0; i < 24; i++) sim(), curve(), frame(5), trace();
 }
 
 void update(float dt, const InputFrame& input) {
@@ -256,7 +256,7 @@ void update(float dt, const InputFrame& input) {
   if (!F || !TINT) return;
   if (input.btnPressed[0]) held = 34;
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
-  while (acc >= TICK) acc -= TICK, hand(16), sim(), curve(), frame(false), trace();
+  while (acc >= TICK) acc -= TICK, hand(16), sim(), curve(), frame(5), trace();
 }
 
 void draw() {
@@ -264,15 +264,29 @@ void draw() {
   if (F && TINT) {
     const int32_t wash = 14 + ((14 * sway(8, 11)) >> 14);
     const uint32_t* f = F;
-    for (int32_t y = 0; y < H; y++, f += P) {
-      // an LED shares its light with the eight round it, down and then across, as the rays are a net and it must not show
-      for (int32_t x = 0; x < P; x++) DOWN[x] = ((f[x] >> 2) & 0x3fff3fffu) + ((f[x + P] >> 1) & 0x7fff7fffu) + ((f[x + 2 * P] >> 2) & 0x3fff3fffu);
+    for (int32_t y = 0; y < H + 2; y++, f += P) {
+      if (y < H) {
+        // an LED shares its light with the eight round it, down and then across
+        uint16_t* light = LIGHT + (y % 5) * W;
+        uint16_t* outer = OUTER + (y % 5) * W;
+        for (int32_t x = 0; x < P; x++) DOWN[x] = ((f[x] >> 2) & 0x3fff3fffu) + ((f[x + P] >> 1) & 0x7fff7fffu) + ((f[x + 2 * P] >> 2) & 0x3fff3fffu);
+        for (int32_t x = 0; x < W; x++) {
+          const uint32_t two = ((DOWN[x] >> 2) & 0x3fff3fffu) + ((DOWN[x + 1] >> 1) & 0x7fff7fffu) + ((DOWN[x + 2] >> 2) & 0x3fff3fffu), b = two >> 16, n = (two & 65535) + b;
+          light[x] = n >> 3, outer[x] = b >> 5;
+        }
+      }
+      if (y < 2) continue;
+      // the rays are a net, and it must not show: what an LED differs from those two away is held back by three sixteenths of their light, so that a ripple goes and a fold stays
+      const int32_t Y = y - 2;
+      const uint16_t *up = LIGHT + (imax(0, Y - 2) % 5) * W, *at = LIGHT + (Y % 5) * W, *low = LIGHT + (imin(H - 1, Y + 2) % 5) * W;
+      const uint16_t* outer = OUTER + (Y % 5) * W;
+      for (int32_t x = 0; x < W; x++) WIDE[x + 2] = up[x] + 2 * at[x] + low[x];
+      WIDE[0] = WIDE[1] = WIDE[2], WIDE[W + 2] = WIDE[W + 3] = WIDE[W + 1];
       for (int32_t x = 0; x < W; x++) {
-        const uint32_t two = ((DOWN[x] >> 2) & 0x3fff3fffu) + ((DOWN[x + 1] >> 1) & 0x7fff7fffu) + ((DOWN[x + 2] >> 2) & 0x3fff3fffu), b = two >> 16, n = (two & 65535) + b;
-        if (n < 900) continue;
-        const int32_t i = imin(2047, n >> 5);
-        const uint32_t c = TINT[(((((b >> 5) * INV[i]) >> 11) * 3 >> 6) + wash) * 256 + SEEN[i]];
-        PFCanvas::setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
+        const int32_t a = (WIDE[x] + 2 * WIDE[x + 2] + WIDE[x + 4]) >> 4, t = (a * 3) >> 4, e = at[x] - a, n = a + (e > t ? e - t : e < -t ? e + t : 0);
+        if (n < 112) continue;
+        const uint32_t c = TINT[((((outer[x] * INV[imin(2047, at[x] >> 2)]) >> 11) * 3 >> 6) + wash) * 256 + SEEN[imin(2047, n >> 2)]];
+        PFCanvas::setPixel(x, Y, c >> 16, (c >> 8) & 255, c & 255);
       }
     }
   }

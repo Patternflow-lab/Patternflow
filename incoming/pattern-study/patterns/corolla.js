@@ -18,9 +18,9 @@
 // Buttons: K1 tap draws the drop up round. The rose shuts into one bright bud, and over five seconds it opens again.
 
 const W = 64, H = 128, P = W + 2, N = P * (H + 2); // the light is kept with a rim of one LED round the panel, so that it runs off the edge as bright as it came
-const DOWN = new Uint32Array(P); // a row of light, shared out with the rows above and below
+const DOWN = new Uint32Array(P), LIGHT = new Uint16Array(5 * W), OUTER = new Uint16Array(5 * W), WIDE = new Int32Array(W + 4); // a row of light, shared out with the rows above and below; five rows of how much there is, and how much of it is the outer kind; and a row of it with those two away
 const TICK = 33333; // microseconds, 30 ticks a second
-const GX = 66, GY = 126, BINS = 512; // rays across the drop and down it, as the panel is taller than it is wide; steps of the squared radius
+const GX = 48, GY = 94, BINS = 512; // rays across the drop and down it, as the panel is taller than it is wide; steps of the squared radius
 const HUE = [[0x6e160a, 0xff7d2d, 0xffb78b], [0x8c2c14, 0xffc369, 0xffdeac], [0x731240, 0xff8ca5, 0xffbfcd], [0x2c1287, 0xa06eff, 0xcaafff], [0x06208c, 0x3296ff, 0x8ec5ff], [0x003260, 0x32d7eb, 0x8ee9f4]]; // from the innermost light to the outermost: low, full, hottest
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -125,30 +125,21 @@ function curve(s) {
     const r = RAD[i], near = ease((r - 4000) >> 5);
     T[i] = al - ((ep * i) >> 9) + ((((rip * near) >> 8) * cos(((r * (wave >> 4)) >> 10) - run)) >> 14);
     // how much light goes through: none at the very rim, and none in the middle, where it would all come down in a knot
-    E[i] = (ease((15200 - r) >> 5) * ease(r >> 6) * 1064) >> 16;
+    E[i] = (ease((15200 - r) >> 5) * ease((r + 3000) >> 6) * 996) >> 16;
     M[i] = 28 + ((ease(((r - 6400) * 3) >> 7) * 199) >> 8);
   }
 }
-// how far the light reaches, from three rings of rays, those the lamp is on, so that the picture fills the panel and stays on it
-function frame(s, first) {
-  if (s.slack < 240) { // the bud is drawn to the middle of the panel, and nothing else moves
-    s.cx += (8192 - s.cx) >> 4, s.cy += (16384 - s.cy) >> 4;
-    return;
+// the frame follows the light: where the rays of the last tick came down, and how far from the middle, so that the flower stays whole and in the middle of the panel
+function frame(s, by) {
+  const { sum } = s, n = sum[0] >> 6;
+  if (n < 1) return;
+  const x = (sum[1] / n) | 0, y = (sum[2] / n) | 0; // Q6 LEDs
+  if (s.slack < 240) by = 4; // the bud is drawn to the middle quicker, and is not made larger
+  else {
+    const w = clip(Math.floor((s.sx * (600 + ((60 * sway(s, 7, 3)) >> 14))) / Math.max(64, (sum[3] / n) | 0)), 2200, 14000), h = clip(Math.floor((s.sy * (1400 + ((120 * sway(s, 6, 8)) >> 14))) / Math.max(128, (sum[4] / n) | 0)), 4800, Math.min(24000, w * 3));
+    s.sx += (w - s.sx) >> by, s.sy += (h - s.sy) >> by;
   }
-  const [cd, sd, cb, sb, cg, sg] = s.L, mx = (28 * cos(s.lamp)) >> 14, my = (28 * sin(s.lamp)) >> 14, { LIT } = s;
-  let l = 1 << 20, r = -l, a = l, b = -l, mu = 0, mv = 0, n = 1;
-  for (let k = 0; k < 96; k++) {
-    const g = 15 - (k >> 5) * 2, t = s.T[2 * g * g - 1], x = (cos(k * 2048) * g) >> 4, y = (sin(k * 2048) * g) >> 4;
-    const on = LIT[((mx * x + my * y) >> 14) + 32] * 5 - s.dim;
-    if (on < 0) continue;
-    const xx = (x * x - y * y) >> 14, xy = -((x * y) >> 13), c3 = (x * xx + y * xy) >> 14, s3 = (x * xy - y * xx) >> 14;
-    const U = ((t + cd) * x + cb * xx - sb * xy + cg * c3 - sg * s3 + sd * y) >> 14, V = ((t - cd) * y + sb * xx + cb * xy + sg * c3 + cg * s3 + sd * x) >> 14;
-    l = Math.min(l, U), r = Math.max(r, U), a = Math.min(a, V), b = Math.max(b, V), mu += U * (on >> 3), mv += V * (on >> 3), n += on >> 3;
-  }
-  // Q8 LEDs to a unit of the drop; and the middle of the panel is near where the most light comes down
-  const w = clip(Math.floor(((44 * 256 + ((1500 * sway(s, 7, 3)) >> 14)) * 16384) / Math.max(1, r - l)), 2800, 16000), h = clip(Math.floor(((130 * 256 + ((4000 * sway(s, 6, 8)) >> 14)) * 16384) / Math.max(1, b - a)), 6800, (w * 48) >> 4), by = first ? 0 : 5;
-  s.sx += (w - s.sx) >> by, s.sy += (h - s.sy) >> by;
-  s.cx += (8192 - ((1800 * cos(s.lamp)) >> 14) - ((((((mu / n) | 0) * 5 + ((l + r) >> 1) * 3) >> 3) * s.sx) >> 13) - s.cx) >> by, s.cy += (16384 - ((((((mv / n) | 0) * 5 + ((a + b) >> 1) * 3) >> 3) * s.sy) >> 13) - s.cy) >> by;
+  s.cx += ((2048 - x) * 4) >> by, s.cy += ((4096 - y) * 4) >> by;
 }
 function trace(s) {
   const { F, T, E, M, LIT } = s, p = s.turn = (s.turn + 1) & 31, ox = OX[p];
@@ -160,6 +151,7 @@ function trace(s) {
   let dark = 0; // where the lamp begins
   while (dark < 64 && LIT[dark] < 3) dark++;
   dark = (dark - 32) * 16384;
+  let n = 0, U = 0, V = 0, du = 0, dv = 0; // all the light there is, where its middle is and how far it lies from the panel's
   for (let j = 0; j < GY; j++) {
     const y = YS[j] + OY[(p + ROW[j]) & 31], yy = (y * y) >> 14, y3 = (yy * y) >> 14, tint = my * y;
     let from = FROM[j], end = GX - from;
@@ -178,11 +170,14 @@ function trace(s) {
       }
       const t = T[b], xx = X2[i], u = ((XU[i] + u2 * xx + (u1 + t) * x) >> 14) + u0, v = ((XV[i] + v2 * xx + v1 * x + t * y) >> 14) + v0;
       const px = cx + ((u * sx) >> 13) + 128, py = cy + ((v * sy) >> 13) + 128, X = px >> 8, Y = py >> 8;
+      const e = g >> 3;
+      n += e, U += e * X, V += e * Y, du += e * Math.abs(X - 32), dv += e * Math.abs(Y - 64);
       if (X < 0 || Y < 0 || X > W || Y > H) continue;
       const m = clip(M[b] + sl * 3, 0, 255), gb = (g * m + (((i * 5 + j * 3 + p * 6) & 15) << 4) + 8) >> 8, c = g - gb + gb * 65536, fx = (px & 255) >> 4, fy = (py & 255) >> 4, w3 = (fx * fy) >> 4, w2 = fy - w3, w1 = fx - w3, w0 = 16 - fx - w2, o = Y * P + X;
       if (!((F[o] | F[o + 1] | F[o + P] | F[o + P + 1]) & 0x80008000)) F[o] += c * w0, F[o + 1] += c * w1, F[o + P] += c * w2, F[o + P + 1] += c * w3;
     }
   }
+  s.sum[0] = n, s.sum[1] = U, s.sum[2] = V, s.sum[3] = du, s.sum[4] = dv;
 }
 function hand(s, kv, by) {
   for (let i = 0; i < 4; i++) {
@@ -193,7 +188,7 @@ function hand(s, kv, by) {
 export function setup() {}
 export function update(dt, input, params) {
   const first = !params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
-  if (first) params.st = { F: new Uint32Array(N), ph: new Uint32Array(PACE.length), q: new Int32Array(6), v: new Int32Array(6), L: new Int32Array(6), T: new Int32Array(BINS), E: new Int32Array(BINS + 128), M: new Int32Array(BINS), LIT: new Int32Array(64), is: new Int32Array(4), acc: 0, turn: 0, held: 0, round: 0, slack: 256, dim: 256, gx: 0, gy: 0, lamp: 0, sx: 0, sy: 0, cx: 0, cy: 0 };
+  if (first) params.st = { F: new Uint32Array(N), ph: new Uint32Array(PACE.length), q: new Int32Array(6), v: new Int32Array(6), L: new Int32Array(6), T: new Int32Array(BINS), E: new Int32Array(BINS + 128), M: new Int32Array(BINS), LIT: new Int32Array(64), sum: new Int32Array(5), is: new Int32Array(4), acc: 0, turn: 0, held: 0, round: 0, slack: 256, dim: 256, gx: 0, gy: 0, lamp: 0, sx: 5000, sy: 9000, cx: 8192, cy: 16384 };
   const s = params.st;
   if (first) {
     hand(s, [0, 2, 0, 0.06], 1024);
@@ -201,26 +196,40 @@ export function update(dt, input, params) {
     walk(s);
     for (let i = 0; i < 3; i++) aim(s, i), s.q[2 * i] = s.gx * 256, s.q[2 * i + 1] = s.gy * 256;
     for (let i = 0; i < 200; i++) sim(s);
-    curve(s), frame(s, true);
-    for (let i = 0; i < 24; i++) sim(s), curve(s), frame(s, false), trace(s);
+    curve(s);
+    for (let i = 0; i < 16; i++) trace(s), frame(s, 1);
+    s.F.fill(0);
+    for (let i = 0; i < 24; i++) sim(s), curve(s), frame(s, 5), trace(s);
   }
   if (input && input.btnPressed && input.btnPressed[0]) s.held = 34;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) {
     s.acc -= TICK;
-    hand(s, kv, 16), sim(s), curve(s), frame(s, false), trace(s);
+    hand(s, kv, 16), sim(s), curve(s), frame(s, 5), trace(s);
   }
 }
 export function draw(display, params) {
   const { F } = params.st, wash = 14 + ((14 * sway(params.st, 8, 11)) >> 14);
-  for (let y = 0, o = 0; y < H; y++, o += P) {
-    // an LED shares its light with the eight round it, down and then across, as the rays are a net and it must not show
-    for (let x = 0; x < P; x++) DOWN[x] = ((F[o + x] >>> 2) & 0x3fff3fff) + ((F[o + x + P] >>> 1) & 0x7fff7fff) + ((F[o + x + 2 * P] >>> 2) & 0x3fff3fff);
+  for (let y = 0, o = 0; y < H + 2; y++, o += P) {
+    if (y < H) {
+      // an LED shares its light with the eight round it, down and then across
+      const row = (y % 5) * W;
+      for (let x = 0; x < P; x++) DOWN[x] = ((F[o + x] >>> 2) & 0x3fff3fff) + ((F[o + x + P] >>> 1) & 0x7fff7fff) + ((F[o + x + 2 * P] >>> 2) & 0x3fff3fff);
+      for (let x = 0; x < W; x++) {
+        const two = ((DOWN[x] >>> 2) & 0x3fff3fff) + ((DOWN[x + 1] >>> 1) & 0x7fff7fff) + ((DOWN[x + 2] >>> 2) & 0x3fff3fff), b = two >>> 16, n = (two & 65535) + b;
+        LIGHT[row + x] = n >> 3, OUTER[row + x] = b >> 5;
+      }
+    }
+    if (y < 2) continue;
+    // the rays are a net, and it must not show: what an LED differs from those two away is held back by three sixteenths of their light, so that a ripple goes and a fold stays
+    const Y = y - 2, up = (Math.max(0, Y - 2) % 5) * W, at = (Y % 5) * W, low = (Math.min(H - 1, Y + 2) % 5) * W;
+    for (let x = 0; x < W; x++) WIDE[x + 2] = LIGHT[up + x] + 2 * LIGHT[at + x] + LIGHT[low + x];
+    WIDE[0] = WIDE[1] = WIDE[2], WIDE[W + 2] = WIDE[W + 3] = WIDE[W + 1];
     for (let x = 0; x < W; x++) {
-      const v = ((DOWN[x] >>> 2) & 0x3fff3fff) + ((DOWN[x + 1] >>> 1) & 0x7fff7fff) + ((DOWN[x + 2] >>> 2) & 0x3fff3fff), b = v >>> 16, n = (v & 65535) + b;
-      if (n < 900) continue;
-      const i = Math.min(2047, n >> 5), c = TINT[(((((b >> 5) * INV[i]) >> 11) * 3 >> 6) + wash) * 256 + SEEN[i]];
-      display.setPixel(x, y, c >>> 16, (c >> 8) & 255, c & 255);
+      const a = (WIDE[x] + 2 * WIDE[x + 2] + WIDE[x + 4]) >> 4, t = (a * 3) >> 4, e = LIGHT[at + x] - a, n = a + (e > t ? e - t : e < -t ? e + t : 0);
+      if (n < 112) continue;
+      const c = TINT[((((OUTER[at + x] * INV[Math.min(2047, LIGHT[at + x] >> 2)]) >> 11) * 3 >> 6) + wash) * 256 + SEEN[Math.min(2047, n >> 2)]];
+      display.setPixel(x, Y, c >>> 16, (c >> 8) & 255, c & 255);
     }
   }
 }
