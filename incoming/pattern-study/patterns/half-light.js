@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Half-Light
 // Family:  shadow
-// Idea:    Two lamps shine through one long band of silk in a dark room. Each throws it on the wall in its own colour, so one band is seen twice, in ember and in sea, and where the two cross the light burns ivory.
+// Idea:    Two lamps shine through one long band of silk in a dark room. Each throws it on the wall in its own colour, so one band is seen twice, in ember and in sea, and where the two cross the light burns gold.
 // Author:  patternflow-lab
 // Date:    2026-12-24
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Split=-1..1, Bends=0..4, Twist=-1..1, Away=-1..1
 //
-// Knob 1: Split. How far apart the two lamps stand. At -1 they are nearly one and the two colours lie over each other in ivory; at 0 they weave; at 1 each goes its own way.
+// Knob 1: Split. How far apart the two lamps stand. At -1 they are nearly one and the two colours lie over each other in gold; at 0 they weave; at 1 each goes its own way.
 // Knob 2: Bends. How much of the band is gathered into the panel. At 0 one long slow lean; at 2 an S; at 4 bend after bend.
 // Knob 3: Twist. How the band turns along its length. At -1 it hangs broad and flat; at 0 it narrows to its edge once or twice; at 1 it is wound like a cord.
 // Knob 4: Away. How far the band hangs from the wall. At -1 it all but touches and its edges are sharp; at 1 it is close to the lamps and they melt.
@@ -23,12 +23,13 @@ const TICK = 200000; // microseconds; the frames between two ticks are drawn bet
 const FULL = 180000; // as far as a node may go, 1024 to an LED; it comes nowhere near
 const RUB = 9000; // how the band's own stuff wears its kinks out, Q16
 const LEVEL = 235, SLANT = -27; // how bright the band is where the light comes through, and how much more on its near side
-const WARM = 130, COOL = -60; // where both lamps come through, the warm one burns up and the cool one steps back, Q8
+const WARM = 110, COOL = -150; // where both lamps come through, the warm one burns up and the cool one steps back, Q8
+const PLEAT = 24576, SHEEN = 88, TWINE = 30; // soft folds run along the band: how many lie side by side, 16384 to one, how bright they are, and how fast they wander across it
 const SWAP = 3200000; // microseconds a tap takes to turn the picture inside out
 const NG = 5; // breaths of air at once, for each of sway, depth and twist
 const BROAD = 3400, THICK = 860; // the band is flat but not thin: half its breadth and half its thickness, Q8
 const FREE = 4608, REST = 3584; // how far aside a lamp may throw the band before it is held back, and how much further it can go at all, Q8
-const LAMP_A = [0x000000, 0x80203c, 0xf88068, 0xffe2b0], LAMP_B = [0x000000, 0x0c3e4c, 0x1c889c, 0xa4ecdc], DEEP = [0x000000, 0x3a0c26, 0x701e4c, 0x701e4c];
+const LAMP_A = [0x000000, 0x80203c, 0xf88068, 0xffd290], LAMP_B = [0x000000, 0x0c3e4c, 0x1c889c, 0xa4ecdc], DEEP = [0x000000, 0x3a0c26, 0x701e4c, 0x701e4c];
 // e to the minus z squared, z in sixteenths, Q14
 const BELL = [16384, 16320, 16130, 15818, 15391, 14860, 14235, 13530, 12760, 11940, 11086, 10213, 9335, 8467, 7619, 6803, 6027, 5298, 4621, 3999, 3434, 2926, 2474, 2075, 1727, 1426, 1168, 950, 766, 613, 487, 384, 300, 233, 179, 137, 104, 78, 58, 43, 32, 23, 17, 12, 9, 6, 4, 3, 2, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
@@ -127,7 +128,7 @@ function step(s) {
 }
 const ints = (n) => new Int32Array(n);
 function newState() {
-  const s = { rs: 1, acc: 0, spin: 0, lead: 0, coil: 0, ph: [0, 0], lit: 0, wall: 0, h: [ints(N), ints(N), ints(N)], o: [ints(N), ints(N), ints(N)], G: [[], [], []], V: [ints(N), ints(N), ints(N)], E: [], Z: [], AX: [ints(W), ints(W)], C: [ints(W), ints(W)], EX: ints(W), S: [ints(W), ints(W)], end: [0, 0] };
+  const s = { rs: 1, acc: 0, spin: 0, lead: 0, coil: 0, ph: [0, 0], lit: 0, wall: 0, h: [ints(N), ints(N), ints(N)], o: [ints(N), ints(N), ints(N)], G: [[], [], []], V: [ints(N), ints(N), ints(N)], E: [], Z: [], AX: [ints(W), ints(W)], C: [ints(W), ints(W)], EX: ints(W), F: [ints(H + 2), ints(H + 2)], S: [ints(W), ints(W)], end: [0, 0] };
   for (const G of s.G) for (let g = 0; g < NG; g++) G.push({ n: 0, d: 0, at: 0, r: 0, a: 0 });
   for (let i = 0; i < 4; i++) s.E.push(ints(H + 2)), s.Z.push(ints(H + 2));
   return s;
@@ -163,7 +164,7 @@ export function update(dt, input, params) {
   }
 }
 export function draw(display, params) {
-  const s = params.st, { E, Z, AX, C, EX, V } = s, f = Math.floor((s.acc * 32) / TICK), e = 32 - f;
+  const s = params.st, { E, Z, F, AX, C, EX, V } = s, f = Math.floor((s.acc * 32) / TICK), e = 32 - f;
   // the band between two ticks: sway and depth in 256ths of an LED, held softly inside the panel, and twist in 65536ths of a turn
   for (let k = 0; k < 3; k++) {
     const h = s.h[k], o = s.o[k], v = V[k], m = k === 0 ? 34 * 256 : 26 * 256;
@@ -199,14 +200,14 @@ export function draw(display, params) {
       const c = sin(a + 16384), d = sin(a);
       // the band cut across is an oval; what it hides from the lamp ends where the lamp's light grazes it
       const p = (BROAD * (c + ((d * tx) >> 8))) >> 14, r = (THICK * (((c * tx) >> 8) - d)) >> 14, half = Math.max(1, root(p * p + r * r));
-      const lean = Math.trunc((((BROAD * d) >> 14) * p + ((THICK * c) >> 14) * r) / half), s = at(V[0]) + ((tx * z) >> 8), o = mag(s) - FREE;
-      const aside = o > 0 ? FREE + Math.trunc((o * REST) / (o + REST)) : mag(s), x = 32 * 256 + (s < 0 ? -aside : aside);
-      E1[y] = x - half, E2[y] = x + half, Z1[y] = Math.max(0, z - lean), Z2[y] = Math.max(0, z + lean);
+      const lean = Math.trunc((((BROAD * d) >> 14) * p + ((THICK * c) >> 14) * r) / half), sway = at(V[0]) + ((tx * z) >> 8), o = mag(sway) - FREE;
+      const aside = o > 0 ? FREE + Math.trunc((o * REST) / (o + REST)) : mag(sway), x = 32 * 256 + (sway < 0 ? -aside : aside);
+      F[l][y] = ((u * TWINE) >> 16) + (s.coil >> 6), E1[y] = x - half, E2[y] = x + half, Z1[y] = Math.max(0, z - lean), Z2[y] = Math.max(0, z + lean);
     }
   }
   const ox = (sin(tip + 16384) * 18) >> 14, oy = (sin(tip) * 30) >> 14, px = 32 + ((sin(s.ph[0] >>> 16) * 9) >> 14), py = 64 + ((sin(s.ph[1] >>> 16) * 18) >> 14);
   const pool = (d, r) => bell(Math.min(16384, Math.floor((mag(d) * 4096) / r))) >> 6; // Q8
-  const far = (v, m) => 256 - (((256 - v) * (200 + ((m * 56) >> 8))) >> 8); // in the dark the light runs further along the band
+  const far = (v, m) => 256 - (((256 - v) * (165 + ((m * 91) >> 8))) >> 8); // in the dark the light runs further along the band
   for (let x = 0; x < W; x++) AX[0][x] = pool(x - px + ox, 42), AX[1][x] = pool(x - px - ox, 44), EX[x] = pool(x - 32, 60);
   for (let y = 0; y < H; y++) {
     // how far this row has gone from light in the dark (0) to shadow on a lit wall (256): the middle first
@@ -215,8 +216,9 @@ export function draw(display, params) {
     for (let l = 0; l < 2; l++) {
       const D = C[l].fill(256), S = s.S[l];
       // where the band lets the light through, the side of it nearer the wall, which is the sharp one, is the brighter
-      const e1 = E[2 * l][y + 1], e2 = E[2 * l + 1][y + 1], z1 = Z[2 * l][y + 1], z2 = Z[2 * l + 1][y + 1], g = Math.trunc((clip(z2 - z1, -4600, 4600) * SLANT) / Math.max(16, (e2 - e1) >> 4)); // Q8 of a 256th, to a 16th of an LED
-      for (let x = 0, v = (LEVEL << 8) + ((128 - ((e1 + e2) >> 1)) >> 4) * g; x < W; x++, v += 16 * g) S[x] = clip(v >> 8, 70, 384);
+      const e1 = E[2 * l][y + 1], e2 = E[2 * l + 1][y + 1], z1 = Z[2 * l][y + 1], z2 = Z[2 * l + 1][y + 1], wide = Math.max(16, (e2 - e1) >> 4);
+      const g = Math.trunc((clip(z2 - z1, -4600, 4600) * SLANT) / wide), t = Math.trunc(PLEAT / wide), deep = clip(((wide - 90) * SHEEN) >> 8, 0, SHEEN); // Q8 of a 256th and Q4 of a 1024th of a turn, to a 16th of an LED
+      for (let x = 0, v = (LEVEL << 8) + ((128 - ((e1 + e2) >> 1)) >> 4) * g, f = ((128 - e1) >> 4) * t + (F[l][y + 1] << 4); x < W; x++, v += 16 * g, f += 16 * t) S[x] = clip((v >> 8) + ((SIN[(f >> 4) & 1023] * deep) >> 14), 50, 384);
       for (let k = 0; k < 2; k++) {
         // the shadow begins at its left edge and ends at its right one, each over its own softness
         const P = E[2 * l + k], p = P[y + 1], lean = Math.min(256, mag(P[y + 2] - P[y]) >> 5), soft = ((180 + ((Z[2 * l + k][y + 1] * 34) >> 8)) * ROOT[lean]) >> 8, inv = Math.floor(8388608 / soft); // Q16, 128 to a softness

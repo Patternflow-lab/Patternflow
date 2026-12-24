@@ -15,8 +15,8 @@
 // edges for each lamp on each of 130 rows: twelve multiplies for the curve, a
 // square root in thirteen steps and one division. A row then takes four divisions
 // for how soft its edges are, and an LED inside an edge one multiply and a table.
-// An LED no light reaches is skipped; the others take six multiplies and a table
-// for each lamp. On a lit wall every LED does. setup() builds the tables and runs
+// An LED no light reaches is skipped; the others take a table for the folds and six
+// multiplies and a table for the colour, for each lamp. On a lit wall every LED does. setup() builds the tables and runs
 // the band for its first 140 seconds. No libm, and nothing is allocated.
 
 #pragma once
@@ -42,12 +42,13 @@ constexpr int32_t TICK = 200000;                   // microseconds; the frames b
 constexpr int32_t FULL = 180000;                   // as far as a node may go, 1024 to an LED; it comes nowhere near
 constexpr int32_t RUB = 9000;                      // how the band's own stuff wears its kinks out, Q16
 constexpr int32_t LEVEL = 235, SLANT = -27;         // how bright the band is where the light comes through, and how much more on its near side
-constexpr int32_t WARM = 130, COOL = -60;            // where both lamps come through, the warm one burns up and the cool one steps back, Q8
+constexpr int32_t WARM = 110, COOL = -150;           // where both lamps come through, the warm one burns up and the cool one steps back, Q8
+constexpr int32_t PLEAT = 24576, SHEEN = 88, TWINE = 30;  // soft folds run along the band: how many lie side by side, 16384 to one, how bright they are, and how fast they wander across it
 constexpr int32_t SWAP = 3200000;                  // microseconds a tap takes to turn the picture inside out
 constexpr int32_t NG = 5;                          // breaths of air at once, for each of sway, depth and twist
 constexpr int32_t BROAD = 3400, THICK = 860;       // the band is flat but not thin: half its breadth and half its thickness, Q8
 constexpr int32_t FREE = 4608, REST = 3584;        // how far aside a lamp may throw the band before it is held back, and how much further it can go at all, Q8
-static const uint32_t LAMP_A[4] = {0x000000, 0x80203c, 0xf88068, 0xffe2b0};
+static const uint32_t LAMP_A[4] = {0x000000, 0x80203c, 0xf88068, 0xffd290};
 static const uint32_t LAMP_B[4] = {0x000000, 0x0c3e4c, 0x1c889c, 0xa4ecdc};
 static const uint32_t DEEP[4] = {0x000000, 0x3a0c26, 0x701e4c, 0x701e4c};
 static const int32_t PUSH[3] = {1536, 1664, 2048};  // how strong the air is on sway, depth and twist, in 64ths of a node's unit
@@ -70,6 +71,7 @@ static int32_t node[3][2][N];                       // sway, depth and twist, no
 static int32_t now;                                 // which of the two is now
 static int32_t V[3][N];                             // the band as it is drawn
 static int32_t E[4][H + 2], Z[4][H + 2];            // the two edges for each lamp, and how far from the wall each is
+static int32_t F[2][H + 2];                         // where the folds stand on every row, 1024ths of a turn
 static int32_t AX[2][W], EX[W], C[2][W], S[2][W];
 static Breath G[3][NG];
 static uint32_t rs, ph[2];
@@ -233,8 +235,9 @@ static void edges(int32_t l, int32_t tx, int32_t ty, int32_t per, int32_t turn, 
     const int32_t c = sin16(a + 16384), d = sin16(a);
     // the band cut across is an oval; what it hides from the lamp ends where the lamp's light grazes it
     const int32_t p = (BROAD * (c + ((d * tx) >> 8))) >> 14, r = (THICK * (((c * tx) >> 8) - d)) >> 14, half = imax(1, root(p * p + r * r));
-    const int32_t lean = (((BROAD * d) >> 14) * p + ((THICK * c) >> 14) * r) / half, s = curve(V[0] + i, q) + ((tx * z) >> 8), o = mag(s) - FREE;
-    const int32_t aside = o > 0 ? FREE + o * REST / (o + REST) : mag(s), x = 32 * 256 + (s < 0 ? -aside : aside);
+    const int32_t lean = (((BROAD * d) >> 14) * p + ((THICK * c) >> 14) * r) / half, sway = curve(V[0] + i, q) + ((tx * z) >> 8), o = mag(sway) - FREE;
+    const int32_t aside = o > 0 ? FREE + o * REST / (o + REST) : mag(sway), x = 32 * 256 + (sway < 0 ? -aside : aside);
+    F[l][y] = ((u * TWINE) >> 16) + (coil >> 6);
     E1[y] = x - half;
     E2[y] = x + half;
     Z1[y] = imax(0, z - lean);
@@ -265,9 +268,10 @@ static void shade(int32_t l, int32_t y, int32_t& from, int32_t& to) {
   to = imax(to, hi);
   // where the band lets the light through, the side of it nearer the wall, which is the sharp one, is the brighter
   const int32_t e1 = E[2 * l][y + 1], e2 = E[2 * l + 1][y + 1], z1 = Z[2 * l][y + 1], z2 = Z[2 * l + 1][y + 1];
-  const int32_t g = clip(z2 - z1, -4600, 4600) * SLANT / imax(16, (e2 - e1) >> 4);  // Q8 of a 256th, to a 16th of an LED
-  int32_t v = LEVEL * 256 + ((128 - ((e1 + e2) >> 1)) >> 4) * g + 16 * g * lo;
-  for (int32_t x = lo; x < hi; x++, v += 16 * g) T[x] = clip(v >> 8, 70, 384);
+  const int32_t wide = imax(16, (e2 - e1) >> 4), deep = clip(((wide - 90) * SHEEN) >> 8, 0, SHEEN);
+  const int32_t g = clip(z2 - z1, -4600, 4600) * SLANT / wide, t = PLEAT / wide;  // Q8 of a 256th and Q4 of a 1024th of a turn, to a 16th of an LED
+  int32_t v = LEVEL * 256 + ((128 - ((e1 + e2) >> 1)) >> 4) * g + 16 * g * lo, f = ((128 - e1) >> 4) * t + F[l][y + 1] * 16 + 16 * t * lo;
+  for (int32_t x = lo; x < hi; x++, v += 16 * g, f += 16 * t) T[x] = clip((v >> 8) + ((SIN[(f >> 4) & 1023] * deep) >> 14), 50, 384);
 }
 
 void draw() {
@@ -312,7 +316,7 @@ void draw() {
   const int32_t *a = AX[0], *b = AX[1], *ca = C[0], *cb = C[1], *sa = S[0], *sb = S[1];
   for (int32_t y = 0; y < H; y++) {
     // how far this row has gone from light in the dark (0) to shadow on a lit wall (256): the middle first
-    const int32_t m = EASE[clip(wall / 6250 - mag(y - 64) * 4, 0, 256)], dim = 200 + ((m * 56) >> 8);  // in the dark the light runs further along the band
+    const int32_t m = EASE[clip(wall / 6250 - mag(y - 64) * 4, 0, 256)], dim = 165 + ((m * 91) >> 8);  // in the dark the light runs further along the band
     const int32_t ya = 256 - (((256 - pool(y - py + oy, 70)) * dim) >> 8), yb = 256 - (((256 - pool(y - py - oy, 80)) * dim) >> 8), ye = (pool(y - 64, 100) * m) >> 8;
     int32_t from = W, to = 0;  // the LEDs of this row the band has a part in; on a lit wall they all count
     shade(0, y, from, to);
