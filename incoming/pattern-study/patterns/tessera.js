@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Tessera
 // Family:  geometry
-// Idea:    Five sets of ruled lines cross the whole panel, and every tile between them is painted by how many lines lie before it. The lines swell and turn about the middle and slide through one another, so stars and kites and pentagons keep locking together and coming apart, and a wave of colour runs outward through them.
+// Idea:    Five sets of ruled lines cross the whole panel, and every tile between them is painted by how many lines lie before it, so the colours climb across the panel from night through mint and cream to crimson and into night again. The lines swell and turn in surges and slide through one another, and stars and kites and pentagons keep locking together and coming apart.
 // Author:  patternflow-lab
 // Date:    2026-12-24
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -17,11 +17,11 @@
 // Knob 4: Size. How large the tiles are: four or five fill the panel at -1, some hundreds at 1.
 // Buttons: K1 tap strikes the middle. A ring of colour bends every line it crosses on its way to the edges, the tiles jump outward and settle, and the whole mosaic turns the other way.
 
-const W = 64, H = 128, SETS = 7, COLOURS = 5, RINGS = 1136; // sets of lines at most; steps of the radius, 16 to an LED
+const W = 64, H = 128, SETS = 7, COLOURS = 8, RINGS = 1136; // sets of lines at most; steps of the radius, 16 to an LED
 const TICK = 16667; // microseconds, 60 ticks a second
 const HITS = 3, REACH = 272; // knocks on their way out at once, and how far to each side of itself one bends the lines
-const PAINT = [0x0e1238, 0x1f7f86, 0xf0deb4, 0xe0523a, 0x4c1638]; // ink, teal, cream, coral, wine, and ink again
-const STONE = [0x2c48b0, 0x24a0a0, 0xf4e4c0, 0xf0603c, 0xa82c60]; // the same as stones in the dark
+const PAINT = [0x0a0c2a, 0x14246c, 0x1f6f9c, 0x6fc4b8, 0xf4e8c4, 0xf2703c, 0xa01c40, 0x300c3c]; // ink, navy, blue, mint, cream, coral, crimson, plum, and ink again
+const STONE = [0x1c2c80, 0x2c48b0, 0x24a0c0, 0x80dcc8, 0xf4e8c4, 0xf4783c, 0xc02850, 0x5c24a0]; // the same as stones in the dark
 // how fast each clock runs, 2^32 to a turn: the two that swell it, the one that turns it, two that carry it about, two that slide the sets, the wave, and two for the way the colours lean
 const RATE = [15949858, 9797770, 7974929, 1936769, 1287381, 1583593, 6038161, 17089134, 808886, 489889];
 
@@ -51,7 +51,7 @@ export function setup() {}
 export function update(dt, input, params) {
   const first = !params.st;
   if (first) {
-    params.st = { ph: Uint32Array.from(RATE, rnd32), turn: rnd32(), tint: (rnd32() >>> 8) * 5, k: new Int32Array(4), want: new Int32Array(4), hit: new Int32Array(HITS).fill(-1), acc: 0, way: 1, spin: 16384, jolt: 0, kick: 0, push: new Int32Array(RINGS), wc: new Int32Array(RINGS), ws: new Int32Array(RINGS) };
+    params.st = { ph: Uint32Array.from(RATE, rnd32), turn: rnd32(), tint: (rnd32() >>> 8) * 8, k: new Int32Array(4), want: new Int32Array(4), hit: new Int32Array(HITS).fill(-1), acc: 0, way: 1, spin: 16384, jolt: 0, kick: 0, push: new Int32Array(RINGS), wc: new Int32Array(RINGS), ws: new Int32Array(RINGS) };
   }
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   for (let i = 0; i < 4; i++) {
@@ -71,8 +71,8 @@ function step(s) {
   s.spin += (s.way * 16384 - s.spin) >> 4;
   // it turns in surges, a little further one way than back
   s.turn = (s.turn + ((((1139276 >> 7) * 16384 + 30262 * cos16(s.ph[2] >>> 16)) >> 14) * s.spin >> 7)) >>> 0;
-  s.tint += fl(5600000 / (768 + (s.k[1] >> 8))); // the colours move up by one in some thirteen seconds
-  if (s.tint >= 83886080) s.tint -= 83886080;
+  s.tint += fl(8000000 / (768 + (s.k[1] >> 8))); // the colours move up by one in some ten seconds
+  if (s.tint >= 134217728) s.tint -= 134217728;
   for (let i = 0; i < HITS; i++) if (s.hit[i] >= 0 && ++s.hit[i] > 110) s.hit[i] = -1;
   s.kick += (s.jolt - s.kick) >> 2, s.jolt -= s.jolt >> 4;
 }
@@ -81,11 +81,11 @@ export function draw(display, params) {
   const s = params.st, k = [0, 1, 2, 3].map((i) => (s.k[i] + 128) >> 8), swing = (i, by) => (sin16(s.ph[i] >>> 16) * by) >> 14;
   const bow = 38 + ((k[0] * (k[0] < 0 ? 294 : 243)) >> 8), folds = 768 + k[1], more = folds - 1280;
   // how far apart the lines of a set are, Q8 of an LED, and how many there are to an LED, Q16
-  const apart = (5376 * two(swing(0, 983) + swing(1, 541) + s.kick - k[3] * 12 + ((750 * more) >> 8) - ((((77 * more) >> 8) * more) >> 8))) >> 14, per = fl(16777216 / apart);
+  const apart = (6100 * two(swing(0, 800) + swing(1, 470) + s.kick - k[3] * 12 + ((750 * more) >> 8) - ((((77 * more) >> 8) * more) >> 8))) >> 14, per = fl(16777216 / apart);
   // each set: which way it looks, how far along it is, and how much of it there is yet
   const X = [], Y = [], at = [], own = [], slide = swing(5, 27525), tx = swing(3, 28087), ty = swing(4, 43691);
   // one slope laid under every set alike: it hardly turns a line, but the colours lean across the panel by it
-  const lean = 430 + swing(9, 430), lx = (cos16(s.ph[8] >>> 16) * lean) >> 14, ly = (sin16(s.ph[8] >>> 16) * lean) >> 14;
+  const lean = 740 + swing(9, 190), lx = (cos16(s.ph[8] >>> 16) * lean * 3) >> 15, ly = (sin16(s.ph[8] >>> 16) * lean) >> 14;
   for (let i = 0; i < SETS && folds > i * 256; i++) {
     const w = Math.min(256, folds - i * 256), u = (w * w * (768 - 2 * w)) >> 16, a = fl((i * 16777216) / folds) + (s.turn >>> 16) - 16384, c = cos16(a), n = sin16(a);
     X.push(((((c * per) >> 14) + lx) * u) >> 8), Y.push(((((n * per) >> 14) + ly) * u) >> 8), own.push(u);
@@ -120,7 +120,7 @@ export function draw(display, params) {
     else {
       if (frame && d > 256) {
         const q = (((d - 256) * rims) >> 12) + 96, f = q & 255;
-        if (q & 256) c = mix(c, P[(n + 2) % COLOURS], (Math.min(256, ((Math.min(f, 256 - f) * rim) >> 8) + 128) * full) >> 8);
+        if (q & 256) c = mix(c, P[(n + 3) % COLOURS], (Math.min(256, ((Math.min(f, 256 - f) * rim) >> 8) + 128) * full) >> 8);
       }
       if (d < 128) c = mix(c, P[(near & 1 ? n + 1 : n - 1) % COLOURS], 128 - d);
     }

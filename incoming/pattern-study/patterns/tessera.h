@@ -34,12 +34,12 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t SETS = 7, COLOURS = 5, RINGS = 1136;  // sets of lines at most; steps of the radius, 16 to an LED
+constexpr int32_t SETS = 7, COLOURS = 8, RINGS = 1136;  // sets of lines at most; steps of the radius, 16 to an LED
 constexpr int32_t TICK = 16667;                         // microseconds, 60 ticks a second
 constexpr int32_t HITS = 3, REACH = 272;                // knocks on their way out at once, and how far to each side of itself one bends the lines
 constexpr int32_t CLOCKS = 10;
-static const uint32_t PAINT[COLOURS] = {0x0e1238, 0x1f7f86, 0xf0deb4, 0xe0523a, 0x4c1638};  // ink, teal, cream, coral, wine, and ink again
-static const uint32_t STONE[COLOURS] = {0x2c48b0, 0x24a0a0, 0xf4e4c0, 0xf0603c, 0xa82c60};  // the same as stones in the dark
+static const uint32_t PAINT[COLOURS] = {0x0a0c2a, 0x14246c, 0x1f6f9c, 0x6fc4b8, 0xf4e8c4, 0xf2703c, 0xa01c40, 0x300c3c};  // ink, navy, blue, mint, cream, coral, crimson, plum, and ink again
+static const uint32_t STONE[COLOURS] = {0x1c2c80, 0x2c48b0, 0x24a0c0, 0x80dcc8, 0xf4e8c4, 0xf4783c, 0xc02850, 0x5c24a0};  // the same as stones in the dark
 // how fast each clock runs, 2^32 to a turn: the two that swell it, the one that turns it, two that carry it about, two that slide the sets, the wave, and two for the way the colours lean
 static const uint32_t RATE[CLOCKS] = {15949858, 9797770, 7974929, 1936769, 1287381, 1583593, 6038161, 17089134, 808886, 489889};
 
@@ -84,8 +84,6 @@ static inline uint32_t mix(uint32_t a, uint32_t b, uint32_t w) {
   const uint32_t rb = (((a & 0xff00ff) * (256 - w) + (b & 0xff00ff) * w) >> 8) & 0xff00ff;
   return rb | ((((a & 0x00ff00) * (256 - w) + (b & 0x00ff00) * w) >> 8) & 0x00ff00);
 }
-// the rest after fives, for the counts an LED can have
-static inline int32_t five(int32_t n) { return n - 5 * ((n * 13108) >> 16); }
 
 void setup() {
   for (int32_t i = 0; i <= 512; i++) {
@@ -98,7 +96,7 @@ void setup() {
   for (int32_t i = 0; i < RINGS; i++) BOWED[i] = root(256 * (i * i + 23040)) - 2428, WOUND[i] = (56743 * i) / (i + 720);
   for (int32_t i = 0; i < CLOCKS; i++) ph[i] = esp_random();
   turn_ = esp_random();
-  tint = (int32_t)(esp_random() >> 8) * 5;
+  tint = (int32_t)(esp_random() >> 8) * 8;
   for (int32_t i = 0; i < HITS; i++) hit[i] = -1;
   acc = jolt = kick = 0, way = 1, spin = 16384;
   fresh = true;
@@ -110,8 +108,8 @@ static void step() {
   spin += (way * 16384 - spin) >> 4;
   // it turns in surges, a little further one way than back
   turn_ += (uint32_t)(((((1139276 >> 7) * 16384 + 30262 * cos16((int32_t)(ph[2] >> 16))) >> 14) * spin) >> 7);
-  tint += 5600000 / (768 + (k_[1] >> 8));  // the colours move up by one in some thirteen seconds
-  if (tint >= 83886080) tint -= 83886080;
+  tint += 8000000 / (768 + (k_[1] >> 8));  // the colours move up by one in some ten seconds
+  if (tint >= 134217728) tint -= 134217728;
   for (int32_t i = 0; i < HITS; i++)
     if (hit[i] >= 0 && ++hit[i] > 110) hit[i] = -1;
   kick += (jolt - kick) >> 2, jolt -= jolt >> 4;
@@ -143,12 +141,12 @@ void draw() {
   for (int32_t i = 0; i < 4; i++) k[i] = (k_[i] + 128) >> 8;
   const int32_t bow = 38 + ((k[0] * (k[0] < 0 ? 294 : 243)) >> 8), folds = 768 + k[1], more = folds - 1280;
   // how far apart the lines of a set are, Q8 of an LED, and how many there are to an LED, Q16
-  const int32_t apart = (int32_t)(((int64_t)5376 * two(swing(0, 983) + swing(1, 541) + kick - k[3] * 12 + ((750 * more) >> 8) - ((((77 * more) >> 8) * more) >> 8))) >> 14), per = 16777216 / apart;
+  const int32_t apart = (int32_t)(((int64_t)6100 * two(swing(0, 800) + swing(1, 470) + kick - k[3] * 12 + ((750 * more) >> 8) - ((((77 * more) >> 8) * more) >> 8))) >> 14), per = 16777216 / apart;
   // each set: which way it looks, how far along it is, and how much of it there is yet
   int32_t X[SETS], Y[SETS], at[SETS], sets = 0, own = 256;
   const int32_t slide = swing(5, 27525), tx = swing(3, 28087), ty = swing(4, 43691);
   // one slope laid under every set alike: it hardly turns a line, but the colours lean across the panel by it
-  const int32_t lean = 430 + swing(9, 430), lx = (cos16((int32_t)(ph[8] >> 16)) * lean) >> 14, ly = (sin16((int32_t)(ph[8] >> 16)) * lean) >> 14;
+  const int32_t lean = 740 + swing(9, 190), lx = (cos16((int32_t)(ph[8] >> 16)) * lean * 3) >> 15, ly = (sin16((int32_t)(ph[8] >> 16)) * lean) >> 14;
   for (int32_t i = 0; i < SETS && folds > i * 256; i++, sets++) {
     const int32_t w = imin(256, folds - i * 256), u = (w * w * (768 - 2 * w)) >> 16, a = (i * 16777216) / folds + (int32_t)(turn_ >> 16) - 16384, c = cos16(a), n = sin16(a);
     X[i] = ((((c * per) >> 14) + lx) * u) >> 8, Y[i] = ((((n * per) >> 14) + ly) * u) >> 8, own = u;  // only the last can be on its way
@@ -202,7 +200,7 @@ void draw() {
     }
     for (int32_t x = 0; x < FRAME_W; x++) {
       const int32_t d = ((near_[x] >> 1) * apart) >> 16;
-      uint32_t c = P[five(n[x])];
+      uint32_t c = P[n[x] & 7];
       if (dark) {
         const int32_t w = clip(d - gap + 128, 0, 256);
         if (!w) continue;
@@ -210,9 +208,9 @@ void draw() {
       } else {
         if (frame && d > 256) {
           const int32_t q = (((d - 256) * rims) >> 12) + 96, f = q & 255;
-          if (q & 256) c = mix(c, P[five(n[x] + 2)], (imin(256, ((imin(f, 256 - f) * rim) >> 8) + 128) * full) >> 8);
+          if (q & 256) c = mix(c, P[(n[x] + 3) & 7], (imin(256, ((imin(f, 256 - f) * rim) >> 8) + 128) * full) >> 8);
         }
-        c = mix(c, P[five(n[x] - 1 + ((near_[x] & 1) << 1))], imax(0, 128 - d));  // the same work on a line and off it
+        c = mix(c, P[(n[x] - 1 + ((near_[x] & 1) << 1)) & 7], imax(0, 128 - d));  // the same work on a line and off it
       }
       PFCanvas::setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
     }
