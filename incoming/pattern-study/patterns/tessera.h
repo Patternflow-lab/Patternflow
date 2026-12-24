@@ -34,13 +34,14 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t SETS = 7, COLOURS = 8, RINGS = 1136;  // sets of lines at most; steps of the radius, 16 to an LED
+constexpr int32_t SETS = 7, COLOURS = 8, LEVELS = 64, RINGS = 1136;  // sets of lines at most; steps of the radius, 16 to an LED
 constexpr int32_t TICK = 16667;                         // microseconds, 60 ticks a second
 constexpr int32_t HITS = 3, REACH = 272;                // knocks on their way out at once, and how far to each side of itself one bends the lines
 constexpr int32_t CLOCKS = 10;
 static const uint32_t PAINT[COLOURS] = {0x0c0e30, 0x182c7c, 0x1f6f9c, 0x6fc4b8, 0xf4e8c4, 0xf2703c, 0xa01c40, 0x3c1048};  // ink, navy, blue, mint, cream, coral, crimson, plum, and ink again
 static const uint32_t STONE[COLOURS] = {0x1c2c80, 0x2c48b0, 0x24a0c0, 0x80dcc8, 0xf4e8c4, 0xf4783c, 0xc02850, 0x5c24a0};  // the same as stones in the dark
-// how fast each clock runs, 2^32 to a turn: the two that swell it, the one that turns it, two that carry it about, two that slide the sets, the wave, and two for the way the colours lean
+static const uint32_t DUSK[COLOURS] = {0x04040e, 0x0a1238, 0x0c2c4c, 0x104450, 0x6c3a14, 0x5a1a10, 0x3c0a1c, 0x200a30};   // what each sinks to away from the lamp: cream to amber, mint to deep blue
+// how fast each clock runs, 2^32 to a turn: the two that swell it, the one that turns it, two that carry it about, two that slide the sets, the wave, and two for the way the colours lean and the lamp goes
 static const uint32_t RATE[CLOCKS] = {15949858, 9797770, 7974929, 1936769, 1287381, 1583593, 6038161, 17089134, 808886, 489889};
 
 float bowK = 0.0f, foldsK = 2.0f, inlayK = 0.0f, sizeK = 0.06f;  // where the Lab opens them
@@ -79,6 +80,8 @@ static int32_t two(int32_t e) {
   const int32_t i = (e >> 4) & 255, a = TWO[i] + 16384, b = TWO[i + 1] + 16384, v = a + (((b - a) * (e & 15)) >> 4), n = e >> 12;
   return n < 0 ? v >> -n : v << n;
 }
+// how much of the lamp is left so many 16ths of an LED to one side of it, Q14
+static int32_t glow(int32_t d) { return two(-((((d * d) >> 4) * 747) >> 12)); }
 // two colours, w of 256 of the second
 static inline uint32_t mix(uint32_t a, uint32_t b, uint32_t w) {
   const uint32_t rb = (((a & 0xff00ff) * (256 - w) + (b & 0xff00ff) * w) >> 8) & 0xff00ff;
@@ -169,8 +172,15 @@ void draw() {
     for (int32_t i = imax(0, mid - REACH); i < end; i++) push[i] += ((16384 + cos16((i - mid) * 120)) * 29491) >> 14;
   }
   const int32_t dark = imax(0, -k[2]), frame = imax(0, k[2]);
-  uint32_t P[COLOURS];
-  for (int32_t i = 0; i < COLOURS; i++) P[i] = mix(PAINT[i], STONE[i], dark);
+  // a lamp wanders behind the glass, and a knock turns it up: the colours for each step of its light, and its light along the panel and across
+  static uint32_t shades[(LEVELS + 1) * COLOURS];
+  for (int32_t i = 0; i < COLOURS; i++) {
+    const uint32_t lit = mix(PAINT[i], STONE[i], dark);
+    for (int32_t l = 0; l <= LEVELS; l++) shades[l * COLOURS + i] = mix(DUSK[i], lit, l * 4);
+  }
+  const int32_t lampX = 504 + ((sin16((int32_t)((ph[3] + ph[8]) >> 16)) * 192) >> 14), lampY = 1016 + ((sin16((int32_t)((ph[4] + ph[9]) >> 16)) * 640) >> 14), power = 71 + (kick >> 4);
+  int32_t along[FRAME_W];
+  for (int32_t x = 0; x < FRAME_W; x++) along[x] = glow(16 * x - lampX);
   const int32_t gap = (dark * apart * 22) >> 16, rim = 1894 - ((1280 * root(frame * 256)) >> 8), rims = 1048576 / rim, full = imin(256, frame * 4);
   const int32_t whole = own == 256 ? sets : sets - 1;
   static int32_t add[FRAME_W], px[FRAME_W], py[FRAME_W], n[FRAME_W], near_[FRAME_W];
@@ -198,8 +208,10 @@ void draw() {
       else
         for (int32_t x = 0, u = ((-63 * dx + Y2 * dy) >> 1) + on; x < FRAME_W; x++, u += dx) count(x, u + add[x]);
     }
+    const int32_t lamp = (glow(16 * y - lampY) * power) >> 8;
     for (int32_t x = 0; x < FRAME_W; x++) {
       const int32_t d = ((near_[x] >> 1) * apart) >> 16;
+      const uint32_t* P = shades + imin(LEVELS, (along[x] * lamp) >> 20) * COLOURS;
       uint32_t c = P[n[x] & 7];
       if (dark) {
         const int32_t w = clip(d - gap + 128, 0, 256);
