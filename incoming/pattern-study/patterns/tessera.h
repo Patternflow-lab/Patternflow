@@ -39,7 +39,7 @@ constexpr int32_t TICK = 16667;                         // microseconds, 60 tick
 constexpr int32_t HITS = 3, REACH = 272;                // knocks on their way out at once, and how far to each side of itself one bends the lines
 constexpr int32_t CLOCKS = 11;
 static const uint32_t PAINT[COLOURS] = {0x0c0e30, 0x182c7c, 0x1f6f9c, 0x6fc4b8, 0xf4e8c4, 0xf2703c, 0xa01c40, 0x3c1048};  // ink, navy, blue, mint, cream, coral, crimson, plum, and ink again
-static const uint32_t STONE[COLOURS] = {0x1c2c80, 0x2c48b0, 0x24a0c0, 0x80dcc8, 0xf4e8c4, 0xf4783c, 0xc02850, 0x5c24a0};  // the deeper colours of leaded glass
+static const uint32_t STONE[COLOURS] = {0x2438a4, 0x305cd8, 0x28b4dc, 0x84e4cc, 0xfcecc4, 0xff7c38, 0xe03058, 0x7c30c8};  // the deeper colours of leaded glass
 static const uint32_t DUSK[COLOURS] = {0x05061a, 0x0a1450, 0x0a2c58, 0x0a4a5c, 0x7a2410, 0x66100c, 0x480820, 0x260a48};   // what each sinks to away from the lamp: cream to ember, mint to deep blue
 // how fast each clock runs, 2^32 to a turn: the two that swell it, the one that turns it, two that carry it about, two that slide the sets, the wave, and two for the way the colours lean and the lamp goes, and one for the paint
 static const uint32_t RATE[CLOCKS] = {15949858, 9797770, 7974929, 1936769, 1287381, 1583593, 6038161, 17089134, 808886, 489889, 737976};
@@ -177,7 +177,7 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   int32_t k[4];
   for (int32_t i = 0; i < 4; i++) k[i] = (k_[i] + 128) >> 8;
-  const int32_t bow = 110 + ((k[0] * (k[0] < 0 ? 366 : 210)) >> 8), folds = 768 + k[1], more = folds - 1280;
+  const int32_t bow = 84 + ((k[0] * (k[0] < 0 ? 340 : 236)) >> 8), folds = 768 + k[1], more = folds - 1280;
   // how far apart the lines of a set are, Q8 of an LED, and how many there are to an LED, Q16
   const int32_t apart = (int32_t)(((int64_t)7000 * two(swing(0, 1200) + swing(1, 700) + kick - k[3] * 12 + ((750 * more) >> 8) - ((((77 * more) >> 8) * more) >> 8))) >> 14), per = 16777216 / apart;
   // each set: which way it looks, how far along it is, and how much of it there is yet
@@ -207,7 +207,7 @@ void draw() {
     for (int32_t i = imax(0, mid - REACH); i < end; i++) push[i] += ((16384 + cos16((i - mid) * 120)) * 29491) >> 14;
   }
   // the lead between the tiles, thinner where the petals crowd, and the deeper colours the glass has inside it
-  const int32_t lead = imin(256, 256 + k[2]), frame = imax(0, k[2]), dark = (lead * 150) >> 8;
+  const int32_t lead = imin(256, 256 + k[2]), frame = imax(0, k[2]), dark = (lead * 180) >> 8;
   // the paints move up by one in some twelve seconds, each melting into the next, and a lamp wanders behind the glass, which a knock turns up: the colours for each step of its light, and its light along the panel and across
   static uint32_t shades[(LEVELS + 1) * COLOURS];
   const int32_t hue = (int32_t)(ph[10] >> 21);
