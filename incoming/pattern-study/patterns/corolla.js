@@ -20,7 +20,7 @@
 const W = 64, H = 128, N = W * H;
 const TICK = 33333; // microseconds, 30 ticks a second
 const GX = 72, GY = 118, BINS = 256; // rays across the drop and down it, as the panel is taller than it is wide; steps of the squared radius
-const LO = [0x20508c, 0x6cc8ff, 0xf0fcff], HI = [0x780c50, 0xf0288c, 0xffd0e4]; // the inner light and the outer: low, full, hottest
+const HUE = [[0x6b5636, 0xffcd82, 0xffeccf], [0x6b2c23, 0xff6955, 0xffc6be], [0x561245, 0xcd2da5, 0xecafdc], [0x1f1b66, 0x4b41f5, 0xbab6fb], [0x083f62, 0x1496eb, 0xa5d7f7]];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SIN = new Int32Array(1025); // Q14, Bhaskara's rational sine
@@ -59,13 +59,13 @@ for (let i = 0; i < 2048; i++) {
   SEEN[i] = Math.min(255, Math.floor((w * 256 * 8) / (w * 7 + 65536)));
 }
 const INV = Uint16Array.from({ length: 2048 }, (_, i) => Math.min(65535, Math.floor(2097152 / (i + 1)))); // to divide by that much light
-const TINT = new Uint32Array(33 * 256); // by how much of the light is the outer kind, and how bright it is
-for (let f = 0; f <= 32; f++)
+const TINT = new Uint32Array(65 * 256); // by how much of the light is the outer kind, and how bright it is
+for (let f = 0; f <= 64; f++)
   for (let l = 0; l < 256; l++) {
     const w = ease(Math.floor((l * 256) / 150)), h = ease(Math.floor(((l - 178) * 256) / 77));
     let c = 0;
     for (let s = 16; s >= 0; s -= 8) {
-      const at = (k) => (((LO[k] >> s) & 255) * (32 - f) + ((HI[k] >> s) & 255) * f) >> 5;
+      const e = Math.min(3, f >> 4), t = f - 16 * e, at = (k) => (((HUE[e][k] >> s) & 255) * (16 - t) + ((HUE[e + 1][k] >> s) & 255) * t) >> 4;
       c = c * 256 + ((((((at(0) * (256 - w) + at(1) * w) >> 8) * l) >> 8) * (256 - h) + ((at(2) * l) >> 8) * h) >> 8);
     }
     TINT[f * 256 + l] = c;
@@ -85,7 +85,7 @@ const sway = (s, k, j) => (150 * sin(s.ph[k] >>> 16) + 106 * sin(s.ph[j] >>> 16)
 function aim(s, i) {
   const { ph } = s, k1 = s.is[0];
   let a, q;
-  if (i === 0) a = 2300 + ((1500 * sway(s, 1, 4)) >> 14), q = (ph[0] >>> 16) * 2 + ((9000 * sway(s, 5, 8)) >> 14);
+  if (i === 0) a = 2900 + ((1500 * sway(s, 1, 4)) >> 14), q = (ph[0] >>> 16) * 2 + ((9000 * sway(s, 5, 8)) >> 14);
   else if (i === 1) a = 7600 + ((1500 * sway(s, 3, 6)) >> 14), q = 49152 - (ph[0] >>> 16) + ((7000 * sway(s, 2, 7)) >> 14);
   else a = 2000 + ((1300 * sway(s, 9, 1)) >> 14), q = (ph[11] >>> 16) + ((9000 * sway(s, 6, 3)) >> 14);
   // toward two wings or toward four
@@ -112,13 +112,13 @@ function sim(s) {
 // the drop's own curve by the squared radius: how much a ray is bent toward the middle for each step out, Q13
 function curve(s) {
   const { T, E, M, slack } = s, k2 = s.is[1], k3 = s.is[2], k4 = s.is[3];
-  const al = ((1000 + k2 * 9 + ((1700 * sway(s, 8, 2)) >> 14)) * (40 + slack)) / 296 | 0, ep = 1500 + ((900 * sway(s, 4, 9)) >> 14), rip = k3 < 0 ? 1100 + ((k3 * 1100) >> 8) : 1100 + ((k3 * 500) >> 8), wave = 160000 + (k3 > 0 ? k3 * 400 : 0), run = s.ph[10] >>> 16;
+  const al = ((-2100 + k2 * 9 + ((1400 * sway(s, 8, 2)) >> 14)) * (40 + slack)) / 296 | 0, ep = 1500 + ((900 * sway(s, 4, 9)) >> 14), rip = k3 < 0 ? 1100 + ((k3 * 1100) >> 8) : 1100 + ((k3 * 500) >> 8), wave = 160000 + (k3 > 0 ? k3 * 400 : 0), run = s.ph[10] >>> 16, core = clip(20 + ((70 * sway(s, 6, 9)) >> 14), 0, 256);
   for (let i = 0; i < BINS; i++) {
     const r = RAD[i], near = ease(r >> 4);
     T[i] = al - ((ep * i) >> 8) + ((((rip * near) >> 8) * cos(((r * (wave >> 4)) >> 10) - run)) >> 14);
     // how much light goes through: less at the very rim, and less in the middle when the drop is hollow
     const rim = ease((16384 - r) >> 3), mid = k4 > 0 ? 256 - ((k4 * (256 - ease((r - 6000) >> 5))) >> 8) : ease(Math.min(256, (((16384 - r) >> 4) * 256) / Math.max(1, -k4 * 3) | 0));
-    E[i] = (rim * mid * 20) >> 16;
+    E[i] = (((rim * mid) >> 8) * (core + ((ease((r - 4000) >> 5) * (256 - core)) >> 8)) * 42) >> 16;
     M[i] = 28 + ((ease(((r - 5600) * 3) >> 7) * 199) >> 8);
   }
 }
@@ -149,12 +149,12 @@ function trace(s) {
     const tint = my * y;
     for (let i = from; i < end; i++) {
       const x = X1[i], b = (X2[i] + yy) >> 6;
-      const g = E[b];
-      if (!g) continue;
+      const g0 = E[b];
+      if (!g0) continue;
       const t = T[b], xx = X2[i], u = ((XU[i] + u2 * xx + (u1 + t) * x) >> 14) + u0, v = ((XV[i] + v2 * xx + v1 * x + t * y) >> 14) + v0;
       const px = cx + ((u * sx) >> 13) - 128, py = cy + ((v * sy) >> 13) - 128, X = px >> 8, Y = py >> 8;
       if (X < 0 || Y < 0 || X > W - 2 || Y > H - 2) continue;
-      const m = M[b] + ((XM[i] + tint) >> 14), gb = (g * m + (((i * 5 + j * 3 + p * 6) & 15) << 4) + 8) >> 8, c = g - gb + gb * 65536, fx = (px & 255) >> 4, fy = (py & 255) >> 4, w3 = (fx * fy) >> 4, w2 = fy - w3, w1 = fx - w3, w0 = 16 - fx - w2, o = Y * W + X;
+      const sl = (XM[i] + tint) >> 14, m = clip(M[b] + sl * 3, 0, 255), g = (g0 * (210 + sl * 3)) >> 8, gb = (g * m + (((i * 5 + j * 3 + p * 6) & 15) << 4) + 8) >> 8, c = g - gb + gb * 65536, fx = (px & 255) >> 4, fy = (py & 255) >> 4, w3 = (fx * fy) >> 4, w2 = fy - w3, w1 = fx - w3, w0 = 16 - fx - w2, o = Y * W + X;
       if (!(F[o] & 0x80008000)) F[o] += c * w0;
       if (!(F[o + 1] & 0x80008000)) F[o + 1] += c * w1;
       if (!(F[o + W] & 0x80008000)) F[o + W] += c * w2;
@@ -189,7 +189,7 @@ export function update(dt, input, params) {
   }
 }
 export function draw(display, params) {
-  const { F } = params.st;
+  const { F } = params.st, wash = 8 + ((8 * sin(params.st.ph[11] >>> 16)) >> 14);
   for (let y = 0, o = 0; y < H; y++) {
     const tall = TALL[y];
     for (let x = 0; x < W; x++, o++) {
@@ -198,7 +198,7 @@ export function draw(display, params) {
       const i = Math.min(2047, n >> 5);
       let l = SEEN[i];
       if (tall < 256 || SIDE[x] < 256) l = (((l * SIDE[x]) >> 8) * tall) >> 8;
-      const c = TINT[(((b >> 5) * INV[i]) >> 16) * 256 + l];
+      const c = TINT[(((((b >> 5) * INV[i]) >> 11) * 3 >> 6) + wash) * 256 + l];
       display.setPixel(x, y, c >>> 16, (c >> 8) & 255, c & 255);
     }
   }
