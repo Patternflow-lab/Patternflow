@@ -122,7 +122,7 @@ function land(s) {
       const p = P[o] = ((v0 * cu[i] + v1 * cu[i + 1] + v2 * cu[i + 2] + v3 * cu[i + 3]) << 7) >> 16; // how far through a fold, 65536 to the next, from -32768; its edge is at 0
       const q = Math.abs(p), n = q >> 6, f = F[n] + (((F[n + 1] - F[n]) * (q & 63)) >> 6);
       const k = (v0 * ck[i] + v1 * ck[i + 1] + v2 * ck[i + 2] + v3 * ck[i + 3]) >> 10, g = (v0 * cg[i] + v1 * cg[i + 1] + v2 * cg[i + 2] + v3 * cg[i + 3]) >> 9;
-      h[o] = ((f * k) >> 13) + g + ((R[n] * (g + 900)) >> 13); // the low one rises and sinks with the swell under it
+      h[o] = ((f * k) >> 13) + g + ((R[n] * (g + 1700)) >> 13); // the low one rises and sinks with the swell under it
       T[o] = n < top ? ((F[top] * k) >> 13) + g : h[o];
     }
   }
@@ -165,7 +165,7 @@ function light(s) {
     const gy = clip(u | d ? (h[o + d] - h[o - u]) >> (u && d ? 1 : 0) : y === 0 ? h[o + CW] - h[o + 2 * CW] : y === CH - 1 ? h[o - 2 * CW] - h[o - CW] : 0, -8191, 8191);
     const g = (gx * lx + gy * ly) >> 14, flat = FLAT[Math.min(2047, (gx * gx + gy * gy) >> 13)], over = h[o] - B[o] + 130;
     const seen = over <= 0 ? 0 : Math.min(256, (over * EDGE[Math.min(511, (A[o] - B[o]) >> 5)]) >> 14); // how much of the lamp shows
-    const near = 90 + ((F[Math.abs(p) >> 6] * 166) >> 14); // and the crests are worn pale
+    const near = 72 + ((F[Math.abs(p) >> 6] * 184) >> 14); // and the crests are worn pale
     const a = L[o] = (Math.min(255, (((Math.max(0, 2 * low - g) * flat) >> 14) * seen * 250) >> 18) * near) >> 8;
     M[o] = Math.min(255 - a, (((Math.max(0, g) * flat) >> 14) * (320 - seen) * 190) >> 18);
   }

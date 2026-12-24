@@ -191,7 +191,7 @@ static void land() {
     }
     const auto put = [&](int32_t across, int32_t k, int32_t g) __attribute__((always_inline)) {
       const int32_t p = (int32_t)((uint32_t)across << 7) >> 16, q = mag(p), n = q >> 6, f = F[n] + (((F[n + 1] - F[n]) * (q & 63)) >> 6);  // how far through a fold, 65536 to the next, from -32768; its edge is at 0
-      const int32_t c = ((f * k) >> 13) + g + ((R[n] * (g + 900)) >> 13);  // the low one rises and sinks with the swell under it
+      const int32_t c = ((f * k) >> 13) + g + ((R[n] * (g + 1700)) >> 13);  // the low one rises and sinks with the swell under it
       *pp++ = p, *hh++ = c, *tt++ = n < top ? ((brow * k) >> 13) + g : c;
     };
     for (int32_t i = 0; i <= CW / 4; i++) {
@@ -253,7 +253,7 @@ static void light() {
     const int32_t seen = over <= 0 ? 0 : imin(256, (over * EDGE_[imin(511, (*a - *b) >> 5)]) >> 14);  // how much of the lamp shows
     int32_t v = 0;
     if (seen && g < tall) {
-      const int32_t near = 90 + ((F[mag(*p) >> 6] * 166) >> 14);  // and the crests are worn pale
+      const int32_t near = 72 + ((F[mag(*p) >> 6] * 184) >> 14);  // and the crests are worn pale
       v = (imin(255, ((((tall - g) * flat) >> 14) * seen * 250) >> 18) * near) >> 8;
     }
     *l++ = v << 16 | (g > 0 ? imin(255 - v, (((g * flat) >> 14) * (320 - seen) * 190) >> 18) : 0);
