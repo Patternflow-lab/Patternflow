@@ -79,6 +79,9 @@ for (let i = 0; i < 256; i++) CORE[i] = pot(DEEP, i * 4);
 // one more sheet lies in the opening itself, thin enough to see through: how much light it takes, by how far down the ground is
 const FOLD = new Int32Array(256);
 for (let i = 0; i < 256; i++) FOLD[i] = (ease(i < 130 ? i * 2 : 256 - Math.floor(((i - 130) * 256) / 70)) * 50) >> 8;
+// each sheet but the first is lit along a part of its length, and is lost in the dark along the rest
+const PART = new Int32Array(256);
+for (let i = 0; i < 256; i++) PART[i] = ease(mag(128 - i) * 2 + 4);
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
 // the knobs are followed over half a second
@@ -180,7 +183,7 @@ export function draw(display, params) {
   const pass = ph[8] >>> 16, turn = 80 + ((80 * sin(ph[9] >>> 16)) >> 14);
   let last = 0;
   for (let n = 0, under = DEEP[3]; n < LAYERS; n++) {
-    const l = clip(((lit[n] >> 4) * ((n ? 310 : 256) + ((95 * sin(pass - n * 13000)) >> 14))) >> 8, 0, 256), c = pot(PAPER, Math.floor((n * 76800) / many) + (n ? turn : turn >> 1));
+    const l = clip(((lit[n] >> 4) * ((n ? 400 : 256) + ((95 * sin(pass - n * 13000)) >> 14))) >> 8, 0, 256), c = pot(PAPER, Math.floor((n * 76800) / many) + (n ? turn : turn >> 1));
     body[n] = blend(0, c, l);
     rim[n] = blend(0, blend(c, n === 1 ? 0xff8048 : under, n === 1 ? 170 : 150), l);
     // the opening starts from the first sheet's colour and light, and comes to its own further down
@@ -201,7 +204,7 @@ export function draw(display, params) {
       if (a >= end && b >= end && c >= end && d >= end) continue;
       // four LEDs share how steep it is and how much light there is
       const gx = mag(b + d - a - c), gy = mag(c + d - a - b), slope = PER[Math.min(1023, (gx > gy ? gx + ((gy * 3) >> 3) : gy + ((gx * 3) >> 3)) >> 3)];
-      const per = Math.min(slope, WIDE), near = (glow * wide[i]) >> 8, firm = (FIRM[slope >> 8] * near) >> 8, face = (FACE[slope >> 8] * near) >> 8;
+      const per = Math.min(slope, WIDE), near = (glow * wide[i]) >> 8, firm = (FIRM[slope >> 8] * near) >> 8, along = i * 4 + j + (pass >> 8), face = (FACE[slope >> 8] * near) >> 8;
       const led = (x, y, v) => {
         let p, m = 0, l, w = 0;
         if (v < 0) {
@@ -210,8 +213,10 @@ export function draw(display, params) {
           p = hue[(down * near) >> 8], l = ((lid[down] + ((SHADE[Math.min(255, (-v * per) >> 16)] * 90) >> 8)) * near) >> 8;
         } else {
           // a sheet, bright by its own edge and dark under the next
-          const from = Math.min(255, (((v & 4095) * per) >> 16) + (v < 4096 ? 28 : 0)), to = clip((per >> 4) - from, 0, 255), n = Math.min(LAYERS, v >> 12);
-          p = body[n], m = rim[n], w = (EDGE[from] * firm) >> 8, l = (((FALL[from] * SHADE[to]) >> 8) * face) >> 8;
+          const n = Math.min(LAYERS, v >> 12), part = n ? PART[(along + n * 150) & 255] : 256;
+          if (part < 8) return;
+          const from = Math.min(255, (((v & 4095) * per) >> 16) + (n ? 0 : 28)), to = clip((per >> 4) - from, 0, 255);
+          p = body[n], m = rim[n], w = (EDGE[from] * ((firm * part) >> 8)) >> 8, l = (((FALL[from] * SHADE[to]) >> 8) * ((face * part) >> 8)) >> 8;
         }
         display.setPixel(x, y, ((p >> 16) * l + (m >> 16) * w) >> 8, (((p >> 8) & 255) * l + ((m >> 8) & 255) * w) >> 8, ((p & 255) * l + (m & 255) * w) >> 8);
       };

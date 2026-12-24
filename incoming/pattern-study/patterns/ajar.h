@@ -57,6 +57,7 @@ static uint8_t FIRM[256], FACE[256];  // and how plain the edge and the sheet ar
 static uint16_t FALL_[256], SHADE_[256], EDGE_[256];
 static uint32_t CORE[256];
 static uint8_t FOLD_[256];  // one more sheet lies in the opening itself, thin enough to see through: how much light it takes, by how far down the ground is
+static uint16_t PART_[256];  // each sheet but the first is lit along a part of its length, and is lost in the dark along the rest
 static uint32_t hue_[256];  // this frame's CORE and how much light it has, by how far down the ground is
 static int16_t lid_[256];
 static uint32_t body[LAYERS + 1], rim[LAYERS + 1];
@@ -191,6 +192,7 @@ void setup() {
     FACE[i] = 140 + g * 65 / (g + 197);
     CORE[i] = pot(DEEP_, 5, i * 4);
     FOLD_[i] = (ease(i < 130 ? i * 2 : 256 - (i - 130) * 256 / 70) * 50) >> 8;
+    PART_[i] = ease(mag(128 - i) * 2 + 4);
   }
   int32_t a = 1 << 24, b = 1 << 24;
   for (int32_t i = 0; i < 256; i++) {
@@ -222,6 +224,12 @@ void update(float dt, const InputFrame& input) {
   ground();
 }
 
+// two colours, each at its own strength; red and blue share a word, sixteen bits each, and neither reaches the other
+static inline __attribute__((always_inline)) void put(int32_t x, int32_t y, uint32_t p, uint32_t m, uint32_t l, uint32_t w) {
+  const uint32_t rb = ((p & 0xff00ff) * l + (m & 0xff00ff) * w) >> 8;
+  PFCanvas::setPixel(x, y, (rb >> 16) & 255, (((p >> 8) & 255) * l + ((m >> 8) & 255) * w) >> 8, rb & 255);
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (h) {
@@ -230,7 +238,7 @@ void draw() {
     int32_t last = 0;
     uint32_t under = DEEP_[3];
     for (int32_t n = 0; n < LAYERS; n++) {
-      const int32_t l = clip(((lit[n] >> 4) * ((n ? 310 : 256) + ((95 * sin16(pass - n * 13000)) >> 14))) >> 8, 0, 256);
+      const int32_t l = clip(((lit[n] >> 4) * ((n ? 400 : 256) + ((95 * sin16(pass - n * 13000)) >> 14))) >> 8, 0, 256);
       const uint32_t c = pot(PAPER_, 6, n * 76800 / many + (n ? turn : turn >> 1));
       body[n] = blend(0, c, l);
       rim[n] = blend(0, blend(c, n == 1 ? 0xff8048 : under, n == 1 ? 170 : 150), l);
@@ -253,24 +261,34 @@ void draw() {
         if (a >= end && b >= end && c >= end && d >= end) continue;
         // four LEDs share how steep it is and how much light there is
         const int32_t gx = mag(b + d - a - c), gy = mag(c + d - a - b), slope = PER[imin(1023, (gx > gy ? gx + ((gy * 3) >> 3) : gy + ((gx * 3) >> 3)) >> 3)];
-        const int32_t per = imin(slope, WIDE), near_ = (glow * wide_[i]) >> 8, firm = (FIRM[slope >> 8] * near_) >> 8, face = (FACE[slope >> 8] * near_) >> 8;
+        const int32_t per = imin(slope, WIDE), near_ = (glow * wide_[i]) >> 8, firm = (FIRM[slope >> 8] * near_) >> 8, along = i * 4 + j + (pass >> 8), face = (FACE[slope >> 8] * near_) >> 8;
+        const int32_t ab = 3 * a + b, ba = a + 3 * b, cd = 3 * c + d, dc = c + 3 * d, x = 2 * i, y = 2 * j;
+        const int32_t v0 = (3 * ab + cd) >> 4, v1 = (3 * ba + dc) >> 4, v2 = (ab + 3 * cd) >> 4, v3 = (ba + 3 * dc) >> 4;
+        // an LED of a sheet, bright by the sheet's own edge and dark under the next
+        const auto sheet = [&](int32_t x, int32_t y, int32_t v, uint32_t p, uint32_t m, int32_t start, uint32_t face, uint32_t firm) __attribute__((always_inline)) {
+          const int32_t from = imin(255, (((v & 4095) * per) >> 16) + start), to = clip((per >> 4) - from, 0, 255);
+          put(x, y, p, m, (((FALL_[from] * SHADE_[to]) >> 8) * face) >> 8, (EDGE_[from] * firm) >> 8);
+        };
+        const int32_t n = a >> 12;
+        if (n >= 0 && n == b >> 12 && n == c >> 12 && n == d >> 12) {
+          // all four are of one sheet
+          const int32_t part = n ? PART_[(along + n * 150) & 255] : 256, start = n ? 0 : 28;
+          if (part < 8) continue;
+          const uint32_t p = body[n], m = rim[n], fa = (face * part) >> 8, fi = (firm * part) >> 8;
+          sheet(x, y, v0, p, m, start, fa, fi), sheet(x + 1, y, v1, p, m, start, fa, fi), sheet(x, y + 1, v2, p, m, start, fa, fi), sheet(x + 1, y + 1, v3, p, m, start, fa, fi);
+          continue;
+        }
         const auto led = [&](int32_t x, int32_t y, int32_t v) __attribute__((always_inline)) {
-          uint32_t p, m = 0, l, w = 0;
           if (v < 0) {
             // the opening, dark under its edge
             const int32_t down = imin(255, (-v * depth) >> 16);
-            p = hue_[(down * near_) >> 8], l = ((lid_[down] + ((SHADE_[imin(255, (-v * per) >> 16)] * 90) >> 8)) * near_) >> 8;
-          } else {
-            // a sheet, bright by its own edge and dark under the next
-            const int32_t from = imin(255, (((v & 4095) * per) >> 16) + (v < 4096 ? 28 : 0)), to = clip((per >> 4) - from, 0, 255), n = imin(LAYERS, v >> 12);
-            p = body[n], m = rim[n], w = (EDGE_[from] * firm) >> 8, l = (((FALL_[from] * SHADE_[to]) >> 8) * face) >> 8;
+            put(x, y, hue_[(down * near_) >> 8], 0, ((lid_[down] + ((SHADE_[imin(255, (-v * per) >> 16)] * 90) >> 8)) * near_) >> 8, 0);
+            return;
           }
-          // red and blue share a word, sixteen bits each; neither reaches the other
-          const uint32_t rb = ((p & 0xff00ff) * l + (m & 0xff00ff) * w) >> 8;
-          PFCanvas::setPixel(x, y, (rb >> 16) & 255, (((p >> 8) & 255) * l + ((m >> 8) & 255) * w) >> 8, rb & 255);
+          const int32_t n = imin(LAYERS, v >> 12), part = n ? PART_[(along + n * 150) & 255] : 256;
+          if (part >= 8) sheet(x, y, v, body[n], rim[n], n ? 0 : 28, (face * part) >> 8, (firm * part) >> 8);
         };
-        const int32_t ab = 3 * a + b, ba = a + 3 * b, cd = 3 * c + d, dc = c + 3 * d, x = 2 * i, y = 2 * j;
-        led(x, y, (3 * ab + cd) >> 4), led(x + 1, y, (3 * ba + dc) >> 4), led(x, y + 1, (ab + 3 * cd) >> 4), led(x + 1, y + 1, (ba + 3 * dc) >> 4);
+        led(x, y, v0), led(x + 1, y, v1), led(x, y + 1, v2), led(x + 1, y + 1, v3);
       }
     }
   }
