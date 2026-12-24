@@ -9,7 +9,12 @@
 // Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. @COST@
+// Cost. A frame lays out 80 places along the band and works out the light at
+// seven points across each of them, 560 in all, then scatters about 5,700 points at the
+// opening. A point is two additions to where it is and four to the LEDs round it, with
+// both lights in one 32-bit word. About 3,000 LEDs are drawn, each from five of those
+// words and two table reads, and the black ones are skipped. The light buffer is 32 KB
+// from PFMem, taken once in setup(), and the tables are 22 KB of statics.
 
 #pragma once
 #include <Arduino.h>
@@ -112,7 +117,7 @@ static void shape() {
   const int32_t spin = ph[0] >> 16, tw = ((22000 + ((k1 * (k1 < 0 ? 19000 : 18000)) >> 8) + wander(1, 8000)) * wind_) >> 12;
   const int32_t wave = 3600 + ((k1 * 1200) >> 8), wp = ph[3] >> 16;
   // an end of it stays a while where it lies open to the eye and is soon past where it would come to a point
-  const int32_t top0 = spin + tw, foot0 = spin - tw, top1 = top0 - ((4700 * sin16(2 * top0)) >> 14), foot1 = foot0 - ((4700 * sin16(2 * foot0)) >> 14), mid = (top1 + foot1) >> 1, half = (top1 - foot1) >> 1;
+  const int32_t top0 = spin + tw, foot0 = spin - tw, top1 = top0 - ((3400 * sin16(2 * top0)) >> 14), foot1 = foot0 - ((3400 * sin16(2 * foot0)) >> 14), mid = (top1 + foot1) >> 1, half = (top1 - foot1) >> 1;
   const int32_t wide = 1330 - (((k1 + 256) * 190) >> 9) + wander(4, 130), high = 3200 + wander(5, 300), far_ = 4000 + wander(2, 460);  // 64ths of an LED; 4096 is as near as it was made
   const int32_t b1 = wander(6, 900), b2 = wander(8, 520), b3 = wander(10, 700);
   const int32_t lean = wander(7, 2600), cr = cos16(lean), sr = sin16(lean), tip = wander(9, 2600), cp = cos16(tip), sp = sin16(tip);
@@ -143,8 +148,8 @@ static void shape() {
     const int32_t ux = e0 * 4096 / m, uy = e1 * 4096 / m, uz = e2 * 4096 / m, vx = (ty * uz - tz * uy) >> 12, vy = (tz * ux - tx * uz) >> 12, vz = (tx * uy - ty * ux) >> 12;
     // where it comes straight at the eye it draws in and goes dim, or its whole width would pile up there
     // it turns inside out as it goes, like a ring of smoke
-    const int32_t phi = roll + ((5200 * sin16(a + at)) >> 14), c = cos16(phi), n = sin16(phi), t2 = (tz * tz) >> 12, t4 = (t2 * t2) >> 12, w = ((base + ((heavy * sin16(a + at)) >> 14)) * (8192 - ((t4 * 5) >> 2))) >> 13, h = (w * cup) >> 8;
-    G[i] = (G[i] * (4096 - ((t4 * 3) >> 2))) >> 12;
+    const int32_t phi = roll + ((5200 * sin16(a + at)) >> 14), c = cos16(phi), n = sin16(phi), t2 = (tz * tz) >> 12, t4 = (t2 * t2) >> 12, w = ((base + ((heavy * sin16(a + at)) >> 14)) * (8192 - (((t2 + t4) * 7) >> 3))) >> 13, h = (w * cup) >> 8;
+    G[i] = (G[i] * (4096 - (t2 >> 1))) >> 12;
     o[3] = (((c * ux + n * vx) >> 14) * w) >> 8, o[4] = (((c * uy + n * vy) >> 14) * w) >> 8, o[5] = (((c * uz + n * vz) >> 14) * w) >> 8;
     o[6] = (((c * vx - n * ux) >> 14) * h) >> 8, o[7] = (((c * vy - n * uy) >> 14) * h) >> 8, o[8] = (((c * vz - n * uz) >> 14) * h) >> 8;
     // its two edges, its middle and halfway to them, for the room it takes: no more than a sixteenth of the cup is left out
@@ -192,7 +197,7 @@ static void cast() {
       const int32_t a = q[k] - o[k], b = q[3 + k] - o[3 + k], g = ((q[6 + k] - o[6 + k]) * 154) >> 8;
       far_ = imax(far_, imax(iabs(a + g + b), iabs(a + g - b))), wide = imax(wide, iabs(o[3 + k]) + iabs(o[6 + k]));
     }
-    const int32_t n = clip((far_ + 150) >> 8, 1, 10), m = clip((wide + 384) / 768, 1, 8), rec = 8192 / (3 * m * n), r0 = 8192 / m, r1 = 32768 / (3 * m), r2 = 65536 / (9 * m * m);
+    const int32_t n = clip((far_ + 150) >> 8, 1, 10), m = clip((wide + 600) / 768, 1, 8), rec = 8192 / (3 * m * n), r0 = 8192 / m, r1 = 32768 / (3 * m), r2 = 65536 / (9 * m * m);
     // the light of each point in a line, the same for them all: both sides in one word, sixteen bits each
     uint32_t L[(J - 1) * 8], *to = L;
     for (int32_t j = 0, v = 0, f = 0; j < J; j++) {
@@ -271,9 +276,13 @@ void draw() {
     for (int32_t y = box[2]; y <= box[3]; y++) {
       const uint32_t* s = S + y * W + box[0];
       for (int32_t x = box[0], x1 = box[1]; x <= x1; x++, s++) {
-        if (!(s[0] | s[-1] | s[1])) continue;
         // each LED runs a little into the ones beside it
-        const uint32_t p = (((s[-1] + s[1] + s[-W] + s[W]) >> 1) & 0x7fff7fff) + s[0];
+        const uint32_t l = s[-1], m = s[1], n = s[-W], q = s[W], v = s[0], any = l | m | n | q | v;
+        if (!any) continue;
+        // two lights to a word, and where one could run over into the other each is added up by itself
+        uint32_t p = (((l + m + n + q) >> 1) & 0x7fff7fff) + v;
+        if (any & 0xc000c000)
+          p = (uint32_t)imin(65535, (int32_t)((((l >> 16) + (m >> 16) + (n >> 16) + (q >> 16)) >> 1) + (v >> 16))) << 16 | (uint32_t)imin(65535, (int32_t)((((l & 65535) + (m & 65535) + (n & 65535) + (q & 65535)) >> 1) + (v & 65535)));
         // red and blue share a word, and what goes over 255 stays there
         const uint32_t a = INK[TONE[p >> 20]], b = GLOW[TONE[(p >> 4) & 4095]];
         uint32_t rb = (a & 0xff00ff) + (b & 0xff00ff), g = ((a >> 8) & 255) + ((b >> 8) & 255);

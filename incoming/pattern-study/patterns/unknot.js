@@ -67,7 +67,7 @@ function shape(s) {
   const spin = ph[0] >>> 16, tw = (((k1 < 0 ? 22000 + ((k1 * 19000) >> 8) : 22000 + ((k1 * 18000) >> 8)) + wander(s, 1, 8000)) * s.wind) >> 12;
   const wave = 3600 + ((k1 * 1200) >> 8), wp = ph[3] >>> 16;
   // an end of it stays a while where it lies open to the eye and is soon past where it would come to a point
-  const top0 = spin + tw, foot0 = spin - tw, top1 = top0 - ((4700 * sin16(2 * top0)) >> 14), foot1 = foot0 - ((4700 * sin16(2 * foot0)) >> 14), mid = (top1 + foot1) >> 1, half = (top1 - foot1) >> 1;
+  const top0 = spin + tw, foot0 = spin - tw, top1 = top0 - ((3400 * sin16(2 * top0)) >> 14), foot1 = foot0 - ((3400 * sin16(2 * foot0)) >> 14), mid = (top1 + foot1) >> 1, half = (top1 - foot1) >> 1;
   const wide = 1330 - (((k1 + 256) * 190) >> 9) + wander(s, 4, 130), high = 3200 + wander(s, 5, 300), far = 4000 + wander(s, 2, 460); // 64ths of an LED; 4096 is as near as it was made
   const b1 = wander(s, 6, 900), b2 = wander(s, 8, 520), b3 = wander(s, 10, 700);
   const lean = wander(s, 7, 2600), cr = cos16(lean), sr = sin16(lean), tip = wander(s, 9, 2600), cp = cos16(tip), sp = sin16(tip);
@@ -96,8 +96,8 @@ function shape(s) {
     const ux = ((e0 << 12) / m) | 0, uy = ((e1 << 12) / m) | 0, uz = ((e2 << 12) / m) | 0, vx = (ty * uz - tz * uy) >> 12, vy = (tz * ux - tx * uz) >> 12, vz = (tx * uy - ty * ux) >> 12;
     // where it comes straight at the eye it draws in and goes dim, or its whole width would pile up there
     // it turns inside out as it goes, like a ring of smoke
-    const phi = roll + ((5200 * sin16(a + at)) >> 14), c = cos16(phi), n = sin16(phi), t2 = (tz * tz) >> 12, t4 = (t2 * t2) >> 12, w = ((base + ((heavy * sin16(a + at)) >> 14)) * (8192 - ((t4 * 5) >> 2))) >> 13, h = (w * cup) >> 8;
-    G[i] = (G[i] * (4096 - ((t4 * 3) >> 2))) >> 12;
+    const phi = roll + ((5200 * sin16(a + at)) >> 14), c = cos16(phi), n = sin16(phi), t2 = (tz * tz) >> 12, t4 = (t2 * t2) >> 12, w = ((base + ((heavy * sin16(a + at)) >> 14)) * (8192 - (((t2 + t4) * 7) >> 3))) >> 13, h = (w * cup) >> 8;
+    G[i] = (G[i] * (4096 - (t2 >> 1))) >> 12;
     P[o + 3] = (((c * ux + n * vx) >> 14) * w) >> 8, P[o + 4] = (((c * uy + n * vy) >> 14) * w) >> 8, P[o + 5] = (((c * uz + n * vz) >> 14) * w) >> 8;
     P[o + 6] = (((c * vx - n * ux) >> 14) * h) >> 8, P[o + 7] = (((c * vy - n * uy) >> 14) * h) >> 8, P[o + 8] = (((c * vz - n * uz) >> 14) * h) >> 8;
     // its two edges, its middle and halfway to them, for the room it takes: no more than a sixteenth of the cup is left out
@@ -142,7 +142,7 @@ function cast(s) {
       const a = P[q + k] - P[o + k], b = P[q + 3 + k] - P[o + 3 + k], g = ((P[q + 6 + k] - P[o + 6 + k]) * 154) >> 8;
       far = Math.max(far, Math.abs(a + g + b), Math.abs(a + g - b)), wide = Math.max(wide, Math.abs(P[o + 3 + k]) + Math.abs(P[o + 6 + k]));
     }
-    const n = clip((far + 150) >> 8, 1, 10), m = clip((wide + 384) / 768 | 0, 1, 8), rec = (8192 / (3 * m * n)) | 0, r0 = (8192 / m) | 0, r1 = (32768 / (3 * m)) | 0, r2 = (65536 / (9 * m * m)) | 0;
+    const n = clip((far + 150) >> 8, 1, 10), m = clip((wide + 600) / 768 | 0, 1, 8), rec = (8192 / (3 * m * n)) | 0, r0 = (8192 / m) | 0, r1 = (32768 / (3 * m)) | 0, r2 = (65536 / (9 * m * m)) | 0;
     // the light of each point in a line, the same for them all: both sides in one word, sixteen bits each
     const each = (A, j) => Math.min(4095, (((A[i * J + j] + A[e * J + j]) >> 4) * rec) >> 11);
     for (let j = 0, k = 0, v = each(V, 0), f = each(F, 0); j < J - 1; j++) {
@@ -185,8 +185,10 @@ export function draw(display, params) {
   const { S, INK, GLOW, box: [x0, x1, y0, y1] } = params.st;
   for (let y = y0; y <= y1; y++) for (let x = x0, o = y * W + x; x <= x1; x++, o++) {
     // each LED runs a little into the ones beside it
-    if (!(S[o] | S[o - 1] | S[o + 1])) continue;
-    const p = (((S[o - 1] + S[o + 1] + S[o - W] + S[o + W]) >>> 1) & 0x7fff7fff) + S[o];
+    const l = S[o - 1], m = S[o + 1], n = S[o - W], q = S[o + W], v = S[o], any = l | m | n | q | v;
+    if (!any) continue;
+    // two lights to a word, and where one could run over into the other each is added up by itself
+    const p = any & 0xc000c000 ? Math.min(65535, (((l >>> 16) + (m >>> 16) + (n >>> 16) + (q >>> 16)) >> 1) + (v >>> 16)) * 65536 + Math.min(65535, (((l & 65535) + (m & 65535) + (n & 65535) + (q & 65535)) >> 1) + (v & 65535)) : (((l + m + n + q) >>> 1) & 0x7fff7fff) + v;
     const a = INK[TONE[p >>> 20]], b = GLOW[TONE[(p >> 4) & 4095]];
     const r = Math.min(255, (a >> 16) + (b >> 16)), g = Math.min(255, ((a >> 8) & 255) + ((b >> 8) & 255)), u = Math.min(255, (a & 255) + (b & 255));
     if (r > 15 || g > 15 || u > 15) display.setPixel(x, y, r, g, u);
