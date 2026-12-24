@@ -14,14 +14,14 @@
 // tilt, its slope, one reciprocal and some thirty multiplies, with a root more
 // inside the whirlpool. Turning Law or Corner works out all of them at once.
 // Then each head, 150 at the opening and 480 at most, reads six numbers between
-// four nodes, moves, and presses its spot into the buffer once for each LED it
-// crosses, 3 x 3 LEDs at the opening and 11 x 11 for the eleven comets. The
-// buffer is one byte an LED, six bits of level and one of colour, and it fades
-// by the same amount everywhere, four LEDs in one word. draw() is a table
-// lookup an LED, and the dark ones are not drawn. The first update() draws the
-// seed and runs two and a half seconds, since where the heads stand depends on
-// the knobs. PFMem gives 8 KB for the buffer. No libm, and nothing allocated
-// after setup().
+// four nodes every other tick, moves every tick, and presses its spot into the
+// buffer once or twice on the way, 3 x 3 LEDs at the opening and 11 x 11 for the
+// eleven comets. The buffer is one byte an LED, six bits of level and one of
+// colour, and it fades by the same amount everywhere, four LEDs in one word.
+// draw() is a table lookup an LED, and the dark ones are not drawn. The first
+// update() draws the seed and runs two and a half seconds, since where the heads
+// stand depends on the knobs. PFMem gives 8 KB for the buffer. No libm, and
+// nothing allocated after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -262,12 +262,12 @@ static void step() {
     }
     int32_t vx = a.vx, vy = a.vy;
     if (wires) {
-      // on the wires it goes straight on, and turns only at a crossing, when the water has turned
+      // on the wires it goes straight on and turns only at a crossing, when the water has turned; at one crossing in four a little is enough
       const int32_t ax = iabs(vx), ay = iabs(vy), sp = imax(ax, ay) + ((3 * imin(ax, ay)) >> 3), go = dir < 2 ? sp : -sp, along = dir & 1 ? y : x;
       if ((along - 1024) >> 11 != (along + go - 1024) >> 11) {
-        const int32_t on = dir & 1 ? vy : vx;
-        if ((dir & 1 ? ax : ay) * 4 > (dir < 2 ? on : -on) * 5) {
-          const int32_t post = (((dir < 2 ? along + go : along) - 1024) >> 11) * 2048 + 1024;
+        const int32_t on = dir & 1 ? vy : vx, post = (((dir < 2 ? along + go : along) - 1024) >> 11) * 2048 + 1024;
+        const int32_t across = (dir & 1 ? x : post) >> 11, down = (dir & 1 ? post : y) >> 11, bend = ((across * 37 + down * 101 + across * down * 13) >> 2) & 3;
+        if ((dir & 1 ? ax : ay) * 4 > (dir < 2 ? on : -on) * (bend ? 5 : 1)) {
           if (dir & 1) dir = vx > 0 ? 0 : 2, y = post;
           else dir = vy > 0 ? 1 : 3, x = post;
           a.dir = dir;
@@ -359,7 +359,7 @@ void update(float dt, const InputFrame& input) {
   want -= (want * brief) >> 11;
   want += (want * (k3 > 0 ? k3 : 0)) >> 10;
   want -= (want * (k1 < 0 ? -k1 : 0)) >> 10;
-  want = rank > 1 ? (tracks == 6 ? 34 : 24) : imin(want, MAXN);
+  want = rank > 1 ? (tracks == 6 ? 34 : 32) : imin(want, MAXN);
   int32_t g = n_ / M;
   if (tracks != T || rank != M) {
     if (rank != M) g = 0;

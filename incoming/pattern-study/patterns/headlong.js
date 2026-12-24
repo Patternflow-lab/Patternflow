@@ -235,12 +235,12 @@ function step(s) {
     }
     let vx = s.vx[i], vy = s.vy[i];
     if (wires) {
-      // on the wires it goes straight on, and turns only at a crossing, when the water has turned
+      // on the wires it goes straight on and turns only at a crossing, when the water has turned; at one crossing in four a little is enough
       const ax = abs(vx), ay = abs(vy), sp = Math.max(ax, ay) + ((3 * Math.min(ax, ay)) >> 3), go = dir < 2 ? sp : -sp, along = dir & 1 ? y : x;
       if ((along - 1024) >> 11 !== (along + go - 1024) >> 11) {
-        const on = dir & 1 ? vy : vx;
-        if ((dir & 1 ? ax : ay) * 4 > (dir < 2 ? on : -on) * 5) {
-          const post = ((((dir < 2 ? along + go : along) - 1024) >> 11) << 11) + 1024;
+        const on = dir & 1 ? vy : vx, post = ((((dir < 2 ? along + go : along) - 1024) >> 11) << 11) + 1024;
+        const across = (dir & 1 ? x : post) >> 11, down = (dir & 1 ? post : y) >> 11, bend = ((across * 37 + down * 101 + across * down * 13) >> 2) & 3;
+        if ((dir & 1 ? ax : ay) * 4 > (dir < 2 ? on : -on) * (bend ? 5 : 1)) {
           if (dir & 1) dir = vx > 0 ? 0 : 2, y = post; else dir = vy > 0 ? 1 : 3, x = post;
           s.dir[i] = dir;
         }
@@ -295,7 +295,7 @@ export function update(dt, input, params) {
   want -= (want * short) >> 11;
   want += (want * (k3 > 0 ? k3 : 0)) >> 10;
   want -= (want * (k1 < 0 ? -k1 : 0)) >> 10;
-  want = M > 1 ? (T === 6 ? 34 : 24) : Math.min(want, MAXN);
+  want = M > 1 ? (T === 6 ? 34 : 32) : Math.min(want, MAXN);
   let g = s.n / s.M | 0;
   if (T !== s.T || M !== s.M) {
     if (M !== s.M) g = 0;
