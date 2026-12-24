@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Unknot
 // Author:  patternflow-lab
-// Lineage: original, pattern round 690; a twisted closed curve drawn as a run of overlapping spheres into a depth buffer, each LED shaded once by which way the strand under it faces two lamps
+// Lineage: original, pattern round 690; a twisted closed curve drawn as a run of overlapping spheres into two depth buffers, one for each half of the loop, so that both strands of a crossing are shaded and their light added
 // Twin:    incoming/pattern-study/patterns/unknot.js (the JavaScript is the source of truth)
 //
 // The device's copy of Unknot, in the form Pattern Lab's C++ export writes: one
@@ -39,35 +39,37 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W = 64, H = 128, N = W * H;
 constexpr int32_t TICK = 16667;                       // microseconds, 60 ticks a second
-constexpr int32_t M = 116;                            // spheres along the loop
+constexpr int32_t M = 88;                             // spheres along the loop, half of them to a strand
 constexpr int32_t FAR_ = -1073741824;
 constexpr int32_t TURN = 18000;                       // six levels of light in 256 from one sphere to the next
-// each colour from its dimmest to its brightest: the pale lamp's, and the ember one's
-static const uint32_t PALE[6] = {0x000000, 0x04221e, 0x145e50, 0x56ac8c, 0xc4eac4, 0xfffce6};
-static const uint32_t RED_[5] = {0x000000, 0x2e1404, 0x8a4412, 0xe8903c, 0xffd490};
+// each light from its dimmest to its brightest, and the brightest only comes where two strands cross: on the lamp's side of a strand, champagne and later jade, and on the other, emerald and later ember
+static const uint32_t NEAR_[2][6] = {{0x000000, 0x201c0c, 0x645c30, 0xc0b478, 0xf6ecc4, 0xfffaf0}, {0x000000, 0x04221e, 0x145e50, 0x56ac8c, 0xc4eac4, 0xfffce6}};
+static const uint32_t AWAY[2][5] = {{0x000000, 0x00281a, 0x067048, 0x24c484, 0xb0ffd0}, {0x000000, 0x2e1404, 0x8a4412, 0xe8903c, 0xffd490}};
 // how far the clocks go in a tick, 2^32 to a turn
-static const int32_t PACE[14] = {1935000, 1140000, -1843000, 1290000, -2087000, 1410000, 2281000, 1033000, -1672000, 1571000, 2417000, 903000, 1467000, 480000};
+constexpr int32_t CLOCKS = 17;
+static const int32_t PACE[CLOCKS] = {1935000, 1140000, -1843000, 1290000, -2087000, 1410000, 2281000, 1033000, -1672000, 1571000, 2417000, 903000, 1467000, 480000, 357000, 6100000, -3700000};
 
 float twistK = 0.0f, bendK = 2.0f, weightK = 0.0f, lampK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[1025];    // Q14, Bhaskara's rational sine
-static uint16_t SQ[4352];    // the root of sixteen times this less 256, and that times 256; nothing where there is no root
-static uint32_t INK[256], GLOW[256];
-static uint8_t KEY[513], FILL[513];  // by which way a place faces, 256 straight at the lamp: how much of the pale light it takes, and of the ember
-static int32_t* Z = nullptr;         // for each LED how near the eye, and in the low eight bits which sphere it is
+static uint16_t SQ[4096];    // the root of sixteen times this, and that times 256
+static uint32_t RAMP[4][256], INK[256], GLOW[256];  // the two pairs of lights, and what they are now
+// how bright a place is by which way it faces, 256 straight at the lamp: KEY for the lamp's side, FILL for the other; and ROPE by how squarely it faces the eye, nothing at the edge
+static uint8_t KEY[513], FILL[513];
+static uint16_t ROPE[257];
+static int32_t* Z = nullptr;         // for each LED and each strand how near the eye, and in the low eight bits which sphere it is
 static uint8_t lo[H], hi[H];         // the LEDs of a row anything covers, and one past them
-// a sphere: where it is and how thick, 16ths of an LED; what each lamp makes of it, and how that changes to the next one along
+// a sphere: where it is and how thick, 16ths of an LED; how a place on it faces the lamp and the eye, and how that changes to the next one along
 struct Ball {
   int32_t x, y, z, r;
   int32_t t[3];             // how far along the strand a place is from its middle, 256 to the next
   int16_t a[6], b[6];
-  int16_t edge, rim;        // how fast an LED fills up inwards from the edge, and how near the eye it is full
-  int16_t dim, turns;       // how much light reaches it, and whether what the lamps make of it changes much
+  int16_t dim, turns;       // how much light it gives, and whether the way it faces changes much
 };
 static Ball ball[M];
-static uint32_t ph[14];
+static uint32_t ph[CLOCKS];
 static int32_t want[4], is_[4];      // where the knobs are and where the picture has them, Q8
-static int32_t acc = 0, hand = 1, wind_ = 4096, spin_ = 0;
+static int32_t acc = 0, hand = 1, wind_ = 4096, spin_ = 0, c1 = 0, c2 = 0;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
 static inline int32_t imax(int32_t a, int32_t b) { return a > b ? a : b; }
@@ -84,17 +86,18 @@ static int32_t root(uint32_t v) {
     if ((r + b) * (r + b) <= v) r += b;
   return (int32_t)r;
 }
-// how much brighter a lamp is made on a strand it shines along, by how much it does, Q8
-static int32_t lift(int32_t a) {
-  const int32_t p = root((uint32_t)imax(0, 16777216 - ((a * a) >> 4)));
-  return (2048 + (p >> 1)) * 256 / imax(p, 1200);
+// how long a line across a strand comes out when it leans a to the strand, Q12; and how much to make up for that, Q8: the lamp in part, the eye wholly
+static int32_t across(int32_t a) { return root((uint32_t)imax(0, 16777216 - ((a * a) >> 4))); }
+static int32_t lift(int32_t p) { return (2048 + (p >> 1)) * 256 / imax(p, 1200); }
+static int32_t full(int32_t p) { return 1048576 / imax(p, 400); }
+// between two colours, 256 to the whole way; red and blue share a word with sixteen bits each
+static inline uint32_t blend(uint32_t a, uint32_t b, uint32_t t) {
+  return ((((a & 0xff00ff) * (256 - t) + (b & 0xff00ff) * t) >> 8) & 0xff00ff) | ((((a & 0xff00) * (256 - t) + (b & 0xff00) * t) >> 8) & 0xff00);
 }
-// a colour from a row of them, 256 to the whole way
+// a colour from a row of them
 static uint32_t pot(const uint32_t* P, int32_t n, int32_t v) {
-  const int32_t k = imin(n - 1, (v * n) >> 8), t = clip(v * n - k * 256, 0, 256);
-  uint32_t c = 0;
-  for (int32_t s = 16; s >= 0; s -= 8) c = c << 8 | (((P[k] >> s) & 255) * (uint32_t)(256 - t) + ((P[k + 1] >> s) & 255) * (uint32_t)t) >> 8;
-  return c;
+  const int32_t k = imin(n - 1, (v * n) >> 8);
+  return blend(P[k], P[k + 1], (uint32_t)clip(v * n - k * 256, 0, 256));
 }
 static void readKnobs() {
   want[0] = clip(PFMath::ifloor(twistK * 256.0f), -256, 256);
@@ -112,7 +115,7 @@ static void follow(int32_t by) {
 }
 static void step() {
   follow(6);
-  for (int32_t k = 0; k < 14; k++) ph[k] += (uint32_t)PACE[k];
+  for (int32_t k = 0; k < CLOCKS; k++) ph[k] += (uint32_t)PACE[k];
   // the hand it is wound to, 4096 one way and -4096 the other, on a soft spring
   spin_ += ((hand * 4096 - wind_) * 3 - spin_ * 100) >> 10, wind_ += spin_ >> 2;
 }
@@ -124,7 +127,7 @@ static void shape() {
   const int32_t wide = 1330 - (((k1 + 256) * 190) >> 9) + wander(4, 130), high = 3200 + wander(5, 300), far_ = 4000 + wander(2, 460);  // 64ths of an LED; 4096 is as near as it was made
   const int32_t b1 = (wander(6, 900) * k2) >> 9, b2 = (wander(8, 520) * k2) >> 9, b3 = (wander(10, 700) * k2) >> 9;
   const int32_t roll = wander(7, 2600), cr = cos16(roll), sr = sin16(roll), tip = wander(9, 2600), cp = cos16(tip), sp = sin16(tip);
-  const int32_t heavy = 138 + ((k3 * (k3 < 0 ? 134 : 70)) >> 8), base = 332 + ((k3 * (k3 < 0 ? 40 : 60)) >> 8), at = ph[11] >> 16, at2 = ph[12] >> 16;
+  const int32_t heavy = 175 + ((k3 * (k3 < 0 ? 171 : 65)) >> 8), base = 350 + ((k3 * (k3 < 0 ? 40 : 60)) >> 8), at = ph[11] >> 16, at2 = ph[12] >> 16, f1 = ph[15] >> 16, f2 = ph[16] >> 16;
   int32_t left = 9999, right = -9999, top = 9999, foot = -9999;
   for (int32_t i = 0; i < M; i++) {
     const int32_t a0 = i * 65536 / M, a = a0 + ((1500 * sin16(2 * a0) - ((4000 * heavy) >> 8) * cos16(a0 + at)) >> 14), u = cos16(a), v = sin16(a), uu = 16384 - ((u * u) >> 14);
@@ -135,27 +138,27 @@ static void shape() {
     Ball& q = ball[i];
     q.x = 504 + ((x1 * near_) >> 14), q.y = 1016 + ((y2 * near_) >> 14), q.z = (z1 * near_) >> 14;
     q.r = clip(((base + ((heavy * sin16(a + at)) >> 14) + ((26 * sin16(2 * a - at2)) >> 14)) * near_) >> 14, 34, 246);
-    q.dim = clip(228 + ((q.z * 40) >> 9), 90, 268);
+    // nearer is brighter, and some of the light runs round the loop
+    q.dim = clip(238 + ((q.z * 40) >> 9) + (((sin16(a + f1) + sin16(2 * a + f2)) * 84) >> 15), 80, 340);
     left = imin(left, q.x - q.r), right = imax(right, q.x + q.r), top = imin(top, q.y - q.r), foot = imax(foot, q.y + q.r);
   }
   // it hangs in the middle of the panel, whichever way it leans
   const int32_t ox = 504 - ((left + right) >> 1), oy = 1016 - ((top + foot) >> 1);
   for (int32_t i = 0; i < M; i++) ball[i].x += ox, ball[i].y += oy;
-  // the pale lamp goes round it in two and a half minutes, and by hand; the ember one is always across from it, level with the panel
+  // the lamp goes round it in two and a half minutes, and by hand
   const int32_t go = (int32_t)(ph[13] >> 16) + wander(11, 7000) + ((k4 * 32000) >> 8), up = 5200 + wander(9, 2600);
   const int32_t lx = (cos16(go) * cos16(up)) >> 14, ly = (sin16(go) * cos16(up)) >> 14, lz = sin16(up);
-  const int32_t rx = -((cos16(go) * 15400) >> 14), ry = -((sin16(go) * 15400) >> 14), rz = -400;
+  // the other side is what faces away from it, level with the panel: so much of the eye's line less so much of the lamp's
+  c2 = 3932160 / cos16(up), c1 = (c2 * lz) >> 14;
   for (int32_t i = 0; i < M; i++) {
     Ball& o = ball[i];
     const Ball &p = ball[i ? i - 1 : M - 1], &q = ball[i < M - 1 ? i + 1 : 0];
     const int32_t dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z, l = imax(1, root((uint32_t)(dx * dx + dy * dy + dz * dz)));
     const int32_t tx = dx * 4096 / l, ty = dy * 4096 / l, tz = dz * 4096 / l, f = 65536 / o.r;  // Q12
-    const int32_t a = (tx * lx + ty * ly + tz * lz) >> 12, b = (tx * rx + ty * ry + tz * rz) >> 12;
-    // each lamp with the part along the strand taken out, over how thick it is, and not left faint where it shines along the strand
-    const int32_t fa = (f * lift(a)) >> 8, fb = (f * lift(b)) >> 8;
+    // the lamp's line and the eye's, each with the part along the strand taken out, over how thick it is
+    const int32_t a = (tx * lx + ty * ly + tz * lz) >> 12, b = tz * 4, fa = (f * lift(across(a))) >> 8, fb = (f * full(across(b))) >> 8;
     o.a[0] = ((lx - ((tx * a) >> 12)) * fa) >> 11, o.a[1] = ((ly - ((ty * a) >> 12)) * fa) >> 11, o.a[2] = ((lz - ((tz * a) >> 12)) * fa) >> 11;
-    o.a[3] = ((rx - ((tx * b) >> 12)) * fb) >> 11, o.a[4] = ((ry - ((ty * b) >> 12)) * fb) >> 11, o.a[5] = ((rz - ((tz * b) >> 12)) * fb) >> 11;
-    o.edge = 2048 / o.r, o.rim = root((uint32_t)(32768 / o.edge)) + 1;
+    o.a[3] = (-((tx * b) >> 12) * fb) >> 11, o.a[4] = (-((ty * b) >> 12) * fb) >> 11, o.a[5] = ((16384 - ((tz * b) >> 12)) * fb) >> 11;
     o.t[0] = tx * 512 / l, o.t[1] = ty * 512 / l, o.t[2] = tz * 512 / l;
   }
   // how all that changes to the next sphere, for the ones it changes much for: where the loop turns
@@ -169,49 +172,67 @@ static void shape() {
     ball[i].turns = most * ball[i].r > TURN;
   }
 }
-// the spheres, nearest kept
+// the spheres, the nearest of each strand kept
 static void cast() {
-  for (int32_t o = 0; o < N; o++) Z[o] = FAR_;
+  for (int32_t o = 0; o < N * 2; o++) Z[o] = FAR_;
   memset(lo, W, H), memset(hi, 0, H);
   for (int32_t i = 0; i < M; i++) {
-    const int32_t cx = ball[i].x, cy = ball[i].y, cz = ball[i].z * 256 + i, r = ball[i].r, r2 = r * r, e = (r + 8) * (r + 8);
-    for (int32_t y = imax(0, (cy - r + 7) >> 4), y1 = imin(H - 1, (cy + r + 8) >> 4); y <= y1; y++) {
-      const int32_t dy = y * 16 - cy, w = e - dy * dy;
-      if (w <= 0) continue;
-      const int32_t h = SQ[imin(4351, (w >> 4) + 256)] >> 8, x0 = imax(0, (cx - h + 15) >> 4), x1 = imin(W - 1, (cx + h) >> 4);
+    const int32_t cx = ball[i].x, cy = ball[i].y, cz = ball[i].z * 256 + i, r = ball[i].r, r2 = r * r;
+    int32_t* const strand = i < M / 2 ? Z : Z + N;
+    for (int32_t y = imax(0, (cy - r + 15) >> 4), y1 = imin(H - 1, (cy + r) >> 4); y <= y1; y++) {
+      const int32_t dy = y * 16 - cy, w = r2 - dy * dy, h = SQ[w >> 4] >> 8, x0 = imax(0, (cx - h + 15) >> 4), x1 = imin(W - 1, (cx + h) >> 4);
       if (x0 > x1) continue;
       if (x0 < lo[y]) lo[y] = x0;
       if (x1 >= hi[y]) hi[y] = x1 + 1;
-      int32_t dx = x0 * 16 - cx, q = r2 - dy * dy - dx * dx;
-      int32_t* z = Z + y * W + x0;
+      int32_t dx = x0 * 16 - cx, q = w - dx * dx;
+      int32_t* z = strand + y * W + x0;
       for (const int32_t* end = z + (x1 - x0); z <= end; z++) {
-        *z = imax(*z, cz + SQ[(q >> 4) + 256]);
+        *z = imax(*z, cz + SQ[q >> 4]);
         q -= 32 * dx + 256, dx += 16;
       }
     }
   }
 }
+// the two lights go from one pair to the other and back in three minutes and a third
+static void dye() {
+  const uint32_t t = 128 + (sin16((int32_t)(ph[14] >> 16)) >> 7);
+  for (int32_t i = 0; i < 256; i++) INK[i] = blend(RAMP[0][i], RAMP[1][i], t), GLOW[i] = blend(RAMP[2][i], RAMP[3][i], t);
+}
+// the light of one place on a strand, w of 256 of it: the lamp's side added to v and the other to f
+static inline void shade(int32_t z, int32_t x, int32_t y, int32_t w, int32_t& v, int32_t& f) {
+  const Ball& q = ball[z & 255];
+  const int32_t dx = x * 16 - q.x, dy = y * 16 - q.y, dz = (z >> 8) - q.z;
+  int32_t l = dx * q.a[0] + dy * q.a[1] + dz * q.a[2], n = dx * q.a[3] + dy * q.a[4] + dz * q.a[5];
+  if (q.turns) {
+    const int32_t on = clip((dx * q.t[0] + dy * q.t[1] + dz * q.t[2]) >> 12, -256, 256);
+    l += ((dx * q.b[0] + dy * q.b[1] + dz * q.b[2]) >> 8) * on, n += ((dx * q.b[3] + dy * q.b[4] + dz * q.b[5]) >> 8) * on;
+  }
+  l = clip(l >> 11, -256, 256), n = clip(n >> 11, 0, 256);
+  const int32_t g = (ROPE[n] * q.dim * w) >> 16;
+  v += (KEY[l + 256] * g) >> 8, f += (FILL[clip((n * c1 - l * c2) >> 8, -256, 256) + 256] * g) >> 8;
+}
 
 void setup() {
-  if (!Z) Z = (int32_t*)PFMem::alloc(N * sizeof(int32_t));
+  if (!Z) Z = (int32_t*)PFMem::alloc(N * 2 * sizeof(int32_t));
   if (!Z) return;
   for (int32_t i = 0; i <= 512; i++) {
     const int32_t v = i * (512 - i), s = (int32_t)(((int64_t)v * 262144) / (1310720 - 4 * v));
     SIN[i] = s;
     SIN[i + 512] = -s;
   }
-  memset(SQ, 0, sizeof(SQ));
-  for (int32_t i = 256; i < 4352; i++) SQ[i] = root((uint32_t)(i - 256) * 16) * 256;
-  for (int32_t i = 0; i < 256; i++) INK[i] = pot(PALE, 5, i), GLOW[i] = pot(RED_, 4, i);
+  for (int32_t i = 0; i < 4096; i++) SQ[i] = root((uint32_t)i * 16) * 256;
+  for (int32_t i = 0; i < 256; i++)
+    for (int32_t k = 0; k < 2; k++) RAMP[k][i] = pot(NEAR_[k], 5, i), RAMP[k + 2][i] = pot(AWAY[k], 4, i);
   for (int32_t i = 0; i <= 512; i++) {
-    const int32_t l = i - 256, a = imax(0, (l + 26) * 256 / 282), b = imax(0, l - 200) * 256 / 56, f = imax(0, l + 64) * 256 / 320;
-    KEY[i] = imin(255, ((a * (120 + ((a * 124) >> 8))) >> 8) + ((b * b * 12) >> 16));
-    FILL[i] = 14 + ((f * 226) >> 8);
+    const int32_t l = i - 256, a = imax(0, (l + 26) * 256 / 282), f = imax(0, (l + 64) * 256 / 320);
+    KEY[i] = 5 + ((((a * (96 + ((a * 160) >> 8))) >> 8) * 209) >> 8);
+    FILL[i] = 5 + ((((f * (96 + ((f * 160) >> 8))) >> 8) * 231) >> 8);
   }
+  for (int32_t i = 0; i <= 256; i++) ROPE[i] = (i * (512 - i)) >> 8;
   acc = spin_ = 0, hand = 1, wind_ = 4096;
   readKnobs();
   is_[0] = 0, is_[1] = 512, is_[2] = 0, is_[3] = 15;
-  for (int32_t k = 0; k < 14; k++) ph[k] = esp_random();
+  for (int32_t k = 0; k < CLOCKS; k++) ph[k] = esp_random();
 }
 
 void update(float dt, const InputFrame& input) {
@@ -224,36 +245,27 @@ void update(float dt, const InputFrame& input) {
   if (input.btnPressed[0]) hand = -hand;
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   while (acc >= TICK) acc -= TICK, step();
-  shape(), cast();
+  shape(), cast(), dye();
 }
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (Z) {
     for (int32_t y = 0; y < H; y++) {
-      for (int32_t x = lo[y], x1 = hi[y], o = y * W + x; x < x1; x++, o++) {
-        const int32_t z = Z[o];
-        if (z == FAR_) continue;
-        const Ball& q = ball[z & 255];
-        const int32_t dx = x * 16 - q.x, dy = y * 16 - q.y, dz = (z >> 8) - q.z;
-        const int32_t on = q.turns ? clip((dx * q.t[0] + dy * q.t[1] + dz * q.t[2]) >> 12, -256, 256) : 0;
-        int32_t l = dx * q.a[0] + dy * q.a[1] + dz * q.a[2];
-        if (on) l += ((dx * q.b[0] + dy * q.b[1] + dz * q.b[2]) >> 8) * on;
-        l >>= 11;
-        // an LED the edge runs through takes its share
-        const int32_t by = dz < q.rim ? (q.dim * (96 + ((clip(128 + (((q.r * q.r - dx * dx - dy * dy) * q.edge) >> 8), 0, 256) * 160) >> 8))) >> 8 : q.dim;
-        uint32_t c = INK[imin(255, (KEY[clip(l + 256, 0, 512)] * by) >> 8)];
-        // the ember lamp only where the pale one is low
-        if (l <= 140) {
-          int32_t b = dx * q.a[3] + dy * q.a[4] + dz * q.a[5];
-          if (on) b += ((dx * q.b[3] + dy * q.b[4] + dz * q.b[5]) >> 8) * on;
-          const int32_t f = (imin(128, 141 - l) * FILL[clip((b >> 11) + 256, 0, 512)]) >> 7;
-          if (f) {
-            // red and blue share a word with sixteen bits each; what goes over 255 stays there
-            const uint32_t p = GLOW[imin(255, (f * by) >> 8)], rb = (c & 0xff00ff) + (p & 0xff00ff), g = (c & 0xff00) + (p & 0xff00);
-            c = ((rb | ((rb >> 8) & 0x10001) * 255) & 0xff00ff) | ((g | ((g >> 8) & 0x100) * 255) & 0xff00);
-          }
+      const int32_t* z = Z + y * W + lo[y];
+      for (int32_t x = lo[y], x1 = hi[y]; x < x1; x++, z++) {
+        const int32_t p = imax(z[0], z[N]), q = imin(z[0], z[N]);
+        if (p == FAR_) continue;
+        int32_t v = 0, f = 0;
+        shade(p, x, y, 256, v, f);
+        // the strand behind shows through, but not where the two are one and the loop turns over
+        if (q != FAR_) {
+          const int32_t w = clip((((p - q) >> 8) - 60) * 3, 0, 256);
+          if (w) shade(q, x, y, w, v, f);
         }
+        // red and blue share a word; what goes over 255 stays there
+        const uint32_t a = INK[imin(255, v)], b = GLOW[imin(255, f)], rb = (a & 0xff00ff) + (b & 0xff00ff), g = (a & 0xff00) + (b & 0xff00);
+        const uint32_t c = ((rb | ((rb >> 8) & 0x10001) * 255) & 0xff00ff) | ((g | ((g >> 8) & 0x100) * 255) & 0xff00);
         if (c & 0xf0f0f0) PFCanvas::setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
       }
     }
