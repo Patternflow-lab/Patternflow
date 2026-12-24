@@ -22,9 +22,9 @@ const TICK = 16667; // microseconds, 60 ticks a second
 const M = 88; // spheres along the loop, half of them to a strand
 const FAR = -1073741824;
 const TURN = 18000; // six levels of light in 256 from one sphere to the next
-// each light from its dimmest to its brightest, and the brightest only comes where two strands cross: on the lamp's side of a strand, champagne and later jade, and on the other, emerald and later ember
-const NEAR = [[0x000000, 0x201c0c, 0x645c30, 0xc0b478, 0xf6ecc4, 0xfffaf0], [0x000000, 0x04221e, 0x145e50, 0x56ac8c, 0xc4eac4, 0xfffce6]];
-const AWAY = [[0x000000, 0x00281a, 0x067048, 0x24c484, 0xb0ffd0], [0x000000, 0x2e1404, 0x8a4412, 0xe8903c, 0xffd490]];
+// each light from its dimmest to its brightest, and the brightest only comes where two strands cross: on the lamp's side of a strand, jade and later ice, and on the other, rose and later ember
+const NEAR = [[0x000000, 0x04221e, 0x145e50, 0x56ac8c, 0xc4eac4, 0xfffce6], [0x000000, 0x061c30, 0x1c4e78, 0x6aa4c4, 0xcce4ec, 0xfffcf4]];
+const AWAY = [[0x000000, 0x2c0c10, 0x84303a, 0xe07c74, 0xffd0b8], [0x000000, 0x2e1404, 0x8a4412, 0xe8903c, 0xffd490]];
 // how far the clocks go in a tick, 2^32 to a turn
 const PACE = [1935000, 1140000, -1843000, 1290000, -2087000, 1410000, 2281000, 1033000, -1672000, 1571000, 2417000, 903000, 1467000, 480000, 357000, 6100000, -3700000], CLOCKS = PACE.length;
 
@@ -54,7 +54,9 @@ for (let i = 0; i <= 512; i++) {
 for (let i = 0; i <= 256; i++) ROPE[i] = (i * (512 - i)) >> 8;
 // how long a line across a strand comes out when it leans a to the strand, Q12; and how much to make up for that, Q8: the lamp in part, the eye wholly
 const across = (a) => root(Math.max(0, 16777216 - ((a * a) >> 4)));
-const lift = (p) => (((2048 + (p >> 1)) * 256) / Math.max(p, 1200)) | 0, full = (p) => (1048576 / Math.max(p, 400)) | 0;
+const lift = (p) => (((2048 + (p >> 1)) * 256) / Math.max(p, 1200)) | 0, full = (p) => (1048576 / Math.max(p, 1400)) | 0;
+// how much of a sphere shows through another, 256 all of it: none where the loop turns over
+const SEEN = Uint16Array.from({ length: M }, (_, i) => { const e = i % (M / 2); return clip((Math.min(e, M / 2 - e) - 3) * 28, 0, 256); });
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const newState = () => ({
   ph: new Uint32Array(CLOCKS), acc: 0, want: [0, 512, 0, 15], is: [0, 512, 0, 15], hand: 1, wind: 4096, spin: 0, c1: 0, c2: 0,
@@ -76,14 +78,16 @@ function shape(s) {
   const [k1, k2, k3, k4] = s.is, { ph, X, Y, D, R, A, B, T, F, G } = s;
   const spin = ph[0] >>> 16, tw = (((k1 < 0 ? 22000 + ((k1 * 19000) >> 8) : 22000 + ((k1 * 18000) >> 8)) + wander(s, 1, 8000)) * s.wind) >> 12;
   const wave = 3600 + ((k1 * 1200) >> 8), wp = ph[3] >>> 16;
+  // an end of it stays a while where it lies open to the eye and is soon past where it would come to a point
+  const top0 = spin + tw, foot0 = spin - tw, top1 = top0 - ((4700 * sin16(2 * top0)) >> 14), foot1 = foot0 - ((4700 * sin16(2 * foot0)) >> 14), mid = (top1 + foot1) >> 1, half = (top1 - foot1) >> 1;
   const wide = 1330 - (((k1 + 256) * 190) >> 9) + wander(s, 4, 130), high = 3200 + wander(s, 5, 300), far = 4000 + wander(s, 2, 460); // 64ths of an LED; 4096 is as near as it was made
   const b1 = (wander(s, 6, 900) * k2) >> 9, b2 = (wander(s, 8, 520) * k2) >> 9, b3 = (wander(s, 10, 700) * k2) >> 9;
   const roll = wander(s, 7, 2600), cr = cos16(roll), sr = sin16(roll), tip = wander(s, 9, 2600), cp = cos16(tip), sp = sin16(tip);
-  const heavy = 175 + ((k3 * (k3 < 0 ? 171 : 65)) >> 8), base = 350 + ((k3 * (k3 < 0 ? 40 : 60)) >> 8), at = ph[11] >>> 16, at2 = ph[12] >>> 16, f1 = ph[15] >>> 16, f2 = ph[16] >>> 16;
+  const heavy = 135 + ((k3 * (k3 < 0 ? 131 : 65)) >> 8), base = 305 + ((k3 * (k3 < 0 ? 25 : 60)) >> 8), at = ph[11] >>> 16, at2 = ph[12] >>> 16, f1 = ph[15] >>> 16, f2 = ph[16] >>> 16;
   let left = 9999, right = -9999, top = 9999, foot = -9999;
   for (let i = 0; i < M; i++) {
     const a0 = ((i * 65536) / M) | 0, a = a0 + ((1500 * sin16(2 * a0) - ((4000 * heavy) >> 8) * cos16(a0 + at)) >> 14), u = cos16(a), v = sin16(a), uu = 16384 - ((u * u) >> 14);
-    const th = spin + ((tw * u) >> 14) + ((wave * sin16(((u * 23000) >> 14) + wp)) >> 14), r = ((wide * v) >> 14) + ((130 * sin16(3 * a)) >> 14);
+    const th = mid + ((half * u) >> 14) + ((((wave * uu) >> 14) * sin16(((u * 23000) >> 14) + wp)) >> 14), r = ((wide * v) >> 14) + ((130 * sin16(3 * a)) >> 14);
     const x = ((r * cos16(th)) >> 14) + ((b1 * uu + b2 * u) >> 14), z = ((r * sin16(th)) >> 14) + ((b3 * uu) >> 14), y = (high * u) >> 14;
     const y1 = (y * cp - z * sp) >> 14, z1 = (y * sp + z * cp) >> 14, x1 = (x * cr - y1 * sr) >> 14, y2 = (x * sr + y1 * cr) >> 14;
     const near = (((34078720 / (8320 - z1)) | 0) * far) >> 12; // nearer is larger, 4096 to one
@@ -108,6 +112,9 @@ function shape(s) {
     const a = (tx * lx + ty * ly + tz * lz) >> 12, b = tz * 4, o = i * 6, fa = (f * lift(across(a))) >> 8, fb = (f * full(across(b))) >> 8;
     A[o] = ((lx - ((tx * a) >> 12)) * fa) >> 11, A[o + 1] = ((ly - ((ty * a) >> 12)) * fa) >> 11, A[o + 2] = ((lz - ((tz * a) >> 12)) * fa) >> 11;
     A[o + 3] = (-((tx * b) >> 12) * fb) >> 11, A[o + 4] = (-((ty * b) >> 12) * fb) >> 11, A[o + 5] = ((16384 - ((tz * b) >> 12)) * fb) >> 11;
+    // a strand that comes straight at the eye goes dim, or it would end in a bright knob
+    const t2 = (tz * tz) >> 12;
+    G[i] = (G[i] * (4096 - ((((t2 * t2) >> 12) * 13) >> 4))) >> 12;
     // how far along the strand a place is from this sphere's middle, 256 to the next sphere
     T[i * 3] = ((tx * 512) / l) | 0, T[i * 3 + 1] = ((ty * 512) / l) | 0, T[i * 3 + 2] = ((tz * 512) / l) | 0;
   }
@@ -177,7 +184,7 @@ export function draw(display, params) {
     if (p === FAR) continue;
     v = f = 0, shade(s, p, x, y, 256);
     // the strand behind shows through, but not where the two are one and the loop turns over
-    if (q !== FAR) { const w = clip((((p - q) >> 8) - 60) * 3, 0, 256); if (w) shade(s, q, x, y, w); }
+    if (q !== FAR) { const w = (clip((((p - q) >> 8) - 60) * 3, 0, 256) * SEEN[q & 255]) >> 8; if (w) shade(s, q, x, y, w); }
     const a = INK[Math.min(255, v)], b = GLOW[Math.min(255, f)];
     const r = Math.min(255, (a >> 16) + (b >> 16)), g = Math.min(255, ((a >> 8) & 255) + ((b >> 8) & 255)), u = Math.min(255, (a & 255) + (b & 255));
     if (r > 15 || g > 15 || u > 15) display.setPixel(x, y, r, g, u);

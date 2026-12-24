@@ -42,9 +42,9 @@ constexpr int32_t TICK = 16667;                       // microseconds, 60 ticks 
 constexpr int32_t M = 88;                             // spheres along the loop, half of them to a strand
 constexpr int32_t FAR_ = -1073741824;
 constexpr int32_t TURN = 18000;                       // six levels of light in 256 from one sphere to the next
-// each light from its dimmest to its brightest, and the brightest only comes where two strands cross: on the lamp's side of a strand, champagne and later jade, and on the other, emerald and later ember
-static const uint32_t NEAR_[2][6] = {{0x000000, 0x201c0c, 0x645c30, 0xc0b478, 0xf6ecc4, 0xfffaf0}, {0x000000, 0x04221e, 0x145e50, 0x56ac8c, 0xc4eac4, 0xfffce6}};
-static const uint32_t AWAY[2][5] = {{0x000000, 0x00281a, 0x067048, 0x24c484, 0xb0ffd0}, {0x000000, 0x2e1404, 0x8a4412, 0xe8903c, 0xffd490}};
+// each light from its dimmest to its brightest, and the brightest only comes where two strands cross: on the lamp's side of a strand, jade and later ice, and on the other, rose and later ember
+static const uint32_t NEAR_[2][6] = {{0x000000, 0x04221e, 0x145e50, 0x56ac8c, 0xc4eac4, 0xfffce6}, {0x000000, 0x061c30, 0x1c4e78, 0x6aa4c4, 0xcce4ec, 0xfffcf4}};
+static const uint32_t AWAY[2][5] = {{0x000000, 0x2c0c10, 0x84303a, 0xe07c74, 0xffd0b8}, {0x000000, 0x2e1404, 0x8a4412, 0xe8903c, 0xffd490}};
 // how far the clocks go in a tick, 2^32 to a turn
 constexpr int32_t CLOCKS = 17;
 static const int32_t PACE[CLOCKS] = {1935000, 1140000, -1843000, 1290000, -2087000, 1410000, 2281000, 1033000, -1672000, 1571000, 2417000, 903000, 1467000, 480000, 357000, 6100000, -3700000};
@@ -57,6 +57,7 @@ static uint32_t RAMP[4][256], INK[256], GLOW[256];  // the two pairs of lights, 
 // how bright a place is by which way it faces, 256 straight at the lamp: KEY for the lamp's side, FILL for the other; and ROPE by how squarely it faces the eye, nothing at the edge
 static uint8_t KEY[513], FILL[513];
 static uint16_t ROPE[257];
+static uint16_t SEEN[M];       // how much of a sphere shows through another, 256 all of it: none where the loop turns over
 static int32_t* Z = nullptr;         // for each LED and each strand how near the eye, and in the low eight bits which sphere it is
 static uint8_t lo[H], hi[H];         // the LEDs of a row anything covers, and one past them
 // a sphere: where it is and how thick, 16ths of an LED; how a place on it faces the lamp and the eye, and how that changes to the next one along
@@ -89,7 +90,7 @@ static int32_t root(uint32_t v) {
 // how long a line across a strand comes out when it leans a to the strand, Q12; and how much to make up for that, Q8: the lamp in part, the eye wholly
 static int32_t across(int32_t a) { return root((uint32_t)imax(0, 16777216 - ((a * a) >> 4))); }
 static int32_t lift(int32_t p) { return (2048 + (p >> 1)) * 256 / imax(p, 1200); }
-static int32_t full(int32_t p) { return 1048576 / imax(p, 400); }
+static int32_t full(int32_t p) { return 1048576 / imax(p, 1400); }
 // between two colours, 256 to the whole way; red and blue share a word with sixteen bits each
 static inline uint32_t blend(uint32_t a, uint32_t b, uint32_t t) {
   return ((((a & 0xff00ff) * (256 - t) + (b & 0xff00ff) * t) >> 8) & 0xff00ff) | ((((a & 0xff00) * (256 - t) + (b & 0xff00) * t) >> 8) & 0xff00);
@@ -124,14 +125,16 @@ static void shape() {
   const int32_t k1 = is_[0], k2 = is_[1], k3 = is_[2], k4 = is_[3];
   const int32_t spin = ph[0] >> 16, tw = ((22000 + ((k1 * (k1 < 0 ? 19000 : 18000)) >> 8) + wander(1, 8000)) * wind_) >> 12;
   const int32_t wave = 3600 + ((k1 * 1200) >> 8), wp = ph[3] >> 16;
+  // an end of it stays a while where it lies open to the eye and is soon past where it would come to a point
+  const int32_t top0 = spin + tw, foot0 = spin - tw, top1 = top0 - ((4700 * sin16(2 * top0)) >> 14), foot1 = foot0 - ((4700 * sin16(2 * foot0)) >> 14), mid = (top1 + foot1) >> 1, half = (top1 - foot1) >> 1;
   const int32_t wide = 1330 - (((k1 + 256) * 190) >> 9) + wander(4, 130), high = 3200 + wander(5, 300), far_ = 4000 + wander(2, 460);  // 64ths of an LED; 4096 is as near as it was made
   const int32_t b1 = (wander(6, 900) * k2) >> 9, b2 = (wander(8, 520) * k2) >> 9, b3 = (wander(10, 700) * k2) >> 9;
   const int32_t roll = wander(7, 2600), cr = cos16(roll), sr = sin16(roll), tip = wander(9, 2600), cp = cos16(tip), sp = sin16(tip);
-  const int32_t heavy = 175 + ((k3 * (k3 < 0 ? 171 : 65)) >> 8), base = 350 + ((k3 * (k3 < 0 ? 40 : 60)) >> 8), at = ph[11] >> 16, at2 = ph[12] >> 16, f1 = ph[15] >> 16, f2 = ph[16] >> 16;
+  const int32_t heavy = 135 + ((k3 * (k3 < 0 ? 131 : 65)) >> 8), base = 305 + ((k3 * (k3 < 0 ? 25 : 60)) >> 8), at = ph[11] >> 16, at2 = ph[12] >> 16, f1 = ph[15] >> 16, f2 = ph[16] >> 16;
   int32_t left = 9999, right = -9999, top = 9999, foot = -9999;
   for (int32_t i = 0; i < M; i++) {
     const int32_t a0 = i * 65536 / M, a = a0 + ((1500 * sin16(2 * a0) - ((4000 * heavy) >> 8) * cos16(a0 + at)) >> 14), u = cos16(a), v = sin16(a), uu = 16384 - ((u * u) >> 14);
-    const int32_t th = spin + ((tw * u) >> 14) + ((wave * sin16(((u * 23000) >> 14) + wp)) >> 14), r = ((wide * v) >> 14) + ((130 * sin16(3 * a)) >> 14);
+    const int32_t th = mid + ((half * u) >> 14) + ((((wave * uu) >> 14) * sin16(((u * 23000) >> 14) + wp)) >> 14), r = ((wide * v) >> 14) + ((130 * sin16(3 * a)) >> 14);
     const int32_t x = ((r * cos16(th)) >> 14) + ((b1 * uu + b2 * u) >> 14), z = ((r * sin16(th)) >> 14) + ((b3 * uu) >> 14), y = (high * u) >> 14;
     const int32_t y1 = (y * cp - z * sp) >> 14, z1 = (y * sp + z * cp) >> 14, x1 = (x * cr - y1 * sr) >> 14, y2 = (x * sr + y1 * cr) >> 14;
     const int32_t near_ = ((34078720 / (8320 - z1)) * far_) >> 12;  // nearer is larger, 4096 to one
@@ -159,6 +162,9 @@ static void shape() {
     const int32_t a = (tx * lx + ty * ly + tz * lz) >> 12, b = tz * 4, fa = (f * lift(across(a))) >> 8, fb = (f * full(across(b))) >> 8;
     o.a[0] = ((lx - ((tx * a) >> 12)) * fa) >> 11, o.a[1] = ((ly - ((ty * a) >> 12)) * fa) >> 11, o.a[2] = ((lz - ((tz * a) >> 12)) * fa) >> 11;
     o.a[3] = (-((tx * b) >> 12) * fb) >> 11, o.a[4] = (-((ty * b) >> 12) * fb) >> 11, o.a[5] = ((16384 - ((tz * b) >> 12)) * fb) >> 11;
+    // a strand that comes straight at the eye goes dim, or it would end in a bright knob
+    const int32_t t2 = (tz * tz) >> 12;
+    o.dim = (o.dim * (4096 - ((((t2 * t2) >> 12) * 13) >> 4))) >> 12;
     o.t[0] = tx * 512 / l, o.t[1] = ty * 512 / l, o.t[2] = tz * 512 / l;
   }
   // how all that changes to the next sphere, for the ones it changes much for: where the loop turns
@@ -229,6 +235,10 @@ void setup() {
     FILL[i] = 5 + ((((f * (96 + ((f * 160) >> 8))) >> 8) * 231) >> 8);
   }
   for (int32_t i = 0; i <= 256; i++) ROPE[i] = (i * (512 - i)) >> 8;
+  for (int32_t i = 0; i < M; i++) {
+    const int32_t e = i % (M / 2);
+    SEEN[i] = clip((imin(e, M / 2 - e) - 3) * 28, 0, 256);
+  }
   acc = spin_ = 0, hand = 1, wind_ = 4096;
   readKnobs();
   is_[0] = 0, is_[1] = 512, is_[2] = 0, is_[3] = 15;
@@ -260,7 +270,7 @@ void draw() {
         shade(p, x, y, 256, v, f);
         // the strand behind shows through, but not where the two are one and the loop turns over
         if (q != FAR_) {
-          const int32_t w = clip((((p - q) >> 8) - 60) * 3, 0, 256);
+          const int32_t w = (clip((((p - q) >> 8) - 60) * 3, 0, 256) * SEEN[q & 255]) >> 8;
           if (w) shade(q, x, y, w, v, f);
         }
         // red and blue share a word; what goes over 255 stays there
