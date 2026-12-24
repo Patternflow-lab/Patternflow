@@ -22,9 +22,9 @@ const N = 144, MID = 72; // the band, in nodes, and the one at the middle of the
 const TICK = 200000; // microseconds; the frames between two ticks are drawn between them
 const FULL = 180000; // as far as a node may go, 1024 to an LED; it comes nowhere near
 const RUB = 9000; // how the band's own stuff wears its kinks out, Q16
-const LEVEL = 235, SLANT = -27; // how bright the band is where the light comes through, and how much more on its near side
-const WARM = 75, COOL = -130; // where both lamps come through, the warm one burns up and the cool one steps back, Q8
-const PLEAT = 18841, SHEEN = 105, TWINE = 40; // soft folds run along the band: how much of FOLD lies across it, 16384 to all, how bright they are, and how fast they wander across it
+const LEVEL = 215, SLANT = -36; // how bright the band is where the light comes through, and how much more on its near side
+const WARM = 95, COOL = -110; // where both lamps come through, the warm one burns up and the cool one steps back, Q8
+const PLEAT = 18841, SHEEN = 130, TWINE = 40; // soft folds run along the band: how much of FOLD lies across it, 16384 to all, how bright they are, and how fast they wander across it
 const SWAP = 3200000; // microseconds a tap takes to turn the picture inside out
 const NG = 5; // breaths of air at once, for each of sway, depth and twist
 const BROAD = 3400, THICK = 860; // the band is flat but not thin: half its breadth and half its thickness, Q8
@@ -223,7 +223,7 @@ export function draw(display, params) {
       for (let x = 0, v = (LEVEL << 8) + ((128 - ((e1 + e2) >> 1)) >> 4) * g, f = ((128 - e1) >> 4) * t + (F[l][y + 1] << 4); x < W; x++, v += 16 * g, f += 16 * t) S[x] = clip((v >> 8) + ((FOLD[(f >> 4) & 1023] * deep) >> 14), 50, 384);
       for (let k = 0; k < 2; k++) {
         // the shadow begins at its left edge and ends at its right one, each over its own softness
-        const P = E[2 * l + k], p = P[y + 1], lean = Math.min(256, mag(P[y + 2] - P[y]) >> 5), soft = ((180 + ((Z[2 * l + k][y + 1] * 34) >> 8)) * ROOT[lean]) >> 8, inv = Math.floor(8388608 / soft); // Q16, 128 to a softness
+        const P = E[2 * l + k], p = P[y + 1], lean = Math.min(256, mag(P[y + 2] - P[y]) >> 5), soft = ((260 + ((Z[2 * l + k][y + 1] * 34) >> 8)) * ROOT[lean]) >> 8, inv = Math.floor(8388608 / soft); // Q16, 128 to a softness
         const x1 = clip(((p + soft) >> 8) + 1, 0, W);
         for (let x = Math.max(0, (p - soft) >> 8); x < x1; x++) { const g = EASE[clip(128 + (((x * 256 + 128 - p) * inv) >> 16), 0, 256)]; D[x] += k ? g : -g; }
         s.end[k] = x1;

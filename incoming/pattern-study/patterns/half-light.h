@@ -42,9 +42,9 @@ constexpr int32_t N = 144, MID = 72;               // the band, in nodes, and th
 constexpr int32_t TICK = 200000;                   // microseconds; the frames between two ticks are drawn between them
 constexpr int32_t FULL = 180000;                   // as far as a node may go, 1024 to an LED; it comes nowhere near
 constexpr int32_t RUB = 9000;                      // how the band's own stuff wears its kinks out, Q16
-constexpr int32_t LEVEL = 235, SLANT = -27;         // how bright the band is where the light comes through, and how much more on its near side
-constexpr int32_t WARM = 75, COOL = -130;            // where both lamps come through, the warm one burns up and the cool one steps back, Q8
-constexpr int32_t PLEAT = 18841, SHEEN = 105, TWINE = 40;  // soft folds run along the band: how much of FOLD lies across it, 16384 to all, how bright they are, and how fast they wander across it
+constexpr int32_t LEVEL = 215, SLANT = -36;         // how bright the band is where the light comes through, and how much more on its near side
+constexpr int32_t WARM = 95, COOL = -110;            // where both lamps come through, the warm one burns up and the cool one steps back, Q8
+constexpr int32_t PLEAT = 18841, SHEEN = 130, TWINE = 40;  // soft folds run along the band: how much of FOLD lies across it, 16384 to all, how bright they are, and how fast they wander across it
 constexpr int32_t SWAP = 3200000;                  // microseconds a tap takes to turn the picture inside out
 constexpr int32_t NG = 5;                          // breaths of air at once, for each of sway, depth and twist
 constexpr int32_t BROAD = 3400, THICK = 860;       // the band is flat but not thin: half its breadth and half its thickness, Q8
@@ -255,7 +255,7 @@ static void shade(int32_t l, int32_t y, int32_t& from, int32_t& to) {
   for (int32_t k = 0; k < 2; k++) {
     // the shadow begins at its left edge and ends at its right one, each over its own softness
     const int32_t *P = E[2 * l + k], p = P[y + 1], lean = imin(256, mag(P[y + 2] - P[y]) >> 5);
-    const int32_t soft = ((180 + ((Z[2 * l + k][y + 1] * 34) >> 8)) * ROOT[lean]) >> 8, inv = 8388608 / soft;  // Q16, 128 to a softness
+    const int32_t soft = ((260 + ((Z[2 * l + k][y + 1] * 34) >> 8)) * ROOT[lean]) >> 8, inv = 8388608 / soft;  // Q16, 128 to a softness
     const int32_t x0 = imax(0, (p - soft) >> 8), x1 = clip(((p + soft) >> 8) + 1, 0, W);
     for (int32_t x = x0; x < x1; x++) {
       const int32_t a = EASE[clip(128 + (((x * 256 + 128 - p) * inv) >> 16), 0, 256)];
