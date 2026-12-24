@@ -22,7 +22,7 @@ const N = 5, PH = 6; // discs, and clocks to each
 const TICK = 16667; // microseconds, 60 ticks a second
 const CLOSE = 160, NEAR = 256; // 2.5 and 4 LEDs
 // each disc from the wall out, in 64ths of an LED: its radius, how far off the wall it hangs, and how far it swings across and up
-const RAD = [1600, 1152, 736, 512, 352], OFF = [640, 1152, 1536, 1856, 2112], SX = [-576, 704, 1280, 1088, 1344], SY = [-1216, 1664, 2304, 1920, 2816];
+const RAD = [1600, 1152, 736, 512, 352], OFF = [640, 1216, 1664, 1984, 2240], SX = [-448, 576, 960, 640, 448], SY = [-1216, 1664, 2304, 768, 448];
 // seconds to a turn: going round, swaying as it goes, how wide, how tall, which way it leans, how much. The first two go round on
 // one clock, on opposite sides, so the first keeps its own two for where the middle of it all drifts.
 const TURN = [127, 97, 118, 67, 71, 83, -173, 61, -101, 79, -59, 73, 113, -53, 91, -67, 53, 61, -89, 47, 79, 59, -47, 53, 71, -43, -71, 51, 43, 47];
@@ -30,7 +30,7 @@ const TURN = [127, 97, 118, 67, 71, 83, -173, 61, -101, 79, -59, 73, 113, -53, 9
 const ROSE = [0x000000, 0x120814, 0x482840, 0xa87470, 0xf4c4a0, 0xfff2e0];
 const AMBER = [0x000000, 0x240a02, 0x7c2c08, 0xdc6010, 0xffa848, 0xffe6b8];
 const BLUE = [0x000000, 0x000c20, 0x063866, 0x1478c0, 0x58b8f0, 0xd8f4ff];
-const LAMP = [ROSE, AMBER, BLUE, ROSE, AMBER], STOP = [36, 76, 140, 230, 350, 512];
+const LAMP = [ROSE, AMBER, BLUE, ROSE, AMBER], STOP = [44, 84, 146, 234, 350, 512];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SIN = new Int16Array(1025); // Q14, Bhaskara's rational sine
@@ -94,18 +94,22 @@ function step(s) {
 // where each disc is now, in 64ths of an LED, and how it leans: how much farther off it is for every LED across and up, Q12
 function pose(s) {
   const D = [], k = [0, 1, 2, 3].map((i) => (s.k[i] + 128) >> 8), wave = (i, by) => (sin16(s.ph[i] >>> 16) * by) >> 14;
-  const apart = k[0] < 0 ? 256 + ((k[0] * 192) >> 8) : 256 + ((k[0] * 90) >> 8), lift = 256 + ((k[2] * (k[2] < 0 ? 150 : 330)) >> 8);
-  const tilt = 1900 + ((k[3] * (k[3] < 0 ? 1900 : 3200)) >> 8), free = 256 - ((s.line * 13) >> 12), out = (apart * free) >> 8;
-  const mx = wave(0, 320), my = wave(1, 704);
+  const apart = k[0] < 0 ? 256 + ((k[0] * 192) >> 8) : 256 + ((k[0] * 90) >> 8), lift = 256 + ((k[2] * (k[2] < 0 ? 150 : 230)) >> 8), gap = 256 + ((k[2] * (k[2] < 0 ? 150 : 90)) >> 8);
+  const tilt = 1900 + ((k[3] * (k[3] < 0 ? 1200 : 3200)) >> 8), free = 256 - ((s.line * 13) >> 12), out = (apart * free) >> 8;
+  // They hurry past where they stand side by side and linger where one is over the other. The third keeps about a quarter of a turn
+  // from the first two, so when they are side by side it is above them or below.
+  const round = (o) => { const a = (s.ph[o] >>> 16) + wave(o + 1, 7000); return a + ((sin16(2 * a) * 3000) >> 14); }, pair = round(PH);
+  const mx = wave(0, 192), my = wave(1, 704), AX = [], AY = []; // the fourth goes round the second, and the fifth round the third
   for (let i = 0; i < N; i++) {
     const r = (RAD[i] * clip(k[1] - (i - 1) * 256, 0, 256)) >> 8;
     if (r < 96) break;
-    const o = (i || 1) * PH, at = (s.ph[o] >>> 16) + wave(o + 1, 7000), p = i * PH, way = (s.ph[p + 4] >>> 16) + wave(o + 1, 9000);
-    const x = mx + ((cos16(at) * (SX[i] + wave(o + 2, SX[i] >> 2))) >> 14), y = my + ((sin16(at) * (SY[i] + wave(o + 3, SY[i] >> 2))) >> 14);
+    const o = (i || 1) * PH, at = i === 2 ? pair + 16384 + wave(o, 6000) + wave(o + 1, 6000) : round(o), p = i * PH, way = (s.ph[p + 4] >>> 16) + wave(o + 1, 9000);
+    const x = (i > 2 ? AX[i - 2] : mx) + ((cos16(at) * (SX[i] + wave(o + 2, SX[i] >> 2))) >> 14), y = (i > 2 ? AY[i - 2] : my) + ((sin16(at) * (SY[i] + wave(o + 3, SY[i] >> 2))) >> 14);
+    AX[i] = x, AY[i] = y;
     const lean = (((tilt * (9000 + wave(p + 5, 7000))) >> 14) * free) >> 8, gx = (cos16(way) * lean) >> 14, gy = (sin16(way) * lean) >> 14;
     const g2 = gx * gx + gy * gy, r2 = (r * r) >> 8;
     D.push({
-      x: 2048 + ((x * out) >> 8), y: 4096 + ((y * out) >> 8), r, z: (OFF[i] * lift) >> 8, gx, gy,
+      x: 2048 + ((x * out) >> 8), y: 4096 + ((y * out) >> 8), r, z: (OFF[0] * lift + (OFF[i] - OFF[0]) * gap) >> 8, gx, gy,
       most: Math.floor((r * root(g2)) / root(16777216 + g2)), // how far its rim rises and dips
       far: 12 * r2, under: r > NEAR ? ((r - NEAR) * (r - NEAR)) >> 8 : 0, // past this its light is lost, and inside this nothing behind it is seen
       iq: Math.floor(1048576 / r2), ih: Math.floor(524288 / r), // to the steps of the table

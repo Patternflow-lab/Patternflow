@@ -43,19 +43,19 @@ constexpr int32_t DISCS = 5, CLOCKS = 6;      // discs, and clocks to each
 constexpr int32_t TICK = 16667;               // microseconds, 60 ticks a second
 constexpr int32_t CLOSE = 160, NEAR_ = 256;   // 2.5 and 4 LEDs
 // each disc from the wall out, in 64ths of an LED: its radius, how far off the wall it hangs, and how far it swings across and up
-static const int32_t RAD[DISCS] = {1600, 1152, 736, 512, 352}, OFF[DISCS] = {640, 1152, 1536, 1856, 2112};
-static const int32_t SX[DISCS] = {-576, 704, 1280, 1088, 1344}, SY[DISCS] = {-1216, 1664, 2304, 1920, 2816};
+static const int32_t RAD[DISCS] = {1600, 1152, 736, 512, 352}, OFF[DISCS] = {640, 1216, 1664, 1984, 2240};
+static const int32_t SX[DISCS] = {-448, 576, 960, 640, 448}, SY[DISCS] = {-1216, 1664, 2304, 768, 448};
 // seconds to a turn: going round, swaying as it goes, how wide, how tall, which way it leans, how much. The first two go round on
 // one clock, on opposite sides, so the first keeps its own two for where the middle of it all drifts.
 static const int32_t TURN[DISCS * CLOCKS] = {127, 97, 118, 67, 71, 83, -173, 61, -101, 79, -59, 73, 113, -53, 91, -67, 53, 61, -89, 47, 79, 59, -47, 53, 71, -43, -71, 51, 43, 47};
 // the light of each lamp, from where it is lost to the lamp itself, and where each of the six stands, 1024ths of it
 constexpr int32_t LAMPS = 3;
 static const uint32_t LAMP[LAMPS][6] = {{0x000000, 0x120814, 0x482840, 0xa87470, 0xf4c4a0, 0xfff2e0}, {0x000000, 0x240a02, 0x7c2c08, 0xdc6010, 0xffa848, 0xffe6b8}, {0x000000, 0x000c20, 0x063866, 0x1478c0, 0x58b8f0, 0xd8f4ff}};
-static const int32_t STOP[6] = {36, 76, 140, 230, 350, 512};
+static const int32_t STOP[6] = {44, 84, 146, 234, 350, 512};
 
 float apartK = 0.0f, discsK = 2.0f, liftK = 0.0f, tiltK = 0.06f;  // where the Lab opens them
 
-constexpr int32_t QN = 193, HN = 33, LOST = 148;  // less light than this is drawn black
+constexpr int32_t QN = 193, HN = 33, LOST = 180;  // less light than this is drawn black
 static int16_t SIN[1025];                     // Q14, Bhaskara's rational sine
 // What a glowing disc lays on a surface that faces it, Q12 of the light at the disc itself. Across by the square of how far out,
 // 16ths of the square of its radius, and down by how far off, 8ths of its radius.
@@ -95,6 +95,13 @@ static int32_t root(uint32_t v) {
   return (int32_t)r;
 }
 static int32_t wave(int32_t i, int32_t by) { return (sin16((int32_t)(ph[i] >> 16)) * by) >> 14; }
+
+// Which way round a disc stands. They hurry past where they stand side by side and linger where one is over the other. The third
+// keeps about a quarter of a turn from the first two, so when they are side by side it is above them or below.
+static int32_t round_(int32_t o) {
+  const int32_t a = (int32_t)(ph[o] >> 16) + wave(o + 1, 7000);
+  return a + ((sin16(2 * a) * 3000) >> 14);
+}
 
 static bool ready() { return rb && gr; }
 void setup() {
@@ -158,21 +165,25 @@ void update(float dt, const InputFrame& input) {
 static void pose() {
   int32_t k[4];
   for (int32_t i = 0; i < 4; i++) k[i] = (k_[i] + 128) >> 8;
-  const int32_t apart = k[0] < 0 ? 256 + ((k[0] * 192) >> 8) : 256 + ((k[0] * 90) >> 8), lift = 256 + ((k[2] * (k[2] < 0 ? 150 : 330)) >> 8);
-  const int32_t tilt = 1900 + ((k[3] * (k[3] < 0 ? 1900 : 3200)) >> 8), loose = 256 - ((line * 13) >> 12), out = (apart * loose) >> 8;
-  const int32_t mx = wave(0, 320), my = wave(1, 704);
+  const int32_t apart = k[0] < 0 ? 256 + ((k[0] * 192) >> 8) : 256 + ((k[0] * 90) >> 8), lift = 256 + ((k[2] * (k[2] < 0 ? 150 : 230)) >> 8), gap = 256 + ((k[2] * (k[2] < 0 ? 150 : 90)) >> 8);
+  const int32_t tilt = 1900 + ((k[3] * (k[3] < 0 ? 1200 : 3200)) >> 8), loose = 256 - ((line * 13) >> 12), out = (apart * loose) >> 8;
+  const int32_t pair = round_(CLOCKS);
+  const int32_t mx = wave(0, 192), my = wave(1, 704);
+  int32_t ax[DISCS], ay[DISCS];  // the fourth goes round the second, and the fifth round the third
   for (n = 0; n < DISCS; n++) {
     const int32_t i = n, r = (RAD[i] * clip(k[1] - (i - 1) * 256, 0, 256)) >> 8;
     if (r < 96) break;
-    const int32_t o = (i ? i : 1) * CLOCKS, at = (int32_t)(ph[o] >> 16) + wave(o + 1, 7000), p = i * CLOCKS, way = (int32_t)(ph[p + 4] >> 16) + wave(o + 1, 9000);
-    const int32_t x = mx + ((cos16(at) * (SX[i] + wave(o + 2, SX[i] >> 2))) >> 14), y = my + ((sin16(at) * (SY[i] + wave(o + 3, SY[i] >> 2))) >> 14);
+    const int32_t o = (i ? i : 1) * CLOCKS, at = i == 2 ? pair + 16384 + wave(o, 6000) + wave(o + 1, 6000) : round_(o), p = i * CLOCKS, way = (int32_t)(ph[p + 4] >> 16) + wave(o + 1, 9000);
+    const int32_t x = (i > 2 ? ax[i - 2] : mx) + ((cos16(at) * (SX[i] + wave(o + 2, SX[i] >> 2))) >> 14), y = (i > 2 ? ay[i - 2] : my) + ((sin16(at) * (SY[i] + wave(o + 3, SY[i] >> 2))) >> 14);
+    ax[i] = x, ay[i] = y;
     const int32_t lean = (((tilt * (9000 + wave(p + 5, 7000))) >> 14) * loose) >> 8, gx = (cos16(way) * lean) >> 14, gy = (sin16(way) * lean) >> 14;
     const int32_t g2 = gx * gx + gy * gy, r2 = (r * r) >> 8;
     Disc& d = D[i];
-    d.x = 2048 + ((x * out) >> 8), d.y = 4096 + ((y * out) >> 8), d.r = r, d.z = (OFF[i] * lift) >> 8, d.gx = gx, d.gy = gy;
-    d.most = (r * root(g2)) / root(16777216 + g2);
+    d.x = 2048 + ((x * out) >> 8), d.y = 4096 + ((y * out) >> 8), d.r = r, d.z = (OFF[0] * lift + (OFF[i] - OFF[0]) * gap) >> 8, d.gx = gx, d.gy = gy;
+    const int32_t leg = root(16777216 + g2), half = ((47 * leg) >> 12) + 2, in = root(r * r - 64 * r) - half, past = r + 32 + half;
+    d.most = (r * root(g2)) / leg;
     d.under = r > NEAR_ ? ((r - NEAR_) * (r - NEAR_)) >> 8 : 0;
-    d.whole = r > 120 ? (r - 120) * (r - 120) : 0, d.clear = (r + 108) * (r + 108);
+    d.whole = in > 0 ? in * in : 0, d.clear = past * past;
     d.iq = 1048576 / r2, d.ih = 524288 / r;
   }
 }
@@ -202,24 +213,33 @@ static void lay(int32_t on) {
   }
   for (int32_t gy = y0; gy <= y1; gy++) {
     const int32_t Y = gy * 128, by = (Y - f.y) * f.gy;
-    uint32_t* oc = RBO + gy * GW + x0;
-    uint16_t* og = GRO + gy * GW + x0;
+    // from the first place on the row that a lamp reaches to the last, and on a face no farther than its rim
+    int32_t from = GW, to = -1;
     Row* end = R;
     for (int32_t i = n - 1; i > on; i--) {
       const Disc& d = D[i];
-      const int32_t dy = Y - d.y;
-      if ((dy * dy) >> 8 < far[i]) *end++ = {i, x0 * 128 - d.x, d.gx, dy * dy, dy * d.gy, d.under, far[i], 0, 0};
+      const int32_t dy = Y - d.y, t = far[i] * 256 - dy * dy;
+      if (t <= 0) continue;
+      const int32_t w = root(t) + 1;
+      from = imin(from, (d.x - w) >> 7), to = imax(to, ((d.x + w) >> 7) + 1);
+      *end++ = {i, -d.x, d.gx, dy * dy, dy * d.gy, d.under, far[i], 0, 0};
     }
-    if (end == R) {
-      memset(oc, 0, (x1 - x0 + 1) * sizeof(uint32_t)), memset(og, 0, (x1 - x0 + 1) * sizeof(uint16_t));
-      continue;
+    from = clip(from, x0, GW), to = clip(to, -1, x1);
+    memset(RBO + gy * GW + x0, 0, (x1 - x0 + 1) * sizeof(uint32_t)), memset(GRO + gy * GW + x0, 0, (x1 - x0 + 1) * sizeof(uint16_t));
+    if (on >= 0) {
+      const int32_t t = (f.r + 168) * (f.r + 168) - (Y - f.y) * (Y - f.y);
+      if (t <= 0) continue;
+      const int32_t w = root(t) + 1;
+      from = imax(from, (f.x - w) >> 7), to = imin(to, ((f.x + w) >> 7) + 1);
     }
-    for (int32_t gx = x0; gx <= x1; gx++) {
+    uint32_t* oc = RBO + gy * GW + from;
+    uint16_t* og = GRO + gy * GW + from;
+    for (int32_t gx = from; gx <= to; gx++) {
       uint32_t c = 0, g = 0;
-      const int32_t past = (gx - x0) * 128, X = gx * 128;
+      const int32_t X = gx * 128;
       bool hid = false, lit = false;
       for (Row* w = R; w != end; w++) {
-        const int32_t dx = w->x + past, near = dx * dx + w->dy2;
+        const int32_t dx = X + w->x, near = dx * dx + w->dy2;
         w->q = near >> 8;
         if (w->q >= w->far) continue;
         const int32_t dz = (dx * w->gx + w->dzy) >> 12, q = (near + dz * dz) >> 8;
@@ -253,7 +273,7 @@ static void lay(int32_t on) {
 }
 
 // one LED: its light in 32nds, and black if there is next to none
-static inline void put(int32_t x, int32_t y, int32_t r, int32_t g, int32_t u) {
+static inline __attribute__((always_inline)) void put(int32_t x, int32_t y, int32_t r, int32_t g, int32_t u) {
   const int32_t m = imax(r, imax(g, u));
   if (m < 10) return;
   if (m > 255) {  // where two lamps add up to more than an LED has, it keeps their colour and the rest goes to white
