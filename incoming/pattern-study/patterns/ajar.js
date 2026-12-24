@@ -22,7 +22,7 @@ const TICK = 16667; // microseconds, 60 ticks a second
 const LAYERS = 16, ALONG = 146; // more sheets than are ever lit; places along the opening, 128 apart
 const WIDE = 9000; // a gentle slope is shaded as if it were this steep, so that no sheet lies flat and black; 65536 is one sixteenth of an LED to a sheet's 4096
 // the light underneath, from the side of the opening to the middle of it, and the sheets, from the lowest up; the last is the dark of the room
-const DEEP = [0x401008, 0xc05018, 0xffa040, 0xffd898, 0xfff4e0], PAPER = [0xff6848, 0xd43890, 0x7838e8, 0x3450f0, 0x182c90, 0x000000];
+const DEEP = [0xff5848, 0xff7850, 0xff9c60, 0xffc890, 0xffe8d0], PAPER = [0xff5058, 0xd83098, 0x7838e8, 0x3060f0, 0x103880, 0x000000];
 // how far the clocks go in a tick, 2^32 to a turn: two for the bends, two for which side is steep, two for how far it stands open, two for where the light is, one for the glow that passes from sheet to sheet and one for their colours
 const PACE = [945600, -649500, 1150700, -843000, 535400, 600500, 262000, 801000, 1420300, 391700];
 
@@ -62,7 +62,7 @@ for (let i = 0, a = 1 << 24, b = 1 << 24; i < 256; i++) {
   SHADE[i] = 15 + ((ease(Math.floor((i * 256) / 160)) * 241) >> 8);
   EDGE[i] = (up * (b >> 16)) >> 8;
   FALL[i] = (((up * (5 + (((a >> 16) * 243) >> 8))) >> 8) * (256 - ((EDGE[i] * 215) >> 8))) >> 8;
-  a -= Math.floor(a / 135), b -= Math.floor(b / 34);
+  a -= Math.floor(a / 220), b -= Math.floor(b / 34);
 }
 // a colour between two, 256 to the whole way
 function blend(p, q, t) {
@@ -88,12 +88,12 @@ function follow(s, by) {
   }
   if (!moved) return;
   const k1 = is[0], k2 = is[1], k3 = is[2], k4 = is[3];
-  s.a1 = 1500 + ((k1 * (k1 < 0 ? 1350 : 300)) >> 8);
+  s.a1 = 2300 + ((k1 * (k1 < 0 ? 2100 : 500)) >> 8);
   s.a2 = 520 + ((k1 * (k1 < 0 ? 400 : 900)) >> 8);
   s.f2 = 1750 + ((k1 * (k1 < 0 ? 0 : 350)) >> 8);
   s.many = k2 < 512 ? 130 + ((k2 * 240) >> 9) : 370 + (((k2 - 512) * 390) >> 9);
-  s.deep = 1150 + ((k3 * (k3 < 0 ? 750 : 2000)) >> 8);
-  s.bowl = 480 - ((k4 * (k4 < 0 ? 1500 : 450)) >> 8);
+  s.deep = 800 + ((k3 * (k3 < 0 ? 500 : 1700)) >> 8);
+  s.bowl = 200 - ((k4 * (k4 < 0 ? 1500 : 200)) >> 8);
 }
 function step(s) {
   const { ph, lit } = s;
@@ -122,7 +122,7 @@ function ground(s) {
   for (let k = 0; k < ALONG; k++) {
     const u = k * 128 - 9216, e = clip(u - mouth, -6000, 6000);
     mid[k] = at + ((a1 * sin(((u * 900) >> 8) + p0) + a2 * sin(((u * f2) >> 8) + p1)) >> 14);
-    skew[k] = (110 * sin(((u * 700) >> 8) + p2)) >> 14;
+    skew[k] = -90 + ((50 * sin(((u * 700) >> 8) + p2)) >> 14);
     bed[k] = ((((e * e) >> 11) * s.bowl) >> 11) + ((330 * sin(((u * 1000) >> 8) + p2 + p3 + 9000)) >> 14);
   }
   // the light is under the middle of it, a little to one side: sixteenths of an LED across the panel and down it
@@ -138,7 +138,7 @@ function ground(s) {
       const m = Math.min(16383, mag(d)), n = m >> 6, lean = d < 0 ? 256 - skew[k] : 256 + skew[k];
       let v = (((SIDE[n] + (((SIDE[n + 1] - SIDE[n]) * (m & 63)) >> 6)) * lean) >> 8) + bed[k] + (((bed[k + 1] - bed[k]) * f) >> 7);
       // a slow swell runs through it, so that some sheets are broad and some are hairlines
-      if (m > 1500) v += (SIN[((((u * 1337) >> 8) + p3 - ((d * 8084) >> 10)) >> 6) & 1023] * Math.min(m - 1500, 4096)) >> 15;
+      if (m > 1500) v += (SIN[((((u * 1337) >> 8) + p3 - ((d * 8084) >> 10)) >> 6) & 1023] * Math.min(m - 1500, 4096)) >> 16;
       h[o] = v;
     }
     between(h, j * GW, 1, GW);
@@ -177,7 +177,7 @@ export function draw(display, params) {
   const pass = ph[8] >>> 16, turn = 80 + ((80 * sin(ph[9] >>> 16)) >> 14);
   let last = 0;
   for (let n = 0, under = DEEP[3]; n < LAYERS; n++) {
-    const l = clip(((lit[n] >> 4) * (256 + ((95 * sin(pass - n * 13000)) >> 14))) >> 8, 0, 256), c = pot(PAPER, Math.floor((n * 92160) / many) + (n ? turn : turn >> 1));
+    const l = clip(((lit[n] >> 4) * (256 + ((95 * sin(pass - n * 13000)) >> 14))) >> 8, 0, 256), c = pot(PAPER, Math.floor((n * 76800) / many) + (n ? turn : turn >> 1));
     body[n] = blend(0, c, l);
     rim[n] = blend(0, blend(c, under, 150), l);
     if (bright(body[n]) || bright(rim[n])) last = n;
@@ -185,9 +185,9 @@ export function draw(display, params) {
   }
   const depth = Math.floor(16711680 / Math.max(1, (s.floor * many) >> 8)); // so that the lowest place is 255
   const end = (last + 1) << 12;
-  for (let i = 0; i < GW - 1; i++) wide[i] = 170 + ((ease(256 - ((mag(i * 32 + 16 - s.over) * 90) >> 8)) * 86) >> 8);
+  for (let i = 0; i < GW - 1; i++) wide[i] = 120 + ((ease(256 - ((mag(i * 32 + 16 - s.over) * 90) >> 8)) * 136) >> 8);
   for (let j = 0; j < GH - 1; j++) {
-    const glow = 120 + ((ease(256 - ((mag(j * 32 + 16 - s.lamp) * 41) >> 8)) * 136) >> 8);
+    const glow = 150 + ((ease(256 - ((mag(j * 32 + 16 - s.lamp) * 41) >> 8)) * 106) >> 8);
     for (let i = 0, o = j * GW; i < GW - 1; i++, o++) {
       const a = h[o], b = h[o + 1], c = h[o + GW], d = h[o + GW + 1];
       if (a >= end && b >= end && c >= end && d >= end) continue;
@@ -198,10 +198,10 @@ export function draw(display, params) {
         let p, m = 0, l, w = 0;
         if (v < 0) {
           // the opening, dark under its edge
-          p = CORE[(Math.min(255, (-v * depth) >> 16) * near) >> 8], l = 40 + ((SHADE[Math.min(255, (-v * slope) >> 16)] * 216) >> 8);
+          p = CORE[(Math.min(255, (-v * depth) >> 16) * near) >> 8], l = 96 + ((SHADE[Math.min(255, 48 + ((-v * slope) >> 16))] * 160) >> 8);
         } else {
           // a sheet, bright by its own edge and dark under the next
-          const from = Math.min(255, ((v & 4095) * per) >> 16), to = clip((per >> 4) - from, 0, 255), n = Math.min(LAYERS, v >> 12);
+          const from = Math.min(255, (((v & 4095) * per) >> 16) + (v < 4096 ? 28 : 0)), to = clip((per >> 4) - from, 0, 255), n = Math.min(LAYERS, v >> 12);
           p = body[n], m = rim[n], w = (EDGE[from] * firm) >> 8, l = (((FALL[from] * SHADE[to]) >> 8) * face) >> 8;
         }
         display.setPixel(x, y, ((p >> 16) * l + (m >> 16) * w) >> 8, (((p >> 8) & 255) * l + ((m >> 8) & 255) * w) >> 8, ((p & 255) * l + (m & 255) * w) >> 8);
