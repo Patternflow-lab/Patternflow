@@ -21,7 +21,8 @@ const W = 64, H = 128, GW = 33, GH = 65; // the light is worked out at every oth
 const N = 5, PH = 6; // discs, and clocks to each
 const TICK = 16667; // microseconds, 60 ticks a second
 const CLOSE = 160, NEAR = 256; // 2.5 and 4 LEDs
-// each disc from the wall out, in 64ths of an LED: its radius, how far off the wall it hangs, and how far it swings across and up
+// each disc from the wall out, in 64ths of an LED: its radius, how far off the wall it hangs, and how far it swings across and up.
+// The first three swing round the middle, the fourth round the second and the fifth round the third.
 const RAD = [1600, 1152, 736, 512, 352], OFF = [640, 1216, 1664, 1984, 2240], SX = [-448, 576, 960, 640, 448], SY = [-1216, 1664, 2304, 768, 448];
 // seconds to a turn: going round, swaying as it goes, how wide, how tall, which way it leans, how much. The first two go round on
 // one clock, on opposite sides, so the first keeps its own two for where the middle of it all drifts.
@@ -99,7 +100,7 @@ function pose(s) {
   // They hurry past where they stand side by side and linger where one is over the other. The third keeps about a quarter of a turn
   // from the first two, so when they are side by side it is above them or below.
   const round = (o) => { const a = (s.ph[o] >>> 16) + wave(o + 1, 7000); return a + ((sin16(2 * a) * 3000) >> 14); }, pair = round(PH);
-  const mx = wave(0, 192), my = wave(1, 704), AX = [], AY = []; // the fourth goes round the second, and the fifth round the third
+  const mx = wave(0, 192), my = wave(1, 384), AX = [], AY = [];
   for (let i = 0; i < N; i++) {
     const r = (RAD[i] * clip(k[1] - (i - 1) * 256, 0, 256)) >> 8;
     if (r < 96) break;

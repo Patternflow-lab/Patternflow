@@ -14,11 +14,12 @@
 // and a few hundred on the face of each disc that has another before it. A
 // place is six multiplies for each disc, to know how far it lies from it, then
 // for each lamp near enough four looks into a table and six multiplies, and
-// eight more for each disc that stands between. An LED is six multiplies for
-// each disc on its row and then shifts and adds off the four places round it;
-// one that an edge crosses has a division. Nothing under the nearest disc is
-// worked out at all. The light is 64 KB from PFMem, taken once in setup(), and
-// the tables are 24 KB of statics.
+// eight more for each disc that stands between. The panel goes two LEDs by two:
+// five multiplies for each disc on the row tell what the four are on, and then
+// each is shifts and adds off the four places round it. Where an edge crosses
+// them, each LED has a division. Nothing under the nearest disc is worked out
+// at all. The light is 63 KB from PFMem, taken once in setup(), and the tables
+// are 24 KB of statics.
 
 #pragma once
 #include <Arduino.h>
@@ -42,7 +43,8 @@ constexpr int32_t GW = 33, GH = 65;           // the light is worked out at ever
 constexpr int32_t DISCS = 5, CLOCKS = 6;      // discs, and clocks to each
 constexpr int32_t TICK = 16667;               // microseconds, 60 ticks a second
 constexpr int32_t CLOSE = 160, NEAR_ = 256;   // 2.5 and 4 LEDs
-// each disc from the wall out, in 64ths of an LED: its radius, how far off the wall it hangs, and how far it swings across and up
+// each disc from the wall out, in 64ths of an LED: its radius, how far off the wall it hangs, and how far it swings across and up.
+// The first three swing round the middle, the fourth round the second and the fifth round the third.
 static const int32_t RAD[DISCS] = {1600, 1152, 736, 512, 352}, OFF[DISCS] = {640, 1216, 1664, 1984, 2240};
 static const int32_t SX[DISCS] = {-448, 576, 960, 640, 448}, SY[DISCS] = {-1216, 1664, 2304, 768, 448};
 // seconds to a turn: going round, swaying as it goes, how wide, how tall, which way it leans, how much. The first two go round on
@@ -168,8 +170,8 @@ static void pose() {
   const int32_t apart = k[0] < 0 ? 256 + ((k[0] * 192) >> 8) : 256 + ((k[0] * 90) >> 8), lift = 256 + ((k[2] * (k[2] < 0 ? 150 : 230)) >> 8), gap = 256 + ((k[2] * (k[2] < 0 ? 150 : 90)) >> 8);
   const int32_t tilt = 1900 + ((k[3] * (k[3] < 0 ? 1200 : 3200)) >> 8), loose = 256 - ((line * 13) >> 12), out = (apart * loose) >> 8;
   const int32_t pair = round_(CLOCKS);
-  const int32_t mx = wave(0, 192), my = wave(1, 704);
-  int32_t ax[DISCS], ay[DISCS];  // the fourth goes round the second, and the fifth round the third
+  const int32_t mx = wave(0, 192), my = wave(1, 384);
+  int32_t ax[DISCS], ay[DISCS];
   for (n = 0; n < DISCS; n++) {
     const int32_t i = n, r = (RAD[i] * clip(k[1] - (i - 1) * 256, 0, 256)) >> 8;
     if (r < 96) break;
