@@ -66,8 +66,8 @@ function newState() {
     A: new Int32Array(NH), Q: new Int32Array(NH), X: new Int32Array(NH), Y: new Int32Array(NH), at: 0,
     a: 0, va: 0, ta: 0, q: 0, vq: 0, x: 0, vx: 0, tx: 0, y: 0, vy: 0, ty: 0, fx: 0, vfx: 0, tfx: 0, fy: 0, vfy: 0, tfy: 0,
     way: 1, beat: 0, walk: 0, push: 0, phase: 0, w: 0, vw: 0, tw: 0, h: 0, vh: 0, th: 0, seed: 0, rs: 1, acc: 0, k1: 0, k2: 512, k3: 0, k4: 15,
-    INKS: new Int32Array(NR), OX: new Int32Array(NR), OY: new Int32Array(NR), S: new Int32Array(NR * 4), LX: new Int32Array(NR), LY: new Int32Array(NR),
-    NX: new Int32Array(NE), EX: new Int32Array(NE), ES: new Int32Array(NE), EH: new Int32Array(NE), XR: new Int32Array(NE), ROW: new Uint32Array(W),
+    INKS: new Int32Array(NR), OX: new Int32Array(NR), OY: new Int32Array(NR), S: new Int32Array(NR * 4),
+    NX: new Int32Array(NE), EA: new Int32Array(NE), EB: new Int32Array(NE), ON: new Int32Array(NE), MANY: new Int32Array(NR), EX: new Int32Array(NE), ES: new Int32Array(NE), EH: new Int32Array(NE), XR: new Int32Array(NE), ROW: new Uint32Array(W),
   };
 }
 // One tick. On every beat, a second and a half or so apart, the middle square is given a new way to face and a new place to stand, and
@@ -140,29 +140,31 @@ export function update(dt, input, params) {
 
 const mid = (a, b, k) => a + (((b - a) * k) >> 8); // from a to b, k in 256ths
 export function draw(display, params) {
-  const s = params.st, { k1, k2, k3, k4, INKS, OX, OY, S, LX, LY, NX, EX, ES, EH, XR, ROW } = s;
+  const s = params.st, { k1, k2, k3, k4, INKS, OX, OY, S, NX, EA, EB, ON, MANY, EX, ES, EH, XR, ROW } = s;
   const up3 = k3 > 0 ? k3 : 0, up4 = k4 > 0 ? k4 : 0, dn4 = k4 < 0 ? -k4 : 0;
   // How many sides, Q8. It dwells on the whole numbers; between two of them the last side is a short one.
   let sides = k1 < 0 ? 1024 + 2 * k1 : 1024 + ((k1 * k1) >> 4);
   const part = sides & 255;
   sides += ((part * part * (768 - 2 * part)) >> 16) - part;
   const n = (sides + 255) >> 8, turn = Math.floor(16777216 / sides);
+  const closed = sides >= 1024;
   // the floor: how wide and high the place of one nest is, Q8 LED, breathing slowly, and where the panel lies on it
-  const cw = mid(k4 < 0 ? mid(92, 110, dn4) * 256 : mid(23552, 8192, up4), 0, ((s.w >> 8) * (256 - up4)) >> 16);
-  const ch = mid(k4 < 0 ? mid(88, 190, dn4) * 256 : mid(22528, 8192, up4), 0, ((s.h >> 8) * (256 - up4)) >> 16);
-  const left = (cw >> 1) - (W << 7) + (((((s.fx >> 8) * (256 - dn4)) >> 8) * (cw >> 8)) >> 8);
+  const room = 256 + (sides < 1024 ? (1024 - sides) >> 2 : (sides - 1024) >> 5) + (k2 < 512 ? (512 - k2) >> 3 : 0) + (k3 < 0 ? -k3 >> 2 : 0); // Q8, more where the shapes are longer
+  const cw = mid(((k4 < 0 ? mid(92, 110, dn4) * 256 : mid(23552, 8192, up4)) * room) >> 8, 0, ((s.w >> 8) * (256 - up4)) >> 16);
+  const ch = mid(((k4 < 0 ? mid(88, 190, dn4) * 256 : mid(22528, 8192, up4)) * room) >> 8, 0, ((s.h >> 8) * (256 - up4)) >> 16);
+  const left = (cw >> 1) - (W << 7) + (((((s.fx >> 8) * (256 - dn4)) >> 8) * Math.min(92, cw >> 8)) >> 8);
   const top = (ch >> 1) - (H << 7) + (((((s.fy >> 8) * (256 - dn4)) >> 8) * (ch >> 8)) >> 8);
   const tx0 = Math.floor(left / cw), ty0 = Math.floor(top / ch);
   // How far out ring u stands: size * (2 to the u * grow, less one), so the ones in the middle are even and the outer ones wider and wider.
-  let size = k2 < 512 ? mid(12000, 7680, k2 >> 1) : mid(7680, 15360, (k2 - 512) >> 1);
+  let size = k2 < 512 ? mid(13000, 7680, k2 >> 1) : mid(7680, 20000, (k2 - 512) >> 1);
   size = (size * (k4 < 0 ? mid(256, 420, dn4) : mid(256, 146, up4))) >> 8;
-  size = (size * (sides < 1024 ? 130 + ((126 * (sides - 512)) >> 9) : 256 + ((sides - 1024) >> 5))) >> 8;
+  size = (size * (sides < 1024 ? 110 + ((146 * (sides - 512)) >> 9) : 256 + ((sides - 1024) >> 4))) >> 8;
   size = (size * mid(mid(256, 340, k3 < 0 ? -k3 : 0), 330, up3)) >> 8;
-  let grow = k2 < 512 ? mid(41000, 17000, k2 >> 1) : mid(17000, 5200, (k2 - 512) >> 1);
+  let grow = k2 < 512 ? mid(41000, 17000, k2 >> 1) : mid(17000, 3900, (k2 - 512) >> 1);
   grow = Math.max((grow * mid(256, 100, up3)) >> 8, Math.floor(77400000 / size)); // no ring is narrower than 3.2 LEDs
   // How far behind each ring is, in ticks and in angle. Two-sided ones keep together until Lag is turned up, or the bars would cross.
   // Close rings share out among more of them what a few wide ones take.
-  const loose = ((sides < 1024 ? mid((sides - 512) >> 1, 256, up3) : 256) * (k2 < 512 ? 256 : mid(256, 128, (k2 - 512) >> 1))) >> 8;
+  const loose = ((sides < 1024 ? mid((sides - 512) >> 1, 256, up3) : 256) * (k2 < 512 ? 256 : mid(256, 90, (k2 - 512) >> 1))) >> 8;
   const lagA = (mid(mid(4096, 0, k3 < 0 ? -k3 : 0), 512, up3) * loose) >> 8, lagX = mid(mid(2560, 0, k3 < 0 ? -k3 : 0), 4096, up3);
   const twist = (((Math.min(16384, turn) * loose) >> 8) * (k3 < 0 ? mid(31, 0, -k3) : mid(31, 30, up3))) >> 8;
   const loosen = mid(k2 < 512 ? mid(80, 140, k2 >> 1) : 140, 0, up3); // rings are not evenly spaced
@@ -184,8 +186,15 @@ export function draw(display, params) {
     INKS[m] = INK[(BAR[(hash(i >> 2, s.seed + 77) >>> 5) & 15] >> (12 - 4 * (i & 3))) & 15];
     const wx = farX + Math.abs(OX[m]), wy = farY + Math.abs(OY[m]);
     let far = 0;
+    // An edge ends at two corners. Rows a LED and a half past them need not look at it. A shape of fewer than four sides may be endless.
+    const last = 65536 - (n - 1) * turn, corner = closed ? Math.floor((r * 16384) / sin(16384 - (turn >> 1))) : 0;
+    const seam = closed ? (sin(g - (last >> 1)) * Math.floor((r * 16384) / sin(16384 - (last >> 1)))) >> 14 : 0;
+    let from = seam;
     for (let j = 0, e = m * n; j < n; j++, e++) {
-      const a = g + j * turn, ny = sin(a);
+      const a = g + j * turn, ny = sin(a), to = j < n - 1 ? (sin(a + (turn >> 1)) * corner) >> 14 : seam;
+      EA[e] = closed ? Math.min(from, to) - 384 : -16777216;
+      EB[e] = closed ? Math.max(from, to) + 384 : 16777216;
+      from = to;
       let nx = sin(a + 16384);
       far = Math.max(far, (Math.abs(nx) * wx + Math.abs(ny) * wy) >> 14);
       if (nx > -128 && nx < 128) nx = nx < 0 ? -128 : 128;
@@ -209,18 +218,24 @@ export function draw(display, params) {
       let k = 0;
       for (; k < m; k++) {
         const v = dy - OY[k], v1 = v >> 8, v0 = v & 255;
-        let a = -16777216, b = -16777216, c = 16777216, d = 16777216;
-        for (let j = 0, e = k * n; j < n; j++, e++) {
+        let a = -16777216, b = -16777216, c = 16777216, d = 16777216, on = k * n, seen = closed ? 0 : 3;
+        for (let j = 0, e = on; j < n; j++, e++) {
+          if (v < EA[e] || v > EB[e]) continue;
+          ON[on++] = e;
           const x = EX[e] + ((ES[e] * v1) >> 8) + (((ES[e] >> 8) * v0) >> 8), h = EH[e];
           XR[e] = x;
           if (NX[e] < 0) {
+            seen |= 1;
             if (x - h > a) a = x - h;
             if (x + h > b) b = x + h;
           } else {
+            seen |= 2;
             if (x - h < c) c = x - h;
             if (x + h < d) d = x + h;
           }
         }
+        MANY[k] = on;
+        if (seen < 3) a = b = c = d = 0; // above the topmost corner or below the lowest
         if (flip) {
           const o = mx - OX[k], t = a, w = b;
           a = o - d, b = o - c, c = o - w, d = o - t;
@@ -249,8 +264,8 @@ export function draw(display, params) {
           // how much of this LED is inside, by the edge it is nearest to
           const p = flip ? o - (x << 8) - 128 : (x << 8) + 128 - o;
           let in_ = 256;
-          for (let j = 0, i = k * n; j < n; j++, i++) {
-            const t = XR[i] - p, h = EH[i];
+          for (let j = k * n; j < MANY[k]; j++) {
+            const i = ON[j], t = XR[i] - p, h = EH[i];
             if (t < h && t > -h) in_ = Math.min(in_, ((t * NX[i]) >> 14) + 128);
             else if (t < 0 !== NX[i] < 0) in_ = 0;
           }

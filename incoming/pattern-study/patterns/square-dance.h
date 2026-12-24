@@ -73,8 +73,10 @@ static int32_t OX[NR], OY[NR];
 struct Edge {
   int32_t x, slope, half, row;  // where it crosses the ring's middle row, how it leans, half the width of its soft side, where it crosses this row
   int32_t nx;
+  int32_t up, down;  // the rows it can matter in, Q8
 };
 static Edge E[NE];
+static int16_t ON[NE], MANY[NR];  // the edges of each ring that matter in this row, and where that list ends
 struct Span {
   int16_t a, b, c, d;  // soft from a, full from b, soft again from c, over at d
 };
@@ -183,23 +185,29 @@ void update(float dt, const InputFrame& input) {
 }
 
 // one row of one nest, from x0 up to x1: dy is how far the row lies below the nest's middle, as the nest sees it
-static void rowOf(uint32_t* row, int32_t x0, int32_t x1, int32_t dy, int32_t mx, bool flip, int32_t m, int32_t n) {
+static void rowOf(uint32_t* row, int32_t x0, int32_t x1, int32_t dy, int32_t mx, bool flip, int32_t m, int32_t n, bool closed) {
   int32_t k = 0;
   for (; k < m; k++) {
     const int32_t v = dy - OY[k], v1 = v >> 8, v0 = v & 255;
-    int32_t a = -16777216, b = -16777216, c = 16777216, d = 16777216;
-    Edge* e = E + k * n;
-    for (int32_t j = 0; j < n; j++, e++) {
+    int32_t a = -16777216, b = -16777216, c = 16777216, d = 16777216, on = k * n, seen = closed ? 0 : 3;
+    for (int32_t i = on, last = on + n; i < last; i++) {
+      Edge* e = E + i;
+      if (v < e->up || v > e->down) continue;
+      ON[on++] = i;
       const int32_t x = e->x + ((e->slope * v1) >> 8) + (((e->slope >> 8) * v0) >> 8), h = e->half;
       e->row = x;
       if (e->nx < 0) {
+        seen |= 1;
         a = imax(a, x - h);
         b = imax(b, x + h);
       } else {
+        seen |= 2;
         c = imin(c, x - h);
         d = imin(d, x + h);
       }
     }
+    MANY[k] = on;
+    if (seen < 3) a = b = c = d = 0;  // above the topmost corner or below the lowest
     if (flip) {
       const int32_t o = mx - OX[k], t = a, w = b;
       a = o - d, b = o - c, c = o - w, d = o - t;
@@ -222,7 +230,7 @@ static void rowOf(uint32_t* row, int32_t x0, int32_t x1, int32_t dy, int32_t mx,
     if (b >= c) b = c = d;
     for (int32_t x = b; x < c; x++) row[x] = ink;
     const int32_t o = flip ? mx - OX[k] : mx + OX[k];
-    const Edge *from = E + k * n, *upto = from + n;
+    const int16_t *from = ON + k * n, *upto = ON + MANY[k];
     for (int32_t x = a; x < d; x++) {
       if (x == b) {
         x = c;
@@ -231,7 +239,8 @@ static void rowOf(uint32_t* row, int32_t x0, int32_t x1, int32_t dy, int32_t mx,
       // how much of this LED is inside, by the edge it is nearest to
       const int32_t p = flip ? o - x * 256 - 128 : x * 256 + 128 - o;
       int32_t in = 256;
-      for (const Edge* e = from; e < upto; e++) {
+      for (const int16_t* i = from; i < upto; i++) {
+        const Edge* e = E + *i;
         const int32_t t = e->row - p, h = e->half;
         if (t < h && t > -h) in = imin(in, ((t * e->nx) >> 14) + 128);
         else if ((t < 0) != (e->nx < 0)) in = 0;
@@ -251,22 +260,24 @@ void draw() {
   const int32_t part = sides & 255;
   sides += ((part * part * (768 - 2 * part)) >> 16) - part;
   const int32_t n = (sides + 255) >> 8, turn = 16777216 / sides;
+  const bool closed = sides >= 1024;
   // the floor: how wide and high the place of one nest is, Q8 LED, never quite the same, and where the panel lies on it
-  const int32_t cw = mid(k4 < 0 ? mid(92, 110, dn4) * 256 : mid(23552, 8192, up4), 0, ((wide_.at >> 8) * (256 - up4)) >> 16);
-  const int32_t ch = mid(k4 < 0 ? mid(88, 190, dn4) * 256 : mid(22528, 8192, up4), 0, ((high_.at >> 8) * (256 - up4)) >> 16);
-  const int32_t left = (cw >> 1) - (W << 7) + (((((floorX.at >> 8) * (256 - dn4)) >> 8) * (cw >> 8)) >> 8), right = left + (W << 8);
+  const int32_t room = 256 + (sides < 1024 ? (1024 - sides) >> 2 : (sides - 1024) >> 5) + (k2 < 512 ? (512 - k2) >> 3 : 0) + (dn3 >> 2);  // Q8, more where the shapes are longer
+  const int32_t cw = mid(((k4 < 0 ? mid(92, 110, dn4) * 256 : mid(23552, 8192, up4)) * room) >> 8, 0, ((wide_.at >> 8) * (256 - up4)) >> 16);
+  const int32_t ch = mid(((k4 < 0 ? mid(88, 190, dn4) * 256 : mid(22528, 8192, up4)) * room) >> 8, 0, ((high_.at >> 8) * (256 - up4)) >> 16);
+  const int32_t left = (cw >> 1) - (W << 7) + (((((floorX.at >> 8) * (256 - dn4)) >> 8) * imin(92, cw >> 8)) >> 8), right = left + (W << 8);
   const int32_t top = (ch >> 1) - (H << 7) + (((((floorY.at >> 8) * (256 - dn4)) >> 8) * (ch >> 8)) >> 8), foot = top + (H << 8);
   const int32_t tx0 = floorDiv(left, cw), ty0 = floorDiv(top, ch);
   // How far out ring u stands: size * (2 to the u * grow, less one), so the ones in the middle are even and the outer ones wider and wider.
-  int32_t size = k2 < 512 ? mid(12000, 7680, k2 >> 1) : mid(7680, 15360, (k2 - 512) >> 1);
+  int32_t size = k2 < 512 ? mid(13000, 7680, k2 >> 1) : mid(7680, 20000, (k2 - 512) >> 1);
   size = (size * (k4 < 0 ? mid(256, 420, dn4) : mid(256, 146, up4))) >> 8;
-  size = (size * (sides < 1024 ? 130 + ((126 * (sides - 512)) >> 9) : 256 + ((sides - 1024) >> 5))) >> 8;
+  size = (size * (sides < 1024 ? 110 + ((146 * (sides - 512)) >> 9) : 256 + ((sides - 1024) >> 4))) >> 8;
   size = (size * mid(mid(256, 340, dn3), 330, up3)) >> 8;
-  int32_t grow = k2 < 512 ? mid(41000, 17000, k2 >> 1) : mid(17000, 5200, (k2 - 512) >> 1);
+  int32_t grow = k2 < 512 ? mid(41000, 17000, k2 >> 1) : mid(17000, 3900, (k2 - 512) >> 1);
   grow = imax((grow * mid(256, 100, up3)) >> 8, 77400000 / size);  // no ring is narrower than 3.2 LEDs
   // How far behind each ring is, in ticks and in angle. Two-sided ones keep together until Lag is turned up, or the bars would cross.
   // Close rings share out among more of them what a few wide ones take.
-  const int32_t loose = ((sides < 1024 ? mid((sides - 512) >> 1, 256, up3) : 256) * (k2 < 512 ? 256 : mid(256, 128, (k2 - 512) >> 1))) >> 8;
+  const int32_t loose = ((sides < 1024 ? mid((sides - 512) >> 1, 256, up3) : 256) * (k2 < 512 ? 256 : mid(256, 90, (k2 - 512) >> 1))) >> 8;
   const int32_t lagA = (mid(mid(4096, 0, dn3), 512, up3) * loose) >> 8, lagX = mid(mid(2560, 0, dn3), 4096, up3);
   const int32_t twist = (((imin(16384, turn) * loose) >> 8) * (k3 < 0 ? mid(31, 0, dn3) : mid(31, 30, up3))) >> 8;
   const int32_t loosen = mid(k2 < 512 ? mid(80, 140, k2 >> 1) : 140, 0, up3);  // rings are not evenly spaced
@@ -290,9 +301,16 @@ void draw() {
     inks[m] = INK[(BAR[(hash(i >> 2, seed + 77) >> 5) & 15] >> (12 - 4 * (i & 3))) & 15];
     const int32_t wx = farX + iabs(OX[m]), wy = farY + iabs(OY[m]);
     int32_t far_ = 0;
+    // An edge ends at two corners. Rows a LED and a half past them need not look at it. A shape of fewer than four sides may be endless.
+    const int32_t last = 65536 - (n - 1) * turn, corner = closed ? r * 16384 / sin16(16384 - (turn >> 1)) : 0;
+    const int32_t seam = closed ? (sin16(g - (last >> 1)) * (r * 16384 / sin16(16384 - (last >> 1)))) >> 14 : 0;
+    int32_t from = seam;
     Edge* e = E + m * n;
     for (int32_t j = 0; j < n; j++, e++) {
-      const int32_t a = g + j * turn, ny = sin16(a);
+      const int32_t a = g + j * turn, ny = sin16(a), to = j < n - 1 ? (sin16(a + (turn >> 1)) * corner) >> 14 : seam;
+      e->up = closed ? imin(from, to) - 384 : -16777216;
+      e->down = closed ? imax(from, to) + 384 : 16777216;
+      from = to;
       int32_t nx = sin16(a + 16384);
       far_ = imax(far_, (iabs(nx) * wx + iabs(ny) * wy) >> 14);
       if (nx > -128 && nx < 128) nx = nx < 0 ? -128 : 128;
@@ -313,7 +331,7 @@ void draw() {
       const int32_t dy = ty & 1 ? my - y * 256 - 128 : y * 256 + 128 - my;
       for (int32_t tx = tx0; tx * cw < right; tx++) {
         const int32_t x0 = imax(0, (tx * cw - left + 128) >> 8), x1 = imin(W, ((tx + 1) * cw - left + 128) >> 8);
-        if (x0 < x1) rowOf(row, x0, x1, dy, tx * cw + (cw >> 1) - left, tx & 1, m, n);  // every other nest is a mirror image
+        if (x0 < x1) rowOf(row, x0, x1, dy, tx * cw + (cw >> 1) - left, tx & 1, m, n, closed);  // every other nest is a mirror image
       }
       for (int32_t x = 0; x < W; x++) PFCanvas::setPixel(x, y, row[x] >> 16, (row[x] >> 8) & 255, row[x] & 255);
     }
