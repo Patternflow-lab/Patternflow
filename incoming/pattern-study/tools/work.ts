@@ -7,12 +7,16 @@
  *   ... work.ts <slug> --quick     between passes: no 900-second run, no recur at the corners
  *
  * study.ts --only <slug> stays the gate a round has to pass. This asks more
- * of the same piece, in five parts:
+ * of the same piece, in six parts:
  *
  *   knobs   each knob's response and how far it moves the form, read the way
  *           study.ts reads them (five stops, three seconds each, the last
- *           second compared), held to WORK.knob and WORK.shape. The one plain
- *           knob a pattern may have (knobs.ts) is held to the response alone.
+ *           second compared), held to WORK.knob and WORK.shape, and from
+ *           round 694 to bold.ts's bars, which are higher. The one plain knob
+ *           a pattern may have (knobs.ts) is held to the response alone.
+ *   bold    from round 694, what bold.ts holds a new pattern to: each knob
+ *           turned while the picture runs, its two ends set side by side, how
+ *           much moves by itself, and the six patterns before it.
  *   press   for a pattern whose "// Buttons:" line gives a knob a tap: the
  *           opening run once with the tap at three seconds and once without,
  *           and how far apart the two are over the one second, of the four
@@ -41,16 +45,17 @@
  */
 import fs from "node:fs";
 
-import { loadPattern, run, type Frame } from "./lab";
+import { BOLD, BOLD_FROM, besideProblems, besides, boldProblems, fabricOf, layoutOf, measureBold } from "./bold";
+import { loadPattern, roundOf, run, type Frame } from "./lab";
 import { kindOf, plainOf, shapeResponse } from "./knobs";
 import { difference, measure } from "./measure";
 import { buildTwin, libmPerFrame, ORIGIN, ORIGIN_BOARD_MS, runGap, runTwin } from "./twin";
 
-/** What a finished piece reaches. ROUND.md's 5 December section gives the reasons. */
+/** What a finished piece reaches. ROUND.md's 끝 기준 gives the reasons. */
 export const WORK = {
-  /** Each knob's response, study.ts's measure; study.ts fails below 0.012. */
+  /** Each knob's response, study.ts's measure, up to round 693; from 694 it is BOLD.response. */
   knob: 0.05,
-  /** Form moved by every knob that is not the one plain knob; study.ts fails below 0.06. */
+  /** Form moved by every knob that is not the one plain knob, up to round 693; from 694 it is BOLD.shape. */
   shape: 0.1,
   /** What a tap changes in the second that differs most, in the units of a knob's response. */
   press: 0.05,
@@ -85,6 +90,8 @@ for (const flag of args.filter((a) => a.startsWith("--") && a !== "--quick")) {
 
 const pattern = loadPattern(slug);
 const { width: w, height: h } = pattern.matrix;
+const bold = roundOf(pattern.code) >= BOLD_FROM;
+const bar = bold ? { knob: BOLD.response, shape: BOLD.shape } : WORK;
 let met = 0;
 let missed = 0;
 const mark = (ok: boolean) => {
@@ -113,6 +120,7 @@ function frames(knobs: number[], seconds: number, presses: [number, number][] = 
 console.log(`work ${slug} · ${pattern.title}${quick ? " · quick" : ""}`);
 
 // Knobs, as study.ts reads them.
+const read: Parameters<typeof boldProblems>[1] = [];
 {
   const stops = [0, 0.25, 0.5, 0.75, 1];
   const rows: string[] = [];
@@ -132,11 +140,29 @@ console.log(`work ${slug} · ${pattern.title}${quick ? " · quick" : ""}`);
       }
     const shape = shapeResponse(runs);
     const plain = plainOf({ name: knob.name, kind: kindOf(knob.name), shape });
-    const form = plain ? `form ${shape.toFixed(3)} (${plain} knob, not held)` : `form ${shape.toFixed(3)} (${WORK.shape}) ${mark(shape >= WORK.shape)}`;
-    rows.push(`  K${k + 1} ${knob.name.padEnd(14)}response ${response.toFixed(3)} (${WORK.knob}) ${mark(response >= WORK.knob)}   ${form}`);
+    const form = plain ? `form ${shape.toFixed(3)} (${plain} knob, not held)` : `form ${shape.toFixed(3)} (${bar.shape}) ${mark(shape >= bar.shape)}`;
+    read.push({ name: knob.name, kind: plain, response, shape });
+    rows.push(`  K${k + 1} ${knob.name.padEnd(14)}response ${response.toFixed(3)} (${bar.knob}) ${mark(response >= bar.knob)}   ${form}`);
   });
   console.log("knobs");
   for (const row of rows) console.log(row);
+}
+
+// What bold.ts asks from round 694 on. study.ts fails a pattern on the same lines.
+if (bold) {
+  const b = measureBold(pattern);
+  const others = besides(pattern, b);
+  console.log("bold");
+  read.forEach((k, i) => {
+    const ends = k.kind ? `ends ${b.ends[i].toFixed(2)} (${k.kind} knob, not held)` : `ends ${b.ends[i].toFixed(2)} (${BOLD.ends}) ${mark(b.ends[i] >= BOLD.ends)}${b.ends[i] >= BOLD.other ? ", another pattern" : ""}`;
+    console.log(`  K${i + 1} ${k.name.padEnd(14)}turned ${b.turn[i].toFixed(3)} (${BOLD.turn}) ${mark(b.turn[i] >= BOLD.turn)}   ${ends}: ${b.by3[i]}`);
+  });
+  console.log(`  motion       ${b.start.toFixed(2)} in the first two seconds, ${b.motion.toFixed(2)} after (calm under ${BOLD.motion})`);
+  console.log(`  picture      ${fabricOf(pattern.code) || "no Fabric line"} · ${layoutOf(b.signature)} · lit ${b.signature.fill.toFixed(2)}`);
+  for (const o of others) console.log(`  beside       ${o.slug.padEnd(16)}differs in ${Object.entries(o.differs).filter(([, d]) => d).map(([axis]) => axis).join(", ") || "nothing"} (structure ${o.structure.toFixed(2)})`);
+  const wrong = [...boldProblems(b, read, fabricOf(pattern.code)), ...besideProblems(b, others)];
+  for (const p of wrong) console.log(`  ${p}`);
+  console.log(`  ${wrong.length} against bold.ts ${mark(!wrong.length)}`);
 }
 
 // What a tap does to the picture, against the same seconds without it.

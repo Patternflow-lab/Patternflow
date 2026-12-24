@@ -42,10 +42,10 @@ function panel(r: number, g: number, b: number): RGB {
   return [STEP[boost(r)], STEP[boost(g)], STEP[boost(b)]];
 }
 
-/** A frame `across` LEDs wide, or a box of it, as the panel shows it: round LEDs at `pitch`, an LED that is off still faintly there. */
+/** A frame `across` LEDs wide, or a box of it, as the panel shows it: round LEDs at `pitch`, an LED that is off still faintly there. Under 3 px an LED is square: two pixels cannot be round, only dim. */
 export function leds(f: Frame, across: number, pitch: number, x0 = 0, y0 = 0, w = across, h = f.length / 3 / across): Image {
   const img = image(w * pitch, h * pitch);
-  const radius = pitch * 0.42;
+  const radius = pitch * (pitch < 3 ? 1 : 0.42);
   const SUB = 4;
   const cover: number[] = [];
   for (let v = 0; v < pitch; v++)

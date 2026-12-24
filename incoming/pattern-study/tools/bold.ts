@@ -12,20 +12,21 @@
  * 0.25 on knobs.ts's shape. What was missing is a reading that does not care
  * where a thing is or at what moment, only what it is made of:
  *
- *   signature   eight readings of two seconds of a picture. How much is lit;
+ *   signature   nine readings of two seconds of a picture. How much is lit;
  *               at what sizes its light varies, from 1 LED to 32; how far its
  *               edges run one way or two (stripes, squares) whichever way that
- *               is; how hard they are; whether it mirrors across the middle;
- *               into how many pieces it falls; how much of its light changes
- *               in a tenth of a second; and its hues
+ *               is, and how far they run round a point or out from one; how
+ *               hard they are; whether it mirrors across the middle; into how
+ *               many pieces it falls; how much of its light changes in a tenth
+ *               of a second; and its hues
  *   structure   how far apart two signatures are, 0 to 1: the mean of the
  *               three readings that differ most, the hues left out
  *
- * Measured on 24 December, structure is 0.09 between a pattern and itself ten
+ * Measured on 24 December, structure is 0.10 between a pattern and itself ten
  * seconds later (median of 228: the 48 Lab presets and 180 of the study's
- * patterns drawn at random; nine in ten are under 0.26). Between two
- * different ones of the 228 it is 0.74, and nine in ten are over 0.45. Among
- * rounds 680 to 692 it is 0.32.
+ * patterns drawn at random; nine in ten are under 0.27). Between two
+ * different ones of the 228 it is 0.75, and nine in ten are over 0.47. Among
+ * rounds 680 to 692 it is 0.43.
  */
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -49,7 +50,7 @@ export const BOLD = {
   shape: 0.25,
   /** Each knob turned while the picture runs: how far the next second is from what it would have been [34]. */
   turn: 0.1,
-  /** Structure between a knob's two ends, for every knob but the one plain knob a pattern may have [41]. */
+  /** Structure between a knob's two ends, for every knob but the one plain knob a pattern may have [35]. */
   ends: 0.3,
   /** Structure between the two ends that makes them two patterns, and how many knobs reach it [48; no pattern had two]. */
   other: 0.5,
@@ -85,6 +86,8 @@ export const fabricOf = (code: string) => (code.match(/^\/\/[ \t]*Fabric:[ \t]*(
 const FPS = 30;
 /** The directions a gradient is counted in, over half a turn. */
 const WAYS = 8;
+/** Where the point that edges run round is looked for, as shares of the panel. */
+const CENTRES = [0.25, 0.5, 0.75].flatMap((x) => [0.2, 0.35, 0.5, 0.65, 0.8].map((y): [number, number] => [x, y]));
 /** Twelve hues, and grey last. */
 const HUES = 12;
 
@@ -95,6 +98,8 @@ export type Signature = {
   grain: number[];
   /** How far the edges run one way, and how far along two ways at right angles; 0 for edges every way. */
   lean: [number, number];
+  /** 1 for edges that all run round one point, -1 for edges that all run out from one, near 0 for neither. */
+  round: number;
   /** Share of the edges that are hard. */
   hard: number;
   /** Likeness to its own mirror image left to right and top to bottom, 0..1. */
@@ -144,6 +149,7 @@ function read(rgb: Uint8Array, w: number, h: number) {
   const varied = grain.reduce((a, b) => a + b, 0) || 1;
 
   const ways = new Array<number>(WAYS).fill(0);
+  const about = CENTRES.map(() => 0);
   let edges = 0;
   let hard = 0;
   let soft = 0;
@@ -159,6 +165,13 @@ function read(rgb: Uint8Array, w: number, h: number) {
       ways[k] += g * (1 - (u % 1));
       ways[(k + 1) % WAYS] += g * (u % 1);
       edges += g;
+      // Twice the square of the cosine between the edge's slope and the way to a centre, less one.
+      if ((x + y) % 2 === 0)
+        CENTRES.forEach(([cx, cy], c) => {
+          const dx = x - cx * w;
+          const dy = y - cy * h;
+          about[c] += (2 * (2 * (gx * dx + gy * dy) ** 2)) / (g * (dx * dx + dy * dy + 1)) - 2 * g;
+        });
       if (g > 80) hard++;
       else if (g > 12) soft++;
     }
@@ -172,6 +185,8 @@ function read(rgb: Uint8Array, w: number, h: number) {
     });
     return edges ? Math.hypot(c, s) / edges : 0;
   });
+
+  const round = about.reduce((most, v) => (Math.abs(v) > Math.abs(most) ? v : most), 0);
 
   let own = 0;
   let across = 0;
@@ -236,6 +251,7 @@ function read(rgb: Uint8Array, w: number, h: number) {
     fill: lit / pixels,
     grain: grain.map((v) => v / varied),
     lean,
+    round: edges ? round / edges : 0,
     hard: hard + soft ? hard / (hard + soft) : 0,
     mirror,
     pieces: Math.log2(1 + pieces),
@@ -260,6 +276,7 @@ export function signatureOf(frames: Frame[], w: number, h: number): Signature {
     fill: mean((r) => r.fill),
     grain: [0, 1, 2, 3, 4, 5].map((k) => mean((r) => r.grain[k])),
     lean: [mean((r) => r.lean[0]), mean((r) => r.lean[1])],
+    round: mean((r) => r.round),
     hard: mean((r) => r.hard),
     mirror: [mean((r) => r.mirror[0]), mean((r) => r.mirror[1])],
     pieces: mean((r) => r.pieces),
@@ -283,6 +300,7 @@ export function readings(a: Signature, b: Signature): Record<string, number> {
     fill: Math.abs(a.fill - b.fill),
     grain: grain / 2,
     lean: Math.hypot(a.lean[0] - b.lean[0], a.lean[1] - b.lean[1]),
+    round: Math.abs(a.round - b.round),
     hardness: Math.abs(a.hard - b.hard) * 1.2,
     mirror: Math.max(Math.abs(a.mirror[0] - b.mirror[0]), Math.abs(a.mirror[1] - b.mirror[1])),
     pieces: Math.abs(a.pieces - b.pieces) / 3.5,
