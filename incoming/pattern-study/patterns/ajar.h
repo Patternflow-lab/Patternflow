@@ -44,7 +44,7 @@ constexpr int32_t LAYERS = 16, ALONG = 146;                        // more sheet
 constexpr int32_t WIDE = 9000;                                     // a gentle slope is shaded as if it were this steep, so that no sheet lies flat and black
 // the light underneath, from the side of the opening to the middle of it, and the sheets, from the lowest up; the last is the dark of the room
 static const uint32_t DEEP_[5] = {0xff5848, 0xff7850, 0xff9c60, 0xffc080, 0xffe0c0};
-static const uint32_t PAPER_[6] = {0xff5058, 0xf04088, 0xc83cc8, 0x8044f4, 0x4058ff, 0x1c4cc0};
+static const uint32_t PAPER_[6] = {0xff5058, 0xf04088, 0xc83cc8, 0x8044f4, 0x3c54f0, 0x000000};
 // how far the clocks go in a tick, 2^32 to a turn: two for the bends, two for which side is steep, two for how far it stands open, two for where the light is, one for the glow that passes from sheet to sheet and one for their colours
 static const int32_t PACE[10] = {1031600, -744700, 1150700, -843000, 535400, 600500, 262000, 801000, 1420300, 391700};
 
@@ -64,7 +64,8 @@ static int16_t lid_[256];
 static uint8_t lip_[256], gilt_[256];
 static uint32_t body[LAYERS + 1], rim[LAYERS + 1];
 static int32_t* h = nullptr;  // the ground, 4096 to a sheet
-static int16_t mid_[ALONG], skew[ALONG], bed[ALONG], wide_[GW];  // along the opening: where across it the middle lies, how much steeper one side is than the other, how high the floor is; and the light across the panel
+static int32_t bed[ALONG];
+static int16_t mid_[ALONG], skew[ALONG], wide_[GW];  // along the opening: where across it the middle lies, how much steeper one side is than the other, how high the floor is; and the light across the panel
 static uint32_t ph[10];
 static int32_t lit[LAYERS], want[4], is_[4];  // where the knobs are and where the picture has them, Q8
 static int32_t acc = 0, gust = 0, puff = 0, tide = 0, floor_ = 0, over = 512, lamp = 1024, a1 = 0, a2 = 0, f2 = 0, many = 256, deep = 0, bowl = 0;
@@ -146,7 +147,7 @@ static void ground() {
   const int32_t at = (4600 * clockSin(7) + 1400 * clockSin(4)) >> 14;
   // u is along the opening, 4096 to half the width of the panel
   for (int32_t k = 0; k < ALONG; k++) {
-    const int32_t u = k * 128 - 9216, e = clip(u - mouth, -6000, 6000);
+    const int32_t u = k * 128 - 9216, e = u - mouth;
     mid_[k] = at + ((a1 * sin16(((u * 900) >> 8) + p0) + a2 * sin16(((u * f2) >> 8) + p1)) >> 14);
     skew[k] = -90 + ((50 * sin16(((u * 700) >> 8) + p2)) >> 14);
     bed[k] = ((((e * e) >> 11) * bowl) >> 11) + ((480 * sin16(p2 + p3 + 9000 - ((u * 1700) >> 8))) >> 14);
