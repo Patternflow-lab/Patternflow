@@ -21,7 +21,7 @@ const W = 64, H = 128;
 const TICK = 16667; // microseconds, 60 ticks a second
 const NH = 512; // ticks the middle square's steps are remembered
 const NR = 40, NE = 480; // rings at once, and edges of all of them together
-const INK = [0xffecc8, 0x180a38, 0xff3a5c, 0x12b8a8]; // cream, violet, red, teal
+const INK = [0xffe9c4, 0x24104c, 0xff4058, 0x1a9e9a]; // cream, violet, red, teal
 // Four rings at a time take one of these orders. Each begins with cream or violet and ends with red or teal, so any may follow any;
 // red never lies on teal, and no four go without violet.
 const BAR = [0x0213, 0x0312, 0x1203, 0x1302, 0x1012, 0x1013, 0x0102, 0x0103];
@@ -90,7 +90,7 @@ function step(s) {
   s.va += ((((s.ta - s.a) | 0) >> 10) * 6) - (s.va >> 3);
   s.a = (s.a + s.va) | 0;
   // the same, but only ever by quarter turns
-  s.vq += (((((((s.ta + 2097152) | 0) >> 22) << 22) - s.q) | 0) >> 10) * 16 - (s.vq >> 2);
+  s.vq += (((((((s.ta + 2097152) | 0) >> 22) << 22) - s.q) | 0) >> 10) * 32 - (s.vq >> 2);
   s.q = (s.q + s.vq) | 0;
   s.vx += ((s.tx - s.x) >> 9) - (s.vx >> 4);
   s.x += s.vx;
@@ -151,16 +151,16 @@ export function draw(display, params) {
   const top = (ch >> 1) - (H << 7) + (((((s.fy >> 8) * (256 - dn4)) >> 8) * (ch >> 8)) >> 8);
   const tx0 = Math.floor(left / cw), ty0 = Math.floor(top / ch);
   // How far out ring u stands: size * (2 to the u * grow, less one), so the ones in the middle are even and the outer ones wider and wider.
-  let size = k2 < 512 ? mid(9216, 7680, k2 >> 1) : mid(7680, 15360, (k2 - 512) >> 1);
+  let size = k2 < 512 ? mid(10000, 7680, k2 >> 1) : mid(7680, 15360, (k2 - 512) >> 1);
   size = (size * (k4 < 0 ? mid(256, 350, dn4) : mid(256, 146, up4))) >> 8;
   size = (size * (sides < 1024 ? 130 + ((126 * (sides - 512)) >> 9) : 256 + ((sides - 1024) >> 5))) >> 8;
-  size = (size * mid(256, 180, up3)) >> 8;
-  let grow = k2 < 512 ? mid(40000, 17000, k2 >> 1) : mid(17000, 6000, (k2 - 512) >> 1);
-  grow = Math.max((grow * mid(256, 186, up3)) >> 8, Math.floor(77400000 / size)); // no ring is narrower than 3.2 LEDs
+  size = (size * mid(mid(256, 340, k3 < 0 ? -k3 : 0), 330, up3)) >> 8;
+  let grow = k2 < 512 ? mid(36000, 17000, k2 >> 1) : mid(17000, 5200, (k2 - 512) >> 1);
+  grow = Math.max((grow * mid(256, 100, up3)) >> 8, Math.floor(77400000 / size)); // no ring is narrower than 3.2 LEDs
   // How far behind each ring is, in ticks and in angle. Two-sided ones keep together until Lag is turned up, or the bars would cross.
   const loose = sides < 1024 ? mid((sides - 512) >> 1, 256, up3) : 256;
-  const lagA = (mid(mid(4096, 0, k3 < 0 ? -k3 : 0), 1024, up3) * loose) >> 8, lagX = mid(mid(2560, 0, k3 < 0 ? -k3 : 0), 4096, up3);
-  const twist = (((Math.min(16384, turn) * loose) >> 8) * (k3 < 0 ? mid(31, 0, -k3) : mid(31, 41, up3))) >> 8;
+  const lagA = (mid(mid(4096, 0, k3 < 0 ? -k3 : 0), 512, up3) * loose) >> 8, lagX = mid(mid(2560, 0, k3 < 0 ? -k3 : 0), 4096, up3);
+  const twist = (((Math.min(16384, turn) * loose) >> 8) * (k3 < 0 ? mid(31, 0, -k3) : mid(31, 30, up3))) >> 8;
   const loosen = mid(140, 0, up3); // rings are not evenly spaced
   // the farthest corner any nest has to cover, seen from its middle
   let farX = 0, farY = 0;
