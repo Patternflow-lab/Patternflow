@@ -1,20 +1,20 @@
 // ===== Patternflow pattern =====
 // Title:   Ajar
 // Family:  light
-// Idea:    A room is dark but for a door left ajar somewhere below. Its gold light comes up through sheets of darkness laid one over another, each cut a little wider than the one beneath, and it catches their edges in violet and then blue until there is none left. The opening turns, bends and breathes, and it is never in the same place twice.
+// Idea:    A room is dark but for a door left ajar somewhere below. Its gold light comes up through sheets of darkness laid one over another, and a sheet shows only where the light happens to touch it, violet near the opening and blue far from it. The opening swings from one slant to the other and wanders up and down the room. Its light cools to red and comes back to gold.
 // Author:  patternflow-lab
 // Date:    2026-12-24
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 689; one slow height field cut into terraces, each shaded by how many LEDs away its own edge and the next one are, which is its height over its slope
+// Lineage: original, pattern round 689; one slow height field cut into terraces, each LED shaded by how far it is from its own sheet's edge and from the next one, which is its height over the slope
 // Round:   689
 // ===============================
 // @matrix 64x128
 // @knobs Bend=-1..1, Sheets=0..4, Open=-1..1, Reach=-1..1
 //
 // Knob 1: Bend. How far the opening winds. At -1 it is one straight slanting bar; at 0 it bends once across the panel; at 1 it winds two or three times and the edges follow in tight folds.
-// Knob 2: Sheets. How many sheets lie over the light. At 0 there are two or three broad ones, far apart; at 2 some eight; at 4 they are thin and close, and their edges are fine lines.
-// Knob 3: Open. How wide it stands. At -1 a crack, with a thread of light in it; at 0 about a tenth of the panel; at 1 a broad band.
-// Knob 4: Reach. How far along it is open. At -1 it is one small hole and the edges close round it; at 0 it runs nearly from side to side and fades at the ends; at 1 it runs off both sides of the panel.
+// Knob 2: Sheets. How many sheets lie over the light. At 0 two or three broad ones cross the panel, far apart; at 2 there are five or six; at 4 there are ten or more, and their edges are fine lines.
+// Knob 3: Open. How wide it stands. At -1 a crack, with a thread of gold in it; at 0 the gold is a narrow streak in a red band; at 1 it is a broad pool, an eighth of the panel.
+// Knob 4: Reach. How far along it is open. At -1 it is one small hole and the edges close round it; at 0 it runs nearly from side to side and fades at the ends; at 1 it runs off both sides of the panel, and the light is spread thin along it.
 // Buttons: K1 tap swings it wide open. The light climbs out from sheet to sheet, and over some six seconds it draws shut again.
 
 const W = 64, H = 128, GW = 33, GH = 65, N = GW * GH; // the ground is worked out at every other LED
@@ -24,7 +24,7 @@ const WIDE = 9000; // a gentle slope is shaded as if it were this steep, so that
 // the light underneath, from the side of the opening to the middle of it, and the sheets, from the lowest up; the last is the dark of the room
 const DEEP = [0xff5848, 0xff7850, 0xff9c60, 0xffc080, 0xffe0c0], PAPER = [0xff5058, 0x9040f0, 0xe840a0, 0x5450ff, 0x2868d0, 0x000000];
 // how far the clocks go in a tick, 2^32 to a turn: two for the bends, two for which side is steep, two for how far it stands open, two for where the light is, one for the glow that passes from sheet to sheet and one for their colours
-const PACE = [945600, -649500, 1150700, -843000, 535400, 600500, 262000, 801000, 1420300, 391700];
+const PACE = [1031600, -744700, 1150700, -843000, 535400, 600500, 262000, 801000, 1420300, 391700];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mag = (v) => (v < 0 ? -v : v);
@@ -99,7 +99,7 @@ function follow(s, by) {
   s.f2 = 1750 + ((k1 * (k1 < 0 ? 0 : 350)) >> 8);
   s.many = k2 < 512 ? 130 + ((k2 * 205) >> 9) : 335 + (((k2 - 512) * 425) >> 9);
   s.deep = 700 + ((k3 * (k3 < 0 ? 500 : 1700)) >> 8);
-  s.bowl = 200 - ((k4 * (k4 < 0 ? 1500 : 200)) >> 8);
+  s.bowl = 200 - ((k4 * (k4 < 0 ? 2000 : 170)) >> 8);
 }
 function step(s) {
   const { ph, lit } = s;
@@ -123,7 +123,7 @@ function ground(s) {
   const { h, ph, a1, a2, f2, many, mid, skew, bed } = s, p0 = ph[0] >>> 16, p1 = ph[1] >>> 16, p2 = ph[2] >>> 16, p3 = ph[3] >>> 16;
   // which way the opening runs, some way either side of level, and how far down the panel the middle of it is
   const way = -2600 - ((5000 * sin(ph[6] >>> 15) - 2400 * sin(p1)) >> 14), ct = sin(way + 16384), st = sin(way), mouth = (2300 * sin(ph[9] >>> 15)) >> 14;
-  const at = (5200 * sin(ph[7] >>> 16) + 1400 * sin(ph[4] >>> 16)) >> 14;
+  const at = (4600 * sin(ph[7] >>> 16) + 1400 * sin(ph[4] >>> 16)) >> 14;
   // u is along the opening, 4096 to half the width of the panel: where across it the middle lies, how much steeper one side is than the other, and how high the floor is
   for (let k = 0; k < ALONG; k++) {
     const u = k * 128 - 9216, e = clip(u - mouth, -6000, 6000);

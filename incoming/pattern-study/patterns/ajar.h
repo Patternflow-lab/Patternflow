@@ -10,15 +10,16 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integers. The ground is worked out at every fourth LED,
-// 561 places, from three tables along the opening and one across it: some
+// 561 places, from three tables along the opening and one across it, some
 // fifteen multiplies and one look at the sine each. The 1,584 places between
-// those come off a curve with one multiply and shifts. A frame takes the panel
-// two LEDs by two, 2,048 cells. How steep the ground is and how much light
-// there is are worked out once for the four, and an LED is then some ten
-// multiplies and five looks into tables. A cell that lies wholly above the last
-// sheet that would be seen is passed over. There is no division in the loops;
-// the few in a frame are for the sheets' colours. The ground is 8.6 KB from
-// PFMem and the tables are 11.7 KB of statics.
+// those come off a curve with one multiply and shifts. A frame then takes the
+// panel two LEDs by two, 2,048 cells. How steep the ground is and how much
+// light there is are worked out once for the four. Where all four are of one
+// sheet, which is most of the panel, so are the sheet's colours, and a cell the
+// light does not reach is passed over. An LED is then some ten multiplies and
+// three looks into tables. There is no division in the loops; the few in a
+// frame are for the sheets' colours. The ground is 8.6 KB from PFMem and the
+// tables are 12.6 KB of statics.
 
 #pragma once
 #include <Arduino.h>
@@ -45,7 +46,7 @@ constexpr int32_t WIDE = 9000;                                     // a gentle s
 static const uint32_t DEEP_[5] = {0xff5848, 0xff7850, 0xff9c60, 0xffc080, 0xffe0c0};
 static const uint32_t PAPER_[6] = {0xff5058, 0x9040f0, 0xe840a0, 0x5450ff, 0x2868d0, 0x000000};
 // how far the clocks go in a tick, 2^32 to a turn: two for the bends, two for which side is steep, two for how far it stands open, two for where the light is, one for the glow that passes from sheet to sheet and one for their colours
-static const int32_t PACE[10] = {945600, -649500, 1150700, -843000, 535400, 600500, 262000, 801000, 1420300, 391700};
+static const int32_t PACE[10] = {1031600, -744700, 1150700, -843000, 535400, 600500, 262000, 801000, 1420300, 391700};
 
 float bendK = 0.0f, sheetsK = 2.0f, openK = 0.0f, reachK = 0.06f;  // where the Lab opens them
 
@@ -119,7 +120,7 @@ static void follow(int32_t by) {
   f2 = 1750 + ((k1 * (k1 < 0 ? 0 : 350)) >> 8);
   many = k2 < 512 ? 130 + ((k2 * 205) >> 9) : 335 + (((k2 - 512) * 425) >> 9);
   deep = 700 + ((k3 * (k3 < 0 ? 500 : 1700)) >> 8);
-  bowl = 200 - ((k4 * (k4 < 0 ? 1500 : 200)) >> 8);
+  bowl = 200 - ((k4 * (k4 < 0 ? 2000 : 170)) >> 8);
 }
 static void step() {
   follow(8);
@@ -142,7 +143,7 @@ static void ground() {
   const int32_t p0 = ph[0] >> 16, p1 = ph[1] >> 16, p2 = ph[2] >> 16, p3 = ph[3] >> 16;
   // which way the opening runs, some way either side of level, and how far down the panel the middle of it is
   const int32_t way = -2600 - ((5000 * sin16((int32_t)(ph[6] >> 15)) - 2400 * sin16(p1)) >> 14), ct = sin16(way + 16384), st = sin16(way), mouth = (2300 * sin16((int32_t)(ph[9] >> 15))) >> 14;
-  const int32_t at = (5200 * clockSin(7) + 1400 * clockSin(4)) >> 14;
+  const int32_t at = (4600 * clockSin(7) + 1400 * clockSin(4)) >> 14;
   // u is along the opening, 4096 to half the width of the panel
   for (int32_t k = 0; k < ALONG; k++) {
     const int32_t u = k * 128 - 9216, e = clip(u - mouth, -6000, 6000);
