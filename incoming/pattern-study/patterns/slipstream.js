@@ -50,7 +50,7 @@ const rnd32 = () => Math.floor(Math.random() * 4294967296);
 function newState() {
   const three = (make) => [make(), make(), make()], line = () => new Int32Array(X);
   return {
-    acc: 0, ph: [0, 0, 0, 0, 0, 0], bx: 0, by: 0, mx: 0, rad: 0, part: 0, nu: 0, drag: 0, dark: 0, rise: 0, surge: 0, run: 0, lining: 999, veil: 999, apart: 999,
+    acc: 0, ph: [0, 0, 0, 0, 0, 0], bx: 0, by: 0, mx: 0, rad: 0, part: 0, nu: 0, drag: 0, dark: 0, rise: 0, surge: 0, run: 0, fast: 0, lining: 999, veil: 999, apart: 999,
     w: new Int16Array(N), was: new Int16Array(N), p: new Int32Array(N), // the spin of the water, how fast it changed a tick ago, and the flow that goes with it
     d: [0, 0].map(() => new Int16Array(DW * DN)), L: [0, 0].map(() => new Uint8Array(DN)), R: [0, 0].map(() => new Uint8Array(DN)), // which part of the sheet has come to each LED, now and next, and from where to where there is any of it
     see: three(() => new Uint32Array(W * H)), l: three(() => new Uint8Array(H)), r: three(() => new Uint8Array(H)), // and what that looks like, a tick ago, now and next, and from where to where there is any light
@@ -106,7 +106,7 @@ function flow(s) {
   const x0 = s.bx, y0 = s.by;
   place(s);
   // how fast it all comes down, cells a tick, Q18. A change of pace is a change everywhere at once.
-  const pace = 57000 + ((sin(s.ph[3] >>> 16) * 9000) >> 14), more = pace - s.run;
+  const pace = s.fast ? 80000 : 57000 + ((sin(s.ph[3] >>> 16) * 9000) >> 14), more = pace - s.run;
   for (let j = 0, c = 0; j < Y; j++) for (let i = 0; i < X; i++, c++) p[c] -= more * i;
   s.run = pace;
   // The hidden thing: the water in it goes where it goes. What that takes from the flow turns up as spin along its rim.
@@ -189,7 +189,7 @@ function carry(s) {
     while (first < upto && to[at + first] === 0) first++;
     while (last > from && to[at + last] === TOP) last--;
     L2[e] = first, R2[e] = last;
-    if (y > 0 && y <= H) look(s, y - 1);
+    if (y > 0 && y <= H && !s.fast) look(s, y - 1);
   }
   edges(s, 1);
 }
@@ -243,14 +243,21 @@ export function update(dt, input, params) {
   const K = [kn(kv[0], -256, 256), kn(kv[1], 0, 1024), kn(kv[2], -256, 256), kn(kv[3], -256, 256)];
   turned(s, ...(first ? [0, 512, 0, 15] : K)); // where the Lab opens the knobs
   if (first) {
-    // It has been running for half a minute. A little spin to one side of the hidden thing starts the swinging.
+    // It has been running for a while, at 1.4 times the pace: in water that much thicker it is the same flow in fewer ticks. A little
+    // spin to one side of the hidden thing starts the swinging.
     for (let i = 0; i < 6; i++) s.ph[i] = rnd32();
     for (let j = 22; j < 34; j++) for (let i = 21; i < 27; i++) s.w[j * X + i] = 4000;
+    s.fast = 1, s.nu = (s.nu * 359) >> 8;
     place(s);
-    for (let i = 0; i < 180; i++) flow(s);
+    for (let i = 0; i < 75; i++) flow(s);
     edges(s, 1);
     for (let y = UP; y < DN; y++) { s.L[1][y] = s.L[1][0], s.R[1][y] = s.R[1][0]; for (let x = 0; x < DW; x++) s.d[1][y * DW + x] = s.d[1][x]; }
-    for (let i = 0; i < 340; i++) step(s);
+    for (let i = 0; i < 165; i++) step(s);
+    // and back to its own pace
+    for (let i = 0; i < N; i++) s.w[i] = (s.w[i] * 182) >> 8, s.was[i] = (s.was[i] * 130) >> 8, s.p[i] = (s.p[i] * 182) >> 8;
+    s.fast = 0, s.run = (s.run * 182) >> 8;
+    turned(s, 0, 512, 0, 15);
+    for (let i = 0; i < 3; i++) step(s);
     turned(s, ...K);
   }
   if (input && input.btnPressed && input.btnPressed[0]) s.rise = 20;

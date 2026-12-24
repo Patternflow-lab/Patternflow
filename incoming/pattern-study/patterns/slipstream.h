@@ -9,19 +9,19 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integers. A tick, thirteen a second, moves the spin of
-// 40 x 72 cells of water, eighteen reads and ten multiplies a cell, and goes
-// over the flow four times, two multiplies a cell. It then carries 80 x 134
-// LEDs of the sheet: four reads and three multiplies each where the sheet lies
-// open, fourteen reads and sixteen multiplies in the one of seven where it is
-// drawn thin. What each LED looks like is worked out with that and kept in one
-// word. The flow is done in the frame a tick falls in and the sheet over the
-// frames that follow it, so no frame does it all. A frame then mixes two words
-// for each LED between the edges of the light, two multiplies and one table.
-// setup() builds the tables and runs the first half minute. The statics hold
-// the water, 31 KB, so that it stays in fast memory; PFMem gives 43 KB for the
-// sheet, 96 KB for what it looks like and 16 KB for the colours. No libm, and
-// nothing allocated after setup().
+// Cost. Everything is integers. A tick, thirteen a second, moves the spin of 40
+// x 72 cells of water, nine reads and eleven multiplies a cell, and goes over
+// the flow four times, six reads and a multiply a cell. It then carries 80 x
+// 134 LEDs of the sheet: four reads and three multiplies each where the sheet
+// lies open, twelve reads and fourteen multiplies in the one of seven where it
+// is drawn thin. What each LED looks like is worked out with that and kept in
+// one word. The flow is done in the frame a tick falls in and the sheet over
+// the frames that follow it, so no frame does it all. A frame then mixes two
+// words for each LED between the edges of the light, two multiplies and one
+// table. setup() builds the tables and runs 240 ticks, about two
+// seconds. The statics hold the water, 31 KB, so that it stays in fast memory;
+// PFMem gives 43 KB for the sheet, 96 KB for what it looks like and 16 KB for
+// the colours. No libm, and nothing allocated after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -66,7 +66,7 @@ static uint32_t* LUT = nullptr;          // the colour across the sheet, ever mo
 static uint8_t ends[10][DN], *L[2], *R[2], *l[3], *r[3];  // from where to where there is any of the sheet in each row, and any light
 static int32_t T[2][X], U[3][X], V[3][X], CU[2][X], CV[2][X], SU[X], SV[X], G[2][X];
 static uint32_t ph[6];
-static int32_t acc, bx, by, mx, rad, part, nu, drag, dark, dim, rise, surge, run_, apart, veil, lining, done;
+static int32_t acc, bx, by, mx, rad, part, nu, drag, dark, dim, rise, surge, run_, fast, apart, veil, lining, done;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
 static inline int32_t imin(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -139,7 +139,7 @@ static void flow() {
   const int32_t x0 = bx, y0 = by;
   place();
   // how fast it all comes down, cells a tick, Q18. A change of pace is a change everywhere at once.
-  const int32_t pace = 57000 + ((wave(3) * 9000) >> 14), more = pace - run_;
+  const int32_t pace = fast ? 80000 : 57000 + ((wave(3) * 9000) >> 14), more = pace - run_;
   for (int32_t j = 0, c = 0; j < Y; j++)
     for (int32_t i = 0; i < X; i++, c++) p[c] -= more * i;
   run_ = pace;
@@ -340,7 +340,7 @@ static void carry(int32_t until) {
     while (last > from && to[last] == TOP) last--;
     L[1][e] = (uint8_t)first;
     R[1][e] = (uint8_t)last;
-    if (y > 0 && y <= H) look(y - 1);
+    if (y > 0 && y <= H && !fast) look(y - 1);
   }
   if (done == DH) {
     edges(1);
@@ -403,18 +403,32 @@ void setup() {
   acc = bx = by = rise = surge = run_ = 0;
   apart = veil = lining = 999;
   turned(0, 512, 0, 15);  // where the Lab opens the knobs
-  // It has been running for half a minute. A little spin to one side of the hidden thing starts the swinging.
+  // It has been running for a while, at 1.4 times the pace: in water that much thicker it is the same flow in fewer ticks. A little
+  // spin to one side of the hidden thing starts the swinging.
   for (int32_t i = 0; i < 6; i++) ph[i] = esp_random();
   for (int32_t j = 22; j < 34; j++)
     for (int32_t i = 21; i < 27; i++) w[j * X + i] = 4000;
+  fast = 1;
+  nu = (nu * 359) >> 8;
   place();
-  for (int32_t i = 0; i < 180; i++) flow();
+  for (int32_t i = 0; i < 75; i++) flow();
   edges(1);
   memset(L[1], L[1][0], DN);
   memset(R[1], R[1][0], DN);
   for (int32_t y = UP; y < DN; y++) memcpy(d[1] + y * DW, d[1], DW * sizeof(int16_t));
   done = DH + 1;
-  for (int32_t i = 0; i < 340; i++) step();
+  for (int32_t i = 0; i < 165; i++) step();
+  carry(DH);
+  // and back to its own pace
+  for (int32_t i = 0; i < X * Y; i++) {
+    w[i] = (int16_t)((w[i] * 182) >> 8);
+    past[i] = (int16_t)((past[i] * 130) >> 8);
+    p[i] = (p[i] * 182) >> 8;
+  }
+  fast = 0;
+  run_ = (run_ * 182) >> 8;
+  turned(0, 512, 0, 15);
+  for (int32_t i = 0; i < 3; i++) step();
 }
 
 void update(float dt, const InputFrame& input) {
