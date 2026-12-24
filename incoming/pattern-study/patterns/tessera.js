@@ -24,7 +24,7 @@ const PAINT = [0x0c0e30, 0x182c7c, 0x1f6f9c, 0x6fc4b8, 0xf4e8c4, 0xf2703c, 0xa01
 const STONE = [0x2438a4, 0x305cd8, 0x28b4dc, 0x84e4cc, 0xfcecc4, 0xff7c38, 0xe03058, 0x7c30c8]; // the deeper colours of leaded glass
 const DUSK = [0x05061a, 0x0a1450, 0x0a2c58, 0x0a4a5c, 0x7a2410, 0x66100c, 0x480820, 0x260a48]; // what each sinks to away from the lamp: cream to ember, mint to deep blue
 // how fast each clock runs, 2^32 to a turn: the two that swell it, the one that turns it, two that carry it about, two that slide the sets, the wave, and two for the way the colours lean and the lamp goes, and one for the paint
-const RATE = [15949858, 9797770, 7974929, 1936769, 1287381, 1583593, 6038161, 17089134, 808886, 489889, 737976];
+const RATE = [11449501, 9797770, 7974929, 1936769, 1287381, 1583593, 6038161, 17089134, 808886, 489889, 640007];
 
 const fl = Math.floor;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -74,7 +74,7 @@ function step(s) {
   s.spin += (s.way * 16384 - s.spin) >> 4;
   // it turns in surges, a little further one way than back
   s.turn = (s.turn + ((((1139276 >> 7) * 16384 + 30262 * cos16(s.ph[2] >>> 16)) >> 14) * s.spin >> 7)) >>> 0;
-  s.tint -= fl(20000000 / (768 + (s.k[1] >> 8))); // the lines run outward, and rings of colour with them, one in some four seconds
+  s.tint -= fl(12000000 / (768 + (s.k[1] >> 8))); // the lines run outward, and rings of colour with them, one in some ten seconds
   if (s.tint < 0) s.tint += 134217728;
   for (let i = 0; i < HITS; i++) if (s.hit[i] >= 0 && ++s.hit[i] > 110) s.hit[i] = -1;
   s.kick += (s.jolt - s.kick) >> 2, s.jolt -= s.jolt >> 4;
@@ -84,7 +84,7 @@ export function draw(display, params) {
   const s = params.st, k = [0, 1, 2, 3].map((i) => (s.k[i] + 128) >> 8), swing = (i, by) => (sin16(s.ph[i] >>> 16) * by) >> 14;
   const bow = 84 + ((k[0] * (k[0] < 0 ? 340 : 236)) >> 8), folds = 768 + k[1], more = folds - 1280;
   // how far apart the lines of a set are, Q8 of an LED, and how many there are to an LED, Q16
-  const apart = (7000 * two(swing(0, 1200) + swing(1, 700) + s.kick - k[3] * 12 + ((750 * more) >> 8) - ((((77 * more) >> 8) * more) >> 8))) >> 14, per = fl(16777216 / apart);
+  const apart = (7900 * two(swing(0, 750) + swing(1, 450) + s.kick - k[3] * 12 + ((750 * more) >> 8) - ((((77 * more) >> 8) * more) >> 8))) >> 14, per = fl(16777216 / apart);
   // each set: which way it looks, how far along it is, and how much of it there is yet
   const X = [], Y = [], at = [], own = [], slide = swing(5, 3000), tx = swing(3, 3000), ty = swing(4, 6000);
   // one small slope laid under every set alike, so that the rings of colour do not sit dead round the middle
@@ -107,7 +107,7 @@ export function draw(display, params) {
   }
   // the lead between the tiles, thinner where the petals crowd, and the deeper colours the glass has inside it
   const lead = Math.min(256, 256 + k[2]), frame = Math.max(0, k[2]), dark = (lead * 180) >> 8, P = [];
-  // the paints move up by one in some twelve seconds, each melting into the next, and a lamp wanders behind the glass, which a knock turns up: the colours for each step of its light, and its light along the panel and across
+  // the paints move up by one in some fourteen seconds, each melting into the next, and a lamp wanders behind the glass, which a knock turns up: the colours for each step of its light, and its light along the panel and across
   const hue = s.ph[10] >>> 21, melt = (a, i) => mix(a[(i + (hue >> 8)) & 7], a[(i + (hue >> 8) + 1) & 7], hue & 255);
   for (let l = 0; l <= LEVELS; l++) for (let i = 0; i < COLOURS; i++) P.push(mix(melt(DUSK, i), mix(melt(PAINT, i), melt(STONE, i), dark), l * 4));
   const lampX = 504 + ((sin16((s.ph[3] + s.ph[8]) >>> 16) * 200) >> 14), lampY = 1016 + ((sin16((s.ph[4] + s.ph[9]) >>> 16) * 560) >> 14), power = 150 + (s.kick >> 4);

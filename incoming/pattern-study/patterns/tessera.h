@@ -42,7 +42,7 @@ static const uint32_t PAINT[COLOURS] = {0x0c0e30, 0x182c7c, 0x1f6f9c, 0x6fc4b8, 
 static const uint32_t STONE[COLOURS] = {0x2438a4, 0x305cd8, 0x28b4dc, 0x84e4cc, 0xfcecc4, 0xff7c38, 0xe03058, 0x7c30c8};  // the deeper colours of leaded glass
 static const uint32_t DUSK[COLOURS] = {0x05061a, 0x0a1450, 0x0a2c58, 0x0a4a5c, 0x7a2410, 0x66100c, 0x480820, 0x260a48};   // what each sinks to away from the lamp: cream to ember, mint to deep blue
 // how fast each clock runs, 2^32 to a turn: the two that swell it, the one that turns it, two that carry it about, two that slide the sets, the wave, and two for the way the colours lean and the lamp goes, and one for the paint
-static const uint32_t RATE[CLOCKS] = {15949858, 9797770, 7974929, 1936769, 1287381, 1583593, 6038161, 17089134, 808886, 489889, 737976};
+static const uint32_t RATE[CLOCKS] = {11449501, 9797770, 7974929, 1936769, 1287381, 1583593, 6038161, 17089134, 808886, 489889, 640007};
 
 float bowK = 0.0f, foldsK = 2.0f, inlayK = 0.0f, sizeK = 0.06f;  // where the Lab opens them
 
@@ -111,7 +111,7 @@ static void step() {
   spin += (way * 16384 - spin) >> 4;
   // it turns in surges, a little further one way than back
   turn_ += (uint32_t)(((((1139276 >> 7) * 16384 + 30262 * cos16((int32_t)(ph[2] >> 16))) >> 14) * spin) >> 7);
-  tint -= 20000000 / (768 + (k_[1] >> 8));  // the lines run outward, and rings of colour with them, one in some four seconds
+  tint -= 12000000 / (768 + (k_[1] >> 8));  // the lines run outward, and rings of colour with them, one in some ten seconds
   if (tint < 0) tint += 134217728;
   for (int32_t i = 0; i < HITS; i++)
     if (hit[i] >= 0 && ++hit[i] > 110) hit[i] = -1;
@@ -179,7 +179,7 @@ void draw() {
   for (int32_t i = 0; i < 4; i++) k[i] = (k_[i] + 128) >> 8;
   const int32_t bow = 84 + ((k[0] * (k[0] < 0 ? 340 : 236)) >> 8), folds = 768 + k[1], more = folds - 1280;
   // how far apart the lines of a set are, Q8 of an LED, and how many there are to an LED, Q16
-  const int32_t apart = (int32_t)(((int64_t)7000 * two(swing(0, 1200) + swing(1, 700) + kick - k[3] * 12 + ((750 * more) >> 8) - ((((77 * more) >> 8) * more) >> 8))) >> 14), per = 16777216 / apart;
+  const int32_t apart = (int32_t)(((int64_t)7900 * two(swing(0, 750) + swing(1, 450) + kick - k[3] * 12 + ((750 * more) >> 8) - ((((77 * more) >> 8) * more) >> 8))) >> 14), per = 16777216 / apart;
   // each set: which way it looks, how far along it is, and how much of it there is yet
   int32_t sets = 0, own = 256;
   const int32_t slide = swing(5, 3000), tx = swing(3, 3000), ty = swing(4, 6000);
@@ -208,7 +208,7 @@ void draw() {
   }
   // the lead between the tiles, thinner where the petals crowd, and the deeper colours the glass has inside it
   const int32_t lead = imin(256, 256 + k[2]), frame = imax(0, k[2]), dark = (lead * 180) >> 8;
-  // the paints move up by one in some twelve seconds, each melting into the next, and a lamp wanders behind the glass, which a knock turns up: the colours for each step of its light, and its light along the panel and across
+  // the paints move up by one in some fourteen seconds, each melting into the next, and a lamp wanders behind the glass, which a knock turns up: the colours for each step of its light, and its light along the panel and across
   static uint32_t shades[(LEVELS + 1) * COLOURS];
   const int32_t hue = (int32_t)(ph[10] >> 21);
   for (int32_t i = 0; i < COLOURS; i++) {
