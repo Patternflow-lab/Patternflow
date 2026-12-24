@@ -184,8 +184,8 @@ static void trace() {
       }
       const int32_t t = T[b], xx = X2[i], u = ((XU[i] + u2 * xx + (u1 + t) * x) >> 14) + u0, w = ((XV[i] + v2 * xx + v1 * x + t * y) >> 14) + v0;
       const int32_t px = CX + ((u * SX) >> 13), py = CY + ((w * SY) >> 13), X = px >> 8, Y = py >> 8;
-      const int32_t e = g >> 3;
-      n += e, U += e * X, V += e * Y, du += e * (X < 32 ? 32 - X : X - 32), dv += e * (Y < 64 ? 64 - Y : Y - 64);
+      const int32_t e = g >> 3, ax = X - 32, ay = Y - 64;
+      n += e, U += e * X, V += e * Y, du += e * (ax < 0 ? -ax : ax), dv += e * (ay < 0 ? -ay : ay);
       if ((uint32_t)X > W || (uint32_t)Y > H) continue;
       const int32_t m = clip(M[b] + sl * 3, 0, 255), gb = (g * m + (((i * 5 + grain) & 15) << 4) + 8) >> 8, fx = (px & 255) >> 4, fy = (py & 255) >> 4, w3 = (fx * fy) >> 4, w2 = fy - w3, w1 = fx - w3, w0 = 16 - fx - w2;
       const uint32_t c = (uint32_t)(g - gb) | (uint32_t)gb << 16;
@@ -271,7 +271,7 @@ static void both(int32_t y) {
   const uint32_t *f = F + y * P, *m = F + (N - 1 - y * P);
   for (int32_t x = 0; x < P; x++, m--) {
     const uint32_t v = f[x], w = *m, b = (v >> 16) + ((((w & 65535) + (w >> 16)) * 3) >> 3);
-    r[x] = (v & 65535) + ((b > 65535 ? 65535 : b) << 16);
+    r[x] = (v & 65535) | (b | (0u - (b >> 16))) << 16;  // held at the most a lane can take
   }
 }
 void draw() {
@@ -300,7 +300,9 @@ void draw() {
       for (int32_t x = 0; x < W; x++) WIDE[x + 2] = up[x] + 2 * at[x] + low[x];
       WIDE[0] = WIDE[1] = WIDE[2], WIDE[W + 2] = WIDE[W + 3] = WIDE[W + 1];
       for (int32_t x = 0; x < W; x++) {
-        const int32_t a = (WIDE[x] + 2 * WIDE[x + 2] + WIDE[x + 4]) >> 4, t = (a * 3) >> 4, e = at[x] - a, n = a + (e > t ? e - t : e < -t ? e + t : 0);
+        const int32_t a = (WIDE[x] + 2 * WIDE[x + 2] + WIDE[x + 4]) >> 4;
+        if (a < 112 && at[x] < 112) continue;
+        const int32_t t = (a * 3) >> 4, e = at[x] - a, n = a + (e > t ? e - t : e < -t ? e + t : 0);
         if (n < 112) continue;
         const uint32_t c = TINT[((((outer[x] * INV[imin(2047, at[x] >> 2)]) >> 11) * 3 >> 6) + wash) * 256 + SEEN[imin(2047, n >> 2)]];
         PFCanvas::setPixel(x, Y, c >> 16, (c >> 8) & 255, c & 255);
