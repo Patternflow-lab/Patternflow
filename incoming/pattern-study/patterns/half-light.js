@@ -22,9 +22,11 @@ const N = 144, MID = 72; // the band, in nodes, and the one at the middle of the
 const TICK = 200000; // microseconds; the frames between two ticks are drawn between them
 const FULL = 180000; // as far as a node goes, 4096 to an LED
 const RUB = 9000;
+const LEVEL = 235, SLANT = -18;
+const SWAP = 3200000; // microseconds a tap takes to turn the picture inside out
 const NG = 5; // breaths of air at once, for each of sway, depth and twist
-const BROAD = 2300, THICK = 900; // the band is flat but not thin: half its breadth and half its thickness, Q8
-const LAMP_A = [0x000000, 0x742c38, 0xf49c74], LAMP_B = [0x000000, 0x10465c, 0x286c8c], DEEP = [0x000000, 0x3a0c26, 0x701e4c];
+const BROAD = 2900, THICK = 760; // the band is flat but not thin: half its breadth and half its thickness, Q8
+const LAMP_A = [0x000000, 0x742c38, 0xf49c74, 0xffdcb0], LAMP_B = [0x000000, 0x10465c, 0x286c8c, 0x74bccc], DEEP = [0x000000, 0x3a0c26, 0x701e4c, 0x701e4c];
 // e to the minus z squared, z in sixteenths, Q14
 const BELL = [16384, 16320, 16130, 15818, 15391, 14860, 14235, 13530, 12760, 11940, 11086, 10213, 9335, 8467, 7619, 6803, 6027, 5298, 4621, 3999, 3434, 2926, 2474, 2075, 1727, 1426, 1168, 950, 766, 613, 487, 384, 300, 233, 179, 137, 104, 78, 58, 43, 32, 23, 17, 12, 9, 6, 4, 3, 2, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
@@ -58,9 +60,9 @@ const ROOT = new Int32Array(257); // how much longer a leaning edge is along its
 for (let i = 0; i <= 256; i++) { let r = 256; while (r * r < 65536 + i * i * 256) r++; ROOT[i] = r; }
 const HOLD = new Int32Array(N); // how hard the air holds the band, Q16: harder near the ends, so that nothing comes back
 for (let i = 0; i < N; i++) HOLD[i] = 700 + Math.max(0, 14 - Math.min(i, N - 1 - i)) * 900;
-// a lamp or the dark at 0 to 255, ten bits a channel, so that three add without a carry
+// a lamp or the dark at 0 to 383, ten bits a channel, so that three add without a carry
 function pot(P, l) {
-  const k = l < 128 ? 0 : 1, f = l - 128 * k;
+  const k = l >> 7, f = l - 128 * k;
   let c = 0;
   for (let i = 16; i >= 0; i -= 8) {
     const a = (P[k] >> i) & 255, b = (P[k + 1] >> i) & 255;
@@ -68,8 +70,8 @@ function pot(P, l) {
   }
   return c;
 }
-const TA = new Uint32Array(256), TB = new Uint32Array(256), TE = new Uint32Array(256);
-for (let i = 0; i < 256; i++) TA[i] = pot(LAMP_A, i), TB[i] = pot(LAMP_B, i), TE[i] = pot(DEEP, i);
+const TA = new Uint32Array(384), TB = new Uint32Array(384), TE = new Uint32Array(384);
+for (let i = 0; i < 384; i++) TA[i] = pot(LAMP_A, i), TB[i] = pot(LAMP_B, i), TE[i] = pot(DEEP, i);
 
 function root(v) {
   let r = 0;
@@ -109,7 +111,7 @@ function step(s) {
     // each node goes on as it went, pulled by its neighbours, held by the air, and rubbed by the band's own stuff, which wears the kinks out
     for (let i = 1, wl = h[0] - o[0], w = h[1] - o[1]; i < N - 1; i++) {
       const v = h[i], wr = h[i + 1] - o[i + 1];
-      o[i] = clip(v + w + ((2100 * (h[i - 1] + h[i + 1] - 2 * v) + RUB * (wl + wr - 2 * w) - w * HOLD[i] - v * 40 + 32768) >> 16), -FULL, FULL);
+      o[i] = clip(v + w + ((2100 * (h[i - 1] + h[i + 1] - 2 * v) + RUB * (wl + wr - 2 * w) - w * HOLD[i] - v * 75 + 32768) >> 16), -FULL, FULL);
       wl = w, w = wr;
     }
     o[0] = o[1], o[N - 1] = o[N - 2];
@@ -123,7 +125,7 @@ function step(s) {
 }
 const ints = (n) => new Int32Array(n);
 function newState() {
-  const s = { rs: 1, acc: 0, spin: 0, lead: 0, coil: 0, ph: [0, 0], quick: 0, swing: 0, h: [ints(N), ints(N), ints(N)], o: [ints(N), ints(N), ints(N)], G: [[], [], []], V: [ints(N), ints(N), ints(N)], E: [], Z: [], AX: [ints(W), ints(W)], C: [ints(W), ints(W)], EX: ints(W), end: [0, 0] };
+  const s = { rs: 1, acc: 0, spin: 0, lead: 0, coil: 0, ph: [0, 0], lit: 0, wall: 0, h: [ints(N), ints(N), ints(N)], o: [ints(N), ints(N), ints(N)], G: [[], [], []], V: [ints(N), ints(N), ints(N)], E: [], Z: [], AX: [ints(W), ints(W)], C: [ints(W), ints(W)], EX: ints(W), S: [ints(W), ints(W)], end: [0, 0] };
   for (const G of s.G) for (let g = 0; g < NG; g++) G.push({ n: 0, d: 0, at: 0, r: 0, a: 0 });
   for (let i = 0; i < 4; i++) s.E.push(ints(H + 2)), s.Z.push(ints(H + 2));
   return s;
@@ -146,16 +148,16 @@ export function update(dt, input, params) {
     s.ph[0] = rnd(s, 65536) * 65536, s.ph[1] = rnd(s, 65536) * 65536;
     for (let f = 0; f < 3; f++) for (const g of s.G[f]) breath(s, g, f), (g.n = rnd(s, g.d));
     for (let i = 0; i < 700; i++) step(s);
+    /*LIT*/
     s.lead = 65536 - 16384 + rnd(s, 6000); // it opens with the warm lamp above and to the left
   }
-  // A tap swings the middle of the band to the side it is not on, and turns it as it goes. The band runs three times as fast for it
-  // and slows down again as the wave goes out.
-  if (input && input.btnPressed && input.btnPressed[0]) s.swing = 5, s.quick = 512, s.way = s.h[0][MID] > 0 ? -1 : 1;
-  s.acc += (clip(Math.floor(dt * 1000000 + 0.5), 0, 100000) * (256 + s.quick)) >> 8;
+  // A tap trades light and shadow: from the middle outwards the band lets the lamps through and the wall goes dark, or back again.
+  if (input && input.btnPressed && input.btnPressed[0]) s.lit = SWAP - s.lit;
+  const us = clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
+  s.wall = s.wall < s.lit ? Math.min(s.lit, s.wall + us) : Math.max(s.lit, s.wall - us);
+  s.acc += us;
   while (s.acc >= TICK) {
     s.acc -= TICK;
-    if (s.quick > 0) s.quick -= (s.quick >> 5) + 1;
-    if (s.swing > 0) s.swing--, push(s.h[0], MID * 256, 1700, s.way * 3600), push(s.h[2], MID * 256, 1500, s.way * 3000);
     step(s);
   }
 }
@@ -193,11 +195,17 @@ export function draw(display, params) {
   }
   const ox = (sin(tip + 16384) * 18) >> 14, oy = (sin(tip) * 30) >> 14, px = 32 + ((sin(s.ph[0] >>> 16) * 9) >> 14), py = 64 + ((sin(s.ph[1] >>> 16) * 18) >> 14);
   const pool = (d, r) => bell(Math.min(16384, Math.floor((mag(d) * 4096) / r))) >> 6; // Q8
+  const far = (v, m) => 256 - (((256 - v) * (200 + ((m * 56) >> 8))) >> 8); // in the dark the light runs further along the band
   for (let x = 0; x < W; x++) AX[0][x] = pool(x - px + ox, 42), AX[1][x] = pool(x - px - ox, 44), EX[x] = pool(x - 32, 60);
   for (let y = 0; y < H; y++) {
-    const ya = pool(y - py + oy, 70), yb = pool(y - py - oy, 80), ye = pool(y - 64, 100);
+    // how far this row has gone from light in the dark (0) to shadow on a lit wall (256): the middle first
+    const m = EASE[clip(Math.floor(s.wall / 6250) - mag(y - 64) * 4, 0, 256)];
+    const ya = far(pool(y - py + oy, 70), m), yb = far(pool(y - py - oy, 80), m), ye = (pool(y - 64, 100) * m) >> 8;
     for (let l = 0; l < 2; l++) {
-      const D = C[l].fill(256);
+      const D = C[l].fill(256), S = s.S[l];
+      // where the band lets the light through, the side of it nearer the wall, which is the sharp one, is the brighter
+      const e1 = E[2 * l][y + 1], e2 = E[2 * l + 1][y + 1], z1 = Z[2 * l][y + 1], z2 = Z[2 * l + 1][y + 1], g = Math.trunc((clip(z2 - z1, -4600, 4600) * SLANT) / Math.max(16, (e2 - e1) >> 4)); // Q8 of a 256th, to a 16th of an LED
+      for (let x = 0, v = (LEVEL << 8) + ((128 - ((e1 + e2) >> 1)) >> 4) * g; x < W; x++, v += 16 * g) S[x] = clip(v >> 8, 70, 384);
       for (let k = 0; k < 2; k++) {
         // the shadow begins at its left edge and ends at its right one, each over its own softness
         const P = E[2 * l + k], p = P[y + 1], lean = Math.min(256, mag(P[y + 2] - P[y]) >> 5), soft = ((180 + ((Z[2 * l + k][y + 1] * 34) >> 8)) * ROOT[lean]) >> 8, inv = Math.floor(8388608 / soft); // Q16, 128 to a softness
@@ -208,11 +216,12 @@ export function draw(display, params) {
       for (let x = s.end[0]; x < s.end[1]; x++) D[x] -= 256;
       for (let x = s.end[1]; x < s.end[0]; x++) D[x] += 256;
     }
-    const a = AX[0], b = AX[1], ca = C[0], cb = C[1];
+    const a = AX[0], b = AX[1], ca = C[0], cb = C[1], sa = s.S[0], sb = s.S[1];
     for (let x = 0; x < W; x++) {
-      const va = clip(ca[x], 0, 256), vb = clip(cb[x], 0, 256); // how much of each lamp gets past the band
-      let c = TA[Math.min(255, (((a[x] * ya) >> 8) * va) >> 8)] + TB[Math.min(255, (((b[x] * yb) >> 8) * vb) >> 8)];
-      if (va < 256 && vb < 256) c += TE[Math.min(255, (((EX[x] * ye) >> 8) * (((256 - va) * (256 - vb)) >> 8)) >> 8)];
+      const ha = 256 - clip(ca[x], 0, 256), hb = 256 - clip(cb[x], 0, 256); // how much of each lamp the band meets
+      const ga = (ha * sa[x]) >> 8, gb = (hb * sb[x]) >> 8, va = ga + (((256 - ha - ga) * m) >> 8), vb = gb + (((256 - hb - gb) * m) >> 8);
+      let c = TA[Math.min(383, (((a[x] * ya) >> 8) * va) >> 8)] + TB[Math.min(383, (((b[x] * yb) >> 8) * vb) >> 8)];
+      if (m && ha && hb) c += TE[Math.min(255, (((EX[x] * ye) >> 8) * ((ha * hb) >> 8)) >> 8)];
       display.setPixel(x, y, Math.min(255, c >>> 20), Math.min(255, (c >> 10) & 1023), Math.min(255, c & 1023));
     }
   }
