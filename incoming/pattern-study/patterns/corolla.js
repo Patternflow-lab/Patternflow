@@ -116,10 +116,13 @@ function sim(s) {
 }
 // the drop's own curve by the squared radius: how much a ray is bent toward the middle for each step out, Q13
 function curve(s) {
-  const { T, E, M, slack } = s, k2 = s.is[1], k3 = s.is[2], k4 = s.is[3], lo = 4 + ((k4 * (k4 < 0 ? 10 : 50)) >> 8), hi = 82 + ((k4 * (k4 < 0 ? 24 : 30)) >> 8);
-  s.dim = 256 - ((k4 * (k4 < 0 ? 190 : 216)) >> 8);
+  const { T, E, M, slack } = s, k2 = s.is[1], k3 = s.is[2], k4 = s.is[3], lo = ((k4 * (k4 < 0 ? 4 : 50)) >> 8) - 1, hi = 38 + ((k4 * (k4 < 0 ? 2 : 50)) >> 8);
+  s.dim = 256 - ((k4 * (k4 < 0 ? 96 : 216)) >> 8);
   // the lamp, by how far a ray is to its side of the drop
-  for (let i = 0; i < 64; i++) s.LIT[i] = (ease(Math.floor(((i - 32 + lo) * 256) / hi)) * s.dim) >> 8;
+  for (let i = 0; i < 64; i++) {
+    const e = ease(Math.floor(((i - 32 + lo) * 256) / hi));
+    s.LIT[i] = (((e * e) >> 8) * s.dim) >> 8;
+  }
   const al = ((-2600 + k2 * 9 + ((2000 * sway(s, 8, 2)) >> 14)) * slack + 2400 * (256 - slack)) >> 8, ep = 1500 + ((900 * sway(s, 4, 9)) >> 14), rip = ((3300 + ((k3 * (k3 < 0 ? 3300 : 500)) >> 8)) * slack) >> 8, wave = 270000 + (k3 > 0 ? k3 * 400 : 0), run = s.ph[10] >>> 16, deep = 60 - ((k3 * (k3 < 0 ? 196 : 60)) >> 8), fine = 80 + (k3 > 0 ? k3 >> 2 : 0);
   for (let i = 0; i < BINS; i++) {
     const r = RAD[i], near = ease((r - 6800) >> 5);
@@ -127,7 +130,7 @@ function curve(s) {
     // how much light goes through: none at the very rim, and none in the middle, where it would all come down in a knot
     const lit = (ease((15200 - r) >> 5) * ((ease((r - 5500) >> 5) * ease((r - 5500) >> 5)) >> 8) * 2040) >> 16, pleat = deep + (((cos(r * fine - (s.ph[8] >>> 16)) + 16384) * (256 - deep)) >> 15);
     E[i] = (lit * pleat) >> 8;
-    M[i] = 28 + ((ease((r - 7600) >> 5) * 199) >> 8);
+    M[i] = 28 + ((ease((r - 8300) >> 5) * 199) >> 8);
   }
 }
 // the frame follows the light: where the rays of the last tick came down, and how far from the middle, so that the flower stays whole and in the middle of the panel

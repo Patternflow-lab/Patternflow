@@ -124,9 +124,12 @@ static void sim() {
 }
 // the drop's own curve by the squared radius: how much a ray is bent toward the middle for each step out, Q13
 static void curve() {
-  const int32_t k2 = is_[1], k3 = is_[2], k4 = is_[3], lo = 4 + ((k4 * (k4 < 0 ? 10 : 50)) >> 8), hi = 82 + ((k4 * (k4 < 0 ? 24 : 30)) >> 8);
-  dim = 256 - ((k4 * (k4 < 0 ? 190 : 216)) >> 8);
-  for (int32_t i = 0; i < 64; i++) LIT[i] = (ease((i - 32 + lo) * 256 / hi) * dim) >> 8;
+  const int32_t k2 = is_[1], k3 = is_[2], k4 = is_[3], lo = ((k4 * (k4 < 0 ? 4 : 50)) >> 8) - 1, hi = 38 + ((k4 * (k4 < 0 ? 2 : 50)) >> 8);
+  dim = 256 - ((k4 * (k4 < 0 ? 96 : 216)) >> 8);
+  for (int32_t i = 0; i < 64; i++) {
+    const int32_t e = ease((i - 32 + lo) * 256 / hi);
+    LIT[i] = (((e * e) >> 8) * dim) >> 8;
+  }
   const int32_t al = ((-2600 + k2 * 9 + ((2000 * sway(8, 2)) >> 14)) * slack + 2400 * (256 - slack)) >> 8, ep = 1500 + ((900 * sway(4, 9)) >> 14), rip = ((3300 + ((k3 * (k3 < 0 ? 3300 : 500)) >> 8)) * slack) >> 8, wave = 270000 + (k3 > 0 ? k3 * 400 : 0), run = ph[10] >> 16, deep = 60 - ((k3 * (k3 < 0 ? 196 : 60)) >> 8), fine = 80 + (k3 > 0 ? k3 >> 2 : 0);
   for (int32_t i = 0; i < BINS; i++) {
     const int32_t r = RAD[i];
@@ -218,7 +221,7 @@ void setup() {
   // one grid, shifted every tick, thirty-two ways in turn and each row in its own order, so that the light falls between where it fell before
   for (int32_t i = 0; i < 32; i++) OX[i] = (((i * 19) & 31) * (XS[1] - XS[0])) >> 5, OY[i] = (((i * 27) & 31) * (YS[1] - YS[0])) >> 5;
   for (int32_t j = 0; j < GY; j++) ROW[j] = ((j * j * 7919 + j * 104729) >> 9) & 31;
-  for (int32_t i = 0; i < BINS; i++) RAD[i] = root((i * 2 + 1) * 262144), M[i] = 28 + ((ease((RAD[i] - 7600) >> 5) * 199) >> 8);
+  for (int32_t i = 0; i < BINS; i++) RAD[i] = root((i * 2 + 1) * 262144), M[i] = 28 + ((ease((RAD[i] - 8300) >> 5) * 199) >> 8);
   // faint light is lifted a little, so that the thin part of a petal shows
   for (int32_t i = 0; i < 2048; i++) {
     const uint32_t s = root((uint32_t)i * 2097152u), r = (s + i * 224) >> 3, w = r * r / (r + 4000);  // Q16
