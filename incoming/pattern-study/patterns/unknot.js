@@ -19,9 +19,9 @@
 
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // microseconds, 60 ticks a second
-const M = 128; // spheres along the loop
+const M = 116; // spheres along the loop
 const FAR = -1073741824;
-const TURN = 12000; // six levels of light in 256 from one sphere to the next
+const TURN = 18000; // six levels of light in 256 from one sphere to the next
 // each colour from its dimmest to its brightest: the pale lamp's, and the red one's
 const PALE = [0x000000, 0x04221e, 0x145e50, 0x56ac8c, 0xc4eac4, 0xfffce6];
 const RED = [0x000000, 0x2e1404, 0x8a4412, 0xe8903c, 0xffd490];
@@ -55,9 +55,11 @@ const KEY = new Uint8Array(513), FILL = new Uint8Array(513);
 for (let i = 0; i <= 512; i++) {
   const l = i - 256, a = Math.max(0, ((l + 26) * 256 / 282) | 0), b = Math.max(0, l - 200) * 256 / 56 | 0;
   KEY[i] = Math.min(255, ((a * (120 + ((a * 124) >> 8))) >> 8) + ((b * b * 12) >> 16));
-  const f = Math.max(0, l + 20) * 256 / 276 | 0;
-  FILL[i] = (f * (60 + ((f * 170) >> 8))) >> 8;
+  const f = Math.max(0, l + 64) * 256 / 320 | 0;
+  FILL[i] = 14 + ((f * 226) >> 8);
 }
+// how much brighter a lamp is made on a strand it shines along, by how much it does, Q8
+const lift = (a) => { const p = root(Math.max(0, 16777216 - ((a * a) >> 4))); return ((2048 + ((p * (4096 - 2048)) >> 12)) * 256 / Math.max(p, 1200)) | 0; };
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const newState = () => ({
   ph: new Uint32Array(14), acc: 0, want: [0, 512, 0, 15], is: [0, 512, 0, 15], hand: 1, wind: 4096, spin: 0,
@@ -92,7 +94,7 @@ function shape(s) {
     const near = (((34078720 / (8320 - z1)) | 0) * far) >> 12; // nearer is larger, 4096 to one
     X[i] = 504 + ((x1 * near) >> 14), Y[i] = 1016 + ((y2 * near) >> 14), D[i] = (z1 * near) >> 14; // 16ths of an LED
     R[i] = clip(((base + ((heavy * sin16(a + at)) >> 14) + ((26 * sin16(2 * a - at2)) >> 14)) * near) >> 14, 34, 246);
-    G[i] = clip(214 + ((D[i] * 52) >> 9), 90, 268);
+    G[i] = clip(228 + ((D[i] * 40) >> 9), 90, 268);
     left = Math.min(left, X[i] - R[i]), right = Math.max(right, X[i] + R[i]), top = Math.min(top, Y[i] - R[i]), foot = Math.max(foot, Y[i] + R[i]);
   }
   // it hangs in the middle of the panel, whichever way it leans
@@ -101,14 +103,15 @@ function shape(s) {
   // the pale lamp goes a little way round and back, and by hand further; the red one is always across from it, and lower
   const go = (ph[13] >>> 16) + wander(s, 11, 7000) + ((k4 * 32000) >> 8), up = 5200 + wander(s, 9, 2600);
   const lx = (cos16(go) * cos16(up)) >> 14, ly = (sin16(go) * cos16(up)) >> 14, lz = sin16(up);
-  const rx = -((cos16(go) * 15400) >> 14) , ry = -((sin16(go) * 15400) >> 14), rz = -1500;
+  const rx = -((cos16(go) * 15400) >> 14) , ry = -((sin16(go) * 15400) >> 14), rz = -400;
   for (let i = 0; i < M; i++) {
     const p = (i + M - 1) % M, q = (i + 1) % M, dx = X[q] - X[p], dy = Y[q] - Y[p], dz = D[q] - D[p], l = root(dx * dx + dy * dy + dz * dz) || 1;
     const tx = ((dx << 12) / l) | 0, ty = ((dy << 12) / l) | 0, tz = ((dz << 12) / l) | 0, f = (65536 / R[i]) | 0; // Q12
     const a = (tx * lx + ty * ly + tz * lz) >> 12, b = (tx * rx + ty * ry + tz * rz) >> 12, o = i * 6;
-    // each lamp with the part along the strand taken out, over how thick it is
-    A[o] = ((lx - ((tx * a) >> 12)) * f) >> 11, A[o + 1] = ((ly - ((ty * a) >> 12)) * f) >> 11, A[o + 2] = ((lz - ((tz * a) >> 12)) * f) >> 11;
-    A[o + 3] = ((rx - ((tx * b) >> 12)) * f) >> 11, A[o + 4] = ((ry - ((ty * b) >> 12)) * f) >> 11, A[o + 5] = ((rz - ((tz * b) >> 12)) * f) >> 11;
+    // each lamp with the part along the strand taken out, over how thick it is, and not left faint where it shines along the strand
+    const fa = f * lift(a) >> 8, fb = f * lift(b) >> 8;
+    A[o] = ((lx - ((tx * a) >> 12)) * fa) >> 11, A[o + 1] = ((ly - ((ty * a) >> 12)) * fa) >> 11, A[o + 2] = ((lz - ((tz * a) >> 12)) * fa) >> 11;
+    A[o + 3] = ((rx - ((tx * b) >> 12)) * fb) >> 11, A[o + 4] = ((ry - ((ty * b) >> 12)) * fb) >> 11, A[o + 5] = ((rz - ((tz * b) >> 12)) * fb) >> 11;
     E[i] = (2048 / R[i]) | 0;
     // how far along the strand a place is from this sphere's middle, 256 to the next sphere
     T[i * 3] = ((tx * 512) / l) | 0, T[i * 3 + 1] = ((ty * 512) / l) | 0, T[i * 3 + 2] = ((tz * 512) / l) | 0;
@@ -165,7 +168,7 @@ export function draw(display, params) {
     const j = i * 3, on = F[i] ? clip((dx * T[j] + dy * T[j + 1] + dz * T[j + 2]) >> 12, -256, 256) : 0;
     const l = (dx * A[k] + dy * A[k + 1] + dz * A[k + 2] + (on ? ((dx * B[k] + dy * B[k + 1] + dz * B[k + 2]) >> 8) * on : 0)) >> 11, v = KEY[clip(l + 256, 0, 512)];
     // where the pale lamp is well up the red one is behind
-    const f = l > 125 ? 0 : FILL[clip(((dx * A[k + 3] + dy * A[k + 4] + dz * A[k + 5] + (on ? ((dx * B[k + 3] + dy * B[k + 4] + dz * B[k + 5]) >> 8) * on : 0)) >> 11) + 256, 0, 512)];
+    const f = l > 140 ? 0 : (Math.min(128, 141 - l) * FILL[clip(((dx * A[k + 3] + dy * A[k + 4] + dz * A[k + 5] + (on ? ((dx * B[k + 3] + dy * B[k + 4] + dz * B[k + 5]) >> 8) * on : 0)) >> 11) + 256, 0, 512)]) >> 7;
     // an LED the edge runs through takes its share
     const edge = clip(128 + (((R[i] * R[i] - dx * dx - dy * dy) * E[i]) >> 8), 0, 256), by = (G[i] * (96 + ((edge * 160) >> 8))) >> 8, p = INK[Math.min(255, (v * by) >> 8)], q = GLOW[Math.min(255, (f * by) >> 8)];
     const r = Math.min(255, (p >> 16) + (q >> 16)), gr = Math.min(255, ((p >> 8) & 255) + ((q >> 8) & 255)), bl = Math.min(255, (p & 255) + (q & 255));

@@ -40,9 +40,9 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W = 64, H = 128, N = W * H;
 constexpr int32_t TICK = 16667;                       // microseconds, 60 ticks a second
-constexpr int32_t M = 128;                            // spheres along the loop
+constexpr int32_t M = 116;                            // spheres along the loop
 constexpr int32_t FAR_ = -1073741824;
-constexpr int32_t TURN = 12000;                       // six levels of light in 256 from one sphere to the next
+constexpr int32_t TURN = 18000;                       // six levels of light in 256 from one sphere to the next
 // each colour from its dimmest to its brightest: the pale lamp's, and the red one's
 static const uint32_t PALE[6] = {0x000000, 0x04221e, 0x145e50, 0x56ac8c, 0xc4eac4, 0xfffce6};
 static const uint32_t RED_[5] = {0x000000, 0x2e1404, 0x8a4412, 0xe8903c, 0xffd490};
@@ -84,6 +84,11 @@ static int32_t root(uint32_t v) {
   for (uint32_t b = 32768; b; b >>= 1)
     if ((r + b) * (r + b) <= v) r += b;
   return (int32_t)r;
+}
+// how much brighter a lamp is made on a strand it shines along, by how much it does, Q8
+static int32_t lift(int32_t a) {
+  const int32_t p = root((uint32_t)imax(0, 16777216 - ((a * a) >> 4)));
+  return (2048 + ((p * 2048) >> 12)) * 256 / imax(p, 1200);
 }
 // a colour from a row of them, 256 to the whole way
 static uint32_t pot(const uint32_t* P, int32_t n, int32_t v) {
@@ -131,7 +136,7 @@ static void shape() {
     Ball& q = ball[i];
     q.x = 504 + ((x1 * near_) >> 14), q.y = 1016 + ((y2 * near_) >> 14), q.z = (z1 * near_) >> 14;
     q.r = clip(((base + ((heavy * sin16(a + at)) >> 14) + ((26 * sin16(2 * a - at2)) >> 14)) * near_) >> 14, 34, 246);
-    q.dim = clip(214 + ((q.z * 52) >> 9), 90, 268);
+    q.dim = clip(228 + ((q.z * 40) >> 9), 90, 268);
     left = imin(left, q.x - q.r), right = imax(right, q.x + q.r), top = imin(top, q.y - q.r), foot = imax(foot, q.y + q.r);
   }
   // it hangs in the middle of the panel, whichever way it leans
@@ -140,16 +145,17 @@ static void shape() {
   // the pale lamp goes a little way round and back, and by hand further; the red one is always across from it, and lower
   const int32_t go = (int32_t)(ph[13] >> 16) + wander(11, 7000) + ((k4 * 32000) >> 8), up = 5200 + wander(9, 2600);
   const int32_t lx = (cos16(go) * cos16(up)) >> 14, ly = (sin16(go) * cos16(up)) >> 14, lz = sin16(up);
-  const int32_t rx = -((cos16(go) * 15400) >> 14), ry = -((sin16(go) * 15400) >> 14), rz = -1500;
+  const int32_t rx = -((cos16(go) * 15400) >> 14), ry = -((sin16(go) * 15400) >> 14), rz = -400;
   for (int32_t i = 0; i < M; i++) {
     Ball& o = ball[i];
     const Ball &p = ball[i ? i - 1 : M - 1], &q = ball[i < M - 1 ? i + 1 : 0];
     const int32_t dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z, l = imax(1, root((uint32_t)(dx * dx + dy * dy + dz * dz)));
     const int32_t tx = dx * 4096 / l, ty = dy * 4096 / l, tz = dz * 4096 / l, f = 65536 / o.r;  // Q12
     const int32_t a = (tx * lx + ty * ly + tz * lz) >> 12, b = (tx * rx + ty * ry + tz * rz) >> 12;
-    // each lamp with the part along the strand taken out, over how thick it is
-    o.a[0] = ((lx - ((tx * a) >> 12)) * f) >> 11, o.a[1] = ((ly - ((ty * a) >> 12)) * f) >> 11, o.a[2] = ((lz - ((tz * a) >> 12)) * f) >> 11;
-    o.a[3] = ((rx - ((tx * b) >> 12)) * f) >> 11, o.a[4] = ((ry - ((ty * b) >> 12)) * f) >> 11, o.a[5] = ((rz - ((tz * b) >> 12)) * f) >> 11;
+    // each lamp with the part along the strand taken out, over how thick it is, and not left faint where it shines along the strand
+    const int32_t fa = (f * lift(a)) >> 8, fb = (f * lift(b)) >> 8;
+    o.a[0] = ((lx - ((tx * a) >> 12)) * fa) >> 11, o.a[1] = ((ly - ((ty * a) >> 12)) * fa) >> 11, o.a[2] = ((lz - ((tz * a) >> 12)) * fa) >> 11;
+    o.a[3] = ((rx - ((tx * b) >> 12)) * fb) >> 11, o.a[4] = ((ry - ((ty * b) >> 12)) * fb) >> 11, o.a[5] = ((rz - ((tz * b) >> 12)) * fb) >> 11;
     o.edge = 2048 / o.r, o.rim = root((uint32_t)(32768 / o.edge)) + 1;
     o.t[0] = tx * 512 / l, o.t[1] = ty * 512 / l, o.t[2] = tz * 512 / l;
   }
@@ -199,9 +205,9 @@ void setup() {
   for (int32_t i = 256; i < 4352; i++) SQ[i] = root((uint32_t)(i - 256) * 16) * 256;
   for (int32_t i = 0; i < 256; i++) INK[i] = pot(PALE, 5, i), GLOW[i] = pot(RED_, 4, i);
   for (int32_t i = 0; i <= 512; i++) {
-    const int32_t l = i - 256, a = imax(0, (l + 26) * 256 / 282), b = imax(0, l - 200) * 256 / 56, f = imax(0, l + 20) * 256 / 276;
+    const int32_t l = i - 256, a = imax(0, (l + 26) * 256 / 282), b = imax(0, l - 200) * 256 / 56, f = imax(0, l + 64) * 256 / 320;
     KEY[i] = imin(255, ((a * (120 + ((a * 124) >> 8))) >> 8) + ((b * b * 12) >> 16));
-    FILL[i] = (f * (60 + ((f * 170) >> 8))) >> 8;
+    FILL[i] = 14 + ((f * 226) >> 8);
   }
   acc = spin_ = 0, hand = 1, wind_ = 4096;
   readKnobs();
@@ -239,10 +245,10 @@ void draw() {
         const int32_t by = dz < q.rim ? (q.dim * (96 + ((clip(128 + (((q.r * q.r - dx * dx - dy * dy) * q.edge) >> 8), 0, 256) * 160) >> 8))) >> 8 : q.dim;
         uint32_t c = INK[imin(255, (KEY[clip(l + 256, 0, 512)] * by) >> 8)];
         // where the pale lamp is well up the red one is behind
-        if (l <= 125) {
+        if (l <= 140) {
           int32_t b = dx * q.a[3] + dy * q.a[4] + dz * q.a[5];
           if (on) b += ((dx * q.b[3] + dy * q.b[4] + dz * q.b[5]) >> 8) * on;
-          const int32_t f = FILL[clip((b >> 11) + 256, 0, 512)];
+          const int32_t f = (imin(128, 141 - l) * FILL[clip((b >> 11) + 256, 0, 512)]) >> 7;
           if (f) {
             // red and blue share a word with sixteen bits each; what goes over 255 stays there
             const uint32_t p = GLOW[imin(255, (f * by) >> 8)], rb = (c & 0xff00ff) + (p & 0xff00ff), g = (c & 0xff00) + (p & 0xff00);
