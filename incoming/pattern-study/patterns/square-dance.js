@@ -21,10 +21,10 @@ const W = 64, H = 128;
 const TICK = 16667; // microseconds, 60 ticks a second
 const NH = 512; // ticks the middle square's steps are remembered
 const NR = 40, NE = 480; // rings at once, and edges of all of them together
-const INK = [0xffe9c4, 0x24104c, 0xff4058, 0x1a9e9a]; // cream, violet, red, teal
+const INK = [0xffe9c4, 0x24104c, 0xd02c48, 0x1a9e9a]; // cream, violet, red, teal
 // Four rings at a time take one of these orders. Each begins with cream or violet and ends with red or teal, so any may follow any;
 // red never lies on teal, and no four go without violet.
-const BAR = [0x0213, 0x0312, 0x1203, 0x1302, 0x1012, 0x1013, 0x0102, 0x0103];
+const BAR = [0x0213, 0x0312, 0x1203, 0x1302, 0x0213, 0x0312, 0x1203, 0x1302, 0x1012, 0x1013, 0x1213, 0x1312, 0x0212, 0x0313, 0x1202, 0x1303];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SIN = new Int32Array(1025); // Q14, Bhaskara's rational sine
@@ -65,7 +65,7 @@ function newState() {
   return {
     A: new Int32Array(NH), Q: new Int32Array(NH), X: new Int32Array(NH), Y: new Int32Array(NH), at: 0,
     a: 0, va: 0, ta: 0, q: 0, vq: 0, x: 0, vx: 0, tx: 0, y: 0, vy: 0, ty: 0, fx: 0, vfx: 0, tfx: 0, fy: 0, vfy: 0, tfy: 0,
-    way: 1, beat: 0, walk: 0, push: 0, phase: 0, br: 0, seed: 0, rs: 1, acc: 0, k1: 0, k2: 512, k3: 0, k4: 15,
+    way: 1, beat: 0, walk: 0, push: 0, phase: 0, w: 0, vw: 0, tw: 0, h: 0, vh: 0, th: 0, seed: 0, rs: 1, acc: 0, k1: 0, k2: 512, k3: 0, k4: 15,
     INKS: new Int32Array(NR), OX: new Int32Array(NR), OY: new Int32Array(NR), S: new Int32Array(NR * 4), LX: new Int32Array(NR), LY: new Int32Array(NR),
     NX: new Int32Array(NE), EX: new Int32Array(NE), ES: new Int32Array(NE), EH: new Int32Array(NE), XR: new Int32Array(NE), ROW: new Uint32Array(W),
   };
@@ -82,8 +82,10 @@ function step(s) {
     s.push = 256;
     if (--s.walk <= 0) {
       s.walk = 3 + rnd(s, 4);
-      s.tfx = (rnd(s, 32768) - 16384) << 8;
+      s.tfx = (rnd(s, 27000) - 13500) << 8;
       s.tfy = (rnd(s, 65536) - 32768) << 8;
+      s.tw = (rnd(s, 27000) - 13500) << 8;
+      s.th = (rnd(s, 27000) - 13500) << 8;
     }
   }
   s.ta = (s.ta + s.way * 4000) | 0;
@@ -102,7 +104,10 @@ function step(s) {
   s.fy += s.vfy;
   s.push -= s.push >> 5;
   s.phase = (s.phase + ((((720 + ((s.push * 1000) >> 8)) * (768 + (s.k2 >> 1))) >> 10))) >>> 0;
-  s.br = (s.br + 26000) >>> 0;
+  s.vw += ((s.tw - s.w) >> 11) - (s.vw >> 4);
+  s.w += s.vw;
+  s.vh += ((s.th - s.h) >> 11) - (s.vh >> 4);
+  s.h += s.vh;
   s.at = (s.at + 1) & (NH - 1);
   s.A[s.at] = s.a;
   s.Q[s.at] = s.q;
@@ -128,7 +133,6 @@ export function update(dt, input, params) {
   if (first) {
     s.rs = rnd32() || 1;
     s.seed = rnd(s, 65536);
-    s.br = rnd(s, 65536) << 14;
     for (let i = 0; i < NH; i++) step(s);
   }
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
@@ -145,8 +149,8 @@ export function draw(display, params) {
   sides += ((part * part * (768 - 2 * part)) >> 16) - part;
   const n = (sides + 255) >> 8, turn = Math.floor(16777216 / sides);
   // the floor: how wide and high the place of one nest is, Q8 LED, breathing slowly, and where the panel lies on it
-  const cw = mid(k4 < 0 ? mid(76, 110, dn4) * 256 : mid(19456, 8192, up4), 0, (sin(s.br >>> 14) * (256 - up4)) >> 17);
-  const ch = mid(k4 < 0 ? mid(96, 190, dn4) * 256 : mid(24576, 8192, up4), 0, (sin((s.br >>> 14) * 3) * (256 - up4)) >> 17);
+  const cw = mid(k4 < 0 ? mid(92, 110, dn4) * 256 : mid(23552, 8192, up4), 0, ((s.w >> 8) * (256 - up4)) >> 16);
+  const ch = mid(k4 < 0 ? mid(104, 190, dn4) * 256 : mid(26624, 8192, up4), 0, ((s.h >> 8) * (256 - up4)) >> 16);
   const left = (cw >> 1) - (W << 7) + (((((s.fx >> 8) * (256 - dn4)) >> 8) * (cw >> 8)) >> 8);
   const top = (ch >> 1) - (H << 7) + (((((s.fy >> 8) * (256 - dn4)) >> 8) * (ch >> 8)) >> 8);
   const tx0 = Math.floor(left / cw), ty0 = Math.floor(top / ch);
@@ -178,7 +182,7 @@ export function draw(display, params) {
     const g = ((held + ((((free - held) | 0) >> 8) * (k3 < 0 ? 256 + k3 : 0))) >> 8) + ((u * twist) >> 8);
     OX[m] = (ago(s.X, s.at, (u * lagX) >> 8) * (cw >> 8)) >> 8;
     OY[m] = (ago(s.Y, s.at, (u * lagX) >> 8) * (ch >> 8)) >> 8;
-    INKS[m] = INK[(BAR[(hash(i >> 2, s.seed + 77) >>> 5) & 7] >> (12 - 4 * (i & 3))) & 15];
+    INKS[m] = INK[(BAR[(hash(i >> 2, s.seed + 77) >>> 5) & 15] >> (12 - 4 * (i & 3))) & 15];
     const wx = farX + Math.abs(OX[m]), wy = farY + Math.abs(OY[m]);
     let far = 0;
     for (let j = 0, e = m * n; j < n; j++, e++) {
