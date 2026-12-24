@@ -55,7 +55,7 @@ const SHARE = [0, 256, 128, 85, 64]; // one over how many, 256ths
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const newState = () => ({
   ph: new Uint32Array(CLOCKS).map(rnd32), acc: 0, want: [0, 512, 0, 15], is: [0, 512, 0, 15], ring: 0, lx: 0, ly: 0, low: 0,
-  U: new Int32Array(GW * GH), K: new Int32Array(GW * GH), G: new Int32Array(GW * GH), F: new Int32Array(514),
+  U: new Int32Array(GW * GH), K: new Int32Array(GW * GH), G: new Int32Array(GW * GH), F: new Int32Array(514), R: new Int32Array(513),
   P: new Int16Array(N), h: new Int16Array(N), T: new Int16Array(N), A: new Int16Array(N), B: new Int16Array(N), L: new Uint8Array(N), M: new Uint8Array(N),
   wz: new Int32Array(PW * PH), wv: new Int32Array(PW * PH),
 });
@@ -86,7 +86,7 @@ function step(s) {
 // the height of the ground, 512 to an LED
 const cu = new Int32Array(GW), ck = new Int32Array(GW), cg = new Int32Array(GW);
 function land(s) {
-  const [k1, k2, k3, k4] = s.is, { ph, U, K, G, F, P, h, T, wz } = s;
+  const [k1, k2, k3, k4] = s.is, { ph, U, K, G, F, R, P, h, T, wz } = s;
   const gap = 92 - ((k2 * 42) >> 9) + (k2 > 512 ? ((k2 - 512) * 14) >> 9 : 0); // LEDs from one fold to the next: 92, 50, 22
   const side = Math.min(16, (gap * 80) >> 8), wind = 256 + ((k1 * 230) >> 8), tall = side * 1050;
   // a fold from its edge to the bottom between two of them: it falls away steeply from the edge and is round at the bottom
@@ -96,6 +96,9 @@ function land(s) {
     F[i] = (((fade(((d * 8) / side) | 0) + fade(((Math.max(0, gap * 512 - d) * 8) / side) | 0)) * 16384) / most) | 0;
   }
   F[513] = F[512];
+  // and part of the way down each side a low second one, for the wide folds only
+  const small = clip(gap - 22, 0, 28);
+  for (let i = 0; i <= 512; i++) { const d = Math.abs(i - 320); R[i] = d < 180 ? ((((16384 + cos16((d * 32768 / 180) | 0)) >> 3) * small) / 28) | 0 : 0; }
   const lean = 1200 + wander(s, 0, 4200) + wander(s, 1, 2000), ca = cos16(lean), sa = sin16(lean), often = (233017 / gap) | 0, along = (((ph[8] >>> 16) * 8) / 9) | 0;
   const p2 = ph[2] >>> 16, p3 = ph[3] >>> 16, p4 = ph[4] >>> 16, p5 = ph[5] >>> 16, p6 = ph[6] >>> 16, p7 = ph[7] >>> 16;
   for (let j = 0, o = 0; j < GH; j++) for (let i = 0; i < GW; i++, o++) {
@@ -119,7 +122,7 @@ function land(s) {
       const p = P[o] = ((v0 * cu[i] + v1 * cu[i + 1] + v2 * cu[i + 2] + v3 * cu[i + 3]) << 7) >> 16; // how far through a fold, 65536 to the next, from -32768; its edge is at 0
       const q = Math.abs(p), n = q >> 6, f = F[n] + (((F[n + 1] - F[n]) * (q & 63)) >> 6);
       const k = (v0 * ck[i] + v1 * ck[i + 1] + v2 * ck[i + 2] + v3 * ck[i + 3]) >> 10, g = (v0 * cg[i] + v1 * cg[i + 1] + v2 * cg[i + 2] + v3 * cg[i + 3]) >> 9;
-      h[o] = ((f * k) >> 13) + g;
+      h[o] = ((f * k) >> 13) + g + ((R[n] * (g + 900)) >> 13); // the low one rises and sinks with the swell under it
       T[o] = n < top ? ((F[top] * k) >> 13) + g : h[o];
     }
   }

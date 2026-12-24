@@ -12,7 +12,7 @@
 // Cost. Everything is integers. The lie of the folds is worked out at every
 // eighth LED, 240 places with seven sines each. The ground, the shadows and the
 // light are worked out at every other one, 2,145 places in the corners between
-// four LEDs: a dozen multiplies and one look into the shape of a fold for the
+// four LEDs: a dozen multiplies and two looks into the shape of a fold for the
 // height, one walk over the panel away from the lamp for the shadows, however
 // long they are, and some fifteen multiplies for the light. An LED is then
 // shifts and adds off the four round it. Only where the edge of a fold runs
@@ -60,7 +60,7 @@ static int16_t SIN[1025];                   // Q14, Bhaskara's rational sine
 static uint16_t EXP_[1024];                 // e to the minus v, v in 64ths, Q14
 static uint16_t FLAT_[2048], EDGE_[512];    // how square a slope lies to one straight above it, by its square in 128ths, Q14; and one over the depth of a shadow's soft edge
 static uint32_t KEY_[256], DIM_[256];
-static int32_t U[GW * GH], K[GW * GH], G[GW * GH], F[514], cu[GW], ck[GW], cg[GW];
+static int32_t U[GW * GH], K[GW * GH], G[GW * GH], F[514], R[513], cu[GW], ck[GW], cg[GW];
 static int16_t *P = nullptr, *h = nullptr, *T = nullptr, *A = nullptr, *B = nullptr;  // how far through a fold, the ground, what of it throws a shadow, and how high the dark stands over it, 512 to an LED
 static uint32_t* L = nullptr;               // the lamp's light on each place, and in the low half the little there is in the shadow
 static int32_t *wz = nullptr, *wv = nullptr;
@@ -160,6 +160,12 @@ static void land() {
       F[i] = ((fade((d * 8) / side) + fade((imax(0, gap * 512 - d) * 8) / side)) * 16384) / most;
     }
     F[513] = F[512];
+    // and part of the way down each side a low second one, for the wide folds only
+    const int32_t small = clip(gap - 22, 0, 28);
+    for (int32_t i = 0; i <= 512; i++) {
+      const int32_t d = mag(i - 320);
+      R[i] = d < 180 ? (((16384 + cos16((d * 32768) / 180)) >> 3) * small) / 28 : 0;
+    }
   }
   const int32_t lean = 1200 + wander(0, 4200) + wander(1, 2000), ca = cos16(lean), sa = sin16(lean), often = 233017 / gap, along = ((int32_t)(ph[8] >> 16) * 8) / 9;
   const int32_t p2 = ph[2] >> 16, p3 = ph[3] >> 16, p4 = ph[4] >> 16, p5 = ph[5] >> 16, p6 = ph[6] >> 16, p7 = ph[7] >> 16;
@@ -185,7 +191,7 @@ static void land() {
     }
     const auto put = [&](int32_t across, int32_t k, int32_t g) __attribute__((always_inline)) {
       const int32_t p = (int32_t)((uint32_t)across << 7) >> 16, q = mag(p), n = q >> 6, f = F[n] + (((F[n + 1] - F[n]) * (q & 63)) >> 6);  // how far through a fold, 65536 to the next, from -32768; its edge is at 0
-      const int32_t c = ((f * k) >> 13) + g;
+      const int32_t c = ((f * k) >> 13) + g + ((R[n] * (g + 900)) >> 13);  // the low one rises and sinks with the swell under it
       *pp++ = p, *hh++ = c, *tt++ = n < top ? ((brow * k) >> 13) + g : c;
     };
     for (int32_t i = 0; i <= CW / 4; i++) {
