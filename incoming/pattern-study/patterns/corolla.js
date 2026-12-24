@@ -19,7 +19,7 @@
 
 const W = 64, H = 128, N = W * H;
 const TICK = 33333; // microseconds, 30 ticks a second
-const G = 104, RINGS = 64, BINS = 256; // rays across the drop; cells of the wave from its middle to its rim; steps of the squared radius
+const GX = 80, GY = 132, RINGS = 64, BINS = 256; // rays across the drop and down it, as the panel is taller than it is wide; cells of the wave from its middle to its rim; steps of the squared radius
 const LO = [0x20508c, 0x6cc8ff, 0xf0fcff], HI = [0x780c50, 0xf0288c, 0xffd0e4]; // the inner light and the outer: low, full, hottest
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -42,18 +42,19 @@ function root(v) {
   return r;
 }
 // where the rays go through the drop, Q14 from its middle: four grids, each half a step off the last, used in turn
-const AT = [0, 1].map((p) => Int32Array.from({ length: G }, (_, i) => Math.floor(((4 * i + 2 * p + 1) * 16384) / (2 * G)) - 16384));
-const FROM = AT.map((ys) => AT.map((xs) => Uint8Array.from(ys, (y) => { let i = 0; while (i < G / 2 && ((xs[i] * xs[i]) >> 14) + ((y * y) >> 14) >= 16384) i++; return i; })));
+const at = (n, p) => Int32Array.from({ length: n }, (_, i) => Math.floor(((4 * i + 2 * p + 1) * 16384) / (2 * n)) - 16384);
+const XS = [at(GX, 0), at(GX, 1)], YS = [at(GY, 0), at(GY, 1)];
+const FROM = YS.map((ys) => XS.map((xs) => Uint8Array.from(ys, (y) => { let i = 0; while (i < GX / 2 && ((xs[i] * xs[i]) >> 14) + ((y * y) >> 14) >= 16384) i++; return i; })));
 const RAD = Int32Array.from({ length: BINS }, (_, i) => root((i * 2 + 1) * 524288)); // the radius of a bin, Q14
-const SEEN = new Uint8Array(2048); // how bright that much light looks
-for (let i = 0, p = 1 << 24; i < 2048; i++) {
-  SEEN[i] = Math.min(255, 256 - (p >> 16));
-  p -= Math.floor((p * 218) / 65536);
+const SEEN = new Uint8Array(2048); // how bright that much light looks: faint light is lifted, so that the wings show beside the heart
+for (let i = 0; i < 2048; i++) {
+  const v = root(i * 2097152), w = (v + i * 32) >> 1; // Q16
+  SEEN[i] = Math.min(255, Math.floor((w * 256 * 5) / (w * 4 + 65536)));
 }
 const TINT = new Uint32Array(33 * 256); // by how much of the light is the outer kind, and how bright it is
 for (let f = 0; f <= 32; f++)
   for (let l = 0; l < 256; l++) {
-    const w = ease(Math.floor((l * 256) / 150)), h = ease(Math.floor(((l - 165) * 256) / 91));
+    const w = ease(Math.floor((l * 256) / 150)), h = ease(Math.floor(((l - 178) * 256) / 77));
     let c = 0;
     for (let s = 16; s >= 0; s -= 8) {
       const at = (k) => (((LO[k] >> s) & 255) * (32 - f) + ((HI[k] >> s) & 255) * f) >> 5;
@@ -101,13 +102,13 @@ function sim(s) {
 // the drop's own curve by the squared radius: how much a ray is bent toward the middle for each step out, Q13
 function curve(s) {
   const { T, E, M, h } = s, k2 = s.is[1], k3 = s.is[2], k4 = s.is[3];
-  const al = 2400 + k2 * 10 + ((900 * sway(s, 8, 2)) >> 14), ep = 1500 + ((900 * sway(s, 4, 9)) >> 14), rip = k3 < 0 ? 1100 + ((k3 * 1100) >> 8) : 1100 + ((k3 * 500) >> 8), wave = 160000 + (k3 > 0 ? k3 * 400 : 0), run = s.ph[10] >>> 16;
+  const al = 1000 + k2 * 9 + ((1700 * sway(s, 8, 2)) >> 14), ep = 1500 + ((900 * sway(s, 4, 9)) >> 14), rip = k3 < 0 ? 1100 + ((k3 * 1100) >> 8) : 1100 + ((k3 * 500) >> 8), wave = 160000 + (k3 > 0 ? k3 * 400 : 0), run = s.ph[10] >>> 16;
   for (let i = 0; i < BINS; i++) {
     const r = RAD[i], near = ease(r >> 4), c = Math.min(RINGS - 2, r >> 8), f = r & 255;
     T[i] = al - ((ep * i) >> 8) + ((((rip * near) >> 8) * cos(((r * (wave >> 4)) >> 10) - run)) >> 14) + ((((h[c] * (256 - f) + h[c + 1] * f) >> 8) * near) >> 8);
     // how much light goes through: less at the very rim, and less in the middle when the drop is hollow
     const rim = ease((16384 - r) >> 3), mid = k4 > 0 ? 256 - ((k4 * (256 - ease((r - 6000) >> 5))) >> 8) : ease(Math.min(256, (((16384 - r) >> 4) * 256) / Math.max(1, -k4 * 3) | 0));
-    E[i] = (rim * mid) >> 11;
+    E[i] = (rim * mid) >> 12;
     M[i] = (ease(((r - 5600) * 3) >> 7) * 200) >> 8;
   }
 }
@@ -126,12 +127,12 @@ function frame(s, first) {
   s.cx += (8192 - ((((l + r) >> 1) * s.sx) >> 13) - s.cx) >> by, s.cy += (16384 - ((((a + b) >> 1) * s.sy) >> 13) - s.cy) >> by;
 }
 function trace(s) {
-  const { F, q, T, E, M } = s, p = s.turn = (s.turn + 1) & 3, xs = AT[p & 1], ys = AT[p === 1 || p === 2 ? 1 : 0], from = FROM[p === 1 || p === 2 ? 1 : 0][p & 1];
+  const { F, q, T, E, M } = s, p = s.turn = (s.turn + 1) & 3, xs = XS[p & 1], ys = YS[p === 1 || p === 2 ? 1 : 0], from = FROM[p === 1 || p === 2 ? 1 : 0][p & 1];
   const cd = q[0] >> 8, sd = q[1] >> 8, cb = q[2] >> 8, sb = q[3] >> 8, cg = q[4] >> 8, sg = q[5] >> 8, { sx, sy, cx, cy } = s;
   const mx = (56 * cos(s.ph[5] >>> 16)) >> 14, my = (56 * sin(s.ph[5] >>> 16)) >> 14;
-  for (let i = 0; i < N; i++) F[i] -= (F[i] >>> 2) & 0x3fff3fff;
-  for (let j = 0; j < G; j++) {
-    const y = ys[j], yy = (y * y) >> 14, y3 = (yy * y) >> 14, end = G - from[j];
+  for (let i = 0; i < N; i++) F[i] -= (F[i] >>> 3) & 0x1fff1fff;
+  for (let j = 0; j < GY; j++) {
+    const y = ys[j], yy = (y * y) >> 14, y3 = (yy * y) >> 14, end = GX - from[j];
     const u2 = cb + ((3 * sg * y) >> 14), u1 = cd + ((2 * sb * y - 3 * cg * yy) >> 14), u0 = (sd * y - cb * yy - sg * y3) >> 14;
     const v2 = sb - ((3 * cg * y) >> 14), v1 = sd - ((2 * cb * y + 3 * sg * yy) >> 14), v0 = (cg * y3 - cd * y - sb * yy) >> 14;
     for (let i = from[j]; i < end; i++) {
@@ -142,7 +143,7 @@ function trace(s) {
       const t = T[b], u = ((((((((cg * x) >> 14) + u2) * x) >> 14) + u1 + t) * x) >> 14) + u0, v = ((((((((sg * x) >> 14) + v2) * x) >> 14) + v1) * x + t * y) >> 14) + v0;
       const px = cx + ((u * sx) >> 13) - 128, py = cy + ((v * sy) >> 13) - 128, X = px >> 8, Y = py >> 8;
       if (X < 0 || Y < 0 || X > W - 2 || Y > H - 2) continue;
-      const m = clip(M[b] + ((mx * x + my * y) >> 14), 0, 255), gb = (g * m + 128) >> 8, c = g - gb + gb * 65536, fx = (px & 255) >> 4, fy = (py & 255) >> 4, w3 = (fx * fy) >> 4, w2 = fy - w3, w1 = fx - w3, w0 = 16 - fx - w2, o = Y * W + X;
+      const m = clip(M[b] + ((mx * x + my * y) >> 14), 0, 255), gb = (g * m + (((i * 5 + j * 3 + p * 4) & 15) << 4) + 8) >> 8, c = g - gb + gb * 65536, fx = (px & 255) >> 4, fy = (py & 255) >> 4, w3 = (fx * fy) >> 4, w2 = fy - w3, w1 = fx - w3, w0 = 16 - fx - w2, o = Y * W + X;
       if (!(F[o] & 0x80008000)) F[o] += c * w0;
       if (!(F[o + 1] & 0x80008000)) F[o + 1] += c * w1;
       if (!(F[o + W] & 0x80008000)) F[o + W] += c * w2;
@@ -167,7 +168,7 @@ export function update(dt, input, params) {
     for (let i = 0; i < 3; i++) aim(s, i), s.q[2 * i] = s.gx * 256, s.q[2 * i + 1] = s.gy * 256;
     for (let i = 0; i < 200; i++) sim(s);
     curve(s), frame(s, true);
-    for (let i = 0; i < 12; i++) sim(s), curve(s), frame(s, false), trace(s);
+    for (let i = 0; i < 24; i++) sim(s), curve(s), frame(s, false), trace(s);
   }
   if (input && input.btnPressed && input.btnPressed[0]) {
     for (let i = 0; i < 9; i++) s.h[i] += 700 * (9 - i);
