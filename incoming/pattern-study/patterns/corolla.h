@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Pattern: Corolla
+// Author:  patternflow-lab
+// Lineage: original, pattern round 688; the caustic of an irregular water-drop lens, by tracing rays: 8,500 of them thirty times a second through a surface with two, three and four lobes, each a damped oscillator, and with rings that run out from its middle
+// Twin:    incoming/pattern-study/patterns/corolla.js (the JavaScript is the source of truth)
+//
+// The device's copy of Corolla, in the form Pattern Lab's C++ export writes: one
+// namespace with NAME, KNOB_LABELS, setup(), update() and draw(). Paste it into
+// Pattern Lab's To hardware and Apply, or build it with
+// firmware/toolchain/port_preset.py and build_module.py into a .pfm.
+//
+// Cost. Everything is integers. The light is one 32-bit word an LED, the inner
+// light in the low half and the outer in the high. A tick, 30 a second, takes a
+// little off every word with two shifts and two masks, then sends 8,300 rays
+// through the drop: each is a cubic in x whose coefficients are worked out once a
+// row, some fifteen multiplies, two looks into tables by its squared radius, and
+// four words added to. The three springs, the drop's curve and the framing are a
+// few hundred multiplies a tick between them. An LED is then one division, to know
+// how much of its light is the outer kind, and three tables; dark ones are passed
+// over. setup() builds the sine, the tables and the colours and sends 24 ticks of
+// rays. PFMem gives 65.8 KB, 32 for the light and 33.8 for the colours. No libm,
+// and nothing allocated after setup().
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
+#include "src/core_encoders.h"
+#include "src/core_canvas.h"
+#include "src/core_params.h"
+#include "src/core_math.h"
+#include "src/core_mem.h"
+
+namespace Corolla {
+const char* NAME = "Corolla";
+const char* const KNOB_LABELS[4] = {"Wings", "Focus", "Veils", "Hollow"};
+constexpr bool ABSOLUTE_READY = true;
+constexpr int FRAME_W = 64;
+constexpr int FRAME_H = 128;
+
+constexpr int32_t W = 64, H = 128, N = W * H;
+constexpr int32_t TICK = 33333;                      // microseconds, 30 ticks a second
+constexpr int32_t GX = 80, GY = 132, BINS = 256;     // rays across the drop and down it, as the panel is taller than it is wide; steps of the squared radius
+static const uint32_t LO[3] = {0x20508c, 0x6cc8ff, 0xf0fcff}, HI[3] = {0x780c50, 0xf0288c, 0xffd0e4};  // the inner light and the outer: low, full, hottest
+// how far the clocks go in a tick, 2^32 to a turn
+constexpr int32_t CLOCKS = 12;
+static const uint32_t PACE[CLOCKS] = {660000, 1310000, 870000, 1010000, 1490000, 730000, 1170000, 590000, 1630000, 930000, 2900000, 420000};
+// the three ways the drop is out of round: two lobes, three and four. How stiff each is and how it is damped, Q16 a tick
+static const int32_t STIFF[3] = {353, 870, 1841};
+constexpr int32_t DAMP = 4800;
+
+float wingsK = 0.0f, focusK = 2.0f, veilsK = 0.0f, hollowK = 0.06f;  // where the Lab opens them
+
+static int16_t SIN[1025];                 // Q14, Bhaskara's rational sine
+static int16_t XS[GX], YS[GY], OX[16], OY[16], RAD[BINS];  // where the rays go through the drop, Q14 from its middle, how the grid is shifted from tick to tick, and the radius of a bin
+static uint8_t FROM[GY];                  // the first ray of a row that can meet the drop
+static uint8_t SEEN[2048];                // how bright that much light looks
+static int16_t SIDE[W], TALL[H];          // the light thins toward the edges of the panel, so that nothing is cut off there
+static int16_t T[BINS], M[BINS];          // the drop's curve, and how much of the light there is the outer kind
+static uint8_t E[BINS];                   // how much light goes through
+static uint32_t *F = nullptr, *TINT = nullptr;
+static uint32_t ph[CLOCKS];
+static int32_t q[6], v[6], L[6], is_[4];
+static int32_t acc = 0, turn_ = 0, held = 0, round_ = 0, slack = 256, gx = 0, gy = 0, sx = 0, sy = 0, cx = 0, cy = 0;
+
+static inline int32_t clip(int32_t a, int32_t lo, int32_t hi) { return a < lo ? lo : a > hi ? hi : a; }
+static inline int32_t imax(int32_t a, int32_t b) { return a > b ? a : b; }
+static inline int32_t imin(int32_t a, int32_t b) { return a < b ? a : b; }
+// the sine of an angle in 65536ths of a turn
+static inline int32_t sin16(int32_t a) {
+  const int32_t i = (a >> 6) & 1023;
+  return SIN[i] + (((SIN[i + 1] - SIN[i]) * (a & 63)) >> 6);
+}
+static inline int32_t cos16(int32_t a) { return sin16(a + 16384); }
+static inline int32_t ease(int32_t a) { return a <= 0 ? 0 : a >= 256 ? 256 : (a * a * (768 - 2 * a)) >> 16; }
+static uint32_t root(uint32_t a) {
+  uint32_t r = 0;
+  for (uint32_t b = 32768; b; b >>= 1)
+    if ((r + b) * (r + b) <= a) r += b;
+  return r;
+}
+// a clock's swing, Q14, from two of them
+static inline int32_t sway(int32_t k, int32_t j) { return (150 * sin16(ph[k] >> 16) + 106 * sin16(ph[j] >> 16)) >> 8; }
+// where the lobes are being drawn to, Q13
+static void aim(int32_t i) {
+  const int32_t k1 = is_[0];
+  int32_t a, r;
+  if (i == 0) a = 2300 + ((1500 * sway(1, 4)) >> 14), r = (int32_t)(ph[0] >> 16) * 2 + ((9000 * sway(5, 8)) >> 14);
+  else if (i == 1) a = 7600 + ((1500 * sway(3, 6)) >> 14), r = 49152 - (int32_t)(ph[0] >> 16) + ((7000 * sway(2, 7)) >> 14);
+  else a = 2000 + ((1300 * sway(9, 1)) >> 14), r = (int32_t)(ph[11] >> 16) + ((9000 * sway(6, 3)) >> 14);
+  // toward two wings or toward four
+  if (k1 < 0) a += i == 0 ? (-k1 * 5200) >> 8 : i == 1 ? (k1 * 2600) >> 8 : (k1 * 1200) >> 8;
+  else a += i == 0 ? -((k1 * 1400) >> 8) : i == 1 ? -((k1 * 6400) >> 8) : (k1 * 6400) >> 8;
+  gx = (a * cos16(r)) >> 14, gy = (a * sin16(r)) >> 14;
+}
+static void sim() {
+  for (int32_t k = 0; k < CLOCKS; k++) ph[k] += PACE[k];
+  for (int32_t i = 0; i < 3; i++) {
+    aim(i);
+    for (int32_t k = 0; k < 2; k++) {
+      int32_t &p = q[2 * i + k], &s = v[2 * i + k];  // Q13 with 8 more bits
+      s += (((k ? gy : gx) * 256 - p) >> 8) * STIFF[i] >> 8;
+      s -= ((s >> 4) * DAMP) >> 12;
+      p += s;
+    }
+  }
+  // a tap draws the drop up round, all but still, and then it slackens again
+  if (held) held--, round_ = imin(4096, round_ + 200);
+  else round_ = imax(0, round_ - 30);
+  slack = 256 - ease(round_ >> 4);
+  for (int32_t i = 0; i < 6; i++) L[i] = ((q[i] >> 8) * slack) >> 8;
+}
+// the drop's own curve by the squared radius: how much a ray is bent toward the middle for each step out, Q13
+static void curve() {
+  const int32_t k2 = is_[1], k3 = is_[2], k4 = is_[3];
+  const int32_t al = (1000 + k2 * 9 + ((1700 * sway(8, 2)) >> 14)) * (40 + slack) / 296, ep = 1500 + ((900 * sway(4, 9)) >> 14), rip = k3 < 0 ? 1100 + ((k3 * 1100) >> 8) : 1100 + ((k3 * 500) >> 8), wave = 160000 + (k3 > 0 ? k3 * 400 : 0), run = ph[10] >> 16;
+  for (int32_t i = 0; i < BINS; i++) {
+    const int32_t r = RAD[i], near = ease(r >> 4);
+    T[i] = al - ((ep * i) >> 8) + ((((rip * near) >> 8) * cos16(((r * (wave >> 4)) >> 10) - run)) >> 14);
+    // how much light goes through: less at the very rim, and less in the middle when the drop is hollow
+    const int32_t rim = ease((16384 - r) >> 3), mid = k4 > 0 ? 256 - ((k4 * (256 - ease((r - 6000) >> 5))) >> 8) : ease(imin(256, ((16384 - r) >> 4) * 256 / imax(1, -k4 * 3)));
+    E[i] = (rim * mid) >> 12;
+  }
+}
+// how far the light reaches, from the rays near the rim, so that the picture can be kept on the panel
+static void frame(bool first) {
+  const int32_t cd = L[0], sd = L[1], cb = L[2], sb = L[3], cg = L[4], sg = L[5], t = T[210];
+  int32_t l = 1 << 20, r = -l, a = l, b = -l;
+  for (int32_t k = 0; k < 32; k++) {
+    const int32_t x = (cos16(k * 2048) * 15) >> 4, y = (sin16(k * 2048) * 15) >> 4, xx = (x * x - y * y) >> 14, xy = -((x * y) >> 13), c3 = (x * xx + y * xy) >> 14, s3 = (x * xy - y * xx) >> 14;
+    const int32_t U = ((t + cd) * x + cb * xx - sb * xy + cg * c3 - sg * s3 + sd * y) >> 14, V = ((t - cd) * y + sb * xx + cb * xy + sg * c3 + cg * s3 + sd * x) >> 14;
+    l = imin(l, U), r = imax(r, U), a = imin(a, V), b = imax(b, V);
+  }
+  // Q8 LEDs to a unit of the drop
+  const int32_t w = clip((29 * 256 * 16384) / imax(1, r - l), 4200, 7600), h = clip((56 * 256 * 16384) / imax(1, b - a), 6800, 12200), by = first ? 0 : 5;
+  sx += (w - sx) >> by, sy += (h - sy) >> by;
+  cx += (8192 - ((((l + r) >> 1) * sx) >> 13) - cx) >> by, cy += (16384 - ((((a + b) >> 1) * sy) >> 13) - cy) >> by;
+}
+static inline void lay(uint32_t& f, uint32_t c) {
+  if (!(f & 0x80008000u)) f += c;
+}
+static void trace() {
+  turn_ = (turn_ + 1) & 15;
+  const int32_t p = turn_, ox = OX[p], oy = OY[p], cd = L[0], sd = L[1], cb = L[2], sb = L[3], cg = L[4], sg = L[5], SX = sx, SY = sy, CX = cx - 128, CY = cy - 128;
+  const int32_t mx = (56 * cos16(ph[5] >> 16)) >> 14, my = (56 * sin16(ph[5] >> 16)) >> 14;
+  uint32_t* const f = F;
+  for (int32_t i = 0; i < N; i++) {
+    const uint32_t c = f[i];
+    if (c) f[i] = c - ((c >> 4) & 0x0fff0fffu) - ((c >> 5) & 0x07ff07ffu);
+  }
+  for (int32_t j = 0; j < GY; j++) {
+    const int32_t y = YS[j] + oy, yy = (y * y) >> 14, y3 = (yy * y) >> 14, from = FROM[j], end = GX - from;
+    const int32_t u2 = cb + ((3 * sg * y) >> 14), u1 = cd + ((2 * sb * y - 3 * cg * yy) >> 14), u0 = (sd * y - cb * yy - sg * y3) >> 14;
+    const int32_t v2 = sb - ((3 * cg * y) >> 14), v1 = sd - ((2 * cb * y + 3 * sg * yy) >> 14), v0 = (cg * y3 - cd * y - sb * yy) >> 14;
+    const int32_t grain = j * 3 + p * 6;
+    for (int32_t i = from; i < end; i++) {
+      const int32_t x = XS[i] + ox, b = (((x * x) >> 14) + yy) >> 6;
+      if (b >= BINS) continue;
+      const int32_t g = E[b];
+      if (!g) continue;
+      const int32_t t = T[b], u = ((((((((cg * x) >> 14) + u2) * x) >> 14) + u1 + t) * x) >> 14) + u0, w = ((((((((sg * x) >> 14) + v2) * x) >> 14) + v1) * x + t * y) >> 14) + v0;
+      const int32_t px = CX + ((u * SX) >> 13), py = CY + ((w * SY) >> 13), X = px >> 8, Y = py >> 8;
+      if (X < 0 || Y < 0 || X > W - 2 || Y > H - 2) continue;
+      const int32_t m = clip(M[b] + ((mx * x + my * y) >> 14), 0, 255), gb = (g * m + (((i * 5 + grain) & 15) << 4) + 8) >> 8, fx = (px & 255) >> 4, fy = (py & 255) >> 4, w3 = (fx * fy) >> 4, w2 = fy - w3, w1 = fx - w3, w0 = 16 - fx - w2;
+      const uint32_t c = (uint32_t)(g - gb) | (uint32_t)gb << 16;
+      uint32_t* const o = f + Y * W + X;
+      lay(o[0], c * w0), lay(o[1], c * w1), lay(o[W], c * w2), lay(o[W + 1], c * w3);
+    }
+  }
+}
+static void hand(int32_t by) {
+  const float k[4] = {wingsK, focusK, veilsK, hollowK};
+  for (int32_t i = 0; i < 4; i++) {
+    const int32_t want = clip(PFMath::ifloor(k[i] * 256.0f), i == 1 ? 0 : -256, i == 1 ? 1024 : 256), s = i == 1 ? 2 * by : by;
+    is_[i] += clip(want - is_[i], -s, s);
+  }
+}
+
+void setup() {
+  if (!F) F = (uint32_t*)PFMem::alloc(N * sizeof(uint32_t));
+  if (!TINT) TINT = (uint32_t*)PFMem::alloc(33 * 256 * sizeof(uint32_t));
+  if (!F || !TINT) return;
+  for (int32_t i = 0; i <= 512; i++) {
+    const int32_t a = i * (512 - i), s = (int32_t)(((int64_t)a * 262144) / (1310720 - 4 * a));
+    SIN[i] = s;
+    SIN[i + 512] = -s;
+  }
+  for (int32_t i = 0; i < GX; i++) XS[i] = (2 * i - GX) * 16384 / GX - ((2 * i - GX) * 16384 % GX < 0);
+  for (int32_t i = 0; i < GY; i++) YS[i] = (2 * i - GY) * 16384 / GY - ((2 * i - GY) * 16384 % GY < 0);
+  for (int32_t j = 0; j < GY; j++) {
+    const int32_t n = YS[j] < 0 ? YS[j] + YS[1] - YS[0] : YS[j];  // the nearer end of the step
+    int32_t i = 0;
+    while (i < GX / 2 && ((XS[i + 1] * XS[i + 1]) >> 14) + ((n * n) >> 14) >= 16384) i++;
+    FROM[j] = i;
+  }
+  // one grid, shifted every tick, sixteen ways in turn, so that the light falls between where it fell before
+  for (int32_t i = 0; i < 16; i++) OX[i] = (((49471 * i + 8000) & 65535) * (XS[1] - XS[0])) >> 16, OY[i] = (((37345 * i + 8000) & 65535) * (YS[1] - YS[0])) >> 16;
+  for (int32_t i = 0; i < BINS; i++) RAD[i] = root((i * 2 + 1) * 524288), M[i] = (ease(((RAD[i] - 5600) * 3) >> 7) * 200) >> 8;
+  // faint light is lifted, so that the wings show beside the heart
+  for (int32_t i = 0; i < 2048; i++) {
+    const uint32_t s = root((uint32_t)i * 2097152u), r = (s + i * 32) >> 1, w = r * r / (r + 2500);  // Q16
+    SEEN[i] = imin(255, w * 256 * 8 / (w * 7 + 65536));
+  }
+  for (int32_t f = 0; f <= 32; f++)
+    for (int32_t l = 0; l < 256; l++) {
+      const int32_t w = ease(l * 256 / 150), h = ease((l - 178) * 256 / 77);
+      uint32_t c = 0;
+      for (int32_t s = 16; s >= 0; s -= 8) {
+        int32_t at[3];
+        for (int32_t k = 0; k < 3; k++) at[k] = (((LO[k] >> s) & 255) * (32 - f) + ((HI[k] >> s) & 255) * f) >> 5;
+        c = c << 8 | (uint32_t)((((((at[0] * (256 - w) + at[1] * w) >> 8) * l) >> 8) * (256 - h) + ((at[2] * l) >> 8) * h) >> 8);
+      }
+      TINT[f * 256 + l] = c;
+    }
+  for (int32_t x = 0; x < W; x++) SIDE[x] = ease((2 * imin(x, W - 1 - x) + 1) * 256 / 10);
+  for (int32_t y = 0; y < H; y++) TALL[y] = ease((2 * imin(y, H - 1 - y) + 1) * 256 / 16);
+  for (int32_t i = 0; i < N; i++) F[i] = 0;
+  hand(1024);
+  for (int32_t k = 0; k < CLOCKS; k++) ph[k] = esp_random();
+  for (int32_t i = 0; i < 3; i++) aim(i), q[2 * i] = gx * 256, q[2 * i + 1] = gy * 256;
+  for (int32_t i = 0; i < 200; i++) sim();
+  curve(), frame(true);
+  for (int32_t i = 0; i < 24; i++) sim(), curve(), frame(false), trace();
+}
+
+void update(float dt, const InputFrame& input) {
+  PFParams::apply(input, 0, &wingsK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 1, &focusK, 0.0f, 4.0f, 4.0f / 48.0f);
+  PFParams::apply(input, 2, &veilsK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 3, &hollowK, -1.0f, 1.0f, 2.0f / 48.0f);
+  if (!F || !TINT) return;
+  if (input.btnPressed[0]) held = 34;
+  acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
+  while (acc >= TICK) acc -= TICK, hand(16), sim(), curve(), frame(false), trace();
+}
+
+void draw() {
+  PFCanvas::setFrame(FRAME_W, FRAME_H);
+  if (F && TINT) {
+    const uint32_t* f = F;
+    for (int32_t y = 0; y < H; y++)
+      for (int32_t x = 0; x < W; x++) {
+        const uint32_t c2 = *f++, b = c2 >> 16, n = (c2 & 65535) + b;
+        if (n < 400) continue;
+        const uint32_t c = TINT[b * 32 / n * 256 + ((((SEEN[imin(2047, n >> 5)] * SIDE[x]) >> 8) * TALL[y]) >> 8)];
+        PFCanvas::setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
+      }
+  }
+  PFCanvas::present();
+}
+}  // namespace Corolla

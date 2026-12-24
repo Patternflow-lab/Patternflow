@@ -11,11 +11,11 @@
 // @matrix 64x128
 // @knobs Wings=-1..1, Focus=0..4, Veils=-1..1, Hollow=-1..1
 //
-// Knob 1: Wings.
-// Knob 2: Focus.
-// Knob 3: Veils.
-// Knob 4: Hollow.
-// Buttons: K1 tap strikes the drop.
+// Knob 1: Wings. How the drop is out of round. At -1 it is drawn out one way, and the light is one long shell with a small tail; at 0 it has three lobes, three wings; at 1 it has four, and the heart splits in two.
+// Knob 2: Focus. How far behind the drop the light is caught. At 0 the wings have closed over each other like a cocoon; at 2 they stand open about a small heart; at 4 the heart is a wide curved triangle and the wings are narrow.
+// Knob 3: Veils. The ripples on the drop. At -1 it is smooth, and each wing is one soft glow; at 0 a second veil stands inside each; at 1 they are lace.
+// Knob 4: Hollow. Which part of the drop the light comes through. At -1 only its middle, and only the heart is left; at 1 only its rim, and the heart goes out and leaves the wings as loops.
+// Buttons: K1 tap draws the drop up round. The light gathers into one bright seed, and over five seconds it opens again.
 
 const W = 64, H = 128, N = W * H;
 const TICK = 33333; // microseconds, 30 ticks a second
@@ -50,7 +50,7 @@ const FROM = Uint8Array.from(YS, (y) => {
   while (i < GX / 2 && ((XS[i + 1] * XS[i + 1]) >> 14) + ((n * n) >> 14) >= 16384) i++;
   return i;
 }); // the first ray of a row that can meet the drop
-const OX = Int32Array.from({ length: 16 }, (_, i) => ((49471 * i + 8000) & 65535) * (XS[1] - XS[0]) >> 16), OY = Int32Array.from({ length: 16 }, (_, i) => ((37345 * i + 8000) & 65535) * (YS[1] - YS[0]) >> 16);
+const OX = Int32Array.from({ length: 16 }, (_, i) => (((49471 * i + 8000) & 65535) * (XS[1] - XS[0])) >> 16), OY = Int32Array.from({ length: 16 }, (_, i) => (((37345 * i + 8000) & 65535) * (YS[1] - YS[0])) >> 16);
 const RAD = Int32Array.from({ length: BINS }, (_, i) => root((i * 2 + 1) * 524288)); // the radius of a bin, Q14
 const SEEN = new Uint8Array(2048); // how bright that much light looks: faint light is lifted, so that the wings show beside the heart
 for (let i = 0; i < 2048; i++) {
@@ -89,11 +89,10 @@ function aim(s, i) {
   // toward two wings or toward four
   if (k1 < 0) a += i === 0 ? (-k1 * 5200) >> 8 : i === 1 ? (k1 * 2600) >> 8 : (k1 * 1200) >> 8;
   else a += i === 0 ? -((k1 * 1400) >> 8) : i === 1 ? -((k1 * 6400) >> 8) : (k1 * 6400) >> 8;
-  a = (a * s.slack) >> 8;
   s.gx = (a * cos(q)) >> 14, s.gy = (a * sin(q)) >> 14;
 }
 function sim(s) {
-  const { ph, q, v } = s;
+  const { ph, q, v, L } = s;
   for (let k = 0; k < PACE.length; k++) ph[k] = (ph[k] + PACE[k]) >>> 0;
   for (let i = 0; i < 3; i++) {
     aim(s, i);
@@ -104,8 +103,9 @@ function sim(s) {
   }
   // a tap draws the drop up round, all but still, and then it slackens again
   if (s.held) s.held--, s.round = Math.min(4096, s.round + 200);
-  else s.round = Math.max(0, s.round - 34);
+  else s.round = Math.max(0, s.round - 30);
   s.slack = 256 - ease(s.round >> 4);
+  for (let i = 0; i < 6; i++) L[i] = ((q[i] >> 8) * s.slack) >> 8;
 }
 // the drop's own curve by the squared radius: how much a ray is bent toward the middle for each step out, Q13
 function curve(s) {
@@ -122,11 +122,11 @@ function curve(s) {
 }
 // how far the light reaches, from the rays near the rim, so that the picture can be kept on the panel
 function frame(s, first) {
-  const { q, T } = s, cd = q[0] >> 8, sd = q[1] >> 8, cb = q[2] >> 8, sb = q[3] >> 8, cg = q[4] >> 8, sg = q[5] >> 8, t = T[210];
+  const [cd, sd, cb, sb, cg, sg] = s.L, t = s.T[210];
   let l = 1 << 20, r = -l, a = l, b = -l;
   for (let k = 0; k < 32; k++) {
     const x = (cos(k * 2048) * 15) >> 4, y = (sin(k * 2048) * 15) >> 4, xx = (x * x - y * y) >> 14, xy = -((x * y) >> 13), c3 = (x * xx + y * xy) >> 14, s3 = (x * xy - y * xx) >> 14;
-    const U = ((t + cd) * x + cb * xx - sb * xy + cg * c3 - sg * s3 + sd * y) / 16384 | 0, V = ((t - cd) * y + sb * xx + cb * xy + sg * c3 + cg * s3 + sd * x) / 16384 | 0;
+    const U = ((t + cd) * x + cb * xx - sb * xy + cg * c3 - sg * s3 + sd * y) >> 14, V = ((t - cd) * y + sb * xx + cb * xy + sg * c3 + cg * s3 + sd * x) >> 14;
     l = Math.min(l, U), r = Math.max(r, U), a = Math.min(a, V), b = Math.max(b, V);
   }
   // Q8 LEDs to a unit of the drop
@@ -135,8 +135,8 @@ function frame(s, first) {
   s.cx += (8192 - ((((l + r) >> 1) * s.sx) >> 13) - s.cx) >> by, s.cy += (16384 - ((((a + b) >> 1) * s.sy) >> 13) - s.cy) >> by;
 }
 function trace(s) {
-  const { F, q, T, E, M } = s, p = s.turn = (s.turn + 1) & 15, ox = OX[p], oy = OY[p];
-  const cd = q[0] >> 8, sd = q[1] >> 8, cb = q[2] >> 8, sb = q[3] >> 8, cg = q[4] >> 8, sg = q[5] >> 8, { sx, sy, cx, cy } = s;
+  const { F, T, E, M } = s, p = s.turn = (s.turn + 1) & 15, ox = OX[p], oy = OY[p];
+  const [cd, sd, cb, sb, cg, sg] = s.L, { sx, sy, cx, cy } = s;
   const mx = (56 * cos(s.ph[5] >>> 16)) >> 14, my = (56 * sin(s.ph[5] >>> 16)) >> 14;
   for (let i = 0; i < N; i++) F[i] -= ((F[i] >>> 4) & 0x0fff0fff) + ((F[i] >>> 5) & 0x07ff07ff);
   for (let j = 0; j < GY; j++) {
@@ -168,7 +168,7 @@ function hand(s, kv, by) {
 export function setup() {}
 export function update(dt, input, params) {
   const first = !params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
-  if (first) params.st = { F: new Uint32Array(N), ph: new Uint32Array(PACE.length), q: new Int32Array(6), v: new Int32Array(6), T: new Int32Array(BINS), E: new Int32Array(BINS), M: new Int32Array(BINS), is: new Int32Array(4), acc: 0, turn: 0, held: 0, round: 0, slack: 256, gx: 0, gy: 0, sx: 0, sy: 0, cx: 0, cy: 0 };
+  if (first) params.st = { F: new Uint32Array(N), ph: new Uint32Array(PACE.length), q: new Int32Array(6), v: new Int32Array(6), L: new Int32Array(6), T: new Int32Array(BINS), E: new Int32Array(BINS), M: new Int32Array(BINS), is: new Int32Array(4), acc: 0, turn: 0, held: 0, round: 0, slack: 256, gx: 0, gy: 0, sx: 0, sy: 0, cx: 0, cy: 0 };
   const s = params.st;
   if (first) {
     hand(s, [0, 2, 0, 0.06], 1024);
