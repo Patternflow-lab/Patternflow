@@ -139,8 +139,8 @@ static void between(int32_t* p, int32_t s, int32_t n) {
 static void ground() {
   const int32_t p0 = ph[0] >> 16, p1 = ph[1] >> 16, p2 = ph[2] >> 16, p3 = ph[3] >> 16;
   // which way the opening runs, some way either side of level, and how far down the panel the middle of it is
-  const int32_t way = -4600 + ((6600 * sin16((int32_t)(ph[6] >> 15)) + 2400 * sin16(p1)) >> 14), ct = sin16(way + 16384), st = sin16(way), mouth = (1000 * sin16((int32_t)(ph[9] >> 15))) >> 14;
-  const int32_t at = (3300 * clockSin(7) + 1600 * clockSin(4)) >> 14;
+  const int32_t way = -1800 + ((4200 * sin16((int32_t)(ph[6] >> 15)) + 2000 * sin16(p1)) >> 14), ct = sin16(way + 16384), st = sin16(way), mouth = (2300 * sin16((int32_t)(ph[9] >> 15))) >> 14;
+  const int32_t at = (5200 * clockSin(7) + 1400 * clockSin(4)) >> 14;
   // u is along the opening, 4096 to half the width of the panel
   for (int32_t k = 0; k < ALONG; k++) {
     const int32_t u = k * 128 - 9216, e = clip(u - mouth, -6000, 6000);
@@ -259,7 +259,7 @@ void draw() {
           if (v < 0) {
             // the opening, dark under its edge
             const int32_t down = imin(255, (-v * depth) >> 16);
-            p = hue_[(down * near_) >> 8], l = ((lid_[down] + ((SHADE_[imin(255, (-v * slope) >> 16)] * 90) >> 8)) * near_) >> 8;
+            p = hue_[(down * near_) >> 8], l = ((lid_[down] + ((SHADE_[imin(255, (-v * per) >> 16)] * 90) >> 8)) * near_) >> 8;
           } else {
             // a sheet, bright by its own edge and dark under the next
             const int32_t from = imin(255, (((v & 4095) * per) >> 16) + (v < 4096 ? 28 : 0)), to = clip((per >> 4) - from, 0, 255), n = imin(LAYERS, v >> 12);

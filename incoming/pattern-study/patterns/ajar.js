@@ -119,8 +119,8 @@ function between(h, o, s, n) {
 function ground(s) {
   const { h, ph, a1, a2, f2, many, mid, skew, bed } = s, p0 = ph[0] >>> 16, p1 = ph[1] >>> 16, p2 = ph[2] >>> 16, p3 = ph[3] >>> 16;
   // which way the opening runs, some way either side of level, and how far down the panel the middle of it is
-  const way = -4600 + ((6600 * sin(ph[6] >>> 15) + 2400 * sin(p1)) >> 14), ct = sin(way + 16384), st = sin(way), mouth = (1000 * sin(ph[9] >>> 15)) >> 14;
-  const at = (3300 * sin(ph[7] >>> 16) + 1600 * sin(ph[4] >>> 16)) >> 14;
+  const way = -1800 + ((4200 * sin(ph[6] >>> 15) + 2000 * sin(p1)) >> 14), ct = sin(way + 16384), st = sin(way), mouth = (2300 * sin(ph[9] >>> 15)) >> 14;
+  const at = (5200 * sin(ph[7] >>> 16) + 1400 * sin(ph[4] >>> 16)) >> 14;
   // u is along the opening, 4096 to half the width of the panel: where across it the middle lies, how much steeper one side is than the other, and how high the floor is
   for (let k = 0; k < ALONG; k++) {
     const u = k * 128 - 9216, e = clip(u - mouth, -6000, 6000);
@@ -207,7 +207,7 @@ export function draw(display, params) {
         if (v < 0) {
           // the opening, dark under its edge
           const down = Math.min(255, (-v * depth) >> 16);
-          p = hue[(down * near) >> 8], l = ((lid[down] + ((SHADE[Math.min(255, (-v * slope) >> 16)] * 90) >> 8)) * near) >> 8;
+          p = hue[(down * near) >> 8], l = ((lid[down] + ((SHADE[Math.min(255, (-v * per) >> 16)] * 90) >> 8)) * near) >> 8;
         } else {
           // a sheet, bright by its own edge and dark under the next
           const from = Math.min(255, (((v & 4095) * per) >> 16) + (v < 4096 ? 28 : 0)), to = clip((per >> 4) - from, 0, 255), n = Math.min(LAYERS, v >> 12);
