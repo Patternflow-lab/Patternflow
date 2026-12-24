@@ -209,7 +209,7 @@ static void land() {
   }
   // the lamp keeps to one side of the folds, so that each has a bright face and a dark one
   const int32_t from = lean + 27500 + wander(9, 5000) + wander(10, 2600) + ((k4 * 30000) >> 8);
-  lx = cos16(from), ly = sin16(from), low = 215 - ((k3 * 110) >> 8);
+  lx = cos16(from), ly = sin16(from), low = 215 - ((k3 * (k3 < 0 ? 110 : 80)) >> 8);
 }
 // how high the dark stands over the ground: over B the top of the lamp shows, and over A all of it. Each place takes it from the two before it on the lamp's side, whichever is higher of the ground there and the dark
 static void cast() {
@@ -255,7 +255,9 @@ static void light() {
   };
   const auto split = [&](int32_t x, int32_t y) {
     const int32_t at = *p, west = x > 0 && !apart(at, p[-1]), east = x < CW - 1 && !apart(at, p[1]), north = y > 0 && !apart(at, p[-CW]), south = y < CH - 1 && !apart(at, p[CW]);
-    put((c[east] - c[-west]) >> (west & east), (c[south ? CW : 0] - c[north ? -CW : 0]) >> (north & south));
+    // with an edge right beside the end of the panel there is nothing left on this side of it, and the far side turned about stands in
+    put(west | east ? (c[east] - c[-west]) >> (west & east) : x == 0 ? c[1] - c[2] : x == CW - 1 ? c[-2] - c[-1] : 0,
+        north | south ? (c[south ? CW : 0] - c[north ? -CW : 0]) >> (north & south) : y == 0 ? c[CW] - c[2 * CW] : y == CH - 1 ? c[-2 * CW] - c[-CW] : 0);
   };
   for (int32_t x = 0; x < CW; x++) split(x, 0);
   for (int32_t y = 1; y < CH - 1; y++) {

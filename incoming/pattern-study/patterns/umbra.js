@@ -129,7 +129,7 @@ function land(s) {
   }
   // the lamp keeps to one side of the folds, so that each has a bright face and a dark one
   const from = lean + 27500 + wander(s, 9, 5000) + wander(s, 10, 2600) + ((k4 * 30000) >> 8);
-  s.lx = cos16(from), s.ly = sin16(from), s.low = 215 - ((k3 * 110) >> 8);
+  s.lx = cos16(from), s.ly = sin16(from), s.low = 215 - ((k3 * (k3 < 0 ? 110 : 80)) >> 8);
 }
 // how high the dark stands over the ground: over B the top of the lamp shows, and over A all of it. Each place takes it from the two before it on the lamp's side, whichever is higher of the ground there and the dark
 function cast(s) {
@@ -157,7 +157,9 @@ function light(s) {
   const { F, P, h, A, B, L, M, lx, ly, low } = s;
   for (let y = 0, o = 0; y < CH; y++) for (let x = 0; x < CW; x++, o++) {
     const p = P[o], l = x > 0 && !apart(p, P[o - 1]) ? 1 : 0, r = x < CW - 1 && !apart(p, P[o + 1]) ? 1 : 0, u = y > 0 && !apart(p, P[o - CW]) ? CW : 0, d = y < CH - 1 && !apart(p, P[o + CW]) ? CW : 0;
-    const gx = clip((h[o + r] - h[o - l]) >> (l & r), -8191, 8191), gy = clip((h[o + d] - h[o - u]) >> (u && d ? 1 : 0), -8191, 8191); // 1024 to one in one
+    // 1024 to one in one. With an edge right beside the end of the panel there is nothing left on this side of it, and the far side turned about stands in
+    const gx = clip(l | r ? (h[o + r] - h[o - l]) >> (l & r) : x === 0 ? h[o + 1] - h[o + 2] : x === CW - 1 ? h[o - 2] - h[o - 1] : 0, -8191, 8191);
+    const gy = clip(u | d ? (h[o + d] - h[o - u]) >> (u && d ? 1 : 0) : y === 0 ? h[o + CW] - h[o + 2 * CW] : y === CH - 1 ? h[o - 2 * CW] - h[o - CW] : 0, -8191, 8191);
     const g = (gx * lx + gy * ly) >> 14, flat = FLAT[Math.min(2047, (gx * gx + gy * gy) >> 13)], over = h[o] - B[o] + 130;
     const seen = over <= 0 ? 0 : Math.min(256, (over * EDGE[Math.min(511, (A[o] - B[o]) >> 5)]) >> 14); // how much of the lamp shows
     const near = 90 + ((F[Math.abs(p) >> 6] * 166) >> 14); // and the crests are worn pale
