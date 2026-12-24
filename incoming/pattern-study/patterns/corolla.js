@@ -75,7 +75,7 @@ for (let x = 0; x < W; x++) SIDE[x] = ease(Math.floor(((2 * Math.min(x, W - 1 - 
 for (let y = 0; y < H; y++) TALL[y] = ease(Math.floor(((2 * Math.min(y, H - 1 - y) + 1) * 256) / 32));
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 // how far the clocks go in a tick, 2^32 to a turn
-const PACE = [830000, 1640000, 1090000, 1260000, 1860000, 850000, 1460000, 740000, 2040000, 1160000, 2900000, 520000];
+const PACE = [830000, 1640000, 1090000, 1260000, 1860000, 620000, 1460000, 740000, 2040000, 1160000, 2900000, 520000];
 // the three ways the drop is out of round: two lobes, three and four. How stiff each is and how it is damped, Q16 a tick
 const STIFF = [353, 870, 1841], DAMP = 4800;
 
@@ -91,7 +91,7 @@ function aim(s, i) {
   const { ph } = s, k1 = s.is[0];
   let a, q;
   if (i === 0) a = 1300 + ((1200 * sway(s, 1, 4)) >> 14), q = (ph[0] >>> 16) * 2 + ((9000 * sway(s, 5, 8)) >> 14);
-  else if (i === 1) a = 8200 + ((1500 * sway(s, 3, 6)) >> 14), q = s.lamp * 3 + 32768 - ((6700 * sin(s.lamp * 2)) >> 14) + ((9000 * sway(s, 2, 7)) >> 14);
+  else if (i === 1) a = 8200 + ((1500 * sway(s, 3, 6)) >> 14), q = s.lamp * 3 + 32768 - ((6700 * sin(s.lamp * 2)) >> 14) + ((6200 * clip(sway(s, 9, 4) * 4, -16384, 16384)) >> 14);
   else a = 2000 + ((1300 * sway(s, 9, 1)) >> 14), q = (ph[11] >>> 16) + ((9000 * sway(s, 6, 3)) >> 14);
   // toward two lobes or toward four
   if (k1 < 0) a += i === 0 ? (-k1 * 5200) >> 8 : i === 1 ? (k1 * 2600) >> 8 : (k1 * 1200) >> 8;
@@ -143,9 +143,9 @@ function frame(s, first) {
     l = Math.min(l, U), r = Math.max(r, U), a = Math.min(a, V), b = Math.max(b, V);
   }
   // Q8 LEDs to a unit of the drop
-  const w = clip(Math.floor(((25 * 256 + ((600 * sway(s, 7, 3)) >> 14)) * 16384) / Math.max(1, r - l)), 2800, 16000), h = clip(Math.floor(((84 * 256 + ((2500 * sway(s, 6, 8)) >> 14)) * 16384) / Math.max(1, b - a)), 6800, (w * 46) >> 4), by = first ? 0 : 5;
+  const w = clip(Math.floor(((29 * 256 + ((1000 * sway(s, 7, 3)) >> 14)) * 16384) / Math.max(1, r - l)), 2800, 16000), h = clip(Math.floor(((84 * 256 + ((2500 * sway(s, 6, 8)) >> 14)) * 16384) / Math.max(1, b - a)), 6800, (w * 46) >> 4), by = first ? 0 : 5;
   s.sx += (w - s.sx) >> by, s.sy += (h - s.sy) >> by;
-  s.cx += (8192 - ((1700 * cos(s.lamp)) >> 14) - ((((l + r) >> 1) * s.sx) >> 13) - s.cx) >> by, s.cy += (16384 - ((1800 * sin(s.lamp)) >> 14) - ((((a + b) >> 1) * s.sy) >> 13) - s.cy) >> by;
+  s.cx += (8192 - ((1300 * cos(s.lamp)) >> 14) - ((((l + r) >> 1) * s.sx) >> 13) - s.cx) >> by, s.cy += (16384 - ((1800 * sin(s.lamp)) >> 14) - ((((a + b) >> 1) * s.sy) >> 13) - s.cy) >> by;
 }
 function trace(s) {
   const { F, T, E, M, LIT } = s, p = s.turn = (s.turn + 1) & 15, ox = OX[p], oy = OY[p];
@@ -199,7 +199,7 @@ export function update(dt, input, params) {
   }
 }
 export function draw(display, params) {
-  const { F } = params.st, wash = 4 + ((4 * sway(params.st, 8, 11)) >> 14);
+  const { F } = params.st, wash = 7 + ((7 * sway(params.st, 8, 11)) >> 14);
   for (let y = 0, o = 0; y < H; y++) {
     const tall = TALL[y];
     for (let x = 0; x < W; x++, o++) {

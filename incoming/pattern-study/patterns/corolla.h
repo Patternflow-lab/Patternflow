@@ -44,7 +44,7 @@ constexpr int32_t GX = 78, GY = 140, BINS = 512;     // rays across the drop and
 static const uint32_t HUE[5][3] = {{0x641a10, 0xff8232, 0xffb688}, {0x8c2e14, 0xffc878, 0xffdfb0}, {0x142882, 0xd7e1fa, 0xe7edfc}, {0x062282, 0x3296ff, 0x88c2ff}, {0x0a1478, 0x284bfa, 0x8296fc}};  // from the innermost light to the outermost: low, full, hottest
 // how far the clocks go in a tick, 2^32 to a turn
 constexpr int32_t CLOCKS = 12;
-static const uint32_t PACE[CLOCKS] = {830000, 1640000, 1090000, 1260000, 1860000, 850000, 1460000, 740000, 2040000, 1160000, 2900000, 520000};
+static const uint32_t PACE[CLOCKS] = {830000, 1640000, 1090000, 1260000, 1860000, 620000, 1460000, 740000, 2040000, 1160000, 2900000, 520000};
 // the three ways the drop is out of round: two lobes, three and four. How stiff each is and how it is damped, Q16 a tick
 static const int32_t STIFF[3] = {353, 870, 1841};
 constexpr int32_t DAMP = 4800;
@@ -94,7 +94,7 @@ static void aim(int32_t i) {
   const int32_t k1 = is_[0];
   int32_t a, r;
   if (i == 0) a = 1300 + ((1200 * sway(1, 4)) >> 14), r = (int32_t)(ph[0] >> 16) * 2 + ((9000 * sway(5, 8)) >> 14);
-  else if (i == 1) a = 8200 + ((1500 * sway(3, 6)) >> 14), r = lamp * 3 + 32768 - ((6700 * sin16(lamp * 2)) >> 14) + ((9000 * sway(2, 7)) >> 14);
+  else if (i == 1) a = 8200 + ((1500 * sway(3, 6)) >> 14), r = lamp * 3 + 32768 - ((6700 * sin16(lamp * 2)) >> 14) + ((6200 * clip(sway(9, 4) * 4, -16384, 16384)) >> 14);
   else a = 2000 + ((1300 * sway(9, 1)) >> 14), r = (int32_t)(ph[11] >> 16) + ((9000 * sway(6, 3)) >> 14);
   // toward two lobes or toward four
   if (k1 < 0) a += i == 0 ? (-k1 * 5200) >> 8 : i == 1 ? (k1 * 2600) >> 8 : (k1 * 1200) >> 8;
@@ -145,9 +145,9 @@ static void frame(bool first) {
     l = imin(l, U), r = imax(r, U), a = imin(a, V), b = imax(b, V);
   }
   // Q8 LEDs to a unit of the drop
-  const int32_t w = clip(((25 * 256 + ((600 * sway(7, 3)) >> 14)) * 16384) / imax(1, r - l), 2800, 16000), h = clip(((84 * 256 + ((2500 * sway(6, 8)) >> 14)) * 16384) / imax(1, b - a), 6800, (w * 46) >> 4), by = first ? 0 : 5;
+  const int32_t w = clip(((29 * 256 + ((1000 * sway(7, 3)) >> 14)) * 16384) / imax(1, r - l), 2800, 16000), h = clip(((84 * 256 + ((2500 * sway(6, 8)) >> 14)) * 16384) / imax(1, b - a), 6800, (w * 46) >> 4), by = first ? 0 : 5;
   sx += (w - sx) >> by, sy += (h - sy) >> by;
-  cx += (8192 - ((1700 * cos16(lamp)) >> 14) - ((((l + r) >> 1) * sx) >> 13) - cx) >> by, cy += (16384 - ((1800 * sin16(lamp)) >> 14) - ((((a + b) >> 1) * sy) >> 13) - cy) >> by;
+  cx += (8192 - ((1300 * cos16(lamp)) >> 14) - ((((l + r) >> 1) * sx) >> 13) - cx) >> by, cy += (16384 - ((1800 * sin16(lamp)) >> 14) - ((((a + b) >> 1) * sy) >> 13) - cy) >> by;
 }
 static void trace() {
   turn_ = (turn_ + 1) & 15;
@@ -248,7 +248,7 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (F && TINT) {
     const uint32_t* f = F;
-    const int32_t wash = 4 + ((4 * sway(8, 11)) >> 14);
+    const int32_t wash = 7 + ((7 * sway(8, 11)) >> 14);
     for (int32_t y = 0; y < H; y++) {
       const int32_t tall = TALL[y];
       for (int32_t x = 0; x < W; x++, f++) {
