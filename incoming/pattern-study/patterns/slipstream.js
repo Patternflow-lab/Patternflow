@@ -26,7 +26,7 @@ const TICK = 75000; // microseconds, 13 ticks a second, drawn as a straight line
 const LEVELS = 16;
 const SOFT = 700; // of the sheet from one LED to the next
 const WARM = [0x000000, 0x2e1e06, 0x7c560e, 0xd2a432, 0xfff0b4];
-const COOL = [0x000000, 0x062622, 0x0e5e50, 0x3caa8c, 0xcdf0d7];
+const COOL = [0x000000, 0x062622, 0x0e5e50, 0x3caa8c, 0x86dcb8];
 const RATE = [5800000, 13400000, 3800000, 2600000, 4600000, 3400000]; // the slow clocks, 2^32 to a turn
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 // the sine of an angle in 65536ths of a turn, Q14, Bhaskara's
@@ -97,8 +97,8 @@ function place(s) {
   const a = (i) => sin(s.ph[i] >>> 16);
   s.mx = 10112 + ((a(0) * 2200 + a(1) * 900) >> 14);
   s.bx = s.mx + ((a(4) * 500) >> 14);
-  s.by = 4600 + ((a(2) * 2600) >> 14);
   s.rad = s.part + ((((a(5) * 280) >> 14) * s.part) >> 10); // Q8 cells
+  s.by = Math.max(4600 + ((a(2) * 2600) >> 14), 2 * s.rad - 256); // two and a half cells clear of where the water comes in, or it has nowhere to go but the walls
 }
 function flow(s) {
   const { w, was, p, T } = s;
@@ -193,7 +193,7 @@ function carry(s) {
   }
   edges(s, 1);
 }
-// What a row looks like: which colour, 256 across the sheet; how much of the sheet each LED takes in, 16 steps; and how bright, 0 to 340.
+// What a row looks like: which colour, 256 across the sheet; how much of the sheet each LED takes in, 16 steps; and how bright, 0 to 250.
 function look(s, y) {
   const { G, SU, dark } = s, d = s.d[1], to = s.see[2], at = (y + UP) * DW, j = (y >> 1) + 3, near = Math.min(256, 8 + y * 6); // it comes up out of the dark at the top
   if (!y) glow(s, 3);
@@ -224,9 +224,10 @@ function edges(s, k) {
   for (let y = DN - 2; y < DN; y++) { L[y] = L[DN - 3], R[y] = R[DN - 3]; for (let x = 0; x < DW; x++) d[y * DW + x] = d[(DN - 3) * DW + x]; }
 }
 // How bright a row of cells is. The light is in the water that hurries on: where it hangs back or turns up again, it is dark.
+// Past 176 it climbs at half the rate, so the fastest keeps its colour.
 function glow(s, j) {
   const { p } = s, g = s.G[j & 1], much = 230 + ((230 * s.surge) >> 8);
-  for (let i = 1, c = j * X + 1; i < X - 1; i++, c++) g[i] = clip((((p[c - 1] - p[c + 1]) >> 6) * much >> 10) - 60, 0, 340);
+  for (let i = 1, c = j * X + 1; i < X - 1; i++, c++) { const q = Math.max(0, (((p[c - 1] - p[c + 1]) >> 6) * much >> 10) - 60); g[i] = Math.min(250, q <= 176 ? q : 88 + (q >> 1)); }
 }
 function step(s) {
   for (const a of [s.d, s.L, s.R, s.see, s.l, s.r]) a.push(a.shift());

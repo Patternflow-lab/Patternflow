@@ -50,7 +50,7 @@ constexpr int32_t LEVELS = 16;
 constexpr int32_t SOFT = 699;                // of the sheet from one LED to the next
 constexpr int32_t FULL = 32000;
 static const uint32_t WARM[5] = {0x000000, 0x2e1e06, 0x7c560e, 0xd2a432, 0xfff0b4};
-static const uint32_t COOL[5] = {0x000000, 0x062622, 0x0e5e50, 0x3caa8c, 0xcdf0d7};
+static const uint32_t COOL[5] = {0x000000, 0x062622, 0x0e5e50, 0x3caa8c, 0x86dcb8};
 static const uint32_t RATE[6] = {5800000, 13400000, 3800000, 2600000, 4600000, 3400000};  // the slow clocks, 2^32 to a turn
 static const uint8_t SPREAD[LEVELS] = {1, 2, 3, 4, 6, 8, 10, 13, 17, 22, 29, 38, 50, 66, 90, 128};  // half of how much of the sheet one LED takes in, 256ths
 
@@ -123,8 +123,8 @@ static void turned(int32_t k1, int32_t k2, int32_t k3, int32_t k4) {
 static void place() {
   mx = 10112 + ((wave(0) * 2200 + wave(1) * 900) >> 14);
   bx = mx + ((wave(4) * 500) >> 14);
-  by = 4600 + ((wave(2) * 2600) >> 14);
   rad = part + ((((wave(5) * 280) >> 14) * part) >> 10);  // Q8 cells
+  by = imax(4600 + ((wave(2) * 2600) >> 14), 2 * rad - 256);  // two and a half cells clear of where the water comes in, or it has nowhere to go but the walls
 }
 static void put(int32_t j) {
   const int32_t* t = T[j & 1];
@@ -265,12 +265,16 @@ static inline int16_t take(const int16_t* n1, int32_t u, int32_t v) {
   return (int16_t)clip((C0[fy] * h0 + C1[fy] * h1 + C2[fy] * h2 + C3[fy] * h3 + 2048) >> 12, imin(imin(a, b), imin(c, f)), imax(imax(a, b), imax(c, f)));
 }
 // How bright a row of cells is. The light is in the water that hurries on: where it hangs back or turns up again, it is dark.
+// Past 176 it climbs at half the rate, so the fastest keeps its colour.
 static void glow(int32_t j) {
   const int32_t *q = p + j * X, much = 230 + ((230 * surge) >> 8);
   int32_t* to = G[j & 1];
-  for (int32_t i = 1; i < X - 1; i++) to[i] = clip((((q[i - 1] - q[i + 1]) >> 6) * much >> 10) - 60, 0, 340);
+  for (int32_t i = 1; i < X - 1; i++) {
+    const int32_t f = imax(0, (((q[i - 1] - q[i + 1]) >> 6) * much >> 10) - 60);
+    to[i] = imin(250, f <= 176 ? f : 88 + (f >> 1));
+  }
 }
-// What a row looks like: which colour, 256 across the sheet; how much of the sheet each LED takes in, 16 steps; and how bright, 0 to 340.
+// What a row looks like: which colour, 256 across the sheet; how much of the sheet each LED takes in, 16 steps; and how bright, 0 to 250.
 static void look(int32_t y) {
   const int32_t j = (y >> 1) + 3, near = imin(256, 8 + y * 6), bright = TOP - dim;  // it comes up out of the dark at the top
   if (!y) glow(3);
