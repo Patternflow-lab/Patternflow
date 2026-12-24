@@ -22,6 +22,7 @@
 
 #pragma once
 #include <Arduino.h>
+#include <string.h>
 #include "config.h"
 #include "src/core_display.h"
 #include "src/core_encoders.h"
@@ -50,11 +51,11 @@ static const int32_t TURN[DISCS * CLOCKS] = {127, 97, 118, 67, 71, 83, -173, 61,
 // the light of each lamp, from where it is lost to the lamp itself, and where each of the six stands, 1024ths of it
 constexpr int32_t LAMPS = 3;
 static const uint32_t LAMP[LAMPS][6] = {{0x000000, 0x120814, 0x482840, 0xa87470, 0xf4c4a0, 0xfff2e0}, {0x000000, 0x240a02, 0x7c2c08, 0xdc6010, 0xffa848, 0xffe6b8}, {0x000000, 0x000c20, 0x063866, 0x1478c0, 0x58b8f0, 0xd8f4ff}};
-static const int32_t STOP[6] = {20, 60, 130, 230, 350, 512};
+static const int32_t STOP[6] = {36, 76, 140, 230, 350, 512};
 
 float apartK = 0.0f, discsK = 2.0f, liftK = 0.0f, tiltK = 0.06f;  // where the Lab opens them
 
-constexpr int32_t QN = 193, HN = 33;
+constexpr int32_t QN = 193, HN = 33, LOST = 148;  // less light than this is drawn black
 static int16_t SIN[1025];                     // Q14, Bhaskara's rational sine
 // What a glowing disc lays on a surface that faces it, Q12 of the light at the disc itself. Across by the square of how far out,
 // 16ths of the square of its radius, and down by how far off, 8ths of its radius.
@@ -67,10 +68,12 @@ static uint32_t ph[DISCS * CLOCKS];
 static int32_t k_[4], want[4];
 static int32_t acc = 0, line = 0, pull = 0, hold = 0;
 static bool fresh = true;
+static uint8_t REACH[HN];                     // past which column of the table a lamp hung no farther off than this is lost
 
 struct Disc {
   int32_t x, y, r, z, gx, gy;                 // where it is, 64ths of an LED, and how much farther off it is for every LED across and up, Q12
-  int32_t most, far, under, iq, ih;           // how far its rim rises and dips; past this its light is lost, inside this nothing behind it is seen; and to the steps of the table
+  int32_t most, under, iq, ih;                // how far its rim rises and dips; inside this nothing behind it is seen; and to the steps of the table
+  int32_t whole, clear;                       // two LEDs by two nearer its middle than this are under it, and farther than this clear of it
 };
 static Disc D[DISCS];
 static int32_t n = 0;
@@ -107,6 +110,11 @@ void setup() {
       const int32_t q = a * 64, g = b * b * 16, s = q + g + 1024, d = root((uint32_t)s * (uint32_t)s - 4096u * (uint32_t)q);
       LAY[b * QN + a] = d ? 2048 - ((q + g - 1024) * 2048) / d : 2048;
     }
+  for (int32_t b = 0, far = 0; b < HN; b++) {
+    for (int32_t a = far; a < QN; a++)
+      if (LAY[b * QN + a] >= LOST) far = a + 1;
+    REACH[b] = imin(far, QN - 1);
+  }
   for (int32_t k = 0; k < LAMPS; k++)
     for (int32_t i = 0; i <= 512; i++) {
       int32_t j = 0;
@@ -163,14 +171,15 @@ static void pose() {
     Disc& d = D[i];
     d.x = 2048 + ((x * out) >> 8), d.y = 4096 + ((y * out) >> 8), d.r = r, d.z = (OFF[i] * lift) >> 8, d.gx = gx, d.gy = gy;
     d.most = (r * root(g2)) / root(16777216 + g2);
-    d.far = 12 * r2, d.under = r > NEAR_ ? ((r - NEAR_) * (r - NEAR_)) >> 8 : 0;
+    d.under = r > NEAR_ ? ((r - NEAR_) * (r - NEAR_)) >> 8 : 0;
+    d.whole = r > 120 ? (r - 120) * (r - 120) : 0, d.clear = (r + 108) * (r + 108);
     d.iq = 1048576 / r2, d.ih = 524288 / r;
   }
 }
 
 // The light on the wall (on is -1) or on the face of a disc: each lamp in front of it, less what the discs between keep off
 static void lay(int32_t on) {
-  static const Disc WALL = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+  static const Disc WALL = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
   const Disc& f = on < 0 ? WALL : D[on];
   uint32_t* RBO = rb + (on + 1) * GW * GH;
   uint16_t* GRO = gr + (on + 1) * GW * GH;
@@ -183,92 +192,145 @@ static void lay(int32_t on) {
       const int32_t u = clip(((e.z - f.z) * 256) / (d.z - f.z), 0, 256), k = 4194304 / ((e.r * (((d.r * u) >> 8) + 64)) >> 6);
       B[i][j] = {256 - u, ((d.x * u) >> 8) - e.x, ((d.y * u) >> 8) - e.y, (e.r * e.r) >> 6, k, 540672 / k + 1};
     }
-  int32_t Q[DISCS], Z[DISCS];
+  // how far each lamp reaches at the most it can hang off this surface, and those that reach a row, the nearest disc first
+  struct Row { int32_t i, x, gx, dy2, dzy, under, far, q, z; };
+  Row R[DISCS];
+  int32_t far[DISCS];
+  for (int32_t i = on + 1; i < n; i++) {
+    const int32_t h = imin(8191, (clip(D[i].z + D[i].most - f.z + f.most, CLOSE, 16384) * D[i].ih) >> 8);
+    far[i] = (REACH[(h >> 8) + 1] * ((D[i].r * D[i].r) >> 8) >> 4) + 1;
+  }
   for (int32_t gy = y0; gy <= y1; gy++) {
-    const int32_t Y = gy * 128;
+    const int32_t Y = gy * 128, by = (Y - f.y) * f.gy;
+    uint32_t* oc = RBO + gy * GW + x0;
+    uint16_t* og = GRO + gy * GW + x0;
+    Row* end = R;
+    for (int32_t i = n - 1; i > on; i--) {
+      const Disc& d = D[i];
+      const int32_t dy = Y - d.y;
+      if ((dy * dy) >> 8 < far[i]) *end++ = {i, x0 * 128 - d.x, d.gx, dy * dy, dy * d.gy, d.under, far[i], 0, 0};
+    }
+    if (end == R) {
+      memset(oc, 0, (x1 - x0 + 1) * sizeof(uint32_t)), memset(og, 0, (x1 - x0 + 1) * sizeof(uint16_t));
+      continue;
+    }
     for (int32_t gx = x0; gx <= x1; gx++) {
-      const int32_t X = gx * 128, at = gy * GW + gx;
       uint32_t c = 0, g = 0;
-      bool hid = false;
-      for (int32_t i = on + 1; i < n && !hid; i++) {
-        const Disc& d = D[i];
-        const int32_t dx = X - d.x, dy = Y - d.y, dz = (dx * d.gx + dy * d.gy) >> 12;
-        Q[i] = (dx * dx + dy * dy + dz * dz) >> 8, Z[i] = dz;
-        hid = Q[i] < d.under;
+      const int32_t past = (gx - x0) * 128, X = gx * 128;
+      bool hid = false, lit = false;
+      for (Row* w = R; w != end; w++) {
+        const int32_t dx = w->x + past, near = dx * dx + w->dy2;
+        w->q = near >> 8;
+        if (w->q >= w->far) continue;
+        const int32_t dz = (dx * w->gx + w->dzy) >> 12, q = (near + dz * dz) >> 8;
+        if (q < w->under) { hid = true; break; }
+        w->q = q, w->z = dz, lit |= q < w->far;
       }
-      if (!hid) {
-        const int32_t base = f.z + clip(((X - f.x) * f.gx + (Y - f.y) * f.gy) >> 12, -f.most, f.most);
-        for (int32_t i = on + 1; i < n; i++) {
+      if (lit && !hid) {
+        const int32_t base = f.z + clip(((X - f.x) * f.gx + by) >> 12, -f.most, f.most);
+        for (const Row* a = R; a != end; a++) {
+          if (a->q >= a->far) continue;
+          const int32_t i = a->i;
           const Disc& d = D[i];
-          if (Q[i] >= d.far) continue;
-          const int32_t q = (Q[i] * d.iq) >> 8, h = imin(8191, (clip(d.z + clip(Z[i], -d.most, d.most) - base, CLOSE, 16384) * d.ih) >> 8);
+          const int32_t q = (a->q * d.iq) >> 8, h = imin(8191, (clip(d.z + clip(a->z, -d.most, d.most) - base, CLOSE, 16384) * d.ih) >> 8);
           const int32_t u = q & 255, w = h & 255;
           const int16_t* l = LAY + (h >> 8) * QN + (q >> 8);
-          int32_t v = (((l[0] * (256 - u) + l[1] * u) >> 8) * (256 - w) + ((l[QN] * (256 - u) + l[QN + 1] * u) >> 8) * w) >> 8;
-          for (int32_t j = on + 1; j < i; j++) {
+          int32_t v = (((l[0] * 256 + (l[1] - l[0]) * u) >> 8) * (256 - w) + ((l[QN] * 256 + (l[QN + 1] - l[QN]) * u) >> 8) * w) >> 8;
+          for (int32_t j = on + 1; j < i && v >= LOST; j++) {
             const Between& e = B[i][j];
             const int32_t ex = ((X * e.u) >> 8) + e.x, ey = ((Y * e.u) >> 8) + e.y, m = (e.r2 - ((ex * ex + ey * ey) >> 6)) >> 4;
-            v = (v * (256 - clip(128 + ((clip(m, -e.lim, e.lim) * e.k) >> 12), 0, 256))) >> 8;
+            if (m <= -e.lim) continue;  // well clear of it
+            v = m >= e.lim ? 0 : (v * (256 - clip(128 + ((m * e.k) >> 12), 0, 256))) >> 8;
           }
+          if (v < LOST) continue;
           const int32_t t = imin(512, v >> 2), k = i < LAMPS ? i : i - LAMPS;
           c += RB[k][t], g += GR[k][t];
         }
       }
-      RBO[at] = c, GRO[at] = g;
+      *oc++ = c, *og++ = g;
     }
   }
 }
 
+// one LED: its light in 32nds, and black if there is next to none
+static inline void put(int32_t x, int32_t y, int32_t r, int32_t g, int32_t u) {
+  const int32_t m = imax(r, imax(g, u));
+  if (m < 10) return;
+  if (m > 255) {  // where two lamps add up to more than an LED has, it keeps their colour and the rest goes to white
+    const int32_t c = 16711680 / m, o = (imin(255, m - 255) * 220) >> 8;
+    r = (r * c) >> 16, g = (g * c) >> 16, u = (u * c) >> 16;
+    r += ((255 - r) * o) >> 8, g += ((250 - g) * o) >> 8, u += ((228 - u) * o) >> 8;
+  }
+  PFCanvas::setPixel(x, y, r, g, u);
+}
+// two LEDs by two that the edge of a disc crosses: each from the front back, until something covers it, and an edge covers it in part
+static void edge(int32_t cx, int32_t cy, const int32_t* on, int32_t many) {
+  const int32_t at = cy * GW + cx;
+  for (int32_t l = 0; l < 4; l++) {
+    const int32_t x = 2 * cx + (l & 1), y = 2 * cy + (l >> 1), X = x * 64 + 32, Y = y * 64 + 32;
+    const int32_t a = at + (l & 1) + (l >> 1) * GW, b = at + (~l & 1) + (l >> 1) * GW, c = at + (l & 1) + (1 - (l >> 1)) * GW, e = at + (~l & 1) + (1 - (l >> 1)) * GW;
+    int32_t see = 256;
+    uint32_t R = 0, G = 0, U = 0;
+    for (int32_t j = 0; j <= many && see; j++) {
+      const int32_t i = j < many ? on[j] : -1;
+      int32_t part = see;
+      if (i >= 0) {
+        const Disc& d = D[i];
+        const int32_t dx = X - d.x, dy = Y - d.y, dz = (dx * d.gx + dy * d.gy) >> 12, in = d.r * d.r - (dx * dx + dy * dy + dz * dz) + 64 * d.r;
+        if (in <= 0) continue;
+        if (in < 128 * d.r) part = (see * ((in * 2) / d.r)) >> 8;
+      }
+      see -= part;
+      if (i == n - 1) continue;  // the face of the nearest is black
+      const uint32_t* p = rb + (i + 1) * GW * GH;
+      const uint16_t* q = gr + (i + 1) * GW * GH;
+      const uint32_t v = 9 * p[a] + 3 * (p[b] + p[c]) + p[e];
+      R += (v >> 16) * part, U += (v & 65535) * part, G += (9 * q[a] + 3 * (q[b] + q[c]) + q[e]) * part;
+    }
+    put(x, y, R >> 13, G >> 13, U >> 13);
+  }
+}
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (ready()) {
     pose();
     for (int32_t on = -1; on < n - 1; on++) lay(on);
-    uint32_t VC[DISCS][GW], VG[DISCS][GW];  // the light on the wall and each face along this row
-    int32_t A[DISCS], Z[DISCS], L[DISCS];   // and what each disc on it is worth there, the one nearest first
-    for (int32_t y = 0; y < FRAME_H; y++) {
-      const int32_t Y = y * 64 + 32, near = ((y >> 1) + (y & 1)) * GW, over = ((y >> 1) + 1 - (y & 1)) * GW;
+    int32_t on[DISCS], L[DISCS], dy2[DISCS], dzy[DISCS];  // the discs on a row and those whose edge is near, the nearest first
+    for (int32_t cy = 0; cy < GH - 1; cy++) {
+      const int32_t Y = cy * 128 + 64, y = 2 * cy;
       int32_t rows = 0;
       for (int32_t i = n - 1; i >= 0; i--) {
-        const Disc& d = D[i];
-        const int32_t dy = Y - d.y, e = d.r * d.r + 64 * d.r - dy * dy;
-        if (e > 0) L[rows] = i, A[rows] = e, Z[rows++] = dy * d.gy;
+        const int32_t dy = Y - D[i].y;
+        if (dy * dy < D[i].clear) L[rows] = i, dy2[rows] = dy * dy, dzy[rows++] = dy * D[i].gy;
       }
-      for (int32_t j = -1; j < rows; j++) {
-        const int32_t i = j < 0 ? 0 : L[j] + 1;
-        if (i == n) continue;
-        const uint32_t* c = rb + i * GW * GH;
-        const uint16_t* g = gr + i * GW * GH;
-        for (int32_t x = 0; x < GW; x++) VC[i][x] = 3 * c[near + x] + c[over + x], VG[i][x] = 3 * g[near + x] + g[over + x];
-      }
-      for (int32_t x = 0; x < FRAME_W; x++) {
-        const int32_t X = x * 64 + 32, a = (x >> 1) + (x & 1), b = (x >> 1) + 1 - (x & 1);
-        int32_t see = 256;
-        uint32_t R = 0, G = 0, U = 0;
-        const auto add = [&](int32_t i, uint32_t part) {
-          const uint32_t c = 3 * VC[i][a] + VC[i][b];
-          R += (c >> 16) * part, U += (c & 65535) * part, G += (3 * VG[i][a] + VG[i][b]) * part;
-        };
-        // from the front back, until something covers this LED; an edge covers it in part
-        for (int32_t j = 0; j < rows && see; j++) {
-          const int32_t i = L[j];
-          const Disc& d = D[i];
-          const int32_t dx = X - d.x, dz = (dx * d.gx + Z[j]) >> 12, e = A[j] - (dx * dx + dz * dz);
-          if (e <= 0) continue;
-          const int32_t part = e < 128 * d.r ? (see * ((e * 2) / d.r)) >> 8 : see;
-          see -= part;
-          if (i < n - 1) add(i + 1, part);  // the face of the nearest is black
+      for (int32_t cx = 0; cx < GW - 1; cx++) {
+        const int32_t X = cx * 128 + 64;
+        int32_t edges = 0, under = -1;
+        for (int32_t j = 0; j < rows; j++) {
+          const Disc& d = D[L[j]];
+          const int32_t dx = X - d.x, far = dx * dx + dy2[j];
+          if (far >= d.clear) continue;
+          const int32_t dz = (dx * d.gx + dzy[j]) >> 12, q = far + dz * dz;
+          if (q >= d.clear) continue;
+          if (q < d.whole) { under = L[j]; break; }
+          on[edges++] = L[j];
         }
-        if (see) add(0, see);
-        int32_t r = R >> 13, g = G >> 13, u = U >> 13;
-        const int32_t m = imax(r, imax(g, u));
-        if (m < 10) continue;
-        if (m > 255) {  // where two lamps add up to more than an LED has, it keeps their colour and the rest goes to white
-          const int32_t c = 16711680 / m, o = (imin(255, m - 255) * 220) >> 8;
-          r = (r * c) >> 16, g = (g * c) >> 16, u = (u * c) >> 16;
-          r += ((255 - r) * o) >> 8, g += ((250 - g) * o) >> 8, u += ((228 - u) * o) >> 8;
+        if (edges) {
+          if (under >= 0) on[edges++] = under;
+          edge(cx, cy, on, edges);
+          continue;
         }
-        PFCanvas::setPixel(x, y, r, g, u);
+        if (under == n - 1) continue;
+        // all four on one surface: nine, three, three and one sixteenths of the four places round each
+        const int32_t o = (under + 1) * GW * GH + cy * GW + cx, x = 2 * cx;
+        const uint32_t *p = rb + o, a = p[0], b = p[1], c = p[GW], d = p[GW + 1];
+        const uint16_t* q = gr + o;
+        const uint32_t e = q[0], f = q[1], g = q[GW], h = q[GW + 1];
+        if (!(a | b | c | d | e | f | g | h)) continue;
+        const uint32_t bc = 3 * (b + c), ad = 3 * (a + d), fg = 3 * (f + g), eh = 3 * (e + h);
+        const auto four = [&](int32_t X, int32_t Y, uint32_t v, uint32_t w) { put(X, Y, v >> 21, w >> 5, (v & 65535) >> 5); };
+        four(x, y, 9 * a + bc + d, 9 * e + fg + h), four(x + 1, y, 9 * b + ad + c, 9 * f + eh + g);
+        four(x, y + 1, 9 * c + ad + b, 9 * g + eh + f), four(x + 1, y + 1, 9 * d + bc + a, 9 * h + fg + e);
       }
     }
   }

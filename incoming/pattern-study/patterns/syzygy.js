@@ -30,7 +30,7 @@ const TURN = [127, 97, 118, 67, 71, 83, -173, 61, -101, 79, -59, 73, 113, -53, 9
 const ROSE = [0x000000, 0x120814, 0x482840, 0xa87470, 0xf4c4a0, 0xfff2e0];
 const AMBER = [0x000000, 0x240a02, 0x7c2c08, 0xdc6010, 0xffa848, 0xffe6b8];
 const BLUE = [0x000000, 0x000c20, 0x063866, 0x1478c0, 0x58b8f0, 0xd8f4ff];
-const LAMP = [ROSE, AMBER, BLUE, ROSE, AMBER], STOP = [20, 60, 130, 230, 350, 512];
+const LAMP = [ROSE, AMBER, BLUE, ROSE, AMBER], STOP = [36, 76, 140, 230, 350, 512];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SIN = new Int16Array(1025); // Q14, Bhaskara's rational sine
