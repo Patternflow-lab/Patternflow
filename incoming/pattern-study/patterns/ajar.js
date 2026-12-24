@@ -76,6 +76,9 @@ const pot = (P, v) => {
 };
 const CORE = new Uint32Array(256);
 for (let i = 0; i < 256; i++) CORE[i] = pot(DEEP, i * 4);
+// one more sheet lies in the opening itself, thin enough to see through: how much light it takes, by how far down the ground is
+const FOLD = new Int32Array(256);
+for (let i = 0; i < 256; i++) FOLD[i] = i < 150 ? Math.floor((i * i * 72) / 22500) : Math.max(0, 72 - (i - 150) * 4);
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
 // the knobs are followed over half a second
@@ -138,7 +141,7 @@ function ground(s) {
       const m = Math.min(16383, mag(d)), n = m >> 6, lean = d < 0 ? 256 - skew[k] : 256 + skew[k];
       let v = (((SIDE[n] + (((SIDE[n + 1] - SIDE[n]) * (m & 63)) >> 6)) * lean) >> 8) + bed[k] + (((bed[k + 1] - bed[k]) * f) >> 7);
       // a slow swell runs through it, so that some sheets are broad and some are hairlines
-      if (m > 1500) v += (SIN[((((u * 1337) >> 8) + p3 - ((d * 8084) >> 10)) >> 6) & 1023] * Math.min(m - 1500, 4096)) >> (d < 0 ? 15 : 16);
+      if (m > 1500) v += (SIN[((((u * 1337) >> 8) + p3 - ((d * 8084) >> 10)) >> 6) & 1023] * Math.min(m - 1500, 4096) * (d < 0 ? 5 : 4)) >> 18;
       h[o] = v;
     }
     between(h, j * GW, 1, GW);
@@ -198,7 +201,8 @@ export function draw(display, params) {
         let p, m = 0, l, w = 0;
         if (v < 0) {
           // the opening, dark under its edge
-          p = CORE[(Math.min(255, (-v * depth) >> 16) * near) >> 8], l = ((166 + ((SHADE[Math.min(255, (-v * slope) >> 16)] * 90) >> 8)) * near) >> 8;
+          const down = Math.min(255, (-v * depth) >> 16);
+          p = CORE[(down * near) >> 8], l = ((166 + ((SHADE[Math.min(255, (-v * slope) >> 16)] * 90) >> 8) - FOLD[down]) * near) >> 8;
         } else {
           // a sheet, bright by its own edge and dark under the next
           const from = Math.min(255, (((v & 4095) * per) >> 16) + (v < 4096 ? 28 : 0)), to = clip((per >> 4) - from, 0, 255), n = Math.min(LAYERS, v >> 12);

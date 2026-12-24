@@ -9,7 +9,16 @@
 // Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integers. COST_TEXT
+// Cost. Everything is integers. The ground is worked out at every fourth LED,
+// 561 places, from three tables along the opening and one across it: some
+// fifteen multiplies and one look at the sine each. The 1,584 places between
+// those come off a curve with one multiply and shifts. A frame takes the panel
+// two LEDs by two, 2,048 cells. How steep the ground is and how much light
+// there is are worked out once for the four, and an LED is then some ten
+// multiplies and five looks into tables. A cell that lies wholly above the last
+// sheet that would be seen is passed over. There is no division in the loops;
+// the few in a frame are for the sheets' colours. The ground is 8.6 KB from
+// PFMem and the tables are 10.1 KB of statics.
 
 #pragma once
 #include <Arduino.h>
@@ -47,6 +56,7 @@ static uint8_t FIRM[256], FACE[256];  // and how plain the edge and the sheet ar
 // by sixteenths of an LED: the light on a sheet away from its edge, the shadow the next one throws on it, and the edge itself, which comes up over two LEDs
 static uint16_t FALL_[256], SHADE_[256], EDGE_[256];
 static uint32_t CORE[256];
+static uint8_t FOLD_[256];  // one more sheet lies in the opening itself, thin enough to see through: how much light it takes, by how far down the ground is
 static uint32_t body[LAYERS + 1], rim[LAYERS + 1];
 static int32_t* h = nullptr;  // the ground, 4096 to a sheet
 static int16_t mid_[ALONG], skew[ALONG], bed[ALONG], wide_[GW];  // along the opening: where across it the middle lies, how much steeper one side is than the other, how high the floor is; and the light across the panel
@@ -150,7 +160,7 @@ static void ground() {
       const int32_t m = imin(16383, mag(d)), n = m >> 6, lean = 256 + (d < 0 ? -skew[k] : skew[k]);
       int32_t v = (((SIDE[n] + (((SIDE[n + 1] - SIDE[n]) * (m & 63)) >> 6)) * lean) >> 8) + bed[k] + (((bed[k + 1] - bed[k]) * f) >> 7);
       // a slow swell runs through it, so that some sheets are broad and some are hairlines
-      if (m > 1500) v += (SIN[((((u * 1337) >> 8) + p3 - ((d * 8084) >> 10)) >> 6) & 1023] * imin(m - 1500, 4096)) >> (d < 0 ? 15 : 16);
+      if (m > 1500) v += (SIN[((((u * 1337) >> 8) + p3 - ((d * 8084) >> 10)) >> 6) & 1023] * imin(m - 1500, 4096) * (d < 0 ? 5 : 4)) >> 18;
       p[i] = v;
     }
     between(p, 1, GW);
@@ -178,6 +188,7 @@ void setup() {
     FIRM[i] = g * 215 / (g + 197);
     FACE[i] = 140 + g * 65 / (g + 197);
     CORE[i] = pot(DEEP_, 5, i * 4);
+    FOLD_[i] = i < 150 ? i * i * 72 / 22500 : imax(0, 72 - (i - 150) * 4);
   }
   int32_t a = 1 << 24, b = 1 << 24;
   for (int32_t i = 0; i < 256; i++) {
@@ -240,7 +251,8 @@ void draw() {
           uint32_t p, m = 0, l, w = 0;
           if (v < 0) {
             // the opening, dark under its edge
-            p = CORE[(imin(255, (-v * depth) >> 16) * near_) >> 8], l = ((166 + ((SHADE_[imin(255, (-v * slope) >> 16)] * 90) >> 8)) * near_) >> 8;
+            const int32_t down = imin(255, (-v * depth) >> 16);
+            p = CORE[(down * near_) >> 8], l = ((166 + ((SHADE_[imin(255, (-v * slope) >> 16)] * 90) >> 8) - FOLD_[down]) * near_) >> 8;
           } else {
             // a sheet, bright by its own edge and dark under the next
             const int32_t from = imin(255, (((v & 4095) * per) >> 16) + (v < 4096 ? 28 : 0)), to = clip((per >> 4) - from, 0, 255), n = imin(LAYERS, v >> 12);
