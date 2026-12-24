@@ -41,7 +41,7 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W = 64, H = 128, N = W * H;
 constexpr int32_t TICK = 16667;                       // microseconds, 60 ticks a second
 constexpr int32_t M = 128;                            // spheres along the loop
-constexpr int32_t FAR_ = -32768;
+constexpr int32_t FAR_ = -1073741824;
 // each colour from its dimmest to its brightest: the pale lamp's, and the red one's
 static const uint32_t PALE[6] = {0x000000, 0x04221e, 0x145e50, 0x56ac8c, 0xc4eac4, 0xfffce6};
 static const uint32_t RED_[5] = {0x000000, 0x2e1404, 0x8a4412, 0xe8903c, 0xffd490};
@@ -54,17 +54,14 @@ static int16_t SIN[1025];    // Q14, Bhaskara's rational sine
 static uint8_t SQ[4096];     // the root of sixteen times this
 static uint32_t INK[256], GLOW[256];
 static uint8_t KEY[513], FILL[513];  // by which way a place faces, 256 straight at the lamp: how much of the pale light it takes, and of the red
-static int16_t* Z = nullptr;         // how near the eye
-static uint8_t* I = nullptr;         // and which sphere it is
+static int32_t* Z = nullptr;         // for each LED how near the eye, and in the low eight bits which sphere it is
 static uint8_t lo[H], hi[H];         // the LEDs of a row anything covers, and one past them
-// a sphere: where it is and how thick, 16ths of an LED; what each lamp makes of it, and how that changes to the next one along
+// a sphere: where it is and how thick, 16ths of an LED; what each lamp makes of it
 struct Ball {
   int32_t x, y, z, r;
-  int32_t tx, ty, from, to, per;  // the slice of it that can be nearest, along the strand, and which way that runs across the panel
-  int32_t t[3];             // how far along the strand a place is from its middle, 256 to the next
-  int16_t a[6], b[6];
+  int16_t a[6];
   int16_t edge, rim;        // how fast an LED fills up inwards from the edge, and how near the eye it is full
-  int16_t dim, over;        // how much light reaches it, and how much is lost between two spheres
+  int16_t dim;              // how much light reaches it
 };
 static Ball ball[M];
 static uint32_t ph[14];
@@ -151,15 +148,7 @@ static void shape() {
     // each lamp with the part along the strand taken out, over how thick it is
     o.a[0] = ((lx - ((tx * a) >> 12)) * f) >> 11, o.a[1] = ((ly - ((ty * a) >> 12)) * f) >> 11, o.a[2] = ((lz - ((tz * a) >> 12)) * f) >> 11;
     o.a[3] = ((rx - ((tx * b) >> 12)) * f) >> 11, o.a[4] = ((ry - ((ty * b) >> 12)) * f) >> 11, o.a[5] = ((rz - ((tz * b) >> 12)) * f) >> 11;
-    o.edge = 2048 / o.r, o.rim = root((uint32_t)(32768 / o.edge)) + 1, o.over = imin(160, l * l * 32 / (o.r * o.r));
-    // only a slice of a sphere can be the nearest, the rest is inside the next ones
-    const int32_t half = ((l >> 1) + 8) * 4096;
-    o.tx = tx, o.ty = ty, o.from = -half - (tz > 0 ? tz * o.r : 0), o.to = half - (tz < 0 ? tz * o.r : 0), o.per = tx < 200 && tx > -200 ? 0 : 1048576 / tx;
-    o.t[0] = tx * 512 / l, o.t[1] = ty * 512 / l, o.t[2] = tz * 512 / l;
-  }
-  for (int32_t i = 0; i < M; i++) {
-    const int16_t *p = ball[i ? i - 1 : M - 1].a, *q = ball[i < M - 1 ? i + 1 : 0].a;
-    for (int32_t k = 0; k < 6; k++) ball[i].b[k] = (q[k] - p[k]) >> 1;
+    o.edge = 2048 / o.r, o.rim = root((uint32_t)(32768 / o.edge)) + 1;
   }
 }
 // the spheres, nearest kept
@@ -167,26 +156,18 @@ static void cast() {
   for (int32_t o = 0; o < N; o++) Z[o] = FAR_;
   memset(lo, W, H), memset(hi, 0, H);
   for (int32_t i = 0; i < M; i++) {
-    const int32_t cx = ball[i].x, cy = ball[i].y, cz = ball[i].z, r = ball[i].r, r2 = r * r, e = (r + 8) * (r + 8), tx = ball[i].tx, ty = ball[i].ty, from = ball[i].from, to = ball[i].to, per = ball[i].per;
+    const int32_t cx = ball[i].x, cy = ball[i].y, cz = ball[i].z, r = ball[i].r, r2 = r * r, e = (r + 8) * (r + 8);
     for (int32_t y = imax(0, (cy - r + 7) >> 4), y1 = imin(H - 1, (cy + r + 8) >> 4); y <= y1; y++) {
       const int32_t dy = y * 16 - cy, w = e - dy * dy;
       if (w <= 0) continue;
-      const int32_t h = SQ[imin(4095, w >> 4)], a = from - dy * ty, b = to - dy * ty;
-      int32_t left = -h, right = h;
-      if (per) {
-        const int32_t p = ((a >> 6) * per) >> 14, q = ((b >> 6) * per) >> 14;
-        left = imax(left, imin(p, q) - 16), right = imin(right, imax(p, q) + 16);
-      } else if (b + 200 * r < 0 || a - 200 * r > 0) continue;
-      const int32_t x0 = imax(0, (cx + left + 15) >> 4), x1 = imin(W - 1, (cx + right) >> 4);
+      const int32_t h = SQ[imin(4095, w >> 4)], x0 = imax(0, (cx - h + 15) >> 4), x1 = imin(W - 1, (cx + h) >> 4);
       if (x0 > x1) continue;
       if (x0 < lo[y]) lo[y] = x0;
       if (x1 >= hi[y]) hi[y] = x1 + 1;
       int32_t dx = x0 * 16 - cx, q = r2 - dy * dy - dx * dx;
-      int16_t* z = Z + y * W + x0;
-      uint8_t* n = I + y * W + x0;
-      for (const int16_t* end = z + (x1 - x0); z <= end; z++, n++) {
-        const int32_t v = cz + (q > 0 ? SQ[q >> 4] : 0);
-        if (v > *z) *z = v, *n = i;
+      int32_t* z = Z + y * W + x0;
+      for (const int32_t* end = z + (x1 - x0); z <= end; z++) {
+        *z = imax(*z, (cz + (q > 0 ? SQ[q >> 4] : 0)) * 256 + i);
         q -= 32 * dx + 256, dx += 16;
       }
     }
@@ -194,9 +175,8 @@ static void cast() {
 }
 
 void setup() {
-  if (!Z) Z = (int16_t*)PFMem::alloc(N * sizeof(int16_t));
-  if (!I) I = (uint8_t*)PFMem::alloc(N);
-  if (!Z || !I) return;
+  if (!Z) Z = (int32_t*)PFMem::alloc(N * sizeof(int32_t));
+  if (!Z) return;
   for (int32_t i = 0; i <= 512; i++) {
     const int32_t v = i * (512 - i), s = (int32_t)(((int64_t)v * 262144) / (1310720 - 4 * v));
     SIN[i] = s;
@@ -220,7 +200,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 1, &bendK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &weightK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &lampK, -1.0f, 1.0f, 2.0f / 48.0f);
-  if (!Z || !I) return;
+  if (!Z) return;
   readKnobs();
   if (input.btnPressed[0]) hand = -hand;
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
@@ -230,21 +210,20 @@ void update(float dt, const InputFrame& input) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (Z && I) {
+  if (Z) {
     for (int32_t y = 0; y < H; y++) {
       for (int32_t x = lo[y], x1 = hi[y], o = y * W + x; x < x1; x++, o++) {
         const int32_t z = Z[o];
         if (z == FAR_) continue;
-        const Ball& q = ball[I[o]];
-        const int32_t dx = x * 16 - q.x, dy = y * 16 - q.y, dz = z - q.z;
-        const int32_t on = clip((dx * q.t[0] + dy * q.t[1] + dz * q.t[2]) >> 12, -256, 256), full = 256 + ((on * on * q.over) >> 16);
-        const int32_t l = (dx * q.a[0] + dy * q.a[1] + dz * q.a[2] + (((dx * q.b[0] + dy * q.b[1] + dz * q.b[2]) >> 8) * on)) >> 11;
+        const Ball& q = ball[z & 255];
+        const int32_t dx = x * 16 - q.x, dy = y * 16 - q.y, dz = (z >> 8) - q.z;
+        const int32_t l = (dx * q.a[0] + dy * q.a[1] + dz * q.a[2]) >> 11;
         // an LED the edge runs through takes its share
         const int32_t by = dz < q.rim ? (q.dim * (96 + ((clip(128 + (((q.r * q.r - dx * dx - dy * dy) * q.edge) >> 8), 0, 256) * 160) >> 8))) >> 8 : q.dim;
-        uint32_t c = INK[imin(255, (KEY[clip(((l * full) >> 8) + 256, 0, 512)] * by) >> 8)];
+        uint32_t c = INK[imin(255, (KEY[clip(l + 256, 0, 512)] * by) >> 8)];
         // where the pale lamp is well up the red one is behind
         if (l <= 125) {
-          const int32_t b = (dx * q.a[3] + dy * q.a[4] + dz * q.a[5] + (((dx * q.b[3] + dy * q.b[4] + dz * q.b[5]) >> 8) * on)) >> 11, f = FILL[clip(((b * full) >> 8) + 256, 0, 512)];
+          const int32_t f = FILL[clip(((dx * q.a[3] + dy * q.a[4] + dz * q.a[5]) >> 11) + 256, 0, 512)];
           if (f) {
             // red and blue share a word with sixteen bits each; what goes over 255 stays there
             const uint32_t p = GLOW[imin(255, (f * by) >> 8)], rb = (c & 0xff00ff) + (p & 0xff00ff), g = (c & 0xff00) + (p & 0xff00);

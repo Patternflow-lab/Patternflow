@@ -20,7 +20,7 @@
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // microseconds, 60 ticks a second
 const M = 128; // spheres along the loop
-const FAR = -32768;
+const FAR = -1073741824;
 // each colour from its dimmest to its brightest: the pale lamp's, and the red one's
 const PALE = [0x000000, 0x04221e, 0x145e50, 0x56ac8c, 0xc4eac4, 0xfffce6];
 const RED = [0x000000, 0x2e1404, 0x8a4412, 0xe8903c, 0xffd490];
@@ -60,8 +60,8 @@ for (let i = 0; i <= 512; i++) {
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const newState = () => ({
   ph: new Uint32Array(14), acc: 0, want: [0, 512, 0, 15], is: [0, 512, 0, 15], hand: 1, wind: 4096, spin: 0,
-  Z: new Int16Array(N), I: new Uint8Array(N), lo: new Int16Array(H), hi: new Int16Array(H),
-  X: new Int32Array(M), Y: new Int32Array(M), D: new Int32Array(M), R: new Int32Array(M), A: new Int32Array(M * 6), B: new Int32Array(M * 6), T: new Int32Array(M * 3), U: new Int32Array(M * 5), E: new Int32Array(M), G: new Int32Array(M), C: new Int32Array(M),
+  Z: new Int32Array(N), lo: new Int16Array(H), hi: new Int16Array(H),
+  X: new Int32Array(M), Y: new Int32Array(M), D: new Int32Array(M), R: new Int32Array(M), A: new Int32Array(M * 6), E: new Int32Array(M), G: new Int32Array(M),
 });
 const wander = (s, i, by) => ((sin16(s.ph[i] >>> 16) * 5 + sin16(s.ph[i + 1] >>> 16) * 3) * by) >> 17; // up to by, either way
 function follow(s, by) {
@@ -75,7 +75,7 @@ function step(s) {
 }
 // where the loop is: the places, how thick, and what each lamp makes of it
 function shape(s) {
-  const [k1, k2, k3, k4] = s.is, { ph, X, Y, D, R, A, B, T, U, E, G, C } = s;
+  const [k1, k2, k3, k4] = s.is, { ph, X, Y, D, R, A, E, G } = s;
   const spin = ph[0] >>> 16, tw = (((k1 < 0 ? 22000 + ((k1 * 19000) >> 8) : 22000 + ((k1 * 18000) >> 8)) + wander(s, 1, 8000)) * s.wind) >> 12;
   const wave = 3600 + ((k1 * 1200) >> 8), wp = ph[3] >>> 16;
   const wide = 1330 - (((k1 + 256) * 190) >> 9) + wander(s, 4, 130), high = 3200 + wander(s, 5, 420), far = 4096 + wander(s, 2, 620); // 64ths of an LED; 4096 is as near as it was made
@@ -108,38 +108,27 @@ function shape(s) {
     // each lamp with the part along the strand taken out, over how thick it is
     A[o] = ((lx - ((tx * a) >> 12)) * f) >> 11, A[o + 1] = ((ly - ((ty * a) >> 12)) * f) >> 11, A[o + 2] = ((lz - ((tz * a) >> 12)) * f) >> 11;
     A[o + 3] = ((rx - ((tx * b) >> 12)) * f) >> 11, A[o + 4] = ((ry - ((ty * b) >> 12)) * f) >> 11, A[o + 5] = ((rz - ((tz * b) >> 12)) * f) >> 11;
-    E[i] = (2048 / R[i]) | 0, C[i] = Math.min(160, ((l * l * 32) / (R[i] * R[i])) | 0);
-    // only a slice of a sphere can be the nearest, the rest is inside the next ones: from where to where along the strand, and which way that runs across the panel
-    const half = ((l >> 1) + 8) * 4096;
-    U[i * 5] = tx, U[i * 5 + 1] = ty, U[i * 5 + 2] = -half - (tz > 0 ? tz * R[i] : 0), U[i * 5 + 3] = half - (tz < 0 ? tz * R[i] : 0), U[i * 5 + 4] = Math.abs(tx) < 200 ? 0 : (1048576 / tx) | 0;
-    // how far along the strand a place is from this sphere's middle, 256 to the next sphere
-    T[i * 3] = ((tx * 512) / l) | 0, T[i * 3 + 1] = ((ty * 512) / l) | 0, T[i * 3 + 2] = ((tz * 512) / l) | 0;
+    E[i] = (2048 / R[i]) | 0;
   }
-  for (let i = 0; i < M; i++) for (let k = 0; k < 6; k++) B[i * 6 + k] = (A[((i + 1) % M) * 6 + k] - A[((i + M - 1) % M) * 6 + k]) >> 1;
 }
 // the spheres, nearest kept
 function cast(s) {
-  const { Z, I, X, Y, D, R, U, lo, hi } = s;
+  const { Z, X, Y, D, R, lo, hi } = s;
   Z.fill(FAR), lo.fill(W), hi.fill(-1);
   for (let i = 0; i < M; i++) {
-    const cx = X[i], cy = Y[i], cz = D[i], r = R[i], r2 = r * r, e = (r + 8) * (r + 8), u = i * 5, tx = U[u], ty = U[u + 1], from = U[u + 2], to = U[u + 3], per = U[u + 4];
+    const cx = X[i], cy = Y[i], cz = D[i], r = R[i], r2 = r * r, e = (r + 8) * (r + 8);
     for (let y = Math.max(0, (cy - r + 7) >> 4), y1 = Math.min(H - 1, (cy + r + 8) >> 4); y <= y1; y++) {
       const dy = y * 16 - cy, w = e - dy * dy;
       if (w <= 0) continue;
-      const h = SQ[Math.min(4095, w >> 4)], a = from - dy * ty, b = to - dy * ty;
-      let left = -h, right = h;
-      if (per) {
-        const p = ((a >> 6) * per) >> 14, q = ((b >> 6) * per) >> 14;
-        left = Math.max(left, Math.min(p, q) - 16), right = Math.min(right, Math.max(p, q) + 16);
-      } else if (b + 200 * r < 0 || a - 200 * r > 0) continue;
-      const x0 = Math.max(0, (cx + left + 15) >> 4), x1 = Math.min(W - 1, (cx + right) >> 4);
+      const h = SQ[Math.min(4095, w >> 4)], x0 = Math.max(0, (cx - h + 15) >> 4), x1 = Math.min(W - 1, (cx + h) >> 4);
       if (x0 > x1) continue;
       if (x0 < lo[y]) lo[y] = x0;
       if (x1 > hi[y]) hi[y] = x1;
       let dx = x0 * 16 - cx, q = r2 - dy * dy - dx * dx;
       for (let x = x0, o = y * W + x0; x <= x1; x++, o++) {
-        const z = cz + (q > 0 ? SQ[q >> 4] : 0);
-        if (z > Z[o]) Z[o] = z, I[o] = i;
+        // how near the eye, and in the low eight bits whose it is
+        const z = (cz + (q > 0 ? SQ[q >> 4] : 0)) * 256 + i;
+        if (z > Z[o]) Z[o] = z;
         q -= 32 * dx + 256, dx += 16;
       }
     }
@@ -158,15 +147,14 @@ export function update(dt, input, params) {
   shape(s), cast(s);
 }
 export function draw(display, params) {
-  const { Z, I, X, Y, D, R, A, B, T, E, G, C, lo, hi } = params.st;
+  const { Z, X, Y, D, R, A, E, G, lo, hi } = params.st;
   for (let y = 0; y < H; y++) for (let x = lo[y], o = y * W + x; x <= hi[y]; x++, o++) {
     const z = Z[o];
     if (z === FAR) continue;
-    const i = I[o], dx = x * 16 - X[i], dy = y * 16 - Y[i], dz = z - D[i], k = i * 6;
-    const j = i * 3, on = clip((dx * T[j] + dy * T[j + 1] + dz * T[j + 2]) >> 12, -256, 256), full = 256 + ((on * on * C[i]) >> 16);
-    const l = (dx * A[k] + dy * A[k + 1] + dz * A[k + 2] + (((dx * B[k] + dy * B[k + 1] + dz * B[k + 2]) >> 8) * on)) >> 11, v = KEY[clip(((l * full) >> 8) + 256, 0, 512)];
+    const i = z & 255, dx = x * 16 - X[i], dy = y * 16 - Y[i], dz = (z >> 8) - D[i], k = i * 6;
+    const l = (dx * A[k] + dy * A[k + 1] + dz * A[k + 2]) >> 11, v = KEY[clip(l + 256, 0, 512)];
     // where the pale lamp is well up the red one is behind
-    const b = l > 125 ? -256 : (dx * A[k + 3] + dy * A[k + 4] + dz * A[k + 5] + (((dx * B[k + 3] + dy * B[k + 4] + dz * B[k + 5]) >> 8) * on)) >> 11, f = FILL[clip(((b * full) >> 8) + 256, 0, 512)];
+    const f = l > 125 ? 0 : FILL[clip(((dx * A[k + 3] + dy * A[k + 4] + dz * A[k + 5]) >> 11) + 256, 0, 512)];
     // an LED the edge runs through takes its share
     const edge = clip(128 + (((R[i] * R[i] - dx * dx - dy * dy) * E[i]) >> 8), 0, 256), by = (G[i] * (96 + ((edge * 160) >> 8))) >> 8, p = INK[Math.min(255, (v * by) >> 8)], q = GLOW[Math.min(255, (f * by) >> 8)];
     const r = Math.min(255, (p >> 16) + (q >> 16)), gr = Math.min(255, ((p >> 8) & 255) + ((q >> 8) & 255)), bl = Math.min(255, (p & 255) + (q & 255));
