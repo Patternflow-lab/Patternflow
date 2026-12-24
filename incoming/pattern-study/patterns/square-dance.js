@@ -20,7 +20,7 @@
 const W = 64, H = 128;
 const TICK = 16667; // microseconds, 60 ticks a second
 const NH = 512; // ticks the middle square's steps are remembered
-const NR = 40, NE = 480; // rings at once, and edges of all of them together
+const NR = 32, NE = 480; // rings at once, and edges of all of them together
 const INK = [0xffe9c4, 0x24104c, 0xd02c48, 0x1a9e9a]; // cream, violet, red, teal
 // Four rings at a time take one of these orders. Each begins with cream or violet and ends with red or teal, so any may follow any;
 // red never lies on teal, and no four go without violet.
@@ -122,19 +122,18 @@ const ago = (T, at, u) => {
 
 export function setup() {}
 export function update(dt, input, params) {
-  const first = !params.st;
-  if (first) params.st = newState();
+  if (!params.st) {
+    const s = (params.st = newState());
+    s.rs = rnd32() || 1;
+    s.seed = rnd(s, 65536);
+    for (let i = 0; i < NH; i++) step(s); // eight and a half seconds danced already
+  }
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   const kn = (v, a, b) => clip(Math.floor(v * 256), a, b);
   s.k1 = kn(kv[0], -256, 256);
   s.k2 = kn(kv[1], 0, 1024);
   s.k3 = kn(kv[2], -256, 256);
   s.k4 = kn(kv[3], -256, 256);
-  if (first) {
-    s.rs = rnd32() || 1;
-    s.seed = rnd(s, 65536);
-    for (let i = 0; i < NH; i++) step(s);
-  }
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) s.acc -= TICK, step(s);
 }
@@ -150,13 +149,13 @@ export function draw(display, params) {
   const n = (sides + 255) >> 8, turn = Math.floor(16777216 / sides);
   // the floor: how wide and high the place of one nest is, Q8 LED, breathing slowly, and where the panel lies on it
   const cw = mid(k4 < 0 ? mid(92, 110, dn4) * 256 : mid(23552, 8192, up4), 0, ((s.w >> 8) * (256 - up4)) >> 16);
-  const ch = mid(k4 < 0 ? mid(104, 190, dn4) * 256 : mid(26624, 8192, up4), 0, ((s.h >> 8) * (256 - up4)) >> 16);
+  const ch = mid(k4 < 0 ? mid(88, 190, dn4) * 256 : mid(22528, 8192, up4), 0, ((s.h >> 8) * (256 - up4)) >> 16);
   const left = (cw >> 1) - (W << 7) + (((((s.fx >> 8) * (256 - dn4)) >> 8) * (cw >> 8)) >> 8);
   const top = (ch >> 1) - (H << 7) + (((((s.fy >> 8) * (256 - dn4)) >> 8) * (ch >> 8)) >> 8);
   const tx0 = Math.floor(left / cw), ty0 = Math.floor(top / ch);
   // How far out ring u stands: size * (2 to the u * grow, less one), so the ones in the middle are even and the outer ones wider and wider.
   let size = k2 < 512 ? mid(12000, 7680, k2 >> 1) : mid(7680, 15360, (k2 - 512) >> 1);
-  size = (size * (k4 < 0 ? mid(256, 350, dn4) : mid(256, 146, up4))) >> 8;
+  size = (size * (k4 < 0 ? mid(256, 420, dn4) : mid(256, 146, up4))) >> 8;
   size = (size * (sides < 1024 ? 130 + ((126 * (sides - 512)) >> 9) : 256 + ((sides - 1024) >> 5))) >> 8;
   size = (size * mid(mid(256, 340, k3 < 0 ? -k3 : 0), 330, up3)) >> 8;
   let grow = k2 < 512 ? mid(41000, 17000, k2 >> 1) : mid(17000, 5200, (k2 - 512) >> 1);
