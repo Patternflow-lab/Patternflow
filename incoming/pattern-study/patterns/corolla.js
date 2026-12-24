@@ -57,14 +57,14 @@ const RAD = Int32Array.from({ length: BINS }, (_, i) => root((i * 2 + 1) * 26214
 const SEEN = new Uint8Array(2048); // how bright that much light looks: faint light is lifted a little, so that the thin part of a petal shows
 for (let i = 0; i < 2048; i++) {
   const v = root(i * 2097152), r = (v + i * 224) >> 3, w = Math.floor((r * r) / (r + 4000)); // Q16
-  const l = Math.min(255, Math.floor((w * 256 * 8) / (w * 7 + 65536)));
-  SEEN[i] = Math.floor((l * l * (l + 1020)) / 325125); // and the sheets lie dark, so that the folds are what is seen
+  const l = Math.min(255, Math.floor((w * 256 * 9) / (w * 7 + 65536)));
+  SEEN[i] = Math.floor((l * (l + 80)) / 335); // and the sheets lie dark, so that the folds are what is seen
 }
 const INV = Uint16Array.from({ length: 2048 }, (_, i) => Math.min(65535, Math.floor(2097152 / (i + 1)))); // to divide by that much light
 const TINT = new Uint32Array(81 * 256); // by how much of the light is the outer kind, and how bright it is
 for (let f = 0; f <= 80; f++)
   for (let l = 0; l < 256; l++) {
-    const w = ease(Math.floor((l * 256) / 150)), h = ease(Math.floor(((l - 198) * 256) / 57));
+    const w = ease(Math.floor((l * 256) / 150)), h = ease(Math.floor(((l - 206) * 256) / 49));
     let c = 0;
     for (let s = 16; s >= 0; s -= 8) {
       const e = Math.min(4, f >> 4), t = f - 16 * e, at = (k) => (((HUE[e][k] >> s) & 255) * (16 - t) + ((HUE[e + 1][k] >> s) & 255) * t) >> 4;
@@ -89,8 +89,8 @@ function walk(s) {
 function aim(s, i) {
   const { ph } = s, k1 = s.is[0];
   let a, q;
-  if (i === 0) a = 2500 + ((2000 * sway(s, 1, 4)) >> 14), q = (ph[0] >>> 16) * 2 + ((9000 * sway(s, 5, 8)) >> 14);
-  else if (i === 1) a = 8200 + ((1500 * sway(s, 3, 6)) >> 14), q = s.lamp * 3 + 32768 - ((6700 * sin(s.lamp * 2)) >> 14) + ((6200 * clip(sway(s, 9, 4) * 4, -16384, 16384)) >> 14);
+  if (i === 0) a = 4600 + ((1600 * sway(s, 1, 4)) >> 14), q = (ph[0] >>> 16) * 2 + ((9000 * sway(s, 5, 8)) >> 14);
+  else if (i === 1) a = 8200 + ((1500 * sway(s, 3, 6)) >> 14), q = s.lamp * 3 + 53248 - ((5000 * sin(s.lamp * 2)) >> 14) + ((5500 * clip(sway(s, 9, 4) * 4, -16384, 16384)) >> 14);
   else a = 3500 + ((1300 * sway(s, 9, 1)) >> 14), q = (ph[11] >>> 16) + ((9000 * sway(s, 6, 3)) >> 14);
   // toward two lobes or toward four
   if (k1 < 0) a += i === 0 ? (-k1 * 5200) >> 8 : i === 1 ? (k1 * 2600) >> 8 : (k1 * 1200) >> 8;
@@ -122,12 +122,12 @@ function curve(s) {
   for (let i = 0; i < 64; i++) s.LIT[i] = (ease(Math.floor(((i - 32 + lo) * 256) / hi)) * s.dim) >> 8;
   const al = ((-2600 + k2 * 9 + ((2000 * sway(s, 8, 2)) >> 14)) * slack + 2400 * (256 - slack)) >> 8, ep = 1500 + ((900 * sway(s, 4, 9)) >> 14), rip = ((3300 + ((k3 * (k3 < 0 ? 3300 : 500)) >> 8)) * slack) >> 8, wave = 270000 + (k3 > 0 ? k3 * 400 : 0), run = s.ph[10] >>> 16, deep = 60 - ((k3 * (k3 < 0 ? 196 : 60)) >> 8), fine = 80 + (k3 > 0 ? k3 >> 2 : 0);
   for (let i = 0; i < BINS; i++) {
-    const r = RAD[i], near = ease((r - 4000) >> 5);
+    const r = RAD[i], near = ease((r - 6800) >> 5);
     T[i] = al - ((ep * i) >> 9) + ((((rip * near) >> 8) * cos(((r * (wave >> 4)) >> 10) - run)) >> 14);
     // how much light goes through: none at the very rim, and none in the middle, where it would all come down in a knot
-    const lit = (ease((15200 - r) >> 5) * ease((r - 5750) >> 5) * 2040) >> 16, pleat = deep + (((cos(r * fine - (s.ph[8] >>> 16)) + 16384) * (256 - deep)) >> 15);
+    const lit = (ease((15200 - r) >> 5) * ((ease((r - 5500) >> 5) * ease((r - 5500) >> 5)) >> 8) * 2040) >> 16, pleat = deep + (((cos(r * fine - (s.ph[8] >>> 16)) + 16384) * (256 - deep)) >> 15);
     E[i] = (lit * pleat) >> 8;
-    M[i] = 28 + ((ease((r - 7200) >> 5) * 199) >> 8);
+    M[i] = 28 + ((ease((r - 7600) >> 5) * 199) >> 8);
   }
 }
 // the frame follows the light: where the rays of the last tick came down, and how far from the middle, so that the flower stays whole and in the middle of the panel

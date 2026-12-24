@@ -96,8 +96,8 @@ static void walk() {
 static void aim(int32_t i) {
   const int32_t k1 = is_[0];
   int32_t a, r;
-  if (i == 0) a = 2500 + ((2000 * sway(1, 4)) >> 14), r = (int32_t)(ph[0] >> 16) * 2 + ((9000 * sway(5, 8)) >> 14);
-  else if (i == 1) a = 8200 + ((1500 * sway(3, 6)) >> 14), r = lamp * 3 + 32768 - ((6700 * sin16(lamp * 2)) >> 14) + ((6200 * clip(sway(9, 4) * 4, -16384, 16384)) >> 14);
+  if (i == 0) a = 4600 + ((1600 * sway(1, 4)) >> 14), r = (int32_t)(ph[0] >> 16) * 2 + ((9000 * sway(5, 8)) >> 14);
+  else if (i == 1) a = 8200 + ((1500 * sway(3, 6)) >> 14), r = lamp * 3 + 53248 - ((5000 * sin16(lamp * 2)) >> 14) + ((5500 * clip(sway(9, 4) * 4, -16384, 16384)) >> 14);
   else a = 3500 + ((1300 * sway(9, 1)) >> 14), r = (int32_t)(ph[11] >> 16) + ((9000 * sway(6, 3)) >> 14);
   // toward two lobes or toward four
   if (k1 < 0) a += i == 0 ? (-k1 * 5200) >> 8 : i == 1 ? (k1 * 2600) >> 8 : (k1 * 1200) >> 8;
@@ -130,9 +130,9 @@ static void curve() {
   const int32_t al = ((-2600 + k2 * 9 + ((2000 * sway(8, 2)) >> 14)) * slack + 2400 * (256 - slack)) >> 8, ep = 1500 + ((900 * sway(4, 9)) >> 14), rip = ((3300 + ((k3 * (k3 < 0 ? 3300 : 500)) >> 8)) * slack) >> 8, wave = 270000 + (k3 > 0 ? k3 * 400 : 0), run = ph[10] >> 16, deep = 60 - ((k3 * (k3 < 0 ? 196 : 60)) >> 8), fine = 80 + (k3 > 0 ? k3 >> 2 : 0);
   for (int32_t i = 0; i < BINS; i++) {
     const int32_t r = RAD[i];
-    T[i] = al - ((ep * i) >> 9) + ((((rip * ease((r - 4000) >> 5)) >> 8) * cos16(((r * (wave >> 4)) >> 10) - run)) >> 14);
+    T[i] = al - ((ep * i) >> 9) + ((((rip * ease((r - 6800) >> 5)) >> 8) * cos16(((r * (wave >> 4)) >> 10) - run)) >> 14);
     // how much light goes through: none at the very rim, and none in the middle, where it would all come down in a knot
-    const int32_t lit = (ease((15200 - r) >> 5) * ease((r - 5750) >> 5) * 2040) >> 16, pleat = deep + (((cos16(r * fine - (int32_t)(ph[8] >> 16)) + 16384) * (256 - deep)) >> 15);
+    const int32_t lit = (ease((15200 - r) >> 5) * ((ease((r - 5500) >> 5) * ease((r - 5500) >> 5)) >> 8) * 2040) >> 16, pleat = deep + (((cos16(r * fine - (int32_t)(ph[8] >> 16)) + 16384) * (256 - deep)) >> 15);
     E[i] = (lit * pleat) >> 8;
   }
 }
@@ -218,17 +218,17 @@ void setup() {
   // one grid, shifted every tick, thirty-two ways in turn and each row in its own order, so that the light falls between where it fell before
   for (int32_t i = 0; i < 32; i++) OX[i] = (((i * 19) & 31) * (XS[1] - XS[0])) >> 5, OY[i] = (((i * 27) & 31) * (YS[1] - YS[0])) >> 5;
   for (int32_t j = 0; j < GY; j++) ROW[j] = ((j * j * 7919 + j * 104729) >> 9) & 31;
-  for (int32_t i = 0; i < BINS; i++) RAD[i] = root((i * 2 + 1) * 262144), M[i] = 28 + ((ease((RAD[i] - 7200) >> 5) * 199) >> 8);
+  for (int32_t i = 0; i < BINS; i++) RAD[i] = root((i * 2 + 1) * 262144), M[i] = 28 + ((ease((RAD[i] - 7600) >> 5) * 199) >> 8);
   // faint light is lifted a little, so that the thin part of a petal shows
   for (int32_t i = 0; i < 2048; i++) {
     const uint32_t s = root((uint32_t)i * 2097152u), r = (s + i * 224) >> 3, w = r * r / (r + 4000);  // Q16
-    const int32_t l = imin(255, w * 256 * 8 / (w * 7 + 65536));
-    SEEN[i] = l * l * (l + 1020) / 325125;  // and the sheets lie dark, so that the folds are what is seen
+    const int32_t l = imin(255, w * 256 * 9 / (w * 7 + 65536));
+    SEEN[i] = l * (l + 80) / 335;  // and the sheets lie dark, so that the folds are what is seen
     INV[i] = imin(65535, 2097152 / (i + 1));
   }
   for (int32_t f = 0; f <= 80; f++)
     for (int32_t l = 0; l < 256; l++) {
-      const int32_t e = imin(4, f >> 4), t = f - 16 * e, w = ease(l * 256 / 150), h = ease((l - 198) * 256 / 57);
+      const int32_t e = imin(4, f >> 4), t = f - 16 * e, w = ease(l * 256 / 150), h = ease((l - 206) * 256 / 49);
       uint32_t c = 0;
       for (int32_t s = 16; s >= 0; s -= 8) {
         int32_t at[3];
