@@ -215,7 +215,7 @@ static void land() {
   }
   // the lamp keeps to one side of the folds, so that each has a bright face and a dark one
   const int32_t from = lean + 27500 + wander(9, 5000) + wander(10, 2600) + ((k4 * 30000) >> 8);
-  lx = cos16(from), ly = sin16(from), low = 140 - ((k3 * (k3 < 0 ? 150 : 25)) >> 8);
+  lx = cos16(from), ly = sin16(from), low = 140 - ((k3 * (k3 < 0 ? 150 : 50)) >> 8);
 }
 // how high the dark stands over the ground: over B the top of the lamp shows, and over A all of it. Each place takes it from the two before it on the lamp's side, whichever is higher of the ground there and the dark
 static void cast() {
