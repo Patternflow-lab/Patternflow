@@ -117,7 +117,7 @@ function shape(s) {
   for (let i = 0; i < M; i++) {
     const o = i * 9, p = ((i + M - 1) % M) * 9, q = ((i + 1) % M) * 9;
     for (let j = 0; j < J; j++) {
-      const v = ((j * 256) / 3 - 256) | 0, g = ((v * v) >> 8) - 102;
+      const v = (((j * 256) / 3) | 0) - 256, g = ((v * v) >> 8) - 102;
       const ax = (P[q] - P[p] + (((P[q + 3] - P[p + 3]) * v + (P[q + 6] - P[p + 6]) * g) >> 8)) >> 1, ay = (P[q + 1] - P[p + 1] + (((P[q + 4] - P[p + 4]) * v + (P[q + 7] - P[p + 7]) * g) >> 8)) >> 1, az = (P[q + 2] - P[p + 2] + (((P[q + 5] - P[p + 5]) * v + (P[q + 8] - P[p + 8]) * g) >> 8)) >> 1;
       const bx = P[o + 3] + ((P[o + 6] * v) >> 7), by = P[o + 4] + ((P[o + 7] * v) >> 7), bz = P[o + 5] + ((P[o + 8] * v) >> 7);
       const nx = clip((ay * bz - az * by) >> 10, -32767, 32767), ny = clip((az * bx - ax * bz) >> 10, -32767, 32767), nz = clip((ax * by - ay * bx) >> 10, -32767, 32767);
