@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Tessera
 // Family:  geometry
-// Idea:    A rose window that never settles. Five sets of ruled lines cross the whole panel and bow about its middle, and every tile between them is painted by how many lines lie before it, so flowers of flat colour keep opening there and run outward ring by ring. The lines swell and turn in surges, and a lamp wanders behind the glass and leaves the rest of it in embers.
+// Idea:    A rose window that never settles. Five sets of ruled lines cross the whole panel and bow about its middle, and every piece of glass between them is coloured by how many lines lie before it, so flowers keep opening there and run outward ring by ring. The lead swells and turns in surges, and a lamp wanders behind the glass and leaves the rest of it in embers.
 // Author:  patternflow-lab
 // Date:    2026-12-24
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -13,16 +13,16 @@
 //
 // Knob 1: Bow. How the lines bend about the middle. An open flower at 0; toward 1 they draw in to rings of petals; toward -1 they are wound into a whirl.
 // Knob 2: Folds. How many sets of lines there are: three make a dome of kites, four a net, five stars and pentagons (where it opens), seven a thicket of small petals.
-// Knob 3: Inlay. What a tile is. Solid at 0; toward -1 it shrinks to a bright stone in the dark; toward 1 it is inlaid with frame within frame of another colour.
+// Knob 3: Inlay. How the glass is set. In dark lead at 0; toward -1 the lead melts away and the flat colours touch; toward 1 every tile is hollowed out into outline within outline.
 // Knob 4: Size. How large the tiles are: four or five fill the panel at -1, some hundreds at 1.
-// Buttons: K1 tap strikes the middle. A ring bends every line it crosses on its way to the edges, the tiles jump outward and settle, the lamp flares until the whole panel is lit, and the window turns the other way.
+// Buttons: K1 tap strikes the middle. A ring bends every line it crosses on its way to the edges, the glass jumps outward and settles, the lamp flares until the whole panel is lit, and the window turns the other way.
 
 const W = 64, H = 128, SETS = 7, COLOURS = 8, LEVELS = 64, RINGS = 1136; // sets of lines at most; steps of the radius, 16 to an LED
 const TICK = 16667; // microseconds, 60 ticks a second
 const HITS = 3, REACH = 272; // knocks on their way out at once, and how far to each side of itself one bends the lines
 const PAINT = [0x0c0e30, 0x182c7c, 0x1f6f9c, 0x6fc4b8, 0xf4e8c4, 0xf2703c, 0xa01c40, 0x3c1048]; // ink, navy, blue, mint, cream, coral, crimson, plum, and ink again
-const STONE = [0x1c2c80, 0x2c48b0, 0x24a0c0, 0x80dcc8, 0xf4e8c4, 0xf4783c, 0xc02850, 0x5c24a0]; // the same as stones in the dark
-const DUSK = [0x04040e, 0x0a1238, 0x0c2c4c, 0x104450, 0x6c3a14, 0x5a1a10, 0x3c0a1c, 0x200a30]; // what each sinks to away from the lamp: cream to amber, mint to deep blue
+const STONE = [0x1c2c80, 0x2c48b0, 0x24a0c0, 0x80dcc8, 0xf4e8c4, 0xf4783c, 0xc02850, 0x5c24a0]; // the deeper colours of leaded glass
+const DUSK = [0x05061a, 0x0a1450, 0x0a2c58, 0x0a4a5c, 0x7a2410, 0x66100c, 0x480820, 0x260a48]; // what each sinks to away from the lamp: cream to ember, mint to deep blue
 // how fast each clock runs, 2^32 to a turn: the two that swell it, the one that turns it, two that carry it about, two that slide the sets, the wave, and two for the way the colours lean and the lamp goes, and one for the paint
 const RATE = [15949858, 9797770, 7974929, 1936769, 1287381, 1583593, 6038161, 17089134, 808886, 489889, 737976];
 
@@ -82,7 +82,7 @@ function step(s) {
 
 export function draw(display, params) {
   const s = params.st, k = [0, 1, 2, 3].map((i) => (s.k[i] + 128) >> 8), swing = (i, by) => (sin16(s.ph[i] >>> 16) * by) >> 14;
-  const bow = 140 + ((k[0] * (k[0] < 0 ? 396 : 180)) >> 8), folds = 768 + k[1], more = folds - 1280;
+  const bow = 110 + ((k[0] * (k[0] < 0 ? 366 : 210)) >> 8), folds = 768 + k[1], more = folds - 1280;
   // how far apart the lines of a set are, Q8 of an LED, and how many there are to an LED, Q16
   const apart = (7000 * two(swing(0, 1200) + swing(1, 700) + s.kick - k[3] * 12 + ((750 * more) >> 8) - ((((77 * more) >> 8) * more) >> 8))) >> 14, per = fl(16777216 / apart);
   // each set: which way it looks, how far along it is, and how much of it there is yet
@@ -98,20 +98,21 @@ export function draw(display, params) {
   // what the radius adds to every set: the bow, the wave, the knocks; and how far it is wound
   const bend = bow > 0 ? (bow * per * 5) >> 10 : 0, wound = bow < 0;
   for (let i = 0; i < RINGS; i++) {
-    s.push[i] = ((bend * BOWED[i]) >> 8) + ((sin16(((i * 855) >> 4) - (s.ph[7] >>> 16)) * per * 3) >> 14);
+    s.push[i] = ((bend * BOWED[i]) >> 8) + ((sin16(((i * 855) >> 4) - (s.ph[7] >>> 16)) * per) >> 14);
     if (wound) { const a = (WOUND[i] * -bow) >> 8; s.wc[i] = cos16(a), s.ws[i] = sin16(a); }
   }
   for (const h of s.hit) if (h >= 0) {
     const mid = (h * 222) >> 4;
     for (let i = Math.max(0, mid - REACH); i < Math.min(RINGS, mid + REACH); i++) s.push[i] += ((16384 + cos16((i - mid) * 120)) * 29491) >> 14;
   }
-  const dark = Math.max(0, -k[2]), frame = Math.max(0, k[2]), P = [];
+  // the lead between the tiles, thinner where the petals crowd, and the deeper colours the glass has inside it
+  const lead = Math.min(256, 256 + k[2]), frame = Math.max(0, k[2]), dark = (lead * 150) >> 8, P = [];
   // the paints move up by one in some twelve seconds, each melting into the next, and a lamp wanders behind the glass, which a knock turns up: the colours for each step of its light, and its light along the panel and across
   const hue = s.ph[10] >>> 21, melt = (a, i) => mix(a[(i + (hue >> 8)) & 7], a[(i + (hue >> 8) + 1) & 7], hue & 255);
   for (let l = 0; l <= LEVELS; l++) for (let i = 0; i < COLOURS; i++) P.push(mix(melt(DUSK, i), mix(melt(PAINT, i), melt(STONE, i), dark), l * 4));
-  const lampX = 504 + ((sin16((s.ph[3] + s.ph[8]) >>> 16) * 200) >> 14), lampY = 1016 + ((sin16((s.ph[4] + s.ph[9]) >>> 16) * 560) >> 14), power = 92 + (s.kick >> 4);
-  const along = Array.from({ length: W }, (_, x) => glow(16 * x - lampX));
-  const gap = (dark * apart * 22) >> 16, rim = 1894 - ((1280 * root(frame * 256)) >> 8), rims = fl(1048576 / rim), full = Math.min(256, frame * 4);
+  const lampX = 504 + ((sin16((s.ph[3] + s.ph[8]) >>> 16) * 200) >> 14), lampY = 1016 + ((sin16((s.ph[4] + s.ph[9]) >>> 16) * 560) >> 14), power = 150 + (s.kick >> 4);
+  const along = Array.from({ length: W / 2 }, (_, x) => glow(32 * x + 8 - lampX)); // one for two LEDs
+  const gap = (((lead * (256 - ((Math.max(0, k[0]) * 200) >> 8))) >> 8) * apart * 9) >> 16, rim = 1894 - ((900 * root(frame * 256)) >> 8), rims = fl(1048576 / rim), full = Math.min(256, frame * 4);
   for (let y = 0; y < H; y++) for (let x = 0, lamp = glow(16 * y - lampY) * power; x < W; x++) {
     const r = FAR[(y < 64 ? 63 - y : y - 64) * 32 + (x < 32 ? 31 - x : x - 32)], g = s.push[r];
     let px = (2 * x - 63) * 128, py = (2 * y - 127) * 128;
@@ -122,16 +123,14 @@ export function draw(display, params) {
       const u = ((px * X[i] + py * Y[i]) >> 8) + at[i] + ((g * own[i]) >> 8), f = (u << 16) >> 16;
       n += u >> 16, near = Math.min(near, f < 0 ? 1 - 2 * f : 2 * f);
     }
-    const d = ((near >> 1) * apart) >> 16, L = Math.min(LEVELS, (along[x] * (lamp >> 8)) >> 20) * COLOURS;
+    const d = ((near >> 1) * apart) >> 16, L = Math.min(LEVELS, (along[x >> 1] * (lamp >> 8)) >> 20) * COLOURS;
     let c = P[L + (n & 7)];
-    if (dark) c = mix(0, c, clip(d - gap + 128, 0, 256));
-    else {
-      if (frame && d > 256) {
-        const q = (((d - 256) * rims) >> 12) + 96, f = q & 255;
-        if (q & 256) c = mix(c, P[L + ((n + 3) & 7)], (Math.min(256, ((Math.min(f, 256 - f) * rim) >> 8) + 128) * full) >> 8);
-      }
-      if (d < 128) c = mix(c, P[L + ((near & 1 ? n + 1 : n - 1) & 7)], 128 - d);
+    if (frame && d > gap + 200) {
+      const q = (((d - gap - 200) * rims) >> 12) + 128, f = q & 255;
+      if (q & 256) c = mix(c, 0, (Math.min(256, ((Math.min(f, 256 - f) * rim) >> 8) + 128) * full) >> 8);
     }
+    if (lead < 64 && d < 128) c = mix(c, P[L + ((near & 1 ? n + 1 : n - 1) & 7)], 128 - d);
+    if (lead) c = mix(0, c, 256 - (((256 - clip(d - gap + 128, 0, 256)) * Math.min(64, lead)) >> 6));
     display.setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
   }
 }

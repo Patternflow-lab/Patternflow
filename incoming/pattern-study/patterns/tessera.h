@@ -39,8 +39,8 @@ constexpr int32_t TICK = 16667;                         // microseconds, 60 tick
 constexpr int32_t HITS = 3, REACH = 272;                // knocks on their way out at once, and how far to each side of itself one bends the lines
 constexpr int32_t CLOCKS = 11;
 static const uint32_t PAINT[COLOURS] = {0x0c0e30, 0x182c7c, 0x1f6f9c, 0x6fc4b8, 0xf4e8c4, 0xf2703c, 0xa01c40, 0x3c1048};  // ink, navy, blue, mint, cream, coral, crimson, plum, and ink again
-static const uint32_t STONE[COLOURS] = {0x1c2c80, 0x2c48b0, 0x24a0c0, 0x80dcc8, 0xf4e8c4, 0xf4783c, 0xc02850, 0x5c24a0};  // the same as stones in the dark
-static const uint32_t DUSK[COLOURS] = {0x04040e, 0x0a1238, 0x0c2c4c, 0x104450, 0x6c3a14, 0x5a1a10, 0x3c0a1c, 0x200a30};   // what each sinks to away from the lamp: cream to amber, mint to deep blue
+static const uint32_t STONE[COLOURS] = {0x1c2c80, 0x2c48b0, 0x24a0c0, 0x80dcc8, 0xf4e8c4, 0xf4783c, 0xc02850, 0x5c24a0};  // the deeper colours of leaded glass
+static const uint32_t DUSK[COLOURS] = {0x05061a, 0x0a1450, 0x0a2c58, 0x0a4a5c, 0x7a2410, 0x66100c, 0x480820, 0x260a48};   // what each sinks to away from the lamp: cream to ember, mint to deep blue
 // how fast each clock runs, 2^32 to a turn: the two that swell it, the one that turns it, two that carry it about, two that slide the sets, the wave, and two for the way the colours lean and the lamp goes, and one for the paint
 static const uint32_t RATE[CLOCKS] = {15949858, 9797770, 7974929, 1936769, 1287381, 1583593, 6038161, 17089134, 808886, 489889, 737976};
 
@@ -138,15 +138,50 @@ void update(float dt, const InputFrame& input) {
   while (acc >= TICK) acc -= TICK, step();
 }
 
+static int32_t X[SETS], Y[SETS], at[SETS];                                       // each set: how much further along it an LED is than its neighbour, and where the middle stands
+static int32_t add[FRAME_W], px[FRAME_W], py[FRAME_W], n[FRAME_W], near_[FRAME_W];  // along a row: what the radius adds, where a wound LED comes from, the lines before it, the nearest
+// a set seen from an LED: the lines before it are counted, and the nearest is kept, doubled, and odd if it lies ahead. SIDE is only asked for where two colours touch
+template <bool SIDE>
+static inline void see(int32_t u, int32_t& count, int32_t& least) {
+  const int32_t f = (int16_t)u, s = f >> 31, a = (f ^ s) - s;
+  count += u >> 16, least = imin(least, SIDE ? (a << 1) - s : a);
+}
+// N whole sets along the row whose middle is Y2 half LEDs down
+template <int32_t N, bool SIDE, bool WOUND>
+static void row(int32_t Y2) {
+  int32_t u[N];
+  for (int32_t i = 0; i < N; i++) u[i] = ((-63 * X[i] + Y2 * Y[i]) >> 1) + at[i];
+  for (int32_t x = 0; x < FRAME_W; x++) {
+    const int32_t g = add[x];
+    int32_t count = 1000, least = 131072;
+#pragma GCC unroll 8
+    for (int32_t i = 0; i < N; i++) {
+      if (WOUND)
+        see<SIDE>(((px[x] * X[i] + py[x] * Y[i]) >> 8) + at[i] + g, count, least);
+      else
+        see<SIDE>(u[i] + g, count, least), u[i] += X[i];
+    }
+    n[x] = count, near_[x] = least;
+  }
+}
+template <bool SIDE, bool WOUND>
+static void rowOf(int32_t sets, int32_t Y2) {
+  if (sets == 3) row<3, SIDE, WOUND>(Y2);
+  else if (sets == 4) row<4, SIDE, WOUND>(Y2);
+  else if (sets == 5) row<5, SIDE, WOUND>(Y2);
+  else if (sets == 6) row<6, SIDE, WOUND>(Y2);
+  else row<7, SIDE, WOUND>(Y2);
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   int32_t k[4];
   for (int32_t i = 0; i < 4; i++) k[i] = (k_[i] + 128) >> 8;
-  const int32_t bow = 140 + ((k[0] * (k[0] < 0 ? 396 : 180)) >> 8), folds = 768 + k[1], more = folds - 1280;
+  const int32_t bow = 110 + ((k[0] * (k[0] < 0 ? 366 : 210)) >> 8), folds = 768 + k[1], more = folds - 1280;
   // how far apart the lines of a set are, Q8 of an LED, and how many there are to an LED, Q16
   const int32_t apart = (int32_t)(((int64_t)7000 * two(swing(0, 1200) + swing(1, 700) + kick - k[3] * 12 + ((750 * more) >> 8) - ((((77 * more) >> 8) * more) >> 8))) >> 14), per = 16777216 / apart;
   // each set: which way it looks, how far along it is, and how much of it there is yet
-  int32_t X[SETS], Y[SETS], at[SETS], sets = 0, own = 256;
+  int32_t sets = 0, own = 256;
   const int32_t slide = swing(5, 3000), tx = swing(3, 3000), ty = swing(4, 6000);
   // one small slope laid under every set alike, so that the rings of colour do not sit dead round the middle
   const int32_t lean = 160 + swing(9, 40), lx = (cos16((int32_t)(ph[8] >> 16)) * lean * 3) >> 15, ly = (sin16((int32_t)(ph[8] >> 16)) * lean) >> 14;
@@ -160,7 +195,7 @@ void draw() {
   const int32_t bend = bow > 0 ? (bow * per * 5) >> 10 : 0, wave = (int32_t)(ph[7] >> 16);
   const bool wound = bow < 0;
   for (int32_t i = 0; i < RINGS; i++) {
-    push[i] = ((bend * BOWED[i]) >> 8) + ((sin16(((i * 855) >> 4) - wave) * per * 3) >> 14);
+    push[i] = ((bend * BOWED[i]) >> 8) + ((sin16(((i * 855) >> 4) - wave) * per) >> 14);
     if (wound) {
       const int32_t a = ((int32_t)WOUND[i] * -bow) >> 8;
       windC[i] = cos16(a), windS[i] = sin16(a);
@@ -171,7 +206,8 @@ void draw() {
     const int32_t mid = (hit[j] * 222) >> 4, end = imin(RINGS, mid + REACH);
     for (int32_t i = imax(0, mid - REACH); i < end; i++) push[i] += ((16384 + cos16((i - mid) * 120)) * 29491) >> 14;
   }
-  const int32_t dark = imax(0, -k[2]), frame = imax(0, k[2]);
+  // the lead between the tiles, thinner where the petals crowd, and the deeper colours the glass has inside it
+  const int32_t lead = imin(256, 256 + k[2]), frame = imax(0, k[2]), dark = (lead * 150) >> 8;
   // the paints move up by one in some twelve seconds, each melting into the next, and a lamp wanders behind the glass, which a knock turns up: the colours for each step of its light, and its light along the panel and across
   static uint32_t shades[(LEVELS + 1) * COLOURS];
   const int32_t hue = (int32_t)(ph[10] >> 21);
@@ -180,54 +216,55 @@ void draw() {
     const uint32_t dim = mix(DUSK[a], DUSK[b], w), lit = mix(mix(PAINT[a], PAINT[b], w), mix(STONE[a], STONE[b], w), dark);
     for (int32_t l = 0; l <= LEVELS; l++) shades[l * COLOURS + i] = mix(dim, lit, l * 4);
   }
-  const int32_t lampX = 504 + ((sin16((int32_t)((ph[3] + ph[8]) >> 16)) * 200) >> 14), lampY = 1016 + ((sin16((int32_t)((ph[4] + ph[9]) >> 16)) * 560) >> 14), power = 92 + (kick >> 4);
-  int32_t along[FRAME_W];
-  for (int32_t x = 0; x < FRAME_W; x++) along[x] = glow(16 * x - lampX);
-  const int32_t gap = (dark * apart * 22) >> 16, rim = 1894 - ((1280 * root(frame * 256)) >> 8), rims = 1048576 / rim, full = imin(256, frame * 4);
+  const int32_t lampX = 504 + ((sin16((int32_t)((ph[3] + ph[8]) >> 16)) * 200) >> 14), lampY = 1016 + ((sin16((int32_t)((ph[4] + ph[9]) >> 16)) * 560) >> 14), power = 150 + (kick >> 4);
+  int32_t along[FRAME_W / 2];  // one for two LEDs
+  for (int32_t x = 0; x < FRAME_W / 2; x++) along[x] = glow(32 * x + 8 - lampX);
+  const int32_t gap = (((lead * (256 - ((imax(0, k[0]) * 200) >> 8))) >> 8) * apart * 9) >> 16, rim = 1894 - ((900 * root(frame * 256)) >> 8), rims = 1048576 / rim, full = imin(256, frame * 4);
   const int32_t whole = own == 256 ? sets : sets - 1;
-  static int32_t add[FRAME_W], px[FRAME_W], py[FRAME_W], n[FRAME_W], near_[FRAME_W];
+  const bool touch = lead < 64;  // so little lead that the colours meet
   for (int32_t y = 0; y < FRAME_H; y++) {
     const uint16_t* far_ = FAR + (y < 64 ? 63 - y : y - 64) * 32;
-    const int32_t Y2 = 2 * y - 127;
+    const int32_t Y2 = 2 * y - 127, lamp = (glow(16 * y - lampY) * power) >> 8;
     for (int32_t x = 0; x < 32; x++) add[31 - x] = add[32 + x] = push[far_[x]];
     if (wound)
       for (int32_t x = 0; x < FRAME_W; x++) {
         const int32_t r = far_[x < 32 ? 31 - x : x - 32], X2 = 2 * x - 63, c = windC[r], s = windS[r];
         px[x] = (X2 * c - Y2 * s) >> 7, py[x] = (X2 * s + Y2 * c) >> 7;
       }
-    // for each LED of the row how many lines lie before it, and how near the nearest is, doubled, and odd if that one lies ahead
-    for (int32_t x = 0; x < FRAME_W; x++) n[x] = 1000, near_[x] = 131072;
-    for (int32_t i = 0; i < sets; i++) {
-      if (i == whole)
-        for (int32_t x = 0; x < FRAME_W; x++) add[x] = (add[x] * own) >> 8;
-      const int32_t dx = X[i], dy = Y[i], on = at[i];
-      const auto count = [&](int32_t x, int32_t u) {
-        const int32_t f = (int16_t)u, s = f >> 31;
-        n[x] += u >> 16, near_[x] = imin(near_[x], (((f ^ s) - s) << 1) - s);
-      };
-      if (wound)
-        for (int32_t x = 0; x < FRAME_W; x++) count(x, ((px[x] * dx + py[x] * dy) >> 8) + on + add[x]);
-      else
-        for (int32_t x = 0, u = ((-63 * dx + Y2 * dy) >> 1) + on; x < FRAME_W; x++, u += dx) count(x, u + add[x]);
-    }
-    const int32_t lamp = (glow(16 * y - lampY) * power) >> 8;
-    for (int32_t x = 0; x < FRAME_W; x++) {
-      const int32_t d = ((near_[x] >> 1) * apart) >> 16;
-      const uint32_t* P = shades + imin(LEVELS, (along[x] * lamp) >> 20) * COLOURS;
-      uint32_t c = P[n[x] & 7];
-      if (dark) {
-        const int32_t w = clip(d - gap + 128, 0, 256);
-        if (!w) continue;
-        if (w < 256) c = mix(0, c, w);
-      } else {
-        if (frame && d > 256) {
-          const int32_t q = (((d - 256) * rims) >> 12) + 96, f = q & 255;
-          if (q & 256) c = mix(c, P[(n[x] + 3) & 7], (imin(256, ((imin(f, 256 - f) * rim) >> 8) + 128) * full) >> 8);
-        }
-        c = mix(c, P[(n[x] - 1 + ((near_[x] & 1) << 1)) & 7], imax(0, 128 - d));  // the same work on a line and off it
+    if (touch)
+      wound ? rowOf<true, true>(whole, Y2) : rowOf<true, false>(whole, Y2);
+    else
+      wound ? rowOf<false, true>(whole, Y2) : rowOf<false, false>(whole, Y2);
+    if (whole < sets) {
+      // the set that is on its way in or out
+      const int32_t dx = X[whole], dy = Y[whole], on = at[whole];
+      for (int32_t x = 0, u = ((-63 * dx + Y2 * dy) >> 1) + on; x < FRAME_W; x++, u += dx) {
+        const int32_t v = (wound ? ((px[x] * dx + py[x] * dy) >> 8) + on : u) + ((add[x] * own) >> 8);
+        if (touch) see<true>(v, n[x], near_[x]);
+        else see<false>(v, n[x], near_[x]);
       }
-      PFCanvas::setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
     }
+    if (touch)
+      for (int32_t x = 0; x < FRAME_W; x++) {
+        const uint32_t* P = shades + imin(LEVELS, (along[x >> 1] * lamp) >> 20) * COLOURS;
+        const int32_t d = ((near_[x] >> 1) * apart) >> 16;
+        uint32_t c = P[n[x] & 7];
+        if (d < 128) c = mix(c, P[(n[x] - 1 + ((near_[x] & 1) << 1)) & 7], 128 - d);
+        c = mix(0, c, 256 - (((256 - clip(d - gap + 128, 0, 256)) * lead) >> 6));
+        PFCanvas::setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
+      }
+    else
+      for (int32_t x = 0; x < FRAME_W; x++) {
+        const uint32_t* P = shades + imin(LEVELS, (along[x >> 1] * lamp) >> 20) * COLOURS;
+        const int32_t d = (near_[x] * apart) >> 16;
+        uint32_t c = P[n[x] & 7];
+        if (frame && d > gap + 200) {
+          const int32_t q = (((d - gap - 200) * rims) >> 12) + 128, f = q & 255;
+          if (q & 256) c = mix(c, 0, (imin(256, ((imin(f, 256 - f) * rim) >> 8) + 128) * full) >> 8);
+        }
+        c = mix(0, c, clip(d - gap + 128, 0, 256));  // what the lead leaves of it
+        PFCanvas::setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
+      }
   }
   PFCanvas::present();
 }
