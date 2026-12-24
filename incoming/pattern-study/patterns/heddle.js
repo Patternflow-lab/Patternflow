@@ -13,7 +13,7 @@
 // @knobs Rule=-1..1, Cell=0..4, Fold=-1..1, Slack=-1..1
 //
 // Knob 1: Rule. How a row follows from the one above it, eleven ways. At -1 fine checks; at 0 triangles inside triangles; at 1 broad solid wedges between bars. The cloth in sight is woven over again at once.
-// Knob 2: Cell. How coarse the thread is. At 0 ten LEDs, a few big blocks; at 2 four; at 4 two, a fine lace.
+// Knob 2: Cell. How coarse the thread is. At 0 ten LEDs, a few big blocks; at 2 three; at 4 two, a fine lace.
 // Knob 3: Fold. How the cloth is folded. At -1 it is pleated into narrow repeats, bands of teeth; at 0 it is folded once, down the middle; at 1 it is folded both ways into a square medallion that opens from the centre.
 // Knob 4: Slack. How tight the warp is. At -1 it is stretched until the gaps come open and only the threads are left on black; at 0 it hangs straight; at 1 it goes slack and waves roll across it.
 
@@ -23,11 +23,11 @@ const TICK = 16667; // microseconds, 60 ticks a second
 const NAP = 56, STRAY = 40; // LEDs from one seed to the next, and how far it strays
 const DEEP = 192; // how far back the picture looks, in LEDs
 const RULES = [57, 54, 109, 150, 131, 126, 165, 73, 30, 90, 129];
-const SIZE = [10, 9, 8, 7, 6, 5, 4, 4, 3, 3, 2, 2, 2]; // LEDs to a cell
-const INK = [0x000000, 0x2a0c70, 0x7828d0, 0xd8e820, 0xc88cf0];
+const CELL = [160, 48, 32]; // sixteenths of an LED to a cell, with Cell at 0, 2 and 4
+const INK = [0x000000, 0x2a0c70, 0x8a2ac8, 0xd4e628, 0xd8a4f0];
 // A colourway: the ink of its thread, then of its gaps from the narrowest to the widest. Four deep ones and four light, used by turns.
-const WAYS = [2, 0, 1, 3, 1, 1, 4, 2, 0, 2, 0, 2, 1, 3, 2, 2, 0, 1, 4, 0, 3, 0, 2, 1, 2, 4, 1, 0, 2, 1, 3, 1, 0, 4, 0, 4, 0, 2, 3, 2];
-const BARE = [2, 4, 2, 2, 3, 4, 3, 4]; // the ink of its thread when the gaps are open
+const WAYS = [0, 2, 2, 3, 1, 1, 4, 4, 2, 0, 2, 0, 0, 4, 1, 1, 2, 2, 3, 0, 3, 1, 1, 2, 0, 4, 2, 2, 1, 0, 3, 2, 2, 0, 1, 4, 1, 1, 3, 2];
+const BARE = [2, 2, 2, 2, 3, 4, 3, 4]; // the ink of its thread when the gaps are open
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SIN = new Int32Array(257); // Q14, Bhaskara's rational sine
@@ -75,7 +75,7 @@ function weave(s) {
   let same = 1, due = 0;
   for (let i = 1; i <= half; i++) if (v2[i] !== v2[0] || o2[i] !== o2[0]) same = 0;
   s.blank = same ? s.blank + 1 : 0;
-  while (at(s, s.e) < (g + 1) * c) s.e++, due = 1;
+  while (at(s, s.e) * 16 < (g + 1) * c) s.e++, due = 1;
   if (due) s.id = s.e * 8;
   else if (s.blank > 1) s.id++, due = 1;
   if (due) {
@@ -105,11 +105,11 @@ function weave(s) {
 // everything in sight, woven over again from the same seeds
 function again(s) {
   const from = s.y - 360;
-  s.half = Math.floor(32 / s.c);
-  s.g = Math.floor(from / s.c);
+  s.half = Math.floor(512 / s.c);
+  s.g = Math.floor((from * 16) / s.c);
   s.v.fill(0), s.o.fill(0), s.k.fill(0);
   s.e = Math.floor(from / NAP) - 1;
-  while (at(s, s.e) < s.g * s.c) s.e++;
+  while (at(s, s.e) * 16 < s.g * s.c) s.e++;
   s.id = s.e * 8, s.light = s.edge = s.blank = 0;
 }
 
@@ -129,18 +129,19 @@ export function update(dt, input, params) {
   while (s.acc >= TICK) {
     s.acc -= TICK;
     // the cloth does not run evenly: it is drawn on and let rest
-    s.ph[0] += 11930465, s.ph[1] += 27682471, s.ph[2] += 81000000;
+    s.ph[0] += 11930465, s.ph[1] += 27682471, s.ph[2] += 40000000;
     s.f += 132 + ((sin(s.ph[0] >>> 16) * 38 + sin(s.ph[1] >>> 16) * 26) >> 14);
     s.y += s.f >> 8;
     s.f &= 255;
   }
-  const rule = RULES[Math.min(10, ((kn(kv[0], -256, 256) + 256) * 11) >> 9)], c = SIZE[(kn(kv[1], 0, 1024) * 12) >> 10];
+  const rule = RULES[Math.min(10, ((kn(kv[0], -256, 256) + 256) * 11) >> 9)], k2 = kn(kv[1], 0, 1024), n = k2 >> 9 ? 1 : 0, c = CELL[n] + (((CELL[n + 1] - CELL[n]) * (k2 - 512 * n)) >> 9);
+  if (s.y >= 1 << 26) s.y -= (1 << 26) - 8192, s.c = 0; // once in some weeks the cloth is cut and begun again
   if (c !== s.c || rule !== s.rule) s.c = c, s.rule = rule, again(s);
-  while (s.g * s.c <= s.y) weave(s);
+  while (s.g * s.c <= s.y * 16 + 15) weave(s);
 }
 
 export function draw(display, params) {
-  const s = params.st, { c, k3, k4, cell, LUT, ROW, CX, LX, RX, CY, LY } = s, back = c >> 1;
+  const s = params.st, { c, k3, k4, cell, LUT, ROW, CX, LX, RX, CY, LY } = s;
   const tight = k4 < -24 ? -24 - k4 : 0, slack = k4 > 24 ? k4 - 24 : 0; // to 232
   if (tight !== s.tight) {
     s.tight = tight;
@@ -150,11 +151,11 @@ export function draw(display, params) {
     }
   }
   // the pleat in cells, the line the cloth is folded along from top to bottom, and how far round the corner it goes
-  const pleat = k3 < -12 ? Math.max(2, s.half + Math.floor(Math.floor(((k3 + 12) * 23) / 244) / c)) : 99;
+  const pleat = k3 < -12 ? Math.max(2, s.half + Math.floor(Math.floor(((k3 + 12) * 92) / 61) / c)) : 99;
   const mid = k3 > 12 ? Math.max(64, 128 - (((k3 - 12) * 71) >> 7)) : 128, round = k3 > 128 ? k3 - 128 : 0;
-  const wave = (u) => (slack * ((16384 + sin((s.ph[2] >>> 16) + u * 1356)) >> 6)) >> 10;
+  const wave = (u) => (slack * ((16384 + sin((s.ph[2] >>> 16) + u * 1000)) >> 6)) >> 10;
   const place = (u) => {
-    const i = Math.floor((u + back) / c);
+    const i = Math.floor((u * 16 + (c >> 1)) / c);
     if (i <= pleat) return i;
     const j = i % (2 * pleat);
     return j > pleat ? 2 * pleat - j : j;
@@ -165,8 +166,8 @@ export function draw(display, params) {
     CY[x] = place(x);
   }
   for (let y = 0; y < H; y++) LY[y] = wave(y - mid);
-  const g0 = Math.floor(s.y / c), rest = (s.y - g0 * c) * 256 + s.f;
-  for (let d = 0; d < DEEP; d++) ROW[d] = ((g0 + Math.floor((rest - d * 256) / (c * 256))) & (NR - 1)) * NC;
+  const g0 = Math.floor((s.y * 16) / c), rest = s.y * 16 - g0 * c + (s.f >> 4);
+  for (let d = 0; d < DEEP; d++) ROW[d] = ((g0 + Math.floor((rest - d * 16) / c)) & (NR - 1)) * NC;
   for (let y = 0; y < H; y++) {
     const d = y < mid ? mid - 1 - y : y - mid;
     for (let x = 0; x < W; x++) {
