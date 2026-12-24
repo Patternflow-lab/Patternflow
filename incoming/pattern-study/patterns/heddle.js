@@ -12,7 +12,7 @@
 // @matrix 64x128
 // @knobs Rule=-1..1, Cell=0..4, Fold=-1..1, Slack=-1..1
 //
-// Knob 1: Rule. How a row follows from the one before it, eleven sets of three weaves, one for each yarn. At -1 fine checks and herringbone; at 0 triangles inside triangles; at 1 broad wedges between thin bars. All the cloth in sight is woven over again at once.
+// Knob 1: Rule. How a row follows from the one before it, one rule for each of the three yarns, and they change one after another along the knob. At -1 fine checks and herringbone; at 0 triangles inside triangles; at 1 broad wedges between thin bars. All the cloth in sight is woven over again at once.
 // Knob 2: Cell. How coarse the thread is. At 0 ten LEDs, a few big blocks; at 2 three; at 4 two, a fine lace.
 // Knob 3: Fold. How the cloth is folded. At -1 it is pleated into narrow repeats, bands of teeth; at 0 it is folded once, down the middle; at 1 it is folded both ways into a square medallion that opens from the centre.
 // Knob 4: Slack. How tight the cloth is held. At -1 it is stretched until its gaps have come open and only the threads are left, on black; at 0 it hangs straight; at 1 it is let go and great waves roll across it.
@@ -22,7 +22,8 @@ const NC = 40, NR = 128; // cells woven from the fold outward, rows kept
 const TICK = 16667; // microseconds, 60 ticks a second
 const NAP = 48, STRAY = 48; // LEDs from one seed to the next, and how far it strays
 const DEEP = 208; // how far back the picture looks, in LEDs
-// Wolfram's numbers. Each place on the knob has three, one for each yarn: the deep cloths, the lime ones and the lilac ones.
+// Wolfram's numbers, eleven sets of three, one for each yarn: the deep cloths, the lime ones and the lilac ones. The knob goes from set
+// to set a yarn at a time.
 const RULES = [
   57, 122, 57, // checks
   54, 122, 54, // bricks
@@ -37,12 +38,12 @@ const RULES = [
   129, 161, 129, // wedges between bars
 ];
 const CELL = [160, 48, 32]; // sixteenths of an LED to a cell, with Cell at 0, 2 and 4
-const INK = [0x000000, 0x28106c, 0x9030b8, 0xd8dc38, 0xe0b0e8];
+const INK = [0x000000, 0x220e5c, 0x842aa8, 0xd8dc38, 0xe0b0e8];
 // A colourway: the ink of its thread, then of its gaps from the narrowest to the widest. Eight deep ones and eight light, used by turns.
 const WAYS = [
-  0, 2, 2, 3, 1,  1, 4, 4, 2, 0,  2, 0, 0, 4, 1,  1, 2, 2, 3, 0,
+  0, 2, 2, 3, 1,  1, 4, 4, 2, 0,  2, 0, 1, 4, 1,  1, 2, 2, 3, 0,
   0, 1, 1, 4, 2,  1, 3, 3, 2, 4,  2, 1, 1, 3, 0,  1, 2, 2, 4, 0,
-  3, 1, 1, 2, 0,  4, 2, 2, 1, 0,  3, 2, 2, 1, 4,  4, 1, 1, 3, 2,
+  3, 1, 1, 2, 0,  4, 2, 2, 1, 0,  3, 0, 2, 1, 4,  4, 0, 1, 3, 2,
   3, 2, 2, 4, 0,  4, 1, 1, 2, 3,  3, 1, 1, 4, 2,  4, 2, 2, 3, 1,
 ];
 const BARE = [2, 2, 2, 2, 2, 2, 2, 2, 3, 4, 3, 4, 3, 4, 3, 4]; // the ink of its thread when the gaps are open
@@ -112,7 +113,8 @@ function weave(s) {
       }
     }
     s.way[s.id & 31] = s.pick = pick;
-    s.law[s.id & 31] = RULES[s.rule * 3 + (light ? 1 + lilac : 0)];
+    const yarn = light ? 1 + lilac : 0;
+    s.law[s.id & 31] = RULES[Math.floor((s.rule + 2 - yarn) / 3) * 3 + yarn];
     // at the fold and at the edge by turns, up to three cells aside, and now and then at both
     if (s.edge) drop(s, aside), s.edge = 0;
     else {
@@ -161,12 +163,12 @@ export function update(dt, input, params) {
   while (s.acc >= TICK) {
     s.acc -= TICK;
     // the cloth does not run evenly: it is drawn on and let rest
-    s.ph[0] += 11930465, s.ph[1] += 27682471, s.ph[2] += 40000000;
+    s.ph[0] += 11930465, s.ph[1] += 27682471, s.ph[2] += 30000000;
     s.f += 132 + ((sin(s.ph[0] >>> 16) * 38 + sin(s.ph[1] >>> 16) * 26) >> 14);
     s.y += s.f >> 8;
     s.f &= 255;
   }
-  const rule = Math.min(10, ((kn(kv[0], -256, 256) + 256) * 11) >> 9), k2 = kn(kv[1], 0, 1024), n = k2 >> 9 ? 1 : 0, c = CELL[n] + (((CELL[n + 1] - CELL[n]) * (k2 - 512 * n)) >> 9);
+  const rule = ((kn(kv[0], -256, 256) + 256) * 15) >> 8, k2 = kn(kv[1], 0, 1024), n = k2 >> 9 ? 1 : 0, c = CELL[n] + (((CELL[n + 1] - CELL[n]) * (k2 - 512 * n)) >> 9);
   if (s.y >= 1 << 26) s.y -= (1 << 26) - 8192, s.c = 0; // once in some weeks the cloth is cut and begun again
   if (c !== s.c || rule !== s.rule) s.c = c, s.rule = rule, again(s);
   while (s.g * s.c <= s.y * 16 + 15) weave(s);

@@ -15,8 +15,8 @@
 // more as the colour of its gap. Turning Rule or Cell weaves the 360 LEDs behind
 // the edge over again in that frame, 120 rows at the opening and 180 at the
 // finest. A frame works out where each column looks (one division, one sine) and
-// which row lies at each of 192 depths (one division), and then an LED is two
-// adds, one byte of cloth and one of eight by eight colours. In the medallion a
+// which row lies at each of 208 depths (one division), and then an LED is two
+// adds, one byte of cloth and one of sixteen by eight colours. In the medallion a
 // compare more. PFMem gives 5 KB for the cloth. No libm, no division for an LED,
 // and nothing allocated after setup().
 
@@ -42,7 +42,8 @@ constexpr int32_t NC = 40, NR = 128;     // cells woven from the fold outward, r
 constexpr int32_t TICK = 16667;          // microseconds, 60 ticks a second
 constexpr int32_t NAP = 48, STRAY = 48;  // LEDs from one seed to the next, and how far it strays
 constexpr int32_t DEEP = 208;            // how far back the picture looks, in LEDs
-// Wolfram's numbers. Each place on the knob has three, one for each yarn: the deep cloths, the lime ones and the lilac ones.
+// Wolfram's numbers, eleven sets of three, one for each yarn: the deep cloths, the lime ones and the lilac ones. The knob goes from set
+// to set a yarn at a time.
 static const uint8_t RULES[33] = {
   57, 122, 57,  // checks
   54, 122, 54,  // bricks
@@ -57,12 +58,12 @@ static const uint8_t RULES[33] = {
   129, 161, 129,  // wedges between bars
 };
 static const int32_t CELL[3] = {160, 48, 32};  // sixteenths of an LED to a cell, with Cell at 0, 2 and 4
-static const uint32_t INK[5] = {0x000000, 0x28106c, 0x9030b8, 0xd8dc38, 0xe0b0e8};
+static const uint32_t INK[5] = {0x000000, 0x220e5c, 0x842aa8, 0xd8dc38, 0xe0b0e8};
 // A colourway: the ink of its thread, then of its gaps from the narrowest to the widest. Eight deep ones and eight light, used by turns.
 static const uint8_t WAYS[80] = {
-  0, 2, 2, 3, 1,  1, 4, 4, 2, 0,  2, 0, 0, 4, 1,  1, 2, 2, 3, 0,
+  0, 2, 2, 3, 1,  1, 4, 4, 2, 0,  2, 0, 1, 4, 1,  1, 2, 2, 3, 0,
   0, 1, 1, 4, 2,  1, 3, 3, 2, 4,  2, 1, 1, 3, 0,  1, 2, 2, 4, 0,
-  3, 1, 1, 2, 0,  4, 2, 2, 1, 0,  3, 2, 2, 1, 4,  4, 1, 1, 3, 2,
+  3, 1, 1, 2, 0,  4, 2, 2, 1, 0,  3, 0, 2, 1, 4,  4, 0, 1, 3, 2,
   3, 2, 2, 4, 0,  4, 1, 1, 2, 3,  3, 1, 1, 4, 2,  4, 2, 2, 3, 1,
 };
 static const uint8_t BARE[16] = {2, 2, 2, 2, 2, 2, 2, 2, 3, 4, 3, 4, 3, 4, 3, 4};  // the ink of its thread when the gaps are open
@@ -139,7 +140,8 @@ static void weave() {
       }
     }
     way[id & 31] = pick_ = pick;
-    law[id & 31] = RULES[rule_ * 3 + (light ? 1 + lilac : 0)];
+    const int32_t yarn = light ? 1 + lilac : 0;
+    law[id & 31] = RULES[(rule_ + 2 - yarn) / 3 * 3 + yarn];
     // at the fold and at the edge by turns, up to three cells aside, and now and then at both
     if (edge) drop(aside), edge = 0;
     else {
@@ -201,12 +203,12 @@ void update(float dt, const InputFrame& input) {
   while (acc >= TICK) {
     acc -= TICK;
     // the cloth does not run evenly: it is drawn on and let rest
-    ph[0] += 11930465u, ph[1] += 27682471u, ph[2] += 40000000u;
+    ph[0] += 11930465u, ph[1] += 27682471u, ph[2] += 30000000u;
     f_ += 132 + ((sin16(ph[0] >> 16) * 38 + sin16(ph[1] >> 16) * 26) >> 14);
     y_ += f_ >> 8;
     f_ &= 255;
   }
-  const int32_t r = ((clip(PFMath::ifloor(ruleK * 256.0f), -256, 256) + 256) * 11) >> 9, rule = r < 10 ? r : 10;
+  const int32_t rule = ((clip(PFMath::ifloor(ruleK * 256.0f), -256, 256) + 256) * 15) >> 8;
   const int32_t a = clip(PFMath::ifloor(cellK * 256.0f), 0, 1024), n = a >> 9 ? 1 : 0, c = CELL[n] + (((CELL[n + 1] - CELL[n]) * (a - 512 * n)) >> 9);
   if (y_ >= 1 << 26) y_ -= (1 << 26) - 8192, c_ = 0;  // once in some weeks the cloth is cut and begun again
   if (c != c_ || rule != rule_) c_ = c, rule_ = rule, again();
