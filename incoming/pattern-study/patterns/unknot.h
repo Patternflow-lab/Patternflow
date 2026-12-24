@@ -141,8 +141,10 @@ static void shape() {
     const int32_t ex = (o[0] - mx) >> 3, ey = (o[1] - my) >> 5, ez = (o[2] - mz) >> 3, d = (ex * tx + ey * ty + ez * tz) >> 12;
     const int32_t e0 = ex - ((d * tx) >> 12), e1 = ey - ((d * ty) >> 12), e2 = ez - ((d * tz) >> 12), m = imax(1, len((uint32_t)(e0 * e0 + e1 * e1 + e2 * e2)));
     const int32_t ux = e0 * 4096 / m, uy = e1 * 4096 / m, uz = e2 * 4096 / m, vx = (ty * uz - tz * uy) >> 12, vy = (tz * ux - tx * uz) >> 12, vz = (tx * uy - ty * ux) >> 12;
+    // where it comes straight at the eye it draws in and goes dim, or its whole width would pile up there
     // it turns inside out as it goes, like a ring of smoke
-    const int32_t phi = roll + ((5200 * sin16(a + at)) >> 14), c = cos16(phi), n = sin16(phi), w = base + ((heavy * sin16(a + at)) >> 14), h = (w * cup) >> 8;
+    const int32_t phi = roll + ((5200 * sin16(a + at)) >> 14), c = cos16(phi), n = sin16(phi), t2 = (tz * tz) >> 12, t4 = (t2 * t2) >> 12, w = ((base + ((heavy * sin16(a + at)) >> 14)) * (8192 - ((t4 * 5) >> 2))) >> 13, h = (w * cup) >> 8;
+    G[i] = (G[i] * (4096 - ((t4 * 3) >> 2))) >> 12;
     o[3] = (((c * ux + n * vx) >> 14) * w) >> 8, o[4] = (((c * uy + n * vy) >> 14) * w) >> 8, o[5] = (((c * uz + n * vz) >> 14) * w) >> 8;
     o[6] = (((c * vx - n * ux) >> 14) * h) >> 8, o[7] = (((c * vy - n * uy) >> 14) * h) >> 8, o[8] = (((c * vz - n * uz) >> 14) * h) >> 8;
     // its two edges, its middle and halfway to them, for the room it takes: no more than a sixteenth of the cup is left out
@@ -239,7 +241,7 @@ void setup() {
     SIN[i + 512] = -s;
   }
   for (int32_t i = 0; i < 1024; i++) ROOTS[i] = root((uint32_t)i << 22);
-  for (int32_t i = 0, e = 16711680; i < 4096; i++, e -= e / 150) TONE[i] = (16711680 - e) >> 16;
+  for (int32_t i = 0, e = 16711680; i < 4096; i++, e -= e / 225) TONE[i] = (16711680 - e) >> 16;
   for (int32_t i = 0; i < 256; i++)
     for (int32_t k = 0; k < 2; k++) RAMP[k][i] = pot(NEAR_[k], 5, i), RAMP[k + 2][i] = pot(AWAY[k], 4, i);
   dyed = -1;
@@ -271,7 +273,7 @@ void draw() {
       for (int32_t x = box[0], x1 = box[1]; x <= x1; x++, s++) {
         if (!(s[0] | s[-1] | s[1])) continue;
         // each LED runs a little into the ones beside it
-        const uint32_t p = (((s[-1] + s[1] + s[-W] + s[W]) >> 2) & 0x3fff3fff) + s[0];
+        const uint32_t p = (((s[-1] + s[1] + s[-W] + s[W]) >> 1) & 0x7fff7fff) + s[0];
         // red and blue share a word, and what goes over 255 stays there
         const uint32_t a = INK[TONE[p >> 20]], b = GLOW[TONE[(p >> 4) & 4095]];
         uint32_t rb = (a & 0xff00ff) + (b & 0xff00ff), g = ((a >> 8) & 255) + ((b >> 8) & 255);

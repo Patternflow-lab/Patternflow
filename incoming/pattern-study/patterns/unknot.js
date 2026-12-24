@@ -45,7 +45,7 @@ function pot(P, v) { const n = P.length - 1, k = Math.min(n - 1, (v * n) >> 8); 
 const RAMP = [...NEAR, ...AWAY].map((P) => Uint32Array.from({ length: 256 }, (_, i) => pot(P, i)));
 // how the light at a place shows, level by level: it never quite fills up, so a fold keeps its shading
 const TONE = new Uint8Array(4096);
-for (let i = 0, e = 16711680; i < 4096; i++, e -= Math.floor(e / 150)) TONE[i] = (16711680 - e) >> 16;
+for (let i = 0, e = 16711680; i < 4096; i++, e -= Math.floor(e / 225)) TONE[i] = (16711680 - e) >> 16;
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const newState = () => ({
   ph: new Uint32Array(CLOCKS), acc: 0, want: [0, 512, 0, 15], is: [0, 512, 0, 15], hand: 1, wind: 4096, spin: 0, box: [0, 0, 0, 0],
@@ -94,8 +94,10 @@ function shape(s) {
     const ex = (P[o] - mx) >> 3, ey = (P[o + 1] - my) >> 5, ez = (P[o + 2] - mz) >> 3, d = (ex * tx + ey * ty + ez * tz) >> 12;
     const e0 = ex - ((d * tx) >> 12), e1 = ey - ((d * ty) >> 12), e2 = ez - ((d * tz) >> 12), m = len(e0 * e0 + e1 * e1 + e2 * e2) || 1;
     const ux = ((e0 << 12) / m) | 0, uy = ((e1 << 12) / m) | 0, uz = ((e2 << 12) / m) | 0, vx = (ty * uz - tz * uy) >> 12, vy = (tz * ux - tx * uz) >> 12, vz = (tx * uy - ty * ux) >> 12;
+    // where it comes straight at the eye it draws in and goes dim, or its whole width would pile up there
     // it turns inside out as it goes, like a ring of smoke
-    const phi = roll + ((5200 * sin16(a + at)) >> 14), c = cos16(phi), n = sin16(phi), w = base + ((heavy * sin16(a + at)) >> 14), h = (w * cup) >> 8;
+    const phi = roll + ((5200 * sin16(a + at)) >> 14), c = cos16(phi), n = sin16(phi), t2 = (tz * tz) >> 12, t4 = (t2 * t2) >> 12, w = ((base + ((heavy * sin16(a + at)) >> 14)) * (8192 - ((t4 * 5) >> 2))) >> 13, h = (w * cup) >> 8;
+    G[i] = (G[i] * (4096 - ((t4 * 3) >> 2))) >> 12;
     P[o + 3] = (((c * ux + n * vx) >> 14) * w) >> 8, P[o + 4] = (((c * uy + n * vy) >> 14) * w) >> 8, P[o + 5] = (((c * uz + n * vz) >> 14) * w) >> 8;
     P[o + 6] = (((c * vx - n * ux) >> 14) * h) >> 8, P[o + 7] = (((c * vy - n * uy) >> 14) * h) >> 8, P[o + 8] = (((c * vz - n * uz) >> 14) * h) >> 8;
     // its two edges, its middle and halfway to them, for the room it takes: no more than a sixteenth of the cup is left out
@@ -184,7 +186,7 @@ export function draw(display, params) {
   for (let y = y0; y <= y1; y++) for (let x = x0, o = y * W + x; x <= x1; x++, o++) {
     // each LED runs a little into the ones beside it
     if (!(S[o] | S[o - 1] | S[o + 1])) continue;
-    const p = (((S[o - 1] + S[o + 1] + S[o - W] + S[o + W]) >>> 2) & 0x3fff3fff) + S[o];
+    const p = (((S[o - 1] + S[o + 1] + S[o - W] + S[o + W]) >>> 1) & 0x7fff7fff) + S[o];
     const a = INK[TONE[p >>> 20]], b = GLOW[TONE[(p >> 4) & 4095]];
     const r = Math.min(255, (a >> 16) + (b >> 16)), g = Math.min(255, ((a >> 8) & 255) + ((b >> 8) & 255)), u = Math.min(255, (a & 255) + (b & 255));
     if (r > 15 || g > 15 || u > 15) display.setPixel(x, y, r, g, u);
