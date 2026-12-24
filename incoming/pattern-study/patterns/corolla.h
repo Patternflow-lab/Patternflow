@@ -124,7 +124,7 @@ static void sim() {
 }
 // the drop's own curve by the squared radius: how much a ray is bent toward the middle for each step out, Q13
 static void curve() {
-  const int32_t k2 = is_[1], k3 = is_[2], k4 = is_[3], lo = 10 + ((k4 * (k4 < 0 ? 10 : 50)) >> 8), hi = 76 + ((k4 * (k4 < 0 ? 24 : 30)) >> 8);
+  const int32_t k2 = is_[1], k3 = is_[2], k4 = is_[3], lo = 2 + ((k4 * (k4 < 0 ? 10 : 50)) >> 8), hi = 58 + ((k4 * (k4 < 0 ? 24 : 30)) >> 8);
   dim = 256 - ((k4 * (k4 < 0 ? 190 : 216)) >> 8);
   for (int32_t i = 0; i < 64; i++) LIT[i] = (ease((i - 32 + lo) * 256 / hi) * dim) >> 8;
   const int32_t al = ((-2600 + k2 * 9 + ((2000 * sway(8, 2)) >> 14)) * slack + 2400 * (256 - slack)) >> 8, ep = 1500 + ((900 * sway(4, 9)) >> 14), rip = ((3300 + ((k3 * (k3 < 0 ? 3300 : 500)) >> 8)) * slack) >> 8, wave = 270000 + (k3 > 0 ? k3 * 400 : 0), run = ph[10] >> 16;
@@ -132,7 +132,7 @@ static void curve() {
     const int32_t r = RAD[i];
     T[i] = al - ((ep * i) >> 9) + ((((rip * ease((r - 4000) >> 5)) >> 8) * cos16(((r * (wave >> 4)) >> 10) - run)) >> 14);
     // how much light goes through: none at the very rim, and none in the middle, where it would all come down in a knot
-    E[i] = (ease((15200 - r) >> 5) * ease((r + 3000) >> 6) * 996) >> 16;
+    E[i] = (ease((15200 - r) >> 5) * ease((r - 3800) >> 5) * 1080) >> 16;
   }
 }
 // the frame follows the light: where the rays of the last tick came down, and how far from the middle, so that the flower stays whole and in the middle of the panel
@@ -142,7 +142,7 @@ static void frame(int32_t by) {
   const int32_t x = sum[1] / n, y = sum[2] / n;  // Q6 LEDs
   if (slack < 240) by = 4;  // the bud is drawn to the middle quicker, and is not made larger
   else {
-    const int32_t w = clip(sx * (600 + ((60 * sway(7, 3)) >> 14)) / imax(64, sum[3] / n), 2200, 14000), h = clip(sy * (1400 + ((120 * sway(6, 8)) >> 14)) / imax(128, sum[4] / n), 4800, imin(24000, w * 3));
+    const int32_t w = clip(sx * (680 + ((60 * sway(7, 3)) >> 14)) / imax(64, sum[3] / n), 2200, 14000), h = clip(sy * (1600 + ((120 * sway(6, 8)) >> 14)) / imax(128, sum[4] / n), 4800, imin(24000, w * 3));
     sx += (w - sx) >> by, sy += (h - sy) >> by;
   }
   cx += ((2048 - x) * 4) >> by, cy += ((4096 - y) * 4) >> by;

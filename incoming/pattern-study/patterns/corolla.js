@@ -116,7 +116,7 @@ function sim(s) {
 }
 // the drop's own curve by the squared radius: how much a ray is bent toward the middle for each step out, Q13
 function curve(s) {
-  const { T, E, M, slack } = s, k2 = s.is[1], k3 = s.is[2], k4 = s.is[3], lo = 10 + ((k4 * (k4 < 0 ? 10 : 50)) >> 8), hi = 76 + ((k4 * (k4 < 0 ? 24 : 30)) >> 8);
+  const { T, E, M, slack } = s, k2 = s.is[1], k3 = s.is[2], k4 = s.is[3], lo = 2 + ((k4 * (k4 < 0 ? 10 : 50)) >> 8), hi = 58 + ((k4 * (k4 < 0 ? 24 : 30)) >> 8);
   s.dim = 256 - ((k4 * (k4 < 0 ? 190 : 216)) >> 8);
   // the lamp, by how far a ray is to its side of the drop
   for (let i = 0; i < 64; i++) s.LIT[i] = (ease(Math.floor(((i - 32 + lo) * 256) / hi)) * s.dim) >> 8;
@@ -125,7 +125,7 @@ function curve(s) {
     const r = RAD[i], near = ease((r - 4000) >> 5);
     T[i] = al - ((ep * i) >> 9) + ((((rip * near) >> 8) * cos(((r * (wave >> 4)) >> 10) - run)) >> 14);
     // how much light goes through: none at the very rim, and none in the middle, where it would all come down in a knot
-    E[i] = (ease((15200 - r) >> 5) * ease((r + 3000) >> 6) * 996) >> 16;
+    E[i] = (ease((15200 - r) >> 5) * ease((r - 3800) >> 5) * 1080) >> 16;
     M[i] = 28 + ((ease(((r - 6400) * 3) >> 7) * 199) >> 8);
   }
 }
@@ -136,7 +136,7 @@ function frame(s, by) {
   const x = (sum[1] / n) | 0, y = (sum[2] / n) | 0; // Q6 LEDs
   if (s.slack < 240) by = 4; // the bud is drawn to the middle quicker, and is not made larger
   else {
-    const w = clip(Math.floor((s.sx * (600 + ((60 * sway(s, 7, 3)) >> 14))) / Math.max(64, (sum[3] / n) | 0)), 2200, 14000), h = clip(Math.floor((s.sy * (1400 + ((120 * sway(s, 6, 8)) >> 14))) / Math.max(128, (sum[4] / n) | 0)), 4800, Math.min(24000, w * 3));
+    const w = clip(Math.floor((s.sx * (680 + ((60 * sway(s, 7, 3)) >> 14))) / Math.max(64, (sum[3] / n) | 0)), 2200, 14000), h = clip(Math.floor((s.sy * (1600 + ((120 * sway(s, 6, 8)) >> 14))) / Math.max(128, (sum[4] / n) | 0)), 4800, Math.min(24000, w * 3));
     s.sx += (w - s.sx) >> by, s.sy += (h - s.sy) >> by;
   }
   s.cx += ((2048 - x) * 4) >> by, s.cy += ((4096 - y) * 4) >> by;
