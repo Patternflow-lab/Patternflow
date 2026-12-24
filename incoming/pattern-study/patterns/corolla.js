@@ -1,21 +1,21 @@
 // ===== Patternflow pattern =====
 // Title:   Corolla
 // Family:  light
-// Idea:    What a drop of water does with the light of one lamp. The drop is never quite round and rings run out across it, so the light it throws comes down folded, veil inside veil, like a rose; and as the drop slowly changes shape the petals turn over one another.
+// Idea:    What a drop of water does with the light of one lamp. The drop is never quite round, so the light comes down folded into a thin petal, amber in the throat, then rose and violet, and the part that bounced once inside the drop wraps it from behind in dim blue. As the drop slowly changes shape the flower turns and opens, and no two are alike.
 // Author:  patternflow-lab
 // Date:    2026-12-24
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 688; the caustic of an irregular water-drop lens, by tracing rays: 6,800 of them thirty times a second through a surface with two, three and four lobes, each a damped oscillator, and with rings that run out from its middle
+// Lineage: original, pattern round 688; the caustic of an irregular water-drop lens, by tracing rays: a net of 4,900 thirty times a second through a surface with two, three and four lobes, each a damped oscillator, and with rings that run out across it; what bounces once inside the drop comes down turned half round
 // Round:   688
 // ===============================
 // @matrix 64x128
 // @knobs Petals=-1..1, Focus=0..4, Veils=-1..1, Lamp=-1..1
 //
-// Knob 1: Petals. How the drop is out of round. At -1 it is drawn out one way, and the light is a shell that lies open; at 0 it has three lobes, and the light is a rose; at 1 it has four, and the petals close into a whirl.
-// Knob 2: Focus. How far behind the drop the light is caught. At 0 the petals have crossed and hold each other close; at 2 they stand one inside another; at 4 they have come loose, long crescents about an open middle.
-// Knob 3: Veils. The rings on the drop. At -1 there are none, and the light is one soft iris about a dark middle; at 0 it is folded three deep; at 1 there are more petals, and finer.
-// Knob 4: Lamp. How much of the drop the lamp reaches. At -1 it only grazes one side, and the light is a thin new moon; at 0 most of the rose is lit and the far side stays dark; at 1 all of it is, right round.
-// Buttons: K1 tap draws the drop up round. The rose shuts into one bright bud, and over five seconds it opens again.
+// Knob 1: Petals. How the drop is out of round. At -1 it is drawn out one way, and the petal is a band that bends into a hook; at 0 it has three lobes, and the petal is a cup; at 1 it has four, and the light curls up into rings.
+// Knob 2: Focus. Where behind the drop the light is caught. At 0 the petal is long and narrow and hooks round an open middle; at 2 it is a cup, folded over once; at 4 it is short and wide, and its folds are bright and run out into long points.
+// Knob 3: Veils. The rings on the drop. At -1 there are none, and the light is one soft band like silk out of focus; at 0 it is folded into a few sheets; at 1 there are more sheets, and finer.
+// Knob 4: Lamp. How much of the drop the lamp reaches. At -1 it only grazes one side, and the light is thin and faint; at 0 the near side is lit and the flower stays open; at 1 all of the drop is, and the petals close right round.
+// Buttons: K1 tap draws the drop up round. The light shuts into one small bright bud, and over five seconds it opens again.
 
 const W = 64, H = 128, P = W + 2, N = P * (H + 2); // the light is kept with a rim of one LED round the panel, so that it runs off the edge as bright as it came
 const BOTH = new Uint32Array(3 * P), DOWN = new Uint32Array(P), LIGHT = new Uint16Array(5 * W), OUTER = new Uint16Array(5 * W), WIDE = new Int32Array(W + 4); // a row of light, shared out with the rows above and below; five rows of how much there is, and how much of it is the outer kind; and a row of it with those two away
@@ -127,7 +127,7 @@ function curve(s) {
   for (let i = 0; i < BINS; i++) {
     const r = RAD[i], near = ease((r - 6800) >> 5);
     T[i] = al - ((ep * i) >> 9) + ((((rip * near) >> 8) * cos(((r * (wave >> 4)) >> 10) - run)) >> 14);
-    // how much light goes through: none at the very rim, and none in the middle, where it would all come down in a knot
+    // how much light goes through: none at the very rim, and little inside a third of the way out, where it would all come down in a knot; and in pleats toward the rim, so that a sheet has a grain
     const lit = (ease((15200 - r) >> 5) * ((ease((r - 5500) >> 5) * ease((r - 5500) >> 5)) >> 8) * 2040) >> 16, pleat = deep + (((cos(r * fine - (s.ph[8] >>> 16)) + 16384) * (256 - deep)) >> 15);
     E[i] = (lit * (256 + (((pleat - 256) * ease((r - 7600) >> 4)) >> 8))) >> 8;
     M[i] = 28 + ((ease((r - 8300) >> 5) * 199) >> 8);

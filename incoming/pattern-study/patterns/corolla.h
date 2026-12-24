@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Corolla
 // Author:  patternflow-lab
-// Lineage: original, pattern round 688; the caustic of an irregular water-drop lens, by tracing rays: 6,800 of them thirty times a second through a surface with two, three and four lobes, each a damped oscillator, and with rings that run out from its middle
+// Lineage: original, pattern round 688; the caustic of an irregular water-drop lens, by tracing rays: a net of 4,900 thirty times a second through a surface with two, three and four lobes, each a damped oscillator, and with rings that run out across it; what bounces once inside the drop comes down turned half round
 // Twin:    incoming/pattern-study/patterns/corolla.js (the JavaScript is the source of truth)
 //
 // The device's copy of Corolla, in the form Pattern Lab's C++ export writes: one
@@ -11,14 +11,18 @@
 //
 // Cost. Everything is integers. The light is one 32-bit word an LED, the inner
 // light in the low half and the outer in the high. A tick, 30 a second, takes a
-// little off every word with two shifts and two masks, then sends 6,600 rays
-// through the drop: where one lands is a cubic in x, part of it worked out once
-// a tick and part once a row, so a ray is some fifteen multiplies, three looks into
-// tables by its squared radius, and four words added to. The three springs, the drop's curve and the framing are a
-// few hundred multiplies a tick between them. An LED is then one division, to know
-// how much of its light is the outer kind, and three tables; dark ones are passed
-// over. setup() builds the sine, the tables and the colours and sends 24 ticks of
-// rays. PFMem gives 65.8 KB, 32 for the light and 33.8 for the colours. No libm,
+// sixty-fourth off every word with a shift, a mask and a subtraction, then sends
+// a net of 4,892 rays through the drop, less those the lamp does not reach and
+// every other one of the faint. Where a ray lands is a cubic in x, part of it
+// worked out once a tick and part once a row, so a ray is some fifteen
+// multiplies, four looks into tables and four words added to. The three springs,
+// the drop's curve and the framing are a few hundred multiplies a tick between
+// them. A frame lays the bounced light over the rest, a word an LED from the
+// far end of the same buffer, shares each LED's light with the eight round it by
+// shifts, and holds it against those two away with one multiply. An LED that is
+// lit is then two multiplies and three looks into tables; dark ones are passed
+// over. setup() builds the sine, the tables and the colours and sends 40 ticks of
+// rays. PFMem gives 114.5 KB, 33.5 for the light and 81 for the colours. No libm,
 // and nothing allocated after setup().
 
 #pragma once
@@ -135,7 +139,7 @@ static void curve() {
   for (int32_t i = 0; i < BINS; i++) {
     const int32_t r = RAD[i];
     T[i] = al - ((ep * i) >> 9) + ((((rip * ease((r - 6800) >> 5)) >> 8) * cos16(((r * (wave >> 4)) >> 10) - run)) >> 14);
-    // how much light goes through: none at the very rim, and none in the middle, where it would all come down in a knot
+    // how much light goes through: none at the very rim, and little inside a third of the way out, where it would all come down in a knot; and in pleats toward the rim, so that a sheet has a grain
     const int32_t lit = (ease((15200 - r) >> 5) * ((ease((r - 5500) >> 5) * ease((r - 5500) >> 5)) >> 8) * 2040) >> 16, pleat = deep + (((cos16(r * fine - (int32_t)(ph[8] >> 16)) + 16384) * (256 - deep)) >> 15);
     E[i] = (lit * (256 + (((pleat - 256) * ease((r - 7600) >> 4)) >> 8))) >> 8;
   }
