@@ -20,7 +20,7 @@
 const W = 64, H = 128, P = W + 2, N = P * (H + 2); // the light is kept with a rim of one LED round the panel, so that it runs off the edge as bright as it came
 const DOWN = new Uint32Array(P), LIGHT = new Uint16Array(5 * W), OUTER = new Uint16Array(5 * W), WIDE = new Int32Array(W + 4); // a row of light, shared out with the rows above and below; five rows of how much there is, and how much of it is the outer kind; and a row of it with those two away
 const TICK = 33333; // microseconds, 30 ticks a second
-const GX = 48, GY = 94, BINS = 512; // rays across the drop and down it, as the panel is taller than it is wide; steps of the squared radius
+const GX = 56, GY = 108, BINS = 512; // rays across the drop and down it, as the panel is taller than it is wide; steps of the squared radius
 const HUE = [[0x6e160a, 0xff7d2d, 0xffb78b], [0x8c2c14, 0xffc369, 0xffdeac], [0x731240, 0xff8ca5, 0xffbfcd], [0x2c1287, 0xa06eff, 0xcaafff], [0x06208c, 0x3296ff, 0x8ec5ff], [0x003260, 0x32d7eb, 0x8ee9f4]]; // from the innermost light to the outermost: low, full, hottest
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -64,7 +64,7 @@ const INV = Uint16Array.from({ length: 2048 }, (_, i) => Math.min(65535, Math.fl
 const TINT = new Uint32Array(81 * 256); // by how much of the light is the outer kind, and how bright it is
 for (let f = 0; f <= 80; f++)
   for (let l = 0; l < 256; l++) {
-    const w = ease(Math.floor((l * 256) / 150)), h = ease(Math.floor(((l - 192) * 256) / 63));
+    const w = ease(Math.floor((l * 256) / 150)), h = ease(Math.floor(((l - 198) * 256) / 57));
     let c = 0;
     for (let s = 16; s >= 0; s -= 8) {
       const e = Math.min(4, f >> 4), t = f - 16 * e, at = (k) => (((HUE[e][k] >> s) & 255) * (16 - t) + ((HUE[e + 1][k] >> s) & 255) * t) >> 4;
@@ -116,17 +116,18 @@ function sim(s) {
 }
 // the drop's own curve by the squared radius: how much a ray is bent toward the middle for each step out, Q13
 function curve(s) {
-  const { T, E, M, slack } = s, k2 = s.is[1], k3 = s.is[2], k4 = s.is[3], lo = 2 + ((k4 * (k4 < 0 ? 10 : 50)) >> 8), hi = 58 + ((k4 * (k4 < 0 ? 24 : 30)) >> 8);
+  const { T, E, M, slack } = s, k2 = s.is[1], k3 = s.is[2], k4 = s.is[3], lo = 4 + ((k4 * (k4 < 0 ? 10 : 50)) >> 8), hi = 82 + ((k4 * (k4 < 0 ? 24 : 30)) >> 8);
   s.dim = 256 - ((k4 * (k4 < 0 ? 190 : 216)) >> 8);
   // the lamp, by how far a ray is to its side of the drop
   for (let i = 0; i < 64; i++) s.LIT[i] = (ease(Math.floor(((i - 32 + lo) * 256) / hi)) * s.dim) >> 8;
-  const al = ((-2600 + k2 * 9 + ((2000 * sway(s, 8, 2)) >> 14)) * slack + 2400 * (256 - slack)) >> 8, ep = 1500 + ((900 * sway(s, 4, 9)) >> 14), rip = ((3300 + ((k3 * (k3 < 0 ? 3300 : 500)) >> 8)) * slack) >> 8, wave = 270000 + (k3 > 0 ? k3 * 400 : 0), run = s.ph[10] >>> 16;
+  const al = ((-2600 + k2 * 9 + ((2000 * sway(s, 8, 2)) >> 14)) * slack + 2400 * (256 - slack)) >> 8, ep = 1500 + ((900 * sway(s, 4, 9)) >> 14), rip = ((3300 + ((k3 * (k3 < 0 ? 3300 : 500)) >> 8)) * slack) >> 8, wave = 270000 + (k3 > 0 ? k3 * 400 : 0), run = s.ph[10] >>> 16, deep = 60 - ((k3 * (k3 < 0 ? 196 : 60)) >> 8), fine = 80 + (k3 > 0 ? k3 >> 2 : 0);
   for (let i = 0; i < BINS; i++) {
     const r = RAD[i], near = ease((r - 4000) >> 5);
     T[i] = al - ((ep * i) >> 9) + ((((rip * near) >> 8) * cos(((r * (wave >> 4)) >> 10) - run)) >> 14);
     // how much light goes through: none at the very rim, and none in the middle, where it would all come down in a knot
-    E[i] = (ease((15200 - r) >> 5) * ease((r - 3800) >> 5) * 1080) >> 16;
-    M[i] = 28 + ((ease(((r - 6400) * 3) >> 7) * 199) >> 8);
+    const lit = (ease((15200 - r) >> 5) * ease((r - 5750) >> 5) * 2040) >> 16, pleat = deep + (((cos(r * fine - (s.ph[8] >>> 16)) + 16384) * (256 - deep)) >> 15);
+    E[i] = (lit * pleat) >> 8;
+    M[i] = 28 + ((ease((r - 7200) >> 5) * 199) >> 8);
   }
 }
 // the frame follows the light: where the rays of the last tick came down, and how far from the middle, so that the flower stays whole and in the middle of the panel
@@ -136,10 +137,10 @@ function frame(s, by) {
   const x = (sum[1] / n) | 0, y = (sum[2] / n) | 0; // Q6 LEDs
   if (s.slack < 240) by = 4; // the bud is drawn to the middle quicker, and is not made larger
   else {
-    const w = clip(Math.floor((s.sx * (680 + ((60 * sway(s, 7, 3)) >> 14))) / Math.max(64, (sum[3] / n) | 0)), 2200, 14000), h = clip(Math.floor((s.sy * (1600 + ((120 * sway(s, 6, 8)) >> 14))) / Math.max(128, (sum[4] / n) | 0)), 4800, Math.min(24000, w * 3));
+    const w = clip(Math.floor((s.sx * (710 + ((60 * sway(s, 7, 3)) >> 14))) / Math.max(64, (sum[3] / n) | 0)), 2200, 14000), h = clip(Math.floor((s.sy * (1700 + ((120 * sway(s, 6, 8)) >> 14))) / Math.max(128, (sum[4] / n) | 0)), 4800, Math.min(24000, w * 3));
     s.sx += (w - s.sx) >> by, s.sy += (h - s.sy) >> by;
   }
-  s.cx += ((2048 - x) * 4) >> by, s.cy += ((4096 - y) * 4) >> by;
+  s.cx += ((2048 - x) * 4) >> by, s.cy += ((4352 - y) * 4) >> by;
 }
 function trace(s) {
   const { F, T, E, M, LIT } = s, p = s.turn = (s.turn + 1) & 31, ox = OX[p];

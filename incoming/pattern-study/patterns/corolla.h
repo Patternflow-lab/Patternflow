@@ -40,7 +40,7 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W = 64, H = 128, P = W + 2, N = P * (H + 2);  // the light is kept with a rim of one LED round the panel, so that it runs off the edge as bright as it came
 constexpr int32_t TICK = 33333;                      // microseconds, 30 ticks a second
-constexpr int32_t GX = 48, GY = 94, BINS = 512;     // rays across the drop and down it, as the panel is taller than it is wide; steps of the squared radius
+constexpr int32_t GX = 56, GY = 108, BINS = 512;     // rays across the drop and down it, as the panel is taller than it is wide; steps of the squared radius
 static const uint32_t HUE[6][3] = {{0x6e160a, 0xff7d2d, 0xffb78b}, {0x8c2c14, 0xffc369, 0xffdeac}, {0x731240, 0xff8ca5, 0xffbfcd}, {0x2c1287, 0xa06eff, 0xcaafff}, {0x06208c, 0x3296ff, 0x8ec5ff}, {0x003260, 0x32d7eb, 0x8ee9f4}};  // from the innermost light to the outermost: low, full, hottest
 // how far the clocks go in a tick, 2^32 to a turn
 constexpr int32_t CLOCKS = 12;
@@ -124,15 +124,16 @@ static void sim() {
 }
 // the drop's own curve by the squared radius: how much a ray is bent toward the middle for each step out, Q13
 static void curve() {
-  const int32_t k2 = is_[1], k3 = is_[2], k4 = is_[3], lo = 2 + ((k4 * (k4 < 0 ? 10 : 50)) >> 8), hi = 58 + ((k4 * (k4 < 0 ? 24 : 30)) >> 8);
+  const int32_t k2 = is_[1], k3 = is_[2], k4 = is_[3], lo = 4 + ((k4 * (k4 < 0 ? 10 : 50)) >> 8), hi = 82 + ((k4 * (k4 < 0 ? 24 : 30)) >> 8);
   dim = 256 - ((k4 * (k4 < 0 ? 190 : 216)) >> 8);
   for (int32_t i = 0; i < 64; i++) LIT[i] = (ease((i - 32 + lo) * 256 / hi) * dim) >> 8;
-  const int32_t al = ((-2600 + k2 * 9 + ((2000 * sway(8, 2)) >> 14)) * slack + 2400 * (256 - slack)) >> 8, ep = 1500 + ((900 * sway(4, 9)) >> 14), rip = ((3300 + ((k3 * (k3 < 0 ? 3300 : 500)) >> 8)) * slack) >> 8, wave = 270000 + (k3 > 0 ? k3 * 400 : 0), run = ph[10] >> 16;
+  const int32_t al = ((-2600 + k2 * 9 + ((2000 * sway(8, 2)) >> 14)) * slack + 2400 * (256 - slack)) >> 8, ep = 1500 + ((900 * sway(4, 9)) >> 14), rip = ((3300 + ((k3 * (k3 < 0 ? 3300 : 500)) >> 8)) * slack) >> 8, wave = 270000 + (k3 > 0 ? k3 * 400 : 0), run = ph[10] >> 16, deep = 60 - ((k3 * (k3 < 0 ? 196 : 60)) >> 8), fine = 80 + (k3 > 0 ? k3 >> 2 : 0);
   for (int32_t i = 0; i < BINS; i++) {
     const int32_t r = RAD[i];
     T[i] = al - ((ep * i) >> 9) + ((((rip * ease((r - 4000) >> 5)) >> 8) * cos16(((r * (wave >> 4)) >> 10) - run)) >> 14);
     // how much light goes through: none at the very rim, and none in the middle, where it would all come down in a knot
-    E[i] = (ease((15200 - r) >> 5) * ease((r - 3800) >> 5) * 1080) >> 16;
+    const int32_t lit = (ease((15200 - r) >> 5) * ease((r - 5750) >> 5) * 2040) >> 16, pleat = deep + (((cos16(r * fine - (int32_t)(ph[8] >> 16)) + 16384) * (256 - deep)) >> 15);
+    E[i] = (lit * pleat) >> 8;
   }
 }
 // the frame follows the light: where the rays of the last tick came down, and how far from the middle, so that the flower stays whole and in the middle of the panel
@@ -142,10 +143,10 @@ static void frame(int32_t by) {
   const int32_t x = sum[1] / n, y = sum[2] / n;  // Q6 LEDs
   if (slack < 240) by = 4;  // the bud is drawn to the middle quicker, and is not made larger
   else {
-    const int32_t w = clip(sx * (680 + ((60 * sway(7, 3)) >> 14)) / imax(64, sum[3] / n), 2200, 14000), h = clip(sy * (1600 + ((120 * sway(6, 8)) >> 14)) / imax(128, sum[4] / n), 4800, imin(24000, w * 3));
+    const int32_t w = clip(sx * (710 + ((60 * sway(7, 3)) >> 14)) / imax(64, sum[3] / n), 2200, 14000), h = clip(sy * (1700 + ((120 * sway(6, 8)) >> 14)) / imax(128, sum[4] / n), 4800, imin(24000, w * 3));
     sx += (w - sx) >> by, sy += (h - sy) >> by;
   }
-  cx += ((2048 - x) * 4) >> by, cy += ((4096 - y) * 4) >> by;
+  cx += ((2048 - x) * 4) >> by, cy += ((4352 - y) * 4) >> by;
 }
 static void trace() {
   turn_ = (turn_ + 1) & 31;
@@ -217,7 +218,7 @@ void setup() {
   // one grid, shifted every tick, thirty-two ways in turn and each row in its own order, so that the light falls between where it fell before
   for (int32_t i = 0; i < 32; i++) OX[i] = (((i * 19) & 31) * (XS[1] - XS[0])) >> 5, OY[i] = (((i * 27) & 31) * (YS[1] - YS[0])) >> 5;
   for (int32_t j = 0; j < GY; j++) ROW[j] = ((j * j * 7919 + j * 104729) >> 9) & 31;
-  for (int32_t i = 0; i < BINS; i++) RAD[i] = root((i * 2 + 1) * 262144), M[i] = 28 + ((ease(((RAD[i] - 6400) * 3) >> 7) * 199) >> 8);
+  for (int32_t i = 0; i < BINS; i++) RAD[i] = root((i * 2 + 1) * 262144), M[i] = 28 + ((ease((RAD[i] - 7200) >> 5) * 199) >> 8);
   // faint light is lifted a little, so that the thin part of a petal shows
   for (int32_t i = 0; i < 2048; i++) {
     const uint32_t s = root((uint32_t)i * 2097152u), r = (s + i * 224) >> 3, w = r * r / (r + 4000);  // Q16
@@ -227,7 +228,7 @@ void setup() {
   }
   for (int32_t f = 0; f <= 80; f++)
     for (int32_t l = 0; l < 256; l++) {
-      const int32_t e = imin(4, f >> 4), t = f - 16 * e, w = ease(l * 256 / 150), h = ease((l - 192) * 256 / 63);
+      const int32_t e = imin(4, f >> 4), t = f - 16 * e, w = ease(l * 256 / 150), h = ease((l - 198) * 256 / 57);
       uint32_t c = 0;
       for (int32_t s = 16; s >= 0; s -= 8) {
         int32_t at[3];
