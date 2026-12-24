@@ -19,7 +19,7 @@
 
 const W = 64, H = 128, P = W + 2, N = P * (H + 2); // the light is kept with a rim of one LED round the panel, so that it runs off the edge as bright as it came
 const TICK = 33333; // microseconds, 30 ticks a second
-const GX = 76, GY = 146, BINS = 512; // rays across the drop and down it, as the panel is taller than it is wide; steps of the squared radius
+const GX = 68, GY = 130, BINS = 512; // rays across the drop and down it, as the panel is taller than it is wide; steps of the squared radius
 const HUE = [[0x6e160a, 0xff7d2d, 0xffb78b], [0x8c2c14, 0xffc369, 0xffdeac], [0x731240, 0xff8ca5, 0xffbfcd], [0x2c1287, 0xa06eff, 0xcaafff], [0x06208c, 0x3296ff, 0x8ec5ff], [0x003260, 0x32d7eb, 0x8ee9f4]]; // from the innermost light to the outermost: low, full, hottest
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -41,7 +41,7 @@ function root(v) {
   for (let b = 32768; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b;
   return r;
 }
-// where the rays go through the drop, Q14 from its middle: one grid, shifted every tick, thirty-two ways in turn, so that the light falls between where it fell before
+// where the rays go through the drop, Q14 from its middle: one grid, shifted every tick, sixty-four ways in turn, so that the light falls between where it fell before
 const at = (n) => Int32Array.from({ length: n }, (_, i) => Math.floor(((2 * i - n) * 15300) / n));
 const XS = at(GX), YS = at(GY);
 const FROM = Uint8Array.from(YS, (y) => {
@@ -50,7 +50,7 @@ const FROM = Uint8Array.from(YS, (y) => {
   while (i < GX / 2 && ((XS[i + 1] * XS[i + 1]) >> 14) + ((n * n) >> 14) >= 14288) i++;
   return i;
 }); // the first ray of a row that can meet the drop
-const OX = Int32Array.from({ length: 32 }, (_, i) => (((i * 19) & 31) * (XS[1] - XS[0])) >> 5), OY = Int32Array.from({ length: 32 }, (_, i) => (((i * 27) & 31) * (YS[1] - YS[0])) >> 5);
+const OX = Int32Array.from({ length: 64 }, (_, i) => (((i * 27) & 63) * (XS[1] - XS[0])) >> 6), OY = Int32Array.from({ length: 64 }, (_, i) => (((i * 41) & 63) * (YS[1] - YS[0])) >> 6);
 const X1 = new Int32Array(GX), X2 = new Int32Array(GX), XM = new Int32Array(GX), XU = new Int32Array(GX), XV = new Int32Array(GX); // the grid as it is shifted in this tick, its square, what it does to the colour, and the part of where a ray lands that is the same in every row
 const RAD = Int32Array.from({ length: BINS }, (_, i) => root((i * 2 + 1) * 262144)); // the radius of a bin, Q14
 const SEEN = new Uint8Array(2048); // how bright that much light looks: faint light is lifted a little, so that the thin part of a petal shows
@@ -114,7 +114,7 @@ function sim(s) {
 }
 // the drop's own curve by the squared radius: how much a ray is bent toward the middle for each step out, Q13
 function curve(s) {
-  const { T, E, M, slack } = s, k2 = s.is[1], k3 = s.is[2], k4 = s.is[3], lo = -4 + ((k4 * (k4 < 0 ? 10 : 50)) >> 8), hi = 34 + ((k4 * (k4 < 0 ? 24 : 30)) >> 8);
+  const { T, E, M, slack } = s, k2 = s.is[1], k3 = s.is[2], k4 = s.is[3], lo = -2 + ((k4 * (k4 < 0 ? 10 : 50)) >> 8), hi = 40 + ((k4 * (k4 < 0 ? 24 : 30)) >> 8);
   s.dim = 256 - ((k4 * (k4 < 0 ? 190 : 216)) >> 8);
   // the lamp, by how far a ray is to its side of the drop
   for (let i = 0; i < 64; i++) s.LIT[i] = (ease(Math.floor(((i - 32 + lo) * 256) / hi)) * s.dim) >> 8;
@@ -123,39 +123,49 @@ function curve(s) {
     const r = RAD[i], near = ease((r - 4000) >> 5);
     T[i] = al - ((ep * i) >> 9) + ((((rip * near) >> 8) * cos(((r * (wave >> 4)) >> 10) - run)) >> 14);
     // how much light goes through: none at the very rim, and none in the middle, where it would all come down in a knot
-    E[i] = (ease((15200 - r) >> 5) * ease(((r - 4100) * 3) >> 6) * 520) >> 16;
+    E[i] = (ease((15200 - r) >> 5) * ease(((r - 4100) * 3) >> 6) * 700) >> 16;
     M[i] = 28 + ((ease(((r - 6400) * 3) >> 7) * 199) >> 8);
   }
 }
 // how far the light reaches, from three rings of rays, those the lamp is on, so that the picture fills the panel and stays on it
 function frame(s, first) {
-  if (s.slack < 240) return; // it keeps still for the bud
+  if (s.slack < 240) { // the bud is drawn to the middle of the panel, and nothing else moves
+    s.cx += (8192 - s.cx) >> 4, s.cy += (16384 - s.cy) >> 4;
+    return;
+  }
   const [cd, sd, cb, sb, cg, sg] = s.L, mx = (28 * cos(s.lamp)) >> 14, my = (28 * sin(s.lamp)) >> 14, { LIT } = s;
-  let l = 1 << 20, r = -l, a = l, b = -l;
+  let l = 1 << 20, r = -l, a = l, b = -l, mu = 0, mv = 0, n = 1;
   for (let k = 0; k < 96; k++) {
     const g = 15 - (k >> 5) * 2, t = s.T[2 * g * g - 1], x = (cos(k * 2048) * g) >> 4, y = (sin(k * 2048) * g) >> 4;
-    if (LIT[((mx * x + my * y) >> 14) + 32] * 5 < s.dim) continue;
+    const on = LIT[((mx * x + my * y) >> 14) + 32] * 5 - s.dim;
+    if (on < 0) continue;
     const xx = (x * x - y * y) >> 14, xy = -((x * y) >> 13), c3 = (x * xx + y * xy) >> 14, s3 = (x * xy - y * xx) >> 14;
     const U = ((t + cd) * x + cb * xx - sb * xy + cg * c3 - sg * s3 + sd * y) >> 14, V = ((t - cd) * y + sb * xx + cb * xy + sg * c3 + cg * s3 + sd * x) >> 14;
-    l = Math.min(l, U), r = Math.max(r, U), a = Math.min(a, V), b = Math.max(b, V);
+    l = Math.min(l, U), r = Math.max(r, U), a = Math.min(a, V), b = Math.max(b, V), mu += U * (on >> 3), mv += V * (on >> 3), n += on >> 3;
   }
-  // Q8 LEDs to a unit of the drop
+  // Q8 LEDs to a unit of the drop; and the middle of the panel is near where the most light comes down
   const w = clip(Math.floor(((44 * 256 + ((1500 * sway(s, 7, 3)) >> 14)) * 16384) / Math.max(1, r - l)), 2800, 16000), h = clip(Math.floor(((130 * 256 + ((4000 * sway(s, 6, 8)) >> 14)) * 16384) / Math.max(1, b - a)), 6800, (w * 48) >> 4), by = first ? 0 : 5;
   s.sx += (w - s.sx) >> by, s.sy += (h - s.sy) >> by;
-  s.cx += (8192 + ((1000 * cos(s.lamp)) >> 14) - ((((l + r) >> 1) * s.sx) >> 13) - s.cx) >> by, s.cy += (16384 - ((((a + b) >> 1) * s.sy) >> 13) - s.cy) >> by;
+  s.cx += (8192 - (((((mu / n) | 0) * 5 + ((l + r) >> 1) * 3 >> 3) * s.sx) >> 13) - s.cx) >> by, s.cy += (16384 - (((((mv / n) | 0) * 5 + ((a + b) >> 1) * 3 >> 3) * s.sy) >> 13) - s.cy) >> by;
 }
 function trace(s) {
-  const { F, T, E, M, LIT } = s, p = s.turn = (s.turn + 1) & 31, ox = OX[p], oy = OY[p];
+  const { F, T, E, M, LIT } = s, p = s.turn = (s.turn + 1) & 63, ox = OX[p], oy = OY[p];
   const [cd, sd, cb, sb, cg, sg] = s.L, { sx, sy, cx, cy } = s;
   const mx = (28 * cos(s.lamp)) >> 14, my = (28 * sin(s.lamp)) >> 14;
   for (let i = 0; i < GX; i++) X1[i] = XS[i] + ox, X2[i] = (X1[i] * X1[i]) >> 14, XM[i] = mx * X1[i], XU[i] = ((cg * X1[i]) >> 14) * X2[i], XV[i] = ((sg * X1[i]) >> 14) * X2[i];
   if (s.slack < 128) for (let i = 0; i < N; i++) F[i] -= (F[i] >>> 3) & 0x1fff1fff; // while the drop is pulled round, the light is quick
   else for (let i = 0; i < N; i++) F[i] -= ((F[i] >>> 6) & 0x03ff03ff) + ((F[i] >>> 7) & 0x01ff01ff);
+  let dark = 0; // where the lamp begins
+  while (dark < 64 && LIT[dark] === 0) dark++;
+  dark = (dark - 32) * 16384;
   for (let j = 0; j < GY; j++) {
-    const y = YS[j] + oy, yy = (y * y) >> 14, y3 = (yy * y) >> 14, from = FROM[j], end = GX - from;
+    const y = YS[j] + oy, yy = (y * y) >> 14, y3 = (yy * y) >> 14, tint = my * y;
+    let from = FROM[j], end = GX - from;
+    while (from < end && XM[from] + tint < dark) from++;
+    while (from < end && XM[end - 1] + tint < dark) end--;
+    if (from === end) continue;
     const u2 = cb + ((3 * sg * y) >> 14), u1 = cd + ((2 * sb * y - 3 * cg * yy) >> 14), u0 = (sd * y - cb * yy - sg * y3) >> 14;
     const v2 = sb - ((3 * cg * y) >> 14), v1 = sd - ((2 * cb * y + 3 * sg * yy) >> 14), v0 = (cg * y3 - cd * y - sb * yy) >> 14;
-    const tint = my * y;
     for (let i = from; i < end; i++) {
       const x = X1[i], b = (X2[i] + yy) >> 5;
       const sl = (XM[i] + tint) >> 14, g = (E[b] * LIT[sl + 32]) >> 8;
@@ -201,9 +211,10 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++, o++) {
       let v = F[o], b = v >>> 16, n = (v & 65535) + b;
       if (n < 200) continue;
-      // but at its brightest an LED takes half of its light from its four neighbours, as the rays are a net and it must not show
+      // but at its brightest an LED takes three quarters of its light from the eight round it, as the rays are a net and it must not show
       if (n < 40000) {
-        v = ((v >>> 1) & 0x7fff7fff) + ((F[o - 1] >>> 3) & 0x1fff1fff) + ((F[o + 1] >>> 3) & 0x1fff1fff) + ((F[o - P] >>> 3) & 0x1fff1fff) + ((F[o + P] >>> 3) & 0x1fff1fff);
+        v = ((v >>> 2) & 0x3fff3fff) + ((F[o - 1] >>> 3) & 0x1fff1fff) + ((F[o + 1] >>> 3) & 0x1fff1fff) + ((F[o - P] >>> 3) & 0x1fff1fff) + ((F[o + P] >>> 3) & 0x1fff1fff)
+          + ((F[o - P - 1] >>> 4) & 0x0fff0fff) + ((F[o - P + 1] >>> 4) & 0x0fff0fff) + ((F[o + P - 1] >>> 4) & 0x0fff0fff) + ((F[o + P + 1] >>> 4) & 0x0fff0fff);
         b = v >>> 16, n = (v & 65535) + b;
       }
       const i = Math.min(2047, n >> 5), c = TINT[(((((b >> 5) * INV[i]) >> 11) * 3 >> 6) + wash) * 256 + SEEN[i]];
