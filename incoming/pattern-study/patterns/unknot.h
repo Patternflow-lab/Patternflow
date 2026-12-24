@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Unknot
 // Author:  patternflow-lab
-// Lineage: original, pattern round 690; a twisted closed curve drawn as a run of overlapping spheres into a depth buffer, shaded once an LED across its own axis, with a second depth buffer from the lamp for the shadows
+// Lineage: original, pattern round 690; a twisted closed curve drawn as a run of overlapping spheres into a depth buffer, each LED shaded once by which way the strand under it faces two lamps
 // Twin:    incoming/pattern-study/patterns/unknot.js (the JavaScript is the source of truth)
 //
 // The device's copy of Unknot, in the form Pattern Lab's C++ export writes: one
@@ -9,16 +9,15 @@
 // Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integers. The loop is 160 spheres, two LEDs apart or
-// less. Placing them is some forty multiplies, eight looks at the sine, a root
-// and a dozen divisions each, once a frame. Drawing them is one look into a
-// table of roots, an add and a compare for each LED a sphere covers, some
-// 30,000 a frame, and a quarter of that again for the lamp's own view, which
-// has two LEDs to a cell. Only the LEDs that end up lit are shaded, 2,000 to
-// 3,000 of them: eighteen multiplies for how they face the two lamps, nine
-// more and nine looks for the shadow, two looks for the colours. A black LED
-// is not drawn. The depth and the number of the sphere each LED belongs to are
-// 24 KB from PFMem, and the lamp's view and the tables are statics.
+// Cost. Everything is integers. The loop is 116 spheres, two LEDs apart or
+// less. Placing them is some sixty multiplies, eight looks at the sine, five
+// roots and a dozen divisions each, once a frame. Drawing them is one look
+// into a table of roots, an add and a compare for each LED a sphere covers,
+// 9,000 to 14,000 a frame. Only the LEDs that end up lit are shaded, 2,000 to
+// 3,000 of them: ten multiplies for how one faces the pale lamp, seven more
+// for the ember lamp on the half of them it reaches, and two looks for the
+// colours. A black LED is not drawn. The nearest sphere of each LED and how
+// near it is share a word, 32 KB from PFMem; the tables are statics, 21 KB.
 
 #pragma once
 #include <Arduino.h>
@@ -43,7 +42,7 @@ constexpr int32_t TICK = 16667;                       // microseconds, 60 ticks 
 constexpr int32_t M = 116;                            // spheres along the loop
 constexpr int32_t FAR_ = -1073741824;
 constexpr int32_t TURN = 18000;                       // six levels of light in 256 from one sphere to the next
-// each colour from its dimmest to its brightest: the pale lamp's, and the red one's
+// each colour from its dimmest to its brightest: the pale lamp's, and the ember one's
 static const uint32_t PALE[6] = {0x000000, 0x04221e, 0x145e50, 0x56ac8c, 0xc4eac4, 0xfffce6};
 static const uint32_t RED_[5] = {0x000000, 0x2e1404, 0x8a4412, 0xe8903c, 0xffd490};
 // how far the clocks go in a tick, 2^32 to a turn
@@ -54,7 +53,7 @@ float twistK = 0.0f, bendK = 2.0f, weightK = 0.0f, lampK = 0.06f;  // where the 
 static int16_t SIN[1025];    // Q14, Bhaskara's rational sine
 static uint16_t SQ[4352];    // the root of sixteen times this less 256, and that times 256; nothing where there is no root
 static uint32_t INK[256], GLOW[256];
-static uint8_t KEY[513], FILL[513];  // by which way a place faces, 256 straight at the lamp: how much of the pale light it takes, and of the red
+static uint8_t KEY[513], FILL[513];  // by which way a place faces, 256 straight at the lamp: how much of the pale light it takes, and of the ember
 static int32_t* Z = nullptr;         // for each LED how near the eye, and in the low eight bits which sphere it is
 static uint8_t lo[H], hi[H];         // the LEDs of a row anything covers, and one past them
 // a sphere: where it is and how thick, 16ths of an LED; what each lamp makes of it, and how that changes to the next one along
@@ -88,7 +87,7 @@ static int32_t root(uint32_t v) {
 // how much brighter a lamp is made on a strand it shines along, by how much it does, Q8
 static int32_t lift(int32_t a) {
   const int32_t p = root((uint32_t)imax(0, 16777216 - ((a * a) >> 4)));
-  return (2048 + ((p * 2048) >> 12)) * 256 / imax(p, 1200);
+  return (2048 + (p >> 1)) * 256 / imax(p, 1200);
 }
 // a colour from a row of them, 256 to the whole way
 static uint32_t pot(const uint32_t* P, int32_t n, int32_t v) {
@@ -142,7 +141,7 @@ static void shape() {
   // it hangs in the middle of the panel, whichever way it leans
   const int32_t ox = 504 - ((left + right) >> 1), oy = 1016 - ((top + foot) >> 1);
   for (int32_t i = 0; i < M; i++) ball[i].x += ox, ball[i].y += oy;
-  // the pale lamp goes a little way round and back, and by hand further; the red one is always across from it, and lower
+  // the pale lamp goes round it in two and a half minutes, and by hand; the ember one is always across from it, level with the panel
   const int32_t go = (int32_t)(ph[13] >> 16) + wander(11, 7000) + ((k4 * 32000) >> 8), up = 5200 + wander(9, 2600);
   const int32_t lx = (cos16(go) * cos16(up)) >> 14, ly = (sin16(go) * cos16(up)) >> 14, lz = sin16(up);
   const int32_t rx = -((cos16(go) * 15400) >> 14), ry = -((sin16(go) * 15400) >> 14), rz = -400;
@@ -244,7 +243,7 @@ void draw() {
         // an LED the edge runs through takes its share
         const int32_t by = dz < q.rim ? (q.dim * (96 + ((clip(128 + (((q.r * q.r - dx * dx - dy * dy) * q.edge) >> 8), 0, 256) * 160) >> 8))) >> 8 : q.dim;
         uint32_t c = INK[imin(255, (KEY[clip(l + 256, 0, 512)] * by) >> 8)];
-        // where the pale lamp is well up the red one is behind
+        // the ember lamp only where the pale one is low
         if (l <= 140) {
           int32_t b = dx * q.a[3] + dy * q.a[4] + dz * q.a[5];
           if (on) b += ((dx * q.b[3] + dy * q.b[4] + dz * q.b[5]) >> 8) * on;

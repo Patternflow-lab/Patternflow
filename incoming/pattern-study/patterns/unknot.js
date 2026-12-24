@@ -1,11 +1,11 @@
 // ===== Patternflow pattern =====
 // Title:   Unknot
 // Family:  light
-// Idea:    One closed loop, thick on one side and thin on the other, hangs in the dark and slowly winds round itself. A pale lamp from the upper left finds the near side of it, a low red one the far side, and each strand throws its shadow on the strand behind. However it winds, it never ties.
+// Idea:    One closed loop, thick on one side and thin on the other, hangs in the dark and slowly winds round itself. A pale lamp walks round it and lights one side of every strand, and an ember lamp across from it keeps the other side in sight. However far it winds, it never ties.
 // Author:  patternflow-lab
 // Date:    2026-12-24
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 690; a twisted closed curve drawn as a run of overlapping spheres into a depth buffer, shaded once an LED across its own axis, with a second depth buffer from the lamp for the shadows
+// Lineage: original, pattern round 690; a twisted closed curve drawn as a run of overlapping spheres into a depth buffer, each LED shaded once by which way the strand under it faces two lamps
 // Round:   690
 // ===============================
 // @matrix 64x128
@@ -14,7 +14,7 @@
 // Knob 1: Twist. How far the loop is wound round itself: an open ring at -1, two strands plaited close at 1.
 // Knob 2: Bend. How much the middle of it wanders: upright at 0, thrown from side to side at 4.
 // Knob 3: Weight. Where its thickness goes: one even strand at -1, a heavy side and a hair at 1.
-// Knob 4: Lamp. Walks the pale lamp round it: from below at -1, from the far right at 1.
+// Knob 4: Lamp. Walks both lamps round it, half a turn back at -1 and half a turn on at 1.
 // Buttons: K1 tap unwinds it and winds it the other way, on a soft spring, and it stays so until the next.
 
 const W = 64, H = 128, N = W * H;
@@ -22,7 +22,7 @@ const TICK = 16667; // microseconds, 60 ticks a second
 const M = 116; // spheres along the loop
 const FAR = -1073741824;
 const TURN = 18000; // six levels of light in 256 from one sphere to the next
-// each colour from its dimmest to its brightest: the pale lamp's, and the red one's
+// each colour from its dimmest to its brightest: the pale lamp's, and the ember one's
 const PALE = [0x000000, 0x04221e, 0x145e50, 0x56ac8c, 0xc4eac4, 0xfffce6];
 const RED = [0x000000, 0x2e1404, 0x8a4412, 0xe8903c, 0xffd490];
 // how far the clocks go in a tick, 2^32 to a turn
@@ -40,7 +40,6 @@ const cos16 = (a) => sin16(a + 16384);
 function root(v) { let r = 0; for (let b = 32768; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b; return r; }
 const SQ = new Uint16Array(4352); // the root of sixteen times this less 256, and that times 256; nothing where there is no root
 for (let i = 256; i < 4352; i++) SQ[i] = root((i - 256) * 16) * 256;
-const ease = (v) => (v <= 0 ? 0 : v >= 256 ? 256 : (v * v * (768 - 2 * v)) >> 16);
 // a colour from a row of them, 256 to the whole way
 function pot(P, v) {
   const n = P.length - 1, k = Math.min(n - 1, (v * n) >> 8), t = clip(v * n - k * 256, 0, 256);
@@ -50,7 +49,7 @@ function pot(P, v) {
 }
 const INK = new Uint32Array(256), GLOW = new Uint32Array(256);
 for (let i = 0; i < 256; i++) INK[i] = pot(PALE, i), GLOW[i] = pot(RED, i);
-// by which way a place faces, 256 straight at the lamp: how much of the pale light it takes, and of the red
+// by which way a place faces, 256 straight at the lamp: how much of the pale light it takes, and of the ember
 const KEY = new Uint8Array(513), FILL = new Uint8Array(513);
 for (let i = 0; i <= 512; i++) {
   const l = i - 256, a = Math.max(0, ((l + 26) * 256 / 282) | 0), b = Math.max(0, l - 200) * 256 / 56 | 0;
@@ -59,7 +58,7 @@ for (let i = 0; i <= 512; i++) {
   FILL[i] = 14 + ((f * 226) >> 8);
 }
 // how much brighter a lamp is made on a strand it shines along, by how much it does, Q8
-const lift = (a) => { const p = root(Math.max(0, 16777216 - ((a * a) >> 4))); return ((2048 + ((p * (4096 - 2048)) >> 12)) * 256 / Math.max(p, 1200)) | 0; };
+const lift = (a) => { const p = root(Math.max(0, 16777216 - ((a * a) >> 4))); return ((2048 + (p >> 1)) * 256 / Math.max(p, 1200)) | 0; };
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const newState = () => ({
   ph: new Uint32Array(14), acc: 0, want: [0, 512, 0, 15], is: [0, 512, 0, 15], hand: 1, wind: 4096, spin: 0,
@@ -100,16 +99,16 @@ function shape(s) {
   // it hangs in the middle of the panel, whichever way it leans
   const ox = 504 - ((left + right) >> 1), oy = 1016 - ((top + foot) >> 1);
   for (let i = 0; i < M; i++) X[i] += ox, Y[i] += oy;
-  // the pale lamp goes a little way round and back, and by hand further; the red one is always across from it, and lower
+  // the pale lamp goes round it in two and a half minutes, and by hand; the ember one is always across from it, level with the panel
   const go = (ph[13] >>> 16) + wander(s, 11, 7000) + ((k4 * 32000) >> 8), up = 5200 + wander(s, 9, 2600);
   const lx = (cos16(go) * cos16(up)) >> 14, ly = (sin16(go) * cos16(up)) >> 14, lz = sin16(up);
-  const rx = -((cos16(go) * 15400) >> 14) , ry = -((sin16(go) * 15400) >> 14), rz = -400;
+  const rx = -((cos16(go) * 15400) >> 14), ry = -((sin16(go) * 15400) >> 14), rz = -400;
   for (let i = 0; i < M; i++) {
     const p = (i + M - 1) % M, q = (i + 1) % M, dx = X[q] - X[p], dy = Y[q] - Y[p], dz = D[q] - D[p], l = root(dx * dx + dy * dy + dz * dz) || 1;
     const tx = ((dx << 12) / l) | 0, ty = ((dy << 12) / l) | 0, tz = ((dz << 12) / l) | 0, f = (65536 / R[i]) | 0; // Q12
     const a = (tx * lx + ty * ly + tz * lz) >> 12, b = (tx * rx + ty * ry + tz * rz) >> 12, o = i * 6;
     // each lamp with the part along the strand taken out, over how thick it is, and not left faint where it shines along the strand
-    const fa = f * lift(a) >> 8, fb = f * lift(b) >> 8;
+    const fa = (f * lift(a)) >> 8, fb = (f * lift(b)) >> 8;
     A[o] = ((lx - ((tx * a) >> 12)) * fa) >> 11, A[o + 1] = ((ly - ((ty * a) >> 12)) * fa) >> 11, A[o + 2] = ((lz - ((tz * a) >> 12)) * fa) >> 11;
     A[o + 3] = ((rx - ((tx * b) >> 12)) * fb) >> 11, A[o + 4] = ((ry - ((ty * b) >> 12)) * fb) >> 11, A[o + 5] = ((rz - ((tz * b) >> 12)) * fb) >> 11;
     E[i] = (2048 / R[i]) | 0;
@@ -167,7 +166,7 @@ export function draw(display, params) {
     const i = z & 255, dx = x * 16 - X[i], dy = y * 16 - Y[i], dz = (z >> 8) - D[i], k = i * 6;
     const j = i * 3, on = F[i] ? clip((dx * T[j] + dy * T[j + 1] + dz * T[j + 2]) >> 12, -256, 256) : 0;
     const l = (dx * A[k] + dy * A[k + 1] + dz * A[k + 2] + (on ? ((dx * B[k] + dy * B[k + 1] + dz * B[k + 2]) >> 8) * on : 0)) >> 11, v = KEY[clip(l + 256, 0, 512)];
-    // where the pale lamp is well up the red one is behind
+    // the ember lamp only where the pale one is low
     const f = l > 140 ? 0 : (Math.min(128, 141 - l) * FILL[clip(((dx * A[k + 3] + dy * A[k + 4] + dz * A[k + 5] + (on ? ((dx * B[k + 3] + dy * B[k + 4] + dz * B[k + 5]) >> 8) * on : 0)) >> 11) + 256, 0, 512)]) >> 7;
     // an LED the edge runs through takes its share
     const edge = clip(128 + (((R[i] * R[i] - dx * dx - dy * dy) * E[i]) >> 8), 0, 256), by = (G[i] * (96 + ((edge * 160) >> 8))) >> 8, p = INK[Math.min(255, (v * by) >> 8)], q = GLOW[Math.min(255, (f * by) >> 8)];
