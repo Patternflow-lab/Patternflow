@@ -11,15 +11,16 @@
 //
 // Cost. Everything is integers. A tick, 60 a second, moves nine springs and
 // writes four numbers into the delay line. A frame lists the rings, eight or so
-// at the opening and 23 at most, and works each edge of each out once: two sines and
-// three divisions. All the nests on the floor share that list, mirrored. Then
-// the panel, row by row and with no frame buffer: in a row every ring is one
-// span, two multiplies an edge, and going out from the newest the first span
-// that fills the row ends the search, so what lies under it is never drawn. The
-// rings above it are laid over one another as runs of one colour. Only the LEDs an
-// edge crosses are mixed, one multiply for each edge near them and four for
-// the colour. No division in a pixel or a row, no libm, and nothing
-// allocated at all: 14 KB of statics.
+// at the opening and 22 at most, and works each edge of each out once: three
+// sines and three divisions. All the nests on the floor share that list, and
+// nests side by side share its rows too, every other one mirrored. Then the
+// panel, row by row and with no frame buffer: in a row every ring is one span,
+// two multiplies for each edge that reaches the row, and going out from the
+// newest the first span that fills the row ends the search. What lies under it
+// is never drawn, and a ring lays down only what the next one in leaves bare.
+// The LEDs an edge crosses are mixed, one multiply for each edge near them and
+// four for the colour. No division in a pixel or a row, no libm, and nothing
+// allocated at all: 25 KB of statics.
 
 #pragma once
 #include <Arduino.h>

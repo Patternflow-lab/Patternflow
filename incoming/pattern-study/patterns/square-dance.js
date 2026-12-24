@@ -13,7 +13,7 @@
 // @knobs Sides=-1..1, Rings=0..4, Lag=-1..1, Sets=-1..1
 //
 // Knob 1: Sides. What is nested. At -1 long parallel bars that fold into chevrons; at 0 squares; at 1 discs within discs. Triangles, pentagons and hexagons lie between, and every step grows a side or takes one in.
-// Knob 2: Rings. How many. At 0 one huge shape on another; at 2 half a dozen; at 4 a dozen narrow ones, close as contour lines.
+// Knob 2: Rings. How many. At 0 one shape alone on a flat ground; at 2 half a dozen; at 4 a dozen and more, narrow and close as contour lines.
 // Knob 3: Lag. How far each ring is behind the one inside it. At -1 none is: the whole nest stands square and swings a quarter turn as one; at 0 the turn runs outward through the rings; at 1 they are wound into a tight spiral stair.
 // Knob 4: Sets. How many nests are on the floor. At -1 one fills the panel; at 0 it has a neighbour, its mirror image; at 1 eight small ones, each turning against the next.
 
