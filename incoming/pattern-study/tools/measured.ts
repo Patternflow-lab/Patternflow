@@ -20,6 +20,11 @@
  * send the next round into a run of every pattern. After a change to how the
  * engine renders, run study.ts --all.
  *
+ * From round 694 a line also carries `bold`, what bold.ts measures, with the
+ * hash of bold.ts in it: an edit there measures those patterns again and no
+ * others. How far a pattern is from the six before it is looked at when it is
+ * measured and not again, because the next pattern moves the six.
+ *
  * A few patterns are measured in this process. More go to child processes
  * (measureAll); a child is this file run by itself, fed one slug at a time.
  */
@@ -30,7 +35,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { loadPattern, STUDY, type Pattern } from "./lab";
+import { besideProblems, besides, BOLD_FROM, BOLD_TOOLS, measureBold, type Bold } from "./bold";
+import { loadPattern, roundOf, STUDY, type Pattern } from "./lab";
 import { measurePattern, twinFile, type Run } from "./runs";
 
 export const MEASURED_FILE = path.join(STUDY, "measured.jsonl");
@@ -52,13 +58,23 @@ export function keyOf(pattern: Pattern): string {
 }
 
 /** What runs.ts measured of a pattern, and whose numbers they are. */
-export type Measured = Run & { slug: string; key: string; tools: string };
+export type Measured = Run & {
+  slug: string;
+  key: string;
+  tools: string;
+  bold?: Bold;
+  /** Too close to the patterns before it, in the run that measured it. */
+  besideProblems: string[];
+};
 
 function measured(pattern: Pattern): Measured {
-  return { slug: pattern.slug, key: keyOf(pattern), tools: TOOLS, ...measurePattern(pattern) };
+  const m: Measured = { slug: pattern.slug, key: keyOf(pattern), tools: TOOLS, ...measurePattern(pattern), besideProblems: [] };
+  if (roundOf(pattern.code) < BOLD_FROM || !m.measures) return m;
+  const bold = measureBold(pattern);
+  return { ...m, bold, besideProblems: besideProblems(bold, besides(pattern, bold)) };
 }
 
-export const passed = (m: Measured) => !m.problems.length && !m.twinProblems.length && Boolean(m.measures);
+export const passed = (m: Measured) => !m.problems.length && !m.twinProblems.length && !m.besideProblems.length && Boolean(m.measures);
 
 /** measured.jsonl as a map from slug to line. Lines that do not parse are left out. */
 export function readMeasured(): Map<string, Measured> {
@@ -67,8 +83,8 @@ export function readMeasured(): Map<string, Measured> {
   for (const line of fs.readFileSync(MEASURED_FILE, "utf8").split("\n")) {
     if (!line.startsWith("{")) continue;
     try {
-      const m = JSON.parse(line) as Omit<Measured, "problems" | "twinProblems">;
-      if (typeof m.slug === "string" && typeof m.key === "string") lines.set(m.slug, { ...m, problems: [], twinProblems: [] });
+      const m = JSON.parse(line) as Omit<Measured, "problems" | "twinProblems" | "besideProblems">;
+      if (typeof m.slug === "string" && typeof m.key === "string") lines.set(m.slug, { ...m, problems: [], twinProblems: [], besideProblems: [] });
     } catch {
       // Half a line, from a merge. Its pattern is measured again.
     }
@@ -79,11 +95,11 @@ export function readMeasured(): Map<string, Measured> {
 /** Write the patterns that passed, one line each. */
 export function writeMeasured(entries: Measured[]) {
   const kept = entries.filter(passed).sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
-  fs.writeFileSync(MEASURED_FILE, kept.map(({ problems: _p, twinProblems: _t, ...line }) => `${JSON.stringify(line)}\n`).join(""));
+  fs.writeFileSync(MEASURED_FILE, kept.map(({ problems: _p, twinProblems: _t, besideProblems: _b, ...line }) => `${JSON.stringify(line)}\n`).join(""));
 }
 
 /** Whether a line of measured.jsonl still holds for the pattern as it is now. */
-export const holds = (m: Measured | undefined, pattern: Pattern): m is Measured => Boolean(m && m.tools === TOOLS && m.key === keyOf(pattern) && passed(m));
+export const holds = (m: Measured | undefined, pattern: Pattern): m is Measured => Boolean(m && m.tools === TOOLS && m.key === keyOf(pattern) && (roundOf(pattern.code) < BOLD_FROM || m.bold?.by === BOLD_TOOLS) && passed(m));
 
 /** How many processes measure `count` patterns when --jobs does not say. */
 export function defaultJobs(count: number): number {
