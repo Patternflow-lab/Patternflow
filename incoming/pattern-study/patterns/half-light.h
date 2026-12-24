@@ -13,11 +13,12 @@
 // sway, depth and twist, five multiplies a node, and fifteen breaths of air push
 // some 80 nodes each. A frame draws the band between two ticks and finds its two
 // edges for each lamp on each of 130 rows: twelve multiplies for the curve, a
-// square root in thirteen steps and one division. A row then takes four divisions
-// for how soft its edges are, and an LED inside an edge one multiply and a table.
-// An LED no light reaches is skipped; the others take a table for the folds and six
-// multiplies and a table for the colour, for each lamp. On a lit wall every LED does. setup() builds the tables and runs
-// the band for its first 140 seconds. No libm, and nothing is allocated.
+// square root in thirteen steps and two divisions. A row then takes eight divisions
+// for how soft its edges are and how its light leans and folds, and an LED on an
+// edge one multiply and a table. An LED no light reaches is skipped. The others take
+// a table for the folds, then six multiplies and a table for the colour, for each
+// lamp. On a lit wall every LED does. setup() builds the tables and runs the band
+// for its first 140 seconds. No libm, and nothing is allocated.
 
 #pragma once
 #include <Arduino.h>
@@ -42,8 +43,8 @@ constexpr int32_t TICK = 200000;                   // microseconds; the frames b
 constexpr int32_t FULL = 180000;                   // as far as a node may go, 1024 to an LED; it comes nowhere near
 constexpr int32_t RUB = 9000;                      // how the band's own stuff wears its kinks out, Q16
 constexpr int32_t LEVEL = 235, SLANT = -27;         // how bright the band is where the light comes through, and how much more on its near side
-constexpr int32_t WARM = 110, COOL = -150;           // where both lamps come through, the warm one burns up and the cool one steps back, Q8
-constexpr int32_t PLEAT = 24576, SHEEN = 88, TWINE = 30;  // soft folds run along the band: how many lie side by side, 16384 to one, how bright they are, and how fast they wander across it
+constexpr int32_t WARM = 75, COOL = -130;            // where both lamps come through, the warm one burns up and the cool one steps back, Q8
+constexpr int32_t PLEAT = 18841, SHEEN = 105, TWINE = 40;  // soft folds run along the band: how much of FOLD lies across it, 16384 to all, how bright they are, and how fast they wander across it
 constexpr int32_t SWAP = 3200000;                  // microseconds a tap takes to turn the picture inside out
 constexpr int32_t NG = 5;                          // breaths of air at once, for each of sway, depth and twist
 constexpr int32_t BROAD = 3400, THICK = 860;       // the band is flat but not thin: half its breadth and half its thickness, Q8
@@ -62,6 +63,7 @@ struct Breath {
 float splitK = 0.0f, bendsK = 2.0f, twistK = 0.0f, awayK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[1025];                           // Q14, Bhaskara's rational sine
+static int16_t FOLD[1024];                          // Q14, one broad fold and the narrower ones beside it, by 1024ths across
 static int16_t B0[128], B1[128], B2[128], B3[128];  // a smooth curve through four neighbours, by how far past the second one, in 128ths; the four weights add to 1024
 static int16_t EASE[257];                           // light coming back past an edge, Q8
 static int16_t ROOT[257];                           // how much longer a leaning edge is along its row, Q8, by its slope in 16ths
@@ -169,6 +171,7 @@ void setup() {
     SIN[i] = (int16_t)q;
     SIN[i + 512] = (int16_t)-q;
   }
+  for (int32_t i = 0; i < 1024; i++) FOLD[i] = (int16_t)((150 * SIN[i] + 110 * SIN[(2 * i + 180) & 1023] + 25 * SIN[(3 * i + 420) & 1023]) >> 8);
   for (int32_t i = 0; i < 128; i++) {
     const int32_t j = 128 - i;
     B0[i] = (int16_t)((j * j * j + 6144) / 12288);
@@ -271,7 +274,7 @@ static void shade(int32_t l, int32_t y, int32_t& from, int32_t& to) {
   const int32_t wide = imax(16, (e2 - e1) >> 4), deep = clip(((wide - 90) * SHEEN) >> 8, 0, SHEEN);
   const int32_t g = clip(z2 - z1, -4600, 4600) * SLANT / wide, t = PLEAT / wide;  // Q8 of a 256th and Q4 of a 1024th of a turn, to a 16th of an LED
   int32_t v = LEVEL * 256 + ((128 - ((e1 + e2) >> 1)) >> 4) * g + 16 * g * lo, f = ((128 - e1) >> 4) * t + F[l][y + 1] * 16 + 16 * t * lo;
-  for (int32_t x = lo; x < hi; x++, v += 16 * g, f += 16 * t) T[x] = clip((v >> 8) + ((SIN[(f >> 4) & 1023] * deep) >> 14), 50, 384);
+  for (int32_t x = lo; x < hi; x++, v += 16 * g, f += 16 * t) T[x] = clip((v >> 8) + ((FOLD[(f >> 4) & 1023] * deep) >> 14), 50, 384);
 }
 
 void draw() {

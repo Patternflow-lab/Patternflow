@@ -23,8 +23,8 @@ const TICK = 200000; // microseconds; the frames between two ticks are drawn bet
 const FULL = 180000; // as far as a node may go, 1024 to an LED; it comes nowhere near
 const RUB = 9000; // how the band's own stuff wears its kinks out, Q16
 const LEVEL = 235, SLANT = -27; // how bright the band is where the light comes through, and how much more on its near side
-const WARM = 110, COOL = -150; // where both lamps come through, the warm one burns up and the cool one steps back, Q8
-const PLEAT = 24576, SHEEN = 88, TWINE = 30; // soft folds run along the band: how many lie side by side, 16384 to one, how bright they are, and how fast they wander across it
+const WARM = 75, COOL = -130; // where both lamps come through, the warm one burns up and the cool one steps back, Q8
+const PLEAT = 18841, SHEEN = 105, TWINE = 40; // soft folds run along the band: how much of FOLD lies across it, 16384 to all, how bright they are, and how fast they wander across it
 const SWAP = 3200000; // microseconds a tap takes to turn the picture inside out
 const NG = 5; // breaths of air at once, for each of sway, depth and twist
 const BROAD = 3400, THICK = 860; // the band is flat but not thin: half its breadth and half its thickness, Q8
@@ -41,6 +41,8 @@ for (let i = 0; i <= 512; i++) {
   SIN[i] = q;
   SIN[i + 512] = -q;
 }
+const FOLD = new Int32Array(1024); // Q14, one broad fold and the narrower ones beside it, by 1024ths across
+for (let i = 0; i < 1024; i++) FOLD[i] = (150 * SIN[i] + 110 * SIN[(2 * i + 180) & 1023] + 25 * SIN[(3 * i + 420) & 1023]) >> 8;
 // the sine of an angle in 65536ths of a turn
 const sin = (a) => {
   const i = (a >> 6) & 1023;
@@ -218,7 +220,7 @@ export function draw(display, params) {
       // where the band lets the light through, the side of it nearer the wall, which is the sharp one, is the brighter
       const e1 = E[2 * l][y + 1], e2 = E[2 * l + 1][y + 1], z1 = Z[2 * l][y + 1], z2 = Z[2 * l + 1][y + 1], wide = Math.max(16, (e2 - e1) >> 4);
       const g = Math.trunc((clip(z2 - z1, -4600, 4600) * SLANT) / wide), t = Math.trunc(PLEAT / wide), deep = clip(((wide - 90) * SHEEN) >> 8, 0, SHEEN); // Q8 of a 256th and Q4 of a 1024th of a turn, to a 16th of an LED
-      for (let x = 0, v = (LEVEL << 8) + ((128 - ((e1 + e2) >> 1)) >> 4) * g, f = ((128 - e1) >> 4) * t + (F[l][y + 1] << 4); x < W; x++, v += 16 * g, f += 16 * t) S[x] = clip((v >> 8) + ((SIN[(f >> 4) & 1023] * deep) >> 14), 50, 384);
+      for (let x = 0, v = (LEVEL << 8) + ((128 - ((e1 + e2) >> 1)) >> 4) * g, f = ((128 - e1) >> 4) * t + (F[l][y + 1] << 4); x < W; x++, v += 16 * g, f += 16 * t) S[x] = clip((v >> 8) + ((FOLD[(f >> 4) & 1023] * deep) >> 14), 50, 384);
       for (let k = 0; k < 2; k++) {
         // the shadow begins at its left edge and ends at its right one, each over its own softness
         const P = E[2 * l + k], p = P[y + 1], lean = Math.min(256, mag(P[y + 2] - P[y]) >> 5), soft = ((180 + ((Z[2 * l + k][y + 1] * 34) >> 8)) * ROOT[lean]) >> 8, inv = Math.floor(8388608 / soft); // Q16, 128 to a softness
