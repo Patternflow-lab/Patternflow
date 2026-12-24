@@ -11,10 +11,10 @@
 //
 // Cost. Everything is integers. The light is one 32-bit word an LED, the inner
 // light in the low half and the outer in the high. A tick, 30 a second, takes a
-// little off every word with two shifts and two masks, then sends 8,300 rays
-// through the drop: each is a cubic in x whose coefficients are worked out once a
-// row, some fifteen multiplies, two looks into tables by its squared radius, and
-// four words added to. The three springs, the drop's curve and the framing are a
+// little off every word with two shifts and two masks, then sends 6,600 rays
+// through the drop: where one lands is a cubic in x, part of it worked out once
+// a tick and part once a row, so a ray is some fifteen multiplies, three looks into
+// tables by its squared radius, and four words added to. The three springs, the drop's curve and the framing are a
 // few hundred multiplies a tick between them. An LED is then one division, to know
 // how much of its light is the outer kind, and three tables; dark ones are passed
 // over. setup() builds the sine, the tables and the colours and sends 24 ticks of
@@ -40,7 +40,7 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W = 64, H = 128, N = W * H;
 constexpr int32_t TICK = 33333;                      // microseconds, 30 ticks a second
-constexpr int32_t GX = 80, GY = 132, BINS = 256;     // rays across the drop and down it, as the panel is taller than it is wide; steps of the squared radius
+constexpr int32_t GX = 72, GY = 118, BINS = 256;     // rays across the drop and down it, as the panel is taller than it is wide; steps of the squared radius
 static const uint32_t LO[3] = {0x20508c, 0x6cc8ff, 0xf0fcff}, HI[3] = {0x780c50, 0xf0288c, 0xffd0e4};  // the inner light and the outer: low, full, hottest
 // how far the clocks go in a tick, 2^32 to a turn
 constexpr int32_t CLOCKS = 12;
@@ -54,10 +54,12 @@ float wingsK = 0.0f, focusK = 2.0f, veilsK = 0.0f, hollowK = 0.06f;  // where th
 static int16_t SIN[1025];                 // Q14, Bhaskara's rational sine
 static int16_t XS[GX], YS[GY], OX[16], OY[16], RAD[BINS];  // where the rays go through the drop, Q14 from its middle, how the grid is shifted from tick to tick, and the radius of a bin
 static uint8_t FROM[GY];                  // the first ray of a row that can meet the drop
+static int32_t X1[GX], X2[GX], XM[GX], XU[GX], XV[GX];  // the grid as it is shifted in this tick, its square, what it does to the colour, and the part of where a ray lands that is the same in every row
 static uint8_t SEEN[2048];                // how bright that much light looks
+static uint16_t INV[2048];                // to divide by that much light
 static int16_t SIDE[W], TALL[H];          // the light thins toward the edges of the panel, so that nothing is cut off there
 static int16_t T[BINS], M[BINS];          // the drop's curve, and how much of the light there is the outer kind
-static uint8_t E[BINS];                   // how much light goes through
+static uint8_t E[BINS + 64];              // how much light goes through; past the rim, none
 static uint32_t *F = nullptr, *TINT = nullptr;
 static uint32_t ph[CLOCKS];
 static int32_t q[6], v[6], L[6], is_[4];
@@ -119,7 +121,7 @@ static void curve() {
     T[i] = al - ((ep * i) >> 8) + ((((rip * near) >> 8) * cos16(((r * (wave >> 4)) >> 10) - run)) >> 14);
     // how much light goes through: less at the very rim, and less in the middle when the drop is hollow
     const int32_t rim = ease((16384 - r) >> 3), mid = k4 > 0 ? 256 - ((k4 * (256 - ease((r - 6000) >> 5))) >> 8) : ease(imin(256, ((16384 - r) >> 4) * 256 / imax(1, -k4 * 3)));
-    E[i] = (rim * mid) >> 12;
+    E[i] = (rim * mid * 20) >> 16;
   }
 }
 // how far the light reaches, from the rays near the rim, so that the picture can be kept on the panel
@@ -142,26 +144,23 @@ static inline void lay(uint32_t& f, uint32_t c) {
 static void trace() {
   turn_ = (turn_ + 1) & 15;
   const int32_t p = turn_, ox = OX[p], oy = OY[p], cd = L[0], sd = L[1], cb = L[2], sb = L[3], cg = L[4], sg = L[5], SX = sx, SY = sy, CX = cx - 128, CY = cy - 128;
-  const int32_t mx = (56 * cos16(ph[5] >> 16)) >> 14, my = (56 * sin16(ph[5] >> 16)) >> 14;
+  const int32_t mx = (28 * cos16(ph[5] >> 16)) >> 14, my = (28 * sin16(ph[5] >> 16)) >> 14;
+  for (int32_t i = 0; i < GX; i++) X1[i] = XS[i] + ox, X2[i] = (X1[i] * X1[i]) >> 14, XM[i] = mx * X1[i], XU[i] = ((cg * X1[i]) >> 14) * X2[i], XV[i] = ((sg * X1[i]) >> 14) * X2[i];
   uint32_t* const f = F;
-  for (int32_t i = 0; i < N; i++) {
-    const uint32_t c = f[i];
-    if (c) f[i] = c - ((c >> 4) & 0x0fff0fffu) - ((c >> 5) & 0x07ff07ffu);
-  }
+  for (int32_t i = 0; i < N; i++) f[i] = f[i] - ((f[i] >> 4) & 0x0fff0fffu) - ((f[i] >> 5) & 0x07ff07ffu);
   for (int32_t j = 0; j < GY; j++) {
     const int32_t y = YS[j] + oy, yy = (y * y) >> 14, y3 = (yy * y) >> 14, from = FROM[j], end = GX - from;
     const int32_t u2 = cb + ((3 * sg * y) >> 14), u1 = cd + ((2 * sb * y - 3 * cg * yy) >> 14), u0 = (sd * y - cb * yy - sg * y3) >> 14;
     const int32_t v2 = sb - ((3 * cg * y) >> 14), v1 = sd - ((2 * cb * y + 3 * sg * yy) >> 14), v0 = (cg * y3 - cd * y - sb * yy) >> 14;
-    const int32_t grain = j * 3 + p * 6;
+    const int32_t grain = j * 3 + p * 6, tint = my * y;
     for (int32_t i = from; i < end; i++) {
-      const int32_t x = XS[i] + ox, b = (((x * x) >> 14) + yy) >> 6;
-      if (b >= BINS) continue;
+      const int32_t x = X1[i], b = (X2[i] + yy) >> 6;
       const int32_t g = E[b];
       if (!g) continue;
-      const int32_t t = T[b], u = ((((((((cg * x) >> 14) + u2) * x) >> 14) + u1 + t) * x) >> 14) + u0, w = ((((((((sg * x) >> 14) + v2) * x) >> 14) + v1) * x + t * y) >> 14) + v0;
+      const int32_t t = T[b], xx = X2[i], u = ((XU[i] + u2 * xx + (u1 + t) * x) >> 14) + u0, w = ((XV[i] + v2 * xx + v1 * x + t * y) >> 14) + v0;
       const int32_t px = CX + ((u * SX) >> 13), py = CY + ((w * SY) >> 13), X = px >> 8, Y = py >> 8;
-      if (X < 0 || Y < 0 || X > W - 2 || Y > H - 2) continue;
-      const int32_t m = clip(M[b] + ((mx * x + my * y) >> 14), 0, 255), gb = (g * m + (((i * 5 + grain) & 15) << 4) + 8) >> 8, fx = (px & 255) >> 4, fy = (py & 255) >> 4, w3 = (fx * fy) >> 4, w2 = fy - w3, w1 = fx - w3, w0 = 16 - fx - w2;
+      if ((uint32_t)X > W - 2 || (uint32_t)Y > H - 2) continue;
+      const int32_t m = M[b] + ((XM[i] + tint) >> 14), gb = (g * m + (((i * 5 + grain) & 15) << 4) + 8) >> 8, fx = (px & 255) >> 4, fy = (py & 255) >> 4, w3 = (fx * fy) >> 4, w2 = fy - w3, w1 = fx - w3, w0 = 16 - fx - w2;
       const uint32_t c = (uint32_t)(g - gb) | (uint32_t)gb << 16;
       uint32_t* const o = f + Y * W + X;
       lay(o[0], c * w0), lay(o[1], c * w1), lay(o[W], c * w2), lay(o[W + 1], c * w3);
@@ -195,11 +194,12 @@ void setup() {
   }
   // one grid, shifted every tick, sixteen ways in turn, so that the light falls between where it fell before
   for (int32_t i = 0; i < 16; i++) OX[i] = (((49471 * i + 8000) & 65535) * (XS[1] - XS[0])) >> 16, OY[i] = (((37345 * i + 8000) & 65535) * (YS[1] - YS[0])) >> 16;
-  for (int32_t i = 0; i < BINS; i++) RAD[i] = root((i * 2 + 1) * 524288), M[i] = (ease(((RAD[i] - 5600) * 3) >> 7) * 200) >> 8;
+  for (int32_t i = 0; i < BINS; i++) RAD[i] = root((i * 2 + 1) * 524288), M[i] = 28 + ((ease(((RAD[i] - 5600) * 3) >> 7) * 199) >> 8);
   // faint light is lifted, so that the wings show beside the heart
   for (int32_t i = 0; i < 2048; i++) {
     const uint32_t s = root((uint32_t)i * 2097152u), r = (s + i * 32) >> 1, w = r * r / (r + 2500);  // Q16
     SEEN[i] = imin(255, w * 256 * 8 / (w * 7 + 65536));
+    INV[i] = imin(65535, 2097152 / (i + 1));
   }
   for (int32_t f = 0; f <= 32; f++)
     for (int32_t l = 0; l < 256; l++) {
@@ -238,13 +238,18 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (F && TINT) {
     const uint32_t* f = F;
-    for (int32_t y = 0; y < H; y++)
+    for (int32_t y = 0; y < H; y++) {
+      const int32_t tall = TALL[y];
       for (int32_t x = 0; x < W; x++) {
-        const uint32_t c2 = *f++, b = c2 >> 16, n = (c2 & 65535) + b;
+        const uint32_t two = *f++, b = two >> 16, n = (two & 65535) + b;
         if (n < 400) continue;
-        const uint32_t c = TINT[b * 32 / n * 256 + ((((SEEN[imin(2047, n >> 5)] * SIDE[x]) >> 8) * TALL[y]) >> 8)];
+        const int32_t i = imin(2047, n >> 5);
+        int32_t l = SEEN[i];
+        if (tall < 256 || SIDE[x] < 256) l = (((l * SIDE[x]) >> 8) * tall) >> 8;
+        const uint32_t c = TINT[(((b >> 5) * INV[i]) >> 16) * 256 + l];
         PFCanvas::setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
       }
+    }
   }
   PFCanvas::present();
 }

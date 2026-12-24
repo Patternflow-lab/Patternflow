@@ -5,7 +5,7 @@
 // Author:  patternflow-lab
 // Date:    2026-12-24
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 688; the caustic of an irregular water-drop lens, by tracing rays: 8,500 of them thirty times a second through a surface with two, three and four lobes, each a damped oscillator, and with rings that run out from its middle
+// Lineage: original, pattern round 688; the caustic of an irregular water-drop lens, by tracing rays: 6,600 of them thirty times a second through a surface with two, three and four lobes, each a damped oscillator, and with rings that run out from its middle
 // Round:   688
 // ===============================
 // @matrix 64x128
@@ -19,7 +19,7 @@
 
 const W = 64, H = 128, N = W * H;
 const TICK = 33333; // microseconds, 30 ticks a second
-const GX = 80, GY = 132, BINS = 256; // rays across the drop and down it, as the panel is taller than it is wide; steps of the squared radius
+const GX = 72, GY = 118, BINS = 256; // rays across the drop and down it, as the panel is taller than it is wide; steps of the squared radius
 const LO = [0x20508c, 0x6cc8ff, 0xf0fcff], HI = [0x780c50, 0xf0288c, 0xffd0e4]; // the inner light and the outer: low, full, hottest
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -51,12 +51,14 @@ const FROM = Uint8Array.from(YS, (y) => {
   return i;
 }); // the first ray of a row that can meet the drop
 const OX = Int32Array.from({ length: 16 }, (_, i) => (((49471 * i + 8000) & 65535) * (XS[1] - XS[0])) >> 16), OY = Int32Array.from({ length: 16 }, (_, i) => (((37345 * i + 8000) & 65535) * (YS[1] - YS[0])) >> 16);
+const X1 = new Int32Array(GX), X2 = new Int32Array(GX), XM = new Int32Array(GX), XU = new Int32Array(GX), XV = new Int32Array(GX); // the grid as it is shifted in this tick, its square, what it does to the colour, and the part of where a ray lands that is the same in every row
 const RAD = Int32Array.from({ length: BINS }, (_, i) => root((i * 2 + 1) * 524288)); // the radius of a bin, Q14
 const SEEN = new Uint8Array(2048); // how bright that much light looks: faint light is lifted, so that the wings show beside the heart
 for (let i = 0; i < 2048; i++) {
   const v = root(i * 2097152), r = (v + i * 32) >> 1, w = Math.floor((r * r) / (r + 2500)); // Q16
   SEEN[i] = Math.min(255, Math.floor((w * 256 * 8) / (w * 7 + 65536)));
 }
+const INV = Uint16Array.from({ length: 2048 }, (_, i) => Math.min(65535, Math.floor(2097152 / (i + 1)))); // to divide by that much light
 const TINT = new Uint32Array(33 * 256); // by how much of the light is the outer kind, and how bright it is
 for (let f = 0; f <= 32; f++)
   for (let l = 0; l < 256; l++) {
@@ -116,8 +118,8 @@ function curve(s) {
     T[i] = al - ((ep * i) >> 8) + ((((rip * near) >> 8) * cos(((r * (wave >> 4)) >> 10) - run)) >> 14);
     // how much light goes through: less at the very rim, and less in the middle when the drop is hollow
     const rim = ease((16384 - r) >> 3), mid = k4 > 0 ? 256 - ((k4 * (256 - ease((r - 6000) >> 5))) >> 8) : ease(Math.min(256, (((16384 - r) >> 4) * 256) / Math.max(1, -k4 * 3) | 0));
-    E[i] = (rim * mid) >> 12;
-    M[i] = (ease(((r - 5600) * 3) >> 7) * 200) >> 8;
+    E[i] = (rim * mid * 20) >> 16;
+    M[i] = 28 + ((ease(((r - 5600) * 3) >> 7) * 199) >> 8);
   }
 }
 // how far the light reaches, from the rays near the rim, so that the picture can be kept on the panel
@@ -137,21 +139,22 @@ function frame(s, first) {
 function trace(s) {
   const { F, T, E, M } = s, p = s.turn = (s.turn + 1) & 15, ox = OX[p], oy = OY[p];
   const [cd, sd, cb, sb, cg, sg] = s.L, { sx, sy, cx, cy } = s;
-  const mx = (56 * cos(s.ph[5] >>> 16)) >> 14, my = (56 * sin(s.ph[5] >>> 16)) >> 14;
+  const mx = (28 * cos(s.ph[5] >>> 16)) >> 14, my = (28 * sin(s.ph[5] >>> 16)) >> 14;
+  for (let i = 0; i < GX; i++) X1[i] = XS[i] + ox, X2[i] = (X1[i] * X1[i]) >> 14, XM[i] = mx * X1[i], XU[i] = ((cg * X1[i]) >> 14) * X2[i], XV[i] = ((sg * X1[i]) >> 14) * X2[i];
   for (let i = 0; i < N; i++) F[i] -= ((F[i] >>> 4) & 0x0fff0fff) + ((F[i] >>> 5) & 0x07ff07ff);
   for (let j = 0; j < GY; j++) {
     const y = YS[j] + oy, yy = (y * y) >> 14, y3 = (yy * y) >> 14, from = FROM[j], end = GX - from;
     const u2 = cb + ((3 * sg * y) >> 14), u1 = cd + ((2 * sb * y - 3 * cg * yy) >> 14), u0 = (sd * y - cb * yy - sg * y3) >> 14;
     const v2 = sb - ((3 * cg * y) >> 14), v1 = sd - ((2 * cb * y + 3 * sg * yy) >> 14), v0 = (cg * y3 - cd * y - sb * yy) >> 14;
+    const tint = my * y;
     for (let i = from; i < end; i++) {
-      const x = XS[i] + ox, b = (((x * x) >> 14) + yy) >> 6;
-      if (b >= BINS) continue;
+      const x = X1[i], b = (X2[i] + yy) >> 6;
       const g = E[b];
       if (!g) continue;
-      const t = T[b], u = ((((((((cg * x) >> 14) + u2) * x) >> 14) + u1 + t) * x) >> 14) + u0, v = ((((((((sg * x) >> 14) + v2) * x) >> 14) + v1) * x + t * y) >> 14) + v0;
+      const t = T[b], xx = X2[i], u = ((XU[i] + u2 * xx + (u1 + t) * x) >> 14) + u0, v = ((XV[i] + v2 * xx + v1 * x + t * y) >> 14) + v0;
       const px = cx + ((u * sx) >> 13) - 128, py = cy + ((v * sy) >> 13) - 128, X = px >> 8, Y = py >> 8;
       if (X < 0 || Y < 0 || X > W - 2 || Y > H - 2) continue;
-      const m = clip(M[b] + ((mx * x + my * y) >> 14), 0, 255), gb = (g * m + (((i * 5 + j * 3 + p * 6) & 15) << 4) + 8) >> 8, c = g - gb + gb * 65536, fx = (px & 255) >> 4, fy = (py & 255) >> 4, w3 = (fx * fy) >> 4, w2 = fy - w3, w1 = fx - w3, w0 = 16 - fx - w2, o = Y * W + X;
+      const m = M[b] + ((XM[i] + tint) >> 14), gb = (g * m + (((i * 5 + j * 3 + p * 6) & 15) << 4) + 8) >> 8, c = g - gb + gb * 65536, fx = (px & 255) >> 4, fy = (py & 255) >> 4, w3 = (fx * fy) >> 4, w2 = fy - w3, w1 = fx - w3, w0 = 16 - fx - w2, o = Y * W + X;
       if (!(F[o] & 0x80008000)) F[o] += c * w0;
       if (!(F[o + 1] & 0x80008000)) F[o + 1] += c * w1;
       if (!(F[o + W] & 0x80008000)) F[o + W] += c * w2;
@@ -168,7 +171,7 @@ function hand(s, kv, by) {
 export function setup() {}
 export function update(dt, input, params) {
   const first = !params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
-  if (first) params.st = { F: new Uint32Array(N), ph: new Uint32Array(PACE.length), q: new Int32Array(6), v: new Int32Array(6), L: new Int32Array(6), T: new Int32Array(BINS), E: new Int32Array(BINS), M: new Int32Array(BINS), is: new Int32Array(4), acc: 0, turn: 0, held: 0, round: 0, slack: 256, gx: 0, gy: 0, sx: 0, sy: 0, cx: 0, cy: 0 };
+  if (first) params.st = { F: new Uint32Array(N), ph: new Uint32Array(PACE.length), q: new Int32Array(6), v: new Int32Array(6), L: new Int32Array(6), T: new Int32Array(BINS), E: new Int32Array(BINS + 64), M: new Int32Array(BINS), is: new Int32Array(4), acc: 0, turn: 0, held: 0, round: 0, slack: 256, gx: 0, gy: 0, sx: 0, sy: 0, cx: 0, cy: 0 };
   const s = params.st;
   if (first) {
     hand(s, [0, 2, 0, 0.06], 1024);
@@ -187,11 +190,16 @@ export function update(dt, input, params) {
 }
 export function draw(display, params) {
   const { F } = params.st;
-  for (let y = 0, o = 0; y < H; y++)
+  for (let y = 0, o = 0; y < H; y++) {
+    const tall = TALL[y];
     for (let x = 0; x < W; x++, o++) {
       const v = F[o], b = v >>> 16, n = (v & 65535) + b;
       if (n < 400) continue;
-      const c = TINT[Math.floor((b * 32) / n) * 256 + ((((SEEN[Math.min(2047, n >> 5)] * SIDE[x]) >> 8) * TALL[y]) >> 8)];
+      const i = Math.min(2047, n >> 5);
+      let l = SEEN[i];
+      if (tall < 256 || SIDE[x] < 256) l = (((l * SIDE[x]) >> 8) * tall) >> 8;
+      const c = TINT[(((b >> 5) * INV[i]) >> 16) * 256 + l];
       display.setPixel(x, y, c >>> 16, (c >> 8) & 255, c & 255);
     }
+  }
 }
