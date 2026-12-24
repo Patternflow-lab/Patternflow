@@ -10,7 +10,7 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integers. The lie of the folds is worked out at every
-// fourth LED, 720 places with seven sines each. The ground, the shadows and the
+// eighth LED, 240 places with seven sines each. The ground, the shadows and the
 // light are worked out at every other one, 2,145 places in the corners between
 // four LEDs: a dozen multiplies and one look into the shape of a fold for the
 // height, one walk over the panel away from the lamp for the shadows, however
@@ -19,7 +19,7 @@
 // between those four, some 130 places of 2,048, is there one division, and each
 // LED there is weighed by how much of it lies on which side. After a push the
 // wave runs for twelve seconds on 2,345 cells, a dozen additions each a tick.
-// The ground, its light and the wave are 45 KB from PFMem, taken once in
+// The ground, its light and the wave are 49 KB from PFMem, taken once in
 // setup(), and the tables are 22 KB of statics.
 
 #pragma once
@@ -41,7 +41,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t TICK = 16667;                    // microseconds, 60 ticks a second
-constexpr int32_t GW = 20, GH = 36;                // the lie of the folds is worked out at every fourth LED, and a cubic curve goes through those
+constexpr int32_t GW = 12, GH = 20;                // the lie of the folds is worked out at every eighth LED, and a cubic curve goes through those
 constexpr int32_t CW = 33, CH = 65, N = CW * CH;   // the ground and its light at every other one, in the corner between four LEDs
 constexpr int32_t PW = CW + 2, PH = CH + 2;        // and the wave, with one more all round
 // what the lamp gives, from the edge of a shadow to a crest square to it, and the little light there is in the shadow
@@ -51,8 +51,8 @@ constexpr int32_t RIM = 46;                        // half of how tall the lamp 
 // how far the clocks go in a tick, 2^32 to a turn
 constexpr int32_t CLOCKS = 11;
 static const int32_t PACE[CLOCKS] = {560000, -459000, 480000, 344000, -570000, 390000, 640000, 355000, 310000, -470000, 505000};
-static const int32_t CUBE[2][4] = {{8, 32, 8, 0}, {1, 23, 23, 1}};  // what the four places round one of those between count for, 48ths
-static const int32_t SHARE[5] = {0, 256, 128, 85, 64};              // one over how many, 256ths
+static const int32_t CUBE[4][4] = {{64, 256, 64, 0}, {27, 235, 121, 1}, {8, 184, 184, 8}, {1, 121, 235, 27}};  // what the four places round one of those between count for, 384ths
+static const int32_t SHARE[5] = {0, 256, 128, 85, 64};  // one over how many, 256ths
 
 float bendK = 0.0f, foldsK = 2.0f, lowK = 0.0f, lampK = 0.06f;  // where the Lab opens them
 
@@ -62,7 +62,7 @@ static uint16_t FLAT_[2048], EDGE_[512];    // how square a slope lies to one st
 static uint32_t KEY_[256], DIM_[256];
 static int32_t U[GW * GH], K[GW * GH], G[GW * GH], F[514], cu[GW], ck[GW], cg[GW];
 static int16_t *P = nullptr, *h = nullptr, *T = nullptr, *A = nullptr, *B = nullptr;  // how far through a fold, the ground, what of it throws a shadow, and how high the dark stands over it, 512 to an LED
-static uint8_t *L = nullptr, *M = nullptr;  // the lamp's light on each place, and the little in the shadow
+static uint32_t* L = nullptr;               // the lamp's light on each place, and in the low half the little there is in the shadow
 static int32_t *wz = nullptr, *wv = nullptr;
 static uint32_t ph[CLOCKS];
 static int32_t want[4], is_[4];             // where the knobs are and where the picture has them, Q8
@@ -116,7 +116,7 @@ static void push() {
   for (int32_t y = 1; y < PH - 1; y++)
     for (int32_t x = 1; x < PW - 1; x++) {
       const int32_t d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
-      if (d < 100) wz[y * PW + x] = imax(-7000000, wz[y * PW + x] - fade(d * 450) * 330);
+      if (d < 180) wz[y * PW + x] = imax(-7000000, wz[y * PW + x] - fade(d * 250) * 420);
     }
 }
 static void ripple() {
@@ -166,7 +166,7 @@ static void land() {
   for (int32_t j = 0, o = 0; j < GH; j++)
     for (int32_t i = 0; i < GW; i++, o++) {
       // across the folds and along them, 64 to an LED
-      const int32_t X = i * 4 - 36, Y = j * 4 - 68, a = (X * ca + Y * sa) >> 8, b = (Y * ca - X * sa) >> 8;
+      const int32_t X = i * 8 - 40, Y = j * 8 - 72, a = (X * ca + Y * sa) >> 8, b = (Y * ca - X * sa) >> 8;
       const int32_t m = ((((17 * sin16(b * 5 + p2) + 8 * sin16(b * 10 + p3)) >> 8) * wind) >> 8) + ((5 * sin16(a * 8 + p7)) >> 8);
       U[o] = (((a - m) * often) >> 8) + along;
       K[o] = (tall * (22000 + ((9000 * sin16(b * 6 + a * 3 + p4)) >> 14))) >> 15;
@@ -175,22 +175,26 @@ static void land() {
   const int32_t top = 1152 / gap, brow = F[top];  // how far from its edge a fold still counts as at its full height for the shadow it throws
   int16_t *pp = P, *hh = h, *tt = T;
   for (int32_t y = 0; y < CH; y++) {
-    const int32_t* w = CUBE[y & 1];
+    const int32_t* w = CUBE[y & 3];
     const int32_t w0 = w[0], w1 = w[1], w2 = w[2], w3 = w[3];
-    const int32_t *u = U + (y >> 1) * GW, *k = K + (y >> 1) * GW, *g = G + (y >> 1) * GW;
+    const int32_t *u = U + (y >> 2) * GW, *k = K + (y >> 2) * GW, *g = G + (y >> 2) * GW;
     for (int32_t i = 0; i < GW; i++) {
-      cu[i] = (w0 * u[i] + w1 * u[i + GW] + w2 * u[i + 2 * GW] + w3 * u[i + 3 * GW]) >> 4;
-      ck[i] = (w0 * k[i] + w1 * k[i + GW] + w2 * k[i + 2 * GW] + w3 * k[i + 3 * GW]) >> 4;
-      cg[i] = (w0 * g[i] + w1 * g[i + GW] + w2 * g[i + 2 * GW] + w3 * g[i + 3 * GW]) >> 4;
+      cu[i] = (w0 * u[i] + w1 * u[i + GW] + w2 * u[i + 2 * GW] + w3 * u[i + 3 * GW]) >> 8;
+      ck[i] = (w0 * k[i] + w1 * k[i + GW] + w2 * k[i + 2 * GW] + w3 * k[i + 3 * GW]) >> 8;
+      cg[i] = (w0 * g[i] + w1 * g[i + GW] + w2 * g[i + 2 * GW] + w3 * g[i + 3 * GW]) >> 8;
     }
     const auto put = [&](int32_t across, int32_t k, int32_t g) __attribute__((always_inline)) {
-      const int32_t p = (int32_t)((uint32_t)across << 9) >> 16, q = mag(p), n = q >> 6, f = F[n] + (((F[n + 1] - F[n]) * (q & 63)) >> 6);  // how far through a fold, 65536 to the next, from -32768; its edge is at 0
+      const int32_t p = (int32_t)((uint32_t)across << 7) >> 16, q = mag(p), n = q >> 6, f = F[n] + (((F[n + 1] - F[n]) * (q & 63)) >> 6);  // how far through a fold, 65536 to the next, from -32768; its edge is at 0
       const int32_t c = ((f * k) >> 13) + g;
       *pp++ = p, *hh++ = c, *tt++ = n < top ? ((brow * k) >> 13) + g : c;
     };
-    for (int32_t i = 0; i <= CW / 2; i++) {
-      put(8 * (cu[i] + 4 * cu[i + 1] + cu[i + 2]), (ck[i] + 4 * ck[i + 1] + ck[i + 2]) >> 5, (cg[i] + 4 * cg[i + 1] + cg[i + 2]) >> 4);
-      if (i < CW / 2) put(cu[i] + 23 * (cu[i + 1] + cu[i + 2]) + cu[i + 3], (ck[i] + 23 * (ck[i + 1] + ck[i + 2]) + ck[i + 3]) >> 8, (cg[i] + 23 * (cg[i + 1] + cg[i + 2]) + cg[i + 3]) >> 7);
+    for (int32_t i = 0; i <= CW / 4; i++) {
+      const int32_t u0 = cu[i], u1 = cu[i + 1], u2 = cu[i + 2], u3 = cu[i + 3], k0 = ck[i], k1 = ck[i + 1], k2 = ck[i + 2], k3 = ck[i + 3], g0 = cg[i], g1 = cg[i + 1], g2 = cg[i + 2], g3 = cg[i + 3];
+      put(64 * (u0 + 4 * u1 + u2), (k0 + 4 * k1 + k2) >> 4, (g0 + 4 * g1 + g2) >> 3);
+      if (i == CW / 4) break;
+      put(27 * u0 + 235 * u1 + 121 * u2 + u3, (27 * k0 + 235 * k1 + 121 * k2 + k3) >> 10, (27 * g0 + 235 * g1 + 121 * g2 + g3) >> 9);
+      put(8 * (u0 + 23 * (u1 + u2) + u3), (k0 + 23 * (k1 + k2) + k3) >> 7, (g0 + 23 * (g1 + g2) + g3) >> 6);
+      put(u0 + 121 * u1 + 235 * u2 + 27 * u3, (k0 + 121 * k1 + 235 * k2 + 27 * k3) >> 10, (g0 + 121 * g1 + 235 * g2 + 27 * g3) >> 9);
     }
   }
   if (ring) {
@@ -235,36 +239,50 @@ static void cast() {
 // how much light there is on each place, the lamp's and the little in the shadow. The slope is read on its own side of an edge
 static void light() {
   const int16_t *p = P, *c = h, *a = A, *b = B;
-  uint8_t *l = L, *m = M;
+  uint32_t* l = L;
   const int32_t vx = lx, vy = ly, tall = 2 * low;
-  for (int32_t y = 0; y < CH; y++)
-    for (int32_t x = 0; x < CW; x++, p++, c++, a++, b++) {
-      const int32_t at = *p, west = x > 0 && !apart(at, p[-1]), east = x < CW - 1 && !apart(at, p[1]), north = y > 0 && !apart(at, p[-CW]), south = y < CH - 1 && !apart(at, p[CW]);
-      const int32_t gx = clip((c[east] - c[-west]) >> (west & east), -8191, 8191), gy = clip((c[south ? CW : 0] - c[north ? -CW : 0]) >> (north & south), -8191, 8191);  // 1024 to one in one
-      const int32_t g = (gx * vx + gy * vy) >> 14, flat = FLAT_[imin(2047, (gx * gx + gy * gy) >> 13)], over = *c - *b + 130;
-      const int32_t seen = over <= 0 ? 0 : imin(256, (over * EDGE_[imin(511, (*a - *b) >> 5)]) >> 14);  // how much of the lamp shows
-      int32_t v = 0;
-      if (seen && g < tall) {
-        const int32_t near = 90 + ((F[mag(at) >> 6] * 166) >> 14);  // and the crests are worn pale
-        v = (imin(255, ((((tall - g) * flat) >> 14) * seen * 250) >> 18) * near) >> 8;
-      }
-      *l++ = v, *m++ = g > 0 ? imin(255 - v, (((g * flat) >> 14) * (320 - seen) * 190) >> 18) : 0;
+  const auto put = [&](int32_t gx, int32_t gy) __attribute__((always_inline)) {  // 1024 to one in one
+    gx = clip(gx, -8191, 8191), gy = clip(gy, -8191, 8191);
+    const int32_t g = (gx * vx + gy * vy) >> 14, flat = FLAT_[imin(2047, (gx * gx + gy * gy) >> 13)], over = *c - *b + 130;
+    const int32_t seen = over <= 0 ? 0 : imin(256, (over * EDGE_[imin(511, (*a - *b) >> 5)]) >> 14);  // how much of the lamp shows
+    int32_t v = 0;
+    if (seen && g < tall) {
+      const int32_t near = 90 + ((F[mag(*p) >> 6] * 166) >> 14);  // and the crests are worn pale
+      v = (imin(255, ((((tall - g) * flat) >> 14) * seen * 250) >> 18) * near) >> 8;
     }
+    *l++ = v << 16 | (g > 0 ? imin(255 - v, (((g * flat) >> 14) * (320 - seen) * 190) >> 18) : 0);
+    p++, c++, a++, b++;
+  };
+  const auto split = [&](int32_t x, int32_t y) {
+    const int32_t at = *p, west = x > 0 && !apart(at, p[-1]), east = x < CW - 1 && !apart(at, p[1]), north = y > 0 && !apart(at, p[-CW]), south = y < CH - 1 && !apart(at, p[CW]);
+    put((c[east] - c[-west]) >> (west & east), (c[south ? CW : 0] - c[north ? -CW : 0]) >> (north & south));
+  };
+  for (int32_t x = 0; x < CW; x++) split(x, 0);
+  for (int32_t y = 1; y < CH - 1; y++) {
+    split(0, y);
+    for (int32_t x = 1; x < CW - 1; x++) {
+      // most places are inside a fold, with all four beside them on one side of its edge
+      const int32_t at = *p;
+      if (((at ^ p[-1]) | (at ^ p[1]) | (at ^ p[-CW]) | (at ^ p[CW])) < 0) split(x, y);
+      else put((c[1] - c[-1]) >> 1, (c[CW] - c[-CW]) >> 1);
+    }
+    split(CW - 1, y);
+  }
+  for (int32_t x = 0; x < CW; x++) split(x, CH - 1);
 }
 
-static bool ready() { return P && h && T && A && B && L && M && wz && wv; }
+static bool ready() { return P && h && T && A && B && L && wz && wv; }
 void setup() {
   if (!P) P = (int16_t*)PFMem::alloc(N * sizeof(int16_t));
   if (!h) h = (int16_t*)PFMem::alloc(N * sizeof(int16_t));
   if (!T) T = (int16_t*)PFMem::alloc(N * sizeof(int16_t));
   if (!A) A = (int16_t*)PFMem::alloc(N * sizeof(int16_t));
   if (!B) B = (int16_t*)PFMem::alloc(N * sizeof(int16_t));
-  if (!L) L = (uint8_t*)PFMem::alloc(N);
-  if (!M) M = (uint8_t*)PFMem::alloc(N);
+  if (!L) L = (uint32_t*)PFMem::alloc(N * sizeof(uint32_t));
   if (!wz) wz = (int32_t*)PFMem::alloc(PW * PH * sizeof(int32_t));
   if (!wv) wv = (int32_t*)PFMem::alloc(PW * PH * sizeof(int32_t));
   if (!ready()) return;
-  memset(L, 0, N), memset(M, 0, N), memset(P, 0, N * sizeof(int16_t));
+  memset(L, 0, N * sizeof(uint32_t)), memset(P, 0, N * sizeof(int16_t));
   memset(wz, 0, PW * PH * sizeof(int32_t)), memset(wv, 0, PW * PH * sizeof(int32_t));
   for (int32_t i = 0; i <= 512; i++) {
     const int32_t v = i * (512 - i), s = (int32_t)(((int64_t)v * 262144) / (1310720 - 4 * v));
@@ -292,36 +310,46 @@ void update(float dt, const InputFrame& input) {
   land(), cast(), light();
 }
 
-static inline void put(int32_t x, int32_t y, int32_t l, int32_t m) {
-  if (l <= 5 && m <= 5) return;
+static inline void put(int32_t x, int32_t y, uint32_t l, uint32_t m) {
+  if ((l | m) < 8) return;
   const uint32_t c = KEY_[l] + DIM_[m];  // the two never come to more than 255 in any colour
   PFCanvas::setPixel(x, y, c >> 16, c >> 8, c);
+}
+// the edge of a fold runs between these four: the light of either side, and each LED by how much of it lies on which
+static void edge(int32_t X, int32_t Y, const uint32_t* l, int32_t pa, int32_t pb, int32_t pc, int32_t pd) {
+  const uint32_t la = l[0], lb = l[1], lc = l[CW], ld = l[CW + 1];
+  const uint32_t a = pa >= 0, b = pb >= 0, c = pc >= 0, d = pd >= 0, n = a + b + c + d, on = a * la + b * lb + c * lc + d * ld, off = la + lb + lc + ld - on;
+  const int32_t l1 = ((on >> 16) * SHARE[n]) >> 8, m1 = ((on & 65535) * SHARE[n]) >> 8, l0 = ((off >> 16) * SHARE[4 - n]) >> 8, m0 = ((off & 65535) * SHARE[4 - n]) >> 8;
+  const int32_t gx = mag(pb + pd - pa - pc), gy = mag(pc + pd - pa - pb), per = 4194304 / imax(64, gx > gy ? gx + ((gy * 3) >> 3) : gy + ((gx * 3) >> 3));  // LEDs to the phase
+  const auto side = [&](int32_t x, int32_t y, int32_t p) {
+    const int32_t t = clip(128 + ((clip(p >> 4, -8191, 8191) * per) >> 14) * 3, 0, 256);
+    put(x, y, l0 + (((l1 - l0) * t) >> 8), m0 + (((m1 - m0) * t) >> 8));
+  };
+  side(X, Y, 9 * pa + 3 * (pb + pc) + pd), side(X + 1, Y, 9 * pb + 3 * (pa + pd) + pc), side(X, Y + 1, 9 * pc + 3 * (pa + pd) + pb), side(X + 1, Y + 1, 9 * pd + 3 * (pb + pc) + pa);
 }
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (ready()) {
     const int16_t* p = P;
-    const uint8_t *l = L, *m = M;
-    for (int32_t Y = 0; Y < FRAME_H; Y += 2, p++, l++, m++)
-      for (int32_t X = 0; X < FRAME_W; X += 2, p++, l++, m++) {
-        const int32_t la = l[0], lb = l[1], lc = l[CW], ld = l[CW + 1], ma = m[0], mb = m[1], mc = m[CW], md = m[CW + 1], pa = p[0], pb = p[1], pc = p[CW], pd = p[CW + 1];
-        if (!apart(pa, pb) && !apart(pa, pc) && !apart(pa, pd)) {
-          // nine, three, three and one sixteenths, with both lights side by side in one word
-          const uint32_t a = la << 16 | ma, b = lb << 16 | mb, c = lc << 16 | mc, d = ld << 16 | md, bc = 3 * (b + c), ad = 3 * (a + d);
-          const uint32_t e = 9 * a + bc + d, f = 9 * b + ad + c, g = 9 * c + ad + b, i = 9 * d + bc + a;
-          put(X, Y, e >> 20, (e >> 4) & 255), put(X + 1, Y, f >> 20, (f >> 4) & 255), put(X, Y + 1, g >> 20, (g >> 4) & 255), put(X + 1, Y + 1, i >> 20, (i >> 4) & 255);
-          continue;
+    const uint32_t* l = L;
+    for (int32_t Y = 0; Y < FRAME_H; Y += 2, p++, l++) {
+      uint32_t a = l[0], c = l[CW];
+      int32_t pa = p[0], pc = p[CW];
+      for (int32_t X = 0; X < FRAME_W; X += 2, p++, l++) {
+        const uint32_t b = l[1], d = l[CW + 1];
+        const int32_t pb = p[1], pd = p[CW + 1];
+        if ((a | b | c | d) & 0xf800f8) {  // or all four are black
+          if (((pa ^ pb) | (pa ^ pc) | (pa ^ pd)) >= 0 || (!apart(pa, pb) && !apart(pa, pc) && !apart(pa, pd))) {
+            // nine, three, three and one sixteenths, both lights at once
+            const uint32_t bc = 3 * (b + c), ad = 3 * (a + d), e = 9 * a + bc + d, f = 9 * b + ad + c, g = 9 * c + ad + b, i = 9 * d + bc + a;
+            put(X, Y, e >> 20, (e >> 4) & 255), put(X + 1, Y, f >> 20, (f >> 4) & 255), put(X, Y + 1, g >> 20, (g >> 4) & 255), put(X + 1, Y + 1, i >> 20, (i >> 4) & 255);
+          } else {
+            edge(X, Y, l, pa, pb, pc, pd);
+          }
         }
-        // the edge of a fold runs between these four: the light of either side, and each LED by how much of it lies on which
-        const int32_t a = pa >= 0, b = pb >= 0, c = pc >= 0, d = pd >= 0, n = a + b + c + d, lit = a * la + b * lb + c * lc + d * ld, dim = a * ma + b * mb + c * mc + d * md;
-        const int32_t l1 = (lit * SHARE[n]) >> 8, m1 = (dim * SHARE[n]) >> 8, l0 = ((la + lb + lc + ld - lit) * SHARE[4 - n]) >> 8, m0 = ((ma + mb + mc + md - dim) * SHARE[4 - n]) >> 8;
-        const int32_t gx = mag(pb + pd - pa - pc), gy = mag(pc + pd - pa - pb), per = 4194304 / imax(64, gx > gy ? gx + ((gy * 3) >> 3) : gy + ((gx * 3) >> 3));  // LEDs to the phase
-        const auto side = [&](int32_t x, int32_t y, int32_t p) {
-          const int32_t t = clip(128 + ((clip(p >> 4, -8191, 8191) * per) >> 14) * 3, 0, 256);
-          put(x, y, l0 + (((l1 - l0) * t) >> 8), m0 + (((m1 - m0) * t) >> 8));
-        };
-        side(X, Y, 9 * pa + 3 * (pb + pc) + pd), side(X + 1, Y, 9 * pb + 3 * (pa + pd) + pc), side(X, Y + 1, 9 * pc + 3 * (pa + pd) + pb), side(X + 1, Y + 1, 9 * pd + 3 * (pb + pc) + pa);
+        a = b, c = d, pa = pb, pc = pd;
       }
+    }
   }
   PFCanvas::present();
 }

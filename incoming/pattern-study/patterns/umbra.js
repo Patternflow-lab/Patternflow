@@ -18,7 +18,7 @@
 // Buttons: K1 tap pushes the surface in at one place, and a ring runs out over the folds and dies away in some ten seconds.
 
 const TICK = 16667; // microseconds, 60 ticks a second
-const GW = 20, GH = 36; // the lie of the folds is worked out at every fourth LED, and a cubic curve goes through those
+const GW = 12, GH = 20; // the lie of the folds is worked out at every eighth LED, and a cubic curve goes through those
 const CW = 33, CH = 65, N = CW * CH; // the ground and its light at every other one, in the corner between four LEDs
 const PW = CW + 2, PH = CH + 2; // and the wave, with one more all round
 // what the lamp gives, from the edge of a shadow to a crest square to it, and the little light there is in the shadow
@@ -49,7 +49,7 @@ const EDGE = Uint16Array.from({ length: 512 }, (_, i) => Math.floor(4194304 / (i
 const blend = (a, b, t) => { let c = 0; for (let s = 16; s >= 0; s -= 8) c = c * 256 + ((((a >> s) & 255) * (256 - t) + ((b >> s) & 255) * t) >> 8); return c; };
 function pot(P, v) { const n = P.length - 1, k = Math.min(n - 1, (v * n) >> 8); return blend(P[k], P[k + 1], clip(v * n - k * 256, 0, 256)); }
 const KEY = Uint32Array.from({ length: 256 }, (_, i) => pot(LIGHT, i)), DIM = Uint32Array.from({ length: 256 }, (_, i) => pot(DARK, i));
-const CUBE = [[8, 32, 8, 0], [1, 23, 23, 1]]; // what the four places round one of those between count for, 48ths
+const CUBE = [[64, 256, 64, 0], [27, 235, 121, 1], [8, 184, 184, 8], [1, 121, 235, 27]]; // what the four places round one of those between count for, 384ths
 const SHARE = [0, 256, 128, 85, 64]; // one over how many, 256ths
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -66,7 +66,7 @@ function push(s) {
   s.ring = 720;
   for (let y = 1; y < PH - 1; y++) for (let x = 1; x < PW - 1; x++) {
     const d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
-    if (d < 100) s.wz[y * PW + x] = Math.max(-7000000, s.wz[y * PW + x] - fade(d * 450) * 330);
+    if (d < 180) s.wz[y * PW + x] = Math.max(-7000000, s.wz[y * PW + x] - fade(d * 250) * 420);
   }
 }
 function ripple(s) {
@@ -100,7 +100,7 @@ function land(s) {
   const p2 = ph[2] >>> 16, p3 = ph[3] >>> 16, p4 = ph[4] >>> 16, p5 = ph[5] >>> 16, p6 = ph[6] >>> 16, p7 = ph[7] >>> 16;
   for (let j = 0, o = 0; j < GH; j++) for (let i = 0; i < GW; i++, o++) {
     // across the folds and along them, 64 to an LED
-    const X = i * 4 - 36, Y = j * 4 - 68, a = (X * ca + Y * sa) >> 8, b = (Y * ca - X * sa) >> 8;
+    const X = i * 8 - 40, Y = j * 8 - 72, a = (X * ca + Y * sa) >> 8, b = (Y * ca - X * sa) >> 8;
     const m = ((((17 * sin16(b * 5 + p2) + 8 * sin16(b * 10 + p3)) >> 8) * wind) >> 8) + ((5 * sin16(a * 8 + p7)) >> 8);
     U[o] = (((a - m) * often) >> 8) + along;
     K[o] = (tall * (22000 + ((9000 * sin16(b * 6 + a * 3 + p4)) >> 14))) >> 15;
@@ -108,17 +108,17 @@ function land(s) {
   }
   const top = (1152 / gap) | 0; // how far from its edge a fold still counts as at its full height for the shadow it throws
   for (let y = 0, o = 0; y < CH; y++) {
-    const [w0, w1, w2, w3] = CUBE[y & 1];
-    for (let i = 0, r = (y >> 1) * GW; i < GW; i++, r++) {
-      cu[i] = (w0 * U[r] + w1 * U[r + GW] + w2 * U[r + 2 * GW] + w3 * U[r + 3 * GW]) >> 4;
-      ck[i] = (w0 * K[r] + w1 * K[r + GW] + w2 * K[r + 2 * GW] + w3 * K[r + 3 * GW]) >> 4;
-      cg[i] = (w0 * G[r] + w1 * G[r + GW] + w2 * G[r + 2 * GW] + w3 * G[r + 3 * GW]) >> 4;
+    const [w0, w1, w2, w3] = CUBE[y & 3];
+    for (let i = 0, r = (y >> 2) * GW; i < GW; i++, r++) {
+      cu[i] = (w0 * U[r] + w1 * U[r + GW] + w2 * U[r + 2 * GW] + w3 * U[r + 3 * GW]) >> 8;
+      ck[i] = (w0 * K[r] + w1 * K[r + GW] + w2 * K[r + 2 * GW] + w3 * K[r + 3 * GW]) >> 8;
+      cg[i] = (w0 * G[r] + w1 * G[r + GW] + w2 * G[r + 2 * GW] + w3 * G[r + 3 * GW]) >> 8;
     }
     for (let x = 0; x < CW; x++, o++) {
-      const [v0, v1, v2, v3] = CUBE[x & 1], i = x >> 1;
-      const p = P[o] = ((v0 * cu[i] + v1 * cu[i + 1] + v2 * cu[i + 2] + v3 * cu[i + 3]) << 9) >> 16; // how far through a fold, 65536 to the next, from -32768; its edge is at 0
+      const [v0, v1, v2, v3] = CUBE[x & 3], i = x >> 2;
+      const p = P[o] = ((v0 * cu[i] + v1 * cu[i + 1] + v2 * cu[i + 2] + v3 * cu[i + 3]) << 7) >> 16; // how far through a fold, 65536 to the next, from -32768; its edge is at 0
       const q = Math.abs(p), n = q >> 6, f = F[n] + (((F[n + 1] - F[n]) * (q & 63)) >> 6);
-      const k = (v0 * ck[i] + v1 * ck[i + 1] + v2 * ck[i + 2] + v3 * ck[i + 3]) >> 8, g = (v0 * cg[i] + v1 * cg[i + 1] + v2 * cg[i + 2] + v3 * cg[i + 3]) >> 7;
+      const k = (v0 * ck[i] + v1 * ck[i + 1] + v2 * ck[i + 2] + v3 * ck[i + 3]) >> 10, g = (v0 * cg[i] + v1 * cg[i + 1] + v2 * cg[i + 2] + v3 * cg[i + 3]) >> 9;
       h[o] = ((f * k) >> 13) + g;
       T[o] = n < top ? ((F[top] * k) >> 13) + g : h[o];
     }
@@ -177,7 +177,7 @@ export function update(dt, input, params) {
 }
 export function draw(display, params) {
   const { P, L, M } = params.st;
-  const put = (x, y, l, m) => { const c = KEY[l] + DIM[m]; if (l > 5 || m > 5) display.setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255); };
+  const put = (x, y, l, m) => { const c = KEY[l] + DIM[m]; if ((l | m) > 7) display.setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255); };
   for (let y = 0; y < CH - 1; y++) for (let x = 0; x < CW - 1; x++) {
     const o = y * CW + x, X = 2 * x, Y = 2 * y, la = L[o], lb = L[o + 1], lc = L[o + CW], ld = L[o + CW + 1], ma = M[o], mb = M[o + 1], mc = M[o + CW], md = M[o + CW + 1];
     const pa = P[o], pb = P[o + 1], pc = P[o + CW], pd = P[o + CW + 1];
