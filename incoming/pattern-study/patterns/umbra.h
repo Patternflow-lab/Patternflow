@@ -208,7 +208,7 @@ static void land() {
     for (int32_t y = 0; y < CH; y++) {
       const int32_t* z = wz + (y + 1) * PW + 1;
       for (int32_t x = 0; x < CW; x++, hh++, tt++) {
-        const int32_t w = z[x] >> 8;
+        const int32_t w = (z[x] * 3) >> 9;
         *hh = clip(*hh + w, -30000, 30000), *tt = clip(*tt + w, -30000, 30000);
       }
     }
@@ -253,8 +253,8 @@ static void light() {
     const int32_t seen = over <= 0 ? 0 : imin(256, (over * EDGE_[imin(511, (*a - *b) >> 5)]) >> 14);  // how much of the lamp shows
     int32_t v = 0;
     if (seen && g < tall) {
-      const int32_t near = 72 + ((F[mag(*p) >> 6] * 184) >> 14);  // and the crests are worn pale
-      v = (imin(255, ((((tall - g) * flat) >> 14) * seen * 330) >> 18) * near) >> 8;
+      const int32_t f = F[mag(*p) >> 6], near = 84 + ((((f * f) >> 14) * 168) >> 14);  // and the crests are worn pale
+      v = (imin(255, ((((tall - g) * flat) >> 14) * seen * 270) >> 18) * near) >> 8;
     }
     *l++ = v << 16 | (g > 300 ? imin(255 - v, ((((g - 300) * flat) >> 14) * (320 - seen) * 230) >> 18) : 0);
     p++, c++, a++, b++;

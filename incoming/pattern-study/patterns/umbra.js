@@ -127,7 +127,7 @@ function land(s) {
     }
   }
   if (s.ring) for (let y = 0, o = 0; y < CH; y++) for (let x = 0; x < CW; x++, o++) {
-    const w = wz[(y + 1) * PW + x + 1] >> 8;
+    const w = (wz[(y + 1) * PW + x + 1] * 3) >> 9;
     h[o] = clip(h[o] + w, -30000, 30000), T[o] = clip(T[o] + w, -30000, 30000);
   }
   // the lamp keeps to one side of the folds, so that each has a bright face and a dark one
@@ -165,8 +165,8 @@ function light(s) {
     const gy = clip(u | d ? (h[o + d] - h[o - u]) >> (u && d ? 1 : 0) : y === 0 ? h[o + CW] - h[o + 2 * CW] : y === CH - 1 ? h[o - 2 * CW] - h[o - CW] : 0, -8191, 8191);
     const g = (gx * lx + gy * ly) >> 14, flat = FLAT[Math.min(2047, (gx * gx + gy * gy) >> 13)], over = h[o] - B[o] + 130;
     const seen = over <= 0 ? 0 : Math.min(256, (over * EDGE[Math.min(511, (A[o] - B[o]) >> 5)]) >> 14); // how much of the lamp shows
-    const near = 72 + ((F[Math.abs(p) >> 6] * 184) >> 14); // and the crests are worn pale
-    const a = L[o] = (Math.min(255, (((Math.max(0, 2 * low - g) * flat) >> 14) * seen * 330) >> 18) * near) >> 8;
+    const f = F[Math.abs(p) >> 6], near = 84 + ((((f * f) >> 14) * 168) >> 14); // and the crests are worn pale
+    const a = L[o] = (Math.min(255, (((Math.max(0, 2 * low - g) * flat) >> 14) * seen * 270) >> 18) * near) >> 8;
     M[o] = Math.min(255 - a, (((Math.max(0, g - 300) * flat) >> 14) * (320 - seen) * 230) >> 18);
   }
 }
