@@ -42,7 +42,7 @@ static const uint32_t NEAR_[2][6] = {{0x000000, 0x04221e, 0x145e50, 0x56ac8c, 0x
 static const uint32_t AWAY[2][5] = {{0x000000, 0x2c0c10, 0x84303a, 0xe07c74, 0xffd0b8}, {0x000000, 0x2e1404, 0x8a4412, 0xe8903c, 0xffd490}};
 // how far the clocks go in a tick, 2^32 to a turn
 constexpr int32_t CLOCKS = 17;
-static const int32_t PACE[CLOCKS] = {1935000, 1140000, -1843000, 1290000, -2087000, 1410000, 2281000, 1033000, -1672000, 1571000, 2417000, 903000, 1467000, 480000, 357000, 6100000, -3700000};
+static const int32_t PACE[CLOCKS] = {1354000, 798000, -1290000, 903000, -1461000, 987000, 1597000, 723000, -1170000, 1100000, 1692000, 632000, 1027000, 480000, 357000, 4270000, -2590000};
 
 float twistK = 0.0f, curlK = 2.0f, taperK = 0.0f, lampK = 0.06f;  // where the Lab opens them
 

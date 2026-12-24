@@ -24,7 +24,7 @@ const M = 80, J = 7; // places along the band, and across it
 const NEAR = [[0x000000, 0x04221e, 0x145e50, 0x56ac8c, 0xc4eac4, 0xfffce6], [0x000000, 0x061c30, 0x1c4e78, 0x6aa4c4, 0xcce4ec, 0xfffcf4]];
 const AWAY = [[0x000000, 0x2c0c10, 0x84303a, 0xe07c74, 0xffd0b8], [0x000000, 0x2e1404, 0x8a4412, 0xe8903c, 0xffd490]];
 // how far the clocks go in a tick, 2^32 to a turn
-const PACE = [1935000, 1140000, -1843000, 1290000, -2087000, 1410000, 2281000, 1033000, -1672000, 1571000, 2417000, 903000, 1467000, 480000, 357000, 6100000, -3700000], CLOCKS = PACE.length;
+const PACE = [1354000, 798000, -1290000, 903000, -1461000, 987000, 1597000, 723000, -1170000, 1100000, 1692000, 632000, 1027000, 480000, 357000, 4270000, -2590000], CLOCKS = PACE.length;
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SIN = new Int16Array(1025); // Q14, Bhaskara's rational sine
