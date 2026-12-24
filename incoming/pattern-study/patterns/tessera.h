@@ -37,12 +37,12 @@ constexpr int FRAME_H = 128;
 constexpr int32_t SETS = 7, COLOURS = 8, LEVELS = 64, RINGS = 1136;  // sets of lines at most; steps of the radius, 16 to an LED
 constexpr int32_t TICK = 16667;                         // microseconds, 60 ticks a second
 constexpr int32_t HITS = 3, REACH = 272;                // knocks on their way out at once, and how far to each side of itself one bends the lines
-constexpr int32_t CLOCKS = 10;
+constexpr int32_t CLOCKS = 11;
 static const uint32_t PAINT[COLOURS] = {0x0c0e30, 0x182c7c, 0x1f6f9c, 0x6fc4b8, 0xf4e8c4, 0xf2703c, 0xa01c40, 0x3c1048};  // ink, navy, blue, mint, cream, coral, crimson, plum, and ink again
 static const uint32_t STONE[COLOURS] = {0x1c2c80, 0x2c48b0, 0x24a0c0, 0x80dcc8, 0xf4e8c4, 0xf4783c, 0xc02850, 0x5c24a0};  // the same as stones in the dark
 static const uint32_t DUSK[COLOURS] = {0x04040e, 0x0a1238, 0x0c2c4c, 0x104450, 0x6c3a14, 0x5a1a10, 0x3c0a1c, 0x200a30};   // what each sinks to away from the lamp: cream to amber, mint to deep blue
-// how fast each clock runs, 2^32 to a turn: the two that swell it, the one that turns it, two that carry it about, two that slide the sets, the wave, and two for the way the colours lean and the lamp goes
-static const uint32_t RATE[CLOCKS] = {15949858, 9797770, 7974929, 1936769, 1287381, 1583593, 6038161, 17089134, 808886, 489889};
+// how fast each clock runs, 2^32 to a turn: the two that swell it, the one that turns it, two that carry it about, two that slide the sets, the wave, and two for the way the colours lean and the lamp goes, and one for the paint
+static const uint32_t RATE[CLOCKS] = {15949858, 9797770, 7974929, 1936769, 1287381, 1583593, 6038161, 17089134, 808886, 489889, 737976};
 
 float bowK = 0.0f, foldsK = 2.0f, inlayK = 0.0f, sizeK = 0.06f;  // where the Lab opens them
 
@@ -111,8 +111,8 @@ static void step() {
   spin += (way * 16384 - spin) >> 4;
   // it turns in surges, a little further one way than back
   turn_ += (uint32_t)(((((1139276 >> 7) * 16384 + 30262 * cos16((int32_t)(ph[2] >> 16))) >> 14) * spin) >> 7);
-  tint += 8000000 / (768 + (k_[1] >> 8));  // the colours move up by one in some ten seconds
-  if (tint >= 134217728) tint -= 134217728;
+  tint -= 20000000 / (768 + (k_[1] >> 8));  // the lines run outward, and rings of colour with them, one in some four seconds
+  if (tint < 0) tint += 134217728;
   for (int32_t i = 0; i < HITS; i++)
     if (hit[i] >= 0 && ++hit[i] > 110) hit[i] = -1;
   kick += (jolt - kick) >> 2, jolt -= jolt >> 4;
@@ -142,14 +142,14 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   int32_t k[4];
   for (int32_t i = 0; i < 4; i++) k[i] = (k_[i] + 128) >> 8;
-  const int32_t bow = 38 + ((k[0] * (k[0] < 0 ? 294 : 243)) >> 8), folds = 768 + k[1], more = folds - 1280;
+  const int32_t bow = 140 + ((k[0] * (k[0] < 0 ? 396 : 180)) >> 8), folds = 768 + k[1], more = folds - 1280;
   // how far apart the lines of a set are, Q8 of an LED, and how many there are to an LED, Q16
-  const int32_t apart = (int32_t)(((int64_t)7800 * two(swing(0, 900) + swing(1, 520) + kick - k[3] * 12 + ((750 * more) >> 8) - ((((77 * more) >> 8) * more) >> 8))) >> 14), per = 16777216 / apart;
+  const int32_t apart = (int32_t)(((int64_t)7000 * two(swing(0, 1200) + swing(1, 700) + kick - k[3] * 12 + ((750 * more) >> 8) - ((((77 * more) >> 8) * more) >> 8))) >> 14), per = 16777216 / apart;
   // each set: which way it looks, how far along it is, and how much of it there is yet
   int32_t X[SETS], Y[SETS], at[SETS], sets = 0, own = 256;
-  const int32_t slide = swing(5, 27525), tx = swing(3, 28087), ty = swing(4, 43691);
-  // one slope laid under every set alike: it turns each a little, and the count and its colours climb across the panel by it
-  const int32_t lean = 680 + swing(9, 170), lx = (cos16((int32_t)(ph[8] >> 16)) * lean * 3) >> 15, ly = (sin16((int32_t)(ph[8] >> 16)) * lean) >> 14;
+  const int32_t slide = swing(5, 3000), tx = swing(3, 3000), ty = swing(4, 6000);
+  // one small slope laid under every set alike, so that the rings of colour do not sit dead round the middle
+  const int32_t lean = 160 + swing(9, 40), lx = (cos16((int32_t)(ph[8] >> 16)) * lean * 3) >> 15, ly = (sin16((int32_t)(ph[8] >> 16)) * lean) >> 14;
   for (int32_t i = 0; i < SETS && folds > i * 256; i++, sets++) {
     const int32_t w = imin(256, folds - i * 256), u = (w * w * (768 - 2 * w)) >> 16, a = (i * 16777216) / folds + (int32_t)(turn_ >> 16) - 16384, c = cos16(a), n = sin16(a);
     X[i] = ((((c * per) >> 14) + lx) * u) >> 8, Y[i] = ((((n * per) >> 14) + ly) * u) >> 8, own = u;  // only the last can be on its way
@@ -160,7 +160,7 @@ void draw() {
   const int32_t bend = bow > 0 ? (bow * per * 5) >> 10 : 0, wave = (int32_t)(ph[7] >> 16);
   const bool wound = bow < 0;
   for (int32_t i = 0; i < RINGS; i++) {
-    push[i] = ((bend * BOWED[i]) >> 8) + ((sin16(((i * 855) >> 4) - wave) * per * 2) >> 14);
+    push[i] = ((bend * BOWED[i]) >> 8) + ((sin16(((i * 855) >> 4) - wave) * per * 3) >> 14);
     if (wound) {
       const int32_t a = ((int32_t)WOUND[i] * -bow) >> 8;
       windC[i] = cos16(a), windS[i] = sin16(a);
@@ -172,13 +172,15 @@ void draw() {
     for (int32_t i = imax(0, mid - REACH); i < end; i++) push[i] += ((16384 + cos16((i - mid) * 120)) * 29491) >> 14;
   }
   const int32_t dark = imax(0, -k[2]), frame = imax(0, k[2]);
-  // a lamp wanders behind the glass, and a knock turns it up: the colours for each step of its light, and its light along the panel and across
+  // the paints move up by one in some twelve seconds, each melting into the next, and a lamp wanders behind the glass, which a knock turns up: the colours for each step of its light, and its light along the panel and across
   static uint32_t shades[(LEVELS + 1) * COLOURS];
+  const int32_t hue = (int32_t)(ph[10] >> 21);
   for (int32_t i = 0; i < COLOURS; i++) {
-    const uint32_t lit = mix(PAINT[i], STONE[i], dark);
-    for (int32_t l = 0; l <= LEVELS; l++) shades[l * COLOURS + i] = mix(DUSK[i], lit, l * 4);
+    const int32_t a = (i + (hue >> 8)) & 7, b = (a + 1) & 7, w = hue & 255;
+    const uint32_t dim = mix(DUSK[a], DUSK[b], w), lit = mix(mix(PAINT[a], PAINT[b], w), mix(STONE[a], STONE[b], w), dark);
+    for (int32_t l = 0; l <= LEVELS; l++) shades[l * COLOURS + i] = mix(dim, lit, l * 4);
   }
-  const int32_t lampX = 504 + ((sin16((int32_t)((ph[3] + ph[8]) >> 16)) * 192) >> 14), lampY = 1016 + ((sin16((int32_t)((ph[4] + ph[9]) >> 16)) * 640) >> 14), power = 71 + (kick >> 4);
+  const int32_t lampX = 504 + ((sin16((int32_t)((ph[3] + ph[8]) >> 16)) * 200) >> 14), lampY = 1016 + ((sin16((int32_t)((ph[4] + ph[9]) >> 16)) * 560) >> 14), power = 92 + (kick >> 4);
   int32_t along[FRAME_W];
   for (int32_t x = 0; x < FRAME_W; x++) along[x] = glow(16 * x - lampX);
   const int32_t gap = (dark * apart * 22) >> 16, rim = 1894 - ((1280 * root(frame * 256)) >> 8), rims = 1048576 / rim, full = imin(256, frame * 4);
