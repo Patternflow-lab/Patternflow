@@ -38,7 +38,7 @@ constexpr int32_t SETS = 7, COLOURS = 8, RINGS = 1136;  // sets of lines at most
 constexpr int32_t TICK = 16667;                         // microseconds, 60 ticks a second
 constexpr int32_t HITS = 3, REACH = 272;                // knocks on their way out at once, and how far to each side of itself one bends the lines
 constexpr int32_t CLOCKS = 10;
-static const uint32_t PAINT[COLOURS] = {0x0a0c2a, 0x14246c, 0x1f6f9c, 0x6fc4b8, 0xf4e8c4, 0xf2703c, 0xa01c40, 0x300c3c};  // ink, navy, blue, mint, cream, coral, crimson, plum, and ink again
+static const uint32_t PAINT[COLOURS] = {0x0c0e30, 0x182c7c, 0x1f6f9c, 0x6fc4b8, 0xf4e8c4, 0xf2703c, 0xa01c40, 0x3c1048};  // ink, navy, blue, mint, cream, coral, crimson, plum, and ink again
 static const uint32_t STONE[COLOURS] = {0x1c2c80, 0x2c48b0, 0x24a0c0, 0x80dcc8, 0xf4e8c4, 0xf4783c, 0xc02850, 0x5c24a0};  // the same as stones in the dark
 // how fast each clock runs, 2^32 to a turn: the two that swell it, the one that turns it, two that carry it about, two that slide the sets, the wave, and two for the way the colours lean
 static const uint32_t RATE[CLOCKS] = {15949858, 9797770, 7974929, 1936769, 1287381, 1583593, 6038161, 17089134, 808886, 489889};
@@ -141,12 +141,12 @@ void draw() {
   for (int32_t i = 0; i < 4; i++) k[i] = (k_[i] + 128) >> 8;
   const int32_t bow = 38 + ((k[0] * (k[0] < 0 ? 294 : 243)) >> 8), folds = 768 + k[1], more = folds - 1280;
   // how far apart the lines of a set are, Q8 of an LED, and how many there are to an LED, Q16
-  const int32_t apart = (int32_t)(((int64_t)6100 * two(swing(0, 800) + swing(1, 470) + kick - k[3] * 12 + ((750 * more) >> 8) - ((((77 * more) >> 8) * more) >> 8))) >> 14), per = 16777216 / apart;
+  const int32_t apart = (int32_t)(((int64_t)7800 * two(swing(0, 900) + swing(1, 520) + kick - k[3] * 12 + ((750 * more) >> 8) - ((((77 * more) >> 8) * more) >> 8))) >> 14), per = 16777216 / apart;
   // each set: which way it looks, how far along it is, and how much of it there is yet
   int32_t X[SETS], Y[SETS], at[SETS], sets = 0, own = 256;
   const int32_t slide = swing(5, 27525), tx = swing(3, 28087), ty = swing(4, 43691);
-  // one slope laid under every set alike: it hardly turns a line, but the colours lean across the panel by it
-  const int32_t lean = 740 + swing(9, 190), lx = (cos16((int32_t)(ph[8] >> 16)) * lean * 3) >> 15, ly = (sin16((int32_t)(ph[8] >> 16)) * lean) >> 14;
+  // one slope laid under every set alike: it turns each a little, and the count and its colours climb across the panel by it
+  const int32_t lean = 680 + swing(9, 170), lx = (cos16((int32_t)(ph[8] >> 16)) * lean * 3) >> 15, ly = (sin16((int32_t)(ph[8] >> 16)) * lean) >> 14;
   for (int32_t i = 0; i < SETS && folds > i * 256; i++, sets++) {
     const int32_t w = imin(256, folds - i * 256), u = (w * w * (768 - 2 * w)) >> 16, a = (i * 16777216) / folds + (int32_t)(turn_ >> 16) - 16384, c = cos16(a), n = sin16(a);
     X[i] = ((((c * per) >> 14) + lx) * u) >> 8, Y[i] = ((((n * per) >> 14) + ly) * u) >> 8, own = u;  // only the last can be on its way
