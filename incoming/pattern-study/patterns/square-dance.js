@@ -151,17 +151,18 @@ export function draw(display, params) {
   const top = (ch >> 1) - (H << 7) + (((((s.fy >> 8) * (256 - dn4)) >> 8) * (ch >> 8)) >> 8);
   const tx0 = Math.floor(left / cw), ty0 = Math.floor(top / ch);
   // How far out ring u stands: size * (2 to the u * grow, less one), so the ones in the middle are even and the outer ones wider and wider.
-  let size = k2 < 512 ? mid(10000, 7680, k2 >> 1) : mid(7680, 15360, (k2 - 512) >> 1);
+  let size = k2 < 512 ? mid(12000, 7680, k2 >> 1) : mid(7680, 15360, (k2 - 512) >> 1);
   size = (size * (k4 < 0 ? mid(256, 350, dn4) : mid(256, 146, up4))) >> 8;
   size = (size * (sides < 1024 ? 130 + ((126 * (sides - 512)) >> 9) : 256 + ((sides - 1024) >> 5))) >> 8;
   size = (size * mid(mid(256, 340, k3 < 0 ? -k3 : 0), 330, up3)) >> 8;
-  let grow = k2 < 512 ? mid(36000, 17000, k2 >> 1) : mid(17000, 5200, (k2 - 512) >> 1);
+  let grow = k2 < 512 ? mid(41000, 17000, k2 >> 1) : mid(17000, 5200, (k2 - 512) >> 1);
   grow = Math.max((grow * mid(256, 100, up3)) >> 8, Math.floor(77400000 / size)); // no ring is narrower than 3.2 LEDs
   // How far behind each ring is, in ticks and in angle. Two-sided ones keep together until Lag is turned up, or the bars would cross.
-  const loose = sides < 1024 ? mid((sides - 512) >> 1, 256, up3) : 256;
+  // Close rings share out among more of them what a few wide ones take.
+  const loose = ((sides < 1024 ? mid((sides - 512) >> 1, 256, up3) : 256) * (k2 < 512 ? 256 : mid(256, 128, (k2 - 512) >> 1))) >> 8;
   const lagA = (mid(mid(4096, 0, k3 < 0 ? -k3 : 0), 512, up3) * loose) >> 8, lagX = mid(mid(2560, 0, k3 < 0 ? -k3 : 0), 4096, up3);
   const twist = (((Math.min(16384, turn) * loose) >> 8) * (k3 < 0 ? mid(31, 0, -k3) : mid(31, 30, up3))) >> 8;
-  const loosen = mid(140, 0, up3); // rings are not evenly spaced
+  const loosen = mid(k2 < 512 ? mid(80, 140, k2 >> 1) : 140, 0, up3); // rings are not evenly spaced
   // the farthest corner any nest has to cover, seen from its middle
   let farX = 0, farY = 0;
   for (let t = tx0; t * cw < left + (W << 8); t++) farX = Math.max(farX, Math.min(cw >> 1, Math.max(t * cw + (cw >> 1) - left, left + (W << 8) - t * cw - (cw >> 1))));
