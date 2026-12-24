@@ -18,10 +18,10 @@
 // Buttons: K1 tap draws the drop up round. The rose shuts into one bright bud, and over five seconds it opens again.
 
 const W = 64, H = 128, P = W + 2, N = P * (H + 2); // the light is kept with a rim of one LED round the panel, so that it runs off the edge as bright as it came
-const DOWN = new Uint32Array(P), LIGHT = new Uint16Array(5 * W), OUTER = new Uint16Array(5 * W), WIDE = new Int32Array(W + 4); // a row of light, shared out with the rows above and below; five rows of how much there is, and how much of it is the outer kind; and a row of it with those two away
+const BOTH = new Uint32Array(3 * P), DOWN = new Uint32Array(P), LIGHT = new Uint16Array(5 * W), OUTER = new Uint16Array(5 * W), WIDE = new Int32Array(W + 4); // a row of light, shared out with the rows above and below; five rows of how much there is, and how much of it is the outer kind; and a row of it with those two away
 const TICK = 33333; // microseconds, 30 ticks a second
 const GX = 56, GY = 108, BINS = 512; // rays across the drop and down it, as the panel is taller than it is wide; steps of the squared radius
-const HUE = [[0x6e1e04, 0xff8220, 0xffc88c], [0x82300a, 0xffaa46, 0xffdca0], [0x7a2c1e, 0xffd2a0, 0xfff0dc], [0x14288c, 0x78b4ff, 0xc8e1ff], [0x061e96, 0x2882ff, 0x82bfff], [0x060f78, 0x1e46f0, 0x6e8cff]]; // from the innermost light to the outermost: low, full, hottest
+const HUE = [[0x6e160a, 0xff7d2d, 0xffb78b], [0x8c2c14, 0xffc369, 0xffdeac], [0x731240, 0xff8ca5, 0xffbfcd], [0x2c1287, 0xa06eff, 0xcaafff], [0x06208c, 0x3296ff, 0x8ec5ff], [0x003260, 0x32d7eb, 0x8ee9f4]]; // from the innermost light to the outermost: low, full, hottest
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SIN = new Int32Array(1025); // Q14, Bhaskara's rational sine
@@ -89,9 +89,9 @@ function walk(s) {
 function aim(s, i) {
   const { ph } = s, k1 = s.is[0];
   let a, q;
-  if (i === 0) a = 2600 + ((1500 * sway(s, 1, 4)) >> 14), q = (ph[0] >>> 16) * 2 + ((9000 * sway(s, 5, 8)) >> 14);
-  else if (i === 1) a = 8200 + ((1500 * sway(s, 3, 6)) >> 14), q = s.lamp * 3 + 40960 + ((9000 * sway(s, 2, 7)) >> 14);
-  else a = 2000 + ((1300 * sway(s, 9, 1)) >> 14), q = (ph[11] >>> 16) + ((9000 * sway(s, 6, 3)) >> 14);
+  if (i === 0) a = 4600 + ((1600 * sway(s, 1, 4)) >> 14), q = (ph[0] >>> 16) * 2 + ((9000 * sway(s, 5, 8)) >> 14);
+  else if (i === 1) a = 8200 + ((1500 * sway(s, 3, 6)) >> 14), q = s.lamp * 3 + 53248 - ((5000 * sin(s.lamp * 2)) >> 14) + ((5500 * clip(sway(s, 9, 4) * 4, -16384, 16384)) >> 14);
+  else a = 3500 + ((1300 * sway(s, 9, 1)) >> 14), q = (ph[11] >>> 16) + ((9000 * sway(s, 6, 3)) >> 14);
   // toward two lobes or toward four
   if (k1 < 0) a += i === 0 ? (-k1 * 5200) >> 8 : i === 1 ? (k1 * 2600) >> 8 : (k1 * 1200) >> 8;
   else a += i === 0 ? -((k1 * 1400) >> 8) : i === 1 ? -((k1 * 6400) >> 8) : (k1 * 6400) >> 8;
@@ -123,12 +123,12 @@ function curve(s) {
     const e = ease(Math.floor(((i - 32 + lo) * 256) / hi));
     s.LIT[i] = (((e * e) >> 8) * s.dim) >> 8;
   }
-  const al = ((-2600 + k2 * 9 + ((2000 * sway(s, 8, 2)) >> 14)) * slack + 2400 * (256 - slack)) >> 8, ep = 1500 + ((900 * sway(s, 4, 9)) >> 14), rip = ((2200 + ((k3 * (k3 < 0 ? 2200 : 900)) >> 8)) * slack) >> 8, wave = 270000 + (k3 > 0 ? k3 * 400 : 0), run = s.ph[10] >>> 16, deep = 96 - ((k3 * (k3 < 0 ? 196 : 60)) >> 8), fine = 80 + (k3 > 0 ? k3 >> 2 : 0);
+  const al = ((-2600 + k2 * 9 + ((2000 * sway(s, 8, 2)) >> 14)) * slack + 2400 * (256 - slack)) >> 8, ep = 1500 + ((900 * sway(s, 4, 9)) >> 14), rip = ((3300 + ((k3 * (k3 < 0 ? 3300 : 500)) >> 8)) * slack) >> 8, wave = 270000 + (k3 > 0 ? k3 * 400 : 0), run = s.ph[10] >>> 16, deep = 96 - ((k3 * (k3 < 0 ? 196 : 60)) >> 8), fine = 80 + (k3 > 0 ? k3 >> 2 : 0);
   for (let i = 0; i < BINS; i++) {
     const r = RAD[i], near = ease((r - 6800) >> 5);
     T[i] = al - ((ep * i) >> 9) + ((((rip * near) >> 8) * cos(((r * (wave >> 4)) >> 10) - run)) >> 14);
     // how much light goes through: none at the very rim, and none in the middle, where it would all come down in a knot
-    const lit = (ease((15200 - r) >> 5) * ease((r - 5400) >> 5) * 2040) >> 16, pleat = deep + (((cos(r * fine - (s.ph[8] >>> 16)) + 16384) * (256 - deep)) >> 15);
+    const lit = (ease((15200 - r) >> 5) * ((ease((r - 5500) >> 5) * ease((r - 5500) >> 5)) >> 8) * 2040) >> 16, pleat = deep + (((cos(r * fine - (s.ph[8] >>> 16)) + 16384) * (256 - deep)) >> 15);
     E[i] = (lit * (256 + (((pleat - 256) * ease((r - 7600) >> 4)) >> 8))) >> 8;
     M[i] = 28 + ((ease((r - 8300) >> 5) * 199) >> 8);
   }
@@ -140,10 +140,11 @@ function frame(s, by) {
   const x = (sum[1] / n) | 0, y = (sum[2] / n) | 0; // Q6 LEDs
   if (s.slack < 240) by = 4; // the bud is drawn to the middle quicker, and is not made larger
   else {
-    const w = clip(Math.floor((s.sx * (610 + ((60 * sway(s, 7, 3)) >> 14))) / Math.max(64, (sum[3] / n) | 0)), 2200, 14000), h = clip(Math.floor((s.sy * (1620 + ((120 * sway(s, 6, 8)) >> 14))) / Math.max(128, (sum[4] / n) | 0)), 4800, Math.min(24000, w * 3));
+    const w = clip(Math.floor((s.sx * (800 + ((60 * sway(s, 7, 3)) >> 14))) / Math.max(64, (sum[3] / n) | 0)), 2200, 14000), h = clip(Math.floor((s.sy * (2300 + ((120 * sway(s, 6, 8)) >> 14))) / Math.max(128, (sum[4] / n) | 0)), 4800, Math.min(24000, w * 3));
     s.sx += (w - s.sx) >> by, s.sy += (h - s.sy) >> by;
   }
-  s.cx += ((2048 - x) * 4) >> by, s.cy += ((4352 - y) * 4) >> by;
+  const reach = s.slack * 9;
+  s.cx += ((2048 + ((reach * cos(s.lamp)) >> 16) - x) * 4) >> by, s.cy += ((4096 + ((reach * sin(s.lamp)) >> 15) - y) * 4) >> by;
 }
 function trace(s) {
   const { F, T, E, M, LIT } = s, p = s.turn = (s.turn + 1) & 31, ox = OX[p];
@@ -214,11 +215,20 @@ export function update(dt, input, params) {
 }
 export function draw(display, params) {
   const { F } = params.st, wash = 14 + ((14 * sway(params.st, 8, 11)) >> 14);
-  for (let y = 0, o = 0; y < H + 2; y++, o += P) {
+  // three eighths of the light bounces once inside the drop and comes down again on the far side, turned half round and all of the outer kind
+  const both = (y) => {
+    for (let x = 0, r = (y % 3) * P, o = y * P, m = N - 1 - o; x < P; x++, m--) {
+      const v = F[o + x], w = F[m], b = (v >>> 16) + ((((w & 65535) + (w >>> 16)) * 3) >> 3);
+      BOTH[r + x] = (v & 65535) + Math.min(65535, b) * 65536;
+    }
+  };
+  both(0), both(1);
+  for (let y = 0; y < H + 2; y++) {
     if (y < H) {
+      both(y + 2);
       // an LED shares its light with the eight round it, down and then across
-      const row = (y % 5) * W;
-      for (let x = 0; x < P; x++) DOWN[x] = ((F[o + x] >>> 2) & 0x3fff3fff) + ((F[o + x + P] >>> 1) & 0x7fff7fff) + ((F[o + x + 2 * P] >>> 2) & 0x3fff3fff);
+      const row = (y % 5) * W, r0 = (y % 3) * P, r1 = ((y + 1) % 3) * P, r2 = ((y + 2) % 3) * P;
+      for (let x = 0; x < P; x++) DOWN[x] = ((BOTH[r0 + x] >>> 2) & 0x3fff3fff) + ((BOTH[r1 + x] >>> 1) & 0x7fff7fff) + ((BOTH[r2 + x] >>> 2) & 0x3fff3fff);
       for (let x = 0; x < W; x++) {
         const two = ((DOWN[x] >>> 2) & 0x3fff3fff) + ((DOWN[x + 1] >>> 1) & 0x7fff7fff) + ((DOWN[x + 2] >>> 2) & 0x3fff3fff), b = two >>> 16, n = (two & 65535) + b;
         LIGHT[row + x] = n >> 3, OUTER[row + x] = b >> 5;
