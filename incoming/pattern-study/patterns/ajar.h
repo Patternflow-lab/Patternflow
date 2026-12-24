@@ -103,8 +103,8 @@ static void follow(int32_t by) {
   a1 = 2300 + ((k1 * (k1 < 0 ? 2100 : 500)) >> 8);
   a2 = 520 + ((k1 * (k1 < 0 ? 400 : 900)) >> 8);
   f2 = 1750 + ((k1 * (k1 < 0 ? 0 : 350)) >> 8);
-  many = k2 < 512 ? 130 + ((k2 * 240) >> 9) : 370 + (((k2 - 512) * 390) >> 9);
-  deep = 800 + ((k3 * (k3 < 0 ? 500 : 1700)) >> 8);
+  many = k2 < 512 ? 130 + ((k2 * 205) >> 9) : 335 + (((k2 - 512) * 425) >> 9);
+  deep = 700 + ((k3 * (k3 < 0 ? 500 : 1700)) >> 8);
   bowl = 200 - ((k4 * (k4 < 0 ? 1500 : 200)) >> 8);
 }
 static void step() {
@@ -133,7 +133,7 @@ static void ground() {
   for (int32_t k = 0; k < ALONG; k++) {
     const int32_t u = k * 128 - 9216, e = clip(u - mouth, -6000, 6000);
     mid_[k] = at + ((a1 * sin16(((u * 900) >> 8) + p0) + a2 * sin16(((u * f2) >> 8) + p1)) >> 14);
-    skew[k] = -90 + ((50 * sin16(((u * 700) >> 8) + p2)) >> 14);
+    skew[k] = -70 + ((60 * sin16(((u * 700) >> 8) + p2)) >> 14);
     bed[k] = ((((e * e) >> 11) * bowl) >> 11) + ((330 * sin16(((u * 1000) >> 8) + p2 + p3 + 9000)) >> 14);
   }
   // the light is under the middle of it, a little to one side: sixteenths of an LED across the panel and down it
@@ -212,7 +212,7 @@ void update(float dt, const InputFrame& input) {
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (h) {
-    // this frame's colour of each sheet, by how high it lies, and of its edge, which takes some of the colour below; a glow passes outwards over them, and the colours come and go a little
+    // this frame's colour of each sheet, by how high it lies, and of its edge, which takes some of the colour below, the first one gold from the opening itself; a glow passes outwards over them, and the colours come and go a little
     const int32_t pass = ph[8] >> 16, turn = 80 + ((80 * clockSin(9)) >> 14);
     int32_t last = 0;
     uint32_t under = DEEP_[3];
@@ -220,7 +220,7 @@ void draw() {
       const int32_t l = clip(((lit[n] >> 4) * ((n ? 310 : 256) + ((95 * sin16(pass - n * 13000)) >> 14))) >> 8, 0, 256);
       const uint32_t c = pot(PAPER_, 6, n * 76800 / many + (n ? turn : turn >> 1));
       body[n] = blend(0, c, l);
-      rim[n] = blend(0, blend(c, under, 150), l);
+      rim[n] = blend(0, blend(c, n == 1 ? 0xff8048 : under, n == 1 ? 170 : 150), l);
       if (bright(body[n]) || bright(rim[n])) last = n;
       under = c;
     }

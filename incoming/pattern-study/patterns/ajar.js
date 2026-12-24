@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Ajar
 // Family:  light
-// Idea:    Sheets of darkness lie one over another, each with the same opening cut a little wider, and light comes up from underneath. It catches the nearest edges and fades from sheet to sheet, while the opening wanders, bends and breathes.
+// Idea:    A room is dark but for a door left ajar somewhere below. Its gold light comes up through sheets of darkness laid one over another, each cut a little wider than the one beneath, and it catches their edges in violet and then blue until there is none left. The opening turns, bends and breathes, and it is never in the same place twice.
 // Author:  patternflow-lab
 // Date:    2026-12-24
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,11 +11,11 @@
 // @matrix 64x128
 // @knobs Bend=-1..1, Sheets=0..4, Open=-1..1, Reach=-1..1
 //
-// Knob 1: Bend.
-// Knob 2: Sheets.
-// Knob 3: Open.
-// Knob 4: Reach.
-// Buttons: K1 tap opens it.
+// Knob 1: Bend. How far the opening winds. At -1 it is one straight slanting bar; at 0 it bends once across the panel; at 1 it winds two or three times and the edges follow in tight folds.
+// Knob 2: Sheets. How many sheets lie over the light. At 0 there are two or three broad ones, far apart; at 2 some eight; at 4 they are thin and close, and their edges are fine lines.
+// Knob 3: Open. How wide it stands. At -1 a crack, with a thread of light in it; at 0 about a tenth of the panel; at 1 a broad band.
+// Knob 4: Reach. How far along it is open. At -1 it is one small hole and the edges close round it; at 0 it runs nearly from side to side and fades at the ends; at 1 it runs off both sides of the panel.
+// Buttons: K1 tap swings it wide open. The light climbs out from sheet to sheet, and over some six seconds it draws shut again.
 
 const W = 64, H = 128, GW = 33, GH = 65, N = GW * GH; // the ground is worked out at every other LED
 const TICK = 16667; // microseconds, 60 ticks a second
@@ -91,8 +91,8 @@ function follow(s, by) {
   s.a1 = 2300 + ((k1 * (k1 < 0 ? 2100 : 500)) >> 8);
   s.a2 = 520 + ((k1 * (k1 < 0 ? 400 : 900)) >> 8);
   s.f2 = 1750 + ((k1 * (k1 < 0 ? 0 : 350)) >> 8);
-  s.many = k2 < 512 ? 130 + ((k2 * 240) >> 9) : 370 + (((k2 - 512) * 390) >> 9);
-  s.deep = 800 + ((k3 * (k3 < 0 ? 500 : 1700)) >> 8);
+  s.many = k2 < 512 ? 130 + ((k2 * 205) >> 9) : 335 + (((k2 - 512) * 425) >> 9);
+  s.deep = 700 + ((k3 * (k3 < 0 ? 500 : 1700)) >> 8);
   s.bowl = 200 - ((k4 * (k4 < 0 ? 1500 : 200)) >> 8);
 }
 function step(s) {
@@ -122,7 +122,7 @@ function ground(s) {
   for (let k = 0; k < ALONG; k++) {
     const u = k * 128 - 9216, e = clip(u - mouth, -6000, 6000);
     mid[k] = at + ((a1 * sin(((u * 900) >> 8) + p0) + a2 * sin(((u * f2) >> 8) + p1)) >> 14);
-    skew[k] = -90 + ((50 * sin(((u * 700) >> 8) + p2)) >> 14);
+    skew[k] = -70 + ((60 * sin(((u * 700) >> 8) + p2)) >> 14);
     bed[k] = ((((e * e) >> 11) * s.bowl) >> 11) + ((330 * sin(((u * 1000) >> 8) + p2 + p3 + 9000)) >> 14);
   }
   // the light is under the middle of it, a little to one side: sixteenths of an LED across the panel and down it
@@ -173,13 +173,13 @@ const bright = (c) => (c >> 16) > 15 || ((c >> 8) & 255) > 15 || (c & 255) > 15;
 
 export function draw(display, params) {
   const s = params.st, { h, body, rim, wide, lit, ph, many } = s;
-  // this frame's colour of each sheet, by how high it lies, and of its edge, which takes some of the colour below; a glow passes outwards over them, and the colours come and go a little
+  // this frame's colour of each sheet, by how high it lies, and of its edge, which takes some of the colour below, the first one gold from the opening itself; a glow passes outwards over them, and the colours come and go a little
   const pass = ph[8] >>> 16, turn = 80 + ((80 * sin(ph[9] >>> 16)) >> 14);
   let last = 0;
   for (let n = 0, under = DEEP[3]; n < LAYERS; n++) {
     const l = clip(((lit[n] >> 4) * ((n ? 310 : 256) + ((95 * sin(pass - n * 13000)) >> 14))) >> 8, 0, 256), c = pot(PAPER, Math.floor((n * 76800) / many) + (n ? turn : turn >> 1));
     body[n] = blend(0, c, l);
-    rim[n] = blend(0, blend(c, under, 150), l);
+    rim[n] = blend(0, blend(c, n === 1 ? 0xff8048 : under, n === 1 ? 170 : 150), l);
     if (bright(body[n]) || bright(rim[n])) last = n;
     under = c;
   }
