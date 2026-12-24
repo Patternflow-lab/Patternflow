@@ -13,7 +13,7 @@
 // 17 x 33 nodes the water is known at: a phase made of three waves and one
 // tilt, its slope, one reciprocal and some thirty multiplies, with a root more
 // inside the whirlpool. Turning Law or Corner works out all of them at once.
-// Then each head, 120 at the opening and 480 at most, reads six numbers between
+// Then each head, 150 at the opening and 480 at most, reads six numbers between
 // four nodes, moves, and presses its spot into the buffer once for each LED it
 // crosses, 3 x 3 LEDs at the opening and 11 x 11 for the eleven comets. The
 // buffer is one byte an LED, six bits of level and one of colour, and it fades
@@ -244,7 +244,7 @@ static void step() {
     }
   }
   uint8_t* const L = (uint8_t*)B;
-  const int32_t h = half_, side = 2 * h + 1, pace = size_ * 17, wires = k3 < 0 ? imin(256, (-k3 * 5) >> 2) : 0;
+  const int32_t h = half_, side = 2 * h + 1, pace = size_ * 20, wires = k3 < 0 ? imin(256, (-k3 * 5) >> 2) : 0;
   const int32_t ex = 8192 + ((sin16((int32_t)(ph[5] >> 16)) * 110) >> 10), ey = 16384 + ((sin16((int32_t)(ph[6] >> 16)) * 260) >> 10);
   for (int32_t i = 0; i < n_; i++) {
     Head& a = P[i];
@@ -355,7 +355,7 @@ void update(float dt, const InputFrame& input) {
   const int32_t tracks = k4 < -170 ? 1 : k4 < -85 ? 2 : k4 > 85 ? 6 : k1 < -40 ? 3 : 4, rank = k2 < 256 && tracks > 2 ? 12 : 1;
   gap_ = tracks < 3 ? 60 * (tracks - 1) : tracks == 3 ? 60 : tracks == 4 ? 50 + (brief >> 6) : 43;
   step_ = 512 - brief;
-  int32_t want = k4 < 0 ? 11 + (((256 + k4) * (256 + k4) * 109) >> 16) : 120 + ((k4 * 250) >> 8);
+  int32_t want = k4 < 0 ? 11 + (((256 + k4) * (256 + k4) * 139) >> 16) : 150 + ((k4 * 220) >> 8);
   want -= (want * brief) >> 11;
   want += (want * (k3 > 0 ? k3 : 0)) >> 10;
   want -= (want * (k1 < 0 ? -k1 : 0)) >> 10;

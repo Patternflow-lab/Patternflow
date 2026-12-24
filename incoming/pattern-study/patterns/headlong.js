@@ -2,7 +2,7 @@
 // Title:   Headlong
 // Family:  particle
 // Fabric:  swarm
-// Idea:    A swarm of bright heads rushes along shared currents, each drawing a streak behind it, teal in one current and green in the next, and the currents squeeze together, fan out and split round black water.
+// Idea:    A swarm of bright heads rushes along shared currents, each drawing a streak behind it, teal in one current and green in the next, and on the black between them the currents squeeze together, fan out and split.
 // Author:  patternflow-lab
 // Date:    2026-12-24
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -13,10 +13,10 @@
 // @knobs Law=-1..1, Tail=0..4, Corner=-1..1, Many=-1..1
 //
 // Knob 1: Law. What the currents obey. At -1 they are straight lanes, one up and the next down; at 0 they wander; at 1 everything is drawn into one whirlpool.
-// Knob 2: Tail. How long a streak lasts. At 0 only the heads are left, marching in file; at 2 they draw streaks; at 4 the currents run together into ropes of light.
-// Knob 3: Corner. How a current turns. At -1 the swarm runs a circuit of straight wires and right angles; at 0 it bends; at 1 every current curls up into eddies.
-// Knob 4: Many. How many there are, and how big. At -1 a few heavy comets; at 0 currents of a few files each; at 1 a crowd that fills the panel.
-// Buttons: K1 tap throws the whole swarm outward from the middle; it slows, turns and finds its currents again within two seconds.
+// Knob 2: Tail. How long a streak lasts. At 0 only the heads are left, bigger, and they march in ranks of twelve; at 2 each draws a streak of twenty-odd LEDs; at 4 the streaks run together into ropes.
+// Knob 3: Corner. How a current turns. At -1 the swarm runs on straight wires and turns at right angles; at 0 the currents bend; at 1 they curl up into eddies.
+// Knob 4: Many. How many there are, and how big. At -1 there are eleven heavy comets; at 0 a hundred and fifty heads, four abreast in each current; at 1 a crowd of 370 that fills the panel.
+// Buttons: K1 tap throws the whole swarm outward from the middle; it finds its currents again within two seconds.
 
 const W = 64, H = 128;
 const GW = 17, GH = 33, NODES = GW * GH; // the current is worked out every fourth LED and read between
@@ -220,7 +220,7 @@ function step(s) {
   const d = s.fade >> 8;
   s.fade &= 255;
   if (d) for (let i = 0; i < W * H; i++) if (B[i]) B[i] = (B[i] & 63) > d ? B[i] - d : 0;
-  const h = s.half, side = 2 * h + 1, pace = s.size * 17, wires = s.k3 < 0 ? Math.min(256, (-s.k3 * 5) >> 2) : 0;
+  const h = s.half, side = 2 * h + 1, pace = s.size * 20, wires = s.k3 < 0 ? Math.min(256, (-s.k3 * 5) >> 2) : 0;
   const ex = 8192 + ((sin(ph[5] >>> 16) * 110) >> 10), ey = 16384 + ((sin(ph[6] >>> 16) * 260) >> 10);
   for (let i = 0; i < s.n; i++) {
     if (s.life[i] < 0) continue;
@@ -291,7 +291,7 @@ export function update(dt, input, params) {
   const T = k4 < -170 ? 1 : k4 < -85 ? 2 : k4 > 85 ? 6 : k1 < -40 ? 3 : 4, M = s.k2 < 256 && T > 2 ? 12 : 1;
   s.gap = T < 3 ? 60 * (T - 1) : T === 3 ? 60 : T === 4 ? 50 + (short >> 6) : 43;
   s.step = 512 - short;
-  let want = k4 < 0 ? 11 + (((256 + k4) * (256 + k4) * 109) >> 16) : 120 + ((k4 * 250) >> 8);
+  let want = k4 < 0 ? 11 + (((256 + k4) * (256 + k4) * 139) >> 16) : 150 + ((k4 * 220) >> 8);
   want -= (want * short) >> 11;
   want += (want * (k3 > 0 ? k3 : 0)) >> 10;
   want -= (want * (k1 < 0 ? -k1 : 0)) >> 10;
