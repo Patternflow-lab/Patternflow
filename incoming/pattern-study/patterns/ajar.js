@@ -22,7 +22,7 @@ const TICK = 16667; // microseconds, 60 ticks a second
 const LAYERS = 16, ALONG = 146; // more sheets than are ever lit; places along the opening, 128 apart
 const WIDE = 9000; // a gentle slope is shaded as if it were this steep, so that no sheet lies flat and black; 65536 is one sixteenth of an LED to a sheet's 4096
 // the light underneath, from the side of the opening to the middle of it, and the sheets, from the lowest up; the last is the dark of the room
-const DEEP = [0xff5848, 0xff7850, 0xff9c60, 0xffc080, 0xffe0c0], PAPER = [0xff5058, 0x9040f0, 0xe840a0, 0x5450ff, 0x2868d0, 0x000000];
+const DEEP = [0xff5848, 0xff7850, 0xff9c60, 0xffc080, 0xffe0c0], PAPER = [0xff5058, 0xf04088, 0xc83cc8, 0x8044f4, 0x4058ff, 0x1c4cc0];
 // how far the clocks go in a tick, 2^32 to a turn: two for the bends, two for which side is steep, two for how far it stands open, two for where the light is, one for the glow that passes from sheet to sheet and one for their colours
 const PACE = [1031600, -744700, 1150700, -843000, 535400, 600500, 262000, 801000, 1420300, 391700];
 
@@ -129,7 +129,7 @@ function ground(s) {
     const u = k * 128 - 9216, e = clip(u - mouth, -6000, 6000);
     mid[k] = at + ((a1 * sin(((u * 900) >> 8) + p0) + a2 * sin(((u * f2) >> 8) + p1)) >> 14);
     skew[k] = -90 + ((50 * sin(((u * 700) >> 8) + p2)) >> 14);
-    bed[k] = ((((e * e) >> 11) * s.bowl) >> 11) + ((330 * sin(((u * 1000) >> 8) + p2 + p3 + 9000)) >> 14);
+    bed[k] = ((((e * e) >> 11) * s.bowl) >> 11) + ((480 * sin(p2 + p3 + 9000 - ((u * 1700) >> 8))) >> 14);
   }
   // the light is under the middle of it, a little to one side: sixteenths of an LED across the panel and down it
   const c = mid[(mouth + 9216) >> 7];
