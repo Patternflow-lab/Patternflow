@@ -42,6 +42,7 @@ constexpr int32_t W = 64, H = 128, N = W * H;
 constexpr int32_t TICK = 16667;                       // microseconds, 60 ticks a second
 constexpr int32_t M = 128;                            // spheres along the loop
 constexpr int32_t FAR_ = -1073741824;
+constexpr int32_t TURN = 12000;                       // six levels of light in 256 from one sphere to the next
 // each colour from its dimmest to its brightest: the pale lamp's, and the red one's
 static const uint32_t PALE[6] = {0x000000, 0x04221e, 0x145e50, 0x56ac8c, 0xc4eac4, 0xfffce6};
 static const uint32_t RED_[5] = {0x000000, 0x2e1404, 0x8a4412, 0xe8903c, 0xffd490};
@@ -51,17 +52,18 @@ static const int32_t PACE[14] = {1935000, 1140000, -1843000, 1290000, -2087000, 
 float twistK = 0.0f, bendK = 2.0f, weightK = 0.0f, lampK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[1025];    // Q14, Bhaskara's rational sine
-static uint8_t SQ[4096];     // the root of sixteen times this
+static uint16_t SQ[4352];    // the root of sixteen times this less 256, and that times 256; nothing where there is no root
 static uint32_t INK[256], GLOW[256];
 static uint8_t KEY[513], FILL[513];  // by which way a place faces, 256 straight at the lamp: how much of the pale light it takes, and of the red
 static int32_t* Z = nullptr;         // for each LED how near the eye, and in the low eight bits which sphere it is
 static uint8_t lo[H], hi[H];         // the LEDs of a row anything covers, and one past them
-// a sphere: where it is and how thick, 16ths of an LED; what each lamp makes of it
+// a sphere: where it is and how thick, 16ths of an LED; what each lamp makes of it, and how that changes to the next one along
 struct Ball {
   int32_t x, y, z, r;
-  int16_t a[6];
+  int32_t t[3];             // how far along the strand a place is from its middle, 256 to the next
+  int16_t a[6], b[6];
   int16_t edge, rim;        // how fast an LED fills up inwards from the edge, and how near the eye it is full
-  int16_t dim;              // how much light reaches it
+  int16_t dim, turns;       // how much light reaches it, and whether what the lamps make of it changes much
 };
 static Ball ball[M];
 static uint32_t ph[14];
@@ -115,7 +117,7 @@ static void shape() {
   const int32_t k1 = is_[0], k2 = is_[1], k3 = is_[2], k4 = is_[3];
   const int32_t spin = ph[0] >> 16, tw = ((22000 + ((k1 * (k1 < 0 ? 19000 : 18000)) >> 8) + wander(1, 8000)) * wind_) >> 12;
   const int32_t wave = 3600 + ((k1 * 1200) >> 8), wp = ph[3] >> 16;
-  const int32_t wide = 1330 - (((k1 + 256) * 190) >> 9) + wander(4, 130), high = 3200 + wander(5, 420), far_ = 4096 + wander(2, 620);  // 64ths of an LED; 4096 is as near as it was made
+  const int32_t wide = 1330 - (((k1 + 256) * 190) >> 9) + wander(4, 130), high = 3200 + wander(5, 300), far_ = 4000 + wander(2, 460);  // 64ths of an LED; 4096 is as near as it was made
   const int32_t b1 = (wander(6, 900) * k2) >> 9, b2 = (wander(8, 520) * k2) >> 9, b3 = (wander(10, 700) * k2) >> 9;
   const int32_t roll = wander(7, 2600), cr = cos16(roll), sr = sin16(roll), tip = wander(9, 2600), cp = cos16(tip), sp = sin16(tip);
   const int32_t heavy = 138 + ((k3 * (k3 < 0 ? 134 : 70)) >> 8), base = 332 + ((k3 * (k3 < 0 ? 40 : 60)) >> 8), at = ph[11] >> 16, at2 = ph[12] >> 16;
@@ -149,6 +151,17 @@ static void shape() {
     o.a[0] = ((lx - ((tx * a) >> 12)) * f) >> 11, o.a[1] = ((ly - ((ty * a) >> 12)) * f) >> 11, o.a[2] = ((lz - ((tz * a) >> 12)) * f) >> 11;
     o.a[3] = ((rx - ((tx * b) >> 12)) * f) >> 11, o.a[4] = ((ry - ((ty * b) >> 12)) * f) >> 11, o.a[5] = ((rz - ((tz * b) >> 12)) * f) >> 11;
     o.edge = 2048 / o.r, o.rim = root((uint32_t)(32768 / o.edge)) + 1;
+    o.t[0] = tx * 512 / l, o.t[1] = ty * 512 / l, o.t[2] = tz * 512 / l;
+  }
+  // how all that changes to the next sphere, for the ones it changes much for: where the loop turns
+  for (int32_t i = 0; i < M; i++) {
+    const int16_t *p = ball[i ? i - 1 : M - 1].a, *q = ball[i < M - 1 ? i + 1 : 0].a;
+    int32_t most = 0;
+    for (int32_t k = 0; k < 6; k++) {
+      const int32_t v = (q[k] - p[k]) >> 1;
+      ball[i].b[k] = v, most = imax(most, v < 0 ? -v : v);
+    }
+    ball[i].turns = most * ball[i].r > TURN;
   }
 }
 // the spheres, nearest kept
@@ -156,18 +169,18 @@ static void cast() {
   for (int32_t o = 0; o < N; o++) Z[o] = FAR_;
   memset(lo, W, H), memset(hi, 0, H);
   for (int32_t i = 0; i < M; i++) {
-    const int32_t cx = ball[i].x, cy = ball[i].y, cz = ball[i].z, r = ball[i].r, r2 = r * r, e = (r + 8) * (r + 8);
+    const int32_t cx = ball[i].x, cy = ball[i].y, cz = ball[i].z * 256 + i, r = ball[i].r, r2 = r * r, e = (r + 8) * (r + 8);
     for (int32_t y = imax(0, (cy - r + 7) >> 4), y1 = imin(H - 1, (cy + r + 8) >> 4); y <= y1; y++) {
       const int32_t dy = y * 16 - cy, w = e - dy * dy;
       if (w <= 0) continue;
-      const int32_t h = SQ[imin(4095, w >> 4)], x0 = imax(0, (cx - h + 15) >> 4), x1 = imin(W - 1, (cx + h) >> 4);
+      const int32_t h = SQ[imin(4351, (w >> 4) + 256)] >> 8, x0 = imax(0, (cx - h + 15) >> 4), x1 = imin(W - 1, (cx + h) >> 4);
       if (x0 > x1) continue;
       if (x0 < lo[y]) lo[y] = x0;
       if (x1 >= hi[y]) hi[y] = x1 + 1;
       int32_t dx = x0 * 16 - cx, q = r2 - dy * dy - dx * dx;
       int32_t* z = Z + y * W + x0;
       for (const int32_t* end = z + (x1 - x0); z <= end; z++) {
-        *z = imax(*z, (cz + (q > 0 ? SQ[q >> 4] : 0)) * 256 + i);
+        *z = imax(*z, cz + SQ[(q >> 4) + 256]);
         q -= 32 * dx + 256, dx += 16;
       }
     }
@@ -182,7 +195,8 @@ void setup() {
     SIN[i] = s;
     SIN[i + 512] = -s;
   }
-  for (int32_t i = 0; i < 4096; i++) SQ[i] = root((uint32_t)i * 16);
+  memset(SQ, 0, sizeof(SQ));
+  for (int32_t i = 256; i < 4352; i++) SQ[i] = root((uint32_t)(i - 256) * 16) * 256;
   for (int32_t i = 0; i < 256; i++) INK[i] = pot(PALE, 5, i), GLOW[i] = pot(RED_, 4, i);
   for (int32_t i = 0; i <= 512; i++) {
     const int32_t l = i - 256, a = imax(0, (l + 26) * 256 / 282), b = imax(0, l - 200) * 256 / 56, f = imax(0, l + 20) * 256 / 276;
@@ -217,13 +231,18 @@ void draw() {
         if (z == FAR_) continue;
         const Ball& q = ball[z & 255];
         const int32_t dx = x * 16 - q.x, dy = y * 16 - q.y, dz = (z >> 8) - q.z;
-        const int32_t l = (dx * q.a[0] + dy * q.a[1] + dz * q.a[2]) >> 11;
+        const int32_t on = q.turns ? clip((dx * q.t[0] + dy * q.t[1] + dz * q.t[2]) >> 12, -256, 256) : 0;
+        int32_t l = dx * q.a[0] + dy * q.a[1] + dz * q.a[2];
+        if (on) l += ((dx * q.b[0] + dy * q.b[1] + dz * q.b[2]) >> 8) * on;
+        l >>= 11;
         // an LED the edge runs through takes its share
         const int32_t by = dz < q.rim ? (q.dim * (96 + ((clip(128 + (((q.r * q.r - dx * dx - dy * dy) * q.edge) >> 8), 0, 256) * 160) >> 8))) >> 8 : q.dim;
         uint32_t c = INK[imin(255, (KEY[clip(l + 256, 0, 512)] * by) >> 8)];
         // where the pale lamp is well up the red one is behind
         if (l <= 125) {
-          const int32_t f = FILL[clip(((dx * q.a[3] + dy * q.a[4] + dz * q.a[5]) >> 11) + 256, 0, 512)];
+          int32_t b = dx * q.a[3] + dy * q.a[4] + dz * q.a[5];
+          if (on) b += ((dx * q.b[3] + dy * q.b[4] + dz * q.b[5]) >> 8) * on;
+          const int32_t f = FILL[clip((b >> 11) + 256, 0, 512)];
           if (f) {
             // red and blue share a word with sixteen bits each; what goes over 255 stays there
             const uint32_t p = GLOW[imin(255, (f * by) >> 8)], rb = (c & 0xff00ff) + (p & 0xff00ff), g = (c & 0xff00) + (p & 0xff00);
