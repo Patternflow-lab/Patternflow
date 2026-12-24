@@ -132,7 +132,7 @@ function land(s) {
   }
   // the lamp keeps to one side of the folds, so that each has a bright face and a dark one
   const from = lean + 27500 + wander(s, 9, 5000) + wander(s, 10, 2600) + ((k4 * 30000) >> 8);
-  s.lx = cos16(from), s.ly = sin16(from), s.low = 215 - ((k3 * (k3 < 0 ? 110 : 80)) >> 8);
+  s.lx = cos16(from), s.ly = sin16(from), s.low = 140 - ((k3 * (k3 < 0 ? 150 : 25)) >> 8);
 }
 // how high the dark stands over the ground: over B the top of the lamp shows, and over A all of it. Each place takes it from the two before it on the lamp's side, whichever is higher of the ground there and the dark
 function cast(s) {
@@ -166,8 +166,8 @@ function light(s) {
     const g = (gx * lx + gy * ly) >> 14, flat = FLAT[Math.min(2047, (gx * gx + gy * gy) >> 13)], over = h[o] - B[o] + 130;
     const seen = over <= 0 ? 0 : Math.min(256, (over * EDGE[Math.min(511, (A[o] - B[o]) >> 5)]) >> 14); // how much of the lamp shows
     const near = 72 + ((F[Math.abs(p) >> 6] * 184) >> 14); // and the crests are worn pale
-    const a = L[o] = (Math.min(255, (((Math.max(0, 2 * low - g) * flat) >> 14) * seen * 250) >> 18) * near) >> 8;
-    M[o] = Math.min(255 - a, (((Math.max(0, g) * flat) >> 14) * (320 - seen) * 190) >> 18);
+    const a = L[o] = (Math.min(255, (((Math.max(0, 2 * low - g) * flat) >> 14) * seen * 330) >> 18) * near) >> 8;
+    M[o] = Math.min(255 - a, (((Math.max(0, g - 300) * flat) >> 14) * (320 - seen) * 230) >> 18);
   }
 }
 export function setup() {}

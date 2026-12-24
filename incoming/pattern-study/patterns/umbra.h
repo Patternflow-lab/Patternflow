@@ -16,11 +16,11 @@
 // height, one walk over the panel away from the lamp for the shadows, however
 // long they are, and some fifteen multiplies for the light. An LED is then
 // shifts and adds off the four round it. Only where the edge of a fold runs
-// between those four, some 130 places of 2,048, is there one division, and each
+// between those four, some 120 places of 2,048, is there one division, and each
 // LED there is weighed by how much of it lies on which side. After a push the
 // wave runs for twelve seconds on 2,345 cells, a dozen additions each a tick.
-// The ground, its light and the wave are 49 KB from PFMem, taken once in
-// setup(), and the tables are 22 KB of statics.
+// The ground, its light and the wave are 48 KB from PFMem, taken once in
+// setup(), and the tables are 19 KB of statics.
 
 #pragma once
 #include <Arduino.h>
@@ -215,7 +215,7 @@ static void land() {
   }
   // the lamp keeps to one side of the folds, so that each has a bright face and a dark one
   const int32_t from = lean + 27500 + wander(9, 5000) + wander(10, 2600) + ((k4 * 30000) >> 8);
-  lx = cos16(from), ly = sin16(from), low = 215 - ((k3 * (k3 < 0 ? 110 : 80)) >> 8);
+  lx = cos16(from), ly = sin16(from), low = 140 - ((k3 * (k3 < 0 ? 150 : 25)) >> 8);
 }
 // how high the dark stands over the ground: over B the top of the lamp shows, and over A all of it. Each place takes it from the two before it on the lamp's side, whichever is higher of the ground there and the dark
 static void cast() {
@@ -254,9 +254,9 @@ static void light() {
     int32_t v = 0;
     if (seen && g < tall) {
       const int32_t near = 72 + ((F[mag(*p) >> 6] * 184) >> 14);  // and the crests are worn pale
-      v = (imin(255, ((((tall - g) * flat) >> 14) * seen * 250) >> 18) * near) >> 8;
+      v = (imin(255, ((((tall - g) * flat) >> 14) * seen * 330) >> 18) * near) >> 8;
     }
-    *l++ = v << 16 | (g > 0 ? imin(255 - v, (((g * flat) >> 14) * (320 - seen) * 190) >> 18) : 0);
+    *l++ = v << 16 | (g > 300 ? imin(255 - v, ((((g - 300) * flat) >> 14) * (320 - seen) * 230) >> 18) : 0);
     p++, c++, a++, b++;
   };
   const auto split = [&](int32_t x, int32_t y) {
