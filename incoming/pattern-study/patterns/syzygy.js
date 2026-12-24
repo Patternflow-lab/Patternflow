@@ -1,34 +1,36 @@
 // ===== Patternflow pattern =====
 // Title:   Syzygy
 // Family:  light
-// Idea:    Three black discs float one before another off a dark wall, and each hides a lamp on its back. All there is to see is what leaks out round them: a ring of amber on the wall, blue and rose on the faces of the discs behind, and the shadows they throw through one another's light as they drift across and cover each other up.
+// Idea:    Three black discs hang one before another off a dark wall, and each hides a lamp on its back. All there is to see is what leaks out round them: pale rose light on the wall, amber and blue on the faces of the discs behind, and the shadows they cut out of one another's light as they swing round and cover each other up.
 // Author:  patternflow-lab
 // Date:    2026-12-24
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 692; the light under each disc is the exact irradiance of a glowing disc on a surface facing it, from a table, with the discs between taken out of it as soft shadows
+// Lineage: original, pattern round 692; the light under each disc is the irradiance a glowing disc lays on a surface facing it, worked out once into a table, and the discs between take their soft shadows out of it
 // Round:   692
 // ===============================
 // @matrix 64x128
 // @knobs Apart=-1..1, Discs=0..4, Lift=-1..1, Tilt=-1..1
 //
-// Knob 1: Apart.
-// Knob 2: Discs.
-// Knob 3: Lift.
-// Knob 4: Tilt.
-// Buttons: K1 tap
+// Knob 1: Apart. How far they swing from one another: gathered one inside another at -1, strung out down the panel at 1.
+// Knob 2: Discs. How many there are: the large one alone at 0, three at 2, five at 4. One that comes in grows from nothing.
+// Knob 3: Lift. How far they hang off what is behind them: pressed close, a thin bright rim, at -1; far out, a wide low glow, at 1.
+// Knob 4: Tilt. How far they tip: square to the wall at -1 and round, leaning hard at 1, one side almost touching and the other wide open.
+// Buttons: K1 tap calls them into line. They slide in one before another, hang there for a few seconds and swing apart again.
 
-const W = 64, H = 128, GW = 33, GH = 65, N = 5;
+const W = 64, H = 128, GW = 33, GH = 65; // the light is worked out at every other LED, in the corner between four
+const N = 5, PH = 6; // discs, and clocks to each
 const TICK = 16667; // microseconds, 60 ticks a second
-// each disc from the wall out: its radius and how far off the wall it floats, in 64ths of an LED
-const RAD = [25, 18, 11.5, 8, 5.5].map((v) => v * 64), OFF = [10, 18, 24, 29, 33].map((v) => v * 64);
-const PAL = [
-  [0x000000, 0x200600, 0x782006, 0xd8500c, 0xffa040, 0xffe0a8],
-  [0x000000, 0x00081c, 0x04285c, 0x0c60b8, 0x40a8f0, 0xc8ecff],
-  [0x000000, 0x18000c, 0x5c0628, 0xc01c48, 0xf85c70, 0xffd0c8],
-  [0x000000, 0x200600, 0x782006, 0xd8500c, 0xffa040, 0xffe0a8],
-  [0x000000, 0x00081c, 0x04285c, 0x0c60b8, 0x40a8f0, 0xc8ecff],
-];
-const STOP = [20, 60, 130, 230, 350, 512]; // where each colour stands, 1024ths of the light at the lamp
+const CLOSE = 160, NEAR = 256; // 2.5 and 4 LEDs
+// each disc from the wall out, in 64ths of an LED: its radius, how far off the wall it hangs, and how far it swings across and up
+const RAD = [1600, 1152, 736, 512, 352], OFF = [640, 1152, 1536, 1856, 2112], SX = [-576, 704, 1280, 1088, 1344], SY = [-1216, 1664, 2304, 1920, 2816];
+// seconds to a turn: going round, swaying as it goes, how wide, how tall, which way it leans, how much. The first two go round on
+// one clock, on opposite sides, so the first keeps its own two for where the middle of it all drifts.
+const TURN = [127, 97, 118, 67, 71, 83, -173, 61, -101, 79, -59, 73, 113, -53, 91, -67, 53, 61, -89, 47, 79, 59, -47, 53, 71, -43, -71, 51, 43, 47];
+// the light of each lamp, from where it is lost to the lamp itself, and where each of the six stands, 1024ths of it
+const ROSE = [0x000000, 0x120814, 0x482840, 0xa87470, 0xf4c4a0, 0xfff2e0];
+const AMBER = [0x000000, 0x240a02, 0x7c2c08, 0xdc6010, 0xffa848, 0xffe6b8];
+const BLUE = [0x000000, 0x000c20, 0x063866, 0x1478c0, 0x58b8f0, 0xd8f4ff];
+const LAMP = [ROSE, AMBER, BLUE, ROSE, AMBER], STOP = [20, 60, 130, 230, 350, 512];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SIN = new Int16Array(1025); // Q14, Bhaskara's rational sine
@@ -36,129 +38,154 @@ for (let i = 0; i <= 512; i++) {
   const v = i * (512 - i), s = Math.floor((v * 262144) / (1310720 - 4 * v));
   SIN[i] = s, SIN[i + 512] = -s;
 }
+// the sine of an angle in 65536ths of a turn
 const sin16 = (a) => { const i = (a >> 6) & 1023; return SIN[i] + (((SIN[i + 1] - SIN[i]) * (a & 63)) >> 6); };
 const cos16 = (a) => sin16(a + 16384);
 function root(v) { let r = 0; for (let b = 32768; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b; return r; }
-// The light a glowing disc lays on a surface that faces it, Q12 of the light at the lamp itself: across by the square of how far out,
-// 16ths of the square of its radius, down by how far off, 8ths of the radius
-const QN = 193, HN = 33;
-const LAY = new Int16Array(QN * HN);
+
+// What a glowing disc lays on a surface that faces it, Q12 of the light at the disc itself. Across by the square of how far out,
+// 16ths of the square of its radius, and down by how far off, 8ths of its radius.
+const QN = 193, HN = 33, LAY = new Int16Array(QN * HN);
 for (let b = 0; b < HN; b++) for (let a = 0; a < QN; a++) {
-  const q = a * 64, g = b * b * 16, n = q + g - 1024, d = root((q + g + 1024) * (q + g + 1024) - 4096 * q);
-  LAY[b * QN + a] = d ? 2048 - ((n * 2048 / d) | 0) : 2048;
+  const q = a * 64, g = b * b * 16, s = q + g + 1024, d = root(s * s - 4096 * q);
+  LAY[b * QN + a] = d ? 2048 - (((q + g - 1024) * 2048 / d) | 0) : 2048;
 }
+// each lamp's light by how much of it there is, in halves of 255: red and blue in one word, green in another
 const RB = [], GR = [];
 for (let k = 0; k < N; k++) {
-  const rb = new Uint32Array(1025), gr = new Uint32Array(1025);
-  for (let i = 0; i <= 1024; i++) {
-    let j = 0; while (j < 4 && i > STOP[j + 1]) j++;
-    const f = clip(Math.floor(((i - STOP[j]) * 256) / (STOP[j + 1] - STOP[j])), 0, 256), a = PAL[k][j], b = PAL[k][j + 1];
-    const c = (s) => ((a >> s) & 255) * (256 - f) + ((b >> s) & 255) * f >> 6; // Q2
+  const rb = new Uint32Array(513), gr = new Uint16Array(513);
+  for (let i = 0; i <= 512; i++) {
+    let j = 0;
+    while (j < 4 && i > STOP[j + 1]) j++;
+    const f = clip(Math.floor(((i - STOP[j]) * 256) / (STOP[j + 1] - STOP[j])), 0, 256), a = LAMP[k][j], b = LAMP[k][j + 1];
+    const c = (s) => (((a >> s) & 255) * (256 - f) + ((b >> s) & 255) * f) >> 7;
     rb[i] = c(16) * 65536 + c(0), gr[i] = c(8);
   }
   RB.push(rb), GR.push(gr);
 }
-const rnd32 = () => Math.floor(Math.random() * 4294967296);
-const PH = 6;
 
+const rnd32 = () => Math.floor(Math.random() * 4294967296);
 export function setup() {}
 export function update(dt, input, params) {
   const first = !params.st;
   if (first) {
-    params.st = { ph: new Uint32Array(N * PH), acc: 0, k: [0, 0, 0, 0], al: 0, av: 0, hold: 0, rb: [], gr: [] };
+    params.st = { ph: new Uint32Array(N * PH), k: new Int32Array(4), want: new Int32Array(4), acc: 0, line: 0, pull: 0, hold: 0, rb: [], gr: [] };
     for (let i = 0; i < N * PH; i++) params.st.ph[i] = rnd32();
-    for (let i = 0; i < N; i++) params.st.rb.push(new Uint32Array(GW * GH)), params.st.gr.push(new Uint32Array(GW * GH));
+    for (let i = 0; i < N; i++) params.st.rb.push(new Uint32Array(GW * GH)), params.st.gr.push(new Uint16Array(GW * GH));
   }
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
-  s.k[0] = clip(Math.floor(kv[0] * 256), -256, 256), s.k[1] = clip(Math.floor(kv[1] * 256), 0, 1024);
-  s.k[2] = clip(Math.floor(kv[2] * 256), -256, 256), s.k[3] = clip(Math.floor(kv[3] * 256), -256, 256);
+  for (let i = 0; i < 4; i++) {
+    s.want[i] = clip(Math.floor(kv[i] * 256), i === 1 ? 0 : -256, i === 1 ? 1024 : 256) * 256;
+    if (first) s.k[i] = s.want[i];
+  }
   if (input && input.btnPressed && input.btnPressed[0]) s.hold = 330;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
-  while (s.acc >= TICK) {
-    s.acc -= TICK;
-    for (let i = 0; i < N; i++) for (let j = 0; j < PH; j++) s.ph[i * PH + j] += RATE[i * PH + j];
-    if (s.hold) s.hold--;
-    s.av += ((((s.hold ? 65536 : 0) - s.al) * 24) >> 14) - ((s.av * 1254) >> 14); // comes to rest without swinging past
-    s.al += s.av;
-  }
+  while (s.acc >= TICK) s.acc -= TICK, step(s);
 }
-// x slow, x quick, y slow, y quick, which way it leans, how much
-const RATE = [];
-{ const sec = [[89, 53, 118, 67, 71, 83], [-77, 47, -101, 61, -59, 73], [67, -43, 91, -51, 53, 61], [-61, 37, 79, 45, -47, 53], [53, -31, -71, 41, 43, 47]];
-  for (const a of sec) for (const v of a) RATE.push(Math.round(4294967296 / (v * 60))); }
+function step(s) {
+  for (let i = 0; i < N * PH; i++) s.ph[i] += (71582788 / TURN[i]) | 0;
+  for (let i = 0; i < 4; i++) s.k[i] += (s.want[i] - s.k[i]) >> 3;
+  // the pull into line, a spring that comes to rest without swinging past
+  if (s.hold) s.hold--;
+  s.pull += ((((s.hold ? 65536 : 0) - s.line) * 24) >> 14) - ((s.pull * 1254) >> 14);
+  s.line += s.pull;
+}
 
+// where each disc is now, in 64ths of an LED, and how it leans: how much farther off it is for every LED across and up, Q12
 function pose(s) {
-  const D = [], k = s.k, ap = k[0] < 0 ? 24 + (((256 + k[0]) * 232) >> 8) : 256 + ((k[0] * 150) >> 8), al = (s.al * 7) >> 11;
-  const lift = k[2] < 0 ? 256 + ((k[2] * 150) >> 8) : 256 + ((k[2] * 330) >> 8), tilt = k[3] < 0 ? 1900 + ((k[3] * 1900) >> 8) : 1900 + ((k[3] * 3200) >> 8);
-  let px = 0, py = 0;
+  const D = [], k = [0, 1, 2, 3].map((i) => (s.k[i] + 128) >> 8), wave = (i, by) => (sin16(s.ph[i] >>> 16) * by) >> 14;
+  const apart = k[0] < 0 ? 256 + ((k[0] * 192) >> 8) : 256 + ((k[0] * 90) >> 8), lift = 256 + ((k[2] * (k[2] < 0 ? 150 : 330)) >> 8);
+  const tilt = 1900 + ((k[3] * (k[3] < 0 ? 1900 : 3200)) >> 8), free = 256 - ((s.line * 13) >> 12), out = (apart * free) >> 8;
+  const mx = wave(0, 320), my = wave(1, 704);
   for (let i = 0; i < N; i++) {
-    const p = i * PH, a = (j) => s.ph[p + j] >>> 16;
-    let x = ((sin16(a(0)) * (11 + i)) >> 8) + ((sin16(a(1)) * 5) >> 8), y = ((sin16(a(2)) * 26) >> 8) + ((sin16(a(3)) * 12) >> 8); // 64ths
-    if (i) x += (px * 90) >> 8, y += (py * 90) >> 8;
-    px = x, py = y;
-    x = (x * ap) >> 8, y = (y * ap) >> 8;
-    const grow = clip(k[1] - (i - 1) * 256, 0, 256);
-    const lean = (tilt * (9000 + ((sin16(a(5)) * 7000) >> 14))) >> 14, w = a(4) + ((sin16(a(1)) * 9000) >> 14);
-    D.push({ x, y, r: (RAD[i] * grow) >> 8, z: (OFF[i] * lift) >> 8, gx: (cos16(w) * lean) >> 14, gy: (sin16(w) * lean) >> 14 });
-  }
-  // when they line up, they do it round the one in the middle of the panel
-  for (const d of D) { d.x = 2048 + ((d.x * (256 - al)) >> 8), d.y = 4096 + ((d.y * (256 - al)) >> 8), d.gx = (d.gx * (256 - al)) >> 8, d.gy = (d.gy * (256 - al)) >> 8; }
-  while (D.length && D[D.length - 1].r < 96) D.pop();
-  for (const d of D) {
-    d.r2 = (d.r * d.r) >> 8; // LED squared, Q4
-    d.iq = Math.floor(1048576 / d.r2), d.ih = Math.floor((8 * 65536) / d.r); // to the table's steps
-    const g2 = d.gx * d.gx + d.gy * d.gy; // Q24
-    d.most = Math.floor((d.r * root(g2)) / root(16777216 + g2)); // how far its rim rises and dips
+    const r = (RAD[i] * clip(k[1] - (i - 1) * 256, 0, 256)) >> 8;
+    if (r < 96) break;
+    const o = (i || 1) * PH, at = (s.ph[o] >>> 16) + wave(o + 1, 7000), p = i * PH, way = (s.ph[p + 4] >>> 16) + wave(o + 1, 9000);
+    const x = mx + ((cos16(at) * (SX[i] + wave(o + 2, SX[i] >> 2))) >> 14), y = my + ((sin16(at) * (SY[i] + wave(o + 3, SY[i] >> 2))) >> 14);
+    const lean = (((tilt * (9000 + wave(p + 5, 7000))) >> 14) * free) >> 8, gx = (cos16(way) * lean) >> 14, gy = (sin16(way) * lean) >> 14;
+    const g2 = gx * gx + gy * gy, r2 = (r * r) >> 8;
+    D.push({
+      x: 2048 + ((x * out) >> 8), y: 4096 + ((y * out) >> 8), r, z: (OFF[i] * lift) >> 8, gx, gy,
+      most: Math.floor((r * root(g2)) / root(16777216 + g2)), // how far its rim rises and dips
+      far: 12 * r2, under: r > NEAR ? ((r - NEAR) * (r - NEAR)) >> 8 : 0, // past this its light is lost, and inside this nothing behind it is seen
+      iq: Math.floor(1048576 / r2), ih: Math.floor(524288 / r), // to the steps of the table
+    });
   }
   return D;
 }
-// The light on one surface, the wall (at -1) or a disc's face, at every other LED: each lamp in front of it, less what the discs between keep off
+
+// The light on the wall (on is -1) or on the face of a disc: each lamp in front of it, less what the discs between keep off
 function lay(s, D, on) {
-  const rb = s.rb[on + 1], gr = s.gr[on + 1], n = D.length, f = on < 0 ? null : D[on];
-  let x0 = 0, x1 = GW - 1, y0 = 0, y1 = GH - 1;
-  if (f) x0 = clip((f.x - f.r) >> 7, 0, 32), x1 = clip(((f.x + f.r) >> 7) + 1, 0, 32), y0 = clip((f.y - f.r) >> 7, 0, 64), y1 = clip(((f.y + f.r) >> 7) + 1, 0, 64);
-  for (let gy = y0; gy <= y1; gy++) rb.fill(0, gy * GW + x0, gy * GW + x1 + 1), gr.fill(0, gy * GW + x0, gy * GW + x1 + 1);
+  const rb = s.rb[on + 1], gr = s.gr[on + 1], n = D.length, f = on < 0 ? { x: 0, y: 0, r: 0, z: 0, gx: 0, gy: 0, most: 0 } : D[on];
+  const x0 = on < 0 ? 0 : clip((f.x - f.r - 32) >> 7, 0, GW - 1), x1 = on < 0 ? GW - 1 : clip(((f.x + f.r + 32) >> 7) + 1, 0, GW - 1);
+  const y0 = on < 0 ? 0 : clip((f.y - f.r - 32) >> 7, 0, GH - 1), y1 = on < 0 ? GH - 1 : clip(((f.y + f.r + 32) >> 7) + 1, 0, GH - 1);
+  // the discs between: where the line from a place to a lamp goes through each, and how soft that makes its edge
+  const B = [];
   for (let i = on + 1; i < n; i++) {
-    const d = D[i], base = d.z - (f ? f.z : 0), B = [];
-    for (let j = on + 1; j < i; j++) { const e = D[j], u = clip(Math.floor(((e.z - (f ? f.z : 0)) * 256) / base), 0, 256); B.push({ u: 256 - u, x: ((d.x * u) >> 8) - e.x, y: ((d.y * u) >> 8) - e.y, r2: (e.r * e.r) >> 6, k: Math.floor(4194304 / ((e.r * (((d.r * u) >> 8) + 64)) >> 6)) }); }
-    const T = RB[i], U = GR[i];
-    for (let gy = y0; gy <= y1; gy++) {
-      const Y = gy * 128, dy = Y - d.y;
-      for (let gx = x0; gx <= x1; gx++) {
-        const X = gx * 128, dx = X - d.x, dz = (dx * d.gx + dy * d.gy) >> 12;
-        const q = (((dx * dx + dy * dy + dz * dz) >> 8) * d.iq) >> 8; // 16ths of r2, Q8
-        if (q >= 49152) continue;
-        let h = base + clip(dz, -d.most, d.most);
-        if (f) h -= clip(((X - f.x) * f.gx + (Y - f.y) * f.gy) >> 12, -f.most, f.most);
-        h = (clip(h, 160, 16384) * d.ih) >> 8; if (h > 8191) h = 8191; // Q8
-        const a = q >> 8, b = h >> 8, u = q & 255, w = h & 255, o = b * QN + a;
-        let v = ((LAY[o] * (256 - u) + LAY[o + 1] * u) * 1 >> 8) * (256 - w) + ((LAY[o + QN] * (256 - u) + LAY[o + QN + 1] * u) >> 8) * w >> 8;
-        for (const e of B) {
-          const ex = ((X * e.u) >> 8) + e.x, ey = ((Y * e.u) >> 8) + e.y, m = e.r2 - ((ex * ex + ey * ey) >> 6);
-          const c = clip(128 + ((m >> 4) * e.k >> 12), 0, 256);
-          v = (v * (256 - c)) >> 8;
+    const d = D[i], b = [];
+    for (let j = on + 1; j < i; j++) {
+      const e = D[j], u = clip(Math.floor(((e.z - f.z) * 256) / (d.z - f.z)), 0, 256), k = Math.floor(4194304 / ((e.r * (((d.r * u) >> 8) + 64)) >> 6));
+      b.push({ u: 256 - u, x: ((d.x * u) >> 8) - e.x, y: ((d.y * u) >> 8) - e.y, r2: (e.r * e.r) >> 6, k, lim: Math.floor(540672 / k) + 1 });
+    }
+    B.push(b);
+  }
+  const Q = new Int32Array(N), Z = new Int32Array(N);
+  for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) {
+    const X = gx * 128, Y = gy * 128, at = gy * GW + gx;
+    let c = 0, g = 0, hid = false;
+    for (let i = on + 1; i < n && !hid; i++) {
+      const d = D[i], dx = X - d.x, dy = Y - d.y, dz = (dx * d.gx + dy * d.gy) >> 12;
+      Q[i] = (dx * dx + dy * dy + dz * dz) >> 8, Z[i] = dz;
+      hid = Q[i] < d.under;
+    }
+    if (!hid) {
+      const base = f.z + clip(((X - f.x) * f.gx + (Y - f.y) * f.gy) >> 12, -f.most, f.most);
+      for (let i = on + 1; i < n; i++) {
+        const d = D[i];
+        if (Q[i] >= d.far) continue;
+        const q = (Q[i] * d.iq) >> 8, h = Math.min(8191, (clip(d.z + clip(Z[i], -d.most, d.most) - base, CLOSE, 16384) * d.ih) >> 8);
+        const u = q & 255, w = h & 255, o = (h >> 8) * QN + (q >> 8);
+        let v = (((LAY[o] * (256 - u) + LAY[o + 1] * u) >> 8) * (256 - w) + ((LAY[o + QN] * (256 - u) + LAY[o + QN + 1] * u) >> 8) * w) >> 8;
+        for (const e of B[i - on - 1]) {
+          const ex = ((X * e.u) >> 8) + e.x, ey = ((Y * e.u) >> 8) + e.y, m = (e.r2 - ((ex * ex + ey * ey) >> 6)) >> 4;
+          v = (v * (256 - clip(128 + ((clip(m, -e.lim, e.lim) * e.k) >> 12), 0, 256))) >> 8;
         }
-        const t = Math.min(1024, v >> 2), k = gy * GW + gx;
-        rb[k] += T[t], gr[k] += U[t];
+        const t = Math.min(512, v >> 2);
+        c += RB[i][t], g += GR[i][t];
       }
     }
+    rb[at] = c, gr[at] = g;
   }
 }
+
 export function draw(display, params) {
   const s = params.st, D = pose(s), n = D.length;
   for (let on = -1; on < n - 1; on++) lay(s, D, on);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const X = x * 64 + 32, Y = y * 64 + 32; let see = 256, r = 0, g = 0, b = 0;
-    for (let i = n - 1; i >= -1 && see > 0; i--) {
-      let c = 256;
-      if (i >= 0) { const d = D[i], dx = X - d.x, dy = Y - d.y, dz = (dx * d.gx + dy * d.gy) >> 12, q = d.r * d.r - (dx * dx + dy * dy + dz * dz); c = clip(128 + Math.floor((q * 2) / d.r), 0, 256); }
-      const w = (see * c) >> 8; see -= w;
-      if (!w || i === n - 1) continue;
-      const k = (y >> 1) * GW + (x >> 1), u = 2 * (x & 1) + 1, v = 2 * (y & 1) + 1, rb = s.rb[i + 1], gr = s.gr[i + 1], a = (4 - u) * (4 - v), e = u * (4 - v), f = (4 - u) * v, h = u * v;
-      const m = rb[k] * a + rb[k + 1] * e + rb[k + GW] * f + rb[k + GW + 1] * h, G = gr[k] * a + gr[k + 1] * e + gr[k + GW] * f + gr[k + GW + 1] * h;
-      r += Math.floor(m / 65536) * w, b += (m % 65536) * w, g += G * w;
+    const X = x * 64 + 32, Y = y * 64 + 32;
+    let see = 256, r = 0, g = 0, b = 0;
+    // from the front back, until something covers this LED; an edge covers it in part
+    for (let i = n - 1; i >= -1 && see; i--) {
+      let part = see;
+      if (i >= 0) {
+        const d = D[i], dx = X - d.x, dy = Y - d.y, dz = (dx * d.gx + dy * d.gy) >> 12, e = d.r * d.r - (dx * dx + dy * dy + dz * dz) + 64 * d.r;
+        if (e <= 0) continue;
+        if (e < 128 * d.r) part = (see * Math.floor((e * 2) / d.r)) >> 8;
+      }
+      see -= part;
+      if (i === n - 1) continue; // the face of the nearest is black
+      const k = (y >> 1) * GW + (x >> 1), a = k + (x & 1) + (y & 1) * GW, m = k + 1 - (x & 1) + (y & 1) * GW, o = k + (x & 1) + (1 - (y & 1)) * GW, z = k + 1 - (x & 1) + (1 - (y & 1)) * GW;
+      const rb = s.rb[i + 1], gr = s.gr[i + 1], c = 9 * rb[a] + 3 * (rb[m] + rb[o]) + rb[z];
+      r += (c >>> 16) * part, b += (c & 65535) * part, g += (9 * gr[a] + 3 * (gr[m] + gr[o]) + gr[z]) * part;
     }
-    r = Math.min(255, r >> 14), g = Math.min(255, g >> 14), b = Math.min(255, b >> 14);
-    if (Math.max(r, g, b) > 9) display.setPixel(x, y, r, g, b);
+    r >>= 13, g >>= 13, b >>= 13;
+    const m = Math.max(r, g, b);
+    if (m < 10) continue;
+    if (m > 255) { // where two lamps add up to more than an LED has, it keeps their colour and the rest goes to white
+      const c = Math.floor(16711680 / m), o = (Math.min(255, m - 255) * 220) >> 8;
+      r = (r * c) >> 16, g = (g * c) >> 16, b = (b * c) >> 16;
+      r += ((255 - r) * o) >> 8, g += ((250 - g) * o) >> 8, b += ((228 - b) * o) >> 8;
+    }
+    display.setPixel(x, y, r, g, b);
   }
 }
