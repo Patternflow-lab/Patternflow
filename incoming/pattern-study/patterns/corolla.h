@@ -41,7 +41,7 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W = 64, H = 128, P = W + 2, N = P * (H + 2);  // the light is kept with a rim of one LED round the panel, so that it runs off the edge as bright as it came
 constexpr int32_t TICK = 33333;                      // microseconds, 30 ticks a second
 constexpr int32_t GX = 56, GY = 108, BINS = 512;     // rays across the drop and down it, as the panel is taller than it is wide; steps of the squared radius
-static const uint32_t HUE[6][3] = {{0x6e160a, 0xff7d2d, 0xffb78b}, {0x8c2c14, 0xffc369, 0xffdeac}, {0x731240, 0xff8ca5, 0xffbfcd}, {0x2c1287, 0xa06eff, 0xcaafff}, {0x06208c, 0x3296ff, 0x8ec5ff}, {0x003260, 0x32d7eb, 0x8ee9f4}};  // from the innermost light to the outermost: low, full, hottest
+static const uint32_t HUE[6][3] = {{0x6e1e04, 0xff8220, 0xffc88c}, {0x82300a, 0xffaa46, 0xffdca0}, {0x7a2c1e, 0xffd2a0, 0xfff0dc}, {0x14288c, 0x78b4ff, 0xc8e1ff}, {0x061e96, 0x2882ff, 0x82bfff}, {0x060f78, 0x1e46f0, 0x6e8cff}};  // from the innermost light to the outermost: low, full, hottest
 // how far the clocks go in a tick, 2^32 to a turn
 constexpr int32_t CLOCKS = 12;
 static const uint32_t PACE[CLOCKS] = {830000, 1640000, 1090000, 1260000, 1860000, 620000, 1460000, 740000, 2040000, 1160000, 2900000, 520000};
@@ -96,9 +96,9 @@ static void walk() {
 static void aim(int32_t i) {
   const int32_t k1 = is_[0];
   int32_t a, r;
-  if (i == 0) a = 4600 + ((1600 * sway(1, 4)) >> 14), r = (int32_t)(ph[0] >> 16) * 2 + ((9000 * sway(5, 8)) >> 14);
-  else if (i == 1) a = 8200 + ((1500 * sway(3, 6)) >> 14), r = lamp * 3 + 53248 - ((5000 * sin16(lamp * 2)) >> 14) + ((5500 * clip(sway(9, 4) * 4, -16384, 16384)) >> 14);
-  else a = 3500 + ((1300 * sway(9, 1)) >> 14), r = (int32_t)(ph[11] >> 16) + ((9000 * sway(6, 3)) >> 14);
+  if (i == 0) a = 2600 + ((1500 * sway(1, 4)) >> 14), r = (int32_t)(ph[0] >> 16) * 2 + ((9000 * sway(5, 8)) >> 14);
+  else if (i == 1) a = 8200 + ((1500 * sway(3, 6)) >> 14), r = lamp * 3 + 40960 + ((9000 * sway(2, 7)) >> 14);
+  else a = 2000 + ((1300 * sway(9, 1)) >> 14), r = (int32_t)(ph[11] >> 16) + ((9000 * sway(6, 3)) >> 14);
   // toward two lobes or toward four
   if (k1 < 0) a += i == 0 ? (-k1 * 5200) >> 8 : i == 1 ? (k1 * 2600) >> 8 : (k1 * 1200) >> 8;
   else a += i == 0 ? -((k1 * 1400) >> 8) : i == 1 ? -((k1 * 6400) >> 8) : (k1 * 6400) >> 8;
@@ -130,12 +130,12 @@ static void curve() {
     const int32_t e = ease((i - 32 + lo) * 256 / hi);
     LIT[i] = (((e * e) >> 8) * dim) >> 8;
   }
-  const int32_t al = ((-2600 + k2 * 9 + ((2000 * sway(8, 2)) >> 14)) * slack + 2400 * (256 - slack)) >> 8, ep = 1500 + ((900 * sway(4, 9)) >> 14), rip = ((3300 + ((k3 * (k3 < 0 ? 3300 : 500)) >> 8)) * slack) >> 8, wave = 270000 + (k3 > 0 ? k3 * 400 : 0), run = ph[10] >> 16, deep = 96 - ((k3 * (k3 < 0 ? 196 : 60)) >> 8), fine = 80 + (k3 > 0 ? k3 >> 2 : 0);
+  const int32_t al = ((-2600 + k2 * 9 + ((2000 * sway(8, 2)) >> 14)) * slack + 2400 * (256 - slack)) >> 8, ep = 1500 + ((900 * sway(4, 9)) >> 14), rip = ((2200 + ((k3 * (k3 < 0 ? 2200 : 900)) >> 8)) * slack) >> 8, wave = 270000 + (k3 > 0 ? k3 * 400 : 0), run = ph[10] >> 16, deep = 96 - ((k3 * (k3 < 0 ? 196 : 60)) >> 8), fine = 80 + (k3 > 0 ? k3 >> 2 : 0);
   for (int32_t i = 0; i < BINS; i++) {
     const int32_t r = RAD[i];
     T[i] = al - ((ep * i) >> 9) + ((((rip * ease((r - 6800) >> 5)) >> 8) * cos16(((r * (wave >> 4)) >> 10) - run)) >> 14);
     // how much light goes through: none at the very rim, and none in the middle, where it would all come down in a knot
-    const int32_t lit = (ease((15200 - r) >> 5) * ((ease((r - 5500) >> 5) * ease((r - 5500) >> 5)) >> 8) * 2040) >> 16, pleat = deep + (((cos16(r * fine - (int32_t)(ph[8] >> 16)) + 16384) * (256 - deep)) >> 15);
+    const int32_t lit = (ease((15200 - r) >> 5) * ease((r - 5400) >> 5) * 2040) >> 16, pleat = deep + (((cos16(r * fine - (int32_t)(ph[8] >> 16)) + 16384) * (256 - deep)) >> 15);
     E[i] = (lit * (256 + (((pleat - 256) * ease((r - 7600) >> 4)) >> 8))) >> 8;
   }
 }
@@ -146,7 +146,7 @@ static void frame(int32_t by) {
   const int32_t x = sum[1] / n, y = sum[2] / n;  // Q6 LEDs
   if (slack < 240) by = 4;  // the bud is drawn to the middle quicker, and is not made larger
   else {
-    const int32_t w = clip(sx * (640 + ((60 * sway(7, 3)) >> 14)) / imax(64, sum[3] / n), 2200, 14000), h = clip(sy * (1700 + ((120 * sway(6, 8)) >> 14)) / imax(128, sum[4] / n), 4800, imin(24000, w * 3));
+    const int32_t w = clip(sx * (610 + ((60 * sway(7, 3)) >> 14)) / imax(64, sum[3] / n), 2200, 14000), h = clip(sy * (1620 + ((120 * sway(6, 8)) >> 14)) / imax(128, sum[4] / n), 4800, imin(24000, w * 3));
     sx += (w - sx) >> by, sy += (h - sy) >> by;
   }
   cx += ((2048 - x) * 4) >> by, cy += ((4352 - y) * 4) >> by;
