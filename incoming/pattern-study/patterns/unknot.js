@@ -142,7 +142,7 @@ function cast(s) {
       const a = P[q + k] - P[o + k], b = P[q + 3 + k] - P[o + 3 + k], g = ((P[q + 6 + k] - P[o + 6 + k]) * 154) >> 8;
       far = Math.max(far, Math.abs(a + g + b), Math.abs(a + g - b)), wide = Math.max(wide, Math.abs(P[o + 3 + k]) + Math.abs(P[o + 6 + k]));
     }
-    const n = clip((far + 150) >> 8, 1, 10), m = clip((wide + 600) / 768 | 0, 1, 8), rec = (8192 / (3 * m * n)) | 0, r0 = (8192 / m) | 0, r1 = (32768 / (3 * m)) | 0, r2 = (65536 / (9 * m * m)) | 0;
+    const n = clip((far + 150) >> 8, 1, 10), m = clip((wide + 384) / 768 | 0, 1, 8), rec = (8192 / (3 * m * n)) | 0, r0 = (8192 / m) | 0, r1 = (32768 / (3 * m)) | 0, r2 = (65536 / (9 * m * m)) | 0;
     // the light of each point in a line, the same for them all: both sides in one word, sixteen bits each
     const each = (A, j) => Math.min(4095, (((A[i * J + j] + A[e * J + j]) >> 4) * rec) >> 11);
     for (let j = 0, k = 0, v = each(V, 0), f = each(F, 0); j < J - 1; j++) {

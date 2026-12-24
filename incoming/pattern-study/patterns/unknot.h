@@ -10,9 +10,9 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. A frame lays out 80 places along the band and works out the light at
-// seven points across each of them, 560 in all, then scatters about 5,700 points at the
+// seven points across each of them, 560 in all, then scatters about 5,200 points at the
 // opening. A point is two additions to where it is and four to the LEDs round it, with
-// both lights in one 32-bit word. About 3,000 LEDs are drawn, each from five of those
+// both lights in one 32-bit word. About 2,800 LEDs are drawn, each from five of those
 // words and two table reads, and the black ones are skipped. The light buffer is 32 KB
 // from PFMem, taken once in setup(), and the tables are 22 KB of statics.
 
@@ -197,7 +197,7 @@ static void cast() {
       const int32_t a = q[k] - o[k], b = q[3 + k] - o[3 + k], g = ((q[6 + k] - o[6 + k]) * 154) >> 8;
       far_ = imax(far_, imax(iabs(a + g + b), iabs(a + g - b))), wide = imax(wide, iabs(o[3 + k]) + iabs(o[6 + k]));
     }
-    const int32_t n = clip((far_ + 150) >> 8, 1, 10), m = clip((wide + 600) / 768, 1, 8), rec = 8192 / (3 * m * n), r0 = 8192 / m, r1 = 32768 / (3 * m), r2 = 65536 / (9 * m * m);
+    const int32_t n = clip((far_ + 150) >> 8, 1, 10), m = clip((wide + 384) / 768, 1, 8), rec = 8192 / (3 * m * n), r0 = 8192 / m, r1 = 32768 / (3 * m), r2 = 65536 / (9 * m * m);
     // the light of each point in a line, the same for them all: both sides in one word, sixteen bits each
     uint32_t L[(J - 1) * 8], *to = L;
     for (int32_t j = 0, v = 0, f = 0; j < J; j++) {
@@ -275,9 +275,11 @@ void draw() {
   if (S && box[2] <= box[3]) {
     for (int32_t y = box[2]; y <= box[3]; y++) {
       const uint32_t* s = S + y * W + box[0];
+      uint32_t l = 0, v = s[-1], m = s[0];
       for (int32_t x = box[0], x1 = box[1]; x <= x1; x++, s++) {
         // each LED runs a little into the ones beside it
-        const uint32_t l = s[-1], m = s[1], n = s[-W], q = s[W], v = s[0], any = l | m | n | q | v;
+        l = v, v = m, m = s[1];
+        const uint32_t n = s[-W], q = s[W], any = l | m | n | q | v;
         if (!any) continue;
         // two lights to a word, and where one could run over into the other each is added up by itself
         uint32_t p = (((l + m + n + q) >> 1) & 0x7fff7fff) + v;
