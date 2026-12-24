@@ -67,7 +67,7 @@ function newState() {
     a: 0, va: 0, ta: 0, q: 0, vq: 0, x: 0, vx: 0, tx: 0, y: 0, vy: 0, ty: 0, fx: 0, vfx: 0, tfx: 0, fy: 0, vfy: 0, tfy: 0,
     way: 1, beat: 0, walk: 0, push: 0, phase: 0, w: 0, vw: 0, tw: 0, h: 0, vh: 0, th: 0, seed: 0, rs: 1, acc: 0, k1: 0, k2: 512, k3: 0, k4: 15,
     INKS: new Int32Array(NR), OX: new Int32Array(NR), OY: new Int32Array(NR), S: new Int32Array(NR * 4),
-    NX: new Int32Array(NE), EA: new Int32Array(NE), EB: new Int32Array(NE), ON: new Int32Array(NE), MANY: new Int32Array(NR), EX: new Int32Array(NE), ES: new Int32Array(NE), EH: new Int32Array(NE), XR: new Int32Array(NE), ROW: new Uint32Array(W),
+    NX: new Int32Array(NE), EA: new Int32Array(NE), EB: new Int32Array(NE), ON: new Int32Array(NE), MANY: new Int32Array(NR), UP: new Int32Array(NR), DOWN: new Int32Array(NR), EX: new Int32Array(NE), ES: new Int32Array(NE), EH: new Int32Array(NE), XR: new Int32Array(NE), ROW: new Uint32Array(W),
   };
 }
 // One tick. On every beat, a second and a half or so apart, the middle square is given a new way to face and a new place to stand, and
@@ -140,12 +140,12 @@ export function update(dt, input, params) {
 
 const mid = (a, b, k) => a + (((b - a) * k) >> 8); // from a to b, k in 256ths
 export function draw(display, params) {
-  const s = params.st, { k1, k2, k3, k4, INKS, OX, OY, S, NX, EA, EB, ON, MANY, EX, ES, EH, XR, ROW } = s;
+  const s = params.st, { k1, k2, k3, k4, INKS, OX, OY, S, NX, EA, EB, ON, MANY, UP, DOWN, EX, ES, EH, XR, ROW } = s;
   const up3 = k3 > 0 ? k3 : 0, up4 = k4 > 0 ? k4 : 0, dn4 = k4 < 0 ? -k4 : 0;
   // How many sides, Q8. It dwells on the whole numbers; between two of them the last side is a short one.
   let sides = k1 < 0 ? 1024 + 2 * k1 : 1024 + ((k1 * k1) >> 4);
-  const part = sides & 255;
-  sides += ((part * part * (768 - 2 * part)) >> 16) - part;
+  const rest = sides & 255;
+  sides += ((rest * rest * (768 - 2 * rest)) >> 16) - rest;
   const n = (sides + 255) >> 8, turn = Math.floor(16777216 / sides);
   const closed = sides >= 1024;
   // the floor: how wide and high the place of one nest is, Q8 LED, breathing slowly, and where the panel lies on it
@@ -160,6 +160,7 @@ export function draw(display, params) {
   size = (size * (k4 < 0 ? mid(256, 420, dn4) : mid(256, 146, up4))) >> 8;
   size = (size * (sides < 1024 ? 110 + ((146 * (sides - 512)) >> 9) : 256 + ((sides - 1024) >> 4))) >> 8;
   size = (size * mid(mid(256, 340, k3 < 0 ? -k3 : 0), 330, up3)) >> 8;
+  size = Math.min(size, 20000);
   let grow = k2 < 512 ? mid(41000, 17000, k2 >> 1) : mid(17000, 3900, (k2 - 512) >> 1);
   grow = Math.max((grow * mid(256, 100, up3)) >> 8, Math.floor(77400000 / size)); // no ring is narrower than 3.2 LEDs
   // How far behind each ring is, in ticks and in angle. Two-sided ones keep together until Lag is turned up, or the bars would cross.
@@ -190,10 +191,12 @@ export function draw(display, params) {
     const last = 65536 - (n - 1) * turn, corner = closed ? Math.floor((r * 16384) / sin(16384 - (turn >> 1))) : 0;
     const seam = closed ? (sin(g - (last >> 1)) * Math.floor((r * 16384) / sin(16384 - (last >> 1)))) >> 14 : 0;
     let from = seam;
+    UP[m] = 16777216, DOWN[m] = -16777216;
     for (let j = 0, e = m * n; j < n; j++, e++) {
       const a = g + j * turn, ny = sin(a), to = j < n - 1 ? (sin(a + (turn >> 1)) * corner) >> 14 : seam;
       EA[e] = closed ? Math.min(from, to) - 384 : -16777216;
       EB[e] = closed ? Math.max(from, to) + 384 : 16777216;
+      UP[m] = Math.min(UP[m], EA[e]), DOWN[m] = Math.max(DOWN[m], EB[e]);
       from = to;
       let nx = sin(a + 16384);
       far = Math.max(far, (Math.abs(nx) * wx + Math.abs(ny) * wy) >> 14);
@@ -206,75 +209,71 @@ export function draw(display, params) {
     m++;
     if (r > far + 128) break;
   }
-  // The nests, row by row. In each row a ring is one span, soft at both ends; going out from the newest, the first span that fills the
-  // row hides all the others, and from there they are laid over each other inward again.
-  for (let ty = ty0; ty * ch < top + (H << 8); ty++) for (let tx = tx0; tx * cw < left + (W << 8); tx++) {
-    const x0 = Math.max(0, (tx * cw - left + 128) >> 8), x1 = Math.min(W, ((tx + 1) * cw - left + 128) >> 8);
-    const y0 = Math.max(0, (ty * ch - top + 128) >> 8), y1 = Math.min(H, ((ty + 1) * ch - top + 128) >> 8);
-    const flip = tx & 1, mx = tx * cw + (cw >> 1) - left, my = ty * ch + (ch >> 1) - top; // every other nest is a mirror image
-    if (x0 >= x1) continue;
+  // The nests, row by row. In each row a ring is one span, soft at both ends, and nests side by side share the spans, every other one
+  // mirrored. Going out from the newest, the first span that fills the row hides all the others, and from there they are laid over
+  // each other inward again.
+  for (let ty = ty0; ty * ch < top + (H << 8); ty++) {
+    const y0 = Math.max(0, (ty * ch - top + 128) >> 8), y1 = Math.min(H, ((ty + 1) * ch - top + 128) >> 8), my = ty * ch + (ch >> 1) - top;
     for (let y = y0; y < y1; y++) {
       const dy = ty & 1 ? my - (y << 8) - 128 : (y << 8) + 128 - my;
-      let k = 0;
-      for (; k < m; k++) {
-        const v = dy - OY[k], v1 = v >> 8, v0 = v & 255;
-        let a = -16777216, b = -16777216, c = 16777216, d = 16777216, on = k * n, seen = closed ? 0 : 3;
-        for (let j = 0, e = on; j < n; j++, e++) {
-          if (v < EA[e] || v > EB[e]) continue;
-          ON[on++] = e;
-          const x = EX[e] + ((ES[e] * v1) >> 8) + (((ES[e] >> 8) * v0) >> 8), h = EH[e];
-          XR[e] = x;
-          if (NX[e] < 0) {
-            seen |= 1;
-            if (x - h > a) a = x - h;
-            if (x + h > b) b = x + h;
-          } else {
-            seen |= 2;
-            if (x - h < c) c = x - h;
-            if (x + h < d) d = x + h;
+      let l = 0;
+      for (; l < m; l++) {
+        const v = dy - OY[l], v1 = v >> 8, v0 = v & 255, o = OX[l];
+        let a = -16777216, b = -16777216, c = 16777216, d = 16777216, on = l * n, seen = closed ? 0 : 3;
+        if (v >= UP[l] && v <= DOWN[l])
+          for (let j = 0, e = on; j < n; j++, e++) {
+            if (v < EA[e] || v > EB[e]) continue;
+            ON[on++] = e;
+            const x = EX[e] + ((ES[e] * v1) >> 8) + (((ES[e] >> 8) * v0) >> 8), h = EH[e];
+            XR[e] = x;
+            if (NX[e] < 0) {
+              seen |= 1;
+              if (x - h > a) a = x - h;
+              if (x + h > b) b = x + h;
+            } else {
+              seen |= 2;
+              if (x - h < c) c = x - h;
+              if (x + h < d) d = x + h;
+            }
           }
-        }
-        MANY[k] = on;
+        MANY[l] = on;
         if (seen < 3) a = b = c = d = 0; // above the topmost corner or below the lowest
-        if (flip) {
-          const o = mx - OX[k], t = a, w = b;
-          a = o - d, b = o - c, c = o - w, d = o - t;
-        } else {
-          const o = mx + OX[k];
-          a += o, b += o, c += o, d += o;
-        }
-        const e = k * 4;
-        S[e] = clip((a + 128) >> 8, x0, x1), S[e + 1] = clip((b + 127) >> 8, x0, x1), S[e + 2] = clip((c + 128) >> 8, x0, x1), S[e + 3] = clip((d + 127) >> 8, x0, x1);
-        if (S[e + 1] === x0 && S[e + 2] === x1) break;
+        const e = l * 4;
+        S[e] = o + a, S[e + 1] = o + b, S[e + 2] = o + c, S[e + 3] = o + d;
+        if (S[e + 1] <= -(cw >> 1) && S[e + 2] >= cw >> 1) break;
       }
-      if (k === m) k--;
-      for (let x = x0; x < x1; x++) ROW[x] = INKS[k];
-      while (--k >= 0) {
-        const e = k * 4, a = S[e], d = S[e + 3], ink = INKS[k];
-        if (a >= d) continue;
-        let b = S[e + 1], c = S[e + 2];
-        if (b >= c) b = c = d;
-        for (let x = b; x < c; x++) ROW[x] = ink;
-        const o = flip ? mx - OX[k] : mx + OX[k];
-        for (let x = a; x < d; x++) {
-          if (x === b) {
-            x = c;
-            if (x >= d) break;
+      if (l === m) l--;
+      for (let tx = tx0; tx * cw < left + (W << 8); tx++) {
+        const x0 = Math.max(0, (tx * cw - left + 128) >> 8), x1 = Math.min(W, ((tx + 1) * cw - left + 128) >> 8), mx = tx * cw + (cw >> 1) - left, flip = tx & 1;
+        for (let x = x0; x < x1; x++) ROW[x] = INKS[l];
+        for (let k = l - 1; k >= 0; k--) {
+          const e = k * 4, ink = INKS[k];
+          const a = clip(((flip ? mx - S[e + 3] : mx + S[e]) + 128) >> 8, x0, x1), d = clip(((flip ? mx - S[e] : mx + S[e + 3]) + 127) >> 8, x0, x1);
+          if (a >= d) continue;
+          let b = clip(((flip ? mx - S[e + 2] : mx + S[e + 1]) + 127) >> 8, x0, x1), c = clip(((flip ? mx - S[e + 1] : mx + S[e + 2]) + 128) >> 8, x0, x1);
+          if (b >= c) b = c = d;
+          for (let x = b; x < c; x++) ROW[x] = ink;
+          const o = flip ? mx - OX[k] : mx + OX[k];
+          for (let x = a; x < d; x++) {
+            if (x === b) {
+              x = c;
+              if (x >= d) break;
+            }
+            // how much of this LED is inside, by the edge it is nearest to
+            const p = flip ? o - (x << 8) - 128 : (x << 8) + 128 - o;
+            let part = 256;
+            for (let j = k * n; j < MANY[k]; j++) {
+              const i = ON[j], t = XR[i] - p, h = EH[i];
+              if (t < h && t > -h) part = Math.min(part, ((t * NX[i]) >> 14) + 128);
+              else if (t < 0 !== NX[i] < 0) part = 0;
+            }
+            if (part <= 0) continue;
+            const q = ROW[x], w = 256 - part;
+            ROW[x] = ((((q & 0xff00ff) * w + (ink & 0xff00ff) * part) >>> 8) & 0xff00ff) | ((((q & 0xff00) * w + (ink & 0xff00) * part) >>> 8) & 0xff00);
           }
-          // how much of this LED is inside, by the edge it is nearest to
-          const p = flip ? o - (x << 8) - 128 : (x << 8) + 128 - o;
-          let in_ = 256;
-          for (let j = k * n; j < MANY[k]; j++) {
-            const i = ON[j], t = XR[i] - p, h = EH[i];
-            if (t < h && t > -h) in_ = Math.min(in_, ((t * NX[i]) >> 14) + 128);
-            else if (t < 0 !== NX[i] < 0) in_ = 0;
-          }
-          if (in_ <= 0) continue;
-          const q = ROW[x], w = 256 - in_;
-          ROW[x] = ((((q & 0xff00ff) * w + (ink & 0xff00ff) * in_) >>> 8) & 0xff00ff) | ((((q & 0xff00) * w + (ink & 0xff00) * in_) >>> 8) & 0xff00);
         }
       }
-      for (let x = x0; x < x1; x++) display.setPixel(x, y, ROW[x] >>> 16, (ROW[x] >>> 8) & 255, ROW[x] & 255);
+      for (let x = 0; x < W; x++) display.setPixel(x, y, ROW[x] >>> 16, (ROW[x] >>> 8) & 255, ROW[x] & 255);
     }
   }
 }

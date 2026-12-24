@@ -67,18 +67,22 @@ static uint32_t ang = 0, angTo = 0, quarter = 0, phase = 0, rs = 1;  // angles a
 static int32_t angV = 0, quarterV = 0, now_ = 0, way = 1, beat = 0, walk = 0, push = 0, seed = 0, acc = 0;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
 
-// the rings of this frame, their edges, and their spans in this row
-static uint32_t inks[NR];
-static int32_t OX[NR], OY[NR];
+// the rings of this frame: the middle, the rows between the topmost corner and the lowest, the colour
+struct Ring {
+  int32_t x, y, up, down;
+  uint32_t ink;
+};
+static Ring R[NR];
 struct Edge {
-  int32_t x, slope, half, row;  // where it crosses the ring's middle row, how it leans, half the width of its soft side, where it crosses this row
-  int32_t nx;
-  int32_t up, down;  // the rows it can matter in, Q8
+  int32_t x, slope, half, nx;  // where it crosses the ring's middle row, how it leans, half the width of its soft side, which way it faces
+  int32_t up, down;            // the rows it can matter in, Q8
+  int32_t row;                 // where it crosses the row being drawn
 };
 static Edge E[NE];
-static int16_t ON[NE], MANY[NR];  // the edges of each ring that matter in this row, and where that list ends
+static int16_t ON[NE];  // the edges of each ring that matter in the row being drawn
+// a ring in that row: soft from a, full from b, soft again from c, over at d; and where its list of edges ends
 struct Span {
-  int16_t a, b, c, d;  // soft from a, full from b, soft again from c, over at d
+  int32_t a, b, c, d, on;
 };
 static Span S[NR];
 
@@ -184,53 +188,49 @@ void update(float dt, const InputFrame& input) {
   while (acc >= TICK) acc -= TICK, step();
 }
 
-// one row of one nest, from x0 up to x1: dy is how far the row lies below the nest's middle, as the nest sees it
-static void rowOf(uint32_t* row, int32_t x0, int32_t x1, int32_t dy, int32_t mx, bool flip, int32_t m, int32_t n, bool closed) {
-  int32_t k = 0;
-  for (; k < m; k++) {
-    const int32_t v = dy - OY[k], v1 = v >> 8, v0 = v & 255;
-    int32_t a = -16777216, b = -16777216, c = 16777216, d = 16777216, on = k * n, seen = closed ? 0 : 3;
-    for (int32_t i = on, last = on + n; i < last; i++) {
-      Edge* e = E + i;
-      if (v < e->up || v > e->down) continue;
-      ON[on++] = i;
-      const int32_t x = e->x + ((e->slope * v1) >> 8) + (((e->slope >> 8) * v0) >> 8), h = e->half;
-      e->row = x;
-      if (e->nx < 0) {
-        seen |= 1;
-        a = imax(a, x - h);
-        b = imax(b, x + h);
-      } else {
-        seen |= 2;
-        c = imin(c, x - h);
-        d = imin(d, x + h);
+// Where every ring begins and ends in the row dy below the nests' middle, out to the first that is as wide as a nest's place. Gives that one.
+static int32_t spans(int32_t dy, int32_t m, int32_t n, bool closed, int32_t half) {
+  for (int32_t l = 0; l < m; l++) {
+    const Ring& r = R[l];
+    const int32_t v = dy - r.y, v1 = v >> 8, v0 = v & 255;
+    int32_t a = -16777216, b = -16777216, c = 16777216, d = 16777216, on = l * n, seen = closed ? 0 : 3;
+    if (v >= r.up && v <= r.down)
+      for (int32_t i = on, last = on + n; i < last; i++) {
+        Edge& e = E[i];
+        if (v < e.up || v > e.down) continue;
+        ON[on++] = i;
+        const int32_t x = e.x + ((e.slope * v1) >> 8) + (((e.slope >> 8) * v0) >> 8), h = e.half;
+        e.row = x;
+        if (e.nx < 0) {
+          seen |= 1;
+          a = imax(a, x - h);
+          b = imax(b, x + h);
+        } else {
+          seen |= 2;
+          c = imin(c, x - h);
+          d = imin(d, x + h);
+        }
       }
-    }
-    MANY[k] = on;
     if (seen < 3) a = b = c = d = 0;  // above the topmost corner or below the lowest
-    if (flip) {
-      const int32_t o = mx - OX[k], t = a, w = b;
-      a = o - d, b = o - c, c = o - w, d = o - t;
-    } else {
-      const int32_t o = mx + OX[k];
-      a += o, b += o, c += o, d += o;
-    }
-    Span& s = S[k];
-    s.a = clip((a + 128) >> 8, x0, x1), s.b = clip((b + 127) >> 8, x0, x1), s.c = clip((c + 128) >> 8, x0, x1), s.d = clip((d + 127) >> 8, x0, x1);
-    if (s.b == x0 && s.c == x1) break;
+    S[l] = {r.x + a, r.x + b, r.x + c, r.x + d, on};
+    if (S[l].b <= -half && S[l].c >= half) return l;
   }
-  if (k == m) k--;
-  const uint32_t under = inks[k];
+  return m - 1;
+}
+// one nest's part of a row, from x0 up to x1, its middle at mx
+static void paint(uint32_t* row, int32_t x0, int32_t x1, int32_t mx, bool flip, int32_t l, int32_t n) {
+  const uint32_t under = R[l].ink;
   for (int32_t x = x0; x < x1; x++) row[x] = under;
-  while (--k >= 0) {
-    const int32_t a = S[k].a, d = S[k].d;
+  for (int32_t k = l - 1; k >= 0; k--) {
+    const Span& s = S[k];
+    const int32_t a = clip(((flip ? mx - s.d : mx + s.a) + 128) >> 8, x0, x1), d = clip(((flip ? mx - s.a : mx + s.d) + 127) >> 8, x0, x1);
     if (a >= d) continue;
-    const uint32_t ink = inks[k], inkRB = ink & 0xff00ff, inkG = ink & 0xff00;
-    int32_t b = S[k].b, c = S[k].c;
+    int32_t b = clip(((flip ? mx - s.c : mx + s.b) + 127) >> 8, x0, x1), c = clip(((flip ? mx - s.b : mx + s.c) + 128) >> 8, x0, x1);
     if (b >= c) b = c = d;
+    const uint32_t ink = R[k].ink, inkRB = ink & 0xff00ff, inkG = ink & 0xff00;
     for (int32_t x = b; x < c; x++) row[x] = ink;
-    const int32_t o = flip ? mx - OX[k] : mx + OX[k];
-    const int16_t *from = ON + k * n, *upto = ON + MANY[k];
+    const int32_t o = flip ? mx - R[k].x : mx + R[k].x;
+    const int16_t *from = ON + k * n, *upto = ON + s.on;
     for (int32_t x = a; x < d; x++) {
       if (x == b) {
         x = c;
@@ -238,15 +238,15 @@ static void rowOf(uint32_t* row, int32_t x0, int32_t x1, int32_t dy, int32_t mx,
       }
       // how much of this LED is inside, by the edge it is nearest to
       const int32_t p = flip ? o - x * 256 - 128 : x * 256 + 128 - o;
-      int32_t in = 256;
+      int32_t part = 256;
       for (const int16_t* i = from; i < upto; i++) {
-        const Edge* e = E + *i;
-        const int32_t t = e->row - p, h = e->half;
-        if (t < h && t > -h) in = imin(in, ((t * e->nx) >> 14) + 128);
-        else if ((t < 0) != (e->nx < 0)) in = 0;
+        const Edge& e = E[*i];
+        const int32_t t = e.row - p, h = e.half;
+        if (t < h && t > -h) part = imin(part, ((t * e.nx) >> 14) + 128);
+        else if ((t < 0) != (e.nx < 0)) part = 0;
       }
-      if (in <= 0) continue;
-      const uint32_t q = row[x], i1 = (uint32_t)in, i0 = 256 - i1;
+      if (part <= 0) continue;
+      const uint32_t q = row[x], i1 = (uint32_t)part, i0 = 256 - i1;
       row[x] = ((((q & 0xff00ff) * i0 + inkRB * i1) >> 8) & 0xff00ff) | ((((q & 0xff00) * i0 + inkG * i1) >> 8) & 0xff00);
     }
   }
@@ -257,8 +257,8 @@ void draw() {
   const int32_t up3 = k3 > 0 ? k3 : 0, dn3 = k3 < 0 ? -k3 : 0, up4 = k4 > 0 ? k4 : 0, dn4 = k4 < 0 ? -k4 : 0;
   // How many sides, Q8. It dwells on the whole numbers; between two of them the last side is a short one.
   int32_t sides = k1 < 0 ? 1024 + 2 * k1 : 1024 + ((k1 * k1) >> 4);
-  const int32_t part = sides & 255;
-  sides += ((part * part * (768 - 2 * part)) >> 16) - part;
+  const int32_t rest = sides & 255;
+  sides += ((rest * rest * (768 - 2 * rest)) >> 16) - rest;
   const int32_t n = (sides + 255) >> 8, turn = 16777216 / sides;
   const bool closed = sides >= 1024;
   // the floor: how wide and high the place of one nest is, Q8 LED, never quite the same, and where the panel lies on it
@@ -273,6 +273,7 @@ void draw() {
   size = (size * (k4 < 0 ? mid(256, 420, dn4) : mid(256, 146, up4))) >> 8;
   size = (size * (sides < 1024 ? 110 + ((146 * (sides - 512)) >> 9) : 256 + ((sides - 1024) >> 4))) >> 8;
   size = (size * mid(mid(256, 340, dn3), 330, up3)) >> 8;
+  size = imin(size, 20000);
   int32_t grow = k2 < 512 ? mid(41000, 17000, k2 >> 1) : mid(17000, 3900, (k2 - 512) >> 1);
   grow = imax((grow * mid(256, 100, up3)) >> 8, 77400000 / size);  // no ring is narrower than 3.2 LEDs
   // How far behind each ring is, in ticks and in angle. Two-sided ones keep together until Lag is turned up, or the bars would cross.
@@ -296,10 +297,12 @@ void draw() {
     const int32_t free_ = ago(HA, (u * lagA) >> 8), held = k3 < 0 ? ago(HQ, (u * lagA) >> 8) : free_;
     const int32_t blend = (((int32_t)((uint32_t)free_ - (uint32_t)held)) >> 8) * (k3 < 0 ? 256 + k3 : 0);
     const int32_t g = ((int32_t)((uint32_t)held + (uint32_t)blend) >> 8) + ((u * twist) >> 8);
-    OX[m] = (ago(HX, (u * lagX) >> 8) * (cw >> 8)) >> 8;
-    OY[m] = (ago(HY, (u * lagX) >> 8) * (ch >> 8)) >> 8;
-    inks[m] = INK[(BAR[(hash(i >> 2, seed + 77) >> 5) & 15] >> (12 - 4 * (i & 3))) & 15];
-    const int32_t wx = farX + iabs(OX[m]), wy = farY + iabs(OY[m]);
+    Ring& o = R[m];
+    o.x = (ago(HX, (u * lagX) >> 8) * (cw >> 8)) >> 8;
+    o.y = (ago(HY, (u * lagX) >> 8) * (ch >> 8)) >> 8;
+    o.up = 16777216, o.down = -16777216;
+    o.ink = INK[(BAR[(hash(i >> 2, seed + 77) >> 5) & 15] >> (12 - 4 * (i & 3))) & 15];
+    const int32_t wx = farX + iabs(o.x), wy = farY + iabs(o.y);
     int32_t far_ = 0;
     // An edge ends at two corners. Rows a LED and a half past them need not look at it. A shape of fewer than four sides may be endless.
     const int32_t last = 65536 - (n - 1) * turn, corner = closed ? r * 16384 / sin16(16384 - (turn >> 1)) : 0;
@@ -310,6 +313,7 @@ void draw() {
       const int32_t a = g + j * turn, ny = sin16(a), to = j < n - 1 ? (sin16(a + (turn >> 1)) * corner) >> 14 : seam;
       e->up = closed ? imin(from, to) - 384 : -16777216;
       e->down = closed ? imax(from, to) + 384 : 16777216;
+      o.up = imin(o.up, e->up), o.down = imax(o.down, e->down);
       from = to;
       int32_t nx = sin16(a + 16384);
       far_ = imax(far_, (iabs(nx) * wx + iabs(ny) * wy) >> 14);
@@ -322,17 +326,16 @@ void draw() {
     m++;
     if (r > far_ + 128) break;
   }
-  // The nests, row by row. In each row a ring is one span, soft at both ends; going out from the newest, the first span that fills the
-  // row hides all the others, and from there they are laid over each other inward again.
+  // The nests, row by row. In each row a ring is one span, soft at both ends, and nests side by side share the spans, every other one
+  // mirrored. Going out from the newest, the first span that fills the row hides all the others, and from there they are laid over
+  // each other inward again.
   uint32_t row[W];
   for (int32_t ty = ty0; ty * ch < foot; ty++) {
     const int32_t y0 = imax(0, (ty * ch - top + 128) >> 8), y1 = imin(H, ((ty + 1) * ch - top + 128) >> 8), my = ty * ch + (ch >> 1) - top;
     for (int32_t y = y0; y < y1; y++) {
-      const int32_t dy = ty & 1 ? my - y * 256 - 128 : y * 256 + 128 - my;
-      for (int32_t tx = tx0; tx * cw < right; tx++) {
-        const int32_t x0 = imax(0, (tx * cw - left + 128) >> 8), x1 = imin(W, ((tx + 1) * cw - left + 128) >> 8);
-        if (x0 < x1) rowOf(row, x0, x1, dy, tx * cw + (cw >> 1) - left, tx & 1, m, n, closed);  // every other nest is a mirror image
-      }
+      const int32_t l = spans(ty & 1 ? my - y * 256 - 128 : y * 256 + 128 - my, m, n, closed, cw >> 1);
+      for (int32_t tx = tx0; tx * cw < right; tx++)
+        paint(row, imax(0, (tx * cw - left + 128) >> 8), imin(W, ((tx + 1) * cw - left + 128) >> 8), tx * cw + (cw >> 1) - left, tx & 1, l, n);
       for (int32_t x = 0; x < W; x++) PFCanvas::setPixel(x, y, row[x] >> 16, (row[x] >> 8) & 255, row[x] & 255);
     }
   }
