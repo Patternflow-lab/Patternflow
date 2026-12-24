@@ -29,7 +29,7 @@ const LAMP = [-1152, 704, 4352, 3904, 1152, 4480, -640, -4032, 1856];
 const LIGHT = [[0x000000, 0x4c2440, 0xffe6be], [0x000000, 0x381a40, 0xb080d0], [0x000000, 0x122a40, 0x6ea6dc]];
 // each is a tube: the way it lies, Q14, and how much longer than broad, squared and less one, Q8
 const TUBE = [6000, 14200, -5500, -7200, 13800, 5000, 14500, 4600, 6100], LONG = 3600;
-const SPIN = [61, 103, 83, 167]; // seconds to a turn of the clocks it tumbles by
+const SPIN = [97, 163, 127, 257]; // seconds to a turn of the clocks it tumbles by
 
 const fl = Math.floor;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -81,10 +81,10 @@ export function update(dt, input, params) {
 const aim = (s) => clip(fl((KEEP * 256) / s.got), 144, 640) * 256;
 function step(s) {
   // it hurries through the poses that catch little light and lingers in those that catch much
-  s.rate += (clip(fl((KEEP * 256) / s.got), 176, 768) * 256 - s.rate) >> 6;
+  s.rate += (clip(fl((KEEP * 256) / s.got), 176, 512) * 256 - s.rate) >> 6;
   const r = s.rate >> 8;
   for (let i = 0; i < SPIN.length; i++) s.ph[i] += fl(279620 / SPIN[i]) * r;
-  for (let i = 0; i < FACES; i++) s.bp[i] += fl(71582788 / (83 + i * 7));
+  for (let i = 0; i < FACES; i++) s.bp[i] += fl(71582788 / (61 + i * 5));
   for (let i = 0; i < 4; i++) s.k[i] += (s.want[i] - s.k[i]) >> 3;
   if (s.hold) s.hold--;
   // open quickly and close slowly, neither swinging past
@@ -129,7 +129,7 @@ function solid(s) {
   if (!gap) return [P];
   // two pieces: each is all of it on one side of the split, moved off and tipped
   const c = face(s.cut), way = turn(R, s.cut), on = [way[1], -way[0], 0], show = Math.min(256, gap * 4);
-  const o = [0, 1, 2].map((i) => { const y = i === 1 ? tall : 256; return ((((way[i] * y) >> 8) * apart * 3) >> 14) + ((((on[i] * y) >> 8) * slid * 3) >> 14); });
+  const o = [0, 1, 2].map((i) => { const y = i === 1 ? tall : 256; return ((((way[i] * y) >> 8) * apart * 4) >> 14) + ((((on[i] * y) >> 8) * slid * 3) >> 14); });
   return [1, -1].map((m) => {
     const ct = cos16(m * apart * 7), st = sin16(m * apart * 7);
     return [...P, [-m * c[0], -m * c[1], -m * c[2], 0, show]].map((p) => {

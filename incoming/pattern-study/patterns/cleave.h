@@ -52,7 +52,7 @@ static const uint32_t LIGHT[LAMPS][3] = {{0x000000, 0x4c2440, 0xffe6be}, {0x0000
 // each is a tube: the way it lies, Q14, and how much longer than broad, squared and less one, Q8
 static const int16_t TUBE[LAMPS * 3] = {6000, 14200, -5500, -7200, 13800, 5000, 14500, 4600, 6100};
 constexpr int32_t LONG = 3600;
-static const int32_t SPIN[CLOCKS] = {61, 103, 83, 167};  // seconds to a turn of the clocks it tumbles by
+static const int32_t SPIN[CLOCKS] = {97, 163, 127, 257};  // seconds to a turn of the clocks it tumbles by
 
 float partK = 0.0f, cutsK = 2.0f, drawK = 0.0f, spillK = 0.06f;  // where the Lab opens them
 
@@ -153,10 +153,10 @@ void setup() {
 static int32_t aim() { return clip((KEEP * 256) / got, 144, 640) * 256; }
 static void step() {
   // it hurries through the poses that catch little light and lingers in those that catch much
-  rate += (clip((KEEP * 256) / got, 176, 768) * 256 - rate) >> 6;
+  rate += (clip((KEEP * 256) / got, 176, 512) * 256 - rate) >> 6;
   const int32_t r = rate >> 8;
   for (int32_t i = 0; i < CLOCKS; i++) ph[i] += (uint32_t)((279620 / SPIN[i]) * r);
-  for (int32_t i = 0; i < FACES; i++) bp[i] += (uint32_t)(71582788 / (83 + i * 7));
+  for (int32_t i = 0; i < FACES; i++) bp[i] += (uint32_t)(71582788 / (61 + i * 5));
   for (int32_t i = 0; i < 4; i++) k_[i] += (want[i] - k_[i]) >> 3;
   if (hold) hold--;
   // open quickly and close slowly, neither swinging past
@@ -210,7 +210,7 @@ static void solid() {
   int32_t o[3];
   for (int32_t i = 0; i < 3; i++) {
     const int32_t y = i == 1 ? tall : 256;
-    o[i] = ((((W3[i] * y) >> 8) * apart * 3) >> 14) + ((((O3[i] * y) >> 8) * slid * 3) >> 14);
+    o[i] = ((((W3[i] * y) >> 8) * apart * 4) >> 14) + ((((O3[i] * y) >> 8) * slid * 3) >> 14);
   }
   pieces = 2, planes[0] = planes[1] = n + 1;
   for (int32_t j = 0; j <= n; j++) {  // the second first, since the first is where the whole one stands
