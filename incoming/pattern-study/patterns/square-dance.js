@@ -24,7 +24,7 @@ const NR = 32, NE = 480; // rings at once, and edges of all of them together
 const INK = [0xffe9c4, 0x24104c, 0xd02c48, 0x1a9e9a]; // cream, violet, red, teal
 // Four rings at a time take one of these orders. Each begins with cream or violet and ends with red or teal, so any may follow any;
 // red never lies on teal, and no four go without violet.
-const BAR = [0x0213, 0x0312, 0x1203, 0x1302, 0x0213, 0x0312, 0x1203, 0x1302, 0x1012, 0x1013, 0x1213, 0x1312, 0x0212, 0x0313, 0x1202, 0x1303];
+const BAR = [0x0213, 0x0312, 0x1203, 0x1302, 0x0213, 0x0312, 0x1203, 0x1302, 0x1012, 0x1013, 0x1213, 0x1312, 0x0102, 0x0103, 0x1202, 0x1303];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SIN = new Int32Array(1025); // Q14, Bhaskara's rational sine
@@ -65,9 +65,9 @@ function newState() {
   return {
     A: new Int32Array(NH), Q: new Int32Array(NH), X: new Int32Array(NH), Y: new Int32Array(NH), at: 0,
     a: 0, va: 0, ta: 0, q: 0, vq: 0, x: 0, vx: 0, tx: 0, y: 0, vy: 0, ty: 0, fx: 0, vfx: 0, tfx: 0, fy: 0, vfy: 0, tfy: 0,
-    way: 1, beat: 0, walk: 0, push: 0, phase: 0, w: 0, vw: 0, tw: 0, h: 0, vh: 0, th: 0, seed: 0, rs: 1, acc: 0, k1: 0, k2: 512, k3: 0, k4: 15,
+    way: 1, beat: 0, walk: 0, push: 0, phase: 0, w: 0, vw: 0, tw: 0, h: 0, vh: 0, th: 0, z: 0, vz: 0, tz: 0, seed: 0, rs: 1, acc: 0, k1: 0, k2: 512, k3: 0, k4: 15,
     INKS: new Int32Array(NR), OX: new Int32Array(NR), OY: new Int32Array(NR), S: new Int32Array(NR * 4),
-    NX: new Int32Array(NE), EA: new Int32Array(NE), EB: new Int32Array(NE), ON: new Int32Array(NE), MANY: new Int32Array(NR), UP: new Int32Array(NR), DOWN: new Int32Array(NR), EX: new Int32Array(NE), ES: new Int32Array(NE), EH: new Int32Array(NE), XR: new Int32Array(NE), ROW: new Uint32Array(W),
+    NX: new Int32Array(NE), EA: new Int32Array(NE), EB: new Int32Array(NE), ON: new Int32Array(NE), LE: new Int32Array(NR), RI: new Int32Array(NR), UP: new Int32Array(NR), DOWN: new Int32Array(NR), EX: new Int32Array(NE), ES: new Int32Array(NE), EH: new Int32Array(NE), XR: new Int32Array(NE), ROW: new Uint32Array(W),
   };
 }
 // One tick. On every beat, a second and a half or so apart, the middle square is given a new way to face and a new place to stand, and
@@ -86,6 +86,7 @@ function step(s) {
       s.tfy = (rnd(s, 65536) - 32768) << 8;
       s.tw = (rnd(s, 27000) - 13500) << 8;
       s.th = (rnd(s, 27000) - 13500) << 8;
+      s.tz = (rnd(s, 36000) - 18000) << 8;
     }
   }
   s.ta = (s.ta + s.way * 4000) | 0;
@@ -108,6 +109,8 @@ function step(s) {
   s.w += s.vw;
   s.vh += ((s.th - s.h) >> 11) - (s.vh >> 4);
   s.h += s.vh;
+  s.vz += ((s.tz - s.z) >> 11) - (s.vz >> 4);
+  s.z += s.vz;
   s.at = (s.at + 1) & (NH - 1);
   s.A[s.at] = s.a;
   s.Q[s.at] = s.q;
@@ -138,9 +141,14 @@ export function update(dt, input, params) {
   while (s.acc >= TICK) s.acc -= TICK, step(s);
 }
 
+// the LEDs of a row a ring fills outright, from the low byte up to the next one
+const full = (S, k, mx, flip, x0, x1) => {
+  const b = S[k * 4 + 1], c = S[k * 4 + 2];
+  return clip(((flip ? mx - c : mx + b) + 127) >> 8, x0, x1) | (clip(((flip ? mx - b : mx + c) + 128) >> 8, x0, x1) << 8);
+};
 const mid = (a, b, k) => a + (((b - a) * k) >> 8); // from a to b, k in 256ths
 export function draw(display, params) {
-  const s = params.st, { k1, k2, k3, k4, INKS, OX, OY, S, NX, EA, EB, ON, MANY, UP, DOWN, EX, ES, EH, XR, ROW } = s;
+  const s = params.st, { k1, k2, k3, k4, INKS, OX, OY, S, NX, EA, EB, ON, LE, RI, UP, DOWN, EX, ES, EH, XR, ROW } = s;
   const up3 = k3 > 0 ? k3 : 0, up4 = k4 > 0 ? k4 : 0, dn4 = k4 < 0 ? -k4 : 0;
   // How many sides, Q8. It dwells on the whole numbers; between two of them the last side is a short one.
   let sides = k1 < 0 ? 1024 + 2 * k1 : 1024 + ((k1 * k1) >> 4);
@@ -149,7 +157,7 @@ export function draw(display, params) {
   const n = (sides + 255) >> 8, turn = Math.floor(16777216 / sides);
   const closed = sides >= 1024;
   // the floor: how wide and high the place of one nest is, Q8 LED, breathing slowly, and where the panel lies on it
-  const room = 256 + (sides < 1024 ? (1024 - sides) >> 2 : (sides - 1024) >> 5) + (k2 < 512 ? (512 - k2) >> 3 : 0) + (k3 < 0 ? -k3 >> 2 : 0); // Q8, more where the shapes are longer
+  const room = mid(256 + (sides < 1024 ? (1024 - sides) >> 2 : (sides - 1024) >> 5) + (k2 < 512 ? (512 - k2) >> 3 : 0) + (k3 < 0 ? -k3 >> 2 : 0), 256, up4); // Q8, more where the shapes are longer
   const cw = mid(((k4 < 0 ? mid(92, 110, dn4) * 256 : mid(23552, 8192, up4)) * room) >> 8, 0, ((s.w >> 8) * (256 - up4)) >> 16);
   const ch = mid(((k4 < 0 ? mid(88, 190, dn4) * 256 : mid(22528, 8192, up4)) * room) >> 8, 0, ((s.h >> 8) * (256 - up4)) >> 16);
   const left = (cw >> 1) - (W << 7) + (((((s.fx >> 8) * (256 - dn4)) >> 8) * Math.min(92, cw >> 8)) >> 8);
@@ -160,9 +168,9 @@ export function draw(display, params) {
   size = (size * (k4 < 0 ? mid(256, 420, dn4) : mid(256, 146, up4))) >> 8;
   size = (size * (sides < 1024 ? 110 + ((146 * (sides - 512)) >> 9) : 256 + ((sides - 1024) >> 4))) >> 8;
   size = (size * mid(mid(256, 340, k3 < 0 ? -k3 : 0), 330, up3)) >> 8;
-  size = Math.min(size, 20000);
+  size = Math.min((size * (256 + (s.z >> 16))) >> 8, 20000);
   let grow = k2 < 512 ? mid(41000, 17000, k2 >> 1) : mid(17000, 3900, (k2 - 512) >> 1);
-  grow = Math.max((grow * mid(256, 100, up3)) >> 8, Math.floor(77400000 / size)); // no ring is narrower than 3.2 LEDs
+  grow = Math.max((grow * mid(256, 100, up3)) >> 8, Math.floor((77400000 + (sides > 1024 ? (sides - 1024) * 6000 : 0)) / size)); // no ring is narrower than 3.2 LEDs, no disc than 4
   // How far behind each ring is, in ticks and in angle. Two-sided ones keep together until Lag is turned up, or the bars would cross.
   // Close rings share out among more of them what a few wide ones take.
   const loose = ((sides < 1024 ? mid((sides - 512) >> 1, 256, up3) : 256) * (k2 < 512 ? 256 : mid(256, 90, (k2 - 512) >> 1))) >> 8;
@@ -187,15 +195,15 @@ export function draw(display, params) {
     INKS[m] = INK[(BAR[(hash(i >> 2, s.seed + 77) >>> 5) & 15] >> (12 - 4 * (i & 3))) & 15];
     const wx = farX + Math.abs(OX[m]), wy = farY + Math.abs(OY[m]);
     let far = 0;
-    // An edge ends at two corners. Rows a LED and a half past them need not look at it. A shape of fewer than four sides may be endless.
+    // An edge ends at two corners. Rows more than half a LED past them need not look at it. A shape of fewer than four sides may be endless.
     const last = 65536 - (n - 1) * turn, corner = closed ? Math.floor((r * 16384) / sin(16384 - (turn >> 1))) : 0;
     const seam = closed ? (sin(g - (last >> 1)) * Math.floor((r * 16384) / sin(16384 - (last >> 1)))) >> 14 : 0;
     let from = seam;
     UP[m] = 16777216, DOWN[m] = -16777216;
     for (let j = 0, e = m * n; j < n; j++, e++) {
       const a = g + j * turn, ny = sin(a), to = j < n - 1 ? (sin(a + (turn >> 1)) * corner) >> 14 : seam;
-      EA[e] = closed ? Math.min(from, to) - 384 : -16777216;
-      EB[e] = closed ? Math.max(from, to) + 384 : 16777216;
+      EA[e] = closed ? Math.min(from, to) - 160 : -16777216;
+      EB[e] = closed ? Math.max(from, to) + 160 : 16777216;
       UP[m] = Math.min(UP[m], EA[e]), DOWN[m] = Math.max(DOWN[m], EB[e]);
       from = to;
       let nx = sin(a + 16384);
@@ -219,25 +227,24 @@ export function draw(display, params) {
       let l = 0;
       for (; l < m; l++) {
         const v = dy - OY[l], v1 = v >> 8, v0 = v & 255, o = OX[l];
-        let a = -16777216, b = -16777216, c = 16777216, d = 16777216, on = l * n, seen = closed ? 0 : 3;
+        let a = -16777216, b = -16777216, c = 16777216, d = 16777216, le = l * n, ri = le + n;
         if (v >= UP[l] && v <= DOWN[l])
-          for (let j = 0, e = on; j < n; j++, e++) {
+          for (let j = 0, e = le; j < n; j++, e++) {
             if (v < EA[e] || v > EB[e]) continue;
-            ON[on++] = e;
             const x = EX[e] + ((ES[e] * v1) >> 8) + (((ES[e] >> 8) * v0) >> 8), h = EH[e];
             XR[e] = x;
             if (NX[e] < 0) {
-              seen |= 1;
+              ON[le++] = e;
               if (x - h > a) a = x - h;
               if (x + h > b) b = x + h;
             } else {
-              seen |= 2;
+              ON[--ri] = e;
               if (x - h < c) c = x - h;
               if (x + h < d) d = x + h;
             }
           }
-        MANY[l] = on;
-        if (seen < 3) a = b = c = d = 0; // above the topmost corner or below the lowest
+        LE[l] = le, RI[l] = ri;
+        if (closed && (le === l * n || ri === l * n + n)) a = b = 16777216, c = d = -16777216; // above the topmost corner or below the lowest
         const e = l * 4;
         S[e] = o + a, S[e + 1] = o + b, S[e + 2] = o + c, S[e + 3] = o + d;
         if (S[e + 1] <= -(cw >> 1) && S[e + 2] >= cw >> 1) break;
@@ -245,14 +252,23 @@ export function draw(display, params) {
       if (l === m) l--;
       for (let tx = tx0; tx * cw < left + (W << 8); tx++) {
         const x0 = Math.max(0, (tx * cw - left + 128) >> 8), x1 = Math.min(W, ((tx + 1) * cw - left + 128) >> 8), mx = tx * cw + (cw >> 1) - left, flip = tx & 1;
-        for (let x = x0; x < x1; x++) ROW[x] = INKS[l];
-        for (let k = l - 1; k >= 0; k--) {
-          const e = k * 4, ink = INKS[k];
+        // the ring at hand fills b up to c, and the next one in will fill bb up to cc of that
+        let b = x0, c = x1, bb = 0, cc = 0;
+        for (let k = l; k >= 0; k--, b = bb, c = cc) {
+          const e = k * 4, ink = INKS[k], next = k ? full(S, k - 1, mx, flip, x0, x1) : 0;
+          bb = next & 255, cc = next >> 8;
+          if (b < c) {
+            if (bb >= cc) for (let x = b; x < c; x++) ROW[x] = ink;
+            else {
+              for (let x = b; x < bb && x < c; x++) ROW[x] = ink;
+              for (let x = cc > b ? cc : b; x < c; x++) ROW[x] = ink;
+            }
+          }
+          if (k === l) continue;
           const a = clip(((flip ? mx - S[e + 3] : mx + S[e]) + 128) >> 8, x0, x1), d = clip(((flip ? mx - S[e] : mx + S[e + 3]) + 127) >> 8, x0, x1);
           if (a >= d) continue;
-          let b = clip(((flip ? mx - S[e + 2] : mx + S[e + 1]) + 127) >> 8, x0, x1), c = clip(((flip ? mx - S[e + 1] : mx + S[e + 2]) + 128) >> 8, x0, x1);
-          if (b >= c) b = c = d;
-          for (let x = b; x < c; x++) ROW[x] = ink;
+          const apart = b < c; // the left side and the right side are soft in different LEDs
+          if (!apart) b = c = d;
           const o = flip ? mx - OX[k] : mx + OX[k];
           for (let x = a; x < d; x++) {
             if (x === b) {
@@ -262,7 +278,10 @@ export function draw(display, params) {
             // how much of this LED is inside, by the edge it is nearest to
             const p = flip ? o - (x << 8) - 128 : (x << 8) + 128 - o;
             let part = 256;
-            for (let j = k * n; j < MANY[k]; j++) {
+            const facing = x < b !== !!flip, end = apart && facing ? LE[k] : k * n + n;
+            for (let j = apart && !facing ? RI[k] : k * n; j < end; j++) {
+              if (j === LE[k]) j = RI[k];
+              if (j === end) break;
               const i = ON[j], t = XR[i] - p, h = EH[i];
               if (t < h && t > -h) part = Math.min(part, ((t * NX[i]) >> 14) + 128);
               else if (t < 0 !== NX[i] < 0) part = 0;

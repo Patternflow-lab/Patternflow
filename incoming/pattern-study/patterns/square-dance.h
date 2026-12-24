@@ -9,7 +9,7 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integers. A tick, 60 a second, moves eight springs and
+// Cost. Everything is integers. A tick, 60 a second, moves nine springs and
 // writes four numbers into the delay line. A frame lists the rings, eight or so
 // at the opening and 23 at most, and works each edge of each out once: two sines and
 // three divisions. All the nests on the floor share that list, mirrored. Then
@@ -44,7 +44,7 @@ constexpr int32_t NR = 32, NE = 480;  // rings at once, and edges of all of them
 static const uint32_t INK[4] = {0xffe9c4, 0x24104c, 0xd02c48, 0x1a9e9a};  // cream, violet, red, teal
 // Four rings at a time take one of these orders. Each begins with cream or violet and ends with red or teal, so any may follow any;
 // red never lies on teal, and no four go without violet.
-static const uint16_t BAR[16] = {0x0213, 0x0312, 0x1203, 0x1302, 0x0213, 0x0312, 0x1203, 0x1302, 0x1012, 0x1013, 0x1213, 0x1312, 0x0212, 0x0313, 0x1202, 0x1303};
+static const uint16_t BAR[16] = {0x0213, 0x0312, 0x1203, 0x1302, 0x0213, 0x0312, 0x1203, 0x1302, 0x1012, 0x1013, 0x1213, 0x1312, 0x0102, 0x0103, 0x1202, 0x1303};
 
 float sidesK = 0.0f, ringsK = 2.0f, lagK = 0.0f, setsK = 0.06f;  // where the Lab opens them
 
@@ -62,7 +62,7 @@ struct Sprung {
     at += v;
   }
 };
-static Sprung px, py, floorX, floorY, wide_, high_;
+static Sprung px, py, floorX, floorY, wide_, high_, reach;
 static uint32_t ang = 0, angTo = 0, quarter = 0, phase = 0, rs = 1;  // angles are 2 to the 24 a turn
 static int32_t angV = 0, quarterV = 0, now_ = 0, way = 1, beat = 0, walk = 0, push = 0, seed = 0, acc = 0;
 static int32_t k1 = 0, k2 = 512, k3 = 0, k4 = 15;
@@ -79,10 +79,10 @@ struct Edge {
   int32_t row;                 // where it crosses the row being drawn
 };
 static Edge E[NE];
-static int16_t ON[NE];  // the edges of each ring that matter in the row being drawn
-// a ring in that row: soft from a, full from b, soft again from c, over at d; and where its list of edges ends
+static int16_t ON[NE];  // the edges of each ring that matter in the row being drawn: those facing left from the front, those facing right from the back
+// a ring in that row: soft from a, full from b, soft again from c, over at d; and where its edges facing left end in ON and those facing right begin
 struct Span {
-  int32_t a, b, c, d, on;
+  int32_t a, b, c, d, le, ri;
 };
 static Span S[NR];
 
@@ -131,6 +131,7 @@ static void step() {
       floorY.to = (rnd(65536) - 32768) * 256;
       wide_.to = (rnd(27000) - 13500) * 256;
       high_.to = (rnd(27000) - 13500) * 256;
+      reach.to = (rnd(36000) - 18000) * 256;
     }
   }
   angTo += (uint32_t)(way * 4000);
@@ -147,6 +148,7 @@ static void step() {
   phase += (uint32_t)(((720 + ((push * 1000) >> 8)) * (768 + (k2 >> 1))) >> 10);
   wide_.pull(11);
   high_.pull(11);
+  reach.pull(11);
   now_ = (now_ + 1) & (NH - 1);
   HA[now_] = (int32_t)ang;
   HQ[now_] = (int32_t)quarter;
@@ -193,44 +195,54 @@ static int32_t spans(int32_t dy, int32_t m, int32_t n, bool closed, int32_t half
   for (int32_t l = 0; l < m; l++) {
     const Ring& r = R[l];
     const int32_t v = dy - r.y, v1 = v >> 8, v0 = v & 255;
-    int32_t a = -16777216, b = -16777216, c = 16777216, d = 16777216, on = l * n, seen = closed ? 0 : 3;
+    int32_t a = -16777216, b = -16777216, c = 16777216, d = 16777216, le = l * n, ri = le + n;
     if (v >= r.up && v <= r.down)
-      for (int32_t i = on, last = on + n; i < last; i++) {
+      for (int32_t i = le, last = ri; i < last; i++) {
         Edge& e = E[i];
         if (v < e.up || v > e.down) continue;
-        ON[on++] = i;
         const int32_t x = e.x + ((e.slope * v1) >> 8) + (((e.slope >> 8) * v0) >> 8), h = e.half;
         e.row = x;
         if (e.nx < 0) {
-          seen |= 1;
+          ON[le++] = i;
           a = imax(a, x - h);
           b = imax(b, x + h);
         } else {
-          seen |= 2;
+          ON[--ri] = i;
           c = imin(c, x - h);
           d = imin(d, x + h);
         }
       }
-    if (seen < 3) a = b = c = d = 0;  // above the topmost corner or below the lowest
-    S[l] = {r.x + a, r.x + b, r.x + c, r.x + d, on};
+    if (closed && (le == l * n || ri == l * n + n)) a = b = 16777216, c = d = -16777216;  // above the topmost corner or below the lowest
+    S[l] = {r.x + a, r.x + b, r.x + c, r.x + d, le, ri};
     if (S[l].b <= -half && S[l].c >= half) return l;
   }
   return m - 1;
 }
+// the LEDs of a row a ring fills outright, from the low byte up to the next one
+static inline int32_t full(const Span& s, int32_t mx, bool flip, int32_t x0, int32_t x1) {
+  return clip(((flip ? mx - s.c : mx + s.b) + 127) >> 8, x0, x1) | (clip(((flip ? mx - s.b : mx + s.c) + 128) >> 8, x0, x1) << 8);
+}
 // one nest's part of a row, from x0 up to x1, its middle at mx
 static void paint(uint32_t* row, int32_t x0, int32_t x1, int32_t mx, bool flip, int32_t l, int32_t n) {
-  const uint32_t under = R[l].ink;
-  for (int32_t x = x0; x < x1; x++) row[x] = under;
-  for (int32_t k = l - 1; k >= 0; k--) {
+  // the ring at hand fills b up to c, and the next one in will fill bb up to cc of that
+  int32_t b = x0, c = x1, bb = 0, cc = 0;
+  for (int32_t k = l; k >= 0; k--, b = bb, c = cc) {
+    const uint32_t ink = R[k].ink, inkRB = ink & 0xff00ff, inkG = ink & 0xff00;
+    const int32_t next = k ? full(S[k - 1], mx, flip, x0, x1) : 0;
+    bb = next & 255, cc = next >> 8;
+    if (b < c) {
+      const bool hole = bb < cc;
+      for (int32_t x = b, to = hole ? imin(bb, c) : c; x < to; x++) row[x] = ink;
+      if (hole)
+        for (int32_t x = imax(cc, b); x < c; x++) row[x] = ink;
+    }
+    if (k == l) continue;
     const Span& s = S[k];
     const int32_t a = clip(((flip ? mx - s.d : mx + s.a) + 128) >> 8, x0, x1), d = clip(((flip ? mx - s.a : mx + s.d) + 127) >> 8, x0, x1);
     if (a >= d) continue;
-    int32_t b = clip(((flip ? mx - s.c : mx + s.b) + 127) >> 8, x0, x1), c = clip(((flip ? mx - s.b : mx + s.c) + 128) >> 8, x0, x1);
-    if (b >= c) b = c = d;
-    const uint32_t ink = R[k].ink, inkRB = ink & 0xff00ff, inkG = ink & 0xff00;
-    for (int32_t x = b; x < c; x++) row[x] = ink;
+    const bool apart = b < c;  // the left side and the right side are soft in different LEDs
+    if (!apart) b = c = d;
     const int32_t o = flip ? mx - R[k].x : mx + R[k].x;
-    const int16_t *from = ON + k * n, *upto = ON + s.on;
     for (int32_t x = a; x < d; x++) {
       if (x == b) {
         x = c;
@@ -239,8 +251,12 @@ static void paint(uint32_t* row, int32_t x0, int32_t x1, int32_t mx, bool flip, 
       // how much of this LED is inside, by the edge it is nearest to
       const int32_t p = flip ? o - x * 256 - 128 : x * 256 + 128 - o;
       int32_t part = 256;
-      for (const int16_t* i = from; i < upto; i++) {
-        const Edge& e = E[*i];
+      const bool facing = (x < b) != flip;
+      const int32_t end = apart && facing ? s.le : k * n + n;
+      for (int32_t j = apart && !facing ? s.ri : k * n; j < end; j++) {
+        if (j == s.le) j = s.ri;
+        if (j == end) break;
+        const Edge& e = E[ON[j]];
         const int32_t t = e.row - p, h = e.half;
         if (t < h && t > -h) part = imin(part, ((t * e.nx) >> 14) + 128);
         else if ((t < 0) != (e.nx < 0)) part = 0;
@@ -262,7 +278,7 @@ void draw() {
   const int32_t n = (sides + 255) >> 8, turn = 16777216 / sides;
   const bool closed = sides >= 1024;
   // the floor: how wide and high the place of one nest is, Q8 LED, never quite the same, and where the panel lies on it
-  const int32_t room = 256 + (sides < 1024 ? (1024 - sides) >> 2 : (sides - 1024) >> 5) + (k2 < 512 ? (512 - k2) >> 3 : 0) + (dn3 >> 2);  // Q8, more where the shapes are longer
+  const int32_t room = mid(256 + (sides < 1024 ? (1024 - sides) >> 2 : (sides - 1024) >> 5) + (k2 < 512 ? (512 - k2) >> 3 : 0) + (dn3 >> 2), 256, up4);  // Q8, more where the shapes are longer
   const int32_t cw = mid(((k4 < 0 ? mid(92, 110, dn4) * 256 : mid(23552, 8192, up4)) * room) >> 8, 0, ((wide_.at >> 8) * (256 - up4)) >> 16);
   const int32_t ch = mid(((k4 < 0 ? mid(88, 190, dn4) * 256 : mid(22528, 8192, up4)) * room) >> 8, 0, ((high_.at >> 8) * (256 - up4)) >> 16);
   const int32_t left = (cw >> 1) - (W << 7) + (((((floorX.at >> 8) * (256 - dn4)) >> 8) * imin(92, cw >> 8)) >> 8), right = left + (W << 8);
@@ -273,9 +289,9 @@ void draw() {
   size = (size * (k4 < 0 ? mid(256, 420, dn4) : mid(256, 146, up4))) >> 8;
   size = (size * (sides < 1024 ? 110 + ((146 * (sides - 512)) >> 9) : 256 + ((sides - 1024) >> 4))) >> 8;
   size = (size * mid(mid(256, 340, dn3), 330, up3)) >> 8;
-  size = imin(size, 20000);
+  size = imin((size * (256 + (reach.at >> 16))) >> 8, 20000);
   int32_t grow = k2 < 512 ? mid(41000, 17000, k2 >> 1) : mid(17000, 3900, (k2 - 512) >> 1);
-  grow = imax((grow * mid(256, 100, up3)) >> 8, 77400000 / size);  // no ring is narrower than 3.2 LEDs
+  grow = imax((grow * mid(256, 100, up3)) >> 8, (77400000 + imax(0, sides - 1024) * 6000) / size);  // no ring is narrower than 3.2 LEDs, no disc than 4
   // How far behind each ring is, in ticks and in angle. Two-sided ones keep together until Lag is turned up, or the bars would cross.
   // Close rings share out among more of them what a few wide ones take.
   const int32_t loose = ((sides < 1024 ? mid((sides - 512) >> 1, 256, up3) : 256) * (k2 < 512 ? 256 : mid(256, 90, (k2 - 512) >> 1))) >> 8;
@@ -304,15 +320,15 @@ void draw() {
     o.ink = INK[(BAR[(hash(i >> 2, seed + 77) >> 5) & 15] >> (12 - 4 * (i & 3))) & 15];
     const int32_t wx = farX + iabs(o.x), wy = farY + iabs(o.y);
     int32_t far_ = 0;
-    // An edge ends at two corners. Rows a LED and a half past them need not look at it. A shape of fewer than four sides may be endless.
+    // An edge ends at two corners. Rows more than half a LED past them need not look at it. A shape of fewer than four sides may be endless.
     const int32_t last = 65536 - (n - 1) * turn, corner = closed ? r * 16384 / sin16(16384 - (turn >> 1)) : 0;
     const int32_t seam = closed ? (sin16(g - (last >> 1)) * (r * 16384 / sin16(16384 - (last >> 1)))) >> 14 : 0;
     int32_t from = seam;
     Edge* e = E + m * n;
     for (int32_t j = 0; j < n; j++, e++) {
       const int32_t a = g + j * turn, ny = sin16(a), to = j < n - 1 ? (sin16(a + (turn >> 1)) * corner) >> 14 : seam;
-      e->up = closed ? imin(from, to) - 384 : -16777216;
-      e->down = closed ? imax(from, to) + 384 : 16777216;
+      e->up = closed ? imin(from, to) - 160 : -16777216;
+      e->down = closed ? imax(from, to) + 160 : 16777216;
       o.up = imin(o.up, e->up), o.down = imax(o.down, e->down);
       from = to;
       int32_t nx = sin16(a + 16384);
