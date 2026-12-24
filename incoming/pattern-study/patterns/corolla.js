@@ -19,7 +19,7 @@
 
 const W = 64, H = 128, N = W * H;
 const TICK = 33333; // microseconds, 30 ticks a second
-const GX = 80, GY = 132, RINGS = 64, BINS = 256; // rays across the drop and down it, as the panel is taller than it is wide; cells of the wave from its middle to its rim; steps of the squared radius
+const GX = 80, GY = 132, BINS = 256; // rays across the drop and down it, as the panel is taller than it is wide; steps of the squared radius
 const LO = [0x20508c, 0x6cc8ff, 0xf0fcff], HI = [0x780c50, 0xf0288c, 0xffd0e4]; // the inner light and the outer: low, full, hottest
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -41,15 +41,21 @@ function root(v) {
   for (let b = 32768; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b;
   return r;
 }
-// where the rays go through the drop, Q14 from its middle: four grids, each half a step off the last, used in turn
-const at = (n, p) => Int32Array.from({ length: n }, (_, i) => Math.floor(((4 * i + 2 * p + 1) * 16384) / (2 * n)) - 16384);
-const XS = [at(GX, 0), at(GX, 1)], YS = [at(GY, 0), at(GY, 1)];
-const FROM = YS.map((ys) => XS.map((xs) => Uint8Array.from(ys, (y) => { let i = 0; while (i < GX / 2 && ((xs[i] * xs[i]) >> 14) + ((y * y) >> 14) >= 16384) i++; return i; })));
+// where the rays go through the drop, Q14 from its middle: one grid, shifted every tick, sixteen ways in turn, so that the light falls between where it fell before
+const at = (n) => Int32Array.from({ length: n }, (_, i) => Math.floor(((2 * i - n) * 16384) / n));
+const XS = at(GX), YS = at(GY);
+const FROM = Uint8Array.from(YS, (y) => {
+  const n = y < 0 ? y + YS[1] - YS[0] : y; // the nearer end of the step
+  let i = 0;
+  while (i < GX / 2 && ((XS[i + 1] * XS[i + 1]) >> 14) + ((n * n) >> 14) >= 16384) i++;
+  return i;
+}); // the first ray of a row that can meet the drop
+const OX = Int32Array.from({ length: 16 }, (_, i) => ((49471 * i + 8000) & 65535) * (XS[1] - XS[0]) >> 16), OY = Int32Array.from({ length: 16 }, (_, i) => ((37345 * i + 8000) & 65535) * (YS[1] - YS[0]) >> 16);
 const RAD = Int32Array.from({ length: BINS }, (_, i) => root((i * 2 + 1) * 524288)); // the radius of a bin, Q14
 const SEEN = new Uint8Array(2048); // how bright that much light looks: faint light is lifted, so that the wings show beside the heart
 for (let i = 0; i < 2048; i++) {
-  const v = root(i * 2097152), w = (v + i * 32) >> 1; // Q16
-  SEEN[i] = Math.min(255, Math.floor((w * 256 * 5) / (w * 4 + 65536)));
+  const v = root(i * 2097152), r = (v + i * 32) >> 1, w = Math.floor((r * r) / (r + 2500)); // Q16
+  SEEN[i] = Math.min(255, Math.floor((w * 256 * 8) / (w * 7 + 65536)));
 }
 const TINT = new Uint32Array(33 * 256); // by how much of the light is the outer kind, and how bright it is
 for (let f = 0; f <= 32; f++)
@@ -69,7 +75,7 @@ const rnd32 = () => Math.floor(Math.random() * 4294967296);
 // how far the clocks go in a tick, 2^32 to a turn
 const PACE = [660000, 1310000, 870000, 1010000, 1490000, 730000, 1170000, 590000, 1630000, 930000, 2900000, 420000];
 // the three ways the drop is out of round: two lobes, three and four. How stiff each is and how it is damped, Q16 a tick
-const STIFF = [353, 870, 1841], DAMP = 2000;
+const STIFF = [353, 870, 1841], DAMP = 4800;
 
 // a clock's swing, Q14, from two of them
 const sway = (s, k, j) => (150 * sin(s.ph[k] >>> 16) + 106 * sin(s.ph[j] >>> 16)) >> 8;
@@ -83,10 +89,11 @@ function aim(s, i) {
   // toward two wings or toward four
   if (k1 < 0) a += i === 0 ? (-k1 * 5200) >> 8 : i === 1 ? (k1 * 2600) >> 8 : (k1 * 1200) >> 8;
   else a += i === 0 ? -((k1 * 1400) >> 8) : i === 1 ? -((k1 * 6400) >> 8) : (k1 * 6400) >> 8;
+  a = (a * s.slack) >> 8;
   s.gx = (a * cos(q)) >> 14, s.gy = (a * sin(q)) >> 14;
 }
 function sim(s) {
-  const { ph, q, v, h, u } = s;
+  const { ph, q, v } = s;
   for (let k = 0; k < PACE.length; k++) ph[k] = (ph[k] + PACE[k]) >>> 0;
   for (let i = 0; i < 3; i++) {
     aim(s, i);
@@ -95,17 +102,18 @@ function sim(s) {
     v[2 * i] -= ((v[2 * i] >> 4) * DAMP) >> 12, v[2 * i + 1] -= ((v[2 * i + 1] >> 4) * DAMP) >> 12;
     q[2 * i] += v[2 * i], q[2 * i + 1] += v[2 * i + 1];
   }
-  // the ring a tap sends out from the middle, back from the rim and out again
-  for (let i = 0; i < RINGS; i++) u[i] += (((h[i ? i - 1 : 0] + h[i < RINGS - 1 ? i + 1 : i] - 2 * h[i]) * 9) >> 4) - (u[i] >> 6);
-  for (let i = 0; i < RINGS; i++) h[i] += u[i] - (h[i] >> 6);
+  // a tap draws the drop up round, all but still, and then it slackens again
+  if (s.held) s.held--, s.round = Math.min(4096, s.round + 200);
+  else s.round = Math.max(0, s.round - 34);
+  s.slack = 256 - ease(s.round >> 4);
 }
 // the drop's own curve by the squared radius: how much a ray is bent toward the middle for each step out, Q13
 function curve(s) {
-  const { T, E, M, h } = s, k2 = s.is[1], k3 = s.is[2], k4 = s.is[3];
-  const al = 1000 + k2 * 9 + ((1700 * sway(s, 8, 2)) >> 14), ep = 1500 + ((900 * sway(s, 4, 9)) >> 14), rip = k3 < 0 ? 1100 + ((k3 * 1100) >> 8) : 1100 + ((k3 * 500) >> 8), wave = 160000 + (k3 > 0 ? k3 * 400 : 0), run = s.ph[10] >>> 16;
+  const { T, E, M, slack } = s, k2 = s.is[1], k3 = s.is[2], k4 = s.is[3];
+  const al = ((1000 + k2 * 9 + ((1700 * sway(s, 8, 2)) >> 14)) * (40 + slack)) / 296 | 0, ep = 1500 + ((900 * sway(s, 4, 9)) >> 14), rip = k3 < 0 ? 1100 + ((k3 * 1100) >> 8) : 1100 + ((k3 * 500) >> 8), wave = 160000 + (k3 > 0 ? k3 * 400 : 0), run = s.ph[10] >>> 16;
   for (let i = 0; i < BINS; i++) {
-    const r = RAD[i], near = ease(r >> 4), c = Math.min(RINGS - 2, r >> 8), f = r & 255;
-    T[i] = al - ((ep * i) >> 8) + ((((rip * near) >> 8) * cos(((r * (wave >> 4)) >> 10) - run)) >> 14) + ((((h[c] * (256 - f) + h[c + 1] * f) >> 8) * near) >> 8);
+    const r = RAD[i], near = ease(r >> 4);
+    T[i] = al - ((ep * i) >> 8) + ((((rip * near) >> 8) * cos(((r * (wave >> 4)) >> 10) - run)) >> 14);
     // how much light goes through: less at the very rim, and less in the middle when the drop is hollow
     const rim = ease((16384 - r) >> 3), mid = k4 > 0 ? 256 - ((k4 * (256 - ease((r - 6000) >> 5))) >> 8) : ease(Math.min(256, (((16384 - r) >> 4) * 256) / Math.max(1, -k4 * 3) | 0));
     E[i] = (rim * mid) >> 12;
@@ -127,23 +135,23 @@ function frame(s, first) {
   s.cx += (8192 - ((((l + r) >> 1) * s.sx) >> 13) - s.cx) >> by, s.cy += (16384 - ((((a + b) >> 1) * s.sy) >> 13) - s.cy) >> by;
 }
 function trace(s) {
-  const { F, q, T, E, M } = s, p = s.turn = (s.turn + 1) & 3, xs = XS[p & 1], ys = YS[p === 1 || p === 2 ? 1 : 0], from = FROM[p === 1 || p === 2 ? 1 : 0][p & 1];
+  const { F, q, T, E, M } = s, p = s.turn = (s.turn + 1) & 15, ox = OX[p], oy = OY[p];
   const cd = q[0] >> 8, sd = q[1] >> 8, cb = q[2] >> 8, sb = q[3] >> 8, cg = q[4] >> 8, sg = q[5] >> 8, { sx, sy, cx, cy } = s;
   const mx = (56 * cos(s.ph[5] >>> 16)) >> 14, my = (56 * sin(s.ph[5] >>> 16)) >> 14;
-  for (let i = 0; i < N; i++) F[i] -= (F[i] >>> 3) & 0x1fff1fff;
+  for (let i = 0; i < N; i++) F[i] -= ((F[i] >>> 4) & 0x0fff0fff) + ((F[i] >>> 5) & 0x07ff07ff);
   for (let j = 0; j < GY; j++) {
-    const y = ys[j], yy = (y * y) >> 14, y3 = (yy * y) >> 14, end = GX - from[j];
+    const y = YS[j] + oy, yy = (y * y) >> 14, y3 = (yy * y) >> 14, from = FROM[j], end = GX - from;
     const u2 = cb + ((3 * sg * y) >> 14), u1 = cd + ((2 * sb * y - 3 * cg * yy) >> 14), u0 = (sd * y - cb * yy - sg * y3) >> 14;
     const v2 = sb - ((3 * cg * y) >> 14), v1 = sd - ((2 * cb * y + 3 * sg * yy) >> 14), v0 = (cg * y3 - cd * y - sb * yy) >> 14;
-    for (let i = from[j]; i < end; i++) {
-      const x = xs[i], b = (((x * x) >> 14) + yy) >> 6;
+    for (let i = from; i < end; i++) {
+      const x = XS[i] + ox, b = (((x * x) >> 14) + yy) >> 6;
       if (b >= BINS) continue;
       const g = E[b];
       if (!g) continue;
       const t = T[b], u = ((((((((cg * x) >> 14) + u2) * x) >> 14) + u1 + t) * x) >> 14) + u0, v = ((((((((sg * x) >> 14) + v2) * x) >> 14) + v1) * x + t * y) >> 14) + v0;
       const px = cx + ((u * sx) >> 13) - 128, py = cy + ((v * sy) >> 13) - 128, X = px >> 8, Y = py >> 8;
       if (X < 0 || Y < 0 || X > W - 2 || Y > H - 2) continue;
-      const m = clip(M[b] + ((mx * x + my * y) >> 14), 0, 255), gb = (g * m + (((i * 5 + j * 3 + p * 4) & 15) << 4) + 8) >> 8, c = g - gb + gb * 65536, fx = (px & 255) >> 4, fy = (py & 255) >> 4, w3 = (fx * fy) >> 4, w2 = fy - w3, w1 = fx - w3, w0 = 16 - fx - w2, o = Y * W + X;
+      const m = clip(M[b] + ((mx * x + my * y) >> 14), 0, 255), gb = (g * m + (((i * 5 + j * 3 + p * 6) & 15) << 4) + 8) >> 8, c = g - gb + gb * 65536, fx = (px & 255) >> 4, fy = (py & 255) >> 4, w3 = (fx * fy) >> 4, w2 = fy - w3, w1 = fx - w3, w0 = 16 - fx - w2, o = Y * W + X;
       if (!(F[o] & 0x80008000)) F[o] += c * w0;
       if (!(F[o + 1] & 0x80008000)) F[o + 1] += c * w1;
       if (!(F[o + W] & 0x80008000)) F[o + W] += c * w2;
@@ -160,7 +168,7 @@ function hand(s, kv, by) {
 export function setup() {}
 export function update(dt, input, params) {
   const first = !params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
-  if (first) params.st = { F: new Uint32Array(N), ph: new Uint32Array(PACE.length), q: new Int32Array(6), v: new Int32Array(6), h: new Int32Array(RINGS), u: new Int32Array(RINGS), T: new Int32Array(BINS), E: new Int32Array(BINS), M: new Int32Array(BINS), is: new Int32Array(4), acc: 0, turn: 0, gx: 0, gy: 0, sx: 0, sy: 0, cx: 0, cy: 0 };
+  if (first) params.st = { F: new Uint32Array(N), ph: new Uint32Array(PACE.length), q: new Int32Array(6), v: new Int32Array(6), T: new Int32Array(BINS), E: new Int32Array(BINS), M: new Int32Array(BINS), is: new Int32Array(4), acc: 0, turn: 0, held: 0, round: 0, slack: 256, gx: 0, gy: 0, sx: 0, sy: 0, cx: 0, cy: 0 };
   const s = params.st;
   if (first) {
     hand(s, [0, 2, 0, 0.06], 1024);
@@ -170,10 +178,7 @@ export function update(dt, input, params) {
     curve(s), frame(s, true);
     for (let i = 0; i < 24; i++) sim(s), curve(s), frame(s, false), trace(s);
   }
-  if (input && input.btnPressed && input.btnPressed[0]) {
-    for (let i = 0; i < 9; i++) s.h[i] += 700 * (9 - i);
-    s.v[2] += (s.q[2] >> 8) * 24, s.v[3] += (s.q[3] >> 8) * 24, s.v[0] -= 60000, s.v[5] += 60000;
-  }
+  if (input && input.btnPressed && input.btnPressed[0]) s.held = 34;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) {
     s.acc -= TICK;
