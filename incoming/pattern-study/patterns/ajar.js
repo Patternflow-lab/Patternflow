@@ -81,7 +81,7 @@ const FOLD = new Int32Array(256);
 for (let i = 0; i < 256; i++) FOLD[i] = (ease(i < 130 ? i * 2 : 256 - Math.floor(((i - 130) * 256) / 70)) * 50) >> 8;
 // each sheet but the first is lit along a part of its length, and is lost in the dark along the rest
 const PART = new Int32Array(256);
-for (let i = 0; i < 256; i++) PART[i] = ease(mag(128 - i) * 2 + 4);
+for (let i = 0; i < 256; i++) PART[i] = (ease(((mag(128 - i) * 5) >> 1) + 4) * 360) >> 8;
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
 // the knobs are followed over half a second
@@ -98,7 +98,7 @@ function follow(s, by) {
   s.a2 = 520 + ((k1 * (k1 < 0 ? 400 : 900)) >> 8);
   s.f2 = 1750 + ((k1 * (k1 < 0 ? 0 : 350)) >> 8);
   s.many = k2 < 512 ? 130 + ((k2 * 205) >> 9) : 335 + (((k2 - 512) * 425) >> 9);
-  s.deep = 700 + ((k3 * (k3 < 0 ? 500 : 1700)) >> 8);
+  s.deep = 620 + ((k3 * (k3 < 0 ? 500 : 1700)) >> 8);
   s.bowl = 200 - ((k4 * (k4 < 0 ? 2000 : 170)) >> 8);
 }
 function step(s) {
@@ -128,7 +128,7 @@ function ground(s) {
   for (let k = 0; k < ALONG; k++) {
     const u = k * 128 - 9216, e = clip(u - mouth, -6000, 6000);
     mid[k] = at + ((a1 * sin(((u * 900) >> 8) + p0) + a2 * sin(((u * f2) >> 8) + p1)) >> 14);
-    skew[k] = -70 + ((60 * sin(((u * 700) >> 8) + p2)) >> 14);
+    skew[k] = -110 + ((70 * sin(((u * 700) >> 8) + p2)) >> 14);
     bed[k] = ((((e * e) >> 11) * s.bowl) >> 11) + ((330 * sin(((u * 1000) >> 8) + p2 + p3 + 9000)) >> 14);
   }
   // the light is under the middle of it, a little to one side: sixteenths of an LED across the panel and down it
@@ -191,7 +191,7 @@ export function draw(display, params) {
     // at its edge the opening has the colour and the light of the first sheet, and it comes to its own further down
     if (!n) for (let i = 0; i < 256; i++) {
       const k = ease(i * 3);
-      hue[i] = blend(c, CORE[(i * heat) >> 8], k), lid[i] = ((166 * k) >> 8) - FOLD[i], lip[i] = (((FALL[28] * l) >> 8) * (256 - k)) >> 8, gilt[i] = (EDGE[28] * (256 - k)) >> 8;
+      hue[i] = blend(c, CORE[(i * heat) >> 8], k), lid[i] = ((166 * k) >> 8) - FOLD[i], lip[i] = (((FALL[60] * l) >> 8) * (256 - k)) >> 8, gilt[i] = (EDGE[60] * (256 - k)) >> 8;
     }
     if (bright(body[n]) || bright(rim[n])) last = n;
     under = c;
@@ -217,7 +217,7 @@ export function draw(display, params) {
           // a sheet, bright by its own edge and dark under the next
           const n = Math.min(LAYERS, v >> 12), part = n ? PART[(along + n * 150) & 255] : 256;
           if (part < 8) return;
-          const from = Math.min(255, (((v & 4095) * per) >> 16) + (n ? 0 : 28)), to = clip((per >> 4) - from, 0, 255);
+          const from = Math.min(255, (((v & 4095) * per) >> 16) + (n ? 0 : 60)), to = clip((n ? per >> 4 : (per >> 5) + 60) - from, 0, 255);
           p = body[n], m = rim[n], w = (EDGE[from] * ((firm * part) >> 8)) >> 8, l = (((FALL[from] * SHADE[to]) >> 8) * ((face * part) >> 8)) >> 8;
         }
         display.setPixel(x, y, ((p >> 16) * l + (m >> 16) * w) >> 8, (((p >> 8) & 255) * l + ((m >> 8) & 255) * w) >> 8, ((p & 255) * l + (m & 255) * w) >> 8);

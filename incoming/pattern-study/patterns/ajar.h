@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Ajar
 // Author:  patternflow-lab
-// Lineage: original, pattern round 689; one slow height field cut into terraces, each shaded by how many LEDs away its own edge and the next one are, which is its height over its slope
+// Lineage: original, pattern round 689; one slow height field cut into terraces, each LED shaded by how far it is from its own sheet's edge and from the next one, which is its height over the slope
 // Twin:    incoming/pattern-study/patterns/ajar.js (the JavaScript is the source of truth)
 //
 // The device's copy of Ajar, in the form Pattern Lab's C++ export writes: one
@@ -119,7 +119,7 @@ static void follow(int32_t by) {
   a2 = 520 + ((k1 * (k1 < 0 ? 400 : 900)) >> 8);
   f2 = 1750 + ((k1 * (k1 < 0 ? 0 : 350)) >> 8);
   many = k2 < 512 ? 130 + ((k2 * 205) >> 9) : 335 + (((k2 - 512) * 425) >> 9);
-  deep = 700 + ((k3 * (k3 < 0 ? 500 : 1700)) >> 8);
+  deep = 620 + ((k3 * (k3 < 0 ? 500 : 1700)) >> 8);
   bowl = 200 - ((k4 * (k4 < 0 ? 2000 : 170)) >> 8);
 }
 static void step() {
@@ -148,7 +148,7 @@ static void ground() {
   for (int32_t k = 0; k < ALONG; k++) {
     const int32_t u = k * 128 - 9216, e = clip(u - mouth, -6000, 6000);
     mid_[k] = at + ((a1 * sin16(((u * 900) >> 8) + p0) + a2 * sin16(((u * f2) >> 8) + p1)) >> 14);
-    skew[k] = -70 + ((60 * sin16(((u * 700) >> 8) + p2)) >> 14);
+    skew[k] = -110 + ((70 * sin16(((u * 700) >> 8) + p2)) >> 14);
     bed[k] = ((((e * e) >> 11) * bowl) >> 11) + ((330 * sin16(((u * 1000) >> 8) + p2 + p3 + 9000)) >> 14);
   }
   // the light is under the middle of it, a little to one side: sixteenths of an LED across the panel and down it
@@ -194,7 +194,7 @@ void setup() {
     FACE[i] = 140 + g * 65 / (g + 197);
     CORE[i] = pot(DEEP_, 5, i * 4);
     FOLD_[i] = (ease(i < 130 ? i * 2 : 256 - (i - 130) * 256 / 70) * 50) >> 8;
-    PART_[i] = ease(mag(128 - i) * 2 + 4);
+    PART_[i] = (ease(((mag(128 - i) * 5) >> 1) + 4) * 360) >> 8;
   }
   int32_t a = 1 << 24, b = 1 << 24;
   for (int32_t i = 0; i < 256; i++) {
@@ -249,7 +249,7 @@ void draw() {
       // at its edge the opening has the colour and the light of the first sheet, and it comes to its own further down
       if (!n) for (int32_t i = 0; i < 256; i++) {
         const int32_t k = ease(i * 3);
-        hue_[i] = blend(c, CORE[(i * heat) >> 8], k), lid_[i] = ((166 * k) >> 8) - FOLD_[i], lip_[i] = (((FALL_[28] * l) >> 8) * (256 - k)) >> 8, gilt_[i] = (EDGE_[28] * (256 - k)) >> 8;
+        hue_[i] = blend(c, CORE[(i * heat) >> 8], k), lid_[i] = ((166 * k) >> 8) - FOLD_[i], lip_[i] = (((FALL_[60] * l) >> 8) * (256 - k)) >> 8, gilt_[i] = (EDGE_[60] * (256 - k)) >> 8;
       }
       if (bright(body[n]) || bright(rim[n])) last = n;
       under = c;
@@ -270,13 +270,13 @@ void draw() {
         const int32_t v0 = (3 * ab + cd) >> 4, v1 = (3 * ba + dc) >> 4, v2 = (ab + 3 * cd) >> 4, v3 = (ba + 3 * dc) >> 4;
         // an LED of a sheet, bright by the sheet's own edge and dark under the next
         const auto sheet = [&](int32_t x, int32_t y, int32_t v, uint32_t p, uint32_t m, int32_t start, uint32_t face, uint32_t firm) __attribute__((always_inline)) {
-          const int32_t from = imin(255, (((v & 4095) * per) >> 16) + start), to = clip((per >> 4) - from, 0, 255);
+          const int32_t from = imin(255, (((v & 4095) * per) >> 16) + start), to = clip((start ? (per >> 5) + 60 : per >> 4) - from, 0, 255);
           put(x, y, p, m, (((FALL_[from] * SHADE_[to]) >> 8) * face) >> 8, (EDGE_[from] * firm) >> 8);
         };
         const int32_t n = a >> 12;
         if (n >= 0 && n == b >> 12 && n == c >> 12 && n == d >> 12) {
           // all four are of one sheet
-          const int32_t part = n ? PART_[(along + n * 150) & 255] : 256, start = n ? 0 : 28;
+          const int32_t part = n ? PART_[(along + n * 150) & 255] : 256, start = n ? 0 : 60;
           if (part < 8) continue;
           const uint32_t p = body[n], m = rim[n], fa = (face * part) >> 8, fi = (firm * part) >> 8;
           sheet(x, y, v0, p, m, start, fa, fi), sheet(x + 1, y, v1, p, m, start, fa, fi), sheet(x, y + 1, v2, p, m, start, fa, fi), sheet(x + 1, y + 1, v3, p, m, start, fa, fi);
@@ -290,7 +290,7 @@ void draw() {
             return;
           }
           const int32_t n = imin(LAYERS, v >> 12), part = n ? PART_[(along + n * 150) & 255] : 256;
-          if (part >= 8) sheet(x, y, v, body[n], rim[n], n ? 0 : 28, (face * part) >> 8, (firm * part) >> 8);
+          if (part >= 8) sheet(x, y, v, body[n], rim[n], n ? 0 : 60, (face * part) >> 8, (firm * part) >> 8);
         };
         led(x, y, v0), led(x + 1, y, v1), led(x, y + 1, v2), led(x + 1, y + 1, v3);
       }
