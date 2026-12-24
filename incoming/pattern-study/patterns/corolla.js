@@ -20,7 +20,7 @@
 const W = 64, H = 128, N = W * H;
 const TICK = 33333; // microseconds, 30 ticks a second
 const GX = 78, GY = 140, BINS = 512; // rays across the drop and down it, as the panel is taller than it is wide; steps of the squared radius
-const HUE = [[0x641a10, 0xff8232, 0xffb688], [0x8c2e14, 0xffc878, 0xffdfb0], [0x142882, 0xd7e1fa, 0xe7edfc], [0x062282, 0x3296ff, 0x88c2ff], [0x0a1478, 0x284bfa, 0x8296fc]]; // from the innermost light to the outermost: low, full, hottest
+const HUE = [[0x6e160a, 0xff7d2d, 0xffb78b], [0x8c2c14, 0xffc369, 0xffdeac], [0x731240, 0xff8ca5, 0xffbfcd], [0x2c1287, 0xa06eff, 0xcaafff], [0x06208c, 0x3296ff, 0x8ec5ff], [0x003260, 0x32d7eb, 0x8ee9f4]]; // from the innermost light to the outermost: low, full, hottest
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SIN = new Int32Array(1025); // Q14, Bhaskara's rational sine
@@ -59,20 +59,20 @@ for (let i = 0; i < 2048; i++) {
   SEEN[i] = Math.min(255, Math.floor((w * 256 * 8) / (w * 7 + 65536)));
 }
 const INV = Uint16Array.from({ length: 2048 }, (_, i) => Math.min(65535, Math.floor(2097152 / (i + 1)))); // to divide by that much light
-const TINT = new Uint32Array(65 * 256); // by how much of the light is the outer kind, and how bright it is
-for (let f = 0; f <= 64; f++)
+const TINT = new Uint32Array(81 * 256); // by how much of the light is the outer kind, and how bright it is
+for (let f = 0; f <= 80; f++)
   for (let l = 0; l < 256; l++) {
     const w = ease(Math.floor((l * 256) / 150)), h = ease(Math.floor(((l - 192) * 256) / 63));
     let c = 0;
     for (let s = 16; s >= 0; s -= 8) {
-      const e = Math.min(3, f >> 4), t = f - 16 * e, at = (k) => (((HUE[e][k] >> s) & 255) * (16 - t) + ((HUE[e + 1][k] >> s) & 255) * t) >> 4;
+      const e = Math.min(4, f >> 4), t = f - 16 * e, at = (k) => (((HUE[e][k] >> s) & 255) * (16 - t) + ((HUE[e + 1][k] >> s) & 255) * t) >> 4;
       c = c * 256 + ((((((at(0) * (256 - w) + at(1) * w) >> 8) * l) >> 8) * (256 - h) + ((at(2) * l) >> 8) * h) >> 8);
     }
     TINT[f * 256 + l] = c;
   }
 const SIDE = new Int32Array(W), TALL = new Int32Array(H); // the light thins toward the edges of the panel, so that nothing is cut off there
-for (let x = 0; x < W; x++) SIDE[x] = ease(Math.floor(((2 * Math.min(x, W - 1 - x) + 1) * 256) / 18));
-for (let y = 0; y < H; y++) TALL[y] = ease(Math.floor(((2 * Math.min(y, H - 1 - y) + 1) * 256) / 32));
+for (let x = 0; x < W; x++) SIDE[x] = ease(Math.floor(((2 * Math.min(x, W - 1 - x) + 1) * 256) / 6));
+for (let y = 0; y < H; y++) TALL[y] = ease(Math.floor(((2 * Math.min(y, H - 1 - y) + 1) * 256) / 10));
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 // how far the clocks go in a tick, 2^32 to a turn
 const PACE = [830000, 1640000, 1090000, 1260000, 1860000, 620000, 1460000, 740000, 2040000, 1160000, 2900000, 520000];
@@ -118,7 +118,7 @@ function sim(s) {
 // the drop's own curve by the squared radius: how much a ray is bent toward the middle for each step out, Q13
 function curve(s) {
   const { T, E, M, slack } = s, k2 = s.is[1], k3 = s.is[2], k4 = s.is[3], lo = -8 + ((k4 * (k4 < 0 ? 10 : 58)) >> 8), hi = 34 + ((k4 * (k4 < 0 ? 24 : 30)) >> 8);
-  s.dim = 256 - ((k4 * (k4 < 0 ? 240 : 216)) >> 8);
+  s.dim = 256 - ((k4 * (k4 < 0 ? 190 : 216)) >> 8);
   // the lamp, by how far a ray is to its side of the drop
   for (let i = 0; i < 64; i++) s.LIT[i] = (ease(Math.floor(((i - 32 + lo) * 256) / hi)) * s.dim) >> 8;
   const al = ((-2600 + k2 * 9 + ((2000 * sway(s, 8, 2)) >> 14)) * slack + 2400 * (256 - slack)) >> 8, ep = 1500 + ((900 * sway(s, 4, 9)) >> 14), rip = ((1600 + ((k3 * (k3 < 0 ? 1600 : 500)) >> 8)) * slack) >> 8, wave = 270000 + (k3 > 0 ? k3 * 400 : 0), run = s.ph[10] >>> 16;
@@ -126,7 +126,7 @@ function curve(s) {
     const r = RAD[i], near = ease((r - 4000) >> 5);
     T[i] = al - ((ep * i) >> 9) + ((((rip * near) >> 8) * cos(((r * (wave >> 4)) >> 10) - run)) >> 14);
     // how much light goes through: none at the very rim, and none in the middle, where it would all come down in a knot
-    E[i] = (ease((15200 - r) >> 5) * ease(((r - 4100) * 3) >> 6) * 800) >> 16;
+    E[i] = (ease((15200 - r) >> 5) * ease(((r - 4100) * 3) >> 6) * 1150) >> 16;
     M[i] = 28 + ((ease(((r - 6400) * 3) >> 7) * 199) >> 8);
   }
 }
@@ -143,9 +143,9 @@ function frame(s, first) {
     l = Math.min(l, U), r = Math.max(r, U), a = Math.min(a, V), b = Math.max(b, V);
   }
   // Q8 LEDs to a unit of the drop
-  const w = clip(Math.floor(((29 * 256 + ((1000 * sway(s, 7, 3)) >> 14)) * 16384) / Math.max(1, r - l)), 2800, 16000), h = clip(Math.floor(((84 * 256 + ((2500 * sway(s, 6, 8)) >> 14)) * 16384) / Math.max(1, b - a)), 6800, (w * 46) >> 4), by = first ? 0 : 5;
+  const w = clip(Math.floor(((36 * 256 + ((1500 * sway(s, 7, 3)) >> 14)) * 16384) / Math.max(1, r - l)), 2800, 16000), h = clip(Math.floor(((110 * 256 + ((4000 * sway(s, 6, 8)) >> 14)) * 16384) / Math.max(1, b - a)), 6800, (w * 48) >> 4), by = first ? 0 : 5;
   s.sx += (w - s.sx) >> by, s.sy += (h - s.sy) >> by;
-  s.cx += (8192 - ((1300 * cos(s.lamp)) >> 14) - ((((l + r) >> 1) * s.sx) >> 13) - s.cx) >> by, s.cy += (16384 - ((1800 * sin(s.lamp)) >> 14) - ((((a + b) >> 1) * s.sy) >> 13) - s.cy) >> by;
+  s.cx += (8192 - ((700 * cos(s.lamp)) >> 14) - ((((l + r) >> 1) * s.sx) >> 13) - s.cx) >> by, s.cy += (16384 - ((1200 * sin(s.lamp)) >> 14) - ((((a + b) >> 1) * s.sy) >> 13) - s.cy) >> by;
 }
 function trace(s) {
   const { F, T, E, M, LIT } = s, p = s.turn = (s.turn + 1) & 15, ox = OX[p], oy = OY[p];
@@ -199,7 +199,7 @@ export function update(dt, input, params) {
   }
 }
 export function draw(display, params) {
-  const { F } = params.st, wash = 7 + ((7 * sway(params.st, 8, 11)) >> 14);
+  const { F } = params.st, wash = 14 + ((14 * sway(params.st, 8, 11)) >> 14);
   for (let y = 0, o = 0; y < H; y++) {
     const tall = TALL[y];
     for (let x = 0; x < W; x++, o++) {

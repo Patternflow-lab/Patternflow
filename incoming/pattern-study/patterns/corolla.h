@@ -41,7 +41,7 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W = 64, H = 128, N = W * H;
 constexpr int32_t TICK = 33333;                      // microseconds, 30 ticks a second
 constexpr int32_t GX = 78, GY = 140, BINS = 512;     // rays across the drop and down it, as the panel is taller than it is wide; steps of the squared radius
-static const uint32_t HUE[5][3] = {{0x641a10, 0xff8232, 0xffb688}, {0x8c2e14, 0xffc878, 0xffdfb0}, {0x142882, 0xd7e1fa, 0xe7edfc}, {0x062282, 0x3296ff, 0x88c2ff}, {0x0a1478, 0x284bfa, 0x8296fc}};  // from the innermost light to the outermost: low, full, hottest
+static const uint32_t HUE[6][3] = {{0x6e160a, 0xff7d2d, 0xffb78b}, {0x8c2c14, 0xffc369, 0xffdeac}, {0x731240, 0xff8ca5, 0xffbfcd}, {0x2c1287, 0xa06eff, 0xcaafff}, {0x06208c, 0x3296ff, 0x8ec5ff}, {0x003260, 0x32d7eb, 0x8ee9f4}};  // from the innermost light to the outermost: low, full, hottest
 // how far the clocks go in a tick, 2^32 to a turn
 constexpr int32_t CLOCKS = 12;
 static const uint32_t PACE[CLOCKS] = {830000, 1640000, 1090000, 1260000, 1860000, 620000, 1460000, 740000, 2040000, 1160000, 2900000, 520000};
@@ -122,14 +122,14 @@ static void sim() {
 // the drop's own curve by the squared radius: how much a ray is bent toward the middle for each step out, Q13
 static void curve() {
   const int32_t k2 = is_[1], k3 = is_[2], k4 = is_[3], lo = -8 + ((k4 * (k4 < 0 ? 10 : 58)) >> 8), hi = 34 + ((k4 * (k4 < 0 ? 24 : 30)) >> 8);
-  dim = 256 - ((k4 * (k4 < 0 ? 240 : 216)) >> 8);
+  dim = 256 - ((k4 * (k4 < 0 ? 190 : 216)) >> 8);
   for (int32_t i = 0; i < 64; i++) LIT[i] = (ease((i - 32 + lo) * 256 / hi) * dim) >> 8;
   const int32_t al = ((-2600 + k2 * 9 + ((2000 * sway(8, 2)) >> 14)) * slack + 2400 * (256 - slack)) >> 8, ep = 1500 + ((900 * sway(4, 9)) >> 14), rip = ((1600 + ((k3 * (k3 < 0 ? 1600 : 500)) >> 8)) * slack) >> 8, wave = 270000 + (k3 > 0 ? k3 * 400 : 0), run = ph[10] >> 16;
   for (int32_t i = 0; i < BINS; i++) {
     const int32_t r = RAD[i];
     T[i] = al - ((ep * i) >> 9) + ((((rip * ease((r - 4000) >> 5)) >> 8) * cos16(((r * (wave >> 4)) >> 10) - run)) >> 14);
     // how much light goes through: none at the very rim, and none in the middle, where it would all come down in a knot
-    E[i] = (ease((15200 - r) >> 5) * ease(((r - 4100) * 3) >> 6) * 800) >> 16;
+    E[i] = (ease((15200 - r) >> 5) * ease(((r - 4100) * 3) >> 6) * 1150) >> 16;
   }
 }
 // how far the light reaches, from three rings of rays, those the lamp is on, so that the picture fills the panel and stays on it
@@ -145,9 +145,9 @@ static void frame(bool first) {
     l = imin(l, U), r = imax(r, U), a = imin(a, V), b = imax(b, V);
   }
   // Q8 LEDs to a unit of the drop
-  const int32_t w = clip(((29 * 256 + ((1000 * sway(7, 3)) >> 14)) * 16384) / imax(1, r - l), 2800, 16000), h = clip(((84 * 256 + ((2500 * sway(6, 8)) >> 14)) * 16384) / imax(1, b - a), 6800, (w * 46) >> 4), by = first ? 0 : 5;
+  const int32_t w = clip(((36 * 256 + ((1500 * sway(7, 3)) >> 14)) * 16384) / imax(1, r - l), 2800, 16000), h = clip(((110 * 256 + ((4000 * sway(6, 8)) >> 14)) * 16384) / imax(1, b - a), 6800, (w * 48) >> 4), by = first ? 0 : 5;
   sx += (w - sx) >> by, sy += (h - sy) >> by;
-  cx += (8192 - ((1300 * cos16(lamp)) >> 14) - ((((l + r) >> 1) * sx) >> 13) - cx) >> by, cy += (16384 - ((1800 * sin16(lamp)) >> 14) - ((((a + b) >> 1) * sy) >> 13) - cy) >> by;
+  cx += (8192 - ((700 * cos16(lamp)) >> 14) - ((((l + r) >> 1) * sx) >> 13) - cx) >> by, cy += (16384 - ((1200 * sin16(lamp)) >> 14) - ((((a + b) >> 1) * sy) >> 13) - cy) >> by;
 }
 static void trace() {
   turn_ = (turn_ + 1) & 15;
@@ -186,7 +186,7 @@ static void hand(int32_t by) {
 
 void setup() {
   if (!F) F = (uint32_t*)PFMem::alloc(N * sizeof(uint32_t));
-  if (!TINT) TINT = (uint32_t*)PFMem::alloc(65 * 256 * sizeof(uint32_t));
+  if (!TINT) TINT = (uint32_t*)PFMem::alloc(81 * 256 * sizeof(uint32_t));
   if (!F || !TINT) return;
   for (int32_t i = 0; i <= 512; i++) {
     const int32_t a = i * (512 - i), s = (int32_t)(((int64_t)a * 262144) / (1310720 - 4 * a));
@@ -210,9 +210,9 @@ void setup() {
     SEEN[i] = imin(255, w * 256 * 8 / (w * 7 + 65536));
     INV[i] = imin(65535, 2097152 / (i + 1));
   }
-  for (int32_t f = 0; f <= 64; f++)
+  for (int32_t f = 0; f <= 80; f++)
     for (int32_t l = 0; l < 256; l++) {
-      const int32_t e = imin(3, f >> 4), t = f - 16 * e, w = ease(l * 256 / 150), h = ease((l - 192) * 256 / 63);
+      const int32_t e = imin(4, f >> 4), t = f - 16 * e, w = ease(l * 256 / 150), h = ease((l - 192) * 256 / 63);
       uint32_t c = 0;
       for (int32_t s = 16; s >= 0; s -= 8) {
         int32_t at[3];
@@ -221,8 +221,8 @@ void setup() {
       }
       TINT[f * 256 + l] = c;
     }
-  for (int32_t x = 0; x < W; x++) SIDE[x] = ease((2 * imin(x, W - 1 - x) + 1) * 256 / 18);
-  for (int32_t y = 0; y < H; y++) TALL[y] = ease((2 * imin(y, H - 1 - y) + 1) * 256 / 32);
+  for (int32_t x = 0; x < W; x++) SIDE[x] = ease((2 * imin(x, W - 1 - x) + 1) * 256 / 6);
+  for (int32_t y = 0; y < H; y++) TALL[y] = ease((2 * imin(y, H - 1 - y) + 1) * 256 / 10);
   for (int32_t i = 0; i < N; i++) F[i] = 0;
   hand(1024);
   for (int32_t k = 0; k < CLOCKS; k++) ph[k] = esp_random();
@@ -248,7 +248,7 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (F && TINT) {
     const uint32_t* f = F;
-    const int32_t wash = 7 + ((7 * sway(8, 11)) >> 14);
+    const int32_t wash = 14 + ((14 * sway(8, 11)) >> 14);
     for (int32_t y = 0; y < H; y++) {
       const int32_t tall = TALL[y];
       for (int32_t x = 0; x < W; x++, f++) {
