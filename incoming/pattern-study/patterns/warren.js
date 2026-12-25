@@ -2,7 +2,7 @@
 // Title:   Warren
 // Family:  space
 // Fabric:  depth
-// Idea:    A flight without end through a burrow whose walls are painted in stripes. The stripes bend with the walls, wrap round every opening and run off into the dark behind it, lime where the wall is near and blue where it is far, and there is always another hole inside the hole.
+// Idea:    A flight without end through a burrow whose walls are painted in stripes. The stripes bend with the walls, wrap round every opening and run off into the dark behind it. They go from ember through honey to cream as the wall comes near, the bare wall between them turns petrol blue, and there is always another hole inside the hole.
 // Author:  patternflow-lab
 // Date:    2026-12-25
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -12,9 +12,9 @@
 // @matrix 64x128
 // @knobs Maze=-1..1, Open=0..4, Paint=-1..1, Lens=-1..1
 //
-// Knob 1: Maze. What the flight goes through. At -1 it is a canyon, two walls that meet far away and stripes that burst out of the line between them; at 0 a burrow that branches everywhere; at 1 the walls have come apart into striped planets.
-// Knob 2: Open. How much of it is air. At 0 the walls are worn down to a web of glowing struts on black; at 4 they close in round the eye, and the stripes crowd to three times as many.
-// Knob 3: Paint. What is on the walls. At -1 nothing, they only glow; at 0 stripes; at 1 rows of diamonds.
+// Knob 1: Maze. What the flight goes through. At -1 it is a canyon, two walls that meet far away and stripes that burst out of the line between them; at 0 a burrow that branches everywhere; at 1 the walls have come apart into striped planets that hang together by thin bridges, and the bridges part and join.
+// Knob 2: Open. How much of it is air. At 0 the walls are worn down to a web of glowing struts on black; at 4 they close in round the eye, and the stripes crowd to four times as many.
+// Knob 3: Paint. What is on the walls. At -1 nothing, they only glow; at 0 stripes; at 1 a net of diamonds.
 // Knob 4: Lens. At -1 a long lens, and a few broad stripes fill the panel; at 1 one so wide that it sees behind itself, and the whole maze is a ball.
 // Buttons: K1 tap blows the walls open: the burrow is a web for a moment and the flight shoots through it, and then it heals.
 
@@ -29,8 +29,8 @@ const FAR = 80000; // the rays go no further than this, 65536 to a turn of the m
 const RATE = [2100000, 3700000, 6030000, 4230000, 1130000, 2570000, 1630000, 890000];
 // from far to near: the painted stripe, and the wall between
 const PAINT = [
-  [0x040310, 0x1838a8, 0x00a0b8, 0x58d070, 0xffe898],
-  [0x000000, 0x000000, 0x000000, 0x180410, 0xb82038],
+  [0x100604, 0x7a2c08, 0xc87c14, 0xf4bc64, 0xfae4cc],
+  [0x000000, 0x000000, 0x000000, 0x021c32, 0x084a78],
 ];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -52,7 +52,7 @@ for (let i = 0; i < 1024; i++) OVER[i] = Math.floor(33554432 / (1024 + i));
 const PER = new Int32Array(1024);
 for (let i = 0; i < 1024; i++) PER[i] = (Math.min(180, Math.floor(130000 / (32 * i + 16))) * clip(1008 - i, 0, 256)) >> 8;
 const FOG = new Int32Array(128); // Q8, how much of the light comes back from there, 1024 to a step where it is thickest
-for (let i = 0, v = 108 * 65536; i < 128; i++) {
+for (let i = 0, v = 122 * 65536; i < 128; i++) {
   FOG[i] = Math.min(256, v >> 14);
   v -= Math.floor(v / 51);
 }
@@ -64,7 +64,7 @@ const root = (n) => {
 };
 // how light a wall is by the square of how squarely it faces the lamp
 const FACE = new Int32Array(257);
-for (let i = 0; i <= 256; i++) FACE[i] = 30 + ((root(i * 256) * 226) >> 8);
+for (let i = 0; i <= 256; i++) FACE[i] = 6 + (((root(i * 256) * 3 + i) * 250) >> 10);
 // for each corner: how far it is from the middle of the panel, 16ths of an LED, and one over that
 const REACH = new Int32Array(CORNERS), PART = new Int32Array(CORNERS);
 for (let j = 0, n = 0; j < CY; j++) for (let i = 0; i < CX; i++, n++) {
@@ -103,18 +103,18 @@ function newState() {
 const swing = (s, i, by) => (fine(s.ph[i] >>> 16) * by) >> 14;
 
 // How often the paint turns in a turn of the maze, Q8, across the way ahead and along it. Planets take more stripes, and in the canyon the stripes run nearly along the way.
-// A narrow burrow takes four times as many, or two through a wide lens.
+// A narrow burrow takes four times as many, or two through a wide lens, and diamonds are half as big.
 const extra = (s) => (Math.max(0, (s.k[1] >> 7) - 1024) * (384 - (Math.max(0, s.k[3]) >> 8))) >> 8;
 // And it swings about that by itself, so the stripes swell and lean over the minutes.
-const tight = (s) => 512 + (Math.max(0, s.k[0]) >> 8) + extra(s) + swing(s, 5, 250);
-const lane = (s) => 512 + (s.k[0] > 0 ? s.k[0] >> 8 : (s.k[0] * 360) >> 16) + extra(s) + swing(s, 6, 250);
+const tight = (s) => 580 + (Math.max(0, s.k[0]) >> 8) + extra(s) + (Math.max(0, s.k[2]) >> 7) + swing(s, 5, 250);
+const lane = (s) => 580 + (s.k[0] > 0 ? s.k[0] >> 8 : (s.k[0] * 360) >> 16) + extra(s) + (Math.max(0, s.k[2]) >> 7) + swing(s, 6, 250);
 
 function step(s, want) {
   const { ph, k } = s;
   for (let i = 0; i < CLOCKS; i++) ph[i] += RATE[i];
   for (let i = 0; i < 4; i++) k[i] += (want[i] - k[i]) >> 3;
   s.blow -= (s.blow + 63) >> 6;
-  const go = 5600 + (s.blow >> 2); // 16ths
+  const go = 4300 + (s.blow >> 2); // 16ths
   s.z = (s.z + go) & 0xfffff;
   s.slide = (s.slide + 260 + (((go >> 4) * lane(s)) >> 8)) & 0xffff;
 }
@@ -160,7 +160,7 @@ function land(st, n, s, g) {
     if (!rim) s += more, X = (dx * s) >> 12, Y = (dy * s) >> 12, Z = (dz * s) >> 12;
     // the square of the cosine between it and the ray, for the lamp is at the eye
     const t = to * to, nn = nx * nx + ny * ny + nz * nz + 1, h = Math.clz32(nn);
-    const face = rim ? 44 : FACE[Math.min(256, (((t << (h - 1)) >>> 20) * OVER[((nn << h) >>> 21) & 1023]) >> 17)];
+    const face = rim ? 28 : FACE[Math.min(256, (((t << (h - 1)) >>> 20) * OVER[((nn << h) >>> 21) & 1023]) >> 17)];
     // and the last of the light fades out where the rays end
     l = (((face * FOG[Math.min(127, ((s >> 10) * clear) >> 8)]) >> 8) * clip((FAR - s) >> 6, 0, 255)) >> 8;
   }
@@ -198,8 +198,10 @@ function turn(s) {
   const still = 256 - ((CA * 5) >> 3), roll = (ph[0] >>> 16) + swing(s, 1, 6000), yaw = swing(s, 2, (6400 * still) >> 8), nod = swing(s, 3, (7000 * still) >> 8);
   const cr = fine(roll + 16384), sr = fine(roll), cy = fine(yaw + 16384), sy = fine(yaw), cp = fine(nod + 16384), sp = fine(nod);
   const crsy = (cr * sy) >> 14, srsy = (sr * sy) >> 14;
-  const m0 = (cr * cy) >> 14, m1 = -((sr * cy) >> 14), m2 = sy;
-  const m3 = (sr * cp - crsy * sp) >> 14, m4 = (cr * cp + srsy * sp) >> 14, m5 = (cy * sp) >> 14;
+  // the maze is stretched a little one way and squeezed the other, and slowly back, so its openings are never twice the same
+  const wide = 256 + swing(s, 4, 50), tall = 512 - wide;
+  const m0 = (((cr * cy) >> 14) * wide) >> 8, m1 = (-((sr * cy) >> 14) * wide) >> 8, m2 = (sy * wide) >> 8;
+  const m3 = (((sr * cp - crsy * sp) >> 14) * tall) >> 8, m4 = (((cr * cp + srsy * sp) >> 14) * tall) >> 8, m5 = (((cy * sp) >> 14) * tall) >> 8;
   const m6 = (-crsy * cp - sr * sp) >> 14, m7 = (srsy * cp - cr * sp) >> 14, m8 = (cy * cp) >> 14;
   for (let j = 0, k = 0; j < CY; j++) for (let i = 0; i < CX; i++, k++) {
     const a = AX[k], b = AY[k], c = AZ[k], n = (j * NX + i) * 2;
@@ -217,10 +219,10 @@ export function draw(display, params) {
   const at = (s.k[1] + 128) >> 8, open = at + (((swing(s, 4, 150) + swing(s, 7, 150)) * Math.min(at, 1024 - at)) >> 9);
   const k2 = (open * (256 - Math.min(256, s.blow >> 7))) >> 8, bare = Math.max(0, 512 - k2), dots = Math.max(0, k3) >> 1;
   PL = Math.max(0, k1), CA = Math.max(0, -k1), GY = 256 - PL - CA;
-  high = (GY * line(k2, 22400, 3900, -9500) + PL * line(k2, 20000, 9000, 0) + CA * line(k2, 16000, -7000, -14000)) >> 8;
+  high = (GY * line(k2, 22400, 5200, -9500) + PL * line(k2, 20000, 9000, 0) + CA * line(k2, 16000, -10500, -14600)) >> 8;
   zed = (s.z >> 4) & 0xffff, slide = s.slide, lines = tight(s), along = lane(s);
   // the light carries further in the canyon, between the planets, and through a long lens
-  clear = Math.max(60, 256 - (((k1 < 0 ? -k1 * 190 : k1 * 140) + Math.max(0, -k4) * 110) >> 8));
+  clear = Math.max(44, 256 - (((k1 < 0 ? -k1 * 212 : k1 * 140) + Math.max(0, -k4) * 160) >> 8));
   // the lens: how far round it sees at the end of the panel, 65536ths of a turn to 16 LEDs
   const lens = 2200 + Math.trunc(((k4 - 15) * (k4 < 15 ? 1300 : 3600)) / (k4 < 15 ? 271 : 241)), dim = 54 + Math.max(0, (k4 - 15) >> 3);
   grind(s, lens);
@@ -254,7 +256,7 @@ export function draw(display, params) {
   }
 
   // the paint: how much of each phase, and how much more than half of the wall it takes
-  const pa = 256 - dots, more = (k3 < 0 ? -k3 * 100 : -k3 * 26) + bare * 50 + CA * 24 - 1500 + swing(s, 7, 4000);
+  const pa = 256 - dots, more = (k3 < 0 ? -k3 * 100 : -k3 * 6) + bare * 50 + CA * 24 - 3000 + swing(s, 7, 4000);
   const level = (a, b, per) => {
     const v = (dots ? (cos(a) * pa + cos(b) * dots) >> 8 : cos(a)) + more;
     return clip(((v * per) >> 14) + 4, 0, 8);
