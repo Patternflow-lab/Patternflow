@@ -15,9 +15,10 @@
 // every crossing goes into tables. An LED then finds its crossing in a map
 // (48 KB from PFMem) and is four additions, four multiplications and five
 // looks into the tables; only balls take more. The map is drawn again only
-// while Count or Wrap is turned; the whorl is the dear one, with a square root
-// of fifteen steps, a division for the angle and a logarithm from a table for
-// each LED of the right half, and the left half is its mirror. The seven
+// while Beads, Count or Wrap is turned; the sheaf and the whorl are the dear
+// ones, with a square root of fifteen steps, a division for the angle and a
+// logarithm from a table for each LED of the right half, and the left half is
+// its mirror. The seven
 // seconds the cloth has been going before anyone looks are run by the first
 // update(). No libm, and nothing allocated after setup().
 
@@ -66,8 +67,8 @@ struct Look {
 };
 static Look* map_ = nullptr;
 static int32_t k[4];
-static int32_t rings = 0, acc = 0, next_ = 40, pitch_ = -1, wrap_ = 0;
-static bool begun = false;
+static int32_t rings = 0, acc = 0, next_ = 40, pitch_ = -1, wrap_ = 0, square_ = 0;
+static bool begun = false, shade_ = false;  // shade_: the map has shade of its own
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
 static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -154,18 +155,24 @@ static void tick(const int32_t* want) {
   rings = n;
 }
 
-static void lay(int32_t pitch, int32_t wrap) {
-  if (pitch == pitch_ && wrap == wrap_) return;
-  pitch_ = pitch, wrap_ = wrap;
-  const int32_t w = clip(wrap - 20, 0, 236), r = clip(-20 - wrap, 0, 236), q = 11863283 / pitch;  // 65536 / sqrt 2 / pitch, Q8
+// what Wrap asks of the cloth: opened out at 0, flat a quarter of the way down
+static inline int32_t bend(int32_t v) { return 25600 + (((v >> 8) * (v < 0 ? 356 : 156)) >> 8) * 256; }
+
+// The straps cross at 63 degrees from the level, so the gaps between them stand up like the panel; balls are laid square.
+static void lay(int32_t pitch, int32_t wrap, int32_t beads) {
+  if (pitch == pitch_ && wrap == wrap_ && beads == square_) return;
+  pitch_ = pitch, wrap_ = wrap, square_ = beads;
+  const int32_t across = 323 - ((67 * beads) >> 8), down = 164 + ((92 * beads) >> 8);
+  const int32_t w = clip(wrap - 20, 0, 236), r = clip(-20 - wrap, 0, 236), q = 11863283 / pitch, qx = (q * across) >> 8, qy = (q * down) >> 8;  // 65536 / sqrt 2 / pitch, Q8
   if (w) {
     // LEDs from the middle down to the hub, how many straps go round it, and how far from it the cloth keeps its size
     const int32_t hub = least(300, 90 * (236 - w) / w), n = pitch > 5000 ? 8 : pitch > 2900 ? 16 : 32;
-    const int32_t near_ = n * pitch * 1475 / 6553, R0 = (hub >= 120 ? hub * 256 : hub <= 70 ? near_ : near_ + (hub - 70) * (30720 - near_) / 50) >> 4, l0 = ln16(R0 * 4096);
+    const int32_t near_ = n * pitch * 1475 / 6553 * 256 / across, R0 = (hub >= 120 ? hub * 256 : hub <= 70 ? near_ : near_ + (hub - 70) * (30720 - near_) / 50) >> 4, l0 = ln16(R0 * 4096);
+    shade_ = hub < 80;
     for (int32_t y = 0; y < H; y++)
       for (int32_t x = 0; x < 32; x++) {
         const int32_t u = x * 16 + 8, v = 16 * hub + 1016 - y * 16, d = most(16, root(u * u + v * v));  // Q4 from the hub, on the right; the left is its mirror
-        const int32_t X = ((16384 - angle(u, v)) * R0 / 652 * q) >> 16, Y = (-((((ln16(d * 4096) - l0) >> 4) * R0) >> 8) * q) >> 16;
+        const int32_t X = ((16384 - angle(u, v)) * R0 / 652 * qx) >> 16, Y = (-((((ln16(d * 4096) - l0) >> 4) * R0) >> 8) * qy) >> 16;
         const int32_t s = clip((d - 90) * 2, 0, 256);
         map_[y * W + 32 + x] = {(int16_t)(Y + X), (int16_t)(Y - X), (int16_t)s};
         map_[y * W + 31 - x] = {(int16_t)(Y - X), (int16_t)(Y + X), (int16_t)s};
@@ -174,11 +181,12 @@ static void lay(int32_t pitch, int32_t wrap) {
   }
   // first the cloth folds over from the left as far as the middle, then either half goes round a rope 32 LEDs thick
   const int32_t f = least(118, r), g = (r - f) * 2, m = -(8192 * (118 - f) / 118);
+  shade_ = g > 0;
   for (int32_t x = 0; x < W; x++) {
     const int32_t x0 = x * 256 - 8064, x1 = r && x0 < m ? 2 * m - x0 : x0, o = clip(x1 - 4096, -4096, 4096), c = root(16777216 - o * o);
-    const int32_t X = (mid(x1, (angle(c, o) * 25736) >> 16, g) * q) >> 16, s = mid(256, least(256, (c * 300) >> 12), g);
+    const int32_t X = (mid(x1, (angle(c, o) * 25736) >> 16, g) * qx) >> 16, s = mid(256, least(256, (c * 300) >> 12), g);
     for (int32_t y = 0; y < H; y++) {
-      const int32_t Y = ((y * 256 - 16256) * q) >> 16;
+      const int32_t Y = ((y * 256 - 16256) * qy) >> 16;
       map_[y * W + x] = {(int16_t)(Y + X), (int16_t)(Y - X), (int16_t)s};
     }
   }
@@ -228,7 +236,7 @@ void update(float dt, const InputFrame& input) {
     clip(PFMath::ifloor(beadsK * 256.0f + 0.5f), -256, 256) * 256,
     clip(PFMath::ifloor(countK * 256.0f + 0.5f), 0, 1024) * 256,
     clip(PFMath::ifloor(threadK * 256.0f + 0.5f), -256, 256) * 256,
-    clip(PFMath::ifloor(wrapK * 256.0f + 0.5f), -256, 256) * 256,
+    bend(clip(PFMath::ifloor(wrapK * 256.0f + 0.5f), -256, 256) * 256),
   };
   if (!begun) {
     begun = true;
@@ -242,7 +250,7 @@ void update(float dt, const InputFrame& input) {
     rings = acc = 0, next_ = 40, pitch_ = -1;
     for (int32_t i = 0; i < 450; i++) tick(want);  // seven seconds before anyone looks
   }
-  lay(along(PITCH, whole(k[1])), whole(k[3]));
+  lay(along(PITCH, whole(k[1])), whole(k[3]), most(0, whole(k[0])));
   if (input.btnPressed[0]) {
     const Look& o = map_[64 * W + 32];
     const int32_t i = (o.u + slide(3)) >> 8, j = (o.v + 8192 + slide(4)) >> 8;  // the crossing in the middle of the panel
@@ -252,7 +260,7 @@ void update(float dt, const InputFrame& input) {
   for (; acc >= TICK; acc -= TICK) tick(want);
 }
 
-template <bool balls, bool bent>
+template <bool balls, bool shade>
 static void weave(int32_t beads) {
   const int32_t du = slide(3), dv = 8192 + slide(4);
   const Look* o = map_;
@@ -278,7 +286,7 @@ static void weave(int32_t beads) {
       const Strap& s = c->strap[brass];
       const int32_t high = s.at + ((s.slope[on >> 7] * size_(on - 128)) >> 7);
       int32_t light = c->shine + RUN[((s.lamp + run * 32) & 65535) >> 6];
-      if (bent) light = (light * o->s) >> 8;
+      if (shade) light = (light * o->s) >> 8;
       const uint32_t rgb = DYE[(brass ? 0 : 512) + least(511, (((back * high) >> 8) * light) >> 8)];
       PFCanvas::setPixel(X, Y, rgb >> 16, rgb >> 8, rgb);
     }
@@ -288,7 +296,7 @@ static void weave(int32_t beads) {
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!map_ || !here_) return;
-  lay(along(PITCH, whole(k[1])), whole(k[3]));
+  lay(along(PITCH, whole(k[1])), whole(k[3]), most(0, whole(k[0])));
   const int32_t thread = quick(whole(k[2])), beads = most(0, whole(k[0]));
   // how far a strap is split into cords, or worn to a wire; half its width in 256ths of the way to the next, and one over it
   const int32_t split = thread < 0 ? -thread : 0, worn = thread > 0 ? thread : 0, wide = 112 + ((split * 14) >> 8) - ((worn * 66) >> 8), inv = 32768 / wide;
@@ -316,9 +324,8 @@ void draw() {
                   (int32_t)(at[8 + (((c >> 3) - i) & 7)] >> 16)};
     x.shine = shine[c], x.top = here >= 128;
   }
-  const bool bent = wrap_ > 20 || wrap_ < -138;  // the map has shade of its own
-  if (beads) bent ? weave<true, true>(beads) : weave<true, false>(beads);
-  else bent ? weave<false, true>(0) : weave<false, false>(0);
+  if (beads) shade_ ? weave<true, true>(beads) : weave<true, false>(beads);
+  else shade_ ? weave<false, true>(0) : weave<false, false>(0);
   PFCanvas::present();
 }
 }  // namespace WarpSpeed
