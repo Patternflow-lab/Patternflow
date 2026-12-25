@@ -2,7 +2,7 @@
 // Title:   Warp Speed
 // Family:  textile
 // Fabric:  weave
-// Idea:    A cloth woven of thick straps, brass one way and plum the other. A light races along every strap with a tail behind it, dives under each strap that crosses it and comes up on the far side. Which of the two lies on top keeps changing, so great patches of brass and of plum wander over the cloth, and every few seconds a ring runs out from somewhere and turns the cloth over as it passes.
+// Idea:    A cloth woven of thick straps, brass one way and crimson the other. A light races along every strap with a tail behind it, dives under each strap that crosses it and comes up on the far side. Which of the two lies on top keeps changing, so great patches of brass and of crimson wander over the cloth, and every few seconds a ring runs out from somewhere and turns the cloth over as it passes.
 // Author:  patternflow-lab
 // Date:    2026-12-25
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -23,7 +23,7 @@ const TICK = 16667; // microseconds, 60 ticks a second
 const LONG = 64, CELLS = LONG * 8; // the cloth comes round every 64 crossings down and every 16 across
 const RINGS = 12; // there is room for
 const PITCH = [7168, 5376, 4096, 2816, 1920]; // from strap to strap at each whole turn of Count, Q8 LEDs
-const BRASS = [0x000000, 0x542a10, 0xbe9258, 0xf6deac, 0xfff6e0], PLUM = [0x000000, 0x2a183c, 0x6c4a98, 0xb894e4, 0xf8f0ff];
+const BRASS = [0x000000, 0x463810, 0xbca45c, 0xf8ecb4, 0xfffae4], CRIMSON = [0x000000, 0x300c18, 0x8c2844, 0xe07c88, 0xffe8e4];
 const DRIFT = [5000000, 3400000, 4200000, 2100000, 3000000, 2600000]; // what each of the six slow phases gains a tick, 2^32 to a turn
 const PACE = 20000000; // and a light
 
@@ -62,7 +62,7 @@ for (let i = 0; i < 1024; i++) {
 // the two dyes by how much light falls on them, 512 of each
 const DYE = new Int32Array(1024);
 for (let i = 0; i < 1024; i++) {
-  const T = i < 512 ? BRASS : PLUM, v = Math.min(1023, ((i & 511) * (i < 512 ? 7 : 8)) >> 2), g = v >> 8;
+  const T = i < 512 ? BRASS : CRIMSON, v = Math.min(1023, ((i & 511) * (i < 512 ? 7 : 8)) >> 2), g = v >> 8;
   for (let s = 0; s < 24; s += 8) DYE[i] |= mid((T[g] >> s) & 255, (T[g + 1] >> s) & 255, v & 255) << s;
 }
 // the natural logarithm, Q16 in and out
@@ -99,7 +99,7 @@ function newState() {
     k: new Int32Array(4), acc: 0, next: 40, phase: new Uint32Array(6),
     // of every crossing: how far the brass is on top of 256, which way it leans, which side of the cloth is up, how much it still glows from being turned, and how light it lies
     lift: new Int32Array(CELLS), lean: new Int32Array(CELLS), side: new Int32Array(CELLS), glow: new Int32Array(CELLS), shine: new Int32Array(CELLS),
-    at: new Uint32Array(16), go: new Int32Array(16), // the light on each of eight brass straps, and on eight of plum
+    at: new Uint32Array(16), go: new Int32Array(16), // the light on each of eight brass straps, and on eight of crimson
     sum: new Int32Array(RINGS), dif: new Int32Array(RINGS), far: new Int32Array(RINGS), rings: 0,
     U: new Int32Array(W * H), V: new Int32Array(W * H), S: new Int32Array(W * H), pitch: -1, wrap: 0,
   };
@@ -130,7 +130,7 @@ function tick(s, want) {
   }
   const k = whole(s.k[0]), apart = k < 0 ? -k : 0, dim = 256 - ((Math.max(0, quick(whole(s.k[2]))) * 230) >> 8);
   const a = s.phase[0] >>> 16, b = s.phase[1] >>> 16, c = s.phase[2] >>> 16, d = s.phase[3] >>> 16, e = s.phase[4] >>> 16, f = s.phase[5] >>> 16;
-  // Where brass strap i crosses plum strap j is kept by i + j, which grows down the panel, and by i; i - j grows across it.
+  // Where brass strap i crosses crimson strap j is kept by i + j, which grows down the panel, and by i; i - j grows across it.
   for (let sum = 0, p = 0; sum < LONG; sum++) {
     const down = (sum - 32) * 7000 + a, sway = sin((sum - 32) * 3300 + d) >> 1, pool = sin((sum - 32) * 3800 - e);
     for (let i = 0; i < 8; i++, p++) {
@@ -161,7 +161,7 @@ function tick(s, want) {
   }
   s.rings = n;
 }
-// Where on the cloth every LED looks, U across the brass and V across the plum, 256 to a strap, and how light it is there.
+// Where on the cloth every LED looks, U across the brass and V across the crimson, 256 to a strap, and how light it is there.
 function lay(s, pitch, wrap) {
   s.pitch = pitch;
   s.wrap = wrap;
