@@ -24,12 +24,12 @@ const NZ = 704; // quarter LEDs down the floor
 const NV = 736; // eighths of a LED up the wall
 const ROW = [18, 12, 22, 16, 20, 13, 25, 13, 18, 21, 11, 20, 16, 22, 13, 12]; // LEDs of glass in the sixteen windows of the wall: 512 LEDs with the wall after each
 const WALL = 15;
-const HIGH = [45, 27, 45, 36, 45, 18, 45, 36, 45, 45, 27, 45, 36, 45, 18, 45]; // and how high each one is
+const HIGH = [45, 36, 54, 36, 45, 27, 45, 36, 45, 45, 36, 45, 36, 54, 27, 45]; // and how high each one is
 const GLIDE = 200; // how far the lamp goes by in a tick, 2048ths of a LED
 const PANE = [80, 18, 10, 7, 5]; // LEDs across one pane
-const BAR = [120, 120, 120, 72, 42]; // half a bar between two, 64ths of a LED
+const BAR = [122, 122, 122, 72, 42]; // half a bar between two, 64ths of a LED
 const FIRST = [213, 36, 39, 115, 31, 19, 91, 208];
-const OPEN = 7.6;
+const OPEN = 499000;
 const DYE = [0x000000, 0x091516, 0x28443e, 0x8a8260, 0xdcc08c, 0xfcf0d4];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -96,7 +96,7 @@ function glaze(s, hard) {
   const thin = k1 < 0 ? 256 + k1 : 256 - (k1 >> 1), gu = (((BAR[k2] * thin) >> 8) * melt) >> 8;
   const tall = 256 + clip(-(s.k[3] >> 8), 0, 256);
   const up = slats ? [960, 576, 320, 240, 192][k2] : [2880, 960, 576, 411, 288][k2], gv = ((slats ? up >> 2 : k1 > 0 ? (BAR[k2] * thin) >> 8 : BAR[k2]) * melt) >> 8; // Q6, one pane and the bar over it
-  const wall = WALL - ((k1 < 0 ? -k1 * 12 : k1 * 7) >> 8);
+  const wall = WALL - ((k1 < 0 ? -k1 * 14 : k1 * 7) >> 8);
   for (let j = 0, i = 0; j < 16; j++) {
     const own = ROW[j] + WALL - wall, wide = own * 64, cols = slats ? 1 : Math.max(1, ((own + (PANE[k2] >> 1)) / PANE[k2]) | 0), pane = (wide / cols) | 0;
     // a window gets another height while it is out of sight, half a lap away
@@ -116,7 +116,7 @@ function glaze(s, hard) {
     set(s.GV, i, mix(256 - ((((w * 256) / up) | 0) * 80 >> 8), 220, bare));
   }
 }
-const GO = [1431655, 2008417, 995211, 1318007, 795364, 451003, 3009721, 2263823]; // how far each slow angle goes in a tick, 2^32ths of a turn: 50, 36, 72, 54, 90, 159, 24 and 32 seconds round
+const GO = [1431655, 2008417, 995211, 1318007, 1154000, 640000, 3009721, 2263823]; // how far each slow angle goes in a tick, 2^32ths of a turn: 50, 36, 72, 54, 62, 112, 24 and 32 seconds round
 function step(s, hard) {
   const { k, want, ph } = s;
   for (let i = 0; i < 4; i++) k[i] += (want[i] - k[i]) >> 2;
@@ -143,7 +143,7 @@ export function update(dt, input, params) {
   if (first) {
     // it opens near the same windows each time, with the light leaning in from the right
     for (let i = 0; i < 8; i++) s.ph[i] = (FIRST[i] << 24) + (rnd32() >>> 6);
-    s.off = OPEN * 65536 + (rnd32() >>> 18);
+    s.off = OPEN + (rnd32() >>> 19);
     for (let i = 0; i < 4; i++) s.k[i] = s.want[i];
     grow(s.LF);
     glaze(s, 1);
@@ -163,7 +163,7 @@ function cast(s) {
   const tilt = 256 + (k4 > 0 ? (k4 * 180) >> 8 : k4), rise = 256 - clip(tilt, 0, 256);
   const round = 40 + (k1 > 0 ? (k1 * 220) >> 8 : 0);
   for (let i = 0; i <= NZ; i++) {
-    const s8 = i * 64, deep = 6 * 256 + ((s8 * tilt) >> 8) + rise * 32, f = Math.floor((z * 16384) / (z + deep)); // Q14
+    const s8 = i * 64, deep = 6 * 256 + ((s8 * tilt) >> 8) + rise * 16, f = Math.floor((z * 16384) / (z + deep)); // Q14
     F[i] = f >> 4; // Q10
     // Q8 LED up the wall from the sill
     V[i] = clip((((up * (15180 - f)) >> 14) + ((((20500 - ((s8 * rise) >> 8)) * rise) >> 8) * f >> 14)) >> 5, 0, NV - 1);
@@ -200,7 +200,7 @@ function cast(s) {
 export function draw(display, params) {
   const s = params.st, { A } = s;
   A.fill(0);
-  const k3 = s.k[2] >> 8, cut = 30 + ((k3 * 150) >> 8);
+  const k3 = s.k[2] >> 8, cut = 30 + ((k3 * 160) >> 8);
   for (let i = 0; i < 256; i++) s.SH[i] = SOFT[clip(((i - cut) * 4) + 128, 0, 256)];
   cast(s);
   for (let y = 0, p = 0; y < H; y++)
