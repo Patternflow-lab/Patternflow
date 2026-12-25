@@ -47,8 +47,8 @@ constexpr int32_t PACE = 1400;                        // how fast a weight likes
 static const int16_t SIGN[MOST] = {256, -256, 256, -256, 256, 256, -256, 256, 256, -256, 256, -256};
 static const int16_t GIRTH[MOST] = {250, 226, 236, 256, 212, 240, 220, 256, 230, 214, 246, 224};  // how big each is among its fellows, Q8
 static const uint32_t RATE[8] = {5200000, 6900000, 1500000, 2300000, 900000, 3100000, 1300000, 2100000};  // how fast each clock runs, 2^32 to a turn
-static const uint32_t UP[5] = {0x000000, 0x361642, 0xa05c78, 0xf4bea4, 0xffeed4};
-static const uint32_t DOWN[5] = {0x000000, 0x0c1450, 0x3040c8, 0x7c98ff, 0xc8dcff};
+static const uint32_t UP[5] = {0x000000, 0x32240c, 0xa47a2c, 0xf4d288, 0xfff8dc};
+static const uint32_t DOWN[5] = {0x000000, 0x043422, 0x0c884e, 0x58d48c, 0xdefce4};
 
 float weaveK = 0.0f, heaveK = 2.0f, herdK = 0.0f, rollK = 0.06f;  // where the Lab opens them
 
@@ -110,14 +110,11 @@ void setup() {
     for (int32_t i = 0; i < 64; i++) {
       const int32_t g = imin(3, i >> 4), f = i - 16 * g, t = clip(128 + (k - 16) * 12, 0, 256);
       uint32_t c = 0;
-      int32_t most = 1;
       for (int32_t s = 16; s >= 0; s -= 8) {
         const int32_t d0 = (DOWN[g] >> s) & 255, d1 = (DOWN[g + 1] >> s) & 255, u0 = (UP[g] >> s) & 255, u1 = (UP[g + 1] >> s) & 255;
-        const int32_t v = mix(d0 + (((d1 - d0) * f) >> 4), u0 + (((u1 - u0) * f) >> 4), t);
-        c |= (uint32_t)v << s;
-        most = imax(most, v);
+        c |= (uint32_t)mix(d0 + (((d1 - d0) * f) >> 4), u0 + (((u1 - u0) * f) >> 4), t) << s;
       }
-      COL[k * 64 + i] = (uint32_t)imin(255, (5119 + most) / most) << 24 | c;  // and in the top byte how much of an LED it must cover to show
+      COL[k * 64 + i] = c;
     }
   for (int32_t i = 0; i < 3; i++) was[i] = 9999;
   fresh = true;
@@ -129,13 +126,13 @@ static inline int32_t reach(int32_t n) { return n == 1 ? 17400 : n == 2 ? 12000 
 // How the net lies: it turns a little one way and the other, and slides along; under rollers it lies square to the panel.
 static void pose(int32_t k2, int32_t k3, int32_t k4) {
   const int32_t thin = k4 < 0 ? 256 + k4 : 256, slack = k2 < 512 ? 176 + ((k2 * 80) >> 9) : 256 + (((k2 - 512) * 150) >> 9);
-  const int32_t wide = ((k3 < 0 ? 2432 - k3 * 5 : 2432 - ((k3 * 500) >> 8)) * slack) >> 8;
+  const int32_t wide = ((k3 < 0 ? 3600 - k3 * 5 : 3600 - ((k3 * 500) >> 8)) * slack) >> 8;
   pitch = imax(1100, wide - ((wide * (k4 > 0 ? k4 : 0) * 115) >> 16));  // a cell of the net, 256ths of an LED
   const int32_t a = (((sin16(at16(2)) * 6500 + sin16(at16(3)) * 3000) >> 14) * thin) >> 8, scale = 67108864 / pitch;
   ca = (cos16(a) * scale) >> 18, sa = (sin16(a) * scale) >> 18;  // 1024ths of a cell to 256 LEDs / 4096
   co = cos16(a) >> 6, si = sin16(a) >> 6;
   su = (((sin16(at16(4)) * 3000) >> 14) * thin) >> 8;
-  sv = (sv + 7) & 0xffffff;
+  sv = (sv + 9) & 0xffffff;
 }
 
 static void step() {
@@ -236,14 +233,14 @@ void update(float dt, const InputFrame& input) {
 }
 
 static inline int32_t top(int32_t k2) { return k2 < 512 ? 190 : 190 + (((k2 - 512) * 44) >> 9); }   // how hard a swell magnifies, Q8
-static inline int32_t deep(int32_t k2) { return k2 < 512 ? 170 + ((k2 * 112) >> 9) : 282; }          // and how hard a hole crowds
+static inline int32_t deep(int32_t k2) { return k2 < 512 ? 150 + ((k2 * 60) >> 9) : 210; }           // and how hard a hole crowds
 
 // What the net is made of: tables by the place in a cell and by the height of the net.
 static void weave(int32_t k1, int32_t k2) {
   if (was[0] == k1 && was[1] == k2) return;
   // half as wide as a line: along the net, the second one that lies between two of those, and across
-  const int32_t u = k1 < 0 ? imin(256, -k1 * 2) : k1, w = imax(0, -k1 * 2 - 256), between = 88 - ((u * u * 288) >> 16);
-  const int32_t along = k1 < 0 ? mix(mix(88, 54, u), -200, w) : mix(88, 220, u), across = k1 < 0 ? mix(mix(-200, 54, u), -200, w) : -2000;
+  const int32_t u = k1 < 0 ? imin(256, -k1 * 2) : k1, w = imax(0, -k1 * 2 - 256), between = 122 - ((u * u * 322) >> 16);
+  const int32_t along = k1 < 0 ? mix(mix(122, 54, u), -200, w) : mix(122, 220, u), across = k1 < 0 ? mix(mix(-200, 54, u), -200, w) : -2000;
   if (was[0] != k1)
     for (int32_t j = 0, i = 0; j < 64; j++)
       for (int32_t e = 0; e < 64; e++, i++) {
@@ -257,7 +254,7 @@ static void weave(int32_t k1, int32_t k2) {
     RAD[i] = k1 < 0 ? mix(mix(-200, mix(120, h > 0 ? 300 : 230, a), u), mix(340, h > 0 ? 480 : 400, a), w) : -2000;
     WIRE[i] = k1 < 0 ? (a * (u - w)) >> 11 : 0;
     ZOOM[i] = 65536 / (h > 0 ? 256 - ((high * a * 230) >> 16) : 256 + ((low * a * 230) >> 16));  // how much wider a cell is there, Q8
-    LEVEL[i] = 18 + ((a * (a + 40) * 30) >> 16);
+    LEVEL[i] = 24 + ((a * (a + 40) * 27) >> 16);
   }
 }
 // A weight's own shape: how high the net stands over it, and how far the net is drawn to it, both by the square of the way out. A ball, or a hoop.
@@ -315,7 +312,7 @@ static void lay(int32_t k2, int32_t k4) {
       u = i * 512 - 8064 - u, v = j * 512 - 16256 - v;
       to->u = su + ((u * ca - v * sa) >> 12), to->v = sv + ((u * sa + v * ca) >> 12);
       to->hi = clip(h + tide + (at >> 14), -256, 256);
-      to->li = clip(256 - (to->li >> 8), 130, 360);
+      to->li = (LEVEL[(to->hi + 256) >> 1] * clip(256 - (to->li >> 8), 130, 360)) >> 4;  // 16ths of a step in COL
     }
   }
 }
@@ -326,25 +323,40 @@ struct Look {
 };
 static int32_t cell, dot, lx, ly;
 static int32_t SILK[64];  // how far inside a stripe each of 64 places in half a cell is, 64ths of 3 LEDs
+template <bool DOTS>
 static inline void led(int32_t x, int32_t y, const Look& a) {
   const int32_t g = (a.h + 256) >> 1, v = a.v & 1023;
-  int32_t o = (v < 512 ? v : 1023 - v) >> 3, e = 0, u = 0, in;
-  if (dot) {
-    u = a.u & 1023;
+  int32_t o = (v < 512 ? v : 1023 - v) >> 3, li = a.li, in;
+  if (DOTS) {
+    const int32_t u = a.u & 1023;
     o = o * 64 + ((u < 512 ? u : 1023 - u) >> 3);
-    e = imax(RAD[g] - FAR_[o], LINE[o] + WIRE[g]);
+    const int32_t e = imax(RAD[g] - FAR_[o], LINE[o] + WIRE[g]);
     in = (e * cell * 3) >> 6;
+    li += (LEVEL[g] * (((imin(0, e - 180) * dot) >> 9) - (((((u - 512) * lx + (v - 512) * ly) >> 8) * 50) >> 8))) >> 4;
   } else {
     in = SILK[o];  // stripes are the same all along
   }
-  const int32_t cover = imin(256, ((in * ZOOM[g]) >> 11) + 110);
-  if (cover <= 0) return;
-  int32_t lit = a.li;
-  if (dot) lit += ((imin(0, e - 180) * dot) >> 9) - (((((u - 512) * lx + (v - 512) * ly) >> 8) * 50) >> 8);
-  const uint32_t ink = COL[((a.h + 264) >> 4) * 64 + clip((LEVEL[g] * lit) >> 8, 0, 63)];
-  if (cover < (int32_t)(ink >> 24)) return;
-  const uint32_t rb = (ink & 0xff00ff) * cover;  // red and blue at once
+  const int32_t cover = clip(((in * ZOOM[g]) >> 11) + 110, 0, 256);
+  const uint32_t ink = COL[((a.h + 264) >> 4) * 64 + clip(li >> 4, 0, 63)], rb = (ink & 0xff00ff) * cover;  // red and blue at once
   PFCanvas::setPixel(x, y, rb >> 24, (((ink >> 8) & 255) * cover) >> 8, (rb >> 8) & 255);
+}
+
+template <bool DOTS>
+static void cloth() {
+  const Node* n = N;
+  for (int32_t y = 0; y < FRAME_H; y += 2, n++) {
+    // the left pair of nodes and the right pair, the upper one and the sum of the two
+    Look a = {n->hi, n->u, n->v, n->li}, c = {a.h + n[NX].hi, a.u + n[NX].u, a.v + n[NX].v, a.li + n[NX].li};
+    for (int32_t x = 0; x < FRAME_W; x += 2) {
+      n++;
+      const Look b = {n->hi, n->u, n->v, n->li}, d = {b.h + n[NX].hi, b.u + n[NX].u, b.v + n[NX].v, b.li + n[NX].li};
+      led<DOTS>(x, y, a);
+      led<DOTS>(x + 1, y, {(a.h + b.h) >> 1, (a.u + b.u) >> 1, (a.v + b.v) >> 1, (a.li + b.li) >> 1});
+      led<DOTS>(x, y + 1, {c.h >> 1, c.u >> 1, c.v >> 1, c.li >> 1});
+      led<DOTS>(x + 1, y + 1, {(c.h + d.h) >> 2, (c.u + d.u) >> 2, (c.v + d.v) >> 2, (c.li + d.li) >> 2});
+      a = b, c = d;
+    }
+  }
 }
 
 void draw() {
@@ -356,20 +368,8 @@ void draw() {
     lay(k2, k4);
     cell = pitch >> 4, dot = imax(0, -k1), lx = ((co - si) * dot) >> 8, ly = ((co + si) * dot) >> 8;  // each dot is lit from the top left, as a pearl is
     for (int32_t i = 0; i < 64; i++) SILK[i] = (LINE[i * 64] * cell * 3) >> 6;
-    const Node* n = N;
-    for (int32_t y = 0; y < FRAME_H; y += 2, n++) {
-      // the left pair of nodes and the right pair, the upper one and the sum of the two
-      Look a = {n->hi, n->u, n->v, n->li}, c = {a.h + n[NX].hi, a.u + n[NX].u, a.v + n[NX].v, a.li + n[NX].li};
-      for (int32_t x = 0; x < FRAME_W; x += 2) {
-        n++;
-        const Look b = {n->hi, n->u, n->v, n->li}, d = {b.h + n[NX].hi, b.u + n[NX].u, b.v + n[NX].v, b.li + n[NX].li};
-        led(x, y, a);
-        led(x + 1, y, {(a.h + b.h) >> 1, (a.u + b.u) >> 1, (a.v + b.v) >> 1, (a.li + b.li) >> 1});
-        led(x, y + 1, {c.h >> 1, c.u >> 1, c.v >> 1, c.li >> 1});
-        led(x + 1, y + 1, {(c.h + d.h) >> 2, (c.u + d.u) >> 2, (c.v + d.v) >> 2, (c.li + d.li) >> 2});
-        a = b, c = d;
-      }
-    }
+    if (dot) cloth<true>();
+    else cloth<false>();
   }
   PFCanvas::present();
 }
