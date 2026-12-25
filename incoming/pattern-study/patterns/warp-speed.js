@@ -23,7 +23,7 @@ const TICK = 16667; // microseconds, 60 ticks a second
 const LONG = 64, CELLS = LONG * 8; // the cloth comes round every 64 crossings down and every 16 across
 const RINGS = 12; // there is room for
 const PITCH = [7168, 5376, 4096, 2816, 1920]; // from strap to strap at each whole turn of Count, Q8 LEDs
-const WARP = [0x000000, 0x4c3c1c, 0xc4a868, 0xfaf0c8, 0xfffcec], WEFT = [0x000000, 0x0a3018, 0x206c3c, 0x70c480, 0xe8ffdc];
+const WARP = [0x000000, 0x4c3c1c, 0xc4a868, 0xf4dc9c, 0xffeeb8], WEFT = [0x000000, 0x0a3018, 0x206c3c, 0x68bc78, 0xb4f8a8];
 const DRIFT = [3250000, 2210000, 2790000, 1270000, 1930000, 1610000]; // what each of the six slow phases gains a tick, 2^32 to a turn
 const PACE = 14000000; // and a light
 
@@ -57,7 +57,7 @@ for (let i = 0; i <= 128; i++) {
 const LIGHT = new Int32Array(1024);
 for (let i = 0; i < 1024; i++) {
   const t = ((1023 - i) * (1023 - i)) >> 10, b = (t * t) >> 10;
-  LIGHT[i] = (((b * 280) >> 10) * Math.min(32, i)) >> 5;
+  LIGHT[i] = (((b * 310) >> 10) * Math.min(32, i)) >> 5;
 }
 // the two dyes by how much light falls on them, 512 of each
 const DYE = new Int32Array(1024);
@@ -189,7 +189,7 @@ function lay(s, pitch, wrap, beads) {
   // past that each rope gives up its inner half to a mirror image, until there are four of 16.
   const f = Math.min(118, r), g = (r - f) * 2, m = -Math.floor((8192 * (118 - f)) / 118), n = Math.floor((4096 * clip(-268 - wrap, 0, 236)) / 236), R = 4096 - (n >> 1);
   for (let x = 0; x < W; x++) {
-    const x0 = x * 256 - 8064, x1 = r && x0 < m ? 2 * m - x0 : x0, x2 = x1 < n ? 2 * n - x1 : x1, o = clip(x2 - n - R, -R, R), c = root(R * R - o * o);
+    const x0 = x * 256 - 8064, x1 = r && x0 < m ? 2 * m - x0 : x0, x2 = n && x1 < n ? 2 * n - x1 : x1, o = clip(x2 - n - R, -R, R), c = root(R * R - o * o);
     const X = (mid(x2, (angle(c, o) * ((R * 1608) >> 8)) >> 16, g) * qx) >> 16, S = mid(256, Math.min(256, Math.floor((c * 300) / R)), g);
     for (let y = 0; y < H; y++) {
       const p = y * W + x, Y = ((y * 256 - 16256) * qy) >> 16;

@@ -43,7 +43,7 @@ constexpr int32_t TICK = 16667;                 // microseconds, 60 ticks a seco
 constexpr int32_t LONG = 64, CELLS = LONG * 8;  // the cloth comes round every 64 crossings down and every 16 across
 constexpr int32_t RINGS = 12;                   // there is room for
 static const int32_t PITCH[5] = {7168, 5376, 4096, 2816, 1920};  // from strap to strap at each whole turn of Count, Q8 LEDs
-static const uint32_t WARP[5] = {0x000000, 0x4c3c1c, 0xc4a868, 0xfaf0c8, 0xfffcec}, WEFT[5] = {0x000000, 0x0a3018, 0x206c3c, 0x70c480, 0xe8ffdc};
+static const uint32_t WARP[5] = {0x000000, 0x4c3c1c, 0xc4a868, 0xf4dc9c, 0xffeeb8}, WEFT[5] = {0x000000, 0x0a3018, 0x206c3c, 0x68bc78, 0xb4f8a8};
 static const uint32_t DRIFT[6] = {3250000, 2210000, 2790000, 1270000, 1930000, 1610000};  // what each of the six slow phases gains a tick, 2^32 to a turn
 constexpr uint32_t PACE = 14000000;  // and a light
 
@@ -183,7 +183,7 @@ static void lay(int32_t pitch, int32_t wrap, int32_t beads) {
   const int32_t f = least(118, r), g = (r - f) * 2, m = -(8192 * (118 - f) / 118), n = 4096 * clip(-268 - wrap, 0, 236) / 236, thick = 4096 - (n >> 1);
   shade_ = g > 0;
   for (int32_t x = 0; x < W; x++) {
-    const int32_t x0 = x * 256 - 8064, x1 = r && x0 < m ? 2 * m - x0 : x0, x2 = x1 < n ? 2 * n - x1 : x1, o = clip(x2 - n - thick, -thick, thick), c = root(thick * thick - o * o);
+    const int32_t x0 = x * 256 - 8064, x1 = r && x0 < m ? 2 * m - x0 : x0, x2 = n && x1 < n ? 2 * n - x1 : x1, o = clip(x2 - n - thick, -thick, thick), c = root(thick * thick - o * o);
     const int32_t X = (mid(x2, (angle(c, o) * ((thick * 1608) >> 8)) >> 16, g) * qx) >> 16, s = mid(256, least(256, c * 300 / thick), g);
     for (int32_t y = 0; y < H; y++) {
       const int32_t Y = ((y * 256 - 16256) * qy) >> 16;
@@ -216,7 +216,7 @@ void setup() {
   }
   for (int32_t i = 0; i < 1024; i++) {
     const int32_t t = ((1023 - i) * (1023 - i)) >> 10, b = (t * t) >> 10;
-    LIGHT[i] = (((b * 280) >> 10) * least(32, i)) >> 5;
+    LIGHT[i] = (((b * 310) >> 10) * least(32, i)) >> 5;
     const uint32_t* const T = i < 512 ? WARP : WEFT;
     const int32_t v = least(1023, ((i & 511) * (i < 512 ? 7 : 8)) >> 2), g = v >> 8;
     DYE[i] = 0;
