@@ -12,21 +12,20 @@
 // Cost. Everything is integers. A tick, 60 a second, moves twelve lamps, a few
 // adds and shifts each. draw() lays the light behind the glass on 65 x 81
 // nodes, one every second LED: each line of nodes is walked from the middle of a
-// lamp outward and left where its glow ends, three multiplies and one table
+// lamp outward and left where its glow ends, five multiplies and one table
 // lookup a node. Tables of 256 then say what one flute does from side to side,
 // how far it throws the eye and how much light gets through, and tables of 288
 // how the flutes lie from end to end, three sines a line and five when they
 // melt. Which flute lies where takes one multiply at each of 33 x 65 nodes, and
-// three LEDs of four lie half way between. An LED has no division: it finds its
-// flute, reads the tables, and takes four nodes of the light behind, six
-// multiplies, since both lines of lamps are read in one word. Where those four
-// are dark it stops, two LEDs in five at the opening. Two more multiplies and
-// one lookup give the colour. Rings need a root and two divisions at each node,
-// kept until Pane or the turn of the glass moves their middle, so a frame while
-// Pane is being turned costs about a quarter more than one after it. The first
-// update() draws the seed and runs one second. PFMem gives 57 KB, for the
-// light, the flutes and the colour table. No libm, and nothing allocated after
-// setup().
+// three LEDs of four lie half way between. An LED has no division and takes the
+// same time dark or lit: it finds its flute, reads the tables, and mixes four
+// nodes of the light behind in three multiplies, since both lines of lamps are
+// read in one word. One more multiply and one lookup give the colour. A second
+// set of flutes adds a multiply and four lookups. Rings add four multiplies an
+// LED, and a root and two divisions at each node, kept until Pane or the turn
+// of the glass moves their middle. The first update() draws the seed and runs
+// one second. PFMem gives 57 KB, for the light, the flutes and the colour
+// table. No libm, and nothing allocated after setup().
 
 #pragma once
 #include <Arduino.h>
