@@ -22,13 +22,15 @@ const W = 64, H = 128;
 const TICK = 16667; // microseconds, 60 ticks a second
 const NZ = 704; // quarter LEDs down the floor
 const NV = 736; // eighths of a LED up the wall
-const ROW = [20, 13, 26, 18, 22, 15, 28, 14, 20, 24, 12, 22, 18, 26, 14, 12]; // LEDs of glass in the sixteen windows of the wall: 512 LEDs with the wall after each
-const WALL = 13;
+const ROW = [18, 12, 22, 16, 20, 13, 25, 13, 18, 21, 11, 20, 16, 22, 13, 12]; // LEDs of glass in the sixteen windows of the wall: 512 LEDs with the wall after each
+const WALL = 15;
 const HIGH = [45, 27, 45, 36, 45, 18, 45, 36, 45, 45, 27, 45, 36, 45, 18, 45]; // and how high each one is
 const GLIDE = 200; // how far the lamp goes by in a tick, 2048ths of a LED
 const PANE = [80, 18, 10, 7, 5]; // LEDs across one pane
-const BAR = [112, 112, 112, 72, 42]; // half a bar between two, 64ths of a LED
-const DYE = [0x000000, 0x0b1a1c, 0x28443e, 0x8a8260, 0xdcc08c, 0xfcf0d4];
+const BAR = [120, 120, 120, 72, 42]; // half a bar between two, 64ths of a LED
+const FIRST = [213, 36, 39, 115, 31, 19, 91, 208];
+const OPEN = 7.6;
+const DYE = [0x000000, 0x091516, 0x28443e, 0x8a8260, 0xdcc08c, 0xfcf0d4];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
@@ -94,7 +96,7 @@ function glaze(s, hard) {
   const thin = k1 < 0 ? 256 + k1 : 256 - (k1 >> 1), gu = (((BAR[k2] * thin) >> 8) * melt) >> 8;
   const tall = 256 + clip(-(s.k[3] >> 8), 0, 256);
   const up = slats ? [960, 576, 320, 240, 192][k2] : [2880, 960, 576, 411, 288][k2], gv = ((slats ? up >> 2 : k1 > 0 ? (BAR[k2] * thin) >> 8 : BAR[k2]) * melt) >> 8; // Q6, one pane and the bar over it
-  const wall = WALL - (((k1 < 0 ? -k1 : k1) * 8) >> 8);
+  const wall = WALL - ((k1 < 0 ? -k1 * 12 : k1 * 7) >> 8);
   for (let j = 0, i = 0; j < 16; j++) {
     const own = ROW[j] + WALL - wall, wide = own * 64, cols = slats ? 1 : Math.max(1, ((own + (PANE[k2] >> 1)) / PANE[k2]) | 0), pane = (wide / cols) | 0;
     // a window gets another height while it is out of sight, half a lap away
@@ -139,9 +141,9 @@ export function update(dt, input, params) {
   s.want[2] = kn(kv[2], 0, 256);
   s.want[3] = kn(kv[3], -256, 256);
   if (first) {
-    for (let i = 0; i < 8; i++) s.ph[i] = rnd32();
-    s.ph[4] = 0x18000000 + (s.ph[4] >>> 3), s.ph[5] = 0x08000000 + (s.ph[5] >>> 3);
-    s.off = rnd32() >>> 12;
+    // it opens near the same windows each time, with the light leaning in from the right
+    for (let i = 0; i < 8; i++) s.ph[i] = (FIRST[i] << 24) + (rnd32() >>> 6);
+    s.off = OPEN * 65536 + (rnd32() >>> 18);
     for (let i = 0; i < 4; i++) s.k[i] = s.want[i];
     grow(s.LF);
     glaze(s, 1);
@@ -155,19 +157,19 @@ export function update(dt, input, params) {
 function cast(s) {
   const { A, F, V, I, R, T, DU, GU, DV, GV, TP, ph } = s, sw = (i) => sin(ph[i] >>> 16);
   const k1 = s.k[0] >> 8, k4 = s.k[3] >> 8;
-  const lx = ((sw(0) * 1800 + sw(1) * 1200) >> 14) + s.px, up = 66 * 256 + ((sw(2) * 2600) >> 14) - (k4 > 0 ? (k4 * 9200) >> 8 : 0), z = 76 * 256 + ((sw(3) * 4000) >> 14);
+  const lx = ((sw(0) * 1800 + sw(1) * 1200) >> 14) + s.px, up = 66 * 256 + ((sw(2) * 3800) >> 14) - (k4 > 0 ? (k4 * 8200) >> 8 : 0), z = 68 * 256 + ((sw(3) * 6000) >> 14);
   const lean = (sw(4) * 6000 + sw(5) * 3000) >> 14, ca = cos(lean), sa = sin(lean), lit = 256 + s.flare;
   // tilt: 256 is a floor, 0 a wall that faces the window
-  const tilt = clip(256 + k4, 24, 512), rise = 256 - clip(tilt, 0, 256);
+  const tilt = 256 + (k4 > 0 ? (k4 * 180) >> 8 : k4), rise = 256 - clip(tilt, 0, 256);
   const round = 40 + (k1 > 0 ? (k1 * 220) >> 8 : 0);
   for (let i = 0; i <= NZ; i++) {
     const s8 = i * 64, deep = 6 * 256 + ((s8 * tilt) >> 8) + rise * 32, f = Math.floor((z * 16384) / (z + deep)); // Q14
     F[i] = f >> 4; // Q10
     // Q8 LED up the wall from the sill
-    V[i] = clip((((up * (15180 - f)) >> 14) + ((((9000 - ((s8 * rise) >> 8)) * rise) >> 8) * f >> 14)) >> 5, 0, NV - 1);
-    const e = (((16384 - f) * 270) >> 14) + ((f * 130) >> 14); // Q6, the half shadow
+    V[i] = clip((((up * (15180 - f)) >> 14) + ((((20500 - ((s8 * rise) >> 8)) * rise) >> 8) * f >> 14)) >> 5, 0, NV - 1);
+    const e = (((16384 - f) * 380) >> 14) + ((f * 270) >> 14); // Q6, the half shadow
     R[i] = Math.floor(16384 / e);
-    I[i] = (lit * (170 + ((f * 240) >> 14))) >> 8;
+    I[i] = (lit * (200 + ((f * 240) >> 14))) >> 8;
   }
   const base = (s.off >> 4) + (lx >> 1), k3 = s.k[2] >> 8, SH = s.SH, LF = s.LF;
   const wave = (s.off >> 3) + lx * 2 + ((sin(ph[6] >>> 16) * 300 + sin(ph[7] >>> 16) * 200) >> 14), nod = up * 2 + (sin((ph[7] >>> 16) + 9000) >> 6);
