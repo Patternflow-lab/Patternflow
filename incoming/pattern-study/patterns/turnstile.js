@@ -2,21 +2,21 @@
 // Title:   Turnstile
 // Family:  wingtiles
 // Fabric:  tiles
-// Idea:    A wall of square tiles in three sizes, bone white on black, each carrying a pair of quarter rings, a bar between two dots or a ring and two dots, cut so that a small tile's ground runs into the figure of the larger one beside it and no seam shows; rings of quarter turns spread from one place after another and every tile they reach swings round, so loops open into snakes and snakes close into loops behind a green wake, and the whole wall is mirrored into a medallion that never holds the same face.
+// Idea:    A wall of square tiles in three sizes, bone white and black, each carrying a pair of quarter rings, a bar between two dots or a ring and two dots, cut so that a small tile's ground runs into the figure of the larger one beside it and no seam shows. The wall slides under two mirrors that fold it into a medallion, and thin green rings spread over it from one place after another; every tile a ring reaches swings a quarter turn, so loops open into snakes and snakes close into loops, and the medallion never holds the same face.
 // Author:  patternflow-lab
 // Date:    2026-12-25
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 695; Truchet's tiles in Smith's quarter-circle form, in the multi-scale form of Christopher Carlson (2018), where a tile a level down swaps figure and ground and grows a disc at each corner; each tile turned about its own centre by rings that reach only part of the wall, edges softened by the distance to each ring edge taken from squared distances without a root
+// Lineage: original, pattern round 695; Truchet's tiles in Smith's quarter-circle form, in the multi-scale form of Christopher Carlson (2018), where a tile a level down swaps figure and ground and grows a disc at each corner; here each tile is turned about its own centre by rings that reach only part of the wall, the wall is a torus that drifts under the mirrors, and edges are softened by the distance to each ring edge taken from squared distances without a root
 // Round:   695
 // ===============================
 // @matrix 64x128
 // @knobs Mirror=-1..1, Split=0..4, Stroke=-1..1, Hatch=-1..1
 //
-// Knob 1: Mirror. How the wall is folded. At -1 it is not: one maze from edge to edge. Toward 0 a mirror comes in from the right and one from below until the wall is a medallion, the same in all four quarters. Past 0 the quarters fold again and again into a wallpaper of small repeats.
+// Knob 1: Mirror. How the wall is folded. At -1 it is not: one maze sliding from edge to edge. Toward 0 a mirror comes in from the right and one from below until the wall is a medallion, the same in all four quarters. Past 0 the quarters fold again and again into a wallpaper of small repeats.
 // Knob 2: Split. How far the tiles are cut up. At 0 eight great tiles, rings ten LEDs thick; at 2 three sizes side by side; at 4 a hundred and twenty-eight small ones, a fine lace.
 // Knob 3: Stroke. How the figure is inked. At -1 only its outline, a drawing in white wire; at 0 solid; toward 1 it lifts off the wall and throws a green shadow down and to the right.
 // Knob 4: Hatch. How the wall is ruled. At 0 it is not: solid white on solid black. Toward -1 the white is ruled away into level bars two LEDs thick, the figure seen through a blind. Toward 1 the black is ruled instead, with upright pinstripes four LEDs apart, so nothing on the wall stays dark.
-// Buttons: K1 tap sends one fast ring out from the middle of the panel that turns every tile.
+// Buttons: K1 tap sends one fast ring out from where the mirrors cross, the middle of the panel until Mirror is turned, and it turns every tile.
 
 const W = 64, H = 128;
 const TICK = 16667; // microseconds, 60 ticks a second
@@ -25,6 +25,8 @@ const FIRST = [0, 8, 40], SIZE = [32, 16, 8], ACROSS = [2, 4, 8];
 const TURN = 24; // ticks a quarter turn takes
 const RIPS = 4;
 const BAND = 40; // the ring that shows is this thick, in 8ths of an LED
+const DRIFT = 123, SWING = 246; // The wall slides one way at 1.2 LEDs a second and swings round that at 2.4, in 6144ths of an LED a tick,
+const VEER = 9; // and the swing comes round once in two minutes (65536ths of a turn a tick), so the slide never comes back to where it was.
 const BONE = [226, 230, 214], LIVE = [24, 222, 116], SHADE = [0, 150, 84];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -44,24 +46,30 @@ const mixed = (a) => {
   a = Math.imul(a ^ (a >>> 15), 0x5bd1e995);
   return (a ^ (a >>> 14)) >>> 0;
 };
+// seven tiles in ten carry two quarter rings, the rest a bar between two dots or one ring and two dots
+const kindOf = (v) => (v < 180 ? 0 : v < 218 ? 1 : 2);
 
 function newState() {
   const s = {
-    seed: 1, acc: 0, now: 0, next: 12, split: -1, a: 64, b: 128, k3: 0, k4: 0,
+    seed: 1, acc: 0, now: 0, next: 12, split: -1, a: 64, b: 128, k3: 0, k4: 0, ox: 0, oy: 0, head: 0, vx: 0, vy: 0,
     q: new Int8Array(NODES), kind: new Uint8Array(NODES), nx: new Uint8Array(NODES), ny: new Uint8Array(NODES), lv: new Uint8Array(NODES),
-    cs: new Int32Array(NODES), sn: new Int32Array(NODES), leaf: new Uint8Array(NODES),
-    cell: new Uint8Array(128), // the leaf over each 8-LED square
-    wing: new Uint8Array(W * H), // how much of each LED a smaller tile's corner disc covers, and 64 more when that disc is white
-    V: new Uint8Array(W * H), G: new Uint8Array(W * H), DIST: new Uint16Array(W * H), // DIST in 8ths of an LED
-    rx: new Int32Array(RIPS), ry: new Int32Array(RIPS), r0: new Int32Array(RIPS), rp: new Int32Array(RIPS), rr: new Int32Array(RIPS), rd: new Int32Array(RIPS), on: new Uint8Array(RIPS), front: new Int32Array(RIPS), amp: new Int32Array(RIPS), PROF: new Uint8Array(BAND), deep: new Uint8Array(8),
+    cs: new Int32Array(NODES), sn: new Int32Array(NODES), leaf: new Uint8Array(NODES), deep: new Uint8Array(8), salt: new Uint8Array(32),
+    cell: new Uint8Array(128), // the leaf over each 8-LED square of the wall
+    wings: new Uint8Array(128), // for each of those squares, which of its four corners carry a white disc (bits 0 to 3) and a black one (bits 4 to 7)
+    post: new Uint8Array(128), // the same for each crossing of the 8-LED lines: 1 a white disc, 2 a black one
+    V: new Uint8Array(W * H), G: new Uint8Array(W * H),
+    DIST: new Uint16Array(33 * 65), // how far it is across and down, in 8ths of an LED
+    rx: new Int32Array(RIPS), ry: new Int32Array(RIPS), r0: new Int32Array(RIPS), rp: new Int32Array(RIPS), rr: new Int32Array(RIPS), rd: new Int32Array(RIPS), on: new Uint8Array(RIPS),
+    front: new Int32Array(RIPS), amp: new Int32Array(RIPS), PROF: new Uint8Array(BAND),
+    XW: new Int32Array(W), XC: new Int32Array(W), XL: new Int32Array(W), YW: new Int32Array(H), YC: new Int32Array(H), YL: new Int32Array(H),
     FX: new Int32Array(W + 8), FY: new Int32Array(H + 8), LUT: new Int32Array(33 * 16), SHL: new Int32Array(33),
   };
-  for (let y = 0; y < H; y++) {
+  for (let y = 0; y <= 64; y++) {
     let r = 8 * y;
-    for (let x = 0; x < W; x++) {
+    for (let x = 0; x <= 32; x++) {
       const n = 64 * (x * x + y * y);
       while ((r + 1) * (r + 1) <= n) r++;
-      s.DIST[y * W + x] = r;
+      s.DIST[y * 33 + x] = r;
     }
   }
   // across the ring: up over the first LED and a half, down over the rest
@@ -75,8 +83,8 @@ function newState() {
   for (let v = 0; v <= 32; v++) {
     for (let g = 0; g < 16; g++) {
       const c = [0, 0, 0];
-      // white turns green under a ring, and black lets half of it through
-      for (let k = 0; k < 3; k++) c[k] = (((BONE[k] * (15 - g) + LIVE[k] * g) * v) / (15 * 32) | 0) + ((LIVE[k] * g * (32 - v)) / (15 * 32 * 2) | 0);
+      // white turns green under a ring, and black lets a quarter of it through
+      for (let k = 0; k < 3; k++) c[k] = (((BONE[k] * (15 - g) + LIVE[k] * g) * v) / (15 * 32) | 0) + ((LIVE[k] * g * (32 - v)) / (15 * 32 * 4) | 0);
       s.LUT[v * 16 + g] = (c[0] << 16) | (c[1] << 8) | c[2];
     }
     s.SHL[v] = (((SHADE[0] * v) >> 5) << 16) | (((SHADE[1] * v) >> 5) << 8) | ((SHADE[2] * v) >> 5);
@@ -93,11 +101,13 @@ const ring = (dx, dy, size) => {
   const inner = ((d2 - r1 * r1) * ((4096 / size) | 0)) >> 16, outer = ((r2 * r2 - d2) * ((2048 / size) | 0)) >> 16;
   return inner < outer ? inner : outer;
 };
+// how white an LED is, of 32, that lies f inside an edge
+const ink = (f) => clip(16 + ((f * 341) >> 8), 0, 32);
 
-// which tiles are whole, and what their corner discs cover
+// which tiles are whole, and where their corner discs stand
 function cut(s, split) {
   const p0 = clip((split * 256) / 640 | 0, 0, 256), p1 = clip(((split - 230) * 256) / 790 | 0, 0, 256);
-  s.leaf.fill(0), s.wing.fill(0);
+  s.leaf.fill(0), s.post.fill(0);
   for (let n0 = 0; n0 < 8; n0++) s.deep[n0] = (mixed(s.seed + n0 * 7919) & 255) < p0 ? 1 : 0;
   for (let j = 0; j < 4; j++)
     for (let i = 0; i < 2; i++) {
@@ -109,12 +119,11 @@ function cut(s, split) {
       }
       for (let m = 0; m < 4; m++) {
         const i1 = i * 2 + (m & 1), j1 = j * 2 + (m >> 1), n1 = 8 + j1 * 4 + i1;
-        // a tile is cut twice only where every tile along its sides is cut once: a tile's discs mend the seam with a tile one size up, and no further
-        let twice = (mixed(s.seed + n1 * 7919) & 255) < p1;
-        if (i1 > 0 && !s.deep[(j1 >> 1) * 2 + ((i1 - 1) >> 1)]) twice = false;
-        if (i1 < 3 && !s.deep[(j1 >> 1) * 2 + ((i1 + 1) >> 1)]) twice = false;
-        if (j1 > 0 && !s.deep[((j1 - 1) >> 1) * 2 + (i1 >> 1)]) twice = false;
-        if (j1 < 7 && !s.deep[((j1 + 1) >> 1) * 2 + (i1 >> 1)]) twice = false;
+        // A tile is cut twice only where every tile along its sides is cut once: a tile's discs mend the seam with a tile one size up, and no further.
+        // The wall has no edge, so the tile past the last one is the first.
+        let twice = (mixed(s.seed + n1 * 7919 + s.salt[n1 - 8] * 131) & 255) < p1;
+        if (!s.deep[(j1 >> 1) * 2 + (((i1 + 3) & 3) >> 1)] || !s.deep[(j1 >> 1) * 2 + (((i1 + 1) & 3) >> 1)]) twice = false;
+        if (!s.deep[(((j1 + 7) & 7) >> 1) * 2 + (i1 >> 1)] || !s.deep[(((j1 + 1) & 7) >> 1) * 2 + (i1 >> 1)]) twice = false;
         if (!twice) {
           s.leaf[n1] = 1;
           for (let c = 0; c < 4; c++) s.cell[(j1 * 2 + (c >> 1)) * 8 + i1 * 2 + (c & 1)] = n1;
@@ -126,34 +135,46 @@ function cut(s, split) {
         }
       }
     }
-  // a tile's four corner discs, a third of its side across, lie over every larger tile they reach
-  for (let l = 1; l < 3; l++)
-    for (let n = FIRST[l]; n < FIRST[l] + ACROSS[l] * ACROSS[l] * 2; n++) {
-      if (!s.leaf[n]) continue;
-      const size = SIZE[l], r = size * 8, inv = (4096 / size) | 0, reach = ((size + 2) / 3 | 0) + 1;
+  // A cut tile has a disc a third of its side across at each corner, in its ground's colour, and the disc lies over every larger tile it reaches.
+  for (let n = 8; n < NODES; n++) {
+    if (!s.leaf[n]) continue;
+    const h = SIZE[s.lv[n]] >> 1;
+    for (let c = 0; c < 4; c++) {
+      const i = ((s.nx[n] + ((c & 1) ? h : -h)) >> 3) & 7, j = ((s.ny[n] + ((c >> 1) ? h : -h)) >> 3) & 15;
+      s.post[j * 8 + i] |= s.lv[n];
+    }
+  }
+  for (let j = 0; j < 16; j++)
+    for (let i = 0; i < 8; i++) {
+      let m = 0;
       for (let c = 0; c < 4; c++) {
-        const px = s.nx[n] + ((c & 1) ? size >> 1 : -(size >> 1)), py = s.ny[n] + ((c >> 1) ? size >> 1 : -(size >> 1));
-        for (let y = Math.max(0, py - reach); y < Math.min(H, py + reach); y++)
-          for (let x = Math.max(0, px - reach); x < Math.min(W, px + reach); x++) {
-            if (s.lv[s.cell[(y >> 3) * 8 + (x >> 3)]] >= l) continue;
-            const cov = clip(16 + ((disc((2 * x + 1 - 2 * px) * 12, (2 * y + 1 - 2 * py) * 12, r, inv) * 341) >> 8), 0, 32);
-            if (cov) s.wing[y * W + x] = cov + (l === 1 ? 64 : 0);
-          }
+        const at = s.post[((j + (c >> 1)) & 15) * 8 + ((i + (c & 1)) & 7)];
+        if (at & 1) m |= 1 << c;
+        if (at & 2) m |= 16 << c;
       }
+      s.wings[j * 8 + i] = m;
     }
 }
 
+// how far a place on the wall is from where a ring began, the short way round, in 8ths of an LED
+const far = (s, i, x, y) => {
+  let dx = x - s.rx[i], dy = y - s.ry[i];
+  if (dx < 0) dx = -dx;
+  if (dx > 32) dx = 64 - dx;
+  if (dy < 0) dy = -dy;
+  if (dy > 64) dy = 128 - dy;
+  return s.DIST[dy * 33 + dx];
+};
 // a ring that has run out leaves its quarter turn in every tile it reached
 function settle(s, i) {
-  for (let n = 0; n < NODES; n++) {
-    const dx = s.nx[n] - s.rx[i], dy = s.ny[n] - s.ry[i];
-    if (s.DIST[(dy < 0 ? -dy : dy) * W + (dx < 0 ? -dx : dx)] <= s.rr[i] * 8) s.q[n] = (s.q[n] + s.rd[i]) & 3;
-  }
+  for (let n = 0; n < NODES; n++) if (far(s, i, s.nx[n], s.ny[n]) <= s.rr[i] * 8) s.q[n] = (s.q[n] + s.rd[i]) & 3;
   s.on[i] = 0;
 }
+// a ring from the place on the wall that shows x and y LEDs into the panel
 function send(s, i, x, y, pace, reach, dir) {
   if (s.on[i]) settle(s, i);
-  s.rx[i] = x, s.ry[i] = y, s.r0[i] = s.now, s.rp[i] = pace, s.rr[i] = reach, s.rd[i] = dir, s.on[i] = 1;
+  s.rx[i] = (((x * 24 + (s.ox >> 8)) / 24) | 0) & 63, s.ry[i] = (((y * 24 + (s.oy >> 8)) / 24) | 0) & 127;
+  s.r0[i] = s.now, s.rp[i] = pace, s.rr[i] = reach, s.rd[i] = dir, s.on[i] = 1;
 }
 
 export function setup() {}
@@ -166,10 +187,12 @@ export function update(dt, input, params) {
     s.seed = Math.floor(Math.random() * 4294967296) | 0;
     for (let n = 0; n < NODES; n++) {
       const h = mixed(s.seed + n * 31 + 5);
-      s.q[n] = h & 3;
-      // seven in ten carry two quarter rings, the rest a bar between two dots or one ring and two dots
-      s.kind[n] = ((h >>> 8) & 255) < 180 ? 0 : ((h >>> 8) & 255) < 218 ? 1 : 2;
+      s.q[n] = h & 3, s.kind[n] = kindOf((h >>> 8) & 255);
     }
+    const h = mixed(s.seed + 77);
+    s.head = h & 65535, s.ox = ((h >>> 16) & 63) * 6144, s.oy = ((h >>> 22) & 127) * 6144;
+    const way = mixed(s.seed + 78) & 65535;
+    s.vx = (sin(way + 16384) * DRIFT) >> 12, s.vy = (sin(way) * DRIFT) >> 12;
   }
   const k1 = kn(kv[0], -256, 256), split = kn(kv[1], 0, 1024);
   s.k3 = kn(kv[2], -256, 256), s.k4 = kn(kv[3], -256, 256);
@@ -179,12 +202,18 @@ export function update(dt, input, params) {
   if (input && input.btnPressed && input.btnPressed[0]) {
     let old = 0;
     for (let i = 1; i < RIPS; i++) if (!s.on[i] || (s.on[old] && s.r0[i] < s.r0[old])) old = i;
-    send(s, old, 32, 64, 110, 150, 1);
+    send(s, old, s.a < 64 ? s.a : 32, s.b < 128 ? s.b : 64, 110, 80, 1);
   }
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) {
     s.acc -= TICK;
     s.now++;
+    s.head = (s.head + VEER) & 65535;
+    s.ox += s.vx + ((sin(s.head + 16384) * SWING) >> 12), s.oy += s.vy + ((sin(s.head) * SWING) >> 12);
+    if (s.ox < 0) s.ox += 393216;
+    if (s.ox >= 393216) s.ox -= 393216;
+    if (s.oy < 0) s.oy += 786432;
+    if (s.oy >= 786432) s.oy -= 786432;
     for (let i = 0; i < RIPS; i++) if (s.on[i] && (s.now - s.r0[i]) * 256 > s.rr[i] * s.rp[i] + TURN * 256) settle(s, i);
     if (s.now >= s.next) {
       const h = Math.floor(Math.random() * 4294967296) >>> 0, g = Math.floor(Math.random() * 4294967296) >>> 0;
@@ -193,19 +222,31 @@ export function update(dt, input, params) {
       for (let i = 0; i < RIPS; i++) if (!s.on[i] && free < 0) free = i;
       // somewhere on the part of the wall that shows, a ring at 49 to 83 LEDs a second that reaches up to half way round that part
       if (free >= 0) send(s, free, ((h >>> 8) & 63) % s.a, ((h >>> 14) & 127) % s.b, 186 + ((h >>> 21) & 127), 14 + (((g & 63) * (s.a + s.b)) >> 7), g & 64 ? 1 : -1);
+      // Six tiles are looked at, and any of them that is out of sight with three LEDs to spare is dealt again: its figure, its quarter,
+      // and for a tile of the middle size whether it is cut once more. What slides back into view is not what slid out.
+      const sx = ((s.ox >> 8) / 24) | 0, sy = ((s.oy >> 8) / 24) | 0;
+      let again = 0;
+      for (let k = 0; k < 6; k++) {
+        const r = mixed(g + k * 977 + 1), n = r % NODES, size = SIZE[s.lv[n]];
+        const dx = (s.nx[n] - (size >> 1) - 3 - sx) & 63, dy = (s.ny[n] - (size >> 1) - 3 - sy) & 127;
+        if (!((dx > s.a && dx + size + 6 <= 64) || (dy > s.b && dy + size + 6 <= 128))) continue;
+        s.q[n] = (r >>> 8) & 3, s.kind[n] = kindOf((r >>> 10) & 255);
+        if (n >= 8 && n < 40) s.salt[n - 8] = (r >>> 18) & 255, again = 1;
+      }
+      if (again) cut(s, s.split);
     }
   }
 }
 
 export function draw(display, params) {
-  const s = params.st, { a, b, k3, V, G, FX, FY, LUT, SHL, wing, cell, DIST, PROF, front, amp } = s;
+  const s = params.st, { a, b, k3, V, G, FX, FY, LUT, SHL, wings, cell, DIST, PROF, front, amp, XW, XC, XL, YW, YC, YL } = s;
   // where every tile stands in its turn
   for (let n = 0; n < NODES; n++) {
     if (!s.leaf[n]) continue;
     let ang = s.q[n] * 16384;
     for (let i = 0; i < RIPS; i++) {
       if (!s.on[i]) continue;
-      const dx = s.nx[n] - s.rx[i], dy = s.ny[n] - s.ry[i], d = DIST[(dy < 0 ? -dy : dy) * W + (dx < 0 ? -dx : dx)];
+      const d = far(s, i, s.nx[n], s.ny[n]);
       if (d > s.rr[i] * 8) continue;
       const u = clip((((s.now - s.r0[i]) * 256 - ((d * s.rp[i]) >> 3)) / TURN) | 0, 0, 256);
       ang += s.rd[i] * ((u * u * (768 - 2 * u)) >> 10); // eased, 16384 at the end
@@ -221,11 +262,22 @@ export function draw(display, params) {
     amp[i] = clip(s.rr[i] * 8 - front[i], 0, 128) >> 3;
     if (amp[i]) live = 1;
   }
+  // where on the wall each column and row of the panel looks: in 24ths of an LED, which 8-LED square, which LED
+  for (let x = 0; x < a; x++) {
+    let at = x * 24 + 12 + (s.ox >> 8);
+    if (at >= 1536) at -= 1536;
+    XW[x] = at, XC[x] = (at / 192) | 0, XL[x] = (at / 24) | 0;
+  }
+  for (let y = 0; y < b; y++) {
+    let at = y * 24 + 12 + (s.oy >> 8);
+    if (at >= 3072) at -= 3072;
+    YW[y] = at, YC[y] = (at / 192) | 0, YL[y] = (at / 24) | 0;
+  }
   // the part of the wall that shows before it is mirrored: how white each LED is, of 32, and how much of a ring lies on it
   for (let y = 0; y < b; y++)
     for (let x = 0; x < a; x++) {
-      const p = y * W + x, n = cell[(y >> 3) * 8 + (x >> 3)], l = s.lv[n], size = SIZE[l], hh = size * 12, w = size * 4;
-      const lx = (2 * x + 1 - 2 * s.nx[n]) * 12, ly = (2 * y + 1 - 2 * s.ny[n]) * 12;
+      const c = YC[y] * 8 + XC[x], n = cell[c], l = s.lv[n], size = SIZE[l], hh = size * 12, w = size * 4;
+      const lx = XW[x] - s.nx[n] * 24, ly = YW[y] - s.ny[n] * 24;
       const rx = (s.cs[n] * lx + s.sn[n] * ly) >> 12, ry = (s.cs[n] * ly - s.sn[n] * lx) >> 12;
       let f = ring(rx + hh, ry + hh, size);
       if (s.kind[n] === 0) {
@@ -240,20 +292,37 @@ export function draw(display, params) {
         if (g > f) f = g;
         if (e > f) f = e;
       }
-      let v = clip(16 + ((f * 341) >> 8), 0, 32);
+      let v = ink(f);
       if (l & 1) v = 32 - v;
-      const wg = wing[p];
-      // a disc joins what it lies on: the whiter of the two where it is white, the blacker where it is black
-      if (wg) {
-        if (wg & 64) v = v > wg - 64 ? v : wg - 64;
-        else v = v < 32 - wg ? v : 32 - wg;
+      // A disc joins what it lies on: the whiter of the two where it is white, the blacker where it is black.
+      // White discs lie only on the largest tiles, black ones on those and the middle size.
+      const m = l === 0 ? wings[c] : l === 1 ? wings[c] & 240 : 0;
+      if (m) {
+        const ex = XW[x] - XC[x] * 192, ey = YW[y] - YC[y] * 192;
+        for (let k = 0; k < 4; k++) {
+          const dx = k & 1 ? 192 - ex : ex, dy = k & 2 ? 192 - ey : ey;
+          if ((m >> k) & 1 && dx < 140 && dy < 140) {
+            const cov = ink(disc(dx, dy, 128, 256));
+            if (cov > v) v = cov;
+          }
+          if ((m >> k) & 16 && dx < 76 && dy < 76) {
+            const cov = 32 - ink(disc(dx, dy, 64, 512));
+            if (cov < v) v = cov;
+          }
+        }
       }
+      const p = y * W + x;
       V[p] = v;
       let g = 0;
       if (live)
         for (let i = 0; i < RIPS; i++) {
           if (!amp[i]) continue;
-          const dx = x - s.rx[i], dy = y - s.ry[i], back = front[i] - DIST[(dy < 0 ? -dy : dy) * W + (dx < 0 ? -dx : dx)];
+          let dx = XL[x] - s.rx[i], dy = YL[y] - s.ry[i];
+          if (dx < 0) dx = -dx;
+          if (dx > 32) dx = 64 - dx;
+          if (dy < 0) dy = -dy;
+          if (dy > 64) dy = 128 - dy;
+          const back = front[i] - DIST[dy * 33 + dx];
           if (back < 0 || back >= BAND) continue;
           const e = (PROF[back] * amp[i]) >> 4;
           if (e > g) g = e;
