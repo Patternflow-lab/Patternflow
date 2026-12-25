@@ -20,12 +20,11 @@
 // than the ones in front of it, so an LED starts at the sheet its neighbour
 // showed and moves up or down from there, a step at most as a rule. An LED
 // takes three multiplies to find how far it is under that edge and over the
-// next, two for the light and its shadow, and four lookups. The one on an edge
-// mixes two of those. Where an LED lies from the heart is a logarithm and an
-// angle, one division, kept in 32 KB of PSRAM and worked out again only while
-// K3 moves. The colours
-// take 32 KB more. No libm, and nothing is allocated
-// after setup().
+// next, three for the light, its shadow and its colour, and four lookups. The
+// one on an edge mixes two of those. Where an LED lies from the heart is a
+// logarithm and an angle, one division, kept in 32 KB of PSRAM and worked out
+// again only while K3 moves. The colours take 32 KB more. No libm, and nothing
+// is allocated after setup().
 
 #pragma once
 #include <Arduino.h>

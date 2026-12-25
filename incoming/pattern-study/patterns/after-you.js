@@ -13,10 +13,10 @@
 // @knobs Reach=-1..1, Sheets=0..4, Heart=-1..1, Cloth=-1..1
 //
 // Knob 1: Reach. How an edge runs. At -1 it is one long curve, and the sheets lie across each other like big smooth hills; at 0 it rolls; at 1 it stands up in pointed petals, each with a lit side and a dark one.
-// Knob 2: Sheets. How many there are. At 0 three or four large ones; at 2 about nine; at 4 more than twenty.
+// Knob 2: Sheets. How many there are. At 0 four or five large ones; at 2 about nine; at 4 about twenty.
 // Knob 3: Heart. Where they come from. At -1 it is the middle of the panel, and they open round it like a rose; at 0 it is under the foot; from there it goes round to the left, and at 1 they hang upright like a curtain and pass from left to right.
 // Knob 4: Cloth. How the light meets it. At -1 it only finds a thread along each edge; at 0 it lies on the whole sheet, down to the shadow; at 1 the edges are dark, and the light comes up from between them.
-// Buttons: K1 tap lets several sheets up at once; they rush past, brighter, and slow down again.
+// Buttons: K1 tap lets several sheets up at once; they rush past brighter than before and then slow down.
 
 const W = 64, H = 128;
 const TICK = 16667; // microseconds, 60 ticks a second
