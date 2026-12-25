@@ -168,10 +168,10 @@ function weave(s, k1, k2) {
   const top = k2 < 512 ? 190 : 190 + (((k2 - 512) * 44) >> 9);
   for (let i = 0; i <= 256; i++) {
     const h = i * 2 - 256, a = abs(h);
-    s.RAD[i] = mix(h > 0 ? mix(170, 460, a) : mix(170, 370, a), -120, (t * t) >> 8);
+    s.RAD[i] = mix(h > 0 ? mix(90, 450, a) : mix(90, 350, a), -120, (t * t) >> 8);
     s.WIRE[i] = k1 > 0 ? (a * t) >> 11 : 0;
     s.ZOOM[i] = Math.floor(65536 / (h > 0 ? 256 - ((top * a * 230) >> 16) : 256 + ((282 * a * 230) >> 16))); // how much wider a cell is there, Q8
-    s.LEVEL[i] = 16 + ((a * (a + 40) * 33) >> 16);
+    s.LEVEL[i] = 18 + ((a * (a + 40) * 31) >> 16);
   }
 }
 // A weight's own shape: how high the net stands over it, and how far the net is drawn to it, both by the square of the way out. A ball, or a hoop.
@@ -256,8 +256,8 @@ export function draw(display, params) {
     for (let q = 0; q < 4; q++) {
       const at = (F) => (q === 0 ? F[n] : q === 1 ? (F[n] + F[n + 1]) >> 1 : q === 2 ? (F[n] + F[n + NX]) >> 1 : (F[n] + F[n + 1] + F[n + NX] + F[n + NX + 1]) >> 2);
       const h = at(HI), g = (h + 256) >> 1, u = at(U) & 1023, v = at(V) & 1023;
-const o = ((v < 512 ? v : 1023 - v) >> 3) * 64 + ((u < 512 ? u : 1023 - u) >> 3), e = Math.max(RAD[g] - FAR[o], LINE[o] + WIRE[g]);
-      const cover = clip(((((e * cell * 3) >> 6) * ZOOM[g]) >> 11) + 150, 0, 256);
+      const o = ((v < 512 ? v : 1023 - v) >> 3) * 64 + ((u < 512 ? u : 1023 - u) >> 3), e = Math.max(RAD[g] - FAR[o], LINE[o] + WIRE[g]);
+      const cover = clip(((((e * cell * 3) >> 6) * ZOOM[g]) >> 11) + 110, 0, 256);
       if (!cover) continue;
       const lit = at(LI) - ((((u - 512) * lx + (v - 512) * ly) >> 8) * 50 >> 8) + ((Math.min(0, e - 180) * dot) >> 9);
       const c = COL[((h + 264) >> 4) * 64 + clip((LEVEL[g] * lit) >> 8, 0, 63)];
