@@ -24,7 +24,7 @@ const BX = 8, BY = 16; // and first of all one thick ray to eight LEDs each way,
 const TICK = 16667; // microseconds, 60 ticks a second
 const CLOCKS = 8;
 const LIGHTS = 128, PAINTS = 9;
-const FAR = 80000; // the rays go no further than this, 65536 to a turn of the maze
+const FAR = 74000; // the rays go no further than this, 65536 to a turn of the maze
 // how fast each clock runs, 2^32 to a turn
 const RATE = [2100000, 3700000, 6030000, 4230000, 1130000, 2570000, 1630000, 890000];
 // from far to near: the painted stripe, and the wall between
@@ -52,7 +52,7 @@ for (let i = 0; i < 1024; i++) OVER[i] = Math.floor(33554432 / (1024 + i));
 const PER = new Int32Array(1024);
 for (let i = 0; i < 1024; i++) PER[i] = (Math.min(180, Math.floor(130000 / (32 * i + 16))) * clip(1008 - i, 0, 256)) >> 8;
 const FOG = new Int32Array(128); // Q8, how much of the light comes back from there, 1024 to a step where it is thickest
-for (let i = 0, v = 122 * 65536; i < 128; i++) {
+for (let i = 0, v = 128 * 65536; i < 128; i++) {
   FOG[i] = Math.min(256, v >> 14);
   v -= Math.floor(v / 51);
 }
@@ -116,7 +116,7 @@ function step(s, want) {
   s.blow -= (s.blow + 63) >> 6;
   const go = 4300 + (s.blow >> 2); // 16ths
   s.z = (s.z + go) & 0xfffff;
-  s.slide = (s.slide + 260 + (((go >> 4) * lane(s)) >> 8)) & 0xffff;
+  s.slide = (s.slide + 300 + (((go >> 4) * lane(s)) >> 8)) & 0xffff;
 }
 
 // the maze: a mix of the gyroid and one other surface, solid where the sum is over a height
@@ -224,7 +224,7 @@ export function draw(display, params) {
   // the light carries further in the canyon, between the planets, and through a long lens
   clear = Math.max(44, 256 - (((k1 < 0 ? -k1 * 212 : k1 * 140) + Math.max(0, -k4) * 160) >> 8));
   // the lens: how far round it sees at the end of the panel, 65536ths of a turn to 16 LEDs
-  const lens = 2200 + Math.trunc(((k4 - 15) * (k4 < 15 ? 1300 : 3600)) / (k4 < 15 ? 271 : 241)), dim = 54 + Math.max(0, (k4 - 15) >> 3);
+  const lens = 2200 + Math.trunc(((k4 - 15) * (k4 < 15 ? 1300 : 3600)) / (k4 < 15 ? 271 : 241)), dim = 28 + Math.max(0, (k4 - 15) >> 3);
   grind(s, lens);
   turn(s);
 
@@ -300,6 +300,7 @@ export function draw(display, params) {
     }
     // The edge of something with more behind it: these LEDs look for themselves which of the two they see. The near one bends away behind its edge, so
     // they look at three places from its depth on, and at the top of the arc through the three. It is darker there, for it turns its side to the lamp.
+    // One that the edge runs through takes half of each.
     put(x, y, level(A[n], B[n], blur(S[n])), L[n] >> 1);
     for (let e = 1; e < 4; e++) {
       const o = n + (e & 1) + (e >> 1) * NX, near = Math.min(S[n], S[o]), last = Math.max(S[n], S[o]), X = x + (e & 1), Y = y + (e >> 1);
@@ -309,8 +310,11 @@ export function draw(display, params) {
       }
       const dx = (DX[n] + DX[o]) >> 1, dy = (DY[n] + DY[o]) >> 1, dz = (DZ[n] + DZ[o]) >> 1, d = near >> 4;
       const g0 = deep(dx, dy, dz, near) >> 4, g1 = deep(dx, dy, dz, near + d) >> 4, g2 = deep(dx, dy, dz, near + 2 * d) >> 4, bend = 2 * g1 - g0 - g2, lean = g2 - g0;
-      const hit = Math.max(g0, g1, g2) > -12 || (bend > 0 && abs(lean) < 4 * bend && (g1 + 12) * 8 * bend + lean * lean > 0), m = S[n] < S[o] === hit ? n : o;
-      put(X, Y, level(A[m], B[m], blur(S[m])), hit ? (L[m] * 5) >> 4 : L[m] >> 1);
+      const arc = bend > 0 && abs(lean) < 4 * bend, top = arc ? (g1 + 12) * 8 * bend + lean * lean : Math.max(g0, g1, g2) + 12, half = (near >> 10) * (arc ? 8 * bend : 1);
+      const f = S[n] < S[o] ? n : o, m = n + o - f;
+      const c1 = COL[level(A[f], B[f], blur(S[f])) * LIGHTS + ((L[f] * 5) >> 4)], c2 = COL[level(A[m], B[m], blur(S[m])) * LIGHTS + (L[m] >> 1)];
+      const c = top > half ? c1 : top < -half ? c2 : ((c1 & 0xfefefe) + (c2 & 0xfefefe)) >> 1;
+      if (c) display.setPixel(X, Y, c >> 16, (c >> 8) & 255, c & 255);
     }
   };
   for (let j = 0; j < CY - 1; j++) for (let i = 0; i < CX - 1; i++) {

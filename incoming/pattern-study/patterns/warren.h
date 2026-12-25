@@ -49,7 +49,7 @@ constexpr int32_t BX = 8, BY = 16;                      // and first of all one 
 constexpr int32_t TICK = 16667;                       // microseconds, 60 ticks a second
 constexpr int32_t CLOCKS = 8;
 constexpr int32_t LIGHTS = 128, PAINTS = 9;
-constexpr int32_t FAR = 80000;  // the rays go no further than this, 65536 to a turn of the maze
+constexpr int32_t FAR = 74000;  // the rays go no further than this, 65536 to a turn of the maze
 // how fast each clock runs, 2^32 to a turn
 static const uint32_t RATE[CLOCKS] = {2100000, 3700000, 6030000, 4230000, 1130000, 2570000, 1630000, 890000};
 // from far to near: the painted stripe, and the wall between
@@ -134,7 +134,7 @@ void setup() {
   }
   for (int32_t i = 0; i < 1024; i++) TURN[i] = {SIN[i], SIN[i + 256]};
   for (int32_t i = 0; i < 1024; i++) OVER[i] = 33554432 / (1024 + i), PER[i] = (imin(180, 130000 / (32 * i + 16)) * clip(1008 - i, 0, 256)) >> 8;
-  for (int32_t i = 0, v = 122 * 65536; i < 128; i++) FOG[i] = imin(256, v >> 14), v -= v / 51;
+  for (int32_t i = 0, v = 128 * 65536; i < 128; i++) FOG[i] = imin(256, v >> 14), v -= v / 51;
   for (int32_t i = 0; i <= 256; i++) FACE[i] = 6 + (((root(i * 256) * 3 + i) * 250) >> 10);
   for (int32_t j = 0, n = 0; j < CY; j++)
     for (int32_t i = 0; i < CX; i++, n++) {
@@ -180,7 +180,7 @@ static void step() {
   blow -= (blow + 63) >> 6;
   const int32_t go = 4300 + (blow >> 2);  // 16ths
   z_ = (z_ + go) & 0xfffff;
-  slide_ = (slide_ + 260 + (((go >> 4) * lane()) >> 8)) & 0xffff;
+  slide_ = (slide_ + 300 + (((go >> 4) * lane()) >> 8)) & 0xffff;
 }
 
 void update(float dt, const InputFrame& input) {
@@ -201,7 +201,7 @@ void update(float dt, const InputFrame& input) {
 }
 
 // the maze: a mix of the gyroid and one other surface, solid where the sum is over a height
-static int32_t GY = 256, PL = 0, CA = 0, high = 0, zed = 0, slide = 0, lines = 512, along = 512, clear_ = 256, bare = 0, dim = 54, pace = 11;
+static int32_t GY = 256, PL = 0, CA = 0, high = 0, zed = 0, slide = 0, lines = 512, along = 512, clear_ = 256, bare = 0, dim = 28, pace = 11;
 enum { BURROW, PLANETS, CANYON, PARTING, FOLDING };  // the last two are on the way from the burrow to the planets and to the canyon
 template <int M>
 static inline int32_t deep(const Ray& r, uint32_t s, uint32_t z) {
@@ -472,6 +472,7 @@ static void paint(int32_t lens) {
   }
   // The edge of something with more behind it: these LEDs look for themselves which of the two they see. The near one bends away behind its edge, so
   // they look at three places from its depth on, and at the top of the arc through the three. It is darker there, for it turns its side to the lamp.
+  // One that the edge runs through takes half of each.
   const uint32_t z = (uint32_t)zed << 16;
   for (int32_t k = 0; k < edge; k++) {
     const int32_t i = L->edge[k] & 255, j = L->edge[k] >> 8, n = j * NX + i, x = i * 2, y = j * 2;
@@ -479,19 +480,20 @@ static void paint(int32_t lens) {
     put(x, y, seen<DOTS>(p, turn));
     for (int32_t e = 1; e < 4; e++) {
       const int32_t o = n + (e & 1) + (e >> 1) * NX, lo = imin(p.s, N[o].s), hi = imax(p.s, N[o].s);
-      Node m;
       if (hi - lo < (lo >> 2) + 1500 || lo >= FAR) {
-        m = mean(p, N[o]);
-      } else {
-        const Look d = halfway(D[n], D[o]);
-        const Ray h = {(uint32_t)d.x * 16, (uint32_t)d.y * 16, (uint32_t)d.z * 16, 0, 0, 0};
-        const int32_t by = lo >> 4, g0 = deep<M>(h, lo, z) >> 4, g1 = deep<M>(h, lo + by, z) >> 4, g2 = deep<M>(h, lo + 2 * by, z) >> 4;
-        const int32_t bend = 2 * g1 - g0 - g2, lean = g2 - g0;
-        const bool hit = imax(imax(g0, g1), g2) > -12 || (bend > 0 && iabs(lean) < 4 * bend && (g1 + 12) * 8 * bend + lean * lean > 0);
-        m = (p.s < N[o].s) == hit ? p : N[o];
-        if (hit) m.l = (m.l * 5) >> 3;
+        put(x + (e & 1), y + (e >> 1), seen<DOTS>(mean(p, N[o]), turn));
+        continue;
       }
-      put(x + (e & 1), y + (e >> 1), seen<DOTS>(m, turn));
+      const Look d = halfway(D[n], D[o]);
+      const Ray h = {(uint32_t)d.x * 16, (uint32_t)d.y * 16, (uint32_t)d.z * 16, 0, 0, 0};
+      const int32_t by = lo >> 4, g0 = deep<M>(h, lo, z) >> 4, g1 = deep<M>(h, lo + by, z) >> 4, g2 = deep<M>(h, lo + 2 * by, z) >> 4;
+      const int32_t bend = 2 * g1 - g0 - g2, lean = g2 - g0;
+      const bool arc = bend > 0 && iabs(lean) < 4 * bend, first = p.s < N[o].s;
+      const int32_t top = arc ? (g1 + 12) * 8 * bend + lean * lean : imax(imax(g0, g1), g2) + 12, half = (lo >> 10) * (arc ? 8 * bend : 1);
+      Node f = first ? p : N[o];
+      f.l = (f.l * 5) >> 3;
+      const uint32_t c1 = top < -half ? 0 : seen<DOTS>(f, turn), c2 = top > half ? 0 : seen<DOTS>(first ? N[o] : p, turn);
+      put(x + (e & 1), y + (e >> 1), top > half ? c1 : top < -half ? c2 : ((c1 & 0xfefefe) + (c2 & 0xfefefe)) >> 1);
     }
   }
 }
@@ -516,7 +518,7 @@ void draw() {
   clear_ = imax(44, 256 - (((k1 < 0 ? -k1 * 212 : k1 * 140) + imax(0, -k4) * 160) >> 8));
   // the lens: how far round it sees at the end of the panel, 65536ths of a turn to 16 LEDs
   const int32_t lens = 2200 + ((k4 - 15) * (k4 < 15 ? 1300 : 3600)) / (k4 < 15 ? 271 : 241);
-  dim = 54 + imax(0, (k4 - 15) >> 3);
+  dim = 28 + imax(0, (k4 - 15) >> 3);
   grind(lens);
   turnHead();
   pa = 256 - dots, pb = dots, more_ = (k3 < 0 ? -k3 * 100 : -k3 * 6) + bare * 50 + CA * 24 - 3000 + swing(7, 4000);
