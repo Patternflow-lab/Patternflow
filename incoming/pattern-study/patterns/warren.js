@@ -103,21 +103,22 @@ const swing = (s, i, by) => (fine(s.ph[i] >>> 16) * by) >> 14;
 // How often the paint turns in a turn of the maze, Q8, across the way ahead and along it. Planets take more stripes, and in the canyon the stripes run nearly along the way.
 // A narrow burrow takes three times as many.
 const extra = (o) => Math.max(0, (o >> 7) - 1024);
-const tight = (k, o) => 512 + (Math.max(0, k) >> 8) + extra(o);
-const lane = (k, o) => 512 + (k > 0 ? k >> 8 : (k * 360) >> 16) + extra(o);
+// And it swings about that by itself, so the stripes swell and lean over the minutes.
+const tight = (s) => 512 + (Math.max(0, s.k[0]) >> 8) + extra(s.k[1]) + swing(s, 5, 250);
+const lane = (s) => 512 + (s.k[0] > 0 ? s.k[0] >> 8 : (s.k[0] * 360) >> 16) + extra(s.k[1]) + swing(s, 6, 250);
 
 function step(s, want) {
   const { ph, k } = s;
   for (let i = 0; i < CLOCKS; i++) ph[i] += RATE[i];
   for (let i = 0; i < 4; i++) k[i] += (want[i] - k[i]) >> 3;
   s.blow -= (s.blow + 63) >> 6;
-  const go = 5000 + (s.blow >> 2); // 16ths
+  const go = 5600 + (s.blow >> 2); // 16ths
   s.z = (s.z + go) & 0xfffff;
-  s.slide = (s.slide + 160 + (((go >> 4) * lane(k[0], k[1])) >> 8)) & 0xffff;
+  s.slide = (s.slide + 260 + (((go >> 4) * lane(s)) >> 8)) & 0xffff;
 }
 
 // the maze: a mix of the gyroid and one other surface, solid where the sum is over a height
-let GY = 256, PL = 0, CA = 0, high = 0, zed = 0, slide = 0, lines = 512, along = 512, clear = 256, far = 100000;
+let GY = 256, PL = 0, CA = 0, high = 0, zed = 0, slide = 0, lines = 512, along = 512, clear = 256, far = 84000;
 function deep(dx, dy, dz, s) {
   const a = ((dx * s) >> 18) & 1023, b = ((dy * s) >> 18) & 1023, c = ((dz * s + zed * 4096) >> 18) & 1023;
   const cx = SIN[a + 256], cy = SIN[b + 256], cz = SIN[c + 256];
@@ -127,16 +128,14 @@ function deep(dx, dy, dz, s) {
   if (CA) g += (((cy * cz) >> 17) - ((cx * 3) >> 1)) * CA;
   return (g >> 8) - high;
 }
-// The ray of node n, from s on. A step is nine sixteenths of what the sum lacks, and twice that when the last one did not bring it half of the way. One that went too far into a wall comes back.
+// The ray of node n, from s on. A step is eleven sixteenths of what the sum lacks. One that went too far into a wall comes back.
 function ray(st, n, s) {
   const dx = st.DX[n], dy = st.DY[n], dz = st.DZ[n];
-  let g = -536870912;
+  let g = 0;
   for (let i = 0; i < 24; i++) {
-    const was = g;
     g = deep(dx, dy, dz, s);
     if ((g >= -600 && g <= 1500) || s >= far) break;
-    const by = ((-g * 9) >> 4) + 60;
-    s += 2 * g < was ? by * 2 : by;
+    s += ((-g * 11) >> 4) + 60;
   }
   land(st, n, s, g);
 }
@@ -194,7 +193,7 @@ function grind(s, lens) {
 // the head turns
 function turn(s) {
   const { AX, AY, AZ, DX, DY, DZ, ph } = s;
-  const still = 256 - ((CA * 5) >> 3), roll = (ph[0] >>> 16) + swing(s, 1, 6000), yaw = swing(s, 2, (4400 * still) >> 8), nod = swing(s, 3, (5200 * still) >> 8);
+  const still = 256 - ((CA * 5) >> 3), roll = (ph[0] >>> 16) + swing(s, 1, 6000), yaw = swing(s, 2, (6400 * still) >> 8), nod = swing(s, 3, (7000 * still) >> 8);
   const cr = fine(roll + 16384), sr = fine(roll), cy = fine(yaw + 16384), sy = fine(yaw), cp = fine(nod + 16384), sp = fine(nod);
   const crsy = (cr * sy) >> 14, srsy = (sr * sy) >> 14;
   const m0 = (cr * cy) >> 14, m1 = -((sr * cy) >> 14), m2 = sy;
@@ -212,13 +211,15 @@ const least = (v, a, b, c, d) => Math.min(v[a], v[b], v[c], v[d]), most = (v, a,
 export function draw(display, params) {
   const s = params.st, { DX, DY, DZ, S, L, A, B, start } = s;
   const k1 = (s.k[0] + 128) >> 8, k3 = (s.k[2] + 128) >> 8, k4 = (s.k[3] + 128) >> 8;
-  const k2 = (((s.k[1] + 128) >> 8) * (256 - Math.min(256, s.blow >> 7))) >> 8, bare = Math.max(0, 512 - k2), dots = Math.max(0, k3) >> 1;
+  // the burrow breathes, but not at the ends of its knob
+  const at = (s.k[1] + 128) >> 8, open = at + (((swing(s, 4, 150) + swing(s, 7, 150)) * Math.min(at, 1024 - at)) >> 9);
+  const k2 = (open * (256 - Math.min(256, s.blow >> 7))) >> 8, bare = Math.max(0, 512 - k2), dots = Math.max(0, k3) >> 1;
   PL = Math.max(0, k1), CA = Math.max(0, -k1), GY = 256 - PL - CA;
-  high = (GY * line(k2, 22400, 3900, -9500) + PL * line(k2, 40000, 24000, 6000) + CA * line(k2, 22000, 4000, -9000)) >> 8;
-  zed = (s.z >> 4) & 0xffff, slide = s.slide, lines = tight(s.k[0], s.k[1]), along = lane(s.k[0], s.k[1]);
-  far = 100000 - bare * 40, clear = 256 - ((abs(k1) * 90) >> 8);
+  high = (GY * line(k2, 22400, 3900, -9500) + PL * line(k2, 36000, 21000, 6000) + CA * line(k2, 22000, 4000, -9000)) >> 8;
+  zed = (s.z >> 4) & 0xffff, slide = s.slide, lines = tight(s), along = lane(s);
+  far = 84000 - bare * 8, clear = 256 - ((abs(k1) * 90) >> 8);
   // the lens: how far round it sees at the end of the panel, 65536ths of a turn to 16 LEDs
-  const lens = 2400 + Math.trunc(((k4 - 15) * (k4 < 15 ? 1300 : 3700)) / (k4 < 15 ? 271 : 241)), dim = 70 + Math.max(0, (k4 - 15) >> 3);
+  const lens = 2300 + Math.trunc(((k4 - 15) * (k4 < 15 ? 1400 : 3500)) / (k4 < 15 ? 271 : 241)), dim = 54 + Math.max(0, (k4 - 15) >> 3);
   grind(s, lens);
   turn(s);
 
@@ -250,7 +251,7 @@ export function draw(display, params) {
   }
 
   // the paint: how much of each phase, and how much more than half of the wall it takes
-  const pa = 256 - dots, more = (k3 < 0 ? -k3 * 80 : -k3 * 10) + bare * 40 + 1500;
+  const pa = 256 - dots, more = (k3 < 0 ? -k3 * 80 : -k3 * 10) + bare * 40 + 1500 + swing(s, 7, 4000);
   const level = (a, b, per) => {
     const v = (dots ? (cos(a) * pa + cos(b) * dots) >> 8 : cos(a)) + more;
     return clip(((v * per) >> 14) + 4, 0, 8);

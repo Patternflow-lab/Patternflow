@@ -167,16 +167,17 @@ void setup() {
 // How often the paint turns in a turn of the maze, Q8, across the way ahead and along it. Planets take more stripes, and in the canyon
 // the stripes run nearly along the way. A narrow burrow takes three times as many.
 static int32_t extra(int32_t o) { return imax(0, (o >> 7) - 1024); }
-static int32_t tight(int32_t k, int32_t o) { return 512 + (imax(0, k) >> 8) + extra(o); }
-static int32_t lane(int32_t k, int32_t o) { return 512 + (k > 0 ? k >> 8 : (k * 360) >> 16) + extra(o); }
+// And it swings about that by itself, so the stripes swell and lean over the minutes.
+static int32_t tight() { return 512 + (imax(0, k_[0]) >> 8) + extra(k_[1]) + swing(5, 250); }
+static int32_t lane() { return 512 + (k_[0] > 0 ? k_[0] >> 8 : (k_[0] * 360) >> 16) + extra(k_[1]) + swing(6, 250); }
 
 static void step() {
   for (int32_t i = 0; i < CLOCKS; i++) ph[i] += RATE[i];
   for (int32_t i = 0; i < 4; i++) k_[i] += (want[i] - k_[i]) >> 3;
   blow -= (blow + 63) >> 6;
-  const int32_t go = 5000 + (blow >> 2);  // 16ths
+  const int32_t go = 5600 + (blow >> 2);  // 16ths
   z_ = (z_ + go) & 0xfffff;
-  slide_ = (slide_ + 160 + (((go >> 4) * lane(k_[0], k_[1])) >> 8)) & 0xffff;
+  slide_ = (slide_ + 260 + (((go >> 4) * lane()) >> 8)) & 0xffff;
 }
 
 void update(float dt, const InputFrame& input) {
@@ -197,7 +198,7 @@ void update(float dt, const InputFrame& input) {
 }
 
 // the maze: a mix of the gyroid and one other surface, solid where the sum is over a height
-static int32_t GY = 256, PL = 0, CA = 0, high = 0, zed = 0, slide = 0, lines = 512, along = 512, clear_ = 256, far_ = 100000, bare = 0, dim = 70;
+static int32_t GY = 256, PL = 0, CA = 0, high = 0, zed = 0, slide = 0, lines = 512, along = 512, clear_ = 256, far_ = 84000, bare = 0, dim = 54;
 enum { BURROW, PLANETS, CANYON, MIXED };
 template <int M>
 static inline int32_t deep(const Ray& r, uint32_t s, uint32_t z) {
@@ -207,8 +208,8 @@ static inline int32_t deep(const Ray& r, uint32_t s, uint32_t z) {
   if (M == CANYON) return ((b.c * c.c) >> 17) - ((a.c * 3) >> 1) - high;
   return ((((b.s * c.c + c.s * a.s - a.c * b.c) >> 14) * GY + (c.c - a.c - b.c) * PL + (((b.c * c.c) >> 17) - ((a.c * 3) >> 1)) * CA) >> 8) - high;
 }
-// All the rays go on together, a step at a time, until each is at a wall or past its end. A step is nine sixteenths of what the sum lacks, and
-// twice that when the last one did not bring it half of the way. One that went too far into a wall comes back.
+// All the rays go on together, a step at a time, until each is at a wall or past its end. A step is eleven sixteenths of
+// what the sum lacks. One that went too far into a wall comes back.
 template <int M>
 static void march() {
   const uint32_t z = (uint32_t)zed << 16;
@@ -220,10 +221,10 @@ static void march() {
     for (int32_t i = 0; i < left; i++) {
       const int32_t k = GO[i];
       Ray& r = R[k];
-      const int32_t s = r.s, g = deep<M>(r, s, z), on = (((g + 600) | (1500 - g)) & (s - end)) >> 31, by = ((-g * 9) >> 4) + 60;
+      const int32_t s = r.s, g = deep<M>(r, s, z), on = (((g + 600) | (1500 - g)) & (s - end)) >> 31;
       GO[m] = k;
       m -= on;
-      r.s = s + ((by + (by & ((2 * g - r.g) >> 31))) & on);
+      r.s = s + ((((-g * 11) >> 4) + 60) & on);
       r.g = g;
     }
     left = m;
@@ -274,7 +275,7 @@ static void grind(int32_t lens) {
 }
 // the head turns
 static void turnHead() {
-  const int32_t still = 256 - ((CA * 5) >> 3), roll = (int32_t)(ph[0] >> 16) + swing(1, 6000), yaw = swing(2, (4400 * still) >> 8), nod = swing(3, (5200 * still) >> 8);
+  const int32_t still = 256 - ((CA * 5) >> 3), roll = (int32_t)(ph[0] >> 16) + swing(1, 6000), yaw = swing(2, (6400 * still) >> 8), nod = swing(3, (7000 * still) >> 8);
   const int32_t cr = fine(roll + 16384), sr = fine(roll), cy = fine(yaw + 16384), sy = fine(yaw), cp = fine(nod + 16384), sp = fine(nod);
   const int32_t crsy = (cr * sy) >> 14, srsy = (sr * sy) >> 14;
   const int32_t m0 = (cr * cy) >> 14, m1 = -((sr * cy) >> 14), m2 = sy;
@@ -310,7 +311,7 @@ static void cones(int32_t lens) {
     left = m;
   }
 }
-static inline void send(Look d, int32_t s, int32_t at) { R[many] = {(uint32_t)d.x * 16, (uint32_t)d.y * 16, (uint32_t)d.z * 16, s, -(1 << 29), at}; }
+static inline void send(Look d, int32_t s, int32_t at) { R[many] = {(uint32_t)d.x * 16, (uint32_t)d.y * 16, (uint32_t)d.z * 16, s, 0, at}; }
 static inline Look halfway(Look a, Look b) { return {(int16_t)((a.x + b.x) >> 1), (int16_t)((a.y + b.y) >> 1), (int16_t)((a.z + b.z) >> 1)}; }
 static inline Node mean(const Node& a, const Node& b) { return {(a.s + b.s) >> 1, (a.a + b.a) >> 1, (a.b + b.b) >> 1, (a.l + b.l) >> 1}; }
 template <int M>
@@ -499,18 +500,20 @@ static void show(int32_t lens, bool dots) {
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t k1 = (k_[0] + 128) >> 8, k3 = (k_[2] + 128) >> 8, k4 = (k_[3] + 128) >> 8;
-  const int32_t k2 = (((k_[1] + 128) >> 8) * (256 - imin(256, blow >> 7))) >> 8;
+  // the burrow breathes, but not at the ends of its knob
+  const int32_t at = (k_[1] + 128) >> 8, open = at + (((swing(4, 150) + swing(7, 150)) * imin(at, 1024 - at)) >> 9);
+  const int32_t k2 = (open * (256 - imin(256, blow >> 7))) >> 8;
   PL = imax(0, k1), CA = imax(0, -k1), GY = 256 - PL - CA;
-  high = (GY * line(k2, 22400, 3900, -9500) + PL * line(k2, 40000, 24000, 6000) + CA * line(k2, 22000, 4000, -9000)) >> 8;
-  zed = (z_ >> 4) & 0xffff, slide = slide_, lines = tight(k_[0], k_[1]), along = lane(k_[0], k_[1]);
+  high = (GY * line(k2, 22400, 3900, -9500) + PL * line(k2, 36000, 21000, 6000) + CA * line(k2, 22000, 4000, -9000)) >> 8;
+  zed = (z_ >> 4) & 0xffff, slide = slide_, lines = tight(), along = lane();
   const int32_t dots = imax(0, k3) >> 1;
-  bare = imax(0, 512 - k2), far_ = 100000 - bare * 40, clear_ = 256 - ((iabs(k1) * 90) >> 8);
+  bare = imax(0, 512 - k2), far_ = 84000 - bare * 8, clear_ = 256 - ((iabs(k1) * 90) >> 8);
   // the lens: how far round it sees at the end of the panel, 65536ths of a turn to 16 LEDs
-  const int32_t lens = 2400 + ((k4 - 15) * (k4 < 15 ? 1300 : 3700)) / (k4 < 15 ? 271 : 241);
-  dim = 70 + imax(0, (k4 - 15) >> 3);
+  const int32_t lens = 2300 + ((k4 - 15) * (k4 < 15 ? 1400 : 3500)) / (k4 < 15 ? 271 : 241);
+  dim = 54 + imax(0, (k4 - 15) >> 3);
   grind(lens);
   turnHead();
-  pa = 256 - dots, pb = dots, more_ = (k3 < 0 ? -k3 * 80 : -k3 * 10) + bare * 40 + 1500;
+  pa = 256 - dots, pb = dots, more_ = (k3 < 0 ? -k3 * 80 : -k3 * 10) + bare * 40 + 1500 + swing(7, 4000);
   if (GY == 256) show<BURROW>(lens, dots);
   else if (PL == 256) show<PLANETS>(lens, dots);
   else if (CA == 256) show<CANYON>(lens, dots);
