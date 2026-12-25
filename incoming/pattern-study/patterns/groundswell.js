@@ -232,7 +232,7 @@ export function update(dt, input, params) {
   const first = !params.st;
   if (first) params.st = newState();
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
-  const kn = (v, a, b) => clip(Math.floor(v * 256), a, b) * 256;
+  const kn = (v, a, b) => clip(Math.floor(v * 256 + 0.5), a, b) * 256;
   const want = [kn(kv[0], -256, 256), kn(kv[1], 0, 1024), kn(kv[2], -256, 256), kn(kv[3] - 0.06, -256, 256)];
   if (first) for (let i = 0; i < 4; i++) s.k[i] = want[i];
   const tick = () => {
