@@ -13,7 +13,7 @@
 // slow angles and the lamp. The wall is two tables, 4096 places along it and
 // 736 up it, and they are worked out again only while a knob moves and for
 // two thirds of a second when another window goes by. A frame makes one row of
-// 705 places down the floor, two divisions each. An LED then takes three
+// 705 places down the floor, two divisions for every second one. An LED then takes three
 // multiplies to find where at the wall its light came through, four lookups to
 // see what is there, and where it is lit five multiplies more. A round corner
 // adds a root from a table, and the leaves add a lookup between four places of
@@ -209,14 +209,22 @@ static void cast() {
   const int32_t k4 = k_[3] >> 8;
   const int32_t up = 66 * 256 + ((slow(2) * 3800) >> 14) - (k4 > 0 ? (k4 * 8200) >> 8 : 0), z = 68 * 256 + ((slow(3) * 6000) >> 14);  // the lamp, how high and how far behind the wall, Q8 LED
   const int32_t tilt = 256 + (k4 > 0 ? (k4 * 180) >> 8 : k4), rise = k4 < 0 ? -k4 : 0;                                                   // 256 is a floor, 0 a wall that faces the windows
-  const int32_t lit = 256 + flare, nod = up * 2 + (sin16((int32_t)(ph[7] >> 16) + 9000) >> 6);
+  const int32_t k3 = k_[2] >> 8, lit = 256 + flare, nod = up * 2 + (sin16((int32_t)(ph[7] >> 16) + 9000) >> 6);
+  int32_t f = 0, next = 0, sharp = 0;
   for (int32_t i = 0; i <= NZ; i++) {
-    const int32_t at = i * 64, f = (z * 16384) / (z + 1536 + ((at * tilt) >> 8) + rise * 16);
+    const int32_t at = i * 64;
+    if (i & 1) {
+      f = (f + next) >> 1;
+    } else {
+      f = i ? next : (z * 16384) / (z + 1536 + rise * 16);
+      next = (z * 16384) / (z + 1536 + (((at + 128) * tilt) >> 8) + rise * 16);
+      sharp = 16384 / ((((16384 - f) * 380) >> 14) + ((f * 270) >> 14));
+    }
     F[i] = f >> 4;
-    V[i] = clip((((up * (15180 - f)) >> 14) + (((((20500 - ((at * rise) >> 8)) * rise) >> 8) * f) >> 14)) >> 5, 0, NV - 1);
+    V[i] = clip((((up * (15180 - f)) >> 14) + (rise ? ((((20500 - ((at * rise) >> 8)) * rise) >> 8) * f) >> 14 : 0)) >> 5, 0, NV - 1);
     I_[i] = (((lit * (200 + ((f * 240) >> 14))) >> 8) * imin(256, i * 12)) >> 8;  // it comes up out of the dark over the first five LEDs
-    R[i] = 16384 / ((((16384 - f) * 380) >> 14) + ((f * 270) >> 14));
-    T[i] = (nod - ((up * F[i] * 3) >> 11)) & 16383;
+    R[i] = sharp;
+    if (k3) T[i] = (nod - ((up * F[i] * 3) >> 11)) & 16383;
   }
 }
 
@@ -241,12 +249,15 @@ void draw() {
       if (b < -140) continue;
       const int32_t d = a < round && b < round ? round - quick((uint32_t)((round - a) * (round - a) + (round - b) * (round - b))) : a < b ? a : b, c = 128 + ((d * R[i]) >> 6);
       if (c <= 0) continue;
-      int32_t w = (((((c >= 256 ? 256 : SOFT[c]) * I_[i]) >> 8) * GU[u] >> 8) * GV[v]) >> 8;
+      int32_t gap = 256;
       if (k3) {
         const int32_t g = wave + q * 3, j = (g >> 8) & 127, j1 = (j + 1) & 127, m = g & 255;
         const uint8_t *r0 = LF + (T[i] >> 8) * 128, *r1 = LF + (((T[i] >> 8) * 128 + 128) & 8191);
-        w = (w * SH[mix(mix(r0[j], r0[j1], m), mix(r1[j], r1[j1], m), T[i] & 255)]) >> 8;
+        gap = SH[mix(mix(r0[j], r0[j1], m), mix(r1[j], r1[j1], m), T[i] & 255)];
+        if (!gap) continue;
       }
+      int32_t w = ((((c >= 256 ? I_[i] : (SOFT[c] * I_[i]) >> 8) * GU[u]) >> 8) * GV[v]) >> 8;
+      if (k3) w = (w * gap) >> 8;
       const uint32_t l = LUT[w < 255 ? w : 255];
       if (l) PFCanvas::setPixel(x, y, l >> 16, (l >> 8) & 255, l & 255);
     }

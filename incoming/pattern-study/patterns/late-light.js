@@ -163,14 +163,21 @@ function cast(s) {
   const { F, V, I, R, T, ph } = s, sw = (i) => sin(ph[i] >>> 16), k4 = s.k[3] >> 8;
   const up = 66 * 256 + ((sw(2) * 3800) >> 14) - (k4 > 0 ? (k4 * 8200) >> 8 : 0), z = 68 * 256 + ((sw(3) * 6000) >> 14); // the lamp, how high and how far behind the wall, Q8 LED
   const tilt = 256 + (k4 > 0 ? (k4 * 180) >> 8 : k4), rise = k4 < 0 ? -k4 : 0; // 256 is a floor, 0 a wall that faces the windows
-  const lit = 256 + s.flare, nod = up * 2 + (sin((ph[7] >>> 16) + 9000) >> 6);
+  const k3 = s.k[2] >> 8, lit = 256 + s.flare, nod = up * 2 + (sin((ph[7] >>> 16) + 9000) >> 6);
+  let f = 0, next = 0, sharp = 0;
   for (let i = 0; i <= NZ; i++) {
-    const at = i * 64, f = Math.floor((z * 16384) / (z + 1536 + ((at * tilt) >> 8) + rise * 16));
+    const at = i * 64;
+    if (i & 1) f = (f + next) >> 1;
+    else {
+      f = i ? next : Math.floor((z * 16384) / (z + 1536 + rise * 16));
+      next = Math.floor((z * 16384) / (z + 1536 + (((at + 128) * tilt) >> 8) + rise * 16));
+      sharp = Math.floor(16384 / ((((16384 - f) * 380) >> 14) + ((f * 270) >> 14)));
+    }
     F[i] = f >> 4;
-    V[i] = clip((((up * (15180 - f)) >> 14) + ((((20500 - ((at * rise) >> 8)) * rise) >> 8) * f >> 14)) >> 5, 0, NV - 1);
+    V[i] = clip((((up * (15180 - f)) >> 14) + (rise ? (((20500 - ((at * rise) >> 8)) * rise) >> 8) * f >> 14 : 0)) >> 5, 0, NV - 1);
     I[i] = (((lit * (200 + ((f * 240) >> 14))) >> 8) * Math.min(256, i * 12)) >> 8; // it comes up out of the dark over the first five LEDs
-    R[i] = Math.floor(16384 / ((((16384 - f) * 380) >> 14) + ((f * 270) >> 14)));
-    T[i] = (nod - ((up * F[i] * 3) >> 11)) & 16383;
+    R[i] = sharp;
+    if (k3) T[i] = (nod - ((up * F[i] * 3) >> 11)) & 16383;
   }
 }
 
@@ -194,11 +201,14 @@ export function draw(display, params) {
       if (b < -140) continue;
       const d = a < round && b < round ? round - quick((round - a) * (round - a) + (round - b) * (round - b)) : a < b ? a : b, c = 128 + ((d * R[i]) >> 6);
       if (c <= 0) continue;
-      let w = ((((c >= 256 ? 256 : SOFT[c]) * I[i]) >> 8) * GU[u] >> 8) * GV[v] >> 8;
+      let gap = 256;
       if (k3) {
         const g = wave + q * 3, j = (g >> 8) & 127, j1 = (j + 1) & 127, r0 = (T[i] >> 8) * 128, r1 = (r0 + 128) & 8191, m = g & 255;
-        w = (w * SH[mix(mix(LF[r0 + j], LF[r0 + j1], m), mix(LF[r1 + j], LF[r1 + j1], m), T[i] & 255)]) >> 8;
+        gap = SH[mix(mix(LF[r0 + j], LF[r0 + j1], m), mix(LF[r1 + j], LF[r1 + j1], m), T[i] & 255)];
+        if (!gap) continue;
       }
+      let w = ((((c >= 256 ? I[i] : (SOFT[c] * I[i]) >> 8) * GU[u]) >> 8) * GV[v]) >> 8;
+      if (k3) w = (w * gap) >> 8;
       const l = LUT[w < 255 ? w : 255];
       if (l) display.setPixel(x, y, l >> 16, (l >> 8) & 255, l & 255);
     }
