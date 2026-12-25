@@ -23,7 +23,7 @@ const TICK = 16667; // microseconds, 60 ticks a second
 const LONG = 64, CELLS = LONG * 8; // the cloth comes round every 64 crossings down and every 16 across
 const RINGS = 12; // there is room for
 const PITCH = [7168, 5376, 4096, 2816, 1920]; // from strap to strap at each whole turn of Count, Q8 LEDs
-const BRASS = [0x000000, 0x42290e, 0xb09054, 0xf4e0b0, 0xfff6e0], INDIGO = [0x000000, 0x140a44, 0x3c1890, 0x8060e8, 0xe4e0ff];
+const BRASS = [0x000000, 0x4a2e10, 0xb8985c, 0xf4e0b0, 0xfff6e0], INDIGO = [0x000000, 0x140a44, 0x3c1890, 0x8060e8, 0xe4e0ff];
 const DRIFT = [5000000, 3400000, 4200000, 2100000, 3000000, 3000000]; // what each of the six slow phases gains a tick, 2^32 to a turn
 const PACE = 24000000; // and a light
 
@@ -57,12 +57,12 @@ for (let i = 0; i <= 128; i++) {
 const LIGHT = new Int32Array(1024);
 for (let i = 0; i < 1024; i++) {
   const t = ((1023 - i) * (1023 - i)) >> 10, b = (t * t) >> 10;
-  LIGHT[i] = 200 + ((((b * 340) >> 10) * Math.min(32, i)) >> 5);
+  LIGHT[i] = 200 + ((((b * 320) >> 10) * Math.min(32, i)) >> 5);
 }
 // the two dyes by how much light falls on them, 512 of each
 const DYE = new Int32Array(1024);
 for (let i = 0; i < 1024; i++) {
-  const T = i < 512 ? BRASS : INDIGO, v = Math.min(1023, (i & 511) * 2), g = v >> 8;
+  const T = i < 512 ? BRASS : INDIGO, v = Math.min(1023, ((i & 511) * (i < 512 ? 7 : 8)) >> 2), g = v >> 8;
   for (let s = 0; s < 24; s += 8) DYE[i] |= mid((T[g] >> s) & 255, (T[g + 1] >> s) & 255, v & 255) << s;
 }
 // the natural logarithm, Q16 in and out
@@ -130,7 +130,7 @@ function tick(s, want) {
     ring(s, 25 + ((h >>> 8) & 15), (h & 7) - 3);
     s.next = 300 + ((h >>> 16) & 255);
   }
-  const k = quick(whole(s.k[0])), apart = k < 0 ? -k : 0;
+  const k = whole(s.k[0]), apart = k < 0 ? -k : 0;
   const a = s.phase[0] >>> 16, b = s.phase[1] >>> 16, c = s.phase[2] >>> 16, d = s.phase[3] >>> 16, e = s.phase[4] >>> 16, f = s.phase[5] >>> 16;
   for (let sum = 0, p = 0; sum < LONG; sum++) {
     const down = (sum - 32) * 5200 + a, sway = sin((sum - 32) * 3300 + d) >> 1;
@@ -145,7 +145,7 @@ function tick(s, want) {
       }
       s.glow[p] -= (s.glow[p] + 31) >> 5;
       const figure = (sin(down + (sin(dif * 4096 + b) >> 1)) + sin(dif * 4096 - c + sway)) >> 7;
-      s.lean[p] += (clip(s.side[p] * (64 + apart * 2) + ((figure * (256 - apart)) >> 8), -256, 256) - s.lean[p]) >> 4;
+      s.lean[p] += (clip(s.side[p] * (64 + apart) + ((figure * (256 - apart)) >> 8), -256, 256) - s.lean[p]) >> 4;
       const lean = s.lean[p];
       let over = ((sum * 16384 + f + (sin(dif * 4096 + e) >> 1)) & 65535) < lean * 144 + 32768;
       if (k > 20 + (((lean + 256) * 3) >> 3)) over = (sum & 1) === (lean > 0 ? 0 : 1);
@@ -233,7 +233,7 @@ export function draw(display, params) {
       // how high either strap runs here, on its way to the next crossing, and which of the two round backs is nearer
       const hu = mid(here, (here + s.lift[cell(sum + nv, dif - nv)]) >> 1, av * 2), hv = 256 - mid(here, (here + s.lift[cell(sum + nu, dif + nu)]) >> 1, au * 2);
       const eu = (au * inv) >> 8, ev = (av * inv) >> 8;
-      const brass = au < wide && (av >= wide || hu * 2 - ((eu * eu) >> 7) > hv * 2 - ((ev * ev) >> 7));
+      const brass = au < wide && (av >= wide || here >= 128);
       const e = brass ? eu : ev, high = brass ? hu : hv, t = brass ? (s.at[i & 7] >>> 16) + v * 32 : (s.at[8 + (j & 7)] >>> 16) + u * 32;
       const light = ((LIGHT[(t & 65535) >> 6] + (s.glow[c] >> 1)) * s.S[p]) >> 8;
       const a = (((mid(ROUND[e], CORDS[e], split) * (40 + ((high * 216) >> 8))) >> 8) * light) >> 8;
