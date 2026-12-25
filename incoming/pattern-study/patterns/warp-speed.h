@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Warp Speed
 // Author:  patternflow-lab
-// Lineage: original, pattern round 702; a figured weave whose crossings are two round straps meeting in depth, laid flat, folded round two ropes or wound round a hub
+// Lineage: original, pattern round 702; a figured weave whose crossings are two round straps meeting in depth, folded round two ropes that make a plait, laid flat or wound round a hub
 // Twin:    incoming/pattern-study/patterns/warp-speed.js (the JavaScript is the source of truth)
 //
 // The device's copy of Warp Speed, in the form Pattern Lab's C++ export
@@ -15,10 +15,10 @@
 // every crossing goes into tables. An LED then finds its crossing in a map
 // (48 KB from PFMem) and is four additions, four multiplications and five
 // looks into the tables; only balls take more. The map is drawn again only
-// while Beads, Count or Wrap is turned; the whorl is the dear one, with
-// a square root of fifteen steps, a division for the angle and a logarithm
-// from a table for each LED of the right half, and the left half is its mirror. The seven
-// seconds the cloth has been going before anyone looks are run by the first
+// while Beads, Count or Wrap is turned; the whorl is the dear one, with a
+// square root of fifteen steps, a division for the angle and a logarithm from
+// a table for each LED of the right half, and the left half is its mirror. The
+// seven seconds the cloth has been going before anyone looks are run by the first
 // update(). No libm, and nothing allocated after setup().
 
 #pragma once
@@ -44,7 +44,7 @@ constexpr int32_t LONG = 64, CELLS = LONG * 8;  // the cloth comes round every 6
 constexpr int32_t RINGS = 12;                   // there is room for
 static const int32_t PITCH[5] = {7168, 5376, 4096, 2816, 1920};  // from strap to strap at each whole turn of Count, Q8 LEDs
 static const uint32_t WARP[5] = {0x000000, 0x4c3c1c, 0xc4a868, 0xfaf0c8, 0xfffcec}, WEFT[5] = {0x000000, 0x0a3018, 0x206c3c, 0x70c480, 0xe8ffdc};
-static const uint32_t DRIFT[6] = {3250000, 2210000, 2730000, 1365000, 1950000, 1690000};  // what each of the six slow phases gains a tick, 2^32 to a turn
+static const uint32_t DRIFT[6] = {3250000, 2210000, 2790000, 1270000, 1930000, 1610000};  // what each of the six slow phases gains a tick, 2^32 to a turn
 constexpr uint32_t PACE = 14000000;  // and a light
 
 float beadsK = 0.0f, countK = 2.0f, threadK = 0.0f, wrapK = 0.06f;  // where the Lab opens them
@@ -107,7 +107,7 @@ static inline int32_t angle(int32_t u, int32_t v) {
 }
 static inline int32_t quick(int32_t v) { return (v * (512 - size_(v))) >> 8; }  // a knob that does most of its work near the middle
 static inline int32_t whole(int32_t v) { return (v + 128) >> 8; }
-static inline int32_t slide(int32_t i) { return (sin16(phase[i] >> 16) * 3) >> 7; }  // the cloth slides a strap and a half either way
+static inline int32_t slide(int32_t i) { return (sin16(phase[i] >> 16) * 4) >> 7; }  // the cloth slides two straps either way
 
 // a ring that turns the cloth over, from a crossing outwards
 static void ring(int32_t sum, int32_t dif) {
@@ -138,7 +138,7 @@ static void tick(const int32_t* want) {
       }
       glow[p] -= (glow[p] + 31) >> 5;
       // one slow pool of light lies on the cloth, and where it is not the straps sink
-      shine[p] = (((330 + (((lying[dif] + pool) * 5) >> 11)) * dim) >> 8) + (glow[p] >> 1);
+      shine[p] = (((330 + (((lying[dif] + pool) * 9) >> 11)) * dim) >> 8) + (glow[p] >> 1);
       const int32_t figure = (sin16(down + swing[dif]) + sin16(dif * 4096 + sway)) >> 7;
       lean[p] += (clip(side[p] * (44 + apart) + ((figure * (256 - apart)) >> 8), -256, 256) - lean[p]) >> 4;
       const bool over = ((sum * 16384 + step[dif]) & 65535) < lean[p] * 144 + 32768;  // a twill, and how much of it is warp
@@ -153,6 +153,9 @@ static void tick(const int32_t* want) {
   }
   rings = n;
 }
+
+// Wrap opens on the plait, passes the flat cloth halfway up and ends on the whorl
+static inline int32_t bend(int32_t v) { return (v < 16 ? v - 272 : (v - 16) * 32 / 15 - 256) * 256; }
 
 // The straps lie at 56 degrees from the level, so the diamonds they make stand up like the panel; balls are laid square.
 static void lay(int32_t pitch, int32_t wrap, int32_t beads) {
@@ -175,12 +178,13 @@ static void lay(int32_t pitch, int32_t wrap, int32_t beads) {
       }
     return;
   }
-  // first the cloth folds over from the left as far as the middle, then either half goes round a rope 32 LEDs thick
-  const int32_t f = least(118, r), g = (r - f) * 2, m = -(8192 * (118 - f) / 118);
+  // First the cloth folds over from the left as far as the middle, then either half goes round a rope 32 LEDs thick;
+  // past that each rope gives up its inner half to a mirror image, until there are four of 16.
+  const int32_t f = least(118, r), g = (r - f) * 2, m = -(8192 * (118 - f) / 118), n = 4096 * clip(-268 - wrap, 0, 236) / 236, thick = 4096 - (n >> 1);
   shade_ = g > 0;
   for (int32_t x = 0; x < W; x++) {
-    const int32_t x0 = x * 256 - 8064, x1 = r && x0 < m ? 2 * m - x0 : x0, o = clip(x1 - 4096, -4096, 4096), c = root(16777216 - o * o);
-    const int32_t X = (mid(x1, (angle(c, o) * 25736) >> 16, g) * qx) >> 16, s = mid(256, least(256, (c * 300) >> 12), g);
+    const int32_t x0 = x * 256 - 8064, x1 = r && x0 < m ? 2 * m - x0 : x0, x2 = x1 < n ? 2 * n - x1 : x1, o = clip(x2 - n - thick, -thick, thick), c = root(thick * thick - o * o);
+    const int32_t X = (mid(x2, (angle(c, o) * ((thick * 1608) >> 8)) >> 16, g) * qx) >> 16, s = mid(256, least(256, c * 300 / thick), g);
     for (int32_t y = 0; y < H; y++) {
       const int32_t Y = ((y * 256 - 16256) * qy) >> 16;
       map_[y * W + x] = {(int16_t)(Y + X), (int16_t)(Y - X), (int16_t)s};
@@ -212,7 +216,7 @@ void setup() {
   }
   for (int32_t i = 0; i < 1024; i++) {
     const int32_t t = ((1023 - i) * (1023 - i)) >> 10, b = (t * t) >> 10;
-    LIGHT[i] = (((b * 250) >> 10) * least(32, i)) >> 5;
+    LIGHT[i] = (((b * 280) >> 10) * least(32, i)) >> 5;
     const uint32_t* const T = i < 512 ? WARP : WEFT;
     const int32_t v = least(1023, ((i & 511) * (i < 512 ? 7 : 8)) >> 2), g = v >> 8;
     DYE[i] = 0;
@@ -232,7 +236,7 @@ void update(float dt, const InputFrame& input) {
     clip(PFMath::ifloor(beadsK * 256.0f + 0.5f), -256, 256) * 256,
     clip(PFMath::ifloor(countK * 256.0f + 0.5f), 0, 1024) * 256,
     clip(PFMath::ifloor(threadK * 256.0f + 0.5f), -256, 256) * 256,
-    clip(PFMath::ifloor(wrapK * 256.0f + 0.5f), -256, 256) * 256,
+    bend(clip(PFMath::ifloor(wrapK * 256.0f + 0.5f), -256, 256)),
   };
   if (!begun) {
     begun = true;

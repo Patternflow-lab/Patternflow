@@ -2,20 +2,20 @@
 // Title:   Warp Speed
 // Family:  textile
 // Fabric:  weave
-// Idea:    A cloth woven of straps as thick as rope, old gold one way and emerald the other, packed so tight that no black shows. A soft light travels along every strap, goes under each one that crosses it and comes up on the far side. Which of the two lies on top keeps changing, so patches of gold and of emerald wander over the cloth, and every few seconds a ring runs out from somewhere and turns the cloth over as it passes.
+// Idea:    A plait as wide as the panel, woven of straps as thick as rope, old gold one way and emerald the other, packed so tight that no black shows. A soft light travels along every strap, goes under each one that crosses it and comes up on the far side. Which of the two lies on top keeps changing, so patches of gold and of emerald wander up and down it, and every few seconds a ring runs out from somewhere and turns the cloth over as it passes.
 // Author:  patternflow-lab
 // Date:    2026-12-25
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 702; a figured weave whose crossings are two round straps meeting in depth, laid flat, folded round two ropes or wound round a hub
+// Lineage: original, pattern round 702; a figured weave whose crossings are two round straps meeting in depth, folded round two ropes that make a plait, laid flat or wound round a hub
 // Round:   702
 // ===============================
 // @matrix 64x128
 // @knobs Beads=-1..1, Count=0..4, Thread=-1..1, Wrap=-1..1
 //
-// Knob 1: Beads. How far a strap runs before it goes under. At 0 it lies over one, two or three others; towards -1 it stops going under at all and whole patches are straps from edge to edge; towards 1 it is cut at every crossing, and the cloth is a field of glossy balls that light up one after another.
+// Knob 1: Beads. How far a strap runs before it goes under. At 0 it lies over one, two or three others; towards -1 it stops going under at all and one colour runs from edge to edge; towards 1 it is cut at every crossing, and the cloth is strings of glossy balls that light up one after another.
 // Knob 2: Count. How many straps. At 0 a handful of huge ones fill the panel; at 4 it is a fine cloth.
 // Knob 3: Thread. What a strap is made of. Towards -1 each splits into three cords that lie side by side; at 0 one round strap; towards 1 it wears away to nothing, and only the lights are left, crossing the black like meteors.
-// Knob 4: Wrap. What the cloth is wrapped round. Towards -1 it folds down the middle and goes round two ropes that mirror each other; at 0 it lies flat; towards 1 a dark hub climbs into the picture from below and the cloth is a whorl round it, like the petals of a dahlia.
+// Knob 4: Wrap. What the cloth is wrapped round. At 0 it goes round two ropes that mirror each other and make one broad plait; towards -1 each rope splits again and it is a cable knit; halfway to 1 it lies flat; at 1 it is a whorl round a dark hub, like the petals of a dahlia.
 // Buttons: K1 tap turns the cloth over: a bright ring runs out from the middle, and what lay underneath stays on top.
 
 const W = 64, H = 128;
@@ -24,7 +24,7 @@ const LONG = 64, CELLS = LONG * 8; // the cloth comes round every 64 crossings d
 const RINGS = 12; // there is room for
 const PITCH = [7168, 5376, 4096, 2816, 1920]; // from strap to strap at each whole turn of Count, Q8 LEDs
 const WARP = [0x000000, 0x4c3c1c, 0xc4a868, 0xfaf0c8, 0xfffcec], WEFT = [0x000000, 0x0a3018, 0x206c3c, 0x70c480, 0xe8ffdc];
-const DRIFT = [3250000, 2210000, 2730000, 1365000, 1950000, 1690000]; // what each of the six slow phases gains a tick, 2^32 to a turn
+const DRIFT = [3250000, 2210000, 2790000, 1270000, 1930000, 1610000]; // what each of the six slow phases gains a tick, 2^32 to a turn
 const PACE = 14000000; // and a light
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -57,7 +57,7 @@ for (let i = 0; i <= 128; i++) {
 const LIGHT = new Int32Array(1024);
 for (let i = 0; i < 1024; i++) {
   const t = ((1023 - i) * (1023 - i)) >> 10, b = (t * t) >> 10;
-  LIGHT[i] = (((b * 250) >> 10) * Math.min(32, i)) >> 5;
+  LIGHT[i] = (((b * 280) >> 10) * Math.min(32, i)) >> 5;
 }
 // the two dyes by how much light falls on them, 512 of each
 const DYE = new Int32Array(1024);
@@ -93,6 +93,7 @@ const angle = (u, v) => {
 };
 const quick = (k) => (k * (512 - abs(k))) >> 8; // a knob that does most of its work near the middle
 const whole = (k) => (k + 128) >> 8;
+const bend = (k) => (k < 16 ? k - 272 : Math.floor(((k - 16) * 32) / 15) - 256) * 256; // Wrap opens on the plait, passes the flat cloth halfway up and ends on the whorl
 
 function newState() {
   const s = {
@@ -144,7 +145,7 @@ function tick(s, want) {
       }
       s.glow[p] -= (s.glow[p] + 31) >> 5;
       // one slow pool of light lies on the cloth, and where it is not the straps sink
-      s.shine[p] = (((330 + (((sin(turn + d) + pool) * 5) >> 11)) * dim) >> 8) + (s.glow[p] >> 1);
+      s.shine[p] = (((330 + (((sin(turn + d) + pool) * 9) >> 11)) * dim) >> 8) + (s.glow[p] >> 1);
       const figure = (sin(down + (sin(turn + b) >> 1)) + sin(turn - c + sway)) >> 7;
       s.lean[p] += (clip(s.side[p] * (44 + apart) + ((figure * (256 - apart)) >> 8), -256, 256) - s.lean[p]) >> 4;
       const over = ((sum * 16384 + f + (sin(turn + e) >> 1)) & 65535) < s.lean[p] * 144 + 32768; // a twill, and how much of it is warp
@@ -184,11 +185,12 @@ function lay(s, pitch, wrap, beads) {
       }
     return;
   }
-  // first the cloth folds over from the left as far as the middle, then either half goes round a rope 32 LEDs thick
-  const f = Math.min(118, r), g = (r - f) * 2, m = -Math.floor((8192 * (118 - f)) / 118);
+  // First the cloth folds over from the left as far as the middle, then either half goes round a rope 32 LEDs thick;
+  // past that each rope gives up its inner half to a mirror image, until there are four of 16.
+  const f = Math.min(118, r), g = (r - f) * 2, m = -Math.floor((8192 * (118 - f)) / 118), n = Math.floor((4096 * clip(-268 - wrap, 0, 236)) / 236), R = 4096 - (n >> 1);
   for (let x = 0; x < W; x++) {
-    const x0 = x * 256 - 8064, x1 = r && x0 < m ? 2 * m - x0 : x0, o = clip(x1 - 4096, -4096, 4096), c = root(16777216 - o * o);
-    const X = (mid(x1, (angle(c, o) * 25736) >> 16, g) * qx) >> 16, S = mid(256, Math.min(256, (c * 300) >> 12), g);
+    const x0 = x * 256 - 8064, x1 = r && x0 < m ? 2 * m - x0 : x0, x2 = x1 < n ? 2 * n - x1 : x1, o = clip(x2 - n - R, -R, R), c = root(R * R - o * o);
+    const X = (mid(x2, (angle(c, o) * ((R * 1608) >> 8)) >> 16, g) * qx) >> 16, S = mid(256, Math.min(256, Math.floor((c * 300) / R)), g);
     for (let y = 0; y < H; y++) {
       const p = y * W + x, Y = ((y * 256 - 16256) * qy) >> 16;
       s.U[p] = Y + X;
@@ -197,7 +199,7 @@ function lay(s, pitch, wrap, beads) {
     }
   }
 }
-const drift = (s, i) => (sin(s.phase[i] >>> 16) * 3) >> 7; // the cloth slides a strap and a half either way
+const drift = (s, i) => (sin(s.phase[i] >>> 16) * 4) >> 7; // the cloth slides two straps either way
 
 export function setup() {}
 
@@ -205,8 +207,8 @@ export function update(dt, input, params) {
   const first = !params.st;
   if (first) params.st = newState();
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
-  const knob = (v, a, b) => clip(Math.floor(v * 256 + 0.5), a, b) * 256;
-  const want = [knob(kv[0], -256, 256), knob(kv[1], 0, 1024), knob(kv[2], -256, 256), knob(kv[3], -256, 256)];
+  const knob = (v, a, b) => clip(Math.floor(v * 256 + 0.5), a, b);
+  const want = [knob(kv[0], -256, 256) * 256, knob(kv[1], 0, 1024) * 256, knob(kv[2], -256, 256) * 256, bend(knob(kv[3], -256, 256))];
   if (first) {
     for (let i = 0; i < 4; i++) s.k[i] = want[i];
     for (let i = 0; i < 450; i++) tick(s, want);
