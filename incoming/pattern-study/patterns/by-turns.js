@@ -2,7 +2,7 @@
 // Title:   By Turns
 // Family:  light
 // Fabric:  slats
-// Idea:    Strips of clear film in two colours lean across each other, amber one way and crimson the other, and every one is twisted along its length and turning without stopping. Facing us a strip is a wide pane that hardly glows, and on edge it is a bright thread. Where one colour passes over the other there is a third, a pale coral, and it is never the same shape twice.
+// Idea:    Strips of clear film in two colours lean across each other, amber one way and plum the other. Every one is twisted along its length and keeps turning, so what is a wide pane here is a bright thread a little further on. In little light the amber sinks to crimson and the plum to violet, and where one passes over the other they add up to rose and gold.
 // Author:  patternflow-lab
 // Date:    2026-12-26
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -12,9 +12,9 @@
 // @matrix 64x128
 // @knobs Twist=-1..1, Strips=0..4, Cross=-1..1, Meet=-1..1
 //
-// Knob 1: Twist. How much they are twisted. At -1 not at all, and they are straight panes that open and close; at 0 a strip has two or three narrow places on the panel; at 1 it is wound so tight that it comes apart there into short leaves of film.
-// Knob 2: Strips. How many there are. At 0 one wide one of each colour; at 2 two or three; at 4 a fine mesh of them.
-// Knob 3: Cross. How they lie. At 0 they lean a little and cross in tall diamonds; at 1 they lean far over, and it is a lattice; at -1 they lie across the panel in low arches, one colour on the other.
+// Knob 1: Twist. How much they are twisted. At -1 not at all, and they are straight panes of coloured glass that open and close; at 0 a strip has one or two narrow places on the panel; at 1 it is wound so tight that it comes apart there, and loose petals of film are left.
+// Knob 2: Strips. How many there are. At 0 one wide one of each colour; at 2 two or so; at 4 a fine mesh of them.
+// Knob 3: Cross. How they lie. At 0 they lean a little and cross in tall diamonds; at 1 they lean far over, and it is a lattice; at -1 they are bent round the middle of the panel, and it is one big flower, never the same on both sides.
 // Knob 4: Meet. What happens where they cross. At 0 the two add up; at -1 there is light nowhere else, and it is a few bright islands on black; at 1 there is none there, and the rest is a chequer of both colours.
 // Buttons: K1 tap sends half a turn up every strip.
 
@@ -23,7 +23,7 @@ const TICK = 16667; // microseconds, 60 ticks a second
 const MOST = 14, MID = 6; // strips of one colour there are tables for, and the one at the middle of the panel
 const LONG = 128; // how long a strip's table is, in LEDs
 const WIDE = [28160, 22016, 16384, 9728, 5376]; // from one strip to the next of its colour at the five whole settings of K2, in 256ths of an LED
-const FILMS = [[210, 92, 66], [146, 44, 112]], MEET = [52, 72, 44], WALL = [14, 11, 28]; // the two films, what is added where one lies on the other, and the wall
+const FILMS = [[220, 132, 68], [172, 48, 84]], DEEP = [[200, 44, 40], [104, 28, 92]], MEET = [14, 60, 24], WALL = [14, 11, 28]; // the two films in full light, what they lean to in little light, what is added where one lies on the other, and the wall
 const WAVES = 3, LAST = 114; // half turns on the way at once, and the ticks one takes to leave the panel
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -66,7 +66,7 @@ const DRIFT = 24; // how fast they all go sideways, 65536ths of a spacing a tick
 function newState() {
   return {
     k: [0, 0, 0, 0], want: [0, 0, 0, 0], acc: 0, t: new Uint32Array(5), part: 0, id: 0, flip: 0, wave: new Int32Array(WAVES),
-    OUT: new Uint16Array(32 * H), AROUND: new Uint16Array(32 * H), SWIFT: new Uint16Array(32 * H), ROW: new Int32Array(2 * H), PAINT: new Uint32Array(768), CUT: new Int32Array(256),
+    SIDE: new Int16Array(W * H), ALONG: new Uint16Array(W * H), SWIFT: new Uint16Array(W * H), ROW: new Int32Array(2 * H), PAINT: new Uint32Array(768), CUT: new Int32Array(256),
     HALF: new Int16Array(2 * MOST * LONG + 1), AXIS: new Int16Array(2 * MOST * LONG), REC: new Uint16Array(2 * MOST * LONG), TURN: new Uint8Array(2 * MOST * LONG), NEAR: new Uint8Array(2 * MOST * LONG), SLOPE: new Int16Array(2 * MOST * LONG),
     on: new Int32Array(2 * W),
   };
@@ -94,14 +94,14 @@ export function update(dt, input, params) {
     for (let i = 0; i < 5; i++) s.t[i] = rnd32();
     s.id = rnd32() & 0xffff;
     for (let i = 0; i < 4; i++) s.k[i] = s.want[i];
-    // for the flower, for the left half of the panel, and the right is the same turned over: how far each LED is from the middle, in 256ths of an LED; how far round it is in its half of a petal, 0 at one end and 128 at the other, slowly at either so the halves join, in 16ths; and how fast that goes there, Q8
+    // for the flower: where each LED is across the strips, in 256ths of an LED, and along them, in 16ths, once they are bent half of the way round the middle of the panel; and how fast it goes along them there, Q8
     for (let y = 0, p = 0; y < H; y++)
-      for (let x = 0; x < 32; x++, p++) {
-        const a = 63 - 2 * x, b = Math.abs(2 * y - 127), t = Math.floor((Math.min(a, b) * 4096) / Math.max(a, b)), v = Math.floor((t * 4096) / (4096 + ((((t * t) >> 12) * 1152) >> 12))), q = a < b ? v : 6434 - v;
-        const f = clip(((y < 64 ? q : 12868 - q) * 1304) >> 14, 0, 1023) * 3, w = f & 1024 ? 1024 - (f & 1023) : f & 1023, far = root((a * a + b * b) * 16384); // 1024 to the half petal
-        s.OUT[p] = far;
-        s.AROUND[p] = Math.min(2032, ease(w) >> 4);
-        s.SWIFT[p] = Math.min(4096, Math.floor((((w * (1024 - w)) >> 8) * 1252 * 3) / (far + 64)));
+      for (let x = 0; x < W; x++, p++) {
+        const a = Math.abs(2 * x - 63), b = Math.abs(2 * y - 127), t = Math.floor((Math.min(a, b) * 4096) / Math.max(a, b)), v = Math.floor((t * 4096) / (4096 + ((((t * t) >> 12) * 1152) >> 12))), q = a < b ? v : 6434 - v;
+        const f = clip(((y < 64 ? q : 12868 - q) * 1304) >> 14, 0, 1023) * 3, w = f & 1024 ? 1024 - (f & 1023) : f & 1023, far = root((a * a + b * b) * 16384); // six petals, 1024 to half of one
+        s.SIDE[p] = (x * 256 - 8064 + far) >> 1;
+        s.ALONG[p] = (y * 16 + Math.min(2032, ease(w) >> 4)) >> 1;
+        s.SWIFT[p] = (256 + Math.min(4096, Math.floor((((w * (1024 - w)) >> 8) * 3756) / (far + 64)))) >> 1;
       }
   }
   if (input && input.btnPressed && input.btnPressed[0])
@@ -115,27 +115,27 @@ export function update(dt, input, params) {
 }
 
 export function draw(display, params) {
-  const s = params.st, { OUT, AROUND, SWIFT, ROW, PAINT, CUT, HALF, AXIS, REC, TURN, NEAR, SLOPE, on } = s, sl = (i) => s.t[i] >>> 16;
+  const s = params.st, { SIDE, ALONG, SWIFT, ROW, PAINT, CUT, HALF, AXIS, REC, TURN, NEAR, SLOPE, on } = s, sl = (i) => s.t[i] >>> 16;
   const k1 = s.k[0] >> 8, k2 = s.k[1] >> 8, k3 = s.k[2] >> 8, k4 = s.k[3] >> 8, tight = clip(k1, 0, 256), loose = clip(-k1, 0, 256), apart = clip(k4, 0, 256), meet = clip(-k4, 0, 256);
   const at = Math.min(3, k2 >> 8), wide = mix(WIDE[at], WIDE[at + 1], k2 - at * 256), inv = Math.floor(268435456 / wide); // LEDs, Q8, to strips, Q12, over 2^16
-  const bloom = clip(-k3, 0, 256), lean = (112 * (256 - bloom) + clip(k3, 0, 256) * 140) >> 8, tilt = (lean * lean) >> 8; // Q8
+  const bloom = clip(-k3, 0, 256), bend = bloom >> 1, lean = (112 * (256 - bend) + clip(k3, 0, 256) * 170) >> 8, tilt = (lean * lean) >> 8; // Q8
   // what each film looks like by how much light is in it, and what the two add where they meet; and by the light in one, how much of the other is left there
   for (let z = 0; z < 3; z++) {
-    const of = z < 2 ? FILMS[z] : MEET, most = z < 2 ? 256 + ((meet * 40) >> 8) : 256 - apart;
+    const of = z < 2 ? FILMS[z] : MEET, deep = z < 2 ? DEEP[z] : MEET, most = (z < 2 ? 256 + ((meet * 40) >> 8) : 256 - apart) - ((loose * 60) >> 8);
     for (let i = 0; i < 256; i++) {
       const v = Math.min(255, (i * most) >> 8);
-      PAINT[z * 256 + i] = (((v * of[0]) >> 8) << 20) | (((v * of[1]) >> 8) << 10) | ((v * of[2]) >> 8); // ten bits each, so they can be added
+      PAINT[z * 256 + i] = (((v * mix(deep[0], of[0], v)) >> 8) << 20) | (((v * mix(deep[1], of[1], v)) >> 8) << 10) | ((v * mix(deep[2], of[2], v)) >> 8); // ten bits each, so they can be added
     }
   }
   for (let i = 0; i < 256; i++) CUT[i] = 256 - ((Math.min(256, i * 3) * apart + (256 - Math.min(256, i * 3)) * meet) >> 8);
-  const veil = 54 + ((apart * 30 + meet * 10) >> 8), room = 100 + ((apart * 80 + meet * 40 + tight * 14 + loose * 200 - bloom * 0) >> 8);
+  const veil = 54 + ((apart * 30 + meet * 10) >> 8), room = 100 + ((apart * 80 + meet * 40 + tight * 14 + loose * 110) >> 8);
   const dark = 256 - ((meet * 200) >> 8), wall = (((WALL[0] * dark) >> 8) << 20) | (((WALL[1] * dark) >> 8) << 10) | ((WALL[2] * dark) >> 8);
-  const twist = k1 < 0 ? (400 * (262 + k1)) >> 8 : 400 + ((k1 * 760) >> 8); // 65536ths of a turn an LED
-  const sway = 256 - ((tight * 200 + loose * 220) >> 8), neck = (((wide * 30) >> 8) * tight) >> 8, hang = (wide * 14 * (256 - Math.max(tight, loose))) >> 16, own = (wide * (256 - bloom) * 50) >> 16;
+  const twist = k1 < 0 ? (400 * (262 + k1)) >> 8 : 400 + ((k1 * 700) >> 8); // 65536ths of a turn an LED
+  const sway = 256 - ((tight * 160 + loose * 220) >> 8), neck = (((wide * 30) >> 8) * tight) >> 8, hang = (wide * 14 * (256 - Math.max((tight * 160) >> 8, loose))) >> 16, own = (wide * (256 - bend) * 50) >> 16;
   const lay = [0, 0], from = [0, 0], to = [0, 0];
   for (let z = 0; z < 2; z++) {
     const way = z ? 1 : -1;
-    lay[z] = mix((MID << 12) + (s.part >> 4) + z * 2048 + ((sin(sl(4)) * way * 700) >> 14), (MID << 12) + 2048 + z * 2048, bloom);
+    lay[z] = mix((MID << 12) + (s.part >> 4) + z * 2048 + ((sin(sl(4)) * way * 700) >> 14), (MID << 12) + 2048 + z * 2048, bend);
     // how far this colour has gone sideways, row by row
     let low = 1 << 20, high = -(1 << 20);
     for (let y = 0; y < H; y++) {
@@ -144,13 +144,13 @@ export function draw(display, params) {
       if (v < low) low = v;
       if (v > high) high = v;
     }
-    from[z] = Math.max(0, ((((low - 8064 - bloom * 42 - own) * inv) >> 16) + lay[z]) >> 12);
-    to[z] = Math.min(MOST - 1, ((((high + 8064 + bloom * 42 + own) * inv) >> 16) + lay[z]) >> 12);
+    from[z] = Math.max(0, ((((low - 8064 - bend * 42 - own) * inv) >> 16) + lay[z]) >> 12);
+    to[z] = Math.min(MOST - 1, ((((high + 8064 + bend * 42 + own) * inv) >> 16) + lay[z]) >> 12);
     // how far each strip has turned all along it, how wide it looks there, where its middle is, and how much light is in it
     for (let j = from[z]; j <= to[z]; j++) {
       const h = Math.imul(((s.id + j) & 0xffff) * 2 + z + 1, 0x9e3779b1) >>> 8, r1 = h & 255, r2 = (h >> 8) & 255, r3 = h >> 16;
-      const most = ((wide >> 1) * Math.min(250, room + ((r3 * 110) >> 8))) >> 8, deep = Math.min(4, Math.max(0, (j - MID) * 2 + z)), full = (bloom * (190 - deep * 30)) >> 8, over = Math.floor(8388608 / most), off = ((((wide >> 1) * (r2 - 128) * 20) >> 15) * (256 - tight)) >> 8, skew = (own * (r1 - 128)) >> 7;
-      const a = (Math.imul(s.t[0], (7 + ((r1 * 7) >> 8)) * (r2 > 127 ? 1 : -1)) >>> 16) + r1 * 256 + s.flip, run = ((((twist * mix(96 + r3, 128 + (r3 >> 1), tight)) >> 8) * (256 - ((bloom * 130) >> 8))) >> 8) * ((j + s.id + z) & 1 ? 1 : -1);
+      const most = ((wide >> 1) * Math.min(250, room + ((r3 * 110) >> 8))) >> 8, deep = Math.min(4, Math.max(0, (j - MID) * 2 + z)), full = (bend * (190 - deep * 30)) >> 8, over = Math.floor(8388608 / most), off = ((((wide >> 1) * (r2 - 128) * 20) >> 15) * (256 - tight)) >> 8, skew = (own * (r1 - 128)) >> 7;
+      const a = (Math.imul(s.t[0], (7 + ((r1 * 7) >> 8)) * (r2 > 127 ? 1 : -1)) >>> 16) + r1 * 256 + s.flip, run = ((((twist * mix(96 + r3, 100 + (r3 >> 1), tight)) >> 8) * (256 - ((bend * 130) >> 8))) >> 8) * ((j + s.id + z) & 1 ? 1 : -1);
       const angle = (n) => {
         let th = a + n * 4 * run + ((((sin(n * 1460 + r2 * 256 + sl(1)) * 8344) >> 14) * sway) >> 8);
         for (let i = 0; i < WAVES; i++) if (s.wave[i]) th += ease((s.wave[i] * 2 + n * 4 - 142 - (r1 >> 4)) * 16);
@@ -178,25 +178,26 @@ export function draw(display, params) {
       }
     }
   }
-  // a film over one LED: f is how far from the middle of the strip, Q8, and o the place along it
-  const over1 = (i, f, o, half, near) => {
-    const e = (half - (f < 0 ? -f : f)) * near; // LEDs inside the edge, Q16
-    if (e <= -52000) return;
-    const p = 256 + ((f * REC[o]) >> 15); // the place across it, 0 to 511
-    let l = Math.min(255, veil + GLEAM[TURN[o] * 64 + (clip(p, 0, 511) >> 3)]);
-    if (e < 52000) l = (l * ((e * 79 + 4194304) >> 15)) >> 8;
-    if (l > on[i]) on[i] = l;
+  // how much light a film has over one LED: f is how far from the middle of the strip, Q8, o the place along it, and e how far inside the edge that is, Q16, 52000 for all of an LED
+  const over = (f, o, e) => {
+    const l = Math.min(255, veil + GLEAM[TURN[o] * 64 + (clip(256 + ((f * REC[o]) >> 15), 0, 511) >> 3)]);
+    return e < 52000 ? (l * ((e * 79 + 4194304) >> 15)) >> 8 : l;
   };
   for (let y = 0; y < H; y++) {
     on.fill(0);
     if (bloom) {
-      // on the way to the flower every LED asks which strip it is on
-      const r0 = (ROW[y] * (256 - bloom)) >> 8, r1 = (ROW[H + y] * (256 - bloom)) >> 8;
-      for (let x = 0; x < W; x++) {
-        const q = y * 32 + Math.min(x, 63 - x), m = mix(x * 256 - 8064, OUT[q], bloom), c = mix(y * 16, AROUND[q], bloom), fast = mix(256, SWIFT[q], bloom);
-        for (let z = 0; z < 2; z++) {
-          const u = (((m + (z ? r1 : r0)) * inv) >> 16) + lay[z], o = (z * MOST + (u >> 12)) * LONG + (c >> 4), v = clip((SLOPE[o] * fast) >> 8, -1024, 1024);
-          over1(z * W + x, ((((u & 4095) - 2048) * wide) >> 12) - AXIS[o], o, HALF[o] + (((HALF[o + 1] - HALF[o]) * (c & 15)) >> 4), EVEN[Math.min(1024, ((v * v) >> 10) + (tilt >> 2))]);
+      // on the way to the flower every LED asks which strip it is on, from the one its neighbour was on
+      for (let z = 0; z < 2; z++) {
+        const row = (ROW[z * H + y] * (256 - bend)) >> 8;
+        let j = MID, mid = ((MID * 4096 + 2048 - lay[z]) * wide) >> 12;
+        for (let x = 0; x < W; x++) {
+          const q = y * W + x, m = mix(x * 256 - 8064, SIDE[q], bloom) + row, c = mix(y * 16, ALONG[q], bloom);
+          while (m - mid >= wide >> 1 && j < MOST - 1) j++, (mid += wide);
+          while (m - mid < -(wide >> 1) && j > 0) j--, (mid -= wide);
+          const o = (z * MOST + j) * LONG + (c >> 4), f = m - mid - AXIS[o], out = HALF[o] + (((HALF[o + 1] - HALF[o]) * (c & 15)) >> 4) - (f < 0 ? -f : f);
+          if (out <= -813) continue; // too far out for the softest edge
+          const v = clip((SLOPE[o] * mix(256, SWIFT[q], bloom)) >> 8, -1024, 1024), e = out * EVEN[Math.min(1024, ((v * v) >> 10) + (tilt >> 2))];
+          if (e > -52000) on[z * W + x] = over(f, o, e);
         }
       }
     } else {
@@ -204,7 +205,10 @@ export function draw(display, params) {
       for (let z = 0; z < 2; z++)
         for (let j = from[z]; j <= to[z]; j++) {
           const o = (z * MOST + j) * LONG + y, mid = (((j * 4096 + 2048 - lay[z]) * wide) >> 12) - ROW[z * H + y] + 8064 + AXIS[o], out = HALF[o] + REACH[NEAR[o]];
-          for (let x = Math.max(0, (mid - out + 255) >> 8), x1 = Math.min(W - 1, (mid + out) >> 8); x <= x1; x++) over1(z * W + x, x * 256 - mid, o, HALF[o], NEAR[o]);
+          for (let x = Math.max(0, (mid - out + 255) >> 8), x1 = Math.min(W - 1, (mid + out) >> 8); x <= x1; x++) {
+            const f = x * 256 - mid, e = (HALF[o] - (f < 0 ? -f : f)) * NEAR[o];
+            if (e > -52000) on[z * W + x] = Math.max(on[z * W + x], over(f, o, e));
+          }
         }
     }
     for (let x = 0; x < W; x++) {

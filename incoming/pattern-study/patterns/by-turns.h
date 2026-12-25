@@ -32,7 +32,8 @@ constexpr int32_t TICK = 16667;  // microseconds, 60 ticks a second
 constexpr int32_t MOST = 14, MID = 6;  // strips of one colour there are tables for, and the one at the middle of the panel
 constexpr int32_t LONG = 128;  // how long a strip's table is, in LEDs
 static const int32_t WIDE[5] = {28160, 22016, 16384, 9728, 5376};  // from one strip to the next of its colour at the five whole settings of K2, in 256ths of an LED
-static const int32_t FILMS[3][3] = {{210, 92, 66}, {146, 44, 112}, {52, 72, 44}}, WALL[3] = {14, 11, 28};  // the two films, what is added where one lies on the other, and the wall
+static const int32_t FILMS[3][3] = {{220, 132, 68}, {172, 48, 84}, {14, 60, 24}};  // the two films in full light, and what is added where one lies on the other
+static const int32_t DEEP[3][3] = {{200, 44, 40}, {104, 28, 92}, {14, 60, 24}}, WALL[3] = {14, 11, 28};  // what those lean to in little light, and the wall
 constexpr int32_t WAVES = 3, LAST = 114;  // half turns on the way at once, and the ticks one takes to leave the panel
 static const uint32_t SPEED[5] = {1100000, 3420000, 4000000, 3650000, 1310000};  // 2^32 to a turn: a tenth of the turning, the wave along a strip, the sway of each colour, and one colour closing on the other
 constexpr int32_t DRIFT = 24;  // how fast they all go sideways, 65536ths of a spacing a tick
@@ -55,9 +56,9 @@ static uint8_t EVEN[1025], on[2][FRAME_W];
 static int32_t ROW[2][FRAME_H];
 static uint32_t PAINT[3][256];
 static uint8_t* GLEAM = nullptr;  // how a strip shines as it turns, by how far it has (128 steps) and the place across it (64): one gleam, a little more light at the edges, and more all over the nearer it is to standing on edge
-static uint16_t* OUT = nullptr;     // for the flower, for the left half of the panel, and the right is the same turned over: how far each LED is from the middle, in 256ths of an LED
-static uint16_t* AROUND = nullptr;  // how far round it is in its half of a petal, 0 at one end and 128 at the other, slowly at either so the halves join, in 16ths
-static uint16_t* SWIFT = nullptr;   // and how fast that goes there, Q8
+static int16_t* SIDE = nullptr;    // for the flower: where each LED is across the strips, in 256ths of an LED, once they are bent half of the way round the middle of the panel
+static uint16_t* ALONG = nullptr;  // where it is along them there, in 16ths
+static uint16_t* SWIFT = nullptr;  // and how fast that goes, Q8
 static Place* P = nullptr;
 static uint32_t t_[5], id_;
 static int32_t k_[4], want[4], wave[WAVES], acc, part_, flip_;
@@ -92,9 +93,9 @@ static int32_t root(uint32_t n) {
 
 void setup() {
   if (!GLEAM) GLEAM = (uint8_t*)PFMem::alloc(128 * 64);
-  if (!OUT) OUT = (uint16_t*)PFMem::alloc(FRAME_W / 2 * FRAME_H * sizeof(uint16_t));
-  if (!AROUND) AROUND = (uint16_t*)PFMem::alloc(FRAME_W / 2 * FRAME_H * sizeof(uint16_t));
-  if (!SWIFT) SWIFT = (uint16_t*)PFMem::alloc(FRAME_W / 2 * FRAME_H * sizeof(uint16_t));
+  if (!SIDE) SIDE = (int16_t*)PFMem::alloc(FRAME_W * FRAME_H * sizeof(int16_t));
+  if (!ALONG) ALONG = (uint16_t*)PFMem::alloc(FRAME_W * FRAME_H * sizeof(uint16_t));
+  if (!SWIFT) SWIFT = (uint16_t*)PFMem::alloc(FRAME_W * FRAME_H * sizeof(uint16_t));
   if (!P) P = (Place*)PFMem::alloc((2 * MOST * LONG + 1) * sizeof(Place));
   for (int32_t i = 0; i <= 512; i++) {
     const int32_t v = i * (512 - i), q = (int32_t)(((int64_t)v * 262144) / (1310720 - 4 * v));
@@ -113,14 +114,14 @@ void setup() {
         GLEAM[i * 64 + q] = imin(255, ((g * 160) >> 8) + ((e * e * 70) >> 12) + thick);
       }
     }
-  if (OUT && AROUND && SWIFT)
+  if (SIDE && ALONG && SWIFT)
     for (int32_t y = 0, p = 0; y < FRAME_H; y++)
-      for (int32_t x = 0; x < FRAME_W / 2; x++, p++) {
-        const int32_t a = 63 - 2 * x, b = 2 * y < 127 ? 127 - 2 * y : 2 * y - 127, t = imin(a, b) * 4096 / imax(a, b), v = t * 4096 / (4096 + ((((t * t) >> 12) * 1152) >> 12)), q = a < b ? v : 6434 - v;
-        const int32_t f = clip(((y < 64 ? q : 12868 - q) * 1304) >> 14, 0, 1023) * 3, w = f & 1024 ? 1024 - (f & 1023) : f & 1023, far = root((a * a + b * b) * 16384);  // 1024 to the half petal
-        OUT[p] = far;
-        AROUND[p] = imin(2032, ease(w) >> 4);
-        SWIFT[p] = imin(4096, ((w * (1024 - w)) >> 8) * 1252 * 3 / (far + 64));
+      for (int32_t x = 0; x < FRAME_W; x++, p++) {
+        const int32_t a = 2 * x < 63 ? 63 - 2 * x : 2 * x - 63, b = 2 * y < 127 ? 127 - 2 * y : 2 * y - 127, t = imin(a, b) * 4096 / imax(a, b), v = t * 4096 / (4096 + ((((t * t) >> 12) * 1152) >> 12)), q = a < b ? v : 6434 - v;
+        const int32_t f = clip(((y < 64 ? q : 12868 - q) * 1304) >> 14, 0, 1023) * 3, w = f & 1024 ? 1024 - (f & 1023) : f & 1023, far = root((a * a + b * b) * 16384);  // six petals, 1024 to half of one
+        SIDE[p] = (x * 256 - 8064 + far) >> 1;
+        ALONG[p] = (y * 16 + imin(2032, ease(w) >> 4)) >> 1;
+        SWIFT[p] = (256 + imin(4096, ((w * (1024 - w)) >> 8) * 3756 / (far + 64))) >> 1;
       }
   fresh = true;
 }
@@ -180,59 +181,70 @@ static inline int32_t middle(const Way& w, int32_t n) { return w.off + ((sin16(n
 
 static int32_t veil;  // how much light there is in a film that faces us
 
-// a film over one LED: f is how far from the middle of the strip, Q8, and o the place along it
-static inline __attribute__((always_inline)) void over(uint8_t& to, int32_t f, const Place& o, int32_t half, int32_t near) {
-  const int32_t e = (half - (f < 0 ? -f : f)) * near;  // LEDs inside the edge, Q16
-  if (e <= -52000) return;
-  const int32_t p = 256 + ((f * o.rec) >> 15);  // the place across it, 0 to 511
-  int32_t l;
-  if (e >= 52000)
-    l = imin(255, veil + GLEAM[o.turn * 64 + (p >> 3)]);
-  else
-    l = (imin(255, veil + GLEAM[o.turn * 64 + (clip(p, 0, 511) >> 3)]) * ((e * 79 + 4194304) >> 15)) >> 8;
-  if (l > to) to = l;
+// how much light a film has over one LED: f is how far from the middle of the strip, Q8, o the place along it, and e how far inside the edge that is, Q16, 52000 for all of an LED
+static inline __attribute__((always_inline)) int32_t over(int32_t f, const Place& o, int32_t e) {
+  const int32_t l = imin(255, veil + GLEAM[o.turn * 64 + (clip(256 + ((f * o.rec) >> 15), 0, 511) >> 3)]);
+  return e < 52000 ? (l * ((e * 79 + 4194304) >> 15)) >> 8 : l;
 }
 
-// the same for the strip an LED is on, u strips along, Q12, and c along that, in 16ths of an LED, where a step to the side is swift 256ths of one in the flower, which is there to bloom 256ths
-static inline __attribute__((always_inline)) void ask(uint8_t& to, int32_t u, int32_t wide, int32_t c, int32_t swift, int32_t bloom, int32_t tilt, const Place* at) {
-  const Place* o = at + (u >> 12) * LONG + (c >> 4);
-  const int32_t f = ((((u & 4095) - 2048) * wide) >> 12) - o->axis, half = o->half + (((o[1].half - o->half) * (c & 15)) >> 4);
-  if ((f < 0 ? -f : f) - half >= 6500) return;  // too far out for the softest edge
-  const int32_t v = clip((o->slope * (bloom == 256 ? swift : mix(256, swift, bloom))) >> 8, -1024, 1024);
-  over(to, f, *o, half, EVEN[imin(1024, ((v * v) >> 10) + tilt)]);
+// one colour over one row on the way to the flower, which is there to bloom 256ths: every LED asks which strip it is on, from the one its neighbour was on
+template <bool THERE>
+static void bent(uint8_t* to, int32_t y, int32_t row, int32_t mid, int32_t wide, int32_t bloom, int32_t tilt, const Place* o0) {
+  const int16_t* side = SIDE + y * FRAME_W;
+  const uint16_t *along = ALONG + y * FRAME_W, *swift = SWIFT + y * FRAME_W;
+  const Place *strip = o0 + MID * LONG, *last = o0 + (MOST - 1) * LONG;
+  const int32_t half = wide >> 1;
+  for (int32_t x = 0; x < FRAME_W; x++) {
+    int32_t f = (THERE ? side[x] : mix(x * 256 - 8064, side[x], bloom)) + row - mid;
+    const int32_t c = THERE ? along[x] : mix(y * 16, along[x], bloom);
+    while (f >= half && strip < last) strip += LONG, mid += wide, f -= wide;
+    while (f < -half && strip > o0) strip -= LONG, mid -= wide, f += wide;
+    const Place* o = strip + (c >> 4);
+    f -= o->axis;
+    const int32_t out = o->half + (((o[1].half - o->half) * (c & 15)) >> 4) - (f < 0 ? -f : f);
+    if (out <= -813) continue;  // too far out for the softest edge
+    int32_t e = 52000;
+    if (out < 813) {
+      const int32_t v = clip((o->slope * (THERE ? swift[x] : mix(256, swift[x], bloom))) >> 8, -1024, 1024);
+      e = out * EVEN[imin(1024, ((v * v) >> 10) + (tilt >> 2))];
+      if (e <= -52000) continue;
+    }
+    to[x] = over(f, *o, e);
+  }
 }
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!GLEAM || !OUT || !AROUND || !SWIFT || !P) {
+  if (!GLEAM || !SIDE || !ALONG || !SWIFT || !P) {
     PFCanvas::present();
     return;
   }
   const int32_t k1 = k_[0] >> 8, k2 = k_[1] >> 8, k3 = k_[2] >> 8, k4 = k_[3] >> 8, tight = clip(k1, 0, 256), loose = clip(-k1, 0, 256), apart = clip(k4, 0, 256), meet = clip(-k4, 0, 256);
   const int32_t at = imin(3, k2 >> 8), wide = mix(WIDE[at], WIDE[at + 1], k2 - at * 256), inv = 268435456 / wide;  // LEDs, Q8, to strips, Q12, over 2^16
-  const int32_t bloom = clip(-k3, 0, 256), lean = (112 * (256 - bloom) + clip(k3, 0, 256) * 140) >> 8, tilt = (lean * lean) >> 8;  // Q8
+  const int32_t bloom = clip(-k3, 0, 256), bend = bloom >> 1, lean = (112 * (256 - bend) + clip(k3, 0, 256) * 170) >> 8, tilt = (lean * lean) >> 8;  // Q8
   // what each film looks like by how much light is in it, and what the two add where they meet; and by the light in one, how much of the other is left there
   for (int32_t z = 0; z < 3; z++) {
     const int32_t* of = FILMS[z];
-    const int32_t most = z < 2 ? 256 + ((meet * 40) >> 8) : 256 - apart;
+    const int32_t* deep = DEEP[z];
+    const int32_t most = (z < 2 ? 256 + ((meet * 40) >> 8) : 256 - apart) - ((loose * 60) >> 8);
     for (int32_t i = 0; i < 256; i++) {
       const int32_t v = imin(255, (i * most) >> 8);
-      PAINT[z][i] = (uint32_t)((((v * of[0]) >> 8) << 20) | (((v * of[1]) >> 8) << 10) | ((v * of[2]) >> 8));  // ten bits each, so they can be added
+      PAINT[z][i] = (uint32_t)((((v * mix(deep[0], of[0], v)) >> 8) << 20) | (((v * mix(deep[1], of[1], v)) >> 8) << 10) | ((v * mix(deep[2], of[2], v)) >> 8));  // ten bits each, so they can be added
     }
   }
   for (int32_t i = 0; i < 256; i++) CUT[i] = 256 - ((imin(256, i * 3) * apart + (256 - imin(256, i * 3)) * meet) >> 8);
   veil = 54 + ((apart * 30 + meet * 10) >> 8);
-  const int32_t room = 100 + ((apart * 80 + meet * 40 + tight * 14 + loose * 200 - bloom * 0) >> 8);
+  const int32_t room = 100 + ((apart * 80 + meet * 40 + tight * 14 + loose * 110) >> 8);
   const int32_t dark = 256 - ((meet * 200) >> 8), wr = (WALL[0] * dark) >> 8, wg = (WALL[1] * dark) >> 8, wb = (WALL[2] * dark) >> 8;
   const uint32_t wall = ((uint32_t)wr << 20) | (wg << 10) | wb;
-  const int32_t twist = k1 < 0 ? (400 * (262 + k1)) >> 8 : 400 + ((k1 * 760) >> 8);  // 65536ths of a turn an LED
-  const int32_t neck = (((wide * 30) >> 8) * tight) >> 8, own = (wide * (256 - bloom) * 50) >> 16;
+  const int32_t twist = k1 < 0 ? (400 * (262 + k1)) >> 8 : 400 + ((k1 * 700) >> 8);  // 65536ths of a turn an LED
+  const int32_t neck = (((wide * 30) >> 8) * tight) >> 8, own = (wide * (256 - bend) * 50) >> 16;
   Way w;
-  w.sway = 256 - ((tight * 200 + loose * 220) >> 8), w.hang = (wide * 14 * (256 - imax(tight, loose))) >> 16;
+  w.sway = 256 - ((tight * 160 + loose * 220) >> 8), w.hang = (wide * 14 * (256 - imax((tight * 160) >> 8, loose))) >> 16;
   int32_t lay[2], from[2], to[2];
   for (int32_t z = 0; z < 2; z++) {
     const int32_t way = z ? 1 : -1;
-    lay[z] = mix((MID << 12) + (part_ >> 4) + z * 2048 + ((sin16(sl(4)) * way * 700) >> 14), (MID << 12) + 2048 + z * 2048, bloom);
+    lay[z] = mix((MID << 12) + (part_ >> 4) + z * 2048 + ((sin16(sl(4)) * way * 700) >> 14), (MID << 12) + 2048 + z * 2048, bend);
     // how far this colour has gone sideways, row by row
     int32_t low = 1 << 20, high = -(1 << 20);
     for (int32_t y = 0; y < FRAME_H; y++) {
@@ -241,16 +253,16 @@ void draw() {
       low = imin(low, v);
       high = imax(high, v);
     }
-    from[z] = imax(0, ((((low - 8064 - bloom * 42 - own) * inv) >> 16) + lay[z]) >> 12);
-    to[z] = imin(MOST - 1, ((((high + 8064 + bloom * 42 + own) * inv) >> 16) + lay[z]) >> 12);
+    from[z] = imax(0, ((((low - 8064 - bend * 42 - own) * inv) >> 16) + lay[z]) >> 12);
+    to[z] = imin(MOST - 1, ((((high + 8064 + bend * 42 + own) * inv) >> 16) + lay[z]) >> 12);
     // how far each strip has turned all along it, how wide it looks there, where its middle is, and how much light is in it
     for (int32_t j = from[z]; j <= to[z]; j++) {
       const uint32_t h = ((((id_ + j) & 0xffff) * 2 + z + 1) * 0x9e3779b1u) >> 8;
       const int32_t r1 = h & 255, r2 = (h >> 8) & 255, r3 = h >> 16;
-      w.a = (int32_t)((t_[0] * (uint32_t)((7 + ((r1 * 7) >> 8)) * (r2 > 127 ? 1 : -1))) >> 16) + r1 * 256 + flip_, w.run = ((((twist * mix(96 + r3, 128 + (r3 >> 1), tight)) >> 8) * (256 - ((bloom * 130) >> 8))) >> 8) * ((j + (int32_t)id_ + z) & 1 ? 1 : -1);
+      w.a = (int32_t)((t_[0] * (uint32_t)((7 + ((r1 * 7) >> 8)) * (r2 > 127 ? 1 : -1))) >> 16) + r1 * 256 + flip_, w.run = ((((twist * mix(96 + r3, 100 + (r3 >> 1), tight)) >> 8) * (256 - ((bend * 130) >> 8))) >> 8) * ((j + (int32_t)id_ + z) & 1 ? 1 : -1);
       const int32_t most = ((wide >> 1) * imin(250, room + ((r3 * 110) >> 8))) >> 8, one = 8388608 / most;
       w.off = ((((wide >> 1) * (r2 - 128) * 20) >> 15) * (256 - tight)) >> 8, w.skew = (own * (r1 - 128)) >> 7, w.r1 = r1, w.r2 = r2;
-      w.full = (bloom * (190 - imin(4, imax(0, (j - MID) * 2 + z)) * 30)) >> 8;
+      w.full = (bend * (190 - imin(4, imax(0, (j - MID) * 2 + z)) * 30)) >> 8;
       Place* o = P + (z * MOST + j) * LONG;
       int32_t n = 0, u = angle(w, n), wu = seen(w, u), mu = middle(w, n);
       for (; n < LONG >> 2; n++) {
@@ -272,29 +284,23 @@ void draw() {
   for (int32_t y = 0; y < FRAME_H; y++) {
     memset(on, 0, sizeof(on));
     if (bloom) {
-      // on the way to the flower every LED asks which strip it is on, and once there the right half is the left one turned over
-      const int32_t row0 = (ROW[0][y] * (256 - bloom)) >> 8, row1 = (ROW[1][y] * (256 - bloom)) >> 8;
-      const uint16_t *out = OUT + y * (FRAME_W / 2), *around = AROUND + y * (FRAME_W / 2), *swift = SWIFT + y * (FRAME_W / 2);
-      if (bloom == 256)
-        for (int32_t x = 0; x < FRAME_W / 2; x++) {
-          const int32_t u = (out[x] * inv) >> 16;
-          ask(on[0][x], u + lay[0], wide, around[x], swift[x], 256, 0, P);
-          ask(on[1][x], u + lay[1], wide, around[x], swift[x], 256, 0, P + MOST * LONG);
-          on[0][FRAME_W - 1 - x] = on[0][x], on[1][FRAME_W - 1 - x] = on[1][x];
-        }
-      else
-        for (int32_t x = 0; x < FRAME_W; x++) {
-          const int32_t q = x < FRAME_W / 2 ? x : FRAME_W - 1 - x, m = mix(x * 256 - 8064, out[q], bloom), c = mix(y * 16, around[q], bloom);
-          ask(on[0][x], (((m + row0) * inv) >> 16) + lay[0], wide, c, swift[q], bloom, tilt >> 2, P);
-          ask(on[1][x], (((m + row1) * inv) >> 16) + lay[1], wide, c, swift[q], bloom, tilt >> 2, P + MOST * LONG);
-        }
+      for (int32_t z = 0; z < 2; z++) {
+        const int32_t row = (ROW[z][y] * (256 - bend)) >> 8, mid = ((MID * 4096 + 2048 - lay[z]) * wide) >> 12;
+        if (bloom == 256)
+          bent<true>(on[z], y, row, mid, wide, bloom, tilt, P + z * MOST * LONG);
+        else
+          bent<false>(on[z], y, row, mid, wide, bloom, tilt, P + z * MOST * LONG);
+      }
     } else {
       // otherwise every strip goes over the LEDs it covers
       for (int32_t z = 0; z < 2; z++)
         for (int32_t j = from[z]; j <= to[z]; j++) {
           const Place o = P[(z * MOST + j) * LONG + y];
           const int32_t mid = (((j * 4096 + 2048 - lay[z]) * wide) >> 12) - ROW[z][y] + 8064 + o.axis, out = o.half + REACH[o.near];
-          for (int32_t x = imax(0, (mid - out + 255) >> 8), x1 = imin(FRAME_W - 1, (mid + out) >> 8); x <= x1; x++) over(on[z][x], x * 256 - mid, o, o.half, o.near);
+          for (int32_t x = imax(0, (mid - out + 255) >> 8), x1 = imin(FRAME_W - 1, (mid + out) >> 8); x <= x1; x++) {
+            const int32_t f = x * 256 - mid, e = (o.half - (f < 0 ? -f : f)) * o.near;
+            if (e > -52000) on[z][x] = imax(on[z][x], over(f, o, e));
+          }
         }
     }
     for (int32_t x = 0; x < FRAME_W; x++) {
