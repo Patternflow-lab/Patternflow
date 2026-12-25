@@ -42,8 +42,8 @@ import { difference, measure } from "./measure";
 
 /** The first round held to these rules. Rounds 694 to 703 were made to the rules of 24 December, and are left as they are. */
 export const BOLD_FROM = 704;
-/** Round 705, Late Light, was made to the rules of 24 December too: it was merged (#1036) while these were still in an open pull request. */
-const MADE_BEFORE = [705];
+/** Late Light and Highly Strung were made to the rules of 24 December too: they were merged (#1036, #1037) while these were still in an open pull request. */
+const MADE_BEFORE = [705, 706];
 /** Whether a pattern is held to these rules. */
 export const held = (code: string) => roundOf(code) >= BOLD_FROM && !MADE_BEFORE.includes(roundOf(code));
 
