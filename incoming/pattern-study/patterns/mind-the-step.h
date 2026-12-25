@@ -11,17 +11,17 @@
 //
 // Cost. Everything is integers. A tick is a sixtieth of a second and moves
 // at most 28 flights, a few additions each. To draw, each row takes the
-// flights newest first, works out from where to where each can reach (four
-// divisions), and stops when every LED in it is covered. Along a flight two
-// additions an LED follow the flight's own axes, and the larger of the two is
-// how far out the LED lies. Then one multiplication gives the step, and one
-// look into a table of 8192 colours (32 KB from PFMem) gives the light on it.
-// An LED that is covered is passed over by every flight below, and only one on
-// the very rim of a flight is worked out twice and mixed. Dishes and fans take one more table and a few
-// multiplications. The colours are worked out again only while Flights or
-// Hollow is turned. The quarter of a minute the flights have been at it before
-// anyone looks is run by the first update(). No libm, and nothing allocated
-// after setup().
+// flights newest first and keeps the stretches of it that nothing covers yet,
+// so an LED under a flight is never looked at again, and the row ends when no
+// stretch is left. On one side of a square how far out an LED lies grows by
+// the same amount from LED to LED: one addition, one multiplication for the
+// step, and one look into a table of 8192 colours (32 KB from PFMem). Only an
+// LED on the rim of a flight or in its shadow is worked out twice and mixed.
+// Dishes take two more tables and three multiplications, and their rows come
+// from a table of chords. The colours are worked out again only while Flights
+// or Hollow is turned. The quarter of a minute the flights have been at it
+// before anyone looks is run by the first update(). No libm, and nothing
+// allocated after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -46,10 +46,10 @@ constexpr int32_t MOST = 28;     // flights there is room for
 constexpr int32_t ENDLESS = 1 << 28;
 // Eight steps in the light, the same eight in the dark, and the edge of a step in the dark, in the light and full in the lamp.
 static const uint32_t LIGHT[8] = {0x06606c, 0x0a8c94, 0x40d0c8, 0x0a8c94, 0x06606c, 0x044850, 0x043840, 0x044850};
-static const uint32_t DARK[8] = {0x3c1880, 0x5020a0, 0x6c38c8, 0x5020a0, 0x3c1880, 0x2c1060, 0x200c4c, 0x2c1060};
-static const uint32_t EDGE[3] = {0xb85c30, 0xffa868, 0xfff0cc};
+static const uint32_t DARK[8] = {0x5c1c90, 0x7828b0, 0x9c44d0, 0x7828b0, 0x5c1c90, 0x481474, 0x380e60, 0x481474};
+static const uint32_t EDGE[3] = {0xe87038, 0xffa860, 0xfff0cc};
 // at each whole turn of Flights: how many, how far one reaches in LEDs, how deep a step is in Q8 LEDs, how far the shadow falls, and the ticks from one flight to the next
-static const int32_t COUNT[5] = {3, 6, 10, 14, 17}, REACH[5] = {100, 72, 52, 34, 27}, STEP[5] = {3328, 2688, 2176, 1728, 1344}, SHADE[5] = {1536, 1536, 1536, 1152, 640}, EVERY[5] = {170, 130, 100, 66, 42};
+static const int32_t COUNT[5] = {3, 6, 10, 14, 16}, REACH[5] = {100, 72, 58, 34, 27}, STEP[5] = {3328, 2944, 2816, 1728, 1344}, SHADE[5] = {1536, 1536, 1536, 1152, 512}, EVERY[5] = {170, 155, 136, 66, 42};
 constexpr int32_t QUARTER = 1073741824, EIGHTH = 536870912;  // of a turn, 2^32 to a whole one
 
 float cutK = 0.0f, flightsK = 2.0f, hollowK = 0.0f, marchK = 0.06f;  // where the Lab opens them
@@ -61,7 +61,7 @@ struct Flight {
 };
 static Flight F[MOST];  // the oldest first
 struct Seen {
-  int32_t c, d, r, far_, hand;
+  int32_t c, d, r, far_, hand, out;
   uint32_t ph;
   int32_t lit[4], dark[4];
 };
@@ -107,8 +107,8 @@ static void paint(int32_t hollow, int32_t step) {
     edge[f] = (most(0, 256 - off * 10) * (256 - solid)) >> 8, sink[f] = 290 - ((at * 150) >> 8), ahead[f] = (at * solid) >> 8;
   }
   for (int32_t l = 0; l < 32; l++) {
-    const int32_t lit = (l * 264) >> 5, hot = (lit * lit) >> 8, bright = 80 + ((lit * 190) >> 8);
-    const int32_t dim = ((150 + (solid >> 2) + ((lit * (170 + (solid >> 1))) >> 8)) * slab) >> 8;
+    const int32_t lit = (l * 264) >> 5, hot = (lit * lit) >> 8, bright = 176 + ((lit * 94) >> 8);
+    const int32_t dim = ((184 + (solid >> 2) + ((lit * (136 + (solid >> 1))) >> 8)) * slab) >> 8;
     int32_t rim[3];
     for (int32_t s = 0; s < 3; s++) {
       const int32_t q = s * 8;
@@ -168,6 +168,7 @@ static void tick(const int32_t* want) {
   const int32_t k1 = k[0] >> 8, k2 = (k[1] + 128) >> 8, count = along(COUNT, k2), line = fallen(), square = upright();
   const uint32_t way = line > 0 ? EIGHTH : 0;
   const int32_t reach = (along(REACH, k2) * (256 - ((k1 * (k1 > 0 ? 80 : 50)) >> 8))) >> 2;  // dishes are smaller, and the maze is larger
+  const int32_t haste = 4 + (most(0, k2 - 512) >> 7);  // small flights run out sooner
   lamp = (lamp + 1) & 4095;
   if (n < count) next_ = least(next_, 10);
   if (--next_ <= 0) begin(false), next_ = along(EVERY, k2);
@@ -177,9 +178,9 @@ static void tick(const int32_t* want) {
     f.a += (uint32_t)((f.spin >> 8) * (256 - square) - (off >> 12) * square);
     f.x += (f.hx + (((8192 - f.hx) * line) >> 8) - f.x) >> 3, f.y += (f.hy + (((f.sy - f.hy) * line) >> 8) - f.y) >> 3;
     f.ph -= (uint32_t)(f.rate + most(0, 90 - f.age) * 24);
-    if (f.age < 90) f.age++;
+    if (f.age < 1023) f.age++;
     if (i == 1 && n > count) f.r += 1200;  // the oldest but one runs out under all the others and becomes the floor
-    else f.r += (((full - f.r) * 9) >> 8) + (full > f.r ? 20 : 0);
+    else f.r += (((full - f.r) * haste) >> 8) + (full > f.r ? 10 : 0);
   }
   if (n > count && n > 1 && F[1].r > 46000) shift();
 }
@@ -276,6 +277,8 @@ void draw() {
   const bool dish = round == 256 && !arms;  // a round dish looks the same however it is turned
   // the lamp hangs to the upper left and swings
   const int32_t la = 45056 + (sin16(lamp << 4) >> 2), lx = sin16(la + 16384), ly = sin16(la);
+  // The edge of a step takes this many 32nds of it, and goes out as its flight grows old, so what lies on top stands clear of what lies below. Hollow keeps it.
+  const int32_t edge = ((118000 / step + 29) >> 3) * (256 - most(0, hollow));
   // Cut also slides the steps along, three quarters of one to each side.
   for (int32_t i = 0; i < n; i++) {
     const Flight& f = F[n - 1 - i];
@@ -288,7 +291,7 @@ void draw() {
       q.dark[j] = (220 - (mid(q.lit[j], 140, round) >> 1)) * fade;  // a side turned away throws the deeper shadow
     }
     const bool floor = i == n - 1;  // the oldest is the floor and has no end
-    q.ph = f.ph + (uint32_t)(cut * 192), q.hand = f.hand, q.r = floor ? ENDLESS : f.r, q.far_ = floor ? ENDLESS : f.r + (f.r >> 1) + soft;
+    q.ph = f.ph + (uint32_t)(cut * 192), q.hand = f.hand, q.out = (edge * clip(f.age - 60, 0, 256)) >> 16, q.r = floor ? ENDLESS : f.r, q.far_ = floor ? ENDLESS : f.r + (f.r >> 1) + soft;
   }
   const uint32_t* const dyes = LUT;
   // the stretches of the row still to be covered, before a flight and after it
@@ -320,7 +323,7 @@ void draw() {
       }
       // the row crosses a square's two diagonals, and between them it is on one side
       const int32_t t0 = dish ? W : turn(U + V, cu + cv), t1 = dish ? W : turn(U - V, cu - cv), first = least(t0, t1), second = most(t0, t1);
-      const int32_t radius = q.r;
+      const int32_t radius = q.r, gone = q.out;
       const uint32_t ph = q.ph;
       int32_t rests = 0;
       const auto keep = [&](int32_t a, int32_t b) {  // these are still open
@@ -335,7 +338,7 @@ void draw() {
         keep(x, x + 1);
       };
       const auto put = [&](int32_t x, int32_t in, uint32_t p, const uint32_t* face) __attribute__((always_inline)) {  // and one inside
-        uint32_t dye = face[p & 255];
+        uint32_t dye = face[(p & 224) | (uint32_t)most(p & 31, gone)];
         if (in < 640) dye = in < 384 ? face[p & 224] : blend(dye, face[p & 224], (640 - in) >> 3);  // a flight ends in an edge too
         if (in >= 256 && !parted[x]) PFCanvas::setPixel(x, y, dye >> 16, dye >> 8, dye);
         else if (!lay(x, y, dye, in)) keep(x, x + 1);
