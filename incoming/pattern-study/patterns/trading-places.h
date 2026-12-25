@@ -40,7 +40,7 @@ constexpr int32_t TICK = 16667;  // microseconds, 60 ticks a second
 constexpr int32_t M = 13;        // blades in a row
 constexpr int32_t GAP = 31, LONG_ = 4700, THIN = 74, STEP_ = 4600;  // from row to row in LEDs, and in 256ths of an LED half a blade's length, its width out of 256, and from blade to blade
 static const int16_t SIZE[5] = {570, 420, 312, 226, 160};           // how big it all is for the second knob, 256ths
-static const uint32_t GO[10] = {1002000, 615600, 1617600, 2506000, 1822700, 205000, 114000, 478500, 296200, 387300};  // how far each slow angle turns in a tick, 2^32 to a turn
+static const uint32_t GO[10] = {2505000, 1539000, 4044000, 2506000, 1822700, 205000, 114000, 478500, 296200, 387300};  // how far each slow angle turns in a tick, 2^32 to a turn
 static const uint8_t OPEN_[10] = {18, 40, 30, 90, 30, 0, 60, 150, 128, 60};  // where each one opens, 256 to a turn
 static const uint32_t DYE[6] = {0x04060f, 0x0a1c50, 0x204ca0, 0x5c94dc, 0xb4d8f4, 0xfff6dc};
 
@@ -123,7 +123,7 @@ void update(float dt, const InputFrame& input) {
 
 // How hard it blows at a place, 0 to 256.
 static int32_t gust(int32_t o) {
-  return SOFT[clip(((sin16(ang(0) + ((o * 179) >> 8)) + sin16(ang(1) + ((o * 110) >> 8)) + sin16(ang(2) + ((o * 289) >> 8)) - 1638) * 488) >> 16, 0, 256)];
+  return SOFT[clip(((sin16(ang(0) + ((o * 179) >> 8)) + sin16(ang(1) + ((o * 110) >> 8)) + sin16(ang(2) + ((o * 289) >> 8))) * 420) >> 16, 0, 256)];
 }
 
 // What two circles share, len and half its half length and half width. Where it lies the light and the dark change places.
@@ -177,7 +177,7 @@ static void row(int32_t id, int32_t cy, int32_t big) {
     const int32_t b0 = (j - 2) * st + (int32_t)((g >> 8) & 255) * 10 + ((int32_t)(r & 255) - 128) * 5;
     const int32_t b = gust(((b0 * 25 - cy * 20) >> 8) * 4);
     int32_t X = b0, Y = cy + (((X - 8192) * (slope - 1043)) >> 16) + ((int32_t)((r >> 8) & 255) - 128) * 4, len = l, half = w;
-    int32_t a = (odd ? -16384 : 0) + dir * 2500 + (slope >> 1) + (((b * 12500) >> 8) * dir) + ((sin16(ang(3) + ((X * 300) >> 8) + own) * 900) >> 14);
+    int32_t a = (odd ? -16384 : 0) + dir * 2500 + (slope >> 1) + (((b * 16000) >> 8) * dir) + ((sin16(ang(3) + ((X * 300) >> 8) + own) * 900) >> 14);
     if (round && ((j + 1) & 2)) len = mix(l, 0, gone), half = mix(w, 0, gone);
     if (up) {
       const int32_t X2 = (((j * 2 - 3) * 1050 * imax(205, big)) >> 8) + odd * 1024, b2 = gust(((X2 * 208) >> 8) - ((cy * 104) >> 8));

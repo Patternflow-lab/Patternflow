@@ -17,7 +17,7 @@ const TICK = 16667; // microseconds, 60 ticks a second
 const M = 13; // blades in a row
 const GAP = 31, LONG = 4700, THIN = 74, STEP = 4600; // from row to row in LEDs, and in 256ths of an LED half a blade's length, its width out of 256, and from blade to blade
 const SIZE = [570, 420, 312, 226, 160]; // how big it all is for the second knob, 256ths
-const GO = [1002000, 615600, 1617600, 2506000, 1822700, 205000, 114000, 478500, 296200, 387300]; // how far each slow angle turns in a tick, 2^32 to a turn
+const GO = [2505000, 1539000, 4044000, 2506000, 1822700, 205000, 114000, 478500, 296200, 387300]; // how far each slow angle turns in a tick, 2^32 to a turn
 const OPEN = [18, 40, 30, 90, 30, 0, 60, 150, 128, 60]; // where each one opens, 256 to a turn
 const DYE = [0x04060f, 0x0a1c50, 0x204ca0, 0x5c94dc, 0xb4d8f4, 0xfff6dc];
 
@@ -82,7 +82,7 @@ export function update(dt, input, params) {
 }
 
 // How hard it blows at a place, 0 to 256.
-const gust = (s, o) => SOFT[clip(((sin((s.ph[0] >>> 16) + ((o * 179) >> 8)) + sin((s.ph[1] >>> 16) + ((o * 110) >> 8)) + sin((s.ph[2] >>> 16) + ((o * 289) >> 8)) - 1638) * 488) >> 16, 0, 256)];
+const gust = (s, o) => SOFT[clip(((sin((s.ph[0] >>> 16) + ((o * 179) >> 8)) + sin((s.ph[1] >>> 16) + ((o * 110) >> 8)) + sin((s.ph[2] >>> 16) + ((o * 289) >> 8))) * 420) >> 16, 0, 256)];
 
 // One row of blades, cy down the panel.
 function row(s, id, cy, big) {
@@ -100,7 +100,7 @@ function row(s, id, cy, big) {
     const r = hash(s.seed, id, 3 + j), b0 = (j - 2) * st + ((g >>> 8) & 255) * 10 + ((r & 255) - 128) * 5;
     const b = gust(s, ((b0 * 25 - cy * 20) >> 8) * 4);
     let X = b0, Y = cy + (((X - 8192) * (slope - 1043)) >> 16) + (((r >>> 8) & 255) - 128) * 4, len = l, half = w;
-    let a = (odd ? -16384 : 0) + dir * 2500 + (slope >> 1) + (((b * 12500) >> 8) * dir) + ((sin((s.ph[3] >>> 16) + ((X * 300) >> 8) + ph) * 900) >> 14);
+    let a = (odd ? -16384 : 0) + dir * 2500 + (slope >> 1) + (((b * 16000) >> 8) * dir) + ((sin((s.ph[3] >>> 16) + ((X * 300) >> 8) + ph) * 900) >> 14);
     if (round && (j + 1) & 2) len = mix(l, 0, gone), half = mix(w, 0, gone);
     if (up) {
       const X2 = (((j * 2 - 3) * 1050 * Math.max(205, big)) >> 8) + odd * 1024, b2 = gust(s, ((X2 * 208) >> 8) - ((cy * 104) >> 8));
