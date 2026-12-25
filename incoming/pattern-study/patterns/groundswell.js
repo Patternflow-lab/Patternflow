@@ -56,12 +56,13 @@ for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) FAR[j * 64 + i] = root
 const COL = new Int32Array(33 * 64);
 for (let k = 0; k < 33; k++) for (let i = 0; i < 64; i++) {
   const g = Math.min(3, i >> 4), f = i - 16 * g, t = clip(128 + (k - 16) * 12, 0, 256);
-  let c = 0;
+  let c = 0, most = 1;
   for (let s = 16; s >= 0; s -= 8) {
     const at = (P) => ((P[g] >> s) & 255) + (((((P[g + 1] >> s) & 255) - ((P[g] >> s) & 255)) * f) >> 4);
-    c |= mix(at(DOWN), at(UP), t) << s;
+    const v = mix(at(DOWN), at(UP), t);
+    c |= v << s, most = Math.max(most, v);
   }
-  COL[k * 64 + i] = c;
+  COL[k * 64 + i] = (Math.min(255, Math.ceil(5120 / most)) << 24) | c; // and in the top byte how much of an LED it must cover to show on a panel
 }
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -219,7 +220,9 @@ function lay(s, k2, k4) {
     }
   }
   const tide = k2 < 512 ? ((k2 * 60) >> 9) - 108 : (((k2 - 512) * 150) >> 9) - 48, { ca, sa, ph } = s, p0 = ph[6] >>> 16, p1 = ph[7] >>> 16;
-  for (let j = 0, n = 0; j < NY; j++) for (let i = 0; i < NX; i++, n++) {
+  const wave = (i, j) => sin(i * 500 + j * 700 + p0) * 120 + sin(i * 250 - j * 1400 + p1) * 130;
+  for (let j = 0, n = 0; j < NY; j++) for (let i = 0, far = wave(0, j), at = 0, by = 0; i < NX; i++, n++, at += by) {
+    if (!(i & 7)) at = far, far = wave(i + 8, j), by = (far - at) >> 3; // worked out at every eighth node
     let u = U[n], v = V[n], h = HI[n];
     if (ALL[n] > 256) {
       const share = Math.floor(65536 / ALL[n]);
@@ -227,7 +230,7 @@ function lay(s, k2, k4) {
     }
     u = i * 512 - 8064 - u, v = j * 512 - 16256 - v;
     U[n] = s.u + ((u * ca - v * sa) >> 12), V[n] = s.v + ((u * sa + v * ca) >> 12);
-    HI[n] = clip(h + tide + ((sin(i * 500 + j * 700 + p0) * 120 + sin(i * 250 - j * 1400 + p1) * 130) >> 14), -256, 256);
+    HI[n] = clip(h + tide + (at >> 14), -256, 256);
     LI[n] = clip(256 - (LI[n] >> 8), 130, 360);
   }
 }
@@ -266,7 +269,8 @@ export function draw(display, params) {
       if (!cover) continue;
       const lit = at(LI) - ((((u - 512) * lx + (v - 512) * ly) >> 8) * 50 >> 8) + ((Math.min(0, e - 180) * dot) >> 9);
       const c = COL[((h + 264) >> 4) * 64 + clip((LEVEL[g] * lit) >> 8, 0, 63)];
-      display.setPixel(i * 2 + (q & 1), j * 2 + (q >> 1), ((c >> 16) * cover) >> 8, (((c >> 8) & 255) * cover) >> 8, ((c & 255) * cover) >> 8);
+      if (cover < c >>> 24) continue;
+      display.setPixel(i * 2 + (q & 1), j * 2 + (q >> 1), (((c >> 16) & 255) * cover) >> 8, (((c >> 8) & 255) * cover) >> 8, ((c & 255) * cover) >> 8);
     }
   }
 }
