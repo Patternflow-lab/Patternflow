@@ -295,7 +295,7 @@ void draw() {
   for (int32_t i = 0; i < 256; i++) {
     const int32_t off = size_(i - 128), e = (off * inv) >> 8;
     BACK[i] = off < wide ? mid(ROUND[e], CORDS[e], split) : 0;
-    if (beads) OFF[i] = e * e * 10, ON[i] = off * off * 13, SPOT[i] = (i - 94) * (i - 94);
+    if (beads) OFF[i] = e * e * 12, ON[i] = off * off * 15, SPOT[i] = (i - 94) * (i - 94);
   }
   if (worn != worn_) {
     worn_ = worn;

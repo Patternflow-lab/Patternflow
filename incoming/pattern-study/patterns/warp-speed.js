@@ -229,8 +229,8 @@ export function draw(display, params) {
   for (let i = 0; i < 256; i++) {
     const off = abs(i - 128), e = (off * inv) >> 8;
     BACK[i] = off < wide ? mid(ROUND[e], CORDS[e], split) : 0;
-    OFF[i] = e * e * 10;
-    ON[i] = off * off * 13;
+    OFF[i] = e * e * 12;
+    ON[i] = off * off * 15;
     SPOT[i] = (i - 94) * (i - 94);
   }
   for (let i = 0; i < 1024; i++) {
