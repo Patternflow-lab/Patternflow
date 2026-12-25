@@ -15,7 +15,7 @@
 // Knob 1: Twist. How much they are twisted. At -1 not at all, and they are straight panes of coloured glass that open and close; at 0 a strip has one or two narrow places on the panel; at 1 it is wound so tight that it comes apart there, and loose petals of film are left.
 // Knob 2: Strips. How many there are. At 0 one wide one of each colour; at 2 two or so; at 4 a fine mesh of them.
 // Knob 3: Cross. How they lie. At 0 they lean a little and cross in tall diamonds; at 1 they lean far over, and it is a lattice; at -1 they are bent round the middle of the panel, and it is one big flower, never the same on both sides.
-// Knob 4: Meet. What happens where they cross. At 0 the two add up; at -1 there is light nowhere else, and it is a few bright islands on black; at 1 there is none there, and the rest is a chequer of both colours.
+// Knob 4: Meet. What happens where they cross. At 0 the two add up; at -1 nearly all the light is there, and the strips are only just seen in the dark; at 1 the amber goes in front, and hides the plum behind it.
 // Buttons: K1 tap sends half a turn up every strip.
 
 const W = 64, H = 128;
@@ -66,7 +66,7 @@ const DRIFT = 24; // how fast they all go sideways, 65536ths of a spacing a tick
 function newState() {
   return {
     k: [0, 0, 0, 0], want: [0, 0, 0, 0], acc: 0, t: new Uint32Array(5), part: 0, id: 0, flip: 0, wave: new Int32Array(WAVES),
-    SIDE: new Int16Array(W * H), ALONG: new Uint16Array(W * H), SWIFT: new Uint16Array(W * H), ROW: new Int32Array(2 * H), PAINT: new Uint32Array(768), CUT: new Int32Array(256),
+    SIDE: new Int16Array(W * H), ALONG: new Uint16Array(W * H), SWIFT: new Uint16Array(W * H), ROW: new Int32Array(2 * H), PAINT: new Uint32Array(768), CUT: new Int32Array(512),
     HALF: new Int16Array(2 * MOST * LONG + 1), AXIS: new Int16Array(2 * MOST * LONG), REC: new Uint16Array(2 * MOST * LONG), TURN: new Uint8Array(2 * MOST * LONG), NEAR: new Uint8Array(2 * MOST * LONG), SLOPE: new Int16Array(2 * MOST * LONG),
     on: new Int32Array(2 * W),
   };
@@ -119,17 +119,21 @@ export function draw(display, params) {
   const k1 = s.k[0] >> 8, k2 = s.k[1] >> 8, k3 = s.k[2] >> 8, k4 = s.k[3] >> 8, tight = clip(k1, 0, 256), loose = clip(-k1, 0, 256), apart = clip(k4, 0, 256), meet = clip(-k4, 0, 256);
   const at = Math.min(3, k2 >> 8), wide = mix(WIDE[at], WIDE[at + 1], k2 - at * 256), inv = Math.floor(268435456 / wide); // LEDs, Q8, to strips, Q12, over 2^16
   const bloom = clip(-k3, 0, 256), bend = bloom >> 1, lean = (112 * (256 - bend) + clip(k3, 0, 256) * 170) >> 8, tilt = (lean * lean) >> 8; // Q8
-  // what each film looks like by how much light is in it, and what the two add where they meet; and by the light in one, how much of the other is left there
+  // what each film looks like by how much light is in it, and what the two add where they meet; and by the light in one, how much of the other is left there, the amber by the plum and then the plum by the amber
   for (let z = 0; z < 3; z++) {
-    const of = z < 2 ? FILMS[z] : MEET, deep = z < 2 ? DEEP[z] : MEET, most = (z < 2 ? 256 + ((meet * 40) >> 8) : 256 - apart) - ((loose * 60) >> 8);
+    const of = z < 2 ? FILMS[z] : MEET, deep = z < 2 ? DEEP[z] : MEET, most = Math.max(0, (z < 2 ? 256 + ((meet * 40) >> 8) : 256 - apart) - ((loose * 60) >> 8));
     for (let i = 0; i < 256; i++) {
       const v = Math.min(255, (i * most) >> 8);
       PAINT[z * 256 + i] = (((v * mix(deep[0], of[0], v)) >> 8) << 20) | (((v * mix(deep[1], of[1], v)) >> 8) << 10) | ((v * mix(deep[2], of[2], v)) >> 8); // ten bits each, so they can be added
     }
   }
-  for (let i = 0; i < 256; i++) CUT[i] = 256 - ((Math.min(256, i * 3) * apart + (256 - Math.min(256, i * 3)) * meet) >> 8);
-  const veil = 54 + ((apart * 30 + meet * 10) >> 8), room = 100 + ((apart * 80 + meet * 40 + tight * 14 + loose * 110) >> 8);
-  const dark = 256 - ((meet * 200) >> 8), wall = (((WALL[0] * dark) >> 8) << 20) | (((WALL[1] * dark) >> 8) << 10) | ((WALL[2] * dark) >> 8);
+  for (let i = 0; i < 256; i++) {
+    const there = Math.min(256, i * 3);
+    CUT[i] = 256 - (((256 - there) * meet * 200) >> 16);
+    CUT[256 + i] = CUT[i] - ((there * apart) >> 8);
+  }
+  const veil = 54 + ((apart * 80 + meet * 10) >> 8), room = 100 + ((apart * 120 + meet * -20 + tight * 14 + loose * 110) >> 8);
+  const dark = 256 - ((meet * 80) >> 8), wall = (((WALL[0] * dark) >> 8) << 20) | (((WALL[1] * dark) >> 8) << 10) | ((WALL[2] * dark) >> 8);
   const twist = k1 < 0 ? (400 * (262 + k1)) >> 8 : 400 + ((k1 * 700) >> 8); // 65536ths of a turn an LED
   const sway = 256 - ((tight * 160 + loose * 220) >> 8), neck = (((wide * 30) >> 8) * tight) >> 8, hang = (wide * 14 * (256 - Math.max((tight * 160) >> 8, loose))) >> 16, own = (wide * (256 - bend) * 50) >> 16;
   const lay = [0, 0], from = [0, 0], to = [0, 0];
@@ -212,7 +216,7 @@ export function draw(display, params) {
         }
     }
     for (let x = 0; x < W; x++) {
-      const a = on[x], b = on[W + x], g = wall + PAINT[(a * CUT[b]) >> 8] + PAINT[256 + ((b * CUT[a]) >> 8)] + PAINT[512 + Math.min(255, (a * b) >> 7)];
+      const a = on[x], b = on[W + x], g = wall + PAINT[(a * CUT[b]) >> 8] + PAINT[256 + ((b * CUT[256 + a]) >> 8)] + PAINT[512 + Math.min(255, (a * b) >> 7)];
       display.setPixel(x, y, Math.min(255, g >>> 20), Math.min(255, (g >> 10) & 1023), Math.min(255, g & 1023));
     }
   }

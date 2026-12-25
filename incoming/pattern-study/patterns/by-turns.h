@@ -50,15 +50,19 @@ struct Place {
   uint8_t near;  // how much nearer its edge is than it is along the row
 };
 
-static uint16_t OPEN[513], REACH[256], CUT[256];
+static uint16_t OPEN[513], REACH[256], CUT[512];
 static int16_t SIN[1025];
 static uint8_t EVEN[1025], on[2][FRAME_W];
 static int32_t ROW[2][FRAME_H];
 static uint32_t PAINT[3][256];
 static uint8_t* GLEAM = nullptr;  // how a strip shines as it turns, by how far it has (128 steps) and the place across it (64): one gleam, a little more light at the edges, and more all over the nearer it is to standing on edge
-static int16_t* SIDE = nullptr;    // for the flower: where each LED is across the strips, in 256ths of an LED, once they are bent half of the way round the middle of the panel
-static uint16_t* ALONG = nullptr;  // where it is along them there, in 16ths
-static uint16_t* SWIFT = nullptr;  // and how fast that goes, Q8
+// for the flower: what one LED is once they are bent half of the way round the middle of the panel
+struct Bend {
+  int16_t side;    // where it is across the strips, in 256ths of an LED
+  uint16_t along;  // where it is along them, in 16ths
+  uint16_t swift;  // and how fast that goes, Q8
+};
+static Bend* BEND = nullptr;
 static Place* P = nullptr;
 static uint32_t t_[5], id_;
 static int32_t k_[4], want[4], wave[WAVES], acc, part_, flip_;
@@ -93,9 +97,7 @@ static int32_t root(uint32_t n) {
 
 void setup() {
   if (!GLEAM) GLEAM = (uint8_t*)PFMem::alloc(128 * 64);
-  if (!SIDE) SIDE = (int16_t*)PFMem::alloc(FRAME_W * FRAME_H * sizeof(int16_t));
-  if (!ALONG) ALONG = (uint16_t*)PFMem::alloc(FRAME_W * FRAME_H * sizeof(uint16_t));
-  if (!SWIFT) SWIFT = (uint16_t*)PFMem::alloc(FRAME_W * FRAME_H * sizeof(uint16_t));
+  if (!BEND) BEND = (Bend*)PFMem::alloc(FRAME_W * FRAME_H * sizeof(Bend));
   if (!P) P = (Place*)PFMem::alloc((2 * MOST * LONG + 1) * sizeof(Place));
   for (int32_t i = 0; i <= 512; i++) {
     const int32_t v = i * (512 - i), q = (int32_t)(((int64_t)v * 262144) / (1310720 - 4 * v));
@@ -114,14 +116,14 @@ void setup() {
         GLEAM[i * 64 + q] = imin(255, ((g * 160) >> 8) + ((e * e * 70) >> 12) + thick);
       }
     }
-  if (SIDE && ALONG && SWIFT)
+  if (BEND)
     for (int32_t y = 0, p = 0; y < FRAME_H; y++)
       for (int32_t x = 0; x < FRAME_W; x++, p++) {
         const int32_t a = 2 * x < 63 ? 63 - 2 * x : 2 * x - 63, b = 2 * y < 127 ? 127 - 2 * y : 2 * y - 127, t = imin(a, b) * 4096 / imax(a, b), v = t * 4096 / (4096 + ((((t * t) >> 12) * 1152) >> 12)), q = a < b ? v : 6434 - v;
         const int32_t f = clip(((y < 64 ? q : 12868 - q) * 1304) >> 14, 0, 1023) * 3, w = f & 1024 ? 1024 - (f & 1023) : f & 1023, far = root((a * a + b * b) * 16384);  // six petals, 1024 to half of one
-        SIDE[p] = (x * 256 - 8064 + far) >> 1;
-        ALONG[p] = (y * 16 + imin(2032, ease(w) >> 4)) >> 1;
-        SWIFT[p] = (256 + imin(4096, ((w * (1024 - w)) >> 8) * 3756 / (far + 64))) >> 1;
+        BEND[p].side = (x * 256 - 8064 + far) >> 1;
+        BEND[p].along = (y * 16 + imin(2032, ease(w) >> 4)) >> 1;
+        BEND[p].swift = (256 + imin(4096, ((w * (1024 - w)) >> 8) * 3756 / (far + 64))) >> 1;
       }
   fresh = true;
 }
@@ -187,55 +189,62 @@ static inline __attribute__((always_inline)) int32_t over(int32_t f, const Place
   return e < 52000 ? (l * ((e * 79 + 4194304) >> 15)) >> 8 : l;
 }
 
-// one colour over one row on the way to the flower, which is there to bloom 256ths: every LED asks which strip it is on, from the one its neighbour was on
+// one row on the way to the flower, which is there to bloom 256ths: every LED asks which strip of each colour it is on, from the one its neighbour was on
+struct Near {
+  const Place *strip, *first, *last;
+  int32_t mid;
+};
 template <bool THERE>
-static void bent(uint8_t* to, int32_t y, int32_t row, int32_t mid, int32_t wide, int32_t bloom, int32_t tilt, const Place* o0) {
-  const int16_t* side = SIDE + y * FRAME_W;
-  const uint16_t *along = ALONG + y * FRAME_W, *swift = SWIFT + y * FRAME_W;
-  const Place *strip = o0 + MID * LONG, *last = o0 + (MOST - 1) * LONG;
-  const int32_t half = wide >> 1;
-  for (int32_t x = 0; x < FRAME_W; x++) {
-    int32_t f = (THERE ? side[x] : mix(x * 256 - 8064, side[x], bloom)) + row - mid;
-    const int32_t c = THERE ? along[x] : mix(y * 16, along[x], bloom);
-    while (f >= half && strip < last) strip += LONG, mid += wide, f -= wide;
-    while (f < -half && strip > o0) strip -= LONG, mid -= wide, f += wide;
-    const Place* o = strip + (c >> 4);
-    f -= o->axis;
-    const int32_t out = o->half + (((o[1].half - o->half) * (c & 15)) >> 4) - (f < 0 ? -f : f);
-    if (out <= -813) continue;  // too far out for the softest edge
-    int32_t e = 52000;
-    if (out < 813) {
-      const int32_t v = clip((o->slope * (THERE ? swift[x] : mix(256, swift[x], bloom))) >> 8, -1024, 1024);
-      e = out * EVEN[imin(1024, ((v * v) >> 10) + (tilt >> 2))];
-      if (e <= -52000) continue;
-    }
-    to[x] = over(f, *o, e);
+static inline __attribute__((always_inline)) uint8_t ask(Near& s, const Bend& q, int32_t m, int32_t c0, int32_t c1, int32_t wide, int32_t bloom, int32_t tilt) {
+  int32_t f = m - s.mid;
+  while (f >= wide >> 1 && s.strip < s.last) s.strip += LONG, s.mid += wide, f -= wide;
+  while (f < -(wide >> 1) && s.strip > s.first) s.strip -= LONG, s.mid -= wide, f += wide;
+  const Place& o = s.strip[c0];
+  f -= o.axis;
+  const int32_t out = o.half + ((((&o)[1].half - o.half) * c1) >> 4) - (f < 0 ? -f : f);
+  if (out <= -813) return 0;  // too far out for the softest edge
+  if (out >= 813) return over(f, o, 52000);
+  const int32_t v = clip((o.slope * (THERE ? q.swift : mix(256, q.swift, bloom))) >> 8, -1024, 1024), e = out * EVEN[imin(1024, ((v * v) >> 10) + tilt)];
+  return e > -52000 ? over(f, o, e) : 0;
+}
+template <bool THERE>
+static void bent(int32_t y, const int32_t* row, const int32_t* first, int32_t wide, int32_t bloom, int32_t tilt) {
+  const Bend* q = BEND + y * FRAME_W;
+  Near a = {P + MID * LONG, P, P + (MOST - 1) * LONG, first[0] - row[0]}, b = {P + (MOST + MID) * LONG, P + MOST * LONG, P + (2 * MOST - 1) * LONG, first[1] - row[1]};
+  for (int32_t x = 0; x < FRAME_W; x++, q++) {
+    const int32_t m = THERE ? q->side : mix(x * 256 - 8064, q->side, bloom), c = THERE ? q->along : mix(y * 16, q->along, bloom);
+    on[0][x] = ask<THERE>(a, *q, m, c >> 4, c & 15, wide, bloom, tilt);
+    on[1][x] = ask<THERE>(b, *q, m, c >> 4, c & 15, wide, bloom, tilt);
   }
 }
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!GLEAM || !SIDE || !ALONG || !SWIFT || !P) {
+  if (!GLEAM || !BEND || !P) {
     PFCanvas::present();
     return;
   }
   const int32_t k1 = k_[0] >> 8, k2 = k_[1] >> 8, k3 = k_[2] >> 8, k4 = k_[3] >> 8, tight = clip(k1, 0, 256), loose = clip(-k1, 0, 256), apart = clip(k4, 0, 256), meet = clip(-k4, 0, 256);
   const int32_t at = imin(3, k2 >> 8), wide = mix(WIDE[at], WIDE[at + 1], k2 - at * 256), inv = 268435456 / wide;  // LEDs, Q8, to strips, Q12, over 2^16
   const int32_t bloom = clip(-k3, 0, 256), bend = bloom >> 1, lean = (112 * (256 - bend) + clip(k3, 0, 256) * 170) >> 8, tilt = (lean * lean) >> 8;  // Q8
-  // what each film looks like by how much light is in it, and what the two add where they meet; and by the light in one, how much of the other is left there
+  // what each film looks like by how much light is in it, and what the two add where they meet; and by the light in one, how much of the other is left there, the amber by the plum and then the plum by the amber
   for (int32_t z = 0; z < 3; z++) {
     const int32_t* of = FILMS[z];
     const int32_t* deep = DEEP[z];
-    const int32_t most = (z < 2 ? 256 + ((meet * 40) >> 8) : 256 - apart) - ((loose * 60) >> 8);
+    const int32_t most = imax(0, (z < 2 ? 256 + ((meet * 40) >> 8) : 256 - apart) - ((loose * 60) >> 8));
     for (int32_t i = 0; i < 256; i++) {
       const int32_t v = imin(255, (i * most) >> 8);
       PAINT[z][i] = (uint32_t)((((v * mix(deep[0], of[0], v)) >> 8) << 20) | (((v * mix(deep[1], of[1], v)) >> 8) << 10) | ((v * mix(deep[2], of[2], v)) >> 8));  // ten bits each, so they can be added
     }
   }
-  for (int32_t i = 0; i < 256; i++) CUT[i] = 256 - ((imin(256, i * 3) * apart + (256 - imin(256, i * 3)) * meet) >> 8);
-  veil = 54 + ((apart * 30 + meet * 10) >> 8);
-  const int32_t room = 100 + ((apart * 80 + meet * 40 + tight * 14 + loose * 110) >> 8);
-  const int32_t dark = 256 - ((meet * 200) >> 8), wr = (WALL[0] * dark) >> 8, wg = (WALL[1] * dark) >> 8, wb = (WALL[2] * dark) >> 8;
+  for (int32_t i = 0; i < 256; i++) {
+    const int32_t there = imin(256, i * 3);
+    CUT[i] = 256 - (((256 - there) * meet * 200) >> 16);
+    CUT[256 + i] = CUT[i] - ((there * apart) >> 8);
+  }
+  veil = 54 + ((apart * 80 + meet * 10) >> 8);
+  const int32_t room = 100 + ((apart * 120 + meet * -20 + tight * 14 + loose * 110) >> 8);
+  const int32_t dark = 256 - ((meet * 80) >> 8), wr = (WALL[0] * dark) >> 8, wg = (WALL[1] * dark) >> 8, wb = (WALL[2] * dark) >> 8;
   const uint32_t wall = ((uint32_t)wr << 20) | (wg << 10) | wb;
   const int32_t twist = k1 < 0 ? (400 * (262 + k1)) >> 8 : 400 + ((k1 * 700) >> 8);  // 65536ths of a turn an LED
   const int32_t neck = (((wide * 30) >> 8) * tight) >> 8, own = (wide * (256 - bend) * 50) >> 16;
@@ -284,13 +293,12 @@ void draw() {
   for (int32_t y = 0; y < FRAME_H; y++) {
     memset(on, 0, sizeof(on));
     if (bloom) {
-      for (int32_t z = 0; z < 2; z++) {
-        const int32_t row = (ROW[z][y] * (256 - bend)) >> 8, mid = ((MID * 4096 + 2048 - lay[z]) * wide) >> 12;
-        if (bloom == 256)
-          bent<true>(on[z], y, row, mid, wide, bloom, tilt, P + z * MOST * LONG);
-        else
-          bent<false>(on[z], y, row, mid, wide, bloom, tilt, P + z * MOST * LONG);
-      }
+      int32_t row[2], first[2];
+      for (int32_t z = 0; z < 2; z++) row[z] = (ROW[z][y] * (256 - bend)) >> 8, first[z] = ((MID * 4096 + 2048 - lay[z]) * wide) >> 12;
+      if (bloom == 256)
+        bent<true>(y, row, first, wide, bloom, tilt >> 2);
+      else
+        bent<false>(y, row, first, wide, bloom, tilt >> 2);
     } else {
       // otherwise every strip goes over the LEDs it covers
       for (int32_t z = 0; z < 2; z++)
@@ -315,7 +323,7 @@ void draw() {
       else if (!a)
         g += PAINT[1][(b * CUT[0]) >> 8];
       else
-        g += PAINT[0][(a * CUT[b]) >> 8] + PAINT[1][(b * CUT[a]) >> 8] + PAINT[2][imin(255, (a * b) >> 7)];
+        g += PAINT[0][(a * CUT[b]) >> 8] + PAINT[1][(b * CUT[256 + a]) >> 8] + PAINT[2][imin(255, (a * b) >> 7)];
       if (g & 0x300c0300u)
         PFCanvas::setPixel(x, y, imin(255, g >> 20), imin(255, (g >> 10) & 1023), imin(255, g & 1023));
       else
