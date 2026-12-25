@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Long Exposure
 // Author:  patternflow-lab
-// Lineage: original, pattern round 703; the harmonograph (Blackburn's pendulum, 1844), two swings at right angles that nearly agree, with a third one toward the eye
+// Lineage: original, pattern round 704; the harmonograph (Blackburn's pendulum, 1844), two swings at right angles that nearly agree, with a third one toward the eye
 // Twin:    incoming/pattern-study/patterns/long-exposure.js (the JavaScript is the source of truth)
 //
 // The device's copy of Long Exposure, in the form Pattern Lab's C++ export
@@ -125,7 +125,7 @@ void draw() {
   const int32_t x0 = (int32_t)(px >> 16), y0 = (int32_t)(py >> 16), z0 = (int32_t)(pz >> 16);
   const int32_t thin = 264 + (k4 < 0 ? k4 >> 2 : k4 >> 1), swell = 290 + (k4 < 0 ? (k4 * 290) >> 8 : (((k4 * 900) >> 8) * (1152 - k2)) >> 9);  // a broad stroke is narrower the more of it is kept, so that the figure stays open
   // how much of the path is remembered, in 65536ths of a swing
-  const int32_t kept = 10500 + k2 * 124, length = kept + (((kept >> 4) * (push >> 6)) >> 6);
+  const int32_t kept = 10500 + k2 * 124 - (k2 > 512 ? (k2 - 512) * 26 : 0), length = kept + (((kept >> 4) * (push >> 6)) >> 6);
   const int32_t share = 268435456 / length;
   int32_t hx = 0, hy = 0, hs = 1, OFF[W];
   // back along the path from the light: it is not kept anywhere, so a knob bends all of it at once

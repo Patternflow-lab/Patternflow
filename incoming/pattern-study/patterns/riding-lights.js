@@ -6,8 +6,8 @@
 // Author:  patternflow-lab
 // Date:    2026-12-25
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 703; trochoidal swells (Gerstner 1802, the lamps crowd together on a crest) under a lattice of points in true perspective
-// Round:   703
+// Lineage: original, pattern round 704; trochoidal swells (Gerstner 1802, the lamps crowd together on a crest) under a lattice of points in true perspective
+// Round:   704
 // ===============================
 // @matrix 64x128
 // @knobs Swell=-1..1, Rows=0..4, Heading=-1..1, Vantage=-1..1

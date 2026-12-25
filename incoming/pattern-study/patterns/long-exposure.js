@@ -6,8 +6,8 @@
 // Author:  patternflow-lab
 // Date:    2026-12-25
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 703; the harmonograph (Blackburn's pendulum, 1844), two swings at right angles that nearly agree, with a third one toward the eye
-// Round:   703
+// Lineage: original, pattern round 704; the harmonograph (Blackburn's pendulum, 1844), two swings at right angles that nearly agree, with a third one toward the eye
+// Round:   704
 // ===============================
 // @matrix 64x128
 // @knobs Figure=-1..1, Memory=0..4, Lean=-1..1, Brush=-1..1
@@ -89,7 +89,7 @@ export function draw(display, params) {
   const px = s.px >>> 16, py = s.py >>> 16, pz = s.pz >>> 16;
   const thin = 264 + (k4 < 0 ? k4 >> 2 : k4 >> 1), swell = 290 + (k4 < 0 ? (k4 * 290) >> 8 : (((k4 * 900) >> 8) * (1152 - s.k2)) >> 9); // a broad stroke is narrower the more of it is kept, so that the figure stays open
   // how much of the path is remembered, in 65536ths of a swing
-  const kept = 10500 + s.k2 * 124, long = kept + (((kept >> 4) * (s.push >> 6)) >> 6);
+  const kept = 10500 + s.k2 * 124 - (s.k2 > 512 ? (s.k2 - 512) * 26 : 0), long = kept + (((kept >> 4) * (s.push >> 6)) >> 6);
   const share = Math.floor(268435456 / long);
   let hx = 0, hy = 0, hs = 0;
   // back along the path from the light: it is not kept anywhere, so a knob bends all of it at once

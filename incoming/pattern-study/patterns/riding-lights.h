@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Riding Lights
 // Author:  patternflow-lab
-// Lineage: original, pattern round 703; trochoidal swells (Gerstner 1802, the lamps crowd together on a crest) under a lattice of points in true perspective
+// Lineage: original, pattern round 704; trochoidal swells (Gerstner 1802, the lamps crowd together on a crest) under a lattice of points in true perspective
 // Twin:    incoming/pattern-study/patterns/riding-lights.js (the JavaScript is the source of truth)
 //
 // The device's copy of Riding Lights, in the form Pattern Lab's C++ export writes:

@@ -2,7 +2,7 @@
 
 # Alabaster
 
-판: 703판(#1034)
+판: 704판(#1034)
 
 새 눈을 못 넘어서 `patterns/` 에는 올리지 않았어요. 다듬은 코드는 #1034 의 커밋 `925ebffc` 에 `patterns/alabaster.js` 와 `.h` 로 있어요. 첫 스케치는 [sketches/03-alabaster.js](../../sketches/03-alabaster.js) 예요.
 

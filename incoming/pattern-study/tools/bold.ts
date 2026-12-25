@@ -40,8 +40,8 @@ import type { PlainKind } from "./knobs";
 import { listPatterns, loadPattern, PATTERNS, roundOf, run, STUDY, type Frame, type Pattern } from "./lab";
 import { difference, measure } from "./measure";
 
-/** The first round held to these rules. Rounds 694 to 702 were made to the rules of 24 December, and are left as they are. */
-export const BOLD_FROM = 703;
+/** The first round held to these rules. Rounds 694 to 703 were made to the rules of 24 December, and are left as they are. */
+export const BOLD_FROM = 704;
 
 /** The two pieces the creator has praised. Whatever these rules say, the two pass (work.ts --praised checks it). */
 export const PRAISED = ["saturn-eclipse", "slack-water"];
