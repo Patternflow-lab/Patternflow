@@ -200,7 +200,7 @@ void update(float dt, const InputFrame& input) {
 }
 
 // the maze: a mix of the gyroid and one other surface, solid where the sum is over a height
-static int32_t GY = 256, PL = 0, CA = 0, high = 0, zed = 0, slide = 0, lines = 512, along = 512, clear_ = 256, bare = 0, dim = 54;
+static int32_t GY = 256, PL = 0, CA = 0, high = 0, zed = 0, slide = 0, lines = 512, along = 512, clear_ = 256, bare = 0, dim = 54, pace = 11;
 enum { BURROW, PLANETS, CANYON, PARTING, FOLDING };  // the last two are on the way from the burrow to the planets and to the canyon
 template <int M>
 static inline int32_t deep(const Ray& r, uint32_t s, uint32_t z) {
@@ -213,10 +213,11 @@ static inline int32_t deep(const Ray& r, uint32_t s, uint32_t z) {
   return g + (((((b.c * c.c) >> 17) - ((a.c * 3) >> 1) - g) * CA) >> 8) - high;
 }
 // All the rays go on together, a step at a time, until each is at a wall or past its end. A step is eleven sixteenths of
-// what the sum lacks. One that went too far into a wall comes back.
+// what the sum lacks, and seven in the web, whose struts are thin. One that went too far into a wall comes back.
 template <int M>
 static void march() {
   const uint32_t z = (uint32_t)zed << 16;
+  const int32_t by = pace;
   int32_t left = many;
   for (int32_t i = 0; i < left; i++) GO[i] = i;
   for (int32_t t = 0; left && t < 24; t++) {
@@ -227,7 +228,7 @@ static void march() {
       const int32_t s = r.s, g = deep<M>(r, s, z), on = (((g + 600) | (1500 - g)) & (s - FAR)) >> 31;
       GO[m] = k;
       m -= on;
-      r.s = s + ((((-g * 11) >> 4) + 60) & on);
+      r.s = s + ((((-g * by) >> 4) + 60) & on);
       r.g = g;
     }
     left = m;
@@ -292,7 +293,7 @@ static void turnHead() {
 // the thick rays: each goes on while there is room in the air for its whole width, and the thin ones start from there
 template <int M>
 static void cones(int32_t lens) {
-  const int32_t half = (lens * 600) >> 12;  // Q12 of a radian
+  const int32_t half = (lens * 600) >> 12, by = 140 - (bare >> 3);  // Q12 of a radian
   const uint32_t zz = (uint32_t)zed << 16;
   int32_t left = BX * BY;
   for (int32_t v = 0, k = 0; v < BY; v++)
@@ -305,7 +306,7 @@ static void cones(int32_t lens) {
     for (int32_t i = 0; i < left; i++) {
       const int32_t k = GO[i];
       Ray& r = R[k];
-      const int32_t z = r.s, room = ((-deep<M>(r, z, zz) * 140) >> 8) - ((z * half) >> 12), on = ((699 - room) & (z - FAR)) >> 31;
+      const int32_t z = r.s, room = ((-deep<M>(r, z, zz) * by) >> 8) - ((z * half) >> 12), on = ((699 - room) & (z - FAR)) >> 31;
       GO[m] = k;
       m -= on;
       r.s = z + (room & on);
@@ -509,7 +510,7 @@ void draw() {
   high = (GY * line(k2, 22400, 5200, -9500) + PL * line(k2, 20000, 9000, 0) + CA * line(k2, 16000, -10500, -14600)) >> 8;
   zed = (z_ >> 4) & 0xffff, slide = slide_, lines = tight(), along = lane();
   const int32_t dots = imax(0, k3) >> 1;
-  bare = imax(0, 512 - k2);
+  bare = imax(0, 512 - k2), pace = 11 - (bare >> 7);
   // the light carries further in the canyon, between the planets, and through a long lens
   clear_ = imax(44, 256 - (((k1 < 0 ? -k1 * 212 : k1 * 140) + imax(0, -k4) * 160) >> 8));
   // the lens: how far round it sees at the end of the panel, 65536ths of a turn to 16 LEDs

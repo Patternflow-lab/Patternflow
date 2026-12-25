@@ -120,7 +120,7 @@ function step(s, want) {
 }
 
 // the maze: a mix of the gyroid and one other surface, solid where the sum is over a height
-let GY = 256, PL = 0, CA = 0, high = 0, zed = 0, slide = 0, lines = 512, along = 512, clear = 256;
+let GY = 256, PL = 0, CA = 0, high = 0, zed = 0, slide = 0, lines = 512, along = 512, clear = 256, pace = 11;
 function deep(dx, dy, dz, s) {
   const a = ((dx * s) >> 18) & 1023, b = ((dy * s) >> 18) & 1023, c = ((dz * s + zed * 4096) >> 18) & 1023;
   const cx = SIN[a + 256], cy = SIN[b + 256], cz = SIN[c + 256];
@@ -130,14 +130,14 @@ function deep(dx, dy, dz, s) {
   if (CA) g += (((cy * cz) >> 17) - ((cx * 3) >> 1)) * CA;
   return (g >> 8) - high;
 }
-// The ray of node n, from s on. A step is eleven sixteenths of what the sum lacks. One that went too far into a wall comes back.
+// The ray of node n, from s on. A step is eleven sixteenths of what the sum lacks, and seven in the web, whose struts are thin. One that went too far into a wall comes back.
 function ray(st, n, s) {
   const dx = st.DX[n], dy = st.DY[n], dz = st.DZ[n];
   let g = 0;
   for (let i = 0; i < 24; i++) {
     g = deep(dx, dy, dz, s);
     if ((g >= -600 && g <= 1500) || s >= FAR) break;
-    s += ((-g * 11) >> 4) + 60;
+    s += ((-g * pace) >> 4) + 60;
   }
   land(st, n, s, g);
 }
@@ -220,7 +220,7 @@ export function draw(display, params) {
   const k2 = (open * (256 - Math.min(256, s.blow >> 7))) >> 8, bare = Math.max(0, 512 - k2), dots = Math.max(0, k3) >> 1;
   PL = Math.max(0, k1), CA = Math.max(0, -k1), GY = 256 - PL - CA;
   high = (GY * line(k2, 22400, 5200, -9500) + PL * line(k2, 20000, 9000, 0) + CA * line(k2, 16000, -10500, -14600)) >> 8;
-  zed = (s.z >> 4) & 0xffff, slide = s.slide, lines = tight(s), along = lane(s);
+  pace = 11 - (bare >> 7), zed = (s.z >> 4) & 0xffff, slide = s.slide, lines = tight(s), along = lane(s);
   // the light carries further in the canyon, between the planets, and through a long lens
   clear = Math.max(44, 256 - (((k1 < 0 ? -k1 * 212 : k1 * 140) + Math.max(0, -k4) * 160) >> 8));
   // the lens: how far round it sees at the end of the panel, 65536ths of a turn to 16 LEDs
@@ -234,7 +234,7 @@ export function draw(display, params) {
     const m = (v * 4 + 2) * NX + u * 4 + 2;
     let z = 1000;
     for (let i = 0; i < 8; i++) {
-      const room = ((-deep(DX[m], DY[m], DZ[m], z) * 140) >> 8) - ((z * half) >> 12);
+      const room = ((-deep(DX[m], DY[m], DZ[m], z) * (140 - (bare >> 3))) >> 8) - ((z * half) >> 12);
       if (room < 700 || z >= FAR) break;
       z += room;
     }
