@@ -47,11 +47,11 @@ constexpr int32_t PACE = 120;                     // how fast one colour eats th
 constexpr int32_t THIN = 320;                     // a colour thinner than this dies out
 constexpr int32_t HOLD = 22;                      // how hard the order holds a node it has reached
 constexpr int32_t TOP = 60000;                    // how light a colour arrives, of 65535
-// each colour from what is left of it when it is eaten to its own front: gold, coral, jade
+// each colour from what is left of it when it is eaten to its own front: dusty blue, brick, leaf
 static const uint32_t ENAMEL[15] = {
-  0x140402, 0x7a2004, 0xe88008, 0xffd040, 0xfff4b8,
-  0x14040c, 0x6a1c34, 0xd87068, 0xffd8b0, 0xffffff,
-  0x000c10, 0x04384a, 0x048874, 0x40e0a0, 0xd8ffe8,
+  0x0a0a24, 0x28346c, 0x5880b0, 0xa8d0e0, 0xffffff,
+  0x1a0a08, 0x6c2c20, 0xc87048, 0xf4c090, 0xfffae8,
+  0x020c10, 0x0c3e40, 0x248468, 0x88dc9c, 0xf4ffe6,
 };
 static const int32_t COS[4] = {11585, 13255, 14189, 15137}, SINE[4] = {11585, 9630, 8192, 6270};  // the second mirror, an eighth, a tenth, a twelfth and a sixteenth of a turn from the first
 static const uint32_t DRIFT[3] = {4560000u, 3660000u, 2960000u};                                  // how fast the pace of the place wanders, 2^32 a turn
@@ -107,23 +107,26 @@ void setup() {
   begun = false;
 }
 
-// a little of colour q seeps in round a node, most in the middle, and takes hold by itself
-static void seep(int32_t cx, int32_t cy, int32_t q) {
+// a little of colour q seeps in round a node, from the middle outwards, and takes hold by itself
+static void seep(int32_t cx, int32_t cy, int32_t q, int32_t wide) {
   for (int32_t y = most(0, cy - 4); y <= least(NY - 1, cy + 4); y++)
     for (int32_t x = most(0, cx - 4); x <= least(NX - 1, cx + 4); x++) {
-      const int32_t g = 18 - (x - cx) * (x - cx) - (y - cy) * (y - cy), i = y * NX + x;
+      const int32_t g = least(8, wide - (x - cx) * (x - cx) - (y - cy) * (y - cy)) * 3, i = y * NX + x;
       if (g <= 0) continue;
       A[i] += (((q == 0 ? ONE : 0) - A[i]) * g) >> 8;
       B[i] += (((q == 1 ? ONE : 0) - B[i]) * g) >> 8;
       C[i] += (((q == 2 ? ONE : 0) - C[i]) * g) >> 8;
     }
 }
-// Something new: the colour that eats what lies there seeps in, and a second later, on one side of it, the one that eats that. Where the three meet a pair of hooks starts to wind.
+// Something new, in the darkest of eight places: the colour that eats what lies there seeps in, and two seconds later, inside it but to one side, the one that eats that. Where that breaks out a pair of hooks starts to wind.
 static void begin() {
   const uint32_t h = esp_random();
   const int32_t a = h >> 16, e = dir_ ? 2 : 1;
-  sx = 6 + (int32_t)(h & 255) % 22, sy = 8 + (int32_t)((h >> 8) & 255) % 50;
-  zx = sx + ((sin16(a + 16384) * 5 + 8192) >> 14), zy = sy + ((sin16(a) * 5 + 8192) >> 14);
+  for (int32_t i = 0, dark = 65536; i < 8; i++) {
+    const int32_t x = 5 + ((int32_t)(h & 255) + i * 7) % 24, y = 6 + ((int32_t)((h >> 8) & 255) + i * 23) % 54, light = L[y * NX + x];
+    if (light < dark) dark = light, sx = x, sy = y;
+  }
+  zx = sx + ((sin16(a + 16384) * 3 + 8192) >> 14), zy = sy + ((sin16(a) * 3 + 8192) >> 14);
   int32_t m = V[sy * NX + sx] >> 8;
   if (least(share[0], least(share[1], share[2])) < 80) m = share[0] >= share[1] ? (share[0] >= share[2] ? 0 : 2) : share[1] >= share[2] ? 1 : 2;  // the one that is winning
   sq = (m + e) % 3, sz = (sq + e) % 3, st = 0;
@@ -135,55 +138,54 @@ static inline int32_t on(const int16_t* a, int32_t l, int32_t o, int32_t up, int
   return clip(v < THIN ? v - 24 : v, 0, ONE);
 }
 static void step() {
-  const int32_t k1 = (k[0] + 128) >> 8, k2 = (k[1] + 128) >> 8, k3 = (k[2] + 128) >> 8;
-  const int32_t D = 26 + ((((((k2 * k2) >> 10) * k2) >> 10) * 230 + k2 * 30) >> 10);  // how far a colour seeps in a turn, Q10
+  const int32_t k1 = (k[0] + 128) >> 8, k2 = (k[1] + 128) >> 8, k3 = (k[2] + 128) >> 8, k4 = (k[3] + 128) >> 8;
+  const int32_t D = 26 + ((((((k2 * k2) >> 10) * k2) >> 10) * 112 + k2 * 88) >> 10);  // how far a colour seeps in a turn, Q10
   for (int32_t i = 0; i < 3; i++) ph[i] += DRIFT[i];
   for (int32_t x = 0; x < NX; x++) RX[x] = sin16((int32_t)(ph[0] >> 16) + x * 1500) >> 8;
   run_ = (run_ + (dir_ ? 48592 : 560)) % 49152;
   lay = (lay + 1) % 36, odd ^= 1;
   const int32_t come = k1 < -8 ? (-8 - k1) * 10 : k1 > 8 ? (k1 - 8) * 3 : 0;  // how far the order has come
   const bool back = dir_ != 0;
-  // how a colour goes down behind its front, and what is left of it; and how light it is laid down now
-  const int32_t wane = k3 < 0 ? 52 - ((k3 * 140) >> 8) : 52 - ((k3 * 40) >> 8), rest = k3 < 0 ? (6000 * (256 + k3)) >> 8 : 6000;
-  const int32_t fresh = TOP - (k3 > 12 && lay >= 18 ? (k3 - 12) * 200 : 0);
+  // how fast a colour goes down behind its front, faster in order and in mirrors where the fronts lie closer; what is left of it; and how light it is laid down now
+  const int32_t wane = (k3 < 0 ? 52 - ((k3 * 190) >> 8) : 52 - ((k3 * 40) >> 8)) + (((k1 < 0 ? -k1 : k1) + (k4 < 0 ? -k4 : k4)) >> 1), rest = k3 < 0 ? (6000 * (256 + k3)) >> 8 : 6000;
+  const int32_t fresh = TOP - (k3 > 12 && lay >= 18 ? (k3 - 12) * 180 : 0);
   int32_t count[3] = {0, 0, 0};
   for (int32_t y = 0; y < NY; y++) {
-    const int32_t ry = sin16((int32_t)(ph[1] >> 16) + y * 900), dn = y < NY - 1 ? NX : 0, up = y ? NX : 0, sway = y * 32 + (sin16((int32_t)(ph[2] >> 16) + y * 700) >> 7), rise = come - 2112 + y * 32;
+    const int32_t ry = sin16((int32_t)(ph[1] >> 16) + y * 900), dn = y < NY - 1 ? NX : 0, up = y ? NX : 0, sway = y * 32 + (sin16((int32_t)(ph[2] >> 16) + y * 700) >> 7), rise = come - 2300 + y * 32;
     for (int32_t x = (y + odd) & 1, i = y * NX + x; x < NX; x += 2, i += 2) {
       const int32_t o = x < NX - 1 ? 1 : 0, l = x ? 1 : 0, a = A[i], b = B[i], c = C[i], r = PACE + ((RX[x] * ry) >> 15);
       int32_t u = on(A + i, l, o, up, dn, back ? c : b, back ? b : c, r, D);
       int32_t v = on(B + i, l, o, up, dn, back ? a : c, back ? c : a, r, D);
       int32_t w = on(C + i, l, o, up, dn, back ? b : a, back ? a : b, r, D);
       if (come) {
-        const int32_t g = least(HOLD, (k1 > 0 ? come - (far_[i] >> 1) : rise) >> 3);
+        const int32_t slope = (x * 2 < 33 ? 33 - x * 2 : x * 2 - 33) * 11, g = least(HOLD, (k1 > 0 ? come - (far_[i] >> 1) : rise + slope) >> 3);
         if (g > 0) {
-          const int32_t slope = (x * 2 < 33 ? 33 - x * 2 : x * 2 - 33) * 11;
           const int32_t t = ((((run_ - (k1 > 0 ? far_[i] : sway + slope) * 85) >> 6) % 768 + 768) % 768) >> 8;  // whose turn it is
           u += (((t == 0 ? ONE : 0) - u) * g) >> 7, v += (((t == 1 ? ONE : 0) - v) * g) >> 7, w += (((t == 2 ? ONE : 0) - w) * g) >> 7;
         }
       }
       A[i] = u, B[i] = v, C[i] = w;
       // the colour of the node, how much there is of the one that eats it and of the one it eats
-      int32_t m = 0, f = v, g = w;
-      if (v > u && v >= w) m = 1, f = w, g = u;
-      else if (w > u && w > v) m = 2, f = u, g = v;
+      int32_t m = 0, own = u, f = v, g = w;
+      if (v > u && v >= w) m = 1, own = v, f = w, g = u;
+      else if (w > u && w > v) m = 2, own = w, f = u, g = v;
       const int32_t was = L[i], light = m == V[i] >> 8 ? was + (((rest - was) * wane) >> 10) : fresh;
-      // the one that eats it throws a shadow on it
+      // the one that eats it throws a shadow on it, and where all three are as strong as each other it is dark
       const int32_t over = (f * (16 - turn) + g * turn) >> 10;
       L[i] = light;
-      V[i] = m * 256 + (((uint32_t)light * (uint32_t)(256 - ((over * over) >> 9))) >> 16);
+      V[i] = m * 256 + (((uint32_t)light * (uint32_t)least(256 - ((over * over) >> 9), most(80, (own - 4600) >> 3))) >> 16);
       count[m]++;
     }
   }
   for (int32_t i = 0; i < 3; i++) share[i] = count[i];
-  if (st < 65) {
-    if (st < 30) seep(sx, sy, sq);
-    if (st >= 25) seep(zx, zy, sz);
+  if (st < 90) {
+    if (st < 30) seep(sx, sy, sq, 3 + (st >> 1));
+    if (st >= 60) seep(zx, zy, sz, (st - 54) >> 1);
     st++;
   }
-  if (--next_ <= 0 || (st >= 65 && least(count[0], least(count[1], count[2])) < 80)) {
+  if (--next_ <= 0 || (st >= 90 && least(count[0], least(count[1], count[2])) < 80)) {
     begin();
-    next_ = 210 + (int32_t)(esp_random() & 255);
+    next_ = 180 + (int32_t)(esp_random() & 127);
   }
 }
 
@@ -257,7 +259,7 @@ static void maps(int32_t k4, int32_t near) {
         }
         X = 512 + (((u - (h >> 1)) * zoom) >> 8), Y = 1024 + (((v - (h >> 1)) * zoom) >> 8);
       } else if (deep) {
-        int32_t a = X < 512 ? 512 - X : X - 512, b = Y - 1024;  // across and along the first mirror
+        int32_t a = ((x < 32 ? 504 - x * 16 : x * 16 - 504) * near) >> 8, b = Y - 1024;  // across and along the first mirror
         for (int32_t i = 0; i < 5; i++) {
           const int32_t d = (a * co - b * si) >> 13;
           if (d > 0) a -= (d * co) >> 14, b += (d * si) >> 14;
@@ -356,7 +358,7 @@ void draw() {
     return;
   }
   const int32_t k4 = (k[3] + 128) >> 8;
-  const int32_t near = 256 - ((most(0, ((k[1] + 128) >> 8) - 512) * 80) >> 9);  // past the middle of Reach the eye comes closer too
+  const int32_t near = 256 - ((most(0, ((k[1] + 128) >> 8) - 512) * 64) >> 9);  // past the middle of Reach the eye comes closer too
   Seam s;
   if (k4 >= -20 && k4 <= 20 && near == 256) {
     // nothing folded and nothing closer: four LEDs stand between every four nodes, each a quarter of the way in, and share the work
@@ -377,11 +379,20 @@ void draw() {
     return;
   }
   if (k4 != fold || near != near_) maps(k4, near);
-  for (int32_t p = 0; p < W * H; p++) {
+  const bool halves = k4 > 20;  // the flower's right half is its left
+  for (int32_t p = 0, seen = -1; p < W * H; p++) {
+    if (halves && (p & 32)) p += 32;
+    if (p >= W * H) break;
     const int32_t i = MI[p], fx = MF[p] & 15, fy = MF[p] >> 4, w3 = fx * fy, w1 = fx * 16 - w3, w2 = fy * 16 - w3, w0 = 256 - w1 - w2 - w3;
     const int32_t a = V[i], b = V[i + 1], c = V[i + NX], d = V[i + NX + 1];
-    if (((a ^ b) | (a ^ c) | (a ^ d)) < 256) put(p & 63, p >> 6, LUT[(a * w0 + b * w1 + c * w2 + d * w3) >> 8]);
-    else look(i, s), put(p & 63, p >> 6, seam(s, w0, w1, w2, w3));
+    uint32_t dye;
+    if (((a ^ b) | (a ^ c) | (a ^ d)) < 256) dye = LUT[(a * w0 + b * w1 + c * w2 + d * w3) >> 8];
+    else {
+      if (i != seen) look(i, s), seen = i;
+      dye = seam(s, w0, w1, w2, w3);
+    }
+    put(p & 63, p >> 6, dye);
+    if (halves) put(63 - (p & 63), p >> 6, dye);
   }
   PFCanvas::present();
 }

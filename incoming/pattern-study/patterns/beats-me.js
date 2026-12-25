@@ -26,11 +26,11 @@ const PACE = 120; // how fast one colour eats the next, Q10 a turn
 const THIN = 320; // a colour thinner than this dies out
 const HOLD = 22; // how hard the order holds a node it has reached
 const TOP = 60000; // how light a colour arrives, of 65535
-// each colour from what is left of it when it is eaten to its own front: gold, coral, jade
+// each colour from what is left of it when it is eaten to its own front: dusty blue, brick, leaf
 const ENAMEL = [
-  0x140402, 0x7a2004, 0xe88008, 0xffd040, 0xfff4b8,
-  0x14040c, 0x6a1c34, 0xd87068, 0xffd8b0, 0xffffff,
-  0x000c10, 0x04384a, 0x048874, 0x40e0a0, 0xd8ffe8,
+  0x0a0a24, 0x28346c, 0x5880b0, 0xa8d0e0, 0xffffff,
+  0x1a0a08, 0x6c2c20, 0xc87048, 0xf4c090, 0xfffae8,
+  0x020c10, 0x0c3e40, 0x248468, 0x88dc9c, 0xf4ffe6,
 ];
 const COS = [11585, 13255, 14189, 15137], SINE = [11585, 9630, 8192, 6270]; // the second mirror, an eighth, a tenth, a twelfth and a sixteenth of a turn from the first
 const DRIFT = [4560000, 3660000, 2960000]; // how fast the pace of the place wanders, 2^32 a turn
@@ -69,42 +69,45 @@ function newState() {
 }
 const rnd = () => Math.floor(Math.random() * 4294967296) >>> 0;
 
-// a little of colour q seeps in round a node, most in the middle, and takes hold by itself
-function seep(s, cx, cy, q) {
+// a little of colour q seeps in round a node, from the middle outwards, and takes hold by itself
+function seep(s, cx, cy, q, wide) {
   const { A, B, C } = s;
   for (let y = Math.max(0, cy - 4); y <= Math.min(NY - 1, cy + 4); y++) for (let x = Math.max(0, cx - 4); x <= Math.min(NX - 1, cx + 4); x++) {
-    const g = 18 - (x - cx) * (x - cx) - (y - cy) * (y - cy), i = y * NX + x;
+    const g = Math.min(8, wide - (x - cx) * (x - cx) - (y - cy) * (y - cy)) * 3, i = y * NX + x;
     if (g <= 0) continue;
     A[i] += (((q === 0 ? ONE : 0) - A[i]) * g) >> 8;
     B[i] += (((q === 1 ? ONE : 0) - B[i]) * g) >> 8;
     C[i] += (((q === 2 ? ONE : 0) - C[i]) * g) >> 8;
   }
 }
-// Something new: the colour that eats what lies there seeps in, and a second later, on one side of it, the one that eats that. Where the three meet a pair of hooks starts to wind.
+// Something new, in the darkest of eight places: the colour that eats what lies there seeps in, and two seconds later, inside it but to one side, the one that eats that. Where that breaks out a pair of hooks starts to wind.
 function begin(s) {
   const h = rnd(), a = h >>> 16, e = s.dir ? 2 : 1, { share } = s;
-  s.sx = 6 + (h & 255) % 22, s.sy = 8 + ((h >>> 8) & 255) % 50;
-  s.zx = s.sx + ((sin(a + 16384) * 5 + 8192) >> 14), s.zy = s.sy + ((sin(a) * 5 + 8192) >> 14);
+  for (let i = 0, least = 65536; i < 8; i++) {
+    const x = 5 + ((h & 255) + i * 7) % 24, y = 6 + (((h >>> 8) & 255) + i * 23) % 54, light = s.L[y * NX + x];
+    if (light < least) least = light, s.sx = x, s.sy = y;
+  }
+  s.zx = s.sx + ((sin(a + 16384) * 3 + 8192) >> 14), s.zy = s.sy + ((sin(a) * 3 + 8192) >> 14);
   let m = s.V[s.sy * NX + s.sx] >> 8;
   if (Math.min(share[0], share[1], share[2]) < 80) m = share[0] >= share[1] ? (share[0] >= share[2] ? 0 : 2) : share[1] >= share[2] ? 1 : 2; // the one that is winning
   s.sq = (m + e) % 3, s.sz = (s.sq + e) % 3, s.st = 0;
 }
 
 function step(s) {
-  const k1 = (s.k[0] + 128) >> 8, k2 = (s.k[1] + 128) >> 8, k3 = (s.k[2] + 128) >> 8, { A, B, C, L, V, far, RX, ph, share } = s;
-  const D = 26 + ((((((k2 * k2) >> 10) * k2) >> 10) * 230 + k2 * 30) >> 10); // how far a colour seeps in a turn, Q10
+  const k1 = (s.k[0] + 128) >> 8, k2 = (s.k[1] + 128) >> 8, k3 = (s.k[2] + 128) >> 8, k4 = (s.k[3] + 128) >> 8, { A, B, C, L, V, far, RX, ph, share } = s;
+  const D = 26 + ((((((k2 * k2) >> 10) * k2) >> 10) * 112 + k2 * 88) >> 10); // how far a colour seeps in a turn, Q10
   for (let i = 0; i < 3; i++) ph[i] += DRIFT[i];
   for (let x = 0; x < NX; x++) RX[x] = sin((ph[0] >>> 16) + x * 1500) >> 8;
   s.run = (s.run + (s.dir ? 48592 : 560)) % 49152;
   s.lay = (s.lay + 1) % 36, s.odd ^= 1;
   const come = k1 < -8 ? (-8 - k1) * 10 : k1 > 8 ? (k1 - 8) * 3 : 0; // how far the order has come
   const back = s.dir, turn = s.turn;
-  // how a colour goes down behind its front, and what is left of it; and how light it is laid down now
-  const wane = k3 < 0 ? 52 - ((k3 * 140) >> 8) : 52 - ((k3 * 40) >> 8), rest = k3 < 0 ? ((6000 * (256 + k3)) >> 8) : 6000;
-  const fresh = TOP - (k3 > 12 && s.lay >= 18 ? (k3 - 12) * 200 : 0);
+  // how fast a colour goes down behind its front, faster in order and in mirrors where the fronts lie closer; what is left of it; and how light it is laid down now
+  const wane = (k3 < 0 ? 52 - ((k3 * 190) >> 8) : 52 - ((k3 * 40) >> 8)) + ((Math.abs(k1) + Math.abs(k4)) >> 1), rest = k3 < 0 ? ((6000 * (256 + k3)) >> 8) : 6000;
+  const fresh = TOP - (k3 > 12 && s.lay >= 18 ? (k3 - 12) * 180 : 0);
   let na = 0, nb = 0, nc = 0;
   for (let y = 0; y < NY; y++) {
-    const ry = sin((ph[1] >>> 16) + y * 900), dn = y < NY - 1 ? NX : 0, upw = y ? NX : 0, sway = (y * 32) + (sin((ph[2] >>> 16) + y * 700) >> 7), rise = come - 2112 + y * 32;
+    const ry = sin((ph[1] >>> 16) + y * 900), dn = y < NY - 1 ? NX : 0, upw = y ? NX : 0, sway = (y * 32) + (sin((ph[2] >>> 16) + y * 700) >> 7), rise = come - 2300 + y * 32;
     for (let x = (y + s.odd) & 1, i = y * NX + x; x < NX; x += 2, i += 2) {
       const o = x < NX - 1 ? 1 : 0, l = x ? 1 : 0, a = A[i], b = B[i], c = C[i], r = PACE + ((RX[x] * ry) >> 15);
       const ea = back ? c : b, eb = back ? a : c, ec = back ? b : a, pa = back ? b : c, pb = back ? c : a, pc = back ? a : b; // who eats each, and whom it eats
@@ -113,34 +116,33 @@ function step(s) {
       let w = c + ((((c * (ONE - c - 3 * ec - (pc >> 3))) >> 14) * r + D * (C[i - l] + C[i + o] + C[i - upw] + C[i + dn] - 4 * c) + 512) >> 10);
       u = clip(u < THIN ? u - 24 : u, 0, ONE), v = clip(v < THIN ? v - 24 : v, 0, ONE), w = clip(w < THIN ? w - 24 : w, 0, ONE);
       if (come) {
-        const g = Math.min(HOLD, (k1 > 0 ? come - (far[i] >> 1) : rise) >> 3);
+        const slope = Math.abs(33 - x * 2) * 11, g = Math.min(HOLD, (k1 > 0 ? come - (far[i] >> 1) : rise + slope) >> 3);
         if (g > 0) {
-          const slope = (x * 2 < 33 ? 33 - x * 2 : x * 2 - 33) * 11;
           const t = (((s.run - (k1 > 0 ? far[i] : sway + slope) * 85) >> 6) % 768 + 768) % 768 >> 8; // whose turn it is
           u += (((t === 0 ? ONE : 0) - u) * g) >> 7, v += (((t === 1 ? ONE : 0) - v) * g) >> 7, w += (((t === 2 ? ONE : 0) - w) * g) >> 7;
         }
       }
       A[i] = u, B[i] = v, C[i] = w;
       // the colour of the node, how much there is of the one that eats it and of the one it eats
-      let m = 0, f = v, g = w;
-      if (v > u && v >= w) m = 1, f = w, g = u;
-      else if (w > u && w > v) m = 2, f = u, g = v;
+      let m = 0, own = u, f = v, g = w;
+      if (v > u && v >= w) m = 1, own = v, f = w, g = u;
+      else if (w > u && w > v) m = 2, own = w, f = u, g = v;
       const light = L[i] = m === V[i] >> 8 ? L[i] + (((rest - L[i]) * wane) >> 10) : fresh;
-      // the one that eats it throws a shadow on it
+      // the one that eats it throws a shadow on it, and where all three are as strong as each other it is dark
       const over = (f * (16 - turn) + g * turn) >> 10;
-      V[i] = m * 256 + ((light * (256 - ((over * over) >> 9))) >> 16);
+      V[i] = m * 256 + ((light * Math.min(256 - ((over * over) >> 9), Math.max(80, (own - 4600) >> 3))) >> 16);
       if (m === 0) na++;
       else if (m === 1) nb++;
       else nc++;
     }
   }
   share[0] = na, share[1] = nb, share[2] = nc;
-  if (s.st < 65) {
-    if (s.st < 30) seep(s, s.sx, s.sy, s.sq);
-    if (s.st >= 25) seep(s, s.zx, s.zy, s.sz);
+  if (s.st < 90) {
+    if (s.st < 30) seep(s, s.sx, s.sy, s.sq, 3 + (s.st >> 1));
+    if (s.st >= 60) seep(s, s.zx, s.zy, s.sz, s.st - 54 >> 1);
     s.st++;
   }
-  if (--s.next <= 0 || (s.st >= 65 && Math.min(na, nb, nc) < 80)) begin(s), s.next = 210 + (rnd() & 255);
+  if (--s.next <= 0 || (s.st >= 90 && Math.min(na, nb, nc) < 80)) begin(s), s.next = 180 + (rnd() & 127);
 }
 
 export function setup() {}
@@ -200,7 +202,7 @@ function maps(s, k4, near) {
       }
       X = 512 + (((u - (h >> 1)) * zoom) >> 8), Y = 1024 + (((v - (h >> 1)) * zoom) >> 8);
     } else if (deep) {
-      let a = X < 512 ? 512 - X : X - 512, b = Y - 1024; // across and along the first mirror
+      let a = (Math.abs(x * 16 - 504) * near) >> 8, b = Y - 1024; // across and along the first mirror
       for (let i = 0; i < 5; i++) {
         const d = (a * co - b * si) >> 13;
         if (d > 0) a -= (d * co) >> 14, b += (d * si) >> 14;
@@ -238,7 +240,7 @@ function seam(s, i, w0, w1, w2, w3) {
 
 export function draw(display, params) {
   const s = params.st, { V, MI, MF } = s, k4 = (s.k[3] + 128) >> 8;
-  const near = 256 - (Math.max(0, ((s.k[1] + 128) >> 8) - 512) * 80 >> 9); // past the middle of Reach the eye comes closer too
+  const near = 256 - (Math.max(0, ((s.k[1] + 128) >> 8) - 512) * 64 >> 9); // past the middle of Reach the eye comes closer too
   if (k4 !== s.fold || near !== s.near) maps(s, k4, near);
   for (let p = 0; p < W * H; p++) {
     const i = MI[p], fx = MF[p] & 15, fy = MF[p] >> 4, w3 = fx * fy, w1 = fx * 16 - w3, w2 = fy * 16 - w3, w0 = 256 - w1 - w2 - w3;
