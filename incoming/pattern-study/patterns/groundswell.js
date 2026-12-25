@@ -26,8 +26,9 @@ const SIGN = [256, -256, 256, -256, 256, 256, -256, 256, 256, -256, 256, -256];
 const GIRTH = [250, 226, 236, 256, 212, 240, 220, 256, 230, 214, 246, 224]; // how big each is among its fellows, Q8
 const RATE = [5200000, 6900000, 1500000, 2300000, 900000, 3100000, 1300000, 2100000]; // how fast each clock runs, 2^32 to a turn
 const PACE = 1400; // how fast a weight likes to go, 4096ths of an LED a tick
-const UP = [0x000000, 0x32240c, 0xa47a2c, 0xf4d288, 0xfff8dc];
-const DOWN = [0x000000, 0x043422, 0x0c884e, 0x58d48c, 0xdefce4];
+// from dark to light: a stripe where the cloth stands high and where it hangs, and the cloth between stripes in the same two places
+const UP = [0x000000, 0x5a4010, 0xb08430, 0xf0cc7c, 0xffeebc], DOWN = [0x000000, 0x4a4414, 0x8c9038, 0xc8d078, 0xecf4bc];
+const BEDUP = [0x04281e, 0x053225, 0x063c2c, 0x08533b, 0x0a6a4a], BEDDOWN = [0x04281e, 0x07412f, 0x0a5a40, 0x117d58, 0x18a070];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const abs = (v) => (v < 0 ? -v : v);
@@ -53,16 +54,18 @@ const root = (n) => {
 const FAR = new Int16Array(4096); // how far a place in a quarter of a cell is from the dot in its middle, 1024ths of a cell
 for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) FAR[j * 64 + i] = root((508 - i * 8) * (508 - i * 8) + (508 - j * 8) * (508 - j * 8));
 // the colour of a dot by the height of the net under it, 33 of them from the deepest hole to the top of a swell, and by its light, 64 levels
-const COL = new Int32Array(33 * 64);
-for (let k = 0; k < 33; k++) for (let i = 0; i < 64; i++) {
-  const g = Math.min(3, i >> 4), f = i - 16 * g, t = clip(128 + (k - 16) * 12, 0, 256);
-  let c = 0;
-  for (let s = 16; s >= 0; s -= 8) {
-    const at = (P) => ((P[g] >> s) & 255) + (((((P[g + 1] >> s) & 255) - ((P[g] >> s) & 255)) * f) >> 4);
-    c |= mix(at(DOWN), at(UP), t) << s;
+const dye = (down, up) => {
+  const col = new Int32Array(33 * 64);
+  for (let k = 0; k < 33; k++) for (let i = 0; i < 64; i++) {
+    const g = i >> 4, f = i & 15, t = clip(128 + (k - 16) * 12, 0, 256);
+    for (let s = 16; s >= 0; s -= 8) {
+      const at = (P) => ((P[g] >> s) & 255) + (((((P[g + 1] >> s) & 255) - ((P[g] >> s) & 255)) * f) >> 4);
+      col[k * 64 + i] |= mix(at(down), at(up), t) << s;
+    }
   }
-  COL[k * 64 + i] = c;
-}
+  return col;
+};
+const COL = dye(DOWN, UP), BED = dye(BEDDOWN, BEDUP);
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
@@ -72,7 +75,7 @@ function newState() {
     U: nodes(), V: nodes(), HI: nodes(), LI: nodes(), ALL: nodes(), // at each node: where on the net it is, how high, how lit, and how many weights reach it
     // the weights: place and speed in 4096ths of an LED, radius Q8, which way it pushes Q8, and the jump it is in after a knock
     x: weights(), y: weights(), vx: weights(), vy: weights(), r: weights(), side: weights(), way: weights(), z: weights(), zv: weights(), du: weights(), dv: weights(), ex: weights(), ey: weights(),
-    LINE: new Int16Array(4096), RAD: new Int32Array(257), WIRE: new Int32Array(257), ZOOM: new Int32Array(257), LEVEL: new Int32Array(257), // what the net is made of
+    SHEEN: new Int32Array(1024), LINE: new Int16Array(4096), RAD: new Int32Array(257), WIRE: new Int32Array(257), ZOOM: new Int32Array(257), LEVEL: new Int32Array(257), // what the net is made of
     PULL: new Int32Array(1025), SWELL: new Int32Array(1025), // a weight's own shape, by the square of the way out
     was: [999, 999, 999, 999], ph: new Uint32Array(8), k: new Int32Array(4), ca: 0, sa: 0, co: 0, si: 0, u: 0, pitch: 2432, rest: 0, over: 0, kick: 0, kv: 0, acc: 0, v: 0,
   };
@@ -120,7 +123,7 @@ function step(s) {
     vx[i] += gx, vy[i] += gy;
     const go = root(vx[i] * vx[i] + vy[i] * vy[i]);
     if (go < PACE) vx[i] += vx[i] >> 6, vy[i] += vy[i] >> 6;
-    else if (go > PACE * 2) vx[i] -= vx[i] >> 4, vy[i] -= vy[i] >> 4;
+    else if (go > (PACE * 3) >> 1) vx[i] -= vx[i] >> 4, vy[i] -= vy[i] >> 4;
     x[i] += vx[i], y[i] += vy[i];
     const e = r[i] * 5; // two thirds of the way from its middle to its rim may leave the panel
     let hit = 0;
@@ -160,8 +163,8 @@ function step(s) {
 function weave(s, k1, k2) {
   if (s.was[0] === k1 && s.was[1] === k2) return;
   // half as wide as a line: along the net, the second one that lies between two of those, and across
-  const u = k1 < 0 ? Math.min(256, -k1 * 2) : k1, w = Math.max(0, -k1 * 2 - 256), between = 122 - ((u * u * 322) >> 16);
-  const along = k1 < 0 ? mix(mix(122, 54, u), -200, w) : mix(122, 220, u), across = k1 < 0 ? mix(mix(-200, 54, u), -200, w) : -2000;
+  const u = k1 < 0 ? Math.min(256, -k1 * 2) : k1, w = Math.max(0, -k1 * 2 - 256), between = 140 - ((u * u * 340) >> 16);
+  const along = k1 < 0 ? mix(mix(140, 54, u), -200, w) : mix(140, 220, u), across = k1 < 0 ? mix(mix(-200, 54, u), -200, w) : -2000;
   if (s.was[0] !== k1) for (let j = 0, i = 0; j < 64; j++) for (let e = 0; e < 64; e++, i++) {
     const a = 508 - e * 8, b = 508 - j * 8;
     s.LINE[i] = Math.max(along - b, between - (512 - b), across - a);
@@ -173,7 +176,7 @@ function weave(s, k1, k2) {
     s.RAD[i] = k1 < 0 ? mix(mix(-200, mix(120, h > 0 ? 300 : 230, a), u), mix(340, h > 0 ? 480 : 400, a), w) : -2000;
     s.WIRE[i] = k1 < 0 ? (a * (u - w)) >> 11 : 0;
     s.ZOOM[i] = Math.floor(65536 / (h > 0 ? 256 - ((high * a * 230) >> 16) : 256 + ((low * a * 230) >> 16))); // how much wider a cell is there, Q8
-    s.LEVEL[i] = 24 + ((a * (a + 40) * 27) >> 16);
+    s.LEVEL[i] = 28 + ((a * (a + 40) * 24) >> 16);
   }
 }
 // A weight's own shape: how high the net stands over it, and how far the net is drawn to it, both by the square of the way out. A ball, or a hoop.
@@ -253,22 +256,23 @@ export function update(dt, input, params) {
 }
 
 export function draw(display, params) {
-  const s = params.st, { U, V, HI, LI, LINE, RAD, WIRE, ZOOM, LEVEL } = s;
+  const s = params.st, { U, V, HI, LI, LINE, RAD, WIRE, ZOOM, SHEEN } = s;
   const k = (i) => (s.k[i] + 128) >> 8;
   weave(s, k(0), k(1));
   mould(s, k(3));
   lay(s, k(1), k(3));
-  const cell = s.pitch >> 4, dot = Math.max(0, -k(0)), lx = ((s.co - s.si) * dot) >> 8, ly = ((s.co + s.si) * dot) >> 8; // each dot is lit from the top left, as a pearl is
+  const cell = s.pitch >> 4, dot = Math.max(0, -k(0)), lx = ((s.co - s.si) * dot) >> 11, ly = ((s.co + s.si) * dot) >> 11, edge = dot * 5; // each dot is lit from the top left, as a pearl is
+  if (dot) for (let j = 0, n = 0; j < 32; j++) for (let i = 0; i < 32; i++) SHEEN[n++] = -((i * 32 - 496) * lx + (j * 32 - 496) * ly) * 5 >> 8;
   for (let j = 0; j < 64; j++) for (let i = 0, n = j * NX; i < 32; i++, n++) {
     for (let q = 0; q < 4; q++) {
       const at = (F) => (q === 0 ? F[n] : q === 1 ? (F[n] + F[n + 1]) >> 1 : q === 2 ? (F[n] + F[n + NX]) >> 1 : (F[n] + F[n + 1] + F[n + NX] + F[n + NX + 1]) >> 2);
       const h = at(HI), g = (h + 256) >> 1, u = at(U) & 1023, v = at(V) & 1023;
       const o = ((v < 512 ? v : 1023 - v) >> 3) * 64 + ((u < 512 ? u : 1023 - u) >> 3), e = Math.max(RAD[g] - FAR[o], LINE[o] + WIRE[g]);
       const cover = clip(((((e * cell * 3) >> 6) * ZOOM[g]) >> 11) + 110, 0, 256);
-      if (!cover) continue;
-      const shade = ((Math.min(0, e - 180) * dot) >> 9) - ((((u - 512) * lx + (v - 512) * ly) >> 8) * 50 >> 8);
-      const c = COL[((h + 264) >> 4) * 64 + clip((at(LI) + ((LEVEL[g] * shade) >> 4)) >> 4, 0, 63)];
-      display.setPixel(i * 2 + (q & 1), j * 2 + (q >> 1), ((c >> 16) * cover) >> 8, (((c >> 8) & 255) * cover) >> 8, ((c & 255) * cover) >> 8);
+      const shade = dot ? SHEEN[(v >> 5) * 32 + (u >> 5)] + ((Math.min(0, e - 180) * edge) >> 10) : 0, li = at(LI), row = ((h + 264) >> 4) * 64;
+      const c = COL[row + clip((li + shade) >> 4, 0, 63)], b = BED[row + clip(li >> 4, 0, 63)];
+      const over = (sh) => (((c >> sh) & 255) * cover + ((b >> sh) & 255) * (256 - cover)) >> 8;
+      display.setPixel(i * 2 + (q & 1), j * 2 + (q >> 1), over(16), over(8), over(0));
     }
   }
 }

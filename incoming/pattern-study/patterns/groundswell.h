@@ -47,8 +47,9 @@ constexpr int32_t PACE = 1400;                        // how fast a weight likes
 static const int16_t SIGN[MOST] = {256, -256, 256, -256, 256, 256, -256, 256, 256, -256, 256, -256};
 static const int16_t GIRTH[MOST] = {250, 226, 236, 256, 212, 240, 220, 256, 230, 214, 246, 224};  // how big each is among its fellows, Q8
 static const uint32_t RATE[8] = {5200000, 6900000, 1500000, 2300000, 900000, 3100000, 1300000, 2100000};  // how fast each clock runs, 2^32 to a turn
-static const uint32_t UP[5] = {0x000000, 0x32240c, 0xa47a2c, 0xf4d288, 0xfff8dc};
-static const uint32_t DOWN[5] = {0x000000, 0x043422, 0x0c884e, 0x58d48c, 0xdefce4};
+// from dark to light: a stripe where the cloth stands high and where it hangs, and the cloth between stripes in the same two places
+static const uint32_t UP[5] = {0x000000, 0x5a4010, 0xb08430, 0xf0cc7c, 0xffeebc}, DOWN[5] = {0x000000, 0x4a4414, 0x8c9038, 0xc8d078, 0xecf4bc};
+static const uint32_t BEDUP[5] = {0x04281e, 0x053225, 0x063c2c, 0x08533b, 0x0a6a4a}, BEDDOWN[5] = {0x04281e, 0x07412f, 0x0a5a40, 0x117d58, 0x18a070};
 
 float weaveK = 0.0f, heaveK = 2.0f, herdK = 0.0f, rollK = 0.06f;  // where the Lab opens them
 
@@ -62,10 +63,13 @@ struct Weight {
   int32_t x, y, vx, vy, r, side, way, z, zv, du, dv, ex, ey;
 };
 static Node* N = nullptr;
-static int16_t *FAR_ = nullptr, *LINE = nullptr;  // by the place in a quarter of a cell: how far from the dot, and how far inside a line
+struct Place {
+  int16_t far_, line;
+};
+static Place* CELL = nullptr;  // by the place in a quarter of a cell: how far from the dot, and how far inside a line
 static Weight P[MOST];
 static int16_t SIN[1025];         // Q14, Bhaskara's rational sine
-static uint32_t COL[33 * 64];     // the colour of a dot by the height of the net under it and by its light
+static uint32_t COL[33 * 64], BED[33 * 64];  // the colour of a stripe and of the cloth under it, by the height of the cloth and by its light
 static int16_t RAD[257], WIRE[257], ZOOM[257], LEVEL[257];  // what the net is made of, by its height
 static int16_t PULL[1025], SWELL[1025];                     // a weight's own shape, by the square of the way out
 static uint32_t ph[8];
@@ -93,29 +97,33 @@ static int32_t root(int32_t n) {
   return (int32_t)r;
 }
 
+// 33 heights from the deepest hole to the top of a swell, and 64 levels of light
+static void dye(uint32_t* col, const uint32_t* down, const uint32_t* up) {
+  for (int32_t k = 0; k < 33; k++)
+    for (int32_t i = 0; i < 64; i++) {
+      const int32_t g = i >> 4, f = i & 15, t = clip(128 + (k - 16) * 12, 0, 256);
+      uint32_t c = 0;
+      for (int32_t s = 16; s >= 0; s -= 8) {
+        const int32_t d0 = (down[g] >> s) & 255, d1 = (down[g + 1] >> s) & 255, u0 = (up[g] >> s) & 255, u1 = (up[g + 1] >> s) & 255;
+        c |= (uint32_t)mix(d0 + (((d1 - d0) * f) >> 4), u0 + (((u1 - u0) * f) >> 4), t) << s;
+      }
+      col[k * 64 + i] = c;
+    }
+}
+
 void setup() {
   if (!N) N = (Node*)PFMem::alloc(NODES * sizeof(Node));
-  if (!FAR_) FAR_ = (int16_t*)PFMem::alloc(4096 * sizeof(int16_t));
-  if (!LINE) LINE = (int16_t*)PFMem::alloc(4096 * sizeof(int16_t));
+  if (!CELL) CELL = (Place*)PFMem::alloc(4096 * sizeof(Place));
   for (int32_t i = 0; i <= 512; i++) {
     const int32_t v = i * (512 - i), q = (int32_t)(((int64_t)v * 262144) / (1310720 - 4 * v));
     SIN[i] = q;
     SIN[i + 512] = -q;
   }
-  if (FAR_)
+  if (CELL)
     for (int32_t j = 0; j < 64; j++)
-      for (int32_t i = 0; i < 64; i++) FAR_[j * 64 + i] = root((508 - i * 8) * (508 - i * 8) + (508 - j * 8) * (508 - j * 8));
-  // 33 heights from the deepest hole to the top of a swell, and 64 levels of light
-  for (int32_t k = 0; k < 33; k++)
-    for (int32_t i = 0; i < 64; i++) {
-      const int32_t g = imin(3, i >> 4), f = i - 16 * g, t = clip(128 + (k - 16) * 12, 0, 256);
-      uint32_t c = 0;
-      for (int32_t s = 16; s >= 0; s -= 8) {
-        const int32_t d0 = (DOWN[g] >> s) & 255, d1 = (DOWN[g + 1] >> s) & 255, u0 = (UP[g] >> s) & 255, u1 = (UP[g + 1] >> s) & 255;
-        c |= (uint32_t)mix(d0 + (((d1 - d0) * f) >> 4), u0 + (((u1 - u0) * f) >> 4), t) << s;
-      }
-      COL[k * 64 + i] = c;
-    }
+      for (int32_t i = 0; i < 64; i++) CELL[j * 64 + i].far_ = root((508 - i * 8) * (508 - i * 8) + (508 - j * 8) * (508 - j * 8));
+  dye(COL, DOWN, UP);
+  dye(BED, BEDDOWN, BEDUP);
   for (int32_t i = 0; i < 3; i++) was[i] = 9999;
   fresh = true;
 }
@@ -156,7 +164,7 @@ static void step() {
     a.vx += gx, a.vy += gy;
     const int32_t go = root(a.vx * a.vx + a.vy * a.vy);
     if (go < PACE) a.vx += a.vx >> 6, a.vy += a.vy >> 6;
-    else if (go > PACE * 2) a.vx -= a.vx >> 4, a.vy -= a.vy >> 4;
+    else if (go > (PACE * 3) >> 1) a.vx -= a.vx >> 4, a.vy -= a.vy >> 4;
     a.x += a.vx, a.y += a.vy;
     const int32_t e = a.r * 5;  // two thirds of the way from its middle to its rim may leave the panel
     int32_t hit = 0;
@@ -239,13 +247,13 @@ static inline int32_t deep(int32_t k2) { return k2 < 512 ? 150 + ((k2 * 60) >> 9
 static void weave(int32_t k1, int32_t k2) {
   if (was[0] == k1 && was[1] == k2) return;
   // half as wide as a line: along the net, the second one that lies between two of those, and across
-  const int32_t u = k1 < 0 ? imin(256, -k1 * 2) : k1, w = imax(0, -k1 * 2 - 256), between = 122 - ((u * u * 322) >> 16);
-  const int32_t along = k1 < 0 ? mix(mix(122, 54, u), -200, w) : mix(122, 220, u), across = k1 < 0 ? mix(mix(-200, 54, u), -200, w) : -2000;
+  const int32_t u = k1 < 0 ? imin(256, -k1 * 2) : k1, w = imax(0, -k1 * 2 - 256), between = 140 - ((u * u * 340) >> 16);
+  const int32_t along = k1 < 0 ? mix(mix(140, 54, u), -200, w) : mix(140, 220, u), across = k1 < 0 ? mix(mix(-200, 54, u), -200, w) : -2000;
   if (was[0] != k1)
     for (int32_t j = 0, i = 0; j < 64; j++)
       for (int32_t e = 0; e < 64; e++, i++) {
         const int32_t a = 508 - e * 8, b = 508 - j * 8;
-        LINE[i] = imax(imax(along - b, between - (512 - b)), across - a);
+        CELL[i].line = imax(imax(along - b, between - (512 - b)), across - a);
       }
   was[0] = k1, was[1] = k2;
   const int32_t high = top(k2), low = deep(k2);
@@ -254,7 +262,7 @@ static void weave(int32_t k1, int32_t k2) {
     RAD[i] = k1 < 0 ? mix(mix(-200, mix(120, h > 0 ? 300 : 230, a), u), mix(340, h > 0 ? 480 : 400, a), w) : -2000;
     WIRE[i] = k1 < 0 ? (a * (u - w)) >> 11 : 0;
     ZOOM[i] = 65536 / (h > 0 ? 256 - ((high * a * 230) >> 16) : 256 + ((low * a * 230) >> 16));  // how much wider a cell is there, Q8
-    LEVEL[i] = 24 + ((a * (a + 40) * 27) >> 16);
+    LEVEL[i] = 28 + ((a * (a + 40) * 24) >> 16);
   }
 }
 // A weight's own shape: how high the net stands over it, and how far the net is drawn to it, both by the square of the way out. A ball, or a hoop.
@@ -321,24 +329,28 @@ static void lay(int32_t k2, int32_t k4) {
 struct Look {
   int32_t h, u, v, li;
 };
-static int32_t cell, dot, lx, ly;
+static int32_t cell, dot, edge;
+static int16_t SHEEN[1024];  // how much the light from the top left adds at each of 32 x 32 places on a pearl, 16ths of a step in COL
 static int32_t SILK[64];  // how far inside a stripe each of 64 places in half a cell is, 64ths of 3 LEDs
+static inline int32_t fold(int32_t v) { return v ^ (-(v >> 9) & 1023); }  // 0 to 1023 and back: v, or 1023 - v past the middle
 template <bool DOTS>
 static inline void led(int32_t x, int32_t y, const Look& a) {
   const int32_t g = (a.h + 256) >> 1, v = a.v & 1023;
-  int32_t o = (v < 512 ? v : 1023 - v) >> 3, li = a.li, in;
+  int32_t o = fold(v) >> 3, lit = a.li, in;
   if (DOTS) {
     const int32_t u = a.u & 1023;
-    o = o * 64 + ((u < 512 ? u : 1023 - u) >> 3);
-    const int32_t e = imax(RAD[g] - FAR_[o], LINE[o] + WIRE[g]);
+    o = o * 64 + (fold(u) >> 3);
+    const int32_t e = imax(RAD[g] - CELL[o].far_, CELL[o].line + WIRE[g]);
     in = (e * cell * 3) >> 6;
-    li += (LEVEL[g] * (((imin(0, e - 180) * dot) >> 9) - (((((u - 512) * lx + (v - 512) * ly) >> 8) * 50) >> 8))) >> 4;
+    lit += SHEEN[(v >> 5) * 32 + (u >> 5)] + ((imin(0, e - 180) * edge) >> 10);
   } else {
     in = SILK[o];  // stripes are the same all along
   }
   const int32_t cover = clip(((in * ZOOM[g]) >> 11) + 110, 0, 256);
-  const uint32_t ink = COL[((a.h + 264) >> 4) * 64 + clip(li >> 4, 0, 63)], rb = (ink & 0xff00ff) * cover;  // red and blue at once
-  PFCanvas::setPixel(x, y, rb >> 24, (((ink >> 8) & 255) * cover) >> 8, (rb >> 8) & 255);
+  const int32_t row = ((a.h + 264) >> 4) * 64, rest_ = 256 - cover;
+  const uint32_t c = COL[row + clip(lit >> 4, 0, 63)], b = BED[row + clip(a.li >> 4, 0, 63)];
+  const uint32_t rb = (c & 0xff00ff) * cover + (b & 0xff00ff) * rest_;  // red and blue at once
+  PFCanvas::setPixel(x, y, rb >> 24, (((c >> 8) & 255) * cover + ((b >> 8) & 255) * rest_) >> 8, (rb >> 8) & 255);
 }
 
 template <bool DOTS>
@@ -361,13 +373,18 @@ static void cloth() {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (N && FAR_ && LINE) {
+  if (N && CELL) {
     const int32_t k1 = (k_[0] + 128) >> 8, k2 = (k_[1] + 128) >> 8, k4 = (k_[3] + 128) >> 8;
     weave(k1, k2);
     mould(k4);
     lay(k2, k4);
-    cell = pitch >> 4, dot = imax(0, -k1), lx = ((co - si) * dot) >> 8, ly = ((co + si) * dot) >> 8;  // each dot is lit from the top left, as a pearl is
-    for (int32_t i = 0; i < 64; i++) SILK[i] = (LINE[i * 64] * cell * 3) >> 6;
+    cell = pitch >> 4, dot = imax(0, -k1), edge = dot * 5;
+    if (dot) {  // each dot is lit from the top left, as a pearl is
+      const int32_t lx = ((co - si) * dot) >> 11, ly = ((co + si) * dot) >> 11;
+      for (int32_t j = 0, n = 0; j < 32; j++)
+        for (int32_t i = 0; i < 32; i++) SHEEN[n++] = (-((i * 32 - 496) * lx + (j * 32 - 496) * ly) * 5) >> 8;
+    }
+    for (int32_t i = 0; i < 64; i++) SILK[i] = (CELL[i * 64].line * cell * 3) >> 6;
     if (dot) cloth<true>();
     else cloth<false>();
   }
