@@ -17,7 +17,7 @@ const TICK = 16667; // microseconds, 60 ticks a second
 const M = 13; // blades in a row
 const GAP = 31, LONG = 4700, THIN = 74, STEP = 4600; // from row to row in LEDs, and in 256ths of an LED half a blade's length, its width out of 256, and from blade to blade
 const SIZE = [570, 420, 312, 226, 160]; // how big it all is for the second knob, 256ths
-const GO = [2505000, 1539000, 4044000, 2506000, 1822700, 205000, 114000, 478500, 296200, 387300]; // how far each slow angle turns in a tick, 2^32 to a turn
+const GO = [3131000, 1924000, 5055000, 2506000, 1822700, 205000, 114000, 478500, 296200, 387300]; // how far each slow angle turns in a tick, 2^32 to a turn
 const OPEN = [18, 40, 30, 90, 30, 0, 60, 150, 128, 60]; // where each one opens, 256 to a turn
 const DYE = [0x04060f, 0x0a1c50, 0x204ca0, 0x5c94dc, 0xb4d8f4, 0xfff6dc];
 
@@ -61,7 +61,7 @@ function newState() {
 function step(s) {
   for (let i = 0; i < 4; i++) s.k[i] += (s.want[i] - s.k[i]) >> 2;
   for (let i = 0; i < 10; i++) s.ph[i] += GO[i];
-  s.at += div(1537000, GAP * size(s.k[1] >> 8));
+  s.at += div(1700000, GAP * size(s.k[1] >> 8));
   if (s.at >= 65536) s.at -= 65536, s.row++;
   for (let i = 0; i < 2; i++) if (s.ring[i] && ++s.ring[i] > 72) s.ring[i] = 0, s.flip = -s.flip;
 }
@@ -89,15 +89,15 @@ function row(s, id, cy, big) {
   const h = hash(s.seed, id, 1), g = hash(s.seed, id, 2), odd = id & 1, dir = odd ? -1 : 1, ph = h & 0xff00;
   const k1 = s.k[0] >> 8, k3 = s.k[2] >> 8, k4 = s.k[3] >> 8, up = Math.max(0, -k3), over = Math.max(0, k3), round = Math.max(0, -k1), sharp = Math.max(0, k1), gone = Math.min(256, round * 2);
   const soft = k4 < 0 ? 330 - ((k4 * 800) >> 8) : mix(330, 180, k4), slope = (((h >>> 16) & 255) - 128) * 10;
-  const whole = (((LONG * big) >> 8) * (236 + (((g & 255) * 77) >> 8))) >> 8, thin = (whole * mix(THIN, 22, sharp)) >> 8;
-  const l = whole + ((whole * sharp * 115) >> 16), w = mix(thin, l, round), st = (((STEP * big) >> 8) * (256 - ((sharp * 100) >> 8))) >> 8;
+  const whole = (((LONG * big) >> 8) * (196 + (((g & 255) * 150) >> 8))) >> 8, thin = (whole * mix(THIN, 22, sharp)) >> 8;
+  const l = whole + ((whole * sharp * 115) >> 16), w = mix(thin, l, round), st = (((STEP * big) >> 8) * (256 - ((sharp * 100) >> 8))) >> 8, apart = odd ? st : (st * 430) >> 8; // a row that lies down needs more room
   let out = (5460 * big) >> 8; // how far out this row is when the rows are rings
   for (let e = div((cy - 16384) * 256, GAP * big), i = 0; i < 6; i++) {
     const d = clip(e, -256, 256);
     out += (out * d * (d > 0 ? 141 : 91)) >> 16, e -= d;
   }
   for (let j = 0; j < M; j++) {
-    const r = hash(s.seed, id, 3 + j), b0 = (j - 2) * st + ((g >>> 8) & 255) * 10 + ((r & 255) - 128) * 5;
+    const r = hash(s.seed, id, 3 + j), b0 = (j - 2) * apart + ((apart * ((g >>> 8) & 255)) >> 8) + ((r & 255) - 128) * 5;
     const b = gust(s, ((b0 * 25 - cy * 20) >> 8) * 4);
     let X = b0, Y = cy + (((X - 8192) * (slope - 1043)) >> 16) + (((r >>> 8) & 255) - 128) * 4, len = l, half = w;
     let a = (odd ? -16384 : 0) + dir * 2500 + (slope >> 1) + (((b * 16000) >> 8) * dir) + ((sin((s.ph[3] >>> 16) + ((X * 300) >> 8) + ph) * 900) >> 14);
@@ -108,7 +108,7 @@ function row(s, id, cy, big) {
       a = turn(a, -16384 + ((sin((s.ph[4] >>> 16) + ((X2 * 626 + cy * 313) >> 8)) * 3650) >> 14) + ((b2 * 6258) >> 8), up);
     }
     if (over) {
-      const t = j * 8192 + odd * 4096, l2 = j < 8 ? (out * 116) >> 8 : 0;
+      const t = j * 8192 + odd * 4096, l2 = j < 8 ? Math.min((out * 116) >> 8, clip(27000 - out, 0, 7000)) : 0;
       X = mix(X, 8192 + ((cos(t) * out) >> 14), over), Y = mix(Y, 16384 + ((sin(t) * out) >> 14), over);
       a = turn(a, t + 16384 - dir * 3000, over), half = mix(half, div(half * l2, Math.max(1, len)), over), len = mix(len, l2, over);
     }
@@ -116,11 +116,12 @@ function row(s, id, cy, big) {
   }
 }
 // What two circles share, len and half its half length and half width. Where it lies the light and the dark change places.
-function blade(P, X, Y, a, len, half, soft) {
+function blade(P, X, Y, a, len, half, blur) {
+  const soft = Math.min(blur, half + 128);
   const R = (div(len * len, half) + half) >> 3, D = R - (half >> 2); // the circles, 64ths of an LED
   const c = cos(a), n = sin(a), big = len + div(R * soft * 4, len) + 256, y0 = Math.max(0, (Y - big) >> 8), y1 = Math.min(H - 1, (Y + big) >> 8), x0 = Math.max(0, (X - big) >> 8), x1 = Math.min(W - 1, (X + big) >> 8);
   if (x0 > x1 || y0 > y1) return;
-  const lim = (R * soft) >> 1, K = div(1 << 29, lim), RR = R * R;
+  const lim = (R * soft) >> 1, K = div(1 << 29, lim + 64), RR = R * R;
   for (let y = y0; y <= y1; y++) {
     let u = (x0 * 256 + 128 - X) * c + (y * 256 + 128 - Y) * n, v = (y * 256 + 128 - Y) * c - (x0 * 256 + 128 - X) * n;
     for (let x = x0, p = y * W + x0; x <= x1; x++, p++, u += c * 256, v -= n * 256) {
@@ -142,10 +143,10 @@ export function draw(display, params) {
   for (let x = 0; x < W; x++) {
     const X = x * 256 - 8064, wave = of + ((sin((ph[9] >>> 16) - X * 2) * 1280) >> 14);
     for (let y = 0; y < H; y++) {
-      const d = ((X * nx + (y * 256 - 16256) * ny) >> 14) + wave;
+      const d = ((X * nx + (y * 256 - 16256) * ny) >> 14) + wave, glow = d - shine; // and the light goes down sooner in the sky
       let v = P[y * W + x];
       v = d >= 600 ? v : d <= -600 ? -v : (v * (SOFT[(d * 54 + 32768) >> 8] - 128)) >> 7;
-      const l = LUT[((64 + (v >> 1)) * (246 - ((Math.min(18000, Math.abs(d - shine)) * 137) >> 14))) >> 8];
+      const l = LUT[((64 + (v >> 1)) * (236 - (glow < 0 ? (Math.min(18000, -glow) * 137) >> 14 : (Math.min(10000, glow) * 220) >> 14))) >> 8];
       display.setPixel(x, y, l >> 16, (l >> 8) & 255, l & 255);
     }
   }
