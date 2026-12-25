@@ -1,17 +1,22 @@
 /**
- * What 24 December asks of a new pattern (ROUND.md, the first section): it is
- * another kind of picture than the ones before it, something happens in it
- * by itself, and a knob turned makes another picture of it. study.ts holds
- * patterns to this from round 694 on (BOLD_FROM).
+ * What a new pattern is held to from round BOLD_FROM on (ROUND.md, the first
+ * section): it is not too much, it is not the picture before it over again,
+ * and its knobs answer.
  *
- * The creator looked at rounds 680 to 692 and said they were all alike, and
- * too still, and that turning a knob ought to change something. The numbers
- * study.ts had said all thirteen were fine. On a black ground a bright band
- * that moves over by its own width differs from itself LED by LED as much as
- * two unrelated pictures do, so 51 of their 52 knobs passed any floor under
- * 0.25 on knobs.ts's shape. What was missing is a reading that does not care
- * where a thing is or at what moment, only what it is made of:
+ * On 24 December this file asked for the opposite. The creator had called
+ * rounds 680 to 692 all alike and too still, so it set floors: motion over
+ * 0.30, two knobs whose ends were two different patterns. Rounds 693 to 701
+ * cleared them, and on 25 December the creator called those far too much, and
+ * ugly. The two pieces the creator has praised, Saturn Eclipse and Slack Water,
+ * failed both floors. So the floors came down to where those two pass, and
+ * ceilings went up over them:
  *
+ *   excess      eight readings of how much a picture is: how much of the panel
+ *               is lit, how much light it gives, how much of its colour lies
+ *               outside two families, how fine it is cut, how flat its fields
+ *               are, how fast it moves, how many LEDs jump, and how far the
+ *               whole panel flashes. Read at the opening and at both ends of
+ *               every knob
  *   signature   nine readings of two seconds of a picture. How much is lit;
  *               at what sizes its light varies, from 1 LED to 32; how far its
  *               edges run one way or two (stripes, squares) whichever way that
@@ -22,11 +27,10 @@
  *   structure   how far apart two signatures are, 0 to 1: the mean of the
  *               three readings that differ most, the hues left out
  *
- * Measured on 24 December, structure is 0.10 between a pattern and itself ten
- * seconds later (median of 228: the 48 Lab presets and 180 of the study's
- * patterns drawn at random; nine in ten are under 0.27). Between two
- * different ones of the 228 it is 0.75, and nine in ten are over 0.47. Among
- * rounds 680 to 692 it is 0.43.
+ * Measured on 25 December at the opening knobs: every one of rounds 693 to 701
+ * is over two ceilings at least, and none of Saturn Eclipse, Slack Water and
+ * rounds 680 to 692 is over any. Structure is 0.10 between a pattern and
+ * itself ten seconds later, and 0.75 between two drawn at random.
  */
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -36,37 +40,69 @@ import type { PlainKind } from "./knobs";
 import { listPatterns, loadPattern, PATTERNS, roundOf, run, STUDY, type Frame, type Pattern } from "./lab";
 import { difference, measure } from "./measure";
 
-/** The first round held to these rules. 693 was already open when they came. */
-export const BOLD_FROM = 694;
+/** The first round held to these rules. Rounds 694 to 702 were made to the rules of 24 December, and are left as they are. */
+export const BOLD_FROM = 703;
+
+/** The two pieces the creator has praised. Whatever these rules say, the two pass (work.ts --praised checks it). */
+export const PRAISED = ["saturn-eclipse", "slack-water"];
+
+/** The most a picture may be, at the opening knobs and at the ends of a knob. */
+export type Excess = {
+  /** Share of LEDs lit above 24 of 255. The rest is the dark the picture rests in. */
+  lit: number;
+  /** Mean level of the panel, 0..1. */
+  light: number;
+  /** Share of the coloured light that is in neither of the two arcs of 75 degrees that hold the most. */
+  hues: number;
+  /** measure.ts's detail: the mean step from an LED to its neighbour. */
+  detail: number;
+  /** Share of the lit LEDs that are the same as their neighbours. */
+  flat: number;
+  /** measure.ts's motion. */
+  motion: number;
+  /** Share of LEDs that change by a quarter of full scale in a tenth of a second. */
+  jump: number;
+  /** The most the panel's mean level changes in a tenth of a second. */
+  flash: number;
+};
 
 /**
- * The bars, each set so that what the creator called weak falls under it.
- * In brackets, how many of the 52 knobs of rounds 680 to 692 do.
+ * In brackets: the higher of the two praised pieces, the highest of rounds
+ * 680 to 692, and how many of the ten patterns of rounds 693 to 701 are over.
  */
+export const MOST: Excess = {
+  lit: 0.65, // [0.35, 0.59, 6]
+  light: 0.3, // [0.19, 0.25, 8]
+  hues: 0.08, // [0.01, 0.06, 4]
+  detail: 0.062, // [0.055, 0.042, 6]
+  flat: 0.4, // [0.06, 0.28, 4]
+  motion: 0.35, // [0.07, 0.25, 9]
+  jump: 0.02, // [0.000, 0.006, 9]
+  flash: 0.02, // [0.004, 0.006, 3]
+};
+/** At the ends of a knob: a little over what the praised pieces reach at theirs. */
+export const MOST_AT_ENDS: Excess = { lit: 0.8, light: 0.36, hues: 0.12, detail: 0.08, flat: 0.5, motion: 0.5, jump: 0.04, flash: 0.03 };
+
+/** The floors, each under the weakest knob of the two praised pieces, in brackets. */
 export const BOLD = {
-  /** Each knob's response, study.ts's measure, which stopped only below 0.012 before [28]. */
-  response: 0.12,
-  /** Each knob's shape, knobs.ts's measure, which stopped below 0.06 before [1]. */
-  shape: 0.25,
-  /** Each knob turned while the picture runs: how far the next second is from what it would have been [34]. */
-  turn: 0.1,
-  /** Structure between a knob's two ends, for every knob but the one plain knob a pattern may have [35]. */
-  ends: 0.3,
-  /** Structure between the two ends that makes them two patterns, and how many knobs reach it [48; no pattern had two]. */
-  other: 0.5,
-  others: 2,
+  /** Each knob's response, study.ts's measure [0.062]. */
+  response: 0.05,
+  /** Each knob's shape, knobs.ts's measure [0.31]. */
+  shape: 0.1,
+  /** Each knob turned while the picture runs: how far the next second is from what it would have been [0.032]. */
+  turn: 0.03,
+  /** measure.ts's motion over the first two seconds and over the six after them [0.006]. Under it nothing seems to happen. */
+  motion: 0.005,
+  /** Under this a pattern is still, and of so many in a row one may be. */
+  still: 0.04,
+  stillIn: 3,
   /**
-   * study.ts's motion, over the first two seconds and over the six after
-   * them. Under it a pattern is calm. The 48 Lab presets have a
-   * median of 0.61, and three in four are over 0.24. Rounds 680 to 692 have a
-   * median of 0.08, and the most any of them has is 0.25.
+   * How many patterns before it a new one is set beside, and on how many of
+   * the four axes it differs from each. One of them is fabric or layout: the
+   * same picture in other colours at another speed is the same picture.
    */
-  motion: 0.3,
-  /** Of this many patterns in a row one may be calm. */
-  calmIn: 4,
-  /** How many patterns before it a new one is set beside, and on how many of the four axes it differs from each. */
   beside: 6,
-  axes: 3,
+  axes: 2,
   /** Two patterns are of another fabric over this structure, if their Fabric lines do not name the same one. */
   fabric: 0.4,
   /** Another layout: the lit share this far apart, or one shape against many pieces against a full panel. */
@@ -75,10 +111,12 @@ export const BOLD = {
   colour: 0.5,
   /** Another speed: the faster has this many times the motion of the slower. */
   speed: 1.6,
+  /** Of so many patterns in a row, one may be a single band or ring on a dark ground (bandLook). */
+  bandIn: 3,
 };
 
-/** Fabrics that rest until the creator says otherwise. restingLook() catches one under another name. */
-export const RESTING_FABRICS = ["ribbon"];
+/** Fabrics that rest until the creator says otherwise: folded mirrors, woven cloth, rings in rings. */
+export const RESTING_FABRICS = ["kaleido", "weave", "rings"];
 
 /** The first word of a pattern's "// Fabric:" line, or "". */
 export const fabricOf = (code: string) => (code.match(/^\/\/[ \t]*Fabric:[ \t]*([A-Za-z][A-Za-z-]*)/m)?.[1] ?? "").toLowerCase();
@@ -322,14 +360,69 @@ export type Layout = "full" | "one" | "many";
 /** A full panel, one shape that holds most of the light, or many. */
 export const layoutOf = (s: Signature): Layout => (s.fill >= 0.65 ? "full" : s.largest >= 0.6 ? "one" : "many");
 
+/** How much a run of consecutive frames is. */
+export function excessOf(frames: Frame[], w: number, h: number): Excess {
+  const pixels = w * h;
+  const { motion, detail, coverage } = measure(frames, w, h, FPS);
+  const levels = frames.map((f) => Uint8Array.from({ length: pixels }, (_, p) => level(f.rgb, p)));
+  const means = levels.map((L) => L.reduce((a, b) => a + b, 0) / pixels / 255);
+  let jump = 0;
+  let flash = 0;
+  for (let i = 3; i < frames.length; i++) {
+    flash = Math.max(flash, Math.abs(means[i] - means[i - 3]));
+    for (let p = 0; p < pixels; p++) if (Math.abs(levels[i][p] - levels[i - 3][p]) > 64) jump++;
+  }
+
+  const ARC = 5; // of 24, so 75 degrees
+  const hue = new Array<number>(24).fill(0);
+  let same = 0;
+  let lit = 0;
+  for (let i = 0; i < frames.length; i += 6)
+    for (let p = 0; p < pixels; p++) {
+      const max = levels[i][p];
+      if (max <= 24) continue;
+      lit++;
+      if (p % w < w - 1 && p + w < pixels && Math.abs(max - levels[i][p + 1]) < 4 && Math.abs(max - levels[i][p + w]) < 4) same++;
+      const [r, g, b] = [frames[i].rgb[p * 3], frames[i].rgb[p * 3 + 1], frames[i].rgb[p * 3 + 2]];
+      const d = max - Math.min(r, g, b);
+      if (d) hue[Math.floor(4 * (max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4)) % 24] += Math.min(max, 2.5 * d);
+    }
+  const coloured = hue.reduce((a, b) => a + b, 0);
+  let held = 0;
+  for (let a = 0; a < 24; a++)
+    for (let b = a; b < 24; b++) held = Math.max(held, hue.reduce((sum, v, k) => sum + ((k - a + 24) % 24 < ARC || (k - b + 24) % 24 < ARC ? v : 0), 0));
+
+  return {
+    lit: coverage,
+    light: means.reduce((a, b) => a + b, 0) / means.length,
+    hues: coloured ? 1 - held / coloured : 0,
+    detail,
+    flat: lit ? same / lit : 0,
+    motion,
+    jump: jump / pixels / Math.max(1, frames.length - 3),
+    flash,
+  };
+}
+
+/** What a reading over its ceiling says of the picture. */
+const TOO: Record<keyof Excess, string> = {
+  lit: "fills the panel and leaves no dark to rest in",
+  light: "gives too much light",
+  hues: "has a third family of colour",
+  detail: "is cut too fine and too hard",
+  flat: "is flat fields without shade",
+  motion: "moves too fast",
+  jump: "flickers",
+  flash: "flashes",
+};
+export const tooMuch = (e: Excess, most: Excess): string[] => (Object.keys(TOO) as (keyof Excess)[]).filter((k) => e[k] > most[k]).map((k) => `${TOO[k]} (${k} ${e[k].toFixed(3)}, over ${most[k]})`);
+
 /** A pattern's first eight seconds at its opening knobs. */
 export type Opening = {
-  /** study.ts's motion over the first two seconds, then over the six after them. */
+  /** study.ts's motion over the first two seconds; excess.motion is over the six after them. */
   start: number;
-  motion: number;
-  coverage: number;
+  excess: Excess;
   edges: number;
-  detail: number;
   signature: Signature;
 };
 
@@ -338,9 +431,8 @@ export type Bold = Opening & {
   by: string;
   /** Each knob turned from the opening to its further end, 0.3 s of turning at three seconds: the 0.7 s after it against the same 0.7 s not turned. */
   turn: number[];
-  /** Structure between each knob's two ends, and the three readings that make it. */
-  ends: number[];
-  by3: string[];
+  /** How much the picture is with each knob all the way down, then all the way up. */
+  ends: [Excess, Excess][];
 };
 
 export const BOLD_TOOLS = createHash("sha256").update(fs.readFileSync(path.join(STUDY, "tools/bold.ts"), "utf8")).digest("hex").slice(0, 16);
@@ -362,13 +454,10 @@ const between = (frames: Frame[], from: number, to: number) => frames.filter((f)
 
 function openingOf(pattern: Pattern, frames: Frame[]): Opening {
   const { width: w, height: h } = pattern.matrix;
-  const rest = measure(between(frames, 2, 8), w, h, FPS);
   return {
     start: measure(between(frames, 0, 2), w, h, FPS).motion,
-    motion: rest.motion,
-    coverage: rest.coverage,
-    edges: rest.edges,
-    detail: rest.detail,
+    excess: excessOf(between(frames, 2, 8), w, h),
+    edges: measure(between(frames, 2, 4), w, h, FPS).edges,
     signature: signatureOf(between(frames, 2, 4), w, h),
   };
 }
@@ -379,19 +468,23 @@ export function measureBold(pattern: Pattern): Bold {
   const { width: w, height: h } = pattern.matrix;
   const still = framesOf(pattern, [...pattern.start], 8);
   const turn: number[] = [];
-  const ends: number[] = [];
-  const by3: string[] = [];
+  const ends: [Excess, Excess][] = [];
   pattern.knobs.forEach((knob, k) => {
-    const set = (v: number) => pattern.start.map((s, i) => (i === k ? v : s));
-    const [low, high] = [knob.min, knob.max].map((v) => signatureOf(between(framesOf(pattern, set(v), 4), 2, 4), w, h));
-    ends.push(structure(low, high));
-    by3.push(
-      Object.entries(readings(low, high))
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 3)
-        .map(([name, v]) => `${name} ${v.toFixed(2)}`)
-        .join(", "),
-    );
+    const at = (v: number) =>
+      excessOf(
+        between(
+          framesOf(
+            pattern,
+            pattern.start.map((s, i) => (i === k ? v : s)),
+            4,
+          ),
+          2,
+          4,
+        ),
+        w,
+        h,
+      );
+    ends.push([at(knob.min), at(knob.max)]);
     // The engine reads the knobs it was handed on every frame, so turning one while it runs is writing into them.
     const seen = [knob.min, knob.max].map((to) => {
       const from = pattern.start[k];
@@ -409,34 +502,34 @@ export function measureBold(pattern: Pattern): Bold {
     });
     turn.push(Math.max(...seen));
   });
-  return { by: BOLD_TOOLS, ...openingOf(pattern, still), turn, ends, by3 };
+  return { by: BOLD_TOOLS, ...openingOf(pattern, still), turn, ends };
 }
 
-/** A smooth shape or a few on a black ground, whatever its Fabric line says: all thirteen of rounds 680 to 692, 8 of the 48 presets, 9 of 180 older patterns. */
-export const restingLook = (o: Opening) => o.coverage < 0.65 && o.edges < 0.4 && o.detail < 0.05 && 2 ** o.signature.pieces - 1 <= 10;
+/** One band or ring on a dark ground, the picture rounds 680 to 692 kept coming back to: eight of the thirteen, and Slack Water is one. */
+export const bandLook = (o: Opening) => o.excess.lit < 0.65 && o.edges < 0.4 && o.excess.detail < 0.05 && 2 ** o.signature.pieces - 1 <= 3.5;
 
-export const isCalm = (o: Opening) => Math.min(o.start, o.motion) < BOLD.motion;
+export const isStill = (o: Opening) => Math.min(o.start, o.excess.motion) < BOLD.still;
 
 /** What is wrong with a pattern taken by itself. `kinds` is knobs.ts's reading of each knob's name. */
 export function boldProblems(bold: Bold, knobs: { name: string; kind: PlainKind | null; response: number; shape: number }[], fabric: string): string[] {
   const problems: string[] = [];
-  if (!fabric) problems.push(`no "// Fabric:" line: from round ${BOLD_FROM} a pattern names what it is woven of`);
-  else if (RESTING_FABRICS.includes(fabric)) problems.push(`Fabric ${fabric} is resting (ROUND.md, 24 December)`);
-  if (restingLook(bold)) problems.push("a smooth shape or two on a black ground, the look that is resting (ROUND.md, 24 December)");
+  if (!fabric) problems.push(`no "// Fabric:" line: a pattern names what it is woven of`);
+  else if (RESTING_FABRICS.includes(fabric)) problems.push(`Fabric ${fabric} is resting (ROUND.md, 25 December)`);
+  for (const p of tooMuch(bold.excess, MOST)) problems.push(`too much: it ${p}`);
+  if (Math.min(bold.start, bold.excess.motion) < BOLD.motion) problems.push(`nothing seems to happen: motion ${bold.start.toFixed(3)} in the first two seconds, ${bold.excess.motion.toFixed(3)} after, under ${BOLD.motion}`);
   knobs.forEach((k, i) => {
     const at = `K${i + 1} ${k.name}`;
     if (k.response < BOLD.response) problems.push(`${at} changes the picture ${k.response.toFixed(3)}, under ${BOLD.response}`);
     if (bold.turn[i] < BOLD.turn) problems.push(`${at} turned while it runs changes the next second ${bold.turn[i].toFixed(3)}, under ${BOLD.turn}`);
-    if (k.kind) return;
-    if (k.shape < BOLD.shape) problems.push(`${at} moves the form ${k.shape.toFixed(3)}, under ${BOLD.shape}`);
-    if (bold.ends[i] < BOLD.ends) problems.push(`${at} makes the same picture at both ends: ${bold.ends[i].toFixed(2)} apart (${bold.by3[i]}), under ${BOLD.ends}`);
+    if (!k.kind && k.shape < BOLD.shape) problems.push(`${at} moves the form ${k.shape.toFixed(3)}, under ${BOLD.shape}`);
+    bold.ends[i].forEach((e, end) => {
+      for (const p of tooMuch(e, MOST_AT_ENDS)) problems.push(`${at} at its ${end ? "top" : "bottom"} is too much: it ${p}`);
+    });
   });
-  const other = knobs.filter((k, i) => !k.kind && bold.ends[i] >= BOLD.other).length;
-  if (other < BOLD.others) problems.push(`${other} of its knobs make${other === 1 ? "s" : ""} another pattern of it (${BOLD.other} between the ends or more), not ${BOLD.others}`);
   return problems;
 }
 
-export type Beside = { slug: string; differs: Record<"fabric" | "layout" | "colour" | "speed", boolean>; structure: number; calm: boolean };
+export type Beside = { slug: string; differs: Record<"fabric" | "layout" | "colour" | "speed", boolean>; structure: number; still: boolean; band: boolean };
 
 /** The newest patterns but this one, newest first. */
 export function newest(slug: string, count: number): string[] {
@@ -451,7 +544,7 @@ export function newest(slug: string, count: number): string[] {
 /** One pattern against another on the four axes. */
 export function compare(a: Opening, aFabric: string, b: Opening, bFabric: string): Pick<Beside, "differs" | "structure"> {
   const apart = structure(a.signature, b.signature);
-  const speeds = [a.motion, b.motion].map((v) => Math.max(0.02, v)).sort((x, y) => y - x);
+  const speeds = [a.excess.motion, b.excess.motion].map((v) => Math.max(0.02, v)).sort((x, y) => y - x);
   return {
     structure: apart,
     differs: {
@@ -467,7 +560,7 @@ export function besides(pattern: Pattern, own: Opening): Beside[] {
   return newest(pattern.slug, BOLD.beside).map((slug) => {
     const other = loadPattern(slug);
     const o = opening(other);
-    return { slug, calm: isCalm(o), ...compare(own, fabricOf(pattern.code), o, fabricOf(other.code)) };
+    return { slug, still: isStill(o), band: bandLook(o), ...compare(own, fabricOf(pattern.code), o, fabricOf(other.code)) };
   });
 }
 
@@ -476,14 +569,14 @@ export function besideProblems(own: Opening, others: Beside[]): string[] {
   const problems: string[] = [];
   for (const o of others) {
     const alike = Object.entries(o.differs).filter(([, differs]) => !differs);
-    if (4 - alike.length < BOLD.axes) problems.push(`too close to ${o.slug}: the same ${alike.map(([axis]) => axis).join(", ")} (structure ${o.structure.toFixed(2)} apart), and ${BOLD.axes} of the four differ`);
+    if (4 - alike.length < BOLD.axes || !(o.differs.fabric || o.differs.layout))
+      problems.push(`too close to ${o.slug}: the same ${alike.map(([axis]) => axis).join(", ")} (structure ${o.structure.toFixed(2)} apart), and ${BOLD.axes} of the four differ, fabric or layout among them`);
   }
-  if (isCalm(own)) {
-    const calm = others.slice(0, BOLD.calmIn - 1).filter((o) => o.calm);
-    if (calm.length)
-      problems.push(
-        `calm (motion ${own.start.toFixed(2)} in the first two seconds, ${own.motion.toFixed(2)} after, under ${BOLD.motion}), and so is ${calm.map((o) => o.slug).join(", ")}: one in ${BOLD.calmIn}`,
-      );
-  }
+  const alone = (is: boolean, count: number, of: (o: Beside) => boolean, what: string) => {
+    const same = is ? others.slice(0, count - 1).filter(of) : [];
+    if (same.length) problems.push(`${what}, and so is ${same.map((o) => o.slug).join(", ")}: one in ${count}`);
+  };
+  alone(isStill(own), BOLD.stillIn, (o) => o.still, `nearly still (motion ${own.start.toFixed(3)} then ${own.excess.motion.toFixed(3)}, under ${BOLD.still})`);
+  alone(bandLook(own), BOLD.bandIn, (o) => o.band, "one band or ring on a dark ground");
   return problems;
 }

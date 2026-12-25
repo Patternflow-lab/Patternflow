@@ -5,18 +5,19 @@
  *
  *   npx tsx ../incoming/pattern-study/tools/work.ts <slug>
  *   ... work.ts <slug> --quick     between passes: no 900-second run, no recur at the corners
+ *   ... work.ts --praised          only the bold part, for the pieces the creator has praised: a rule that stops one of them is wrong
  *
  * study.ts --only <slug> stays the gate a round has to pass. This asks more
  * of the same piece, in six parts:
  *
  *   knobs   each knob's response and how far it moves the form, read the way
  *           study.ts reads them (five stops, three seconds each, the last
- *           second compared), held to WORK.knob and WORK.shape, and from
- *           round 694 to bold.ts's bars, which are higher. The one plain knob
- *           a pattern may have (knobs.ts) is held to the response alone.
- *   bold    from round 694, what bold.ts holds a new pattern to: each knob
- *           turned while the picture runs, its two ends set side by side, how
- *           much moves by itself, and the six patterns before it.
+ *           second compared), held to WORK.knob and WORK.shape. The one plain
+ *           knob a pattern may have (knobs.ts) is held to the response alone.
+ *   bold    from round BOLD_FROM, what bold.ts holds a new pattern to: each
+ *           knob turned while the picture runs, how much the picture is at
+ *           the opening and at the ends of its knobs, and the six patterns
+ *           before it.
  *   press   for a pattern whose "// Buttons:" line gives a knob a tap: the
  *           opening run once with the tap at three seconds and once without,
  *           and how far apart the two are over the one second, of the four
@@ -45,17 +46,18 @@
  */
 import fs from "node:fs";
 
-import { BOLD, BOLD_FROM, besideProblems, besides, boldProblems, fabricOf, layoutOf, measureBold } from "./bold";
+import { bandLook, BOLD, BOLD_FROM, besideProblems, besides, boldProblems, fabricOf, layoutOf, measureBold, MOST, MOST_AT_ENDS, PRAISED, type Excess } from "./bold";
 import { loadPattern, roundOf, run, type Frame } from "./lab";
 import { kindOf, plainOf, shapeResponse } from "./knobs";
 import { difference, measure } from "./measure";
+import { readMeasured } from "./measured";
 import { buildTwin, libmPerFrame, ORIGIN, ORIGIN_BOARD_MS, runGap, runTwin } from "./twin";
 
 /** What a finished piece reaches. ROUND.md's 끝 기준 gives the reasons. */
 export const WORK = {
-  /** Each knob's response, study.ts's measure, up to round 693; from 694 it is BOLD.response. */
+  /** Each knob's response, study.ts's measure. */
   knob: 0.05,
-  /** Form moved by every knob that is not the one plain knob, up to round 693; from 694 it is BOLD.shape. */
+  /** Form moved by every knob that is not the one plain knob. */
   shape: 0.1,
   /** What a tap changes in the second that differs most, in the units of a knob's response. */
   press: 0.05,
@@ -79,8 +81,23 @@ const FPS = 30;
 const args = process.argv.slice(2);
 const slug = args[0];
 const quick = args.includes("--quick");
+if (slug === "--praised") {
+  let stopped = 0;
+  for (const name of PRAISED) {
+    const pattern = loadPattern(name);
+    const line = readMeasured().get(name);
+    const b = measureBold(pattern);
+    const knobs = pattern.knobs.map((k, i) => ({ name: k.name, kind: kindOf(k.name), response: line?.knobResponse[i] ?? 0, shape: line?.knobShape[i] ?? 0 }));
+    // Their files are older than the Fabric line, so they are given one of their own.
+    const wrong = [...boldProblems(b, knobs, name), ...besideProblems(b, besides(pattern, b))];
+    stopped += wrong.length;
+    console.log(`${name}: ${wrong.length ? "STOPPED" : "passes"}`);
+    for (const p of wrong) console.log(`  ${p}`);
+  }
+  process.exit(stopped ? 1 : 0);
+}
 if (!slug || slug.startsWith("--")) {
-  console.log("usage: work.ts <slug> [--quick]");
+  console.log("usage: work.ts <slug> [--quick]   or   work.ts --praised");
   process.exit(1);
 }
 for (const flag of args.filter((a) => a.startsWith("--") && a !== "--quick")) {
@@ -91,7 +108,6 @@ for (const flag of args.filter((a) => a.startsWith("--") && a !== "--quick")) {
 const pattern = loadPattern(slug);
 const { width: w, height: h } = pattern.matrix;
 const bold = roundOf(pattern.code) >= BOLD_FROM;
-const bar = bold ? { knob: BOLD.response, shape: BOLD.shape } : WORK;
 let met = 0;
 let missed = 0;
 const mark = (ok: boolean) => {
@@ -140,25 +156,27 @@ const read: Parameters<typeof boldProblems>[1] = [];
       }
     const shape = shapeResponse(runs);
     const plain = plainOf({ name: knob.name, kind: kindOf(knob.name), shape });
-    const form = plain ? `form ${shape.toFixed(3)} (${plain} knob, not held)` : `form ${shape.toFixed(3)} (${bar.shape}) ${mark(shape >= bar.shape)}`;
+    const form = plain ? `form ${shape.toFixed(3)} (${plain} knob, not held)` : `form ${shape.toFixed(3)} (${WORK.shape}) ${mark(shape >= WORK.shape)}`;
     read.push({ name: knob.name, kind: plain, response, shape });
-    rows.push(`  K${k + 1} ${knob.name.padEnd(14)}response ${response.toFixed(3)} (${bar.knob}) ${mark(response >= bar.knob)}   ${form}`);
+    rows.push(`  K${k + 1} ${knob.name.padEnd(14)}response ${response.toFixed(3)} (${WORK.knob}) ${mark(response >= WORK.knob)}   ${form}`);
   });
   console.log("knobs");
   for (const row of rows) console.log(row);
 }
 
-// What bold.ts asks from round 694 on. study.ts fails a pattern on the same lines.
+// What bold.ts asks from round BOLD_FROM on. study.ts fails a pattern on the same lines.
 if (bold) {
   const b = measureBold(pattern);
   const others = besides(pattern, b);
   console.log("bold");
-  read.forEach((k, i) => {
-    const ends = k.kind ? `ends ${b.ends[i].toFixed(2)} (${k.kind} knob, not held)` : `ends ${b.ends[i].toFixed(2)} (${BOLD.ends}) ${mark(b.ends[i] >= BOLD.ends)}${b.ends[i] >= BOLD.other ? ", another pattern" : ""}`;
-    console.log(`  K${i + 1} ${k.name.padEnd(14)}turned ${b.turn[i].toFixed(3)} (${BOLD.turn}) ${mark(b.turn[i] >= BOLD.turn)}   ${ends}: ${b.by3[i]}`);
+  read.forEach((k, i) => console.log(`  K${i + 1} ${k.name.padEnd(14)}turned ${b.turn[i].toFixed(3)} (${BOLD.turn}) ${mark(b.turn[i] >= BOLD.turn)}`));
+  const most = (Object.keys(MOST) as (keyof Excess)[]).map((e) => {
+    const ends = Math.max(...b.ends.flat().map((v) => v[e]));
+    return `  ${e.padEnd(12)} ${b.excess[e].toFixed(3)} (${MOST[e]} at most) ${mark(b.excess[e] <= MOST[e])}   highest at a knob's end ${ends.toFixed(3)} (${MOST_AT_ENDS[e]}) ${mark(ends <= MOST_AT_ENDS[e])}`;
   });
-  console.log(`  motion       ${b.start.toFixed(2)} in the first two seconds, ${b.motion.toFixed(2)} after (calm under ${BOLD.motion})`);
-  console.log(`  picture      ${fabricOf(pattern.code) || "no Fabric line"} · ${layoutOf(b.signature)} · lit ${b.signature.fill.toFixed(2)}`);
+  for (const row of most) console.log(row);
+  console.log(`  motion       ${b.start.toFixed(3)} in the first two seconds, ${b.excess.motion.toFixed(3)} after (still under ${BOLD.still}, one in ${BOLD.stillIn})`);
+  console.log(`  picture      ${fabricOf(pattern.code) || "no Fabric line"} · ${layoutOf(b.signature)}${bandLook(b) ? " · one band or ring on a dark ground" : ""}`);
   for (const o of others) console.log(`  beside       ${o.slug.padEnd(16)}differs in ${Object.entries(o.differs).filter(([, d]) => d).map(([axis]) => axis).join(", ") || "nothing"} (structure ${o.structure.toFixed(2)})`);
   const wrong = [...boldProblems(b, read, fabricOf(pattern.code)), ...besideProblems(b, others)];
   for (const p of wrong) console.log(`  ${p}`);

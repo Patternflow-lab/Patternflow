@@ -36,13 +36,13 @@
  * name or a plain kind (knobs.ts). And its device twin: patterns/<slug>.h is there, compiles as a
  * module, draws what the JavaScript draws and fits the board (twin.ts).
  *
- * From round 694 on (bold.ts, ROUND.md's 24 December section) the bars are
- * higher. Every knob changes the picture 0.12 and, turned while it runs, the
- * next second 0.10; every knob but a plain one draws something else at one end
- * than at the other, and two of the four another pattern altogether. Smooth
- * shapes on black are resting. When it is measured, a pattern is set beside
- * the six newest others and differs from each in three of fabric, layout,
- * colour and speed, and one in four may be calm. There is no way past a bar by
+ * From round BOLD_FROM on (bold.ts, ROUND.md) a pattern is also not too much:
+ * how much of the panel is lit, how much light it gives, its colours, how fine
+ * it is cut and how fast it moves each have a ceiling, at the opening and at
+ * the ends of its knobs. Every knob changes the picture 0.05 and, turned while
+ * it runs, the next second 0.03. When it is measured, a pattern is set beside
+ * the six newest others and differs from each in two of fabric, layout, colour
+ * and speed, fabric or layout among them. There is no way past a bar by
  * writing down why.
  *
  * The page is index.html and the chunks beside it (page.ts, chunks.ts). A run
@@ -71,7 +71,7 @@ import type * as TS from "typescript";
 import { isStockPanelFrame, parseMatrixAnnotation } from "@/lib/pattern/matrix";
 import { parseRampAnnotation } from "@/lib/pattern/ramp";
 
-import { BOLD, boldProblems, fabricOf, isCalm, layoutOf } from "./bold";
+import { BOLD, BOLD_FROM, bandLook, boldProblems, fabricOf, isStill, layoutOf } from "./bold";
 import { kindOf, KNOB_RULES_FROM, patternKnobProblems, plainOf, roundKnobProblems, SHAPE_FLOOR, type KnobReading } from "./knobs";
 import { AXES, emptyCells } from "./map";
 import { FAMILIES_FILE, listPatterns, loadFamilies, loadPattern, PATTERNS, roundOf, STUDY, type Family, type Pattern } from "./lab";
@@ -250,7 +250,7 @@ function resultOf(pattern: Pattern, measured: Measured, kept: boolean): Result {
       problems.push(`K${i + 1} ${k.name} moves the form ${k.shape.toFixed(3)}, under ${SHAPE_FLOOR}: it recolours the picture, so it is a colour knob and is named one, or it changes what is drawn`);
     });
   }
-  if (measured.bold) {
+  if (measured.bold && roundOf(pattern.code) >= BOLD_FROM) {
     const knobs = pattern.knobs.map((knob, i) => ({ name: knob.name, kind: kindOf(knob.name), response: measured.knobResponse[i], shape: measured.knobShape[i] }));
     problems.push(...boldProblems(measured.bold, knobs, fabricOf(pattern.code)), ...measured.besideProblems);
   }
@@ -335,8 +335,8 @@ async function main() {
     const b = r.measured.bold!;
     const f = (v: number[]) => v.map((x) => x.toFixed(2)).join(" ");
     console.log(
-      `bold ${r.pattern.slug.padEnd(22)}turned live ${f(b.turn)} (${BOLD.turn})  ends ${f(b.ends)} (${BOLD.ends}, two ${BOLD.other})  ` +
-        `motion ${b.start.toFixed(2)} then ${b.motion.toFixed(2)}${isCalm(b) ? " calm" : ""}  ${fabricOf(r.pattern.code) || "no fabric"}, ${layoutOf(b.signature)}`,
+      `bold ${r.pattern.slug.padEnd(22)}turned live ${f(b.turn)} (${BOLD.turn})  lit ${b.excess.lit.toFixed(2)} light ${b.excess.light.toFixed(2)}  ` +
+        `motion ${b.start.toFixed(2)} then ${b.excess.motion.toFixed(2)}${isStill(b) ? " still" : ""}  ${fabricOf(r.pattern.code) || "no fabric"}, ${layoutOf(b.signature)}${bandLook(b) ? ", one band" : ""}`,
     );
   }
 

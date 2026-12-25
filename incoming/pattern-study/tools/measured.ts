@@ -20,7 +20,7 @@
  * send the next round into a run of every pattern. After a change to how the
  * engine renders, run study.ts --all.
  *
- * From round 694 a line also carries `bold`, what bold.ts measures, with the
+ * From round BOLD_FROM a line also carries `bold`, what bold.ts measures, with the
  * hash of bold.ts in it: an edit there measures those patterns again and no
  * others. How far a pattern is from the six before it is looked at when it is
  * measured and not again, because the next pattern moves the six.
