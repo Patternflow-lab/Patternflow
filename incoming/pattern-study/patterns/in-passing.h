@@ -41,8 +41,8 @@ constexpr int32_t TICK = 16667;  // microseconds, 60 ticks a second
 constexpr int32_t MOST = 24;  // discs
 constexpr int32_t ROUND = 4672;  // where the light a tap sends round has come to rest on the last disc
 constexpr int32_t FAR_ = 384;  // the light of a disc is known out to here, 256 is its rim
-static const int16_t MANY[5] = {512, 1000, 1536, 3000, 5632};  // how many, at the five whole settings of K2, Q8
-static const int16_t SIZE[5] = {272, 264, 256, 186, 122};  // and how large they are then, Q8
+static const int16_t MANY[5] = {512, 1000, 1536, 2700, 3840};  // how many, at the five whole settings of K2, Q8
+static const int16_t SIZE[5] = {272, 264, 256, 200, 140};  // and how large they are then, Q8
 static const uint8_t WIDE[24] = {42, 36, 26, 28, 16, 20, 30, 12, 34, 19, 24, 14, 30, 18, 22, 13, 27, 20, 16, 31, 23, 14, 26, 19};  // half widths, LEDs
 static const int16_t BLUR[24] = {290, 290, 280, 500, 280, 350, 300, 300, 600, 300, 300, 400, 330, 300, 500, 280, 330, 400, 300, 500, 330, 300, 400, 330};  // how soft each edge is, Q8 LED
 static const int16_t LIT[24] = {320, 310, 280, 260, 270, 270, 230, 256, 200, 240, 256, 220, 230, 256, 200, 256, 230, 220, 256, 190, 240, 256, 220, 240};  // how strong each is, Q8
@@ -54,13 +54,14 @@ static const uint8_t PLACE[24] = {150, 47, 122, 105, 153, 177, 40, 213, 17, 103,
 static const uint8_t STAND[8] = {0, 95, 156, 245, 166, 127, 252, 87};
 static const uint32_t WARM[5] = {0x000000, 0x281e0f, 0x745a32, 0xd0b474, 0xf6ecc6};
 static const uint32_t COOL[5] = {0x000000, 0x0a241c, 0x245a48, 0x68b290, 0xd2f0e0};
+static const uint32_t BOTH[5] = {0x000000, 0x1a261a, 0x586450, 0xbec6a4, 0xfaf8e4};  // where gold and jade lie on each other
 
 float edgeK = 0.0f, companyK = 2.0f, orderK = 0.0f, depthK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[1025], SOFT[257], BOWL[257], RIM[256], T[FAR_ + 1], SIDE[512];
 static uint8_t TONE[1024];
 static int32_t PART[1024];
-static uint32_t LW[256], LC[256];
+static uint32_t LW[256], LC[256], LB[256];
 static uint32_t* L = nullptr;  // the light on each LED in the upper half, and how much of it is gold in the lower
 static uint32_t ph[MOST], slow[8];
 static int32_t k_[4], want[4], run, acc;
@@ -102,6 +103,7 @@ void setup() {
   for (int32_t i = 0; i < 1024; i++) TONE[i] = imin(255, (i * 4 * 315) / (i * 4 + 135)), PART[i] = 262144 / (i * 4 + 2);
   dye(WARM, LW);
   dye(COOL, LC);
+  dye(BOTH, LB);
   fresh = true;
 }
 
@@ -185,16 +187,17 @@ static void disc(int32_t x, int32_t y, int32_t r, int32_t turn, int32_t ca, int3
     within(v, dv, across, pv, from, to);
     if (from > to) continue;
     i += from, p += from, u += du * from, v += dv * from, l += dl * from;
-    bool on = false;
-    for (; i <= x0 + to; i++, p++, u += du, v += dv, l += dl) {
-      const int32_t a = u >> 10, q = v < 0 ? -v >> 10 : v >> 10, A = a * a, B = q * q;
-      const int32_t z = (A + B - ((square * (A < B ? A : B)) >> 8) + bow * q) >> 12;
-      if (z >= end) {
-        if (on) break;
-        continue;
+    // K1 is on one side or the other, so a line is a pane's or a petal's
+    if (square) {
+      for (int32_t n = to - from; n >= 0; n--, p++, u += du, v += dv, l += dl) {
+        const int32_t a = u >> 10, q = v < 0 ? -v >> 10 : v >> 10, A = a * a, B = q * q, z = (A + B - ((square * (A < B ? A : B)) >> 8)) >> 12;
+        if (z < end) *p += (uint32_t)((T[z] * SIDE[(l >> 13) + 256]) >> 8) * half;
       }
-      on = true;
-      *p += (uint32_t)((T[z] * SIDE[(l >> 13) + 256]) >> 8) * half;
+    } else {
+      for (int32_t n = to - from; n >= 0; n--, p++, u += du, v += dv, l += dl) {
+        const int32_t a = u >> 10, q = v < 0 ? -v >> 10 : v >> 10, z = (a * a + q * (q + bow)) >> 12;
+        if (z < end) *p += (uint32_t)((T[z] * SIDE[(l >> 13) + 256]) >> 8) * half;
+      }
     }
   }
 }
@@ -210,7 +213,7 @@ void draw() {
   const int32_t square = SOFT[clip(-k1, 0, 256)], leaf = SOFT[clip(k1, 0, 256)], nest = SOFT[clip(-k3, 0, 256)], chain = SOFT[clip(k3, 0, 256)];
   // full glasses inside each other would all run to one colour, so in the shell they fill only by a quarter
   const int32_t full = SOFT[clip(k4, 0, 256)], fill = mix(full, full >> 2, nest), hair = SOFT[clip(-k4, 0, 256)];
-  const int32_t crowd = imin(MOST * 256, some + ((some * chain) >> 8) + (((some < 1480 ? some >> 1 : 740 - (((some - 1480) * 154) >> 8)) * nest) >> 8)), many = mix(crowd, imin(crowd, 3072), leaf);
+  const int32_t heads = imin(MOST * 256, some + ((some * chain) >> 8) + (((some < 1480 ? some >> 1 : 740 - (((some - 1480) * 196) >> 8)) * nest) >> 8)), many = mix(heads, imin(heads, 3072), leaf);
   // how the light falls off from the lit side round to the other
   for (int32_t i = 0; i < 512; i++) {
     const int32_t j = clip(i - 128, 0, 256), v = (j * (90 + ((j * 166) >> 8))) >> 8;
@@ -222,18 +225,22 @@ void draw() {
   const int32_t body = mix(mix(mix((61440 / deep), (36864 / deep), fill), 150, chain), 0, hair), wall = mix(mix(360, 160, fill), 235, hair);
   // all of them hang on one line, which stands upright for a while, leans over and comes back
   const int32_t lean = sin16(sl(3)), lie = (((((lean * lean) >> 14) * lean) >> 14) * 6500) >> 14, axis = 49152 + lie, ax = cos16(axis), ay = sin16(axis);
-  // many of them hang on three lines side by side
-  const int32_t lanes = (clip(some - 1536, 0, 4096) * 5376) >> 12;
+  // many of them hang on three lines side by side, evenly, and only bob
+  const int32_t crowd = SOFT[clip((some - 1536) >> 3, 0, 256)];
   for (int32_t i = 0; i < MOST && i * 256 < many; i++) {
     int32_t here = (imin(256, many - i * 256) * mix(LIT[i], 256, nest > chain ? nest : chain)) >> 8;
     const int32_t th = (int32_t)(ph[i] >> 16), spin = run < ROUND ? SOFT[clip((run >> 3) - i * 14, 0, 256)] << 8 : 0;
     int32_t r = WIDE[i] * size + ((WIDE[i] * sin16((th * 2 + i * 9000) & 65535)) >> 9), blur = BLUR[i], turn = square ? axis : sl(4);
-    const int32_t go = (sin16(th) * REACH[i]) >> 6, by = (i % 3 == 2 ? -1 : i % 3) * lanes;
+    const int32_t lane = i % 3 == 2 ? -1 : i % 3, row = (i / 3);
+    const int32_t slot = (row & 1 ? -(row + 1) >> 1 : row >> 1) * 6912 + (lane ? 3456 : 0), by = lane * crowd * 21;
+    const int32_t go = mix((sin16(th) * REACH[i]) >> 6, slot + ((sin16(th) * 13) >> 6), crowd);
+    r = mix(r, 3500 + WIDE[i] * 40, crowd);
     int32_t x = 8064 + ((ax * go - ay * by) >> 14), y = 16256 + ((sin16(sl(1)) * 8) >> 6) + ((ay * go + ax * by) >> 14);
     if (leaf) {
       // the leaves stand round one stem, and close up into one bud where they hang inside each other
       turn += (turned(((i * 16777216) / imax(many, 256))) * (256 - nest)) >> 8;
-      r = mix(r, 7400, leaf);
+      turn += ((sin16(th) * leaf) >> 8) >> 3;
+      r = mix(r, (i & 1 ? 6300 : 8000) + ((sin16((th + 9000) & 65535) * 3) >> 6), leaf);
       x = mix(x, 8064 + ((sin16(sl(0)) * 6) >> 6) + ((cos16(turn) * r) >> 14), leaf), y = mix(y, 16256 + ((sin16(sl(1)) * 12) >> 6) + ((sin16(turn) * r) >> 14), leaf);
     }
     // which way its lit side looks; where a knob is half way it is the mean of two ways, and shorter
@@ -247,13 +254,13 @@ void draw() {
       lx = mix(lx, -mix(cos16(way + spin), cos16(sl(4) + spin), leaf), nest), ly = mix(ly, -mix(sin16(way + spin), sin16(sl(4) + spin), leaf), nest);
     }
     if (chain) {
-      const int32_t R = mix(5376, 3840, clip((some - 1280) >> 3, 0, 256)), span = 32768 + 2 * R, up = 49152 + ((sin16(sl(2)) * 3) >> 2) + spin;
+      const int32_t R = mix(5376, 3840, clip((some - 1280) >> 3, 0, 256)), span = 32768 + 2 * R, up = 53248 + ((sin16(sl(2)) * 3) >> 3) + spin;
       const int32_t yy = ((((i * 256 * span) / many) + ((((int32_t)(slow[5] >> 17)) * span) >> 15)) % span) - R;
-      x = mix(x, 8064 + (i & 1 ? -2900 : 2900) + ((sin16(((yy >> 1) + sl(4)) & 65535) * 6) >> 6), chain), y = mix(y, yy, chain);
+      x = mix(x, 8064 + (i & 1 ? -2900 : 2900) + (((sin16(((yy >> 1) + sl(4)) & 65535) * 5) >> 6) * (i & 1 ? -1 : 1)), chain), y = mix(y, yy, chain);
       r = mix(r, R, chain), blur = mix(blur, 330, chain);
       // one that leaves at the top comes back at the bottom, and is dark while it does
       here = (here * mix(256, clip(imin(yy + R, 32768 + R - yy) >> 3, 0, 256), imin(256, chain * 8))) >> 8;
-      lx = mix(lx, cos16(up), chain), ly = mix(ly, sin16(up), chain);
+      lx = mix(lx, i & 1 ? -cos16(up) : cos16(up), chain), ly = mix(ly, sin16(up), chain);
     }
     if (square) r -= (r * square * 30) >> 16;
     // what an LED of it holds by how far out it is, in 256ths of the square of the way to the rim
@@ -275,9 +282,12 @@ void draw() {
     for (int32_t x = 0; x < FRAME_W; x++, p++) {
       const int32_t l = (int32_t)(*p >> 16), n = (int32_t)(*p & 65535);
       if (l < 6) continue;
-      const int32_t o = l < 4096 ? 0 : 2, t = TONE[o ? 1023 : l >> 2], g = imin(256, ((n >> o) * PART[imin(1023, l >> (2 + o))]) >> 10);
-      const uint32_t A = LC[t], B = LW[t];
-      PFCanvas::setPixel(x, y, mix(A >> 16, B >> 16, g), mix((A >> 8) & 255, (B >> 8) & 255, g), mix(A & 255, B & 255, g));
+      const int32_t o = l < 4096 ? 0 : 2, t = TONE[o ? 1023 : l >> 2], gold = imin(256, ((n >> o) * PART[imin(1023, l >> (2 + o))]) >> 10);
+      const uint32_t g = gold < 128 ? gold * 2 : gold * 2 - 256, h = 256 - g;
+      const uint32_t A = gold < 128 ? LC[t] : LB[t], B = gold < 128 ? LB[t] : LW[t];
+      // red and blue in one multiply, which comes to the same as mix() on each
+      const uint32_t rb = ((A & 0xff00ff) * h + (B & 0xff00ff) * g) >> 8, gr = (((A >> 8) & 255) * h + ((B >> 8) & 255) * g) >> 8;
+      PFCanvas::setPixel(x, y, (rb >> 16) & 255, gr, rb & 255);
     }
   PFCanvas::present();
 }
