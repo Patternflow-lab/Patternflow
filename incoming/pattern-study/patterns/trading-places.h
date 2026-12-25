@@ -9,14 +9,16 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integers. A tick, 60 a second, moves four knobs and ten
-// slow angles. A frame lays out five rows of blades or so, and a blade takes
-// two divisions, a dozen sines from a table, and for each row of the panel it
-// crosses one more to find where on it the blade begins and ends. An LED
-// under a blade costs two multiplies, and four more on its soft edge. At the
-// end every LED takes one sine and two multiplies for the line between the
-// sky and the dark, and one for the light. No libm, no division for an LED,
-// and nothing is allocated after setup().
+// Cost. Everything a pixel sees is integers. A tick, 60 a second, moves four
+// knobs and ten slow angles. A frame lays out five rows of blades or so at the
+// opening. A blade takes a dozen sines from a table and up to four divisions,
+// and for each row of the panel it crosses, a few float multiplies to find
+// where on that row its box begins and ends. An LED inside a blade costs two
+// multiplies, and two more on its soft edge. Then the line between the sky and
+// the dark: one sine for each column, and for every LED one multiply for how
+// far down the light has gone and one to look its colour up, with two more on
+// the line itself. No libm, no division for an LED, and nothing is allocated
+// after setup().
 
 #pragma once
 #include <Arduino.h>
