@@ -167,9 +167,9 @@ export function draw(display, params) {
   const dish = round === 256 && !arms; // a round dish looks the same however it is turned
   // the lamp hangs to the upper left and swings
   const la = 45056 + (sin(s.lamp << 4) >> 2), lx = sin(la + 16384), ly = sin(la);
-  // Cut also slides the steps along, three quarters of one to each side.
   // The edge of a step takes this many 32nds of it, and goes out as its flight grows old, so what lies on top stands clear of what lies below. Hollow keeps it.
   const edge = ((Math.floor(118000 / step) + 29) >> 3) * (256 - Math.max(0, hollow));
+  // Cut also slides the steps along, three quarters of one to each side.
   const see = F.map((f, i) => {
     const a = dish ? 0 : f.a >>> 16, c = sin(a + 16384), d = sin(a), lu = (lx * c + ly * d) >> 14, lv = (ly * c - lx * d) >> 14;
     const lit = [-lv, lu, lv, -lu].map((q) => clip((q * 15 + 294912) >> 11, 0, 255)); // how squarely its top, right, bottom and left sides face the lamp
