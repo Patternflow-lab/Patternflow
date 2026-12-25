@@ -514,7 +514,7 @@ void draw() {
   zed = (z_ >> 4) & 0xffff, slide = slide_, lines = tight(), along = lane();
   const int32_t dots = imax(0, k3) >> 1;
   bare = imax(0, 512 - k2), pace = 11 - (bare >> 7);
-  // the light carries further in the canyon, between the planets, and through a long lens
+  // the light carries further where the way is long: in the canyon or among the planets. A long lens carries it too.
   clear_ = imax(44, 256 - (((k1 < 0 ? -k1 * 212 : k1 * 140) + imax(0, -k4) * 160) >> 8));
   // the lens: how far round it sees at the end of the panel, 65536ths of a turn to 16 LEDs
   const int32_t lens = 2200 + ((k4 - 15) * (k4 < 15 ? 1300 : 3600)) / (k4 < 15 ? 271 : 241);

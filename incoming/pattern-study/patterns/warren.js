@@ -221,7 +221,7 @@ export function draw(display, params) {
   PL = Math.max(0, k1), CA = Math.max(0, -k1), GY = 256 - PL - CA;
   high = (GY * line(k2, 22400, 5200, -9500) + PL * line(k2, 20000, 9000, 0) + CA * line(k2, 16000, -10500, -14600)) >> 8;
   pace = 11 - (bare >> 7), zed = (s.z >> 4) & 0xffff, slide = s.slide, lines = tight(s), along = lane(s);
-  // the light carries further in the canyon, between the planets, and through a long lens
+  // the light carries further where the way is long: in the canyon or among the planets. A long lens carries it too.
   clear = Math.max(44, 256 - (((k1 < 0 ? -k1 * 212 : k1 * 140) + Math.max(0, -k4) * 160) >> 8));
   // the lens: how far round it sees at the end of the panel, 65536ths of a turn to 16 LEDs
   const lens = 2200 + Math.trunc(((k4 - 15) * (k4 < 15 ? 1300 : 3600)) / (k4 < 15 ? 271 : 241)), dim = 28 + Math.max(0, (k4 - 15) >> 3);
