@@ -15,7 +15,7 @@
 // Knob 1: Poles. How many whirlpools. At -1 they have left the panel and the arms are straight lanes; at 0 there are two; at 1 there are eight, each turning against its neighbours, and the arms close into stars between them.
 // Knob 2: Wind. How tightly an arm is wound. At 0 it is not, and the arms are fans that meet in two points; at 2 they wind and unwind; at 4 they lie round the whirlpools in rings.
 // Knob 3: Cut. What an arm is made of. At -1 only its lip is left, a bent wire on black; at 0 it is a whole shell; at 1 it is cut into pearls that shrink towards the whirlpools.
-// Knob 4: Arms. How many there are, two at -1, five at 0 and fourteen at 1.
+// Knob 4: Arms. How many there are, two at -1, four at 0 and fourteen at 1.
 // Buttons: K1 tap lets the spring go: the sheet winds up tight, and swings through straight to the other hand and back before it is still.
 
 const W = 64, H = 128;
@@ -66,8 +66,8 @@ const root = (n) => {
 // an arm from its dark side to its lip
 const SHELL = new Uint8Array(256);
 for (let i = 0; i < 256; i++) {
-  const v = Math.max(0, i - 40);
-  SHELL[i] = Math.min(255, (v * 128 + v * v) >> 8 >> 0);
+  const v = Math.max(0, i - 80);
+  SHELL[i] = Math.floor((v * (175 + v) * 255) / 61250);
 }
 // a pearl, by the square of how far an LED is from its middle: how far that is, and how high the pearl stands there
 const AWAY = new Uint8Array(257), RISE = new Uint8Array(257);
@@ -92,9 +92,9 @@ const rnd32 = () => Math.floor(Math.random() * 4294967296);
 function newState() {
   const s = {
     TH: new Int32Array(NODES), LN: new Int32Array(NODES), // the angle and the logarithm the whirlpools add up to at each node
-    PART: new Uint8Array(1024), HUE: new Uint8Array(1024), // once round the phase: how far across its arm, and in which paint
+    ARM: new Uint8Array(1024), FROM: new Int32Array(17), INV: new Int32Array(16), // which arm each 1024th of a turn of the phase is in, where each arm begins, and one over its width
     ph: new Uint32Array(CLOCKS), k: new Int32Array(4), px: new Int32Array(MOST), py: new Int32Array(MOST),
-    n: 2, arms: 1280, turn: 0, run: 0, kick: 0, kv: 0, acc: 0,
+    n: 2, arms: 1024, turn: 0, run: 0, kick: 0, kv: 0, acc: 0,
   };
   for (let i = 0; i < CLOCKS; i++) s.ph[i] = rnd32();
   s.turn = rnd32() >>> 0;
@@ -110,7 +110,7 @@ function step(s, want) {
   const arms = want[4];
   s.arms += (arms - s.arms) >> 3;
   if (abs(arms - s.arms) < 8) s.arms = arms;
-  s.turn = (s.turn + 11500000) >>> 0;
+  s.turn = (s.turn + 9000000) >>> 0;
   s.run = (s.run + 520) & 0xffffff;
   s.kv -= (s.kick >> 8) + (s.kv >> 5);
   s.kick += s.kv;
@@ -165,21 +165,21 @@ function lay(s) {
 
 // Once round the phase, cut into arms. They swell and shrink a little, each in its own time, and one that is on its way in or out is a sliver.
 function wrap(s) {
-  const { PART, HUE, arms } = s, n = (arms + 255) >> 8, wide = [], a0 = s.ph[8] >>> 16;
+  const { ARM, FROM, INV, arms } = s, n = (arms + 255) >> 8, a0 = s.ph[8] >>> 16;
   let all = 0;
   for (let j = 0; j < n; j++) {
     let w = 256 + ((sin(a0 + j * 25000) * 80) >> 14);
     if (j === n - 1) w = (w * (arms - j * 256)) >> 8;
-    wide.push(w);
+    FROM[j] = all;
     all += w;
   }
-  for (let j = 0, i = 0, sum = 0; j < n; j++) {
-    const from = Math.floor((sum * 1024) / all);
-    sum += wide[j];
-    const to = Math.floor((sum * 1024) / all), by = to > from ? Math.floor(65280 / (to - from)) : 0;
-    const hue = j === n - 1 && j % 3 === 0 ? 1 : j % 3;
-    for (let p = by >> 1; i < to; i++, p += by) PART[i] = p >> 8, HUE[i] = hue;
+  for (let j = 0; j < n; j++) FROM[j] = Math.floor((FROM[j] * 65536) / all);
+  FROM[n] = 65536;
+  for (let j = 0, i = 0; j < n; j++) {
+    INV[j] = Math.floor(16777216 / Math.max(1, FROM[j + 1] - FROM[j]));
+    for (; i * 64 < FROM[j + 1]; i++) ARM[i] = j;
   }
+  return n;
 }
 
 export function setup() {}
@@ -190,7 +190,7 @@ export function update(dt, input, params) {
   const kn = (v, a, b) => clip(Math.floor(v * 256), a, b) * 256;
   const want = [kn(kv[0], -256, 256), kn(kv[1], 0, 1024), kn(kv[2], -256, 256), kn(kv[3], -256, 256), 0];
   const k4 = want[3] >> 8, many = Math.max(0, want[0] >> 8);
-  want[4] = Math.max(512, ((k4 < 0 ? 1280 + k4 * 3 : 1280 + k4 * 9) - many * 2 + 128) & -256);
+  want[4] = Math.max(512, ((k4 < 0 ? 1024 + k4 * 2 : 1024 + k4 * 10) - many + 128) & -256);
   if (first) {
     for (let i = 0; i < 4; i++) s.k[i] = want[i];
     s.arms = want[4];
@@ -201,13 +201,13 @@ export function update(dt, input, params) {
 }
 
 export function draw(display, params) {
-  const s = params.st, { TH, LN, PART, HUE, ph } = s;
+  const s = params.st, { TH, LN, ARM, FROM, INV, ph } = s;
   const k1 = (s.k[0] + 128) >> 8, k2 = (s.k[1] + 128) >> 8, k3 = (s.k[2] + 128) >> 8;
   place(s, k1);
   lay(s);
-  wrap(s);
+  const n0 = wrap(s) - 1;
   // how far the arms are wound, Q10: it swings from one hand to the other, and holds still only when wound tight
-  const base = k2 < 512 ? (k2 * 1230) >> 9 : 1230 + (((k2 - 512) * 3400) >> 9), hold = clip(k2 - 512, 0, 512);
+  const base = k2 < 512 ? (k2 * 1230) >> 9 : 1230 + (((k2 - 512) * 2050) >> 9), hold = clip(k2 - 512, 0, 512);
   let sway = clip(((sin((ph[1] >>> 16) + swing(s, 9, 6000)) * 3) >> 1), -16384, 16384);
   sway += (((14500 + swing(s, 9, 1800) - sway) * hold) >> 9);
   const wind = ((base * sway) >> 14) + (s.kick >> 6);
@@ -219,25 +219,28 @@ export function draw(display, params) {
     TH[n] += turn + (i * 2 - 32) * lx + (j * 2 - 64) * ly - ((l * wind) >> 10);
   }
   const wide = Math.floor(16777216 / s.arms), wire = k3 < 0 ? -k3 : 0, pearl = k3 > 0 ? k3 : 0;
-  const beads = (s.arms * (1024 + (base >> 1))) >> 12, size = 180 - ((pearl * 62) >> 8), run = s.run >> 8;
+  const beads = (s.arms * (1024 + (Math.min(12000000, wind * wind) >> 10))) >> 12, size = 180 - ((pearl * 62) >> 8), run = s.run >> 8;
   for (let j = 0; j < 64; j++) for (let i = 0, n = j * NX; i < 32; i++, n++) {
     const a = TH[n], dx = ((TH[n + 1] - a) << 16) >> 16, dy = ((TH[n + NX] - a) << 16) >> 16, dd = ((TH[n + NX + 1] - a) << 16) >> 16;
     const ax = abs(dx), ay = abs(dy), slope = ax > ay ? ax + ((3 * ay) >> 3) : ay + ((3 * ax) >> 3);
-    const w = Math.min(4095, (wide * PER[slope >> 5]) >> 14); // how wide an arm is here, 16ths of an LED
-    const lit = clip((w - 40) * 8, 0, 256); // down the whirlpool it goes dark
+    const per = PER[slope >> 5], w = Math.min(4095, (wide * per) >> 14); // how wide an arm is here, 16ths of an LED
+    const lit = clip((w - 22) * 10, 0, 256); // down the whirlpool it goes dark
     if (!lit) continue;
     for (let q = 0; q < 4; q++) {
-      const at = ((q === 0 ? a : q === 1 ? a + (dx >> 1) : q === 2 ? a + (dy >> 1) : a + ((dx + dy + dd) >> 2)) >> 6) & 1023;
-      const f = PART[at], in_ = ((255 - f) * w) >> 8; // how far inside the lip
-      let L = (SHELL[f] * clip(in_ + 8, 0, 16)) >> 4;
-      if (wire) L += (((clip(in_ + 8, 0, 16) * clip(42 - in_, 0, 16)) - L) * wire) >> 8;
+      const p = (q === 0 ? a : q === 1 ? a + (dx >> 1) : q === 2 ? a + (dy >> 1) : a + ((dx + dy + dd) >> 2)) & 65535;
+      let g = ARM[p >> 6];
+      if (p >= FROM[g + 1]) g++;
+      const f = Math.min(255, ((p - FROM[g]) * INV[g]) >> 16), in_ = ((FROM[g + 1] - p) * per) >> 14; // how far across the arm, and how far inside its lip
+      const edge = clip(in_ + 4, 0, 16), hue = g === n0 && g % 3 === 0 ? 1 : g % 3;
+      let L = (SHELL[f] * edge) >> 4;
+      if (wire) L += ((Math.max((clip(46 - in_, 0, 16) * edge), clip(150 - in_, 0, 112)) - L) * wire) >> 8;
       else if (pearl) {
         const l0 = LN[n], l = q === 0 ? l0 : q === 1 ? (l0 + LN[n + 1]) >> 1 : q === 2 ? (l0 + LN[n + NX]) >> 1 : (l0 + LN[n + 1] + LN[n + NX] + LN[n + NX + 1]) >> 2;
-        const u = ((((l >> 2) * beads) >> 14) + HUE[at] * 85 - run) & 255, v = f - 128, d = ((u - 128) * (u - 128) + v * v) >> 7;
-        const cov = clip((((size - AWAY[d]) * w) >> 8) + 8, 0, 16), P = clip(((RISE[d] * 3) >> 2) + ((v * 3) >> 2), 24, 255);
+        const u = ((((l >> 2) * beads) >> 12) + ((f * wind) >> 10) + g * 128 - run) & 255, v = f - 128, d = ((u - 128) * (u - 128) + v * v) >> 7;
+        const cov = clip((((size - AWAY[d]) * w) >> 8) + 8, 0, 16), P = clip(((RISE[d] * 3) >> 2) + ((v + u - 100) >> 1), 30, 255);
         L = ((L + (((P - L) * pearl) >> 8)) * cov) >> 4;
       }
-      const c = COL[HUE[at] * 64 + ((clip(L, 0, 255) * lit) >> 10)];
+      const c = COL[hue * 64 + ((clip(L, 0, 255) * lit) >> 10)];
       if (c) display.setPixel(i * 2 + (q & 1), j * 2 + (q >> 1), c >> 16, (c >> 8) & 255, c & 255);
     }
   }
