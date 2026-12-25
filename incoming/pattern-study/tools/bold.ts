@@ -42,8 +42,8 @@ import { difference, measure } from "./measure";
 
 /** The first round held to these rules. Rounds 694 to 703 were made to the rules of 24 December, and are left as they are. */
 export const BOLD_FROM = 704;
-/** Late Light, Highly Strung, Rolled into One and After You were made to the rules of 24 December too: they were merged (#1036 to #1039) while these were still in an open pull request. */
-const MADE_BEFORE = [705, 706, 707, 708];
+/** Late Light, Highly Strung, Rolled into One, After You and By Turns were made to the rules of 24 December too: they were merged (#1036 to #1040) while these were still in an open pull request. */
+const MADE_BEFORE = [705, 706, 707, 708, 709];
 /** Whether a pattern is held to these rules. */
 export const held = (code: string) => roundOf(code) >= BOLD_FROM && !MADE_BEFORE.includes(roundOf(code));
 
