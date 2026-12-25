@@ -6,8 +6,8 @@
 // Author:  patternflow-lab
 // Date:    2026-12-25
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 704; the light of one lamp through a pierced wall on a slanting plane (central projection), with a half shadow that widens as it falls
-// Round:   704
+// Lineage: original, pattern round 705; the light of one lamp through a pierced wall on a slanting plane (central projection), with a half shadow that widens as it falls
+// Round:   705
 // ===============================
 // @matrix 64x128
 // @knobs Cut=-1..1, Panes=0..4, Leaves=0..1, Fall=-1..1
@@ -92,7 +92,7 @@ function newState() {
 // The windows, as how far inside a pane each place along the wall and up it is, Q6 LED, less than nothing on the bars.
 function glaze(s, hard) {
   const k1 = s.k[0] >> 8, k2 = clip(((s.k[1] >> 8) + 128) >> 8, 0, 4), k3 = s.k[2] >> 8, slats = k1 < -128 ? 1 : 0;
-  const melt = 256 - Math.min(256, k3 * 2), bare = clip((k3 - 96) * 2, 0, 256), set = (T, i, d) => (T[i] = hard ? d : T[i] + ((d - T[i]) >> 2));
+  const melt = 256 - clip((k3 - 80) * 2, 0, 256), bare = clip((k3 - 80) * 2, 0, 256), set = (T, i, d) => (T[i] = hard ? d : T[i] + ((d - T[i]) >> 2));
   const thin = k1 < 0 ? 256 + k1 : 256 - (k1 >> 1), gu = (((BAR[k2] * thin) >> 8) * melt) >> 8;
   const tall = 256 + clip(-(s.k[3] >> 8), 0, 256);
   const up = slats ? [960, 576, 320, 240, 192][k2] : [2880, 960, 576, 411, 288][k2], gv = ((slats ? up >> 2 : k1 > 0 ? (BAR[k2] * thin) >> 8 : BAR[k2]) * melt) >> 8; // Q6, one pane and the bar over it
@@ -183,8 +183,8 @@ function cast(s) {
 
 export function draw(display, params) {
   const s = params.st, { F, V, I, R, T, DU, GU, DV, GV, TP, SH, LF, ph } = s, sw = (i) => sin(ph[i] >>> 16);
-  const k1 = s.k[0] >> 8, k3 = s.k[2] >> 8, cut = 30 + ((k3 * 160) >> 8), round = 40 + (k1 > 0 ? (k1 * 220) >> 8 : 0);
-  for (let i = 0; i < 256; i++) SH[i] = SOFT[clip((i - cut) * 4 + 128, 0, 256)];
+  const k1 = s.k[0] >> 8, k3 = s.k[2] >> 8, cut = Math.min(k3 * 4 - 40, 118 + ((k3 * 72) >> 8)), round = 40 + (k1 > 0 ? (k1 * 220) >> 8 : 0);
+  for (let i = 0; i < 256; i++) SH[i] = SOFT[clip((((i - cut) * (256 + k3)) >> 7) + 128, 0, 256)];
   cast(s);
   const lx = ((sw(0) * 1800 + sw(1) * 1200) >> 14) + s.px, lean = (sw(4) * 6000 + sw(5) * 3000) >> 14, ca = cos(lean), sa = sin(lean);
   const base = (s.off >> 4) + (lx >> 1), wave = (s.off >> 3) + lx * 2 + ((sw(6) * 300 + sw(7) * 200) >> 14);

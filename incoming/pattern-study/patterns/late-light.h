@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Late Light
 // Author:  patternflow-lab
-// Lineage: original, pattern round 704; the light of one lamp through a pierced wall on a slanting plane (central projection), with a half shadow that widens as it falls
+// Lineage: original, pattern round 705; the light of one lamp through a pierced wall on a slanting plane (central projection), with a half shadow that widens as it falls
 // Twin:    incoming/pattern-study/patterns/late-light.js (the JavaScript is the source of truth)
 //
 // The device's copy of Late Light, in the form Pattern Lab's C++ export
@@ -134,7 +134,7 @@ static inline void set(A& at, int32_t d, bool hard) {
 static void glaze(bool hard) {
   const int32_t k1 = k_[0] >> 8, k2 = clip(((k_[1] >> 8) + 128) >> 8, 0, 4), k3 = k_[2] >> 8;
   const bool slats = k1 < -128;
-  const int32_t melt = 256 - imin(256, k3 * 2), bare = clip((k3 - 96) * 2, 0, 256);
+  const int32_t melt = 256 - clip((k3 - 80) * 2, 0, 256), bare = clip((k3 - 80) * 2, 0, 256);
   const int32_t thin = k1 < 0 ? 256 + k1 : 256 - (k1 >> 1), gu = (((BAR[k2] * thin) >> 8) * melt) >> 8;
   const int32_t tall = 256 + clip(-(k_[3] >> 8), 0, 256);
   const int32_t up = slats ? SLAT[k2] : PANED[k2], gv = ((slats ? up >> 2 : k1 > 0 ? (BAR[k2] * thin) >> 8 : BAR[k2]) * melt) >> 8;
@@ -231,8 +231,8 @@ static void cast() {
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!LF) return;
-  const int32_t k1 = k_[0] >> 8, k3 = k_[2] >> 8, cut = 30 + ((k3 * 160) >> 8), round = 40 + (k1 > 0 ? (k1 * 220) >> 8 : 0);
-  for (int32_t i = 0; i < 256; i++) SH[i] = SOFT[clip((i - cut) * 4 + 128, 0, 256)];
+  const int32_t k1 = k_[0] >> 8, k3 = k_[2] >> 8, cut = imin(k3 * 4 - 40, 118 + ((k3 * 72) >> 8)), round = 40 + (k1 > 0 ? (k1 * 220) >> 8 : 0);
+  for (int32_t i = 0; i < 256; i++) SH[i] = SOFT[clip((((i - cut) * (256 + k3)) >> 7) + 128, 0, 256)];
   cast();
   const int32_t lx = ((slow(0) * 1800 + slow(1) * 1200) >> 14) + px, lean = (slow(4) * 6000 + slow(5) * 3000) >> 14, ca = cos16(lean), sa = sin16(lean);
   const int32_t base = (off >> 4) + (lx >> 1), wave = (off >> 3) + lx * 2 + ((slow(6) * 300 + slow(7) * 200) >> 14);
