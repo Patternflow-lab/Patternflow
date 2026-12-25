@@ -2,7 +2,7 @@
 // Title:   Softly Sown
 // Family:  phyllotaxis
 // Fabric:  seedhead
-// Idea:    Seeds of light come up one by one in the middle of the dark, each a golden angle round from the last, and drift apart to fill the panel; slow waves of peach light come in from one side and pass across them, and each seed swells as it is touched and sinks back through mauve into navy.
+// Idea:    Seeds of light, each a small petal pointing outward, come up one by one in the middle of the dark, each a golden angle round from the last, and drift apart to fill the panel; slow waves of peach light come in from the side and pass across them, and each seed swells as it is touched and sinks back through mauve into navy.
 // Author:  patternflow-lab
 // Date:    2026-12-25
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -14,8 +14,8 @@
 //
 // Knob 1: Turn. How far round each seed comes up from the one before. At 0 it is the golden angle and no two line up; toward -1 the seeds fall in behind each other and close up into eight broad petals that curl like a shell; at 1 they hang in thirteen strings of beads that bow a little.
 // Knob 2: Seeds. How many there are. At 0 about thirty large ones; at 2 a hundred and fifty; at 4 a fine sowing of five hundred.
-// Knob 3: Lay. How a seed lies. At -1 each is a needle pointing out from the middle; at 0 it is round; at 1 it is stretched the way round, and the seeds close up into rings.
-// Knob 4: Cup. What they are sown on. At -1 a deep cup, tiny in the middle and huge at the rim; at the opening a shallow one; near 0.2 a flat field; at 1 the outside of an egg that hangs in the dark.
+// Knob 3: Lay. How a seed lies. At -1 each is a needle pointing out from the middle; at 0 a petal pointing out; near 0.3 it is round; at 1 it is stretched the way round, and the seeds close up into rings.
+// Knob 4: Cup. What they are sown on. At -1 a deep cup, tiny in the middle and huge at the rim, so the petals close up into a dahlia; at the opening a shallow one; near 0.2 a flat field; at 1 the outside of an egg that hangs in the dark.
 // Buttons: K1 tap sends one broad ring out from the middle, faster than the waves, and the whole head lights up behind it and sinks back.
 
 const W = 64, H = 128;
@@ -84,17 +84,19 @@ const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
 function newState() {
   const s = { F: new Uint8Array(W * H), k: [0, 0, 0, 0], want: [0, 0, 0, 0], ph: new Uint32Array(5), base: 0, turn: GOLD, born: 0, next: 0, at: 0, flash: FLASH, acc: 0, P: [], R: new Int32Array(FAR + 2), S: new Int32Array(FAR + 2), Q: new Int32Array(FAR + 2), D: new Int32Array(FAR + 2), cup: -999999 };
-  for (let i = 0; i < NP; i++) s.P.push({ r: 0, k: 0, w: 0 });
+  for (let i = 0; i < NP; i++) s.P.push({ r: 0, k: 0, w: 0, x: 0, y: 0 });
   return s;
 }
-// One more wave of light sets out behind the last: how far it has come, Q12 LED, how strong it is, how soon it fades.
+// One more wave of light sets out: how far it has come, Q12 LED, how strong it is, how soon it fades, and the place it comes from, Q8 LED off the middle of the head and never near it. That place goes round once in 70 seconds, stands still at times, and is up to a quarter turn to either side for each wave.
 function lay(s) {
   const m = rnd32(), p = s.P[s.at];
   s.at = (s.at + 1) & (NP - 1);
+  const from = ((s.ph[2] >>> 16) + (sin(s.ph[4] >>> 16) >> 1) + (((m & 65535) - 32768) >> 1)) & 65535, off = 192 + ((m >>> 8) & 127);
+  p.x = (cos(from) * 34 * off) >> 14, p.y = (sin(from) * 50 * off) >> 14;
   p.r = -327680;
   p.k = 214 + ((m >>> 24) & 41);
   p.w = 96 + ((m >>> 20) & 63);
-  s.next = 250 + Math.floor((m >>> 16) / 180);
+  s.next = 200 + Math.floor((m >>> 16) / 300);
 }
 function step(s) {
   const { k, want, ph } = s;
@@ -115,7 +117,7 @@ function step(s) {
 function sow(s, k4, row) {
   const { R, S, Q, D } = s;
   s.cup = k4 * 512 + row;
-  const sunk = (row * 50) >> 8, up = Math.max(0, 51 - k4), deep = k4 < 15 ? 60 + sunk + (((15 - k4) * (740 - row)) >> 10) : ((up * 427) >> 8) + ((sunk * Math.min(8, up)) >> 3), ball = clip(((k4 - 51) * 320) >> 8, 0, 256);
+  const even = (row * 20) >> 8, up = Math.max(0, 51 - k4), deep = Math.max(0, (k4 < 15 ? 135 + (((15 - k4) * 453) >> 10) : (up * 960) >> 8) - even), ball = clip(((k4 - 51) * 320) >> 8, 0, 256);
   const small = Math.floor(65536 / (256 + ((deep * 538) >> 8))), bend = (ball * (512 - ball)) >> 4, flat = Math.min(256, (ball * 3) >> 1);
   let i = 0;
   for (; i < FAR + 2; i++) {
@@ -185,17 +187,15 @@ function seed(F, x, y, a, b, ca, sa, lit) {
 export function draw(display, params) {
   const s = params.st, { F, ph, R, S, Q, D } = s;
   F.fill(0);
-  const k1 = (s.k[0] + 128) >> 8, k2 = (s.k[1] + 128) >> 8, k3 = (s.k[2] + 128) >> 8, k4 = (s.k[3] + 128) >> 8;
+  const k1 = (s.k[0] + 128) >> 8, k2 = (s.k[1] + 128) >> 8, lie = (s.k[2] + 128) >> 8, flat = lie < 0 ? (lie >> 1) - 128 : ((lie * 3) >> 1) - 128, k3 = k1 > 0 && flat < 0 ? flat - ((flat * ((k1 * k1) >> 8)) >> 8) : flat, k4 = (s.k[3] + 128) >> 8;
   const n = k1 < 0 ? -k1 : k1, row = (n * n) >> 8;
   if (k4 * 512 + (k1 < 0 ? row : 0) !== s.cup) sow(s, k4, k1 < 0 ? row : 0);
-  // how far apart the seeds stand, Q8: 10 LEDs, 4.5 at two, 2.5; and which side the light comes from, round once in 70 seconds and at times standing still
+  // how far apart the seeds stand, Q8: 10 LEDs, 4.5 at two, 2.5; and which side the egg is lit from
   const sown = k2 < 512 ? 1152 + (((512 - k2) * (512 - k2) * 900) >> 18) + (((512 - k2) * 500) >> 9) : 1152 - (((k2 - 512) * 500) >> 9);
   const ball = clip(((k4 - 51) * 320) >> 8, 0, 256), egg = 256 + ((ball * 140) >> 8);
   const cx = 8064 + ((sin(ph[0] >>> 16) * (1024 - ball * 3)) >> 14), cy = 16256 + ((sin(ph[1] >>> 16) * 3072) >> 14), side = ((ph[2] >>> 16) + (sin(ph[4] >>> 16) >> 1)) & 65535;
-  const apart = k1 < 0 ? mix(sown, k2 < 512 ? (sown * 196) >> 8 : 882 - (((k2 - 512) * 220) >> 9), row) : (sown * (256 + ((row * 60) >> 8))) >> 8;
-  const long = k3 < 0 ? 256 - ((k3 * 486) >> 8) : 256 - ((k3 * 102) >> 8), swell = k4 < 0 ? (-k4 * 72) >> 8 : 0;
-  // where the waves of light come from: a place that goes round the head, never its middle
-  const ox = cx + ((cos(side) * 34 * 256) >> 14), oy = cy + ((sin(side) * 50 * 256) >> 14);
+  const apart = k1 < 0 ? mix(sown, k2 < 512 ? (sown * 212) >> 8 : 954 - (((k2 - 512) * 220) >> 9), row) : (sown * (256 + ((row * 60) >> 8))) >> 8;
+  const long = k3 < 0 ? 256 - ((k3 * 486) >> 8) : 256 - ((k3 * 102) >> 8), swell = k4 < 15 ? 25 + (((15 - k4) * 44) >> 8) : (Math.max(0, 51 - k4) * 178) >> 8;
   let angle = s.base;
   for (let i = 0; i < MOST; i++, angle = (angle + s.turn) >>> 0) {
     const far = (apart * (ROOT[i] + (((ROOT[i + 1] - ROOT[i]) * (s.born >> 8)) >> 8))) >> 10, o = far >> 8, f = far & 255;
@@ -207,11 +207,12 @@ export function draw(display, params) {
     if (x < -most || y < -most || x > W * 256 + most || y > H * 256 + most) continue;
     // how much of the light it holds
     let w = 40;
-    const fx = (x - ox) >> 4, fy = (y - oy) >> 4, away = (quick(fx * fx + fy * fy) << 4) + ((sin((fx * 5 + fy * 3 + (ph[3] >>> 16)) & 65535) * 900) >> 14);
+    const mx = x - cx, my = y - cy, bent = (sin((((mx * 5 + my * 3) >> 4) + (ph[3] >>> 16)) & 65535) * 900) >> 14;
     for (let j = 0; j < NP; j++) {
-      const p = s.P[(s.at + j) & (NP - 1)], d = (p.r >> 4) - away;
-      if (p.k && d < -5041) break; // it has not come this far, nor has any behind it
-      if (p.k && d < 22880) {
+      const p = s.P[j];
+      if (!p.k || p.r > 1024000) continue; // long gone past the corner
+      const fx = (mx - p.x) >> 4, fy = (my - p.y) >> 4, d = (p.r >> 4) - (quick(fx * fx + fy * fy) << 4) - bent;
+      if (d > -5041 && d < 22880) {
         const v = d < 0 ? RISE[(-d * 13) >> 10] : FADE[Math.min(191, (d * p.w) >> 15)];
         w = Math.max(w, (v * p.k) >> 8);
       }
@@ -221,17 +222,16 @@ export function draw(display, params) {
       w = Math.max(w, d < 0 ? (d > -5041 ? RISE[(-d * 13) >> 10] : 0) : FADE[Math.min(191, (d * 40) >> 15)]);
     }
     w = (w * (220 + ((cos(a - side) * 36) >> 14))) >> 8;
-    // the egg is lit from the side the light comes from
     const day = ball ? 256 + (ball >> 2) - ((ball * clip(64 - ((cos(a - side) * (r >> 5)) >> 14), 0, 140)) >> 8) : 256;
-    const big = (size * (41 + swell + ((SWELL[w] * (118 + swell)) >> 8))) >> 8, lit = ((((36 + ((w * 219) >> 8)) * day) >> 8) * (D[o] + (((D[o + 1] - D[o]) * f) >> 8))) >> 8;
-    const round = k3 < 0 ? 256 + ((k3 * 115) >> 8) : 256 + ((((k3 * Math.min(256, (r * 21) >> 8)) >> 8) * 666) >> 8);
+    const big = (size * (41 + swell + ((SWELL[w] * (118 + swell)) >> 8)) * (256 + (ball >> 2))) >> 16, lit = ((((36 + ((w * 219) >> 8)) * day) >> 8) * (D[o] + (((D[o + 1] - D[o]) * f) >> 8))) >> 8;
+    const round = k3 < 0 ? (k3 < -128 ? 199 + (((k3 + 128) * 208) >> 8) : 256 + ((k3 * 115) >> 8)) : 256 + ((((k3 * Math.min(256, (r * 21) >> 8)) >> 8) * 666) >> 8);
     let out = Math.max(128, (((big * long) >> 8) * (Q[o] + (((Q[o + 1] - Q[o]) * f) >> 8))) >> 8) + 115;
     let over = Math.max(128, (big * round) >> 8);
     // in an arm the seeds stand closer behind each other the farther out, and need not be so thick
     if (k1 < 0) {
       over = mix(over, Math.max(over, (((r * 130) >> 8) * (77 + ((w * 115) >> 8))) >> 8), row);
       over = Math.max(over, (row * 400) >> 8);
-      out = mix(out, clip(230 + Math.floor((8 * apart * size) / (r + 256)), 420, Math.max(420, (out * 7) >> 2)), row);
+      out = mix(out, clip(230 + Math.floor((8 * apart * size) / (r + 256)), 500, Math.max(500, (out * 5) >> 2)), row);
     }
     seed(F, x, y, Math.min(out, 10240), Math.min(over + 115, 10240), ca, sa, Math.min(255, lit));
   }

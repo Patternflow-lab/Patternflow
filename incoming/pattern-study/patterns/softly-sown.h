@@ -11,8 +11,8 @@
 //
 // Cost. Everything is integers. A tick, 60 a second, moves four knobs, five
 // slow angles and sixteen waves of light, an add or two each. A seed takes four
-// sines, a dozen table lookups and, for each wave whose light still lies on it,
-// two multiplies. A hundred
+// sines, a dozen table lookups and, for each of the eight or so waves on
+// their way, four multiplies and a root from a table. A hundred
 // and fifty seeds are on the panel at the opening and about five hundred with
 // Seeds at the top. A seed is then drawn as a leaning oval: two 64-bit and
 // three 32-bit divisions and a root for the whole of it, two multiplies and a
@@ -49,9 +49,9 @@ static const uint32_t DYE[6] = {0x03050a, 0x0c1a34, 0x204262, 0x7a7484, 0xe2b595
 
 float turnK = 0.0f, seedsK = 2.0f, layK = 0.0f, cupK = 0.06f;  // where the Lab opens them
 
-// A wave of light: how far it has come, Q12 LED, how strong it is, how soon it fades.
+// A wave of light: how far it has come, Q12 LED, how strong it is, how soon it fades, and the place it comes from, Q8 LED off the middle of the head.
 struct Lit {
-  int32_t r, k, w;
+  int32_t r, k, w, x, y;
 };
 static Lit P[NP];
 static uint8_t F[FRAME_W * FRAME_H];                                        // how bright each LED is
@@ -118,15 +118,17 @@ void setup() {
   fresh = true;
 }
 
-// One more wave of light sets out behind the last: how strong it is, how soon it fades.
+// One more wave of light sets out. The place it comes from goes round the head once in 70 seconds, never near its middle, stands still at times, and is up to a quarter turn to either side for each wave.
 static void lay() {
   const uint32_t m = esp_random();
   Lit& p = P[at_];
   at_ = (at_ + 1) & (NP - 1);
+  const int32_t from = ((int32_t)(ph[2] >> 16) + (sin16(ph[4] >> 16) >> 1) + (((int32_t)(m & 65535) - 32768) >> 1)) & 65535, off = 192 + ((m >> 8) & 127);
+  p.x = (cos16(from) * 34 * off) >> 14, p.y = (sin16(from) * 50 * off) >> 14;
   p.r = -327680;
   p.k = 214 + ((m >> 24) & 41);
   p.w = 96 + ((m >> 20) & 63);
-  next_ = 250 + (m >> 16) / 180;
+  next_ = 200 + (m >> 16) / 300;
 }
 static void step() {
   for (int32_t i = 0; i < 4; i++) k_[i] += (want[i] - k_[i]) >> 2;
@@ -146,7 +148,7 @@ static void step() {
 // Where a seed so many LEDs out on the flat field stands on the cup or the egg, how large it is there, how much it is foreshortened, how dark.
 static void sow(int32_t k4, int32_t row) {
   cup = k4 * 512 + row;
-  const int32_t sunk = (row * 50) >> 8, up = imax(0, 51 - k4), deep = k4 < 15 ? 60 + sunk + (((15 - k4) * (740 - row)) >> 10) : ((up * 427) >> 8) + ((sunk * imin(8, up)) >> 3), ball = clip(((k4 - 51) * 320) >> 8, 0, 256);
+  const int32_t even = (row * 20) >> 8, up = imax(0, 51 - k4), deep = imax(0, (k4 < 15 ? 135 + (((15 - k4) * 453) >> 10) : (up * 960) >> 8) - even), ball = clip(((k4 - 51) * 320) >> 8, 0, 256);
   const int32_t small_ = 65536 / (256 + ((deep * 538) >> 8)), bend = (ball * (512 - ball)) >> 4, flat = imin(256, (ball * 3) >> 1);
   int32_t i = 0;
   for (; i < FAR_ + 2; i++) {
@@ -222,17 +224,15 @@ static void seed(int32_t x, int32_t y, int32_t a, int32_t b, int32_t ca, int32_t
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   memset(F, 0, sizeof(F));
-  const int32_t k1 = (k_[0] + 128) >> 8, k2 = (k_[1] + 128) >> 8, k3 = (k_[2] + 128) >> 8, k4 = (k_[3] + 128) >> 8;
+  const int32_t k1 = (k_[0] + 128) >> 8, k2 = (k_[1] + 128) >> 8, lie = (k_[2] + 128) >> 8, flat = lie < 0 ? (lie >> 1) - 128 : ((lie * 3) >> 1) - 128, k3 = k1 > 0 && flat < 0 ? flat - ((flat * ((k1 * k1) >> 8)) >> 8) : flat, k4 = (k_[3] + 128) >> 8;
   const int32_t n = k1 < 0 ? -k1 : k1, row = (n * n) >> 8;
   if (k4 * 512 + (k1 < 0 ? row : 0) != cup) sow(k4, k1 < 0 ? row : 0);
-  // how far apart the seeds stand, Q8: 10 LEDs, 4.5 at two, 2.5; and which side the light comes from, round once in 70 seconds and at times standing still
+  // how far apart the seeds stand, Q8: 10 LEDs, 4.5 at two, 2.5; and which side the egg is lit from
   const int32_t sown = k2 < 512 ? 1152 + (((512 - k2) * (512 - k2) * 900) >> 18) + (((512 - k2) * 500) >> 9) : 1152 - (((k2 - 512) * 500) >> 9);
   const int32_t ball = clip(((k4 - 51) * 320) >> 8, 0, 256), egg = 256 + ((ball * 140) >> 8);
   const int32_t cx = 8064 + ((sin16(ph[0] >> 16) * (1024 - ball * 3)) >> 14), cy = 16256 + ((sin16(ph[1] >> 16) * 3072) >> 14), side = (int32_t)((ph[2] >> 16) + (sin16(ph[4] >> 16) >> 1)) & 65535;
-  const int32_t apart = k1 < 0 ? mix(sown, k2 < 512 ? (sown * 196) >> 8 : 882 - (((k2 - 512) * 220) >> 9), row) : (sown * (256 + ((row * 60) >> 8))) >> 8;
-  const int32_t long_ = k3 < 0 ? 256 - ((k3 * 486) >> 8) : 256 - ((k3 * 102) >> 8), swell = k4 < 0 ? (-k4 * 72) >> 8 : 0;
-  // where the waves of light come from: a place that goes round the head, never its middle
-  const int32_t ox = cx + ((cos16(side) * 34 * 256) >> 14), oy = cy + ((sin16(side) * 50 * 256) >> 14);
+  const int32_t apart = k1 < 0 ? mix(sown, k2 < 512 ? (sown * 212) >> 8 : 954 - (((k2 - 512) * 220) >> 9), row) : (sown * (256 + ((row * 60) >> 8))) >> 8;
+  const int32_t long_ = k3 < 0 ? 256 - ((k3 * 486) >> 8) : 256 - ((k3 * 102) >> 8), swell = k4 < 15 ? 25 + (((15 - k4) * 44) >> 8) : (imax(0, 51 - k4) * 178) >> 8;
   uint32_t angle = base;
   for (int32_t i = 0; i < MOST; i++, angle += (uint32_t)turn) {
     const int32_t far_ = (apart * (ROOT[i] + (((ROOT[i + 1] - ROOT[i]) * (born >> 8)) >> 8))) >> 10, o = far_ >> 8, f = far_ & 255;
@@ -244,12 +244,13 @@ void draw() {
     if (x < -most || y < -most || x > FRAME_W * 256 + most || y > FRAME_H * 256 + most) continue;
     // how much of the light it holds
     int32_t w = 40;
-    const int32_t fx = (x - ox) >> 4, fy = (y - oy) >> 4, away = (quick((uint32_t)(fx * fx + fy * fy)) << 4) + ((sin16((fx * 5 + fy * 3 + (int32_t)(ph[3] >> 16)) & 65535) * 900) >> 14);
-    for (int32_t j = 0; j < NP; j++) {
-      const Lit& p = P[(at_ + j) & (NP - 1)];
-      const int32_t d = (p.r >> 4) - away;
-      if (p.k && d < -5041) break;  // it has not come this far, nor has any behind it
-      if (p.k && d < 22880) {
+    const int32_t mx = x - cx, my = y - cy, bent = (sin16((((mx * 5 + my * 3) >> 4) + (int32_t)(ph[3] >> 16)) & 65535) * 900) >> 14;
+    for (const Lit& p : P) {
+      if (!p.k || p.r > 1024000) continue;  // long gone past the corner
+      const int32_t fx = (mx - p.x) >> 4, fy = (my - p.y) >> 4, ax = fx < 0 ? -fx : fx, ay = fy < 0 ? -fy : fy, r8 = p.r >> 8;
+      if (r8 - ax - ay > 1500 || r8 - imax(ax, ay) < -400) continue;  // its light is not here; the root below would say the same
+      const int32_t d = (p.r >> 4) - (quick((uint32_t)(fx * fx + fy * fy)) << 4) - bent;
+      if (d > -5041 && d < 22880) {
         const int32_t v = d < 0 ? RISE[(-d * 13) >> 10] : FADE[imin(191, (d * p.w) >> 15)];
         w = imax(w, (v * p.k) >> 8);
       }
@@ -260,17 +261,16 @@ void draw() {
     }
     const int32_t lean = cos16(a - side);
     w = (w * (220 + ((lean * 36) >> 14))) >> 8;
-    // the egg is lit from the side the light comes from
     const int32_t day = ball ? 256 + (ball >> 2) - ((ball * clip(64 - ((lean * (r >> 5)) >> 14), 0, 140)) >> 8) : 256;
-    const int32_t big = (size * (41 + swell + ((SWELL[w] * (118 + swell)) >> 8))) >> 8, lit = ((((36 + ((w * 219) >> 8)) * day) >> 8) * (D[o] + (((D[o + 1] - D[o]) * f) >> 8))) >> 8;
-    const int32_t round = k3 < 0 ? 256 + ((k3 * 115) >> 8) : 256 + ((((k3 * imin(256, (r * 21) >> 8)) >> 8) * 666) >> 8);
+    const int32_t big = (size * (41 + swell + ((SWELL[w] * (118 + swell)) >> 8)) * (256 + (ball >> 2))) >> 16, lit = ((((36 + ((w * 219) >> 8)) * day) >> 8) * (D[o] + (((D[o + 1] - D[o]) * f) >> 8))) >> 8;
+    const int32_t round = k3 < 0 ? (k3 < -128 ? 199 + (((k3 + 128) * 208) >> 8) : 256 + ((k3 * 115) >> 8)) : 256 + ((((k3 * imin(256, (r * 21) >> 8)) >> 8) * 666) >> 8);
     int32_t out = imax(128, (((big * long_) >> 8) * (Q[o] + (((Q[o + 1] - Q[o]) * f) >> 8))) >> 8) + 115;
     int32_t over = imax(128, (big * round) >> 8);
     // in an arm the seeds stand closer behind each other the farther out, and need not be so thick
     if (k1 < 0) {
       over = mix(over, imax(over, (((r * 130) >> 8) * (77 + ((w * 115) >> 8))) >> 8), row);
       over = imax(over, (row * 400) >> 8);
-      out = mix(out, clip(230 + 8 * apart * size / (r + 256), 420, imax(420, (out * 7) >> 2)), row);
+      out = mix(out, clip(230 + 8 * apart * size / (r + 256), 500, imax(500, (out * 5) >> 2)), row);
     }
     seed(x, y, imin(out, 10240), imin(over + 115, 10240), ca, sa, imin(255, lit));
   }
