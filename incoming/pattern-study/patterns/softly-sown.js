@@ -96,7 +96,7 @@ function lay(s) {
   p.r = -327680;
   p.k = 214 + ((m >>> 24) & 41);
   p.w = 96 + ((m >>> 20) & 63);
-  s.next = 200 + Math.floor((m >>> 16) / 300);
+  s.next = 220 + Math.floor((m >>> 16) / 420);
 }
 function step(s) {
   const { k, want, ph } = s;
@@ -117,7 +117,7 @@ function step(s) {
 function sow(s, k4, row) {
   const { R, S, Q, D } = s;
   s.cup = k4 * 512 + row;
-  const even = (row * 20) >> 8, up = Math.max(0, 51 - k4), deep = Math.max(0, (k4 < 15 ? 135 + (((15 - k4) * 453) >> 10) : (up * 960) >> 8) - even), ball = clip(((k4 - 51) * 320) >> 8, 0, 256);
+  const up = Math.max(0, 51 - k4), deep = (k4 < 15 ? 90 + (((15 - k4) * 623) >> 10) : (up * 640) >> 8) + ((row * Math.min(36, up)) >> 8), ball = clip(((k4 - 51) * 320) >> 8, 0, 256);
   const small = Math.floor(65536 / (256 + ((deep * 538) >> 8))), bend = (ball * (512 - ball)) >> 4, flat = Math.min(256, (ball * 3) >> 1);
   let i = 0;
   for (; i < FAR + 2; i++) {
@@ -187,7 +187,7 @@ function seed(F, x, y, a, b, ca, sa, lit) {
 export function draw(display, params) {
   const s = params.st, { F, ph, R, S, Q, D } = s;
   F.fill(0);
-  const k1 = (s.k[0] + 128) >> 8, k2 = (s.k[1] + 128) >> 8, lie = (s.k[2] + 128) >> 8, flat = lie < 0 ? (lie >> 1) - 128 : ((lie * 3) >> 1) - 128, k3 = k1 > 0 && flat < 0 ? flat - ((flat * ((k1 * k1) >> 8)) >> 8) : flat, k4 = (s.k[3] + 128) >> 8;
+  const k1 = (s.k[0] + 128) >> 8, k2 = (s.k[1] + 128) >> 8, lie = (s.k[2] + 128) >> 8, flat = lie < 0 ? ((lie * 156) >> 8) - 100 : ((lie * 356) >> 8) - 100, k3 = k1 > 0 && flat < 0 ? flat - ((flat * ((k1 * k1) >> 8)) >> 8) : flat, k4 = (s.k[3] + 128) >> 8;
   const n = k1 < 0 ? -k1 : k1, row = (n * n) >> 8;
   if (k4 * 512 + (k1 < 0 ? row : 0) !== s.cup) sow(s, k4, k1 < 0 ? row : 0);
   // how far apart the seeds stand, Q8: 10 LEDs, 4.5 at two, 2.5; and which side the egg is lit from

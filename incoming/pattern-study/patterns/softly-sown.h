@@ -128,7 +128,7 @@ static void lay() {
   p.r = -327680;
   p.k = 214 + ((m >> 24) & 41);
   p.w = 96 + ((m >> 20) & 63);
-  next_ = 200 + (m >> 16) / 300;
+  next_ = 220 + (m >> 16) / 420;
 }
 static void step() {
   for (int32_t i = 0; i < 4; i++) k_[i] += (want[i] - k_[i]) >> 2;
@@ -148,7 +148,7 @@ static void step() {
 // Where a seed so many LEDs out on the flat field stands on the cup or the egg, how large it is there, how much it is foreshortened, how dark.
 static void sow(int32_t k4, int32_t row) {
   cup = k4 * 512 + row;
-  const int32_t even = (row * 20) >> 8, up = imax(0, 51 - k4), deep = imax(0, (k4 < 15 ? 135 + (((15 - k4) * 453) >> 10) : (up * 960) >> 8) - even), ball = clip(((k4 - 51) * 320) >> 8, 0, 256);
+  const int32_t up = imax(0, 51 - k4), deep = (k4 < 15 ? 90 + (((15 - k4) * 623) >> 10) : (up * 640) >> 8) + ((row * imin(36, up)) >> 8), ball = clip(((k4 - 51) * 320) >> 8, 0, 256);
   const int32_t small_ = 65536 / (256 + ((deep * 538) >> 8)), bend = (ball * (512 - ball)) >> 4, flat = imin(256, (ball * 3) >> 1);
   int32_t i = 0;
   for (; i < FAR_ + 2; i++) {
@@ -224,7 +224,7 @@ static void seed(int32_t x, int32_t y, int32_t a, int32_t b, int32_t ca, int32_t
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   memset(F, 0, sizeof(F));
-  const int32_t k1 = (k_[0] + 128) >> 8, k2 = (k_[1] + 128) >> 8, lie = (k_[2] + 128) >> 8, flat = lie < 0 ? (lie >> 1) - 128 : ((lie * 3) >> 1) - 128, k3 = k1 > 0 && flat < 0 ? flat - ((flat * ((k1 * k1) >> 8)) >> 8) : flat, k4 = (k_[3] + 128) >> 8;
+  const int32_t k1 = (k_[0] + 128) >> 8, k2 = (k_[1] + 128) >> 8, lie = (k_[2] + 128) >> 8, flat = lie < 0 ? ((lie * 156) >> 8) - 100 : ((lie * 356) >> 8) - 100, k3 = k1 > 0 && flat < 0 ? flat - ((flat * ((k1 * k1) >> 8)) >> 8) : flat, k4 = (k_[3] + 128) >> 8;
   const int32_t n = k1 < 0 ? -k1 : k1, row = (n * n) >> 8;
   if (k4 * 512 + (k1 < 0 ? row : 0) != cup) sow(k4, k1 < 0 ? row : 0);
   // how far apart the seeds stand, Q8: 10 LEDs, 4.5 at two, 2.5; and which side the egg is lit from
