@@ -2,11 +2,11 @@
 // Title:   Warp Speed
 // Family:  textile
 // Fabric:  weave
-// Idea:    A plait as wide as the panel, woven of straps as thick as rope, old gold one way and emerald the other, packed so tight that no black shows. A soft light travels along every strap, goes under each one that crosses it and comes up on the far side. Which of the two lies on top keeps changing, so patches of gold and of emerald wander up and down it, and every few seconds a ring runs out from somewhere and turns the cloth over as it passes.
+// Idea:    One loose cord of folded silk hanging in a dark room, moon blue, with black on both sides. A small soft lamp drifts over it, and each strap fades into shade before it goes under the next.
 // Author:  patternflow-lab
 // Date:    2026-12-25
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 702; a figured weave whose crossings are two round straps meeting in depth, folded round two ropes that make a plait, laid flat or wound round a hub
+// Lineage: original, pattern round 702; a figured weave whose crossings are two round straps meeting in depth, folded round two ropes that make a plait, laid flat or wound round a hub. A trial that was not released: only this opening picture was judged, the knob ends below still belong to the full plait before it, and it has no .h
 // Round:   702
 // ===============================
 // @matrix 64x128
@@ -22,10 +22,10 @@ const W = 64, H = 128;
 const TICK = 16667; // microseconds, 60 ticks a second
 const LONG = 64, CELLS = LONG * 8; // the cloth comes round every 64 crossings down and every 16 across
 const RINGS = 12; // there is room for
-const PITCH = [7168, 5376, 4096, 2816, 1920]; // from strap to strap at each whole turn of Count, Q8 LEDs
-const WARP = [0x000000, 0x4c3c1c, 0xc4a868, 0xf4dc9c, 0xffeeb8], WEFT = [0x000000, 0x0a3018, 0x206c3c, 0x68bc78, 0xb4f8a8];
-const DRIFT = [3250000, 2210000, 2790000, 1270000, 1930000, 1610000]; // what each of the six slow phases gains a tick, 2^32 to a turn
-const PACE = 14000000; // and a light
+const PITCH = [6656, 5632, 4608, 3072, 2048]; // from strap to strap at each whole turn of Count, Q8 LEDs
+const WARP = [0x000000, 0x222834, 0x747e94, 0xc8d0e0, 0xf8faff], WEFT = [0x000000, 0x1e2434, 0x66708e, 0xb8c2da, 0xf2f5ff];
+const DRIFT = [1950000, 1326000, 1674000, 762000, 1158000, 966000]; // what each of the six slow phases gains a tick, 2^32 to a turn
+const PACE = 2600000; // and a light
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const abs = (v) => (v < 0 ? -v : v);
@@ -57,7 +57,7 @@ for (let i = 0; i <= 128; i++) {
 const LIGHT = new Int32Array(1024);
 for (let i = 0; i < 1024; i++) {
   const t = ((1023 - i) * (1023 - i)) >> 10, b = (t * t) >> 10;
-  LIGHT[i] = (((b * 310) >> 10) * Math.min(32, i)) >> 5;
+  LIGHT[i] = (((b * 420) >> 10) * Math.min(32, i)) >> 5;
 }
 // the two dyes by how much light falls on them, 512 of each
 const DYE = new Int32Array(1024);
@@ -145,9 +145,9 @@ function tick(s, want) {
       }
       s.glow[p] -= (s.glow[p] + 31) >> 5;
       // one slow pool of light lies on the cloth, and where it is not the straps sink
-      s.shine[p] = (((330 + (((sin(turn + d) + pool) * 9) >> 11)) * dim) >> 8) + (s.glow[p] >> 1);
+      s.shine[p] = ((430 * dim) >> 8) + (s.glow[p] >> 1);
       const figure = (sin(down + (sin(turn + b) >> 1)) + sin(turn - c + sway)) >> 7;
-      s.lean[p] += (clip(s.side[p] * (44 + apart) + ((figure * (256 - apart)) >> 8), -256, 256) - s.lean[p]) >> 4;
+      s.lean[p] += (clip(s.side[p] * (256 + ((256 * apart) >> 8)) + ((figure * (256 - apart)) >> 8), -256, 256) - s.lean[p]) >> 4;
       const over = ((sum * 16384 + f + (sin(turn + e) >> 1)) & 65535) < s.lean[p] * 144 + 32768; // a twill, and how much of it is warp
       s.lift[p] = clip(s.lift[p] + (over ? 24 : -24), 0, 256);
     }
@@ -168,7 +168,7 @@ function lay(s, pitch, wrap, beads) {
   s.pitch = pitch;
   s.wrap = wrap;
   s.beads = beads;
-  const across = 300 - ((44 * beads) >> 8), down = 202 + ((54 * beads) >> 8);
+  const across = 350 - ((94 * beads) >> 8), down = 100 + ((156 * beads) >> 8);
   const w = clip(wrap - 20, 0, 236), r = clip(-20 - wrap, 0, 236), q = Math.floor(11863283 / pitch), qx = (q * across) >> 8, qy = (q * down) >> 8; // 65536 / sqrt 2 / pitch, Q8
   if (w) {
     // LEDs from the middle down to the hub, how many straps go round it, and how far from it the cloth keeps its size
@@ -189,8 +189,8 @@ function lay(s, pitch, wrap, beads) {
   // past that each rope gives up its inner half to a mirror image, until there are four of 16.
   const f = Math.min(118, r), g = (r - f) * 2, m = -Math.floor((8192 * (118 - f)) / 118), n = Math.floor((4096 * clip(-268 - wrap, 0, 236)) / 236), R = 4096 - (n >> 1);
   for (let x = 0; x < W; x++) {
-    const x0 = x * 256 - 8064, x1 = r && x0 < m ? 2 * m - x0 : x0, x2 = n && x1 < n ? 2 * n - x1 : x1, o = clip(x2 - n - R, -R, R), c = root(R * R - o * o);
-    const X = (mid(x2, (angle(c, o) * ((R * 1608) >> 8)) >> 16, g) * qx) >> 16, S = mid(256, Math.min(256, Math.floor((c * 300) / R)), g);
+    const x0 = x * 256 - 8064, K = 5632, o = clip(x0, -K, K), c = root(Math.max(0, K * K - o * o));
+    const X = (((angle(c, o) * ((K * 1608) >> 8)) >> 16) * qx) >> 16, S = abs(x0) >= K ? 0 : Math.min(256, Math.floor((c * 300) / K));
     for (let y = 0; y < H; y++) {
       const p = y * W + x, Y = ((y * 256 - 16256) * qy) >> 16;
       s.U[p] = Y + X;
@@ -199,7 +199,7 @@ function lay(s, pitch, wrap, beads) {
     }
   }
 }
-const drift = (s, i) => (sin(s.phase[i] >>> 16) * 4) >> 7; // the cloth slides two straps either way
+const drift = (s, i) => (sin(s.phase[i] >>> 16) * 2) >> 7; // the cloth slides two straps either way
 
 export function setup() {}
 
@@ -224,6 +224,9 @@ export function update(dt, input, params) {
 }
 
 // what draw() works out once a frame
+const FOLD = (i, wide, lo, peak) => { const t = Math.floor(((i - 128 + wide) * 256) / (2 * wide)), a = t < peak ? Math.floor((t * 256) / peak) : Math.floor(((256 - t) * 256) / (256 - peak)); const c = (a * a * (768 - 2 * a)) >> 16, d = t < peak ? c : (c * 96 + ((a * a) >> 8) * 160) >> 8; return lo + ((d * (256 - lo)) >> 8); };
+const LX = new Int32Array(W), LY = new Int32Array(H), FALL = new Int32Array(257);
+for (let i = 0; i < 257; i++) { const t = (256 - i) * (256 - i); FALL[i] = 0 + ((((t >> 8) * (512 + 2 * i)) >> 9) * 256 >> 8); }
 const BACK = new Int32Array(256), OFF = new Int32Array(256), ON = new Int32Array(256), SPOT = new Int32Array(256), RUN = new Int32Array(1024), DIP = new Int32Array(16), HIGH = new Int32Array(CELLS * 6);
 
 export function draw(display, params) {
@@ -233,19 +236,19 @@ export function draw(display, params) {
   const split = thread < 0 ? -thread : 0, worn = thread > 0 ? thread : 0, wide = 128 - ((worn * 82) >> 8), inv = Math.floor(32768 / wide);
   for (let i = 0; i < 256; i++) {
     const off = abs(i - 128), e = (off * inv) >> 8;
-    BACK[i] = off <= wide ? mid(ROUND[e], CORDS[e], split) : 0;
+    BACK[i] = off <= wide ? FOLD(i, wide, 80, 64) : 0;
     OFF[i] = e * e * 12;
     ON[i] = off * off * 15;
     SPOT[i] = (i - 94) * (i - 94);
   }
   // no two neighbours are dyed quite alike
-  for (let i = 0; i < 16; i++) DIP[i] = (((((i * 5 + (i & 8 ? 3 : 0)) & 7) * 28 - 98) * (256 - ((worn * 230) >> 8))) >> 8);
+  for (let i = 0; i < 16; i++) DIP[i] = (((((i * 5 + (i & 8 ? 3 : 0)) & 7) * 70 - 245) * (256 - ((worn * 230) >> 8))) >> 8);
   for (let i = 0; i < 1024; i++) {
     const r = LIGHT[i] + ((LIGHT[(i + 512) & 1023] * worn) >> 8);
     RUN[i] = r + ((r * worn) >> 8);
   }
   // how light the height of either strap makes it at every crossing, and how much that changes towards the one before and the one after
-  const level = (h) => mid(110 + ((h * 146) >> 8), 256, beads);
+  const level = (h) => mid(clip((h - 128) * 2, 0, 256), 256, beads);
   for (let c = 0; c < CELLS; c++) {
     const here = s.lift[c], h = c * 6, at = level(here), under = level(256 - here), up = c - 8, down = c + 8;
     HIGH[h] = at;
@@ -255,6 +258,10 @@ export function draw(display, params) {
     HIGH[h + 4] = level(256 - ((here + s.lift[(up & 504) | ((c - 1) & 7)]) >> 1)) - under;
     HIGH[h + 5] = level(256 - ((here + s.lift[(down & 504) | ((c + 1) & 7)]) >> 1)) - under;
   }
+  // one soft lamp, and past its rim the dark
+  const cx = 32 * 256 + ((sin(s.phase[1] >>> 16) * 12) >> 6), cy = 60 * 256 + ((sin(s.phase[4] >>> 16) * 16) >> 6);
+  for (let x = 0; x < W; x++) { const q = Math.floor((x * 256 + 128 - cx) / 46); LX[x] = (q * q) >> 8; }
+  for (let y = 0; y < H; y++) { const q = Math.floor((y * 256 + 128 - cy) / 92); LY[y] = (q * q) >> 8; }
   const du = drift(s, 3), dv = 8192 + drift(s, 4);
   for (let p = 0; p < W * H; p++) {
     const u = s.U[p] + du, v = s.V[p] + dv, x = u & 255, y = v & 255;
@@ -269,8 +276,8 @@ export function draw(display, params) {
         at = mid(at, (at & -256) + 128, beads);
       }
       const high = HIGH[h] + ((HIGH[h + (on < 128 ? 1 : 2)] * abs(on - 128)) >> 7);
-      const strap = warp ? i & 7 : 8 + (j & 7), light = ((s.shine[c] + DIP[strap] + RUN[(((s.at[strap] >>> 16) + at * 32) & 65535) >> 6]) * s.S[p]) >> 8;
-      rgb = DYE[(warp ? 0 : 512) + Math.min(511, (((back * high) >> 8) * light) >> 8)];
+      const strap = warp ? i & 7 : 8 + (j & 7), light = (((Math.max(0, s.shine[c] + DIP[strap] + RUN[(((s.at[strap] >>> 16) + at * 32) & 65535) >> 6]) * s.S[p]) >> 8) * FALL[Math.min(256, LX[p & 63] + LY[p >> 6])]) >> 8;
+      rgb = DYE[(warp ? 0 : 512) + Math.min(511, ((80 + (((back - 80) * high) >> 8)) * light) >> 8)];
     }
     display.setPixel(p & 63, p >> 6, rgb >> 16, (rgb >> 8) & 255, rgb & 255);
   }
