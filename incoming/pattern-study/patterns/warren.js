@@ -18,9 +18,9 @@
 // Knob 4: Lens. At -1 a long lens, and a few broad stripes fill the panel; at 1 one so wide that it sees behind itself, and the whole maze is a ball.
 // Buttons: K1 tap blows the walls open: the burrow is a web for a moment and the flight shoots through it, and then it heals.
 
-const W = 64, H = 128;
-const NX = 33, NY = 65, NODES = NX * NY; // one ray to every second LED each way, and what lies between is read between
-const BX = 8, BY = 16; // and first one thick ray to eight LEDs each way, to find where the thin ones may start
+const CX = 17, CY = 33, CORNERS = CX * CY; // the corners of squares of four LEDs each way
+const NX = 33, NY = 65, NODES = NX * NY; // and, where a wall ends or bends away in one of those, a node to every second LED
+const BX = 8, BY = 16; // and first of all one thick ray to eight LEDs each way, to find where the thin ones may start
 const TICK = 16667; // microseconds, 60 ticks a second
 const CLOCKS = 8;
 const LIGHTS = 128, PAINTS = 9;
@@ -29,7 +29,7 @@ const RATE = [2100000, 3700000, 6030000, 4230000, 1130000, 2570000, 1630000, 890
 // from far to near: the painted stripe, and the wall between
 const PAINT = [
   [0x040310, 0x1c3cb0, 0x10b0b0, 0x90e050, 0xf8f8a0],
-  [0x000000, 0x000000, 0x030108, 0x080412, 0x10081c],
+  [0x000000, 0x000000, 0x000000, 0x000000, 0x000000],
 ];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -49,8 +49,8 @@ const OVER = new Int32Array(1024); // one over 1024 + i
 for (let i = 0; i < 1024; i++) OVER[i] = Math.floor(33554432 / (1024 + i));
 const PER = new Int32Array(1024); // one over how fast the paint turns, 32 to a step, and no sharper than a landing is sure
 for (let i = 0; i < 1024; i++) PER[i] = Math.min(180, Math.floor(130000 / (32 * i + 16)));
-const FOG = new Int32Array(160); // Q8, how much of the light comes back from there, 1024 to a step where it is thickest
-for (let i = 0, v = 108 * 65536; i < 160; i++) {
+const FOG = new Int32Array(128); // Q8, how much of the light comes back from there, 1024 to a step where it is thickest
+for (let i = 0, v = 108 * 65536; i < 128; i++) {
   FOG[i] = Math.min(256, v >> 14);
   v -= Math.floor(v / 51);
 }
@@ -63,10 +63,10 @@ const root = (n) => {
 // how light a wall is by the square of how squarely it faces the lamp
 const FACE = new Int32Array(257);
 for (let i = 0; i <= 256; i++) FACE[i] = 30 + ((root(i * 256) * 226) >> 8);
-// for each node: how far it is from the middle of the panel, 16ths of an LED, and one over that
-const REACH = new Int32Array(NODES), PART = new Int32Array(NODES);
-for (let j = 0, n = 0; j < NY; j++) for (let i = 0; i < NX; i++, n++) {
-  const x = i * 32 - 504, y = j * 32 - 1016;
+// for each corner: how far it is from the middle of the panel, 16ths of an LED, and one over that
+const REACH = new Int32Array(CORNERS), PART = new Int32Array(CORNERS);
+for (let j = 0, n = 0; j < CY; j++) for (let i = 0; i < CX; i++, n++) {
+  const x = i * 64 - 504, y = j * 64 - 1016;
   REACH[n] = root(x * x + y * y);
   PART[n] = Math.floor(1048576 / REACH[n]);
 }
@@ -89,10 +89,10 @@ const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
 function newState() {
   const s = {
-    AX: new Int16Array(NODES), AY: new Int16Array(NODES), AZ: new Int16Array(NODES), // where each node looks before the head turns, Q12
-    DX: new Int16Array(NODES), DY: new Int16Array(NODES), DZ: new Int16Array(NODES), // and after
+    AX: new Int16Array(CORNERS), AY: new Int16Array(CORNERS), AZ: new Int16Array(CORNERS), // where each corner looks before the head turns, Q12
+    DX: new Int16Array(NODES), DY: new Int16Array(NODES), DZ: new Int16Array(NODES), // and after, and the nodes between them
     S: new Int32Array(NODES), L: new Int32Array(NODES), A: new Int32Array(NODES), B: new Int32Array(NODES), // how far it sees, how light it is there, and two phases of the paint
-    lens: -1, ph: new Uint32Array(CLOCKS), k: new Int32Array(4), z: 0, slide: 0, blow: 0, acc: 0,
+    start: new Int32Array(BX * BY), lens: -1, ph: new Uint32Array(CLOCKS), k: new Int32Array(4), z: 0, slide: 0, blow: 0, acc: 0,
   };
   for (let i = 0; i < CLOCKS; i++) s.ph[i] = rnd32();
   s.z = rnd32() >>> 8;
@@ -100,7 +100,7 @@ function newState() {
 }
 const swing = (s, i, by) => (fine(s.ph[i] >>> 16) * by) >> 14;
 
-// how often the paint turns in a turn of the maze, Q8, across the way ahead and along it. Planets take more stripes, and in the canyon the stripes run nearly along the way.
+// How often the paint turns in a turn of the maze, Q8, across the way ahead and along it. Planets take more stripes, and in the canyon the stripes run nearly along the way.
 // A narrow burrow takes three times as many.
 const extra = (o) => Math.max(0, (o >> 7) - 1024);
 const tight = (k, o) => 512 + (Math.max(0, k) >> 8) + extra(o);
@@ -117,10 +117,9 @@ function step(s, want) {
 }
 
 // the maze: a mix of the gyroid and one other surface, solid where the sum is over a height
-let GY = 256, PL = 0, CA = 0, high = 0, zed = 0;
-let hitS = 0, hitL = 0, hitA = 0, hitB = 0, slide = 0, lines = 512, along = 512, clear = 256, far = 150000;
-function deep(X, Y, Z) {
-  const a = (X >> 6) & 1023, b = (Y >> 6) & 1023, c = (Z >> 6) & 1023;
+let GY = 256, PL = 0, CA = 0, high = 0, zed = 0, slide = 0, lines = 512, along = 512, clear = 256, far = 100000;
+function deep(dx, dy, dz, s) {
+  const a = ((dx * s) >> 18) & 1023, b = ((dy * s) >> 18) & 1023, c = ((dz * s + zed * 4096) >> 18) & 1023;
   const cx = SIN[a + 256], cy = SIN[b + 256], cz = SIN[c + 256];
   let g = 0;
   if (GY) g = ((SIN[b] * cz + SIN[c] * SIN[a] - cx * cy) >> 14) * GY;
@@ -128,38 +127,43 @@ function deep(X, Y, Z) {
   if (CA) g += (((cy * cz) >> 17) - ((cx * 3) >> 1)) * CA;
   return (g >> 8) - high;
 }
-// one ray from s on: where it lands, how light it is there and what is painted there
-function ray(dx, dy, dz, s) {
-  let X = 0, Y = 0, Z = 0, g = 0;
+// The ray of node n, from s on. A step is nine sixteenths of what the sum lacks, and twice that when the last one did not bring it half of the way. One that went too far into a wall comes back.
+function ray(st, n, s) {
+  const dx = st.DX[n], dy = st.DY[n], dz = st.DZ[n];
+  let g = -536870912;
   for (let i = 0; i < 24; i++) {
-    X = (dx * s) >> 12, Y = (dy * s) >> 12, Z = (dz * s) >> 12;
-    g = deep(X, Y, zed + Z);
-    if (g > -300 || s >= far) break;
-    s += ((-g * 160) >> 8) + 60;
+    const was = g;
+    g = deep(dx, dy, dz, s);
+    if ((g >= -600 && g <= 1500) || s >= far) break;
+    const by = ((-g * 9) >> 4) + 60;
+    s += 2 * g < was ? by * 2 : by;
   }
-  if (s >= far) {
-    hitS = s, hitL = 0, hitA = (((X + Y) * lines + Z * along) >> 8) + slide, hitB = ((X - Y) * 5) >> 1;
-    return;
+  land(st, n, s, g);
+}
+// where it lands: how light it is there and what is painted there
+function land(st, n, s, g) {
+  const dx = st.DX[n], dy = st.DY[n], dz = st.DZ[n];
+  let X = (dx * s) >> 12, Y = (dy * s) >> 12, Z = (dz * s) >> 12, l = 0;
+  if (s < far) {
+    const a = (X >> 6) & 1023, b = (Y >> 6) & 1023, c = ((zed + Z) >> 6) & 1023;
+    const sx = SIN[a], sy = SIN[b], sz = SIN[c], cx = SIN[a + 256], cy = SIN[b + 256], cz = SIN[c + 256];
+    let nx = 0, ny = 0, nz = 0; // the way the wall faces, Q12
+    if (GY) nx = ((sx * cy + sz * cx) >> 16) * GY, ny = ((cx * sy + cy * cz) >> 16) * GY, nz = ((cz * sx - sy * sz) >> 16) * GY;
+    if (PL) nx += (sx >> 2) * PL, ny += (sy >> 2) * PL, nz -= (sz >> 2) * PL;
+    if (CA) nx += ((sx * 3) >> 3) * CA, ny -= ((cz * sy) >> 19) * CA, nz -= ((sz * cy) >> 19) * CA;
+    nx >>= 8, ny >>= 8, nz >>= 8;
+    // the table left something out, and the wall is a little further on than the ray was carried
+    const to = (nx * dx + ny * dy + nz * dz) >> 12, at = g + (((nx * (X & 63) + ny * (Y & 63) + nz * ((zed + Z) & 63)) * 25) >> 16);
+    const more = to > 200 ? Math.max(-(s >> 1), Math.trunc((clip(at, -32768, 32768) * -2607) / to)) : 0;
+    const rim = at < -600 && (to <= 200 || more > s >> 2); // or it slid along it till it was out of steps, and this is its rim
+    if (!rim) s += more, X = (dx * s) >> 12, Y = (dy * s) >> 12, Z = (dz * s) >> 12;
+    // the square of the cosine between it and the ray, for the lamp is at the eye
+    const t = to * to, nn = nx * nx + ny * ny + nz * nz + 1, h = Math.clz32(nn);
+    const face = rim ? 44 : FACE[Math.min(256, (((t << (h - 1)) >>> 20) * OVER[((nn << h) >>> 21) & 1023]) >> 17)];
+    // and the last of the light fades out where the rays end
+    l = (((face * FOG[Math.min(127, ((s >> 10) * clear) >> 8)]) >> 8) * clip((far - s) >> 6, 0, 255)) >> 8;
   }
-  const a = (X >> 6) & 1023, b = (Y >> 6) & 1023, c = ((zed + Z) >> 6) & 1023;
-  const sx = SIN[a], sy = SIN[b], sz = SIN[c], cx = SIN[a + 256], cy = SIN[b + 256], cz = SIN[c + 256];
-  let nx = 0, ny = 0, nz = 0; // the way the wall faces, Q12
-  if (GY) nx = ((sx * cy + sz * cx) >> 16) * GY, ny = ((cx * sy + cy * cz) >> 16) * GY, nz = ((cz * sx - sy * sz) >> 16) * GY;
-  if (PL) nx += (sx >> 2) * PL, ny += (sy >> 2) * PL, nz -= (sz >> 2) * PL;
-  if (CA) nx += ((sx * 3) >> 3) * CA, ny -= ((cz * sy) >> 19) * CA, nz -= ((sz * cy) >> 19) * CA;
-  nx >>= 8, ny >>= 8, nz >>= 8;
-  const to = (nx * dx + ny * dy + nz * dz) >> 12;
-  g += ((nx * (X & 63) + ny * (Y & 63) + nz * ((zed + Z) & 63)) * 25) >> 16; // what the table left out
-  // the wall is a little further on than the ray was carried, or the ray slid along it till it was out of steps, and that is its rim
-  const more = to > 200 ? Math.max(-(s >> 1), Math.trunc((clip(g, -32768, 32768) * -2607) / to)) : 0, rim = g <= -300 && (to <= 200 || more > s >> 2);
-  if (!rim) s += more, X = (dx * s) >> 12, Y = (dy * s) >> 12, Z = (dz * s) >> 12;
-  hitS = s;
-  hitA = (((X + Y) * lines + Z * along) >> 8) + slide;
-  hitB = ((X - Y) * 5) >> 1;
-  // the square of the cosine between it and the ray, for the lamp is at the eye
-  const t = to * to, nn = nx * nx + ny * ny + nz * nz + 1, h = Math.clz32(nn);
-  const face = rim ? 44 : FACE[Math.min(256, (((t << (h - 1)) >>> 20) * OVER[((nn << h) >>> 21) & 1023]) >> 17)];
-  hitL = (((face * FOG[Math.min(159, ((s >> 10) * clear) >> 8)]) >> 8) * clip((far - s) >> 6, 0, 255)) >> 8; // and the last of it fades out where the rays end
+  st.S[n] = s, st.L[n] = l, st.A[n] = (((X + Y) * lines + Z * along) >> 8) + slide, st.B[n] = ((X - Y) * 5) >> 1;
 }
 
 export function setup() {}
@@ -176,93 +180,150 @@ export function update(dt, input, params) {
 }
 
 const line = (v, a, b, c) => (v < 512 ? a + (((b - a) * v) >> 9) : b + (((c - b) * (v - 512)) >> 9));
-let wide = 0;
-// where every node looks: the further from the middle, the further round
+// where every corner looks: the further from the middle, the further round
 function grind(s, lens) {
   if (s.lens === lens) return;
   s.lens = lens;
-  for (let j = 0, n = 0; j < NY; j++) for (let i = 0; i < NX; i++, n++) {
+  for (let j = 0, n = 0; j < CY; j++) for (let i = 0; i < CX; i++, n++) {
     const th = (REACH[n] * lens) >> 8, r = (fine(th) * PART[n]) >> 14;
-    s.AX[n] = ((i * 32 - 504) * r) >> 8;
-    s.AY[n] = ((j * 32 - 1016) * r) >> 8;
+    s.AX[n] = ((i * 64 - 504) * r) >> 8;
+    s.AY[n] = ((j * 64 - 1016) * r) >> 8;
     s.AZ[n] = fine(th + 16384) >> 2;
   }
 }
-
-export function draw(display, params) {
-  const s = params.st, { AX, AY, AZ, DX, DY, DZ, S, L, A, B, ph } = s;
-  const k1 = (s.k[0] + 128) >> 8, k3 = (s.k[2] + 128) >> 8, k4 = (s.k[3] + 128) >> 8;
-  const blown = Math.min(256, s.blow >> 7), k2 = ((((s.k[1] + 128) >> 8) * (256 - blown)) >> 8);
-  PL = Math.max(0, k1), CA = Math.max(0, -k1), GY = 256 - PL - CA;
-  high = (GY * line(k2, 22400, 3900, -9500) + PL * line(k2, 40000, 24000, 6000) + CA * line(k2, 22000, 4000, -9000)) >> 8;
-  zed = (s.z >> 4) & 0xffff, slide = s.slide, lines = tight(s.k[0], s.k[1]), along = lane(s.k[0], s.k[1]), far = 150000 - Math.max(0, 512 - k2) * 96, clear = 256 - ((abs(k1) * 90) >> 8);
-  // the lens: how far round it sees at the end of the panel, 65536ths of a turn to 16 LEDs
-  const lens = 2600 + Math.trunc(((k4 - 15) * (k4 < 15 ? 1500 : 4100)) / (k4 < 15 ? 271 : 241));
-  grind(s, lens);
-  // the head turns
-  const roll = (ph[0] >>> 16) + swing(s, 1, 6000), still = 256 - ((CA * 5) >> 3), yaw = swing(s, 2, (4400 * still) >> 8), nod = swing(s, 3, (5200 * still) >> 8);
+// the head turns
+function turn(s) {
+  const { AX, AY, AZ, DX, DY, DZ, ph } = s;
+  const still = 256 - ((CA * 5) >> 3), roll = (ph[0] >>> 16) + swing(s, 1, 6000), yaw = swing(s, 2, (4400 * still) >> 8), nod = swing(s, 3, (5200 * still) >> 8);
   const cr = fine(roll + 16384), sr = fine(roll), cy = fine(yaw + 16384), sy = fine(yaw), cp = fine(nod + 16384), sp = fine(nod);
   const crsy = (cr * sy) >> 14, srsy = (sr * sy) >> 14;
   const m0 = (cr * cy) >> 14, m1 = -((sr * cy) >> 14), m2 = sy;
   const m3 = (sr * cp - crsy * sp) >> 14, m4 = (cr * cp + srsy * sp) >> 14, m5 = (cy * sp) >> 14;
   const m6 = (-crsy * cp - sr * sp) >> 14, m7 = (srsy * cp - cr * sp) >> 14, m8 = (cy * cp) >> 14;
-  for (let n = 0; n < NODES; n++) {
-    const a = AX[n], b = AY[n], c = AZ[n];
+  for (let j = 0, k = 0; j < CY; j++) for (let i = 0; i < CX; i++, k++) {
+    const a = AX[k], b = AY[k], c = AZ[k], n = (j * NX + i) * 2;
     DX[n] = (a * m0 + b * m1 + c * m2) >> 14;
     DY[n] = (a * m3 + b * m4 + c * m5) >> 14;
     DZ[n] = (a * m6 + b * m7 + c * m8) >> 14;
   }
+}
+
+const least = (v, a, b, c, d) => Math.min(v[a], v[b], v[c], v[d]), most = (v, a, b, c, d) => Math.max(v[a], v[b], v[c], v[d]);
+export function draw(display, params) {
+  const s = params.st, { DX, DY, DZ, S, L, A, B, start } = s;
+  const k1 = (s.k[0] + 128) >> 8, k3 = (s.k[2] + 128) >> 8, k4 = (s.k[3] + 128) >> 8;
+  const k2 = (((s.k[1] + 128) >> 8) * (256 - Math.min(256, s.blow >> 7))) >> 8, bare = Math.max(0, 512 - k2), dots = Math.max(0, k3) >> 1;
+  PL = Math.max(0, k1), CA = Math.max(0, -k1), GY = 256 - PL - CA;
+  high = (GY * line(k2, 22400, 3900, -9500) + PL * line(k2, 40000, 24000, 6000) + CA * line(k2, 22000, 4000, -9000)) >> 8;
+  zed = (s.z >> 4) & 0xffff, slide = s.slide, lines = tight(s.k[0], s.k[1]), along = lane(s.k[0], s.k[1]);
+  far = 100000 - bare * 40, clear = 256 - ((abs(k1) * 90) >> 8);
+  // the lens: how far round it sees at the end of the panel, 65536ths of a turn to 16 LEDs
+  const lens = 2400 + Math.trunc(((k4 - 15) * (k4 < 15 ? 1300 : 3700)) / (k4 < 15 ? 271 : 241)), dim = 70 + Math.max(0, (k4 - 15) >> 3);
+  grind(s, lens);
+  turn(s);
+
   // the thick rays: each goes on while there is room in the air for its whole width
   const half = (lens * 600) >> 12; // Q12 of a radian
-  for (let v = 0; v < BY; v++) for (let u = 0; u < BX; u++) {
-    const m = (v * 4 + 2) * NX + u * 4 + 2, dx = DX[m], dy = DY[m], dz = DZ[m];
+  for (let v = 0, k = 0; v < BY; v++) for (let u = 0; u < BX; u++, k++) {
+    const m = (v * 4 + 2) * NX + u * 4 + 2;
     let z = 1000;
     for (let i = 0; i < 8; i++) {
-      const g = deep((dx * z) >> 12, (dy * z) >> 12, zed + ((dz * z) >> 12)), room = ((-g * 94) >> 8) - ((z * half) >> 12);
+      const room = ((-deep(DX[m], DY[m], DZ[m], z) * 120) >> 8) - ((z * half) >> 12);
       if (room < 700 || z >= far) break;
       z += room;
     }
-    // the four nodes each way of the block, and at the end of the panel one more
-    const i1 = u === BX - 1 ? 5 : 4, j1 = v === BY - 1 ? 5 : 4;
-    for (let j = 0; j < j1; j++) for (let i = 0; i < i1; i++) {
-      const n = (v * 4 + j) * NX + u * 4 + i;
-      ray(DX[n], DY[n], DZ[n], z);
-      S[n] = hitS, L[n] = hitL, A[n] = hitA, B[n] = hitB;
-    }
+    start[k] = z;
   }
+  // The corners send their rays from there. Every other one does without where the four round it lie on one smooth wall, but not in the web, whose struts are thin.
+  const begin = (i, j) => start[Math.min(j >> 1, BY - 1) * BX + Math.min(i >> 1, BX - 1)];
+  for (let j = 0; j < CY; j++) for (let i = 0; i < CX; i++) if (bare || !((i ^ j) & 1)) ray(s, (j * NX + i) * 2, begin(i, j));
+  if (!bare) for (let j = 0; j < CY; j++) for (let i = 1 - (j & 1); i < CX; i += 2) {
+    const n = (j * NX + i) * 2, a = n - 2, b = n + 2, c = n - 2 * NX, d = n + 2 * NX;
+    if (i && j && i < CX - 1 && j < CY - 1) {
+      const lo = least(S, a, b, c, d), hi = most(S, a, b, c, d);
+      if (hi - lo < (lo >> 3) + 2500 || (hi < far && most(L, a, b, c, d) < dim >> 1)) {
+        for (const V of [S, L, A, B]) V[n] = (V[a] + V[b] + V[c] + V[d]) >> 2;
+        continue;
+      }
+    }
+    ray(s, n, begin(i, j));
+  }
+
   // the paint: how much of each phase, and how much more than half of the wall it takes
-  const dots = Math.max(0, k3), pa = 256 - (dots >> 1), pb = dots >> 1, bare = Math.max(0, 512 - k2), more = (k3 < 0 ? -k3 * 80 : -k3 * 10) + bare * 40 + 1500;
-  const paint = (a, b, per) => {
-    const v = ((cos(a) * pa + (pb ? cos(b) * pb : 0)) >> 8) + more;
-    return clip(((v * per) >> 14) + 4, 0, 8) * LIGHTS;
+  const pa = 256 - dots, more = (k3 < 0 ? -k3 * 80 : -k3 * 10) + bare * 40 + 1500;
+  const level = (a, b, per) => {
+    const v = (dots ? (cos(a) * pa + cos(b) * dots) >> 8 : cos(a)) + more;
+    return clip(((v * per) >> 14) + 4, 0, 8);
   };
-  const turn = (lens * 200) >> 6; // how fast the paint turns from node to node, by how far off the wall is
-  for (let j = 0; j < 64; j++) for (let i = 0, n = j * NX; i < 32; i++, n++) {
-    const s0 = S[n], s1 = S[n + 1], s2 = S[n + NX], s3 = S[n + NX + 1];
-    const near = Math.min(s0, s1, s2, s3), last = Math.max(s0, s1, s2, s3);
-    if (near >= far) continue;
-    const a0 = A[n], b0 = B[n], l0 = L[n];
-    if (last - near < (near >> 2) + 1500) {
-      const a1 = A[n + 1] - a0, a2 = A[n + NX] - a0, a3 = A[n + NX + 1] - a0, b1 = B[n + 1] - b0, b2 = B[n + NX] - b0, b3 = B[n + NX + 1] - b0;
-      const l1 = L[n + 1], l2 = L[n + NX], l3 = L[n + NX + 1];
-      const slope = Math.max(abs(a1), abs(a2)) + (Math.min(abs(a1), abs(a2)) >> 1), per = PER[Math.min(1023, slope >> 5)];
-      const c0 = COL[paint(a0, b0, per) + (l0 >> 1)], c1 = COL[paint(a0 + (a1 >> 1), b0 + (b1 >> 1), per) + ((l0 + l1) >> 2)];
-      const c2 = COL[paint(a0 + (a2 >> 1), b0 + (b2 >> 1), per) + ((l0 + l2) >> 2)], c3 = COL[paint(a0 + ((a1 + a2 + a3) >> 2), b0 + ((b1 + b2 + b3) >> 2), per) + ((l0 + l1 + l2 + l3) >> 3)];
-      if (c0) display.setPixel(i * 2, j * 2, c0 >> 16, (c0 >> 8) & 255, c0 & 255);
-      if (c1) display.setPixel(i * 2 + 1, j * 2, c1 >> 16, (c1 >> 8) & 255, c1 & 255);
-      if (c2) display.setPixel(i * 2, j * 2 + 1, c2 >> 16, (c2 >> 8) & 255, c2 & 255);
-      if (c3) display.setPixel(i * 2 + 1, j * 2 + 1, c3 >> 16, (c3 >> 8) & 255, c3 & 255);
+  const put = (x, y, p, l) => {
+    const c = COL[p * LIGHTS + l];
+    if (c) display.setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
+  };
+  const sharp = (a1, a2) => PER[Math.min(1023, (Math.max(abs(a1), abs(a2)) + (Math.min(abs(a1), abs(a2)) >> 1)) >> 5)];
+  const by = (lens * 200) >> 6, blur = (d) => PER[Math.min(1023, ((d >> 8) * by) >> 13)]; // how fast the paint turns from node to node, by how far off the wall is
+  const halfway = (n, a, b) => {
+    DX[n] = (DX[a] + DX[b]) >> 1, DY[n] = (DY[a] + DY[b]) >> 1, DZ[n] = (DZ[a] + DZ[b]) >> 1;
+  };
+
+  // a square of four LEDs each way on one smooth wall, or in the dark: everything is read between its corners
+  const large = (n, x, y) => {
+    const q = n + 2, r = n + 2 * NX, w = r + 2, per = sharp((A[q] - A[n]) >> 1, (A[r] - A[n]) >> 1);
+    let all = -1; // one paint all over
+    if (!dots && most(A, n, q, r, w) - least(A, n, q, r, w) < 16384) {
+      const v = level(A[n], 0, per) + level(A[q], 0, per) + level(A[r], 0, per) + level(A[w], 0, per);
+      if (v === 0 || v === 32) all = v >> 2;
+    }
+    for (let v = 0; v < 4; v++) {
+      const l0 = (L[n] * 4 + (L[r] - L[n]) * v) * 4, l1 = (L[q] * 4 + (L[w] - L[q]) * v) * 4, d = (l1 - l0) >> 2;
+      const a0 = A[n] * 4 + (A[r] - A[n]) * v, da = (A[q] * 4 + (A[w] - A[q]) * v - a0) >> 2;
+      const b0 = B[n] * 4 + (B[r] - B[n]) * v, db = (B[q] * 4 + (B[w] - B[q]) * v - b0) >> 2;
+      for (let u = 0; u < 4; u++) put(x + u, y + v, all < 0 ? level((a0 + u * da) >> 2, (b0 + u * db) >> 2, per) : all, (l0 + u * d) >> 5);
+    }
+  };
+  // a square of two LEDs each way
+  const small = (n, x, y) => {
+    const q = n + 1, r = n + NX, w = r + 1, lo = least(S, n, q, r, w), hi = most(S, n, q, r, w);
+    if (lo >= far) return;
+    if (hi - lo < (lo >> 2) + 1500) {
+      const per = sharp(A[q] - A[n], A[r] - A[n]);
+      put(x, y, level(A[n], B[n], per), L[n] >> 1);
+      put(x + 1, y, level((A[n] + A[q]) >> 1, (B[n] + B[q]) >> 1, per), (L[n] + L[q]) >> 2);
+      put(x, y + 1, level((A[n] + A[r]) >> 1, (B[n] + B[r]) >> 1, per), (L[n] + L[r]) >> 2);
+      put(x + 1, y + 1, level((A[n] + A[q] + A[r] + A[w]) >> 2, (B[n] + B[q] + B[r] + B[w]) >> 2, per), (L[n] + L[q] + L[r] + L[w]) >> 3);
+      return;
+    }
+    // The edge of something with more behind it: these LEDs look for themselves which of the two they see. The near one bends away behind its edge, so
+    // they look at three places from its depth on, and at the top of the arc through the three. It is darker there, for it turns its side to the lamp.
+    put(x, y, level(A[n], B[n], blur(S[n])), L[n] >> 1);
+    for (let e = 1; e < 4; e++) {
+      const o = n + (e & 1) + (e >> 1) * NX, near = Math.min(S[n], S[o]), last = Math.max(S[n], S[o]), X = x + (e & 1), Y = y + (e >> 1);
+      if (last - near < (near >> 2) + 1500 || near >= far) {
+        put(X, Y, level((A[n] + A[o]) >> 1, (B[n] + B[o]) >> 1, blur((S[n] + S[o]) >> 1)), (L[n] + L[o]) >> 2);
+        continue;
+      }
+      const dx = (DX[n] + DX[o]) >> 1, dy = (DY[n] + DY[o]) >> 1, dz = (DZ[n] + DZ[o]) >> 1, d = near >> 4;
+      const g0 = deep(dx, dy, dz, near) >> 4, g1 = deep(dx, dy, dz, near + d) >> 4, g2 = deep(dx, dy, dz, near + 2 * d) >> 4, bend = 2 * g1 - g0 - g2, lean = g2 - g0;
+      const hit = Math.max(g0, g1, g2) > -12 || (bend > 0 && abs(lean) < 4 * bend && (g1 + 12) * 8 * bend + lean * lean > 0), m = S[n] < S[o] === hit ? n : o;
+      put(X, Y, level(A[m], B[m], blur(S[m])), hit ? (L[m] * 5) >> 4 : L[m] >> 1);
+    }
+  };
+  for (let j = 0; j < CY - 1; j++) for (let i = 0; i < CX - 1; i++) {
+    const n = (j * NX + i) * 2, q = n + 2, r = n + 2 * NX, w = r + 2, lo = least(S, n, q, r, w), hi = most(S, n, q, r, w);
+    if (lo >= far) continue;
+    if (hi - lo < (lo >> 3) + 2500 || most(L, n, q, r, w) < dim) {
+      large(n, i * 4, j * 4);
       continue;
     }
-    // the edge of something with more behind it: these LEDs each send their own ray
-    for (let q = 0; q < 4; q++) {
-      if (q) {
-        const w = n + (q & 1) + (q >> 1) * NX;
-        ray((DX[n] + DX[w]) >> 1, (DY[n] + DY[w]) >> 1, (DZ[n] + DZ[w]) >> 1, near - (near >> 4));
-      } else hitS = s0, hitL = l0, hitA = a0, hitB = b0;
-      const per = PER[Math.min(1023, ((hitS >> 8) * turn) >> 13)];
-      const c = COL[paint(hitA, hitB, per) + (hitL >> 1)];
-      if (c) display.setPixel(i * 2 + (q & 1), j * 2 + (q >> 1), c >> 16, (c >> 8) & 255, c & 255);
+    // Something ends in here. Four nodes on its sides and one in the middle cut it in four: between two corners at one depth a node is read, and else it sends a ray.
+    for (const [m, a, b] of [[n + 1, n, q], [n + NX, n, r], [q + NX, q, w], [r + 1, r, w]]) {
+      halfway(m, a, b);
+      const near = Math.min(S[a], S[b]);
+      if (Math.max(S[a], S[b]) - near < (near >> 3) + 2500 || near >= far) for (const V of [S, L, A, B]) V[m] = (V[a] + V[b]) >> 1;
+      else ray(s, m, near - (near >> 3));
     }
+    const m = n + NX + 1;
+    halfway(m, n, w);
+    ray(s, m, lo - (lo >> 3));
+    small(n, i * 4, j * 4), small(n + 1, i * 4 + 2, j * 4), small(n + NX, i * 4, j * 4 + 2), small(m, i * 4 + 2, j * 4 + 2);
   }
 }
