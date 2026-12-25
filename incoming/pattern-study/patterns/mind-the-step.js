@@ -21,13 +21,12 @@
 const W = 64, H = 128;
 const TICK = 16667; // microseconds, 60 ticks a second
 const MOST = 28; // flights there is room for
-const SOFT = 1536; // how far a flight's shadow falls, Q8 LEDs
 // Eight steps in the light, the same eight in the dark, and the edge of a step in the dark, in the light and full in the lamp.
 const LIGHT = [0x06606c, 0x0a8c94, 0x40d0c8, 0x0a8c94, 0x06606c, 0x044850, 0x043840, 0x044850];
 const DARK = [0x3c1880, 0x5020a0, 0x6c38c8, 0x5020a0, 0x3c1880, 0x2c1060, 0x200c4c, 0x2c1060];
 const EDGE = [0xb85c30, 0xffa868, 0xfff0cc];
-// at each whole turn of Flights: how many, how far one reaches in LEDs, how deep a step is in Q8 LEDs, and the ticks from one flight to the next
-const COUNT = [3, 6, 10, 14, 20], REACH = [100, 72, 54, 34, 25], STEP = [3328, 2688, 2176, 1728, 1344], EVERY = [170, 130, 100, 66, 42];
+// at each whole turn of Flights: how many, how far one reaches in LEDs, how deep a step is in Q8 LEDs, how far the shadow falls, and the ticks from one flight to the next
+const COUNT = [3, 6, 10, 14, 17], REACH = [100, 72, 54, 34, 27], STEP = [3328, 2688, 2176, 1728, 1344], SHADE = [1536, 1536, 1536, 1152, 640], EVERY = [170, 130, 100, 66, 42];
 const QUARTER = 1073741824, EIGHTH = 536870912; // of a turn, 2^32 to a whole one
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -46,6 +45,7 @@ const sin = (a) => {
 const OVER = new Int32Array(1280); // one over a distance in eighths of an LED, Q16
 for (let i = 0; i < 1280; i++) OVER[i] = Math.floor(65536 / (i + 1));
 const over = (d) => OVER[Math.min(1279, d >> 5)];
+const LONG = new Int32Array(257);
 const rnd = () => Math.floor(Math.random() * 4294967296) >>> 0;
 const along = (T, k) => {
   const i = Math.min(3, k >> 8);
@@ -153,41 +153,42 @@ export function update(dt, input, params) {
 }
 
 export function draw(display, params) {
-  const s = params.st, { F, LUT } = s, n = F.length, cut = (s.k[0] + 128) >> 8, round = Math.max(0, cut), hollow = (s.k[2] + 128) >> 8, march = (s.k[3] + 128) >> 8, step = along(STEP, (s.k[1] + 128) >> 8);
+  const s = params.st, { F, LUT } = s, n = F.length, cut = (s.k[0] + 128) >> 8, round = Math.max(0, cut), hollow = (s.k[2] + 128) >> 8, march = (s.k[3] + 128) >> 8;
+  const step = along(STEP, (s.k[1] + 128) >> 8), soft = along(SHADE, (s.k[1] + 128) >> 8), fade = Math.floor(65536 / soft);
   if (hollow !== s.hollow || step !== s.step) paint(s, hollow, step);
   // the fan: how many edges go out through each side, and how much of the steps still runs round
   const fan = march < -20 ? -20 - march : 0, arms = fan ? 1 + (fan > 85 ? 1 : 0) + (fan > 170 ? 1 : 0) : 0;
   const per = Math.floor((256 * Math.max(0, 256 - ((fan * 280) >> 8)) * 256) / step);
+  // how much longer the way to a circle's rim is than to a square's side, Q12, by the slope in 256ths
+  if (round) for (let t = 0; t < 257; t++) LONG[t] = 4096 + ((((t * (2560 + 96 * t)) >> 12) * round) >> 8);
+  const dish = round === 256 && !arms; // a round dish looks the same however it is turned
   // the lamp hangs to the upper left and swings
   const la = 45056 + (sin(s.lamp << 4) >> 2), lx = sin(la + 16384), ly = sin(la);
   // Cut also slides the steps along, three quarters of one to each side.
   const see = F.map((f, i) => {
-    const a = f.a >>> 16, c = sin(a + 16384), d = sin(a), lu = (lx * c + ly * d) >> 14, lv = (ly * c - lx * d) >> 14;
+    const a = dish ? 0 : f.a >>> 16, c = sin(a + 16384), d = sin(a), lu = (lx * c + ly * d) >> 14, lv = (ly * c - lx * d) >> 14;
     const lit = [-lv, lu, lv, -lu].map((q) => clip((q * 15 + 294912) >> 11, 0, 255)); // how squarely its top, right, bottom and left sides face the lamp
-    return { f, c, d, lu, lv, lit, ph: (f.ph + cut * 192) >>> 0, r: i ? f.r : 1 << 28, far: i ? f.r + (f.r >> 1) + SOFT : 1 << 28, u: 0, v: 0 }; // the oldest is the floor and has no end
+    const dark = lit.map((q) => (220 - (mid(q, 140, round) >> 1)) * fade); // a side turned away throws the deeper shadow
+    return { f, c, d, lit, dark, ph: (f.ph + cut * 192) >>> 0, r: i ? f.r : 1 << 28, far: i ? f.r + (f.r >> 1) + soft : 1 << 28, u: 0, v: 0, l: 0 }; // the oldest is the floor and has no end
   }).reverse();
   for (let y = 0; y < H; y++) {
     const row = see.filter((q) => abs(y * 256 + 128 - q.f.y) <= q.far);
     for (const q of row) {
       const dx = 128 - q.f.x, dy = y * 256 + 128 - q.f.y;
-      q.u = (dx * q.c + dy * q.d) >> 6, q.v = (dy * q.c - dx * q.d) >> 6;
+      q.u = (dx * q.c + dy * q.d) >> 6, q.v = (dy * q.c - dx * q.d) >> 6, q.l = (dx * lx + dy * ly) >> 8;
     }
     for (let x = 0; x < W; x++) {
       let r = 0, g = 0, b = 0, left = 256, shade = 256;
       for (const q of row) {
         const U = q.u + x * 4 * q.c, V = q.v - x * 4 * q.d, side = U + V > 0 ? (U > V ? 1 : 2) : U > V ? 0 : 3; // top, right, bottom or left
         const wide = (side === 1 ? U : side === 2 ? V : side === 3 ? -U : -V) >> 8, off = (side === 0 ? U : side === 1 ? V : side === 2 ? -U : -V) >> 8;
-        let d = wide, lit = q.lit[side]; // how far out, to a square's side
-        if (round) {
-          const t = (abs(off) * over(wide)) >> 13; // to a circle it is longer by the slope, Q8
-          d += ((((wide * t) >> 8) * (10 + ((96 * t) >> 8)) >> 8) * round) >> 8;
-        }
-        const in_ = q.r - d;
+        const d = round ? (wide * LONG[(abs(off) * over(wide)) >> 13]) >> 12 : wide, in_ = q.r - d; // how far out, and how far in from the rim
+        let lit = q.lit[side];
         if (in_ <= 0) {
-          if (in_ > -SOFT) shade = Math.min(shade, 256 - (((SOFT + in_) * (220 - (lit >> 1)) * 43) >> 16));
+          if (in_ > -soft) shade = Math.min(shade, 256 - (((soft + in_) * q.dark[side]) >> 16));
           continue;
         }
-        if (round) lit += ((clip(((((U >> 8) * q.lu + (V >> 8) * q.lv) >> 12) * over(d) >> 16) + 140, 0, 255) - lit) * round) >> 8;
+        if (round) lit += ((clip((((q.l + x * lx) >> 4) * over(d) >> 16) + 140, 0, 255) - lit) * round) >> 8;
         let p = ((d * per) >>> 8) + q.ph;
         if (arms) p += clip(((off * over(wide)) >> 6) + 32768, 0, 65535) * arms * q.f.hand;
         const face = (lit >> 3) << 8, rim = face | ((p >>> 11) & 224);
