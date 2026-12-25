@@ -25,7 +25,7 @@ const GAP = [2176, 1680, 1216, 800, 544]; // from one sheet to the next at the f
 const RISE = 1600; // how fast they come up, 270 to an LED a second
 const HEART = [0, 10, 24, 40, 58, 76, 95, 115, 136]; // how far under the middle of the panel they come from, in LEDs, over the lower half of K3
 const FAR = [0x000000, 0x0a1612, 0x1c4436, 0x428268, 0x84c4a4, 0xd6f2dc];
-const NEAR = [0x000000, 0x1a0e1a, 0x4a2646, 0x8c5484, 0xc694be, 0xf0d8ea];
+const NEAR = [0x000000, 0x200e1e, 0x5c2652, 0xa85298, 0xdc94cc, 0xf6daf0];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
@@ -179,15 +179,15 @@ export function draw(display, params) {
   const thread = clip(-k4, 0, 256), mist = clip(((k4 - 16) * 274) >> 8, 0, 256), fall = Math.max(5, (gapLed * 6) >> 2), fill = Math.max(5, gapLed);
   for (let i = 0; i <= 256; i++) {
     const q = Math.floor((i * 256) / (4 * fall)), z = Math.floor((i * 256) / (4 * fill));
-    const soft = Math.max(0, Math.floor(272384 / (256 + q * 2 + ((q * q) >> 7) + ((((q * q) >> 8) * q) >> 7))) - 110);
+    const soft = Math.max(0, Math.floor(272384 / (256 + q * 2 + ((q * q) >> 7) + ((((q * q) >> 8) * q) >> 7))) - 130);
     const line = i < 4 ? 1000 : clip(1000 - (i - 4) * 250, 0, 1000);
     LI[i] = mix(mix(soft, line, thread), 760, mist);
     // and the shadow of the sheet in front, by how far above its edge
     SH[i] = mix(256, 20 + Math.floor(60416 / (256 + ((z * z * 5) >> 10))), mist);
   }
   // the first sheet that can show at the lowest place on the panel, or as low as there are sheets for: right at the heart they are smaller than an LED
-  const least = Math.max(s.low, s.high + most - (MOST - 2) * gap), under = Math.floor((least - most) / gap) - 1, base = under * gap + ((s.part * gap) >> 16);
-  const many = Math.min(MOST, Math.floor((s.high + most - base) / gap) + 1);
+  const least = Math.max(s.low, s.high + 2 * most - (MOST - 3) * gap), under = Math.floor((least - most) / gap) - (mist ? 1 : 0), base = under * gap + ((s.part * gap) >> 16);
+  const many = Math.min(MOST, Math.floor((s.high + most - base) / gap) + 2);
   // how high the sheets come along their edges, each no lower than the ones in front of it, so that the first to come over an LED is the one it shows
   const bright = 36 + (s.rush >> 12);
   // where the light comes from, from straight above, as each place round the heart has it
@@ -209,14 +209,14 @@ export function draw(display, params) {
       RAW[b] = h;
       T[o + b] = Math.max(T[o + b - BINS - 1], top + h);
     }
-    const lit = (clip(200 + (top >> 7), 150, 232) - 20 + (own(id, 5) >> 10)) * bright, tone = clip(128 - (top >> 5) + ((own(id, 6) - 32768) >> 9), 0, 255) * 188; // violet near the heart, green far from it
+    const lit = (clip(180 + (top >> 8), 160, 206) + (own(id, 5) >> 10)) * bright, tone = clip(128 - (top >> 5) + ((own(id, 6) - 32768) >> 9), 0, 255) * 210; // orchid near the heart, green far from it
     const room = clip(((gap * LOC[clip(top >> 6, -256, 255) + 256]) >> 9) - 64, 0, 256), hard = (gain * room) >> 8, soft = mix(230, amb, room); // a sheet only two or three LEDs wide has no sides to it
     for (let b = 0; b <= places; b++) {
       // how squarely the light falls on the edge there: a rising edge faces left and a falling one right
       const rise = b === 0 ? (whole ? RAW[1] - RAW[places - 1] : (RAW[1] - RAW[0]) * 2) : b === places ? (whole ? RAW[1] - RAW[places - 1] : (RAW[places] - RAW[places - 1]) * 2) : RAW[b + 1] - RAW[b - 1];
       const t = clip((rise * lean) >> 16, -1023, 1023), c = (((LY[b] * 256 - t * LX[b]) >> 8) * EASE[(t < 0 ? -t : t) >> 2]) >> 8, w0 = clip((16384 + c) >> 7, 0, 256), w = (w0 * w0) >> 8;
       G[o + b] = (lit * (soft + ((w * hard) >> 8))) >> 8;
-      HUE[o + b] = clip(((tone + (256 - w) * 336) >> 8) - 115, 0, 255) >> 4;
+      HUE[o + b] = clip(((tone + (256 - w) * 370) >> 8) - 140, 0, 255) >> 4;
     }
   }
   const fine = Math.floor(49152 / gap), dye = (j, b, f, d, m) => DYE[HUE[j * (BINS + 1) + b] * DEEP + Math.min(DEEP - 1, (((LI[Math.min(256, d)] * (G[j * (BINS + 1) + b] + (((G[j * (BINS + 1) + b + 1] - G[j * (BINS + 1) + b]) * f) >> 8))) >> 8) * m) >> 16)];
@@ -233,7 +233,7 @@ export function draw(display, params) {
         // an LED on an edge shows some of the sheet behind as well
         let k = j + 1, t = 0;
         while (k <= many && (t = top(k) - h) <= e) k++;
-        c = shade(c, near >> 6, k <= many ? dye(k, b, f, (t * loc) >> 12, SH[0]) : 0, 256 - (near >> 6));
+        c = shade(c, near >> 6, k <= many ? dye(k, b, f, (t * loc) >> 12, SH[0]) : 0, Math.min(256, (t * loc) >> 6) - (near >> 6));
       }
       if (c) display.setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
     }
