@@ -2,32 +2,34 @@
 // Title:   Turnstile
 // Family:  wingtiles
 // Fabric:  tiles
-// Idea:    A wall of square tiles in three sizes, bone white and black, each carrying a pair of quarter rings, a bar between two dots or a ring and two dots, cut so that a small tile's ground runs into the figure of the larger one beside it and no seam shows. The wall slides under two mirrors that fold it into a medallion, and thin green rings spread over it from one place after another; every tile a ring reaches swings a quarter turn, so loops open into snakes and snakes close into loops, and the medallion never holds the same face.
+// Idea:    A wall of square tiles in three sizes, cut so that a small tile's ground runs into the figure of the larger one beside it and no seam shows. Most tiles carry bent wire, a pair of quarter rings drawn in a bone line. The rest carry a straight bar or a cross, and those are panes of green glass. The wall slides under two mirrors that fold it into a medallion, and every second or two a ring spreads over it from somewhere: each tile it reaches swings a quarter turn, so loops open into snakes and a bar that lay across stands up, and the ring's own green runs along the lines behind it.
 // Author:  patternflow-lab
 // Date:    2026-12-25
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 695; Truchet's tiles in Smith's quarter-circle form, in the multi-scale form of Christopher Carlson (2018), where a tile a level down swaps figure and ground and grows a disc at each corner; here each tile is turned about its own centre by rings that reach only part of the wall, the wall is a torus that drifts under the mirrors, and edges are softened by the distance to each ring edge taken from squared distances without a root
+// Lineage: original, pattern round 695; Truchet's tiles in Smith's quarter-circle form, in the multi-scale form of Christopher Carlson (2018), where a tile a level down swaps figure and ground and grows a disc at each corner; here each tile is turned about its own centre by rings that reach only part of the wall, the wall is a torus that drifts under the mirrors, straight tiles share it with bent ones, and the line is drawn from how far each LED lies inside an edge, taken from squared distances without a root
 // Round:   695
 // ===============================
 // @matrix 64x128
-// @knobs Mirror=-1..1, Split=0..4, Stroke=-1..1, Hatch=-1..1
+// @knobs Fold=-1..1, Split=0..4, Bend=-1..1, Stroke=-1..1
 //
-// Knob 1: Mirror. How the wall is folded. At -1 it is not: one maze sliding from edge to edge. Toward 0 a mirror comes in from the right and one from below until the wall is a medallion, the same in all four quarters. Past 0 the quarters fold again and again into a wallpaper of small repeats.
-// Knob 2: Split. How far the tiles are cut up. At 0 eight great tiles, rings ten LEDs thick; at 2 three sizes side by side; at 4 a hundred and twenty-eight small ones, a fine lace.
-// Knob 3: Stroke. How the figure is inked. At -1 only its outline, a drawing in white wire; at 0 solid; toward 1 it lifts off the wall and throws a green shadow down and to the right.
-// Knob 4: Hatch. How the wall is ruled. At 0 it is not: solid white on solid black. Toward -1 the white is ruled away into level bars two LEDs thick, the figure seen through a blind. Toward 1 the black is ruled instead, with upright pinstripes four LEDs apart, so nothing on the wall stays dark.
-// Buttons: K1 tap sends one fast ring out from where the mirrors cross, the middle of the panel until Mirror is turned, and it turns every tile.
+// Knob 1: Fold. How the wall is mirrored. At 0 one mirror stands upright and one lies level, and the wall is a medallion, the same in all four quarters. Toward -1 the upright one leaves and the level ones crowd to 8 LEDs apart: one strip repeated down the panel, which reads as chains hanging side by side. Toward 1 the level one leaves and the upright ones crowd instead, and the wall is bands lying one over another.
+// Knob 2: Split. How far the tiles are cut up. At 0 eight great tiles in a heavy line; at 2 three sizes side by side; at 4 a hundred and twenty-eight small ones, a fine mesh.
+// Knob 3: Bend. How many tiles are bent. At 1 all of them: wire curls and nothing else. At 0 one in seven is straight, a glass bar or a cross among the curls. At -1 every tile is straight, the discs at the corners are squares and the glass is pale: a lattice window.
+// Knob 4: Stroke. How the figure is inked. At -1 a bare line and no glass. At 0 the line, and glass in the straight tiles. By 0.5 the line has filled into solid bone, and from there to 1 the figure lifts off the wall and throws a green shadow down and to the right.
+// Buttons: K1 tap sends one fast ring out from where the mirrors cross, and it turns every tile.
 
 const W = 64, H = 128;
 const TICK = 16667; // microseconds, 60 ticks a second
 const NODES = 168; // 8 tiles of 32 LEDs, 32 of 16 and 128 of 8
 const FIRST = [0, 8, 40], SIZE = [32, 16, 8], ACROSS = [2, 4, 8];
-const TURN = 24; // ticks a quarter turn takes
+const TURN = 30; // ticks a quarter turn takes
 const RIPS = 4;
-const BAND = 40; // the ring that shows is this thick, in 8ths of an LED
-const DRIFT = 123, SWING = 246; // The wall slides one way at 1.2 LEDs a second and swings round that at 2.4, in 6144ths of an LED a tick,
+const BAND = 96; // the green behind a ring's front is this deep, in 8ths of an LED
+const HW = [20, 15, 12]; // half the line's width on each size of tile, in 24ths of an LED
+const DRIFT = 82, SWING = 123; // The wall slides one way at 0.8 LEDs a second and swings round that at 1.2, in 6144ths of an LED a tick,
 const VEER = 9; // and the swing comes round once in two minutes (65536ths of a turn a tick), so the slide never comes back to where it was.
-const BONE = [226, 230, 214], LIVE = [24, 222, 116], SHADE = [0, 150, 84];
+const BONE = [226, 230, 214], GLASS = [0, 96, 60], LIVE = [24, 222, 116], SHADE = [0, 150, 84];
+const DIM = 8; // of 32: an LED this bright is glass, and above it the glass pales into bone
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SIN = new Int32Array(257); // Q12, Bhaskara's rational sine
@@ -46,23 +48,24 @@ const mixed = (a) => {
   a = Math.imul(a ^ (a >>> 15), 0x5bd1e995);
   return (a ^ (a >>> 14)) >>> 0;
 };
-// seven tiles in ten carry two quarter rings, the rest a bar between two dots or one ring and two dots
-const kindOf = (v) => (v < 180 ? 0 : v < 218 ? 1 : 2);
 
 function newState() {
   const s = {
-    seed: 1, acc: 0, now: 0, next: 12, split: -1, a: 64, b: 128, k3: 0, k4: 0, ox: 0, oy: 0, head: 0, vx: 0, vy: 0,
-    q: new Int8Array(NODES), kind: new Uint8Array(NODES), nx: new Uint8Array(NODES), ny: new Uint8Array(NODES), lv: new Uint8Array(NODES),
+    seed: 1, acc: 0, now: 0, next: 12, split: -1, a: 32, b: 64, share: 220, sq: 0, k4: 0, ox: 0, oy: 0, head: 0, vx: 0, vy: 0,
+    q: new Uint8Array(NODES), bend: new Uint8Array(NODES), sort: new Uint8Array(NODES), kind: new Uint8Array(NODES),
+    nx: new Uint8Array(NODES), ny: new Uint8Array(NODES), lv: new Uint8Array(NODES),
     cs: new Int32Array(NODES), sn: new Int32Array(NODES), leaf: new Uint8Array(NODES), deep: new Uint8Array(8), salt: new Uint8Array(32),
     cell: new Uint8Array(128), // the leaf over each 8-LED square of the wall
     wings: new Uint8Array(128), // for each of those squares, which of its four corners carry a white disc (bits 0 to 3) and a black one (bits 4 to 7)
     post: new Uint8Array(128), // the same for each crossing of the 8-LED lines: 1 a white disc, 2 a black one
     V: new Uint8Array(W * H), G: new Uint8Array(W * H),
+    F: new Int32Array(W), // how far inside the figure's edge each LED of the row in hand lies, in 24ths of an LED and no further than 127
+    MAP: new Uint8Array(1536), // what that distance shows as, of 32, for each size of tile, bent and then straight
     DIST: new Uint16Array(33 * 65), // how far it is across and down, in 8ths of an LED
     rx: new Int32Array(RIPS), ry: new Int32Array(RIPS), r0: new Int32Array(RIPS), rp: new Int32Array(RIPS), rr: new Int32Array(RIPS), rd: new Int32Array(RIPS), on: new Uint8Array(RIPS),
     front: new Int32Array(RIPS), amp: new Int32Array(RIPS), PROF: new Uint8Array(BAND), RI: new Int32Array(RIPS), RB: new Int32Array(RIPS),
     XW: new Int32Array(W), XC: new Int32Array(W), XL: new Int32Array(W), YW: new Int32Array(H), YC: new Int32Array(H), YL: new Int32Array(H),
-    FX: new Int32Array(W + 8), FY: new Int32Array(H + 8), LUT: new Int32Array(33 * 16), SHL: new Int32Array(33),
+    FX: new Int32Array(W), FY: new Int32Array(H), LUT: new Int32Array(33 * 16), SHL: new Int32Array(33),
   };
   for (let y = 0; y <= 64; y++) {
     let r = 8 * y;
@@ -72,8 +75,8 @@ function newState() {
       s.DIST[y * 33 + x] = r;
     }
   }
-  // across the ring: up over the first LED and a half, down over the rest
-  for (let k = 0; k < BAND; k++) s.PROF[k] = k < 12 ? (k * 15 + 6) / 12 | 0 : ((BAND - k) * 15 / (BAND - 12)) | 0;
+  // behind the front: full within an LED of it, then falling away over eleven more
+  for (let k = 0; k < BAND; k++) s.PROF[k] = k < 8 ? (k * 15 + 4) / 8 | 0 : ((BAND - k) * 15 / (BAND - 8)) | 0;
   for (let l = 0; l < 3; l++)
     for (let j = 0; j < ACROSS[l] * 2; j++)
       for (let i = 0; i < ACROSS[l]; i++) {
@@ -83,8 +86,12 @@ function newState() {
   for (let v = 0; v <= 32; v++) {
     for (let g = 0; g < 16; g++) {
       const c = [0, 0, 0];
-      // white turns green under a ring, and black lets a quarter of it through
-      for (let k = 0; k < 3; k++) c[k] = (((BONE[k] * (15 - g) + LIVE[k] * g) * v) / (15 * 32) | 0) + ((LIVE[k] * g * (32 - v)) / (15 * 32 * 4) | 0);
+      // Dim light is green glass and bright light is bone. Behind a ring's front both turn the ring's green, and the glass brightens.
+      const lit = clip(v + 3 * (v < 4 ? v : 4), 0, 32);
+      for (let k = 0; k < 3; k++) {
+        const base = v <= DIM ? (GLASS[k] * v * v) / (DIM * DIM) | 0 : (GLASS[k] * (32 - v) + BONE[k] * (v - DIM)) / (32 - DIM) | 0;
+        c[k] = (base * (15 - g) + ((LIVE[k] * lit) >> 5) * g) / 15 | 0;
+      }
       s.LUT[v * 16 + g] = (c[0] << 16) | (c[1] << 8) | c[2];
     }
     s.SHL[v] = (((SHADE[0] * v) >> 5) << 16) | (((SHADE[1] * v) >> 5) << 8) | ((SHADE[2] * v) >> 5);
@@ -100,6 +107,13 @@ const disc = (dx, dy, r, inv) => ((r * r - dx * dx - dy * dy) * inv) >> 16;
 const ring = (dx, dy, r1s, r2s, inv) => {
   const d2 = dx * dx + dy * dy, inner = (d2 - r1s) * 2, outer = r2s - d2;
   return ((inner < outer ? inner : outer) * inv) >> 16;
+};
+// a disc drawn toward the square of the same width: sq of 256 is all the way
+const block = (dx, dy, r, inv, sq) => {
+  const round = disc(dx, dy, r, inv);
+  if (!sq) return round;
+  const ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+  return round + (((r - (ax > ay ? ax : ay) - round) * sq) >> 8);
 };
 // how white an LED is, of 32, that lies f inside an edge
 const ink = (f) => clip(16 + ((f * 341) >> 8), 0, 32);
@@ -187,17 +201,21 @@ export function update(dt, input, params) {
     s.seed = Math.floor(Math.random() * 4294967296) | 0;
     for (let n = 0; n < NODES; n++) {
       const h = mixed(s.seed + n * 31 + 5);
-      s.q[n] = h & 3, s.kind[n] = kindOf((h >>> 8) & 255);
+      s.q[n] = h & 3, s.sort[n] = (h >>> 8) & 255, s.bend[n] = (h >>> 16) & 255;
     }
     const h = mixed(s.seed + 77);
     s.head = h & 65535, s.ox = ((h >>> 16) & 63) * 6144, s.oy = ((h >>> 22) & 127) * 6144;
     const way = mixed(s.seed + 78) & 65535;
     s.vx = (sin(way + 16384) * DRIFT) >> 12, s.vy = (sin(way) * DRIFT) >> 12;
   }
-  const k1 = kn(kv[0], -256, 256), split = kn(kv[1], 0, 1024);
-  s.k3 = kn(kv[2], -256, 256), s.k4 = kn(kv[3], -256, 256);
-  s.a = k1 <= 0 ? 32 + ((-k1 * 32) >> 8) : 32 - ((k1 * 16) >> 8);
-  s.b = k1 <= 0 ? 64 + ((-k1 * 64) >> 8) : 64 - ((k1 * 32) >> 8);
+  const k1 = kn(kv[0], -256, 256), split = kn(kv[1], 0, 1024), k3 = kn(kv[2], -256, 256);
+  s.k4 = kn(kv[3], -256, 256);
+  // how far apart the upright mirrors stand, and the level ones
+  s.a = k1 <= 0 ? 32 + ((-k1 * 32) >> 8) : 32 - ((k1 * 24) >> 8);
+  s.b = k1 <= 0 ? 64 - ((-k1 * 56) >> 8) : 64 + ((k1 * 64) >> 8);
+  // how many tiles in 256 are bent, and how square the discs are
+  s.share = k3 < 0 ? ((256 + k3) * 220) >> 8 : 220 + ((k3 * 36) >> 8);
+  s.sq = k3 < 0 ? -k3 : 0;
   if (split !== s.split) s.split = split, cut(s, split);
   if (input && input.btnPressed && input.btnPressed[0]) {
     let old = 0;
@@ -217,20 +235,20 @@ export function update(dt, input, params) {
     for (let i = 0; i < RIPS; i++) if (s.on[i] && (s.now - s.r0[i]) * 256 > s.rr[i] * s.rp[i] + TURN * 256) settle(s, i);
     if (s.now >= s.next) {
       const h = Math.floor(Math.random() * 4294967296) >>> 0, g = Math.floor(Math.random() * 4294967296) >>> 0;
-      s.next = s.now + 26 + (h & 31);
+      s.next = s.now + 70 + (h & 63);
       let free = -1;
       for (let i = 0; i < RIPS; i++) if (!s.on[i] && free < 0) free = i;
-      // somewhere on the part of the wall that shows, a ring at 49 to 83 LEDs a second that reaches up to half way round that part
-      if (free >= 0) send(s, free, ((h >>> 8) & 63) % s.a, ((h >>> 14) & 127) % s.b, 186 + ((h >>> 21) & 127), 14 + (((g & 63) * (s.a + s.b)) >> 7), g & 64 ? 1 : -1);
-      // Six tiles are looked at, and any of them that is out of sight with three LEDs to spare is dealt again: its figure, its quarter,
+      // somewhere on the part of the wall that shows, a ring at 23 to 38 LEDs a second that reaches up to two thirds of the way round that part
+      if (free >= 0) send(s, free, ((h >>> 8) & 63) % s.a, ((h >>> 14) & 127) % s.b, 400 + ((h >>> 21) & 255), 20 + (((g & 63) * (s.a + s.b)) >> 7), g & 64 ? 1 : -1);
+      // Eight tiles are looked at, and any of them that is out of sight with three LEDs to spare is dealt again: its figure, its quarter,
       // and for a tile of the middle size whether it is cut once more. What slides back into view is not what slid out.
       const sx = ((s.ox >> 8) / 24) | 0, sy = ((s.oy >> 8) / 24) | 0;
       let again = 0;
-      for (let k = 0; k < 6; k++) {
+      for (let k = 0; k < 8; k++) {
         const r = mixed(g + k * 977 + 1), n = r % NODES, size = SIZE[s.lv[n]];
         const dx = (s.nx[n] - (size >> 1) - 3 - sx) & 63, dy = (s.ny[n] - (size >> 1) - 3 - sy) & 127;
         if (!((dx > s.a && dx + size + 6 <= 64) || (dy > s.b && dy + size + 6 <= 128))) continue;
-        s.q[n] = (r >>> 8) & 3, s.kind[n] = kindOf((r >>> 10) & 255);
+        s.q[n] = (r >>> 8) & 3, s.sort[n] = (r >>> 10) & 255, s.bend[n] = mixed(r + 0x51ed27) & 255;
         if (n >= 8 && n < 40) s.salt[n - 8] = (r >>> 18) & 255, again = 1;
       }
       if (again) cut(s, s.split);
@@ -239,10 +257,12 @@ export function update(dt, input, params) {
 }
 
 export function draw(display, params) {
-  const s = params.st, { a, b, k3, V, G, FX, FY, LUT, SHL, wings, cell, DIST, PROF, front, amp, RI, RB, XW, XC, XL, YW, YC, YL } = s;
-  // where every tile stands in its turn
+  const s = params.st, { a, b, sq, V, G, F, MAP, FX, FY, LUT, SHL, wings, cell, DIST, PROF, front, amp, RI, RB, XW, XC, XL, YW, YC, YL } = s;
+  // Where every tile stands in its turn, and what it carries: a bent tile two quarter rings (0) or one ring and two dots (2),
+  // a straight one a bar between two dots (1) or a cross (3).
   for (let n = 0; n < NODES; n++) {
     if (!s.leaf[n]) continue;
+    s.kind[n] = s.bend[n] < s.share ? (s.sort[n] < 232 ? 0 : 2) : s.sort[n] < 128 ? 1 : 3;
     let ang = s.q[n] * 16384;
     for (let i = 0; i < RIPS; i++) {
       if (!s.on[i]) continue;
@@ -253,13 +273,27 @@ export function draw(display, params) {
     }
     s.cs[n] = sin(ang + 16384), s.sn[n] = sin(ang);
   }
-  // how far each ring has come, in 8ths of an LED, and how strong it still is: it thins out over its last 16 LEDs
+  // How the figure is inked: how much of its body shows and how much of its edge. The Lab opens the knob a little past 0, and that is still 0.
+  const k4 = s.k4, body = k4 <= 16 ? 0 : k4 >= 128 ? 256 : (((k4 - 16) * 256) / 112) | 0, edge = 256 - body, lift = k4 > 128 ? ((k4 - 128) * 6 + 128) >> 8 : 0;
+  // A straight tile is glass behind its line, paler the straighter the wall is, and at the bottom of Stroke the glass is gone.
+  let glass = 64 + ((sq * 80) >> 8);
+  if (k4 < 0) glass = (glass * (256 + k4)) >> 8;
+  if (glass < body) glass = body;
+  // what an LED shows that lies e inside the figure's edge: the edge is a line, heavier on a larger tile
+  for (let l = 0; l < 6; l++)
+    for (let e = -127; e <= 127; e++) {
+      const line = clip(16 + (((HW[l % 3] - (e < 0 ? -e : e)) * 341) >> 8), 0, 32), both = (ink(e) * (l < 3 ? body : glass) + line * edge) >> 8;
+      MAP[l * 256 + 127 + e] = both > 32 ? 32 : both;
+    }
+  // How far each ring has come, in 8ths of an LED, and how strong its green still is: it thins out over the ring's last 16 LEDs,
+  // and on a solid figure it is held to three eighths.
+  const gain = 96 + ((160 * edge) >> 8);
   let live = 0;
   for (let i = 0; i < RIPS; i++) {
     amp[i] = 0;
     if (!s.on[i]) continue;
     front[i] = (((s.now - s.r0[i]) * 2048) / s.rp[i]) | 0;
-    amp[i] = clip(s.rr[i] * 8 - front[i], 0, 128) >> 3;
+    amp[i] = (clip(s.rr[i] * 8 - front[i], 0, 128) * gain) >> 11;
     if (amp[i]) live = 1;
   }
   // where on the wall each column and row of the panel looks: in 24ths of an LED, which 8-LED square, which LED
@@ -273,11 +307,11 @@ export function draw(display, params) {
     if (at >= 3072) at -= 3072;
     YW[y] = at, YC[y] = (at / 192) | 0, YL[y] = (at / 24) | 0;
   }
-  // The part of the wall that shows before it is mirrored: how white each LED is, of 32, and how much of a ring lies on it.
+  // The part of the wall that shows before it is mirrored: how bright each LED is, of 32, and how much of a ring's green lies on it.
   // A row is taken a tile at a time, and along it the LED's place in the tile's own turned frame is two sums kept running.
   for (let y = 0; y < b; y++) {
     const cj = YC[y] * 8, yw = YW[y], ey = yw - YC[y] * 192;
-    // the rings whose band crosses this row
+    // the rings whose green crosses this row
     let nr = 0;
     if (live)
       for (let i = 0; i < RIPS; i++) {
@@ -304,17 +338,21 @@ export function draw(display, params) {
           // two quarter rings about opposite corners: only the nearer one can light this LED
           f = rx + ry > 0 ? ring(hh - rx, hh - ry, r1s, r2s, inv) : ring(rx + hh, ry + hh, r1s, r2s, inv);
         } else if (kind === 1) {
-          f = w - (rx < 0 ? -rx : rx);
-          const g = disc(hh - (rx < 0 ? -rx : rx), ry, w, dot);
+          const ax = rx < 0 ? -rx : rx, g = block(hh - ax, ry, w, dot, sq);
+          f = w - ax;
           if (g > f) f = g;
+        } else if (kind === 3) {
+          const ax = rx < 0 ? -rx : rx, ay = ry < 0 ? -ry : ry;
+          f = w - (ax < ay ? ax : ay);
         } else {
           f = ring(rx + hh, ry + hh, r1s, r2s, inv);
           const g = disc(hh - rx, ry, w, dot), e = disc(rx, hh - ry, w, dot);
           if (g > f) f = g;
           if (e > f) f = e;
         }
-        const p = y * W + x;
-        V[p] = l & 1 ? 32 - ink(f) : ink(f);
+        // a tile a level down has figure and ground the other way round
+        if (l & 1) f = -f;
+        F[x] = f < -127 ? -127 : f > 127 ? 127 : f;
         let g = 0;
         for (let k = 0; k < nr; k++) {
           const i = RI[k];
@@ -326,43 +364,42 @@ export function draw(display, params) {
           const e = (PROF[back] * amp[i]) >> 4;
           if (e > g) g = e;
         }
-        G[p] = g;
+        G[y * W + x] = g;
       }
-      // A smaller tile's corner disc joins what it lies on: the whiter of the two where the disc is white, the blacker where it is black.
-      // White discs lie only on the largest tiles, black ones on those and the middle size.
+      // A smaller tile's corner disc joins what it lies on: the further inside of the two where the disc is white, the further outside
+      // where it is black. White discs lie only on the largest tiles, black ones on those and the middle size.
       const m = l === 0 ? wings[c] : l === 1 ? wings[c] & 240 : 0;
       if (m)
         for (let k = 0; k < 4; k++) {
-          const dy = k & 2 ? 192 - ey : ey, white = (m >> k) & 1 && dy < 140, black = (m >> k) & 16 && dy < 76;
+          const dy = k & 2 ? 192 - ey : ey, white = (m >> k) & 1 && dy < 164, black = (m >> k) & 16 && dy < 100;
           if (!white && !black) continue;
           for (let i = from, dx = k & 1 ? 192 - ex : ex; i < end; i++, dx += k & 1 ? -24 : 24) {
-            let v = V[y * W + i];
-            if (white && dx < 140) {
-              const cov = ink(disc(dx, dy, 128, 256));
-              if (cov > v) v = cov;
+            let v = F[i];
+            if (white && dx < 164) {
+              const d = block(dx, dy, 128, 256, sq);
+              if (d > v) v = d > 127 ? 127 : d;
             }
-            if (black && dx < 76) {
-              const cov = 32 - ink(disc(dx, dy, 64, 512));
-              if (cov < v) v = cov;
+            if (black && dx < 100) {
+              const d = -block(dx, dy, 64, 512, sq);
+              if (d < v) v = d < -127 ? -127 : d;
             }
-            V[y * W + i] = v;
+            F[i] = v;
           }
         }
+      for (let i = from, at = (kind & 1 ? l + 3 : l) * 256 + 127; i < end; i++) V[y * W + i] = MAP[at + F[i]];
     }
   }
-  for (let x = 0; x < W + 8; x++) {
+  for (let x = 0; x < W; x++) {
     const m = x % (2 * a);
     FX[x] = m < a ? m : 2 * a - 1 - m;
   }
-  for (let y = 0; y < H + 8; y++) {
+  for (let y = 0; y < H; y++) {
     const m = y % (2 * b);
     FY[y] = (m < b ? m : 2 * b - 1 - m) * W;
   }
-  const wire = k3 < 0 ? -k3 : 0, lift = k3 > 0 ? (k3 * 5 + 128) >> 8 : 0;
-  const blind = s.k4 < 0 ? 256 + s.k4 : 256, pin = s.k4 > 16 ? ((s.k4 - 16) * 23) >> 8 : 0; // the Lab opens the knob a little past 0, and there nothing is ruled yet
   for (let y = 0; y < H; y++) {
-    const fy = FY[y], barred = blind < 256 && (y & 3) > 1;
-    if (!wire && !lift && !pin && !barred) {
+    const fy = FY[y];
+    if (!lift || y < lift) {
       // nothing but the two layers and their colour
       for (let x = 0; x < W; x++) {
         const p = fy + FX[x], q = LUT[V[p] * 16 + G[p]];
@@ -370,25 +407,12 @@ export function draw(display, params) {
       }
       continue;
     }
+    // the shadow: what stands lift LEDs up and to the left, on the LEDs the figure leaves dark
+    const up = FY[y - lift];
     for (let x = 0; x < W; x++) {
-      const p = fy + FX[x];
-      let v = V[p];
-      if (wire) {
-        // the outline: how far the whitest and the blackest of four neighbours are apart
-        const r = V[fy + FX[x + 1]], d = V[FY[y + 1] + FX[x]], c = V[FY[y + 1] + FX[x + 1]];
-        let lo = v, hi = v;
-        if (r < lo) lo = r;
-        if (r > hi) hi = r;
-        if (d < lo) lo = d;
-        if (d > hi) hi = d;
-        if (c < lo) lo = c;
-        if (c > hi) hi = c;
-        v = (v * (256 - wire) + (hi - lo) * wire) >> 8;
-      }
-      if (barred) v = (v * blind) >> 8;
-      if (v < pin && !(x & 3)) v = pin;
+      const p = fy + FX[x], v = V[p];
       let q = LUT[v * 16 + G[p]];
-      if (lift && v < 32 && x >= lift && y >= lift) q += SHL[(V[FY[y - lift] + FX[x - lift]] * (32 - v)) >> 5];
+      if (v < 32 && x >= lift) q += SHL[(V[up + FX[x - lift]] * (32 - v)) >> 5];
       if (q) display.setPixel(x, y, q >> 16, (q >> 8) & 255, q & 255);
     }
   }
