@@ -20,21 +20,20 @@
 
 const W = 64, H = 128;
 const NX = 34, NY = 66, N = NX * NY; // the colours are fought out at every second LED, one node past each edge
-const TICK = 16667; // microseconds, 60 ticks a second
+const TICK = 33333; // microseconds, 30 ticks a second; in each every other node has its turn, as on the black squares of a chessboard and then the white
 const ONE = 16384; // a node that is all one colour
-const PACE = 30; // how fast one colour eats the next, Q10 a tick
+const PACE = 120; // how fast one colour eats the next, Q10 a turn
 const THIN = 320; // a colour thinner than this dies out
 const HOLD = 22; // how hard the order holds a node it has reached
-const EDGE = 112; // the lead over the next colour under which an LED is a mix of the two
-const FACE = 52; // how light a colour lies, of 63
-// each colour from under the one that eats it to its own front: gold, ivory, jade
+const TOP = 60000; // how light a colour arrives, of 65535
+// each colour from what is left of it when it is eaten to its own front: gold, coral, jade
 const ENAMEL = [
-  0x380c02, 0xb03c04, 0xf09008, 0xffcc18, 0xffec70,
-  0x3c0e08, 0xb04424, 0xeca070, 0xffe6c4, 0xffffff,
-  0x001c18, 0x045044, 0x089468, 0x30d89c, 0xc0ffe4,
+  0x140402, 0x7a2004, 0xe88008, 0xffd040, 0xfff4b8,
+  0x14040c, 0x6a1c34, 0xd87068, 0xffd8b0, 0xffffff,
+  0x000c10, 0x04384a, 0x048874, 0x40e0a0, 0xd8ffe8,
 ];
 const COS = [11585, 13255, 14189, 15137], SINE = [11585, 9630, 8192, 6270]; // the second mirror, an eighth, a tenth, a twelfth and a sixteenth of a turn from the first
-const DRIFT = [2280000, 1830000, 1480000]; // how fast the pace of the place wanders, 2^32 a turn
+const DRIFT = [4560000, 3660000, 2960000]; // how fast the pace of the place wanders, 2^32 a turn
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SIN = new Int32Array(257); // Q14, Bhaskara's rational sine
@@ -54,25 +53,18 @@ const root = (n) => {
   for (let b = 32768; b; b >>= 1) if ((r + b) * (r + b) <= n) r += b;
   return r;
 };
-const LUT = new Int32Array(192);
-for (let q = 0; q < 3; q++) for (let i = 0; i < 64; i++) {
-  const g = Math.min(3, Math.floor((i * 4) / 63)), t = i * 4 - g * 63, a = ENAMEL[q * 5 + g], b = ENAMEL[q * 5 + g + 1];
-  const m = (s) => Math.floor((((a >> s) & 255) * (63 - t) + ((b >> s) & 255) * t) / 63);
-  LUT[q * 64 + i] = (m(16) << 16) | (m(8) << 8) | m(0);
+const LUT = new Int32Array(768);
+for (let q = 0; q < 3; q++) for (let i = 0; i < 256; i++) {
+  const g = Math.min(3, i >> 6), t = i - g * 64, a = ENAMEL[q * 5 + g], b = ENAMEL[q * 5 + g + 1];
+  const m = (s) => (((a >> s) & 255) * (64 - t) + ((b >> s) & 255) * t) >> 6;
+  LUT[q * 256 + i] = (m(16) << 16) | (m(8) << 8) | m(0);
 }
-// how much darker a colour lies where so much of it (the row) meets so much of the one that covers it
-const COVER = new Uint8Array(1024);
-for (let a = 0; a < 32; a++) for (let b = 0; b < 32; b++) {
-  const q = Math.floor((b * 256) / Math.max(1, a + b));
-  COVER[a * 32 + b] = Math.min(63, (q * q) >> 8);
-}
-const PART = Int32Array.from({ length: 17 }, (_, n) => (n ? Math.floor(4096 / n) : 0));
 
 function newState() {
   return {
-    A: new Int16Array(N), B: new Int16Array(N), C: new Int16Array(N), up: new Int32Array(NX * 3), mark: new Uint8Array(N), far: new Int16Array(N), P: new Int32Array(N),
+    A: new Int16Array(N), B: new Int16Array(N), C: new Int16Array(N), L: new Uint16Array(N), V: new Uint16Array(N), far: new Int16Array(N),
     MI: new Int16Array(W * H), MF: new Uint8Array(W * H), RX: new Int32Array(NX), k: new Int32Array(4), ph: new Uint32Array(3), share: new Int32Array(3),
-    dir: 0, turn: 0, acc: 0, n: 0, run: 0, fold: 9999, next: 240, sx: 0, sy: 0, zx: 0, zy: 0, sq: 0, sz: 0, st: 999,
+    dir: 0, turn: 0, rush: 0, acc: 0, run: 0, odd: 0, lay: 0, fold: 9999, near: 0, next: 120, sx: 0, sy: 0, zx: 0, zy: 0, sq: 0, sz: 0, st: 999,
   };
 }
 const rnd = () => Math.floor(Math.random() * 4294967296) >>> 0;
@@ -83,9 +75,9 @@ function seep(s, cx, cy, q) {
   for (let y = Math.max(0, cy - 4); y <= Math.min(NY - 1, cy + 4); y++) for (let x = Math.max(0, cx - 4); x <= Math.min(NX - 1, cx + 4); x++) {
     const g = 18 - (x - cx) * (x - cx) - (y - cy) * (y - cy), i = y * NX + x;
     if (g <= 0) continue;
-    A[i] += (((q === 0 ? ONE : 0) - A[i]) * g) >> 9;
-    B[i] += (((q === 1 ? ONE : 0) - B[i]) * g) >> 9;
-    C[i] += (((q === 2 ? ONE : 0) - C[i]) * g) >> 9;
+    A[i] += (((q === 0 ? ONE : 0) - A[i]) * g) >> 8;
+    B[i] += (((q === 1 ? ONE : 0) - B[i]) * g) >> 8;
+    C[i] += (((q === 2 ? ONE : 0) - C[i]) * g) >> 8;
   }
 }
 // Something new: the colour that eats what lies there seeps in, and a second later, on one side of it, the one that eats that. Where the three meet a pair of hooks starts to wind.
@@ -93,56 +85,62 @@ function begin(s) {
   const h = rnd(), a = h >>> 16, e = s.dir ? 2 : 1, { share } = s;
   s.sx = 6 + (h & 255) % 22, s.sy = 8 + ((h >>> 8) & 255) % 50;
   s.zx = s.sx + ((sin(a + 16384) * 5 + 8192) >> 14), s.zy = s.sy + ((sin(a) * 5 + 8192) >> 14);
-  let m = s.mark[s.sy * NX + s.sx] & 3;
-  if (Math.min(share[0], share[1], share[2]) < 160) m = share[0] >= share[1] ? (share[0] >= share[2] ? 0 : 2) : share[1] >= share[2] ? 1 : 2; // the one that is winning
+  let m = s.V[s.sy * NX + s.sx] >> 8;
+  if (Math.min(share[0], share[1], share[2]) < 80) m = share[0] >= share[1] ? (share[0] >= share[2] ? 0 : 2) : share[1] >= share[2] ? 1 : 2; // the one that is winning
   s.sq = (m + e) % 3, s.sz = (s.sq + e) % 3, s.st = 0;
 }
 
 function step(s) {
-  const k1 = (s.k[0] + 128) >> 8, k2 = (s.k[1] + 128) >> 8, { A, B, C, up, mark, far, RX, ph, share } = s;
-  const D = 7 + ((k2 * (9 + (k2 >> 5))) >> 9); // how far a colour seeps in a tick, Q10
-  s.n++;
+  const k1 = (s.k[0] + 128) >> 8, k2 = (s.k[1] + 128) >> 8, k3 = (s.k[2] + 128) >> 8, { A, B, C, L, V, far, RX, ph, share } = s;
+  const D = 26 + ((((((k2 * k2) >> 10) * k2) >> 10) * 230 + k2 * 30) >> 10); // how far a colour seeps in a turn, Q10
   for (let i = 0; i < 3; i++) ph[i] += DRIFT[i];
-  for (let x = 0; x < NX; x++) RX[x] = sin((ph[0] >>> 16) + x * 1500) >> 8, up[x] = A[x], up[NX + x] = B[x], up[2 * NX + x] = C[x];
-  s.run += s.dir ? -280 : 280;
+  for (let x = 0; x < NX; x++) RX[x] = sin((ph[0] >>> 16) + x * 1500) >> 8;
+  s.run = (s.run + (s.dir ? 48592 : 560)) % 49152;
+  s.lay = (s.lay + 1) % 36, s.odd ^= 1;
   const come = k1 < -8 ? (-8 - k1) * 10 : k1 > 8 ? (k1 - 8) * 3 : 0; // how far the order has come
-  const older = s.n & 3 ? 0 : 4, back = s.dir;
+  const back = s.dir, turn = s.turn;
+  // how a colour goes down behind its front, and what is left of it; and how light it is laid down now
+  const wane = k3 < 0 ? 52 - ((k3 * 140) >> 8) : 52 - ((k3 * 40) >> 8), rest = k3 < 0 ? ((6000 * (256 + k3)) >> 8) : 6000;
+  const fresh = TOP - (k3 > 12 && s.lay >= 18 ? (k3 - 12) * 200 : 0);
   let na = 0, nb = 0, nc = 0;
-  for (let y = 0, i = 0; y < NY; y++) {
-    const ry = sin((ph[1] >>> 16) + y * 900), dn = y < NY - 1 ? NX : 0, sway = (y * 32) + (sin((ph[2] >>> 16) + y * 700) >> 7), rise = come - 2112 + y * 32;
-    let la = A[i], lb = B[i], lc = C[i];
-    for (let x = 0; x < NX; x++, i++) {
-      const a = A[i], b = B[i], c = C[i], r = PACE + ((RX[x] * ry) >> 17), o = x < NX - 1 ? 1 : 0;
-      const slope = (x * 2 < 33 ? 33 - x * 2 : x * 2 - 33) * 11;
-      const ea = back ? c : b, eb = back ? a : c, ec = back ? b : a, all = a + b + c; // who eats each
-      let u = a + ((((a * (ONE - a - 3 * ea - ((all - a - ea) >> 3))) >> 14) * r + D * (la + A[i + o] + up[x] + A[i + dn] - 4 * a) + 512) >> 10);
-      let v = b + ((((b * (ONE - b - 3 * eb - ((all - b - eb) >> 3))) >> 14) * r + D * (lb + B[i + o] + up[NX + x] + B[i + dn] - 4 * b) + 512) >> 10);
-      let w = c + ((((c * (ONE - c - 3 * ec - ((all - c - ec) >> 3))) >> 14) * r + D * (lc + C[i + o] + up[2 * NX + x] + C[i + dn] - 4 * c) + 512) >> 10);
-      up[x] = la = a, up[NX + x] = lb = b, up[2 * NX + x] = lc = c;
-      u = clip(u < THIN ? u - 6 : u, 0, ONE), v = clip(v < THIN ? v - 6 : v, 0, ONE), w = clip(w < THIN ? w - 6 : w, 0, ONE);
+  for (let y = 0; y < NY; y++) {
+    const ry = sin((ph[1] >>> 16) + y * 900), dn = y < NY - 1 ? NX : 0, upw = y ? NX : 0, sway = (y * 32) + (sin((ph[2] >>> 16) + y * 700) >> 7), rise = come - 2112 + y * 32;
+    for (let x = (y + s.odd) & 1, i = y * NX + x; x < NX; x += 2, i += 2) {
+      const o = x < NX - 1 ? 1 : 0, l = x ? 1 : 0, a = A[i], b = B[i], c = C[i], r = PACE + ((RX[x] * ry) >> 15);
+      const ea = back ? c : b, eb = back ? a : c, ec = back ? b : a, pa = back ? b : c, pb = back ? c : a, pc = back ? a : b; // who eats each, and whom it eats
+      let u = a + ((((a * (ONE - a - 3 * ea - (pa >> 3))) >> 14) * r + D * (A[i - l] + A[i + o] + A[i - upw] + A[i + dn] - 4 * a) + 512) >> 10);
+      let v = b + ((((b * (ONE - b - 3 * eb - (pb >> 3))) >> 14) * r + D * (B[i - l] + B[i + o] + B[i - upw] + B[i + dn] - 4 * b) + 512) >> 10);
+      let w = c + ((((c * (ONE - c - 3 * ec - (pc >> 3))) >> 14) * r + D * (C[i - l] + C[i + o] + C[i - upw] + C[i + dn] - 4 * c) + 512) >> 10);
+      u = clip(u < THIN ? u - 24 : u, 0, ONE), v = clip(v < THIN ? v - 24 : v, 0, ONE), w = clip(w < THIN ? w - 24 : w, 0, ONE);
       if (come) {
         const g = Math.min(HOLD, (k1 > 0 ? come - (far[i] >> 1) : rise) >> 3);
         if (g > 0) {
+          const slope = (x * 2 < 33 ? 33 - x * 2 : x * 2 - 33) * 11;
           const t = (((s.run - (k1 > 0 ? far[i] : sway + slope) * 85) >> 6) % 768 + 768) % 768 >> 8; // whose turn it is
-          u += (((t === 0 ? ONE : 0) - u) * g) >> 9, v += (((t === 1 ? ONE : 0) - v) * g) >> 9, w += (((t === 2 ? ONE : 0) - w) * g) >> 9;
+          u += (((t === 0 ? ONE : 0) - u) * g) >> 7, v += (((t === 1 ? ONE : 0) - v) * g) >> 7, w += (((t === 2 ? ONE : 0) - w) * g) >> 7;
         }
       }
       A[i] = u, B[i] = v, C[i] = w;
-      const m = u >= v ? (u >= w ? 0 : 2) : v >= w ? 1 : 2, was = mark[i];
-      if ((was & 3) !== m) mark[i] = m;
-      else if (was < 252) mark[i] = was + older;
+      // the colour of the node, how much there is of the one that eats it and of the one it eats
+      let m = 0, f = v, g = w;
+      if (v > u && v >= w) m = 1, f = w, g = u;
+      else if (w > u && w > v) m = 2, f = u, g = v;
+      const light = L[i] = m === V[i] >> 8 ? L[i] + (((rest - L[i]) * wane) >> 10) : fresh;
+      // the one that eats it throws a shadow on it
+      const over = (f * (16 - turn) + g * turn) >> 10;
+      V[i] = m * 256 + ((light * (256 - ((over * over) >> 9))) >> 16);
       if (m === 0) na++;
       else if (m === 1) nb++;
       else nc++;
     }
   }
   share[0] = na, share[1] = nb, share[2] = nc;
-  if (s.st < 130) {
-    if (s.st < 60) seep(s, s.sx, s.sy, s.sq);
-    if (s.st >= 50) seep(s, s.zx, s.zy, s.sz);
+  if (s.st < 65) {
+    if (s.st < 30) seep(s, s.sx, s.sy, s.sq);
+    if (s.st >= 25) seep(s, s.zx, s.zy, s.sz);
     s.st++;
   }
-  if (--s.next <= 0 || (s.st >= 130 && Math.min(na, nb, nc) < 160)) begin(s), s.next = 420 + (rnd() & 511);
+  if (--s.next <= 0 || (s.st >= 65 && Math.min(na, nb, nc) < 80)) begin(s), s.next = 210 + (rnd() & 255);
 }
 
 export function setup() {}
@@ -153,10 +151,13 @@ export function update(dt, input, params) {
   const kn = (v, a, b) => clip(Math.floor(v * 256 + 0.5), a, b) * 256;
   const want = [kn(kv[0], -256, 256), kn(kv[1], 0, 1024), kn(kv[2], -256, 256), kn(kv[3], -256, 256)];
   const tick = () => {
-    for (let i = 0; i < 4; i++) s.k[i] += (want[i] - s.k[i]) >> 2;
-    if (s.turn < s.dir * 16) s.turn++;
-    if (s.turn > s.dir * 16) s.turn--;
-    step(s);
+    if (Math.abs(want[1] - s.k[1]) > 2048) s.rush = 24;
+    for (let i = 0; i < 4; i++) s.k[i] += (want[i] - s.k[i]) >> 1;
+    if (s.turn < s.dir * 16) s.turn += 2;
+    if (s.turn > s.dir * 16) s.turn -= 2;
+    // while Reach is turned, and most of a second after, they fight four times as fast
+    for (let i = s.rush > 0 && !first ? 4 : 1; i > 0; i--) step(s);
+    if (s.rush > 0) s.rush--;
   };
   if (first) {
     for (let i = 0; i < 4; i++) s.k[i] = want[i];
@@ -171,28 +172,28 @@ export function update(dt, input, params) {
         s.A[i] = c === 0 ? ONE : 0, s.B[i] = c === 1 ? ONE : 0, s.C[i] = c === 2 ? ONE : 0;
       }
     }
-    for (let i = 0; i < 600; i++) tick();
+    for (let i = 0; i < 300; i++) tick();
   }
   if (input && input.btnPressed && input.btnPressed[0]) s.dir ^= 1;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) s.acc -= TICK, tick();
 }
 
-// where each LED looks: the node above and to the left of it, and how far past that, in quarters
-function maps(s, k4) {
-  s.fold = k4;
+// where each LED looks: the node above and to the left of it, and how far past that, in 16ths
+function maps(s, k4, near) {
+  s.fold = k4, s.near = near;
   const deep = k4 < -20 ? -20 - k4 : k4 > 20 ? k4 - 20 : 0; // to 236
-  const h = 1024 - Math.floor((deep * 768) / 236), zoom = 256 + ((deep * 5) >> 3); // half a tile, in 16ths of an LED
+  const h = 1024 - Math.floor((deep * 832) / 236), zoom = 256 + deep; // half a tile, in 16ths of an LED
   const n = Math.min(3, (deep * 4) >> 8), co = COS[n], si = SINE[n];
   const tri = (a) => {
     const m = ((a % (2 * h)) + 2 * h) % (2 * h);
     return m > h ? 2 * h - m : m;
   };
   for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p++) {
-    let X = x * 16 + 8, Y = y * 16 + 8;
+    let X = 512 + (((x * 16 - 504) * near) >> 8), Y = 1024 + (((y * 16 - 1016) * near) >> 8);
     if (deep && k4 < 0) {
       let u = tri(X - 512 + (h >> 1)), v = tri(Y - 1024 + (h >> 1));
-      const off = (h - 256) >> 1; // and each tile is folded once more, across its corner
+      const off = (h - 192) >> 1; // and each tile is folded once more, across its corner
       if (v - u > off) {
         const q = v - off;
         v = u + off, u = q;
@@ -207,8 +208,8 @@ function maps(s, k4) {
       }
       X = 80 + deep * 3 + ((a * 5) >> 2), Y = 324 + deep * 3 + b;
     }
-    X = clip((X >> 3) + 2, 0, 131), Y = clip((Y >> 3) + 2, 0, 259); // quarters of a node
-    s.MI[p] = (Y >> 2) * NX + (X >> 2), s.MF[p] = (Y & 3) * 4 + (X & 3);
+    X = clip((X >> 1) + 8, 0, 527), Y = clip((Y >> 1) + 8, 0, 1039);
+    s.MI[p] = (Y >> 4) * NX + (X >> 4), s.MF[p] = (Y & 15) * 16 + (X & 15);
   }
 }
 // q of 32 parts of the colour b in the colour a
@@ -217,41 +218,32 @@ const mixed = (a, b, q) => {
   return (rb & 0xff00ff) | (g & 0xff00);
 };
 
+// where two colours meet between four nodes, or three: each is as light as at the corners that wear it, and at the seam itself the LED is a mix of the first two
+function seam(s, i, w0, w1, w2, w3) {
+  const { A, B, C, V } = s, j = [i, i + 1, i + NX, i + NX + 1], w = [w0, w1, w2, w3];
+  const light = (q) => {
+    let sum = 0, n = 0;
+    for (const h of j) if (V[h] >> 8 === q) sum += V[h] & 255, n++;
+    const mean = n < 2 ? sum : n < 3 ? sum >> 1 : (sum * 21846) >> 16; // for the corners that do not
+    return LUT[q * 256 + (j.reduce((t, h, c) => t + (V[h] >> 8 === q ? V[h] & 255 : mean) * w[c], 0) >> 8)];
+  };
+  const much = [A, B, C].map((F, q) => (j.some((h) => V[h] >> 8 === q) ? j.reduce((t, h, c) => t + F[h] * w[c], 0) : -1));
+  let m = 0, n = 1;
+  if (much[1] > much[0]) m = 1, n = 0;
+  if (much[2] > much[m]) n = m, m = 2;
+  else if (much[2] > much[n]) n = 2;
+  const lead = (much[m] - much[n]) >> 8;
+  return lead < 1024 ? mixed(light(n), light(m), 16 + (lead >> 6)) : light(m);
+}
+
 export function draw(display, params) {
-  const s = params.st, { A, B, C, P, MI, MF, mark, turn } = s, k3 = (s.k[2] + 128) >> 8, k4 = (s.k[3] + 128) >> 8;
-  if (k4 !== s.fold) maps(s, k4);
-  for (let i = 0; i < N; i++) P[i] = ((A[i] * 63) >> 14) | (((B[i] * 63) >> 14) << 10) | (((C[i] * 63) >> 14) << 20); // three colours in one number
-  // what age does to a colour, by quarters of a second: it dulls a little, burns out, or is laid down in stripes
-  const AGED = s.AGED || (s.AGED = new Int32Array(64)), brief = k3 < -12 ? -12 - k3 : 0, stripe = k3 > 12 ? k3 - 12 : 0;
-  for (let i = 0; i < 64; i++) {
-    let d = (i * 15) >> 6;
-    if (brief) d += Math.max(0, ((i * 4 - 250 + brief) * brief) >> 8);
-    if (stripe && (i * 4) % 36 >= 18) d += (stripe * 34) >> 8;
-    AGED[i] = FACE - Math.min(d, 63);
-  }
-  const lie = (own, over, under, face) => clip(face - COVER[(own >> 5) * 32 + (over >> 5)] + (under >> 5), 0, 63);
+  const s = params.st, { V, MI, MF } = s, k4 = (s.k[3] + 128) >> 8;
+  const near = 256 - (Math.max(0, ((s.k[1] + 128) >> 8) - 512) * 80 >> 9); // past the middle of Reach the eye comes closer too
+  if (k4 !== s.fold || near !== s.near) maps(s, k4, near);
   for (let p = 0; p < W * H; p++) {
-    const i = MI[p], fx = MF[p] & 3, fy = MF[p] >> 2, w0 = (4 - fx) * (4 - fy), w1 = fx * (4 - fy), w2 = (4 - fx) * fy, w3 = fx * fy;
-    const all = P[i] * w0 + P[i + 1] * w1 + P[i + NX] * w2 + P[i + NX + 1] * w3;
-    const a = all & 1023, b = (all >> 10) & 1023, c = all >> 20;
-    // the colour of the LED, the one that eats it, and the one it eats
-    let m = 0, own = a, f = b, g = c;
-    if (b > a && b >= c) m = 1, own = b, f = c, g = a;
-    else if (c > a && c > b) m = 2, own = c, f = a, g = b;
-    const over = (f * (16 - turn) + g * turn) >> 4, under = f + g - over;
-    let sum = 0, ws = 0;
-    for (let j = 0; j < 4; j++) {
-      const q = mark[i + (j & 1) + (j >> 1) * NX], w = j === 0 ? w0 : j === 1 ? w1 : j === 2 ? w2 : w3;
-      if ((q & 3) === m) sum += (q >> 2) * w, ws += w;
-    }
-    let q = LUT[m * 64 + lie(own, over, under, AGED[(sum * PART[ws]) >> 12])];
-    const next = f > g ? f : g, lead = own - next;
-    if (lead < EDGE) {
-      // the next colour's own light here: the one that eats this one is at its front, the one it eats is about to go under
-      const z = (m + (f > g ? 1 : 2)) % 3, rest = f + g - next, front = f > g ? 16 - turn : turn;
-      const o = (rest * front + own * (16 - front)) >> 4;
-      q = mixed(LUT[z * 64 + lie(next, o, own + rest - o, FACE)], q, 16 + ((lead * 16) / EDGE | 0));
-    }
-    if (q) display.setPixel(p & 63, p >> 6, q >> 16, (q >> 8) & 255, q & 255);
+    const i = MI[p], fx = MF[p] & 15, fy = MF[p] >> 4, w3 = fx * fy, w1 = fx * 16 - w3, w2 = fy * 16 - w3, w0 = 256 - w1 - w2 - w3;
+    const a = V[i], b = V[i + 1], c = V[i + NX], d = V[i + NX + 1];
+    const dye = ((a ^ b) | (a ^ c) | (a ^ d)) < 256 ? LUT[(a * w0 + b * w1 + c * w2 + d * w3) >> 8] : seam(s, i, w0, w1, w2, w3);
+    if (dye) display.setPixel(p & 63, p >> 6, dye >> 16, (dye >> 8) & 255, dye & 255);
   }
 }
