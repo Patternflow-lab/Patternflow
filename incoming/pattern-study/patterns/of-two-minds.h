@@ -34,7 +34,7 @@
 
 namespace OfTwoMinds {
 const char* NAME = "Of Two Minds";
-const char* const KNOB_LABELS[4] = {"Print", "Sway", "Seams", "Fold"};
+const char* const KNOB_LABELS[4] = {"Print", "Sway", "Seams", "Turn"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
@@ -43,16 +43,17 @@ constexpr int32_t W_ = FRAME_W, H_ = FRAME_H;
 constexpr int32_t GW = 35, GH = 67, GN = GW * GH;  // the water is worked out at every other LED, with one more place all round
 constexpr int32_t UW = 17, UH = 33, UN = UW * UH;  // and how fast it goes at every fourth
 constexpr int32_t TICK = 33333;                    // microseconds, 30 ticks a second
-constexpr int32_t RISE = 64;                       // how far the stream goes up in a tick, 128ths of an LED
+constexpr int32_t RISE = 57;                       // how far the stream goes up in a tick, 128ths of an LED
 constexpr int32_t MOST = 10;                       // whirls at a time
-constexpr int32_t PULL = 40000;                    // how hard a whirl turns the water round it
+constexpr int32_t PULL = 36000;                    // how hard a whirl turns the water round it
 constexpr int32_t CORE = 14592;                    // a whirl turns as one piece out to the root of this, 256ths of an LED squared
-constexpr int32_t START = -779651905;               // the opening's chances, always the same
+constexpr int32_t START = 1148490991;               // the opening's chances, always the same
 static const int16_t BEND[4] = {262, 560, 1640, 410};  // the four swings of the seam, 65536 to a turn for each LED of the stream
-static const int16_t NEAR_[2][3] = {{214, 104, 30}, {78, 156, 126}}, DEEP[2][3] = {{7, 2, 0}, {6, 54, 54}}, SEAM[3] = {255, 230, 184};  // the two inks beside the seam and far from it, and the seam
-static const int32_t FADE[2] = {61200, 63700};  // how each ink sinks in half an LED, 65536ths
+static const int16_t NEAR_[2][3] = {{104, 38, 84}, {70, 152, 154}}, DEEP[2][3] = {{4, 1, 5}, {3, 36, 40}}, SEAM[3] = {255, 208, 140};  // the two inks beside the seam and far from it, and the seam
+constexpr int32_t LOW = 110;  // the light a seam keeps when it faces away from the lamp, up and to the left
+static const int32_t FADE[2] = {60600, 61600};  // how each ink sinks in half an LED, 65536ths
 
-float printK = 0.0f, swayK = 2.0f, seamsK = 0.0f, foldK = 0.06f;  // where the Lab opens them
+float printK = 0.0f, swayK = 2.0f, seamsK = 0.0f, turnK = 0.06f;  // where the Lab opens them
 
 struct Whirl {
   int32_t x, y, g, f, u, v;
@@ -100,10 +101,10 @@ static void flow() {
   bar_ = (bar_ + 1900) & 131071, row_ = (row_ + 1130) & 131071;
   left_ -= RISE * 32;
   if (left_ <= 0) {
-    if (rnd() < 205) side_ = -side_;
-    const int32_t g = side_ * (2048 + rnd() * 20), x = 131072 + seam(19200) * 32 + (rnd() - 128) * 320;
+    side_ = -side_;  // one turns to the left, the next to the right
+    const int32_t g = side_ * (2048 + rnd() * 20), x = 131072 + seam(19200) * 32 + side_ * 16384 + (rnd() - 128) * 200;
     if (many_ < MOST) w_[many_++] = {x, 614400, g, 0, 0, 0};
-    left_ += 69632 + rnd() * 400;
+    left_ += 65536 + rnd() * 512;
   }
   for (int32_t i = 0; i < many_; i++) {
     Whirl& p = w_[i];
@@ -117,8 +118,8 @@ static void flow() {
   }
   for (int32_t i = 0; i < many_; i++) {
     Whirl& p = w_[i];
-    p.x += ((p.u * 179) >> 8) + (((131072 + seam(p.y >> 5) * 32 - p.x) * 546) >> 16);
-    p.y += (p.v >> 1) - RISE * 32;
+    p.x += ((p.u * 90) >> 8) + (((131072 + seam(p.y >> 5) * 32 - p.x) * 546) >> 16);
+    p.y += (p.v >> 2) - RISE * 32;
     p.f = ((p.g * SOFT[clip((548864 - p.y) / 640, 0, 256)]) >> 8) * PULL;
   }
   if (many_ && w_[0].y < -122880) {
@@ -196,10 +197,10 @@ void setup() {
   for (int64_t i = 0, t = 65536; i < 24; i++, t = (t * 48900) >> 16) THREAD[i] = (int16_t)(t >> 8);
   for (int32_t i = 0; i <= 256; i++) STEEP[i] = 1048576 / imax(256, i * 16), LIM[i] = (173 * 4096 + STEEP[i] - 1) / STEEP[i];
   for (int32_t i = 0; i < 1600; i++) OUT_[i] = root(i * 4096);
-  for (int32_t i = 0; i < 256; i++) {  // what the neighbours on either side count for in a curve through three places, Q10, by how far off the middle one in 256ths, and half the way to a straight line, so the water does not ring
+  for (int32_t i = 0; i < 256; i++) {  // what the neighbours on either side count for in a curve through three places, Q10, by how far off the middle one in 256ths, and three parts of a straight line in four, so the water neither rings nor breaks up where it is wound tight
     const int32_t f = i - 128;
     int16_t* k = CURVE + i * 3;
-    k[0] = ((f * f - 256 * f) * 4 + imax(0, -f) * 2048) >> 10, k[1] = ((f * f + 256 * f) * 4 + imax(0, f) * 2048) >> 10, k[2] = f;
+    k[0] = ((f * f - 256 * f) * 2 + imax(0, -f) * 3072) >> 10, k[1] = ((f * f + 256 * f) * 2 + imax(0, f) * 3072) >> 10, k[2] = f;
   }
   for (int32_t j = 0, p = 0; j < GH; j++)
     for (int32_t i = 0; i < GW; i++, p++) {
@@ -224,9 +225,9 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &printK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 1, &swayK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &seamsK, -1.0f, 1.0f, 2.0f / 48.0f);
-  PFParams::apply(input, 3, &foldK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 3, &turnK, -1.0f, 1.0f, 2.0f / 48.0f);
   if (!A) return;
-  const float kv[4] = {printK, swayK, seamsK, foldK};
+  const float kv[4] = {printK, swayK, seamsK, turnK};
   for (int32_t i = 0; i < 4; i++) want[i] = clip(PFMath::ifloor(kv[i] * 256.0f + 0.5f), i == 1 ? 0 : -256, i == 1 ? 1024 : 256) * 256;
   if (fresh) {
     fresh = false;
@@ -265,8 +266,8 @@ void draw() {
   if (!A) return PFCanvas::present();
   const int32_t k1 = k_[0] >> 8, k2 = k_[1] >> 8, k3 = k_[2] >> 8, k4 = k_[3] >> 8;
   const int32_t print = iabs(k1), soon = imin(256, (print * (520 - print)) >> 8), waves = k1 < 0 ? soon : 0, drops = k1 > 0 ? soon : 0, near_ = mix(16384, 1664, imin(256, print * 3));  // the seam lets go of the far inks first
-  const int32_t thread = imax(0, -k3), many = imax(0, k3), round = imax(0, -k4), fold = SOFT[clip(((k4 - 15) * 272) >> 8, 0, 256)];
-  const int32_t curl = SOFT[imin(256, (k2 * 160) >> 8)], calm = 256 - curl, shift = 4352 - fold * 17, wide = imax(0, (k2 >> 1) - 256), narrow = 65536 / (256 + ((wide * 420) >> 8));
+  const int32_t thread = imax(0, -k3), many = imax(0, k3), round = imax(0, -k4), lie = SOFT[clip(((k4 - 15) * 272) >> 8, 0, 256)];
+  const int32_t curl = SOFT[imin(256, (k2 * 160) >> 8)], calm = 256 - curl, wide = imax(0, (k2 >> 1) - 256), narrow = 65536 / (256 + ((wide * 420) >> 8));
   for (int32_t i = 0; i < 162; i++) {
     const int32_t e = (i - 48) * 512;
     sway[i] = seam(e);
@@ -274,41 +275,30 @@ void draw() {
     if (wide) sway[i] += (((swing(2, e) * 4096 + swing(3, e) * 896) >> 14) * wide) >> 8;
   }
   const int32_t gap = mix(8960, 2432, root(many * 256)), per = 16777216 / gap, join = imin(256, many * 4);  // from seam to seam
-  const int32_t half = mix(mix(mix(4000, gap >> 1, join), 1024, waves), 1100, drops);                       // half of the narrowest thing in the print
+  const int32_t half = mix(mix(mix(1800, gap >> 1, join), 1024, waves), 1100, drops);                       // half of the narrowest thing in the print
   const int32_t lost = ((imax(join, waves) * (256 - drops)) >> 8) - drops;  // and which ink closes over what is too fine
   const int32_t fine = 176 + ((drops * 130) >> 8);                                                         // how narrow the print may get, 128ths of an LED
   const int32_t tap = tap_ ? (way_ * ((SOFT[imin(256, (tap_ * 256) / 30)] * SOFT[clip(((126 - tap_) * 256) / 90, 0, 256)]) >> 8) * 100000) >> 8 : 0;
-  const int32_t wound = tap + ((((round * (256 - ((soon * 130) >> 8))) >> 8) * (110100 + ((sin16((int32_t)(ph[4] >> 16)) * 41943) >> 14))) >> 8), turned = (round * (sin16((int32_t)(ph[5] >> 16)) * 2)) >> 8;
-  const bool spun = wound != 0 || turned != 0, moved = spun || fold > 0;
+  const int32_t wound = tap + ((((round * (256 - ((soon * 130) >> 8))) >> 8) * (110100 + ((sin16((int32_t)(ph[4] >> 16)) * 41943) >> 14))) >> 8), turned = ((round * (sin16((int32_t)(ph[5] >> 16)) * 2)) >> 8) - lie * 64;
+  const bool moved = wound != 0 || turned != 0;
   const int32_t less = (((curl * (256 - ((round * 192) >> 8))) >> 8) * (256 - ((waves * 110) >> 8))) >> 8;
   const int32_t bend = (int32_t)(ph[2] >> 16);
   const int16_t *Aa = half_ ? A : A2, *Ba = half_ ? B : B2;
-  static int32_t across[33], ra[GW], rb[GW];
-  if (moved && !spun)  // only folded, so a row of the panel is still a row of the water
-    for (int32_t i = 0; i < 33; i++) across[i] = iabs(i * 256 - 4032 + shift) - shift - fold * 6;
-  for (int32_t j = 0; j < 65; j++) {
-    int32_t down = 0;
-    if (moved && !spun) {
-      down = shift * 2 - iabs(j * 256 - 8128 - shift * 2) - fold * 4 + 8128;
-      const int32_t gy = clip(down, -256, 16639), fy = gy & 255;
-      const int16_t *ga = Aa + ((gy >> 8) + 1) * GW, *gb = Ba + ((gy >> 8) + 1) * GW;
-      for (int32_t i = 0; i < GW; i++) ra[i] = ga[i] * 256 + (ga[i + GW] - ga[i]) * fy, rb[i] = gb[i] * 256 + (gb[i + GW] - gb[i]) * fy;
-    }
+  int32_t c = FINE[((turned >> 4) & 4095) + 1024], n = FINE[(turned >> 4) & 4095];
+  for (int32_t j = 0; j < 65; j++)
     for (int32_t i = 0, p = (j + 1) * GW + 1; i < 33; i++, p++) {
       int32_t d = i * 256 - 4032, e = j * 256;  // where the water here came from, across and down
       if (!moved) {
         d += (Aa[p] * less) >> 8, e += (Ba[p] * less) >> 8;
-      } else if (!spun) {
-        const int32_t gx = clip(across[i] + 4032, -256, 8447), q = (gx >> 8) + 1, fx = gx & 255;
-        d = across[i] + ((((ra[q] + ((ra[q + 1] - ra[q]) >> 8) * fx) >> 8) * less) >> 8), e = down + ((((rb[q] + ((rb[q + 1] - rb[q]) >> 8) * fx) >> 8) * less) >> 8);
       } else {
-        int32_t X = d, Y = e - 8128;
-        if (fold) X = iabs(X + shift) - shift - fold * 6, Y = shift * 2 - iabs(Y - shift * 2) - fold * 4;
-        const int32_t a = (((((wound >> 4) * WIND[p]) >> 10) + turned) >> 4) & 4095, c = FINE[a + 1024], n = FINE[a], t = (X * c - Y * n) >> 14;
-        Y = (X * n + Y * c) >> 14, X = t;
+        if (wound) {  // otherwise the whole panel is turned as one
+          const int32_t a = (((((wound >> 4) * WIND[p]) >> 10) + turned) >> 4) & 4095;
+          c = FINE[a + 1024], n = FINE[a];
+        }
+        const int32_t r = e - 8128, X = (d * c - r * n) >> 14, Y = (d * n + r * c) >> 14;
         d = X, e = Y + 8128;
         if (less) {
-          const int32_t gx = clip(X + 4032, -256, 8447), gy = clip(Y + 8128, -256, 16639), q = ((gy >> 8) + 1) * GW + (gx >> 8) + 1, fx = gx & 255, fy = gy & 255;
+        const int32_t gx = clip(X + 4032, -256, 8447), gy = clip(Y + 8128, -256, 16639), q = ((gy >> 8) + 1) * GW + (gx >> 8) + 1, fx = gx & 255, fy = gy & 255;
           d += (at(Aa + q, fx, fy) * less) >> 8, e += (at(Ba + q, fx, fy) * less) >> 8;
         }
       }
@@ -333,7 +323,6 @@ void draw() {
       }
       F[p] = (int16_t)clip(f + thin, -32000, 32000);
     }
-  }
   for (int32_t i = 0; i < 128; i++) {  // the inks for this frame, only a glow by the seam when they go out, and what the panel would not show is black
     const int32_t n = i < 64 ? 63 - i : i - 64, t = mix(256, THREAD[n], thread);
     const uint32_t c = i < 64 ? INK[63 - imin(63, n + ((n * drops) >> 7))] : INK[i];
@@ -347,14 +336,14 @@ void draw() {
     const int16_t* p = F + ((y >> 1) + 1) * GW + 1;
     for (int32_t x = 0; x < W_; x += 2, p++) {  // four LEDs at a time
       const int32_t v0 = p[0], v1 = p[1], v2 = p[GW], v3 = p[GW + 1], f0 = v0, f1 = (v0 + v1) >> 1, f2 = (v0 + v2) >> 1, f3 = (v0 + v1 + v2 + v3) >> 2;
-      const int32_t gx = iabs(f1 - f0 + f3 - f2), gy = iabs(f2 - f0 + f3 - f1), rise = imin(256, (imax(gx, gy) + ((imin(gx, gy) * 3) >> 3)) >> 4), lim = LIM[rise];  // how steep the print is
+      const int32_t gx = f1 - f0 + f3 - f2, gy = f2 - f0 + f3 - f1, ax = iabs(gx), ay = iabs(gy), rise = imin(256, (imax(ax, ay) + ((imin(ax, ay) * 3) >> 3)) >> 4), lim = LIM[rise];  // how steep the print is
       const int32_t least = imin(imin(v0, v1), imin(v2, v3)), most = imax(imax(v0, v1), imax(v2, v3));
       if (least >= lim || most <= -lim) {  // nothing here but ink
         if (most <= dark) continue;
         plain(x, y, f0), plain(x + 1, y, f1), plain(x, y + 1, f2), plain(x + 1, y + 1, f3);
         continue;
       }
-      const int32_t st = STEEP[rise], w = (half * st) >> 12, dim = least > 0 || most < 0 ? 256 : clip((w - fine + 128) * 2, 0, 256), line = (clip(w - fine + 48, 0, 256) * clip((rise - 2) * 64, 0, 256)) >> 8;  // too fine a print goes dark, and where it has blurred away there is no seam
+      const int32_t st = STEEP[rise], w = (half * st) >> 12, dim = imax(((least > 0) | (most < 0)) * 256, clip((w - fine + 128) * 2, 0, 256)), lit = clip(LOW + (((((gx * 115 + gy * 230) >> 8) * st) >> 12) * (256 - LOW) >> 8), LOW >> 1, 256), line = (((clip(w - fine - 40, 0, 256) * clip((rise - 2) * 64, 0, 256)) >> 8) * lit) >> 8;  // too fine a print goes dark, and where it has blurred away there is no seam
       const Cell c = {st, dim, line};
       seamed(x, y, f0, c), seamed(x + 1, y, f1, c), seamed(x, y + 1, f2, c), seamed(x + 1, y + 1, f3, c);
     }
