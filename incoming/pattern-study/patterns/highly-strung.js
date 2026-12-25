@@ -2,7 +2,7 @@
 // Title:   Highly Strung
 // Family:  line
 // Fabric:  strings
-// Idea:    Thirty-two threads are strung tight between a frame under the panel and one over it, and the upper frame is turned. Every thread is straight and the edge they make together is a curve. The frames go round slowly, so a warm skirt of threads in front and a cold one behind gather into a waist and open again.
+// Idea:    Thirty threads are strung tight between a frame under the panel and one over it, and the upper frame is turned. Every thread is straight and the edge they make together is a curve. The frames go round slowly, so a warm skirt of threads in front and a cold one behind gather into a waist and open again.
 // Author:  patternflow-lab
 // Date:    2026-12-25
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -13,7 +13,7 @@
 // @knobs Frame=-1..1, Threads=0..4, Belly=0..1, Throat=0..1
 //
 // Knob 1: Frame. What the threads are strung on. At 0 two long frames one over the other; at -1 both ends sit on one tall hoop, and the threads across it draw a heart-shaped curve inside; at 1 two rings close together, a crown of short threads round an open middle.
-// Knob 2: Threads. How many there are. At 0 eight, each on its own in the dark; at 2 thirty-two; at 4 a hundred and twelve, and they close into cloth.
+// Knob 2: Threads. How many there are. At 0 seven, each on its own in the dark; at 2 thirty; at 4 a hundred and four, and they close into cloth.
 // Knob 3: Belly. How tight they are. At 0 straight; further on they slacken outward, and at 1 they bow into a tall leaf that narrows to a point at the top.
 // Knob 4: Throat. Where you look from. At 0 from the side; further on the frame tips toward you, and at 1 you look down through the waist and the threads run out past all four edges.
 // Buttons: K1 tap plucks them. Every thread shakes across itself and lights up, and they come to rest in a few seconds.
@@ -21,11 +21,11 @@
 const W = 64, H = 128;
 const HR = 14;
 const TICK = 16667; // microseconds, 60 ticks a second
-const MANY = [8, 16, 32, 64, 112]; // threads, at the five whole settings of K2
-const BRIGHT = [580, 440, 340, 250, 224]; // how bright one of them is, Q8
-const FIRST = [15, 48, 74, 86, 37, 79, 94, 134, 34, 88, 0]; // where the slow angles start, 256ths of a turn
+const MANY = [7, 14, 30, 64, 104]; // threads, at the five whole settings of K2
+const BRIGHT = [620, 470, 350, 270, 256]; // how bright one of them is, Q8
+const FIRST = [247, 48, 74, 86, 37, 79, 94, 134, 34, 216, 0]; // where the slow angles start, 256ths of a turn
 // how far each goes in a tick, 2^32ths of a turn
-const GO = [1650000, 940000, 1430000, 1700000, 760000, 1090000, 1880000, 2670000, 700000, 1760000, 2600000];
+const GO = [1550000, 870000, 1310000, 1700000, 690000, 1090000, 1210000, 1970000, 530000, 1270000, 2600000];
 const BACK = [0x000000, 0x11212a, 0x2e505e, 0x628d96, 0xc6dad4];
 const FRONT = [0x000000, 0x2b2924, 0x897f6e, 0xd9ccb3, 0xfbf6e9];
 
@@ -69,12 +69,12 @@ const turn = (a) => ((a & 65535) ^ 32768) - 32768; // the short way round, half 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
 function newState() {
-  return { k: [0, 0, 0, 0], want: [0, 0, 0, 0], ph: new Uint32Array(11), rot: 0, tw: 0, pluck: 0, beat: 0, acc: 0, L: new Uint16Array(W * H * 2) };
+  return { k: [0, 0, 0, 0], want: [0, 0, 0, 0], ph: new Uint32Array(11), rot: 0, tw: 0, pluck: 0, beat: 0, acc: 0, L: new Uint32Array(W * H) };
 }
 // The frame turns, and the twist follows it so that from every side the threads cross on the way down. An oval only sways, and a rosette keeps its twist.
 function aim(s, soft) {
   const sw = (i) => sin(s.ph[i] >>> 16), k1 = s.k[0] >> 8;
-  const spin = (s.ph[0] >>> 16) + ((sw(1) * 5215) >> 14);
+  const spin = (s.ph[0] >>> 16) + ((sw(1) * 13000) >> 14);
   s.rot = (s.rot + (turn((k1 < -128 ? (sw(9) * 5215) >> 14 : spin) - s.rot) >> soft)) & 65535;
   s.tw = (s.tw + (turn((k1 < -128 ? s.ph[8] >>> 16 : s.k[3] > 32768 ? 23500 + ((sw(3) * 3000) >> 14) : k1 > 128 ? 23800 + ((sw(3) * 2608) >> 14) : 32768 - ((sin(spin * 2) * 11578) >> 14) + 3000 + ((sw(2) * 2600) >> 14)) - s.tw) >> soft)) & 65535;
 }
@@ -117,7 +117,7 @@ function line(L, x0, y0, x1, y1, v0, v1, g0, g1) {
     t = v0, v0 = v1, v1 = t;
     t = g0, g0 = g1, g1 = t;
   }
-  const n = a1 - a0, long = steep ? H : W, wide = steep ? W : H, on = steep ? W * 2 : 2, over = steep ? 2 : W * 2;
+  const n = a1 - a0, long = steep ? H : W, wide = steep ? W : H, on = steep ? W : 1, over = steep ? 1 : W;
   let a = (a0 + 255) >> 8;
   if (a < 0) a = 0;
   let end = (a1 + 255) >> 8;
@@ -130,12 +130,11 @@ function line(L, x0, y0, x1, y1, v0, v1, g0, g1) {
     const c = b >> 14;
     if (c < 0 || c >= wide) continue;
     const t = ((b >> 6) & 255) * 3, j = i + c * over, vv = v >> 8, gg = g >> 8;
-    for (let q = -1; q < 2; q++) {
-      if (c + q < 0 || c + q >= wide) continue;
-      const w = (vv * TAP[t + q + 1]) >> 7;
-      L[j + q * over] += w;
-      L[j + q * over + 1] += (w * gg) >> 8;
-    }
+    // all of its light in the upper half of the word, and what comes from the front in the lower
+    let w = (vv * TAP[t + 1]) >> 7;
+    L[j] += w * 65536 + ((w * gg) >> 8);
+    if (c) w = (vv * TAP[t]) >> 7, L[j - over] += w * 65536 + ((w * gg) >> 8);
+    if (c < wide - 1) w = (vv * TAP[t + 2]) >> 7, L[j + over] += w * 65536 + ((w * gg) >> 8);
   }
 }
 
@@ -155,13 +154,14 @@ export function draw(display, params) {
   const long = mix((((size * (256 + flat)) >> 8) * pole) >> 8, 30 * 256, oval), thin = mix((((size * (256 - flat)) >> 8) * pole) >> 8, 8 * 256, oval), tall = (58 * 256 * oval) >> 8;
   const lx = 8192 + ((sw(7) * 3072) >> 14), ly = 16384 + ((sw(6) * 9216) >> 14), lit = (((each * (256 + (s.pluck >> 4))) >> 8) * (256 + ((oval + throat) >> 1))) >> 8;
   const dim = ((256 - oval) * (256 - rosette) * 3) >> 10;
+  const more = 256 + ((((sw(8) * 60) >> 14) * (256 - oval)) >> 8), less = 512 - more; // one end is wider than the other, and which one changes
   const M = belly || s.pluck ? 4 : 3, slide = ph[10] >>> 16;
   L.fill(0);
   for (let i = 0; i < N; i++) {
-    const a = Math.floor((i * 65536) / N) + slide, b = a + ((a * oval) >> 8) + tw;
+    const e = Math.floor((i * 65536) / N) + slide, a = e + ((sin(e - (ph[9] >>> 16)) * 3500) >> 14), b = a + ((a * oval) >> 8) + tw;
     const ca = cos(a), sa = sin(a), cb = cos(b), sb = sin(b);
-    const x0 = (ca * long) >> 14, y0 = ((sa * tall) >> 14) - high, z0 = (sa * thin) >> 14;
-    const x1 = (cb * mix(thin, long, oval)) >> 14, y1 = ((sb * tall) >> 14) + high, z1 = (sb * mix(long, thin, oval)) >> 14;
+    const x0 = (((ca * long) >> 14) * more) >> 8, y0 = ((sa * tall) >> 14) - high, z0 = (((sa * thin) >> 14) * more) >> 8;
+    const x1 = (((cb * mix(thin, long, oval)) >> 14) * less) >> 8, y1 = ((sb * tall) >> 14) + high, z1 = (((sb * mix(long, thin, oval)) >> 14) * less) >> 8;
     let px = 0, py = 0, pv = 0, pg = 0;
     for (let j = 0; j <= 1 << M; j++) {
       let X = x0 + (((x1 - x0) * j) >> M), Y = y0 + (((y1 - y0) * j) >> M), Z = z0 + (((z1 - z0) * j) >> M);
@@ -184,8 +184,8 @@ export function draw(display, params) {
     }
   }
   for (let y = 0, i = 0; y < H; y++)
-    for (let x = 0; x < W; x++, i += 2) {
-      let l = L[i], n = L[i + 1];
+    for (let x = 0; x < W; x++, i++) {
+      let l = L[i] >>> 16, n = L[i] & 65535;
       if (l < 8) continue;
       if (l > 16383) l >>= 2, n >>= 2;
       const t = TONE[l >> 3], g = Math.min(256, (n * PART[l >> 3]) >> 11);
