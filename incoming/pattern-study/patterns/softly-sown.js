@@ -1,0 +1,219 @@
+// ===== Patternflow pattern =====
+// Title:   Softly Sown
+// Family:  phyllotaxis
+// Fabric:  seedhead
+// Idea:    Seeds of light come up one by one in the middle of the dark, each a golden angle round from the last, and drift apart to fill the panel; slow rings of cream light open from the middle and pass over them, each seed swelling as it is touched and sinking back through sea green into blue.
+// Author:  patternflow-lab
+// Date:    2026-12-25
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: original, pattern round 703; seeds on Vogel's spiral (1979), the same turn between every two and a radius that grows as the root of their number, laid flat, in a cup (an exponential map) or on a ball (Lambert's equal-area projection)
+// Round:   703
+// ===============================
+// @matrix 64x128
+// @knobs Turn=-1..1, Seeds=0..4, Lay=-1..1, Cup=-1..1
+//
+// Knob 1: Turn. How far round each seed comes up from the one before. At 0 it is the golden angle and no two line up; toward -1 the seeds fall in behind each other into three broad arms that curl like a pinwheel; at 1 they stand in thirteen straight blades.
+// Knob 2: Seeds. How many there are. At 0 a few large ones; at 2 about a hundred and fifty; at 4 a fine sowing of hundreds.
+// Knob 3: Lay. How a seed lies. At -1 each is a needle pointing out from the middle; at 0 it is round; at 1 it is stretched the way round, and the seeds close up into rings.
+// Knob 4: Cup. What they are sown on. At -1 a deep cup, tiny in the middle and huge at the rim, the seeds touching like petals; at the opening a shallow one; near 0.2 a flat field; at 1 the outside of a ball that hangs in the dark.
+// Buttons: K1 tap sends one broad ring out through all of them, faster than the rest, and the whole head lights up behind it and sinks back.
+
+const W = 64, H = 128;
+const TICK = 16667; // microseconds, 60 ticks a second
+const GOLD = 1640531527; // the golden angle, in 2^32ths of a turn
+const MOST = 1200; // seeds
+const FAR = 168; // how far out the map goes, LEDs on the flat field
+const NP = 8; // rings of light at once
+const DYE = [0x03050a, 0x0b1a30, 0x1c4258, 0x568082, 0xd8c08e, 0xfff0d2];
+
+const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
+const mix = (a, b, t) => a + (((b - a) * t) >> 8);
+const SIN = new Int32Array(1025); // Q14, Bhaskara's rational sine
+for (let i = 0; i <= 512; i++) {
+  const v = i * (512 - i), q = Math.floor((v * 262144) / (1310720 - 4 * v));
+  SIN[i] = q;
+  SIN[i + 512] = -q;
+}
+// the sine of an angle in 65536ths of a turn
+const sin = (a) => {
+  const i = (a >> 6) & 1023;
+  return SIN[i] + (((SIN[i + 1] - SIN[i]) * (a & 63)) >> 6);
+};
+const cos = (a) => sin(a + 16384);
+// the root of n, bit by bit
+const root = (n) => {
+  let r = 0;
+  for (let b = 32768; b; b >>= 1) if ((r + b) * (r + b) <= n) r += b;
+  return r;
+};
+const ROOT = new Int32Array(MOST + 2); // the root of a seed's number, Q10
+for (let i = 0; i < MOST + 2; i++) ROOT[i] = root(i * 1048576 + 209715);
+const FADE = new Int32Array(192); // e to the minus i thirty-seconds, Q8
+const GROW = new Int32Array(178), SPAN = new Int32Array(178); // e to the i thirty-seconds, and its mean from 0 to there, Q12
+(function () {
+  let f = 16777216, g = 4096;
+  for (let i = 0; i < 192; i++) FADE[i] = f >> 16, f = Math.floor((f * 63520) / 65536);
+  for (let i = 0; i < 178; i++) GROW[i] = g, SPAN[i] = i ? Math.floor(((g - 4096) * 32) / i) : 4096, g = Math.floor((g * 67616) / 65536);
+})();
+const RISE = new Int32Array(64); // the front of a ring, Q8, 64 steps to 7 LEDs ahead of it
+for (let i = 0; i < 64; i++) RISE[i] = ((64 - i) * (64 - i) * (64 + 2 * i)) >> 10;
+const BULGE = new Int32Array(257); // how wide a round thing is so far from its middle, Q8
+for (let i = 0; i <= 256; i++) BULGE[i] = root(65536 - i * i);
+const EDGE = new Int32Array(257); // how bright a seed is by the square of the way out, Q8
+for (let i = 0; i <= 256; i++) EDGE[i] = Math.min(256, ((256 - i) * 460) >> 8);
+const LUT = new Int32Array(256);
+for (let v = 0; v < 256; v++) {
+  const g = Math.min(4, Math.floor(v / 51)), f = v - g * 51;
+  for (let s = 16; s >= 0; s -= 8) {
+    const a = (DYE[g] >> s) & 255, b = (DYE[g + 1] >> s) & 255;
+    LUT[v] |= (a + (((b - a) * f * 5) >> 8)) << s;
+  }
+}
+
+const rnd32 = () => Math.floor(Math.random() * 4294967296);
+
+function newState() {
+  const s = { F: new Uint8Array(W * H), k: [0, 0, 0, 0], want: [0, 0, 0, 0], ph: new Uint32Array(6), base: 0, turn: GOLD, born: 0, next: 0, at: 0, acc: 0, P: [], R: new Int32Array(FAR + 2), S: new Int32Array(FAR + 2), Q: new Int32Array(FAR + 2), D: new Int32Array(FAR + 2), cup: -999 };
+  for (let i = 0; i < NP; i++) s.P.push({ r: 0, k: 0, e: 0, p: 0, w: 0, v: 0 });
+  return s;
+}
+// A ring of light sets out from the middle: how strong, how far out of round and which way, how long it takes to fade, how fast it goes.
+function ring(s, m, k, fade, v) {
+  const p = s.P[s.at];
+  s.at = (s.at + 1) & (NP - 1);
+  p.r = -40960;
+  p.k = k;
+  p.p = m & 65535;
+  p.e = 512 + ((m >>> 16) & 255) * 5;
+  p.w = fade;
+  p.v = v;
+}
+function step(s) {
+  const { k, want, ph } = s;
+  for (let i = 0; i < 4; i++) k[i] += (want[i] - k[i]) >> 2;
+  ph[0] += 1253156, ph[1] += 1481003, ph[2] += 1025309, ph[3] += 1009721, ph[4] += 1663823;
+  // the turn between two seeds, which wavers a little about the golden angle by itself
+  const k1 = k[0] >> 8, n = k1 < 0 ? -k1 : k1;
+  const aim = GOLD + (k1 < 0 ? -745456 * ((n * n + n * 256) >> 9) : 44449 * n) + (((sin(ph[3] >>> 16) + sin(ph[4] >>> 16)) * (256 - n)) >> 2);
+  s.turn += (aim - s.turn) >> 3;
+  s.base = (s.base + 227847) >>> 0;
+  s.born += 1200;
+  if (s.born >= 65536) s.born -= 65536, s.base = (s.base - s.turn) >>> 0;
+  if (--s.next <= 0) {
+    const m = rnd32();
+    ring(s, m, 205 + ((m >>> 24) & 51), 128 + ((m >>> 20) & 63), 256);
+    s.next = 176 + Math.floor((m >>> 16) / 496);
+  }
+  for (const p of s.P) if (p.k) {
+    p.r += ((614 + (p.r > 0 ? p.r >> 11 : 0)) * p.v) >> 8;
+    if (p.r > 1376256) p.k = 0;
+  }
+}
+// Where a seed so many LEDs out on the flat field stands on the cup or the ball, how large it is there, how much it is foreshortened, how dark.
+function sow(s, k4) {
+  const { R, S, Q, D } = s;
+  s.cup = k4;
+  const deep = k4 < 15 ? 87 + (((15 - k4) * 640) >> 10) : Math.max(0, 87 - (((k4 - 15) * 620) >> 8)), ball = clip(((k4 - 51) * 320) >> 8, 0, 256);
+  const small = Math.floor(65536 / (256 + ((deep * 538) >> 8))), bend = (ball * (512 - ball)) >> 4, flat = Math.min(256, (ball * 3) >> 1);
+  let i = 0;
+  for (; i < FAR + 2; i++) {
+    let r = i * 256, size = 256, squash = 256, lit = 256;
+    if (ball) {
+      const z = 4096 - Math.floor((i * i * bend) / 1800);
+      if (z < 0) break;
+      r = (i * root((4096 + z) * 8192)) >> 5;
+      squash = mix(256, Math.max(77, z >> 4), flat);
+      lit = Math.min(256, (z * 183) >> 10);
+    } else if (deep) {
+      const y = (i * deep * 475) >> 8, j = y >> 8, f = y & 255;
+      if (j > 175) break;
+      const g = GROW[j] + (((GROW[j + 1] - GROW[j]) * f) >> 8), m = SPAN[j] + (((SPAN[j + 1] - SPAN[j]) * f) >> 8);
+      r = Math.floor((i * small * m) / 4096);
+      size = (small * root((g >> 4) * (m >> 4))) >> 8;
+    }
+    if (r > 25600) break;
+    R[i] = r, S[i] = size, Q[i] = squash, D[i] = lit;
+  }
+  for (; i < FAR + 2; i++) R[i] = 1 << 20, S[i] = S[i - 1], Q[i] = Q[i - 1], D[i] = D[i - 1];
+}
+
+export function setup() {}
+export function update(dt, input, params) {
+  const first = !params.st;
+  if (first) params.st = newState();
+  const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
+  const kn = (v, a, b) => clip(Math.floor(v * 256 + 0.5), a, b) * 256;
+  s.want[0] = kn(kv[0], -256, 256);
+  s.want[1] = kn(kv[1], 0, 1024);
+  s.want[2] = kn(kv[2], -256, 256);
+  s.want[3] = kn(kv[3], -256, 256);
+  if (first) {
+    for (let i = 0; i < 5; i++) s.ph[i] = rnd32();
+    for (let i = 0; i < 4; i++) s.k[i] = s.want[i];
+    for (let i = 0; i < 1200; i++) step(s);
+  }
+  if (input && input.btnPressed && input.btnPressed[0]) ring(s, 0, 256, 48, 640);
+  s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
+  while (s.acc >= TICK) s.acc -= TICK, step(s);
+}
+
+// One seed: its middle and its two half widths, out from the middle of the head and round it, Q8, the way out it points, Q14, and its light.
+function seed(F, x, y, a, b, ca, sa, lit) {
+  const a2 = a * a, b2 = b * b;
+  // as a leaning oval: how tall it is, how far its middle slides aside from one line to the next, and how wide it is at its widest line
+  const c2 = (ca * ca) >> 14, s2 = 16384 - c2, tall2 = Math.floor((a2 * s2 + b2 * c2) / 16384), tall = root(tall2) + 1;
+  const slide = Math.floor(((a2 - b2) * ((ca * sa) >> 14)) / (tall2 + 1)), wide = Math.floor((a * b) / tall);
+  const per = Math.floor(65536 / tall), pew = Math.floor(1048576 / (wide + 1));
+  const y0 = Math.max(0, (y - tall + 255) >> 8), y1 = Math.min(H - 1, (y + tall) >> 8);
+  for (let j = y0; j <= y1; j++) {
+    const dy = j * 256 - y, t = ((dy < 0 ? -dy : dy) * per) >> 8;
+    if (t > 255) continue;
+    const mid = x + ((dy * slide) >> 14), half = (wide * BULGE[t]) >> 8, z0 = t * t;
+    const x0 = Math.max(0, (mid - half + 255) >> 8), x1 = Math.min(W - 1, (mid + half) >> 8);
+    for (let i = x0, p = j * W + x0; i <= x1; i++, p++) {
+      const u = ((i * 256 - mid) * pew) >> 12, z = (z0 + u * u) >> 8;
+      if (z > 255) continue;
+      const l = (lit * EDGE[z]) >> 8;
+      if (l > F[p]) F[p] = l;
+    }
+  }
+}
+
+export function draw(display, params) {
+  const s = params.st, { F, ph, R, S, Q, D } = s;
+  F.fill(0);
+  const k1 = (s.k[0] + 128) >> 8, k2 = (s.k[1] + 128) >> 8, k3 = (s.k[2] + 128) >> 8, k4 = (s.k[3] + 128) >> 8;
+  if (k4 !== s.cup) sow(s, k4);
+  // how far apart the seeds stand, Q8: 8.4 LEDs, 4.5 at two, 2.5
+  const apart = k2 < 512 ? 1152 + (((512 - k2) * (512 - k2) * 500) >> 18) + (((512 - k2) * 500) >> 9) : 1152 - (((k2 - 512) * 500) >> 9);
+  const cx = 8064 + ((sin(ph[0] >>> 16) * 1024) >> 14), cy = 16256 + ((sin(ph[1] >>> 16) * 3072) >> 14), side = ph[2] >>> 16;
+  const n = k1 < 0 ? -k1 : k1, row = (n * n) >> 8, arm = k1 < 0 ? 222 : 61;
+  const long = k3 < 0 ? 256 - ((k3 * 486) >> 8) : 256 - ((k3 * 102) >> 8), swell = k4 < 0 ? (-k4 * 50) >> 8 : 0;
+  let angle = s.base;
+  for (let i = 0; i < MOST; i++, angle = (angle + s.turn) >>> 0) {
+    const far = (apart * (ROOT[i] + (((ROOT[i + 1] - ROOT[i]) * (s.born >> 8)) >> 8))) >> 10, o = far >> 8, f = far & 255;
+    if (o > FAR) break;
+    const r = R[o] + (((R[o + 1] - R[o]) * f) >> 8);
+    if (r > 23040) break;
+    const a = angle >>> 16, ca = cos(a), sa = sin(a), x = cx + ((r * ca) >> 14), y = cy + ((r * sa) >> 14);
+    const size = (apart * (S[o] + (((S[o + 1] - S[o]) * f) >> 8))) >> 8, most = 1024 + 4 * size + (row ? r >> 1 : 0);
+    if (x < -most || y < -most || x > W * 256 + most || y > H * 256 + most) continue;
+    // how much of the nearest ring's light it holds
+    let w = 31;
+    const near = Math.min(256, far >> 5);
+    for (const p of s.P) {
+      if (!p.k) continue;
+      const d = (p.r >> 4) + ((((cos(2 * a + p.p) * p.e) >> 14) * near) >> 8) - far;
+      const v = d < 0 ? (d > -1792 ? RISE[(-d * 37) >> 10] : 0) : FADE[Math.min(191, (d * p.w) >> 15)];
+      w = Math.max(w, (v * p.k) >> 8);
+    }
+    w = (w * (220 + ((cos(a - side) * 36) >> 14))) >> 8;
+    const big = (size * (41 + swell + ((root(w * 256) * (118 + swell)) >> 8))) >> 8, lit = ((36 + ((w * 219) >> 8)) * (D[o] + (((D[o + 1] - D[o]) * f) >> 8))) >> 8;
+    const round = k3 < 0 ? 256 + ((k3 * 115) >> 8) : 256 + ((((k3 * Math.min(256, (r * 21) >> 8)) >> 8) * 666) >> 8);
+    const out = Math.max(128, (((big * long) >> 8) * (Q[o] + (((Q[o + 1] - Q[o]) * f) >> 8))) >> 8) + 115;
+    let over = Math.max(128, (big * round) >> 8);
+    if (row) over = mix(over, Math.max(over, (((r * arm) >> 8) * (77 + ((w * 115) >> 8))) >> 8), row);
+    seed(F, x, y, out, Math.min(over + 115, 10240), ca, sa, Math.min(255, lit));
+  }
+  for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p++) if (F[p]) display.setPixel(x, y, LUT[F[p]] >> 16, (LUT[F[p]] >> 8) & 255, LUT[F[p]] & 255);
+}
