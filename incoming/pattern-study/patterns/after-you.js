@@ -74,14 +74,14 @@ for (let i = 0; i <= 256; i++) {
 }
 const EASE = new Int32Array(256); // one over the length of (1, i/64), Q8
 for (let i = 0; i < 256; i++) EASE[i] = Math.floor(65536 / root((4096 + i * i) * 16));
-const SHADES = 16, DEEP = 256, BODY = 1024;
+const SHADES = 32, DEEP = 256, BODY = 1024;
 const DYE = new Uint32Array(SHADES * DEEP);
 for (let h = 0; h < SHADES; h++)
   for (let v = 0; v < DEEP; v++) {
     const p = v * 5 - Math.floor((v * v) / 102), n = p >> 7, f = p & 127;
     let c = 0;
     for (let s = 16; s >= 0; s -= 8) {
-      const at = (n) => (h < 8 ? mix((FAR[n] >> s) & 255, (MID[n] >> s) & 255, h * 34) : mix((MID[n] >> s) & 255, (NEAR[n] >> s) & 255, h * 34 - 254)), a = at(n), b = at(n + 1);
+      const at = (n) => (h < 16 ? mix((FAR[n] >> s) & 255, (MID[n] >> s) & 255, h * 16) : mix((MID[n] >> s) & 255, (NEAR[n] >> s) & 255, h * 17 - 271)), a = at(n), b = at(n + 1);
       c = c * 256 + a + (((b - a) * f) >> 7);
     }
     if (((c >> 16) | ((c >> 8) & 255) | (c & 255)) > 7) DYE[h * DEEP + v] = c; // what is darker is left out
@@ -190,8 +190,8 @@ export function draw(display, params) {
   const many = Math.min(MOST, Math.floor((s.high + most - base) / gap) + 2);
   // how high the sheets come along their edges, each no lower than the ones in front of it, so that the first to come over an LED is the one it shows
   const bright = 36 + (s.rush >> 12);
-  // where the light comes from, from straight above, as each place round the heart has it
-  const sun = sin(sl(3)), from = -((((sun * 11000) >> 14) * (256 - (flat >> 1))) >> 8), amb = mix(20 + (flat >> 3) + (tall >> 3), 90, clip((1280 - deep) >> 2, 0, 256)), gain = 330 + (((sun < 0 ? -sun : sun) * 110) >> 14), whole = places === BINS;
+  // where the light comes from, from straight above, as each place round the heart has it. It stays at the sides for most of the time: from above, every sheet is green
+  const sun = clip((sin(sl(3)) * 26) >> 4, -16384, 16384), from = -((((sun * 11000) >> 14) * (256 - (flat >> 1))) >> 8), amb = mix(20 + (flat >> 3) + (tall >> 3), 90, clip((1280 - deep) >> 2, 0, 256)), gain = 330 + (((sun < 0 ? -sun : sun) * 110) >> 14), whole = places === BINS;
   for (let b = 0; b <= places; b++) {
     const an = from - (b * arc - half);
     LX[b] = sin(an), LY[b] = sin(an + 16384);
@@ -216,11 +216,11 @@ export function draw(display, params) {
       // how squarely the light falls on the edge there: a rising edge faces left and a falling one right
       const rise = b === 0 ? (whole ? RAW[1] - RAW[places - 1] : (RAW[1] - RAW[0]) * 2) : b === places ? (whole ? RAW[1] - RAW[places - 1] : (RAW[places] - RAW[places - 1]) * 2) : RAW[b + 1] - RAW[b - 1];
       const t = clip((rise * lean) >> 16, -1023, 1023), c = (((LY[b] * 256 - t * LX[b]) >> 8) * EASE[(t < 0 ? -t : t) >> 2]) >> 8, w0 = clip((16384 + c) >> 7, 0, 256), w = (w0 * w0) >> 8;
-      G[o + b] = (lit * (soft + ((w * hard) >> 8))) >> 8;
-      HUE[o + b] = clip(((tone + (256 - w) * 370) >> 8) - 140, 0, 255) >> 4;
+      G[o + b] = Math.min(16383, (lit * (soft + ((w * hard) >> 8))) >> 8); // no more than the last of the shades
+      HUE[o + b] = clip(((tone + (256 - w) * 370) >> 8) - 140, 0, 255);
     }
   }
-  const fine = Math.floor(49152 / gap), dye = (j, b, f, d, m) => DYE[HUE[j * (BINS + 1) + b] * DEEP + Math.min(DEEP - 1, (((LI[Math.min(256, d)] * (G[j * (BINS + 1) + b] + (((G[j * (BINS + 1) + b + 1] - G[j * (BINS + 1) + b]) * f) >> 8))) >> 8) * m) >> 16)];
+  const fine = Math.floor(49152 / gap), dye = (j, b, f, d, m) => DYE[((HUE[j * (BINS + 1) + b] + (((HUE[j * (BINS + 1) + b + 1] - HUE[j * (BINS + 1) + b]) * f) >> 8)) >> 3) * DEEP + ((((LI[Math.min(256, d)] * (G[j * (BINS + 1) + b] + (((G[j * (BINS + 1) + b + 1] - G[j * (BINS + 1) + b]) * f) >> 8))) >> 8) * m) >> 16)];
   for (let y = 0, p = 0, j = 1; y < H; y++)
     for (let x = 0; x < W; x++, p++) {
       const h = Math.max(least, Y[p]), u = X[p], b = u >> 8, f = u & 255, loc = Math.max(fine, LOC[(h >> 6) + 256]);
