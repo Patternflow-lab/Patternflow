@@ -23,7 +23,7 @@ const TICK = 16667; // microseconds, 60 ticks a second
 const MOST = 14, MID = 6; // strips of one colour there are tables for, and the one at the middle of the panel
 const LONG = 128; // how long a strip's table is, in LEDs
 const WIDE = [28160, 22016, 16384, 9728, 5376]; // from one strip to the next of its colour at the five whole settings of K2, in 256ths of an LED
-const FILMS = [[220, 132, 68], [172, 48, 84]], DEEP = [[200, 44, 40], [104, 28, 92]], MEET = [14, 60, 24], WALL = [14, 11, 28]; // the two films in full light, what they lean to in little light, what is added where one lies on the other, and the wall
+const FILMS = [[220, 132, 68], [172, 48, 84]], DEEP = [[204, 34, 36], [96, 24, 100]], MEET = [14, 60, 24], WALL = [14, 11, 28]; // the two films in full light, what they lean to in little light, what is added where one lies on the other, and the wall
 const WAVES = 3, LAST = 114; // half turns on the way at once, and the ticks one takes to leave the panel
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -98,10 +98,10 @@ export function update(dt, input, params) {
     for (let y = 0, p = 0; y < H; y++)
       for (let x = 0; x < W; x++, p++) {
         const a = Math.abs(2 * x - 63), b = Math.abs(2 * y - 127), t = Math.floor((Math.min(a, b) * 4096) / Math.max(a, b)), v = Math.floor((t * 4096) / (4096 + ((((t * t) >> 12) * 1152) >> 12))), q = a < b ? v : 6434 - v;
-        const f = clip(((y < 64 ? q : 12868 - q) * 1304) >> 14, 0, 1023) * 3, w = f & 1024 ? 1024 - (f & 1023) : f & 1023, far = root((a * a + b * b) * 16384); // six petals, 1024 to half of one
+        const f = clip(((y < 64 ? q : 12868 - q) * 1304) >> 14, 0, 1023) * 3, w = f & 1024 ? 1024 - (f & 1023) : f & 1023, far = root((a * a + b * b) * 16384); // six petals, 1024 to half of one, and flatter the nearer the middle, so that they do not pinch
         s.SIDE[p] = (x * 256 - 8064 + far) >> 1;
-        s.ALONG[p] = (y * 16 + Math.min(2032, ease(w) >> 4)) >> 1;
-        s.SWIFT[p] = (256 + Math.min(4096, Math.floor((((w * (1024 - w)) >> 8) * 3756) / (far + 64)))) >> 1;
+        s.ALONG[p] = (y * 16 + 1016 + (((Math.min(2032, ease(w) >> 4) - 1016) * Math.min(256, Math.floor(far / 12))) >> 8)) >> 1;
+        s.SWIFT[p] = (256 + Math.min(4096, Math.floor((((w * (1024 - w)) >> 8) * 3756) / (Math.max(far, 12 * 256) + 64)))) >> 1;
       }
   }
   if (input && input.btnPressed && input.btnPressed[0])
@@ -129,10 +129,10 @@ export function draw(display, params) {
   }
   for (let i = 0; i < 256; i++) {
     const there = Math.min(256, i * 3);
-    CUT[i] = 256 - (((256 - there) * meet * 200) >> 16);
+    CUT[i] = 256 - (((256 - there) * meet * 212) >> 16);
     CUT[256 + i] = CUT[i] - ((there * apart) >> 8);
   }
-  const veil = 54 + ((apart * 80 + meet * 10) >> 8), room = 100 + ((apart * 120 + meet * -20 + tight * 14 + loose * 110) >> 8);
+  const veil = 48 + ((apart * 20 + meet * 20) >> 8), room = 100 + ((apart * 40 + meet * -20 + tight * 14 + loose * 110) >> 8);
   const dark = 256 - ((meet * 80) >> 8), wall = (((WALL[0] * dark) >> 8) << 20) | (((WALL[1] * dark) >> 8) << 10) | ((WALL[2] * dark) >> 8);
   const twist = k1 < 0 ? (400 * (262 + k1)) >> 8 : 400 + ((k1 * 700) >> 8); // 65536ths of a turn an LED
   const sway = 256 - ((tight * 160 + loose * 220) >> 8), neck = (((wide * 30) >> 8) * tight) >> 8, hang = (wide * 14 * (256 - Math.max((tight * 160) >> 8, loose))) >> 16, own = (wide * (256 - bend) * 50) >> 16;

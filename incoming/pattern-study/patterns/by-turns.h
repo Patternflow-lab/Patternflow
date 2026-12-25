@@ -9,7 +9,23 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// COST
+// Cost. Everything is integers. A tick, 60 a second, moves four knobs and five
+// angles by an add each and has no division. A frame works out every strip
+// that can touch the panel, six at the opening and 22 at most, at 128 places
+// along it. Every fourth place takes two sines for how far it has turned and
+// where its middle is. Each takes three lookups, six multiplies and one
+// division, for how wide the strip looks there and how fast light goes across
+// it. The colours are 768 table entries, made again every frame. A strip then
+// goes over the LEDs it covers and no others, at two multiplies and one lookup
+// each, and two multiplies more on its soft edge. Towards the flower that
+// turns round. Every LED looks up where it lies along the bent strips and
+// across them, and starts from the strip its neighbour was on, so it moves on
+// by one at most as a rule. An LED takes two multiplies a colour there, six on
+// a soft edge, and two more while K3 is on the way. One with both films on it
+// takes three multiplies and five lookups for its colour, one with a single
+// film takes one and two, and bare wall none. The bend round the middle and
+// the gleam are tables built in setup(). No LED takes a division or libm, and
+// nothing is allocated after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -33,7 +49,7 @@ constexpr int32_t MOST = 14, MID = 6;  // strips of one colour there are tables 
 constexpr int32_t LONG = 128;  // how long a strip's table is, in LEDs
 static const int32_t WIDE[5] = {28160, 22016, 16384, 9728, 5376};  // from one strip to the next of its colour at the five whole settings of K2, in 256ths of an LED
 static const int32_t FILMS[3][3] = {{220, 132, 68}, {172, 48, 84}, {14, 60, 24}};  // the two films in full light, and what is added where one lies on the other
-static const int32_t DEEP[3][3] = {{200, 44, 40}, {104, 28, 92}, {14, 60, 24}}, WALL[3] = {14, 11, 28};  // what those lean to in little light, and the wall
+static const int32_t DEEP[3][3] = {{204, 34, 36}, {96, 24, 100}, {14, 60, 24}}, WALL[3] = {14, 11, 28};  // what those lean to in little light, and the wall
 constexpr int32_t WAVES = 3, LAST = 114;  // half turns on the way at once, and the ticks one takes to leave the panel
 static const uint32_t SPEED[5] = {1100000, 3420000, 4000000, 3650000, 1310000};  // 2^32 to a turn: a tenth of the turning, the wave along a strip, the sway of each colour, and one colour closing on the other
 constexpr int32_t DRIFT = 24;  // how fast they all go sideways, 65536ths of a spacing a tick
@@ -120,10 +136,10 @@ void setup() {
     for (int32_t y = 0, p = 0; y < FRAME_H; y++)
       for (int32_t x = 0; x < FRAME_W; x++, p++) {
         const int32_t a = 2 * x < 63 ? 63 - 2 * x : 2 * x - 63, b = 2 * y < 127 ? 127 - 2 * y : 2 * y - 127, t = imin(a, b) * 4096 / imax(a, b), v = t * 4096 / (4096 + ((((t * t) >> 12) * 1152) >> 12)), q = a < b ? v : 6434 - v;
-        const int32_t f = clip(((y < 64 ? q : 12868 - q) * 1304) >> 14, 0, 1023) * 3, w = f & 1024 ? 1024 - (f & 1023) : f & 1023, far = root((a * a + b * b) * 16384);  // six petals, 1024 to half of one
+        const int32_t f = clip(((y < 64 ? q : 12868 - q) * 1304) >> 14, 0, 1023) * 3, w = f & 1024 ? 1024 - (f & 1023) : f & 1023, far = root((a * a + b * b) * 16384);  // six petals, 1024 to half of one, and flatter the nearer the middle, so that they do not pinch
         BEND[p].side = (x * 256 - 8064 + far) >> 1;
-        BEND[p].along = (y * 16 + imin(2032, ease(w) >> 4)) >> 1;
-        BEND[p].swift = (256 + imin(4096, ((w * (1024 - w)) >> 8) * 3756 / (far + 64))) >> 1;
+        BEND[p].along = (y * 16 + 1016 + (((imin(2032, ease(w) >> 4) - 1016) * imin(256, far / 12)) >> 8)) >> 1;
+        BEND[p].swift = (256 + imin(4096, ((w * (1024 - w)) >> 8) * 3756 / (imax(far, 12 * 256) + 64))) >> 1;
       }
   fresh = true;
 }
@@ -239,11 +255,11 @@ void draw() {
   }
   for (int32_t i = 0; i < 256; i++) {
     const int32_t there = imin(256, i * 3);
-    CUT[i] = 256 - (((256 - there) * meet * 200) >> 16);
+    CUT[i] = 256 - (((256 - there) * meet * 212) >> 16);
     CUT[256 + i] = CUT[i] - ((there * apart) >> 8);
   }
-  veil = 54 + ((apart * 80 + meet * 10) >> 8);
-  const int32_t room = 100 + ((apart * 120 + meet * -20 + tight * 14 + loose * 110) >> 8);
+  veil = 48 + ((apart * 20 + meet * 20) >> 8);
+  const int32_t room = 100 + ((apart * 40 + meet * -20 + tight * 14 + loose * 110) >> 8);
   const int32_t dark = 256 - ((meet * 80) >> 8), wr = (WALL[0] * dark) >> 8, wg = (WALL[1] * dark) >> 8, wb = (WALL[2] * dark) >> 8;
   const uint32_t wall = ((uint32_t)wr << 20) | (wg << 10) | wb;
   const int32_t twist = k1 < 0 ? (400 * (262 + k1)) >> 8 : 400 + ((k1 * 700) >> 8);  // 65536ths of a turn an LED
