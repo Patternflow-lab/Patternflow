@@ -38,7 +38,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t TICK = 16667;  // microseconds, 60 ticks a second
-constexpr int32_t MOST = 30, BINS = 256;  // sheets on the panel at once, and places their edges are worked out at
+constexpr int32_t MOST = 30, BINS = 128;  // sheets on the panel at once, and places their edges are worked out at all round the heart. While it is off the panel half as many will do.
 static const int16_t GAP[5] = {2560, 1856, 1216, 800, 544};  // from one sheet to the next at the five whole settings of K2, in 64ths of an LED
 constexpr int32_t RISE = 1200;  // how fast they come up, 270 to an LED a second
 static const int16_t HEART[9] = {0, 10, 24, 40, 58, 76, 95, 115, 136};  // how far under the middle of the panel they come from, in LEDs, over the lower half of K3
@@ -50,15 +50,15 @@ constexpr int32_t SHADES = 16, DEEP = 128;
 float reachK = 0.0f, sheetsK = 2.0f, heartK = 0.0f, clothK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[1025], LOG[257], ATAN[257], PET[257];
-static int16_t T[MOST][BINS + 1];  // how high each sheet comes, along its edge
-static uint16_t G[MOST][65];  // and how bright it is there
-static uint8_t hue[MOST];
-static int16_t LOC[321], LI[257], SH[257];
+static int16_t T[MOST + 1][BINS + 1];  // how high each sheet comes, along its edge
+static uint16_t G[MOST + 1][33];  // and how bright it is there
+static const uint32_t* hue[MOST + 1];  // and its colours
+static int16_t LOC[512], NEAR[512], LI[257], SH[257];
 static uint32_t* DYE = nullptr;
 static uint16_t* X = nullptr;  // where each LED lies: along the edges
 static int16_t* Y = nullptr;  // and up from the heart
 static uint32_t t_[4], id_;
-static int32_t k_[4], want[4], acc, part_, rush, seen, half_, deep_, low_, high_;
+static int32_t k_[4], want[4], acc, part_, rush, seen, half_, places_, deep_, low_, high_;
 static bool fresh = true;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -110,6 +110,18 @@ static int32_t gapOf(int32_t k2) {
   return mix(GAP[at], GAP[at + 1], k2 - at * 256);
 }
 
+// so much of one colour, in 256ths, and so much of another
+static inline uint32_t shade(uint32_t a, uint32_t m, uint32_t b, uint32_t n) {
+  return ((((a & 0xff00ff) * m + (b & 0xff00ff) * n) >> 8) & 0xff00ff) | ((((a >> 8) & 255) * m + ((b >> 8) & 255) * n) & 0xff00);
+}
+// how high sheet n comes at an LED
+static inline int32_t topOf(int32_t n, int32_t b, int32_t f) {
+  const int16_t* t = T[n] + b;
+  return t[0] + (((t[1] - t[0]) * f) >> 8);
+}
+// the colour of sheet j so far below its edge, and how much of it a shadow leaves
+static inline uint32_t dye(int32_t j, int32_t b, int32_t d, int32_t m) { return hue[j][imin(DEEP - 1, (((LI[imin(256, d)] * G[j][b >> 2]) >> 8) * m) >> 16)]; }
+
 void setup() {
   if (!X) X = (uint16_t*)PFMem::alloc(FRAME_W * FRAME_H * sizeof(uint16_t));
   if (!Y) Y = (int16_t*)PFMem::alloc(FRAME_W * FRAME_H * sizeof(int16_t));
@@ -141,8 +153,9 @@ void setup() {
           const int32_t a = mix((FAR_[n] >> s) & 255, (NEAR_[n] >> s) & 255, h * 17), b = mix((FAR_[n + 1] >> s) & 255, (NEAR_[n + 1] >> s) & 255, h * 17);
           c = c * 256 + (uint32_t)(a + (((b - a) * f) >> 7));
         }
-        DYE[h * DEEP + v] = c;
+        DYE[h * DEEP + v] = ((c >> 16) | ((c >> 8) & 255) | (c & 255)) > 7 ? c : 0;  // what is darker is left out
       }
+  for (int32_t b = 0; b <= BINS; b++) T[0][b] = -20000;
   fresh = true;
 }
 
@@ -182,7 +195,7 @@ static void chart(int32_t k3) {
   const int32_t at = k3 <= 0 ? HEART[i] * 16 + (k3 < 0 ? ((HEART[i + 1] - HEART[i]) * (k3 + 256 - i * 32)) >> 1 : 0) : clip(down(16777216, bend ? bend : 1), -24000, 24000);  // Q4 LED
   const int32_t up = at < 0 ? -1 : 1, deep = at * up;
   const int32_t S = root(541696 + (deep < 2176 ? ((deep * deep) / 2176) * deep : deep * deep)), far = root(30 * 30 * 256 + deep * deep), ref = lg(far * far), per = (S * 355) >> 8;  // Q4 LED; Q12; and 64ths of an LED to one of the logarithm
-  const int32_t half = deep > 1056 ? way(528, deep - 1040) + 64 : 32768, bins = (BINS * 65536) / (2 * half);
+  const int32_t half = deep > 1056 ? (way(528, deep - 1040) + 95) & ~31 : 32768, places = deep > 1056 ? BINS >> 1 : BINS, bins = (places * 65536) / (2 * half);
   int32_t low = 16000, high = -16000;
   for (int32_t y = 0, p = 0; y < FRAME_H; y++) {
     const int32_t dy = deep + (1016 - y * 16) * up;
@@ -191,15 +204,15 @@ static void chart(int32_t k3) {
       Y[p] = h;
       if (h < low) low = h;
       if (h > high) high = h;
-      X[p] = clip(((way(dx, dy) + half) * bins) >> 8, 0, BINS * 256 - 1);
+      X[p] = clip(((way(dx, dy) + half) * bins) >> 8, 0, places * 256 - 1);
     }
   }
-  half_ = half, deep_ = deep, low_ = low, high_ = high;
+  half_ = half, deep_ = deep, places_ = places, low_ = low, high_ = high;
   // how large an LED of height is on the panel there, Q8, by height in steps of one LED. The height is a logarithm, so this is its power.
   const uint32_t more = (65536 + 1048576 / S) >> 1, less = (65536 - 1048576 / S) >> 1, one = (far * 4096) / S;  // Q15, Q15, Q12
   uint32_t v = one, w = one;
-  for (int32_t j = 0; j < 160; j++) {
-    LOC[160 + j * up] = clip(v >> 4, 4, 1024), LOC[160 - j * up] = clip(w >> 4, 4, 1024);
+  for (int32_t j = 0; j < 255; j++) {
+    LOC[256 + j * up] = clip(v >> 4, 4, 1024), LOC[256 - j * up] = clip(w >> 4, 4, 1024);
     v = imin(16384, (v * more) >> 15), w = (w * less) >> 15;
   }
 }
@@ -212,15 +225,15 @@ void draw() {
   }
   const int32_t k1 = k_[0] >> 8, k2 = k_[1] >> 8, k3 = k_[2] >> 8, k4 = k_[3] >> 8;
   if (k3 != seen) chart(k3), seen = k3;
-  const int32_t gap = gapOf(k2), gapLed = gap >> 6, deep = deep_, half = half_;
+  const int32_t gap = gapOf(k2), gapLed = gap >> 6, deep = deep_, half = half_, places = places_, arc = (2 * half) / places;
   // how many waves an edge has in a turn round the heart, Q8. Whole numbers while the heart is on the panel.
   const int32_t wide = imax(1024, deep), m0 = wide >> 2, m1 = (wide * 3) >> 2, m2 = (wide * 5) >> 2, mp = (wide * 7) >> 2;
   const int32_t flat = clip(-k1, 0, 256), tall = clip(k1, 0, 256);
-  const int32_t near = clip((1280 - deep) >> 2, 0, 256), roll = mix(140, 104, near);
+  const int32_t roll = mix(140, 104, clip((1280 - deep) >> 2, 0, 256));
   const int32_t amp = mix(mix((gap * roll) >> 8, (gap * 20) >> 8, flat), (gap * 30) >> 8, tall), pet = (((gap * 210) >> 8) * tall) >> 8, stray = (gap * 60) >> 8;
   const int32_t most = ((amp * 290) >> 8) + pet + (stray >> 1) + 8;
   // the light by how far below the edge, in quarters of an LED
-  const int32_t thread = clip(-k4, 0, 256), solid = clip(k4, 0, 256), fall = imax(5, (gapLed * 5) >> 2), fill = imax(5, gapLed);
+  const int32_t thread = clip(-k4, 0, 256), solid = clip(((k4 - 16) * 274) >> 8, 0, 256), fall = imax(5, (gapLed * 5) >> 2), fill = imax(5, gapLed);
   for (int32_t i = 0; i <= 256; i++) {
     const int32_t q = (i * 256) / (4 * fall), z = (i * 256) / (4 * fill);
     const int32_t soft = imax(0, 272384 / (256 + q * 2 + ((q * q) >> 7) + ((((q * q) >> 8) * q) >> 7)) - 38), body = 600 + (soft >> 2);
@@ -232,52 +245,55 @@ void draw() {
   // the first sheet that can show at the lowest place on the panel, or as low as there are sheets for: right at the heart they are smaller than an LED
   const int32_t least = imax(low_, high_ + most - (MOST - 2) * gap), under = down(least - most, gap) - 1, base = under * gap + ((part_ * gap) >> 16);
   const int32_t many = imin(MOST, down(high_ + most - base, gap) + 1);
-  for (int32_t j = 0; j < many; j++) {
-    const uint32_t id = id_ - (uint32_t)under - (uint32_t)j;
+  // how high the sheets come along their edges, each no lower than the ones in front of it, so that the first to come over an LED is the one it shows
+  const int32_t bright = 36 + (rush >> 10);
+  for (int32_t j = 1; j <= many; j++) {
+    const uint32_t id = id_ - (uint32_t)under - (uint32_t)j + 1;
     const int32_t a1 = own(id, 0) + sl(0), a2 = own(id, 1) - sl(1), a3 = own(id, 2), side = (int32_t)(id & 1) * 32768 + ((own(id, 3) - 32768) >> 3) + (sin16(sl(3) + a3) >> 2);
-    const int32_t top = base + j * gap + (((own(id, 4) - 32768) * stray) >> 16);
+    const int32_t top = base + j * gap - gap + (((own(id, 4) - 32768) * stray) >> 16);
+    const int16_t* last = T[j - 1];
     int16_t* to = T[j];
-    for (int32_t b = 0; b <= BINS; b++) {
-      const int32_t an = ((b * half) >> 7) - half;
+    for (int32_t b = 0; b <= places; b++) {
+      const int32_t an = b * arc - half;
       int32_t h = (((sin16(((an * m1) >> 8) + a1) * 190 + sin16(((an * m2) >> 8) + a2) * 100) >> 8) * amp) >> 14;
       if (pet) h += (PET[((((an * mp) >> 8) + side) >> 8) & 255] * pet) >> 14;
-      to[b] = top + h;
+      to[b] = imax(last[b], top + h);
     }
-    const int32_t lit = clip(200 + (top >> 7), 150, 232) - 20 + (own(id, 5) >> 10), a4 = a3 + sl(2);
-    for (int32_t b = 0; b <= 64; b++) {
-      const int32_t an = ((b * half) >> 5) - half;
+    const int32_t lit = (clip(200 + (top >> 7), 150, 232) - 20 + (own(id, 5) >> 10)) * bright, a4 = a3 + sl(2);
+    for (int32_t b = 0; b <= places >> 2; b++) {
+      const int32_t an = b * arc * 4 - half;
       G[j][b] = (lit * (200 + ((sin16(((an * m0) >> 8) + a4) * 54) >> 14))) >> 8;
     }
     // warm near the heart, cool far from it
-    hue[j] = clip(128 - (top >> 5) + ((own(id, 6) - 32768) >> 9), 0, 255) >> 4;
+    hue[j] = DYE + (clip(128 - (top >> 5) + ((own(id, 6) - 32768) >> 9), 0, 255) >> 4) * DEEP;
   }
-  const int32_t per = 16777216 / gap, fine = 49152 / gap, bright = 256 + (rush >> 8), from = most + base;
+  // the same, but an edge is never softer than a third of the way to the next one
+  const int32_t fine = 49152 / gap;
+  for (int32_t i = 0; i < 512; i++) NEAR[i] = imax(fine, LOC[i]);
+  // from here down a sheet is too dark to show, whatever light is on it
+  int32_t dark = 257;
+  while (dark > 0 && (LI[dark - 1] * ((275 * 254 * bright) >> 8)) >> 16 < 3) dark--;
+  dark = dark > 256 ? 0x7fffffff : dark << 12;
   const uint16_t* xp = X;
   const int16_t* yp = Y;
+  int32_t j = 1;
   for (int32_t y = 0; y < FRAME_H; y++)
     for (int32_t x = 0; x < FRAME_W; x++) {
-      const int32_t h = imax(least, *yp++), u = *xp++, b = u >> 8, f = u & 255, loc = LOC[clip((h >> 6) + 160, 0, 319)];
-      int32_t open = 256, over = 0x7fffffff;
-      uint32_t rb = 0, gr = 0;
-      for (int32_t j = clip((((h - from) >> 2) * per) >> 22, 0, many - 1); j < many; j++) {
-        const int16_t* t = T[j] + b;
-        const int32_t e = t[0] + (((t[1] - t[0]) * f) >> 8) - h;
-        if (e <= 0) {
-          if (-e < over) over = -e;
-          continue;
-        }
-        const int32_t d = (e * loc) >> 12, c = imin(256, (e * imax(loc, fine)) >> 6);
-        // the shadow is all there or nearly for a sheet that hides none of it
-        const int32_t s = over == 0x7fffffff ? 256 : imin(256, (over * loc) >> 12);
-        const int32_t l = (LI[imin(256, d)] * ((G[j][b >> 2] * SH[s]) >> 8)) >> 8;
-        const uint32_t w = DYE[hue[j] * DEEP + imin(DEEP - 1, (((l * bright) >> 8) * 36) >> 8)], part = (uint32_t)(open * c) >> 8;
-        // red and blue in one multiply: neither goes past 16 bits
-        rb += (w & 0xff00ff) * part, gr += ((w >> 8) & 255) * part;
-        open -= part, over = 0;
-        if (open < 8) break;
+      const int32_t h = imax(least, *yp++), u = *xp++, b = u >> 8, f = u & 255, loc = NEAR[(h >> 6) + 256];
+      // most LEDs show the sheet the one before them did
+      int32_t t = topOf(j, b, f), under_ = topOf(j - 1, b, f);
+      while (t <= h && j < many) j++, under_ = t, t = topOf(j, b, f);
+      while (under_ > h && j > 1) j--, t = under_, under_ = topOf(j - 1, b, f);
+      const int32_t e = t - h, near = e * loc;
+      if (e <= 0 || near >= dark) continue;
+      uint32_t c = dye(j, b, near >> 12, solid ? SH[imin(256, ((h - under_) * loc) >> 12)] : 256);
+      if (near < 16384) {
+        // an LED on an edge shows some of the sheet behind as well
+        int32_t k = j + 1, v = 0;
+        while (k <= many && (v = topOf(k, b, f) - h) <= e) k++;
+        c = shade(c, near >> 6, k <= many ? dye(k, b, (v * loc) >> 12, SH[0]) : 0, 256 - (near >> 6));
       }
-      const uint32_t r = rb >> 24, g = gr >> 8, bl = (rb >> 8) & 255;
-      if (r > 7 || g > 7 || bl > 7) PFCanvas::setPixel(x, y, r, g, bl);
+      if (c) PFCanvas::setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
     }
   PFCanvas::present();
 }
