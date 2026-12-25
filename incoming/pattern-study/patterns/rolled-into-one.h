@@ -11,13 +11,14 @@
 //
 // Cost. Everything is integers. A tick, 60 a second, moves four knobs and
 // eight angles by an add each. A frame has 2 to 16 glasses, five at the
-// opening. A glass takes seven sines, six divisions and a table of up to 385
-// places for how its light falls off from the rim, about ten multiplies a
+// opening. A glass takes about ten sines, seven divisions and a table of up to
+// 385 places for how its light falls off from the rim, about ten multiplies a
 // place. Each LED under it then takes three multiplies and two lookups, and
-// two multiplies more where K4 makes the glass solid. It is added into a 32 KB
-// buffer from PSRAM. An LED on the panel takes two lookups for its brightness
-// and six multiplies for its colour, and a dark one takes none. No libm, and
-// nothing is allocated after setup().
+// two multiplies and a lookup more where K4 makes the glass solid. The dark
+// middle of a glass is stepped over. The light is added up in a 32 KB buffer
+// from PSRAM. An LED on the panel then takes four lookups and five multiplies
+// for its colour, and a dark one takes none. No libm, and nothing is allocated
+// after setup().
 
 #pragma once
 #include <Arduino.h>
