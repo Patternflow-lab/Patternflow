@@ -49,7 +49,7 @@ static const uint8_t PANE[5] = {80, 18, 10, 7, 5}, BAR[5] = {122, 110, 88, 64, 4
 static const int16_t PANED[5] = {2880, 960, 576, 411, 288}, SLAT[5] = {960, 576, 320, 240, 192};   // Q6, one pane and the bar over it, or one slat
 static const uint8_t FIRST[8] = {213, 36, 39, 115, 31, 19, 91, 208};                               // where the eight slow angles start, 256ths of a turn
 static const uint32_t GO[8] = {1431655, 2008417, 995211, 1318007, 1154000, 640000, 3009721, 2263823};
-static const uint32_t DYE[6] = {0x000000, 0x07141a, 0x173c4a, 0x747670, 0xe0b880, 0xfcf0d4};
+static const uint32_t DYE[6] = {0x000000, 0x07151a, 0x1c4c54, 0x846a68, 0xe8ae7c, 0xfcecd4};
 
 float cutK = 0.0f, panesK = 2.0f, leavesK = 0.0f, fallK = 0.06f;  // where the Lab opens them
 

@@ -2,7 +2,7 @@
 // Title:   Late Light
 // Family:  light
 // Fabric:  gobo
-// Idea:    Light from a long row of windows slides over a dark floor, the way a lit train throws its windows on the ground at night. Each pane falls small and clear close to the wall and long and soft far out, sand in its middle and deep teal where it gives out.
+// Idea:    Light from a long row of windows slides over a dark floor, the way a lit train throws its windows on the ground at night. Each pane falls small and clear close to the wall and long and soft far out, copper in its middle and deep teal where it gives out.
 // Author:  patternflow-lab
 // Date:    2026-12-25
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -30,7 +30,7 @@ const PANE = [80, 18, 10, 7, 5]; // LEDs across one pane
 const BAR = [122, 110, 88, 64, 42]; // half a bar between two, 64ths of a LED
 const FIRST = [213, 36, 39, 115, 31, 19, 91, 208]; // where the eight slow angles start, 256ths of a turn
 const OPEN = 279500; // and which windows are there then
-const DYE = [0x000000, 0x07141a, 0x173c4a, 0x747670, 0xe0b880, 0xfcf0d4];
+const DYE = [0x000000, 0x07151a, 0x1c4c54, 0x846a68, 0xe8ae7c, 0xfcecd4];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
