@@ -44,12 +44,12 @@ constexpr int FRAME_H = 128;
 constexpr int32_t TICK = 16667;  // microseconds, 60 ticks a second
 constexpr int32_t MOST = 30, BINS = 128;  // sheets on the panel at once, and places their edges are worked out at all round the heart. While it is off the panel half as many will do.
 static const int16_t GAP[5] = {2176, 1680, 1216, 800, 544};  // from one sheet to the next at the five whole settings of K2, in 64ths of an LED
-constexpr int32_t RISE = 1300;  // how fast they come up, 270 to an LED a second
+constexpr int32_t RISE = 1600;  // how fast they come up, 270 to an LED a second
 static const int16_t HEART[9] = {0, 10, 24, 40, 58, 76, 95, 115, 136};  // how far under the middle of the panel they come from, in LEDs, over the lower half of K3
 static const uint32_t FAR_[6] = {0x000000, 0x0a1612, 0x1c4436, 0x428268, 0x84c4a4, 0xd6f2dc};
 static const uint32_t NEAR_[6] = {0x000000, 0x1a0e1a, 0x4a2646, 0x8c5484, 0xc694be, 0xf0d8ea};
 static const uint32_t TURN[4] = {2300000, 2900000, 1300000, 340000};  // the slow angles, 2^32 to a turn: the two waves on an edge, the sway of the petals, and the light, which goes over from left to right and back in three and a half minutes
-constexpr int32_t SHADES = 16, DEEP = 128;
+constexpr int32_t SHADES = 16, DEEP = 256;
 
 float reachK = 0.0f, sheetsK = 2.0f, heartK = 0.0f, clothK = 0.06f;  // where the Lab opens them
 
@@ -156,7 +156,7 @@ void setup() {
   if (DYE)
     for (int32_t h = 0; h < SHADES; h++)
       for (int32_t v = 0; v < DEEP; v++) {
-        const int32_t p = v * 5, n = p >> 7, f = p & 127;
+        const int32_t p = v * 5 - (v * v) / 102, n = p >> 7, f = p & 127;
         uint32_t c = 0;
         for (int32_t s = 16; s >= 0; s -= 8) {
           const int32_t a = mix((FAR_[n] >> s) & 255, (NEAR_[n] >> s) & 255, h * 17), b = mix((FAR_[n + 1] >> s) & 255, (NEAR_[n + 1] >> s) & 255, h * 17);
@@ -243,10 +243,10 @@ void draw() {
   const int32_t amp = mix(mix((gap * roll) >> 8, (gap * 8) >> 8, flat), (gap * 30) >> 8, tall), tilt = (((gap * 420) >> 8) * flat) >> 8, pet = (((gap * 210) >> 8) * tall) >> 8, stray = (gap * 60) >> 8;
   const int32_t most = ((amp * 290) >> 8) + tilt + pet + (stray >> 1) + 8;
   // the light by how far below the edge, in quarters of an LED
-  const int32_t thread = clip(-k4, 0, 256), mist = clip(((k4 - 16) * 274) >> 8, 0, 256), fall = imax(5, (gapLed * 5) >> 2), fill = imax(5, gapLed);
+  const int32_t thread = clip(-k4, 0, 256), mist = clip(((k4 - 16) * 274) >> 8, 0, 256), fall = imax(5, (gapLed * 6) >> 2), fill = imax(5, gapLed);
   for (int32_t i = 0; i <= 256; i++) {
     const int32_t q = (i * 256) / (4 * fall), z = (i * 256) / (4 * fill);
-    const int32_t soft = imax(0, 272384 / (256 + q * 2 + ((q * q) >> 7) + ((((q * q) >> 8) * q) >> 7)) - 90);
+    const int32_t soft = imax(0, 272384 / (256 + q * 2 + ((q * q) >> 7) + ((((q * q) >> 8) * q) >> 7)) - 110);
     const int32_t line = i < 4 ? 1000 : clip(1000 - (i - 4) * 250, 0, 1000);
     LI[i] = mix(mix(soft, line, thread), 760, mist);
     // and the shadow of the sheet in front, by how far above its edge
@@ -256,9 +256,9 @@ void draw() {
   const int32_t least = imax(low_, high_ + most - (MOST - 2) * gap), under = down(least - most, gap) - 1, base = under * gap + ((part_ * gap) >> 16);
   const int32_t many = imin(MOST, down(high_ + most - base, gap) + 1);
   // how high the sheets come along their edges, each no lower than the ones in front of it, so that the first to come over an LED is the one it shows
-  const int32_t bright = 36 + (rush >> 11);
+  const int32_t bright = 36 + (rush >> 12);
   // where the light comes from, from straight above, as each place round the heart has it
-  const int32_t sun = sin16(sl(3)), from = -((((sun * 11000) >> 14) * (256 - (flat >> 1))) >> 8), amb = mix(8 + (flat >> 3), 90, clip((1280 - deep) >> 2, 0, 256)), gain = 330 + (((sun < 0 ? -sun : sun) * 110) >> 14);
+  const int32_t sun = sin16(sl(3)), from = -((((sun * 11000) >> 14) * (256 - (flat >> 1))) >> 8), amb = mix(8 + (flat >> 3) + (tall >> 2), 90, clip((1280 - deep) >> 2, 0, 256)), gain = 330 + (((sun < 0 ? -sun : sun) * 110) >> 14);
   const bool whole = places == BINS;
   for (int32_t b = 0; b <= places; b++) {
     const int32_t an = from - (b * arc - half);
