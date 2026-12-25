@@ -24,7 +24,7 @@ const NZ = 704; // how far down the floor it goes, quarter LEDs
 const NV = 736; // eighths of a LED up the wall
 const ROW = [18, 12, 22, 16, 20, 13, 25, 13, 18, 21, 11, 20, 16, 22, 13, 12]; // LEDs of glass in the sixteen windows of the wall: 512 LEDs with the wall after each
 const WALL = 15;
-const HIGH = [45, 36, 54, 36, 45, 27, 45, 36, 45, 45, 36, 45, 36, 54, 27, 45]; // and how high each one is
+const HIGH = [54, 54, 54, 45, 54, 36, 54, 54, 54, 54, 45, 54, 54, 54, 45, 54]; // and how high each one is
 const GLIDE = 200; // how far the lamp goes by in a tick, 2048ths of a LED
 const PANE = [80, 18, 10, 7, 5]; // LEDs across one pane
 const BAR = [122, 122, 122, 72, 42]; // half a bar between two, 64ths of a LED
@@ -168,7 +168,7 @@ function cast(s) {
     const at = i * 64, f = Math.floor((z * 16384) / (z + 1536 + ((at * tilt) >> 8) + rise * 16));
     F[i] = f >> 4;
     V[i] = clip((((up * (15180 - f)) >> 14) + ((((20500 - ((at * rise) >> 8)) * rise) >> 8) * f >> 14)) >> 5, 0, NV - 1);
-    I[i] = (lit * (200 + ((f * 240) >> 14))) >> 8;
+    I[i] = (((lit * (200 + ((f * 240) >> 14))) >> 8) * Math.min(256, i * 12)) >> 8; // it comes up out of the dark over the first five LEDs
     R[i] = Math.floor(16384 / ((((16384 - f) * 380) >> 14) + ((f * 270) >> 14)));
     T[i] = (nod - ((up * F[i] * 3) >> 11)) & 16383;
   }

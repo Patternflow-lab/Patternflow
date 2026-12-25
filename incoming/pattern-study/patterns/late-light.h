@@ -44,7 +44,7 @@ constexpr int32_t WALL = 15;
 constexpr int32_t GLIDE = 200;    // how far the lamp goes by in a tick, 2048ths of a LED
 constexpr int32_t OPEN_ = 500500;  // which windows are there at the start
 static const uint8_t ROW[16] = {18, 12, 22, 16, 20, 13, 25, 13, 18, 21, 11, 20, 16, 22, 13, 12};   // LEDs of glass in the sixteen windows of the wall
-static const uint8_t HIGH_[16] = {45, 36, 54, 36, 45, 27, 45, 36, 45, 45, 36, 45, 36, 54, 27, 45};  // and how high each one is
+static const uint8_t HIGH_[16] = {54, 54, 54, 45, 54, 36, 54, 54, 54, 54, 45, 54, 54, 54, 45, 54};  // and how high each one is
 static const uint8_t PANE[5] = {80, 18, 10, 7, 5}, BAR[5] = {122, 122, 122, 72, 42};               // LEDs across one pane, and half a bar between two in 64ths
 static const int16_t PANED[5] = {2880, 960, 576, 411, 288}, SLAT[5] = {960, 576, 320, 240, 192};   // Q6, one pane and the bar over it, or one slat
 static const uint8_t FIRST[8] = {213, 36, 39, 115, 31, 19, 91, 208};                               // where the eight slow angles start, 256ths of a turn
@@ -214,7 +214,7 @@ static void cast() {
     const int32_t at = i * 64, f = (z * 16384) / (z + 1536 + ((at * tilt) >> 8) + rise * 16);
     F[i] = f >> 4;
     V[i] = clip((((up * (15180 - f)) >> 14) + (((((20500 - ((at * rise) >> 8)) * rise) >> 8) * f) >> 14)) >> 5, 0, NV - 1);
-    I_[i] = (lit * (200 + ((f * 240) >> 14))) >> 8;
+    I_[i] = (((lit * (200 + ((f * 240) >> 14))) >> 8) * imin(256, i * 12)) >> 8;  // it comes up out of the dark over the first five LEDs
     R[i] = 16384 / ((((16384 - f) * 380) >> 14) + ((f * 270) >> 14));
     T[i] = (nod - ((up * F[i] * 3) >> 11)) & 16383;
   }
