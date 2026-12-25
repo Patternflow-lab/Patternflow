@@ -146,8 +146,7 @@ function tick(s, want) {
       s.glow[p] -= (s.glow[p] + 31) >> 5;
       const figure = (sin(down + (sin(dif * 4096 + b) >> 1)) + sin(dif * 4096 - c + sway)) >> 7;
       s.lean[p] += (clip(s.side[p] * (44 + apart) + ((figure * (256 - apart)) >> 8), -256, 256) - s.lean[p]) >> 4;
-      const lean = s.lean[p];
-      let over = ((sum * 16384 + f + (sin(dif * 4096 + e) >> 1)) & 65535) < lean * 144 + 32768;
+      const over = ((sum * 16384 + f + (sin(dif * 4096 + e) >> 1)) & 65535) < s.lean[p] * 144 + 32768; // a twill, and how much of it is brass
       s.lift[p] = clip(s.lift[p] + (over ? 24 : -24), 0, 256);
     }
   }
@@ -169,11 +168,11 @@ function lay(s, pitch, wrap) {
   if (w) {
     // LEDs from the middle down to the hub, how many straps go round it, and how far from it the cloth keeps its size
     const R = Math.min(300, Math.floor((90 * (236 - w)) / w)), n = pitch > 5000 ? 8 : pitch > 2900 ? 16 : 32;
-    const near = Math.floor((n * pitch * 1475) / 6553), R0 = (R >= 120 ? R * 256 : R <= 70 ? near : near + ((((R - 70) * (30720 - near)) / 50) | 0)) >> 4, l0 = ln(R0 * 4096);
+    const near = Math.floor((n * pitch * 1475) / 6553), R0 = (R >= 120 ? R * 256 : R <= 70 ? near : near + Math.floor(((R - 70) * (30720 - near)) / 50)) >> 4, l0 = ln(R0 * 4096);
     for (let y = 0; y < H; y++)
       for (let x = 0; x < 32; x++) {
         const u = x * 16 + 8, v = 16 * R + 1016 - y * 16, d = Math.max(16, root(u * u + v * v)); // Q4 from the hub, on the right; the left is its mirror
-        const X = ((((16384 - angle(u, v)) * R0) / 652 | 0) * q) >> 16, Y = (-((((ln(d * 4096) - l0) >> 4) * R0) >> 8) * q) >> 16;
+        const X = (Math.floor(((16384 - angle(u, v)) * R0) / 652) * q) >> 16, Y = (-((((ln(d * 4096) - l0) >> 4) * R0) >> 8) * q) >> 16;
         const a = y * W + 32 + x, b = y * W + 31 - x;
         s.U[a] = s.V[b] = Y + X;
         s.V[a] = s.U[b] = Y - X;
