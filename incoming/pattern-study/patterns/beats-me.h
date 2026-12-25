@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Beats Me
 // Author:  patternflow-lab
-// Lineage: original, pattern round 700; three kinds that beat each other in a ring, as in rock, paper, scissors (May and Leonard's equations, spread over a sheet), drawn as three sheets that overlap in the same ring
+// Lineage: original, pattern round 700; three kinds that beat each other in a ring, as in rock, paper, scissors (May and Leonard's equations, spread over a sheet)
 // Twin:    incoming/pattern-study/patterns/beats-me.js (the JavaScript is the source of truth)
 //
 // The device's copy of Beats Me, in the form Pattern Lab's C++ export writes:
@@ -9,18 +9,19 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integers. A tick takes 34 by 66 nodes, one at every
-// second LED, and at each works three numbers on from itself, its four
-// neighbours and the one that eats it: twelve multiplications, in place, with
-// one row kept back. Two ticks at most fall in a 30 fps frame. A turn of
-// Reach runs four of them a tick for most of a second. To draw, an LED reads
-// four nodes, two colours to a number, and mixes them with eight
-// multiplications, takes the age of the ones that wear its colour, and looks
-// its light up in two tables; the one in six that lies on an edge does the
-// last part twice. Where each LED looks is kept, and worked out again only
-// while Mirror or the far half of Reach is turned. The ten seconds the colours
-// have been at it before anyone looks are run by the first update(). PFMem
-// gives 40 KB. No libm, and nothing allocated after setup().
+// Cost. Everything is integers. The colours are worked out at 34 by 66 nodes,
+// one at every second LED. A tick is a thirtieth of a second and takes half of
+// them, the black squares of a chessboard and then the white, in place. A node
+// works three numbers on from itself, its four neighbours and the one that
+// eats it, and goes a little darker or, if it has changed hands, bright. A turn
+// of Reach runs four ticks in one for most of a second. To draw, the four LEDs
+// between four nodes share the work: where all four wear one colour they are a
+// few additions and one look into a table, and where they do not (one square in
+// five) the seam is found for each LED. In mirrors, and in the far half of
+// Reach, each LED looks somewhere else. Where is kept, and worked out again
+// only while one of the two is turned. The ten seconds the colours have been
+// at it before anyone looks are run by the first update(). PFMem gives 28 KB.
+// No libm, and nothing allocated after setup().
 
 #pragma once
 #include <Arduino.h>

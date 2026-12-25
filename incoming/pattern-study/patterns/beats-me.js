@@ -2,21 +2,21 @@
 // Title:   Beats Me
 // Family:  sim
 // Fabric:  reaction
-// Idea:    Three enamels fill the panel and each one eats the next: ivory runs over gold, jade over ivory, gold over jade. None of them can win, so wherever the three meet they wind round one another in hooks that keep unrolling, each colour lying over the one it eats and under the one that eats it, and where one runs under another its edge glows like an ember.
+// Idea:    Night, rose and silver share the panel and each one eats the next: rose runs over night, silver over rose, night over silver. None of them can win, so wherever the three meet they wind round one another in a hook that never stops unrolling. A colour is bright at its own front and sinks behind it, so the hooks lie over one another like rolled silk, and a slow wind keeps pushing them out of place until they come undone and wind up somewhere else.
 // Author:  patternflow-lab
 // Date:    2026-12-25
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 700; three kinds that beat each other in a ring, as in rock, paper, scissors (May and Leonard's equations, spread over a sheet), drawn as three sheets that overlap in the same ring
+// Lineage: original, pattern round 700; three kinds that beat each other in a ring, as in rock, paper, scissors (May and Leonard's equations, spread over a sheet)
 // Round:   700
 // ===============================
 // @matrix 64x128
 // @knobs Order=-1..1, Reach=0..4, Linger=-1..1, Mirror=-1..1
 //
 // Knob 1: Order. Who sets the beat. At 0 nobody does and the colours curl where they like; towards -1 an order comes up from the bottom edge until the whole panel marches in chevrons; towards 1 it spreads from the middle until everything is rings.
-// Knob 2: Reach. How far a colour spreads before it is eaten. At 0 tight little scrolls; at 2 hooks half the panel wide; at 4 two or three great sheets.
-// Knob 3: Linger. How long a colour lasts. At -1 it burns out behind its own edge and leaves bright cords on the dark; at 0 it holds until it is eaten; at 1 it is laid down in stripes, like agate.
+// Knob 2: Reach. How far a colour spreads before it is eaten. At 0 tight little scrolls; at 2 hooks half the panel wide; at 4 a single hook fills the panel.
+// Knob 3: Linger. How long a colour lasts. At -1 it burns out right behind its front and leaves bright cords on the dark; at 0 it sinks slowly until it is eaten; at 1 it is laid down in stripes, like agate.
 // Knob 4: Mirror. How the panel is folded. Towards -1 into smaller and smaller tiles, each the mirror of the next; at 0 not at all; towards 1 round the middle, into a flower of four, five, six and then eight.
-// Buttons: K1 tap turns the ring round. Whoever was eating is eaten, the overlaps change sides and every hook unwinds. The next tap turns it back.
+// Buttons: K1 tap turns the ring round. Whoever was eating is eaten, the bright edges change sides and every hook unwinds and winds up the other way. The next tap turns it back.
 
 const W = 64, H = 128;
 const NX = 34, NY = 66, N = NX * NY; // the colours are fought out at every second LED, one node past each edge
