@@ -88,10 +88,10 @@ static void born(int32_t i) {
 
 // where each row lies, how far apart its lamps are and how large and bright each is
 static void laid() {
-  const int32_t far = 14 * 256 + k2 * 3, wide = 7 * 256 + k2 * 2;  // rows, and lamps to a side, Q8
+  const int32_t far = 16 * 256 + ((k2 * 5) >> 1), wide = 8 * 256 + ((k2 * 3) >> 1);  // rows, and lamps to a side, Q8
   rows = imin(FAR_ROWS, far >> 8);
-  eye = 4650 + k4 * 5;
-  level_ = 344 - ((k4 * 260) >> 8);  // the far edge, in sixteenths of an LED
+  eye = 4650 + k4 * (k4 < 0 ? 8 : 13);
+  level_ = 344 - ((k4 * 350) >> 8);  // the far edge, in sixteenths of an LED
   for (int32_t r = 0; r <= rows; r++) {
     const int32_t q = r * 262144 / far, z = 1800 + q * 4 + ((q * q) >> 10) * 12;
     Z[r] = z;
@@ -169,7 +169,7 @@ void draw() {
   for (int32_t i = 0; i < SEAS; i++) {
     Swell& w = SEA[i];
     const int32_t way = 3000 + k3 * 40 + w.way;
-    w.a = (((amp * (i < SEAS - 1 ? 104 : 24 + (k1 > 0 ? (k1 * 110) >> 8 : 0))) >> 8) * sin16((int32_t)((int64_t)w.n * 32768 / w.d))) >> 14;
+    w.a = (((amp * (i < SEAS - 1 ? 104 : 24 + (k1 > 0 ? (k1 * 84) >> 8 : 0))) >> 8) * sin16((int32_t)((int64_t)w.n * 32768 / w.d))) >> 14;
     w.dx = sin16(way);
     w.dz = sin16(way + 16384);
     w.ax = (w.a * w.dx) >> 9;

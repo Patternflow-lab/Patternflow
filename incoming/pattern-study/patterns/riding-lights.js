@@ -15,7 +15,7 @@
 // Knob 1: Swell. What sea it is. At -1 it lies nearly flat and the rows run level to the edge; at 0 one long swell comes in after another; at 1 two seas cross and pile up into peaks.
 // Knob 2: Rows. How many lamps are out. At 0 they are a few, far apart; at 2 they lie in clear rows; at 4 they are so many that the water itself seems lit.
 // Knob 3: Heading. Where the swell comes from. At -1 it runs across from the right; at 0 it comes in from ahead, a little to one side; at 1 it runs across from the left.
-// Knob 4: Vantage. How high the eye is. At -1 it is just over the water and the nearest swell stands up against the dark; at 1 it looks down on the rows.
+// Knob 4: Vantage. How high the eye is. At -1 it is just over the water and the nearest swell stands up against the dark; at 1 it is high up, the far edge is gone and the rows run down the whole panel.
 // Buttons: K1 tap lets one ring out from where you stand, and the lamps rise one row after another as it runs to the far edge.
 
 const W = 64, H = 128;
@@ -79,10 +79,10 @@ function born(s, i) {
 
 // where each row lies, how far apart its lamps are and how large and bright each is
 function laid(s) {
-  const far = 14 * 256 + s.k2 * 3, wide = 7 * 256 + s.k2 * 2; // rows, and lamps to a side, Q8
+  const far = 16 * 256 + ((s.k2 * 5) >> 1), wide = 8 * 256 + ((s.k2 * 3) >> 1); // rows, and lamps to a side, Q8
   s.rows = Math.min(FAR, far >> 8);
-  s.eye = 4650 + s.k4 * 5;
-  s.level = 344 - ((s.k4 * 260) >> 8); // the far edge, in sixteenths of an LED
+  s.eye = 4650 + s.k4 * (s.k4 < 0 ? 8 : 13);
+  s.level = 344 - ((s.k4 * 350) >> 8); // the far edge, in sixteenths of an LED
   for (let r = 0; r <= s.rows; r++) {
     const q = Math.floor((r * 262144) / far), z = 1800 + q * 4 + ((q * q) >> 10) * 12;
     s.Z[r] = z;
@@ -128,7 +128,7 @@ export function draw(display, params) {
   const amp = 236 + ((k1 * (k1 < 0 ? 196 : 24)) >> 8);
   for (let i = 0; i < SEAS; i++) {
     const w = SEA[i], way = 3000 + s.k3 * 40 + w.way;
-    w.a = (((amp * (i < SEAS - 1 ? 104 : 24 + (k1 > 0 ? (k1 * 110) >> 8 : 0))) >> 8) * sin(Math.floor((w.n * 32768) / w.d))) >> 14;
+    w.a = (((amp * (i < SEAS - 1 ? 104 : 24 + (k1 > 0 ? (k1 * 84) >> 8 : 0))) >> 8) * sin(Math.floor((w.n * 32768) / w.d))) >> 14;
     w.dx = sin(way);
     w.dz = sin(way + 16384);
     w.ax = (w.a * w.dx) >> 9;
