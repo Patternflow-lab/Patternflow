@@ -1,0 +1,204 @@
+// ===== Patternflow pattern =====
+// Title:   Mind the Step
+// Family:  geometry
+// Fabric:  terrace
+// Idea:    Flights of steps lie across one another and every one of them is still climbing. A new flight opens as a point, runs out over the others in a second or two and throws its shadow on them, and its steps keep coming up in the middle and going over the edge. The sides turned to the lamp are turquoise, the ones turned away sink through blue into violet, and the edge of every step is copper in the dark and cream in the light, so when a flight turns the whole of it changes colour.
+// Author:  patternflow-lab
+// Date:    2026-12-25
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: original, pattern round 701; the distance to a square, cut into steps by a phase that runs outwards, each side lit as a plane of its own
+// Round:   701
+// ===============================
+// @matrix 64x128
+// @knobs Cut=-1..1, Flights=0..4, Hollow=-1..1, March=-1..1
+//
+// Knob 1: Cut. What the steps run round. At 0 squares that lie as they fell; towards -1 they all swing upright and lock into a maze of right angles; towards 1 the corners are worn off until every flight is a round dish, one over the other like scales.
+// Knob 2: Flights. How many there are. At 0 one flight fills the panel; at 2 ten lie about; at 4 twenty small steep ones.
+// Knob 3: Hollow. What the steps are made of. At -1 solid, lit slabs with no edge to them; at 0 slabs with a bright edge; at 1 the slabs are gone and only the edges stand on the black.
+// Knob 4: March. Which way the steps go. Towards -1 they stop going round the middle and fan out from it; towards 1 the flights fall in, one below the other down the middle of the panel, and climb it as chevrons.
+// Buttons: K1 tap drops one great flight in the middle, which runs out over the whole panel. Then the others start again on top of it.
+
+const W = 64, H = 128;
+const TICK = 16667; // microseconds, 60 ticks a second
+const MOST = 28; // flights there is room for
+const SOFT = 1536; // how far a flight's shadow falls, Q8 LEDs
+// Eight steps in the light, the same eight in the dark, and the edge of a step in the dark, in the light and full in the lamp.
+const LIGHT = [0x06606c, 0x0a8c94, 0x40d0c8, 0x0a8c94, 0x06606c, 0x044850, 0x043840, 0x044850];
+const DARK = [0x3c1880, 0x5020a0, 0x6c38c8, 0x5020a0, 0x3c1880, 0x2c1060, 0x200c4c, 0x2c1060];
+const EDGE = [0xb85c30, 0xffa868, 0xfff0cc];
+// at each whole turn of Flights: how many, how far one reaches in LEDs, how deep a step is in Q8 LEDs, and the ticks from one flight to the next
+const COUNT = [3, 6, 10, 14, 20], REACH = [100, 72, 54, 34, 25], STEP = [3328, 2688, 2176, 1728, 1344], EVERY = [170, 130, 100, 66, 42];
+const QUARTER = 1073741824, EIGHTH = 536870912; // of a turn, 2^32 to a whole one
+
+const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
+const abs = (v) => (v < 0 ? -v : v);
+const SIN = new Int32Array(257); // Q14, Bhaskara's rational sine
+for (let i = 0; i <= 128; i++) {
+  const v = i * (128 - i), q = Math.floor((v * 65536) / (20480 - v));
+  SIN[i] = q;
+  SIN[i + 128] = -q;
+}
+// the sine of an angle in 65536ths of a turn
+const sin = (a) => {
+  const i = (a >> 8) & 255;
+  return SIN[i] + (((SIN[i + 1] - SIN[i]) * (a & 255)) >> 8);
+};
+const OVER = new Int32Array(1280); // one over a distance in eighths of an LED, Q16
+for (let i = 0; i < 1280; i++) OVER[i] = Math.floor(65536 / (i + 1));
+const over = (d) => OVER[Math.min(1279, d >> 5)];
+const rnd = () => Math.floor(Math.random() * 4294967296) >>> 0;
+const along = (T, k) => {
+  const i = Math.min(3, k >> 8);
+  return T[i] + (((T[i + 1] - T[i]) * (k - i * 256)) >> 8);
+};
+const mid = (a, b, q) => a + (((b - a) * q) >> 8);
+// q of 32 parts of the colour b in the colour a
+const blend = (a, b, q) => {
+  const rb = ((a & 0xff00ff) * (32 - q) + (b & 0xff00ff) * q) >>> 5, g = ((a & 0xff00) * (32 - q) + (b & 0xff00) * q) >>> 5;
+  return (rb & 0xff00ff) | (g & 0xff00);
+};
+
+// Every colour there is: which of the eight steps, how squarely its side faces the lamp in 32nds, and how far across the step from its edge in 32nds.
+function paint(s, hollow, step) {
+  s.hollow = hollow, s.step = step;
+  const solid = hollow < 0 ? -hollow : 0, slab = 256 - (hollow > 0 ? (hollow * 244) >> 8 : 0);
+  const line = Math.floor(59000 / step); // half the edge, which is close to two LEDs wide, in 256ths of the step
+  for (let l = 0; l < 32; l++) {
+    const lit = (l * 264) >> 5, hot = (lit * lit) >> 8, bright = 80 + ((lit * 190) >> 8);
+    const dim = ((150 + (solid >> 2) + ((lit * (170 + (solid >> 1))) >> 8)) * slab) >> 8;
+    for (let f = 0; f < 32; f++) {
+      const at = f * 8 + 4, off = Math.max(0, abs(at - line) - line), e = (Math.max(0, 256 - off * 10) * (256 - solid)) >> 8;
+      const sink = 290 - ((at * 150) >> 8), next = (at * solid) >> 8;
+      for (let t = 0; t < 8; t++) {
+        const u = (t + 1) & 7;
+        let c = 0;
+        for (let k = 0; k < 24; k += 8) {
+          const of = (dye) => (dye >> k) & 255;
+          const a = (((mid(mid(of(DARK[t]), of(DARK[u]), next), mid(of(LIGHT[t]), of(LIGHT[u]), next), lit) * dim) >> 8) * sink) >> 8;
+          const b = (mid(mid(of(EDGE[0]), of(EDGE[1]), lit), of(EDGE[2]), hot) * bright) >> 8;
+          c |= clip(mid(a, b, e), 0, 255) << k;
+        }
+        s.LUT[(t << 10) | (l << 5) | f] = c;
+      }
+    }
+  }
+}
+
+function newState() {
+  return { F: [], LUT: new Int32Array(8192), hollow: 9999, step: 0, k: new Int32Array(4), acc: 0, next: 30, slot: 0, lamp: 0 };
+}
+// how far the flights have fallen in for the march, and how far they stand upright, of 256
+const fallen = (s) => {
+  const v = clip((s.k[3] >> 8) - 20, 0, 236);
+  return v + ((v * 22) >> 8);
+};
+const upright = (s) => {
+  const v = clip(-20 - (s.k[0] >> 8), 0, 236);
+  return Math.max(fallen(s), v + ((v * 22) >> 8));
+};
+// A new flight, in the one of six places furthest from the last three; or in the middle, and large.
+function begin(s, great) {
+  const { F } = s;
+  let hx = 0, hy = 0, most = -1;
+  for (let i = 0; i < 6; i++) {
+    const h = rnd(), x = 512 + (((h & 0xffff) * 15) >> 6), y = 1024 + (((h >>> 16) * 15) >> 5);
+    let d = 1 << 30;
+    for (let j = Math.max(0, F.length - 3); j < F.length; j++) d = Math.min(d, abs(F[j].hx - x) + abs(F[j].hy - y));
+    if (d > most) most = d, hx = x, hy = y;
+  }
+  const h = rnd(), g = rnd(), line = fallen(s);
+  if (great) hx = 8192, hy = 16384;
+  if (F.length === MOST) F.shift();
+  s.slot = (s.slot + 1) % 6;
+  const sy = s.slot * 6656 - 256; // its place in the march
+  F.push({
+    hx, hy, sy, x: hx + (((8192 - hx) * line) >> 8), y: hy + (((sy - hy) * line) >> 8),
+    a: h, spin: (h & 1 ? 1 : -1) * (700000 + ((h >>> 8) & 0xffff) * 14), hand: h & 2 ? 1 : -1,
+    r: 0, size: great ? 900 : 180 + (((g & 255) * 150) >> 8), ph: g, rate: 640 + ((g >>> 8) & 383), age: 0,
+  });
+}
+function tick(s, want) {
+  for (let i = 0; i < 4; i++) s.k[i] += (want[i] - s.k[i]) >> 3;
+  const { F } = s, k1 = s.k[0] >> 8, k2 = (s.k[1] + 128) >> 8, count = along(COUNT, k2), line = fallen(s), square = upright(s), way = line > 0 ? EIGHTH : 0;
+  const reach = (along(REACH, k2) * (256 - ((k1 * (k1 > 0 ? 80 : 50)) >> 8))) >> 2; // dishes are smaller, and the maze is larger
+  s.lamp = (s.lamp + 1) & 4095;
+  if (F.length < count) s.next = Math.min(s.next, 10);
+  if (--s.next <= 0) begin(s, false), s.next = along(EVERY, k2);
+  for (let i = 0; i < F.length; i++) {
+    const f = F[i], full = (reach * f.size) >> 6, off = ((f.a + EIGHTH - way) & (QUARTER - 1)) - EIGHTH; // from the nearest quarter turn
+    f.a = (f.a + (f.spin >> 8) * (256 - square) - (off >> 12) * square) >>> 0;
+    f.x += (f.hx + (((8192 - f.hx) * line) >> 8) - f.x) >> 3, f.y += (f.hy + (((f.sy - f.hy) * line) >> 8) - f.y) >> 3;
+    f.ph = (f.ph - f.rate - Math.max(0, 90 - f.age) * 24) >>> 0;
+    if (f.age < 90) f.age++;
+    if (i === 1 && F.length > count) f.r += 1200; // the oldest but one runs out under all the others and becomes the floor
+    else f.r += (((full - f.r) * 9) >> 8) + (full > f.r ? 20 : 0);
+  }
+  if (F.length > count && F.length > 1 && F[1].r > 46000) F.shift();
+}
+
+export function setup() {}
+export function update(dt, input, params) {
+  const first = !params.st;
+  if (first) params.st = newState();
+  const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
+  const kn = (v, a, b) => clip(Math.floor(v * 256 + 0.5), a, b) * 256;
+  const want = [kn(kv[0], -256, 256), kn(kv[1], 0, 1024), kn(kv[2], -256, 256), kn(kv[3], -256, 256)];
+  if (first) {
+    for (let i = 0; i < 4; i++) s.k[i] = want[i];
+    for (let i = 0; i < 900; i++) tick(s, want); // a quarter of a minute before anyone looks
+  }
+  if (input && input.btnPressed && input.btnPressed[0]) begin(s, true), s.next = 100;
+  s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
+  while (s.acc >= TICK) s.acc -= TICK, tick(s, want);
+}
+
+export function draw(display, params) {
+  const s = params.st, { F, LUT } = s, n = F.length, cut = (s.k[0] + 128) >> 8, round = Math.max(0, cut), hollow = (s.k[2] + 128) >> 8, march = (s.k[3] + 128) >> 8, step = along(STEP, (s.k[1] + 128) >> 8);
+  if (hollow !== s.hollow || step !== s.step) paint(s, hollow, step);
+  // the fan: how many edges go out through each side, and how much of the steps still runs round
+  const fan = march < -20 ? -20 - march : 0, arms = fan ? 1 + (fan > 85 ? 1 : 0) + (fan > 170 ? 1 : 0) : 0;
+  const per = Math.floor((256 * Math.max(0, 256 - ((fan * 280) >> 8)) * 256) / step);
+  // the lamp hangs to the upper left and swings
+  const la = 45056 + (sin(s.lamp << 4) >> 2), lx = sin(la + 16384), ly = sin(la);
+  // Cut also slides the steps along, three quarters of one to each side.
+  const see = F.map((f, i) => {
+    const a = f.a >>> 16, c = sin(a + 16384), d = sin(a), lu = (lx * c + ly * d) >> 14, lv = (ly * c - lx * d) >> 14;
+    const lit = [-lv, lu, lv, -lu].map((q) => clip((q * 15 + 294912) >> 11, 0, 255)); // how squarely its top, right, bottom and left sides face the lamp
+    return { f, c, d, lu, lv, lit, ph: (f.ph + cut * 192) >>> 0, r: i ? f.r : 1 << 28, far: i ? f.r + (f.r >> 1) + SOFT : 1 << 28, u: 0, v: 0 }; // the oldest is the floor and has no end
+  }).reverse();
+  for (let y = 0; y < H; y++) {
+    const row = see.filter((q) => abs(y * 256 + 128 - q.f.y) <= q.far);
+    for (const q of row) {
+      const dx = 128 - q.f.x, dy = y * 256 + 128 - q.f.y;
+      q.u = (dx * q.c + dy * q.d) >> 6, q.v = (dy * q.c - dx * q.d) >> 6;
+    }
+    for (let x = 0; x < W; x++) {
+      let r = 0, g = 0, b = 0, left = 256, shade = 256;
+      for (const q of row) {
+        const u = (q.u + x * 4 * q.c) >> 8, v = (q.v - x * 4 * q.d) >> 8, au = abs(u), av = abs(v), wide = au > av ? au : av;
+        let d = wide; // how far out, to a square's side
+        if (round) {
+          const t = ((au > av ? av : au) * over(wide)) >> 13; // to a circle it is longer by the slope, Q8
+          d += ((((wide * t) >> 8) * (10 + ((96 * t) >> 8)) >> 8) * round) >> 8;
+        }
+        const side = au > av ? (u > 0 ? 1 : 3) : v > 0 ? 2 : 0, in_ = q.r - d;
+        let lit = q.lit[side];
+        if (in_ <= 0) {
+          if (in_ > -SOFT) shade = Math.min(shade, 256 - (((SOFT + in_) * (220 - (lit >> 1)) * 43) >> 16));
+          continue;
+        }
+        if (round) lit += ((clip((((u * q.lu + v * q.lv) >> 12) * over(d) >> 16) + 140, 0, 255) - lit) * round) >> 8;
+        let p = ((d * per) >>> 8) + q.ph;
+        if (arms) p += clip((((side === 0 ? u : side === 1 ? v : side === 2 ? -u : -v) * over(wide)) >> 6) + 32768, 0, 65535) * arms * q.f.hand;
+        const face = (((p >>> 16) & 7) << 10) | ((lit >> 3) << 5);
+        let dye = LUT[face | ((p >>> 11) & 31)];
+        if (in_ < 640) dye = in_ < 384 ? LUT[face] : blend(dye, LUT[face], (640 - in_) >> 3); // a flight ends in an edge too
+        const w = Math.min(in_, left), m = (w * shade) >> 8;
+        r += ((dye >> 16) * m) >> 8, g += (((dye >> 8) & 255) * m) >> 8, b += ((dye & 255) * m) >> 8;
+        left -= w, shade = 256;
+        if (left <= 0) break;
+      }
+      display.setPixel(x, y, r, g, b);
+    }
+  }
+}
