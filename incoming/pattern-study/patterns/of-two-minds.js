@@ -23,11 +23,12 @@ const W = 64, H = 128, N = W * H;
 const TICK = 33333; // microseconds, 30 ticks a second
 const RISE = 73; // how far the stream goes up in a tick, 128ths of an LED
 const MOST = 10; // whirls at a time
-const CORE = 14592; // a whirl turns as one piece out to the root of this, 256ths of an LED squared
 const PULL = 34940; // how hard a whirl turns the water round it
-const BEND = [219, 490, 855, 323]; // the four swings of the seam, 65536 to a turn for each LED of the stream
-const NEAR = [[196, 84, 30], [92, 180, 144]], FAR = [[8, 3, 0], [6, 52, 54]], SEAM = [255, 230, 184]; // the two inks beside the seam and far from it, and the seam
-const FADE = [61565, 63388]; // how each ink sinks in half an LED, 65536ths
+const CORE = 14592; // a whirl turns as one piece out to the root of this, 256ths of an LED squared
+const START = 317434499; // the opening's chances, always the same
+const BEND = [262, 560, 1640, 410]; // the four swings of the seam, 65536 to a turn for each LED of the stream
+const NEAR = [[214, 104, 30], [78, 156, 126]], FAR = [[7, 2, 0], [6, 54, 54]], SEAM = [255, 230, 184]; // the two inks beside the seam and far from it, and the seam
+const FADE = [61200, 63700]; // how each ink sinks in half an LED, 65536ths
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
@@ -68,7 +69,7 @@ function newState() {
   return {
     A: new Int16Array(N), B: new Int16Array(N), A2: new Int16Array(N), B2: new Int16Array(N), F: new Int16Array(N), // how far its water has come, across and down, and the print
     U: new Int32Array(17 * 33), V: new Int32Array(17 * 33), C: new Int32Array(2600), S: new Int32Array(2600), sway: new Int32Array(385),
-    whirl: [], ph: new Uint32Array(6), bar: 0, row: 0, left: 0, side: 1, rng: 1, k: new Int32Array(4), want: new Int32Array(4), tap: 0, way: 1, acc: 0, fresh: 1,
+    whirl: [], ph: new Uint32Array(6), bar: 0, row: 0, left: 0, side: 1, rng: START, k: new Int32Array(4), want: new Int32Array(4), tap: 0, way: 1, acc: 0, fresh: 1,
   };
 }
 const rnd = (s) => { // xorshift, 0 to 255
@@ -80,7 +81,7 @@ const rnd = (s) => { // xorshift, 0 to 255
   return (x >>> 8) & 255;
 };
 const swing = (s, i, e) => sin((s.ph[i] >>> 16) + ((e * BEND[i]) >> 7)); // e is how far down the stream, 128ths of an LED
-const seam = (s, e) => (swing(s, 0, e) * 896 + swing(s, 1, e) * 384) >> 14; // where it lies before any whirl
+const seam = (s, e) => (swing(s, 0, e) * 1152 + swing(s, 1, e) * 512) >> 14; // where it lies before any whirl
 
 // One tick of the stream.
 function flow(s) {
@@ -89,10 +90,10 @@ function flow(s) {
   s.bar = (s.bar + 2875) & 131071, s.row = (s.row + 1437) & 131071;
   s.left -= RISE * 32;
   if (s.left <= 0) {
-    if (rnd(s) >= 51) s.side = -s.side;
-    const x = 131072 + seam(s, 19200) * 32 + (rnd(s) - 128) * 144, g = s.side * (2867 + ((rnd(s) * 2458) >> 8));
+    if (rnd(s) < 205) s.side = -s.side;
+    const g = s.side * (2048 + rnd(s) * 20), x = 131072 + seam(s, 19200) * 32 + (rnd(s) - 128) * 320;
     if (w.length < MOST) w.push({ x, y: 614400, g, f: 0, u: 0, v: 0 });
-    s.left = 89457 + rnd(s) * 403;
+    s.left += 69632 + rnd(s) * 400;
   }
   for (const p of w) {
     p.u = p.v = 0;
@@ -149,9 +150,9 @@ export function update(dt, input, params) {
   for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), i === 1 ? 0 : -256, i === 1 ? 1024 : 256) * 256;
   if (s.fresh) {
     s.fresh = 0;
-    s.rng = Math.floor(Math.random() * 4294967296) | 1;
     for (let i = 0; i < 6; i++) s.ph[i] = (rnd(s) << 24) >>> 0;
     for (let i = 0; i < 300; i++) flow(s); // the panel opens full
+    s.rng = (s.rng ^ Math.floor(Math.random() * 4294967296)) | 1;
     s.k.set(s.want);
   }
   if (input && input.btnPressed && input.btnPressed[0]) s.tap = 1, s.way = -s.way;
@@ -161,11 +162,12 @@ export function update(dt, input, params) {
 
 export function draw(display, params) {
   const s = params.st, { A, B, F, C, S, sway } = s, [k1, k2, k3, k4] = s.k.map((v) => v >> 8);
-  const bars = Math.max(0, -k1), drops = Math.max(0, k1), thread = Math.max(0, -k3), many = Math.max(0, k3), round = Math.max(0, -k4), fold = clip(((k4 - 15) * 272) >> 8, 0, 256);
-  const lean = Math.min(256, k2 >> 1), wide = Math.max(0, (k2 >> 1) - 256), narrow = div(65536, 256 + ((wide * 307) >> 8));
+  const print = Math.abs(k1), soon = (print * (512 - print)) >> 8, bars = k1 < 0 ? soon : 0, drops = k1 > 0 ? soon : 0, near = mix(16384, 1664, Math.min(256, print * 3)); // the seam lets go of the far inks first
+  const thread = Math.max(0, -k3), many = Math.max(0, k3), round = Math.max(0, -k4), fold = clip(((k4 - 15) * 272) >> 8, 0, 256);
+  const lean = Math.min(256, k2 >> 1), wide = Math.max(0, (k2 >> 1) - 256), narrow = div(65536, 256 + ((wide * 420) >> 8));
   for (let i = 0; i <= 384; i++) {
     const e = (i - 128) * 128;
-    sway[i] = (seam(s, e) * lean + ((swing(s, 2, e) * 3072 + swing(s, 3, e) * 896) >> 14) * wide) >> 8;
+    sway[i] = (seam(s, e) * lean + ((swing(s, 2, e) * 4096 + swing(s, 3, e) * 896) >> 14) * wide) >> 8;
   }
   const gap = mix(8960, 1664, root(many * 256)), per = div(16777216, gap), join = Math.min(256, many * 4); // from seam to seam
   const half = mix(mix(mix(4000, gap >> 1, join), 832, bars), 1050, drops); // half of the narrowest thing in the print
@@ -199,6 +201,7 @@ export function draw(display, params) {
         const t = (((v * per) >> 8) + 32768) & 131071;
         v = mix(v, ((t < 65536 ? t - 32768 : 98304 - t) * gap) >> 16, join);
       }
+      if (print) v = clip(v, -near, near);
       if (bars) {
         const o = wide ? e + ((((sin(((d * 1252) >> 7) + (s.ph[2] >>> 16)) * 1152) >> 14) * wide) >> 8) : e, t = (((o * 10082) >> 8) + s.bar) & 131071;
         v = mix(v, ((t < 65536 ? t - 32768 : 98304 - t) * 1664) >> 16, bars);
@@ -213,11 +216,16 @@ export function draw(display, params) {
     const up = y ? -W : 0, dn = y < H - 1 ? W : 0, ty = y && dn ? 1 : 2;
     for (let x = 0; x < W; x++, p++) {
       const v = F[p], n = v < 0 ? -v : v, gx = Math.abs(F[p + (x < W - 1 ? 1 : 0)] - F[p - (x ? 1 : 0)]) * (x && x < W - 1 ? 1 : 2), gy = Math.abs(F[p + dn] - F[p + up]) * ty;
-      const st = STEEP[Math.min(256, (gx > gy ? gx + ((gy * 3) >> 3) : gy + ((gx * 3) >> 3)) >> 4)], away = (n * st) >> 12; // how many LEDs from the edge, 128ths
-      const c = INK[v > 0 ? 1 : 0][Math.min(63, n >> 6)];
+      const rise = Math.min(256, (gx > gy ? gx + ((gy * 3) >> 3) : gy + ((gx * 3) >> 3)) >> 4), st = STEEP[rise], away = (n * st) >> 12; // how many LEDs from the edge, 128ths
+      const c = INK[v > 0 ? 1 : 0][Math.min(63, v > 0 ? n >> 6 : (n + ((n * drops) >> 7)) >> 6)];
       let r = c >> 16, g = (c >> 8) & 255, b = c & 255;
+      const w = (half * st) >> 12; // half the width of what is printed here
+      if (w < 176) { // too fine a print goes dark
+        const l = clip((w - 64) * 3, 0, 256);
+        r = mix(24, r, l), g = mix(14, g, l), b = mix(6, b, l);
+      }
       if (away < 173) {
-        const l = (Math.min(128, 173 - away) * clip(((half * st) >> 12) - 128, 0, 256)) >> 7; // too fine a print has no room for a seam
+        const l = (((Math.min(128, 173 - away) * clip(w - 128, 0, 256)) >> 7) * clip((rise - 3) * 32, 0, 256)) >> 8; // where the print has blurred away there is no seam
         r = mix(r, SEAM[0], l), g = mix(g, SEAM[1], l), b = mix(b, SEAM[2], l);
       }
       if (thread) {
