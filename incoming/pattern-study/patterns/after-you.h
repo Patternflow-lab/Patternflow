@@ -11,14 +11,18 @@
 //
 // Cost. Everything is integers. A tick, 60 a second, moves four knobs and
 // four angles by an add each and has one division. A frame works out the edge
-// of every sheet on the panel, about ten at the opening and 30 at most, at 257
-// places: two sines and three multiplies a place, and one more of each where
-// K1 makes petals. An LED then starts at the first sheet that can reach it and
-// takes two lookups and a multiply for each one it looks at, two or three as a
-// rule, and four lookups and six multiplies for the one it finds. An LED on an
-// edge finds two. Where an LED lies from the heart is a logarithm and an angle,
+// of every sheet on the panel, about ten at the opening and 30 at most, at 65
+// places, or at 129 while the heart they come from is on the panel: two sines
+// and three multiplies a place, and one more of each where K1 makes petals.
+// Each edge is kept no lower than the ones in front of it, so an LED starts at
+// the sheet its neighbour showed and moves up or down from there, a step at
+// most as a rule. It takes three multiplies to find how far under the edge it
+// is, and stops there if that is where the light has ended. Otherwise three
+// lookups and three multiplies make its colour, and an LED on an edge mixes
+// two of those. Where an LED lies from the heart is a logarithm and an angle,
 // one division, kept in 32 KB of PSRAM and worked out again only while K3
-// moves. No libm, and nothing is allocated after setup().
+// moves. The colours take 8 KB more. No libm, and nothing is allocated after
+// setup().
 
 #pragma once
 #include <Arduino.h>
@@ -191,7 +195,7 @@ void update(float dt, const InputFrame& input) {
 // Where every LED lies: along an edge, and up from the middle of the panel. Only worked out again when K3 moves. Past the
 // middle of K3 the heart goes down until the edges are straight, and comes back from above.
 static void chart(int32_t k3) {
-  const int32_t i = (k3 + 256) >> 5, bend = 7710 - ((k3 * 18600) >> 8);
+  const int32_t i = (k3 + 256) >> 5, bend = 7710 - ((k3 * 14000) >> 8);
   const int32_t at = k3 <= 0 ? HEART[i] * 16 + (k3 < 0 ? ((HEART[i + 1] - HEART[i]) * (k3 + 256 - i * 32)) >> 1 : 0) : clip(down(16777216, bend ? bend : 1), -24000, 24000);  // Q4 LED
   const int32_t up = at < 0 ? -1 : 1, deep = at * up;
   const int32_t S = root(541696 + (deep < 2176 ? ((deep * deep) / 2176) * deep : deep * deep)), far = root(30 * 30 * 256 + deep * deep), ref = lg(far * far), per = (S * 355) >> 8;  // Q4 LED; Q12; and 64ths of an LED to one of the logarithm
@@ -229,7 +233,7 @@ void draw() {
   // how many waves an edge has in a turn round the heart, Q8. Whole numbers while the heart is on the panel.
   const int32_t wide = imax(1024, deep), m0 = wide >> 2, m1 = (wide * 3) >> 2, m2 = (wide * 5) >> 2, mp = (wide * 7) >> 2;
   const int32_t flat = clip(-k1, 0, 256), tall = clip(k1, 0, 256);
-  const int32_t roll = mix(140, 104, clip((1280 - deep) >> 2, 0, 256));
+  const int32_t roll = mix(140, 70, clip((1280 - deep) >> 2, 0, 256));
   const int32_t amp = mix(mix((gap * roll) >> 8, (gap * 20) >> 8, flat), (gap * 30) >> 8, tall), pet = (((gap * 210) >> 8) * tall) >> 8, stray = (gap * 60) >> 8;
   const int32_t most = ((amp * 290) >> 8) + pet + (stray >> 1) + 8;
   // the light by how far below the edge, in quarters of an LED

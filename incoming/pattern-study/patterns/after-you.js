@@ -2,7 +2,7 @@
 // Title:   After You
 // Family:  light
 // Fabric:  sheets
-// Idea:    Sheets of plum-coloured light come up one after another, each in front of the last. A sheet is bright along its top edge and goes dark below it, until the next one covers the dark. They all rise from one place a little under the panel, so they are small and close together near the foot and wide by the time they leave at the top.
+// Idea:    Sheets of dim light come up from below one after another, each in front of the last. A sheet is bright along its rolling edge and goes dark under it, until the next one covers the dark. Violet at the top of the panel turns to dusty rose at the foot. They all come from one place under the panel, so they are close together when they appear and wide apart by the time they leave.
 // Author:  patternflow-lab
 // Date:    2026-12-26
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -12,10 +12,10 @@
 // @matrix 64x128
 // @knobs Reach=-1..1, Sheets=0..4, Heart=-1..1, Cloth=-1..1
 //
-// Knob 1: Reach. How far an edge goes up and down. At -1 the edges lie nearly level, one long step of light over the next; at 0 they roll; at 1 they stand up in tall petals.
+// Knob 1: Reach. How far an edge goes up and down. At -1 the edges lie nearly level; at 0 they roll; at 1 they stand up in tall petals, one row behind another.
 // Knob 2: Sheets. How many there are. At 0 three or four large ones; at 2 about nine; at 4 more than twenty.
-// Knob 3: Heart. Where they come from. At -1 it is the middle of the panel, and they open round it like a rose; at 0 it is a little under the foot; at 1 it is so far down that they come up straight.
-// Knob 4: Cloth. How much of a sheet holds light. At -1 only a thread along the edge; at 0 the edge and a glow under it; at 1 all of it, and the edge is a shadow.
+// Knob 3: Heart. Where they come from. At -1 it is the middle of the panel, and they open round it like a rose; at 0 it is well under the foot; a little past that they lie straight across; at 1 it is over the top edge, and they hang under it like cloth.
+// Knob 4: Cloth. How much of a sheet holds light. At -1 only a thread along the edge; at 0 the edge and a glow under it; at 1 all of it, and the sheet in front throws a shadow on it.
 // Buttons: K1 tap lets several sheets up at once; they rush past, brighter, and slow down again.
 
 const W = 64, H = 128;
@@ -138,7 +138,7 @@ export function update(dt, input, params) {
 // Where every LED lies: along an edge, and up from the middle of the panel. Only worked out again when K3 moves. Past the
 // middle of K3 the heart goes down until the edges are straight, and comes back from above.
 function chart(s, k3) {
-  const { X, Y, LOC } = s, i = (k3 + 256) >> 5, bend = 7710 - ((k3 * 18600) >> 8);
+  const { X, Y, LOC } = s, i = (k3 + 256) >> 5, bend = 7710 - ((k3 * 14000) >> 8);
   const at = k3 <= 0 ? HEART[i] * 16 + (k3 < 0 ? ((HEART[i + 1] - HEART[i]) * (k3 + 256 - i * 32)) >> 1 : 0) : clip(Math.floor(16777216 / (bend || 1)), -24000, 24000); // Q4 LED
   const up = at < 0 ? -1 : 1, deep = at * up, S = root(541696 + (deep < 2176 ? Math.floor((deep * deep) / 2176) * deep : deep * deep)), far = root(30 * 30 * 256 + deep * deep), ref = lg(far * far), per = (S * 355) >> 8; // Q4 LED; Q12; and 64ths of an LED to one of the logarithm
   const half = deep > 1056 ? (way(528, deep - 1040) + 95) & ~31 : 32768, places = deep > 1056 ? BINS >> 1 : BINS, bins = Math.floor((places * 65536) / (2 * half));
@@ -170,7 +170,7 @@ export function draw(display, params) {
   // how many waves an edge has in a turn round the heart, Q8. Whole numbers while the heart is on the panel.
   const wide = Math.max(1024, deep), m0 = wide >> 2, m1 = (wide * 3) >> 2, m2 = (wide * 5) >> 2, mp = (wide * 7) >> 2;
   const flat = clip(-k1, 0, 256), tall = clip(k1, 0, 256);
-  const roll = mix(140, 104, clip((1280 - deep) >> 2, 0, 256));
+  const roll = mix(140, 70, clip((1280 - deep) >> 2, 0, 256));
   const amp = mix(mix((gap * roll) >> 8, (gap * 20) >> 8, flat), (gap * 30) >> 8, tall), pet = (((gap * 210) >> 8) * tall) >> 8, stray = (gap * 60) >> 8;
   const most = ((amp * 290) >> 8) + pet + (stray >> 1) + 8;
   // the light by how far below the edge, in quarters of an LED
