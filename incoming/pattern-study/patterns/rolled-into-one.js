@@ -1,8 +1,8 @@
 // ===== Patternflow pattern =====
 // Title:   Rolled into One
 // Family:  glass
-// Fabric:  limbs
-// Idea:    Five round glasses lie one inside the next in the dark, gold and jade in turn, and each rests against the wall of the one round it. They roll, the small ones a little after the large ones, so the place where they all touch swings from side to side, lingers at the foot, and now and then goes over the top. All that shows of a glass is its rim and a glow that fades before the middle. That leaves crescents, wide on one side and closing to a pale point on the other.
+// Fabric:  nest
+// Idea:    Five oval glasses lie one inside the next in the dark, gold and jade in turn, and each rests against the wall of the one round it. They roll, the small ones a little after the large ones, so the place where they all touch swings from side to side, lingers at the foot, and now and then goes over the top. All that shows of a glass is its rim and a glow that fades before the middle. That leaves crescents, wide on one side and closing to a pale point on the other.
 // Author:  patternflow-lab
 // Date:    2026-12-26
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -12,9 +12,9 @@
 // @matrix 64x128
 // @knobs Edge=-1..1, Company=0..4, Apart=0..1, Body=-1..1
 //
-// Knob 1: Edge. What each glass is cut to. At 0 a circle; at -1 a square pane, and they stand upright like door frames one behind the other down a hall; at 1 a leaf with two points, and together they are a flame.
-// Knob 2: Company. How many there are. At 0 two, a small one in a large dark one; at 2 five; at 4 nine.
-// Knob 3: Apart. How far they have come out of each other. At 0 one inside the next; at 1 all of one size in two columns that climb side by side, jade on the left and gold on the right.
+// Knob 1: Edge. What each glass is cut to. At 0 an oval; at -1 a square pane, and they stand upright like door frames one behind the other down a hall; at 1 a leaf with two points, and together they are a flame.
+// Knob 2: Company. How many there are. At 0 two, a small one rolling round a dark one; at 2 five; at 4 eight, and they fill the panel.
+// Knob 3: Apart. How far they have come out of each other. At 0 one inside the next; at 1 round and all of one size in two columns that climb side by side, jade on the left and gold on the right.
 // Knob 4: Body. What a glass is made of. At 0 thin glass, dark in the middle; at -1 a hairline of wire; at 1 a solid plate that hides what lies under it.
 // Buttons: K1 tap sends the light once round every rim, the largest first.
 
@@ -23,10 +23,11 @@ const TICK = 16667; // microseconds, 60 ticks a second
 const MOST = 16; // glasses
 const ROUND = 3744; // where the light a tap sends round has come to rest on the last one
 const FAR = 384; // the light of a glass is known out to here, 256 is its rim
-const MANY = [512, 896, 1280, 1792, 2304]; // how many, at the five whole settings of K2, Q8
-const BIG = 12288, PUFF = 1600; // half width of the largest, Q8 LED, and how much it grows and shrinks
+const MANY = [512, 896, 1280, 1664, 2048]; // how many, at the five whole settings of K2, Q8
+const BIG = 10100, PUFF = 1300; // half width of the largest, Q8 LED, and how much it grows and shrinks
+const TALL = 184; // how they are stretched to stand on a tall panel: a width over a height, Q8
 const PANE = 7600; // and of the largest square one
-const SMALL = 1700; // and where the row of them ends
+const SMALL = 1500; // and where the row of them ends
 const UNEVEN = 95; // how far a width strays from its place in the row, in 256ths of the step between two
 const LAG = 3400, CURL = 5200; // how far a glass rolls behind the one round it, in 65536ths of a turn, and how much that goes up and down
 const DWELL = 4200; // how much longer they stay at the foot and at the top than at the sides
@@ -100,7 +101,7 @@ export function update(dt, input, params) {
 function disc(L, x, y, r, turn, ca, sa, square, leaf, tall, reach, end, warm, solid) {
   const x0 = clip((x - reach + 255) >> 8, 0, W), x1 = clip((x + reach) >> 8, -1, W - 1), high = Math.floor((reach * 256) / tall), y0 = clip((y - high + 255) >> 8, 0, H), y1 = clip((y + high) >> 8, -1, H - 1);
   const per = Math.floor(16777216 / r), dl = (ca * per) >> 10, dx = x0 * 256 - x, round = !square && !leaf;
-  // a circle needs only the square of the distance, which goes from one LED to the next by two adds
+  // an oval needs only the square of the distance, which goes from one LED to the next by two adds
   const over = Math.floor(268435456 / ((r * r) >> 8));
   const ct = cos(turn), st = sin(turn), bow = leaf * 3, du = (ct * per) >> 10, dv = (-st * per) >> 10;
   if (x0 > x1) return;
@@ -132,13 +133,14 @@ export function draw(display, params) {
   // how the light falls off from the lit side round to the other
   for (let i = 0; i < 512; i++) {
     const j = clip(i - 128, 0, 256), v = (j * (90 + ((j * 166) >> 8))) >> 8;
-    SIDE[i] = mix(80 + ((v * 176) >> 8), 40 + ((v * 216) >> 8), Math.max(fill, hair));
+    SIDE[i] = mix(mix(80 + ((v * 176) >> 8), 14 + ((v * 242) >> 8), fill), 60 + ((v * 196) >> 8), hair);
   }
   L.fill(0);
-  // the more there are the more they lie on each other, so each holds less
-  const deep = 256 + (clip(some - 1280, 0, 1280) >> 3);
-  const body = mix(mix(mix(Math.floor(46080 / deep), 200, fill), 150, chain), 0, hair), wall = mix(mix(Math.floor(92160 / deep), 150, fill), 235, hair);
-  const big = mix(BIG + ((sin(sl(5)) * PUFF) >> 14), PANE, square), tall = mix(256, 154, square), uneven = (Math.floor(((big - SMALL) * 256) / many) * UNEVEN) >> 8;
+  // the more there are the more they lie on each other, so each holds less. Two are nearly all rim, so the small one rolls in the dark.
+  const deep = 256 + (clip(some - 1280, 0, 768) >> 2), few = clip(1280 - some, 0, 768) >> 2;
+  const body = mix(mix(mix(Math.floor((46080 - few * 100) / deep), 230, fill), 150, chain), 0, hair), wall = mix(mix(Math.floor(92160 / deep), 150, fill), 290, hair);
+  // and the more there are the more room they take
+  const big = mix(BIG + (some - 1280) * 2 + ((sin(sl(5)) * PUFF) >> 14), PANE, square), tall = mix(mix(TALL, 154, square), 256, chain), uneven = (Math.floor(((big - SMALL) * 256) / many) * UNEVEN) >> 8;
   let cx = 8064 + ((sin(sl(0)) * mix(6, 0, square)) >> 6), cy = 16256 + ((sin(sl(1)) * 20) >> 6), last = big;
   for (let i = 0; i < MOST && i * 256 < many; i++) {
     let here = Math.min(256, many - i * 256);
@@ -154,7 +156,7 @@ export function draw(display, params) {
     let x = cx, y = cy, lx = mix(-cos(way + spin), (sin(way) * sin(spin)) >> 14, square), ly = mix(-sin(way + spin), -((sin(way) * cos(spin)) >> 14), square);
     const turn = square ? 0 : way;
     if (chain) {
-      const R = mix(5376, 3840, clip((some - 1280) >> 3, 0, 256)), span = 32768 + 2 * R, up = 53248 + ((sin(sl(2)) * 3) >> 3) + spin;
+      const R = mix(5376, 3840, clip((some - 1280) >> 2, 0, 256)), span = 32768 + 2 * R, up = 53248 + ((sin(sl(2)) * 3) >> 3) + spin;
       const yy = ((Math.floor((i * 256 * span) / many) + (((s.slow[5] >>> 17) * span) >> 15)) % span) - R;
       const bend = 2900 - ((sin((yy >> 1) + sl(4)) * 5) >> 6), left = i & 1;
       x = mix(x, 8064 + (left ? -bend : bend), chain), y = mix(y, yy, chain);
