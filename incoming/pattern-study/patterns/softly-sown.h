@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Softly Sown
 // Author:  patternflow-lab
-// Lineage: original, pattern round 703; seeds on Vogel's spiral (1979), the same turn between every two and a radius that grows as the root of their number, laid flat, in a cup (an exponential map) or on a ball (Lambert's equal-area projection)
+// Lineage: original, pattern round 703; seeds on Vogel's spiral (1979), the same turn between every two and a radius that grows as the root of their number, laid flat, in a cup (an exponential map) or on an egg (Lambert's equal-area projection, drawn out)
 // Twin:    incoming/pattern-study/patterns/softly-sown.js (the JavaScript is the source of truth)
 //
 // The device's copy of Softly Sown, in the form Pattern Lab's C++ export
@@ -10,16 +10,16 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integers. A tick, 60 a second, moves four knobs, five
-// slow angles and sixteen turns of the spiral of light, an add or two each. A
-// seed takes four sines, a dozen table lookups and, for each turn of the
-// spiral that can still be seen from it, two multiplies and a sine. A hundred
+// slow angles and sixteen waves of light, an add or two each. A seed takes four
+// sines, a dozen table lookups and, for each wave whose light still lies on it,
+// two multiplies. A hundred
 // and fifty seeds are on the panel at the opening and about five hundred with
 // Seeds at the top. A seed is then drawn as a leaning oval: two 64-bit and
 // three 32-bit divisions and a root for the whole of it, two multiplies and a
 // lookup for each line, and for each LED under it two multiplies, a lookup and
 // a compare. The broad arms at the left end of Turn lay ovals over each other
 // eight deep, which is the heaviest setting. Where a seed stands on the cup or
-// the ball is a table of 170 places, worked out again only while Cup turns.
+// the egg is a table of 170 places, worked out again only while Cup turns.
 // Dark LEDs are not drawn. Static memory holds it all. No libm, and nothing is
 // allocated.
 
@@ -44,14 +44,14 @@ constexpr int32_t GOLD = 1640531527;  // the golden angle, in 2^32ths of a turn
 constexpr int32_t MOST = 1200;        // seeds
 constexpr int32_t FLASH = 1376256;    // where the ring of a tap is over
 constexpr int32_t FAR_ = 168;         // how far out the map goes, LEDs on the flat field
-constexpr int32_t NP = 16;            // turns of the spiral of light at once
-static const uint32_t DYE[6] = {0x03050a, 0x0c1a34, 0x204262, 0x6c7c90, 0xdebca6, 0xfff2e2};
+constexpr int32_t NP = 16;            // waves of light at once
+static const uint32_t DYE[6] = {0x03050a, 0x0c1a34, 0x204262, 0x7a7484, 0xe2b595, 0xfff0dc};
 
 float turnK = 0.0f, seedsK = 2.0f, layK = 0.0f, cupK = 0.06f;  // where the Lab opens them
 
-// One turn of the spiral of light: how far out it is, Q12 LED, how strong, how far out of round and which way, how soon it fades.
+// A wave of light: how far it has come, Q12 LED, how strong it is, how soon it fades.
 struct Lit {
-  int32_t r, k, e, p, w;
+  int32_t r, k, w;
 };
 static Lit P[NP];
 static uint8_t F[FRAME_W * FRAME_H];                                        // how bright each LED is
@@ -118,34 +118,32 @@ void setup() {
   fresh = true;
 }
 
-// One more turn of the spiral of light is laid down behind the last: how strong it is, how far out of round and which way, how soon it fades.
+// One more wave of light sets out behind the last: how strong it is, how soon it fades.
 static void lay() {
   const uint32_t m = esp_random();
   Lit& p = P[at_];
   at_ = (at_ + 1) & (NP - 1);
-  p.r = -262144;
+  p.r = -327680;
   p.k = 214 + ((m >> 24) & 41);
-  p.p = m & 65535;
-  p.e = 256 + ((m >> 16) & 255) * 9;
   p.w = 96 + ((m >> 20) & 63);
-  next_ = 196 + (m >> 16) / 420;
+  next_ = 250 + (m >> 16) / 180;
 }
 static void step() {
   for (int32_t i = 0; i < 4; i++) k_[i] += (want[i] - k_[i]) >> 2;
   ph[0] += 1253156, ph[1] += 1481003, ph[2] += 1025309, ph[3] += 1009721, ph[4] += 1663823;
   // the turn between two seeds, which wavers a little about the golden angle by itself
   const int32_t k1 = k_[0] >> 8, n = k1 < 0 ? -k1 : k1;
-  const int32_t aim = GOLD + (k1 < 0 ? -133647 * ((n * n + n * 256) >> 9) : 44449 * n) + (((sin16(ph[3] >> 16) + sin16(ph[4] >> 16)) * (256 - n)) >> 2);
+  const int32_t aim = GOLD + (k1 < 0 ? -133647 * ((n * n + n * 256) >> 9) : 38000 * n) + (((sin16(ph[3] >> 16) + sin16(ph[4] >> 16)) * (256 - n)) >> 2);
   turn += (aim - turn) >> 3;
   base += 227847;
   born += 1200;
   if (born >= 65536) born -= 65536, base -= (uint32_t)turn;
   if (--next_ <= 0) lay();
   for (Lit& p : P)
-    if (p.k) p.r += 614 + (p.r > 0 ? p.r >> 11 : 0);
+    if (p.k) p.r += 420 + (p.r > 0 ? p.r >> 12 : 0);
   if (flash < FLASH) flash += 2400;
 }
-// Where a seed so many LEDs out on the flat field stands on the cup or the ball, how large it is there, how much it is foreshortened, how dark.
+// Where a seed so many LEDs out on the flat field stands on the cup or the egg, how large it is there, how much it is foreshortened, how dark.
 static void sow(int32_t k4, int32_t row) {
   cup = k4 * 512 + row;
   const int32_t sunk = (row * 50) >> 8, up = imax(0, 51 - k4), deep = k4 < 15 ? 60 + sunk + (((15 - k4) * (740 - row)) >> 10) : ((up * 427) >> 8) + ((sunk * imin(8, up)) >> 3), ball = clip(((k4 - 51) * 320) >> 8, 0, 256);
@@ -189,7 +187,7 @@ void update(float dt, const InputFrame& input) {
     base = 0, turn = GOLD, born = next_ = at_ = acc = 0, flash = FLASH, cup = -999999;
     for (int32_t i = 0; i < 5; i++) ph[i] = esp_random();
     for (int32_t i = 0; i < 4; i++) k_[i] = want[i];
-    for (int32_t i = 0; i < 1200; i++) step();
+    for (int32_t i = 0; i < 2400; i++) step();
   }
   if (input.btnPressed[0]) flash = 0;
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
@@ -227,43 +225,43 @@ void draw() {
   const int32_t k1 = (k_[0] + 128) >> 8, k2 = (k_[1] + 128) >> 8, k3 = (k_[2] + 128) >> 8, k4 = (k_[3] + 128) >> 8;
   const int32_t n = k1 < 0 ? -k1 : k1, row = (n * n) >> 8;
   if (k4 * 512 + (k1 < 0 ? row : 0) != cup) sow(k4, k1 < 0 ? row : 0);
-  // how far apart the seeds stand, Q8: 10 LEDs, 4.5 at two, 2.5; and which way the spiral of light points, round once in 70 seconds and at times standing still
+  // how far apart the seeds stand, Q8: 10 LEDs, 4.5 at two, 2.5; and which side the light comes from, round once in 70 seconds and at times standing still
   const int32_t sown = k2 < 512 ? 1152 + (((512 - k2) * (512 - k2) * 900) >> 18) + (((512 - k2) * 500) >> 9) : 1152 - (((k2 - 512) * 500) >> 9);
-  const int32_t cx = 8064 + ((sin16(ph[0] >> 16) * 1024) >> 14), cy = 16256 + ((sin16(ph[1] >> 16) * 3072) >> 14), side = (int32_t)((ph[2] >> 16) + (sin16(ph[4] >> 16) >> 1)) & 65535;
+  const int32_t ball = clip(((k4 - 51) * 320) >> 8, 0, 256), egg = 256 + ((ball * 140) >> 8);
+  const int32_t cx = 8064 + ((sin16(ph[0] >> 16) * (1024 - ball * 3)) >> 14), cy = 16256 + ((sin16(ph[1] >> 16) * 3072) >> 14), side = (int32_t)((ph[2] >> 16) + (sin16(ph[4] >> 16) >> 1)) & 65535;
   const int32_t apart = k1 < 0 ? mix(sown, k2 < 512 ? (sown * 196) >> 8 : 882 - (((k2 - 512) * 220) >> 9), row) : (sown * (256 + ((row * 60) >> 8))) >> 8;
-  const int32_t long_ = k3 < 0 ? 256 - ((k3 * 486) >> 8) : 256 - ((k3 * 102) >> 8), swell = k4 < 0 ? (-k4 * 72) >> 8 : 0, ball = clip(((k4 - 51) * 320) >> 8, 0, 256);
+  const int32_t long_ = k3 < 0 ? 256 - ((k3 * 486) >> 8) : 256 - ((k3 * 102) >> 8), swell = k4 < 0 ? (-k4 * 72) >> 8 : 0;
+  // where the waves of light come from: a place that goes round the head, never its middle
+  const int32_t ox = cx + ((cos16(side) * 34 * 256) >> 14), oy = cy + ((sin16(side) * 50 * 256) >> 14);
   uint32_t angle = base;
   for (int32_t i = 0; i < MOST; i++, angle += (uint32_t)turn) {
     const int32_t far_ = (apart * (ROOT[i] + (((ROOT[i + 1] - ROOT[i]) * (born >> 8)) >> 8))) >> 10, o = far_ >> 8, f = far_ & 255;
     if (o > FAR_) break;
     const int32_t r = R[o] + (((R[o + 1] - R[o]) * f) >> 8);
     if (r > 23040) break;
-    const int32_t a = angle >> 16, ca = cos16(a), sa = sin16(a), x = cx + ((r * ca) >> 14), y = cy + ((r * sa) >> 14);
+    const int32_t a = angle >> 16, ca = cos16(a), sa = sin16(a), x = cx + ((r * ca) >> 14), y = cy + ((((r * egg) >> 8) * sa) >> 14);
     const int32_t size = (apart * (S[o] + (((S[o + 1] - S[o]) * f) >> 8))) >> 8, most = 1024 + 4 * size + (k1 < 0 ? r >> 1 : 0);
     if (x < -most || y < -most || x > FRAME_W * 256 + most || y > FRAME_H * 256 + most) continue;
     // how much of the light it holds
-    int32_t w = 31;
-    const int32_t near = imin(256, far_ >> 5), dim = 150 + imin(106, far_ >> 5), wind = (a - side) & 65535;
-    const Lit* p = &P[at_];
-    for (int32_t j = 0; j < NP - 1; j++) {
-      // from this turn of the spiral to the next one in
-      const Lit* q = &P[(at_ + j + 1) & (NP - 1)];
-      if (p->k && (p->r >> 4) - far_ < -4330) break;  // it has not come this far, nor has any behind it
-      if (q->k && (q->r >> 4) - far_ < 25430) {
-        const int32_t d = (q->r >> 4) + ((((p->r - q->r) >> 8) * wind) >> 12) + ((((cos16(2 * a + p->p) * p->e) >> 14) * near) >> 8) - far_;
-        const int32_t v = d < 0 ? (d > -1771 ? RISE[(-d * 37) >> 10] : 0) : FADE[imin(191, (d * p->w) >> 15)];
-        w = imax(w, (((v * p->k) >> 8) * dim) >> 8);
+    int32_t w = 40;
+    const int32_t fx = (x - ox) >> 4, fy = (y - oy) >> 4, away = (quick((uint32_t)(fx * fx + fy * fy)) << 4) + ((sin16((fx * 5 + fy * 3 + (int32_t)(ph[3] >> 16)) & 65535) * 900) >> 14);
+    for (int32_t j = 0; j < NP; j++) {
+      const Lit& p = P[(at_ + j) & (NP - 1)];
+      const int32_t d = (p.r >> 4) - away;
+      if (p.k && d < -5041) break;  // it has not come this far, nor has any behind it
+      if (p.k && d < 22880) {
+        const int32_t v = d < 0 ? RISE[(-d * 13) >> 10] : FADE[imin(191, (d * p.w) >> 15)];
+        w = imax(w, (v * p.k) >> 8);
       }
-      p = q;
     }
     if (flash < FLASH) {
       const int32_t d = (flash >> 4) - far_;
-      w = imax(w, d < 0 ? (d > -1771 ? RISE[(-d * 37) >> 10] : 0) : FADE[imin(191, (d * 40) >> 15)]);
+      w = imax(w, d < 0 ? (d > -5041 ? RISE[(-d * 13) >> 10] : 0) : FADE[imin(191, (d * 40) >> 15)]);
     }
     const int32_t lean = cos16(a - side);
     w = (w * (220 + ((lean * 36) >> 14))) >> 8;
-    // a ball is lit from the side the light stands on
-    const int32_t day = ball ? 256 - ((ball * clip(64 - ((lean * (r >> 5)) >> 14), 0, 200)) >> 8) : 256;
+    // the egg is lit from the side the light comes from
+    const int32_t day = ball ? 256 + (ball >> 2) - ((ball * clip(64 - ((lean * (r >> 5)) >> 14), 0, 140)) >> 8) : 256;
     const int32_t big = (size * (41 + swell + ((SWELL[w] * (118 + swell)) >> 8))) >> 8, lit = ((((36 + ((w * 219) >> 8)) * day) >> 8) * (D[o] + (((D[o + 1] - D[o]) * f) >> 8))) >> 8;
     const int32_t round = k3 < 0 ? 256 + ((k3 * 115) >> 8) : 256 + ((((k3 * imin(256, (r * 21) >> 8)) >> 8) * 666) >> 8);
     int32_t out = imax(128, (((big * long_) >> 8) * (Q[o] + (((Q[o + 1] - Q[o]) * f) >> 8))) >> 8) + 115;
@@ -271,7 +269,8 @@ void draw() {
     // in an arm the seeds stand closer behind each other the farther out, and need not be so thick
     if (k1 < 0) {
       over = mix(over, imax(over, (((r * 130) >> 8) * (77 + ((w * 115) >> 8))) >> 8), row);
-      out = mix(out, imin(out, 230 + 5 * apart * size / (r + 256)), row);
+      over = imax(over, (row * 400) >> 8);
+      out = mix(out, clip(230 + 8 * apart * size / (r + 256), 420, imax(420, (out * 7) >> 2)), row);
     }
     seed(x, y, imin(out, 10240), imin(over + 115, 10240), ca, sa, imin(255, lit));
   }
