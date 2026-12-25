@@ -140,16 +140,16 @@ static void glaze(bool hard) {
   const int32_t big = k1 > 128 ? 400 : 256, up = slats ? SLAT[k2] : (PANED[k2] * big) >> 8, gv = ((slats ? up >> 2 : k1 > 0 ? (BAR[k2] * thin) >> 8 : BAR[k2]) * melt) >> 8;
   const int32_t wall = WALL - ((k1 < 0 ? -k1 * 12 : k1 * 7) >> 8);
   for (int32_t j = 0, i = 0; j < 16; j++) {
-    const int32_t own = ROW[j] + WALL - wall, wide = own * 64, cols = slats ? 1 : imax(1, ((own * 256) / big + (PANE[k2] >> 1)) / PANE[k2]), pane = wide / cols;
+    const int32_t own = ROW[j] + WALL - wall, wide = own * 64, cols = slats ? 1 : imax(1, ((own * 256) / big + (PANE[k2] >> 1)) / PANE[k2]), pane = ((wide / cols) >> 3) << 3;
     // a window gets another height while it is out of sight, half a lap away
     const int32_t high = HIGH_[(j + (((lap * 16 + (off >> 16) + 8 - j) >> 4) * 5)) & 15] * 64, top = mix((imax(1, (high + (up >> 1)) / up) * (up >> 3) * tall) >> 8, 1000, bare);
-    for (int32_t u = 0; u < ROW[j] + WALL; u++) set(TP[(i >> 3) + u], top, hard);
+    for (int32_t u = 0; u < ROW[j] + WALL; u++) set(TP[((i >> 3) + u - (wall >> 1)) & 511], top, hard);  // it ends halfway along the wall, so the soft edge of the next one ends where that one does
     const int32_t side = 256 - ((((j * 5) % 7) * 10 * (256 - bare)) >> 8);
     int32_t w = 0;
     for (int32_t u = 0; u < wide; u += 8, i++, w += 8) {
       if (w >= pane && u + pane <= wide) w -= pane;
       set(DU[i], mix((w < pane - w ? w : pane - w) - gu, 300, bare), hard);
-      set(GU[i], mix(((255 - ((((w * 256) / pane) * 100) >> 8)) * side) >> 8, 220, bare), hard);
+      set(GU[i], mix(((255 - ((((w * 256) / pane) * 100) >> 8)) * side) >> 8, 180, bare), hard);
     }
     for (int32_t u = 0; u < wall * 64; u += 8, i++) {
       set(DU[i], mix(-imin(u, wall * 64 - u) - gu, 300, bare), hard);
@@ -231,11 +231,11 @@ static void cast() {
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!LF) return;
-  const int32_t k1 = k_[0] >> 8, k3 = k_[2] >> 8, cut = imin(k3 * 4 - 40, 118 + ((k3 * 72) >> 8)), bare = clip((k3 - 80) * 2, 0, 256), round = 40 + (k1 > 0 ? (k1 * 420 * (256 - bare)) >> 16 : 0), hole = k1 > 0 ? 150 + (((256 - k1) * (256 - k1)) >> 6) + bare * 2 : 99999;
+  const int32_t k1 = k_[0] >> 8, k3 = k_[2] >> 8, cut = imin(k3 * 4 - 40, 118 + ((k3 * 86) >> 8)), bare = clip((k3 - 80) * 2, 0, 256), round = 40 + (k1 > 0 ? (k1 * 420 * (256 - bare)) >> 16 : 0), hole = k1 > 0 ? 150 + (((256 - k1) * (256 - k1)) >> 6) + bare * 2 : 99999;
   for (int32_t i = 0; i < 256; i++) SH[i] = SOFT[clip((((i - cut) * (256 + k3)) >> 7) + 128, 0, 256)];
   cast();
   const int32_t lx = ((slow(0) * 1800 + slow(1) * 1200) >> 14) + px, lean = (slow(4) * 6000 + slow(5) * 3000) >> 14, ca = cos16(lean), sa = sin16(lean);
-  const int32_t base = (off >> 4) + (lx >> 1), wave = (off >> 3) + lx * 2 + ((slow(6) * 300 + slow(7) * 200) >> 14);
+  const int32_t base = (off >> 4) + (lx >> 1), wave = (off >> 5) + lx + ((slow(6) * 300 + slow(7) * 200) >> 14);
   for (int32_t y = 0; y < FRAME_H; y++) {
     // along the wall and away from it, Q14 LED, turned about a place under the middle of the panel's top edge
     int32_t X = -32 * ca + (y - 56) * sa, Z = 32 * sa + (y + 2) * ca + 98304;
