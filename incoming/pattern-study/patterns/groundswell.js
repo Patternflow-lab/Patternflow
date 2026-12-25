@@ -128,7 +128,7 @@ function pose(s, k2, k3, k4) {
   s.ca = (cos(a) * scale) >> 18, s.sa = (sin(a) * scale) >> 18; // 1024ths of a cell to 256 LEDs / 4096
   s.lamp = LAMP + a + (((16384 - LAMP) * Math.min(256, k4 > 0 ? k4 : 0)) >> 8);
   s.u = (((sin(ph[4] >>> 16) * 3000) >> 14) * thin) >> 8;
-  s.v = (s.v + 14) & 0xffffff;
+  s.v = (s.v + 16) & 0xffffff;
   s.turn = 0;
   if (k4 < 4) return;
   s.mid = k4 <= 128 ? Math.floor(2097152 / k4) : (256 - k4) * 128; // how far below the panel's middle that middle is, 256ths of an LED
@@ -241,7 +241,7 @@ function lay(s, k2, k4) {
     }
   }
   const tide = k2 < 512 ? ((k2 * 42) >> 9) - 90 : (((k2 - 512) * 170) >> 9) - 48, { ca, sa, ph, turn, mid, fine } = s, far0 = turn ? log2(Math.max(16384, mid) >> fine) * 2 : 0, p0 = ph[6] >>> 16, p1 = ph[7] >>> 16;
-  const wave = (i, j) => sin(i * 500 + j * 700 + p0) * 120 + sin(i * 250 - j * 1400 + p1) * 130;
+  const wave = (i, j) => sin(i * 500 + j * 700 + p0) * 140 + sin(i * 250 - j * 1400 + p1) * 150;
   SUM.fill(0), PART.fill(0);
   for (let j = 0, n = 0; j < NY; j++) for (let i = 0, far = wave(0, j), at = 0, by = 0; i < NX; i++, n++, at += by) {
     if (!(i & 7)) at = far, far = wave(i + 8, j), by = (far - at) >> 3; // worked out at every eighth node

@@ -178,7 +178,7 @@ static void pose(int32_t k2, int32_t k3, int32_t k4) {
   ca = (cos16(a) * scale) >> 18, sa = (sin16(a) * scale) >> 18;  // 1024ths of a cell to 256 LEDs / 4096
   glow = LAMP + a + (((16384 - LAMP) * imax(0, k4)) >> 8);
   su = (((sin16(at16(4)) * 3000) >> 14) * thin) >> 8;
-  sv = (sv + 14) & 0xffffff;
+  sv = (sv + 16) & 0xffffff;
   turn = 0;
   if (k4 < 4) return;
   mid = k4 <= 128 ? 2097152 / k4 : (256 - k4) * 128;                      // how far below the panel's middle that middle is, 256ths of an LED
@@ -349,9 +349,9 @@ static void lay(int32_t k2, int32_t k4) {
   Node* to = N;
   for (int32_t j = 0; j < NY; j++) {
     const int32_t a0 = j * 700 + p0, a1 = p1 - j * 1400;
-    int32_t far_ = sin16(a0) * 120 + sin16(a1) * 130, at = 0, by = 0;
+    int32_t far_ = sin16(a0) * 140 + sin16(a1) * 150, at = 0, by = 0;
     for (int32_t i = 0; i < NX; i++, to++, at += by) {
-      if (!(i & 7)) at = far_, far_ = sin16(a0 + (i + 8) * 500) * 120 + sin16(a1 + (i + 8) * 250) * 130, by = (far_ - at) >> 3;  // worked out at every eighth node
+      if (!(i & 7)) at = far_, far_ = sin16(a0 + (i + 8) * 500) * 140 + sin16(a1 + (i + 8) * 250) * 150, by = (far_ - at) >> 3;  // worked out at every eighth node
       int32_t u = to->u, v = to->v, h = to->hi;
       if (to->all > 256) {
         const int32_t share = 65536 / to->all;
