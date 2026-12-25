@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Widdershins
 // Author:  patternflow-lab
-// Lineage: original, pattern round 696; the phase of a product of poles and zeros in the complex plane, wound by its own logarithm, with one strip of shaded arms wrapped along it
+// Lineage: original, pattern round 696; the phase of a product of poles and zeros in the complex plane, wound by its own logarithm, with the arms cut into petals along the logarithm
 // Twin:    incoming/pattern-study/patterns/widdershins.js (the JavaScript is the source of truth)
 //
 // The device's copy of Widdershins, in the form Pattern Lab's C++ export
@@ -12,14 +12,14 @@
 // Cost. Everything is integers. The phase is worked out at every second LED
 // each way, 2145 nodes: the arrows from a node to the whirlpools are multiplied
 // as complex numbers, and one angle and two logarithms are taken of what comes
-// out. Two whirlpools need one product. At K1 max there are eight, and their
+// out, by looking in tables. Two whirlpools need one product. At K1 max there are eight, and their
 // products are followed along a row, and from row to row, by adding
-// differences, sixteen additions of 64 bits a node. The four LEDs of a node read their phase as averages of the
-// nodes round them, find their arm in a table of 512 that is made each frame,
-// and their colour in one of 192: about twenty operations a shell and thirty a
-// pearl. The dark side of an arm stops at the first look. K1 and K3 both at max
-// is the heaviest corner. Nothing is allocated; the nodes are 13 KB and the
-// tables 13.
+// differences, sixteen additions of 64 bits a node. The four LEDs of a node read
+// their phase and their place along the arm as averages of the nodes round them,
+// find the arm in a table of 512 that is made each frame, their light in a
+// picture of one petal, 64 by 64, and their colour in one of 192: about twenty
+// operations. The petal is mixed anew only while Cut turns, 4096 cells. setup()
+// takes 21 KB from PFMem for the logarithms and the three pictures.
 
 #pragma once
 #include <Arduino.h>
@@ -29,6 +29,7 @@
 #include "src/core_canvas.h"
 #include "src/core_params.h"
 #include "src/core_math.h"
+#include "src/core_mem.h"
 
 namespace Widdershins {
 const char* NAME = "Widdershins";
@@ -43,33 +44,36 @@ constexpr int32_t MOST = 8;                           // whirlpools
 constexpr int32_t MIDX = 504, MIDY = 1016;            // the middle of the panel, 16ths of an LED
 constexpr int32_t CLOCKS = 12;
 constexpr int32_t SLOTS = 512;
+constexpr int32_t CELLS = 4096;  // a piece of an arm, 64 along and 64 across
 // how fast each clock runs, 2^32 to a turn
-static const uint32_t RATE[CLOCKS] = {2300000, 1130000, 1710000, 2230000, 1370000, 3570000, 910000, 2470000, 2890000, 1930000, 1490000, 610000};
+static const uint32_t RATE[CLOCKS] = {1000000, 700000, 1710000, 2230000, 1370000, 3570000, 910000, 2470000, 2890000, 1930000, 1490000, 610000};
 static const uint32_t PAINT[3][5] = {
     {0x000000, 0x5a1838, 0xd8607c, 0xf8c0b0, 0xfff0e0},
     {0x000000, 0x0c3c34, 0x3c9c80, 0xa8e0c0, 0xf4fff0},
     {0x000000, 0x40185c, 0xa858b8, 0xe8acdc, 0xfff0f8},
 };
 
-float polesK = 0.0f, windK = 2.0f, cutK = 0.0f, armsK = 0.0f;  // where the Lab opens them
+float polesK = 0.0f, windK = 2.0f, cutK = 0.0f, armsK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[1025];             // Q14, Bhaskara's rational sine
 static uint16_t ATAN[1025];           // the angle whose tangent is i / 1024, 65536ths of a turn
-static int32_t LOG_[257];             // half the logarithm of 1 + i / 256, Q8, in the unit that makes a turn of angle and a turn of logarithm the same length
+static int32_t LOG_[1025];            // half the logarithm of 1 + i / 1024, Q8, in the unit that makes a turn of angle and a turn of logarithm the same length
+static uint16_t OVER[1024];           // one over 1024 + i
 static uint16_t PER[1440];            // one over a slope
-static uint8_t SHELL[256];            // an arm from its dark side to its lip
-static uint8_t AWAY[257], RISE[257];  // a pearl, by the square of how far an LED is from its middle: how far that is, and how high the pearl stands there
+static uint8_t SHELL[64];             // how light an uncut arm is across itself
+static uint8_t *PETAL = nullptr, *PEBBLE = nullptr;  // and a petal, and a pebble
 static uint32_t COL[192];
 
 static int16_t TH[NODES];  // the angle and the logarithm the whirlpools add up to at each node
-static int32_t LN[NODES];
-// for each 512th of a turn of the phase: where its arm ends, how far across the arm it is, how light the arm is there, which paint, and what a pearl needs
+static int32_t* LN = nullptr;
+// for each 512th of a turn of the phase: how far along its arm it leans, how far across the arm it is, and which paint
 struct Slot {
-  int32_t end;
   int16_t along;
-  uint8_t across, light, hue;
+  uint8_t across, hue;
 };
 static Slot SLOT[SLOTS];
+static uint8_t* CELL = nullptr;  // the piece Cut asks for, and which Cut that was
+static int32_t cut = 999;
 static uint32_t ph[CLOCKS], turn_ = 0;
 static int32_t k_[4], want[5], px[MOST], py[MOST];
 static int32_t pools = 2, arms = 1536, run_ = 0, kick = 0, kv = 0, acc = 0;
@@ -96,6 +100,9 @@ static int32_t root(uint32_t n) {
 }
 
 void setup() {
+  if (!LN) LN = (int32_t*)PFMem::alloc(NODES * sizeof(int32_t));
+  if (!CELL) CELL = (uint8_t*)PFMem::alloc(CELLS * 3);
+  PETAL = CELL + CELLS, PEBBLE = PETAL + CELLS;
   for (int32_t i = 0; i <= 512; i++) {
     const int32_t v = i * (512 - i), q = (int32_t)(((int64_t)v * 262144) / (1310720 - 4 * v));
     SIN[i] = q, SIN[i + 512] = -q;
@@ -105,13 +112,19 @@ void setup() {
     v += (int32_t)(((int64_t)41722 * 4194304) / (4194304 + (2 * i + 1) * (2 * i + 1)));
   }
   LOG_[0] = 0;
-  for (int32_t i = 0; i < 256; i++) LOG_[i + 1] = LOG_[i] + 2670177 / (513 + 2 * i);
+  for (int32_t i = 0; i < 1024; i++) LOG_[i + 1] = LOG_[i] + 2670177 / (2049 + 2 * i), OVER[i] = 33554432 / (1024 + i);
   for (int32_t i = 0; i < 1440; i++) PER[i] = 524288 / (32 * i + 16);
-  for (int32_t i = 0; i < 256; i++) {
-    const int32_t v = imax(0, i - 80);
-    SHELL[i] = (v * (175 + v) * 255) / 61250;
+  for (int32_t j = 0; j < 64; j++) {
+    const int32_t f = j * 4 + 2, v = f - 128, o = imax(0, f - 80);
+    SHELL[j] = (((o * (175 + o) * 255) / 61250) * clip((255 - f) * 20, 0, 255)) >> 8;
+    const int32_t dome = clip(((root(imax(0, 15876 - v * v)) * 22) >> 4) - 40, 0, 128);  // an arm is round across
+    for (int32_t i = 0; i < 64; i++) {
+      const int32_t u = i * 4 + 2, r = (u + ((((v * v) >> 7) * 20) >> 4)) & 255;  // along a petal, whose tip is an arc
+      PETAL[i * 64 + j] = ((r > 236 ? (255 - r) * 13 : (imax(0, r - 60) * 255) / 176) * dome) >> 7;
+      const int32_t d = (u - 128) * (u - 128) + v * v, high = clip(((root(imax(0, 14400 - d) * 4) * 3) >> 2) + ((f + u - 228) >> 1), 30, 255);
+      PEBBLE[i * 64 + j] = (high * clip((112 - root(d)) * 20, 0, 255)) >> 8;
+    }
   }
-  for (int32_t i = 0; i <= 256; i++) AWAY[i] = root(i * 128 + 64), RISE[i] = (root(imax(0, 14400 - i * 128) * 4) * 3) >> 2;
   // what a panel would not show is left out
   for (int32_t i = 0; i < 192; i++) {
     const uint32_t* P = PAINT[i >> 6];
@@ -128,7 +141,7 @@ void setup() {
   for (int32_t i = 0; i < CLOCKS; i++) ph[i] = esp_random();
   turn_ = esp_random();
   ph[1] = 1073741824u + (ph[1] >> 4) + (ph[1] & 1u) * 2147483648u;  // it opens wound up, one way or the other
-  run_ = kick = kv = acc = 0;
+  run_ = kick = kv = acc = 0, cut = 999;
   fresh = true;
 }
 
@@ -137,8 +150,8 @@ static void step() {
   for (int32_t i = 0; i < 4; i++) k_[i] += (want[i] - k_[i]) >> 3;
   arms += (want[4] - arms) >> 3;
   if (iabs(want[4] - arms) < 8) arms = want[4];
-  turn_ += 2600000u;
-  run_ = (run_ + 520) & 0xffffff;
+  turn_ += 500000u;
+  run_ = (run_ + 110) & 0xffffff;
   kv -= (kick >> 8) + (kv >> 5);
   kick += kv;
 }
@@ -164,11 +177,11 @@ void update(float dt, const InputFrame& input) {
   while (acc >= TICK) acc -= TICK, step();
 }
 
-// Where the whirlpools stand. Two circle each other. Turned down, they part until both are out of sight. Turned up, three pairs
+// Where the whirlpools stand. Two circle each other, slowly while they stand one over the other and fast while they lie side by side. Turned down, they part until both are out of sight. Turned up, three pairs
 // more are born, each in one point, where its two undo each other, and all eight walk to their places.
 static void place(int32_t k1) {
-  const int32_t o = at16(0) + swing(2, 9000), far_ = k1 < 0 ? (((k1 * k1) >> 8) * 2900) >> 8 : 0, most = (far_ * 3) >> 2;
-  const int32_t rx = 272 + swing(3, 70), ry = 560 + swing(4, 170), mx = MIDX + swing(5, 60), my = MIDY + swing(6, 150);
+  const int32_t o0 = at16(0) + swing(2, 4500), o = o0 + ((sin16(o0 * 2) * 4600) >> 14), far_ = k1 < 0 ? (((k1 * k1) >> 8) * 2900) >> 8 : 0, most = (far_ * 3) >> 2;
+  const int32_t rx = 360 + swing(3, 60), ry = 630 + swing(4, 130), mx = MIDX + swing(5, 60), my = MIDY + swing(6, 150);
   px[0] = mx + ((cos16(o) * (rx + far_)) >> 14);
   py[0] = my + ((sin16(o) * (ry + far_)) >> 14);
   px[1] = mx - ((cos16(o) * (rx + most)) >> 14);
@@ -222,13 +235,14 @@ static inline void node(int32_t n, int32_t ax, int32_t ay, int32_t bx, int32_t b
   const int32_t x0 = ax * bx + ay * by, y0 = ay * bx - ax * by, z = __builtin_clz((uint32_t)(iabs(x0) | iabs(y0) | 1)) - 2;
   const int32_t x = (int32_t)((uint32_t)x0 << z) >> 9, y = (int32_t)((uint32_t)y0 << z) >> 9, u = iabs(x), v = iabs(y);
   const bool flat = u >= v;
-  int32_t a = ATAN[((flat ? v : u) << 10) / (flat ? u | 1 : v)];
+  const int32_t big = flat ? u : v, small = flat ? v : u;  // big has twenty-one bits
+  int32_t a = ATAN[((small >> 5) * OVER[(big >> 10) & 1023]) >> 20];
   a = flat ? a : 16384 - a;
   a = x < 0 ? 32768 - a : a;
   const uint32_t p = ax * ax + ay * ay + 1, q = bx * bx + by * by + 1;
-  const int32_t g = __builtin_clz(p), h = __builtin_clz(q), f = (p << g) >> 15, k = (q << h) >> 15, m = (f >> 8) & 255, o = (k >> 8) & 255;
+  const int32_t g = __builtin_clz(p), h = __builtin_clz(q);
   TH[n] = y < 0 ? -a : a;
-  LN[n] = ((e + h - g) * LOG_[256] + LOG_[m] - LOG_[o] + (((LOG_[m + 1] - LOG_[m]) * (f & 255) - (LOG_[o + 1] - LOG_[o]) * (k & 255)) >> 8)) >> 8;
+  LN[n] = ((e + h - g) * LOG_[1024] + LOG_[((p << g) >> 21) & 1023] - LOG_[((q << h) >> 21) & 1023]) >> 8;
 }
 static void layTwo() {
   for (int32_t Y = 0, n = 0; Y < NY * 32; Y += 32)
@@ -266,57 +280,41 @@ static void wrap(int32_t wind) {
     const int32_t to = (sum * 65536) / all, inv = 16777216 / imax(1, to - from), hue = j == n - 1 && j % 3 == 0 ? 1 : j % 3;
     for (; i * 128 < to; i++) {
       const int32_t f = ((i * 128 - from) * inv) >> 16;
-      SLOT[i] = {to, (int16_t)(((f * wind) >> 10) + j * 128 - run), (uint8_t)f, SHELL[f], (uint8_t)(hue * 64)};
+      SLOT[i] = {(int16_t)(((f * wind) >> 10) + j * 128 - run), (uint8_t)(f >> 2), (uint8_t)(hue * 64)};
     }
     from = to;
   }
 }
 
-enum Make { WHOLE, WIRE, BETWEEN, PEARL };
-// what draw() works out once a frame for every LED
-static int32_t wide, much, size_;
-template <Make M>
-static inline void led(int32_t x, int32_t y, int32_t phase, int32_t l, int32_t per, int32_t w, int32_t lit) {
-  const int32_t p = phase & 65535;
-  const Slot& s = SLOT[p >> 7];
-  if ((M == WHOLE && !s.light) || p >= s.end) return;  // the dark side, and the first of the next arm's
-  int32_t L = s.light, cov = 16, d = 0, u = 0;
-  if (M >= BETWEEN) {
-    const int32_t v = s.across - 128;
-    u = ((l + s.along) & 255) - 128;
-    d = (u * u + v * v) >> 7;
-    cov = imin((((size_ - AWAY[d]) * w) >> 8) + 8, 16);
-    if (cov <= 0) return;  // between the pearls
-  }
-  if (M != PEARL) {
-    const int32_t in_ = ((s.end - p) * per) >> 14, edge = imin(in_ + 4, 16);  // how far inside its lip
-    L = (L * edge) >> 4;
-    if (M == WIRE) L = imin(L + (((imax(clip(46 - in_, 0, 16) * edge, clip(150 - in_, 0, 112)) - L) * much) >> 8), 255);
-  }
-  if (M >= BETWEEN) {
-    const int32_t P = clip(RISE[d] + ((s.across + u - 100) >> 1), 30, 255);
-    L = ((M == PEARL ? P : L + (((P - L) * much) >> 8)) * cov) >> 4;
-  }
-  const uint32_t c = COL[s.hue + ((L * lit) >> 10)];
-  if (c) PFCanvas::setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
+// the piece an arm is cut into: a petal, on its way to being uncut or a pebble
+static void carve(int32_t k3) {
+  if (cut == k3) return;
+  cut = k3;
+  const int32_t t = iabs(k3);
+  for (int32_t i = 0; i < CELLS; i++) CELL[i] = PETAL[i] + ((((k3 < 0 ? SHELL[i & 63] : PEBBLE[i]) - PETAL[i]) * t) >> 8);
 }
-template <Make M>
+
+static inline uint32_t led(int32_t phase, int32_t l, int32_t lit) {
+  const Slot& s = SLOT[(phase & 65535) >> 7];
+  return COL[s.hue + ((CELL[(((l + s.along) & 252) << 4) | s.across] * lit) >> 10)];
+}
+static inline void put(int32_t x, int32_t y, uint32_t c) { PFCanvas::setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255); }
 static void paint() {
-  constexpr bool BEADS = M >= BETWEEN;
+  const int32_t wide = 16777216 / arms;
   for (int32_t j = 0; j < NY - 1; j++) {
     const int16_t* t = TH + j * NX;
     const int32_t* n = LN + j * NX;
     for (int32_t i = 0; i < NX - 1; i++, t++, n++) {
       const int32_t a = *t, dx = (int16_t)(t[1] - a), dy = (int16_t)(t[NX] - a);
       const int32_t ax = iabs(dx), ay = iabs(dy), slope = ax > ay ? ax + ((3 * ay) >> 3) : ay + ((3 * ax) >> 3);
-      const int32_t per = PER[slope >> 5], w = imin(4095, (wide * per) >> 14);  // how wide an arm is here, 16ths of an LED
-      const int32_t lit = clip((w - 28) * 8, 0, 256);                          // down the whirlpool it goes dark
+      const int32_t lit = clip((((wide * PER[slope >> 5]) >> 14) - 28) * 8, 0, 256);  // by how wide an arm is here, 16ths of an LED: down the whirlpool it goes dark
       if (!lit) continue;
-      const int32_t dd = (int16_t)(t[NX + 1] - a), x = i * 2, y = j * 2;
-      led<M>(x, y, a, BEADS ? *n : 0, per, w, lit);
-      led<M>(x + 1, y, a + (dx >> 1), BEADS ? (*n + n[1]) >> 1 : 0, per, w, lit);
-      led<M>(x, y + 1, a + (dy >> 1), BEADS ? (*n + n[NX]) >> 1 : 0, per, w, lit);
-      led<M>(x + 1, y + 1, a + ((dx + dy + dd) >> 2), BEADS ? (*n + n[1] + n[NX] + n[NX + 1]) >> 2 : 0, per, w, lit);
+      const int32_t dd = (int16_t)(t[NX + 1] - a), l = *n;
+      const uint32_t c0 = led(a, l, lit), c1 = led(a + (dx >> 1), (l + n[1]) >> 1, lit), c2 = led(a + (dy >> 1), (l + n[NX]) >> 1, lit);
+      const uint32_t c3 = led(a + ((dx + dy + dd) >> 2), (l + n[1] + n[NX] + n[NX + 1]) >> 2, lit);
+      if (!(c0 | c1 | c2 | c3)) continue;  // nothing here a panel would show
+      const int32_t x = i * 2, y = j * 2;
+      put(x, y, c0), put(x + 1, y, c1), put(x, y + 1, c2), put(x + 1, y + 1, c3);
     }
   }
 }
@@ -336,19 +334,18 @@ void draw() {
   // the lanes the arms straighten into, phase to an LED
   const int32_t lane = k1 < 0 ? -k1 : 0, la = 7000 + swing(10, 5000), lx = (cos16(la) * lane * 4) >> 14, ly = (sin16(la) * lane * 4) >> 14;
   const int32_t turn = (int32_t)(turn_ >> 16);
-  for (int32_t j = 0, n = 0; j < NY; j++)
-    for (int32_t i = 0; i < NX; i++, n++) TH[n] += turn + (i * 2 - 32) * lx + (j * 2 - 64) * ly - ((clip(LN[n], -200000, 200000) * wind) >> 10);
-  much = iabs(k3);
-  wide = 16777216 / arms;
-  size_ = 180 - ((much * 72) >> 8);
-  // how far along its arm a node is, 256 to a pearl
+  // and how far along its arm a node is, 256 to a piece
   const int32_t beads = (arms * (1024 + (imin(12000000, wind * wind) >> 10))) >> 12;
-  if (k3 > 0)
-    for (int32_t n = 0; n < NODES; n++) LN[n] = ((LN[n] >> 2) * beads) >> 12;
-  if (k3 < 0) paint<WIRE>();
-  else if (k3 == 256) paint<PEARL>();
-  else if (k3 > 0) paint<BETWEEN>();
-  else paint<WHOLE>();
+  for (int32_t j = 0, n = 0; j < NY; j++) {
+    int32_t at = turn - 32 * lx + (j * 2 - 64) * ly;
+    for (int32_t i = 0; i < NX; i++, n++, at += 2 * lx) {
+      const int32_t l = clip(LN[n], -200000, 200000);
+      TH[n] += at - ((l * wind) >> 10);
+      LN[n] = ((l >> 2) * beads) >> 12;
+    }
+  }
+  carve(k3);
+  paint();
   PFCanvas::present();
 }
 }  // namespace Widdershins
