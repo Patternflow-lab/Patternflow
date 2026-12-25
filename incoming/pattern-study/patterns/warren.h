@@ -48,12 +48,13 @@ constexpr int32_t BX = 8, BY = 16;                      // and first of all one 
 constexpr int32_t TICK = 16667;                       // microseconds, 60 ticks a second
 constexpr int32_t CLOCKS = 8;
 constexpr int32_t LIGHTS = 128, PAINTS = 9;
+constexpr int32_t FAR = 80000;  // the rays go no further than this, 65536 to a turn of the maze
 // how fast each clock runs, 2^32 to a turn
 static const uint32_t RATE[CLOCKS] = {2100000, 3700000, 6030000, 4230000, 1130000, 2570000, 1630000, 890000};
 // from far to near: the painted stripe, and the wall between
 static const uint32_t PAINT[2][5] = {
-    {0x040310, 0x1c3cb0, 0x10b0b0, 0x90e050, 0xf8f8a0},
-    {0x000000, 0x000000, 0x000000, 0x000000, 0x000000},
+    {0x040310, 0x1838a8, 0x00a0b8, 0x58d070, 0xffe898},
+    {0x000000, 0x000000, 0x000000, 0x180410, 0xb82038},
 };
 
 float mazeK = 0.0f, openK = 2.0f, paintK = 0.0f, lensK = 0.06f;  // where the Lab opens them
@@ -64,7 +65,8 @@ struct Turn {
 static Turn TURN[1024];      // the sine and the cosine of one place side by side, for the rays
 static int16_t SIN[1280];    // Q14, Bhaskara's rational sine, a turn and a quarter
 static uint16_t OVER[1024];  // one over 1024 + i
-static uint8_t PER[1024];    // one over how fast the paint turns, 32 to a step, and no sharper than a landing is sure
+// One over how fast the paint turns, 32 to a step, and no sharper than a landing is sure. Where the stripes come too close for the LEDs they run into one.
+static uint8_t PER[1024];
 static uint16_t FOG[128];    // Q8, how much of the light comes back from there, 1024 to a step where it is thickest
 static uint16_t FACE[257];   // how light a wall is by the square of how squarely it faces the lamp
 static uint32_t COL[PAINTS * LIGHTS];
@@ -130,7 +132,7 @@ void setup() {
     SIN[i] = i & 512 ? -q : q;
   }
   for (int32_t i = 0; i < 1024; i++) TURN[i] = {SIN[i], SIN[i + 256]};
-  for (int32_t i = 0; i < 1024; i++) OVER[i] = 33554432 / (1024 + i), PER[i] = imin(180, 130000 / (32 * i + 16));
+  for (int32_t i = 0; i < 1024; i++) OVER[i] = 33554432 / (1024 + i), PER[i] = (imin(180, 130000 / (32 * i + 16)) * clip(1008 - i, 0, 256)) >> 8;
   for (int32_t i = 0, v = 108 * 65536; i < 128; i++) FOG[i] = imin(256, v >> 14), v -= v / 51;
   for (int32_t i = 0; i <= 256; i++) FACE[i] = 30 + ((root(i * 256) * 226) >> 8);
   for (int32_t j = 0, n = 0; j < CY; j++)
@@ -165,11 +167,11 @@ void setup() {
 }
 
 // How often the paint turns in a turn of the maze, Q8, across the way ahead and along it. Planets take more stripes, and in the canyon
-// the stripes run nearly along the way. A narrow burrow takes three times as many.
-static int32_t extra(int32_t o) { return imax(0, (o >> 7) - 1024); }
+// the stripes run nearly along the way. A narrow burrow takes four times as many, or two through a wide lens.
+static int32_t extra() { return (imax(0, (k_[1] >> 7) - 1024) * (384 - (imax(0, k_[3]) >> 8))) >> 8; }
 // And it swings about that by itself, so the stripes swell and lean over the minutes.
-static int32_t tight() { return 512 + (imax(0, k_[0]) >> 8) + extra(k_[1]) + swing(5, 250); }
-static int32_t lane() { return 512 + (k_[0] > 0 ? k_[0] >> 8 : (k_[0] * 360) >> 16) + extra(k_[1]) + swing(6, 250); }
+static int32_t tight() { return 512 + (imax(0, k_[0]) >> 8) + extra() + swing(5, 250); }
+static int32_t lane() { return 512 + (k_[0] > 0 ? k_[0] >> 8 : (k_[0] * 360) >> 16) + extra() + swing(6, 250); }
 
 static void step() {
   for (int32_t i = 0; i < CLOCKS; i++) ph[i] += RATE[i];
@@ -198,7 +200,7 @@ void update(float dt, const InputFrame& input) {
 }
 
 // the maze: a mix of the gyroid and one other surface, solid where the sum is over a height
-static int32_t GY = 256, PL = 0, CA = 0, high = 0, zed = 0, slide = 0, lines = 512, along = 512, clear_ = 256, far_ = 84000, bare = 0, dim = 54;
+static int32_t GY = 256, PL = 0, CA = 0, high = 0, zed = 0, slide = 0, lines = 512, along = 512, clear_ = 256, bare = 0, dim = 54;
 enum { BURROW, PLANETS, CANYON, MIXED };
 template <int M>
 static inline int32_t deep(const Ray& r, uint32_t s, uint32_t z) {
@@ -213,7 +215,6 @@ static inline int32_t deep(const Ray& r, uint32_t s, uint32_t z) {
 template <int M>
 static void march() {
   const uint32_t z = (uint32_t)zed << 16;
-  const int32_t end = far_;
   int32_t left = many;
   for (int32_t i = 0; i < left; i++) GO[i] = i;
   for (int32_t t = 0; left && t < 24; t++) {
@@ -221,7 +222,7 @@ static void march() {
     for (int32_t i = 0; i < left; i++) {
       const int32_t k = GO[i];
       Ray& r = R[k];
-      const int32_t s = r.s, g = deep<M>(r, s, z), on = (((g + 600) | (1500 - g)) & (s - end)) >> 31;
+      const int32_t s = r.s, g = deep<M>(r, s, z), on = (((g + 600) | (1500 - g)) & (s - FAR)) >> 31;
       GO[m] = k;
       m -= on;
       r.s = s + ((((-g * 11) >> 4) + 60) & on);
@@ -235,7 +236,7 @@ template <int M>
 static inline Node land(const Ray& r) {
   const int32_t dx = (int32_t)r.dx >> 4, dy = (int32_t)r.dy >> 4, dz = (int32_t)r.dz >> 4;
   int32_t s = r.s, X = (dx * s) >> 12, Y = (dy * s) >> 12, Z = (dz * s) >> 12, l = 0;
-  if (s < far_) {
+  if (s < FAR) {
     const int32_t zz = zed + Z;
     const int16_t *A = SIN + ((X >> 6) & 1023), *B = SIN + ((Y >> 6) & 1023), *C = SIN + ((zz >> 6) & 1023);
     const int32_t sx = A[0], sy = B[0], sz = C[0], cx = A[256], cy = B[256], cz = C[256];
@@ -257,7 +258,7 @@ static inline Node land(const Ray& r) {
     const uint32_t t = to * to, nn = nx * nx + ny * ny + nz * nz + 1;
     const int32_t h = __builtin_clz(nn), face = rim ? 44 : FACE[imin(256, (int32_t)(((t << (h - 1)) >> 20) * OVER[((nn << h) >> 21) & 1023]) >> 17)];
     // and the last of the light fades out where the rays end
-    l = (((face * FOG[imin(127, ((s >> 10) * clear_) >> 8)]) >> 8) * clip((far_ - s) >> 6, 0, 255)) >> 8;
+    l = (((face * FOG[imin(127, ((s >> 10) * clear_) >> 8)]) >> 8) * clip((FAR - s) >> 6, 0, 255)) >> 8;
   }
   return {s, (((X + Y) * lines + Z * along) >> 8) + slide, ((X - Y) * 5) >> 1, l};
 }
@@ -303,7 +304,7 @@ static void cones(int32_t lens) {
     for (int32_t i = 0; i < left; i++) {
       const int32_t k = GO[i];
       Ray& r = R[k];
-      const int32_t z = r.s, room = ((-deep<M>(r, z, zz) * 120) >> 8) - ((z * half) >> 12), on = ((699 - room) & (z - far_)) >> 31;
+      const int32_t z = r.s, room = ((-deep<M>(r, z, zz) * 140) >> 8) - ((z * half) >> 12), on = ((699 - room) & (z - FAR)) >> 31;
       GO[m] = k;
       m -= on;
       r.s = z + (room & on);
@@ -339,7 +340,7 @@ static void corners(const int32_t* start) {
       if (i && j && i < CX - 1 && j < CY - 1) {
         const Node &a = N[n - 2], &b = N[n + 2], &c = N[n - 2 * NX], &d = N[n + 2 * NX];
         const int32_t lo = least(a.s, b.s, c.s, d.s), hi = most(a.s, b.s, c.s, d.s);
-        if ((hi - lo < (lo >> 3) + 2500) | ((hi < far_) & (most(a.l, b.l, c.l, d.l) < dim >> 1))) {
+        if ((hi - lo < (lo >> 3) + 2500) | ((hi < FAR) & (most(a.l, b.l, c.l, d.l) < dim >> 1))) {
           N[n] = {(a.s + b.s + c.s + d.s) >> 2, (a.a + b.a + c.a + d.a) >> 2, (a.b + b.b + c.b + d.b) >> 2, (a.l + b.l + c.l + d.l) >> 2};
           continue;
         }
@@ -361,7 +362,7 @@ static void trace(int32_t lens) {
     for (int32_t i = 0; i < CX - 1; i++) {
       const Node *p = N + (j * NX + i) * 2, *q = p + 2 * NX;
       const int32_t lo = least(p[0].s, p[2].s, q[0].s, q[2].s), hi = most(p[0].s, p[2].s, q[0].s, q[2].s), light = most(p[0].l, p[2].l, q[0].l, q[2].l);
-      const bool air = lo >= far_, smooth = (hi - lo < (lo >> 3) + 2500) | (light < dim);
+      const bool air = lo >= FAR, smooth = (hi - lo < (lo >> 3) + 2500) | (light < dim);
       L->big[big] = L->cut[cut] = j * 16 + i;
       big += smooth & !air, cut += !(smooth | air);
     }
@@ -381,7 +382,7 @@ static void trace(int32_t lens) {
       const int32_t a = N[n + EA[e]].s, b = N[n + EB[e]].s, lo = imin(a, b), hi = imax(a, b), m = n + EM[e];
       lowest = imin(lowest, lo);
       send(D[m], lo - (lo >> 3), m);
-      many += (hi - lo >= (lo >> 3) + 2500) & (lo < far_) & !SENT[m];
+      many += (hi - lo >= (lo >> 3) + 2500) & (lo < FAR) & !SENT[m];
       SENT[m] = 1;
     }
     D[c] = halfway(D[n], D[n + 2 * NX + 2]);
@@ -453,7 +454,7 @@ static void paint(int32_t lens) {
       const int32_t i = (L->cut[k] & 15) * 2 + (e & 1), j = (L->cut[k] >> 4) * 2 + (e >> 1);
       const Node *p = N + j * NX + i, *q = p + NX;
       const int32_t lo = least(p[0].s, p[1].s, q[0].s, q[1].s), hi = most(p[0].s, p[1].s, q[0].s, q[1].s);
-      const bool air = lo >= far_, smooth = hi - lo < (lo >> 2) + 1500;
+      const bool air = lo >= FAR, smooth = hi - lo < (lo >> 2) + 1500;
       L->plain[plain] = L->edge[edge] = j * 256 + i;
       plain += smooth & !air, edge += !(smooth | air);
     }
@@ -476,7 +477,7 @@ static void paint(int32_t lens) {
     for (int32_t e = 1; e < 4; e++) {
       const int32_t o = n + (e & 1) + (e >> 1) * NX, lo = imin(p.s, N[o].s), hi = imax(p.s, N[o].s);
       Node m;
-      if (hi - lo < (lo >> 2) + 1500 || lo >= far_) {
+      if (hi - lo < (lo >> 2) + 1500 || lo >= FAR) {
         m = mean(p, N[o]);
       } else {
         const Look d = halfway(D[n], D[o]);
@@ -504,16 +505,18 @@ void draw() {
   const int32_t at = (k_[1] + 128) >> 8, open = at + (((swing(4, 150) + swing(7, 150)) * imin(at, 1024 - at)) >> 9);
   const int32_t k2 = (open * (256 - imin(256, blow >> 7))) >> 8;
   PL = imax(0, k1), CA = imax(0, -k1), GY = 256 - PL - CA;
-  high = (GY * line(k2, 22400, 3900, -9500) + PL * line(k2, 36000, 21000, 6000) + CA * line(k2, 22000, 4000, -9000)) >> 8;
+  high = (GY * line(k2, 22400, 3900, -9500) + PL * line(k2, 20000, 9000, 0) + CA * line(k2, 16000, -7000, -14000)) >> 8;
   zed = (z_ >> 4) & 0xffff, slide = slide_, lines = tight(), along = lane();
   const int32_t dots = imax(0, k3) >> 1;
-  bare = imax(0, 512 - k2), far_ = 84000 - bare * 8, clear_ = 256 - ((iabs(k1) * 90) >> 8);
+  bare = imax(0, 512 - k2);
+  // the light carries further in the canyon, between the planets, and through a long lens
+  clear_ = imax(60, 256 - (((k1 < 0 ? -k1 * 190 : k1 * 140) + imax(0, -k4) * 110) >> 8));
   // the lens: how far round it sees at the end of the panel, 65536ths of a turn to 16 LEDs
-  const int32_t lens = 2300 + ((k4 - 15) * (k4 < 15 ? 1400 : 3500)) / (k4 < 15 ? 271 : 241);
+  const int32_t lens = 2200 + ((k4 - 15) * (k4 < 15 ? 1300 : 3600)) / (k4 < 15 ? 271 : 241);
   dim = 54 + imax(0, (k4 - 15) >> 3);
   grind(lens);
   turnHead();
-  pa = 256 - dots, pb = dots, more_ = (k3 < 0 ? -k3 * 80 : -k3 * 10) + bare * 40 + 1500 + swing(7, 4000);
+  pa = 256 - dots, pb = dots, more_ = (k3 < 0 ? -k3 * 100 : -k3 * 26) + bare * 50 + CA * 24 - 1500 + swing(7, 4000);
   if (GY == 256) show<BURROW>(lens, dots);
   else if (PL == 256) show<PLANETS>(lens, dots);
   else if (CA == 256) show<CANYON>(lens, dots);
