@@ -43,8 +43,8 @@ const sin = (a) => SIN[(a >> 6) & 1023];
 const cos = (a) => SIN[((a >> 6) & 1023) + 256];
 const OVER = new Int32Array(1024); // one over 1024 + i
 for (let i = 0; i < 1024; i++) OVER[i] = Math.floor(33554432 / (1024 + i));
-const PER = new Int32Array(1024); // one over how fast the paint turns, 32 to a step
-for (let i = 0; i < 1024; i++) PER[i] = Math.floor(130000 / (32 * i + 16));
+const PER = new Int32Array(1024); // one over how fast the paint turns, 32 to a step, and no sharper than a landing is sure
+for (let i = 0; i < 1024; i++) PER[i] = Math.min(180, Math.floor(130000 / (32 * i + 16)));
 const FOG = new Int32Array(160); // Q8, how much of the light comes back from there, 1024 to a step where it is thickest
 for (let i = 0, v = 108 * 65536; i < 160; i++) {
   FOG[i] = Math.min(256, v >> 14);
@@ -143,6 +143,7 @@ function ray(dx, dy, dz, s) {
   if (CA) nx += ((sx * 3) >> 3) * CA, ny -= ((cz * sy) >> 19) * CA, nz -= ((sz * cy) >> 19) * CA;
   nx >>= 8, ny >>= 8, nz >>= 8;
   const to = (nx * dx + ny * dy + nz * dz) >> 12;
+  g += ((nx * (X & 63) + ny * (Y & 63) + nz * ((zed + Z) & 63)) * 25) >> 16; // what the table left out
   // the wall is a little further on than the ray was carried, or the ray slid along it till it was out of steps, and that is its rim
   const more = to > 200 ? Math.trunc((clip(g, -32768, 32768) * -2607) / to) : 0, rim = g <= -300 && (to <= 200 || more > s >> 2);
   if (!rim) s += more, X = (dx * s) >> 12, Y = (dy * s) >> 12, Z = (dz * s) >> 12;
@@ -207,7 +208,6 @@ export function draw(display, params) {
   }
   // the thick rays: each goes on while there is room in the air for its whole width
   const half = (lens * 600) >> 12; // Q12 of a radian
-  let steps = 0, rays = 0;
   for (let v = 0; v < BY; v++) for (let u = 0; u < BX; u++) {
     const m = (v * 4 + 2) * NX + u * 4 + 2, dx = DX[m], dy = DY[m], dz = DZ[m];
     let z = 1000;
@@ -251,10 +251,8 @@ export function draw(display, params) {
     // the edge of something with more behind it: these LEDs each send their own ray
     for (let q = 0; q < 4; q++) {
       if (q) {
-        const e = n + (q & 1), f = n + (q >> 1) * NX, g = q === 3 ? n : e, h = q === 3 ? n + NX + 1 : f;
-        const o = q === 1 ? n : q === 2 ? n : n, w = q === 1 ? n + 1 : q === 2 ? n + NX : n + NX + 1;
-        ray((DX[o] + DX[w]) >> 1, (DY[o] + DY[w]) >> 1, (DZ[o] + DZ[w]) >> 1, near - (near >> 4));
-        rays++;
+        const w = n + (q & 1) + (q >> 1) * NX;
+        ray((DX[n] + DX[w]) >> 1, (DY[n] + DY[w]) >> 1, (DZ[n] + DZ[w]) >> 1, near - (near >> 4));
       } else hitS = s0, hitL = l0, hitA = a0, hitB = b0;
       const per = PER[Math.min(1023, ((hitS >> 8) * turn) >> 13)];
       const c = COL[paint(hitA, hitB, per) + (hitL >> 1)];
