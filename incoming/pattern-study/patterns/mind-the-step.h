@@ -49,7 +49,7 @@ static const uint32_t LIGHT[8] = {0x06606c, 0x0a8c94, 0x40d0c8, 0x0a8c94, 0x0660
 static const uint32_t DARK[8] = {0x3c1880, 0x5020a0, 0x6c38c8, 0x5020a0, 0x3c1880, 0x2c1060, 0x200c4c, 0x2c1060};
 static const uint32_t EDGE[3] = {0xb85c30, 0xffa868, 0xfff0cc};
 // at each whole turn of Flights: how many, how far one reaches in LEDs, how deep a step is in Q8 LEDs, how far the shadow falls, and the ticks from one flight to the next
-static const int32_t COUNT[5] = {3, 6, 10, 14, 17}, REACH[5] = {100, 72, 54, 34, 27}, STEP[5] = {3328, 2688, 2176, 1728, 1344}, SHADE[5] = {1536, 1536, 1536, 1152, 640}, EVERY[5] = {170, 130, 100, 66, 42};
+static const int32_t COUNT[5] = {3, 6, 10, 14, 17}, REACH[5] = {100, 72, 52, 34, 27}, STEP[5] = {3328, 2688, 2176, 1728, 1344}, SHADE[5] = {1536, 1536, 1536, 1152, 640}, EVERY[5] = {170, 130, 100, 66, 42};
 constexpr int32_t QUARTER = 1073741824, EIGHTH = 536870912;  // of a turn, 2^32 to a whole one
 
 float cutK = 0.0f, flightsK = 2.0f, hollowK = 0.0f, marchK = 0.06f;  // where the Lab opens them
@@ -161,7 +161,7 @@ static void begin(bool great) {
   f.hx = hx, f.hy = hy, f.sy = slot * 6656 - 256;
   f.x = hx + (((8192 - hx) * line) >> 8), f.y = hy + (((f.sy - hy) * line) >> 8);
   f.a = h, f.spin = (h & 1 ? 1 : -1) * (700000 + (int32_t)((h >> 8) & 0xffff) * 14), f.hand = h & 2 ? 1 : -1;
-  f.r = 0, f.size = great ? 900 : 180 + (int32_t)(((g & 255) * 150) >> 8), f.ph = g, f.rate = 640 + (int32_t)((g >> 8) & 383), f.age = 0;
+  f.r = 0, f.size = great ? 900 : 180 + (int32_t)(((g & 255) * 70) >> 8), f.ph = g, f.rate = 640 + (int32_t)((g >> 8) & 383), f.age = 0;
 }
 static void tick(const int32_t* want) {
   for (int32_t i = 0; i < 4; i++) k[i] += (want[i] - k[i]) >> 3;
@@ -308,7 +308,7 @@ void draw() {
       if (i < n - 1) {
         const int32_t end = q.r + soft;
         if (round == 256) {  // a circle, and a little over for how roughly its steps are measured
-          const int32_t wide = end + (end >> 7) + 24, at = size_(dy) * 64 / wide;
+          const int32_t wide = end + (end >> 6) + 64, at = size_(dy) * 64 / wide;
           if (at > 64) continue;
           const int32_t half = (wide * CHORD[at]) >> 8;
           from = most(from, (f.x - half) >> 8), to = least(to, ((f.x + half) >> 8) + 1);

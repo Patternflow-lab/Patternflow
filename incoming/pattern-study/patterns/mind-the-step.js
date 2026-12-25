@@ -13,7 +13,7 @@
 // @knobs Cut=-1..1, Flights=0..4, Hollow=-1..1, March=-1..1
 //
 // Knob 1: Cut. What the steps run round. At 0 squares that lie as they fell; towards -1 they all swing upright and lock into a maze of right angles; towards 1 the corners are worn off until every flight is a round dish, one over the other like scales.
-// Knob 2: Flights. How many there are. At 0 one flight fills the panel; at 2 ten lie about; at 4 twenty small steep ones.
+// Knob 2: Flights. How many there are. At 0 one flight fills the panel; at 2 ten lie about; at 4 seventeen small steep ones.
 // Knob 3: Hollow. What the steps are made of. At -1 solid, lit slabs with no edge to them; at 0 slabs with a bright edge; at 1 the slabs are gone and only the edges stand on the black.
 // Knob 4: March. Which way the steps go. Towards -1 they stop going round the middle and fan out from it; towards 1 the flights fall in, one below the other down the middle of the panel, and climb it as chevrons.
 // Buttons: K1 tap drops one great flight in the middle, which runs out over the whole panel. Then the others start again on top of it.
@@ -26,7 +26,7 @@ const LIGHT = [0x06606c, 0x0a8c94, 0x40d0c8, 0x0a8c94, 0x06606c, 0x044850, 0x043
 const DARK = [0x3c1880, 0x5020a0, 0x6c38c8, 0x5020a0, 0x3c1880, 0x2c1060, 0x200c4c, 0x2c1060];
 const EDGE = [0xb85c30, 0xffa868, 0xfff0cc];
 // at each whole turn of Flights: how many, how far one reaches in LEDs, how deep a step is in Q8 LEDs, how far the shadow falls, and the ticks from one flight to the next
-const COUNT = [3, 6, 10, 14, 17], REACH = [100, 72, 54, 34, 27], STEP = [3328, 2688, 2176, 1728, 1344], SHADE = [1536, 1536, 1536, 1152, 640], EVERY = [170, 130, 100, 66, 42];
+const COUNT = [3, 6, 10, 14, 17], REACH = [100, 72, 52, 34, 27], STEP = [3328, 2688, 2176, 1728, 1344], SHADE = [1536, 1536, 1536, 1152, 640], EVERY = [170, 130, 100, 66, 42];
 const QUARTER = 1073741824, EIGHTH = 536870912; // of a turn, 2^32 to a whole one
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -114,7 +114,7 @@ function begin(s, great) {
   F.push({
     hx, hy, sy, x: hx + (((8192 - hx) * line) >> 8), y: hy + (((sy - hy) * line) >> 8),
     a: h, spin: (h & 1 ? 1 : -1) * (700000 + ((h >>> 8) & 0xffff) * 14), hand: h & 2 ? 1 : -1,
-    r: 0, size: great ? 900 : 180 + (((g & 255) * 150) >> 8), ph: g, rate: 640 + ((g >>> 8) & 383), age: 0,
+    r: 0, size: great ? 900 : 180 + (((g & 255) * 70) >> 8), ph: g, rate: 640 + ((g >>> 8) & 383), age: 0,
   });
 }
 function tick(s, want) {
