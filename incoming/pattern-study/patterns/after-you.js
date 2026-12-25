@@ -22,10 +22,10 @@ const W = 64, H = 128;
 const TICK = 16667; // microseconds, 60 ticks a second
 const MOST = 30, BINS = 256; // sheets on the panel at once, and places their edges are worked out at
 const GAP = [2560, 1856, 1216, 800, 544]; // from one sheet to the next at the five whole settings of K2, in 64ths of an LED
-const RISE = 1000; // how fast they come up, in 65536ths of an LED a tick, times 64
-const HEART = [0, 9, 20, 32, 44, 55, 65, 74, 84, 98, 118, 146, 186, 246, 340, 480, 700]; // how far under the middle of the panel they come from, in LEDs, over the range of K3
-const FAR = [0x000000, 0x120a20, 0x38205a, 0x6c4890, 0xb490c4, 0xf0e2f0];
-const NEAR = [0x000000, 0x1e0a1a, 0x5a1c44, 0xa04870, 0xdc9cac, 0xfaeae4];
+const RISE = 1200; // how fast they come up, 270 to an LED a second
+const HEART = [0, 10, 24, 40, 58, 76, 95, 115, 136]; // how far under the middle of the panel they come from, in LEDs, over the lower half of K3
+const FAR = [0x000000, 0x100c18, 0x2e2644, 0x605478, 0xa89cb8, 0xeee8f0];
+const NEAR = [0x000000, 0x1a0e14, 0x4a2836, 0x8a5c66, 0xcca4a2, 0xf8eee4];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
@@ -68,9 +68,8 @@ const way = (x, y) => {
 };
 const PET = new Int32Array(257); // one petal from valley to valley, Q14, -1 to 1
 for (let i = 0; i <= 256; i++) {
-  const v = i < 128 ? i : 256 - i; // 0 at the valley, 128 at the tip
-  const s = (v * (256 - v)) >> 6; // round at the tip, 0 to 256
-  PET[i] = s * 128 - 16384;
+  const v = i < 128 ? i * 2 : 512 - i * 2; // 0 at the valley, 256 at the tip
+  PET[i] = (((v * (512 - v)) >> 8) * 5 + v * 3) * 16 - 16384; // round, with a little point
 }
 const SHADES = 16, DEEP = 128;
 const DYE = new Uint32Array(SHADES * DEEP);
@@ -96,22 +95,22 @@ const own = (id, n) => {
 
 function newState() {
   return {
-    k: [0, 0, 0, 0], want: [0, 0, 0, 0], acc: 0, t: new Uint32Array(5), low: 0, id: 0, rush: 0, seen: -1,
-    X: new Uint16Array(W * H), Y: new Int16Array(W * H), half: 32768, S: 46, near: 0, // where each LED lies: along the edges and up from the heart
-    T: new Int16Array(MOST * (BINS + 1)), G: new Int32Array(MOST * 65), hue: new Int32Array(MOST), LOC: new Int32Array(320), LI: new Int32Array(257),
+    k: [0, 0, 0, 0], want: [0, 0, 0, 0], acc: 0, t: new Uint32Array(4), part: 0, id: 0, rush: 0, seen: 999,
+    X: new Uint16Array(W * H), Y: new Int16Array(W * H), half: 32768, deep: 0, low: 0, high: 0, // where each LED lies: along the edges and up from the heart
+    T: new Int16Array(MOST * (BINS + 1)), G: new Int32Array(MOST * 65), hue: new Int32Array(MOST), LOC: new Int32Array(321), LI: new Int32Array(257), SH: new Int32Array(257),
   };
 }
-const TURN = [2300000, 2900000, 1700000, 1300000, 900000]; // the slow angles, 2^32 to a turn: the two waves on an edge, the light along it, the sway of the petals, the breath of all of them
+const TURN = [2300000, 2900000, 1700000, 1300000]; // the slow angles, 2^32 to a turn: the two waves on an edge, the light along it, the sway of the petals
 const gapOf = (k2) => {
   const at = Math.min(3, k2 >> 8);
   return mix(GAP[at], GAP[at + 1], k2 - at * 256);
 };
 function step(s) {
   for (let i = 0; i < 4; i++) s.k[i] += (s.want[i] - s.k[i]) >> 3;
-  for (let i = 0; i < 5; i++) s.t[i] += TURN[i];
+  for (let i = 0; i < 4; i++) s.t[i] += TURN[i];
   s.rush -= s.rush >> 6;
-  s.low += Math.floor((RISE * (256 + (s.rush >> 4)) * 4) / gapOf(s.k[1] >> 8)) >> 2;
-  if (s.low >= 65536) s.low -= 65536, s.id = (s.id + 1) | 0;
+  s.part += Math.floor((RISE * (256 + (s.rush >> 4)) * 4) / gapOf(s.k[1] >> 8)) >> 2;
+  if (s.part >= 65536) s.part -= 65536, s.id = (s.id + 1) | 0;
 }
 export function setup() {}
 export function update(dt, input, params) {
@@ -124,7 +123,7 @@ export function update(dt, input, params) {
   s.want[2] = kn(kv[2], -256, 256);
   s.want[3] = kn(kv[3], -256, 256);
   if (first) {
-    for (let i = 0; i < 5; i++) s.t[i] = rnd32();
+    for (let i = 0; i < 4; i++) s.t[i] = rnd32();
     s.id = rnd32() & 0xffff;
     for (let i = 0; i < 4; i++) s.k[i] = s.want[i];
   }
@@ -133,81 +132,91 @@ export function update(dt, input, params) {
   while (s.acc >= TICK) s.acc -= TICK, step(s);
 }
 
-// Where every LED lies when the heart is so far down: along an edge, and up. Only worked out again when K3 moves.
+// Where every LED lies: along an edge, and up from the middle of the panel. Only worked out again when K3 moves. Past the
+// middle of K3 the heart goes down until the edges are straight, and comes back from above.
 function chart(s, k3) {
-  const { X, Y, LOC } = s, i = Math.min(15, (k3 + 256) >> 5), deep = HEART[i] * 16 + (((HEART[i + 1] - HEART[i]) * (k3 + 256 - i * 32)) >> 1); // Q4 LED
-  const S = root(46 * 46 * 256 + deep * deep), ref = lg(30 * 30 * 256 + deep * deep), per = (S * 355) >> 8; // Q4 LED; Q12; and 64ths of an LED to one of the logarithm
-  const half = deep > 66 * 16 ? way(33 * 16, deep - 1040) + 64 : 32768, bins = Math.floor((BINS * 65536) / (2 * half));
+  const { X, Y, LOC } = s, i = (k3 + 256) >> 5, bend = 7710 - ((k3 * 18600) >> 8);
+  const at = k3 <= 0 ? HEART[i] * 16 + (k3 < 0 ? ((HEART[i + 1] - HEART[i]) * (k3 + 256 - i * 32)) >> 1 : 0) : clip(Math.floor(16777216 / (bend || 1)), -24000, 24000); // Q4 LED
+  const up = at < 0 ? -1 : 1, deep = at * up, S = root(541696 + (deep < 2176 ? Math.floor((deep * deep) / 2176) * deep : deep * deep)), far = root(30 * 30 * 256 + deep * deep), ref = lg(far * far), per = (S * 355) >> 8; // Q4 LED; Q12; and 64ths of an LED to one of the logarithm
+  const half = deep > 1056 ? way(528, deep - 1040) + 64 : 32768, bins = Math.floor((BINS * 65536) / (2 * half));
+  let low = 16000, high = -16000;
   for (let y = 0, p = 0; y < H; y++) {
-    const dy = deep + 1016 - y * 16;
+    const dy = deep + (1016 - y * 16) * up;
     for (let x = 0; x < W; x++, p++) {
       const dx = x * 16 - 504, l = lg(dx * dx + dy * dy + 40) - ref;
-      Y[p] = clip((l * per) >> 12, -16000, 16000);
+      Y[p] = clip((l * per) >> 12, -16000, 16000) * up;
+      if (Y[p] < low) low = Y[p];
+      if (Y[p] > high) high = Y[p];
       X[p] = clip(((way(dx, dy) + half) * bins) >> 8, 0, BINS * 256 - 1);
     }
   }
-  // how large an LED of height is on the panel there, Q8, by height in steps of one LED
-  let at = 0;
-  s.half = half, s.S = S, s.deep = deep;
-  // the height is a logarithm, so this is its power: found by walking along it
-  const e = Math.floor((root(30 * 30 * 256 + deep * deep) * 65536) / S); // Q16 at height 0
-  const down = 65536 - Math.floor(1048576 / S), up = 65536 + Math.floor(1048576 / S);
-  for (let j = 160, v = e; j < 320; j++) LOC[j] = clip(v >> 8, 4, 1024), v = Math.min(262144, Math.floor((v * up) / 65536));
-  for (let j = 160, v = e; j >= 0; j--) LOC[j] = clip(v >> 8, 4, 1024), v = Math.floor((v * down) / 65536);
-  s.near = at;
+  s.half = half, s.deep = deep, s.low = low, s.high = high;
+  // how large an LED of height is on the panel there, Q8, by height in steps of one LED. The height is a logarithm, so this is its power.
+  const more = 65536 + Math.floor(1048576 / S), less = 65536 - Math.floor(1048576 / S), one = Math.floor((far * 4096) / S); // Q16, Q16, Q12
+  for (let j = 0, v = one, w = one; j < 160; j++) {
+    LOC[160 + j * up] = clip(v >> 4, 4, 1024), LOC[160 - j * up] = clip(w >> 4, 4, 1024);
+    v = Math.min(16384, (v * (more >> 1)) >>> 15), w = (w * (less >> 1)) >>> 15;
+  }
 }
 
 export function draw(display, params) {
-  const s = params.st, { X, Y, T, G, LOC, LI, hue } = s, sl = (i) => s.t[i] >>> 16;
+  const s = params.st, { X, Y, T, G, LOC, LI, SH, hue } = s, sl = (i) => s.t[i] >>> 16;
   const k1 = s.k[0] >> 8, k2 = s.k[1] >> 8, k3 = s.k[2] >> 8, k4 = s.k[3] >> 8;
   if (k3 !== s.seen) chart(s, k3), (s.seen = k3);
   const gap = gapOf(k2), gapLed = gap >> 6, deep = s.deep, half = s.half;
   // how many waves an edge has in a turn round the heart, Q8. Whole numbers while the heart is on the panel.
-  const wide = Math.max(1024, deep), m0 = wide >> 2, m1 = (wide * 3) >> 2, m2 = (wide * 5) >> 2;
+  const wide = Math.max(1024, deep), m0 = wide >> 2, m1 = (wide * 3) >> 2, m2 = (wide * 5) >> 2, mp = (wide * 7) >> 2;
   const flat = clip(-k1, 0, 256), tall = clip(k1, 0, 256);
-  const amp = mix(mix((gap * 160) >> 8, (gap * 20) >> 8, flat), (gap * 30) >> 8, tall), pet = (((gap * 230) >> 8) * tall) >> 8, stray = (gap * 60) >> 8;
+  const near = clip((1280 - deep) >> 2, 0, 256), roll = mix(140, 104, near);
+  const amp = mix(mix((gap * roll) >> 8, (gap * 20) >> 8, flat), (gap * 30) >> 8, tall), pet = (((gap * 210) >> 8) * tall) >> 8, stray = (gap * 60) >> 8;
   const most = ((amp * 290) >> 8) + pet + (stray >> 1) + 8;
   // the light by how far below the edge, in quarters of an LED
-  const thread = clip(-k4, 0, 256), solid = clip(k4, 0, 256), fall = Math.max(6, (gapLed * 3) >> 1), fill = Math.max(5, gapLed);
+  const thread = clip(-k4, 0, 256), solid = clip(k4, 0, 256), fall = Math.max(5, (gapLed * 5) >> 2), fill = Math.max(5, gapLed);
   for (let i = 0; i <= 256; i++) {
     const q = Math.floor((i * 256) / (4 * fall)), z = Math.floor((i * 256) / (4 * fill));
-    const soft = Math.floor(262144 / (256 + q + ((q * q) >> 8) + ((((q * q) >> 8) * q) >> 9))), body = 1024 - Math.floor((840 * 65536) / (65536 + z * 256 + ((z * z) << 0)));
+    const soft = Math.max(0, Math.floor(272384 / (256 + q * 2 + ((q * q) >> 7) + ((((q * q) >> 8) * q) >> 7))) - 38), body = 600 + (soft >> 2);
     const line = i < 4 ? 1000 : clip(1000 - (i - 4) * 250, 0, 1000);
     LI[i] = mix(mix(soft, line, thread), body, solid);
+    // and the shadow of the sheet in front, by how far above its edge
+    SH[i] = 256 - ((solid * Math.floor(65536 / (256 + z * 2 + ((z * z) >> 6)))) >> 8);
   }
-  // the lowest place on the panel, and the first sheet that can show there
-  const floor = clip(Y[(H - 1) * W + 31], -9984, 9984), low = deep < 1100 ? -9600 : Math.min(Y[(H - 1) * W], floor);
-  const under = Math.floor((low - most) / gap) - 1, base = under * gap + ((s.low * gap) >> 16);
-  for (let j = 0; j < MOST; j++) {
+  // the first sheet that can show at the lowest place on the panel, or as low as there are sheets for: right at the heart they are smaller than an LED
+  const least = Math.max(s.low, s.high + most - (MOST - 2) * gap), under = Math.floor((least - most) / gap) - 1, base = under * gap + ((s.part * gap) >> 16);
+  const many = Math.min(MOST, Math.floor((s.high + most - base) / gap) + 1);
+  for (let j = 0; j < many; j++) {
     const id = (s.id - under - j) | 0, a1 = own(id, 0), a2 = own(id, 1), a3 = own(id, 2), side = (id & 1) * 32768 + ((own(id, 3) - 32768) >> 3);
     const top = base + j * gap + (((own(id, 4) - 32768) * stray) >> 16), o = j * (BINS + 1);
     for (let b = 0; b <= BINS; b++) {
       const an = ((b * half) >> 7) - half;
       let h = (sin(((an * m1) >> 8) + a1 + sl(0)) * 190 + sin(((an * m2) >> 8) + a2 - sl(1)) * 100) >> 8;
       h = (h * amp) >> 14;
-      if (pet) h += (PET[((((an * m1) >> 8) + side + (sin(sl(3) + a3) >> 2)) >> 8) & 255] * pet) >> 14;
+      if (pet) h += (PET[((((an * mp) >> 8) + side + (sin(sl(3) + a3) >> 2)) >> 8) & 255] * pet) >> 14;
       T[o + b] = top + h;
     }
-    const lit = 150 + (own(id, 5) >> 9);
+    const lit = clip(200 + (top >> 7), 150, 232) - 20 + (own(id, 5) >> 10);
     for (let b = 0; b <= 64; b++) {
       const an = ((b * half) >> 5) - half;
-      G[j * 65 + b] = (lit * (190 + (sin(((an * m0) >> 8) + a3 + sl(2)) >> 8))) >> 8;
+      G[j * 65 + b] = (lit * (200 + ((sin(((an * m0) >> 8) + a3 + sl(2)) * 54) >> 14))) >> 8;
     }
     // warm near the heart, cool far from it
     hue[j] = clip(128 - (top >> 5) + ((own(id, 6) - 32768) >> 9), 0, 255) >> 4;
   }
-  const per = Math.floor(16777216 / gap), bright = 256 + (s.rush >> 8);
+  const per = Math.floor(16777216 / gap), fine = Math.floor(49152 / gap), bright = 256 + (s.rush >> 8);
   for (let y = 0, p = 0; y < H; y++)
     for (let x = 0; x < W; x++, p++) {
-      const h = Y[p], u = X[p], b = u >> 8, f = u & 255, loc = LOC[clip((h >> 6) + 160, 0, 319)];
-      let j = clip((((h - most - base) >> 2) * per) >> 22, 0, MOST - 1), open = 256, R = 0, V = 0, B = 0;
-      for (; j < MOST; j++) {
+      const h = Math.max(least, Y[p]), u = X[p], b = u >> 8, f = u & 255, loc = LOC[clip((h >> 6) + 160, 0, 319)];
+      let j = clip((((h - most - base) >> 2) * per) >> 22, 0, many - 1), open = 256, over = 256, R = 0, V = 0, B = 0;
+      for (; j < many; j++) {
         const o = j * (BINS + 1) + b, e = T[o] + (((T[o + 1] - T[o]) * f) >> 8) - h;
-        if (e <= 0) continue;
-        const d = (e * loc) >> 8, c = d < 64 ? d * 4 : 256, l = (LI[Math.min(256, d >> 4)] * G[j * 65 + (b >> 2)] * 1) >> 8;
+        if (e <= 0) {
+          const d = (-e * loc) >> 12;
+          if (d < over) over = d;
+          continue;
+        }
+        const d = (e * loc) >> 8, c = Math.min(256, (e * Math.max(loc, fine)) >> 6), l = (LI[Math.min(256, d >> 4)] * ((G[j * 65 + (b >> 2)] * SH[over]) >> 8)) >> 8;
         const w = DYE[hue[j] * DEEP + Math.min(DEEP - 1, (((l * bright) >> 8) * 36) >> 8)], part = (open * c) >> 8;
         R += (w >> 16) * part, V += ((w >> 8) & 255) * part, B += (w & 255) * part;
-        open -= part;
+        open -= part, over = 0;
         if (open < 8) break;
       }
       R >>= 8, V >>= 8, B >>= 8;
