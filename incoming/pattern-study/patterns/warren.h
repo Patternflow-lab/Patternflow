@@ -9,21 +9,22 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integers. One thick ray to eight LEDs each way, 128 of
-// them, finds how far the air is clear. From there a thin ray goes to every
-// other corner of the squares of four LEDs, 281 of them, and the corners
-// between are read between those where the wall is smooth. Where a wall ends
-// inside a square it is cut in four, and up to five more rays go out. About
-// 500 rays leave in a frame at the opening. They go in lists of 128, all of
-// them a step at a time, and a step is six reads of the sine table and five
-// multiplies. Where one lands a division carries it on to the wall, and a
-// reciprocal from a table says how squarely the wall faces the eye. The LEDs
-// read their distance, light and paint between the nodes round them, and along
-// the rim of a hole they look at three depths to see which side of it they are
-// on. The light is a table of 9 by 128 colours, and dark LEDs are not drawn.
-// The lens is worked out anew only while K4 turns. A tick moves eight clocks
-// and four knobs. PFMem gives 70 KB for the nodes and the lists. No libm, and
-// nothing allocated after setup().
+// Cost. Everything is integers. One thick ray to eight LEDs each way, 128
+// of them, finds how far the air is clear. From there a thin ray goes to
+// every other corner of the squares of four LEDs, 281 of them, and the
+// corners between are read between those where the wall is smooth. Where a
+// wall ends inside a square it is cut in four, and up to five more rays go
+// out. About 630 rays leave in a frame at the opening. They go in lists of
+// 128, all of them a step at a time, and a step is six reads of the sine
+// table and seven multiplies, or eight on the way from one maze to another.
+// Where one lands a division carries it on to the wall, and a reciprocal
+// from a table says how squarely the wall faces the eye. The LEDs read
+// their distance, light and paint between the nodes round them, and along
+// the rim of a hole they look at three depths to see which side of it they
+// are on. The light is a table of 9 by 128 colours, and dark LEDs are not
+// drawn. The lens is worked out anew only while K4 turns. A tick moves
+// eight clocks and four knobs. PFMem gives 70 KB for the nodes and the
+// lists. No libm, and nothing allocated after setup().
 
 #pragma once
 #include <Arduino.h>
