@@ -2,7 +2,7 @@
 // Title:   Warp Speed
 // Family:  textile
 // Fabric:  weave
-// Idea:    A cloth woven of thick straps, brass one way and crimson the other. A light races along every strap with a tail behind it, dives under each strap that crosses it and comes up on the far side. Which of the two lies on top keeps changing, so great patches of brass and of crimson wander over the cloth, and every few seconds a ring runs out from somewhere and turns the cloth over as it passes.
+// Idea:    A cloth woven of straps as thick as rope, old gold one way and emerald the other, packed so tight that no black shows. A soft light travels along every strap, goes under each one that crosses it and comes up on the far side. Which of the two lies on top keeps changing, so patches of gold and of emerald wander over the cloth, and every few seconds a ring runs out from somewhere and turns the cloth over as it passes.
 // Author:  patternflow-lab
 // Date:    2026-12-25
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -13,9 +13,9 @@
 // @knobs Beads=-1..1, Count=0..4, Thread=-1..1, Wrap=-1..1
 //
 // Knob 1: Beads. How far a strap runs before it goes under. At 0 it lies over one, two or three others; towards -1 it stops going under at all and whole patches are straps from edge to edge; towards 1 it is cut at every crossing, and the cloth is a field of glossy balls that light up one after another.
-// Knob 2: Count. How many straps. At 0 four huge ones cross the panel; at 4 it is a fine cloth.
+// Knob 2: Count. How many straps. At 0 a handful of huge ones fill the panel; at 4 it is a fine cloth.
 // Knob 3: Thread. What a strap is made of. Towards -1 each splits into three cords that lie side by side; at 0 one round strap; towards 1 it wears away to nothing, and only the lights are left, crossing the black like meteors.
-// Knob 4: Wrap. What the cloth is wrapped round. Towards -1 it goes flat, folds down the middle and goes round two ropes that mirror each other; at 0 it opens upwards like a sheaf, broad straps above and fine ones below; towards 1 the place it opens from climbs into the picture and the cloth is a whorl round a dark hub.
+// Knob 4: Wrap. What the cloth is wrapped round. Towards -1 it folds down the middle and goes round two ropes that mirror each other; at 0 it lies flat; towards 1 a dark hub climbs into the picture from below and the cloth is a whorl round it, like the petals of a dahlia.
 // Buttons: K1 tap turns the cloth over: a bright ring runs out from the middle, and what lay underneath stays on top.
 
 const W = 64, H = 128;
@@ -23,9 +23,9 @@ const TICK = 16667; // microseconds, 60 ticks a second
 const LONG = 64, CELLS = LONG * 8; // the cloth comes round every 64 crossings down and every 16 across
 const RINGS = 12; // there is room for
 const PITCH = [7168, 5376, 4096, 2816, 1920]; // from strap to strap at each whole turn of Count, Q8 LEDs
-const BRASS = [0x000000, 0x463810, 0xbca45c, 0xf8ecb4, 0xfffae4], CRIMSON = [0x000000, 0x300c18, 0x8c2844, 0xe07c88, 0xffe8e4];
-const DRIFT = [5000000, 3400000, 4200000, 2100000, 3000000, 2600000]; // what each of the six slow phases gains a tick, 2^32 to a turn
-const PACE = 20000000; // and a light
+const WARP = [0x000000, 0x4c3c1c, 0xc4a868, 0xfaf0c8, 0xfffcec], WEFT = [0x000000, 0x0a3018, 0x206c3c, 0x70c480, 0xe8ffdc];
+const DRIFT = [3250000, 2210000, 2730000, 1365000, 1950000, 1690000]; // what each of the six slow phases gains a tick, 2^32 to a turn
+const PACE = 14000000; // and a light
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const abs = (v) => (v < 0 ? -v : v);
@@ -50,19 +50,19 @@ const sin = (a) => {
 const ROUND = new Int32Array(129), CORDS = new Int32Array(129);
 for (let i = 0; i <= 128; i++) {
   const c = abs(((i + 43) % 86) - 43) * 3;
-  ROUND[i] = Math.max(0, 262 - ((i * i * 344) >> 14)) + Math.max(0, 40 - i * 2);
+  ROUND[i] = Math.max(0, 262 - ((i * i * 190) >> 14)) + Math.max(0, 40 - i * 2);
   CORDS[i] = Math.max(0, 290 - ((c * c * 270) >> 14));
 }
 // a light and the tail it draws, over eight crossings
 const LIGHT = new Int32Array(1024);
 for (let i = 0; i < 1024; i++) {
   const t = ((1023 - i) * (1023 - i)) >> 10, b = (t * t) >> 10;
-  LIGHT[i] = (((b * 320) >> 10) * Math.min(32, i)) >> 5;
+  LIGHT[i] = (((b * 250) >> 10) * Math.min(32, i)) >> 5;
 }
 // the two dyes by how much light falls on them, 512 of each
 const DYE = new Int32Array(1024);
 for (let i = 0; i < 1024; i++) {
-  const T = i < 512 ? BRASS : CRIMSON, v = Math.min(1023, ((i & 511) * (i < 512 ? 7 : 8)) >> 2), g = v >> 8;
+  const T = i < 512 ? WARP : WEFT, v = Math.min(1023, ((i & 511) * (i < 512 ? 7 : 8)) >> 2), g = v >> 8;
   for (let s = 0; s < 24; s += 8) DYE[i] |= mid((T[g] >> s) & 255, (T[g + 1] >> s) & 255, v & 255) << s;
 }
 // the natural logarithm, Q16 in and out
@@ -93,14 +93,13 @@ const angle = (u, v) => {
 };
 const quick = (k) => (k * (512 - abs(k))) >> 8; // a knob that does most of its work near the middle
 const whole = (k) => (k + 128) >> 8;
-const bend = (k) => 25600 + (((k >> 8) * (k < 0 ? 356 : 156)) >> 8) * 256; // what Wrap asks of the cloth: opened out at 0, flat a quarter of the way down
 
 function newState() {
   const s = {
     k: new Int32Array(4), acc: 0, next: 40, phase: new Uint32Array(6),
-    // of every crossing: how far the brass is on top of 256, which way it leans, which side of the cloth is up, how much it still glows from being turned, and how light it lies
+    // of every crossing: how far the warp is on top of 256, which way it leans, which side of the cloth is up, how much it still glows from being turned, and how light it lies
     lift: new Int32Array(CELLS), lean: new Int32Array(CELLS), side: new Int32Array(CELLS), glow: new Int32Array(CELLS), shine: new Int32Array(CELLS),
-    at: new Uint32Array(16), go: new Int32Array(16), // the light on each of eight brass straps, and on eight of crimson
+    at: new Uint32Array(16), go: new Int32Array(16), // the light on each of eight warp straps, and on eight of weft
     sum: new Int32Array(RINGS), dif: new Int32Array(RINGS), far: new Int32Array(RINGS), rings: 0,
     U: new Int32Array(W * H), V: new Int32Array(W * H), S: new Int32Array(W * H), pitch: -1, wrap: 0, beads: 0,
   };
@@ -131,7 +130,7 @@ function tick(s, want) {
   }
   const k = whole(s.k[0]), apart = k < 0 ? -k : 0, dim = 256 - ((Math.max(0, quick(whole(s.k[2]))) * 230) >> 8);
   const a = s.phase[0] >>> 16, b = s.phase[1] >>> 16, c = s.phase[2] >>> 16, d = s.phase[3] >>> 16, e = s.phase[4] >>> 16, f = s.phase[5] >>> 16;
-  // Where brass strap i crosses crimson strap j is kept by i + j, which grows down the panel, and by i; i - j grows across it.
+  // Where warp strap i crosses weft strap j is kept by i + j, which grows down the panel, and by i; i - j grows across it.
   for (let sum = 0, p = 0; sum < LONG; sum++) {
     const down = (sum - 32) * 7000 + a, sway = sin((sum - 32) * 3300 + d) >> 1, pool = sin((sum - 32) * 3800 - e);
     for (let i = 0; i < 8; i++, p++) {
@@ -145,10 +144,10 @@ function tick(s, want) {
       }
       s.glow[p] -= (s.glow[p] + 31) >> 5;
       // one slow pool of light lies on the cloth, and where it is not the straps sink
-      s.shine[p] = (((200 + (((sin(turn + d) + pool) * 5) >> 11)) * dim) >> 8) + (s.glow[p] >> 1);
+      s.shine[p] = (((330 + (((sin(turn + d) + pool) * 5) >> 11)) * dim) >> 8) + (s.glow[p] >> 1);
       const figure = (sin(down + (sin(turn + b) >> 1)) + sin(turn - c + sway)) >> 7;
       s.lean[p] += (clip(s.side[p] * (44 + apart) + ((figure * (256 - apart)) >> 8), -256, 256) - s.lean[p]) >> 4;
-      const over = ((sum * 16384 + f + (sin(turn + e) >> 1)) & 65535) < s.lean[p] * 144 + 32768; // a twill, and how much of it is brass
+      const over = ((sum * 16384 + f + (sin(turn + e) >> 1)) & 65535) < s.lean[p] * 144 + 32768; // a twill, and how much of it is warp
       s.lift[p] = clip(s.lift[p] + (over ? 24 : -24), 0, 256);
     }
   }
@@ -162,13 +161,13 @@ function tick(s, want) {
   }
   s.rings = n;
 }
-// Where on the cloth every LED looks, U across the brass and V across the crimson, 256 to a strap, and how light it is there.
-// The straps cross at 63 degrees from the level, so the gaps between them stand up like the panel; balls are laid square.
+// Where on the cloth every LED looks, U across the warp and V across the weft, 256 to a strap, and how light it is there.
+// The straps lie at 56 degrees from the level, so the diamonds they make stand up like the panel; balls are laid square.
 function lay(s, pitch, wrap, beads) {
   s.pitch = pitch;
   s.wrap = wrap;
   s.beads = beads;
-  const across = 323 - ((67 * beads) >> 8), down = 164 + ((92 * beads) >> 8);
+  const across = 300 - ((44 * beads) >> 8), down = 202 + ((54 * beads) >> 8);
   const w = clip(wrap - 20, 0, 236), r = clip(-20 - wrap, 0, 236), q = Math.floor(11863283 / pitch), qx = (q * across) >> 8, qy = (q * down) >> 8; // 65536 / sqrt 2 / pitch, Q8
   if (w) {
     // LEDs from the middle down to the hub, how many straps go round it, and how far from it the cloth keeps its size
@@ -207,7 +206,7 @@ export function update(dt, input, params) {
   if (first) params.st = newState();
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   const knob = (v, a, b) => clip(Math.floor(v * 256 + 0.5), a, b) * 256;
-  const want = [knob(kv[0], -256, 256), knob(kv[1], 0, 1024), knob(kv[2], -256, 256), bend(knob(kv[3], -256, 256))];
+  const want = [knob(kv[0], -256, 256), knob(kv[1], 0, 1024), knob(kv[2], -256, 256), knob(kv[3], -256, 256)];
   if (first) {
     for (let i = 0; i < 4; i++) s.k[i] = want[i];
     for (let i = 0; i < 450; i++) tick(s, want);
@@ -223,26 +222,28 @@ export function update(dt, input, params) {
 }
 
 // what draw() works out once a frame
-const BACK = new Int32Array(256), OFF = new Int32Array(256), ON = new Int32Array(256), SPOT = new Int32Array(256), RUN = new Int32Array(1024), HIGH = new Int32Array(CELLS * 6);
+const BACK = new Int32Array(256), OFF = new Int32Array(256), ON = new Int32Array(256), SPOT = new Int32Array(256), RUN = new Int32Array(1024), DIP = new Int32Array(16), HIGH = new Int32Array(CELLS * 6);
 
 export function draw(display, params) {
   const s = params.st, pitch = along(PITCH, whole(s.k[1])), wrap = whole(s.k[3]), thread = quick(whole(s.k[2])), beads = Math.max(0, whole(s.k[0]));
   if (pitch !== s.pitch || wrap !== s.wrap || beads !== s.beads) lay(s, pitch, wrap, beads);
   // how far a strap is split into cords, or worn to a wire; half its width in 256ths of the way to the next, and one over it
-  const split = thread < 0 ? -thread : 0, worn = thread > 0 ? thread : 0, wide = 112 + ((split * 14) >> 8) - ((worn * 66) >> 8), inv = Math.floor(32768 / wide);
+  const split = thread < 0 ? -thread : 0, worn = thread > 0 ? thread : 0, wide = 128 - ((worn * 82) >> 8), inv = Math.floor(32768 / wide);
   for (let i = 0; i < 256; i++) {
     const off = abs(i - 128), e = (off * inv) >> 8;
-    BACK[i] = off < wide ? mid(ROUND[e], CORDS[e], split) : 0;
+    BACK[i] = off <= wide ? mid(ROUND[e], CORDS[e], split) : 0;
     OFF[i] = e * e * 12;
     ON[i] = off * off * 15;
     SPOT[i] = (i - 94) * (i - 94);
   }
+  // no two neighbours are dyed quite alike
+  for (let i = 0; i < 16; i++) DIP[i] = (((((i * 5 + (i & 8 ? 3 : 0)) & 7) * 28 - 98) * (256 - ((worn * 230) >> 8))) >> 8);
   for (let i = 0; i < 1024; i++) {
     const r = LIGHT[i] + ((LIGHT[(i + 512) & 1023] * worn) >> 8);
     RUN[i] = r + ((r * worn) >> 8);
   }
   // how light the height of either strap makes it at every crossing, and how much that changes towards the one before and the one after
-  const level = (h) => mid(40 + ((h * 216) >> 8), 256, beads);
+  const level = (h) => mid(110 + ((h * 146) >> 8), 256, beads);
   for (let c = 0; c < CELLS; c++) {
     const here = s.lift[c], h = c * 6, at = level(here), under = level(256 - here), up = c - 8, down = c + 8;
     HIGH[h] = at;
@@ -257,17 +258,17 @@ export function draw(display, params) {
     const u = s.U[p] + du, v = s.V[p] + dv, x = u & 255, y = v & 255;
     let rgb = 0;
     if (BACK[x] || BACK[y]) {
-      const i = u >> 8, j = v >> 8, c = (((i + j) & 63) << 3) | (i & 7), brass = BACK[x] && (!BACK[y] || s.lift[c] >= 128);
-      const off = brass ? x : y, on = brass ? y : x, h = c * 6 + (brass ? 0 : 3);
-      let back = BACK[off], at = brass ? v : u;
+      const i = u >> 8, j = v >> 8, c = (((i + j) & 63) << 3) | (i & 7), warp = BACK[x] && (!BACK[y] || s.lift[c] >= 128);
+      const off = warp ? x : y, on = warp ? y : x, h = c * 6 + (warp ? 0 : 3);
+      let back = BACK[off], at = warp ? v : u;
       if (beads) {
         // the strap is cut into balls, each with a spot of its own, and one is lit from end to end at once
         back = mid(back, Math.max(0, 350 - ((OFF[off] + ON[on]) >> 9)) + Math.max(0, 230 - ((SPOT[x] + SPOT[y]) >> 2)), beads);
         at = mid(at, (at & -256) + 128, beads);
       }
       const high = HIGH[h] + ((HIGH[h + (on < 128 ? 1 : 2)] * abs(on - 128)) >> 7);
-      const light = ((s.shine[c] + RUN[(((s.at[brass ? i & 7 : 8 + (j & 7)] >>> 16) + at * 32) & 65535) >> 6]) * s.S[p]) >> 8;
-      rgb = DYE[(brass ? 0 : 512) + Math.min(511, (((back * high) >> 8) * light) >> 8)];
+      const strap = warp ? i & 7 : 8 + (j & 7), light = ((s.shine[c] + DIP[strap] + RUN[(((s.at[strap] >>> 16) + at * 32) & 65535) >> 6]) * s.S[p]) >> 8;
+      rgb = DYE[(warp ? 0 : 512) + Math.min(511, (((back * high) >> 8) * light) >> 8)];
     }
     display.setPixel(p & 63, p >> 6, rgb >> 16, (rgb >> 8) & 255, rgb & 255);
   }
