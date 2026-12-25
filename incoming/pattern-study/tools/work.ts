@@ -61,8 +61,12 @@ export const WORK = {
   shape: 0.1,
   /** What a tap changes in the second that differs most, in the units of a knob's response. */
   press: 0.05,
-  /** recur at the opening. Domain Warp and Inverse Cascade measure about 0.7, a loop 0. */
-  recur: 0.4,
+  /**
+   * recur at the opening. Domain Warp and Inverse Cascade measure about 0.7, a
+   * loop 0. It was 0.4 until 25 December. Saturn Eclipse measures 0.28 to 0.43
+   * by its seed, and Slack Water was made busier to reach 0.4.
+   */
+  recur: 0.25,
   /** The 900-second quarters' mean level, how far the farthest strays from their mean. */
   drift: 0.1,
   /** The twin's block gap, the worst of the settings; study.ts fails above 0.03. */

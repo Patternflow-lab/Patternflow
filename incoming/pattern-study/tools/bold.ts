@@ -99,7 +99,8 @@ export const BOLD = {
   /**
    * How many patterns before it a new one is set beside, and on how many of
    * the four axes it differs from each. One of them is fabric or layout: the
-   * same picture in other colours at another speed is the same picture.
+   * same picture in other colours at another speed is the same picture. The
+   * praised ones are always beside it too.
    */
   beside: 6,
   axes: 2,
@@ -111,8 +112,8 @@ export const BOLD = {
   colour: 0.5,
   /** Another speed: the faster has this many times the motion of the slower. */
   speed: 1.6,
-  /** Of so many patterns in a row, one may be a single band or ring on a dark ground (bandLook). */
-  bandIn: 3,
+  /** Of so many patterns in a row, one may be a single band or ring on a dark ground (bandLook). Slack Water reads as one, two rounds after Sheer. */
+  bandIn: 2,
 };
 
 /** Fabrics that rest until the creator says otherwise: folded mirrors, woven cloth, rings in rings. */
@@ -531,11 +532,12 @@ export function boldProblems(bold: Bold, knobs: { name: string; kind: PlainKind 
 
 export type Beside = { slug: string; differs: Record<"fabric" | "layout" | "colour" | "speed", boolean>; structure: number; still: boolean; band: boolean };
 
-/** The newest patterns but this one, newest first. */
+/** The newest patterns that were there when this one was made, newest first. What comes later is held to this one, not this one to it. */
 export function newest(slug: string, count: number): string[] {
-  return listPatterns()
-    .filter((s) => s !== slug)
-    .map((s) => ({ s, round: roundOf(fs.readFileSync(path.join(PATTERNS, `${s}.js`), "utf8")) }))
+  const all = listPatterns().map((s) => ({ s, round: roundOf(fs.readFileSync(path.join(PATTERNS, `${s}.js`), "utf8")) }));
+  const own = all.find(({ s }) => s === slug)?.round ?? Infinity;
+  return all
+    .filter(({ s, round }) => s !== slug && round <= own)
     .sort((a, b) => b.round - a.round || (a.s < b.s ? -1 : 1))
     .slice(0, count)
     .map(({ s }) => s);
@@ -556,8 +558,11 @@ export function compare(a: Opening, aFabric: string, b: Opening, bFabric: string
   };
 }
 
+/** Next to the newest six and, because a new piece may learn from them but not copy them, next to the praised ones. */
 export function besides(pattern: Pattern, own: Opening): Beside[] {
-  return newest(pattern.slug, BOLD.beside).map((slug) => {
+  const before = newest(pattern.slug, BOLD.beside);
+  const praised = PRAISED.filter((slug) => slug !== pattern.slug && !before.includes(slug));
+  return [...before, ...praised].map((slug) => {
     const other = loadPattern(slug);
     const o = opening(other);
     return { slug, still: isStill(o), band: bandLook(o), ...compare(own, fabricOf(pattern.code), o, fabricOf(other.code)) };

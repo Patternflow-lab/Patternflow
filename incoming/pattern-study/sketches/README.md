@@ -7,8 +7,8 @@
 | 번호 | 이름 | 짜임 | 보이는 것 | 맡으면 먼저 볼 곳 | 맡은 판 |
 | --- | --- | --- | --- | --- | --- |
 | 1 | [Long Exposure](01-long-exposure.js) | `trail` | 작은 빛 하나가 긴 진자로 흔들리고 지나간 자취가 흰색에서 보라로 식어요 | Memory 최대에서 그물이 너무 촘촘해요 | |
-| 2 | [Night Swell](02-night-swell.js) | `lattice` | 작은 등으로 된 바다예요. 너울이 등을 옅은 금빛으로 들어 올렸다가 청록으로 가라앉혀요 | | 703판 |
-| 3 | [Alabaster](03-alabaster.js) | `stone` | 결이 있는 돌 뒤로 등이 지나가고, 등이 가까운 데만 돌이 비쳐요 | | 703판 |
+| 2 | [Night Swell](02-night-swell.js) | `lattice` | 작은 등으로 된 바다예요. 너울이 등을 옅은 금빛으로 들어 올렸다가 청록으로 가라앉혀요 | | 703판, [Riding Lights](../works/riding-lights/note.md) |
+| 3 | [Alabaster](03-alabaster.js) | `stone` | 결이 있는 돌 뒤로 등이 지나가고, 등이 가까운 데만 돌이 비쳐요 | | 703판, [Alabaster](../works/alabaster/note.md) |
 | 4 | [Motes](04-motes.js) | `beam` | 어두운 방에 달빛이 한 줄기 들고, 먼지는 빛 안에서만 보여요 | 빛줄기 가장자리가 물결쳐요. 더 곧고 옅게 해요 | |
 | 5 | [Grand Design](05-grand-design.js) | `swarm` | 별 천 개가 조금씩 어긋난 궤도로 돌며 팔 둘을 만들어요. 가운데는 호박색, 팔은 파랑이에요 | 바깥 별이 1 LED 점으로 흩어져요. Tilt 최대가 너무 밝아요 | |
 | 6 | [Dew Point](06-dew-point.js) | `drops` | 찬 유리에 물방울이 맺혀 커지고 붙어요. 방울마다 장미색 등과 바다색 등이 비쳐요 | 작은 방울이 어수선해요. 적고 크게 가요 | |
