@@ -12,7 +12,7 @@
 // @matrix 64x128
 // @knobs Cut=-1..1, Panes=0..4, Leaves=0..1, Fall=-1..1
 //
-// Knob 1: Cut. What is cut out of the wall. At -1 long slats, so bars of light lie one behind the other; at 0 windows with square panes; past the middle the panes go round and then join into big portholes, each with its middle covered, and at 1 rings of light lie on the floor.
+// Knob 1: Cut. What is cut out of the wall. At -1 long slats, so bars of light lie one behind the other; at 0 windows with square panes; past the middle the panes go round, and at 1 the windows are big round ones, each with a cross of bars.
 // Knob 2: Panes. How finely a window is divided. At 0 it is one sheet of glass and one broad beam; at 2 a few panes with wide bars; at 4 a close lattice.
 // Knob 3: Leaves. The windows give way to leaves. First leaf shadows stir on the panes, then the bars and the wall between the windows go, and at 1 the light comes through the gaps of a tree and lies about in round spots that stir.
 // Knob 4: Fall. What the light falls on. At -1 it stands upright on a wall facing the windows and every pane keeps its size; at 0 it lies on the floor; at 1 the lamp is low and the panes run out long and faint.
@@ -87,7 +87,7 @@ function grow(LF) {
 }
 
 function newState() {
-  return { k: [0, 0, 0, 0], want: [0, 0, 0, 0], ph: new Uint32Array(8), off: 0, lap: 0, px: 0, pv: 0, flare: 0, acc: 0, DU: new Int16Array(4096), DV: new Int16Array(NV), GU: new Uint8Array(4096), GV: new Uint8Array(NV), TP: new Int16Array(512), busy: 0, LF: new Uint8Array(8192), SH: new Int16Array(256), F: new Int32Array(NZ + 1), V: new Int32Array(NZ + 1), I: new Int32Array(NZ + 1), R: new Int32Array(NZ + 1), T: new Int32Array(NZ + 1) };
+  return { k: [0, 0, 0, 0], want: [0, 0, 0, 0], ph: new Uint32Array(8), off: 0, lap: 0, px: 0, pv: 0, flare: 0, acc: 0, DU: new Int16Array(4096), DV: new Int16Array(NV), GU: new Uint8Array(4096), GV: new Uint8Array(NV), TP: new Int16Array(512), HP: new Int16Array(512), hv: 0, busy: 0, LF: new Uint8Array(8192), SH: new Int16Array(256), F: new Int32Array(NZ + 1), V: new Int32Array(NZ + 1), I: new Int32Array(NZ + 1), R: new Int32Array(NZ + 1), T: new Int32Array(NZ + 1) };
 }
 // The windows, as how far inside a pane each place along the wall and up it is, Q6 LED, less than nothing on the bars.
 function glaze(s, hard) {
@@ -101,7 +101,7 @@ function glaze(s, hard) {
     const own = ROW[j] + WALL - wall, wide = own * 64, cols = slats ? 1 : Math.max(1, ((((own * 256) / big | 0) + (PANE[k2] >> 1)) / PANE[k2]) | 0), pane = ((wide / cols) >> 3) << 3;
     // a window gets another height while it is out of sight, half a lap away
     const high = HIGH[(j + (((s.lap * 16 + (s.off >> 16) + 8 - j) >> 4) * 5)) & 15] * 64, top = mix((Math.max(1, ((high + (up >> 1)) / up) | 0) * (up >> 3) * tall) >> 8, 1000, bare);
-    for (let u = 0; u < ROW[j] + WALL; u++) set(s.TP, ((i >> 3) + u - (wall >> 1)) & 511, top); // it ends halfway along the wall, so the soft edge of the next one ends where that one does
+    for (let u = 0; u < ROW[j] + WALL; u++) set(s.TP, ((i >> 3) + u - (wall >> 1)) & 511, top), set(s.HP, (i >> 3) + u, mix((pane >> 1) - gu, 600, bare)); // it ends halfway along the wall, so the soft edge of the next one ends where that one does
     let w = 0, side = 256 - ((((j * 5) % 7) * 10 * (256 - bare)) >> 8);
     for (let u = 0; u < wide; u += 8, i++, w += 8) {
       if (w >= pane && u + pane <= wide) w -= pane;
@@ -110,6 +110,7 @@ function glaze(s, hard) {
     }
     for (let u = 0; u < wall * 64; u += 8, i++) set(s.DU, i, mix(-Math.min(u, wall * 64 - u) - gu, 300, bare)), set(s.GU, i, 200);
   }
+  s.hv = mix((up >> 1) - gv, 600, bare); // how far in the middle of a pane is, where a round window has its cross
   for (let i = 0, w = 0; i < NV; i++, w += 8) {
     if (w >= up) w -= up;
     set(s.DV, i, mix(Math.min(w, up - w) - gv, 300, bare));
@@ -182,8 +183,8 @@ function cast(s) {
 }
 
 export function draw(display, params) {
-  const s = params.st, { F, V, I, R, T, DU, GU, DV, GV, TP, SH, LF, ph } = s, sw = (i) => sin(ph[i] >>> 16);
-  const k1 = s.k[0] >> 8, k3 = s.k[2] >> 8, cut = Math.min(k3 * 4 - 40, 118 + ((k3 * 86) >> 8)), bare = clip((k3 - 80) * 2, 0, 256), round = 40 + (k1 > 0 ? (k1 * 420 * (256 - bare)) >> 16 : 0), hole = k1 > 0 ? 150 + (((256 - k1) * (256 - k1)) >> 6) + bare * 2 : 99999;
+  const s = params.st, { F, V, I, R, T, DU, GU, DV, GV, TP, HP, SH, LF, ph } = s, sw = (i) => sin(ph[i] >>> 16);
+  const k1 = s.k[0] >> 8, k3 = s.k[2] >> 8, cut = Math.min(k3 * 4 - 40, 118 + ((k3 * 86) >> 8)), bare = clip((k3 - 80) * 2, 0, 256), round = 40 + (k1 > 0 ? (k1 * 460 * (256 - bare)) >> 16 : 0), cross = k1 > 96 ? 1 : 0, half = (((k1 - 96) * 5) >> 2) - 160, hv = s.hv;
   for (let i = 0; i < 256; i++) SH[i] = SOFT[clip((((i - cut) * (256 + k3)) >> 7) + 128, 0, 256)];
   cast(s);
   const lx = ((sw(0) * 1800 + sw(1) * 1200) >> 14) + s.px, lean = (sw(4) * 6000 + sw(5) * 3000) >> 14, ca = cos(lean), sa = sin(lean);
@@ -200,7 +201,7 @@ export function draw(display, params) {
       const t = (TP[u >> 3] - v) * 8 - 64, b = t < DV[v] ? t : DV[v];
       if (b < -140) continue;
       let d = a < round && b < round ? round - quick((round - a) * (round - a) + (round - b) * (round - b)) : a < b ? a : b;
-      if (d > hole) d = 2 * hole - d;
+      if (cross) d = Math.min(d, HP[u >> 3] - a - half, hv - b - half);
       const c = 128 + ((d * R[i]) >> 6);
       if (c <= 0) continue;
       let gap = 256;

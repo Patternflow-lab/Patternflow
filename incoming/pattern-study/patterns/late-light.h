@@ -53,7 +53,7 @@ static const uint32_t DYE[6] = {0x000000, 0x07151a, 0x1c4c54, 0x846a68, 0xe8ae7c
 
 float cutK = 0.0f, panesK = 2.0f, leavesK = 0.0f, fallK = 0.06f;  // where the Lab opens them
 
-static int16_t DU[4096], DV[NV], TP[512];  // how far inside a pane each place is, along the wall and up it, Q6 LED, and where its window ends
+static int16_t DU[4096], DV[NV], TP[512], HP[512], hv_;  // how far inside a pane each place is, along the wall and up it, Q6 LED, where its window ends, and how far in the middle of a pane is
 static uint8_t GU[4096], GV[NV];           // how clear the glass is there
 static int16_t F[NZ + 1], V[NZ + 1], I_[NZ + 1], R[NZ + 1], T[NZ + 1];
 static int16_t SIN[1025], NEAR_[1024], SOFT[257], SH[256];
@@ -143,7 +143,10 @@ static void glaze(bool hard) {
     const int32_t own = ROW[j] + WALL - wall, wide = own * 64, cols = slats ? 1 : imax(1, ((own * 256) / big + (PANE[k2] >> 1)) / PANE[k2]), pane = ((wide / cols) >> 3) << 3;
     // a window gets another height while it is out of sight, half a lap away
     const int32_t high = HIGH_[(j + (((lap * 16 + (off >> 16) + 8 - j) >> 4) * 5)) & 15] * 64, top = mix((imax(1, (high + (up >> 1)) / up) * (up >> 3) * tall) >> 8, 1000, bare);
-    for (int32_t u = 0; u < ROW[j] + WALL; u++) set(TP[((i >> 3) + u - (wall >> 1)) & 511], top, hard);  // it ends halfway along the wall, so the soft edge of the next one ends where that one does
+    for (int32_t u = 0; u < ROW[j] + WALL; u++) {
+      set(TP[((i >> 3) + u - (wall >> 1)) & 511], top, hard);  // it ends halfway along the wall, so the soft edge of the next one ends where that one does
+      set(HP[(i >> 3) + u], mix((pane >> 1) - gu, 600, bare), hard);
+    }
     const int32_t side = 256 - ((((j * 5) % 7) * 10 * (256 - bare)) >> 8);
     int32_t w = 0;
     for (int32_t u = 0; u < wide; u += 8, i++, w += 8) {
@@ -156,6 +159,7 @@ static void glaze(bool hard) {
       set(GU[i], 200, hard);
     }
   }
+  hv_ = mix((up >> 1) - gv, 600, bare);  // where a round window has its cross
   for (int32_t i = 0, w = 0; i < NV; i++, w += 8) {
     if (w >= up) w -= up;
     set(DV[i], mix(imin(w, up - w) - gv, 300, bare), hard);
@@ -231,7 +235,8 @@ static void cast() {
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!LF) return;
-  const int32_t k1 = k_[0] >> 8, k3 = k_[2] >> 8, cut = imin(k3 * 4 - 40, 118 + ((k3 * 86) >> 8)), bare = clip((k3 - 80) * 2, 0, 256), round = 40 + (k1 > 0 ? (k1 * 420 * (256 - bare)) >> 16 : 0), hole = k1 > 0 ? 150 + (((256 - k1) * (256 - k1)) >> 6) + bare * 2 : 99999;
+  const int32_t k1 = k_[0] >> 8, k3 = k_[2] >> 8, cut = imin(k3 * 4 - 40, 118 + ((k3 * 86) >> 8)), bare = clip((k3 - 80) * 2, 0, 256), round = 40 + (k1 > 0 ? (k1 * 460 * (256 - bare)) >> 16 : 0), half = (((k1 - 96) * 5) >> 2) - 160;
+  const bool cross = k1 > 96;
   for (int32_t i = 0; i < 256; i++) SH[i] = SOFT[clip((((i - cut) * (256 + k3)) >> 7) + 128, 0, 256)];
   cast();
   const int32_t lx = ((slow(0) * 1800 + slow(1) * 1200) >> 14) + px, lean = (slow(4) * 6000 + slow(5) * 3000) >> 14, ca = cos16(lean), sa = sin16(lean);
@@ -248,7 +253,7 @@ void draw() {
       const int32_t t = (TP[u >> 3] - v) * 8 - 64, b = t < DV[v] ? t : DV[v];
       if (b < -140) continue;
       int32_t d = a < round && b < round ? round - quick((uint32_t)((round - a) * (round - a) + (round - b) * (round - b))) : a < b ? a : b;
-      if (d > hole) d = 2 * hole - d;
+      if (cross) d = imin(d, imin(HP[u >> 3] - a, hv_ - b) - half);
       const int32_t c = 128 + ((d * R[i]) >> 6);
       if (c <= 0) continue;
       int32_t gap = 256;
