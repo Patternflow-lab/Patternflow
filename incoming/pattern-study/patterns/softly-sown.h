@@ -45,7 +45,7 @@ constexpr int32_t MOST = 1200;        // seeds
 constexpr int32_t FLASH = 1376256;    // where the ring of a tap is over
 constexpr int32_t FAR_ = 168;         // how far out the map goes, LEDs on the flat field
 constexpr int32_t NP = 16;            // waves of light at once
-static const uint32_t DYE[6] = {0x03050a, 0x0c1a34, 0x204262, 0x7a7484, 0xe2b595, 0xfff0dc};
+static const uint32_t DYE[6] = {0x03050a, 0x0c1a34, 0x24497e, 0x7d699d, 0xe8ae90, 0xfff0dc};
 
 float turnK = 0.0f, seedsK = 2.0f, layK = 0.0f, cupK = 0.06f;  // where the Lab opens them
 
@@ -264,7 +264,8 @@ void draw() {
     const int32_t day = ball ? 256 + (ball >> 2) - ((ball * clip(64 - ((lean * (r >> 5)) >> 14), 0, 140)) >> 8) : 256;
     const int32_t big = (size * (41 + swell + ((SWELL[w] * (118 + swell)) >> 8)) * (256 + (ball >> 2))) >> 16, lit = ((((36 + ((w * 219) >> 8)) * day) >> 8) * (D[o] + (((D[o + 1] - D[o]) * f) >> 8))) >> 8;
     const int32_t round = k3 < 0 ? (k3 < -128 ? 199 + (((k3 + 128) * 208) >> 8) : 256 + ((k3 * 115) >> 8)) : 256 + ((((k3 * imin(256, (r * 21) >> 8)) >> 8) * 666) >> 8);
-    int32_t out = imax(128, (((big * long_) >> 8) * (Q[o] + (((Q[o + 1] - Q[o]) * f) >> 8))) >> 8) + 115;
+    // near the middle a seed is rounder, or they would run together
+    int32_t out = imax(128, (((big * (256 + (((long_ - 256) * imin(256, r >> 4)) >> 8))) >> 8) * (Q[o] + (((Q[o + 1] - Q[o]) * f) >> 8))) >> 8) + 115;
     int32_t over = imax(128, (big * round) >> 8);
     // in an arm the seeds stand closer behind each other the farther out, and need not be so thick
     if (k1 < 0) {

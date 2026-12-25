@@ -2,7 +2,7 @@
 // Title:   Softly Sown
 // Family:  phyllotaxis
 // Fabric:  seedhead
-// Idea:    Seeds of light, each a small petal pointing outward, come up one by one in the middle of the dark, each a golden angle round from the last, and drift apart to fill the panel; slow waves of peach light come in from the side and pass across them, and each seed swells as it is touched and sinks back through mauve into navy.
+// Idea:    Seeds of light, each a small petal pointing outward, come up one by one in the middle of the dark, each a golden angle round from the last, and drift apart to fill the panel; slow waves of peach light come in from the side and pass across them, and each seed swells as it is touched and sinks back through plum into navy.
 // Author:  patternflow-lab
 // Date:    2026-12-25
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -25,7 +25,7 @@ const MOST = 1200; // seeds
 const FLASH = 1376256; // where the ring of a tap is over
 const FAR = 168; // how far out the map goes, LEDs on the flat field
 const NP = 16; // waves of light at once
-const DYE = [0x03050a, 0x0c1a34, 0x204262, 0x7a7484, 0xe2b595, 0xfff0dc];
+const DYE = [0x03050a, 0x0c1a34, 0x24497e, 0x7d699d, 0xe8ae90, 0xfff0dc];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
@@ -225,7 +225,8 @@ export function draw(display, params) {
     const day = ball ? 256 + (ball >> 2) - ((ball * clip(64 - ((cos(a - side) * (r >> 5)) >> 14), 0, 140)) >> 8) : 256;
     const big = (size * (41 + swell + ((SWELL[w] * (118 + swell)) >> 8)) * (256 + (ball >> 2))) >> 16, lit = ((((36 + ((w * 219) >> 8)) * day) >> 8) * (D[o] + (((D[o + 1] - D[o]) * f) >> 8))) >> 8;
     const round = k3 < 0 ? (k3 < -128 ? 199 + (((k3 + 128) * 208) >> 8) : 256 + ((k3 * 115) >> 8)) : 256 + ((((k3 * Math.min(256, (r * 21) >> 8)) >> 8) * 666) >> 8);
-    let out = Math.max(128, (((big * long) >> 8) * (Q[o] + (((Q[o + 1] - Q[o]) * f) >> 8))) >> 8) + 115;
+    // near the middle a seed is rounder, or they would run together
+    let out = Math.max(128, (((big * (256 + (((long - 256) * Math.min(256, r >> 4)) >> 8))) >> 8) * (Q[o] + (((Q[o + 1] - Q[o]) * f) >> 8))) >> 8) + 115;
     let over = Math.max(128, (big * round) >> 8);
     // in an arm the seeds stand closer behind each other the farther out, and need not be so thick
     if (k1 < 0) {
