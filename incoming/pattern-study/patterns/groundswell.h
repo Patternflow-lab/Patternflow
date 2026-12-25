@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Groundswell
 // Author:  patternflow-lab
-// Lineage: original, pattern round 698; a lattice drawn through the slope of a height field, the bulging grids of op art, lit as a pleated cloth, over a small collision simulation
+// Lineage: original, pattern round 698; a lattice drawn through the slope of a height field, the bulging grids of op art, hung with moons in phases, over a small collision simulation
 // Twin:    incoming/pattern-study/patterns/groundswell.js (the JavaScript is the source of truth)
 //
 // The device's copy of Groundswell, in the form Pattern Lab's C++ export writes:
@@ -13,16 +13,19 @@
 // the opening and twelve at most: some thirty multiplies and a root each, and
 // for each pair one compare, with a root and two divisions only where two touch.
 // draw() works the net out at 33 x 65 nodes, one every second LED. A weight
-// touches only the nodes under it, and each costs nine multiplies and two table
-// lookups; then every node is turned with the net, four multiplies, with one
-// division where weights overlap. Four LEDs share one height and one light, the
-// middle of four nodes, and each looks up its own place in a cell: one lookup
-// says how far inside a pleat it is, one how the light falls there, and four
-// multiplies make its colour. The light on a cell is a table of 1024, worked out
-// again as the net turns. When a knob moves, Weave writes a table of 4096 and
-// Roll one of 1025. The first update() draws the seed and runs two and a half
-// seconds. PFMem gives 50 KB, for the nodes and the two tables of a quarter of a
-// cell. No libm, and nothing allocated after setup().
+// touches only the nodes under it, and each costs nine multiplies and one table
+// lookup; then every node is turned with the net, four multiplies, with one
+// division where weights overlap. When Roll bends the net round a middle, every
+// fourth node takes a division and two tables for its angle and its logarithm,
+// and the rest lie half way between. Each node then adds its height to the moon
+// it lies on, so a moon has one height, one phase and one size. Four LEDs share
+// one light, the middle of four nodes. The last of the four is looked at first,
+// and when it is nearly two LEDs from its moon all four are left dark, which is
+// most of the panel. A lit LED takes eleven multiplies and no division. When a
+// knob moves, Weave writes a table of 4096 and the moons' own tables of 257. The
+// first update() draws the seed and runs two and a half seconds. PFMem gives
+// 50 KB, for the nodes, a quarter of a cell and the heights of 1024 moons. No
+// libm, and nothing allocated after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -49,7 +52,7 @@ constexpr int32_t LAMP = 37410;                       // where the light comes f
 static const int16_t SIGN[MOST] = {256, -256, 256, -256, 256, 256, -256, 256, 256, -256, 256, -256};
 static const int16_t GIRTH[MOST] = {250, 226, 236, 256, 212, 240, 220, 256, 230, 214, 246, 224};  // how big each is among its fellows, Q8
 static const uint32_t RATE[8] = {5200000, 6900000, 1500000, 2300000, 900000, 3100000, 1300000, 2100000};  // how fast each clock runs, 2^32 to a turn
-// a moon's lit side from dark to light, where the net stands high, half way and low; the night behind it in the same three places
+// a moon's lit side from dark to light, where the net stands high, half way and low
 static const uint32_t UP[5] = {0x801c3c, 0xd44858, 0xfc8078, 0xffb8a4, 0xffecdc}, MID[5] = {0x5c3088, 0x9458c0, 0xc898e4, 0xe4c8f4, 0xf8ecff};
 static const uint32_t DOWN[5] = {0x205868, 0x3898a0, 0x70d0cc, 0xa8ecdc, 0xe4fff4};
 
@@ -65,17 +68,17 @@ struct Weight {
   int32_t x, y, vx, vy, r, side, way, z, zv, du, dv, ex, ey;
 };
 static Node* N = nullptr;
-static int16_t* FAR_ = nullptr;                    // by the place in a quarter of a cell, how far from its middle
+static int16_t* FAR_ = nullptr;                  // by the place in a quarter of a cell, how far from its middle
 static int32_t *SUM = nullptr, *PART = nullptr;  // each moon's own height, from the nodes on it: the sum of them and of their weights
 static Weight P[MOST];
-static int16_t SIN[1025];         // Q14, Bhaskara's rational sine
-static int16_t SWELL[1025];              // a ball's own shape, by the square of the way out: how high the net stands over it, and how far it is drawn
-static int32_t LOG[257];                 // the logarithm to the base 2 of 1 to 2, Q16
-static int16_t TAN[257];                 // the angle by its tangent, 65536ths of a turn
-static uint32_t COL[33 * 64];                 // the lit side by the height of the net and by its light
+static int16_t SIN[1025];      // Q14, Bhaskara's rational sine
+static int16_t SWELL[1025];    // a ball's own shape, by the square of the way out: how high the net stands over it, and how far it is drawn
+static int32_t LOG[257];       // the logarithm to the base 2 of 1 to 2, Q16
+static int16_t TAN[257];       // the angle by its tangent, 65536ths of a turn
+static uint32_t COL[33 * 64];  // the lit side by the height of the net and by its light
 static int16_t RAD[257], REACH[257], INNER[257], DUSK[257], ZOOM[257], INV[257];  // what hangs on the net, by its height
-static int32_t EDGE[257];  // and how sharp its rim is, this frame
-static bool FULL[257];
+static int32_t EDGE[257];                                                         // and how sharp its rim is, this frame
+static bool FULL[257];                                                            // and whether it has no dark side
 static int16_t CHORD[65];  // half as long as a chord of a round moon is, by how far from the middle it is cut, Q8
 static uint32_t ph[8];
 static int32_t k_[4], want[4], was[3];
@@ -158,9 +161,8 @@ void setup() {
       if (TAN[i] + b <= 8192 && sin16(TAN[i] + b) * 256 <= cos16(TAN[i] + b) * i) TAN[i] += b;
   }
   for (int32_t i = 0; i <= 64; i++) CHORD[i] = root((4096 - i * i) * 16);
-  for (int32_t k = 0; k < 33; k++) {
+  for (int32_t k = 0; k < 33; k++)
     for (int32_t i = 0; i < 64; i++) COL[k * 64 + i] = dye(k, lerp(DOWN, i), lerp(MID, i), lerp(UP, i));
-  }
   for (int32_t i = 0; i < 3; i++) was[i] = 9999;
   fresh = true;
 }
@@ -181,7 +183,7 @@ static void pose(int32_t k2, int32_t k3, int32_t k4) {
   sv = (sv + 16) & 0xffffff;
   turn = 0;
   if (k4 < 4) return;
-  mid = k4 <= 128 ? 2097152 / k4 : (256 - k4) * 128;                      // how far below the panel's middle that middle is, 256ths of an LED
+  mid = k4 <= 128 ? 2097152 / k4 : (256 - k4) * 128;            // how far below the panel's middle that middle is, 256ths of an LED
   turn = k4 <= 128 ? ((mid >> 4) * 6434) / pitch * 16 : 12288;  // the net to a whole turn round it
   for (fine = 0; (mid + 36000) >> fine > 46000;) fine++;
 }
@@ -283,8 +285,8 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-static inline int32_t top(int32_t k2) { return k2 < 512 ? 120 : 120 + (((k2 - 512) * 60) >> 9); } // how hard a swell magnifies, Q8
-static inline int32_t deep(int32_t k2) { return k2 < 512 ? 150 - ((k2 * 20) >> 9) : 130; }            // and how hard a hole crowds
+static inline int32_t top(int32_t k2) { return k2 < 512 ? 120 : 120 + (((k2 - 512) * 60) >> 9); }  // how hard a swell magnifies, Q8
+static inline int32_t deep(int32_t k2) { return k2 < 512 ? 150 - ((k2 * 20) >> 9) : 130; }           // and how hard a hole crowds
 
 // What hangs on the net. At each place in a quarter of a cell, how far it is from the middle, 1024ths of a cell, and by the height of the net how
 // wide a moon is there, how full, and how much a cell is magnified. To the left Weave draws the moons out sideways until they run together.
@@ -310,6 +312,7 @@ static void weave(int32_t k1, int32_t k2, int32_t k4) {
     ZOOM[i] = 65536 / (h > 0 ? 256 - ((high * a * 230) >> 16) : 256 + ((low * a * 230) >> 16));  // how much wider a cell is there, Q8
   }
 }
+
 // a node counts toward the height of the moon it lies on, the more the nearer its middle
 static inline void tally(const Node& n, int32_t column) {
   const int32_t c = ((n.v >> 5) & 992) + column, w = imax(8, 700 - iabs((n.u & 1023) - 512) - iabs((n.v & 1023) - 512));

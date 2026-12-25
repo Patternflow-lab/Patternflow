@@ -2,21 +2,21 @@
 // Title:   Groundswell
 // Family:  geometry
 // Fabric:  lattice
-// Idea:    A pleated cloth lies over heavy balls that roll about beneath it. Where one shoves up, the cloth swells into big coral cushions; where one hangs from it the cloth sinks and its pleats crowd together, jade green, and in between it is orchid. The balls knock into each other and off the walls, and the cloth jumps when they do.
+// Idea:    A night of moons hangs on a net, and heavy balls roll about beneath it. Where a ball shoves up, the net stands high and its moons are large, coral and nearly full; where one hangs from it, it sinks and they shrink to thin green crescents. In between they are lilac and half lit. The balls knock into each other and off the walls, so every moon waxes and wanes as they pass.
 // Author:  patternflow-lab
 // Date:    2026-12-25
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 698; a lattice drawn through the slope of a height field, the bulging grids of op art, lit as a pleated cloth, over a small collision simulation
+// Lineage: original, pattern round 698; a lattice drawn through the slope of a height field, the bulging grids of op art, hung with moons in phases, over a small collision simulation
 // Round:   698
 // ===============================
 // @matrix 64x128
 // @knobs Weave=-1..1, Heave=0..4, Herd=-1..1, Roll=-1..1
 //
-// Knob 1: Weave. How the cloth is sewn. At -1 it is loose silk in broad folds; at 0 it is pleated, with a faint crease across each pleat; a little to the right those creases are sewn too and it is a quilt; at 1 it is round pearls on the dark.
-// Knob 2: Heave. Which way the balls push. At 0 they all hang from the cloth and it is drawn up into small green pleats; at 2 some push up and some hang; at 4 they all push up so hard that a few coral cushions fill the panel.
-// Knob 3: Herd. How many balls there are. At -1 one, as wide as the panel, under a coarse cloth; at 0 five; at 1 a dozen small ones under a fine cloth.
-// Knob 4: Roll. What shape they are. At -1 they are rollers that lie right across the panel, and the pleats lie level on them; at 0 balls; at 1 hoops, under a fine net that has turned a quarter.
-// Buttons: K1 tap turns the cloth over: every swell drops into a hollow and every hollow springs up, and so it stays until the next tap.
+// Knob 1: Weave. What hangs on the net. At -1 the moons of a row have run together into long shaded bands; at 0 they are moons in phases; at 1 every one is a hollow ring.
+// Knob 2: Heave. Which way the balls push. At 0 they all hang, and the panel is a drift of small green crescents; at 2 some push up and some hang; at 4 they all push up, and a few great coral moons press against each other and melt together.
+// Knob 3: Herd. How many balls there are. At -1 one as wide as the panel, under a coarse net; at 0 five; at 1 a dozen small ones under a fine net of some forty moons.
+// Knob 4: Roll. How the net lies. At -1 it is pulled square, the balls are rollers right across it, and the moons stand in level pairs; at 0 it hangs free; to the right it bends round a middle that rises from below the panel, and at 1 the moons circle a small sun.
+// Buttons: K1 tap turns the net over: every swell drops into a hollow and every hollow springs up, and so it stays until the next tap.
 
 const W = 64, H = 128;
 const NX = 33, NY = 65, NODES = NX * NY; // the net is worked out at every second LED and read between
@@ -27,7 +27,7 @@ const SIGN = [256, -256, 256, -256, 256, 256, -256, 256, 256, -256, 256, -256];
 const GIRTH = [250, 226, 236, 256, 212, 240, 220, 256, 230, 214, 246, 224]; // how big each is among its fellows, Q8
 const RATE = [5200000, 6900000, 1500000, 2300000, 900000, 3100000, 1300000, 2100000]; // how fast each clock runs, 2^32 to a turn
 const PACE = 2100; // how fast a weight likes to go, 4096ths of an LED a tick
-// a moon's lit side from dark to light, where the net stands high, half way and low; the night behind it in the same three places
+// a moon's lit side from dark to light, where the net stands high, half way and low
 const UP = [0x801c3c, 0xd44858, 0xfc8078, 0xffb8a4, 0xffecdc], MID = [0x5c3088, 0x9458c0, 0xc898e4, 0xe4c8f4, 0xf8ecff], DOWN = [0x205868, 0x3898a0, 0x70d0cc, 0xa8ecdc, 0xe4fff4];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
