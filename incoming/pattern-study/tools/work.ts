@@ -46,8 +46,8 @@
  */
 import fs from "node:fs";
 
-import { bandLook, BOLD, BOLD_FROM, besideProblems, besides, boldProblems, fabricOf, layoutOf, measureBold, MOST, MOST_AT_ENDS, PRAISED, type Excess } from "./bold";
-import { loadPattern, roundOf, run, type Frame } from "./lab";
+import { bandLook, BOLD, besideProblems, besides, boldProblems, fabricOf, held, layoutOf, measureBold, MOST, MOST_AT_ENDS, PRAISED, type Excess } from "./bold";
+import { loadPattern, run, type Frame } from "./lab";
 import { kindOf, plainOf, shapeResponse } from "./knobs";
 import { difference, measure } from "./measure";
 import { readMeasured } from "./measured";
@@ -111,7 +111,7 @@ for (const flag of args.filter((a) => a.startsWith("--") && a !== "--quick")) {
 
 const pattern = loadPattern(slug);
 const { width: w, height: h } = pattern.matrix;
-const bold = roundOf(pattern.code) >= BOLD_FROM;
+const bold = held(pattern.code);
 let met = 0;
 let missed = 0;
 const mark = (ok: boolean) => {

@@ -10,7 +10,7 @@
 
 12월 25일에 새 방향으로 스케치 열둘을 그려서 기준 두 작품과 나란히 놓았어요([sheet.png](../../sketches/sheet.png)). 이건 2번이에요. Slack Water 옆에 놓아도 시끄럽지 않고, 앞 여섯에 이런 원근이 없어서 골랐어요. 스케치 이름은 Night Swell 이었는데 Groundswell 이 이미 있어서 바꿨어요.
 
-`beside.png` 의 첫 줄은 Slack Water, Saturn Eclipse 와 704판 두 작품이에요. 아래는 703판 Softly Sown 과 701판부터 693판까지예요.
+`beside.png` 의 첫 줄은 Slack Water, Saturn Eclipse 와 704판 두 작품이에요. 아래는 705판 Late Light, 703판 Softly Sown, 701판부터 693판까지예요.
 
 셈은 이래요. 너울은 일곱이에요. 여섯은 저마다 16초에서 30초를 살아요. 자라면서 지나가다가 잦아들어요. 다음 것은 다른 쪽에서 다른 길이로 와요. 일곱째는 가로질러 가는 너울인데 Swell 을 올려야 커져요. 등은 높이만 바뀌는 게 아니라 마루 쪽으로 조금 모여요. 진짜 물결의 알갱이가 그렇게 움직여요(Gerstner, 1802). 등 하나는 눈에서 먼 만큼 작고 어두워요. 모두 정수예요.
 

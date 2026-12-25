@@ -71,7 +71,7 @@ import type * as TS from "typescript";
 import { isStockPanelFrame, parseMatrixAnnotation } from "@/lib/pattern/matrix";
 import { parseRampAnnotation } from "@/lib/pattern/ramp";
 
-import { BOLD, BOLD_FROM, bandLook, boldProblems, fabricOf, isStill, layoutOf } from "./bold";
+import { BOLD, bandLook, boldProblems, fabricOf, held, isStill, layoutOf } from "./bold";
 import { kindOf, KNOB_RULES_FROM, patternKnobProblems, plainOf, roundKnobProblems, SHAPE_FLOOR, type KnobReading } from "./knobs";
 import { AXES, emptyCells } from "./map";
 import { FAMILIES_FILE, listPatterns, loadFamilies, loadPattern, PATTERNS, roundOf, STUDY, type Family, type Pattern } from "./lab";
@@ -250,7 +250,7 @@ function resultOf(pattern: Pattern, measured: Measured, kept: boolean): Result {
       problems.push(`K${i + 1} ${k.name} moves the form ${k.shape.toFixed(3)}, under ${SHAPE_FLOOR}: it recolours the picture, so it is a colour knob and is named one, or it changes what is drawn`);
     });
   }
-  if (measured.bold && roundOf(pattern.code) >= BOLD_FROM) {
+  if (measured.bold && held(pattern.code)) {
     const knobs = pattern.knobs.map((knob, i) => ({ name: knob.name, kind: kindOf(knob.name), response: measured.knobResponse[i], shape: measured.knobShape[i] }));
     problems.push(...boldProblems(measured.bold, knobs, fabricOf(pattern.code)), ...measured.besideProblems);
   }
