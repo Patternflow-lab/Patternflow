@@ -40,16 +40,16 @@ constexpr int FRAME_H = 128;
 constexpr int32_t TICK = 16667;  // microseconds, 60 ticks a second
 constexpr int32_t NZ = 704;      // how far down the floor it goes, quarter LEDs
 constexpr int32_t NV = 736;      // eighths of a LED up the wall
-constexpr int32_t WALL = 15;
-constexpr int32_t GLIDE = 200;    // how far the lamp goes by in a tick, 2048ths of a LED
-constexpr int32_t OPEN_ = 500500;  // which windows are there at the start
-static const uint8_t ROW[16] = {18, 12, 22, 16, 20, 13, 25, 13, 18, 21, 11, 20, 16, 22, 13, 12};   // LEDs of glass in the sixteen windows of the wall
+constexpr int32_t WALL = 13;
+constexpr int32_t GLIDE = 215;    // how far the lamp goes by in a tick, 2048ths of a LED
+constexpr int32_t OPEN_ = 279500;  // which windows are there at the start
+static const uint8_t ROW[16] = {20, 14, 24, 18, 22, 15, 27, 15, 20, 23, 13, 22, 18, 24, 15, 14};   // LEDs of glass in the sixteen windows of the wall
 static const uint8_t HIGH_[16] = {54, 54, 54, 45, 54, 36, 54, 54, 54, 54, 45, 54, 54, 54, 45, 54};  // and how high each one is
-static const uint8_t PANE[5] = {80, 18, 10, 7, 5}, BAR[5] = {122, 122, 122, 72, 42};               // LEDs across one pane, and half a bar between two in 64ths
+static const uint8_t PANE[5] = {80, 18, 10, 7, 5}, BAR[5] = {122, 110, 88, 64, 42};               // LEDs across one pane, and half a bar between two in 64ths
 static const int16_t PANED[5] = {2880, 960, 576, 411, 288}, SLAT[5] = {960, 576, 320, 240, 192};   // Q6, one pane and the bar over it, or one slat
 static const uint8_t FIRST[8] = {213, 36, 39, 115, 31, 19, 91, 208};                               // where the eight slow angles start, 256ths of a turn
 static const uint32_t GO[8] = {1431655, 2008417, 995211, 1318007, 1154000, 640000, 3009721, 2263823};
-static const uint32_t DYE[6] = {0x000000, 0x091516, 0x28443e, 0x8a8260, 0xdcc08c, 0xfcf0d4};
+static const uint32_t DYE[6] = {0x000000, 0x07141a, 0x173c4a, 0x747670, 0xe0b880, 0xfcf0d4};
 
 float cutK = 0.0f, panesK = 2.0f, leavesK = 0.0f, fallK = 0.06f;  // where the Lab opens them
 
@@ -134,13 +134,13 @@ static inline void set(A& at, int32_t d, bool hard) {
 static void glaze(bool hard) {
   const int32_t k1 = k_[0] >> 8, k2 = clip(((k_[1] >> 8) + 128) >> 8, 0, 4), k3 = k_[2] >> 8;
   const bool slats = k1 < -128;
-  const int32_t melt = 256 - clip((k3 - 80) * 2, 0, 256), bare = clip((k3 - 80) * 2, 0, 256);
-  const int32_t thin = k1 < 0 ? 256 + k1 : 256 - (k1 >> 1), gu = (((BAR[k2] * thin) >> 8) * melt) >> 8;
+  const int32_t bare = clip((k3 - 80) * 2, 0, 256), melt = 256 - bare;
+  const int32_t thin = k1 < 0 ? 256 + k1 : 256 - (k1 >> 1), gu = slats ? 64 : (((BAR[k2] * thin) >> 8) * melt) >> 8;
   const int32_t tall = 256 + clip(-(k_[3] >> 8), 0, 256);
-  const int32_t up = slats ? SLAT[k2] : PANED[k2], gv = ((slats ? up >> 2 : k1 > 0 ? (BAR[k2] * thin) >> 8 : BAR[k2]) * melt) >> 8;
-  const int32_t wall = WALL - ((k1 < 0 ? -k1 * 14 : k1 * 7) >> 8);
+  const int32_t big = k1 > 128 ? 400 : 256, up = slats ? SLAT[k2] : (PANED[k2] * big) >> 8, gv = ((slats ? up >> 2 : k1 > 0 ? (BAR[k2] * thin) >> 8 : BAR[k2]) * melt) >> 8;
+  const int32_t wall = WALL - ((k1 < 0 ? -k1 * 12 : k1 * 7) >> 8);
   for (int32_t j = 0, i = 0; j < 16; j++) {
-    const int32_t own = ROW[j] + WALL - wall, wide = own * 64, cols = slats ? 1 : imax(1, (own + (PANE[k2] >> 1)) / PANE[k2]), pane = wide / cols;
+    const int32_t own = ROW[j] + WALL - wall, wide = own * 64, cols = slats ? 1 : imax(1, ((own * 256) / big + (PANE[k2] >> 1)) / PANE[k2]), pane = wide / cols;
     // a window gets another height while it is out of sight, half a lap away
     const int32_t high = HIGH_[(j + (((lap * 16 + (off >> 16) + 8 - j) >> 4) * 5)) & 15] * 64, top = mix((imax(1, (high + (up >> 1)) / up) * (up >> 3) * tall) >> 8, 1000, bare);
     for (int32_t u = 0; u < ROW[j] + WALL; u++) set(TP[(i >> 3) + u], top, hard);
@@ -148,11 +148,11 @@ static void glaze(bool hard) {
     int32_t w = 0;
     for (int32_t u = 0; u < wide; u += 8, i++, w += 8) {
       if (w >= pane && u + pane <= wide) w -= pane;
-      set(DU[i], mix((w < pane - w ? w : pane - w) - (slats ? 64 : gu), 300, bare), hard);
+      set(DU[i], mix((w < pane - w ? w : pane - w) - gu, 300, bare), hard);
       set(GU[i], mix(((255 - ((((w * 256) / pane) * 100) >> 8)) * side) >> 8, 220, bare), hard);
     }
     for (int32_t u = 0; u < wall * 64; u += 8, i++) {
-      set(DU[i], mix(-imin(u, wall * 64 - u) - 64, 300, bare), hard);
+      set(DU[i], mix(-imin(u, wall * 64 - u) - gu, 300, bare), hard);
       set(GU[i], 200, hard);
     }
   }
@@ -231,7 +231,7 @@ static void cast() {
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!LF) return;
-  const int32_t k1 = k_[0] >> 8, k3 = k_[2] >> 8, cut = imin(k3 * 4 - 40, 118 + ((k3 * 72) >> 8)), round = 40 + (k1 > 0 ? (k1 * 220) >> 8 : 0);
+  const int32_t k1 = k_[0] >> 8, k3 = k_[2] >> 8, cut = imin(k3 * 4 - 40, 118 + ((k3 * 72) >> 8)), bare = clip((k3 - 80) * 2, 0, 256), round = 40 + (k1 > 0 ? (k1 * 420 * (256 - bare)) >> 16 : 0), hole = k1 > 0 ? 150 + (((256 - k1) * (256 - k1)) >> 6) + bare * 2 : 99999;
   for (int32_t i = 0; i < 256; i++) SH[i] = SOFT[clip((((i - cut) * (256 + k3)) >> 7) + 128, 0, 256)];
   cast();
   const int32_t lx = ((slow(0) * 1800 + slow(1) * 1200) >> 14) + px, lean = (slow(4) * 6000 + slow(5) * 3000) >> 14, ca = cos16(lean), sa = sin16(lean);
@@ -247,7 +247,9 @@ void draw() {
       if (a < -140) continue;
       const int32_t t = (TP[u >> 3] - v) * 8 - 64, b = t < DV[v] ? t : DV[v];
       if (b < -140) continue;
-      const int32_t d = a < round && b < round ? round - quick((uint32_t)((round - a) * (round - a) + (round - b) * (round - b))) : a < b ? a : b, c = 128 + ((d * R[i]) >> 6);
+      int32_t d = a < round && b < round ? round - quick((uint32_t)((round - a) * (round - a) + (round - b) * (round - b))) : a < b ? a : b;
+      if (d > hole) d = 2 * hole - d;
+      const int32_t c = 128 + ((d * R[i]) >> 6);
       if (c <= 0) continue;
       int32_t gap = 256;
       if (k3) {
