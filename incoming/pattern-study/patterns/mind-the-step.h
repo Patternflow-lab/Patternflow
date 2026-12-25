@@ -49,7 +49,7 @@ static const uint32_t LIGHT[8] = {0x06606c, 0x0a8c94, 0x40d0c8, 0x0a8c94, 0x0660
 static const uint32_t DARK[8] = {0x5c1c90, 0x7828b0, 0x9c44d0, 0x7828b0, 0x5c1c90, 0x481474, 0x380e60, 0x481474};
 static const uint32_t EDGE[3] = {0xe87038, 0xffa860, 0xfff0cc};
 // at each whole turn of Flights: how many, how far one reaches in LEDs, how deep a step is in Q8 LEDs, how far the shadow falls, and the ticks from one flight to the next
-static const int32_t COUNT[5] = {3, 6, 10, 14, 16}, REACH[5] = {100, 72, 58, 34, 27}, STEP[5] = {3328, 2944, 2816, 1728, 1344}, SHADE[5] = {1536, 1536, 1536, 1152, 512}, EVERY[5] = {170, 155, 136, 66, 42};
+static const int32_t COUNT[5] = {3, 6, 10, 13, 15}, REACH[5] = {100, 72, 58, 34, 27}, STEP[5] = {3328, 2944, 2816, 1728, 1344}, SHADE[5] = {1536, 1536, 1536, 1152, 512}, EVERY[5] = {170, 155, 136, 66, 42};
 constexpr int32_t QUARTER = 1073741824, EIGHTH = 536870912;  // of a turn, 2^32 to a whole one
 
 float cutK = 0.0f, flightsK = 2.0f, hollowK = 0.0f, marchK = 0.06f;  // where the Lab opens them
@@ -61,7 +61,7 @@ struct Flight {
 };
 static Flight F[MOST];  // the oldest first
 struct Seen {
-  int32_t c, d, r, far_, hand, out;
+  int32_t c, d, r, far_, hand, out, past;
   uint32_t ph;
   int32_t lit[4], dark[4];
 };
@@ -129,12 +129,12 @@ static void paint(int32_t hollow, int32_t step) {
   }
 }
 
-// how far the flights have fallen in for the march, and how far they stand upright, of 256
+// how far the flights have fallen in for the march, and how far they are held on the diagonals, of 256
 static int32_t fallen() {
   const int32_t v = clip((k[3] >> 8) - 20, 0, 236);
   return v + ((v * 22) >> 8);
 }
-static int32_t upright() {
+static int32_t held() {
   const int32_t v = clip(-20 - (k[0] >> 8), 0, 236);
   return most(fallen(), v + ((v * 22) >> 8));
 }
@@ -165,16 +165,15 @@ static void begin(bool great) {
 }
 static void tick(const int32_t* want) {
   for (int32_t i = 0; i < 4; i++) k[i] += (want[i] - k[i]) >> 3;
-  const int32_t k1 = k[0] >> 8, k2 = (k[1] + 128) >> 8, count = along(COUNT, k2), line = fallen(), square = upright();
-  const uint32_t way = line > 0 ? EIGHTH : 0;
-  const int32_t reach = (along(REACH, k2) * (256 - ((k1 * (k1 > 0 ? 80 : 50)) >> 8))) >> 2;  // dishes are smaller, and the maze is larger
+  const int32_t k1 = k[0] >> 8, k2 = (k[1] + 128) >> 8, count = along(COUNT, k2), line = fallen(), square = held();
+  const int32_t reach = (along(REACH, k2) * (256 - ((k1 * (k1 > 0 ? 80 : -155)) >> 8))) >> 2;  // dishes are smaller, and bands narrow
   const int32_t haste = 4 + (most(0, k2 - 512) >> 7);  // small flights run out sooner
   lamp = (lamp + 1) & 4095;
   if (n < count) next_ = least(next_, 10);
   if (--next_ <= 0) begin(false), next_ = along(EVERY, k2);
   for (int32_t i = 0; i < n; i++) {
     Flight& f = F[i];
-    const int32_t full = (reach * f.size) >> 6, off = (int32_t)((f.a + EIGHTH - way) & (QUARTER - 1)) - EIGHTH;  // from the nearest quarter turn
+    const int32_t full = (reach * f.size) >> 6, off = (int32_t)(f.a & (QUARTER - 1)) - EIGHTH;  // from the nearest diagonal
     f.a += (uint32_t)((f.spin >> 8) * (256 - square) - (off >> 12) * square);
     f.x += (f.hx + (((8192 - f.hx) * line) >> 8) - f.x) >> 3, f.y += (f.hy + (((f.sy - f.hy) * line) >> 8) - f.y) >> 3;
     f.ph -= (uint32_t)(f.rate + most(0, 90 - f.age) * 24);
@@ -270,7 +269,9 @@ void draw() {
   const int32_t step = along(STEP, (k[1] + 128) >> 8), soft = along(SHADE, (k[1] + 128) >> 8), fade = 65536 / soft;
   if (hollow != hollow_ || step != step_) paint(hollow, step);
   // the fan: how many edges go out through each side, and how much of the steps still runs round
-  const int32_t fan = march < -20 ? -20 - march : 0, arms = fan ? 1 + (fan > 85 ? 1 : 0) + (fan > 170 ? 1 : 0) : 0;
+  const int32_t fan = march < -20 ? -20 - march : 0, arms = fan ? 1 + (fan > 85 ? 1 : 0) + (fan > 170 ? 1 : 0) : 0, bar = most(0, -cut);
+  // Cut below 0 draws every square out into a band, up to this far past the square's own end, and in a band the fan turns into rungs
+  const int32_t stretch = ((bar * bar) >> 8) * 128, rung = fan * bar / step;
   const int32_t per = (256 * most(0, 256 - ((fan * 280) >> 8)) * 256) / step;
   // how much longer the way to a circle's rim is than to a square's side, Q12, by the slope in 256ths
   if (round) for (int32_t t = 0; t < 257; t++) LONG[t] = 4096 + ((((t * (2560 + 96 * t)) >> 12) * round) >> 8);
@@ -290,14 +291,18 @@ void draw() {
       q.lit[j] = clip((face[j] * 15 + 294912) >> 11, 0, 255);
       q.dark[j] = (220 - (mid(q.lit[j], 140, round) >> 1)) * fade;  // a side turned away throws the deeper shadow
     }
+    const int32_t past = least(stretch, f.r * 6);
     const bool floor = i == n - 1;  // the oldest is the floor and has no end
-    q.ph = f.ph + (uint32_t)(cut * 192), q.hand = f.hand, q.out = (edge * clip(f.age - 60, 0, 256)) >> 16, q.r = floor ? ENDLESS : f.r, q.far_ = floor ? ENDLESS : f.r + (f.r >> 1) + soft;
+    q.ph = f.ph + (uint32_t)(cut * 192), q.hand = f.hand, q.out = (edge * clip(f.age - 60, 0, 256)) >> 16, q.r = floor ? ENDLESS : f.r, q.past = past * 256;
+    // how far off a row can be and still meet it: a square by its corner, a circle by its rim and a little over for how roughly that is measured
+    const int32_t end = f.r + past;
+    q.far_ = floor ? ENDLESS : round == 256 ? end + soft + ((end + soft) >> 6) + 64 : end + (end >> 1) + soft;
   }
   const uint32_t* const dyes = LUT;
   // the stretches of the row still to be covered, before a flight and after it
-  static uint8_t stretch[2][W + 2][2];
+  static uint8_t bare[2][W + 2][2];
   for (int32_t y = 0; y < H; y++) {
-    uint8_t(*open)[2] = stretch[0], (*rest)[2] = stretch[1];
+    uint8_t(*open)[2] = bare[0], (*rest)[2] = bare[1];
     int32_t opens = 1;
     open[0][0] = 0, open[0][1] = W;
     for (int32_t x = 0; x < W; x++) parted[x] = false;
@@ -310,19 +315,20 @@ void draw() {
       int32_t from = open[0][0], to = open[opens - 1][1];
       if (i < n - 1) {
         const int32_t end = q.r + soft;
-        if (round == 256) {  // a circle, and a little over for how roughly its steps are measured
-          const int32_t wide = end + (end >> 6) + 64, at = size_(dy) * 64 / wide;
-          if (at > 64) continue;
-          const int32_t half = (wide * CHORD[at]) >> 8;
+        if (round == 256) {  // a circle
+          const int32_t half = (q.far_ * CHORD[size_(dy) * 64 / q.far_]) >> 8;
           from = most(from, (f.x - half) >> 8), to = least(to, ((f.x + half) >> 8) + 1);
         } else {
-          reach(U, cu, end << 8, from, to);
+          reach(U, cu, (end << 8) + q.past, from, to);
           if (from < to) reach(V, cv, end << 8, from, to);
         }
         if (from >= to) continue;
       }
-      // the row crosses a square's two diagonals, and between them it is on one side
-      const int32_t t0 = dish ? W : turn(U + V, cu + cv), t1 = dish ? W : turn(U - V, cu - cv), first = least(t0, t1), second = most(t0, t1);
+      // where along the row the flight turns another side to it: on the two diagonals of a square, and in a band on two at each end and along the middle
+      const int32_t past = q.past, turns = dish ? 0 : past ? 5 : 2;
+      int32_t corner[5];
+      if (turns) corner[0] = turn(U - past + V, cu + cv), corner[1] = turn(U - past - V, cu - cv);
+      if (turns == 5) corner[2] = turn(U + past + V, cu + cv), corner[3] = turn(U + past - V, cu - cv), corner[4] = turn(V, cv);
       const int32_t radius = q.r, gone = q.out;
       const uint32_t ph = q.ph;
       int32_t rests = 0;
@@ -360,10 +366,13 @@ void draw() {
           }
         }
         while (x < stop) {
-          const int32_t here = least(stop, x < first ? first : x < second ? second : W), u = U + x * cu, v = V + x * cv;
-          const int32_t side = u + v > 0 ? (u > v ? 1 : 2) : u > v ? 0 : 3;  // top, right, bottom or left
+          int32_t here = stop;
+          for (int32_t e = 0; e < turns; e++)
+            if (corner[e] > x) here = least(here, corner[e]);
+          const int32_t u = U + x * cu, v = V + x * cv, end = size_(u) - past;
+          const int32_t side = (u > 0 ? end > size_(v) : end >= size_(v)) ? (u > 0 ? 1 : 3) : v > 0 ? 2 : 0;  // top, right, bottom or left
           const int32_t plain = q.lit[side], dark = q.dark[side], out = side == 1 ? cu : side == 2 ? cv : side == 3 ? -cu : -cv;
-          int32_t O = side == 1 ? u : side == 2 ? v : side == 3 ? -u : -v;
+          int32_t O = side & 1 ? end : size_(v);
           if (!round && !arms) {
             const uint32_t* const face = dyes + ((plain >> 3) << 8);
             for (; x < here; x++, O += out) {
@@ -383,7 +392,7 @@ void draw() {
             }
             const int32_t lit = round ? plain + (((clip((((L + x * lx) >> 4) * over(d) >> 16) + 140, 0, 255) - plain) * round) >> 8) : plain;
             uint32_t p = ((uint32_t)(d * per) >> 8) + ph;
-            if (arms) p += (uint32_t)(clip(((off * one) >> 6) + 32768, 0, 65535) * arms * q.hand);
+            if (arms) p += (uint32_t)((((clip(((off * one) >> 6) + 32768, 0, 65535) * arms * (256 - bar)) >> 8) + ((U + x * cu) >> 8) * rung) * q.hand);
             put(x, in, p >> 11, dyes + ((lit >> 3) << 8));
           }
         }
