@@ -41,17 +41,17 @@ constexpr int32_t TICK = 16667;  // microseconds, 60 ticks a second
 constexpr int32_t MOST = 24;  // discs
 constexpr int32_t ROUND = 4672;  // where the light a tap sends round has come to rest on the last disc
 constexpr int32_t FAR_ = 384;  // the light of a disc is known out to here, 256 is its rim
-static const int16_t MANY[5] = {512, 1000, 1792, 3000, 5632};  // how many, at the five whole settings of K2, Q8
+static const int16_t MANY[5] = {512, 1000, 1536, 3000, 5632};  // how many, at the five whole settings of K2, Q8
 static const int16_t SIZE[5] = {272, 264, 256, 186, 122};  // and how large they are then, Q8
-static const uint8_t WIDE[24] = {46, 27, 18, 36, 12, 21, 28, 15, 34, 19, 24, 14, 30, 18, 22, 13, 27, 20, 16, 31, 23, 14, 26, 19};  // half widths, LEDs
+static const uint8_t WIDE[24] = {42, 36, 26, 28, 16, 20, 30, 12, 34, 19, 24, 14, 30, 18, 22, 13, 27, 20, 16, 31, 23, 14, 26, 19};  // half widths, LEDs
 static const int16_t BLUR[24] = {290, 290, 280, 500, 280, 350, 300, 300, 600, 300, 300, 400, 330, 300, 500, 280, 330, 400, 300, 500, 330, 300, 400, 330};  // how soft each edge is, Q8 LED
-static const int16_t LIT[24] = {310, 280, 240, 200, 256, 230, 230, 256, 200, 240, 256, 220, 230, 256, 200, 256, 230, 220, 256, 190, 240, 256, 220, 240};  // how strong each is, Q8
-static const int16_t OUT[24] = {0, 230, 250, 300, 170, 290, 200, 320, 260, 180, 330, 240, 290, 210, 340, 270, 190, 310, 230, 350, 260, 300, 220, 330};  // how far each stands from the first one, Q8
-static const int32_t GO[8] = {600000, 2300000, -2900000, 1700000, 3400000, -1900000, 2400000, -3200000};  // how fast it goes round it, 2^32ths of a turn a tick
-// and the slow angles: the first disc's drift, the lamp, the shell's curl, the turn of the panes and leaves, the columns' climb
+static const int16_t LIT[24] = {320, 310, 280, 260, 270, 270, 230, 256, 200, 240, 256, 220, 230, 256, 200, 256, 230, 220, 256, 190, 240, 256, 220, 240};  // how strong each is, Q8
+static const uint8_t REACH[24] = {10, 44, 52, 58, 50, 56, 47, 60, 54, 42, 57, 49, 61, 45, 53, 59, 48, 55, 43, 60, 51, 46, 58, 50};  // how far along the line it goes to either side of the middle, LEDs
+static const int32_t GO[8] = {800000, 2600000, -3300000, 2000000, 3900000, -2300000, 2800000, -3700000};  // how fast it goes up and down, 2^32ths of a turn a tick
+// and the slow angles: the stem's drift to the side and up, the swing of the light, the lean of the line, the turn of the petals, the climb of the columns, and how far the shell curls and which way it lies
 static const uint32_t SLOW[8] = {2010000, 2470000, 2230000, 1510000, 970000, 2600000, 2190000, 3170000};
-static const uint8_t PLACE[24] = {203, 49, 187, 79, 144, 246, 251, 213, 17, 103, 193, 30, 142, 231, 80, 169, 11, 118, 206, 52, 143, 252, 92, 181};  // where each is when it starts, 256ths of a turn, give or take
-static const uint8_t STAND[8] = {21, 117, 195, 122, 125, 114, 163, 109};
+static const uint8_t PLACE[24] = {150, 47, 122, 105, 153, 177, 40, 213, 17, 103, 193, 30, 142, 231, 80, 169, 11, 118, 206, 52, 143, 252, 92, 181};  // where each is when it starts, 256ths of a turn, give or take
+static const uint8_t STAND[8] = {0, 95, 156, 245, 166, 127, 252, 87};
 static const uint32_t WARM[5] = {0x000000, 0x281e0f, 0x745a32, 0xd0b474, 0xf6ecc6};
 static const uint32_t COOL[5] = {0x000000, 0x0a241c, 0x245a48, 0x68b290, 0xd2f0e0};
 
@@ -134,6 +134,24 @@ void update(float dt, const InputFrame& input) {
   for (; acc >= TICK; acc -= TICK) step();
 }
 
+// the root of n, bit by bit
+static int32_t root(uint32_t n) {
+  uint32_t r = 0;
+  for (uint32_t b = 32768; b; b >>= 1)
+    if ((r + b) * (r + b) <= n) r += b;
+  return (int32_t)r;
+}
+
+// The steps of a line on which u, going du a step, is within most of 0, and one to either side. What is left out would have been dark.
+static inline void within(int32_t u, int32_t du, int32_t most, float per, int32_t& from, int32_t& to) {
+  if (du < 1024 && du > -1024) {
+    if (u > most + 131072 || u < -most - 131072) to = -1;
+    return;
+  }
+  const int32_t a = (int32_t)((float)(-most - u) * per), b = (int32_t)((float)(most - u) * per);
+  from = imax(from, imin(a, b) - 2), to = imin(to, imax(a, b) + 2);
+}
+
 // One disc, or what K1 has cut it to: its middle and half width, Q8 LED, which way it is turned, which way its lit side looks, and where its light ends.
 static void disc(int32_t x, int32_t y, int32_t r, int32_t turn, int32_t ca, int32_t sa, int32_t square, int32_t leaf, int32_t reach, int32_t end, bool warm) {
   const int32_t x0 = clip((x - reach + 255) >> 8, 0, FRAME_W), x1 = clip((x + reach) >> 8, -1, FRAME_W - 1), y0 = clip((y - reach + 255) >> 8, 0, FRAME_H), y1 = clip((y + reach) >> 8, -1, FRAME_H - 1);
@@ -142,8 +160,11 @@ static void disc(int32_t x, int32_t y, int32_t r, int32_t turn, int32_t ca, int3
   const bool round = !square && !leaf;
   // a disc needs only the square of the distance, which goes from one LED to the next by two adds
   const int32_t over = 268435456 / ((r * r) >> 8);
-  const int32_t ct = cos16(turn), st = sin16(turn), bow = leaf * 10, du = (ct * per) >> 10, dv = (-st * per) >> 10;
+  const int32_t ct = cos16(turn), st = sin16(turn), bow = leaf * 3, du = (ct * per) >> 10, dv = (-st * per) >> 10;
   if (x0 > x1) return;
+  // how far out along and across it the light can reach, where it is not round
+  const int32_t far = root((uint32_t)(end + 1) << 12) + 2, along = far << 10, across = (((root((uint32_t)(bow * bow) + ((uint32_t)(end + 1) << 14)) - bow) >> 1) + 3) << 10;
+  const float pu = 1.0f / (float)(du ? du : 1), pv = 1.0f / (float)(dv ? dv : 1);
   for (int32_t j = y0; j <= y1; j++) {
     const int32_t dy = j * 256 - y;
     int32_t l = (((dx * ca + dy * sa) >> 14) * per) >> 4, i = x0;
@@ -159,8 +180,13 @@ static void disc(int32_t x, int32_t y, int32_t r, int32_t turn, int32_t ca, int3
       continue;
     }
     int32_t u = (((dx * ct + dy * st) >> 14) * per) >> 4, v = (((dy * ct - dx * st) >> 14) * per) >> 4;
+    int32_t from = 0, to = x1 - x0;
+    within(u, du, along, pu, from, to);
+    within(v, dv, across, pv, from, to);
+    if (from > to) continue;
+    i += from, p += from, u += du * from, v += dv * from, l += dl * from;
     bool on = false;
-    for (; i <= x1; i++, p++, u += du, v += dv, l += dl) {
+    for (; i <= x0 + to; i++, p++, u += du, v += dv, l += dl) {
       const int32_t a = u >> 10, q = v < 0 ? -v >> 10 : v >> 10, A = a * a, B = q * q;
       const int32_t z = (A + B - ((square * (A < B ? A : B)) >> 8) + bow * q) >> 12;
       if (z >= end) {
@@ -182,43 +208,46 @@ void draw() {
   const int32_t k1 = k_[0] >> 8, k2 = k_[1] >> 8, k3 = k_[2] >> 8, k4 = k_[3] >> 8;
   const int32_t at = imin(3, k2 >> 8), f = k2 - at * 256, some = mix(MANY[at], MANY[at + 1], f), size = mix(SIZE[at], SIZE[at + 1], f);
   const int32_t square = SOFT[clip(-k1, 0, 256)], leaf = SOFT[clip(k1, 0, 256)], nest = SOFT[clip(-k3, 0, 256)], chain = SOFT[clip(k3, 0, 256)];
-  const int32_t fill = SOFT[clip(k4, 0, 256)], hair = SOFT[clip(-k4, 0, 256)];
-  const int32_t many = imin(MOST * 256, some + ((some * chain) >> 8) + (((some < 1480 ? some >> 1 : 740 - (((some - 1480) * 154) >> 8)) * nest) >> 8));
+  // full glasses inside each other would all run to one colour, so in the shell they fill only by a quarter
+  const int32_t full = SOFT[clip(k4, 0, 256)], fill = mix(full, full >> 2, nest), hair = SOFT[clip(-k4, 0, 256)];
+  const int32_t crowd = imin(MOST * 256, some + ((some * chain) >> 8) + (((some < 1480 ? some >> 1 : 740 - (((some - 1480) * 154) >> 8)) * nest) >> 8)), many = mix(crowd, imin(crowd, 3072), leaf);
   // how the light falls off from the lit side round to the other
   for (int32_t i = 0; i < 512; i++) {
     const int32_t j = clip(i - 128, 0, 256), v = (j * (90 + ((j * 166) >> 8))) >> 8;
     SIDE[i] = mix(mix(mix(3 + ((v * 253) >> 8), 90 + ((v * 166) >> 8), square > leaf ? square : leaf), 70 + ((j * 186) >> 8), fill), 40 + ((v * 216) >> 8), hair);
   }
   memset(L, 0, FRAME_W * FRAME_H * sizeof(uint32_t));
-  const int32_t lamp = ((int32_t)(slow[2] >> 16)) + ((sin16(sl(6)) * 3) >> 2);
-  // the first disc, which the others go round
-  const int32_t cx = 8064 + ((sin16(sl(0)) * 13) >> 6), cy = 16256 + ((sin16(sl(1)) * 22) >> 6);
   // one inside the next they all lie on each other, so there each holds less
   const int32_t deep = 256 + ((nest * (clip((many - 2220) >> 2, 0, 512) + fill * 2)) >> 8);
-  const int32_t body = mix(mix(mix((61440 / deep), (53760 / deep), fill), 150, chain), 0, hair), wall = mix(mix(360, 90, fill), 235, hair);
+  const int32_t body = mix(mix(mix((61440 / deep), (36864 / deep), fill), 150, chain), 0, hair), wall = mix(mix(360, 160, fill), 235, hair);
+  // all of them hang on one line, which stands upright for a while, leans over and comes back
+  const int32_t lean = sin16(sl(3)), lie = (((((lean * lean) >> 14) * lean) >> 14) * 6500) >> 14, axis = 49152 + lie, ax = cos16(axis), ay = sin16(axis);
+  // many of them hang on three lines side by side
+  const int32_t lanes = (clip(some - 1536, 0, 4096) * 5376) >> 12;
   for (int32_t i = 0; i < MOST && i * 256 < many; i++) {
-    int32_t here = (imin(256, many - i * 256) * mix(LIT[i], 256, nest > chain ? nest : chain)) >> 8, off = (OUT[i] * (232 + ((size * 24) >> 8))) >> 8;
+    int32_t here = (imin(256, many - i * 256) * mix(LIT[i], 256, nest > chain ? nest : chain)) >> 8;
     const int32_t th = (int32_t)(ph[i] >> 16), spin = run < ROUND ? SOFT[clip((run >> 3) - i * 14, 0, 256)] << 8 : 0;
-    int32_t r = WIDE[i] * size + ((WIDE[i] * sin16((th * 2 + i * 9000) & 65535)) >> 9), blur = BLUR[i], turn = sl(4);
-    int32_t x = cx + ((((cos16(th) * 27) >> 6) * off) >> 8), y = cy + ((((sin16(th) * 47) >> 6) * off) >> 8);
+    int32_t r = WIDE[i] * size + ((WIDE[i] * sin16((th * 2 + i * 9000) & 65535)) >> 9), blur = BLUR[i], turn = square ? axis : sl(4);
+    const int32_t go = (sin16(th) * REACH[i]) >> 6, by = (i % 3 == 2 ? -1 : i % 3) * lanes;
+    int32_t x = 8064 + ((ax * go - ay * by) >> 14), y = 16256 + ((sin16(sl(1)) * 8) >> 6) + ((ay * go + ax * by) >> 14);
     if (leaf) {
       // the leaves stand round one stem, and close up into one bud where they hang inside each other
-      turn += (turned(i * 25033) * (256 - nest)) >> 8;
-      r += (r * leaf * 70) >> 16;
+      turn += (turned(((i * 16777216) / imax(many, 256))) * (256 - nest)) >> 8;
+      r = mix(r, 7400, leaf);
       x = mix(x, 8064 + ((sin16(sl(0)) * 6) >> 6) + ((cos16(turn) * r) >> 14), leaf), y = mix(y, 16256 + ((sin16(sl(1)) * 12) >> 6) + ((sin16(turn) * r) >> 14), leaf);
     }
     // which way its lit side looks; where a knob is half way it is the mean of two ways, and shorter
-    const int32_t a = lamp + ((i & 1) << 15) + ((sin16((th + i * 5000) & 65535) * 5) >> 3) + spin;
+    const int32_t a = axis + ((i & 1) << 15) + ((sin16(sl(2)) * 1500) >> 14) + spin;
     int32_t lx = cos16(a), ly = sin16(a);
     if (nest) {
-      const int32_t u = ((i * 65536) / many), rr = mix(13824, 1280, u), way = sl(7) + ((u * (sin16(sl(3)) + 4096)) >> 8), o = ((13824 - rr) * 210) >> 8;
+      const int32_t u = ((i * 65536) / many), rr = mix(13824, 1280, u), way = sl(7) + ((u * (sin16(sl(6)) + 4096)) >> 8), o = ((13824 - rr) * 210) >> 8;
       x = mix(x, 8064 + ((sin16(sl(0)) * 5) >> 6) + ((mix(cos16(way), cos16(sl(4)), leaf) * o) >> 14), nest);
       y = mix(y, 16256 + ((sin16(sl(1)) * 14) >> 6) + ((((mix(sin16(way), sin16(sl(4)), leaf) * o) >> 14) * 5) >> 2), nest);
       r = mix(r, rr, nest), blur = mix(blur, 330, nest);
       lx = mix(lx, -mix(cos16(way + spin), cos16(sl(4) + spin), leaf), nest), ly = mix(ly, -mix(sin16(way + spin), sin16(sl(4) + spin), leaf), nest);
     }
     if (chain) {
-      const int32_t R = mix(5376, 3840, clip((some - 1280) >> 3, 0, 256)), span = 32768 + 2 * R, up = 49152 + ((sin16(sl(3)) * 3) >> 2) + spin;
+      const int32_t R = mix(5376, 3840, clip((some - 1280) >> 3, 0, 256)), span = 32768 + 2 * R, up = 49152 + ((sin16(sl(2)) * 3) >> 2) + spin;
       const int32_t yy = ((((i * 256 * span) / many) + ((((int32_t)(slow[5] >> 17)) * span) >> 15)) % span) - R;
       x = mix(x, 8064 + (i & 1 ? -2900 : 2900) + ((sin16(((yy >> 1) + sl(4)) & 65535) * 6) >> 6), chain), y = mix(y, yy, chain);
       r = mix(r, R, chain), blur = mix(blur, 330, chain);
@@ -228,7 +257,7 @@ void draw() {
     }
     if (square) r -= (r * square * 30) >> 16;
     // what an LED of it holds by how far out it is, in 256ths of the square of the way to the rim
-    const int32_t steep = 256 + ((leaf * 160) >> 8), rs = ((r * 256) / steep), wide = imin(blur, rs >> 2), soft = (65536 / wide), thin = (100000 / (wide + 60));
+    const int32_t steep = 256 + ((leaf * 70) >> 8), rs = ((r * 256) / steep), wide = imin(blur, rs >> 2), soft = (65536 / wide), thin = (100000 / (wide + 60));
     int32_t end = 0;
     for (; end <= FAR_; end++) {
       const int32_t e = ((256 - end) * rs) >> 9, c = ((e + ((wide * 5) >> 3)) * soft) >> 8;

@@ -2,7 +2,7 @@
 // Title:   In Passing
 // Family:  glass
 // Fabric:  limbs
-// Idea:    Round glasses hang in the dark, one large one and a few small ones about it, and each is lit from one side only, so all that shows of it is a crescent that fades into nothing. The gold ones take the light from one side and the jade ones from the other. They go past in front of each other at their own pace, and where two rims cross the light adds up to a pale leaf.
+// Idea:    Six round glasses hang on one line in the dark and slide along it, up and down, each at its own pace, so that they are always passing in front of one another. The gold ones are lit from above and the jade ones from below, and all that shows of one is its rim and a glow that fades before the middle. Where two of them cross, the light adds up to a pale lens. The line stands upright for a while, leans over and comes back.
 // Author:  patternflow-lab
 // Date:    2026-12-26
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -12,10 +12,10 @@
 // @matrix 64x128
 // @knobs Edge=-1..1, Company=0..4, Order=-1..1, Depth=-1..1
 //
-// Knob 1: Edge. What each glass is cut to. At 0 a circle; at -1 a square pane, all of them turned the same way; at 1 a pointed leaf, and the leaves come together round one stem.
-// Knob 2: Company. How many there are. At 0 two, a large gold one and a jade one; at 2 six; at 4 twenty-two small ones that gather in strings and clusters.
-// Knob 3: Order. How they hang. At 0 each goes its own way; at -1 they lie one inside the next and slide to one side like the ribs of a shell; at 1 they climb in two columns, gold on one side and jade on the other, overlapping like scales.
-// Knob 4: Depth. How much of a glass the light fills. At 0 a crescent; at -1 a hairline all the way round; at 1 the whole disc, so that the crossings turn to clear lenses.
+// Knob 1: Edge. What each glass is cut to. At 0 a circle; at -1 a square pane that hangs straight on the line; at 1 a round petal, and the petals come together about one stem.
+// Knob 2: Company. How many there are. At 0 two large ones, gold and jade; at 2 six; at 4 twenty-two small ones that pass each other on three lines side by side.
+// Knob 3: Order. How they hang. At 0 along the line; at -1 one inside the next, all pushed to one side like the ribs of a shell; at 1 in two columns that climb, jade on one side and gold on the other, overlapping like scales.
+// Knob 4: Depth. How much of a glass the light fills. At 0.06 the rim and a glow; at -1 a hairline all the way round; at 1 the whole disc, so that every crossing is a clear lens.
 // Buttons: K1 tap sends the light once round every rim.
 
 const W = 64, H = 128;
@@ -23,17 +23,17 @@ const TICK = 16667; // microseconds, 60 ticks a second
 const MOST = 24; // discs
 const ROUND = 4672; // where the light a tap sends round has come to rest on the last disc
 const FAR = 384; // the light of a disc is known out to here, 256 is its rim
-const MANY = [512, 1000, 1792, 3000, 5632]; // how many, at the five whole settings of K2, Q8
+const MANY = [512, 1000, 1536, 3000, 5632]; // how many, at the five whole settings of K2, Q8
 const SIZE = [272, 264, 256, 186, 122]; // and how large they are then, Q8
-const WIDE = [46, 27, 18, 36, 12, 21, 28, 15, 34, 19, 24, 14, 30, 18, 22, 13, 27, 20, 16, 31, 23, 14, 26, 19]; // half widths, LEDs
+const WIDE = [42, 36, 26, 28, 16, 20, 30, 12, 34, 19, 24, 14, 30, 18, 22, 13, 27, 20, 16, 31, 23, 14, 26, 19]; // half widths, LEDs
 const BLUR = [290, 290, 280, 500, 280, 350, 300, 300, 600, 300, 300, 400, 330, 300, 500, 280, 330, 400, 300, 500, 330, 300, 400, 330]; // how soft each edge is, Q8 LED
-const LIT = [310, 280, 240, 200, 256, 230, 230, 256, 200, 240, 256, 220, 230, 256, 200, 256, 230, 220, 256, 190, 240, 256, 220, 240]; // how strong each is, Q8
-const OUT = [0, 230, 250, 300, 170, 290, 200, 320, 260, 180, 330, 240, 290, 210, 340, 270, 190, 310, 230, 350, 260, 300, 220, 330]; // how far each stands from the first one, Q8
-const GO = [600000, 2300000, -2900000, 1700000, 3400000, -1900000, 2400000, -3200000]; // how fast it goes round it, 2^32ths of a turn a tick
-// and the slow angles: the first disc's drift, the lamp, the shell's curl, the turn of the panes and leaves, the columns' climb
+const LIT = [320, 310, 280, 260, 270, 270, 230, 256, 200, 240, 256, 220, 230, 256, 200, 256, 230, 220, 256, 190, 240, 256, 220, 240]; // how strong each is, Q8
+const REACH = [10, 44, 52, 58, 50, 56, 47, 60, 54, 42, 57, 49, 61, 45, 53, 59, 48, 55, 43, 60, 51, 46, 58, 50]; // how far along the line it goes to either side of the middle, LEDs
+const GO = [800000, 2600000, -3300000, 2000000, 3900000, -2300000, 2800000, -3700000]; // how fast it goes up and down, 2^32ths of a turn a tick
+// and the slow angles: the stem's drift to the side and up, the swing of the light, the lean of the line, the turn of the petals, the climb of the columns, and how far the shell curls and which way it lies
 const SLOW = [2010000, 2470000, 2230000, 1510000, 970000, 2600000, 2190000, 3170000];
-const PLACE = [203, 49, 187, 79, 144, 246, 251, 213, 17, 103, 193, 30, 142, 231, 80, 169, 11, 118, 206, 52, 143, 252, 92, 181]; // where each is when it starts, 256ths of a turn, give or take
-const STAND = [21, 117, 195, 122, 125, 114, 163, 109];
+const PLACE = [150, 47, 122, 105, 153, 177, 40, 213, 17, 103, 193, 30, 142, 231, 80, 169, 11, 118, 206, 52, 143, 252, 92, 181]; // where each is when it starts, 256ths of a turn, give or take
+const STAND = [0, 95, 156, 245, 166, 127, 252, 87];
 const WARM = [0x000000, 0x281e0f, 0x745a32, 0xd0b474, 0xf6ecc6];
 const COOL = [0x000000, 0x0a241c, 0x245a48, 0x68b290, 0xd2f0e0];
 
@@ -103,7 +103,7 @@ function disc(L, x, y, r, turn, ca, sa, square, leaf, reach, end, warm) {
   const per = Math.floor(16777216 / r), dl = (ca * per) >> 10, dx = x0 * 256 - x, round = !square && !leaf;
   // a disc needs only the square of the distance, which goes from one LED to the next by two adds
   const over = Math.floor(268435456 / ((r * r) >> 8));
-  const ct = cos(turn), st = sin(turn), bow = leaf * 10, du = (ct * per) >> 10, dv = (-st * per) >> 10;
+  const ct = cos(turn), st = sin(turn), bow = leaf * 3, du = (ct * per) >> 10, dv = (-st * per) >> 10;
   if (x0 > x1) return;
   for (let j = y0; j <= y1; j++) {
     const dy = j * 256 - y;
@@ -139,43 +139,46 @@ export function draw(display, params) {
   const k1 = s.k[0] >> 8, k2 = s.k[1] >> 8, k3 = s.k[2] >> 8, k4 = s.k[3] >> 8;
   const at = Math.min(3, k2 >> 8), f = k2 - at * 256, some = mix(MANY[at], MANY[at + 1], f), size = mix(SIZE[at], SIZE[at + 1], f);
   const square = SOFT[clip(-k1, 0, 256)], leaf = SOFT[clip(k1, 0, 256)], nest = SOFT[clip(-k3, 0, 256)], chain = SOFT[clip(k3, 0, 256)];
-  const fill = SOFT[clip(k4, 0, 256)], hair = SOFT[clip(-k4, 0, 256)];
-  const many = Math.min(MOST * 256, some + ((some * chain) >> 8) + (((some < 1480 ? some >> 1 : 740 - (((some - 1480) * 154) >> 8)) * nest) >> 8));
+  // full glasses inside each other would all run to one colour, so in the shell they fill only by a quarter
+  const full = SOFT[clip(k4, 0, 256)], fill = mix(full, full >> 2, nest), hair = SOFT[clip(-k4, 0, 256)];
+  const crowd = Math.min(MOST * 256, some + ((some * chain) >> 8) + (((some < 1480 ? some >> 1 : 740 - (((some - 1480) * 154) >> 8)) * nest) >> 8)), many = mix(crowd, Math.min(crowd, 3072), leaf);
   // how the light falls off from the lit side round to the other
   for (let i = 0; i < 512; i++) {
     const j = clip(i - 128, 0, 256), v = (j * (90 + ((j * 166) >> 8))) >> 8;
     SIDE[i] = mix(mix(mix(3 + ((v * 253) >> 8), 90 + ((v * 166) >> 8), square > leaf ? square : leaf), 70 + ((j * 186) >> 8), fill), 40 + ((v * 216) >> 8), hair);
   }
   L.fill(0);
-  const lamp = (s.slow[2] >>> 16) + ((sin(sl(6)) * 3) >> 2);
-  // the first disc, which the others go round
-  const cx = 8064 + ((sin(sl(0)) * 13) >> 6), cy = 16256 + ((sin(sl(1)) * 22) >> 6);
   // one inside the next they all lie on each other, so there each holds less
   const deep = 256 + ((nest * (clip((many - 2220) >> 2, 0, 512) + fill * 2)) >> 8);
-  const body = mix(mix(mix(Math.floor(61440 / deep), Math.floor(53760 / deep), fill), 150, chain), 0, hair), wall = mix(mix(360, 90, fill), 235, hair);
+  const body = mix(mix(mix(Math.floor(61440 / deep), Math.floor(36864 / deep), fill), 150, chain), 0, hair), wall = mix(mix(360, 160, fill), 235, hair);
+  // all of them hang on one line, which stands upright for a while, leans over and comes back
+  const lean = sin(sl(3)), lie = (((((lean * lean) >> 14) * lean) >> 14) * 6500) >> 14, axis = 49152 + lie, ax = cos(axis), ay = sin(axis);
+  // many of them hang on three lines side by side
+  const lanes = (clip(some - 1536, 0, 4096) * 5376) >> 12;
   for (let i = 0; i < MOST && i * 256 < many; i++) {
-    let here = (Math.min(256, many - i * 256) * mix(LIT[i], 256, nest > chain ? nest : chain)) >> 8, off = (OUT[i] * (232 + ((size * 24) >> 8))) >> 8;
+    let here = (Math.min(256, many - i * 256) * mix(LIT[i], 256, nest > chain ? nest : chain)) >> 8;
     const th = s.ph[i] >>> 16, spin = s.run < ROUND ? SOFT[clip((s.run >> 3) - i * 14, 0, 256)] << 8 : 0;
-    let r = WIDE[i] * size + ((WIDE[i] * sin((th * 2 + i * 9000) & 65535)) >> 9), blur = BLUR[i], turn = sl(4);
-    let x = cx + ((((cos(th) * 27) >> 6) * off) >> 8), y = cy + ((((sin(th) * 47) >> 6) * off) >> 8);
+    let r = WIDE[i] * size + ((WIDE[i] * sin((th * 2 + i * 9000) & 65535)) >> 9), blur = BLUR[i], turn = square ? axis : sl(4);
+    const go = (sin(th) * REACH[i]) >> 6, by = (i % 3 === 2 ? -1 : i % 3) * lanes;
+    let x = 8064 + ((ax * go - ay * by) >> 14), y = 16256 + ((sin(sl(1)) * 8) >> 6) + ((ay * go + ax * by) >> 14);
     if (leaf) {
       // the leaves stand round one stem, and close up into one bud where they hang inside each other
-      turn += (turned(i * 25033) * (256 - nest)) >> 8;
-      r += (r * leaf * 70) >> 16;
+      turn += (turned(Math.floor((i * 16777216) / Math.max(many, 256))) * (256 - nest)) >> 8;
+      r = mix(r, 7400, leaf);
       x = mix(x, 8064 + ((sin(sl(0)) * 6) >> 6) + ((cos(turn) * r) >> 14), leaf), y = mix(y, 16256 + ((sin(sl(1)) * 12) >> 6) + ((sin(turn) * r) >> 14), leaf);
     }
     // which way its lit side looks; where a knob is half way it is the mean of two ways, and shorter
-    const a = lamp + ((i & 1) << 15) + ((sin((th + i * 5000) & 65535) * 5) >> 3) + spin;
+    const a = axis + ((i & 1) << 15) + ((sin(sl(2)) * 1500) >> 14) + spin;
     let lx = cos(a), ly = sin(a);
     if (nest) {
-      const u = Math.floor((i * 65536) / many), rr = mix(13824, 1280, u), way = sl(7) + ((u * (sin(sl(3)) + 4096)) >> 8), o = ((13824 - rr) * 210) >> 8;
+      const u = Math.floor((i * 65536) / many), rr = mix(13824, 1280, u), way = sl(7) + ((u * (sin(sl(6)) + 4096)) >> 8), o = ((13824 - rr) * 210) >> 8;
       x = mix(x, 8064 + ((sin(sl(0)) * 5) >> 6) + ((mix(cos(way), cos(sl(4)), leaf) * o) >> 14), nest);
       y = mix(y, 16256 + ((sin(sl(1)) * 14) >> 6) + ((((mix(sin(way), sin(sl(4)), leaf) * o) >> 14) * 5) >> 2), nest);
       r = mix(r, rr, nest), blur = mix(blur, 330, nest);
       lx = mix(lx, -mix(cos(way + spin), cos(sl(4) + spin), leaf), nest), ly = mix(ly, -mix(sin(way + spin), sin(sl(4) + spin), leaf), nest);
     }
     if (chain) {
-      const R = mix(5376, 3840, clip((some - 1280) >> 3, 0, 256)), span = 32768 + 2 * R, up = 49152 + ((sin(sl(3)) * 3) >> 2) + spin;
+      const R = mix(5376, 3840, clip((some - 1280) >> 3, 0, 256)), span = 32768 + 2 * R, up = 49152 + ((sin(sl(2)) * 3) >> 2) + spin;
       const yy = ((Math.floor((i * 256 * span) / many) + (((s.slow[5] >>> 17) * span) >> 15)) % span) - R;
       x = mix(x, 8064 + (i & 1 ? -2900 : 2900) + ((sin(((yy >> 1) + sl(4)) & 65535) * 6) >> 6), chain), y = mix(y, yy, chain);
       r = mix(r, R, chain), blur = mix(blur, 330, chain);
@@ -185,7 +188,7 @@ export function draw(display, params) {
     }
     if (square) r -= (r * square * 30) >> 16;
     // what an LED of it holds by how far out it is, in 256ths of the square of the way to the rim
-    const steep = 256 + ((leaf * 160) >> 8), rs = Math.floor((r * 256) / steep), wide = Math.min(blur, rs >> 2), soft = Math.floor(65536 / wide), thin = Math.floor(100000 / (wide + 60));
+    const steep = 256 + ((leaf * 70) >> 8), rs = Math.floor((r * 256) / steep), wide = Math.min(blur, rs >> 2), soft = Math.floor(65536 / wide), thin = Math.floor(100000 / (wide + 60));
     let end = 0;
     for (; end <= FAR; end++) {
       const e = ((256 - end) * rs) >> 9, c = ((e + ((wide * 5) >> 3)) * soft) >> 8;
