@@ -21,10 +21,11 @@
 const W = 64, H = 128;
 const TICK = 16667; // microseconds, 60 ticks a second
 const NZ = 704; // quarter LEDs down the floor
-const PER = 48; // LEDs from one window to the next
-const SU = 1365; // 65536ths of that in one LED
-const WIDE = 36; // LEDs of glass in it
+const ROW = [36, 22, 44, 28, 50, 20, 40, 30, 24, 38]; // LEDs of glass in the ten windows of the wall, 18 of wall after each: 512 LEDs in all
 const TALL = 33;
+const GLIDE = 200; // how far the lamp goes by in a tick, 2048ths of a LED
+const PANE = [80, 18, 10, 7, 5]; // LEDs across one pane
+const BAR = 88; // half a bar between two, 64ths of a LED
 const DYE = [0x000000, 0x0b1a1c, 0x28443e, 0x8a8260, 0xdcc08c, 0xfcf0d4];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -62,62 +63,62 @@ for (let v = 0; v < 256; v++) {
   }
 }
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
-// Foliage, one tile of it, 128 by 64: smooth noise of two sizes.
+// Leaves, one tile of them, 128 by 64: how near each place is to the nearest gap between them, 255 in the middle of a gap.
 function grow(LF) {
-  const N = new Uint8Array(128 + 512);
-  for (let i = 0; i < 640; i++) N[i] = rnd32() >>> 24;
-  const ease = (f, n) => Math.floor((f * f * (3 * n - 2 * f) * 256) / (n * n * n));
+  const N = new Int32Array(384);
+  for (let i = 0; i < 128; i++) {
+    const r = rnd32();
+    N[i * 3] = 64 + ((r & 255) >> 1), N[i * 3 + 1] = 64 + (((r >>> 8) & 255) >> 1), N[i * 3 + 2] = 18 + ((r >>> 16) & 15);
+  }
   for (let y = 0; y < 64; y++)
     for (let x = 0; x < 128; x++) {
-      const at = (o, cols, rows, sz) => {
-        const i = (x / sz) | 0, j = (y / sz) | 0, fx = ease(x - i * sz, sz), fy = ease(y - j * sz, sz), i1 = (i + 1) % cols, j1 = (j + 1) % rows;
-        return mix(mix(N[o + j * cols + i], N[o + j * cols + i1], fx), mix(N[o + j1 * cols + i], N[o + j1 * cols + i1], fx), fy);
-      };
-      LF[y * 128 + x] = (at(0, 16, 8, 8) * 7 + at(128, 32, 16, 4)) >> 3;
+      let most = 0;
+      for (let b = -1; b < 2; b++)
+        for (let a = -1; a < 2; a++) {
+          const c = (x >> 3) + a, r = (y >> 3) + b, n = ((r & 7) * 16 + (c & 15)) * 3, dx = x * 32 - c * 256 - N[n], dy = y * 32 - r * 256 - N[n + 1];
+          most = Math.max(most, 255 - ((quick(dx * dx + dy * dy) * N[n + 2]) >> 5));
+        }
+      LF[y * 128 + x] = most;
     }
 }
 
 function newState() {
-  return { A: new Uint8Array(W * H), k: [0, 0, 0, 0], want: [0, 0, 0, 0], ph: new Uint32Array(8), off: 0, px: 0, pv: 0, flare: 0, acc: 0, DU: new Int32Array(1024), DV: new Int32Array(512), GU: new Int32Array(1024), GV: new Int32Array(512), LF: new Uint8Array(8192), SH: new Int32Array(256), F: new Int32Array(NZ + 1), V: new Int32Array(NZ + 1), I: new Int32Array(NZ + 1), R: new Int32Array(NZ + 1), T: new Int32Array(NZ + 1) };
+  return { A: new Uint8Array(W * H), k: [0, 0, 0, 0], want: [0, 0, 0, 0], ph: new Uint32Array(8), off: 0, px: 0, pv: 0, flare: 0, acc: 0, DU: new Int16Array(4096), DV: new Int16Array(512), GU: new Int16Array(4096), GV: new Int16Array(512), LF: new Uint8Array(8192), SH: new Int16Array(256), F: new Int32Array(NZ + 1), V: new Int32Array(NZ + 1), I: new Int32Array(NZ + 1), R: new Int32Array(NZ + 1), T: new Int32Array(NZ + 1) };
 }
-// The window, as how far inside a pane each place across it and up it is, Q6 LED, less than nothing on the bars.
+// The windows, as how far inside a pane each place along the wall and up it is, Q6 LED, less than nothing on the bars.
 function glaze(s, hard) {
-  const k1 = s.k[0] >> 8, k2 = s.k[1] >> 8, blind = k1 < 0 ? -k1 : 0, disc = k1 > 0 ? k1 : 0;
-  const melt = 256 - Math.min(256, (s.k[2] >> 8) * 2), bare = clip(((s.k[2] >> 8) - 96) * 2, 0, 256);
-  const cols = [1, 2, 3, 4, 6][clip((k2 + 128) >> 8, 0, 4)], rows = blind > 128 ? cols * 3 + 1 : [1, 2, 4, 5, 7][clip((k2 + 128) >> 8, 0, 4)];
-  const pu = Math.floor((WIDE * 64) / cols), pv = Math.floor((TALL * 64) / rows);
-  const gu = ((blind ? 78 - ((blind * 78) >> 8) : 78) * melt) >> 8, gv = ((blind > 128 ? pv >> 2 : 70) * melt) >> 8;
-  for (let i = 0; i < 1024; i++) {
-    const u = i * 3; // Q6
-    let d;
-    if (u >= WIDE * 64) d = mix(-Math.min(u - WIDE * 64, PER * 64 - u) - 64, 300, bare), s.GU[i] = 200;
-    else {
-      const j = Math.min(cols - 1, Math.floor(u / pu)), w = u - j * pu;
-      s.GU[i] = blind > 128 ? 256 - Math.floor((u * 110) / (WIDE * 64)) : 256 - Math.floor((w * 110) / pu);
-      d = mix(Math.min(w, pu - w) - gu, 300, bare), s.GU[i] = mix(s.GU[i], 220, bare);
-      if (blind > 128) d = Math.min(u, WIDE * 64 - u) - 64;
+  const k1 = s.k[0] >> 8, k2 = clip(((s.k[1] >> 8) + 128) >> 8, 0, 4), k3 = s.k[2] >> 8, slats = k1 < -128 ? 1 : 0;
+  const melt = 256 - Math.min(256, k3 * 2), bare = clip((k3 - 96) * 2, 0, 256), set = (T, i, d) => (T[i] = hard ? d : T[i] + ((d - T[i]) >> 2));
+  const thin = k1 < 0 ? 256 + k1 : 256, gu = (((BAR * thin) >> 8) * melt) >> 8;
+  for (let j = 0, i = 0; j < 10; j++) {
+    const wide = ROW[j] * 64, cols = slats ? 1 : Math.max(1, ((ROW[j] + (PANE[k2] >> 1)) / PANE[k2]) | 0), pane = (wide / cols) | 0;
+    let w = 0, side = 256 - ((((j * 5) % 7) * 10 * (256 - bare)) >> 8);
+    for (let u = 0; u < wide; u += 8, i++, w += 8) {
+      if (w >= pane && u + pane <= wide) w -= pane;
+      set(s.DU, i, mix((w < pane - w ? w : pane - w) - (slats ? 64 : gu), 300, bare));
+      set(s.GU, i, mix(((256 - ((((w * 256) / pane) | 0) * 100 >> 8)) * side) >> 8, 220, bare));
     }
-    s.DU[i] = hard ? d : s.DU[i] + ((d - s.DU[i]) >> 2);
+    for (let u = 0; u < 18 * 64; u += 8, i++) set(s.DU, i, mix(-Math.min(u, 18 * 64 - u) - 64, 300, bare)), set(s.GU, i, 200);
   }
+  const rows = slats ? [3, 4, 7, 9, 12][k2] : [1, 2, 4, 5, 7][k2], pane = ((TALL * 64) / rows) | 0, gv = ((slats ? pane >> 2 : BAR) * melt) >> 8;
+  let w = 0;
   for (let i = 0; i < 512; i++) {
     const v = i * 8 - 512;
-    let d;
-    if (v < 0) d = v - 64;
-    else if (v >= TALL * 64) d = TALL * 64 - v - 64;
+    if (v < 0 || v >= TALL * 64) set(s.DV, i, v < 0 ? v - 64 : TALL * 64 - v - 64), set(s.GV, i, 200);
     else {
-      const j = Math.min(rows - 1, Math.floor(v / pv)), w = v - j * pv;
-      s.GV[i] = 256 - Math.floor((w * 90) / pv);
-      d = Math.min(w, pv - w) - gv;
+      if (w >= pane && v + pane <= TALL * 64) w -= pane;
+      set(s.DV, i, (w < pane - w ? w : pane - w) - gv);
+      set(s.GV, i, 256 - ((((w * 256) / pane) | 0) * 80 >> 8));
+      w += 8;
     }
-    s.DV[i] = hard ? d : s.DV[i] + ((d - s.DV[i]) >> 2);
   }
 }
 const GO = [1431655, 2008417, 995211, 1318007, 795364, 451003, 3009721, 2263823]; // how far each slow angle goes in a tick, 2^32ths of a turn: 50, 36, 72, 54, 90, 159, 24 and 32 seconds round
 function step(s, hard) {
   const { k, want, ph } = s;
   for (let i = 0; i < 4; i++) k[i] += (want[i] - k[i]) >> 2;
-  for (let i = 0; i < 8; i++) ph[i] += GO[i] * (i < 2 ? 5 : 1);
-  s.off = (s.off + 40) & 65535;
+  for (let i = 0; i < 8; i++) ph[i] += GO[i];
+  s.off = (s.off + GLIDE) & 1048575;
   // a push sets the lamp swinging, and it comes to rest
   s.pv += (-s.px * 5 - s.pv * 3) >> 9;
   s.px += s.pv;
@@ -137,7 +138,8 @@ export function update(dt, input, params) {
   s.want[3] = kn(kv[3], -256, 256);
   if (first) {
     for (let i = 0; i < 8; i++) s.ph[i] = rnd32();
-    s.off = rnd32() >>> 16;
+    s.ph[4] = 0x18000000 + (s.ph[4] >>> 3), s.ph[5] = 0x08000000 + (s.ph[5] >>> 3);
+    s.off = rnd32() >>> 12;
     for (let i = 0; i < 4; i++) s.k[i] = s.want[i];
     grow(s.LF);
     glaze(s, 1);
@@ -149,28 +151,26 @@ export function update(dt, input, params) {
 
 // Where the light falls. Down the floor, every quarter LED: how much of a LED there is one at the window (F), how high up the window its light came through (V), how bright it is (I) and how sharp its edges (R).
 function cast(s) {
-  const { A, F, V, I, R, DU, DV, ph } = s, sw = (i) => sin(ph[i] >>> 16);
+  const { A, F, V, I, R, T, DU, GU, DV, ph } = s, sw = (i) => sin(ph[i] >>> 16);
   const k1 = s.k[0] >> 8, k4 = s.k[3] >> 8;
-  const lx = ((sw(0) * 8200 + sw(1) * 3600) >> 14) + s.px, up = 44 * 256 + ((sw(2) * 1100) >> 14) - (k4 > 0 ? (k4 * 4700) >> 8 : 0), z = 58 * 256 + ((sw(3) * 2600) >> 14);
+  const lx = ((sw(0) * 1800 + sw(1) * 1200) >> 14) + s.px, up = 52 * 256 + ((sw(2) * 1100) >> 14) - (k4 > 0 ? (k4 * 4700) >> 8 : 0), z = 76 * 256 + ((sw(3) * 4000) >> 14);
   const lean = (sw(4) * 6000 + sw(5) * 3000) >> 14, ca = cos(lean), sa = sin(lean), lit = 256 + s.flare;
   // tilt: 256 is a floor, 0 a wall that faces the window
   const tilt = clip(256 + k4, 24, 512), rise = 256 - clip(tilt, 0, 256);
   const round = 40 + (k1 > 0 ? (k1 * 330) >> 8 : 0);
   for (let i = 0; i <= NZ; i++) {
     const s8 = i * 64, deep = 6 * 256 + ((s8 * tilt) >> 8) + rise * 20, f = Math.floor((z * 16384) / (z + deep)); // Q14
-    F[i] = (f * SU) >> 11; // Q3 of 65536ths of a period for each LED
+    F[i] = f >> 4; // Q10
     const y = 9000 - ((s8 * rise) >> 8) * 1; // how high the place itself is, Q8
-    const h = up + (((rise ? mix(0, y, rise) : 0) - ((up * f) >> 14)) | 0) + (rise ? 0 : 0);
     const v = rise ? ((up * (16384 - f)) >> 14) + ((((y * rise) >> 8) * f) >> 14) : (up * (16384 - f)) >> 14; // Q8
     V[i] = clip((v - 2 * 256 + 2048) >> 5, 0, 511);
     const e = (((16384 - f) * 210) >> 14) + ((f * 60) >> 14) + 4; // Q6, the half shadow
     R[i] = Math.floor(16384 / e);
-    I[i] = (((lit * (80 + ((f * 290) >> 14))) >> 8) * s.GV[V[i]]) >> 8;
+    I[i] = (((lit * (90 + ((f * 340) >> 14))) >> 8) * s.GV[V[i]]) >> 8;
   }
-  const base = s.off + ((lx * SU) >> 8), k3 = s.k[2] >> 8, SH = s.SH, LF = s.LF;
-  const wave = ((lx * SU) >> 8) + ((sin(s.ph[2] >>> 16) * 900 + sin(s.ph[3] >>> 16) * 700) >> 14) + s.off;
-  const nod = (up * 2 + (sin((s.ph[3] >>> 16) + 9000) >> 6)) | 0;
-  if (k3) for (let i = 0; i <= NZ; i++) s.T[i] = nod - ((up * F[i] * 2) >> 14) & 16383; // Q8, a tile of 64
+  const base = (s.off >> 4) + (lx >> 1), k3 = s.k[2] >> 8, SH = s.SH, LF = s.LF;
+  const wave = (s.off >> 3) + lx * 2 + ((sin(ph[6] >>> 16) * 300 + sin(ph[7] >>> 16) * 200) >> 14), nod = up * 2 + (sin((ph[7] >>> 16) + 9000) >> 6);
+  if (k3) for (let i = 0; i <= NZ; i++) T[i] = (nod - ((up * F[i] * 3) >> 11)) & 16383; // Q8, a tile of 64
   for (let y = 0; y < H; y++) {
     let p = y * W, X = -32 * ca + (y + 2) * sa - 58 * sa, Z = 32 * sa + (y + 2) * ca + 6 * 16384;
     for (let x = 0; x < W; x++, p++, X += ca, Z -= sa) {
@@ -180,14 +180,14 @@ function cast(s) {
       const b = DV[V[i]];
       if (b < -140) continue;
       const f = F[i] + (((F[i + 1] - F[i]) * ((Z >> 4) & 255)) >> 8);
-      const q = (((X >> 6) - lx) * f) >> 11, u = ((base + q) >> 6) & 1023, a = DU[u];
+      const q = (((X >> 6) - lx) * f) >> 11, u = ((base + q) >> 4) & 4095, a = DU[u];
       if (a < -140) continue;
       const d = a < round && b < round ? round - quick((round - a) * (round - a) + (round - b) * (round - b)) : a < b ? a : b;
       const c = 128 + ((d * R[i]) >> 6);
       if (c <= 0) continue;
-      let w = (((c >= 256 ? 256 : SOFT[c]) * I[i]) >> 8) * s.GU[u] >> 8;
+      let w = (((c >= 256 ? 256 : SOFT[c]) * I[i]) >> 8) * GU[u] >> 8;
       if (k3) {
-        const g = wave + ((q * 192) >> 8), j = (g >> 9) & 127, j1 = (j + 1) & 127, r0 = (s.T[i] >> 8) * 128, r1 = (r0 + 128) & 8191, m = (g >> 1) & 255, n = s.T[i] & 255;
+        const g = wave + q * 3, j = (g >> 8) & 127, j1 = (j + 1) & 127, r0 = (T[i] >> 8) * 128, r1 = (r0 + 128) & 8191, m = g & 255, n = T[i] & 255;
         w = (w * SH[mix(mix(LF[r0 + j], LF[r0 + j1], m), mix(LF[r1 + j], LF[r1 + j1], m), n)]) >> 8;
       }
       A[p] = Math.min(255, w);
@@ -198,7 +198,7 @@ function cast(s) {
 export function draw(display, params) {
   const s = params.st, { A } = s;
   A.fill(0);
-  const k3 = s.k[2] >> 8, cut = 40 + ((k3 * 88) >> 8);
+  const k3 = s.k[2] >> 8, cut = 30 + ((k3 * 150) >> 8);
   for (let i = 0; i < 256; i++) s.SH[i] = SOFT[clip(((i - cut) * 4) + 128, 0, 256)];
   cast(s);
   for (let y = 0, p = 0; y < H; y++)
