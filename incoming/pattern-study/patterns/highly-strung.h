@@ -10,7 +10,7 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integers. A tick, 60 a second, moves four knobs, eleven
-// slow angles and the two angles the frames stand at. A frame has 7 to 104
+// slow angles and the two angles the frames stand at. A frame has 7 to 98
 // threads, each in eight pieces, or in sixteen while it is slack or plucked.
 // The end of a piece takes about twenty-five multiplies and one division for
 // the perspective, and a piece takes one more division for its slope. An LED
@@ -38,8 +38,8 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t HR = 14;       // half as high as the crown is, LEDs
 constexpr int32_t TICK = 16667;  // microseconds, 60 ticks a second
-static const int16_t MANY[5] = {7, 14, 30, 64, 104};          // threads, at the five whole settings of K2
-static const int16_t BRIGHT[5] = {620, 470, 350, 270, 256};  // how bright one of them is, Q8
+static const int16_t MANY[5] = {7, 13, 26, 56, 98};          // threads, at the five whole settings of K2
+static const int16_t BRIGHT[5] = {780, 620, 480, 350, 300};  // how bright one of them is, Q8
 static const uint8_t FIRST[11] = {247, 48, 74, 86, 37, 79, 94, 134, 34, 216, 0};  // where the slow angles start, 256ths of a turn
 static const uint32_t GO[11] = {1550000, 870000, 1310000, 1700000, 690000, 1090000, 1210000, 1970000, 530000, 1270000, 2600000};  // how far each goes in a tick, 2^32ths of a turn
 static const uint32_t BACK[5] = {0x000000, 0x11212a, 0x2e505e, 0x628d96, 0xc6dad4};
@@ -96,8 +96,8 @@ void setup() {
   dye(FRONT, LF);
   for (int32_t e = 0; e < 256; e++) {  // a thread's light on the three LEDs under it, by where between them it runs, Q8
     const int32_t f = e - 128;
-    TAP[e * 3] = ((128 - f) * (128 - f)) >> 9;
-    TAP[e * 3 + 2] = ((128 + f) * (128 + f)) >> 9;
+    TAP[e * 3] = (((128 - f) >> 1) + (((128 - f) * (128 - f)) >> 9)) >> 1;
+    TAP[e * 3 + 2] = (((128 + f) >> 1) + (((128 + f) * (128 + f)) >> 9)) >> 1;
     TAP[e * 3 + 1] = 256 - TAP[e * 3] - TAP[e * 3 + 2];
   }
   fresh = true;
@@ -189,7 +189,7 @@ void draw() {
   const int32_t wide = mix((((size * (256 + flat)) >> 8) * pole) >> 8, 30 * 256, oval), thin = mix((((size * (256 - flat)) >> 8) * pole) >> 8, 8 * 256, oval), tall = (58 * 256 * oval) >> 8;
   const int32_t wide1 = mix(thin, wide, oval), thin1 = mix(wide, thin, oval);
   const int32_t lx = 8192 + ((slow(7) * 3072) >> 14), ly = 16384 + ((slow(6) * 9216) >> 14), lit = (((each * (256 + (pluck >> 4))) >> 8) * (256 + ((oval + throat) >> 1))) >> 8;
-  const int32_t dim = ((256 - oval) * (256 - rosette) * 3) >> 10;
+  const int32_t dim = ((256 - oval) * (256 - rosette)) >> 9;
   const int32_t more = 256 + ((((slow(8) * 60) >> 14) * (256 - oval)) >> 8), less = 512 - more;  // one end is wider than the other, and which one changes
   const int32_t M = belly || pluck ? 4 : 3, slide = (int32_t)(ph[10] >> 16);
   memset(L, 0, FRAME_W * FRAME_H * sizeof(uint32_t));
@@ -212,7 +212,7 @@ void draw() {
       const int32_t qx = 8192 + ((((x * cl - y * sl) >> 14) * p) >> 12), qy = 16384 + ((((x * sl + y * cl) >> 14) * p) >> 12);
       const int32_t g = SOFT[clip(((z + 7168) * 73) >> 12, 0, 256)];
       const int32_t ex = clip((qx - lx) >> 6, -300, 300), ey = clip(((qy - ly) * 205) >> 14, -300, 300), ez = z >> 6, d = (ex * ex + ey * ey + ez * ez) >> 8;
-      int32_t v = (((GLOW[d < 255 ? d : 255] * (102 + ((154 * g) >> 8))) >> 8) * lit) >> 8;
+      int32_t v = (((GLOW[d < 255 ? d : 255] * (128 + ((128 * g) >> 8))) >> 8) * lit) >> 8;
       if (!j || j == 1 << M) v -= (v * dim) >> 8;
       if (j) line(px, py, qx, qy, pv, v, pg, g);
       px = qx, py = qy, pv = v, pg = g;

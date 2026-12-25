@@ -2,7 +2,7 @@
 // Title:   Highly Strung
 // Family:  line
 // Fabric:  strings
-// Idea:    Thirty threads are strung tight between a frame under the panel and one over it, and the upper frame is turned. Every thread is straight and the edge they make together is a curve. The frames go round slowly, so a warm skirt of threads in front and a cold one behind gather into a waist and open again.
+// Idea:    Twenty-six threads are strung tight between a frame under the panel and one over it, and the upper frame is turned. Every thread is straight and the edge they make together is a curve. The frames go round slowly, so a warm skirt of threads in front and a cold one behind gather into a waist and open again.
 // Author:  patternflow-lab
 // Date:    2026-12-25
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -13,7 +13,7 @@
 // @knobs Frame=-1..1, Threads=0..4, Belly=0..1, Throat=0..1
 //
 // Knob 1: Frame. What the threads are strung on. At 0 two long frames one over the other; at -1 both ends sit on one tall hoop, and the threads across it draw a heart-shaped curve inside; at 1 two rings close together, a crown of short threads round an open middle.
-// Knob 2: Threads. How many there are. At 0 seven, each on its own in the dark; at 2 thirty; at 4 a hundred and four, and they close into cloth.
+// Knob 2: Threads. How many there are. At 0 seven, each on its own in the dark; at 2 twenty-six; at 4 ninety-eight, and they close into cloth.
 // Knob 3: Belly. How tight they are. At 0 straight; further on they slacken outward, and at 1 they bow into a tall leaf that narrows to a point at the top.
 // Knob 4: Throat. Where you look from. At 0 from the side; further on the frame tips toward you, and at 1 you look down through the waist and the threads run out past all four edges.
 // Buttons: K1 tap plucks them. Every thread shakes across itself and lights up, and they come to rest in a few seconds.
@@ -21,8 +21,8 @@
 const W = 64, H = 128;
 const HR = 14;
 const TICK = 16667; // microseconds, 60 ticks a second
-const MANY = [7, 14, 30, 64, 104]; // threads, at the five whole settings of K2
-const BRIGHT = [620, 470, 350, 270, 256]; // how bright one of them is, Q8
+const MANY = [7, 13, 26, 56, 98]; // threads, at the five whole settings of K2
+const BRIGHT = [780, 620, 480, 350, 300]; // how bright one of them is, Q8
 const FIRST = [247, 48, 74, 86, 37, 79, 94, 134, 34, 216, 0]; // where the slow angles start, 256ths of a turn
 // how far each goes in a tick, 2^32ths of a turn
 const GO = [1550000, 870000, 1310000, 1700000, 690000, 1090000, 1210000, 1970000, 530000, 1270000, 2600000];
@@ -61,8 +61,8 @@ const LB = dye(BACK), LF = dye(FRONT);
 const TAP = new Int32Array(768); // a thread's light on the three LEDs under it, by where between them it runs, Q8
 for (let e = 0; e < 256; e++) {
   const f = e - 128;
-  TAP[e * 3] = ((128 - f) * (128 - f)) >> 9;
-  TAP[e * 3 + 2] = ((128 + f) * (128 + f)) >> 9;
+  TAP[e * 3] = (((128 - f) >> 1) + (((128 - f) * (128 - f)) >> 9)) >> 1;
+  TAP[e * 3 + 2] = (((128 + f) >> 1) + (((128 + f) * (128 + f)) >> 9)) >> 1;
   TAP[e * 3 + 1] = 256 - TAP[e * 3] - TAP[e * 3 + 2];
 }
 const turn = (a) => ((a & 65535) ^ 32768) - 32768; // the short way round, half a turn either way
@@ -153,7 +153,7 @@ export function draw(display, params) {
   const size = mix(23 * 256, 29 * 256, rosette);
   const long = mix((((size * (256 + flat)) >> 8) * pole) >> 8, 30 * 256, oval), thin = mix((((size * (256 - flat)) >> 8) * pole) >> 8, 8 * 256, oval), tall = (58 * 256 * oval) >> 8;
   const lx = 8192 + ((sw(7) * 3072) >> 14), ly = 16384 + ((sw(6) * 9216) >> 14), lit = (((each * (256 + (s.pluck >> 4))) >> 8) * (256 + ((oval + throat) >> 1))) >> 8;
-  const dim = ((256 - oval) * (256 - rosette) * 3) >> 10;
+  const dim = ((256 - oval) * (256 - rosette)) >> 9;
   const more = 256 + ((((sw(8) * 60) >> 14) * (256 - oval)) >> 8), less = 512 - more; // one end is wider than the other, and which one changes
   const M = belly || s.pluck ? 4 : 3, slide = ph[10] >>> 16;
   L.fill(0);
@@ -177,7 +177,7 @@ export function draw(display, params) {
       const px1 = 8192 + ((((x * cl - y * sl) >> 14) * p) >> 12), py1 = 16384 + ((((x * sl + y * cl) >> 14) * p) >> 12);
       const g = SOFT[clip(((z + 7168) * 73) >> 12, 0, 256)];
       const ex = clip((px1 - lx) >> 6, -300, 300), ey = clip(((py1 - ly) * 205) >> 14, -300, 300), ez = z >> 6;
-      let v = (((GLOW[Math.min(255, (ex * ex + ey * ey + ez * ez) >> 8)] * (102 + ((154 * g) >> 8))) >> 8) * lit) >> 8;
+      let v = (((GLOW[Math.min(255, (ex * ex + ey * ey + ez * ez) >> 8)] * (128 + ((128 * g) >> 8))) >> 8) * lit) >> 8;
       if (!j || j === 1 << M) v -= (v * dim) >> 8;
       if (j) line(L, px, py, px1, py1, pv, v, pg, g);
       px = px1, py = py1, pv = v, pg = g;
