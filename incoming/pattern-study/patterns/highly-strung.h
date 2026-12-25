@@ -162,9 +162,8 @@ static void line(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t v0, int
   const int32_t db = ((b1 - b0) * rec) >> 14, dv = ((v1 - v0) * (rec >> 6)) >> 6, dg = ((g1 - g0) * (rec >> 6)) >> 6;
   int32_t b = b0 * 64 + ((db * (at >> 4)) >> 4) + 8192, v = v0 * 256 + ((dv >> 4) * (at >> 4)), g = g0 * 256 + ((dg >> 4) * (at >> 4));
   for (int32_t i = a * on; a < end; a++, i += on, b += db, v += dv, g += dg) {
-    const int32_t c = b >> 14;
-    if (c < 0 || c >= wide) continue;
-    const int32_t vv = v >> 8, gg = g >> 8;
+    const int32_t c = b >> 14, vv = v >> 8, gg = clip(g >> 8, 0, 256);
+    if (c < 0 || c >= wide || vv <= 0) continue;
     const int16_t* t = TAP + ((b >> 6) & 255) * 3;
     uint32_t* to = L + i + c * over;
     int32_t w = (vv * t[1]) >> 7;

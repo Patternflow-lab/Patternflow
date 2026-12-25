@@ -127,9 +127,9 @@ function line(L, x0, y0, x1, y1, v0, v1, g0, g1) {
   const db = ((b1 - b0) * rec) >> 14, dv = ((v1 - v0) * (rec >> 6)) >> 6, dg = ((g1 - g0) * (rec >> 6)) >> 6;
   let b = b0 * 64 + ((db * (at >> 4)) >> 4) + 8192, v = v0 * 256 + ((dv >> 4) * (at >> 4)), g = g0 * 256 + ((dg >> 4) * (at >> 4));
   for (let i = a * on; a < end; a++, i += on, b += db, v += dv, g += dg) {
-    const c = b >> 14;
-    if (c < 0 || c >= wide) continue;
-    const t = ((b >> 6) & 255) * 3, j = i + c * over, vv = v >> 8, gg = g >> 8;
+    const c = b >> 14, vv = v >> 8, gg = clip(g >> 8, 0, 256);
+    if (c < 0 || c >= wide || vv <= 0) continue;
+    const t = ((b >> 6) & 255) * 3, j = i + c * over;
     // all of its light in the upper half of the word, and what comes from the front in the lower
     let w = (vv * TAP[t + 1]) >> 7;
     L[j] += w * 65536 + ((w * gg) >> 8);
