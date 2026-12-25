@@ -13,7 +13,7 @@
 // @knobs Maze=-1..1, Open=0..4, Paint=-1..1, Lens=-1..1
 //
 // Knob 1: Maze. What the flight goes through. At -1 it is a canyon, two walls that meet far away and stripes that burst out of the line between them; at 0 a burrow that branches everywhere; at 1 the walls have come apart into striped planets.
-// Knob 2: Open. How much of it is air. At 0 the burrow is worn down to a web of thin struts on black; at 4 it is narrow and closes round the eye.
+// Knob 2: Open. How much of it is air. At 0 the walls are worn down to a web of glowing struts on black; at 4 they close in round the eye, and the stripes crowd to three times as many.
 // Knob 3: Paint. What is on the walls. At -1 nothing, they only glow; at 0 stripes; at 1 rows of diamonds.
 // Knob 4: Lens. At -1 a long lens, and a few broad stripes fill the panel; at 1 one so wide that it sees behind itself, and the whole maze is a ball.
 // Buttons: K1 tap blows the walls open: the burrow is a web for a moment and the flight shoots through it, and then it heals.
@@ -39,8 +39,12 @@ for (let i = 0; i < 1280; i++) {
   const h = i & 511, v = h * (512 - h), q = Math.floor((v * 262144) / (1310720 - 4 * v));
   SIN[i] = i & 512 ? -q : q;
 }
-const sin = (a) => SIN[(a >> 6) & 1023];
 const cos = (a) => SIN[((a >> 6) & 1023) + 256];
+// and read between two of its steps, for the lens and the head
+const fine = (a) => {
+  const i = (a >> 6) & 1023;
+  return SIN[i] + (((SIN[i + 1] - SIN[i]) * (a & 63)) >> 6);
+};
 const OVER = new Int32Array(1024); // one over 1024 + i
 for (let i = 0; i < 1024; i++) OVER[i] = Math.floor(33554432 / (1024 + i));
 const PER = new Int32Array(1024); // one over how fast the paint turns, 32 to a step, and no sharper than a landing is sure
@@ -94,11 +98,13 @@ function newState() {
   s.z = rnd32() >>> 8;
   return s;
 }
-const swing = (s, i, by) => (sin(s.ph[i] >>> 16) * by) >> 14;
+const swing = (s, i, by) => (fine(s.ph[i] >>> 16) * by) >> 14;
 
 // how often the paint turns in a turn of the maze, Q8, across the way ahead and along it. Planets take more stripes, and in the canyon the stripes run nearly along the way.
-const tight = (k) => 512 + (Math.max(0, k) >> 8);
-const lane = (k) => 512 + (k > 0 ? k >> 8 : (k * 360) >> 16);
+// A narrow burrow takes three times as many.
+const extra = (o) => Math.max(0, (o >> 7) - 1024);
+const tight = (k, o) => 512 + (Math.max(0, k) >> 8) + extra(o);
+const lane = (k, o) => 512 + (k > 0 ? k >> 8 : (k * 360) >> 16) + extra(o);
 
 function step(s, want) {
   const { ph, k } = s;
@@ -107,7 +113,7 @@ function step(s, want) {
   s.blow -= (s.blow + 63) >> 6;
   const go = 5000 + (s.blow >> 2); // 16ths
   s.z = (s.z + go) & 0xfffff;
-  s.slide = (s.slide + 160 + (((go >> 4) * lane(k[0])) >> 8)) & 0xffff;
+  s.slide = (s.slide + 160 + (((go >> 4) * lane(k[0], k[1])) >> 8)) & 0xffff;
 }
 
 // the maze: a mix of the gyroid and one other surface, solid where the sum is over a height
@@ -145,14 +151,14 @@ function ray(dx, dy, dz, s) {
   const to = (nx * dx + ny * dy + nz * dz) >> 12;
   g += ((nx * (X & 63) + ny * (Y & 63) + nz * ((zed + Z) & 63)) * 25) >> 16; // what the table left out
   // the wall is a little further on than the ray was carried, or the ray slid along it till it was out of steps, and that is its rim
-  const more = to > 200 ? Math.trunc((clip(g, -32768, 32768) * -2607) / to) : 0, rim = g <= -300 && (to <= 200 || more > s >> 2);
+  const more = to > 200 ? Math.max(-(s >> 1), Math.trunc((clip(g, -32768, 32768) * -2607) / to)) : 0, rim = g <= -300 && (to <= 200 || more > s >> 2);
   if (!rim) s += more, X = (dx * s) >> 12, Y = (dy * s) >> 12, Z = (dz * s) >> 12;
   hitS = s;
   hitA = (((X + Y) * lines + Z * along) >> 8) + slide;
   hitB = ((X - Y) * 5) >> 1;
   // the square of the cosine between it and the ray, for the lamp is at the eye
   const t = to * to, nn = nx * nx + ny * ny + nz * nz + 1, h = Math.clz32(nn);
-  const face = rim ? 0 : FACE[Math.min(256, (((t << (h - 1)) >>> 20) * OVER[((nn << h) >>> 21) & 1023]) >> 17)];
+  const face = rim ? 44 : FACE[Math.min(256, (((t << (h - 1)) >>> 20) * OVER[((nn << h) >>> 21) & 1023]) >> 17)];
   hitL = (((face * FOG[Math.min(159, ((s >> 10) * clear) >> 8)]) >> 8) * clip((far - s) >> 6, 0, 255)) >> 8; // and the last of it fades out where the rays end
 }
 
@@ -176,10 +182,10 @@ function grind(s, lens) {
   if (s.lens === lens) return;
   s.lens = lens;
   for (let j = 0, n = 0; j < NY; j++) for (let i = 0; i < NX; i++, n++) {
-    const th = (REACH[n] * lens) >> 8, r = (sin(th) * PART[n]) >> 14;
+    const th = (REACH[n] * lens) >> 8, r = (fine(th) * PART[n]) >> 14;
     s.AX[n] = ((i * 32 - 504) * r) >> 8;
     s.AY[n] = ((j * 32 - 1016) * r) >> 8;
-    s.AZ[n] = cos(th) >> 2;
+    s.AZ[n] = fine(th + 16384) >> 2;
   }
 }
 
@@ -189,13 +195,13 @@ export function draw(display, params) {
   const blown = Math.min(256, s.blow >> 7), k2 = ((((s.k[1] + 128) >> 8) * (256 - blown)) >> 8);
   PL = Math.max(0, k1), CA = Math.max(0, -k1), GY = 256 - PL - CA;
   high = (GY * line(k2, 22400, 3900, -9500) + PL * line(k2, 40000, 24000, 6000) + CA * line(k2, 22000, 4000, -9000)) >> 8;
-  zed = (s.z >> 4) & 0xffff, slide = s.slide, lines = tight(s.k[0]), along = lane(s.k[0]), far = 150000 - Math.max(0, 512 - k2) * 96, clear = 256 - ((abs(k1) * 90) >> 8);
+  zed = (s.z >> 4) & 0xffff, slide = s.slide, lines = tight(s.k[0], s.k[1]), along = lane(s.k[0], s.k[1]), far = 150000 - Math.max(0, 512 - k2) * 96, clear = 256 - ((abs(k1) * 90) >> 8);
   // the lens: how far round it sees at the end of the panel, 65536ths of a turn to 16 LEDs
-  const lens = k4 < 15 ? 2600 + (((k4 - 15) * 1500) / 271 | 0) : 2600 + (((k4 - 15) * 4100) / 241 | 0);
+  const lens = 2600 + Math.trunc(((k4 - 15) * (k4 < 15 ? 1500 : 4100)) / (k4 < 15 ? 271 : 241));
   grind(s, lens);
   // the head turns
   const roll = (ph[0] >>> 16) + swing(s, 1, 6000), still = 256 - ((CA * 5) >> 3), yaw = swing(s, 2, (4400 * still) >> 8), nod = swing(s, 3, (5200 * still) >> 8);
-  const cr = cos(roll), sr = sin(roll), cy = cos(yaw), sy = sin(yaw), cp = cos(nod), sp = sin(nod);
+  const cr = fine(roll + 16384), sr = fine(roll), cy = fine(yaw + 16384), sy = fine(yaw), cp = fine(nod + 16384), sp = fine(nod);
   const crsy = (cr * sy) >> 14, srsy = (sr * sy) >> 14;
   const m0 = (cr * cy) >> 14, m1 = -((sr * cy) >> 14), m2 = sy;
   const m3 = (sr * cp - crsy * sp) >> 14, m4 = (cr * cp + srsy * sp) >> 14, m5 = (cy * sp) >> 14;
