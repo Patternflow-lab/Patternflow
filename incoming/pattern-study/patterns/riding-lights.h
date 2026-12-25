@@ -38,7 +38,7 @@ constexpr int32_t FAR_ROWS = 30;  // rows at most
 constexpr int32_t SEAS = 7;       // swells at once, the last one across the others
 constexpr int32_t CUT = 288;      // where a lamp's light ends
 // a lamp's colour by how high it rides, deep in the trough to pale on the crest
-static const uint32_t HUES[7] = {0x001828, 0x043a58, 0x0a6480, 0x2c9698, 0x94b890, 0xf0ba70, 0xffd494};
+static const uint32_t HUES[7] = {0x04304c, 0x064a68, 0x0c6a84, 0x2c9698, 0x94b890, 0xf0ba70, 0xffd494};
 
 struct Swell {
   int32_t n, d, way, turns, rate, a, dx, dz, ax, az;
@@ -90,14 +90,14 @@ static void born(int32_t i) {
 static void laid() {
   const int32_t far = 16 * 256 + ((k2 * 5) >> 1), wide = 8 * 256 + ((k2 * 3) >> 1);  // rows, and lamps to a side, Q8
   rows = imin(FAR_ROWS, far >> 8);
-  eye = 4650 + k4 * (k4 < 0 ? 8 : 13);
-  level_ = 344 - ((k4 * 350) >> 8);  // the far edge, in sixteenths of an LED
+  eye = 4650 + k4 * (k4 < 0 ? 8 : 16);
+  level_ = 344 - k4 * 2 + (k4 < 0 ? k4 >> 1 : 0);  // the far edge, in sixteenths of an LED
   for (int32_t r = 0; r <= rows; r++) {
     const int32_t q = r * 262144 / far, z = 1800 + q * 4 + ((q * q) >> 10) * 12;
     Z[r] = z;
     STEP[r] = (2150 + ((z * 635) >> 10)) * 4096 / wide;
     WIDE[r] = imin(24, (z * 23 + 25600) / STEP[r]);  // no further out than the panel's edge
-    const int32_t size = clip((2450000 - k2 * 420) * (k4 < 0 ? 256 + (k4 >> 2) : 256) / (z * 256), 205, 720);  // Q8
+    const int32_t size = clip((3350000 - k2 * 2180) * (k4 < 0 ? 256 + (k4 >> 2) : 256) / (z * 256), 205, 860);  // Q8
     SHARP[r] = 268435456 / (size * size);
     REACH[r] = (size * 34) >> 8;
     DIM[r] = 120 + 330000 / (z + 1100);
@@ -168,7 +168,7 @@ void draw() {
   const int32_t amp = 236 + ((k1 * (k1 < 0 ? 196 : 24)) >> 8);
   for (int32_t i = 0; i < SEAS; i++) {
     Swell& w = SEA[i];
-    const int32_t way = 3000 + k3 * 40 + w.way;
+    const int32_t way = 3000 + k3 * (k3 < 0 ? 40 : 28) + w.way;
     w.a = (((amp * (i < SEAS - 1 ? 104 : 24 + (k1 > 0 ? (k1 * 84) >> 8 : 0))) >> 8) * sin16((int32_t)((int64_t)w.n * 32768 / w.d))) >> 14;
     w.dx = sin16(way);
     w.dz = sin16(way + 16384);

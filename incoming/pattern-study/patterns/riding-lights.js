@@ -13,9 +13,9 @@
 // @knobs Swell=-1..1, Rows=0..4, Heading=-1..1, Vantage=-1..1
 //
 // Knob 1: Swell. What sea it is. At -1 it lies nearly flat and the rows run level to the edge; at 0 one long swell comes in after another; at 1 two seas cross and pile up into peaks.
-// Knob 2: Rows. How many lamps are out. At 0 they are a few, far apart; at 2 they lie in clear rows; at 4 they are so many that the water itself seems lit.
-// Knob 3: Heading. Where the swell comes from. At -1 it runs across from the right; at 0 it comes in from ahead, a little to one side; at 1 it runs across from the left.
-// Knob 4: Vantage. How high the eye is. At -1 it is just over the water and the nearest swell stands up against the dark; at 1 it is high up, the far edge is gone and the rows run down the whole panel.
+// Knob 2: Rows. How many lamps are out. At 0 they are few and large, like lanterns; at 2 they lie in clear rows; at 4 they are so many and so small that the water itself seems lit.
+// Knob 3: Heading. Where the swell comes from. At -1 it runs across from the right; at 0 it comes in from ahead, a little to one side; at 1 it slants in from the left.
+// Knob 4: Vantage. How high the eye is. At -1 it is just over the water and the nearest swell stands up against the dark; at 1 it is high up, the far edge is near the top and the rows run down the whole panel.
 // Buttons: K1 tap lets one ring out from where you stand, and the lamps rise one row after another as it runs to the far edge.
 
 const W = 64, H = 128;
@@ -43,7 +43,7 @@ function root(v) {
   return r;
 }
 // a lamp's colour by how high it rides, deep in the trough to pale on the crest
-const HUES = [0x001828, 0x043a58, 0x0a6480, 0x2c9698, 0x94b890, 0xf0ba70, 0xffd494];
+const HUES = [0x04304c, 0x064a68, 0x0c6a84, 0x2c9698, 0x94b890, 0xf0ba70, 0xffd494];
 const TONE = new Uint8Array(256 * 3);
 for (let i = 0; i < 256; i++) {
   const s = (i * i * (765 - 2 * i)) >> 16, at = s * 6, k = Math.min(5, at >> 8), f = at - k * 256; // eased at both ends
@@ -81,14 +81,14 @@ function born(s, i) {
 function laid(s) {
   const far = 16 * 256 + ((s.k2 * 5) >> 1), wide = 8 * 256 + ((s.k2 * 3) >> 1); // rows, and lamps to a side, Q8
   s.rows = Math.min(FAR, far >> 8);
-  s.eye = 4650 + s.k4 * (s.k4 < 0 ? 8 : 13);
-  s.level = 344 - ((s.k4 * 350) >> 8); // the far edge, in sixteenths of an LED
+  s.eye = 4650 + s.k4 * (s.k4 < 0 ? 8 : 16);
+  s.level = 344 - s.k4 * 2 + (s.k4 < 0 ? s.k4 >> 1 : 0); // the far edge, in sixteenths of an LED
   for (let r = 0; r <= s.rows; r++) {
     const q = Math.floor((r * 262144) / far), z = 1800 + q * 4 + ((q * q) >> 10) * 12;
     s.Z[r] = z;
     s.STEP[r] = Math.floor(((2150 + ((z * 635) >> 10)) * 4096) / wide);
     s.WIDE[r] = Math.min(24, div(z * 23 + 25600, s.STEP[r])); // no further out than the panel's edge
-    const size = clip(Math.floor(((2450000 - s.k2 * 420) * (s.k4 < 0 ? 256 + (s.k4 >> 2) : 256)) / (z * 256)), 205, 720); // Q8
+    const size = clip(Math.floor(((3350000 - s.k2 * 2180) * (s.k4 < 0 ? 256 + (s.k4 >> 2) : 256)) / (z * 256)), 205, 860); // Q8
     s.SHARP[r] = Math.floor(268435456 / (size * size));
     s.REACH[r] = (size * 34) >> 8;
     s.DIM[r] = 120 + Math.floor(330000 / (z + 1100));
@@ -127,7 +127,7 @@ export function draw(display, params) {
   // how high each swell stands, Q8, and which way it goes; the crossing one is hardly there until the knob brings it
   const amp = 236 + ((k1 * (k1 < 0 ? 196 : 24)) >> 8);
   for (let i = 0; i < SEAS; i++) {
-    const w = SEA[i], way = 3000 + s.k3 * 40 + w.way;
+    const w = SEA[i], way = 3000 + s.k3 * (s.k3 < 0 ? 40 : 28) + w.way;
     w.a = (((amp * (i < SEAS - 1 ? 104 : 24 + (k1 > 0 ? (k1 * 84) >> 8 : 0))) >> 8) * sin(Math.floor((w.n * 32768) / w.d))) >> 14;
     w.dx = sin(way);
     w.dz = sin(way + 16384);

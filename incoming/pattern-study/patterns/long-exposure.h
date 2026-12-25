@@ -121,7 +121,7 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   memset(E, 0, sizeof(E));
   const int32_t lean = clip(k3 + slow(3, 60), -256, 256);
-  const int32_t tall = 832 + slow(1, 56), wide = ((344 + slow(2, 56)) * (256 - ((mag(lean) * 110) >> 8))) >> 8;  // sixteenths of an LED
+  const int32_t tall = 832 + slow(1, 56), wide = ((344 + slow(2, 56)) * (256 - ((mag(lean) * 118) >> 8))) >> 8;  // sixteenths of an LED
   const int32_t x0 = (int32_t)(px >> 16), y0 = (int32_t)(py >> 16), z0 = (int32_t)(pz >> 16);
   const int32_t thin = 264 + (k4 < 0 ? k4 >> 2 : k4 >> 1), swell = 290 + (k4 < 0 ? (k4 * 290) >> 8 : (((k4 * 900) >> 8) * (1152 - k2)) >> 9);  // a broad stroke is narrower the more of it is kept, so that the figure stays open
   // how much of the path is remembered, in 65536ths of a swing
@@ -131,7 +131,7 @@ void draw() {
   // back along the path from the light: it is not kept anywhere, so a knob bends all of it at once
   for (int32_t u = 0; u < length;) {
     const int32_t ax = x0 - ((u * q) >> 8), ay = y0 - u;
-    const int32_t up = (sin16(ay) * tall) >> 14, x = 504 + ((sin16(ax) * wide) >> 14) - ((up * lean * 71) >> 16), y = 1016 + up;
+    const int32_t up = (sin16(ay) * tall) >> 14, x = 504 + ((sin16(ax) * wide) >> 14) - ((up * lean * 86) >> 16), y = 1016 + up;
     const int32_t near = (sin16(z0 - ((u * 171) >> 8)) + 16384) >> 7;  // 0 far, 256 near
     const int32_t size = (thin + ((near * near * swell) >> 16)) & ~7;  // Q8
     if (!u) {

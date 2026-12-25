@@ -1,6 +1,6 @@
 // ===== Patternflow pattern =====
 // Title:   Long Exposure
-// Family:  geometry
+// Family:  line
 // Fabric:  trail
 // Idea:    One small light swings on a long pendulum in the dark and its path stays behind it, wide where it came near and thin where it swung away. The path cools from cream through rose to violet and is forgotten, and by then the swing has become another figure.
 // Author:  patternflow-lab
@@ -85,7 +85,7 @@ export function draw(display, params) {
   const s = params.st, { E, q, k4 } = s;
   E.fill(0);
   const lean = clip(s.k3 + slow(s, 3, 60), -256, 256);
-  const tall = 832 + slow(s, 1, 56), wide = ((344 + slow(s, 2, 56)) * (256 - (((lean < 0 ? -lean : lean) * 110) >> 8))) >> 8; // sixteenths of an LED
+  const tall = 832 + slow(s, 1, 56), wide = ((344 + slow(s, 2, 56)) * (256 - (((lean < 0 ? -lean : lean) * 118) >> 8))) >> 8; // sixteenths of an LED
   const px = s.px >>> 16, py = s.py >>> 16, pz = s.pz >>> 16;
   const thin = 264 + (k4 < 0 ? k4 >> 2 : k4 >> 1), swell = 290 + (k4 < 0 ? (k4 * 290) >> 8 : (((k4 * 900) >> 8) * (1152 - s.k2)) >> 9); // a broad stroke is narrower the more of it is kept, so that the figure stays open
   // how much of the path is remembered, in 65536ths of a swing
@@ -95,7 +95,7 @@ export function draw(display, params) {
   // back along the path from the light: it is not kept anywhere, so a knob bends all of it at once
   for (let u = 0; u < long; ) {
     const ax = px - ((u * q) >> 8), ay = py - u;
-    const up = (sin(ay) * tall) >> 14, x = 504 + ((sin(ax) * wide) >> 14) - ((up * lean * 71) >> 16), y = 1016 + up;
+    const up = (sin(ay) * tall) >> 14, x = 504 + ((sin(ax) * wide) >> 14) - ((up * lean * 86) >> 16), y = 1016 + up;
     const near = (sin(pz - ((u * 171) >> 8)) + 16384) >> 7; // 0 far, 256 near
     const size = (thin + ((near * near * swell) >> 16)) & ~7; // Q8
     if (!u) hx = x, hy = y, hs = 380 + (size >> 1);

@@ -7,7 +7,7 @@
 //
 // Knob 1: Veins. From clear milky stone to stone full of dark veins.
 // Knob 2: Lamp. How far behind the stone the lamp stands: close and tight, or far and wide.
-// Knob 3: Second. A second, cooler lamp: away, near, or alone.
+// Knob 3: Second. A second, cooler lamp: gone at one end, the only one at the other.
 // Knob 4: Fold. How far the stone was folded when it was made.
 
 const W = 64, H = 128, N = W * H;

@@ -8,7 +8,7 @@
 // Knob 1: Opening. One narrow shaft, one wide one, or a shaft cut into slats.
 // Knob 2: Dust. How much dust hangs in the air.
 // Knob 3: Sun. From which side the light falls.
-// Knob 4: Air. How the air moves: settling, still, or rising.
+// Knob 4: Air. How the air moves, from settling to rising.
 
 const W = 64, H = 128, N = W * H;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
