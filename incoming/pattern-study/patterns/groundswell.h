@@ -288,8 +288,8 @@ void update(float dt, const InputFrame& input) {
 static inline int32_t top(int32_t k2) { return k2 < 512 ? 120 : 120 + (((k2 - 512) * 60) >> 9); }  // how hard a swell magnifies, Q8
 static inline int32_t deep(int32_t k2) { return k2 < 512 ? 150 - ((k2 * 20) >> 9) : 130; }           // and how hard a hole crowds
 
-// What hangs on the net. At each place in a quarter of a cell, how far it is from the middle, 1024ths of a cell, and by the height of the net how
-// wide a moon is there, how full, and how much a cell is magnified. To the left Weave draws the moons out sideways until they run together.
+// What hangs on the net. At each place in a quarter of a cell, how far it is from the middle, 1024ths of a cell; and by the height of the net, how
+// wide a moon is there and how full. ZOOM is how much a cell is magnified. To the left Weave draws the moons out sideways until they run together.
 static void weave(int32_t k1, int32_t k2, int32_t k4) {
   const int32_t full = k4 > 0 ? k4 >> 1 : 0;  // moons round a sun show more of their face
   if (was[0] == k1 && was[1] == k2 && was[2] == full) return;
@@ -301,7 +301,7 @@ static void weave(int32_t k1, int32_t k2, int32_t k4) {
         FAR_[i] = root(a * a + b * b);
       }
   was[0] = k1, was[1] = k2, was[2] = full;
-  const int32_t high = top(k2), low = deep(k2), thin = (k1 < 0 ? -130 - ((k1 * 200) >> 8) : -130) + full, hole = mix(-100, 170, k1);
+  const int32_t high = top(k2), low = deep(k2), thin = (k1 < 0 ? imin(70, -130 - ((k1 * 400) >> 8)) : -130) + full, hole = mix(-100, 170, k1);
   for (int32_t i = 0; i <= 256; i++) {
     const int32_t h = i * 2 - 256, a = iabs(h);
     RAD[i] = mix(325, h > 0 ? 405 - ((imax(0, k2 - 512) * 50) >> 9) : 300, a);
@@ -393,6 +393,7 @@ enum Kind { BANDS, MOONS, RINGS };
 // ROUND: the net is bent round a middle, and meets itself below it. The frame is dark to begin with, and only what is lit is drawn.
 template <Kind K, bool ROUND>
 static void hang(int32_t lu, int32_t lv, int32_t wide) {
+  const int32_t squeeze = imax(0, wide * 2 - 256);  // moons that touch are lit as one
   const int16_t* const far_ = FAR_;
   const int32_t* const own = SUM;
   const Node* n = N;
@@ -421,7 +422,7 @@ static void hang(int32_t lu, int32_t lv, int32_t wide) {
       const uint32_t* const ink = COL + ((a.hi + b.hi + c.hi + d.hi + 1056) >> 6) * 64;
       const auto lit = [&](int32_t px, int32_t py, int32_t U, int32_t V, int32_t open) {
         // how far toward the light this place is, and how far to the side; the edge of the dark is half an ellipse
-        const int32_t u = (U & 1023) - 512, p = K == BANDS ? (u * wide) >> 8 : u, q = (V & 1023) - 512, along = (p * lu + q * lv) >> 8;
+        const int32_t u = (U & 1023) - 512, p = K == BANDS ? (u * squeeze) >> 8 : u, q = (V & 1023) - 512, along = (p * lu + q * lv) >> 8;
         int32_t moon = 256;
         if (!FULL[g]) {
           moon = ((along + ((REACH[g] * CHORD[imin(64, (iabs((q * lu - p * lv) >> 8) * INV[g]) >> 8)]) >> 8)) * DUSK[g]) >> 8;

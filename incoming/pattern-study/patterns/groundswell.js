@@ -190,8 +190,8 @@ function step(s) {
   }
 }
 
-// What hangs on the net. At each place in a quarter of a cell, how far it is from the middle, 1024ths of a cell, and by the height of the net how
-// wide a moon is there, how full, and how much a cell is magnified. To the left Weave draws the moons out sideways until they run together.
+// What hangs on the net. At each place in a quarter of a cell, how far it is from the middle, 1024ths of a cell; and by the height of the net, how
+// wide a moon is there and how full. ZOOM is how much a cell is magnified. To the left Weave draws the moons out sideways until they run together.
 function weave(s, k1, k2, k4) {
   const full = k4 > 0 ? k4 >> 1 : 0; // moons round a sun show more of their face
   if (s.was[0] === k1 && s.was[1] === k2 && s.was[2] === full) return;
@@ -201,7 +201,7 @@ function weave(s, k1, k2, k4) {
     s.FAR[i] = root(a * a + b * b);
   }
   s.was[0] = k1, s.was[1] = k2, s.was[2] = full;
-  const high = top(k2), low = deep(k2), thin = (k1 < 0 ? -130 - ((k1 * 200) >> 8) : -130) + full;
+  const high = top(k2), low = deep(k2), thin = (k1 < 0 ? Math.min(70, -130 - ((k1 * 400) >> 8)) : -130) + full;
   for (let i = 0; i <= 256; i++) {
     const h = i * 2 - 256, a = abs(h);
     s.RAD[i] = mix(325, h > 0 ? 405 - ((Math.max(0, k2 - 512) * 50) >> 9) : 300, a);
@@ -297,7 +297,7 @@ export function draw(display, params) {
   weave(s, k1, k(1), k4);
   lay(s, k(1), k4);
   for (let c = 0; c < 1024; c++) if (PART[c]) SUM[c] = (Math.trunc(SUM[c] / PART[c]) + 256) >> 1; // and from here on it is where to look in the tables
-  const lu = cos(s.lamp) >> 6, lv = sin(s.lamp) >> 6, sharp = ((s.pitch >> 4) * 15) >> 1, wide = k1 < 0 ? 256 + k1 : 256, hole = mix(-100, 170, k1);
+  const lu = cos(s.lamp) >> 6, lv = sin(s.lamp) >> 6, sharp = ((s.pitch >> 4) * 15) >> 1, wide = k1 < 0 ? 256 + k1 : 256, hole = mix(-100, 170, k1), squeeze = Math.max(0, wide * 2 - 256); // moons that touch are lit as one
   for (let g = 0; g <= 256; g++) EDGE[g] = (Math.min(ZOOM[g], 290) * sharp) >> 6; // how sharp a rim is there, an LED wide
   for (let j = 0; j < 64; j++) for (let i = 0, n = j * NX; i < 32; i++, n++) {
     // four LEDs share their height and light, and look at the net each in its own place
@@ -311,7 +311,7 @@ export function draw(display, params) {
       if (q === 3 && open < -350) break; // the last of the four is nearly two LEDs from its moon, so all four are night, and night is dark
       if (open <= 0) continue;
       // how far toward the light this place is, and how far to the side; the edge of the dark is half an ellipse
-      const x = k1 < 0 ? ((u - 512) * wide) >> 8 : u - 512, y = v - 512, along = (x * lu + y * lv) >> 8, side = abs((y * lu - x * lv) >> 8);
+      const x = k1 < 0 ? ((u - 512) * squeeze) >> 8 : u - 512, y = v - 512, along = (x * lu + y * lv) >> 8, side = abs((y * lu - x * lv) >> 8);
       const edge = (((rad * PHASE[g]) >> 8) * CHORD[Math.min(64, (side * Math.floor(16384 / rad)) >> 8)]) >> 8, moon = PHASE[g] > 255 ? 256 : clip(((along + edge) * DUSK[g]) >> 8, 0, 256);
       if (moon === 0) continue;
       const lit = COL[row * 64 + clip((li + ((along * 440) >> 9) - ((far * far) >> 11)) >> 4, 0, 63)], t = (Math.min(256, open) * moon) >> 8, dim = (sh) => (((lit >> sh) & 255) * t) >> 8;
