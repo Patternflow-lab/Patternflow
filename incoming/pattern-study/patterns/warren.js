@@ -23,13 +23,12 @@ const NX = 33, NY = 65, NODES = NX * NY; // one ray to every second LED each way
 const BX = 8, BY = 16; // and first one thick ray to eight LEDs each way, to find where the thin ones may start
 const TICK = 16667; // microseconds, 60 ticks a second
 const CLOCKS = 8;
-const FAR = 150000; // how far a ray goes, 65536 to a turn of the maze
 const LIGHTS = 128, PAINTS = 9;
 // how fast each clock runs, 2^32 to a turn
 const RATE = [2100000, 3700000, 6030000, 4230000, 1130000, 2570000, 1630000, 890000];
 // from far to near: the painted stripe, and the wall between
 const PAINT = [
-  [0x080620, 0x1c3cb0, 0x10b0b0, 0x90e050, 0xf8f8a0],
+  [0x040310, 0x1c3cb0, 0x10b0b0, 0x90e050, 0xf8f8a0],
   [0x000000, 0x000000, 0x030108, 0x080412, 0x10081c],
 ];
 
@@ -46,8 +45,8 @@ const OVER = new Int32Array(1024); // one over 1024 + i
 for (let i = 0; i < 1024; i++) OVER[i] = Math.floor(33554432 / (1024 + i));
 const PER = new Int32Array(1024); // one over how fast the paint turns, 32 to a step
 for (let i = 0; i < 1024; i++) PER[i] = Math.floor(130000 / (32 * i + 16));
-const FOG = new Int32Array(160); // Q8, how much of the light comes back from there, 1024 to a step
-for (let i = 0, v = 100 * 65536; i < 160; i++) {
+const FOG = new Int32Array(160); // Q8, how much of the light comes back from there, 1024 to a step where it is thickest
+for (let i = 0, v = 108 * 65536; i < 160; i++) {
   FOG[i] = Math.min(256, v >> 14);
   v -= Math.floor(v / 51);
 }
@@ -97,21 +96,23 @@ function newState() {
 }
 const swing = (s, i, by) => (sin(s.ph[i] >>> 16) * by) >> 14;
 
-// how much of the paint runs across the way ahead, 768 for stripes askew; in the canyon they run nearly along it
-const lane = (k) => 768 + clip(k >> 7, -512, 0);
+// how often the paint turns in a turn of the maze, Q8, across the way ahead and along it. Planets take more stripes, and in the canyon the stripes run nearly along the way.
+const tight = (k) => 512 + (Math.max(0, k) >> 8);
+const lane = (k) => 512 + (k > 0 ? k >> 8 : (k * 360) >> 16);
 
 function step(s, want) {
   const { ph, k } = s;
   for (let i = 0; i < CLOCKS; i++) ph[i] += RATE[i];
   for (let i = 0; i < 4; i++) k[i] += (want[i] - k[i]) >> 3;
   s.blow -= (s.blow + 63) >> 6;
-  s.z = (s.z + 5000 + s.blow) & 0xffffff; // 16ths
-  s.slide = (s.slide + 160 + ((((5000 + s.blow) >> 4) * lane(k[0])) >> 8)) & 0xffff;
+  const go = 5000 + (s.blow >> 2); // 16ths
+  s.z = (s.z + go) & 0xfffff;
+  s.slide = (s.slide + 160 + (((go >> 4) * lane(k[0])) >> 8)) & 0xffff;
 }
 
 // the maze: a mix of the gyroid and one other surface, solid where the sum is over a height
 let GY = 256, PL = 0, CA = 0, high = 0, zed = 0;
-let hitS = 0, hitL = 0, hitA = 0, hitB = 0, slide = 0, along = 768, clear = 256;
+let hitS = 0, hitL = 0, hitA = 0, hitB = 0, slide = 0, lines = 512, along = 512, clear = 256, far = 150000;
 function deep(X, Y, Z) {
   const a = (X >> 6) & 1023, b = (Y >> 6) & 1023, c = (Z >> 6) & 1023;
   const cx = SIN[a + 256], cy = SIN[b + 256], cz = SIN[c + 256];
@@ -127,11 +128,11 @@ function ray(dx, dy, dz, s) {
   for (let i = 0; i < 24; i++) {
     X = (dx * s) >> 12, Y = (dy * s) >> 12, Z = (dz * s) >> 12;
     g = deep(X, Y, zed + Z);
-    if (g > -300 || s >= FAR) break;
-    s += ((-g * 94) >> 8) + 60;
+    if (g > -300 || s >= far) break;
+    s += ((-g * 160) >> 8) + 60;
   }
-  if (s >= FAR) {
-    hitS = s, hitL = 0, hitA = (X + Y) * 3 + ((Z * along) >> 8) + slide, hitB = (X - Y) * 4 + Z * 2 + (zed * 2);
+  if (s >= far) {
+    hitS = s, hitL = 0, hitA = (((X + Y) * lines + Z * along) >> 8) + slide, hitB = ((X - Y) * 5) >> 1;
     return;
   }
   const a = (X >> 6) & 1023, b = (Y >> 6) & 1023, c = ((zed + Z) >> 6) & 1023;
@@ -143,15 +144,15 @@ function ray(dx, dy, dz, s) {
   nx >>= 8, ny >>= 8, nz >>= 8;
   const to = (nx * dx + ny * dy + nz * dz) >> 12;
   // the wall is a little further on than the ray was carried, or the ray slid along it till it was out of steps, and that is its rim
-  const more = to > 200 && g < 0 ? Math.floor((Math.max(-32768, g) * -2607) / to) : 0, rim = g <= -300 && (to <= 200 || more > s >> 2);
+  const more = to > 200 ? Math.trunc((clip(g, -32768, 32768) * -2607) / to) : 0, rim = g <= -300 && (to <= 200 || more > s >> 2);
   if (!rim) s += more, X = (dx * s) >> 12, Y = (dy * s) >> 12, Z = (dz * s) >> 12;
   hitS = s;
-  hitA = (X + Y) * 3 + ((Z * along) >> 8) + slide;
-  hitB = (X - Y) * 4 + Z * 2 + (zed * 2);
+  hitA = (((X + Y) * lines + Z * along) >> 8) + slide;
+  hitB = ((X - Y) * 5) >> 1;
   // the square of the cosine between it and the ray, for the lamp is at the eye
   const t = to * to, nn = nx * nx + ny * ny + nz * nz + 1, h = Math.clz32(nn);
-  const face = rim ? FACE[0] : FACE[Math.min(256, (((t << (h - 1)) >>> 20) * OVER[((nn << h) >>> 21) & 1023]) >> 17)];
-  hitL = Math.min(255, (face * FOG[(s >> 10) * clear >> 8]) >> 8);
+  const face = rim ? 0 : FACE[Math.min(256, (((t << (h - 1)) >>> 20) * OVER[((nn << h) >>> 21) & 1023]) >> 17)];
+  hitL = (((face * FOG[Math.min(159, ((s >> 10) * clear) >> 8)]) >> 8) * clip((far - s) >> 6, 0, 255)) >> 8; // and the last of it fades out where the rays end
 }
 
 export function setup() {}
@@ -187,7 +188,7 @@ export function draw(display, params) {
   const blown = Math.min(256, s.blow >> 7), k2 = ((((s.k[1] + 128) >> 8) * (256 - blown)) >> 8);
   PL = Math.max(0, k1), CA = Math.max(0, -k1), GY = 256 - PL - CA;
   high = (GY * line(k2, 22400, 3900, -9500) + PL * line(k2, 40000, 24000, 6000) + CA * line(k2, 22000, 4000, -9000)) >> 8;
-  zed = (s.z >> 4) & 0xffff, slide = s.slide, along = lane(s.k[0]), clear = 200 + ((k2 * 56) >> 10);
+  zed = (s.z >> 4) & 0xffff, slide = s.slide, lines = tight(s.k[0]), along = lane(s.k[0]), far = 150000 - Math.max(0, 512 - k2) * 96, clear = 256 - ((abs(k1) * 90) >> 8);
   // the lens: how far round it sees at the end of the panel, 65536ths of a turn to 16 LEDs
   const lens = k4 < 15 ? 2600 + (((k4 - 15) * 1500) / 271 | 0) : 2600 + (((k4 - 15) * 4100) / 241 | 0);
   grind(s, lens);
@@ -212,7 +213,7 @@ export function draw(display, params) {
     let z = 1000;
     for (let i = 0; i < 8; i++) {
       const g = deep((dx * z) >> 12, (dy * z) >> 12, zed + ((dz * z) >> 12)), room = ((-g * 94) >> 8) - ((z * half) >> 12);
-      if (room < 700 || z >= FAR) break;
+      if (room < 700 || z >= far) break;
       z += room;
     }
     // the four nodes each way of the block, and at the end of the panel one more
@@ -224,7 +225,7 @@ export function draw(display, params) {
     }
   }
   // the paint: how much of each phase, and how much more than half of the wall it takes
-  const dots = Math.max(0, k3), pa = 256 - (dots >> 1), pb = dots >> 1, bare = Math.max(0, 512 - k2), more = (k3 < 0 ? -k3 * 80 : -k3 * 10) + bare * 40;
+  const dots = Math.max(0, k3), pa = 256 - (dots >> 1), pb = dots >> 1, bare = Math.max(0, 512 - k2), more = (k3 < 0 ? -k3 * 80 : -k3 * 10) + bare * 40 + 1500;
   const paint = (a, b, per) => {
     const v = ((cos(a) * pa + (pb ? cos(b) * pb : 0)) >> 8) + more;
     return clip(((v * per) >> 14) + 4, 0, 8) * LIGHTS;
@@ -232,10 +233,10 @@ export function draw(display, params) {
   const turn = (lens * 200) >> 6; // how fast the paint turns from node to node, by how far off the wall is
   for (let j = 0; j < 64; j++) for (let i = 0, n = j * NX; i < 32; i++, n++) {
     const s0 = S[n], s1 = S[n + 1], s2 = S[n + NX], s3 = S[n + NX + 1];
-    const near = Math.min(s0, s1, s2, s3), far = Math.max(s0, s1, s2, s3);
-    if (near >= FAR) continue;
+    const near = Math.min(s0, s1, s2, s3), last = Math.max(s0, s1, s2, s3);
+    if (near >= far) continue;
     const a0 = A[n], b0 = B[n], l0 = L[n];
-    if (far - near < (near >> 2) + 1500) {
+    if (last - near < (near >> 2) + 1500) {
       const a1 = A[n + 1] - a0, a2 = A[n + NX] - a0, a3 = A[n + NX + 1] - a0, b1 = B[n + 1] - b0, b2 = B[n + NX] - b0, b3 = B[n + NX + 1] - b0;
       const l1 = L[n + 1], l2 = L[n + NX], l3 = L[n + NX + 1];
       const slope = Math.max(abs(a1), abs(a2)) + (Math.min(abs(a1), abs(a2)) >> 1), per = PER[Math.min(1023, slope >> 5)];
