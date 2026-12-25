@@ -10,13 +10,14 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integers. A tick is a sixtieth of a second and moves
-// at most 28 flights, a few additions each. To draw, each row keeps the
-// flights that reach it, newest first, and an LED goes down that list until
-// one covers it: two additions turn the panel's axes into the flight's own and
-// the larger of the two is how far out it lies. Then one multiplication gives
-// the step, and one look into a table of 8192 colours (32 KB from PFMem) gives
-// the light on it. Only an LED on the very rim of a flight goes on to the next
-// one down and mixes the two. Dishes and fans take one more table and a few
+// at most 28 flights, a few additions each. To draw, each row takes the
+// flights newest first, works out from where to where each can reach (four
+// divisions), and stops when every LED in it is covered. Along a flight two
+// additions an LED follow the flight's own axes, and the larger of the two is
+// how far out the LED lies. Then one multiplication gives the step, and one
+// look into a table of 8192 colours (32 KB from PFMem) gives the light on it.
+// An LED that is covered is passed over by every flight below, and only one on
+// the very rim of a flight is worked out twice and mixed. Dishes and fans take one more table and a few
 // multiplications. The colours are worked out again only while Flights or
 // Hollow is turned. The quarter of a minute the flights have been at it before
 // anyone looks is run by the first update(). No libm, and nothing allocated
@@ -61,7 +62,7 @@ struct Flight {
 };
 static Flight F[MOST];  // the oldest first
 struct Seen {
-  int32_t c, d, lu, lv, r, far_, u, v, hand;
+  int32_t c, d, lu, lv, r, far_, hand;
   uint32_t ph;
   int32_t lit[4];
 };
@@ -94,7 +95,7 @@ static inline uint32_t blend(uint32_t a, uint32_t b, uint32_t q) {
   return (rb & 0xff00ff) | (g & 0xff00);
 }
 
-// Every colour there is: which of the eight steps, how squarely its side faces the lamp in 32nds, and how far across the step from its edge in 32nds.
+// Every colour there is: how squarely a side faces the lamp in 32nds, which of the eight steps, and how far across the step from its edge in 32nds.
 static void paint(int32_t hollow, int32_t step) {
   hollow_ = hollow, step_ = step;
   const int32_t solid = hollow < 0 ? -hollow : 0, slab = 256 - (hollow > 0 ? (hollow * 244) >> 8 : 0);
@@ -114,7 +115,7 @@ static void paint(int32_t hollow, int32_t step) {
     }
     for (int32_t t = 0; t < 8; t++) {
       const int32_t w = (t + 1) & 7;
-      uint32_t* const out = LUT + ((t << 10) | (l << 5));
+      uint32_t* const out = LUT + ((l << 8) | (t << 5));
       for (int32_t f = 0; f < 32; f++) out[f] = 0;
       for (int32_t s = 0; s < 3; s++) {
         const int32_t q = s * 8, d0 = (DARK[t] >> q) & 255, d1 = (DARK[w] >> q) & 255, l0 = (LIGHT[t] >> q) & 255, l1 = (LIGHT[w] >> q) & 255;
@@ -216,6 +217,42 @@ void update(float dt, const InputFrame& input) {
   while (acc >= TICK) acc -= TICK, tick(want);
 }
 
+// where along a row a + x * by stays within end of nothing, a little wide of it
+static inline void reach(int32_t a, int32_t by, int32_t end, int32_t& from, int32_t& to) {
+  if (by < 0) a = -a, by = -by;
+  if (by < 64) {
+    if (size_(a) > end + 8192) to = from;
+    return;
+  }
+  from = most(from, (-end - a) / by - 1), to = least(to, (end - a) / by + 2);
+}
+// the first LED of a row where a + x * by has gone over from above nothing to not, or back
+static inline int32_t turn(int32_t a, int32_t by) {
+  if (a > 0) return by < 0 ? least(W, (a - by - 1) / -by) : W;
+  return by > 0 ? least(W, -a / by + 1) : W;
+}
+
+// Of an LED on a rim or in a shadow: how much is still to be covered, the shadow on it, and its light so far.
+struct Part {
+  int32_t left, shade, red, green, blue;
+};
+static Part part[W];
+static bool parted[W];
+static inline Part& partly(int32_t x) {
+  if (!parted[x]) parted[x] = true, part[x] = {256, 256, 0, 0, 0};
+  return part[x];
+}
+// Lays a colour on an LED it does not wholly cover, or that something has been laid on, and says whether that filled it.
+static bool lay(int32_t x, int32_t y, uint32_t dye, int32_t in) {
+  Part& o = partly(x);
+  const int32_t w = least(in, o.left), z = (w * o.shade) >> 8;
+  o.red += ((int32_t)(dye >> 16) * z) >> 8, o.green += ((int32_t)((dye >> 8) & 255) * z) >> 8, o.blue += ((int32_t)(dye & 255) * z) >> 8;
+  o.left -= w, o.shade = 256;
+  if (o.left) return false;
+  PFCanvas::setPixel(x, y, o.red, o.green, o.blue);
+  return true;
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!begun) {
@@ -240,47 +277,103 @@ void draw() {
     const bool floor = i == n - 1;  // the oldest is the floor and has no end
     q.ph = f.ph + (uint32_t)(cut * 192), q.hand = f.hand, q.r = floor ? ENDLESS : f.r, q.far_ = floor ? ENDLESS : f.r + (f.r >> 1) + SOFT;
   }
-  const Seen* row[MOST];
+  const uint32_t* const dyes = LUT;
+  // the stretches of the row still to be covered, before a flight and after it
+  static uint8_t stretch[2][W + 2][2];
   for (int32_t y = 0; y < H; y++) {
-    int32_t m = 0;
-    for (int32_t i = 0; i < n; i++) {
+    uint8_t(*open)[2] = stretch[0], (*rest)[2] = stretch[1];
+    int32_t opens = 1;
+    open[0][0] = 0, open[0][1] = W;
+    for (int32_t x = 0; x < W; x++) parted[x] = false;
+    for (int32_t i = 0; i < n && opens; i++) {
       const Flight& f = F[n - 1 - i];
-      Seen& q = see[i];
+      const Seen& q = see[i];
       const int32_t dx = 128 - f.x, dy = y * 256 + 128 - f.y;
       if (size_(dy) > q.far_) continue;
-      q.u = (dx * q.c + dy * q.d) >> 6, q.v = (dy * q.c - dx * q.d) >> 6;
-      row[m++] = &q;
-    }
-    for (int32_t x = 0; x < W; x++) {
-      int32_t r = 0, g = 0, b = 0, left = 256, shade = 256;
-      for (int32_t j = 0; j < m; j++) {
-        const Seen& q = *row[j];
-        const int32_t u = (q.u + x * 4 * q.c) >> 8, v = (q.v - x * 4 * q.d) >> 8, au = size_(u), av = size_(v), wide = most(au, av);
-        int32_t d = wide;  // how far out, to a square's side
-        if (round) {
-          const int32_t t = (least(au, av) * over(wide)) >> 13;  // to a circle it is longer by the slope, Q8
-          d += ((((wide * t) >> 8) * (10 + ((96 * t) >> 8)) >> 8) * round) >> 8;
-        }
-        const int32_t in = q.r - d;
-        if (in <= -SOFT) continue;
-        const int32_t side = au > av ? (u > 0 ? 1 : 3) : v > 0 ? 2 : 0;
-        int32_t lit = q.lit[side];
-        if (in <= 0) {
-          shade = least(shade, 256 - (((SOFT + in) * (220 - (lit >> 1)) * 43) >> 16));
+      const int32_t cu = 4 * q.c, cv = -4 * q.d, U = (dx * q.c + dy * q.d) >> 6, V = (dy * q.c - dx * q.d) >> 6;
+      int32_t from = open[0][0], to = open[opens - 1][1];
+      if (i < n - 1) {
+        const int32_t end = (q.r + SOFT) << 8;
+        reach(U, cu, end, from, to);
+        if (from < to) reach(V, cv, end, from, to);
+        if (from >= to) continue;
+      }
+      // the row crosses a square's two diagonals, and between them it is on one side
+      const int32_t t0 = turn(U + V, cu + cv), t1 = turn(U - V, cu - cv), first = least(t0, t1), second = most(t0, t1);
+      const int32_t radius = q.r;
+      const uint32_t ph = q.ph;
+      int32_t rests = 0;
+      const auto keep = [&](int32_t a, int32_t b) {  // these are still open
+        if (rests && rest[rests - 1][1] == a) rest[rests - 1][1] = b;
+        else rest[rests][0] = a, rest[rests++][1] = b;
+      };
+      for (int32_t j = 0; j < opens; j++) {
+        const int32_t begins = open[j][0], ends = open[j][1], stop = least(ends, to);
+        int32_t x = most(begins, from);
+        if (x >= stop) {
+          keep(begins, ends);
           continue;
         }
-        if (round) lit += ((clip((((u * q.lu + v * q.lv) >> 12) * over(d) >> 16) + 140, 0, 255) - lit) * round) >> 8;
-        uint32_t p = ((uint32_t)(d * per) >> 8) + q.ph;
-        if (arms) p += (uint32_t)(clip((((side == 0 ? u : side == 1 ? v : side == 2 ? -u : -v) * over(wide)) >> 6) + 32768, 0, 65535) * arms * q.hand);
-        const uint32_t face = (((p >> 16) & 7) << 10) | ((uint32_t)(lit >> 3) << 5);
-        uint32_t dye = LUT[face | ((p >> 11) & 31)];
-        if (in < 640) dye = in < 384 ? LUT[face] : blend(dye, LUT[face], (640 - in) >> 3);  // a flight ends in an edge too
-        const int32_t w = least(in, left), z = (w * shade) >> 8;
-        r += ((int32_t)(dye >> 16) * z) >> 8, g += ((int32_t)((dye >> 8) & 255) * z) >> 8, b += ((int32_t)(dye & 255) * z) >> 8;
-        left -= w, shade = 256;
-        if (left <= 0) break;
+        if (x > begins) keep(begins, x);
+        while (x < stop) {
+          const int32_t here = least(stop, x < first ? first : x < second ? second : W), u = U + x * cu, v = V + x * cv;
+          const int32_t side = u + v > 0 ? (u > v ? 1 : 2) : u > v ? 0 : 3;  // top, right, bottom or left
+          const int32_t plain = q.lit[side], out = side == 1 ? cu : side == 2 ? cv : side == 3 ? -cu : -cv;
+          int32_t O = side == 1 ? u : side == 2 ? v : side == 3 ? -u : -v;
+          const uint32_t* const face = dyes + ((plain >> 3) << 8);
+          if (!round && !arms) {
+            for (; x < here; x++, O += out) {
+              const int32_t d = O >> 8, in = radius - d;  // how far out, to a square's side
+              if (in <= 0) {
+                if (in > -SOFT) {
+                  Part& o = partly(x);
+                  o.shade = least(o.shade, 256 - (((SOFT + in) * (220 - (plain >> 1)) * 43) >> 16));
+                }
+                keep(x, x + 1);
+                continue;
+              }
+              const uint32_t p = (((uint32_t)(d * per) >> 8) + ph) >> 11;
+              uint32_t dye = face[p & 255];
+              if (in < 640) dye = in < 384 ? face[p & 224] : blend(dye, face[p & 224], (640 - in) >> 3);  // a flight ends in an edge too
+              if (in >= 256 && !parted[x]) PFCanvas::setPixel(x, y, dye >> 16, dye >> 8, dye);
+              else if (!lay(x, y, dye, in)) keep(x, x + 1);
+            }
+            continue;
+          }
+          const int32_t aside = side == 0 ? cu : side == 1 ? cv : side == 2 ? -cu : -cv;
+          int32_t A = side == 0 ? u : side == 1 ? v : side == 2 ? -u : -v;
+          for (; x < here; x++, O += out, A += aside) {
+            const int32_t wide = O >> 8, off = A >> 8, one = over(wide);
+            int32_t d = wide, lit = plain;
+            if (round) {
+              const int32_t t = (size_(off) * one) >> 13;  // to a circle it is longer by the slope, Q8
+              d += ((((wide * t) >> 8) * (10 + ((96 * t) >> 8)) >> 8) * round) >> 8;
+            }
+            const int32_t in = radius - d;
+            if (in <= 0) {
+              if (in > -SOFT) {
+                Part& o = partly(x);
+                o.shade = least(o.shade, 256 - (((SOFT + in) * (220 - (lit >> 1)) * 43) >> 16));
+              }
+              keep(x, x + 1);
+              continue;
+            }
+            if (round) lit += ((clip((((((U + x * cu) >> 8) * q.lu + ((V + x * cv) >> 8) * q.lv) >> 12) * over(d) >> 16) + 140, 0, 255) - lit) * round) >> 8;
+            uint32_t p = ((uint32_t)(d * per) >> 8) + ph;
+            if (arms) p += (uint32_t)(clip(((off * one) >> 6) + 32768, 0, 65535) * arms * q.hand);
+            p >>= 11;
+            const uint32_t* const at = dyes + ((lit >> 3) << 8);
+            uint32_t dye = at[p & 255];
+            if (in < 640) dye = in < 384 ? at[p & 224] : blend(dye, at[p & 224], (640 - in) >> 3);
+            if (in >= 256 && !parted[x]) PFCanvas::setPixel(x, y, dye >> 16, dye >> 8, dye);
+            else if (!lay(x, y, dye, in)) keep(x, x + 1);
+          }
+        }
+        if (stop < ends) keep(stop, ends);
       }
-      PFCanvas::setPixel(x, y, r, g, b);
+      opens = rests;
+      uint8_t(*const spare)[2] = open;
+      open = rest, rest = spare;
     }
   }
   PFCanvas::present();

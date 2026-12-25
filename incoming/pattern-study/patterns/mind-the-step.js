@@ -58,7 +58,7 @@ const blend = (a, b, q) => {
   return (rb & 0xff00ff) | (g & 0xff00);
 };
 
-// Every colour there is: which of the eight steps, how squarely its side faces the lamp in 32nds, and how far across the step from its edge in 32nds.
+// Every colour there is: how squarely a side faces the lamp in 32nds, which of the eight steps, and how far across the step from its edge in 32nds.
 function paint(s, hollow, step) {
   s.hollow = hollow, s.step = step;
   const solid = hollow < 0 ? -hollow : 0, slab = 256 - (hollow > 0 ? (hollow * 244) >> 8 : 0);
@@ -78,7 +78,7 @@ function paint(s, hollow, step) {
           const b = (mid(mid(of(EDGE[0]), of(EDGE[1]), lit), of(EDGE[2]), hot) * bright) >> 8;
           c |= clip(mid(a, b, e), 0, 255) << k;
         }
-        s.LUT[(t << 10) | (l << 5) | f] = c;
+        s.LUT[(l << 8) | (t << 5) | f] = c;
       }
     }
   }
@@ -175,24 +175,24 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) {
       let r = 0, g = 0, b = 0, left = 256, shade = 256;
       for (const q of row) {
-        const u = (q.u + x * 4 * q.c) >> 8, v = (q.v - x * 4 * q.d) >> 8, au = abs(u), av = abs(v), wide = au > av ? au : av;
-        let d = wide; // how far out, to a square's side
+        const U = q.u + x * 4 * q.c, V = q.v - x * 4 * q.d, side = U + V > 0 ? (U > V ? 1 : 2) : U > V ? 0 : 3; // top, right, bottom or left
+        const wide = (side === 1 ? U : side === 2 ? V : side === 3 ? -U : -V) >> 8, off = (side === 0 ? U : side === 1 ? V : side === 2 ? -U : -V) >> 8;
+        let d = wide, lit = q.lit[side]; // how far out, to a square's side
         if (round) {
-          const t = ((au > av ? av : au) * over(wide)) >> 13; // to a circle it is longer by the slope, Q8
+          const t = (abs(off) * over(wide)) >> 13; // to a circle it is longer by the slope, Q8
           d += ((((wide * t) >> 8) * (10 + ((96 * t) >> 8)) >> 8) * round) >> 8;
         }
-        const side = au > av ? (u > 0 ? 1 : 3) : v > 0 ? 2 : 0, in_ = q.r - d;
-        let lit = q.lit[side];
+        const in_ = q.r - d;
         if (in_ <= 0) {
           if (in_ > -SOFT) shade = Math.min(shade, 256 - (((SOFT + in_) * (220 - (lit >> 1)) * 43) >> 16));
           continue;
         }
-        if (round) lit += ((clip((((u * q.lu + v * q.lv) >> 12) * over(d) >> 16) + 140, 0, 255) - lit) * round) >> 8;
+        if (round) lit += ((clip(((((U >> 8) * q.lu + (V >> 8) * q.lv) >> 12) * over(d) >> 16) + 140, 0, 255) - lit) * round) >> 8;
         let p = ((d * per) >>> 8) + q.ph;
-        if (arms) p += clip((((side === 0 ? u : side === 1 ? v : side === 2 ? -u : -v) * over(wide)) >> 6) + 32768, 0, 65535) * arms * q.f.hand;
-        const face = (((p >>> 16) & 7) << 10) | ((lit >> 3) << 5);
-        let dye = LUT[face | ((p >>> 11) & 31)];
-        if (in_ < 640) dye = in_ < 384 ? LUT[face] : blend(dye, LUT[face], (640 - in_) >> 3); // a flight ends in an edge too
+        if (arms) p += clip(((off * over(wide)) >> 6) + 32768, 0, 65535) * arms * q.f.hand;
+        const face = (lit >> 3) << 8, rim = face | ((p >>> 11) & 224);
+        let dye = LUT[face | ((p >>> 11) & 255)];
+        if (in_ < 640) dye = in_ < 384 ? LUT[rim] : blend(dye, LUT[rim], (640 - in_) >> 3); // a flight ends in an edge too
         const w = Math.min(in_, left), m = (w * shade) >> 8;
         r += ((dye >> 16) * m) >> 8, g += (((dye >> 8) & 255) * m) >> 8, b += ((dye & 255) * m) >> 8;
         left -= w, shade = 256;
