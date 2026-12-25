@@ -176,7 +176,7 @@ export function draw(display, params) {
   const roll = mix(140, 70, clip((1280 - deep) >> 2, 0, 256));
   const amp = mix(mix((gap * roll) >> 8, (gap * 8) >> 8, flat), (gap * 30) >> 8, tall), tilt = (((gap * 700) >> 8) * flat) >> 8, pet = (((gap * 210) >> 8) * tall) >> 8, stray = (gap * 60) >> 8;
   const most = ((amp * 290) >> 8) + tilt + pet + (stray >> 1) + 8;
-  // the light by how far below the edge, in quarters of an LED
+  // the light by how far below the edge, in quarters of an LED: the same all the way down, or only a thread
   const thread = clip(-k4, 0, 256), mist = clip(((k4 - 16) * 274) >> 8, 0, 256), fill = Math.max(5, gapLed);
   for (let i = 0; i <= 256; i++) {
     const z = Math.floor((i * 256) / (4 * fill));

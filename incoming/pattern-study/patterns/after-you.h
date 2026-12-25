@@ -11,19 +11,20 @@
 //
 // Cost. Everything is integers. A tick, 60 a second, moves four knobs and
 // four angles by an add each and has one division. A frame works out the edge
-// of every sheet on the panel, about ten at the opening and 30 at most, at 65
-// places, or at 129 while the heart they come from is on the panel: two sines
-// and three multiplies a place, and one more of each where K1 is off its
-// middle. The light on an edge comes from how steep it is there: eight
-// multiplies a place and one lookup, with no root and no division. Each edge
-// is kept no lower than the ones in front of it, so an LED starts at the sheet
-// its neighbour showed and moves up or down from there, a step at most as a
-// rule. It takes three multiplies to find how far under the edge it is, and
-// stops there if that is where the light has ended. Otherwise four lookups and
-// two multiplies make its colour, and an LED on an edge mixes two of those.
-// Where an LED lies from the heart is a logarithm and an angle, one division,
-// kept in 32 KB of PSRAM and worked out again only while K3 moves. The colours
-// take 16 KB more. No libm, and nothing is allocated after setup().
+// of every sheet on the panel, about twelve at the opening and 30 at most, at
+// 65 places, or at 129 while the heart they come from is on the panel: two
+// sines and three multiplies a place, and one more of each where K1 is off its
+// middle. How bright a sheet is under a place comes from how steep the edge is
+// there: eight multiplies and one lookup, with no root and no division, and
+// none of it where the sheet is behind another. Each edge is kept no lower
+// than the ones in front of it, so an LED starts at the sheet its neighbour
+// showed and moves up or down from there, a step at most as a rule. An LED
+// takes three multiplies to find how far it is under that edge and over the
+// next, two for the light and its shadow, and four lookups. The one on an edge
+// mixes two of those. Where an LED lies from the heart is a logarithm and an
+// angle, one division, kept in 32 KB of PSRAM and worked out again only while
+// K3 moves. The colours take 16 KB more. No libm, and nothing is allocated
+// after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -245,7 +246,7 @@ void draw() {
   const int32_t roll = mix(140, 70, clip((1280 - deep) >> 2, 0, 256));
   const int32_t amp = mix(mix((gap * roll) >> 8, (gap * 8) >> 8, flat), (gap * 30) >> 8, tall), tilt = (((gap * 700) >> 8) * flat) >> 8, pet = (((gap * 210) >> 8) * tall) >> 8, stray = (gap * 60) >> 8;
   const int32_t most = ((amp * 290) >> 8) + tilt + pet + (stray >> 1) + 8;
-  // the light by how far below the edge, in quarters of an LED
+  // the light by how far below the edge, in quarters of an LED: the same all the way down, or only a thread
   const int32_t thread = clip(-k4, 0, 256), mist = clip(((k4 - 16) * 274) >> 8, 0, 256), fill = imax(5, gapLed);
   for (int32_t i = 0; i <= 256; i++) {
     const int32_t z = (i * 256) / (4 * fill);
