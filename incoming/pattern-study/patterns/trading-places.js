@@ -100,17 +100,21 @@ function row(s, id, cy, big) {
     const r = hash(s.seed, id, 3 + j), b0 = (j - 2) * apart + ((apart * ((g >>> 8) & 255)) >> 8) + ((r & 255) - 128) * 5;
     const b = gust(s, ((b0 * 25 - cy * 20) >> 8) * 4);
     let X = b0, Y = cy + (((X - 8192) * (slope - 1043)) >> 16) + (((r >>> 8) & 255) - 128) * 4, len = l, half = w;
-    let a = (odd ? -16384 : 0) + dir * 2500 + (slope >> 1) + (((b * 16000) >> 8) * dir) + ((sin((s.ph[3] >>> 16) + ((X * 300) >> 8) + ph) * 900) >> 14);
+    let a = (odd ? -16384 : 0) + dir * 3700 + (slope >> 1) + (((b * 16000) >> 8) * dir) + ((sin((s.ph[3] >>> 16) + ((X * 300) >> 8) + ph) * 900) >> 14);
     if (round && (j + 1) & 2) len = mix(l, 0, gone), half = mix(w, 0, gone);
     if (up) {
       const X2 = (((j * 2 - 3) * 1050 * Math.max(205, big)) >> 8) + odd * 1024, b2 = gust(s, ((X2 * 208) >> 8) - ((cy * 104) >> 8));
       X = mix(X, X2, up), Y = mix(Y, cy, up);
       a = turn(a, -16384 + ((sin((s.ph[4] >>> 16) + ((X2 * 626 + cy * 313) >> 8)) * 3650) >> 14) + ((b2 * 6258) >> 8), up);
     }
-    if (over) {
-      const t = j * 8192 + odd * 4096, l2 = j < 8 ? Math.min((out * 116) >> 8, clip(27000 - out, 0, 7000)) : 0;
-      X = mix(X, 8192 + ((cos(t) * out) >> 14), over), Y = mix(Y, 16384 + ((sin(t) * out) >> 14), over);
-      a = turn(a, t + 16384 - dir * 3000, over), half = mix(half, div(half * l2, Math.max(1, len)), over), len = mix(len, l2, over);
+    if (over) { // one at a time they grow small in the row and large again in the ring
+      const e = clip(over * 6 - ((r >>> 16) & 255) * 5, 0, 256) * 2 - 256, grown = e < 0 ? -e : e;
+      if (e >= 0) {
+        const t = j * 8192 + odd * 4096, l2 = j < 8 ? Math.min((out * 116) >> 8, clip(27000 - out, 0, 7000)) : 0;
+        X = 8192 + ((cos(t) * out) >> 14), Y = 16384 + ((sin(t) * out) >> 14), a = t + 16384 - dir * 3000;
+        half = div(half * l2, Math.max(1, len)), len = l2;
+      }
+      len = (len * grown) >> 8, half = (half * grown) >> 8;
     }
     if (len > 800 && half > 60) blade(s.P, X, Y, a, len, Math.min(half, len), soft);
   }
@@ -139,7 +143,7 @@ export function draw(display, params) {
   for (let n = -div(far, gap) - 1; n * gap <= far + gap; n++) row(s, s.row + n, down + n * gap, big);
   for (let i = 0; i < 2; i++) if (s.ring[i]) blade(P, 8064, 16256, 0, s.ring[i] * 270, s.ring[i] * 270, 512);
   // the line between the sky and the dark, never quite straight and never quite still
-  const an = -2800 + ((sw(5) * 2600 + sw(6) * 1600) >> 14), nx = sin(an), ny = -cos(an), of = ((sw(7) * 5120 + sw(8) * 3072) >> 14) + ((k4 * 28160) >> 8) + 1000, shine = k4 * 88; // the light stays behind when the line goes
+  const an = -6200 + ((sw(5) * 2300 + sw(6) * 1300) >> 14), nx = sin(an), ny = -cos(an), of = ((sw(7) * 7600 + sw(8) * 4600) >> 14) + ((k4 * 28160) >> 8) + 1000, shine = k4 * 88; // the light stays behind when the line goes
   for (let x = 0; x < W; x++) {
     const X = x * 256 - 8064, wave = of + ((sin((ph[9] >>> 16) - X * 2) * 1280) >> 14);
     for (let y = 0; y < H; y++) {
