@@ -12,14 +12,15 @@
 // Cost. Everything is integers. A tick, 60 a second, moves four knobs, five
 // slow angles and sixteen waves of light, an add or two each. A seed takes four
 // sines, a dozen table lookups and, for each of the eight or so waves on
-// their way, four multiplies and a root from a table. A hundred
-// and fifty seeds are on the panel at the opening and about five hundred with
+// their way, four multiplies and a root from a table. Ninety
+// seeds are on the panel at the opening and about a hundred and eighty with
 // Seeds at the top. A seed is then drawn as a leaning oval: two 64-bit and
 // three 32-bit divisions and a root for the whole of it, two multiplies and a
 // lookup for each line, and for each LED under it two multiplies, a lookup and
-// a compare. Five hundred small seeds are the heaviest setting. The broad arms
-// at the left end of Turn come close to it, since there the ovals lie over each
-// other eight deep. Where a seed stands on the cup or the egg is a table of 170
+// a compare. The broad arms at the left end of Turn are the heaviest setting,
+// since there the ovals lie over each other eight deep, and more so on the flat
+// field near 0.2 of Cup. How bright a seed is from its middle to its rim is a
+// table of 257 places, made again for each frame. Where a seed stands on the cup or the egg is a table of 170
 // places, worked out again only while Cup turns. Dark LEDs are not drawn. Static
 // memory holds it all. No libm, and nothing is allocated.
 
@@ -103,7 +104,6 @@ void setup() {
   for (int32_t i = 0; i < 64; i++) RISE[i] = ((64 - i) * (64 - i) * (64 + 2 * i)) >> 10;
   for (int32_t i = 0; i <= 256; i++) {
     BULGE[i] = root(65536 - i * i);
-    EDGE[i] = imin(256, ((256 - i) * 460) >> 8);
     SWELL[i] = root(i * 256);
   }
   for (int32_t i = 0; i < 1024; i++) NEAR_[i] = root((uint32_t)i * 65536u);
@@ -127,8 +127,8 @@ static void lay() {
   p.x = (cos16(from) * 34 * off) >> 14, p.y = (sin16(from) * 50 * off) >> 14;
   p.r = -327680;
   p.k = 214 + ((m >> 24) & 41);
-  p.w = 96 + ((m >> 20) & 63);
-  next_ = 220 + (m >> 16) / 420;
+  p.w = 262 + ((m >> 20) & 63);
+  next_ = 330 + (m >> 16) / 280;
 }
 static void step() {
   for (int32_t i = 0; i < 4; i++) k_[i] += (want[i] - k_[i]) >> 2;
@@ -142,7 +142,7 @@ static void step() {
   if (born >= 65536) born -= 65536, base -= (uint32_t)turn;
   if (--next_ <= 0) lay();
   for (Lit& p : P)
-    if (p.k) p.r += 420 + (p.r > 0 ? p.r >> 12 : 0);
+    if (p.k) p.r += 280 + (p.r > 0 ? p.r >> 12 : 0);
   if (flash < FLASH) flash += 2400;
 }
 // Where a seed so many LEDs out on the flat field stands on the cup or the egg, how large it is there, how much it is foreshortened, how dark.
@@ -227,12 +227,15 @@ void draw() {
   const int32_t k1 = (k_[0] + 128) >> 8, k2 = (k_[1] + 128) >> 8, lie = (k_[2] + 128) >> 8, flat = lie < 0 ? ((lie * 156) >> 8) - 100 : ((lie * 356) >> 8) - 100, k3 = k1 > 0 && flat < 0 ? flat - ((flat * ((k1 * k1) >> 8)) >> 8) : flat, k4 = (k_[3] + 128) >> 8;
   const int32_t n = k1 < 0 ? -k1 : k1, row = (n * n) >> 8;
   if (k4 * 512 + (k1 < 0 ? row : 0) != cup) sow(k4, k1 < 0 ? row : 0);
-  // how far apart the seeds stand, Q8: 10 LEDs, 4.5 at two, 2.5; and which side the egg is lit from
-  const int32_t sown = k2 < 512 ? 1152 + (((512 - k2) * (512 - k2) * 900) >> 18) + (((512 - k2) * 500) >> 9) : 1152 - (((k2 - 512) * 500) >> 9);
+  // how far apart the seeds stand, Q8: 11.5 LEDs, 5.2 at two, 3.8; and which side the egg is lit from
+  const int32_t sown = k2 < 512 ? 1340 + (((512 - k2) * (512 - k2) * 1100) >> 18) + (((512 - k2) * 500) >> 9) : 1340 - (((k2 - 512) * 380) >> 9);
   const int32_t ball = clip(((k4 - 51) * 320) >> 8, 0, 256), egg = 256 + ((ball * 140) >> 8);
   const int32_t cx = 8064 + ((sin16(ph[0] >> 16) * (1024 - ball * 3)) >> 14), cy = 16256 + ((sin16(ph[1] >> 16) * 3072) >> 14), side = (int32_t)((ph[2] >> 16) + (sin16(ph[4] >> 16) >> 1)) & 65535;
-  const int32_t apart = k1 < 0 ? mix(sown, k2 < 512 ? (sown * 212) >> 8 : 954 - (((k2 - 512) * 220) >> 9), row) : (sown * (256 + ((row * 60) >> 8))) >> 8;
-  const int32_t long_ = k3 < 0 ? 256 - ((k3 * 486) >> 8) : 256 - ((k3 * 102) >> 8), swell = k4 < 15 ? 25 + (((15 - k4) * 44) >> 8) : (imax(0, 51 - k4) * 178) >> 8;
+  const int32_t apart = k1 < 0 ? mix(sown, k2 < 512 ? (sown * 182) >> 8 : 952 - (((k2 - 512) * 60) >> 9), row) : (sown * (256 + ((row * 60) >> 8) - ((ball * 76) >> 8))) >> 8;
+  const int32_t long_ = k3 < 0 ? 256 - ((k3 * 420) >> 8) + ((imax(0, -100 - k3) * 340) >> 8) : 256 - ((k3 * 102) >> 8), swell = k4 < 15 ? 25 + (((15 - k4) * 32) >> 8) : (imax(0, 51 - k4) * 178) >> 8;
+  // a seed glows from its middle and fades to its rim, but where the petals should close up it is at its full light sooner
+  const int32_t full = 278 + ((k1 < 0 ? row * 150 : 0) >> 8) + (k4 < 15 ? ((15 - k4) * 100) >> 8 : 0) + (k3 > 0 ? (k3 * 90) >> 8 : 0);
+  for (int32_t i = 0; i <= 256; i++) EDGE[i] = imin(256, ((256 - i) * full) >> 8);
   uint32_t angle = base;
   for (int32_t i = 0; i < MOST; i++, angle += (uint32_t)turn) {
     const int32_t far_ = (apart * (ROOT[i] + (((ROOT[i + 1] - ROOT[i]) * (born >> 8)) >> 8))) >> 10, o = far_ >> 8, f = far_ & 255;
@@ -243,7 +246,7 @@ void draw() {
     const int32_t size = (apart * (S[o] + (((S[o + 1] - S[o]) * f) >> 8))) >> 8, most = 1024 + 4 * size + (k1 < 0 ? r >> 1 : 0);
     if (x < -most || y < -most || x > FRAME_W * 256 + most || y > FRAME_H * 256 + most) continue;
     // how much of the light it holds
-    int32_t w = 40;
+    int32_t w = 9;
     const int32_t mx = x - cx, my = y - cy, bent = (sin16((((mx * 5 + my * 3) >> 4) + (int32_t)(ph[3] >> 16)) & 65535) * 900) >> 14;
     for (const Lit& p : P) {
       if (!p.k || p.r > 1024000) continue;  // long gone past the corner
@@ -262,8 +265,8 @@ void draw() {
     const int32_t lean = cos16(a - side);
     w = (w * (220 + ((lean * 36) >> 14))) >> 8;
     const int32_t day = ball ? 256 + (ball >> 2) - ((ball * clip(64 - ((lean * (r >> 5)) >> 14), 0, 140)) >> 8) : 256;
-    const int32_t big = (size * (41 + swell + ((SWELL[w] * (118 + swell)) >> 8)) * (256 + (ball >> 2))) >> 16, lit = ((((36 + ((w * 219) >> 8)) * day) >> 8) * (D[o] + (((D[o + 1] - D[o]) * f) >> 8))) >> 8;
-    const int32_t round = k3 < 0 ? (k3 < -128 ? 199 + (((k3 + 128) * 208) >> 8) : 256 + ((k3 * 115) >> 8)) : 256 + ((((k3 * imin(256, (r * 21) >> 8)) >> 8) * 666) >> 8);
+    const int32_t big = (size * (41 + swell + ((SWELL[w] * (118 + swell)) >> 8)) * (256 + (ball >> 2))) >> 16, lit = ((((8 + ((ball * 90) >> 8) + ((w * 247) >> 8)) * day) >> 8) * (D[o] + (((D[o + 1] - D[o]) * f) >> 8))) >> 8;
+    const int32_t round = k3 < 0 ? (k3 < -128 ? 199 + (((k3 + 128) * 90) >> 8) : 256 + ((k3 * 115) >> 8)) : 256 + ((((k3 * imin(256, (r * 21) >> 8)) >> 8) * 900) >> 8);
     // near the middle a seed is rounder, or they would run together
     int32_t out = imax(128, (((big * (256 + (((long_ - 256) * imin(256, r >> 4)) >> 8))) >> 8) * (Q[o] + (((Q[o + 1] - Q[o]) * f) >> 8))) >> 8) + 115;
     int32_t over = imax(128, (big * round) >> 8);

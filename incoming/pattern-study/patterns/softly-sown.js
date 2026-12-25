@@ -2,7 +2,7 @@
 // Title:   Softly Sown
 // Family:  phyllotaxis
 // Fabric:  seedhead
-// Idea:    Seeds of light, each a grain pointing outward, come up one by one in the middle of the dark, each a golden angle round from the last, and drift apart to fill the panel; slow waves of peach light come in from the side and pass across them, and each seed swells as it is touched and sinks back through plum into navy.
+// Idea:    Seeds of light, each a grain pointing outward, come up one by one in the middle of the dark, each a golden angle round from the last, and drift apart to fill the panel; slow waves of peach light come in from the side and pass across them, and each seed swells and glows from its middle as it is touched, then sinks back through plum into a navy that is almost the dark.
 // Author:  patternflow-lab
 // Date:    2026-12-25
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -13,8 +13,8 @@
 // @knobs Turn=-1..1, Seeds=0..4, Lay=-1..1, Cup=-1..1
 //
 // Knob 1: Turn. How far round each seed comes up from the one before. At 0 it is the golden angle and no two line up; toward -1 the seeds fall in behind each other and close up into eight broad petals that curl like a shell; at 1 they hang in thirteen strings of beads that bow a little.
-// Knob 2: Seeds. How many there are. At 0 about thirty large ones; at 2 a hundred and fifty; at 4 a fine sowing of five hundred.
-// Knob 3: Lay. How a seed lies. At -1 each is a needle pointing out from the middle; at 0 a grain of barley, still pointing out; near 0.3 it is round; at 1 it is stretched the way round, and the seeds close up into rings.
+// Knob 2: Seeds. How many there are. At 0 about eighteen large ones; at 2 ninety; at 4 a finer sowing of a hundred and eighty.
+// Knob 3: Lay. How a seed lies. At -1 each is a needle pointing out from the middle; at 0 a grain of barley, still pointing out; near 0.3 it is round; at 1 it is a long thin leaf laid the way round, and the seeds weave into rings.
 // Knob 4: Cup. What they are sown on. At -1 a deep cup, tiny in the middle and huge at the rim, so the petals close up into a dahlia; at the opening a shallow one; near 0.2 a flat field; at 1 the outside of an egg that hangs in the dark.
 // Buttons: K1 tap sends one broad ring out from the middle, faster than the waves, and the whole head lights up behind it and sinks back.
 
@@ -60,8 +60,7 @@ const RISE = new Int32Array(64); // the light ahead of a wave, Q8, 64 steps to 2
 for (let i = 0; i < 64; i++) RISE[i] = ((64 - i) * (64 - i) * (64 + 2 * i)) >> 10;
 const BULGE = new Int32Array(257); // how wide a round thing is so far from its middle, Q8
 for (let i = 0; i <= 256; i++) BULGE[i] = root(65536 - i * i);
-const EDGE = new Int32Array(257); // how bright a seed is by the square of the way out, Q8
-for (let i = 0; i <= 256; i++) EDGE[i] = Math.min(256, ((256 - i) * 460) >> 8);
+const EDGE = new Int32Array(257); // how bright a seed is by the square of the way out, Q8, filled in for each frame
 const SWELL = new Int32Array(257); // the root of how much light a seed holds, Q8
 for (let i = 0; i <= 256; i++) SWELL[i] = root(i * 256);
 const NEAR = new Int32Array(1024); // the root of the top bits of a number, Q8
@@ -95,8 +94,8 @@ function lay(s) {
   p.x = (cos(from) * 34 * off) >> 14, p.y = (sin(from) * 50 * off) >> 14;
   p.r = -327680;
   p.k = 214 + ((m >>> 24) & 41);
-  p.w = 96 + ((m >>> 20) & 63);
-  s.next = 220 + Math.floor((m >>> 16) / 420);
+  p.w = 262 + ((m >>> 20) & 63);
+  s.next = 330 + Math.floor((m >>> 16) / 280);
 }
 function step(s) {
   const { k, want, ph } = s;
@@ -110,7 +109,7 @@ function step(s) {
   s.born += 1200;
   if (s.born >= 65536) s.born -= 65536, s.base = (s.base - s.turn) >>> 0;
   if (--s.next <= 0) lay(s);
-  for (const p of s.P) if (p.k) p.r += 420 + (p.r > 0 ? p.r >> 12 : 0);
+  for (const p of s.P) if (p.k) p.r += 280 + (p.r > 0 ? p.r >> 12 : 0);
   if (s.flash < FLASH) s.flash += 2400;
 }
 // Where a seed so many LEDs out on the flat field stands on the cup or the egg, how large it is there, how much it is foreshortened, how dark.
@@ -190,12 +189,15 @@ export function draw(display, params) {
   const k1 = (s.k[0] + 128) >> 8, k2 = (s.k[1] + 128) >> 8, lie = (s.k[2] + 128) >> 8, flat = lie < 0 ? ((lie * 156) >> 8) - 100 : ((lie * 356) >> 8) - 100, k3 = k1 > 0 && flat < 0 ? flat - ((flat * ((k1 * k1) >> 8)) >> 8) : flat, k4 = (s.k[3] + 128) >> 8;
   const n = k1 < 0 ? -k1 : k1, row = (n * n) >> 8;
   if (k4 * 512 + (k1 < 0 ? row : 0) !== s.cup) sow(s, k4, k1 < 0 ? row : 0);
-  // how far apart the seeds stand, Q8: 10 LEDs, 4.5 at two, 2.5; and which side the egg is lit from
-  const sown = k2 < 512 ? 1152 + (((512 - k2) * (512 - k2) * 900) >> 18) + (((512 - k2) * 500) >> 9) : 1152 - (((k2 - 512) * 500) >> 9);
+  // how far apart the seeds stand, Q8: 11.5 LEDs, 5.2 at two, 3.8; and which side the egg is lit from
+  const sown = k2 < 512 ? 1340 + (((512 - k2) * (512 - k2) * 1100) >> 18) + (((512 - k2) * 500) >> 9) : 1340 - (((k2 - 512) * 380) >> 9);
   const ball = clip(((k4 - 51) * 320) >> 8, 0, 256), egg = 256 + ((ball * 140) >> 8);
   const cx = 8064 + ((sin(ph[0] >>> 16) * (1024 - ball * 3)) >> 14), cy = 16256 + ((sin(ph[1] >>> 16) * 3072) >> 14), side = ((ph[2] >>> 16) + (sin(ph[4] >>> 16) >> 1)) & 65535;
-  const apart = k1 < 0 ? mix(sown, k2 < 512 ? (sown * 212) >> 8 : 954 - (((k2 - 512) * 220) >> 9), row) : (sown * (256 + ((row * 60) >> 8))) >> 8;
-  const long = k3 < 0 ? 256 - ((k3 * 486) >> 8) : 256 - ((k3 * 102) >> 8), swell = k4 < 15 ? 25 + (((15 - k4) * 44) >> 8) : (Math.max(0, 51 - k4) * 178) >> 8;
+  const apart = k1 < 0 ? mix(sown, k2 < 512 ? (sown * 182) >> 8 : 952 - (((k2 - 512) * 60) >> 9), row) : (sown * (256 + ((row * 60) >> 8) - ((ball * 76) >> 8))) >> 8;
+  const long = k3 < 0 ? 256 - ((k3 * 420) >> 8) + ((Math.max(0, -100 - k3) * 340) >> 8) : 256 - ((k3 * 102) >> 8), swell = k4 < 15 ? 25 + (((15 - k4) * 32) >> 8) : (Math.max(0, 51 - k4) * 178) >> 8;
+  // a seed glows from its middle and fades to its rim, but where the petals should close up it is at its full light sooner
+  const full = 278 + ((k1 < 0 ? row * 150 : 0) >> 8) + (k4 < 15 ? ((15 - k4) * 100) >> 8 : 0) + (k3 > 0 ? (k3 * 90) >> 8 : 0);
+  for (let i = 0; i <= 256; i++) EDGE[i] = Math.min(256, ((256 - i) * full) >> 8);
   let angle = s.base;
   for (let i = 0; i < MOST; i++, angle = (angle + s.turn) >>> 0) {
     const far = (apart * (ROOT[i] + (((ROOT[i + 1] - ROOT[i]) * (s.born >> 8)) >> 8))) >> 10, o = far >> 8, f = far & 255;
@@ -206,7 +208,7 @@ export function draw(display, params) {
     const size = (apart * (S[o] + (((S[o + 1] - S[o]) * f) >> 8))) >> 8, most = 1024 + 4 * size + (k1 < 0 ? r >> 1 : 0);
     if (x < -most || y < -most || x > W * 256 + most || y > H * 256 + most) continue;
     // how much of the light it holds
-    let w = 40;
+    let w = 9;
     const mx = x - cx, my = y - cy, bent = (sin((((mx * 5 + my * 3) >> 4) + (ph[3] >>> 16)) & 65535) * 900) >> 14;
     for (let j = 0; j < NP; j++) {
       const p = s.P[j];
@@ -223,8 +225,8 @@ export function draw(display, params) {
     }
     w = (w * (220 + ((cos(a - side) * 36) >> 14))) >> 8;
     const day = ball ? 256 + (ball >> 2) - ((ball * clip(64 - ((cos(a - side) * (r >> 5)) >> 14), 0, 140)) >> 8) : 256;
-    const big = (size * (41 + swell + ((SWELL[w] * (118 + swell)) >> 8)) * (256 + (ball >> 2))) >> 16, lit = ((((36 + ((w * 219) >> 8)) * day) >> 8) * (D[o] + (((D[o + 1] - D[o]) * f) >> 8))) >> 8;
-    const round = k3 < 0 ? (k3 < -128 ? 199 + (((k3 + 128) * 208) >> 8) : 256 + ((k3 * 115) >> 8)) : 256 + ((((k3 * Math.min(256, (r * 21) >> 8)) >> 8) * 666) >> 8);
+    const big = (size * (41 + swell + ((SWELL[w] * (118 + swell)) >> 8)) * (256 + (ball >> 2))) >> 16, lit = ((((8 + ((ball * 90) >> 8) + ((w * 247) >> 8)) * day) >> 8) * (D[o] + (((D[o + 1] - D[o]) * f) >> 8))) >> 8;
+    const round = k3 < 0 ? (k3 < -128 ? 199 + (((k3 + 128) * 90) >> 8) : 256 + ((k3 * 115) >> 8)) : 256 + ((((k3 * Math.min(256, (r * 21) >> 8)) >> 8) * 900) >> 8);
     // near the middle a seed is rounder, or they would run together
     let out = Math.max(128, (((big * (256 + (((long - 256) * Math.min(256, r >> 4)) >> 8))) >> 8) * (Q[o] + (((Q[o + 1] - Q[o]) * f) >> 8))) >> 8) + 115;
     let over = Math.max(128, (big * round) >> 8);
