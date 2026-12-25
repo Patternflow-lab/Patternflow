@@ -120,15 +120,11 @@ function disc(L, x, y, r, turn, ca, sa, square, leaf, reach, end, warm) {
       }
       continue;
     }
-    let u = (((dx * ct + dy * st) >> 14) * per) >> 4, v = (((dy * ct - dx * st) >> 14) * per) >> 4, on = 0;
+    let u = (((dx * ct + dy * st) >> 14) * per) >> 4, v = (((dy * ct - dx * st) >> 14) * per) >> 4;
     for (; i <= x1; i++, p++, u += du, v += dv, l += dl) {
       const a = u >> 10, q = v < 0 ? -v >> 10 : v >> 10, A = a * a, B = q * q;
       const z = (A + B - ((square * (A < B ? A : B)) >> 8) + bow * q) >> 12;
-      if (z >= end) {
-        if (on) break;
-        continue;
-      }
-      on = 1;
+      if (z >= end) continue;
       const w = (T[z] * SIDE[(l >> 13) + 256]) >> 8;
       L[p] += w * 65536 + (warm ? w : 0);
     }
