@@ -23,17 +23,19 @@ const NX = 34, NY = 66, N = NX * NY; // the colours are fought out at every seco
 const TICK = 33333; // microseconds, 30 ticks a second; in each every other node has its turn, as on the black squares of a chessboard and then the white
 const ONE = 16384; // a node that is all one colour
 const PACE = 120; // how fast one colour eats the next, Q10 a turn
+const EAT = 13; // how hard the one that eats it wears a colour down, in quarters: at 16 the hooks turn for ever as they are, at 12 they fall to pieces
+const WIND = 16; // how hard the wind blows, Q10 a turn
 const THIN = 320; // a colour thinner than this dies out
 const HOLD = 22; // how hard the order holds a node it has reached
 const TOP = 60000; // how light a colour arrives, of 65535
-// each colour from what is left of it when it is eaten to its own front: dusty blue, brick, leaf
+// each colour from what is left of it when it is eaten to its own front: night, rose, silver
 const ENAMEL = [
-  0x0a0a24, 0x28346c, 0x5880b0, 0xa8d0e0, 0xffffff,
-  0x1a0a08, 0x6c2c20, 0xc87048, 0xf4c090, 0xfffae8,
-  0x020c10, 0x0c3e40, 0x248468, 0x88dc9c, 0xf4ffe6,
+  0x02030a, 0x06142c, 0x0c3058, 0x2c80b0, 0xd8fcff,
+  0x120610, 0x582040, 0xc85c80, 0xffc0b8, 0xfffcf4,
+  0x0a0c1c, 0x303c68, 0x7c94bc, 0xd4e8f8, 0xffffff,
 ];
 const COS = [11585, 13255, 14189, 15137], SINE = [11585, 9630, 8192, 6270]; // the second mirror, an eighth, a tenth, a twelfth and a sixteenth of a turn from the first
-const DRIFT = [4560000, 3660000, 2960000]; // how fast the pace of the place wanders, 2^32 a turn
+const DRIFT = [4560000, 3660000, 2960000]; // how fast the pace of the place and the wind wander, 2^32 a turn
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SIN = new Int32Array(257); // Q14, Bhaskara's rational sine
@@ -63,7 +65,7 @@ for (let q = 0; q < 3; q++) for (let i = 0; i < 256; i++) {
 function newState() {
   return {
     A: new Int16Array(N), B: new Int16Array(N), C: new Int16Array(N), L: new Uint16Array(N), V: new Uint16Array(N), far: new Int16Array(N),
-    MI: new Int16Array(W * H), MF: new Uint8Array(W * H), RX: new Int32Array(NX), k: new Int32Array(4), ph: new Uint32Array(3), share: new Int32Array(3),
+    MI: new Int16Array(W * H), MF: new Uint8Array(W * H), RX: new Int32Array(NX), WY: new Int32Array(NX), k: new Int32Array(4), ph: new Uint32Array(3), share: new Int32Array(3),
     dir: 0, turn: 0, rush: 0, acc: 0, run: 0, odd: 0, lay: 0, fold: 9999, near: 0, next: 120, sx: 0, sy: 0, zx: 0, zy: 0, sq: 0, sz: 0, st: 999,
   };
 }
@@ -94,10 +96,10 @@ function begin(s) {
 }
 
 function step(s) {
-  const k1 = (s.k[0] + 128) >> 8, k2 = (s.k[1] + 128) >> 8, k3 = (s.k[2] + 128) >> 8, k4 = (s.k[3] + 128) >> 8, { A, B, C, L, V, far, RX, ph, share } = s;
+  const k1 = (s.k[0] + 128) >> 8, k2 = (s.k[1] + 128) >> 8, k3 = (s.k[2] + 128) >> 8, k4 = (s.k[3] + 128) >> 8, { A, B, C, L, V, far, RX, WY, ph, share } = s;
   const D = 26 + ((((((k2 * k2) >> 10) * k2) >> 10) * 112 + k2 * 88) >> 10); // how far a colour seeps in a turn, Q10
   for (let i = 0; i < 3; i++) ph[i] += DRIFT[i];
-  for (let x = 0; x < NX; x++) RX[x] = sin((ph[0] >>> 16) + x * 1500) >> 8;
+  for (let x = 0; x < NX; x++) RX[x] = sin((ph[0] >>> 16) + x * 1500) >> 8, WY[x] = (sin((ph[2] >>> 16) + x * 1700) * WIND) >> 14;
   s.run = (s.run + (s.dir ? 48592 : 560)) % 49152;
   s.lay = (s.lay + 1) % 36, s.odd ^= 1;
   const come = k1 < -8 ? (-8 - k1) * 10 : k1 > 8 ? (k1 - 8) * 3 : 0; // how far the order has come
@@ -107,13 +109,13 @@ function step(s) {
   const fresh = TOP - (k3 > 12 && s.lay >= 18 ? (k3 - 12) * 180 : 0);
   let na = 0, nb = 0, nc = 0;
   for (let y = 0; y < NY; y++) {
-    const ry = sin((ph[1] >>> 16) + y * 900), dn = y < NY - 1 ? NX : 0, upw = y ? NX : 0, sway = (y * 32) + (sin((ph[2] >>> 16) + y * 700) >> 7), rise = come - 2300 + y * 32;
+    const ry = sin((ph[1] >>> 16) + y * 900), wx = (sin((ph[1] >>> 16) + y * 1100 + 9000) * WIND) >> 14, dn = y < NY - 1 ? NX : 0, upw = y ? NX : 0, sway = (y * 32) + (sin((ph[2] >>> 16) + y * 700) >> 7), rise = come - 2300 + y * 32;
     for (let x = (y + s.odd) & 1, i = y * NX + x; x < NX; x += 2, i += 2) {
-      const o = x < NX - 1 ? 1 : 0, l = x ? 1 : 0, a = A[i], b = B[i], c = C[i], r = PACE + ((RX[x] * ry) >> 15);
+      const wy = WY[x], o = x < NX - 1 ? 1 : 0, l = x ? 1 : 0, a = A[i], b = B[i], c = C[i], r = PACE + ((RX[x] * ry) >> 15);
       const ea = back ? c : b, eb = back ? a : c, ec = back ? b : a, pa = back ? b : c, pb = back ? c : a, pc = back ? a : b; // who eats each, and whom it eats
-      let u = a + ((((a * (ONE - a - 3 * ea - (pa >> 3))) >> 14) * r + D * (A[i - l] + A[i + o] + A[i - upw] + A[i + dn] - 4 * a) + 512) >> 10);
-      let v = b + ((((b * (ONE - b - 3 * eb - (pb >> 3))) >> 14) * r + D * (B[i - l] + B[i + o] + B[i - upw] + B[i + dn] - 4 * b) + 512) >> 10);
-      let w = c + ((((c * (ONE - c - 3 * ec - (pc >> 3))) >> 14) * r + D * (C[i - l] + C[i + o] + C[i - upw] + C[i + dn] - 4 * c) + 512) >> 10);
+      let u = a + ((((a * (ONE - a - ((ea * EAT) >> 2) - (pa >> 3))) >> 14) * r + D * (A[i - l] + A[i + o] + A[i - upw] + A[i + dn] - 4 * a) + wx * (A[i - l] - A[i + o]) + wy * (A[i - upw] - A[i + dn]) + 512) >> 10);
+      let v = b + ((((b * (ONE - b - ((eb * EAT) >> 2) - (pb >> 3))) >> 14) * r + D * (B[i - l] + B[i + o] + B[i - upw] + B[i + dn] - 4 * b) + wx * (B[i - l] - B[i + o]) + wy * (B[i - upw] - B[i + dn]) + 512) >> 10);
+      let w = c + ((((c * (ONE - c - ((ec * EAT) >> 2) - (pc >> 3))) >> 14) * r + D * (C[i - l] + C[i + o] + C[i - upw] + C[i + dn] - 4 * c) + wx * (C[i - l] - C[i + o]) + wy * (C[i - upw] - C[i + dn]) + 512) >> 10);
       u = clip(u < THIN ? u - 24 : u, 0, ONE), v = clip(v < THIN ? v - 24 : v, 0, ONE), w = clip(w < THIN ? w - 24 : w, 0, ONE);
       if (come) {
         const slope = Math.abs(33 - x * 2) * 11, g = Math.min(HOLD, (k1 > 0 ? come - (far[i] >> 1) : rise + slope) >> 3);

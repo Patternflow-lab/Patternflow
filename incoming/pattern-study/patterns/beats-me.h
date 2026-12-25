@@ -44,17 +44,19 @@ constexpr int32_t NX = 34, NY = 66, N = NX * NY;  // the colours are fought out 
 constexpr int32_t TICK = 33333;                   // microseconds, 30 ticks a second; in each every other node has its turn, as on the black squares of a chessboard and then the white
 constexpr int32_t ONE = 16384;                    // a node that is all one colour
 constexpr int32_t PACE = 120;                     // how fast one colour eats the next, Q10 a turn
+constexpr int32_t EAT = 13;                        // how hard the one that eats it wears a colour down, in quarters: at 16 the hooks turn for ever as they are, at 12 they fall to pieces
+constexpr int32_t WIND = 16;                      // how hard the wind blows, Q10 a turn
 constexpr int32_t THIN = 320;                     // a colour thinner than this dies out
 constexpr int32_t HOLD = 22;                      // how hard the order holds a node it has reached
 constexpr int32_t TOP = 60000;                    // how light a colour arrives, of 65535
-// each colour from what is left of it when it is eaten to its own front: dusty blue, brick, leaf
+// each colour from what is left of it when it is eaten to its own front: night, rose, silver
 static const uint32_t ENAMEL[15] = {
-  0x0a0a24, 0x28346c, 0x5880b0, 0xa8d0e0, 0xffffff,
-  0x1a0a08, 0x6c2c20, 0xc87048, 0xf4c090, 0xfffae8,
-  0x020c10, 0x0c3e40, 0x248468, 0x88dc9c, 0xf4ffe6,
+  0x02030a, 0x06142c, 0x0c3058, 0x2c80b0, 0xd8fcff,
+  0x120610, 0x582040, 0xc85c80, 0xffc0b8, 0xfffcf4,
+  0x0a0c1c, 0x303c68, 0x7c94bc, 0xd4e8f8, 0xffffff,
 };
 static const int32_t COS[4] = {11585, 13255, 14189, 15137}, SINE[4] = {11585, 9630, 8192, 6270};  // the second mirror, an eighth, a tenth, a twelfth and a sixteenth of a turn from the first
-static const uint32_t DRIFT[3] = {4560000u, 3660000u, 2960000u};                                  // how fast the pace of the place wanders, 2^32 a turn
+static const uint32_t DRIFT[3] = {4560000u, 3660000u, 2960000u};                                  // how fast the pace of the place and the wind wander, 2^32 a turn
 
 float orderK = 0.0f, reachK = 2.0f, lingerK = 0.0f, mirrorK = 0.06f;  // where the Lab opens them
 
@@ -65,7 +67,7 @@ static uint16_t L[N], V[N];     // how light each node still is; and its colour,
 static int16_t* far_ = nullptr;  // how far each node lies from the middle, 32 to a node
 static uint16_t* MI = nullptr;                // where each LED looks: the node above and to the left of it, and how far past that, in 16ths
 static uint8_t* MF = nullptr;
-static int32_t RX[NX], k[4], share[3];
+static int32_t RX[NX], WY[NX], k[4], share[3];
 static uint32_t ph[3];
 static int32_t dir_ = 0, turn = 0, rush = 0, acc = 0, run_ = 0, lay = 0, odd = 0, fold = 9999, near_ = 0, next_ = 120, sx = 0, sy = 0, zx = 0, zy = 0, sq = 0, sz = 0, st = 999;
 static bool begun = false;
@@ -132,16 +134,16 @@ static void begin() {
   sq = (m + e) % 3, sz = (sq + e) % 3, st = 0;
 }
 
-// a colour a turn on: it grows into what is free, the one that eats it wears it down, the one it eats hardly does, and it seeps to and from its neighbours
-static inline int32_t on(const int16_t* a, int32_t l, int32_t o, int32_t up, int32_t dn, int32_t eater, int32_t prey, int32_t r, int32_t D) {
-  const int32_t c = *a, v = c + ((((c * (ONE - c - 3 * eater - (prey >> 3))) >> 14) * r + D * (a[-l] + a[o] + a[-up] + a[dn] - 4 * c) + 512) >> 10);
+// a colour a turn on: it grows into what is free, the one that eats it wears it down, the one it eats hardly does, it seeps to and from its neighbours, and the wind carries it
+static inline int32_t on(const int16_t* a, int32_t l, int32_t o, int32_t up, int32_t dn, int32_t eater, int32_t prey, int32_t r, int32_t D, int32_t wx, int32_t wy) {
+  const int32_t c = *a, v = c + ((((c * (ONE - c - ((eater * EAT) >> 2) - (prey >> 3))) >> 14) * r + D * (a[-l] + a[o] + a[-up] + a[dn] - 4 * c) + wx * (a[-l] - a[o]) + wy * (a[-up] - a[dn]) + 512) >> 10);
   return clip(v < THIN ? v - 24 : v, 0, ONE);
 }
 static void step() {
   const int32_t k1 = (k[0] + 128) >> 8, k2 = (k[1] + 128) >> 8, k3 = (k[2] + 128) >> 8, k4 = (k[3] + 128) >> 8;
   const int32_t D = 26 + ((((((k2 * k2) >> 10) * k2) >> 10) * 112 + k2 * 88) >> 10);  // how far a colour seeps in a turn, Q10
   for (int32_t i = 0; i < 3; i++) ph[i] += DRIFT[i];
-  for (int32_t x = 0; x < NX; x++) RX[x] = sin16((int32_t)(ph[0] >> 16) + x * 1500) >> 8;
+  for (int32_t x = 0; x < NX; x++) RX[x] = sin16((int32_t)(ph[0] >> 16) + x * 1500) >> 8, WY[x] = (sin16((int32_t)(ph[2] >> 16) + x * 1700) * WIND) >> 14;
   run_ = (run_ + (dir_ ? 48592 : 560)) % 49152;
   lay = (lay + 1) % 36, odd ^= 1;
   const int32_t come = k1 < -8 ? (-8 - k1) * 10 : k1 > 8 ? (k1 - 8) * 3 : 0;  // how far the order has come
@@ -151,12 +153,12 @@ static void step() {
   const int32_t fresh = TOP - (k3 > 12 && lay >= 18 ? (k3 - 12) * 180 : 0);
   int32_t count[3] = {0, 0, 0};
   for (int32_t y = 0; y < NY; y++) {
-    const int32_t ry = sin16((int32_t)(ph[1] >> 16) + y * 900), dn = y < NY - 1 ? NX : 0, up = y ? NX : 0, sway = y * 32 + (sin16((int32_t)(ph[2] >> 16) + y * 700) >> 7), rise = come - 2300 + y * 32;
+    const int32_t ry = sin16((int32_t)(ph[1] >> 16) + y * 900), wx = (sin16((int32_t)(ph[1] >> 16) + y * 1100 + 9000) * WIND) >> 14, dn = y < NY - 1 ? NX : 0, up = y ? NX : 0, sway = y * 32 + (sin16((int32_t)(ph[2] >> 16) + y * 700) >> 7), rise = come - 2300 + y * 32;
     for (int32_t x = (y + odd) & 1, i = y * NX + x; x < NX; x += 2, i += 2) {
-      const int32_t o = x < NX - 1 ? 1 : 0, l = x ? 1 : 0, a = A[i], b = B[i], c = C[i], r = PACE + ((RX[x] * ry) >> 15);
-      int32_t u = on(A + i, l, o, up, dn, back ? c : b, back ? b : c, r, D);
-      int32_t v = on(B + i, l, o, up, dn, back ? a : c, back ? c : a, r, D);
-      int32_t w = on(C + i, l, o, up, dn, back ? b : a, back ? a : b, r, D);
+      const int32_t wy = WY[x], o = x < NX - 1 ? 1 : 0, l = x ? 1 : 0, a = A[i], b = B[i], c = C[i], r = PACE + ((RX[x] * ry) >> 15);
+      int32_t u = on(A + i, l, o, up, dn, back ? c : b, back ? b : c, r, D, wx, wy);
+      int32_t v = on(B + i, l, o, up, dn, back ? a : c, back ? c : a, r, D, wx, wy);
+      int32_t w = on(C + i, l, o, up, dn, back ? b : a, back ? a : b, r, D, wx, wy);
       if (come) {
         const int32_t slope = (x * 2 < 33 ? 33 - x * 2 : x * 2 - 33) * 11, g = least(HOLD, (k1 > 0 ? come - (far_[i] >> 1) : rise + slope) >> 3);
         if (g > 0) {
