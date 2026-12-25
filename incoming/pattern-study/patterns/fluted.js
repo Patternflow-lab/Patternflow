@@ -13,7 +13,7 @@
 // @knobs Pane=-1..1, Flutes=0..4, Behind=-1..1, Melt=-1..1
 //
 // Knob 1: Pane. How the flutes are cut. At -1 they are rings round one middle, like the lens of a lighthouse; at 0 they stand side by side; at 1 a second set crosses them and the glass is a wall of small blocks, each with the whole scene in it.
-// Knob 2: Flutes. How many there are. At 0 the panel is two great lenses side by side; at 2 eight flutes; at 4 fourteen thin ones.
+// Knob 2: Flutes. How many there are. At 0 the panel is three great folds of glass; at 2 eight flutes; at 4 fourteen thin ones.
 // Knob 3: Behind. What burns behind the glass. At -1 giants that fill the panel as they pass; at 0 eight lamps; at 1 a dozen sparks.
 // Knob 4: Melt. The glass itself. At -1 it is polished flat and the lamps show bare and round; at 0 the flutes are as they were drawn; at 1 they have run, and wave from side to side.
 // Buttons: K1 tap turns the glass a quarter round, and the slivers swing over with it. The next tap turns it on.
@@ -24,7 +24,7 @@ const GX = 33, GY = 65; // and how the glass lies at every second LED of the pan
 const TICK = 16667; // microseconds, 60 ticks a second
 const MOST = 12; // lamps
 const TURN = [0, 2147483648, 1073741824, 3221225472, 536870912, 2684354560]; // the places in line of the six that rise and the six that sink, 2^32 to a whole way
-const STEADY = 96; // how much of the light gets through a groove, Q8
+const STEADY = 44; // how much of the light gets through a groove, Q8
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const abs = (v) => (v < 0 ? -v : v);
@@ -98,13 +98,13 @@ function born(s, i) {
   s.wr[i] = (6000000 + ((b & 0xffffff) >> 2)) * (b >>> 31 ? 1 : -1);
 }
 // how wide lamp i ought to be: four giants to the left, eight in the middle, a dozen sparks to the right
-const girth = (i, k3) => (k3 > 0 ? (i < 8 ? mix(252, 150, k3) : (150 * Math.min(256, k3 * 2)) >> 8) : i < 4 ? mix(252, 600, -k3) : i < 8 ? mix(252, 0, Math.min(256, -k3 * 2)) : 0);
+const girth = (i, k3) => (k3 > 0 ? (i < 8 ? mix(268, 162, k3) : (162 * Math.min(256, k3 * 2)) >> 8) : i < 4 ? mix(268, 600, -k3) : i < 8 ? mix(268, 0, Math.min(256, -k3 * 2)) : 0);
 
 function step(s) {
   const k3 = s.k[2] >> 8;
   s.ph[2] += 2700000, s.ph[3] += 1900000, s.ph[4] += 9100000, s.ph[5] += 6300000, s.ph[6] += 1300000, s.ph[7] += 1000000, s.ph[8] += 1700000;
   // each line keeps its own pace, now quicker and now slower
-  const pace = [7300000 + sin(s.ph[2] >>> 16) * 420, 6300000 + sin(s.ph[3] >>> 16) * 380];
+  const pace = [7700000 + sin(s.ph[2] >>> 16) * 420, 6700000 + sin(s.ph[3] >>> 16) * 380];
   s.ph[0] += pace[0], s.ph[1] += pace[1];
   s.tv += ((s.to - s.turn) >> 7) - (s.tv >> 4) - (s.tv >> 5);
   s.turn += s.tv;
@@ -160,11 +160,11 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   const s = params.st, { F, G, U, V, RATE, RUN } = s, k = (i) => (s.k[i] + 128) >> 8, at16 = (i) => s.ph[i] >>> 16, k1 = k(0), k2 = k(1), k4 = k(3);
   lamps(s);
-  const n = 512 + ((k2 * 768) >> 8); // flutes across the panel, Q8
-  const clear = k4 < 0 ? -k4 : 0, melt = k4 > 0 ? k4 : 0, wide = mix(1000, 0, clear); // how wide a stretch of the dark each flute shows, Q4 LED
+  const n = k2 < 512 ? 768 + ((k2 * 5) >> 1) : 512 + k2 * 3; // flutes across the panel, Q8
+  const clear = k4 < 0 ? -k4 : 0, melt = k4 > 0 ? k4 : 0, wide = mix(900, 0, clear); // how wide a stretch of the dark each flute shows, Q4 LED
   const ring = k1 < 0, cross = k1 > 0 ? k1 : 0, ca = cos(s.turn), sa = sin(s.turn), cu = ca >> 6, cv = sa >> 6; // the way across the flutes
   // One flute from side to side: how far it throws the eye across and along itself, how light the glass is, and how much gets by the groove.
-  const { OVER, BOW, GLASS, SEAM, SEAM2 } = s, deep = mix(STEADY, 256, clear), slant = 256 - clear, grip = Math.floor(131072 / n);
+  const { OVER, BOW, GLASS, SEAM, SEAM2 } = s, deep = mix(STEADY, 256, clear), slant = 256 - clear, grip = Math.min(84, Math.floor(131072 / n));
   for (let i = 0; i < 256; i++) {
     const f = i * 256 - 32640, edge = 32768 - abs(f);
     OVER[i] = (wide * f) >> 16, BOW[i] = ((i - 128) * (i - 128) * wide) >> 17;
@@ -173,11 +173,12 @@ export function draw(display, params) {
     SEAM2[i] = Math.min(256, (((edge + (256 - cross) * 128) * grip) >> 12) + deep);
   }
   // Along the flutes, half an LED at a time: they gather to a waist and spread again, lean one way and the other, and when they melt they run in waves.
-  const drawn = (n * (ring ? 256 + k1 : 256)) >> 8, runs = (n * melt) >> 8;
+  // A flute stands on the middle of the panel, not a groove; rings begin at their middle.
+  const rest = ring ? 256 + k1 : 256, drawn = (n * rest) >> 8, runs = (n * melt) >> 8;
   for (let i = 0; i < 288; i++) {
     const a = i - 144;
-    RATE[i] = n + ((((sin(a * 190 + at16(6)) * 110 + sin(a * 330 - at16(7)) * 25) >> 14) * drawn) >> 8);
-    RUN[i] = (((sin(a * 150 + at16(8)) >> 6) * drawn) >> 6) + (((((sin(a * 420 + at16(4)) * 9 + sin(a * 910 - at16(5)) * 5) >> 7) * runs) >> 5));
+    RATE[i] = n + ((((sin(a * 190 + at16(6)) * 102 + sin(a * 330 - at16(7)) * 22) >> 14) * drawn) >> 8);
+    RUN[i] = rest * 128 + (((sin(a * 150 + at16(8)) >> 6) * drawn) >> 6) + (((((sin(a * 420 + at16(4)) * 9 + sin(a * 910 - at16(5)) * 5) >> 7) * runs) >> 5));
   }
   // Which flute lies where, at every second LED. Rings lie round a middle that comes in from far off the panel.
   const dist = ring ? Math.min(24000, Math.floor((1024 * (256 + k1)) / -k1)) : 0, cx = 512 - ((ca * dist) >> 14), cy = 1024 - ((sa * dist) >> 14);

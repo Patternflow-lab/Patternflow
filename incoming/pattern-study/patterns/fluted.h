@@ -49,7 +49,7 @@ constexpr int32_t NX = 65, NY = 81;  // the lamps are worked out at every second
 constexpr int32_t GX = 33, GY = 65;  // and how the glass lies at every second LED of the panel
 constexpr int32_t TICK = 16667;      // microseconds, 60 ticks a second
 constexpr int32_t MOST = 12;         // lamps
-constexpr int32_t STEADY = 96;       // how much of the light gets through a groove, Q8
+constexpr int32_t STEADY = 44;       // how much of the light gets through a groove, Q8
 static const uint32_t TURN[6] = {0u, 2147483648u, 1073741824u, 3221225472u, 536870912u, 2684354560u};  // the places in line of the six that rise and the six that sink
 // a lamp's colours from the end of its glow to its middle: one that rises, one that sinks, and where the two cross
 static const uint32_t RISE[6] = {0x000000, 0x300c06, 0xa03c08, 0xff7214, 0xffac54, 0xffe4b4}, SINK[6] = {0x000000, 0x100c30, 0x3c309c, 0x7858f8, 0xb098ff, 0xe0d6ff}, BOTH[6] = {0x000000, 0x2c0a14, 0xa82434, 0xf85050, 0xff9088, 0xffccbc};
@@ -144,14 +144,14 @@ static void born(Lamp& a) {
   a.wr = (6000000 + (int32_t)((n & 0xffffff) >> 2)) * (n >> 31 ? 1 : -1);
 }
 // how wide lamp i ought to be: four giants to the left, eight in the middle, a dozen sparks to the right
-static inline int32_t girth(int32_t i, int32_t k3) { return k3 > 0 ? (i < 8 ? mix(252, 150, k3) : (150 * imin(256, k3 * 2)) >> 8) : i < 4 ? mix(252, 600, -k3) : i < 8 ? mix(252, 0, imin(256, -k3 * 2)) : 0; }
+static inline int32_t girth(int32_t i, int32_t k3) { return k3 > 0 ? (i < 8 ? mix(268, 162, k3) : (162 * imin(256, k3 * 2)) >> 8) : i < 4 ? mix(268, 600, -k3) : i < 8 ? mix(268, 0, imin(256, -k3 * 2)) : 0; }
 
 static void step() {
   for (int32_t i = 0; i < 4; i++) k_[i] += (want[i] - k_[i]) >> 2;
   const int32_t k3 = k_[2] >> 8;
   ph[2] += 2700000, ph[3] += 1900000, ph[4] += 9100000, ph[5] += 6300000, ph[6] += 1300000, ph[7] += 1000000, ph[8] += 1700000;
   // each line keeps its own pace, now quicker and now slower
-  const int32_t pace[2] = {7300000 + sin16(ph[2] >> 16) * 420, 6300000 + sin16(ph[3] >> 16) * 380};
+  const int32_t pace[2] = {7700000 + sin16(ph[2] >> 16) * 420, 6700000 + sin16(ph[3] >> 16) * 380};
   ph[0] += pace[0], ph[1] += pace[1];
   tv += ((to - turn) >> 7) - (tv >> 4) - (tv >> 5);
   turn += tv;
@@ -274,13 +274,13 @@ void draw() {
   if (F && DYE && G && U && V && D) {
     const int32_t k1 = (k_[0] + 128) >> 8, k2 = (k_[1] + 128) >> 8, k4 = (k_[3] + 128) >> 8;
     lamps();
-    const int32_t n = 512 + ((k2 * 768) >> 8);  // flutes across the panel, Q8
-    const int32_t clear = k4 < 0 ? -k4 : 0, melt = k4 > 0 ? k4 : 0, wide = mix(1000, 0, clear);  // how wide a stretch of the dark each flute shows, Q4 LED
+    const int32_t n = k2 < 512 ? 768 + ((k2 * 5) >> 1) : 512 + k2 * 3;  // flutes across the panel, Q8
+    const int32_t clear = k4 < 0 ? -k4 : 0, melt = k4 > 0 ? k4 : 0, wide = mix(900, 0, clear);  // how wide a stretch of the dark each flute shows, Q4 LED
     const bool ring = k1 < 0;
     const int32_t ca = cos16(turn), sa = sin16(turn), cu = ca >> 6, cv = sa >> 6;  // the way across the flutes
     crossed = k1 > 0 ? k1 : 0, hx = (sa * n) >> 13, hy = (ca * n) >> 13;
     // One flute from side to side, and the way it throws the eye on the panel.
-    const int32_t deep = mix(STEADY, 256, clear), slant = 256 - clear, grip = 131072 / n;
+    const int32_t deep = mix(STEADY, 256, clear), slant = 256 - clear, grip = imin(84, 131072 / n);
     for (int32_t i = 0; i < 256; i++) {
       const int32_t f = i * 256 - 32640, edge = 32768 - iabs(f), over = (wide * f) >> 16, bow = ((i - 128) * (i - 128) * wide) >> 17, w = (over * crossed) >> 8, glass = (f * slant) >> 16;
       OVER[i] = over, BOW[i] = bow, TX[i] = (over * cu + bow * cv) >> 8, TY[i] = (bow * cu - over * cv) >> 8;
@@ -289,11 +289,12 @@ void draw() {
       SEAM2[i] = imin(256, (((edge + (256 - crossed) * 128) * grip) >> 12) + deep);
     }
     // Along the flutes, half an LED at a time: they gather to a waist and spread again, lean one way and the other, and when they melt they run in waves.
-    const int32_t drawn = (n * (ring ? 256 + k1 : 256)) >> 8, runs = (n * melt) >> 8;
+    // A flute stands on the middle of the panel, not a groove; rings begin at their middle.
+    const int32_t rest = ring ? 256 + k1 : 256, drawn = (n * rest) >> 8, runs = (n * melt) >> 8;
     for (int32_t i = 0; i < 288; i++) {
       const int32_t a = i - 144;
-      RATE[i] = n + ((((sin16(a * 190 + at16(6)) * 110 + sin16(a * 330 - at16(7)) * 25) >> 14) * drawn) >> 8);
-      RUN[i] = ((sin16(a * 150 + at16(8)) >> 6) * drawn) >> 6;
+      RATE[i] = n + ((((sin16(a * 190 + at16(6)) * 102 + sin16(a * 330 - at16(7)) * 22) >> 14) * drawn) >> 8);
+      RUN[i] = rest * 128 + (((sin16(a * 150 + at16(8)) >> 6) * drawn) >> 6);
       if (runs) RUN[i] += (((sin16(a * 420 + at16(4)) * 9 + sin16(a * 910 - at16(5)) * 5) >> 7) * runs) >> 5;
     }
     // Rings lie round a middle that comes in from far off the panel.
