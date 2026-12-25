@@ -24,10 +24,10 @@ const TICK = 16667; // microseconds, 60 ticks a second
 const MOST = 12; // weights
 const SIGN = [256, -256, 256, -256, 256, 256, -256, 256, 256, -256, 256, -256];
 const GIRTH = [250, 226, 236, 256, 212, 240, 220, 256, 230, 214, 246, 224]; // how big each is among its fellows, Q8
-const RATE = [5200000, 6900000, 1500000, 2300000, 900000, 3100000]; // how fast each clock runs, 2^32 to a turn
-const PACE = 1750; // how fast a weight likes to go, 4096ths of an LED a tick
-const UP = [0x000000, 0x241e38, 0x64708c, 0xc0ccd8, 0xffffff];
-const DOWN = [0x000000, 0x240a4a, 0x6a20c8, 0xb478ff, 0xf0d8ff];
+const RATE = [5200000, 6900000, 1500000, 2300000, 900000, 3100000, 1300000, 2100000]; // how fast each clock runs, 2^32 to a turn
+const PACE = 1400; // how fast a weight likes to go, 4096ths of an LED a tick
+const UP = [0x000000, 0x361642, 0xa05c78, 0xf4bea4, 0xffeed4];
+const DOWN = [0x000000, 0x0c1450, 0x3040c8, 0x7c98ff, 0xc8dcff];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const abs = (v) => (v < 0 ? -v : v);
@@ -55,7 +55,7 @@ for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) FAR[j * 64 + i] = root
 // the colour of a dot by the height of the net under it, 33 of them from the deepest hole to the top of a swell, and by its light, 64 levels
 const COL = new Int32Array(33 * 64);
 for (let k = 0; k < 33; k++) for (let i = 0; i < 64; i++) {
-  const g = Math.min(3, i >> 4), f = i - 16 * g, t = clip(128 + (k - 16) * 80, 0, 256);
+  const g = Math.min(3, i >> 4), f = i - 16 * g, t = clip(128 + (k - 16) * 12, 0, 256);
   let c = 0;
   for (let s = 16; s >= 0; s -= 8) {
     const at = (P) => ((P[g] >> s) & 255) + (((((P[g + 1] >> s) & 255) - ((P[g] >> s) & 255)) * f) >> 4);
@@ -74,9 +74,9 @@ function newState() {
     x: weights(), y: weights(), vx: weights(), vy: weights(), r: weights(), side: weights(), way: weights(), z: weights(), zv: weights(), du: weights(), dv: weights(), ex: weights(), ey: weights(),
     LINE: new Int16Array(4096), RAD: new Int32Array(257), WIRE: new Int32Array(257), ZOOM: new Int32Array(257), LEVEL: new Int32Array(257), // what the net is made of
     PULL: new Int32Array(1025), SWELL: new Int32Array(1025), // a weight's own shape, by the square of the way out
-    was: [999, 999, 999, 999], ph: new Uint32Array(6), k: new Int32Array(4), ca: 0, sa: 0, co: 0, si: 0, u: 0, pitch: 2432, rest: 0, over: 0, kick: 0, kv: 0, acc: 0, v: 0,
+    was: [999, 999, 999, 999], ph: new Uint32Array(8), k: new Int32Array(4), ca: 0, sa: 0, co: 0, si: 0, u: 0, pitch: 2432, rest: 0, over: 0, kick: 0, kv: 0, acc: 0, v: 0,
   };
-  for (let i = 0; i < 6; i++) s.ph[i] = rnd32();
+  for (let i = 0; i < 8; i++) s.ph[i] = rnd32();
   for (let i = 0; i < MOST; i++) {
     const a = rnd32(), b = rnd32();
     s.x[i] = 40000 + (a >>> 16) * 2.75 | 0;
@@ -88,22 +88,22 @@ function newState() {
   return s;
 }
 const herd = (k3) => (k3 < -170 ? 1 : k3 < -64 ? 2 : k3 <= 0 ? 5 : 5 + ((k3 * 7) >> 8));
-const reach = (n) => (n === 1 ? 17400 : n === 2 ? 12000 : n <= 5 ? 9000 : 9000 - (((n - 5) * 657) | 0));
+const reach = (n) => (n === 1 ? 17400 : n === 2 ? 12000 : n <= 5 ? 9000 : 9000 - (n - 5) * 540);
 
 // How the net lies: it turns a little one way and the other, and slides along; under rollers it lies square to the panel.
-function pose(s, k3, k4) {
-  const { ph } = s, thin = k4 < 0 ? 256 + k4 : 256, wide = k3 < 0 ? 2432 - k3 * 5 : 2432 - ((k3 * 900) >> 8);
-  s.pitch = wide - ((wide * (k4 > 0 ? k4 : 0) * 115) >> 16); // a cell of the net, 256ths of an LED
-  const a = (((sin(ph[2] >>> 16) * 9000 + sin(ph[3] >>> 16) * 4000) >> 14) * thin) >> 8, scale = Math.floor(67108864 / s.pitch);
+function pose(s, k2, k3, k4) {
+  const { ph } = s, thin = k4 < 0 ? 256 + k4 : 256, wide = ((k3 < 0 ? 2432 - k3 * 5 : 2432 - ((k3 * 500) >> 8)) * (k2 < 512 ? 176 + ((k2 * 80) >> 9) : 256 + (((k2 - 512) * 150) >> 9))) >> 8;
+  s.pitch = Math.max(1100, wide - ((wide * (k4 > 0 ? k4 : 0) * 115) >> 16)); // a cell of the net, 256ths of an LED
+  const a = (((sin(ph[2] >>> 16) * 6500 + sin(ph[3] >>> 16) * 3000) >> 14) * thin) >> 8, scale = Math.floor(67108864 / s.pitch);
   s.ca = (cos(a) * scale) >> 18, s.sa = (sin(a) * scale) >> 18; // 1024ths of a cell to 256 LEDs / 4096
   s.co = cos(a) >> 6, s.si = sin(a) >> 6;
   s.u = (((sin(ph[4] >>> 16) * 3000) >> 14) * thin) >> 8;
-  s.v = (s.v + 14) & 0xffffff;
+  s.v = (s.v + 7) & 0xffffff;
 }
 
 function step(s) {
   const { ph, k, x, y, vx, vy, r, side, way, z, zv, du, dv, ex, ey } = s, k2 = k[1] >> 8, k3 = k[2] >> 8, k4 = k[3] >> 8, n = herd(k3), round = reach(n) - ((reach(n) * (k4 > 0 ? k4 : 0) * 100) >> 16), size = round + ((round * (k2 > 512 ? k2 - 512 : 0)) >> 11);
-  for (let i = 0; i < 6; i++) ph[i] += RATE[i];
+  for (let i = 0; i < 8; i++) ph[i] += RATE[i];
   s.kv -= ((s.kick + s.over) >> 6) + ((s.kv * 3) >> 5);
   s.kick += s.kv;
   if (s.rest > 0) s.rest--;
@@ -113,7 +113,7 @@ function step(s) {
     r[i] += ((i < n ? (size * (GIRTH[i] + ((sin((ph[5] >>> 16) + i * 23000) * 34) >> 14))) >> 8 : 0) - r[i]) >> 4;
     if (i >= n) continue;
     const turn = 90 + ((i * 5) % 12) * 30, to = k2 < turn ? -256 : k2 > 512 + turn ? 256 : side[i]; // Heave turns them over one by one
-    way[i] += (to - way[i]) >> 3;
+    way[i] += (to - way[i]) >> 5;
     if (abs(to - way[i]) < 8) way[i] = to;
     zv[i] -= (z[i] >> 5) + (zv[i] >> 4);
     z[i] += zv[i];
@@ -144,7 +144,7 @@ function step(s) {
     side[i] = -side[i], side[j] = -side[j], s.rest = 300; // one that pushed up and one that hangs change places, not more than once in five seconds
   }
   // The net catches on a weight by the dot nearest its top, and hops to the next one when that is nearer.
-  pose(s, k3, k4);
+  pose(s, k2, k3, k4);
   const { ca, sa, pitch } = s, hold = k2 > 512 ? k2 - 512 : 0;
   for (let i = 0; i < n; i++) {
     const px = (x[i] >> 4) - 8064, py = (y[i] >> 4) - 16256;
@@ -159,19 +159,21 @@ function step(s) {
 // the dots, 1024ths of a cell, and by the height of the net how much wider a dot and a line are there. Weave draws the dots in and the lines out.
 function weave(s, k1, k2) {
   if (s.was[0] === k1 && s.was[1] === k2) return;
-  const t = abs(k1), half = k1 < 0 ? 150 : 66, slack = ((256 - t) * (256 - t)) >> 8, thin = half - ((slack * (half + 230)) >> 8);
+  // half as wide as a line: along the net, the second one that lies between two of those, and across
+  const u = k1 < 0 ? Math.min(256, -k1 * 2) : k1, w = Math.max(0, -k1 * 2 - 256), between = 88 - ((u * u * 288) >> 16);
+  const along = k1 < 0 ? mix(mix(88, 54, u), -200, w) : mix(88, 220, u), across = k1 < 0 ? mix(mix(-200, 54, u), -200, w) : -2000;
   if (s.was[0] !== k1) for (let j = 0, i = 0; j < 64; j++) for (let e = 0; e < 64; e++, i++) {
-    const a = 508 - e * 8, b = 508 - j * 8; // stripes run one way, twice as close as the dots, and wires both ways
-    s.LINE[i] = t ? thin - (k1 < 0 ? Math.min(b, 512 - b) : Math.min(a, b)) : -2000;
+    const a = 508 - e * 8, b = 508 - j * 8;
+    s.LINE[i] = Math.max(along - b, between - (512 - b), across - a);
   }
   s.was[0] = k1, s.was[1] = k2;
-  const top = k2 < 512 ? 190 : 190 + (((k2 - 512) * 44) >> 9);
+  const high = top(k2), low = deep(k2);
   for (let i = 0; i <= 256; i++) {
     const h = i * 2 - 256, a = abs(h);
-    s.RAD[i] = mix(h > 0 ? mix(90, 450, a) : mix(90, 350, a), -120, (t * t) >> 8);
-    s.WIRE[i] = k1 > 0 ? (a * t) >> 11 : 0;
-    s.ZOOM[i] = Math.floor(65536 / (h > 0 ? 256 - ((top * a * 230) >> 16) : 256 + ((282 * a * 230) >> 16))); // how much wider a cell is there, Q8
-    s.LEVEL[i] = 18 + ((a * (a + 40) * 31) >> 16);
+    s.RAD[i] = k1 < 0 ? mix(mix(-200, mix(120, h > 0 ? 300 : 230, a), u), mix(340, h > 0 ? 480 : 400, a), w) : -2000;
+    s.WIRE[i] = k1 < 0 ? (a * (u - w)) >> 11 : 0;
+    s.ZOOM[i] = Math.floor(65536 / (h > 0 ? 256 - ((high * a * 230) >> 16) : 256 + ((low * a * 230) >> 16))); // how much wider a cell is there, Q8
+    s.LEVEL[i] = 18 + ((a * (a + 40) * 30) >> 16);
   }
 }
 // A weight's own shape: how high the net stands over it, and how far the net is drawn to it, both by the square of the way out. A ball, or a hoop.
@@ -188,17 +190,20 @@ function mould(s, k4) {
   }
 }
 
+const top = (k2) => (k2 < 512 ? 190 : 190 + (((k2 - 512) * 44) >> 9)); // how hard a swell magnifies, Q8
+const deep = (k2) => (k2 < 512 ? 170 + ((k2 * 112) >> 9) : 282); // and how hard a hole crowds
+
 // Where on the net each node looks: a weight draws the net to its middle or pushes it away, and where two reach one node they share it.
 function lay(s, k2, k4) {
   const { U, V, HI, LI, ALL, x, y, r, way, z, ex, ey, PULL, SWELL } = s;
   U.fill(0), V.fill(0), HI.fill(0), LI.fill(0), ALL.fill(0);
-  const top = k2 < 512 ? 190 : 190 + (((k2 - 512) * 44) >> 9), thin = k4 < 0 ? 256 + k4 : 256;
+  const high = top(k2), low = deep(k2), thin = k4 < 0 ? 256 + k4 : 256;
   for (let w = 0; w < MOST; w++) {
     const R = r[w] >> 4;
     if (R < 32) continue;
     const mx = x[w] >> 8, my = y[w] >> 8, R2 = R * R, inv = Math.floor(1073741824 / R2), force = clip((way[w] * (256 + (z[w] >> 4) + (s.kick >> 8))) >> 8, -330, 330);
     const gx = force > 0 ? (ex[w] * thin) >> 8 : 0, gy = force > 0 ? ey[w] : 0;
-    const m = force > 0 ? Math.min(236, (force * top) >> 8) : (force * 282) >> 8, lamp = ((force * 300) / R) | 0;
+    const m = force > 0 ? Math.min(236, (force * high) >> 8) : (force * low) >> 8, lamp = ((force * 300) / R) | 0;
     const j0 = Math.max(0, (my - R + 31) >> 5), j1 = Math.min(NY - 1, (my + R) >> 5);
     const half = thin < 24 ? 4096 : Math.floor((R * 256) / thin), i0 = Math.max(0, (mx - half + 31) >> 5), i1 = Math.min(NX - 1, (mx + half) >> 5);
     for (let j = j0; j <= j1; j++) {
@@ -213,7 +218,7 @@ function lay(s, k2, k4) {
       }
     }
   }
-  const { ca, sa } = s;
+  const tide = k2 < 512 ? ((k2 * 60) >> 9) - 108 : (((k2 - 512) * 150) >> 9) - 48, { ca, sa, ph } = s, p0 = ph[6] >>> 16, p1 = ph[7] >>> 16;
   for (let j = 0, n = 0; j < NY; j++) for (let i = 0; i < NX; i++, n++) {
     let u = U[n], v = V[n], h = HI[n];
     if (ALL[n] > 256) {
@@ -222,7 +227,7 @@ function lay(s, k2, k4) {
     }
     u = i * 512 - 8064 - u, v = j * 512 - 16256 - v;
     U[n] = s.u + ((u * ca - v * sa) >> 12), V[n] = s.v + ((u * sa + v * ca) >> 12);
-    HI[n] = clip(h, -256, 256);
+    HI[n] = clip(h + tide + ((sin(i * 500 + j * 700 + p0) * 120 + sin(i * 250 - j * 1400 + p1) * 130) >> 14), -256, 256);
     LI[n] = clip(256 - (LI[n] >> 8), 130, 360);
   }
 }
@@ -251,7 +256,7 @@ export function draw(display, params) {
   weave(s, k(0), k(1));
   mould(s, k(3));
   lay(s, k(1), k(3));
-  const cell = s.pitch >> 4, dot = 256 - abs(k(0)), lx = ((s.co - s.si) * dot) >> 8, ly = ((s.co + s.si) * dot) >> 8; // each dot is lit from the top left, as a pearl is
+  const cell = s.pitch >> 4, dot = Math.max(0, -k(0)), lx = ((s.co - s.si) * dot) >> 8, ly = ((s.co + s.si) * dot) >> 8; // each dot is lit from the top left, as a pearl is
   for (let j = 0; j < 64; j++) for (let i = 0, n = j * NX; i < 32; i++, n++) {
     for (let q = 0; q < 4; q++) {
       const at = (F) => (q === 0 ? F[n] : q === 1 ? (F[n] + F[n + 1]) >> 1 : q === 2 ? (F[n] + F[n + NX]) >> 1 : (F[n] + F[n + 1] + F[n + NX] + F[n + NX + 1]) >> 2);
