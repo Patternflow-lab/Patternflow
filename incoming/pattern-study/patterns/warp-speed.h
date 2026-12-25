@@ -10,13 +10,14 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integers. The whole cloth is 512 crossings, and a tick,
-// a sixtieth of a second, looks up three sines for each and moves it a step.
-// To draw, an LED finds its crossing in a map (48 KB from PFMem), reads how
-// high that one and the next along the strap lie, and takes its light from
-// three small tables. The map is drawn again only while Count or Wrap is
+// a sixtieth of a second, looks up two sines for each and moves it a step.
+// Before drawing, how light a strap is across itself, along itself and at
+// every crossing goes into tables. An LED then finds its crossing in a map
+// (48 KB from PFMem) and is four additions, four multiplications and five
+// looks into the tables; only balls take more. The map is drawn again only while Count or Wrap is
 // turned; the whorl is the dear one, with a square root of fifteen steps, a
 // division for the angle and a logarithm from a table for each LED of the
-// right half, and the left half is its mirror. The ten seconds the cloth has
+// right half, and the left half is its mirror. The seven seconds the cloth has
 // been going before anyone looks are run by the first update(). No libm, and
 // nothing allocated after setup().
 
@@ -42,7 +43,7 @@ constexpr int32_t TICK = 16667;                 // microseconds, 60 ticks a seco
 constexpr int32_t LONG = 64, CELLS = LONG * 8;  // the cloth comes round every 64 crossings down and every 16 across
 constexpr int32_t RINGS = 12;                   // there is room for
 static const int32_t PITCH[5] = {7168, 5376, 4096, 2816, 1920};  // from strap to strap at each whole turn of Count, Q8 LEDs
-static const uint32_t BRASS[5] = {0x000000, 0x4a2e10, 0xb8985c, 0xf4e0b0, 0xfff6e0}, INDIGO[5] = {0x000000, 0x1a1258, 0x4836b4, 0x9488fc, 0xeeecff};
+static const uint32_t BRASS[5] = {0x000000, 0x542a10, 0xbe9258, 0xf6deac, 0xfff6e0}, PLUM[5] = {0x000000, 0x2a183c, 0x6c4a98, 0xb894e4, 0xf8f0ff};
 static const uint32_t DRIFT[6] = {5000000, 3400000, 4200000, 2100000, 3000000, 2600000};  // what each of the six slow phases gains a tick, 2^32 to a turn
 constexpr uint32_t PACE = 20000000;  // and a light
 
@@ -53,15 +54,15 @@ static int16_t ROUND[129], CORDS[129];   // how light a strap is across itself, 
 static int16_t LIGHT[1024];              // a light and the tail it draws, over eight crossings
 static uint32_t DYE[1024];               // the two dyes by how much light falls on them, 512 of each
 static int32_t LN[257];                  // the natural logarithm of 1 to 2, Q16
-// of every crossing: how far the brass is on top of 256, which way it leans, which side of the cloth is up, and how much it still shines from being turned
-static int16_t lift[CELLS], lean[CELLS], side[CELLS], glow[CELLS];
-static uint32_t phase[6], at[16], go[16];  // the slow phases, and the light on each of eight brass straps and on eight of indigo
+// of every crossing: how far the brass is on top of 256, which way it leans, which side of the cloth is up, how much it still glows from being turned, and how light it lies
+static int16_t lift[CELLS], lean[CELLS], side[CELLS], glow[CELLS], shine[CELLS];
+static uint32_t phase[6], at[16], go[16];  // the slow phases, and the light on each of eight brass straps and on eight of plum
 struct Ring {
   int32_t sum, dif, far_;
 };
 static Ring R[RINGS];
 struct Look {
-  int16_t u, v, s;  // where on the cloth an LED looks, U across the brass and V across the indigo, 256 to a strap, and how light it is there
+  int16_t u, v, s;  // where on the cloth an LED looks, U across the brass and V across the plum, 256 to a strap, and how light it is there
 };
 static Look* map_ = nullptr;
 static int32_t k[4];
@@ -107,8 +108,6 @@ static inline int32_t angle(int32_t u, int32_t v) {
 static inline int32_t quick(int32_t v) { return (v * (512 - size_(v))) >> 8; }  // a knob that does most of its work near the middle
 static inline int32_t whole(int32_t v) { return (v + 128) >> 8; }
 static inline int32_t slide(int32_t i) { return (sin16(phase[i] >> 16) * 3) >> 7; }  // the cloth slides a strap and a half either way
-// The crossing of warp strap i and weft strap j, by i + j, which grows down the panel, and i - j, which grows across it.
-static inline int32_t cell(int32_t sum, int32_t dif) { return ((sum & 63) * 8) | ((dif >> 1) & 7); }
 
 // a ring that turns the cloth over, from a crossing outwards
 static void ring(int32_t sum, int32_t dif) {
@@ -124,20 +123,23 @@ static void tick(const int32_t* want) {
     ring(25 + (int32_t)((h >> 8) & 15), (int32_t)(h & 7) - 3);
     next_ = 300 + (int32_t)((h >> 16) & 255);
   }
-  const int32_t knob = whole(k[0]), apart = knob < 0 ? -knob : 0;
+  const int32_t knob = whole(k[0]), apart = knob < 0 ? -knob : 0, dim = 256 - ((most(0, quick(whole(k[2]))) * 230) >> 8);
   const int32_t a = phase[0] >> 16, b = phase[1] >> 16, c = phase[2] >> 16, d = phase[3] >> 16, e = phase[4] >> 16, f = phase[5] >> 16;
-  int32_t across[16], swing[16], step[16];
-  for (int32_t dif = 0; dif < 16; dif++) across[dif] = dif * 4096 - c, swing[dif] = sin16(dif * 4096 + b) >> 1, step[dif] = f + (sin16(dif * 4096 + e) >> 1);
+  int32_t swing[16], step[16], lying[16];
+  for (int32_t dif = 0; dif < 16; dif++) swing[dif] = sin16(dif * 4096 + b) >> 1, step[dif] = f + (sin16(dif * 4096 + e) >> 1), lying[dif] = sin16(dif * 4096 + d);
+  // Where brass strap i crosses plum strap j is kept by i + j, which grows down the panel, and by i; i - j grows across it.
   for (int32_t sum = 0, p = 0; sum < LONG; sum++) {
-    const int32_t down = (sum - 32) * 7000 + a, sway = sin16((sum - 32) * 3300 + d) >> 1;
-    for (int32_t n = 0; n < 8; n++, p++) {
-      const int32_t dif = n * 2 + (sum & 1);
+    const int32_t down = (sum - 32) * 7000 + a, sway = (sin16((sum - 32) * 3300 + d) >> 1) - c, pool = sin16((sum - 32) * 3800 - e);
+    for (int32_t i = 0; i < 8; i++, p++) {
+      const int32_t dif = (2 * i - sum) & 15;
       for (int32_t g = 0; g < rings; g++) {
         const int32_t x = ((dif - R[g].dif + 8) & 15) - 8, y = sum - R[g].sum, q = (x * x + y * y) * 65536, r = R[g].far_, r1 = r + 40 + (r >> 6);
         if (q < r1 * r1 && q >= r * r) side[p] = -side[p], glow[p] = 256;
       }
       glow[p] -= (glow[p] + 31) >> 5;
-      const int32_t figure = (sin16(down + swing[dif]) + sin16(across[dif] + sway)) >> 7;
+      // one slow pool of light lies on the cloth, and where it is not the straps sink
+      shine[p] = (((200 + (((lying[dif] + pool) * 5) >> 11)) * dim) >> 8) + (glow[p] >> 1);
+      const int32_t figure = (sin16(down + swing[dif]) + sin16(dif * 4096 + sway)) >> 7;
       lean[p] += (clip(side[p] * (44 + apart) + ((figure * (256 - apart)) >> 8), -256, 256) - lean[p]) >> 4;
       const bool over = ((sum * 16384 + step[dif]) & 65535) < lean[p] * 144 + 32768;  // a twill, and how much of it is brass
       lift[p] = clip(lift[p] + (over ? 24 : -24), 0, 256);
@@ -182,8 +184,22 @@ static void lay(int32_t pitch, int32_t wrap) {
   }
 }
 
+// what draw() works out before it goes over the LEDs
+static int16_t BACK[256], RUN[1024], LEVEL[257];
+static int32_t OFF[256], ON[256], SPOT[256];
+struct Strap {
+  int32_t at, slope[2], lamp;  // how light its height makes it here, how much that changes towards the crossing before and the one after, and its light
+};
+struct Crossing {
+  Strap strap[2];  // plum, then brass
+  int32_t shine, top;
+};
+static Crossing* here_ = nullptr;
+static int32_t worn_ = -1, beads_ = -1;
+
 void setup() {
   if (!map_) map_ = (Look*)PFMem::alloc(W * H * sizeof(Look));
+  if (!here_) here_ = (Crossing*)PFMem::alloc(CELLS * sizeof(Crossing));
   for (int32_t i = 0; i <= 128; i++) {
     const int32_t v = i * (128 - i), q = v * 65536 / (20480 - v), c = size_((i + 43) % 86 - 43) * 3;
     SIN[i] = q, SIN[i + 128] = -q;
@@ -193,13 +209,13 @@ void setup() {
   for (int32_t i = 0; i < 1024; i++) {
     const int32_t t = ((1023 - i) * (1023 - i)) >> 10, b = (t * t) >> 10;
     LIGHT[i] = (((b * 320) >> 10) * least(32, i)) >> 5;
-    const uint32_t* const T = i < 512 ? BRASS : INDIGO;
+    const uint32_t* const T = i < 512 ? BRASS : PLUM;
     const int32_t v = least(1023, ((i & 511) * (i < 512 ? 7 : 8)) >> 2), g = v >> 8;
     DYE[i] = 0;
     for (int32_t s = 0; s < 24; s += 8) DYE[i] |= (uint32_t)mid((T[g] >> s) & 255, (T[g + 1] >> s) & 255, v & 255) << s;
   }
   for (int32_t i = 0, t = 0; i <= 256; i++) LN[i] = t >> 8, t += 33554432 / (513 + 2 * i);
-  begun = false;
+  begun = false, worn_ = beads_ = -1;
 }
 
 void update(float dt, const InputFrame& input) {
@@ -224,7 +240,7 @@ void update(float dt, const InputFrame& input) {
     for (int32_t i = 0; i < CELLS; i++) lift[i] = lean[i] = glow[i] = 0, side[i] = 1;
     for (int32_t i = 0; i < 4; i++) k[i] = want[i];
     rings = acc = 0, next_ = 40, pitch_ = -1;
-    for (int32_t i = 0; i < 600; i++) tick(want);  // ten seconds before anyone looks
+    for (int32_t i = 0; i < 450; i++) tick(want);  // seven seconds before anyone looks
   }
   lay(along(PITCH, whole(k[1])), whole(k[3]));
   if (input.btnPressed[0]) {
@@ -236,45 +252,73 @@ void update(float dt, const InputFrame& input) {
   for (; acc >= TICK; acc -= TICK) tick(want);
 }
 
+template <bool balls, bool bent>
+static void weave(int32_t beads) {
+  const int32_t du = slide(3), dv = 8192 + slide(4);
+  const Look* o = map_;
+  for (int32_t Y = 0; Y < H; Y++) {
+    int32_t was = INT32_MIN;
+    const Crossing* c = here_;
+    for (int32_t X = 0; X < W; X++, o++) {
+      const int32_t u = o->u + du, v = o->v + dv, x = u & 255, y = v & 255, bx = BACK[x], by = BACK[y];
+      if (!(bx | by)) {
+        PFCanvas::setPixel(X, Y, 0, 0, 0);
+        continue;
+      }
+      const int32_t i = u >> 8, j = v >> 8, is = i * 4096 + j;
+      if (is != was) was = is, c = here_ + ((((i + j) & 63) << 3) | (i & 7));
+      const bool brass = bx && (!by || c->top);
+      const int32_t on = brass ? y : x;
+      int32_t back = brass ? bx : by, run = brass ? v : u;
+      if (balls) {
+        // the strap is cut into balls, each with a spot of its own, and one is lit from end to end at once
+        back = mid(back, most(0, 350 - ((OFF[brass ? x : y] + ON[on]) >> 9)) + most(0, 230 - ((SPOT[x] + SPOT[y]) >> 2)), beads);
+        run = mid(run, (run & -256) + 128, beads);
+      }
+      const Strap& s = c->strap[brass];
+      const int32_t high = s.at + ((s.slope[on >> 7] * size_(on - 128)) >> 7);
+      int32_t light = c->shine + RUN[((s.lamp + run * 32) & 65535) >> 6];
+      if (bent) light = (light * o->s) >> 8;
+      const uint32_t rgb = DYE[(brass ? 0 : 512) + least(511, (((back * high) >> 8) * light) >> 8)];
+      PFCanvas::setPixel(X, Y, rgb >> 16, rgb >> 8, rgb);
+    }
+  }
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!map_) return;
+  if (!map_ || !here_) return;
   lay(along(PITCH, whole(k[1])), whole(k[3]));
   const int32_t thread = quick(whole(k[2])), beads = most(0, whole(k[0]));
   // how far a strap is split into cords, or worn to a wire; half its width in 256ths of the way to the next, and one over it
   const int32_t split = thread < 0 ? -thread : 0, worn = thread > 0 ? thread : 0, wide = 112 + ((split * 14) >> 8) - ((worn * 66) >> 8), inv = 32768 / wide;
-  const int32_t rest = 200 - ((worn * 180) >> 8), du = slide(3), dv = 8192 + slide(4);
-  int32_t back_[129], lamp[16];
-  for (int32_t e = 0; e <= 128; e++) back_[e] = mid(ROUND[e], CORDS[e], split);
-  for (int32_t i = 0; i < 16; i++) lamp[i] = at[i] >> 16;
-  const Look* o = map_;
-  for (int32_t Y = 0; Y < H; Y++)
-    for (int32_t X = 0; X < W; X++, o++) {
-      const int32_t u = o->u + du, v = o->v + dv, i = u >> 8, j = v >> 8, x = (u & 255) - 128, y = (v & 255) - 128, across = size_(x), down = size_(y);
-      if (across >= wide && down >= wide) {
-        PFCanvas::setPixel(X, Y, 0, 0, 0);
-        continue;
-      }
-      const int32_t sum = i + j, dif = i - j, c = cell(sum, dif), here = lift[c];
-      const bool brass = across < wide && (down >= wide || here >= 128);
-      const int32_t off = brass ? across : down, on = brass ? down : across, e = (off * inv) >> 8, way = (brass ? y : x) < 0 ? -1 : 1;
-      // how high the strap runs here, on its way to the next crossing
-      const int32_t raised = mid(here, (here + lift[brass ? cell(sum + way, dif - way) : cell(sum + way, dif + way)]) >> 1, on * 2);
-      int32_t high = brass ? raised : 256 - raised, back = back_[e], run_ = brass ? v : u;
-      if (beads) {
-        // the strap is cut into balls, each with a spot of its own, and one is lit from end to end at once
-        const int32_t r = most(0, 350 - ((e * e * 10 + on * on * 13) >> 9)), spot = most(0, 230 - (((x + 34) * (x + 34) + (y + 34) * (y + 34)) >> 2));
-        back = mid(back, r + spot, beads);
-        high = mid(high, 256, beads);
-        run_ = mid(run_, (run_ & -256) + 128, beads);
-      }
-      const int32_t t = ((lamp[brass ? i & 7 : 8 + (j & 7)] + run_ * 32) & 65535) >> 6;
-      const int32_t run = worn ? LIGHT[t] + ((LIGHT[(t + 512) & 1023] * worn) >> 8) : LIGHT[t];
-      const int32_t light = ((rest + run + ((run * worn) >> 8) + (glow[c] >> 1)) * o->s) >> 8;
-      const int32_t a = (((back * (40 + ((high * 216) >> 8))) >> 8) * light) >> 8;
-      const uint32_t rgb = DYE[(brass ? 0 : 512) + least(a, 511)];
-      PFCanvas::setPixel(X, Y, rgb >> 16, rgb >> 8, rgb);
+  for (int32_t i = 0; i < 256; i++) {
+    const int32_t off = size_(i - 128), e = (off * inv) >> 8;
+    BACK[i] = off < wide ? mid(ROUND[e], CORDS[e], split) : 0;
+    if (beads) OFF[i] = e * e * 10, ON[i] = off * off * 13, SPOT[i] = (i - 94) * (i - 94);
+  }
+  if (worn != worn_) {
+    worn_ = worn;
+    for (int32_t i = 0; i < 1024; i++) {
+      const int32_t r = LIGHT[i] + ((LIGHT[(i + 512) & 1023] * worn) >> 8);
+      RUN[i] = r + ((r * worn) >> 8);
     }
+  }
+  if (beads != beads_) {
+    beads_ = beads;
+    for (int32_t i = 0; i <= 256; i++) LEVEL[i] = mid(40 + ((i * 216) >> 8), 256, beads);
+  }
+  for (int32_t c = 0; c < CELLS; c++) {
+    const int32_t here = lift[c], bright = LEVEL[here], under = LEVEL[256 - here], up = c - 8, down = c + 8, i = c & 7;
+    Crossing& x = here_[c];
+    x.strap[1] = {bright, {LEVEL[(here + lift[up & 511]) >> 1] - bright, LEVEL[(here + lift[down & 511]) >> 1] - bright}, (int32_t)(at[i] >> 16)};
+    x.strap[0] = {under, {LEVEL[256 - ((here + lift[(up & 504) | ((i - 1) & 7)]) >> 1)] - under, LEVEL[256 - ((here + lift[(down & 504) | ((i + 1) & 7)]) >> 1)] - under},
+                  (int32_t)(at[8 + (((c >> 3) - i) & 7)] >> 16)};
+    x.shine = shine[c], x.top = here >= 128;
+  }
+  const bool bent = wrap_ > 20 || wrap_ < -138;  // the map has shade of its own
+  if (beads) bent ? weave<true, true>(beads) : weave<true, false>(beads);
+  else bent ? weave<false, true>(0) : weave<false, false>(0);
   PFCanvas::present();
 }
 }  // namespace WarpSpeed
