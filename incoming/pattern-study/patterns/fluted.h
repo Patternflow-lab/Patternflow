@@ -280,7 +280,7 @@ void draw() {
     const int32_t ca = cos16(turn), sa = sin16(turn), cu = ca >> 6, cv = sa >> 6;  // the way across the flutes
     crossed = k1 > 0 ? k1 : 0, hx = (sa * n) >> 13, hy = (ca * n) >> 13;
     // One flute from side to side, and the way it throws the eye on the panel.
-    const int32_t deep = mix(STEADY, 256, clear), slant = 256 - clear, grip = imin(84, 131072 / n);
+    const int32_t deep = mix(STEADY, 256, (clear * clear) >> 8), slant = 256 - clear, grip = imin(84, 131072 / n);
     for (int32_t i = 0; i < 256; i++) {
       const int32_t f = i * 256 - 32640, edge = 32768 - iabs(f), over = (wide * f) >> 16, bow = ((i - 128) * (i - 128) * wide) >> 17, w = (over * crossed) >> 8, glass = (f * slant) >> 16;
       OVER[i] = over, BOW[i] = bow, TX[i] = (over * cu + bow * cv) >> 8, TY[i] = (bow * cu - over * cv) >> 8;

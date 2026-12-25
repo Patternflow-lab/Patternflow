@@ -164,7 +164,7 @@ export function draw(display, params) {
   const clear = k4 < 0 ? -k4 : 0, melt = k4 > 0 ? k4 : 0, wide = mix(900, 0, clear); // how wide a stretch of the dark each flute shows, Q4 LED
   const ring = k1 < 0, cross = k1 > 0 ? k1 : 0, ca = cos(s.turn), sa = sin(s.turn), cu = ca >> 6, cv = sa >> 6; // the way across the flutes
   // One flute from side to side: how far it throws the eye across and along itself, how light the glass is, and how much gets by the groove.
-  const { OVER, BOW, GLASS, SEAM, SEAM2 } = s, deep = mix(STEADY, 256, clear), slant = 256 - clear, grip = Math.min(84, Math.floor(131072 / n));
+  const { OVER, BOW, GLASS, SEAM, SEAM2 } = s, deep = mix(STEADY, 256, (clear * clear) >> 8), slant = 256 - clear, grip = Math.min(84, Math.floor(131072 / n));
   for (let i = 0; i < 256; i++) {
     const f = i * 256 - 32640, edge = 32768 - abs(f);
     OVER[i] = (wide * f) >> 16, BOW[i] = ((i - 128) * (i - 128) * wide) >> 17;
