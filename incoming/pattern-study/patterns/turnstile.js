@@ -60,7 +60,7 @@ function newState() {
     V: new Uint8Array(W * H), G: new Uint8Array(W * H),
     DIST: new Uint16Array(33 * 65), // how far it is across and down, in 8ths of an LED
     rx: new Int32Array(RIPS), ry: new Int32Array(RIPS), r0: new Int32Array(RIPS), rp: new Int32Array(RIPS), rr: new Int32Array(RIPS), rd: new Int32Array(RIPS), on: new Uint8Array(RIPS),
-    front: new Int32Array(RIPS), amp: new Int32Array(RIPS), PROF: new Uint8Array(BAND),
+    front: new Int32Array(RIPS), amp: new Int32Array(RIPS), PROF: new Uint8Array(BAND), RI: new Int32Array(RIPS), RB: new Int32Array(RIPS),
     XW: new Int32Array(W), XC: new Int32Array(W), XL: new Int32Array(W), YW: new Int32Array(H), YC: new Int32Array(H), YL: new Int32Array(H),
     FX: new Int32Array(W + 8), FY: new Int32Array(H + 8), LUT: new Int32Array(33 * 16), SHL: new Int32Array(33),
   };
@@ -95,11 +95,11 @@ function newState() {
 // How far inside a disc of radius r (24ths of an LED) the point (dx, dy) lies; inv is 65536 / 2r.
 // It comes from the squared distance, which is right at the edge and needs no root.
 const disc = (dx, dy, r, inv) => ((r * r - dx * dx - dy * dy) * inv) >> 16;
-// How far inside the quarter ring about the corner at (dx, dy) = (0, 0): between a third and two thirds of the tile.
-const ring = (dx, dy, size) => {
-  const r1 = size * 8, r2 = size * 16, d2 = dx * dx + dy * dy;
-  const inner = ((d2 - r1 * r1) * ((4096 / size) | 0)) >> 16, outer = ((r2 * r2 - d2) * ((2048 / size) | 0)) >> 16;
-  return inner < outer ? inner : outer;
+// How far inside the quarter ring about the corner at (dx, dy) = (0, 0), between a third and two thirds of the tile: the nearer of its two
+// edges. r1s and r2s are the squares of those radii and inv is 65536 over twice the outer one, half what the inner one would take.
+const ring = (dx, dy, r1s, r2s, inv) => {
+  const d2 = dx * dx + dy * dy, inner = (d2 - r1s) * 2, outer = r2s - d2;
+  return ((inner < outer ? inner : outer) * inv) >> 16;
 };
 // how white an LED is, of 32, that lies f inside an edge
 const ink = (f) => clip(16 + ((f * 341) >> 8), 0, 32);
@@ -239,7 +239,7 @@ export function update(dt, input, params) {
 }
 
 export function draw(display, params) {
-  const s = params.st, { a, b, k3, V, G, FX, FY, LUT, SHL, wings, cell, DIST, PROF, front, amp, XW, XC, XL, YW, YC, YL } = s;
+  const s = params.st, { a, b, k3, V, G, FX, FY, LUT, SHL, wings, cell, DIST, PROF, front, amp, RI, RB, XW, XC, XL, YW, YC, YL } = s;
   // where every tile stands in its turn
   for (let n = 0; n < NODES; n++) {
     if (!s.leaf[n]) continue;
@@ -273,62 +273,83 @@ export function draw(display, params) {
     if (at >= 3072) at -= 3072;
     YW[y] = at, YC[y] = (at / 192) | 0, YL[y] = (at / 24) | 0;
   }
-  // the part of the wall that shows before it is mirrored: how white each LED is, of 32, and how much of a ring lies on it
-  for (let y = 0; y < b; y++)
-    for (let x = 0; x < a; x++) {
-      const c = YC[y] * 8 + XC[x], n = cell[c], l = s.lv[n], size = SIZE[l], hh = size * 12, w = size * 4;
-      const lx = XW[x] - s.nx[n] * 24, ly = YW[y] - s.ny[n] * 24;
-      const rx = (s.cs[n] * lx + s.sn[n] * ly) >> 12, ry = (s.cs[n] * ly - s.sn[n] * lx) >> 12;
-      let f = ring(rx + hh, ry + hh, size);
-      if (s.kind[n] === 0) {
-        const g = ring(hh - rx, hh - ry, size);
-        if (g > f) f = g;
-      } else if (s.kind[n] === 1) {
-        f = w - (rx < 0 ? -rx : rx);
-        const g = disc(hh - (rx < 0 ? -rx : rx), ry, w, (8192 / size) | 0);
-        if (g > f) f = g;
-      } else {
-        const g = disc(hh - rx, ry, w, (8192 / size) | 0), e = disc(rx, hh - ry, w, (8192 / size) | 0);
-        if (g > f) f = g;
-        if (e > f) f = e;
+  // The part of the wall that shows before it is mirrored: how white each LED is, of 32, and how much of a ring lies on it.
+  // A row is taken a tile at a time, and along it the LED's place in the tile's own turned frame is two sums kept running.
+  for (let y = 0; y < b; y++) {
+    const cj = YC[y] * 8, yw = YW[y], ey = yw - YC[y] * 192;
+    // the rings whose band crosses this row
+    let nr = 0;
+    if (live)
+      for (let i = 0; i < RIPS; i++) {
+        if (!amp[i]) continue;
+        let dy = YL[y] - s.ry[i];
+        if (dy < 0) dy = -dy;
+        if (dy > 64) dy = 128 - dy;
+        if (front[i] < DIST[dy * 33] || front[i] - BAND >= DIST[dy * 33 + 32]) continue;
+        RI[nr] = i, RB[nr] = dy * 33, nr++;
       }
-      let v = ink(f);
-      if (l & 1) v = 32 - v;
-      // A disc joins what it lies on: the whiter of the two where it is white, the blacker where it is black.
-      // White discs lie only on the largest tiles, black ones on those and the middle size.
-      const m = l === 0 ? wings[c] : l === 1 ? wings[c] & 240 : 0;
-      if (m) {
-        const ex = XW[x] - XC[x] * 192, ey = YW[y] - YC[y] * 192;
-        for (let k = 0; k < 4; k++) {
-          const dx = k & 1 ? 192 - ex : ex, dy = k & 2 ? 192 - ey : ey;
-          if ((m >> k) & 1 && dx < 140 && dy < 140) {
-            const cov = ink(disc(dx, dy, 128, 256));
-            if (cov > v) v = cov;
-          }
-          if ((m >> k) & 16 && dx < 76 && dy < 76) {
-            const cov = 32 - ink(disc(dx, dy, 64, 512));
-            if (cov < v) v = cov;
-          }
+    let x = 0;
+    while (x < a) {
+      const cx = XC[x], c = cj + cx, n = cell[c], l = s.lv[n], size = SIZE[l], hh = size * 12, w = size * 4, kind = s.kind[n];
+      const r1s = size * size * 64, r2s = size * size * 256, inv = (2048 / size) | 0, dot = (8192 / size) | 0;
+      const lx = XW[x] - s.nx[n] * 24, ly = yw - s.ny[n] * 24, da = s.cs[n] * 24, db = s.sn[n] * 24;
+      let ta = s.cs[n] * lx + s.sn[n] * ly, tb = s.cs[n] * ly - s.sn[n] * lx;
+      const from = x, ex = XW[x] - cx * 192;
+      let end = x + 1;
+      while (end < a && XC[end] === cx) end++;
+      for (; x < end; x++, ta += da, tb -= db) {
+        const rx = ta >> 12, ry = tb >> 12;
+        let f;
+        if (kind === 0) {
+          // two quarter rings about opposite corners: only the nearer one can light this LED
+          f = rx + ry > 0 ? ring(hh - rx, hh - ry, r1s, r2s, inv) : ring(rx + hh, ry + hh, r1s, r2s, inv);
+        } else if (kind === 1) {
+          f = w - (rx < 0 ? -rx : rx);
+          const g = disc(hh - (rx < 0 ? -rx : rx), ry, w, dot);
+          if (g > f) f = g;
+        } else {
+          f = ring(rx + hh, ry + hh, r1s, r2s, inv);
+          const g = disc(hh - rx, ry, w, dot), e = disc(rx, hh - ry, w, dot);
+          if (g > f) f = g;
+          if (e > f) f = e;
         }
-      }
-      const p = y * W + x;
-      V[p] = v;
-      let g = 0;
-      if (live)
-        for (let i = 0; i < RIPS; i++) {
-          if (!amp[i]) continue;
-          let dx = XL[x] - s.rx[i], dy = YL[y] - s.ry[i];
+        const p = y * W + x;
+        V[p] = l & 1 ? 32 - ink(f) : ink(f);
+        let g = 0;
+        for (let k = 0; k < nr; k++) {
+          const i = RI[k];
+          let dx = XL[x] - s.rx[i];
           if (dx < 0) dx = -dx;
           if (dx > 32) dx = 64 - dx;
-          if (dy < 0) dy = -dy;
-          if (dy > 64) dy = 128 - dy;
-          const back = front[i] - DIST[dy * 33 + dx];
+          const back = front[i] - DIST[RB[k] + dx];
           if (back < 0 || back >= BAND) continue;
           const e = (PROF[back] * amp[i]) >> 4;
           if (e > g) g = e;
         }
-      G[p] = g;
+        G[p] = g;
+      }
+      // A smaller tile's corner disc joins what it lies on: the whiter of the two where the disc is white, the blacker where it is black.
+      // White discs lie only on the largest tiles, black ones on those and the middle size.
+      const m = l === 0 ? wings[c] : l === 1 ? wings[c] & 240 : 0;
+      if (m)
+        for (let k = 0; k < 4; k++) {
+          const dy = k & 2 ? 192 - ey : ey, white = (m >> k) & 1 && dy < 140, black = (m >> k) & 16 && dy < 76;
+          if (!white && !black) continue;
+          for (let i = from, dx = k & 1 ? 192 - ex : ex; i < end; i++, dx += k & 1 ? -24 : 24) {
+            let v = V[y * W + i];
+            if (white && dx < 140) {
+              const cov = ink(disc(dx, dy, 128, 256));
+              if (cov > v) v = cov;
+            }
+            if (black && dx < 76) {
+              const cov = 32 - ink(disc(dx, dy, 64, 512));
+              if (cov < v) v = cov;
+            }
+            V[y * W + i] = v;
+          }
+        }
     }
+  }
   for (let x = 0; x < W + 8; x++) {
     const m = x % (2 * a);
     FX[x] = m < a ? m : 2 * a - 1 - m;
@@ -338,14 +359,23 @@ export function draw(display, params) {
     FY[y] = (m < b ? m : 2 * b - 1 - m) * W;
   }
   const wire = k3 < 0 ? -k3 : 0, lift = k3 > 0 ? (k3 * 5 + 128) >> 8 : 0;
-  const blind = s.k4 < 0 ? 256 + s.k4 : 256, pin = s.k4 > 0 ? (s.k4 * 22) >> 8 : 0;
-  for (let y = 0; y < H; y++)
+  const blind = s.k4 < 0 ? 256 + s.k4 : 256, pin = s.k4 > 16 ? ((s.k4 - 16) * 23) >> 8 : 0; // the Lab opens the knob a little past 0, and there nothing is ruled yet
+  for (let y = 0; y < H; y++) {
+    const fy = FY[y], barred = blind < 256 && (y & 3) > 1;
+    if (!wire && !lift && !pin && !barred) {
+      // nothing but the two layers and their colour
+      for (let x = 0; x < W; x++) {
+        const p = fy + FX[x], q = LUT[V[p] * 16 + G[p]];
+        if (q) display.setPixel(x, y, q >> 16, (q >> 8) & 255, q & 255);
+      }
+      continue;
+    }
     for (let x = 0; x < W; x++) {
-      const p = FY[y] + FX[x];
+      const p = fy + FX[x];
       let v = V[p];
       if (wire) {
         // the outline: how far the whitest and the blackest of four neighbours are apart
-        const r = V[FY[y] + FX[x + 1]], d = V[FY[y + 1] + FX[x]], c = V[FY[y + 1] + FX[x + 1]];
+        const r = V[fy + FX[x + 1]], d = V[FY[y + 1] + FX[x]], c = V[FY[y + 1] + FX[x + 1]];
         let lo = v, hi = v;
         if (r < lo) lo = r;
         if (r > hi) hi = r;
@@ -355,10 +385,11 @@ export function draw(display, params) {
         if (c > hi) hi = c;
         v = (v * (256 - wire) + (hi - lo) * wire) >> 8;
       }
-      if ((y & 3) > 1) v = (v * blind) >> 8;
+      if (barred) v = (v * blind) >> 8;
       if (v < pin && !(x & 3)) v = pin;
       let q = LUT[v * 16 + G[p]];
       if (lift && v < 32 && x >= lift && y >= lift) q += SHL[(V[FY[y - lift] + FX[x - lift]] * (32 - v)) >> 5];
       if (q) display.setPixel(x, y, q >> 16, (q >> 8) & 255, q & 255);
     }
+  }
 }
