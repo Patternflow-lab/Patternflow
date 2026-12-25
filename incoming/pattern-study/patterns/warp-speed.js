@@ -23,7 +23,7 @@ const TICK = 16667; // microseconds, 60 ticks a second
 const LONG = 64, CELLS = LONG * 8; // the cloth comes round every 64 crossings down and every 16 across
 const RINGS = 12; // there is room for
 const PITCH = [7168, 5376, 4096, 2816, 1920]; // from strap to strap at each whole turn of Count, Q8 LEDs
-const BRASS = [0x000000, 0x3c2810, 0xa88c5c, 0xf0e4c4, 0xffffff], INDIGO = [0x000000, 0x140a44, 0x3c1890, 0x8060e8, 0xe4e0ff];
+const BRASS = [0x000000, 0x42290e, 0xb09054, 0xf4e0b0, 0xfff6e0], INDIGO = [0x000000, 0x140a44, 0x3c1890, 0x8060e8, 0xe4e0ff];
 const DRIFT = [5000000, 3400000, 4200000, 2100000, 3000000, 3000000]; // what each of the six slow phases gains a tick, 2^32 to a turn
 const PACE = 24000000; // and a light
 
@@ -57,7 +57,7 @@ for (let i = 0; i <= 128; i++) {
 const LIGHT = new Int32Array(1024);
 for (let i = 0; i < 1024; i++) {
   const t = ((1023 - i) * (1023 - i)) >> 10, b = (t * t) >> 10;
-  LIGHT[i] = 190 + ((((b * 340) >> 10) * Math.min(32, i)) >> 5);
+  LIGHT[i] = 200 + ((((b * 340) >> 10) * Math.min(32, i)) >> 5);
 }
 // the two dyes by how much light falls on them, 512 of each
 const DYE = new Int32Array(1024);
@@ -147,7 +147,7 @@ function tick(s, want) {
       const figure = (sin(down + (sin(dif * 4096 + b) >> 1)) + sin(dif * 4096 - c + sway)) >> 7;
       s.lean[p] += (clip(s.side[p] * (64 + apart * 2) + ((figure * (256 - apart)) >> 8), -256, 256) - s.lean[p]) >> 4;
       const lean = s.lean[p];
-      let over = ((sum * 16384 + f + (sin(dif * 4096 + e) >> 1)) & 65535) < lean * 192 + 32768;
+      let over = ((sum * 16384 + f + (sin(dif * 4096 + e) >> 1)) & 65535) < lean * 144 + 32768;
       if (k > 20 + (((lean + 256) * 3) >> 3)) over = (sum & 1) === (lean > 0 ? 0 : 1);
       s.lift[p] = clip(s.lift[p] + (over ? 24 : -24), 0, 256);
     }
