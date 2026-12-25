@@ -50,6 +50,8 @@ const root = (n) => {
   for (let b = 32768; b; b >>= 1) if ((r + b) * (r + b) <= n) r += b;
   return r;
 };
+const FAR = new Int16Array(4096); // how far a place in a quarter of a cell is from the dot in its middle, 1024ths of a cell
+for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) FAR[j * 64 + i] = root((508 - i * 8) * (508 - i * 8) + (508 - j * 8) * (508 - j * 8));
 // the colour of a dot by the height of the net under it, 33 of them from the deepest hole to the top of a swell, and by its light, 64 levels
 const COL = new Int32Array(33 * 64);
 for (let k = 0; k < 33; k++) for (let i = 0; i < 64; i++) {
@@ -70,7 +72,7 @@ function newState() {
     U: nodes(), V: nodes(), HI: nodes(), LI: nodes(), ALL: nodes(), // at each node: where on the net it is, how high, how lit, and how many weights reach it
     // the weights: place and speed in 4096ths of an LED, radius Q8, which way it pushes Q8, and the jump it is in after a knock
     x: weights(), y: weights(), vx: weights(), vy: weights(), r: weights(), side: weights(), way: weights(), z: weights(), zv: weights(), du: weights(), dv: weights(), ex: weights(), ey: weights(),
-    SHAPE: new Int16Array(4096), RAD: new Int32Array(257), ZOOM: new Int32Array(257), LEVEL: new Int32Array(257), // what the net is made of
+    LINE: new Int16Array(4096), RAD: new Int32Array(257), WIRE: new Int32Array(257), ZOOM: new Int32Array(257), LEVEL: new Int32Array(257), // what the net is made of
     PULL: new Int32Array(1025), SWELL: new Int32Array(1025), // a weight's own shape, by the square of the way out
     was: [999, 999, 999, 999], ph: new Uint32Array(6), k: new Int32Array(4), ca: 0, sa: 0, co: 0, si: 0, u: 0, pitch: 2432, rest: 0, over: 0, kick: 0, kv: 0, acc: 0, v: 0,
   };
@@ -153,19 +155,22 @@ function step(s) {
   }
 }
 
-// What the net is made of: at each place in a quarter of a cell, how far inside the line it is, 1024ths of a cell, but for the part the height adds.
+// What the net is made of. At each place in a quarter of a cell, how far it is from the dot in the middle and how far inside a line through
+// the dots, 1024ths of a cell, and by the height of the net how much wider a dot and a line are there. Weave draws the dots in and the lines out.
 function weave(s, k1, k2) {
   if (s.was[0] === k1 && s.was[1] === k2) return;
+  const t = abs(k1), half = k1 < 0 ? 150 : 66, slack = ((256 - t) * (256 - t)) >> 8, thin = half - ((slack * (half + 230)) >> 8);
   if (s.was[0] !== k1) for (let j = 0, i = 0; j < 64; j++) for (let e = 0; e < 64; e++, i++) {
-    const a = 512 - e * 8 - 4, b = 512 - j * 8 - 4, dot = -root(a * a + b * b);
-    s.SHAPE[i] = mix(dot, k1 < 0 ? 150 - abs(b - 256) : Math.max(a, b) - 446, abs(k1));
+    const a = 508 - e * 8, b = 508 - j * 8; // stripes run one way, twice as close as the dots, and wires both ways
+    s.LINE[i] = t ? thin - (k1 < 0 ? Math.min(b, 512 - b) : Math.min(a, b)) : -2000;
   }
   s.was[0] = k1, s.was[1] = k2;
-  const big = 460, top = k2 < 512 ? 190 : 190 + (((k2 - 512) * 44) >> 9);
+  const top = k2 < 512 ? 190 : 190 + (((k2 - 512) * 44) >> 9);
   for (let i = 0; i <= 256; i++) {
-    const h = i * 2 - 256, a = abs(h), far = h > 0 ? mix(170, big, a) : mix(170, 370, a);
-    s.RAD[i] = mix(far, k1 < 0 ? 0 : a >> 3, abs(k1));
-    s.ZOOM[i] = h > 0 ? Math.floor(65536 / (256 - ((top * a * 230) >> 16))) : Math.floor(65536 / (256 + ((282 * a * 230) >> 16))); // how much wider a cell is there, Q8
+    const h = i * 2 - 256, a = abs(h);
+    s.RAD[i] = mix(h > 0 ? mix(170, 460, a) : mix(170, 370, a), -120, (t * t) >> 8);
+    s.WIRE[i] = k1 > 0 ? (a * t) >> 11 : 0;
+    s.ZOOM[i] = Math.floor(65536 / (h > 0 ? 256 - ((top * a * 230) >> 16) : 256 + ((282 * a * 230) >> 16))); // how much wider a cell is there, Q8
     s.LEVEL[i] = 16 + ((a * (a + 40) * 33) >> 16);
   }
 }
@@ -241,7 +246,7 @@ export function update(dt, input, params) {
 }
 
 export function draw(display, params) {
-  const s = params.st, { U, V, HI, LI, SHAPE, RAD, ZOOM, LEVEL } = s;
+  const s = params.st, { U, V, HI, LI, LINE, RAD, WIRE, ZOOM, LEVEL } = s;
   const k = (i) => (s.k[i] + 128) >> 8;
   weave(s, k(0), k(1));
   mould(s, k(3));
@@ -251,7 +256,7 @@ export function draw(display, params) {
     for (let q = 0; q < 4; q++) {
       const at = (F) => (q === 0 ? F[n] : q === 1 ? (F[n] + F[n + 1]) >> 1 : q === 2 ? (F[n] + F[n + NX]) >> 1 : (F[n] + F[n + 1] + F[n + NX] + F[n + NX + 1]) >> 2);
       const h = at(HI), g = (h + 256) >> 1, u = at(U) & 1023, v = at(V) & 1023;
-      const e = SHAPE[((v < 512 ? v : 1023 - v) >> 3) * 64 + ((u < 512 ? u : 1023 - u) >> 3)] + RAD[g];
+const o = ((v < 512 ? v : 1023 - v) >> 3) * 64 + ((u < 512 ? u : 1023 - u) >> 3), e = Math.max(RAD[g] - FAR[o], LINE[o] + WIRE[g]);
       const cover = clip(((((e * cell * 3) >> 6) * ZOOM[g]) >> 11) + 150, 0, 256);
       if (!cover) continue;
       const lit = at(LI) - ((((u - 512) * lx + (v - 512) * ly) >> 8) * 50 >> 8) + ((Math.min(0, e - 180) * dot) >> 9);
