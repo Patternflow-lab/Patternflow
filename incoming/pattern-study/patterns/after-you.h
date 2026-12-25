@@ -250,7 +250,7 @@ void draw() {
   const int32_t least = imax(low_, high_ + most - (MOST - 2) * gap), under = down(least - most, gap) - 1, base = under * gap + ((part_ * gap) >> 16);
   const int32_t many = imin(MOST, down(high_ + most - base, gap) + 1);
   // how high the sheets come along their edges, each no lower than the ones in front of it, so that the first to come over an LED is the one it shows
-  const int32_t bright = 36 + (rush >> 10);
+  const int32_t bright = 36 + (rush >> 11);
   for (int32_t j = 1; j <= many; j++) {
     const uint32_t id = id_ - (uint32_t)under - (uint32_t)j + 1;
     const int32_t a1 = own(id, 0) + sl(0), a2 = own(id, 1) - sl(1), a3 = own(id, 2), side = (int32_t)(id & 1) * 32768 + ((own(id, 3) - 32768) >> 3) + (sin16(sl(3) + a3) >> 2);

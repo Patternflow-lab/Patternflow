@@ -187,7 +187,7 @@ export function draw(display, params) {
   const least = Math.max(s.low, s.high + most - (MOST - 2) * gap), under = Math.floor((least - most) / gap) - 1, base = under * gap + ((s.part * gap) >> 16);
   const many = Math.min(MOST, Math.floor((s.high + most - base) / gap) + 1);
   // how high the sheets come along their edges, each no lower than the ones in front of it, so that the first to come over an LED is the one it shows
-  const bright = 36 + (s.rush >> 10);
+  const bright = 36 + (s.rush >> 11);
   for (let j = 1; j <= many; j++) {
     const id = (s.id - under - j + 1) | 0, a1 = own(id, 0), a2 = own(id, 1), a3 = own(id, 2), side = (id & 1) * 32768 + ((own(id, 3) - 32768) >> 3);
     const top = base + j * gap - gap + (((own(id, 4) - 32768) * stray) >> 16), o = j * (BINS + 1);
