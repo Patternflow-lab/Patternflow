@@ -2,7 +2,7 @@
 // Title:   Softly Sown
 // Family:  phyllotaxis
 // Fabric:  seedhead
-// Idea:    Seeds of light, each a small petal pointing outward, come up one by one in the middle of the dark, each a golden angle round from the last, and drift apart to fill the panel; slow waves of peach light come in from the side and pass across them, and each seed swells as it is touched and sinks back through plum into navy.
+// Idea:    Seeds of light, each a grain pointing outward, come up one by one in the middle of the dark, each a golden angle round from the last, and drift apart to fill the panel; slow waves of peach light come in from the side and pass across them, and each seed swells as it is touched and sinks back through plum into navy.
 // Author:  patternflow-lab
 // Date:    2026-12-25
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -14,7 +14,7 @@
 //
 // Knob 1: Turn. How far round each seed comes up from the one before. At 0 it is the golden angle and no two line up; toward -1 the seeds fall in behind each other and close up into eight broad petals that curl like a shell; at 1 they hang in thirteen strings of beads that bow a little.
 // Knob 2: Seeds. How many there are. At 0 about thirty large ones; at 2 a hundred and fifty; at 4 a fine sowing of five hundred.
-// Knob 3: Lay. How a seed lies. At -1 each is a needle pointing out from the middle; at 0 a petal pointing out; near 0.3 it is round; at 1 it is stretched the way round, and the seeds close up into rings.
+// Knob 3: Lay. How a seed lies. At -1 each is a needle pointing out from the middle; at 0 a grain of barley, still pointing out; near 0.3 it is round; at 1 it is stretched the way round, and the seeds close up into rings.
 // Knob 4: Cup. What they are sown on. At -1 a deep cup, tiny in the middle and huge at the rim, so the petals close up into a dahlia; at the opening a shallow one; near 0.2 a flat field; at 1 the outside of an egg that hangs in the dark.
 // Buttons: K1 tap sends one broad ring out from the middle, faster than the waves, and the whole head lights up behind it and sinks back.
 

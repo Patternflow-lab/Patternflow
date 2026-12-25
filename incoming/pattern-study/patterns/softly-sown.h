@@ -17,11 +17,11 @@
 // Seeds at the top. A seed is then drawn as a leaning oval: two 64-bit and
 // three 32-bit divisions and a root for the whole of it, two multiplies and a
 // lookup for each line, and for each LED under it two multiplies, a lookup and
-// a compare. The broad arms at the left end of Turn lay ovals over each other
-// eight deep, which is the heaviest setting. Where a seed stands on the cup or
-// the egg is a table of 170 places, worked out again only while Cup turns.
-// Dark LEDs are not drawn. Static memory holds it all. No libm, and nothing is
-// allocated.
+// a compare. Five hundred small seeds are the heaviest setting. The broad arms
+// at the left end of Turn come close to it, since there the ovals lie over each
+// other eight deep. Where a seed stands on the cup or the egg is a table of 170
+// places, worked out again only while Cup turns. Dark LEDs are not drawn. Static
+// memory holds it all. No libm, and nothing is allocated.
 
 #pragma once
 #include <Arduino.h>
