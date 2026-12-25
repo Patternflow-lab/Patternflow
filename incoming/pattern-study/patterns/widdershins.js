@@ -2,7 +2,7 @@
 // Title:   Widdershins
 // Family:  geometry
 // Fabric:  spiral
-// Idea:    Two whirlpools under a sheet of petals, rose, jade and orchid: one is a dahlia that keeps opening, the other a star the petals slide into. The arms wind up until the petals lie like scales, and about once a minute they unwind and wind up the other way.
+// Idea:    Two whirlpools under a sheet of petals, rose, jade and orchid: one is a dahlia that keeps opening, the other a star the petals slide into, each with a golden heart. The arms wind up until the petals lie like scales, and about once a minute they unwind and wind up the other way.
 // Author:  patternflow-lab
 // Date:    2026-12-25
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -13,7 +13,7 @@
 // @knobs Poles=-1..1, Wind=0..4, Cut=-1..1, Arms=-1..1
 //
 // Knob 1: Poles. How many whirlpools. At -1 they have left the panel and the petals are long spears on straight lanes; at 0 there are two; at 1 there are eight, four of them flowers and four of them stars.
-// Knob 2: Wind. How tightly an arm is wound. At 0 it is not, and the petals stand round the flower in rows; at 2 they wind and unwind; at 4 they lie round two holes like the scales of a pangolin.
+// Knob 2: Wind. How tightly an arm is wound. At 0 it is not, and the petals stand round the flower in rows; at 2 they wind and unwind; at 4 the hearts have closed and they lie round two dark holes like the scales of a pangolin.
 // Knob 3: Cut. How an arm is cut. At -1 it is not, and is one long shell with a lip; at 0 it is cut into petals; at 1 into pebbles that shrink towards the whirlpools.
 // Knob 4: Arms. How many there are, two at -1, six where it opens and fourteen at 1.
 // Buttons: K1 tap lets the spring go: the sheet winds up tight, and swings through straight to the other hand and back before it is still.
@@ -32,6 +32,7 @@ const PAINT = [
   [0x000000, 0x5a1838, 0xd8607c, 0xf8c0b0, 0xfff0e0],
   [0x000000, 0x0c3c34, 0x3c9c80, 0xa8e0c0, 0xf4fff0],
   [0x000000, 0x40185c, 0xa858b8, 0xe8acdc, 0xfff0f8],
+  [0x000000, 0x5c2c08, 0xd88820, 0xfcd070, 0xfff4d0], // the heart of a flower
 ];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -78,8 +79,8 @@ for (let j = 0; j < 64; j++) {
     PEBBLE[i * 64 + j] = (high * clip((112 - root(d)) * 20, 0, 255)) >> 8;
   }
 }
-const COL = new Int32Array(192);
-for (let i = 0; i < 192; i++) {
+const COL = new Int32Array(256);
+for (let i = 0; i < 256; i++) {
   const P = PAINT[i >> 6], l = i & 63, k = Math.min(3, l >> 4), f = l - 16 * k;
   let c = 0, most = 0;
   for (let s = 16; s >= 0; s -= 8) {
@@ -95,7 +96,7 @@ const rnd32 = () => Math.floor(Math.random() * 4294967296);
 function newState() {
   const s = {
     TH: new Int16Array(NODES), LN: new Int32Array(NODES), // the angle and the logarithm the whirlpools add up to at each node
-    // for each 512th of a turn of the phase: how far across its arm it is, which paint, and how far along the arm it leans
+    // for each 512th of a turn of the phase: its paint, and where in its arm it is, across and along
     ACROSS: new Uint8Array(SLOTS), HUE: new Uint8Array(SLOTS), ALONG: new Int32Array(SLOTS),
     CELL: new Uint8Array(CELLS), cut: 999, // the piece Cut asks for, and which Cut that was
     ph: new Uint32Array(CLOCKS), k: new Int32Array(4), px: new Int32Array(MOST), py: new Int32Array(MOST),
@@ -180,12 +181,12 @@ function lay(s) {
         ax = Math.floor(RE[0] * 2 ** -c), ay = Math.floor(IM[0] * 2 ** -c), bx = Math.floor(RB[0] * 2 ** -d), by = Math.floor(IB[0] * 2 ** -d), e = (c - d) * 2;
         next(RE), next(IM), next(RB), next(IB);
       }
-      const x0 = ax * bx + ay * by, y0 = ay * bx - ax * by, z = Math.clz32(abs(x0) | abs(y0) | 1) - 2, x = (x0 << z) >> 9, y = (y0 << z) >> 9, u = abs(x), v = abs(y);
+      const x0 = ax * bx + ay * by, y0 = ay * bx - ax * by, z = Math.clz32(abs(x0) | abs(y0) | 1) - 2, u = (abs(x0) << z) >> 9, v = (abs(y0) << z) >> 9;
       const big = Math.max(u, v), small = Math.min(u, v); // big has twenty-one bits
       let a = ATAN[((small >> 5) * OVER[(big >> 10) & 1023]) >> 20];
       if (u < v) a = 16384 - a;
-      if (x < 0) a = 32768 - a;
-      if (y < 0) a = -a;
+      if (x0 < 0) a = 32768 - a;
+      if (y0 < 0) a = -a;
       const p = ax * ax + ay * ay + 1, q = bx * bx + by * by + 1, g = Math.clz32(p), h = Math.clz32(q);
       TH[n] = a;
       LN[n] = ((e + h - g) * octave + LOG[((p << g) >>> 21) & 1023] - LOG[((q << h) >>> 21) & 1023]) >> 8;
@@ -219,6 +220,25 @@ function carve(s, k3) {
   s.cut = k3;
   const t = abs(k3), { CELL } = s;
   for (let i = 0; i < CELLS; i++) CELL[i] = PETAL[i] + ((((k3 < 0 ? SHELL[i & 63] : PEBBLE[i]) - PETAL[i]) * t) >> 8);
+}
+
+// In the eye of each whirlpool, where the petals are too small for the panel, sits a round golden heart with a dark LED round it. It
+// is as wide as the hole where an arm is too thin to draw, up to 4.5 LEDs. Wound tighter than that it closes, and leaves the hole dark.
+// Two that are just born have none until they have parted.
+function hearts(s, wind, display) {
+  const { px, py } = s, wound = root(1048576 + wind * wind), hole = (((((s.arms * wound) >> 10) * 44) >> 8) * 10430) >> 16, full = Math.min(hole, 72, 130 - hole);
+  for (let w = 0; w < s.n; w++) {
+    let r = full;
+    for (let v = 0; v < s.n; v++) if (v !== w) r = Math.min(r, (Math.max(abs(px[v] - px[w]), abs(py[v] - py[w])) * 6) >> 4);
+    if (r < 13) continue;
+    const glow = Math.min(256, (r - 12) * 16), inv = Math.floor(16777216 / (r * r)), R = r + 14, x1 = Math.min(W - 1, (px[w] + R) >> 4), y1 = Math.min(H - 1, (py[w] + R) >> 4);
+    for (let y = Math.max(0, (py[w] - R + 15) >> 4); y <= y1; y++) for (let x = Math.max(0, (px[w] - R + 15) >> 4); x <= x1; x++) {
+      const dx = x * 16 - px[w], dy = y * 16 - py[w], d = dx * dx + dy * dy;
+      if (d > R * R) continue;
+      const t = (d * inv) >> 16, c = t > 255 ? 0 : COL[192 + ((((((256 - t) * 7) >> 5) + 5) * glow) >> 8)]; // light in the middle, dark at the rim
+      display.setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
+    }
+  }
 }
 
 export function setup() {}
@@ -273,4 +293,5 @@ export function draw(display, params) {
       if (c) display.setPixel(i * 2 + (q & 1), j * 2 + (q >> 1), c >> 16, (c >> 8) & 255, c & 255);
     }
   }
+  hearts(s, wind, display);
 }
