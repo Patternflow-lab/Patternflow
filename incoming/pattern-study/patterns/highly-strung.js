@@ -142,23 +142,25 @@ export function draw(display, params) {
   const s = params.st, { ph, L } = s, sw = (i) => sin(ph[i] >>> 16);
   const k1 = s.k[0] >> 8, k2 = s.k[1] >> 8, belly = SOFT[s.k[2] >> 8], throat = SOFT[clip((((s.k[3] >> 8) - 15) * 272) >> 8, 0, 256)];
   const rosette = SOFT[clip(k1, 0, 256)], oval = SOFT[clip(-k1, 0, 256)];
-  const kn = Math.min(3, k2 >> 8), kf = k2 - kn * 256, N = mix(MANY[kn], MANY[kn + 1], kf), each = mix(BRIGHT[kn], BRIGHT[kn + 1], kf);
+  const kn = Math.min(3, k2 >> 8), kf = k2 - kn * 256, few = mix(MANY[kn], MANY[kn + 1], kf);
+  const N = Math.min(98, few + ((few * oval) >> 8)), each = (mix(BRIGHT[kn], BRIGHT[kn + 1], kf) * (256 - ((oval * 60) >> 8))) >> 8; // the hoop takes twice as many
   // how the frame stands
   const { rot, tw } = s;
   const lean = (((sw(5) * 3546) >> 14) * (((((256 - rosette) * (256 - oval)) >> 8) * (((256 - throat) * (256 - belly)) >> 8)) >> 8)) >> 8;
   const nod = mix(mix(mix(2295 + ((sw(4) * 1043) >> 14), 9909 + ((sw(3) * 3651) >> 14), rosette), 0, oval), 14811 + ((sw(4) * 1252) >> 14), throat);
   const cr = cos(rot), sr = sin(rot), cl = cos(lean), sl = sin(lean), cn = cos(nod), sn = sin(nod);
-  const high = mix(mix(62 * 256, HR * 256, rosette), 0, oval), far = mix(262, 819, throat);
+  const high = mix(mix(72 * 256 - belly * 10, HR * 256, rosette), 0, oval), far = mix(262, 819, throat);
   const flat = ((mix(159, 0, rosette) * (256 - ((throat * 160) >> 8))) >> 8), pole = 256 - ((belly * 190) >> 8); // 256 is a bar, 0 a ring
   const size = mix(23 * 256, 29 * 256, rosette);
   const long = mix((((size * (256 + flat)) >> 8) * pole) >> 8, 30 * 256, oval), thin = mix((((size * (256 - flat)) >> 8) * pole) >> 8, 8 * 256, oval), tall = (58 * 256 * oval) >> 8;
   const lx = 8192 + ((sw(7) * 3072) >> 14), ly = 16384 + ((sw(6) * 9216) >> 14), lit = (((each * (256 + (s.pluck >> 4))) >> 8) * (256 + ((oval + throat) >> 1))) >> 8;
   const dim = ((256 - oval) * (256 - rosette)) >> 9;
   const more = 256 + ((((sw(8) * 60) >> 14) * (256 - oval)) >> 8), less = 512 - more; // one end is wider than the other, and which one changes
+  const tie = (3500 * (256 - oval)) >> 8; // how much they crowd to one side
   const M = belly || s.pluck ? 4 : 3, slide = ph[10] >>> 16;
   L.fill(0);
   for (let i = 0; i < N; i++) {
-    const e = Math.floor((i * 65536) / N) + slide, a = e + ((sin(e - (ph[9] >>> 16)) * 3500) >> 14), b = a + ((a * oval) >> 8) + tw;
+    const e = Math.floor((i * 65536) / N) + slide, a = e + ((sin(e - (ph[9] >>> 16)) * tie) >> 14), b = a + ((a * oval) >> 8) + tw;
     const ca = cos(a), sa = sin(a), cb = cos(b), sb = sin(b);
     const x0 = (((ca * long) >> 14) * more) >> 8, y0 = ((sa * tall) >> 14) - high, z0 = (((sa * thin) >> 14) * more) >> 8;
     const x1 = (((cb * mix(thin, long, oval)) >> 14) * less) >> 8, y1 = ((sb * tall) >> 14) + high, z1 = (((sb * mix(long, thin, oval)) >> 14) * less) >> 8;

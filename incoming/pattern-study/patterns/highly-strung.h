@@ -178,12 +178,13 @@ void draw() {
   if (!L) return;
   const int32_t k1 = k_[0] >> 8, k2 = k_[1] >> 8, belly = SOFT[k_[2] >> 8], throat = SOFT[clip((((k_[3] >> 8) - 15) * 272) >> 8, 0, 256)];
   const int32_t rosette = SOFT[clip(k1, 0, 256)], oval = SOFT[clip(-k1, 0, 256)];
-  const int32_t kn = k2 >> 8 < 3 ? k2 >> 8 : 3, kf = k2 - kn * 256, N = mix(MANY[kn], MANY[kn + 1], kf), each = mix(BRIGHT[kn], BRIGHT[kn + 1], kf);
+  const int32_t kn = k2 >> 8 < 3 ? k2 >> 8 : 3, kf = k2 - kn * 256, few = mix(MANY[kn], MANY[kn + 1], kf), N = few + ((few * oval) >> 8) < 98 ? few + ((few * oval) >> 8) : 98;  // the hoop takes twice as many
+  const int32_t each = (mix(BRIGHT[kn], BRIGHT[kn + 1], kf) * (256 - ((oval * 60) >> 8))) >> 8;
   // how the frame stands
   const int32_t lean = (((slow(5) * 3546) >> 14) * (((((256 - rosette) * (256 - oval)) >> 8) * (((256 - throat) * (256 - belly)) >> 8)) >> 8)) >> 8;
   const int32_t nod = mix(mix(mix(2295 + ((slow(4) * 1043) >> 14), 9909 + ((slow(3) * 3651) >> 14), rosette), 0, oval), 14811 + ((slow(4) * 1252) >> 14), throat);
   const int32_t cr = cos16(rot), sr = sin16(rot), cl = cos16(lean), sl = sin16(lean), cn = cos16(nod), sn = sin16(nod);
-  const int32_t high = mix(mix(62 * 256, HR * 256, rosette), 0, oval), far = mix(262, 819, throat);
+  const int32_t high = mix(mix(72 * 256 - belly * 10, HR * 256, rosette), 0, oval), far = mix(262, 819, throat);
   const int32_t flat = (mix(159, 0, rosette) * (256 - ((throat * 160) >> 8))) >> 8, pole = 256 - ((belly * 190) >> 8);  // 256 is a bar, 0 a ring
   const int32_t size = mix(23 * 256, 29 * 256, rosette);
   const int32_t wide = mix((((size * (256 + flat)) >> 8) * pole) >> 8, 30 * 256, oval), thin = mix((((size * (256 - flat)) >> 8) * pole) >> 8, 8 * 256, oval), tall = (58 * 256 * oval) >> 8;
@@ -191,10 +192,11 @@ void draw() {
   const int32_t lx = 8192 + ((slow(7) * 3072) >> 14), ly = 16384 + ((slow(6) * 9216) >> 14), lit = (((each * (256 + (pluck >> 4))) >> 8) * (256 + ((oval + throat) >> 1))) >> 8;
   const int32_t dim = ((256 - oval) * (256 - rosette)) >> 9;
   const int32_t more = 256 + ((((slow(8) * 60) >> 14) * (256 - oval)) >> 8), less = 512 - more;  // one end is wider than the other, and which one changes
+  const int32_t tie = (3500 * (256 - oval)) >> 8;  // how much they crowd to one side
   const int32_t M = belly || pluck ? 4 : 3, slide = (int32_t)(ph[10] >> 16);
   memset(L, 0, FRAME_W * FRAME_H * sizeof(uint32_t));
   for (int32_t i = 0; i < N; i++) {
-    const int32_t e = (i * 65536) / N + slide, a = e + ((sin16(e - (int32_t)(ph[9] >> 16)) * 3500) >> 14), b = a + ((a * oval) >> 8) + tw;
+    const int32_t e = (i * 65536) / N + slide, a = e + ((sin16(e - (int32_t)(ph[9] >> 16)) * tie) >> 14), b = a + ((a * oval) >> 8) + tw;
     const int32_t ca = cos16(a), sa = sin16(a), cb = cos16(b), sb = sin16(b);
     const int32_t x0 = (((ca * wide) >> 14) * more) >> 8, y0 = ((sa * tall) >> 14) - high, z0 = (((sa * thin) >> 14) * more) >> 8;
     const int32_t x1 = (((cb * wide1) >> 14) * less) >> 8, y1 = ((sb * tall) >> 14) + high, z1 = (((sb * thin1) >> 14) * less) >> 8;
