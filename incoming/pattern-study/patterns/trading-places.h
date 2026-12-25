@@ -181,7 +181,7 @@ static void row(int32_t id, int32_t cy, int32_t big) {
     int32_t a = (odd ? -16384 : 0) + dir * 3700 + (slope >> 1) + (((b * 16000) >> 8) * dir) + ((sin16(ang(3) + ((X * 300) >> 8) + own) * 900) >> 14);
     if (round && ((j + 1) & 2)) len = mix(l, 0, gone), half = mix(w, 0, gone);
     if (up) {
-      const int32_t X2 = (((j * 2 - 3) * 1050 * imax(205, big)) >> 8) + odd * 1024, b2 = gust(((X2 * 208) >> 8) - ((cy * 104) >> 8));
+      const int32_t X2 = (((j * 2 - 3) * 1230 * imax(205, big)) >> 8) + odd * 1024, b2 = gust(((X2 * 208) >> 8) - ((cy * 104) >> 8));
       X = mix(X, X2, up), Y = mix(Y, cy, up);
       a = turn(a, -16384 + ((sin16(ang(4) + ((X2 * 626 + cy * 313) >> 8)) * 3650) >> 14) + ((b2 * 6258) >> 8), up);
     }

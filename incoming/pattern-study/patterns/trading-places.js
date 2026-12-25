@@ -2,7 +2,7 @@
 // Title:   Trading Places
 // Family:  geometry
 // Fabric:  counterchange
-// Idea:    A dark panel with a pale sky over it, and blades that lie across both, each the part that two circles share. Whatever a blade lies on it turns over, so it is dark against the sky and lit against the dark, and where two of them cross it is turned back again. One row of them stands and the next lies down, and when a gust goes through, the two trade places.
+// Idea:    A dark ground, and over it a sky with one low light along its edge. Blades lie across both, each the part that two circles share, and whatever a blade lies on it turns over: it is dark against the sky and lit against the ground, and where two of them cross it is turned back again. One row of them stands and the next lies down. When a gust goes through, the two trade places.
 // Author:  patternflow-lab
 // Date:    2026-12-26
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,6 +11,13 @@
 // ===============================
 // @matrix 64x128
 // @knobs Blade=-1..1, Rows=0..4, Lay=-1..1, Day=-1..1
+// Knob 1: Blade. What each one is cut to. At -1 half of them are gone and the rest are whole circles, and only where two overlap is there still a blade; at 0 a leaf with two points; at 1 a long thin splinter.
+// Knob 2: Rows. How many there are. At 0 two, and a blade in them is more than half as tall as the panel; at 2 three or four; at 4 seven rows of small ones.
+// Knob 3: Lay. How they lie. At 0 a row that stands and a row that lies, in turn; at -1 all of them stand and lean together like reeds; from 0 to 1 they leave their rows one at a time, and at 1 they lie in rings that open from the middle of the panel.
+// Knob 4: Day. Where the edge of the sky is. At the opening it slants across the panel; at -1 it is gone over the top, and it is night, the blades lit and out of focus; at 1 it has sunk under the foot, and it is day, the blades cut out in black.
+// Buttons: K1 tap sends a ring out from the middle, and everything it goes over trades light for dark and stays that way until the next tap.
+//
+// Everything is integers, so the device copy next to this file lands on the same LED.
 //
 const W = 64, H = 128, N = W * H;
 const TICK = 16667; // microseconds, 60 ticks a second
@@ -103,7 +110,7 @@ function row(s, id, cy, big) {
     let a = (odd ? -16384 : 0) + dir * 3700 + (slope >> 1) + (((b * 16000) >> 8) * dir) + ((sin((s.ph[3] >>> 16) + ((X * 300) >> 8) + ph) * 900) >> 14);
     if (round && (j + 1) & 2) len = mix(l, 0, gone), half = mix(w, 0, gone);
     if (up) {
-      const X2 = (((j * 2 - 3) * 1050 * Math.max(205, big)) >> 8) + odd * 1024, b2 = gust(s, ((X2 * 208) >> 8) - ((cy * 104) >> 8));
+      const X2 = (((j * 2 - 3) * 1230 * Math.max(205, big)) >> 8) + odd * 1024, b2 = gust(s, ((X2 * 208) >> 8) - ((cy * 104) >> 8));
       X = mix(X, X2, up), Y = mix(Y, cy, up);
       a = turn(a, -16384 + ((sin((s.ph[4] >>> 16) + ((X2 * 626 + cy * 313) >> 8)) * 3650) >> 14) + ((b2 * 6258) >> 8), up);
     }
