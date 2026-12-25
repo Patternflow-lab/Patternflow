@@ -55,7 +55,7 @@ const LAMP = Int32Array.from({ length: 257 }, (_, q) => {
 // lamps of one kind that lie over each other: their light adds up, and less and less of it once it is bright
 const HEAP = Int32Array.from({ length: 512 }, (_, v) => (v < 176 ? v : 255 - Math.floor(((511 - v) * (511 - v) * 79) / 112225)));
 // a lamp's colours from the end of its glow to its middle: one that rises, one that sinks, and where the two cross
-const RISE = [0x000000, 0x340c08, 0xa83008, 0xff6414, 0xff9e4c, 0xffdeac], SINK = [0x000000, 0x100c30, 0x3c309c, 0x7858f8, 0xb098ff, 0xe0d6ff], BOTH = [0x000000, 0x2c0a14, 0xa82430, 0xf85048, 0xff9080, 0xffccb4];
+const RISE = [0x000000, 0x300c06, 0xa03c08, 0xff7214, 0xffac54, 0xffe4b4], SINK = [0x000000, 0x100c30, 0x3c309c, 0x7858f8, 0xb098ff, 0xe0d6ff], BOTH = [0x000000, 0x2c0a14, 0xa82434, 0xf85050, 0xff9088, 0xffccbc];
 const shade = (P, v, s) => {
   const g = Math.min(4, Math.floor(v / 51)), a = (P[g] >> s) & 255, b = (P[g + 1] >> s) & 255;
   return a + (((b - a) * (v - g * 51) * 5) >> 8);
@@ -104,7 +104,7 @@ function step(s) {
   const k3 = s.k[2] >> 8;
   s.ph[2] += 2700000, s.ph[3] += 1900000, s.ph[4] += 9100000, s.ph[5] += 6300000, s.ph[6] += 1300000, s.ph[7] += 1000000, s.ph[8] += 1700000;
   // each line keeps its own pace, now quicker and now slower
-  const pace = [6800000 + sin(s.ph[2] >>> 16) * 420, 5900000 + sin(s.ph[3] >>> 16) * 380];
+  const pace = [7300000 + sin(s.ph[2] >>> 16) * 420, 6300000 + sin(s.ph[3] >>> 16) * 380];
   s.ph[0] += pace[0], s.ph[1] += pace[1];
   s.tv += ((s.to - s.turn) >> 7) - (s.tv >> 4) - (s.tv >> 5);
   s.turn += s.tv;
@@ -206,8 +206,8 @@ export function draw(display, params) {
     const o = (Y >> 5) * NX + (X >> 5), a = (X & 31) >> 1, b = (Y & 31) >> 1;
     const light = ((F[o] * (16 - a) + F[o + 1] * a) * (16 - b) + (F[o + NX] * (16 - a) + F[o + NX + 1] * a) * b) >>> 0;
     if (!light) continue;
-    sh = (sh * seam) >> 8;
-    const c = DYE[(Math.min(63, ((light >>> 24) * sh) >> 10) << 6) + Math.min(63, (((light >>> 8) & 255) * sh) >> 10)];
+    sh = (Math.min(256, sh) * seam) >> 9;
+    const c = DYE[((((light >>> 24) * sh) >> 9) << 6) + ((((light >>> 8) & 255) * sh) >> 9)];
     display.setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
   }
 }

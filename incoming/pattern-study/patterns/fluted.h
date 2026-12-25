@@ -52,7 +52,7 @@ constexpr int32_t MOST = 12;         // lamps
 constexpr int32_t STEADY = 96;       // how much of the light gets through a groove, Q8
 static const uint32_t TURN[6] = {0u, 2147483648u, 1073741824u, 3221225472u, 536870912u, 2684354560u};  // the places in line of the six that rise and the six that sink
 // a lamp's colours from the end of its glow to its middle: one that rises, one that sinks, and where the two cross
-static const uint32_t RISE[6] = {0x000000, 0x340c08, 0xa83008, 0xff6414, 0xff9e4c, 0xffdeac}, SINK[6] = {0x000000, 0x100c30, 0x3c309c, 0x7858f8, 0xb098ff, 0xe0d6ff}, BOTH[6] = {0x000000, 0x2c0a14, 0xa82430, 0xf85048, 0xff9080, 0xffccb4};
+static const uint32_t RISE[6] = {0x000000, 0x300c06, 0xa03c08, 0xff7214, 0xffac54, 0xffe4b4}, SINK[6] = {0x000000, 0x100c30, 0x3c309c, 0x7858f8, 0xb098ff, 0xe0d6ff}, BOTH[6] = {0x000000, 0x2c0a14, 0xa82434, 0xf85050, 0xff9088, 0xffccbc};
 
 float paneK = 0.0f, flutesK = 2.0f, behindK = 0.0f, meltK = 0.06f;  // where the Lab opens them
 
@@ -151,7 +151,7 @@ static void step() {
   const int32_t k3 = k_[2] >> 8;
   ph[2] += 2700000, ph[3] += 1900000, ph[4] += 9100000, ph[5] += 6300000, ph[6] += 1300000, ph[7] += 1000000, ph[8] += 1700000;
   // each line keeps its own pace, now quicker and now slower
-  const int32_t pace[2] = {6800000 + sin16(ph[2] >> 16) * 420, 5900000 + sin16(ph[3] >> 16) * 380};
+  const int32_t pace[2] = {7300000 + sin16(ph[2] >> 16) * 420, 6300000 + sin16(ph[3] >> 16) * 380};
   ph[0] += pace[0], ph[1] += pace[1];
   tv += ((to - turn) >> 7) - (tv >> 4) - (tv >> 5);
   turn += tv;
@@ -226,40 +226,47 @@ static void lamps() {
 }
 
 static int32_t hx, hy, crossed;  // the second set, 65536ths of a flute to half an LED, and how far it has come in
-// One LED: which flute it lies on, where that sends the eye, and what burns there. X and Y are 16ths of an LED, from the first node of the light.
+// One LED: which flute it lies on, where that sends the eye, and what burns there. X and Y are 16ths of an LED from the first node of the light, h is
+// how far the LED is along the flutes, for the second set.
 template <bool RING, bool CROSS>
-static inline void led(int32_t x, int32_t y, int32_t g, int32_t u, int32_t v) {
+static inline void led(const uint32_t* light, const uint32_t* dye, int32_t x, int32_t y, int32_t g, int32_t h, int32_t u, int32_t v) {
   const int32_t i = (g >> 8) & 255;
   int32_t X = x * 16 + 520, Y = y * 16 + 264, sh = LIT[i];
   if (RING) X -= (OVER[i] * u + BOW[i] * v) >> 8, Y += (BOW[i] * u - OVER[i] * v) >> 8;
   else X -= TX[i], Y += TY[i];
   if (CROSS) {  // a second set of flutes across the first, every other row of them set half a block over
-    const int32_t e = (((y * 2 - 128) * hy - (x * 2 - 64) * hx + ((g >> 16) & 1) * crossed * 128) >> 8) & 255;
-    X = clip(X + CX[e], 0, 2047), Y -= CY[e];
-    sh = ((GLASS[i] + CG[e]) * imin(SEAM[i], SEAM2[e])) >> 8;
+    const int32_t e = ((h + ((g >> 16) & 1) * crossed * 128) >> 8) & 255;
+    X += CX[e], Y -= CY[e];
+    if ((uint32_t)X > 2047) X = X < 0 ? 0 : 2047;
+    sh = (imin(256, GLASS[i] + CG[e]) * imin(SEAM[i], SEAM2[e])) >> 9;
   }
   if ((uint32_t)Y > 2559) Y = Y < 0 ? 0 : 2559;
-  const uint32_t* const f = F + (Y >> 5) * NX + (X >> 5);
-  const uint32_t f0 = f[0], f1 = f[1], f2 = f[NX], f3 = f[NX + 1];
-  if (!(f0 | f1 | f2 | f3)) return;
+  light += (Y >> 5) * NX + (X >> 5);
   const uint32_t a = (X & 31) >> 1, b = (Y & 31) >> 1;
-  const uint32_t light = (f0 * (16 - a) + f1 * a) * (16 - b) + (f2 * (16 - a) + f3 * a) * b;
-  const uint32_t c = DYE[(imin(63, ((int32_t)(light >> 24) * sh) >> 10) << 6) + imin(63, ((int32_t)((light >> 8) & 255) * sh) >> 10)];
+  // both lines of lamps at once: neither half of the word ever runs over into the other
+  const uint32_t top = (light[0] << 4) + (light[1] - light[0]) * a, low = (light[NX] << 4) + (light[NX + 1] - light[NX]) * a;
+  const uint32_t l = ((((top << 4) + (low - top) * b) >> 8) & 0xff00ff) * sh;
+  const uint32_t c = dye[((l >> 19) & 0xfc0) + ((l >> 9) & 63)];
   PFCanvas::setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
 }
 // How the glass lies is worked out at every second LED and read between.
 template <bool RING, bool CROSS>
 static void show() {
-  for (int32_t y = 0, m = 0; y < FRAME_H; y += 2, m++)
-    for (int32_t x = 0; x < FRAME_W; x += 2, m++) {
-      const int32_t a = G[m], b = G[m + 1], c = G[m + GX], d = G[m + GX + 1];
+  const uint32_t *const light = F, *const dye = DYE;
+  const int32_t* g = G;
+  const int32_t sx = hx * 2, sy = hy * 2;
+  for (int32_t y = 0, m = 0; y < FRAME_H; y += 2, m++, g++) {
+    int32_t h = (y * 2 - 128) * hy + 64 * hx;
+    for (int32_t x = 0; x < FRAME_W; x += 2, m++, g++, h -= sx * 2) {
+      const int32_t a = g[0], b = g[1], c = g[GX], d = g[GX + 1];
       int32_t u = 0, ub = 0, uc = 0, ud = 0, v = 0, vb = 0, vc = 0, vd = 0;
       if (RING) u = U[m], ub = U[m + 1], uc = U[m + GX], ud = U[m + GX + 1], v = V[m], vb = V[m + 1], vc = V[m + GX], vd = V[m + GX + 1];
-      led<RING, CROSS>(x, y, a, u, v);
-      led<RING, CROSS>(x + 1, y, (a + b) >> 1, (u + ub) >> 1, (v + vb) >> 1);
-      led<RING, CROSS>(x, y + 1, (a + c) >> 1, (u + uc) >> 1, (v + vc) >> 1);
-      led<RING, CROSS>(x + 1, y + 1, (a + b + c + d) >> 2, (u + ub + uc + ud) >> 2, (v + vb + vc + vd) >> 2);
+      led<RING, CROSS>(light, dye, x, y, a, h, u, v);
+      led<RING, CROSS>(light, dye, x + 1, y, (a + b) >> 1, h - sx, (u + ub) >> 1, (v + vb) >> 1);
+      led<RING, CROSS>(light, dye, x, y + 1, (a + c) >> 1, h + sy, (u + uc) >> 1, (v + vc) >> 1);
+      led<RING, CROSS>(light, dye, x + 1, y + 1, (a + b + c + d) >> 2, h - sx + sy, (u + ub + uc + ud) >> 2, (v + vb + vc + vd) >> 2);
     }
+  }
 }
 
 void draw() {
@@ -277,7 +284,7 @@ void draw() {
     for (int32_t i = 0; i < 256; i++) {
       const int32_t f = i * 256 - 32640, edge = 32768 - iabs(f), over = (wide * f) >> 16, bow = ((i - 128) * (i - 128) * wide) >> 17, w = (over * crossed) >> 8, glass = (f * slant) >> 16;
       OVER[i] = over, BOW[i] = bow, TX[i] = (over * cu + bow * cv) >> 8, TY[i] = (bow * cu - over * cv) >> 8;
-      GLASS[i] = 250 + glass, SEAM[i] = imin(256, ((edge * grip) >> 12) + deep), LIT[i] = (GLASS[i] * SEAM[i]) >> 8;
+      GLASS[i] = 250 + glass, SEAM[i] = imin(256, ((edge * grip) >> 12) + deep), LIT[i] = (imin(256, GLASS[i]) * SEAM[i]) >> 9;
       CX[i] = (w * cv) >> 8, CY[i] = (w * cu) >> 8, CG[i] = (glass * crossed) >> 9;
       SEAM2[i] = imin(256, (((edge + (256 - crossed) * 128) * grip) >> 12) + deep);
     }
