@@ -12,7 +12,7 @@
 // @matrix 64x128
 // @knobs Bend=-1..1, Dunes=0..4, Colour=-1..1, Reach=-1..1
 // Knob 1: Bend. How far the crests bend. At -1 they are ruled straight across the panel; at 0 they bend like an S; at 1 they swing up and down in deep waves.
-// Knob 2: Dunes. How many there are. At 0 one huge slope; at 2 two or three; at 4 six or seven, close together.
+// Knob 2: Dunes. How many there are. At 0 one or two huge slopes; at 2 two or three; at 4 six or seven, close together.
 // Knob 3: Colour. All the colours move together. At -1 violet and blue; at 0 magenta with amber crests; at 1 red and gold.
 // Knob 4: Reach. How far up from the crest the light reaches. At -1 it is a thin line along the edge; at 1 it fills the slope.
 // Buttons: K1 tap sends a gust; the dunes run, and light streams off every crest into the dark and settles in a few seconds.
@@ -21,8 +21,8 @@
 //
 const W = 64, H = 128, TICK = 16667, MAX = 32, SIDE = 9; // microseconds, 60 ticks a second; the most crests at once; how far to each side a slope is read, LEDs
 // Six colours from dark to the brightest, for Colour at -1, 0 and 1. The panel shows them 1.62 times as saturated as they are written.
-const SUN = [[0x000000, 0x1c1155, 0x4a2bae, 0x8154c8, 0xb38ada, 0xe4c8ef], [0x000000, 0x3a1031, 0x982c5a, 0xd16b54, 0xe3af58, 0xf2df9a], [0x000000, 0x461b0f, 0xa55127, 0xdc9943, 0xecd167, 0xf7efb0]]; // on what leans to the right
-const DUSK = [[0x000000, 0x171256, 0x332eaa, 0x6156c4, 0x978bd7, 0xccc7ec], [0x000000, 0x250f35, 0x6f225e, 0xaa376f, 0xd46d86, 0xe7b1a2], [0x000000, 0x441312, 0x9d3c26, 0xd37742, 0xe2ad63, 0xf1dba5]]; // and to the left
+const SUN = [[0x000000, 0x191045, 0x3c2384, 0x764fbc, 0xb386d9, 0xe4c8ef], [0x000000, 0x3a1031, 0x982c5a, 0xd16b54, 0xe3af58, 0xf2df9a], [0x000000, 0x461b0f, 0xa55127, 0xdc9943, 0xecd167, 0xf7efb0]]; // on what leans to the right
+const DUSK = [[0x000000, 0x130e41, 0x2b247e, 0x5047b0, 0x9187d6, 0xccc7ec], [0x000000, 0x250f35, 0x6f225e, 0xaa376f, 0xd46d86, 0xe7b1a2], [0x000000, 0x441312, 0x9d3c26, 0xd37742, 0xe2ad63, 0xf1dba5]]; // and to the left
 const GO = [2000000, 830000, 1510000, 470000, 610000]; // the slow angles: two bends, the gust's edge, where the light is brightest twice
 const RUN = [50, 130]; // how fast the wide ones and the ridges go, 65536ths a tick of the way from one crest to the next
 
@@ -35,7 +35,7 @@ for (let i = 0; i <= 512; i++) { const v = i * (512 - i), q = Math.floor((v * 26
 const sin = (a) => { const i = (a >> 6) & 1023; return SIN[i] + (((SIN[i + 1] - SIN[i]) * (a & 63)) >> 6); };
 const ROOT = Int32Array.from({ length: 1025 }, (_, i) => Math.floor(134217728 / root((16384 + i * i) * 4096))); // Q14: one over the length of a slope of 1 in 128ths
 const REACH = [0, 1, 2].map(() => new Int32Array(257)); // the light from the foot of a slope to its crest, of 1024: a thin line, as it opens, a full slope
-for (let i = 0; i <= 256; i++) { const u = i * 16, v = (u * u) >> 12, w = (v * v) >> 12; REACH[0][i] = (v + w) >> 3, REACH[1][i] = (u + v * 3) >> 4, REACH[2][i] = (u * 3 + v) >> 4; }
+for (let i = 0; i <= 256; i++) { const u = i * 16, v = (u * u) >> 12, w = (v * v) >> 12; REACH[0][i] = (v + w) >> 3, REACH[1][i] = (v * 3 + w) >> 4, REACH[2][i] = (u + v * 3) >> 4; }
 const COL = new Uint32Array(1024), DIM = new Uint32Array(1024); // the two lights, ten bits a channel, so that two add without a carry
 const paint = (T, P, k) => {
   T.fill(0);
@@ -78,10 +78,10 @@ export function draw(display, params) {
   const s = params.st, { k, A, B, LIT, Y, base, pa, pb, pc, gust } = s;
   if (s.reach !== k[3]) { s.reach = k[3]; const t = Math.abs(k[3]), Q = REACH[k[3] < 0 ? 0 : 2]; for (let i = 0; i <= 256; i++) LIT[i] = mix(REACH[1][i], Q[i], t); }
   if (s.colour !== k[2]) s.colour = k[2], paint(COL, SUN, k[2]), paint(DIM, DUSK, k[2]);
-  const flex = k[0] + 256, full = Math.max(0, k[3]), thin = Math.max(0, -k[3]);
+  const flex = k[0] + 256, full = Math.max(0, k[3]), less = Math.max(0, -k[3]), thin = (less * (768 - less)) >> 9;
   const gap = k[1] < 512 ? mix(27000, 13000, k[1] >> 1) : mix(13000, 5400, (k[1] - 512) >> 1); // from one wide crest to the next, 256ths of an LED
-  const longest = Math.min(thin ? mix(12000, 2600, thin) : mix(12000, 24000, full), (gap * mix(205, 250, full)) >> 8), short = mix(mix(4600, 6400, full), 1800, thin); // how far the light reaches on a wide slope and on a ridge
-  const bend = (flex * 2300) >> 8, wave = (((flex * flex) >> 9) * 4200) >> 9, own = (Math.min(1500, gap >> 3) * flex) >> 8, room = 18884 + bend + wave + own; // how far a crest swings, and how far from the middle of the panel one can stand and still be seen
+  const longest = Math.min(thin ? mix(12000, 2600, thin) : mix(12000, 24000, full), (gap * mix(178, 204, full)) >> 8), short = mix(mix(4600, 6400, full), 1800, thin); // how far the light reaches on a wide slope and on a ridge
+  const bend = (flex * 2300) >> 8, wave = (((flex * flex) >> 9) * 4200) >> 9, own = (Math.min(1500, gap >> 3) * flex) >> 8, arch = mix(300, 1000, Math.min(256, flex)), room = 18384 + bend + wave + own; // how far a crest swings, and how far from the middle of the panel one can stand and still be seen
   const few = clip((gap - 6500) >> 4, 0, 256), blow = 256 - ((Math.max(0, k[1] - 512) * 5) >> 4); // there is no room for ridges when the dunes are many
   let m = 0, wide = 0;
   for (let f = 0; f < (few ? 2 : 1); f++) {
@@ -95,9 +95,9 @@ export function draw(display, params) {
   const p0 = s.ph[0] >>> 16, p1 = 65536 - (s.ph[1] >>> 16), p2 = s.ph[2] >>> 14, p3 = s.ph[2] >>> 15;
   const crest = (i, x) => { // where a crest is in this column, 256ths of an LED
     const y = base[i] + ((sin(x * 560 + ((base[i] * 3) >> 1) + p0) * bend) >> 14) + ((sin(x * 1350 + base[i] + p0 + 9000) * wave) >> 14) + (x - 32) * 60;
-    return i < wide ? y + ((sin(x * 980 + pa[i] + p1) * own) >> 14) : y - ((sin(x * pb[i] + pa[i]) * 1500) >> 14); // a ridge is a low arch
+    return i < wide ? y + ((sin(x * 980 + pa[i] + p1) * own) >> 14) : y - ((sin(x * pb[i] + pa[i]) * arch) >> 14); // a ridge is a low arch
   };
-  const lean = 64 + ((sin(s.ph[3] >>> 16) * 75) >> 14), mx = 32 + ((sin(s.ph[4] >>> 16) * 16) >> 14), my = 64 + ((sin(s.ph[3] >>> 15) * 34) >> 14); // which light has more, and where both are brightest
+  const lean = 86 + ((sin(s.ph[3] >>> 16) * 75) >> 14), mx = 32 + ((sin(s.ph[4] >>> 16) * 16) >> 14), my = 64 + ((sin(s.ph[3] >>> 15) * 34) >> 14); // which light has more, and where both are brightest
   for (let x = -SIDE, p = 0; x < W + SIDE; x++) for (let i = 0; i < MAX; i++, p++) if (i < m) Y[p] = crest(i, x);
   for (let i = wide; i < m; i++) { // how much of a ridge there is, from where its middle stands between two wide crests
     const o = (pc[i] + SIDE) * MAX, yc = Y[o + i];

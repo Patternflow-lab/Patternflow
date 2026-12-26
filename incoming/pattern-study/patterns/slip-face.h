@@ -39,8 +39,8 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H;
 constexpr int32_t TICK = 16667, MOST = 32, SIDE = 9;  // microseconds, 60 ticks a second; the most crests at once; how far to each side a slope is read, LEDs
 // Six colours from dark to the brightest, for Colour at -1, 0 and 1. The panel shows them 1.62 times as saturated as they are written.
-constexpr uint32_t SUN[3][6] = {{0x000000, 0x1c1155, 0x4a2bae, 0x8154c8, 0xb38ada, 0xe4c8ef}, {0x000000, 0x3a1031, 0x982c5a, 0xd16b54, 0xe3af58, 0xf2df9a}, {0x000000, 0x461b0f, 0xa55127, 0xdc9943, 0xecd167, 0xf7efb0}};  // on what leans to the right
-constexpr uint32_t DUSK[3][6] = {{0x000000, 0x171256, 0x332eaa, 0x6156c4, 0x978bd7, 0xccc7ec}, {0x000000, 0x250f35, 0x6f225e, 0xaa376f, 0xd46d86, 0xe7b1a2}, {0x000000, 0x441312, 0x9d3c26, 0xd37742, 0xe2ad63, 0xf1dba5}};  // and to the left
+constexpr uint32_t SUN[3][6] = {{0x000000, 0x191045, 0x3c2384, 0x764fbc, 0xb386d9, 0xe4c8ef}, {0x000000, 0x3a1031, 0x982c5a, 0xd16b54, 0xe3af58, 0xf2df9a}, {0x000000, 0x461b0f, 0xa55127, 0xdc9943, 0xecd167, 0xf7efb0}};  // on what leans to the right
+constexpr uint32_t DUSK[3][6] = {{0x000000, 0x130e41, 0x2b247e, 0x5047b0, 0x9187d6, 0xccc7ec}, {0x000000, 0x250f35, 0x6f225e, 0xaa376f, 0xd46d86, 0xe7b1a2}, {0x000000, 0x441312, 0x9d3c26, 0xd37742, 0xe2ad63, 0xf1dba5}};  // and to the left
 constexpr uint32_t GO[5] = {2000000, 830000, 1510000, 470000, 610000};  // the slow angles: two bends, the gust's edge, where the light is brightest twice
 constexpr int32_t RUN[2] = {50, 130};  // how fast the wide ones and the ridges go, 65536ths a tick of the way from one crest to the next
 
@@ -96,7 +96,7 @@ void setup() {
   for (int32_t i = 0; i <= 1024; i++) ROOT[i] = (int16_t)(134217728 / root((int64_t)(16384 + i * i) * 4096));  // Q14: one over the length of a slope of 1 in 128ths
   for (int32_t i = 0; i <= 256; i++) {  // the light from the foot of a slope to its crest, of 1024: a thin line, as it opens, a full slope
     const int32_t u = i * 16, v = (u * u) >> 12, w = (v * v) >> 12;
-    REACH[0][i] = (int16_t)((v + w) >> 3), REACH[1][i] = (int16_t)((u + v * 3) >> 4), REACH[2][i] = (int16_t)((u * 3 + v) >> 4);
+    REACH[0][i] = (int16_t)((v + w) >> 3), REACH[1][i] = (int16_t)((v * 3 + w) >> 4), REACH[2][i] = (int16_t)((u + v * 3) >> 4);
   }
   first = true, gust = acc = 0, turns_[0] = turns_[1] = 0, reach_ = colour_ = 9999, ph[3] = ph[4] = 0;
 }
@@ -141,10 +141,10 @@ void draw() {
     for (int32_t i = 0; i <= 256; i++) LIT[i] = (int16_t)mix(REACH[1][i], q[i], iabs(reach_));
   }
   if (colour_ != k_[2]) colour_ = k_[2], paint(COL, SUN, colour_), paint(DIM, DUSK, colour_);
-  const int32_t flex = k_[0] + 256, full = imax(0, k_[3]), thin = imax(0, -k_[3]);
+  const int32_t flex = k_[0] + 256, full = imax(0, k_[3]), less = imax(0, -k_[3]), thin = (less * (768 - less)) >> 9;
   const int32_t gap = k_[1] < 512 ? mix(27000, 13000, k_[1] >> 1) : mix(13000, 5400, (k_[1] - 512) >> 1);  // from one wide crest to the next, 256ths of an LED
-  const int32_t longest = imin(thin ? mix(12000, 2600, thin) : mix(12000, 24000, full), (gap * mix(205, 250, full)) >> 8), brief = mix(mix(4600, 6400, full), 1800, thin);  // how far the light reaches on a wide slope and on a ridge
-  const int32_t bend = (flex * 2300) >> 8, wave = (((flex * flex) >> 9) * 4200) >> 9, own = (imin(1500, gap >> 3) * flex) >> 8, room = 18884 + bend + wave + own;  // how far a crest swings, and how far from the middle of the panel one can stand and still be seen
+  const int32_t longest = imin(thin ? mix(12000, 2600, thin) : mix(12000, 24000, full), (gap * mix(178, 204, full)) >> 8), brief = mix(mix(4600, 6400, full), 1800, thin);  // how far the light reaches on a wide slope and on a ridge
+  const int32_t bend = (flex * 2300) >> 8, wave = (((flex * flex) >> 9) * 4200) >> 9, own = (imin(1500, gap >> 3) * flex) >> 8, arch = mix(300, 1000, imin(256, flex)), room = 18384 + bend + wave + own;  // how far a crest swings, and how far from the middle of the panel one can stand and still be seen
   const int32_t few = clip((gap - 6500) >> 4, 0, 256), blow = 256 - ((imax(0, k_[1] - 512) * 5) >> 4);  // there is no room for ridges when the dunes are many
   int32_t m = 0, wide = 0;
   for (int32_t f = 0; f < (few ? 2 : 1); f++) {
@@ -158,9 +158,9 @@ void draw() {
   const int32_t p0 = (int32_t)(ph[0] >> 16), p1 = 65536 - (int32_t)(ph[1] >> 16), p2 = (int32_t)(ph[2] >> 14), p3 = (int32_t)(ph[2] >> 15);
   const auto crest = [&](int32_t i, int32_t x) {  // where a crest is in this column, 256ths of an LED
     const int32_t y = base_[i] + ((sin14(x * 560 + ((base_[i] * 3) >> 1) + p0) * bend) >> 14) + ((sin14(x * 1350 + base_[i] + p0 + 9000) * wave) >> 14) + (x - 32) * 60;
-    return i < wide ? y + ((sin14(x * 980 + pa[i] + p1) * own) >> 14) : y - ((sin14(x * pb[i] + pa[i]) * 1500) >> 14);  // a ridge is a low arch
+    return i < wide ? y + ((sin14(x * 980 + pa[i] + p1) * own) >> 14) : y - ((sin14(x * pb[i] + pa[i]) * arch) >> 14);  // a ridge is a low arch
   };
-  const int32_t lean = 64 + ((sin14((int32_t)(ph[3] >> 16)) * 75) >> 14), mx = 32 + ((sin14((int32_t)(ph[4] >> 16)) * 16) >> 14), my = 64 + ((sin14((int32_t)(ph[3] >> 15)) * 34) >> 14);  // which light has more, and where both are brightest
+  const int32_t lean = 86 + ((sin14((int32_t)(ph[3] >> 16)) * 75) >> 14), mx = 32 + ((sin14((int32_t)(ph[4] >> 16)) * 16) >> 14), my = 64 + ((sin14((int32_t)(ph[3] >> 15)) * 34) >> 14);  // which light has more, and where both are brightest
 
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   for (int32_t x = 0; x < W_ + 2 * SIDE; x++)
