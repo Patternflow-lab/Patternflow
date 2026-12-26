@@ -13,8 +13,8 @@
 import { roundOf, type Frame } from "./lab";
 import { panel } from "./pictures";
 
-/** The first round held to the colours here and to the knobs in hand.ts. 724 was made before they came. */
-export const CLEAR_FROM = 725;
+/** The first round held to the colours here and to the knobs in hand.ts. 725 was made before they came. */
+export const CLEAR_FROM = 726;
 /** Older patterns given new colours and knobs by these rules, on 26 December. */
 export const AGAIN = ["slip-face", "half-under", "highly-strung", "wide-berth"];
 /** Whether a pattern is held to the rules of 26 December. */
