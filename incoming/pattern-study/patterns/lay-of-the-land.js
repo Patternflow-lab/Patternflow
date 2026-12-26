@@ -2,11 +2,11 @@
 // Title:   Lay of the Land
 // Family:  light
 // Fabric:  ridges
-// Idea:    The sun has just gone behind the hills. It still burns along the farthest crest, and below it the hills stand one in front of another with mist at the foot of each, dark along their tops and paler the farther off. The near ones slide past faster than the far ones.
+// Idea:    The sun has just gone behind the hills. It still burns along the farthest crest, and below it the hills stand one in front of another with cool mist at the foot of each, paler the farther off. The near ones slide past faster than the far ones.
 // Author:  patternflow-lab
 // Date:    2026-12-26
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 726. Each ridge is a crest line of three sines that moves along at its own speed. The mist on a slope is measured from the crest in front of it, thins out under the slope's own crest and has the colour of its distance, and the glow in the sky is measured from the highest crest and flattens out as it rises
+// Lineage: original, pattern round 726. Each ridge is a crest line of three sines that moves along at its own speed. The mist on a slope is measured from the crest in front of it and has the colour of its distance, and the glow in the sky is measured from the highest crest and flattens out as it rises
 // Round:   726
 // ===============================
 // @matrix 64x128
@@ -15,7 +15,7 @@
 // Knob 1: Hills. How hilly the land is, from low even downs to steep peaks and passes.
 // Knob 2: Ridges. How many ridges there are, from one alone under a wide sky to six close together.
 // Knob 3: Turn. Which way is up. In the middle the ridges lie across the panel, and at the ends they stand on their side and the light comes in from the left or the right.
-// Knob 4: Hue. The hour, five skies with the land that goes with them: red over wine, amber over lilac, orange over blue and teal, gold over sea green, and moonlight over blue.
+// Knob 4: Hue. The hour, five skies with the land that goes with them: red over wine, amber over lilac, orange over grey and teal, gold over sea green, and moonlight over blue.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
@@ -37,18 +37,18 @@ for (let i = 0; i <= 384; i++) MIST[i] = 256 - ((smooth(0, 128, i) * 164 + smoot
 const RISE = new Int32Array(256); // how the glow flattens out with the height over the crest, in quarters of an LED
 for (let i = 0; i < 256; i++) RISE[i] = (smooth(0, 176, i) * 205) >> 8;
 const WAVE = [ // the three sines of a crest: length as 2^32 over LEDs, how fast it moves on in a tick, how high in 256ths of an LED
-  { q: 28633115, v: 2430000, high: 3328 }, { q: 55063684, v: 3927000, high: 1280 }, { q: 104755299, v: 7718000, high: 720 },
+  { q: 28633115, v: 2430000, high: 3328 }, { q: 55063684, v: 3927000, high: 1280 }, { q: 143165577, v: 10548000, high: 720 },
 ];
 const RIDGE = [ // front to back: how high it stands in LEDs with the second knob at the left, in the middle and at the right, and how near it is in 256ths
   { over: [-160, -72, -62], near: 435 }, { over: [-140, -53, -45], near: 384 }, { over: [-132, -34, -27], near: 307 },
   { over: [-12, -15, -9], near: 256 }, { over: [-58, 5, 9], near: 205 }, { over: [-110, -46, 26], near: 164 },
 ];
 const HUES = [ // five skies, dark to bright, and after each the hills, front to back
-  [0x0a0512, 0x100616, 0x40183c, 0x8c3048, 0xe06048, 0xffa878, 0xffe4c8, 0x0a0406, 0x34101e, 0x781c40, 0xb03860, 0xd87090, 0xe0a0b0],
-  [0x080512, 0x0e0717, 0x341c38, 0x7c3c40, 0xe08840, 0xffc478, 0xfff0d0, 0x08050c, 0x20103c, 0x4c2488, 0x7848c0, 0xa480dc, 0xbca8e0],
-  [0x030614, 0x050a17, 0x182850, 0x64486c, 0xdc7c6c, 0xffbe8c, 0xffeed6, 0x040c0e, 0x0a3438, 0x127c7c, 0x20a8b0, 0x58a8d8, 0x90b8e0],
-  [0x020a0e, 0x041017, 0x0c3444, 0x405c58, 0xd8a050, 0xffd084, 0xfff2d4, 0x030906, 0x083424, 0x107450, 0x20a47c, 0x60c4a4, 0x98ccb8],
-  [0x030614, 0x050a17, 0x182c58, 0x3c6098, 0x90b8d8, 0xd0e8f0, 0xf8fcff, 0x04060c, 0x0a1c40, 0x144890, 0x2874c8, 0x60a8e8, 0x98c0ec],
+  [0x0a0512, 0x100616, 0x40183c, 0x8c3048, 0xe06048, 0xffa878, 0xffe4c8, 0x0a0406, 0x2c101a, 0x64203a, 0x98405a, 0xb87890, 0xc0a0a8],
+  [0x080512, 0x0e0717, 0x341c38, 0x7c3c40, 0xe08840, 0xffc478, 0xfff0d0, 0x08050c, 0x1c1430, 0x442c74, 0x6c4ca4, 0x9c88bc, 0xb4a8c4],
+  [0x030614, 0x050a17, 0x182850, 0x64486c, 0xdc7c6c, 0xffbe8c, 0xffeed6, 0x04090a, 0x0c2a2c, 0x206464, 0x388c94, 0x84a8b8, 0xa8b4b8],
+  [0x020a0e, 0x041017, 0x0c3444, 0x405c58, 0xd8a050, 0xffd084, 0xfff2d4, 0x030906, 0x0c2a1e, 0x1c6044, 0x348c68, 0x80b09c, 0xa4b8ac],
+  [0x030614, 0x050a17, 0x182c58, 0x3c6098, 0x90b8d8, 0xd0e8f0, 0xf8fcff, 0x04060c, 0x0c1a34, 0x1c4078, 0x3468a4, 0x78a0c8, 0xa0b4c8],
 ];
 const ints = (n) => new Int32Array(n);
 const N = 6, NT = 152, MID = 76, NX = 17, NY = 33; // the land is worked out along the crests, an entry an LED, and then at every fourth LED of the panel
@@ -100,7 +100,7 @@ function places(j, P, Z, L) { // one row of them
     let near = 16384, r = 0;
     for (; r < N && near > -3072; r++) { // well under a crest, all behind it is hidden
       const o = r * NT + t, q = r * NX + i, p = ((mix(CREST[o], CREST[o + 1], f) - U) * LEAN[o]) >> 8, e = 2048 - Math.abs(p + near);
-      P[q] = p, Z[q] = ((near + clip(2560 - p, 0, 2560)) * REACH[o]) >> 12, L[q] = GLOW[o]; // a hill is dark in the ten LEDs under its own top
+      P[q] = p, Z[q] = (near * REACH[o]) >> 12, L[q] = GLOW[o];
       near = Math.min(-p, near) - (e > 0 ? (e * e) >> 13 : 0); // softly where two crests meet
     }
     if (r < N || near < -3072) continue;
