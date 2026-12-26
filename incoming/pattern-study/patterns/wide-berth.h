@@ -11,15 +11,15 @@
 //
 // Cost. A tick, 60 a second, moves four knobs, five slow angles and four
 // openings, a few sums each. A frame first works out where every line is on
-// each of 130 rows: two sines a row, and for each opening that reaches the row,
-// two of them or so, a division, and for each of 8 lines, 14 when they are
-// close and 16 when they swing wide as well, a division, a look-up and a
-// multiply. Then each line on the panel is drawn row by row: a look-up for the
-// lamp, a division, and three to eight LEDs at two multiplies and a look-up
-// each. An opening adds a division and three multiplies an LED. An LED ends as
-// one look-up in each of two tables of 256 colours, added. The tables are mixed
-// again only while the fourth knob turns. Nothing here is a float but the
-// knobs, and nothing is allocated after setup().
+// each of 130 rows: two sines a row, and for each opening that reaches the
+// row, two of them or so, a division, and for each of 8 lines, 12 when they
+// are close, a division, a look-up and a multiply. Then each line on the panel
+// is drawn row by row: a look-up for the lamp, a division, and two to fourteen
+// LEDs at four multiplies and a look-up each. An opening adds a division and
+// three multiplies an LED. An LED ends as one look-up in each of two tables of
+// 256 colours, added. The tables are mixed again only while the fourth knob
+// turns. Nothing here is a float but the knobs, and nothing is allocated after
+// setup().
 
 #pragma once
 #include <Arduino.h>
@@ -33,35 +33,36 @@
 
 namespace WideBerth {
 const char* NAME = "Wide Berth";
-const char* const KNOB_LABELS[4] = {"Part", "Lines", "Wave", "Tint"};
+const char* const KNOB_LABELS[4] = {"Part", "Lines", "Weight", "Tint"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H;
 constexpr int32_t TICK = 16667;  // microseconds, 60 ticks a second
-constexpr int32_t N = 4, MOST = 16;  // the openings, and how many lines at most, some of them off the panel
-constexpr int32_t MANY[7] = {640, 896, 1152, 1440, 1760, 2048, 2336};  // 256ths of a line across the panel, by the second knob
-constexpr uint32_t GO[5] = {2300000, 2150000, 1190000, 1730000, 2610000};  // how far each slow angle turns in a tick, 2^32 to a turn: the two sways, the lamp across and down, and across again
+constexpr int32_t N = 4, MOST = 12;  // the openings, and how many lines at most, some of them off the panel
+constexpr int32_t MANY[7] = {640, 896, 1152, 1400, 1640, 1860, 2048};  // 256ths of a line across the panel, by the second knob
+constexpr uint32_t GO[5] = {3380000, 3850000, 1310000, 1810000, 2390000};  // how far each slow angle turns in a tick, 2^32 to a turn: the two sways, the lamp across and down, and across again
 // A line, and the light in an opening, from unlit to lit, at five places of the fourth knob. The panel makes them stronger than they are here.
 constexpr uint32_t INK[5][5] = {
-  {0x000000, 0x145622, 0x2eaa4a, 0x70dd72, 0xc0f09e},
-  {0x000000, 0x16561f, 0x3bab47, 0x91dd70, 0xe2ea9e},
-  {0x000000, 0x1c561c, 0x4ba541, 0xb4df6e, 0xf4e19b},
-  {0x000000, 0x59440e, 0xc69521, 0xefcb61, 0xf6e7b0},
-  {0x000000, 0x6a1233, 0xcd3d60, 0xdf796b, 0xefcb9b},
+  {0x000000, 0x3f005d, 0x77009c, 0xa446c4, 0xc379d8},
+  {0x000000, 0x6b001c, 0xac002f, 0xca524b, 0xd98568},
+  {0x000000, 0x711a00, 0xc04c00, 0xdaa000, 0xeed678},
+  {0x000000, 0x7f3c00, 0xd48900, 0xe3c100, 0xf2e486},
+  {0x000000, 0x8c5b00, 0xe3c100, 0xebe200, 0xf7f39f},
 };
 constexpr uint32_t FOLD[5][5] = {
-  {0x000000, 0x682c0c, 0xe9701a, 0xf4a250, 0xf6d9b0},
-  {0x000000, 0x5e1149, 0xd22691, 0xf064ac, 0xf4c2dd},
-  {0x000000, 0x291369, 0x6735db, 0xac70f0, 0xdcc6f3},
-  {0x000000, 0x1a1370, 0x423be1, 0x7b82ef, 0xcacdf3},
-  {0x000000, 0x0d1b70, 0x1b45dc, 0x4287ed, 0xb8d6f3},
+  {0x000000, 0x00274c, 0x0073b3, 0x3a9dd0, 0x5fb3da},
+  {0x000000, 0x0d1048, 0x283ab7, 0x425bc2, 0x617dcd},
+  {0x000000, 0x140040, 0x3500ab, 0x593ebe, 0x6d55c6},
+  {0x000000, 0x0e094a, 0x282db4, 0x485cc3, 0x6076cc},
+  {0x000000, 0x00174b, 0x004ab6, 0x346fc5, 0x588fd1},
 };
-constexpr int32_t OPEN_[5] = {20, 225, 290, 380, 512}, SHUT_[5] = {20, 175, 225, 135, 0};  // how large the openings are, 256ths of what they mean to be, at five places of the first knob: every other one, and those between them
+constexpr int32_t OPEN_[5] = {20, 215, 297, 385, 485}, SHUT_[5] = {20, 168, 228, 138, 0};  // how large the openings are, 256ths of what they mean to be, at five places of the first knob: every other one, and those between them
 constexpr int32_t NEAR_[8] = {256, 165, 222, 182, 246, 170, 210, 192};  // some lines stand nearer than others: how bright each of eight side by side is, 256ths, and the brighter the thicker
+constexpr int32_t WEIGHT[5] = {46, 165, 256, 440, 1000};  // how thick they all are, 256ths of the thickness they open at, at five places of the third knob
 
-float partK = 0.0f, linesK = 2.0f, waveK = 0.0f, tintK = 0.06f;  // where the Lab opens them
+float partK = 0.0f, linesK = 2.0f, weightK = 0.0f, tintK = 0.06f;  // where the Lab opens them
 
 static int32_t* X = nullptr;  // where each line is on each row, from the one above the panel to the one below, 256ths of an LED
 static uint32_t *col = nullptr, *deep = nullptr;  // the colours of a line and of an opening, by how much light there is
@@ -130,7 +131,7 @@ void setup() {
 static void born(int32_t i) {
   lane[i] = 0, rad[i] = 0;
   big[i] = 2700 + rnd(1500);
-  speed[i] = 6000 + rnd(700);
+  speed[i] = 7050 + rnd(800);
   int32_t last = 136, best = -1;
   for (int32_t j = 0; j < N; j++)
     if (j != i) last = imax(last, py[j] >> 16);
@@ -152,10 +153,10 @@ static void step() {
     k_[i] += e ? e : d > 0 ? 1 : 0;
   }
   for (int32_t i = 0; i < 5; i++) ph[i] += GO[i];
-  const int32_t g = gap(), near_ = 256 - imax((imax(0, k_[0]) * 3) >> 2, ((k_[2] + 256) * 3) >> 3);
+  const int32_t g = gap(), near_ = 256 - imax((imax(0, k_[0]) * 3) >> 2, 96);
   for (int32_t i = 0; i < N; i++) {
     py[i] -= speed[i];
-    // it keeps to the space between two lines, the one nearest where it means to be, and the larger it is and the wider they swing the nearer the middle; to change over it closes first
+    // it keeps to the space between two lines, the one nearest where it means to be, and the larger it is the nearer the middle; to change over it closes first
     const int32_t a = (((at[i] - 8192) * near_) >> 8) + (g >> 1), to = a < 0 ? -((g - 1 - a) / g) : a / g;
     const bool gone = py[i] < -100 * 65536;
     if (gone || to != lane[i]) rad[i] -= (rad[i] >> 4) + 4;
@@ -171,7 +172,7 @@ static void step() {
 }
 
 void update(float dt, const InputFrame& input) {
-  static float* const knob[4] = {&partK, &linesK, &waveK, &tintK};
+  static float* const knob[4] = {&partK, &linesK, &weightK, &tintK};
   static const float RANGE[4][2] = {{-1.0f, 1.0f}, {0.0f, 6.0f}, {-1.0f, 1.0f}, {-1.0f, 1.0f}};
   for (int32_t i = 0; i < 4; i++) {
     const float lo = RANGE[i][0], hi = RANGE[i][1];
@@ -200,27 +201,26 @@ static inline int32_t aside(int32_t v, int32_t h) { return v < 0 ? -hyp(-v, h) :
 
 void draw() {
   const int32_t g = gap();
-  const int32_t wide = imax(0, k_[0]), hang = imax(0, -k_[2]), bend = imax(0, k_[2]), few = imax(0, 512 - k_[1]), crowd = imax(0, k_[1] - 512);
+  const int32_t wide = imax(0, k_[0]), heavy = imax(0, k_[2]), few = imax(0, 512 - k_[1]), crowd = imax(0, k_[1] - 512);
   if (dyed != k_[3]) dyed = k_[3], dye(INK, dyed, col), dye(FOLD, dyed, deep);
-  // How large each opening is now, and how far it reaches ahead of its middle and behind. Turned right, every other one grows and those between them close.
-  // Where the lines hang straight the openings are slimmer and longer, so that going round one hardly bends a line.
-  const int32_t place = imin(3, (k_[0] + 256) >> 7), on = (k_[0] + 256 - place * 128) * 2, slim = 256 - ((hang * 70 + bend * 26) >> 8);
+  // how large each opening is now, and how far it reaches ahead of its middle and behind; turned right, every other one grows and those between them close
+  const int32_t open_ = imin(3, (k_[0] + 256) >> 7), on = (k_[0] + 256 - open_ * 128) * 2;
   int32_t part[N], up[N], down[N], c[N];
   for (int32_t i = 0; i < N; i++) {
     const int32_t* const S = i & 1 ? SHUT_ : OPEN_;
-    const int32_t r = (((rad[i] * (256 + (breath_ >> 8))) >> 8) * slim) >> 8, size = clip((r * mix(S[place], S[place + 1], on)) >> 8, 0, 7600);
-    const int32_t len = (size * (760 + ((hang * 1000 - wide * 60) >> 8))) >> 8;
+    const int32_t r = (rad[i] * (256 + (breath_ >> 8))) >> 8, size = clip((r * mix(S[open_], S[open_ + 1], on)) >> 8, 0, 7600);
+    const int32_t len = (size * (840 - ((wide * 60) >> 8))) >> 8;
     part[i] = size, up[i] = (len * 236) >> 8, down[i] = (len * 330) >> 8;
     if (size < 8) up[i] = down[i] = 0;
   }
   // Where every line is on every row. They start out even, and each opening in turn moves all of them, and the openings after it,
   // away from its own middle: what was d away is as far as the long side of a right angle on d and on how wide it is there. So a
   // line never crosses another one, and none is ever cut. Then the whole row swings to one side.
-  const int32_t p0 = (int32_t)(ph[0] >> 16), p1 = (int32_t)(ph[1] >> 16), a0 = ((k_[2] + 256) * (3100 + ((k_[2] * 600) >> 8))) >> 9, a1 = ((k_[2] + 256) * 500) >> 9;
-  const int32_t half = imin(MOST >> 1, (8992 + a0 + a1 + (g >> 1)) / g + 1), many = half * 2;  // as many as still reach both edges when they swing
+  const int32_t p0 = (int32_t)(ph[0] >> 16), p1 = (int32_t)(ph[1] >> 16);
+  const int32_t half = imin(MOST >> 1, (8992 + 1750 + (g >> 1)) / g + 1), many = half * 2;  // as many as still reach both edges when they swing
   for (int32_t y = -1; y <= H_; y++) {
     int32_t* const L = X + (y + 1) * MOST;
-    const int32_t sway = 8192 + ((sin14(p0 + y * 490) * a0) >> 14) + ((sin14(y * 900 - p1) * a1) >> 14);
+    const int32_t sway = 8192 + ((sin14(p0 + y * 490) * 1500 + sin14(y * 900 - p1) * 250) >> 14);
     for (int32_t n = 0; n < many; n++) L[n] = (n - half) * g + (g >> 1);
     for (int32_t i = 0; i < N; i++) c[i] = lane[i] * g;
     for (int32_t i = 0; i < N; i++) {
@@ -236,9 +236,10 @@ void draw() {
 
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t lx = 8192 + ((sin14((int32_t)(ph[2] >> 16)) * 4300 + sin14((int32_t)(ph[4] >> 16)) * 1700) >> 14), ly = 16384 + ((sin14((int32_t)(ph[3] >> 16)) * 11000) >> 14);
-  // the more lines there are and the longer they run, the less light each has far from the lamp and near it
-  const int32_t low = 460 + ((few * 60) >> 8) - imax((crowd * 25) >> 8, (bend * 70) >> 8), strong = 620 - imax((crowd * 73) >> 8, (bend * 110) >> 8);
-  const int32_t thick = 620 + ((crowd * 10) >> 8), per = 1048576 / imin(g, 5400);
+  // the more lines there are, and the thicker, the less light each has far from the lamp and near it
+  const int32_t low = 475 + ((few * 60) >> 8) - (imax(crowd * 44, heavy * 50) >> 8), strong = 540 - (imax(crowd * 76, heavy * 250) >> 8);
+  const int32_t place = imin(3, (k_[2] + 256) >> 7), thick = (620 * mix(WEIGHT[place], WEIGHT[place + 1], (k_[2] + 256 - place * 128) * 2)) >> 8, per = 1048576 / imin(g, 5400);
+  const int32_t flat = (heavy * 180) >> 8;  // a broad band is lit more evenly across
   for (int32_t y = 0; y < H_; y++) {
     const int32_t* const L = X + (y + 1) * MOST;
     const int32_t fy = (y * 256 - ly) >> 4, fy2 = (fy * fy) >> 1;
@@ -257,11 +258,13 @@ void draw() {
           fold[x] = (int16_t)((full * q * q) >> 16);
         }
       }
-      int32_t t = (hyp(256, m) * ((thick * (by * 3 - 370)) >> 8)) >> 8;  // as thick on a slant as upright, and thicker where the lamp is near
-      t += (t * pool) >> 17;
+      // as thick on a slant as upright, thicker where the lamp is near, and never so thick that the dark between it and the next one is gone
+      int32_t t = (hyp(256, m) * imax(260, (thick * (by * 3 - 370)) >> 8)) >> 8;
+      t += ((t >> 2) * pool) >> 15;
+      t = clip((imin(room > 0 ? room : 65536, n ? v - L[n - 1] : 65536) * 126) >> 8, 200, t);
       const int32_t inv = 4194304 / t, x1 = imin(W_ - 1, (v + t) >> 8);
       for (int32_t x = imax(0, (v - t + 255) >> 8); x <= x1; x++) {
-        const int32_t q = SOFT[imin(256, (iabs(x * 256 - v) * inv) >> 14)];
+        const int32_t e = imin(256, (iabs(x * 256 - v) * inv) >> 14), q = SOFT[e - ((((e * (256 - e)) >> 8) * flat) >> 8)];
         cov[x] = (int16_t)imax(cov[x], q), row[x] = (int16_t)imax(row[x], (light * q) >> 8);
       }
     }
