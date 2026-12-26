@@ -45,6 +45,12 @@
  * and speed, fabric or layout among them. There is no way past a bar by
  * writing down why.
  *
+ * From round CLEAR_FROM on, and for the older patterns AGAIN names (colour.ts),
+ * a pattern's lit LEDs are clear and bright, and each knob does one thing a
+ * hand can name: its ends differ from across a room, no quarter of the turn is
+ * idle, something goes one way the whole turn, and no two knobs do the same
+ * (hand.ts).
+ *
  * The page is index.html and the chunks beside it (page.ts, chunks.ts). A run
  * leaves every pattern in the chunk it is in and puts new ones at the end, so
  * a round changes the last chunk, the shell and its own files. --check runs
@@ -72,6 +78,8 @@ import { isStockPanelFrame, parseMatrixAnnotation } from "@/lib/pattern/matrix";
 import { parseRampAnnotation } from "@/lib/pattern/ramp";
 
 import { BOLD, bandLook, boldProblems, fabricOf, held, isStill, layoutOf } from "./bold";
+import { clear, COLOUR, colourProblems } from "./colour";
+import { HAND, handProblems } from "./hand";
 import { kindOf, KNOB_RULES_FROM, patternKnobProblems, plainOf, roundKnobProblems, SHAPE_FLOOR, type KnobReading } from "./knobs";
 import { AXES, emptyCells } from "./map";
 import { FAMILIES_FILE, listPatterns, loadFamilies, loadPattern, PATTERNS, roundOf, STUDY, type Family, type Pattern } from "./lab";
@@ -254,6 +262,7 @@ function resultOf(pattern: Pattern, measured: Measured, kept: boolean): Result {
     const knobs = pattern.knobs.map((knob, i) => ({ name: knob.name, kind: kindOf(knob.name), response: measured.knobResponse[i], shape: measured.knobShape[i] }));
     problems.push(...boldProblems(measured.bold, knobs, fabricOf(pattern.code)), ...measured.besideProblems);
   }
+  if (measured.seen && clear(pattern.code, pattern.slug)) problems.push(...colourProblems(measured.seen.colour, COLOUR), ...handProblems(measured.seen.hands, pattern.knobs.map((k) => k.name)));
   problems.push(...measured.twinProblems);
   const { measures, thirds, knobResponse, knobShape, twin, ms } = measured;
   return { pattern, problems, measures, thirds, knobResponse, knobShape, twin, ms, measured, kept };
@@ -294,7 +303,7 @@ function printGaps(results: Result[]) {
 
 /** The numbers a pattern measures every time the same, timings left out. */
 const numbersOf = (m: Measured) =>
-  JSON.stringify([m.measures, m.thirds, m.knobResponse, m.knobShape, m.twin && [m.twin.gap, m.twin.worstGap, m.twin.response], m.bold]);
+  JSON.stringify([m.measures, m.thirds, m.knobResponse, m.knobShape, m.twin && [m.twin.gap, m.twin.worstGap, m.twin.response], m.bold, m.seen]);
 
 const clock = (ms: number) => `${Math.floor(ms / 60000)}m ${String(Math.round((ms % 60000) / 1000)).padStart(2, "0")}s`;
 
@@ -337,6 +346,14 @@ async function main() {
     console.log(
       `bold ${r.pattern.slug.padEnd(22)}turned live ${f(b.turn)} (${BOLD.turn})  lit ${b.excess.lit.toFixed(2)} light ${b.excess.light.toFixed(2)}  ` +
         `motion ${b.start.toFixed(2)} then ${b.excess.motion.toFixed(2)}${isStill(b) ? " still" : ""}  ${fabricOf(r.pattern.code) || "no fabric"}, ${layoutOf(b.signature)}${bandLook(b) ? ", one band" : ""}`,
+    );
+  }
+
+  for (const r of results.filter((r) => r.measured.seen && (!r.kept || only))) {
+    const { colour, hands } = r.measured.seen!;
+    console.log(
+      `seen ${r.pattern.slug.padEnd(22)}vivid ${colour.vivid.toFixed(2)} (${COLOUR.vivid}) level ${colour.level.toFixed(2)} (${COLOUR.level}) bright ${colour.bright.toFixed(2)} (${COLOUR.bright}) dull ${colour.dull.toFixed(2)} (${COLOUR.dull} at most)  ` +
+        `far ${hands.map((h) => h.far.toFixed(2)).join(" ")} (${HAND.far})  does ${hands.map((h) => h.does ?? "nothing").join(", ")}`,
     );
   }
 

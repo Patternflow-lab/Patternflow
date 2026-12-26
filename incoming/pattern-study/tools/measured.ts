@@ -23,7 +23,9 @@
  * From round BOLD_FROM a line also carries `bold`, what bold.ts measures, with the
  * hash of bold.ts in it: an edit there measures those patterns again and no
  * others. How far a pattern is from the six before it is looked at when it is
- * measured and not again, because the next pattern moves the six.
+ * measured and not again, because the next pattern moves the six. From round
+ * CLEAR_FROM (colour.ts) it carries `seen` as well, its colours and what its
+ * knobs do, kept the same way with the hash of colour.ts and hand.ts.
  *
  * A few patterns are measured in this process. More go to child processes
  * (measureAll); a child is this file run by itself, fed one slug at a time.
@@ -36,6 +38,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { besideProblems, besides, BOLD_TOOLS, held, measureBold, type Bold } from "./bold";
+import { clear } from "./colour";
+import { measureSeen, SEEN_TOOLS, type Seen } from "./hand";
 import { loadPattern, STUDY, type Pattern } from "./lab";
 import { measurePattern, twinFile, type Run } from "./runs";
 
@@ -63,13 +67,16 @@ export type Measured = Run & {
   key: string;
   tools: string;
   bold?: Bold;
+  seen?: Seen;
   /** Too close to the patterns before it, in the run that measured it. */
   besideProblems: string[];
 };
 
 function measured(pattern: Pattern): Measured {
   const m: Measured = { slug: pattern.slug, key: keyOf(pattern), tools: TOOLS, ...measurePattern(pattern), besideProblems: [] };
-  if (!held(pattern.code) || !m.measures) return m;
+  if (!m.measures) return m;
+  if (clear(pattern.code, pattern.slug)) m.seen = measureSeen(pattern);
+  if (!held(pattern.code)) return m;
   const bold = measureBold(pattern);
   return { ...m, bold, besideProblems: besideProblems(bold, besides(pattern, bold)) };
 }
@@ -99,7 +106,7 @@ export function writeMeasured(entries: Measured[]) {
 }
 
 /** Whether a line of measured.jsonl still holds for the pattern as it is now. */
-export const holds = (m: Measured | undefined, pattern: Pattern): m is Measured => Boolean(m && m.tools === TOOLS && m.key === keyOf(pattern) && (!held(pattern.code) || m.bold?.by === BOLD_TOOLS) && passed(m));
+export const holds = (m: Measured | undefined, pattern: Pattern): m is Measured => Boolean(m && m.tools === TOOLS && m.key === keyOf(pattern) && (!held(pattern.code) || m.bold?.by === BOLD_TOOLS) && (!clear(pattern.code, pattern.slug) || m.seen?.by === SEEN_TOOLS) && passed(m));
 
 /** How many processes measure `count` patterns when --jobs does not say. */
 export function defaultJobs(count: number): number {
