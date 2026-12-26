@@ -2,7 +2,7 @@
 // Title:   Wide Berth
 // Family:  line
 // Fabric:  furrows
-// Idea:    Lines of light run down the dark side by side, gold where a lamp is near them and orange and then red away from it, and wherever something unseen comes up between two of them they part, go round it and close again behind it. The gap they leave fills with indigo light.
+// Idea:    One broad band of crimson light runs down the dark without a break, swelling and narrowing as things nobody sees rise through it, and two lines give it a wide berth: a gold one on its right, thick where a lamp is near and thin and garnet away from it, and a finer one on its left.
 // Author:  patternflow-lab
 // Date:    2026-12-26
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,36 +11,37 @@
 // ===============================
 // @matrix 64x128
 // @knobs Part=-1..1, Lines=0..6, Weight=-1..1, Tint=-1..1
-// Knob 1: Part. How far the lines part. At -1 they run side by side and nothing comes between them; at 0 they part round openings more than half as long as the panel; at 1 one opening takes the whole panel and pushes them out to its edges.
-// Knob 2: Lines. How many. At 0 two or three, far apart; at 2, where it opens, four or five; at 6 eight, with the dark still showing between them.
-// Knob 3: Weight. How thick the lines are. At -1 they are hairs, an LED or two across; at 0 some are thin and some thick; at 1 they are broad bands with only a dark seam between them.
-// Knob 4: Tint. The colours, both at once. At -1 wisteria lines and sapphire light between them; at 0 gold, orange and red lines and indigo light; at 1 lemon-gold lines and cobalt light.
-// Buttons: K1 tap makes every opening spring wide at once and push the lines together; they swing back and settle in a few seconds.
+// Knob 1: Part. How far the lines part. At -1 they run close together with a thread of light between them; at 0 the band is a quarter of the panel wide; at 1 it takes most of the panel and pushes them out to its edges.
+// Knob 2: Lines. How many. At 0 the gold one alone; at 2, where it opens, two; from there more come in from the edges and gather to the right of the band, until at 6 there are about eight.
+// Knob 3: Weight. How thick the lines are. At -1 they are hairs, an LED or two across; at 0 the gold one is thick and the other thin; at 1 both are broad and the band between them is the narrow one.
+// Knob 4: Tint. The colours, both at once and one way round. At -1 an amber band between red lines; at 0 a crimson band between gold lines; at 1 an indigo band between gold lines.
+// Buttons: K1 tap makes the band spring wide and push the lines out; they swing back and settle in a few seconds.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
 const W = 64, H = 128, TICK = 16667; // microseconds, 60 ticks a second
-const N = 4, MOST = 12; // the openings, and how many lines at most, some of them off the panel
-const MANY = [640, 896, 1152, 1400, 1640, 1860, 2048]; // 256ths of a line across the panel, by the second knob
-const GO = [3380000, 3850000, 1310000, 1810000, 2390000]; // how far each slow angle turns in a tick, 2^32 to a turn: the two sways, the lamp across and down, and across again
-// A line, and the light in an opening, from unlit to lit, at five places of the fourth knob. The panel makes them stronger than they are here.
+const N = 4, MOST = 10; // the openings, and how many lines at most, some of them off the panel
+const PITCH = [9000, 9000, 8000, 4500, 3650, 3150, 2850]; // from one line to the next outside the band, 256ths of an LED, by the second knob
+const TIGHT = [256, 256, 256, 220, 190, 165, 146]; // and how much of its room the band keeps beside them, 256ths
+const GO = [2500000, 2200000, 1310000, 1810000, 2390000]; // how far each slow angle turns in a tick, 2^32 to a turn: the two sways, the lamp across and down, and across again
+// A line, and the band of light, from unlit to lit, at five places of the fourth knob. The panel makes them stronger than they are here.
 const INK = [
-  [0x000000, 0x2a1250, 0x6628a6, 0x9856cc, 0xc28ae0],
-  [0x000000, 0x560a2a, 0xb41c48, 0xdc5a68, 0xeca090],
-  [0x000000, 0x711a00, 0xc04c00, 0xdaa000, 0xeed678],
-  [0x000000, 0x7f3c00, 0xd48900, 0xe3c100, 0xf2e486],
-  [0x000000, 0x8c5b00, 0xe3c100, 0xebe200, 0xf7f39f],
+  [0x000000, 0x52000c, 0x971d1d, 0xba3530, 0xca5140],
+  [0x000000, 0x651900, 0xb34629, 0xd47943, 0xdc955a],
+  [0x000000, 0x701d1c, 0xa24728, 0xc26f35, 0xe1a955],
+  [0x000000, 0x622200, 0xb77436, 0xdba453, 0xe6bb6c],
+  [0x000000, 0x5f2b00, 0xbf8641, 0xe5b763, 0xeccc7b],
 ];
 const FOLD = [
-  [0x000000, 0x11225f, 0x274faa, 0x4f91d2, 0x94c8e4],
-  [0x000000, 0x0a2850, 0x1f5ca0, 0x3c8cc8, 0x70b4e0],
-  [0x000000, 0x140040, 0x3500ab, 0x593ebe, 0x6d55c6],
-  [0x000000, 0x0e094a, 0x282db4, 0x485cc3, 0x6076cc],
-  [0x000000, 0x00174b, 0x004ab6, 0x346fc5, 0x588fd1],
+  [0x000000, 0x5a2d00, 0xb87737, 0xe1a955, 0xe5b763],
+  [0x000000, 0x471100, 0x8d2d21, 0xbd4b30, 0xce6244],
+  [0x000000, 0x3e122b, 0x781d39, 0xa7293d, 0xbc3948],
+  [0x000000, 0x31113e, 0x65256a, 0x8b3990, 0x9c4da1],
+  [0x000000, 0x150b3d, 0x2e1b6e, 0x472da0, 0x593db4],
 ];
-const OPEN = [20, 215, 297, 385, 485], SHUT = [20, 168, 228, 138, 0]; // how large the openings are, 256ths of what they mean to be, at five places of the first knob: every other one, and those between them
-const NEAR = [256, 165, 222, 182, 246, 170, 210, 192]; // some lines stand nearer than others: how bright each of eight side by side is, 256ths, and the brighter the thicker
-const WEIGHT = [46, 165, 256, 440, 1000]; // how thick they all are, 256ths of the thickness they open at, at five places of the third knob
+const ROOM = [2000, 3200, 4500, 5200, 5800], OPEN = [50, 150, 248, 360, 540]; // how wide the band is where nothing opens it, 256ths of an LED, and how large the openings are, 256ths of what they mean to be, at five places of the first knob
+const NEAR = [256, 222, 236, 206, 226, 200, 226, 196], SIZE = [366, 620, 680, 620, 680, 620, 680, 232]; // how bright and how thick each line is, 256ths: the gold one first, then those to its right, and from the end back those to its left
+const WEIGHT = [40, 190, 312, 480, 1060]; // how thick they all are, 256ths of the thickness they open at, at five places of the third knob
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
@@ -58,7 +59,7 @@ for (let i = 0; i <= 256; i++) {
   SOFT[i] = (p * p * (256 + 2 * i)) >> 16; // the light across a line, from its middle out
 }
 for (let i = 0, g = 16777216; i < 1024; i++) POOL[i] = Math.min(65535, g >> 8), g -= div(g, 450) + 1; // the light by how far the lamp is, squared
-// the 256 steps of a line or of an opening, unlit to lit, for where the fourth knob is
+// the 256 steps of a line or of the band, unlit to lit, for where the fourth knob is
 function dye(S, k, out) {
   const n = Math.min(3, (k + 256) >> 7), u = (k + 256 - n * 128) * 2;
   for (let i = 0; i < 256; i++) {
@@ -82,16 +83,16 @@ const ints = (n) => new Int32Array(n);
 function newState() {
   return {
     seed: 1, acc: 0, first: 1, ph: new Uint32Array(5), k: ints(4), want: ints(4), breath: 0, push: 0, dyed: 999, col: new Uint32Array(256), deep: new Uint32Array(256),
-    at: ints(N), lane: ints(N), y: ints(N), v: ints(N), big: ints(N), r: ints(N), // each opening: where across it means to be, between which lines it is, how far down, how fast it goes, how large it means to be and how large it is
-    X: ints((H + 2) * MOST), c: ints(N), row: ints(W), fold: ints(W), cov: ints(W), // where each line is on each row, from the one above the panel to the one below, 256ths of an LED
-    part: ints(N), up: ints(N), down: ints(N),
+    at: ints(N), y: ints(N), v: ints(N), big: ints(N), // each opening: where across the band it is, how far down, how fast it goes and how large it is
+    X: ints((H + 2) * MOST), c: ints(N), row: ints(W), amp: ints(W), fold: ints(W), cov: ints(W), // where each line is on each row, from the one above the panel to the one below, 256ths of an LED
+    part: ints(N),
   };
 }
-// from one line to the next, 256ths of an LED
-const gap = (s) => { const i = Math.min(5, s.k[1] >> 8); return div(4194304, mix(MANY[i], MANY[i + 1], s.k[1] - i * 256)); };
+// what a table says at place k, 256ths of a step
+const pick = (T, k) => { const i = Math.min(T.length - 2, k >> 8); return mix(T[i], T[i + 1], k - i * 256); };
 // one of them starts again below the panel, a little behind the last and, of six places, where there is the most room
 function born(s, i) {
-  s.lane[i] = 0, s.r[i] = 0, s.big[i] = 2700 + rnd(s, 1500), s.v[i] = 7050 + rnd(s, 800);
+  s.big[i] = 1100 + rnd(s, 2400), s.v[i] = 5400 + rnd(s, 700);
   let last = 136, best = -1;
   for (let j = 0; j < N; j++) if (j !== i) last = Math.max(last, s.y[j] >> 16);
   for (let n = 0; n < 6; n++) {
@@ -105,15 +106,7 @@ function step(s) {
   const { k } = s;
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 3 || (d > 0 ? 1 : 0); }
   for (let i = 0; i < GO.length; i++) s.ph[i] += GO[i];
-  const g = gap(s), near = 256 - Math.max((Math.max(0, k[0]) * 3) >> 2, 96);
-  for (let i = 0; i < N; i++) {
-    s.y[i] -= s.v[i];
-    // it keeps to the space between two lines, the one nearest where it means to be, and the larger it is the nearer the middle; to change over it closes first
-    const to = Math.floor((((s.at[i] - 8192) * near >> 8) + (g >> 1)) / g), gone = s.y[i] < -100 * 65536;
-    if (gone || to !== s.lane[i]) s.r[i] -= (s.r[i] >> 4) + 4;
-    else s.r[i] += (s.big[i] - s.r[i]) >> 5;
-    if (s.r[i] <= 0) { s.r[i] = 0, s.lane[i] = to; if (gone) born(s, i); }
-  }
+  for (let i = 0; i < N; i++) { s.y[i] -= s.v[i]; if (s.y[i] < -100 * 65536) born(s, i); }
   // a tap makes them all spring wide, and they swing back
   s.push -= ((s.breath * 149) >> 16) + ((s.push * 13) >> 9);
   s.breath = clip(s.breath + s.push, -46000, 76800);
@@ -140,69 +133,69 @@ export function update(dt, input, params) {
 }
 
 export function draw(display, params) {
-  const s = params.st, { k, X, c, row, fold, cov, part, up, down, col, deep } = s, g = gap(s);
-  const wide = Math.max(0, k[0]), heavy = Math.max(0, k[2]), few = Math.max(0, 512 - k[1]), crowd = Math.max(0, k[1] - 512);
+  const s = params.st, { k, X, c, row, amp, fold, cov, part, col, deep } = s;
   if (s.dyed !== k[3]) s.dyed = k[3], dye(INK, k[3], col), dye(FOLD, k[3], deep);
-  // how large each opening is now, and how far it reaches ahead of its middle and behind; turned right, every other one grows and those between them close
-  const at = Math.min(3, (k[0] + 256) >> 7), on = (k[0] + 256 - at * 128) * 2;
-  for (let i = 0; i < N; i++) {
-    const S = i & 1 ? SHUT : OPEN, r = (s.r[i] * (256 + (s.breath >> 8))) >> 8, size = clip((r * mix(S[at], S[at + 1], on)) >> 8, 0, 7600);
-    const long = (size * (840 - ((wide * 60) >> 8))) >> 8;
-    part[i] = size, up[i] = (long * 236) >> 8, down[i] = (long * 330) >> 8;
-    if (size < 8) up[i] = down[i] = 0;
-  }
-  // Where every line is on every row. They start out even, and each opening in turn moves all of them, and the openings after it,
-  // away from its own middle: what was d away is as far as the long side of a right angle on d and on how wide it is there. So a
-  // line never crosses another one, and none is ever cut. Then the whole row swings to one side.
-  const p0 = s.ph[0] >>> 16, p1 = s.ph[1] >>> 16;
-  const half = Math.min(MOST >> 1, div(8992 + 1750 + (g >> 1), g) + 1), many = half * 2; // as many as still reach both edges when they swing
+  const wide = (k[0] + 256) * 2, g = pick(PITCH, k[1]), tight = pick(TIGHT, k[1]);
+  const band = (pick(ROOM, wide) * tight) >> 8, open = (pick(OPEN, wide) * tight) >> 8; // it gives the others a little room when there are many
+  for (let i = 0; i < N; i++) part[i] = clip((((s.big[i] * (256 + (s.breath >> 8))) >> 8) * open) >> 8, 0, 9000), c[i] = ((s.at[i] - 8192) * band) >> 14;
+  // Where every line is on every row. Two of them stand either side of the band and the rest outside, one after another. Each
+  // opening in turn moves them all away from its own middle: what was d away is as far as the long side of a right angle on d and
+  // on how wide it is there. So a line never crosses another one, none is ever cut, and turning the first knob up only ever moves
+  // them outwards. The openings overlap, so the band swells and narrows and never ends. Then the whole row swings to one side.
+  // The more lines there are, the further left the band is, and they gather to the right of it.
+  const p0 = s.ph[0] >>> 16, p1 = s.ph[1] >>> 16, mid = 7900 - ((k[1] * 450) >> 8), half = Math.min(MOST >> 1, 2 + div(10240, g)), many = half * 2;
   for (let y = -1; y <= H; y++) {
-    const o = (y + 1) * MOST, sway = 8192 + ((sin(p0 + y * 490) * 1500 + sin(y * 900 - p1) * 250) >> 14);
-    for (let n = 0; n < many; n++) X[o + n] = (n - half) * g + (g >> 1);
-    for (let i = 0; i < N; i++) c[i] = s.lane[i] * g;
+    const o = (y + 1) * MOST, sway = mid + ((sin(p0 + y * 490) * 1350 + sin(y * 900 - p1) * 250) >> 14);
+    for (let n = 0; n < half; n++) X[o + half + n] = (band >> 1) + n * g, X[o + half - 1 - n] = -(band >> 1) - n * g;
     for (let i = 0; i < N; i++) {
-      const dy = y * 256 - (s.y[i] >> 8), far = dy < 0 ? up[i] : down[i], d = Math.abs(dy);
-      if (d >= far) continue;
-      const z = div(d * 4096, far), h = (part[i] * (LEAF[z >> 4] + (((LEAF[(z >> 4) + 1] - LEAF[z >> 4]) * (z & 15)) >> 4))) >> 14, C = c[i];
+      const dy = y * 256 - (s.y[i] >> 8), z = dy < 0 ? div(-dy * 16, 60) : div(dy * 16, 96);
+      if (z >= 4096) continue;
+      const h = (part[i] * (LEAF[z >> 4] + (((LEAF[(z >> 4) + 1] - LEAF[z >> 4]) * (z & 15)) >> 4))) >> 14, C = c[i];
       if (h < 2) continue;
       for (let n = 0; n < many; n++) { const v = X[o + n] - C; X[o + n] = v < 0 ? C - hyp(-v, h) : C + hyp(v, h); }
-      for (let j = i + 1; j < N; j++) { const v = c[j] - C; c[j] = v < 0 ? C - hyp(-v, h) : C + hyp(v, h); }
     }
     for (let n = 0; n < many; n++) X[o + n] += sway;
   }
 
   const lx = 8192 + ((sin(s.ph[2] >>> 16) * 4300 + sin(s.ph[4] >>> 16) * 1700) >> 14), ly = 16384 + ((sin(s.ph[3] >>> 16) * 11000) >> 14);
-  // the more lines there are, and the thicker, the less light each has far from the lamp and near it
-  const low = 475 + ((few * 60) >> 8) - (Math.max(crowd * 44, heavy * 50) >> 8), strong = 540 - (Math.max(crowd * 76, heavy * 250) >> 8);
-  const place = Math.min(3, (k[2] + 256) >> 7), thick = (620 * mix(WEIGHT[place], WEIGHT[place + 1], (k[2] + 256 - place * 128) * 2)) >> 8, per = div(1048576, Math.min(g, 5400));
-  const flat = (heavy * 180) >> 8; // a broad band is lit more evenly across
+  const thick = (620 * pick(WEIGHT, (k[2] + 256) * 2)) >> 8;
   for (let y = 0; y < H; y++) {
     const o = (y + 1) * MOST, fy = (y * 256 - ly) >> 4, fy2 = (fy * fy) >> 1;
-    row.fill(0), fold.fill(0), cov.fill(0);
+    let left = X[o + half - 1], right = X[o + half];
+    row.fill(0), amp.fill(0), fold.fill(0), cov.fill(0);
     for (let n = 0; n < many; n++) {
-      const v = X[o + n], next = n + 1 < many ? X[o + n + 1] : v;
-      if (v > 17152 || (v < -768 && next <= 0)) continue;
+      const v = X[o + n], at = (n - half) & 7;
+      if (at && at !== 7 && (v > 17408 || v < -1024)) continue; // the two beside the band are read even off the panel, for where the band ends
       const m = Math.abs(X[o + n + MOST] - X[o + n - MOST]) >> 1, fx = (v - lx) >> 4, pool = POOL[Math.min(1023, (fx * fx + fy2) >> 10)];
-      const by = NEAR[(n - half) & 7], lamp = low + ((pool * strong) >> 16), light = (lamp * by) >> 8, room = next - v;
-      // where the next line is further off than it was, light runs into the opening, brightest at this line and gone by the next
-      const full = room > g ? clip((lamp * Math.min(512, (((room - g) * per) >> 12) - 24)) >> 8, 0, 800) : 0;
-      if (full > 30) {
-        const inv = div(4194304, room), x0 = Math.max(0, (v + 255) >> 8), x1 = Math.min(W - 1, next >> 8);
-        for (let x = x0; x <= x1; x++) { const q = 256 - (((x * 256 - v) * inv) >> 14); fold[x] = (full * q * q) >> 16; }
-      }
-      // as thick on a slant as upright, thicker where the lamp is near, and never so thick that the dark between it and the next one is gone
-      let t = (hyp(256, m) * Math.max(260, (thick * (by * 3 - 370)) >> 8)) >> 8;
-      t += ((t >> 2) * pool) >> 15;
-      t = clip((Math.min(room > 0 ? room : 65536, n ? v - X[o + n - 1] : 65536) * 126) >> 8, 200, t);
+      // the gold line keeps its light whatever is turned; the others come up out of the dark as the second knob brings them in
+      let by = NEAR[at];
+      if (at) by = (by * clip(k[1] - (at === 7 ? 64 : 512), 0, 256)) >> 8;
+      const lamp = 400 + ((pool * 623) >> 16), light = (((lamp * by) >> 8) * clip((Math.min(v, 16128 - v) + 384) >> 2, 0, 256)) >> 8;
+      const before = n ? v - X[o + n - 1] : 65536, after = n + 1 < many ? X[o + n + 1] - v : 65536;
+      // as thick on a slant as upright, thicker where the lamp is near, never under an LED and a half, and never so thick that the dark before the next one is gone, or the band between
+      let t = (((hyp(256, m) * ((thick * SIZE[at]) >> 8)) >> 8) * (110 + ((pool * 290) >> 16))) >> 8;
+      t = Math.max(345, Math.min(t, n === half ? (before - 1300) >> 1 : (before * 160) >> 8, n === half - 1 ? (after - 1300) >> 1 : (after * 160) >> 8));
+      if (n === half - 1) left = v + t; else if (n === half) right = v - t;
       const inv = div(4194304, t), x0 = Math.max(0, (v - t + 255) >> 8), x1 = Math.min(W - 1, (v + t) >> 8);
-      for (let x = x0; x <= x1; x++) { const e = Math.min(256, (Math.abs(x * 256 - v) * inv) >> 14), q = SOFT[e - ((((e * (256 - e)) >> 8) * flat) >> 8)]; cov[x] = Math.max(cov[x], q), row[x] = Math.max(row[x], (light * q) >> 8); }
+      for (let x = x0; x <= x1; x++) {
+        const q = SOFT[Math.min(256, (Math.abs(x * 256 - v) * inv) >> 14)], tone = (light * (110 + ((q * 146) >> 8))) >> 8;
+        cov[x] = Math.max(cov[x], q);
+        if (tone * q > row[x] * amp[x]) row[x] = tone, amp[x] = q;
+      }
+    }
+    // the band of light: dark where it meets the line on either side, brightest between them, and the wider it is the more light it has
+    const span = right - left;
+    if (span > 256) {
+      const fx = (left + (span >> 1) - lx) >> 4, pool = POOL[Math.min(1023, (fx * fx + fy2) >> 10)], ib = div(8388608, span);
+      const full = ((690 + ((pool * 333) >> 16)) * Math.min(256, 140 + div(span * 116, 3600))) >> 8, x0 = Math.max(0, (left + 255) >> 8), x1 = Math.min(W - 1, right >> 8);
+      for (let x = x0; x <= x1; x++) { const e = x * 256 - left; fold[x] = (full * SOFT[256 - Math.min(256, (Math.min(e, span - e) * ib) >> 14)]) >> 8; }
     }
     // a line hides the light behind it, all but at its very edge, and there the two add up
     for (let x = 0; x < W; x++) {
-      const a = row[x], b = (fold[x] * Math.max(0, 256 - cov[x] * 6)) >> 8;
+      const a = row[x], f = Math.min(256, (amp[x] * 5) >> 2), b = (fold[x] * Math.max(0, 256 - cov[x] * 6)) >> 8;
       if (a <= 30 && b <= 30) continue;
-      const p = col[Math.min(255, a >> 2)], q = deep[b >> 2];
-      display.setPixel(x, y, Math.min(255, (p >>> 16) + (q >>> 16)), Math.min(255, ((p >> 8) & 255) + ((q >> 8) & 255)), Math.min(255, (p & 255) + (q & 255)));
+      const p = col[Math.min(255, a >> 2)], q = deep[Math.min(255, b >> 2)];
+      display.setPixel(x, y, Math.min(255, (((p >>> 16) * f) >> 8) + (q >>> 16)), Math.min(255, ((((p >> 8) & 255) * f) >> 8) + ((q >> 8) & 255)), Math.min(255, (((p & 255) * f) >> 8) + (q & 255)));
     }
   }
 }
