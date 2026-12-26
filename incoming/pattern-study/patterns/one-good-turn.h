@@ -39,7 +39,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667;  // a tick is in microseconds, 60 a second
-constexpr int32_t PAST = 16, LONGEST = 16384;  // the clock counts sixteenths of a tick in 20 bits, and nothing is seen for longer than LONGEST of them
+constexpr int32_t PAST = 16, LONGEST = 20480;  // the clock counts sixteenths of a tick in 20 bits, and nothing is seen for longer than LONGEST of them
 constexpr uint32_t CLOCK = 0xfffff, QUARTER = 1073741824;
 constexpr uint32_t HUES[5][6] = {  // five ways to cool, dark to bright
   {0x000000, 0x380c1c, 0x842430, 0xd06438, 0xf0a858, 0xfcdc94}, // gold to garnet
@@ -59,7 +59,7 @@ static uint32_t tint[512];
 static uint32_t* mark = nullptr;  // for each LED the moment the line last went over it, 20 bits, how much of the LED it covered, 4, and how strong it was, 8
 static Pose at[2];
 static uint32_t turn = 0, roam = 0, rise = 0, grow = 0, sway = 0, lean = 0, now_ = 0;
-static int32_t k_[4], want[4], acc = 0, run_ = 0, rush = 0, hue = -1000, span_ = 8640, stay = 1941, here = 0;
+static int32_t k_[4], want[4], acc = 0, run_ = 0, rush = 0, hue = -1000, span_ = 11000, stay = 1525, here = 0;
 static bool first = true;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -142,12 +142,12 @@ static void step(int32_t ticks) {
   for (int32_t n = 0; n < ticks; n++) {
     for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d >> 3; k_[i] += e ? e : (d > 0 ? 1 : 0); }
     run_ -= (run_ + 31) >> 5, rush += (run_ - rush) >> 3;  // a tap
-    turn += (uint32_t)(2800000 + sine(sway) * 25 - cosine(turn * 2) * 37 + rush * 65536);  // about 26 seconds a round, and quickest standing up, so that the petals with the most room come out widest
+    turn += (uint32_t)(3000000 + sine(sway) * 25 - cosine(turn * 2) * 15 + rush * 65536);  // about 24 seconds a round, and a little quicker standing up, so that the petals with the most room come out widest
     roam += 843000, rise += 661000, grow += 3076000, sway += 1196000, lean += 1538000;
     now_ = (now_ + PAST) & CLOCK;
   }
-  const int32_t t = k_[1] - 256;  // how long the light stays: 1.2 seconds, 9, 16
-  span_ = t < 256 ? mix(1152, 8640, t) : mix(8640, 15360, t - 256);
+  const int32_t t = k_[1] - 256;  // how long the light stays: 1.2 seconds, 11, 21
+  span_ = t < 256 ? mix(1152, 11000, t) : mix(11000, 20000, t - 256);
   stay = 16777216 / span_;
   here ^= 1;
   place(at[here]);
@@ -215,11 +215,11 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const Pose& p = at[here];
   if (hue != k_[3]) hue = k_[3], dye(k_[3]);
-  for (int32_t i = 0; i <= 512; i++) {  // the light left from every moment. Each breath of the line grows and is cut off short, so a petal has one crisp edge and one that sinks away; two waves together keep them from coming out alike
+  for (int32_t i = 0; i <= 512; i++) {  // the light left from every moment. Each breath grows a little and is cut off short at both ends, so a petal has crisp edges and is brightest along one of them; two waves together keep them from coming out alike
     const int32_t age = (i * span_) >> 9;
     const uint32_t when = now_ - (uint32_t)age, a = when * 2293760u;
     const int32_t wave = (sine(a) * 190 + sine(when * 1429504u) * 60) >> 14;
-    const int32_t breath = (clip(128 + (wave + 45) * 5, 0, 256) * (210 - ((cosine(a) * 110) >> 14))) >> 8;
+    const int32_t breath = (clip(128 + (wave + 32) * 10, 0, 256) * (224 - ((cosine(a) * 56) >> 14))) >> 8;
     light[i] = (int16_t)imin(1023, (FADE[i] * mix(breath, 256, clip(320 - age, 0, 256))) >> 8);  // the line itself never goes out
     calm[i] = (int16_t)((FADE[i] * 150) >> 8);
   }
