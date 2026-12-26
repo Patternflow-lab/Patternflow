@@ -39,13 +39,13 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, ROW = W_ + 1, TICK = 33333;  // an LED of dark after every row, so that light does not seep round to the other side; microseconds, 30 ticks a second
-constexpr int32_t MANY = 80, HEM = 8;  // rows and columns of light laid on the sheet in a tick, of which about fifteen ticks are seen at once, and how many of them the edge takes to thin away
+constexpr int32_t MANY = 80, HEM = 10;  // rows and columns of light laid on the sheet in a tick, of which about fifteen ticks are seen at once, and how many of them the edge takes to thin away
 constexpr uint32_t DYE[7][5] = {  // what light on the sheet looks like going up, for seven dyes; one end of it takes one of them and the other end the next but one
   {0x000000, 0x4a3408, 0xa07c24, 0xe0bc60, 0xfff4cc}, // gold
   {0x000000, 0x0c4a34, 0x1c9068, 0x64d0a0, 0xe8fce0}, // jade
   {0x000000, 0x0c484c, 0x1c8c94, 0x68ccd0, 0xf0fcf0}, // ice
   {0x000000, 0x1c3468, 0x3c68b4, 0x7ca8e8, 0xe8f0ff}, // sky
-  {0x000000, 0x381c54, 0x74409c, 0xb884d4, 0xfce8f4}, // plum
+  {0x000000, 0x401c50, 0x803c94, 0xc480cc, 0xfce4f0}, // plum
   {0x000000, 0x501838, 0xac4470, 0xe88cac, 0xffe8e4}, // rose
   {0x000000, 0x502810, 0xb0642c, 0xf0a868, 0xfff0d4}, // apricot
 };
@@ -56,7 +56,7 @@ float foldsK = 0.0f, widthK = 2.0f, pleatsK = 0.0f, hueK = 0.06f;  // where the 
 static int16_t SIN[5121], LEVEL[1024];
 static uint32_t one[1024], two[1024];
 static uint32_t *light = nullptr, *soft = nullptr;  // the light on each LED and what is seen of it, with a dark row above and below
-static uint8_t RIM[MANY];  // how full of light each row or column is, eighths
+static uint8_t RIM[MANY];  // how full of light each row or column is, tenths
 static uint32_t way[8], u_ = 0, v_ = 0, n_ = 0;
 static int32_t k_[4], want[4], acc = 0, viewX = 0, viewY = 0, room = 0, zoom = 0, gain = 0, push = 0, swing = 0, hue = -1000;
 static bool first = true;
@@ -95,8 +95,8 @@ static void shape(Shape& g) {
   g.p = 700 + ((at(4) * 60) >> 12), g.q = 640 + ((at(5) * 60) >> 12);  // 4096ths of a turn to one across the sheet
   g.c = 2662 + ((at(6) * 490) >> 12), g.d = 2662 + ((at(7) * 490) >> 12);
   g.a = (int32_t)(way[0] >> 8), g.b = (int32_t)(way[1] >> 8), g.e = (int32_t)(way[2] >> 8), g.f = (int32_t)(way[3] >> 8);
-  g.turned = k_[0] < 0 ? mix(152, 66, -k_[0]) : mix(152, 232, k_[0]);
-  g.wide = k_[1] < 512 ? mix(2900, 8200, k_[1] - 256) : mix(8200, 10600, k_[1] - 512);  // half its width, 4096ths
+  g.turned = (k_[0] < 0 ? mix(152, 84, -k_[0]) : mix(152, 232, k_[0])) - ((imax(0, k_[1] - 512) * 3) >> 5);  // a wide sheet folds a little less, or it kinks
+  g.wide = k_[1] < 512 ? mix(2900, 8200, k_[1] - 256) : mix(8200, 9600, k_[1] - 512);  // half its width, 4096ths
 }
 
 // The sheet, part of the way from flat to folded. Every sine in the fold runs along it or across it, so the grains lie in rows and columns and share them: two adds are left for each.
@@ -140,10 +140,10 @@ static void step(int32_t hurry) {
   room += (lit - room) >> 3;
   Shape g;
   shape(g);
-  zoom = clip(zoom + (((k_[1] < 512 ? mix(3400, 5500, k_[1] - 256) : mix(5500, 5700, k_[1] - 512)) - room) >> hurry), 8000, 20000 + imax(0, 8200 - g.wide) * 2);  // the eye goes nearer or further back, slowly, so that about a third of the panel is dark
+  zoom = clip(zoom + (((k_[1] < 512 ? mix(3400, 5500, k_[1] - 256) : mix(5500, 6000, k_[1] - 512)) - room) >> hurry), 8000, 20000 + imax(0, 8200 - g.wide) * 2);  // the eye goes nearer or further back, slowly, so that about a third of the panel is dark
   const int32_t z = zoom >> 6, sx = (184 * z) >> 8, sy = (176 * z) >> 8;
-  gain = (z * z * 24) >> 13;  // and the sheet is as bright from near as from far
-  const int32_t ox = viewX >> 6, oy = viewY >> 6, thick = ((g.wide + 1600) * 39) >> 10;  // what a grain weighs: less on a narrow sheet, where they lie closer
+  gain = (z * z * 26) >> 13;  // and the sheet is as bright from near as from far
+  const int32_t ox = viewX >> 6, oy = viewY >> 6, thick = (((g.wide + 1600) * 39 >> 10) * (256 + ((imax(0, -k_[0]) * 90) >> 8))) >> 8;  // what a grain weighs: less on a narrow sheet, where they lie closer, and more on a flat one, which has a single layer to show
   constexpr uint32_t gap = 53687091u;
   n_ = (n_ + 3) & 7, u_ = (u_ + 40527185u) % gap, v_ = (v_ + 30593067u) % gap;  // the rows and columns move on by a part of the way to the next, so the ticks fill in between each other
   int32_t mx = 0, my = 0;
@@ -156,7 +156,7 @@ static void step(int32_t hurry) {
   for (int32_t j = 0; j < MANY; j++) {
     const uint32_t at = (v_ + (uint32_t)j * gap) ^ 0x80000000u, d = (((uint32_t)j * 5 + n_) & 7) << 17;
     const int32_t t = ((int32_t)at >> 24) + 128;
-    const int32_t w = abs((int32_t)((uint32_t)(((((int32_t)at >> 16) * g.wide) >> 15) * 5) << 18) >> 24), dip = 96 - ((w * 6) >> 4), pleat = k_[2] < 0 ? mix(dip, 80 - (w >> 3), -k_[2]) : mix(dip, 10 + imax(0, 72 - w) * 3, k_[2]);  // pleats run along the sheet, five of them at its middle width
+    const int32_t w = abs((int32_t)((uint32_t)(((((int32_t)at >> 16) * g.wide) >> 15) * 5) << 18) >> 24), dip = 96 - ((w * 6) >> 4), pleat = k_[2] < 0 ? mix(dip, 80 - (w >> 3), -k_[2]) : mix(dip, 24 + ((imax(0, 72 - w) * 11) >> 2), k_[2]);  // pleats run along the sheet, five of them at its middle width
     const int32_t full = ((pleat * thick) >> 8) * 200 * RIM[j] / HEM, x = (t * t * (765 - 2 * t)) >> 16;
     const uint32_t p = (uint32_t)(x * full) / HEM, q = (uint32_t)((253 - x) * full) / HEM;  // one dye gives way to the other along the sheet
     for (uint32_t e = 1; e <= HEM; e++) D[e] = ((p * e + d) >> 20) | ((q * e + d) >> 20) << 16;  // one in the low half of a number, the other in the high half
@@ -180,9 +180,9 @@ void setup() {
     SIN[i] = (int16_t)q, SIN[i + 2048] = (int16_t)-q;
     if (i <= 1024) SIN[i + 4096] = (int16_t)q;
   }
-  for (int32_t i = 0; i < 1024; i++) {  // how bright so much light on an LED looks, 1023rds: quick at first, so one layer of the sheet is seen, and slow to reach the top
-    const int32_t r = (i * 1024) / (i + 300);
-    LEVEL[i] = (int16_t)imin(1023, (root(r * 1023) * 115 + r * 144) >> 8);
+  for (int32_t i = 0; i < 1024; i++) {  // how bright so much light on an LED looks, 1023rds: quick at first, so one layer of the sheet is seen, and held back at the top, so the edge of a fold does not burn white
+    const int32_t r = (i * 1024) / (i + 300), l = (root(r * 1023) * 115 + r * 144) >> 8;
+    LEVEL[i] = (int16_t)(l - ((imax(0, l - 480) * 5) >> 3));
   }
   for (int32_t i = 0; i < MANY; i++) RIM[i] = (uint8_t)imin(HEM, imin(i + 1, MANY - i));
   memset(light, 0, 2 * ROW * (H_ + 2) * sizeof(uint32_t));

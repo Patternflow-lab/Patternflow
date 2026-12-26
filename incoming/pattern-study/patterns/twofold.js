@@ -20,22 +20,22 @@
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
 const W = 64, H = 128, ROW = W + 1, TICK = 33333; // an LED of dark after every row, so that light does not seep round to the other side; microseconds, 30 ticks a second
-const MANY = 80, HEM = 8; // rows and columns of light laid on the sheet in a tick, of which about fifteen ticks are seen at once, and how many of them the edge takes to thin away
-const RIM = new Uint8Array(MANY).map((_, i) => Math.min(HEM, i + 1, MANY - i)); // how full of light each is, eighths
+const MANY = 80, HEM = 10; // rows and columns of light laid on the sheet in a tick, of which about fifteen ticks are seen at once, and how many of them the edge takes to thin away
+const RIM = new Uint8Array(MANY).map((_, i) => Math.min(HEM, i + 1, MANY - i)); // how full of light each is, tenths
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
 const SIN = new Int16Array(5121); // Q12, Bhaskara's rational sine, a turn and a quarter so that the cosine reads from the same table
 for (let i = 0; i <= 2048; i++) { const v = i * (2048 - i), q = Math.floor((v * 65536) / (20971520 - 4 * v)); SIN[i] = q, SIN[i + 2048] = -q; if (i <= 1024) SIN[i + 4096] = q; }
 const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
 const root = (v) => { let r = 0; for (let b = 512; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b; return r; };
-const LEVEL = new Int32Array(1024); // how bright so much light on an LED looks, 1023rds: quick at first, so one layer of the sheet is seen, and slow to reach the top
-for (let i = 0; i < 1024; i++) { const r = Math.floor((i * 1024) / (i + 300)); LEVEL[i] = Math.min(1023, (root(r * 1023) * 115 + r * 144) >> 8); }
+const LEVEL = new Int32Array(1024); // how bright so much light on an LED looks, 1023rds: quick at first, so one layer of the sheet is seen, and held back at the top, so the edge of a fold does not burn white
+for (let i = 0; i < 1024; i++) { const r = Math.floor((i * 1024) / (i + 300)); const l = (root(r * 1023) * 115 + r * 144) >> 8; LEVEL[i] = l - (Math.max(0, l - 480) * 5 >> 3); }
 const DYE = [ // what light on the sheet looks like going up, for seven dyes; one end of it takes one of them and the other end the next but one
   [0x000000, 0x4a3408, 0xa07c24, 0xe0bc60, 0xfff4cc], // gold
   [0x000000, 0x0c4a34, 0x1c9068, 0x64d0a0, 0xe8fce0], // jade
   [0x000000, 0x0c484c, 0x1c8c94, 0x68ccd0, 0xf0fcf0], // ice
   [0x000000, 0x1c3468, 0x3c68b4, 0x7ca8e8, 0xe8f0ff], // sky
-  [0x000000, 0x381c54, 0x74409c, 0xb884d4, 0xfce8f4], // plum
+  [0x000000, 0x401c50, 0x803c94, 0xc480cc, 0xfce4f0], // plum
   [0x000000, 0x501838, 0xac4470, 0xe88cac, 0xffe8e4], // rose
   [0x000000, 0x502810, 0xb0642c, 0xf0a868, 0xfff0d4], // apricot
 ];
@@ -60,8 +60,8 @@ function shape(s) {
   G[0] = 700 + ((at(4) * 60) >> 12), G[1] = 640 + ((at(5) * 60) >> 12); // 4096ths of a turn to one across the sheet
   G[2] = 2662 + ((at(6) * 490) >> 12), G[3] = 2662 + ((at(7) * 490) >> 12);
   for (let i = 0; i < 4; i++) G[4 + i] = way[i] >>> 8;
-  G[8] = k[0] < 0 ? mix(152, 66, -k[0]) : mix(152, 232, k[0]);
-  G[9] = k[1] < 512 ? mix(2900, 8200, k[1] - 256) : mix(8200, 10600, k[1] - 512); // half its width, 4096ths
+  G[8] = (k[0] < 0 ? mix(152, 84, -k[0]) : mix(152, 232, k[0])) - (Math.max(0, k[1] - 512) * 3 >> 5); // a wide sheet folds a little less, or it kinks
+  G[9] = k[1] < 512 ? mix(2900, 8200, k[1] - 256) : mix(8200, 9600, k[1] - 512); // half its width, 4096ths
 }
 // The sheet, part of the way from flat to folded. Every sine in the fold runs along it or across it, so the grains lie in rows and columns and share them: two adds are left for each.
 function across(at, L, i) {
@@ -94,10 +94,10 @@ function step(s, hurry) {
   }
   s.room += (lit - s.room) >> 3;
   shape(s);
-  s.zoom = clip(s.zoom + (((k[1] < 512 ? mix(3400, 5500, k[1] - 256) : mix(5500, 5700, k[1] - 512)) - s.room) >> hurry), 8000, 20000 + Math.max(0, 8200 - G[9]) * 2); // the eye goes nearer or further back, slowly, so that about a third of the panel is dark
+  s.zoom = clip(s.zoom + (((k[1] < 512 ? mix(3400, 5500, k[1] - 256) : mix(5500, 6000, k[1] - 512)) - s.room) >> hurry), 8000, 20000 + Math.max(0, 8200 - G[9]) * 2); // the eye goes nearer or further back, slowly, so that about a third of the panel is dark
   const z = s.zoom >> 6, sx = (184 * z) >> 8, sy = (176 * z) >> 8;
-  s.gain = (z * z * 24) >> 13; // and the sheet is as bright from near as from far
-  const ox = s.ox >> 6, oy = s.oy >> 6, gap = Math.floor(4294967296 / MANY), thick = (G[9] + 1600) * 39 >> 10; // what a grain weighs: less on a narrow sheet, where they lie closer
+  s.gain = (z * z * 26) >> 13; // and the sheet is as bright from near as from far
+  const ox = s.ox >> 6, oy = s.oy >> 6, gap = Math.floor(4294967296 / MANY), thick = ((G[9] + 1600) * 39 >> 10) * (256 + (Math.max(0, -k[0]) * 90 >> 8)) >> 8; // what a grain weighs: less on a narrow sheet, where they lie closer, and more on a flat one, which has a single layer to show
   s.n = (s.n + 3) & 7, s.u = (s.u + 40527185) % gap, s.v = (s.v + 30593067) % gap; // the rows and columns move on by a part of the way to the next, so the ticks fill in between each other
   let mx = 0, my = 0;
   for (let i = 0; i < MANY; i++) {
@@ -106,7 +106,7 @@ function step(s, hurry) {
   }
   for (let j = 0; j < MANY; j++) {
     const at = (s.v + Math.imul(j, gap)) ^ 0x80000000, t = (at >> 24) + 128, d = (j * 5 + s.n & 7) << 17;
-    const w = Math.abs((((((at >> 16) * G[9]) >> 15) * 5) << 18) >> 24), dip = 96 - (w * 6 >> 4), pleat = k[2] < 0 ? mix(dip, 80 - (w >> 3), -k[2]) : mix(dip, 10 + Math.max(0, 72 - w) * 3, k[2]); // pleats run along the sheet, five of them at its middle width
+    const w = Math.abs((((((at >> 16) * G[9]) >> 15) * 5) << 18) >> 24), dip = 96 - (w * 6 >> 4), pleat = k[2] < 0 ? mix(dip, 80 - (w >> 3), -k[2]) : mix(dip, 24 + (Math.max(0, 72 - w) * 11 >> 2), k[2]); // pleats run along the sheet, five of them at its middle width
     const full = Math.floor((pleat * thick >> 8) * 200 * RIM[j] / HEM), x = t * t * (765 - 2 * t) >> 16, p = Math.floor(x * full / HEM), q = Math.floor((253 - x) * full / HEM); // one dye gives way to the other along the sheet
     for (let e = 1; e <= HEM; e++) D[e] = (p * e + d >> 20) | (q * e + d >> 20) << 16; // one in the low half of a number, the other in the high half
     down(at, R);
