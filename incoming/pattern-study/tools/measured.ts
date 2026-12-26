@@ -20,7 +20,7 @@
  * send the next round into a run of every pattern. After a change to how the
  * engine renders, run study.ts --all.
  *
- * From round 694 a line also carries `bold`, what bold.ts measures, with the
+ * From round BOLD_FROM a line also carries `bold`, what bold.ts measures, with the
  * hash of bold.ts in it: an edit there measures those patterns again and no
  * others. How far a pattern is from the six before it is looked at when it is
  * measured and not again, because the next pattern moves the six.
@@ -35,8 +35,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { besideProblems, besides, BOLD_FROM, BOLD_TOOLS, measureBold, type Bold } from "./bold";
-import { loadPattern, roundOf, STUDY, type Pattern } from "./lab";
+import { besideProblems, besides, BOLD_TOOLS, held, measureBold, type Bold } from "./bold";
+import { loadPattern, STUDY, type Pattern } from "./lab";
 import { measurePattern, twinFile, type Run } from "./runs";
 
 export const MEASURED_FILE = path.join(STUDY, "measured.jsonl");
@@ -69,7 +69,7 @@ export type Measured = Run & {
 
 function measured(pattern: Pattern): Measured {
   const m: Measured = { slug: pattern.slug, key: keyOf(pattern), tools: TOOLS, ...measurePattern(pattern), besideProblems: [] };
-  if (roundOf(pattern.code) < BOLD_FROM || !m.measures) return m;
+  if (!held(pattern.code) || !m.measures) return m;
   const bold = measureBold(pattern);
   return { ...m, bold, besideProblems: besideProblems(bold, besides(pattern, bold)) };
 }
@@ -99,7 +99,7 @@ export function writeMeasured(entries: Measured[]) {
 }
 
 /** Whether a line of measured.jsonl still holds for the pattern as it is now. */
-export const holds = (m: Measured | undefined, pattern: Pattern): m is Measured => Boolean(m && m.tools === TOOLS && m.key === keyOf(pattern) && (roundOf(pattern.code) < BOLD_FROM || m.bold?.by === BOLD_TOOLS) && passed(m));
+export const holds = (m: Measured | undefined, pattern: Pattern): m is Measured => Boolean(m && m.tools === TOOLS && m.key === keyOf(pattern) && (!held(pattern.code) || m.bold?.by === BOLD_TOOLS) && passed(m));
 
 /** How many processes measure `count` patterns when --jobs does not say. */
 export function defaultJobs(count: number): number {
