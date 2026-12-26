@@ -28,24 +28,24 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, ONE = 65536;
 constexpr int32_t TICK = 16667;  // microseconds, 60 ticks a second
-constexpr int32_t N = 46, EDGE = 10 * ONE, DW = 84 * ONE, DH = 168 * ONE, FILL = 3040, LEAST = 24000;  // how many pearls there can be, the pool they drift in, which meets itself at its edges, how far it goes past the panel to the side and half as far as up and down, how much of it they cover, LEDs over pi, and the smallest there is
+constexpr int32_t N = 34, EDGE = 10 * ONE, DW = 84 * ONE, DH = 168 * ONE, FILL = 2850, LEAST = 24000;  // how many pearls there can be, the pool they drift in, which meets itself at its edges, how far it goes past the panel to the side and half as far as up and down, how much of it they cover, LEDs over pi, and the smallest there is
 constexpr int32_t ANGLES = 11;
 static const uint32_t GO[ANGLES] = {4785000, 3304000, 2621000, 1253000, 945600, 1139000, 2392000, 2017000, 1511000, 1327000, 1093000};  // how far each slow angle turns in a tick, 2^32 to a turn
 static const uint8_t OPEN_[ANGLES] = {0, 41, 81, 0, 16, 0, 0, 90, 200, 0, 64};  // where each one opens, 256 to a turn
 static const int32_t SWELL[3][3] = {{330, 600, 49152}, {-690, 400, 36044}, {730, 890, 26214}};  // each swell: 65536ths of a turn for an LED across and down, and how high it is, 65536 to half a pearl
 constexpr int32_t LAMP = 30 * 256, REACH = 1024;  // how high the lamp hangs over the water, 256ths of an LED, and how far its light goes, squared, in sixteens
-static const uint32_t DRY[5] = {0x000000, 0x281c38, 0xac7870, 0xfcd6b4, 0xfffaec}, WET[5] = {0x000000, 0x0a1e48, 0x204c8c, 0x5890cc, 0xbce0fc};  // a pearl out of the water, and one under it, from unlit to lit
-constexpr int32_t STEPS = 128, LIGHT = 320;  // how finely a pearl is worked out from its middle out, and light, 256 for all of it and room for what rounding puts over
+static const uint32_t DRY[5] = {0x000000, 0x281c38, 0xac7c68, 0xfcdab0, 0xfffbec}, WET[5] = {0x000000, 0x0c1640, 0x243c84, 0x587cc4, 0xb8d4fa};  // a pearl out of the water, and one under it, from unlit to lit
+constexpr int32_t STEPS = 128, LIGHT = 384;  // how finely a pearl is worked out from its middle out, and light, 256 for all of it and room for what rounding puts over
 constexpr int32_t TIP = 190;  // how much the water leans with a swell, 100 as it would
 constexpr int32_t DROP = 78643, RUN = 37137, OVER = 300;  // a tap: how deep its ring is, how far it runs in a tick, and when it is over
 
 float phaseK = 0.0f, pearlsK = 2.0f, swellK = 0.0f, tideK = 0.06f;  // where the Lab opens them
 
 static uint32_t* P = nullptr;  // the panel, red, green and blue in one word
-static int32_t SIN[1025], POOL[REACH], SPARK[257], LEAN[STEPS], SIDE[STEPS];
+static int32_t SIN[1025], POOL[REACH], SPARK[257], DUSK[257], LEAN[STEPS], SIDE[STEPS], MOST[STEPS];
 static uint32_t LIT[576], SUNK[576];
 static int16_t DIM[168], Q[STEPS], BALL[STEPS], STEEP[STEPS], HOOP[STEPS];  // by how far out on the pearl, squared, 64 steps to its edge
-static int16_t HT[STEPS], OUT[STEPS], FLAT[STEPS], UP[STEPS];  // what the first knob makes of a pearl
+static int16_t HT[STEPS], OUT[STEPS], SLOPE[STEPS], UP[STEPS];  // what the first knob makes of a pearl
 static int16_t SH[LIGHT], SP[LIGHT], WH[LIGHT], WP[LIGHT];     // and what the lamp gives it, dry and wet
 struct Ply {  // one pearl from its middle out
   int32_t s, top;             // which way it faces, and how far in from the water's edge it is
@@ -110,6 +110,7 @@ void setup() {
     a = mul(a, a);
     const int32_t b = mul(a, a);
     SPARK[i] = mul(a, b);  // the 12th power
+    DUSK[i] = 256 - mul((i * (256 - i)) >> 4, (256 - i) * 35);  // how much green is left where the water's edge lies, which makes it violet
   }
   for (int32_t v = 0; v < 576; v++) {  // the last colour goes on a little, so nothing below has to look
     const int32_t i = imin(v, 511), n = i >> 7, t = (i - n * 128) * 2;
@@ -118,6 +119,7 @@ void setup() {
   for (int32_t i = 0; i < STEPS; i++) {
     const int32_t v = i * 4 + 2, q = root((uint32_t)v * 65536u), up = root((uint32_t)imax(0, 256 - v) * 65536u), far = imax(410, q);
     Q[i] = (int16_t)q;
+    MOST[i] = 4194304 / root((uint32_t)(v + 2) * 65536u);  // the most any of it can face to the side
     BALL[i] = (int16_t)(v < 256 ? up : (4096 - q) * 8), STEEP[i] = (int16_t)(v < 256 ? imin(4194304 / up, 33554432 / far) : 33554432 / far);
     const int32_t w = ((q - 2540) * 4096) / 1556, a = iabs(w), in = a < 4096 ? root((uint32_t)(16777216 - w * w)) : 0;
     HOOP[i] = (int16_t)(a < 4096 ? (in * 3) >> 2 : (4096 - a) * 3);
@@ -125,41 +127,37 @@ void setup() {
   }
   for (int32_t i = 0; i < N; i++) {
     const int32_t h = (i * 40503 + 9000) & 65535;
-    SIZE[i] = 39000 + mul((int32_t)(((uint32_t)h * (uint32_t)h) >> 16), 52000);
+    SIZE[i] = 36000 + mul(mul(mul(h, h), h), 60000);
   }
   g = 16777216;
-  for (int32_t i = 0; i < 256; i++) NEAR_[i] = mul(g >> 8, 78643), g = m24(g, 16398000);
+  for (int32_t i = 0; i < 256; i++) NEAR_[i] = mul(g >> 8, 131072), g = m24(g, 16398000);
   acc = tap_ = 0;
   last_ = -1000000000;
   fresh = true;
 }
 
 static void shape() {  // only while the first knob turns
-  const int32_t hoop = imax(0, mul(-k_[0], 52429)), flat_ = mul(imax(0, k_[0]), 55000), up = ONE - flat_, hush = ONE - (hoop >> 2);
+  const int32_t hoop = imax(0, mul(-k_[0], 52429)), flat_ = mul(imax(0, k_[0]), 50000), up = ONE - flat_, hush = ONE - (hoop >> 2);
   last_ = k_[0];
   for (int32_t i = 0; i < STEPS; i++) {
     const int32_t h = mix(BALL[i], HOOP[i], hoop), a = mix(STEEP[i], LEAN[i], hoop), sl = (a * Q[i]) >> 10, n = 16777216 / root(16777216u + (uint32_t)(sl * sl)), flat = 1048576 / imax(1229, iabs(sl));
-    HT[i] = (int16_t)(h >> 4), OUT[i] = (int16_t)((h * flat) >> 12), FLAT[i] = (int16_t)flat, SIDE[i] = (a * n) >> 12, UP[i] = (int16_t)n;
+    HT[i] = (int16_t)(h >> 4), OUT[i] = (int16_t)((h * flat) >> 12), SLOPE[i] = (int16_t)imin(32767, iabs(sl)), SIDE[i] = clip((a * n) >> 12, -MOST[i], MOST[i]), UP[i] = (int16_t)n;
   }
-  const int32_t s1 = mix(10486, 62259, flat_), s2 = mul(up, 23593), s3 = mul(up, 19661), w1 = mix(42598, 56000, flat_), w2 = mul(up, 13107), w0 = mul(flat_, 1572864), s0 = mix(9830, 7864, flat_);
+  const int32_t s1 = mix(10486, 24000, flat_), s2 = mix(26000, 38000, flat_), s3 = mul(up, 14000), w1 = mix(21299, 28000, flat_), w2 = mul(up, 13107), w0 = mul(flat_, 1572864), s0 = mix(9830, 7864, flat_);
   for (int32_t n = 0; n < LIGHT; n++) {
     const int32_t i = imin(n, 256);
-    SH[n] = (int16_t)(mul(s0 + ((i * s1) >> 8) + ((i * i * s2) >> 16), hush) >> 7), SP[n] = (int16_t)(mul(s3, SPARK[i]) >> 7);
-    WH[n] = (int16_t)(mul(w0 + i * w1, hush) >> 15), WP[n] = (int16_t)(mul(w2, SPARK[i]) >> 7);
+    SH[n] = (int16_t)(mul(s0 + ((i * s1) >> 8) + ((((i * i) >> 4) * s2) >> 12), hush) >> 7), SP[n] = (int16_t)(mul(s3, SPARK[i]) >> 7);
+    WH[n] = (int16_t)(mul(w0 + ((i * (256 + i)) >> 8) * w1, hush) >> 15), WP[n] = (int16_t)(mul(w2, SPARK[i]) >> 7);
   }
 }
 // The pearls go with the water and make room for each other, and between them they always cover as much of it.
 static void drift() {
-  const int32_t near = imax(0, -k_[2]), far = imax(0, k_[2]), lx = lampX() + EDGE, ly = lampY() + 2 * EDGE, a = ph[9] >> 16, b = ph[10] >> 16, c = ph[6] >> 16, d = ph[5] >> 16;
-  const int32_t many = 10 * ONE + k_[1] * 3 + ((mul(k_[1], k_[1]) * 3) >> 1);
+  const int32_t one = k_[2] < 0 ? mul(ONE + k_[2], 29491) : mix(29491, ONE, k_[2]), alike = imax(0, -k_[2]), lx = lampX() + EDGE, ly = lampY() + 2 * EDGE, a = ph[9] >> 16, b = ph[10] >> 16, c = ph[6] >> 16, d = ph[5] >> 16;
+  const int32_t many = 6 * ONE + k_[1] + ((mul(k_[1], k_[1]) * 3) >> 1);
   int32_t sum = 1;
   for (int32_t i = 0; i < N; i++) {
-    int32_t v = mul(SIZE[i], clip(many - i * ONE, 0, ONE));
-    if (far) v = mul(v, ONE + mul(far, clip((py[i] - (DH >> 1)) / 100, -42000, 42000)));
-    if (near) {
-      const int32_t x = (px[i] - lx) >> 16, y = (py[i] - ly) >> 16, at = (x * x + y * y) >> 4;
-      v = mul(v, ONE + mul(near, (at < 256 ? NEAR_[at] : 0) - 16384));
-    }
+    const int32_t x = (px[i] - lx) >> 16, y = (py[i] - ly) >> 16, at = (x * x + y * y) >> 4;
+    const int32_t v = mul(mul(mix(SIZE[i], 56000, alike), clip(many - i * ONE, 0, ONE)), ONE + mul(one, (at < 256 ? NEAR_[at] : 0) - 29491));
     now_[i] = v, sum += mul(v, v);
     if (tap_ && tap_ < 150) {  // a drop has fallen, and its ring shoves them out as it goes by
       const int32_t x = (px[i] - tapX - EDGE) >> 8, y = (py[i] - tapY - 2 * EDGE) >> 8, l = imax(1, root((uint32_t)(x * x) + (uint32_t)(y * y))), back = 6144 - ((tap_ * RUN) >> 8) + l;
@@ -239,11 +237,14 @@ static void fill(const Pearl& m) {
       uint32_t c;
       if (WATER == 1) c = LIT[((SH[a] + SP[b]) * glow) >> 16];
       else {
-        const int32_t dry = WATER ? ((q.top - (w >> 8) * q.f) >> 10) + 128 : 0;
+        const int32_t dry = WATER ? ((q.top - (w >> 8) * q.f) >> 11) + 128 : 0;
         if (dry >= 256) c = LIT[((SH[a] + SP[b]) * glow) >> 16];
         else {
           c = SUNK[((((WH[a] + WP[b]) * glow) >> 16) * q.deep) >> 8];
-          if (dry > 0) c = blend(c, LIT[((SH[a] + SP[b]) * glow) >> 16], dry);
+          if (dry > 0) {
+            c = blend(c, LIT[((SH[a] + SP[b]) * glow) >> 16], dry);
+            c = (c & 0xff00ff) | (((c & 0xff00) * DUSK[dry]) >> 8 & 0xff00);
+          }
         }
       }
       if (rim < 256) c = (((c & 0xff00ff) * rim) >> 8 & 0xff00ff) | (((c & 0xff00) * rim) >> 8 & 0xff00);
@@ -280,7 +281,7 @@ static void pearl(int32_t X, int32_t Y, int32_t r) {
   // which way the lamp is, 4096ths
   const int32_t l0 = (LAMP * 4096) / root((uint32_t)(f2 + 230400) * 256u), Lz = mix(l0, ((l0 * 205) >> 10) - 492, low), side = root((uint32_t)(16777216 - Lz * Lz)), off = imax(768, root((uint32_t)f2 * 256u));
   const int32_t gx = (((-fx * side) / off) * 65536) / rr, gy = (((-fy * side) / off) * 65536) / rr, hn = 16777216 / root((uint32_t)(8192 + 2 * Lz) * 4096u);
-  const int32_t iv = (int32_t)(1099511627776LL / (rr * rr)), zr = (z * rr) >> 4;
+  const int32_t iv = (int32_t)(1099511627776LL / (rr * rr)), lean = ((iabs(wx) + iabs(wy)) * rr) >> 12;  // how steep the water is, 4096ths, as the pearl has it
   // from its middle out, in fine steps for a large one and coarse ones for a small one
   const int32_t by = rr > 3300 ? 1 : 2, sh = 13 + by, most = ((iabs(wx) + iabs(wy)) * ((rr >> 8) + 2)) >> 8;  // the most the slope adds before the edge
   int32_t lo = 1 << 30, hi = -lo;
@@ -288,11 +289,11 @@ static void pearl(int32_t X, int32_t Y, int32_t r) {
   for (int32_t i = by - 1; i < STEPS; i += by, n++) {
     const int32_t edge = OUT[i] * rr, rim = (edge >> 8) + 128;
     if (rim <= 0 && i > 63) break;
-    const int32_t up = UP[i], e = (up * Lz) >> 12, f = (FLAT[i] * rr) >> 8, t = edge - ((zr * FLAT[i]) >> 4);
+    const int32_t up = UP[i], e = (up * Lz) >> 12, f = (rr * 4096) / imax(1229, SLOPE[i] + lean), t = (HT[i] - z) * f;
     lo = imin(lo, t - most * f), hi = imax(hi, t + most * f);
     n->s = SIDE[i], n->top = t, n->f = (int16_t)f, n->e = (int16_t)e, n->v = (int16_t)(e + up), n->rim = (int16_t)clip(rim, 0, 256), n->deep = DIM[clip((z - HT[i]) >> 2, 0, 167)];
   }
-  const int32_t all = lo >> 10 >= 128 ? 256 : hi >> 10 <= -128 ? 0 : -1;  // all of it dry, all of it wet, or the water's edge goes across it
+  const int32_t all = lo >> 11 >= 128 ? 256 : hi >> 11 <= -128 ? 0 : -1;  // all of it dry, all of it wet, or the water's edge goes across it
   const Pearl m = {x0, y0, x1, y1, x0 * 256 - (X >> 8), y0 * 256 - (Y >> 8), iv, sh, gx, gy, wx, wy, hn, glow, (int32_t)(n - PLY)};
   all < 0 ? fill<2>(m) : all ? fill<1>(m) : fill<0>(m);
 }
@@ -301,8 +302,8 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (last_ != k_[0]) shape();
   for (int32_t i = 0; i < ANGLES; i++) at[i] = (int32_t)(ph[i] >> 16);
-  low = mul(imax(0, k_[0]), 55000), lx = lampX(), ly = lampY();
-  high = 29491 + (k_[3] < 0 ? mul(-k_[3], 32768) : -mul(k_[3], 36000)), swell = 52429 - mul(22938, iabs(k_[3]));
+  low = mul(imax(0, k_[0]), 50000), lx = lampX(), ly = lampY();
+  high = 29491 + (k_[3] < 0 ? mul(-k_[3], 38000) : -mul(k_[3], 42000)), swell = 52429 - mul(22938, iabs(k_[3]));
   ring = tap_ * RUN, deep = tap_ ? (DROP * (OVER - tap_)) / OVER : 0;
 
   for (int32_t i = 0; i < N; i++) {
