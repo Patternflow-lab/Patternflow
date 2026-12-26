@@ -4,7 +4,7 @@
 
 PR 이 이 폴더(`incoming/pattern-study/`) 안만 바꾸고 GitHub 검사가 초록이면 hub 의 2분 점검이 머지하고, 같은 자리에 다음 바퀴를 띄워요. 이 파일이나 `tools/` 를 고친 PR, 파일을 지운 PR, 폴더 밖을 건드린 PR 은 창작자에게 가요. 총괄이 붙이는 일꾼 규칙과 이 파일이 어긋나면 일꾼 규칙을 따르고 PR 본문 「가정」에 적어요.
 
-12월 26일에 색과 노브의 기준을 새로 세웠고, 722판부터 걸려요. 12월 25일에 「창작자 방향」을 새로 썼어요. 그 전의 글은 [617줄짜리 옛 파일](https://github.com/Patternflow-lab/Patternflow/blob/dc5505a28079ff94ad2b345479917e570fcc5b2a/incoming/pattern-study/ROUND.md), [12월 23일 파일](https://github.com/Patternflow-lab/Patternflow/blob/79291c5/incoming/pattern-study/ROUND.md), [12월 24일 파일](https://github.com/Patternflow-lab/Patternflow/blob/6ae054c6/incoming/pattern-study/ROUND.md)에 그대로 있어요. 거기에만 있는 줄은 이제 걸리지 않아요.
+12월 26일에 색과 노브의 기준을 새로 세웠고, 724판부터 걸려요. 12월 25일에 「창작자 방향」을 새로 썼어요. 그 전의 글은 [617줄짜리 옛 파일](https://github.com/Patternflow-lab/Patternflow/blob/dc5505a28079ff94ad2b345479917e570fcc5b2a/incoming/pattern-study/ROUND.md), [12월 23일 파일](https://github.com/Patternflow-lab/Patternflow/blob/79291c5/incoming/pattern-study/ROUND.md), [12월 24일 파일](https://github.com/Patternflow-lab/Patternflow/blob/6ae054c6/incoming/pattern-study/ROUND.md)에 그대로 있어요. 거기에만 있는 줄은 이제 걸리지 않아요.
 
 ## 창작자 방향
 
@@ -47,7 +47,7 @@ PR 이 이 폴더(`incoming/pattern-study/`) 안만 바꾸고 GitHub 검사가 �
 
 새 눈의 말을 다 들어 고치면 그림의 중심이 없어질 수 있어요. Highly Strung 의 두 눈은 줄을 덜고 매듭을 풀라고 했는데, 그대로 고친 시안 둘이 모두 옛 그림에 졌어요(4.5와 5, 5.5와 6점, 옛것은 6에서 6.5점). 매듭이 풀리자 한 점으로 모이며 달아오르는 순간도 같이 사라졌어요. 고친 시안은 옛 그림과 한자리에 섞어서 다시 물어요.
 
-한쪽 가장자리만 밝고 반대쪽이 어둠으로 꺼지는 띠는 당분간 쉬어요. Slip Face 와 Half Under 와 Wide Berth 가 다 이 붓이에요. 색과 구도가 다른데도 마지막에 물은 새 눈 넷이 다 한 묶음으로 놓았고, 하나는 "한 사람이 같은 수법을 세 번 쓴 것으로 보인다"고 했어요. 초록이나 맑은 노랑이 주인공인 작품은 아직 없대요.
+한쪽 가장자리만 밝고 반대쪽이 어둠으로 꺼지는 띠는 당분간 쉬어요. Slip Face 와 Half Under 와 Wide Berth 가 다 이 붓이고, 723판 Breathing Room 도 가까워요. 색과 구도가 다른데도 마지막에 물은 새 눈 넷이 다 한 묶음으로 놓았고, 하나는 "한 사람이 같은 수법을 세 번 쓴 것으로 보인다"고 했어요. 초록이나 맑은 노랑이 주인공인 작품은 아직 없대요.
 
 화면 끝에 잘린 작은 조각과 점선으로 끊기는 가는 줄은 두 눈이 언제나 빼라고 해요. 가운데가 가장 밝은 공은 「3D 구슬」과 「옛날 화면보호기」예요.
 
