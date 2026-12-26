@@ -4,7 +4,7 @@
 
 PR 이 이 폴더(`incoming/pattern-study/`) 안만 바꾸고 GitHub 검사가 초록이면 hub 의 2분 점검이 머지하고, 같은 자리에 다음 바퀴를 띄워요. 이 파일이나 `tools/` 를 고친 PR, 파일을 지운 PR, 폴더 밖을 건드린 PR 은 창작자에게 가요. 총괄이 붙이는 일꾼 규칙과 이 파일이 어긋나면 일꾼 규칙을 따르고 PR 본문 「가정」에 적어요.
 
-12월 26일에 색과 노브의 기준을 새로 세웠고, 724판부터 걸려요. 12월 25일에 「창작자 방향」을 새로 썼어요. 그 전의 글은 [617줄짜리 옛 파일](https://github.com/Patternflow-lab/Patternflow/blob/dc5505a28079ff94ad2b345479917e570fcc5b2a/incoming/pattern-study/ROUND.md), [12월 23일 파일](https://github.com/Patternflow-lab/Patternflow/blob/79291c5/incoming/pattern-study/ROUND.md), [12월 24일 파일](https://github.com/Patternflow-lab/Patternflow/blob/6ae054c6/incoming/pattern-study/ROUND.md)에 그대로 있어요. 거기에만 있는 줄은 이제 걸리지 않아요.
+12월 26일에 색과 노브의 기준을 새로 세웠고, 725판부터 걸려요. 12월 25일에 「창작자 방향」을 새로 썼어요. 그 전의 글은 [617줄짜리 옛 파일](https://github.com/Patternflow-lab/Patternflow/blob/dc5505a28079ff94ad2b345479917e570fcc5b2a/incoming/pattern-study/ROUND.md), [12월 23일 파일](https://github.com/Patternflow-lab/Patternflow/blob/79291c5/incoming/pattern-study/ROUND.md), [12월 24일 파일](https://github.com/Patternflow-lab/Patternflow/blob/6ae054c6/incoming/pattern-study/ROUND.md)에 그대로 있어요. 거기에만 있는 줄은 이제 걸리지 않아요.
 
 ## 창작자 방향
 
