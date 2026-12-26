@@ -10,11 +10,11 @@
 // Round:   717
 // ===============================
 // @matrix 64x128
-// @knobs Bars=-1..1, Panes=1..4, Part=-1..1, Slide=-1..1
+// @knobs Bars=-1..1, Panes=1..4, Part=-1..1, Weight=-1..1
 // Knob 1: Bars. How the dark bars part the light. At 0 they are level, and the panes lie one over the other; at -1 upright, and they stand side by side; at 1 both, four in a window.
 // Knob 2: Panes. How many there are, from one to four. A new one slides in from the end.
 // Knob 3: Part. How the two lights part. At 0 they lie over and under each other and mix where they meet; at -1 they part to the left and the right; at 1 they keep clear of each other, with a shadow between.
-// Knob 4: Slide. Every other pane slides to the side: at -1 the top one to the left and the next to the right, at 1 the other way. Near the middle they lie in line, and drift a little.
+// Knob 4: Weight. Who has more. At -1 the dusk has most of the light and the lower pane most of the room; at 1 the low sun and the upper pane; near the middle they share.
 // Buttons: K1 tap opens the panes into one: the bars melt away for a moment, and the two lights rush past each other to the other side.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
@@ -24,8 +24,8 @@ const CW = 22, CH = 52, Y0 = 12, ST = CW + 1, CELLS = ST * (CH + 1), ONE = 26214
 const WARM = [0x000000, 0x1c1512, 0x463426, 0x8e6a4c, 0xcc9c76, 0xe4ba98, 0xf2d8be]; // what a level of the one light looks like
 const COOL = [0x000000, 0x061216, 0x0f2830, 0x1f4651, 0x386874, 0x5c8a96, 0x90b2ba]; // and of the other
 const BOTH = [0x000000, 0x1c1315, 0x402a2c, 0x825856, 0xbc8c82, 0xdab2a4, 0xecd4c6]; // and where there is as much of the one as of the other
-const SOFT = 22, INV = Math.floor(131072 / SOFT); // how wide every edge is, eighths of an LED, and one over it
-const BODY = 5760, CORNER = 64, STRIDE = Math.floor(11534336 / BODY); // half the width of a pane, 256ths of an LED; how round its corners are, eighths; cells to the LED
+const SOFT = 32, INV = Math.floor(131072 / SOFT); // how wide every edge is, eighths of an LED, and one over it
+const BODY = 5760, CORNER = 32, STRIDE = Math.floor(11534336 / BODY); // half the width of a pane, 256ths of an LED; how round its corners are, eighths; cells to the LED
 const VEIL = 17; // how uneven the light is, 256ths for each of six waves
 const GO = [2210000, 1370000, 1890000, 1130000, 990000, 830000]; // the slow angles
 
@@ -61,7 +61,7 @@ function place(s) { // where the bars lie, and how much each lets through
   const own = [385, 220, 300, 250].map((v, i) => { const w = (v * clip(k[1] - i * 256, 0, 256)) >> 8, q = w + ((w * 3 * sin((ph[4] >>> 16) + i * 23000)) >> 17); sum += q; return q; });
   for (let j = 0; j < 3; j++) {
     at += own[j];
-    const f = Math.floor((2048 * at) / sum) - 1024, d = clip(k[1] - (j + 1) * 256, 0, 256); // 1024ths of the way from the middle to the edge
+    const g = Math.floor((2048 * at) / sum) - 1024, f = g + ((k[3] * (1024 - ((g * g) >> 10)) * 3) >> 11), d = clip(k[1] - (j + 1) * 256, 0, 256); // 1024ths of the way from the middle to the edge
     rows[j] = f, rowDim[j] = (((d * level) >> 8) * shut) >> 8;
     cols[j] = mix(-130, f, up), colDim[j] = ((j ? (d * up) >> 8 : mix(post, d, up)) * shut) >> 8;
   }
@@ -120,22 +120,22 @@ export function update(dt, input, params) {
 }
 export function draw(display, params) {
   const s = params.st, { k, ph, rows, cols, rowDim, colDim, row, tint, lit, hue, ax, ay } = s, warm = s.warm.h, cool = s.cool.h;
-  const wash = 330 + Math.max(0, k[2]) * 2, full = 270, w0 = ph[5] >>> 16, w1 = ph[3] >>> 15, w2 = ph[4] >>> 14, w3 = ph[2] >>> 15;
+  const wash = 330 + Math.max(0, k[2]) * 2, grain = 9 - (Math.max(s.wx, -k[2]) >> 5), full = 270, w0 = ph[5] >>> 16, w1 = ph[3] >>> 15, w2 = ph[4] >>> 14, w3 = ph[2] >>> 15;
   for (let y = 0, i = 0; y < CH; y++, i++) { // the light is a little uneven, as in smoke, and the unevenness goes where the light goes
     const by = sin(y * 2300 - ay + w3), cy = y * 5900 - ay * 2, far = full - y;
     for (let x = 0; x < CW; x++, i++) {
       const bx = near(x * 1900 + y * 700 - ax + w2), p = near(x * 2100 + y * 2300 - ax - ay + by + w2), q = near(cy - x * 1700 + bx * 2 - w3), r = near(x * 5100 + y * 7300 - ax * 2 - ay * 2 + (by << 1) - w2);
       const a = Math.max(0, warm[i]) >> 8, b = Math.max(0, cool[i]) >> 8;
       lit[i] = TONE[clip(((((a + b) * (256 + (((p * 2 + q * 3 + r) * VEIL) >> 14))) >> 9) * far) >> 10, 0, 1023)];
-      hue[i] = clip(128 + (((((a * PART[Math.min(1023, (a + b) >> 4)]) >> 12) - 128) * wash) >> 8) + (((q * 2 - p * 2 + r) * 10) >> 14), 0, 256);
+      hue[i] = clip(128 + (((((a * PART[Math.min(1023, (a + b) >> 4)]) >> 12) - 128) * wash) >> 8) + (((q * 2 - p * 2 + r) * grain) >> 14) + ((k[3] * 110) >> 8), 0, 256);
     }
   }
   const thin = 22 - ((Math.max(0, k[1] - 512) * 12) >> 9); // the more bars the thinner
-  const slide = k[3] * 6 + ((sin(ph[5] >>> 16) * 3 + sin(ph[3] >>> 16)) >> 7), post = [0, 1, 2].map((j) => (cols[j] * BODY) >> 10); // how far a pane has slid, and where the upright bars are, 256ths of an LED
+  const slide = (sin(ph[5] >>> 16) * 3 + sin(ph[3] >>> 16)) >> 7, post = [0, 1, 2].map((j) => (cols[j] * BODY) >> 10); // how far the panes have drifted apart to the sides, and where the upright bars are, 256ths of an LED
   const edge = (d) => EDGE[clip(512 + ((d * INV) >> 8), 0, 1023)];
   for (let y = 0; y < H; y++) {
     const v = y - Y0;
-    let up = v * 8 + 4, down = 828 - v * 8, side = 256, ey = edge(Math.min(up, down)); // how far it is to the ends of the pane this row is in, and which way that one slides
+    let up = v * 8 + 4, down = 828 - v * 8, side = 256, ey = edge(Math.min(up, down)); // how far it is to the ends of the pane this row is in, and which way that one drifts
     for (let j = 0; j < 3; j++) if (rowDim[j]) {
       const d = (v * 256 - 13184 - rows[j] * 13) >> 5, far = Math.abs(d) - thin, end = far + 256 - rowDim[j];
       ey = Math.min(ey, 1024 - (((1024 - edge(far)) * rowDim[j]) >> 8));
