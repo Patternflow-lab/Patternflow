@@ -2,7 +2,7 @@
 // Title:   What Goes Up
 // Family:  light
 // Fabric:  arches
-// Idea:    Light climbs one side of a nest of arches in plum, slows down at the top, and falls the other side in amber. The arches lean one after another, so they open and close like a flower. Only the inmost has a glow inside, and where two cross the light adds up
+// Idea:    Light springs up from one place in crimson, slows down where it turns over, and falls to the left and the right in pale gold. The low arches stand inside the high ones and they sway one after another, so it opens and closes all evening and never the same way
 // Author:  patternflow-lab
 // Date:    2026-12-26
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,16 +11,16 @@
 // ===============================
 // @matrix 64x128
 // @knobs Fan=-1..1, Arches=1..4, Point=-1..1, Fall=-1..1
-// Knob 1: Fan. How far behind the last arch each next one leans. At -1 they sway as one sheaf; at 1 each leans its own way and the nest comes apart.
-// Knob 2: Arches. How many, from a few wide ones to a dense nest.
+// Knob 1: Fan. How far the arches open from the place they spring from. At -1 they gather into one tall flame; at 1 their heads fall wide to both sides.
+// Knob 2: Arches. How many, from two on a side to a dense nest.
 // Knob 3: Point. The shape of an arch, from a flat broad vault through a round one to a sharp lancet.
 // Knob 4: Fall. How the light is parted. At -1 every arch glows from end to end; at 1 it goes over in single drops with the dark between them.
-// Buttons: K1 tap throws a handful of light: it goes up the plum side of every arch, the inmost first, hangs at the top and comes down in amber.
+// Buttons: K1 tap throws a handful of light: it goes up the middle in crimson, the lowest arches first, hangs where they turn over and comes down on both sides in gold.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
-const W = 64, H = 128, TICK = 16667, BASE = 37376, MOST = 12, THROWS = 3; // microseconds, 60 ticks a second; where the arches stand, 256ths of an LED down; how many arches and how many handfuls at once
-const RISE = [0x000000, 0x1c0f1c, 0x603054, 0xd090a8, 0xfff2ea], FALL = [0x000000, 0x20140c, 0x704422, 0xe4ae78, 0xfff4e0]; // what a level of light looks like going up, and coming down
+const W = 64, H = 128, TICK = 16667, BASE = 37376, MOST = 12, THROWS = 3, FOOT = 11000; // microseconds, 60 ticks a second; where the arches stand, 256ths of an LED down; how many arches and how many handfuls at once; how wide an arch is at its feet, 16384ths
+const RISE = [0x000000, 0x220d16, 0x76294a, 0xe2869c, 0xfff2ec], FALL = [0x000000, 0x241a14, 0x84664a, 0xecd0a8, 0xfffaee]; // what a level of light looks like going up, and coming down
 const GO = [1300000, 421000, 581000, 2620000, 1937000]; // the slow angles, 4294967296ths of a turn in a tick
 const FROM = [3400000000, 0, 0, 1500000000, 2500000000]; // where they start
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -44,8 +44,7 @@ const ramp = (S) => Uint32Array.from({ length: LIT }, (_, i) => {
 });
 const UP = ramp(RISE), DOWN = ramp(FALL), PART = Int32Array.from({ length: LIT }, (_, i) => Math.floor(65536 / Math.max(1, i)));
 const ease = (a, b, v) => { const u = clip(Math.floor(((v - a) * 256) / (b - a)), 0, 256); return (u * u * (768 - 2 * u)) >> 16; };
-const across = (less) => Int32Array.from({ length: 1024 }, (_, i) => (((ease(-16, 96, i - 32) * (256 - ((ease(96, 256, i - 32) * less) >> 8))) >> 8) * 145) >> 8); // how much light an arch has, from an LED outside its edge inward, 32nds of an LED: a rim that is brightest three LEDs in and soft to both sides, less so much eight LEDs in. 256ths
-const INMOST = across(212), HOLLOW = across(256); // the inmost arch keeps a glow inside, the others are empty
+const ACROSS = Int32Array.from({ length: 256 }, (_, i) => (((ease(-16, 56, i - 32) * (256 - ease(56, 160, i - 32))) >> 8) * 200) >> 8); // how much light an arch has, from an LED outside its edge inward, 32nds of an LED: a rim that is brightest two LEDs in, soft to both sides, and dark five LEDs in. 256ths
 const FLIGHT = new Int32Array(1025); // when the light is so high, 1024ths of the top: it keeps the time of a thrown ball, fast at the foot and slow at the top. 16384ths of the way over
 for (let u = 0, i = 0; u <= 8192; u += 2) { const s = sin((u + ((sin(u << 2) * 1434) >> 14)) << 1); while (i <= 1024 && i * 16 <= s) FLIGHT[i++] = u; if (u === 8192) while (i <= 1024) FLIGHT[i++] = u; }
 const long = (v, half) => { const a = Math.abs(v); return Math.max(64, a > half ? a + ((half * 106) >> 8) : half + ((a * 106) >> 8)); }; // how steep the rim is there, for its distance
@@ -57,9 +56,9 @@ function shape(s) { // how wide an arch is at each height, squared, Q14
   const p = s.k[2], a = p < 0 ? -p : (p * 180) >> 8; // never all the way to a point
   s.point = p;
   for (let i = 0; i <= 1024; i++) {
-    const h = i * 16, h2 = (h * h) >> 14, round = root((16384 - h2) << 14);
+    const h = i * 16, h2 = (h * h) >> 14, round = (root((16384 - h2) << 14) * 226 + root((16384 - h) << 14) * 30) >> 8;
     const end = p < 0 ? root((16384 - ((h2 * h2) >> 14)) << 14) : ((16384 - h) * (13926 + ((h * 9) >> 4))) >> 14; // a vault, or a lancet
-    const v = ((round + (((end - round) * a) >> 8)) * (4900 + ((h * 11484) >> 14))) >> 14;
+    const v = ((round + (((end - round) * a) >> 8)) * (FOOT + ((h * (16384 - FOOT)) >> 14))) >> 14;
     s.wide[i] = (v * v) >> 14;
   }
 }
@@ -93,30 +92,30 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   const s = params.st, { k, wide, run, sum, age } = s, [p0, p1, p2, p3, p4] = Array.from(s.ph, (v) => v >>> 16);
   if (s.point !== k[2]) shape(s);
-  const count = 520 + ((k[1] * 290) >> 8), part = 10 + (((k[3] + 256) * 300) >> 9);
-  const lag = 37548 + ((k[0] * (k[0] < 0 ? 25000 : 12000)) >> 8) + ((sin(p2) * 8344) >> 14), swing = 256 + ((k[0] * 50) >> 8), turn = p0 + ((sin(p1) * 9387) >> 14);
-  const stretch = 256 + ((Math.max(0, k[2]) * 50) >> 8);
+  const count = 620 + ((k[1] * 430) >> 8), part = 20 + (((k[3] + 256) * (k[3] + 256) * 62) >> 16);
+  const lag = 20000 + ((sin(p2) * 8344) >> 14), turn = p0 + ((sin(p1) * 9387) >> 14);
+  const open = 256 + ((k[0] * (k[0] < 0 ? 88 : -24)) >> 8), out = 512 + ((k[0] * (k[0] < 0 ? 512 : 2048)) >> 8); // how wide the arches are, 256ths, and how far their heads lean out, 256ths of an LED
   const high = (o, v) => ((BASE - v) * o.inv) >> 16; // 16384ths of the arch's height
   const E = (o, v) => { const u = Math.min(32768, high(o, v)), h = u > 16384 ? 32768 - u : u, i = h >> 4, w = wide[i] + (((wide[Math.min(1024, i + 1)] - wide[i]) * (h & 15)) >> 4); return ((u > 16384 ? -w : w) * o.w2) >> 10; }; // half its width, squared; it goes on under nought above the top
   const X = (o, v) => { const u = Math.min(16384, high(o, v)); return o.c + ((o.lean * ((u * (6554 + ((u * 9830) >> 14))) >> 14)) >> 14); }; // where its middle is
-  const tone = (v, q) => { // the colour of a sum of light, q 256ths of the way from plum to amber
+  const tone = (v, q) => { // the colour of a sum of light, q 256ths of the way from crimson to gold
     const a = UP[v], b = DOWN[v];
     return ((((a & 0xff00ff) * (256 - q) + (b & 0xff00ff) * q) >>> 8) & 0xff00ff) | (((a & 0xff00) * (256 - q) + (b & 0xff00) * q) >>> 8) & 0xff00;
   };
   const arches = [];
-  for (let i = 0; i < MOST; i++) { // from the inmost arch to the widest
+  for (let i = 0; i < MOST; i++) { // from the lowest arch to the highest, one to the right and one to the left
     const z = 200 + Math.floor(((2 * i + 1) * 524288) / count); // 4096ths
     if (z > 4300) break;
-    const th = turn - ((z * lag) >> 12), c = 7780 + ((sin(th + 16384) * 10 * swing) >> 14), lean = (sin(th) * 12 * swing) >> 14;
-    const w = (((3000 + ((z * 50) >> 4)) * stretch) >> 8) + ((sin(p3 - ((z * 52152) >> 12)) * 384) >> 14), h = 12800 + ((z * 136) >> 4) + ((sin(p4 - ((z * 41722) >> 12)) * 1280) >> 14);
-    const o = { c, lean, w2: (w * w) >> 12, inv: Math.floor(1073741824 / h), top: Math.max(0, (BASE - h) >> 8), at: (Math.imul(s.tick, 16 + ((i * 5) & 7)) - i * 23456) & 262143, fade: clip((4300 - z) >> 1, 0, 256), e: 0, x: 0, above: 0, before: 0, ul: 0, ur: 0, dl: 0, dr: 0, goes: 0, soft: 0 };
+    const side = i & 1 ? -1 : 1, lean = side * out + ((sin(turn - ((z * lag) >> 12)) * 2560) >> 14);
+    const w = (((1500 + ((z * 15) >> 4)) * open) >> 8) + ((sin(p3 - ((z * 52152) >> 12)) * 300) >> 14), h = 16000 + ((z * 76) >> 4) + ((sin(p4 - ((z * 41722) >> 12)) * 1800) >> 14), c = 8192 + side * ((w * FOOT) >> 14); // the inner foot stands in the middle
+    const o = { side, c, lean, w2: (w * w) >> 12, inv: Math.floor(1073741824 / h), top: Math.max(0, (BASE - h) >> 8), at: (Math.imul(s.tick, 16 + ((i * 5) & 7)) - i * 23456) & 262143, fade: clip(4300 - z, 0, 256), e: 0, x: 0, above: 0, before: 0, ul: 0, ur: 0, dl: 0, dr: 0, goes: 0, soft: 0 };
     o.e = E(o, o.top * 256), o.x = X(o, o.top * 256), o.above = E(o, o.top * 256 - 256), o.before = X(o, o.top * 256 - 256);
     arches.push(o);
   }
   for (let y = 0; y < H; y++) {
     sum.fill(0); // the light on every LED, quarters of a step: sixteen bits going up, sixteen coming down
     for (let i = 0; i < arches.length; i++) {
-      const o = arches[i], across = i ? HOLLOW : INMOST;
+      const o = arches[i];
       if (y < o.top) continue;
       const e = o.e, cx = o.x, below = E(o, y * 256 + 256), after = X(o, y * 256 + 256);
       const half = wide16(e), slope = (half * (after - o.before)) >> 9, curve = (below - o.above) >> 2; // half its width; and how the rim runs, left and right
@@ -127,16 +126,17 @@ export function draw(display, params) {
       const far = wide16(reach), x0 = Math.max(0, (cx - far + 255) >> 8), x1 = Math.min(W - 1, (cx + far) >> 8);
       if (x0 > x1) continue;
       if (!(y & 1) || !o.goes) { // the light changes slowly, so it is worked out every second row
-        const u = Math.min(16384, high(o, y * 256)), j = u >> 4, t = FLIGHT[j] + (((FLIGHT[Math.min(1024, j + 1)] - FLIGHT[j]) * (u & 15)) >> 4), env = ((141 + ((((u * u) >> 14) * 128) >> 14)) * o.fade) >> 8;
+        const u = Math.min(16384, high(o, y * 256)), j = u >> 4, t = FLIGHT[j] + (((FLIGHT[Math.min(1024, j + 1)] - FLIGHT[j]) * (u & 15)) >> 4), env = ((92 + ((((u * u) >> 14) * 176) >> 14)) * o.fade) >> 8;
         const glow = (t) => { // how much light passes there now
           const a = (((t * 7) >> 3) - o.at) & 262143, b = a >> 8, r = run[b] + (((run[(b + 1) & 1023] - run[b]) * (a & 255)) >> 8);
           let g = Math.max(0, 120 + (((r - 120) * part) >> 8));
           for (let n = 0; n < THROWS; n++) { const d = ((age[n] - i * 4) * 60 - 1600 - t) >> 4, w = d < 0 ? 128 + d : 128 - Math.floor(d / 6); if (w > 0 && age[n] < 900) g += (w * w * 300) >> 14; } // a handful, and the tail behind it
           g = (Math.min(420, g) * env) >> 8;
-          return Math.min(400, 6 + ((g * 176) >> 8) + ((g * g * 225) >> 16));
+          return Math.min(318, 20 + ((g * 176) >> 8) + ((g * g * 225) >> 16)); // as much as sixteen bits hold once the rim is on it
         };
-        const bl = glow(t), br = glow(16384 - t), tl = clip((t - 4096) >> 5, 0, 128), q = (tl * tl * (768 - 2 * tl)) >> 16;
-        o.dl = ((bl * q) >> 8) + 2, o.ur = ((br * q) >> 8) + 2, o.ul = bl + 4 - o.dl, o.dr = br + 4 - o.ur; // going up and coming down, on the left and on the right
+        const up = glow(t), down = glow(16384 - t), tl = clip((t - 4096) >> 5, 0, 128), q = (tl * tl * (768 - 2 * tl)) >> 16, a = ((up * q) >> 8) + 2, b = ((down * q) >> 8) + 2; // it changes colour as it turns over
+        if (o.side > 0) o.ul = up + 4 - a, o.dl = a, o.ur = b, o.dr = down + 4 - b; // going up and coming down, on the left and on the right
+        else o.ul = b, o.dl = down + 4 - b, o.ur = up + 4 - a, o.dr = a;
         o.goes = Math.max(1024, half), o.soft = Math.floor(11184810 / o.goes); // and how fast one side goes over into the other, 65536ths an LED
       }
       const { ul, ur, dl, dr, goes, soft } = o;
@@ -147,16 +147,12 @@ export function draw(display, params) {
       const look = (x) => { // how far inside the edge, 32nds of an LED, and the light there
         const dx = x * 256 - cx, off = e - ((dx * dx) >> 8), p = x < xa ? left : x > xb ? right : first + Math.imul(tends, x);
         d = (off * (x < xa ? ml : x > xb ? mr : m0 + sm * x)) >> 18;
-        return d <= -16 ? 0 : (Math.imul((p >>> 7) & 0x01ff01ff, across[Math.min(1023, d + 32)]) >>> 6) & 0x03ff03ff;
+        return d <= -16 ? 0 : (Math.imul((p >>> 7) & 0x01ff01ff, ACROSS[Math.min(255, d + 32)]) >>> 6) & 0x03ff03ff;
       };
-      const edge = (x, dir, stop) => { // from the edge inward to where the light ends: every LED at first, then every second one and halves between
+      const edge = (x, dir, stop) => { // from the edge inward to where the light ends
         let a = look(x);
         sum[x] += a;
-        while (x !== stop && (a || d < 96)) {
-          const by = d >= 128 && x + dir !== stop ? 2 : 1, b = look(x + by * dir);
-          if (by > 1) sum[x + dir] += ((a + b) >>> 1) & 0x7fff7fff;
-          sum[x += by * dir] += a = b;
-        }
+        while (x !== stop && (a || d < 56)) sum[x += dir] += a = look(x);
       };
       const mid = clip(cx >> 8, x0, x1);
       edge(x0, 1, mid);
