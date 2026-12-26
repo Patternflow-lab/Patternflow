@@ -14,7 +14,7 @@
 // Knob 1: Part. How far the lines part. At -1 they run side by side and nothing comes between them; at 0 they part round openings more than half as long as the panel; at 1 one opening takes the whole panel and pushes them out to its edges.
 // Knob 2: Lines. How many. At 0 two or three, far apart; at 2, where it opens, four or five; at 6 eight, with the dark still showing between them.
 // Knob 3: Weight. How thick the lines are. At -1 they are hairs, an LED or two across; at 0 some are thin and some thick; at 1 they are broad bands with only a dark seam between them.
-// Knob 4: Tint. The colours, both at once. At -1 violet lines and sea-blue light between them; at 0 gold, orange and red lines and indigo light; at 1 lemon-gold lines and cobalt light.
+// Knob 4: Tint. The colours, both at once. At -1 wisteria lines and sapphire light between them; at 0 gold, orange and red lines and indigo light; at 1 lemon-gold lines and cobalt light.
 // Buttons: K1 tap makes every opening spring wide at once and push the lines together; they swing back and settle in a few seconds.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
@@ -25,15 +25,15 @@ const MANY = [640, 896, 1152, 1400, 1640, 1860, 2048]; // 256ths of a line acros
 const GO = [3380000, 3850000, 1310000, 1810000, 2390000]; // how far each slow angle turns in a tick, 2^32 to a turn: the two sways, the lamp across and down, and across again
 // A line, and the light in an opening, from unlit to lit, at five places of the fourth knob. The panel makes them stronger than they are here.
 const INK = [
-  [0x000000, 0x3f005d, 0x77009c, 0xa446c4, 0xc379d8],
-  [0x000000, 0x6b001c, 0xac002f, 0xca524b, 0xd98568],
+  [0x000000, 0x2a1250, 0x6628a6, 0x9856cc, 0xc28ae0],
+  [0x000000, 0x560a2a, 0xb41c48, 0xdc5a68, 0xeca090],
   [0x000000, 0x711a00, 0xc04c00, 0xdaa000, 0xeed678],
   [0x000000, 0x7f3c00, 0xd48900, 0xe3c100, 0xf2e486],
   [0x000000, 0x8c5b00, 0xe3c100, 0xebe200, 0xf7f39f],
 ];
 const FOLD = [
-  [0x000000, 0x00274c, 0x0073b3, 0x3a9dd0, 0x5fb3da],
-  [0x000000, 0x0d1048, 0x283ab7, 0x425bc2, 0x617dcd],
+  [0x000000, 0x11225f, 0x274faa, 0x4f91d2, 0x94c8e4],
+  [0x000000, 0x0a2850, 0x1f5ca0, 0x3c8cc8, 0x70b4e0],
   [0x000000, 0x140040, 0x3500ab, 0x593ebe, 0x6d55c6],
   [0x000000, 0x0e094a, 0x282db4, 0x485cc3, 0x6076cc],
   [0x000000, 0x00174b, 0x004ab6, 0x346fc5, 0x588fd1],
