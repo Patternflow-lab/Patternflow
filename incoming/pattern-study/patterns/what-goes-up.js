@@ -42,7 +42,7 @@ for (let i = 0, e = 16384, g = 16777216; i < 1024; i++) {
   const d = i - 32, rim = d < 0 ? i * 8 : e >> 6, glow = d < 0 ? i * 8 : g >> 16;
   if (d >= 26) e = (e * 64400) >> 16;
   if (d >= 0) g -= g >> 8;
-  ACROSS[i] = rim | (glow << 9) | ((256 - ((clip(d, 0, 32) * 174) >> 5)) << 18);
+  ACROSS[i] = rim | (glow << 9) | ((256 - ((clip(d, 0, 32) * 236) >> 5)) << 18);
 }
 const FLIGHT = new Int32Array(1025); // when the light is so high, 1024ths of the top: it keeps the time of a thrown ball, fast at the foot and slow at the top. 16384ths of the way over
 for (let u = 0, i = 0; u <= 8192; u += 2) { const s = sin((u + ((sin(u << 2) * 1434) >> 14)) << 1); while (i <= 1024 && i * 16 <= s) FLIGHT[i++] = u; if (u === 8192) while (i <= 1024) FLIGHT[i++] = u; }
@@ -128,9 +128,9 @@ export function draw(display, params) {
       for (let x = x0, p = y * W + x0; x <= x1; x++, p++) {
         const there = px[p], left = there >>> 22;
         if (left < 6) continue; // hidden
-        const dx = x * 256 - cx, d = ((e - ((dx * dx) >> 8)) * (dx < 0 ? ml : mr)) >> 18;
+        const dx = x * 256 - cx, m = clip(128 + ((dx * over) >> 8), 0, 256), d = ((e - ((dx * dx) >> 8)) * (ml + (((mr - ml) * m) >> 8))) >> 18;
         if (d <= -32) continue;
-        const a = ACROSS[Math.min(1023, d + 32)], m = clip(128 + ((dx * over) >> 8), 0, 256);
+        const a = ACROSS[Math.min(1023, d + 32)];
         const v = ((((rl + (((rr - rl) * m) >> 8)) * (a & 511) + (bl + (((br - bl) * m) >> 8)) * ((a >> 9) & 511)) >> 8) * left) >> 8, gold = (v * (ql + (((256 - 2 * ql) * m) >> 8))) >> 8;
         px[p] = (there & 4194303) + (v - gold) + (gold << 11) + (((left * (a >>> 18)) >> 8) << 22);
       }
