@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: What Goes Up
 // Author:  patternflow-lab
-// Lineage: original, pattern round 719; arches of clear glass drawn row by row, each a bright rim that fades inward and lets the others show through, and light that keeps the time of a thrown ball
+// Lineage: original, pattern round 719; arches of light drawn row by row, each a soft rim that lets the others through, and light that keeps the time of a thrown ball
 // Twin:    incoming/pattern-study/patterns/what-goes-up.js (the JavaScript is the source of truth)
 //
 // The device's copy of What Goes Up, in the form Pattern Lab's C++ export
@@ -14,12 +14,15 @@
 // is and how steep its rim runs on either side: two square roots from a table
 // and three divides. The same row says how high the light is, and a table
 // turns that into when it was thrown, so how bright each side is costs one
-// look-up. An LED is then a square, a product that says how far it is from
-// the edge, and one look-up for the glass. The arches add up and none hides
-// another, so past the rim every second LED is worked out, in the clear glass
-// every fourth, and the ones between are halves. The colour is mixed once an
-// LED, at the end of the row. Nothing here is a float but the knobs, and
-// nothing is allocated after setup().
+// look-up, every second row. An LED is then a square, a product that says how
+// far it is from the edge, and one look-up for the rim. Four LEDs in, where the
+// rim is fading, every second one is worked out and the one between is half
+// of both. The walk goes from either edge towards the middle and
+// stops where the light ends, so the dark inside of an arch costs nothing. The
+// arches add up and none hides another, and the colour is mixed once an LED, at
+// the end of the row. Going up and coming down share one 32-bit number, sixteen
+// bits each. Nothing here is a float but the knobs, and nothing is allocated
+// after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -39,16 +42,16 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, BASE_ = 37376, MOST = 12, THROWS = 3, LIT = 2048;  // microseconds, 60 ticks a second; where the arches stand, 256ths of an LED down; how many arches and how many handfuls at once; how many steps of light, as many as seven arches can add up to
-constexpr uint32_t RISE[5] = {0x000000, 0x0a1a1c, 0x1c4a4c, 0x74b0b0, 0xfaf8f0};  // what a level of light looks like going up
-constexpr uint32_t FALL[5] = {0x000000, 0x181428, 0x4a4070, 0xaca0d2, 0xfff8ee};  // and coming down
+constexpr uint32_t RISE[5] = {0x000000, 0x1c0f1c, 0x603054, 0xd090a8, 0xfff2ea};  // what a level of light looks like going up
+constexpr uint32_t FALL[5] = {0x000000, 0x20140c, 0x704422, 0xe4ae78, 0xfff4e0};  // and coming down
 constexpr uint32_t GO[5] = {1300000, 421000, 581000, 2620000, 1937000};  // the slow angles, 4294967296ths of a turn in a tick
-constexpr uint32_t FROM[5] = {3937053355u, 0, 0, 1500000000u, 2500000000u};  // where they start
+constexpr uint32_t FROM[5] = {3400000000u, 0, 0, 1500000000u, 2500000000u};  // where they start
 
 float fanK = 0.0f, archesK = 2.0f, pointK = 0.0f, fallK = 0.06f;  // where the Lab opens them
 
 static uint32_t *UP_ = nullptr, *DOWN_ = nullptr;
 static int16_t SIN[1025], ROOT[1025], FLIGHT[1025], wide[1025], run_[1024];
-static uint16_t PART[LIT], ACROSS[1024];
+static uint16_t PART[LIT], INMOST[1024], HOLLOW[1024];
 static int32_t k_[4], want[4], age[THROWS], next_ = 0, point = 1 << 20, tick_ = 0, acc = 0;
 static uint32_t ph[5];
 static bool first = true;
@@ -103,6 +106,8 @@ static int32_t ease(int32_t a, int32_t b, int32_t v) {
   const int32_t u = clip(imax(0, v - a) * 256 / (b - a), 0, 256);
   return (u * u * (768 - 2 * u)) >> 16;
 }
+// How much light an arch has, from an LED outside its edge inward, 32nds of an LED: a rim that is brightest three LEDs in and soft to both sides, less so much eight LEDs in. 256ths.
+static uint16_t across(int32_t i, int32_t less) { return (uint16_t)((((ease(-16, 96, i - 32) * (256 - ((ease(96, 256, i - 32) * less) >> 8))) >> 8) * 145) >> 8); }
 
 void setup() {
   if (!UP_) UP_ = ramp(RISE);
@@ -114,8 +119,7 @@ void setup() {
   }
   for (int32_t i = 0; i <= 1024; i++) ROOT[i] = (int16_t)root(i << 18);
   for (int32_t i = 0; i < LIT; i++) PART[i] = (uint16_t)(65536 / imax(2, i));
-  for (int32_t i = 0; i < 1024; i++)  // how much light an arch has, from an LED outside its edge inward, 32nds of an LED: a rim that is brightest two LEDs in, and the clear glass it fades to eight LEDs in. 256ths
-    ACROSS[i] = (uint16_t)((ease(-16, 48, i - 32) * (26 + ((134 * (256 - ease(32, 256, i - 32))) >> 8))) >> 8);
+  for (int32_t i = 0; i < 1024; i++) INMOST[i] = across(i, 212), HOLLOW[i] = across(i, 256);  // the inmost arch keeps a glow inside, the others are empty
   for (int32_t u = 0, i = 0; u <= 8192; u += 2) {  // when the light is so high, 1024ths of the top: it keeps the time of a thrown ball, fast at the foot and slow at the top. 16384ths of the way over
     const int32_t s = sin14((u + ((sin14(u << 2) * 1434) >> 14)) << 1);
     while (i <= 1024 && i * 16 <= s) FLIGHT[i++] = (int16_t)u;
@@ -199,10 +203,10 @@ static inline int32_t glow(int32_t t, const Arch& o, int32_t i, int32_t part, in
     if (w > 0) g += (w * w * 300) >> 14;
   }
   g = (imin(420, g) * env) >> 8;
-  return imin(400, 24 + ((g * 170) >> 8) + ((g * g * 225) >> 16));
+  return imin(400, 6 + ((g * 176) >> 8) + ((g * g * 225) >> 16));
 }
 
-// The colour of a sum of light, q 256ths of the way from teal to silver.
+// The colour of a sum of light, q 256ths of the way from plum to amber.
 static inline uint32_t tone(int32_t v, int32_t q) {
   const uint32_t a = UP_[v], b = DOWN_[v], ra = a & 0xff00ffu, ga = a & 0xff00u, f = (uint32_t)q;
   return ((((ra << 8) + ((b & 0xff00ffu) - ra) * f) >> 8) & 0xff00ffu) | ((((ga << 8) + ((b & 0xff00u) - ga) * f) >> 8) & 0xff00u);
@@ -212,6 +216,7 @@ static inline uint32_t tone(int32_t v, int32_t q) {
 struct Row {
   int32_t cx, e, ml, mr, m0, sm, xa, xb;
   uint32_t left, right, first, tends;
+  const uint16_t* across;  // how much light it has from its edge inward
   // How far inside the edge an LED is, 32nds of an LED, and the light there: sixteen bits going up, sixteen coming down.
   inline __attribute__((always_inline)) uint32_t look(int32_t x, int32_t& d) const {
     const int32_t dx = x * 256 - cx, off = e - ((dx * dx) >> 8);
@@ -222,21 +227,19 @@ struct Row {
       d = (off * mr) >> 18, p = right;
     else
       d = (off * (m0 + sm * x)) >> 18, p = first + tends * (uint32_t)x;
-    return d <= -16 ? 0 : ((((p >> 7) & 0x01ff01ffu) * ACROSS[imin(1023, d + 32)]) >> 6) & 0x03ff03ffu;
+    return d <= -16 ? 0 : ((((p >> 7) & 0x01ff01ffu) * across[imin(1023, d + 32)]) >> 6) & 0x03ff03ffu;
   }
-  // From the rim inward to the clear glass: every LED at first, then every second one and halves between.
-  inline __attribute__((always_inline)) uint32_t edge(uint32_t* sum, int32_t x, int32_t dir, int32_t stop, int32_t& at) const {
+  // From the edge inward to where the light ends: every LED at first, then every second one and halves between.
+  inline __attribute__((always_inline)) void edge(uint32_t* sum, int32_t x, int32_t dir, int32_t stop) const {
     int32_t d;
     uint32_t a = look(x, d);
     sum[x] += a;
-    while (x != stop && d < 256) {
-      const int32_t by = d >= 64 && x + dir != stop ? 2 : 1;
+    while (x != stop && (a || d < 96)) {
+      const int32_t by = d >= 128 && x + dir != stop ? 2 : 1;
       const uint32_t b = look(x + by * dir, d);
       if (by > 1) sum[x + dir] += ((a + b) >> 1) & 0x7fff7fffu;
       sum[x += by * dir] += a = b;
     }
-    at = x;
-    return a;
   }
 };
 
@@ -255,16 +258,16 @@ void draw() {
   for (; n < MOST; n++) {  // from the inmost arch to the widest
     const int32_t z = 200 + ((2 * n + 1) * 524288) / count;  // 4096ths
     if (z > 4300) break;
-    const int32_t th = turn - ((z * lag) >> 12), w = (((3700 + ((z * 50) >> 4)) * stretch) >> 8) + ((sin14(p3 - ((z * 52152) >> 12)) * 384) >> 14), h = 12800 + ((z * 136) >> 4) + ((sin14(p4 - ((z * 41722) >> 12)) * 1280) >> 14);
+    const int32_t th = turn - ((z * lag) >> 12), w = (((3000 + ((z * 50) >> 4)) * stretch) >> 8) + ((sin14(p3 - ((z * 52152) >> 12)) * 384) >> 14), h = 12800 + ((z * 136) >> 4) + ((sin14(p4 - ((z * 41722) >> 12)) * 1280) >> 14);
     Arch& o = arch[n];
-    o.c = 8192 + ((sin14(th + 16384) * 10 * swing) >> 14), o.lean = (sin14(th) * 13 * swing) >> 14;
+    o.c = 7780 + ((sin14(th + 16384) * 10 * swing) >> 14), o.lean = (sin14(th) * 12 * swing) >> 14;
     o.w2 = (w * w) >> 12, o.inv = 1073741824 / h, o.top = imax(0, (BASE_ - h) >> 8);
     o.at = (int32_t)(((uint32_t)tick_ * (uint32_t)(16 + ((n * 5) & 7)) - (uint32_t)(n * 23456)) & 262143u), o.fade = clip((4300 - z) >> 1, 0, 256), o.goes = 0;
     rim(o, o.top * 256, o.e, o.x), rim(o, o.top * 256 - 256, o.above, o.before);
   }
-  uint32_t sum[W_], rise[W_], bend[W_];
+  uint32_t sum[W_];
   for (int32_t y = 0; y < H_; y++) {
-    for (int32_t x = 0; x < W_; x++) sum[x] = rise[x] = bend[x] = 0;  // the light on every LED, quarters of a step: sixteen bits going up, sixteen coming down; and the clear glass, 64ths, as what it rises by at an LED and how that changes
+    for (int32_t x = 0; x < W_; x++) sum[x] = 0;  // the light on every LED, quarters of a step: sixteen bits going up, sixteen coming down
     for (int32_t i = 0; i < n; i++) {
       Arch& o = arch[i];
       if (y < o.top) continue;
@@ -287,32 +290,16 @@ void draw() {
       const int32_t ul = o.ul, ur = o.ur, dl = o.dl, dr = o.dr, goes = o.goes, soft = o.soft;
       const int32_t su = ((ur - ul) * soft) >> 9, sd = ((dr - dl) * soft) >> 9, sm = ((mr - ml) * soft) >> 16;
       Row r;
-      r.cx = cx, r.e = e, r.ml = ml, r.mr = mr, r.sm = sm, r.m0 = ((ml + mr) >> 1) - ((sm * (cx >> 2)) >> 6);
+      r.across = i ? HOLLOW : INMOST, r.cx = cx, r.e = e, r.ml = ml, r.mr = mr, r.sm = sm, r.m0 = ((ml + mr) >> 1) - ((sm * (cx >> 2)) >> 6);
       r.xa = (cx - ((goes * 3) >> 2) + 255) >> 8, r.xb = (cx + ((goes * 3) >> 2)) >> 8;  // the LEDs it goes over between
       r.left = ((uint32_t)ul << 7) + ((uint32_t)dl << 23), r.right = ((uint32_t)ur << 7) + ((uint32_t)dr << 23), r.tends = (uint32_t)su + ((uint32_t)sd << 16);  // both in one number, 128ths
       r.first = (uint32_t)(((ul + ur) << 6) - ((su * (cx >> 2)) >> 6)) + ((uint32_t)(((dl + dr) << 6) - ((sd * (cx >> 2)) >> 6)) << 16);  // where they would stand at the first LED
       const int32_t mid = clip(cx >> 8, x0, x1);
-      int32_t from, to;
-      uint32_t b;
-      const uint32_t a = r.edge(sum, x0, 1, mid, from);
-      if (mid < x1)
-        b = r.edge(sum, x1, -1, mid + 1, to);
-      else if (from < x1)
-        to = x1, b = r.look(x1, below), sum[x1] += b;
-      else
-        continue;
-      const int32_t c = to - from;
-      if (c < 2) continue;
-      const int32_t over = (((int32_t)(b & 65535u) - (int32_t)(a & 65535u)) * PART[c] + 2048) >> 12, down = (((int32_t)(b >> 16) - (int32_t)(a >> 16)) * PART[c] + 2048) >> 12;
-      const uint32_t tilt = (uint32_t)over + ((uint32_t)down << 16), begin = ((a & 65535u) << 4) + ((a >> 16) << 20) + 0x280028u;  // a straight run between the two, and as much more as rounding can take away
-      rise[from + 1] += begin + tilt, rise[to] -= begin + tilt * (uint32_t)(c - 1);
-      if (c > 2) bend[from + 2] += tilt, bend[to] -= tilt;
+      r.edge(sum, x0, 1, mid);
+      if (mid < x1) r.edge(sum, x1, -1, mid + 1);
     }
-    uint32_t run = 0, v = 0;
     for (int32_t x = 0; x < W_; x++) {
-      run += bend[x], v += run + rise[x];
-      const uint32_t all = sum[x] + ((v >> 4) & 0x0fff0fffu);
-      const int32_t down = (int32_t)(all >> 16), n = ((int32_t)(all & 65535u) + down) >> 2;
+      const int32_t down = (int32_t)(sum[x] >> 16), n = ((int32_t)(sum[x] & 65535u) + down) >> 2;
       if (n < 9) continue;  // under what the panel shows
       const uint32_t c = tone(n, ((down >> 2) * PART[n]) >> 8);
       PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
