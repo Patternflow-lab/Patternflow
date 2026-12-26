@@ -11,7 +11,7 @@
 // ===============================
 // @matrix 64x128
 // @knobs Part=-1..1, Banks=0..4, Bend=-1..1, Tint=-1..1
-// Knob 1: Part. How wide the river is. At -1 it is a black thread and the banks all but touch; at 0 it is a quarter of the panel; at 1 it takes half of it or more and the banks stand at the edges.
+// Knob 1: Part. How wide the river is. At -1 it is a black thread and the banks all but touch; at 0 it is a fifth of the panel; at 1 it takes nearly half and the banks stand at the edges.
 // Knob 2: Banks. How many lit bands there are. At 0 one; at 2, where it opens, four; at 4 seven.
 // Knob 3: Bend. How far the river winds. At -1 it runs straight down; at 0 it swings from side to side; at 1 it turns back and forth all the way down.
 // Knob 4: Tint. The colours, all of them together and one way round. At -1 fire with a violet band; at 0 sapphire and water with a gold one; at 1 plum and rose gold with an indigo one.
