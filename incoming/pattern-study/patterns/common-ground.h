@@ -44,8 +44,8 @@ constexpr int32_t COOL[MOST] = {1, 0, 0, 1, 1};  // which of them are violet
 constexpr int32_t SIDE[MOST] = {1500, -1300, -1600, 1700, 1700}, ROAM[MOST] = {900, 1100, 1000, 900, 1000}, STRAY[MOST] = {1500, 1700, 1900, 1800, 1600};  // how far to the side each hangs, and how far it strays up and down, and across
 constexpr int32_t DOWN[MOST] = {3, 1, 0, 2, 4}, ORDER[MOST] = {0, 1, 2, 3, 4};  // who hangs under whom, and who turns first when they are flicked
 constexpr uint32_t AMBER[5] = {0x000000, 0x34060a, 0xb43408, 0xffa81c, 0xfff2b0};  // what a level of light looks like where amber is the stronger
-constexpr uint32_t VIOLET[5] = {0x000000, 0x160450, 0x5814c4, 0xb43cf6, 0xf2beff};  // where violet is
-constexpr uint32_t CROSS[5] = {0x000000, 0x380418, 0xc01c24, 0xffa828, 0xfff4c0};  // and where there is as much of the one as of the other
+constexpr uint32_t VIOLET[5] = {0x000000, 0x12064c, 0x4014b4, 0x8c58fc, 0xe4d0ff};  // where violet is
+constexpr uint32_t CROSS[5] = {0x000000, 0x3c0820, 0xc83c20, 0xffc050, 0xfff8d8};  // and where there is as much of the one as of the other
 constexpr uint32_t GO[ANGLES] = {2080000, 1780000, 2420000, 1930000, 2590000, 1960000, 2340000, 2820000, 2140000, 3120000, 1580000, 1820000, 2150000, 1670000, 2480000, 2230000, 0u - 2020000u, 2690000, 0u - 2400000u, 2860000, 1070000, 830000, 8900000};  // the slow angles, 4294967296ths of a turn in a tick: how far each pane leans, where it is across, where it is up and down, which way it leans, which side the light is on, and where the row is drawn together
 constexpr uint32_t FROM[ANGLES] = {1646000000u, 1785000000u, 1618000000u, 1413000000u, 1903000000u, 1299000000u, 590000000u, 4255000000u, 2913000000u, 2317000000u, 3915000000u, 3000000000u, 3442000000u, 3272000000u, 3384000000u, 2370000000u, 527000000u, 2589000000u, 442000000u, 1573000000u, 1170000000u, 2081000000u, 2828000000u};  // where they start
 
@@ -169,7 +169,7 @@ void draw() {
   int32_t n = 0;
   const int32_t many = k_[1] < 512 ? 2 * k_[1] : 768 + (k_[1] >> 1);  // two panes, four, five, 256ths of a pane
   const int32_t apart = 1860 - ((imax(0, 512 - k_[1]) * 480) >> 8), size = 212 + ((k_[2] * (k_[2] < 0 ? 92 : 84)) >> 8);  // how far apart they hang down the row, two of them nearer; and how big they are, 256ths
-  const int32_t film = 280 + ((k_[3] * (k_[3] < 0 ? 262 : 300)) >> 8), edge = 26 - ((imin(0, k_[3]) * 110) >> 8);  // how much light the glass holds, and how much the rims do
+  const int32_t film = 210 + ((k_[3] * (k_[3] < 0 ? 194 : 330)) >> 8), edge = 26 - ((imin(0, k_[3]) * 110) >> 8);  // how much light the glass holds, and how much the rims do
   const int32_t steep = 1400 + imax(0, 512 - k_[1]) * 3, across = (((sin14((int32_t)(ph[20] >> 16)) * 11000) >> 14) * steep) >> 12;  // how fast the light falls away over a pane, and which side it comes from
   for (int32_t z = 0, over = 0; z < MOST; z++) {
     const int32_t i = DOWN[z], on = clip(many - i * 256, 0, 256), place = (((over + (on >> 1)) * 4096) / many);  // how far down the row, 4096ths

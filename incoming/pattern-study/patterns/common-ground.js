@@ -23,8 +23,8 @@ const W = 64, H = 128, TICK = 16667, MOST = 5; // microseconds, 60 ticks a secon
 const WIDE = [7300, 7900, 6500, 6300, 6100], COOL = [1, 0, 0, 1, 1]; // half the width of each pane, 256ths of an LED, and which are violet
 const SIDE = [1500, -1300, -1600, 1700, 1700], ROAM = [900, 1100, 1000, 900, 1000], STRAY = [1500, 1700, 1900, 1800, 1600]; // how far to the side each hangs, and how far it strays up and down, and across
 const DOWN = [3, 1, 0, 2, 4], ORDER = [0, 1, 2, 3, 4]; // who hangs under whom, and who turns first when they are flicked
-const AMBER = [0x000000, 0x34060a, 0xb43408, 0xffa81c, 0xfff2b0], VIOLET = [0x000000, 0x160450, 0x5814c4, 0xb43cf6, 0xf2beff]; // what a level of light looks like where amber is the stronger, and where violet is
-const CROSS = [0x000000, 0x380418, 0xc01c24, 0xffa828, 0xfff4c0]; // and where there is as much of the one as of the other
+const AMBER = [0x000000, 0x34060a, 0xb43408, 0xffa81c, 0xfff2b0], VIOLET = [0x000000, 0x12064c, 0x4014b4, 0x8c58fc, 0xe4d0ff]; // what a level of light looks like where amber is the stronger, and where violet is
+const CROSS = [0x000000, 0x3c0820, 0xc83c20, 0xffc050, 0xfff8d8]; // and where there is as much of the one as of the other
 const GO = [2080000, 1780000, 2420000, 1930000, 2590000, 1960000, 2340000, 2820000, 2140000, 3120000, 1580000, 1820000, 2150000, 1670000, 2480000, 2230000, -2020000, 2690000, -2400000, 2860000, 1070000, 830000, 8900000]; // the slow angles, 4294967296ths of a turn in a tick: how far each pane leans, where it is across, where it is up and down, which way it leans, and which side the light is on, where the row is drawn together, and where the light is that runs down it
 const FROM = [1646000000, 1785000000, 1618000000, 1413000000, 1903000000, 1299000000, 590000000, 4255000000, 2913000000, 2317000000, 3915000000, 3000000000, 3442000000, 3272000000, 3384000000, 2370000000, 527000000, 2589000000, 442000000, 1573000000, 1170000000, 2081000000, 2828000000]; // where they start
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -80,7 +80,7 @@ export function draw(display, params) {
   const s = params.st, { k, ph, amber, violet } = s, at = (i) => ph[i] >>> 16, panes = [];
   const many = k[1] < 512 ? 2 * k[1] : 768 + (k[1] >> 1); // two panes, four, five, 256ths of a pane
   const apart = 1860 - ((Math.max(0, 512 - k[1]) * 480) >> 8), size = 212 + ((k[2] * (k[2] < 0 ? 92 : 84)) >> 8); // how far apart they hang down the row, two of them nearer; and how big they are, 256ths
-  const film = 280 + ((k[3] * (k[3] < 0 ? 262 : 300)) >> 8), edge = 26 - ((Math.min(0, k[3]) * 110) >> 8); // how much light the glass holds, and how much the rims do
+  const film = 210 + ((k[3] * (k[3] < 0 ? 194 : 330)) >> 8), edge = 26 - ((Math.min(0, k[3]) * 110) >> 8); // how much light the glass holds, and how much the rims do
   const steep = 1400 + Math.max(0, 512 - k[1]) * 3, across = (((sin(at(20)) * 11000) >> 14) * steep) >> 12; // how fast the light falls away over a pane, and which side it comes from
   for (let z = 0, over = 0; z < MOST; z++) {
     const i = DOWN[z], on = clip(many - i * 256, 0, 256), place = Math.floor(((over + (on >> 1)) * 4096) / many); // how far down the row, 4096ths
