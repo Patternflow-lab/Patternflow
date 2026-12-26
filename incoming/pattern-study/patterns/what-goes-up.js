@@ -96,7 +96,7 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   const s = params.st, { k, wide, run, row, out, age } = s, [p0, p1, p2, p3, p4] = Array.from(s.ph, (v) => v >>> 16);
   if (s.point !== k[2]) shape(s);
-  const count = 576 + ((k[1] * 15) >> 3), part = 60 + (((k[3] + 256) * 300) >> 9);
+  const count = 576 + ((k[1] * 377) >> 8), part = 60 + (((k[3] + 256) * 300) >> 9);
   const lag = 37548 + ((k[0] * (k[0] < 0 ? 25000 : 12000)) >> 8) + ((sin(p2) * 8344) >> 14), swing = 256 + ((k[0] * 50) >> 8), turn = p0 + ((sin(p1) * 9387) >> 14);
   const stretch = 256 + ((Math.max(0, k[2]) * 50) >> 8);
   const high = (o, v) => ((BASE - v) * o.inv) >> 16; // 16384ths of the arch's height
@@ -166,7 +166,7 @@ export function draw(display, params) {
         let c = tone(v, q); // nothing in front of it, and nothing to be seen behind
         out[x] = c, row[x] = 1;
         while (d >= 32 && done < x) { // well inside, every second LED or every fourth, and halves between
-          const by = d >= 64 && x + 4 <= x1 && (row[x + 1] | row[x + 2] | row[x + 3] | row[x + 4]) === OPEN ? 4 : 2;
+          const by = d >= 96 && x + 4 <= x1 && (row[x + 1] | row[x + 2] | row[x + 3] | row[x + 4]) === OPEN ? 4 : 2;
           if (x + by > x1 || (row[x + 1] | row[x + 2]) !== OPEN) break;
           d = deep(x + by);
           if (d < 16) {
@@ -174,7 +174,9 @@ export function draw(display, params) {
             break;
           }
           look(d);
-          const to = tone(v, q), mid = between(c, to);
+          const to = tone(v, q);
+          let mid = between(c, to);
+          if (by === 4 && d < 96) look(deep(x + 2)), mid = tone(v, q); // the seam is near, and it is no straight line
           if (by === 4) out[x + 1] = between(c, mid), out[x + 2] = mid, out[x + 3] = between(mid, to), row[x + 3] = row[x + 4] = 1;
           else out[x + 1] = mid;
           row[x + 1] = row[x + 2] = 1, x += by, out[x] = c = to;

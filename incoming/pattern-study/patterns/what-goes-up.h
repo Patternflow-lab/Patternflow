@@ -244,7 +244,7 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t p0 = (int32_t)(ph[0] >> 16), p1 = (int32_t)(ph[1] >> 16), p2 = (int32_t)(ph[2] >> 16), p3 = (int32_t)(ph[3] >> 16), p4 = (int32_t)(ph[4] >> 16);
   if (point != k_[2]) shape();
-  const int32_t count = 576 + ((k_[1] * 15) >> 3), part = 60 + (((k_[3] + 256) * 300) >> 9);
+  const int32_t count = 576 + ((k_[1] * 377) >> 8), part = 60 + (((k_[3] + 256) * 300) >> 9);
   const int32_t lag = 37548 + ((k_[0] * (k_[0] < 0 ? 25000 : 12000)) >> 8) + ((sin14(p2) * 8344) >> 14), swing = 256 + ((k_[0] * 50) >> 8), turn = p0 + ((sin14(p1) * 9387) >> 14);
   const int32_t stretch = 256 + ((imax(0, k_[2]) * 50) >> 8);
   int32_t up = 0;  // how many handfuls are in the air
@@ -318,14 +318,16 @@ void draw() {
         uint32_t c = tone(v, q);  // nothing in front of it, and nothing to be seen behind
         out[x] = c, row[x] = 1;
         while (d >= 32 && done < x) {  // well inside, every second LED or every fourth, and halves between
-          const int32_t by = d >= 64 && x + 4 <= x1 && (row[x + 1] | row[x + 2] | row[x + 3] | row[x + 4]) == OPEN ? 4 : 2;
+          const int32_t by = d >= 96 && x + 4 <= x1 && (row[x + 1] | row[x + 2] | row[x + 3] | row[x + 4]) == OPEN ? 4 : 2;
           if (x + by > x1 || (row[x + 1] | row[x + 2]) != OPEN) break;
           d = a.look(x + by, v, q, at);
           if (d < 16) {
             done = x + by, d2 = d, v2 = v, q2 = q, at2 = at;
             break;
           }
-          const uint32_t next = tone(v, q), mid = between(c, next);
+          const uint32_t next = tone(v, q);
+          uint32_t mid = between(c, next);
+          if (by == 4 && d < 96) a.look(x + 2, v, q, at), mid = tone(v, q);  // the seam is near, and it is no straight line
           if (by == 4)
             out[x + 1] = between(c, mid), out[x + 2] = mid, out[x + 3] = between(mid, next), row[x + 3] = row[x + 4] = 1;
           else
