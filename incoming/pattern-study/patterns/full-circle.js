@@ -94,7 +94,8 @@ export function draw(display, params) {
     const open = Math.min(256, face >> 6), gain = (Math.floor(80000 / root((open + 40) << 8)) * on) >> 8; // the light gathers as it narrows
     // The pane is where a*x*x + 2*b*x*y + c*y*y < 1, with x and y in half widths.
     const a = 1024 + ((kx * kx) >> 14), bb = (kx * ky) >> 14, c = 1024 + ((ky * ky) >> 14), inv = Math.floor(268435456 / r); // Q10
-    panes.push({ to: COOL[i] ? blue : rose, up: COOL[i] ? -5 : 5, r, cx: 8064 + cx, cy: 16256 + cy, a, b: bb, c, inv, gain, all: a + c - 1024, skew: Math.trunc((-bb * 256) / a), led: inv >> 8 });
+    const thin = Math.max(256, (r * face) >> 14), five = Math.min(4096, Math.floor(4915200 / thin)), core = root(16777216 + five * five) - five; // half its short side, five LEDs of it, Q12, and how far out the light of the edge no longer reaches
+    panes.push({ to: COOL[i] ? blue : rose, up: COOL[i] ? -5 : 5, r, cx: 8064 + cx, cy: 16256 + cy, a, b: bb, c, inv, gain, all: a + c - 1024, skew: Math.trunc((-bb * 256) / a), led: inv >> 8, deep: 4096 - ((core * core) >> 12) });
   }
   for (let y = 0; y < H; y++) {
     rose.fill(0), blue.fill(0);
@@ -108,10 +109,12 @@ export function draw(display, params) {
         const X = ((x * 256 - o.cx) * o.inv) >> 16, u = (o.a * X + o.b * Y) >> 10, v = (o.b * X + o.c * Y) >> 10; // half the slope of the sum
         if (Math.abs(u) > 90000 || Math.abs(v) > 90000) continue;
         const F = 4096 - ((X * u + Y * v) >> 12); // 4096 in the middle, 0 at the edge
+        const l = LAMP[clip(250 + ((((X * lx + Y * 13000) >> 12) * o.up) >> 8), 0, 511)]; // from below on the rose ones, from above on the blue
+        if (F > o.deep) { o.to[x] += ((((6 + l) * glass) >> 8) * o.gain) >> 8; continue; }
         const g = Math.max(1, ((u >> 3) * (u >> 3) + (v >> 3) * (v >> 3)) >> 6), n = (31 - Math.clz32(g)) & ~1, q = n >= 6 ? g >> (n - 6) : g << (6 - n); // 64 to 255
         const d = (Math.max(-16384, F) * ((o.r * UNDER[q - 64]) >> 13)) >> (10 + (n >> 1)); // LEDs inside the edge, 32nds
         if (d <= -29) continue;
-        const j = Math.min(255, d + 32), l = LAMP[clip(250 + ((((X * lx + Y * 13000) >> 12) * o.up) >> 8), 0, 511)]; // from below on the rose ones, from above on the blue
+        const j = Math.min(255, d + 32);
         o.to[x] += (((EDGE[j] * ((((6 + l) * glass) >> 8) + ((((RIM[j] * (l + 20)) >> 8) * hoop) >> 8))) >> 8) * o.gain) >> 8;
       }
     }
