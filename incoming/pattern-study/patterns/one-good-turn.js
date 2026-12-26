@@ -29,7 +29,7 @@ const sine = (a) => { const i = a >>> 22, f = (a >>> 14) & 255; return SIN[i] * 
 const cosine = (a) => sine((a + QUARTER) | 0);
 const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
 const FADE = new Int32Array(513); // how bright the light still is, 1023rds, over the 512 parts of its stay: a short way down from the line's own light, and then a long one
-for (let i = 0; i <= 512; i++) { const u = 512 - i, v = (u * u) >> 9, z = (((v * v) >> 9) * v) >> 9; FADE[i] = Math.min(1023, (u * 640 + v * 160 + ((z * z) >> 9) * 224) >> 9); }
+for (let i = 0; i <= 512; i++) { const u = 512 - i, v = (u * u) >> 9, z = (((v * v) >> 9) * v) >> 9; FADE[i] = Math.min(1023, (u * 760 + v * 180 + ((z * z) >> 9) * 84) >> 9); }
 const HUES = [ // five ways to cool, dark to bright
   [0x000000, 0x380c1c, 0x842430, 0xd06438, 0xf0a858, 0xfcdc94],
   [0x000000, 0x2c1030, 0x842458, 0xd44c68, 0xf48c84, 0xfcc8ac],
@@ -37,12 +37,12 @@ const HUES = [ // five ways to cool, dark to bright
   [0x000000, 0x18205c, 0x3444a8, 0x7478d4, 0xc0a0e0, 0xfcd4dc],
   [0x000000, 0x0c2454, 0x205c98, 0x3c9cbc, 0x78d0c4, 0xd4f4d0],
 ];
-const newState = () => ({ acc: 0, first: 1, k: new Int32Array(4), want: new Int32Array(4), turn: 0, roam: 0, rise: 0, grow: 0, sway: 0, lean: 0, run: 0, rush: 0, now: 0, hue: -1000, at: [pose(), pose()], mark: new Uint32Array(W * H), tint: new Uint32Array(512), light: new Int32Array(513), span: 7680, stay: 2184 });
-const pose = () => ({ x: 0, y: 0, c: 0, s: 0, long: 256, inv: 0, bend: 0, near: 0, tame: 0 }); // where the line is: its middle in 256ths of an LED, the way it points, half its length, 2^26 over that, how far it bends, which end is nearer, and how fast the distance to it can change from an LED to the next, upside down
+const newState = () => ({ acc: 0, first: 1, k: new Int32Array(4), want: new Int32Array(4), turn: 0, roam: 0, rise: 0, grow: 0, sway: 0, lean: 0, run: 0, rush: 0, now: 0, hue: -1000, at: [pose(), pose()], mark: new Uint32Array(W * H), tint: new Uint32Array(512), light: new Int32Array(513), span: 8640, stay: 1941 });
+const pose = () => ({ x: 0, y: 0, c: 0, s: 0, long: 256, inv: 0, hub: 0, bend: 0, near: 0, tame: 0 }); // where the line is: its middle in 256ths of an LED, the way it points, half its length, 2^26 over that, where along it it turns, how far it bends, which end is nearer, and how fast the distance to it can change from an LED to the next, upside down
 function place(s, p) {
   const { k } = s, c = cosine(s.turn), n = sine(s.turn);
   const hinge = k[0] < 0 ? mix(80, 0, -k[0]) : mix(80, 256, k[0]);
-  p.c = c, p.s = n;
+  p.c = c, p.s = n, p.hub = -hinge * 16;
   p.long = ((15800 + ((sine(s.grow) * 1500) >> 14)) * (256 - ((hinge * 84) >> 8))) >> 8;
   p.inv = Math.floor(67108864 / p.long);
   p.bend = (p.long * (k[2] < 0 ? mix(196, 0, -k[2]) : mix(196, 420, k[2]))) >> 8;
@@ -78,7 +78,7 @@ function sweep(s, a, b, ticks) { // marks every LED the line went over between t
       if (u > -4200 && u < 4200) {
         const e = ends(b, u);
         if (e > 0) {
-          const i = y * W + x, m = mark[i], l = strong(b, u), when = Math.trunc((span * g) / (g - f));
+          const i = y * W + x, m = mark[i], l = (strong(b, u) * clip(((Math.abs(u - b.hub) - 320) * 65) >> 8, 0, 256)) >> 8, when = Math.trunc((span * g) / (g - f));
           if (!m || e * l * 1023 >= FADE[since(s, m)] * (m & 255) * (((m >>> 8) & 15) + 1)) mark[i] = ((((s.now - span + when) & CLOCK) << 12) | ((e - 1) << 8) | l) >>> 0;
         }
       }
@@ -95,8 +95,8 @@ function step(s, ticks) {
     s.roam = (s.roam + 2107800) | 0, s.rise = (s.rise + 1652000) | 0, s.grow = (s.grow + 3076000) | 0, s.sway = (s.sway + 1196000) | 0, s.lean = (s.lean + 1538000) | 0;
     s.now = (s.now + PAST) & CLOCK;
   }
-  const t = k[1] - 256; // how long the light stays: 1.2 seconds, 8, 15
-  s.span = t < 256 ? mix(1152, 7680, t) : mix(7680, 14400, t - 256);
+  const t = k[1] - 256; // how long the light stays: 1.2 seconds, 9, 16
+  s.span = t < 256 ? mix(1152, 8640, t) : mix(8640, 15360, t - 256);
   s.stay = Math.floor(16777216 / s.span);
   s.at.reverse();
   place(s, s.at[1]);
@@ -132,9 +132,9 @@ function tint(T, k) { // 512 amounts of light, in the colours the last knob choo
 export function draw(display, params) {
   const s = params.st, { mark, light, tint: T } = s, p = s.at[1];
   if (s.hue !== s.k[3]) s.hue = s.k[3], tint(T, s.k[3]);
-  for (let i = 0; i <= 512; i++) { // the line's own light swells and sinks as it goes round, and the trail keeps that as pleats
-    const age = (i * s.span) >> 9, when = s.now - age, swell = 178 + ((sine(Math.imul(when, 2486272)) * 52 + sine(Math.imul(when, 1540096)) * 26) >> 14), lip = clip(320 - age, 0, 256);
-    light[i] = Math.min(1023, (FADE[i] * mix(swell, 256, lip)) >> 8);
+  for (let i = 0; i <= 512; i++) { // the line gives its light in slow breaths, two waves of them that never quite repeat, and each breath stays behind as one petal
+    const age = (i * s.span) >> 9, when = s.now - age, breath = clip(140 + ((sine(Math.imul(when, 2048000)) * 190 + sine(Math.imul(when, 684032)) * 60) >> 14), 0, 256), lip = clip(320 - age, 0, 256);
+    light[i] = Math.min(1023, (FADE[i] * mix(breath, 256, lip)) >> 8);
   }
   const seen = (m) => { // the light a mark still gives
     const c = T[(light[since(s, m)] * (m & 255)) >> 9], e = ((m >>> 8) & 15) + 1;
