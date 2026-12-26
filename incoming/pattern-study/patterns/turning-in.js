@@ -22,7 +22,7 @@
 const W = 64, H = 128, TICK = 16667; // microseconds, 60 ticks a second
 const FINE = 2, SUB = W * FINE; // a row is cut this fine to find what hides what
 const STEPS = 28, FROM = -6900, STRIDE = 1739; // how many points of a slice are looked at, the angle of the first and the angle between, 65536ths of a turn: the front and a little round either side
-const MOON = [0x000000, 0x0f1012, 0x383a42, 0x9e9ea6, 0xf8f3ea]; // what a level of the one light looks like
+const MOON = [0x000000, 0x0c1013, 0x2e3a42, 0x84a0aa, 0xcee2e6]; // what a level of the one light looks like
 const WINE = [0x000000, 0x190c10, 0x3e1821, 0x743646, 0xa4626f]; // and of the other
 const GO = [1690000, 1270000, 950000, 1390000, 2700000]; // the slow angles; the last is the turning
 const SOFT = 52432; // 1048576 over how far in from the outline the light comes up, 256ths of the width
@@ -98,8 +98,8 @@ export function draw(display, params) {
   const near1 = 4096 - ((Math.max(0, sin(la)) * 600) >> 14) - Math.max(0, -side) * 5, near2 = 4096 - ((Math.max(0, sin(lb)) * 1200) >> 14) - Math.max(0, side) * 5; // the one in front is turned down, or it lights the form flat, and so is the one that stays
   const f = {
     p0, p1, p2, p3, p4, e2: few * 6, e3: ((256 - few - many) * 980) >> 8, e7: (many * 440) >> 8, // how deep two, three and seven lobes are cut, Q12
-    even: ((400 + (hard < 0 ? (hard * 340) >> 8 : (hard * 240) >> 9)) * less) >> 8, loose: ((100 + (hard < 0 ? (hard * 40) >> 8 : (hard * 20) >> 9)) * less) >> 8, // how far a slice is turned from the next, the same all the way up, and more in one place than another
-    full: 3968 - ((k[2] * (k[2] > 0 ? 320 : 960)) >> 8) - ((few * 500) >> 8), swell: k[2] < 0 ? 2176 + ((k[2] * 2000) >> 8) : 2176 + ((k[2] * 860) >> 8), // the width halfway and how far it goes from there, 256ths of an LED
+    even: ((400 + (hard < 0 ? (hard * 340) >> 8 : (hard * 240) >> 9)) * less) >> 8, loose: ((70 + (hard < 0 ? (hard * 40) >> 8 : (hard * 20) >> 9)) * less) >> 8, // how far a slice is turned from the next, the same all the way up, and more in one place than another
+    full: 3968 - ((k[2] * (k[2] > 0 ? 320 : 1400)) >> 8) - ((few * 500) >> 8), swell: k[2] < 0 ? 1500 + ((k[2] * 1300) >> 8) : 1500 + ((k[2] * 1500) >> 8), // the width halfway and how far it goes from there, 256ths of an LED
     lx: (cos(la) * near1) >> 14, lz: (sin(la) * near1) >> 14, rx: (cos(lb) * near2) >> 14, rz: (sin(lb) * near2) >> 14,
   };
   let was = 0, is = 1;
