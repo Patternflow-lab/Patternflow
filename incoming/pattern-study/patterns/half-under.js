@@ -23,11 +23,11 @@ const W = 64, H = 128, ONE = 65536;
 const TICK = 16667; // microseconds, 60 ticks a second
 const WIDE = 1277952, LESS = 176947; // from one pearl to the next with the second knob at 0, 65536ths of an LED, and how much of it goes with each step of the knob
 const CT = 64230, ST = 13020, ROW = 56756; // the tilt of the bed, and how far apart its rows are for a pitch of 65536
-const GO = [4785000, 3304000, 2621000, 1253000, 945600, 1139000, 2392000, 2017000, 1511000]; // how far each slow angle turns in a tick, 2^32 to a turn: three swells, the lamp across and down, the sway of the bed and of the strands, and the lamp's second way across and down
-const OPEN = [0, 41, 81, 0, 16, 0, 0, 90, 200]; // where each one opens, 256 to a turn
+const GO = [4785000, 3304000, 2621000, 1253000, 945600, 1139000, 2392000, 2017000, 1511000, 1327000, 1093000]; // how far each slow angle turns in a tick, 2^32 to a turn: three swells, the lamp across and down, the sway of the bed and of the strands, the lamp's second way across and down, and where the bed has slid to
+const OPEN = [0, 41, 81, 0, 16, 0, 0, 90, 200, 0, 64]; // where each one opens, 256 to a turn
 const SWELL = [[230, 428, 49152], [-490, 282, 36044], [522, 636, 26214]]; // each swell: 65536ths of a turn for an LED across and down, and how high it is, 65536 to half a pearl
-const LAMP = 30 * 256, REACH = 844; // how high the lamp hangs over the bed, 256ths of an LED, and how far its light goes, squared, in sixteens
-const DRY = [0x000000, 0x2c1820, 0x8c5c60, 0xf0c0a8, 0xfff4e4], WET = [0x000000, 0x0c1438, 0x2c3c90, 0x6c80d0, 0xc0d0ff]; // a pearl out of the water, and one under it, from unlit to lit
+const LAMP = 30 * 256, REACH = 1024; // how high the lamp hangs over the bed, 256ths of an LED, and how far its light goes, squared, in sixteens
+const DRY = [0x000000, 0x281c44, 0x90588c, 0xf8b8a4, 0xfff4e4], WET = [0x000000, 0x0c1c4c, 0x2848a4, 0x6090dc, 0xc0dcff]; // a pearl out of the water, and one under it, from unlit to lit
 const DROP = 78643, RUN = 37137, OVER = 300; // a tap: how deep its ring is, how far it runs in a tick, and when it is over
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -49,7 +49,7 @@ for (let i = 0; i <= 256; i++) { // a quarter of the sine from its powers, 2^24 
   v = (v + 128) >> 8, SIN[i] = SIN[512 - i] = v, SIN[512 + i] = SIN[1024 - i] = -v;
 }
 SIN[1024] = SIN[512] = 0;
-for (let i = 0, g = 16777216; i < REACH; i++) POOL[i] = g >> 8, g = m24(g, 16707530); // the light at each distance from the lamp
+for (let i = 0, g = 16777216; i < REACH; i++) POOL[i] = 5243 + mul(60293, g >> 8), g = m24(g, 16721296); // the light at each distance from the lamp
 for (let i = 0, g = 16777216; i < 168; i++) DIM[i] = g >> 16, g = m24(g, 16337040); // and through each depth of water
 for (let i = 0, a, b; i <= 256; i++) a = i * i, a = mul(a, a), a = mul(a, a), b = mul(a, a), a = mul(b, b), a = mul(a, a), SPARK[i] = mul(a, b); // the 40th power
 for (let i = 0; i < 512; i++) {
@@ -75,7 +75,7 @@ function newState() {
 }
 // Where the lamp is, 65536ths of an LED.
 const lampX = (s) => 30 * ONE + sin(s.ph[3] >>> 16) * 12 + sin(s.ph[7] >>> 16) * 5;
-const lampY = (s) => 61 * ONE + sin(s.ph[4] >>> 16) * 26 + sin(s.ph[8] >>> 16) * 12;
+const lampY = (s) => 61 * ONE + sin(s.ph[4] >>> 16) * 23 + sin(s.ph[8] >>> 16) * 9;
 function shape(s) { // only while the first knob turns
   const ring = Math.max(0, -s.k[0]), low = Math.max(0, s.k[0]), high = ONE - low;
   s.phase = s.k[0];
@@ -128,7 +128,7 @@ export function draw(display, params) {
     for (let i = 0; i < 3; i++) z += mul(mul(sin(mul(X, SWELL[i][0]) + mul(Y, SWELL[i][1]) + (i === 1 ? at[i] : -at[i])), SWELL[i][2]), swell);
     if (deep) {
       const tx = (X - s.tx) >> 8, ty = (Y - s.ty) >> 8, back = ring - root((((tx * tx) >> 8) + ((ty * ty) >> 8)) * 256) * 256; // how far the ring is past it
-      if (back > 0 && back < 64 * ONE) z -= mul(mul(deep, sin(back >> 6)), ONE - (back >> 6));
+      if (back > 0 && back < 64 * ONE) z += mul(deep, sin(back >> 6));
     }
     z = Math.max(26, z >> 8);
     if (z > 665) return;
@@ -142,7 +142,7 @@ export function draw(display, params) {
       const dy = y * 256 - (Y >> 8);
       let kk = Math.floor(((dx * dx + dy * dy) * iv) / 1048576), dk = Math.floor(((512 * dx + 65536) * iv) / 1048576), g = ((dx * gx) >> 8) + ((dy * gy) >> 8);
       for (let x = x0, o = y * W + x0; x <= x1; x++, o++, kk += dk, dk += more, g += gx) {
-        const i = kk >> 12;
+        const i = Math.max(0, kk >> 12);
         if (i > 511) continue;
         const edge = OUT[i] * rr, rim = (edge >> 8) + 128;
         if (rim <= 0) continue;
@@ -159,9 +159,9 @@ export function draw(display, params) {
 
   // the bed: rows of pearls, tilted, and when it runs away from you every step is smaller than the one before
   const wide = away ? 112 * ONE : 48 * ONE + part * 8, up = away ? -116 * ONE : -76 * ONE, down = 76 * ONE;
-  const rows = div(mul(wide, CT) + mul(-up, ST), gap) + 1;
+  const rows = div(mul(wide, CT) + mul(-up, ST) + 14 * ONE, gap) + 1, bx = sin(at[9]) * 14, by = sin(at[10]) * 14;
   for (let j = -rows; j <= rows; j++) {
-    const a = j * gap, b0 = (j & 1 ? p >> 1 : 0) + j * slip, as = mul(a, ST), ac = mul(a, CT);
+    const a = j * gap + bx, b0 = (j & 1 ? p >> 1 : 0) + j * slip + by, as = mul(a, ST), ac = mul(a, CT);
     const i0 = Math.floor((mul(up - as, 66869) - b0) / p), i1 = Math.floor((mul(down - as, 66869) - b0) / p) + 1;
     for (let i = i0; i <= i1; i++) {
       const b = i * p + b0;
