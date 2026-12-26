@@ -17,8 +17,8 @@
 // it costs nothing and an LED well inside is one addition, one look-up and one
 // product. Within four LEDs of the edge it is a dozen products more: how far the
 // edge is, by the ellipse's own sum over its slope, and what the glass and the
-// rim hold there. Two more lines say where there is amber glass and where there
-// is violet, and at the end of the row an LED under both turns gold.
+// rim hold there. At the end of the row the colours are mixed, and only where
+// both lines have light.
 // Nothing here is a float but the knobs, and nothing is allocated after setup().
 
 #pragma once
@@ -39,28 +39,29 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, MOST = 5, ANGLES = 23, LIT = 2048;  // microseconds, 60 ticks a second; how many panes at most
-constexpr int32_t WIDE[MOST] = {7600, 8200, 5500, 5400, 5400};  // half the width of each pane, 256ths of an LED
+constexpr int32_t WIDE[MOST] = {7800, 8500, 5200, 4900, 5000};  // half the width of each pane, 256ths of an LED
 constexpr int32_t COOL[MOST] = {1, 0, 0, 1, 1};  // which of them are violet
-constexpr int32_t PALE[MOST] = {256, 256, 205, 205, 205};  // how much of the light each has, 256ths
+constexpr int32_t PALE[MOST] = {256, 256, 195, 195, 195};  // how much of the light each has, 256ths
 constexpr int32_t SIDE[MOST] = {1500, -1300, -1600, 1700, 1700}, ROAM[MOST] = {900, 1100, 1000, 900, 1000}, STRAY[MOST] = {1500, 1700, 1900, 1800, 1600};  // how far to the side each hangs, and how far it strays up and down, and across
 constexpr int32_t DOWN[MOST] = {3, 1, 0, 2, 4}, ORDER[MOST] = {0, 1, 2, 3, 4};  // who hangs under whom, and who turns first when they are flicked
-constexpr uint32_t AMBER[5] = {0x000000, 0x30080a, 0xa03c08, 0xffa424, 0xfff2b4};  // what a level of light looks like where amber is the stronger
-constexpr uint32_t VIOLET[5] = {0x000000, 0x0e0644, 0x3416a0, 0x7450ec, 0xc0a8ff};  // where violet is
-constexpr uint32_t GOLD[5] = {0x000000, 0x3c0c04, 0xb04808, 0xffac20, 0xffe07c};  // and where the light has gone through both
-constexpr uint32_t GO[ANGLES] = {2600000, 2220000, 3020000, 2410000, 3240000, 2450000, 2920000, 3520000, 2680000, 3900000, 1980000, 2280000, 2690000, 2090000, 3100000, 2790000, 0u - 2520000u, 3360000, 0u - 3000000u, 3580000, 1340000, 1040000, 11120000};  // the slow angles, 4294967296ths of a turn in a tick: how far each pane leans, where it is across, where it is up and down, which way it leans, which side the light is on, and where the row is drawn together
-constexpr uint32_t FROM[ANGLES] = {1536000000u, 1691000000u, 1491000000u, 1311000000u, 1766000000u, 1196000000u, 467000000u, 4107000000u, 2800000000u, 2153000000u, 3831000000u, 2904000000u, 3329000000u, 3184000000u, 3253000000u, 2252000000u, 632000000u, 2447000000u, 568000000u, 1422000000u, 1113000000u, 2037000000u, 2360000000u};  // where they start
+constexpr uint32_t AMBER[5] = {0x000000, 0x2c0a08, 0x943808, 0xf49030, 0xffe0a0};  // what a level of light looks like where amber is the stronger
+constexpr uint32_t VIOLET[5] = {0x000000, 0x2a0828, 0x602890, 0xb070c8, 0xecc8d8};  // where violet is
+constexpr uint32_t CROSS[5] = {0x000000, 0x300a0c, 0xa83c28, 0xf88858, 0xffd0a0};  // and where there is as much of the one as of the other
+constexpr uint32_t GO[ANGLES] = {2910000, 2490000, 3390000, 2700000, 3630000, 3140000, 3740000, 4510000, 3420000, 4990000, 2530000, 2910000, 3440000, 2670000, 3970000, 3120000, 0u - 2830000u, 3770000, 0u - 3360000u, 4000000, 1710000, 1330000, 14240000};  // the slow angles, 4294967296ths of a turn in a tick: how far each pane leans, where it is across, where it is up and down, which way it leans, which side the light is on, and where the row is drawn together
+constexpr uint32_t FROM[ANGLES] = {1515000000u, 1672000000u, 1465000000u, 1291000000u, 1739000000u, 1157000000u, 421000000u, 4052000000u, 2759000000u, 2092000000u, 3801000000u, 2869000000u, 3287000000u, 3151000000u, 3205000000u, 2229000000u, 654000000u, 2419000000u, 593000000u, 1393000000u, 1093000000u, 2021000000u, 2187000000u};  // where they start
 
 float turnK = 0.0f, panesK = 2.0f, sizeK = 0.0f, fillK = 0.06f;  // where the Lab opens them
 
 static uint32_t *ONE = nullptr, *TWO = nullptr, *BOTH = nullptr;
-static int16_t SIN[1025], SOFT[256], RIM[256], COVER[256], LAMP[512], UNDER[193];
+static int16_t SIN[1025], SOFT[256], RIM[256], LAMP[512], UNDER[193];
+static uint16_t PART[LIT];
 static int32_t k_[4], want[4], wait_[MOST], owed[MOST], acc = 0;
 static uint32_t ph[ANGLES];
 static bool first = true;
 
 struct Pane {
-  int32_t *to, *on;  // the line its light goes into, and the line that says where there is glass of its colour
-  int32_t there, up, r, cx, cy, a, b, c, inv, glass, rim, all, skew, led, within;  // how much of it is there, whether the light is from below or from above, half its width, its middle, the three numbers of its ellipse, one over its width, how bright the glass and the rim are, and what a row of it needs
+  int32_t* to;  // the line its light goes into
+  int32_t up, r, cx, cy, a, b, c, inv, glass, rim, all, skew, led, within;  // whether the light is from below or from above, half its width, its middle, the three numbers of its ellipse, one over its width, how bright the glass and the rim are, and what a row of it needs
 };
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -107,7 +108,7 @@ static uint32_t* ramp(const uint32_t* S) {
 void setup() {
   if (!ONE) ONE = ramp(AMBER);
   if (ONE && !TWO) TWO = ramp(VIOLET);
-  if (TWO && !BOTH) BOTH = ramp(GOLD);
+  if (TWO && !BOTH) BOTH = ramp(CROSS);
   if (!BOTH) return;
   for (int32_t i = 0; i <= 512; i++) {  // Bhaskara's rational sine
     const int32_t v = i * (512 - i), q = (int32_t)(((int64_t)v * 262144) / (1310720 - 4 * v));
@@ -115,11 +116,11 @@ void setup() {
   }
   for (int32_t i = 0; i < 193; i++) UNDER[i] = (int16_t)(4194304 / root((i + 64) << 12));  // one over the root of 1 to 4 in 64ths: 8192 for 1
   for (int32_t i = 0; i < 256; i++) {
-    SOFT[i] = (int16_t)(ease(-24, 96, i - 32));  // how much light the glass has gathered, from an LED outside the edge inward, 32nds of an LED; 256ths
+    SOFT[i] = (int16_t)(ease(-32, 128, i - 32));  // how much light the glass has gathered, from an LED outside the edge inward, 32nds of an LED; 256ths
     RIM[i] = (int16_t)((ease(-26, 26, i - 32) * (256 - ease(20, 130, i - 32))) >> 8);  // and how much the edge itself holds
-    COVER[i] = (int16_t)(ease(-16, 16, i - 32));  // and whether there is glass at all
   }
-  for (int32_t i = 0; i < 512; i++) LAMP[i] = (int16_t)(((i * i * i) >> 18));  // the light on the glass, from the dark side to the lit one
+  for (int32_t i = 0; i < 512; i++) LAMP[i] = (int16_t)((((i * i) >> 9) * ((i * i) >> 9)) >> 9);  // the light on the glass, from the dark side to the lit one
+  for (int32_t i = 0; i < LIT; i++) PART[i] = (uint16_t)(65536 / imax(2, i));
   for (int32_t i = 0; i < MOST; i++) wait_[i] = -1, owed[i] = 0;
   first = true, acc = 0;
 }
@@ -164,13 +165,13 @@ static inline uint32_t blend(uint32_t a, uint32_t b, uint32_t t) {  // of two co
 void draw() {
   if (!BOTH) return;
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  int32_t amber[W_], violet[W_], warm[W_], cool[W_];  // the light of either colour on the row, and how much of either glass is there, 256ths
+  int32_t amber[W_], violet[W_];
   Pane panes[MOST];
   int32_t n = 0;
   const int32_t many = k_[1] < 512 ? 2 * k_[1] : 768 + (k_[1] >> 1);  // two panes, four, five, 256ths of a pane
-  const int32_t apart = 1860 - ((imax(0, 512 - k_[1]) * 480) >> 8), size = 212 + ((k_[2] * (k_[2] < 0 ? 92 : 84)) >> 8);  // how far apart they hang down the row, two of them nearer; and how big they are, 256ths
-  const int32_t film = 210 + ((k_[3] * (k_[3] < 0 ? 194 : 240)) >> 8), edge = 26 - ((imin(0, k_[3]) * 110) >> 8);  // how much light the glass holds, and how much the rims do
-  const int32_t steep = 1400 + imax(0, 512 - k_[1]) * 3, across = (((sin14((int32_t)(ph[20] >> 16)) * 11000) >> 14) * steep) >> 12;  // how fast the light falls away over a pane, and which side it comes from
+  const int32_t apart = 1860 - ((imax(0, 512 - k_[1]) * 480) >> 8), size = 206 + ((k_[2] * (k_[2] < 0 ? 92 : 84)) >> 8);  // how far apart they hang down the row, two of them nearer; and how big they are, 256ths
+  const int32_t hoop = imax(0, -k_[3]), film = 300 - ((hoop * 284) >> 8), edge = 14 + ((hoop * 122) >> 8);  // how much light the glass holds, and how much the rims do
+  const int32_t fill = imax(0, k_[3]), low = 20316160 + fill * 28160, steep = ((1400 + imax(0, 512 - k_[1]) * 3) * (256 - ((fill * 120) >> 8))) >> 8, across = (((sin14((int32_t)(ph[20] >> 16)) * 11000) >> 14) * steep) >> 12;  // how lit the middle of a pane is, how fast the light falls away over it, and which side it comes from: a crescent grows until it is the whole pane
   for (int32_t z = 0, over = 0; z < MOST; z++) {
     const int32_t i = DOWN[z], on = clip(many - i * 256, 0, 256), place = (((over + (on >> 1)) * 4096) / many);  // how far down the row, 4096ths
     if (!on) continue;
@@ -186,11 +187,11 @@ void draw() {
     const int32_t thin = imax(256, (r * face) >> 14), side = imin(4096, (4300800 / thin)), core = root(16777216 + side * side) - side;  // half its short side, four LEDs and more of it, Q12, and how far out the light of the edge no longer reaches
     const int32_t gain = ((80000 / root((imin(256, face >> 6) + 40) << 8)) * ((on * PALE[i]) >> 8)) >> 8;  // the light gathers as it narrows
     const int32_t share = COOL[i] ? 6 : 5, within = (core * core) >> 12;
-    panes[n++] = {COOL[i] ? violet : amber, COOL[i] ? cool : warm, on, ((COOL[i] ? -11000 : 11000) * steep) >> 12, r, 8064 + cx, 16256 + cy, a, bb, c, inv, (gain * film * share) >> 10, (gain * edge * share) >> 9, a + c - 1024, ((-bb * 256) / a), inv >> 8, within};
+    panes[n++] = {COOL[i] ? violet : amber, ((COOL[i] ? -11000 : 11000) * steep) >> 12, r, 8064 + cx, 16256 + cy, a, bb, c, inv, (gain * film * share) >> 10, (gain * edge * share) >> 9, a + c - 1024, ((-bb * 256) / a), inv >> 8, within};
   }
   for (int32_t y = 0; y < H_; y++) {
     const int32_t dim = 214 + ((sin14((int32_t)(ph[22] >> 16) - y * 420 + 65536) * 42) >> 14);  // the light runs slowly down the row, 256ths
-    for (int32_t x = 0; x < W_; x++) amber[x] = violet[x] = warm[x] = cool[x] = 0;
+    for (int32_t x = 0; x < W_; x++) amber[x] = 0, violet[x] = 0;
     for (int32_t i = 0; i < n; i++) {
       const Pane& o = panes[i];
       const int32_t dy = y * 256 - o.cy;
@@ -201,13 +202,13 @@ void draw() {
       const int32_t half = ((root(D) * o.r * 8) / o.a) + 384 + iabs(o.skew), x0 = imax(0, (mid - half) >> 8), x1 = imin(W_ - 1, (mid + half + 255) >> 8);
       const int32_t core = I > 0 ? ((root(I) * o.r * 8) / o.a) : -256, i0 = (mid - core + 255) >> 8, i1 = (mid + core) >> 8;
       const int32_t glass = (o.glass * dim) >> 8, rim = (o.rim * dim) >> 8, run = (o.inv * across) >> 8;
-      const int32_t a = o.a, b = o.b, bY = b * Y, cY = o.c * Y, r = o.r, left = o.cx, inv = o.inv, there = o.there;
-      int32_t *const to = o.to, *const on = o.on;
-      int32_t lamp = 20316160 + ((x0 * 256 - o.cx) * o.inv >> 16) * across + Y * o.up;  // from below on the amber ones, from above on the violet, and from one side on both
+      const int32_t a = o.a, b = o.b, bY = b * Y, cY = o.c * Y, r = o.r, left = o.cx, inv = o.inv;
+      int32_t* const to = o.to;
+      int32_t lamp = low + ((x0 * 256 - o.cx) * o.inv >> 16) * across + Y * o.up;  // from below on the amber ones, from above on the violet, and from one side on both
       for (int32_t x = x0; x <= x1; x++, lamp += run) {
         const int32_t l = LAMP[clip(lamp >> 16, 0, 511)];
         if (x >= i0 && x <= i1) {
-          to[x] += (l * glass) >> 8, on[x] = imax(on[x], there);
+          to[x] += (l * glass) >> 8;
           continue;
         }
         const int32_t X = ((x * 256 - left) * inv) >> 16, u = (a * X + bY) >> 10, v = (b * X + cY) >> 10;  // half the slope of the sum
@@ -216,15 +217,18 @@ void draw() {
         const int32_t d = (imax(-16384, 4096 - ((X * u + Y * v) >> 12)) * ((r * UNDER[q - 64]) >> 13)) >> (10 + (m >> 1));  // LEDs inside the edge, 32nds: the sum is 4096 in the middle and 0 at the edge
         if (d <= -29) continue;
         const int32_t j = imin(255, d + 32);
-        on[x] = imax(on[x], (COVER[j] * there) >> 8);
         to[x] += (((SOFT[j] * l) >> 8) * glass + ((RIM[j] * (l + 60)) >> 8) * rim) >> 8;
       }
     }
     for (int32_t x = 0; x < W_; x++) {
       const int32_t p = amber[x], b = violet[x];
       if (p + b < 24) continue;  // under what the panel shows
-      uint32_t c = p < b ? TWO[imin(LIT - 1, b)] : ONE[imin(LIT - 1, p)];
-      if (warm[x] && cool[x]) c = blend(c, BOTH[imin(LIT - 1, imax(p, b) + (imin(p, b) >> 2))], (uint32_t)((warm[x] * cool[x]) >> 8));  // under both it is gold, whichever is the stronger
+      const int32_t v = imin(LIT - 1, imax(p, b) + (imin(p, b) >> 2));  // the brighter of the two, and a quarter of the other
+      uint32_t c = b ? TWO[v] : ONE[v];
+      if (p && b) {  // how much of the light is violet, 512ths
+        const int32_t g = (b * 171) >> 8, s = p + g < LIT ? 0 : 3, q = imin(512, ((g >> s) * PART[imin(LIT - 1, (p + g) >> s)]) >> 7);
+        c = q < 256 ? blend(ONE[v], BOTH[v], (uint32_t)q) : blend(BOTH[v], TWO[v], (uint32_t)(q - 256));
+      }
       PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
     }
   }
