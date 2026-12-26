@@ -24,11 +24,11 @@ const NB = 7, NL = 10; // boughs, and the most leaves on one
 const FW = 33, FH = 65, FINE = 600; // the shades with a softer edge than this are worked out on every second LED of every second row, and filled in between
 // each bough: where it comes in, the way it sets out, how far it droops by its end, leaves, LEDs from one to the next, size, and how far off the wall it is
 const BOUGH = [
-  [74, -6, 140, -46, 10, 8, 345, 0], [-14, 16, 24, 44, 6, 14, 450, 2], [-12, 80, 14, 40, 4, 12, 345, 1], [78, 104, 186, -30, 4, 14, 360, 1],
+  [74, -6, 140, -46, 10, 8, 345, 0], [-14, 16, 24, 44, 6, 14, 450, 2], [-12, 78, 10, 40, 4, 13, 350, 1], [80, 108, 190, -34, 3, 15, 380, 1],
   [78, 48, 164, -30, 6, 13, 420, 2], [-14, 48, 6, 40, 4, 13, 380, 1], [16, -14, 80, 14, 7, 11, 310, 2],
 ];
 const FROM = [-128, 0, 160, 320, 512, 640, 768]; // the second knob at which each starts to reach in
-const EDGE = [[200, 330, 700], [380, 760, 1250], [1000, 1400, 1800]], DARK = [232, 220, 206]; // how soft the edge of a shade is, close to the wall, where it opens and away from it, and how dark it is, by how far off the bough is
+const EDGE = [[200, 330, 700], [380, 570, 1250], [1000, 1400, 1800]], DARK = [232, 220, 206]; // how soft the edge of a shade is, close to the wall, where it opens and away from it, and how dark it is, by how far off the bough is
 const GO = [900000, 1370000, 617000, 431000]; // the slow angles: the lamp across and down, and the boughs, how they lie and how far in they reach
 const INK = [0x000000, 0x0a1c20, 0x164c4a, 0x58a088, 0xc4e8bc, 0xf8fff0], SHADE = [0x000000, 0x160c26, 0x2c1844, 0x442460];
 
@@ -41,9 +41,9 @@ const cos = (a) => sin(a + 16384);
 const deg = (d) => Math.trunc((d * 65536) / 360);
 const FORM = new Int32Array(257); // half the width of a leaf along its length, Q8, from the stalk to the tip
 for (let i = 0; i <= 256; i++) { const f = Math.floor((i * (256 - i) * (360 - i)) / 15847); FORM[i] = (f * (336 - ((f * 80) >> 8))) >> 8; }
-const SOFT = new Int32Array(257), POOL = new Int32Array(1024);
+const SOFT = new Int32Array(257), POOL = new Int32Array(1024); // an edge from dark to clear, and the light by how far the lamp is, squared, down to none
 for (let i = 0; i <= 256; i++) SOFT[i] = (i * i * (768 - 2 * i)) >> 16;
-for (let i = 0, g = 16777216; i < 1024; i++) POOL[i] = Math.min(65535, g >> 8), g -= Math.trunc(g / 330) + 1;
+for (let i = 0, g = 16777216; i < 1024; i++) POOL[i] = Math.min(65535, (Math.max(0, (g >> 8) - 4910) * 277) >> 8), g -= Math.trunc(g / 395) + 1;
 const ramp = (S, i) => {
   const m = S.length - 1, n = Math.min(m - 1, (i * m) >> 10), f = i * m - n * 1024;
   let c = 0;
@@ -103,7 +103,7 @@ export function update(dt, input, params) {
     }
     for (let i = 0; i < 400; i++) step(s);
   }
-  if (input && input.btnPressed && input.btnPressed[0]) s.gust = 420;
+  if (input && input.btnPressed && input.btnPressed[0]) s.gust = 520;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) s.acc -= TICK, step(s);
 }
@@ -148,11 +148,11 @@ export function draw(display, params) {
   const grow = mix(mix(256, 200, close), 400, away), apart = (256 + grow) >> 1; // the nearer the lamp, the larger the shade, and the further out from the middle
   const sx = (sin(s.ph[0] >>> 16) * 7) >> 6, sy = (sin(s.ph[1] >>> 16) * 6) >> 6; // the lamp, 256ths of an LED from its middle place
   for (let b = 0; b < NB; b++) {
-    const [bx, by, a0, bend, many, gap0, size0, off] = BOUGH[b], gap = gap0 * grow, size = (size0 * grow) >> 8, reach = clip((k[1] - FROM[b]) * 2, 0, 256);
+    const [bx, by, a0, bend, many, gap0, size0, off] = BOUGH[b], gap = gap0 * mix(grow, (grow * 330) >> 8, slim), size = (size0 * grow) >> 8, reach = clip((k[1] - FROM[b]) * 2, 0, 256);
     if (reach <= 0) continue;
     let a = deg(a0) + (s.sway[b] >> 4) + ((sin((s.ph[2] >>> 16) + b * 23000) * 2000) >> 14), out = (256 - reach) * 48 + ((sin((s.ph[3] >>> 16) + b * 15000) * 1700) >> 14);
-    if (slim) a -= (sin(a * 2) * slim * 60) >> 16; // with narrow leaves the boughs lie flatter and lower
-    let X = 8192 + (bx - 32) * apart - ((cos(a) * out) >> 14) - ((sx * (off + 1)) >> 2), Y = 15872 + (by - 62) * apart + slim * 14 - ((sin(a) * out) >> 14) - ((sy * (off + 1)) >> 2);
+    if (slim) a -= (sin(a * 2) * slim * 40) >> 16; // with narrow leaves the boughs lie flatter and lower, and the leaves further apart
+    let X = 8192 + (bx - 32) * apart - ((cos(a) * out) >> 14) - ((sx * (off + 1)) >> 2), Y = 15872 + (by - 62) * apart + slim * 26 - ((sin(a) * out) >> 14) - ((sy * (off + 1)) >> 2);
     const soft = mix(mix(EDGE[1][off], EDGE[0][off], close), EDGE[2][off], away), dark = DARK[off], g = soft < FINE ? 0 : 1, at = g ? F : T;
     for (let j = 0; j < many; j++) {
       const i = b * NL + j, X0 = X, Y0 = Y;
@@ -160,11 +160,11 @@ export function draw(display, params) {
       twig(at, g, X0, Y0, a, gap, soft, dark >> 1, lean);
       a += Math.trunc(deg(bend) / many) + (s.sway[b] >> 6);
       let q = a + mix(s.set[i], s.set[i] >> 1, slim);
-      if (slim) q += (sin(16384 - q) * slim * 180) >> 16; // and the leaves hang
+      if (slim) q += (sin(16384 - q) * slim * 235) >> 16; // and the leaves hang
       q += (s.turn[i] >> 4) + ((sin(s.roll[i] + s.beat * (300 + ((i * 37) & 127))) * stir) >> 14);
-      const long = ((size * s.size[i] >> 8) * mix(mix(256, 420, slim), 190, broad) * 7) >> 8; // half as long as it is, 256ths of an LED
+      const long = ((size * s.size[i] >> 8) * mix(mix(256, 390, slim), 190, broad) * 7) >> 8; // half as long as it is, 256ths of an LED
       const face = 150 + ((Math.abs(sin(s.roll[i] + (s.turn[i] >> 3))) * 106) >> 14);
-      const wide = (((long * mix(mix(92, 42, slim), 196, broad)) >> 8) * face) >> 8;
+      const wide = (((long * mix(mix(92, 52, slim), 196, broad)) >> 8) * face) >> 8;
       const c = cos(q), n = sin(q);
       leaf(at, g, X + ((c * long) >> 14), Y + ((n * long) >> 14), c, n, long, wide, (s.curl[i] * long) >> 8, soft, dark, lean);
     }
@@ -177,7 +177,7 @@ export function draw(display, params) {
       const fx = (x * 256 - skew) >> 4, pool = POOL[Math.min(1023, (fx * fx * 16 + fy * fy * 4) >> 13)];
       const open = (T[p] * ((row[x >> 1] + row[(x + 1) >> 1]) >> 1)) >> 12;
       const lit = (pool * (150 + ((open * 640) >> 12))) >> 16, dim = (pool * (4096 - open)) >> 18;
-      if (lit <= 60 && dim <= 60) continue;
+      if (lit <= 24 && dim <= 24) continue;
       const a = COL[Math.min(1023, lit)], q = DIM[Math.min(1023, dim >> 1)];
       display.setPixel(x, y, Math.max(a >>> 16, q >>> 16), Math.max((a >> 8) & 255, (q >> 8) & 255), Math.max(a & 255, q & 255));
     }

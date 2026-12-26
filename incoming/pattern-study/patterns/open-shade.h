@@ -43,11 +43,11 @@ constexpr int32_t NB = 7, NL = 10;  // boughs, and the most leaves on one
 constexpr int32_t FW = 33, FH = 65, FINE = 600;  // the shades with a softer edge than this are worked out on every second LED of every second row, and filled in between
 // each bough: where it comes in, the way it sets out, how far it droops by its end, leaves, LEDs from one to the next, size, and how far off the wall it is
 constexpr int32_t BOUGH[NB][8] = {
-    {74, -6, 140, -46, 10, 8, 345, 0},  {-14, 16, 24, 44, 6, 14, 450, 2}, {-12, 80, 14, 40, 4, 12, 345, 1}, {78, 104, 186, -30, 4, 14, 360, 1},
+    {74, -6, 140, -46, 10, 8, 345, 0},  {-14, 16, 24, 44, 6, 14, 450, 2}, {-12, 78, 10, 40, 4, 13, 350, 1}, {80, 108, 190, -34, 3, 15, 380, 1},
     {78, 48, 164, -30, 6, 13, 420, 2}, {-14, 48, 6, 40, 4, 13, 380, 1},  {16, -14, 80, 14, 7, 11, 310, 2},
 };
 constexpr int32_t FROM[NB] = {-128, 0, 160, 320, 512, 640, 768};  // the second knob at which each starts to reach in
-constexpr int32_t EDGE[3][3] = {{200, 330, 700}, {380, 760, 1250}, {1000, 1400, 1800}}, DARK[3] = {232, 220, 206};  // how soft the edge of a shade is, close to the wall, where it opens and away from it, and how dark it is, by how far off the bough is
+constexpr int32_t EDGE[3][3] = {{200, 330, 700}, {380, 570, 1250}, {1000, 1400, 1800}}, DARK[3] = {232, 220, 206};  // how soft the edge of a shade is, close to the wall, where it opens and away from it, and how dark it is, by how far off the bough is
 constexpr uint32_t GO[4] = {900000, 1370000, 617000, 431000};  // the slow angles: the lamp across and down, and the boughs, how they lie and how far in they reach
 constexpr uint32_t INK[6] = {0x000000, 0x0a1c20, 0x164c4a, 0x58a088, 0xc4e8bc, 0xf8fff0}, SHADE[4] = {0x000000, 0x160c26, 0x2c1844, 0x442460};
 
@@ -100,12 +100,12 @@ void setup() {
     SOFT[i] = (int16_t)((i * i * (768 - 2 * i)) >> 16);
   }
   for (int32_t i = 0, g = 16777216; i < 1024; i++) {
-    POOL[i] = (uint16_t)imin(65535, g >> 8), g -= g / 330 + 1;  // the light by how far the lamp is, squared
+    POOL[i] = (uint16_t)imin(65535, (imax(0, (g >> 8) - 4910) * 277) >> 8), g -= g / 395 + 1;  // the light by how far the lamp is, squared, down to none
     COL[i] = ramp(INK, 5, i), DIM[i] = ramp(SHADE, 3, i);
   }
-  // lit and shaded both come to 60 or less wherever the light is under 3904
+  // lit and shaded both come to 24 or less wherever the light is under 1600
   edge = 1023;
-  while (edge > 0 && POOL[edge - 1] < 3904) edge--;
+  while (edge > 0 && POOL[edge - 1] < 1600) edge--;
   edge *= 8192;
   for (int32_t i = 0; i < 256; i++) past[i] = 0;
   for (int32_t b = 0; b < NB; b++) sway[b] = sv[b] = 0;
@@ -159,7 +159,7 @@ void update(float dt, const InputFrame& input) {
       }
     for (int32_t i = 0; i < 400; i++) step();
   }
-  if (input.btnPressed[0]) gust = 420;
+  if (input.btnPressed[0]) gust = 520;
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   while (acc >= TICK) acc -= TICK, step();
 }
@@ -250,15 +250,15 @@ void draw() {
     from_[1][j] = (int16_t)(imin(from_[0][a], imin(from_[0][b], from_[0][c])) >> 1), to_[1][j] = (int16_t)((imax(to_[0][a], imax(to_[0][b], to_[0][c])) + 1) >> 1);
   }
   for (int32_t i = 0; i < FW * FH; i++) F[i] = 4096;
-  const int32_t longer = mix(mix(256, 420, slim), 190, broad) * 7, wider = mix(mix(92, 42, slim), 196, broad);
+  const int32_t longer = mix(mix(256, 390, slim), 190, broad) * 7, wider = mix(mix(92, 52, slim), 196, broad);
   for (int32_t b = 0; b < NB; b++) {
     const int32_t* const B = BOUGH[b];
-    const int32_t many = B[4], gap = B[5] * grow, size = (B[6] * grow) >> 8, off = B[7], reach = clip((k_[1] - FROM[b]) * 2, 0, 256);
+    const int32_t many = B[4], gap = B[5] * mix(grow, (grow * 330) >> 8, slim), size = (B[6] * grow) >> 8, off = B[7], reach = clip((k_[1] - FROM[b]) * 2, 0, 256);
     if (reach <= 0) continue;
     int32_t a = deg(B[2]) + (sway[b] >> 4) + ((sin14((int32_t)(ph[2] >> 16) + b * 23000) * 2000) >> 14);
-    if (slim) a -= (sin14(a * 2) * slim * 60) >> 16;  // with narrow leaves the boughs lie flatter and lower
+    if (slim) a -= (sin14(a * 2) * slim * 40) >> 16;  // with narrow leaves the boughs lie flatter and lower, and the leaves further apart
     const int32_t out = (256 - reach) * 48 + ((sin14((int32_t)(ph[3] >> 16) + b * 15000) * 1700) >> 14);
-    int32_t X = 8192 + (B[0] - 32) * apart - ((cos14(a) * out) >> 14) - ((sx * (off + 1)) >> 2), Y = 15872 + (B[1] - 62) * apart + slim * 14 - ((sin14(a) * out) >> 14) - ((sy * (off + 1)) >> 2);
+    int32_t X = 8192 + (B[0] - 32) * apart - ((cos14(a) * out) >> 14) - ((sx * (off + 1)) >> 2), Y = 15872 + (B[1] - 62) * apart + slim * 26 - ((sin14(a) * out) >> 14) - ((sy * (off + 1)) >> 2);
     const int32_t soft = mix(mix(EDGE[1][off], EDGE[0][off], close_), EDGE[2][off], away), dark = DARK[off], g = soft < FINE ? 0 : 1, bend = deg(B[3]) / many + (sway[b] >> 6);
     for (int32_t j = 0; j < many; j++) {
       const int32_t i = b * NL + j, X0 = X, Y0 = Y;
@@ -266,7 +266,7 @@ void draw() {
       twig(g, X0, Y0, a, gap, soft, dark >> 1, lean);
       a += bend;
       int32_t q = a + mix(set_[i], set_[i] >> 1, slim);
-      if (slim) q += (sin14(16384 - q) * slim * 180) >> 16;  // and the leaves hang
+      if (slim) q += (sin14(16384 - q) * slim * 235) >> 16;  // and the leaves hang
       q += (turn_[i] >> 4) + ((sin14(roll[i] + beat * (300 + ((i * 37) & 127))) * stir) >> 14);
       const int32_t length = (((size * size_[i]) >> 8) * longer) >> 8;  // half as long as it is, 256ths of an LED
       const int32_t face = 150 + ((iabs(sin14(roll[i] + (turn_[i] >> 3))) * 106) >> 14);
@@ -285,10 +285,10 @@ void draw() {
       const int32_t fx = (x * 256 - skew) >> 4, far = (fx * fx * 16 + fy2) >> 13;
       const int32_t open = (*t * ((row[x >> 1] + row[(x + 1) >> 1]) >> 1)) >> 12;
       const int32_t pool = POOL[imin(1023, far)], lit = (pool * (150 + ((open * 640) >> 12))) >> 16, dim = (pool * (4096 - open)) >> 18;
-      if (lit <= 60 && dim <= 60) continue;
+      if (lit <= 24 && dim <= 24) continue;
       const uint32_t p = COL[imin(1023, lit)];
       uint32_t r = p >> 16, e = (p >> 8) & 255, b = p & 255;
-      if (dim > 60) {  // with less shade than that the light is the brighter in every channel
+      if (dim > 24) {  // with less shade than that the light is the brighter in every channel
         const uint32_t q = DIM[imin(1023, dim >> 1)], u = q >> 16, v = (q >> 8) & 255, w = q & 255;
         r = u > r ? u : r, e = v > e ? v : e, b = w > b ? w : b;
       }
