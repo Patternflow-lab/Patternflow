@@ -47,16 +47,16 @@ constexpr Wave WAVE[3] = {  // the three sines of a crest: length as 2^32 over L
 };
 struct Ridge { int32_t over[3], near, glow, far; };
 constexpr Ridge RIDGE[N] = {  // front to back: how high it stands in LEDs with the second knob at the left, in the middle and at the right, how near it is in 256ths, how bright its mist is and how far it reaches in LEDs
-  {{-150, -120, -54}, 435, 160, 26},
-  {{-120, -54, -37}, 384, 200, 29},
-  {{-90, -33, -20}, 307, 225, 30},
+  {{-160, -120, -54}, 435, 160, 26},
+  {{-140, -54, -37}, 384, 200, 29},
+  {{-110, -33, -20}, 307, 225, 30},
   {{-12, -12, -4}, 256, 245, 30},
-  {{-70, 12, 11}, 205, 256, 27},
+  {{-46, 12, 11}, 205, 256, 27},
   {{-110, -44, 25}, 164, 256, 22},
 };
 constexpr uint32_t HUES[5][7] = {  // five skies, dark to bright
   {0x000000, 0x140e40, 0x4c2070, 0x9c3c74, 0xe87868, 0xffb890, 0xffecd8},
-  {0x000000, 0x06143c, 0x103878, 0x4c5c94, 0xc88868, 0xffbe78, 0xfff0d0},
+  {0x000000, 0x200c28, 0x5c2040, 0xa44434, 0xe88c3c, 0xffc870, 0xfff0cc},
   {0x000000, 0x0a1440, 0x203480, 0x70588e, 0xe08874, 0xffc094, 0xfff0dc},
   {0x000000, 0x04203c, 0x0a5068, 0x2c9088, 0xb0b070, 0xffcc80, 0xfff2d8},
   {0x000000, 0x081440, 0x143880, 0x2c78b0, 0x70c0d4, 0xb8e8ec, 0xf4fff8},

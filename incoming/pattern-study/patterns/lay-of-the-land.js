@@ -15,7 +15,7 @@
 // Knob 1: Hills. How hilly the land is, from low even downs to steep peaks and passes.
 // Knob 2: Ridges. How many ridges there are, from one alone under a wide sky to six close together.
 // Knob 3: Turn. Which way is up. In the middle the ridges lie across the panel, and at the ends they stand on their side and the light comes in from the left or the right.
-// Knob 4: Hue. The hour, one row of five skies: a red sunset, amber dusk, rose dawn over blue, gold over sea green, and moonlight.
+// Knob 4: Hue. The hour, one row of five skies: a red sunset, amber over wine, rose dawn over blue, gold over sea green, and moonlight.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
@@ -39,11 +39,11 @@ const WAVE = [ // the three sines of a crest: length as 2^32 over LEDs, how fast
   { q: 28633115, v: 1021200, high: 3328 }, { q: 55063684, v: 1490400, high: 1280 }, { q: 104755299, v: 3243000, high: 512 },
 ];
 const RIDGE = [ // front to back: how high it stands in LEDs with the second knob at the left, in the middle and at the right, how near it is in 256ths, how bright its mist is and how far it reaches in LEDs
-  { over: [-150, -120, -54], near: 435, glow: 160, far: 26 }, { over: [-120, -54, -37], near: 384, glow: 200, far: 29 }, { over: [-90, -33, -20], near: 307, glow: 225, far: 30 },
-  { over: [-12, -12, -4], near: 256, glow: 245, far: 30 }, { over: [-70, 12, 11], near: 205, glow: 256, far: 27 }, { over: [-110, -44, 25], near: 164, glow: 256, far: 22 },
+  { over: [-160, -120, -54], near: 435, glow: 160, far: 26 }, { over: [-140, -54, -37], near: 384, glow: 200, far: 29 }, { over: [-110, -33, -20], near: 307, glow: 225, far: 30 },
+  { over: [-12, -12, -4], near: 256, glow: 245, far: 30 }, { over: [-46, 12, 11], near: 205, glow: 256, far: 27 }, { over: [-110, -44, 25], near: 164, glow: 256, far: 22 },
 ];
 const HUES = [ // five skies, dark to bright
-  [0x000000, 0x140e40, 0x4c2070, 0x9c3c74, 0xe87868, 0xffb890, 0xffecd8], [0x000000, 0x06143c, 0x103878, 0x4c5c94, 0xc88868, 0xffbe78, 0xfff0d0], [0x000000, 0x0a1440, 0x203480, 0x70588e, 0xe08874, 0xffc094, 0xfff0dc],
+  [0x000000, 0x140e40, 0x4c2070, 0x9c3c74, 0xe87868, 0xffb890, 0xffecd8], [0x000000, 0x200c28, 0x5c2040, 0xa44434, 0xe88c3c, 0xffc870, 0xfff0cc], [0x000000, 0x0a1440, 0x203480, 0x70588e, 0xe08874, 0xffc094, 0xfff0dc],
   [0x000000, 0x04203c, 0x0a5068, 0x2c9088, 0xb0b070, 0xffcc80, 0xfff2d8], [0x000000, 0x081440, 0x143880, 0x2c78b0, 0x70c0d4, 0xb8e8ec, 0xf4fff8],
 ];
 const ints = (n) => new Int32Array(n);
