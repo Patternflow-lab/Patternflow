@@ -14,7 +14,7 @@
 // Buttons: K1 tap carries you a stretch further along the hills.
 // Knob 1: Hills. How hilly the land is, from low even downs to steep peaks and passes.
 // Knob 2: Ridges. How many ridges there are, from one alone under a wide sky to six close together.
-// Knob 3: Slope. How the land lies, from a mountainside falling away to the right, over level country, to one falling away to the left.
+// Knob 3: Slope. How the land lies, from hills that fall away to the right, over level country, to hills that fall away to the left.
 // Knob 4: Hue. The hour, five skies with the land that goes with them: red over wine, amber over lilac, orange over grey and teal, gold over sea green, and moonlight over blue.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
@@ -140,7 +140,7 @@ function block(display, T, i, y0, P0, P1, Z0, Z1, L0, L1) { // four by four LEDs
 export function draw(display, params) {
   const s = params.st, { k, tint: T } = s;
   if (s.hue !== k[3]) s.hue = k[3], tint(T, k[3]);
-  const up = (3292808738 - k[2] * 1500000 - sine(s.turn) * 6554) | 0, cx = cosine(up), cy = sine(up), side = Math.abs(k[2]); // the way that is up
+  const up = (3292808738 - k[2] * 950000 - sine(s.turn) * 6554) | 0, cx = cosine(up), cy = sine(up), side = Math.abs(k[2]); // the way that is up
   const hill = k[0] < 0 ? mix(256, 51, -k[0]) : mix(256, 461, k[0]), base = (sine(s.roam) * 1536) >> 14;
   let flat = -65536; // where the glow is level
   for (let t = 0; t < NT; t++) TOP[t] = -65536;
@@ -157,7 +157,7 @@ export function draw(display, params) {
       }
       for (let t = 0; t < NT; t++) LEAN[o + t] = NORM[Math.min(255, Math.abs(CREST[o + Math.min(t + 1, NT - 1)] - CREST[o + Math.max(t - 1, 0)]) >> 4)];
     }
-    const far = (r < N ? 16 : of3([62, 58, 46], k[1])) * (256 - ((side * 40) >> 8)), lo = r < N ? 154 : 192, hi = 282; // it reaches less far on a mountainside, where the ridges lie closer
+    const far = (r < N ? 16 : of3([62, 58, 46], k[1])) * (256 - ((side * 40) >> 8)), lo = r < N ? 154 : 192, hi = 282; // it reaches less far where the land slopes and the ridges lie closer
     for (let t = 0; t < NT; t++) {
       const sw = 122 + ((smooth(-16384, 16384, sine((s.along + r * 1572000000 + (t - MID) * 41297763) | 0)) * 134) >> 8);
       GLOW[o + t] = sw, REACH[o + t] = Math.floor(16777216 / ((far * mix(lo, hi, sw)) >> 8));

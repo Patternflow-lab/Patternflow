@@ -206,7 +206,7 @@ void draw() {
     hue = k_[3];
     tint(hue);
   }
-  const uint32_t up = 3292808738u - (uint32_t)(k_[2] * 1500000) - (uint32_t)(sine(turn) * 6554);  // the way that is up
+  const uint32_t up = 3292808738u - (uint32_t)(k_[2] * 950000) - (uint32_t)(sine(turn) * 6554);  // the way that is up
   const int32_t cx = cosine(up), cy = sine(up), side = k_[2] < 0 ? -k_[2] : k_[2];
   const int32_t hill = k_[0] < 0 ? mix(256, 51, -k_[0]) : mix(256, 461, k_[0]), base = (sine(roam) * 1536) >> 14;
   static const int32_t SKY[3] = {62, 58, 46};
@@ -232,7 +232,7 @@ void draw() {
         LEAN[o + t] = NORM[imin(255, (d < 0 ? -d : d) >> 4)];
       }
     }
-    const int32_t far = (r < N ? 16 : of3(SKY, k_[1])) * (256 - ((side * 40) >> 8)), lo = r < N ? 154 : 192, hi = 282;  // it reaches less far on a mountainside, where the ridges lie closer
+    const int32_t far = (r < N ? 16 : of3(SKY, k_[1])) * (256 - ((side * 40) >> 8)), lo = r < N ? 154 : 192, hi = 282;  // it reaches less far where the land slopes and the ridges lie closer
     for (int32_t t = 0; t < NT; t++) {
       const int32_t sw = 122 + ((smooth(-16384, 16384, sine(along + (uint32_t)r * 1572000000u + (uint32_t)(t - MID) * 41297763u)) * 134) >> 8);
       GLOW[o + t] = sw, REACH[o + t] = 16777216 / ((far * mix(lo, hi, sw)) >> 8);
