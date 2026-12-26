@@ -40,14 +40,14 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H;
 constexpr int32_t TICK = 16667;     // microseconds, 60 ticks a second
 constexpr int32_t NB = 7, NL = 10;  // boughs, and the most leaves on one
-constexpr int32_t FW = 33, FH = 65, FINE = 600;  // the shades with a softer edge than this are worked out on every second LED of every second row, and filled in between
+constexpr int32_t FW = 33, FH = 65, FINE = 560;  // the shades with a softer edge than this are worked out on every second LED of every second row, and filled in between
 // each bough: where it comes in, the way it sets out, how far it droops by its end, leaves, LEDs from one to the next, size, and how far off the wall it is
 constexpr int32_t BOUGH[NB][8] = {
     {74, -6, 140, -46, 10, 8, 345, 0},  {-14, 16, 24, 44, 6, 14, 450, 2}, {-12, 78, 10, 40, 4, 13, 350, 1}, {80, 108, 190, -34, 3, 15, 380, 1},
     {78, 48, 164, -30, 6, 13, 420, 2}, {-14, 48, 6, 40, 4, 13, 380, 1},  {16, -14, 80, 14, 7, 11, 310, 2},
 };
 constexpr int32_t FROM[NB] = {-128, 0, 160, 320, 512, 640, 768};  // the second knob at which each starts to reach in
-constexpr int32_t EDGE[3][3] = {{200, 330, 700}, {380, 570, 1250}, {1000, 1400, 1800}}, DARK[3] = {232, 220, 206};  // how soft the edge of a shade is, close to the wall, where it opens and away from it, and how dark it is, by how far off the bough is
+constexpr int32_t EDGE[3][3] = {{200, 330, 560}, {380, 570, 940}, {620, 860, 1300}}, DARK[3] = {232, 220, 206};  // how soft the edge of a shade is, close to the wall, where it opens and away from it, and how dark it is, by how far off the bough is
 constexpr uint32_t GO[4] = {900000, 1370000, 617000, 431000};  // the slow angles: the lamp across and down, and the boughs, how they lie and how far in they reach
 constexpr uint32_t INK[6] = {0x000000, 0x0a1c20, 0x164c4a, 0x58a088, 0xc4e8bc, 0xf8fff0}, SHADE[4] = {0x000000, 0x160c26, 0x2c1844, 0x442460};
 
