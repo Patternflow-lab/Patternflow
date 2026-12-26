@@ -38,20 +38,21 @@ const HUES = [ // five ways to cool, dark to bright
   [0x000000, 0x0c2454, 0x205c98, 0x3c9cbc, 0x78d0c4, 0xd4f4d0],
 ];
 const newState = () => ({ acc: 0, first: 1, k: new Int32Array(4), want: new Int32Array(4), turn: 0, roam: 0, rise: 0, grow: 0, sway: 0, lean: 0, run: 0, rush: 0, now: 0, hue: -1000, at: [pose(), pose()], mark: new Uint32Array(W * H), tint: new Uint32Array(512), light: new Int32Array(513), calm: new Int32Array(513), span: 8640, stay: 1941 });
-const pose = () => ({ x: 0, y: 0, c: 0, s: 0, long: 256, inv: 0, bend: 0, near: 0, tame: 0, hx: 0, hy: 0 }); // where the line is: its middle in 256ths of an LED, the way it points, half its length, 2^26 over that, how far it bends, which end is nearer, how fast the distance to it can change from an LED to the next, upside down, and the place it turns about
+const pose = () => ({ x: 0, y: 0, c: 0, s: 0, reach: 256, inv: 0, bend: 0, near: 0, steep: 0, tame: 0, along: 0, hx: 0, hy: 0 }); // where the line is: its middle in 256ths of an LED, the way it points, half its length, 2^26 over that, how far it bends, which end is nearer, how steep it gets, how fast the distance to it and the distance along it can change from an LED to the next, both upside down, and the place it turns about
 function place(s, p) {
   const { k } = s, c = cosine(s.turn), n = sine(s.turn);
-  const hinge = k[0] < 0 ? mix(80, 0, -k[0]) : mix(80, 256, k[0]);
+  const hinge = k[0] < 0 ? mix(80, 0, -k[0]) : mix(80, 256, k[0]), bent = k[2] < 0 ? mix(196, 0, -k[2]) : mix(196, 420, k[2]);
   p.c = c, p.s = n;
-  p.long = ((15800 + ((sine(s.grow) * 1500) >> 14)) * (256 - ((hinge * 84) >> 8))) >> 8;
-  p.inv = Math.floor(67108864 / p.long);
-  p.bend = (p.long * (k[2] < 0 ? mix(196, 0, -k[2]) : mix(196, 420, k[2]))) >> 8;
-  const off = (p.long * hinge) >> 8, w = hinge * 16, up = (((w * (((w * w) >> 12) - 1843)) >> 12) * p.bend) >> 12; // the line passes through the place it turns about
+  p.reach = ((15800 + ((sine(s.grow) * 1500) >> 14)) * (256 - ((hinge * 84) >> 8))) >> 8;
+  p.inv = Math.floor(67108864 / p.reach);
+  p.bend = (p.reach * bent) >> 8;
+  const off = (p.reach * hinge) >> 8, w = hinge * 16, up = (((w * (((w * w) >> 12) - 1843)) >> 12) * p.bend) >> 12; // the line passes through the place it turns about
   p.hx = 8192 + ((sine(s.roam) * 2000) >> 14), p.hy = 16384 + ((sine(s.rise) * 3600) >> 14);
   p.x = p.hx + ((c * off - n * up) >> 14);
   p.y = p.hy + ((n * off + c * up) >> 14);
   p.near = (sine(s.lean) * 68) >> 14;
-  p.tame = Math.floor(65536 / (256 + ((k[2] < 0 ? mix(196, 0, -k[2]) : mix(196, 420, k[2])) * 11 >> 2)));
+  p.steep = (bent * 11) >> 2;
+  p.tame = Math.floor(65536 / ((Math.abs(n) >> 6) + ((Math.abs(c) * p.steep) >> 14) + 1)), p.along = Math.floor(65536 / ((Math.abs(c) >> 6) + 1));
 }
 const O = { f: 0, u: 0 }; // how far an LED is to one side of the line, 256ths of an LED, and how far along it, 4096 at the end
 function side(p, X, Y) {
@@ -59,23 +60,27 @@ function side(p, X, Y) {
   O.u = u, O.f = Y - ((((w * (z - 1843)) >> 12) * p.bend) >> 12);
 }
 const strong = (p, u) => 183 + ((u * p.near) >> 12); // how strong the line is there, the nearer end more
-const ends = (p, u) => clip(((p.long - ((Math.abs(u) * p.long) >> 12) + 90) * 21) >> 8, 0, 16); // and how much of the LED it covers, 16ths, where it runs out
+const ends = (p, u) => clip(((p.reach - ((Math.abs(u) * p.reach) >> 12) + 90) * 21) >> 8, 0, 16); // and how much of the LED it covers, 16ths, where it runs out
 const since = (s, m) => Math.min(512, (Math.min(LONGEST, (s.now - (m >>> 12)) & CLOCK) * s.stay) >> 15); // which part of its stay a mark is in
+const past = (p, u) => ((((Math.abs(u) - 4300) * p.reach) >> 16) * p.along) >> 12; // how many LEDs of a row lie beyond the end of the line from here
 function sweep(s, a, b, ticks) { // marks every LED the line went over between two places
   const { mark } = s, span = ticks * PAST;
+  const dc = Math.abs(b.c - a.c), ds = Math.abs(b.s - a.s), wide = Math.max(Math.abs(128 - b.x), Math.abs(16256 - b.x)), shift = Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
+  const least = ((shift * (256 + b.steep)) >> 8) + Math.abs(b.bend - a.bend) + ((Math.abs(b.inv - a.inv) * b.bend) >> 9) + 64;
   for (let y = 0; y < H; y++) {
     const ax = (128 - a.x) * a.c + (y * 256 + 128 - a.y) * a.s, ay = (y * 256 + 128 - a.y) * a.c - (128 - a.x) * a.s;
     const bx = (128 - b.x) * b.c + (y * 256 + 128 - b.y) * b.s, by = (y * 256 + 128 - b.y) * b.c - (128 - b.x) * b.s;
+    const high = Math.abs(y * 256 + 128 - b.y), most = least + ((high * dc + wide * ds) >> 14) + ((((wide * dc + high * ds) >> 14) * b.steep) >> 8); // the most that the distance from an LED in this row to the line can have changed between the two
     for (let x = 0; x < W;) {
       side(b, (bx + x * 256 * b.c) >> 14, (by - x * 256 * b.s) >> 14);
-      const f = O.f, u = O.u;
-      side(a, (ax + x * 256 * a.c) >> 14, (ay - x * 256 * a.s) >> 14);
-      const g = O.f;
-      if (f > 0 === g > 0) { // the same side before and after: go on to the next LED that could have been crossed
-        const d = Math.min(Math.abs(f), Math.abs(g)), t = ((Math.abs(u) - 4300) * b.long) >> 20;
-        x += Math.max(1, (d * Math.min(a.tame, b.tame)) >> 16, t);
+      const f = O.f, u = O.u, far = Math.abs(f);
+      if (far > most) { // the line cannot have been here: go on to the next LED it could have reached
+        x += Math.max(1, ((far - most) * b.tame) >> 16, past(b, u));
         continue;
       }
+      side(a, (ax + x * 256 * a.c) >> 14, (ay - x * 256 * a.s) >> 14);
+      const g = O.f;
+      if (f > 0 === g > 0) { x++; continue; } // the same side before and after
       if (u > -4200 && u < 4200) {
         const e = ends(b, u);
         if (e > 0) {
@@ -92,7 +97,7 @@ function step(s, ticks) {
   for (let n = 0; n < ticks; n++) {
     for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 3 || (d > 0 ? 1 : 0); }
     s.run -= (s.run + 31) >> 5, s.rush += (s.run - s.rush) >> 3; // a tap
-    s.turn = (s.turn + 2900000 + ((sine(s.sway) * 700000) >> 14) + ((cosine((s.turn * 2) | 0) * 1000000) >> 14) + s.rush * 65536) | 0; // it goes slowest standing up, when the S has the whole panel
+    s.turn = (s.turn + 2800000 + sine(s.sway) * 25 - cosine((s.turn * 2) | 0) * 37 + s.rush * 65536) | 0; // about 26 seconds a round, and quickest standing up, so that the petals with the most room come out widest
     s.roam = (s.roam + 843000) | 0, s.rise = (s.rise + 661000) | 0, s.grow = (s.grow + 3076000) | 0, s.sway = (s.sway + 1196000) | 0, s.lean = (s.lean + 1538000) | 0;
     s.now = (s.now + PAST) & CLOCK;
   }
@@ -119,7 +124,8 @@ export function update(dt, input, params) {
   }
   if (input && input.btnPressed && input.btnPressed[0]) s.run = 900;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
-  while (s.acc >= TICK) s.acc -= TICK, step(s, 1);
+  const due = Math.floor(s.acc / TICK);
+  if (due) s.acc -= due * TICK, step(s, due);
 }
 function tint(T, k) { // 512 amounts of light, in the colours the last knob chooses
   const t = clip(k * 2 + 482, 0, 1023), A = HUES[t >> 8], B = HUES[Math.min(4, (t >> 8) + 1)]; // the third where the knob opens, at 0.06
@@ -161,7 +167,7 @@ export function draw(display, params) {
         const R = mix(a >> 16, b >> 16, e), G = mix((a >> 8) & 255, (b >> 8) & 255, e), B = mix(a & 255, b & 255, e);
         if ((R | G | B) > 15) display.setPixel(x, y, R, G, B);
       }
-      x += Math.max(1, ((d - 320) * p.tame) >> 16);
+      x += Math.max(1, ((d - 320) * p.tame) >> 16, past(p, O.u));
     }
   }
 }
