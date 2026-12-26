@@ -11,14 +11,16 @@
 //
 // Cost. A tick, 60 a second, moves four knobs, four slow angles, the wind and
 // a spring for each of 7 boughs and 70 leaves, four multiplies a spring. A
-// frame lays down the shades first, 24 leaves as it opens and 40 at most, each
-// with its length of twig: six sines and two divisions a leaf, and for each LED
-// in the box around it two sums and a shift to find where along the leaf and
-// how far off its middle that is, three multiplies for the curl, and, where the
-// shade reaches, two look-ups and three multiplies more. Then each of the 8192
-// LEDs takes its light: two squares, a look-up for the lamp, two multiplies and
-// two look-ups for the colours. Nothing here is a float but the knobs, and
-// nothing is allocated after setup().
+// frame first finds how far the lamp reaches on each row and leaves the rest
+// dark. Then the shades, 23 leaves as it opens and 40 at most, each with its
+// length of twig: nine sines and a dozen divisions a leaf, two multiplies to
+// find where a row of it begins and ends, and for each LED in between seven
+// multiplies and two look-ups. The ones with a soft edge, as it opens all but
+// the bough nearest the wall, are worked out on every second LED of every
+// second row, a quarter of the work, and filled in between. Last, each LED the
+// lamp reaches takes its light: five multiplies, a look-up for the lamp and one
+// or two for the colour. Nothing here is a float but the knobs, and nothing is
+// allocated after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -41,7 +43,7 @@ constexpr int32_t W_ = FRAME_W, H_ = FRAME_H;
 constexpr int32_t TICK = 16667;     // microseconds, 60 ticks a second
 constexpr int32_t NB = 7, NL = 10;  // boughs, and the most leaves on one
 constexpr int32_t FW = 33, FH = 65, FINE = 560;  // the shades with a softer edge than this are worked out on every second LED of every second row, and filled in between
-// each bough: where it comes in, the way it sets out, how far it droops by its end, leaves, LEDs from one to the next, size, and how far off the wall it is
+// each bough: where it comes in and which way, how far it droops by its end, how many leaves and how many LEDs apart, how large they are and how far off the wall
 constexpr int32_t BOUGH[NB][8] = {
     {74, -6, 140, -46, 10, 8, 345, 0},  {-14, 16, 24, 44, 6, 14, 450, 2}, {-12, 78, 10, 40, 4, 13, 350, 1}, {80, 108, 190, -34, 3, 15, 380, 1},
     {78, 48, 164, -30, 6, 13, 420, 2}, {-14, 48, 6, 40, 4, 13, 380, 1},  {16, -14, 80, 14, 7, 11, 310, 2},

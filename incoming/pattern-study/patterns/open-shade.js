@@ -12,7 +12,7 @@
 // @matrix 64x128
 // @knobs Leaf=-1..1, Boughs=0..4, Slant=-1..1, Away=-1..1
 // Knob 1: Leaf. What grows on the boughs. At -1 long narrow leaves that hang from flatter boughs, like a willow's; at 0 pointed ones, two and two; at 1 short round ones.
-// Knob 2: Boughs. How many reach in. At 0 one, over an open light; at 2 four, from three sides; at 4 seven, with the light in the gaps between them.
+// Knob 2: Boughs. How many reach in. At 0 one, over an open light; at 2 four, from both sides; at 4 seven, with the light in the gaps between them.
 // Knob 3: Slant. The way the light falls on the wall. At 0 it leans to the right; towards -1 it swings over to the left and takes the shades with it; towards 1 it lies down further right.
 // Knob 4: Away. How far from the wall the leaves are. At -1 close to it, small and crisp; at 0 a little off; at 1 near the lamp, large and soft.
 // Buttons: K1 tap sends a gust down through the boughs; the top ones swing first, and all of them come to rest in a few seconds.
@@ -22,7 +22,7 @@
 const W = 64, H = 128, TICK = 16667; // microseconds, 60 ticks a second
 const NB = 7, NL = 10; // boughs, and the most leaves on one
 const FW = 33, FH = 65, FINE = 560; // the shades with a softer edge than this are worked out on every second LED of every second row, and filled in between
-// each bough: where it comes in, the way it sets out, how far it droops by its end, leaves, LEDs from one to the next, size, and how far off the wall it is
+// each bough: where it comes in and which way, how far it droops by its end, how many leaves and how many LEDs apart, how large they are and how far off the wall
 const BOUGH = [
   [74, -6, 140, -46, 10, 8, 345, 0], [-14, 16, 24, 44, 6, 14, 450, 2], [-12, 78, 10, 40, 4, 13, 350, 1], [80, 108, 190, -34, 3, 15, 380, 1],
   [78, 48, 164, -30, 6, 13, 420, 2], [-14, 48, 6, 40, 4, 13, 380, 1], [16, -14, 80, 14, 7, 11, 310, 2],
