@@ -41,18 +41,18 @@ constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667;  // a tick is in mic
 constexpr uint32_t QUARTER = 1073741824u;
 struct Wave { uint32_t q, a; int32_t v, high, steep, hill[3]; };
 constexpr Wave WAVE[3] = {  // the three waves that bend the land: length as 2^32 over LEDs, direction from the way up, how fast it moves on in a tick, how high in 256ths of an LED, how steep in 256ths, and how much of it there is with the first knob at the left, in the middle and at the right
-  {22605091u, 95443718u, 455700, 4736, 157, {40, 210, 352}},
-  {39045157u, 3817748708u, -683600, 2176, 124, {30, 200, 246}},
-  {61356676u, 835132529u, 797500, 896, 80, {20, 200, 180}},
+  {22605091u, 95443718u, 729120, 4736, 157, {40, 210, 352}},
+  {39045157u, 3817748708u, -1093760, 2176, 124, {30, 200, 246}},
+  {61356676u, 835132529u, 1276000, 896, 80, {20, 200, 180}},
 };
 struct Ridge { int32_t over[3], glow[3], run[3], cool, lean, bend[3]; };
 constexpr int32_t NX = 17, NY = 33, N = 5, LEAD = 2;
 constexpr Ridge RIDGE[N] = {  // front to back, the lead in the middle: how far over it in LEDs, how bright and how far its light runs down in 16ths of an LED, each with the second knob at the left, in the middle and at the right; then how cool its light is, how it slants against the lead and how much of each wave it takes
-  {{-110, -90, -50}, {0, 0, 118}, {224, 224, 224}, 435, -20, {230, 180, 60}},
-  {{-88, -34, -26}, {0, 159, 169}, {352, 352, 300}, 282, 31, {256, 180, 64}},
-  {{0, 0, 0}, {256, 256, 256}, {1200, 960, 620}, 0, 0, {256, 256, 256}},
-  {{92, 26, 20}, {0, 118, 128}, {320, 320, 270}, 410, -64, {256, 205, 128}},
-  {{120, 84, 40}, {0, 0, 96}, {224, 224, 224}, 486, 26, {230, 180, 60}},
+  {{-110, -54, -42}, {0, 120, 140}, {240, 240, 200}, 400, -20, {230, 180, 60}},
+  {{-88, -28, -21}, {0, 235, 235}, {360, 360, 280}, 160, 31, {256, 180, 64}},
+  {{0, 0, 0}, {256, 256, 256}, {1200, 520, 420}, 0, 0, {256, 256, 256}},
+  {{92, 23, 17}, {0, 190, 190}, {250, 250, 220}, 250, -64, {256, 205, 128}},
+  {{120, 44, 33}, {0, 110, 120}, {220, 220, 200}, 440, 26, {230, 180, 60}},
 };
 constexpr uint32_t GOLD[5] = {0x000000, 0x40200c, 0xa85c1c, 0xeca444, 0xffe09c};
 constexpr uint32_t CORAL[5] = {0x000000, 0x4c1820, 0xb03840, 0xec7064, 0xffc0a0};
@@ -138,9 +138,9 @@ static inline uint32_t look(int32_t w, int32_t l, int32_t cool) {  // the colour
 static void step() {
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d >> 3; k_[i] += e ? e : (d > 0 ? 1 : 0); }
   run -= (run + 63) >> 6, rush += (run - rush) >> 4;  // a tap
-  for (int32_t i = 0; i < 3; i++) at_[i] += (uint32_t)(WAVE[i].v + rush * (i == 1 ? -36000 : 36000)), sway[i] += 193700u;
-  for (int32_t i = 0; i < N; i++) own[i] += 489900u;
-  turn += 353200u, roam += 421500u, along += 1025400u, drift += 125300u;
+  for (int32_t i = 0; i < 3; i++) at_[i] += (uint32_t)(WAVE[i].v + rush * (i == 1 ? -36000 : 36000)), sway[i] += 309920u;
+  for (int32_t i = 0; i < N; i++) own[i] += 783840u;
+  turn += 565120u, roam += 674400u, along += 2600000u, drift += 200480u;
 }
 
 void setup() {
@@ -151,7 +151,7 @@ void setup() {
   }
   for (int32_t i = 0; i < 768; i++) INV[i] = 268435456 / root((i + 256) * 65536);  // 2^20 over the root of 256 to 1023
   for (int32_t i = 0; i <= 256; i++) FALL[256 - i] = (int16_t)(root(i * i * i) >> 4);  // how the light runs out down a slope
-  for (int32_t i = 0; i < 256; i++) SWELL[i] = (int16_t)(102 + ((smooth(-4096, 4096, SIN[i * 4]) * 154) >> 8));  // how it comes and goes along a crest
+  for (int32_t i = 0; i < 256; i++) SWELL[i] = (int16_t)(124 + ((smooth(-4096, 4096, SIN[i * 4]) * 132) >> 8));  // how it comes and goes along a crest
   for (int32_t i = 0; i <= 256; i++) SHORT[i] = 26843546 / (3604 + 15 * i);  // where it is dimmer it runs less far down
   first = true, acc = 0, run = 0, rush = 0, hue = -1000;
 }
@@ -177,30 +177,39 @@ void update(float dt, const InputFrame& input) {
   while (acc >= TICK) acc -= TICK, step();
 }
 
+static inline int32_t slope(const int32_t* G, const int32_t* P, const int32_t* Q, int32_t r, const int32_t* sn, const int32_t* cs) {
+  P += r * 3, Q += r * 3;
+  return G[r] - ((P[0] * cs[0] - Q[0] * sn[0] + P[1] * cs[1] - Q[1] * sn[1] + P[2] * cs[2] - Q[2] * sn[2]) >> 14);
+}
+static inline int32_t height(int32_t r, int32_t side, const int32_t* sn, const int32_t* cs) {
+  const int32_t *p = F.p + r * 3, *q = F.q + r * 3;
+  return F.level[r] + ((side * F.lean[r]) >> 8) + ((p[0] * sn[0] + q[0] * cs[0] + p[1] * sn[1] + q[1] * cs[1] + p[2] * sn[2] + q[2] * cs[2]) >> 14);
+}
 static void land(int32_t j, int32_t* D, int32_t* O, int32_t* L) {  // one row of the land, every four LEDs
-  int32_t sn[3], cs[3], high[N];
+  int32_t sn[3], cs[3];
   for (int32_t i = 0; i < NX; i++) {
     const int32_t X = i * 8 - 63, Y = j * 8 - 127, up = (X * F.cx + Y * F.cy) >> 7, side = (Y * F.cx - X * F.cy) >> 7;  // X and Y in half LEDs
     const uint32_t swell = along + (uint32_t)X * F.bx + (uint32_t)Y * F.by;
     for (int32_t w = 0; w < 3; w++) { const uint32_t a = F.at[w] + (uint32_t)X * F.dx[w] + (uint32_t)Y * F.dy[w]; sn[w] = sine(a), cs[w] = cosine(a); }
-    for (int32_t r = 0; r < N; r++) if (F.on[r]) {
-      const int32_t *p = F.p + r * 3, *q = F.q + r * 3;
-      high[r] = F.level[r] + ((side * F.lean[r]) >> 8) + ((p[0] * sn[0] + q[0] * cs[0] + p[1] * sn[1] + q[1] * cs[1] + p[2] * sn[2] + q[2] * cs[2]) >> 14);
-    }
-    for (int32_t r = 0; r < N; r++) if (F.on[r]) {
-      const int32_t o = r * NX + i, t = r * 3;
-      int32_t h = high[r];
-      if (r != LEAD) {  // no ridge covers the lead or hides behind it
-        const int32_t gap = r < LEAD ? 2560 : 1024, g = (r < LEAD ? high[LEAD] - h : h - high[LEAD]) - gap, c = gap + (g > 2048 ? g : g < -2048 ? 0 : ((g + 2048) * (g + 2048)) >> 13);
-        h = r < LEAD ? high[LEAD] - c : high[LEAD] + c;
+    const int32_t lead = height(LEAD, side, sn, cs);
+    int32_t lx = 0, ly = 0;
+    bool got = false;
+    for (int32_t r = 0, near = -32768; r < N; r++) if (F.on[r]) {
+      const int32_t o = r * NX + i, shadow = clip(-24 - ((near * 32) >> 8), 0, 256);  // of the ridge in front of it
+      if (near > 2560) { D[o] = O[o] = L[o] = 0; continue; }  // well behind another here
+      int32_t h = r == LEAD ? lead : height(r, side, sn, cs), own = 0;
+      if (r != LEAD) {  // no ridge covers the lead or hides behind it, and one that would runs along with it
+        const int32_t gap = r < LEAD ? 2560 : 1024, g = (r < LEAD ? lead - h : h - lead) - gap, c = gap + (g > 2048 ? g : g < -2048 ? 0 : ((g + 2048) * (g + 2048)) >> 13);
+        h = r < LEAD ? lead - c : lead + c, own = clip((g + 2048) >> 4, 0, 256);
       }
       h -= up;
-      if (h < -5120) { D[o] = h, O[o] = 0, L[o] = 0; continue; }  // no crest of this ridge comes near
-      const int32_t *px = F.px + t, *qx = F.qx + t, *py = F.py + t, *qy = F.qy + t;
-      const int32_t gx = F.gx[r] - ((px[0] * cs[0] - qx[0] * sn[0] + px[1] * cs[1] - qx[1] * sn[1] + px[2] * cs[2] - qx[2] * sn[2]) >> 14), gy = F.gy[r] - ((py[0] * cs[0] - qy[0] * sn[0] + py[1] * cs[1] - qy[1] * sn[1] + py[2] * cs[2] - qy[2] * sn[2]) >> 14);
+      if (h < -5120) { D[o] = near = h, O[o] = 0, L[o] = 0; continue; }  // no crest of this ridge comes near
+      if (!got) got = true, lx = slope(F.gx, F.px, F.qx, LEAD, sn, cs), ly = slope(F.gy, F.py, F.qy, LEAD, sn, cs);
+      int32_t gx = lx, gy = ly;
+      if (own) gx = mix(lx, slope(F.gx, F.px, F.qx, r, sn, cs), own), gy = mix(ly, slope(F.gy, F.py, F.qy, r, sn, cs), own);
       const int32_t g = clip(gx * gx + gy * gy, 13272, 4194303), e = (23 - __builtin_clz((uint32_t)g)) >> 1, sw = SWELL[(swell + (uint32_t)r * 1435000000u) >> 24];
       const int32_t d = clip(((h >> 2) * (INV[(g >> (e * 2)) - 256] >> e)) >> 10, -32768, 32767);  // the height over the slope
-      D[o] = d, L[o] = (F.glow[r] * sw) >> 8, O[o] = d < 0 ? 0 : imin(4096, (d * ((SHORT[sw] * F.run[r]) >> 16)) >> 16);
+      D[o] = near = d, L[o] = (((F.glow[r] * sw) >> 8) * shadow) >> 8, O[o] = d < 0 ? 0 : imin(4096, (d * ((SHORT[sw] * F.run[r]) >> 16)) >> 16);
     }
   }
 }
@@ -245,7 +254,7 @@ void draw() {
     hue = k_[3];
     tint(hue);
   }
-  const uint32_t up = 2648563166u - (uint32_t)(k_[2] * 3728270) - (uint32_t)(sine(turn) * 10194);  // the way that is up
+  const uint32_t up = 2648563166u - (uint32_t)(k_[2] * 3728270) - (uint32_t)(sine(turn) * 18928);  // the way that is up
   const int32_t cx = cosine(up), cy = sine(up);
   F.cx = cx, F.cy = cy, F.bx = (uint32_t)(-cy * 1147), F.by = (uint32_t)(cx * 1147);
   for (int32_t i = 0; i < 3; i++) {
@@ -255,7 +264,7 @@ void draw() {
     F.wx[i] = c, F.wy[i] = d, F.dx[i] = (uint32_t)(((int64_t)w.q * c) >> 15), F.dy[i] = (uint32_t)(((int64_t)w.q * d) >> 15), F.at[i] = at_[i];
     F.hill[i] = k_[0] < 0 ? mix(w.hill[1], w.hill[0], -k_[0]) : mix(w.hill[1], w.hill[2], k_[0]);
   }
-  const int32_t base = 1536 + ((sine(roam) * 3072) >> 14);
+  const int32_t base = 1536 + ((sine(roam) * 4096) >> 14);
   for (int32_t r = 0; r < N; r++) {
     const Ridge& R = RIDGE[r];
     const int32_t glow = of3(R.glow, k_[1]);
