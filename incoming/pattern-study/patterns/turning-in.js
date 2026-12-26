@@ -2,7 +2,7 @@
 // Title:   Turning In
 // Family:  light
 // Fabric:  carving
-// Idea:    A tall carved form turns slowly in a dark room. A pale moon light stands on one side of it and a low wine-red one on the other, and between them the body is almost black, so that a shoulder, a waist, the edge of a fold come up out of the dark and sink back.
+// Idea:    A tall carved form turns slowly in a dark room. A pale icy light stands on one side of it and a low wine-red one on the other, and between them the body is almost black, so that a shoulder, a waist, the edge of a fold come up out of the dark and sink back.
 // Author:  patternflow-lab
 // Date:    2026-12-26
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,10 +11,10 @@
 // ===============================
 // @matrix 64x128
 // @knobs Carve=-1..1, Wring=1..4, Waist=-1..1, Lamps=-1..1
-// Knob 1: Carve. What a slice of it looks like. At -1 a flat blade with two edges, at 0 three soft lobes, at 1 a column with seven flutes.
+// Knob 1: Carve. What a slice of it looks like. At -1 a flat blade with two edges, at 0 three soft lobes, at 1 a column with seven flutes, wrung less.
 // Knob 2: Wring. How hard it is wrung about its axis, from standing almost straight to a tight screw.
-// Knob 3: Waist. At -1 it is as thick everywhere; at 1 it is drawn in to a stem between two full swells.
-// Knob 4: Lamps. Where the two lamps stand. At -1 the red one is in front and the moon behind, at 1 the other way round.
+// Knob 3: Waist. At -1 a thick pillar all the way up; at 1 it is drawn in to a stem between two swells.
+// Knob 4: Lamps. Which of the two lamps comes round to the front, the red one at -1 and the pale one at 1; the other stays at its side, turned down.
 // Buttons: K1 tap unwinds it, winds it the other way and sets it turning back.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
