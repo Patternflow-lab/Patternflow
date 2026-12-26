@@ -21,9 +21,9 @@
 //
 const W = 64, H = 128, TICK = 16667, LAST = 120, NODES = 64; // microseconds, 60 ticks a second; ticks a fright lasts; places along an arm, one every 4 LEDs
 const GO = [9684000, 1840000, 1259000, 4067000, 8716000, 4842000], FROM = [0, 0, 0, 0, 0, 0]; // slow clocks, 4294967296ths of a turn in a tick: the beat, how far across they are, how they lean, how the arms curl, how the arms turn edge on, and how the threads curl
-const SIZE = [3456, 2560, 1664, 1984, 1408], BRIGHT = [270, 224, 176, 216, 190]; // half the width of each of five bells, 128ths of an LED, and how brightly it is lit, 256ths
-const CLIMB = [742000, 742000, 742000, 627000, 519000], AT = [1638334464, 444006400, 2801664000, 1247477760, 862453760]; // how fast each climbs, 4294967296ths of its way in a tick, and where on it each starts
-const ACROSS = [-8, 12, 21, 20, -21], SEED = [9001, 30011, 51007, 17011, 40009]; // where it climbs, LEDs from the middle, and what sets it apart from the others
+const SIZE = [4736, 2560, 1536, 1984, 1536], BRIGHT = [270, 225, 185, 216, 205]; // half the width of each of five bells, 128ths of an LED, and how brightly it is lit, 256ths
+const CLIMB = [660000, 660000, 660000, 627000, 519000], AT = [1372323840, 147783680, 2535325696, 1412235264, 234356736]; // how fast each climbs, 4294967296ths of its way in a tick, and where on it each starts
+const ACROSS = [-7, 11, 20, 20, -18], SEED = [9001, 30011, 51007, 17011, 40009]; // where it climbs, LEDs from the middle, and what sets it apart from the others
 const sqrt = (v) => { let r = 0; for (let b = 4096; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b; return r; };
 const SIDE = [128, -128, 32]; // which side of the middle it climbs on, one time after another
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -32,13 +32,13 @@ const SIN = new Int32Array(1025); // Q14, Bhaskara's rational sine
 for (let i = 0; i <= 512; i++) { const v = i * (512 - i), q = Math.floor((v * 262144) / (1310720 - 4 * v)); SIN[i] = q, SIN[i + 512] = -q; }
 const sin = (a) => { const i = (a >> 6) & 1023; return SIN[i] + (((SIN[i + 1] - SIN[i]) * (a & 63)) >> 6); };
 const PAIR = [ // what a level of light looks like going up, the bells and then the arms, for seven places of the last knob
-  [[0x000000, 0x162953, 0x267797, 0x4cc2bd, 0xa4eadc], [0x000000, 0x1b1436, 0x483e7f, 0x8b7fbf, 0xd6ccee]],
-  [[0x000000, 0x20253b, 0x5e6886, 0xbac4d7, 0xffffff], [0x000000, 0x0a1c46, 0x1c5398, 0x3ea0c8, 0xb6eae8]],
-  [[0x000000, 0x12365e, 0x256faf, 0x4daad6, 0x9fdaeb], [0x000000, 0x2c1245, 0x6b3789, 0xa168b2, 0xce9dd1]],
-  [[0x000000, 0x1b1436, 0x483e7f, 0x8b7fbf, 0xd6ccee], [0x000000, 0x2f0f1e, 0x823b4e, 0xd0887c, 0xf2d7bc]],
-  [[0x000000, 0x2c1245, 0x6b3789, 0xa168b2, 0xce9dd1], [0x000000, 0x33180c, 0x8c542a, 0xd6a45d, 0xf5e4ba]],
-  [[0x000000, 0x45141f, 0xa9552d, 0xe0a65c, 0xf1d9a2], [0x000000, 0x3a0f34, 0x852c63, 0xbe567b, 0xe097a6]],
-  [[0x000000, 0x430b18, 0x9a2337, 0xcd5c4d, 0xe0a174], [0x000000, 0x45141f, 0xa9552d, 0xe0a65c, 0xf1d9a2]],
+  [[0x000000, 0x20253b, 0x5e6886, 0xbac4d7, 0xffffff], [0x000000, 0x2f0f1e, 0x823b4e, 0xd0887c, 0xf2d7bc]],
+  [[0x000000, 0x20253b, 0x5e6886, 0xbac4d7, 0xffffff], [0x000000, 0x2f0f1e, 0x823b4e, 0xd0887c, 0xf2d7bc]],
+  [[0x000000, 0x20253b, 0x5e6886, 0xbac4d7, 0xffffff], [0x000000, 0x2f0f1e, 0x823b4e, 0xd0887c, 0xf2d7bc]],
+  [[0x000000, 0x20253b, 0x5e6886, 0xbac4d7, 0xffffff], [0x000000, 0x2f0f1e, 0x823b4e, 0xd0887c, 0xf2d7bc]],
+  [[0x000000, 0x20253b, 0x5e6886, 0xbac4d7, 0xffffff], [0x000000, 0x2f0f1e, 0x823b4e, 0xd0887c, 0xf2d7bc]],
+  [[0x000000, 0x20253b, 0x5e6886, 0xbac4d7, 0xffffff], [0x000000, 0x2f0f1e, 0x823b4e, 0xd0887c, 0xf2d7bc]],
+  [[0x000000, 0x20253b, 0x5e6886, 0xbac4d7, 0xffffff], [0x000000, 0x2f0f1e, 0x823b4e, 0xd0887c, 0xf2d7bc]],
 ];
 const ints = (n) => new Int32Array(n);
 const ease = (u) => (u * u * (768 - 2 * u)) >> 16; // 0 to 256, slow at both ends
@@ -95,14 +95,14 @@ export function update(dt, input, params) {
 function jellyfish(s, j, bright) {
   const { k, bell, arms, beat, path } = s, S = SIZE[j], at = (c) => (s.ph[c] >>> 16) + SEED[j] * (2 * c + 3), inv = Math.floor(16777216 / S);
   const age = s.ring, scare = age < LAST ? (age < 10 ? age * 25 : 256 - over(age, 24, LAST)) : 0; // how frightened it is, 256ths
-  const now = at(0), pul = Math.max(shut(now), scare), reach = (S * three(230, 930, 1640, k[2])) >> 8, f = s.up[j] >>> 16;
+  const now = at(0), pul = Math.max(shut(now), scare), reach = (S * three(230, 850, 1640, k[2])) >> 8, f = s.up[j] >>> 16;
   const lean = ((sin(at(2)) * 3129) >> 14) + ((k[0] * 5200) >> 8), si = sin(lean), co = sin(lean + 16384), away = ((si * 205) >> 8) + k[0] * 26; // and how far the arms are swept to one side for every LED down
   const way = 16384 + ((S * 1331) >> 8), cy = 16384 + ((S * 307) >> 8) - ((f * way) >>> 16) - ((((S * 26) >> 8) * sin(now - 12500)) >> 14) - ((S * scare) >> 9); // it climbs, and a little more with every beat
   if (f > 60000) bright = (bright * (65535 - f)) >> 13;
   const sway = at(1), wander = (S * 77) >> 8, cx = 4096 + ACROSS[j] * SIDE[s.lap[j]] + ((wander * sin(sway)) >> 14) + ((k[0] * 700) >> 8);
   const R = (S * (266 - ((pul * 61) >> 8))) >> 8, D = (S * (205 + ((pul * 67) >> 8))) >> 8, hem = (S * (51 + ((pul * 26) >> 8))) >> 8; // half the bell's width, its height, and how far its near edge hangs down
-  const iR = Math.floor(16777216 / R), iD = Math.floor(16777216 / D), iE = Math.floor(16777216 / (154 + ((S * 44) >> 8))), iL = Math.floor(2097152 * 7 / S), iG = Math.floor(4194304 * 14 / S), iB = Math.floor(4194304 * 26 / S), lip = (S * 36) >> 8, rear = (hem * 205) >> 8, low = ((hem * 282) >> 8) + 128, tall = -D - 128, soft = 154 + ((S * 44) >> 8), middle = (D * 102) >> 8, deep = (D * 106) >> 8, broad = (S * 103) >> 8, slim = (S * 55) >> 8, inner = Math.min(248, ((166 + ((pul * 90) >> 8)) * bright) >> 8);
-  const full = three(30, 52, 78, k[2]), wave = Math.floor(6141440 / S), here = (wander * sin(sway)) >> 14, high = Math.max(0, (-cy - S) >> 9);
+  const iR = Math.floor(16777216 / R), iD = Math.floor(16777216 / D), iE = Math.floor(16777216 / (154 + ((S * 44) >> 8))), iL = Math.floor(2097152 * 7 / S), iG = Math.floor(4194304 * 14 / S), iB = Math.floor(4194304 * 26 / S), lip = (S * 36) >> 8, rear = (hem * 205) >> 8, low = ((hem * 282) >> 8) + 128, tall = -D - 128, soft = 154 + ((S * 44) >> 8), middle = (D * 102) >> 8, deep = (D * 106) >> 8, broad = (S * 103) >> 8, slim = (S * 55) >> 8, inner = Math.min(248, ((200 + ((pul * 110) >> 8)) * bright) >> 8);
+  const full = three(28, 48, 58, k[2]), loose = three(70, 87, 170, k[2]), wave = Math.floor(6141440 / S), here = (wander * sin(sway)) >> 14, high = Math.max(0, (-cy - S) >> 9);
   for (let n = high; n < NODES && n * 512 < 16896 + S - cy; n++) { // the beat and the way it swam, later the further down, asked every 4 LEDs
     const d = n * wave;
     beat[n] = Math.max(shut(now - d), scare), path[n] = cx - here + ((wander * sin(sway - ((d * 49) >> 8))) >> 14) - ((n * away) >> 5);
@@ -114,13 +114,13 @@ function jellyfish(s, j, bright) {
     for (let n = Math.max(0, -from >> 9), was = 0; n < NODES; n++, was = 1) {
       const d = n * 512, t = Math.min(256, (d * iS) >> 16), a = n * inv; // how far down, in 256ths of the way and in 32768ths of half a bell
       const w = 90 + ((((S * (full - ((t * (full - 9)) >> 8))) >> 8) * (192 + ((sin(((a * 54238) >> 15) - turn) * 115) >> 14))) >> 8), iW = Math.floor(65536 / w); // half its width, which turns edge on and back
-      const c = path[n] + ((((base * (256 - ((beat[n] * 77) >> 8))) >> 8) * (256 - ((t * 90) >> 8))) >> 8) + ((((S * (26 + ((t * 87) >> 8))) >> 8) * sin(((a * 16166) >> 15) - curl)) >> 14);
-      let l = (((bright * 190) >> 8) * (256 - t) * Math.min(256, 85 + t * 11)) >> 16;
+      const c = path[n] + ((((base * (256 - ((beat[n] * 77) >> 8))) >> 8) * (256 - ((t * 90) >> 8))) >> 8) + ((((S * (26 + ((t * loose) >> 8))) >> 8) * sin(((a * 16166) >> 15) - curl)) >> 14);
+      let l = (((bright * 150) >> 8) * (256 - t) * Math.min(256, 85 + t * 11)) >> 16;
       l = Math.min(248, l + ((l * glow(d)) >> 8));
       if (was) for (let y = Math.max(0, (from + d - 385) >> 7), last = Math.min(H - 1, (from + d - 1) >> 7); y <= last; y++) {
         const f = y * 128 - from - d + 512, mid = c0 + (((c - c0) * f) >> 9), half = ((w0 + (((w - w0) * f) >> 9)) * 294) >> 8, thin = i0 + (((iW - i0) * f) >> 9), light = l0 + (((l - l0) * f) >> 9);
         const x0 = Math.max(0, (mid - half + 127) >> 7), end = Math.min(W - 1, (mid + half) >> 7), go = side * thin;
-        for (let x = x0, p = y * W + x0, m = ((x0 * 128 - mid) >> 1) * (go >> 6); x <= end; x++, p++, m += go) arms[p] += ((255 - arms[p]) * ((light * EDGE[(m >> 8) & 1023]) >> 8)) >> 8; // light on light, never past full
+        for (let x = x0, p = y * W + x0, m = ((x0 * 128 - mid) >> 1) * (go >> 6); x <= end; x++, p++, m += go) bell[p] += ((255 - bell[p]) * ((light * EDGE[(m >> 8) & 1023]) >> 8)) >> 8; // light on light, never past full
       }
       if (t > 250 || from + d > 16384) break;
       c0 = c, w0 = w, i0 = iW, l0 = l;
