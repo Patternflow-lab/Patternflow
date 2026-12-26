@@ -9,16 +9,17 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Nothing is kept from one frame to the next but a few dozen numbers.
-// Every LED works out how high the land is under it and which way it slopes,
-// with six sines out of a table and nine multiplies. The height says which
-// line is nearest and how far the light is from it. One over the slope, out of
-// a second table, turns the height left over into LEDs, so a line is as wide on
-// steep land as on gentle land. About a third of the LEDs are lit, and those
-// take a dozen multiplies more for how the line swells and for the colour
-// between two ramps, which are made again when the last knob turns. No divide
-// in the loop, nothing is a float but the knobs, and nothing is allocated. The
-// tables are 21 KB of statics.
+// Cost. Nothing is kept from one frame to the next but a few dozen numbers. A
+// frame works out how high the land is and which way it slopes at 17 by 33
+// places, one every four LEDs, with six sines out of a table each. The height
+// says which line is nearest. One over the slope, out of a second table, turns
+// the height left over into LEDs, so a line is as wide on steep land as on
+// gentle land. What is the same all along a line is worked out once for each of
+// the twenty or so on the panel. An LED then takes three adds, a multiply and a
+// look at its line, and the third of them that are lit take a dozen multiplies
+// more and one look-up for the colour, in a table made again when the last knob
+// turns. No divide in the loop, nothing is a float but the knobs, and nothing
+// is allocated. The tables are 27 KB of statics.
 
 #pragma once
 #include <Arduino.h>
@@ -58,10 +59,15 @@ constexpr const uint32_t* COOL[5][3] = {  // the light's own colours from dark t
 
 float hillsK = 0.0f, linesK = 2.0f, turnK = 0.0f, hueK = 0.06f;  // where the Lab opens them
 
-static int16_t SIN[5121];
-static int32_t INV[1024];
+static int16_t SIN[1281];
+static int32_t INV[768];
 static int16_t GLOW[256], LEAN[256], HALO[256], FACE[257], FLAT[256], SOFT[128], SWELL[256];
-static uint32_t STAGGER[16], side[3][257], at_[3], sway[4], along = 0;
+static uint32_t STAGGER[16], TINT[33][65], at_[3], sway[4], along = 0;
+constexpr int32_t NX = 17, NY = 33;
+static int32_t PLACE[NX * NY];  // the land every four LEDs: where between two lines, how far apart they are, and how level it is and which way it faces in the two halves of one number
+static int32_t SPACE[NX * NY], SHADE[NX * NY];
+struct Line { int32_t reach, glow, halo, wide, thin; uint32_t stagger; const uint32_t* tint; };
+static Line LINE[64];  // what is the same all along a line
 static int32_t k_[4], want[4], acc = 0, light = 0, off = 0, run = 0, rush = 0, hue = -1000;
 static bool first = true;
 
@@ -74,7 +80,7 @@ static int32_t smooth(int32_t a, int32_t b, int32_t v) {  // 0 at a, 256 at b
   return (t * t * (768 - 2 * t)) >> 16;
 }
 static int32_t sine(uint32_t a) {  // Q14, between the steps too
-  const int32_t i = (int32_t)(a >> 20), f = (int32_t)((a >> 12) & 255);
+  const int32_t i = (int32_t)(a >> 22), f = (int32_t)((a >> 14) & 255);
   return SIN[i] * 4 + (((SIN[i + 1] - SIN[i]) * f) >> 6);
 }
 static uint32_t hash(uint32_t n) {
@@ -88,15 +94,24 @@ static int32_t root(int32_t v) {
   return r;
 }
 
-// The 257 colours of a side, t 256ths of the way from A to B.
-static void ramp(uint32_t* C, const uint32_t* A, const uint32_t* B, int32_t t) {
-  for (int32_t i = 0; i <= 256; i++) {
-    const int32_t n = imin(3, i >> 6), f = (i - n * 64) * 4;
-    uint32_t c = 0;
-    for (int32_t b = 16; b >= 0; b -= 8) {
-      c = (c << 8) | (uint32_t)mix(mix((A[n] >> b) & 255, (A[n + 1] >> b) & 255, f), mix((B[n] >> b) & 255, (B[n + 1] >> b) & 255, f), t);
+// One of 65 amounts of light in the colours of a ramp.
+static uint32_t shade(const uint32_t* A, const uint32_t* B, int32_t t, int32_t i) {
+  const int32_t n = imin(3, i >> 4), f = (i - n * 16) * 16;
+  uint32_t c = 0;
+  for (int32_t b = 16; b >= 0; b -= 8) c = (c << 8) | (uint32_t)mix(mix((A[n] >> b) & 255, (A[n + 1] >> b) & 255, f), mix((B[n] >> b) & 255, (B[n + 1] >> b) & 255, f), t);
+  return c;
+}
+static void tint(int32_t k) {  // every colour a line can have, from the last to the light's own, dark to bright
+  const int32_t t = imin(1023, k * 4), c = t >> 8;
+  for (int32_t i = 0; i <= 64; i++) {
+    uint32_t C[3];
+    for (int32_t j = 0; j < 3; j++) C[j] = shade(COOL[c][2 - j], COOL[c + 1][2 - j], t & 255, i);
+    for (int32_t l = 0; l <= 32; l++) {
+      const int32_t n = l > 15 ? 1 : 0, f = (l - n * 16) * 16;
+      uint32_t v = 0;
+      for (int32_t b = 16; b >= 0; b -= 8) v = (v << 8) | (uint32_t)mix((C[n] >> b) & 255, (C[n + 1] >> b) & 255, f);
+      TINT[l][i] = v & 0xf0f0f0u ? v : 0;  // under 16 the panel shows nothing
     }
-    C[i] = c;
   }
 }
 
@@ -107,19 +122,20 @@ static void step() {
   for (int32_t i = 0; i < 3; i++) at_[i] += (uint32_t)WAVE[i].v, sway[i] += WAVE[i].w;
   sway[3] += 683564u;
   run -= (run + 63) >> 6, rush += (run - rush) >> 4;  // a tap
-  const int32_t n = lines(k_[1]), go = 62 - ((SIN[(light >> 4) + 1024] * 34) >> 12) + rush;  // it lingers in the middle of the panel
+  const int32_t n = lines(k_[1]), go = 62 - ((SIN[(light >> 6) + 256] * 34) >> 12) + rush;  // it lingers in the middle of the panel
   along += 2505397u;
-  light += go, off = (int32_t)((uint32_t)off + (uint32_t)(((go * n) >> 8) - 218));  // the lines stay with the land but for a slow climb of their own
-  if (light > 65535) light -= 65536, off = (int32_t)((uint32_t)off - (uint32_t)(n * 256));
+  light += go, off += ((go * n) >> 8) - 218;  // the lines stay with the land but for a slow climb of their own
+  if (light > 65535) light -= 65536, off -= n * 256;
+  off &= 4194303;  // 64 lines
 }
 
 void setup() {
-  for (int32_t i = 0; i <= 2048; i++) {  // Q12, Bhaskara's rational sine, a turn and a quarter so that the cosine reads from the same table
-    const int32_t v = i * (2048 - i), q = (int32_t)(((int64_t)v * 65536) / (20971520 - 4 * v));
-    SIN[i] = (int16_t)q, SIN[i + 2048] = (int16_t)-q;
-    if (i <= 1024) SIN[i + 4096] = (int16_t)q;
+  for (int32_t i = 0; i <= 512; i++) {  // Q12, Bhaskara's rational sine, a turn and a quarter so that the cosine reads from the same table
+    const int32_t v = i * (512 - i), q = (int32_t)(((int64_t)v * 65536) / (1310720 - 4 * v));
+    SIN[i] = (int16_t)q, SIN[i + 512] = (int16_t)-q;
+    if (i <= 256) SIN[i + 1024] = (int16_t)q;
   }
-  for (int32_t i = 256; i < 1024; i++) INV[i] = 268435456 / root(i * 65536);  // 2^20 over the root of 256 to 1023
+  for (int32_t i = 0; i < 768; i++) INV[i] = 268435456 / root((i + 256) * 65536);  // 2^20 over the root of 256 to 1023
   for (int32_t i = 0; i < 256; i++) {  // how bright a line is, which colour it has and how much it shines around itself, by how far it is from the light in 256ths of the light's round; the light is at 160 and what lies ahead of it comes after
     const int32_t u = i - 160, t = clip(256 + (u * 256) / 180, 0, 256);
     GLOW[i] = (int16_t)imax(u > 0 ? smooth(62, 0, u) : (t * t) >> 8, 64);
@@ -130,7 +146,7 @@ void setup() {
   }
   for (int32_t i = 0; i <= 256; i++) FACE[i] = (int16_t)(120 + ((smooth(51, 256, i) * 136) >> 8));  // how bright a line is by which way the land faces, from straight down the slope to straight up it
   for (int32_t i = 0; i < 128; i++) { const int32_t q = 256 - ((i * i) >> 6); SOFT[i] = (int16_t)((q * q) >> 8); }  // the light around the bright line, by distance
-  for (int32_t i = 0; i < 16; i++) STAGGER[i] = (uint32_t)(SIN[((i * 5) & 15) << 8] * 125829);  // how far along it each line's swell is from its neighbours'
+  for (int32_t i = 0; i < 16; i++) STAGGER[i] = (uint32_t)(SIN[((i * 5) & 15) << 6] * 125829);  // how far along it each line's swell is from its neighbours'
   first = true, acc = 0, off = 0, run = 0, rush = 0, hue = -1000;
 }
 
@@ -158,65 +174,68 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (hue != k_[3]) {
     hue = k_[3];
-    const int32_t t = imin(1023, k_[3] * 4), c = t >> 8;
-    for (int32_t i = 0; i < 3; i++) ramp(side[i], COOL[c][i], COOL[c + 1][i], t & 255);
+    tint(hue);
   }
   const uint32_t up = 2927832187u + (uint32_t)(k_[2] * 3000000) + (uint32_t)(sine(sway[3]) * 18000);  // the way that is up
   const int32_t cx = sine(up + QUARTER), cy = sine(up);
   const int32_t tx = (cx * 34316) >> 14, ty = (cy * 34316) >> 14, gx0 = (cx * 2145) >> 14, gy0 = (cy * 2145) >> 14;
   const int32_t hill = k_[0] < 0 ? mix(226, 60, -k_[0]) : mix(226, 600, k_[0]);
-  uint32_t dx[3], dy[3], at[3];
+  uint32_t dx[3], dy[3], at[3];  // steps of four LEDs
   int32_t A[3], kx[3], ky[3];
   for (int32_t i = 0; i < 3; i++) {
     const Wave& w = WAVE[i];
     const uint32_t a = w.a + (uint32_t)(sine(sway[i]) * 24000);
     const int32_t c = sine(a + QUARTER), d = sine(a), g = (w.steep * hill) >> 8;
-    dx[i] = (uint32_t)(((int64_t)w.q * c) >> 14), dy[i] = (uint32_t)(((int64_t)w.q * d) >> 14);
-    at[i] = at_[i] - 32u * dx[i] - 64u * dy[i];
+    dx[i] = (uint32_t)(((int64_t)w.q * c) >> 12), dy[i] = (uint32_t)(((int64_t)w.q * d) >> 12);
+    at[i] = at_[i] - 8u * dx[i] - 16u * dy[i];
     A[i] = (w.high * hill) >> 8;
     kx[i] = (g * c) >> 14, ky[i] = (g * d) >> 14;
   }
-  const uint32_t bx = (uint32_t)(-cy * 2000), by = (uint32_t)(cx * 2000), swing = (uint32_t)(sine(along) * 52429);  // along the slope
   const int32_t n = lines(k_[1]), per = 16777216 / n;  // how high from line to line
-  const int32_t A0 = A[0], A1 = A[1], A2 = A[2], kx0 = kx[0], kx1 = kx[1], kx2 = kx[2], ky0 = ky[0], ky1 = ky[1], ky2 = ky[2];
-  const uint32_t dx0 = dx[0], dx1 = dx[1], dx2 = dx[2];
-  const int16_t* const COS = SIN + 1024;
+  int32_t low = 1 << 30, high = -low;
+  for (int32_t j = 0, o = 0; j < NY; j++) for (int32_t i = 0; i < NX; i++, o++) {
+    int32_t h = ((j * 4 - 64) * ty + (i * 4 - 32) * tx - light * 64) >> 6, gx = 0, gy = 0, sum = 0;
+    for (int32_t w = 0; w < 3; w++) {
+      const uint32_t a = at[w] + (uint32_t)i * dx[w] + (uint32_t)j * dy[w];
+      const int32_t c = sine(a + QUARTER);
+      sum += sine(a) * A[w], gx += c * kx[w], gy += c * ky[w];
+    }
+    h += sum >> 14, gx = gx0 + (gx >> 14), gy = gy0 + (gy >> 14);  // how high the land is over the light, and which way it goes up
+    PLACE[o] = (h * n) >> 8, low = imin(low, PLACE[o]), high = imax(high, PLACE[o]);
+    const int32_t g = gx * gx + gy * gy;
+    if (g < 65536) { SPACE[o] = 16384, SHADE[o] = 128 << 16; continue; }  // level
+    const int32_t e = (23 - __builtin_clz((uint32_t)g)) >> 1, inv = INV[(g >> (e * 2)) - 256] >> e;  // 2^20 over the slope
+    SPACE[o] = imin(16384, (inv * per) >> 10);  // from line to line, 256ths of an LED
+    SHADE[o] = FLAT[imin(255, inv >> 4)] | (FACE[clip(128 + ((((gx * cx + gy * cy) >> 14) * inv) >> 13), 0, 256)] << 16);
+  }
+  for (int32_t id = (low + off + 32768) >> 16, z = (high + off + 32768) >> 16; id <= z; id++) {
+    const int32_t u = ((((((id << 16) - off) >> 8) * per) >> 8) + 40960) & 65535, glow = GLOW[u >> 8], halo = HALO[u >> 8], wide = 76 + glow * 2 + ((glow * glow * glow) >> 14);
+    LINE[id & 63] = {halo > 7 ? 1600 : ((wide * 322) >> 8) + 154, glow, halo, wide, id & 1 ? 256 - glow : 0, STAGGER[id & 15], TINT[(LEAN[u >> 8] + 8) >> 4]};
+  }
+  const uint32_t bx = (uint32_t)(-cy * 2000), by = (uint32_t)(cx * 2000), swing = (uint32_t)(sine(along) * 52429);  // along the slope
+  int32_t P[NX], S[NX], Q[NX];
   for (int32_t y = 0; y < H_; y++) {
-    uint32_t a0 = at[0] + (uint32_t)y * dy[0], a1 = at[1] + (uint32_t)y * dy[1], a2 = at[2] + (uint32_t)y * dy[2], b = swing + 2147483648u - 32u * bx + (uint32_t)(y - 64) * by;
-    int32_t t = (y - 64) * ty - 32 * tx - light * 64;
-    for (int32_t x = 0; x < W_; x++, a0 += dx0, a1 += dx1, a2 += dx2, t += tx, b += bx) {
-      const uint32_t i0 = a0 >> 20, i1 = a1 >> 20, i2 = a2 >> 20;
-      const int32_t h = (t >> 6) + ((SIN[i0] * A0 + SIN[i1] * A1 + SIN[i2] * A2) >> 12);  // how high the land is over the light
-      const uint32_t line = (uint32_t)((h * n) >> 8) + (uint32_t)off;
-      const int32_t id = (int32_t)(line + 32768u) >> 16, part = (int32_t)(line - ((uint32_t)id << 16)), far = part < 0 ? -part : part;
-      const int32_t c0 = COS[i0], c1 = COS[i1], c2 = COS[i2];
-      const int32_t gx = gx0 + ((c0 * kx0 + c1 * kx1 + c2 * kx2) >> 12), gy = gy0 + ((c0 * ky0 + c1 * ky1 + c2 * ky2) >> 12);
-      const int32_t g = gx * gx + gy * gy;
-      if (g < 65536) continue;  // level
-      const int32_t e = (23 - __builtin_clz((uint32_t)g)) >> 1, inv = INV[g >> (e * 2)] >> e;  // 2^20 over the slope
-      const int32_t flat = FLAT[imin(255, inv >> 4)];
-      if (!flat) continue;
-      const int32_t space = imin(16384, (inv * per) >> 10), dist = (far * space) >> 16;  // from line to line, and from here to the nearest, 256ths of an LED
-      if (dist > 1600) continue;
-      const int32_t u = ((h - ((part * per) >> 16) + 40960) & 65535) >> 8, glow = GLOW[u];
-      const int32_t face = clip(128 + ((((gx * cx + gy * cy) >> 14) * inv) >> 13), 0, 256);
-      const int32_t swell = (SWELL[(b + STAGGER[id & 15]) >> 24] * FACE[face]) >> 8;
-      const int32_t wide = (imin(((76 + glow * 2 + ((glow * glow * glow) >> 14)) * (66 + swell)) >> 8, (space * 104) >> 8) * flat) >> 8;
-      int32_t v = 0;
-      const int32_t edge = wide + 154 - dist;
-      if (edge > 0) {
-        v = (glow * swell) >> 8;
-        if (id & 1) v = (v * mix(clip(((space - 870) * 160) >> 8, 0, 256), 256, glow)) >> 8;  // where lines crowd, every other one goes out
-        v = (v * (256 - ((dist * dist) >> 12))) >> 8;
-        if (edge < 256) v = (v * edge) >> 8;
+    const int32_t f = y & 3, o = (y >> 2) * NX;
+    for (int32_t i = 0; i < NX; i++) {  // the same along one row of LEDs, four times over
+      P[i] = PLACE[o + i] * (4 - f) + PLACE[o + NX + i] * f, S[i] = SPACE[o + i] * (4 - f) + SPACE[o + NX + i] * f, Q[i] = SHADE[o + i] * (4 - f) + SHADE[o + NX + i] * f;
+    }
+    uint32_t b = swing + 2147483648u - 32u * bx + (uint32_t)(y - 64) * by;
+    for (int32_t i = 0, x = 0; i < NX - 1; i++) {
+      const int32_t dp = P[i + 1] - P[i], ds = S[i + 1] - S[i], dq = Q[i + 1] - Q[i];
+      int32_t p = P[i] * 4 + (off + 32768) * 16, s = S[i] * 4, q = Q[i] * 4;
+      for (int32_t m = 0; m < 4; m++, x++, p += dp, s += ds, q += dq, b += bx) {
+        const int32_t id = p >> 20, part = ((p >> 4) & 65535) - 32768, space = s >> 4, dist = (abs(part) * space) >> 16;
+        const Line& L = LINE[id & 63];
+        if (dist > L.reach) continue;
+        const int32_t flat = (q & 65535) >> 4, swell = (SWELL[(b + L.stagger) >> 24] * (q >> 20)) >> 8;
+        const int32_t wide = (imin((L.wide * (66 + swell)) >> 8, (space * 104) >> 8) * flat) >> 8, edge = clip(wide + 154 - dist, 0, 256);
+        const int32_t crowd = 256 - (((256 - clip(((space - 870) * 160) >> 8, 0, 256)) * L.thin) >> 8);  // where lines crowd, every other one goes out
+        int32_t v = (((L.glow * swell) >> 8) * crowd) >> 8;
+        v = (((v * (256 - ((dist * dist) >> 12))) >> 8) * edge) >> 8;
+        v = (imax(v, (L.halo * SOFT[dist >> 4] * swell) >> 16) * flat) >> 8;
+        const uint32_t c = L.tint[(v * (768 - v)) >> 11];
+        PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
       }
-      v = (imax(v, (HALO[u] * SOFT[dist >> 4] * swell) >> 16) * flat) >> 8;
-      v += (v * (256 - v)) >> 9;
-      if (v < 6) continue;
-      const int32_t l = LEAN[u], i = l > 255 ? 1 : 0;
-      const uint32_t m = (uint32_t)(l - i * 256), p = side[1 - i][v], q = side[2 - i][v];
-      const uint32_t rb = ((q & 0xff00ffu) * (256 - m) + (p & 0xff00ffu) * m) >> 8, gr = ((q & 0xff00u) * (256 - m) + (p & 0xff00u) * m) >> 8;
-      if ((rb & 0xf000f0u) | (gr & 0xf000u)) PFCanvas::setPixel(x, y, (uint8_t)(rb >> 16), (uint8_t)(gr >> 8), (uint8_t)rb);  // under 16 the panel shows nothing
     }
   }
   PFCanvas::present();

@@ -23,13 +23,13 @@ const W = 64, H = 128, TICK = 16667; // a tick is in microseconds, 60 a second
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
 const smooth = (a, b, v) => { const t = clip(Math.trunc(((v - a) * 256) / (b - a)), 0, 256); return (t * t * (768 - 2 * t)) >> 16; }; // 0 at a, 256 at b
-const SIN = new Int16Array(5121); // Q12, Bhaskara's rational sine, a turn and a quarter so that the cosine reads from the same table
-for (let i = 0; i <= 2048; i++) { const v = i * (2048 - i), q = Math.floor((v * 65536) / (20971520 - 4 * v)); SIN[i] = q, SIN[i + 2048] = -q; if (i <= 1024) SIN[i + 4096] = q; }
-const sine = (a) => { const i = a >>> 20, f = (a >>> 12) & 255; return SIN[i] * 4 + (((SIN[i + 1] - SIN[i]) * f) >> 6); }; // Q14, between the steps too
+const SIN = new Int16Array(1281); // Q12, Bhaskara's rational sine, a turn and a quarter so that the cosine reads from the same table
+for (let i = 0; i <= 512; i++) { const v = i * (512 - i), q = Math.floor((v * 65536) / (1310720 - 4 * v)); SIN[i] = q, SIN[i + 512] = -q; if (i <= 256) SIN[i + 1024] = q; }
+const sine = (a) => { const i = a >>> 22, f = (a >>> 14) & 255; return SIN[i] * 4 + (((SIN[i + 1] - SIN[i]) * f) >> 6); }; // Q14, between the steps too
 const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
 const root = (v) => { let r = 0; for (let b = 65536; b >= 1; b /= 2) if ((r + b) * (r + b) <= v) r += b; return r; };
-const INV = new Int32Array(1024); // 2^20 over the root of 256 to 1023
-for (let i = 256; i < 1024; i++) INV[i] = Math.floor(268435456 / root(i * 65536));
+const INV = new Int32Array(768); // 2^20 over the root of 256 to 1023
+for (let i = 0; i < 768; i++) INV[i] = Math.floor(268435456 / root((i + 256) * 65536));
 // How bright a line is, which colour it has and how much it shines around itself, by how far it is from the light in 256ths of the light's round. The light is at 160 and what lies ahead of it comes after.
 const GLOW = new Int32Array(256), LEAN = new Int32Array(256), HALO = new Int32Array(256);
 for (let i = 0; i < 256; i++) {
@@ -55,18 +55,31 @@ const COOL = [ // the light's own colours from dark to bright, those it cools th
 ];
 // How a line swells along its own length, 256ths of the way from one swell to the next.
 const SWELL = new Int32Array(256), STAGGER = new Int32Array(16); // and how far along it each line's swell is from its neighbours'
-for (let i = 0; i < 16; i++) STAGGER[i] = SIN[((i * 5) & 15) << 8] * 125829;
+for (let i = 0; i < 16; i++) STAGGER[i] = SIN[((i * 5) & 15) << 6] * 125829;
 for (let i = 0; i < 256; i++) SWELL[i] = 24 + ((smooth(122, 14, Math.abs(i - 128)) * 232) >> 8);
 const ints = (n) => new Int32Array(n);
-const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), at: ints(3), sway: ints(4), light: 0, off: 0, run: 0, rush: 0, hue: -1000, along: 0, side: [new Uint32Array(257), new Uint32Array(257), new Uint32Array(257)] });
+const NX = 17, NY = 33, PLACE = ints(NX * NY), SPACE = ints(NX * NY), SHADE = ints(NX * NY); // the land every four LEDs: where between two lines, how far apart they are, and how level it is and which way it faces in the two halves of one number
+const PR = ints(NX), SR = ints(NX), HR = ints(NX); // the same along one row of LEDs, four times over
+const LINE = new Array(64).fill(0).map(() => ({ reach: 0, glow: 0, halo: 0, wide: 0, thin: 0, stagger: 0, tint: 0 })); // what is the same all along a line
+const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), at: ints(3), sway: ints(4), light: 0, off: 0, run: 0, rush: 0, hue: -1000, along: 0, tint: new Uint32Array(33 * 65) });
 
-// The 257 colours of a side, t 256ths of the way from A to B.
-function ramp(C, A, B, t) {
-  for (let i = 0; i <= 256; i++) {
-    const n = Math.min(3, i >> 6), f = (i - n * 64) * 4;
-    let c = 0;
-    for (let b = 16; b >= 0; b -= 8) c = (c << 8) | mix(mix((A[n] >> b) & 255, (A[n + 1] >> b) & 255, f), mix((B[n] >> b) & 255, (B[n + 1] >> b) & 255, f), t);
-    C[i] = c;
+// One of 65 amounts of light in the colours of a ramp, t 256ths of the way from A to B.
+function shade(A, B, t, i) {
+  const n = Math.min(3, i >> 4), f = (i - n * 16) * 16;
+  let c = 0;
+  for (let b = 16; b >= 0; b -= 8) c = (c << 8) | mix(mix((A[n] >> b) & 255, (A[n + 1] >> b) & 255, f), mix((B[n] >> b) & 255, (B[n + 1] >> b) & 255, f), t);
+  return c;
+}
+function tint(T, k) { // every colour a line can have, from the last to the light's own, dark to bright
+  const t = Math.min(1023, k * 4), c = t >> 8;
+  for (let i = 0; i <= 64; i++) {
+    const C = [2, 1, 0].map((j) => shade(COOL[c][j], COOL[c + 1][j], t & 255, i));
+    for (let l = 0; l <= 32; l++) {
+      const n = l > 15 ? 1 : 0, f = (l - n * 16) * 16;
+      let v = 0;
+      for (let b = 16; b >= 0; b -= 8) v = (v << 8) | mix((C[n] >> b) & 255, (C[n + 1] >> b) & 255, f);
+      T[l * 65 + i] = v & 0xf0f0f0 ? v : 0; // under 16 the panel shows nothing
+    }
   }
 }
 const lines = (k) => (k < 512 ? mix(1540, 2816, k - 256) : mix(2816, 4480, k - 512)); // in one round of the light, 256ths
@@ -76,10 +89,11 @@ function step(s) {
   for (let i = 0; i < 3; i++) s.at[i] += WAVE[i].v, s.sway[i] += WAVE[i].w;
   s.sway[3] += 683564;
   s.run -= (s.run + 63) >> 6, s.rush += (s.run - s.rush) >> 4; // a tap
-  const n = lines(k[1]), go = 62 - ((SIN[(s.light >> 4) + 1024] * 34) >> 12) + s.rush; // it lingers in the middle of the panel
+  const n = lines(k[1]), go = 62 - ((SIN[(s.light >> 6) + 256] * 34) >> 12) + s.rush; // it lingers in the middle of the panel
   s.along = (s.along + 2505397) | 0;
-  s.light += go, s.off = (s.off + ((go * n) >> 8) - 218) | 0; // the lines stay with the land but for a slow climb of their own
-  if (s.light > 65535) s.light -= 65536, s.off = (s.off - n * 256) | 0;
+  s.light += go, s.off += ((go * n) >> 8) - 218; // the lines stay with the land but for a slow climb of their own
+  if (s.light > 65535) s.light -= 65536, s.off -= n * 256;
+  s.off &= 4194303; // 64 lines
 }
 export function setup(params) { params.st = newState(); }
 export function update(dt, input, params) {
@@ -98,61 +112,63 @@ export function update(dt, input, params) {
   while (s.acc >= TICK) s.acc -= TICK, step(s);
 }
 export function draw(display, params) {
-  const s = params.st, { k, side } = s;
-  if (s.hue !== k[3]) {
-    s.hue = k[3];
-    const t = Math.min(1023, k[3] * 4), c = t >> 8;
-    for (let i = 0; i < 3; i++) ramp(side[i], COOL[c][i], COOL[c + 1][i], t & 255);
-  }
+  const s = params.st, { k, tint: T } = s;
+  if (s.hue !== k[3]) s.hue = k[3], tint(T, k[3]);
   const up = (2927832187 + k[2] * 3000000 + sine(s.sway[3]) * 18000) | 0; // the way that is up
   const cx = sine((up + 1073741824) | 0), cy = sine(up);
   const tx = (cx * 34316) >> 14, ty = (cy * 34316) >> 14, gx0 = (cx * 2145) >> 14, gy0 = (cy * 2145) >> 14;
   const hill = k[0] < 0 ? mix(226, 60, -k[0]) : mix(226, 600, k[0]);
-  const dx = [0, 0, 0], dy = [0, 0, 0], at = [0, 0, 0], A = [0, 0, 0], kx = [0, 0, 0], ky = [0, 0, 0];
+  const dx = [0, 0, 0], dy = [0, 0, 0], at = [0, 0, 0], A = [0, 0, 0], kx = [0, 0, 0], ky = [0, 0, 0]; // steps of four LEDs
   for (let i = 0; i < 3; i++) {
     const w = WAVE[i], a = (w.a + sine(s.sway[i]) * 24000) | 0, c = sine((a + 1073741824) | 0), d = sine(a);
-    dx[i] = Math.floor((w.q * c) / 16384), dy[i] = Math.floor((w.q * d) / 16384);
-    at[i] = (s.at[i] - 32 * dx[i] - 64 * dy[i]) | 0;
+    dx[i] = Math.floor((w.q * c) / 4096), dy[i] = Math.floor((w.q * d) / 4096);
+    at[i] = (s.at[i] - 8 * dx[i] - 16 * dy[i]) | 0;
     A[i] = (w.high * hill) >> 8;
     const g = (w.steep * hill) >> 8;
     kx[i] = (g * c) >> 14, ky[i] = (g * d) >> 14;
   }
-  const bx = -cy * 2000, by = cx * 2000, sway = sine(s.along) * 52429; // along the slope
   const n = lines(k[1]), per = Math.floor(16777216 / n); // how high from line to line
+  let low = 1 << 30, high = -low;
+  for (let j = 0, o = 0; j < NY; j++) for (let i = 0; i < NX; i++, o++) {
+    const c = [0, 0, 0];
+    let h = ((j * 4 - 64) * ty + (i * 4 - 32) * tx - s.light * 64) >> 6, gx = 0, gy = 0, sum = 0;
+    for (let w = 0; w < 3; w++) {
+      const a = (at[w] + i * dx[w] + j * dy[w]) | 0;
+      c[w] = sine((a + 1073741824) | 0), sum += sine(a) * A[w], gx += c[w] * kx[w], gy += c[w] * ky[w];
+    }
+    h += sum >> 14, gx = gx0 + (gx >> 14), gy = gy0 + (gy >> 14); // how high the land is over the light, and which way it goes up
+    PLACE[o] = (h * n) >> 8, low = Math.min(low, PLACE[o]), high = Math.max(high, PLACE[o]);
+    const g = gx * gx + gy * gy;
+    if (g < 65536) { SPACE[o] = 16384, SHADE[o] = 128 << 16; continue; } // level
+    const e = (23 - Math.clz32(g)) >> 1, inv = INV[(g >> (e * 2)) - 256] >> e; // 2^20 over the slope
+    SPACE[o] = Math.min(16384, (inv * per) >> 10); // from line to line, 256ths of an LED
+    SHADE[o] = FLAT[Math.min(255, inv >> 4)] | (FACE[clip(128 + ((((gx * cx + gy * cy) >> 14) * inv) >> 13), 0, 256)] << 16);
+  }
+  for (let id = (low + s.off + 32768) >> 16; id <= (high + s.off + 32768) >> 16; id++) {
+    const u = ((((((id * 65536 - s.off) >> 8) * per) >> 8) + 40960) & 65535) >> 8, glow = GLOW[u], halo = HALO[u], wide = 76 + glow * 2 + ((glow * glow * glow) >> 14), L = LINE[id & 63];
+    L.reach = halo > 7 ? 1600 : ((wide * 322) >> 8) + 154, L.glow = glow, L.halo = halo, L.wide = wide, L.thin = id & 1 ? 256 - glow : 0, L.stagger = STAGGER[id & 15], L.tint = ((LEAN[u] + 8) >> 4) * 65;
+  }
+  const bx = -cy * 2000, by = cx * 2000, sway = sine(s.along) * 52429; // along the slope
   for (let y = 0; y < H; y++) {
-    let a0 = (at[0] + y * dy[0]) | 0, a1 = (at[1] + y * dy[1]) | 0, a2 = (at[2] + y * dy[2]) | 0, t = (y - 64) * ty - 32 * tx - s.light * 64, b = (sway + 2147483648 - 32 * bx + (y - 64) * by) | 0;
-    for (let x = 0; x < W; x++, a0 = (a0 + dx[0]) | 0, a1 = (a1 + dx[1]) | 0, a2 = (a2 + dx[2]) | 0, t += tx, b = (b + bx) | 0) {
-      const i0 = a0 >>> 20, i1 = a1 >>> 20, i2 = a2 >>> 20;
-      const h = (t >> 6) + ((SIN[i0] * A[0] + SIN[i1] * A[1] + SIN[i2] * A[2]) >> 12); // how high the land is over the light
-      const line = (((h * n) >> 8) + s.off) | 0, id = (line + 32768) >> 16, part = (line - id * 65536) | 0;
-      const c0 = SIN[i0 + 1024], c1 = SIN[i1 + 1024], c2 = SIN[i2 + 1024];
-      const gx = gx0 + ((c0 * kx[0] + c1 * kx[1] + c2 * kx[2]) >> 12), gy = gy0 + ((c0 * ky[0] + c1 * ky[1] + c2 * ky[2]) >> 12);
-      const g = gx * gx + gy * gy;
-      if (g < 65536) continue; // level
-      const e = (23 - Math.clz32(g)) >> 1, inv = INV[g >> (e * 2)] >> e; // 2^20 over the slope
-      const flat = FLAT[Math.min(255, inv >> 4)];
-      if (!flat) continue;
-      const space = Math.min(16384, (inv * per) >> 10); // from line to line, 256ths of an LED
-      const dist = (Math.abs(part) * space) >> 16;
-      if (dist > 1600) continue;
-      const u = ((h - ((part * per) >> 16) + 40960) & 65535) >> 8, glow = GLOW[u];
-      const face = clip(128 + ((((gx * cx + gy * cy) >> 14) * inv) >> 13), 0, 256);
-      const swell = (SWELL[(b + STAGGER[id & 15]) >>> 24] * FACE[face]) >> 8;
-      const wide = (Math.min(((76 + glow * 2 + ((glow * glow * glow) >> 14)) * (66 + swell)) >> 8, (space * 104) >> 8) * flat) >> 8;
-      let v = 0;
-      const edge = wide + 154 - dist;
-      if (edge > 0) {
-        v = (glow * swell) >> 8;
-        if (id & 1) v = (v * mix(clip(((space - 870) * 160) >> 8, 0, 256), 256, glow)) >> 8; // where lines crowd, every other one goes out
-        v = (v * (256 - ((dist * dist) >> 12))) >> 8;
-        if (edge < 256) v = (v * edge) >> 8;
+    const f = y & 3, o = (y >> 2) * NX;
+    for (let i = 0; i < NX; i++) {
+      PR[i] = PLACE[o + i] * (4 - f) + PLACE[o + NX + i] * f, SR[i] = SPACE[o + i] * (4 - f) + SPACE[o + NX + i] * f, HR[i] = SHADE[o + i] * (4 - f) + SHADE[o + NX + i] * f;
+    }
+    let b = (sway + 2147483648 - 32 * bx + (y - 64) * by) | 0;
+    for (let i = 0, x = 0; i < NX - 1; i++) {
+      const dp = PR[i + 1] - PR[i], ds = SR[i + 1] - SR[i], dq = HR[i + 1] - HR[i];
+      for (let m = 0, p = PR[i] * 4 + (s.off + 32768) * 16, r = SR[i] * 4, q = HR[i] * 4; m < 4; m++, x++, p += dp, r += ds, q += dq, b = (b + bx) | 0) {
+        const id = p >> 20, part = ((p >> 4) & 65535) - 32768, space = r >> 4, dist = (Math.abs(part) * space) >> 16, L = LINE[id & 63];
+        if (dist > L.reach) continue;
+        const flat = (q & 65535) >> 4, swell = (SWELL[(b + L.stagger) >>> 24] * (q >> 20)) >> 8;
+        const wide = (Math.min((L.wide * (66 + swell)) >> 8, (space * 104) >> 8) * flat) >> 8, edge = clip(wide + 154 - dist, 0, 256);
+        const crowd = 256 - (((256 - clip(((space - 870) * 160) >> 8, 0, 256)) * L.thin) >> 8); // where lines crowd, every other one goes out
+        let v = (((L.glow * swell) >> 8) * crowd) >> 8;
+        v = (((v * (256 - ((dist * dist) >> 12))) >> 8) * edge) >> 8;
+        v = (Math.max(v, (L.halo * SOFT[dist >> 4] * swell) >> 16) * flat) >> 8;
+        const c = T[L.tint + ((v * (768 - v)) >> 11)];
+        display.setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
       }
-      v = (Math.max(v, (HALO[u] * SOFT[dist >> 4] * swell) >> 16) * flat) >> 8;
-      v += (v * (256 - v)) >> 9;
-      if (v < 6) continue;
-      const l = LEAN[u], i = l > 255 ? 1 : 0, m = l - i * 256, p = side[1 - i][v], q = side[2 - i][v];
-      const rb = ((q & 0xff00ff) * (256 - m) + (p & 0xff00ff) * m) >>> 8, gr = ((q & 0xff00) * (256 - m) + (p & 0xff00) * m) >>> 8;
-      if (((rb & 0xf000f0) | (gr & 0xf000)) !== 0) display.setPixel(x, y, (rb >> 16) & 255, (gr >> 8) & 255, rb & 255); // under 16 the panel shows nothing
     }
   }
 }
