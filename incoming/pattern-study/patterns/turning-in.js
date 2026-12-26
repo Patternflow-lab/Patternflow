@@ -24,7 +24,7 @@ const FINE = 2, SUB = W * FINE; // a row is cut this fine to find what hides wha
 const STEPS = 28, FROM = -6900, STRIDE = 1739; // how many points of a slice are looked at, the angle of the first and the angle between, 65536ths of a turn: the front and a little round either side
 const MOON = [0x000000, 0x0f1012, 0x383a42, 0x9e9ea6, 0xf8f3ea]; // what a level of the one light looks like
 const WINE = [0x000000, 0x190c10, 0x3e1821, 0x743646, 0xa4626f]; // and of the other
-const GO = [1430000, 1070000, 810000, 1190000, 1560000]; // the slow angles; the last is the turning
+const GO = [1690000, 1270000, 950000, 1390000, 2700000]; // the slow angles; the last is the turning
 const SOFT = 52432; // 1048576 over how far in from the outline the light comes up, 256ths of the width
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -74,9 +74,9 @@ export function update(dt, input, params) {
 }
 function slice(o, y, s, f) { // the points round one slice: where they are and how much of each light they have
   const { p0, p1, p2, p3, p4, e2, e3, e7, even, loose, full, swell, lx, lz, rx, rz } = f, { x: X, z: Z, mn: M } = o;
-  const v = y - 64, a0 = y * 490 + p0, a1 = y * 940 - p1, a3 = y * 210 + p3;
+  const v = y - 64, a0 = y * 490 + p0, a1 = y * 940 - p1, a3 = y * 420 + p3;
   const w = full + (((sin(a0) * 3 + sin(a1)) * (swell >> 4)) >> 12), dw = (((cos(a0) * 3 * 193 + cos(a1) * 369) >> 12) * swell) >> 14; // half the width of the slice, and how fast it grows, Q12
-  const cx = 8192 + ((sin(y * 260 - p2) * 3) >> 6), tw = (((v * even + ((sin(a3) * loose) >> 8)) * s.way) >> 8) + p4, dt = (((even + (((cos(a3) >> 7) * loose * 5) >> 15)) * s.way >> 8) * 101) >> 8;
+  const cx = 8192 + ((sin(y * 260 - p2) * 3) >> 6), tw = (((v * even + ((sin(a3) * loose) >> 8)) * s.way) >> 8) + p4, dt = (((even + (((cos(a3) >> 7) * loose * 5) >> 8)) * s.way >> 8) * 101) >> 8;
   for (let i = 0; i < STEPS; i++) {
     const A = FROM + i * STRIDE + tw, ca = CA[i], sa = SA[i];
     let g = 4096, ga = 0;
@@ -93,12 +93,13 @@ function slice(o, y, s, f) { // the points round one slice: where they are and h
 }
 export function draw(display, params) {
   const s = params.st, { k, ph, deep, both, sl } = s, [p0, p1, p2, p3, p4] = Array.from(ph, (v) => v >>> 16);
-  const few = Math.max(0, -k[0]), many = Math.max(0, k[0]), hard = k[1] - 512, la = 1500 + ((k[3] * 9500) >> 8), lb = la + 30700, drift = sin(p1 + 9000) >> 12;
-  const near1 = 4096 - ((Math.max(0, sin(la)) * 600) >> 14), near2 = 4096 - ((Math.max(0, sin(lb)) * 1200) >> 14); // where the two lamps stand; one that comes round to the front is turned down, or it lights the form flat
+  const few = Math.max(0, -k[0]), many = Math.max(0, k[0]), hard = k[1] - 512, less = 256 - ((many * 150) >> 8), side = k[3], drift = sin(p1 + 9000) >> 12; // many flutes are wrung less
+  const la = 1500 + ((side * (side > 0 ? 9500 : 2000)) >> 8), lb = 32200 + ((side * (side > 0 ? 2000 : 9500)) >> 8); // where the two lamps stand: one comes round to the front and the other stays at its side
+  const near1 = 4096 - ((Math.max(0, sin(la)) * 600) >> 14) - Math.max(0, -side) * 5, near2 = 4096 - ((Math.max(0, sin(lb)) * 1200) >> 14) - Math.max(0, side) * 5; // the one in front is turned down, or it lights the form flat, and so is the one that stays
   const f = {
     p0, p1, p2, p3, p4, e2: few * 6, e3: ((256 - few - many) * 980) >> 8, e7: (many * 440) >> 8, // how deep two, three and seven lobes are cut, Q12
-    even: hard < 0 ? 130 + ((hard * 100) >> 8) : 130 + ((hard * 420) >> 9), loose: hard < 0 ? 512 + ((hard * 400) >> 8) : 512 + (hard >> 3), // how far a slice is turned from the next, the same all the way up, and more in one place than another
-    full: 3968 - ((Math.max(0, k[2]) * 384) >> 8) - ((few * 500) >> 8), swell: k[2] < 0 ? 2176 + ((k[2] * 2000) >> 8) : 2176 + ((k[2] * 760) >> 8), // the width halfway and how far it goes from there, 256ths of an LED
+    even: ((400 + (hard < 0 ? (hard * 340) >> 8 : (hard * 240) >> 9)) * less) >> 8, loose: ((100 + (hard < 0 ? (hard * 40) >> 8 : (hard * 20) >> 9)) * less) >> 8, // how far a slice is turned from the next, the same all the way up, and more in one place than another
+    full: 3968 - ((k[2] * (k[2] > 0 ? 320 : 960)) >> 8) - ((few * 500) >> 8), swell: k[2] < 0 ? 2176 + ((k[2] * 2000) >> 8) : 2176 + ((k[2] * 860) >> 8), // the width halfway and how far it goes from there, 256ths of an LED
     lx: (cos(la) * near1) >> 14, lz: (sin(la) * near1) >> 14, rx: (cos(lb) * near2) >> 14, rz: (sin(lb) * near2) >> 14,
   };
   let was = 0, is = 1;
