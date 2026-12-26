@@ -13,7 +13,7 @@
 // @knobs Hollow=-1..1, Pearls=0..4, Stretch=0..1, Tint=-1..1
 // Knob 1: Hollow. Empties the moons from the middle out. At -1 they are full to the middle, at 0 soft shells, at 1 thin hoops.
 // Knob 2: Pearls. How many. At 0 a single one, then two, three and six, at 4 twelve. The ones already there keep their places.
-// Knob 3: Stretch. Pulls every one out long, up and down. At 0 they are round, at 1 five times as tall as they are wide.
+// Knob 3: Stretch. Pulls every one out long, up and down. At 0 they are round, at 1 six times as tall as they are wide.
 // Knob 4: Tint. Turns both colours the same way round. At -1 jade over violet, in the middle violet over amber, at 1 crimson over gold.
 // Buttons: K1 tap lets a drop fall in the middle: its ring runs out, darkens the moons as it goes by and shoves them away, and they drift back.
 //
@@ -88,7 +88,7 @@ function dye(s) { // only while the last knob turns
 function step(s) {
   for (let i = 0; i < 4; i++) s.k[i] += (s.want[i] - s.k[i]) >> 2;
   for (let i = 0; i < GO.length; i++) s.ph[i] += GO[i];
-  for (let i = 0; i < 2 * N; i++) s.go[i] += 395000 + ((i * 40503 + 21000) & 65535) * 7; // each moon has a pace of its own, across and down
+  for (let i = 0; i < 2 * N; i++) s.go[i] += 395000 + ((i * 40503 + 47000) & 65535) * 7; // each moon has a pace of its own, across and down
   if (s.tap && ++s.tap > OVER) s.tap = 0;
   drift(s);
 }
@@ -104,7 +104,7 @@ function drift(s) {
       const x = (px[i] - 32 * ONE) >> 8, y = (py[i] - 72 * ONE) >> 8, l = Math.max(1, root(x * x + y * y)), back = 6144 - ((s.tap * RUN) >> 8) + l;
       if (back > 0 && back < 6144) px[i] += div(x * back, l) * 9, py[i] += div(y * back, l) * 9;
     }
-    const x = mix(HOME[i][0] * ONE, LONG[i][0] * ONE, k[2]) + sin(go[2 * i] >>> 16) * 5 + sin(go[2 * i] >>> 14) * 3, y = mix(HOME[i][1] * ONE, LONG[i][1] * ONE, k[2]) + sin(go[2 * i + 1] >>> 16) * 9 + sin(go[2 * i + 1] >>> 14) * 6;
+    const x = mix(HOME[i][0] * ONE, LONG[i][0] * ONE, k[2]) + sin(go[2 * i] >>> 16) * 6 + sin(go[2 * i] >>> 14) * 3, y = mix(HOME[i][1] * ONE, LONG[i][1] * ONE, k[2]) + sin(go[2 * i + 1] >>> 16) * 10 + sin(go[2 * i + 1] >>> 14) * 5;
     if (s.fresh) px[i] = x, py[i] = y;
     px[i] += (x - px[i]) >> 6, py[i] += (y - py[i]) >> 6;
   }

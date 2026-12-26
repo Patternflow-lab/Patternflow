@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Half Under
 // Author:  patternflow-lab
-// Lineage: original, pattern round 713; pearls that drift and make room for each other under two lamps, each a table from its middle to its edge of how it slopes, lit twice by how squarely it faces each lamp, and the two lights added up; new colours and knobs, 26 December
+// Lineage: original, pattern round 713; moons that wander about their places and make room for each other, each a table from its middle to its edge of how it slopes and how much light it holds, lit from the side by two lamps as one light, and coloured by how far down the panel it is; new colours and knobs, 26 December
 // Twin:    incoming/pattern-study/patterns/half-under.js (the JavaScript is the source of truth)
 //
 // The device's copy of Half Under, in the form Pattern Lab's C++ export
@@ -12,10 +12,10 @@
 // Cost. A tick, 60 a second, moves four knobs and 28 slow angles, works out
 // where each of the 12 moons is headed with four sines from a table, and pushes
 // apart those that touch: for each pair on show, three at the opening, a sum of
-// two squares. A frame takes each moon on show. It has five roots and about
-// fourteen divisions, and a table of 128 steps from its middle to its edge with
-// one division in each. An LED of it is two sums that go up by a step from the
-// last one, two look-ups and five multiplies. Then every lit LED looks up two
+// two squares. A frame takes each moon on show. It has three roots and eleven
+// divisions, and a table of 128 steps from its middle to its edge with one
+// division in each. An LED of it is three sums that go up by a step from the
+// last one, five look-ups and four multiplies. Then every lit LED looks up two
 // colours and goes between them by how far down the panel it is. The table of
 // colour, five rows of 256, is made again only while the last knob turns.
 // Nothing here is a float but the knobs, and nothing is allocated after setup().
@@ -153,8 +153,8 @@ static void drift() {
       if (back > 0 && back < 6144) px[i] += ((x * back) / l) * 9, py[i] += ((y * back) / l) * 9;
     }
     const uint32_t a = go_[2 * i], b = go_[2 * i + 1];
-    const int32_t x = mix(HOME[i][0] * ONE, LONG[i][0] * ONE, k_[2]) + sin16((int32_t)(a >> 16)) * 5 + sin16((int32_t)(a >> 14)) * 3;
-    const int32_t y = mix(HOME[i][1] * ONE, LONG[i][1] * ONE, k_[2]) + sin16((int32_t)(b >> 16)) * 9 + sin16((int32_t)(b >> 14)) * 6;
+    const int32_t x = mix(HOME[i][0] * ONE, LONG[i][0] * ONE, k_[2]) + sin16((int32_t)(a >> 16)) * 6 + sin16((int32_t)(a >> 14)) * 3;
+    const int32_t y = mix(HOME[i][1] * ONE, LONG[i][1] * ONE, k_[2]) + sin16((int32_t)(b >> 16)) * 10 + sin16((int32_t)(b >> 14)) * 5;
     if (fresh) px[i] = x, py[i] = y;
     px[i] += (x - px[i]) >> 6, py[i] += (y - py[i]) >> 6;
   }
@@ -177,7 +177,7 @@ static void drift() {
 static void step() {
   for (int32_t i = 0; i < 4; i++) k_[i] += (want[i] - k_[i]) >> 2;
   for (int32_t i = 0; i < ANGLES; i++) ph[i] += GO[i];
-  for (int32_t i = 0; i < 2 * N; i++) go_[i] += (uint32_t)(395000 + ((i * 40503 + 21000) & 65535) * 7);  // each moon has a pace of its own, across and down
+  for (int32_t i = 0; i < 2 * N; i++) go_[i] += (uint32_t)(395000 + ((i * 40503 + 47000) & 65535) * 7);  // each moon has a pace of its own, across and down
   if (tap_ && ++tap_ > OVER) tap_ = 0;
   drift();
 }
