@@ -14,7 +14,7 @@
 // Knob 1: Lean. Which way the cloth hangs. At -1 it lies across the panel; at 1 it leans the other way.
 // Knob 2: Twists. How often it turns over on its way down, from one long sweep to four small twists.
 // Knob 3: Width. How wide the cloth is, from a ribbon to a sheet wider than the panel.
-// Knob 4: Hue. The colours of the face and the lining, which go round the colour circle together: jade and gold, blue and mint, red and violet.
+// Knob 4: Hue. The colours of the face and the lining, which go round the colour circle together: green and lime, blue and mint, red and violet.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
@@ -24,14 +24,14 @@ const KU = [2934, -1956, 4694], KV = [1568, 2424, -1853], AU = [15, 11, 5], AV =
 const GO = [1540000, 1140000, 1325000], FROM = [1156632704, 1107762704, 3129793704]; // how fast each turns, 4294967296ths of a turn in a tick, and where it starts
 const THREADS = 256, BELL = [63, 113, 165, 207, 235, 249, 255, 256, 256]; // how thick the cloth is from its edge to its middle, 256ths
 const FACE = [ // what a level of light looks like on the face, for five places of the last knob
-  [0x000000, 0x123d37, 0x28886d, 0x52ce9d, 0xb8eccc],
-  [0x000000, 0x113548, 0x298791, 0x68d3c9, 0xbef1e5],
+  [0x000000, 0x144532, 0x2d9c68, 0x55da90, 0xaaecbd],
+  [0x000000, 0x0f2e47, 0x26779c, 0x54b7cd, 0xc2e9f1],
   [0x000000, 0x11185a, 0x2b50ac, 0x5fa1d6, 0xb8dbee],
   [0x000000, 0x201056, 0x5e2da6, 0x9d5ecd, 0xd8b3e8],
-  [0x000000, 0x430b18, 0xa22736, 0xd1685d, 0xeabba8],
+  [0x000000, 0x4a0c11, 0xb22d2a, 0xcf634f, 0xe6b098],
 ], LINING = [ // and on the lining
-  [0x000000, 0x4a2411, 0xb77732, 0xe5b85a, 0xf2dfa2],
-  [0x000000, 0x2f4315, 0x81a236, 0xcbe373, 0xedf9c3],
+  [0x000000, 0x324817, 0x86a637, 0xc5e26c, 0xe6f5b7],
+  [0x000000, 0x1a4218, 0x4b9841, 0x91d87d, 0xd9f4ca],
   [0x000000, 0x134138, 0x2b9375, 0x6cd9b1, 0xc9f5dd],
   [0x000000, 0x13385d, 0x3080af, 0x71c2e0, 0xc5e9f3],
   [0x000000, 0x201056, 0x5e2da6, 0x9d5ecd, 0xd8b3e8],
