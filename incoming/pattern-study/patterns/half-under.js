@@ -58,7 +58,7 @@ SIN[1024] = SIN[512] = 0;
 for (let i = 0, g = 16777216; i < REACH; i++) POOL[i] = 36 + ((g * 13) >> 20), g = m24(g, 16640000); // the light at each distance from the lamp, 256 to all of it
 for (let i = 0; i <= 1024; i++) UP[i] = root(1048576 - i * i); // how much of a slope faces up by how much of it faces outwards, 1024 to all of it
 for (let i = 0; i < STEPS; i++) Q[i] = root((2 * i + 1) * 65536); // how far out each step of a pearl is, 4096 to its edge
-for (let i = 0, t; i <= 1024 + WRAP; i++) t = div(i * 1024, 1024 + WRAP), TONE[i] = Math.min(255, (((t * (420 + ((t * 604) >> 10)) >> 10) * 222) >> 10) + (i > 984 + WRAP ? div((i - 984 - WRAP) * 33, 40) : 0)); // how bright a place on a pearl is by how squarely it faces the lamp, with a small glint where it does
+for (let i = 0, t; i <= 1024 + WRAP; i++) t = div(i * 1024, 1024 + WRAP), TONE[i] = Math.min(255, (((t * (420 + ((t * 604) >> 10)) >> 10) * 222) >> 10) + (i > 904 + WRAP ? ((i - 904 - WRAP) * (i - 904 - WRAP) * 37) >> 14 : 0)); // how bright a place on a pearl is by how squarely it faces the lamp, with a small glint where it does
 const SIZE = new Int32Array(N), NEAR = new Int32Array(256); // how large each pearl is beside the others, and how much one swells by how far it is from the lamp, squared
 for (let i = 0; i < N; i++) { const h = (i * 40503 + 9000) & 65535; SIZE[i] = 36000 + mul(mul(mul(h, h), h), 60000); }
 for (let i = 0, g = 16777216; i < 256; i++) NEAR[i] = mul(g >> 8, 131072), g = m24(g, 16398000);

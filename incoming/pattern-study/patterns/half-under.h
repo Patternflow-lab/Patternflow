@@ -122,7 +122,7 @@ void setup() {
   for (int32_t i = 0; i < STEPS; i++) Q[i] = (int16_t)root((uint32_t)(2 * i + 1) * 65536u);  // how far out each step of a pearl is, 4096 to its edge
   for (int32_t i = 0; i <= 1024 + WRAP; i++) {  // how bright a place on a pearl is by how squarely it faces the lamp, with a small glint where it does
     const int32_t t = (i * 1024) / (1024 + WRAP);
-    TONE[i] = (uint8_t)imin(255, (((t * (420 + ((t * 604) >> 10))) >> 10) * 222 >> 10) + (i > 984 + WRAP ? ((i - 984 - WRAP) * 33) / 40 : 0));
+    TONE[i] = (uint8_t)imin(255, (((t * (420 + ((t * 604) >> 10))) >> 10) * 222 >> 10) + (i > 904 + WRAP ? ((i - 904 - WRAP) * (i - 904 - WRAP) * 37) >> 14 : 0));
   }
   for (int32_t i = 0; i < N; i++) {
     const int32_t h = (i * 40503 + 9000) & 65535;
