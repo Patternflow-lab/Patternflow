@@ -13,7 +13,7 @@
 // @knobs Bars=-1..1, Panes=1..4, Part=-1..1, Slant=-1..1
 // Knob 1: Bars. How the window is barred. At 0 it is a cross; at -1 only the upright bars are left and the panes stand side by side; at 1 only the level ones, and the panes lie one over the other.
 // Knob 2: Panes. How many the bars cut it into, from one to four. A new one slides in from the end.
-// Knob 3: Part. Whether the two lights keep apart. At -1 they go about together, one rose light that leaves a pane dim behind it; at 1 each has a pane to itself until they change over.
+// Knob 3: Part. Whether the two lights keep apart. At -1 they go about together, one rose light that wanders through the panes; at 1 each has a pane to itself until they change over.
 // Knob 4: Slant. Where the light comes from. At -1 it lies over to the other side, short and sharp; at 1 it is low, and lies long, thin and soft.
 // Buttons: K1 tap opens the window: the bars melt away for a moment, and the two lights rush past each other to the other side.
 //
@@ -21,9 +21,9 @@
 //
 const W = 64, H = 128, TICK = 16667; // microseconds, 60 ticks a second
 const CW = 22, CH = 52, Y0 = 12, ST = CW + 1, CELLS = ST * (CH + 1), ONE = 262144; // the window in cells of two LEDs, the row it starts at, a row of the grid, how much of each light a cell holds when it is spread evenly
-const WARM = [0x000000, 0x1e1510, 0x4c3322, 0x9c6a42, 0xdc9e68, 0xf0bc8c, 0xf8dab8]; // what a level of the one light looks like
+const WARM = [0x000000, 0x1e1510, 0x4c3322, 0x986c48, 0xd8a072, 0xecbe94, 0xf8dab8]; // what a level of the one light looks like
 const COOL = [0x000000, 0x061a19, 0x123d3d, 0x246966, 0x4c9b8f, 0x88c1b4, 0xc0ddd0]; // and of the other
-const BOTH = [0x000000, 0x1c1024, 0x3e2844, 0x7a506e, 0xb08498, 0xd0aeb6, 0xe8d0d0]; // and where there is as much of the one as of the other
+const BOTH = [0x000000, 0x1d1020, 0x42273f, 0x844c66, 0xbc7c90, 0xdaaab0, 0xecd0cc]; // and where there is as much of the one as of the other
 const VEIL = 17; // how uneven the light is, 256ths for each of six waves
 const GO = [2210000, 1370000, 1890000, 1130000, 990000, 830000]; // the slow angles
 
@@ -125,12 +125,13 @@ export function draw(display, params) {
       hue[i] = clip(128 + (((((a * PART[Math.min(1023, (a + b) >> 4)]) >> 12) - 128) * wash) >> 8) + (((q * 2 - p * 2 + r) * 10) >> 14), 0, 256);
     }
   }
-  const lean = 2048 + (k[3] < 0 ? k[3] * 20 : k[3] * 9), body = 4600 - ((Math.max(0, Math.abs(lean) - 2048) * 115) >> 8), low = Math.max(0, k[3]), high = Math.max(0, -k[3]); // how far it leans at the ends and half its width, 256ths of an LED
+  const sway = ((sin(ph[5] >>> 16) * 3 + sin(ph[3] >>> 16)) * 3) >> 7, thin = 22 - ((Math.max(0, k[1] - 512) * 12) >> 9); // the sun moves on, and the more bars the thinner
+  const lean = 2450 + sway + (k[3] < 0 ? k[3] * 22 : k[3] * 9), body = 4600 - ((Math.max(0, Math.abs(lean) - 2048) * 115) >> 8), low = Math.max(0, k[3]), high = Math.max(0, -k[3]); // how far it leans at the ends and half its width, 256ths of an LED
   for (let y = 0; y < H; y++) {
     const v = y - Y0, soft = mix(mix(6, 5, high), 24, low) + ((clip(v, 0, 103) * mix(mix(10, 5, high), 80, low)) >> 7), inv = Math.floor(131072 / soft); // how wide its edge is here, eighths of an LED: it blurs with the way it has come
     const edge = (d) => EDGE[clip(512 + ((d * inv) >> 8), 0, 1023)];
     let ey = edge(Math.min(v * 8 + 4, 828 - v * 8));
-    for (let j = 0; j < 3; j++) if (rowDim[j]) ey = Math.min(ey, 1024 - (((1024 - edge((Math.abs(v * 256 - 13184 - rows[j] * 13) >> 5) - 22)) * rowDim[j]) >> 8));
+    for (let j = 0; j < 3; j++) if (rowDim[j]) ey = Math.min(ey, 1024 - (((1024 - edge((Math.abs(v * 256 - 13184 - rows[j] * 13) >> 5) - thin)) * rowDim[j]) >> 8));
     if (ey < 60) continue; // under what the panel shows, however much light there is
     const cy = clip(v, 0, CH * 2 - 1), r0 = clip((cy - 1) >> 1, 0, CH - 1) * ST, r1 = clip((cy + 1) >> 1, 0, CH - 1) * ST, a = cy & 1 ? r0 : r1, b = cy & 1 ? r1 : r0; // two rows of cells, three parts to one
     for (let x = 0; x < CW; x++) row[x] = (lit[a + x] * 3 + lit[b + x]) >> 2, tint[x] = hue[a + x] * 3 + hue[b + x] - 512;
@@ -140,7 +141,7 @@ export function draw(display, params) {
       const u = x * 256 - mid, d = ((half - Math.abs(u)) >> 5) + (u < 0 ? wl : wr);
       let ex = edge(d);
       if (ex < 60) continue;
-      for (let j = 0; j < 3; j++) if (colDim[j]) ex = Math.min(ex, 1024 - (((1024 - edge((Math.abs(u - ((cols[j] * half) >> 10)) >> 5) - 18)) * colDim[j]) >> 8));
+      for (let j = 0; j < 3; j++) if (colDim[j]) ex = Math.min(ex, 1024 - (((1024 - edge((Math.abs(u - ((cols[j] * half) >> 10)) >> 5) - thin + 4)) * colDim[j]) >> 8));
       const at = clip((((u + half) * step) >> 16) - 8, 0, 335), c0 = at >> 4, f = at & 15, l = row[c0] + (((row[c0 + 1] - row[c0]) * f) >> 4);
       const n = (((TONE[clip(l >> 10, 0, 1023)] * ex) >> 10) * ey) >> 10;
       if (n < 60) continue;

@@ -39,9 +39,9 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667;  // microseconds, 60 ticks a second
 constexpr int32_t CW = 22, CH = 52, Y0 = 12, ST = CW + 1, CELLS = ST * (CH + 1), ONE = 262144;  // the window in cells of two LEDs, the row it starts at, a row of the grid, how much of each light a cell holds when it is spread evenly
-constexpr uint32_t WARM[7] = {0x000000, 0x1e1510, 0x4c3322, 0x9c6a42, 0xdc9e68, 0xf0bc8c, 0xf8dab8};  // what a level of the one light looks like
+constexpr uint32_t WARM[7] = {0x000000, 0x1e1510, 0x4c3322, 0x986c48, 0xd8a072, 0xecbe94, 0xf8dab8};  // what a level of the one light looks like
 constexpr uint32_t COOL[7] = {0x000000, 0x061a19, 0x123d3d, 0x246966, 0x4c9b8f, 0x88c1b4, 0xc0ddd0};  // and of the other
-constexpr uint32_t BOTH[7] = {0x000000, 0x1c1024, 0x3e2844, 0x7a506e, 0xb08498, 0xd0aeb6, 0xe8d0d0};  // and where there is as much of the one as of the other
+constexpr uint32_t BOTH[7] = {0x000000, 0x1d1020, 0x42273f, 0x844c66, 0xbc7c90, 0xdaaab0, 0xecd0cc};  // and where there is as much of the one as of the other
 constexpr int32_t VEIL = 17;  // how uneven the light is, 256ths for each of six waves
 constexpr uint32_t GO[6] = {2210000, 1370000, 1890000, 1130000, 990000, 830000};  // the slow angles
 
@@ -218,13 +218,14 @@ void draw() {
   }
 
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t low = imax(0, k_[3]), high = imax(0, -k_[3]), lean = 2048 + (k_[3] < 0 ? k_[3] * 20 : k_[3] * 9), body = 4600 - ((imax(0, iabs(lean) - 2048) * 115) >> 8);  // how far it leans at the ends and half its width, 256ths of an LED
+  const int32_t low = imax(0, k_[3]), high = imax(0, -k_[3]), sway = ((sin14(turn(5, 16)) * 3 + sin14(turn(3, 16))) * 3) >> 7, lean = 2450 + sway + (k_[3] < 0 ? k_[3] * 22 : k_[3] * 9), body = 4600 - ((imax(0, iabs(lean) - 2048) * 115) >> 8);  // the sun moves on; how far the window leans at the ends and half its width, 256ths of an LED
+  const int32_t thin = 22 - ((imax(0, k_[1] - 512) * 12) >> 9);  // the more bars the thinner
   const int32_t soft0 = mix(mix(6, 5, high), 24, low), soft1 = mix(mix(10, 5, high), 80, low);
   for (int32_t y = 0; y < H_; y++) {
     const int32_t v = y - Y0, inv = 131072 / (soft0 + ((clip(v, 0, 103) * soft1) >> 7));  // one over how wide its edge is here, eighths of an LED: it blurs with the way it has come
     int32_t ey = edge(imin(v * 8 + 4, 828 - v * 8), inv);
     for (int32_t j = 0; j < 3; j++)
-      if (rowDim[j]) ey = imin(ey, 1024 - (((1024 - edge((iabs(v * 256 - 13184 - rows[j] * 13) >> 5) - 22, inv)) * rowDim[j]) >> 8));
+      if (rowDim[j]) ey = imin(ey, 1024 - (((1024 - edge((iabs(v * 256 - 13184 - rows[j] * 13) >> 5) - thin, inv)) * rowDim[j]) >> 8));
     if (ey < 60) continue;  // under what the panel shows, however much light there is
     const int32_t cy = clip(v, 0, CH * 2 - 1);  // two rows of cells, three parts to one
     const int32_t r0 = imax((cy - 1) >> 1, 0) * ST, r1 = imin((cy + 1) >> 1, CH - 1) * ST, most = cy & 1 ? r0 : r1, less = cy & 1 ? r1 : r0;
@@ -239,7 +240,7 @@ void draw() {
     for (int32_t x = x0, u = x0 * 256 - mid; x < x1; x++, u += 256) {
       int32_t ex = edge(((half - iabs(u)) >> 5) + (u < 0 ? wl : wr), inv);
       if (ex < 60) continue;
-      for (int32_t j = 0; j < posts; j++) ex = imin(ex, 1024 - (((1024 - edge((iabs(u - post[j]) >> 5) - 18, inv)) * much[j]) >> 8));
+      for (int32_t j = 0; j < posts; j++) ex = imin(ex, 1024 - (((1024 - edge((iabs(u - post[j]) >> 5) - thin + 4, inv)) * much[j]) >> 8));
       const int32_t at = clip((((u + half) * pace) >> 16) - 8, 0, 335), c0 = at >> 4, f = at & 15, l = row_[c0] + (((row_[c0 + 1] - row_[c0]) * f) >> 4);
       const int32_t n = (((TONE[clip(l >> 10, 0, 1023)] * ex) >> 10) * ey) >> 10;
       if (n < 60) continue;
