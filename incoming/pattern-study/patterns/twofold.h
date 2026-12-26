@@ -100,7 +100,8 @@ static void shape(Shape& g) {
 // Folds the sheet over once more, m 256ths of the way. A grain at x, y goes to where the two sines of each way take it.
 static inline void fold(const Shape& g, int32_t m, int32_t& x, int32_t& y) {
   const int32_t X = SIN[((y * g.p + g.a) >> 12) & 4095] + ((g.c * SIN[(((x * g.p + g.b) >> 12) & 4095) + 1024]) >> 12), Y = SIN[((x * g.q + g.e) >> 12) & 4095] + ((g.d * SIN[(((y * g.q + g.f) >> 12) & 4095) + 1024]) >> 12);
-  x += ((X - x) * m) >> 8, y += ((Y - y) * m) >> 8;
+  if (m == 256) x = X, y = Y;
+  else x += ((X - x) * m) >> 8, y += ((Y - y) * m) >> 8;
 }
 
 // The flat sheet and its first fold. Every sine in that fold runs along the sheet or across it, so the grains lie in rows and columns and share them: two adds are left for each.
@@ -118,7 +119,7 @@ static inline uint32_t chance() { r_ ^= r_ << 13, r_ ^= r_ >> 17, r_ ^= r_ << 5;
 static void step() {
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d >> 2; k_[i] += e ? e : (d > 0 ? 1 : 0); }
   push -= push >> 4, swing += (push - swing) >> 2;  // a tap
-  const int32_t fast = 230 + swing + (imax(0, 1900 - room) >> 3);  // drawn in to a line it hurries on, so it is a sheet nearly always
+  const int32_t fast = 215 + swing + (imax(0, 1900 - room) >> 3);  // drawn in to a line it hurries on, so it is a sheet nearly always
   for (int32_t i = 0; i < 8; i++) way[i] += (uint32_t)(FLOW[i] * fast);
   int32_t lit = 0;
   for (int32_t i = W_; i < W_ * (H_ + 1); i++) {  // what is left of the light fades, and seeps a little into the LEDs beside it
@@ -228,7 +229,7 @@ void draw() {
   const uint32_t* from = light + W_;
   for (int32_t v = 0; v < H_; v++) for (int32_t u = 0; u < W_; u++) {
     const uint32_t l = *from++;
-    if (!l) continue;
+    if (!(l & 0xffc0ffc0u)) continue;  // too little on either end to see
     const uint32_t p = one[imin(1023, (imax(0, (int32_t)(l & 65535u) - 80) * gain) >> 12)], q = two[imin(1023, (imax(0, (int32_t)(l >> 16) - 80) * gain) >> 12)];
     uint32_t c = p + q;
     const uint32_t up = (c ^ p ^ q) & 0x01010100u;  // a colour that has run over stays full

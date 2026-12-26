@@ -90,7 +90,7 @@ function step(s) {
   const { k, way, light } = s;
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 2 || (d > 0 ? 1 : 0); }
   s.push -= s.push >> 4, s.swing += (s.push - s.swing) >> 2; // a tap
-  const fast = 230 + s.swing + (Math.max(0, 1900 - s.room) >> 3); // drawn in to a line it hurries on, so it is a sheet nearly always
+  const fast = 215 + s.swing + (Math.max(0, 1900 - s.room) >> 3); // drawn in to a line it hurries on, so it is a sheet nearly always
   for (let i = 0; i < 8; i++) way[i] += FLOW[i] * fast;
   let lit = 0;
   for (let i = W; i < W * (H + 1); i++) { // what is left of the light fades, and seeps a little into the LEDs beside it
@@ -166,7 +166,7 @@ export function draw(display, params) {
   const gain = clip((s.room * 66) >> 10, 84, 240); // the same light spread over more LEDs is let through brighter
   for (let v = 0, i = W; v < H; v++) for (let u = 0; u < W; u++, i++) {
     const l = light[i];
-    if (!l) continue;
+    if (!(l & 0xffc0ffc0)) continue; // too little on either end to see
     const p = one[Math.min(1023, (Math.max(0, (l & 65535) - 80) * gain) >> 12)], q = two[Math.min(1023, (Math.max(0, (l >>> 16) - 80) * gain) >> 12)];
     let c = p + q;
     const up = (c ^ p ^ q) & 0x01010100; // a colour that has run over stays full
