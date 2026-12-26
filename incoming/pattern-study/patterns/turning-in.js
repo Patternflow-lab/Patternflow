@@ -20,9 +20,9 @@
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
 const W = 64, H = 128, TICK = 16667; // microseconds, 60 ticks a second
-const PLATES = 23, PITCH = 1382, THICK = 800, AIR = 330; // how many plates, from one to the next, through one and the least air between two, 256ths of an LED
+const PLATES = 23, PITCH = 1540, THICK = 800, AIR = 330; // how many plates, from one to the next, through one and the least air between two, 256ths of an LED
 const CREAM = [0x000000, 0x130e0e, 0x483836, 0xb09890, 0xf0e0d6]; // what a level of the one light looks like
-const GARNET = [0x000000, 0x1c090e, 0x441220, 0x74273a, 0x94445a]; // and of the other
+const GARNET = [0x000000, 0x160a0d, 0x401d26, 0x703b45, 0x98646c]; // and of the other
 const GO = [1530000, 1130000, 470000, 1870000, 2350000, 690000]; // the slow angles, 4294967296ths of a turn in a tick
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -72,21 +72,21 @@ export function update(dt, input, params) {
 }
 export function draw(display, params) {
   const s = params.st, { k, ph, more, pale, deep, pl } = s, [p0, p1, p2, p3, p4, p5] = Array.from(ph, (v) => v >>> 16);
-  const round = Math.max(0, -k[0]), thin = Math.max(0, k[0]), hard = k[1] - 512, lead = 46 + ((sin(p5) * 100) >> 14), side = k[3] + (((256 - Math.abs(k[3])) * lead) >> 8), tilt = 62 + ((k[2] * (k[2] > 0 ? 96 : 116)) >> 8);
-  const flat = 142 + ((round * 114) >> 8) - ((thin * 50) >> 8), full = 5000 - ((round * 1700) >> 8) + ((thin * 500) >> 8), swell = 1800 - ((round * 700) >> 8), wind = 700 + ((round * 1900) >> 8);
-  const turn = hard < 0 ? 1232 + ((hard * 1000) >> 8) : 1232 + ((hard * 1100) >> 8), loose = (sin(p2) * 850) >> 14;
+  const round = Math.max(0, -k[0]), thin = Math.max(0, k[0]), hard = k[1] - 512, lead = 84 + ((sin(p5) * 100) >> 14), side = k[3] + (((256 - Math.abs(k[3])) * lead) >> 8), tilt = 62 + ((k[2] * (k[2] > 0 ? 84 : 116)) >> 8);
+  const flat = 158 + ((round * 98) >> 8) - ((thin * 66) >> 8), full = 5050 - ((round * 1700) >> 8) + ((thin * 500) >> 8), swell = 1500 - ((round * 500) >> 8), wind = 700 + ((round * 1900) >> 8);
+  const turn = hard < 0 ? 1232 + ((hard * 1000) >> 8) : 1232 + ((hard * 900) >> 8), loose = (sin(p2) * 850) >> 14;
   const sway = (sin(p5 + 9000) * 2600) >> 14, la = 2400 + sway + ((side * (side > 0 ? 8600 : 1200)) >> 8), lb = 30800 + sway + ((side * (side > 0 ? 1200 : 8600)) >> 8); // where the two lamps stand: one comes round to the front and the other stays at its side
-  const near1 = 4000 - Math.max(0, -side) * 5, glow = 256 - ((Math.max(0, side) * 150) >> 8), near2 = 4096 - Math.max(0, side) * 5;
+  const near1 = 4000 - Math.max(0, -side) * 5, glow = 256 - ((Math.max(0, side) * 90) >> 8), near2 = 4096 - Math.max(0, side) * 2;
   const lx = (cos(la) * near1) >> 14, lz = (sin(la) * near1) >> 14, rx = (cos(lb) * near2) >> 14, rz = (sin(lb) * near2) >> 14;
-  const drop = (tilt * 2900) >> 8;
+  const drop = (tilt * 2900) >> 8, pitch = PITCH + ((Math.max(0, k[2]) * 420) >> 8);
   for (let i = 0; i < PLATES; i++) { // from the foot up
     const u = i - 11, v = u * 2200, o = pl[i];
     const A = full + (((sin(v + p0) * 3 + sin(((v * 3) >> 1) - p1) * 2) * (swell >> 2)) >> 14), B = (A * flat) >> 8;
-    const th = p4 + u * (turn + loose) + ((sin(v - p3) * 8000) >> 14) + more[i], c = cos(th), n = sin(th), lean = v - p3 + more[i];
+    const th = p4 + u * (turn + loose) + ((sin(v - p3) * 5200) >> 14) + more[i], c = cos(th), n = sin(th), lean = v - p3 + more[i];
     const ac = (A * c) >> 14, as = (A * n) >> 14, bc = (B * c) >> 14, bs = (B * n) >> 14, w = root(ac * ac + bs * bs);
     const kz = Math.trunc((ac * as - bs * bc) / w), h = Math.floor((A * B) / w), one = Math.floor(16777216 / A);
     o[0] = 8192 + ((cos(lean) * wind) >> 14); // where its middle is, across
-    o[1] = 16384 - u * PITCH - drop - (THICK >> 1) + ((((sin(lean) * wind) >> 14) * tilt) >> 8); // and down
+    o[1] = 16384 - u * pitch - drop - (THICK >> 1) + ((sin(u * 2900 + p1) * 900) >> 14) + ((((sin(lean) * wind) >> 14) * tilt) >> 8); // and down, a little closer here and wider there
     o[2] = w, o[3] = Math.floor(4194304 / w), o[4] = kz, o[5] = h;
     o[6] = (kz * one) >> 12, o[7] = (h * one) >> 12, o[8] = (w * one) >> 12;
     o[9] = clip(300 - ((u * u * u * u * 5) >> 8), 40, 256); // the ends go into the dark
@@ -98,12 +98,12 @@ export function draw(display, params) {
       const o = pl[up ? PLATES - 1 - j : j], dx = x * 256 + 128 - o[0], in_ = o[2] + 128 - Math.abs(dx);
       if (in_ <= 0) continue;
       const q = clip((dx * o[3]) >> 10, -4096, 4096), e = DEEPS[Math.abs(q) >> 2];
-      const y0 = o[1] + ((((o[4] * q + o[5] * e) >> 12) * tilt) >> 8), y1 = y0 + THICK;
-      const a = up ? Math.max(y0, hid) : y0, b = up ? y1 : Math.min(y1, hid);
+      const y0 = o[1] + ((((o[4] * q + o[5] * e) >> 12) * tilt) >> 8), y1 = y0 + THICK, r = 256 - ((Math.min(768, in_) * 85) >> 8), round_ = (r * r * (THICK >> 1)) >> 16; // a rim is thinner toward its ends
+      const a = up ? Math.max(y0 + round_, hid) : y0 + round_, b = up ? y1 - round_ : Math.min(y1 - round_, hid);
       hid = up ? Math.max(hid, y1 + AIR) : Math.min(hid, y0 - AIR);
       if (b <= a) continue;
       const nx = (o[7] * q - o[6] * e) >> 12, nz = (o[8] * e) >> 12, one = UNIT[Math.min(1024, (nx * nx + nz * nz) >> 14)];
-      const edge = ((((Math.min(256, in_) * (180 + (Math.min(512, in_) * 38 >> 8))) >> 8)) * o[9]) >> 8;
+      const edge = o[9];
       const m = (LIFT[clip((((nx * lx + nz * lz) >> 12) * one) >> 14, 0, 1024)] * edge) >> 8;
       const n = ((LIFT[clip((((nx * rx + nz * rz) >> 12) * one) >> 14, 0, 1024)] + ((((nz * one) >> 16) * glow) >> 8)) * edge) >> 8;
       for (let y = Math.max(0, a >> 8), z = Math.min(H - 1, (b - 1) >> 8); y <= z; y++) {
