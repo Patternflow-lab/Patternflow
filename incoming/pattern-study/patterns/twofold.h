@@ -169,7 +169,7 @@ static void step(int32_t hurry) {
   }
   for (uint32_t j = 0; j < n; j++) {
     const uint32_t at = v_ + j * gap, t = (uint32_t)(((int32_t)at >> 24) + 128), u = 255 - t, d = ((j * 5 + n_) & 7) << 17;
-    const int32_t w = abs((int32_t)((uint32_t)(((int32_t)at >> 16) * g.wide) << 6) >> 24), dip = 24 + ((imax(0, 80 - w) * 7) >> 2), pleat = k_[2] < 0 ? mix(dip, 72, -k_[2]) : mix(dip, 6 + imax(0, 36 - w) * 11, k_[2]);  // pleats run along the sheet, eight of them at its middle width
+    const int32_t w = abs((int32_t)((uint32_t)(((int32_t)at >> 16) * g.wide) << 6) >> 24), dip = 36 + imax(0, 64 - w) * 2, pleat = k_[2] < 0 ? mix(dip, 72, -k_[2]) : mix(dip, 6 + imax(0, 36 - w) * 11, k_[2]);  // pleats run along the sheet, eight of them at its middle width
     const uint32_t full = (pleat * thick) >> 8;
     const uint32_t dye = ((t * t * full + d) >> 20) | ((u * u * full + d) >> 20) << 16;  // the dye of one end in the low half of a number, of the other in the high half, each thinning out toward the other end
     down(g, at, R);
@@ -199,7 +199,7 @@ void setup() {
     if (i <= 1024) SIN[i + 4096] = (int16_t)q;
   }
   for (int32_t i = 0; i < 1024; i++) {  // how bright so much light on an LED looks, 1023rds: quick at first, so one layer of the sheet is seen, and slow to reach the top
-    const int32_t r = (i * 1024) / (i + 100);
+    const int32_t r = (i * 1024) / (i + 120);
     LEVEL[i] = (int16_t)imin(1023, (root(r * 1023) * 115 + r * 144) >> 8);
   }
   memset(light, 0, 2 * W_ * (H_ + 2) * sizeof(uint32_t));
@@ -263,7 +263,7 @@ void draw() {
   for (int32_t v = 0; v < H_; v++) for (int32_t u = 0; u < W_; u++) {
     const uint32_t l = *from++;
     if (!(l & 0xff80ff80u)) continue;  // too little on either end to see
-    const uint32_t p = one[imin(1023, (imax(0, (int32_t)(l & 65535u) - 130) * gain) >> 12)], q = two[imin(1023, (imax(0, (int32_t)(l >> 16) - 130) * gain) >> 12)];
+    const uint32_t p = one[imin(1023, (imax(0, (int32_t)(l & 65535u) - 80) * gain) >> 12)], q = two[imin(1023, (imax(0, (int32_t)(l >> 16) - 80) * gain) >> 12)];
     uint32_t c = p + q;
     const uint32_t up = (c ^ p ^ q) & 0x01010100u;  // a colour that has run over stays full
     if (up) c = (c - up) | (up - (up >> 8));

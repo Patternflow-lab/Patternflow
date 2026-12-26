@@ -28,7 +28,7 @@ for (let i = 0; i <= 2048; i++) { const v = i * (2048 - i), q = Math.floor((v * 
 const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
 const root = (v) => { let r = 0; for (let b = 512; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b; return r; };
 const LEVEL = new Int32Array(1024); // how bright so much light on an LED looks, 1023rds: quick at first, so one layer of the sheet is seen, and slow to reach the top
-for (let i = 0; i < 1024; i++) { const r = Math.floor((i * 1024) / (i + 100)); LEVEL[i] = Math.min(1023, (root(r * 1023) * 115 + r * 144) >> 8); }
+for (let i = 0; i < 1024; i++) { const r = Math.floor((i * 1024) / (i + 120)); LEVEL[i] = Math.min(1023, (root(r * 1023) * 115 + r * 144) >> 8); }
 const FRONT = [ // what light on one end of the sheet looks like going up, for five places of the last knob
   [0x000000, 0x4a3008, 0xa87018, 0xe8b048, 0xffecb8], // gold
   [0x000000, 0x24400c, 0x588c28, 0x98cc5c, 0xecfcc0], // leaf
@@ -118,7 +118,7 @@ function step(s, hurry) {
   }
   for (let j = 0; j < n; j++) {
     const at = (s.v + Math.imul(j, gap)) | 0, t = (at >> 24) + 128, u = 255 - t, d = (j * 5 + s.n & 7) << 17;
-    const w = Math.abs((((at >> 16) * G[10]) << 6) >> 24), dip = 24 + (Math.max(0, 80 - w) * 7 >> 2), pleat = k[2] < 0 ? mix(dip, 72, -k[2]) : mix(dip, 6 + Math.max(0, 36 - w) * 11, k[2]), full = pleat * thick >> 8; // pleats run along the sheet, eight of them at its middle width
+    const w = Math.abs((((at >> 16) * G[10]) << 6) >> 24), dip = 36 + Math.max(0, 64 - w) * 2, pleat = k[2] < 0 ? mix(dip, 72, -k[2]) : mix(dip, 6 + Math.max(0, 36 - w) * 11, k[2]), full = pleat * thick >> 8; // pleats run along the sheet, eight of them at its middle width
     const g = ((t * t * full + d) >> 20) | ((u * u * full + d) >> 20) << 16; // the dye of one end in the low half of a number, of the other in the high half, each thinning out toward the other end
     down(at, R);
     mx += R[0], my += R[1];
@@ -178,10 +178,10 @@ export function draw(display, params) {
   for (let v = 0, i = W; v < H; v++) for (let u = 0; u < W; u++, i++) {
     const l = soft[i];
     if (!(l & 0xff80ff80)) continue; // too little on either end to see
-    const p = one[Math.min(1023, (Math.max(0, (l & 65535) - 130) * gain) >> 12)], q = two[Math.min(1023, (Math.max(0, (l >>> 16) - 130) * gain) >> 12)];
+    const p = one[Math.min(1023, (Math.max(0, (l & 65535) - 80) * gain) >> 12)], q = two[Math.min(1023, (Math.max(0, (l >>> 16) - 80) * gain) >> 12)];
     let c = p + q;
     const up = (c ^ p ^ q) & 0x01010100; // a colour that has run over stays full
     if (up) c = (c - up) | (up - (up >> 8));
-    if (c) display.setPixel(u, v, c >> 16, (c >> 8) & 255, c & 255);
+    if (c) display.setPixel(u, v, (c >> 16) & 255, (c >> 8) & 255, c & 255);
   }
 }
