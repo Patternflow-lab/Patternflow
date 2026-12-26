@@ -48,7 +48,7 @@ constexpr uint32_t GO[4] = {860000, 1490000, 610000, 1130000};  // the slow angl
 float breezeK = 0.0f, swellK = 2.0f, eyeK = 0.0f, moonK = 0.06f;  // where the Lab opens them
 
 static uint32_t *HI = nullptr, *LO = nullptr, *moon = nullptr;
-static int16_t SIN[1025], BELL[1024], RING[257];
+static int16_t SIN[1025], BELL[1024], RING[257], HUSH[257];
 static int32_t k_[4], want[4], age[RINGS], next_ = 0, stir = 0, hue = -1, acc;
 static uint32_t ph[4], wave[WAVES];
 static bool first = true;
@@ -104,6 +104,7 @@ void setup() {
   for (int32_t i = 0; i <= 256; i++) {  // a stone's rings across, the first one out and the rest behind it, quarters of an LED, Q14
     const int32_t d = i - 128;
     RING[i] = (int16_t)((SIN[(d * 14) & 1023] * BELL[imin(1023, (d * d) >> (d > 0 ? 2 : 5))]) >> 10);
+    HUSH[i] = BELL[imin(1023, (d * d) >> (d > 0 ? 3 : 4))];  // how much of an LED's light a ring blurs there, 1024ths
   }
   for (int32_t i = 0; i < RINGS; i++) age[i] = 1 << 20;
   first = true, acc = 0, next_ = 0, stir = 0, hue = -1;
@@ -222,16 +223,16 @@ void draw() {
       slopes(at, by, side, tilt, m, n, a4, b4, c4);
       const int32_t da = (a4 - a) >> 2, db = (b4 - b) >> 2, dc = (c4 - c) >> 2;
       for (int32_t q = x; q < x + 4; q++, a += da, b += db, c += dc) {
-        int32_t sx = a, sz = b + c;
+        int32_t sx = a, sz = b + c, blur = 0;
         for (int32_t j = 0; j < rings; j++) {
           const int32_t R = o[j].R, dv = o[j].dv, r = o[j].r, one = o[j].one, amp = o[j].amp;
           const int32_t du = ((q - cx) * r) >> 5, off = clip(du * du + dv * dv - R * R, -512 * R, 512 * R);
-          const int32_t e = (RING[128 + (((off >> 2) * one) >> 16)] * amp) >> 10;
-          sx += e * ((du * one) >> 6), sz += e * ((dv * one) >> 6);
+          const int32_t in = 128 + (((off >> 2) * one) >> 16), e = (RING[in] * amp) >> 10;
+          sx += e * ((du * one) >> 6), sz += e * ((dv * one) >> 6), blur += (HUSH[in] * amp) >> 10;
         }
         const int32_t ax = clip(((q * 256 + 128 - mx - slip) * turn) >> 16, -8000, 8000) - (((sx >> 14) * 563) >> 8), az = az0 - (((sz >> 14) * 243) >> 8);  // how far the water is from the tilt that would show the moon
-        const int32_t g = BELL[imin(1023, (imin(16384, (ax * ax + ((az * az) >> 8) * 1400) >> 8) * keen) >> 12)];
-        const int32_t v = (((g * clip(1023 + (((c >> 14) * 350) >> 8), 480, 1023)) >> 10) * bright) >> 16;  // the moon is whitest on the small crests
+        const int32_t g = BELL[imin(1023, (imin(16384, (ax * ax + ((az * az) >> 8) * 1400) >> 8) * (keen - (((keen - 130) * imin(1024, (blur * 300) >> 8)) >> 10))) >> 12)];
+        const int32_t v = (((g * clip(1023 + (((c >> 14) * 350) >> 8), 480, 1023)) >> 10) * (bright - ((bright * imin(1024, blur)) >> 12))) >> 16;  // the moon is whitest on the small crests
         if (v < 150) continue;  // under what the panel shows
         PFCanvas::setPixel(q, y, (uint8_t)(moon[v] >> 16), (uint8_t)(moon[v] >> 8), (uint8_t)moon[v]);
       }

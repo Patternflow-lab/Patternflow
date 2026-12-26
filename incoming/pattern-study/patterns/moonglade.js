@@ -41,6 +41,7 @@ const root = (v) => { let r = 0; for (let b = 1 << 14; b; b >>= 1) if ((r + b) *
 const BELL = new Int32Array(1024); // e to the minus a 256th of the place, 1024ths
 for (let i = 0, e = 16777216; i < 1024; i++) BELL[i] = e >> 14, e -= e >> 8;
 const RING = Int32Array.from({ length: 257 }, (_, i) => { const d = i - 128; return (SIN[(d * 14) & 1023] * BELL[Math.min(1023, (d * d) >> (d > 0 ? 2 : 5))]) >> 10; }); // a stone's rings across, the first one out and the rest behind it, quarters of an LED, Q14
+const HUSH = Int32Array.from({ length: 257 }, (_, i) => { const d = i - 128; return BELL[Math.min(1023, (d * d) >> (d > 0 ? 3 : 4))]; }); // how much of an LED's light a ring blurs there, 1024ths
 const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
 const ints = (n) => new Int32Array(n);
 const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), ph: new Uint32Array(4), wave: new Uint32Array(WAVES), age: ints(RINGS).fill(1 << 20), next: 0, stir: 0, hue: -1, moon: new Uint32Array(1024), at: ints(WAVES), by: ints(WAVES), tilt: ints(WAVES), side: ints(WAVES), sum: ints(3), rows: Array.from({ length: RINGS }, () => ints(5)) });
@@ -122,15 +123,15 @@ export function draw(display, params) {
       slopes(s, m, n);
       const da = (s.sum[0] - a) >> 2, db = (s.sum[1] - b) >> 2, dc = (s.sum[2] - c) >> 2;
       for (let q = x; q < x + 4; q++, a += da, b += db, c += dc) {
-        let sx = a, sz = b + c;
+        let sx = a, sz = b + c, blur = 0;
         for (let j = 0; j < rings; j++) {
           const [R, dv, r, one, amp] = s.rows[j], du = ((q - cx) * r) >> 5, off = clip(du * du + dv * dv - R * R, -512 * R, 512 * R);
-          const e = (RING[128 + (((off >> 2) * one) >> 16)] * amp) >> 10;
-          sx += e * ((du * one) >> 6), sz += e * ((dv * one) >> 6);
+          const at = 128 + (((off >> 2) * one) >> 16), e = (RING[at] * amp) >> 10;
+          sx += e * ((du * one) >> 6), sz += e * ((dv * one) >> 6), blur += (HUSH[at] * amp) >> 10;
         }
         const ax = clip(((q * 256 + 128 - mx - slip) * turn) >> 16, -8000, 8000) - (((sx >> 14) * 563) >> 8), az = az0 - (((sz >> 14) * 243) >> 8); // how far the water is from the tilt that would show the moon
-        const g = BELL[Math.min(1023, (Math.min(16384, (ax * ax + ((az * az) >> 8) * 1400) >> 8) * keen) >> 12)];
-        const v = (((g * clip(1023 + (((c >> 14) * 350) >> 8), 480, 1023)) >> 10) * bright) >> 16; // the moon is whitest on the small crests
+        const g = BELL[Math.min(1023, (Math.min(16384, (ax * ax + ((az * az) >> 8) * 1400) >> 8) * (keen - (((keen - 130) * Math.min(1024, (blur * 300) >> 8)) >> 10))) >> 12)];
+        const v = (((g * clip(1023 + (((c >> 14) * 350) >> 8), 480, 1023)) >> 10) * (bright - ((bright * Math.min(1024, blur)) >> 12))) >> 16; // the moon is whitest on the small crests
         if (v < 150) continue; // under what the panel shows
         display.setPixel(q, y, moon[v] >> 16, (moon[v] >> 8) & 255, moon[v] & 255);
       }
