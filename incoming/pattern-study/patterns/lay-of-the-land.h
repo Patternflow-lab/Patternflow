@@ -18,9 +18,9 @@
 // hides the rest. Only two rows of those are kept. Four by four LEDs at a time,
 // most lie on one ridge or in the sky and take two adds, a multiply and two
 // look-ups each, one of them for the colour, in a table made again when the last
-// knob turns, and the sky the glow does not reach is skipped. Only where a crest
-// crosses them is more than one ridge mixed. Nothing is a float but the knobs,
-// and nothing is allocated. The tables are 30 KB of statics.
+// knob turns. Only where a crest crosses them is more than one ridge mixed.
+// Nothing is a float but the knobs, and nothing is allocated. The tables are
+// 30 KB of statics.
 
 #pragma once
 #include <Arduino.h>
@@ -33,7 +33,7 @@
 
 namespace LayOfTheLand {
 const char* NAME = "Lay of the Land";
-const char* const KNOB_LABELS[4] = {"Hills", "Ridges", "Turn", "Hue"};
+const char* const KNOB_LABELS[4] = {"Hills", "Ridges", "Slope", "Hue"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
@@ -176,7 +176,6 @@ static void block(int32_t i, int32_t y0, const int32_t* P0, const int32_t* P1, c
   for (last = r; last < N; last++) { const int32_t o = last * NX + i; if (P0[o] >= 160 && P0[o + 1] >= 160 && P1[o] >= 160 && P1[o + 1] >= 160) break; }  // and the first that is over all of them, or the sky
   if (last == r) {
     const int32_t o = r * NX + i;
-    if (r == N && Z0[o] > 4095 && Z0[o + 1] > 4095 && Z1[o] > 4095 && Z1[o + 1] > 4095) return;  // the glow does not come this far
     for (int32_t f = 0; f < 4; f++) {
       const int32_t z0 = Z0[o] * (4 - f) + Z1[o] * f, l0 = L0[o] * (4 - f) + L1[o] * f, dz = Z0[o + 1] * (4 - f) + Z1[o + 1] * f - z0, dl = L0[o + 1] * (4 - f) + L1[o + 1] * f - l0;
       for (int32_t m = 0, z = z0 * 4, l = l0 * 4; m < 4; m++, z += dz, l += dl) {
@@ -207,7 +206,7 @@ void draw() {
     hue = k_[3];
     tint(hue);
   }
-  const uint32_t up = 3292808738u - (uint32_t)(k_[2] * 3728270) - (uint32_t)(sine(turn) * 6554);  // the way that is up
+  const uint32_t up = 3292808738u - (uint32_t)(k_[2] * 1500000) - (uint32_t)(sine(turn) * 6554);  // the way that is up
   const int32_t cx = cosine(up), cy = sine(up), side = k_[2] < 0 ? -k_[2] : k_[2];
   const int32_t hill = k_[0] < 0 ? mix(256, 51, -k_[0]) : mix(256, 461, k_[0]), base = (sine(roam) * 1536) >> 14;
   static const int32_t SKY[3] = {62, 46, 42};
@@ -233,7 +232,7 @@ void draw() {
         LEAN[o + t] = NORM[imin(255, (d < 0 ? -d : d) >> 4)];
       }
     }
-    const int32_t far = (r < N ? 16 : of3(SKY, k_[1])) * (256 - ((side * 90) >> 8)), lo = r < N ? 154 : 192, hi = 282;  // it reaches less far when they stand on their side, with half as much room
+    const int32_t far = (r < N ? 16 : of3(SKY, k_[1])) * (256 - ((side * 40) >> 8)), lo = r < N ? 154 : 192, hi = 282;  // it reaches less far on a mountainside, where the ridges lie closer
     for (int32_t t = 0; t < NT; t++) {
       const int32_t sw = 122 + ((smooth(-16384, 16384, sine(along + (uint32_t)r * 1572000000u + (uint32_t)(t - MID) * 41297763u)) * 134) >> 8);
       GLOW[o + t] = sw, REACH[o + t] = 16777216 / ((far * mix(lo, hi, sw)) >> 8);

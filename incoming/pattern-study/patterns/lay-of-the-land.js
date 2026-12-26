@@ -10,11 +10,11 @@
 // Round:   726
 // ===============================
 // @matrix 64x128
-// @knobs Hills=-1..1, Ridges=1..3, Turn=-1..1, Hue=-1..1
+// @knobs Hills=-1..1, Ridges=1..3, Slope=-1..1, Hue=-1..1
 // Buttons: K1 tap carries you a stretch further along the hills.
 // Knob 1: Hills. How hilly the land is, from low even downs to steep peaks and passes.
 // Knob 2: Ridges. How many ridges there are, from one alone under a wide sky to six close together.
-// Knob 3: Turn. Which way is up. In the middle the ridges lie across the panel, and at the ends they stand on their side and the light comes in from the left or the right.
+// Knob 3: Slope. How the land lies, from a mountainside falling away to the right, over level country, to one falling away to the left.
 // Knob 4: Hue. The hour, five skies with the land that goes with them: red over wine, amber over lilac, orange over grey and teal, gold over sea green, and moonlight over blue.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
@@ -115,7 +115,6 @@ function block(display, T, i, y0, P0, P1, Z0, Z1, L0, L1) { // four by four LEDs
   for (last = r; last < N; last++) { const o = last * NX + i; if (P0[o] >= 160 && P0[o + 1] >= 160 && P1[o] >= 160 && P1[o + 1] >= 160) break; } // and the first that is over all of them, or the sky
   if (last === r) {
     const o = r * NX + i;
-    if (r === N && Z0[o] > 4095 && Z0[o + 1] > 4095 && Z1[o] > 4095 && Z1[o + 1] > 4095) return; // the glow does not come this far
     for (let f = 0; f < 4; f++) {
       const z0 = Z0[o] * (4 - f) + Z1[o] * f, l0 = L0[o] * (4 - f) + L1[o] * f, dz = Z0[o + 1] * (4 - f) + Z1[o + 1] * f - z0, dl = L0[o + 1] * (4 - f) + L1[o + 1] * f - l0;
       for (let m = 0, z = z0 * 4, l = l0 * 4; m < 4; m++, z += dz, l += dl) {
@@ -141,7 +140,7 @@ function block(display, T, i, y0, P0, P1, Z0, Z1, L0, L1) { // four by four LEDs
 export function draw(display, params) {
   const s = params.st, { k, tint: T } = s;
   if (s.hue !== k[3]) s.hue = k[3], tint(T, k[3]);
-  const up = (3292808738 - k[2] * 3728270 - sine(s.turn) * 6554) | 0, cx = cosine(up), cy = sine(up), side = Math.abs(k[2]); // the way that is up
+  const up = (3292808738 - k[2] * 1500000 - sine(s.turn) * 6554) | 0, cx = cosine(up), cy = sine(up), side = Math.abs(k[2]); // the way that is up
   const hill = k[0] < 0 ? mix(256, 51, -k[0]) : mix(256, 461, k[0]), base = (sine(s.roam) * 1536) >> 14;
   let flat = -65536; // where the glow is level
   for (let t = 0; t < NT; t++) TOP[t] = -65536;
@@ -158,7 +157,7 @@ export function draw(display, params) {
       }
       for (let t = 0; t < NT; t++) LEAN[o + t] = NORM[Math.min(255, Math.abs(CREST[o + Math.min(t + 1, NT - 1)] - CREST[o + Math.max(t - 1, 0)]) >> 4)];
     }
-    const far = (r < N ? 16 : of3([62, 46, 42], k[1])) * (256 - ((side * 90) >> 8)), lo = r < N ? 154 : 192, hi = 282; // it reaches less far when they stand on their side, with half as much room
+    const far = (r < N ? 16 : of3([62, 46, 42], k[1])) * (256 - ((side * 40) >> 8)), lo = r < N ? 154 : 192, hi = 282; // it reaches less far on a mountainside, where the ridges lie closer
     for (let t = 0; t < NT; t++) {
       const sw = 122 + ((smooth(-16384, 16384, sine((s.along + r * 1572000000 + (t - MID) * 41297763) | 0)) * 134) >> 8);
       GLOW[o + t] = sw, REACH[o + t] = Math.floor(16777216 / ((far * mix(lo, hi, sw)) >> 8));
