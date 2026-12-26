@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Slip Face
 // Author:  patternflow-lab
-// Lineage: original, pattern round 716; wide crests and half moons, each at their own spacing and speed, lit by how squarely the crest faces the moon there; a half moon shows only on the lit slope it climbs, and takes light from it
+// Lineage: original, pattern round 716; wide crests and half moons, each at their own spacing and speed, lit by how squarely the crest faces the moon there; a half moon shows only while its middle is on the lit slope it climbs, and takes light from it
 // Twin:    incoming/pattern-study/patterns/slip-face.js (the JavaScript is the source of truth)
 //
 // The device's copy of Slip Face, in the form Pattern Lab's C++ export
@@ -11,7 +11,7 @@
 //
 // Cost. A tick, 60 a second, moves four knobs, five slow angles and the two
 // families. A frame first finds where every crest, 14 as it opens and 24 at
-// most, is in each of 74 columns, two interpolated sines apiece. Then it goes
+// most, is in each of 82 columns, two interpolated sines apiece. Then it goes
 // column by column. A crest takes two look-ups for its slope and some twenty
 // multiplies for its two lights. One that shows then costs two divisions and,
 // for each LED its light reaches, four multiplies and a look-up; a half moon
@@ -37,17 +37,17 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H;
-constexpr int32_t TICK = 16667, MOST = 32, SIDE = 5;  // microseconds, 60 ticks a second; the most crests at once; how far to each side a slope is read, LEDs
-constexpr uint32_t PEARL[6] = {0x000000, 0x151618, 0x42464a, 0x909490, 0xd6d2be, 0xfff2d8}, VIOLET[6] = {0x000000, 0x14121e, 0x383154, 0x68608c, 0xa8a2c0, 0xe2dff0};
+constexpr int32_t TICK = 16667, MOST = 32, SIDE = 9;  // microseconds, 60 ticks a second; the most crests at once; how far to each side a slope is read, LEDs
+constexpr uint32_t SAND[6] = {0x000000, 0x181412, 0x4e443c, 0xa29486, 0xdecfba, 0xfff2dc}, DUSK[6] = {0x000000, 0x15121c, 0x383050, 0x6a5f84, 0xaaa0ba, 0xe4dcea};
 constexpr uint32_t GO[5] = {1300000, 830000, 1510000, 470000, 610000};  // the slow angles: two bends, the gust's edge, the moon twice
-constexpr int32_t RUN[2] = {40, 170};  // how fast the wide ones and the half moons go, 65536ths a tick of the way from one crest to the next
+constexpr int32_t RUN[2] = {40, 130};  // how fast the wide ones and the half moons go, 65536ths a tick of the way from one crest to the next
 
 float crestK = 0.0f, dunesK = 2.0f, moonK = 0.0f, reachK = 0.06f;  // where the Lab opens them
 
 static uint32_t *COL = nullptr, *DIM = nullptr;  // the moon's light and the sky's, ten bits a channel, so that two add without a carry
 static int16_t SIN[1025], HORN[1025], ROOT[1025], REACH[3][257], LIT[257];
 static int32_t A[H_], B[H_];  // how much of each falls on an LED of the column being drawn, of 1024
-static int32_t ys[W_ + 2 * SIDE][MOST], base_[MOST], pa[MOST], pb[MOST];
+static int32_t ys[W_ + 2 * SIDE][MOST], base_[MOST], pa[MOST], pb[MOST], pc[MOST];
 static int32_t k_[4], want[4], at[2], turns_[2], gust, reach_, acc;
 static uint32_t ph[5], seed = 1;
 static bool first = true;
@@ -95,11 +95,11 @@ void setup() {
     HORN[i] = (int16_t)(31000 - ((root(v * v + 8000000) * 46000) >> 12));      // as long as the sine, a row of arches, points down
     ROOT[i] = (int16_t)(134217728 / root((int64_t)(16384 + i * i) * 4096));  // Q14: one over the length of a slope of 1 in 128ths
   }
-  for (int32_t i = 0; i <= 256; i++) {  // the light from the foot of a slope to its crest, of 1024: a thread, as it opens, a full slope
+  for (int32_t i = 0; i <= 256; i++) {  // the light from the foot of a slope to its crest, of 1024: a narrow band, as it opens, a full slope
     const int32_t u = i * 16, v = (u * u) >> 12, w = (v * v) >> 12, z = (w * w) >> 12;
-    REACH[0][i] = (int16_t)((w + z * 3) >> 4), REACH[1][i] = (int16_t)((v * 3 + w * 5) >> 5), REACH[2][i] = (int16_t)((u * 3 + v * 5) >> 5);
+    REACH[0][i] = (int16_t)((w * 3 + z) >> 4), REACH[1][i] = (int16_t)((v * 3 + w * 5) >> 5), REACH[2][i] = (int16_t)((u * 3 + v * 5) >> 5);
   }
-  for (int32_t i = 0; i < 1024; i++) COL[i] = ramp(PEARL, i), DIM[i] = ramp(VIOLET, i);
+  for (int32_t i = 0; i < 1024; i++) COL[i] = ramp(SAND, i), DIM[i] = ramp(DUSK, i);
   first = true, gust = acc = 0, turns_[0] = turns_[1] = 0, reach_ = 9999, ph[3] = ph[4] = 0;
 }
 
@@ -142,41 +142,47 @@ void draw() {
     for (int32_t i = 0; i <= 256; i++) LIT[i] = (int16_t)mix(REACH[1][i], q[i], iabs(reach_));
   }
   const int32_t line = imax(0, -k_[0]), arch = imax(0, k_[0]), full = imax(0, k_[3]), thin = imax(0, -k_[3]);
-  const int32_t gap = k_[1] < 512 ? mix(21500, 15600, k_[1] >> 1) : mix(15600, 9000, (k_[1] - 512) >> 1);  // from one wide crest to the next, 256ths of an LED
-  const int32_t tall = mix(256, 130, k_[1] >> 2), tilt = (line * 150) >> 8, half = 28000 + tilt * 32, blow = 256 - (imax(0, k_[1] - 512) >> 2);
-  const int32_t longest = mix(mix(13000, 16000, full), 6500, thin), brief = mix(mix(4600, 6400, full), 2600, thin), cap = mix(mix(1024, 840, full), 1300, thin);  // how far the light reaches on a wide slope and on a half moon, and how bright it is
+  const int32_t gap = k_[1] < 512 ? mix(20500, 14800, k_[1] >> 1) : mix(14800, 9000, (k_[1] - 512) >> 1);  // from one wide crest to the next, 256ths of an LED
+  const int32_t tall = mix(256, 130, k_[1] >> 2), tilt = (line * 150) >> 8, half = 28000 + tilt * 32, blow = 256 - ((imax(0, k_[1] - 512) * 5) >> 4);
+  const int32_t longest = mix(mix(13000, 16000, full), 8200, thin), brief = mix(mix(4600, 6400, full), 2600, thin), cap = mix(mix(1024, 840, full), 1300, thin);  // how far the light reaches on a wide slope and on a half moon, and how bright it is
   int32_t m = 0, wide = 0;
   for (int32_t f = 0; f < 2; f++) {
-    const int32_t G = f ? (gap * 122) >> 8 : gap, far = half / G + 1;
+    const int32_t G = f ? (gap * 170) >> 8 : gap, far = half / G + 1;
     for (int32_t j = -far; j <= far && m < MOST; j++, m++) {
       const uint32_t h = hash((uint32_t)((j - turns_[f]) * 2 + f) + seed);
-      base_[m] = 16384 + j * G + ((at[f] * (G >> 4)) >> 12) + ((((int32_t)(h & 255) - 128) * G) >> 11), pa[m] = (int32_t)((h >> 8) & 65535), pb[m] = 480 + (int32_t)((h >> 23) & 511);
+      base_[m] = 16384 + j * G + ((at[f] * (G >> 4)) >> 12) + ((((int32_t)(h & 255) - 128) * G) >> 11), pb[m] = 470 + (int32_t)((h >> 23) & 255), pc[m] = 16 + (int32_t)((h >> 8) & 31), pa[m] = f ? 16384 - pc[m] * pb[m] : (int32_t)((h >> 8) & 65535);
     }
     if (!f) wide = m;
   }
   const int32_t p0 = (int32_t)(ph[0] >> 16), p1 = 65536 - (int32_t)(ph[1] >> 16), p2 = (int32_t)(ph[2] >> 14), p3 = (int32_t)(ph[2] >> 15);
-  const int32_t bend = (mix(mix(3400, 2300, line), 900, arch) * tall) >> 8, own = (mix(mix(1500, 900, line), 800, arch) * tall) >> 8, horns = (arch * 8 * tall) >> 8, moon = (mix(1900, 700, line) * tall) >> 8;
+  const int32_t bend = (mix(mix(3400, 2300, line), 900, arch) * tall) >> 8, own = (mix(mix(1500, 900, line), 800, arch) * tall) >> 8, horns = (arch * 8 * tall) >> 8, moon = (mix(2300, 900, line) * tall) >> 8;
   const auto crest = [&](int32_t i, int32_t x) {  // where a crest is in this column, 256ths of an LED
     const int32_t y = base_[i] + ((sin14(x * 560 + ((base_[i] * 3) >> 1) + p0) * bend) >> 14) + (x - 32) * tilt;
     if (i >= wide) return y - ((sin14(x * pb[i] + pa[i]) * moon) >> 14);  // a half moon, horns down
     return y + ((sin14(x * 980 + pa[i] + p1) * own) >> 14) + (horns ? (wave(HORN, x * 1500 + pa[i]) * horns) >> 14 : 0);
   };
-  const int32_t az = (k_[2] < 0 ? mix(5000, -9400, -k_[2]) : mix(5000, 8400, k_[2])) + ((sin14((int32_t)(ph[3] >> 16)) * 2600) >> 14), over = (az * 5) >> 2;
+  const int32_t az = (k_[2] < 0 ? mix(5000, -7800, -k_[2]) : mix(5000, 8000, k_[2])) + ((sin14((int32_t)(ph[3] >> 16)) * 2600) >> 14), over = (az * 5) >> 2;
   const int32_t sx = sin14(az) >> 4, cx = sin14(az + 16384) >> 4, dx = -sin14(over) >> 4, ex = sin14(over + 16384) >> 4;
-  const int32_t low = 1024 + imax(0, iabs(sx) - 440) * 3, sky = (imin(1024, iabs(sx) * 2) * 7) >> 3;
+  const int32_t low = 1160 + imax(0, iabs(sx) - 440) * 5, sky = (imin(1024, iabs(sx) * 2) * 7) >> 3;
 
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t mx = 24 - ((k_[2] * 28) >> 8) + ((sin14((int32_t)(ph[4] >> 16)) * 9) >> 14), my = 64 + ((sin14((int32_t)(ph[3] >> 15)) * 34) >> 14);
+  const int32_t mx = 26 - ((k_[2] * 34) >> 8) + ((sin14((int32_t)(ph[4] >> 16)) * 9) >> 14), my = 64 + ((sin14((int32_t)(ph[3] >> 15)) * 34) >> 14);
   for (int32_t x = 0; x < W_ + 2 * SIDE; x++)
     for (int32_t i = 0; i < m; i++) ys[x][i] = crest(i, x - SIDE);
+  for (int32_t i = wide; i < m; i++) {  // how much of a half moon there is, from where its middle stands between two wide crests
+    const int32_t* const y = ys[pc[i] + SIDE];
+    int32_t w = 0;
+    while (w < wide && y[w] <= y[i]) w++;
+    pc[i] = (smooth(clip(((w ? y[i] - y[w - 1] : 65536) - 2400) >> 4, 0, 256)) * smooth(clip(((longest - 300 - (w < wide ? y[w] - y[i] : 65536)) * 5) >> 6, 0, 256))) >> 8;
+  }
   for (int32_t x = 0; x < W_; x++) {
     const int32_t* const y = ys[x + SIDE];
     memset(A, 0, sizeof A), memset(B, 0, sizeof B);
     for (int32_t i = 0, w = 0; i < m; i++) {
-      const int32_t yc = y[i], steep = clip((ys[x + SIDE + 1][i] - ys[x + SIDE - 1][i]) >> 1, -2040, 2040), slope = clip(((ys[x + 2 * SIDE][i] - ys[x][i]) * 205) >> 11, -2040, 2040), q = ROOT[iabs(slope) >> 1];
+      const int32_t yc = y[i], steep = clip((ys[x + SIDE + 1][i] - ys[x + SIDE - 1][i]) >> 1, -2040, 2040), slope = clip(((ys[x + 2 * SIDE][i] - ys[x][i]) * 57) >> 10, -2040, 2040), q = ROOT[iabs(slope) >> 1];
       const int32_t f1 = imax(0, ((((slope * sx) >> 8) + cx) * q) >> 14), f2 = imax(0, ((((slope * dx) >> 8) + ex) * q) >> 14), g = (f1 * f1) >> 10, g2 = (g * g) >> 10, g4 = (g2 * g2) >> 10;  // how squarely it faces the moon here, and the sky across from it, of 1024
-      const int32_t dy = (yc >> 8) - my, pool = 1024 - imin(600, (((x - mx) * (x - mx) * 3 + dy * dy) * 700) >> 13);  // the moon is brightest in one place, and that place wanders
-      int32_t a = (((((g * 640 + ((g4 * g4) >> 10) * 384) >> 10) * low) >> 10) * pool) >> 10, c = (((f2 * f2) >> 10) * sky) >> 10, reach = longest, shade = 0;
+      const int32_t dy = (yc >> 8) - my, pool = 1024 - imin(520, (((x - mx) * (x - mx) * 3 + dy * dy) * 700) >> 13), pond = 1024 - imin(740, (((x + mx - 63) * (x + mx - 63) * 3 + dy * dy) * 600) >> 13);  // the moon is brightest in one place, the sky across from it, and both wander
+      int32_t a = (((((g * 640 + ((g4 * g4) >> 10) * 384) >> 10) * low) >> 10) * pool) >> 10, c = (((((f2 * f2) >> 10) * sky) >> 10) * pond) >> 10, reach = longest, shade = 0;
       if (i < wide) {
         if (i) reach = imin(reach, yc - y[i - 1]);
         if (reach < 256) continue;
@@ -185,10 +191,11 @@ void draw() {
         while (w > 0 && y[w - 1] > yc) w--;
         const int32_t behind = w ? yc - y[w - 1] : 65536, ahead = w < wide ? y[w] - yc : 65536;  // from the wide crest it left, and to the one it climbs to
         const int32_t ends = smooth(clip(((sin14(x * pb[i] + pa[i]) + mix(7000, 16000, line)) * 45) >> 12, 0, 256));
-        const int32_t e = (((smooth(clip((behind - 2400) >> 4, 0, 256)) * ends) >> 8) * smooth(clip((ahead - 1100) >> 3, 0, 256)) * smooth(clip(((longest - 300 - ahead) * 5) >> 6, 0, 256))) >> 16;
+        const int32_t e = (((pc[i] * ends) >> 8) * smooth(clip((ahead - 1100) >> 3, 0, 256)) * smooth(clip((behind - 1200) >> 4, 0, 256))) >> 16;
         if (e < 8) continue;
         a = (a * e * 17) >> 12, c = (c * e * 17) >> 12, reach = mix(1300, brief, ends), shade = (e * smooth(clip((ahead - 1700) >> 4, 0, 256))) >> 8;
       }
+      c = (c * imin(1024, 1300 - a)) >> 10;
       if (yc < -13000 || yc - reach > 32768) continue;
       a = imin(1023, (a * cap) >> 10), c = imin(1023, (c * cap) >> 10);
       if (shade)
