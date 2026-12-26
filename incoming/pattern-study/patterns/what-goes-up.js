@@ -73,7 +73,7 @@ function step(s) {
 export function setup() {}
 export function update(dt, input, params) {
   params.st ||= newState();
-  const s = params.st, kv = (input && input.knobValues) || [0, 2, 0.4, 0.06];
+  const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), i === 1 ? 256 : -256, i === 1 ? 1024 : 256);
   if (s.first) {
     s.first = 0;

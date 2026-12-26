@@ -44,7 +44,7 @@ constexpr uint32_t FALL[5] = {0x000000, 0x181428, 0x4a4070, 0xaca0d2, 0xfff8ee};
 constexpr uint32_t GO[5] = {1300000, 421000, 581000, 2620000, 1937000};  // the slow angles, 4294967296ths of a turn in a tick
 constexpr uint32_t FROM[5] = {3937053355u, 0, 0, 1500000000u, 2500000000u};  // where they start
 
-float fanK = 0.0f, archesK = 2.0f, pointK = 0.4f, fallK = 0.06f;  // where the Lab opens them
+float fanK = 0.0f, archesK = 2.0f, pointK = 0.0f, fallK = 0.06f;  // where the Lab opens them
 
 static uint32_t *UP_ = nullptr, *DOWN_ = nullptr;
 static int16_t SIN[1025], ROOT[1025], FLIGHT[1025], wide[1025], run_[1024];
