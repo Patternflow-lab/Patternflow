@@ -11,7 +11,7 @@
 //
 // Cost. A tick, 60 a second, moves four knobs and six slow angles. A frame
 // first works out where the two banks are on each of 130 rows, with five
-// sines. Then on each row every band, four where it opens and six at most,
+// sines. Then on each row every band, four where it opens and seven at most,
 // takes three sines, a division or two and the 5 to 20 LEDs it covers, at five
 // multiplies and a look-up each. The tables of 256 colours are mixed again
 // only while the fourth knob turns. Nothing here is a float but the knobs, and
@@ -34,13 +34,13 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H;
 constexpr int32_t TICK = 16667;  // microseconds, 60 ticks a second
-constexpr int32_t N = 6, GUEST = 3;  // how many bands at most, the even ones on the left bank and the odd ones on the right, and which of them has the other colours
+constexpr int32_t N = 8, GUEST = 3;  // how many bands at most, the even ones on the left bank and the odd ones on the right, and which of them has the other colours
 constexpr uint32_t GO[6] = {2300000, 1730000, 1090000, 2890000, 3700000, 2050000};  // how far each slow angle turns in a tick, 2^32 to a turn: three for the way of the river, one for its width and two for the light on its banks
 // A band, from unlit to lit, at nine places of the fourth knob, and the one that is not like the others. The panel makes them stronger than they are here.
 constexpr uint32_t INK[9][5] = {
   {0x000000, 0x5f2b00, 0xad5900, 0xdb9743, 0xedd07c},
   {0x000000, 0x492400, 0x996300, 0xcd9b47, 0xeccc7b},
-  {0x000000, 0x002b24, 0x005a49, 0x2e8c6a, 0x83b979},
+  {0x000000, 0x002c29, 0x005e51, 0x308b71, 0x72b488},
   {0x000000, 0x00263d, 0x005266, 0x2d818b, 0x51b4a0},
   {0x000000, 0x0f0f6c, 0x1d3aa9, 0x2f7ec3, 0x54b4d2},
   {0x000000, 0x14106d, 0x2832a4, 0x436bc4, 0x79aadb},
@@ -52,15 +52,15 @@ constexpr uint32_t ODD[9][5] = {
   {0x000000, 0x1e0f4f, 0x3a1c7f, 0x572fa1, 0x8458bf},
   {0x000000, 0x3e122b, 0x6f1d38, 0x9f3c50, 0xc97066},
   {0x000000, 0x4c2500, 0x8b5400, 0xc38d43, 0xe8c16d},
-  {0x000000, 0x491800, 0x863c23, 0xc3763d, 0xe5b765},
+  {0x000000, 0x4c2500, 0x93582b, 0xce954b, 0xeac576},
   {0x000000, 0x440012, 0x96382a, 0xd38946, 0xe9c273},
   {0x000000, 0x491217, 0x983f2b, 0xd48d4a, 0xe9c273},
   {0x000000, 0x491800, 0x9b4c2a, 0xd3934b, 0xeac579},
   {0x000000, 0x4b1e00, 0x98552c, 0xd2994d, 0xebc97f},
   {0x000000, 0x4c2500, 0x955f2d, 0xd19f4e, 0xeccc80},
 };
-constexpr int32_t PART[5] = {120, 760, 1750, 3000, 4300};  // half the width of the river, 256ths of an LED, at five places of the first knob
-constexpr int32_t COUNT[5] = {256, 640, 1024, 1280, 1536};  // how many bands, 256ths, at five places of the second
+constexpr int32_t PLACE[9] = {0, 102, 118, 192, 256, 320, 384, 448, 512};  // where on the fourth knob's turn those nine are; amber gives way to sea green quickly, since what lies between them is lime
+constexpr int32_t PART[5] = {120, 1000, 1750, 2800, 3850};  // half the width of the river, 256ths of an LED, at five places of the first knob
 constexpr int32_t WIND[5] = {0, 5200, 11500, 11500, 7000}, TURN[5] = {0, 1500, 5000, 12000, 22000}, VARY[5] = {16, 90, 160, 180, 180};  // how far the long bends and the short ones go, Q14, and how much the width comes and goes, at five places of the third
 
 float partK = 0.0f, banksK = 2.0f, bendK = 0.0f, tintK = 0.06f;  // where the Lab opens them
@@ -90,7 +90,9 @@ static int32_t pick(const int32_t* T, int32_t k) {
 }
 // the 256 steps of a band, unlit to lit, for where the fourth knob is
 static void dye(const uint32_t (*S)[5], int32_t k, uint32_t* out) {
-  const int32_t n = imin(7, (k + 256) >> 6), u = (k + 256 - n * 64) * 4;
+  int32_t n = 0;
+  while (n < 7 && k + 256 >= PLACE[n + 1]) n++;
+  const int32_t u = ((k + 256 - PLACE[n]) * 256) / (PLACE[n + 1] - PLACE[n]);
   for (int32_t j = 0; j < 4; j++) {
     int32_t p[3], d[3];
     for (int32_t b = 0; b < 3; b++) {
@@ -147,7 +149,8 @@ void update(float dt, const InputFrame& input) {
 
 void draw() {
   if (dyed != k_[3]) dyed = k_[3], dye(INK, dyed, col), dye(ODD, dyed, odd);
-  const int32_t wide = (pick(PART, (k_[0] + 256) * 2) * (256 + (breath_ >> 9))) >> 8, bend = (k_[2] + 256) * 2, a = pick(WIND, bend), b = pick(TURN, bend), vary = (pick(VARY, bend) * imax(40, 256 - (wide >> 5))) >> 8, count = pick(COUNT, k_[1]);
+  const int32_t wide = imin(4600, (pick(PART, (k_[0] + 256) * 2) * (256 + ((breath_ * 3) >> 10))) >> 8), bend = (k_[2] + 256) * 2, a = pick(WIND, bend), b = pick(TURN, bend), vary = (pick(VARY, bend) * imax(40, 256 - (wide >> 5))) >> 8, count = 256 + ((k_[1] * 3) >> 1), reach = 6700 - (imax(0, wide - 1750) >> 2) - imax(0, count - 1024);
+  const int32_t broad = 3500 + imin(0, k_[0] * 2);  // a band is no broader where the river is narrow
   // Where the banks are on every row. The river winds by a long bend and two short ones that go by at their own pace, so it is
   // never the same way twice, and however far it swings there is room left for a bank on either side.
   const int32_t p0 = (int32_t)(ph[0] >> 16), p1 = (int32_t)(ph[1] >> 16), p2 = (int32_t)(ph[2] >> 16), p3 = (int32_t)(ph[3] >> 16), p4 = (int32_t)(ph[4] >> 16), p5 = (int32_t)(ph[5] >> 16);
@@ -155,7 +158,7 @@ void draw() {
     const int32_t w = imin(5400, (wide * (256 + ((vary * ((sin14(y * 610 + p3) >> 1) + (sin14(y * 1130 - p2 + 9000) >> 1))) >> 14))) >> 8);
     const int32_t far = clip((((a * sin14(y * 350 + p0)) >> 14) * 3 + ((b * sin14(y * 790 + p1)) >> 14) * 3 + ((b * sin14(y * 1270 - p2)) >> 14)) >> 2, -24576, 24576);
     const int32_t way = far - ((((((far * far) >> 14) * far) >> 14) * 2427) >> 14);  // eased, so that it slows down where it can go no further
-    const int32_t mid = 8064 + (((6700 - w) * way) >> 14);
+    const int32_t mid = 8064 + (((reach - w) * way) >> 14);
     bank[0][y + 1] = mid - w, bank[1][y + 1] = mid + w;
   }
 
@@ -166,7 +169,7 @@ void draw() {
     for (int32_t side = 0; side < 2; side++) {
       const int32_t* const B = bank[side];
       const int32_t edge = B[y + 1], room = side ? 16128 - edge : edge, slant = imin(640, hyp(256, iabs(B[y + 2] - B[y]) >> 1));
-      const int32_t many = clip(count - 256 * side, 0, 256) + clip(count - 512 - 256 * side, 0, 256) + clip(count - 1024 - 256 * side, 0, 256);
+      const int32_t many = clip(count - 256 * side, 0, 256) + clip(count - 512 - 256 * side, 0, 256) + clip(count - 1024 - 256 * side, 0, 256) + clip(count - 1536 - 256 * side, 0, 256);
       if (many <= 0) continue;
       const int32_t pitch = imin(4300, (room - 256) * 256 / many);
       int32_t from = 0;
@@ -176,12 +179,18 @@ void draw() {
         const int32_t next = from + ((pitch * here) >> 8) + ((sin14(y * 480 + p4 + n * 15000) * pitch) >> 17);
         const bool last = count - 256 * (n + 2) <= 0, mine = n == GUEST;
         // the light on it comes and goes along the edge, and where there is more of it it reaches further from the edge
-        const int32_t lamp = clip(140 + ((sin14(y * 560 + p4 + n * 23000) * 130 + sin14(y * 930 - p5 + n * 39000) * 90) >> 14), 0, 256), light = mix(mine ? 0 : n < 2 ? 92 : 44, 256, (((lamp * lamp) >> 8) * (768 - 2 * lamp)) >> 8);
+        const int32_t lamp = clip(140 + ((sin14(y * 520 + p4 + n * 23000) * 122 + sin14(y * 830 - p5 + n * 39000) * 84) >> 14), 0, 256);
+        int32_t light = mix(n < 2 ? 92 : 44, 256, (((lamp * lamp) >> 8) * (768 - 2 * lamp)) >> 8);
+        // the odd one comes and goes more slowly than the others, and is dark where it runs off the panel
+        if (mine) {
+          const int32_t v = imin(256, 156 + ((sin14(y * 380 + p4 + 3400) * 112) >> 14));
+          light = (((v * v) >> 8) * imin(256, imin(y, H_ - 1 - y) * 14)) >> 8;
+        }
         const int32_t full = (light * here * (mine ? 225 : 256)) >> 16;
-        const int32_t reach = imax(400, imin(((mine ? 1700 : 3500) * (90 + light) * slant) >> 16, (last ? room - 128 : next) - from - 420)), inv = 4194304 / reach;
+        const int32_t len = imax(440, imin(((mine ? 1700 : broad) * (170 + ((light * 170) >> 8)) * slant) >> 16, (last ? room - 128 : next) - from - 420)), inv = 4194304 / len;
         const uint32_t* const C = mine ? odd : col;
         const int32_t at = side ? edge + from : edge - from, soft = 65536 / slant;
-        const int32_t x0 = imax(0, (side ? at - 200 : at - reach + 255) >> 8), x1 = imin(W_ - 1, (side ? at + reach : at + 200) >> 8);
+        const int32_t x0 = imax(0, (side ? at - 200 : at - len + 255) >> 8), x1 = imin(W_ - 1, (side ? at + len : at + 200) >> 8);
         for (int32_t x = x0; x <= x1; x++) {
           const int32_t e = side ? x * 256 - at : at - x * 256, q = 256 - ((imax(0, e) * inv) >> 14), lit = (((full * q) >> 8) * q) >> 8, f = clip(((e + 128) * soft) >> 8, 0, 256);
           if (f <= 0 || lit <= 6) continue;
