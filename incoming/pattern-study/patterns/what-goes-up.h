@@ -318,7 +318,7 @@ void draw() {
         uint32_t c = tone(v, q);  // nothing in front of it, and nothing to be seen behind
         out[x] = c, row[x] = 1;
         while (d >= 32 && done < x) {  // well inside, every second LED or every fourth, and halves between
-          const int32_t by = d >= 96 && x + 4 <= x1 && (row[x + 1] | row[x + 2] | row[x + 3] | row[x + 4]) == OPEN ? 4 : 2;
+          const int32_t by = d >= 176 && x + 4 <= x1 && (row[x + 1] | row[x + 2] | row[x + 3] | row[x + 4]) == OPEN ? 4 : 2;
           if (x + by > x1 || (row[x + 1] | row[x + 2]) != OPEN) break;
           d = a.look(x + by, v, q, at);
           if (d < 16) {
@@ -327,7 +327,7 @@ void draw() {
           }
           const uint32_t next = tone(v, q);
           uint32_t mid = between(c, next);
-          if (by == 4 && d < 96) a.look(x + 2, v, q, at), mid = tone(v, q);  // the seam is near, and it is no straight line
+          if (by == 4 && d < 176) a.look(x + 2, v, q, at), mid = tone(v, q);  // the seam is near, and it is no straight line
           if (by == 4)
             out[x + 1] = between(c, mid), out[x + 2] = mid, out[x + 3] = between(mid, next), row[x + 3] = row[x + 4] = 1;
           else

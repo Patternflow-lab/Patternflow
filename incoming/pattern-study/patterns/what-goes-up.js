@@ -11,7 +11,7 @@
 // ===============================
 // @matrix 64x128
 // @knobs Fan=-1..1, Arches=1..4, Point=-1..1, Fall=-1..1
-// Knob 1: Fan. How far behind the last arch each next one leans. At -1 they sway as one sheaf; at 1 they turn round each other from the foot to the top.
+// Knob 1: Fan. How far behind the last arch each next one leans. At -1 they sway as one sheaf; at 1 each leans its own way and the nest comes apart.
 // Knob 2: Arches. How many, from a few wide ones to a dense nest.
 // Knob 3: Point. The shape of an arch, from a flat broad vault through a round one to a sharp lancet.
 // Knob 4: Fall. How the light is parted. At -1 every arch glows from end to end; at 1 it goes over in single drops with the dark between them.
@@ -166,7 +166,7 @@ export function draw(display, params) {
         let c = tone(v, q); // nothing in front of it, and nothing to be seen behind
         out[x] = c, row[x] = 1;
         while (d >= 32 && done < x) { // well inside, every second LED or every fourth, and halves between
-          const by = d >= 96 && x + 4 <= x1 && (row[x + 1] | row[x + 2] | row[x + 3] | row[x + 4]) === OPEN ? 4 : 2;
+          const by = d >= 176 && x + 4 <= x1 && (row[x + 1] | row[x + 2] | row[x + 3] | row[x + 4]) === OPEN ? 4 : 2;
           if (x + by > x1 || (row[x + 1] | row[x + 2]) !== OPEN) break;
           d = deep(x + by);
           if (d < 16) {
@@ -176,7 +176,7 @@ export function draw(display, params) {
           look(d);
           const to = tone(v, q);
           let mid = between(c, to);
-          if (by === 4 && d < 96) look(deep(x + 2)), mid = tone(v, q); // the seam is near, and it is no straight line
+          if (by === 4 && d < 176) look(deep(x + 2)), mid = tone(v, q); // the seam is near, and it is no straight line
           if (by === 4) out[x + 1] = between(c, mid), out[x + 2] = mid, out[x + 3] = between(mid, to), row[x + 3] = row[x + 4] = 1;
           else out[x + 1] = mid;
           row[x + 1] = row[x + 2] = 1, x += by, out[x] = c = to;
