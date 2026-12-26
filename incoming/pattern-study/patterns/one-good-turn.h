@@ -45,11 +45,11 @@ constexpr uint32_t CLOCK = 0xfffff, QUARTER = 1073741824;
 constexpr int32_t THICK = 770, THIN = 380, FINE = 190;  // the thread from its middle to its edge, 256ths of an LED, and how fine it may get where it is steep
 constexpr int32_t TURN = 1080000, ROAM = 1400000, RISE = 900000;  // about a minute a round, and as slow from side to side and up and down
 constexpr uint32_t SAILS[5][6] = {  // five sails, dark to bright
-  {0x000000, 0x5b1b11, 0xc97033, 0xe5bd48, 0xefe151, 0xf7f39f},
-  {0x000000, 0x191255, 0x942754, 0xc53e4a, 0xd57a55, 0xe7b980},
+  {0x000000, 0x611c12, 0xd07534, 0xe6bf48, 0xefe151, 0xf7f39f},
+  {0x000000, 0x191255, 0x942856, 0xc53b51, 0xd47459, 0xe6b57f},
   {0x000000, 0x181851, 0x3f2b95, 0x953dae, 0xca4f88, 0xe29bb1},
   {0x000000, 0x10104e, 0x2c2299, 0x5046bf, 0x798ad3, 0xb5cdea},
-  {0x000000, 0x08114d, 0x183ab5, 0x2d8bca, 0x3cc4da, 0xa2f0ec},
+  {0x000000, 0x070d4c, 0x1633b3, 0x2b84c9, 0x3cc1d9, 0x96ecee},
 };
 constexpr uint32_t THREADS[5][6] = {  // and the thread each goes with
   {0x000000, 0x1f1356, 0x4d32aa, 0x8669cd, 0xbca8e2, 0xe2d8f2},
@@ -103,7 +103,7 @@ static void place(Pose& p) {
   p.inv = 67108864 / p.reach;
   p.curl = (bent * (170 + ((sine(lean) * 86) >> 14))) >> 8, p.bend = (p.reach * p.curl) >> 8;
   p.x = 8192 + ((sine(roam) * 4200) >> 14), p.y = 16384 + ((sine(rise) * 7600) >> 14);
-  p.near_ = (sine(grow) * 72) >> 14;
+  p.near_ = (sine(grow) * 62) >> 14;
   const int32_t vx = ((cosine(roam) * 4200) >> 14) * (ROAM >> 10), vy = ((cosine(rise) * 7600) >> 14) * (RISE >> 10);  // how fast its middle goes, in the units of its turning
   p.rest = clip(((((vx >> 9) * n - (vy >> 9) * c) >> 14) * 4096) / ((((rate >> 10) * p.reach) >> 9) + 1), -9000, 9000);
   p.steep = (bent * 23) >> 3, p.wide = imax(THICK, (FINE * slant(p, 4400)) >> 8);
@@ -116,7 +116,7 @@ static inline Spot side(const Pose& p, int32_t X, int32_t Y) {
   const int32_t u = (X * p.inv) >> 14, w = clip(u, -4300, 4300), z = (w * w) >> 12;
   return {Y - ((((w * (z - 1843)) >> 12) * p.bend) >> 12), u, z};
 }
-static inline int32_t strong(const Pose& p, int32_t u) { return (ease(clip(((4200 - iabs(u)) * 57) >> 9, 0, 256)) * (184 + ((u * p.near_) >> 12))) >> 8; }  // how strong the thread is there: it thins away to its ends, and one end is nearer
+static inline int32_t strong(const Pose& p, int32_t u) { return (ease(clip(((4200 - iabs(u)) * 57) >> 9, 0, 256)) * (194 + ((u * p.near_) >> 12))) >> 8; }  // how strong the thread is there: it thins away to its ends, and one end is nearer
 static inline int32_t since(uint32_t m) { return imin(512, (imin(LONGEST, (int32_t)((now_ - (m >> 12)) & CLOCK)) * stay) >> 15); }  // which part of its stay a mark is in
 static inline int32_t past(const Pose& p, int32_t u) { return ((((iabs(u) - 4300) * p.reach) >> 16) * p.along) >> 12; }  // how many LEDs of a row lie beyond the end of the thread from here
 
@@ -161,14 +161,14 @@ static void step(int32_t ticks) {
     roam += ROAM, rise += RISE, grow += 730000, sway += 1310000, lean += 940000, drift += 239000;
     now_ = (now_ + PAST) & CLOCK;
   }
-  const int32_t t = k_[1] - 256, peak = k_[2] < 0 ? mix(3800, 260, -k_[2]) : mix(3800, 9600, k_[2]), tail = t < 256 ? mix(1500, 16500, t) : mix(16500, 27000, t - 256);  // the sail is brightest 4 seconds behind the thread, 0.3 to 10, and gone 17 after that, 1.6 to 28
-  const int32_t slow = clip(t - 256, 0, 256) >> 1, up = 16777216 / peak, down = 16777216 / tail, melt = (380000 / tail) * ticks, span = peak + tail;
+  const int32_t t = k_[1] - 256, peak = k_[2] < 0 ? mix(3800, 260, -k_[2]) : mix(3800, 9600, k_[2]), tail = t < 256 ? mix(1500, 12000, t) : mix(12000, 27000, t - 256);  // the sail is brightest 4 seconds behind the thread, 0.3 to 10, and gone 13 after that, 1.6 to 28
+  const int32_t up = 16777216 / peak, down = 16777216 / tail, melt = (380000 / tail) * ticks, span = peak + tail;
   stay = 16777216 / span;
   for (int32_t i = 0; i < 512; i++) {  // how bright the sail is, 1024ths, over the 512 parts of its stay
     const int32_t age = (i * span) >> 9;
     if (age < peak) { glow[i] = (int16_t)(4 * ease(clip(((age * up) >> 15) - 256, 0, 256))); continue; }
     const int32_t v = clip(((span - age) * down) >> 16, 0, 256);
-    glow[i] = (int16_t)(4 * mix((v * v) >> 8, v, slow));
+    glow[i] = (int16_t)(4 * ((v * v + v * 256) >> 9));
   }
   uint16_t* l = left_;
   for (int32_t i = 0; i < W_ * H_; i++, l++) if (*l) *l = (uint16_t)imax(0, *l - ((*l * melt) >> 12) - 1);

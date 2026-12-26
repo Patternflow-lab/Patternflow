@@ -32,11 +32,11 @@ const sine = (a) => { const i = a >>> 22, f = (a >>> 14) & 255; return SIN[i] * 
 const cosine = (a) => sine((a + QUARTER) | 0);
 const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
 const SAILS = [ // five sails, dark to bright: gold, vermilion where it opens, violet, indigo, blue
-  [0x000000, 0x5b1b11, 0xc97033, 0xe5bd48, 0xefe151, 0xf7f39f],
-  [0x000000, 0x191255, 0x942754, 0xc53e4a, 0xd57a55, 0xe7b980],
+  [0x000000, 0x611c12, 0xd07534, 0xe6bf48, 0xefe151, 0xf7f39f],
+  [0x000000, 0x191255, 0x942856, 0xc53b51, 0xd47459, 0xe6b57f],
   [0x000000, 0x181851, 0x3f2b95, 0x953dae, 0xca4f88, 0xe29bb1],
   [0x000000, 0x10104e, 0x2c2299, 0x5046bf, 0x798ad3, 0xb5cdea],
-  [0x000000, 0x08114d, 0x183ab5, 0x2d8bca, 0x3cc4da, 0xa2f0ec],
+  [0x000000, 0x070d4c, 0x1633b3, 0x2b84c9, 0x3cc1d9, 0x96ecee],
 ];
 const THREADS = [ // and the thread each goes with: violet, ice, and three corals
   [0x000000, 0x1f1356, 0x4d32aa, 0x8669cd, 0xbca8e2, 0xe2d8f2],
@@ -54,7 +54,7 @@ function place(s, p) {
   p.inv = Math.floor(67108864 / p.reach);
   p.curl = (bent * (170 + ((sine(s.lean) * 86) >> 14))) >> 8, p.bend = (p.reach * p.curl) >> 8;
   p.x = 8192 + ((sine(s.roam) * 4200) >> 14), p.y = 16384 + ((sine(s.rise) * 7600) >> 14);
-  p.near = (sine(s.grow) * 72) >> 14;
+  p.near = (sine(s.grow) * 62) >> 14;
   const vx = ((cosine(s.roam) * 4200) >> 14) * (ROAM >> 10), vy = ((cosine(s.rise) * 7600) >> 14) * (RISE >> 10); // how fast its middle goes, in the units of its turning
   p.rest = clip(Math.trunc(((((vx >> 9) * n - (vy >> 9) * c) >> 14) * 4096) / ((((s.rate >> 10) * p.reach) >> 9) + 1)), -9000, 9000);
   p.steep = (bent * 23) >> 3, p.wide = Math.max(THICK, (FINE * slant(p, 4400)) >> 8);
@@ -66,7 +66,7 @@ function side(p, X, Y) {
   O.u = u, O.z = z, O.f = Y - ((((w * (z - 1843)) >> 12) * p.bend) >> 12);
 }
 const slant = (p, z) => { const a = (Math.abs(3 * z - 1843) * p.curl) >> 12, b = Math.min(a, 256); return Math.max(a, 256) + ((b * b * 106) >> 16); }; // how much longer than its shadow the thread is there, 256ths
-const strong = (p, u) => (ease(clip(((4200 - Math.abs(u)) * 57) >> 9, 0, 256)) * (184 + ((u * p.near) >> 12))) >> 8; // how strong the thread is there: it thins away to its ends, and one end is nearer
+const strong = (p, u) => (ease(clip(((4200 - Math.abs(u)) * 57) >> 9, 0, 256)) * (194 + ((u * p.near) >> 12))) >> 8; // how strong the thread is there: it thins away to its ends, and one end is nearer
 const since = (s, m) => Math.min(512, (Math.min(LONGEST, (s.now - (m >>> 12)) & CLOCK) * s.stay) >> 15); // which part of its stay a mark is in
 const past = (p, u) => ((((Math.abs(u) - 4300) * p.reach) >> 16) * p.along) >> 12; // how many LEDs of a row lie beyond the end of the thread from here
 function sweep(s, a, b, ticks) { // marks every LED the thread went over between two places
@@ -107,12 +107,12 @@ function step(s, ticks) {
     s.roam = (s.roam + ROAM) | 0, s.rise = (s.rise + RISE) | 0, s.grow = (s.grow + 730000) | 0, s.sway = (s.sway + 1310000) | 0, s.lean = (s.lean + 940000) | 0, s.drift = (s.drift + 239000) | 0;
     s.now = (s.now + PAST) & CLOCK;
   }
-  const t = k[1] - 256, peak = k[2] < 0 ? mix(3800, 260, -k[2]) : mix(3800, 9600, k[2]), tail = t < 256 ? mix(1500, 16500, t) : mix(16500, 27000, t - 256); // the sail is brightest 4 seconds behind the thread, 0.3 to 10, and gone 17 after that, 1.6 to 28
-  const slow = clip(t - 256, 0, 256) >> 1, up = Math.floor(16777216 / peak), down = Math.floor(16777216 / tail), melt = Math.floor(380000 / tail) * ticks;
+  const t = k[1] - 256, peak = k[2] < 0 ? mix(3800, 260, -k[2]) : mix(3800, 9600, k[2]), tail = t < 256 ? mix(1500, 12000, t) : mix(12000, 27000, t - 256); // the sail is brightest 4 seconds behind the thread, 0.3 to 10, and gone 13 after that, 1.6 to 28
+  const up = Math.floor(16777216 / peak), down = Math.floor(16777216 / tail), melt = Math.floor(380000 / tail) * ticks;
   s.span = peak + tail, s.stay = Math.floor(16777216 / s.span);
   for (let i = 0; i < 512; i++) { // how bright the sail is, 1024ths, over the 512 parts of its stay
     const age = (i * s.span) >> 9, v = clip(((s.span - age) * down) >> 16, 0, 256);
-    glow[i] = 4 * (age < peak ? ease(clip(((age * up) >> 15) - 256, 0, 256)) : mix((v * v) >> 8, v, slow));
+    glow[i] = 4 * (age < peak ? ease(clip(((age * up) >> 15) - 256, 0, 256)) : (v * v + v * 256) >> 9);
   }
   for (let i = 0; i < W * H; i++) if (left[i]) left[i] = Math.max(0, left[i] - ((left[i] * melt) >> 12) - 1);
   s.at.reverse();
