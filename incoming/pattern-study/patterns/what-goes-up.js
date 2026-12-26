@@ -2,11 +2,11 @@
 // Title:   What Goes Up
 // Family:  light
 // Fabric:  arches
-// Idea:    Light climbs one side of a nest of arches in jade, slows down at the top, and falls the other side in gold. The arches lean one after another, so they open and close like a hand of cards, and each one hides a little of those behind it
+// Idea:    Light climbs one side of a nest of arches in jade, slows down at the top, and falls the other side in gold. The arches lean one after another, so they open and close like a hand of cards, and each one hides what it covers of those behind it
 // Author:  patternflow-lab
 // Date:    2026-12-26
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 719; arches drawn row by row from the front to the back, each a rim, a glow inside it and a shade over the ones behind, and light that keeps the time of a thrown ball
+// Lineage: original, pattern round 719; arches drawn row by row from the front to the back, each a dark seam and a body of light that hides the ones behind, and light that keeps the time of a thrown ball
 // Round:   719
 // ===============================
 // @matrix 64x128
@@ -21,7 +21,7 @@
 //
 const W = 64, H = 128, TICK = 16667, BASE = 37376, MOST = 12, THROWS = 3, OPEN = 256 << 22; // microseconds, 60 ticks a second; where the arches stand, 256ths of an LED down; how many arches and how many handfuls at once; an LED with nothing on it yet
 const JADE = [0x000000, 0x0a1e1a, 0x1f5c4c, 0x86c0a0, 0xfff6dc], GOLD = [0x000000, 0x201808, 0x6a5020, 0xd8b468, 0xfff6dc]; // what a level of light looks like going up, and coming down
-const GO = [1481000, 421000, 581000, 2620000, 1937000]; // the slow angles, 4294967296ths of a turn in a tick
+const GO = [1300000, 421000, 581000, 2620000, 1937000]; // the slow angles, 4294967296ths of a turn in a tick
 const FROM = [3937053355, 0, 0, 1500000000, 2500000000]; // where they start
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const root = (v) => { let r = 0; for (let b = 1 << 15; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b; return r; };
@@ -43,12 +43,11 @@ const ramp = (S) => Uint32Array.from({ length: LIT }, (_, i) => {
   return c;
 });
 const UP = ramp(JADE), DOWN = ramp(GOLD), PART = Int32Array.from({ length: LIT }, (_, i) => Math.floor(65536 / Math.max(1, i)));
-const ACROSS = new Uint32Array(1024); // from an LED outside the rim inward, 32nds of an LED: the rim, the glow inside it, and what is left of the light behind, 256ths each
-for (let i = 0, e = 16384, g = 16777216; i < 1024; i++) {
-  const d = i - 32, over = clip((d + 16) * 32, 0, 1024), rim = (over * (e >> 6)) >> 10, glow = (over * (g >> 16)) >> 10;
-  if (d >= 26) e = (e * 64400) >> 16;
-  if (d >= 0) g -= g >> 7;
-  ACROSS[i] = rim | (glow << 9) | ((256 - (over >> 2)) << 18);
+const ease = (a, b, v) => { const u = clip(Math.floor(((v - a) * 256) / (b - a)), 0, 256); return (u * u * (768 - 2 * u)) >> 16; };
+const ACROSS = new Uint32Array(1024); // from an LED outside the edge inward, 32nds of an LED: a dark seam, a body that is brightest five LEDs in and sinks to nothing at fourteen, and what is left of the light behind, 256ths each
+for (let i = 0; i < 1024; i++) {
+  const d = i - 32, over = clip((d + 16) * 32, 0, 1024), body = 77 + ((179 * ease(16, 144, d) * (256 - ease(160, 448, d))) >> 16) - ((77 * ease(192, 448, d)) >> 8);
+  ACROSS[i] = ((over * body) >> 10) | ((256 - (over >> 2)) << 9);
 }
 const FLIGHT = new Int32Array(1025); // when the light is so high, 1024ths of the top: it keeps the time of a thrown ball, fast at the foot and slow at the top. 16384ths of the way over
 for (let u = 0, i = 0; u <= 8192; u += 2) { const s = sin((u + ((sin(u << 2) * 1434) >> 14)) << 1); while (i <= 1024 && i * 16 <= s) FLIGHT[i++] = u; if (u === 8192) while (i <= 1024) FLIGHT[i++] = u; }
@@ -58,7 +57,7 @@ const ints = (n) => new Int32Array(n);
 const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), ph: new Uint32Array(5), tick: 0, age: ints(THROWS).fill(1 << 20), next: 0, point: 1 << 20, wide: ints(1025), run: ints(1024), row: new Uint32Array(W), out: new Uint32Array(W) });
 
 function shape(s) { // how wide an arch is at each height, squared, Q14
-  const p = s.k[2], a = Math.abs(p);
+  const p = s.k[2], a = p < 0 ? -p : (p * 220) >> 8; // never all the way to a point
   s.point = p;
   for (let i = 0; i <= 1024; i++) {
     const h = i * 16, h2 = (h * h) >> 14, round = root((16384 - h2) << 14);
@@ -97,9 +96,9 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   const s = params.st, { k, wide, run, row, out, age } = s, [p0, p1, p2, p3, p4] = Array.from(s.ph, (v) => v >>> 16);
   if (s.point !== k[2]) shape(s);
-  const count = 576 + ((k[1] * 15) >> 3), part = 20 + (((k[3] + 256) * 300) >> 9);
+  const count = 576 + ((k[1] * 15) >> 3), part = 60 + (((k[3] + 256) * 300) >> 9);
   const lag = 37548 + ((k[0] * (k[0] < 0 ? 25000 : 27000)) >> 8) + ((sin(p2) * 8344) >> 14), swing = 256 + ((k[0] * 50) >> 8), turn = p0 + ((sin(p1) * 9387) >> 14);
-  const squeeze = 256 - ((Math.max(0, k[2]) * 40) >> 8);
+  const stretch = 256 + ((Math.max(0, k[2]) * 20) >> 8);
   const high = (o, v) => ((BASE - v) * o.inv) >> 16; // 16384ths of the arch's height
   const E = (o, v) => { const u = Math.min(32768, high(o, v)), h = u > 16384 ? 32768 - u : u, i = h >> 4, w = wide[i] + (((wide[Math.min(1024, i + 1)] - wide[i]) * (h & 15)) >> 4); return ((u > 16384 ? -w : w) * o.w2) >> 10; }; // half its width, squared; it goes on under nought above the top
   const X = (o, v) => { const u = Math.min(16384, high(o, v)); return o.c + ((o.lean * ((u * (6554 + ((u * 9830) >> 14))) >> 14)) >> 14); }; // where its middle is
@@ -114,7 +113,7 @@ export function draw(display, params) {
     const z = Math.floor(((2 * i + 1) * 524288) / count); // 4096ths
     if (z > 4300) break;
     const th = turn - ((z * lag) >> 12), c = 8192 + ((sin(th + 16384) * 13 * swing) >> 14), lean = (sin(th) * 17 * swing) >> 14;
-    const w = (((3072 + ((z * 54) >> 4)) * squeeze) >> 8) + ((sin(p3 - ((z * 52152) >> 12)) * 384) >> 14), h = 10240 + ((z * 128) >> 4) + ((sin(p4 - ((z * 41722) >> 12)) * 1280) >> 14);
+    const w = (((3072 + ((z * 54) >> 4)) * stretch) >> 8) + ((sin(p3 - ((z * 52152) >> 12)) * 384) >> 14), h = 10240 + ((z * 128) >> 4) + ((sin(p4 - ((z * 41722) >> 12)) * 1280) >> 14);
     const o = { c, lean, w2: (w * w) >> 12, inv: Math.floor(1073741824 / h), top: Math.max(0, (BASE - h) >> 8), at: (Math.imul(s.tick, 30 + ((i * 5) & 7)) - i * 23456) & 262143, fade: clip((4300 - z) >> 1, 0, 256), e: 0, x: 0, above: 0, before: 0 };
     o.e = E(o, o.top * 256), o.x = X(o, o.top * 256), o.above = E(o, o.top * 256 - 256), o.before = X(o, o.top * 256 - 256);
     arches.push(o);
@@ -135,23 +134,23 @@ export function draw(display, params) {
       const u = Math.min(16384, high(o, y * 256)), j = u >> 4, t = FLIGHT[j] + (((FLIGHT[Math.min(1024, j + 1)] - FLIGHT[j]) * (u & 15)) >> 4), env = ((141 + ((((u * u) >> 14) * 128) >> 14)) * o.fade) >> 8;
       const glow = (t) => { // how much light passes there now
         const a = (((t * 7) >> 3) - o.at) & 262143, b = a >> 8, r = run[b] + (((run[(b + 1) & 1023] - run[b]) * (a & 255)) >> 8);
-        let g = Math.max(0, 140 + (((r - 140) * part) >> 8));
+        let g = Math.max(0, 120 + (((r - 120) * part) >> 8));
         for (let n = 0; n < THROWS; n++) { const d = ((age[n] - i * 4) * 60 - 1600 - t) >> 4, w = d < 0 ? 128 + d : 128 - Math.floor(d / 6); if (w > 0 && age[n] < 900) g += (w * w * 300) >> 14; } // a handful, and the tail behind it
         return (Math.min(420, g) * env) >> 8;
       };
       const gl = glow(t), gr = glow(16384 - t), tl = clip((t - 4096) >> 5, 0, 128), ql = (tl * tl * (768 - 2 * tl)) >> 16;
-      const rl = ((26 + ((gl * gl * 243) >> 16)) * 150) >> 8, rr = ((26 + ((gr * gr * 243) >> 16)) * 150) >> 8, bl = ((20 + gl) * 260) >> 8, br = ((20 + gr) * 260) >> 8;
+      const bl = Math.min(420, 10 + ((gl * 150) >> 8) + ((gl * gl * 240) >> 16)), br = Math.min(420, 10 + ((gr * 150) >> 8) + ((gr * gr * 240) >> 16));
       const over = Math.floor(43690 / Math.max(64, half)); // how fast one side goes over into the other
       let m = 0, v = 0, q = 0, done = -1;
-      const deep = (x) => { // how far inside the rim, 32nds of an LED, and m, how far over to the falling side
+      const deep = (x) => { // how far inside the edge, 32nds of an LED, and m, how far over to the falling side
         const dx = x * 256 - cx;
         m = clip(128 + ((dx * over) >> 8), 0, 256);
         return ((e - ((dx * dx) >> 8)) * (ml + (((mr - ml) * m) >> 8))) >> 18;
       };
       const look = (d) => { // how much light there is, and of which colour
         const a = ACROSS[Math.min(1023, d + 32)];
-        v = ((rl * 256 + (rr - rl) * m) * (a & 511) + (bl * 256 + (br - bl) * m) * ((a >> 9) & 511)) >> 16, q = (ql * 256 + (256 - 2 * ql) * m) >> 8;
-        return a >>> 18;
+        v = ((bl * 256 + (br - bl) * m) * (a & 511)) >> 16, q = (ql * 256 + (256 - 2 * ql) * m) >> 8;
+        return a >>> 9;
       };
       for (let x = x0; x <= x1; x++) {
         const there = row[x], left = there >>> 22;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: What Goes Up
 // Author:  patternflow-lab
-// Lineage: original, pattern round 719; arches drawn row by row from the front to the back, each a rim, a glow inside it and a shade over the ones behind, and light that keeps the time of a thrown ball
+// Lineage: original, pattern round 719; arches drawn row by row from the front to the back, each a dark seam and a body of light that hides the ones behind, and light that keeps the time of a thrown ball
 // Twin:    incoming/pattern-study/patterns/what-goes-up.js (the JavaScript is the source of truth)
 //
 // The device's copy of What Goes Up, in the form Pattern Lab's C++ export
@@ -9,16 +9,17 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. The panel is drawn a row at a time, and a row is one line of 64 sums.
-// An arch works out once a row how wide it is there, where its middle is and
-// how steep its rim runs on either side: two square roots and three divides.
-// The same row says how high the light is, and a table turns that into when it
-// was thrown, so how bright each side is costs one look-up. An LED is then a
-// square, a product that says how far it is from the rim, and one look-up for
-// the rim, the glow and the shade together. An LED that the arches in front
-// already hide is passed over. The sums become colour at the end of the row.
-// Nothing here is a float but the knobs, and nothing is allocated after
-// setup().
+// Cost. The panel is drawn a row at a time, and a row is a line of 64 sums and
+// a line of 64 colours. An arch works out once a row how wide it is there,
+// where its middle is and how steep its rim runs on either side: two square
+// roots from a table and three divides. The same row says how high the light
+// is, and a table turns that into when it was thrown, so how bright each side
+// is costs one look-up. An LED is then a square, a product that says how far
+// it is from the edge, one look-up for the light and the shade together,
+// and the colour. Well inside an arch only every second or every
+// fourth LED is worked out, and the ones between are halves. LEDs that the
+// arches in front already hide are passed over in one step. Nothing here is a
+// float but the knobs, and nothing is allocated after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -41,7 +42,7 @@ constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, BASE_ = 37376, MOST 
 constexpr uint32_t OPEN = 256u << 22;  // an LED with nothing on it yet
 constexpr uint32_t JADE[5] = {0x000000, 0x0a1e1a, 0x1f5c4c, 0x86c0a0, 0xfff6dc};  // what a level of light looks like going up
 constexpr uint32_t GOLD_[5] = {0x000000, 0x201808, 0x6a5020, 0xd8b468, 0xfff6dc};  // and coming down
-constexpr uint32_t GO[5] = {1481000, 421000, 581000, 2620000, 1937000};  // the slow angles, 4294967296ths of a turn in a tick
+constexpr uint32_t GO[5] = {1300000, 421000, 581000, 2620000, 1937000};  // the slow angles, 4294967296ths of a turn in a tick
 constexpr uint32_t FROM[5] = {3937053355u, 0, 0, 1500000000u, 2500000000u};  // where they start
 
 float fanK = 0.0f, archesK = 2.0f, pointK = 0.0f, fallK = 0.06f;  // where the Lab opens them
@@ -99,6 +100,11 @@ static uint32_t* ramp(const uint32_t* S) {
   return C;
 }
 
+static int32_t ease(int32_t a, int32_t b, int32_t v) {
+  const int32_t u = clip(imax(0, v - a) * 256 / (b - a), 0, 256);
+  return (u * u * (768 - 2 * u)) >> 16;
+}
+
 void setup() {
   if (!ACROSS) {
     if (!UP_) UP_ = ramp(JADE);
@@ -112,11 +118,9 @@ void setup() {
   }
   for (int32_t i = 0; i <= 1024; i++) ROOT[i] = (int16_t)root(i << 18);
   for (int32_t i = 0; i < 1024; i++) PART[i] = (uint16_t)(65536 / imax(2, i));
-  for (int32_t i = 0, e = 16384, g = 16777216; i < 1024; i++) {  // from an LED outside the rim inward, 32nds of an LED: the rim, the glow inside it, and what is left of the light behind, 256ths each
-    const int32_t d = i - 32, in = clip((d + 16) * 32, 0, 1024), rim = (in * (e >> 6)) >> 10, glow = (in * (g >> 16)) >> 10;
-    if (d >= 26) e = (e * 64400) >> 16;
-    if (d >= 0) g -= g >> 7;
-    ACROSS[i] = (uint32_t)rim | ((uint32_t)glow << 9) | ((uint32_t)(256 - (in >> 2)) << 18);
+  for (int32_t i = 0; i < 1024; i++) {  // from an LED outside the edge inward, 32nds of an LED: a dark seam, a body that is brightest five LEDs in and sinks to nothing at fourteen, and what is left of the light behind, 256ths each
+    const int32_t d = i - 32, in = clip((d + 16) * 32, 0, 1024), body = 77 + ((179 * ease(16, 144, d) * (256 - ease(160, 448, d))) >> 16) - ((77 * ease(192, 448, d)) >> 8);
+    ACROSS[i] = (uint32_t)((in * body) >> 10) | ((uint32_t)(256 - (in >> 2)) << 9);
   }
   for (int32_t u = 0, i = 0; u <= 8192; u += 2) {  // when the light is so high, 1024ths of the top: it keeps the time of a thrown ball, fast at the foot and slow at the top. 16384ths of the way over
     const int32_t s = sin14((u + ((sin14(u << 2) * 1434) >> 14)) << 1);
@@ -130,7 +134,7 @@ void setup() {
 
 // How wide an arch is at each height, squared, Q14.
 static void shape() {
-  const int32_t p = k_[2], a = iabs(p);
+  const int32_t p = k_[2], a = p < 0 ? -p : (p * 220) >> 8;  // never all the way to a point
   point = p;
   for (int32_t i = 0; i <= 1024; i++) {
     const int32_t h = i * 16, h2 = (h * h) >> 14, round = root((16384 - h2) << 14);
@@ -194,7 +198,7 @@ static inline int32_t steep(int32_t v, int32_t half) {
 // How much light passes a place on an arch now.
 static inline int32_t glow(int32_t t, const Arch& o, int32_t i, int32_t part, int32_t env, int32_t up) {
   const int32_t a = (((t * 7) >> 3) - o.at) & 262143, b = a >> 8, r = run_[b] + (((run_[(b + 1) & 1023] - run_[b]) * (a & 255)) >> 8);
-  int32_t g = imax(0, 140 + (((r - 140) * part) >> 8));
+  int32_t g = imax(0, 120 + (((r - 120) * part) >> 8));
   for (int32_t n = 0; up && n < THROWS; n++) {
     if (age[n] >= 900) continue;
     const int32_t d = ((age[n] - i * 4) * 60 - 1600 - t) >> 4, w = d < 0 ? 128 + d : 128 - d / 6;  // a handful, and the tail behind it
@@ -218,19 +222,19 @@ static inline uint32_t between(uint32_t a, uint32_t b) { return (a & b) + (((a ^
 
 // One arch on one row: what an LED of it needs.
 struct Row {
-  int32_t cx, e, over, ml, mr, rl, rr, bl, br, ql, qr;
-  // How far inside the rim an LED is, 32nds of an LED; how much light it has there, how far that is over to gold, and the look-up with what is left of the light behind.
+  int32_t cx, e, over, ml, mr, bl, br, ql, qr;
+  // How far inside the edge an LED is, 32nds of an LED; how much light it has there, how far that is over to gold, and the look-up with what is left of the light behind.
   inline __attribute__((always_inline)) int32_t look(int32_t x, int32_t& v, int32_t& q, uint32_t& a) const {
     const int32_t dx = x * 256 - cx, m = 128 + ((dx * over) >> 8), off = e - ((dx * dx) >> 8);
-    int32_t d, r, b;
+    int32_t d, b;
     if (m <= 0)
-      d = (off * ml) >> 18, r = rl * 256, b = bl * 256, q = ql;
+      d = (off * ml) >> 18, b = bl * 256, q = ql;
     else if (m >= 256)
-      d = (off * mr) >> 18, r = rr * 256, b = br * 256, q = qr;
+      d = (off * mr) >> 18, b = br * 256, q = qr;
     else
-      d = (off * (ml + (((mr - ml) * m) >> 8))) >> 18, r = rl * 256 + (rr - rl) * m, b = bl * 256 + (br - bl) * m, q = (ql * 256 + (qr - ql) * m) >> 8;
+      d = (off * (ml + (((mr - ml) * m) >> 8))) >> 18, b = bl * 256 + (br - bl) * m, q = (ql * 256 + (qr - ql) * m) >> 8;
     if (d <= -16) return d;
-    a = ACROSS[imin(1023, d + 32)], v = (r * (int32_t)(a & 511) + b * (int32_t)((a >> 9) & 511)) >> 16;
+    a = ACROSS[imin(1023, d + 32)], v = (b * (int32_t)(a & 511)) >> 16;
     return d;
   }
 };
@@ -240,9 +244,9 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t p0 = (int32_t)(ph[0] >> 16), p1 = (int32_t)(ph[1] >> 16), p2 = (int32_t)(ph[2] >> 16), p3 = (int32_t)(ph[3] >> 16), p4 = (int32_t)(ph[4] >> 16);
   if (point != k_[2]) shape();
-  const int32_t count = 576 + ((k_[1] * 15) >> 3), part = 20 + (((k_[3] + 256) * 300) >> 9);
+  const int32_t count = 576 + ((k_[1] * 15) >> 3), part = 60 + (((k_[3] + 256) * 300) >> 9);
   const int32_t lag = 37548 + ((k_[0] * (k_[0] < 0 ? 25000 : 27000)) >> 8) + ((sin14(p2) * 8344) >> 14), swing = 256 + ((k_[0] * 50) >> 8), turn = p0 + ((sin14(p1) * 9387) >> 14);
-  const int32_t squeeze = 256 - ((imax(0, k_[2]) * 40) >> 8);
+  const int32_t stretch = 256 + ((imax(0, k_[2]) * 20) >> 8);
   int32_t up = 0;  // how many handfuls are in the air
   for (int32_t i = 0; i < THROWS; i++) up += age[i] < 900;
   Arch arch[MOST];
@@ -250,7 +254,7 @@ void draw() {
   for (; n < MOST; n++) {  // from the inmost arch, which stands in front, to the widest
     const int32_t z = ((2 * n + 1) * 524288) / count;  // 4096ths
     if (z > 4300) break;
-    const int32_t th = turn - ((z * lag) >> 12), w = (((3072 + ((z * 54) >> 4)) * squeeze) >> 8) + ((sin14(p3 - ((z * 52152) >> 12)) * 384) >> 14), h = 10240 + ((z * 128) >> 4) + ((sin14(p4 - ((z * 41722) >> 12)) * 1280) >> 14);
+    const int32_t th = turn - ((z * lag) >> 12), w = (((3072 + ((z * 54) >> 4)) * stretch) >> 8) + ((sin14(p3 - ((z * 52152) >> 12)) * 384) >> 14), h = 10240 + ((z * 128) >> 4) + ((sin14(p4 - ((z * 41722) >> 12)) * 1280) >> 14);
     Arch& o = arch[n];
     o.c = 8192 + ((sin14(th + 16384) * 13 * swing) >> 14), o.lean = (sin14(th) * 17 * swing) >> 14;
     o.w2 = (w * w) >> 12, o.inv = 1073741824 / h, o.top = imax(0, (BASE_ - h) >> 8);
@@ -279,8 +283,8 @@ void draw() {
       const int32_t ml = 4194304 / nl, mr = 4194304 / nr;
       const int32_t u = imin(16384, high(o, y * 256)), j = u >> 4, t = FLIGHT[j] + (((FLIGHT[imin(1024, j + 1)] - FLIGHT[j]) * (u & 15)) >> 4), env = ((141 + ((((u * u) >> 14) * 128) >> 14)) * o.fade) >> 8;
       const int32_t gl = glow(t, o, i, part, env, up), gr = glow(16384 - t, o, i, part, env, up), tl = clip((t - 4096) >> 5, 0, 128), ql = (tl * tl * (768 - 2 * tl)) >> 16;
-      const int32_t rl = ((26 + ((gl * gl * 243) >> 16)) * 150) >> 8, rr = ((26 + ((gr * gr * 243) >> 16)) * 150) >> 8, bl = ((20 + gl) * 260) >> 8, br = ((20 + gr) * 260) >> 8;
-      const Row a = {cx, e, 43690 / imax(64, half), ml, mr, rl, rr, bl, br, ql, 256 - ql};  // over: how fast one side goes over into the other
+      const int32_t bl = imin(420, 10 + ((gl * 150) >> 8) + ((gl * gl * 240) >> 16)), br = imin(420, 10 + ((gr * 150) >> 8) + ((gr * gr * 240) >> 16));
+      const Row a = {cx, e, 43690 / imax(64, half), ml, mr, bl, br, ql, 256 - ql};  // over: how fast one side goes over into the other
       int32_t d = 0, v = 0, q = 0, done = -1, d2 = 0, v2 = 0, q2 = 0;
       uint32_t at = 0, at2 = 0;
       for (int32_t x = x0; x <= x1; x++) {
@@ -297,7 +301,7 @@ void draw() {
           d = a.look(x, v, q, at);
         if (d < 16 || there != OPEN) {
           if (d > -16) {
-            const int32_t some = (v * left) >> 8, gold = (some * q) >> 8, still = (left * (int32_t)(at >> 18)) >> 8;
+            const int32_t some = (v * left) >> 8, gold = (some * q) >> 8, still = (left * (int32_t)(at >> 9)) >> 8;
             const uint32_t sum = ((there & 4194303u) + (uint32_t)(some - gold) + ((uint32_t)gold << 11)) | 1u;
             row[x] = sum + ((uint32_t)still << 22);
             if (still < 6) {  // hidden from here on, so this is what it shows
