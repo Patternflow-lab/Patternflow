@@ -2,7 +2,7 @@
 // Title:   Common Ground
 // Family:  glass
 // Fabric:  panes
-// Idea:    Round panes of glass hang in a row down the panel, an amber one and a violet one in turn, and each leans slowly round like a coin about to lie down. Each is dark on one side and climbs through its own deep colour to clear light at the other edge. Where an amber one passes a violet one the light goes through both and turns gold, so what you see is the shape they have in common: a petal, a seed, a sliver
+// Idea:    Round panes of glass hang in a row down the panel, an amber one and a violet one in turn, two large and the others small and dimmer, and each leans slowly round like a coin about to lie down. Each is dark on one side and climbs through its own deep colour to clear light at the other edge. Where an amber one passes a violet one the light goes through both and turns gold, so what you see is the shape they have in common: a petal, a seed, a sliver
 // Author:  patternflow-lab
 // Date:    2026-12-26
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -20,13 +20,13 @@
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
 const W = 64, H = 128, TICK = 16667, MOST = 5; // microseconds, 60 ticks a second; how many panes at most
-const WIDE = [7300, 7900, 6500, 6300, 6100], COOL = [1, 0, 0, 1, 1]; // half the width of each pane, 256ths of an LED, and which are violet
+const WIDE = [7600, 8200, 5500, 5400, 5400], COOL = [1, 0, 0, 1, 1], PALE = [256, 256, 205, 205, 205]; // half the width of each pane, 256ths of an LED, which are violet, and how much of the light each has: two are large and bright, the others small and further off
 const SIDE = [1500, -1300, -1600, 1700, 1700], ROAM = [900, 1100, 1000, 900, 1000], STRAY = [1500, 1700, 1900, 1800, 1600]; // how far to the side each hangs, and how far it strays up and down, and across
 const DOWN = [3, 1, 0, 2, 4], ORDER = [0, 1, 2, 3, 4]; // who hangs under whom, and who turns first when they are flicked
-const AMBER = [0x000000, 0x34060a, 0xb43408, 0xffa81c, 0xfff2b0], VIOLET = [0x000000, 0x12064c, 0x4014b4, 0x8c58fc, 0xe4d0ff]; // what a level of light looks like where amber is the stronger, and where violet is
+const AMBER = [0x000000, 0x30080a, 0xa03c08, 0xffa424, 0xfff2b4], VIOLET = [0x000000, 0x0e0644, 0x3416a0, 0x7450ec, 0xd4c4ff]; // what a level of light looks like where amber is the stronger, and where violet is
 const CROSS = [0x000000, 0x3c0820, 0xc83c20, 0xffc050, 0xfff8d8]; // and where there is as much of the one as of the other
-const GO = [2080000, 1780000, 2420000, 1930000, 2590000, 1960000, 2340000, 2820000, 2140000, 3120000, 1580000, 1820000, 2150000, 1670000, 2480000, 2230000, -2020000, 2690000, -2400000, 2860000, 1070000, 830000, 8900000]; // the slow angles, 4294967296ths of a turn in a tick: how far each pane leans, where it is across, where it is up and down, which way it leans, and which side the light is on, where the row is drawn together, and where the light is that runs down it
-const FROM = [1646000000, 1785000000, 1618000000, 1413000000, 1903000000, 1299000000, 590000000, 4255000000, 2913000000, 2317000000, 3915000000, 3000000000, 3442000000, 3272000000, 3384000000, 2370000000, 527000000, 2589000000, 442000000, 1573000000, 1170000000, 2081000000, 2828000000]; // where they start
+const GO = [2600000, 2220000, 3020000, 2410000, 3240000, 2450000, 2920000, 3520000, 2680000, 3900000, 1980000, 2280000, 2690000, 2090000, 3100000, 2790000, -2520000, 3360000, -3000000, 3580000, 1340000, 1040000, 11120000]; // the slow angles, 4294967296ths of a turn in a tick: how far each pane leans, where it is across, where it is up and down, which way it leans, and which side the light is on, where the row is drawn together, and where the light is that runs down it
+const FROM = [1536000000, 1691000000, 1491000000, 1311000000, 1766000000, 1196000000, 467000000, 4107000000, 2800000000, 2153000000, 3831000000, 2904000000, 3329000000, 3184000000, 3253000000, 2252000000, 632000000, 2447000000, 568000000, 1422000000, 1113000000, 2037000000, 2360000000]; // where they start
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
 const root = (v) => { let r = 0; for (let b = 1 << 15; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b; return r; };
@@ -95,7 +95,7 @@ export function draw(display, params) {
     // The pane is where a*x*x + 2*b*x*y + c*y*y < 1, with x and y in half widths.
     const a = 1024 + ((kx * kx) >> 14), bb = (kx * ky) >> 14, c = 1024 + ((ky * ky) >> 14), inv = Math.floor(268435456 / r); // Q10
     const thin = Math.max(256, (r * face) >> 14), side = Math.min(4096, Math.floor(4300800 / thin)), core = root(16777216 + side * side) - side; // half its short side, four LEDs and more of it, Q12, and how far out the light of the edge no longer reaches
-    const gain = (Math.floor(80000 / root((Math.min(256, face >> 6) + 40) << 8)) * on) >> 8; // the light gathers as it narrows
+    const gain = (Math.floor(80000 / root((Math.min(256, face >> 6) + 40) << 8)) * ((on * PALE[i]) >> 8)) >> 8; // the light gathers as it narrows
     const share = COOL[i] ? 6 : 5, within = (core * core) >> 12;
     panes.push({ to: COOL[i] ? violet : amber, up: ((COOL[i] ? -11000 : 11000) * steep) >> 12, r, cx: 8064 + cx, cy: 16256 + cy, a, b: bb, c, inv, glass: (gain * film * share) >> 10, rim: (gain * edge * share) >> 9, all: a + c - 1024, skew: Math.trunc((-bb * 256) / a), led: inv >> 8, within });
   }

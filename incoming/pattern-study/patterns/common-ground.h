@@ -39,15 +39,16 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, MOST = 5, ANGLES = 23, LIT = 2048;  // microseconds, 60 ticks a second; how many panes at most
-constexpr int32_t WIDE[MOST] = {7300, 7900, 6500, 6300, 6100};  // half the width of each pane, 256ths of an LED
+constexpr int32_t WIDE[MOST] = {7600, 8200, 5500, 5400, 5400};  // half the width of each pane, 256ths of an LED
 constexpr int32_t COOL[MOST] = {1, 0, 0, 1, 1};  // which of them are violet
+constexpr int32_t PALE[MOST] = {256, 256, 205, 205, 205};  // how much of the light each has, 256ths
 constexpr int32_t SIDE[MOST] = {1500, -1300, -1600, 1700, 1700}, ROAM[MOST] = {900, 1100, 1000, 900, 1000}, STRAY[MOST] = {1500, 1700, 1900, 1800, 1600};  // how far to the side each hangs, and how far it strays up and down, and across
 constexpr int32_t DOWN[MOST] = {3, 1, 0, 2, 4}, ORDER[MOST] = {0, 1, 2, 3, 4};  // who hangs under whom, and who turns first when they are flicked
-constexpr uint32_t AMBER[5] = {0x000000, 0x34060a, 0xb43408, 0xffa81c, 0xfff2b0};  // what a level of light looks like where amber is the stronger
-constexpr uint32_t VIOLET[5] = {0x000000, 0x12064c, 0x4014b4, 0x8c58fc, 0xe4d0ff};  // where violet is
+constexpr uint32_t AMBER[5] = {0x000000, 0x30080a, 0xa03c08, 0xffa424, 0xfff2b4};  // what a level of light looks like where amber is the stronger
+constexpr uint32_t VIOLET[5] = {0x000000, 0x0e0644, 0x3416a0, 0x7450ec, 0xd4c4ff};  // where violet is
 constexpr uint32_t CROSS[5] = {0x000000, 0x3c0820, 0xc83c20, 0xffc050, 0xfff8d8};  // and where there is as much of the one as of the other
-constexpr uint32_t GO[ANGLES] = {2080000, 1780000, 2420000, 1930000, 2590000, 1960000, 2340000, 2820000, 2140000, 3120000, 1580000, 1820000, 2150000, 1670000, 2480000, 2230000, 0u - 2020000u, 2690000, 0u - 2400000u, 2860000, 1070000, 830000, 8900000};  // the slow angles, 4294967296ths of a turn in a tick: how far each pane leans, where it is across, where it is up and down, which way it leans, which side the light is on, and where the row is drawn together
-constexpr uint32_t FROM[ANGLES] = {1646000000u, 1785000000u, 1618000000u, 1413000000u, 1903000000u, 1299000000u, 590000000u, 4255000000u, 2913000000u, 2317000000u, 3915000000u, 3000000000u, 3442000000u, 3272000000u, 3384000000u, 2370000000u, 527000000u, 2589000000u, 442000000u, 1573000000u, 1170000000u, 2081000000u, 2828000000u};  // where they start
+constexpr uint32_t GO[ANGLES] = {2600000, 2220000, 3020000, 2410000, 3240000, 2450000, 2920000, 3520000, 2680000, 3900000, 1980000, 2280000, 2690000, 2090000, 3100000, 2790000, 0u - 2520000u, 3360000, 0u - 3000000u, 3580000, 1340000, 1040000, 11120000};  // the slow angles, 4294967296ths of a turn in a tick: how far each pane leans, where it is across, where it is up and down, which way it leans, which side the light is on, and where the row is drawn together
+constexpr uint32_t FROM[ANGLES] = {1536000000u, 1691000000u, 1491000000u, 1311000000u, 1766000000u, 1196000000u, 467000000u, 4107000000u, 2800000000u, 2153000000u, 3831000000u, 2904000000u, 3329000000u, 3184000000u, 3253000000u, 2252000000u, 632000000u, 2447000000u, 568000000u, 1422000000u, 1113000000u, 2037000000u, 2360000000u};  // where they start
 
 float turnK = 0.0f, panesK = 2.0f, sizeK = 0.0f, fillK = 0.06f;  // where the Lab opens them
 
@@ -184,7 +185,7 @@ void draw() {
     // The pane is where a*x*x + 2*b*x*y + c*y*y < 1, with x and y in half widths.
     const int32_t a = 1024 + ((kx * kx) >> 14), bb = (kx * ky) >> 14, c = 1024 + ((ky * ky) >> 14), inv = (268435456 / r);  // Q10
     const int32_t thin = imax(256, (r * face) >> 14), side = imin(4096, (4300800 / thin)), core = root(16777216 + side * side) - side;  // half its short side, four LEDs and more of it, Q12, and how far out the light of the edge no longer reaches
-    const int32_t gain = ((80000 / root((imin(256, face >> 6) + 40) << 8)) * on) >> 8;  // the light gathers as it narrows
+    const int32_t gain = ((80000 / root((imin(256, face >> 6) + 40) << 8)) * ((on * PALE[i]) >> 8)) >> 8;  // the light gathers as it narrows
     const int32_t share = COOL[i] ? 6 : 5, within = (core * core) >> 12;
     panes[n++] = {COOL[i] ? violet : amber, ((COOL[i] ? -11000 : 11000) * steep) >> 12, r, 8064 + cx, 16256 + cy, a, bb, c, inv, (gain * film * share) >> 10, (gain * edge * share) >> 9, a + c - 1024, ((-bb * 256) / a), inv >> 8, within};
   }
