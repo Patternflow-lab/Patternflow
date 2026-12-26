@@ -1,111 +1,120 @@
 // ===== Patternflow pattern =====
 // Title:   One Good Turn
 // Family:  line
-// Fabric:  sweep
-// Idea:    One curved line of light turns slowly in the dark and breathes as it goes. Every breath stays behind it as a petal cut like paper, and cools from apricot through rose and violet to a deep night blue, so the line is always opening a flower and never closes it.
+// Fabric:  sail
+// Idea:    One thread of light turns slowly in the dark, and a sail of light opens behind it. The thread burns thick and hot where it hardly moves and thin where it hurries, and what it has passed over comes up a few seconds later, glows and cools away. Neither ever lies the same way twice, as the place the thread turns about is wandering too.
 // Author:  patternflow-lab
 // Date:    2026-12-26
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 727. Each LED keeps only the moment the line last went over it, to a sixteenth of a tick, and how strong the line was there. How the line was breathing at that moment, and how much of it is left, is worked out from that when the picture is drawn, so all the petals answer a knob at once
+// Lineage: original, pattern round 727. Each LED keeps only the moment the thread last went over it, to a sixteenth of a tick, and how strong the thread was there. The sail is worked out from that when the picture is drawn, so all of it answers a knob at once
 // Round:   727
 // ===============================
 // @matrix 64x128
-// @knobs Hinge=-1..1, Trail=1..3, Bend=-1..1, Hue=-1..1
-// Buttons: K1 tap throws the line round, and it opens the whole flower at once.
-// Knob 1: Hinge. Where on itself the line turns, from its middle, which opens petals both ways, to its end, which opens one wide fan.
-// Knob 2: Trail. How long the petals last, from the line alone to nearly the whole flower.
-// Knob 3: Bend. How far the line bends, from a straight rod and straight petals to a deep S and petals like hooks.
-// Knob 4: Hue. What the light cools through, five ways: gold to garnet, peach to plum, apricot to night blue, shell pink to ultramarine, and pale green to navy.
+// @knobs Bend=-1..1, Trail=1..3, Gap=-1..1, Hue=-1..1
+// Buttons: K1 tap throws the thread round, and the whole sail opens at once.
+// Knob 1: Bend. How far the thread is bent, from a straight rod to a deep S.
+// Knob 2: Trail. How long the light stays, from a narrow ribbon to a sail over most of the panel, with the last one showing through.
+// Knob 3: Gap. How far behind the thread the sail comes up, from right against it to half a panel away.
+// Knob 4: Hue. The sail and the thread together, from gold with a violet thread through vermilion with an ice-blue one to violet and blue with a coral one.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
 const W = 64, H = 128, TICK = 16667, QUARTER = 1073741824; // a tick is in microseconds, 60 a second
-const PAST = 16, LONGEST = 16384, CLOCK = 0xfffff; // the clock counts sixteenths of a tick in 20 bits, and nothing is seen for longer than LONGEST of them
+const PAST = 16, LONGEST = 38000, CLOCK = 0xfffff; // the clock counts sixteenths of a tick in 20 bits, and nothing is seen for longer than LONGEST of them
+const THICK = 770, THIN = 380, FINE = 190; // the thread from its middle to its edge, 256ths of an LED, and how fine it may get where it is steep
+const TURN = 1080000, ROAM = 1400000, RISE = 900000; // about a minute a round, and as slow from side to side and up and down
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
+const ease = (v) => (v * v * (768 - 2 * v)) >> 16;
 const SIN = new Int16Array(1281); // Q12, Bhaskara's rational sine, a turn and a quarter so that the cosine reads from the same table
 for (let i = 0; i <= 512; i++) { const v = i * (512 - i), q = Math.floor((v * 65536) / (1310720 - 4 * v)); SIN[i] = q, SIN[i + 512] = -q; if (i <= 256) SIN[i + 1024] = q; }
 const sine = (a) => { const i = a >>> 22, f = (a >>> 14) & 255; return SIN[i] * 4 + (((SIN[i + 1] - SIN[i]) * f) >> 6); }; // Q14, between the steps too
 const cosine = (a) => sine((a + QUARTER) | 0);
 const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
-const FADE = new Int32Array(513); // how bright the light still is, 1023rds, over the 512 parts of its stay
-for (let i = 0; i <= 512; i++) { const u = 512 - i; FADE[i] = Math.min(1023, (u * 1200 - ((u * u) >> 9) * 180) >> 9); }
-const HUES = [ // five ways to cool, dark to bright
-  [0x000000, 0x380c1c, 0x842430, 0xd06438, 0xf0a858, 0xfcdc94],
-  [0x000000, 0x2c1030, 0x842458, 0xd44c68, 0xf48c84, 0xfcc8ac],
-  [0x000000, 0x1c1c60, 0x582c90, 0xc03c80, 0xf0686c, 0xfcbc8c],
-  [0x000000, 0x18205c, 0x3444a8, 0x7478d4, 0xc0a0e0, 0xfcd4dc],
-  [0x000000, 0x0c2454, 0x205c98, 0x3c9cbc, 0x78d0c4, 0xd4f4d0],
+const SAILS = [ // five sails, dark to bright: gold, vermilion where it opens, violet, indigo, blue
+  [0x000000, 0x5b1b11, 0xc97033, 0xe5bd48, 0xefe151, 0xf7f39f],
+  [0x000000, 0x191255, 0x942754, 0xc53e4a, 0xd57a55, 0xe7b980],
+  [0x000000, 0x181851, 0x3f2b95, 0x953dae, 0xca4f88, 0xe29bb1],
+  [0x000000, 0x10104e, 0x2c2299, 0x5046bf, 0x798ad3, 0xb5cdea],
+  [0x000000, 0x08114d, 0x183ab5, 0x2d8bca, 0x3cc4da, 0xa2f0ec],
 ];
-const newState = () => ({ acc: 0, first: 1, k: new Int32Array(4), want: new Int32Array(4), turn: 0, roam: 0, rise: 0, grow: 0, sway: 0, lean: 0, run: 0, rush: 0, now: 0, hue: -1000, at: [pose(), pose()], mark: new Uint32Array(W * H), tint: new Uint32Array(512), from: new Int32Array(H).fill(W), to: new Int32Array(H).fill(-1), light: new Int32Array(513), calm: new Int32Array(513), span: 10400, stay: 1613 });
-const pose = () => ({ x: 0, y: 0, c: 0, s: 0, reach: 256, inv: 0, bend: 0, near: 0, steep: 0, tame: 0, along: 0, hx: 0, hy: 0 }); // where the line is: its middle in 256ths of an LED, the way it points, half its length, 2^26 over that, how far it bends, which end is nearer, how steep it gets, how fast the distance to it and the distance along it can change from an LED to the next, both upside down, and the place it turns about
+const THREADS = [ // and the thread each goes with: violet, ice, and three corals
+  [0x000000, 0x1f1356, 0x4d32aa, 0x8669cd, 0xbca8e2, 0xe2d8f2],
+  [0x000000, 0x18225e, 0x3f6dc6, 0x75b0dc, 0xb5e4f0, 0xdcf7f9],
+  [0x000000, 0x4a1914, 0xac4935, 0xd37454, 0xe1a17a, 0xeecca9],
+  [0x000000, 0x4a1914, 0xac4935, 0xd37454, 0xe1a17a, 0xeecca9],
+  [0x000000, 0x451627, 0xa23544, 0xcf635a, 0xdf9881, 0xedc6af],
+];
+const pose = () => ({ x: 0, y: 0, c: 0, s: 0, reach: 256, inv: 0, bend: 0, near: 0, rest: 0, steep: 0, curl: 0, wide: THICK, tame: 0, along: 0 }); // where the thread is: its middle in 256ths of an LED, the way it points, half its length, 2^26 over that, how far it bends, which end is nearer, where along it it hardly moves, how steep it gets, how much it is curled, how far from it its light reaches, and how fast the distance to it and the distance along it can change from an LED to the next, both upside down
+const newState = () => ({ acc: 0, first: 1, k: new Int32Array(4), want: new Int32Array(4), turn: 0, roam: 0, rise: 0, grow: 0, sway: 0, lean: 0, drift: 0, run: 0, rush: 0, rate: TURN, now: 0, span: 17800, stay: 942, hue: -1, at: [pose(), pose()], mark: new Uint32Array(W * H), left: new Uint16Array(W * H), glow: new Int32Array(513), sail: new Uint32Array(512), thread: new Uint32Array(512), from: new Int32Array(H).fill(W), to: new Int32Array(H).fill(-1), rows: [new Int32Array(W), new Int32Array(W), new Int32Array(W)] });
 function place(s, p) {
-  const { k } = s, c = cosine(s.turn), n = sine(s.turn);
-  const hinge = k[0] < 0 ? mix(80, 0, -k[0]) : mix(80, 256, k[0]), bent = k[2] < 0 ? mix(196, 0, -k[2]) : mix(196, 420, k[2]);
+  const { k } = s, c = cosine(s.turn), n = sine(s.turn), bent = k[0] < 0 ? mix(230, 0, -k[0]) : mix(230, 900, k[0]);
   p.c = c, p.s = n;
-  p.reach = ((15800 + ((sine(s.grow) * 1500) >> 14)) * (256 - ((hinge * 84) >> 8))) >> 8;
+  p.reach = 20500 + ((sine(s.grow) * 1200) >> 14);
   p.inv = Math.floor(67108864 / p.reach);
-  p.bend = (p.reach * bent) >> 8;
-  const off = (p.reach * hinge) >> 8, w = hinge * 16, up = (((w * (((w * w) >> 12) - 1843)) >> 12) * p.bend) >> 12; // the line passes through the place it turns about
-  p.hx = 8192 + ((sine(s.roam) * 2000) >> 14), p.hy = 16384 + ((sine(s.rise) * 3600) >> 14);
-  p.x = p.hx + ((c * off - n * up) >> 14);
-  p.y = p.hy + ((n * off + c * up) >> 14);
-  p.near = (sine(s.lean) * 68) >> 14;
-  p.steep = (bent * 11) >> 2;
-  p.tame = Math.floor(65536 / ((Math.abs(n) >> 6) + ((Math.abs(c) * p.steep) >> 14) + 1)), p.along = Math.floor(65536 / ((Math.abs(c) >> 6) + 1));
+  p.curl = (bent * (170 + ((sine(s.lean) * 86) >> 14))) >> 8, p.bend = (p.reach * p.curl) >> 8;
+  p.x = 8192 + ((sine(s.roam) * 4200) >> 14), p.y = 16384 + ((sine(s.rise) * 7600) >> 14);
+  p.near = (sine(s.grow) * 72) >> 14;
+  const vx = ((cosine(s.roam) * 4200) >> 14) * (ROAM >> 10), vy = ((cosine(s.rise) * 7600) >> 14) * (RISE >> 10); // how fast its middle goes, in the units of its turning
+  p.rest = clip(Math.trunc(((((vx >> 9) * n - (vy >> 9) * c) >> 14) * 4096) / ((((s.rate >> 10) * p.reach) >> 9) + 1)), -9000, 9000);
+  p.steep = (bent * 23) >> 3, p.wide = Math.max(THICK, (FINE * slant(p, 4400)) >> 8);
+  p.tame = Math.min(20000, Math.floor(65536 / ((Math.abs(n) >> 6) + ((Math.abs(c) * p.steep) >> 14) + 1))), p.along = Math.floor(65536 / ((Math.abs(c) >> 6) + 1));
 }
-const O = { f: 0, u: 0 }; // how far an LED is to one side of the line, 256ths of an LED, and how far along it, 4096 at the end
+const O = { f: 0, u: 0, z: 0 }; // how far an LED is to one side of the thread, 256ths of an LED, how far along it, 4096 at the end, and the square of that
 function side(p, X, Y) {
   const u = (X * p.inv) >> 14, w = clip(u, -4300, 4300), z = (w * w) >> 12;
-  O.u = u, O.f = Y - ((((w * (z - 1843)) >> 12) * p.bend) >> 12);
+  O.u = u, O.z = z, O.f = Y - ((((w * (z - 1843)) >> 12) * p.bend) >> 12);
 }
-const strong = (p, u) => 183 + ((u * p.near) >> 12); // how strong the line is there, the nearer end more
-const ends = (p, u) => clip(((p.reach - ((Math.abs(u) * p.reach) >> 12) + 90) * 21) >> 8, 0, 16); // and how much of the LED it covers, 16ths, where it runs out
+const slant = (p, z) => { const a = (Math.abs(3 * z - 1843) * p.curl) >> 12, b = Math.min(a, 256); return Math.max(a, 256) + ((b * b * 106) >> 16); }; // how much longer than its shadow the thread is there, 256ths
+const strong = (p, u) => (ease(clip(((4200 - Math.abs(u)) * 57) >> 9, 0, 256)) * (184 + ((u * p.near) >> 12))) >> 8; // how strong the thread is there: it thins away to its ends, and one end is nearer
 const since = (s, m) => Math.min(512, (Math.min(LONGEST, (s.now - (m >>> 12)) & CLOCK) * s.stay) >> 15); // which part of its stay a mark is in
-const past = (p, u) => ((((Math.abs(u) - 4300) * p.reach) >> 16) * p.along) >> 12; // how many LEDs of a row lie beyond the end of the line from here
-function sweep(s, a, b, ticks) { // marks every LED the line went over between two places
-  const { mark } = s, span = ticks * PAST;
+const past = (p, u) => ((((Math.abs(u) - 4300) * p.reach) >> 16) * p.along) >> 12; // how many LEDs of a row lie beyond the end of the thread from here
+function sweep(s, a, b, ticks) { // marks every LED the thread went over between two places
+  const { mark, left, glow } = s, span = ticks * PAST;
   const dc = Math.abs(b.c - a.c), ds = Math.abs(b.s - a.s), wide = Math.max(Math.abs(128 - b.x), Math.abs(16256 - b.x)), shift = Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
   const least = ((shift * (256 + b.steep)) >> 8) + Math.abs(b.bend - a.bend) + ((Math.abs(b.inv - a.inv) * b.bend) >> 9) + 64;
   for (let y = 0; y < H; y++) {
     const ax = (128 - a.x) * a.c + (y * 256 + 128 - a.y) * a.s, ay = (y * 256 + 128 - a.y) * a.c - (128 - a.x) * a.s;
     const bx = (128 - b.x) * b.c + (y * 256 + 128 - b.y) * b.s, by = (y * 256 + 128 - b.y) * b.c - (128 - b.x) * b.s;
-    const high = Math.abs(y * 256 + 128 - b.y), most = Math.max(320, least + ((high * dc + wide * ds) >> 14) + ((((wide * dc + high * ds) >> 14) * b.steep) >> 8)); // the most that the distance from an LED in this row to the line can have changed between the two, and enough to see all of the line's own edge
+    const high = Math.abs(y * 256 + 128 - b.y), most = Math.max(b.wide, least + ((high * dc + wide * ds) >> 14) + ((((wide * dc + high * ds) >> 14) * b.steep) >> 8)); // the most that the distance from an LED in this row to the thread can have changed between the two, and enough to see all of the thread itself
     s.from[y] = W, s.to[y] = -1;
     for (let x = 0; x < W;) {
       side(b, (bx + x * 256 * b.c) >> 14, (by - x * 256 * b.s) >> 14);
       const f = O.f, u = O.u, far = Math.abs(f);
-      if (far > most) { // the line cannot have been here: go on to the next LED it could have reached
+      if (far > most) { // the thread cannot have been here: go on to the next LED it could have reached
         x += Math.max(1, ((far - most) * b.tame) >> 16, past(b, u));
         continue;
       }
-      if (far < 320 && u > -4300 && u < 4300) s.from[y] = Math.min(s.from[y], x), s.to[y] = x; // the line itself lies here
+      if (far < b.wide && u > -4300 && u < 4300) s.from[y] = Math.min(s.from[y], x), s.to[y] = x; // the thread itself lies here
       side(a, (ax + x * 256 * a.c) >> 14, (ay - x * 256 * a.s) >> 14);
-      const g = O.f;
-      if (f > 0 === g > 0) { x++; continue; } // the same side before and after
-      if (u > -4200 && u < 4200) {
-        const e = ends(b, u);
-        if (e > 0) {
-          const i = y * W + x, m = mark[i], l = strong(b, u), when = Math.trunc((span * g) / (g - f));
-          if (!m || e * l * 1023 >= FADE[since(s, m)] * (m & 255) * (((m >>> 8) & 15) + 1)) mark[i] = ((((s.now - span + when) & CLOCK) << 12) | ((e - 1) << 8) | l) >>> 0;
-        }
+      const g = O.f, l = f > 0 === g > 0 ? 0 : strong(b, u); // nothing if it is on the same side before and after
+      if (l > 0) {
+        const i = y * W + x, m = mark[i];
+        if (m) left[i] = Math.min(4095, left[i] + ((glow[since(s, m)] * (m & 255)) >> 6)); // what the last sail still gave here melts away under the new one
+        mark[i] = ((((s.now - span + Math.trunc((span * g) / (g - f))) & CLOCK) << 12) | l) >>> 0;
       }
       x++;
     }
   }
 }
 function step(s, ticks) {
-  const { k } = s;
+  const { k, left, glow } = s;
   for (let n = 0; n < ticks; n++) {
     for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 3 || (d > 0 ? 1 : 0); }
     s.run -= (s.run + 31) >> 5, s.rush += (s.run - s.rush) >> 3; // a tap
-    s.turn = (s.turn + 3000000 + sine(s.sway) * 25 - cosine((s.turn * 2) | 0) * 15 + s.rush * 65536) | 0; // about 24 seconds a round, and a little quicker standing up, so that the petals with the most room come out widest
-    s.roam = (s.roam + 843000) | 0, s.rise = (s.rise + 661000) | 0, s.grow = (s.grow + 976000) | 0, s.sway = (s.sway + 1196000) | 0, s.lean = (s.lean + 1538000) | 0;
+    s.rate = TURN + sine(s.sway) * 28 + s.rush * 65536; // it nearly stops and then goes on, twice in a round
+    s.turn = (s.turn + s.rate) | 0;
+    s.roam = (s.roam + ROAM) | 0, s.rise = (s.rise + RISE) | 0, s.grow = (s.grow + 730000) | 0, s.sway = (s.sway + 1310000) | 0, s.lean = (s.lean + 940000) | 0, s.drift = (s.drift + 239000) | 0;
     s.now = (s.now + PAST) & CLOCK;
   }
-  const t = k[1] - 256; // how long the light stays: 1.2 seconds, 11, 16
-  s.span = t < 256 ? mix(1152, 10400, t) : mix(10400, 15360, t - 256);
-  s.stay = Math.floor(16777216 / s.span);
+  const t = k[1] - 256, peak = k[2] < 0 ? mix(3800, 260, -k[2]) : mix(3800, 9600, k[2]), tail = t < 256 ? mix(1500, 16500, t) : mix(16500, 27000, t - 256); // the sail is brightest 4 seconds behind the thread, 0.3 to 10, and gone 17 after that, 1.6 to 28
+  const slow = clip(t - 256, 0, 256) >> 1, up = Math.floor(16777216 / peak), down = Math.floor(16777216 / tail), melt = Math.floor(380000 / tail) * ticks;
+  s.span = peak + tail, s.stay = Math.floor(16777216 / s.span);
+  for (let i = 0; i < 512; i++) { // how bright the sail is, 1024ths, over the 512 parts of its stay
+    const age = (i * s.span) >> 9, v = clip(((s.span - age) * down) >> 16, 0, 256);
+    glow[i] = 4 * (age < peak ? ease(clip(((age * up) >> 15) - 256, 0, 256)) : mix((v * v) >> 8, v, slow));
+  }
+  for (let i = 0; i < W * H; i++) if (left[i]) left[i] = Math.max(0, left[i] - ((left[i] * melt) >> 12) - 1);
   s.at.reverse();
   place(s, s.at[1]);
   sweep(s, s.at[0], s.at[1], ticks);
@@ -119,57 +128,66 @@ export function update(dt, input, params) {
     s.first = 0;
     const seed = Math.floor(Math.random() * 4294967296) | 0;
     s.k.set(s.want);
-    s.turn = hash(seed) | 0, s.roam = hash(seed + 1) | 0, s.rise = hash(seed + 2) | 0, s.grow = hash(seed + 3) | 0, s.sway = hash(seed + 4) | 0, s.lean = hash(seed + 5) | 0;
+    s.turn = hash(seed) | 0, s.roam = hash(seed + 1) | 0, s.rise = hash(seed + 2) | 0, s.grow = hash(seed + 3) | 0, s.sway = hash(seed + 4) | 0, s.lean = hash(seed + 5) | 0, s.drift = hash(seed + 6) | 0;
     s.now = 0;
     place(s, s.at[1]);
-    for (let i = 0; i < 256; i++) step(s, 4); // it has been turning for a while
+    for (let i = 0; i < 300; i++) step(s, 4); // it has been turning for a while
   }
   if (input && input.btnPressed && input.btnPressed[0]) s.run = 900;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   const due = Math.floor(s.acc / TICK);
   if (due) s.acc -= due * TICK, step(s, due);
 }
-function tint(T, k) { // 512 amounts of light, in the colours the last knob chooses
-  const t = clip(k * 2 + 482, 0, 1023), A = HUES[t >> 8], B = HUES[Math.min(4, (t >> 8) + 1)]; // the third where the knob opens, at 0.06
+function dye(T, all, t, far) { // 512 amounts of light in the colours the last knob chooses, between two sets. For the thread the stronger light wins there, as the mean of two far colours is grey
+  const A = all[t >> 8], B = all[Math.min(4, (t >> 8) + 1)], r = far ? clip(((t & 255) - 96) * 4, 0, 256) : t & 255, a = Math.min(256, 512 - r * 2), b = Math.min(256, r * 2);
   for (let i = 0; i < 512; i++) {
     const v = i * 5, n = v >> 9, f = (v & 511) >> 1;
     let c = 0;
-    for (let b = 16; b >= 0; b -= 8) c = (c << 8) | mix(mix((A[n] >> b) & 255, (A[n + 1] >> b) & 255, f), mix((B[n] >> b) & 255, (B[n + 1] >> b) & 255, f), t & 255);
-    T[i] = c & 0xf0f0f0 ? c : 0; // under 16 the panel shows nothing
+    for (let k = 16; k >= 0; k -= 8) {
+      const g = mix((A[n] >> k) & 255, (A[n + 1] >> k) & 255, f), h = mix((B[n] >> k) & 255, (B[n + 1] >> k) & 255, f);
+      c = (c << 8) | (far ? Math.max((g * a) >> 8, (h * b) >> 8) : mix(g, h, r));
+    }
+    T[i] = c;
   }
 }
 export function draw(display, params) {
-  const s = params.st, { mark, light, calm, tint: T } = s, p = s.at[1];
-  if (s.hue !== s.k[3]) s.hue = s.k[3], tint(T, s.k[3]);
-  for (let i = 0; i <= 512; i++) { // the light left from every moment. Each breath grows a little and is cut off short at both ends, so a petal has crisp edges and is brightest along one of them; two waves together keep them from coming out alike
-    const age = (i * s.span) >> 9, when = s.now - age, a = Math.imul(when, 2293760), wave = (sine(a) * 190 + sine(Math.imul(when, 1429504)) * 60) >> 14;
-    const breath = (clip(128 + (wave + 32) * 10, 0, 256) * (224 - ((cosine(a) * 56) >> 14))) >> 8;
-    light[i] = Math.min(1023, (FADE[i] * mix(breath, 256, clip(320 - age, 0, 256))) >> 8); // the line itself never goes out
-    calm[i] = (FADE[i] * 150) >> 8;
-  }
-  const far = (x, y) => { const dx = (x * 256 + 128 - p.hx) >> 4, dy = (y * 256 + 128 - p.hy) >> 4; return clip(((dx * dx + dy * dy - 2304) * 720) >> 16, 0, 256); }; // near the place it turns about the petals are thinner than an LED, and run together into one quiet light
-  const seen = (m, w) => { // the light a mark still gives
-    const a = since(s, m), c = T[(mix(calm[a], light[a], w) * (m & 255)) >> 9], e = ((m >>> 8) & 15) + 1;
-    return e === 16 ? c : ((((c & 0xff00ff) * e) >>> 4) & 0xff00ff) | ((((c & 0xff00) * e) >>> 4) & 0xff00);
-  };
-  for (let i = 0; i < W * H; i++) {
-    const m = mark[i];
-    if (!m) continue;
-    if (((s.now - (m >>> 12)) & CLOCK) >= LONGEST) { mark[i] = 0; continue; }
-    const c = seen(m, far(i & 63, i >> 6));
-    if (c & 0xf0f0f0) display.setPixel(i & 63, i >> 6, c >> 16, (c >> 8) & 255, c & 255);
-  }
-  for (let y = 0; y < H; y++) { // the line itself, over the petals of the round before, and soft at its edge
-    const px = (128 - p.x) * p.c + (y * 256 + 128 - p.y) * p.s, py = (y * 256 + 128 - p.y) * p.c - (128 - p.x) * p.s;
-    for (let x = s.from[y]; x <= s.to[y];) {
-      side(p, (px + x * 256 * p.c) >> 14, (py - x * 256 * p.s) >> 14);
-      const d = Math.abs(O.f), e = d < 320 && O.u > -4300 && O.u < 4300 ? (ends(p, O.u) * Math.min(256, 320 - d)) >> 4 : 0;
-      if (e > 0) {
-        const m = mark[y * W + x], a = m ? seen(m, far(x, y)) : 0, b = T[(light[0] * strong(p, O.u)) >> 9];
-        const R = mix(a >> 16, b >> 16, e), G = mix((a >> 8) & 255, (b >> 8) & 255, e), B = mix(a & 255, b & 255, e);
-        if ((R | G | B) > 15) display.setPixel(x, y, R, G, B);
+  const s = params.st, { mark, left, glow, sail, thread, rows } = s, p = s.at[1];
+  const own = clip(256 + ((s.k[3] - 15) * (s.k[3] < 15 ? 242 : 816) >> 8), 0, 1023), hue = clip(own + ((sine(s.drift) * 36) >> 14), 0, 1023); // the second where the knob opens, at 0.06, and the sail drifts a little to either side of it in five minutes
+  if (s.hue !== hue * 1024 + own) s.hue = hue * 1024 + own, dye(sail, SAILS, hue, 0), dye(thread, THREADS, own, 1);
+  const read = (y, R) => { // the light in one row, each LED with a little of the two beside it
+    let a = 0, b = 0;
+    for (let x = 0; x <= W; x++) {
+      let c = b;
+      if (x < W) {
+        const i = y * W + x, m = mark[i];
+        c = left[i];
+        if (m) {
+          if (((s.now - (m >>> 12)) & CLOCK) >= LONGEST) mark[i] = 0;
+          else c = Math.min(4095, c + ((glow[since(s, m)] * (m & 255)) >> 6));
+        }
+        if (!x) a = b = c;
       }
-      x += Math.max(1, ((d - 320) * p.tame) >> 16, past(p, O.u));
+      if (x) R[x - 1] = a + 2 * b + c;
+      a = b, b = c;
     }
+  };
+  read(0, rows[1]), rows[0].set(rows[1]);
+  for (let y = 0; y < H; y++) {
+    if (y < H - 1) read(y + 1, rows[2]); else rows[2].set(rows[1]);
+    const [A, B, C] = rows, px = (128 - p.x) * p.c + (y * 256 + 128 - p.y) * p.s, py = (y * 256 + 128 - p.y) * p.c - (128 - p.x) * p.s;
+    for (let x = 0; x < W; x++) {
+      let c = sail[(A[x] + 2 * B[x] + C[x]) >> 7];
+      if (x >= s.from[y] && x <= s.to[y]) { // the thread itself, over the sail and soft at its edge
+        side(p, (px + x * 256 * p.c) >> 14, (py - x * 256 * p.s) >> 14);
+        const d = Math.abs(O.f), q = d < p.wide ? strong(p, O.u) : 0;
+        if (q > 0) {
+          const slow = ease(clip(256 - ((Math.abs(O.u - p.rest) * 77) >> 10), 0, 256)), thick = Math.max(mix(THIN, THICK, slow), (FINE * slant(p, O.z)) >> 8); // the slower it goes the thicker and hotter it burns
+          const e = (ease(clip(Math.trunc(((thick - d) * 256) / (thick - 60)), 0, 256)) * Math.min(256, q * 2)) >> 8, b = thread[(mix(205, 256, slow) * q) >> 7];
+          c = (mix(c >> 16, b >> 16, e) << 16) | (mix((c >> 8) & 255, (b >> 8) & 255, e) << 8) | mix(c & 255, b & 255, e);
+        }
+      }
+      if (c & 0xf0f0f0) display.setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255); // under 16 the panel shows nothing
+    }
+    rows.push(rows.shift());
   }
 }
