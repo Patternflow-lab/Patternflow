@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Half Under
 // Author:  patternflow-lab
-// Lineage: original, pattern round 713; pearls that drift and make room for each other under one lamp, each a table from its middle to its edge of how it slopes, lit by how squarely it faces the lamp; new colours and knobs, 26 December
+// Lineage: original, pattern round 713; moons that wander about their places and make room for each other, each a table from its middle to its edge of how it slopes and how much light it holds, lit from the side by two lamps as one light, and coloured by how far down the panel it is; new colours and knobs, 26 December
 // Twin:    incoming/pattern-study/patterns/half-under.js (the JavaScript is the source of truth)
 //
 // The device's copy of Half Under, in the form Pattern Lab's C++ export
@@ -9,17 +9,16 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. A tick, 60 a second, moves four knobs, eight slow angles and the
-// pearls: four sines from a table for each of 31, and for each pair of the ones
-// on show, 66 at the opening, a sum of two squares, with a root and two
-// divisions if they touch. A frame takes each of the 12 pearls on show in the
-// places where its pool can bring it onto the panel. A pearl has three roots
-// and nine divisions, and a table of 128 steps from its middle to its edge with
-// two divisions in each. An LED of it is two sums that go up by a step from the
-// last one, two look-ups and four multiplies. Then every lit LED looks its
-// colour up, two multiplies. The table of colour, 256 long, is made again only
-// while the last knob turns. Nothing here is a float but the knobs, and nothing
-// is allocated after setup().
+// Cost. A tick, 60 a second, moves four knobs and 52 slow angles, works out
+// where each of the 12 moons is headed with four sines from a table, and pushes
+// apart those that touch: for each pair on show, three at the opening, a sum of
+// two squares. A frame takes each moon on show. It has five roots and eleven
+// divisions, and a table of 128 steps from its middle to its edge with one
+// division in each. An LED of it is three sums that go up by a step from the
+// last one, five look-ups and four multiplies. Then every lit LED looks up two
+// colours and goes between them by how far down the panel it is. The table of
+// colour, five rows of 256, is made again only while the last knob turns.
+// Nothing here is a float but the knobs, and nothing is allocated after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -40,39 +39,49 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, ONE = 65536;
 constexpr int32_t TICK = 16667;  // microseconds, 60 ticks a second
-constexpr int32_t N = 31, EDGE = 10 * ONE, DW = 84 * ONE, DH = 168 * ONE, FILL = 1700, MOST = 19 * ONE, LEAST = 80000;  // how many pearls there can be, the pool they drift in, which meets itself at its edges, how far it goes past the panel to the side and half as far as up and down, how much of it they cover, LEDs over pi, the largest there is, and the smallest that is lit, which comes up over the next two LEDs
-constexpr int32_t ANGLES = 8;
-static const uint32_t GO[ANGLES] = {1253000, 945600, 1139000, 2392000, 2017000, 1511000, 1327000, 1093000};  // how far each slow angle turns in a tick, 2^32 to a turn: the lamp across and down, two of the currents, the lamp's second way across and down, and the other two currents
-static const uint8_t OPEN_[ANGLES] = {0, 16, 0, 0, 90, 200, 0, 64};  // where each one opens, 256 to a turn
-constexpr int32_t LAMP = 28 * 256, WRAP = 330, REACH = 1024;  // how high the lamp hangs over the water, 256ths of an LED, how far its light goes round the side of a pearl, 1024 to all of it, and how far it goes over the water, squared, in sixteens
-constexpr int32_t STEPS = 128;  // how finely a pearl is worked out from its middle out
-static const int32_t HOOPS[5][3] = {{0, 4096, 4096}, {1760, 680, 2336}, {2460, 760, 1636}, {3070, 700, 1026}, {3560, 450, 536}};  // by the first knob, five stops: how far out a pearl is highest, 4096 to its edge, and how far from there it goes down inwards and outwards
-constexpr int32_t THIN = 1300;  // the least LEDs a ring goes down over to either side, 1024ths
-static const uint32_t TINTS[5][7] = {  // by the last knob, five stops: from the dark side of a pearl to the lamp's
-  {0x000000, 0x0d2744, 0x226f7e, 0x31aa7e, 0x4bd884, 0x76e597, 0xc6f4cf},
-  {0x000000, 0x14225d, 0x244ea7, 0x2d84bd, 0x3fbdc4, 0x67ddd1, 0xc8f6ee},
-  {0x000000, 0x1c0f54, 0x4a259a, 0x3e5dc2, 0x41a1d2, 0x61d0e1, 0xc7f0f5},
-  {0x000000, 0x2a1354, 0x7b2e9d, 0x9d44b3, 0xc067c8, 0xdc92d2, 0xf4d7ed},
-  {0x000000, 0x41112d, 0x9c274f, 0xc03753, 0xcc5360, 0xd77d78, 0xefcdbe},
+constexpr int32_t N = 12, LEAST = 80000, GAP = 3 * 256;  // how many moons there can be, the smallest that is lit, which comes up over the next two LEDs, and how far apart they keep, 256ths
+constexpr int32_t ANGLES = 4;
+static const uint32_t GO[ANGLES] = {2900000, 4300000, 3500000, 290000};  // how far each slow angle turns in a tick, 2^32 to a turn: the lamps across and down, how far behind the moons they are, and where the colours meet
+static const uint8_t OPEN_[ANGLES] = {0, 30, 236, 60};  // where each one opens, 256 to a turn
+constexpr int32_t REACH = 1024;  // how far a lamp goes, squared, in sixteens
+static const int32_t MANY[5] = {1, 2, 3, 6, 12};  // by the second knob, five stops: how many moons
+static const int32_t BIG[5] = {1769472, 1703936, 1605632, 1409024, 1212416};  // and how large the first one is, which makes room for the others
+static const int32_t SIZE[N] = {0, 17, 11, 8, 7, 6, 7, 6, 5, 6, 5, 5};  // how large the others are, LEDs
+static const int32_t HOME[N][2] = {{28, 41}, {43, 94}, {15, 109}, {53, 12}, {10, 78}, {31, 120}, {10, 13}, {56, 72}, {57, 119}, {31, 9}, {28, 80}, {8, 60}};  // where each keeps near while they are round
+static const int32_t LONG[N][2] = {{23, 64}, {45, 84}, {9, 101}, {56, 26}, {38, 28}, {59, 66}, {8, 20}, {58, 104}, {48, 36}, {8, 55}, {33, 112}, {18, 113}};  // and where when they are long
+static const int32_t TALL[5] = {256, 322, 406, 512, 645};  // by the third knob, five stops: how much taller a moon is than a round one, 256ths, and it is as much narrower
+constexpr int32_t STEPS = 128;  // how finely a moon is worked out from its middle out
+static const int32_t HOLES[5][2] = {{50, 0}, {60, 0}, {12, 0}, {0, 2300}, {0, 3500}};  // by the first knob, five stops: how bright a moon is in its middle beside its edge, 256 to as bright, and how far out its hole goes, 4096 to its edge
+static const int32_t PHASE[5] = {400, 100, -200, -450, -1000};  // and how far before a moon the lamps are, 4096ths, which is how much of it they light
+static const int32_t WANE[5] = {200, 700, 900, 900, 600};  // and how far that goes to and fro, each moon in its own time
+static const int32_t EASE[5] = {560, 330, 0, 0, 0};  // and how gently it goes from light to dark across it, 1024 to not at all
+static const int32_t FULL[5] = {200, 235, 256, 256, 256};  // and how bright it is, 256 to all of it, so a full one is no glare
+static const int32_t CLOSED[5] = {120, 0, 0, 90, 250};  // and the light that goes all the way round it, 1024 to all of it
+constexpr int32_t THIN = 560;  // the least a hoop is wide, 256ths of an LED
+static const uint32_t TINTS[5][5][6] = {  // by the last knob, five stops: from high on the panel to low down in five steps, and in each from the dark to the lamp
+  {{0x000000, 0x144336, 0x2c976f, 0x39c787, 0x4bd88d, 0x74e5a1}, {0x000000, 0x133f43, 0x2d9499, 0x3cc5c6, 0x4bd3cf, 0x70ddd6}, {0x000000, 0x0c2539, 0x1b5280, 0x22669f, 0x2569a5, 0x4b82b2}, {0x000000, 0x07113b, 0x0e1f82, 0x16229e, 0x262ba5, 0x4e4eb3}, {0x000000, 0x140b43, 0x3f1e99, 0x6836be, 0x854bc6, 0xa571d3}},
+  {{0x000000, 0x0b1241, 0x193292, 0x2553bc, 0x3a77c7, 0x65a2d7}, {0x000000, 0x11063c, 0x200c80, 0x200e9f, 0x241ca6, 0x4847b5}, {0x000000, 0x210838, 0x481174, 0x5a1692, 0x5e1799, 0x773da7}, {0x000000, 0x390c40, 0x7b1a82, 0xa221a5, 0xb533b0, 0xc45aba}, {0x000000, 0x460e3b, 0x891d69, 0xad2b79, 0xc44480, 0xd56d93}},
+  {{0x000000, 0x150d41, 0x341d91, 0x5b34bc, 0x7b4ac5, 0x9d6cd1}, {0x000000, 0x290b42, 0x5f188f, 0x952db8, 0xb33ec0, 0xc959c9}, {0x000000, 0x3d0d40, 0x851b86, 0xa32087, 0xa21e6e, 0xa52c65}, {0x000000, 0x480e35, 0x911b63, 0xac1e4d, 0xad1c2b, 0xb23029}, {0x000000, 0x500e20, 0x9b1a36, 0xc03f2b, 0xd27638, 0xdd9c47}},
+  {{0x000000, 0x300e41, 0x6e1f8b, 0x9f34b7, 0xbc4fc9, 0xd675da}, {0x000000, 0x440e43, 0x8c1c82, 0xb02895, 0xbb3893, 0xc6569b}, {0x000000, 0x3e0c2b, 0x7e1750, 0x9a1b51, 0x9d1b42, 0xa32a42}, {0x000000, 0x460c1c, 0x8d172e, 0xa91b21, 0xb02e20, 0xbb5133}, {0x000000, 0x50120e, 0xa53721, 0xce6530, 0xd7893a, 0xe1ab4d}},
+  {{0x000000, 0x540f28, 0xab1d45, 0xc02947, 0xc53e4b, 0xd16666}, {0x000000, 0x500d18, 0x9f1a23, 0xb21f1d, 0xbb3f30, 0xc96f58}, {0x000000, 0x480f0c, 0x922d1c, 0xa84324, 0xac5328, 0xb46f3e}, {0x000000, 0x542412, 0xa95628, 0xc37433, 0xc88537, 0xd09e50}, {0x000000, 0x623c1a, 0xc18536, 0xe1ac44, 0xe6c04c, 0xecd465}},
 };
-static const int32_t STOPS[7] = {0, 38, 86, 132, 174, 214, 255};  // how much light each of those is at
-constexpr int32_t DROP = 78643, RUN = 37137, OVER = 300;  // a tap: how deep its ring is, how far it runs in a tick, and when it is over
+static const int32_t STOPS[6] = {0, 30, 82, 140, 200, 255};  // how much light each of those is at
+constexpr int32_t DROP = 78643, RUN = 45000, OVER = 300;  // a tap: how deep its ring is, how far it runs in a tick, and when it is over
 
 float hollowK = 0.0f, pearlsK = 2.0f, stretchK = 0.0f, tintK = 0.06f;  // where the Lab opens them
 
-static uint16_t* P = nullptr;  // the panel: how much of an LED is pearl in the high half of a word, how brightly it is lit in the low one
+static uint16_t* P = nullptr;  // the panel, a word for an LED: how much of it is moon, 255 to all of it, and in the low byte how bright
 static int32_t SIN[1025];
-static uint32_t C[256];  // what the last knob makes of the colours
-static int16_t POOL[REACH], Q[STEPS], UP[1025];
-static uint8_t TONE[1025 + WRAP];
-static int16_t NZ[STEPS], NR[STEPS];  // one pearl from its middle out: how much of it faces up and how much outwards
-static uint16_t RIM[STEPS];  // and how much of an LED there it covers
-static int32_t SIZE[N], NEAR_[256], px[N], py[N], rad[N], now_[N];  // how large each pearl is beside the others, how much one swells near the lamp, and each pearl: where it is in its pool, how far it reaches, and how large it would be
-static uint32_t ph[ANGLES];
-static int32_t k_[4], want[4], acc, tap_, tapX, tapY, last_;
+static uint32_t C[5][256];  // what the last knob makes of the colours, from high on the panel to low down
+static int16_t POOL[REACH], Q[STEPS], UP[STEPS];
+static int16_t NZ[STEPS], NR[STEPS], FAR_[STEPS];  // one moon from its middle out: how much of it faces up, how much outwards, and how far the light goes round it
+static uint8_t SH[STEPS], RIM[STEPS];  // how much light it holds there, and how much of an LED it covers, 255 to all of it
+static int32_t px[N], py[N], rad[N];  // each moon: where it is and how far it reaches, 65536ths of an LED
+static uint32_t ph[ANGLES], go_[4 * N];
+static int32_t k_[4], want[4], acc, tap_, last_;
 static bool fresh = true;
-// what draw() works out once for all the pearls of a frame
-static int32_t lx, ly, slim, tall, crest, inwards, outwards, ring, deep;
+// what draw() works out once for all the moons of a frame
+static int32_t lx, la, lb, slim, tall_, phase_, wane_, core_, hole_, closed_, ease_, full_, ring, deep;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
 static inline int32_t imin(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -97,12 +106,12 @@ static inline int32_t sin16(int32_t a) {
   const int32_t i = (a >> 6) & 1023;
   return SIN[i] + (((SIN[i + 1] - SIN[i]) * (a & 63)) >> 6);
 }
-static inline int32_t sw(int32_t i) { return sin16((int32_t)(ph[i] >> 16)); }
-// where the lamp is, 65536ths of an LED
-static int32_t lampX() { return 30 * ONE + sw(0) * 12 + sw(4) * 5; }
-static int32_t lampY() { return 61 * ONE + sw(1) * 20 + sw(5) * 8; }
-// how much taller a pearl is than a round one, and how much narrower, 256ths
-static int32_t tallness() { return 256 + mul(k_[2], 420); }
+static inline int32_t slow(int32_t i) { return sin16((int32_t)(ph[i] >> 16)); }
+// how much taller a moon is than a round one, and how much narrower, 256ths
+static int32_t tallness() {
+  const int32_t i = imin(3, k_[2] >> 14);
+  return mix(TALL[i], TALL[i + 1], (k_[2] - (i << 14)) * 4);
+}
 
 void setup() {
   if (!P) P = (uint16_t*)PFMem::alloc(W_ * H_ * sizeof(uint16_t));
@@ -117,19 +126,8 @@ void setup() {
   }
   SIN[1024] = SIN[512] = 0;
   int32_t g = 16777216;
-  for (int32_t i = 0; i < REACH; i++) POOL[i] = (int16_t)(36 + ((g * 13) >> 20)), g = m24(g, 16640000);  // the light at each distance from the lamp, 256 to all of it
-  for (int32_t i = 0; i <= 1024; i++) UP[i] = (int16_t)root((uint32_t)(1048576 - i * i));  // how much of a slope faces up by how much of it faces outwards, 1024 to all of it
-  for (int32_t i = 0; i < STEPS; i++) Q[i] = (int16_t)root((uint32_t)(2 * i + 1) * 65536u);  // how far out each step of a pearl is, 4096 to its edge
-  for (int32_t i = 0; i <= 1024 + WRAP; i++) {  // how bright a place on a pearl is by how squarely it faces the lamp, with a small glint where it does
-    const int32_t t = (i * 1024) / (1024 + WRAP);
-    TONE[i] = (uint8_t)imin(255, (((t * (420 + ((t * 604) >> 10))) >> 10) * 222 >> 10) + (i > 904 + WRAP ? ((i - 904 - WRAP) * (i - 904 - WRAP) * 37) >> 14 : 0));
-  }
-  for (int32_t i = 0; i < N; i++) {
-    const int32_t h = (i * 40503 + 9000) & 65535;
-    SIZE[i] = 36000 + mul(mul(mul(h, h), h), 60000);
-  }
-  g = 16777216;
-  for (int32_t i = 0; i < 256; i++) NEAR_[i] = mul(g >> 8, 131072), g = m24(g, 16398000);
+  for (int32_t i = 0; i < REACH; i++) POOL[i] = (int16_t)imin(256, (g * 34) >> 20), g = m24(g, 16722500);  // the light at each distance from a lamp, 256 to all of it
+  for (int32_t i = 0; i < STEPS; i++) Q[i] = (int16_t)root((uint32_t)(2 * i + 1) * 65536u), UP[i] = (int16_t)root((uint32_t)(16777216 - Q[i] * Q[i]));  // how far out each step of a moon is and how much of it faces up there, 4096 to all of it
   acc = tap_ = 0;
   last_ = -1000000000;
   fresh = true;
@@ -139,114 +137,116 @@ static void dye() {  // only while the last knob turns
   last_ = k_[3];
   const int32_t to = clip((k_[3] + ONE) * 2, 0, 4 * ONE - 1), n = to >> 16;
   const uint32_t t = (uint32_t)(to & 65535) >> 8;
-  for (int32_t i = 0, j = 0; i < 256; i++) {
-    if (i > STOPS[j + 1]) j++;
-    C[i] = blend(blend(TINTS[n][j], TINTS[n + 1][j], t), blend(TINTS[n][j + 1], TINTS[n + 1][j + 1], t), (uint32_t)(((i - STOPS[j]) * 256) / (STOPS[j + 1] - STOPS[j])));
-  }
-}
-// whether a pearl is over the panel, across or down, going over from yes to no in 16 LEDs
-static inline int32_t over(int32_t v, int32_t far) { return clip((imin(v, far - v) >> 4) + 32768, 0, ONE); }
-// The pearls go with the water and make room for each other, and between them they always cover as much of it: half of the count is of the whole pool and half of what is over the panel, so the light stays even as they come and go.
-static void drift() {
-  const int32_t lx = lampX() + EDGE, ly = lampY() + 2 * EDGE, a = ph[6] >> 16, b = ph[7] >> 16, c = ph[3] >> 16, d = ph[2] >> 16;
-  const int32_t many = 4 * ONE + ((k_[1] * 5) >> 2) + ((mul(k_[1], k_[1]) * 11) >> 3), e = tallness(), f = 65536 / e;
-  int32_t sum = 1, on = 0;
-  for (int32_t i = 0; i < N; i++) {
-    const int32_t x = (px[i] - lx) >> 16, y = (py[i] - ly) >> 16, at = (x * x + y * y) >> 4;
-    const int32_t v = mul(mul(SIZE[i], clip(many - i * ONE, 0, ONE)), ONE + mul(29491, (at < 256 ? NEAR_[at] : 0) - 29491));
-    now_[i] = v, sum += mul(v, v), on += mul(mul(v, v), mul(over(px[i] - EDGE, W_ * ONE), over(py[i] - 2 * EDGE, H_ * ONE)));
-    if (tap_ && tap_ < 150) {  // a drop has fallen, and its ring shoves them out as it goes by
-      const int32_t x = (px[i] - tapX - EDGE) >> 8, y = (py[i] - tapY - 2 * EDGE) >> 8, l = imax(1, root((uint32_t)(x * x) + (uint32_t)(y * y))), back = 6144 - ((tap_ * RUN) >> 8) + l;
-      if (back > 0 && back < 6144) px[i] += ((x * back) / l) * 5, py[i] += ((y * back) / l) * 5;
+  for (int32_t side = 0; side < 5; side++) {
+    const uint32_t *a = TINTS[n][side], *b = TINTS[n + 1][side];
+    for (int32_t i = 0, j = 0; i < 256; i++) {
+      if (i > STOPS[j + 1]) j++;
+      C[side][i] = blend(blend(a[j], b[j], t), blend(a[j + 1], b[j + 1], t), (uint32_t)(((i - STOPS[j]) * 256) / (STOPS[j + 1] - STOPS[j])));
     }
   }
-  const int32_t big = root((uint32_t)(((uint64_t)FILL << 32) / (uint32_t)((sum >> 1) + mul(on, 56448) + 1)));
+}
+// The moons wander about their places and make room for each other, and none goes over the edge of the panel.
+static void drift() {
+  const int32_t n = imin(3, k_[1] >> 16), part = k_[1] - n * ONE, many = MANY[n] * ONE + part * (MANY[n + 1] - MANY[n]), e = tallness(), f = 65536 / e;
   for (int32_t i = 0; i < N; i++) {
-    const int32_t r = imin(MOST, (now_[i] * big) >> 8);
+    const int32_t r = mul(i ? SIZE[i] * ONE : mix(BIG[n], BIG[n + 1], part), clip(many - i * ONE, 0, ONE));
     rad[i] = fresh ? r : rad[i] + ((r - rad[i]) >> 4);
-    px[i] += (sin16(mul(py[i], 390) + a) + sin16(mul(py[i], 780) - b)) >> 5;
-    py[i] += (sin16(mul(px[i], 780) + c) * 2 + sin16(mul(px[i], 1560) - d)) >> 6;
+    if (tap_ && tap_ < 150) {  // a drop has fallen, and its ring shoves them out as it goes by
+      const int32_t x = (px[i] - 32 * ONE) >> 8, y = (py[i] - 72 * ONE) >> 8, l = imax(1, root((uint32_t)(x * x) + (uint32_t)(y * y))), back = 6144 - ((tap_ * RUN) >> 8) + l;
+      if (back > 0 && back < 6144) px[i] += ((x * back) / l) * 14, py[i] += ((y * back) / l) * 14;
+    }
+    const uint32_t a = go_[2 * i], b = go_[2 * i + 1];
+    const int32_t x = mix(HOME[i][0] * ONE, LONG[i][0] * ONE, k_[2]) + sin16((int32_t)(a >> 16)) * 6 + sin16((int32_t)(a >> 14)) * 3;
+    const int32_t y = mix(HOME[i][1] * ONE, LONG[i][1] * ONE, k_[2]) + sin16((int32_t)(b >> 16)) * 10 + sin16((int32_t)(b >> 14)) * 5;
+    if (fresh) px[i] = x, py[i] = y;
+    px[i] += (x - px[i]) >> 6, py[i] += (y - py[i]) >> 6;
   }
   for (int32_t i = 1; i < N; i++) {
     if (rad[i] <= LEAST) continue;
     for (int32_t j = 0; j < i; j++) {
       if (rad[j] <= LEAST) continue;
-      const int32_t r = (rad[i] + rad[j]) >> 8;
-      int32_t x = px[i] - px[j], y = py[i] - py[j];
-      if (x > DW >> 1) x -= DW;
-      else if (x < -(DW >> 1)) x += DW;
-      if (y > DH >> 1) y -= DH;
-      else if (y < -(DH >> 1)) y += DH;
-      x = ((x >> 8) * e) >> 8, y = ((y >> 8) * f) >> 8;
-      const int32_t d2 = x * x + y * y;
+      const int32_t x = (((px[i] - px[j]) >> 8) * e) >> 8, y = (((py[i] - py[j]) >> 8) * f) >> 8, r = ((rad[i] + rad[j]) >> 8) + GAP;
+      const int64_t d2 = (int64_t)x * x + (int64_t)y * y;
       if (d2 >= r * r) continue;
-      const int32_t l = imax(1, root((uint32_t)d2)), mx = (((x * (r - l)) / l) * f * 40) >> 8, my = (((y * (r - l)) / l) * e * 40) >> 8;
-      px[i] += mx, py[i] += my, px[j] -= mx, py[j] -= my;
+      const int32_t l = imax(1, root((uint32_t)d2)), gx = (((x * (r - l)) / l) * f * 12) >> 8, gy = (((y * (r - l)) / l) * e * 12) >> 8;
+      px[i] += gx, py[i] += gy, px[j] -= gx >> 2, py[j] -= gy >> 2;  // the larger one gives way less
     }
   }
-  for (int32_t i = 0; i < N; i++) px[i] += px[i] < 0 ? DW : px[i] >= DW ? -DW : 0, py[i] += py[i] < 0 ? DH : py[i] >= DH ? -DH : 0;
+  for (int32_t i = 0; i < N; i++) {
+    const int32_t x = imin(32 * ONE, (rad[i] >> 8) * f + 98304), y = imin(64 * ONE, (rad[i] >> 8) * e + 98304);
+    px[i] = clip(px[i], x - 32768, W_ * ONE - x - 32768), py[i] = clip(py[i], y - 32768, H_ * ONE - y - 32768);
+  }
 }
 static void step() {
   for (int32_t i = 0; i < 4; i++) k_[i] += (want[i] - k_[i]) >> 2;
   for (int32_t i = 0; i < ANGLES; i++) ph[i] += GO[i];
+  for (int32_t i = 0; i < 4 * N; i++) go_[i] += (uint32_t)(i < 2 * N ? 1500000 + ((i * 40503 + 47000) & 65535) * 20 : 4000000 + ((i * 40503 + 47000) & 65535) * 48);  // each moon has a pace of its own, across and down, and in how its light tilts and how it waxes
   if (tap_ && ++tap_ > OVER) tap_ = 0;
   drift();
 }
 
 void update(float dt, const InputFrame& input) {
-  PFParams::apply(input, 0, &hollowK, 0.0f, 1.0f, 1.0f / 48.0f);
+  PFParams::apply(input, 0, &hollowK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 1, &pearlsK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &stretchK, 0.0f, 1.0f, 1.0f / 48.0f);
   PFParams::apply(input, 3, &tintK, -1.0f, 1.0f, 2.0f / 48.0f);
   const float kv[4] = {hollowK, pearlsK, stretchK, tintK};
-  for (int32_t i = 0; i < 4; i++) want[i] = clip(PFMath::ifloor(kv[i] * 256.0f + 0.5f), i == 3 ? -256 : 0, i == 1 ? 1024 : 256) * 256;
+  for (int32_t i = 0; i < 4; i++) want[i] = clip(PFMath::ifloor(kv[i] * 256.0f + 0.5f), i == 0 || i == 3 ? -256 : 0, i == 1 ? 1024 : 256) * 256;
   if (fresh) {
     for (int32_t i = 0; i < ANGLES; i++) ph[i] = ((uint32_t)OPEN_[i] << 24) + (esp_random() >> 6);
+    for (int32_t i = 0; i < 4 * N; i++) go_[i] = ((uint32_t)(i * 23000 + (i < 2 * N ? 9000 : 58152)) << 16) + (esp_random() >> 5);
     for (int32_t i = 0; i < 4; i++) k_[i] = want[i];
-    for (int32_t i = 0; i < N; i++) px[i] = (int32_t)(esp_random() >> 16) * 84, py[i] = ((i * 40503 + 20000) & 65535) * 168;
     for (int32_t i = 0; i < 90; i++) drift(), fresh = false;
   }
-  if (input.btnPressed[0]) tap_ = 1, tapX = lampX(), tapY = lampY();
+  if (input.btnPressed[0]) tap_ = 1;
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   while (acc >= TICK) acc -= TICK, step();
 }
 
-// One pearl: its middle and how far it reaches, 65536ths of an LED.
-static void pearl(int32_t X, int32_t Y, int32_t r) {
-  const int32_t rx = ((r >> 8) * slim) >> 8, ry = ((r >> 8) * tall) >> 8, ex = rx * 256 + 40000, ey = ry * 256 + 40000;
+// One moon: its middle and how far it reaches, 65536ths of an LED, and how far its light is tilted and how far it has waxed, 65536 to all of it.
+static void moon(int32_t X, int32_t Y, int32_t r, int32_t tilt, int32_t waxed) {
+  const int32_t rx = ((r >> 8) * slim) >> 8, ry = ((r >> 8) * tall_) >> 8, ex = rx * 256 + 40000, ey = ry * 256 + 40000;
   const int32_t x0 = imax(0, (X - ex + 65535) >> 16), x1 = imin(W_ - 1, (X + ex) >> 16), y0 = imax(0, (Y - ey + 65535) >> 16), y1 = imin(H_ - 1, (Y + ey) >> 16);
   if (x0 > x1 || y0 > y1 || rx < 160) return;
-  const int32_t fx = (X - lx) >> 8, fy = (Y - ly) >> 8, f2 = ((fx * fx) >> 8) + ((fy * fy) >> 8);
-  int32_t glow = (POOL[imin(REACH - 1, f2 >> 12)] * imin(256, (r - LEAST) >> 9)) >> 8;
+  int32_t show = imin(256, (r - LEAST) >> 9);
   if (deep) {
-    const int32_t tx = (X - tapX) >> 8, ty = (Y - tapY) >> 8, back = ring - root((uint32_t)(((tx * tx) >> 8) + ((ty * ty) >> 8)) * 256u) * 256;  // how far the ring is past it
-    if (back > 0 && back < 32 * ONE) glow = mul(glow, imax(0, ONE - mul(deep, sin16(back >> 6))));
+    const int32_t tx = (X - 32 * ONE) >> 8, ty = (Y - 72 * ONE) >> 8, back = ring - root((uint32_t)(((tx * tx) >> 8) + ((ty * ty) >> 8)) * 256u) * 256;  // how far the ring is past it
+    if (back > 0 && back < 64 * ONE) show = mul(show, imax(0, ONE - mul(deep, sin16(back >> 7))));
   }
-  // which way the lamp is, 4096ths
-  const int32_t off = imax(256, root((uint32_t)f2 * 256u)), Lz = (LAMP * 4096) / root((uint32_t)(f2 + ((LAMP * LAMP) >> 8)) * 256u), side = root((uint32_t)(16777216 - Lz * Lz));
-  const int32_t gx = (((-fx * side) / off) * 65536) / rx, gy = (((-fy * side) / off) * 65536) / ry;
+  // the light of both lamps on it as one, so it has a single edge of shadow
+  int32_t vx = 0, vy = 0;
+  for (int32_t n = 0; n < 2; n++) {
+    const int32_t x = (lx - X) >> 8, y = ((n ? lb : la) - Y) >> 8, d2 = ((x * x) >> 8) + ((y * y) >> 8), g = POOL[imin(REACH - 1, d2 >> 12)] * 16, l = imax(256, root((uint32_t)d2 * 256u));
+    vx += (x * g) / l, vy += (y * g) / l;
+  }
+  const int32_t light = (imin(256, root((uint32_t)(vx * vx + vy * vy)) >> 4) * ((show * full_) >> 8)) >> 8, turn = mul(tilt, 2600);
+  const int32_t wx = vx - ((vy * turn) >> 12), wy = vy + ((vx * turn) >> 12), l = imax(1, root((uint32_t)(wx * wx + wy * wy))), up = clip(phase_ + mul(waxed, wane_), -4000, 4000), side = root((uint32_t)(16777216 - up * up));
+  const int32_t au = (((wx * side) / l) * 65536) / rx, av = (((wy * side) / l) * 65536) / ry;
   // from its middle out
-  const int32_t thin = (THIN * 1024) / rx, wide = imax(outwards, thin), high = imin(crest, 4096 - wide), inner = imax(inwards, thin);
+  const int32_t heart = imin(230, core_ + clip((up + 900) >> 4, 0, imax(0, 110 - (hole_ >> 3))));  // its middle fills as it waxes, so the edge of the shadow never caves in
+  const int32_t from = imin(hole_, 4096 - (THIN * 4096) / rx), wide = 4096 - imax(0, from);
   for (int32_t i = 0; i < STEPS; i++) {
-    const int32_t q = Q[i], u = clip(((q - high) * 1024) / (q < high ? inner : wide), -1024, 1024), out = imin(4096 - q, high > 0 ? q - high + inner : 4096);
-    NZ[i] = UP[u < 0 ? -u : u], NR[i] = (int16_t)clip((u * 4096) / q, -16384, 16384), RIM[i] = (uint16_t)(clip(((out * rx) >> 12) + 128, 0, 255) << 8);
+    const int32_t q = Q[i], q4 = (((q * q) >> 12) * ((q * q) >> 12)) >> 12, gain = 1130 + ((q4 * 700) >> 12);  // the light holds out along the edge, so the horns end thin
+    NZ[i] = (int16_t)((UP[i] * gain) >> 12), NR[i] = (int16_t)gain, FAR_[i] = (int16_t)(q4 >> 5);
+    RIM[i] = (uint8_t)clip((((4096 - q) * rx) >> 12) + 70, 0, 255);
+    SH[i] = (uint8_t)imin(255, heart + (((256 - heart) * clip(((q - from) * 256) / wide, 0, 256)) >> 8));
   }
-  const int32_t ix = (int32_t)(1099511627776LL / (rx * rx)), iy = (int32_t)(1099511627776LL / ((int64_t)ry * ry)), dx = x0 * 256 - (X >> 8), more = ix >> 3, g1 = gx * 256;
+  const int32_t ix = (int32_t)(1099511627776LL / (rx * rx)), iy = (int32_t)(1099511627776LL / ((int64_t)ry * ry)), dx = x0 * 256 - (X >> 8), more = ix >> 3, sa = au * 256;
   const int32_t dq0 = (int32_t)(((int64_t)(512 * dx + 65536) * ix) >> 20);
   const int64_t across = (int64_t)(dx * dx) * ix;
   for (int32_t y = y0; y <= y1; y++) {
     const int32_t dy = y * 256 - (Y >> 8);
-    int32_t q = (int32_t)((across + (int64_t)(dy * dy) * iy) >> 20), dq = dq0, g = dx * gx + dy * gy;
+    int32_t q = (int32_t)((across + (int64_t)(dy * dy) * iy) >> 20), dq = dq0, a = dx * au + dy * av;
     uint16_t* o = P + y * W_ + x0;
-    for (int32_t x = x0; x <= x1; x++, o++, q += dq, dq += more, g += g1) {
+    for (int32_t x = x0; x <= x1; x++, o++, q += dq, dq += more, a += sa) {
       const int32_t i = imax(0, q >> 13);
       if (i >= STEPS) {
         if (dq > 0) break;  // past it, and going away
         continue;
       }
-      if (!RIM[i]) continue;
-      const uint16_t p = (uint16_t)(RIM[i] | ((TONE[clip(((NZ[i] * Lz + NR[i] * (g >> 16)) >> 12) + WRAP, 0, 1024 + WRAP)] * glow) >> 8));
-      if (p > *o) *o = p;
+      const int32_t face = closed_ + ((clip((((((NZ[i] * up + NR[i] * (a >> 16)) >> 12) + FAR_[i]) * (1024 - ease_)) >> 10) + ease_, 0, 1024) * (1024 - closed_)) >> 10);
+      const uint32_t tone = (uint32_t)(((face * SH[i]) >> 10) * light) >> 8, p = ((uint32_t)RIM[i] << 8) | tone;
+      if (tone && p > *o) *o = (uint16_t)p;
     }
   }
 }
@@ -254,26 +254,30 @@ static void pearl(int32_t X, int32_t Y, int32_t r) {
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (last_ != k_[3]) dye();
-  lx = lampX(), ly = lampY(), tall = tallness(), slim = 65536 / tall;
+  tall_ = tallness(), slim = 65536 / tall_;
   ring = tap_ * RUN, deep = tap_ ? (DROP * (OVER - tap_)) / OVER : 0;
-  const int32_t stop = imin(3, k_[0] >> 14), part = (k_[0] - (stop << 14)) * 4;
-  crest = mix(HOOPS[stop][0], HOOPS[stop + 1][0], part), inwards = mix(HOOPS[stop][1], HOOPS[stop + 1][1], part), outwards = mix(HOOPS[stop][2], HOOPS[stop + 1][2], part);
+  // the lamps hang past the right edge, one high and one low, and go up and down together
+  lx = 84 * ONE + slow(0) * 8, la = 14 * ONE + slow(1) * 24, lb = 112 * ONE + slow(1) * 20;
+  const int32_t at = clip((k_[0] + ONE) * 2, 0, 4 * ONE - 1), stop = at >> 16, part = at & 65535;
+  core_ = mix(HOLES[stop][0], HOLES[stop + 1][0], part), hole_ = mix(HOLES[stop][1], HOLES[stop + 1][1], part), closed_ = mix(CLOSED[stop], CLOSED[stop + 1], part), ease_ = mix(EASE[stop], EASE[stop + 1], part), full_ = mix(FULL[stop], FULL[stop + 1], part);
+  phase_ = mix(PHASE[stop], PHASE[stop + 1], part) + mul(slow(2), 200), wane_ = mix(WANE[stop], WANE[stop + 1], part);
 
-  for (int32_t i = 0; i < N; i++) {
-    if (rad[i] <= LEAST) continue;
-    const int32_t x = px[i] - EDGE, y = py[i] - 2 * EDGE;
-    for (int32_t v = -1; v <= 1; v++)
-      for (int32_t u = -1; u <= 1; u++) pearl(x + u * DW, y + v * DH, rad[i]);
-  }
+  for (int32_t i = 0; i < N; i++)
+    if (rad[i] > LEAST) moon(px[i], py[i], rad[i], sin16((int32_t)(go_[2 * N + 2 * i] >> 16)), sin16((int32_t)(go_[2 * N + 2 * i + 1] >> 16)));
+  // The colour goes from the upper one to the lower one down the panel.
+  const int32_t meet = 60 * ONE + slow(3) * 9;
   uint16_t* o = P;
-  for (int32_t y = 0; y < H_; y++)
+  for (int32_t y = 0; y < H_; y++) {
+    const int32_t down = clip((y * ONE - meet) >> 11, 0, 1023);
+    const uint32_t t = (uint32_t)down & 255, *a = C[down >> 8], *b = C[(down >> 8) + 1];
     for (int32_t x = 0; x < W_; x++, o++) {
       const uint32_t p = *o;
       if (!p) continue;
       *o = 0;
-      const uint32_t c = blend(0, C[p & 255], (p >> 8) + 1);
-      PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
+      const uint32_t v = blend(a[p & 255], b[p & 255], t), part = (p >> 8) + 1;
+      PFCanvas::setPixel(x, y, (uint8_t)(((v >> 16) * part) >> 8), (uint8_t)((((v >> 8) & 255) * part) >> 8), (uint8_t)(((v & 255) * part) >> 8));
     }
+  }
   PFCanvas::present();
 }
 }  // namespace HalfUnder
