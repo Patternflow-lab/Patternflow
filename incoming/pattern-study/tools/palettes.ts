@@ -35,30 +35,37 @@ import { column, image, leds, panel, png, row, set, type Frame, type Image, type
 
 /** One side of a pair as the panel shows it: deep, full, bright, light. Under the deep one it is black. */
 type Side = [deep: number, full: number, bright: number, light: number];
-export type Palette = { name: string; a: Side; b: Side };
+/** `apart` is a pair from opposite sides of the wheel. Added up they are grey, so the light goes down where they meet. */
+export type Palette = { name: string; a: Side; b: Side; apart?: boolean };
 
 /**
  * A side travels in hue as it brightens, the way Saturn Eclipse goes from deep
- * red through orange to pale gold, and its light end keeps its colour. None is
- * Slack Water's orange and blue.
+ * red through orange to pale gold, and its light end keeps its colour. Gold
+ * goes down through orange to a deep red, never through brown.
+ *
+ * New eyes went over them three times on 26 December, two at a time. Both threw
+ * out lime with pool blue, violet with cyan, green with violet and teal with
+ * orchid as cheap neon, and full blue with full red as a police lamp. Both
+ * missed a ruby with amber, and later a real leaf green. The first two said the
+ * light ends had gone too white. By the third time none of them was muddy.
  */
 export const PALETTES: Palette[] = [
-  { name: "Magma and indigo", a: [0x3a0a5c, 0xb5177e, 0xff5a36, 0xffcf7a], b: [0x14107a, 0x4a2be0, 0x8a6bff, 0xcdbcff] },
-  { name: "Lagoon and coral", a: [0x0a2a6e, 0x0084b8, 0x19e0d0, 0xb4ffe6], b: [0x6e0f3a, 0xe0325a, 0xff7a6b, 0xffc7a8] },
-  { name: "Solar and orchid", a: [0x5c0a00, 0xd13a00, 0xff9a0a, 0xffe27a], b: [0x40065c, 0x9a1fb0, 0xef5ad0, 0xffb8ee] },
-  { name: "Aurora", a: [0x004a4a, 0x00b082, 0x4affa0, 0xc8ffb8], b: [0x2a0f7a, 0x6a2ff0, 0xb06bff, 0xe0c2ff] },
-  { name: "Garnet and sea glass", a: [0x4a0630, 0xc8104e, 0xff5577, 0xffc0b8], b: [0x003a5a, 0x0098a8, 0x3ae8d8, 0xbaffec] },
-  { name: "Cobalt and lemon", a: [0x0a1480, 0x1450e6, 0x3fa9ff, 0xb8e6ff], b: [0x5a2a00, 0xd08a00, 0xffd21f, 0xfff29a] },
-  { name: "Nightshade and cyan", a: [0x22087a, 0x6a1ce0, 0xc04aff, 0xf2b4ff], b: [0x003c8a, 0x0090e0, 0x2fe0ff, 0xb8f8ff] },
-  { name: "Peacock", a: [0x003a7a, 0x0078e0, 0x22c8ff, 0xb0f2ff], b: [0x004a3c, 0x00a878, 0x30f0a0, 0xc0ffcc] },
-  { name: "Afterglow and violet", a: [0x5a0838, 0xd41a50, 0xff6a3c, 0xffc878], b: [0x1c1478, 0x5a30d8, 0xa878ff, 0xdcc4ff] },
-  { name: "Jade and gold", a: [0x00463c, 0x009c70, 0x20e89a, 0xbaffd0], b: [0x5c1e00, 0xd87000, 0xffb61e, 0xffe88c] },
-  { name: "Iris and peony", a: [0x14128a, 0x3a3cf5, 0x6f93ff, 0xc0dcff], b: [0x5c0a5c, 0xcc1a9c, 0xff5cc0, 0xffc0e0] },
-  { name: "Ruby and aqua", a: [0x5a0014, 0xd60f28, 0xff5544, 0xffb89c], b: [0x00404a, 0x009a94, 0x2ceccc, 0xb8ffe4] },
-  { name: "Tropic", a: [0x5a0a50, 0xd0168c, 0xff4f8a, 0xffb6b0], b: [0x5a2000, 0xe06800, 0xffae1c, 0xffe684] },
-  { name: "Absinthe and pool", a: [0x1e4a00, 0x6cae00, 0xbef01e, 0xf0ffa0], b: [0x003c5c, 0x0088b4, 0x20dcec, 0xb4fff8] },
-  { name: "Plum and mint", a: [0x3a0a64, 0x8c1ec0, 0xe05cf0, 0xffbef4], b: [0x004a46, 0x00a88c, 0x3cf4bc, 0xc4ffdc] },
-  { name: "Flame and ultramarine", a: [0x640c00, 0xe04400, 0xff9422, 0xffdc84], b: [0x1a0c78, 0x4c28e0, 0x8c74ff, 0xccc4ff] },
+  { name: "Magma and indigo", a: [0x400a50, 0xb8185c, 0xff5a30, 0xffc850], b: [0x14107a, 0x4224d8, 0x7048ff, 0xa480ff] },
+  { name: "Lagoon and coral", a: [0x0a2a6e, 0x0084b8, 0x19d8d0, 0x86f8e2], b: [0x6e0f2a, 0xe03248, 0xff6e4c, 0xffb050], apart: true },
+  { name: "Solar and wine", a: [0x5c0a00, 0xd13a00, 0xff9a0a, 0xffd850], b: [0x4a0440, 0xa81870, 0xe8407c, 0xff88a0] },
+  { name: "Ruby and plum", a: [0x5a0014, 0xcc0c2c, 0xff4830, 0xff9850], b: [0x340850, 0x7c1a88, 0xb03ca0, 0xe080bc] },
+  { name: "Garnet and sea glass", a: [0x4a0620, 0xc81040, 0xff5050, 0xff8c68], b: [0x003a5a, 0x0098a8, 0x24dcd0, 0x8cf8e0], apart: true },
+  { name: "Cobalt and amber", a: [0x0a1478, 0x1048d0, 0x2c94ff, 0x78ccff], b: [0x7a1600, 0xdc6a00, 0xffb014, 0xffdc60], apart: true },
+  { name: "Ruby and candle", a: [0x5a0018, 0xcc0c34, 0xff4438, 0xff9860], b: [0x6e1400, 0xdc5c00, 0xffa420, 0xffd868] },
+  { name: "Peacock", a: [0x003a7a, 0x0078e0, 0x22b8ff, 0x84e4ff], b: [0x004448, 0x009884, 0x18d8ac, 0x80f8cc] },
+  { name: "Leaf and lake", a: [0x003c14, 0x0c9034, 0x40d44c, 0x9cf47c], b: [0x0a1a70, 0x1450c4, 0x2890f4, 0x7cd0ff] },
+  { name: "Lake and gold", a: [0x00383e, 0x008a84, 0x10ccb4, 0x74f4d4], b: [0x7a1000, 0xdc6400, 0xffb61e, 0xffe070], apart: true },
+  { name: "Sapphire and wisteria", a: [0x0a1c74, 0x1448d0, 0x2c8cff, 0x7cd0ff], b: [0x340a5c, 0x7c28ac, 0xb458d0, 0xe090e4] },
+  { name: "Teal and sapphire", a: [0x003c48, 0x008c90, 0x1cd0c0, 0x80f6d8], b: [0x101070, 0x2038d8, 0x3c74ff, 0x78c0ff] },
+  { name: "Tropic", a: [0x5a0a40, 0xcc1668, 0xff4f70, 0xff9478], b: [0x7c0c00, 0xe25c00, 0xffae1c, 0xffdc68] },
+  { name: "Copper and leaf", a: [0x5e0c00, 0xcc4008, 0xff7c28, 0xffbc58], b: [0x003c14, 0x0c9034, 0x40d44c, 0x9cf47c], apart: true },
+  { name: "Vermilion and sky", a: [0x640400, 0xd82a10, 0xff6430, 0xffac4c], b: [0x06286c, 0x0a5cc4, 0x2498f0, 0x78d2ff], apart: true },
+  { name: "Flame and ultramarine", a: [0x640c00, 0xe04400, 0xff9422, 0xffd460], b: [0x200c78, 0x5024dc, 0x8050ff, 0xb08cff] },
 ];
 
 /** The five colours of a side as the panel shows them, black first. */
@@ -77,14 +84,13 @@ const along = (five: RGB[], u: number): RGB => {
 /**
  * Two lights on one LED add up. The mean of two far colours is grey, which is
  * how a picture in two clear colours still comes out muddy where they meet.
- * Two from opposite sides of the wheel (2, 5, 6, 12, 15) add up to white, so a
- * picture in one of those keeps the place where they meet narrow, or dark.
  */
 const together = (a: RGB, b: RGB): RGB => a.map((v, c) => 255 - ((255 - v) * (255 - b[c])) / 255) as RGB;
 /** An LED `light` bright that leans `side` of the way from the first colour to the second. The two share only the middle of the way. */
-const mixed = (a: RGB[], b: RGB[], light: number, side: number): RGB => {
+const mixed = ([a, b]: RGB[][], light: number, side: number, apart = false): RGB => {
   const over = Math.max(0, Math.min(1, (side - 0.3) / 0.4));
-  return together(along(a, light * (1 - over)), along(b, light * over));
+  const left = apart ? light * (1 - 2.8 * over * (1 - over)) : light;
+  return together(along(a, left * (1 - over)), along(b, left * over));
 };
 
 const W = 64;
@@ -162,9 +168,9 @@ export function takeApart(rgb: Frame): { side: Float32Array; light: Float32Array
 /** A picture in a pair's colours, as a pattern would write them. */
 export function inPalette(rgb: Frame, palette: Palette): Frame {
   const { side, light } = takeApart(rgb);
-  const [a, b] = [seen(palette.a), seen(palette.b)];
+  const sides = [seen(palette.a), seen(palette.b)];
   const out = new Uint8Array(rgb.length);
-  for (let p = 0; p < side.length; p++) out.set(codeOf(mixed(a, b, light[p], side[p])), p * 3);
+  for (let p = 0; p < side.length; p++) out.set(codeOf(mixed(sides, light[p], side[p], palette.apart)), p * 3);
   return out;
 }
 
@@ -181,7 +187,7 @@ function number(n: number, width: number): Image {
   return img;
 }
 
-/** One pair on a panel of its own: its two sides from dark to light, and two soft lamps of it that meet. */
+/** One pair on a panel of its own: its two sides from dark to light, and two soft lamps of it that meet, or stop short of each other. */
 function swatch(palette: Palette): Frame {
   const h = 96;
   const f = new Uint8Array(W * h * 3);
@@ -193,7 +199,7 @@ function swatch(palette: Palette): Frame {
       else if (y >= 13 && y < 24) c = along(b, x / (W - 1));
       else if (y >= 28) {
         const lamp = (cx: number, cy: number, r: number) => Math.max(0, 1 - Math.hypot(x - cx, y - cy) / r) ** 0.8;
-        c = together(along(a, lamp(21, 50, 34)), along(b, lamp(45, 76, 30)));
+        c = palette.apart ? together(along(a, lamp(18, 47, 25)), along(b, lamp(45, 78, 23))) : together(along(a, lamp(21, 50, 34)), along(b, lamp(45, 76, 30)));
       }
       f.set(codeOf(c), (y * W + x) * 3);
     }
