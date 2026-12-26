@@ -21,9 +21,10 @@
 //
 const W = 64, H = 128, TICK = 16667; // microseconds, 60 ticks a second
 const CW = 22, CH = 52, X0 = 10, Y0 = 12, ST = CW + 1, CELLS = ST * (CH + 1), ONE = 262144; // the window in cells of two LEDs, where it hangs, a row of the grid, how much of each light a cell holds when it is spread evenly
-const WARM = [0x000000, 0x1c1024, 0x482a48, 0x92526a, 0xdc8c76, 0xf0b090, 0xf8d4b8]; // what a level of the one light looks like
-const COOL = [0x000000, 0x100e26, 0x2a2858, 0x504c94, 0x8078c0, 0xa89cdc, 0xccc0f0]; // and of the other
-const VEIL = 19; // how uneven the light is, 256ths for each of six waves
+const WARM = [0x000000, 0x1e1510, 0x4c3322, 0x9c6a42, 0xdc9e68, 0xf0bc8c, 0xf8dab8]; // what a level of the one light looks like
+const COOL = [0x000000, 0x06181a, 0x123c40, 0x24686a, 0x4c9a94, 0x88c0b8, 0xc0dcd2]; // and of the other
+const BOTH = [0x000000, 0x1c1024, 0x3e2844, 0x7a506e, 0xb08498, 0xd0aeb6, 0xe8d0d0]; // and where there is as much of the one as of the other
+const VEIL = 17; // how uneven the light is, 256ths for each of six waves
 const GO = [2210000, 1370000, 1890000, 1130000, 990000, 830000]; // the slow angles
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -37,8 +38,9 @@ const ramp = (S) => Uint32Array.from({ length: 1024 }, (_, i) => {
   for (let b = 16; b >= 0; b -= 8) { const p = (S[n] >> b) & 255, q = (S[n + 1] >> b) & 255; c = (c << 8) | (p + (((q - p) * f) >> 10)); }
   return c;
 });
-const HOT = ramp(WARM), COLD = ramp(COOL);
+const HOT = ramp(WARM), COLD = ramp(COOL), ROSE = ramp(BOTH);
 const TONE = Int32Array.from({ length: 1024 }, (_, i) => Math.min(1023, Math.floor((i * 1560) / (i + 410)))); // how bright a cell with so much light looks: twice the light is less than twice as bright
+const PART = Int32Array.from({ length: 1024 }, (_, i) => Math.min(65535, Math.floor(1048576 / (i * 16 + 8)))); // one over a light
 const FALL = Int32Array.from({ length: 1024 }, (_, i) => { // how the light falls off across an edge, by 256ths of the way out raised to the power of the shape
   const t = clip(Math.floor(((330 - i) * 1024) / 250), 0, 1024), u = clip(1024 - i, 0, 1024);
   return ((((t * t) >> 10) * (3072 - 2 * t)) >> 10) * 7 / 8 + ((((u * u) >> 10) * u) >> 10) / 8 | 0;
@@ -49,7 +51,7 @@ const ints = (n) => new Int32Array(n);
 const gas = () => ({ h: ints(CELLS), fx: ints(CELLS), fy: ints(CELLS) });
 const newState = () => ({
   acc: 0, first: 1, k: ints(4), want: ints(4), ph: new Uint32Array(6), warm: gas(), cool: gas(), tx: ints(CELLS), ty: ints(CELLS), px: ints(CELLS), py: ints(CELLS),
-  bar: ints(5), dim: ints(5), nx: 0, ny: 16384, reach: 0, open: 0, kick: 0, ax: 0, ay: 0, lit: ints(CELLS), hue: ints(CELLS), glass: 9999, POW: ints(321), LX: ints(W), LF: ints(W), RIB: ints(W), SX: ints(528), SY: ints(528), SB: ints(1024), DB: ints(1024), rough: ints(W), row: ints(CW + 1),
+  bar: ints(5), dim: ints(5), nx: 0, ny: 16384, reach: 0, open: 0, kick: 0, ax: 0, ay: 0, lit: ints(CELLS), hue: ints(CELLS), glass: 9999, POW: ints(321), LX: ints(W), LF: ints(W), RIB: ints(W), SX: ints(528), SY: ints(528), SB: ints(1024), DB: ints(1024), rough: ints(W), row: ints(CW + 1), tint: ints(CW + 1),
 });
 function place(s) { // where the bars lie, and how much each lets through
   const { k, ph, bar, dim, px, py } = s;
@@ -59,7 +61,7 @@ function place(s) { // where the bars lie, and how much each lets through
   const half = ((wide >> 6) * (1024 - ((slant * 3) >> 2))) >> 10; // 256ths of an LED, short of the corners
   s.reach = wide >> 6;
   let sum = 0, at = 0;
-  const own = [400, 220, 150, 280].map((v, i) => { const w = (v * clip(k[1] - i * 256, 0, 256)) >> 8; const q = w + ((w * sin((ph[4] >>> 16) + i * 23000)) >> 17); sum += q; return q; });
+  const own = [385, 220, 150, 280].map((v, i) => { const w = (v * clip(k[1] - i * 256, 0, 256)) >> 8; const q = w + ((w * sin((ph[4] >>> 16) + i * 23000)) >> 17); sum += q; return q; });
   for (let j = 0; j < 3; j++) at += own[j], bar[j] = Math.trunc((2 * half * at) / sum) - half, dim[j] = clip(k[1] - (j + 1) * 256, 0, 256);
   for (let y = 0, i = 0; y <= CH; y++) for (let x = 0; x <= CW; x++, i++) {
     const s0 = ((x * 2 - 22) * s.nx + (y * 2 - 52) * s.ny) >> 6, sx = s0 + (s.ny >> 6), sy = s0 + (s.nx >> 6); // the middle of the side this cell shares with the one before it
@@ -78,7 +80,7 @@ function flow(s, { h, fx, fy }, across, along, way) { // one light moves a tick:
     if (py[i]) { const a = h[i - ST], b = h[i]; fy[i] = ((fy[i] + (((a - b) * 122) >> 10) + ((((a + b) >> 5) * gy) >> 10)) * py[i]) >> 8, ty[i] = fy[i] + (((a - b) >> 5) * py[i] >> 8); }
   }
   for (let y = 0, i = 0; y < CH; y++, i++) for (let x = 0; x < CW; x++, i++) h[i] += tx[i] - tx[i + 1] + ty[i] - ty[i + ST];
-  s.ax = (s.ax + ((gx * way) >> 1)) & 65535, s.ay = (s.ay + ((gy * way) >> 1)) & 65535; // how far they have been carried
+  s.ax = (s.ax + gx * way) & 65535, s.ay = (s.ay + gy * way) & 65535; // how far they have been carried
 }
 function step(s) {
   const { k, ph } = s;
@@ -88,8 +90,8 @@ function step(s) {
   const p = ph[0] >>> 16, q = ph[1] >>> 16, thick = 3 + (Math.abs(s.nx) >> 12), kick = s.kick >> 4, apart = Math.max(0, k[2]), along = Math.max(0, -k[2]);
   const wave = (p, q) => { const v = ((sin(p) * 3 + sin(q) * 2) * 3) >> 9; return mix(v, clip(v * 6, -420, 420), apart); }; // how a light is pulled, Q14
   const u = wave(p, q), a = mix(u, (u * 5) >> 3, along), b = mix(-wave(p - 6000, q + 5000), a, along);
-  flow(s, s.warm, a + kick, ((sin(ph[2] >>> 16) >> 4) * thick) >> 6, 3);
-  flow(s, s.cool, b - kick, ((sin(ph[3] >>> 16) >> 4) * thick) >> 6, -3);
+  flow(s, s.warm, a + kick, ((sin(ph[2] >>> 16) >> 4) * thick) >> 6, 1);
+  flow(s, s.cool, b - kick, ((sin(ph[3] >>> 16) >> 4) * thick) >> 6, -1);
 }
 export function setup() {}
 export function update(dt, input, params) {
@@ -115,18 +117,18 @@ export function update(dt, input, params) {
   while (s.acc >= TICK) s.acc -= TICK, step(s);
 }
 export function draw(display, params) {
-  const s = params.st, { k, POW, SX, SY, SB, DB, bar, dim, ph, rough, row, lit, hue, ax, ay, LX, LF, RIB } = s, warm = s.warm.h, cool = s.cool.h;
+  const s = params.st, { k, POW, SX, SY, SB, DB, bar, dim, ph, rough, row, tint, lit, hue, ax, ay, LX, LF, RIB } = s, warm = s.warm.h, cool = s.cool.h;
   if (s.glass !== k[3]) {
     s.glass = k[3];
-    const clear = Math.max(0, -k[3]), ribs = Math.max(0, k[3]);
+    const clear = Math.max(0, -k[3]), ribs = k[3] > 0 ? (k[3] * k[3]) >> 8 : 0;
     for (let i = 0; i <= 320; i++) { // how far out a spot is, 256ths of the way to the edge raised to a power: the higher, the squarer
       const r2 = (i * i) >> 6, r4 = Math.min(4096, (r2 * r2) >> 10), r8 = Math.min(4096, (r4 * r4) >> 10), r12 = Math.min(4096, (r8 * r4) >> 10), r24 = Math.min(4096, (r12 * r12) >> 10); // Q10
       POW[i] = Math.min(1023, mix(r12, r24, clear) >> 2);
     }
     for (let x = 0; x < W; x++) { // a rib is a lens: it shows what lies either side of it squeezed together, and is darker where it meets the next
       const e = clip((x - X0) * 8 + 4, 0, 351), mid = Math.floor(e / 58.75) * 235 >> 2, l = e - mid - 29;
-      const at = clip(e + ((l * ribs * 7) >> 9) - 8, 0, 335);
-      LX[x] = at >> 4, LF[x] = (at & 15) << 4, RIB[x] = (Math.max(0, l * l - 40) * ribs * 76) >> 16;
+      const at = clip(e + ((l * ribs * 13) >> 9) - 8, 0, 335);
+      LX[x] = at >> 4, LF[x] = (at & 15) << 4, RIB[x] = (l * l * ribs * 84) >> 16;
     }
   }
   const sideX = Math.min(256, Math.abs(s.ny) >> 5), sideY = Math.min(256, Math.abs(s.nx) >> 5); // along a bar the window's own edge counts, across it the bar's
@@ -135,10 +137,10 @@ export function draw(display, params) {
     const d = (i - 512) * 32;
     let lo = -s.reach, hi = s.reach;
     for (let j = 0; j < 3; j++) if (dim[j]) { const b = bar[j]; if (b <= d) lo = Math.max(lo, mix(-s.reach, b + 500, dim[j])); else hi = Math.min(hi, mix(s.reach, b - 500, dim[j])); }
-    const m = (lo + hi) >> 1, r = Math.min(320, Math.trunc((Math.abs(d - m) * 256) / Math.max(256, (hi - lo) >> 1)));
+    const half = Math.max(256, (hi - lo) >> 1), off = Math.abs(d - ((lo + hi) >> 1)), r = off >= half + (half >> 2) ? 320 : (off * Math.floor(16777216 / half)) >> 16;
     SB[i] = POW[r], DB[i] = (r * r) >> 8;
   }
-  const veil = VEIL - ((Math.max(0, -k[3]) * VEIL * 6) >> 12), wash = 330 + k[2] + Math.max(0, k[2]), full = 264 + ((Math.min(0, k[2]) * 80) >> 8), w0 = ph[5] >>> 16, w1 = ph[3] >>> 15, w2 = ph[4] >>> 14, w3 = ph[2] >>> 15;
+  const veil = VEIL - ((Math.max(0, -k[3]) * VEIL * 5) >> 12), wash = 330 + k[2] + Math.max(0, k[2]), full = 264 + ((Math.min(0, k[2]) * 80) >> 8), w0 = ph[5] >>> 16, w1 = ph[3] >>> 15, w2 = ph[4] >>> 14, w3 = ph[2] >>> 15;
   for (let x = 0; x < W; x++) rough[x] = (sin(x * 900 + w0) + sin(x * 1700 - w1)) >> 13;
   for (let y = 0, i = 0; y < CH; y++, i++) { // the light is a little uneven, like smoke, and the unevenness goes where the light goes
     const by = sin(y * 2300 - ay + w3), cy = y * 5900 - ay * 2, at = 512 * 4096 - 42 * s.nx + (y * 4 - 102) * s.ny;
@@ -146,22 +148,22 @@ export function draw(display, params) {
       const bx = sin(x * 1900 + y * 700 - ax + w2), p = sin(x * 2100 + y * 2300 - ax - ay + by + w2), q = sin(cy - x * 1700 + bx * 2 - w3), r = sin(x * 5100 + y * 7300 - ax * 2 - ay * 2 + (by << 1) - w2);
       const a = Math.max(0, warm[i]) >> 8, b = Math.max(0, cool[i]) >> 8, d = DB[clip((at + x * 4 * s.nx) >> 12, 0, 1023)];
       lit[i] = (((a + b) * (256 + (((p * 2 + q * 3 + r) * veil) >> 14))) >> 9) * (full - ((d * 100) >> 8));
-      hue[i] = clip(128 + (((Math.trunc((a * 256) / (a + b + 1)) - 128) * wash) >> 8) + (((q * 2 - p * 2 + r) * 10) >> 14), 0, 256);
+      hue[i] = clip(128 + (((((a * PART[Math.min(1023, (a + b) >> 4)]) >> 12) - 128) * wash) >> 8) + (((q * 2 - p * 2 + r) * 10) >> 14), 0, 256);
     }
   }
   for (let y = 0; y < H; y++) {
-    const cy = clip(y - Y0, 0, CH * 2 - 1), r0 = clip((cy - 1) >> 1, 0, CH - 1) * ST, r1 = clip((cy + 1) >> 1, 0, CH - 1) * ST, near = cy & 1, tint = (cy >> 1) * ST; // two rows of cells, three parts to one
-    for (let x = 0; x < CW; x++) { const a = lit[r0 + x], b = lit[r1 + x]; row[x] = near ? (a * 3 + b) >> 2 : (a + b * 3) >> 2; }
-    row[CW] = row[CW - 1];
+    const cy = clip(y - Y0, 0, CH * 2 - 1), r0 = clip((cy - 1) >> 1, 0, CH - 1) * ST, r1 = clip((cy + 1) >> 1, 0, CH - 1) * ST, near = cy & 1; // two rows of cells, three parts to one
+    for (let x = 0; x < CW; x++) { const a = near ? r0 : r1, b = near ? r1 : r0; row[x] = (lit[a + x] * 3 + lit[b + x]) >> 2, tint[x] = hue[a + x] * 3 + hue[b + x] - 512; }
+    row[CW] = row[CW - 1], tint[CW] = tint[CW - 1];
     const ox = 12 + ((sin(y * 800 + w1) + sin(y * 1300 - w0)) >> 13), sy = (POW[Math.min(320, Math.floor(Math.abs(y * 2 - 127) * 128 / 52))] * sideY) >> 8, at = 512 * 4096 - 63 * s.nx + (y * 2 - 127) * s.ny;
     for (let x = 0; x < W; x++) {
-      const out = SX[x * 8 + ox] + RIB[x] + sy + SB[clip(((at + x * 2 * s.nx) >> 12) + rough[x], 0, 1023)];
+      const out = Math.max(RIB[x], SX[x * 8 + ox] + sy + SB[clip(((at + x * 2 * s.nx) >> 12) + rough[x], 0, 1023)]);
       if (out > 1000) continue;
       const c0 = LX[x], q = row[c0] + (((row[c0 + 1] - row[c0]) * LF[x]) >> 8);
       const v = (TONE[clip(q >> 10, 0, 1023)] * FALL[out]) >> 10;
       if (v < 60) continue; // under what the panel shows
-      const t = hue[tint + ((LX[x] * 16 + (LF[x] >> 4) + 8) >> 4)], c = HOT[v], d = COLD[v];
-      display.setPixel(x, y, mix(d >> 16, c >> 16, t), mix((d >> 8) & 255, (c >> 8) & 255, t), mix(d & 255, c & 255, t));
+      const t = tint[c0] + (((tint[c0 + 1] - tint[c0]) * LF[x]) >> 8), c = (t < 0 ? COLD : HOT)[v], d = ROSE[v], u = Math.abs(t) >> 1; // rose where they meet
+      display.setPixel(x, y, mix(d >> 16, c >> 16, u), mix((d >> 8) & 255, (c >> 8) & 255, u), mix(d & 255, c & 255, u));
     }
   }
 }
