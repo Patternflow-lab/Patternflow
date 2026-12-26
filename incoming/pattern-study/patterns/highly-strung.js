@@ -12,10 +12,10 @@
 // @matrix 64x128
 // @knobs Twist=-1..1, Threads=0..4, Belly=0..1, Lean=0..1
 //
-// Knob 1: Twist. How far the threads are twisted. At -1 not at all, and they hang side by side over the whole panel; at 0 half a turn, which draws them in to one waist; at 1 more than a turn and a half on top of that, and they are a ribbon wound round itself.
-// Knob 2: Threads. How many there are. At 0 five, each on its own in the dark; at 2 eighteen; at 4 fifty-four, and they close into a sheet with a gold edge.
-// Knob 3: Belly. How far the bundle swells. At 0 it is drawn in at the waist; further on the waist fills out, and at 1 it is a round lantern, open at both ends, with the threads running round it.
-// Knob 4: Lean. How far the bundle leans over. At 0 it stands up; it tips to the left all the way, and at 1 it lies across the panel with its waist in the middle.
+// Knob 1: Twist. It twists the threads. At -1 not at all, and they hang side by side over the whole panel; at 0 half a turn, which draws them in to one waist; at 1 nearly two turns, and they are a ribbon wound round itself.
+// Knob 2: Threads. It adds threads. At 0 five, each on its own in the dark; at 2 eighteen; at 4 fifty-four, and they close into a sheet with a gold edge.
+// Knob 3: Belly. It swells the bundle. At 0 it is drawn in at the waist; further on the waist fills out, and at 1 it is as round as a lantern and still open at both ends.
+// Knob 4: Lean. It tips the bundle over to the left. At 0 it stands up; at 1 it lies across the panel with its waist in the middle.
 // Buttons: K1 tap plucks them. Every thread shakes across itself and lights up, and they come to rest in a few seconds.
 
 const W = 64, H = 128;
@@ -145,8 +145,10 @@ export function draw(display, params) {
   const { rot, way } = s, tw = way < 0 ? s.tw - 65536 : s.tw;
   const lean = (((((sw(5) * 3546) >> 14) * (256 - belly)) >> 8) * (256 - (k4 >> 1)) >> 8) - (((k4 - 15) * 11800) >> 8), nod = 2295 + ((sw(4) * 1043) >> 14);
   const cl = cos(lean), sl = sin(lean), cn = cos(nod), sn = sin(nod);
+  // Swelling makes the frames round first, or the bundle would go flat on its way out.
+  const early = Math.min(64, belly), push = early * 48 + (belly - early) * 16;
   // the frames: 256 is a bar and 0 a ring, and one end is wider than the other, and which one changes
-  const flat = (((160 * half) >> 8) * (256 - ((belly * 170) >> 8))) >> 8, size = ((23 * 256 + (256 - half) * 5 - wind * 9) * (256 - ((belly * 140) >> 8))) >> 8;
+  const flat = (((160 * half) >> 8) * (256 - early * 4)) >> 8, size = ((23 * 256 + (256 - half) * 5 - wind * 9) * (256 - ((belly * 140) >> 8))) >> 8;
   const wide = (size * (256 + flat)) >> 8, thin = (size * (256 - flat)) >> 8, more = 256 + ((sw(8) * 60) >> 14), less = 512 - more;
   const part = (half * (256 - wind)) >> 8, bar = (way * 16384 * part) >> 8, off = ((tw - way * 16384) * part) >> 8, mid = (bar + off) >> 1;
   const cb = cos(bar), sb = sin(bar);
@@ -162,7 +164,7 @@ export function draw(display, params) {
   for (let j = 0; j <= M; j++) {
     const f = Math.floor((j * 512) / M) - 256, r = rot + ((f * wind * way * 14) >> 4), m = cos(f * 64);
     JF[j] = (f * long) >> 8, JC[j] = cos(r), JS[j] = sin(r);
-    JB[j] = (((((m * m) >> 14) * belly) >> 8) * 3) >> 3, JP[j] = sin((f + 256) * 192);
+    JB[j] = (((m * m) >> 14) * push) >> 14, JP[j] = sin((f + 256) * 192);
   }
   L.fill(0);
   for (let i = 0; i < N; i++) {

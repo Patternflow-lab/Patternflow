@@ -13,8 +13,8 @@
 // slow angles and the two angles the frames stand at. A frame has 5 to 54
 // threads, each in eight pieces, or in sixteen while the bundle swells or is
 // plucked and in twenty-four while it is wound. The end of a piece takes about
-// twenty-five multiplies and one division for the perspective, and a piece
-// takes one more division for its slope. An LED a thread passes takes three
+// thirty multiplies and one division for the perspective, and a piece takes
+// one more division for its slope. An LED a thread passes takes three
 // multiplies for the three LEDs it lights, and they are added into a 32 KB
 // buffer from PSRAM. An LED on the panel then takes four lookups and four
 // multiplies for its colour, and a dark one takes none. No libm, and nothing is
@@ -179,8 +179,10 @@ void draw() {
   const int32_t twist = way < 0 ? tw - 65536 : tw;
   const int32_t lean = (((((slow(5) * 3546) >> 14) * (256 - belly)) >> 8) * (256 - (k4 >> 1)) >> 8) - (((k4 - 15) * 11800) >> 8), nod = 2295 + ((slow(4) * 1043) >> 14);
   const int32_t cl = cos16(lean), sl = sin16(lean), cn = cos16(nod), sn = sin16(nod);
+  // Swelling makes the frames round first, or the bundle would go flat on its way out.
+  const int32_t early = least(64, belly), push = early * 48 + (belly - early) * 16;
   // the frames: 256 is a bar and 0 a ring, and one end is wider than the other, and which one changes
-  const int32_t flat = (((160 * half) >> 8) * (256 - ((belly * 170) >> 8))) >> 8, size = ((23 * 256 + (256 - half) * 5 - wind * 9) * (256 - ((belly * 140) >> 8))) >> 8;
+  const int32_t flat = (((160 * half) >> 8) * (256 - early * 4)) >> 8, size = ((23 * 256 + (256 - half) * 5 - wind * 9) * (256 - ((belly * 140) >> 8))) >> 8;
   const int32_t wide = (size * (256 + flat)) >> 8, thin = (size * (256 - flat)) >> 8, more = 256 + ((slow(8) * 60) >> 14), less = 512 - more;
   const int32_t part = (half * (256 - wind)) >> 8, bar = (way * 16384 * part) >> 8, off = ((twist - way * 16384) * part) >> 8, mid = (bar + off) >> 1;
   const int32_t cb = cos16(bar), sb = sin16(bar);
@@ -196,7 +198,7 @@ void draw() {
   for (int32_t j = 0; j <= M; j++) {
     const int32_t f = (j * 512) / M - 256, r = rot + ((f * wind * way * 14) >> 4), m = cos16(f * 64);
     JF[j] = (f * run) >> 8, JC[j] = cos16(r), JS[j] = sin16(r);
-    JB[j] = (((((m * m) >> 14) * belly) >> 8) * 3) >> 3, JP[j] = sin16((f + 256) * 192);
+    JB[j] = (((m * m) >> 14) * push) >> 14, JP[j] = sin16((f + 256) * 192);
   }
   memset(L, 0, FRAME_W * FRAME_H * sizeof(uint32_t));
   for (int32_t i = 0; i < N; i++) {
