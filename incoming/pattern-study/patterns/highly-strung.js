@@ -10,23 +10,37 @@
 // Round:   706
 // ===============================
 // @matrix 64x128
-// @knobs Twist=-1..1, Threads=0..4, Belly=0..1, Lean=0..1
+// @knobs Twist=-1..1, Threads=0..4, Colour=-1..1, Lean=0..1
 //
-// Knob 1: Twist. It twists the threads. At -1 not at all, and they hang side by side as wide as the bundle is; at 0 half a turn, which draws them in to one waist; at 1 nearly two turns, and they are a ribbon wound round itself.
-// Knob 2: Threads. It adds threads. At 0 four, each on its own in the dark; at 2 seventeen; at 3 twenty-eight, still one beside another; at 4 sixty, and they close into a sheet with a gold edge.
-// Knob 3: Belly. It swells the bundle. At 0 it is drawn in at the waist; each quarter of the way lets the waist out by as much again, and at 1 it is a lantern as wide as the panel, open at both ends.
+// Knob 1: Twist. It winds the threads. At -1 not at all, and they hang side by side; half way to 0 they are drawn in like a sheaf tied in the middle; at 0 they have crossed half a turn round and open out in two fans; at 1 they are a ribbon wound nearly twice round itself.
+// Knob 2: Threads. It adds threads. At 0 six; at 2 seventeen; at 3 twenty-eight, still one beside another; at 4 sixty, and they close into a sheet with a gold edge.
+// Knob 3: Colour. All the colours go the same way round. At -1 aqua over deep blue; at 0 magenta and gold over indigo; at 1 amber over crimson.
 // Knob 4: Lean. It tips the bundle over to the left. At 0 it stands up; at 1 it runs from the upper left corner to the lower right one with its waist in the middle.
 // Buttons: K1 tap plucks them. Every thread shakes across itself and lights up, and they come to rest in a few seconds.
 
 const W = 64, H = 128;
 const TICK = 16667; // microseconds, 60 ticks a second
-const MANY = [4, 8, 17, 28, 60]; // threads, at the five whole settings of K2
+const MANY = [6, 10, 17, 28, 60]; // threads, at the five whole settings of K2
 const BRIGHT = [1000, 920, 800, 720, 620]; // how bright one of them is, Q8
+const ROUND = 27500; // how far round K1 takes the rings before they become bars, of 65536
 const FIRST = [247, 48, 74, 86, 37, 79, 94, 134, 34, 216, 0]; // where the slow angles start, 256ths of a turn
 // how far each goes in a tick, 2^32ths of a turn
 const GO = [930000, 510000, 500000, 670000, 520000, 670000, 800000, 2290000, 400000, 600000, -280000];
-const NEAR = [0x000000, 0x311346, 0x8f2e6d, 0xd16b55, 0xeed19c]; // from dark to light: violet, magenta, orange, gold
-const FAR = [0x000000, 0x181556, 0x4a36a6, 0x8875d0, 0xcbc1ea]; // indigo, violet, lavender
+// The colours at five settings of K3, each from dark to light, for the near side and for the far. Neighbours are near in hue, so that no colour on the way between two of them is grey.
+const NEAR = [
+  [0x000000, 0x0c2e5c, 0x1868b0, 0x38ace0, 0x7cd8f6], // azure, aqua
+  [0x000000, 0x241a5e, 0x5c3cb4, 0xaa62dc, 0xd496f0], // violet, orchid
+  [0x000000, 0x311346, 0x8f2e6d, 0xd16b55, 0xeed19c], // violet, magenta, orange, gold
+  [0x000000, 0x4a1030, 0xb0303a, 0xe07a30, 0xf2cf70], // crimson, orange, gold
+  [0x000000, 0x5a2408, 0xc06018, 0xeba02c, 0xf8e088], // rust, amber, gold
+];
+const FAR = [
+  [0x000000, 0x122690, 0x2340b8, 0x4a74d8, 0xa9c4f0], // deep blue
+  [0x000000, 0x20209a, 0x3a3cc0, 0x6c78dc, 0xbcc8f0], // blue
+  [0x000000, 0x2c2290, 0x4f3cb8, 0x8875d0, 0xcbc1ea], // indigo, violet, lavender
+  [0x000000, 0x501a72, 0x84309c, 0xa85ab8, 0xdab0e0], // purple
+  [0x000000, 0x74102e, 0xa81e40, 0xcc4c60, 0xeaa8a8], // crimson
+];
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
@@ -47,15 +61,16 @@ const GLOW = new Int32Array(256); // the lamp's light by the square of the dista
 for (let i = 0; i < 256; i++) GLOW[i] = 64 + Math.floor(2855600 / ((110 + i) * (110 + i)));
 const TONE = new Uint8Array(2048); // how much light lies on an LED to how bright it is, so that a crossing of many threads never burns out
 for (let i = 0; i < 2048; i++) TONE[i] = Math.min(255, Math.floor((i * 2320) / (i * 8 + 420)));
-const dye = (D) => {
-  const T = new Int32Array(256);
-  for (let v = 0; v < 256; v++) {
-    const n = v >> 6, f = v & 63;
-    for (let s = 16; s >= 0; s -= 8) T[v] |= (((D[n] >> s) & 255) + (((((D[n + 1] >> s) & 255) - ((D[n] >> s) & 255)) * f) >> 6)) << s;
-  }
-  return T;
+const LN = new Int32Array(256), LF = new Int32Array(256); // brightness to colour, near and far, as K3 stands
+const dye = (T, D, k) => {
+  const n = Math.min(3, k >> 7), t = (k - n * 128) * 2, A = D[n], B = D[n + 1];
+  T.fill(0);
+  for (let s = 0; s < 24; s += 8)
+    for (let i = 0; i < 4; i++) {
+      const a = mix((A[i] >> s) & 255, (B[i] >> s) & 255, t), b = mix((A[i + 1] >> s) & 255, (B[i + 1] >> s) & 255, t);
+      for (let f = 0; f < 64; f++) T[i * 64 + f] |= (a + (((b - a) * f) >> 6)) << s;
+    }
 };
-const LN = dye(NEAR), LF = dye(FAR);
 const SQUARE = [64, 58, 47, 36]; // a slanting thread is nearer to the LEDs beside it than they are apart: the square of that, Q6
 const EDGE = new Uint8Array(4 * 256 * 5); // a thread's light on the five LEDs across it, by how far it slants and where between them it runs, Q7
 for (let n = 0; n < 4; n++)
@@ -71,7 +86,7 @@ const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
 function newState() {
   const joints = () => new Int32Array(25);
-  return { k: [0, 0, 0, 0], want: [0, 0, 0, 0], ph: new Uint32Array(11), rot: 0, tw: 0, way: 1, pluck: 0, beat: 0, acc: 0, JF: joints(), JC: joints(), JS: joints(), JB: joints(), JP: joints(), L: new Uint32Array(W * H) };
+  return { k: [0, 0, 0, 0], want: [0, 0, 0, 0], ph: new Uint32Array(11), rot: 0, tw: 0, way: 1, hue: -1, pluck: 0, beat: 0, acc: 0, JF: joints(), JC: joints(), JS: joints(), JP: joints(), L: new Uint32Array(W * H) };
 }
 const knob = (s, i) => (s.k[i] + 128) >> 8;
 // The frames turn, and the twist between them follows so that from every side the threads cross on the way up.
@@ -81,7 +96,7 @@ function aim(s, soft) {
   const spin = (s.ph[0] >>> 16) + ((sw(1) * 13000) >> 14);
   s.rot = (s.rot + (turn(spin - s.rot) >> soft)) & 65535;
   let to = 35768 - ((sin(spin * 2) * 11578) >> 14) + ((sw(2) * 2600) >> 14);
-  if (!soft || !k1) s.way = to > 32768 ? -1 : 1;
+  if (!soft || (!k1 && !s.pluck)) s.way = to > 32768 ? -1 : 1;
   if (k1) to = s.way < 0 ? Math.max(to, 33768) : Math.min(to, 31768);
   s.tw += (to - s.tw) >> soft;
 }
@@ -99,7 +114,7 @@ export function update(dt, input, params) {
   const kn = (v, a, b) => clip(Math.floor(v * 256 + 0.5), a, b) * 256;
   s.want[0] = kn(kv[0], -256, 256);
   s.want[1] = kn(kv[1], 0, 1024);
-  s.want[2] = kn(kv[2], 0, 256);
+  s.want[2] = kn(kv[2], -256, 256);
   s.want[3] = kn(kv[3], 0, 256);
   if (first) {
     for (let i = 0; i < 11; i++) s.ph[i] = (FIRST[i] << 24) + (rnd32() >>> 8);
@@ -134,7 +149,7 @@ function line(L, x0, y0, x1, y1, v0, v1, g0, g1) {
   let b = b0 * 64 + ((db * (at >> 4)) >> 4) + 8192, v = v0 * 256 + ((dv >> 4) * (at >> 4)), g = g0 * 256 + ((dg >> 4) * (at >> 4));
   for (let i = a * on; a < end; a++, i += on, b += db, v += dv, g += dg) {
     const c = b >> 14, vv = v >> 8;
-    if (c < 0 || c >= wide || vv <= 0) continue;
+    if (c < -2 || c > wide + 1 || vv <= 0) continue;
     // the light of the near side in the upper half of the word, and of the far side in the lower
     const near = (vv * clip(g >> 8, 0, 256)) >> 8, away = vv - near, e = edge + ((b >> 6) & 255) * 5;
     for (let q = c > 1 ? 0 : 2 - c, to = c < wide - 2 ? 5 : wide + 2 - c; q < to; q++) {
@@ -145,47 +160,48 @@ function line(L, x0, y0, x1, y1, v0, v1, g0, g1) {
 }
 
 export function draw(display, params) {
-  const s = params.st, { ph, L, JF, JC, JS, JB, JP } = s, sw = (i) => sin(ph[i] >>> 16);
-  const k1 = knob(s, 0), k2 = knob(s, 1), belly = knob(s, 2), k4 = knob(s, 3);
-  const half = clip(256 + k1, 0, 256), wind = clip(k1, 0, 256); // how much of the first half turn there is, and how much is wound on after it
-  const kn = Math.min(3, k2 >> 8), kf = k2 - kn * 256, all = mix(MANY[kn], MANY[kn + 1], kf);
-  const N = all - ((all * ((wind * belly) >> 8)) >> 9), each = mix(BRIGHT[kn], BRIGHT[kn + 1], kf); // wound and swollen at once they would lie on top of each other
+  const s = params.st, { ph, L, JF, JC, JS, JP } = s, sw = (i) => sin(ph[i] >>> 16);
+  const k1 = knob(s, 0), k2 = knob(s, 1), hue = knob(s, 2) + 256, k4 = knob(s, 3);
+  if (s.hue !== hue) s.hue = hue, dye(LN, NEAR, hue), dye(LF, FAR, hue);
+  // K1 winds. Up to a half of the way to the opening the frames are rings, and the threads cross in front and behind like the legs of a stool; from there to the opening the rings become bars and the waist closes; past it the bundle is wound on round itself.
+  const first = clip(512 + k1 * 2, 0, 256), bars = clip(256 + k1 * 2, 0, 256), wind = clip(k1, 0, 256);
+  const kn = Math.min(3, k2 >> 8), kf = k2 - kn * 256, sum = mix(MANY[kn], MANY[kn + 1], kf);
+  const N = sum - ((Math.max(0, sum - 17) * wind * 5) >> 12); // wound on, a sheet is narrower and closes with fewer
+  const each = mix(BRIGHT[kn], BRIGHT[kn + 1], kf), loose = Math.min(3500, N * 210); // how far a thread strays from its place among the others; a few stand evenly
   // how the bundle stands
   const { rot, way } = s, tw = way < 0 ? s.tw - 65536 : s.tw;
-  const still = 24 + ((half * 232) >> 8); // with no twist in them the threads hang nearly plumb
-  const lean = (((((sw(5) * 3200) >> 14) * (256 - belly)) >> 8) * (((256 - ((k4 * 200) >> 8)) * still) >> 8) >> 8) - (((k4 - 15) * 5600) >> 8), nod = ((2295 + ((sw(4) * 1043) >> 14)) * (96 + ((half * 160) >> 8))) >> 8;
+  const still = 24 + ((bars * 232) >> 8); // with no twist in them the threads hang nearly plumb
+  const lean = ((((sw(5) * 3200) >> 14) * (((256 - ((k4 * 200) >> 8)) * still) >> 8)) >> 8) - (((k4 - 15) * 5600) >> 8), nod = ((2295 + ((sw(4) * 1043) >> 14)) * (96 + ((bars * 160) >> 8))) >> 8;
   const cl = cos(lean), sl = sin(lean), cn = cos(nod), sn = sin(nod);
-  // The threads are pushed out along the way they already lie at the waist, so it fills evenly and never goes flat first.
-  const push = belly * 21;
   // the frames: 256 is a bar and 0 a ring, and one end is wider than the other, and which one changes
-  const flat = ((160 + ((belly * 80) >> 8)) * half) >> 8, size = ((24 * 256 - half - wind * 9) * (256 - ((belly * 130) >> 8))) >> 8;
+  const flat = (160 * bars) >> 8, size = 24 * 256 - bars - wind * 9;
   const wide = (size * (256 + flat)) >> 8, thin = (size * (256 - flat)) >> 8, more = 256 + ((((sw(8) * 60) >> 14) * still) >> 8), less = 512 - more;
-  const part = (half * (256 - wind)) >> 8, bar = (way * 16384 * part) >> 8, off = ((tw - way * 16384) * part) >> 8, mid = (bar + off) >> 1, back1 = (bar - off) >> 1;
+  const part = (bars * (256 - wind)) >> 8, bar = (way * 16384 * part) >> 8, all = wind ? (tw * part) >> 8 : mix((way * ROUND * first) >> 8, tw, bars), off = all - bar, mid = all >> 1;
   const cb = cos(bar), sb = sin(bar);
   // The waist is nearer the frame that is seen end on. A quarter of that is taken back while the bundle stands, and all of it once it lies down.
   const c0 = abs(cos(rot)), s0 = abs(sin(rot)), w0 = span((wide >> 6) * c0, (thin >> 6) * s0) >> 8, w1 = span((wide >> 6) * s0, (thin >> 6) * c0) >> 8;
   const waist = Math.trunc(((w0 - w1) * 256) / (w0 + w1 + 1));
-  const lift = (((((waist * 72 * part) >> 8) * (256 - belly)) >> 8) * (64 + ((192 * k4) >> 8))) >> 8;
+  const lift = (((waist * 72 * part) >> 8) * (64 + ((192 * k4) >> 8))) >> 8;
   // the light: a lamp that wanders, and more on the near side
-  const lx = 8192 + ((sw(7) * 3072) >> 14), ly = 16384 + ((sw(6) * 9216) >> 14), lit = (((each * (256 + (s.pluck >> 4))) >> 8) * (256 + ((belly * 70 + (256 - half) * 40) >> 8))) >> 8;
-  const cage = (Math.max(belly, 256 - half) * 24) >> 8, back = 90 - cage, front = 166 + cage;
-  const M = wind ? 24 : belly || s.pluck ? 16 : 8, long = 280 + ((90 * (256 - wind)) >> 8), slide = ph[10] >>> 16; // the threads run on past their frames
-  // what each joint of a thread shares with the same joint of the others: how far up it is, how far round it is wound, how far out it is pushed, and how it shakes
+  const lx = 8192 + ((sw(7) * 3072) >> 14), ly = 16384 + ((sw(6) * 9216) >> 14), lit = (((each * (256 + (s.pluck >> 4))) >> 8) * (256 + (((256 - bars) * 40) >> 8))) >> 8;
+  const cage = ((256 - bars) * 24) >> 8, back = 90 - cage, front = 166 + cage;
+  const M = wind ? 24 : s.pluck ? 16 : 8, long = 280 + ((90 * (256 - wind)) >> 8), slide = ph[10] >>> 16; // the threads run on past their frames
+  // what each joint of a thread shares with the same joint of the others: how far up it is, how far round it is wound, and how it shakes
   for (let j = 0; j <= M; j++) {
-    const f = Math.floor((j * 512) / M) - 256, r = rot + ((f * (wind * way * 56 + belly * 4)) >> 6), m = cos(f * 64);
+    const f = Math.floor((j * 512) / M) - 256, r = rot + ((f * wind * way * 7) >> 3);
     JF[j] = (f * long) >> 8, JC[j] = cos(r), JS[j] = sin(r);
-    JB[j] = (((m + ((m * m) >> 14)) >> 1) * push) >> 14, JP[j] = sin((f + 256) * 192);
+    JP[j] = sin((f + 256) * 192);
   }
   L.fill(0);
   for (let i = 0; i < N; i++) {
-    const e = Math.floor((i * 65536) / N) + slide, a = e + ((sin(e - (ph[9] >>> 16)) * 3500) >> 14), b = a + off, d = a + mid;
+    const e = Math.floor((i * 65536) / N) + slide, a = e + ((sin(e - (ph[9] >>> 16)) * loose) >> 14), b = a + off, d = a + mid;
     const x0 = (((cos(a) * wide) >> 14) * more) >> 8, z0 = (((sin(a) * thin) >> 14) * more) >> 8;
     const xx = (((cos(b) * wide) >> 14) * less) >> 8, zz = (((sin(b) * thin) >> 14) * less) >> 8;
-    const x1 = (xx * cb - zz * sb) >> 14, z1 = (xx * sb + zz * cb) >> 14, cd = mix(cos(d), cos(back1 - a), part), sd = mix(sin(d), sin(back1 - a), part);
+    const x1 = (xx * cb - zz * sb) >> 14, z1 = (xx * sb + zz * cb) >> 14, cd = cos(d), sd = sin(d);
     const mx = (x0 + x1) >> 1, dx = (x1 - x0) >> 1, mz = (z0 + z1) >> 1, dz = (z1 - z0) >> 1, shake = (s.pluck * sin(s.beat + a * 2)) >> 14;
     let px = 0, py = 0, pv = 0, pg = 0;
     for (let j = 0; j <= M; j++) {
-      const f = JF[j], out = JB[j] + ((shake * JP[j]) >> 14);
+      const f = JF[j], out = (shake * JP[j]) >> 14;
       const X = mx + ((dx * f) >> 8) + ((cd * out) >> 14), Z = mz + ((dz * f) >> 8) + ((sd * out) >> 14), Y = 72 * f - lift;
       const x = (X * JC[j] - Z * JS[j]) >> 14, u = (X * JS[j] + Z * JC[j]) >> 14, y = (Y * cn - u * sn) >> 14, z = (Y * sn + u * cn) >> 14;
       const p = Math.floor(16777216 / Math.max(820, 4096 - ((z * 262) >> 12)));
