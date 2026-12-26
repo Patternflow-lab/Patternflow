@@ -2,7 +2,7 @@
 // Title:   Highly Strung
 // Family:  line
 // Fabric:  strings
-// Idea:    Eighteen threads are strung tight between a frame under the panel and one over it, and the upper frame is turned. Every thread is straight and the edge they make together is a curve. The near threads burn from magenta through orange to gold and the far ones stay indigo, so as the frames go slowly round the bundle is seen to have a front and a back, and it gathers into a gold waist and opens again.
+// Idea:    Seventeen threads are strung tight between a frame under the panel and one over it, and the upper frame is turned. Every thread is straight and the edge they make together is a curve. The near threads burn from magenta through orange to gold and the far ones stay indigo, so as the frames go slowly round the bundle is seen to have a front and a back, and it gathers into a gold waist and opens again.
 // Author:  patternflow-lab
 // Date:    2026-12-25
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -12,19 +12,19 @@
 // @matrix 64x128
 // @knobs Twist=-1..1, Threads=0..4, Belly=0..1, Lean=0..1
 //
-// Knob 1: Twist. It twists the threads. At -1 not at all, and they hang side by side over the whole panel; at 0 half a turn, which draws them in to one waist; at 1 nearly two turns, and they are a ribbon wound round itself.
-// Knob 2: Threads. It adds threads. At 0 five, each on its own in the dark; at 2 eighteen; at 4 fifty-four, and they close into a sheet with a gold edge.
-// Knob 3: Belly. It swells the bundle. At 0 it is drawn in at the waist; further on the waist fills out, and at 1 it is as round as a lantern and still open at both ends.
-// Knob 4: Lean. It tips the bundle over to the left. At 0 it stands up; at 1 it lies across the panel with its waist in the middle.
+// Knob 1: Twist. It twists the threads. At -1 not at all, and they hang side by side as wide as the bundle is; at 0 half a turn, which draws them in to one waist; at 1 nearly two turns, and they are a ribbon wound round itself.
+// Knob 2: Threads. It adds threads. At 0 four, each on its own in the dark; at 2 seventeen; at 3 twenty-eight, still one beside another; at 4 sixty, and they close into a sheet with a gold edge.
+// Knob 3: Belly. It swells the bundle. At 0 it is drawn in at the waist; each quarter of the way lets the waist out by as much again, and at 1 it is a lantern as wide as the panel, open at both ends.
+// Knob 4: Lean. It tips the bundle over to the left. At 0 it stands up; at 1 it runs from the upper left corner to the lower right one with its waist in the middle.
 // Buttons: K1 tap plucks them. Every thread shakes across itself and lights up, and they come to rest in a few seconds.
 
 const W = 64, H = 128;
 const TICK = 16667; // microseconds, 60 ticks a second
-const MANY = [5, 9, 18, 32, 54]; // threads, at the five whole settings of K2
-const BRIGHT = [960, 880, 780, 660, 540]; // how bright one of them is, Q8
+const MANY = [4, 8, 17, 28, 60]; // threads, at the five whole settings of K2
+const BRIGHT = [1000, 920, 800, 720, 620]; // how bright one of them is, Q8
 const FIRST = [247, 48, 74, 86, 37, 79, 94, 134, 34, 216, 0]; // where the slow angles start, 256ths of a turn
 // how far each goes in a tick, 2^32ths of a turn
-const GO = [850000, 480000, 640000, 1020000, 690000, 1090000, 1210000, 1570000, 530000, 970000, -380000];
+const GO = [930000, 510000, 500000, 670000, 520000, 670000, 800000, 2290000, 400000, 600000, -280000];
 const NEAR = [0x000000, 0x311346, 0x8f2e6d, 0xd16b55, 0xeed19c]; // from dark to light: violet, magenta, orange, gold
 const FAR = [0x000000, 0x181556, 0x4a36a6, 0x8875d0, 0xcbc1ea]; // indigo, violet, lavender
 
@@ -56,6 +56,14 @@ const dye = (D) => {
   return T;
 };
 const LN = dye(NEAR), LF = dye(FAR);
+const SQUARE = [64, 58, 47, 36]; // a slanting thread is nearer to the LEDs beside it than they are apart: the square of that, Q6
+const EDGE = new Uint8Array(4 * 256 * 5); // a thread's light on the five LEDs across it, by how far it slants and where between them it runs, Q7
+for (let n = 0; n < 4; n++)
+  for (let f = 0; f < 256; f++)
+    for (let i = 0; i < 5; i++) {
+      const d = (i - 2) * 256 + 128 - f, q = 256 - Math.floor((d * d * SQUARE[n]) / 110920), t = q > 0 ? (q * q) >> 8 : 0;
+      EDGE[(n * 256 + f) * 5 + i] = (t * t * 120) >> 16;
+    }
 const turn = (a) => ((a & 65535) ^ 32768) - 32768; // the short way round, half a turn either way
 const abs = (v) => (v < 0 ? -v : v);
 const span = (a, b) => (a > b ? a + ((b * 3) >> 3) : b + ((a * 3) >> 3)); // about the root of the sum of their squares
@@ -67,14 +75,14 @@ function newState() {
 }
 const knob = (s, i) => (s.k[i] + 128) >> 8;
 // The frames turn, and the twist between them follows so that from every side the threads cross on the way up.
-// Half a turn one way is half a turn the other. With K1 or K3 off its rest the bundle keeps to the way it is on, and never passes through its own middle.
+// Half a turn one way is half a turn the other. With K1 off its rest the bundle keeps to the way it is on, and never passes through its own middle.
 function aim(s, soft) {
-  const sw = (i) => sin(s.ph[i] >>> 16), k1 = knob(s, 0), belly = knob(s, 2);
+  const sw = (i) => sin(s.ph[i] >>> 16), k1 = knob(s, 0);
   const spin = (s.ph[0] >>> 16) + ((sw(1) * 13000) >> 14);
   s.rot = (s.rot + (turn(spin - s.rot) >> soft)) & 65535;
   let to = 35768 - ((sin(spin * 2) * 11578) >> 14) + ((sw(2) * 2600) >> 14);
-  if (!soft || (!k1 && !belly && !s.pluck)) s.way = to > 32768 ? -1 : 1;
-  if (k1 || belly) to = s.way < 0 ? Math.max(to, 33768 + belly * 48) : Math.min(to, 31768 - belly * 48);
+  if (!soft || !k1) s.way = to > 32768 ? -1 : 1;
+  if (k1) to = s.way < 0 ? Math.max(to, 33768) : Math.min(to, 31768);
   s.tw += (to - s.tw) >> soft;
 }
 function step(s) {
@@ -104,7 +112,7 @@ export function update(dt, input, params) {
 }
 
 // One piece of a thread, from one place to another, Q8 LED. v is its light and g how near it is.
-// Half the light goes on the LED it runs through and the rest on the two beside it, by where between them it runs, so a thread slides and never hops.
+// Its light lies over the five LEDs across it, by where between them it runs, so a thread slides and never hops, and a slanting one does not break into steps.
 function line(L, x0, y0, x1, y1, v0, v1, g0, g1) {
   const dx = x1 - x0, dy = y1 - y0, steep = abs(dy) >= abs(dx);
   let a0 = steep ? y0 : x0, a1 = steep ? y1 : x1, b0 = steep ? x0 : y0, b1 = steep ? x1 : y1;
@@ -122,16 +130,17 @@ function line(L, x0, y0, x1, y1, v0, v1, g0, g1) {
   if (n < 8 || a >= end) return;
   const rec = Math.floor(268435456 / n), at = a * 256 - a0;
   const db = ((b1 - b0) * rec) >> 14, dv = ((v1 - v0) * (rec >> 6)) >> 6, dg = ((g1 - g0) * (rec >> 6)) >> 6;
+  const slant = abs(db) >> 12, edge = (slant < 3 ? slant : 3) * 1280;
   let b = b0 * 64 + ((db * (at >> 4)) >> 4) + 8192, v = v0 * 256 + ((dv >> 4) * (at >> 4)), g = g0 * 256 + ((dg >> 4) * (at >> 4));
   for (let i = a * on; a < end; a++, i += on, b += db, v += dv, g += dg) {
     const c = b >> 14, vv = v >> 8;
     if (c < 0 || c >= wide || vv <= 0) continue;
     // the light of the near side in the upper half of the word, and of the far side in the lower
-    const near = (vv * clip(g >> 8, 0, 256)) >> 8, w = near * 65536 + vv - near, j = i + c * over, f = (b >> 6) & 255;
-    const n1 = (near * f) >> 8, f1 = ((vv - near) * f) >> 8;
-    L[j] += w;
-    if (c < wide - 1) L[j + over] += n1 * 65536 + f1;
-    if (c) L[j - over] += w - n1 * 65536 - f1;
+    const near = (vv * clip(g >> 8, 0, 256)) >> 8, away = vv - near, e = edge + ((b >> 6) & 255) * 5;
+    for (let q = c > 1 ? 0 : 2 - c, to = c < wide - 2 ? 5 : wide + 2 - c; q < to; q++) {
+      const w = EDGE[e + q];
+      L[i + (c + q - 2) * over] += ((near * w) >> 7) * 65536 + ((away * w) >> 7);
+    }
   }
 }
 
@@ -143,35 +152,36 @@ export function draw(display, params) {
   const N = all - ((all * ((wind * belly) >> 8)) >> 9), each = mix(BRIGHT[kn], BRIGHT[kn + 1], kf); // wound and swollen at once they would lie on top of each other
   // how the bundle stands
   const { rot, way } = s, tw = way < 0 ? s.tw - 65536 : s.tw;
-  const lean = (((((sw(5) * 3546) >> 14) * (256 - belly)) >> 8) * (256 - (k4 >> 1)) >> 8) - (((k4 - 15) * 11800) >> 8), nod = 2295 + ((sw(4) * 1043) >> 14);
+  const still = 24 + ((half * 232) >> 8); // with no twist in them the threads hang nearly plumb
+  const lean = (((((sw(5) * 3200) >> 14) * (256 - belly)) >> 8) * (((256 - ((k4 * 200) >> 8)) * still) >> 8) >> 8) - (((k4 - 15) * 5600) >> 8), nod = ((2295 + ((sw(4) * 1043) >> 14)) * (96 + ((half * 160) >> 8))) >> 8;
   const cl = cos(lean), sl = sin(lean), cn = cos(nod), sn = sin(nod);
-  // Swelling makes the frames round first, or the bundle would go flat on its way out.
-  const early = Math.min(64, belly), push = early * 48 + (belly - early) * 16;
+  // The threads are pushed out along the way they already lie at the waist, so it fills evenly and never goes flat first.
+  const push = belly * 21;
   // the frames: 256 is a bar and 0 a ring, and one end is wider than the other, and which one changes
-  const flat = (((160 * half) >> 8) * (256 - early * 4)) >> 8, size = ((23 * 256 + (256 - half) * 5 - wind * 9) * (256 - ((belly * 140) >> 8))) >> 8;
-  const wide = (size * (256 + flat)) >> 8, thin = (size * (256 - flat)) >> 8, more = 256 + ((sw(8) * 60) >> 14), less = 512 - more;
-  const part = (half * (256 - wind)) >> 8, bar = (way * 16384 * part) >> 8, off = ((tw - way * 16384) * part) >> 8, mid = (bar + off) >> 1;
+  const flat = ((160 + ((belly * 80) >> 8)) * half) >> 8, size = ((24 * 256 - half - wind * 9) * (256 - ((belly * 130) >> 8))) >> 8;
+  const wide = (size * (256 + flat)) >> 8, thin = (size * (256 - flat)) >> 8, more = 256 + ((((sw(8) * 60) >> 14) * still) >> 8), less = 512 - more;
+  const part = (half * (256 - wind)) >> 8, bar = (way * 16384 * part) >> 8, off = ((tw - way * 16384) * part) >> 8, mid = (bar + off) >> 1, back1 = (bar - off) >> 1;
   const cb = cos(bar), sb = sin(bar);
   // The waist is nearer the frame that is seen end on. A quarter of that is taken back while the bundle stands, and all of it once it lies down.
   const c0 = abs(cos(rot)), s0 = abs(sin(rot)), w0 = span((wide >> 6) * c0, (thin >> 6) * s0) >> 8, w1 = span((wide >> 6) * s0, (thin >> 6) * c0) >> 8;
   const waist = Math.trunc(((w0 - w1) * 256) / (w0 + w1 + 1));
   const lift = (((((waist * 72 * part) >> 8) * (256 - belly)) >> 8) * (64 + ((192 * k4) >> 8))) >> 8;
   // the light: a lamp that wanders, and more on the near side
-  const lx = 8192 + ((sw(7) * 3072) >> 14), ly = 16384 + ((sw(6) * 9216) >> 14), lit = (((each * (256 + (s.pluck >> 4))) >> 8) * (256 + ((belly * 26) >> 8))) >> 8;
-  const cage = (Math.max(belly, 256 - half) * 60) >> 8, back = 90 - cage, front = 166 + cage;
+  const lx = 8192 + ((sw(7) * 3072) >> 14), ly = 16384 + ((sw(6) * 9216) >> 14), lit = (((each * (256 + (s.pluck >> 4))) >> 8) * (256 + ((belly * 70 + (256 - half) * 40) >> 8))) >> 8;
+  const cage = (Math.max(belly, 256 - half) * 24) >> 8, back = 90 - cage, front = 166 + cage;
   const M = wind ? 24 : belly || s.pluck ? 16 : 8, long = 280 + ((90 * (256 - wind)) >> 8), slide = ph[10] >>> 16; // the threads run on past their frames
   // what each joint of a thread shares with the same joint of the others: how far up it is, how far round it is wound, how far out it is pushed, and how it shakes
   for (let j = 0; j <= M; j++) {
-    const f = Math.floor((j * 512) / M) - 256, r = rot + ((f * wind * way * 14) >> 4), m = cos(f * 64);
+    const f = Math.floor((j * 512) / M) - 256, r = rot + ((f * (wind * way * 56 + belly * 4)) >> 6), m = cos(f * 64);
     JF[j] = (f * long) >> 8, JC[j] = cos(r), JS[j] = sin(r);
-    JB[j] = (((m * m) >> 14) * push) >> 14, JP[j] = sin((f + 256) * 192);
+    JB[j] = (((m + ((m * m) >> 14)) >> 1) * push) >> 14, JP[j] = sin((f + 256) * 192);
   }
   L.fill(0);
   for (let i = 0; i < N; i++) {
     const e = Math.floor((i * 65536) / N) + slide, a = e + ((sin(e - (ph[9] >>> 16)) * 3500) >> 14), b = a + off, d = a + mid;
     const x0 = (((cos(a) * wide) >> 14) * more) >> 8, z0 = (((sin(a) * thin) >> 14) * more) >> 8;
     const xx = (((cos(b) * wide) >> 14) * less) >> 8, zz = (((sin(b) * thin) >> 14) * less) >> 8;
-    const x1 = (xx * cb - zz * sb) >> 14, z1 = (xx * sb + zz * cb) >> 14, cd = cos(d), sd = sin(d);
+    const x1 = (xx * cb - zz * sb) >> 14, z1 = (xx * sb + zz * cb) >> 14, cd = mix(cos(d), cos(back1 - a), part), sd = mix(sin(d), sin(back1 - a), part);
     const mx = (x0 + x1) >> 1, dx = (x1 - x0) >> 1, mz = (z0 + z1) >> 1, dz = (z1 - z0) >> 1, shake = (s.pluck * sin(s.beat + a * 2)) >> 14;
     let px = 0, py = 0, pv = 0, pg = 0;
     for (let j = 0; j <= M; j++) {
