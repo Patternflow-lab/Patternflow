@@ -36,9 +36,9 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667;         // microseconds, 60 ticks a second
-constexpr int32_t PLATES = 23, PITCH = 1382, THICK = 800;  // how many plates, from one to the next and through one, 256ths of an LED
+constexpr int32_t PLATES = 23, PITCH = 1382, THICK = 800, AIR = 330;  // how many plates, from one to the next, through one and the least air between two, 256ths of an LED
 constexpr uint32_t CREAM[5] = {0x000000, 0x130e0e, 0x483836, 0xb09890, 0xf0e0d6};   // what a level of the one light looks like
-constexpr uint32_t GARNET[5] = {0x000000, 0x1e090d, 0x4a131d, 0x802a38, 0xa24a56};  // and of the other
+constexpr uint32_t GARNET[5] = {0x000000, 0x1c090e, 0x441220, 0x74273a, 0x94445a};  // and of the other
 constexpr uint32_t GO[6] = {1530000, 1130000, 470000, 1870000, 2350000, 690000};  // the slow angles, 4294967296ths of a turn in a tick
 
 float bladeK = 0.0f, wringK = 2.0f, eyeK = 0.0f, lampsK = 0.06f;  // where the Lab opens them
@@ -146,10 +146,10 @@ void draw() {
   if (!DEEP) return;
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t p0 = (int32_t)(ph[0] >> 16), p1 = (int32_t)(ph[1] >> 16), p2 = (int32_t)(ph[2] >> 16), p3 = (int32_t)(ph[3] >> 16), p4 = (int32_t)(ph[4] >> 16), p5 = (int32_t)(ph[5] >> 16);
-  const int32_t round = imax(0, -k_[0]), thin = imax(0, k_[0]), hard = k_[1] - 512, side = k_[3], tilt = 62 + ((k_[2] * (k_[2] > 0 ? 110 : 116)) >> 8);
-  const int32_t flat = 142 + ((round * 114) >> 8) - ((thin * 84) >> 8), full = 5000 - ((round * 1700) >> 8) + ((thin * 500) >> 8), swell = 1800 - ((round * 700) >> 8), wind = 700 + ((round * 1900) >> 8);
+  const int32_t round = imax(0, -k_[0]), thin = imax(0, k_[0]), hard = k_[1] - 512, lead = 46 + ((sin14(p5) * 100) >> 14), side = k_[3] + (((256 - iabs(k_[3])) * lead) >> 8), tilt = 62 + ((k_[2] * (k_[2] > 0 ? 96 : 116)) >> 8);
+  const int32_t flat = 142 + ((round * 114) >> 8) - ((thin * 50) >> 8), full = 5000 - ((round * 1700) >> 8) + ((thin * 500) >> 8), swell = 1800 - ((round * 700) >> 8), wind = 700 + ((round * 1900) >> 8);
   const int32_t turn = hard < 0 ? 1232 + ((hard * 1000) >> 8) : 1232 + ((hard * 1100) >> 8), loose = (sin14(p2) * 850) >> 14;
-  const int32_t sway = (sin14(p5) * 3600) >> 14, la = 2400 + sway + ((side * (side > 0 ? 8600 : 1200)) >> 8), lb = 30800 + sway + ((side * (side > 0 ? 1200 : 8600)) >> 8);  // where the two lamps stand: one comes round to the front and the other stays at its side
+  const int32_t sway = (sin14(p5 + 9000) * 2600) >> 14, la = 2400 + sway + ((side * (side > 0 ? 8600 : 1200)) >> 8), lb = 30800 + sway + ((side * (side > 0 ? 1200 : 8600)) >> 8);  // where the two lamps stand: one comes round to the front and the other stays at its side
   const int32_t near1 = 4000 - imax(0, -side) * 5, glow = 256 - ((imax(0, side) * 150) >> 8), near2 = 4096 - imax(0, side) * 5;
   const int32_t lx = (cos14(la) * near1) >> 14, lz = (sin14(la) * near1) >> 14, rx = (cos14(lb) * near2) >> 14, rz = (sin14(lb) * near2) >> 14;
   const int32_t drop = (tilt * 2900) >> 8;
@@ -176,7 +176,7 @@ void draw() {
       const int32_t q = clip((dx * o.per) >> 10, -4096, 4096), e = DEEPS[iabs(q) >> 2];
       const int32_t y0 = o.y + ((((o.lean * q + o.deep * e) >> 12) * tilt) >> 8), y1 = y0 + THICK;
       const int32_t a = up ? imax(y0, hid) : y0, b = up ? y1 : imin(y1, hid);
-      hid = up ? imax(hid, y1) : imin(hid, y0);
+      hid = up ? imax(hid, y1 + AIR) : imin(hid, y0 - AIR);
       if (b <= a) continue;
       const int32_t nx = (o.nd * q - o.nl * e) >> 12, nz = (o.nw * e) >> 12, one = UNIT[imin(1024, (nx * nx + nz * nz) >> 14)];
       const int32_t edge = ((((imin(256, in_) * (180 + (imin(512, in_) * 38 >> 8))) >> 8)) * o.fall) >> 8;

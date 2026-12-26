@@ -20,9 +20,9 @@
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
 const W = 64, H = 128, TICK = 16667; // microseconds, 60 ticks a second
-const PLATES = 23, PITCH = 1382, THICK = 800; // how many plates, from one to the next and through one, 256ths of an LED
+const PLATES = 23, PITCH = 1382, THICK = 800, AIR = 330; // how many plates, from one to the next, through one and the least air between two, 256ths of an LED
 const CREAM = [0x000000, 0x130e0e, 0x483836, 0xb09890, 0xf0e0d6]; // what a level of the one light looks like
-const GARNET = [0x000000, 0x1e090d, 0x4a131d, 0x802a38, 0xa24a56]; // and of the other
+const GARNET = [0x000000, 0x1c090e, 0x441220, 0x74273a, 0x94445a]; // and of the other
 const GO = [1530000, 1130000, 470000, 1870000, 2350000, 690000]; // the slow angles, 4294967296ths of a turn in a tick
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -72,10 +72,10 @@ export function update(dt, input, params) {
 }
 export function draw(display, params) {
   const s = params.st, { k, ph, more, pale, deep, pl } = s, [p0, p1, p2, p3, p4, p5] = Array.from(ph, (v) => v >>> 16);
-  const round = Math.max(0, -k[0]), thin = Math.max(0, k[0]), hard = k[1] - 512, side = k[3], tilt = 62 + ((k[2] * (k[2] > 0 ? 110 : 116)) >> 8);
-  const flat = 142 + ((round * 114) >> 8) - ((thin * 84) >> 8), full = 5000 - ((round * 1700) >> 8) + ((thin * 500) >> 8), swell = 1800 - ((round * 700) >> 8), wind = 700 + ((round * 1900) >> 8);
+  const round = Math.max(0, -k[0]), thin = Math.max(0, k[0]), hard = k[1] - 512, lead = 46 + ((sin(p5) * 100) >> 14), side = k[3] + (((256 - Math.abs(k[3])) * lead) >> 8), tilt = 62 + ((k[2] * (k[2] > 0 ? 96 : 116)) >> 8);
+  const flat = 142 + ((round * 114) >> 8) - ((thin * 50) >> 8), full = 5000 - ((round * 1700) >> 8) + ((thin * 500) >> 8), swell = 1800 - ((round * 700) >> 8), wind = 700 + ((round * 1900) >> 8);
   const turn = hard < 0 ? 1232 + ((hard * 1000) >> 8) : 1232 + ((hard * 1100) >> 8), loose = (sin(p2) * 850) >> 14;
-  const sway = (sin(p5) * 3600) >> 14, la = 2400 + sway + ((side * (side > 0 ? 8600 : 1200)) >> 8), lb = 30800 + sway + ((side * (side > 0 ? 1200 : 8600)) >> 8); // where the two lamps stand: one comes round to the front and the other stays at its side
+  const sway = (sin(p5 + 9000) * 2600) >> 14, la = 2400 + sway + ((side * (side > 0 ? 8600 : 1200)) >> 8), lb = 30800 + sway + ((side * (side > 0 ? 1200 : 8600)) >> 8); // where the two lamps stand: one comes round to the front and the other stays at its side
   const near1 = 4000 - Math.max(0, -side) * 5, glow = 256 - ((Math.max(0, side) * 150) >> 8), near2 = 4096 - Math.max(0, side) * 5;
   const lx = (cos(la) * near1) >> 14, lz = (sin(la) * near1) >> 14, rx = (cos(lb) * near2) >> 14, rz = (sin(lb) * near2) >> 14;
   const drop = (tilt * 2900) >> 8;
@@ -100,7 +100,7 @@ export function draw(display, params) {
       const q = clip((dx * o[3]) >> 10, -4096, 4096), e = DEEPS[Math.abs(q) >> 2];
       const y0 = o[1] + ((((o[4] * q + o[5] * e) >> 12) * tilt) >> 8), y1 = y0 + THICK;
       const a = up ? Math.max(y0, hid) : y0, b = up ? y1 : Math.min(y1, hid);
-      hid = up ? Math.max(hid, y1) : Math.min(hid, y0);
+      hid = up ? Math.max(hid, y1 + AIR) : Math.min(hid, y0 - AIR);
       if (b <= a) continue;
       const nx = (o[7] * q - o[6] * e) >> 12, nz = (o[8] * e) >> 12, one = UNIT[Math.min(1024, (nx * nx + nz * nz) >> 14)];
       const edge = ((((Math.min(256, in_) * (180 + (Math.min(512, in_) * 38 >> 8))) >> 8)) * o[9]) >> 8;
