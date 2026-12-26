@@ -177,13 +177,13 @@ export function draw(display, params) {
       if (bare) light = (light * mix(256, 128 + Math.min(200, Math.abs(m) * 2), bare)) >> 8; // or only the bends shine
       const full = (light * spill * 210) >> 16, room = next - v;
       if (full > 30 && room > 128) { // what runs off it, bright at the line and gone by the next
-        const inv = div(65536, room), x0 = Math.max(0, (v + 255) >> 8), x1 = Math.min(W - 1, next >> 8);
-        for (let x = x0; x <= x1; x++) { const q = 256 - (((x * 256 - v) * inv) >> 8); fold[x] = Math.max(fold[x], (full * q * q) >> 16); }
+        const inv = div(4194304, room), x0 = Math.max(0, (v + 255) >> 8), x1 = Math.min(W - 1, next >> 8);
+        for (let x = x0; x <= x1; x++) { const q = 256 - (((x * 256 - v) * inv) >> 14); fold[x] = Math.max(fold[x], (full * q * q) >> 16); }
       }
       let w = (hyp(256, Math.abs(m)) * 410) >> 8; // as thick on a slant as upright, and thicker where the lamp is near
       w += (w * pool) >> 17;
-      const inv = div(65536, w), x0 = Math.max(0, (v - w + 255) >> 8), x1 = Math.min(W - 1, (v + w) >> 8);
-      for (let x = x0; x <= x1; x++) row[x] = Math.max(row[x], (light * SOFT[Math.min(256, (Math.abs(x * 256 - v) * inv) >> 8)]) >> 8);
+      const inv = div(4194304, w), x0 = Math.max(0, (v - w + 255) >> 8), x1 = Math.min(W - 1, (v + w) >> 8);
+      for (let x = x0; x <= x1; x++) row[x] = Math.max(row[x], (light * SOFT[Math.min(256, (Math.abs(x * 256 - v) * inv) >> 14)]) >> 8);
     }
     for (let x = 0; x < W; x++) {
       if (row[x] <= 30 && fold[x] <= 30) continue;

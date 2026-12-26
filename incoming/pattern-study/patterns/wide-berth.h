@@ -240,16 +240,16 @@ void draw() {
       if (bare) light = (light * mix(256, 128 + imin(200, iabs(m) * 2), bare)) >> 8;  // or only the bends shine
       const int32_t full = (light * spill * 210) >> 16, room = next - v;
       if (full > 30 && room > 128) {  // what runs off it, bright at the line and gone by the next
-        const int32_t inv = 65536 / room, x0 = imax(0, (v + 255) >> 8), x1 = imin(W_ - 1, next >> 8);
+        const int32_t inv = 4194304 / room, x0 = imax(0, (v + 255) >> 8), x1 = imin(W_ - 1, next >> 8);
         for (int32_t x = x0; x <= x1; x++) {
-          const int32_t q = 256 - (((x * 256 - v) * inv) >> 8);
+          const int32_t q = 256 - (((x * 256 - v) * inv) >> 14);
           fold[x] = (int16_t)imax(fold[x], (full * q * q) >> 16);
         }
       }
       int32_t w = (hyp(256, iabs(m)) * 410) >> 8;  // as thick on a slant as upright, and thicker where the lamp is near
       w += (w * pool) >> 17;
-      const int32_t inv = 65536 / w, x0 = imax(0, (v - w + 255) >> 8), x1 = imin(W_ - 1, (v + w) >> 8);
-      for (int32_t x = x0; x <= x1; x++) row[x] = (int16_t)imax(row[x], (light * SOFT[imin(256, (iabs(x * 256 - v) * inv) >> 8)]) >> 8);
+      const int32_t inv = 4194304 / w, x0 = imax(0, (v - w + 255) >> 8), x1 = imin(W_ - 1, (v + w) >> 8);
+      for (int32_t x = x0; x <= x1; x++) row[x] = (int16_t)imax(row[x], (light * SOFT[imin(256, (iabs(x * 256 - v) * inv) >> 14)]) >> 8);
     }
     for (int32_t x = 0; x < W_; x++) {
       if (row[x] <= 30 && fold[x] <= 30) {
