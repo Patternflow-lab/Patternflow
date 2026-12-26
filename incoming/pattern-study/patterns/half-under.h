@@ -14,7 +14,7 @@
 // on show, 66 at the opening, a sum of two squares, with a root and two
 // divisions if they touch. A frame takes each of the 12 drops on show in the
 // places where its pool can bring it onto the panel. A drop has six sines for
-// the tide, seven divisions, and a table of 128 steps from its middle to its
+// the tide, five divisions, and a table of 128 steps from its middle to its
 // edge, with two multiplies in each. An LED of it is three sums that go up by a
 // step from the last one, two look-ups and one multiply, which splits its light
 // into blue and pink at once, two halves of one word. Then every lit LED looks
@@ -41,7 +41,7 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, ONE = 65536;
 constexpr int32_t TICK = 16667;  // microseconds, 60 ticks a second
-constexpr int32_t N = 31, EDGE = 10 * ONE, DW = 84 * ONE, DH = 168 * ONE, FILL = 1700, LEAST = 24000;  // how many drops there can be, the pool they drift in, which meets itself at its edges, how far it goes past the panel to the side and half as far as up and down, how much of it they cover, LEDs over pi, and the smallest there is
+constexpr int32_t N = 31, EDGE = 10 * ONE, DW = 84 * ONE, DH = 168 * ONE, FILL = 1600, LEAST = 80000;  // how many drops there can be, the pool they drift in, which meets itself at its edges, how far it goes past the panel to the side and half as far as up and down, how much of it they cover, LEDs over pi, and the smallest that is lit, which comes up over the next two LEDs
 constexpr int32_t ANGLES = 11;
 static const uint32_t GO[ANGLES] = {4785000, 3304000, 2621000, 1253000, 945600, 1139000, 2392000, 2017000, 1511000, 1327000, 1093000};  // how far each slow angle turns in a tick, 2^32 to a turn
 static const uint8_t OPEN_[ANGLES] = {0, 41, 81, 0, 16, 0, 0, 90, 200, 0, 64};  // where each one opens, 256 to a turn
@@ -56,7 +56,7 @@ static const uint32_t PAIRS[5][2][5] = {  // by the last knob, five stops: under
   {{0x000000, 0x142462, 0x3460b6, 0x669cda, 0xaaccf0}, {0x000000, 0x301655, 0x6a3cac, 0xa078d4, 0xceb0ea}},
   {{0x000000, 0x191761, 0x4344b6, 0x7488d8, 0xacc0ee}, {0x000000, 0x4a174a, 0xa43082, 0xda66ac, 0xeca8cc}},
   {{0x000000, 0x36135a, 0x78309e, 0xb468cc, 0xdcaae2}, {0x000000, 0x47102c, 0xa8284c, 0xdc5c72, 0xeea8a8}},
-  {{0x000000, 0x4a103a, 0xa8286c, 0xdc5c92, 0xeea6be}, {0x000000, 0x480e10, 0xae2a20, 0xe0643c, 0xf0ac78}},
+  {{0x000000, 0x4a103a, 0xa8286c, 0xdc5c92, 0xeea6be}, {0x000000, 0x480e14, 0xae2a28, 0xe05e48, 0xf0a486}},
 };
 constexpr int32_t DROP = 78643, RUN = 37137, OVER = 300;  // a tap: how deep its ring is, how far it runs in a tick, and when it is over
 
@@ -146,21 +146,23 @@ static void dye() {  // only while the last knob turns
     for (int32_t i = 0; i < 256; i++) o[i] = blend(five[i >> 6], five[(i >> 6) + 1], (uint32_t)((i & 63) * 4 + (i >> 6)));
   }
 }
-// The drops go with the water and make room for each other, and between them they always cover as much of it.
+// whether a drop is over the panel, across or down, going over from yes to no in 16 LEDs
+static inline int32_t over(int32_t v, int32_t far) { return clip((imin(v, far - v) >> 4) + 32768, 0, ONE); }
+// The drops go with the water and make room for each other, and between them they always cover as much of it: half of the count is of the whole pool and half of what is over the panel, so the light stays even as they come and go.
 static void drift() {
   const int32_t lx = lampX() + EDGE, ly = lampY() + 2 * EDGE, a = ph[9] >> 16, b = ph[10] >> 16, c = ph[6] >> 16, d = ph[5] >> 16;
-  const int32_t many = 5 * ONE + (k_[1] >> 1) + ((mul(k_[1], k_[1]) * 3) >> 1), e = tallness(), f = 65536 / e;
-  int32_t sum = 1;
+  const int32_t many = 4 * ONE + ((k_[1] * 5) >> 2) + ((mul(k_[1], k_[1]) * 11) >> 3), e = tallness(), f = 65536 / e;
+  int32_t sum = 1, on = 0;
   for (int32_t i = 0; i < N; i++) {
     const int32_t x = (px[i] - lx) >> 16, y = (py[i] - ly) >> 16, at = (x * x + y * y) >> 4;
     const int32_t v = mul(mul(SIZE[i], clip(many - i * ONE, 0, ONE)), ONE + mul(29491, (at < 256 ? NEAR_[at] : 0) - 29491));
-    now_[i] = v, sum += mul(v, v);
+    now_[i] = v, sum += mul(v, v), on += mul(mul(v, v), mul(over(px[i] - EDGE, W_ * ONE), over(py[i] - 2 * EDGE, H_ * ONE)));
     if (tap_ && tap_ < 150) {  // a drop has fallen, and its ring shoves them out as it goes by
       const int32_t x = (px[i] - tapX - EDGE) >> 8, y = (py[i] - tapY - 2 * EDGE) >> 8, l = imax(1, root((uint32_t)(x * x) + (uint32_t)(y * y))), back = 6144 - ((tap_ * RUN) >> 8) + l;
       if (back > 0 && back < 6144) px[i] += ((x * back) / l) * 5, py[i] += ((y * back) / l) * 5;
     }
   }
-  const int32_t big = root((uint32_t)(((uint64_t)FILL << 32) / (uint32_t)sum));
+  const int32_t big = root((uint32_t)(((uint64_t)FILL << 32) / (uint32_t)((sum >> 1) + mul(on, 56448) + 1)));
   for (int32_t i = 0; i < N; i++) {
     const int32_t r = imin(28 * ONE, (now_[i] * big) >> 8);
     rad[i] = fresh ? r : rad[i] + ((r - rad[i]) >> 4);
@@ -216,7 +218,7 @@ static void drop(int32_t X, int32_t Y, int32_t r) {
   const int32_t far = ((r >> 8) * GLOW) >> 8, rx = (far * slim) >> 8, ry = (far * tall) >> 8;
   const int32_t x0 = imax(0, (X - rx * 256 + 65535) >> 16), x1 = imin(W_ - 1, (X + rx * 256) >> 16), y0 = imax(0, (Y - ry * 256 + 65535) >> 16), y1 = imin(H_ - 1, (Y + ry * 256) >> 16);
   if (x0 > x1 || y0 > y1 || rx < 160) return;
-  const int32_t fx = (X - lx) >> 8, fy = (Y - ly) >> 8, glow = POOL[imin(REACH - 1, (((fx * fx) >> 8) + ((fy * fy) >> 8)) >> 12)];
+  const int32_t fx = (X - lx) >> 8, fy = (Y - ly) >> 8, glow = (POOL[imin(REACH - 1, (((fx * fx) >> 8) + ((fy * fy) >> 8)) >> 12)] * imin(256, (r - LEAST) >> 9)) >> 8;
   // where the tide is on it, 65536 for one swell at its highest, and how it slopes there, for an LED
   int32_t z = 0, wx = 0, wy = 0;
   for (int32_t i = 0; i < 3; i++) {
