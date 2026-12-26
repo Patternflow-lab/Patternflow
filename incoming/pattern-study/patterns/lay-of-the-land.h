@@ -41,9 +41,9 @@ constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667;  // a tick is in mic
 constexpr uint32_t QUARTER = 1073741824u;
 struct Wave { uint32_t q, a; int32_t v, high, steep, hill[3]; };
 constexpr Wave WAVE[3] = {  // the three waves that bend the land: length as 2^32 over LEDs, direction from the way up, how fast it moves on in a tick, how high in 256ths of an LED, how steep in 256ths, and how much of it there is with the first knob at the left, in the middle and at the right
-  {22605091u, 95443718u, 546840, 4736, 157, {40, 210, 352}},
-  {39045157u, 3817748708u, -820320, 2176, 124, {30, 200, 246}},
-  {61356676u, 835132529u, 957000, 896, 80, {20, 200, 180}},
+  {22605091u, 95443718u, 774690, 4736, 157, {40, 210, 352}},
+  {39045157u, 3817748708u, -1162120, 2176, 124, {30, 200, 246}},
+  {61356676u, 835132529u, 1355750, 896, 80, {20, 200, 180}},
 };
 struct Ridge { int32_t over[3], glow[3], run[3], cool, lean, bend[3]; };
 constexpr int32_t NX = 17, NY = 33, N = 5, LEAD = 2;
@@ -54,20 +54,20 @@ constexpr Ridge RIDGE[N] = {  // front to back, the lead in the middle: how far 
   {{92, 23, 17}, {0, 190, 190}, {460, 460, 310}, 250, -64, {256, 205, 128}},
   {{120, 44, 33}, {0, 110, 120}, {380, 380, 270}, 440, 26, {230, 180, 60}},
 };
-constexpr uint32_t GOLD[5] = {0x000000, 0x40200c, 0xa85c1c, 0xeca444, 0xffe09c};
-constexpr uint32_t CORAL[5] = {0x000000, 0x4c1820, 0xb03840, 0xec7064, 0xffc0a0};
-constexpr uint32_t PLUM[5] = {0x000000, 0x361236, 0x7c2f72, 0xb45fa0, 0xdc9ac4};
-constexpr uint32_t LILAC[5] = {0x000000, 0x30205c, 0x7c5cb0, 0xbc9ce0, 0xecdcfc};
 constexpr uint32_t PEARL[5] = {0x000000, 0x441828, 0xb4505c, 0xf8a488, 0xffe2c0};
 constexpr uint32_t ORCHID[5] = {0x000000, 0x2e0f4c, 0x722e98, 0xaa5ac2, 0xd49ae0};
 constexpr uint32_t INDIGO[5] = {0x000000, 0x1c1452, 0x462d98, 0x7054c2, 0xa48ad8};
-constexpr uint32_t APRICOT[5] = {0x000000, 0x4a1818, 0xb84434, 0xf48a58, 0xffd09c};
-constexpr uint32_t ROSE[5] = {0x000000, 0x471637, 0x9f2f61, 0xd16579, 0xe19f8e};
-constexpr uint32_t VIOLET[5] = {0x000000, 0x2b1350, 0x5c3499, 0x8f62c4, 0xbd98dc};
+constexpr uint32_t GOLD[5] = {0x000000, 0x40200c, 0xa85c1c, 0xeca444, 0xffe09c};
+constexpr uint32_t CORAL[5] = {0x000000, 0x4c1820, 0xb03840, 0xec7064, 0xffc0a0};
+constexpr uint32_t PLUM[5] = {0x000000, 0x361236, 0x7c2f72, 0xb45fa0, 0xdc9ac4};
+constexpr uint32_t HONEY[5] = {0x000000, 0x3a2c10, 0x9c7830, 0xe4bc68, 0xfff0c8};
+constexpr uint32_t SAGE[5] = {0x000000, 0x0a2c20, 0x1c6c50, 0x54b090, 0xb0e4d0};
+constexpr uint32_t TARN[5] = {0x000000, 0x061c30, 0x0e4468, 0x2c80a8, 0x8cc8dc};
+constexpr uint32_t JADE[5] = {0x000000, 0x0c3428, 0x2c8468, 0x78ccac, 0xd8f4e0};
 constexpr uint32_t ICE[5] = {0x000000, 0x10303c, 0x3088a0, 0x74ccdc, 0xd4f8f4};
 constexpr uint32_t LAKE[5] = {0x000000, 0x121c51, 0x22509e, 0x3c86d2, 0x90ccec};
 constexpr const uint32_t* COOL[5][3] = {  // the light's own colours from dark to bright, those it cools through and the last of them, at five places of the last knob
-  {GOLD, CORAL, PLUM}, {APRICOT, ROSE, VIOLET}, {PEARL, ORCHID, INDIGO}, {LILAC, INDIGO, LAKE}, {ICE, LAKE, INDIGO},
+  {PEARL, ORCHID, INDIGO}, {GOLD, CORAL, PLUM}, {HONEY, SAGE, TARN}, {JADE, LAKE, INDIGO}, {ICE, LAKE, INDIGO},
 };
 
 float hillsK = 0.0f, ridgesK = 2.0f, turnK = 0.0f, hueK = 0.06f;  // where the Lab opens them
@@ -119,7 +119,7 @@ static uint32_t shade(const uint32_t* A, const uint32_t* B, int32_t t, int32_t i
   return c;
 }
 static void tint(int32_t k) {  // every colour a ridge can have, from the light's own to the last, dark to bright
-  const int32_t t = imin(1023, k * 2 + 512), c = t >> 8;
+  const int32_t t = clip(k * 2 + 482, 0, 1023), c = t >> 8;  // the third set where the knob opens, at 0.06
   for (int32_t i = 0; i <= 128; i++) {
     uint32_t C[3];
     for (int32_t j = 0; j < 3; j++) C[j] = shade(COOL[c][j], COOL[c + 1][j], t & 255, i);
@@ -138,9 +138,9 @@ static inline uint32_t look(int32_t w, int32_t l, int32_t cool) {  // the colour
 static void step() {
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d >> 3; k_[i] += e ? e : (d > 0 ? 1 : 0); }
   run -= (run + 63) >> 6, rush += (run - rush) >> 4;  // a tap
-  for (int32_t i = 0; i < 3; i++) at_[i] += (uint32_t)(WAVE[i].v + rush * (i == 1 ? -36000 : 36000)), sway[i] += 232440u;
-  for (int32_t i = 0; i < N; i++) own[i] += 587880u;
-  turn += 423840u, roam += 505800u, along += 2900000u, drift += 150360u;
+  for (int32_t i = 0; i < 3; i++) at_[i] += (uint32_t)(WAVE[i].v + rush * (i == 1 ? -36000 : 36000)), sway[i] += 329290u;
+  for (int32_t i = 0; i < N; i++) own[i] += 832830u;
+  turn += 600440u, roam += 716550u, along += 3700000u, drift += 213010u;
 }
 
 void setup() {
@@ -254,7 +254,7 @@ void draw() {
     hue = k_[3];
     tint(hue);
   }
-  const uint32_t up = 2648563166u - (uint32_t)(k_[2] * 3728270) - (uint32_t)(sine(turn) * 18928);  // the way that is up
+  const uint32_t up = 2922963854u - (uint32_t)(k_[2] * 3728270) - (uint32_t)(sine(turn) * 11650);  // the way that is up
   const int32_t cx = cosine(up), cy = sine(up);
   F.cx = cx, F.cy = cy, F.bx = (uint32_t)(-cy * 800), F.by = (uint32_t)(cx * 800);
   for (int32_t i = 0; i < 3; i++) {

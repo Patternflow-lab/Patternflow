@@ -2,7 +2,7 @@
 // Title:   Lay of the Land
 // Family:  light
 // Fabric:  ridges
-// Idea:    One ridge of land catches the last of the light. The light lies along its crest and runs out down the slope, from pearl through orchid to indigo, and the darker ridges in front of it and behind it slide past as the land slowly rolls.
+// Idea:    One ridge of land catches the last of the light. The light lies along its crest and runs out down the slope, from honey through green to deep blue, and the darker ridges in front of it and behind it slide past as the land slowly rolls.
 // Author:  patternflow-lab
 // Date:    2026-12-26
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -14,8 +14,8 @@
 // Buttons: K1 tap rolls the land on under the light.
 // Knob 1: Hills. How hilly the land is, from one long even slope to steep shoulders and hollows.
 // Knob 2: Ridges. How many ridges there are, from one broad one alone to five close together.
-// Knob 3: Turn. Which way is up. In the middle the ridges lie across the panel, and at the ends they stand like curtains lit from one side or the other.
-// Knob 4: Hue. The colour of the light and of what it cools to, one row of five: gold, apricot, pearl, lilac and ice.
+// Knob 3: Turn. Which way is up. In the middle the ridges lie across the panel on a slant, and at the ends they stand up and lean the one way or the other.
+// Knob 4: Hue. The colour of the light and of what it cools to, one row of five from dusk to moonlight: pearl over violet, gold over plum, honey over green, jade over blue, and ice.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
@@ -38,9 +38,9 @@ for (let i = 0; i < 256; i++) SWELL[i] = 124 + ((smooth(-4096, 4096, SIN[i * 4])
 const SHORT = new Int32Array(257); // where it is dimmer it runs less far down
 for (let i = 0; i <= 256; i++) SHORT[i] = Math.floor(26843546 / (3604 + 15 * i));
 const WAVE = [ // the three waves that bend the land: length as 2^32 over LEDs, direction from the way up, how fast it moves on in a tick, how high in 256ths of an LED, how steep in 256ths, and how much of it there is with the first knob at the left, in the middle and at the right
-  { q: 22605091, a: 95443718, v: 546840, high: 4736, steep: 157, hill: [40, 210, 352] },
-  { q: 39045157, a: -477218588, v: -820320, high: 2176, steep: 124, hill: [30, 200, 246] },
-  { q: 61356676, a: 835132529, v: 957000, high: 896, steep: 80, hill: [20, 200, 180] },
+  { q: 22605091, a: 95443718, v: 774690, high: 4736, steep: 157, hill: [40, 210, 352] },
+  { q: 39045157, a: -477218588, v: -1162120, high: 2176, steep: 124, hill: [30, 200, 246] },
+  { q: 61356676, a: 835132529, v: 1355750, high: 896, steep: 80, hill: [20, 200, 180] },
 ];
 const RIDGE = [ // front to back, the lead in the middle: how far over it in LEDs, how bright and how far its light runs down in 16ths of an LED, each with the second knob at the left, in the middle and at the right; then how cool its light is, how it slants against the lead and how much of each wave it takes
   { over: [-110, -54, -42], glow: [0, 120, 140], run: [400, 400, 300], cool: 400, lean: -20, bend: [230, 180, 60] },
@@ -49,10 +49,10 @@ const RIDGE = [ // front to back, the lead in the middle: how far over it in LED
   { over: [92, 23, 17], glow: [0, 190, 190], run: [460, 460, 310], cool: 250, lean: -64, bend: [256, 205, 128] },
   { over: [120, 44, 33], glow: [0, 110, 120], run: [380, 380, 270], cool: 440, lean: 26, bend: [230, 180, 60] },
 ];
-const GOLD = [0x000000, 0x40200c, 0xa85c1c, 0xeca444, 0xffe09c], CORAL = [0x000000, 0x4c1820, 0xb03840, 0xec7064, 0xffc0a0], PLUM = [0x000000, 0x361236, 0x7c2f72, 0xb45fa0, 0xdc9ac4], LILAC = [0x000000, 0x30205c, 0x7c5cb0, 0xbc9ce0, 0xecdcfc], PEARL = [0x000000, 0x441828, 0xb4505c, 0xf8a488, 0xffe2c0], ORCHID = [0x000000, 0x2e0f4c, 0x722e98, 0xaa5ac2, 0xd49ae0], INDIGO = [0x000000, 0x1c1452, 0x462d98, 0x7054c2, 0xa48ad8], APRICOT = [0x000000, 0x4a1818, 0xb84434, 0xf48a58, 0xffd09c];
-const ROSE = [0x000000, 0x471637, 0x9f2f61, 0xd16579, 0xe19f8e], VIOLET = [0x000000, 0x2b1350, 0x5c3499, 0x8f62c4, 0xbd98dc], ICE = [0x000000, 0x10303c, 0x3088a0, 0x74ccdc, 0xd4f8f4], LAKE = [0x000000, 0x121c51, 0x22509e, 0x3c86d2, 0x90ccec];
+const PEARL = [0x000000, 0x441828, 0xb4505c, 0xf8a488, 0xffe2c0], ORCHID = [0x000000, 0x2e0f4c, 0x722e98, 0xaa5ac2, 0xd49ae0], INDIGO = [0x000000, 0x1c1452, 0x462d98, 0x7054c2, 0xa48ad8], GOLD = [0x000000, 0x40200c, 0xa85c1c, 0xeca444, 0xffe09c], CORAL = [0x000000, 0x4c1820, 0xb03840, 0xec7064, 0xffc0a0], PLUM = [0x000000, 0x361236, 0x7c2f72, 0xb45fa0, 0xdc9ac4];
+const HONEY = [0x000000, 0x3a2c10, 0x9c7830, 0xe4bc68, 0xfff0c8], SAGE = [0x000000, 0x0a2c20, 0x1c6c50, 0x54b090, 0xb0e4d0], TARN = [0x000000, 0x061c30, 0x0e4468, 0x2c80a8, 0x8cc8dc], JADE = [0x000000, 0x0c3428, 0x2c8468, 0x78ccac, 0xd8f4e0], ICE = [0x000000, 0x10303c, 0x3088a0, 0x74ccdc, 0xd4f8f4], LAKE = [0x000000, 0x121c51, 0x22509e, 0x3c86d2, 0x90ccec];
 const COOL = [ // the light's own colours from dark to bright, those it cools through and the last of them, at five places of the last knob
-  [GOLD, CORAL, PLUM], [APRICOT, ROSE, VIOLET], [PEARL, ORCHID, INDIGO], [LILAC, INDIGO, LAKE], [ICE, LAKE, INDIGO],
+  [PEARL, ORCHID, INDIGO], [GOLD, CORAL, PLUM], [HONEY, SAGE, TARN], [JADE, LAKE, INDIGO], [ICE, LAKE, INDIGO],
 ];
 const ints = (n) => new Int32Array(n);
 const NX = 17, NY = 33, N = 5, LEAD = 2;
@@ -67,7 +67,7 @@ function shade(A, B, t, i) {
   return c;
 }
 function tint(T, k) { // every colour a ridge can have, from the light's own to the last, dark to bright
-  const t = Math.min(1023, k * 2 + 512), c = t >> 8;
+  const t = clip(k * 2 + 482, 0, 1023), c = t >> 8; // the third set where the knob opens, at 0.06
   for (let i = 0; i <= 128; i++) {
     const C = [0, 1, 2].map((j) => shade(COOL[c][j], COOL[c + 1][j], t & 255, i));
     for (let l = 0; l <= 32; l++) {
@@ -84,9 +84,9 @@ function step(s) {
   const { k } = s;
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 3 || (d > 0 ? 1 : 0); }
   s.run -= (s.run + 63) >> 6, s.rush += (s.run - s.rush) >> 4; // a tap
-  for (let i = 0; i < 3; i++) s.at[i] += WAVE[i].v + s.rush * (i === 1 ? -36000 : 36000), s.sway[i] += 232440;
-  for (let i = 0; i < N; i++) s.own[i] += 587880;
-  s.turn = (s.turn + 423840) | 0, s.roam = (s.roam + 505800) | 0, s.along = (s.along + 2900000) | 0, s.drift = (s.drift + 150360) | 0;
+  for (let i = 0; i < 3; i++) s.at[i] += WAVE[i].v + s.rush * (i === 1 ? -36000 : 36000), s.sway[i] += 329290;
+  for (let i = 0; i < N; i++) s.own[i] += 832830;
+  s.turn = (s.turn + 600440) | 0, s.roam = (s.roam + 716550) | 0, s.along = (s.along + 3700000) | 0, s.drift = (s.drift + 213010) | 0;
 }
 export function setup(params) { params.st = newState(); }
 export function update(dt, input, params) {
@@ -169,7 +169,7 @@ function block(display, T, i, y0, D0, D1, O0, O1, L0, L1) { // four by four LEDs
 export function draw(display, params) {
   const s = params.st, { k, tint: T } = s;
   if (s.hue !== k[3]) s.hue = k[3], tint(T, k[3]);
-  const up = (2648563166 - k[2] * 3728270 - sine(s.turn) * 18928) | 0, cx = cosine(up), cy = sine(up); // the way that is up
+  const up = (2922963854 - k[2] * 3728270 - sine(s.turn) * 11650) | 0, cx = cosine(up), cy = sine(up); // the way that is up
   F.cx = cx, F.cy = cy, F.bx = -cy * 800, F.by = cx * 800, F.along = s.along;
   for (let i = 0; i < 3; i++) {
     const w = WAVE[i], a = (up - w.a - sine(s.sway[i]) * 13107) | 0, c = cosine(a), d = sine(a);
