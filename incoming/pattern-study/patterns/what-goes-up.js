@@ -10,11 +10,11 @@
 // Round:   719
 // ===============================
 // @matrix 64x128
-// @knobs Lean=-1..1, Arches=1..4, Height=-1..1, Fall=-1..1
-// Knob 1: Lean. Which way the light falls. In the middle it falls to both sides; at -1 every arch falls to the left and at 1 to the right, bent over as if in a wind.
-// Knob 2: Arches. How many are in the air at once, from two or three wide ones to ten.
+// @knobs Spread=-1..1, Arches=1..4, Height=-1..1, Fall=-1..1
+// Knob 1: Spread. How far the arches open. At -1 they stand close to the stem like an ear of barley, and only the tips hang over; at 1 they reach for both edges.
+// Knob 2: Arches. How many are in the air at once, from three wide ones to nine or ten.
 // Knob 3: Height. From a low broad crown over the bottom half to a tall jet that opens at the top.
-// Knob 4: Fall. How far the light falls. At -1 it goes out just past the top of the arch; at 1 it falls all the way down and gathers there.
+// Knob 4: Fall. How far the light falls. At -1 it goes out just past the top of the arch; at 1 it is brighter and falls almost to the ground.
 // Buttons: K1 tap throws a handful of light: it goes up the stem in green, the lowest arches first, hangs where they turn over and comes down on both sides in gold.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
@@ -92,9 +92,10 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   const s = params.st, { k, wide, run, sum, age } = s, [p0, p1, p2, p3, p4] = Array.from(s.ph, (v) => v >>> 16);
   if (s.point !== k[2]) shape(s);
-  const count = 300 + ((k[1] * 520) >> 8), one = Math.abs(k[0]), gleam = 256 - (Math.max(0, k[1] - 512) >> 3) - ((one * 72) >> 8); // the more arches there are, and the more of them on one side, the less each of them shines
+  const count = 460 + ((k[1] * 440) >> 8), gleam = 256 - (Math.max(0, k[1] - 512) >> 3); // the more arches there are, the less each of them shines
   const lag = 20000 + ((sin(p2) * 8344) >> 14), turn = p0 + ((sin(p1) * 9387) >> 14);
-  const tilt = (sin(p2 << 1) * (256 - ((one * 200) >> 8))) >> 8, slim = 256 - ((k[2] * (k[2] < 0 ? 40 : 20)) >> 8) - ((one * 36) >> 8), fade = 260 - ((k[3] * (k[3] < 0 ? 1700 : 560)) >> 8); // which side has more room; how wide the arches are, 256ths; and how soon the light goes out on its way down
+  const tilt = sin(p2 << 1), broad = k[0] < 0 ? 70 : 30, reach = k[0] < 0 ? -600 : 800, slim = 256 + ((k[0] * broad) >> 8) - ((k[2] * (k[2] < 0 ? 26 : 20)) >> 8); // which side has more room, and how wide the arches are, 256ths
+  const fade = 300 - ((k[3] * (k[3] < 0 ? 2300 : 90)) >> 8) - ((Math.min(0, k[0]) * 500) >> 8), gold = 256 + ((Math.max(0, k[3]) * 170) >> 8); // how soon the light goes out on its way down, and how much of it there is
   const high = (o, v) => ((BASE - v) * o.inv) >> 16; // 16384ths of the arch's height
   const E = (o, v) => { const u = Math.min(32768, high(o, v)), h = u > 16384 ? 32768 - u : u, i = h >> 4, w = wide[i] + (((wide[Math.min(1024, i + 1)] - wide[i]) * (h & 15)) >> 4); return ((u > 16384 ? -w : w) * o.w2) >> 10; }; // half its width, squared; it goes on under nought above the top
   const X = (o, v) => { const u = Math.min(16384, high(o, v)); return o.c + ((o.lean * ((u * (6554 + ((u * 9830) >> 14))) >> 14)) >> 14); }; // where its middle is
@@ -106,10 +107,10 @@ export function draw(display, params) {
   for (let i = 0; i < MOST; i++) { // from the lowest arch to the highest, one to the right and one to the left
     const z = Math.floor(((i << 16) + (climb & 65535)) * 16 / count), id = i - born; // how far up, 4096ths, and which one it is
     if (z > 4500) break;
-    const way = id & 1 ? 2 * Math.max(0, k[0]) - 256 : 256 + 2 * Math.min(0, k[0]), side = way < 0 ? -1 : 1; // which way it falls, 256ths: an arch that changes sides closes up in the middle and opens again on the other
-    const h = 15500 + ((z * 84) >> 4) + ((sin(p4 - ((z * 41722) >> 12)) * 2200) >> 14) + ((k[2] * (k[2] < 0 ? (15500 + ((z * 84) >> 4)) * 100 >> 8 : 2800)) >> 8);
-    const w = Math.max(256, (((((1800 + ((z * 21) >> 4)) * (slim + ((side * tilt * 50) >> 14))) >> 8) + ((sin(p3 - ((z * 52152) >> 12)) * 500) >> 14)) * Math.abs(way)) >> 8), c = 8192 - ((tilt * 2300) >> 14) - ((k[0] * 3700) >> 8) + side * ((w * FOOT) >> 14); // the inner foot stands at the stem
-    const lean = 2 * way + ((sin(turn - ((z * lag) >> 12)) * 1500) >> 14) + ((k[0] * 1800) >> 8);
+    const side = id & 1 ? -1 : 1; // which way it falls
+    const h = 15500 + ((z * 84) >> 4) + ((sin(p4 - ((z * 41722) >> 12)) * 2200) >> 14) + ((k[2] * (k[2] < 0 ? (15500 + ((z * 84) >> 4)) * 62 >> 8 : 2800)) >> 8);
+    const w = (((1800 + ((z * 21) >> 4)) * (slim + ((side * tilt * 50) >> 14))) >> 8) + ((sin(p3 - ((z * 52152) >> 12)) * 500) >> 14), c = 8192 - ((tilt * 2300) >> 14) + side * ((w * FOOT) >> 14); // the inner foot stands at the stem
+    const lean = side * (512 + ((k[0] * reach) >> 8)) + ((sin(turn - ((z * lag) >> 12)) * 1500) >> 14);
     const o = { side, c, lean, w2: (w * w) >> 12, inv: Math.floor(1073741824 / h), top: Math.max(0, (BASE - h) >> 8), at: (Math.imul(s.tick, 10 + ((id * 5) & 7)) - Math.imul(id, 23456)) & 262143, fade: (((clip((z * 72) >> 8, 0, 256) * clip(((4500 - z) * 100) >> 8, 0, 256)) >> 8) * gleam) >> 8, late: (z * 6) >> 10, e: 0, x: 0, above: 0, before: 0, ul: 0, ur: 0, dl: 0, dr: 0, goes: 0, soft: 0 };
     o.e = E(o, o.top * 256), o.x = X(o, o.top * 256), o.above = E(o, o.top * 256 - 256), o.before = X(o, o.top * 256 - 256);
     arches.push(o);
@@ -123,9 +124,9 @@ export function draw(display, params) {
       const half = wide16(e), slope = (half * (after - o.before)) >> 9, curve = (below - o.above) >> 2; // half its width; and how the rim runs, left and right
       o.above = e, o.before = cx, o.e = below, o.x = after;
       const nl = long(slope - curve, half), nr = long(slope + curve, half), ml = Math.floor(4194304 / nl), mr = Math.floor(4194304 / nr);
-      const reach = e + Math.max(nl, nr);
-      if (reach <= 0) continue;
-      const far = wide16(reach), x0 = Math.max(0, (cx - far + 255) >> 8), x1 = Math.min(W - 1, (cx + far) >> 8);
+      const near = e + Math.max(nl, nr);
+      if (near <= 0) continue;
+      const far = wide16(near), x0 = Math.max(0, (cx - far + 255) >> 8), x1 = Math.min(W - 1, (cx + far) >> 8);
       if (x0 > x1) continue;
       if (!(y & 1) || !o.goes) { // the light changes slowly, so it is worked out every second row
         const u = Math.min(16384, high(o, y * 256)), j = u >> 4, t = FLIGHT[j] + (((FLIGHT[Math.min(1024, j + 1)] - FLIGHT[j]) * (u & 15)) >> 4), env = ((44 + ((((u * u) >> 14) * 224) >> 14)) * o.fade) >> 8;
@@ -136,7 +137,7 @@ export function draw(display, params) {
           g = (Math.min(420, g) * env) >> 8;
           return Math.min(316, 20 + ((g * 176) >> 8) + ((g * g * 225) >> 16)); // as much as sixteen bits hold once the rim is on it
         };
-        const near = clip((u * 5) >> 7, 0, 256), up = (glow(t) * (80 + ((near * 176) >> 8))) >> 8, down = Math.min(316, (glow(16384 - t) * Math.max(0, 256 - (((16384 - u) * fade) >> 14))) >> 8), tl = clip((t - 4096) >> 5, 0, 128), q = (tl * tl * (768 - 2 * tl)) >> 16, a = ((up * q) >> 8) + 2, b = ((down * q) >> 8) + 2; // it changes colour as it turns over
+        const up = (glow(t) * (80 + ((clip((u * 5) >> 7, 0, 256) * 176) >> 8))) >> 8, down = Math.min(316, (glow(16384 - t) * Math.max(0, gold - (((16384 - u) * fade) >> 14))) >> 8), tl = clip((t - 4096) >> 5, 0, 128), q = (tl * tl * (768 - 2 * tl)) >> 16, a = ((up * q) >> 8) + 2, b = ((down * q) >> 8) + 2; // it changes colour as it turns over
         if (o.side > 0) o.ul = up + 4 - a, o.dl = a, o.ur = b, o.dr = down + 4 - b; // going up and coming down, on the left and on the right
         else o.ul = b, o.dl = down + 4 - b, o.ur = up + 4 - a, o.dr = a;
         o.goes = Math.max(1024, half), o.soft = Math.floor(11184810 / o.goes); // and how fast one side goes over into the other, 65536ths an LED

@@ -34,7 +34,7 @@
 
 namespace WhatGoesUp {
 const char* NAME = "What Goes Up";
-const char* const KNOB_LABELS[4] = {"Lean", "Arches", "Height", "Fall"};
+const char* const KNOB_LABELS[4] = {"Spread", "Arches", "Height", "Fall"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
@@ -45,7 +45,7 @@ constexpr uint32_t FALL[5] = {0x000000, 0x221c16, 0x786450, 0xe0ccb0, 0xfffaf0};
 constexpr uint32_t GO[5] = {1300000, 421000, 581000, 2620000, 1937000};  // the slow angles, 4294967296ths of a turn in a tick
 constexpr uint32_t FROM[5] = {3400000000u, 0, 0, 1500000000u, 2500000000u};  // where they start
 
-float leanK = 0.0f, archesK = 2.0f, heightK = 0.0f, fallK = 0.06f;  // where the Lab opens them
+float spreadK = 0.0f, archesK = 2.0f, heightK = 0.0f, fallK = 0.06f;  // where the Lab opens them
 
 static uint32_t *UP_ = nullptr, *DOWN_ = nullptr;
 static int16_t SIN[1025], ROOT[1025], FLIGHT[1025], wide[1025], run_[1024];
@@ -151,7 +151,7 @@ static void step() {
 
 void update(float dt, const InputFrame& input) {
   if (!DOWN_) return;
-  static float* const knob[4] = {&leanK, &archesK, &heightK, &fallK};
+  static float* const knob[4] = {&spreadK, &archesK, &heightK, &fallK};
   static const float RANGE[4][2] = {{-1.0f, 1.0f}, {1.0f, 4.0f}, {-1.0f, 1.0f}, {-1.0f, 1.0f}};
   for (int32_t i = 0; i < 4; i++) {
     const float lo = RANGE[i][0], hi = RANGE[i][1];
@@ -238,9 +238,10 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t p0 = (int32_t)(ph[0] >> 16), p1 = (int32_t)(ph[1] >> 16), p2 = (int32_t)(ph[2] >> 16), p3 = (int32_t)(ph[3] >> 16), p4 = (int32_t)(ph[4] >> 16);
   if (point != k_[2]) shape();
-  const int32_t count = 300 + ((k_[1] * 520) >> 8), one = iabs(k_[0]), gleam = 256 - (imax(0, k_[1] - 512) >> 3) - ((one * 72) >> 8);  // the more arches there are, and the more of them on one side, the less each of them shines
+  const int32_t count = 460 + ((k_[1] * 440) >> 8), gleam = 256 - (imax(0, k_[1] - 512) >> 3);  // the more arches there are, the less each of them shines
   const int32_t lag = 20000 + ((sin14(p2) * 8344) >> 14), turn = p0 + ((sin14(p1) * 9387) >> 14);
-  const int32_t tilt = (sin14(p2 << 1) * (256 - ((one * 200) >> 8))) >> 8, slim = 256 - ((k_[2] * (k_[2] < 0 ? 40 : 20)) >> 8) - ((one * 36) >> 8), fade = 260 - ((k_[3] * (k_[3] < 0 ? 1700 : 560)) >> 8);  // which side has more room; how wide the arches are, 256ths; and how soon the light goes out on its way down
+  const int32_t tilt = sin14(p2 << 1), broad = k_[0] < 0 ? 70 : 30, reach = k_[0] < 0 ? -600 : 800, slim = 256 + ((k_[0] * broad) >> 8) - ((k_[2] * (k_[2] < 0 ? 26 : 20)) >> 8);  // which side has more room, and how wide the arches are, 256ths
+  const int32_t fade = 300 - ((k_[3] * (k_[3] < 0 ? 2300 : 90)) >> 8) - ((imin(0, k_[0]) * 500) >> 8), gold = 256 + ((imax(0, k_[3]) * 170) >> 8);  // how soon the light goes out on its way down, and how much of it there is
   int32_t up = 0;  // how many handfuls are in the air
   for (int32_t i = 0; i < THROWS; i++) up += age[i] < 900;
   const uint32_t climb = (uint32_t)tick_ * 26u + 20000u;  // 65536ths of the way from one arch to the next: they are born at the foot, rise, and go out at the top
@@ -249,12 +250,12 @@ void draw() {
   for (; n < MOST; n++) {  // from the lowest arch to the highest, one to the right and one to the left
     const int32_t z = ((n << 16) + (int32_t)(climb & 65535u)) * 16 / count, id = n - (int32_t)(climb >> 16);  // how far up, 4096ths, and which one it is
     if (z > 4500) break;
-    const int32_t way = id & 1 ? 2 * imax(0, k_[0]) - 256 : 256 + 2 * imin(0, k_[0]), side = way < 0 ? -1 : 1;  // which way it falls, 256ths: an arch that changes sides closes up in the middle and opens again on the other
-    const int32_t h = 15500 + ((z * 84) >> 4) + ((sin14(p4 - ((z * 41722) >> 12)) * 2200) >> 14) + ((k_[2] * (k_[2] < 0 ? ((15500 + ((z * 84) >> 4)) * 100) >> 8 : 2800)) >> 8);
-    const int32_t w = imax(256, (((((1800 + ((z * 21) >> 4)) * (slim + ((side * tilt * 50) >> 14))) >> 8) + ((sin14(p3 - ((z * 52152) >> 12)) * 500) >> 14)) * iabs(way)) >> 8);
+    const int32_t side = id & 1 ? -1 : 1;  // which way it falls
+    const int32_t h = 15500 + ((z * 84) >> 4) + ((sin14(p4 - ((z * 41722) >> 12)) * 2200) >> 14) + ((k_[2] * (k_[2] < 0 ? ((15500 + ((z * 84) >> 4)) * 62) >> 8 : 2800)) >> 8);
+    const int32_t w = (((1800 + ((z * 21) >> 4)) * (slim + ((side * tilt * 50) >> 14))) >> 8) + ((sin14(p3 - ((z * 52152) >> 12)) * 500) >> 14);
     Arch& o = arch[n];
-    o.side = side, o.c = 8192 - ((tilt * 2300) >> 14) - ((k_[0] * 3700) >> 8) + side * ((w * FOOT) >> 14);  // the inner foot stands at the stem
-    o.lean = 2 * way + ((sin14(turn - ((z * lag) >> 12)) * 1500) >> 14) + ((k_[0] * 1800) >> 8);
+    o.side = side, o.c = 8192 - ((tilt * 2300) >> 14) + side * ((w * FOOT) >> 14);  // the inner foot stands at the stem
+    o.lean = side * (512 + ((k_[0] * reach) >> 8)) + ((sin14(turn - ((z * lag) >> 12)) * 1500) >> 14);
     o.w2 = (w * w) >> 12, o.inv = 1073741824 / h, o.top = imax(0, (BASE_ - h) >> 8);
     o.at = (int32_t)(((uint32_t)tick_ * (uint32_t)(10 + ((id * 5) & 7)) - (uint32_t)id * 23456u) & 262143u), o.fade = (((clip((z * 72) >> 8, 0, 256) * clip(((4500 - z) * 100) >> 8, 0, 256)) >> 8) * gleam) >> 8, o.late = (z * 6) >> 10, o.goes = 0;
     rim(o, o.top * 256, o.e, o.x), rim(o, o.top * 256 - 256, o.above, o.before);
@@ -270,14 +271,14 @@ void draw() {
       rim(o, y * 256 + 256, below, after);
       const int32_t half = wide16(e), slope = (half * (after - o.before)) >> 9, curve = (below - o.above) >> 2;  // half its width; and how the rim runs, left and right
       o.above = e, o.before = cx, o.e = below, o.x = after;
-      const int32_t nl = steep(slope - curve, half), nr = steep(slope + curve, half), reach = e + imax(nl, nr);
-      if (reach <= 0) continue;
-      const int32_t far = wide16(reach), x0 = imax(0, (cx - far + 255) >> 8), x1 = imin(W_ - 1, (cx + far) >> 8);
+      const int32_t nl = steep(slope - curve, half), nr = steep(slope + curve, half), near = e + imax(nl, nr);
+      if (near <= 0) continue;
+      const int32_t far = wide16(near), x0 = imax(0, (cx - far + 255) >> 8), x1 = imin(W_ - 1, (cx + far) >> 8);
       if (x0 > x1) continue;
       const int32_t ml = 4194304 / nl, mr = 4194304 / nr;
       if (!(y & 1) || !o.goes) {  // the light changes slowly, so it is worked out every second row
         const int32_t u = imin(16384, high(o, y * 256)), j = u >> 4, t = FLIGHT[j] + (((FLIGHT[imin(1024, j + 1)] - FLIGHT[j]) * (u & 15)) >> 4), env = ((44 + ((((u * u) >> 14) * 224) >> 14)) * o.fade) >> 8;
-        const int32_t rise = (glow(t, o, env, up) * (80 + ((clip((u * 5) >> 7, 0, 256) * 176) >> 8))) >> 8, fall = imin(316, (glow(16384 - t, o, env, up) * imax(0, 256 - (((16384 - u) * fade) >> 14))) >> 8), tl = clip((t - 4096) >> 5, 0, 128), q = (tl * tl * (768 - 2 * tl)) >> 16, a = ((rise * q) >> 8) + 2, b = ((fall * q) >> 8) + 2;  // it changes colour as it turns over
+        const int32_t rise = (glow(t, o, env, up) * (80 + ((clip((u * 5) >> 7, 0, 256) * 176) >> 8))) >> 8, fall = imin(316, (glow(16384 - t, o, env, up) * imax(0, gold - (((16384 - u) * fade) >> 14))) >> 8), tl = clip((t - 4096) >> 5, 0, 128), q = (tl * tl * (768 - 2 * tl)) >> 16, a = ((rise * q) >> 8) + 2, b = ((fall * q) >> 8) + 2;  // it changes colour as it turns over
         if (o.side > 0)
           o.ul = rise + 4 - a, o.dl = a, o.ur = b, o.dr = fall + 4 - b;
         else
