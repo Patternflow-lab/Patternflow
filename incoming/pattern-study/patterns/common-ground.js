@@ -2,7 +2,7 @@
 // Title:   Common Ground
 // Family:  glass
 // Fabric:  panes
-// Idea:    Round panes of dark glass hang in a row down the panel, a rose one and a green one in turn, and each leans slowly round like a coin about to lie down. Alone a pane is little more than its rim. Only where a rose one passes a green one does the light come through, so what glows is what the two have in common: a petal, a seed, a sliver. One of them is always the largest, and slowly another takes its place
+// Idea:    Round panes of dark glass hang in a row down the panel, a plum one and a honey one in turn, and each leans slowly round like a coin about to lie down. Alone a pane is little more than its rim. Only where a plum one passes a honey one does the light come through, so what glows is what the two have in common: a petal, a seed, a sliver. One of them is always the largest, and slowly another takes its place
 // Author:  patternflow-lab
 // Date:    2026-12-26
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -12,21 +12,21 @@
 // @matrix 64x128
 // @knobs Facing=-1..1, Panes=1..4, Meet=-1..1, Film=-1..1
 // Knob 1: Facing. How the panes stand. At -1 they lean so far that only thin blades cross; at 1 they all face you, round as moons, and what they share are wide petals.
-// Knob 2: Panes. How many there are, from three to seven.
+// Knob 2: Panes. How many there are, from two to six.
 // Knob 3: Meet. How near they hang. At -1 they barely touch, and there is a spark where they do; at 1 they slide over one another and almost all of it is lit.
 // Knob 4: Film. How much of the panes themselves you see. At -1 only the shapes they share hang in the dark; at 1 it is stained glass.
 // Buttons: K1 tap flicks them: one after another, from the middle, every pane turns all the way over once and comes to rest.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
-const W = 64, H = 128, TICK = 16667, MOST = 7; // microseconds, 60 ticks a second; how many panes at most
-const WIDE = [6900, 7500, 6300, 5700, 6500, 5000, 5300], COOL = [1, 0, 0, 1, 1, 0, 0]; // half the width of each pane, 256ths of an LED, and which are green
-const SIDE = [1500, -1400, -1700, 1900, 1800, -1700, -1600], ROAM = [900, 1100, 1000, 900, 1000, 800, 900], STRAY = [1500, 1700, 1900, 1800, 1600, 1500, 1500]; // how far to the side each hangs, and how far it strays up and down, and across
-const DOWN = [5, 3, 1, 0, 2, 4, 6], ORDER = [0, 1, 2, 3, 4, 5, 6]; // who hangs under whom, and who turns first when they are flicked
-const ROSE = [0x000000, 0x24131a, 0x7c4456, 0xd48c98, 0xffe2e2], JADE = [0x000000, 0x0f1e18, 0x36624f, 0x80b49c, 0xdcf6ea]; // what a level of light looks like where rose is the stronger, and where green is
-const CREAM = [0x000000, 0x221c16, 0x746452, 0xdcc4a6, 0xfff6e4]; // and where there is as much of the one as of the other
-const GO = [3460000, 2950000, 4040000, 3220000, 4330000, 3640000, 3890000, 1920000, 2290000, 2760000, 2090000, 3060000, 2490000, 2610000, 1550000, 1790000, 2110000, 1640000, 2440000, 1940000, 2260000, 3720000, -3370000, 4480000, -4000000, 4770000, -4260000, 4130000, 1070000, 830000]; // the slow angles, 4294967296ths of a turn in a tick: how far each pane leans, where it is across, where it is up and down, which way it leans, and which side the light is on, and where the row is drawn together
-const FROM = [310000000, 1900000000, 3000000000, 800000000, 2500000000, 1100000000, 3600000000, 600000000, 2300000000, 3700000000, 1300000000, 400000000, 3100000000, 1700000000, 700000000, 2900000000, 1800000000, 3900000000, 200000000, 2200000000, 1200000000, 400000000, 1500000000, 2700000000, 3300000000, 900000000, 3500000000, 2100000000, 0, 2100000000]; // where they start
+const W = 64, H = 128, TICK = 16667, MOST = 6; // microseconds, 60 ticks a second; how many panes at most
+const WIDE = [7300, 7900, 6500, 6300, 6100, 5700], COOL = [1, 0, 0, 1, 1, 0]; // half the width of each pane, 256ths of an LED, and which are honey
+const SIDE = [1500, -1300, -1600, 1700, 1700, -1700], ROAM = [900, 1100, 1000, 900, 1000, 800], STRAY = [1500, 1700, 1900, 1800, 1600, 1500]; // how far to the side each hangs, and how far it strays up and down, and across
+const DOWN = [5, 3, 1, 0, 2, 4], ORDER = [0, 1, 2, 3, 4, 5]; // who hangs under whom, and who turns first when they are flicked
+const PLUM = [0x000000, 0x1a131f, 0x5c426c, 0xa080b2, 0xf0e2f6], HONEY = [0x000000, 0x201c0d, 0x746732, 0xc8b86e, 0xf9f5d6]; // what a level of light looks like where plum is the stronger, and where honey is
+const ROSE = [0x000000, 0x201a1e, 0x6e5c68, 0xd8bcc8, 0xfff0f2]; // and where there is as much of the one as of the other
+const GO = [2080000, 1780000, 2420000, 1930000, 2590000, 2180000, 1960000, 2340000, 2820000, 2140000, 3120000, 2540000, 1580000, 1820000, 2150000, 1670000, 2480000, 1980000, 2230000, -2020000, 2690000, -2400000, 2860000, -2560000, 1070000, 830000, 8900000]; // the slow angles, 4294967296ths of a turn in a tick: how far each pane leans, where it is across, where it is up and down, which way it leans, and which side the light is on, where the row is drawn together, and where the light is that runs down it
+const FROM = [108000000, 1088000000, 3421000000, 296000000, 3229000000, 1109000000, 97000000, 2617000000, 641000000, 1206000000, 2156000000, 3727000000, 3779000000, 2191000000, 1707000000, 2883000000, 724000000, 1799000000, 411000000, 1899000000, 3634000000, 2880000000, 2142000000, 2772000000, 2464000000, 4049000000, 3634000000]; // where they start
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
 const root = (v) => { let r = 0; for (let b = 1 << 15; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b; return r; };
@@ -42,15 +42,15 @@ const ramp = (S) => Uint32Array.from({ length: LIT }, (_, i) => {
   for (let b = 16; b >= 0; b -= 8) { const p = (S[n] >> b) & 255, q = (S[n + 1] >> b) & 255; c = (c << 8) | (p + (((q - p) * f) >> 8)); }
   return c;
 });
-const ONE = ramp(ROSE), TWO = ramp(JADE), BOTH = ramp(CREAM), PART = Int32Array.from({ length: LIT }, (_, i) => Math.floor(65536 / Math.max(2, i)));
+const ONE = ramp(PLUM), TWO = ramp(HONEY), BOTH = ramp(ROSE), PART = Int32Array.from({ length: LIT }, (_, i) => Math.floor(65536 / Math.max(2, i)));
 const blend = (a, b, t) => ((((a & 0xff00ff) * (256 - t) + (b & 0xff00ff) * t) >>> 8) & 0xff00ff) | ((((a & 0xff00) * (256 - t) + (b & 0xff00) * t) >>> 8) & 0xff00); // of two colours, 256ths
 const ease = (a, b, v) => { const u = clip(Math.floor(((v - a) * 256) / (b - a)), 0, 256); return (u * u * (768 - 2 * u)) >> 16; };
-const EDGE = Int32Array.from({ length: 256 }, (_, i) => ease(-29, 29, i - 32)); // how much of an LED the glass covers, from an LED outside the edge inward, 32nds of an LED; 256ths
-const RIM = Int32Array.from({ length: 256 }, (_, i) => (ease(-20, 38, i - 32) * (256 - ease(40, 150, i - 32))) >> 8); // the light the edge itself holds
+const SOFT = Int32Array.from({ length: 256 }, (_, i) => ease(-24, 96, i - 32)); // how much light the glass has gathered, from an LED outside the edge inward, 32nds of an LED; 256ths
+const RIM = Int32Array.from({ length: 256 }, (_, i) => (ease(-26, 26, i - 32) * (256 - ease(20, 130, i - 32))) >> 8); // and how much the edge itself holds
 const LAMP = Int32Array.from({ length: 512 }, (_, i) => ((i * i) >> 9)); // the light on the glass, from the dark side to the lit one
 const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
 const ints = (n) => new Int32Array(n);
-const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), ph: new Uint32Array(GO.length), wait: ints(MOST).fill(-1), owed: ints(MOST), rose: ints(W), jade: ints(W) });
+const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), ph: new Uint32Array(GO.length), wait: ints(MOST).fill(-1), owed: ints(MOST), plum: ints(W), honey: ints(W), plumRim: ints(W), honeyRim: ints(W) });
 
 function step(s) {
   const { k, ph } = s;
@@ -77,26 +77,27 @@ export function update(dt, input, params) {
   while (s.acc >= TICK) s.acc -= TICK, step(s);
 }
 export function draw(display, params) {
-  const s = params.st, { k, ph, rose, jade } = s, at = (i) => ph[i] >>> 16, panes = [];
-  const lx = (sin(at(28)) * 11000) >> 14, many = k[1] < 512 ? 2 * k[1] + 256 : k[1] + 768, apart = 1720 - ((k[2] * (k[2] < 0 ? 400 : 700)) >> 8), film = 60 + ((k[3] * (k[3] < 0 ? 60 : 110)) >> 8); // which side the light is on; three panes, five, seven; how far apart they hang; how much a pane shows alone
+  const s = params.st, { k, ph, plum, honey, plumRim, honeyRim } = s, at = (i) => ph[i] >>> 16, panes = [];
+  const lx = (sin(at(24)) * 11000) >> 14, many = k[1] < 512 ? 2 * k[1] : k[1] + 512, apart = 1720 - ((k[2] * (k[2] < 0 ? 400 : 700)) >> 8) - ((Math.max(0, 512 - k[1]) * 480) >> 8) + ((Math.min(0, k[0]) * 330) >> 8), film = 116 + ((k[3] * (k[3] < 0 ? 116 : 130)) >> 8), both = 200 + ((Math.min(0, k[3]) * 110) >> 8), edge = 26 - ((Math.min(0, k[3]) * 100) >> 8), steep = 1280 + Math.max(0, 512 - k[1]) * 3; // which side the light is on; two panes, four, six; how far apart they hang, and two hang nearer, and thin ones; how much a pane shows alone, how much two do, how much the rims do; and how fast the light falls away across a pane
   for (let z = 0, over = 0; z < MOST; z++) {
     const i = DOWN[z], on = clip(many - i * 256, 0, 256), place = Math.floor(((over + (on >> 1)) * 4096) / many); // how far down the row, 4096ths
     if (!on) continue;
     over += on;
-    const w = at(29) + place * 9, swell = sin(w), r = ((WIDE[i] - (((k[1] - 512) * WIDE[i]) >> 11)) * (4096 + ((swell * 640) >> 14))) >> 12; // the more there are, the smaller; and where the row is drawn together they are larger
-    const cx = SIDE[i] + ((sin(at(7 + i)) * STRAY[i]) >> 14), cy = (((place - 2048) * apart) >> 8) + ((sin(w + 16384) * 1400) >> 14) + ((sin(at(14 + i)) * ROAM[i]) >> 14);
-    const lean = 8000 + ((sin(at(i)) * 2300) >> 14), tip = k[0] < 0 ? mix(lean, 12000 + (lean >> 3), -k[0]) : mix(lean, 3000 + (lean >> 3), k[0]); // how far it leans, 16384ths of a quarter turn
+    const w = at(25) + place * 9, swell = sin(w), r = ((WIDE[i] - (((k[1] - 512) * WIDE[i]) >> 11)) * (4096 + ((swell * 640) >> 14))) >> 12; // the more there are, the smaller; and where the row is drawn together they are larger
+    const cx = SIDE[i] + ((sin(at(6 + i)) * STRAY[i]) >> 14), cy = (((place - 2048) * apart) >> 8) + ((sin(w + 16384) * 1400) >> 14) + ((sin(at(12 + i)) * ROAM[i]) >> 14);
+    const lean = 8000 + ((sin(at(i)) * 2300) >> 14), tip = k[0] < 0 ? mix(lean, 11400 + (lean >> 3), -k[0]) : mix(lean, 3000 + (lean >> 3), k[0]); // how far it leans, 16384ths of a quarter turn
     const turn = tip + s.owed[i], flat = sin(turn + 16384), face = root(flat * flat + 3000000), away = Math.abs(sin(turn)); // how much of it faces you, how much is turned away
     const slant = Math.floor((away * 4096) / face); // how far the depth of a point on it runs per LED, Q12
-    const b = at(21 + i), kx = (slant * (sin(b + 16384) >> 2)) >> 12, ky = (slant * (sin(b) >> 2)) >> 12; // and which way
+    const b = at(18 + i), kx = (slant * (sin(b + 16384) >> 2)) >> 12, ky = (slant * (sin(b) >> 2)) >> 12; // and which way
     // The pane is where a*x*x + 2*b*x*y + c*y*y < 1, with x and y in half widths.
     const a = 1024 + ((kx * kx) >> 14), bb = (kx * ky) >> 14, c = 1024 + ((ky * ky) >> 14), inv = Math.floor(268435456 / r); // Q10
-    const thin = Math.max(256, (r * face) >> 14), five = Math.min(4096, Math.floor(4915200 / thin)), core = root(16777216 + five * five) - five; // half its short side, five LEDs of it, Q12, and how far out the light of the edge no longer reaches
+    const thin = Math.max(256, (r * face) >> 14), side = Math.min(4096, Math.floor(4300800 / thin)), core = root(16777216 + side * side) - side; // half its short side, four LEDs and more of it, Q12, and how far out the light of the edge no longer reaches
     const gain = (Math.floor(80000 / root((Math.min(256, face >> 6) + 40) << 8)) * on) >> 8; // the light gathers as it narrows
-    panes.push({ to: COOL[i] ? jade : rose, up: COOL[i] ? -11000 : 11000, r, cx: 8064 + cx, cy: 16256 + cy, a, b: bb, c, inv, gain, all: a + c - 1024, skew: Math.trunc((-bb * 256) / a), led: inv >> 8, deep: 4096 - ((core * core) >> 12) });
+    panes.push({ to: COOL[i] ? honey : plum, rim: COOL[i] ? honeyRim : plumRim, up: COOL[i] ? -11000 : 11000, r, cx: 8064 + cx, cy: 16256 + cy, a, b: bb, c, inv, gain, all: a + c - 1024, skew: Math.trunc((-bb * 256) / a), led: inv >> 8, deep: 4096 - ((core * core) >> 12) });
   }
   for (let y = 0; y < H; y++) {
-    rose.fill(0), jade.fill(0);
+    const dim = 200 + ((sin(at(26) - y * 420 + 65536) * 56) >> 14); // the light runs slowly down the row, 256ths
+    plum.fill(0), honey.fill(0), plumRim.fill(0), honeyRim.fill(0);
     for (const o of panes) {
       const dy = y * 256 - o.cy;
       if (Math.abs(dy) > o.r + 256) continue;
@@ -107,19 +108,19 @@ export function draw(display, params) {
         const X = ((x * 256 - o.cx) * o.inv) >> 16, u = (o.a * X + o.b * Y) >> 10, v = (o.b * X + o.c * Y) >> 10; // half the slope of the sum
         if (Math.abs(u) > 90000 || Math.abs(v) > 90000) continue;
         const F = 4096 - ((X * u + Y * v) >> 12); // 4096 in the middle, 0 at the edge
-        const l = LAMP[clip(310 + ((((X * lx + Y * o.up) >> 12) * 5) >> 8), 0, 511)]; // from below on the rose ones, from above on the green, and from one side on both
+        const l = LAMP[clip(310 + ((((X * lx + Y * o.up) >> 12) * steep) >> 16), 0, 511)]; // from below on the plum ones, from above on the honey, and from one side on both
         if (F > o.deep) { o.to[x] += (l * o.gain) >> 8; continue; }
         const g = Math.max(1, ((u >> 3) * (u >> 3) + (v >> 3) * (v >> 3)) >> 6), n = (31 - Math.clz32(g)) & ~1, q = n >= 6 ? g >> (n - 6) : g << (6 - n); // 64 to 255
         const d = (Math.max(-16384, F) * ((o.r * UNDER[q - 64]) >> 13)) >> (10 + (n >> 1)); // LEDs inside the edge, 32nds
         if (d <= -29) continue;
         const j = Math.min(255, d + 32);
-        o.to[x] += (((EDGE[j] * (l + ((RIM[j] * (l + 90)) >> 8))) >> 8) * o.gain) >> 8;
+        o.to[x] += (((SOFT[j] * l) >> 8) * o.gain) >> 8, o.rim[x] += (((RIM[j] * (l + 60)) >> 8) * o.gain) >> 8;
       }
     }
     for (let x = 0; x < W; x++) {
-      const p = rose[x], b = jade[x], v = Math.min(LIT - 1, (((p * 2 + b * 3) * film) >> 9) + ((p * b * 3) >> 11)); // little of either, and much of the two together
+      const p = plum[x], b = honey[x], e = plumRim[x], f = honeyRim[x], v = Math.min(LIT - 1, ((((p * 2 + b * 3) * film) >> 9) + ((((p * b) >> 9) * both) >> 8) + (((e * 2 + f * 3) * edge) >> 8)) * dim >> 8); // little of either, much of the two together, and the rims
       if (v < 24) continue; // under what the panel shows
-      const n = p + b < LIT ? 0 : 3, q = Math.min(512, ((b >> n) * PART[Math.min(LIT - 1, (p + b) >> n)]) >> 7), c = q < 256 ? blend(ONE[v], BOTH[v], q) : blend(BOTH[v], TWO[v], q - 256); // how much of the light is green, 512ths
+      const r = p + (e >> 1), g = b + (f >> 1), n = r + g < LIT ? 0 : 3, q = Math.min(512, ((g >> n) * PART[Math.min(LIT - 1, (r + g) >> n)]) >> 7), c = q < 256 ? blend(ONE[v], BOTH[v], q) : blend(BOTH[v], TWO[v], q - 256); // how much of the light is honey, 512ths
       display.setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
     }
   }
