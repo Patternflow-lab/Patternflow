@@ -8,6 +8,18 @@
 // writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
+//
+// Cost. A tick, 60 a second, moves four knobs, eleven slow angles and the
+// pearls: four sines from a table for each of 34, and for each pair of the ones
+// on show, about 90 at the opening, a sum of two squares, with a root and two
+// divisions if they touch. A frame takes each of the 14 pearls on show in the
+// places where its pool can bring it onto the panel. A pearl has six sines for
+// the swells, four roots and nine divisions for the lamp, and then a table from
+// its middle to its edge, 64 steps or 128 for one over 13 LEDs, with a division
+// and seven multiplies in each. An LED of it is four sums that go up by a step
+// from the last one, three multiplies and four look-ups, and where the water's
+// edge crosses it, twice that and a mix of the two colours. Nothing here is a
+// float but the knobs, and nothing is allocated after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -57,7 +69,7 @@ static uint32_t ph[ANGLES];
 static int32_t k_[4], want[4], acc, tap_, tapX, tapY, last_;
 static bool fresh = true;
 // what draw() works out once for all the pearls of a frame
-static int32_t at[ANGLES], low, high, swell, lx, ly, ring, deep;
+static int32_t at[ANGLES], low, high, swell, flood, lx, ly, ring, deep;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
 static inline int32_t imin(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -164,7 +176,7 @@ static void drift() {
       if (back > 0 && back < 6144) px[i] += ((x * back) / l) * 5, py[i] += ((y * back) / l) * 5;
     }
   }
-  const int32_t big = root((uint32_t)(((uint64_t)FILL << 32) / (uint32_t)sum));
+  const int32_t big = root((uint32_t)(((uint64_t)(FILL + mul(imax(0, k_[3]), 1000)) << 32) / (uint32_t)sum));
   for (int32_t i = 0; i < N; i++) {
     const int32_t r = imin(28 * ONE, (now_[i] * big) >> 8);
     rad[i] = fresh ? r : rad[i] + ((r - rad[i]) >> 4);
@@ -277,17 +289,18 @@ static void pearl(int32_t X, int32_t Y, int32_t r) {
     if (back > 0 && back < 64 * ONE) z += mul(deep, sin16(back >> 6));
   }
   z = clip(z >> 8, -300, 665);
-  const int32_t glow = POOL[pool];
+  const int32_t glow = imin(ONE, POOL[pool] + flood);  // deep water carries the light further
   // which way the lamp is, 4096ths
   const int32_t l0 = (LAMP * 4096) / root((uint32_t)(f2 + 230400) * 256u), Lz = mix(l0, ((l0 * 205) >> 10) - 492, low), side = root((uint32_t)(16777216 - Lz * Lz)), off = imax(768, root((uint32_t)f2 * 256u));
   const int32_t gx = (((-fx * side) / off) * 65536) / rr, gy = (((-fy * side) / off) * 65536) / rr, hn = 16777216 / root((uint32_t)(8192 + 2 * Lz) * 4096u);
   const int32_t iv = (int32_t)(1099511627776LL / (rr * rr)), lean = ((iabs(wx) + iabs(wy)) * rr) >> 12;  // how steep the water is, 4096ths, as the pearl has it
   // from its middle out, in fine steps for a large one and coarse ones for a small one
   const int32_t by = rr > 3300 ? 1 : 2, sh = 13 + by, most = ((iabs(wx) + iabs(wy)) * ((rr >> 8) + 2)) >> 8;  // the most the slope adds before the edge
+  const int32_t soft = imin(256, imax(256 - mul(low, 236), 163840 / rr));  // a half moon is lit up to its edge, so that edge fades over a few LEDs
   int32_t lo = 1 << 30, hi = -lo;
   Ply* n = PLY;
   for (int32_t i = by - 1; i < STEPS; i += by, n++) {
-    const int32_t edge = OUT[i] * rr, rim = (edge >> 8) + 128;
+    const int32_t edge = OUT[i] * rr, rim = (((edge >> 8) + 128) * soft) >> 8;
     if (rim <= 0 && i > 63) break;
     const int32_t up = UP[i], e = (up * Lz) >> 12, f = (rr * 4096) / imax(1229, SLOPE[i] + lean), t = (HT[i] - z) * f;
     lo = imin(lo, t - most * f), hi = imax(hi, t + most * f);
@@ -303,7 +316,7 @@ void draw() {
   if (last_ != k_[0]) shape();
   for (int32_t i = 0; i < ANGLES; i++) at[i] = (int32_t)(ph[i] >> 16);
   low = mul(imax(0, k_[0]), 50000), lx = lampX(), ly = lampY();
-  high = 29491 + (k_[3] < 0 ? mul(-k_[3], 38000) : -mul(k_[3], 42000)), swell = 52429 - mul(22938, iabs(k_[3]));
+  high = 29491 + (k_[3] < 0 ? mul(-k_[3], 55000) : -mul(k_[3], 42000)), swell = 52429 - mul(22938, iabs(k_[3])), flood = mul(imax(0, -k_[3]), 26000);
   ring = tap_ * RUN, deep = tap_ ? (DROP * (OVER - tap_)) / OVER : 0;
 
   for (int32_t i = 0; i < N; i++) {

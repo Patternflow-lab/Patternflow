@@ -14,7 +14,7 @@
 // Knob 1: Phase. How much of each pearl the lamp shows. At 0 the lamp hangs over them and they are round; towards 1 it sinks between them until each is a half moon turned to it; towards -1 they are hollowed out to rings.
 // Knob 2: Pearls. How many. At 0 six large ones in a pool a little wider and longer than the panel, at 2 fourteen, at 4 thirty-four small ones. The new ones push their way in.
 // Knob 3: Swell. How far a pearl swells up as the lamp comes over it. At -1 not at all, and they are all of a size; at 0 to twice as wide as those far off; at 1 to more than four times, one moon and its seeds.
-// Knob 4: Tide. How high the water stands. At -1 it covers most of them and the panel is blue; at 1 it has run out and the lamp finds them dry.
+// Knob 4: Tide. How high the water stands. At -1 it is over nearly all of them and carries the light to the far ones, blue moons in a blue night; at 1 it has run out and they lie dry, large and close together.
 // Buttons: K1 tap lets a drop fall under the lamp: its ring runs out, floods the pearls as it goes by and shoves them away, and they drift back over the hole it left.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
@@ -117,7 +117,7 @@ function drift(s) {
       if (back > 0 && back < 6144) px[i] += div(x * back, l) * 5, py[i] += div(y * back, l) * 5;
     }
   }
-  const big = root(Math.floor((FILL * 4294967296) / sum));
+  const big = root(Math.floor(((FILL + mul(Math.max(0, k[3]), 1000)) * 4294967296) / sum));
   for (let i = 0; i < N; i++) {
     const r = Math.min(28 * ONE, (now[i] * big) >> 8);
     rad[i] = s.fresh ? r : rad[i] + ((r - rad[i]) >> 4);
@@ -160,7 +160,7 @@ export function draw(display, params) {
   if (s.phase !== k[0]) shape(s);
   P.fill(0);
   const low = mul(Math.max(0, k[0]), 50000), lx = lampX(s), ly = lampY(s);
-  const high = 29491 + (k[3] < 0 ? mul(-k[3], 38000) : -mul(k[3], 42000)), swell = 52429 - mul(22938, Math.abs(k[3])), ring = s.tap * RUN, deep = s.tap ? div(DROP * (OVER - s.tap), OVER) : 0;
+  const high = 29491 + (k[3] < 0 ? mul(-k[3], 55000) : -mul(k[3], 42000)), swell = 52429 - mul(22938, Math.abs(k[3])), flood = mul(Math.max(0, -k[3]), 26000), ring = s.tap * RUN, deep = s.tap ? div(DROP * (OVER - s.tap), OVER) : 0;
 
   // One pearl: its middle and how far it reaches, 65536ths of an LED.
   const pearl = (X, Y, r) => {
@@ -181,7 +181,7 @@ export function draw(display, params) {
       if (back > 0 && back < 64 * ONE) z += mul(deep, sin(back >> 6));
     }
     z = clip(z >> 8, -300, 665);
-    const glow = POOL[pool];
+    const glow = Math.min(ONE, POOL[pool] + flood); // deep water carries the light further
     // which way the lamp is, 4096ths
     const l0 = div(LAMP * 4096, root((f2 + 230400) * 256)), Lz = mix(l0, ((l0 * 205) >> 10) - 492, low), side = root(16777216 - Lz * Lz), off = Math.max(768, root(f2 * 256));
     const gx = div(div(-fx * side, off) * 65536, rr), gy = div(div(-fy * side, off) * 65536, rr), hn = div(16777216, root((8192 + 2 * Lz) * 4096));
@@ -189,9 +189,10 @@ export function draw(display, params) {
     // from its middle out, in fine steps for a large one and coarse ones for a small one
     const fine = rr > 3300, sh = fine ? 14 : 15;
     const most = ((Math.abs(wx) + Math.abs(wy)) * ((rr >> 8) + 2)) >> 8; // the most the slope adds before the edge
+    const soft = Math.min(256, Math.max(256 - mul(low, 236), div(163840, rr))); // a half moon is lit up to its edge, so that edge fades over a few LEDs
     let end = 0, lo = 1 << 30, hi = -lo;
     for (let i = fine ? 0 : 1; i < STEPS; i += fine ? 1 : 2, end++) {
-      const edge = OUT[i] * rr, rim = (edge >> 8) + 128;
+      const edge = OUT[i] * rr, rim = (((edge >> 8) + 128) * soft) >> 8;
       if (rim <= 0 && i > 63) break;
       const up = UP[i], e = (up * Lz) >> 12;
       const f = div(rr * 4096, Math.max(1229, SLOPE[i] + lean)), t = (HT[i] - z) * f;
