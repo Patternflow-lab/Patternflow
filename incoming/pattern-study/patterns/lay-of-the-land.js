@@ -1,173 +1,195 @@
 // ===== Patternflow pattern =====
 // Title:   Lay of the Land
 // Family:  light
-// Fabric:  contours
-// Idea:    One line of light climbs a hillside in the dark. It keeps level along the slope, so every hollow and shoulder of the land shows in how it bends, and the lines it has just left cool behind it from gold through rose to thin violet threads.
+// Fabric:  ridges
+// Idea:    One ridge of land catches the last of the light. The light lies along its crest and runs out down the slope, from pearl through orchid to indigo, and the darker ridges in front of it and behind it slide past as the land slowly rolls.
 // Author:  patternflow-lab
 // Date:    2026-12-26
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 726. The contour lines of a map, read off a height made of three slow plane waves, each line as wide as it should be because its distance comes from the height's own slope
+// Lineage: original, pattern round 726. Each ridge is a level across the panel bent by three slow plane waves. The ridges stand in front of one another, and how far an LED is below a crest is its height under it over the slope there
 // Round:   726
 // ===============================
 // @matrix 64x128
-// @knobs Hills=-1..1, Lines=1..3, Turn=-1..1, Hue=0..1
-// Buttons: K1 tap sends the light running up the slope.
-// Knob 1: Hills. How hilly the land is, from one plain slope with nearly straight lines to knolls and hollows that the lines go around.
-// Knob 2: Lines. How many lines the slope is drawn with, from a few broad ones to many fine ones.
-// Knob 3: Turn. Which way is up. In the middle the lines lie across the panel, and they stand up leaning one way or the other at the ends.
-// Knob 4: Hue. The colour of the light and of the lines it leaves, one row of five: gold, ember, orchid, blue and azure.
+// @knobs Hills=-1..1, Ridges=1..3, Turn=-1..1, Hue=-1..1
+// Buttons: K1 tap rolls the land on under the light.
+// Knob 1: Hills. How hilly the land is, from one long even slope to steep shoulders and hollows.
+// Knob 2: Ridges. How many ridges there are, from one broad one alone to five close together.
+// Knob 3: Turn. Which way is up. In the middle the ridges lie across the panel, and at the ends they stand like curtains lit from one side or the other.
+// Knob 4: Hue. The colour of the light and of what it cools to, one row of five: gold, apricot, pearl, lilac and ice.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
-const W = 64, H = 128, TICK = 16667; // a tick is in microseconds, 60 a second
+const W = 64, H = 128, TICK = 16667, QUARTER = 1073741824; // a tick is in microseconds, 60 a second
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
 const smooth = (a, b, v) => { const t = clip(Math.trunc(((v - a) * 256) / (b - a)), 0, 256); return (t * t * (768 - 2 * t)) >> 16; }; // 0 at a, 256 at b
 const SIN = new Int16Array(1281); // Q12, Bhaskara's rational sine, a turn and a quarter so that the cosine reads from the same table
 for (let i = 0; i <= 512; i++) { const v = i * (512 - i), q = Math.floor((v * 65536) / (1310720 - 4 * v)); SIN[i] = q, SIN[i + 512] = -q; if (i <= 256) SIN[i + 1024] = q; }
 const sine = (a) => { const i = a >>> 22, f = (a >>> 14) & 255; return SIN[i] * 4 + (((SIN[i + 1] - SIN[i]) * f) >> 6); }; // Q14, between the steps too
+const cosine = (a) => sine((a + QUARTER) | 0);
 const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
 const root = (v) => { let r = 0; for (let b = 65536; b >= 1; b /= 2) if ((r + b) * (r + b) <= v) r += b; return r; };
 const INV = new Int32Array(768); // 2^20 over the root of 256 to 1023
 for (let i = 0; i < 768; i++) INV[i] = Math.floor(268435456 / root((i + 256) * 65536));
-// How bright a line is and which colour it has, by how far it is from the light in 256ths of the light's round. The light is at 160 and what lies ahead of it comes after.
-const GLOW = new Int32Array(256), LEAN = new Int32Array(256);
-for (let i = 0; i < 256; i++) {
-  const u = i - 160, t = clip(256 + Math.trunc((u * 256) / 160), 0, 256);
-  GLOW[i] = u > 0 ? smooth(46, 0, u) : (t * t * t) >> 16;
-  LEAN[i] = u > 0 ? clip(512 - u * 8, 0, 512) : clip(Math.trunc(((u + 76) * 512) / 72), 0, 512); // 512 is the light's own colour, 256 the one it cools through, 0 the last
-}
-const FACE = new Int32Array(257); // how bright a line is by which way the land faces, from straight down the slope to straight up it
-for (let i = 0; i <= 256; i++) FACE[i] = 120 + ((smooth(51, 256, i) * 136) >> 8);
-const FLAT = new Int32Array(256); // lines go out where the land is level
-for (let i = 0; i < 256; i++) FLAT[i] = smooth(156, 58, i);
-const WAVE = [ // three swells in the land: length as 2^32 over LEDs, direction, how fast it moves on in a tick, how high, how steep, and how its direction sways
-  { q: 28633115, a: 205074220, v: 2147484, high: 7824, steep: 1311, w: 341782 },
-  { q: 44739243, a: 1162087248, v: -3006477, high: 5007, steep: 1311, w: 683564 },
-  { q: 65075262, a: 1845667981, v: 3865471, high: 2591, steep: 987, w: 1025346 },
+const FALL = new Int32Array(257); // how the light runs out down a slope
+for (let i = 0; i <= 256; i++) FALL[256 - i] = root(i * i * i) >> 4;
+const SWELL = new Int32Array(256); // how it comes and goes along a crest
+for (let i = 0; i < 256; i++) SWELL[i] = 102 + ((smooth(-4096, 4096, SIN[i * 4]) * 154) >> 8);
+const SHORT = new Int32Array(257); // where it is dimmer it runs less far down
+for (let i = 0; i <= 256; i++) SHORT[i] = Math.floor(26843546 / (3604 + 15 * i));
+const WAVE = [ // the three waves that bend the land: length as 2^32 over LEDs, direction from the way up, how fast it moves on in a tick, how high in 256ths of an LED, how steep in 256ths, and how much of it there is with the first knob at the left, in the middle and at the right
+  { q: 22605091, a: 95443718, v: 455700, high: 4736, steep: 157, hill: [40, 210, 352] },
+  { q: 39045157, a: -477218588, v: -683600, high: 2176, steep: 124, hill: [30, 200, 246] },
+  { q: 61356676, a: 835132529, v: 797500, high: 896, steep: 80, hill: [20, 200, 180] },
 ];
-const HONEY = [0x000000, 0x40200c, 0x9c5a20, 0xe0a24c, 0xffdf9c], EMBER = [0x000000, 0x4c1410, 0xbc3c1c, 0xf26c30, 0xffbc70], ROSE = [0x000000, 0x471637, 0x9f2f61, 0xd16579, 0xe19f8e], PLUM = [0x000000, 0x361236, 0x7c2f72, 0xb45fa0, 0xdc9ac4], ORCHID = [0x000000, 0x2c1245, 0x6b3789, 0xa168b2, 0xce9dd1];
-const VIOLET = [0x000000, 0x2b1350, 0x5c3499, 0x8f62c4, 0xbd98dc], INDIGO = [0x000000, 0x181556, 0x422f9e, 0x6d55c5, 0xa08ad8], LAKE = [0x000000, 0x121c51, 0x22509e, 0x3c86d2, 0x90ccec], AZURE = [0x000000, 0x0c2a60, 0x1862ba, 0x30a0f0, 0xa0e0ff], TEAL = [0x000000, 0x0a3038, 0x187078, 0x38a8ac, 0x90dcd8];
+const RIDGE = [ // front to back, the lead in the middle: how far over it in LEDs, how bright and how far its light runs down in 16ths of an LED, each with the second knob at the left, in the middle and at the right; then how cool its light is, how it slants against the lead and how much of each wave it takes
+  { over: [-110, -90, -50], glow: [0, 0, 118], run: [224, 224, 224], cool: 435, lean: -20, bend: [230, 180, 60] },
+  { over: [-88, -34, -26], glow: [0, 159, 169], run: [352, 352, 300], cool: 282, lean: 31, bend: [256, 180, 64] },
+  { over: [0, 0, 0], glow: [256, 256, 256], run: [1200, 960, 620], cool: 0, lean: 0, bend: [256, 256, 256] },
+  { over: [92, 26, 20], glow: [0, 118, 128], run: [320, 320, 270], cool: 410, lean: -64, bend: [256, 205, 128] },
+  { over: [120, 84, 40], glow: [0, 0, 96], run: [224, 224, 224], cool: 486, lean: 26, bend: [230, 180, 60] },
+];
+const GOLD = [0x000000, 0x40200c, 0xa85c1c, 0xeca444, 0xffe09c], CORAL = [0x000000, 0x4c1820, 0xb03840, 0xec7064, 0xffc0a0], PLUM = [0x000000, 0x361236, 0x7c2f72, 0xb45fa0, 0xdc9ac4], LILAC = [0x000000, 0x30205c, 0x7c5cb0, 0xbc9ce0, 0xecdcfc], PEARL = [0x000000, 0x441828, 0xb4505c, 0xf8a488, 0xffe2c0], ORCHID = [0x000000, 0x2e0f4c, 0x722e98, 0xaa5ac2, 0xd49ae0], INDIGO = [0x000000, 0x1c1452, 0x462d98, 0x7054c2, 0xa48ad8], APRICOT = [0x000000, 0x4a1818, 0xb84434, 0xf48a58, 0xffd09c];
+const ROSE = [0x000000, 0x471637, 0x9f2f61, 0xd16579, 0xe19f8e], VIOLET = [0x000000, 0x2b1350, 0x5c3499, 0x8f62c4, 0xbd98dc], ICE = [0x000000, 0x10303c, 0x3088a0, 0x74ccdc, 0xd4f8f4], LAKE = [0x000000, 0x121c51, 0x22509e, 0x3c86d2, 0x90ccec];
 const COOL = [ // the light's own colours from dark to bright, those it cools through and the last of them, at five places of the last knob
-  [HONEY, ROSE, VIOLET], [EMBER, ROSE, PLUM], [ORCHID, INDIGO, LAKE], [LAKE, INDIGO, VIOLET], [AZURE, LAKE, TEAL],
+  [GOLD, CORAL, PLUM], [APRICOT, ROSE, VIOLET], [PEARL, ORCHID, INDIGO], [LILAC, INDIGO, LAKE], [ICE, LAKE, INDIGO],
 ];
-// How a line swells along its own length, 256ths of the way from one swell to the next.
-const SWELL = new Int32Array(256), STAGGER = new Int32Array(16); // and how far along it each line's swell is from its neighbours'
-for (let i = 0; i < 16; i++) STAGGER[i] = SIN[((i * 5) & 15) << 6] * 125829;
-for (let i = 0; i < 256; i++) SWELL[i] = 44 + ((smooth(126, 24, Math.abs(i - 128)) * 212) >> 8);
 const ints = (n) => new Int32Array(n);
-const NX = 17, NY = 33, PLACE = ints(NX * NY), SPACE = ints(NX * NY), SHADE = ints(NX * NY); // the land every four LEDs: where between two lines, how far apart they are, and how level it is and which way it faces in the two halves of one number
-const PR = ints(NX), SR = ints(NX), HR = ints(NX); // the same along one row of LEDs, four times over
-const LINE = new Array(64).fill(0).map(() => ({ reach: 0, glow: 0, melt: 0, wide: 0, thin: 0, stagger: 0, tint: 0 })); // what is the same all along a line
-const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), at: ints(3), sway: ints(4), light: 0, off: 0, run: 0, rush: 0, hue: -1000, along: 0, tint: new Uint32Array(33 * 65) });
+const NX = 17, NY = 33, N = 5, LEAD = 2;
+const DIST = [ints(N * NX), ints(N * NX)], DOWN = [ints(N * NX), ints(N * NX)], LIT = [ints(N * NX), ints(N * NX)]; // two rows of the land, every four LEDs: how far below each crest in 256ths of an LED, how far down its light in 256ths of the way, and how bright it is there
+const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), at: ints(3), sway: ints(3), own: ints(N), part: ints(N * 3), turn: 0, roam: 0, along: 0, drift: 0, run: 0, rush: 0, hue: -1000, tint: new Uint32Array(33 * 129) });
 
-// One of 65 amounts of light in the colours of a ramp, t 256ths of the way from A to B.
+// One of 129 amounts of light in the colours of a ramp, t 256ths of the way from A to B.
 function shade(A, B, t, i) {
-  const n = Math.min(3, i >> 4), f = (i - n * 16) * 16;
+  const n = Math.min(3, i >> 5), f = (i - n * 32) * 8;
   let c = 0;
   for (let b = 16; b >= 0; b -= 8) c = (c << 8) | mix(mix((A[n] >> b) & 255, (A[n + 1] >> b) & 255, f), mix((B[n] >> b) & 255, (B[n + 1] >> b) & 255, f), t);
   return c;
 }
-function tint(T, k) { // every colour a line can have, from the last to the light's own, dark to bright
-  const t = Math.min(1023, k * 4), c = t >> 8;
-  for (let i = 0; i <= 64; i++) {
-    const C = [2, 1, 0].map((j) => shade(COOL[c][j], COOL[c + 1][j], t & 255, i));
+function tint(T, k) { // every colour a ridge can have, from the light's own to the last, dark to bright
+  const t = Math.min(1023, k * 2 + 512), c = t >> 8;
+  for (let i = 0; i <= 128; i++) {
+    const C = [0, 1, 2].map((j) => shade(COOL[c][j], COOL[c + 1][j], t & 255, i));
     for (let l = 0; l <= 32; l++) {
       const n = l > 15 ? 1 : 0, f = (l - n * 16) * 16;
       let v = 0;
       for (let b = 16; b >= 0; b -= 8) v = (v << 8) | mix((C[n] >> b) & 255, (C[n + 1] >> b) & 255, f);
-      T[l * 65 + i] = v & 0xf0f0f0 ? v : 0; // under 16 the panel shows nothing
+      T[l * 129 + i] = v & 0xf0f0f0 ? v : 0; // under 16 the panel shows nothing
     }
   }
 }
-const lines = (k) => (k < 512 ? mix(1300, 2500, k - 256) : mix(2500, 4100, k - 512)); // in one round of the light, 256ths
+const look = (T, w, l, cool) => (w > 255 ? 0 : T[((Math.min(512, cool + ((w * 435) >> 8)) + 8) >> 4) * 129 + ((l * FALL[w]) >> 9)]); // the colour w 256ths of the way down a light as bright as l
+const of3 = (a, k) => (k < 512 ? mix(a[0], a[1], k - 256) : mix(a[1], a[2], k - 512));
 function step(s) {
   const { k } = s;
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 3 || (d > 0 ? 1 : 0); }
-  for (let i = 0; i < 3; i++) s.at[i] += WAVE[i].v, s.sway[i] += WAVE[i].w;
-  s.sway[3] += 683564;
   s.run -= (s.run + 63) >> 6, s.rush += (s.run - s.rush) >> 4; // a tap
-  const n = lines(k[1]), go = 62 - ((SIN[(s.light >> 6) + 256] * 34) >> 12) + s.rush; // it lingers in the middle of the panel
-  s.along = (s.along + 2505397) | 0;
-  s.light += go, s.off += ((go * n) >> 8) - 218; // the lines stay with the land but for a slow climb of their own
-  if (s.light > 65535) s.light -= 65536, s.off -= n * 256;
-  s.off &= 4194303; // 64 lines
+  for (let i = 0; i < 3; i++) s.at[i] += WAVE[i].v + s.rush * (i === 1 ? -36000 : 36000), s.sway[i] += 193700;
+  for (let i = 0; i < N; i++) s.own[i] += 489900;
+  s.turn = (s.turn + 353200) | 0, s.roam = (s.roam + 421500) | 0, s.along = (s.along + 1025400) | 0, s.drift = (s.drift + 125300) | 0;
 }
 export function setup(params) { params.st = newState(); }
 export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0];
-  for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), i === 1 ? 256 : i === 3 ? 0 : -256, i === 1 ? 768 : 256);
+  for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), i === 1 ? 256 : -256, i === 1 ? 768 : 256);
   if (s.first) {
     s.first = 0;
     const seed = Math.floor(Math.random() * 4294967296) | 0;
     s.k.set(s.want);
     for (let i = 0; i < 3; i++) s.at[i] = hash(seed + i), s.sway[i] = hash(seed + 3 + i);
-    s.light = 57000, s.along = hash(seed + 6) | 0;
+    for (let i = 0; i < N; i++) s.own[i] = hash(seed + 6 + i);
+    s.turn = hash(seed + 11) | 0, s.roam = hash(seed + 12) | 0, s.along = hash(seed + 13) | 0, s.drift = hash(seed + 14) | 0;
+    for (let i = 0; i < N * 3; i++) s.part[i] = hash(seed + 15 + i);
   }
   if (input && input.btnPressed && input.btnPressed[0]) s.run = 900;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) s.acc -= TICK, step(s);
 }
+const F = { cx: 0, cy: 0, bx: 0, by: 0, dx: ints(3), dy: ints(3), at: ints(3), hill: ints(3), wx: ints(3), wy: ints(3), on: ints(N), level: ints(N), glow: ints(N), run: ints(N), lean: ints(N), gx: ints(N), gy: ints(N), p: ints(N * 3), q: ints(N * 3), px: ints(N * 3), qx: ints(N * 3), py: ints(N * 3), qy: ints(N * 3), along: 0 }; // what is the same all over a frame
+const sn = ints(3), cs = ints(3), high = ints(N);
+function land(j, D, O, L) { // one row of the land, every four LEDs
+  for (let i = 0; i < NX; i++) {
+    const X = i * 8 - 63, Y = j * 8 - 127, up = (X * F.cx + Y * F.cy) >> 7, side = (Y * F.cx - X * F.cy) >> 7, swell = (F.along + X * F.bx + Y * F.by) | 0; // X and Y in half LEDs
+    for (let w = 0; w < 3; w++) { const a = (F.at[w] + X * F.dx[w] + Y * F.dy[w]) | 0; sn[w] = sine(a), cs[w] = cosine(a); }
+    for (let r = 0; r < N; r++) if (F.on[r]) {
+      const o = r * 3;
+      high[r] = F.level[r] + ((side * F.lean[r]) >> 8) + ((F.p[o] * sn[0] + F.q[o] * cs[0] + F.p[o + 1] * sn[1] + F.q[o + 1] * cs[1] + F.p[o + 2] * sn[2] + F.q[o + 2] * cs[2]) >> 14);
+    }
+    for (let r = 0; r < N; r++) if (F.on[r]) {
+      const o = r * NX + i, t = r * 3;
+      let h = high[r];
+      if (r !== LEAD) { // no ridge covers the lead or hides behind it
+        const gap = r < LEAD ? 2560 : 1024, g = (r < LEAD ? high[LEAD] - h : h - high[LEAD]) - gap, c = gap + (g > 2048 ? g : g < -2048 ? 0 : ((g + 2048) * (g + 2048)) >> 13);
+        h = r < LEAD ? high[LEAD] - c : high[LEAD] + c;
+      }
+      h -= up;
+      if (h < -5120) { D[o] = h, O[o] = 0, L[o] = 0; continue; } // no crest of this ridge comes near
+      const gx = F.gx[r] - ((F.px[t] * cs[0] - F.qx[t] * sn[0] + F.px[t + 1] * cs[1] - F.qx[t + 1] * sn[1] + F.px[t + 2] * cs[2] - F.qx[t + 2] * sn[2]) >> 14), gy = F.gy[r] - ((F.py[t] * cs[0] - F.qy[t] * sn[0] + F.py[t + 1] * cs[1] - F.qy[t + 1] * sn[1] + F.py[t + 2] * cs[2] - F.qy[t + 2] * sn[2]) >> 14);
+      const g = clip(gx * gx + gy * gy, 13272, 4194303), e = (23 - Math.clz32(g)) >> 1, sw = SWELL[(swell + r * 1435000000) >>> 24];
+      const d = clip(((h >> 2) * (INV[(g >> (e * 2)) - 256] >> e)) >> 10, -32768, 32767); // the height over the slope
+      D[o] = d, L[o] = (F.glow[r] * sw) >> 8, O[o] = d < 0 ? 0 : Math.min(4096, (d * ((SHORT[sw] * F.run[r]) >> 16)) >> 16);
+    }
+  }
+}
+function block(display, T, i, y0, D0, D1, O0, O1, L0, L1) { // four by four LEDs
+  let r = 0, last = 0, solid = false;
+  for (; r < N; r++) { const o = r * NX + i; if (F.on[r] && (D0[o] > -160 || D0[o + 1] > -160 || D1[o] > -160 || D1[o + 1] > -160)) break; } // the first ridge from the front that is over any of them
+  if (r === N) return;
+  for (last = r; last < N; last++) { const o = last * NX + i; if (F.on[last] && D0[o] >= 160 && D0[o + 1] >= 160 && D1[o] >= 160 && D1[o + 1] >= 160) { solid = last === r; break; } } // and the first that is over all of them
+  if (solid) {
+    const o = r * NX + i, cool = RIDGE[r].cool;
+    if (O0[o] > 255 && O0[o + 1] > 255 && O1[o] > 255 && O1[o + 1] > 255) return; // its light has run out
+    for (let f = 0; f < 4; f++) {
+      const w0 = O0[o] * (4 - f) + O1[o] * f, l0 = L0[o] * (4 - f) + L1[o] * f, dw = O0[o + 1] * (4 - f) + O1[o + 1] * f - w0, dl = L0[o + 1] * (4 - f) + L1[o + 1] * f - l0;
+      for (let m = 0, w = w0 * 4, l = l0 * 4; m < 4; m++, w += dw, l += dl) {
+        const c = look(T, w >> 4, l >> 4, cool);
+        if (c) display.setPixel(i * 4 + m, y0 + f, c >> 16, (c >> 8) & 255, c & 255);
+      }
+    }
+    return;
+  }
+  last = Math.min(last, N - 1);
+  for (let f = 0; f < 4; f++) for (let m = 0; m < 4; m++) { // a crest crosses them
+    const a = (4 - f) * (4 - m), b = (4 - f) * m, c = f * (4 - m), d = f * m;
+    let left = 256, R = 0, G = 0, B = 0;
+    for (let n = r; n <= last && left; n++) if (F.on[n]) {
+      const o = n * NX + i, cover = clip(((D0[o] * a + D0[o + 1] * b + D1[o] * c + D1[o + 1] * d + 2560) * 205) >> 12, 0, 256);
+      if (!cover) continue;
+      const v = look(T, (O0[o] * a + O0[o + 1] * b + O1[o] * c + O1[o + 1] * d) >> 4, (L0[o] * a + L0[o + 1] * b + L1[o] * c + L1[o + 1] * d) >> 4, RIDGE[n].cool), t = (left * cover) >> 8;
+      R += (v >> 16) * t, G += ((v >> 8) & 255) * t, B += (v & 255) * t, left -= t;
+    }
+    R >>= 8, G >>= 8, B >>= 8;
+    if ((R | G | B) > 15) display.setPixel(i * 4 + m, y0 + f, R, G, B);
+  }
+}
 export function draw(display, params) {
   const s = params.st, { k, tint: T } = s;
   if (s.hue !== k[3]) s.hue = k[3], tint(T, k[3]);
-  const up = (2927832187 + k[2] * 3000000 + sine(s.sway[3]) * 18000) | 0; // the way that is up
-  const cx = sine((up + 1073741824) | 0), cy = sine(up);
-  const tx = (cx * 34316) >> 14, ty = (cy * 34316) >> 14, gx0 = (cx * 2145) >> 14, gy0 = (cy * 2145) >> 14;
-  const hill = k[0] < 0 ? mix(210, 40, -k[0]) : mix(210, 430, k[0]);
-  const dx = [0, 0, 0], dy = [0, 0, 0], at = [0, 0, 0], A = [0, 0, 0], kx = [0, 0, 0], ky = [0, 0, 0]; // steps of four LEDs
+  const up = (2648563166 - k[2] * 3728270 - sine(s.turn) * 10194) | 0, cx = cosine(up), cy = sine(up); // the way that is up
+  F.cx = cx, F.cy = cy, F.bx = -cy * 1147, F.by = cx * 1147, F.along = s.along;
   for (let i = 0; i < 3; i++) {
-    const w = WAVE[i], a = (w.a + sine(s.sway[i]) * 24000) | 0, c = sine((a + 1073741824) | 0), d = sine(a);
-    dx[i] = Math.floor((w.q * c) / 4096), dy[i] = Math.floor((w.q * d) / 4096);
-    at[i] = (s.at[i] - 8 * dx[i] - 16 * dy[i]) | 0;
-    A[i] = (w.high * hill) >> 8;
-    const g = (w.steep * hill) >> 8;
-    kx[i] = (g * c) >> 14, ky[i] = (g * d) >> 14;
+    const w = WAVE[i], a = (up - w.a - sine(s.sway[i]) * 13107) | 0, c = cosine(a), d = sine(a);
+    F.wx[i] = c, F.wy[i] = d, F.dx[i] = Math.floor((w.q * c) / 32768), F.dy[i] = Math.floor((w.q * d) / 32768), F.at[i] = s.at[i], F.hill[i] = k[0] < 0 ? mix(w.hill[1], w.hill[0], -k[0]) : mix(w.hill[1], w.hill[2], k[0]);
   }
-  const n = lines(k[1]), per = Math.floor(16777216 / n); // how high from line to line
-  let low = 1 << 30, high = -low;
-  for (let j = 0, o = 0; j < NY; j++) for (let i = 0; i < NX; i++, o++) {
-    const c = [0, 0, 0];
-    let h = ((j * 4 - 64) * ty + (i * 4 - 32) * tx - s.light * 64) >> 6, gx = 0, gy = 0, sum = 0;
+  const base = 1536 + ((sine(s.roam) * 3072) >> 14);
+  for (let r = 0; r < N; r++) {
+    const R = RIDGE[r], glow = of3(R.glow, k[1]);
+    F.on[r] = glow > 5 ? 1 : 0, F.glow[r] = glow, F.run[r] = Math.floor(16777216 / of3(R.run, k[1]));
+    F.level[r] = base + of3(R.over, k[1]) * 256 + ((sine(s.own[r]) * 1280) >> 14);
+    F.lean[r] = r === LEAD ? 0 : R.lean + ((sine((s.own[r] + s.turn) | 0) * 64) >> 14);
     for (let w = 0; w < 3; w++) {
-      const a = (at[w] + i * dx[w] + j * dy[w]) | 0;
-      c[w] = sine((a + 1073741824) | 0), sum += sine(a) * A[w], gx += c[w] * kx[w], gy += c[w] * ky[w];
+      const a = (s.part[r * 3 + w] + (r - LEAD) * s.drift) | 0, m = (R.bend[w] * F.hill[w]) >> 8;
+      const p = (cosine(a) * m) >> 8, q = (sine(a) * m) >> 8, o = r * 3 + w, st = WAVE[w].steep;
+      F.p[o] = (p * WAVE[w].high) >> 14, F.q[o] = (q * WAVE[w].high) >> 14;
+      F.px[o] = (((p * st) >> 12) * F.wx[w]) >> 16, F.qx[o] = (((q * st) >> 12) * F.wx[w]) >> 16, F.py[o] = (((p * st) >> 12) * F.wy[w]) >> 16, F.qy[o] = (((q * st) >> 12) * F.wy[w]) >> 16;
     }
-    h += sum >> 14, gx = gx0 + (gx >> 14), gy = gy0 + (gy >> 14); // how high the land is over the light, and which way it goes up
-    PLACE[o] = (h * n) >> 8, low = Math.min(low, PLACE[o]), high = Math.max(high, PLACE[o]);
-    const g = gx * gx + gy * gy;
-    if (g < 65536) { SPACE[o] = 16384, SHADE[o] = 128 << 16; continue; } // level
-    const e = (23 - Math.clz32(g)) >> 1, inv = INV[(g >> (e * 2)) - 256] >> e; // 2^20 over the slope
-    SPACE[o] = Math.min(16384, (inv * per) >> 10); // from line to line, 256ths of an LED
-    SHADE[o] = FLAT[Math.min(255, inv >> 4)] | (FACE[clip(128 + ((((gx * cx + gy * cy) >> 14) * inv) >> 13), 0, 256)] << 16);
+    F.gx[r] = (cx + ((cy * F.lean[r]) >> 8)) >> 6, F.gy[r] = (cy - ((cx * F.lean[r]) >> 8)) >> 6;
   }
-  for (let id = (low + s.off + 45875) >> 16; id <= (high + s.off + 45875) >> 16; id++) {
-    const u = (((((id * 65536 - s.off) >> 8) * per >> 8) + 40960) & 65535) >> 8, glow = Math.max(GLOW[u], id & 1 ? 0 : id & 2 ? 84 : 60), wide = 90 + glow * 2 + ((glow * glow * glow) >> 16), L = LINE[id & 63]; // every other line is there only near the light
-    L.reach = ((wide * 322) >> 8) + 154, L.glow = glow, L.melt = (GLOW[u] * 184) >> 8, L.wide = wide, L.thin = id & 1 ? 256 - glow : 0, L.stagger = STAGGER[id & 15], L.tint = ((LEAN[u] + 8) >> 4) * 65;
-  }
-  const bx = -cy * 2000, by = cx * 2000, sway = sine(s.along) * 52429; // along the slope
-  for (let y = 0; y < H; y++) {
-    const f = y & 3, o = (y >> 2) * NX;
-    for (let i = 0; i < NX; i++) {
-      PR[i] = PLACE[o + i] * (4 - f) + PLACE[o + NX + i] * f, SR[i] = SPACE[o + i] * (4 - f) + SPACE[o + NX + i] * f, HR[i] = SHADE[o + i] * (4 - f) + SHADE[o + NX + i] * f;
-    }
-    let b = (sway + 2147483648 - 32 * bx + (y - 64) * by) | 0;
-    for (let i = 0, x = 0; i < NX - 1; i++) {
-      const dp = PR[i + 1] - PR[i], ds = SR[i + 1] - SR[i], dq = HR[i + 1] - HR[i];
-      for (let m = 0, p = PR[i] * 4 + (s.off + 45875) * 16, r = SR[i] * 4, q = HR[i] * 4; m < 4; m++, x++, p += dp, r += ds, q += dq, b = (b + bx) | 0) {
-        const id = p >> 20, part = ((p >> 4) & 65535) - 45875, space = r >> 4, dist = (Math.abs(part) * space) >> 16, L = LINE[id & 63];
-        const melt = part < 0 ? ((256 - ((-part * 1457) >> 18)) * L.melt) >> 8 : 0; // on the side it has climbed from, a line's light runs out slowly, seven tenths of the way to the next
-        if (dist > L.reach && melt < 6) continue;
-        const flat = (q & 65535) >> 4, swell = (SWELL[(b + L.stagger) >>> 24] * (q >> 20)) >> 8;
-        const wide = (Math.min((L.wide * (66 + swell)) >> 8, (space * (part < 0 ? 118 : 72)) >> 8) * flat) >> 8, edge = clip(wide + 154 - dist, 0, 256);
-        const crowd = 256 - (((256 - clip(((space - 870) * 160) >> 8, 0, 256)) * L.thin) >> 8); // where lines crowd, every other one goes out
-        let v = (((L.glow * swell) >> 8) * crowd) >> 8;
-        v = (((v * (256 - ((dist * dist) >> 12))) >> 8) * edge) >> 8;
-        v = (Math.max(v, (melt * swell) >> 8) * flat) >> 8;
-        const c = T[L.tint + ((v * (1792 - 3 * v)) >> 12)];
-        display.setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
-      }
-    }
+  land(0, DIST[0], DOWN[0], LIT[0]);
+  for (let j = 0; j < NY - 1; j++) {
+    const a = j & 1, b = a ^ 1;
+    land(j + 1, DIST[b], DOWN[b], LIT[b]);
+    for (let i = 0; i < NX - 1; i++) block(display, T, i, j * 4, DIST[a], DIST[b], DOWN[a], DOWN[b], LIT[a], LIT[b]);
   }
 }
