@@ -38,7 +38,7 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, ROW = W_ + 1, TICK = 33333;  // an LED of dark after every row, so that light does not seep round to the other side; microseconds, 30 ticks a second
+constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, ROW = W_ + 1, TICK = 33333;  // a row carries one dark LED at its end, so that light does not seep round to the other side; a tick is in microseconds, 30 a second
 constexpr int32_t MANY = 80, HEM = 10;  // rows and columns of light laid on the sheet in a tick, of which about fifteen ticks are seen at once, and how many of them the edge takes to thin away
 constexpr uint32_t DYE[7][5] = {  // what light on the sheet looks like going up, for seven dyes; one end of it takes one of them and the other end the next but one
   {0x000000, 0x4a3408, 0xa07c24, 0xe0bc60, 0xfff4cc}, // gold
@@ -156,7 +156,7 @@ static void step(int32_t hurry) {
   for (int32_t j = 0; j < MANY; j++) {
     const uint32_t at = (v_ + (uint32_t)j * gap) ^ 0x80000000u, d = (((uint32_t)j * 5 + n_) & 7) << 17;
     const int32_t t = ((int32_t)at >> 24) + 128;
-    const int32_t w = abs((int32_t)((uint32_t)(((((int32_t)at >> 16) * g.wide) >> 15) * 5) << 18) >> 24), dip = 96 - ((w * 6) >> 4), pleat = k_[2] < 0 ? mix(dip, 80 - (w >> 3), -k_[2]) : mix(dip, 24 + ((imax(0, 72 - w) * 11) >> 2), k_[2]);  // pleats run along the sheet, five of them at its middle width
+    const int32_t w = abs((int32_t)((uint32_t)(((((int32_t)at >> 16) * g.wide) >> 15) * 5) << 18) >> 24), dip = 96 - ((w * 6) >> 4), round = ((128 - w) * (128 - w) * (128 + 2 * w)) >> 14, pleat = k_[2] < 0 ? mix(dip, 80 - (w >> 3), -k_[2]) : mix(dip, 18 + ((round * round * 10) >> 10), k_[2]);  // pleats run along the sheet, five of them at its middle width
     const int32_t full = ((pleat * thick) >> 8) * 200 * RIM[j] / HEM, x = (t * t * (765 - 2 * t)) >> 16;
     const uint32_t p = (uint32_t)(x * full) / HEM, q = (uint32_t)((253 - x) * full) / HEM;  // one dye gives way to the other along the sheet
     for (uint32_t e = 1; e <= HEM; e++) D[e] = ((p * e + d) >> 20) | ((q * e + d) >> 20) << 16;  // one in the low half of a number, the other in the high half

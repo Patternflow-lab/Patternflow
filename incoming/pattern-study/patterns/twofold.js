@@ -14,12 +14,12 @@
 // Buttons: K1 tap shakes the sheet out: it swings through a dozen seconds of folding at once and comes to rest in another shape.
 // Knob 1: Folds. How far the sheet is folded, from hanging nearly flat to turned right over, with two and three layers of it showing through each other.
 // Knob 2: Width. How wide the sheet is cut, from a ribbon to a cloth larger than the panel.
-// Knob 3: Pleats. How deeply it is pleated, from plain silk to a handful of bands with the dark between them.
+// Knob 3: Pleats. How deeply it is pleated, from plain silk to deep folds with dark in the hollows.
 // Knob 4: Hue. The two dyes, which move together along one row of seven: gold with ice, jade with sky, ice with plum in the middle, sky with rose, plum with apricot.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
-const W = 64, H = 128, ROW = W + 1, TICK = 33333; // an LED of dark after every row, so that light does not seep round to the other side; microseconds, 30 ticks a second
+const W = 64, H = 128, ROW = W + 1, TICK = 33333; // a row carries one dark LED at its end, so that light does not seep round to the other side; a tick is in microseconds, 30 a second
 const MANY = 80, HEM = 10; // rows and columns of light laid on the sheet in a tick, of which about fifteen ticks are seen at once, and how many of them the edge takes to thin away
 const RIM = new Uint8Array(MANY).map((_, i) => Math.min(HEM, i + 1, MANY - i)); // how full of light each is, tenths
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -106,7 +106,7 @@ function step(s, hurry) {
   }
   for (let j = 0; j < MANY; j++) {
     const at = (s.v + Math.imul(j, gap)) ^ 0x80000000, t = (at >> 24) + 128, d = (j * 5 + s.n & 7) << 17;
-    const w = Math.abs((((((at >> 16) * G[9]) >> 15) * 5) << 18) >> 24), dip = 96 - (w * 6 >> 4), pleat = k[2] < 0 ? mix(dip, 80 - (w >> 3), -k[2]) : mix(dip, 24 + (Math.max(0, 72 - w) * 11 >> 2), k[2]); // pleats run along the sheet, five of them at its middle width
+    const w = Math.abs((((((at >> 16) * G[9]) >> 15) * 5) << 18) >> 24), dip = 96 - (w * 6 >> 4), round = (128 - w) * (128 - w) * (128 + 2 * w) >> 14, pleat = k[2] < 0 ? mix(dip, 80 - (w >> 3), -k[2]) : mix(dip, 18 + (round * round * 10 >> 10), k[2]); // pleats run along the sheet, five of them at its middle width
     const full = Math.floor((pleat * thick >> 8) * 200 * RIM[j] / HEM), x = t * t * (765 - 2 * t) >> 16, p = Math.floor(x * full / HEM), q = Math.floor((253 - x) * full / HEM); // one dye gives way to the other along the sheet
     for (let e = 1; e <= HEM; e++) D[e] = (p * e + d >> 20) | (q * e + d >> 20) << 16; // one in the low half of a number, the other in the high half
     down(at, R);
