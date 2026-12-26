@@ -33,22 +33,22 @@ const NEAR = 80, WHOLE = NEAR + 24; // how far outside its edge a pane begins to
 const EDGE = new Int32Array(WHOLE), KEEP = new Int32Array(WHOLE), RIM = new Int32Array(WHOLE); // how much of a pane there is, soft over two LEDs, how much it lets through of what is behind it, 256ths, and how much brighter its very edge is, 1024ths
 for (let i = 0; i < WHOLE; i++) {
   const s = i - NEAR;
-  EDGE[i] = clip(s * 12 + 128, 0, 256), RIM[i] = 1024 + Math.max(0, 24 - Math.max(0, s)) * 12;
+  EDGE[i] = clip(s * 12 + 128, 0, 256), RIM[i] = 1024 + Math.max(0, 24 - Math.max(0, s)) * 10;
   KEEP[i] = s < -10 ? 256 - Math.floor((i * i * 150) / 4900) : ((256 - EDGE[i]) * 106) >> 8; // the shade it casts on the one behind
 }
 const GLOW = Int32Array.from({ length: 512 }, (_, i) => (i < 256 ? 690 + ((SIN[i * 4] * 333) >> 14) : 800 + ((SIN[(i - 256) * 4] * 200) >> 14))); // how bright the lamp behind an edge leaves it, 1023rds: the first pane's comes and goes the most
 const WARM = [ // what a level of light looks like going up, for five places of the last knob
-  [0x000000, 0x0f2531, 0x215a61, 0x409d8c, 0xcfedd4], // sea green
-  [0x000000, 0x0e1836, 0x25427b, 0x4c8cbf, 0xd3ecee], // blue
-  [0x000000, 0x36131d, 0x843a37, 0xd28d57, 0xf6e5c5], // gold out of oxblood
-  [0x000000, 0x36131d, 0x843a37, 0xd28d57, 0xf6e5c5], // gold out of oxblood
-  [0x000000, 0x2e170e, 0x764a25, 0xcfa351, 0xf9efcd], // brass
+  [0x000000, 0x102b33, 0x24645f, 0x45a78a, 0xd3f1d8], // sea green
+  [0x000000, 0x301515, 0x804f2c, 0xd3a758, 0xf6e8c6], // brass
+  [0x000000, 0x34131b, 0x833837, 0xd28d57, 0xf4e1bf], // gold out of oxblood
+  [0x000000, 0x331324, 0x873849, 0xd17b67, 0xf5e2cc], // coral
+  [0x000000, 0x30102e, 0x852f56, 0xce6b78, 0xf3d8ce], // rose
 ], COOL = [
-  [0x000000, 0x101e30, 0x224765, 0x48839e, 0xbedee3], // deep blue
-  [0x000000, 0x101530, 0x31346f, 0x6b73ae, 0xc5cce5], // slate
-  [0x000000, 0x290e1a, 0x6f2a3e, 0xb16067, 0xedc6b7], // garnet
-  [0x000000, 0x290e1a, 0x6f2a3e, 0xb16067, 0xedc6b7], // garnet
-  [0x000000, 0x29100e, 0x713625, 0xbf7a4d, 0xf0d3ab], // copper
+  [0x000000, 0x111c3c, 0x264c7b, 0x4c8fbb, 0xc6e6eb], // deep blue
+  [0x000000, 0x1a1035, 0x47306c, 0x7b5b9d, 0xdcc6e1], // dusk
+  [0x000000, 0x2a0e18, 0x712a3a, 0xb05e61, 0xebbfae], // garnet
+  [0x000000, 0x231132, 0x5c305e, 0x9e5b85, 0xe7bfbf], // plum
+  [0x000000, 0x201136, 0x553269, 0x95629a, 0xe3c0d6], // violet
 ];
 const ints = (n) => new Int32Array(n);
 const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), sway: new Uint32Array(NP), heave: new Uint32Array(NP), lamp: new Uint32Array(NP), way: new Uint32Array(7), push: 0, back: 0, hue: -1000, a: ints(W), b: ints(W), one: new Uint32Array(1024), two: new Uint32Array(1024) });
@@ -62,7 +62,7 @@ function ramp(C, A, B, t) {
       const v = mix(mix((A[n] >> b) & 255, (A[n + 1] >> b) & 255, f), mix((B[n] >> b) & 255, (B[n + 1] >> b) & 255, f), t);
       c = (c << 8) | v, top = Math.max(top, v);
     }
-    C[i] = top > 26 ? c : 0; // under what the panel shows
+    C[i] = top > 14 ? c : 0; // under what the panel shows
   }
 }
 const over = (a, b) => a + b - ((a * b + 128) >> 8); // two lights on one LED, which never pass white
@@ -94,11 +94,11 @@ const SX = ints(NP), SY = ints(NP), S0 = ints(NP), GX = ints(NP), GY = ints(NP),
 export function draw(display, params) {
   const s = params.st, { k, a, b, one, two } = s, at = (p) => sin(p >>> 16);
   const fall = Math.floor(1048576 / (k[1] < 512 ? 320 + ((k[1] * 768) >> 9) : 1088 + k[1] - 512)), cx = 8192 + ((at(s.way[0]) * 1300) >> 14), cy = 16384 + ((at(s.way[1]) * 3000) >> 14); // where the middle is, 256ths of an LED
-  const breath = (at(s.way[3]) * 1100 + at(s.way[4]) * 900) >> 14, room = (k[0] < 0 ? mix(2800, 900, -k[0]) : mix(2800, 4100, k[0])) + breath - ((s.back * 5) >> 3), turn = (at(s.way[2]) * 2800) >> 14;
+  const breath = (at(s.way[3]) * 1100 + at(s.way[4]) * 900) >> 14, room = (k[0] < 0 ? mix(2800, 0, -k[0]) : mix(2800, 4500, k[0])) + breath - ((s.back * 5) >> 3), turn = (at(s.way[2]) * 2800) >> 14;
   for (let i = 0; i < NP; i++) {
     const way = (LIES[i] + k[2] * LEAN[i] + turn + ((at(s.sway[i]) * 3300) >> 14)) & 65535, x = sin(way + 16384), y = sin(way); // which way out of the room, Q14
     const wide = Math.abs(x) + ((Math.abs(y) * 7) >> 2), far = ((room * wide) >> 14) + ((at(s.heave[i]) * 1100) >> 14) + OUT[i]; // the room is longer than it is wide
-    LIT[i] = i ? 940 + (((i === 1 ? 1 : -1) * at(s.way[5]) * 220) >> 14) : 1080 + ((at(s.heave[1]) * 60) >> 14); // the first pane leads; of the other two one is always going as the other comes, so the room never shuts
+    LIT[i] = i ? 910 + (((i === 1 ? 1 : -1) * at(s.way[5]) * 220) >> 14) : 1040 + ((at(s.way[6]) * 80) >> 14); // the first pane leads; of the other two one is always going as the other comes, so the room never shuts
     BOW[i] = 600 + ((at(s.way[6] + i * 1431655765) * 1400) >> 14); // how far the edge falls back at its ends, 4194304ths of an LED at an LED from its middle
     SX[i] = x * 256, SY[i] = y * 256, S0[i] = (128 - cx) * x + (128 - cy) * y - far * 16384;
     GX[i] = -y * 2700, GY[i] = x * 2700, G0[i] = (s.lamp[i] | 0) - Math.imul(cx >> 8, GX[i]) - Math.imul(cy >> 8, GY[i]);
@@ -117,7 +117,7 @@ export function draw(display, params) {
       for (let u = 0, d = (S0[i] + v * SY[i] - ((along * along) >> 8) * bow) | 0, g = (G0[i] + Math.imul(v, GY[i])) | 0; u < W; u++, d = (d + dx) | 0, dx += more, g = (g + gx) | 0) {
         const m = (d >> 19) + NEAR;
         if (m < 0) continue;
-        const t = Math.max(0, ((GLOW[from + (g >>> 24)] * lit) >> 10) - ((Math.max(0, m - NEAR) * fall) >> 9)), l = (t * (t + 700)) >> 11; // the light falls off evenly from the edge, so where the lamp is weak it does not go as far
+        const t = Math.max(0, ((GLOW[from + (g >>> 24)] * lit) >> 10) - ((Math.max(0, m - NEAR) * fall) >> 9)), l = (t * (t + 600) * 38) >> 16; // the light falls off evenly from the edge, so where the lamp is weak it does not go as far
         if (m >= WHOLE) to[u] = l, no[u] = 0;
         else to[u] = ((to[u] * KEEP[m]) >> 8) + ((((l * RIM[m]) >> 10) * EDGE[m]) >> 8), no[u] = (no[u] * KEEP[m]) >> 8;
       }
