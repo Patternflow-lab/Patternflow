@@ -89,12 +89,12 @@ static void ramp(uint32_t* C, const uint32_t* A, const uint32_t* B, int32_t t) {
 struct Shape { int32_t p, q, c, d, a, b, e, f, second, third, wide; };
 static inline int32_t at(int32_t i) { return SIN[way[i] >> 20]; }
 static void shape(Shape& g) {
-  const int32_t curl = k_[2] < 0 ? 170 : 250;
+  const int32_t curl = k_[2] < 0 ? 120 : 250;
   g.p = 1170 + ((k_[2] * curl + ((at(4) * 78) >> 4)) >> 8), g.q = 1100 + ((k_[2] * curl + ((at(5) * 78) >> 4)) >> 8);  // 4096ths of a turn to one across the sheet
   g.c = 2662 + ((at(6) * 490) >> 12), g.d = 2662 + ((at(7) * 490) >> 12);
   g.a = (int32_t)(way[0] >> 8), g.b = (int32_t)(way[1] >> 8), g.e = (int32_t)(way[2] >> 8), g.f = (int32_t)(way[3] >> 8);
   g.second = clip(k_[0] + 256, 0, 256), g.third = clip(k_[0], 0, 256);
-  g.wide = k_[1] < 512 ? mix(1150, 5200, k_[1] - 256) : mix(5200, 8200, k_[1] - 512);  // half its width, 4096ths
+  g.wide = k_[1] < 512 ? mix(1800, 5200, k_[1] - 256) : mix(5200, 8200, k_[1] - 512);  // half its width, 4096ths
 }
 
 // Folds the sheet over once more, m 256ths of the way. A grain at x, y goes to where the two sines of each way take it.
@@ -123,7 +123,7 @@ static void step() {
   for (int32_t i = W_; i < W_ * (H_ + 1); i++) {  // what is left of the light fades, and seeps a little into the LEDs beside it
     uint32_t v = light[i];
     v = v - ((v >> 3) & 0x1fff1fffu) - ((v >> 4) & 0x0fff0fffu) + (((light[i - W_] + light[i + W_]) >> 5) & 0x07ff07ffu) + (((light[i - 1] + light[i + 1]) >> 6) & 0x03ff03ffu);
-    if (v & 0x80008000u) v = (v >> 31 ? 0x7fff0000u : v & 0x7fff0000u) | (v & 0x8000u ? 0x7fffu : v & 0x7fffu);
+    if (v & 0xc000c000u) v = (v & 0xc0000000u ? 0x3fff0000u : v & 0x3fff0000u) | (v & 0xc000u ? 0x3fffu : v & 0x3fffu);
     light[i] = v;
     const uint32_t w = soft[i];  // what is seen comes after it slowly, or the sheet shimmers with every tick's new rows
     if (((v | w) & 0xfffcfffcu) == 0) continue;

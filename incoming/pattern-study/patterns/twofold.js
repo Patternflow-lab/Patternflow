@@ -61,12 +61,12 @@ function ramp(C, A, B, t) {
 }
 const G = ints(11); // the sheet's shape for one tick: pitch and depth of the sines, where it is in them, how far the second and third fold have gone, and half its width
 function shape(s) {
-  const { k, way } = s, at = (i) => SIN[way[i] >>> 20], curl = k[2] < 0 ? 170 : 250;
+  const { k, way } = s, at = (i) => SIN[way[i] >>> 20], curl = k[2] < 0 ? 120 : 250;
   G[0] = 1170 + ((k[2] * curl + ((at(4) * 78) >> 4)) >> 8), G[1] = 1100 + ((k[2] * curl + ((at(5) * 78) >> 4)) >> 8); // 4096ths of a turn to one across the sheet
   G[2] = 2662 + ((at(6) * 490) >> 12), G[3] = 2662 + ((at(7) * 490) >> 12);
   for (let i = 0; i < 4; i++) G[4 + i] = way[i] >>> 8;
   G[8] = clip(k[0] + 256, 0, 256), G[9] = clip(k[0], 0, 256);
-  G[10] = k[1] < 512 ? mix(1150, 5200, k[1] - 256) : mix(5200, 8200, k[1] - 512); // half its width, 4096ths
+  G[10] = k[1] < 512 ? mix(1800, 5200, k[1] - 256) : mix(5200, 8200, k[1] - 512); // half its width, 4096ths
 }
 const P = ints(2); // where one grain has come to
 // Folds the sheet over once more, m 256ths of the way. The grain at P goes to where the two sines of each way take it.
@@ -95,7 +95,7 @@ function step(s) {
   for (let i = W; i < W * (H + 1); i++) { // what is left of the light fades, and seeps a little into the LEDs beside it
     let v = light[i];
     v = (v - ((v >>> 3) & 0x1fff1fff) - ((v >>> 4) & 0x0fff0fff) + (((light[i - W] + light[i + W]) >>> 5) & 0x07ff07ff) + (((light[i - 1] + light[i + 1]) >>> 6) & 0x03ff03ff)) >>> 0;
-    if (v & 0x80008000) v = ((v & 0x80000000 ? 0x7fff0000 : v & 0x7fff0000) | (v & 0x8000 ? 0x7fff : v & 0x7fff)) >>> 0;
+    if (v & 0xc000c000) v = (v & 0xc0000000 ? 0x3fff0000 : v & 0x3fff0000) | (v & 0xc000 ? 0x3fff : v & 0x3fff);
     light[i] = v;
     const w = soft[i]; // what is seen comes after it slowly, or the sheet shimmers with every tick's new rows
     if (((v | w) & 0xfffcfffc) === 0) continue;
