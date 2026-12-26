@@ -40,16 +40,16 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667;  // a tick is in microseconds, 60 a second
-constexpr int32_t PAST = 16, LONGEST = 38000;  // the clock counts sixteenths of a tick in 20 bits, and nothing is seen for longer than LONGEST of them
+constexpr int32_t PAST = 16, LONGEST = 33000;  // the clock counts sixteenths of a tick in 20 bits, and nothing is seen for longer than LONGEST of them
 constexpr uint32_t CLOCK = 0xfffff, QUARTER = 1073741824;
-constexpr int32_t THICK = 770, THIN = 380, FINE = 190;  // the thread from its middle to its edge, 256ths of an LED, and how fine it may get where it is steep
+constexpr int32_t THICK = 770, THIN = 380, FINE = 210;  // the thread from its middle to its edge, 256ths of an LED, and how fine it may get where it is steep
 constexpr int32_t TURN = 1080000, ROAM = 1400000, RISE = 900000;  // about a minute a round, and as slow from side to side and up and down
 constexpr uint32_t SAILS[5][6] = {  // five sails, dark to bright
   {0x000000, 0x611c12, 0xd07534, 0xe6bf48, 0xefe151, 0xf7f39f},
   {0x000000, 0x191255, 0x942856, 0xc53b51, 0xd47459, 0xe6b57f},
   {0x000000, 0x181851, 0x3f2b95, 0x953dae, 0xca4f88, 0xe29bb1},
   {0x000000, 0x10104e, 0x2c2299, 0x5046bf, 0x798ad3, 0xb5cdea},
-  {0x000000, 0x070d4c, 0x1633b3, 0x2b84c9, 0x3cc1d9, 0x96ecee},
+  {0x000000, 0x070d4c, 0x1633b3, 0x2a7dc7, 0x39b7d6, 0x8fe8ec},
 };
 constexpr uint32_t THREADS[5][6] = {  // and the thread each goes with
   {0x000000, 0x1f1356, 0x4d32aa, 0x8669cd, 0xbca8e2, 0xe2d8f2},
@@ -61,8 +61,8 @@ constexpr uint32_t THREADS[5][6] = {  // and the thread each goes with
 
 float bendK = 0.0f, trailK = 2.0f, gapK = 0.0f, hueK = 0.06f;  // where the Lab opens them
 
-// Where the thread is: its middle in 256ths of an LED, the way it points, half its length, 2^26 over that, how far it bends, which end is nearer, where along it it hardly moves, how steep it gets, how much it is curled, how far from it its light reaches, and how fast the distance to it and the distance along it can change from an LED to the next, both upside down.
-struct Pose { int32_t x, y, c, s, reach, inv, bend, near_, rest, steep, curl, wide, tame, along; };
+// Where the thread is: its middle in 256ths of an LED, the way it points, half its length, 2^26 over that, how far it bends, which end is nearer, where along it it hardly moves, how steep it gets, how much it is curled, where along it it ends, how far from it its light reaches, and how fast the distance to it and the distance along it can change from an LED to the next, both upside down.
+struct Pose { int32_t x, y, c, s, reach, inv, bend, near_, rest, steep, curl, end, wide, tame, along; };
 
 static int16_t SIN[1281], glow[513], row_[3][FRAME_W];
 static uint32_t sail[512], thread_[512];
@@ -97,7 +97,7 @@ static inline int32_t slant(const Pose& p, int32_t z) {  // how much longer than
 }
 
 static void place(Pose& p) {
-  const int32_t c = cosine(turn), n = sine(turn), bent = k_[0] < 0 ? mix(230, 0, -k_[0]) : mix(230, 900, k_[0]);
+  const int32_t c = cosine(turn), n = sine(turn), bent = k_[0] < 0 ? mix(230, 0, -k_[0]) : mix(230, 760, k_[0]);
   p.c = c, p.s = n;
   p.reach = 20500 + ((sine(grow) * 1200) >> 14);
   p.inv = 67108864 / p.reach;
@@ -106,7 +106,7 @@ static void place(Pose& p) {
   p.near_ = (sine(grow) * 62) >> 14;
   const int32_t vx = ((cosine(roam) * 4200) >> 14) * (ROAM >> 10), vy = ((cosine(rise) * 7600) >> 14) * (RISE >> 10);  // how fast its middle goes, in the units of its turning
   p.rest = clip(((((vx >> 9) * n - (vy >> 9) * c) >> 14) * 4096) / ((((rate >> 10) * p.reach) >> 9) + 1), -9000, 9000);
-  p.steep = (bent * 23) >> 3, p.wide = imax(THICK, (FINE * slant(p, 4400)) >> 8);
+  p.steep = (bent * 23) >> 3, p.end = k_[0] < 0 ? 4200 : mix(4200, 3300, k_[0]), p.wide = imax(THICK, (FINE * slant(p, (p.end * p.end) >> 12)) >> 8);
   p.tame = imin(20000, 65536 / ((iabs(n) >> 6) + ((iabs(c) * p.steep) >> 14) + 1)), p.along = 65536 / ((iabs(c) >> 6) + 1);
 }
 
@@ -116,7 +116,7 @@ static inline Spot side(const Pose& p, int32_t X, int32_t Y) {
   const int32_t u = (X * p.inv) >> 14, w = clip(u, -4300, 4300), z = (w * w) >> 12;
   return {Y - ((((w * (z - 1843)) >> 12) * p.bend) >> 12), u, z};
 }
-static inline int32_t strong(const Pose& p, int32_t u) { return (ease(clip(((4200 - iabs(u)) * 57) >> 9, 0, 256)) * (194 + ((u * p.near_) >> 12))) >> 8; }  // how strong the thread is there: it thins away to its ends, and one end is nearer
+static inline int32_t strong(const Pose& p, int32_t u) { return (ease(clip(((p.end - iabs(u)) * 57) >> 9, 0, 256)) * (194 + ((u * p.near_) >> 12))) >> 8; }  // how strong the thread is there: it thins away to its ends, and one end is nearer
 static inline int32_t since(uint32_t m) { return imin(512, (imin(LONGEST, (int32_t)((now_ - (m >> 12)) & CLOCK)) * stay) >> 15); }  // which part of its stay a mark is in
 static inline int32_t past(const Pose& p, int32_t u) { return ((((iabs(u) - 4300) * p.reach) >> 16) * p.along) >> 12; }  // how many LEDs of a row lie beyond the end of the thread from here
 
@@ -161,7 +161,7 @@ static void step(int32_t ticks) {
     roam += ROAM, rise += RISE, grow += 730000, sway += 1310000, lean += 940000, drift += 239000;
     now_ = (now_ + PAST) & CLOCK;
   }
-  const int32_t t = k_[1] - 256, peak = k_[2] < 0 ? mix(3800, 260, -k_[2]) : mix(3800, 9600, k_[2]), tail = t < 256 ? mix(1500, 12000, t) : mix(12000, 27000, t - 256);  // the sail is brightest 4 seconds behind the thread, 0.3 to 10, and gone 13 after that, 1.6 to 28
+  const int32_t t = k_[1] - 256, peak = k_[2] < 0 ? mix(3800, 260, -k_[2]) : mix(3800, 9600, k_[2]), tail = t < 256 ? mix(1500, 11500, t) : mix(11500, 23000, t - 256);  // the sail is brightest 4 seconds behind the thread, 0.3 to 10, and gone 12 after that, 1.6 to 24
   const int32_t up = 16777216 / peak, down = 16777216 / tail, melt = (380000 / tail) * ticks, span = peak + tail;
   stay = 16777216 / span;
   for (int32_t i = 0; i < 512; i++) {  // how bright the sail is, 1024ths, over the 512 parts of its stay
