@@ -21,8 +21,10 @@
 //
 const W = 64, H = 128, TICK = 16667; // microseconds, 60 ticks a second
 const CW = 22, CH = 52, X0 = 10, Y0 = 12, ST = CW + 1, ONE = 262144; // the window in cells of two LEDs, where it hangs, a row of the grid, the light a cell holds when it is spread evenly
-const GLOW = [0x000000, 0x140a22, 0x381848, 0x84204c, 0xd4402c, 0xf88c3c, 0xffd49c]; // what a level of light looks like, dusk to ember
-const GO = [1870000, 1130000, 2310000, 710000, 1490000, 930000]; // the slow angles
+const GLOW = [0x000000, 0x140a24, 0x36184a, 0x7c1e4c, 0xbe3a38, 0xea8044, 0xffd8a4]; // what a level of light looks like, dusk to ember
+const DEEP = 136; // how far in from its edge a pane is still a little darker, eighths of an LED
+const VEIL = 15; // how uneven the light is, 256ths for each of six waves
+const GO = [2210000, 1370000, 1890000, 1130000, 990000, 830000]; // the slow angles
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8); // t in 256ths
@@ -35,13 +37,13 @@ const COL = Uint32Array.from({ length: 1024 }, (_, i) => {
   for (let b = 16; b >= 0; b -= 8) { const p = (GLOW[n] >> b) & 255, q = (GLOW[n + 1] >> b) & 255; c = (c << 8) | (p + (((q - p) * f) >> 10)); }
   return c;
 });
-const TONE = Int32Array.from({ length: 1024 }, (_, i) => Math.floor((i * 1023 * 1.0) / (i + 170))); // how bright a cell with so much light looks: twice the light is less than twice as bright
+const TONE = Int32Array.from({ length: 1024 }, (_, i) => Math.min(1023, Math.floor((i * 1760) / (i + 330)))); // how bright a cell with so much light looks: twice the light is less than twice as bright
 const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
 
 const ints = (n) => new Int32Array(n);
 const newState = () => ({
-  acc: 0, first: 1, k: ints(4), want: ints(4), ph: new Uint32Array(6), h: ints(ST * (CH + 1)), fx: ints(ST * (CH + 1)), fy: ints(ST * (CH + 1)), px: ints(ST * (CH + 1)), py: ints(ST * (CH + 1)),
-  bar: ints(4), dim: ints(4), nx: 0, ny: 16384, open: 0, kick: 0, edge: 9999, FE: ints(640), BAR: ints(640), top: ints(W), low: ints(W), row: ints(CW + 2),
+  acc: 0, first: 1, k: ints(4), want: ints(4), ph: new Uint32Array(6), h: ints(ST * (CH + 1)), fx: ints(ST * (CH + 1)), fy: ints(ST * (CH + 1)), tx: ints(ST * (CH + 1)), ty: ints(ST * (CH + 1)), px: ints(ST * (CH + 1)), py: ints(ST * (CH + 1)),
+  bar: ints(4), dim: ints(4), nx: 0, ny: 16384, open: 0, kick: 0, flow: 0, side: 0, lit: ints(ST * CH), edge: 9999, FE: ints(640), BAR: ints(640), top: ints(W), low: ints(W), row: ints(CW + 2),
 });
 function place(s) { // where the bars lie, and how much each lets through
   const { k, ph, bar, dim, px, py } = s;
@@ -50,7 +52,7 @@ function place(s) { // where the bars lie, and how much each lets through
   const wide = Math.abs(s.nx) * 22 + Math.abs(s.ny) * 52, slant = (Math.abs(s.nx) >> 4) * (Math.abs(s.ny) >> 4) >> 10; // half the window along the way across the bars, Q14 LEDs
   const half = ((wide >> 6) * (1024 - ((slant * 3) >> 2) )) >> 10; // 256ths of an LED, short of the corners
   let sum = 0, at = 0;
-  const own = [330, 230, 270, 240, 280].map((v, i) => { const w = (v * clip(k[1] - i * 256, 0, 256)) >> 8; const q = w + ((w * sin((ph[4] >>> 16) + i * 23000)) >> 16); sum += q; return q; });
+  const own = [300, 240, 270, 240, 280].map((v, i) => { const w = (v * clip(k[1] - i * 256, 0, 256)) >> 8; const q = w + ((w * sin((ph[4] >>> 16) + i * 23000)) >> 17); sum += q; return q; });
   for (let j = 0; j < 4; j++) at += own[j], bar[j] = Math.trunc((2 * half * at) / sum) - half, dim[j] = clip(k[1] - (j + 1) * 256, 0, 256);
   for (let y = 0, i = 0; y <= CH; y++) for (let x = 0; x <= CW; x++, i++) {
     const s0 = ((x * 2 - 22) * s.nx + (y * 2 - 52) * s.ny) >> 6, sx = s0 + (s.ny >> 6), sy = s0 + (s.nx >> 6); // the middle of the side this cell shares with the one before it
@@ -63,18 +65,19 @@ function place(s) { // where the bars lie, and how much each lets through
   }
 }
 function step(s) {
-  const { k, h, fx, fy, px, py, ph } = s;
+  const { k, h, fx, fy, tx, ty, px, py, ph } = s;
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 3 || (d > 0 ? 1 : 0); }
   for (let i = 0; i < 6; i++) ph[i] += GO[i];
   s.open -= (s.open >> 5) + (s.open > 0 ? 1 : 0), s.kick -= s.kick >> 5;
   const roam = 256 - ((Math.abs(k[2]) * 170) >> 8);
-  const across = ((k[2] * 105) >> 8) + ((((sin(ph[0] >>> 16) * 3 + sin(ph[1] >>> 16) * 2) >> 9) * roam) >> 8) + (s.kick >> 4), along = (sin(ph[2] >>> 16) + sin(ph[3] >>> 16)) >> 9; // how the light is pulled, Q14
+  const across = ((k[2] * 210) >> 8) + ((((sin(ph[0] >>> 16) * 3 + sin(ph[1] >>> 16) * 2) >> 8) * roam) >> 8) + (s.kick >> 4), along = (((sin(ph[2] >>> 16) + sin(ph[3] >>> 16)) >> 4) * (3 + (Math.abs(s.nx) >> 12))) >> 6; // how the light is pulled, Q14
   const gx = (across * s.nx - along * s.ny) >> 14, gy = (across * s.ny + along * s.nx) >> 14;
+  s.flow += across * 5, s.side += along * 5;
   for (let y = 0, i = 0; y <= CH; y++) for (let x = 0; x <= CW; x++, i++) {
-    if (px[i]) { const a = h[i - 1], b = h[i]; fx[i] = ((fx[i] + (((a - b) * 61) >> 10) + ((((a + b) >> 5) * gx) >> 10)) * px[i]) >> 8; }
-    if (py[i]) { const a = h[i - ST], b = h[i]; fy[i] = ((fy[i] + (((a - b) * 61) >> 10) + ((((a + b) >> 5) * gy) >> 10)) * py[i]) >> 8; }
+    if (px[i]) { const a = h[i - 1], b = h[i]; fx[i] = ((fx[i] + (((a - b) * 122) >> 10) + ((((a + b) >> 5) * gx) >> 10)) * px[i]) >> 8, tx[i] = fx[i] + (((a - b) >> 5) * px[i] >> 8); }
+    if (py[i]) { const a = h[i - ST], b = h[i]; fy[i] = ((fy[i] + (((a - b) * 122) >> 10) + ((((a + b) >> 5) * gy) >> 10)) * py[i]) >> 8, ty[i] = fy[i] + (((a - b) >> 5) * py[i] >> 8); }
   }
-  for (let y = 0, i = 0; y < CH; y++, i++) for (let x = 0; x < CW; x++, i++) h[i] += fx[i] - fx[i + 1] + fy[i] - fy[i + ST];
+  for (let y = 0, i = 0; y < CH; y++, i++) for (let x = 0; x < CW; x++, i++) h[i] += tx[i] - tx[i + 1] + ty[i] - ty[i + ST];
 }
 export function setup() {}
 export function update(dt, input, params) {
@@ -103,25 +106,35 @@ export function draw(display, params) {
   const s = params.st, { k, h, FE, BAR, bar, dim, ph, top, low, row } = s;
   if (s.edge !== k[3]) { // how the light falls off across an edge, by eighths of an LED from 10 LEDs outside it, of 1024
     s.edge = k[3];
-    const w = k[3] < 0 ? mix(44, 9, -k[3]) : mix(44, 150, k[3]), wide = k[3] < 0 ? mix(110, 60, -k[3]) : mix(110, 150, k[3]);
+    const w = k[3] < 0 ? mix(48, 12, -k[3]) : mix(48, 180, k[3]), wide = k[3] < 0 ? mix(110, 60, -k[3]) : mix(110, 150, k[3]);
+    const rim = k[3] < 0 ? mix(660, 540, -k[3]) : 660;
     for (let i = 0; i < 640; i++) {
-      const d = i - 80, t = clip(Math.trunc(((d + (w >> 1)) * 1024) / (w + (w >> 1))), 0, 1024), u = clip(Math.trunc(((d + 80) * 1024) / (80 + wide)), 0, 1024);
+      const d = i - 80 + (k[3] > 0 ? (k[3] * 56) >> 8 : 0), t = clip(Math.trunc(((d * 4 + w * 3) * 1024) / (w * 6)), 0, 1024), u = clip(Math.trunc(((d + 80) * 1024) / (80 + wide)), 0, 1024);
       const a = (((t * t) >> 10) * (3072 - 2 * t)) >> 10, b = (((u * u) >> 10) * u) >> 10;
-      FE[i] = (a * 860 + b * 164) >> 10;
+      const q = clip(Math.trunc((d * 1024) / DEEP), 0, 1024), c = (q * (2048 - q)) >> 10; // and it goes on rising a long way in
+      FE[i] = (((a * 880 + b * 144) >> 10) * (rim + ((c * (1024 - rim)) >> 10))) >> 10;
     }
   }
+  const thin = 56 + (Math.max(0, k[1] - 512) >> 6); // the more bars, the thinner
   for (let i = 0; i < 640; i++) { // the same across the bars, by eighths of an LED from the middle
     let m = 1024;
-    for (let j = 0; j < 4; j++) if (dim[j]) { const d = Math.abs((i - 320) * 64 - bar[j] * 2) >> 6, f = FE[clip(d + 56, 0, 639)]; m = Math.min(m, 1024 - (((1024 - f) * dim[j]) >> 8)); }
+    for (let j = 0; j < 4; j++) if (dim[j]) { const d = Math.abs((i - 320) * 64 - bar[j] * 2) >> 6, f = FE[clip(d + thin, 0, 639)]; m = Math.min(m, 1024 - (((1024 - f) * dim[j]) >> 8)); }
     BAR[i] = m;
   }
   const w0 = ph[5] >>> 16, w1 = ph[3] >>> 15;
-  for (let x = 0; x < W; x++) top[x] = (sin(x * 1900 + w0) + sin(x * 3300 - w1)) >> 12, low[x] = (sin(x * 2100 - w0) + sin(x * 2900 + w1)) >> 12;
+  for (let x = 0; x < W; x++) top[x] = (sin(x * 900 + w0) + sin(x * 1700 - w1)) >> 13, low[x] = (sin(x * 1000 - w0) + sin(x * 1500 + w1)) >> 13;
+  const { lit } = s, ax = (s.flow * s.nx - s.side * s.ny) >> 14, ay = (s.flow * s.ny + s.side * s.nx) >> 14, w2 = ph[4] >>> 14, w3 = ph[2] >>> 15; // the light is a little uneven, like smoke, and the unevenness goes where the light goes
+  for (let y = 0, i = 0; y < CH; y++, i++) {
+    const by = sin(y * 2300 - ay + w3), cy = y * 3100 - ay * 2;
+    for (let x = 0; x < CW; x++, i++) {
+      const bx = sin(x * 2700 - ax + w2), v = 256 + (((sin(x * 1500 + y * 1100 - ax - ay + (by >> 1) + w2) * 2 + sin(cy - x * 900 + (bx >> 1) - w3) * 3 + sin(x * 4900 + y * 3700 - ax * 2 - ay * 2 + (by >> 1) - w2)) * VEIL) >> 14);
+      lit[i] = (Math.max(0, h[i]) >> 8) * v;
+    }
+  }
   for (let y = 0; y < H; y++) {
     const cy = clip(y - Y0, 0, CH * 2 - 1), r0 = clip((cy - 1) >> 1, 0, CH - 1) * ST, r1 = clip((cy + 1) >> 1, 0, CH - 1) * ST, near = cy & 1; // two rows of cells, three parts to one
-    for (let x = 0; x < CW; x++) { const a = h[r0 + x], b = h[r1 + x]; row[x] = near ? (a * 3 + b) >> 2 : (a + b * 3) >> 2; }
-    const ol = (sin(y * 1700 + w1) + sin(y * 2700 - w0)) >> 12, or = (sin(y * 1500 - w1) + sin(y * 3100 + w0)) >> 12, up = y < 64, dy = 80 + (up ? y - Y0 : Y0 + CH * 2 - 1 - y) * 8 + 4;
-    let across = ((((y * 2 - 127) * s.ny - 63 * s.nx) >> 12)) + 320 + 0;
+    for (let x = 0; x < CW; x++) { const a = lit[r0 + x], b = lit[r1 + x]; row[x] = near ? (a * 3 + b) >> 2 : (a + b * 3) >> 2; }
+    const ol = (sin(y * 800 + w1) + sin(y * 1300 - w0)) >> 13, or = (sin(y * 700 - w1) + sin(y * 1400 + w0)) >> 13, up = y < 64, dy = 80 + (up ? y - Y0 : Y0 + CH * 2 - 1 - y) * 8 + 4;
     for (let x = 0; x < W; x++) {
       const cx = clip(x - X0, 0, CW * 2 - 1), q0 = row[clip((cx - 1) >> 1, 0, CW - 1)], q1 = row[clip((cx + 1) >> 1, 0, CW - 1)], q = cx & 1 ? (q0 * 3 + q1) >> 2 : (q0 + q1 * 3) >> 2;
       const ex = FE[clip(80 + (x < 32 ? x - X0 : X0 + CW * 2 - 1 - x) * 8 + 4 + (x < 32 ? ol : or), 0, 639)], ey = FE[clip(dy + (up ? top[x] : low[x]), 0, 639)];
