@@ -150,7 +150,7 @@ export function draw(display, params) {
   // half a piece's length and breadth, and how far apart they stand away from the lamp
   const burst = s.tap ? (s.tap < 20 ? div(s.tap, 20) : div(200 - s.tap, 180)) : 0;
   const cm = mix(mix(67600 + mul(sw(0), 1000), 67000, far), 90000, burst), flat = clip((24000 - roll) * 16, 0, ONE), pull = mul(mul(flat, ONE - mul(47186, far)), ONE - mul(26000, slat));
-  const L = tri ? mul(side(k[1]), 42000) : side(k[1]), A = mul(L, ONE + mul(34000, slat)), B = mul(L, ONE - mul(21000, slat)), lean = div(2 * mul(A, B), mul(A, A) + mul(B, B));
+  const L = tri ? mul(side(k[1]), 26000) + 4 * ONE : side(k[1]), A = mul(L, ONE + mul(34000, slat)), B = mul(L, ONE - mul(21000, slat)), lean = div(2 * mul(A, B), mul(A, A) + mul(B, B));
   const half = asin(mul(mul(cm, cm) - ONE, lean)) >> 1, dx = mul(A, cos(half)) + mul(B, sin(half)), dy = mul(A, sin(half)) + mul(B, cos(half)), cell = mul(L, cm);
   // the two steps of the net the pieces hang in, before it is tilted
   const ax = tri ? mul(cell, 131072) : dx, bx = tri ? ax >> 1 : 0, by = tri ? mul(cell, 113512) : dy;

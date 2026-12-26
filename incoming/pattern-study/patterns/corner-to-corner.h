@@ -9,18 +9,19 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. A tick, 60 a second, moves four knobs, ten slow angles and three
-// pulls. A frame colours a table of the distances from the lamp, about 400 of
-// them, and fills the panel from it, one addition and a look-up for an LED.
-// Then it works out which part of the net can show and lays out that part,
-// about 120 pieces at the opening, of which 50 reach the panel. A piece takes
-// nine sines from a table, seventy multiplies and three divisions to find where
-// the pulls have put it, and a table of up to 49 colours, from its edge to six
-// LEDs in. Where a row of the panel goes into it and out of it are four sums
-// that go up by a step from row to row. An LED inside it costs four multiplies
-// for how far in it is, and four to lay its colour over what is there. With the
-// fourth knob to the right, four more for the satin. No float past update(), no
-// libm, no division for an LED, and nothing is allocated after setup().
+// Cost. A tick, 60 a second, moves four knobs, nine slow angles and three
+// pulls. A frame colours a table of the distances from the lamp, under 500 of
+// them, and fills the lit part of the panel from it, one addition and a look-up
+// for an LED. Then it works out which part of the net can show and lays that
+// out, about 144 pieces at the opening, of which 70 reach the light. A piece
+// takes nine sines from a table, seventy multiplies and two divisions to find
+// where the pulls have put it, three more divisions for its edges, and a table
+// of up to 25 colours, from its edge to six LEDs in. Where a row of the panel
+// goes into it and out of it are four sums that go up by a step from row to
+// row. An LED inside it costs four multiplies for how far in it is, and two to
+// lay its colour over what is there. With the fourth knob to the right, two
+// more for the satin. No float past update(), no libm, no division for an LED,
+// and nothing is allocated after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -357,7 +358,7 @@ void draw() {
   burst = tap_ ? (tap_ < 20 ? div(tap_, 20) : div(200 - tap_, 180)) : 0;
   flat = clip((24000 - roll_) * 16, 0, ONE);
   cm = mix(mix(67600 + mul(sw(0), 1000), 67000, far_), 90000, burst), pull = mul(mul(flat, ONE - mul(47186, far_)), ONE - mul(26000, slat));
-  L = tri ? mul(side(k_[1]), 42000) : side(k_[1]), A = mul(L, ONE + mul(34000, slat)), B = mul(L, ONE - mul(21000, slat)), lean = div(2 * mul(A, B), mul(A, A) + mul(B, B));
+  L = tri ? mul(side(k_[1]), 26000) + 4 * ONE : side(k_[1]), A = mul(L, ONE + mul(34000, slat)), B = mul(L, ONE - mul(21000, slat)), lean = div(2 * mul(A, B), mul(A, A) + mul(B, B));
   const int32_t half = asin16(mul(mul(cm, cm) - ONE, lean)) >> 1, cell = mul(L, cm);
   dx_ = mul(A, cos16(half)) + mul(B, sin16(half)), dy_ = mul(A, sin16(half)) + mul(B, cos16(half));
   // the two steps of the net the pieces hang in, before it is tilted
