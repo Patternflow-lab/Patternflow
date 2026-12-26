@@ -33,11 +33,11 @@ for (let i = 0; i <= 512; i++) { const u = 512 - i, v = (u * u) >> 9, z = (((v *
 const HUES = [ // five ways to cool, dark to bright
   [0x000000, 0x380c1c, 0x842430, 0xd06438, 0xf0a858, 0xfcdc94],
   [0x000000, 0x2c1030, 0x842458, 0xd44c68, 0xf48c84, 0xfcc8ac],
-  [0x000000, 0x1c1c60, 0x542c8c, 0xb83c80, 0xf0686c, 0xfcb888],
+  [0x000000, 0x1c1c60, 0x582c90, 0xc03c80, 0xf0686c, 0xfcbc8c],
   [0x000000, 0x18205c, 0x3444a8, 0x7478d4, 0xc0a0e0, 0xfcd4dc],
   [0x000000, 0x0c2454, 0x205c98, 0x3c9cbc, 0x78d0c4, 0xd4f4d0],
 ];
-const newState = () => ({ acc: 0, first: 1, k: new Int32Array(4), want: new Int32Array(4), turn: 0, roam: 0, rise: 0, grow: 0, sway: 0, lean: 0, run: 0, rush: 0, now: 0, hue: -1000, at: [pose(), pose()], mark: new Uint32Array(W * H), tint: new Uint32Array(512) });
+const newState = () => ({ acc: 0, first: 1, k: new Int32Array(4), want: new Int32Array(4), turn: 0, roam: 0, rise: 0, grow: 0, sway: 0, lean: 0, run: 0, rush: 0, now: 0, hue: -1000, at: [pose(), pose()], mark: new Uint32Array(W * H), tint: new Uint32Array(512), light: new Int32Array(513), span: 7680, stay: 2184 });
 const pose = () => ({ x: 0, y: 0, c: 0, s: 0, long: 256, inv: 0, bend: 0, near: 0, tame: 0 }); // where the line is: its middle in 256ths of an LED, the way it points, half its length, 2^26 over that, how far it bends, which end is nearer, and how fast the distance to it can change from an LED to the next, upside down
 function place(s, p) {
   const { k } = s, c = cosine(s.turn), n = sine(s.turn);
@@ -45,19 +45,19 @@ function place(s, p) {
   p.c = c, p.s = n;
   p.long = ((15800 + ((sine(s.grow) * 1500) >> 14)) * (256 - ((hinge * 84) >> 8))) >> 8;
   p.inv = Math.floor(67108864 / p.long);
-  p.bend = (p.long * (k[2] < 0 ? mix(196, 0, -k[2]) : mix(196, 350, k[2]))) >> 8;
+  p.bend = (p.long * (k[2] < 0 ? mix(196, 0, -k[2]) : mix(196, 420, k[2]))) >> 8;
   const off = (p.long * hinge) >> 8, w = hinge * 16, up = (((w * (((w * w) >> 12) - 1843)) >> 12) * p.bend) >> 12; // the line passes through the place it turns about
   p.x = 8192 + ((sine(s.roam) * 2000) >> 14) + ((c * off - n * up) >> 14);
   p.y = 16384 + ((sine(s.rise) * 3600) >> 14) + ((n * off + c * up) >> 14);
-  p.near = (sine(s.lean) * 76) >> 14;
-  p.tame = Math.floor(65536 / (256 + ((k[2] < 0 ? mix(196, 0, -k[2]) : mix(196, 350, k[2])) * 11 >> 2)));
+  p.near = (sine(s.lean) * 68) >> 14;
+  p.tame = Math.floor(65536 / (256 + ((k[2] < 0 ? mix(196, 0, -k[2]) : mix(196, 420, k[2])) * 11 >> 2)));
 }
 const O = { f: 0, u: 0 }; // how far an LED is to one side of the line, 256ths of an LED, and how far along it, 4096 at the end
 function side(p, X, Y) {
   const u = (X * p.inv) >> 14, w = clip(u, -4300, 4300), z = (w * w) >> 12;
   O.u = u, O.f = Y - ((((w * (z - 1843)) >> 12) * p.bend) >> 12);
 }
-const strong = (p, u) => 178 + ((u * p.near) >> 12); // how strong the line is there, the nearer end more
+const strong = (p, u) => 183 + ((u * p.near) >> 12); // how strong the line is there, the nearer end more
 const ends = (p, u) => clip(((p.long - ((Math.abs(u) * p.long) >> 12) + 90) * 21) >> 8, 0, 16); // and how much of the LED it covers, 16ths, where it runs out
 const since = (s, m) => Math.min(512, (Math.min(LONGEST, (s.now - (m >>> 12)) & CLOCK) * s.stay) >> 15); // which part of its stay a mark is in
 function sweep(s, a, b, ticks) { // marks every LED the line went over between two places
@@ -95,8 +95,9 @@ function step(s, ticks) {
     s.roam = (s.roam + 2107800) | 0, s.rise = (s.rise + 1652000) | 0, s.grow = (s.grow + 3076000) | 0, s.sway = (s.sway + 1196000) | 0, s.lean = (s.lean + 1538000) | 0;
     s.now = (s.now + PAST) & CLOCK;
   }
-  const t = k[1] - 256; // how long the light stays: 1.2 seconds, 9, 17
-  s.stay = Math.floor(16777216 / (t < 256 ? mix(1152, 8640, t) : mix(8640, LONGEST, t - 256)));
+  const t = k[1] - 256; // how long the light stays: 1.2 seconds, 8, 15
+  s.span = t < 256 ? mix(1152, 7680, t) : mix(7680, 14400, t - 256);
+  s.stay = Math.floor(16777216 / s.span);
   s.at.reverse();
   place(s, s.at[1]);
   sweep(s, s.at[0], s.at[1], ticks);
@@ -129,10 +130,14 @@ function tint(T, k) { // 512 amounts of light, in the colours the last knob choo
   }
 }
 export function draw(display, params) {
-  const s = params.st, { mark, tint: T } = s, p = s.at[1];
+  const s = params.st, { mark, light, tint: T } = s, p = s.at[1];
   if (s.hue !== s.k[3]) s.hue = s.k[3], tint(T, s.k[3]);
+  for (let i = 0; i <= 512; i++) { // the line's own light swells and sinks as it goes round, and the trail keeps that as pleats
+    const age = (i * s.span) >> 9, when = s.now - age, swell = 178 + ((sine(Math.imul(when, 2486272)) * 52 + sine(Math.imul(when, 1540096)) * 26) >> 14), lip = clip(320 - age, 0, 256);
+    light[i] = Math.min(1023, (FADE[i] * mix(swell, 256, lip)) >> 8);
+  }
   const seen = (m) => { // the light a mark still gives
-    const c = T[(FADE[since(s, m)] * (m & 255)) >> 9], e = ((m >>> 8) & 15) + 1;
+    const c = T[(light[since(s, m)] * (m & 255)) >> 9], e = ((m >>> 8) & 15) + 1;
     return e === 16 ? c : ((((c & 0xff00ff) * e) >>> 4) & 0xff00ff) | ((((c & 0xff00) * e) >>> 4) & 0xff00);
   };
   for (let i = 0; i < W * H; i++) {
@@ -148,7 +153,7 @@ export function draw(display, params) {
       side(p, (px + x * 256 * p.c) >> 14, (py - x * 256 * p.s) >> 14);
       const d = Math.abs(O.f), e = d < 320 && O.u > -4300 && O.u < 4300 ? (ends(p, O.u) * Math.min(256, 320 - d)) >> 4 : 0;
       if (e > 0) {
-        const m = mark[y * W + x], a = m ? seen(m) : 0, b = T[(1023 * strong(p, O.u)) >> 9];
+        const m = mark[y * W + x], a = m ? seen(m) : 0, b = T[(light[0] * strong(p, O.u)) >> 9];
         const R = mix(a >> 16, b >> 16, e), G = mix((a >> 8) & 255, (b >> 8) & 255, e), B = mix(a & 255, b & 255, e);
         if ((R | G | B) > 15) display.setPixel(x, y, R, G, B);
       }
