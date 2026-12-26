@@ -21,8 +21,10 @@
  * letter: A-one.png large at 20 s, A-minute.png eight moments 8 s apart, and
  * A-close.png eight moments half a second apart. Nothing in the folder says
  * which letter is which; the command line does, so keep it to yourself. It
- * also writes each knob's two ends, A-K1.png to A-K4.png: four moments with the
- * knob all the way down over four with it all the way up.
+ * also writes what each knob does, A-K1.png to A-K4.png: five stops of the knob
+ * from all the way down on the left to all the way up on the right, at five
+ * seconds over the same five at nine. An eye that is shown only these has to be
+ * able to say in one word what the knob is for.
  *
  * --turns gives each piece a row: its first six seconds a second apart, then
  * each knob all the way down and all the way up at three seconds. It shows
@@ -111,8 +113,16 @@ if (mode === "--turns") {
     fs.writeFileSync(path.join(out, `${letter}-minute.png`), png(tiled(draw(pattern, eight(4, 8), 3), 8)));
     fs.writeFileSync(path.join(out, `${letter}-close.png`), png(tiled(draw(pattern, eight(20, 0.5), 3), 8)));
     pattern.knobs.forEach((_, k) => {
-      const ends = (["min", "max"] as const).flatMap((end) => draw(pattern, [3, 5, 7, 9], 3, turned(pattern, k, end)));
-      fs.writeFileSync(path.join(out, `${letter}-K${k + 1}.png`), png(tiled(ends, 4)));
+      const { min, max } = pattern.knobs[k];
+      const stops = [0, 0.25, 0.5, 0.75, 1].map((u) =>
+        draw(
+          pattern,
+          [5, 9],
+          3,
+          pattern.start.map((v, i) => (i === k ? min + (max - min) * u : v)),
+        ),
+      );
+      fs.writeFileSync(path.join(out, `${letter}-K${k + 1}.png`), png(tiled([0, 1].flatMap((moment) => stops.map((s) => s[moment])), 5)));
     });
   });
   console.log(`${pieces.length * 7} pictures in ${out}`);

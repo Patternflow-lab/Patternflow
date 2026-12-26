@@ -5,10 +5,11 @@
  *
  *   npx tsx ../incoming/pattern-study/tools/work.ts <slug>
  *   ... work.ts <slug> --quick     between passes: no 900-second run, no recur at the corners
- *   ... work.ts --praised          only the bold part, for the pieces the creator has praised: a rule that stops one of them is wrong
+ *   ... work.ts --praised          only the bold part and the colours, for the pieces the creator has praised: a rule that stops one of them is wrong.
+ *                                  Their knobs are shown and not held (hand.ts says why)
  *
  * study.ts --only <slug> stays the gate a round has to pass. This asks more
- * of the same piece, in six parts:
+ * of the same piece, in seven parts:
  *
  *   knobs   each knob's response and how far it moves the form, read the way
  *           study.ts reads them (five stops, three seconds each, the last
@@ -18,6 +19,10 @@
  *           knob turned while the picture runs, how much the picture is at
  *           the opening and at the ends of its knobs, and the six patterns
  *           before it.
+ *   seen    from round CLEAR_FROM, whether the colours are clear and bright
+ *           (colour.ts), and whether each knob does one thing a hand can name
+ *           (hand.ts). The two floors on a knob above grow with the light in
+ *           the picture; these are shares of it.
  *   press   for a pattern whose "// Buttons:" line gives a knob a tap: the
  *           opening run once with the tap at three seconds and once without,
  *           and how far apart the two are over the one second, of the four
@@ -47,7 +52,9 @@
 import fs from "node:fs";
 
 import { bandLook, BOLD, besideProblems, besides, boldProblems, fabricOf, held, layoutOf, measureBold, MOST, MOST_AT_ENDS, PRAISED, type Excess } from "./bold";
-import { loadPattern, run, type Frame } from "./lab";
+import { clear, COLOUR, COLOUR_AT_ENDS, colourProblems, met as meets, type Colour } from "./colour";
+import { alike, HAND, handProblems, least, measureSeen, type Seen } from "./hand";
+import { loadPattern, run, type Frame, type Pattern } from "./lab";
 import { kindOf, plainOf, shapeResponse } from "./knobs";
 import { difference, measure } from "./measure";
 import { readMeasured } from "./measured";
@@ -82,6 +89,20 @@ export const WORK = {
 };
 
 const FPS = 30;
+const colourLine = (c: Colour, bar: Colour) => (Object.keys(COLOUR) as (keyof Colour)[]).map((k) => `${k} ${c[k].toFixed(2)}${meets(c, bar, k) ? "" : "*"}`).join(" ");
+/** One line a knob: what hand.ts reads, a * on each reading that misses. */
+function handLines(p: Pattern, { hands }: Seen): string[] {
+  const star = (value: number, ok: boolean) => `${value.toFixed(2)}${ok ? "" : "*"}`;
+  return hands.map((h, i) => {
+    const same = hands.slice(0, i).map((g) => alike(g, h));
+    return (
+      `  K${i + 1} ${p.knobs[i].name.padEnd(14)}does ${(h.does ?? "nothing").padEnd(10)} ${star(h.by, h.by >= HAND.does)} (${HAND.does})  far ${star(h.far, h.far >= HAND.far)} (${HAND.far})  ` +
+      `steps ${h.steps.map((v) => v.toFixed(2)).join(" ")}${least(h) < HAND.least ? "*" : ""} (${HAND.least})  turn ${star(h.turn, h.turn >= HAND.turn)} (${HAND.turn})` +
+      `${same.length ? `  like the ones before ${same.map((v) => star(v, v <= HAND.alike)).join(" ")} (${HAND.alike} at most)` : ""}\n` +
+      `     ends ${h.ends.map((c) => colourLine(c, COLOUR_AT_ENDS)).join("  |  ")}`
+    );
+  });
+}
 const args = process.argv.slice(2);
 const slug = args[0];
 const quick = args.includes("--quick");
@@ -93,10 +114,14 @@ if (slug === "--praised") {
     const b = measureBold(pattern);
     const knobs = pattern.knobs.map((k, i) => ({ name: k.name, kind: kindOf(k.name), response: line?.knobResponse[i] ?? 0, shape: line?.knobShape[i] ?? 0 }));
     // Their files are older than the Fabric line, so they are given one of their own.
-    const wrong = [...boldProblems(b, knobs, name), ...besideProblems(b, besides(pattern, b))];
+    const seen = measureSeen(pattern);
+    const wrong = [...boldProblems(b, knobs, name), ...besideProblems(b, besides(pattern, b)), ...colourProblems(seen.colour, COLOUR)];
     stopped += wrong.length;
     console.log(`${name}: ${wrong.length ? "STOPPED" : "passes"}`);
     for (const p of wrong) console.log(`  ${p}`);
+    console.log(`  colour ${colourLine(seen.colour, COLOUR)}`);
+    console.log("  its knobs, not held");
+    for (const line of handLines(pattern, seen)) console.log(line);
   }
   process.exit(stopped ? 1 : 0);
 }
@@ -185,6 +210,17 @@ if (bold) {
   const wrong = [...boldProblems(b, read, fabricOf(pattern.code)), ...besideProblems(b, others)];
   for (const p of wrong) console.log(`  ${p}`);
   console.log(`  ${wrong.length} against bold.ts ${mark(!wrong.length)}`);
+}
+
+// The colours, and what a hand finds each knob does.
+if (clear(pattern.code, slug)) {
+  const seen = measureSeen(pattern);
+  console.log("seen, a * on what misses");
+  for (const k of Object.keys(COLOUR) as (keyof Colour)[]) console.log(`  ${k.padEnd(12)} ${seen.colour[k].toFixed(2)} (${COLOUR[k]}${k === "dull" ? " at most" : ""}) ${mark(meets(seen.colour, COLOUR, k))}`);
+  for (const line of handLines(pattern, seen)) console.log(line);
+  const wrong = handProblems(seen.hands, pattern.knobs.map((k) => k.name));
+  for (const p of wrong) console.log(`  ${p}`);
+  console.log(`  ${wrong.length} against hand.ts ${mark(!wrong.length)}`);
 }
 
 // What a tap does to the picture, against the same seconds without it.
