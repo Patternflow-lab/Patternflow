@@ -60,7 +60,7 @@ function step(s) {
   for (let i = 0; i < 4; i++) ph[i] += GO[i];
   const quick = (root(wide(k) * 256) * (256 + s.stir)) >> 8; // long waves run faster than short ones, as on deep water, and all of them for a moment after a stone
   s.stir -= (s.stir + 31) >> 5;
-  for (let i = 0; i < WAVES; i++) wave[i] += root(LONG[i] * 256) * 100 * quick;
+  for (let i = 0; i < WAVES; i++) wave[i] += root(LONG[i] * 256) * 130 * quick;
   for (let i = 0; i < RINGS; i++) if (age[i] < 1 << 20) age[i]++;
 }
 export function setup() {}
@@ -98,7 +98,7 @@ export function draw(display, params) {
     const gust = (rough * (218 + ((sin(p3 + near * 90) * 64) >> 14))) >> 8;
     let n = 0, m = 0, reach = 2048; // how far to the side of the path the water can still be tilted to the moon
     for (let i = 0; i < WAVES; i++) {
-      const w = (LONG[i] * grow) >> 8, u = (w * (z >> 6) * 90) >> 18; // far waves are too fine to see one by one
+      const w = (LONG[i] * grow) >> 8, u = (w * (z >> 6) * 115) >> 18; // far waves are too fine to see one by one
       const h = (((((TALL[i] * gust) >> 8) * (256 + ((k[0] * (i - 3) * (k[0] < 0 ? 22 : 0)) >> 8))) >> 8) * Math.floor(16777216 / (4096 + u * u))) >> 12;
       if (h < 8) continue;
       by[n] = Math.imul((w * SIDE[i] * 22) >> 10, z), at[n] = (Math.imul(w * 2249, z) + wave[i] - Math.imul(by[n], 32)) | 0;
@@ -106,7 +106,7 @@ export function draw(display, params) {
       if (i < 4) m = n;
     }
     const turn = Math.floor(67108864 / (((4400 + near * 19) * span) >> 8)), az0 = (near - el) * 3; // one over how wide the path is here
-    const keen = 256 + ((Math.min(near - ((Math.min(0, k[2]) * 60) >> 8), 235 - ((Math.max(0, k[2]) * 60) >> 8)) * (900 - wind)) >> 8), edge = Math.min(256, d >> 4); // the far edge is lost in the dark
+    const keen = 256 + ((Math.min(near - ((Math.min(0, k[2]) * 60) >> 8), 235 - ((Math.max(0, k[2]) * 60) >> 8)) * (900 - wind)) >> 8), edge = Math.min(256, (d * 9) >> 8); // the far edge is lost in the dark
     const steep = 300 + near * 7, dark = Math.floor(4190208 / keen), lost = Math.max(0, 256 - near), slip = (((((sin(d * 13 + p0) * 800) >> 14) + ((sin(d * 29 - p2 * 3) * 520) >> 14)) * (90 + lost)) >> 8) + ((((sin(d * 4 + p1 * 2) * bend) >> 8) * 3300) >> 14), calm = 256 - (((sin(d * 21 + p1 * 2) + sin(d * 9 - p3) + 32768) * 200) >> 24), bright = ((edge * calm) >> 8) * lum;
     let rings = 0;
     for (let i = 0; i < RINGS; i++) {

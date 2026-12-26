@@ -146,7 +146,7 @@ static void step() {
   for (int32_t i = 0; i < 4; i++) ph[i] += GO[i];
   const int32_t quick = (root(wide() * 256) * (256 + stir)) >> 8;  // long waves run faster than short ones, as on deep water, and all of them for a moment after a stone
   stir -= (stir + 31) >> 5;
-  for (int32_t i = 0; i < WAVES; i++) wave[i] += (uint32_t)(root(LONG_[i] * 256) * 100 * quick);
+  for (int32_t i = 0; i < WAVES; i++) wave[i] += (uint32_t)(root(LONG_[i] * 256) * 130 * quick);
   for (int32_t i = 0; i < RINGS; i++)
     if (age[i] < 1 << 20) age[i]++;
 }
@@ -204,7 +204,7 @@ void draw() {
     int32_t n = 0, m = 0, reach = 2048, side[WAVES], tilt[WAVES];
     uint32_t at[WAVES], by[WAVES];
     for (int32_t i = 0; i < WAVES; i++) {
-      const int32_t w = (LONG_[i] * grow) >> 8, u = (w * (z >> 6) * 90) >> 18;  // far waves are too fine to see one by one
+      const int32_t w = (LONG_[i] * grow) >> 8, u = (w * (z >> 6) * 115) >> 18;  // far waves are too fine to see one by one
       const int32_t h = (((((TALL[i] * gust) >> 8) * (256 + ((k_[0] * (i - 3) * (k_[0] < 0 ? 22 : 0)) >> 8))) >> 8) * (16777216 / (4096 + u * u))) >> 12;
       if (h < 8) continue;
       by[n] = (uint32_t)((w * SIDE[i] * 22) >> 10) * (uint32_t)z, at[n] = (uint32_t)(w * 2249) * (uint32_t)z + wave[i] - by[n] * 32u;
@@ -212,7 +212,7 @@ void draw() {
       if (i < 4) m = n;
     }
     const int32_t turn = (67108864 / (((4400 + near * 19) * span) >> 8)), az0 = (near - el) * 3;  // one over how wide the path is here
-    const int32_t keen = 256 + ((imin(near - ((imin(0, k_[2]) * 60) >> 8), 235 - ((imax(0, k_[2]) * 60) >> 8)) * (900 - wind)) >> 8), edge = imin(256, d >> 4);  // the far edge is lost in the dark
+    const int32_t keen = 256 + ((imin(near - ((imin(0, k_[2]) * 60) >> 8), 235 - ((imax(0, k_[2]) * 60) >> 8)) * (900 - wind)) >> 8), edge = imin(256, (d * 9) >> 8);  // the far edge is lost in the dark
     const int32_t steep = 300 + near * 7, dark = (4190208 / keen), lost = imax(0, 256 - near), slip = (((((sin14(d * 13 + p0) * 800) >> 14) + ((sin14(d * 29 - p2 * 3) * 520) >> 14)) * (90 + lost)) >> 8) + ((((sin14(d * 4 + p1 * 2) * bend) >> 8) * 3300) >> 14), calm = 256 - (((sin14(d * 21 + p1 * 2) + sin14(d * 9 - p3) + 32768) * 200) >> 24), bright = ((edge * calm) >> 8) * lum;
     int32_t rings = 0;
     Ring o[RINGS];
