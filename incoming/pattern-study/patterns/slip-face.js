@@ -23,6 +23,7 @@ const W = 64, H = 128, TICK = 16667, MAX = 16, SIDE = 9; // microseconds, 60 tic
 // Six colours from dark to the brightest, for Colour at -1, 0 and 1. The panel shows them 1.62 times as saturated as they are written.
 const SUN = [[0x000000, 0x191045, 0x3c2384, 0x764fbc, 0xb386d9, 0xe4c8ef], [0x000000, 0x3a1031, 0x982c5a, 0xd16b54, 0xe3af58, 0xf2df9a], [0x000000, 0x461b0f, 0xa55127, 0xdc9943, 0xecd167, 0xf7efb0]]; // on what leans to the right
 const DUSK = [[0x000000, 0x130e41, 0x2b247e, 0x5047b0, 0x9187d6, 0xccc7ec], [0x000000, 0x250f35, 0x6f225e, 0xaa376f, 0xd46d86, 0xe7b1a2], [0x000000, 0x441312, 0x9d3c26, 0xd37742, 0xe2ad63, 0xf1dba5]]; // and to the left
+const MID = [-51, 0, 20, -56]; // where a knob points in its middle, 256ths: a little straighter, warmer and thinner than halfway
 const GO = [2000000, 830000, 1510000, 470000, 610000]; // the slow angles: two bends, the gust's edge, where the light is brightest twice
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -63,7 +64,7 @@ export function setup() {}
 export function update(dt, input, params) {
   params.st ||= newState();
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
-  for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), i === 1 ? 0 : -256, i === 1 ? 2048 : 256);
+  for (let i = 0; i < 4; i++) { const v = clip(Math.floor(kv[i] * 256 + 0.5), i === 1 ? 0 : -256, i === 1 ? 2048 : 256); s.want[i] = v + ((MID[i] * (256 - Math.abs(v))) >> 8); }
   if (s.first) {
     s.first = 0, s.seed = Math.floor(Math.random() * 4294967296) | 0;
     for (let i = 0; i < 3; i++) s.ph[i] = hash(s.seed + i);

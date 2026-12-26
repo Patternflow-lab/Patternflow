@@ -40,6 +40,7 @@ constexpr int32_t TICK = 16667, MOST = 16, SIDE = 9;  // microseconds, 60 ticks 
 // Six colours from dark to the brightest, for Colour at -1, 0 and 1. The panel shows them 1.62 times as saturated as they are written.
 constexpr uint32_t SUN[3][6] = {{0x000000, 0x191045, 0x3c2384, 0x764fbc, 0xb386d9, 0xe4c8ef}, {0x000000, 0x3a1031, 0x982c5a, 0xd16b54, 0xe3af58, 0xf2df9a}, {0x000000, 0x461b0f, 0xa55127, 0xdc9943, 0xecd167, 0xf7efb0}};  // on what leans to the right
 constexpr uint32_t DUSK[3][6] = {{0x000000, 0x130e41, 0x2b247e, 0x5047b0, 0x9187d6, 0xccc7ec}, {0x000000, 0x250f35, 0x6f225e, 0xaa376f, 0xd46d86, 0xe7b1a2}, {0x000000, 0x441312, 0x9d3c26, 0xd37742, 0xe2ad63, 0xf1dba5}};  // and to the left
+constexpr int32_t MID[4] = {-51, 0, 20, -56};  // where a knob points in its middle, 256ths: a little straighter, warmer and thinner than halfway
 constexpr uint32_t GO[5] = {2000000, 830000, 1510000, 470000, 610000};  // the slow angles: two bends, the gust's edge, where the light is brightest twice
 
 float bendK = 0.0f, dunesK = 2.0f, colourK = 0.0f, reachK = 0.06f;  // where the Lab opens them
@@ -118,7 +119,8 @@ void update(float dt, const InputFrame& input) {
   for (int32_t i = 0; i < 4; i++) {
     const float lo = RANGE[i][0], hi = RANGE[i][1];
     PFParams::apply(input, i, knob[i], lo, hi, (hi - lo) / 48.0f);
-    want[i] = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), i == 1 ? 0 : -256, i == 1 ? 2048 : 256);
+    const int32_t v = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), i == 1 ? 0 : -256, i == 1 ? 2048 : 256);
+    want[i] = v + ((MID[i] * (256 - iabs(v))) >> 8);
   }
   if (first) {
     first = false, seed = esp_random();
