@@ -168,7 +168,7 @@ static void blow() {
   for (int32_t i = 0; i < NS * 3; i++) ph[i] += RATE[i];
   puff -= (puff >> 3) + (puff > 0 ? 1 : 0);
   carry(1);
-  const int32_t reach = 1280 - ((imax(0, k_[2]) * 200 - imax(0, k_[1] - 512) * 700) >> 8);
+  const int32_t reach = 1400 - ((imax(0, k_[2]) * 280 - (k_[1] - 512) * 300) >> 8);
   // The air carries itself: each cell looks back up the wind, u and v in 4096ths of a cell a step.
   for (int32_t y = 1; y < NY - 1; y++) for (int32_t x = 1, n = y * NX + 1; x < NX - 1; x++, n++) {
     const int32_t bx = clip((x << 12) - u_[n], 2048, (NX - 2) * 4096 + 2047), by = clip((y << 12) - v_[n], 2048, (NY - 2) * 4096 + 2047), i = (by >> 12) * NX + (bx >> 12), f = (bx & 4095) >> 4, g = (by & 4095) >> 4;
@@ -200,7 +200,7 @@ static void blow() {
 // The second half: how thick the air is, and what it cannot do.
 static void settle() {
   carry(1 + H_ / 2);
-  const int32_t thick = 120, wide = 560 - ((k_[2] * (k_[2] < 0 ? 640 : 90) - imax(0, k_[1] - 512) * 400) >> 8);
+  const int32_t thick = 120, wide = 680 - ((k_[2] * (k_[2] < 0 ? 520 : 170) - (k_[1] - 512) * 200) >> 8);
   // Thick air drags its neighbours along.
   for (int32_t y = 1; y < NY - 1; y++) for (int32_t x = 1, n = y * NX + 1; x < NX - 1; x++, n++) {
     u2[n] = (int16_t)(u2[n] + (((((u2[n - 1] + u2[n + 1] + u2[n - NX] + u2[n + NX]) >> 2) - u2[n]) * thick) >> 8));
@@ -282,7 +282,7 @@ void draw() {
     ramp(one, LEFT_[c], LEFT_[c + 1], t & 255), ramp(two, RIGHT_[c], RIGHT_[c + 1], t & 255);
   }
   // A thin ribbon is only the dense middle of the smoke, and it burns brighter; a broad cloud shows nearly all of it.
-  const int32_t body = k_[2], cut = 300 - ((body * (body < 0 ? 340 : 60)) >> 8), low = (cut * 163) >> 8, gain = 256 - ((body * (body < 0 ? 140 : 40)) >> 8);  // under low it is dark however the light falls
+  const int32_t body = k_[2], cut = 380 - ((body * (body < 0 ? 350 : 150)) >> 8), low = (cut * 163) >> 8, gain = 256 - ((body * (body < 0 ? 160 : 40)) >> 8);  // under low it is dark however the light falls
   int32_t dim[W_ / 2 + 2];
   for (int32_t i = 0; i < W_ / 2 + 2; i++) dim[i] = (LAMP[i] * gain) >> 8;
   const uint32_t *A = one, *B = two;

@@ -13,7 +13,7 @@
 // @knobs Side=-1..1, Pairs=1..2.5, Body=-1..1, Hue=-1..1
 // Buttons: K1 tap blows a puff down every stream at once.
 // Knob 1: Side. Where the two kinds of smoke meet: the right one pushes the left one back to its edge, or the left one pushes the right one back.
-// Knob 2: Pairs. How many streams there are, one from each side at the least, and at the most two from each and one more, all of them thinner.
+// Knob 2: Pairs. How many streams there are, from one broad one on each side to five slender ones.
 // Knob 3: Body. How much smoke there is in a stream, from a thin ribbon to a broad cloud.
 // Knob 4: Hue. The two colours of smoke, which turn together.
 //
@@ -86,7 +86,7 @@ function blow(s) {
   for (let i = 0; i < NS * 3; i++) ph[i] += RATE[i];
   s.puff -= (s.puff >> 3) + (s.puff > 0 ? 1 : 0);
   carry(s, 1);
-  const at = (i) => sin(ph[i] >>> 16), reach = 1280 - ((Math.max(0, k[2]) * 200 - Math.max(0, k[1] - 512) * 700) >> 8);
+  const at = (i) => sin(ph[i] >>> 16), reach = 1400 - ((Math.max(0, k[2]) * 280 - (k[1] - 512) * 300) >> 8);
   // The air carries itself: each cell looks back up the wind, u and v in 4096ths of a cell a step.
   for (let y = 1; y < NY - 1; y++) for (let x = 1, n = y * NX + 1; x < NX - 1; x++, n++) {
     const bx = clip((x << 12) - u[n], 2048, (NX - 2) * 4096 + 2047), by = clip((y << 12) - v[n], 2048, (NY - 2) * 4096 + 2047), i = (by >> 12) * NX + (bx >> 12), f = (bx & 4095) >> 4, g = (by & 4095) >> 4;
@@ -119,7 +119,7 @@ function blow(s) {
 
 // The second half: how thick the air is, and what it cannot do.
 function settle(s) {
-  const { k, u, v, u2, v2, w, p, ph } = s, thick = 120, wide = 560 - ((k[2] * (k[2] < 0 ? 640 : 90) - Math.max(0, k[1] - 512) * 400) >> 8);
+  const { k, u, v, u2, v2, w, p, ph } = s, thick = 120, wide = 680 - ((k[2] * (k[2] < 0 ? 520 : 170) - (k[1] - 512) * 200) >> 8);
   carry(s, 1 + H / 2);
   // Thick air drags its neighbours along.
   for (let y = 1; y < NY - 1; y++) for (let x = 1, n = y * NX + 1; x < NX - 1; x++, n++) {
@@ -177,7 +177,7 @@ export function draw(display, params) {
     ramp(one, LEFT[c], LEFT[c + 1], t & 255), ramp(two, RIGHT[c], RIGHT[c + 1], t & 255);
   }
   // A thin ribbon is only the dense middle of the smoke, and it burns brighter; a broad cloud shows nearly all of it.
-  const body = s.k[2], cut = 300 - ((body * (body < 0 ? 340 : 60)) >> 8), gain = 256 - ((body * (body < 0 ? 140 : 40)) >> 8);
+  const body = s.k[2], cut = 380 - ((body * (body < 0 ? 350 : 150)) >> 8), gain = 256 - ((body * (body < 0 ? 160 : 40)) >> 8);
   for (let i = 0; i < W / 2 + 2; i++) dim[i] = (LAMP[i] * gain) >> 8;
   for (let v = 0; v < H; v++) {
     const R = rows[v % 3], Q = v > 1 ? rows[(v + 1) % 3] : R; // this row and the one two above it
