@@ -1,24 +1,16 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Pattern: Into the Fold
+// Pattern: Out of Step
 // Author:  patternflow-lab
-// Lineage: original, pattern round 721; a sheet pushed sideways by three slow sine waves and laid on the panel in threads of light, so it is brightest where the sheet folds (a caustic), and the way each patch is turned tells the face from the lining
-// Twin:    incoming/pattern-study/patterns/into-the-fold.js (the JavaScript is the source of truth)
+// Lineage: original, pattern round 721; each skin is a closed net of patches that keep their own light, laid on the panel in threads, so its outline brightens by itself, and the way each patch is turned tells the outside from the inside
+// Twin:    incoming/pattern-study/patterns/out-of-step.js (the JavaScript is the source of truth)
 //
-// The device's copy of Into the Fold, in the form Pattern Lab's C++ export
+// The device's copy of Out of Step, in the form Pattern Lab's C++ export
 // writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. The cloth is a net of 425 corners, each three sines and a turn. Of its
-// 384 patches the ones off the panel are passed over, about a hundred at the
-// opening. The rest are laid down in threads about an LED apart that run down the
-// cloth, so the work goes with how much of the panel is covered and not with
-// how it is folded: some 1,100 threads and 7,700 LEDs of thread a frame at the
-// opening. An LED of thread is three
-// products and three sums into a sheet of 16-bit light, one sheet for the face
-// and one for the lining. There are two divides to a patch and none to a
-// thread, whose length is looked up. The panel is then one pass of look-ups,
-// with a divide only where the lining lies over the face.
+// Cost. The creature is a net of 855 corners, each two sines and a turn. Its 792
+// patches are laid down in threads about an LED apart that run down the body.
 // Nothing here is a float but the knobs, and nothing is allocated after setup().
 
 #pragma once
@@ -31,42 +23,43 @@
 #include "src/core_math.h"
 #include "src/core_mem.h"
 
-namespace IntoTheFold {
-const char* NAME = "Into the Fold";
-const char* const KNOB_LABELS[4] = {"Lean", "Twists", "Width", "Hue"};
+namespace OutOfStep {
+const char* NAME = "Out of Step";
+const char* const KNOB_LABELS[4] = {"Lean", "Open", "Length", "Hue"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, EW = W_ + 4, EH = H_ + 4;  // microseconds, 60 ticks a second; the light is gathered with two LEDs to spare on every side
-constexpr int32_t NU = 16, NV = 24, ROW_ = NU + 1, NET = ROW_ * (NV + 1), FULL = 2048;  // the cloth is a net of patches: how many across and how many along
-constexpr int32_t KU[3] = {2934, -1956, 4694}, KV[3] = {1568, 2424, -1853};  // three waves run through it: how far each turns from patch to patch across and along, 65536ths of a turn
-constexpr int32_t AU[3] = {15, 11, 5}, AV[3] = {2, 3, 1};  // and how far it pushes the cloth to the side and along, LEDs
-constexpr uint32_t GO[3] = {1540000u, 1140000u, 1325000u}, FROM[3] = {2587200000u, 3282330000u, 665293704u};  // how fast each turns, 4294967296ths of a turn in a tick, and where it starts
-constexpr int32_t THREADS = 205, BELL[9] = {63, 113, 165, 207, 235, 249, 255, 256, 256};  // how thick the cloth is from its edge to its middle, 256ths
-constexpr uint32_t FACE[5][5] = {  // what a level of light looks like on the face, for five places of the last knob
-  {0x000000, 0x144532, 0x2d9c68, 0x55da90, 0xaaecbd},
-  {0x000000, 0x0f2e47, 0x26779c, 0x54b7cd, 0xc2e9f1},
+constexpr int32_t NU = 32, NV = 15, NB = 6, ROW_ = NU + 1, NET = ROW_ * (NV + 1), FULL = 2048;  // each creature is a net of patches: how many round it, how many from its crown to its tips, and how many of those are the bell
+constexpr uint32_t GO[14] = {8544762u, 4785067u, 6835810u, 4557206u, 2392533u, 1481092u, 1936813u, 7310000u, 5230000u, 6120000u, 4010000u, 2030000u, 1720000u, 1610000u};  // seven slow waves for each of the two, the beat, the sway, the ripple, the roll, the tilt, and the drift across and up: how fast each turns, 4294967296ths of a turn in a tick
+constexpr uint32_t FROM[14] = {4226779808u, 2882113104u, 1663037408u, 2540679904u, 3588039600u, 2357310400u, 2905175600u, 1082065408u, 786065408u, 4249032704u, 3017032704u, 1041032704u, 4164000000u, 2232000000u};  // and where it starts
+constexpr int32_t SIZE[2] = {188, 140}, GLOW[2] = {226, 170}, CX[2] = {6016, 12160}, CY[2] = {11392, 24192};  // how large each of the two is and how much light it has, 256ths, and the place it drifts about, 256ths of an LED
+constexpr int32_t THREADS = 205;  // how close the threads lie, 256ths of one to an LED
+constexpr uint32_t FACE[5][5] = {  // what a level of light looks like on the outside, for five places of the last knob
+  {0x000000, 0x0c3a1c, 0x24954c, 0x68d88c, 0xc6f2cc},
+  {0x000000, 0x0c3050, 0x1f78a0, 0x5cbccc, 0xc8eeee},
   {0x000000, 0x11185a, 0x2b50ac, 0x5fa1d6, 0xb8dbee},
-  {0x000000, 0x201056, 0x5e2da6, 0x9d5ecd, 0xd8b3e8},
-  {0x000000, 0x4a0c11, 0xb22d2a, 0xcf634f, 0xe6b098},
+  {0x000000, 0x24125a, 0x5a33b0, 0x9a72dc, 0xd9c8f4},
+  {0x000000, 0x50101c, 0xb8303c, 0xe8705c, 0xf8c8a8},
 };
-constexpr uint32_t LINING[5][5] = {  // and on the lining
-  {0x000000, 0x324817, 0x86a637, 0xc5e26c, 0xe6f5b7},
-  {0x000000, 0x1a4218, 0x4b9841, 0x91d87d, 0xd9f4ca},
-  {0x000000, 0x134138, 0x2b9375, 0x6cd9b1, 0xc9f5dd},
-  {0x000000, 0x13385d, 0x3080af, 0x71c2e0, 0xc5e9f3},
-  {0x000000, 0x201056, 0x5e2da6, 0x9d5ecd, 0xd8b3e8},
+constexpr uint32_t LINING[5][5] = {  // and on the inside
+  {0x000000, 0x0c3440, 0x1c88a0, 0x5cccd4, 0xc4f0ee},
+  {0x000000, 0x3a1450, 0x8a3ca8, 0xc884d0, 0xf0d0ec},
+  {0x000000, 0x4a1a30, 0xb04a68, 0xe49a94, 0xf8dcc8},
+  {0x000000, 0x4a1636, 0xb0447a, 0xe08cae, 0xf8d8dc},
+  {0x000000, 0x50280c, 0xb8662a, 0xeea858, 0xfae0b0},
 };
 
-float leanK = 0.0f, twistsK = 2.0f, widthK = 0.0f, hueK = 0.06f;  // where the Lab opens them
+float leanK = 0.0f, openK = 2.0f, lengthK = 0.0f, hueK = 0.06f;  // where the Lab opens them
 
 static uint16_t *face = nullptr, *lining = nullptr;
 static uint32_t *one = nullptr, *two = nullptr;
 static int32_t *netX = nullptr, *netY = nullptr, *netL = nullptr;
 static int16_t SIN[1025], LAMP[257], VEIL[257], LEVEL[FULL];
 static int32_t k_[4], want[4], acc = 0, hue = -1000;
-static uint32_t ph[3];
+static int16_t co[ROW_], si[ROW_], arm[ROW_], len[ROW_], lit[ROW_];
+static uint32_t ph[14];
 static int32_t PART[65], OVER[512], TAP[32];
 static bool first = true;
 
@@ -119,13 +112,18 @@ void setup() {
     if (i >= 20) a = (uint32_t)(((uint64_t)a * 65026) / 65536), b = (uint32_t)(((uint64_t)b * 65472) / 65536);
   }
   for (int32_t i = 0; i < 257; i++) {
-    LAMP[i] = (int16_t)(16 + ((((i * i) >> 8) * 400 + i * 45) >> 8));  // the cloth is lit from one side: from its shaded end to its lit one, 256ths
+    LAMP[i] = (int16_t)(52 + ((((i * i) >> 8) * 170 + i * 34) >> 8));  // it is lit from one side: from its shaded side to its lit one, 256ths
     const int32_t u = clip(imax(0, i - 51) * 256 / 90, 0, 256);
-    VEIL[i] = (int16_t)(256 - ((u * u * (768 - 2 * u)) >> 16));  // how much of the face shows through the lining, by the lining's share of the light
+    VEIL[i] = (int16_t)(256 - ((u * u * (768 - 2 * u)) >> 16));  // how much of the outside shows through the inside, by the inside's share of the light
   }
   for (int32_t i = 0; i < 65; i++) PART[i] = 65536 / imax(1, i);  // one over a number of threads, 65536ths
   for (int32_t i = 0; i < 512; i++) OVER[i] = 16777216 / (i + 512);  // and one over 512 to 1023, 16777216ths
   for (int32_t i = 0; i < 32; i++) TAP[i] = ((2 * i + 1) * (2 * i + 1)) >> 5;  // how much of a thread falls on the LED beside its own, by how near it runs, 256ths
+  for (int32_t i = 0; i < ROW_; i++) {  // round it: where each corner of a ring stands, how much of an arm it is, how long that arm is, and how much light falls on it
+    const int32_t h = (i * 65536) / NU, c = (sin14(8 * h + 16384) + 16384) >> 7;
+    co[i] = (int16_t)sin14(h + 16384), si[i] = (int16_t)sin14(h), arm[i] = (int16_t)(256 - ((c * c * (768 - 2 * c)) >> 16));
+    len[i] = (int16_t)(256 + ((sin14(3 * h + 10430) * 31 + sin14(5 * h) * 20) >> 14)), lit[i] = LAMP[clip(128 + ((sin14(h + 12734) * 141) >> 14), 0, 256)];
+  }
   first = true, acc = 0, hue = -1000;
 }
 
@@ -134,12 +132,12 @@ static void step() {
     const int32_t d = want[i] - k_[i], e = d >> 3;
     k_[i] += e ? e : d > 0 ? 1 : 0;
   }
-  for (int32_t i = 0; i < 3; i++) ph[i] += GO[i];
+  for (int32_t i = 0; i < 14; i++) ph[i] += GO[i];
 }
 
 void update(float dt, const InputFrame& input) {
   if (!netX) return;
-  static float* const knob[4] = {&leanK, &twistsK, &widthK, &hueK};
+  static float* const knob[4] = {&leanK, &openK, &lengthK, &hueK};
   static const float RANGE[4][2] = {{-1.0f, 1.0f}, {1.0f, 4.0f}, {-1.0f, 1.0f}, {-1.0f, 1.0f}};
   for (int32_t i = 0; i < 4; i++) {
     const float lo = RANGE[i][0], hi = RANGE[i][1];
@@ -149,7 +147,7 @@ void update(float dt, const InputFrame& input) {
   if (first) {
     first = false;
     const uint32_t seed = esp_random();
-    for (uint32_t i = 0; i < 3; i++) ph[i] = FROM[i] + (hash(seed + i) >> 5);  // near the pose it opens best in, never quite the same
+    for (uint32_t i = 0; i < 14; i++) ph[i] = FROM[i] + (hash(seed + i) >> 5);  // near the pose it opens best in, never quite the same
     for (int32_t i = 0; i < 4; i++) k_[i] = want[i];
   }
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
@@ -158,7 +156,7 @@ void update(float dt, const InputFrame& input) {
 
 static inline int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
 static inline void add(uint16_t& to, int32_t v) { to = (uint16_t)imin(65535, to + v); }
-// One thread of the cloth, laid along the way it runs furthest: an LED at a time, each shared with the LEDs on both sides of it.
+// One thread of it, laid along the way it runs furthest: an LED at a time, each shared with the LEDs on both sides of it.
 static void thread(uint16_t* to, int32_t along, int32_t over, int32_t most, int32_t wide, int32_t p, int32_t q, int32_t pl, int32_t p1, int32_t q1, int32_t ql, int32_t light) {
   const int32_t run = p1 - p;
   if (run < 65536) {  // shorter than an LED, so all of it falls in one place, on the four LEDs round it
@@ -192,43 +190,48 @@ static void thread(uint16_t* to, int32_t along, int32_t over, int32_t most, int3
 void draw() {
   if (!netX) return;
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t few = imax(0, 512 - k_[1]), many = imax(0, k_[1] - 512) >> 1;  // how far the twists are turned down and up from two, 256ths
-  const int32_t often = few ? mix(540, 120, few) : mix(540, 960, many), wide = k_[2] < 0 ? mix(216, 61, -k_[2]) : mix(216, 400, k_[2]);  // how close the waves are along the cloth, and how wide it is, 256ths
-  const int32_t push = (wide * 230) >> 8, pu = (push * (few ? mix(256, 166, few) : mix(256, 170, many))) >> 8, pv = (push * mix(256, 128, many)) >> 8;  // how far the waves push it, to the side and along
-  const int32_t span = (((159 * wide) >> 8) * (few ? mix(256, 333, few) : mix(256, 154, many)) * 15) >> 10;  // and how wide a patch is, 256ths of an LED
-  const int32_t lean = k_[0] < 0 ? mix(-2200, -13600, -k_[0]) : mix(-2200, 8200, k_[0]), ca = sin14(lean + 16384), sa = sin14(lean);
-  const int32_t thick = k_[2] < 0 ? mix(232, 109, -k_[2]) : mix(232, 320, k_[2]);  // a narrow cloth is thinner, so it is no brighter
-
-  // The net: every corner pushed by the waves, turned, and set on the panel, 256ths of an LED.
-  for (int32_t j = 0, n = 0; j <= NV; j++)
-    for (int32_t i = 0; i < ROW_; i++, n++) {
-      int32_t a = 0, b = 0;
-      for (int32_t w = 0; w < 3; w++) {
-        const int32_t q = sin14((int32_t)(ph[w] >> 16) + KU[w] * (i - 8) + ((KV[w] * often) >> 8) * (j - 12));
-        a += AU[w] * q, b += AV[w] * q;
-      }
-      const int32_t u = (i - 8) * span + ((a * pu) >> 14), v = (j - 12) * 1749 + ((b * pv) >> 14);
-      netX[n] = 8576 + ((u * ca + v * sa) >> 14), netY[n] = 16768 + ((v * ca - u * sa) >> 14);
-      netL[n] = (LAMP[clip(128 + ((a * 21) >> 16), 0, 256)] * BELL[i < 8 ? i : 16 - i]) >> 8;
-    }
-  // The light: every patch has as much of it as any other, laid down in threads about an LED apart, so where a patch is squeezed it is bright.
-  const int32_t light = (16269 * thick) >> 8;  // of one patch
+  const int32_t few = imax(0, 512 - k_[1]), many = imax(0, k_[1] - 512) >> 1;  // how far they are folded, and how far opened, 256ths
+  const int32_t wide = few ? mix(76, 40, few) : mix(76, 116, many), tall = few ? mix(72, 90, few) : mix(72, 50, many), tips = few ? mix(141, 110, few) : mix(141, 330, many);  // how wide a bell is and how tall, quarters of an LED, and how wide the arms are at their tips, 256ths of that
+  const int32_t trail = k_[2] < 0 ? mix(76, 28, -k_[2]) : mix(76, 124, k_[2]), high = k_[2] < 0 ? mix(-36, -12, -k_[2]) : mix(-36, -40, k_[2]);  // how far the arms trail, LEDs, and how high the bell hangs
+  const int32_t glow = few ? mix(256, 190, few) : mix(256, 360, many), heart = (15400 * glow) >> 8, limb = ((k_[2] < 0 ? mix(14000, 8000, -k_[2]) : 14000) * glow) >> 8;  // the light of one patch of a bell, and of an arm
   memset(face, 0, EW * EH * sizeof(uint16_t));
   memset(lining, 0, EW * EH * sizeof(uint16_t));
+  for (int32_t who = 0; who < 2; who++) {
+  const uint32_t* at_ = ph + who * 7;
+    const int32_t size = SIZE[who];
+  const int32_t tilt = ((sin14((int32_t)(at_[4] >> 16)) * 2900) >> 14) + ((k_[0] * 5000) >> 8), ca = (sin14(tilt + 16384) * size) >> 8, sa = (sin14(tilt) * size) >> 8;  // how far it is tipped over
+  const int32_t cx = CX[who] + ((sin14((int32_t)(at_[5] >> 16)) * 1100 - sa * 5200) >> 14), cy = CY[who] + ((sin14((int32_t)(at_[6] >> 16)) * 1200) >> 14), beat = sin14((int32_t)(at_[0] >> 16)), rise = (sin14((int32_t)(at_[0] >> 16) - 12500) * 768) >> 14;  // where it has drifted to, and how far the last beat threw it up, 256ths of an LED
+
+ // The net: a bell that narrows as it beats, and from its rim the arms, which feel the beat later the further down they are.
+  for (int32_t j = 0, n = 0; j <= NV; j++) {
+    const int32_t q = imin(j, NB), w = (((j - q) * 256) / (NV - NB)), bow = ((q * 17314) / NB), c = sin14(bow + 16384), b = sin14(bow);  // how far down the bell this ring is, and how far down the arms, 256ths
+    const int32_t late = sin14((int32_t)(at_[0] >> 16) - ((q * 5215) / NB) - ((w * 22946) >> 8)), ring = ((((b * wide) >> 8) * (256 + ((late * (((q * 36) / NB) - ((w * 18) >> 8))) >> 14))) >> 8) * (256 + (((tips - 256) * w) >> 8)) >> 8;  // how wide it is here, 256ths of an LED
+    const int32_t down = high * 256 - ((((c * tall) >> 8) * (256 - ((beat * 28) >> 14))) >> 8) - rise, fall = trail * ((w * (232 + ((w * 24) >> 8))) >> 8), lean = 77 - ((38 * w) >> 8);
+    const int32_t fade = w ? 256 - ((w * (200 + ((56 * w) >> 8))) >> 8) : (b * 115) >> 14, rim = j == NB ? 400 : j == NB - 1 ? 310 : 256, gap = w ? (imin(256, w * 3) * 243) >> 8 : ((q * 90) / NB);  // how much light it has, and how dark it is between the arms
+    const int32_t roll = (int32_t)(at_[3] >> 16) - ((w * 41720) >> 8), sway = (int32_t)(at_[1] >> 16) - ((w * 31290) >> 8), ripple = (int32_t)(at_[2] >> 16) - ((w * 52150) >> 8);
+    for (int32_t i = 0; i < ROW_; i++, n++) {
+      const int32_t h = ((i * 131072) / NU), r = ring + ((w * sin14(h + roll) * 7) >> 15), v = down + ((fall * len[i] + ((si[i] * r) >> 14) * lean) >> 8);
+      const int32_t u = ((co[i] * r) >> 14) + ((w * (sin14(sway + ((si[i] * 3650) >> 14)) * 22 + sin14(h + ripple) * 5)) >> 15);
+      netX[n] = cx + ((u * ca - v * sa) >> 14), netY[n] = cy + ((u * sa + v * ca) >> 14);
+      netL[n] = (((lit[i] * (256 - ((gap * arm[i]) >> 8))) >> 8) * ((fade * rim) >> 8)) >> 8;
+    }
+  }
+  // The light: it belongs to the patch and not to the LED, laid down in threads about an LED apart, so where the skin turns edge on it is bright.
   for (int32_t j = 0; j < NV; j++) {
+    const int32_t light = ((j < NB ? heart : limb) * GLOW[who]) >> 8;
     for (int32_t i = 0; i < NU; i++) {
       const int32_t p = j * ROW_ + i, q = p + ROW_, x0 = netX[p], x1 = netX[q], x2 = netX[p + 1], x3 = netX[q + 1], y0 = netY[p], y1 = netY[q], y2 = netY[p + 1], y3 = netY[q + 1];
       if ((x0 < 0 && x1 < 0 && x2 < 0 && x3 < 0) || (y0 < 0 && y1 < 0 && y2 < 0 && y3 < 0)) continue;
       if ((x0 > 17152 && x1 > 17152 && x2 > 17152 && x3 > 17152) || (y0 > 33536 && y1 > 33536 && y2 > 33536 && y3 > 33536)) continue;
       const int32_t ux = (x1 - x0 + x3 - x2) >> 1, uy = (y1 - y0 + y3 - y2) >> 1, reach = imax(64, imax(iabs(ux), iabs(uy)));  // one thread down the patch, and how many LEDs it steps over
       const int32_t apart = imax(iabs(ux * (y2 - y0) - uy * (x2 - x0)), iabs(ux * (y3 - y1) - uy * (x3 - x1))) / reach, broad = imax(far(x2 - x0, y2 - y0), far(x3 - x1, y3 - y1));  // how far it is across all the threads, and how broad the patch is
-      const int32_t nv = clip(imax((apart * THREADS) >> 16, (broad * 2) / reach) + 1, 2, 64), part = PART[nv];
+      const int32_t nv = clip(imax((apart * THREADS) >> 16, (broad * 2) / reach) + 1, 1, 64), part = PART[nv];
       const int32_t each = (light * part) >> 13, ex = (x2 - x0 + x3 - x1) >> 1, ey = (y2 - y0 + y3 - y1) >> 1;
       const int32_t ax = ((x2 - x0) * part) >> 8, ay = ((y2 - y0) * part) >> 8, al = ((netL[p + 1] - netL[p]) * part) >> 8;  // from thread to thread along its upper edge, 65536ths
       const int32_t bx = ((x3 - x1) * part) >> 8, by = ((y3 - y1) * part) >> 8, bl = ((netL[q + 1] - netL[q]) * part) >> 8;  // and along its lower one
       int32_t gx = x0 * 256 + (ax >> 1), gy = y0 * 256 + (ay >> 1), gl = netL[p] * 256 + (al >> 1), hx = x1 * 256 + (bx >> 1), hy = y1 * 256 + (by >> 1), hl = netL[q] * 256 + (bl >> 1);
       for (int32_t r = 0; r < nv; r++, gx += ax, gy += ay, gl += al, hx += bx, hy += by, hl += bl) {
-        uint16_t* const to = ((hx - gx) >> 8) * ey - ((hy - gy) >> 8) * ex > 0 ? lining : face;  // which side of the cloth is towards you
+        uint16_t* const to = ((hx - gx) >> 8) * ey - ((hy - gy) >> 8) * ex > 0 ? face : lining;  // whether you see the outside of it or the inside
         if (iabs(hx - gx) >= iabs(hy - gy)) {
           if (gx <= hx) thread(to, 1, EW, W_ + 3, H_ + 1, gx, gy, gl >> 8, hx, hy, hl >> 8, each);
           else thread(to, 1, EW, W_ + 3, H_ + 1, hx, hy, hl >> 8, gx, gy, gl >> 8, each);
@@ -236,6 +239,7 @@ void draw() {
         else thread(to, EW, 1, H_ + 3, W_ + 1, hy, hx, hl >> 8, gy, gx, gl >> 8, each);
       }
     }
+  }
   }
   if (hue != k_[3]) {
     hue = k_[3];
@@ -250,7 +254,7 @@ void draw() {
       if (a + b < 24) continue;
       uint32_t c = one[a];
       if (b) {
-        const uint32_t q = two[b], h = (uint32_t)VEIL[(b * 256) / (a + b)], rb = (((c & 0xff00ffu) * h) >> 8) & 0xff00ffu, gg = (((c & 0xff00u) * h) >> 8) & 0xff00u;  // the lining lies over the face
+        const uint32_t q = two[b], h = (uint32_t)VEIL[(b * 256) / (a + b)], rb = (((c & 0xff00ffu) * h) >> 8) & 0xff00ffu, gg = (((c & 0xff00u) * h) >> 8) & 0xff00u;  // the inside lies over the outside
         const uint32_t cr = (q & 0xff0000u) + (rb & 0xff0000u), cg = (q & 0xff00u) + gg, cb = (q & 0xffu) + (rb & 0xffu);
         c = (cr < 0xff0000u ? cr : 0xff0000u) | (cg < 0xff00u ? cg : 0xff00u) | (cb < 0xffu ? cb : 0xffu);
       }
@@ -259,4 +263,4 @@ void draw() {
   }
   PFCanvas::present();
 }
-}  // namespace IntoTheFold
+}  // namespace OutOfStep
