@@ -2,7 +2,7 @@
 // Title:   Moonglade
 // Family:  light
 // Fabric:  glints
-// Idea:    The path the moon lays on dark water, seen from the shore. Far out it is narrow and fine, and near by it comes loose into slow pools of light that the waves pull apart and hand on to each other
+// Idea:    The path the moon lays on dark water, seen from the shore. Far out it is narrow and fine, and near by it comes loose into slow blue pools that the waves pull apart and hand on to each other, with the cream of the moon only on their crests
 // Author:  patternflow-lab
 // Date:    2026-12-26
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,7 +11,7 @@
 // ===============================
 // @matrix 64x128
 // @knobs Breeze=-1..1, Swell=1..4, Eye=-1..1, Moon=-1..1
-// Knob 1: Breeze. At -1 the water is nearly a mirror, and the light is one long ribbon. Up to 1 a breeze pushes the path from side to side, and it winds to the shore like a river.
+// Knob 1: Breeze. At -1 the water is nearly a mirror, and the light is one slim ribbon straight down. Up to 1 a breeze pushes the path from side to side, and it winds to the shore like a river.
 // Knob 2: Swell. How long the waves are, from a few broad pools to many small ripples.
 // Knob 3: Eye. Where it is seen from. At -1 low over the water with the night above it; at 1 from high up, with water to the top of the panel.
 // Knob 4: Moon. How high it stands. At -1 it has just come up, copper-rose, and its path is far out; at 1 it is high and white, and the light lies wide and close.
@@ -20,7 +20,7 @@
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
 const W = 64, H = 128, TICK = 16667, WAVES = 9, RINGS = 3; // microseconds, 60 ticks a second; how many trains of waves, and how many rings at once
-const HIGH = [0x000000, 0x080b0f, 0x56626a, 0xc6c4b8, 0xf8ecd8]; // what a level of the high moon looks like
+const HIGH = [0x000000, 0x060a11, 0x2d3e58, 0x97a5b6, 0xf8ecda]; // what a level of the high moon looks like
 const LOW = [0x000000, 0x140c0d, 0x48302c, 0xa07662, 0xe8caa8]; // and of the moon just up
 const LONG = [87, 148, 210, 271, 333, 394, 456, 517, 579]; // how many waves of a train there are to a stretch of water, 256ths
 const SIDE = [-60, 170, -140, 90, 210, -200, 40, 150, -100]; // how much a train comes from the side, 1024ths
@@ -87,9 +87,9 @@ export function draw(display, params) {
     for (let i = 0; i < 1024; i++) { let c = 0; for (let b = 16; b >= 0; b -= 8) { const p = (WHITE[i] >> b) & 255, q = (COPPER[i] >> b) & 255; c = (c << 8) | (p + (((q - p) * low) >> 8)); } moon[i] = c; }
   }
   const top = 2600 - k[2] * (k[2] < 0 ? 31 : 36), grow = wide(k); // where the far edge of the water is, 256ths of an LED
-  const mid = Math.floor((17664 - top) / 102), el = Math.max(70, mid + 36 + ((k[3] * 90) >> 8) + ((sin(p0) * 26) >> 14)); // how near the middle of the panel is, and where the moon would lie on still water
-  const mx = 8300 - k[3] * 7 + ((sin(p1) * 500) >> 14), span = 256 + ((high * 130) >> 8) - ((low * 90) >> 8) - ((wind * 40) >> 8), lum = 232 + ((sin(p2) * 24) >> 14);
-  const rough = 195 - ((Math.max(0, -k[0]) * 105) >> 8);
+  const mid = Math.floor((17664 - top) / 102), el = Math.max(70, mid + 36 + ((k[3] * 50) >> 8) + ((sin(p0) * 26) >> 14)); // how near the middle of the panel is, and where the moon would lie on still water
+  const calmer = Math.max(0, -k[0]), rough = 195 - ((calmer * 80) >> 8), bend = 20 + ((k[0] * (k[0] < 0 ? 20 : 236)) >> 8); // how far the path winds from side to side, 256ths
+  const mx = 8300 - k[3] * 4 + ((sin(p1) * 500) >> 14), span = 256 + ((high * 130) >> 8) - ((low * 90) >> 8) - ((wind * 40) >> 8) - ((calmer * 70) >> 8), lum = 232 + ((sin(p2) * 24) >> 14);
   const cy = 78, cx = 30, nc = Math.floor((cy * 256 + 1408 - top) / 102); // where a stone falls
   for (let y = 0; y < H; y++) {
     const d = y * 256 + 128 - top; // from the far edge
@@ -107,7 +107,7 @@ export function draw(display, params) {
     }
     const turn = Math.floor(67108864 / (((4400 + near * 19) * span) >> 8)), az0 = (near - el) * 3; // one over how wide the path is here
     const keen = 256 + ((Math.min(near - ((Math.min(0, k[2]) * 60) >> 8), 235 - ((Math.max(0, k[2]) * 60) >> 8)) * (900 - wind)) >> 8), edge = Math.min(256, d >> 4); // the far edge is lost in the dark
-    const steep = 300 + near * 7, dark = Math.floor(4190208 / keen), lost = Math.max(0, 256 - near), slip = (((((sin(d * 13 + p0) * 800) >> 14) + ((sin(d * 29 - p2 * 3) * 520) >> 14)) * (90 + lost)) >> 8) + ((((sin(d * 4 + p1 * 2) * wind) >> 8) * 3300) >> 14), calm = 256 - (((sin(d * 21 + p1 * 2) + sin(d * 9 - p3) + 32768) * 200) >> 24), bright = ((edge * calm) >> 8) * lum;
+    const steep = 300 + near * 7, dark = Math.floor(4190208 / keen), lost = Math.max(0, 256 - near), slip = (((((sin(d * 13 + p0) * 800) >> 14) + ((sin(d * 29 - p2 * 3) * 520) >> 14)) * (90 + lost)) >> 8) + ((((sin(d * 4 + p1 * 2) * bend) >> 8) * 3300) >> 14), calm = 256 - (((sin(d * 21 + p1 * 2) + sin(d * 9 - p3) + 32768) * 200) >> 24), bright = ((edge * calm) >> 8) * lum;
     let rings = 0;
     for (let i = 0; i < RINGS; i++) {
       const R = 16 + ((s.age[i] * 9) >> 2), r = Math.floor((nc * 256) / near), dv = ((y - cy) * r * 13) >> 8; // the ring's radius, eighths of an LED
@@ -137,7 +137,7 @@ export function draw(display, params) {
         const ax = (((q * 256 + from) * turn) >> 16) - (((sx >> 14) * 563) >> 8), far = up + ((ax * ax) >> 8);
         if (!blur && far > dark) continue;
         const g = BELL[Math.min(1023, (Math.min(16384, far) * sharp) >> 12)];
-        const v = Math.min(1023, (((g * clip(900 + (((c >> 14) * 550) >> 8), 380, 1023) + ((body * clip(500 + (((sz >> 14) * 300) >> 8), 60, 1000)) >> 10) * 240) >> 10) * shine) >> 16); // the moon is whitest on the small crests, and what the finest ripples scatter lies dim under it all along the path
+        const v = Math.min(1023, (((g * clip(980 - ((near * 260) >> 8) + (((c >> 14) * (550 + near * 2)) >> 8), 340, 1023) + ((body * clip(500 + (((sz >> 14) * 300) >> 8), 60, 1000)) >> 10) * 240) >> 10) * shine) >> 16); // the moon is whitest on the small crests, and what the finest ripples scatter lies dim under it all along the path
         if (v < 230) continue; // under what the panel shows
         display.setPixel(q, y, moon[v] >> 16, (moon[v] >> 8) & 255, moon[v] & 255);
       }
