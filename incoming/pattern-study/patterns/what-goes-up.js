@@ -19,9 +19,10 @@
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
-const W = 64, H = 128, N = W * H, TICK = 16667, BASE = 35328, THROWS = 3; // microseconds, 60 ticks a second; where the arches stand, 256ths of an LED down; how many handfuls at once
+const W = 64, H = 128, N = W * H, TICK = 16667, BASE = 37376, THROWS = 3; // microseconds, 60 ticks a second; where the arches stand, 256ths of an LED down; how many handfuls at once
 const JADE = [0x000000, 0x0a1e1a, 0x1f5c4c, 0x86c0a0, 0xfff6dc], GOLD = [0x000000, 0x201808, 0x6a5020, 0xd8b468, 0xfff6dc]; // what a level of light looks like going up, and coming down
 const GO = [1481000, 421000, 581000, 2620000, 1937000]; // the slow angles, 4294967296ths of a turn in a tick
+const FROM = [3937053355, 0, 0, 1500000000, 2500000000]; // where they start
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const root = (v) => { let r = 0; for (let b = 1 << 15; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b; return r; };
 const SIN = new Int32Array(1025); // Q14
@@ -39,7 +40,7 @@ const UP = ramp(JADE), DOWN = ramp(GOLD), PART = Int32Array.from({ length: LIT }
 const ACROSS = new Uint32Array(1024); // from an LED outside the rim inward, 32nds of an LED: the rim, the glow inside it, and what is left of the light behind, 256ths each
 for (let i = 0, e = 16384, g = 16777216; i < 1024; i++) {
   const d = i - 32, rim = d < 0 ? i * 8 : e >> 6, glow = d < 0 ? i * 8 : g >> 16;
-  if (d >= 26) e = (e * 63300) >> 16;
+  if (d >= 26) e = (e * 64400) >> 16;
   if (d >= 0) g -= g >> 8;
   ACROSS[i] = rim | (glow << 9) | ((256 - ((clip(d, 0, 32) * 174) >> 5)) << 18);
 }
@@ -55,7 +56,7 @@ function shape(s) { // how wide an arch is at each height, squared, Q14
   for (let i = 0; i <= 1024; i++) {
     const h = i * 16, h2 = (h * h) >> 14, round = root((16384 - h2) << 14);
     const end = p < 0 ? root((16384 - ((h2 * h2) >> 14)) << 14) : ((16384 - h) * (13926 + ((h * 9) >> 4))) >> 14; // a vault, or a lancet
-    const v = ((round + (((end - round) * a) >> 8)) * (8192 + (h >> 1))) >> 14;
+    const v = ((round + (((end - round) * a) >> 8)) * (4900 + ((h * 11484) >> 14))) >> 14;
     s.wide[i] = (v * v) >> 14;
   }
 }
@@ -74,7 +75,7 @@ export function update(dt, input, params) {
   if (s.first) {
     s.first = 0;
     const seed = Math.floor(Math.random() * 4294967296) | 0;
-    for (let i = 0; i < 5; i++) s.ph[i] = hash(seed + i);
+    for (let i = 0; i < 5; i++) s.ph[i] = FROM[i] + (hash(seed + i) >>> 5); // near the pose it opens best in, never quite the same
     for (let i = 0; i < 1024; i++) { // the light on its way round, 64 stretches of it
       const c = i >> 4, f = (i & 15) * 16, a = hash(seed + 9 + c) >>> 23, b = hash(seed + 9 + ((c + 1) & 63)) >>> 23, e = (f * f * (768 - 2 * f)) >> 16;
       const t = clip((((a + (((b - a) * e) >> 8) - 256) * 3) >> 2) + 90, 0, 256);
@@ -90,7 +91,7 @@ export function draw(display, params) {
   const s = params.st, { k, wide, run, px, age } = s, [p0, p1, p2, p3, p4] = Array.from(s.ph, (v) => v >>> 16);
   if (s.point !== k[2]) shape(s);
   px.fill(256 << 22); // nine bits of what still shows through, eleven of gold, eleven of jade
-  const count = 1024 + ((k[1] * 5) >> 1), part = 90 + (((k[3] + 256) * 166) >> 9);
+  const count = 640 + ((k[1] * 9) >> 2), part = 20 + (((k[3] + 256) * 300) >> 9);
   const lag = (k[0] < 0 ? 37548 + ((k[0] * 25000) >> 8) : 37548 + ((k[0] * 27000) >> 8)) + ((sin(p2) * 8344) >> 14), swing = 256 + ((k[0] * 50) >> 8), turn = p0 + ((sin(p1) * 9387) >> 14);
   const squeeze = 256 - ((Math.max(0, k[2]) * 40) >> 8);
   const seen = (h) => { const i = h >> 4; return wide[i] + (((wide[Math.min(1024, i + 1)] - wide[i]) * (h & 15)) >> 4); };
@@ -98,7 +99,7 @@ export function draw(display, params) {
     const z = Math.floor(((2 * i + 1) * 524288) / count); // 4096ths
     if (z > 4300) break;
     const th = turn - ((z * lag) >> 12), c = 8192 + (((sin(th + 16384) * 13 * swing) >> 14)), lean = (sin(th) * 17 * swing) >> 14;
-    const w = (((2304 + ((z * 40) >> 4)) * squeeze) >> 8) + ((sin(p3 - ((z * 52152) >> 12)) * 384) >> 14), h = 8704 + ((z * 122) >> 4) + ((sin(p4 - ((z * 41722) >> 12)) * 1280) >> 14);
+    const w = (((3072 + ((z * 54) >> 4)) * squeeze) >> 8) + ((sin(p3 - ((z * 52152) >> 12)) * 384) >> 14), h = 10240 + ((z * 128) >> 4) + ((sin(p4 - ((z * 41722) >> 12)) * 1280) >> 14);
     const w2 = (w * w) >> 12, inv = Math.floor(1073741824 / h), at = (Math.imul(s.tick, 19 + ((i * 5) & 7)) - i * 23456) & 262143, fade = clip((4300 - z) >> 1, 0, 256);
     const E = (v) => { const u = Math.min(32768, ((BASE - v) * inv) >> 16); return ((u > 16384 ? -seen(32768 - u) : u < 0 ? wide[0] : seen(u)) * w2) >> 10; };
     const X = (v) => { const u = clip(((BASE - v) * inv) >> 16, 0, 16384); return c + ((lean * ((u * (6554 + ((u * 9830) >> 14))) >> 14)) >> 14); };
@@ -117,12 +118,12 @@ export function draw(display, params) {
       const u = clip(((BASE - y * 256) * inv) >> 16, 0, 16384), j = u >> 4, t = FLIGHT[j] + (((FLIGHT[Math.min(1024, j + 1)] - FLIGHT[j]) * (u & 15)) >> 4), env = ((141 + ((((u * u) >> 14) * 128) >> 14)) * fade) >> 8;
       const glow = (t) => { // how much light passes there now
         const a = (((t * 7) >> 3) - at) & 262143, b = a >> 8, r = run[b] + (((run[(b + 1) & 1023] - run[b]) * (a & 255)) >> 8);
-        let g = 140 + (((r - 140) * part) >> 8);
-        for (let n = 0; n < THROWS; n++) { const d = Math.abs(t - (age[n] - i * 7) * 52) >> 4; if (d < 128 && age[n] < 900) g += ((128 - d) * (128 - d) * 5) >> 7; }
-        return (g * env) >> 8;
+        let g = Math.max(0, 140 + (((r - 140) * part) >> 8));
+        for (let n = 0; n < THROWS; n++) { const d = Math.abs(t - (age[n] - i * 7) * 52) >> 4; if (d < 128 && age[n] < 900) g += ((128 - d) * (128 - d) * 230) >> 14; }
+        return (Math.min(330, g) * env) >> 8;
       };
       const gl = glow(t), gr = glow(16384 - t), tl = clip((t - 4096) >> 5, 0, 128), ql = (tl * tl * (768 - 2 * tl)) >> 16;
-      const rl = ((26 + ((gl * gl * 243) >> 16)) * 192) >> 8, rr = ((26 + ((gr * gr * 243) >> 16)) * 192) >> 8, bl = ((13 + gl) * 107) >> 8, br = ((13 + gr) * 107) >> 8;
+      const rl = ((26 + ((gl * gl * 243) >> 16)) * 130) >> 8, rr = ((26 + ((gr * gr * 243) >> 16)) * 130) >> 8, bl = ((13 + gl) * 150) >> 8, br = ((13 + gr) * 150) >> 8;
       const over = Math.floor(43690 / Math.max(64, half)); // how fast one side goes over into the other
       for (let x = x0, p = y * W + x0; x <= x1; x++, p++) {
         const there = px[p], left = there >>> 22;
