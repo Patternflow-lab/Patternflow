@@ -9,8 +9,8 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. The sheet goes on by one step thirty times a second. A step lays 9216
-// grains of light on it, 96 rows of 96. The fold is worked out once for each
+// Cost. The sheet goes on by one step thirty times a second. A step lays 6400
+// grains of light on it, 80 rows of 80. The fold is worked out once for each
 // row and each column, so a grain pays two adds for it. Three multiplies share
 // the grain among the four LEDs it lies between, both dyes at once in one
 // number. The pleats, the dye and the edge are weighed once a row. Then the
@@ -39,7 +39,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, ROW = W_ + 1, TICK = 33333;  // an LED of dark after every row, so that light does not seep round to the other side; microseconds, 30 ticks a second
-constexpr int32_t MANY = 96, HEM = 9;  // rows and columns of light laid on the sheet in a tick, of which about fifteen ticks are seen at once, and how many of them the edge takes to thin away
+constexpr int32_t MANY = 80, HEM = 8;  // rows and columns of light laid on the sheet in a tick, of which about fifteen ticks are seen at once, and how many of them the edge takes to thin away
 constexpr uint32_t DYE[7][5] = {  // what light on the sheet looks like going up, for seven dyes; one end of it takes one of them and the other end the next but one
   {0x000000, 0x4a3408, 0xa07c24, 0xe0bc60, 0xfff4cc}, // gold
   {0x000000, 0x0c4a34, 0x1c9068, 0x64d0a0, 0xe8fce0}, // jade
@@ -56,7 +56,7 @@ float foldsK = 0.0f, widthK = 2.0f, pleatsK = 0.0f, hueK = 0.06f;  // where the 
 static int16_t SIN[5121], LEVEL[1024];
 static uint32_t one[1024], two[1024];
 static uint32_t *light = nullptr, *soft = nullptr;  // the light on each LED and what is seen of it, with a dark row above and below
-static uint8_t RIM[MANY];  // how full of light each row or column is, ninths
+static uint8_t RIM[MANY];  // how full of light each row or column is, eighths
 static uint32_t way[8], u_ = 0, v_ = 0, n_ = 0;
 static int32_t k_[4], want[4], acc = 0, viewX = 0, viewY = 0, room = 0, zoom = 0, gain = 0, push = 0, swing = 0, hue = -1000;
 static bool first = true;
@@ -143,9 +143,9 @@ static void step(int32_t hurry) {
   zoom = clip(zoom + (((k_[1] < 512 ? mix(3400, 5500, k_[1] - 256) : mix(5500, 5700, k_[1] - 512)) - room) >> hurry), 8000, 20000);  // the eye goes nearer or further back, slowly, so that about a third of the panel is dark
   const int32_t z = zoom >> 6, sx = (184 * z) >> 8, sy = (176 * z) >> 8;
   gain = (z * z * 24) >> 13;  // and the sheet is as bright from near as from far
-  const int32_t ox = viewX >> 6, oy = viewY >> 6, thick = ((g.wide + 1600) * 27) >> 10;  // what a grain weighs: less on a narrow sheet, where they lie closer
-  constexpr uint32_t gap = 44739242u;
-  n_ = (n_ + 3) & 7, u_ = (u_ + 33772655u) % gap, v_ = (v_ + 25494223u) % gap;  // the rows and columns move on by a part of the way to the next, so the ticks fill in between each other
+  const int32_t ox = viewX >> 6, oy = viewY >> 6, thick = ((g.wide + 1600) * 39) >> 10;  // what a grain weighs: less on a narrow sheet, where they lie closer
+  constexpr uint32_t gap = 53687091u;
+  n_ = (n_ + 3) & 7, u_ = (u_ + 40527185u) % gap, v_ = (v_ + 30593067u) % gap;  // the rows and columns move on by a part of the way to the next, so the ticks fill in between each other
   int32_t mx = 0, my = 0;
   Line C[MANY], R;
   uint32_t D[HEM + 1] = {0};  // the light and dye of a row's grains, from the edge inward
@@ -163,7 +163,9 @@ static void step(int32_t hurry) {
     down(g, at, R);
     mx += R.x, my += R.y;
     const int32_t bx = (R.x - ox) * sx, by = (R.y - oy) * sy;
-    for (int32_t i = 0; i < MANY; i++) lay(C[i].x + bx, C[i].y + by, D[RIM[i]]);
+    for (int32_t i = 0; i < HEM; i++) lay(C[i].x + bx, C[i].y + by, D[i + 1]), lay(C[MANY - 1 - i].x + bx, C[MANY - 1 - i].y + by, D[i + 1]);
+    const uint32_t dye = D[HEM];
+    for (int32_t i = HEM; i < MANY - HEM; i++) lay(C[i].x + bx, C[i].y + by, dye);
   }
   mx /= MANY, my /= MANY;
   viewX += (((mx * 230) >> 2) - viewX) >> 5, viewY += (((my * 230) >> 2) - viewY) >> 5;  // the panel follows most of the way, slowly

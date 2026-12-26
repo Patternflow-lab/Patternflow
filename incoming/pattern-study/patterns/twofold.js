@@ -20,8 +20,8 @@
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
 const W = 64, H = 128, ROW = W + 1, TICK = 33333; // an LED of dark after every row, so that light does not seep round to the other side; microseconds, 30 ticks a second
-const MANY = 96, HEM = 9; // rows and columns of light laid on the sheet in a tick, of which about fifteen ticks are seen at once, and how many of them the edge takes to thin away
-const RIM = new Uint8Array(MANY).map((_, i) => Math.min(HEM, i + 1, MANY - i)); // how full of light each is, ninths
+const MANY = 80, HEM = 8; // rows and columns of light laid on the sheet in a tick, of which about fifteen ticks are seen at once, and how many of them the edge takes to thin away
+const RIM = new Uint8Array(MANY).map((_, i) => Math.min(HEM, i + 1, MANY - i)); // how full of light each is, eighths
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
 const SIN = new Int16Array(5121); // Q12, Bhaskara's rational sine, a turn and a quarter so that the cosine reads from the same table
@@ -97,8 +97,8 @@ function step(s, hurry) {
   s.zoom = clip(s.zoom + (((k[1] < 512 ? mix(3400, 5500, k[1] - 256) : mix(5500, 5700, k[1] - 512)) - s.room) >> hurry), 8000, 20000); // the eye goes nearer or further back, slowly, so that about a third of the panel is dark
   const z = s.zoom >> 6, sx = (184 * z) >> 8, sy = (176 * z) >> 8;
   s.gain = (z * z * 24) >> 13; // and the sheet is as bright from near as from far
-  const ox = s.ox >> 6, oy = s.oy >> 6, gap = Math.floor(4294967296 / MANY), thick = (G[9] + 1600) * 27 >> 10; // what a grain weighs: less on a narrow sheet, where they lie closer
-  s.n = (s.n + 3) & 7, s.u = (s.u + 33772655) % gap, s.v = (s.v + 25494223) % gap; // the rows and columns move on by a part of the way to the next, so the ticks fill in between each other
+  const ox = s.ox >> 6, oy = s.oy >> 6, gap = Math.floor(4294967296 / MANY), thick = (G[9] + 1600) * 39 >> 10; // what a grain weighs: less on a narrow sheet, where they lie closer
+  s.n = (s.n + 3) & 7, s.u = (s.u + 40527185) % gap, s.v = (s.v + 30593067) % gap; // the rows and columns move on by a part of the way to the next, so the ticks fill in between each other
   let mx = 0, my = 0;
   for (let i = 0; i < MANY; i++) {
     across((s.u + Math.imul(i, gap)) ^ 0x80000000, C, i * 2);
