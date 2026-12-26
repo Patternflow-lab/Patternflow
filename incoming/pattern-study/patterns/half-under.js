@@ -2,7 +2,7 @@
 // Title:   Half Under
 // Family:  light
 // Fabric:  pearls
-// Idea:    A bed of pearls lies under black water, and one lamp wanders over it. Where the water is deep a pearl is a blue glow; where it falls the pearl breaks the surface and turns warm.
+// Idea:    Pearls drift on black water under one wandering lamp, large and small, and make room for each other. A swell goes by and tips the water's edge across them: what is under it is blue, what is out of it takes the lamp.
 // Author:  patternflow-lab
 // Date:    2026-12-26
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -10,24 +10,25 @@
 // Round:   713
 // ===============================
 // @matrix 64x128
-// @knobs Phase=-1..1, Pearls=0..4, Bed=-1..1, Tide=-1..1
-// Knob 1: Phase. How much of each pearl the lamp shows. At 0 the lamp hangs over them and they are round; towards 1 it sinks between them until each is a crescent with its lit side to the lamp; towards -1 they are hollowed out to rings.
-// Knob 2: Pearls. How many. At 0 two dozen large ones, at 2 some forty, at 4 nearly a hundred small ones.
-// Knob 3: Bed. How they lie. At 0 side by side; towards -1 they part into strands that sway; towards 1 the bed runs away from you, large at your feet and small at the far shore.
-// Knob 4: Tide. How high the water stands. At -1 it covers nearly all of them and the panel is blue; at 1 it has run out and the lamp finds them dry.
-// Buttons: K1 tap lets a drop fall under the lamp: a ring of low water runs out from it, and the pearls come up as it passes.
+// @knobs Phase=-1..1, Pearls=0..4, Swell=-1..1, Tide=-1..1
+// Knob 1: Phase. How much of each pearl the lamp shows. At 0 the lamp hangs over them and they are round; towards 1 it sinks between them until each is a half moon turned to it; towards -1 they are hollowed out to rings.
+// Knob 2: Pearls. How many. At 0 ten large ones in a pool a little wider and longer than the panel, at 2 twenty-two, at 4 forty-six small ones. The new ones push their way in.
+// Knob 3: Swell. Where the large ones are. At 0 anywhere; towards -1 whichever is under the lamp swells up; towards 1 they grow as they come to your feet and shrink to the far shore.
+// Knob 4: Tide. How high the water stands. At -1 it covers most of them and the panel is blue; at 1 it has run out and the lamp finds them dry.
+// Buttons: K1 tap lets a drop fall under the lamp: its ring runs out, floods the pearls as it goes by and shoves them away, and they drift back over the hole it left.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
 const W = 64, H = 128, ONE = 65536;
 const TICK = 16667; // microseconds, 60 ticks a second
-const N = 46, EDGE = 10 * ONE, DW = 84 * ONE, DH = 168 * ONE, FILL = 3324, LEAST = 24000; // how many pearls there can be, the pool they drift in, which meets itself at its edges, how far it goes past the panel to the side and half as far as up and down, how much of it they cover, LEDs over pi, and the smallest there is
-const GO = [4785000, 3304000, 2621000, 1253000, 945600, 1139000, 2392000, 2017000, 1511000, 1327000, 1093000]; // how far each slow angle turns in a tick, 2^32 to a turn: three swells, the lamp across and down, the sway of the bed and of the strands, the lamp's second way across and down, and where the bed has slid to
+const N = 46, EDGE = 10 * ONE, DW = 84 * ONE, DH = 168 * ONE, FILL = 3040, LEAST = 24000; // how many pearls there can be, the pool they drift in, which meets itself at its edges, how far it goes past the panel to the side and half as far as up and down, how much of it they cover, LEDs over pi, and the smallest there is
+const GO = [4785000, 3304000, 2621000, 1253000, 945600, 1139000, 2392000, 2017000, 1511000, 1327000, 1093000]; // how far each slow angle turns in a tick, 2^32 to a turn: three swells, the lamp across and down, two of the currents, the lamp's second way across and down, and the other two currents
 const OPEN = [0, 41, 81, 0, 16, 0, 0, 90, 200, 0, 64]; // where each one opens, 256 to a turn
 const SWELL = [[330, 600, 49152], [-690, 400, 36044], [730, 890, 26214]]; // each swell: 65536ths of a turn for an LED across and down, and how high it is, 65536 to half a pearl
-const LAMP = 30 * 256, REACH = 1024; // how high the lamp hangs over the bed, 256ths of an LED, and how far its light goes, squared, in sixteens
-const DRY = [0x000000, 0x2c1e1c, 0xa48c78, 0xfce4c4, 0xfffcf0], WET = [0x000000, 0x042c40, 0x106884, 0x4cacc0, 0xbcf4f8]; // a pearl out of the water, and one under it, from unlit to lit
+const LAMP = 30 * 256, REACH = 1024; // how high the lamp hangs over the water, 256ths of an LED, and how far its light goes, squared, in sixteens
+const DRY = [0x000000, 0x281c38, 0xac7870, 0xfcd6b4, 0xfffaec], WET = [0x000000, 0x0a1e48, 0x204c8c, 0x5890cc, 0xbce0fc]; // a pearl out of the water, and one under it, from unlit to lit
 const STEPS = 128;
+const TIP = 190; // how much the water leans with a swell, 100 as it would
 const DROP = 78643, RUN = 37137, OVER = 300; // a tap: how deep its ring is, how far it runs in a tick, and when it is over
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -49,7 +50,7 @@ for (let i = 0; i <= 256; i++) { // a quarter of the sine from its powers, 2^24 
   v = (v + 128) >> 8, SIN[i] = SIN[512 - i] = v, SIN[512 + i] = SIN[1024 - i] = -v;
 }
 SIN[1024] = SIN[512] = 0;
-for (let i = 0, g = 16777216; i < REACH; i++) POOL[i] = 8520 + mul(57016, g >> 8), g = m24(g, 16721296); // the light at each distance from the lamp
+for (let i = 0, g = 16777216; i < REACH; i++) POOL[i] = 10486 + mul(55050, g >> 8), g = m24(g, 16721296); // the light at each distance from the lamp
 for (let i = 0, g = 16777216; i < 168; i++) DIM[i] = 80 + ((g * 11) >> 20), g = m24(g, 16240000); // and through each depth of water
 for (let i = 0, a, b; i <= 256; i++) a = i * i, a = mul(a, a), b = mul(a, a), SPARK[i] = mul(a, b); // the 12th power
 for (let i = 0; i < 512; i++) {
@@ -77,12 +78,12 @@ function newState() {
     tx: 0, ty: 0, fresh: 1, phase: -1e9,
     HT: new Int32Array(STEPS), OUT: new Int32Array(STEPS), FLAT: new Int32Array(STEPS), SIDE: new Int32Array(STEPS), UP: new Int32Array(STEPS), // what the first knob makes of a pearl: how high it is, how far in from its edge, how flat, and which way it faces
     SH: new Int32Array(257), SP: new Int32Array(257), WH: new Int32Array(257), WP: new Int32Array(257), // and what the lamp gives it, dry and wet
-    S: new Int32Array(STEPS), E: new Int32Array(STEPS), V: new Int32Array(STEPS), RIM: new Int32Array(STEPS), TOP: new Int32Array(STEPS), DEEP: new Int32Array(STEPS), // one pearl from its middle out: which way it faces, how much of the lamp it gets without that, with and without the eye, how much of an LED is pearl, how much of that is out of the water, and how much light the water leaves
+    S: new Int32Array(STEPS), E: new Int32Array(STEPS), V: new Int32Array(STEPS), F: new Int32Array(STEPS), RIM: new Int32Array(STEPS), TOP: new Int32Array(STEPS), DEEP: new Int32Array(STEPS), // one pearl from its middle out: which way it faces, how much of the lamp it gets without that, with and without the eye, how much of an LED is pearl, how much of that is out of the water, and how much light the water leaves
   };
 }
 // Where the lamp is, 65536ths of an LED.
 const lampX = (s) => 30 * ONE + sin(s.ph[3] >>> 16) * 12 + sin(s.ph[7] >>> 16) * 5;
-const lampY = (s) => 61 * ONE + sin(s.ph[4] >>> 16) * 23 + sin(s.ph[8] >>> 16) * 9;
+const lampY = (s) => 61 * ONE + sin(s.ph[4] >>> 16) * 20 + sin(s.ph[8] >>> 16) * 8;
 function shape(s) { // only while the first knob turns
   const ring = Math.max(0, mul(-s.k[0], 52429)), low = mul(Math.max(0, s.k[0]), 55000), high = ONE - low, hush = ONE - (ring >> 2);
   s.phase = s.k[0];
@@ -158,7 +159,7 @@ export function update(dt, input, params) {
 }
 
 export function draw(display, params) {
-  const s = params.st, { P, ph, k, HT, OUT, FLAT, SIDE, UP, SH, SP, WH, WP, S, E, V, RIM, TOP, DEEP } = s, at = ph.map((v) => v >>> 16);
+  const s = params.st, { P, ph, k, HT, OUT, FLAT, SIDE, UP, SH, SP, WH, WP, S, E, V, F, RIM, TOP, DEEP } = s, at = ph.map((v) => v >>> 16);
   if (s.phase !== k[0]) shape(s);
   P.fill(0);
   const low = mul(Math.max(0, k[0]), 55000), lx = lampX(s), ly = lampY(s);
@@ -168,41 +169,48 @@ export function draw(display, params) {
   const pearl = (X, Y, r) => {
     const rr = r >> 8, ext = r + 40000;
     const y0 = Math.max(0, (Y - ext + 65535) >> 16), y1 = Math.min(H - 1, (Y + ext) >> 16), x0 = Math.max(0, (X - ext + 65535) >> 16), x1 = Math.min(W - 1, (X + ext) >> 16);
-    if (x0 > x1 || y0 > y1 || rr < 300) return;
+    if (x0 > x1 || y0 > y1 || rr < 160) return;
     const fx = (X - lx) >> 8, fy = (Y - ly) >> 8, f2 = ((fx * fx) >> 8) + ((fy * fy) >> 8), pool = f2 >> 12;
     if (pool >= REACH) return;
     // how deep it lies, 256 to half a pearl
-    let z = high;
-    for (let i = 0; i < 3; i++) z += mul(mul(sin(mul(X, SWELL[i][0]) + mul(Y, SWELL[i][1]) + (i === 1 ? at[i] : -at[i])), SWELL[i][2]), swell);
+    let z = high, wx = 0, wy = 0;
+    for (let i = 0; i < 3; i++) {
+      const [u, v, tall] = SWELL[i], a = mul(X, u) + mul(Y, v) + (i === 1 ? at[i] : -at[i]), c = mul(mul(sin(a + 16384), tall), swell) >> 4;
+      z += mul(mul(sin(a), tall), swell), wx += c * u, wy += c * v;
+    }
+    wx = (wx >> 8) * TIP >> 8, wy = (wy >> 8) * TIP >> 8; // and how the water slopes there, for an LED
     if (deep) {
       const tx = (X - s.tx) >> 8, ty = (Y - s.ty) >> 8, back = ring - root((((tx * tx) >> 8) + ((ty * ty) >> 8)) * 256) * 256; // how far the ring is past it
       if (back > 0 && back < 64 * ONE) z += mul(deep, sin(back >> 6));
     }
-    z = Math.max(26, z >> 8);
-    if (z > 665) return;
+    z = clip(z >> 8, -300, 665);
     const glow = POOL[pool];
     // which way the lamp is, 4096ths
     const l0 = div(LAMP * 4096, root((f2 + 230400) * 256)), Lz = mix(l0, ((l0 * 205) >> 10) - 492, low), side = root(16777216 - Lz * Lz), off = Math.max(768, root(f2 * 256));
     const gx = div(div(-fx * side, off) * 65536, rr), gy = div(div(-fy * side, off) * 65536, rr), hn = div(16777216, root((8192 + 2 * Lz) * 4096));
     const iv = Math.floor(1099511627776 / (rr * rr)), zr = (z * rr) >> 4;
     // from its middle out, in fine steps for a large one and coarse ones for a small one
-    const fine = rr > 2200, sh = fine ? 14 : 15;
-    let end = 0;
+    const fine = rr > 3300, sh = fine ? 14 : 15;
+    const most = ((Math.abs(wx) + Math.abs(wy)) * ((rr >> 8) + 2)) >> 8; // the most the slope adds before the edge
+    let end = 0, lo = 1 << 30, hi = -lo;
     for (let i = fine ? 0 : 1; i < STEPS; i += fine ? 1 : 2, end++) {
       const edge = OUT[i] * rr, rim = (edge >> 8) + 128;
       if (rim <= 0 && i > 63) break;
       const up = UP[i], e = (up * Lz) >> 12;
-      S[end] = SIDE[i], E[end] = e, V[end] = e + up, RIM[end] = clip(rim, 0, 256);
-      TOP[end] = z > 26 ? clip(((edge - ((zr * FLAT[i]) >> 4)) >> 8) + 128, 0, 256) : 256, DEEP[end] = DIM[clip((z - HT[i]) >> 2, 0, 167)];
+      const f = (FLAT[i] * rr) >> 8, t = edge - ((zr * FLAT[i]) >> 4);
+      lo = Math.min(lo, t - most * f), hi = Math.max(hi, t + most * f);
+      S[end] = SIDE[i], F[end] = f, E[end] = e, V[end] = e + up, RIM[end] = clip(rim, 0, 256);
+      TOP[end] = t, DEEP[end] = DIM[clip((z - HT[i]) >> 2, 0, 167)];
     }
+    const all = lo >> 10 >= 128 ? 256 : hi >> 10 <= -128 ? 0 : -1; // all of it dry, all of it wet, or the water's edge goes across it
     const dx = x0 * 256 - (X >> 8), more = iv >> 3;
     for (let y = y0; y <= y1; y++) {
       const dy = y * 256 - (Y >> 8);
-      let kk = Math.floor(((dx * dx + dy * dy) * iv) / 1048576), dk = Math.floor(((512 * dx + 65536) * iv) / 1048576), g = ((dx * gx) >> 8) + ((dy * gy) >> 8);
-      for (let x = x0, o = y * W + x0; x <= x1; x++, o++, kk += dk, dk += more, g += gx) {
+      let kk = Math.floor(((dx * dx + dy * dy) * iv) / 1048576), dk = Math.floor(((512 * dx + 65536) * iv) / 1048576), g = ((dx * gx) >> 8) + ((dy * gy) >> 8), w = ((dx * wx) >> 8) + ((dy * wy) >> 8);
+      for (let x = x0, o = y * W + x0; x <= x1; x++, o++, kk += dk, dk += more, g += gx, w += wx) {
         const i = Math.max(0, kk) >> sh;
         if (i >= end || !RIM[i]) continue;
-        const to = (S[i] * (g >> 8)) >> 10, a = clip((to + E[i]) >> 4, 0, 256), b = clip(((to + V[i]) * hn) >> 16, 0, 256), dry = TOP[i], rim = RIM[i];
+        const to = (S[i] * (g >> 8)) >> 10, a = clip((to + E[i]) >> 4, 0, 256), b = clip(((to + V[i]) * hn) >> 16, 0, 256), dry = all < 0 ? clip(((TOP[i] - (w >> 8) * F[i]) >> 10) + 128, 0, 256) : all, rim = RIM[i];
         let c = 0;
         if (dry < 256) c = SUNK[Math.min(511, (((WH[a] + WP[b]) * glow) >> 16) * DEEP[i] >> 8)];
         if (dry > 0) c = blend(c, LIT[Math.min(511, ((SH[a] + SP[b]) * glow) >> 16)], dry);
