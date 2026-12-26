@@ -2,11 +2,11 @@
 // Title:   Lay of the Land
 // Family:  light
 // Fabric:  ridges
-// Idea:    The sun has just gone behind the hills. It still burns along the farthest crest, and below it the hills stand one in front of another with cool mist at the foot of each, paler the farther off. The near ones slide past faster than the far ones.
+// Idea:    The sun has just gone behind the hills. It still burns in the passes of the farthest crest, and below it the hills stand one in front of another with cool mist at the foot of each, paler the farther off. The near ones slide past faster than the far ones.
 // Author:  patternflow-lab
 // Date:    2026-12-26
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 726. Each ridge is a crest line of three sines that moves along at its own speed. The mist on a slope is measured from the crest in front of it and has the colour of its distance, and the glow in the sky is measured from the highest crest and flattens out as it rises
+// Lineage: original, pattern round 726. Each ridge is a crest line of three sines that moves along at its own speed. The mist on a slope is measured from the crest in front of it and has the colour of its distance, and the glow in the sky lies nearly level behind the highest crest, full in the passes and thin over the peaks
 // Round:   726
 // ===============================
 // @matrix 64x128
@@ -34,8 +34,8 @@ for (let i = 0; i < 256; i++) NORM[i] = Math.floor(65536 / root(65536 + i * i * 
 const FALL = new Int32Array(257), MIST = new Int32Array(385); // how the glow runs out up the sky and how the mist does up a slope
 for (let i = 0; i <= 256; i++) { const u = 256 - i; FALL[i] = (((((u * u) >> 8) * (179 + ((u * 77) >> 8))) >> 8) * (216 + Math.min(40, i * 3))) >> 8; }
 for (let i = 0; i <= 384; i++) MIST[i] = 256 - ((smooth(0, 128, i) * 164 + smooth(192, 384, i) * 76) >> 8); // thick at the foot, then an even dusk, and dark where no hill is near in front
-const RISE = new Int32Array(256); // how the glow flattens out with the height over the crest, in quarters of an LED
-for (let i = 0; i < 256; i++) RISE[i] = (smooth(0, 176, i) * 205) >> 8;
+const RISE = new Int32Array(256); // how level the glow lies, more so with the height over the crest, in quarters of an LED
+for (let i = 0; i < 256; i++) RISE[i] = 144 + ((smooth(0, 176, i) * 86) >> 8);
 const WAVE = [ // the three sines of a crest: length as 2^32 over LEDs, how fast it moves on in a tick, how high in 256ths of an LED
   { q: 28633115, v: 2430000, high: 3328 }, { q: 55063684, v: 3927000, high: 1280 }, { q: 143165577, v: 10548000, high: 720 },
 ];
@@ -157,7 +157,7 @@ export function draw(display, params) {
       }
       for (let t = 0; t < NT; t++) LEAN[o + t] = NORM[Math.min(255, Math.abs(CREST[o + Math.min(t + 1, NT - 1)] - CREST[o + Math.max(t - 1, 0)]) >> 4)];
     }
-    const far = (r < N ? 16 : of3([62, 46, 42], k[1])) * (256 - ((side * 40) >> 8)), lo = r < N ? 154 : 192, hi = 282; // it reaches less far on a mountainside, where the ridges lie closer
+    const far = (r < N ? 16 : of3([62, 58, 46], k[1])) * (256 - ((side * 40) >> 8)), lo = r < N ? 154 : 192, hi = 282; // it reaches less far on a mountainside, where the ridges lie closer
     for (let t = 0; t < NT; t++) {
       const sw = 122 + ((smooth(-16384, 16384, sine((s.along + r * 1572000000 + (t - MID) * 41297763) | 0)) * 134) >> 8);
       GLOW[o + t] = sw, REACH[o + t] = Math.floor(16777216 / ((far * mix(lo, hi, sw)) >> 8));

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Lay of the Land
 // Author:  patternflow-lab
-// Lineage: original, pattern round 726. Each ridge is a crest line of three sines that moves along at its own speed. The mist on a slope is measured from the crest in front of it and has the colour of its distance, and the glow in the sky is measured from the highest crest and flattens out as it rises
+// Lineage: original, pattern round 726. Each ridge is a crest line of three sines that moves along at its own speed. The mist on a slope is measured from the crest in front of it and has the colour of its distance, and the glow in the sky lies nearly level behind the highest crest, full in the passes and thin over the peaks
 // Twin:    incoming/pattern-study/patterns/lay-of-the-land.js (the JavaScript is the source of truth)
 //
 // The device's copy of Lay of the Land, in the form Pattern Lab's C++ export
@@ -130,7 +130,7 @@ void setup() {
   for (int32_t i = 0; i < 256; i++) NORM[i] = 65536 / root(65536 + i * i * 64);  // across a crest instead of straight up from it: 256 over the root of 1 + slope squared, the slope in 32nds
   for (int32_t i = 0; i <= 256; i++) { const int32_t u = 256 - i; FALL[i] = (((((u * u) >> 8) * (179 + ((u * 77) >> 8))) >> 8) * (216 + imin(40, i * 3))) >> 8; }  // how the glow runs out up the sky, a little dimmer right at the crest
   for (int32_t i = 0; i <= 384; i++) MIST[i] = 256 - ((smooth(0, 128, i) * 164 + smooth(192, 384, i) * 76) >> 8);  // thick at the foot, then an even dusk, and dark where no hill is near in front
-  for (int32_t i = 0; i < 256; i++) RISE[i] = (smooth(0, 176, i) * 205) >> 8;  // how the glow flattens out with the height over the crest, in quarters of an LED
+  for (int32_t i = 0; i < 256; i++) RISE[i] = 144 + ((smooth(0, 176, i) * 86) >> 8);  // how level the glow lies, more so with the height over the crest, in quarters of an LED
   first = true, acc = 0, run = 0, rush = 0, hue = -1000;
 }
 
@@ -209,7 +209,7 @@ void draw() {
   const uint32_t up = 3292808738u - (uint32_t)(k_[2] * 1500000) - (uint32_t)(sine(turn) * 6554);  // the way that is up
   const int32_t cx = cosine(up), cy = sine(up), side = k_[2] < 0 ? -k_[2] : k_[2];
   const int32_t hill = k_[0] < 0 ? mix(256, 51, -k_[0]) : mix(256, 461, k_[0]), base = (sine(roam) * 1536) >> 14;
-  static const int32_t SKY[3] = {62, 46, 42};
+  static const int32_t SKY[3] = {62, 58, 46};
   int32_t flat = -65536;  // where the glow is level
   for (int32_t t = 0; t < NT; t++) TOP[t] = -65536;
   for (int32_t r = 0; r <= N; r++) {
