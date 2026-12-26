@@ -158,7 +158,7 @@ export function draw(display, params) {
   // The threads are pushed out along the way they already lie at the waist, so it fills evenly and never goes flat first.
   const push = belly * 21;
   // the frames: 256 is a bar and 0 a ring, and one end is wider than the other, and which one changes
-  const flat = ((160 + ((belly * 80) >> 8)) * half) >> 8, size = ((23 * 256 - (256 - half) * 2 - wind * 9) * (256 - ((belly * 130) >> 8))) >> 8;
+  const flat = ((160 + ((belly * 80) >> 8)) * half) >> 8, size = ((24 * 256 - half - wind * 9) * (256 - ((belly * 130) >> 8))) >> 8;
   const wide = (size * (256 + flat)) >> 8, thin = (size * (256 - flat)) >> 8, more = 256 + ((((sw(8) * 60) >> 14) * still) >> 8), less = 512 - more;
   const part = (half * (256 - wind)) >> 8, bar = (way * 16384 * part) >> 8, off = ((tw - way * 16384) * part) >> 8, mid = (bar + off) >> 1, back1 = (bar - off) >> 1;
   const cb = cos(bar), sb = sin(bar);
@@ -167,7 +167,7 @@ export function draw(display, params) {
   const waist = Math.trunc(((w0 - w1) * 256) / (w0 + w1 + 1));
   const lift = (((((waist * 72 * part) >> 8) * (256 - belly)) >> 8) * (64 + ((192 * k4) >> 8))) >> 8;
   // the light: a lamp that wanders, and more on the near side
-  const lx = 8192 + ((sw(7) * 3072) >> 14), ly = 16384 + ((sw(6) * 9216) >> 14), lit = (((each * (256 + (s.pluck >> 4))) >> 8) * (256 + ((belly * 70) >> 8))) >> 8;
+  const lx = 8192 + ((sw(7) * 3072) >> 14), ly = 16384 + ((sw(6) * 9216) >> 14), lit = (((each * (256 + (s.pluck >> 4))) >> 8) * (256 + ((belly * 70 + (256 - half) * 40) >> 8))) >> 8;
   const cage = (Math.max(belly, 256 - half) * 24) >> 8, back = 90 - cage, front = 166 + cage;
   const M = wind ? 24 : belly || s.pluck ? 16 : 8, long = 280 + ((90 * (256 - wind)) >> 8), slide = ph[10] >>> 16; // the threads run on past their frames
   // what each joint of a thread shares with the same joint of the others: how far up it is, how far round it is wound, how far out it is pushed, and how it shakes
