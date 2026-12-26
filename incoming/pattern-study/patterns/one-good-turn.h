@@ -56,6 +56,7 @@ struct Pose { int32_t x, y, c, s, reach, inv, bend, near_, steep, tame, along, h
 
 static int16_t SIN[1281], FADE[513], light[513], calm[513];
 static uint32_t tint[512];
+static int8_t left_[FRAME_H], right_[FRAME_H];  // where in each row the line itself lies
 static uint32_t* mark = nullptr;  // for each LED the moment the line last went over it, 20 bits, how much of the LED it covered, 4, and how strong it was, 8
 static Pose at[2];
 static uint32_t turn = 0, roam = 0, rise = 0, grow = 0, sway = 0, lean = 0, now_ = 0;
@@ -113,7 +114,8 @@ static void sweep(const Pose& a, const Pose& b, int32_t ticks) {  // marks every
   for (int32_t y = 0; y < H_; y++) {
     const int32_t ax = (128 - a.x) * a.c + (y * 256 + 128 - a.y) * a.s, ay = (y * 256 + 128 - a.y) * a.c - (128 - a.x) * a.s;
     const int32_t bx = (128 - b.x) * b.c + (y * 256 + 128 - b.y) * b.s, by = (y * 256 + 128 - b.y) * b.c - (128 - b.x) * b.s;
-    const int32_t high = iabs(y * 256 + 128 - b.y), most = least + ((high * dc + wide * ds) >> 14) + ((((wide * dc + high * ds) >> 14) * b.steep) >> 8);  // the most that the distance from an LED in this row to the line can have changed between the two
+    const int32_t high = iabs(y * 256 + 128 - b.y), most = imax(320, least + ((high * dc + wide * ds) >> 14) + ((((wide * dc + high * ds) >> 14) * b.steep) >> 8));  // the most that the distance from an LED in this row to the line can have changed between the two, and enough to see all of the line's own edge
+    int32_t from = W_, to = -1;
     for (int32_t x = 0; x < W_;) {
       const int32_t X = x * 256;
       const Spot n = side(b, (bx + X * b.c) >> 14, (by - X * b.s) >> 14);
@@ -122,19 +124,21 @@ static void sweep(const Pose& a, const Pose& b, int32_t ticks) {  // marks every
         x += imax(imax(1, ((far - most) * b.tame) >> 16), past(b, u));
         continue;
       }
+      if (far < 320 && u > -4300 && u < 4300) { to = x; if (from > x) from = x; }  // the line itself lies here
       const int32_t g = side(a, (ax + X * a.c) >> 14, (ay - X * a.s) >> 14).f;
       if ((f > 0) == (g > 0)) { x++; continue; }  // the same side before and after
       if (u > -4200 && u < 4200) {
         const int32_t e = ends(b, u);
         if (e > 0) {
-          uint32_t& to = mark[y * W_ + x];
-          const uint32_t m = to;
+          uint32_t& old = mark[y * W_ + x];
+          const uint32_t m = old;
           const int32_t l = strong(b, u), when = (span * g) / (g - f);
-          if (!m || e * l * 1023 >= FADE[since(m)] * (int32_t)(m & 255) * (int32_t)(((m >> 8) & 15) + 1)) to = (((now_ - (uint32_t)span + (uint32_t)when) & CLOCK) << 12) | ((uint32_t)(e - 1) << 8) | (uint32_t)l;
+          if (!m || e * l * 1023 >= FADE[since(m)] * (int32_t)(m & 255) * (int32_t)(((m >> 8) & 15) + 1)) old = (((now_ - (uint32_t)span + (uint32_t)when) & CLOCK) << 12) | ((uint32_t)(e - 1) << 8) | (uint32_t)l;
         }
       }
       x++;
     }
+    left_[y] = (int8_t)from, right_[y] = (int8_t)to;
   }
 }
 
@@ -239,10 +243,10 @@ void draw() {
       if (c & 0xf0f0f0u) PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
     }
   }
-  for (int32_t y = 0; y < H_; y++) {  // the line itself, over the petals of the round before, and soft at its edge
+  for (int32_t y = 0; y < H_; y++) if (right_[y] >= 0) {  // the line itself, over the petals of the round before, and soft at its edge
     const int32_t px = (128 - p.x) * p.c + (y * 256 + 128 - p.y) * p.s, py = (y * 256 + 128 - p.y) * p.c - (128 - p.x) * p.s;
     const int32_t dy = (y * 256 + 128 - p.hy) >> 4, dd = dy * dy - 2304;
-    for (int32_t x = 0; x < W_;) {
+    for (int32_t x = left_[y]; x <= right_[y];) {
       const Spot q = side(p, (px + x * 256 * p.c) >> 14, (py - x * 256 * p.s) >> 14);
       const int32_t d = iabs(q.f), e = d < 320 && q.u > -4300 && q.u < 4300 ? (ends(p, q.u) * imin(256, 320 - d)) >> 4 : 0;
       if (e > 0) {

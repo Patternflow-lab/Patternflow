@@ -37,7 +37,7 @@ const HUES = [ // five ways to cool, dark to bright
   [0x000000, 0x18205c, 0x3444a8, 0x7478d4, 0xc0a0e0, 0xfcd4dc],
   [0x000000, 0x0c2454, 0x205c98, 0x3c9cbc, 0x78d0c4, 0xd4f4d0],
 ];
-const newState = () => ({ acc: 0, first: 1, k: new Int32Array(4), want: new Int32Array(4), turn: 0, roam: 0, rise: 0, grow: 0, sway: 0, lean: 0, run: 0, rush: 0, now: 0, hue: -1000, at: [pose(), pose()], mark: new Uint32Array(W * H), tint: new Uint32Array(512), light: new Int32Array(513), calm: new Int32Array(513), span: 11000, stay: 1525 });
+const newState = () => ({ acc: 0, first: 1, k: new Int32Array(4), want: new Int32Array(4), turn: 0, roam: 0, rise: 0, grow: 0, sway: 0, lean: 0, run: 0, rush: 0, now: 0, hue: -1000, at: [pose(), pose()], mark: new Uint32Array(W * H), tint: new Uint32Array(512), from: new Int32Array(H).fill(W), to: new Int32Array(H).fill(-1), light: new Int32Array(513), calm: new Int32Array(513), span: 11000, stay: 1525 });
 const pose = () => ({ x: 0, y: 0, c: 0, s: 0, reach: 256, inv: 0, bend: 0, near: 0, steep: 0, tame: 0, along: 0, hx: 0, hy: 0 }); // where the line is: its middle in 256ths of an LED, the way it points, half its length, 2^26 over that, how far it bends, which end is nearer, how steep it gets, how fast the distance to it and the distance along it can change from an LED to the next, both upside down, and the place it turns about
 function place(s, p) {
   const { k } = s, c = cosine(s.turn), n = sine(s.turn);
@@ -70,7 +70,8 @@ function sweep(s, a, b, ticks) { // marks every LED the line went over between t
   for (let y = 0; y < H; y++) {
     const ax = (128 - a.x) * a.c + (y * 256 + 128 - a.y) * a.s, ay = (y * 256 + 128 - a.y) * a.c - (128 - a.x) * a.s;
     const bx = (128 - b.x) * b.c + (y * 256 + 128 - b.y) * b.s, by = (y * 256 + 128 - b.y) * b.c - (128 - b.x) * b.s;
-    const high = Math.abs(y * 256 + 128 - b.y), most = least + ((high * dc + wide * ds) >> 14) + ((((wide * dc + high * ds) >> 14) * b.steep) >> 8); // the most that the distance from an LED in this row to the line can have changed between the two
+    const high = Math.abs(y * 256 + 128 - b.y), most = Math.max(320, least + ((high * dc + wide * ds) >> 14) + ((((wide * dc + high * ds) >> 14) * b.steep) >> 8)); // the most that the distance from an LED in this row to the line can have changed between the two, and enough to see all of the line's own edge
+    s.from[y] = W, s.to[y] = -1;
     for (let x = 0; x < W;) {
       side(b, (bx + x * 256 * b.c) >> 14, (by - x * 256 * b.s) >> 14);
       const f = O.f, u = O.u, far = Math.abs(f);
@@ -78,6 +79,7 @@ function sweep(s, a, b, ticks) { // marks every LED the line went over between t
         x += Math.max(1, ((far - most) * b.tame) >> 16, past(b, u));
         continue;
       }
+      if (far < 320 && u > -4300 && u < 4300) s.from[y] = Math.min(s.from[y], x), s.to[y] = x; // the line itself lies here
       side(a, (ax + x * 256 * a.c) >> 14, (ay - x * 256 * a.s) >> 14);
       const g = O.f;
       if (f > 0 === g > 0) { x++; continue; } // the same side before and after
@@ -159,7 +161,7 @@ export function draw(display, params) {
   }
   for (let y = 0; y < H; y++) { // the line itself, over the petals of the round before, and soft at its edge
     const px = (128 - p.x) * p.c + (y * 256 + 128 - p.y) * p.s, py = (y * 256 + 128 - p.y) * p.c - (128 - p.x) * p.s;
-    for (let x = 0; x < W;) {
+    for (let x = s.from[y]; x <= s.to[y];) {
       side(p, (px + x * 256 * p.c) >> 14, (py - x * 256 * p.s) >> 14);
       const d = Math.abs(O.f), e = d < 320 && O.u > -4300 && O.u < 4300 ? (ends(p, O.u) * Math.min(256, 320 - d)) >> 4 : 0;
       if (e > 0) {
