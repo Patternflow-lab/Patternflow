@@ -2,59 +2,61 @@
 // Title:   Slip Face
 // Family:  light
 // Fabric:  crests
-// Idea:    Dunes from high up on a night with a moon. The sand is dark, and a wide slope glows only up to its crest, where it drops away into nothing. Small half moons run faster. They climb the glowing slope with their shadow in front of them, melt into the crest and come out again on the far side.
+// Idea:    Dunes from high up while the sun goes down. A wide slope glows from a dark magenta foot to an amber crest, and there it drops away into nothing. Smaller ridges run faster. They come up out of the dark at the foot of a slope, climb it with their shadow in front of them, and melt into it below the crest.
 // Author:  patternflow-lab
 // Date:    2026-12-26
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 716; wide crests and half moons, each at their own spacing and speed, lit by how squarely the crest faces the moon there; a half moon shows only while its middle is on the lit slope it climbs, and takes light from it
+// Lineage: original, pattern round 716; wide crests and small ridges, each at their own spacing and speed, amber where a crest leans to the right and magenta where it leans to the left; a ridge shows only while its middle is on the lit slope it climbs; new colours and knobs, 26 December
 // Round:   716
 // ===============================
 // @matrix 64x128
-// @knobs Crest=-1..1, Dunes=0..4, Moon=-1..1, Reach=-1..1
-// Knob 1: Crest. How the crests lie. At -1 they are long and run down the panel on a slant; at 0 they bend like an S; at 1 every one is a row of horns that point down.
-// Knob 2: Dunes. How many there are. At 0 one or two wide slopes; at 4 three or four, closer and flatter.
-// Knob 3: Moon. Where the light comes from. At 0 a little from the left; at -1 from the right, so that the sand and the dusk change sides; at 1 so far to the left that the other side goes dark.
-// Knob 4: Reach. How far up from the crest the light reaches. At -1 it is a narrow band along the edge, at 1 it fills the slope.
+// @knobs Bend=-1..1, Dunes=0..4, Colour=-1..1, Reach=-1..1
+// Knob 1: Bend. How far the crests bend. At -1 they are ruled straight across the panel; at 0 they bend like an S; at 1 they swing up and down in deep waves.
+// Knob 2: Dunes. How many there are. At 0 one or two huge slopes; at 2 two or three; at 4 six or seven, close together.
+// Knob 3: Colour. All the colours move together. At -1 violet and blue; at 0 magenta with amber crests; at 1 red and gold.
+// Knob 4: Reach. How far up from the crest the light reaches. At -1 it is a thin line along the edge; at 1 it fills the slope.
 // Buttons: K1 tap sends a gust; the dunes run, and light streams off every crest into the dark and settles in a few seconds.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
 const W = 64, H = 128, TICK = 16667, MAX = 32, SIDE = 9; // microseconds, 60 ticks a second; the most crests at once; how far to each side a slope is read, LEDs
-const SAND = [0x000000, 0x181412, 0x4e443c, 0xa29486, 0xdecfba, 0xfff2dc], DUSK = [0x000000, 0x15121c, 0x383050, 0x6a5f84, 0xaaa0ba, 0xe4dcea];
-const GO = [1300000, 830000, 1510000, 470000, 610000]; // the slow angles: two bends, the gust's edge, the moon twice
-const RUN = [40, 130]; // how fast the wide ones and the half moons go, 65536ths a tick of the way from one crest to the next
+// Six colours from dark to the brightest, for Colour at -1, 0 and 1. The panel shows them 1.62 times as saturated as they are written.
+const SUN = [[0x000000, 0x191045, 0x3c2384, 0x764fbc, 0xb386d9, 0xe4c8ef], [0x000000, 0x3a1031, 0x982c5a, 0xd16b54, 0xe3af58, 0xf2df9a], [0x000000, 0x461b0f, 0xa55127, 0xdc9943, 0xecd167, 0xf7efb0]]; // on what leans to the right
+const DUSK = [[0x000000, 0x130e41, 0x2b247e, 0x5047b0, 0x9187d6, 0xccc7ec], [0x000000, 0x250f35, 0x6f225e, 0xaa376f, 0xd46d86, 0xe7b1a2], [0x000000, 0x441312, 0x9d3c26, 0xd37742, 0xe2ad63, 0xf1dba5]]; // and to the left
+const GO = [2000000, 830000, 1510000, 470000, 610000]; // the slow angles: two bends, the gust's edge, where the light is brightest twice
+const RUN = [50, 130]; // how fast the wide ones and the ridges go, 65536ths a tick of the way from one crest to the next
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8); // t in 256ths
 const smooth = (t) => (t * t * (768 - 2 * t)) >> 16; // 0 to 256
 const root = (n) => { let r = 0; for (let b = 1 << 15; b; b >>= 1) if ((r + b) * (r + b) <= n) r += b; return r; };
-const SIN = new Int32Array(1025), HORN = new Int32Array(1025); // Q14: a sine, and as long a row of arches, points down
+const SIN = new Int32Array(1025); // Q14
 for (let i = 0; i <= 512; i++) { const v = i * (512 - i), q = Math.floor((v * 262144) / (1310720 - 4 * v)); SIN[i] = q, SIN[i + 512] = -q; }
-for (let i = 0; i <= 1024; i++) { const v = SIN[i >> 1] >> 2; HORN[i] = 31000 - ((root(v * v + 8000000) * 46000) >> 12); }
+const sin = (a) => { const i = (a >> 6) & 1023; return SIN[i] + (((SIN[i + 1] - SIN[i]) * (a & 63)) >> 6); };
 const ROOT = Int32Array.from({ length: 1025 }, (_, i) => Math.floor(134217728 / root((16384 + i * i) * 4096))); // Q14: one over the length of a slope of 1 in 128ths
-const REACH = [0, 1, 2].map(() => new Int32Array(257)); // the light from the foot of a slope to its crest, of 1024: a narrow band, as it opens, a full slope
-for (let i = 0; i <= 256; i++) { const u = i * 16, v = (u * u) >> 12, w = (v * v) >> 12, z = (w * w) >> 12; REACH[0][i] = (w * 3 + z) >> 4, REACH[1][i] = (v * 3 + w * 5) >> 5, REACH[2][i] = (u * 3 + v * 5) >> 5; }
-const wave = (T, a) => { const i = (a >> 6) & 1023; return T[i] + (((T[i + 1] - T[i]) * (a & 63)) >> 6); };
-const sin = (a) => wave(SIN, a);
-const ramp = (S, i) => { // ten bits a channel, so that two add without a carry
-  const m = S.length - 1, n = Math.min(m - 1, (i * m) >> 10), f = i * m - n * 1024;
-  let c = 0;
-  for (let b = 16; b >= 0; b -= 8) { const p = (S[n] >> b) & 255, q = (S[n + 1] >> b) & 255; c = c * 1024 + p + (((q - p) * f) >> 10); }
-  return c;
+const REACH = [0, 1, 2].map(() => new Int32Array(257)); // the light from the foot of a slope to its crest, of 1024: a thin line, as it opens, a full slope
+for (let i = 0; i <= 256; i++) { const u = i * 16, v = (u * u) >> 12, w = (v * v) >> 12; REACH[0][i] = (v + w) >> 3, REACH[1][i] = (v * 3 + w) >> 4, REACH[2][i] = (u + v * 3) >> 4; }
+const COL = new Uint32Array(1024), DIM = new Uint32Array(1024); // the two lights, ten bits a channel, so that two add without a carry
+const paint = (T, P, k) => {
+  T.fill(0);
+  for (let b = 0; b < 24; b += 8) {
+    const S = P[1].map((c, n) => mix((c >> b) & 255, (P[k < 0 ? 0 : 2][n] >> b) & 255, Math.abs(k)));
+    for (let i = 0; i < 1024; i++) { const n = (i * 5) >> 10; T[i] += (S[n] + (((S[n + 1] - S[n]) * (i * 5 - n * 1024)) >> 10)) << ((b * 5) >> 2); }
+  }
 };
-const COL = Uint32Array.from({ length: 1024 }, (_, i) => ramp(SAND, i)), DIM = Uint32Array.from({ length: 1024 }, (_, i) => ramp(DUSK, i));
 const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
 
 const ints = (n) => new Int32Array(n);
 const newState = () => ({
-  seed: 1, acc: 0, first: 1, k: ints(4), want: ints(4), ph: new Uint32Array(5), at: ints(2), n: ints(2), gust: 0, reach: 9999, LIT: ints(257), A: ints(H), B: ints(H),
+  seed: 1, acc: 0, first: 1, k: ints(4), want: ints(4), ph: new Uint32Array(5), at: ints(2), n: ints(2), gust: 0, reach: 9999, colour: 9999, LIT: ints(257), A: ints(H), B: ints(H),
   Y: ints((W + 2 * SIDE) * MAX), base: ints(MAX), pa: ints(MAX), pb: ints(MAX), pc: ints(MAX),
 });
 function step(s) {
   const { k } = s;
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 3 || (d > 0 ? 1 : 0); }
   for (let i = 0; i < 5; i++) s.ph[i] += GO[i];
-  for (let f = 0; f < 2; f++) { s.at[f] += RUN[f] + ((RUN[f] * s.gust) >> 11); if (s.at[f] >= 65536) s.at[f] -= 65536, s.n[f]++; }
+  const pace = k[1] < 512 ? mix(140, 256, k[1] >> 1) : mix(256, 480, (k[1] - 512) >> 1); // so that a few wide dunes and many close ones cross the panel alike
+  for (let f = 0; f < 2; f++) { s.at[f] += (RUN[f] * pace * (2048 + s.gust)) >> 19; if (s.at[f] >= 65536) s.at[f] -= 65536, s.n[f]++; }
   s.gust -= (s.gust >> 7) + (s.gust > 0 ? 1 : 0);
 }
 export function setup() {}
@@ -75,60 +77,60 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   const s = params.st, { k, A, B, LIT, Y, base, pa, pb, pc, gust } = s;
   if (s.reach !== k[3]) { s.reach = k[3]; const t = Math.abs(k[3]), Q = REACH[k[3] < 0 ? 0 : 2]; for (let i = 0; i <= 256; i++) LIT[i] = mix(REACH[1][i], Q[i], t); }
-  const line = Math.max(0, -k[0]), arch = Math.max(0, k[0]), full = Math.max(0, k[3]), thin = Math.max(0, -k[3]);
-  const gap = k[1] < 512 ? mix(20500, 14800, k[1] >> 1) : mix(14800, 9000, (k[1] - 512) >> 1); // from one wide crest to the next, 256ths of an LED
-  const tall = mix(256, 130, k[1] >> 2), tilt = (line * 150) >> 8, half = 28000 + tilt * 32, blow = 256 - ((Math.max(0, k[1] - 512) * 5) >> 4);
-  const longest = mix(mix(13000, 16000, full), 8200, thin), short = mix(mix(4600, 6400, full), 2600, thin), cap = mix(mix(1024, 840, full), 1300, thin); // how far the light reaches on a wide slope and on a half moon, and how bright it is
+  if (s.colour !== k[2]) s.colour = k[2], paint(COL, SUN, k[2]), paint(DIM, DUSK, k[2]);
+  const flex = k[0] + 256, full = Math.max(0, k[3]), less = Math.max(0, -k[3]), thin = (less * (768 - less)) >> 9;
+  const gap = k[1] < 512 ? mix(27000, 13000, k[1] >> 1) : mix(13000, 5400, (k[1] - 512) >> 1); // from one wide crest to the next, 256ths of an LED
+  const longest = Math.min(thin ? mix(12000, 2600, thin) : mix(12000, 24000, full), (gap * mix(178, 204, full)) >> 8), short = mix(mix(4600, 6400, full), 1800, thin); // how far the light reaches on a wide slope and on a ridge
+  const bend = (flex * 2300) >> 8, wave = (((flex * flex) >> 9) * 4200) >> 9, own = (Math.min(1500, gap >> 3) * flex) >> 8, arch = mix(300, 1000, Math.min(256, flex)), room = 18384 + bend + wave + own; // how far a crest swings, and how far from the middle of the panel one can stand and still be seen
+  const few = clip((gap - 6500) >> 4, 0, 256), blow = 256 - ((Math.max(0, k[1] - 512) * 5) >> 4); // there is no room for ridges when the dunes are many
   let m = 0, wide = 0;
-  for (let f = 0; f < 2; f++) {
-    const G = f ? (gap * 170) >> 8 : gap, far = Math.trunc(half / G) + 1;
-    for (let j = -far; j <= far && m < MAX; j++, m++) {
+  for (let f = 0; f < (few ? 2 : 1); f++) {
+    const G = f ? (gap * 170) >> 8 : gap, up = Math.trunc(room / G) + 1, down = Math.trunc((room + longest) / G) + 1;
+    for (let j = -up; j <= down && m < MAX; j++, m++) {
       const h = hash((j - s.n[f]) * 2 + f + s.seed);
-      base[m] = 16384 + j * G + ((s.at[f] * (G >> 4)) >> 12) + ((((h & 255) - 128) * G) >> 11), pb[m] = 470 + ((h >>> 23) & 255), pc[m] = 16 + ((h >>> 8) & 31), pa[m] = f ? 16384 - pc[m] * pb[m] : (h >>> 8) & 65535;
+      base[m] = 16384 + j * G + ((s.at[f] * (G >> 4)) >> 12) + ((((h & 255) - 128) * G) >> 11), pb[m] = 340 + ((h >>> 24) & 127), pc[m] = 16 + ((h >>> 8) & 31), pa[m] = f ? 16384 - pc[m] * pb[m] : (h >>> 8) & 65535;
     }
     if (!f) wide = m;
   }
   const p0 = s.ph[0] >>> 16, p1 = 65536 - (s.ph[1] >>> 16), p2 = s.ph[2] >>> 14, p3 = s.ph[2] >>> 15;
-  const bend = (mix(mix(3400, 2300, line), 900, arch) * tall) >> 8, own = (mix(mix(1500, 900, line), 800, arch) * tall) >> 8, horns = (arch * 8 * tall) >> 8, moon = (mix(2300, 900, line) * tall) >> 8;
   const crest = (i, x) => { // where a crest is in this column, 256ths of an LED
-    const y = base[i] + ((sin(x * 560 + ((base[i] * 3) >> 1) + p0) * bend) >> 14) + (x - 32) * tilt;
-    if (i >= wide) return y - ((sin(x * pb[i] + pa[i]) * moon) >> 14); // a half moon, horns down
-    return y + ((sin(x * 980 + pa[i] + p1) * own) >> 14) + (horns ? (wave(HORN, x * 1500 + pa[i]) * horns) >> 14 : 0);
+    const y = base[i] + ((sin(x * 560 + ((base[i] * 3) >> 1) + p0) * bend) >> 14) + ((sin(x * 1350 + base[i] + p0 + 9000) * wave) >> 14) + (x - 32) * 60;
+    return i < wide ? y + ((sin(x * 980 + pa[i] + p1) * own) >> 14) : y - ((sin(x * pb[i] + pa[i]) * arch) >> 14); // a ridge is a low arch
   };
-  const az = (k[2] < 0 ? mix(5000, -7800, -k[2]) : mix(5000, 8000, k[2])) + ((sin(s.ph[3] >>> 16) * 2600) >> 14), over = (az * 5) >> 2;
-  const sx = sin(az) >> 4, cx = sin(az + 16384) >> 4, dx = -sin(over) >> 4, ex = sin(over + 16384) >> 4;
-  const low = 1160 + Math.max(0, Math.abs(sx) - 440) * 5, sky = (Math.min(1024, Math.abs(sx) * 2) * 7) >> 3;
-  const mx = 26 - ((k[2] * 34) >> 8) + ((sin(s.ph[4] >>> 16) * 9) >> 14), my = 64 + ((sin(s.ph[3] >>> 15) * 34) >> 14);
+  const lean = 86 + ((sin(s.ph[3] >>> 16) * 75) >> 14), mx = 32 + ((sin(s.ph[4] >>> 16) * 16) >> 14), my = 64 + ((sin(s.ph[3] >>> 15) * 34) >> 14); // which light has more, and where both are brightest
   for (let x = -SIDE, p = 0; x < W + SIDE; x++) for (let i = 0; i < MAX; i++, p++) if (i < m) Y[p] = crest(i, x);
-  for (let i = wide; i < m; i++) { // how much of a half moon there is, from where its middle stands between two wide crests
+  for (let i = wide; i < m; i++) { // how much of a ridge there is, from where its middle stands between two wide crests
     const o = (pc[i] + SIDE) * MAX, yc = Y[o + i];
     let w = 0;
     while (w < wide && Y[o + w] <= yc) w++;
-    pc[i] = (smooth(clip(((w ? yc - Y[o + w - 1] : 65536) - 2400) >> 4, 0, 256)) * smooth(clip((longest - 300 - (w < wide ? Y[o + w] - yc : 65536)) * 5 >> 6, 0, 256))) >> 8;
+    const behind = w ? yc - Y[o + w - 1] : 65536, ahead = w < wide ? Y[o + w] - yc : 65536;
+    pc[i] = (((smooth(clip((behind - 2400) >> 4, 0, 256)) * smooth(clip(((longest - 300 - ahead) * 5) >> 6, 0, 256))) >> 8) * ((smooth(clip((ahead - 2000) >> 4, 0, 256)) * few) >> 8)) >> 8;
   }
   for (let x = 0; x < W; x++) {
     const o = (x + SIDE) * MAX, far = SIDE * MAX;
-    A.fill(0), B.fill(0); // the moon's light and the sky's on each LED of this column, of 1024
+    A.fill(0), B.fill(0); // how much of each light falls on each LED of this column, of 1024
     for (let i = 0, w = 0; i < m; i++) {
-      const yc = Y[o + i], steep = clip((Y[o + MAX + i] - Y[o - MAX + i]) >> 1, -2040, 2040), slope = clip(((Y[o + far + i] - Y[o - far + i]) * 57) >> 10, -2040, 2040), q = ROOT[Math.abs(slope) >> 1];
-      const f1 = Math.max(0, (((slope * sx) >> 8) + cx) * q >> 14), f2 = Math.max(0, (((slope * dx) >> 8) + ex) * q >> 14), g = (f1 * f1) >> 10, g2 = (g * g) >> 10, g4 = (g2 * g2) >> 10; // how squarely it faces the moon here, and the sky across from it, of 1024
-      const dy = (yc >> 8) - my, pool = 1024 - Math.min(520, (((x - mx) * (x - mx) * 3 + dy * dy) * 700) >> 13), pond = 1024 - Math.min(740, (((x + mx - 63) * (x + mx - 63) * 3 + dy * dy) * 600) >> 13); // the moon is brightest in one place, the sky across from it, and both wander
-      let a = (((((g * 640 + ((g4 * g4) >> 10) * 384) >> 10) * low) >> 10) * pool) >> 10, c = (((((f2 * f2) >> 10) * sky) >> 10) * pond) >> 10, long = longest, shade = 0;
+      const yc = Y[o + i];
+      let long = longest, shade = 0, e = 256;
       if (i < wide) {
         if (i) long = Math.min(long, yc - Y[o + i - 1]);
         if (long < 256) continue;
       } else {
+        if (pc[i] < 8) continue;
         while (w < wide && Y[o + w] <= yc) w++;
         while (w > 0 && Y[o + w - 1] > yc) w--;
         const behind = w ? yc - Y[o + w - 1] : 65536, ahead = w < wide ? Y[o + w] - yc : 65536; // from the wide crest it left, and to the one it climbs to
-        const ends = smooth(clip(((sin(x * pb[i] + pa[i]) + mix(7000, 16000, line)) * 45) >> 12, 0, 256));
-        const e = (((pc[i] * ends) >> 8) * smooth(clip((ahead - 1100) >> 3, 0, 256)) * smooth(clip((behind - 1200) >> 4, 0, 256))) >> 16;
+        const ends = smooth(clip(((sin(x * pb[i] + pa[i]) + 7000) * 45) >> 12, 0, 256));
+        e = (((pc[i] * ends) >> 8) * smooth(clip((ahead - 1100) >> 3, 0, 256)) * smooth(clip((behind - 1200) >> 4, 0, 256))) >> 16;
         if (e < 8) continue;
-        a = (a * e * 17) >> 12, c = (c * e * 17) >> 12, long = mix(1300, short, ends), shade = (e * smooth(clip((ahead - 1700) >> 4, 0, 256))) >> 8;
+        long = mix(1300, short, ends), shade = (e * smooth(clip((ahead - 1700) >> 4, 0, 256))) >> 8;
       }
-      c = (c * Math.min(1024, 1300 - a)) >> 10;
       if (yc < -13000 || yc - long > 32768) continue;
-      a = Math.min(1023, (a * cap) >> 10), c = Math.min(1023, (c * cap) >> 10);
+      const steep = clip((Y[o + MAX + i] - Y[o - MAX + i]) >> 1, -2040, 2040), slope = clip(((Y[o + far + i] - Y[o - far + i]) * 57) >> 10, -2040, 2040), dy = (yc >> 8) - my;
+      const share = smooth(clip(lean + ((slope * 90) >> 8) + x * 2, 0, 256)), glow = ((1024 - Math.min(420, ((x - mx) * (x - mx) * 2 + dy * dy) >> 4)) * e) >> 8; // of the light that is the sun's, and how much light there is
+      let a = (glow * share) >> 8, c = (glow * (256 - share)) >> 8;
+      const both = Math.min(a, c) >> 2;
+      a = Math.min(1023, a + both), c = Math.min(1023, c + both);
       if (shade) for (let v = Math.max(0, (yc + 128) >> 8), last = Math.min(H - 1, (yc + 2900) >> 8); v <= last; v++) { // its shadow on the slope in front of it
         const u = clip(256 - (((v * 256 - yc) * 22) >> 8), 0, 256), left = 1024 - ((((u * u) >> 8) * shade * 15) >> 10);
         A[v] = (A[v] * left) >> 10, B[v] = (B[v] * left) >> 10;
