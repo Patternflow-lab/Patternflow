@@ -25,7 +25,7 @@ const N = 31, EDGE = 10 * ONE, DW = 84 * ONE, DH = 168 * ONE, FILL = 1700, LEAST
 const GO = [4785000, 3304000, 2621000, 1253000, 945600, 1139000, 2392000, 2017000, 1511000, 1327000, 1093000]; // how far each slow angle turns in a tick, 2^32 to a turn: three swells, the lamp across and down, two of the currents, the lamp's second way across and down, and the other two currents
 const OPEN = [0, 41, 81, 0, 16, 0, 0, 90, 200, 0, 64]; // where each one opens, 256 to a turn
 const SWELL = [[330, 600, 49152], [-690, 400, 36044], [730, 890, 26214]]; // each swell of the tide: 65536ths of a turn for an LED across and down, and how high it is
-const EDGES = 600; // how sharply blue goes over to pink, 256ths
+const EDGES = 400; // how sharply blue goes over to pink, 256ths
 const REACH = 1024; // how far the lamp's light goes, squared, in sixteens
 const STEPS = 128, GLOW = 400; // how finely a drop is worked out from its middle out, and how far its light goes past where the next one begins, 256ths
 const HOOPS = [[0, 4096, 4096], [1600, 1300, 2300], [2130, 1000, 1400], [2450, 680, 830], [2640, 450, 450]]; // by the first knob, five stops: how far out a drop is brightest, 4096 to its edge, and how far its light fades over inwards and outwards from there
@@ -59,9 +59,9 @@ SIN[1024] = SIN[512] = 0;
 for (let i = 0, g = 16777216; i < REACH; i++) POOL[i] = 150 + ((g * 106) >> 24), g = m24(g, 16721296); // the light at each distance from the lamp, 256 to all of it
 for (let i = 0; i < STEPS; i++) Q[i] = root((2 * i + 1) * 65536); // how far out each step of a drop is, 4096 to its edge
 for (let i = 0; i <= 256; i++) {
-  const a = (i * i) >> 8, b = 256 - i;
-  DOME[i] = (255 * (256 - a) * (256 - a)) >> 16; // how light goes from the brightest part of a drop to its edge
-  SIDES[i] = ((256 - a) << 16) | (256 - ((b * b) >> 8)); // how much of it is blue and how much pink, by where the tide is
+  const a = 256 - ((i * i) >> 8), part = (v) => { const t = Math.min(256, (v * 5) >> 2); return (t * t * (768 - 2 * t)) >> 16; };
+  DOME[i] = (255 * a * a) >> 16; // how light goes from the brightest part of a drop to its edge
+  SIDES[i] = (part(256 - i) << 16) | part(i); // how much of it is blue and how much pink, by where the tide is: over two thirds of each where they meet
 }
 const SIZE = new Int32Array(N), NEAR = new Int32Array(256); // how large each drop is beside the others, and how much one swells by how far it is from the lamp, squared
 for (let i = 0; i < N; i++) { const h = (i * 40503 + 9000) & 65535; SIZE[i] = 36000 + mul(mul(mul(h, h), h), 60000); }

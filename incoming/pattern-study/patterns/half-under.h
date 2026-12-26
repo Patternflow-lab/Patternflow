@@ -46,7 +46,7 @@ constexpr int32_t ANGLES = 11;
 static const uint32_t GO[ANGLES] = {4785000, 3304000, 2621000, 1253000, 945600, 1139000, 2392000, 2017000, 1511000, 1327000, 1093000};  // how far each slow angle turns in a tick, 2^32 to a turn
 static const uint8_t OPEN_[ANGLES] = {0, 41, 81, 0, 16, 0, 0, 90, 200, 0, 64};  // where each one opens, 256 to a turn
 static const int32_t SWELL[3][3] = {{330, 600, 49152}, {-690, 400, 36044}, {730, 890, 26214}};  // each swell of the tide: 65536ths of a turn for an LED across and down, and how high it is
-constexpr int32_t EDGES = 600;   // how sharply blue goes over to pink, 256ths
+constexpr int32_t EDGES = 400;   // how sharply blue goes over to pink, 256ths
 constexpr int32_t REACH = 1024;  // how far the lamp's light goes, squared, in sixteens
 constexpr int32_t STEPS = 128, GLOW = 400;  // how finely a drop is worked out from its middle out, and how far its light goes past where the next one begins, 256ths
 static const int32_t HOOPS[5][3] = {{0, 4096, 4096}, {1600, 1300, 2300}, {2130, 1000, 1400}, {2450, 680, 830}, {2640, 450, 450}};  // by the first knob, five stops: how far out a drop is brightest, 4096 to its edge, and how far its light fades over inwards and outwards from there
@@ -120,9 +120,9 @@ void setup() {
   for (int32_t i = 0; i < REACH; i++) POOL[i] = (int16_t)(150 + ((g * 106) >> 24)), g = m24(g, 16721296);  // the light at each distance from the lamp, 256 to all of it
   for (int32_t i = 0; i < STEPS; i++) Q[i] = (int16_t)root((uint32_t)(2 * i + 1) * 65536u);  // how far out each step of a drop is, 4096 to its edge
   for (int32_t i = 0; i <= 256; i++) {
-    const int32_t a = (i * i) >> 8, b = 256 - i;
-    DOME[i] = (int16_t)((255 * (256 - a) * (256 - a)) >> 16);  // how light goes from the brightest part of a drop to its edge
-    SIDES[i] = ((uint32_t)(256 - a) << 16) | (uint32_t)(256 - ((b * b) >> 8));  // how much of it is blue and how much pink, by where the tide is
+    const int32_t a = 256 - ((i * i) >> 8), t = imin(256, ((256 - i) * 5) >> 2), u = imin(256, (i * 5) >> 2);
+    DOME[i] = (int16_t)((255 * a * a) >> 16);  // how light goes from the brightest part of a drop to its edge
+    SIDES[i] = ((uint32_t)((t * t * (768 - 2 * t)) >> 16) << 16) | (uint32_t)((u * u * (768 - 2 * u)) >> 16);  // how much of it is blue and how much pink, by where the tide is: over two thirds of each where they meet
   }
   for (int32_t i = 0; i < N; i++) {
     const int32_t h = (i * 40503 + 9000) & 65535;
