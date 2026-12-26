@@ -96,7 +96,7 @@ static void shape(Shape& g) {
   g.c = 2662 + ((at(6) * 490) >> 12), g.d = 2662 + ((at(7) * 490) >> 12);
   g.a = (int32_t)(way[0] >> 8), g.b = (int32_t)(way[1] >> 8), g.e = (int32_t)(way[2] >> 8), g.f = (int32_t)(way[3] >> 8);
   g.turned = k_[0] < 0 ? mix(152, 66, -k_[0]) : mix(152, 232, k_[0]);
-  g.wide = k_[1] < 512 ? mix(2200, 8200, k_[1] - 256) : mix(8200, 10600, k_[1] - 512);  // half its width, 4096ths
+  g.wide = k_[1] < 512 ? mix(2900, 8200, k_[1] - 256) : mix(8200, 10600, k_[1] - 512);  // half its width, 4096ths
 }
 
 // The sheet, part of the way from flat to folded. Every sine in the fold runs along it or across it, so the grains lie in rows and columns and share them: two adds are left for each.
@@ -140,7 +140,7 @@ static void step(int32_t hurry) {
   room += (lit - room) >> 3;
   Shape g;
   shape(g);
-  zoom = clip(zoom + (((k_[1] < 512 ? mix(3400, 5500, k_[1] - 256) : mix(5500, 5700, k_[1] - 512)) - room) >> hurry), 8000, 20000);  // the eye goes nearer or further back, slowly, so that about a third of the panel is dark
+  zoom = clip(zoom + (((k_[1] < 512 ? mix(3400, 5500, k_[1] - 256) : mix(5500, 5700, k_[1] - 512)) - room) >> hurry), 8000, 20000 + imax(0, 8200 - g.wide) * 2);  // the eye goes nearer or further back, slowly, so that about a third of the panel is dark
   const int32_t z = zoom >> 6, sx = (184 * z) >> 8, sy = (176 * z) >> 8;
   gain = (z * z * 24) >> 13;  // and the sheet is as bright from near as from far
   const int32_t ox = viewX >> 6, oy = viewY >> 6, thick = ((g.wide + 1600) * 39) >> 10;  // what a grain weighs: less on a narrow sheet, where they lie closer

@@ -61,7 +61,7 @@ function shape(s) {
   G[2] = 2662 + ((at(6) * 490) >> 12), G[3] = 2662 + ((at(7) * 490) >> 12);
   for (let i = 0; i < 4; i++) G[4 + i] = way[i] >>> 8;
   G[8] = k[0] < 0 ? mix(152, 66, -k[0]) : mix(152, 232, k[0]);
-  G[9] = k[1] < 512 ? mix(2200, 8200, k[1] - 256) : mix(8200, 10600, k[1] - 512); // half its width, 4096ths
+  G[9] = k[1] < 512 ? mix(2900, 8200, k[1] - 256) : mix(8200, 10600, k[1] - 512); // half its width, 4096ths
 }
 // The sheet, part of the way from flat to folded. Every sine in the fold runs along it or across it, so the grains lie in rows and columns and share them: two adds are left for each.
 function across(at, L, i) {
@@ -94,7 +94,7 @@ function step(s, hurry) {
   }
   s.room += (lit - s.room) >> 3;
   shape(s);
-  s.zoom = clip(s.zoom + (((k[1] < 512 ? mix(3400, 5500, k[1] - 256) : mix(5500, 5700, k[1] - 512)) - s.room) >> hurry), 8000, 20000); // the eye goes nearer or further back, slowly, so that about a third of the panel is dark
+  s.zoom = clip(s.zoom + (((k[1] < 512 ? mix(3400, 5500, k[1] - 256) : mix(5500, 5700, k[1] - 512)) - s.room) >> hurry), 8000, 20000 + Math.max(0, 8200 - G[9]) * 2); // the eye goes nearer or further back, slowly, so that about a third of the panel is dark
   const z = s.zoom >> 6, sx = (184 * z) >> 8, sy = (176 * z) >> 8;
   s.gain = (z * z * 24) >> 13; // and the sheet is as bright from near as from far
   const ox = s.ox >> 6, oy = s.oy >> 6, gap = Math.floor(4294967296 / MANY), thick = (G[9] + 1600) * 39 >> 10; // what a grain weighs: less on a narrow sheet, where they lie closer
