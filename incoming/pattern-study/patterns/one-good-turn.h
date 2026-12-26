@@ -39,7 +39,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667;  // a tick is in microseconds, 60 a second
-constexpr int32_t PAST = 16, LONGEST = 20480;  // the clock counts sixteenths of a tick in 20 bits, and nothing is seen for longer than LONGEST of them
+constexpr int32_t PAST = 16, LONGEST = 16384;  // the clock counts sixteenths of a tick in 20 bits, and nothing is seen for longer than LONGEST of them
 constexpr uint32_t CLOCK = 0xfffff, QUARTER = 1073741824;
 constexpr uint32_t HUES[5][6] = {  // five ways to cool, dark to bright
   {0x000000, 0x380c1c, 0x842430, 0xd06438, 0xf0a858, 0xfcdc94}, // gold to garnet
@@ -60,7 +60,7 @@ static int8_t left_[FRAME_H], right_[FRAME_H];  // where in each row the line it
 static uint32_t* mark = nullptr;  // for each LED the moment the line last went over it, 20 bits, how much of the LED it covered, 4, and how strong it was, 8
 static Pose at[2];
 static uint32_t turn = 0, roam = 0, rise = 0, grow = 0, sway = 0, lean = 0, now_ = 0;
-static int32_t k_[4], want[4], acc = 0, run_ = 0, rush = 0, hue = -1000, span_ = 11000, stay = 1525, here = 0;
+static int32_t k_[4], want[4], acc = 0, run_ = 0, rush = 0, hue = -1000, span_ = 10400, stay = 1613, here = 0;
 static bool first = true;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -147,11 +147,11 @@ static void step(int32_t ticks) {
     for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d >> 3; k_[i] += e ? e : (d > 0 ? 1 : 0); }
     run_ -= (run_ + 31) >> 5, rush += (run_ - rush) >> 3;  // a tap
     turn += (uint32_t)(3000000 + sine(sway) * 25 - cosine(turn * 2) * 15 + rush * 65536);  // about 24 seconds a round, and a little quicker standing up, so that the petals with the most room come out widest
-    roam += 843000, rise += 661000, grow += 3076000, sway += 1196000, lean += 1538000;
+    roam += 843000, rise += 661000, grow += 976000, sway += 1196000, lean += 1538000;
     now_ = (now_ + PAST) & CLOCK;
   }
-  const int32_t t = k_[1] - 256;  // how long the light stays: 1.2 seconds, 11, 21
-  span_ = t < 256 ? mix(1152, 11000, t) : mix(11000, 20000, t - 256);
+  const int32_t t = k_[1] - 256;  // how long the light stays: 1.2 seconds, 11, 16
+  span_ = t < 256 ? mix(1152, 10400, t) : mix(10400, 15360, t - 256);
   stay = 16777216 / span_;
   here ^= 1;
   place(at[here]);

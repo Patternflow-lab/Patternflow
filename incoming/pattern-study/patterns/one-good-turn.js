@@ -20,7 +20,7 @@
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
 const W = 64, H = 128, TICK = 16667, QUARTER = 1073741824; // a tick is in microseconds, 60 a second
-const PAST = 16, LONGEST = 20480, CLOCK = 0xfffff; // the clock counts sixteenths of a tick in 20 bits, and nothing is seen for longer than LONGEST of them
+const PAST = 16, LONGEST = 16384, CLOCK = 0xfffff; // the clock counts sixteenths of a tick in 20 bits, and nothing is seen for longer than LONGEST of them
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
 const SIN = new Int16Array(1281); // Q12, Bhaskara's rational sine, a turn and a quarter so that the cosine reads from the same table
@@ -37,7 +37,7 @@ const HUES = [ // five ways to cool, dark to bright
   [0x000000, 0x18205c, 0x3444a8, 0x7478d4, 0xc0a0e0, 0xfcd4dc],
   [0x000000, 0x0c2454, 0x205c98, 0x3c9cbc, 0x78d0c4, 0xd4f4d0],
 ];
-const newState = () => ({ acc: 0, first: 1, k: new Int32Array(4), want: new Int32Array(4), turn: 0, roam: 0, rise: 0, grow: 0, sway: 0, lean: 0, run: 0, rush: 0, now: 0, hue: -1000, at: [pose(), pose()], mark: new Uint32Array(W * H), tint: new Uint32Array(512), from: new Int32Array(H).fill(W), to: new Int32Array(H).fill(-1), light: new Int32Array(513), calm: new Int32Array(513), span: 11000, stay: 1525 });
+const newState = () => ({ acc: 0, first: 1, k: new Int32Array(4), want: new Int32Array(4), turn: 0, roam: 0, rise: 0, grow: 0, sway: 0, lean: 0, run: 0, rush: 0, now: 0, hue: -1000, at: [pose(), pose()], mark: new Uint32Array(W * H), tint: new Uint32Array(512), from: new Int32Array(H).fill(W), to: new Int32Array(H).fill(-1), light: new Int32Array(513), calm: new Int32Array(513), span: 10400, stay: 1613 });
 const pose = () => ({ x: 0, y: 0, c: 0, s: 0, reach: 256, inv: 0, bend: 0, near: 0, steep: 0, tame: 0, along: 0, hx: 0, hy: 0 }); // where the line is: its middle in 256ths of an LED, the way it points, half its length, 2^26 over that, how far it bends, which end is nearer, how steep it gets, how fast the distance to it and the distance along it can change from an LED to the next, both upside down, and the place it turns about
 function place(s, p) {
   const { k } = s, c = cosine(s.turn), n = sine(s.turn);
@@ -100,11 +100,11 @@ function step(s, ticks) {
     for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 3 || (d > 0 ? 1 : 0); }
     s.run -= (s.run + 31) >> 5, s.rush += (s.run - s.rush) >> 3; // a tap
     s.turn = (s.turn + 3000000 + sine(s.sway) * 25 - cosine((s.turn * 2) | 0) * 15 + s.rush * 65536) | 0; // about 24 seconds a round, and a little quicker standing up, so that the petals with the most room come out widest
-    s.roam = (s.roam + 843000) | 0, s.rise = (s.rise + 661000) | 0, s.grow = (s.grow + 3076000) | 0, s.sway = (s.sway + 1196000) | 0, s.lean = (s.lean + 1538000) | 0;
+    s.roam = (s.roam + 843000) | 0, s.rise = (s.rise + 661000) | 0, s.grow = (s.grow + 976000) | 0, s.sway = (s.sway + 1196000) | 0, s.lean = (s.lean + 1538000) | 0;
     s.now = (s.now + PAST) & CLOCK;
   }
-  const t = k[1] - 256; // how long the light stays: 1.2 seconds, 11, 21
-  s.span = t < 256 ? mix(1152, 11000, t) : mix(11000, 20000, t - 256);
+  const t = k[1] - 256; // how long the light stays: 1.2 seconds, 11, 16
+  s.span = t < 256 ? mix(1152, 10400, t) : mix(10400, 15360, t - 256);
   s.stay = Math.floor(16777216 / s.span);
   s.at.reverse();
   place(s, s.at[1]);
