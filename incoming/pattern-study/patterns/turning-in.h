@@ -39,8 +39,8 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667;  // microseconds, 60 ticks a second
 constexpr int32_t FINE = 2, SUB = W_ * FINE;                 // a row is cut this fine to find what hides what
 constexpr int32_t STEPS = 28, FROM = -6900, STRIDE = 1739;  // how many points of a slice are looked at, the angle of the first and the angle between, 65536ths of a turn: the front and a little round either side
-constexpr uint32_t MOON[5] = {0x000000, 0x0c1013, 0x2e3a42, 0x84a0aa, 0xcee2e6};  // what a level of the one light looks like
-constexpr uint32_t WINE[5] = {0x000000, 0x190c10, 0x3e1821, 0x743646, 0xa4626f};  // and of the other
+constexpr uint32_t MOON[5] = {0x000000, 0x130e0e, 0x483836, 0xb09890, 0xf0e0d6};  // what a level of the one light looks like
+constexpr uint32_t WINE[5] = {0x000000, 0x1e090d, 0x4a131d, 0x802a38, 0xa24a56};  // and of the other
 constexpr uint32_t GO[5] = {1690000, 1270000, 950000, 1390000, 2700000};          // the slow angles; the last is the turning
 constexpr int32_t SOFT = 52432;  // 1048576 over how far in from the outline the light comes up, 256ths of the width
 
@@ -153,7 +153,7 @@ static void slice(Slice& o, int32_t y) {
     const int32_t nx = ca + ((a * sa) >> 12), nz = sa - ((a * ca) >> 12), one = UNIT[imin(1023, (a * a + b * b) >> 18)];
     o.x[i] = (cx + ((r * ca) >> 12)) >> 4, o.z[i] = (r * sa) >> 12;  // across, 8ths of a fine column
     const int32_t m = LIFT[clip((((nx * klx + nz * klz + b * 1100) >> 12) * one) >> 14, 0, 1024)];
-    const int32_t n = LIFT[clip((((nx * krx + nz * krz - b * 700) >> 12) * one) >> 14, 0, 1024)] + ((imax(0, nz) * one) >> 17);
+    const int32_t n = LIFT[clip((((nx * krx + nz * krz - b * 700) >> 12) * one) >> 14, 0, 1024)] + ((imax(0, nz) * one) >> 16);
     o.mn[i] = (uint32_t)(m * 524288 + n * 8 + 32 * 65537);  // both lights in one word, 8ths of a level, and four levels up so that a slope rounded down never goes under nothing
   }
 }
@@ -165,8 +165,8 @@ void draw() {
   const int32_t few = imax(0, -k_[0]), many = imax(0, k_[0]), hard = k_[1] - 512, less = 256 - ((many * 150) >> 8), side = k_[3], drift = sin14(p1 + 9000) >> 12;  // many flutes are wrung less
   e2 = few * 6, e3 = ((256 - few - many) * 980) >> 8, e7 = (many * 440) >> 8;  // how deep two, three and seven lobes are cut, Q12
   even = ((400 + (hard < 0 ? (hard * 340) >> 8 : (hard * 240) >> 9)) * less) >> 8, loose = ((70 + (hard < 0 ? (hard * 40) >> 8 : (hard * 20) >> 9)) * less) >> 8;  // how far a slice is turned from the next, the same all the way up, and more in one place than another
-  full = 3968 - ((k_[2] * (k_[2] > 0 ? 320 : 1400)) >> 8) - ((few * 500) >> 8), swell = k_[2] < 0 ? 1500 + ((k_[2] * 1300) >> 8) : 1500 + ((k_[2] * 1500) >> 8);  // the width halfway and how far it goes from there, 256ths of an LED
-  const int32_t la = 1500 + ((side * (side > 0 ? 9500 : 2000)) >> 8), lb = 32200 + ((side * (side > 0 ? 2000 : 9500)) >> 8);  // where the two lamps stand: one comes round to the front and the other stays at its side
+  full = 3968 - ((k_[2] * (k_[2] > 0 ? 320 : 1400)) >> 8) - ((few * 500) >> 8), swell = k_[2] < 0 ? 1200 + ((k_[2] * 1000) >> 8) : 1200 + ((k_[2] * 1800) >> 8);  // the width halfway and how far it goes from there, 256ths of an LED
+  const int32_t la = 2000 + ((side * (side > 0 ? 9500 : 2000)) >> 8), lb = 31600 + ((side * (side > 0 ? 2000 : 9500)) >> 8);  // where the two lamps stand: one comes round to the front and the other stays at its side
   const int32_t near1 = 4096 - ((imax(0, sin14(la)) * 600) >> 14) - imax(0, -side) * 5, near2 = 4096 - ((imax(0, sin14(lb)) * 1200) >> 14) - imax(0, side) * 5;  // the one in front is turned down, or it lights the form flat, and so is the one that stays
   lx = (cos14(la) * near1) >> 14, lz = (sin14(la) * near1) >> 14, rx = (cos14(lb) * near2) >> 14, rz = (sin14(lb) * near2) >> 14;
   Slice *was = &slices[0], *is = &slices[1];
