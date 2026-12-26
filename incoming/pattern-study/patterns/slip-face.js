@@ -6,23 +6,23 @@
 // Author:  patternflow-lab
 // Date:    2026-12-26
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 716; wide crests and half moons, each at their own spacing and speed, lit by how squarely the crest faces the moon in that column, and a half moon takes light from the slope it climbs
+// Lineage: original, pattern round 716; wide crests and half moons, each at their own spacing and speed, lit by how squarely the crest faces the moon there; a half moon shows only on the lit slope it climbs, and takes light from it
 // Round:   716
 // ===============================
 // @matrix 64x128
 // @knobs Crest=-1..1, Dunes=0..4, Moon=-1..1, Reach=-1..1
 // Knob 1: Crest. How the crests lie. At -1 they are long and run down the panel on a slant; at 0 they bend like an S; at 1 every one is a row of horns that point down.
 // Knob 2: Dunes. How many there are. At 0 one wide slope and a half moon or two; at 4 four slopes and more half moons, all flatter.
-// Knob 3: Moon. Where the light comes from. At 0 a little from the left; at -1 from the right, so that the pearl slopes and the violet ones change places; at 1 so far to the left that only the steepest slopes catch it.
+// Knob 3: Moon. Where the light comes from. At 0 a little from the left; at -1 from the right, so that the pearl slopes and the violet ones change places and the brightest place crosses the panel; at 1 so far to the left that the far side goes dark.
 // Knob 4: Reach. How far up from the crest the light reaches. At -1 it is a thread along the edge, at 1 it fills the slope.
 // Buttons: K1 tap sends a gust; the dunes run, and light streams off every crest into the dark and settles in a few seconds.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
-const W = 64, H = 128, TICK = 16667, MAX = 32; // microseconds, 60 ticks a second; the most crests at once
-const PEARL = [0x000000, 0x121617, 0x384848, 0x849894, 0xd0d6c4, 0xfff4dc], VIOLET = [0x000000, 0x15121f, 0x3a3158, 0x6c6393, 0xaaa4c5, 0xe2dff0];
-const GO = [1300000, 830000, 1510000, 470000]; // the slow angles: two bends, the gust's edge, the moon
-const RUN = [44, 140]; // how fast the wide ones and the half moons go, 65536ths a tick of the way from one crest to the next
+const W = 64, H = 128, TICK = 16667, MAX = 32, SIDE = 5; // microseconds, 60 ticks a second; the most crests at once; how far to each side a slope is read, LEDs
+const PEARL = [0x000000, 0x151618, 0x42464a, 0x909490, 0xd6d2be, 0xfff2d8], VIOLET = [0x000000, 0x14121e, 0x383154, 0x68608c, 0xa8a2c0, 0xe2dff0];
+const GO = [1300000, 830000, 1510000, 470000, 610000]; // the slow angles: two bends, the gust's edge, the moon twice
+const RUN = [40, 170]; // how fast the wide ones and the half moons go, 65536ths a tick of the way from one crest to the next
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8); // t in 256ths
@@ -30,10 +30,10 @@ const smooth = (t) => (t * t * (768 - 2 * t)) >> 16; // 0 to 256
 const root = (n) => { let r = 0; for (let b = 1 << 15; b; b >>= 1) if ((r + b) * (r + b) <= n) r += b; return r; };
 const SIN = new Int32Array(1025), HORN = new Int32Array(1025); // Q14: a sine, and as long a row of arches, points down
 for (let i = 0; i <= 512; i++) { const v = i * (512 - i), q = Math.floor((v * 262144) / (1310720 - 4 * v)); SIN[i] = q, SIN[i + 512] = -q; }
-for (let i = 0; i <= 1024; i++) { const v = SIN[i >> 1] >> 2; HORN[i] = 31000 - ((root(v * v + 5000000) * 42000) >> 12); }
+for (let i = 0; i <= 1024; i++) { const v = SIN[i >> 1] >> 2; HORN[i] = 31000 - ((root(v * v + 8000000) * 46000) >> 12); }
 const ROOT = Int32Array.from({ length: 1025 }, (_, i) => Math.floor(134217728 / root((16384 + i * i) * 4096))); // Q14: one over the length of a slope of 1 in 128ths
 const REACH = [0, 1, 2].map(() => new Int32Array(257)); // the light from the foot of a slope to its crest, of 1024: a thread, as it opens, a full slope
-for (let i = 0; i <= 256; i++) { const u = i * 16, v = (u * u) >> 12, w = (v * v) >> 12, z = (w * w) >> 12; REACH[0][i] = z >> 2, REACH[1][i] = (v * 3 + w * 5) >> 5, REACH[2][i] = (u * 3 + v * 5) >> 5; }
+for (let i = 0; i <= 256; i++) { const u = i * 16, v = (u * u) >> 12, w = (v * v) >> 12, z = (w * w) >> 12; REACH[0][i] = (w + z * 3) >> 4, REACH[1][i] = (v * 3 + w * 5) >> 5, REACH[2][i] = (u * 3 + v * 5) >> 5; }
 const wave = (T, a) => { const i = (a >> 6) & 1023; return T[i] + (((T[i + 1] - T[i]) * (a & 63)) >> 6); };
 const sin = (a) => wave(SIN, a);
 const ramp = (S, i) => { // ten bits a channel, so that two add without a carry
@@ -47,13 +47,13 @@ const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math
 
 const ints = (n) => new Int32Array(n);
 const newState = () => ({
-  seed: 1, acc: 0, first: 1, k: ints(4), want: ints(4), ph: new Uint32Array(4), at: ints(2), n: ints(2), gust: 0, reach: 9999, LIT: ints(257), A: ints(H), B: ints(H),
-  y0: ints(MAX), y1: ints(MAX), y2: ints(MAX), base: ints(MAX), pa: ints(MAX),
+  seed: 1, acc: 0, first: 1, k: ints(4), want: ints(4), ph: new Uint32Array(5), at: ints(2), n: ints(2), gust: 0, reach: 9999, LIT: ints(257), A: ints(H), B: ints(H),
+  Y: ints((W + 2 * SIDE) * MAX), base: ints(MAX), pa: ints(MAX), pb: ints(MAX),
 });
 function step(s) {
   const { k } = s;
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 3 || (d > 0 ? 1 : 0); }
-  for (let i = 0; i < 4; i++) s.ph[i] += GO[i];
+  for (let i = 0; i < 5; i++) s.ph[i] += GO[i];
   for (let f = 0; f < 2; f++) { s.at[f] += RUN[f] + ((RUN[f] * s.gust) >> 11); if (s.at[f] >= 65536) s.at[f] -= 65536, s.n[f]++; }
   s.gust -= (s.gust >> 7) + (s.gust > 0 ? 1 : 0);
 }
@@ -73,18 +73,18 @@ export function update(dt, input, params) {
   while (s.acc >= TICK) s.acc -= TICK, step(s);
 }
 export function draw(display, params) {
-  const s = params.st, { k, A, B, LIT, base, pa, gust } = s;
+  const s = params.st, { k, A, B, LIT, Y, base, pa, pb, gust } = s;
   if (s.reach !== k[3]) { s.reach = k[3]; const t = Math.abs(k[3]), Q = REACH[k[3] < 0 ? 0 : 2]; for (let i = 0; i <= 256; i++) LIT[i] = mix(REACH[1][i], Q[i], t); }
   const line = Math.max(0, -k[0]), arch = Math.max(0, k[0]), full = Math.max(0, k[3]), thin = Math.max(0, -k[3]);
   const gap = k[1] < 512 ? mix(21500, 15600, k[1] >> 1) : mix(15600, 9000, (k[1] - 512) >> 1); // from one wide crest to the next, 256ths of an LED
   const tall = mix(256, 130, k[1] >> 2), tilt = (line * 150) >> 8, half = 28000 + tilt * 32, blow = 256 - (Math.max(0, k[1] - 512) >> 2);
-  const longest = mix(mix(13000, 16000, full), 5600, thin), short = mix(mix(4600, 6400, full), 2600, thin), cap = mix(mix(1024, 840, full), 1300, thin); // how far the light reaches on a wide slope and on a half moon, and how bright it is
+  const longest = mix(mix(13000, 16000, full), 6500, thin), short = mix(mix(4600, 6400, full), 2600, thin), cap = mix(mix(1024, 840, full), 1300, thin); // how far the light reaches on a wide slope and on a half moon, and how bright it is
   let m = 0, wide = 0;
   for (let f = 0; f < 2; f++) {
     const G = f ? (gap * 122) >> 8 : gap, far = Math.trunc(half / G) + 1;
     for (let j = -far; j <= far && m < MAX; j++, m++) {
       const h = hash((j - s.n[f]) * 2 + f + s.seed);
-      base[m] = 16384 + j * G + ((s.at[f] * (G >> 4)) >> 12) + ((((h & 255) - 128) * G) >> 11), pa[m] = (h >>> 8) & 65535;
+      base[m] = 16384 + j * G + ((s.at[f] * (G >> 4)) >> 12) + ((((h & 255) - 128) * G) >> 11), pa[m] = (h >>> 8) & 65535, pb[m] = 480 + ((h >>> 23) & 511);
     }
     if (!f) wide = m;
   }
@@ -92,32 +92,33 @@ export function draw(display, params) {
   const bend = (mix(mix(3400, 2300, line), 900, arch) * tall) >> 8, own = (mix(mix(1500, 900, line), 800, arch) * tall) >> 8, horns = (arch * 8 * tall) >> 8, moon = (mix(1900, 700, line) * tall) >> 8;
   const crest = (i, x) => { // where a crest is in this column, 256ths of an LED
     const y = base[i] + ((sin(x * 560 + ((base[i] * 3) >> 1) + p0) * bend) >> 14) + (x - 32) * tilt;
-    if (i >= wide) return y - ((sin(x * 900 + pa[i]) * moon) >> 14); // a half moon, horns down
+    if (i >= wide) return y - ((sin(x * pb[i] + pa[i]) * moon) >> 14); // a half moon, horns down
     return y + ((sin(x * 980 + pa[i] + p1) * own) >> 14) + (horns ? (wave(HORN, x * 1500 + pa[i]) * horns) >> 14 : 0);
   };
-  const az = (k[2] < 0 ? mix(5000, -9400, -k[2]) : mix(5000, 9000, k[2])) + ((sin(s.ph[3] >>> 16) * 2600) >> 14), over = (az * 5) >> 2;
+  const az = (k[2] < 0 ? mix(5000, -9400, -k[2]) : mix(5000, 8400, k[2])) + ((sin(s.ph[3] >>> 16) * 2600) >> 14), over = (az * 5) >> 2;
   const sx = sin(az) >> 4, cx = sin(az + 16384) >> 4, dx = -sin(over) >> 4, ex = sin(over + 16384) >> 4;
-  const low = 1024 + Math.max(0, Math.abs(sx) - 440) * 2, sky = (Math.min(1024, Math.abs(sx) * 2) * 7) >> 3;
-  for (let i = 0; i < m; i++) s.y1[i] = crest(i, -1), s.y2[i] = crest(i, 0);
+  const low = 1024 + Math.max(0, Math.abs(sx) - 440) * 3, sky = (Math.min(1024, Math.abs(sx) * 2) * 7) >> 3;
+  const mx = 24 - ((k[2] * 28) >> 8) + ((sin(s.ph[4] >>> 16) * 9) >> 14), my = 64 + ((sin(s.ph[3] >>> 15) * 34) >> 14);
+  for (let x = -SIDE, p = 0; x < W + SIDE; x++) for (let i = 0; i < MAX; i++, p++) if (i < m) Y[p] = crest(i, x);
   for (let x = 0; x < W; x++) {
-    const was = s.y1, y = s.y2, next = s.y0;
-    s.y0 = was, s.y1 = y, s.y2 = next;
+    const o = (x + SIDE) * MAX, far = SIDE * MAX;
     A.fill(0), B.fill(0); // the moon's light and the sky's on each LED of this column, of 1024
     for (let i = 0, w = 0; i < m; i++) {
-      const yc = y[i], slope = clip(((next[i] = crest(i, x + 1)) - was[i]) >> 1, -2040, 2040), q = ROOT[Math.abs(slope) >> 1];
+      const yc = Y[o + i], steep = clip((Y[o + MAX + i] - Y[o - MAX + i]) >> 1, -2040, 2040), slope = clip(((Y[o + far + i] - Y[o - far + i]) * 205) >> 11, -2040, 2040), q = ROOT[Math.abs(slope) >> 1];
       const f1 = Math.max(0, (((slope * sx) >> 8) + cx) * q >> 14), f2 = Math.max(0, (((slope * dx) >> 8) + ex) * q >> 14), g = (f1 * f1) >> 10, g2 = (g * g) >> 10, g4 = (g2 * g2) >> 10; // how squarely it faces the moon here, and the sky across from it, of 1024
-      let a = (((g * 600 + ((g4 * g4) >> 10) * 424) >> 10) * low) >> 10, c = (((f2 * f2) >> 10) * sky) >> 10, long = longest, shade = 0;
+      const dy = (yc >> 8) - my, pool = 1024 - Math.min(600, (((x - mx) * (x - mx) * 3 + dy * dy) * 700) >> 13); // the moon is brightest in one place, and that place wanders
+      let a = (((((g * 640 + ((g4 * g4) >> 10) * 384) >> 10) * low) >> 10) * pool) >> 10, c = (((f2 * f2) >> 10) * sky) >> 10, long = longest, shade = 0;
       if (i < wide) {
-        if (i) long = Math.min(long, yc - y[i - 1]);
+        if (i) long = Math.min(long, yc - Y[o + i - 1]);
         if (long < 256) continue;
       } else {
-        while (w < wide && y[w] <= yc) w++;
-        while (w > 0 && y[w - 1] > yc) w--;
-        const behind = w ? yc - y[w - 1] : 65536, ahead = w < wide ? y[w] - yc : 65536; // from the wide crest it left, and to the one it climbs to
-        const ends = smooth(clip(((sin(x * 900 + pa[i]) + mix(8000, 17000, line)) * 57) >> 12, 0, 256));
-        const e = (((smooth(clip((behind - 2400) >> 4, 0, 256)) * ends) >> 8) * smooth(clip((ahead - 500) >> 3, 0, 256))) >> 8;
+        while (w < wide && Y[o + w] <= yc) w++;
+        while (w > 0 && Y[o + w - 1] > yc) w--;
+        const behind = w ? yc - Y[o + w - 1] : 65536, ahead = w < wide ? Y[o + w] - yc : 65536; // from the wide crest it left, and to the one it climbs to
+        const ends = smooth(clip(((sin(x * pb[i] + pa[i]) + mix(7000, 16000, line)) * 45) >> 12, 0, 256));
+        const e = (((smooth(clip((behind - 2400) >> 4, 0, 256)) * ends) >> 8) * smooth(clip((ahead - 1100) >> 3, 0, 256)) * smooth(clip((longest - 300 - ahead) * 5 >> 6, 0, 256))) >> 16;
         if (e < 8) continue;
-        a = (a * e * 15) >> 12, c = (c * e * 15) >> 12, long = mix(1300, short, ends), shade = (e * smooth(clip((ahead - 1400) >> 4, 0, 256))) >> 8;
+        a = (a * e * 17) >> 12, c = (c * e * 17) >> 12, long = mix(1300, short, ends), shade = (e * smooth(clip((ahead - 1700) >> 4, 0, 256))) >> 8;
       }
       if (yc < -13000 || yc - long > 32768) continue;
       a = Math.min(1023, (a * cap) >> 10), c = Math.min(1023, (c * cap) >> 10);
@@ -125,7 +126,7 @@ export function draw(display, params) {
         const u = clip(256 - (((v * 256 - yc) * 22) >> 8), 0, 256), left = 1024 - ((((u * u) >> 8) * shade * 15) >> 10);
         A[v] = (A[v] * left) >> 10, B[v] = (B[v] * left) >> 10;
       }
-      const inv = Math.trunc(16777216 / long), soft = Math.min(1600, Math.trunc(5900000 / q)), edge = soft >> 1, sinv = Math.trunc(16777216 / soft);
+      const inv = Math.trunc(16777216 / long), soft = Math.min(1700, Math.trunc(6400000 / ROOT[Math.abs(steep) >> 1])), edge = soft >> 1, sinv = Math.trunc(16777216 / soft);
       for (let v = Math.max(0, (yc - long + 255) >> 8), last = Math.min(H - 1, (yc + edge) >> 8); v <= last; v++) {
         const d = yc - v * 256, e = (LIT[d <= 0 ? 256 : 256 - ((d * inv) >> 16)] * (d >= edge ? 256 : ((d + edge) * sinv) >> 16)) >> 8;
         A[v] = Math.max(A[v], (e * a) >> 10), B[v] = Math.max(B[v], (e * c) >> 10);
