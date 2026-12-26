@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Highly Strung
 // Author:  patternflow-lab
-// Lineage: original, pattern round 706; ruled surfaces, after the string models Theodore Olivier built around 1830 to show how straight lines sweep out a hyperboloid
+// Lineage: original, pattern round 706; ruled surfaces, after the string models Theodore Olivier built around 1830 to show how straight lines sweep out a hyperboloid; new colours and knobs, 26 December
 // Twin:    incoming/pattern-study/patterns/highly-strung.js (the JavaScript is the source of truth)
 //
 // The device's copy of Highly Strung, in the form Pattern Lab's C++ export
@@ -10,14 +10,15 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integers. A tick, 60 a second, moves four knobs, eleven
-// slow angles and the two angles the frames stand at. A frame has 7 to 98
-// threads, each in eight pieces, or in sixteen while it is slack or plucked.
-// The end of a piece takes about twenty-five multiplies and one division for
-// the perspective, and a piece takes one more division for its slope. An LED
-// a thread passes takes seven multiplies for the three LEDs it lights, and
-// they are added into a 32 KB buffer from PSRAM. An LED on the panel then
-// takes two lookups for its brightness and five multiplies for its colour,
-// and a dark one takes none. No libm, and nothing is allocated after setup().
+// slow angles and the two angles the frames stand at. A frame has 5 to 54
+// threads, each in eight pieces, or in sixteen while the bundle swells or is
+// plucked and in twenty-four while it is wound. The end of a piece takes about
+// twenty-five multiplies and one division for the perspective, and a piece
+// takes one more division for its slope. An LED a thread passes takes three
+// multiplies for the three LEDs it lights, and they are added into a 32 KB
+// buffer from PSRAM. An LED on the panel then takes four lookups and four
+// multiplies for its colour, and a dark one takes none. No libm, and nothing is
+// allocated after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -31,33 +32,37 @@
 
 namespace HighlyStrung {
 const char* NAME = "Highly Strung";
-const char* const KNOB_LABELS[4] = {"Frame", "Threads", "Belly", "Throat"};
+const char* const KNOB_LABELS[4] = {"Twist", "Threads", "Belly", "Lean"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t HR = 14;       // half as high as the crown is, LEDs
 constexpr int32_t TICK = 16667;  // microseconds, 60 ticks a second
-static const int16_t MANY[5] = {7, 13, 26, 56, 98};          // threads, at the five whole settings of K2
-static const int16_t BRIGHT[5] = {780, 620, 480, 350, 300};  // how bright one of them is, Q8
+constexpr int JOINTS = 25;       // the most a thread has
+static const int16_t MANY[5] = {5, 9, 18, 32, 54};           // threads, at the five whole settings of K2
+static const int16_t BRIGHT[5] = {960, 880, 780, 660, 540};  // how bright one of them is, Q8
 static const uint8_t FIRST[11] = {247, 48, 74, 86, 37, 79, 94, 134, 34, 216, 0};  // where the slow angles start, 256ths of a turn
-static const uint32_t GO[11] = {1550000, 870000, 1310000, 1700000, 690000, 1090000, 1210000, 1970000, 530000, 1270000, 2600000};  // how far each goes in a tick, 2^32ths of a turn
-static const uint32_t BACK[5] = {0x000000, 0x11212a, 0x2e505e, 0x628d96, 0xc6dad4};
-static const uint32_t FRONT[5] = {0x000000, 0x2b2924, 0x897f6e, 0xd9ccb3, 0xfbf6e9};
+static const int32_t GO[11] = {850000, 480000, 640000, 1020000, 690000, 1090000, 1210000, 1570000, 530000, 970000, -380000};  // how far each goes in a tick, 2^32ths of a turn
+static const uint32_t NEAR[5] = {0x000000, 0x311346, 0x8f2e6d, 0xd16b55, 0xeed19c};  // from dark to light: violet, magenta, orange, gold
+static const uint32_t FAR[5] = {0x000000, 0x181556, 0x4a36a6, 0x8875d0, 0xcbc1ea};   // indigo, violet, lavender
 
-float frameK = 0.0f, threadsK = 2.0f, bellyK = 0.0f, throatK = 0.06f;  // where the Lab opens them
+float twistK = 0.0f, threadsK = 2.0f, bellyK = 0.0f, leanK = 0.06f;  // where the Lab opens them
 
-static int16_t SIN[1025], SOFT[257], GLOW[256], TAP[768];
+static int16_t SIN[1025], SOFT[257], GLOW[256];
 static uint8_t TONE[2048];
-static int32_t PART[2048];
-static uint32_t LB[256], LF[256];
-static uint32_t* L = nullptr;  // the light on each LED in the upper half, and how much of it comes from the front in the lower
+static uint32_t LN[256], LF[256];
+static uint32_t* L = nullptr;  // the light of the near threads on each LED in the upper half, and of the far ones in the lower
 static uint32_t ph[11];
-static int32_t k_[4], want[4], rot, tw, pluck, beat, acc;
+static int32_t k_[4], want[4], rot, tw, way, pluck, beat, acc;
+static int32_t JF[JOINTS], JC[JOINTS], JS[JOINTS], JB[JOINTS], JP[JOINTS];
 static bool fresh = true;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
 static inline int32_t mix(int32_t a, int32_t b, int32_t t) { return a + (((b - a) * t) >> 8); }
+static inline int32_t mag(int32_t v) { return v < 0 ? -v : v; }
+static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
+static inline int32_t most(int32_t a, int32_t b) { return a > b ? a : b; }
+static inline int32_t span(int32_t a, int32_t b) { return a > b ? a + ((b * 3) >> 3) : b + ((a * 3) >> 3); }  // about the root of the sum of their squares
 // the sine and cosine of an angle in 65536ths of a turn, Q14
 static inline int32_t sin16(int32_t a) {
   const int32_t i = (a >> 6) & 1023;
@@ -66,6 +71,7 @@ static inline int32_t sin16(int32_t a) {
 static inline int32_t cos16(int32_t a) { return sin16(a + 16384); }
 static inline int32_t slow(int32_t i) { return sin16((int32_t)(ph[i] >> 16)); }
 static inline int32_t turn(int32_t a) { return ((a & 65535) ^ 32768) - 32768; }  // the short way round, half a turn either way
+static inline int32_t knob(int32_t i) { return (k_[i] + 128) >> 8; }
 
 static void dye(const uint32_t* D, uint32_t* to) {
   for (int32_t v = 0; v < 256; v++) {
@@ -86,50 +92,39 @@ void setup() {
     SIN[i + 512] = -q;
   }
   for (int32_t i = 0; i <= 256; i++) SOFT[i] = (i * i * (768 - 2 * i)) >> 16;
-  for (int32_t i = 0; i < 256; i++) GLOW[i] = 70 + 2662000 / ((110 + i) * (110 + i));  // the lamp's light by the square of the distance, sixteenths of a square LED
-  for (int32_t i = 0; i < 2048; i++) {
-    const int32_t t = (i * 8 * 290) / (i * 8 + 340);  // how much light lies on an LED to how bright it is, so that a crossing of many threads never burns out
-    TONE[i] = t < 255 ? t : 255;
-    PART[i] = 524288 / (i * 8 + 4);
-  }
-  dye(BACK, LB);
-  dye(FRONT, LF);
-  for (int32_t e = 0; e < 256; e++) {  // a thread's light on the three LEDs under it, by where between them it runs, Q8
-    const int32_t f = e - 128;
-    TAP[e * 3] = (((128 - f) >> 1) + (((128 - f) * (128 - f)) >> 9)) >> 1;
-    TAP[e * 3 + 2] = (((128 + f) >> 1) + (((128 + f) * (128 + f)) >> 9)) >> 1;
-    TAP[e * 3 + 1] = 256 - TAP[e * 3] - TAP[e * 3 + 2];
-  }
+  for (int32_t i = 0; i < 256; i++) GLOW[i] = 64 + 2855600 / ((110 + i) * (110 + i));  // the lamp's light by the square of the distance, sixteenths of a square LED
+  for (int32_t i = 0; i < 2048; i++) TONE[i] = least(255, (i * 2320) / (i * 8 + 420));  // how much light lies on an LED to how bright it is, so that a crossing of many threads never burns out
+  dye(NEAR, LN);
+  dye(FAR, LF);
   fresh = true;
 }
 
-// The frame turns, and the twist follows it so that from every side the threads cross on the way down. A hoop only sways, and a crown keeps its twist.
+// The frames turn, and the twist between them follows so that from every side the threads cross on the way up.
+// Half a turn one way is half a turn the other. With K1 or K3 off its rest the bundle keeps to the way it is on, and never passes through its own middle.
 static void aim(int32_t soft) {
-  const int32_t k1 = k_[0] >> 8, spin = (int32_t)(ph[0] >> 16) + ((slow(1) * 13000) >> 14);
-  rot = (rot + (turn((k1 < -128 ? (slow(9) * 5215) >> 14 : spin) - rot) >> soft)) & 65535;
-  int32_t to;
-  if (k1 < -128) to = (int32_t)(ph[8] >> 16);
-  else if (k_[3] > 32768) to = 23500 + ((slow(3) * 3000) >> 14);
-  else if (k1 > 128) to = 23800 + ((slow(3) * 2608) >> 14);
-  else to = 32768 - ((sin16(spin * 2) * 11578) >> 14) + 3000 + ((slow(2) * 2600) >> 14);
-  tw = (tw + (turn(to - tw) >> soft)) & 65535;
+  const int32_t k1 = knob(0), belly = knob(2), spin = (int32_t)(ph[0] >> 16) + ((slow(1) * 13000) >> 14);
+  rot = (rot + (turn(spin - rot) >> soft)) & 65535;
+  int32_t to = 35768 - ((sin16(spin * 2) * 11578) >> 14) + ((slow(2) * 2600) >> 14);
+  if (!soft || (!k1 && !belly && !pluck)) way = to > 32768 ? -1 : 1;
+  if (k1 || belly) to = way < 0 ? most(to, 33768 + belly * 48) : least(to, 31768 - belly * 48);
+  tw += (to - tw) >> soft;
 }
 static void step() {
   for (int32_t i = 0; i < 4; i++) k_[i] += (want[i] - k_[i]) >> 3;
-  for (int32_t i = 0; i < 11; i++) ph[i] += GO[i];
+  for (int32_t i = 0; i < 11; i++) ph[i] += (uint32_t)GO[i];
   aim(4);
   if (pluck) pluck -= (pluck >> 7) + 1, beat = (beat + 1220) & 65535;
 }
 
 void update(float dt, const InputFrame& input) {
-  PFParams::apply(input, 0, &frameK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 0, &twistK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 1, &threadsK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &bellyK, 0.0f, 1.0f, 1.0f / 48.0f);
-  PFParams::apply(input, 3, &throatK, 0.0f, 1.0f, 1.0f / 48.0f);
-  want[0] = clip(PFMath::ifloor(frameK * 256.0f + 0.5f), -256, 256) * 256;
+  PFParams::apply(input, 3, &leanK, 0.0f, 1.0f, 1.0f / 48.0f);
+  want[0] = clip(PFMath::ifloor(twistK * 256.0f + 0.5f), -256, 256) * 256;
   want[1] = clip(PFMath::ifloor(threadsK * 256.0f + 0.5f), 0, 1024) * 256;
   want[2] = clip(PFMath::ifloor(bellyK * 256.0f + 0.5f), 0, 256) * 256;
-  want[3] = clip(PFMath::ifloor(throatK * 256.0f + 0.5f), 0, 256) * 256;
+  want[3] = clip(PFMath::ifloor(leanK * 256.0f + 0.5f), 0, 256) * 256;
   if (!L) return;
   if (fresh) {
     fresh = false;
@@ -148,9 +143,9 @@ static inline void swap(int32_t& a, int32_t& b) {
   a = b, b = t;
 }
 // One piece of a thread, from one place to another, Q8 LED. v is its light and g how near it is.
+// Half the light goes on the LED it runs through and the rest on the two beside it, by where between them it runs, so a thread slides and never hops.
 static void line(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t v0, int32_t v1, int32_t g0, int32_t g1) {
-  const int32_t dx = x1 - x0, dy = y1 - y0;
-  const bool steep = (dy < 0 ? -dy : dy) >= (dx < 0 ? -dx : dx);
+  const bool steep = mag(y1 - y0) >= mag(x1 - x0);
   int32_t a0 = steep ? y0 : x0, a1 = steep ? y1 : x1, b0 = steep ? x0 : y0, b1 = steep ? x1 : y1;
   if (a0 > a1) swap(a0, a1), swap(b0, b1), swap(v0, v1), swap(g0, g1);
   const int32_t n = a1 - a0, far = steep ? FRAME_H : FRAME_W, wide = steep ? FRAME_W : FRAME_H, on = steep ? FRAME_W : 1, over = steep ? 1 : FRAME_W;
@@ -162,74 +157,77 @@ static void line(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t v0, int
   const int32_t db = ((b1 - b0) * rec) >> 14, dv = ((v1 - v0) * (rec >> 6)) >> 6, dg = ((g1 - g0) * (rec >> 6)) >> 6;
   int32_t b = b0 * 64 + ((db * (at >> 4)) >> 4) + 8192, v = v0 * 256 + ((dv >> 4) * (at >> 4)), g = g0 * 256 + ((dg >> 4) * (at >> 4));
   for (int32_t i = a * on; a < end; a++, i += on, b += db, v += dv, g += dg) {
-    const int32_t c = b >> 14, vv = v >> 8, gg = clip(g >> 8, 0, 256);
+    const int32_t c = b >> 14, vv = v >> 8;
     if (c < 0 || c >= wide || vv <= 0) continue;
-    const int16_t* t = TAP + ((b >> 6) & 255) * 3;
+    const uint32_t near = (uint32_t)(vv * clip(g >> 8, 0, 256)) >> 8, w = (near << 16) + vv - near, f = (b >> 6) & 255;
+    const uint32_t part = (((near * f) >> 8) << 16) + (((vv - near) * f) >> 8);
     uint32_t* to = L + i + c * over;
-    int32_t w = (vv * t[1]) >> 7;
-    to[0] += ((uint32_t)w << 16) + ((w * gg) >> 8);
-    if (c) w = (vv * t[0]) >> 7, to[-over] += ((uint32_t)w << 16) + ((w * gg) >> 8);
-    if (c < wide - 1) w = (vv * t[2]) >> 7, to[over] += ((uint32_t)w << 16) + ((w * gg) >> 8);
+    to[0] += w;
+    if (c < wide - 1) to[over] += part;
+    if (c) to[-over] += w - part;
   }
 }
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!L) return;
-  const int32_t k1 = k_[0] >> 8, k2 = k_[1] >> 8, belly = SOFT[k_[2] >> 8], throat = SOFT[clip((((k_[3] >> 8) - 15) * 272) >> 8, 0, 256)];
-  const int32_t rosette = SOFT[clip(k1, 0, 256)], oval = SOFT[clip(-k1, 0, 256)];
-  const int32_t kn = k2 >> 8 < 3 ? k2 >> 8 : 3, kf = k2 - kn * 256, few = mix(MANY[kn], MANY[kn + 1], kf), N = few + ((few * oval) >> 8) < 98 ? few + ((few * oval) >> 8) : 98;  // the hoop takes twice as many
-  const int32_t each = (mix(BRIGHT[kn], BRIGHT[kn + 1], kf) * (256 - ((oval * 60) >> 8))) >> 8;
-  // how the frame stands
-  const int32_t lean = (((slow(5) * 3546) >> 14) * (((((256 - rosette) * (256 - oval)) >> 8) * (((256 - throat) * (256 - belly)) >> 8)) >> 8)) >> 8;
-  const int32_t nod = mix(mix(mix(2295 + ((slow(4) * 1043) >> 14), 9909 + ((slow(3) * 3651) >> 14), rosette), 0, oval), 14811 + ((slow(4) * 1252) >> 14), throat);
-  const int32_t cr = cos16(rot), sr = sin16(rot), cl = cos16(lean), sl = sin16(lean), cn = cos16(nod), sn = sin16(nod);
-  const int32_t high = mix(mix(72 * 256 - belly * 10, HR * 256, rosette), 0, oval), far = mix(262, 819, throat);
-  const int32_t flat = (mix(159, 0, rosette) * (256 - ((throat * 160) >> 8))) >> 8, pole = 256 - ((belly * 190) >> 8);  // 256 is a bar, 0 a ring
-  const int32_t size = mix(23 * 256, 29 * 256, rosette);
-  const int32_t wide = mix((((size * (256 + flat)) >> 8) * pole) >> 8, 30 * 256, oval), thin = mix((((size * (256 - flat)) >> 8) * pole) >> 8, 8 * 256, oval), tall = (58 * 256 * oval) >> 8;
-  const int32_t wide1 = mix(thin, wide, oval), thin1 = mix(wide, thin, oval);
-  const int32_t lx = 8192 + ((slow(7) * 3072) >> 14), ly = 16384 + ((slow(6) * 9216) >> 14), lit = (((each * (256 + (pluck >> 4))) >> 8) * (256 + ((oval + throat) >> 1))) >> 8;
-  const int32_t dim = ((256 - oval) * (256 - rosette)) >> 9;
-  const int32_t more = 256 + ((((slow(8) * 60) >> 14) * (256 - oval)) >> 8), less = 512 - more;  // one end is wider than the other, and which one changes
-  const int32_t tie = (3500 * (256 - oval)) >> 8;  // how much they crowd to one side
-  const int32_t M = belly || pluck ? 4 : 3, slide = (int32_t)(ph[10] >> 16);
+  const int32_t k1 = knob(0), k2 = knob(1), belly = knob(2), k4 = knob(3);
+  const int32_t half = clip(256 + k1, 0, 256), wind = clip(k1, 0, 256);  // how much of the first half turn there is, and how much is wound on after it
+  const int32_t kn = least(3, k2 >> 8), kf = k2 - kn * 256, all = mix(MANY[kn], MANY[kn + 1], kf);
+  const int32_t N = all - ((all * ((wind * belly) >> 8)) >> 9), each = mix(BRIGHT[kn], BRIGHT[kn + 1], kf);  // wound and swollen at once they would lie on top of each other
+  // how the bundle stands
+  const int32_t twist = way < 0 ? tw - 65536 : tw;
+  const int32_t lean = (((((slow(5) * 3546) >> 14) * (256 - belly)) >> 8) * (256 - (k4 >> 1)) >> 8) - (((k4 - 15) * 11800) >> 8), nod = 2295 + ((slow(4) * 1043) >> 14);
+  const int32_t cl = cos16(lean), sl = sin16(lean), cn = cos16(nod), sn = sin16(nod);
+  // the frames: 256 is a bar and 0 a ring, and one end is wider than the other, and which one changes
+  const int32_t flat = (((160 * half) >> 8) * (256 - ((belly * 170) >> 8))) >> 8, size = ((23 * 256 + (256 - half) * 5 - wind * 9) * (256 - ((belly * 140) >> 8))) >> 8;
+  const int32_t wide = (size * (256 + flat)) >> 8, thin = (size * (256 - flat)) >> 8, more = 256 + ((slow(8) * 60) >> 14), less = 512 - more;
+  const int32_t part = (half * (256 - wind)) >> 8, bar = (way * 16384 * part) >> 8, off = ((twist - way * 16384) * part) >> 8, mid = (bar + off) >> 1;
+  const int32_t cb = cos16(bar), sb = sin16(bar);
+  // The waist is nearer the frame that is seen end on. A quarter of that is taken back while the bundle stands, and all of it once it lies down.
+  const int32_t c0 = mag(cos16(rot)), s0 = mag(sin16(rot)), w0 = span((wide >> 6) * c0, (thin >> 6) * s0) >> 8, w1 = span((wide >> 6) * s0, (thin >> 6) * c0) >> 8;
+  const int32_t waist = ((w0 - w1) * 256) / (w0 + w1 + 1);
+  const int32_t lift = (((((waist * 72 * part) >> 8) * (256 - belly)) >> 8) * (64 + ((192 * k4) >> 8))) >> 8;
+  // the light: a lamp that wanders, and more on the near side
+  const int32_t lx = 8192 + ((slow(7) * 3072) >> 14), ly = 16384 + ((slow(6) * 9216) >> 14), lit = (((each * (256 + (pluck >> 4))) >> 8) * (256 + ((belly * 26) >> 8))) >> 8;
+  const int32_t cage = (most(belly, 256 - half) * 60) >> 8, back = 90 - cage, front = 166 + cage;
+  const int32_t M = wind ? 24 : belly || pluck ? 16 : 8, run = 280 + ((90 * (256 - wind)) >> 8), slide = (int32_t)(ph[10] >> 16);  // the threads run on past their frames
+  // what each joint of a thread shares with the same joint of the others: how far up it is, how far round it is wound, how far out it is pushed, and how it shakes
+  for (int32_t j = 0; j <= M; j++) {
+    const int32_t f = (j * 512) / M - 256, r = rot + ((f * wind * way * 14) >> 4), m = cos16(f * 64);
+    JF[j] = (f * run) >> 8, JC[j] = cos16(r), JS[j] = sin16(r);
+    JB[j] = (((((m * m) >> 14) * belly) >> 8) * 3) >> 3, JP[j] = sin16((f + 256) * 192);
+  }
   memset(L, 0, FRAME_W * FRAME_H * sizeof(uint32_t));
   for (int32_t i = 0; i < N; i++) {
-    const int32_t e = (i * 65536) / N + slide, a = e + ((sin16(e - (int32_t)(ph[9] >> 16)) * tie) >> 14), b = a + ((a * oval) >> 8) + tw;
-    const int32_t ca = cos16(a), sa = sin16(a), cb = cos16(b), sb = sin16(b);
-    const int32_t x0 = (((ca * wide) >> 14) * more) >> 8, y0 = ((sa * tall) >> 14) - high, z0 = (((sa * thin) >> 14) * more) >> 8;
-    const int32_t x1 = (((cb * wide1) >> 14) * less) >> 8, y1 = ((sb * tall) >> 14) + high, z1 = (((sb * thin1) >> 14) * less) >> 8;
+    const int32_t e = (i * 65536) / N + slide, a = e + ((sin16(e - (int32_t)(ph[9] >> 16)) * 3500) >> 14), b = a + off, d = a + mid;
+    const int32_t x0 = (((cos16(a) * wide) >> 14) * more) >> 8, z0 = (((sin16(a) * thin) >> 14) * more) >> 8;
+    const int32_t xx = (((cos16(b) * wide) >> 14) * less) >> 8, zz = (((sin16(b) * thin) >> 14) * less) >> 8;
+    const int32_t x1 = (xx * cb - zz * sb) >> 14, z1 = (xx * sb + zz * cb) >> 14, cd = cos16(d), sd = sin16(d);
+    const int32_t mx = (x0 + x1) >> 1, dx = (x1 - x0) >> 1, mz = (z0 + z1) >> 1, dz = (z1 - z0) >> 1, shake = (pluck * sin16(beat + a * 2)) >> 14;
     int32_t px = 0, py = 0, pv = 0, pg = 0;
-    for (int32_t j = 0; j <= 1 << M; j++) {
-      int32_t X = x0 + (((x1 - x0) * j) >> M), Z = z0 + (((z1 - z0) * j) >> M);
-      const int32_t Y = y0 + (((y1 - y0) * j) >> M);
-      if (M == 4) {
-        const int32_t am = a + j * 1700;
-        const int32_t off = (((belly * 34) * sin16(j * 2048)) >> 14) + ((((pluck * sin16(j * 6144)) >> 14) * sin16(beat + a * 2)) >> 14);
-        X += (cos16(am) * off) >> 14, Z += (sin16(am) * off) >> 14;
-      }
-      const int32_t x = (X * cr - Z * sr) >> 14, z2 = (X * sr + Z * cr) >> 14, y = (Y * cn - z2 * sn) >> 14, z = (Y * sn + z2 * cn) >> 14;
-      const int32_t deep = 4096 - ((z * far) >> 12), p = 16777216 / (deep > 820 ? deep : 820);
+    for (int32_t j = 0; j <= M; j++) {
+      const int32_t f = JF[j], out = JB[j] + ((shake * JP[j]) >> 14);
+      const int32_t X = mx + ((dx * f) >> 8) + ((cd * out) >> 14), Z = mz + ((dz * f) >> 8) + ((sd * out) >> 14), Y = 72 * f - lift;
+      const int32_t x = (X * JC[j] - Z * JS[j]) >> 14, u = (X * JS[j] + Z * JC[j]) >> 14, y = (Y * cn - u * sn) >> 14, z = (Y * sn + u * cn) >> 14;
+      const int32_t p = 16777216 / most(820, 4096 - ((z * 262) >> 12));
       const int32_t qx = 8192 + ((((x * cl - y * sl) >> 14) * p) >> 12), qy = 16384 + ((((x * sl + y * cl) >> 14) * p) >> 12);
       const int32_t g = SOFT[clip(((z + 7168) * 73) >> 12, 0, 256)];
-      const int32_t ex = clip((qx - lx) >> 6, -300, 300), ey = clip(((qy - ly) * 205) >> 14, -300, 300), ez = z >> 6, d = (ex * ex + ey * ey + ez * ez) >> 8;
-      int32_t v = (((GLOW[d < 255 ? d : 255] * (128 + ((128 * g) >> 8))) >> 8) * lit) >> 8;
-      if (!j || j == 1 << M) v -= (v * dim) >> 8;
+      const int32_t ex = clip((qx - lx) >> 6, -300, 300), ey = clip(((qy - ly) * 205) >> 14, -300, 300), ez = z >> 6;
+      const int32_t v = (((GLOW[least(255, (ex * ex + ey * ey + ez * ez) >> 8)] * (back + ((front * g) >> 8))) >> 8) * lit) >> 8;
       if (j) line(px, py, qx, qy, pv, v, pg, g);
       px = qx, py = qy, pv = v, pg = g;
     }
   }
+  // The near threads cover the far ones: where they are bright little of the far light comes through, and where they are not the two add up.
   const uint32_t* p = L;
   for (int32_t y = 0; y < FRAME_H; y++)
     for (int32_t x = 0; x < FRAME_W; x++, p++) {
-      int32_t l = *p >> 16, n = *p & 65535;
-      if (l < 8) continue;
-      if (l > 16383) l >>= 2, n >>= 2;
-      const int32_t t = TONE[l >> 3], q = (n * PART[l >> 3]) >> 11, g = q < 256 ? q : 256;
-      const int32_t u = (t * (184 + ((72 * g) >> 8))) >> 8;
-      const uint32_t A = LB[u], B = LF[u];
-      PFCanvas::setPixel(x, y, mix(A >> 16, B >> 16, g), mix((A >> 8) & 255, (B >> 8) & 255, g), mix(A & 255, B & 255, g));
+      if (!*p) continue;
+      const int32_t u = TONE[least(2047, *p >> 19)], k = 256 - u;
+      const uint32_t A = LN[u], B = LF[TONE[least(2047, ((*p & 65535) * 35) >> 9)]];
+      if (!A && !B) continue;
+      PFCanvas::setPixel(x, y, least(255, (A >> 16) + (((B >> 16) * k) >> 8)), least(255, ((A >> 8) & 255) + ((((B >> 8) & 255) * k) >> 8)), least(255, (A & 255) + (((B & 255) * k) >> 8)));
     }
   PFCanvas::present();
 }
