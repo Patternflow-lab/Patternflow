@@ -49,9 +49,9 @@ struct Ridge { int32_t over[3], glow[3], run[3], cool, lean, bend[3]; };
 constexpr int32_t NX = 17, NY = 33, N = 5, LEAD = 2;
 constexpr Ridge RIDGE[N] = {  // front to back, the lead in the middle: how far over it in LEDs, how bright and how far its light runs down in 16ths of an LED, each with the second knob at the left, in the middle and at the right; then how cool its light is, how it slants against the lead and how much of each wave it takes
   {{-110, -54, -42}, {0, 120, 140}, {400, 400, 300}, 400, -20, {230, 180, 60}},
-  {{-88, -28, -21}, {0, 235, 235}, {500, 500, 340}, 160, 31, {256, 180, 64}},
+  {{-88, -28, -21}, {0, 235, 235}, {500, 500, 340}, 240, 31, {256, 180, 64}},
   {{0, 0, 0}, {256, 256, 256}, {1200, 760, 500}, 0, 0, {256, 256, 256}},
-  {{92, 23, 17}, {0, 190, 190}, {460, 460, 310}, 250, -64, {256, 205, 128}},
+  {{92, 23, 17}, {0, 190, 190}, {460, 460, 310}, 280, -64, {256, 205, 128}},
   {{120, 44, 33}, {0, 110, 120}, {380, 380, 270}, 440, 26, {230, 180, 60}},
 };
 constexpr uint32_t PEARL[5] = {0x000000, 0x441828, 0xb4505c, 0xf8a488, 0xffe2c0};
@@ -60,9 +60,9 @@ constexpr uint32_t INDIGO[5] = {0x000000, 0x1c1452, 0x462d98, 0x7054c2, 0xa48ad8
 constexpr uint32_t GOLD[5] = {0x000000, 0x40200c, 0xa85c1c, 0xeca444, 0xffe09c};
 constexpr uint32_t CORAL[5] = {0x000000, 0x4c1820, 0xb03840, 0xec7064, 0xffc0a0};
 constexpr uint32_t PLUM[5] = {0x000000, 0x361236, 0x7c2f72, 0xb45fa0, 0xdc9ac4};
-constexpr uint32_t HONEY[5] = {0x000000, 0x3a2c10, 0x9c7830, 0xe4bc68, 0xfff0c8};
-constexpr uint32_t SAGE[5] = {0x000000, 0x0a2c20, 0x1c6c50, 0x54b090, 0xb0e4d0};
-constexpr uint32_t TARN[5] = {0x000000, 0x061c30, 0x0e4468, 0x2c80a8, 0x8cc8dc};
+constexpr uint32_t HONEY[5] = {0x000000, 0x58340c, 0xd48c28, 0xfcc458, 0xffeec0};
+constexpr uint32_t SAGE[5] = {0x000000, 0x0c4838, 0x14a080, 0x4cccac, 0xbcf4e0};
+constexpr uint32_t TARN[5] = {0x000000, 0x082858, 0x105cb0, 0x3498e8, 0x9cd8f8};
 constexpr uint32_t JADE[5] = {0x000000, 0x0c3428, 0x2c8468, 0x78ccac, 0xd8f4e0};
 constexpr uint32_t ICE[5] = {0x000000, 0x10303c, 0x3088a0, 0x74ccdc, 0xd4f8f4};
 constexpr uint32_t LAKE[5] = {0x000000, 0x121c51, 0x22509e, 0x3c86d2, 0x90ccec};

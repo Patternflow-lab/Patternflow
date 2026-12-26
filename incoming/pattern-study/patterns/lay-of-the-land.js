@@ -44,13 +44,13 @@ const WAVE = [ // the three waves that bend the land: length as 2^32 over LEDs, 
 ];
 const RIDGE = [ // front to back, the lead in the middle: how far over it in LEDs, how bright and how far its light runs down in 16ths of an LED, each with the second knob at the left, in the middle and at the right; then how cool its light is, how it slants against the lead and how much of each wave it takes
   { over: [-110, -54, -42], glow: [0, 120, 140], run: [400, 400, 300], cool: 400, lean: -20, bend: [230, 180, 60] },
-  { over: [-88, -28, -21], glow: [0, 235, 235], run: [500, 500, 340], cool: 160, lean: 31, bend: [256, 180, 64] },
+  { over: [-88, -28, -21], glow: [0, 235, 235], run: [500, 500, 340], cool: 240, lean: 31, bend: [256, 180, 64] },
   { over: [0, 0, 0], glow: [256, 256, 256], run: [1200, 760, 500], cool: 0, lean: 0, bend: [256, 256, 256] },
-  { over: [92, 23, 17], glow: [0, 190, 190], run: [460, 460, 310], cool: 250, lean: -64, bend: [256, 205, 128] },
+  { over: [92, 23, 17], glow: [0, 190, 190], run: [460, 460, 310], cool: 280, lean: -64, bend: [256, 205, 128] },
   { over: [120, 44, 33], glow: [0, 110, 120], run: [380, 380, 270], cool: 440, lean: 26, bend: [230, 180, 60] },
 ];
 const PEARL = [0x000000, 0x441828, 0xb4505c, 0xf8a488, 0xffe2c0], ORCHID = [0x000000, 0x2e0f4c, 0x722e98, 0xaa5ac2, 0xd49ae0], INDIGO = [0x000000, 0x1c1452, 0x462d98, 0x7054c2, 0xa48ad8], GOLD = [0x000000, 0x40200c, 0xa85c1c, 0xeca444, 0xffe09c], CORAL = [0x000000, 0x4c1820, 0xb03840, 0xec7064, 0xffc0a0], PLUM = [0x000000, 0x361236, 0x7c2f72, 0xb45fa0, 0xdc9ac4];
-const HONEY = [0x000000, 0x3a2c10, 0x9c7830, 0xe4bc68, 0xfff0c8], SAGE = [0x000000, 0x0a2c20, 0x1c6c50, 0x54b090, 0xb0e4d0], TARN = [0x000000, 0x061c30, 0x0e4468, 0x2c80a8, 0x8cc8dc], JADE = [0x000000, 0x0c3428, 0x2c8468, 0x78ccac, 0xd8f4e0], ICE = [0x000000, 0x10303c, 0x3088a0, 0x74ccdc, 0xd4f8f4], LAKE = [0x000000, 0x121c51, 0x22509e, 0x3c86d2, 0x90ccec];
+const HONEY = [0x000000, 0x58340c, 0xd48c28, 0xfcc458, 0xffeec0], SAGE = [0x000000, 0x0c4838, 0x14a080, 0x4cccac, 0xbcf4e0], TARN = [0x000000, 0x082858, 0x105cb0, 0x3498e8, 0x9cd8f8], JADE = [0x000000, 0x0c3428, 0x2c8468, 0x78ccac, 0xd8f4e0], ICE = [0x000000, 0x10303c, 0x3088a0, 0x74ccdc, 0xd4f8f4], LAKE = [0x000000, 0x121c51, 0x22509e, 0x3c86d2, 0x90ccec];
 const COOL = [ // the light's own colours from dark to bright, those it cools through and the last of them, at five places of the last knob
   [PEARL, ORCHID, INDIGO], [GOLD, CORAL, PLUM], [HONEY, SAGE, TARN], [JADE, LAKE, INDIGO], [ICE, LAKE, INDIGO],
 ];
