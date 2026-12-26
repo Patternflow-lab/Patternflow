@@ -28,7 +28,7 @@ const sin = (a) => { const i = (a >> 6) & 1023; return SIN[i] + (((SIN[i + 1] - 
 const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
 // Of every pane: which way it lies from the middle, 65536ths of a turn, which light it takes, which way the third knob leans it, and how much further out than the others it stands, 256ths of an LED.
 const LIES = [27000, 6200, 50900], KIND = [0, 1, 1], LEAN = [30, -34, -6], OUT = [-900, 300, 500];
-const SWAY = [743000, 611000, 883000], HEAVE = [5230000, 4870000, 5630000], LAMP = [3970000, 3130000, 3490000]; // how fast each swings, breathes and has its lamp go along its edge, 4294967296ths of a turn in a tick
+const SWAY = [691000, 487000, 569000], HEAVE = [5230000, 4870000, 5630000], LAMP = [3370000, 2230000, 2570000]; // how fast each swings, breathes and has its lamp go along its edge, 4294967296ths of a turn in a tick
 const NEAR = 80, WHOLE = NEAR + 24; // how far outside its edge a pane begins to shade what is behind it, and where it is whole, eighths of an LED
 const EDGE = new Int32Array(WHOLE), KEEP = new Int32Array(WHOLE), RIM = new Int32Array(WHOLE); // how much of a pane there is, soft over two LEDs, how much it lets through of what is behind it, 256ths, and how much brighter its very edge is, 1024ths
 for (let i = 0; i < WHOLE; i++) {
@@ -38,17 +38,17 @@ for (let i = 0; i < WHOLE; i++) {
 }
 const GLOW = Int32Array.from({ length: 512 }, (_, i) => (i < 256 ? 690 + ((SIN[i * 4] * 333) >> 14) : 800 + ((SIN[(i - 256) * 4] * 200) >> 14))); // how bright the lamp behind an edge leaves it, 1023rds: the first pane's comes and goes the most
 const WARM = [ // what a level of light looks like going up, for five places of the last knob
-  [0x000000, 0x102b33, 0x24645f, 0x45a78a, 0xd3f1d8], // sea green
-  [0x000000, 0x301515, 0x804f2c, 0xd3a758, 0xf6e8c6], // brass
-  [0x000000, 0x34131b, 0x833837, 0xd28d57, 0xf4e1bf], // gold out of oxblood
-  [0x000000, 0x331324, 0x873849, 0xd17b67, 0xf5e2cc], // coral
-  [0x000000, 0x30102e, 0x852f56, 0xce6b78, 0xf3d8ce], // rose
+  [0x000000, 0x102b33, 0x24645f, 0x45a78a, 0xa1d7bd], // sea green
+  [0x000000, 0x301515, 0x804f2c, 0xd3a758, 0xead19f], // brass
+  [0x000000, 0x34131b, 0x833837, 0xd28d57, 0xe8c49b], // gold out of oxblood
+  [0x000000, 0x331324, 0x873849, 0xd17b67, 0xe9bea9], // coral
+  [0x000000, 0x30102e, 0x852f56, 0xce6b78, 0xe6b3b0], // rose
 ], COOL = [
-  [0x000000, 0x111c3c, 0x264c7b, 0x4c8fbb, 0xc6e6eb], // deep blue
-  [0x000000, 0x1a1035, 0x47306c, 0x7b5b9d, 0xdcc6e1], // dusk
-  [0x000000, 0x2a0e18, 0x712a3a, 0xb05e61, 0xebbfae], // garnet
-  [0x000000, 0x231132, 0x5c305e, 0x9e5b85, 0xe7bfbf], // plum
-  [0x000000, 0x201136, 0x553269, 0x95629a, 0xe3c0d6], // violet
+  [0x000000, 0x111c3c, 0x264c7b, 0x4c8fbb, 0x9cc8db], // deep blue
+  [0x000000, 0x1a1035, 0x47306c, 0x7b5b9d, 0xbaa1c9], // dusk
+  [0x000000, 0x2a0e18, 0x712a3a, 0xb05e61, 0xd69d93], // garnet
+  [0x000000, 0x231132, 0x5c305e, 0x9e5b85, 0xce9cab], // plum
+  [0x000000, 0x201136, 0x553269, 0x95629a, 0xc89fc2], // violet
 ];
 const ints = (n) => new Int32Array(n);
 const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), sway: new Uint32Array(NP), heave: new Uint32Array(NP), lamp: new Uint32Array(NP), way: new Uint32Array(7), push: 0, back: 0, hue: -1000, a: ints(W), b: ints(W), one: new Uint32Array(1024), two: new Uint32Array(1024) });
@@ -96,7 +96,7 @@ export function draw(display, params) {
   const fall = Math.floor(1048576 / (k[1] < 512 ? 320 + ((k[1] * 768) >> 9) : 1088 + k[1] - 512)), cx = 8192 + ((at(s.way[0]) * 1300) >> 14), cy = 16384 + ((at(s.way[1]) * 3000) >> 14); // where the middle is, 256ths of an LED
   const breath = (at(s.way[3]) * 1100 + at(s.way[4]) * 900) >> 14, room = (k[0] < 0 ? mix(2800, 0, -k[0]) : mix(2800, 4500, k[0])) + breath - ((s.back * 5) >> 3), turn = (at(s.way[2]) * 2800) >> 14;
   for (let i = 0; i < NP; i++) {
-    const way = (LIES[i] + k[2] * LEAN[i] + turn + ((at(s.sway[i]) * 3300) >> 14)) & 65535, x = sin(way + 16384), y = sin(way); // which way out of the room, Q14
+    const way = (LIES[i] + k[2] * LEAN[i] + turn + ((at(s.sway[i]) * (i ? 2000 : 4600)) >> 14)) & 65535, x = sin(way + 16384), y = sin(way); // which way out of the room, Q14
     const wide = Math.abs(x) + ((Math.abs(y) * 7) >> 2), far = ((room * wide) >> 14) + ((at(s.heave[i]) * 1100) >> 14) + OUT[i]; // the room is longer than it is wide
     LIT[i] = i ? 910 + (((i === 1 ? 1 : -1) * at(s.way[5]) * 220) >> 14) : 1040 + ((at(s.way[6]) * 80) >> 14); // the first pane leads; of the other two one is always going as the other comes, so the room never shuts
     BOW[i] = 600 + ((at(s.way[6] + i * 1431655765) * 1400) >> 14); // how far the edge falls back at its ends, 4194304ths of an LED at an LED from its middle
