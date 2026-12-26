@@ -41,7 +41,7 @@ constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, WAVES = 9, RINGS = 3
 constexpr uint32_t HIGH_[5] = {0x000000, 0x080b0f, 0x56626a, 0xc6c4b8, 0xf8ecd8};    // what a level of the high moon looks like
 constexpr uint32_t LOW_[5] = {0x000000, 0x140c0d, 0x48302c, 0xa07662, 0xe8caa8};     // and of the moon just up
 constexpr int32_t LONG_[WAVES] = {87, 148, 210, 271, 333, 394, 456, 517, 579};  // how many waves of a train there are to a stretch of water, 256ths
-constexpr int32_t SIDE[WAVES] = {-120, 330, -260, 180, 420, -380, 90, 300, -200};  // how much a train comes from the side, 1024ths
+constexpr int32_t SIDE[WAVES] = {-70, 200, -160, 110, 250, -230, 50, 180, -120};  // how much a train comes from the side, 1024ths
 constexpr int32_t TALL[WAVES] = {512, 371, 291, 239, 203, 177, 156, 140, 127};  // how steep it is, 1024ths
 constexpr uint32_t GO[4] = {860000, 1490000, 610000, 1130000};  // the slow angles, 4294967296ths of a turn in a tick
 
@@ -112,7 +112,7 @@ void setup() {
 
 // How many waves there are to a stretch, 256ths.
 static int32_t wide() {
-  const int32_t s = k_[1] < 512 ? 150 + (((k_[1] - 256) * 106) >> 8) : 285 + (((k_[1] - 512) * 150) >> 8);
+  const int32_t s = k_[1] < 512 ? 150 + (((k_[1] - 256) * 106) >> 8) : 270 + (((k_[1] - 512) * 150) >> 8);
   return k_[2] > 0 ? (s * (256 + k_[2])) >> 8 : s;
 }
 
@@ -129,6 +129,12 @@ static inline void slopes(uint32_t* at, const uint32_t* by, const int32_t* side,
     const int32_t v = SIN[at[i] >> 22];
     at[i] += by[i], a += v * side[i], c += v * tilt[i];
   }
+}
+
+// How much of the path's own light there is so far from its middle.
+static inline int32_t dim(int32_t off, int32_t turn) {
+  const int32_t p = (off * turn) >> 16;
+  return BELL[imin(1023, (p * p) >> 14)];
 }
 
 static void step() {
@@ -182,12 +188,12 @@ void draw() {
   if (!moon) return;
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t p0 = (int32_t)(ph[0] >> 16), p1 = (int32_t)(ph[1] >> 16), p2 = (int32_t)(ph[2] >> 16), p3 = (int32_t)(ph[3] >> 16);
-  const int32_t low = imax(0, -k_[3]), high = imax(0, k_[3]);
+  const int32_t low = imax(0, -k_[3]), high = imax(0, k_[3]), wind = imax(0, k_[0]), fine = 60 + ((wind * 40) >> 8);
   tint(low);
-  const int32_t top = 4400 - k_[2] * (k_[2] < 0 ? 46 : 36), grow = wide();  // where the far edge of the water is, 256ths of an LED
+  const int32_t top = 2600 - k_[2] * (k_[2] < 0 ? 46 : 36), grow = wide();  // where the far edge of the water is, 256ths of an LED
   const int32_t mid = ((17664 - top) / 102), el = imax(70, mid + 36 + ((k_[3] * 90) >> 8) + ((sin14(p0) * 26) >> 14));  // how near the middle of the panel is, and where the moon would lie on still water
-  const int32_t mx = 8900 - k_[3] * 7 + ((sin14(p1) * 1100) >> 14), span = 256 + ((high * 130) >> 8) - ((low * 90) >> 8) + ((imax(0, k_[0]) * 400) >> 8), lum = 232 + ((sin14(p2) * 24) >> 14);
-  const int32_t rough = k_[0] < 0 ? 256 + ((k_[0] * 165) >> 8) : 256 + ((k_[0] * 40) >> 8);
+  const int32_t mx = 8300 - k_[3] * 7 + ((sin14(p1) * 600) >> 14), span = 256 + ((high * 130) >> 8) - ((low * 90) >> 8) + ((wind * 400) >> 8), lum = 232 + ((sin14(p2) * 24) >> 14);
+  const int32_t rough = k_[0] < 0 ? 195 + ((k_[0] * 105) >> 8) : 195 + ((k_[0] * 40) >> 8);
   const int32_t cy = 78, cx = 30, nc = ((cy * 256 + 1408 - top) / 102);  // where a stone falls
   for (int32_t y = 0; y < H_; y++) {
     const int32_t d = y * 256 + 128 - top;  // from the far edge
@@ -197,7 +203,7 @@ void draw() {
     int32_t n = 0, m = 0, reach = 2048, side[WAVES], tilt[WAVES];
     uint32_t at[WAVES], by[WAVES];
     for (int32_t i = 0; i < WAVES; i++) {
-      const int32_t w = (LONG_[i] * grow) >> 8, u = (w * (z >> 6) * 56) >> 18;  // far waves are too fine to see one by one
+      const int32_t w = (LONG_[i] * grow) >> 8, u = (w * (z >> 6) * fine) >> 18;  // far waves are too fine to see one by one
       const int32_t h = (((((TALL[i] * gust) >> 8) * (256 + ((k_[0] * (i - 3) * (k_[0] < 0 ? 22 : -8)) >> 8))) >> 8) * (16777216 / (4096 + u * u))) >> 12;
       if (h < 8) continue;
       by[n] = (uint32_t)((w * SIDE[i] * 22) >> 10) * (uint32_t)z, at[n] = (uint32_t)(w * 2249) * (uint32_t)z + wave[i] - by[n] * 32u;
@@ -205,8 +211,8 @@ void draw() {
       if (i < 4) m = n;
     }
     const int32_t turn = (67108864 / (((4400 + near * 19) * span) >> 8)), az0 = (near - el) * 3;  // one over how wide the path is here
-    const int32_t keen = 256 + ((imin(near, 235 - ((k_[2] * 60) >> 8)) * (1000 - imax(0, k_[0]) * 2)) >> 8), edge = imin(256, d >> 4);  // the far edge is lost in the dark
-    const int32_t lost = imax(0, 256 - near), slip = ((((sin14(d * 13 + p0) * 1500) >> 14) + ((sin14(d * 29 - p2 * 3) * 900) >> 14)) * (90 + lost)) >> 8, calm = 256 - (((sin14(d * 21 + p1 * 2) + sin14(d * 9 - p3) + 32768) * 200) >> 24), bright = ((edge * calm) >> 8) * lum;
+    const int32_t keen = 256 + ((imin(near, 235 - ((k_[2] * 60) >> 8)) * (900 - wind)) >> 8), edge = imin(256, d >> 4);  // the far edge is lost in the dark
+    const int32_t steep = 500 + near * 6, dark = (4190208 / keen), lost = imax(0, 256 - near), slip = ((((sin14(d * 13 + p0) * 900) >> 14) + ((sin14(d * 29 - p2 * 3) * 600) >> 14)) * (90 + lost)) >> 8, calm = 256 - (((sin14(d * 21 + p1 * 2) + sin14(d * 9 - p3) + 32768) * 200) >> 24), bright = ((edge * calm) >> 8) * lum;
     int32_t rings = 0;
     Ring o[RINGS];
     for (int32_t i = 0; i < RINGS; i++) {
@@ -219,23 +225,30 @@ void draw() {
     for (int32_t i = 0; i < n; i++) at[i] += by[i] * (uint32_t)x0, by[i] <<= 2;
     int32_t a, b, c, a4, b4, c4;
     slopes(at, by, side, tilt, m, n, a, b, c);
+    const int32_t from = 128 - mx - slip;
+    int32_t body = dim(x0 * 256 + from, turn);
     for (int32_t x = x0; x <= x1; x += 4, a = a4, b = b4, c = c4) {  // the waves are added up at every fourth LED, and run straight between
       slopes(at, by, side, tilt, m, n, a4, b4, c4);
-      const int32_t da = (a4 - a) >> 2, db = (b4 - b) >> 2, dc = (c4 - c) >> 2;
-      for (int32_t q = x; q < x + 4; q++, a += da, b += db, c += dc) {
-        int32_t sx = a, sz = b + c, blur = 0;
+      const int32_t da = (a4 - a) >> 2, db = (b4 - b) >> 2, dc = (c4 - c) >> 2, there = dim((x + 4) * 256 + from, turn), slope = (there - body) >> 2;
+      for (int32_t q = x; q < x + 4; q++, a += da, b += db, c += dc, body += slope) {
+        int32_t sx = a, sz = b + c, blur = 0, sharp = keen, shine = bright;
         for (int32_t j = 0; j < rings; j++) {
           const int32_t R = o[j].R, dv = o[j].dv, r = o[j].r, one = o[j].one, amp = o[j].amp;
           const int32_t du = ((q - cx) * r) >> 5, off = clip(du * du + dv * dv - R * R, -512 * R, 512 * R);
           const int32_t in = 128 + (((off >> 2) * one) >> 16), e = (RING[in] * amp) >> 10;
           sx += e * ((du * one) >> 6), sz += e * ((dv * one) >> 6), blur += (HUSH[in] * amp) >> 10;
         }
-        const int32_t ax = clip(((q * 256 + 128 - mx - slip) * turn) >> 16, -8000, 8000) - (((sx >> 14) * 563) >> 8), az = az0 - (((sz >> 14) * 243) >> 8);  // how far the water is from the tilt that would show the moon
-        const int32_t g = BELL[imin(1023, (imin(16384, (ax * ax + ((az * az) >> 8) * (500 + near * 6)) >> 8) * (keen - (((keen - 130) * imin(1024, (blur * 300) >> 8)) >> 10))) >> 12)];
-        const int32_t v = (((g * clip(1023 + (((c >> 14) * 350) >> 8), 480, 1023)) >> 10) * (bright - ((bright * imin(1024, blur)) >> 12))) >> 16;  // the moon is whitest on the small crests
-        if (v < 150) continue;  // under what the panel shows
+        if (blur) blur = imin(1024, blur), sharp -= ((keen - 130) * imin(1024, (blur * 300) >> 8)) >> 10, shine -= (bright * blur) >> 12;
+        const int32_t az = az0 - (((sz >> 14) * 243) >> 8), up = (((az * az) >> 8) * steep) >> 8;  // how far the water is from the tilt that would show the moon
+        if (!blur && up > dark) continue;  // this water is turned away from it
+        const int32_t ax = (((q * 256 + from) * turn) >> 16) - (((sx >> 14) * 563) >> 8), far = up + ((ax * ax) >> 8);
+        if (!blur && far > dark) continue;
+        const int32_t g = BELL[imin(1023, (imin(16384, far) * sharp) >> 12)];
+        const int32_t v = imin(1023, (((g * clip(1023 + (((c >> 14) * 350) >> 8), 480, 1023) + ((body * clip(500 + (((sz >> 14) * 300) >> 8), 60, 1000)) >> 10) * 240) >> 10) * shine) >> 16);  // the moon is whitest on the small crests, and what the finest ripples scatter lies dim under it all along the path
+        if (v < 230) continue;  // under what the panel shows
         PFCanvas::setPixel(q, y, (uint8_t)(moon[v] >> 16), (uint8_t)(moon[v] >> 8), (uint8_t)moon[v]);
       }
+      body = there;
     }
   }
   PFCanvas::present();

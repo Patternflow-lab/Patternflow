@@ -23,7 +23,7 @@ const W = 64, H = 128, TICK = 16667, WAVES = 9, RINGS = 3; // microseconds, 60 t
 const HIGH = [0x000000, 0x080b0f, 0x56626a, 0xc6c4b8, 0xf8ecd8]; // what a level of the high moon looks like
 const LOW = [0x000000, 0x140c0d, 0x48302c, 0xa07662, 0xe8caa8]; // and of the moon just up
 const LONG = [87, 148, 210, 271, 333, 394, 456, 517, 579]; // how many waves of a train there are to a stretch of water, 256ths
-const SIDE = [-120, 330, -260, 180, 420, -380, 90, 300, -200]; // how much a train comes from the side, 1024ths
+const SIDE = [-70, 200, -160, 110, 250, -230, 50, 180, -120]; // how much a train comes from the side, 1024ths
 const TALL = [512, 371, 291, 239, 203, 177, 156, 140, 127]; // how steep it is, 1024ths
 const GO = [860000, 1490000, 610000, 1130000]; // the slow angles, 4294967296ths of a turn in a tick
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -45,7 +45,7 @@ const HUSH = Int32Array.from({ length: 257 }, (_, i) => { const d = i - 128; ret
 const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
 const ints = (n) => new Int32Array(n);
 const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), ph: new Uint32Array(4), wave: new Uint32Array(WAVES), age: ints(RINGS).fill(1 << 20), next: 0, stir: 0, hue: -1, moon: new Uint32Array(1024), at: ints(WAVES), by: ints(WAVES), tilt: ints(WAVES), side: ints(WAVES), sum: ints(3), rows: Array.from({ length: RINGS }, () => ints(5)) });
-const wide = (k) => { const s = k[1] < 512 ? 150 + (((k[1] - 256) * 106) >> 8) : 285 + (((k[1] - 512) * 150) >> 8); return k[2] > 0 ? (s * (256 + k[2])) >> 8 : s; }; // how many waves there are to a stretch, 256ths
+const wide = (k) => { const s = k[1] < 512 ? 150 + (((k[1] - 256) * 106) >> 8) : 270 + (((k[1] - 512) * 150) >> 8); return k[2] > 0 ? (s * (256 + k[2])) >> 8 : s; }; // how many waves there are to a stretch, 256ths
 
 function slopes(s, m, n) { // how far the water is tilted at one LED: to the side, and toward the eye by the long trains and by the short ones
   const { at, by, side, tilt, sum } = s;
@@ -81,15 +81,15 @@ export function update(dt, input, params) {
 }
 export function draw(display, params) {
   const s = params.st, { k, wave, at, by, tilt, side, moon } = s, [p0, p1, p2, p3] = Array.from(s.ph, (v) => v >>> 16);
-  const low = Math.max(0, -k[3]), high = Math.max(0, k[3]);
+  const low = Math.max(0, -k[3]), high = Math.max(0, k[3]), wind = Math.max(0, k[0]), fine = 60 + ((wind * 40) >> 8);
   if (s.hue !== low) { // the moon's colour for its height
     s.hue = low;
     for (let i = 0; i < 1024; i++) { let c = 0; for (let b = 16; b >= 0; b -= 8) { const p = (WHITE[i] >> b) & 255, q = (COPPER[i] >> b) & 255; c = (c << 8) | (p + (((q - p) * low) >> 8)); } moon[i] = c; }
   }
-  const top = 4400 - k[2] * (k[2] < 0 ? 46 : 36), grow = wide(k); // where the far edge of the water is, 256ths of an LED
+  const top = 2600 - k[2] * (k[2] < 0 ? 46 : 36), grow = wide(k); // where the far edge of the water is, 256ths of an LED
   const mid = Math.floor((17664 - top) / 102), el = Math.max(70, mid + 36 + ((k[3] * 90) >> 8) + ((sin(p0) * 26) >> 14)); // how near the middle of the panel is, and where the moon would lie on still water
-  const mx = 8900 - k[3] * 7 + ((sin(p1) * 1100) >> 14), span = 256 + ((high * 130) >> 8) - ((low * 90) >> 8) + ((Math.max(0, k[0]) * 400) >> 8), lum = 232 + ((sin(p2) * 24) >> 14);
-  const rough = k[0] < 0 ? 256 + ((k[0] * 165) >> 8) : 256 + ((k[0] * 40) >> 8);
+  const mx = 8300 - k[3] * 7 + ((sin(p1) * 600) >> 14), span = 256 + ((high * 130) >> 8) - ((low * 90) >> 8) + ((wind * 400) >> 8), lum = 232 + ((sin(p2) * 24) >> 14);
+  const rough = k[0] < 0 ? 195 + ((k[0] * 105) >> 8) : 195 + ((k[0] * 40) >> 8);
   const cy = 78, cx = 30, nc = Math.floor((cy * 256 + 1408 - top) / 102); // where a stone falls
   for (let y = 0; y < H; y++) {
     const d = y * 256 + 128 - top; // from the far edge
@@ -98,7 +98,7 @@ export function draw(display, params) {
     const gust = (rough * (218 + ((sin(p3 + near * 90) * 64) >> 14))) >> 8;
     let n = 0, m = 0, reach = 2048; // how far to the side of the path the water can still be tilted to the moon
     for (let i = 0; i < WAVES; i++) {
-      const w = (LONG[i] * grow) >> 8, u = (w * (z >> 6) * 56) >> 18; // far waves are too fine to see one by one
+      const w = (LONG[i] * grow) >> 8, u = (w * (z >> 6) * fine) >> 18; // far waves are too fine to see one by one
       const h = (((((TALL[i] * gust) >> 8) * (256 + ((k[0] * (i - 3) * (k[0] < 0 ? 22 : -8)) >> 8))) >> 8) * Math.floor(16777216 / (4096 + u * u))) >> 12;
       if (h < 8) continue;
       by[n] = Math.imul((w * SIDE[i] * 22) >> 10, z), at[n] = (Math.imul(w * 2249, z) + wave[i] - Math.imul(by[n], 32)) | 0;
@@ -106,8 +106,8 @@ export function draw(display, params) {
       if (i < 4) m = n;
     }
     const turn = Math.floor(67108864 / (((4400 + near * 19) * span) >> 8)), az0 = (near - el) * 3; // one over how wide the path is here
-    const keen = 256 + ((Math.min(near, 235 - ((k[2] * 60) >> 8)) * (1000 - Math.max(0, k[0]) * 2)) >> 8), edge = Math.min(256, d >> 4); // the far edge is lost in the dark
-    const lost = Math.max(0, 256 - near), slip = ((((sin(d * 13 + p0) * 1500) >> 14) + ((sin(d * 29 - p2 * 3) * 900) >> 14)) * (90 + lost)) >> 8, calm = 256 - (((sin(d * 21 + p1 * 2) + sin(d * 9 - p3) + 32768) * 200) >> 24), bright = ((edge * calm) >> 8) * lum;
+    const keen = 256 + ((Math.min(near, 235 - ((k[2] * 60) >> 8)) * (900 - wind)) >> 8), edge = Math.min(256, d >> 4); // the far edge is lost in the dark
+    const steep = 500 + near * 6, dark = Math.floor(4190208 / keen), lost = Math.max(0, 256 - near), slip = ((((sin(d * 13 + p0) * 900) >> 14) + ((sin(d * 29 - p2 * 3) * 600) >> 14)) * (90 + lost)) >> 8, calm = 256 - (((sin(d * 21 + p1 * 2) + sin(d * 9 - p3) + 32768) * 200) >> 24), bright = ((edge * calm) >> 8) * lum;
     let rings = 0;
     for (let i = 0; i < RINGS; i++) {
       const R = 16 + ((s.age[i] * 9) >> 2), r = Math.floor((nc * 256) / near), dv = ((y - cy) * r * 13) >> 8; // the ring's radius, eighths of an LED
@@ -118,23 +118,30 @@ export function draw(display, params) {
     const half = Math.floor((reach << 8) / turn) + 1, on = (mx + slip) >> 8, x0 = Math.max(0, on - half) & ~3, x1 = Math.min(W - 1, on + half);
     for (let i = 0; i < n; i++) at[i] = (at[i] + Math.imul(by[i], x0)) | 0, by[i] <<= 2;
     slopes(s, m, n);
+    const from = 128 - mx - slip, dim = (x) => { const p = ((x * 256 + from) * turn) >> 16; return BELL[Math.min(1023, (p * p) >> 14)]; }; // how much of the path's own light there is at one LED
+    let body = dim(x0);
     for (let x = x0; x <= x1; x += 4) { // the waves are added up at every fourth LED, and run straight between
       let [a, b, c] = s.sum;
       slopes(s, m, n);
-      const da = (s.sum[0] - a) >> 2, db = (s.sum[1] - b) >> 2, dc = (s.sum[2] - c) >> 2;
-      for (let q = x; q < x + 4; q++, a += da, b += db, c += dc) {
-        let sx = a, sz = b + c, blur = 0;
+      const da = (s.sum[0] - a) >> 2, db = (s.sum[1] - b) >> 2, dc = (s.sum[2] - c) >> 2, there = dim(x + 4), slope = (there - body) >> 2;
+      for (let q = x; q < x + 4; q++, a += da, b += db, c += dc, body += slope) {
+        let sx = a, sz = b + c, blur = 0, sharp = keen, shine = bright;
         for (let j = 0; j < rings; j++) {
           const [R, dv, r, one, amp] = s.rows[j], du = ((q - cx) * r) >> 5, off = clip(du * du + dv * dv - R * R, -512 * R, 512 * R);
           const at = 128 + (((off >> 2) * one) >> 16), e = (RING[at] * amp) >> 10;
           sx += e * ((du * one) >> 6), sz += e * ((dv * one) >> 6), blur += (HUSH[at] * amp) >> 10;
         }
-        const ax = clip(((q * 256 + 128 - mx - slip) * turn) >> 16, -8000, 8000) - (((sx >> 14) * 563) >> 8), az = az0 - (((sz >> 14) * 243) >> 8); // how far the water is from the tilt that would show the moon
-        const g = BELL[Math.min(1023, (Math.min(16384, (ax * ax + ((az * az) >> 8) * (500 + near * 6)) >> 8) * (keen - (((keen - 130) * Math.min(1024, (blur * 300) >> 8)) >> 10))) >> 12)];
-        const v = (((g * clip(1023 + (((c >> 14) * 350) >> 8), 480, 1023)) >> 10) * (bright - ((bright * Math.min(1024, blur)) >> 12))) >> 16; // the moon is whitest on the small crests
-        if (v < 150) continue; // under what the panel shows
+        if (blur) blur = Math.min(1024, blur), sharp -= ((keen - 130) * Math.min(1024, (blur * 300) >> 8)) >> 10, shine -= (bright * blur) >> 12;
+        const az = az0 - (((sz >> 14) * 243) >> 8), up = (((az * az) >> 8) * steep) >> 8; // how far the water is from the tilt that would show the moon
+        if (!blur && up > dark) continue; // this water is turned away from it
+        const ax = (((q * 256 + from) * turn) >> 16) - (((sx >> 14) * 563) >> 8), far = up + ((ax * ax) >> 8);
+        if (!blur && far > dark) continue;
+        const g = BELL[Math.min(1023, (Math.min(16384, far) * sharp) >> 12)];
+        const v = Math.min(1023, (((g * clip(1023 + (((c >> 14) * 350) >> 8), 480, 1023) + ((body * clip(500 + (((sz >> 14) * 300) >> 8), 60, 1000)) >> 10) * 240) >> 10) * shine) >> 16); // the moon is whitest on the small crests, and what the finest ripples scatter lies dim under it all along the path
+        if (v < 230) continue; // under what the panel shows
         display.setPixel(q, y, moon[v] >> 16, (moon[v] >> 8) & 255, moon[v] & 255);
       }
+      body = there;
     }
   }
 }
