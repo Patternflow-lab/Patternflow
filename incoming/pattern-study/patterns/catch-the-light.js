@@ -1,0 +1,130 @@
+// ===== Patternflow pattern =====
+// Title:   Catch the Light
+// Family:  light
+// Fabric:  grooves
+// Idea:    Fine grooves run side by side through the dark, round a shape that is never quite still, and two lamps stand far off on opposite sides. A groove shows only where it turns to face a lamp, so the light runs along it, goes out on the bend and comes back in the other colour.
+// Author:  patternflow-lab
+// Date:    2026-12-26
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: original, pattern round 722; level lines of a slice through a gyroid (Alan Schoen, 1970), each lit by how squarely its slope faces one lamp or the other
+// Round:   722
+// ===============================
+// @matrix 64x128
+// @knobs Whorl=-1..1, Grooves=0..4, Sheen=-1..1, Hue=-1..1
+// Knob 1: Whorl. How far the grooves curl, from long lines that only sway to whorls closed on themselves.
+// Knob 2: Grooves. How many run side by side, from a few far apart to a fine comb.
+// Knob 3: Sheen. How far round a bend the light holds, from short glints to grooves lit nearly all the way round.
+// Knob 4: Hue. The two lamps, which turn together.
+//
+// Everything is integers, so the device copy next to this file lands on the same LED.
+//
+const W = 64, H = 128, TICK = 16667, NW = 35, NH = 67; // microseconds, 60 ticks a second; the shape is worked out at every other LED, with two LEDs to spare on every side
+const GO = [752000, 1253000, 2506000, 353000, 1025000, 797000, 604000, 695000, 535000], FROM = [1200000000, 350000000, 2300000000, 500000000, 800000000, 300000000, 900000000, 700000000, 1300000000, 0]; // slow clocks, 4294967296ths of a turn in a tick, and where each starts: three for the shape, one for how it lies, one for where the lamps stand, four for where their light is, and the last carries the grooves along
+const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
+const mix = (a, b, t) => a + (((b - a) * t) >> 8);
+const SIN = new Int32Array(1025); // Q14, Bhaskara's rational sine
+for (let i = 0; i <= 512; i++) { const v = i * (512 - i), q = Math.floor((v * 262144) / (1310720 - 4 * v)); SIN[i] = q, SIN[i + 512] = -q; }
+const sin = (a) => { const i = (a >> 6) & 1023; return SIN[i] + (((SIN[i + 1] - SIN[i]) * (a & 63)) >> 6); };
+const PAIR = [ // what a level of light looks like going up, one lamp and then the other, for five places of the last knob
+  [[0x000000, 0x123c3f, 0x288679, 0x4ac0a5, 0x9ee8cd], [0x000000, 0x2b103d, 0x672a6e, 0x954e8b, 0xc98eb3]],
+  [[0x000000, 0x46130d, 0xa64925, 0xde9f47, 0xefd783], [0x000000, 0x11363d, 0x267c7f, 0x4cbbb1, 0x9ee7d5]],
+  [[0x000000, 0x3a0f34, 0x852c63, 0xbe567b, 0xe097a6], [0x000000, 0x121c51, 0x294e96, 0x4888c6, 0x95c8e5]],
+  [[0x000000, 0x46130d, 0xa64925, 0xde9f47, 0xefd783], [0x000000, 0x3a0f34, 0x852c63, 0xbe567b, 0xe097a6]],
+  [[0x000000, 0x0e331b, 0x2b7d44, 0x62bd69, 0xaee59b], [0x000000, 0x121c51, 0x294e96, 0x4888c6, 0x95c8e5]],
+];
+const HOW = [310, 490, 717, 940, 1180]; // grooves to a unit of the shape, 256ths, for five places of the second knob
+const ints = (n) => new Int32Array(n);
+const ROOT = ints(1024); // one over the root of 256 to 1023, 1048576ths
+for (let i = 256, r = 65536; i < 1024; i++) { while (r * r * i > 1099511627776) r--; ROOT[i] = r; }
+const ease = (u) => (u * u * (768 - 2 * u)) >> 16; // 0 to 256, slow at both ends
+const EDGE = Int32Array.from({ length: 641 }, (_, i) => ease(clip(Math.floor(((640 - i) * 256) / 576), 0, 256))); // across a groove, 256ths of an LED out from its middle
+const NEAR = Int32Array.from({ length: 1024 }, (_, i) => Math.floor(798720 / (2600 + i * 32))); // how much of a lamp's light is left, by the square of the way from its middle, 32 LEDs squared at a time
+const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), ph: new Uint32Array(10), hue: -1000, sheen: -1000, node: ints(NW * NH), up: ints(W + 2), here: ints(W + 2), down: ints(W + 2), turn: ints(257), one: new Uint32Array(1024), two: new Uint32Array(1024) });
+
+// The colours of 1024 levels of light, t 256ths of the way from A to B.
+function ramp(C, A, B, t) {
+  for (let i = 0; i < 1024; i++) {
+    const n = i >> 8, f = i & 255;
+    let c = 0, top = 0;
+    for (let b = 16; b >= 0; b -= 8) {
+      const v = mix(mix((A[n] >> b) & 255, (A[n + 1] >> b) & 255, f), mix((B[n] >> b) & 255, (B[n + 1] >> b) & 255, f), t);
+      c = (c << 8) | v, top = Math.max(top, v);
+    }
+    C[i] = top > 12 ? c : 0; // under what the panel shows
+  }
+}
+const dense = (k) => { const i = Math.min(3, k >> 8); return mix(HOW[i], HOW[i + 1], k - i * 256); };
+function step(s) {
+  const { k, ph } = s;
+  for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 3 || (d > 0 ? 1 : 0); }
+  for (let i = 0; i < 9; i++) ph[i] += GO[i];
+  ph[9] += dense(k[1]) * 12600; // the grooves move out from the middle of the shape
+}
+export function setup(params) { params.st = newState(); }
+export function update(dt, input, params) {
+  if (!params.st) setup(params);
+  const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0];
+  for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), i === 1 ? 0 : -256, i === 1 ? 1024 : 256);
+  if (s.first) {
+    s.first = 0;
+    for (let i = 0; i < 10; i++) s.ph[i] = FROM[i] + (Math.floor(Math.random() * 4294967296) >>> 6); // near the pose it opens best in, never quite the same
+    s.k.set(s.want);
+  }
+  s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
+  while (s.acc >= TICK) s.acc -= TICK, step(s);
+}
+// The height of the shape at every other LED, 4096ths of the way from groove to groove.
+function shape(s, how) {
+  const { k, ph, node } = s, at = (i) => ph[i] >>> 16, q = Math.abs(k[0]);
+  const zoom = k[0] < 0 ? mix(256, 180, q) : mix(256, 371, q), size = (161319 * zoom) >> 8, tall = (size * 205) >> 8; // 16777216ths of a turn to an LED, across and down
+  const lean = 4381 + ((sin(at(3)) * 3130) >> 14), co = sin(lean + 16384), si = sin(lean);
+  const ax = ((size >> 4) * co) >> 10, ay = -(((tall >> 4) * si) >> 10), bx = ((size >> 4) * si) >> 10, by = ((tall >> 4) * co) >> 10, cx = (size * 90) >> 8;
+  const a = (ph[0] >>> 8) - 34 * ax - 66 * ay, b = (ph[1] >>> 8) - 34 * bx - 66 * by, c = (ph[2] >>> 8) - 34 * cx;
+  const gain = ((k[0] < 0 ? mix(1024, 430, q) : 1024) * how) >> 8, run = ((k[0] < 0 ? mix(839, 4194, q) : mix(839, 0, q)) * how) >> 11; // how deep the shape is and how fast it climbs from left to right
+  const w = [a + b, a - b, b + c, b - c, c + a, c - a], wx = [ax + bx, ax - bx, bx + cx, bx - cx, cx + ax, cx - ax], wy = [ay + by, ay - by, by, by, ay, -ay], move = ph[9] >>> 20;
+  for (let j = 0, o = 0; j < NH; j++) for (let i = 0; i < NW; i++, o++) {
+    let v = 0;
+    for (let m = 0; m < 6; m++) v += sin(((w[m] + 2 * (i * wx[m] + j * wy[m])) >> 8) & 65535);
+    node[o] = ((v * gain) >> 13) + (i - 17) * run + move;
+  }
+}
+const over = (a, b) => a + b - ((a * b + 128) >> 8); // two lights on one LED, which never pass white
+export function draw(display, params) {
+  const s = params.st, { k, node, turn, one, two } = s, at = (i) => sin(s.ph[i] >>> 16);
+  shape(s, dense(k[1]));
+  if (s.sheen !== k[2]) {
+    s.sheen = k[2];
+    const lo = k[2] < 0 ? mix(123, 799, -k[2]) : mix(123, -512, k[2]), hi = Math.min(1075, lo + 870); // how squarely a groove has to face a lamp to catch it at all, and to catch it all, 1024ths
+    for (let i = 0; i < 257; i++) turn[i] = ease(clip(Math.floor(((i * 8 - 1024 - lo) * 256) / (hi - lo)), 0, 256));
+  }
+  if (s.hue !== k[3]) {
+    s.hue = k[3];
+    const u = Math.min(1023, (k[3] + 256) * 2), c = u >> 8;
+    ramp(one, PAIR[c][0], PAIR[c + 1][0], u & 255), ramp(two, PAIR[c][1], PAIR[c + 1][1], u & 255);
+  }
+  const la = 14080 + ((at(4) * 5700) >> 14), lx = sin(la + 16384) >> 4, ly = sin(la) >> 4; // which way the first lamp stands; the other stands opposite
+  const px = 32 + ((at(5) * 26) >> 14), py = 40 + ((at(6) * 30) >> 14), qx = 32 - ((at(7) * 26) >> 14), qy = 88 - ((at(8) * 30) >> 14); // the middle of the light of each
+  let { up, here, down } = s;
+  const line = (to, v) => { // one row of LEDs, from -1 to W, out of the heights at every other one
+    const j = (v + 2) >> 1, o = j * NW, p = v & 1 ? o + NW : o;
+    for (let x = 0; x < W + 2; x++) { const i = (x + 1) >> 1, n = x & 1 ? i : i + 1; to[x] = (node[o + i] + node[p + i] + node[o + n] + node[p + n]) >> 2; }
+  };
+  line(up, -1), line(here, 0);
+  for (let y = 0; y < H; y++) {
+    line(down, y + 1);
+    for (let x = 0; x < W; x++) {
+      const u = here[x + 1], f = Math.abs(((u + 2048) & 4095) - 2048), gx = here[x + 2] - here[x], gy = down[x + 1] - up[x + 1];
+      const p = Math.abs(gx), q = Math.abs(gy), steep = p > q ? p + ((q * 3) >> 3) : q + ((p * 3) >> 3);
+      if (f * 3 > steep * 4 || steep < 98) continue; // the dark between two grooves
+      const g = gx * gx + gy * gy, e = (23 - Math.clz32(g)) & 30, r = ROOT[g >> e], d = (f * r) >> (11 + (e >> 1));
+      if (d >= 640) continue;
+      const n = (((gx * lx + gy * ly) >> 8) * r) >> (12 + (e >> 1)), m = (clip(n, -1024, 1024) + 1024) >> 3;
+      const a = turn[m], b = turn[256 - m], l = (EDGE[d] * Math.min(256, steep - 98)) >> 8;
+      const c = a ? one[Math.min(1023, (l * a * NEAR[Math.min(1023, ((x - px) * (x - px) + (y - py) * (y - py)) >> 5)]) >> 14)] : 0;
+      const h = b ? two[Math.min(1023, (l * b * NEAR[Math.min(1023, ((x - qx) * (x - qx) + (y - qy) * (y - qy)) >> 5)]) >> 14)] : 0;
+      const o = !h ? c : !c ? h : (over(c >> 16, h >> 16) << 16) | (over((c >> 8) & 255, (h >> 8) & 255) << 8) | over(c & 255, h & 255);
+      if (o) display.setPixel(x, y, o >> 16, (o >> 8) & 255, o & 255);
+    }
+    const t = up; up = here, here = down, down = t;
+  }
+}
