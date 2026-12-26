@@ -166,7 +166,7 @@ export function draw(display, params) {
   // K1 winds. Up to a half of the way to the opening the frames are rings, and the threads cross in front and behind like the legs of a stool; from there to the opening the rings become bars and the waist closes; past it the bundle is wound on round itself.
   const first = clip(512 + k1 * 2, 0, 256), bars = clip(256 + k1 * 2, 0, 256), wind = clip(k1, 0, 256);
   const kn = Math.min(3, k2 >> 8), kf = k2 - kn * 256, sum = mix(MANY[kn], MANY[kn + 1], kf);
-  const N = sum - ((Math.max(0, sum - 17) * wind * 5) >> 12); // wound on, a sheet is narrower and closes with fewer
+  const N = sum - ((Math.max(0, sum - 17) * wind * 8) >> 12); // wound on, a sheet is narrower and closes with fewer
   const each = mix(BRIGHT[kn], BRIGHT[kn + 1], kf), loose = Math.min(3500, N * 210); // how far a thread strays from its place among the others; a few stand evenly
   // how the bundle stands
   const { rot, way } = s, tw = way < 0 ? s.tw - 65536 : s.tw;
