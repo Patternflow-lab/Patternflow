@@ -9,7 +9,21 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. COST_NOTE
+// Cost. The air and the smoke go on by one step fifteen times a second, and
+// each step is done in two halves, a thirtieth of a second apart, of about the
+// same work. A half carries 64 rows of 38 places of smoke, a look back up the
+// wind and three multiplies for both kinds at once. The first half also moves
+// the 38 by 64 cells of air along itself, three multiplies for each of its two
+// ways, and spins up what turns. The second makes the air thick and lets the
+// pressure settle, eight times over every other cell, a multiply each.
+// A frame lies between the last two steps: 34 places of smoke across a row, a
+// multiply and then the light for each kind, and the LEDs between two places
+// take the middle of theirs. Two look-ups for a lit LED give its colour, out of
+// ramps made again when the last knob turns. The first frame runs eight seconds
+// of smoke, 240 halves. No divide in the loop, nothing is a float but the
+// knobs, and nothing is allocated after setup(). The pressure stays in fast
+// memory, 21 KB of statics; PFMem gives 21 KB for the air and 70 KB for the
+// smoke and the ramps.
 
 #pragma once
 #include <Arduino.h>
