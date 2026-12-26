@@ -19,21 +19,21 @@
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
 const W = 64, H = 128, TICK = 16667, EW = W + 4, EH = H + 4; // microseconds, 60 ticks a second; the light is gathered with two LEDs to spare on every side
-const NU = 32, NV = 15, NB = 6, ROW = NU + 1; // each creature is a net of patches: how many round it, how many from its crown to its tips, and how many of those are the bell
-const GO = [8544762, 4785067, 6835810, 4557206, 2392533, 1481092, 1936813, 7310000, 5230000, 6120000, 4010000, 2030000, 1720000, 1610000], FROM = [4226779808, 2882113104, 1663037408, 2540679904, 3588039600, 2357310400, 2905175600, 1082065408, 786065408, 4249032704, 3017032704, 1041032704, 4164000000, 2232000000]; // seven slow waves for each of the two, the beat, the sway, the ripple, the roll, the tilt, and the drift across and up: how fast each turns, 4294967296ths of a turn in a tick, and where it starts
-const SIZE = [188, 140], GLOW = [226, 170], CX = [6016, 12160], CY = [11392, 24192]; // how large each of the two is and how much light it has, 256ths, and the place it drifts about, 256ths of an LED
-const THREADS = 205; // how close the threads lie, 256ths of one to an LED
+const NU = 32, NV = 13, NB = 5, ROW = NU + 1; // each creature is a net of patches: how many round it, how many from its crown to its tips, and how many of those are the bell
+const GO = [8544762, 4785067, 6835810, 4557206, 2392533, 740000, 1010000, 7310000, 5230000, 6120000, 4010000, 2030000, 860000, 640000], FROM = [2485445000, 2078766000, 1128965000, 752973000, 1038880000, 3067950000, 282981000, 2596494000, 1904828000, 622661000, 3160363000, 1220698000, 3844049000, 832064000]; // seven slow waves for each of the two, the beat, the sway, the ripple, the roll, the tilt, and the drift across and up: how fast each turns, 4294967296ths of a turn in a tick, and where it starts
+const SIZE = [182, 140], GLOW = [226, 170], CX = [6528, 11904], CY = [12160, 24704]; // how large each of the two is and how much light it has, 256ths, and the place it drifts about, 256ths of an LED
+const THREADS = 170; // how close the threads lie, 256ths of one to an LED
 const FACE = [ // what a level of light looks like on the outside, for five places of the last knob
   [0x000000, 0x0c3a1c, 0x24954c, 0x68d88c, 0xc6f2cc],
   [0x000000, 0x0c3050, 0x1f78a0, 0x5cbccc, 0xc8eeee],
   [0x000000, 0x11185a, 0x2b50ac, 0x5fa1d6, 0xb8dbee],
-  [0x000000, 0x24125a, 0x5a33b0, 0x9a72dc, 0xd9c8f4],
+  [0x000000, 0x34105a, 0x7a2cb4, 0xb868de, 0xe6c4f4],
   [0x000000, 0x50101c, 0xb8303c, 0xe8705c, 0xf8c8a8],
 ], LINING = [ // and on the inside
   [0x000000, 0x0c3440, 0x1c88a0, 0x5cccd4, 0xc4f0ee],
   [0x000000, 0x3a1450, 0x8a3ca8, 0xc884d0, 0xf0d0ec],
   [0x000000, 0x4a1a30, 0xb04a68, 0xe49a94, 0xf8dcc8],
-  [0x000000, 0x4a1636, 0xb0447a, 0xe08cae, 0xf8d8dc],
+  [0x000000, 0x541238, 0xc23c70, 0xec84a0, 0xfad4d8],
   [0x000000, 0x50280c, 0xb8662a, 0xeea858, 0xfae0b0],
 ];
 const TAP = Int32Array.from({ length: 32 }, (_, i) => ((2 * i + 1) * (2 * i + 1)) >> 5); // how much of a thread falls on the LED beside its own, by how near it runs, 256ths
@@ -79,7 +79,7 @@ function thread(to, along, over, most, wide, p, q, pl, p1, q1, ql, light) {
   }
   const long = run >> 5, s = 22 - Math.clz32(long), inv = OVER[(long >> s) - 512]; // one over its length
   const e = ((light >> 2) * inv) >> (11 + s); // the light on one LED of it, 8192ths
-  if (e * Math.max(pl, ql) < 102400) return; // too dim to see
+  if (e * Math.max(pl, ql) < 190000) return; // too dim to see
   const slope = (((q1 - q) >> 8) * inv) >> (5 + s), dw = ((e >> 3) * (((ql - pl) * inv) >> (7 + s))) >> 3; // how far it leans, and how the light changes along it
   let m = (p + 32768) >> 16, end = (p1 + 32768) >> 16;
   const off = m * 65536 - p;
@@ -125,13 +125,13 @@ export function draw(display, params) {
   const s = params.st, { k, x, y, l, face, lining, one, two } = s;
   const few = Math.max(0, 512 - k[1]), many = Math.max(0, k[1] - 512) >> 1; // how far they are folded, and how far opened, 256ths
   const wide = few ? mix(76, 40, few) : mix(76, 116, many), tall = few ? mix(72, 90, few) : mix(72, 50, many), tips = few ? mix(141, 110, few) : mix(141, 330, many); // how wide a bell is and how tall, quarters of an LED, and how wide the arms are at their tips, 256ths of that
-  const trail = k[2] < 0 ? mix(76, 28, -k[2]) : mix(76, 124, k[2]), high = k[2] < 0 ? mix(-36, -12, -k[2]) : mix(-36, -40, k[2]); // how far the arms trail, LEDs, and how high the bell hangs
-  const glow = few ? mix(256, 190, few) : mix(256, 360, many), heart = (15400 * glow) >> 8, limb = ((k[2] < 0 ? mix(14000, 8000, -k[2]) : 14000) * glow) >> 8; // the light of one patch of a bell, and of an arm
+  const trail = k[2] < 0 ? mix(76, 28, -k[2]) : mix(76, 150, k[2]), high = k[2] < 0 ? mix(-36, -12, -k[2]) : mix(-36, -35, k[2]); // how far the arms trail, LEDs, and how high the bell hangs
+  const glow = few ? mix(256, 190, few) : mix(256, 360, many), heart = (18480 * glow) >> 8, limb = ((k[2] < 0 ? mix(15750, 9000, -k[2]) : mix(15750, 21000, k[2])) * glow) >> 8; // the light of one patch of a bell, and of an arm
   face.fill(0), lining.fill(0);
   for (let who = 0; who < 2; who++) {
   const at = (i) => s.ph[who * 7 + i] >>> 16, size = SIZE[who];
-  const tilt = ((sin(at(4)) * 2900) >> 14) + ((k[0] * 5000) >> 8), ca = (sin(tilt + 16384) * size) >> 8, sa = (sin(tilt) * size) >> 8; // how far it is tipped over
-  const cx = CX[who] + ((sin(at(5)) * 1100 - sa * 5200) >> 14), cy = CY[who] + ((sin(at(6)) * 1200) >> 14), beat = sin(at(0)), rise = (sin(at(0) - 12500) * 768) >> 14; // where it has drifted to, and how far the last beat threw it up, 256ths of an LED
+  const tilt = ((sin(at(4)) * 3300) >> 14) + ((k[0] * 5000) >> 8), ca = (sin(tilt + 16384) * size) >> 8, sa = (sin(tilt) * size) >> 8; // how far it is tipped over
+  const cx = CX[who] + ((sin(at(5)) * 1700 - sa * 5200) >> 14), cy = CY[who] + ((sin(at(6)) * 1500) >> 14), beat = sin(at(0)), rise = (sin(at(0) - 12500) * 768) >> 14; // where it has drifted to, and how far the last beat threw it up, 256ths of an LED
 
   // The net: a bell that narrows as it beats, and from its rim the arms, which feel the beat later the further down they are.
   for (let j = 0, n = 0; j <= NV; j++) {
@@ -152,6 +152,7 @@ export function draw(display, params) {
     const light = ((j < NB ? heart : limb) * GLOW[who]) >> 8;
     for (let i = 0; i < NU; i++) {
       const p = j * ROW + i, q = p + ROW, x0 = x[p], x1 = x[q], x2 = x[p + 1], x3 = x[q + 1], y0 = y[p], y1 = y[q], y2 = y[p + 1], y3 = y[q + 1];
+      if (Math.max(l[p], l[q], l[p + 1], l[q + 1]) < 18) continue; // too dim to see
       if ((x0 < 0 && x1 < 0 && x2 < 0 && x3 < 0) || (y0 < 0 && y1 < 0 && y2 < 0 && y3 < 0)) continue;
       if ((x0 > 17152 && x1 > 17152 && x2 > 17152 && x3 > 17152) || (y0 > 33536 && y1 > 33536 && y2 > 33536 && y3 > 33536)) continue;
       const ux = (x1 - x0 + x3 - x2) >> 1, uy = (y1 - y0 + y3 - y2) >> 1, reach = Math.max(64, Math.abs(ux), Math.abs(uy)); // one thread down the patch, and how many LEDs it steps over

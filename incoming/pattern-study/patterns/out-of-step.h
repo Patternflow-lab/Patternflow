@@ -31,23 +31,23 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, EW = W_ + 4, EH = H_ + 4;  // microseconds, 60 ticks a second; the light is gathered with two LEDs to spare on every side
-constexpr int32_t NU = 32, NV = 15, NB = 6, ROW_ = NU + 1, NET = ROW_ * (NV + 1), FULL = 2048;  // each creature is a net of patches: how many round it, how many from its crown to its tips, and how many of those are the bell
-constexpr uint32_t GO[14] = {8544762u, 4785067u, 6835810u, 4557206u, 2392533u, 1481092u, 1936813u, 7310000u, 5230000u, 6120000u, 4010000u, 2030000u, 1720000u, 1610000u};  // seven slow waves for each of the two, the beat, the sway, the ripple, the roll, the tilt, and the drift across and up: how fast each turns, 4294967296ths of a turn in a tick
-constexpr uint32_t FROM[14] = {4226779808u, 2882113104u, 1663037408u, 2540679904u, 3588039600u, 2357310400u, 2905175600u, 1082065408u, 786065408u, 4249032704u, 3017032704u, 1041032704u, 4164000000u, 2232000000u};  // and where it starts
-constexpr int32_t SIZE[2] = {188, 140}, GLOW[2] = {226, 170}, CX[2] = {6016, 12160}, CY[2] = {11392, 24192};  // how large each of the two is and how much light it has, 256ths, and the place it drifts about, 256ths of an LED
-constexpr int32_t THREADS = 205;  // how close the threads lie, 256ths of one to an LED
+constexpr int32_t NU = 32, NV = 13, NB = 5, ROW_ = NU + 1, NET = ROW_ * (NV + 1), FULL = 2048;  // each creature is a net of patches: how many round it, how many from its crown to its tips, and how many of those are the bell
+constexpr uint32_t GO[14] = {8544762u, 4785067u, 6835810u, 4557206u, 2392533u, 740000u, 1010000u, 7310000u, 5230000u, 6120000u, 4010000u, 2030000u, 860000u, 640000u};  // seven slow waves for each of the two, the beat, the sway, the ripple, the roll, the tilt, and the drift across and up: how fast each turns, 4294967296ths of a turn in a tick
+constexpr uint32_t FROM[14] = {2485445000u, 2078766000u, 1128965000u, 752973000u, 1038880000u, 3067950000u, 282981000u, 2596494000u, 1904828000u, 622661000u, 3160363000u, 1220698000u, 3844049000u, 832064000u};  // and where it starts
+constexpr int32_t SIZE[2] = {182, 140}, GLOW[2] = {226, 170}, CX[2] = {6528, 11904}, CY[2] = {12160, 24704};  // how large each of the two is and how much light it has, 256ths, and the place it drifts about, 256ths of an LED
+constexpr int32_t THREADS = 170;  // how close the threads lie, 256ths of one to an LED
 constexpr uint32_t FACE[5][5] = {  // what a level of light looks like on the outside, for five places of the last knob
   {0x000000, 0x0c3a1c, 0x24954c, 0x68d88c, 0xc6f2cc},
   {0x000000, 0x0c3050, 0x1f78a0, 0x5cbccc, 0xc8eeee},
   {0x000000, 0x11185a, 0x2b50ac, 0x5fa1d6, 0xb8dbee},
-  {0x000000, 0x24125a, 0x5a33b0, 0x9a72dc, 0xd9c8f4},
+  {0x000000, 0x34105a, 0x7a2cb4, 0xb868de, 0xe6c4f4},
   {0x000000, 0x50101c, 0xb8303c, 0xe8705c, 0xf8c8a8},
 };
 constexpr uint32_t LINING[5][5] = {  // and on the inside
   {0x000000, 0x0c3440, 0x1c88a0, 0x5cccd4, 0xc4f0ee},
   {0x000000, 0x3a1450, 0x8a3ca8, 0xc884d0, 0xf0d0ec},
   {0x000000, 0x4a1a30, 0xb04a68, 0xe49a94, 0xf8dcc8},
-  {0x000000, 0x4a1636, 0xb0447a, 0xe08cae, 0xf8d8dc},
+  {0x000000, 0x541238, 0xc23c70, 0xec84a0, 0xfad4d8},
   {0x000000, 0x50280c, 0xb8662a, 0xeea858, 0xfae0b0},
 };
 
@@ -170,7 +170,7 @@ static void thread(uint16_t* to, int32_t along, int32_t over, int32_t most, int3
   }
   const int32_t reach = run >> 5, s = 22 - __builtin_clz((uint32_t)reach), inv = OVER[(reach >> s) - 512];  // one over its length
   const int32_t e = ((light >> 2) * inv) >> (11 + s);  // the light on one LED of it, 8192ths
-  if (e * imax(pl, ql) < 102400) return;  // too dim to see
+  if (e * imax(pl, ql) < 190000) return;  // too dim to see
   const int32_t slope = (((q1 - q) >> 8) * inv) >> (5 + s), dw = ((e >> 3) * (((ql - pl) * inv) >> (7 + s))) >> 3;  // how far it leans, and how the light changes along it
   int32_t m = (p + 32768) >> 16, end = (p1 + 32768) >> 16;
   const int32_t off = m * 65536 - p;
@@ -192,15 +192,15 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t few = imax(0, 512 - k_[1]), many = imax(0, k_[1] - 512) >> 1;  // how far they are folded, and how far opened, 256ths
   const int32_t wide = few ? mix(76, 40, few) : mix(76, 116, many), tall = few ? mix(72, 90, few) : mix(72, 50, many), tips = few ? mix(141, 110, few) : mix(141, 330, many);  // how wide a bell is and how tall, quarters of an LED, and how wide the arms are at their tips, 256ths of that
-  const int32_t trail = k_[2] < 0 ? mix(76, 28, -k_[2]) : mix(76, 124, k_[2]), high = k_[2] < 0 ? mix(-36, -12, -k_[2]) : mix(-36, -40, k_[2]);  // how far the arms trail, LEDs, and how high the bell hangs
-  const int32_t glow = few ? mix(256, 190, few) : mix(256, 360, many), heart = (15400 * glow) >> 8, limb = ((k_[2] < 0 ? mix(14000, 8000, -k_[2]) : 14000) * glow) >> 8;  // the light of one patch of a bell, and of an arm
+  const int32_t trail = k_[2] < 0 ? mix(76, 28, -k_[2]) : mix(76, 150, k_[2]), high = k_[2] < 0 ? mix(-36, -12, -k_[2]) : mix(-36, -35, k_[2]);  // how far the arms trail, LEDs, and how high the bell hangs
+  const int32_t glow = few ? mix(256, 190, few) : mix(256, 360, many), heart = (18480 * glow) >> 8, limb = ((k_[2] < 0 ? mix(15750, 9000, -k_[2]) : mix(15750, 21000, k_[2])) * glow) >> 8;  // the light of one patch of a bell, and of an arm
   memset(face, 0, EW * EH * sizeof(uint16_t));
   memset(lining, 0, EW * EH * sizeof(uint16_t));
   for (int32_t who = 0; who < 2; who++) {
   const uint32_t* at_ = ph + who * 7;
     const int32_t size = SIZE[who];
-  const int32_t tilt = ((sin14((int32_t)(at_[4] >> 16)) * 2900) >> 14) + ((k_[0] * 5000) >> 8), ca = (sin14(tilt + 16384) * size) >> 8, sa = (sin14(tilt) * size) >> 8;  // how far it is tipped over
-  const int32_t cx = CX[who] + ((sin14((int32_t)(at_[5] >> 16)) * 1100 - sa * 5200) >> 14), cy = CY[who] + ((sin14((int32_t)(at_[6] >> 16)) * 1200) >> 14), beat = sin14((int32_t)(at_[0] >> 16)), rise = (sin14((int32_t)(at_[0] >> 16) - 12500) * 768) >> 14;  // where it has drifted to, and how far the last beat threw it up, 256ths of an LED
+  const int32_t tilt = ((sin14((int32_t)(at_[4] >> 16)) * 3300) >> 14) + ((k_[0] * 5000) >> 8), ca = (sin14(tilt + 16384) * size) >> 8, sa = (sin14(tilt) * size) >> 8;  // how far it is tipped over
+  const int32_t cx = CX[who] + ((sin14((int32_t)(at_[5] >> 16)) * 1700 - sa * 5200) >> 14), cy = CY[who] + ((sin14((int32_t)(at_[6] >> 16)) * 1500) >> 14), beat = sin14((int32_t)(at_[0] >> 16)), rise = (sin14((int32_t)(at_[0] >> 16) - 12500) * 768) >> 14;  // where it has drifted to, and how far the last beat threw it up, 256ths of an LED
 
  // The net: a bell that narrows as it beats, and from its rim the arms, which feel the beat later the further down they are.
   for (int32_t j = 0, n = 0; j <= NV; j++) {
@@ -221,6 +221,7 @@ void draw() {
     const int32_t light = ((j < NB ? heart : limb) * GLOW[who]) >> 8;
     for (int32_t i = 0; i < NU; i++) {
       const int32_t p = j * ROW_ + i, q = p + ROW_, x0 = netX[p], x1 = netX[q], x2 = netX[p + 1], x3 = netX[q + 1], y0 = netY[p], y1 = netY[q], y2 = netY[p + 1], y3 = netY[q + 1];
+      if (imax(imax(netL[p], netL[q]), imax(netL[p + 1], netL[q + 1])) < 18) continue;  // too dim to see
       if ((x0 < 0 && x1 < 0 && x2 < 0 && x3 < 0) || (y0 < 0 && y1 < 0 && y2 < 0 && y3 < 0)) continue;
       if ((x0 > 17152 && x1 > 17152 && x2 > 17152 && x3 > 17152) || (y0 > 33536 && y1 > 33536 && y2 > 33536 && y3 > 33536)) continue;
       const int32_t ux = (x1 - x0 + x3 - x2) >> 1, uy = (y1 - y0 + y3 - y2) >> 1, reach = imax(64, imax(iabs(ux), iabs(uy)));  // one thread down the patch, and how many LEDs it steps over
