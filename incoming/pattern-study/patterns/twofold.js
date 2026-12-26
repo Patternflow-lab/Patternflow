@@ -10,7 +10,7 @@
 // Round:   725
 // ===============================
 // @matrix 64x128
-// @knobs Folds=-1..1, Width=1..3, Curl=-1..1, Hue=-1..1
+// @knobs Folds=-1..1, Width=1..3, Pleats=-1..1, Hue=-1..1
 // Buttons: K1 tap shakes the sheet out: it swings through a dozen seconds of folding at once and comes to rest in another shape.
 // Knob 1: Folds. How many times the sheet is folded over, from once to three times, and any part of a fold between.
 // Knob 2: Width. How wide the sheet is, from a slender ribbon to a broad cloth.
@@ -28,7 +28,7 @@ for (let i = 0; i <= 2048; i++) { const v = i * (2048 - i), q = Math.floor((v * 
 const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
 const root = (v) => { let r = 0; for (let b = 512; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b; return r; };
 const LEVEL = new Int32Array(1024); // how bright so much light on an LED looks, 1023rds: quick at first, so one layer of the sheet is seen, and slow to reach the top
-for (let i = 0; i < 1024; i++) { const r = Math.floor((i * 1024) / (i + 72)); LEVEL[i] = Math.min(1023, (root(r * 1023) * 115 + r * 144) >> 8); }
+for (let i = 0; i < 1024; i++) { const r = Math.floor((i * 1024) / (i + 100)); LEVEL[i] = Math.min(1023, (root(r * 1023) * 115 + r * 144) >> 8); }
 const FRONT = [ // what light on one end of the sheet looks like going up, for five places of the last knob
   [0x000000, 0x4a3008, 0xa87018, 0xe8b048, 0xffecb8], // gold
   [0x000000, 0x24400c, 0x588c28, 0x98cc5c, 0xecfcc0], // leaf
@@ -44,7 +44,7 @@ const FRONT = [ // what light on one end of the sheet looks like going up, for f
 ];
 const FLOW = [9940, -7280, 6060, -8520, 7060, 5320, 4560, 5960]; // how fast the sheet slides through each of its four sines, and how fast their pitch and their depth come and go, 16777216ths of a turn in a tick
 const ints = (n) => new Int32Array(n);
-const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), way: new Uint32Array(8), light: new Uint32Array(W * (H + 2)), soft: new Uint32Array(W * (H + 2)), u: 0, v: 0, n: 0, ox: 0, oy: 0, room: 0, push: 0, swing: 0, hue: -1000, one: new Uint32Array(1024), two: new Uint32Array(1024) });
+const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), way: new Uint32Array(8), light: new Uint32Array(W * (H + 2)), soft: new Uint32Array(W * (H + 2)), u: 0, v: 0, n: 0, ox: 0, oy: 0, room: 0, zoom: 0, gain: 0, push: 0, swing: 0, hue: -1000, one: new Uint32Array(1024), two: new Uint32Array(1024) });
 
 // The colours of 1024 amounts of light, t 256ths of the way from A to B.
 function ramp(C, A, B, t) {
@@ -60,20 +60,20 @@ function ramp(C, A, B, t) {
 }
 const G = ints(11); // the sheet's shape for one tick: pitch and depth of the sines, where it is in them, how far the first and second fold have gone, and half its width
 function shape(s) {
-  const { k, way } = s, at = (i) => SIN[way[i] >>> 20], curl = k[2] < 0 ? 260 : 470;
-  G[0] = 700 + ((k[2] * curl + ((at(4) * 60) >> 4)) >> 8), G[1] = 640 + ((k[2] * curl + ((at(5) * 60) >> 4)) >> 8); // 4096ths of a turn to one across the sheet
+  const { k, way } = s, at = (i) => SIN[way[i] >>> 20];
+  G[0] = 700 + ((at(4) * 60) >> 12), G[1] = 640 + ((at(5) * 60) >> 12); // 4096ths of a turn to one across the sheet
   G[2] = 2662 + ((at(6) * 490) >> 12), G[3] = 2662 + ((at(7) * 490) >> 12);
   for (let i = 0; i < 4; i++) G[4 + i] = way[i] >>> 8;
   G[8] = k[0] < 0 ? 256 + (k[0] >> 1) : 256, G[9] = Math.max(0, k[0]);
-  G[10] = k[1] < 512 ? mix(2200, 7000, k[1] - 256) : mix(7000, 10000, k[1] - 512); // half its width, 4096ths
+  G[10] = k[1] < 512 ? mix(2200, 8200, k[1] - 256) : mix(8200, 10600, k[1] - 512); // half its width, 4096ths
 }
 // The flat sheet and its first fold. Every sine in that fold runs along the sheet or across it, so the grains lie in rows and columns and share them: two adds are left for each.
 function across(at, L, i) {
-  const x = ((at >> 16) * G[10]) >> 15, m = G[8];
+  const x = ((at >> 16) * 9200) >> 15, m = G[8];
   L[i] = ((G[2] * SIN[(((x * G[0] + G[5]) >> 12) & 4095) + 1024]) >> 12) * m + x * (256 - m) >> 8, L[i + 1] = SIN[((x * G[1] + G[6]) >> 12) & 4095] * m >> 8;
 }
 function down(at, L) {
-  const y = ((at >> 16) * 8000) >> 15, m = G[8];
+  const y = ((at >> 16) * G[10]) >> 15, m = G[8];
   L[0] = SIN[((y * G[0] + G[4]) >> 12) & 4095] * m >> 8, L[1] = ((G[3] * SIN[(((y * G[1] + G[7]) >> 12) & 4095) + 1024]) >> 12) * m + y * (256 - m) >> 8;
 }
 const P = ints(2); // where one grain has come to
@@ -84,13 +84,14 @@ function fold(m) {
   P[0] = x + (((X - x) * m) >> 8), P[1] = y + (((Y - y) * m) >> 8);
 }
 const C = ints(MANY * 2), R = ints(2);
-function step(s) {
+function step(s, hurry) {
   const { k, way, light, soft } = s;
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 2 || (d > 0 ? 1 : 0); }
   s.push -= s.push >> 4, s.swing += (s.push - s.swing) >> 2; // a tap
-  const fast = 130 + s.swing;
+  const fast = 150 + s.swing;
   for (let i = 0; i < 8; i++) way[i] += FLOW[i] * fast;
   let lit = 0;
+  const seen = Math.floor(6000 / s.gain) + 130;
   for (let i = W; i < W * (H + 1); i++) { // what is left of the light fades, and seeps a little into the LEDs beside it
     let v = light[i];
     v = (v - ((v >>> 3) & 0x1fff1fff) - ((v >>> 4) & 0x0fff0fff) + (((light[i - W] + light[i + W]) >>> 5) & 0x07ff07ff) + (((light[i - 1] + light[i + 1]) >>> 6) & 0x03ff03ff)) >>> 0;
@@ -100,12 +101,14 @@ function step(s) {
     if (((v | w) & 0xfffcfffc) === 0) continue;
     v = (w - ((w >>> 2) & 0x3fff3fff) + ((v >>> 2) & 0x3fff3fff)) >>> 0;
     soft[i] = v;
-    if ((v >>> 16) + (v & 65535) > 600) lit++;
+    if ((v >>> 16) + (v & 65535) > seen) lit++;
   }
   s.room += (lit - s.room) >> 3;
   shape(s);
-  const ox = s.ox >> 6, oy = s.oy >> 6, second = G[9], n = second ? FEW : MANY, gap = Math.floor(4294967296 / n), full = second ? 9 : 4; // brighter grains when there are few
-  const z = clip(330 + ((4200 - s.room) >> 5), 270, 360), sx = (184 * z) >> 8, sy = (176 * z) >> 8; // spread wide it goes back a little
+  const ox = s.ox >> 6, oy = s.oy >> 6, second = G[9], n = second ? FEW : MANY, gap = Math.floor(4294967296 / n);
+  s.zoom = clip(s.zoom + (((k[1] < 512 ? mix(3000, 5300, k[1] - 256) : mix(5300, 5800, k[1] - 512)) - s.room) >> hurry), 12000, 19000); // the eye goes nearer or further back, slowly, so that about a third of the panel is dark
+  const z = s.zoom >> 6, sx = (184 * z) >> 8, sy = (176 * z) >> 8;
+  s.gain = ((z * z >> 8) * (G[10] >> 4) * 6) >> 13; // and the sheet is as bright from near as from far
   s.n = (s.n + 3) & 7, s.u = (s.u + (second ? 50658983 : 33772655)) % gap, s.v = (s.v + (second ? 38241335 : 25494223)) % gap; // the rows and columns move on by a part of the way to the next, so the ticks fill in between each other
   let mx = 0, my = 0;
   for (let i = 0; i < n; i++) {
@@ -114,8 +117,9 @@ function step(s) {
     if (!second) C[i * 2] *= sx, C[i * 2 + 1] *= sy;
   }
   for (let j = 0; j < n; j++) {
-    const at = (s.v + Math.imul(j, gap)) | 0, t = (at >> 24) + 128, u = 255 - t, d = (j * 5 + s.n & 7) << 13;
-    const g = ((t * t * full + d) >> 16) | ((u * u * full + d) >> 16) << 16; // the dye of one end in the low half of a number, of the other in the high half, each thinning out toward the other end
+    const at = (s.v + Math.imul(j, gap)) | 0, t = (at >> 24) + 128, u = 255 - t, d = (j * 5 + s.n & 7) << 17;
+    const w = Math.abs((((at >> 16) * G[10]) << 6) >> 24), dip = 116 - (w * 13 >> 4), pleat = k[2] < 0 ? mix(dip, 72, -k[2]) : mix(dip, 8 + Math.max(0, 36 - w) * 10, k[2]), full = second ? pleat * 9 >> 2 : pleat; // pleats run along the sheet, eight of them at its middle width; brighter grains when there are few
+    const g = ((t * t * full + d) >> 20) | ((u * u * full + d) >> 20) << 16; // the dye of one end in the low half of a number, of the other in the high half, each thinning out toward the other end
     down(at, R);
     mx += R[0], my += R[1];
     const bx = (R[0] - ox) * sx, by = (R[1] - oy) * sy;
@@ -129,7 +133,7 @@ function step(s) {
     }
   }
   mx = Math.trunc(mx / n), my = Math.trunc(my / n);
-  s.ox += (((mx * 179) >> 2) - s.ox) >> 5, s.oy += (((my * 179) >> 2) - s.oy) >> 5; // the panel follows most of the way, slowly
+  s.ox += (((mx * 230) >> 2) - s.ox) >> 5, s.oy += (((my * 230) >> 2) - s.oy) >> 5; // the panel follows most of the way, slowly
 }
 export function setup(params) { params.st = newState(); }
 export function update(dt, input, params) {
@@ -152,16 +156,16 @@ export function update(dt, input, params) {
         seen[(P[1] + 8192) >> 9 & 31] |= 1 << ((P[0] + 8192) >> 9 & 31), mx += P[0], my += P[1];
       }
       for (let i = 0; i < 32; i++) for (let b = seen[i]; b; b &= b - 1) sum++;
-      if (sum > best) best = sum, pick = n, s.ox = ((mx >> 9) * 179) >> 2, s.oy = ((my >> 9) * 179) >> 2;
+      if (sum > best) best = sum, pick = n, s.ox = ((mx >> 9) * 230) >> 2, s.oy = ((my >> 9) * 230) >> 2;
       if (sum > 215) break;
     }
     for (let i = 0; i < 8; i++) s.way[i] = hash(seed + pick * 8 + i);
-    s.room = 2600;
-    for (let i = 0; i < 48; i++) { step(s); if (i < 24) s.room = 2600; } // the light has to come up before it is judged
+    s.room = 5000, s.zoom = 16000, s.gain = 100;
+    for (let i = 0; i < 48; i++) { step(s, i < 40 ? 2 : 5); if (i < 20) s.room = 5000; } // the light has to come up before it is judged
   }
   if (input && input.btnPressed && input.btnPressed[0]) s.push = 6000;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
-  while (s.acc >= TICK) s.acc -= TICK, step(s);
+  while (s.acc >= TICK) s.acc -= TICK, step(s, 5);
 }
 export function draw(display, params) {
   const s = params.st, { k, soft, one, two } = s;
@@ -170,7 +174,7 @@ export function draw(display, params) {
     const t = Math.min(1023, (k[3] + 256) * 2), c = t >> 8;
     ramp(one, FRONT[c], FRONT[c + 1], t & 255), ramp(two, BACK[c], BACK[c + 1], t & 255);
   }
-  const gain = 170;
+  const gain = s.gain;
   for (let v = 0, i = W; v < H; v++) for (let u = 0; u < W; u++, i++) {
     const l = soft[i];
     if (!(l & 0xff80ff80)) continue; // too little on either end to see
