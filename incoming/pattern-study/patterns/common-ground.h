@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Common Ground
 // Author:  patternflow-lab
-// Lineage: original, pattern round 720; flat discs leaning in space and drawn as the ellipses they are seen as, by how far each LED is inside the edge, and the light of two of them multiplied
+// Lineage: original, pattern round 720; flat discs leaning in space and drawn as the ellipses they are seen as, by how far each LED is inside the edge, and the two colours mixed where they cross
 // Twin:    incoming/pattern-study/patterns/common-ground.js (the JavaScript is the source of truth)
 //
 // The device's copy of Common Ground, in the form Pattern Lab's C++ export
@@ -45,7 +45,7 @@ constexpr int32_t SIDE[MOST] = {1500, -1300, -1600, 1700, 1700, -1700}, ROAM[MOS
 constexpr int32_t DOWN[MOST] = {5, 3, 1, 0, 2, 4}, ORDER[MOST] = {0, 1, 2, 3, 4, 5};  // who hangs under whom, and who turns first when they are flicked
 constexpr uint32_t AMBER[5] = {0x000000, 0x21150c, 0x764e2f, 0xcc9864, 0xffeacc};  // what a level of light looks like where amber is the stronger
 constexpr uint32_t GREEN[5] = {0x000000, 0x0f1b14, 0x3b5d47, 0x84ab8c, 0xdef1de};  // where green is
-constexpr uint32_t GOLD[5] = {0x000000, 0x23190f, 0x78603e, 0xdabc8a, 0xfff2da};  // and where there is as much of the one as of the other
+constexpr uint32_t PEACH[5] = {0x000000, 0x261911, 0x84604a, 0xdeb894, 0xfff0de};  // and where there is as much of the one as of the other
 constexpr uint32_t GO[ANGLES] = {2080000, 1780000, 2420000, 1930000, 2590000, 2180000, 1960000, 2340000, 2820000, 2140000, 3120000, 2540000, 1580000, 1820000, 2150000, 1670000, 2480000, 1980000, 2230000, 0u - 2020000u, 2690000, 0u - 2400000u, 2860000, 0u - 2560000u, 1070000, 830000, 8900000};  // the slow angles, 4294967296ths of a turn in a tick: how far each pane leans, where it is across, where it is up and down, which way it leans, which side the light is on, and where the row is drawn together
 constexpr uint32_t FROM[ANGLES] = {201000000u, 1168000000u, 3529000000u, 382000000u, 3345000000u, 1207000000u, 185000000u, 2722000000u, 767000000u, 1302000000u, 2296000000u, 3841000000u, 3850000000u, 2272000000u, 1803000000u, 2958000000u, 835000000u, 1888000000u, 511000000u, 1808000000u, 3755000000u, 2772000000u, 2270000000u, 2656000000u, 2512000000u, 4086000000u, 4034000000u};  // where they start
 
@@ -107,7 +107,7 @@ static uint32_t* ramp(const uint32_t* S) {
 void setup() {
   if (!ONE) ONE = ramp(AMBER);
   if (ONE && !TWO) TWO = ramp(GREEN);
-  if (TWO && !BOTH) BOTH = ramp(GOLD);
+  if (TWO && !BOTH) BOTH = ramp(PEACH);
   if (!BOTH) return;
   for (int32_t i = 0; i <= 512; i++) {  // Bhaskara's rational sine
     const int32_t v = i * (512 - i), q = (int32_t)(((int64_t)v * 262144) / (1310720 - 4 * v));
@@ -167,7 +167,10 @@ void draw() {
   int32_t amber[W_], green[W_];
   Pane panes[MOST];
   int32_t n = 0;
-  const int32_t many = k_[1] < 512 ? 2 * k_[1] : k_[1] + 512, apart = 1720 - ((k_[2] * (k_[2] < 0 ? 400 : 430)) >> 8) - ((imax(0, 512 - k_[1]) * 480) >> 8) + ((imin(0, k_[0]) * 330) >> 8), film = 150 + ((k_[3] * (k_[3] < 0 ? 78 : 130)) >> 8), both = (18000 / film), edge = 26 - ((imin(0, k_[3]) * 60) >> 8), steep = 1400 + imax(0, 512 - k_[1]) * 3, near = 256 - ((k_[2] * (k_[2] < 0 ? 460 : 300)) >> 8), across = (((sin14((int32_t)(ph[24] >> 16)) * 11000) >> 14) * steep) >> 12;  // which side the light is on; two panes, four, six; how far apart they hang, and two hang nearer, and thin ones; how much a pane shows alone, how much two do, how much the rims do; and how fast the light falls away across a pane
+  const int32_t many = k_[1] < 512 ? 2 * k_[1] : k_[1] + 512;  // two panes, four, six, 256ths of a pane
+  const int32_t apart = 1720 - ((k_[2] * (k_[2] < 0 ? 400 : 430)) >> 8) - ((imax(0, 512 - k_[1]) * 480) >> 8) + ((imin(0, k_[0]) * 330) >> 8), near = 256 - ((k_[2] * (k_[2] < 0 ? 460 : 300)) >> 8);  // how far apart they hang down the row, two panes and narrow ones nearer; and how far to the side
+  const int32_t film = 150 + ((k_[3] * (k_[3] < 0 ? 56 : 130)) >> 8), edge = 26 - ((imin(0, k_[3]) * 40) >> 8);  // how much light the glass holds, and how much the rims do
+  const int32_t steep = 1400 + imax(0, 512 - k_[1]) * 3, across = (((sin14((int32_t)(ph[24] >> 16)) * 11000) >> 14) * steep) >> 12;  // how fast the light falls away over a pane, and which side it comes from
   for (int32_t z = 0, over = 0; z < MOST; z++) {
     const int32_t i = DOWN[z], on = clip(many - i * 256, 0, 256), place = (((over + (on >> 1)) * 4096) / many);  // how far down the row, 4096ths
     if (!on) continue;
@@ -219,7 +222,7 @@ void draw() {
     for (int32_t x = 0; x < W_; x++) {
       const int32_t p = amber[x], b = green[x];
       if (p + b < 24) continue;  // under what the panel shows
-      const int32_t v = imin(LIT - 1, p + b - (imin(p, b) >> 2) + ((((p * b) >> 9) * both) >> 8));  // little of either, much of the two together
+      const int32_t v = imin(LIT - 1, imax(p, b) + (imin(p, b) >> 1));  // the brighter of the two, and half the other
       uint32_t c = b ? TWO[v] : ONE[v];
       if (p && b) {  // how much of the light is green, 512ths
         const int32_t g = (b * 171) >> 8, s = p + g < LIT ? 0 : 3, q = imin(512, ((g >> s) * PART[imin(LIT - 1, (p + g) >> s)]) >> 7);

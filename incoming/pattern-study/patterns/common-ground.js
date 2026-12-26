@@ -2,19 +2,19 @@
 // Title:   Common Ground
 // Family:  glass
 // Fabric:  panes
-// Idea:    Round panes of dark glass hang in a row down the panel, an amber one and a green one in turn, and each leans slowly round like a coin about to lie down. Alone a pane is little more than its rim. Only where an amber one passes a green one does the light come through, so what glows is what the two have in common: a petal, a seed, a sliver. One of them is always the largest, and slowly another takes its place
+// Idea:    Round panes of dark glass hang in a row down the panel, an amber one and a green one in turn, and each leans slowly round like a coin about to lie down. Lit from below or from above, a pane alone stays dim. Where an amber one passes a green one the two colours mix to peach, so what you see is the shape they have in common: a petal, a seed, a sliver
 // Author:  patternflow-lab
 // Date:    2026-12-26
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 720; flat discs leaning in space and drawn as the ellipses they are seen as, by how far each LED is inside the edge, and the light of two of them multiplied
+// Lineage: original, pattern round 720; flat discs leaning in space and drawn as the ellipses they are seen as, by how far each LED is inside the edge, and the two colours mixed where they cross
 // Round:   720
 // ===============================
 // @matrix 64x128
 // @knobs Facing=-1..1, Panes=1..4, Meet=-1..1, Film=-1..1
-// Knob 1: Facing. How the panes stand. At -1 they lean so far that only thin blades cross; at 1 they all face you, round as moons, and what they share are wide petals.
+// Knob 1: Facing. How the panes stand. At -1 they are turned away, narrow as leaves; at 1 they all but face you, and what they share is wide.
 // Knob 2: Panes. How many there are, from two to six.
-// Knob 3: Meet. How near they hang. At -1 they barely touch, and there is a spark where they do; at 1 they slide over one another and almost all of it is lit.
-// Knob 4: Film. How much of the panes themselves you see. At -1 only the shapes they share hang in the dark; at 1 it is stained glass.
+// Knob 3: Meet. How near they hang. At -1 they hang to either side and hardly touch; at 1 they gather in the middle and lie over one another.
+// Knob 4: Film. How much light the glass holds. At -1 it is smoked glass with a lit rim; at 1 every pane is full.
 // Buttons: K1 tap flicks them: one after another, from the middle, every pane turns all the way over once and comes to rest.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
@@ -24,7 +24,7 @@ const WIDE = [7300, 7900, 6500, 6300, 6100, 5700], COOL = [1, 0, 0, 1, 1, 0]; //
 const SIDE = [1500, -1300, -1600, 1700, 1700, -1700], ROAM = [900, 1100, 1000, 900, 1000, 800], STRAY = [1500, 1700, 1900, 1800, 1600, 1500]; // how far to the side each hangs, and how far it strays up and down, and across
 const DOWN = [5, 3, 1, 0, 2, 4], ORDER = [0, 1, 2, 3, 4, 5]; // who hangs under whom, and who turns first when they are flicked
 const AMBER = [0x000000, 0x21150c, 0x764e2f, 0xcc9864, 0xffeacc], GREEN = [0x000000, 0x0f1b14, 0x3b5d47, 0x84ab8c, 0xdef1de]; // what a level of light looks like where amber is the stronger, and where green is
-const GOLD = [0x000000, 0x23190f, 0x78603e, 0xdabc8a, 0xfff2da]; // and where there is as much of the one as of the other
+const PEACH = [0x000000, 0x261911, 0x84604a, 0xdeb894, 0xfff0de]; // and where there is as much of the one as of the other
 const GO = [2080000, 1780000, 2420000, 1930000, 2590000, 2180000, 1960000, 2340000, 2820000, 2140000, 3120000, 2540000, 1580000, 1820000, 2150000, 1670000, 2480000, 1980000, 2230000, -2020000, 2690000, -2400000, 2860000, -2560000, 1070000, 830000, 8900000]; // the slow angles, 4294967296ths of a turn in a tick: how far each pane leans, where it is across, where it is up and down, which way it leans, and which side the light is on, where the row is drawn together, and where the light is that runs down it
 const FROM = [201000000, 1168000000, 3529000000, 382000000, 3345000000, 1207000000, 185000000, 2722000000, 767000000, 1302000000, 2296000000, 3841000000, 3850000000, 2272000000, 1803000000, 2958000000, 835000000, 1888000000, 511000000, 1808000000, 3755000000, 2772000000, 2270000000, 2656000000, 2512000000, 4086000000, 4034000000]; // where they start
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -42,7 +42,7 @@ const ramp = (S) => Uint32Array.from({ length: LIT }, (_, i) => {
   for (let b = 16; b >= 0; b -= 8) { const p = (S[n] >> b) & 255, q = (S[n + 1] >> b) & 255; c = (c << 8) | (p + (((q - p) * f) >> 8)); }
   return c;
 });
-const ONE = ramp(AMBER), TWO = ramp(GREEN), BOTH = ramp(GOLD), PART = Int32Array.from({ length: LIT }, (_, i) => Math.floor(65536 / Math.max(2, i)));
+const ONE = ramp(AMBER), TWO = ramp(GREEN), BOTH = ramp(PEACH), PART = Int32Array.from({ length: LIT }, (_, i) => Math.floor(65536 / Math.max(2, i)));
 const blend = (a, b, t) => ((((a & 0xff00ff) * (256 - t) + (b & 0xff00ff) * t) >>> 8) & 0xff00ff) | ((((a & 0xff00) * (256 - t) + (b & 0xff00) * t) >>> 8) & 0xff00); // of two colours, 256ths
 const ease = (a, b, v) => { const u = clip(Math.floor(((v - a) * 256) / (b - a)), 0, 256); return (u * u * (768 - 2 * u)) >> 16; };
 const SOFT = Int32Array.from({ length: 256 }, (_, i) => ease(-24, 96, i - 32)); // how much light the glass has gathered, from an LED outside the edge inward, 32nds of an LED; 256ths
@@ -78,7 +78,10 @@ export function update(dt, input, params) {
 }
 export function draw(display, params) {
   const s = params.st, { k, ph, amber, green } = s, at = (i) => ph[i] >>> 16, panes = [];
-  const many = k[1] < 512 ? 2 * k[1] : k[1] + 512, apart = 1720 - ((k[2] * (k[2] < 0 ? 400 : 430)) >> 8) - ((Math.max(0, 512 - k[1]) * 480) >> 8) + ((Math.min(0, k[0]) * 330) >> 8), film = 150 + ((k[3] * (k[3] < 0 ? 78 : 130)) >> 8), both = Math.floor(18000 / film), edge = 26 - ((Math.min(0, k[3]) * 60) >> 8), steep = 1400 + Math.max(0, 512 - k[1]) * 3, near = 256 - ((k[2] * (k[2] < 0 ? 460 : 300)) >> 8), across = (((sin(at(24)) * 11000) >> 14) * steep) >> 12; // which side the light is on; two panes, four, six; how far apart they hang, and two hang nearer, and thin ones; how much a pane shows alone, how much two do, how much the rims do; and how fast the light falls away across a pane
+  const many = k[1] < 512 ? 2 * k[1] : k[1] + 512; // two panes, four, six, 256ths of a pane
+  const apart = 1720 - ((k[2] * (k[2] < 0 ? 400 : 430)) >> 8) - ((Math.max(0, 512 - k[1]) * 480) >> 8) + ((Math.min(0, k[0]) * 330) >> 8), near = 256 - ((k[2] * (k[2] < 0 ? 460 : 300)) >> 8); // how far apart they hang down the row, two panes and narrow ones nearer; and how far to the side
+  const film = 150 + ((k[3] * (k[3] < 0 ? 56 : 130)) >> 8), edge = 26 - ((Math.min(0, k[3]) * 40) >> 8); // how much light the glass holds, and how much the rims do
+  const steep = 1400 + Math.max(0, 512 - k[1]) * 3, across = (((sin(at(24)) * 11000) >> 14) * steep) >> 12; // how fast the light falls away over a pane, and which side it comes from
   for (let z = 0, over = 0; z < MOST; z++) {
     const i = DOWN[z], on = clip(many - i * 256, 0, 256), place = Math.floor(((over + (on >> 1)) * 4096) / many); // how far down the row, 4096ths
     if (!on) continue;
@@ -124,7 +127,7 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) {
       const p = amber[x], b = green[x];
       if (p + b < 24) continue; // under what the panel shows
-      const v = Math.min(LIT - 1, p + b - (Math.min(p, b) >> 2) + ((((p * b) >> 9) * both) >> 8)); // little of either, much of the two together
+      const v = Math.min(LIT - 1, Math.max(p, b) + (Math.min(p, b) >> 1)); // the brighter of the two, and half the other
       let c = b ? TWO[v] : ONE[v];
       if (p && b) { // how much of the light is green, 512ths
         const g = (b * 171) >> 8, n = p + g < LIT ? 0 : 3, q = Math.min(512, ((g >> n) * PART[Math.min(LIT - 1, (p + g) >> n)]) >> 7);
