@@ -1,6 +1,6 @@
 /**
  * Several patterns side by side as the panel shows them, for the two looks a
- * piece needs (ROUND.md): the eight sketches it is chosen from, and the blind
+ * piece needs (ROUND.md): the sketches it is chosen from, and the blind
  * pictures a new eye is given. From web/:
  *
  *   npx tsx ../incoming/pattern-study/tools/lineup.ts <out.png> <what> <what> …
@@ -25,9 +25,9 @@
  * knob all the way down over four with it all the way up.
  *
  * --turns gives each piece a row: its first six seconds a second apart, then
- * each knob all the way down and all the way up at three seconds. It is the
- * picture of what 24 December asks (ROUND.md): does something happen by
- * itself, and does a knob make another picture.
+ * each knob all the way down and all the way up at three seconds. It shows
+ * whether something happens by itself, whether each knob is seen to turn, and
+ * whether either end of one is a mess.
  */
 import fs from "node:fs";
 import path from "node:path";
