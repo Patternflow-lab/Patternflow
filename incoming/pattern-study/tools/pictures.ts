@@ -36,7 +36,8 @@ const cie = (v: number) => {
 };
 const lightness = (y: number) => ((y <= 0.008856 ? 903.3 * y : 116 * Math.cbrt(y) - 16) / 100) * 255;
 const STEP = Array.from({ length: 256 }, (_, v) => lightness(Math.min(255, Math.round((cie(v) * 65535) / 256)) / 255));
-function panel(r: number, g: number, b: number): RGB {
+/** A colour a pattern writes, as the panel shows it. */
+export function panel(r: number, g: number, b: number): RGB {
   const y = (r * 77 + g * 150 + b * 29) >> 8;
   const boost = (c: number) => Math.max(0, Math.min(255, y + Math.floor(((c - y) * 415) / 256)));
   return [STEP[boost(r)], STEP[boost(g)], STEP[boost(b)]];
