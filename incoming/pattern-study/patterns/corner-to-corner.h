@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Corner to Corner
 // Author:  patternflow-lab
-// Lineage: original, pattern round 712; kirigami, the net of turning squares that hinge at their corners, stretched by a function of one complex number so every piece stays square
+// Lineage: original, pattern round 712; kirigami, the net of turning squares that hinge at their corners, stretched by a function of one complex number so every piece stays square, and lit from behind by a lamp that opens it
 // Twin:    incoming/pattern-study/patterns/corner-to-corner.js (the JavaScript is the source of truth)
 //
 // The device's copy of Corner to Corner, in the form Pattern Lab's C++ export
@@ -41,19 +41,20 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, ONE = 65536;
 constexpr int32_t TICK = 16667;  // microseconds, 60 ticks a second
-constexpr int32_t LIFE = 1080, PULL = 14000;  // how long a pull lasts in ticks, and how far it stretches the sheet at its height, 65536ths
+constexpr int32_t LIFE = 2160, PULL = 13000;  // how long a pull lasts in ticks, and how far it stretches the sheet at its height, 65536ths
 constexpr int32_t BEND = 16500;  // how far the sheet is rolled up when the third knob is at 0, 65536 all the way
 constexpr int32_t WIDE = 84000, TILT = -5632;  // as far as a cut opens, 65536 shut, and how the sheet hangs
-constexpr int32_t RUN = 6400000;               // how far a pull travels in a tick, 2^32 to a turn
-static const int32_t SIZE[5] = {3538944, 1835008, 1048576, 720896, 543948};  // the side of a square for the second knob, 65536ths of an LED
-static const int16_t FIRST[3][4] = {{360, 15015, 172, 25}, {0, 13595, 216, 99}, {720, 9845, 187, 91}};  // the first three pulls: how old, which way in 65536ths of a turn, LEDs from crest to crest, and where its crest is, 256 to a turn
-static const uint32_t GO[10] = {4842000, 3002000, 2227300, 4871000, 3613000, 12589000, 3873600, 851000, 546000, 1350000};  // how far each slow angle turns in a tick, 2^32 to a turn
-static const uint8_t OPEN_[10] = {229, 133, 3, 54, 179, 111, 19, 188, 190, 108};  // where each one opens, 256 to a turn
-static const uint32_t GLOW[2][5] = {{0x1e1822, 0x54342c, 0xac6c34, 0xecb464, 0xfff0d0}, {0x20142a, 0x5a2a48, 0xb0545c, 0xec9c80, 0xffe6d4}};  // what comes through, far from the lamp to near it, amber and rose
-static const uint32_t NIGHT[2][3] = {{0x18162e, 0x1c2140, 0x242c50}, {0x18162e, 0x261e3e, 0x34284e}};  // a square against the light, from shut to open, the two ways they turn
-static const uint32_t SATIN[5] = {0x0a1020, 0x123448, 0x24706c, 0x94b890, 0xfff0c8};  // a square with the lamp on it
+constexpr int32_t RUN = 3600000;               // how far a pull travels in a tick, 2^32 to a turn
+static const int32_t SIZE[5] = {2228224, 1441792, 1048576, 838860, 694681};  // the side of a square for the second knob, 65536ths of an LED
+static const int16_t FIRST[3][4] = {{720, 15015, 172, 25}, {0, 13595, 216, 99}, {1440, 9845, 187, 91}};  // the first three pulls: how old, which way in 65536ths of a turn, LEDs from crest to crest, and where its crest is, 256 to a turn
+static const uint32_t GO[9] = {4842000, 1501000, 1113650, 2435500, 1806500, 12589000, 3873600, 311000, 1350000};  // how far each slow angle turns in a tick, 2^32 to a turn
+static const uint8_t OPEN_[9] = {229, 133, 3, 54, 179, 111, 19, 188, 108};  // where each one opens, 256 to a turn
+constexpr int32_t NEAR_ = 80, JOIN = 50000;  // how many LEDs from the lamp the cuts begin to open, and how far two squares overlap where they hold on to each other, 65536ths
+static const uint32_t GLOW[5] = {0x0c0305, 0x340f12, 0x8a3c28, 0xe0a050, 0xffeccc};  // what comes through, from where the light ends to the lamp
+static const uint32_t NIGHT[2][3] = {{0x000000, 0x0c0e18, 0x0e1220}, {0x000000, 0x100c18, 0x141020}};  // a square against the light, from shut to open, the two ways they turn
+static const uint32_t SATIN[5] = {0x0a0508, 0x3a1812, 0x9a5024, 0xe0a454, 0xffeccc};  // a square with the lamp on it
 constexpr int32_t SKIN = 24000, FAR_ = 1 << 30;  // how far past its edge a piece can still tint an LED, 65536ths, and far enough
-constexpr uint32_t DARK = 0x281428, SHUT = 0x0c0a14;
+constexpr uint32_t DARK = 0x100814;
 
 float cutK = 0.0f, piecesK = 2.0f, rollK = 0.0f, lampK = 0.06f;  // where the Lab opens them
 
@@ -62,16 +63,18 @@ struct Wave {
 };
 
 static uint32_t* P = nullptr;  // the panel, red, green and blue in one word
-static int32_t SIN[1025], ASIN[1025], COSH[258], SINH[258], EXP[513];
-static int16_t RIM[49];
+static int32_t OPENS[512], SIN[1025], ASIN[1025], COSH[258], SINH[258], EXP[513];
+static int16_t RIM[25];
 static uint16_t ROOT[512], F[512];
-static uint32_t G[512], SHEEN[64], ph[10], where_[3];
+static uint32_t G[512], SHEEN[64], ph[9], where_[3];
 static int32_t k_[4], want[4], off_[4], id_[4], age[3], way[3], long_[3], go_[3], tap_, acc;
 static bool fresh = true;
 // what draw() works out once for all the pieces of a frame
 static Wave wave[3];
 static bool tri;
-static int32_t star, whole, roll_, far_, lx, ly, burst, cm, pull, L, A, B, lean, dx_, dy_, tilt, flat, lap, reach, middle, e1x, e1y, e2x, e2y, ox, oy, odd0, kv_, ku_, move_, room;
+static int32_t star, whole, roll_, far_, lx, ly, burst, cm, pull, L, A, B, lean, dx_, dy_, tilt, flat, lap, reach, middle, e1x, e1y, e2x, e2y, ox, oy, odd0, kv_, ku_, move_, room, shutter, join, ends, span;
+static uint16_t SELF[512];
+static int8_t X0[H_], X1[H_];
 static bool wrap, lit_;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -108,7 +111,8 @@ static int32_t root64(uint64_t v) {
 }
 // two colours, t in 256ths
 static inline uint32_t blend(uint32_t a, uint32_t b, uint32_t t) {
-  return ((((a & 0xff00ff) * (256 - t) + (b & 0xff00ff) * t) >> 8) & 0xff00ff) | ((((a & 0xff00) * (256 - t) + (b & 0xff00) * t) >> 8) & 0xff00);
+  const uint32_t p = a & 0xff00ff, q = a & 0xff00;
+  return ((((p << 8) + ((b & 0xff00ff) - p) * t) >> 8) & 0xff00ff) | (((q << 8) + ((b & 0xff00) - q) * t) >> 8 & 0xff00);
 }
 static uint32_t ramp(const uint32_t* p, int32_t v, int32_t last) {  // v from 0 to 65536
   const int32_t u = clip(v, 0, ONE) * last, i = imin(last - 1, u >> 16);
@@ -156,9 +160,10 @@ void setup() {
   g = 1048576, h = 16777216;
   for (int32_t i = 0; i <= 256; i++) EXP[256 + i] = (g + 8) >> 4, EXP[256 - i] = (h + 128) >> 8, g = m24(g, 17041419), h = m24(h, 16517109);
   g = 16777216;
-  for (int32_t i = 0; i <= 48; i++) RIM[i] = (int16_t)((g * imin(16, 48 - i) + 524288) >> 20), g = m24(g, 15859549);
+  for (int32_t i = 0; i <= 24; i++) RIM[i] = (int16_t)((g * imin(8, 24 - i) + 262144) >> 19), g = m24(g, 14991963);
   for (int32_t i = 0; i < 64; i++) SHEEN[i] = ramp(SATIN, i * 1040, 4);
   for (int32_t i = 0; i < 512; i++) ROOT[i] = (uint16_t)root((uint32_t)(i * 32 + 64) * 65536u);
+  for (int32_t i = 0; i < 512; i++) OPENS[i] = soft(imax(0, ONE - ROOT[i] * 256 / NEAR_));
   for (int32_t i = 0; i < 4; i++) off_[i] = id_[i] = 0;
   tap_ = acc = 0;
   fresh = true;
@@ -181,8 +186,8 @@ static void step() {
     if (++age[i] >= LIFE) renew(i);
   }
   for (int32_t i = 0; i < 4; i++) k_[i] += (want[i] - k_[i]) >> 2;
-  for (int32_t i = 0; i < 10; i++) ph[i] += GO[i];
-  const int32_t go = 2785 + mul(5570, imax(0, -k_[2])), l = mul(side(k_[1]), 78643), a = -div(mul(go, sin16(TILT)), l), b = -div(mul(go, cos16(TILT)), l), tb = div(b, 113512);
+  for (int32_t i = 0; i < 9; i++) ph[i] += GO[i];
+  const int32_t go = 5200 + mul(5570, imax(0, -k_[2])), l = mul(side(k_[1]), 78643), a = -div(mul(go, sin16(TILT)), l), b = -div(mul(go, cos16(TILT)), l), tb = div(b, 113512);
   slide(0, a), slide(1, b), slide(2, div(a, 131072) - (tb >> 1)), slide(3, tb);
   if (tap_ && ++tap_ > 200) tap_ = 0;
 }
@@ -196,7 +201,7 @@ void update(float dt, const InputFrame& input) {
   for (int32_t i = 0; i < 4; i++) want[i] = clip(PFMath::ifloor(kv[i] * 256.0f + 0.5f), i == 1 ? 0 : -256, i == 1 ? 1024 : 256) * 256;
   if (fresh) {
     fresh = false;
-    for (int32_t i = 0; i < 10; i++) ph[i] = ((uint32_t)OPEN_[i] << 24) + (esp_random() >> 6);
+    for (int32_t i = 0; i < 9; i++) ph[i] = ((uint32_t)OPEN_[i] << 24) + (esp_random() >> 6);
     for (int32_t i = 0; i < 3; i++) age[i] = FIRST[i][0], way[i] = FIRST[i][1], long_[i] = FIRST[i][2], where_[i] = ((uint32_t)FIRST[i][3] << 24) + (esp_random() >> 6), go_[i] = i & 1 ? -RUN : RUN;
     for (int32_t i = 0; i < 4; i++) k_[i] = want[i];
   }
@@ -211,29 +216,28 @@ static inline int32_t down(int32_t y) { return ((y - ly) * (y - ly)) >> 8; }
 
 // One piece: its middle and half its length and breadth in 65536ths of an LED, how it is turned, which of the two ways, and how far the cuts round it are open.
 template <bool TRI, bool FRONT>
-static void paint(int32_t X, int32_t Y, int32_t an, int32_t ha, int32_t hb, int32_t odd, int32_t f) {
+static void paint(int32_t X, int32_t Y, int32_t at, int32_t an, int32_t ha, int32_t hb, int32_t odd, int32_t f) {
   const int32_t c = cos16(an), n = sin16(an), ac = iabs(c), as = iabs(n);
   const int32_t ex = (TRI ? ha : mul(ac, ha) + mul(as, hb)) + SKIN, ey = (TRI ? ha : mul(as, ha) + mul(ac, hb)) + SKIN;
   const int32_t y0 = imax(0, (Y - ey + 32767) >> 16), y1 = imin(H_ - 1, (Y + ey - 32768) >> 16);
   if (X + ex < 32768 || X - ex > W_ * ONE - 32768 || y0 > y1 || hb < 20000) return;
-  const int32_t at = (across(clip(X >> 8, 0, W_ * 256)) + down(clip(Y >> 8, 0, H_ * 256))) >> 13;
-  const uint32_t edge = G[at], front = F[at], base = blend(ramp(NIGHT[odd], f * 256, 2), SHUT, (far_ * 230) >> 16);
-  const int32_t shine = ((90 - ((far_ * 60) >> 16) + ((f * 140) >> 8)) * (256 - (int32_t)front)) >> 8;
-  // what an LED of it shows, by how far in it is, in eighths of an LED
-  uint32_t lit[52];
-  const int32_t top = imin(48, (hb >> 13) + 3);
-  for (int32_t i = 0; i <= top; i++) lit[i] = blend(base, edge, (RIM[i] * shine) >> 8);
-  const int32_t hollow = star * 97, ia = hollow ? div(hollow, ha) : 0, ib = hollow ? div(hollow, hb) : 0, ka = mul(ha, hollow) - star * 35, kb = mul(hb, hollow) - star * 35, ea = ha - kb, eb = hb - ka;
+  const uint32_t edge = G[at], front = F[at], base = blend(0, ramp(NIGHT[odd], f * 256, 2), SELF[at]);
+  const int32_t shine = ((((f * 250) >> 8) + ((far_ * 40) >> 16)) * (256 - (int32_t)front)) >> 8;
+  // what an LED of it shows, by how far in it is, in quarters of an LED
+  uint32_t lit[26];
+  const int32_t top = imin(24, (hb >> 14) + 2);
+  for (int32_t i = FRONT && front == 256 ? 99 : 0; i <= top; i++) lit[i] = blend(base, edge, (RIM[i] * shine) >> 8);
+  const int32_t hollow = star * 97, ia = hollow ? div(hollow, ha) : 0, ib = hb == ha ? ia : hollow ? div(hollow, hb) : 0, ka = mul(ha, hollow) - star * 35, kb = mul(hb, hollow) - star * 35, ea = ha - kb, eb = hb - ka;
   // the box it lies in, and where a row of the panel goes into the box and out of it: between its two ends, and between its two sides
   const int32_t fy = y0 * ONE + 32768 - Y, fx = 32768 - X;
   int32_t s1 = 0, l1 = -FAR_, r1 = FAR_, s2 = 0, l2 = -FAR_, r2 = FAR_;
   if (ac > 900) {
-    const int32_t p = div(TRI ? -(ha >> 1) - SKIN : -ha - SKIN, c), q = TRI ? div(ha + 2 * SKIN, c) : -p;
-    s1 = -div(n, c), l1 = X + mul(s1, fy) + imin(p, q), r1 = X + mul(s1, fy) + imax(p, q);
+    const int32_t by = c < 0 ? -(int32_t)(0xffffffffu / ac) : (int32_t)(0xffffffffu / ac), p = mul(TRI ? -(ha >> 1) - SKIN : -ha - SKIN, by), q = TRI ? mul(ha + 2 * SKIN, by) : -p;
+    s1 = -mul(n, by), l1 = X + mul(s1, fy) + imin(p, q), r1 = X + mul(s1, fy) + imax(p, q);
   }
   if (as > 900) {
-    const int32_t p = iabs(div(TRI ? mul(ha, 56756) + 2 * SKIN : hb + SKIN, n));
-    s2 = div(c, n), l2 = X + mul(s2, fy) - p, r2 = X + mul(s2, fy) + p;
+    const int32_t by = (int32_t)(0xffffffffu / as), p = mul(TRI ? mul(ha, 56756) + 2 * SKIN : hb + SKIN, by);
+    s2 = n < 0 ? -mul(c, by) : mul(c, by), l2 = X + mul(s2, fy) - p, r2 = X + mul(s2, fy) + p;
   }
   int32_t un = mul(fy, n) + mul(fx, c), vn = mul(fy, c) - mul(fx, n);
   // satin: the light falls across it from below, and how much it gets goes with how it is turned
@@ -244,13 +248,16 @@ static void paint(int32_t X, int32_t Y, int32_t an, int32_t ha, int32_t hb, int3
   }
   uint32_t* line = P + y0 * W_;
   for (int32_t y = y0; y <= y1; y++, line += W_, l1 += s1, r1 += s1, l2 += s2, r2 += s2, un += n, vn += c, gn += gy) {
-    const int32_t x0 = imax(0, (imax(l1, l2) + 32767) >> 16), x1 = imin(W_ - 1, (imin(r1, r2) - 32768) >> 16);
+    const int32_t x0 = imax(X0[y], (imax(l1, l2) + 32767) >> 16), x1 = imin(X1[y], (imin(r1, r2) - 32768) >> 16);
     int32_t u = un + x0 * c, v = vn - x0 * n;
     for (int32_t x = x0; x <= x1; x++, u += c, v -= n) {
       const int32_t au = iabs(u), av = iabs(v), a8 = au >> 8, b8 = av >> 8;
       const int32_t e = TRI ? (ha >> 1) - imax(-u, (u >> 1) + ((b8 * 56756) >> 8)) : imin(ea - au + ((((b8 * b8) >> 8) * ib) >> 8), eb - av + ((((a8 * a8) >> 8) * ia) >> 8));  // its sides are hollow
-      uint32_t l = lit[clip(e >> 13, 0, top)];
-      if (FRONT) l = blend(l, SHEEN[clip((gn + x * gx) >> 16, 0, 63)], front);
+      uint32_t l = lit[clip(e >> 14, 0, top)];
+      if (FRONT) {
+        const uint32_t satin = SHEEN[clip((gn + x * gx) >> 16, 0, 63)];
+        l = front == 256 ? satin : blend(l, satin, front);
+      }
       line[x] = blend(line[x], l, clip((e >> 8) + 82, 0, 256));
     }
   }
@@ -285,6 +292,10 @@ static void piece(int32_t i, int32_t j, int32_t h) {
     x = mul(out, sin16(v)), y = middle - mul(out, cos16(v)), turn += v;
     open = mix(open, mix(78643 + mul(13107, sin16(mul(u, 33378) - (int32_t)(ph[5] >> 16))) + mul(3277, sw(6)), 67600, far_), ONE - flat);
   }
+  // the cuts stand open round the lamp, and a piece that is off the panel or past the light is not worked out
+  const int32_t from = imin(511, (across((x >> 8) + 8192) + down((y >> 8) + 16384)) >> 13), most = mul(mul(span, big), stretch) + 2 * join + SKIN;
+  if (iabs(x) > 32 * ONE + most || iabs(y) > 64 * ONE + most || ROOT[from] > ROOT[imin(511, ends)] + (most >> 8) + (most >> 10)) return;
+  open = mix(open, shutter, mul(OPENS[from], ONE - far_));
   if (burst) {  // a tap: a front goes out from the middle, and behind it every cut stands open
     const int32_t d = (iabs(x) + iabs(y)) >> 1, w = clip(tap_ * 4 * ONE - d, 0, 16 * ONE) >> 4;
     open = mix(open, WIDE, mul(w, burst));
@@ -296,45 +307,53 @@ static void piece(int32_t i, int32_t j, int32_t h) {
     an = turn + 5461 + (h ? 32768 - t : t), ha = hb = mul(mul(mul(L, 51800), big), mul(whole, div(mul(cm, stretch), at)));
   } else {
     const int32_t t = asin16(mul(mul(wide, wide) - ONE, lean)) >> 1, c = cos16(t), n = sin16(t);
-    const int32_t q = mul(mul(whole, big), mul(stretch, imin(div(dx_, mul(A, c) + mul(B, n)), div(dy_, mul(A, n) + mul(B, c)))));
+    const int32_t q = mul(mul(whole, big), mul(stretch, A == B ? div(dx_, mul(A, c) + mul(B, n)) : imin(div(dx_, mul(A, c) + mul(B, n)), div(dy_, mul(A, n) + mul(B, c)))));
     an = turn + (odd ? t : -t), ha = mul(A, q) >> 1, hb = mul(B, q) >> 1;
   }
   const int32_t X = x + 32 * ONE, Y = y + 64 * ONE;
-  if (tri) lit_ ? paint<true, true>(X, Y, an, ha, hb, odd, f) : paint<true, false>(X, Y, an, ha, hb, odd, f);
-  else lit_ ? paint<false, true>(X, Y, an, ha, hb, odd, f) : paint<false, false>(X, Y, an, ha, hb, odd, f);
+  ha += join, hb += join;
+  const int32_t at = (across(clip(X >> 8, 0, W_ * 256)) + down(clip(Y >> 8, 0, H_ * 256))) >> 13;  // where the light of it comes from
+  const bool lit = lit_ && F[at];
+  if (tri) lit ? paint<true, true>(X, Y, at, an, ha, hb, odd, f) : paint<true, false>(X, Y, at, an, ha, hb, odd, f);
+  else lit ? paint<false, true>(X, Y, at, an, ha, hb, odd, f) : paint<false, false>(X, Y, at, an, ha, hb, odd, f);
 }
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t cut = k_[0], slat = cut < -32768 ? 0 : imax(0, k_[2]), come = k_[3] > 3932 ? ((k_[3] - 3932) * 170) / 61604 - 20 : -20;
+  const int32_t cut = k_[0], slat = cut < -32768 ? 0 : imax(0, k_[2]), come = k_[3] > 3932 ? ((k_[3] - 3932) * 50) / 61604 : 0;
   tri = cut < -32768, far_ = imax(0, -k_[3]), roll_ = k_[2] < 0 ? BEND + mul(-k_[2], ONE - BEND) : BEND - k_[2];
   if (roll_ <= 1600) roll_ = 0;
   star = imax(0, 40 - ((far_ * 40) >> 16)) + ((imax(0, cut) * 244) >> 16), whole = cut < 0 ? imin(ONE, 24576 + iabs(cut + 32768) * 3) : ONE;
   // the lamp behind, and what comes through at each distance from it, squared
-  lit_ = come > -20;
-  lx = 8192 + ((sw(1) * 12 + sw(3) * 9) >> 8), ly = 16384 + ((sw(2) * 26 + sw(4) * 18) >> 8);
-  const int32_t fade = mix(780 + ((sw(9) * 150) >> 16), 546, far_), hue = 128 + (sw(8) >> 9);
-  uint32_t glow[5];
-  for (int32_t i = 0; i < 5; i++) glow[i] = blend(GLOW[0][i], GLOW[1][i], hue);
+  lit_ = come > 0;
+  lx = 8192 + ((sw(1) * 8 + sw(3) * 6) >> 8), ly = 17664 + ((sw(2) * 15 + sw(4) * 9 + sw(7) * 9) >> 8);
+  const int32_t fade = mix(1080 + ((sw(8) * 100) >> 16), 864, far_);
   const int32_t last = (imax(across(0), across(W_ * 256)) + imax(down(0), down(H_ * 256))) >> 13;  // no LED is further off, and it stays under 500
+  ends = 0;
   for (int32_t i = 0; i <= last; i++) {
     const int32_t d = ROOT[i];
-    G[i] = ramp(glow, imax(6554, 73400 - ((d * fade) >> 8)), 4), F[i] = 0;
+    const int32_t level = imax(0, 65000 - ((d * fade) >> 8));
+    G[i] = level ? ramp(GLOW, level, 4) : 0, SELF[i] = (uint16_t)imin(256, level >> 6), F[i] = 0;
     if (come * 256 > d) F[i] = (uint16_t)(soft(imin(((come * 256 - d) * 32) / 5, ONE)) >> 8), G[i] = blend(G[i], DARK, F[i]);
+    if (SELF[i] || F[i]) ends = i + 1;
   }
   int32_t col[W_];
   for (int32_t x = 0; x < W_; x++) col[x] = across(x * 256 + 128);
-  uint32_t* o = P;
-  for (int32_t y = 0; y < H_; y++) {
+  memset(P, 0, W_ * H_ * sizeof(uint32_t));
+  for (int32_t y = 0; y < H_; y++) {  // and past where it ends a row stays dark
     const int32_t r = down(y * 256 + 128);
-    for (int32_t x = 0; x < W_; x++) *o++ = G[(col[x] + r) >> 13];
+    int32_t a = 0, b = W_ - 1;
+    while (a < W_ && (col[a] + r) >> 13 >= ends) a++;
+    while (b >= a && (col[b] + r) >> 13 >= ends) b--;
+    X0[y] = (int8_t)a, X1[y] = (int8_t)b;
+    for (uint32_t* o = P + y * W_; a <= b; a++) o[a] = G[(col[a] + r) >> 13];
   }
 
-  // half a piece's length and breadth, and how far apart they stand when a pull is halfway
+  // half a piece's length and breadth, and how far apart they stand away from the lamp
   burst = tap_ ? (tap_ < 20 ? div(tap_, 20) : div(200 - tap_, 180)) : 0;
   flat = clip((24000 - roll_) * 16, 0, ONE);
-  cm = mix(mix(74000 + mul(sw(0), 1966), 67600, far_), 90000, burst), pull = mul(mul(flat, ONE - mul(47186, far_)), ONE - mul(26000, slat));
-  L = side(k_[1]), A = mul(L, ONE + mul(68000, slat)), B = mul(L, ONE - mul(36000, slat)), lean = div(2 * mul(A, B), mul(A, A) + mul(B, B));
+  cm = mix(mix(67600 + mul(sw(0), 1000), 67000, far_), 90000, burst), pull = mul(mul(flat, ONE - mul(47186, far_)), ONE - mul(26000, slat));
+  L = side(k_[1]), A = mul(L, ONE + mul(34000, slat)), B = mul(L, ONE - mul(21000, slat)), lean = div(2 * mul(A, B), mul(A, A) + mul(B, B));
   const int32_t half = asin16(mul(mul(cm, cm) - ONE, lean)) >> 1, cell = mul(L, cm);
   dx_ = mul(A, cos16(half)) + mul(B, sin16(half)), dy_ = mul(A, sin16(half)) + mul(B, cos16(half));
   // the two steps of the net the pieces hang in, before it is tilted
@@ -363,6 +382,8 @@ void draw() {
   }
 
   // which of the net can show, before it is pulled and rolled: how far to either side, how far up and down, and how far a pull can bring a piece in
+  shutter = mix(WIDE, 79000, slat), join = mul(JOIN, ONE - far_) * (tri ? 2 : 1);
+  span = mul(A + B, 47841);
   wrap = roll_ && middle < 84 * ONE, move_ = wave[0].far + wave[1].far + wave[2].far, room = move_ + (tri ? mul(L, 150000) : mul(A + B, 29491));
   int32_t xm = 33 * ONE + room, ya = -65 * ONE - room, yb = 65 * ONE + room;
   if (roll_) {
@@ -390,9 +411,10 @@ void draw() {
         for (int32_t h = 0; h <= kinds; h++) piece(i, j, h);
     }
   }
-  const uint32_t* q = P;
-  for (int32_t y = 0; y < H_; y++)
-    for (int32_t x = 0; x < W_; x++, q++) PFCanvas::setPixel(x, y, *q >> 16, (*q >> 8) & 255, *q & 255);
+  for (int32_t y = 0; y < H_; y++) {  // setFrame has left the rest dark
+    const uint32_t* q = P + y * W_;
+    for (int32_t x = X0[y]; x <= X1[y]; x++) PFCanvas::setPixel(x, y, q[x] >> 16, (q[x] >> 8) & 255, q[x] & 255);
+  }
   PFCanvas::present();
 }
 }  // namespace CornerToCorner

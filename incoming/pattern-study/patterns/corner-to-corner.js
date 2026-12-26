@@ -2,7 +2,7 @@
 // Title:   Corner to Corner
 // Family:  kirigami
 // Fabric:  hinges
-// Idea:    A dark sheet cut into squares that hold on to each other by nothing but their corners, spread in front of a lamp like a fan, small squares at the foot and large ones at the top. A pull travels through it, and where it passes, every square turns against its neighbours and the cuts between them open. The lamp wanders behind, honey-coloured one minute and rose the next, white where it is near and wine-dark far from it.
+// Idea:    A dark sheet cut into squares that hold on to each other by nothing but their corners, with a lamp wandering behind it. Where the lamp is near, every square turns against its neighbours and the cuts between them open. The light in them goes from cream to amber to a last dark wine, and past that the panel is black.
 // Author:  patternflow-lab
 // Date:    2026-12-26
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -12,24 +12,25 @@
 // @matrix 64x128
 // @knobs Cut=-1..1, Pieces=0..4, Roll=-1..1, Lamp=-1..1
 // Knob 1: Cut. What the sheet is cut into. At 0 squares; towards 1 their sides are hollowed until the light between them stands in petals; towards -1 the squares shrink away and triangles grow in their place, with six-sided windows between them.
-// Knob 2: Pieces. How many. At 0 three or four squares fill the panel; at 2 about fifty; at 4 about a hundred and forty.
-// Knob 3: Roll. How the sheet lies. At 0 spread like a fan; towards -1 it is rolled up round a point that comes in from below, until it is a rose opening from the middle of the panel; towards 1 it hangs flat and the squares are drawn out into long slats.
-// Knob 4: Lamp. Where the lamp is. At the opening it is close behind; at -1 far behind, and the sheet has pulled itself shut to a net of threads; at 1 it has come round to the front, the paper is green satin and the openings are dark.
+// Knob 2: Pieces. How many. At 0 four or five, big, are lit; at 2 some twenty are lit, at 4 about fifty.
+// Knob 3: Roll. How the sheet lies. At 0 spread like a fan; towards -1 it is rolled up round a point that comes in from below, until it is a rose opening from the middle of the panel; towards 1 it hangs flat and the squares are drawn out into bricks, laid like the weave of a basket.
+// Knob 4: Lamp. Where the lamp is. At the opening it is close behind; at -1 far behind, and the sheet has pulled itself shut to a net of threads; at 1 it has come round to the front, the paper round it is copper satin and the openings are dark.
 // Buttons: K1 tap pulls the sheet open from the middle, and it closes again over three seconds.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
 const W = 64, H = 128, N = W * H, ONE = 65536;
 const TICK = 16667; // microseconds, 60 ticks a second
-const SIZE = [54, 28, 16, 11, 8.3].map((v) => Math.floor(v * ONE)); // the side of a square for the second knob, LEDs
-const LIFE = 1080, PULL = 14000; // how long a pull lasts in ticks, and how far it stretches the sheet at its height, 65536ths
-const FIRST = [[360, 15015, 172, 25], [0, 13595, 216, 99], [720, 9845, 187, 91]]; // the first three pulls: how old, which way in 65536ths of a turn, LEDs from crest to crest, and where its crest is, 256 to a turn
-const GO = [4842000, 3002000, 2227300, 4871000, 3613000, 12589000, 3873600, 851000, 546000, 1350000]; // how far each slow angle turns in a tick, 2^32 to a turn: the breath, the lamp across and down, its second way across and down, the rings of the rose and their swell, how the sheet sways, and the lamp's colour and its reach
-const OPEN = [229, 133, 3, 54, 179, 111, 19, 188, 190, 108]; // where each one opens, 256 to a turn
+const SIZE = [34, 22, 16, 12.8, 10.6].map((v) => Math.floor(v * ONE)); // the side of a square for the second knob, LEDs
+const LIFE = 2160, PULL = 13000, RUN = 3600000; // how long a pull lasts in ticks, and how far it stretches the sheet at its height, 65536ths, and how far it travels in a tick, 2^32 to a turn
+const FIRST = [[720, 15015, 172, 25], [0, 13595, 216, 99], [1440, 9845, 187, 91]]; // the first three pulls: how old, which way in 65536ths of a turn, LEDs from crest to crest, and where its crest is, 256 to a turn
+const GO = [4842000, 1501000, 1113650, 2435500, 1806500, 12589000, 3873600, 311000, 1350000]; // how far each slow angle turns in a tick, 2^32 to a turn: the breath, the lamp across and down, its second way across and down, the rings of the rose and their swell, a slow one that sways the flat sheet and carries the lamp up and down, and how far the lamp reaches
+const OPEN = [229, 133, 3, 54, 179, 111, 19, 188, 108]; // where each one opens, 256 to a turn
 const BEND = 16500, WIDE = 84000, TILT = -5632; // how far the sheet is rolled up with the third knob at 0, 65536 all the way; as far as a cut opens, 65536 shut; and how the sheet hangs
 const SKIN = 24000, FAR = 1 << 30; // how far past its edge a piece can still tint an LED, 65536ths, and far enough
-const GLOW = [[0x1e1822, 0x54342c, 0xac6c34, 0xecb464, 0xfff0d0], [0x20142a, 0x5a2a48, 0xb0545c, 0xec9c80, 0xffe6d4]], DARK = 0x281428; // what comes through, far from the lamp to near it, when it burns amber and when it burns rose, and what is behind when the lamp is in front
-const NIGHT = [[0x18162e, 0x1c2140, 0x242c50], [0x18162e, 0x261e3e, 0x34284e]], SATIN = [0x0a1020, 0x123448, 0x24706c, 0x94b890, 0xfff0c8], SHUT = 0x0c0a14; // a square seen against the light, from shut to open, the two ways they turn, and one with the lamp on it, from the side that is turned away to the side that is not
+const NEAR = 80, JOIN = 50000, FADE = [1080, 864]; // how many LEDs from the lamp the cuts begin to open, how far two squares overlap where they hold on to each other, 65536ths, and how fast the light goes with distance, near and far
+const GLOW = [0x0c0305, 0x340f12, 0x8a3c28, 0xe0a050, 0xffeccc], DARK = 0x100814; // what comes through, from where the light ends to the lamp, and what is behind when the lamp is in front
+const NIGHT = [[0x000000, 0x0c0e18, 0x0e1220], [0x000000, 0x100c18, 0x141020]], SATIN = [0x0a0508, 0x3a1812, 0x9a5024, 0xe0a454, 0xffeccc]; // a square seen against the light, from shut to open, the two ways they turn, and one with the lamp on it, from the side that is turned away to the side that is not
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mul = (a, b) => Math.floor((a * b) / ONE);
@@ -46,8 +47,8 @@ const ramp = (P, v, last) => { // v from 0 to 65536
   return blend(P[i], P[i + 1], (u - i * ONE) >> 8);
 };
 // tables, all in whole numbers, so both sides build the same ones
-const SIN = new Int32Array(1025), ASIN = new Int32Array(1025), COSH = new Int32Array(258), SINH = new Int32Array(258), EXP = new Int32Array(513), RIM = new Int32Array(49);
-const SHEEN = new Uint32Array(64);
+const SIN = new Int32Array(1025), ASIN = new Int32Array(1025), COSH = new Int32Array(258), SINH = new Int32Array(258), EXP = new Int32Array(513), RIM = new Int32Array(25);
+const SHEEN = new Uint32Array(64), OPENS = new Int32Array(1024);
 const m24 = (a, b) => Math.floor((a * b) / 16777216);
 for (let i = 0; i <= 256; i++) { // a quarter of the sine from its powers, 2^24 to one, and the rest is that quarter turned round
   const x = Math.floor((105414357 * i) / 1024);
@@ -62,8 +63,9 @@ for (let i = 0, j = 0; i <= 1024; i++) { // the angle whose sine is i/1024, 6553
 }
 for (let i = 0, g = 16777216, h = g; i <= 257; i++) COSH[i] = (g + h + 256) >> 9, SINH[i] = (g - h + 256) >> 9, g = m24(g, 16888998), h = m24(h, 16666174); // to 1.7
 for (let i = 0, g = 1048576, h = 16777216; i <= 256; i++) EXP[256 + i] = (g + 8) >> 4, EXP[256 - i] = (h + 128) >> 8, g = m24(g, 17041419), h = m24(h, 16517109); // from -4 to 4
-for (let i = 0, g = 16777216; i <= 48; i++) RIM[i] = (g * Math.min(16, 48 - i) + 524288) >> 20, g = m24(g, 15859549); // how the light creeps over an edge, in eighths of an LED
+for (let i = 0, g = 16777216; i <= 24; i++) RIM[i] = (g * Math.min(8, 24 - i) + 262144) >> 19, g = m24(g, 14991963); // how the light creeps over an edge, in quarters of an LED
 for (let i = 0; i < 64; i++) SHEEN[i] = ramp(SATIN, i * 1040, 4);
+for (let i = 0; i < 1024; i++) OPENS[i] = soft(Math.max(0, ONE - Math.floor((sqrt((i * 32 + 64) * ONE) * 256) / NEAR))); // how far the cuts stand open at each distance from the lamp, squared
 const sin = (a) => {
   const i = (a >> 6) & 1023;
   return SIN[i] + (((SIN[i + 1] - SIN[i]) * (a & 63)) >> 6);
@@ -79,7 +81,7 @@ const exp = (v) => { // -4 to 4, 65536ths
 };
 
 function newState() {
-  return { P: new Uint32Array(N), G: new Uint32Array(1024), F: new Uint16Array(1024), ph: new Uint32Array(GO.length), k: new Int32Array(4), want: new Int32Array(4), off: new Int32Array(4), id: new Int32Array(4), age: new Int32Array(3), way: new Int32Array(3), long: new Int32Array(3), go: new Int32Array(3), at: new Uint32Array(3), tap: 0, acc: 0, fresh: 1 };
+  return { P: new Uint32Array(N), G: new Uint32Array(1024), F: new Uint16Array(1024), SELF: new Uint16Array(1024), X0: new Int32Array(H), X1: new Int32Array(H), ph: new Uint32Array(GO.length), k: new Int32Array(4), want: new Int32Array(4), off: new Int32Array(4), id: new Int32Array(4), age: new Int32Array(3), way: new Int32Array(3), long: new Int32Array(3), go: new Int32Array(3), at: new Uint32Array(3), tap: 0, acc: 0, fresh: 1 };
 }
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const side = (v) => { // the second knob, 0 to 4
@@ -95,7 +97,7 @@ function slide(s, i, by) {
 // A new pull: which way it runs, how long it is, and up the panel or down.
 function renew(s, i) {
   const r = rnd32(), q = rnd32();
-  s.age[i] = 0, s.way[i] = 16384 + ((((r >>> 16) - 32768) * 9000) >> 15), s.long[i] = 180 + (((r & 65535) * 80) >> 16), s.at[i] = q, s.go[i] = q & 256 ? 6400000 : -6400000;
+  s.age[i] = 0, s.way[i] = 16384 + ((((r >>> 16) - 32768) * 9000) >> 15), s.long[i] = 180 + (((r & 65535) * 80) >> 16), s.at[i] = q, s.go[i] = q & 256 ? RUN : -RUN;
 }
 function step(s) {
   for (let i = 0; i < 3; i++) {
@@ -104,7 +106,7 @@ function step(s) {
   }
   for (let i = 0; i < 4; i++) s.k[i] += (s.want[i] - s.k[i]) >> 2;
   for (let i = 0; i < GO.length; i++) s.ph[i] += GO[i];
-  const go = 2785 + mul(5570, Math.max(0, -s.k[2])), L = mul(side(s.k[1]), 78643), a = -div(mul(go, sin(TILT)), L), b = -div(mul(go, cos(TILT)), L), tb = div(b, 113512);
+  const go = 5200 + mul(5570, Math.max(0, -s.k[2])), L = mul(side(s.k[1]), 78643), a = -div(mul(go, sin(TILT)), L), b = -div(mul(go, cos(TILT)), L), tb = div(b, 113512);
   slide(s, 0, a), slide(s, 1, b), slide(s, 2, div(a, 131072) - (tb >> 1)), slide(s, 3, tb);
   if (s.tap && ++s.tap > 200) s.tap = 0;
 }
@@ -116,7 +118,7 @@ export function update(dt, input, params) {
   if (s.fresh) {
     s.fresh = 0;
     for (let i = 0; i < GO.length; i++) s.ph[i] = (OPEN[i] << 24) + (rnd32() >>> 6);
-    FIRST.forEach(([age, way, long, at], i) => (s.age[i] = age, s.way[i] = way, s.long[i] = long, s.at[i] = (at << 24) + (rnd32() >>> 6), s.go[i] = i & 1 ? -6400000 : 6400000));
+    FIRST.forEach(([age, way, long, at], i) => (s.age[i] = age, s.way[i] = way, s.long[i] = long, s.at[i] = (at << 24) + (rnd32() >>> 6), s.go[i] = i & 1 ? -RUN : RUN));
     s.k.set(s.want);
   }
   if (input && input.btnPressed && input.btnPressed[0]) s.tap = 1;
@@ -125,22 +127,30 @@ export function update(dt, input, params) {
 }
 
 export function draw(display, params) {
-  const s = params.st, { P, G, F, ph, k } = s, sw = (i) => sin(ph[i] >>> 16);
+  const s = params.st, { P, G, F, SELF, X0, X1, ph, k } = s, sw = (i) => sin(ph[i] >>> 16);
   const cut = k[0], tri = cut < -32768, star = Math.max(0, 40 - ((Math.max(0, -k[3]) * 40) >> 16)) + ((Math.max(0, cut) * 244) >> 16), whole = cut < 0 ? Math.min(ONE, 24576 + Math.abs(cut + 32768) * 3) : ONE;
-  const bend = k[2] < 0 ? BEND + mul(-k[2], ONE - BEND) : BEND - k[2], roll = bend > 1600 ? bend : 0, slat = tri ? 0 : Math.max(0, k[2]), far = Math.max(0, -k[3]), come = k[3] > 3932 ? Math.floor(((k[3] - 3932) * 170) / 61604) - 20 : -20; // the last: how many LEDs round the lamp are lit from the front
+  const bend = k[2] < 0 ? BEND + mul(-k[2], ONE - BEND) : BEND - k[2], roll = bend > 1600 ? bend : 0, slat = tri ? 0 : Math.max(0, k[2]), far = Math.max(0, -k[3]), come = k[3] > 3932 ? Math.floor(((k[3] - 3932) * 50) / 61604) : 0; // the last: how many LEDs round the lamp are lit from the front
   // the lamp behind, and what comes through at each distance from it, squared
-  const lx = 8192 + ((sw(1) * 12 + sw(3) * 9) >> 8), ly = 16384 + ((sw(2) * 26 + sw(4) * 18) >> 8), fade = mix(780 + ((sw(9) * 150) >> 16), 546, far), hue = 128 + (sw(8) >> 9), glow = GLOW[0].map((v, i) => blend(v, GLOW[1][i], hue));
+  const lx = 8192 + ((sw(1) * 8 + sw(3) * 6) >> 8), ly = 17664 + ((sw(2) * 15 + sw(4) * 9 + sw(7) * 9) >> 8), fade = mix(FADE[0] + ((sw(8) * 100) >> 16), FADE[1], far);
   for (let i = 0; i < 1024; i++) {
     const d = sqrt((i * 32 + 64) * ONE); // 256ths of an LED, as x and y are here
-    F[i] = soft(clip(Math.trunc(((come * 256 - d) * 32) / 5), 0, ONE)) >> 8, G[i] = blend(ramp(glow, Math.max(6554, 73400 - ((d * fade) >> 8)), 4), DARK, F[i]);
+    const level = Math.max(0, 65000 - ((d * fade) >> 8));
+    SELF[i] = Math.min(256, level >> 6), F[i] = soft(clip(Math.trunc(((come * 256 - d) * 32) / 5), 0, ONE)) >> 8, G[i] = blend((level ? ramp(GLOW, level, 4) : 0), DARK, F[i]);
   }
-  const from = (x, y) => Math.min(1023, ((((((x - lx) * (x - lx)) >> 8) * 369) >> 8) + (((y - ly) * (y - ly)) >> 8)) >> 13), light = (x, y) => G[from(x, y)];
-  for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++) P[p++] = light(x * 256 + 128, y * 256 + 128);
+  const from = (x, y) => Math.min(1023, ((((((x - lx) * (x - lx)) >> 8) * 369) >> 8) + (((y - ly) * (y - ly)) >> 8)) >> 13);
+  for (let y = 0, p = 0; y < H; y++) { // and past where it ends a row stays dark
+    X0[y] = W, X1[y] = -1;
+    for (let x = 0; x < W; x++, p++) {
+      const at = from(x * 256 + 128, y * 256 + 128);
+      if (SELF[at] || F[at]) P[p] = G[at], X0[y] = Math.min(X0[y], x), X1[y] = x;
+      else P[p] = 0;
+    }
+  }
 
-  // half a piece's length and breadth, and how far apart they stand when a pull is halfway
+  // half a piece's length and breadth, and how far apart they stand away from the lamp
   const burst = s.tap ? (s.tap < 20 ? div(s.tap, 20) : div(200 - s.tap, 180)) : 0;
-  const cm = mix(mix(74000 + mul(sw(0), 1966), 67600, far), 90000, burst), flat = clip((24000 - roll) * 16, 0, ONE), pull = mul(mul(flat, ONE - mul(47186, far)), ONE - mul(26000, slat));
-  const L = side(k[1]), A = mul(L, ONE + mul(68000, slat)), B = mul(L, ONE - mul(36000, slat)), lean = div(2 * mul(A, B), mul(A, A) + mul(B, B));
+  const cm = mix(mix(67600 + mul(sw(0), 1000), 67000, far), 90000, burst), flat = clip((24000 - roll) * 16, 0, ONE), pull = mul(mul(flat, ONE - mul(47186, far)), ONE - mul(26000, slat));
+  const L = side(k[1]), A = mul(L, ONE + mul(34000, slat)), B = mul(L, ONE - mul(21000, slat)), lean = div(2 * mul(A, B), mul(A, A) + mul(B, B));
   const half = asin(mul(mul(cm, cm) - ONE, lean)) >> 1, dx = mul(A, cos(half)) + mul(B, sin(half)), dy = mul(A, sin(half)) + mul(B, cos(half)), cell = mul(L, cm);
   // the two steps of the net the pieces hang in, before it is tilted
   const ax = tri ? mul(cell, 131072) : dx, bx = tri ? ax >> 1 : 0, by = tri ? mul(cell, 113512) : dy;
@@ -201,6 +211,8 @@ export function draw(display, params) {
       x = mul(out, sin(v)), y = middle - mul(out, cos(v)), turn += v;
       open = mix(open, mix(78643 + mul(13107, sin(mul(u, 33378) - (ph[5] >>> 16))) + mul(3277, sw(6)), 67600, far), ONE - flat);
     }
+    // the cuts stand open round the lamp
+    open = mix(open, mix(WIDE, 79000, slat), mul(OPENS[from((x >> 8) + 8192, (y >> 8) + 16384)], ONE - far));
     if (burst) { // a tap: a front goes out from the middle, and behind it every cut stands open
       const d = (Math.abs(x) + Math.abs(y)) >> 1, w = clip(s.tap * 4 * ONE - d, 0, 16 * ONE) >> 4;
       open = mix(open, WIDE, mul(w, burst));
@@ -215,35 +227,36 @@ export function draw(display, params) {
       const q = mul(mul(whole, big), mul(stretch, Math.min(div(dx, mul(A, c) + mul(B, n)), div(dy, mul(A, n) + mul(B, c)))));
       an = turn + (odd ? t : -t), ha = mul(A, q) >> 1, hb = mul(B, q) >> 1;
     }
-    paint(x + 32 * ONE, y + 64 * ONE, an, ha, hb, odd, f);
+    const join = mul(JOIN, ONE - far) * (tri ? 2 : 1);
+    paint(x + 32 * ONE, y + 64 * ONE, an, ha + join, hb + join, odd, f);
   };
   const paint = (X, Y, an, ha, hb, odd, f) => {
     const c = cos(an), n = sin(an), ac = Math.abs(c), as = Math.abs(n), R = tri ? ha : ha + hb, ex = (tri ? ha : mul(ac, ha) + mul(as, hb)) + SKIN, ey = (tri ? ha : mul(as, ha) + mul(ac, hb)) + SKIN;
     const y0 = Math.max(0, (Y - ey + 32767) >> 16), y1 = Math.min(H - 1, (Y + ey - 32768) >> 16);
     if (X + ex < 32768 || X - ex > W * ONE - 32768 || y0 > y1 || hb < 20000) return;
-    const at = from(clip(X >> 8, 0, W * 256), clip(Y >> 8, 0, H * 256)), edge = G[at], front = F[at], base = blend(ramp(NIGHT[odd], f * 256, 2), SHUT, (far * 230) >> 16), shine = ((90 - ((far * 60) >> 16) + ((f * 140) >> 8)) * (256 - front)) >> 8;
+    const at = from(clip(X >> 8, 0, W * 256), clip(Y >> 8, 0, H * 256)), edge = G[at], front = F[at], base = blend(0, ramp(NIGHT[odd], f * 256, 2), SELF[at]), shine = ((((f * 250) >> 8) + ((far * 40) >> 16)) * (256 - front)) >> 8;
     const hollow = star * 97, ia = div(hollow, ha), ib = div(hollow, hb), ka = mul(ha, hollow) - star * 35, kb = mul(hb, hollow) - star * 35;
     const gx = Math.trunc(-234881024 / (R >> 8)), gy = Math.trunc(-402653184 / (R >> 8)), tone = 30 * ONE + cos(2 * an + 9000) * 11; // satin: the light falls across it from below, and how much it gets goes with how it is turned
     // the box it lies in, and where a row of the panel goes into the box and out of it: between its two ends, and between its two sides
     const fy = y0 * ONE + 32768 - Y, fx = 32768 - X;
     let s1 = 0, l1 = -FAR, r1 = FAR, s2 = 0, l2 = -FAR, r2 = FAR;
     if (ac > 900) {
-      const p = div(tri ? -(ha >> 1) - SKIN : -ha - SKIN, c), q = div(tri ? ha + 2 * SKIN : ha + SKIN, c);
-      s1 = -div(n, c), l1 = X + mul(s1, fy) + Math.min(p, q), r1 = X + mul(s1, fy) + Math.max(p, q);
+      const by = Math.floor(4294967295 / ac) * (c < 0 ? -1 : 1), p = mul(tri ? -(ha >> 1) - SKIN : -ha - SKIN, by), q = tri ? mul(ha + 2 * SKIN, by) : -p;
+      s1 = -mul(n, by), l1 = X + mul(s1, fy) + Math.min(p, q), r1 = X + mul(s1, fy) + Math.max(p, q);
     }
     if (as > 900) {
-      const p = Math.abs(div(tri ? mul(ha, 56756) + 2 * SKIN : hb + SKIN, n));
-      s2 = div(c, n), l2 = X + mul(s2, fy) - p, r2 = X + mul(s2, fy) + p;
+      const by = Math.floor(4294967295 / as), p = mul(tri ? mul(ha, 56756) + 2 * SKIN : hb + SKIN, by);
+      s2 = n < 0 ? -mul(c, by) : mul(c, by), l2 = X + mul(s2, fy) - p, r2 = X + mul(s2, fy) + p;
     }
     let un = mul(fy, n) + mul(fx, c), vn = mul(fy, c) - mul(fx, n), gn = tone + mul(fx, gx) + mul(fy, gy);
     for (let y = y0; y <= y1; y++, l1 += s1, r1 += s1, l2 += s2, r2 += s2, un += n, vn += c, gn += gy) {
-      const x0 = Math.max(0, (Math.max(l1, l2) + 32767) >> 16), x1 = Math.min(W - 1, (Math.min(r1, r2) - 32768) >> 16);
+      const x0 = Math.max(X0[y], (Math.max(l1, l2) + 32767) >> 16), x1 = Math.min(X1[y], (Math.min(r1, r2) - 32768) >> 16);
       for (let x = x0, p = y * W + x0, u = un + x0 * c, v = vn - x0 * n; x <= x1; x++, p++, u += c, v -= n) {
         const au = u < 0 ? -u : u, av = v < 0 ? -v : v, a8 = au >> 8, b8 = av >> 8;
         const e = tri ? (ha >> 1) - Math.max(-u, (u >> 1) + ((b8 * 56756) >> 8)) : Math.min(ha - au - kb + ((((b8 * b8) >> 8) * ib) >> 8), hb - av - ka + ((((a8 * a8) >> 8) * ia) >> 8)); // its sides are hollow
         const cover = Math.min(256, (e >> 8) + 82);
         if (cover <= 0) continue;
-        let lit = blend(base, edge, (RIM[clip(e >> 13, 0, 48)] * shine) >> 8);
+        let lit = blend(base, edge, (RIM[clip(e >> 14, 0, 24)] * shine) >> 8);
         if (front) lit = blend(lit, SHEEN[clip((gn + x * gx) >> 16, 0, 63)], front);
         P[p] = blend(P[p], lit, cover);
       }
