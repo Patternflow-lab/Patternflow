@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Into the Fold
 // Author:  patternflow-lab
-// Lineage: original, pattern round 721; a sheet pushed sideways by three slow sine waves and thrown on the panel as rays of light, so it is brightest where the sheet folds (a caustic), and the way each patch is turned tells the face from the lining
+// Lineage: original, pattern round 721; a sheet pushed sideways by three slow sine waves and laid on the panel in threads of light, so it is brightest where the sheet folds (a caustic), and the way each patch is turned tells the face from the lining
 // Twin:    incoming/pattern-study/patterns/into-the-fold.js (the JavaScript is the source of truth)
 //
 // The device's copy of Into the Fold, in the form Pattern Lab's C++ export
@@ -9,14 +9,16 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. The cloth is a net of 861 corners, each three sines and a turn. Of its
-// 800 patches the ones off the panel are passed over, and the others are filled
-// with rays rather more than half an LED apart, so the work goes with how much
-// cloth is on the panel and not with how it is folded: 20 to 45 thousand rays a
-// frame. A ray is three products and four sums into two sheets of 16-bit light,
-// one for the face and one for the lining. The divides are by the line and by
-// the patch, never by the ray. The panel is then one pass of look-ups, with a
-// divide only where the lining lies over the face.
+// Cost. The cloth is a net of 425 corners, each three sines and a turn. Of its
+// 384 patches the ones off the panel are passed over, about a hundred at the
+// opening. The rest are laid down in threads an LED apart that run down the
+// cloth, so the work goes with how much of the panel is covered and not with
+// how it is folded: some 1,200 threads and 8,000 LEDs of thread a frame at the
+// opening, and 14,000 with every knob turned up. An LED of thread is three
+// products and three sums into a sheet of 16-bit light, one sheet for the face
+// and one for the lining. There are two divides to a patch and none to a
+// thread, whose length is looked up. The panel is then one pass of look-ups,
+// with a divide only where the lining lies over the face.
 // Nothing here is a float but the knobs, and nothing is allocated after setup().
 
 #pragma once

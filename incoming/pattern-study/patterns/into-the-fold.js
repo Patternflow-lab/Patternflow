@@ -6,7 +6,7 @@
 // Author:  patternflow-lab
 // Date:    2026-12-26
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 721; a sheet pushed sideways by three slow sine waves and thrown on the panel as rays of light, so it is brightest where the sheet folds (a caustic), and the way each patch is turned tells the face from the lining
+// Lineage: original, pattern round 721; a sheet pushed sideways by three slow sine waves and laid on the panel in threads of light, so it is brightest where the sheet folds (a caustic), and the way each patch is turned tells the face from the lining
 // Round:   721
 // ===============================
 // @matrix 64x128
