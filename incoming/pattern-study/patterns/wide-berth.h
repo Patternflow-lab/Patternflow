@@ -9,9 +9,9 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. A tick, 60 a second, moves four knobs and six slow angles. A frame
+// Cost. A tick, 60 a second, moves four knobs and seven slow angles. A frame
 // first works out where the two banks are on each of 130 rows, with five
-// sines. Then on each row every band, four where it opens and seven at most,
+// sines. Then on each row every band, four where it opens and six at most,
 // takes three sines, a division or two and the 5 to 20 LEDs it covers, at five
 // multiplies and a look-up each. The tables of 256 colours are mixed again
 // only while the fourth knob turns. Nothing here is a float but the knobs, and
@@ -34,33 +34,35 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H;
 constexpr int32_t TICK = 16667;  // microseconds, 60 ticks a second
-constexpr int32_t N = 8, GUEST = 3;  // how many bands at most, the even ones on the left bank and the odd ones on the right, and which of them has the other colours
-constexpr uint32_t GO[6] = {2300000, 1730000, 1090000, 2890000, 3700000, 2050000};  // how far each slow angle turns in a tick, 2^32 to a turn: three for the way of the river, one for its width and two for the light on its banks
+constexpr int32_t N = 6, OPEN_ = 2048;  // how many bands at most, and half the width of the river where the first knob opens, 256ths of an LED
+constexpr int32_t FROM[9] = {4, 0, 2, 5, 1, 3, 3, 5, 1};  // the bands from the water outwards, by when the second knob brings them in: those on the left bank, those on the right, and those on the right where the odd one, 3, is next to the water
+constexpr int32_t COUNT[5] = {256, 512, 1024, 1280, 1536};  // how many there are, 256ths, at five places of that knob
+constexpr uint32_t GO[7] = {2500000, 1890000, 1190000, 3150000, 4030000, 2230000, 980000};  // how far each slow angle turns in a tick, 2^32 to a turn: three for the way of the river, one for its width, two for the light on its banks and one for the light on the odd one
 // A band, from unlit to lit, at nine places of the fourth knob, and the one that is not like the others. The panel makes them stronger than they are here.
 constexpr uint32_t INK[9][5] = {
-  {0x000000, 0x5f2b00, 0xad5900, 0xdb9743, 0xedd07c},
-  {0x000000, 0x492400, 0x996300, 0xcd9b47, 0xeccc7b},
-  {0x000000, 0x002c29, 0x005e51, 0x308b71, 0x72b488},
-  {0x000000, 0x00263d, 0x005266, 0x2d818b, 0x51b4a0},
-  {0x000000, 0x0f0f6c, 0x1d3aa9, 0x2f7ec3, 0x54b4d2},
-  {0x000000, 0x14106d, 0x2832a4, 0x436bc4, 0x79aadb},
-  {0x000000, 0x20116a, 0x3e259e, 0x604cc0, 0x9f9ddd},
-  {0x000000, 0x2e1367, 0x56229b, 0x7f44bd, 0xc195d8},
-  {0x000000, 0x3d166e, 0x6e26a1, 0x9844bd, 0xe5a6be},
+  {0x000000, 0x6e3d00, 0xbc7200, 0xe1ab4b, 0xf0da89},
+  {0x000000, 0x561825, 0x965600, 0xcd9b47, 0xeccc7b},
+  {0x000000, 0x121d47, 0x005b60, 0x308b71, 0x7eba8b},
+  {0x000000, 0x201657, 0x21538c, 0x008897, 0x76c7b1},
+  {0x000000, 0x321560, 0x2a479e, 0x2b8fbc, 0x6fd0cc},
+  {0x000000, 0x3a1664, 0x38319e, 0x4d6fc3, 0x81b5da},
+  {0x000000, 0x3a1569, 0x44269f, 0x5f48bf, 0x9ea3de},
+  {0x000000, 0x43166a, 0x5f24a2, 0x8244c2, 0xc2a2e0},
+  {0x000000, 0x491770, 0x7627a0, 0xa342bb, 0xe5a6be},
 };
 constexpr uint32_t ODD[9][5] = {
-  {0x000000, 0x1e0f4f, 0x3a1c7f, 0x572fa1, 0x8458bf},
-  {0x000000, 0x3e122b, 0x6f1d38, 0x9f3c50, 0xc97066},
-  {0x000000, 0x4c2500, 0x8b5400, 0xc38d43, 0xe8c16d},
-  {0x000000, 0x4c2500, 0x93582b, 0xce954b, 0xeac576},
-  {0x000000, 0x440012, 0x96382a, 0xd38946, 0xe9c273},
-  {0x000000, 0x491217, 0x983f2b, 0xd48d4a, 0xe9c273},
-  {0x000000, 0x491800, 0x9b4c2a, 0xd3934b, 0xeac579},
-  {0x000000, 0x4b1e00, 0x98552c, 0xd2994d, 0xebc97f},
-  {0x000000, 0x4c2500, 0x955f2d, 0xd19f4e, 0xeccc80},
+  {0x000000, 0x1e0f4f, 0x442184, 0x6532a3, 0x9d62c5},
+  {0x000000, 0x3a1344, 0x701e48, 0xa23d5b, 0xd1786e},
+  {0x000000, 0x461a33, 0x8b4b37, 0xca924a, 0xeac576},
+  {0x000000, 0x421336, 0x944045, 0xd0864d, 0xe8c270},
+  {0x000000, 0x3d0f3f, 0x98304f, 0xd8734a, 0xf0c06c},
+  {0x000000, 0x40133b, 0x9a3e50, 0xd4804f, 0xe8c16d},
+  {0x000000, 0x441a38, 0x9d4e44, 0xd28d4f, 0xe9c574},
+  {0x000000, 0x482135, 0x9a5a3c, 0xd19651, 0xebc97a},
+  {0x000000, 0x412300, 0x8e6100, 0xd2a34f, 0xedd081},
 };
 constexpr int32_t PLACE[9] = {0, 102, 118, 192, 256, 320, 384, 448, 512};  // where on the fourth knob's turn those nine are; amber gives way to sea green quickly, since what lies between them is lime
-constexpr int32_t PART[5] = {120, 1000, 1750, 2800, 3850};  // half the width of the river, 256ths of an LED, at five places of the first knob
+constexpr int32_t PART[5] = {512, 1152, 2048, 3328, 4864};  // half the width of the river, 256ths of an LED, at five places of the first knob
 constexpr int32_t WIND[5] = {0, 5200, 11500, 11500, 7000}, TURN[5] = {0, 1500, 5000, 12000, 22000}, VARY[5] = {16, 90, 160, 180, 180};  // how far the long bends and the short ones go, Q14, and how much the width comes and goes, at five places of the third
 
 float partK = 0.0f, banksK = 2.0f, bendK = 0.0f, tintK = 0.06f;  // where the Lab opens them
@@ -68,7 +70,8 @@ float partK = 0.0f, banksK = 2.0f, bendK = 0.0f, tintK = 0.06f;  // where the La
 static int32_t bank[2][H_ + 2];  // where the two banks are on each row, from the one above the panel to the one below, 256ths of an LED
 static uint32_t col[256], odd[256];  // the colours of a band by how much light there is, and of the one that is not like the others
 static int16_t SIN[1025], LONG_[1025];
-static uint32_t ph[6];
+static int32_t swing[H_ + 2];  // how far the river is from the middle there, at the width it opens at
+static uint32_t ph[7];
 static int32_t k_[4], want[4], acc, breath_, push_, dyed;
 static bool first = true;
 
@@ -121,7 +124,7 @@ static void step() {
     const int32_t d = want[i] - k_[i], e = d >> 3;
     k_[i] += e ? e : d > 0 ? 1 : 0;
   }
-  for (int32_t i = 0; i < 6; i++) ph[i] += GO[i];
+  for (int32_t i = 0; i < 7; i++) ph[i] += GO[i];
   // a tap makes the river spring wide, and it swings back
   push_ -= ((breath_ * 149) >> 16) + ((push_ * 13) >> 9);
   breath_ = clip(breath_ + push_, -46000, 76800);
@@ -139,7 +142,8 @@ void update(float dt, const InputFrame& input) {
     first = false;
     uint32_t r = esp_random();
     if (!r) r = 1;
-    for (int32_t i = 0; i < 6; i++) r ^= r << 13, r ^= r >> 17, r ^= r << 5, ph[i] = r;
+    for (int32_t i = 0; i < 7; i++) r ^= r << 13, r ^= r >> 17, r ^= r << 5, ph[i] = r;
+    ph[6] = 923417968u + (r >> 5);  // the odd band opens away from the water
     for (int32_t i = 0; i < 4; i++) k_[i] = want[i];
   }
   if (input.btnPressed[0]) push_ = 3900;
@@ -149,45 +153,45 @@ void update(float dt, const InputFrame& input) {
 
 void draw() {
   if (dyed != k_[3]) dyed = k_[3], dye(INK, dyed, col), dye(ODD, dyed, odd);
-  const int32_t wide = imin(4600, (pick(PART, (k_[0] + 256) * 2) * (256 + ((breath_ * 3) >> 10))) >> 8), bend = (k_[2] + 256) * 2, a = pick(WIND, bend), b = pick(TURN, bend), vary = (pick(VARY, bend) * imax(40, 256 - (wide >> 5))) >> 8, count = 256 + ((k_[1] * 3) >> 1), reach = 6700 - (imax(0, wide - 1750) >> 2) - imax(0, count - 1024);
-  const int32_t broad = 3500 + imin(0, k_[0] * 2);  // a band is no broader where the river is narrow
+  const int32_t wide = imin(5300, (pick(PART, (k_[0] + 256) * 2) * (256 + ((breath_ * 3) >> 10))) >> 8), bend = (k_[2] + 256) * 2, a = pick(WIND, bend), b = pick(TURN, bend), vary = (pick(VARY, bend) * imax(40, 256 - ((wide * 3) >> 6))) >> 8, count = pick(COUNT, k_[1]), reach = 6700 - ((imax(0, count - 1024) * 3) >> 1);
   // Where the banks are on every row. The river winds by a long bend and two short ones that go by at their own pace, so it is
   // never the same way twice, and however far it swings there is room left for a bank on either side.
   const int32_t p0 = (int32_t)(ph[0] >> 16), p1 = (int32_t)(ph[1] >> 16), p2 = (int32_t)(ph[2] >> 16), p3 = (int32_t)(ph[3] >> 16), p4 = (int32_t)(ph[4] >> 16), p5 = (int32_t)(ph[5] >> 16);
   for (int32_t y = -1; y <= H_; y++) {
-    const int32_t w = imin(5400, (wide * (256 + ((vary * ((sin14(y * 610 + p3) >> 1) + (sin14(y * 1130 - p2 + 9000) >> 1))) >> 14))) >> 8);
+    const int32_t w = imin(5600, (wide * (256 + ((vary * ((sin14(y * 610 + p3) >> 1) + (sin14(y * 1130 - p2 + 9000) >> 1))) >> 14))) >> 8);
     const int32_t far = clip((((a * sin14(y * 350 + p0)) >> 14) * 3 + ((b * sin14(y * 790 + p1)) >> 14) * 3 + ((b * sin14(y * 1270 - p2)) >> 14)) >> 2, -24576, 24576);
     const int32_t way = far - ((((((far * far) >> 14) * far) >> 14) * 2427) >> 14);  // eased, so that it slows down where it can go no further
     const int32_t mid = 8064 + (((reach - w) * way) >> 14);
-    bank[0][y + 1] = mid - w, bank[1][y + 1] = mid + w;
+    bank[0][y + 1] = mid - w, bank[1][y + 1] = mid + w, swing[y + 1] = ((6700 - OPEN_) * way) >> 14;
   }
 
-  // A band is sharp on the side of the river and fades away from it, and goes dark before the next one starts. The further ones
-  // share the room there is, so they crowd together where the river comes close and fan out where it goes away.
+  // A band is sharp on the side of the river and fades away from it, and goes dark before the next one starts. They crowd
+  // together where the river comes close and fan out where it goes away, but by the width it opens at, so that turning the first
+  // knob moves them and leaves them as broad as they were.
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   for (int32_t y = 0; y < H_; y++) {
     for (int32_t side = 0; side < 2; side++) {
       const int32_t* const B = bank[side];
-      const int32_t edge = B[y + 1], room = side ? 16128 - edge : edge, slant = imin(640, hyp(256, iabs(B[y + 2] - B[y]) >> 1));
-      const int32_t many = clip(count - 256 * side, 0, 256) + clip(count - 512 - 256 * side, 0, 256) + clip(count - 1024 - 256 * side, 0, 256) + clip(count - 1536 - 256 * side, 0, 256);
+      const int32_t edge = B[y + 1], room = 8064 - OPEN_ + (side ? -swing[y + 1] : swing[y + 1]), slant = imin(640, hyp(256, iabs(B[y + 2] - B[y]) >> 1));
+      const int32_t many = clip(count - 256 * side, 0, 256) + clip(count - 512 - 256 * side, 0, 256) + clip(count - 1024 - 256 * side, 0, 256);
       if (many <= 0) continue;
-      const int32_t pitch = imin(4300, (room - 256) * 256 / many);
+      const int32_t pitch = clip((room - 256) * 256 / many, 1500, 4300);
+      // The light on the odd band comes and goes more slowly than on the others. Three times out of four it is behind the one next to
+      // the water, and the fourth time it is in front, and that one stands aside for it.
+      const uint32_t turn = ph[6] + (uint32_t)y * 6242685u;
+      const int32_t glow = imin(256, 156 + ((sin14((int32_t)((turn >> 14) & 65535) - 16384) * 112) >> 14)), row = side ? (turn >> 30 == 3 ? 6 : 3) : 0;
       int32_t from = 0;
-      for (int32_t n = side; n < N; n += 2) {
-        const int32_t here = clip(count - 256 * n, 0, 256);
-        if (here <= 0) break;
-        const int32_t next = from + ((pitch * here) >> 8) + ((sin14(y * 480 + p4 + n * 15000) * pitch) >> 17);
-        const bool last = count - 256 * (n + 2) <= 0, mine = n == GUEST;
+      for (int32_t i = 0; i < 3; i++) {
+        const int32_t n = FROM[row + i], here = clip(count - 256 * n, 0, 256);
+        if (here <= 0) continue;
+        const bool mine = n == 3;
+        const int32_t next = from + (row == 6 && mine ? (((1950 * here) >> 8) * ((glow * glow) >> 8)) >> 8 : ((pitch * here) >> 8) + ((sin14(y * 480 + p4 + n * 15000) * pitch) >> 17));
         // the light on it comes and goes along the edge, and where there is more of it it reaches further from the edge
-        const int32_t lamp = clip(140 + ((sin14(y * 520 + p4 + n * 23000) * 122 + sin14(y * 830 - p5 + n * 39000) * 84) >> 14), 0, 256);
-        int32_t light = mix(n < 2 ? 92 : 44, 256, (((lamp * lamp) >> 8) * (768 - 2 * lamp)) >> 8);
-        // the odd one comes and goes more slowly than the others, and is dark where it runs off the panel
-        if (mine) {
-          const int32_t v = imin(256, 156 + ((sin14(y * 380 + p4 + 3400) * 112) >> 14));
-          light = (((v * v) >> 8) * imin(256, imin(y, H_ - 1 - y) * 14)) >> 8;
-        }
+        const int32_t lamp = clip(150 + ((sin14(y * 520 + p4 + n * 23000) * 122 + sin14(y * 830 - p5 + n * 39000) * 84) >> 14), 0, 256);
+        int32_t light = mix(n < 2 || n > 3 ? 100 : 44, 256, (((lamp * lamp) >> 8) * (768 - 2 * lamp)) >> 8);
+        if (mine) light = (((glow * glow) >> 8) * imin(256, imin(y, H_ - 1 - y) * 14)) >> 8;  // and it is dark where it runs off the panel
         const int32_t full = (light * here * (mine ? 225 : 256)) >> 16;
-        const int32_t len = imax(440, imin(((mine ? 1700 : broad) * (170 + ((light * 170) >> 8)) * slant) >> 16, (last ? room - 128 : next) - from - 420)), inv = 4194304 / len;
+        const int32_t len = imax(440, imin(((mine ? 1700 : 3500) * (170 + ((light * 170) >> 8)) * slant) >> 16, next - from - 420)), inv = 4194304 / len;
         const uint32_t* const C = mine ? odd : col;
         const int32_t at = side ? edge + from : edge - from, soft = 65536 / slant;
         const int32_t x0 = imax(0, (side ? at - 200 : at - len + 255) >> 8), x1 = imin(W_ - 1, (side ? at + len : at + 200) >> 8);
@@ -197,7 +201,7 @@ void draw() {
           const uint32_t p = C[imin(255, lit)];
           PFCanvas::setPixel(x, y, (uint8_t)(((p >> 16) * f) >> 8), (uint8_t)((((p >> 8) & 255) * f) >> 8), (uint8_t)(((p & 255) * f) >> 8));
         }
-        from = imax(from + 500, next);
+        from = row == 6 && mine ? next : imax(from + 500, next);
       }
     }
   }
