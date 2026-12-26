@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Lay of the Land
 // Author:  patternflow-lab
-// Lineage: original, pattern round 726. Each ridge is a crest line of three sines that moves along at its own speed. The mist on a slope is measured from the crest in front of it and has the colour of its distance, and the glow in the sky is measured from the highest crest and flattens out as it rises
+// Lineage: original, pattern round 726. Each ridge is a crest line of three sines that moves along at its own speed. The mist on a slope is measured from the crest in front of it, thins out under the slope's own crest and has the colour of its distance, and the glow in the sky is measured from the highest crest and flattens out as it rises
 // Twin:    incoming/pattern-study/patterns/lay-of-the-land.js (the JavaScript is the source of truth)
 //
 // The device's copy of Lay of the Land, in the form Pattern Lab's C++ export
@@ -55,11 +55,11 @@ constexpr Ridge RIDGE[N] = {  // front to back: how high it stands in LEDs with 
   {{-110, -46, 26}, 164},
 };
 constexpr uint32_t HUES[5][13] = {  // five skies, dark to bright, and after each the hills, front to back
-  {0x0a0512, 0x100616, 0x40183c, 0x8c3048, 0xe06048, 0xffa878, 0xffe4c8, 0x0a0406, 0x2c101a, 0x64203a, 0x98405a, 0xb87890, 0xc0a0a8},
-  {0x080512, 0x0e0717, 0x341c38, 0x7c3c40, 0xe08840, 0xffc478, 0xfff0d0, 0x08050c, 0x1c1430, 0x442c74, 0x6c4ca4, 0x9c88bc, 0xb4a8c4},
-  {0x030614, 0x050a17, 0x182850, 0x64486c, 0xdc7c6c, 0xffbe8c, 0xffeed6, 0x04090a, 0x0c2a2c, 0x206464, 0x388c94, 0x84a8b8, 0xa8b4b8},
-  {0x020a0e, 0x041017, 0x0c3444, 0x405c58, 0xd8a050, 0xffd084, 0xfff2d4, 0x030906, 0x0c2a1e, 0x1c6044, 0x348c68, 0x80b09c, 0xa4b8ac},
-  {0x030614, 0x050a17, 0x182c58, 0x3c6098, 0x90b8d8, 0xd0e8f0, 0xf8fcff, 0x04060c, 0x0c1a34, 0x1c4078, 0x3468a4, 0x78a0c8, 0xa0b4c8},
+  {0x0a0512, 0x100616, 0x40183c, 0x8c3048, 0xe06048, 0xffa878, 0xffe4c8, 0x0a0406, 0x34101e, 0x781c40, 0xb03860, 0xd87090, 0xe0a0b0},
+  {0x080512, 0x0e0717, 0x341c38, 0x7c3c40, 0xe08840, 0xffc478, 0xfff0d0, 0x08050c, 0x20103c, 0x4c2488, 0x7848c0, 0xa480dc, 0xbca8e0},
+  {0x030614, 0x050a17, 0x182850, 0x64486c, 0xdc7c6c, 0xffbe8c, 0xffeed6, 0x040c0e, 0x0a3438, 0x127c7c, 0x20a8b0, 0x58a8d8, 0x90b8e0},
+  {0x020a0e, 0x041017, 0x0c3444, 0x405c58, 0xd8a050, 0xffd084, 0xfff2d4, 0x030906, 0x083424, 0x107450, 0x20a47c, 0x60c4a4, 0x98ccb8},
+  {0x030614, 0x050a17, 0x182c58, 0x3c6098, 0x90b8d8, 0xd0e8f0, 0xf8fcff, 0x04060c, 0x0a1c40, 0x144890, 0x2874c8, 0x60a8e8, 0x98c0ec},
 };
 
 float hillsK = 0.0f, ridgesK = 2.0f, turnK = 0.0f, hueK = 0.06f;  // where the Lab opens them
@@ -160,7 +160,7 @@ static void places(int32_t j, int32_t cx, int32_t cy, int32_t flat, int32_t* P, 
     int32_t near = 16384, r = 0;
     for (; r < N && near > -3072; r++) {  // well under a crest, all behind it is hidden
       const int32_t o = r * NT + t, q = r * NX + i, p = ((mix(CREST[o], CREST[o + 1], f) - U) * LEAN[o]) >> 8, g = p + near, e = 2048 - (g < 0 ? -g : g);
-      P[q] = p, Z[q] = (near * REACH[o]) >> 12, L[q] = GLOW[o];
+      P[q] = p, Z[q] = ((near + clip(2560 - p, 0, 2560)) * REACH[o]) >> 12, L[q] = GLOW[o];  // a hill is dark in the ten LEDs under its own top
       near = imin(-p, near) - (e > 0 ? (e * e) >> 13 : 0);  // softly where two crests meet
     }
     if (r < N || near < -3072) continue;
