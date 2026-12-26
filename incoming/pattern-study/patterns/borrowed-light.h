@@ -134,12 +134,13 @@ static void place() {  // where the bars lie, and how much each lets through
   for (int32_t y = 1; y < CH; y++) py[y] = (uint8_t)way(y * 2 - CH, CH, rows, rowDim);
 }
 
-static inline int32_t cross(int32_t a, int32_t b, int32_t pull, int32_t open, int32_t& f) {  // over one side: what is on its way already, the push of the fuller cell, and the pull
-  f = ((f + (((a - b) * 122) >> 10) + ((((a + b) >> 5) * pull) >> 10)) * open) >> 8;
-  return f + ((((a - b) >> 5) * open) >> 8);
+static inline int32_t cross(int32_t a, int32_t b, int32_t pull, int32_t open, int32_t& f) {  // over one side: what is on its way already, the push of the fuller cell, and the pull, but never more than a cell has to give
+  const int32_t d = a - b;
+  f = clip(((f + (d >> 3) + ((((a + b) >> 5) * pull) >> 10)) * open) >> 8, (b >> 5) - (b >> 2), (a >> 2) - (a >> 5));
+  return f + (((d >> 5) * open) >> 8);
 }
-static void flow(const Gas& g, int32_t across, int32_t along, int32_t way) {  // one light moves a tick
-  const int32_t gx = (across * wx + along * wy) >> 8, gy = (across * wy + along * wx) >> 8;
+static void flow(const Gas& g, int32_t across, int32_t along, int32_t aside, int32_t way) {  // one light moves a tick
+  const int32_t gx = ((across * wx + along * wy) >> 8) + aside, gy = (across * wy + along * wx) >> 8;
   int32_t side[ST] = {0}, over[ST] = {0};  // what crosses the left and the upper sides of the row above
   for (int32_t y = 0, i = 0; y <= CH; y++, i += ST) {
     int32_t *const h = g.h + i, *const fx = g.fx + i, *const fy = g.fy + i;
@@ -164,10 +165,10 @@ static void step() {
   }
   for (int32_t i = 0; i < 6; i++) ph[i] += GO[i];
   open -= (open >> 6) + (open > 0 ? 1 : 0), ajar += (open - ajar) >> 2, kick -= kick >> 5;
-  const int32_t p = turn(0, 16), q = turn(1, 16), away = kick >> 4, along = imax(0, -k_[2]);
-  const int32_t u = wave(p, q), a = mix(u, u >> 1, along), b = mix(-wave(p - 6000, q + 5000), a, along);
-  flow(warm, a + away, sin14(turn(2, 16)) >> 7, 1);
-  flow(cool, b - away, sin14(turn(3, 16)) >> 7, -1);
+  const int32_t p = turn(0, 16), q = turn(1, 16), away = kick >> 4, aside = imax(0, -k_[2]);
+  const int32_t u = wave(p, q), v = -wave(p - 6000, q + 5000), a = mix(u, u >> 2, aside), b = mix(v, v >> 2, aside);
+  flow(warm, a + away, sin14(turn(2, 16)) >> 7, (u * aside) >> 7, 1);
+  flow(cool, b - away, sin14(turn(3, 16)) >> 7, (v * aside) >> 7, -1);
 }
 
 void update(float dt, const InputFrame& input) {
@@ -206,7 +207,7 @@ static inline int32_t edge(int32_t d) { return EDGE[clip(512 + ((d * INV) >> 8),
 
 void draw() {
   if (!ROSE) return;
-  const int32_t wash = 330 + k_[2] + imax(0, k_[2]), full = 270 + ((imin(0, k_[2]) * 60) >> 8), even = 128 + ((imax(0, -k_[2]) * 90) >> 8);  // how far the colours keep apart, how much of the light shows, and the colour of an even mix: warmer when the two go about together
+  const int32_t wash = 330 + imax(0, k_[2]) * 2, full = 270;  // how far the colours keep apart, and how much of the light shows
   const int32_t w0 = turn(5, 16), w1 = turn(3, 15), w2 = turn(4, 14), w3 = turn(2, 15);
   for (int32_t y = 0, i = 0; y < CH; y++, i++) {  // the light is a little uneven, as in smoke, and the unevenness goes where the light goes
     const int32_t by = sin14(y * 2300 - ay + w3), cy = y * 5900 - ay * 2, far = full - y;
@@ -214,7 +215,7 @@ void draw() {
       const int32_t p = near14(x * 2100 + y * 2300 - ax - ay + by + w2), q = near14(cy - x * 1700 + near14(x * 1900 + y * 700 - ax + w2) * 2 - w3), r = near14(x * 5100 + y * 7300 - ax * 2 - ay * 2 + by * 2 - w2);
       const int32_t a = imax(0, warm.h[i]) >> 8, b = imax(0, cool.h[i]) >> 8;
       lit[i] = TONE[clip(((((a + b) * (256 + (((p * 2 + q * 3 + r) * VEIL) >> 14))) >> 9) * far) >> 10, 0, 1023)];
-      hue[i] = (int16_t)clip(even + ((((int32_t)((uint32_t)a * PART[imin(1023, (a + b) >> 4)] >> 12) - 128) * wash) >> 8) + (((q * 2 - p * 2 + r) * 10) >> 14), 0, 256);
+      hue[i] = (int16_t)clip(128 + ((((int32_t)((uint32_t)a * PART[imin(1023, (a + b) >> 4)] >> 12) - 128) * wash) >> 8) + (((q * 2 - p * 2 + r) * 10) >> 14), 0, 256);
     }
   }
 
@@ -244,7 +245,7 @@ void draw() {
       const int32_t at = clip((in >> 16) - 8, 0, 335), c0 = at >> 4, f = at & 15, l = row_[c0] + (((row_[c0 + 1] - row_[c0]) * f) >> 4);
       const int32_t n = (l * ex) >> 12;
       if (n < 60) continue;
-      const int32_t t = tint[c0] + (((tint[c0 + 1] - tint[c0]) * f) >> 4), w = iabs(t) >> 1;
+      const int32_t t = tint[c0] + (((tint[c0 + 1] - tint[c0]) * f) >> 4), w = t < 0 ? imin(256, -t) : t >> 1;
       const uint32_t c = (t < 0 ? COLD : HOT)[n], m = ROSE[n], rb = (m & 0xff00ff) * (256 - w) + (c & 0xff00ff) * w, g = ((m >> 8) & 255) * (256 - w) + ((c >> 8) & 255) * w;  // rose where they meet; red and blue in one go
       PFCanvas::setPixel(x, y, (uint8_t)(rb >> 24), (uint8_t)(g >> 8), (uint8_t)(rb >> 8));
     }
