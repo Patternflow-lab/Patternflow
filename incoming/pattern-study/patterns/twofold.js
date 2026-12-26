@@ -20,8 +20,7 @@
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
 const W = 64, H = 128, TICK = 33333; // microseconds, 30 ticks a second
-const COLS = 64, ROWS = 64, STEP = 67108864; // points of light laid on the sheet in a tick, and how far apart its rows are, in a sheet of 4294967296; about fifteen ticks of them are seen at once
-const DYE = [4, 0x10003, 0x20002, 0x30001, 0x40000]; // a row's share of the two dyes, in quarters: one goes in the low half of a number and the other in the high half
+const MANY = 96, FEW = 64; // rows and columns of light laid on the sheet in a tick: a second fold costs more, so it gets fewer; about fifteen ticks of them are seen at once
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
 const SIN = new Int16Array(5121); // Q12, Bhaskara's rational sine, a turn and a quarter so that the cosine reads from the same table
@@ -31,21 +30,21 @@ const root = (v) => { let r = 0; for (let b = 512; b; b >>= 1) if ((r + b) * (r 
 const LEVEL = new Int32Array(1024); // how bright so much light on an LED looks, 1023rds: quick at first, so one layer of the sheet is seen, and slow to reach the top
 for (let i = 0; i < 1024; i++) { const r = Math.floor((i * 1024) / (i + 72)); LEVEL[i] = Math.min(1023, (root(r * 1023) * 115 + r * 144) >> 8); }
 const FRONT = [ // what light on one end of the sheet looks like going up, for five places of the last knob
-  [0x000000, 0x4a2c04, 0xb06c10, 0xf0ac38, 0xffe8a8], // gold
-  [0x000000, 0x1c4410, 0x489828, 0x90dc58, 0xe0ffb0], // leaf
-  [0x000000, 0x0c5a44, 0x14a878, 0x50e4a8, 0xd4ffe4], // sea
-  [0x000000, 0x0c2c64, 0x1c60c8, 0x54a4fc, 0xc8e8ff], // azure
-  [0x000000, 0x5c1418, 0xc83c34, 0xfc7c60, 0xffd4bc], // coral
+  [0x000000, 0x4a3008, 0xa87018, 0xe8b048, 0xffecb8], // gold
+  [0x000000, 0x24400c, 0x588c28, 0x98cc5c, 0xecfcc0], // leaf
+  [0x000000, 0x0c5440, 0x189c78, 0x58d8a8, 0xe4fce0], // jade
+  [0x000000, 0x184850, 0x3490a0, 0x7cd0d8, 0xe0fcff], // ice
+  [0x000000, 0x4c2c0c, 0xb06c20, 0xecac58, 0xffe8c0], // amber
 ], BACK = [ // and on the other end
-  [0x000000, 0x58102c, 0xbc2858, 0xf86488, 0xffc8cc], // rose
-  [0x000000, 0x10205c, 0x2450c0, 0x4c94f8, 0xc0e4ff], // blue
-  [0x000000, 0x2a1060, 0x6028c0, 0x9c68f4, 0xe0ccff], // violet
-  [0x000000, 0x480c54, 0x9c24a4, 0xe060dc, 0xffc8f8], // magenta
-  [0x000000, 0x24146c, 0x5034d0, 0x8878fc, 0xd8d0ff], // indigo
+  [0x000000, 0x0a4c44, 0x128c7c, 0x44c8b0, 0xccf8e8], // sea
+  [0x000000, 0x0a3c54, 0x1c749c, 0x54b4d4, 0xd0f4fc], // teal
+  [0x000000, 0x182870, 0x3858c8, 0x7898f4, 0xe4e4ff], // periwinkle
+  [0x000000, 0x281c58, 0x5840a4, 0x9478d8, 0xe0d4ff], // violet
+  [0x000000, 0x102860, 0x2454b0, 0x5490e4, 0xc4e0ff], // azure
 ];
 const FLOW = [9940, -7280, 6060, -8520, 7060, 5320, 4560, 5960]; // how fast the sheet slides through each of its four sines, and how fast their pitch and their depth come and go, 16777216ths of a turn in a tick
 const ints = (n) => new Int32Array(n);
-const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), way: new Uint32Array(8), light: new Uint32Array(W * (H + 2)), soft: new Uint32Array(W * (H + 2)), u: 0, v: 0, ox: 0, oy: 0, room: 0, push: 0, swing: 0, hue: -1000, one: new Uint32Array(1024), two: new Uint32Array(1024) });
+const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), way: new Uint32Array(8), light: new Uint32Array(W * (H + 2)), soft: new Uint32Array(W * (H + 2)), u: 0, v: 0, n: 0, ox: 0, oy: 0, room: 0, push: 0, swing: 0, hue: -1000, one: new Uint32Array(1024), two: new Uint32Array(1024) });
 
 // The colours of 1024 amounts of light, t 256ths of the way from A to B.
 function ramp(C, A, B, t) {
@@ -59,14 +58,23 @@ function ramp(C, A, B, t) {
     C[i] = top > 14 ? c : 0; // under what the panel shows
   }
 }
-const G = ints(11); // the sheet's shape for one tick: pitch and depth of the sines, where it is in them, how far the second and third fold have gone, and half its width
+const G = ints(11); // the sheet's shape for one tick: pitch and depth of the sines, where it is in them, how far the first and second fold have gone, and half its width
 function shape(s) {
-  const { k, way } = s, at = (i) => SIN[way[i] >>> 20], curl = k[2] < 0 ? 120 : 250;
-  G[0] = 1170 + ((k[2] * curl + ((at(4) * 78) >> 4)) >> 8), G[1] = 1100 + ((k[2] * curl + ((at(5) * 78) >> 4)) >> 8); // 4096ths of a turn to one across the sheet
+  const { k, way } = s, at = (i) => SIN[way[i] >>> 20], curl = k[2] < 0 ? 260 : 470;
+  G[0] = 700 + ((k[2] * curl + ((at(4) * 60) >> 4)) >> 8), G[1] = 640 + ((k[2] * curl + ((at(5) * 60) >> 4)) >> 8); // 4096ths of a turn to one across the sheet
   G[2] = 2662 + ((at(6) * 490) >> 12), G[3] = 2662 + ((at(7) * 490) >> 12);
   for (let i = 0; i < 4; i++) G[4 + i] = way[i] >>> 8;
-  G[8] = clip(k[0] + 256, 0, 256), G[9] = clip(k[0], 0, 256);
-  G[10] = k[1] < 512 ? mix(1800, 5200, k[1] - 256) : mix(5200, 8200, k[1] - 512); // half its width, 4096ths
+  G[8] = k[0] < 0 ? 256 + (k[0] >> 1) : 256, G[9] = Math.max(0, k[0]);
+  G[10] = k[1] < 512 ? mix(2200, 7000, k[1] - 256) : mix(7000, 10000, k[1] - 512); // half its width, 4096ths
+}
+// The flat sheet and its first fold. Every sine in that fold runs along the sheet or across it, so the grains lie in rows and columns and share them: two adds are left for each.
+function across(at, L, i) {
+  const x = ((at >> 16) * G[10]) >> 15, m = G[8];
+  L[i] = ((G[2] * SIN[(((x * G[0] + G[5]) >> 12) & 4095) + 1024]) >> 12) * m + x * (256 - m) >> 8, L[i + 1] = SIN[((x * G[1] + G[6]) >> 12) & 4095] * m >> 8;
+}
+function down(at, L) {
+  const y = ((at >> 16) * 8000) >> 15, m = G[8];
+  L[0] = SIN[((y * G[0] + G[4]) >> 12) & 4095] * m >> 8, L[1] = ((G[3] * SIN[(((y * G[1] + G[7]) >> 12) & 4095) + 1024]) >> 12) * m + y * (256 - m) >> 8;
 }
 const P = ints(2); // where one grain has come to
 // Folds the sheet over once more, m 256ths of the way. The grain at P goes to where the two sines of each way take it.
@@ -75,21 +83,12 @@ function fold(m) {
   const X = SIN[((y * G[0] + G[4]) >> 12) & 4095] + ((G[2] * SIN[(((x * G[0] + G[5]) >> 12) & 4095) + 1024]) >> 12), Y = SIN[((x * G[1] + G[6]) >> 12) & 4095] + ((G[3] * SIN[(((y * G[1] + G[7]) >> 12) & 4095) + 1024]) >> 12);
   P[0] = x + (((X - x) * m) >> 8), P[1] = y + (((Y - y) * m) >> 8);
 }
-// The flat sheet and its first fold. Every sine in that fold runs along the sheet or across it, so the grains lie in rows and columns and share them: two adds are left for each.
-function across(at, L, i) {
-  const x = ((at >> 16) * G[10]) >> 15;
-  L[i] = (G[2] * SIN[(((x * G[0] + G[5]) >> 12) & 4095) + 1024]) >> 12, L[i + 1] = SIN[((x * G[1] + G[6]) >> 12) & 4095];
-}
-function down(at, L) {
-  const y = ((at >> 16) * 6144) >> 15;
-  L[0] = SIN[((y * G[0] + G[4]) >> 12) & 4095], L[1] = (G[3] * SIN[(((y * G[1] + G[7]) >> 12) & 4095) + 1024]) >> 12;
-}
-const C = ints(COLS * 2), R = ints(2);
+const C = ints(MANY * 2), R = ints(2);
 function step(s) {
   const { k, way, light, soft } = s;
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 2 || (d > 0 ? 1 : 0); }
   s.push -= s.push >> 4, s.swing += (s.push - s.swing) >> 2; // a tap
-  const fast = 250 + s.swing + (Math.max(0, 2200 - s.room) >> 2); // drawn in to a line it hurries on, so it is a sheet nearly always
+  const fast = 130 + s.swing;
   for (let i = 0; i < 8; i++) way[i] += FLOW[i] * fast;
   let lit = 0;
   for (let i = W; i < W * (H + 1); i++) { // what is left of the light fades, and seeps a little into the LEDs beside it
@@ -105,25 +104,32 @@ function step(s) {
   }
   s.room += (lit - s.room) >> 3;
   shape(s);
-  const ox = s.ox >> 6, oy = s.oy >> 6, second = G[8], third = G[9];
+  const ox = s.ox >> 6, oy = s.oy >> 6, second = G[9], n = second ? FEW : MANY, gap = Math.floor(4294967296 / n), full = second ? 9 : 4; // brighter grains when there are few
+  const z = clip(330 + ((4200 - s.room) >> 5), 270, 360), sx = (184 * z) >> 8, sy = (176 * z) >> 8; // spread wide it goes back a little
+  s.n = (s.n + 3) & 7, s.u = (s.u + (second ? 50658983 : 33772655)) % gap, s.v = (s.v + (second ? 38241335 : 25494223)) % gap; // the rows and columns move on by a part of the way to the next, so the ticks fill in between each other
   let mx = 0, my = 0;
-  s.u = (s.u + 50658983) & (STEP - 1), s.v = (s.v + 38241335) & (STEP - 1); // the rows and columns move on by a part of the way to the next, so the ticks fill in between each other
-  for (let i = 0; i < COLS; i++) across((s.u + Math.imul(i, STEP)) | 0, C, i * 2);
-  for (let j = 0; j < ROWS; j++) {
-    const at = (s.v + Math.imul(j, STEP)) | 0, g = DYE[clip(((at >> 1) + ((j * 5 & 7) << 25) + 402653184) >> 28, 0, 4)]; // the dyes run into each other over the middle half of the sheet
+  for (let i = 0; i < n; i++) {
+    across((s.u + Math.imul(i, gap)) | 0, C, i * 2);
+    mx += C[i * 2], my += C[i * 2 + 1];
+    if (!second) C[i * 2] *= sx, C[i * 2 + 1] *= sy;
+  }
+  for (let j = 0; j < n; j++) {
+    const at = (s.v + Math.imul(j, gap)) | 0, t = (at >> 24) + 128, u = 255 - t, d = (j * 5 + s.n & 7) << 13;
+    const g = ((t * t * full + d) >> 16) | ((u * u * full + d) >> 16) << 16; // the dye of one end in the low half of a number, of the other in the high half, each thinning out toward the other end
     down(at, R);
-    for (let i = 0; i < COLS * 2; i += 2) {
-      P[0] = C[i] + R[0], P[1] = C[i + 1] + R[1];
-      if (second) fold(second);
-      if (third) fold(third);
-      const x = P[0], y = P[1], a = 256 + (((x - ox) * 184) >> 12), b = 256 + (((y - oy) * 176) >> 12); // 8ths of an LED across, quarters down
-      mx += x, my += y;
+    mx += R[0], my += R[1];
+    const bx = (R[0] - ox) * sx, by = (R[1] - oy) * sy;
+    for (let i = 0; i < n * 2; i += 2) {
+      let x = C[i] + bx, y = C[i + 1] + by;
+      if (second) P[0] = C[i] + R[0], P[1] = C[i + 1] + R[1], fold(second), x = (P[0] - ox) * sx, y = (P[1] - oy) * sy;
+      const a = 256 + (x >> 12), b = 256 + (y >> 12); // 8ths of an LED across, quarters down
       if (a < 0 || b < 0 || a >= 504 || b >= 508) continue;
       const f = a & 7, h = b & 3, q = (b >> 2) * W + (a >> 3) + W;
       light[q] += (8 - f) * (4 - h) * g, light[q + 1] += f * (4 - h) * g, light[q + W] += (8 - f) * h * g, light[q + W + 1] += f * h * g;
     }
   }
-  s.ox += ((((mx >> 12) * 179) >> 2) - s.ox) >> 5, s.oy += ((((my >> 12) * 179) >> 2) - s.oy) >> 5; // the panel follows most of the way, slowly
+  mx = Math.trunc(mx / n), my = Math.trunc(my / n);
+  s.ox += (((mx * 179) >> 2) - s.ox) >> 5, s.oy += (((my * 179) >> 2) - s.oy) >> 5; // the panel follows most of the way, slowly
 }
 export function setup(params) { params.st = newState(); }
 export function update(dt, input, params) {
@@ -142,7 +148,6 @@ export function update(dt, input, params) {
       for (let i = 0; i < 512; i++) {
         across(Math.imul(i, 3242174889), C, 0), down(Math.imul(i, 2447445414), R);
         P[0] = C[0] + R[0], P[1] = C[1] + R[1];
-        if (G[8]) fold(G[8]);
         if (G[9]) fold(G[9]);
         seen[(P[1] + 8192) >> 9 & 31] |= 1 << ((P[0] + 8192) >> 9 & 31), mx += P[0], my += P[1];
       }
@@ -152,7 +157,7 @@ export function update(dt, input, params) {
     }
     for (let i = 0; i < 8; i++) s.way[i] = hash(seed + pick * 8 + i);
     s.room = 2600;
-    for (let i = 0; i < 48; i++) step(s);
+    for (let i = 0; i < 48; i++) { step(s); if (i < 24) s.room = 2600; } // the light has to come up before it is judged
   }
   if (input && input.btnPressed && input.btnPressed[0]) s.push = 6000;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
@@ -165,7 +170,7 @@ export function draw(display, params) {
     const t = Math.min(1023, (k[3] + 256) * 2), c = t >> 8;
     ramp(one, FRONT[c], FRONT[c + 1], t & 255), ramp(two, BACK[c], BACK[c + 1], t & 255);
   }
-  const gain = clip(((s.room * 32) >> 10) + 36, 66, 136); // the same light spread over more LEDs is let through brighter
+  const gain = 170;
   for (let v = 0, i = W; v < H; v++) for (let u = 0; u < W; u++, i++) {
     const l = soft[i];
     if (!(l & 0xff80ff80)) continue; // too little on either end to see
