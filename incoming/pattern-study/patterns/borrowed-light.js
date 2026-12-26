@@ -2,28 +2,29 @@
 // Title:   Borrowed Light
 // Family:  light
 // Fabric:  fields
-// Idea:    Evening light falls through a window and lies on the floor, half of it apricot from the sun and half the blue-green of dusk from the sky. The two lean opposite ways and seep past the bars, so that the panes slowly trade colours, and turn a dusty rose where the two meet. The whole window leans over as slowly as the sun.
+// Idea:    Two rooms of light, one over the other, with a narrow gap between them. Half of the light is the apricot of a low sun and half the blue-green of dusk. The two are pulled opposite ways and seep through the gap, so that the rooms slowly trade colours, with salmon where they meet and a skyline that never stays.
 // Author:  patternflow-lab
 // Date:    2026-12-26
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 717; two lights as two gases in a closed window: neither is made or lost, one is heavy when the other is buoyant, and the bars let a little of them through
+// Lineage: original, pattern round 717; two lights as two gases in a closed box: neither is made or lost, one is heavy when the other is buoyant, and a narrow gap lets a little of them from room to room
 // Round:   717
 // ===============================
 // @matrix 64x128
-// @knobs Bars=-1..1, Panes=1..4, Part=-1..1, Slant=-1..1
-// Knob 1: Bars. How the window is barred. At 0 it is a cross; at -1 only the upright bars are left and the panes stand side by side; at 1 only the level ones, and the panes lie one over the other.
-// Knob 2: Panes. How many the bars cut it into, from one to four. A new one slides in from the end.
-// Knob 3: Part. Whether the two lights keep apart. At -1 they go about together, one rose light that wanders through the panes; at 1 each has a pane to itself until they change over.
-// Knob 4: Slant. Where the light comes from. At -1 it comes from the other side; at 1 it is low, and lies long, thin and soft.
-// Buttons: K1 tap opens the window: the bars melt away for a moment, and the two lights rush past each other to the other side.
+// @knobs Bars=-1..1, Rooms=1..4, Part=-1..1, Lean=-1..1
+// Knob 1: Bars. How the dark bars part the light. At 0 they are level, and the rooms lie one over the other; at -1 upright, and they stand side by side; at 1 both, a window.
+// Knob 2: Rooms. How many there are, from one to four. A new one slides in from the end.
+// Knob 3: Part. Whether the two lights keep apart. At -1 they go about together, one salmon light that wanders through the rooms; at 1 each has a room to itself until they change over.
+// Knob 4: Lean. Which way it all leans. At -1 to the left, at 1 to the right; near the middle it stands, and sways a little.
+// Buttons: K1 tap opens the rooms: the bars melt away for a moment, and the two lights rush past each other to the other side.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
 const W = 64, H = 128, TICK = 16667; // microseconds, 60 ticks a second
-const CW = 22, CH = 52, Y0 = 12, ST = CW + 1, CELLS = ST * (CH + 1), ONE = 262144; // the window in cells of two LEDs, the row it starts at, a row of the grid, how much of each light a cell holds when it is spread evenly
+const CW = 22, CH = 52, Y0 = 12, ST = CW + 1, CELLS = ST * (CH + 1), ONE = 262144; // the rooms in cells of two LEDs, the row it starts at, a row of the grid, how much of each light a cell holds when it is spread evenly
 const WARM = [0x000000, 0x1c1512, 0x463426, 0x8e6a4c, 0xcc9c76, 0xe4ba98, 0xf2d8be]; // what a level of the one light looks like
 const COOL = [0x000000, 0x061216, 0x0f2830, 0x1f4651, 0x386874, 0x5c8a96, 0x90b2ba]; // and of the other
 const BOTH = [0x000000, 0x1c1315, 0x402a2c, 0x825856, 0xbc8c82, 0xdab2a4, 0xecd4c6]; // and where there is as much of the one as of the other
+const SOFT = 34, INV = Math.floor(131072 / SOFT); // how wide every edge is, eighths of an LED, and one over it
 const VEIL = 17; // how uneven the light is, 256ths for each of six waves
 const GO = [2210000, 1370000, 1890000, 1130000, 990000, 830000]; // the slow angles
 
@@ -52,10 +53,10 @@ const newState = () => ({
   rows: ints(3), cols: ints(3), rowDim: ints(3), colDim: ints(3), wx: 0, wy: 256, open: 0, ajar: 0, kick: 0, ax: 0, ay: 0, lit: ints(CELLS), hue: ints(CELLS), row: ints(CW + 1), tint: ints(CW + 1),
 });
 function place(s) { // where the bars lie, and how much each lets through
-  const { k, ph, rows, cols, rowDim, colDim, px, py } = s, up = Math.max(0, -k[0]), shut = 256 - s.ajar, level = 256 - up, post = 256 - Math.max(0, k[0]);
-  s.wx = up + ((level * post) >> 9), s.wy = level; // the way from pane to pane
+  const { k, ph, rows, cols, rowDim, colDim, px, py } = s, up = Math.max(0, -k[0]), shut = 256 - s.ajar, level = 256 - up, post = Math.max(0, k[0]);
+  s.wx = up + ((level * post) >> 9), s.wy = level; // the way from room to room
   let sum = 0, at = 0;
-  const own = [385, 220, 300, 250].map((v, i) => { const w = (v * clip(k[1] - i * 256, 0, 256)) >> 8, q = w + ((w * sin((ph[4] >>> 16) + i * 23000)) >> 17); sum += q; return q; });
+  const own = [385, 220, 300, 250].map((v, i) => { const w = (v * clip(k[1] - i * 256, 0, 256)) >> 8, q = w + ((w * sin((ph[4] >>> 16) + i * 23000)) >> 16); sum += q; return q; });
   for (let j = 0; j < 3; j++) {
     at += own[j];
     const f = Math.floor((2048 * at) / sum) - 1024, d = clip(k[1] - (j + 1) * 256, 0, 256); // 1024ths of the way from the middle to the edge
@@ -65,7 +66,7 @@ function place(s) { // where the bars lie, and how much each lets through
   const way = (at, half, bars, dim) => { // through the side of a cell that many LEDs from the middle
     let w = 256;
     for (let j = 0; j < 3; j++) w = Math.min(w, 256 - ((clip(320 - (Math.abs(at * 256 - ((bars[j] * half) >> 2)) >> 2), 0, 256) * dim[j]) >> 8));
-    return 40 + ((w * 210) >> 8);
+    return 16 + ((w * 234) >> 8);
   };
   for (let x = 1; x < CW; x++) px[x] = way(x * 2 - CW, CW, cols, colDim);
   for (let y = 1; y < CH; y++) py[y] = way(y * 2 - CH, CH, rows, rowDim);
@@ -116,7 +117,7 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   const s = params.st, { k, ph, rows, cols, rowDim, colDim, row, tint, lit, hue, ax, ay } = s, warm = s.warm.h, cool = s.cool.h;
   const wash = 330 + k[2] + Math.max(0, k[2]), full = 270 + ((Math.min(0, k[2]) * 60) >> 8), w0 = ph[5] >>> 16, w1 = ph[3] >>> 15, w2 = ph[4] >>> 14, w3 = ph[2] >>> 15;
-  for (let y = 0, i = 0; y < CH; y++, i++) { // the light is a little uneven, as through old glass, and the unevenness goes where the light goes
+  for (let y = 0, i = 0; y < CH; y++, i++) { // the light is a little uneven, as in smoke, and the unevenness goes where the light goes
     const by = sin(y * 2300 - ay + w3), cy = y * 5900 - ay * 2, far = full - y;
     for (let x = 0; x < CW; x++, i++) {
       const bx = near(x * 1900 + y * 700 - ax + w2), p = near(x * 2100 + y * 2300 - ax - ay + by + w2), q = near(cy - x * 1700 + bx * 2 - w3), r = near(x * 5100 + y * 7300 - ax * 2 - ay * 2 + (by << 1) - w2);
@@ -125,18 +126,18 @@ export function draw(display, params) {
       hue[i] = clip(128 + (((((a * PART[Math.min(1023, (a + b) >> 4)]) >> 12) - 128) * wash) >> 8) + (((q * 2 - p * 2 + r) * 10) >> 14), 0, 256);
     }
   }
-  const sway = ((sin(ph[5] >>> 16) * 3 + sin(ph[3] >>> 16)) * 3) >> 7, thin = 22 - ((Math.max(0, k[1] - 512) * 12) >> 9); // the sun moves on, and the more bars the thinner
-  const lean = 2450 + sway + (k[3] < 0 ? k[3] * 22 : k[3] * 9), body = 4600 - ((Math.max(0, Math.abs(lean) - 2048) * 115) >> 8), low = Math.max(0, k[3]); // how far it leans at the ends and half its width, 256ths of an LED
+  const sway = (sin(ph[5] >>> 16) * 3 + sin(ph[3] >>> 16)) >> 6, thin = 22 - ((Math.max(0, k[1] - 512) * 12) >> 9); // it is never quite still, and the more bars the thinner
+  const lean = sway + k[3] * 12, tilt = Math.abs(lean), body = 5700 - (tilt >> 1); // how far it leans at the ends and half its width, 256ths of an LED
+  const edge = (d) => EDGE[clip(512 + ((d * INV) >> 8), 0, 1023)];
   for (let y = 0; y < H; y++) {
-    const v = y - Y0, soft = mix(7, 15, low) + ((clip(v, 0, 103) * mix(22, 52, low)) >> 7), inv = Math.floor(131072 / soft); // how wide its edge is here, eighths of an LED: it blurs with the way it has come
-    const edge = (d) => EDGE[clip(512 + ((d * inv) >> 8), 0, 1023)];
+    const v = y - Y0;
     let ey = edge(Math.min(v * 8 + 4, 828 - v * 8));
     for (let j = 0; j < 3; j++) if (rowDim[j]) ey = Math.min(ey, 1024 - (((1024 - edge((Math.abs(v * 256 - 13184 - rows[j] * 13) >> 5) - thin)) * rowDim[j]) >> 8));
     if (ey < 60) continue; // under what the panel shows, however much light there is
     const cy = clip(v, 0, CH * 2 - 1), r0 = clip((cy - 1) >> 1, 0, CH - 1) * ST, r1 = clip((cy + 1) >> 1, 0, CH - 1) * ST, a = cy & 1 ? r0 : r1, b = cy & 1 ? r1 : r0; // two rows of cells, three parts to one
     for (let x = 0; x < CW; x++) row[x] = ((lit[a + x] * 3 + lit[b + x]) * ey) >> 10, tint[x] = hue[a + x] * 3 + hue[b + x] - 512;
     row[CW] = row[CW - 1], tint[CW] = tint[CW - 1];
-    const half = (body * (1024 + (y - 64) * 3)) >> 10, mid = 8064 - ((lean * (y * 2 - 127)) >> 7), step = Math.floor(11534336 / half), wl = (sin(y * 800 + w1) + sin(y * 1300 - w0)) >> 13, wr = (sin(y * 700 - w1) + sin(y * 1400 + w0)) >> 13;
+    const half = (body * (1024 + (((y - 64) * tilt) >> 10))) >> 10, mid = 8064 - ((lean * (y * 2 - 127)) >> 7), step = Math.floor(11534336 / half), wl = (sin(y * 800 + w1) + sin(y * 1300 - w0)) >> 13, wr = (sin(y * 700 - w1) + sin(y * 1400 + w0)) >> 13;
     for (let x = 0; x < W; x++) {
       const u = x * 256 - mid, d = ((half - Math.abs(u)) >> 5) + (u < 0 ? wl : wr);
       let ex = edge(d);

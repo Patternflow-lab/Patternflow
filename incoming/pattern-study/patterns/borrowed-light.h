@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Borrowed Light
 // Author:  patternflow-lab
-// Lineage: original, pattern round 717; two lights as two gases in a closed window: neither is made or lost, one is heavy when the other is buoyant, and the bars let a little of them through
+// Lineage: original, pattern round 717; two lights as two gases in a closed box: neither is made or lost, one is heavy when the other is buoyant, and a narrow gap lets a little of them from room to room
 // Twin:    incoming/pattern-study/patterns/borrowed-light.js (the JavaScript is the source of truth)
 //
 // The device's copy of Borrowed Light, in the form Pattern Lab's C++ export
@@ -9,13 +9,13 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. The window is 22 by 52 cells of two LEDs. A tick, 60 a second, works
+// Cost. The rooms are 22 by 52 cells of two LEDs. A tick, 60 a second, works
 // out for each of the two lights how much of it crosses every side of every
 // cell, five multiplies a side, and moves it; the sides of one row at a time
-// are kept, not the whole window's. How far a bar shuts a side is worked out
+// are kept, not the whole grid's. How far a bar shuts a side is worked out
 // once a column and once a row. Once a frame a cell gets five sines for its
-// grain and a look-up for its colour, and a row of LEDs the place, the width
-// and the blur of the window there. An LED inside it is a look-up for the edge
+// grain and a look-up for its colour, and a row of LEDs the place and the
+// width of the rooms there. An LED inside it is a look-up for the edge
 // and one for each upright bar, and two colours mixed. The first frame runs
 // 300 ticks. Nothing here is a float but the knobs, and nothing is allocated
 // after setup().
@@ -32,20 +32,21 @@
 
 namespace BorrowedLight {
 const char* NAME = "Borrowed Light";
-const char* const KNOB_LABELS[4] = {"Bars", "Panes", "Part", "Slant"};
+const char* const KNOB_LABELS[4] = {"Bars", "Rooms", "Part", "Lean"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667;  // microseconds, 60 ticks a second
-constexpr int32_t CW = 22, CH = 52, Y0 = 12, ST = CW + 1, CELLS = ST * (CH + 1), ONE = 262144;  // the window in cells of two LEDs, the row it starts at, a row of the grid, how much of each light a cell holds when it is spread evenly
+constexpr int32_t CW = 22, CH = 52, Y0 = 12, ST = CW + 1, CELLS = ST * (CH + 1), ONE = 262144;  // the rooms in cells of two LEDs, the row it starts at, a row of the grid, how much of each light a cell holds when it is spread evenly
 constexpr uint32_t WARM[7] = {0x000000, 0x1c1512, 0x463426, 0x8e6a4c, 0xcc9c76, 0xe4ba98, 0xf2d8be};  // what a level of the one light looks like
 constexpr uint32_t COOL[7] = {0x000000, 0x061216, 0x0f2830, 0x1f4651, 0x386874, 0x5c8a96, 0x90b2ba};  // and of the other
 constexpr uint32_t BOTH[7] = {0x000000, 0x1c1315, 0x402a2c, 0x825856, 0xbc8c82, 0xdab2a4, 0xecd4c6};  // and where there is as much of the one as of the other
+constexpr int32_t SOFT = 34, INV = 131072 / SOFT;  // how wide every edge is, eighths of an LED, and one over it
 constexpr int32_t VEIL = 17;  // how uneven the light is, 256ths for each of six waves
 constexpr uint32_t GO[6] = {2210000, 1370000, 1890000, 1130000, 990000, 830000};  // the slow angles
 
-float barsK = 0.0f, panesK = 2.0f, partK = 0.0f, slantK = 0.06f;  // where the Lab opens them
+float barsK = 0.0f, roomsK = 2.0f, partK = 0.0f, leanK = 0.06f;  // where the Lab opens them
 
 struct Gas {
   int32_t *h, *fx, *fy;  // the light in each cell, and what is on its way over the cell's left and upper side
@@ -112,16 +113,16 @@ void setup() {
 static int32_t way(int32_t at, int32_t half, const int32_t* bars, const int32_t* dim) {  // through the side of a cell that many LEDs from the middle
   int32_t w = 256;
   for (int32_t j = 0; j < 3; j++) w = imin(w, 256 - ((clip(320 - (iabs(at * 256 - ((bars[j] * half) >> 2)) >> 2), 0, 256) * dim[j]) >> 8));
-  return 40 + ((w * 210) >> 8);
+  return 16 + ((w * 234) >> 8);
 }
 static void place() {  // where the bars lie, and how much each lets through
   static const int32_t OWN[4] = {385, 220, 300, 250};
-  const int32_t up = imax(0, -k_[0]), shut = 256 - ajar, level = 256 - up, post = 256 - imax(0, k_[0]);
-  wx = up + ((level * post) >> 9), wy = level;  // the way from pane to pane
+  const int32_t up = imax(0, -k_[0]), shut = 256 - ajar, level = 256 - up, post = imax(0, k_[0]);
+  wx = up + ((level * post) >> 9), wy = level;  // the way from room to room
   int32_t own[4], sum = 0, at = 0;
   for (int32_t i = 0; i < 4; i++) {
     const int32_t w = (OWN[i] * clip(k_[1] - i * 256, 0, 256)) >> 8;
-    own[i] = w + ((w * sin14(turn(4, 16) + i * 23000)) >> 17), sum += own[i];
+    own[i] = w + ((w * sin14(turn(4, 16) + i * 23000)) >> 16), sum += own[i];
   }
   for (int32_t j = 0; j < 3; j++) {
     at += own[j];
@@ -171,7 +172,7 @@ static void step() {
 
 void update(float dt, const InputFrame& input) {
   if (!ROSE) return;
-  static float* const knob[4] = {&barsK, &panesK, &partK, &slantK};
+  static float* const knob[4] = {&barsK, &roomsK, &partK, &leanK};
   static const float RANGE[4][2] = {{-1.0f, 1.0f}, {1.0f, 4.0f}, {-1.0f, 1.0f}, {-1.0f, 1.0f}};
   for (int32_t i = 0; i < 4; i++) {
     const float lo = RANGE[i][0], hi = RANGE[i][1];
@@ -201,13 +202,13 @@ void update(float dt, const InputFrame& input) {
   while (acc >= TICK) acc -= TICK, step();
 }
 
-static inline int32_t edge(int32_t d, int32_t inv) { return EDGE[clip(512 + ((d * inv) >> 8), 0, 1023)]; }  // the light so many eighths of an LED inside an edge
+static inline int32_t edge(int32_t d) { return EDGE[clip(512 + ((d * INV) >> 8), 0, 1023)]; }  // the light so many eighths of an LED inside an edge
 
 void draw() {
   if (!ROSE) return;
   const int32_t wash = 330 + k_[2] + imax(0, k_[2]), full = 270 + ((imin(0, k_[2]) * 60) >> 8);  // how far the colours keep apart, and how much of the light shows
   const int32_t w0 = turn(5, 16), w1 = turn(3, 15), w2 = turn(4, 14), w3 = turn(2, 15);
-  for (int32_t y = 0, i = 0; y < CH; y++, i++) {  // the light is a little uneven, as through old glass, and the unevenness goes where the light goes
+  for (int32_t y = 0, i = 0; y < CH; y++, i++) {  // the light is a little uneven, as in smoke, and the unevenness goes where the light goes
     const int32_t by = sin14(y * 2300 - ay + w3), cy = y * 5900 - ay * 2, far = full - y;
     for (int32_t x = 0; x < CW; x++, i++) {
       const int32_t p = near14(x * 2100 + y * 2300 - ax - ay + by + w2), q = near14(cy - x * 1700 + near14(x * 1900 + y * 700 - ax + w2) * 2 - w3), r = near14(x * 5100 + y * 7300 - ax * 2 - ay * 2 + by * 2 - w2);
@@ -218,29 +219,28 @@ void draw() {
   }
 
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t low = imax(0, k_[3]), sway = ((sin14(turn(5, 16)) * 3 + sin14(turn(3, 16))) * 3) >> 7, lean = 2450 + sway + (k_[3] < 0 ? k_[3] * 22 : k_[3] * 9), body = 4600 - ((imax(0, iabs(lean) - 2048) * 115) >> 8);  // the sun moves on; how far the window leans at the ends and half its width, 256ths of an LED
+  const int32_t sway = (sin14(turn(5, 16)) * 3 + sin14(turn(3, 16))) >> 6, lean = sway + k_[3] * 12, tilt = iabs(lean), body = 5700 - (tilt >> 1);  // it is never quite still; how far it leans at the ends and half its width, 256ths of an LED
   const int32_t thin = 22 - ((imax(0, k_[1] - 512) * 12) >> 9);  // the more bars the thinner
-  const int32_t soft0 = mix(7, 15, low), soft1 = mix(22, 52, low);
   for (int32_t y = 0; y < H_; y++) {
-    const int32_t v = y - Y0, inv = 131072 / (soft0 + ((clip(v, 0, 103) * soft1) >> 7));  // one over how wide its edge is here, eighths of an LED: it blurs with the way it has come
-    int32_t ey = edge(imin(v * 8 + 4, 828 - v * 8), inv);
+    const int32_t v = y - Y0;
+    int32_t ey = edge(imin(v * 8 + 4, 828 - v * 8));
     for (int32_t j = 0; j < 3; j++)
-      if (rowDim[j]) ey = imin(ey, 1024 - (((1024 - edge((iabs(v * 256 - 13184 - rows[j] * 13) >> 5) - thin, inv)) * rowDim[j]) >> 8));
+      if (rowDim[j]) ey = imin(ey, 1024 - (((1024 - edge((iabs(v * 256 - 13184 - rows[j] * 13) >> 5) - thin)) * rowDim[j]) >> 8));
     if (ey < 60) continue;  // under what the panel shows, however much light there is
     const int32_t cy = clip(v, 0, CH * 2 - 1);  // two rows of cells, three parts to one
     const int32_t r0 = imax((cy - 1) >> 1, 0) * ST, r1 = imin((cy + 1) >> 1, CH - 1) * ST, most = cy & 1 ? r0 : r1, less = cy & 1 ? r1 : r0;
     for (int32_t x = 0; x < CW; x++) row_[x] = ((lit[most + x] * 3 + lit[less + x]) * ey) >> 10, tint[x] = hue[most + x] * 3 + hue[less + x] - 512;
     row_[CW] = row_[CW - 1], tint[CW] = tint[CW - 1];
-    const int32_t half = (body * (1024 + (y - 64) * 3)) >> 10, mid = 8064 - ((lean * (y * 2 - 127)) >> 7), pace = 11534336 / half;
+    const int32_t half = (body * (1024 + (((y - 64) * tilt) >> 10))) >> 10, mid = 8064 - ((lean * (y * 2 - 127)) >> 7), pace = 11534336 / half;
     const int32_t wl = (sin14(y * 800 + w1) + sin14(y * 1300 - w0)) >> 13, wr = (sin14(y * 700 - w1) + sin14(y * 1400 + w0)) >> 13;
     int32_t post[3], much[3], posts = 0;
     for (int32_t j = 0; j < 3; j++)
       if (colDim[j]) post[posts] = (cols[j] * half) >> 10, much[posts++] = colDim[j];
-    const int32_t past = half + (soft0 + soft1 + 8) * 32, x0 = imax(0, (mid - past) >> 8), x1 = imin(W_, ((mid + past) >> 8) + 2);  // the light ends well inside these
+    const int32_t past = half + (SOFT + 8) * 32, x0 = imax(0, (mid - past) >> 8), x1 = imin(W_, ((mid + past) >> 8) + 2);  // the light ends well inside these
     for (int32_t x = x0, u = x0 * 256 - mid, in = (u + half) * pace; x < x1; x++, u += 256, in += 256 * pace) {
-      int32_t ex = edge(((half - iabs(u)) >> 5) + (u < 0 ? wl : wr), inv);
+      int32_t ex = edge(((half - iabs(u)) >> 5) + (u < 0 ? wl : wr));
       if (ex < 60) continue;
-      for (int32_t j = 0; j < posts; j++) ex = imin(ex, 1024 - (((1024 - edge((iabs(u - post[j]) >> 5) - thin + 4, inv)) * much[j]) >> 8));
+      for (int32_t j = 0; j < posts; j++) ex = imin(ex, 1024 - (((1024 - edge((iabs(u - post[j]) >> 5) - thin + 4)) * much[j]) >> 8));
       const int32_t at = clip((in >> 16) - 8, 0, 335), c0 = at >> 4, f = at & 15, l = row_[c0] + (((row_[c0 + 1] - row_[c0]) * f) >> 4);
       const int32_t n = (l * ex) >> 12;
       if (n < 60) continue;
