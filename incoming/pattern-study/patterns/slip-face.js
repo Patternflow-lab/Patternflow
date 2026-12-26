@@ -22,7 +22,7 @@
 const W = 64, H = 128, TICK = 16667, MAX = 48; // microseconds, 60 ticks a second; the most crests at once
 const MOONLIT = [0x000000, 0x101420, 0x30405c, 0x7490ac, 0xc0d0d8, 0xfff8e8], PLUM = [0x000000, 0x180c18, 0x502848, 0x985878, 0xd49cac, 0xf4d8dc];
 const GO = [1300000, 830000, 610000, 1510000, 470000]; // the slow angles: three bends, the gust's edge, the moon
-const RUN = [34, 74]; // how fast each family goes, 65536ths a tick of the way from one crest to the next
+const RUN = [31, 66]; // how fast each family goes, 65536ths a tick of the way from one crest to the next
 const NEAR = 2048; // where two crests are closer than this they share their light, 256ths of an LED
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -33,7 +33,7 @@ for (let i = 0; i <= 512; i++) { const v = i * (512 - i), q = Math.floor((v * 26
 for (let i = 0; i <= 1024; i++) { const v = SIN[i >> 1] >> 2; HORN[i] = 18000 - ((root(v * v + 500000) * 33600) >> 12); }
 const ROOT = Int32Array.from({ length: 1025 }, (_, i) => Math.floor(134217728 / root((16384 + i * i) * 4096))); // Q14: one over the length of a slope of 1 in 128ths
 const REACH = [0, 1, 2].map(() => new Int32Array(257)); // the light from the foot of a slope to its crest, of 1024: a thread, as it opens, a full slope
-for (let i = 0; i <= 256; i++) { const u = i * 16, v = (u * u) >> 12, w = (v * v) >> 12, z = (w * w) >> 12; REACH[0][i] = (z * w) >> 14, REACH[1][i] = (v * 3 + w * 5) >> 5, REACH[2][i] = (u * 5 + v * 3) >> 5; }
+for (let i = 0; i <= 256; i++) { const u = i * 16, v = (u * u) >> 12, w = (v * v) >> 12, z = (w * w) >> 12; REACH[0][i] = (z * w) >> 14, REACH[1][i] = (v * 3 + w * 5) >> 5, REACH[2][i] = (u * 3 + v * 5) >> 5; }
 const sin = (a) => { const i = (a >> 6) & 1023; return SIN[i] + (((SIN[i + 1] - SIN[i]) * (a & 63)) >> 6); };
 const horn = (a) => { const i = (a >> 6) & 1023; return HORN[i] + (((HORN[i + 1] - HORN[i]) * (a & 63)) >> 6); };
 const ramp = (S, i) => { // ten bits a channel, so that two add without a carry
@@ -77,8 +77,8 @@ export function draw(display, params) {
   if (s.reach !== k[3]) { s.reach = k[3]; const t = Math.abs(k[3]), Q = REACH[k[3] < 0 ? 0 : 2]; for (let i = 0; i <= 256; i++) LIT[i] = mix(REACH[1][i], Q[i], t); }
   A.fill(0), B.fill(0); // the moon's light and the sky's on each LED, of 1024
   const line = Math.max(0, -k[0]), arch = Math.max(0, k[0]);
-  const gap = k[1] < 512 ? mix(25000, 15400, k[1] >> 1) : mix(15400, 7400, (k[1] - 512) >> 1); // from one large dune to the next, 256ths of an LED; the small ones are closer
-  const tall = mix(256, 130, k[1] >> 2), tilt = (line * 300) >> 8, half = 23400 + tilt * 32, longest = mix(7600, 15000, Math.max(0, k[3]));
+  const gap = k[1] < 512 ? mix(25000, 16600, k[1] >> 1) : mix(16600, 7400, (k[1] - 512) >> 1); // from one large dune to the next, 256ths of an LED; the small ones are closer
+  const tall = mix(256, 130, k[1] >> 2), tilt = (line * 300) >> 8, half = 23400 + tilt * 32, longest = mix(9000, 14000, Math.max(0, k[3])), foot = mix(140, 256, Math.max(0, k[3]));
   let m = 0;
   for (let f = 0; f < 2; f++) {
     const G = f ? (gap * 190) >> 8 : gap, far = Math.trunc(half / G) + 1;
@@ -114,7 +114,7 @@ export function draw(display, params) {
       if (yc < -4096 || yc - len > 34000 || len < 64) continue;
       const below = n === o ? 0 : Math.max(0, NEAR - (y[n] - yc)) >> 4, above = Math.max(0, NEAR - len) >> 4, size = Math.min(1024, (len * 5) >> 4); // a small dune is a low one, and gets less
       const a = ((l1[o] + (((l1[n] - l1[o]) * below + (l1[b] - l1[o]) * above) >> 8)) * size) >> 10, c = ((l2[o] + (((l2[n] - l2[o]) * below + (l2[b] - l2[o]) * above) >> 8)) * size) >> 10;
-      const long = Math.min(len, longest), inv = Math.trunc(16777216 / long), soft = Math.min(1600, Math.trunc(5900000 / s.root[o])), edge = soft >> 1, sinv = Math.trunc(16777216 / soft);
+      const long = Math.min(len, longest, 1500 + ((len * foot) >> 8)), inv = Math.trunc(16777216 / long), soft = Math.min(1600, Math.trunc(5900000 / s.root[o])), edge = soft >> 1, sinv = Math.trunc(16777216 / soft);
       for (let v = Math.max(0, (yc - long + 255) >> 8), last = Math.min(H - 1, (yc + edge) >> 8); v <= last; v++) {
         const d = yc - v * 256, e = (LIT[d <= 0 ? 256 : 256 - ((d * inv) >> 16)] * (d >= edge ? 256 : ((d + edge) * sinv) >> 16)) >> 8, p = v * W + x;
         A[p] = Math.max(A[p], (e * a) >> 10), B[p] = Math.max(B[p], (e * c) >> 10);
