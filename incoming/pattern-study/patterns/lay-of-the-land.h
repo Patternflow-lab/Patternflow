@@ -45,28 +45,30 @@ constexpr Wave WAVE[3] = {  // three swells in the land: length as 2^32 over LED
   {44739243u, 1162087248u, -3006477, 5007, 1311, 683564u},
   {65075262u, 1845667981u, 3865471, 2591, 987, 1025346u},
 };
-constexpr uint32_t EMBER[5] = {0x000000, 0x4c1410, 0xb43c20, 0xee7638, 0xffc27c};
-constexpr uint32_t GOLD[5] = {0x000000, 0x46130d, 0xa64925, 0xde9f47, 0xefd783};
+constexpr uint32_t HONEY[5] = {0x000000, 0x40200c, 0x9c5a20, 0xe0a24c, 0xffdf9c};
+constexpr uint32_t EMBER[5] = {0x000000, 0x4c1410, 0xbc3c1c, 0xf26c30, 0xffbc70};
 constexpr uint32_t ROSE[5] = {0x000000, 0x471637, 0x9f2f61, 0xd16579, 0xe19f8e};
+constexpr uint32_t PLUM[5] = {0x000000, 0x361236, 0x7c2f72, 0xb45fa0, 0xdc9ac4};
 constexpr uint32_t ORCHID[5] = {0x000000, 0x2c1245, 0x6b3789, 0xa168b2, 0xce9dd1};
-constexpr uint32_t INDIGO[5] = {0x000000, 0x181556, 0x422f9e, 0x6d55c5, 0xa08ad8};
-constexpr uint32_t LAKE[5] = {0x000000, 0x121c51, 0x294e96, 0x4888c6, 0x95c8e5};
 constexpr uint32_t VIOLET[5] = {0x000000, 0x2b1350, 0x5c3499, 0x8f62c4, 0xbd98dc};
-constexpr uint32_t MINT[5] = {0x000000, 0x123c3f, 0x288679, 0x4ac0a5, 0x9ee8cd};
+constexpr uint32_t INDIGO[5] = {0x000000, 0x181556, 0x422f9e, 0x6d55c5, 0xa08ad8};
+constexpr uint32_t LAKE[5] = {0x000000, 0x121c51, 0x22509e, 0x3c86d2, 0x90ccec};
+constexpr uint32_t AZURE[5] = {0x000000, 0x0c2a60, 0x1862ba, 0x30a0f0, 0xa0e0ff};
+constexpr uint32_t TEAL[5] = {0x000000, 0x0a3038, 0x187078, 0x38a8ac, 0x90dcd8};
 constexpr const uint32_t* COOL[5][3] = {  // the light's own colours from dark to bright, those it cools through and the last of them, at five places of the last knob
-  {MINT, LAKE, VIOLET}, {LAKE, INDIGO, ORCHID}, {ORCHID, INDIGO, LAKE}, {ROSE, ORCHID, INDIGO}, {GOLD, EMBER, ROSE},
+  {HONEY, ROSE, VIOLET}, {EMBER, ROSE, PLUM}, {ORCHID, INDIGO, LAKE}, {LAKE, INDIGO, VIOLET}, {AZURE, LAKE, TEAL},
 };
 
 float hillsK = 0.0f, linesK = 2.0f, turnK = 0.0f, hueK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[1281];
 static int32_t INV[768];
-static int16_t GLOW[256], LEAN[256], HALO[256], FACE[257], FLAT[256], SOFT[128], SWELL[256];
+static int16_t GLOW[256], LEAN[256], FACE[257], FLAT[256], SWELL[256];
 static uint32_t STAGGER[16], TINT[33][65], at_[3], sway[4], along = 0;
 constexpr int32_t NX = 17, NY = 33;
 static int32_t PLACE[NX * NY];  // the land every four LEDs: where between two lines, how far apart they are, and how level it is and which way it faces in the two halves of one number
 static int32_t SPACE[NX * NY], SHADE[NX * NY];
-struct Line { int32_t reach, glow, halo, wide, thin; uint32_t stagger; const uint32_t* tint; };
+struct Line { int32_t reach, glow, melt, wide, thin; uint32_t stagger; const uint32_t* tint; };
 static Line LINE[64];  // what is the same all along a line
 static int32_t k_[4], want[4], acc = 0, light = 0, off = 0, run = 0, rush = 0, hue = -1000;
 static bool first = true;
@@ -115,7 +117,7 @@ static void tint(int32_t k) {  // every colour a line can have, from the last to
   }
 }
 
-static inline int32_t lines(int32_t k) { return k < 512 ? mix(1540, 2816, k - 256) : mix(2816, 4480, k - 512); }  // in one round of the light, 256ths
+static inline int32_t lines(int32_t k) { return k < 512 ? mix(1300, 2500, k - 256) : mix(2500, 4100, k - 512); }  // in one round of the light, 256ths
 
 static void step() {
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d >> 3; k_[i] += e ? e : (d > 0 ? 1 : 0); }
@@ -136,16 +138,14 @@ void setup() {
     if (i <= 256) SIN[i + 1024] = (int16_t)q;
   }
   for (int32_t i = 0; i < 768; i++) INV[i] = 268435456 / root((i + 256) * 65536);  // 2^20 over the root of 256 to 1023
-  for (int32_t i = 0; i < 256; i++) {  // how bright a line is, which colour it has and how much it shines around itself, by how far it is from the light in 256ths of the light's round; the light is at 160 and what lies ahead of it comes after
-    const int32_t u = i - 160, t = clip(256 + (u * 256) / 180, 0, 256);
-    GLOW[i] = (int16_t)imax(u > 0 ? smooth(62, 0, u) : (t * t) >> 8, 64);
+  for (int32_t i = 0; i < 256; i++) {  // how bright a line is and which colour it has, by how far it is from the light in 256ths of the light's round; the light is at 160 and what lies ahead of it comes after
+    const int32_t u = i - 160, t = clip(256 + (u * 256) / 160, 0, 256);
+    GLOW[i] = (int16_t)(u > 0 ? smooth(46, 0, u) : (t * t * t) >> 16);
     LEAN[i] = (int16_t)(u > 0 ? clip(512 - u * 8, 0, 512) : clip(((u + 76) * 512) / 72, 0, 512));  // 512 is the light's own colour, 256 the one it cools through, 0 the last
-    HALO[i] = (int16_t)((GLOW[i] * GLOW[i] * 72) >> 16);
     FLAT[i] = (int16_t)smooth(156, 58, i);  // lines go out where the land is level
-    SWELL[i] = (int16_t)(24 + ((smooth(122, 14, abs(i - 128)) * 232) >> 8));  // how a line swells along its own length, 256ths of the way from one swell to the next
+    SWELL[i] = (int16_t)(44 + ((smooth(126, 24, abs(i - 128)) * 212) >> 8));  // how a line swells along its own length, 256ths of the way from one swell to the next
   }
   for (int32_t i = 0; i <= 256; i++) FACE[i] = (int16_t)(120 + ((smooth(51, 256, i) * 136) >> 8));  // how bright a line is by which way the land faces, from straight down the slope to straight up it
-  for (int32_t i = 0; i < 128; i++) { const int32_t q = 256 - ((i * i) >> 6); SOFT[i] = (int16_t)((q * q) >> 8); }  // the light around the bright line, by distance
   for (int32_t i = 0; i < 16; i++) STAGGER[i] = (uint32_t)(SIN[((i * 5) & 15) << 6] * 125829);  // how far along it each line's swell is from its neighbours'
   first = true, acc = 0, off = 0, run = 0, rush = 0, hue = -1000;
 }
@@ -163,7 +163,7 @@ void update(float dt, const InputFrame& input) {
     const uint32_t seed = esp_random();
     for (int32_t i = 0; i < 4; i++) k_[i] = want[i];
     for (uint32_t i = 0; i < 3; i++) at_[i] = hash(seed + i), sway[i] = hash(seed + 3 + i);
-    sway[3] = 0, light = 50000, along = hash(seed + 6);
+    sway[3] = 0, light = 57000, along = hash(seed + 6);
   }
   if (input.btnPressed[0]) run = 900;
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
@@ -179,7 +179,7 @@ void draw() {
   const uint32_t up = 2927832187u + (uint32_t)(k_[2] * 3000000) + (uint32_t)(sine(sway[3]) * 18000);  // the way that is up
   const int32_t cx = sine(up + QUARTER), cy = sine(up);
   const int32_t tx = (cx * 34316) >> 14, ty = (cy * 34316) >> 14, gx0 = (cx * 2145) >> 14, gy0 = (cy * 2145) >> 14;
-  const int32_t hill = k_[0] < 0 ? mix(226, 60, -k_[0]) : mix(226, 600, k_[0]);
+  const int32_t hill = k_[0] < 0 ? mix(210, 40, -k_[0]) : mix(210, 430, k_[0]);
   uint32_t dx[3], dy[3], at[3];  // steps of four LEDs
   int32_t A[3], kx[3], ky[3];
   for (int32_t i = 0; i < 3; i++) {
@@ -208,9 +208,9 @@ void draw() {
     SPACE[o] = imin(16384, (inv * per) >> 10);  // from line to line, 256ths of an LED
     SHADE[o] = FLAT[imin(255, inv >> 4)] | (FACE[clip(128 + ((((gx * cx + gy * cy) >> 14) * inv) >> 13), 0, 256)] << 16);
   }
-  for (int32_t id = (low + off + 32768) >> 16, z = (high + off + 32768) >> 16; id <= z; id++) {
-    const int32_t u = ((((((id << 16) - off) >> 8) * per) >> 8) + 40960) & 65535, glow = GLOW[u >> 8], halo = HALO[u >> 8], wide = 76 + glow * 2 + ((glow * glow * glow) >> 14);
-    LINE[id & 63] = {halo > 7 ? 1600 : ((wide * 322) >> 8) + 154, glow, halo, wide, id & 1 ? 256 - glow : 0, STAGGER[id & 15], TINT[(LEAN[u >> 8] + 8) >> 4]};
+  for (int32_t id = (low + off + 45875) >> 16, z = (high + off + 45875) >> 16; id <= z; id++) {
+    const int32_t u = (((((id * 65536 - off) >> 8) * per >> 8) + 40960) & 65535) >> 8, glow = imax(GLOW[u], id & 1 ? 0 : id & 2 ? 84 : 60), wide = 90 + glow * 2 + ((glow * glow * glow) >> 16);  // every other line is there only near the light
+    LINE[id & 63] = {((wide * 322) >> 8) + 154, glow, (GLOW[u] * 184) >> 8, wide, id & 1 ? 256 - glow : 0, STAGGER[id & 15], TINT[(LEAN[u] + 8) >> 4]};
   }
   const uint32_t bx = (uint32_t)(-cy * 2000), by = (uint32_t)(cx * 2000), swing = (uint32_t)(sine(along) * 52429);  // along the slope
   int32_t P[NX], S[NX], Q[NX];
@@ -222,18 +222,19 @@ void draw() {
     uint32_t b = swing + 2147483648u - 32u * bx + (uint32_t)(y - 64) * by;
     for (int32_t i = 0, x = 0; i < NX - 1; i++) {
       const int32_t dp = P[i + 1] - P[i], ds = S[i + 1] - S[i], dq = Q[i + 1] - Q[i];
-      int32_t p = P[i] * 4 + (off + 32768) * 16, s = S[i] * 4, q = Q[i] * 4;
+      int32_t p = P[i] * 4 + (off + 45875) * 16, s = S[i] * 4, q = Q[i] * 4;
       for (int32_t m = 0; m < 4; m++, x++, p += dp, s += ds, q += dq, b += bx) {
-        const int32_t id = p >> 20, part = ((p >> 4) & 65535) - 32768, space = s >> 4, dist = (abs(part) * space) >> 16;
+        const int32_t id = p >> 20, part = ((p >> 4) & 65535) - 45875, space = s >> 4, dist = (abs(part) * space) >> 16;
         const Line& L = LINE[id & 63];
-        if (dist > L.reach) continue;
+        const int32_t melt = part < 0 ? ((256 - ((-part * 1457) >> 18)) * L.melt) >> 8 : 0;  // on the side it has climbed from, a line's light runs out slowly, seven tenths of the way to the next
+        if (dist > L.reach && melt < 6) continue;
         const int32_t flat = (q & 65535) >> 4, swell = (SWELL[(b + L.stagger) >> 24] * (q >> 20)) >> 8;
-        const int32_t wide = (imin((L.wide * (66 + swell)) >> 8, (space * 104) >> 8) * flat) >> 8, edge = clip(wide + 154 - dist, 0, 256);
+        const int32_t wide = (imin((L.wide * (66 + swell)) >> 8, (space * (part < 0 ? 118 : 72)) >> 8) * flat) >> 8, edge = clip(wide + 154 - dist, 0, 256);
         const int32_t crowd = 256 - (((256 - clip(((space - 870) * 160) >> 8, 0, 256)) * L.thin) >> 8);  // where lines crowd, every other one goes out
         int32_t v = (((L.glow * swell) >> 8) * crowd) >> 8;
         v = (((v * (256 - ((dist * dist) >> 12))) >> 8) * edge) >> 8;
-        v = (imax(v, (L.halo * SOFT[dist >> 4] * swell) >> 16) * flat) >> 8;
-        const uint32_t c = L.tint[(v * (768 - v)) >> 11];
+        v = (imax(v, (melt * swell) >> 8) * flat) >> 8;
+        const uint32_t c = L.tint[(v * (1792 - 3 * v)) >> 12];
         PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
       }
     }
