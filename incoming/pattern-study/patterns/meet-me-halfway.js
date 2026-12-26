@@ -10,10 +10,10 @@
 // Round:   724
 // ===============================
 // @matrix 64x128
-// @knobs Side=-1..1, Pairs=1..3, Body=-1..1, Hue=-1..1
+// @knobs Side=-1..1, Pairs=1..2.5, Body=-1..1, Hue=-1..1
 // Buttons: K1 tap blows a puff down every stream at once.
 // Knob 1: Side. Where the two kinds of smoke meet: the right one pushes the left one back to its edge, or the left one pushes the right one back.
-// Knob 2: Pairs. How many streams there are, one from each side at the least and three at the most.
+// Knob 2: Pairs. How many streams there are, one from each side at the least, and at the most two from each and one more, all of them thinner.
 // Knob 3: Body. How much smoke there is in a stream, from a thin ribbon to a broad cloud.
 // Knob 4: Hue. The two colours of smoke, which turn together.
 //
@@ -23,9 +23,9 @@ const W = 64, H = 128, TICK = 33333; // microseconds, 30 ticks a second; two of 
 const M = 3, NX = 34 + 2 * M, NY = 66, NN = NX * NY; // the air, a cell to two LEDs, three cells wider than the panel on each side, with one more all round
 const DY = 130, ND = NX * DY; // the smoke, as wide a place as the air's but only an LED high, since most of it lies along the streams
 const LANES = 0x07ff07ff; // two kinds of smoke in one number, 11 bits each: from the left above, from the right below
-const NS = 6; // streams at the most: left, right, left, right
-const HIGH = [37, 28, 10, 56, 62, 3]; // where they come in, in cells from the top
-const RATE = [5970000, 7750000, 6670000, 7260000, 5480000, 6940000, 8400000, 10070000, 9150000, 8070000, 9530000, 8720000, 1800000, 2200000, 2600000, 1400000, 2000000, 1600000]; // how fast each one's place, aim and strength go round, 4294967296ths of a turn in a step
+const NS = 5; // streams at the most: left, right, left, right, left
+const HIGH = [37, 28, 10, 56, 62]; // where they come in, in cells from the top
+const RATE = [5970000, 7750000, 6670000, 7260000, 5480000, 8400000, 10070000, 9150000, 8070000, 9530000, 1800000, 2200000, 2600000, 1400000, 2000000]; // how fast each one's place, aim and strength go round, 4294967296ths of a turn in a step
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
 const SIN = new Int32Array(1025); // Q14, Bhaskara's rational sine
@@ -86,7 +86,7 @@ function blow(s) {
   for (let i = 0; i < NS * 3; i++) ph[i] += RATE[i];
   s.puff -= (s.puff >> 3) + (s.puff > 0 ? 1 : 0);
   carry(s, 1);
-  const at = (i) => sin(ph[i] >>> 16), reach = 1280 - ((Math.max(0, k[2]) * 420) >> 8);
+  const at = (i) => sin(ph[i] >>> 16), reach = 1280 - ((Math.max(0, k[2]) * 200 - Math.max(0, k[1] - 512) * 700) >> 8);
   // The air carries itself: each cell looks back up the wind, u and v in 4096ths of a cell a step.
   for (let y = 1; y < NY - 1; y++) for (let x = 1, n = y * NX + 1; x < NX - 1; x++, n++) {
     const bx = clip((x << 12) - u[n], 2048, (NX - 2) * 4096 + 2047), by = clip((y << 12) - v[n], 2048, (NY - 2) * 4096 + 2047), i = (by >> 12) * NX + (bx >> 12), f = (bx & 4095) >> 4, g = (by & 4095) >> 4;
@@ -101,9 +101,9 @@ function blow(s) {
     const open = clip(s.want[1] * 2 - j * 256, 0, 256); // 256ths of a stream
     s.gust[j] += (Math.max(0, open - s.open[j]) << 5) - (s.gust[j] >> 3), s.open[j] = open; // one that has just opened comes in fast
     if (open < 8 && s.on[j] > 8) s.gone = 1;
-    s.on[j] += (((open * clip(225 + ((at(j + 12) * 60) >> 14), 180, 256)) >> 8) - s.on[j]) >> 2;
+    s.on[j] += (((open * clip(225 + ((at(j + 2 * NS) * 60) >> 14), 180, 256)) >> 8) - s.on[j]) >> 2;
     if (s.on[j] < 8) continue;
-    const left = !(j & 1), cy = HIGH[j] * 256 + ((at(j) * 2400) >> 14), aim = (at(j + 6) * 840) >> 14, push = 6000 + (left ? k[0] : -k[0]) * 2 + s.puff + s.gust[j];
+    const left = !(j & 1), cy = HIGH[j] * 256 + ((at(j) * 2400) >> 14), aim = (at(j + NS) * 840) >> 14, push = 6000 + (left ? k[0] : -k[0]) * 2 + s.puff + s.gust[j];
     for (let y = Math.max(1, (cy >> 8) - 14); y <= Math.min(NY - 2, (cy >> 8) + 14); y++) for (let c = 0; c < 4; c++) {
       const n = y * NX + (left ? 1 + c : NX - 2 - c), e = (BELL[Math.min(63, (Math.abs(y * 256 - cy) * reach) >> 16)] * (4 - c) * s.on[j]) >> 10;
       u2[n] += (((left ? push : -push) - u2[n]) * e) >> 9, v2[n] += ((aim - v2[n]) * e) >> 9;
@@ -119,7 +119,7 @@ function blow(s) {
 
 // The second half: how thick the air is, and what it cannot do.
 function settle(s) {
-  const { k, u, v, u2, v2, w, p, ph } = s, thick = 120, wide = 560 - ((k[2] * (k[2] < 0 ? 640 : 200)) >> 8);
+  const { k, u, v, u2, v2, w, p, ph } = s, thick = 120, wide = 560 - ((k[2] * (k[2] < 0 ? 640 : 90) - Math.max(0, k[1] - 512) * 400) >> 8);
   carry(s, 1 + H / 2);
   // Thick air drags its neighbours along.
   for (let y = 1; y < NY - 1; y++) for (let x = 1, n = y * NX + 1; x < NX - 1; x++, n++) {
@@ -152,11 +152,11 @@ export function setup(params) {
 export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
-  s.want[0] = clip(Math.floor(kv[0] * 256 + 0.5), -256, 256), s.want[1] = clip(Math.floor(kv[1] * 256 + 0.5), 256, 768), s.want[2] = clip(Math.floor(kv[2] * 256 + 0.5), -256, 256), s.want[3] = clip(Math.floor(kv[3] * 256 + 0.5), -256, 256);
+  s.want[0] = clip(Math.floor(kv[0] * 256 + 0.5), -256, 256), s.want[1] = clip(Math.floor(kv[1] * 256 + 0.5), 256, 640), s.want[2] = clip(Math.floor(kv[2] * 256 + 0.5), -256, 256), s.want[3] = clip(Math.floor(kv[3] * 256 + 0.5), -256, 256);
   if (s.first) {
     s.first = 0;
     const seed = Math.floor(Math.random() * 4294967296) | 0;
-    for (let i = 0; i < NS * 3; i++) s.ph[i] = i > 1 ? hash(seed + i) : (i ? 200000000 : 2350000000) + (hash(seed + i) >>> 3); // it starts with the middle two coming at each other
+    for (let i = 0; i < NS * 3; i++) s.ph[i] = i > 1 ? hash(seed + i + Math.floor(i / NS)) : (i ? 200000000 : 2350000000) + (hash(seed + i) >>> 3); // it starts with the middle two coming at each other
     s.k.set(s.want);
     for (let i = 0; i < 240; i++) step(s); // eight seconds, until the smoke has crossed the panel
   }
@@ -177,7 +177,7 @@ export function draw(display, params) {
     ramp(one, LEFT[c], LEFT[c + 1], t & 255), ramp(two, RIGHT[c], RIGHT[c + 1], t & 255);
   }
   // A thin ribbon is only the dense middle of the smoke, and it burns brighter; a broad cloud shows nearly all of it.
-  const body = s.k[2], cut = 300 - ((body * (body < 0 ? 340 : 150)) >> 8), gain = 256 - ((body * (body < 0 ? 140 : 40)) >> 8);
+  const body = s.k[2], cut = 300 - ((body * (body < 0 ? 340 : 60)) >> 8), gain = 256 - ((body * (body < 0 ? 140 : 40)) >> 8);
   for (let i = 0; i < W / 2 + 2; i++) dim[i] = (LAMP[i] * gain) >> 8;
   for (let v = 0; v < H; v++) {
     const R = rows[v % 3], Q = v > 1 ? rows[(v + 1) % 3] : R; // this row and the one two above it
