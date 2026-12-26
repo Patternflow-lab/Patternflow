@@ -50,7 +50,7 @@ const RIM = Int32Array.from({ length: 256 }, (_, i) => (ease(-26, 26, i - 32) * 
 const LAMP = Int32Array.from({ length: 512 }, (_, i) => ((i * i) >> 9)); // the light on the glass, from the dark side to the lit one
 const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
 const ints = (n) => new Int32Array(n);
-const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), ph: new Uint32Array(GO.length), wait: ints(MOST).fill(-1), owed: ints(MOST), amber: ints(W), green: ints(W), amberRim: ints(W), greenRim: ints(W) });
+const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), ph: new Uint32Array(GO.length), wait: ints(MOST).fill(-1), owed: ints(MOST), amber: ints(W), green: ints(W) });
 
 function step(s) {
   const { k, ph } = s;
@@ -77,8 +77,8 @@ export function update(dt, input, params) {
   while (s.acc >= TICK) s.acc -= TICK, step(s);
 }
 export function draw(display, params) {
-  const s = params.st, { k, ph, amber, green, amberRim, greenRim } = s, at = (i) => ph[i] >>> 16, panes = [];
-  const many = k[1] < 512 ? 2 * k[1] : k[1] + 512, apart = 1720 - ((k[2] * (k[2] < 0 ? 400 : 700)) >> 8) - ((Math.max(0, 512 - k[1]) * 480) >> 8) + ((Math.min(0, k[0]) * 330) >> 8), film = 150 + ((k[3] * (k[3] < 0 ? 78 : 130)) >> 8), both = 110 + ((Math.min(0, k[3]) * 60) >> 8), edge = 26 - ((Math.min(0, k[3]) * 60) >> 8), steep = 1280 + Math.max(0, 512 - k[1]) * 3, near = 256 - ((k[2] * (k[2] < 0 ? 460 : 220)) >> 8), across = (((sin(at(24)) * 11000) >> 14) * steep) >> 12; // which side the light is on; two panes, four, six; how far apart they hang, and two hang nearer, and thin ones; how much a pane shows alone, how much two do, how much the rims do; and how fast the light falls away across a pane
+  const s = params.st, { k, ph, amber, green } = s, at = (i) => ph[i] >>> 16, panes = [];
+  const many = k[1] < 512 ? 2 * k[1] : k[1] + 512, apart = 1720 - ((k[2] * (k[2] < 0 ? 400 : 700)) >> 8) - ((Math.max(0, 512 - k[1]) * 480) >> 8) + ((Math.min(0, k[0]) * 330) >> 8), film = 150 + ((k[3] * (k[3] < 0 ? 78 : 130)) >> 8), both = Math.floor(32000 / film), edge = 26 - ((Math.min(0, k[3]) * 60) >> 8), steep = 1280 + Math.max(0, 512 - k[1]) * 3, near = 256 - ((k[2] * (k[2] < 0 ? 460 : 220)) >> 8), across = (((sin(at(24)) * 11000) >> 14) * steep) >> 12; // which side the light is on; two panes, four, six; how far apart they hang, and two hang nearer, and thin ones; how much a pane shows alone, how much two do, how much the rims do; and how fast the light falls away across a pane
   for (let z = 0, over = 0; z < MOST; z++) {
     const i = DOWN[z], on = clip(many - i * 256, 0, 256), place = Math.floor(((over + (on >> 1)) * 4096) / many); // how far down the row, 4096ths
     if (!on) continue;
@@ -93,38 +93,41 @@ export function draw(display, params) {
     const a = 1024 + ((kx * kx) >> 14), bb = (kx * ky) >> 14, c = 1024 + ((ky * ky) >> 14), inv = Math.floor(268435456 / r); // Q10
     const thin = Math.max(256, (r * face) >> 14), side = Math.min(4096, Math.floor(4300800 / thin)), core = root(16777216 + side * side) - side; // half its short side, four LEDs and more of it, Q12, and how far out the light of the edge no longer reaches
     const gain = (Math.floor(80000 / root((Math.min(256, face >> 6) + 40) << 8)) * on) >> 8; // the light gathers as it narrows
-    panes.push({ to: COOL[i] ? green : amber, rim: COOL[i] ? greenRim : amberRim, up: ((COOL[i] ? -11000 : 11000) * steep) >> 12, r, cx: 8064 + cx, cy: 16256 + cy, a, b: bb, c, inv, gain, all: a + c - 1024, skew: Math.trunc((-bb * 256) / a), led: inv >> 8, deep: 4096 - ((core * core) >> 12) });
+    const share = COOL[i] ? 3 : 2, within = (core * core) >> 12;
+    panes.push({ to: COOL[i] ? green : amber, up: ((COOL[i] ? -11000 : 11000) * steep) >> 12, r, cx: 8064 + cx, cy: 16256 + cy, a, b: bb, c, inv, glass: (gain * film * share) >> 9, rim: (gain * edge * share) >> 8, all: a + c - 1024, skew: Math.trunc((-bb * 256) / a), led: inv >> 8, within });
   }
   for (let y = 0; y < H; y++) {
     const dim = 200 + ((sin(at(26) - y * 420 + 65536) * 56) >> 14); // the light runs slowly down the row, 256ths
-    amber.fill(0), green.fill(0), amberRim.fill(0), greenRim.fill(0);
+    amber.fill(0), green.fill(0);
     for (const o of panes) {
       const dy = y * 256 - o.cy;
       if (Math.abs(dy) > o.r + 256) continue;
       const Y = (dy * o.inv) >> 16, in1 = Math.max(0, Math.abs(Y) - o.led), D = o.a * 16 - ((((in1 * in1) >> 12) * o.all) >> 8); // the row in half widths, Q12, and how much of the pane is on it, Q14
       if (D <= 0) continue;
-      const half = Math.floor((root(D) * o.r * 8) / o.a) + 384 + Math.abs(o.skew), mid = o.cx + ((o.skew * dy) >> 8), x0 = Math.max(0, (mid - half) >> 8), x1 = Math.min(W - 1, (mid + half + 255) >> 8);
-      for (let x = x0; x <= x1; x++) {
-        const X = ((x * 256 - o.cx) * o.inv) >> 16, F = 4096 - ((X * ((o.a * X + o.b * Y * 2) >> 10) + ((o.c * Y) >> 10) * Y) >> 12); // 4096 in the middle, 0 at the edge
-        const l = LAMP[clip(310 + ((X * across + Y * o.up) >> 16), 0, 511)]; // from below on the amber ones, from above on the green, and from one side on both
-        if (F > o.deep) { o.to[x] += (l * o.gain) >> 8; continue; }
-        const u = (o.a * X + o.b * Y) >> 10, v = (o.b * X + o.c * Y) >> 10; // half the slope of the sum
+      const I = ((o.a * o.within) >> 8) - ((((Y * Y) >> 12) * o.all) >> 8), mid = o.cx + ((o.skew * dy) >> 8); // and how much of it is past the light of the edge
+      const half = Math.floor((root(D) * o.r * 8) / o.a) + 384 + Math.abs(o.skew), x0 = Math.max(0, (mid - half) >> 8), x1 = Math.min(W - 1, (mid + half + 255) >> 8);
+      const core = I > 0 ? Math.floor((root(I) * o.r * 8) / o.a) : -256, i0 = (mid - core + 255) >> 8, i1 = (mid + core) >> 8;
+      const glass = (o.glass * dim) >> 8, rim = (o.rim * dim) >> 8, run = (o.inv * across) >> 8;
+      let lamp = 20316160 + ((x0 * 256 - o.cx) * o.inv >> 16) * across + Y * o.up; // from below on the amber ones, from above on the green, and from one side on both
+      for (let x = x0; x <= x1; x++, lamp += run) {
+        const l = LAMP[clip(lamp >> 16, 0, 511)];
+        if (x >= i0 && x <= i1) { o.to[x] += (l * glass) >> 8; continue; }
+        const X = ((x * 256 - o.cx) * o.inv) >> 16, u = (o.a * X + o.b * Y) >> 10, v = (o.b * X + o.c * Y) >> 10; // half the slope of the sum
         if (Math.abs(u) > 90000 || Math.abs(v) > 90000) continue;
         const g = Math.max(1, ((u >> 3) * (u >> 3) + (v >> 3) * (v >> 3)) >> 6), n = (31 - Math.clz32(g)) & ~1, q = n >= 6 ? g >> (n - 6) : g << (6 - n); // 64 to 255
-        const d = (Math.max(-16384, F) * ((o.r * UNDER[q - 64]) >> 13)) >> (10 + (n >> 1)); // LEDs inside the edge, 32nds
+        const d = (Math.max(-16384, 4096 - ((X * u + Y * v) >> 12)) * ((o.r * UNDER[q - 64]) >> 13)) >> (10 + (n >> 1)); // LEDs inside the edge, 32nds: the sum is 4096 in the middle and 0 at the edge
         if (d <= -29) continue;
         const j = Math.min(255, d + 32);
-        o.to[x] += (((SOFT[j] * l) >> 8) * o.gain) >> 8, o.rim[x] += (((RIM[j] * (l + 60)) >> 8) * o.gain) >> 8;
+        o.to[x] += (((SOFT[j] * l) >> 8) * glass + ((RIM[j] * (l + 60)) >> 8) * rim) >> 8;
       }
     }
     for (let x = 0; x < W; x++) {
-      const p = amber[x], b = green[x], e = amberRim[x], f = greenRim[x];
-      if (!(p | b | e | f)) continue;
-      const v = Math.min(LIT - 1, ((((p * 2 + b * 3) * film) >> 9) + ((((p * b) >> 9) * both) >> 8) + (((e * 2 + f * 3) * edge) >> 8)) * dim >> 8); // little of either, much of the two together, and the rims
-      if (v < 24) continue; // under what the panel shows
-      let c = !(b | f) ? ONE[v] : TWO[v];
-      if ((b | f) && (p | e)) { // how much of the light is green, 512ths
-        const r = p + (e >> 1), g = b + (f >> 1), n = r + g < LIT ? 0 : 3, q = Math.min(512, ((g >> n) * PART[Math.min(LIT - 1, (r + g) >> n)]) >> 7);
+      const p = amber[x], b = green[x];
+      if (p + b < 24) continue; // under what the panel shows
+      const v = Math.min(LIT - 1, p + b + ((((p * b) >> 9) * both) >> 8)); // little of either, much of the two together
+      let c = b ? TWO[v] : ONE[v];
+      if (p && b) { // how much of the light is green, 512ths
+        const g = (b * 171) >> 8, n = p + g < LIT ? 0 : 3, q = Math.min(512, ((g >> n) * PART[Math.min(LIT - 1, (p + g) >> n)]) >> 7);
         c = q < 256 ? blend(ONE[v], BOTH[v], q) : blend(BOTH[v], TWO[v], q - 256);
       }
       display.setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);

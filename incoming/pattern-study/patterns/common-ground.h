@@ -11,14 +11,14 @@
 //
 // Cost. A pane is worked out once a frame, as the three numbers of its
 // ellipse: three square roots and six divides for each. The panel is then drawn a
-// row at a time into two lines of 64 sums, one of amber light and one of green, with a second pair for the light the rims hold. A
-// row of a pane costs one square root and one divide to find where the pane
-// begins and ends there, so an LED outside it costs nothing. An LED well
-// inside is seven products and one look-up, for how much of the lamp it sees.
-// Within four LEDs of the edge it is a few more: how far the edge is, by the
-// ellipse's own sum over its slope, and what the glass and the rim hold there.
-// The two lines are multiplied and the colour mixed once an LED, at the end of
-// the row.
+// row at a time into two lines of 64 sums, one of amber light and one of green. A
+// row of a pane costs two square roots and two divides, to find where the pane
+// begins and ends there and where its edge no longer reaches, so an LED outside
+// it costs nothing and an LED well inside is one addition, one look-up and one
+// product. Within four LEDs of the edge it is a dozen products more: how far the
+// edge is, by the ellipse's own sum over its slope, and what the glass and the
+// rim hold there. At the end of the row the colours are mixed, and only where
+// both lines have light.
 // Nothing here is a float but the knobs, and nothing is allocated after setup().
 
 #pragma once
@@ -59,8 +59,8 @@ static uint32_t ph[ANGLES];
 static bool first = true;
 
 struct Pane {
-  int32_t *to, *rim;  // the lines its light goes into
-  int32_t up, r, cx, cy, a, b, c, inv, gain, all, skew, led, deep;  // whether the light is from below or from above, half its width, its middle, the three numbers of its ellipse, one over its width, how bright it is, and what a row of it needs
+  int32_t* to;  // the line its light goes into
+  int32_t up, r, cx, cy, a, b, c, inv, glass, rim, all, skew, led, within;  // whether the light is from below or from above, half its width, its middle, the three numbers of its ellipse, one over its width, how bright the glass and the rim are, and what a row of it needs
 };
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -164,10 +164,10 @@ static inline uint32_t blend(uint32_t a, uint32_t b, uint32_t t) {  // of two co
 void draw() {
   if (!BOTH) return;
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  int32_t amber[W_], green[W_], amberRim[W_], greenRim[W_];
+  int32_t amber[W_], green[W_];
   Pane panes[MOST];
   int32_t n = 0;
-  const int32_t many = k_[1] < 512 ? 2 * k_[1] : k_[1] + 512, apart = 1720 - ((k_[2] * (k_[2] < 0 ? 400 : 700)) >> 8) - ((imax(0, 512 - k_[1]) * 480) >> 8) + ((imin(0, k_[0]) * 330) >> 8), film = 150 + ((k_[3] * (k_[3] < 0 ? 78 : 130)) >> 8), both = 110 + ((imin(0, k_[3]) * 60) >> 8), edge = 26 - ((imin(0, k_[3]) * 60) >> 8), steep = 1280 + imax(0, 512 - k_[1]) * 3, near = 256 - ((k_[2] * (k_[2] < 0 ? 460 : 220)) >> 8), across = (((sin14((int32_t)(ph[24] >> 16)) * 11000) >> 14) * steep) >> 12;  // which side the light is on; two panes, four, six; how far apart they hang, and two hang nearer, and thin ones; how much a pane shows alone, how much two do, how much the rims do; and how fast the light falls away across a pane
+  const int32_t many = k_[1] < 512 ? 2 * k_[1] : k_[1] + 512, apart = 1720 - ((k_[2] * (k_[2] < 0 ? 400 : 700)) >> 8) - ((imax(0, 512 - k_[1]) * 480) >> 8) + ((imin(0, k_[0]) * 330) >> 8), film = 150 + ((k_[3] * (k_[3] < 0 ? 78 : 130)) >> 8), both = (32000 / film), edge = 26 - ((imin(0, k_[3]) * 60) >> 8), steep = 1280 + imax(0, 512 - k_[1]) * 3, near = 256 - ((k_[2] * (k_[2] < 0 ? 460 : 220)) >> 8), across = (((sin14((int32_t)(ph[24] >> 16)) * 11000) >> 14) * steep) >> 12;  // which side the light is on; two panes, four, six; how far apart they hang, and two hang nearer, and thin ones; how much a pane shows alone, how much two do, how much the rims do; and how fast the light falls away across a pane
   for (int32_t z = 0, over = 0; z < MOST; z++) {
     const int32_t i = DOWN[z], on = clip(many - i * 256, 0, 256), place = (((over + (on >> 1)) * 4096) / many);  // how far down the row, 4096ths
     if (!on) continue;
@@ -182,44 +182,47 @@ void draw() {
     const int32_t a = 1024 + ((kx * kx) >> 14), bb = (kx * ky) >> 14, c = 1024 + ((ky * ky) >> 14), inv = (268435456 / r);  // Q10
     const int32_t thin = imax(256, (r * face) >> 14), side = imin(4096, (4300800 / thin)), core = root(16777216 + side * side) - side;  // half its short side, four LEDs and more of it, Q12, and how far out the light of the edge no longer reaches
     const int32_t gain = ((80000 / root((imin(256, face >> 6) + 40) << 8)) * on) >> 8;  // the light gathers as it narrows
-    panes[n++] = {COOL[i] ? green : amber, COOL[i] ? greenRim : amberRim, ((COOL[i] ? -11000 : 11000) * steep) >> 12, r, 8064 + cx, 16256 + cy, a, bb, c, inv, gain, a + c - 1024, ((-bb * 256) / a), inv >> 8, 4096 - ((core * core) >> 12)};
+    const int32_t share = COOL[i] ? 3 : 2, within = (core * core) >> 12;
+    panes[n++] = {COOL[i] ? green : amber, ((COOL[i] ? -11000 : 11000) * steep) >> 12, r, 8064 + cx, 16256 + cy, a, bb, c, inv, (gain * film * share) >> 9, (gain * edge * share) >> 8, a + c - 1024, ((-bb * 256) / a), inv >> 8, within};
   }
   for (int32_t y = 0; y < H_; y++) {
     const int32_t dim = 200 + ((sin14((int32_t)(ph[26] >> 16) - y * 420 + 65536) * 56) >> 14);  // the light runs slowly down the row, 256ths
-    for (int32_t x = 0; x < W_; x++) amber[x] = 0, green[x] = 0, amberRim[x] = 0, greenRim[x] = 0;
+    for (int32_t x = 0; x < W_; x++) amber[x] = 0, green[x] = 0;
     for (int32_t i = 0; i < n; i++) {
       const Pane& o = panes[i];
       const int32_t dy = y * 256 - o.cy;
       if (iabs(dy) > o.r + 256) continue;
       const int32_t Y = (dy * o.inv) >> 16, in1 = imax(0, iabs(Y) - o.led), D = o.a * 16 - ((((in1 * in1) >> 12) * o.all) >> 8);  // the row in half widths, Q12, and how much of the pane is on it, Q14
       if (D <= 0) continue;
-      const int32_t half = ((root(D) * o.r * 8) / o.a) + 384 + iabs(o.skew), mid = o.cx + ((o.skew * dy) >> 8), x0 = imax(0, (mid - half) >> 8), x1 = imin(W_ - 1, (mid + half + 255) >> 8);
-      const int32_t a = o.a, b = o.b, bY = b * Y, bY2 = bY * 2, cY = o.c * Y, cYY = (cY >> 10) * Y, r = o.r, gain = o.gain, left = o.cx, inv = o.inv, deep = o.deep, shine = Y * o.up;
-      int32_t *const to = o.to, *const rim = o.rim;
-      for (int32_t x = x0; x <= x1; x++) {
-        const int32_t X = ((x * 256 - left) * inv) >> 16, F = 4096 - ((X * ((a * X + bY2) >> 10) + cYY) >> 12);  // 4096 in the middle, 0 at the edge
-        const int32_t l = LAMP[clip(310 + ((X * across + shine) >> 16), 0, 511)];  // from below on the amber ones, from above on the green, and from one side on both
-        if (F > deep) {
-          to[x] += (l * gain) >> 8;
+      const int32_t I = ((o.a * o.within) >> 8) - ((((Y * Y) >> 12) * o.all) >> 8), mid = o.cx + ((o.skew * dy) >> 8);  // and how much of it is past the light of the edge
+      const int32_t half = ((root(D) * o.r * 8) / o.a) + 384 + iabs(o.skew), x0 = imax(0, (mid - half) >> 8), x1 = imin(W_ - 1, (mid + half + 255) >> 8);
+      const int32_t core = I > 0 ? ((root(I) * o.r * 8) / o.a) : -256, i0 = (mid - core + 255) >> 8, i1 = (mid + core) >> 8;
+      const int32_t glass = (o.glass * dim) >> 8, rim = (o.rim * dim) >> 8, run = (o.inv * across) >> 8;
+      const int32_t a = o.a, b = o.b, bY = b * Y, cY = o.c * Y, r = o.r, left = o.cx, inv = o.inv;
+      int32_t* const to = o.to;
+      int32_t lamp = 20316160 + ((x0 * 256 - o.cx) * o.inv >> 16) * across + Y * o.up;  // from below on the amber ones, from above on the green, and from one side on both
+      for (int32_t x = x0; x <= x1; x++, lamp += run) {
+        const int32_t l = LAMP[clip(lamp >> 16, 0, 511)];
+        if (x >= i0 && x <= i1) {
+          to[x] += (l * glass) >> 8;
           continue;
         }
-        const int32_t u = (a * X + bY) >> 10, v = (b * X + cY) >> 10;  // half the slope of the sum
+        const int32_t X = ((x * 256 - left) * inv) >> 16, u = (a * X + bY) >> 10, v = (b * X + cY) >> 10;  // half the slope of the sum
         if (iabs(u) > 90000 || iabs(v) > 90000) continue;
         const int32_t g = imax(1, ((u >> 3) * (u >> 3) + (v >> 3) * (v >> 3)) >> 6), m = (31 - __builtin_clz((uint32_t)g)) & ~1, q = m >= 6 ? g >> (m - 6) : g << (6 - m);  // 64 to 255
-        const int32_t d = (imax(-16384, F) * ((r * UNDER[q - 64]) >> 13)) >> (10 + (m >> 1));  // LEDs inside the edge, 32nds
+        const int32_t d = (imax(-16384, 4096 - ((X * u + Y * v) >> 12)) * ((r * UNDER[q - 64]) >> 13)) >> (10 + (m >> 1));  // LEDs inside the edge, 32nds: the sum is 4096 in the middle and 0 at the edge
         if (d <= -29) continue;
         const int32_t j = imin(255, d + 32);
-        to[x] += (((SOFT[j] * l) >> 8) * gain) >> 8, rim[x] += (((RIM[j] * (l + 60)) >> 8) * gain) >> 8;
+        to[x] += (((SOFT[j] * l) >> 8) * glass + ((RIM[j] * (l + 60)) >> 8) * rim) >> 8;
       }
     }
     for (int32_t x = 0; x < W_; x++) {
-      const int32_t p = amber[x], b = green[x], e = amberRim[x], f = greenRim[x];
-      if (!(p | b | e | f)) continue;
-      const int32_t v = imin(LIT - 1, ((((p * 2 + b * 3) * film) >> 9) + ((((p * b) >> 9) * both) >> 8) + (((e * 2 + f * 3) * edge) >> 8)) * dim >> 8);  // little of either, much of the two together, and the rims
-      if (v < 24) continue;  // under what the panel shows
-      uint32_t c = !(b | f) ? ONE[v] : TWO[v];
-      if ((b | f) && (p | e)) {  // how much of the light is green, 512ths
-        const int32_t r = p + (e >> 1), g = b + (f >> 1), s = r + g < LIT ? 0 : 3, q = imin(512, ((g >> s) * PART[imin(LIT - 1, (r + g) >> s)]) >> 7);
+      const int32_t p = amber[x], b = green[x];
+      if (p + b < 24) continue;  // under what the panel shows
+      const int32_t v = imin(LIT - 1, p + b + ((((p * b) >> 9) * both) >> 8));  // little of either, much of the two together
+      uint32_t c = b ? TWO[v] : ONE[v];
+      if (p && b) {  // how much of the light is green, 512ths
+        const int32_t g = (b * 171) >> 8, s = p + g < LIT ? 0 : 3, q = imin(512, ((g >> s) * PART[imin(LIT - 1, (p + g) >> s)]) >> 7);
         c = q < 256 ? blend(ONE[v], BOTH[v], (uint32_t)q) : blend(BOTH[v], TWO[v], (uint32_t)(q - 256));
       }
       PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
