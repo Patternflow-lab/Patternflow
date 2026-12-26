@@ -12,9 +12,10 @@
 // Cost. Where each of the three panes lies is worked out once a frame, with
 // some twenty look-ups in one table of sines. After that an LED in a pane is
 // two running sums, one for how far in from the edge it is and one for where
-// along the edge the lamp stands, one look-up and five multiplies. The edge
-// bows because the first sum's own step runs down along the row. Only the five
-// LEDs about an edge read the tables that soften it and shade the pane behind.
+// along the edge the lamp stands, one look-up and four multiplies. The edge
+// bows because the first sum's own step runs down along the row. Only the
+// thirteen LEDs about an edge, ten outside it and three in, read the tables that
+// soften it and shade the pane behind, for four multiplies more.
 // The two colours are a look-up each for an LED that is lit, out of ramps made
 // again when the last knob turns. No divide in the loop, nothing is a float but
 // the knobs, and nothing is allocated after setup().
@@ -104,7 +105,7 @@ void setup() {
     const int32_t v = i * (512 - i), q = (int32_t)(((int64_t)v * 262144) / (1310720 - 4 * v));
     SIN[i] = (int16_t)q, SIN[i + 512] = (int16_t)-q;
   }
-  for (int32_t i = 0; i < WHOLE; i++) {  // how much of a pane there is, soft over two LEDs, how much it lets through of what is behind it, 256ths, and how much brighter its very edge is, 1024ths
+  for (int32_t i = 0; i < WHOLE; i++) {  // how much of a pane there is, soft over three LEDs, how much it lets through of what is behind it, 256ths, and how much brighter its very edge is, 1024ths
     const int32_t s = i - NEAR;
     EDGE[i] = (int16_t)clip(s * 12 + 128, 0, 256);
     RIM[i] = (int16_t)(1024 + imax(0, 24 - imax(0, s)) * 10);
@@ -177,7 +178,7 @@ void draw() {
       for (int32_t u = 0; u < W_; u++, d += dx, dx += (uint32_t)more, g += du) {
         const int32_t m = ((int32_t)d >> 19) + NEAR;
         if (m < 0) continue;
-        const int32_t t = imax(0, ((GLOW[from + (int32_t)(g >> 24)] * bright) >> 10) - ((imax(0, m - NEAR) * fall) >> 9)), l = (t * (t + 600) * 38) >> 16;  // the light falls off evenly from the edge, so where the lamp is weak it does not go as far
+        const int32_t t = imax(0, ((GLOW[from + (int32_t)(g >> 24)] * bright) >> 10) - ((imax(0, m - NEAR) * fall) >> 9)), l = (t * (t + 600) * 38) >> 16;  // the light eases off from the edge into the dark, and where the lamp is weak it does not go as far
         if (m >= WHOLE) to[u] = l, no[u] = 0;
         else to[u] = ((to[u] * KEEP[m]) >> 8) + ((((l * RIM[m]) >> 10) * EDGE[m]) >> 8), no[u] = (no[u] * KEEP[m]) >> 8;
       }

@@ -30,7 +30,7 @@ const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math
 const LIES = [27000, 6200, 50900], KIND = [0, 1, 1], LEAN = [30, -34, -6], OUT = [-900, 300, 500];
 const SWAY = [691000, 487000, 569000], HEAVE = [5230000, 4870000, 5630000], LAMP = [3370000, 2230000, 2570000]; // how fast each swings, breathes and has its lamp go along its edge, 4294967296ths of a turn in a tick
 const NEAR = 80, WHOLE = NEAR + 24; // how far outside its edge a pane begins to shade what is behind it, and where it is whole, eighths of an LED
-const EDGE = new Int32Array(WHOLE), KEEP = new Int32Array(WHOLE), RIM = new Int32Array(WHOLE); // how much of a pane there is, soft over two LEDs, how much it lets through of what is behind it, 256ths, and how much brighter its very edge is, 1024ths
+const EDGE = new Int32Array(WHOLE), KEEP = new Int32Array(WHOLE), RIM = new Int32Array(WHOLE); // how much of a pane there is, soft over three LEDs, how much it lets through of what is behind it, 256ths, and how much brighter its very edge is, 1024ths
 for (let i = 0; i < WHOLE; i++) {
   const s = i - NEAR;
   EDGE[i] = clip(s * 12 + 128, 0, 256), RIM[i] = 1024 + Math.max(0, 24 - Math.max(0, s)) * 10;
@@ -117,7 +117,7 @@ export function draw(display, params) {
       for (let u = 0, d = (S0[i] + v * SY[i] - ((along * along) >> 8) * bow) | 0, g = (G0[i] + Math.imul(v, GY[i])) | 0; u < W; u++, d = (d + dx) | 0, dx += more, g = (g + gx) | 0) {
         const m = (d >> 19) + NEAR;
         if (m < 0) continue;
-        const t = Math.max(0, ((GLOW[from + (g >>> 24)] * lit) >> 10) - ((Math.max(0, m - NEAR) * fall) >> 9)), l = (t * (t + 600) * 38) >> 16; // the light falls off evenly from the edge, so where the lamp is weak it does not go as far
+        const t = Math.max(0, ((GLOW[from + (g >>> 24)] * lit) >> 10) - ((Math.max(0, m - NEAR) * fall) >> 9)), l = (t * (t + 600) * 38) >> 16; // the light eases off from the edge into the dark, and where the lamp is weak it does not go as far
         if (m >= WHOLE) to[u] = l, no[u] = 0;
         else to[u] = ((to[u] * KEEP[m]) >> 8) + ((((l * RIM[m]) >> 10) * EDGE[m]) >> 8), no[u] = (no[u] * KEEP[m]) >> 8;
       }
