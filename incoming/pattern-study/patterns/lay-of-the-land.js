@@ -15,7 +15,7 @@
 // Knob 1: Hills. How hilly the land is, from low even downs to steep peaks and passes.
 // Knob 2: Ridges. How many ridges there are, from one alone under a wide sky to six close together.
 // Knob 3: Turn. Which way is up. In the middle the ridges lie across the panel, and at the ends they stand on their side and the light comes in from the left or the right.
-// Knob 4: Hue. The hour, five skies with the land that goes with them: red over wine, amber over lilac, orange over slate and teal, gold over sea green, and moonlight over blue.
+// Knob 4: Hue. The hour, five skies with the land that goes with them: red over wine, amber over lilac, orange over grey and teal, gold over sea green, and moonlight over blue.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
@@ -31,24 +31,24 @@ const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math
 const root = (v) => { let r = 0; for (let b = 65536; b >= 1; b /= 2) if ((r + b) * (r + b) <= v) r += b; return r; };
 const NORM = new Int32Array(256); // across a crest instead of straight up from it: 256 over the root of 1 + slope squared, the slope in 32nds
 for (let i = 0; i < 256; i++) NORM[i] = Math.floor(65536 / root(65536 + i * i * 64));
-const FALL = new Int32Array(257), MIST = new Int32Array(513); // how the glow runs out up the sky and how the mist does up a slope
+const FALL = new Int32Array(257), MIST = new Int32Array(385); // how the glow runs out up the sky and how the mist does up a slope
 for (let i = 0; i <= 256; i++) { const u = 256 - i; FALL[i] = (((((u * u) >> 8) * (179 + ((u * 77) >> 8))) >> 8) * (216 + Math.min(40, i * 3))) >> 8; }
-for (let i = 0; i <= 512; i++) MIST[i] = 256 - ((smooth(0, 256, i) * 200 + smooth(256, 512, i) * 56) >> 8);
+for (let i = 0; i <= 384; i++) MIST[i] = 256 - ((smooth(0, 128, i) * 164 + smooth(192, 384, i) * 76) >> 8); // thick at the foot, then an even dusk, and dark where no hill is near in front
 const RISE = new Int32Array(256); // how the glow flattens out with the height over the crest, in quarters of an LED
 for (let i = 0; i < 256; i++) RISE[i] = (smooth(0, 176, i) * 205) >> 8;
 const WAVE = [ // the three sines of a crest: length as 2^32 over LEDs, how fast it moves on in a tick, how high in 256ths of an LED
-  { q: 28633115, v: 1429680, high: 3328 }, { q: 55063684, v: 2086560, high: 1280 }, { q: 104755299, v: 4540200, high: 512 },
+  { q: 28633115, v: 2430000, high: 3328 }, { q: 55063684, v: 3927000, high: 1280 }, { q: 104755299, v: 7718000, high: 720 },
 ];
 const RIDGE = [ // front to back: how high it stands in LEDs with the second knob at the left, in the middle and at the right, and how near it is in 256ths
-  { over: [-160, -74, -62], near: 435 }, { over: [-140, -54, -45], near: 384 }, { over: [-110, -33, -27], near: 307 },
-  { over: [-12, -12, -9], near: 256 }, { over: [-58, 12, 9], near: 205 }, { over: [-110, -44, 26], near: 164 },
+  { over: [-160, -72, -62], near: 435 }, { over: [-140, -53, -45], near: 384 }, { over: [-132, -34, -27], near: 307 },
+  { over: [-12, -15, -9], near: 256 }, { over: [-58, 5, 9], near: 205 }, { over: [-110, -46, 26], near: 164 },
 ];
-const HUES = [ // five skies, dark to bright, and after each the mist on the land, front to back
-  [0x000000, 0x140a1c, 0x40183c, 0x8c3048, 0xe06048, 0xffa878, 0xffe4c8, 0x2c1018, 0x541c30, 0x702c44, 0x944458, 0xb07080, 0xc09ca4],
-  [0x000000, 0x120c1c, 0x341c38, 0x7c3c40, 0xe08840, 0xffc478, 0xfff0d0, 0x1c1430, 0x34285c, 0x4c3c7c, 0x685898, 0x9080b0, 0xb0a8c0],
-  [0x000000, 0x080f20, 0x1a2a50, 0x64486c, 0xdc7c6c, 0xffbe8c, 0xffeed6, 0x143c46, 0x1c6470, 0x247488, 0x3c7490, 0x6c84a8, 0x90a4b4],
-  [0x000000, 0x04141c, 0x0c3444, 0x405c58, 0xd8a050, 0xffd084, 0xfff2d4, 0x0c2c20, 0x185440, 0x247054, 0x408c74, 0x74a898, 0x9cb8ac],
-  [0x000000, 0x081024, 0x182c58, 0x3c6098, 0x90b8d8, 0xd0e8f0, 0xf8fcff, 0x10203c, 0x183460, 0x24487c, 0x386498, 0x6088b0, 0x8ca8c0],
+const HUES = [ // five skies, dark to bright, and after each the hills, front to back
+  [0x0a0512, 0x100616, 0x40183c, 0x8c3048, 0xe06048, 0xffa878, 0xffe4c8, 0x0a0406, 0x2c101a, 0x64203a, 0x98405a, 0xb87890, 0xc0a0a8],
+  [0x080512, 0x0e0717, 0x341c38, 0x7c3c40, 0xe08840, 0xffc478, 0xfff0d0, 0x08050c, 0x1c1430, 0x442c74, 0x6c4ca4, 0x9c88bc, 0xb4a8c4],
+  [0x030614, 0x050a17, 0x182850, 0x64486c, 0xdc7c6c, 0xffbe8c, 0xffeed6, 0x04090a, 0x0c2a2c, 0x206464, 0x388c94, 0x84a8b8, 0xa8b4b8],
+  [0x020a0e, 0x041017, 0x0c3444, 0x405c58, 0xd8a050, 0xffd084, 0xfff2d4, 0x030906, 0x0c2a1e, 0x1c6044, 0x348c68, 0x80b09c, 0xa4b8ac],
+  [0x030614, 0x050a17, 0x182c58, 0x3c6098, 0x90b8d8, 0xd0e8f0, 0xf8fcff, 0x04060c, 0x0c1a34, 0x1c4078, 0x3468a4, 0x78a0c8, 0xa0b4c8],
 ];
 const ints = (n) => new Int32Array(n);
 const N = 6, NT = 152, MID = 76, NX = 17, NY = 33; // the land is worked out along the crests, an entry an LED, and then at every fourth LED of the panel
@@ -56,14 +56,13 @@ const CREST = ints(N * NT), LEAN = ints(N * NT), GLOW = ints((N + 1) * NT), REAC
 const UNDER = [ints(N * NX), ints(N * NX)], WAY = [ints((N + 1) * NX), ints((N + 1) * NX)], LIT = [ints((N + 1) * NX), ints((N + 1) * NX)]; // two rows of places on the panel: how far each is under each crest in 256ths of an LED, how far it is on the mist's way up from the ridges in front in 4096ths, and how bright that mist is
 const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), part: ints(N * 3), own: ints(N), turn: 0, roam: 0, along: 0, run: 0, rush: 0, hue: -1000, tint: new Uint32Array((N + 1) * 129) });
 const of3 = (a, k) => (k < 512 ? mix(a[0], a[1], k - 256) : mix(a[1], a[2], k - 512));
-const dusk = (i, b) => { const d = 208 - b * 9; return (i * (d + ((i * (256 - d)) >> 7))) >> 7; }; // the land goes dark faster than its light does, and blue last
 function tint(T, k) { // 129 amounts of light in the colour of each ridge and of the sky at this hour
   const t = clip(k * 2 + 482, 0, 1023), A = HUES[t >> 8], B = HUES[(t >> 8) + 1]; // the third sky where the knob opens, at 0.06
   const at = (n, b) => mix((A[n] >> b) & 255, (B[n] >> b) & 255, t & 255);
   for (let r = 0; r <= N; r++) for (let i = 0; i <= 128; i++) {
     const v = i * 12, n = Math.min(5, v >> 8), f = v - n * 256;
     let c = 0;
-    for (let b = 16; b >= 0; b -= 8) c = (c << 8) | (r < N ? (at(7 + r, b) * dusk(i, b)) >> 8 : mix(at(n, b), at(n + 1, b), f));
+    for (let b = 16; b >= 0; b -= 8) c = (c << 8) | (r < N ? (at(7 + r, b) * i) >> 7 : mix(at(n, b), at(n + 1, b), f));
     T[r * 129 + i] = c & 0xf0f0f0 ? c : 0; // under 16 the panel shows nothing
   }
 }
@@ -75,7 +74,7 @@ function step(s) {
     for (let w = 0; w < 3; w++) s.part[r * 3 + w] += WAVE[w].v + s.rush * 24000; // the same crest at every distance, only smaller, so the far ones go by slower
     s.own[r] += 683567;
   }
-  s.turn = (s.turn + 569639) | 0, s.roam = (s.roam + 512675) | 0, s.along = (s.along + 4272296) | 0;
+  s.turn = (s.turn + 569639) | 0, s.roam = (s.roam + 512675) | 0, s.along = (s.along + 3130000) | 0;
 }
 export function setup(params) { params.st = newState(); }
 export function update(dt, input, params) {
@@ -109,7 +108,7 @@ function places(j, P, Z, L) { // one row of them
     Z[q] = ((h + (((e - F.flat) * RISE[clip(h >> 6, 0, 255)]) >> 8)) * REACH[o]) >> 12, L[q] = GLOW[o];
   }
 }
-const look = (T, r, z, l) => T[r * 129 + ((l * (r < N ? MIST[clip(z >> 4, 0, 512)] : FALL[clip(z >> 4, 0, 256)])) >> 9)];
+const look = (T, r, z, l) => T[r * 129 + ((l * (r < N ? MIST[clip(z >> 5, 0, 384)] : FALL[clip(z >> 4, 0, 256)])) >> 9)];
 function block(display, T, i, y0, P0, P1, Z0, Z1, L0, L1) { // four by four LEDs
   let r = 0, last = 0;
   for (; r < N; r++) { const o = r * NX + i; if (P0[o] > -160 || P0[o + 1] > -160 || P1[o] > -160 || P1[o + 1] > -160) break; } // the first ridge from the front that is over any of them
@@ -159,9 +158,9 @@ export function draw(display, params) {
       }
       for (let t = 0; t < NT; t++) LEAN[o + t] = NORM[Math.min(255, Math.abs(CREST[o + Math.min(t + 1, NT - 1)] - CREST[o + Math.max(t - 1, 0)]) >> 4)];
     }
-    const far = (r < N ? 28 : of3([62, 46, 42], k[1])) * (256 - ((side * 90) >> 8)), lo = r < N ? 154 : 192, hi = 282; // it reaches less far when they stand on their side, with half as much room
+    const far = (r < N ? 16 : of3([62, 46, 42], k[1])) * (256 - ((side * 90) >> 8)), lo = r < N ? 154 : 192, hi = 282; // it reaches less far when they stand on their side, with half as much room
     for (let t = 0; t < NT; t++) {
-      const sw = 90 + ((smooth(-16384, 16384, sine((s.along + r * 1572000000 + (t - MID) * 41297763) | 0)) * 166) >> 8);
+      const sw = 122 + ((smooth(-16384, 16384, sine((s.along + r * 1572000000 + (t - MID) * 41297763) | 0)) * 134) >> 8);
       GLOW[o + t] = sw, REACH[o + t] = Math.floor(16777216 / ((far * mix(lo, hi, sw)) >> 8));
     }
   }
