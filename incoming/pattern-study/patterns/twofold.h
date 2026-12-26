@@ -41,7 +41,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 33333;  // microseconds, 30 ticks a second
-constexpr uint32_t MANY = 96, FEW = 64;  // rows and columns of light laid on the sheet in a tick: a second fold costs more, so it gets fewer; about fifteen ticks of them are seen at once
+constexpr uint32_t MANY = 96, FEW = 80;  // rows and columns of light laid on the sheet in a tick: a second fold costs more, so it gets fewer; about fifteen ticks of them are seen at once
 constexpr uint32_t FRONT[5][5] = {  // what light on one end of the sheet looks like going up, for five places of the last knob
   {0x000000, 0x4a3008, 0xa87018, 0xe8b048, 0xffecb8}, // gold
   {0x000000, 0x24400c, 0x588c28, 0x98cc5c, 0xecfcc0}, // leaf
@@ -103,7 +103,7 @@ static void shape(Shape& g) {
   g.p = 700 + ((at(4) * 60) >> 12), g.q = 640 + ((at(5) * 60) >> 12);  // 4096ths of a turn to one across the sheet
   g.c = 2662 + ((at(6) * 490) >> 12), g.d = 2662 + ((at(7) * 490) >> 12);
   g.a = (int32_t)(way[0] >> 8), g.b = (int32_t)(way[1] >> 8), g.e = (int32_t)(way[2] >> 8), g.f = (int32_t)(way[3] >> 8);
-  g.first = k_[0] < 0 ? 256 + (k_[0] >> 1) : 256, g.second = imax(0, k_[0]);
+  g.first = k_[0] < 0 ? 256 + (k_[0] >> 1) : 256, g.second = (imax(0, k_[0]) * 5) >> 3;
   g.wide = k_[1] < 512 ? mix(2200, 8200, k_[1] - 256) : mix(8200, 10600, k_[1] - 512);  // half its width, 4096ths
 }
 
@@ -154,11 +154,12 @@ static void step(int32_t hurry) {
   Shape g;
   shape(g);
   const int32_t ox = viewX >> 6, oy = viewY >> 6, second = g.second;
-  const uint32_t n = second ? FEW : MANY, gap = second ? 67108864u : 44739242u;
-  zoom = clip(zoom + (((k_[1] < 512 ? mix(3000, 5300, k_[1] - 256) : mix(5300, 5800, k_[1] - 512)) - room) >> hurry), 12000, 19000);  // the eye goes nearer or further back, slowly, so that about a third of the panel is dark
+  const uint32_t n = second ? FEW : MANY, gap = second ? 53687091u : 44739242u;
+  const int32_t thick = ((((g.wide + 1600) * 27) >> 10) * (second ? 368 - ((second * 5) >> 2) : 256)) >> 8;  // what a grain weighs: less on a narrow sheet, where they lie closer, more when there are few, and less as the second fold heaps them up
+  zoom = clip(zoom + (((k_[1] < 512 ? mix(3000, 5400, k_[1] - 256) : mix(5400, 5800, k_[1] - 512)) - room) >> hurry), 12000, 20000 + g.second * 20);  // the eye goes nearer or further back, slowly, so that about a third of the panel is dark
   const int32_t z = zoom >> 6, sx = (184 * z) >> 8, sy = (176 * z) >> 8;
-  gain = (((z * z) >> 8) * (g.wide >> 4) * 6) >> 13;  // and the sheet is as bright from near as from far
-  n_ = (n_ + 3) & 7, u_ = (u_ + (second ? 50658983u : 33772655u)) % gap, v_ = (v_ + (second ? 38241335u : 25494223u)) % gap;  // the rows and columns move on by a part of the way to the next, so the ticks fill in between each other
+  gain = (z * z * 12) >> 13;  // and the sheet is as bright from near as from far
+  n_ = (n_ + 3) & 7, u_ = (u_ + (second ? 40528385u : 33772655u)) % gap, v_ = (v_ + (second ? 30590904u : 25494223u)) % gap;  // the rows and columns move on by a part of the way to the next, so the ticks fill in between each other
   int32_t mx = 0, my = 0;
   Line C[MANY], R;
   for (uint32_t i = 0; i < n; i++) {
@@ -168,8 +169,8 @@ static void step(int32_t hurry) {
   }
   for (uint32_t j = 0; j < n; j++) {
     const uint32_t at = v_ + j * gap, t = (uint32_t)(((int32_t)at >> 24) + 128), u = 255 - t, d = ((j * 5 + n_) & 7) << 17;
-    const int32_t w = abs((int32_t)((uint32_t)(((int32_t)at >> 16) * g.wide) << 6) >> 24), dip = 116 - ((w * 13) >> 4), pleat = k_[2] < 0 ? mix(dip, 72, -k_[2]) : mix(dip, 8 + imax(0, 36 - w) * 10, k_[2]);  // pleats run along the sheet, eight of them at its middle width
-    const uint32_t full = second ? (pleat * 9) >> 2 : pleat;  // brighter grains when there are few
+    const int32_t w = abs((int32_t)((uint32_t)(((int32_t)at >> 16) * g.wide) << 6) >> 24), dip = 24 + ((imax(0, 80 - w) * 7) >> 2), pleat = k_[2] < 0 ? mix(dip, 72, -k_[2]) : mix(dip, 6 + imax(0, 36 - w) * 11, k_[2]);  // pleats run along the sheet, eight of them at its middle width
+    const uint32_t full = (pleat * thick) >> 8;
     const uint32_t dye = ((t * t * full + d) >> 20) | ((u * u * full + d) >> 20) << 16;  // the dye of one end in the low half of a number, of the other in the high half, each thinning out toward the other end
     down(g, at, R);
     mx += R.x, my += R.y;

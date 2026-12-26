@@ -20,7 +20,7 @@
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
 const W = 64, H = 128, TICK = 33333; // microseconds, 30 ticks a second
-const MANY = 96, FEW = 64; // rows and columns of light laid on the sheet in a tick: a second fold costs more, so it gets fewer; about fifteen ticks of them are seen at once
+const MANY = 96, FEW = 80; // rows and columns of light laid on the sheet in a tick: a second fold costs more, so it gets fewer; about fifteen ticks of them are seen at once
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
 const SIN = new Int16Array(5121); // Q12, Bhaskara's rational sine, a turn and a quarter so that the cosine reads from the same table
@@ -64,7 +64,7 @@ function shape(s) {
   G[0] = 700 + ((at(4) * 60) >> 12), G[1] = 640 + ((at(5) * 60) >> 12); // 4096ths of a turn to one across the sheet
   G[2] = 2662 + ((at(6) * 490) >> 12), G[3] = 2662 + ((at(7) * 490) >> 12);
   for (let i = 0; i < 4; i++) G[4 + i] = way[i] >>> 8;
-  G[8] = k[0] < 0 ? 256 + (k[0] >> 1) : 256, G[9] = Math.max(0, k[0]);
+  G[8] = k[0] < 0 ? 256 + (k[0] >> 1) : 256, G[9] = Math.max(0, k[0]) * 5 >> 3;
   G[10] = k[1] < 512 ? mix(2200, 8200, k[1] - 256) : mix(8200, 10600, k[1] - 512); // half its width, 4096ths
 }
 // The flat sheet and its first fold. Every sine in that fold runs along the sheet or across it, so the grains lie in rows and columns and share them: two adds are left for each.
@@ -105,11 +105,11 @@ function step(s, hurry) {
   }
   s.room += (lit - s.room) >> 3;
   shape(s);
-  const ox = s.ox >> 6, oy = s.oy >> 6, second = G[9], n = second ? FEW : MANY, gap = Math.floor(4294967296 / n);
-  s.zoom = clip(s.zoom + (((k[1] < 512 ? mix(3000, 5300, k[1] - 256) : mix(5300, 5800, k[1] - 512)) - s.room) >> hurry), 12000, 19000); // the eye goes nearer or further back, slowly, so that about a third of the panel is dark
+  const ox = s.ox >> 6, oy = s.oy >> 6, second = G[9], n = second ? FEW : MANY, gap = Math.floor(4294967296 / n), thick = ((G[10] + 1600) * 27 >> 10) * (second ? 368 - (second * 5 >> 2) : 256) >> 8; // what a grain weighs: less on a narrow sheet, where they lie closer, more when there are few, and less as the second fold heaps them up
+  s.zoom = clip(s.zoom + (((k[1] < 512 ? mix(3000, 5400, k[1] - 256) : mix(5400, 5800, k[1] - 512)) - s.room) >> hurry), 12000, 20000 + G[9] * 20); // the eye goes nearer or further back, slowly, so that about a third of the panel is dark
   const z = s.zoom >> 6, sx = (184 * z) >> 8, sy = (176 * z) >> 8;
-  s.gain = ((z * z >> 8) * (G[10] >> 4) * 6) >> 13; // and the sheet is as bright from near as from far
-  s.n = (s.n + 3) & 7, s.u = (s.u + (second ? 50658983 : 33772655)) % gap, s.v = (s.v + (second ? 38241335 : 25494223)) % gap; // the rows and columns move on by a part of the way to the next, so the ticks fill in between each other
+  s.gain = (z * z * 12) >> 13; // and the sheet is as bright from near as from far
+  s.n = (s.n + 3) & 7, s.u = (s.u + (second ? 40528385 : 33772655)) % gap, s.v = (s.v + (second ? 30590904 : 25494223)) % gap; // the rows and columns move on by a part of the way to the next, so the ticks fill in between each other
   let mx = 0, my = 0;
   for (let i = 0; i < n; i++) {
     across((s.u + Math.imul(i, gap)) | 0, C, i * 2);
@@ -118,7 +118,7 @@ function step(s, hurry) {
   }
   for (let j = 0; j < n; j++) {
     const at = (s.v + Math.imul(j, gap)) | 0, t = (at >> 24) + 128, u = 255 - t, d = (j * 5 + s.n & 7) << 17;
-    const w = Math.abs((((at >> 16) * G[10]) << 6) >> 24), dip = 116 - (w * 13 >> 4), pleat = k[2] < 0 ? mix(dip, 72, -k[2]) : mix(dip, 8 + Math.max(0, 36 - w) * 10, k[2]), full = second ? pleat * 9 >> 2 : pleat; // pleats run along the sheet, eight of them at its middle width; brighter grains when there are few
+    const w = Math.abs((((at >> 16) * G[10]) << 6) >> 24), dip = 24 + (Math.max(0, 80 - w) * 7 >> 2), pleat = k[2] < 0 ? mix(dip, 72, -k[2]) : mix(dip, 6 + Math.max(0, 36 - w) * 11, k[2]), full = pleat * thick >> 8; // pleats run along the sheet, eight of them at its middle width
     const g = ((t * t * full + d) >> 20) | ((u * u * full + d) >> 20) << 16; // the dye of one end in the low half of a number, of the other in the high half, each thinning out toward the other end
     down(at, R);
     mx += R[0], my += R[1];
