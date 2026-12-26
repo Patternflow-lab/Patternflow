@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Lay of the Land
 // Author:  patternflow-lab
-// Lineage: original, pattern round 726. Each ridge is a crest line of three sines that moves along at its own speed. The mist on a slope is measured from the crest in front of it, and the glow in the sky from the highest crest, flattening out as it rises
+// Lineage: original, pattern round 726. Each ridge is a crest line of three sines that moves along at its own speed. The mist on a slope is measured from the crest in front of it and has the colour of its distance, and the glow in the sky is measured from the highest crest and flattens out as it rises
 // Twin:    incoming/pattern-study/patterns/lay-of-the-land.js (the JavaScript is the source of truth)
 //
 // The device's copy of Lay of the Land, in the form Pattern Lab's C++ export
@@ -11,16 +11,16 @@
 //
 // Cost. Nothing is kept from one frame to the next but thirty numbers. A frame
 // first works out each ridge along its crest, 152 places an LED apart: its
-// height from three sines, how steep it is there, how bright the mist behind it
-// is and one over how far that reaches. All the divides are in this step. Then
+// height from three sines, how steep it is there, how bright the mist on it is
+// and one over how far that reaches. All the divides are in this step. Then
 // it goes over the panel at every fourth LED, 17 by 33 places, asks the ridges
 // from the front how far under each crest the place is, and stops where one
 // hides the rest. Only two rows of those are kept. Four by four LEDs at a time,
 // most lie on one ridge or in the sky and take two adds, a multiply and two
 // look-ups each, one of them for the colour, in a table made again when the last
-// knob turns, and those the light does not reach are skipped. Only where a crest
+// knob turns, and the sky the glow does not reach is skipped. Only where a crest
 // crosses them is more than one ridge mixed. Nothing is a float but the knobs,
-// and nothing is allocated. The tables are 26 KB of statics.
+// and nothing is allocated. The tables are 31 KB of statics.
 
 #pragma once
 #include <Arduino.h>
@@ -43,32 +43,32 @@ constexpr uint32_t QUARTER = 1073741824u;
 constexpr int32_t N = 6, NT = 152, MID = 76, NX = 17, NY = 33;  // the land is worked out along the crests, an entry an LED, and then at every fourth LED of the panel
 struct Wave { uint32_t q; int32_t v, high; };
 constexpr Wave WAVE[3] = {  // the three sines of a crest: length as 2^32 over LEDs, how fast it moves on in a tick, how high in 256ths of an LED
-  {28633115u, 1021200, 3328}, {55063684u, 1490400, 1280}, {104755299u, 3243000, 512},
+  {28633115u, 1429680, 3328}, {55063684u, 2086560, 1280}, {104755299u, 4540200, 512},
 };
-struct Ridge { int32_t over[3], near, glow, far; };
-constexpr Ridge RIDGE[N] = {  // front to back: how high it stands in LEDs with the second knob at the left, in the middle and at the right, how near it is in 256ths, how bright its mist is and how far it reaches in LEDs
-  {{-160, -120, -54}, 435, 160, 26},
-  {{-140, -54, -37}, 384, 200, 29},
-  {{-110, -33, -20}, 307, 225, 30},
-  {{-12, -12, -4}, 256, 245, 30},
-  {{-46, 12, 11}, 205, 256, 27},
-  {{-110, -44, 25}, 164, 256, 22},
+struct Ridge { int32_t over[3], near; };
+constexpr Ridge RIDGE[N] = {  // front to back: how high it stands in LEDs with the second knob at the left, in the middle and at the right, and how near it is in 256ths
+  {{-160, -74, -62}, 435},
+  {{-140, -54, -45}, 384},
+  {{-110, -33, -27}, 307},
+  {{-12, -12, -9}, 256},
+  {{-58, 12, 9}, 205},
+  {{-110, -44, 26}, 164},
 };
-constexpr uint32_t HUES[5][7] = {  // five skies, dark to bright
-  {0x000000, 0x140e40, 0x4c2070, 0x9c3c74, 0xe87868, 0xffb890, 0xffecd8},
-  {0x000000, 0x200c28, 0x5c2040, 0xa44434, 0xe88c3c, 0xffc870, 0xfff0cc},
-  {0x000000, 0x0a1440, 0x203480, 0x70588e, 0xe08874, 0xffc094, 0xfff0dc},
-  {0x000000, 0x04203c, 0x0a5068, 0x2c9088, 0xb0b070, 0xffcc80, 0xfff2d8},
-  {0x000000, 0x081440, 0x143880, 0x2c78b0, 0x70c0d4, 0xb8e8ec, 0xf4fff8},
+constexpr uint32_t HUES[5][13] = {  // five skies, dark to bright, and after each the mist on the land, front to back
+  {0x000000, 0x140a1c, 0x40183c, 0x8c3048, 0xe06048, 0xffa878, 0xffe4c8, 0x2c1018, 0x541c30, 0x702c44, 0x944458, 0xb07080, 0xc09ca4},
+  {0x000000, 0x120c1c, 0x341c38, 0x7c3c40, 0xe08840, 0xffc478, 0xfff0d0, 0x1c1430, 0x34285c, 0x4c3c7c, 0x685898, 0x9080b0, 0xb0a8c0},
+  {0x000000, 0x080f20, 0x1a2a50, 0x64486c, 0xdc7c6c, 0xffbe8c, 0xffeed6, 0x143c46, 0x1c6470, 0x247488, 0x3c7490, 0x6c84a8, 0x90a4b4},
+  {0x000000, 0x04141c, 0x0c3444, 0x405c58, 0xd8a050, 0xffd084, 0xfff2d4, 0x0c2c20, 0x185440, 0x247054, 0x408c74, 0x74a898, 0x9cb8ac},
+  {0x000000, 0x081024, 0x182c58, 0x3c6098, 0x90b8d8, 0xd0e8f0, 0xf8fcff, 0x10203c, 0x183460, 0x24487c, 0x386498, 0x6088b0, 0x8ca8c0},
 };
 
 float hillsK = 0.0f, ridgesK = 2.0f, turnK = 0.0f, hueK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[1281];
-static int32_t NORM[256], FALL[257], RISE[256];
-static uint32_t TINT[257];
-static int32_t CREST[N * NT], LEAN[N * NT], GLOW[(N + 1) * NT], REACH[(N + 1) * NT], TOP[NT];  // how high each crest is in 256ths of an LED, its NORM, how bright the light is there, 65536 over how far it reaches, and the highest crest of all
-static int32_t UNDER[2][N * NX], WAY[2][(N + 1) * NX], LIT[2][(N + 1) * NX];  // two rows of places on the panel: how far each is under each crest in 256ths of an LED, how far it is on the light's way up behind the ridges in front in 4096ths, and how bright that light is
+static int32_t NORM[256], FALL[257], MIST[513], RISE[256];
+static uint32_t TINT[(N + 1) * 129];
+static int32_t CREST[N * NT], LEAN[N * NT], GLOW[(N + 1) * NT], REACH[(N + 1) * NT], TOP[NT];  // how high each crest is in 256ths of an LED, its NORM, how bright the mist in front of it is there, 65536 over how far that reaches, and the highest crest of all. The last of the seven is the sky
+static int32_t UNDER[2][N * NX], WAY[2][(N + 1) * NX], LIT[2][(N + 1) * NX];  // two rows of places on the panel: how far each is under each crest in 256ths of an LED, how far it is on the mist's way up from the ridges in front in 4096ths, and how bright that mist is
 static uint32_t part_[N * 3], own[N], turn = 0, roam = 0, along = 0;
 static int32_t k_[4], want[4], acc = 0, run = 0, rush = 0, hue = -1000;
 static bool first = true;
@@ -99,14 +99,19 @@ static int32_t root(int32_t v) {
 static int32_t cosine(uint32_t a) { return sine(a + QUARTER); }
 static inline int32_t of3(const int32_t* a, int32_t k) { return k < 512 ? mix(a[0], a[1], k - 256) : mix(a[1], a[2], k - 512); }
 
-static void tint(int32_t k) {  // 257 amounts of light in the colours of the hour
+static inline int32_t dusk(int32_t i, int32_t b) {  // the land goes dark faster than its light does, and blue last
+  const int32_t d = 208 - b * 9;
+  return (i * (d + ((i * (256 - d)) >> 7))) >> 7;
+}
+static void tint(int32_t k) {  // 129 amounts of light in the colour of each ridge and of the sky at this hour
   const int32_t t = clip(k * 2 + 482, 0, 1023);  // the third sky where the knob opens, at 0.06
   const uint32_t *A = HUES[t >> 8], *B = HUES[(t >> 8) + 1];
-  for (int32_t i = 0; i <= 256; i++) {
-    const int32_t v = i * 6, n = imin(5, v >> 8), f = v - n * 256;
+  const auto at = [&](int32_t n, int32_t b) { return mix((A[n] >> b) & 255, (B[n] >> b) & 255, t & 255); };
+  for (int32_t r = 0; r <= N; r++) for (int32_t i = 0; i <= 128; i++) {
+    const int32_t v = i * 12, n = imin(5, v >> 8), f = v - n * 256;
     uint32_t c = 0;
-    for (int32_t b = 16; b >= 0; b -= 8) c = (c << 8) | (uint32_t)mix(mix((A[n] >> b) & 255, (A[n + 1] >> b) & 255, f), mix((B[n] >> b) & 255, (B[n + 1] >> b) & 255, f), t & 255);
-    TINT[i] = c & 0xf0f0f0u ? c : 0;  // under 16 the panel shows nothing
+    for (int32_t b = 16; b >= 0; b -= 8) c = (c << 8) | (uint32_t)(r < N ? (at(7 + r, b) * dusk(i, b)) >> 8 : mix(at(n, b), at(n + 1, b), f));
+    TINT[r * 129 + i] = c & 0xf0f0f0u ? c : 0;  // under 16 the panel shows nothing
   }
 }
 
@@ -117,7 +122,7 @@ static void step() {
     for (int32_t w = 0; w < 3; w++) part_[r * 3 + w] += (uint32_t)(WAVE[w].v + rush * 24000);  // the same crest at every distance, only smaller, so the far ones go by slower
     own[r] += 683567u;
   }
-  turn += 569639u, roam += 512675u, along += 3417836u;
+  turn += 569639u, roam += 512675u, along += 4272296u;
 }
 
 void setup() {
@@ -127,7 +132,8 @@ void setup() {
     if (i <= 256) SIN[i + 1024] = (int16_t)q;
   }
   for (int32_t i = 0; i < 256; i++) NORM[i] = 65536 / root(65536 + i * i * 64);  // across a crest instead of straight up from it: 256 over the root of 1 + slope squared, the slope in 32nds
-  for (int32_t i = 0; i <= 256; i++) { const int32_t u = 256 - i; FALL[i] = (((((u * u) >> 8) * (179 + ((u * 77) >> 8))) >> 8) * (216 + imin(40, i * 3))) >> 8; }  // how the light runs out, a little dimmer right at the crest
+  for (int32_t i = 0; i <= 256; i++) { const int32_t u = 256 - i; FALL[i] = (((((u * u) >> 8) * (179 + ((u * 77) >> 8))) >> 8) * (216 + imin(40, i * 3))) >> 8; }  // how the glow runs out up the sky, a little dimmer right at the crest
+  for (int32_t i = 0; i <= 512; i++) MIST[i] = 256 - ((smooth(0, 256, i) * 200 + smooth(256, 512, i) * 56) >> 8);  // and how the mist does up a slope
   for (int32_t i = 0; i < 256; i++) RISE[i] = (smooth(0, 176, i) * 205) >> 8;  // how the glow flattens out with the height over the crest, in quarters of an LED
   first = true, acc = 0, run = 0, rush = 0, hue = -1000;
 }
@@ -155,7 +161,7 @@ void update(float dt, const InputFrame& input) {
 static void places(int32_t j, int32_t cx, int32_t cy, int32_t flat, int32_t* P, int32_t* Z, int32_t* L) {  // one row of them
   for (int32_t i = 0; i < NX; i++) {
     const int32_t X = i * 8 - 63, Y = j * 8 - 127, U = (X * cx + Y * cy) >> 7, V = ((Y * cx - X * cy) >> 7) + MID * 256, t = V >> 8, f = V & 255;  // X and Y in half LEDs
-    int32_t near = 12288, r = 0;
+    int32_t near = 16384, r = 0;
     for (; r < N && near > -3072; r++) {  // well under a crest, all behind it is hidden
       const int32_t o = r * NT + t, q = r * NX + i, p = ((mix(CREST[o], CREST[o + 1], f) - U) * LEAN[o]) >> 8, g = p + near, e = 2048 - (g < 0 ? -g : g);
       P[q] = p, Z[q] = (near * REACH[o]) >> 12, L[q] = GLOW[o];
@@ -167,18 +173,18 @@ static void places(int32_t j, int32_t cx, int32_t cy, int32_t flat, int32_t* P, 
   }
 }
 
-static inline uint32_t look(int32_t z, int32_t l) { return z > 4095 ? 0 : TINT[(l * FALL[z < 0 ? 0 : z >> 4]) >> 8]; }
+static inline uint32_t look(int32_t r, int32_t z, int32_t l) { return TINT[r * 129 + ((l * (r < N ? MIST[clip(z >> 4, 0, 512)] : FALL[clip(z >> 4, 0, 256)])) >> 9)]; }
 static void block(int32_t i, int32_t y0, const int32_t* P0, const int32_t* P1, const int32_t* Z0, const int32_t* Z1, const int32_t* L0, const int32_t* L1) {  // four by four LEDs
   int32_t r = 0, last = 0;
   for (; r < N; r++) { const int32_t o = r * NX + i; if (P0[o] > -160 || P0[o + 1] > -160 || P1[o] > -160 || P1[o + 1] > -160) break; }  // the first ridge from the front that is over any of them
   for (last = r; last < N; last++) { const int32_t o = last * NX + i; if (P0[o] >= 160 && P0[o + 1] >= 160 && P1[o] >= 160 && P1[o + 1] >= 160) break; }  // and the first that is over all of them, or the sky
   if (last == r) {
     const int32_t o = r * NX + i;
-    if (Z0[o] > 4095 && Z0[o + 1] > 4095 && Z1[o] > 4095 && Z1[o + 1] > 4095) return;  // no light comes this far
+    if (r == N && Z0[o] > 4095 && Z0[o + 1] > 4095 && Z1[o] > 4095 && Z1[o + 1] > 4095) return;  // the glow does not come this far
     for (int32_t f = 0; f < 4; f++) {
       const int32_t z0 = Z0[o] * (4 - f) + Z1[o] * f, l0 = L0[o] * (4 - f) + L1[o] * f, dz = Z0[o + 1] * (4 - f) + Z1[o + 1] * f - z0, dl = L0[o + 1] * (4 - f) + L1[o + 1] * f - l0;
       for (int32_t m = 0, z = z0 * 4, l = l0 * 4; m < 4; m++, z += dz, l += dl) {
-        const uint32_t c = look(z >> 4, l >> 4);
+        const uint32_t c = look(r, z >> 4, l >> 4);
         if (c) PFCanvas::setPixel(i * 4 + m, y0 + f, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
       }
     }
@@ -190,7 +196,7 @@ static void block(int32_t i, int32_t y0, const int32_t* P0, const int32_t* P1, c
     for (int32_t n = r; n <= last && left; n++) {
       const int32_t o = n * NX + i, cover = n == last ? 256 : clip(((P0[o] * a + P0[o + 1] * b + P1[o] * c + P1[o + 1] * d) >> 4) + 128, 0, 256);
       if (!cover) continue;
-      const uint32_t v = look((Z0[o] * a + Z0[o + 1] * b + Z1[o] * c + Z1[o + 1] * d) >> 4, (L0[o] * a + L0[o + 1] * b + L1[o] * c + L1[o + 1] * d) >> 4);
+      const uint32_t v = look(n, (Z0[o] * a + Z0[o + 1] * b + Z1[o] * c + Z1[o + 1] * d) >> 4, (L0[o] * a + L0[o + 1] * b + L1[o] * c + L1[o + 1] * d) >> 4);
       const int32_t t = (left * cover) >> 8;
       R += (int32_t)(v >> 16) * t, G += (int32_t)((v >> 8) & 255) * t, B += (int32_t)(v & 255) * t, left -= t;
     }
@@ -208,7 +214,7 @@ void draw() {
   const uint32_t up = 3292808738u - (uint32_t)(k_[2] * 3728270) - (uint32_t)(sine(turn) * 6554);  // the way that is up
   const int32_t cx = cosine(up), cy = sine(up), side = k_[2] < 0 ? -k_[2] : k_[2];
   const int32_t hill = k_[0] < 0 ? mix(256, 51, -k_[0]) : mix(256, 461, k_[0]), base = (sine(roam) * 1536) >> 14;
-  static const int32_t SKY[3] = {64, 52, 46};
+  static const int32_t SKY[3] = {62, 46, 42};
   int32_t flat = -65536;  // where the glow is level
   for (int32_t t = 0; t < NT; t++) TOP[t] = -65536;
   for (int32_t r = 0; r <= N; r++) {
@@ -231,10 +237,10 @@ void draw() {
         LEAN[o + t] = NORM[imin(255, (d < 0 ? -d : d) >> 4)];
       }
     }
-    const int32_t glow = r < N ? RIDGE[r].glow : 256, far = (r < N ? RIDGE[r].far : of3(SKY, k_[1])) * (256 - ((side * 90) >> 8)), lo = r < N ? 154 : 192, hi = 282;  // it reaches less far when they stand on their side, with half as much room
+    const int32_t far = (r < N ? 28 : of3(SKY, k_[1])) * (256 - ((side * 90) >> 8)), lo = r < N ? 154 : 192, hi = 282;  // it reaches less far when they stand on their side, with half as much room
     for (int32_t t = 0; t < NT; t++) {
-      const int32_t sw = 90 + ((smooth(-16384, 16384, sine(along + (uint32_t)r * 1572000000u + (uint32_t)(t - MID) * 33038210u)) * 166) >> 8);
-      GLOW[o + t] = (glow * sw) >> 8, REACH[o + t] = 16777216 / ((far * mix(lo, hi, sw)) >> 8);
+      const int32_t sw = 90 + ((smooth(-16384, 16384, sine(along + (uint32_t)r * 1572000000u + (uint32_t)(t - MID) * 41297763u)) * 166) >> 8);
+      GLOW[o + t] = sw, REACH[o + t] = 16777216 / ((far * mix(lo, hi, sw)) >> 8);
     }
   }
   places(0, cx, cy, flat, UNDER[0], WAY[0], LIT[0]);
