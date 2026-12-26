@@ -45,7 +45,7 @@ constexpr int32_t LIFE = 1080, PULL = 14000;  // how long a pull lasts in ticks,
 constexpr int32_t BEND = 16500;  // how far the sheet is rolled up when the third knob is at 0, 65536 all the way
 constexpr int32_t WIDE = 84000, TILT = -5632;  // as far as a cut opens, 65536 shut, and how the sheet hangs
 constexpr int32_t RUN = 6400000;               // how far a pull travels in a tick, 2^32 to a turn
-static const int32_t SIZE[5] = {3014656, 1769472, 1048576, 734003, 557056};  // the side of a square for the second knob, 65536ths of an LED
+static const int32_t SIZE[5] = {3538944, 1835008, 1048576, 720896, 543948};  // the side of a square for the second knob, 65536ths of an LED
 static const int16_t FIRST[3][4] = {{360, 15015, 172, 25}, {0, 13595, 216, 99}, {720, 9845, 187, 91}};  // the first three pulls: how old, which way in 65536ths of a turn, LEDs from crest to crest, and where its crest is, 256 to a turn
 static const uint32_t GO[10] = {4842000, 3002000, 2227300, 4871000, 3613000, 12589000, 3873600, 851000, 546000, 1350000};  // how far each slow angle turns in a tick, 2^32 to a turn
 static const uint8_t OPEN_[10] = {229, 133, 3, 54, 179, 111, 19, 188, 190, 108};  // where each one opens, 256 to a turn

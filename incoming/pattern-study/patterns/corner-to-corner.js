@@ -12,7 +12,7 @@
 // @matrix 64x128
 // @knobs Cut=-1..1, Pieces=0..4, Roll=-1..1, Lamp=-1..1
 // Knob 1: Cut. What the sheet is cut into. At 0 squares; towards 1 their sides are hollowed until the light between them stands in petals; towards -1 the squares shrink away and triangles grow in their place, with six-sided windows between them.
-// Knob 2: Pieces. How many. At 0 four or five squares fill the panel; at 2 about fifty; at 4 about a hundred and forty.
+// Knob 2: Pieces. How many. At 0 three or four squares fill the panel; at 2 about fifty; at 4 about a hundred and forty.
 // Knob 3: Roll. How the sheet lies. At 0 spread like a fan; towards -1 it is rolled up round a point that comes in from below, until it is a rose opening from the middle of the panel; towards 1 it hangs flat and the squares are drawn out into long slats.
 // Knob 4: Lamp. Where the lamp is. At the opening it is close behind; at -1 far behind, and the sheet has pulled itself shut to a net of threads; at 1 it has come round to the front, the paper is green satin and the openings are dark.
 // Buttons: K1 tap pulls the sheet open from the middle, and it closes again over three seconds.
@@ -21,7 +21,7 @@
 //
 const W = 64, H = 128, N = W * H, ONE = 65536;
 const TICK = 16667; // microseconds, 60 ticks a second
-const SIZE = [46, 27, 16, 11.2, 8.5].map((v) => Math.floor(v * ONE)); // the side of a square for the second knob, LEDs
+const SIZE = [54, 28, 16, 11, 8.3].map((v) => Math.floor(v * ONE)); // the side of a square for the second knob, LEDs
 const LIFE = 1080, PULL = 14000; // how long a pull lasts in ticks, and how far it stretches the sheet at its height, 65536ths
 const FIRST = [[360, 15015, 172, 25], [0, 13595, 216, 99], [720, 9845, 187, 91]]; // the first three pulls: how old, which way in 65536ths of a turn, LEDs from crest to crest, and where its crest is, 256 to a turn
 const GO = [4842000, 3002000, 2227300, 4871000, 3613000, 12589000, 3873600, 851000, 546000, 1350000]; // how far each slow angle turns in a tick, 2^32 to a turn: the breath, the lamp across and down, its second way across and down, the rings of the rose and their swell, how the sheet sways, and the lamp's colour and its reach
