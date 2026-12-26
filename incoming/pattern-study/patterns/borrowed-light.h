@@ -50,7 +50,7 @@ struct Gas {
 };
 static Gas warm, cool;
 static uint32_t *HOT = nullptr, *COLD = nullptr;
-static int32_t lit[CELLS], row_[ST], k_[4], want[4], bar_[3], dim_[3], nx, ny, reach, ajar, kick, ax, ay, glass_, acc;
+static int32_t side_, lit[CELLS], row_[ST], k_[4], want[4], bar_[3], dim_[3], nx, ny, reach, ajar, kick, ax, ay, glass_, acc;
 static int16_t SIN[1025], TONE[1024], FALL[1024], POW[321], SX[528], SB[1024], DB[1024], hue[CELLS], rough[W_];
 static uint8_t px[CELLS], py[CELLS], LX[W_], LF[W_], LT[W_], RIB[W_];
 static uint32_t ph[6];
@@ -126,7 +126,9 @@ static void place() {  // where the bars lie, and how much each lets through
       const int32_t s0 = ((x * 2 - 22) * nx + (y * 2 - 52) * ny) >> 6, sx = s0 + (ny >> 6), sy = s0 + (nx >> 6);  // the middle of the side this cell shares with the one before it
       int32_t bx = 256, by = 256;
       for (int32_t j = 0; j < bars; j++) {
-        const int32_t w = clip(320 - (iabs(sx - bar_[j]) >> 2), 0, 256), v = clip(320 - (iabs(sy - bar_[j]) >> 2), 0, 256), shut = (dim_[j] * (256 - ajar)) >> 8;
+        const int32_t ex = iabs(sx - bar_[j]), ey = iabs(sy - bar_[j]);
+        if (ex >= 1280 && ey >= 1280) continue;  // five LEDs off a bar the way is clear
+        const int32_t w = clip(320 - (ex >> 2), 0, 256), v = clip(320 - (ey >> 2), 0, 256), shut = (dim_[j] * (256 - ajar)) >> 8;
         bx = imin(bx, 256 - ((w * shut) >> 8)), by = imin(by, 256 - ((v * shut) >> 8));
       }
       px[i] = (uint8_t)(x > 0 && x < CW && y < CH ? 40 + ((bx * 210) >> 8) : 0), py[i] = (uint8_t)(y > 0 && y < CH && x < CW ? 40 + ((by * 210) >> 8) : 0);
@@ -139,16 +141,17 @@ static inline int32_t cross(int32_t a, int32_t b, int32_t pull, int32_t open, in
 }
 static void flow(const Gas& g, int32_t across, int32_t along, int32_t way) {  // one light moves a tick
   const int32_t gx = (across * nx - along * ny) >> 14, gy = (across * ny + along * nx) >> 14;
-  int32_t side[ST] = {0}, over[ST] = {0}, down[ST] = {0};  // what crosses the left and the upper sides of the row above, and the upper sides of this one
+  int32_t side[ST] = {0}, over[ST] = {0};  // what crosses the left and the upper sides of the row above
   for (int32_t y = 0, i = 0; y <= CH; y++, i += ST) {
     int32_t *const h = g.h + i, *const fx = g.fx + i, *const fy = g.fy + i;
     const uint8_t *const ox = px + i, *const oy = py + i;
-    for (int32_t x = 0; x < CW; x++) down[x] = oy[x] ? cross(h[x - ST], h[x], gy, oy[x], fy[x]) : 0;
     if (y)
-      for (int32_t x = 0; x < CW; x++) h[x - ST] += side[x] - side[x + 1] + over[x] - down[x];
+      for (int32_t x = 0; x < CW; x++) {
+        const int32_t down = y < CH ? cross(h[x - ST], h[x], gy, oy[x], fy[x]) : 0;
+        h[x - ST] += side[x] - side[x + 1] + over[x] - down, over[x] = down;
+      }
     if (y < CH)
       for (int32_t x = 1; x < CW; x++) side[x] = cross(h[x - 1], h[x], gx, ox[x], fx[x]);
-    for (int32_t x = 0; x < CW; x++) over[x] = down[x];
   }
   ax = (ax + ((gx * way) >> 1)) & 65535, ay = (ay + ((gy * way) >> 1)) & 65535;  // how far they have been carried
 }
@@ -214,17 +217,24 @@ static void glass() {
   }
 }
 static void panes() {  // how far out a spot is, along the bars and across them, by eighths of an LED from the middle
-  if (glass_ != k_[3]) glass();
   const int32_t side = imin(256, iabs(ny) >> 5);  // along a bar the window's own edge counts
-  for (int32_t i = 0; i < 528; i++) SX[i] = (int16_t)((POW[imin(320, iabs(i - 264) * 32 / 22)] * side) >> 8);
+  if (glass_ != k_[3] || side_ != side) {
+    glass(), side_ = side;
+    for (int32_t i = 0; i < 528; i++) SX[i] = (int16_t)((POW[imin(320, iabs(i - 264) * 32 / 22)] * side) >> 8);
+  }
+  int32_t lo = 0, hi = -32768, mid = 0, half = 1;
   for (int32_t i = 0; i < 1024; i++) {
     const int32_t d = (i - 512) * 32;
-    int32_t lo = -reach, hi = reach;
-    for (int32_t j = 0; j < 3 && dim_[j]; j++) {
-      if (bar_[j] <= d) lo = imax(lo, mix(-reach, bar_[j] + 500, dim_[j]));
-      else hi = imin(hi, mix(reach, bar_[j] - 500, dim_[j]));
+    if (d >= hi) {  // into the next pane
+      lo = -reach, hi = 32767;
+      int32_t to = reach;
+      for (int32_t j = 0; j < 3 && dim_[j]; j++) {
+        if (bar_[j] <= d) lo = imax(lo, mix(-reach, bar_[j] + 500, dim_[j]));
+        else hi = imin(hi, bar_[j]), to = imin(to, mix(reach, bar_[j] - 500, dim_[j]));
+      }
+      mid = (lo + to) >> 1, half = imax(256, (to - lo) >> 1);
     }
-    const int32_t r = imin(320, (iabs(d - ((lo + hi) >> 1)) * 256) / imax(256, (hi - lo) >> 1));
+    const int32_t away = iabs(d - mid) * 256, r = away >= 320 * half ? 320 : away / half;
     SB[i] = POW[r], DB[i] = (int16_t)((r * r) >> 8);
   }
 }
@@ -257,10 +267,10 @@ void draw() {
     int32_t at = 512 * 4096 - 63 * nx + (y * 2 - 127) * ny;
     for (int32_t x = 0; x < W_; x++, at += 2 * nx) {
       const int32_t out = across[x * 8] + RIB[x] + sy + SB[clip((at >> 12) + rough[x], 0, 1023)];
-      if (out > 1000) continue;
+      if (out >= 330) continue;  // under what the panel shows, however much light there is
       const int32_t *const at0 = row_ + LX[x], q = at0[0] + (((at0[1] - at0[0]) * LF[x]) >> 8);
       const int32_t v = (TONE[clip(q >> 10, 0, 1023)] * FALL[out]) >> 10;
-      if (v < 60) continue;  // under what the panel shows
+      if (v < 60) continue;
       const int32_t t = tint[LT[x]], c = (int32_t)HOT[v], d = (int32_t)COLD[v];
       PFCanvas::setPixel(x, y, (uint8_t)mix(d >> 16, c >> 16, t), (uint8_t)mix((d >> 8) & 255, (c >> 8) & 255, t), (uint8_t)mix(d & 255, c & 255, t));
     }
