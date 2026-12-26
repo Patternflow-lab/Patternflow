@@ -11,7 +11,7 @@
 // ===============================
 // @matrix 64x128
 // @knobs Breeze=-1..1, Swell=1..4, Eye=-1..1, Moon=-1..1
-// Knob 1: Breeze. How rough the water is, from nearly a mirror at -1, where the light is one long ribbon, to a breeze at 1 that turns the waves every way and scatters it out to both sides.
+// Knob 1: Breeze. At -1 the water is nearly a mirror, and the light is one long ribbon. Up to 1 a breeze pushes the path from side to side, and it winds to the shore like a river.
 // Knob 2: Swell. How long the waves are, from a few broad pools to many small ripples.
 // Knob 3: Eye. Where it is seen from. At -1 low over the water with the night above it; at 1 from high up, with water to the top of the panel.
 // Knob 4: Moon. How high it stands. At -1 it has just come up, copper-rose, and its path is far out; at 1 it is high and white, and the light lies wide and close.
@@ -81,15 +81,15 @@ export function update(dt, input, params) {
 }
 export function draw(display, params) {
   const s = params.st, { k, wave, at, by, tilt, side, moon } = s, [p0, p1, p2, p3] = Array.from(s.ph, (v) => v >>> 16);
-  const low = Math.max(0, -k[3]), high = Math.max(0, k[3]), wind = Math.max(0, k[0]), fine = 60 + ((wind * 24) >> 8);
+  const low = Math.max(0, -k[3]), high = Math.max(0, k[3]), wind = Math.max(0, k[0]);
   if (s.hue !== low) { // the moon's colour for its height
     s.hue = low;
     for (let i = 0; i < 1024; i++) { let c = 0; for (let b = 16; b >= 0; b -= 8) { const p = (WHITE[i] >> b) & 255, q = (COPPER[i] >> b) & 255; c = (c << 8) | (p + (((q - p) * low) >> 8)); } moon[i] = c; }
   }
   const top = 2600 - k[2] * (k[2] < 0 ? 31 : 36), grow = wide(k); // where the far edge of the water is, 256ths of an LED
   const mid = Math.floor((17664 - top) / 102), el = Math.max(70, mid + 36 + ((k[3] * 90) >> 8) + ((sin(p0) * 26) >> 14)); // how near the middle of the panel is, and where the moon would lie on still water
-  const mx = 8300 - k[3] * 7 + ((sin(p1) * 500) >> 14), span = 256 + ((high * 130) >> 8) - ((low * 90) >> 8) + ((wind * 140) >> 8), lum = 232 + ((sin(p2) * 24) >> 14);
-  const rough = k[0] < 0 ? 195 + ((k[0] * 105) >> 8) : 195 + ((k[0] * 60) >> 8);
+  const mx = 8300 - k[3] * 7 + ((sin(p1) * 500) >> 14), span = 256 + ((high * 130) >> 8) - ((low * 90) >> 8) - ((wind * 40) >> 8), lum = 232 + ((sin(p2) * 24) >> 14);
+  const rough = 195 - ((Math.max(0, -k[0]) * 105) >> 8);
   const cy = 78, cx = 30, nc = Math.floor((cy * 256 + 1408 - top) / 102); // where a stone falls
   for (let y = 0; y < H; y++) {
     const d = y * 256 + 128 - top; // from the far edge
@@ -98,17 +98,16 @@ export function draw(display, params) {
     const gust = (rough * (218 + ((sin(p3 + near * 90) * 64) >> 14))) >> 8;
     let n = 0, m = 0, reach = 2048; // how far to the side of the path the water can still be tilted to the moon
     for (let i = 0; i < WAVES; i++) {
-      const w = (LONG[i] * grow) >> 8, u = (w * (z >> 6) * fine) >> 18; // far waves are too fine to see one by one
-      const h = (((((TALL[i] * gust) >> 8) * (256 + ((k[0] * (i - 3) * (k[0] < 0 ? 22 : -8)) >> 8))) >> 8) * Math.floor(16777216 / (4096 + u * u))) >> 12;
+      const w = (LONG[i] * grow) >> 8, u = (w * (z >> 6) * 90) >> 18; // far waves are too fine to see one by one
+      const h = (((((TALL[i] * gust) >> 8) * (256 + ((k[0] * (i - 3) * (k[0] < 0 ? 22 : 0)) >> 8))) >> 8) * Math.floor(16777216 / (4096 + u * u))) >> 12;
       if (h < 8) continue;
-      const across = (SIDE[i] * (256 + ((wind * 220) >> 8))) >> 8; // wind turns the waves every way
-      by[n] = Math.imul((w * across * 22) >> 10, z), at[n] = (Math.imul(w * 2249, z) + wave[i] - Math.imul(by[n], 32)) | 0;
-      side[n] = (h * across) >> 10, reach += (Math.abs(side[n]) * 563) >> 8, tilt[n++] = h;
+      by[n] = Math.imul((w * SIDE[i] * 22) >> 10, z), at[n] = (Math.imul(w * 2249, z) + wave[i] - Math.imul(by[n], 32)) | 0;
+      side[n] = (h * SIDE[i]) >> 10, reach += (Math.abs(side[n]) * 563) >> 8, tilt[n++] = h;
       if (i < 4) m = n;
     }
     const turn = Math.floor(67108864 / (((4400 + near * 19) * span) >> 8)), az0 = (near - el) * 3; // one over how wide the path is here
     const keen = 256 + ((Math.min(near - ((Math.min(0, k[2]) * 60) >> 8), 235 - ((Math.max(0, k[2]) * 60) >> 8)) * (900 - wind)) >> 8), edge = Math.min(256, d >> 4); // the far edge is lost in the dark
-    const steep = 500 + near * 6, dark = Math.floor(4190208 / keen), lost = Math.max(0, 256 - near), slip = ((((sin(d * 13 + p0) * 800) >> 14) + ((sin(d * 29 - p2 * 3) * 520) >> 14)) * (90 + lost)) >> 8, calm = 256 - (((sin(d * 21 + p1 * 2) + sin(d * 9 - p3) + 32768) * 200) >> 24), bright = ((edge * calm) >> 8) * lum;
+    const steep = 300 + near * 7, dark = Math.floor(4190208 / keen), lost = Math.max(0, 256 - near), slip = (((((sin(d * 13 + p0) * 800) >> 14) + ((sin(d * 29 - p2 * 3) * 520) >> 14)) * (90 + lost)) >> 8) + ((((sin(d * 4 + p1 * 2) * wind) >> 8) * 3300) >> 14), calm = 256 - (((sin(d * 21 + p1 * 2) + sin(d * 9 - p3) + 32768) * 200) >> 24), bright = ((edge * calm) >> 8) * lum;
     let rings = 0;
     for (let i = 0; i < RINGS; i++) {
       const R = 16 + ((s.age[i] * 9) >> 2), r = Math.floor((nc * 256) / near), dv = ((y - cy) * r * 13) >> 8; // the ring's radius, eighths of an LED
