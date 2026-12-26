@@ -27,7 +27,7 @@ const GO = [4785000, 3304000, 2621000, 1253000, 945600, 1139000, 2392000, 201700
 const OPEN = [0, 41, 81, 0, 16, 0, 0, 90, 200, 0, 64]; // where each one opens, 256 to a turn
 const SWELL = [[230, 428, 49152], [-490, 282, 36044], [522, 636, 26214]]; // each swell: 65536ths of a turn for an LED across and down, and how high it is, 65536 to half a pearl
 const LAMP = 30 * 256, REACH = 1024; // how high the lamp hangs over the bed, 256ths of an LED, and how far its light goes, squared, in sixteens
-const DRY = [0x000000, 0x281c44, 0x90588c, 0xf8b8a4, 0xfff4e4], WET = [0x000000, 0x0c1c4c, 0x2848a4, 0x6090dc, 0xc0dcff]; // a pearl out of the water, and one under it, from unlit to lit
+const DRY = [0x000000, 0x2c1c1c, 0xa08068, 0xfce0bc, 0xfffcf0], WET = [0x000000, 0x042c40, 0x106884, 0x4cacc0, 0xbcf4f8]; // a pearl out of the water, and one under it, from unlit to lit
 const DROP = 78643, RUN = 37137, OVER = 300; // a tap: how deep its ring is, how far it runs in a tick, and when it is over
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -51,7 +51,7 @@ for (let i = 0; i <= 256; i++) { // a quarter of the sine from its powers, 2^24 
 SIN[1024] = SIN[512] = 0;
 for (let i = 0, g = 16777216; i < REACH; i++) POOL[i] = 5243 + mul(60293, g >> 8), g = m24(g, 16721296); // the light at each distance from the lamp
 for (let i = 0, g = 16777216; i < 168; i++) DIM[i] = g >> 16, g = m24(g, 16337040); // and through each depth of water
-for (let i = 0, a, b; i <= 256; i++) a = i * i, a = mul(a, a), a = mul(a, a), b = mul(a, a), a = mul(b, b), a = mul(a, a), SPARK[i] = mul(a, b); // the 40th power
+for (let i = 0, a, b; i <= 256; i++) a = i * i, a = mul(a, a), b = mul(a, a), SPARK[i] = mul(a, b); // the 12th power
 for (let i = 0; i < 512; i++) {
   const n = Math.min(3, i >> 7), t = (i - n * 128) * 2;
   LIT[i] = blend(DRY[n], DRY[n + 1], t), SUNK[i] = blend(WET[n], WET[n + 1], t);
@@ -84,7 +84,7 @@ function shape(s) { // only while the first knob turns
     s.HT[i] = h >> 4, s.OUT[i] = (h * flat) >> 12, s.FLAT[i] = flat, s.SIDE[i] = (a * n) >> 12, s.UP[i] = n;
   }
   for (let i = 0; i <= 256; i++) {
-    s.SH[i] = (mul(high, 6554) + ((i * mix(10486, 62259, low)) >> 8) + ((i * i * mul(high, 23593)) >> 16)) >> 7, s.SP[i] = mul(mul(high, 27525), SPARK[i]) >> 7;
+    s.SH[i] = (mul(high, 9830) + ((i * mix(10486, 62259, low)) >> 8) + ((i * i * mul(high, 23593)) >> 16)) >> 7, s.SP[i] = mul(mul(high, 19661), SPARK[i]) >> 7;
     s.WH[i] = (i * mix(40632, 52429, low)) >> 15, s.WP[i] = mul(mul(high, 13107), SPARK[i]) >> 7;
   }
 }
