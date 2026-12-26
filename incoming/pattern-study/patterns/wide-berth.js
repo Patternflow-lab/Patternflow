@@ -41,7 +41,7 @@ const FOLD = [
 ];
 const ROOM = [2000, 3200, 4500, 5200, 5800], OPEN = [50, 150, 248, 360, 540]; // how wide the band is where nothing opens it, 256ths of an LED, and how large the openings are, 256ths of what they mean to be, at five places of the first knob
 const NEAR = [256, 222, 236, 206, 226, 200, 226, 196], SIZE = [366, 620, 680, 620, 680, 620, 680, 232]; // how bright and how thick each line is, 256ths: the gold one first, then those to its right, and from the end back those to its left
-const WEIGHT = [40, 182, 300, 550, 1060]; // how thick they all are, 256ths of the thickness they open at, at five places of the third knob
+const WEIGHT = [40, 190, 312, 480, 1060]; // how thick they all are, 256ths of the thickness they open at, at five places of the third knob
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);

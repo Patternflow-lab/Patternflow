@@ -61,7 +61,7 @@ constexpr uint32_t FOLD[5][5] = {
 };
 constexpr int32_t ROOM[5] = {2000, 3200, 4500, 5200, 5800}, OPEN_[5] = {50, 150, 248, 360, 540};  // how wide the band is where nothing opens it, 256ths of an LED, and how large the openings are, 256ths of what they mean to be, at five places of the first knob
 constexpr int32_t NEAR_[8] = {256, 222, 236, 206, 226, 200, 226, 196}, SIZE_[8] = {366, 620, 680, 620, 680, 620, 680, 232};  // how bright and how thick each line is, 256ths: the gold one first, then those to its right, and from the end back those to its left
-constexpr int32_t WEIGHT[5] = {40, 182, 300, 550, 1060};  // how thick they all are, 256ths of the thickness they open at, at five places of the third knob
+constexpr int32_t WEIGHT[5] = {40, 190, 312, 480, 1060};  // how thick they all are, 256ths of the thickness they open at, at five places of the third knob
 
 float partK = 0.0f, linesK = 2.0f, weightK = 0.0f, tintK = 0.06f;  // where the Lab opens them
 
