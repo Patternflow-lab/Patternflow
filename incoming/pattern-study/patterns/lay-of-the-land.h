@@ -41,18 +41,18 @@ constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667;  // a tick is in mic
 constexpr uint32_t QUARTER = 1073741824u;
 struct Wave { uint32_t q, a; int32_t v, high, steep, hill[3]; };
 constexpr Wave WAVE[3] = {  // the three waves that bend the land: length as 2^32 over LEDs, direction from the way up, how fast it moves on in a tick, how high in 256ths of an LED, how steep in 256ths, and how much of it there is with the first knob at the left, in the middle and at the right
-  {22605091u, 95443718u, 729120, 4736, 157, {40, 210, 352}},
-  {39045157u, 3817748708u, -1093760, 2176, 124, {30, 200, 246}},
-  {61356676u, 835132529u, 1276000, 896, 80, {20, 200, 180}},
+  {22605091u, 95443718u, 546840, 4736, 157, {40, 210, 352}},
+  {39045157u, 3817748708u, -820320, 2176, 124, {30, 200, 246}},
+  {61356676u, 835132529u, 957000, 896, 80, {20, 200, 180}},
 };
 struct Ridge { int32_t over[3], glow[3], run[3], cool, lean, bend[3]; };
 constexpr int32_t NX = 17, NY = 33, N = 5, LEAD = 2;
 constexpr Ridge RIDGE[N] = {  // front to back, the lead in the middle: how far over it in LEDs, how bright and how far its light runs down in 16ths of an LED, each with the second knob at the left, in the middle and at the right; then how cool its light is, how it slants against the lead and how much of each wave it takes
-  {{-110, -54, -42}, {0, 120, 140}, {240, 240, 200}, 400, -20, {230, 180, 60}},
-  {{-88, -28, -21}, {0, 235, 235}, {360, 360, 280}, 160, 31, {256, 180, 64}},
-  {{0, 0, 0}, {256, 256, 256}, {1200, 520, 420}, 0, 0, {256, 256, 256}},
-  {{92, 23, 17}, {0, 190, 190}, {250, 250, 220}, 250, -64, {256, 205, 128}},
-  {{120, 44, 33}, {0, 110, 120}, {220, 220, 200}, 440, 26, {230, 180, 60}},
+  {{-110, -54, -42}, {0, 120, 140}, {400, 400, 300}, 400, -20, {230, 180, 60}},
+  {{-88, -28, -21}, {0, 235, 235}, {500, 500, 340}, 160, 31, {256, 180, 64}},
+  {{0, 0, 0}, {256, 256, 256}, {1200, 760, 500}, 0, 0, {256, 256, 256}},
+  {{92, 23, 17}, {0, 190, 190}, {460, 460, 310}, 250, -64, {256, 205, 128}},
+  {{120, 44, 33}, {0, 110, 120}, {380, 380, 270}, 440, 26, {230, 180, 60}},
 };
 constexpr uint32_t GOLD[5] = {0x000000, 0x40200c, 0xa85c1c, 0xeca444, 0xffe09c};
 constexpr uint32_t CORAL[5] = {0x000000, 0x4c1820, 0xb03840, 0xec7064, 0xffc0a0};
@@ -138,9 +138,9 @@ static inline uint32_t look(int32_t w, int32_t l, int32_t cool) {  // the colour
 static void step() {
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d >> 3; k_[i] += e ? e : (d > 0 ? 1 : 0); }
   run -= (run + 63) >> 6, rush += (run - rush) >> 4;  // a tap
-  for (int32_t i = 0; i < 3; i++) at_[i] += (uint32_t)(WAVE[i].v + rush * (i == 1 ? -36000 : 36000)), sway[i] += 309920u;
-  for (int32_t i = 0; i < N; i++) own[i] += 783840u;
-  turn += 565120u, roam += 674400u, along += 2600000u, drift += 200480u;
+  for (int32_t i = 0; i < 3; i++) at_[i] += (uint32_t)(WAVE[i].v + rush * (i == 1 ? -36000 : 36000)), sway[i] += 232440u;
+  for (int32_t i = 0; i < N; i++) own[i] += 587880u;
+  turn += 423840u, roam += 505800u, along += 2900000u, drift += 150360u;
 }
 
 void setup() {
@@ -256,7 +256,7 @@ void draw() {
   }
   const uint32_t up = 2648563166u - (uint32_t)(k_[2] * 3728270) - (uint32_t)(sine(turn) * 18928);  // the way that is up
   const int32_t cx = cosine(up), cy = sine(up);
-  F.cx = cx, F.cy = cy, F.bx = (uint32_t)(-cy * 1147), F.by = (uint32_t)(cx * 1147);
+  F.cx = cx, F.cy = cy, F.bx = (uint32_t)(-cy * 800), F.by = (uint32_t)(cx * 800);
   for (int32_t i = 0; i < 3; i++) {
     const Wave& w = WAVE[i];
     const uint32_t a = up - w.a - (uint32_t)(sine(sway[i]) * 13107);

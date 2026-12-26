@@ -38,16 +38,16 @@ for (let i = 0; i < 256; i++) SWELL[i] = 124 + ((smooth(-4096, 4096, SIN[i * 4])
 const SHORT = new Int32Array(257); // where it is dimmer it runs less far down
 for (let i = 0; i <= 256; i++) SHORT[i] = Math.floor(26843546 / (3604 + 15 * i));
 const WAVE = [ // the three waves that bend the land: length as 2^32 over LEDs, direction from the way up, how fast it moves on in a tick, how high in 256ths of an LED, how steep in 256ths, and how much of it there is with the first knob at the left, in the middle and at the right
-  { q: 22605091, a: 95443718, v: 729120, high: 4736, steep: 157, hill: [40, 210, 352] },
-  { q: 39045157, a: -477218588, v: -1093760, high: 2176, steep: 124, hill: [30, 200, 246] },
-  { q: 61356676, a: 835132529, v: 1276000, high: 896, steep: 80, hill: [20, 200, 180] },
+  { q: 22605091, a: 95443718, v: 546840, high: 4736, steep: 157, hill: [40, 210, 352] },
+  { q: 39045157, a: -477218588, v: -820320, high: 2176, steep: 124, hill: [30, 200, 246] },
+  { q: 61356676, a: 835132529, v: 957000, high: 896, steep: 80, hill: [20, 200, 180] },
 ];
 const RIDGE = [ // front to back, the lead in the middle: how far over it in LEDs, how bright and how far its light runs down in 16ths of an LED, each with the second knob at the left, in the middle and at the right; then how cool its light is, how it slants against the lead and how much of each wave it takes
-  { over: [-110, -54, -42], glow: [0, 120, 140], run: [240, 240, 200], cool: 400, lean: -20, bend: [230, 180, 60] },
-  { over: [-88, -28, -21], glow: [0, 235, 235], run: [360, 360, 280], cool: 160, lean: 31, bend: [256, 180, 64] },
-  { over: [0, 0, 0], glow: [256, 256, 256], run: [1200, 520, 420], cool: 0, lean: 0, bend: [256, 256, 256] },
-  { over: [92, 23, 17], glow: [0, 190, 190], run: [250, 250, 220], cool: 250, lean: -64, bend: [256, 205, 128] },
-  { over: [120, 44, 33], glow: [0, 110, 120], run: [220, 220, 200], cool: 440, lean: 26, bend: [230, 180, 60] },
+  { over: [-110, -54, -42], glow: [0, 120, 140], run: [400, 400, 300], cool: 400, lean: -20, bend: [230, 180, 60] },
+  { over: [-88, -28, -21], glow: [0, 235, 235], run: [500, 500, 340], cool: 160, lean: 31, bend: [256, 180, 64] },
+  { over: [0, 0, 0], glow: [256, 256, 256], run: [1200, 760, 500], cool: 0, lean: 0, bend: [256, 256, 256] },
+  { over: [92, 23, 17], glow: [0, 190, 190], run: [460, 460, 310], cool: 250, lean: -64, bend: [256, 205, 128] },
+  { over: [120, 44, 33], glow: [0, 110, 120], run: [380, 380, 270], cool: 440, lean: 26, bend: [230, 180, 60] },
 ];
 const GOLD = [0x000000, 0x40200c, 0xa85c1c, 0xeca444, 0xffe09c], CORAL = [0x000000, 0x4c1820, 0xb03840, 0xec7064, 0xffc0a0], PLUM = [0x000000, 0x361236, 0x7c2f72, 0xb45fa0, 0xdc9ac4], LILAC = [0x000000, 0x30205c, 0x7c5cb0, 0xbc9ce0, 0xecdcfc], PEARL = [0x000000, 0x441828, 0xb4505c, 0xf8a488, 0xffe2c0], ORCHID = [0x000000, 0x2e0f4c, 0x722e98, 0xaa5ac2, 0xd49ae0], INDIGO = [0x000000, 0x1c1452, 0x462d98, 0x7054c2, 0xa48ad8], APRICOT = [0x000000, 0x4a1818, 0xb84434, 0xf48a58, 0xffd09c];
 const ROSE = [0x000000, 0x471637, 0x9f2f61, 0xd16579, 0xe19f8e], VIOLET = [0x000000, 0x2b1350, 0x5c3499, 0x8f62c4, 0xbd98dc], ICE = [0x000000, 0x10303c, 0x3088a0, 0x74ccdc, 0xd4f8f4], LAKE = [0x000000, 0x121c51, 0x22509e, 0x3c86d2, 0x90ccec];
@@ -84,9 +84,9 @@ function step(s) {
   const { k } = s;
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 3 || (d > 0 ? 1 : 0); }
   s.run -= (s.run + 63) >> 6, s.rush += (s.run - s.rush) >> 4; // a tap
-  for (let i = 0; i < 3; i++) s.at[i] += WAVE[i].v + s.rush * (i === 1 ? -36000 : 36000), s.sway[i] += 309920;
-  for (let i = 0; i < N; i++) s.own[i] += 783840;
-  s.turn = (s.turn + 565120) | 0, s.roam = (s.roam + 674400) | 0, s.along = (s.along + 2600000) | 0, s.drift = (s.drift + 200480) | 0;
+  for (let i = 0; i < 3; i++) s.at[i] += WAVE[i].v + s.rush * (i === 1 ? -36000 : 36000), s.sway[i] += 232440;
+  for (let i = 0; i < N; i++) s.own[i] += 587880;
+  s.turn = (s.turn + 423840) | 0, s.roam = (s.roam + 505800) | 0, s.along = (s.along + 2900000) | 0, s.drift = (s.drift + 150360) | 0;
 }
 export function setup(params) { params.st = newState(); }
 export function update(dt, input, params) {
@@ -170,7 +170,7 @@ export function draw(display, params) {
   const s = params.st, { k, tint: T } = s;
   if (s.hue !== k[3]) s.hue = k[3], tint(T, k[3]);
   const up = (2648563166 - k[2] * 3728270 - sine(s.turn) * 18928) | 0, cx = cosine(up), cy = sine(up); // the way that is up
-  F.cx = cx, F.cy = cy, F.bx = -cy * 1147, F.by = cx * 1147, F.along = s.along;
+  F.cx = cx, F.cy = cy, F.bx = -cy * 800, F.by = cx * 800, F.along = s.along;
   for (let i = 0; i < 3; i++) {
     const w = WAVE[i], a = (up - w.a - sine(s.sway[i]) * 13107) | 0, c = cosine(a), d = sine(a);
     F.wx[i] = c, F.wy[i] = d, F.dx[i] = Math.floor((w.q * c) / 32768), F.dy[i] = Math.floor((w.q * d) / 32768), F.at[i] = s.at[i], F.hill[i] = k[0] < 0 ? mix(w.hill[1], w.hill[0], -k[0]) : mix(w.hill[1], w.hill[2], k[0]);
