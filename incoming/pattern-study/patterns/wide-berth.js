@@ -11,9 +11,9 @@
 // ===============================
 // @matrix 64x128
 // @knobs Part=-1..1, Lines=0..6, Wave=-1..1, Tint=-1..1
-// Knob 1: Part. How far the lines part. At -1 they run side by side and hardly move over; at 0 they part round a few openings as long as a third of the panel; at 1 one opening takes the whole panel and pushes them out to its edges.
+// Knob 1: Part. How far the lines part. At -1 they run side by side and nothing comes between them; at 0 they part round openings about half as long as the panel; at 1 one opening takes the whole panel and pushes them out to its edges.
 // Knob 2: Lines. How many. At 0 two or three, far apart; at 2, where it opens, four or five; at 6 nine, close together.
-// Knob 3: Wave. How far they swing from side to side, all together. At -1 they hang straight; at 0 they sway a little; at 1 they run in one wide S that nearly crosses the panel.
+// Knob 3: Wave. How far they swing from side to side, all together. At -1 they hang straight; at 0 they sway a little; at 1 they run in one wide S, 45 LEDs from side to side.
 // Knob 4: Tint. The colours, both at once. At -1 lime lines and blue light between them; at 0 green and violet; at 1 blue lines and rose light.
 // Buttons: K1 tap makes every opening spring wide at once and push the lines together; they swing back and settle in a few seconds.
 //
@@ -179,7 +179,7 @@ export function draw(display, params) {
       const m = Math.abs(X[o + n + MOST] - X[o + n - MOST]) >> 1, fx = (v - lx) >> 4, pool = POOL[Math.min(1023, (fx * fx + fy2) >> 10)];
       const light = low + ((pool * strong) >> 16), room = next - v;
       // where the next line is further off than it was, light runs into the opening, brightest at this line and gone by the next
-      const full = room > g ? Math.min(800, (light * Math.min(512, ((room - g) * per) >> 12)) >> 8) : 0;
+      const full = room > g ? clip((light * Math.min(512, (((room - g) * per) >> 12) - 24)) >> 8, 0, 800) : 0;
       if (full > 30) {
         const inv = div(4194304, room), x0 = Math.max(0, (v + 255) >> 8), x1 = Math.min(W - 1, next >> 8);
         for (let x = x0; x <= x1; x++) { const q = 256 - (((x * 256 - v) * inv) >> 14); fold[x] = (full * q * q) >> 16; }

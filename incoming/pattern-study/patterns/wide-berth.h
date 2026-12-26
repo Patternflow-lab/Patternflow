@@ -12,11 +12,11 @@
 // Cost. A tick, 60 a second, moves four knobs, five slow angles and four
 // openings, a few sums each. A frame first works out where every line is on
 // each of 130 rows: two sines a row, and for each opening that reaches the row,
-// two of them or so, a division, and for each of 8 lines, or 16 when they are
-// close, a division, a look-up and a multiply. Then each line on the panel is
-// drawn row by row: a look-up for the lamp, a division, and five LEDs at two
-// multiplies and a look-up each. An opening adds a division and three
-// multiplies an LED. An LED ends as one look-up in each of two tables of 256
+// two of them or so, a division, and for each of 8 lines, 14 when they are
+// close and 20 when they swing wide as well, a division, a look-up and a
+// multiply. Then each line on the panel is drawn row by row: a look-up for the
+// lamp, a division, and five LEDs at two multiplies and a look-up each. An
+// opening adds a division and three multiplies an LED. An LED ends as one look-up in each of two tables of 256
 // colours, added. The tables are mixed again only while the fourth knob turns.
 // Nothing here is a float but the knobs, and nothing is allocated after setup().
 
@@ -243,7 +243,7 @@ void draw() {
       const int32_t m = iabs(L[n + MOST] - L[n - MOST]) >> 1, fx = (v - lx) >> 4, pool = POOL[imin(1023, (fx * fx + fy2) >> 10)];
       const int32_t light = low + ((pool * strong) >> 16), room = next - v;
       // where the next line is further off than it was, light runs into the opening, brightest at this line and gone by the next
-      const int32_t full = room > g ? imin(800, (light * imin(512, ((room - g) * per) >> 12)) >> 8) : 0;
+      const int32_t full = room > g ? clip((light * imin(512, (((room - g) * per) >> 12) - 24)) >> 8, 0, 800) : 0;
       if (full > 30) {
         const int32_t inv = 4194304 / room, x1 = imin(W_ - 1, next >> 8);
         for (int32_t x = imax(0, (v + 255) >> 8); x <= x1; x++) {
