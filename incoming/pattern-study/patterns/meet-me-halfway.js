@@ -34,11 +34,11 @@ const sin = (a) => { const i = (a >> 6) & 1023; return SIN[i] + (((SIN[i + 1] - 
 const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
 const BELL = Int32Array.from({ length: 64 }, (_, i) => { const t = 256 - ((i * i) >> 3); return t > 0 ? (t * t) >> 8 : 0; }); // a soft bump, by 45ths of its reach, 256ths
 const REC = Int32Array.from({ length: 512 }, (_, i) => Math.floor(1048576 / (i * 32 + 64)));
-const LAMP = Int32Array.from({ length: W }, (_, u) => { const x = Math.min(18, u < 32 ? u : 63 - u); return 62 + ((x * x * (54 - 2 * x) * 278) >> 14); }); // the light falls a third of the way in and goes down towards the two sides, 256ths
+const LAMP = Int32Array.from({ length: W / 2 + 2 }, (_, i) => { const x = clip(i < 17 ? 2 * i - 2 : 65 - 2 * i, 0, 18); return 62 + ((x * x * (54 - 2 * x) * 312) >> 14); }); // the light falls some way in and goes down towards the two sides, for each place across, 256ths
 const LEFT = [ // what a depth of smoke looks like going up, for five places of the last knob
   [0x000000, 0x0e2e29, 0x276d5a, 0x58b18e, 0xe1f1d2], // sea green
+  [0x000000, 0x0d2c2b, 0x256d60, 0x53b093, 0xe1f1d5], // jade
   [0x000000, 0x0d2b31, 0x246e66, 0x4db097, 0xdff0d4], // green teal
-  [0x000000, 0x0c2830, 0x20676f, 0x46a9a2, 0xdeefd9], // teal
   [0x000000, 0x11263e, 0x245c7c, 0x469ab5, 0xd8ece4], // lagoon
   [0x000000, 0x12203d, 0x2a4d7c, 0x598ab9, 0xd7e6f0], // blue
 ], RIGHT = [
@@ -49,7 +49,7 @@ const LEFT = [ // what a depth of smoke looks like going up, for five places of 
   [0x000000, 0x1e1439, 0x4f427b, 0x9583bf, 0xece0f5], // lilac
 ];
 const ints = (n) => new Int32Array(n);
-const newState = () => ({ acc: 0, first: 1, half: 0, n: 0, puff: 0, jolt: 0, gone: 0, hue: -1000, k: ints(4), want: ints(4), u: ints(NN), v: ints(NN), u2: ints(NN), v2: ints(NN), w: ints(NN), p: ints(NN), was: new Uint32Array(ND), now: new Uint32Array(ND), next: new Uint32Array(ND), ph: new Uint32Array(NS * 3), on: ints(NS), open: ints(NS), gust: ints(NS), rows: [new Uint32Array(W + 2), new Uint32Array(W + 2), new Uint32Array(W + 2)], one: new Uint32Array(1024), two: new Uint32Array(1024) });
+const newState = () => ({ acc: 0, first: 1, half: 0, n: 0, puff: 0, jolt: 0, gone: 0, hue: -1000, k: ints(4), want: ints(4), u: ints(NN), v: ints(NN), u2: ints(NN), v2: ints(NN), w: ints(NN), p: ints(NN), was: new Uint32Array(ND), now: new Uint32Array(ND), next: new Uint32Array(ND), ph: new Uint32Array(NS * 3), on: ints(NS), open: ints(NS), gust: ints(NS), rows: [new Uint32Array(W / 2 + 2), new Uint32Array(W / 2 + 2), new Uint32Array(W / 2 + 2)], one: new Uint32Array(1024), two: new Uint32Array(1024) });
 
 // The colours of 1024 depths of smoke, t 256ths of the way from A to B.
 function ramp(C, A, B, t) {
@@ -86,7 +86,7 @@ function blow(s) {
   for (let i = 0; i < NS * 3; i++) ph[i] += RATE[i];
   s.puff -= (s.puff >> 3) + (s.puff > 0 ? 1 : 0);
   carry(s, 1);
-  const at = (i) => sin(ph[i] >>> 16), lift = k[0] * 2, curl = 50 + ((k[2] * 110) >> 8), thick = 120 - ((k[2] * 120) >> 8), jolt = s.jolt;
+  const at = (i) => sin(ph[i] >>> 16), lift = k[0] * 2, curl = 50 + ((k[2] * 110) >> 8);
   // The air carries itself: each cell looks back up the wind, u and v in 4096ths of a cell a step.
   for (let y = 1; y < NY - 1; y++) for (let x = 1, n = y * NX + 1; x < NX - 1; x++, n++) {
     const bx = clip((x << 12) - u[n], 2048, (NX - 2) * 4096 + 2047), by = clip((y << 12) - v[n], 2048, (NY - 2) * 4096 + 2047), i = (by >> 12) * NX + (bx >> 12), f = (bx & 4095) >> 4, g = (by & 4095) >> 4;
@@ -101,7 +101,7 @@ function blow(s) {
     const open = clip(s.want[1] * 2 - j * 256, 0, 256); // 256ths of a stream
     s.gust[j] += (Math.max(0, open - s.open[j]) << 5) - (s.gust[j] >> 3), s.open[j] = open; // one that has just opened comes in fast
     if (open < 8 && s.on[j] > 8) s.gone = 1;
-    s.on[j] += (((open * clip(210 + ((at(j + 12) * 80) >> 14), 150, 256)) >> 8) - s.on[j]) >> 2;
+    s.on[j] += (((open * clip(225 + ((at(j + 12) * 60) >> 14), 180, 256)) >> 8) - s.on[j]) >> 2;
     if (s.on[j] < 8) continue;
     const left = !(j & 1), cy = HIGH[j] * 256 + ((at(j) * 2400) >> 14), aim = ((at(j + 6) * 840) >> 14) - lift, push = 6000 + s.puff + s.gust[j];
     for (let y = Math.max(1, (cy >> 8) - 9); y <= Math.min(NY - 2, (cy >> 8) + 9); y++) for (let c = 0; c < 4; c++) {
@@ -115,6 +115,12 @@ function blow(s) {
     const gx = Math.abs(w[n + 1]) - Math.abs(w[n - 1]), gy = Math.abs(w[n + NX]) - Math.abs(w[n - NX]), r = REC[Math.min(511, (Math.abs(gx) + Math.abs(gy)) >> 5)], f = (w[n] * curl) >> 9;
     u2[n] += (((gy * r) >> 10) * f) >> 10, v2[n] -= (((gx * r) >> 10) * f) >> 10;
   }
+}
+
+// The second half: how thick the air is, and what it cannot do.
+function settle(s) {
+  const { k, u, v, u2, v2, w, p, ph, jolt } = s, thick = 120 - ((k[2] * 120) >> 8);
+  carry(s, 1 + H / 2);
   // Thick air drags its neighbours along.
   if (thick) for (let y = 1; y < NY - 1; y++) for (let x = 1, n = y * NX + 1; x < NX - 1; x++, n++) {
     u2[n] += ((((u2[n - 1] + u2[n + 1] + u2[n - NX] + u2[n + NX]) >> 2) - u2[n]) * thick) >> 8;
@@ -124,14 +130,9 @@ function blow(s) {
   if (jolt > 3) for (let y = 1; y < NY - 1; y++) for (let x = 1, n = y * NX + 1; x < NX - 1; x++, n++) {
     u2[n] += (sin((y * 9100 + x * 2300 + s.n * 3400) & 65535) * jolt) >> 11, v2[n] += (sin((x * 9700 - y * 2900 + s.n * 2600) & 65535) * jolt) >> 11;
   }
-}
-
-// The second half: no air is made and none is lost. Where more comes into a cell than leaves it, the pressure grows until it does not.
-function settle(s) {
-  const { u, v, u2, v2, w, p, ph } = s;
-  carry(s, 1 + H / 2);
+  // No air is made and none is lost: where more comes into a cell than leaves it, the pressure grows until it does not.
   for (let y = 1; y < NY - 1; y++) for (let x = 1, n = y * NX + 1; x < NX - 1; x++, n++) w[n] = (u2[n + 1] - u2[n - 1] + v2[n + NX] - v2[n - NX]) >> 1;
-  for (let i = 0; i < 12; i++) for (let y = 1; y < NY - 1; y++) for (let x = 1 + ((y + i) & 1), n = y * NX + x; x < NX - 1; x += 2, n += 2) p[n] += ((p[n - 1] + p[n + 1] + p[n - NX] + p[n + NX] - w[n] - 4 * p[n]) * 27 + 32) >> 6; // the white squares, then the black
+  for (let i = 0; i < 8; i++) for (let y = 1; y < NY - 1; y++) for (let x = 1 + ((y + i) & 1), n = y * NX + x; x < NX - 1; x += 2, n += 2) p[n] += ((p[n - 1] + p[n + 1] + p[n - NX] + p[n + NX] - w[n] - 4 * p[n]) * 27 + 32) >> 6; // the white squares, then the black
   for (let y = 1; y < NY - 1; y++) for (let x = 1, n = y * NX + 1; x < NX - 1; x++, n++) u2[n] -= (p[n + 1] - p[n - 1]) >> 1, v2[n] -= (p[n + NX] - p[n - NX]) >> 1;
   s.u = u2, s.v = v2, s.u2 = u, s.v2 = v;
   // And more smoke comes in, out of sight.
@@ -139,7 +140,7 @@ function settle(s) {
   for (let j = 0; j < NS; j++) if (s.on[j] >= 8) {
     const left = !(j & 1), cy = HIGH[j] * 512 + ((sin(ph[j] >>> 16) * 4800) >> 14);
     for (let y = Math.max(1, (cy >> 8) - 20); y <= Math.min(H, (cy >> 8) + 20); y++) for (let c = 0; c < 3; c++) {
-      const m = y * NX + (left ? 1 + c : NX - 2 - c), e = (BELL[Math.min(63, (Math.abs(y * 256 - cy) * 560) >> 16)] * s.on[j]) >> 5, z = left ? b[m] >>> 16 : b[m] & 2047, t = z + (((e - z) * (3 - c)) >> 2); // densest along the middle of the stream
+      const m = y * NX + (left ? 1 + c : NX - 2 - c), e = (BELL[Math.min(63, (Math.abs(y * 256 - cy) * 560) >> 16)] * s.on[j]) >> 5, z = left ? b[m] >>> 16 : b[m] & 2047, t = z + ((Math.max(0, e - z) * (3 - c)) >> 2); // densest along the middle of the stream
       b[m] = left ? ((t << 16) | (b[m] & 2047)) >>> 0 : ((b[m] & 0x07ff0000) | t) >>> 0;
     }
   }
@@ -159,7 +160,7 @@ export function update(dt, input, params) {
   if (s.first) {
     s.first = 0;
     const seed = Math.floor(Math.random() * 4294967296) | 0;
-    for (let i = 0; i < NS * 3; i++) s.ph[i] = hash(seed + i);
+    for (let i = 0; i < NS * 3; i++) s.ph[i] = i > 1 ? hash(seed + i) : (i ? 200000000 : 2350000000) + (hash(seed + i) >>> 3); // it starts with the middle two coming at each other
     s.k.set(s.want);
     for (let i = 0; i < 240; i++) step(s); // eight seconds, until the smoke has crossed the panel
   }
@@ -170,7 +171,7 @@ export function update(dt, input, params) {
 
 const over = (a, b) => a + b - ((a * b + 128) >> 8); // two lights on one LED, which never pass white
 // How brightly a depth h of smoke shines, where g is the depth two LEDs up and to the left of it, which is where the light comes from.
-const lit = (h, g, lamp) => Math.min(1023, (Math.max(0, ((h * clip(256 + ((h - g) >> 2), 170, 400)) >> 8) - 200) * lamp) >> 8);
+const lit = (h, g, lamp) => (h < 192 ? 0 : Math.min(1023, (Math.max(0, ((h * clip(256 + ((h - g) >> 2), 170, 400)) >> 8) - 300) * lamp) >> 8));
 
 export function draw(display, params) {
   const s = params.st, { one, two, rows } = s, a = s.was, b = s.now, f = Math.min(32, ((s.half * TICK + s.acc) * 63) >> 17); // how far it has come from the step before to this one, 32nds
@@ -181,14 +182,17 @@ export function draw(display, params) {
   }
   for (let v = 0; v < H; v++) {
     const R = rows[v % 3], Q = v > 1 ? rows[(v + 1) % 3] : R; // this row and the one two above it
-    let m = (v + 1) * NX + M, t = 0, z = ((Math.imul(a[m], 32 - f) + Math.imul(b[m], f) + 0x00100010) >>> 5) & LANES;
-    for (let u = 0; u < W + 2; u += 2) t = z, m++, z = ((Math.imul(a[m], 32 - f) + Math.imul(b[m], f) + 0x00100010) >>> 5) & LANES, R[u] = t, R[u + 1] = ((t + z) >>> 1) & LANES;
-    for (let u = 0; u < W; u++) {
-      const z = R[u + 2], o = Q[u];
-      if (!z) continue;
-      const p = one[lit(z >>> 16, o >>> 16, LAMP[u])], q = two[lit(z & 2047, o & 2047, LAMP[u])];
-      const c = !q ? p : !p ? q : (over(p >> 16, q >> 16) << 16) | (over((p >> 8) & 255, (q >> 8) & 255) << 8) | over(p & 255, q & 255);
-      if (c) display.setPixel(u, v, c >> 16, (c >> 8) & 255, c & 255);
+    for (let i = 0, m = (v + 1) * NX + M; i < W / 2 + 2; i++, m++) R[i] = ((Math.imul(a[m], 32 - f) + Math.imul(b[m], f) + 0x00100010) >>> 5) & LANES;
+    let from = 0, to = 0; // the light of both kinds at one place of the smoke and at the next
+    for (let u = -2; u < W; u += 2) {
+      const i = (u >> 1) + 2, z = R[i], g = Q[i - 1];
+      from = to, to = (lit(z >>> 16, g >>> 16, LAMP[i]) << 16) | lit(z & 2047, g & 2047, LAMP[i]);
+      if (u < 0 || !(from | to)) continue;
+      for (let c = 0; c < 2; c++) {
+        const l = c ? (from + to) >> 1 : from, p = one[(l >> 16) & 1023], q = two[l & 1023];
+        const k = !q ? p : !p ? q : (over(p >> 16, q >> 16) << 16) | (over((p >> 8) & 255, (q >> 8) & 255) << 8) | over(p & 255, q & 255);
+        if (k) display.setPixel(u + c, v, k >> 16, (k >> 8) & 255, k & 255);
+      }
     }
   }
 }

@@ -37,8 +37,8 @@ constexpr int32_t HIGH_[NS] = {37, 28, 10, 56, 62, 3};  // where they come in, i
 constexpr uint32_t RATE[NS * 3] = {5970000u, 7750000u, 6670000u, 7260000u, 5480000u, 6940000u, 8400000u, 10070000u, 9150000u, 8070000u, 9530000u, 8720000u, 1800000u, 2200000u, 2600000u, 1400000u, 2000000u, 1600000u};  // how fast each one's place, aim and strength go round, 4294967296ths of a turn in a step
 constexpr uint32_t LEFT_[5][5] = {  // what a depth of smoke looks like going up, for five places of the last knob
   {0x000000, 0x0e2e29, 0x276d5a, 0x58b18e, 0xe1f1d2}, // sea green
+  {0x000000, 0x0d2c2b, 0x256d60, 0x53b093, 0xe1f1d5}, // jade
   {0x000000, 0x0d2b31, 0x246e66, 0x4db097, 0xdff0d4}, // green teal
-  {0x000000, 0x0c2830, 0x20676f, 0x46a9a2, 0xdeefd9}, // teal
   {0x000000, 0x11263e, 0x245c7c, 0x469ab5, 0xd8ece4}, // lagoon
   {0x000000, 0x12203d, 0x2a4d7c, 0x598ab9, 0xd7e6f0}, // blue
 };
@@ -52,12 +52,12 @@ constexpr uint32_t RIGHT_[5][5] = {
 
 float liftK = 0.0f, pairsK = 2.0f, curlK = 0.0f, hueK = 0.06f;  // where the Lab opens them
 
-static int16_t SIN[1025], BELL[64], REC[512], LAMP[W_];
+static int16_t SIN[1025], BELL[64], REC[512], LAMP[W_ / 2 + 2];
 static int32_t p_[NN], w_[NN];  // the pressure and what it has to undo are read the most, so they stay in fast memory
 static int16_t *u_ = nullptr, *v_ = nullptr, *u2 = nullptr, *v2 = nullptr;
 static uint32_t *before = nullptr, *now_ = nullptr, *next_ = nullptr, *one = nullptr, *two = nullptr;
-static uint32_t ph[NS * 3], rows[3][W_ + 2];
-static int32_t k_[4], want[4], on[NS], opened[NS], gust[NS], acc = 0, puff = 0, hue = -1000, half = 0;
+static uint32_t ph[NS * 3], rows[3][W_ / 2 + 2];
+static int32_t k_[4], want[4], on[NS], opened[NS], gust[NS], acc = 0, puff = 0, hue = -1000, half = 0, jolt = 0;
 static uint32_t steps = 0;
 static bool first = true, ready = false, gone = false;
 
@@ -109,14 +109,14 @@ void setup() {
     BELL[i] = (int16_t)(t > 0 ? (t * t) >> 8 : 0);
   }
   for (int32_t i = 0; i < 512; i++) REC[i] = (int16_t)(1048576 / (i * 32 + 64));
-  for (int32_t u = 0; u < W_; u++) {  // the light falls some way in and goes down towards the two sides, 256ths
-    const int32_t x = imin(18, u < 32 ? u : 63 - u);
-    LAMP[u] = (int16_t)(62 + ((x * x * (54 - 2 * x) * 278) >> 14));
+  for (int32_t i = 0; i < W_ / 2 + 2; i++) {  // the light falls some way in and goes down towards the two sides, for each place across, 256ths
+    const int32_t x = clip(i < 17 ? 2 * i - 2 : 65 - 2 * i, 0, 18);
+    LAMP[i] = (int16_t)(62 + ((x * x * (54 - 2 * x) * 312) >> 14));
   }
   for (int32_t i = 0; i < NN; i++) u_[i] = v_[i] = u2[i] = v2[i] = 0;
   for (int32_t i = 0; i < ND; i++) before[i] = now_[i] = next_[i] = 0;
   memset(p_, 0, sizeof(p_)), memset(on, 0, sizeof(on)), memset(opened, 0, sizeof(opened)), memset(gust, 0, sizeof(gust));
-  first = true, gone = false, acc = 0, puff = 0, hue = -1000, half = 0, steps = 0;
+  first = true, gone = false, acc = 0, puff = 0, hue = -1000, half = 0, jolt = 0, steps = 0;
 }
 
 // The air carries the smoke, which thins as it goes: half the panel's rows from y0 on. A place looks back by a slightly different part of an LED every step, so that rounding never piles up into lines.
@@ -146,7 +146,7 @@ static inline int32_t between(const int16_t* a, int32_t f, int32_t g) {  // of f
 // The first half of a step: what pushes the air.
 static void blow() {
   steps++;
-  const int32_t jolt = mag(want[2] - k_[2]);
+  jolt = mag(want[2] - k_[2]);
   for (int32_t i = 0; i < 4; i++) {
     const int32_t e = want[i] - k_[i], d = e >> 1;
     k_[i] += d ? d : e > 0 ? 1 : 0;
@@ -154,7 +154,7 @@ static void blow() {
   for (int32_t i = 0; i < NS * 3; i++) ph[i] += RATE[i];
   puff -= (puff >> 3) + (puff > 0 ? 1 : 0);
   carry(1);
-  const int32_t lift = k_[0] * 2, curl = 50 + ((k_[2] * 110) >> 8), thick = 120 - ((k_[2] * 120) >> 8);
+  const int32_t lift = k_[0] * 2, curl = 50 + ((k_[2] * 110) >> 8);
   // The air carries itself: each cell looks back up the wind, u and v in 4096ths of a cell a step.
   for (int32_t y = 1; y < NY - 1; y++) for (int32_t x = 1, n = y * NX + 1; x < NX - 1; x++, n++) {
     const int32_t bx = clip((x << 12) - u_[n], 2048, (NX - 2) * 4096 + 2047), by = clip((y << 12) - v_[n], 2048, (NY - 2) * 4096 + 2047), i = (by >> 12) * NX + (bx >> 12), f = (bx & 4095) >> 4, g = (by & 4095) >> 4;
@@ -166,7 +166,7 @@ static void blow() {
     const int32_t open = clip(want[1] * 2 - j * 256, 0, 256);  // 256ths of a stream
     gust[j] += (imax(0, open - opened[j]) << 5) - (gust[j] >> 3), opened[j] = open;  // one that has just opened comes in fast
     if (open < 8 && on[j] > 8) gone = true;
-    on[j] += (((open * clip(210 + ((at(j + 12) * 80) >> 14), 150, 256)) >> 8) - on[j]) >> 2;
+    on[j] += (((open * clip(225 + ((at(j + 12) * 60) >> 14), 180, 256)) >> 8) - on[j]) >> 2;
     if (on[j] < 8) continue;
     const bool left = !(j & 1);
     const int32_t cy = HIGH_[j] * 256 + ((at(j) * 2400) >> 14), aim = ((at(j + 6) * 840) >> 14) - lift, push = 6000 + puff + gust[j];
@@ -181,6 +181,12 @@ static void blow() {
     const int32_t gx = mag(w_[n + 1]) - mag(w_[n - 1]), gy = mag(w_[n + NX]) - mag(w_[n - NX]), r = REC[imin(511, (mag(gx) + mag(gy)) >> 5)], f = (w_[n] * curl) >> 9;
     u2[n] = (int16_t)(u2[n] + ((((gy * r) >> 10) * f) >> 10)), v2[n] = (int16_t)(v2[n] - ((((gx * r) >> 10) * f) >> 10));
   }
+}
+
+// The second half: how thick the air is, and what it cannot do.
+static void settle() {
+  carry(1 + H_ / 2);
+  const int32_t thick = 120 - ((k_[2] * 120) >> 8);
   // Thick air drags its neighbours along.
   if (thick) for (int32_t y = 1; y < NY - 1; y++) for (int32_t x = 1, n = y * NX + 1; x < NX - 1; x++, n++) {
     u2[n] = (int16_t)(u2[n] + (((((u2[n - 1] + u2[n + 1] + u2[n - NX] + u2[n + NX]) >> 2) - u2[n]) * thick) >> 8));
@@ -193,13 +199,9 @@ static void blow() {
       u2[n] = (int16_t)(u2[n] + ((sin14((y * 9100 + x * 2300 + a) & 65535) * jolt) >> 11)), v2[n] = (int16_t)(v2[n] + ((sin14((x * 9700 - y * 2900 + b) & 65535) * jolt) >> 11));
     }
   }
-}
-
-// The second half: no air is made and none is lost. Where more comes into a cell than leaves it, the pressure grows until it does not.
-static void settle() {
-  carry(1 + H_ / 2);
+  // No air is made and none is lost: where more comes into a cell than leaves it, the pressure grows until it does not.
   for (int32_t y = 1; y < NY - 1; y++) for (int32_t x = 1, n = y * NX + 1; x < NX - 1; x++, n++) w_[n] = (u2[n + 1] - u2[n - 1] + v2[n + NX] - v2[n - NX]) >> 1;
-  for (int32_t i = 0; i < 12; i++) for (int32_t y = 1; y < NY - 1; y++) {  // the white squares, then the black
+  for (int32_t i = 0; i < 8; i++) for (int32_t y = 1; y < NY - 1; y++) {  // the white squares, then the black
     const int32_t x = 1 + ((y + i) & 1);
     int32_t* c = p_ + y * NX + x;
     const int32_t* d = w_ + y * NX + x;
@@ -217,7 +219,7 @@ static void settle() {
       for (int32_t c = 0; c < 3; c++) {
         uint32_t& b = next_[y * NX + (left ? 1 + c : NX - 2 - c)];
         const int32_t z = (int32_t)(left ? b >> 16 : b & 2047u);
-        const uint32_t t = (uint32_t)(z + (((e - z) * (3 - c)) >> 2));
+        const uint32_t t = (uint32_t)(z + ((imax(0, e - z) * (3 - c)) >> 2));
         b = left ? (t << 16) | (b & 2047u) : (b & 0x07ff0000u) | t;
       }
     }
@@ -245,7 +247,7 @@ void update(float dt, const InputFrame& input) {
   if (first) {
     first = false;
     const uint32_t seed = esp_random();
-    for (uint32_t i = 0; i < (uint32_t)(NS * 3); i++) ph[i] = hash(seed + i);
+    for (uint32_t i = 0; i < (uint32_t)(NS * 3); i++) ph[i] = i > 1 ? hash(seed + i) : (i ? 200000000u : 2350000000u) + (hash(seed + i) >> 3);  // it starts with the middle two coming at each other
     for (int32_t i = 0; i < 4; i++) k_[i] = want[i];
     for (int32_t i = 0; i < 240; i++) step();  // eight seconds, until the smoke has crossed the panel
   }
@@ -258,7 +260,8 @@ static inline uint32_t over(uint32_t a, uint32_t b) { return a + b - ((a * b + 1
 
 // How brightly a depth h of smoke shines, where g is the depth two LEDs up and to the left of it, which is where the light comes from.
 static inline int32_t lit(int32_t h, int32_t g, int32_t lamp) {
-  const int32_t l = ((h * clip(256 + ((h - g) >> 2), 170, 400)) >> 8) - 200;
+  if (h < 192) return 0;
+  const int32_t l = ((h * clip(256 + ((h - g) >> 2), 170, 400)) >> 8) - 300;
   return l <= 0 ? 0 : imin(1023, (l * lamp) >> 8);
 }
 
@@ -271,17 +274,22 @@ void draw() {
     const int32_t t = imin(1023, (k_[3] + 256) * 2), c = t >> 8;
     ramp(one, LEFT_[c], LEFT_[c + 1], t & 255), ramp(two, RIGHT_[c], RIGHT_[c + 1], t & 255);
   }
+  const uint32_t *A = one, *B = two;
   for (int32_t v = 0; v < H_; v++) {
     const uint32_t *a = before + (v + 1) * NX + M, *b = now_ + (v + 1) * NX + M;
     uint32_t *R = rows[v % 3], *Q = v > 1 ? rows[(v + 1) % 3] : R;  // this row and the one two above it
-    uint32_t t = 0, z = (((*a << 5) + (*b - *a) * f + 0x00100010u) >> 5) & LANES;
-    for (int32_t u = 0; u < W_ + 2; u += 2) t = z, a++, b++, z = (((*a << 5) + (*b - *a) * f + 0x00100010u) >> 5) & LANES, R[u] = t, R[u + 1] = ((t + z) >> 1) & LANES;
-    for (int32_t u = 0; u < W_; u++) {
-      const uint32_t m = R[u + 2], o = Q[u];
-      if (!(m & 0x07800780u)) continue;  // under 128 of 2047 it is dark whatever the light does
-      const uint32_t p = one[lit((int32_t)(m >> 16), (int32_t)(o >> 16), LAMP[u])], q = two[lit((int32_t)(m & 2047u), (int32_t)(o & 2047u), LAMP[u])];
-      const uint32_t c = !q ? p : !p ? q : (over(p >> 16, q >> 16) << 16) | (over((p >> 8) & 255, (q >> 8) & 255) << 8) | over(p & 255, q & 255);
-      if (c) PFCanvas::setPixel(u, v, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
+    for (int32_t i = 0; i < W_ / 2 + 2; i++) R[i] = (((a[i] << 5) + (b[i] - a[i]) * f + 0x00100010u) >> 5) & LANES;
+    uint32_t from = 0, to = 0;  // the light of both kinds at one place of the smoke and at the next
+    for (int32_t u = -2; u < W_; u += 2) {
+      const int32_t i = (u >> 1) + 2;
+      const uint32_t z = R[i], g = Q[i - 1];
+      from = to, to = ((uint32_t)lit((int32_t)(z >> 16), (int32_t)(g >> 16), LAMP[i]) << 16) | (uint32_t)lit((int32_t)(z & 2047u), (int32_t)(g & 2047u), LAMP[i]);
+      if (u < 0 || !(from | to)) continue;
+      for (int32_t c = 0; c < 2; c++) {
+        const uint32_t l = c ? (from + to) >> 1 : from, p = A[(l >> 16) & 1023u], q = B[l & 1023u];
+        const uint32_t k = !q ? p : !p ? q : (over(p >> 16, q >> 16) << 16) | (over((p >> 8) & 255, (q >> 8) & 255) << 8) | over(p & 255, q & 255);
+        if (k) PFCanvas::setPixel(u + c, v, (uint8_t)(k >> 16), (uint8_t)(k >> 8), (uint8_t)k);
+      }
     }
   }
   PFCanvas::present();
