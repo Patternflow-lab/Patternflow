@@ -206,7 +206,7 @@ static inline int32_t edge(int32_t d) { return EDGE[clip(512 + ((d * INV) >> 8),
 
 void draw() {
   if (!ROSE) return;
-  const int32_t wash = 330 + k_[2] + imax(0, k_[2]), full = 270 + ((imin(0, k_[2]) * 60) >> 8);  // how far the colours keep apart, and how much of the light shows
+  const int32_t wash = 330 + k_[2] + imax(0, k_[2]), full = 270 + ((imin(0, k_[2]) * 60) >> 8), even = 128 + ((imax(0, -k_[2]) * 90) >> 8);  // how far the colours keep apart, how much of the light shows, and the colour of an even mix: warmer when the two go about together
   const int32_t w0 = turn(5, 16), w1 = turn(3, 15), w2 = turn(4, 14), w3 = turn(2, 15);
   for (int32_t y = 0, i = 0; y < CH; y++, i++) {  // the light is a little uneven, as in smoke, and the unevenness goes where the light goes
     const int32_t by = sin14(y * 2300 - ay + w3), cy = y * 5900 - ay * 2, far = full - y;
@@ -214,7 +214,7 @@ void draw() {
       const int32_t p = near14(x * 2100 + y * 2300 - ax - ay + by + w2), q = near14(cy - x * 1700 + near14(x * 1900 + y * 700 - ax + w2) * 2 - w3), r = near14(x * 5100 + y * 7300 - ax * 2 - ay * 2 + by * 2 - w2);
       const int32_t a = imax(0, warm.h[i]) >> 8, b = imax(0, cool.h[i]) >> 8;
       lit[i] = TONE[clip(((((a + b) * (256 + (((p * 2 + q * 3 + r) * VEIL) >> 14))) >> 9) * far) >> 10, 0, 1023)];
-      hue[i] = (int16_t)clip(128 + ((((int32_t)((uint32_t)a * PART[imin(1023, (a + b) >> 4)] >> 12) - 128) * wash) >> 8) + (((q * 2 - p * 2 + r) * 10) >> 14), 0, 256);
+      hue[i] = (int16_t)clip(even + ((((int32_t)((uint32_t)a * PART[imin(1023, (a + b) >> 4)] >> 12) - 128) * wash) >> 8) + (((q * 2 - p * 2 + r) * 10) >> 14), 0, 256);
     }
   }
 
