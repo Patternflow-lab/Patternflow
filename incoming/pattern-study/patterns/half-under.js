@@ -1,8 +1,8 @@
 // ===== Patternflow pattern =====
 // Title:   Half Under
 // Family:  light
-// Fabric:  pearls
-// Idea:    Three moons drift in the dark, one large and two small, down a slope from the upper right to the lower left. One lamp past the edge of the panel lights them all. It goes slowly round from over the panel to its lower right, and to and fro, so all three lean and wax and wane together. Each is brightest along the edge that faces it, and goes out softly towards the middle, so the other half is under the dark. High on the panel they are green, then teal and blue on the way down, and violet at the foot, and their shadows go through deep teal to navy.
+// Fabric:  bands
+// Idea:    Two great strokes of light lean past each other in the dark. Each is the lit side of a ring far larger than the panel, with its middle out past a corner, one at the upper left and one at the lower right, so the rest of it stays under the dark. A light goes to and fro along each. The stroke is sharp on its outer edge, goes out softly inwards, and thins to nothing at its tail. The two lean and drift as one, so the place where they pass wanders up and down the panel and they never cross. Colour runs along them from teal through blue and purple to coral, two neighbours at a time, and slides slowly. One keeps to the warm end of it and the other to the cold.
 // Author:  patternflow-lab
 // Date:    2026-12-26
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -10,49 +10,55 @@
 // Round:   713
 // ===============================
 // @matrix 64x128
-// @knobs Hollow=-1..1, Pearls=0..4, Stretch=0..1, Tint=-1..1
-// Knob 1: Hollow. Empties the moons from the middle out. At -1 they are full round discs, at 0 soft shells, at 1 thin hoops.
-// Knob 2: Pearls. How many. At 0 a single one, then two, three and five, at 4 eight. The ones already there keep their places.
-// Knob 3: Stretch. Pulls every one out long, up and down. At 0 they are round, at 1 six times as tall as they are wide.
-// Knob 4: Tint. From cold to hot. At -1 azure over violet, in the middle green over violet, at 1 crimson over gold.
-// Buttons: K1 tap lets a drop fall in the middle: its ring runs out, darkens the moons as it goes by and shoves them away, and they drift back.
+// @knobs Width=-1..1, Arcs=1..5, Curl=-1..1, Tint=-1..1
+// Knob 1: Width. How broad the strokes are. At -1 a thread, at 1 a wide glow that fills most of the ring.
+// Knob 2: Arcs. How many, from one to five, and it opens on two. One by itself stands nearer the middle and is broader; the rest join on either side and all get a little slimmer.
+// Knob 3: Curl. How tightly they curl. At -1 nearly straight, at 0 great open arcs, at 1 small closed rings.
+// Knob 4: Tint. From cold to hot. At -1 jade to blue, in the middle teal to coral, at 1 crimson to gold.
+// Buttons: K1 tap sends the light once round every ring, and it comes back to its place.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
 const W = 64, H = 128, ONE = 65536;
 const TICK = 16667; // microseconds, 60 ticks a second
-const N = 8, LEAST = 80000, GAP = 4 * 256; // how many moons there can be, the smallest that is lit, which comes up over the next two LEDs, and how far apart they keep, 256ths
-const GO = [550000, 240000, 1790000, 290000]; // how far each slow angle turns in a tick, 2^32 to a turn: the lamp round the panel and slower still over that, how far behind the moons it is, and where the colours meet
-const OPEN = [246, 0, 241, 60]; // where each one opens, 256 to a turn
-const AWAY = 240, AIM = -4000, FAR_ROUND = 5400, ROUND = 3800; // the lamp is this many LEDs from the middle of the panel, and this far round it from the right, 65536 to a turn: a little above it, and how far that swings in each of its two angles, so it goes from over the panel round to its lower right
-const MANY = [1, 2, 3, 5, 8]; // by the second knob, five stops: how many moons
-const BIG = [1769472, 1703936, 1572864, 1409024, 1146880]; // and how large the first one is, which makes room for the others
-const SIZE = [0, 18, 11, 9, 9, 8, 8, 8]; // how large the others are, LEDs
-const HOME = [[34, 37], [38, 83], [13, 108], [54, 11], [9, 80], [54, 111], [9, 13], [9, 50]]; // where each keeps near while they are round
-const LONG = [[23, 64], [45, 84], [9, 101], [56, 26], [38, 28], [59, 66], [8, 20], [33, 108]]; // and where when they are long
-const ROAM = [[9, 11], [12, 7], [8, 6], [5, 6], [5, 6], [5, 6], [5, 6], [5, 6]]; // how far each goes from there, across and down, LEDs, and half as far again now and then
-const TALL = [256, 322, 406, 512, 645]; // by the third knob, five stops: how much taller a moon is than a round one, 256ths, and it is as much narrower
-const STEPS = 128; // how finely a moon is worked out from its middle out
-const HOLES = [[256, 0], [150, 0], [12, 0], [0, 1700], [0, 3400]]; // by the first knob, five stops: how bright a moon is in its middle beside its edge, 256 to as bright, and how far out its hole goes, 4096 to its edge
-const PHASE = [0, 0, -300, -450, -1000]; // and how far before a moon the lamp is, 4096ths, which is how much of it is lit
-const WANE = [100, 600, 900, 900, 600]; // and how far that goes to and fro, one lamp for them all
-const EASE = [480, 200, 0, 0, 0]; // and how gently it goes from light to dark across it, 1024 to not at all
-const DUSK = [700, 800, 1024, 1024, 1024]; // and how fast it goes dark on the far side, 1024 to as fast as it goes light on the near one
-const CLOSED = [70, 0, 0, 80, 760]; // and the light that goes all the way round it, 1024 to all of it
-const THIN = 1000; // the least a hoop is wide, 256ths of an LED
-const TINTS = [ // by the last knob, nine stops: from high on the panel to low down in five steps, and in each from the dark to the lamp
-  [[0x000000, 0x0b053e, 0x0b137f, 0x173bae, 0x346ec4, 0x65a2d7], [0x000000, 0x11063f, 0x140a7e, 0x0f11a3, 0x2a3bb7, 0x5c72ca], [0x000000, 0x170740, 0x280d82, 0x3417a8, 0x452fb6, 0x6a5cc7], [0x000000, 0x1d0841, 0x3d1185, 0x5b20ae, 0x763bbe, 0x9867cf], [0x000000, 0x230942, 0x521488, 0x8129b4, 0xa447c6, 0xc272d7]],
-  [[0x000000, 0x04043b, 0x112b7f, 0x2469b7, 0x3f9acf, 0x6ec1df], [0x000000, 0x0a053c, 0x0b127b, 0x1a3aac, 0x3663c1, 0x648ed2], [0x000000, 0x10063e, 0x160a7d, 0x1713a4, 0x2e30b4, 0x5a5ec5], [0x000000, 0x16073f, 0x2d0e83, 0x451eac, 0x613cbe, 0x8564cc], [0x000000, 0x1d0840, 0x46128a, 0x7129b5, 0x954ac8, 0xb36fd4]],
-  [[0x000000, 0x05093e, 0x163f85, 0x2c8ac0, 0x47b7d6, 0x73d5e4], [0x000000, 0x05043d, 0x102681, 0x235ab6, 0x3d7ec8, 0x69a1d7], [0x000000, 0x0b053e, 0x090c7e, 0x1a2bab, 0x3449bb, 0x5f70ca], [0x000000, 0x10063f, 0x1d0c83, 0x311dac, 0x4e38bb, 0x7662ca], [0x000000, 0x16073f, 0x37108b, 0x6129b6, 0x8447c5, 0xa56dd2]],
-  [[0x000000, 0x070f3c, 0x1e5c82, 0x3cc7c7, 0x4fdbc2, 0x76e8c7], [0x000000, 0x05083b, 0x174282, 0x318fbd, 0x4cb6d5, 0x76d1e4], [0x000000, 0x06043b, 0x102481, 0x2756b3, 0x3f71c4, 0x6891d3], [0x000000, 0x0c053d, 0x0d0981, 0x1c1caa, 0x3935b6, 0x665fc7], [0x000000, 0x13063f, 0x2e0f8d, 0x5b2cba, 0x7d46c4, 0xa16dd1]],
-  [[0x000000, 0x091641, 0x288290, 0x3ac791, 0x48db7e, 0x6fe492], [0x000000, 0x070e3f, 0x20628e, 0x42cbd0, 0x54e1d0, 0x78e9d8], [0x000000, 0x05073d, 0x163d8b, 0x3381c0, 0x499dd1, 0x6eb0db], [0x000000, 0x08053d, 0x0c1486, 0x2436b1, 0x3847bb, 0x5f64c7], [0x000000, 0x0f063e, 0x280e8f, 0x532bb9, 0x7845c3, 0x9f6cd1]],
-  [[0x000000, 0x060c3f, 0x1c538a, 0x37b1c9, 0x52e2e2, 0x78e9e2], [0x000000, 0x05043d, 0x123083, 0x276bb7, 0x4190cc, 0x6caeda], [0x000000, 0x0d053e, 0x090b7c, 0x1728a6, 0x3143b7, 0x5e6bc9], [0x000000, 0x15073f, 0x280d82, 0x3d1ba8, 0x5f37ba, 0x8965cd], [0x000000, 0x1d0840, 0x4b138a, 0x7b28b3, 0xa447c6, 0xc472d7]],
-  [[0x000000, 0x1d0840, 0x4d1387, 0x8125b3, 0xa443c5, 0xc56ed6], [0x000000, 0x2e0b44, 0x74198f, 0xab29b5, 0xbe42b8, 0xc463b6], [0x000000, 0x3f0d47, 0x8d1d89, 0xa6248b, 0xb23989, 0xc46097], [0x000000, 0x430d3d, 0x841964, 0xad2169, 0xc1396b, 0xd1627e], [0x000000, 0x420c2f, 0x8f1a4d, 0xb61f42, 0xc2353e, 0xd0645f]],
-  [[0x000000, 0x440e44, 0x7d1969, 0x9d1d6e, 0xb63877, 0xcc618c], [0x000000, 0x410d37, 0x83195a, 0xaa1e5b, 0xc0365e, 0xce5b71], [0x000000, 0x440d2f, 0x8f1a4d, 0xb41e41, 0xbe303b, 0xcb5452], [0x000000, 0x4b0d27, 0x991a3a, 0xb61d22, 0xc44431, 0xd27054], [0x000000, 0x4f0d1d, 0x9d1922, 0xc44127, 0xd06b39, 0xda9056]],
-  [[0x000000, 0x4d0e2b, 0xa21c49, 0xbf2648, 0xc53e4b, 0xd16666], [0x000000, 0x500e25, 0xa31b38, 0xbd2329, 0xc7493b, 0xd67a64], [0x000000, 0x510e1f, 0xa11a27, 0xc43f29, 0xd0693f, 0xdc9263], [0x000000, 0x520d17, 0xa21f1b, 0xcd6331, 0xd98c43, 0xe3ae63], [0x000000, 0x520d0f, 0xa83521, 0xd7893a, 0xe2b248, 0xebce64]],
+const N = 5; // how many strokes there can be
+const GO = [1150000, 3000000, 1590000]; // how far each slow angle of a stroke turns in a tick, 2^32 to a turn: the colour, how it slides along, and how it keeps off the others
+const ALL = [2800000, 1690000, 650000, 3100000, 2060000, 900000]; // and those they share: the light along them in two, how they lean, how they drift across and down, and the colour
+const OPEN = [212, 34, 28, 180, 119, 81, 1, 205, 134, 107, 34, 187, 213, 120, 240], BEGIN = [112, 66, 230, 24, 200, 215]; // where each one opens, 256 to a turn
+const RX = 48, RY = 66; // a ring from its middle to its edge, across and along, LEDs
+const LEAN = 3129, NOD = 3650; // how far the rings lean, 65536 to a turn, and how far that goes to and fro
+const SIDE = [9388, 41722, 41722, 9388, 9388]; // which way each one faces, the same: towards the panel
+const AWAY = [-1, 1, 1, -1, -1]; // and on which side of the panel its middle is
+const HUE = [609, 159, 270, 490, 310]; // where the colour of each is on its way from teal to coral, 768 to all of it, and the first two always keep a third of it apart
+const SWING = 7700, SWAY = 3129; // how far the light goes to and fro along it, in each of its two angles, and it is in the middle of one while it is at the end of the next
+const CURL = [900, 460, 256, 150, 86]; // by the third knob, five stops: how large the rings are, 256ths
+const HOME = [ // and where the middle of each one is, LEDs
+  [[-100, -86], [160, 208], [176, 218], [-113, -95], [-126, -104]],
+  [[-32, -20], [96, 144], [110, 153], [-45, -29], [-58, -38]],
+  [[4, 14], [62, 112], [75, 121], [-9, 5], [-22, -4]],
+  [[13, 32], [49, 97], [62, 62], [0, 72], [-8, 14]],
+  [[22, 34], [41, 94], [46, 22], [15, 74], [48, 58]],
 ];
-const STOPS = [0, 30, 82, 140, 200, 255]; // how much light each of those is at
-const DROP = 104858, RUN = 45000, OVER = 300; // a tap: how deep its ring is, how far it runs in a tick, and when it is over
+const CLOSED = [0, 0, 0, 100, 330]; // and the light that goes all the way round it, 1024 to all of it
+const SLIM = [300, 280, 256, 200, 150]; // and how broad a stroke is beside the open one, 256ths
+const TURN = [0, 0, 0, 500000, 1300000]; // and how fast the light goes round, 2^32 to a turn in a tick
+const WIDE = [170, 560, 1440, 2150, 3300]; // by the first knob, five stops: how broad a stroke is, 64ths of an LED
+const GLOW = [440, 300, 256, 240, 206]; // and how bright, 256ths
+const ROOM = [300, 256, 196, 150, 118]; // by the second knob, one to five strokes: how broad they are, 256ths, and how large when they are rings
+const LONE = [15, 10]; // and how far one by itself moves in, LEDs
+const ROUND = [0, 0, 0, 256, 256]; // by the third knob again: how far the colour goes round and comes back, and not on past the far side
+const TINTS = [ // by the last knob, nine stops: from one end of a stroke to the other in four steps, and in each from the dark to the light
+  [[0x000000, 0x073a3a, 0x14705c, 0x23a47c, 0x3fcf96, 0x8ae8b8], [0x000000, 0x07284a, 0x145c8c, 0x2399b4, 0x3fcac0, 0x8ae6d2], [0x000000, 0x0c2050, 0x1c4a98, 0x2f7cc8, 0x4aa4dc, 0x86c8ec], [0x000000, 0x1a1460, 0x33339e, 0x4a55c6, 0x5f7edc, 0x86aeea]],
+  [[0x000000, 0x07373e, 0x147771, 0x23a88f, 0x3fcea1, 0x8ae8bf], [0x000000, 0x0a2250, 0x1b5090, 0x2c85b9, 0x47bcce, 0x89e7e6], [0x000000, 0x0c1250, 0x1e2d98, 0x334bc2, 0x4f67d6, 0x8692ea], [0x000000, 0x32115a, 0x61319f, 0x854ccb, 0x945fe0, 0xa984ed]],
+  [[0x000000, 0x073342, 0x14747e, 0x23aca4, 0x3fccab, 0x8ae7c5], [0x000000, 0x0d1c55, 0x234595, 0x3673bd, 0x4ea6d3, 0x88d6e8], [0x000000, 0x140c51, 0x2e2097, 0x4c36bc, 0x7353d0, 0xae87e7], [0x000000, 0x470f54, 0x922fa0, 0xcc4fcf, 0xe45fda, 0xf082e4]],
+  [[0x000000, 0x072e46, 0x146985, 0x23a7b0, 0x3fcbb6, 0x8ae6cc], [0x000000, 0x10155a, 0x2b3b9a, 0x4063c2, 0x5791d8, 0x87c2e9], [0x000000, 0x220c52, 0x4d2296, 0x7739b6, 0xa757ca, 0xde87e4], [0x000000, 0x4e0c42, 0xa12c7d, 0xd35191, 0xe85e83, 0xf38090]],
+  [[0x000000, 0x07284a, 0x145c8c, 0x2399b4, 0x3fcac0, 0x8ae6d2], [0x000000, 0x1a1460, 0x33339e, 0x4a55c6, 0x5f7edc, 0x86aeea], [0x000000, 0x300c52, 0x6a2496, 0x9c3cb0, 0xc45ab6, 0xe287b8], [0x000000, 0x480a26, 0xa22a48, 0xd85a54, 0xec965e, 0xf6c87e]],
+  [[0x000000, 0x081148, 0x17288b, 0x294bb7, 0x467bce, 0x8bb6e8], [0x000000, 0x32115a, 0x5f2e9e, 0x7c47ca, 0x8a5edf, 0x9e84ec], [0x000000, 0x440d50, 0x95269b, 0xbb3da5, 0xce5897, 0xe7829c], [0x000000, 0x490c21, 0xa42939, 0xd9644d, 0xec9e5a, 0xf6cd7e]],
+  [[0x000000, 0x150945, 0x3b1a89, 0x5d2eba, 0x744dd3, 0xa78beb], [0x000000, 0x470f54, 0x90299f, 0xc143cd, 0xd85de2, 0xe481ef], [0x000000, 0x4e0d45, 0x9f287c, 0xc63f7e, 0xd95670, 0xec7f7c], [0x000000, 0x4a0f1c, 0xa7282a, 0xda6f46, 0xeca655, 0xf6d17f]],
+  [[0x000000, 0x280942, 0x6c1c88, 0xb034bd, 0xd454d8, 0xee8ce9], [0x000000, 0x4e0c42, 0xa0237a, 0xd04095, 0xe55b9f, 0xf27fb2], [0x000000, 0x4c0e30, 0xa32a57, 0xd13f51, 0xe46753, 0xf19d76], [0x000000, 0x4b1118, 0xaa3527, 0xdb7d3f, 0xecaf51, 0xf6d680]],
+  [[0x000000, 0x3a0a40, 0x861f72, 0xc03a80, 0xdc5c88, 0xf08ca0], [0x000000, 0x480a26, 0xa01e40, 0xd43c4a, 0xe8685a, 0xf4947c], [0x000000, 0x4a0e1c, 0xa82c30, 0xdc6440, 0xee9a50, 0xf6c070], [0x000000, 0x4c1414, 0xac4426, 0xdc8c38, 0xecb84c, 0xf6da80]],
+];
+const STOPS = [0, 31, 87, 148, 204, 255]; // how much light each of those is at
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mul = (a, b) => Math.floor((a * b) / ONE);
@@ -63,7 +69,7 @@ const div = (a, b) => Math.trunc(a / b);
 // two colours, t in 256ths
 const blend = (a, b, t) => ((((a & 0xff00ff) * (256 - t) + (b & 0xff00ff) * t) >>> 8) & 0xff00ff) | ((((a & 0xff00) * (256 - t) + (b & 0xff00) * t) >>> 8) & 0xff00);
 // tables, all in whole numbers, so both sides build the same ones
-const SIN = new Int32Array(1025), Q = new Int32Array(STEPS), UP = new Int32Array(STEPS);
+const SIN = new Int32Array(1025), DIST = new Int32Array(1200), NIGH = new Int32Array(1200), LIT = new Int32Array(1025), ALONG = new Int32Array(1025), FADE = new Int32Array(257), HEART = new Int32Array(80);
 for (let i = 0; i <= 256; i++) { // a quarter of the sine from its powers, 2^24 to one, and the rest is that quarter turned round
   const x = Math.floor((105414357 * i) / 1024);
   let t = x, v = x;
@@ -71,137 +77,125 @@ for (let i = 0; i <= 256; i++) { // a quarter of the sine from its powers, 2^24 
   v = (v + 128) >> 8, SIN[i] = SIN[512 - i] = v, SIN[512 + i] = SIN[1024 - i] = -v;
 }
 SIN[1024] = SIN[512] = 0;
-for (let i = 0; i < STEPS; i++) Q[i] = root((2 * i + 1) * 65536), UP[i] = root(16777216 - Q[i] * Q[i]); // how far out each step of a moon is and how much of it faces up there, 4096 to all of it
 const sin = (a) => {
   const i = (a >> 6) & 1023;
   return SIN[i] + (((SIN[i + 1] - SIN[i]) * (a & 63)) >> 6);
 };
+for (let i = 0; i < 1200; i++) DIST[i] = root((4 * i + 2) * 4096), NIGH[i] = Math.min(65535, div(16777216, DIST[i])); // from how far out an LED is, squared, 4096 to the edge, and one over that
+for (let i = 0, a = 32768; i <= 1024; i++) {
+  while (a > 0 && sin(a + 16384) < (i - 512) * 128) a -= 16;
+  LIT[i] = (i * root(i * 1024)) >> 10, ALONG[i] = (a * 840) >> 16; // how bright a ring is this far round from its light, 1024 at it, and how far the colour has gone by there
+}
+for (let i = 0; i <= 256; i++) FADE[i] = ((256 - i) * root((256 - i) * 256)) >> 8; // across a stroke, from its edge inwards
+for (let i = 0; i < 80; i++) HEART[i] = i >= 45 ? 256 : div(i * i * (135 - 2 * i) * 256, 91125); // and out softly before the middle of the ring, so a broad one has no corner there
 
 function newState() {
-  return {
-    P: new Uint16Array(W * H), ph: new Uint32Array(GO.length), go: new Uint32Array(2 * N), k: new Int32Array(4), want: new Int32Array(4), acc: 0, tap: 0, px: new Int32Array(N), py: new Int32Array(N), rad: new Int32Array(N), // each moon: where it is and how far it reaches, 65536ths of an LED
-    fresh: 1, tint: -1e9, C: new Uint32Array(5 * 256), NZ: new Int32Array(STEPS), NR: new Int32Array(STEPS), FAR: new Int32Array(STEPS), SH: new Int32Array(STEPS), // what the last knob makes of the colours, and one moon from its middle out: how much of it faces up, how much outwards, how far the light goes round it, and how much light it holds there
-  };
+  return { ph: new Uint32Array(3 * N), all: new Uint32Array(ALL.length), k: new Int32Array(4), want: new Int32Array(4), acc: 0, left: 0, run: 0, turn: 0, fresh: 1, tint: -1e9, C: new Uint32Array(4 * 256), R: new Uint8Array(W * 3), A: Array.from({ length: N }, () => ({ on: 0, S: new Int32Array(257), T: new Int32Array(257) })) };
 }
-const slow = (s, i) => sin(s.ph[i] >>> 16);
 function dye(s) { // only while the last knob turns
   s.tint = s.k[3];
   const at = clip((s.k[3] + ONE) * 4, 0, 8 * ONE - 1), n = at >> 16, t = (at & 65535) >> 8;
-  for (let side = 0; side < 5; side++) for (let i = 0, j = 0, a = TINTS[n][side], b = TINTS[n + 1][side]; i < 256; i++) {
+  for (let side = 0; side < 4; side++) for (let i = 0, j = 0, a = TINTS[n][side], b = TINTS[n + 1][side]; i < 256; i++) {
     if (i > STOPS[j + 1]) j++;
     s.C[side * 256 + i] = blend(blend(a[j], b[j], t), blend(a[j + 1], b[j + 1], t), div((i - STOPS[j]) * 256, STOPS[j + 1] - STOPS[j]));
   }
 }
 function step(s) {
   for (let i = 0; i < 4; i++) s.k[i] += (s.want[i] - s.k[i]) >> 2;
-  for (let i = 0; i < GO.length; i++) s.ph[i] += GO[i];
-  for (let i = 0; i < 2 * N; i++) s.go[i] += 2500000 + ((i * 52711 + 40000) & 65535) * 24; // each moon has a pace of its own, across and down
-  if (s.tap && ++s.tap > OVER) s.tap = 0;
-  drift(s);
-}
-const tall = (s) => { const i = Math.min(3, s.k[2] >> 14); return mix(TALL[i], TALL[i + 1], (s.k[2] - (i << 14)) * 4); }; // how much taller a moon is than a round one, and how much narrower, 256ths
-// The moons wander about their places and make room for each other, and none goes over the edge of the panel.
-function drift(s) {
-  const { k, go, px, py, rad } = s;
-  const n = Math.min(3, k[1] >> 16), part = k[1] - n * ONE, many = MANY[n] * ONE + part * (MANY[n + 1] - MANY[n]), e = tall(s), f = div(65536, e);
-  for (let i = 0; i < N; i++) {
-    const r = mul(i ? SIZE[i] * ONE : mix(BIG[n], BIG[n + 1], part), clip(many - i * ONE, 0, ONE));
-    rad[i] = s.fresh ? r : rad[i] + ((r - rad[i]) >> 4);
-    if (s.tap && s.tap < 150) { // a drop has fallen, and its ring shoves them out as it goes by
-      const x = (px[i] - 32 * ONE) >> 8, y = (py[i] - 72 * ONE) >> 8, l = Math.max(1, root(x * x + y * y)), back = 6144 - ((s.tap * RUN) >> 8) + l;
-      if (back > 0 && back < 6144) px[i] += div(x * back, l) * 26, py[i] += div(y * back, l) * 26;
-    }
-    const x = mix(HOME[i][0] * ONE, LONG[i][0] * ONE, k[2]) + (((sin(go[2 * i] >>> 16) * 2 + sin(go[2 * i] >>> 14)) * ROAM[i][0]) >> 9) * f, y = mix(HOME[i][1] * ONE, LONG[i][1] * ONE, k[2]) + (((sin(go[2 * i + 1] >>> 16) * 2 + sin(go[2 * i + 1] >>> 14)) * ROAM[i][1]) >> 1);
-    if (s.fresh) px[i] = x, py[i] = y;
-    px[i] += (x - px[i]) >> 6, py[i] += (y - py[i]) >> 6;
-  }
-  for (let i = 1; i < N; i++) for (let j = 0; rad[i] > LEAST && j < i; j++) {
-    if (rad[j] <= LEAST) continue;
-    const x = (((px[i] - px[j]) >> 8) * e) >> 8, y = (((py[i] - py[j]) >> 8) * f) >> 8, r = ((rad[i] + rad[j]) >> 8) + GAP, d2 = x * x + y * y;
-    if (d2 >= r * r) continue;
-    const l = Math.max(1, root(d2)), gx = (div(x * (r - l), l) * f * 160) >> 8, gy = (div(y * (r - l), l) * e * 160) >> 8;
-    px[i] += gx, py[i] += gy, px[j] -= gx >> 2, py[j] -= gy >> 2; // the larger one gives way less
-  }
-  for (let i = 0; i < N; i++) {
-    const x = Math.min(32 * ONE, (rad[i] >> 8) * f + 150000), y = Math.min(64 * ONE, (rad[i] >> 8) * e + 150000);
-    px[i] = clip(px[i], x - 32768, W * ONE - x - 32768), py[i] = clip(py[i], y - 32768, H * ONE - y - 32768);
-  }
+  for (let i = 0; i < 3 * N; i++) s.ph[i] += GO[i % 3] + div(i, 3) * 23000; // each stroke has a pace of its own
+  for (let i = 0; i < ALL.length; i++) s.all[i] += ALL[i];
+  // the light goes round only while they are small rings, and finds its way back when they open
+  const at = clip((s.k[2] + ONE) * 2, 0, 4 * ONE - 1), stop = at >> 16, pace = mix(TURN[stop], TURN[stop + 1], at & 65535) >> 16;
+  s.turn = (s.turn + pace) & 65535;
+  if (pace < 8) s.turn = (s.turn - (((s.turn << 16) >> 16) >> 6)) & 65535;
+  if (s.left > 0) s.run += ((s.left >> 5) - s.run) >> 4, s.left = Math.max(0, s.left - s.run);
+  else s.run = 0;
 }
 export function setup() {}
 export function update(dt, input, params) {
   params.st ||= newState();
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
-  for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), i === 0 || i === 3 ? -256 : 0, i === 1 ? 1024 : 256) * 256;
+  for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), i === 1 ? 256 : -256, i === 1 ? 1280 : 256) * 256;
   if (s.fresh) {
-    for (let i = 0; i < GO.length; i++) s.ph[i] = (OPEN[i] << 24) + (Math.floor(Math.random() * 4294967296) >>> 6);
-    for (let i = 0; i < 2 * N; i++) s.go[i] = ((i * 23000 + 9000) << 16) + (Math.floor(Math.random() * 4294967296) >>> 5);
-    s.k.set(s.want);
-    for (let i = 0; i < 90; i++) drift(s), s.fresh = 0;
+    for (let i = 0; i < 3 * N; i++) s.ph[i] = (OPEN[i] << 24) + (Math.floor(Math.random() * 4294967296) >>> 6);
+    for (let i = 0; i < ALL.length; i++) s.all[i] = (BEGIN[i] << 24) + (Math.floor(Math.random() * 4294967296) >>> 6);
+    s.k.set(s.want), s.fresh = 0;
   }
-  if (input && input.btnPressed && input.btnPressed[0]) s.tap = 1;
+  if (input && input.btnPressed && input.btnPressed[0]) s.left = Math.min(131072, s.left + ONE);
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) s.acc -= TICK, step(s);
 }
 
 export function draw(display, params) {
-  const s = params.st, { P, k, C, NZ, NR, FAR, SH } = s;
+  const s = params.st, { k, C, R, A, ph } = s;
   if (s.tint !== k[3]) dye(s);
-  P.fill(0);
-  const e = tall(s), f = div(65536, e), ring = s.tap * RUN, deep = s.tap ? div(DROP * (OVER - s.tap), OVER) : 0;
-  // one lamp for all of them, past the edge of the panel, going slowly round it
-  const aim = AIM + mul(slow(s, 0), FAR_ROUND) + mul(slow(s, 1), ROUND), lx = 32 * ONE + sin(aim + 16384) * AWAY, ly = 64 * ONE + sin(aim) * AWAY;
-  const at = clip((k[0] + ONE) * 2, 0, 4 * ONE - 1), stop = at >> 16, part = at & 65535;
-  const core = mix(HOLES[stop][0], HOLES[stop + 1][0], part), hole = mix(HOLES[stop][1], HOLES[stop + 1][1], part), closed = mix(CLOSED[stop], CLOSED[stop + 1], part), ease = mix(EASE[stop], EASE[stop + 1], part), dusk = mix(DUSK[stop], DUSK[stop + 1], part);
-  const phase = mix(PHASE[stop], PHASE[stop + 1], part) + mul(slow(s, 2), mix(WANE[stop], WANE[stop + 1], part));
-
-  // One moon: its middle and how far it reaches, 65536ths of an LED.
-  const moon = (X, Y, r) => {
-    const rx = ((r >> 8) * f) >> 8, ry = ((r >> 8) * e) >> 8, ex = rx * 256 + 40000, ey = ry * 256 + 40000;
-    const x0 = Math.max(0, (X - ex + 65535) >> 16), x1 = Math.min(W - 1, (X + ex) >> 16), y0 = Math.max(0, (Y - ey + 65535) >> 16), y1 = Math.min(H - 1, (Y + ey) >> 16);
-    if (x0 > x1 || y0 > y1 || rx < 160) return;
-    let show = Math.min(256, (r - LEAST) >> 9);
-    if (deep) {
-      const tx = (X - 32 * ONE) >> 8, ty = (Y - 72 * ONE) >> 8, back = ring - root((((tx * tx) >> 8) + ((ty * ty) >> 8)) * 256) * 256; // how far the ring is past it
-      if (back > 0 && back < 64 * ONE) show = mul(show, Math.max(0, ONE - mul(deep, sin(back >> 7))));
+  const a1 = clip((k[0] + ONE) * 2, 0, 4 * ONE - 1), s1 = a1 >> 16, p1 = a1 & 65535, s2 = Math.min(3, (k[1] >> 16) - 1), p2 = k[1] - (s2 + 1) * ONE, a3 = clip((k[2] + ONE) * 2, 0, 4 * ONE - 1), s3 = a3 >> 16, p3 = a3 & 65535;
+  const many = k[1] >> 8, lone = s2 ? 0 : ONE - p2, room = mix(ROOM[s2], ROOM[s2 + 1], p2), around = mix(ROUND[s3], ROUND[s3 + 1], p3), size = (mix(CURL[s3], CURL[s3 + 1], p3) * (65536 - around * (256 - Math.min(256, room)))) >> 16, rx = RX * size, ry = RY * size, closed = mix(CLOSED[s3], CLOSED[s3 + 1], p3);
+  const wide = (((mix(WIDE[s1], WIDE[s1 + 1], p1) * room) >> 8) * mix(SLIM[s3], SLIM[s3 + 1], p3)) >> 8, glow = mix(GLOW[s1], GLOW[s1 + 1], p1);
+  const slow = (i) => sin(ph[i] >>> 16), all = (i) => sin(s.all[i] >>> 16);
+  // they lean and drift all together, as one sheet, so they never cross. Small rings do it less, and stay on the panel.
+  const calm = 256 - ((around * 176) >> 8), nod = (mul(all(2), NOD) * calm) >> 8, c = sin(LEAN + nod + 16384), z = sin(LEAN + nod), cn = sin(nod + 16384), zn = sin(nod);
+  const ux = div(c * 4096, rx), uy = div(z * 4096, rx), vx = -div(z * 4096, ry), vy = div(c * 4096, ry); // what a step across and a step down is on a ring, 2^20 to its edge
+  const goX = 32 * ONE + ((all(3) * calm) >> 8) * 8, goY = 64 * ONE + ((all(4) * calm) >> 8) * 14;
+  const shift = mul(all(5), 80);
+  for (let i = 0; i < N; i++) {
+    const q = A[i], g = i * 3, show = clip(many - i * 256, 0, 256);
+    q.on = show;
+    if (!show) continue;
+    const off = (AWAY[i] * (ONE + slow(g + 2)) * 3) >> 1, slide = slow(g + 1) * 5;
+    const hx = mix((HOME[s3][i][0] - 32) * ONE, (HOME[s3 + 1][i][0] - 32) * ONE, p3) + Math.floor((off * 213 - slide * 141) / 256), hy = mix((HOME[s3][i][1] - 64) * ONE, (HOME[s3 + 1][i][1] - 64) * ONE, p3) + Math.floor((off * 141 + slide * 213) / 256);
+    const lx = hx + (i ? 0 : lone * LONE[0]), ly = hy + (i ? 0 : lone * LONE[1]), x = goX + mul(lx, cn) - mul(ly, zn), y = goY + mul(lx, zn) + mul(ly, cn);
+    q.u = -Math.floor(((x >> 8) * ux + (y >> 8) * uy) / 256), q.v = -Math.floor(((x >> 8) * vx + (y >> 8) * vy) / 256);
+    const th = SIDE[i] + mul(sin((s.all[0] >>> 16) + i * 16384), SWING) + mul(sin((s.all[1] >>> 16) + i * 16384), SWAY) + s.turn + (s.left ? -s.left : 0);
+    q.c = sin(th + 16384) >> 4, q.s = sin(th) >> 4, q.hue = HUE[i] + mul(slow(g), 90) + shift;
+    const dark = 40 + (((256 - show) * 1300) >> 8), gain = div(1048576, Math.max(64, 1024 - dark)), power = (Math.min(256, show * 4) * glow) >> 8; // half a stroke is lit half as far along
+    for (let j = 0; j <= 256; j++) { // how bright it is this far round from its light, and one over how broad it is there
+      const l = LIT[j * 4], lit = l <= dark ? 0 : Math.min(1024, ((l - dark) * gain) >> 10), sharp = closed + ((lit * (1024 - closed)) >> 10);
+      q.S[j] = (sharp * power) >> 8, q.T[j] = div(1048576, Math.max(17, (wide * (300 + ((((sharp * sharp) >> 10) * 724) >> 10))) >> 10));
     }
-    // which way the lamp is from it, in 64ths of an LED, and how far. One further off is a little dimmer, and a little fuller.
-    const vx = (lx - X) >> 10, vy = (ly - Y) >> 10, l = root(vx * vx + vy * vy), over = (l >> 6) - AWAY, light = (clip(256 - over, 160, 256) * show) >> 8;
-    const up = clip(phase + over * 8, -4000, 4000), side = root(16777216 - up * up);
-    const au = div(div(vx * side, l) * 65536, rx), av = div(div(vy * side, l) * 65536, ry);
-    // from its middle out
-    const heart = Math.min(230, core + clip((up + 900) >> 4, 0, Math.max(0, 110 - (hole >> 3)))); // its middle fills as it waxes, so the edge of the shadow never caves in
-    const from = Math.min(hole, 4096 - div(THIN * 4096, rx)), wide = 4096 - Math.max(0, from);
-    for (let i = 0; i < STEPS; i++) {
-      const q = Q[i], q4 = (((q * q) >> 12) * ((q * q) >> 12)) >> 12, gain = 1130 + ((q4 * 700) >> 12); // the light holds out along the edge, so the horns end thin
-      NZ[i] = (UP[i] * gain) >> 12, NR[i] = gain, FAR[i] = q4 >> 5;
-      const hold = clip(div((q - from) * 256, wide), 0, 256), out = clip((((4096 - q) * rx) >> 13) + 36, 0, 255);
-      SH[i] = (out << 16) | Math.min(255, heart + (((256 - heart) * hold) >> 8));
-    }
-    const ix = Math.floor(1099511627776 / (rx * rx)), iy = Math.floor(1099511627776 / (ry * ry)), dx = x0 * 256 - (X >> 8), more = ix >> 3;
-    for (let y = y0; y <= y1; y++) {
-      const dy = y * 256 - (Y >> 8);
-      let q = Math.floor((dx * dx * ix + dy * dy * iy) / 1048576), dq = Math.floor(((512 * dx + 65536) * ix) / 1048576), a = dx * au + dy * av;
-      for (let x = x0, o = y * W + x0; x <= x1; x++, o++, q += dq, dq += more, a += au * 256) {
-        const i = Math.max(0, q >> 13);
-        if (i >= STEPS) continue;
-        let near = ((NZ[i] * up + NR[i] * (a >> 16)) >> 12) + FAR[i];
-        if (near < 0) near = (near * dusk) >> 10;
-        const face = closed + ((clip(((near * (1024 - ease)) >> 10) + ease, 0, 1024) * (1024 - closed)) >> 10), tone = (((face * (SH[i] & 255)) >> 10) * light) >> 8;
-        const p = ((SH[i] >> 16) << 8) | Math.min(255, tone);
-        if (tone && p > P[o]) P[o] = p;
+  }
+  // how far it is to the edge from an LED, by which way it is from the middle
+  const REACH = s.REACH ||= new Int32Array(129);
+  for (let i = 0; i <= 128; i++) { // 64ths of an LED
+    const a = div(16777216, rx >> 2), b = div(16777216, ry >> 2);
+    REACH[i] = div(16777216, Math.max(1, root(Math.floor((a * a * i + b * b * (128 - i)) / 128))));
+  }
+  // only a band along the edge is ever lit, and these are its two sides, 2^22 to the edge
+  const near1 = 4096 - div(wide * 4096, rx >> 2) - 8, near2 = Math.min(4380, 4104 + div(47 * 4096, rx >> 2)), least = near1 > 200 ? (near1 * near1) >> 2 : 10000, most = (near2 * near2) >> 2;
+  const more = Math.floor((ux * ux + vx * vx) / 131072);
+  for (let y = 0; y < H; y++) {
+    R.fill(0);
+    let any = 0;
+    for (let n = 0; n < N; n++) {
+      const q = A[n];
+      if (!q.on) continue;
+      const u = q.u + y * uy, v = q.v + y * vy;
+      let e = Math.floor((u * u + v * v) / 262144), de = Math.floor((2 * (u * ux + v * vx) + ux * ux + vx * vx) / 262144); // how far out an LED is, squared, and it goes up by two sums from one to the next
+      for (let x = 0; x < W; x++, e += de, de += more) {
+        if (e >= most) {
+          if (de > 0) break; // past it, and going away
+          continue;
+        }
+        if (e < least) continue;
+        const i = e >> 12, d = DIST[i], nigh = NIGH[i], a = (u + x * ux) >> 8, b = (v + x * vx) >> 8;
+        const near = clip((((a * q.c + b * q.s) >> 12) * nigh) >> 12, -4096, 4096), at = (near + 4096) >> 3;
+        const sharp = q.S[at >> 2];
+        if (!sharp) continue;
+        const l = (a * nigh) >> 12, px = ((4096 - d) * REACH[Math.min(128, (l * l) >> 17)]) >> 12;
+        const over = (px * q.T[at >> 2]) >> 12;
+        if (over >= 256 || px < -44) continue;
+        let tone = sharp * (d < 2880 ? (FADE[over] * HEART[d >> 6]) >> 8 : FADE[Math.max(0, over)]);
+        tone = px < 45 ? ((tone >> 8) * (((px * 183) >> 6) + 128)) >> 10 : tone >> 10;
+        if (tone > 255) tone = 255;
+        if (!tone) continue;
+        const side = b * q.c - a * q.s, on = side < 0 ? -ALONG[at] : ALONG[at], hue = clip(q.hue + (around ? on + (((((side >> 12) * nigh) >> 17) - on) * around >> 8) : on), 0, 767), f = (hue >> 8) * 256 + tone, w = blend(C[f], C[f < 768 ? f + 256 : f], hue & 255);
+        const o = x * 3;
+        any = 1;
+        if (w >> 16 > R[o]) R[o] = w >> 16;
+        if (((w >> 8) & 255) > R[o + 1]) R[o + 1] = (w >> 8) & 255;
+        if ((w & 255) > R[o + 2]) R[o + 2] = w & 255;
       }
     }
-  };
-  for (let i = 0; i < N; i++) if (s.rad[i] > LEAST) moon(s.px[i], s.py[i], s.rad[i]);
-  // The colour goes from the upper one to the lower one down the panel.
-  const meet = 29 * ONE + slow(s, 3) * 6;
-  for (let y = 0, o = 0; y < H; y++) {
-    const down = clip((y * ONE - meet) >> 12, 0, 1023), c = (down >> 8) * 256, t = down & 255;
-    for (let x = 0; x < W; x++, o++) {
-      const p = P[o];
-      if (!p) continue;
-      const v = blend(C[c + (p & 255)], C[c + 256 + (p & 255)], t), part = (p >> 8) + 1;
-      display.setPixel(x, y, ((v >> 16) * part) >> 8, (((v >> 8) & 255) * part) >> 8, ((v & 255) * part) >> 8);
-    }
+    if (any) for (let x = 0, o = 0; x < W; x++, o += 3) if (R[o] | R[o + 1] | R[o + 2]) display.setPixel(x, y, R[o], R[o + 1], R[o + 2]);
   }
 }
