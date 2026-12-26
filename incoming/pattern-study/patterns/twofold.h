@@ -29,8 +29,8 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 33333;  // microseconds, 30 ticks a second
-constexpr uint32_t COLS = 64, ROWS = 64, STEP = 67108864;  // points of light laid on the sheet in a tick, and how far apart its rows are; about thirteen ticks of them are seen at once
-constexpr uint32_t DYE[3] = {2, 0x10001, 0x20000};  // light of one colour goes in the low half of a number and light of the other in the high half
+constexpr uint32_t COLS = 64, ROWS = 64, STEP = 67108864;  // points of light laid on the sheet in a tick, and how far apart its rows are, in a sheet of 4294967296; about fifteen ticks of them are seen at once
+constexpr uint32_t DYE[5] = {4, 0x10003, 0x20002, 0x30001, 0x40000};  // a row's share of the two dyes, in quarters: one goes in the low half of a number and the other in the high half
 constexpr uint32_t FRONT[5][5] = {  // what light on one end of the sheet looks like going up, for five places of the last knob
   {0x000000, 0x4a2c04, 0xb06c10, 0xf0ac38, 0xffe8a8}, // gold
   {0x000000, 0x1c4410, 0x489828, 0x90dc58, 0xe0ffb0}, // leaf
@@ -51,8 +51,8 @@ float foldsK = 0.0f, widthK = 2.0f, curlK = 0.0f, hueK = 0.06f;  // where the La
 
 static int16_t SIN[5121], LEVEL[1024];
 static uint32_t one[1024], two[1024];
-static uint32_t* light = nullptr;  // the light on each LED, with a dark row above and below
-static uint32_t way[8], u_ = 0, v_ = 0, r_ = 1;
+static uint32_t *light = nullptr, *soft = nullptr;  // the light on each LED and what is seen of it, with a dark row above and below
+static uint32_t way[8], u_ = 0, v_ = 0;
 static int32_t k_[4], want[4], acc = 0, viewX = 0, viewY = 0, room = 0, push = 0, swing = 0, hue = -1000;
 static bool first = true;
 
@@ -90,11 +90,11 @@ struct Shape { int32_t p, q, c, d, a, b, e, f, second, third, wide; };
 static inline int32_t at(int32_t i) { return SIN[way[i] >> 20]; }
 static void shape(Shape& g) {
   const int32_t curl = k_[2] < 0 ? 170 : 250;
-  g.p = 1110 + ((k_[2] * curl + ((at(4) * 78) >> 4)) >> 8), g.q = 1040 + ((k_[2] * curl + ((at(5) * 78) >> 4)) >> 8);  // 4096ths of a turn to one across the sheet
+  g.p = 1170 + ((k_[2] * curl + ((at(4) * 78) >> 4)) >> 8), g.q = 1100 + ((k_[2] * curl + ((at(5) * 78) >> 4)) >> 8);  // 4096ths of a turn to one across the sheet
   g.c = 2662 + ((at(6) * 490) >> 12), g.d = 2662 + ((at(7) * 490) >> 12);
   g.a = (int32_t)(way[0] >> 8), g.b = (int32_t)(way[1] >> 8), g.e = (int32_t)(way[2] >> 8), g.f = (int32_t)(way[3] >> 8);
   g.second = clip(k_[0] + 256, 0, 256), g.third = clip(k_[0], 0, 256);
-  g.wide = k_[1] < 512 ? mix(1150, 4900, k_[1] - 256) : mix(4900, 8200, k_[1] - 512);  // half its width, 4096ths
+  g.wide = k_[1] < 512 ? mix(1150, 5200, k_[1] - 256) : mix(5200, 8200, k_[1] - 512);  // half its width, 4096ths
 }
 
 // Folds the sheet over once more, m 256ths of the way. A grain at x, y goes to where the two sines of each way take it.
@@ -114,33 +114,33 @@ static void down(const Shape& g, uint32_t at, Line& l) {
   const int32_t y = (((int32_t)at >> 16) * 6144) >> 15;
   l.x = SIN[((y * g.p + g.a) >> 12) & 4095], l.y = (g.d * SIN[(((y * g.q + g.f) >> 12) & 4095) + 1024]) >> 12;
 }
-static inline uint32_t chance() { r_ ^= r_ << 13, r_ ^= r_ >> 17, r_ ^= r_ << 5; return r_ >> 7; }
-
 static void step() {
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d >> 2; k_[i] += e ? e : (d > 0 ? 1 : 0); }
   push -= push >> 4, swing += (push - swing) >> 2;  // a tap
-  const int32_t fast = 215 + swing + (imax(0, 1900 - room) >> 3);  // drawn in to a line it hurries on, so it is a sheet nearly always
+  const int32_t fast = 250 + swing + (imax(0, 2200 - room) >> 2);  // drawn in to a line it hurries on, so it is a sheet nearly always
   for (int32_t i = 0; i < 8; i++) way[i] += (uint32_t)(FLOW[i] * fast);
   int32_t lit = 0;
   for (int32_t i = W_; i < W_ * (H_ + 1); i++) {  // what is left of the light fades, and seeps a little into the LEDs beside it
     uint32_t v = light[i];
-    v = v - ((v >> 3) & 0x1fff1fffu) - ((v >> 5) & 0x07ff07ffu) - ((v >> 6) & 0x03ff03ffu) + (((light[i - W_] + light[i + W_]) >> 5) & 0x07ff07ffu) + (((light[i - 1] + light[i + 1]) >> 6) & 0x03ff03ffu);
-    if (!v) continue;
+    v = v - ((v >> 3) & 0x1fff1fffu) - ((v >> 4) & 0x0fff0fffu) + (((light[i - W_] + light[i + W_]) >> 5) & 0x07ff07ffu) + (((light[i - 1] + light[i + 1]) >> 6) & 0x03ff03ffu);
     if (v & 0x80008000u) v = (v >> 31 ? 0x7fff0000u : v & 0x7fff0000u) | (v & 0x8000u ? 0x7fffu : v & 0x7fffu);
     light[i] = v;
-    if ((v >> 16) + (v & 65535u) > 400u) lit++;
+    const uint32_t w = soft[i];  // what is seen comes after it slowly, or the sheet shimmers with every tick's new rows
+    if (((v | w) & 0xfffcfffcu) == 0) continue;
+    v = w - ((w >> 2) & 0x3fff3fffu) + ((v >> 2) & 0x3fff3fffu);
+    soft[i] = v;
+    if ((v >> 16) + (v & 65535u) > 600u) lit++;
   }
   room += (lit - room) >> 3;
   Shape g;
   shape(g);
   const int32_t ox = viewX >> 6, oy = viewY >> 6, second = g.second, third = g.third;
   int32_t mx = 0, my = 0;
-  u_ += 50658983u, v_ += 38241335u;  // the rows and columns move on by a part of the way to the next, so the ticks fill in between each other, and each stands a little out of its place
+  u_ = (u_ + 50658983u) & (STEP - 1), v_ = (v_ + 38241335u) & (STEP - 1);  // the rows and columns move on by a part of the way to the next, so the ticks fill in between each other
   Line C[COLS], R;
-  for (uint32_t i = 0; i < COLS; i++) across(g, u_ + (i << 26) + chance(), C[i]);
+  for (uint32_t i = 0; i < COLS; i++) across(g, u_ + i * STEP, C[i]);
   for (uint32_t j = 0; j < ROWS; j++) {
-    const uint32_t at = v_ + j * STEP + chance();
-    const uint32_t n = DYE[clip((((int32_t)at >> 1) + (int32_t)(chance() << 5) - 402653184) >> 28, -1, 1) + 1];  // a row is one end's colour, the other's, or both
+    const uint32_t at = v_ + j * STEP, n = DYE[clip((((int32_t)at >> 1) + (int32_t)((j * 5 & 7) << 25) + 402653184) >> 28, 0, 4)];  // the dyes run into each other over the middle half of the sheet
     down(g, at, R);
     for (uint32_t i = 0; i < COLS; i++) {
       int32_t x = C[i].x + R.x, y = C[i].y + R.y;
@@ -158,25 +158,25 @@ static void step() {
 }
 
 void setup() {
-  if (!light) light = (uint32_t*)PFMem::alloc(W_ * (H_ + 2) * sizeof(uint32_t));
+  if (!light) light = (uint32_t*)PFMem::alloc(2 * W_ * (H_ + 2) * sizeof(uint32_t));
   if (!light) return;
+  soft = light + W_ * (H_ + 2);
   for (int32_t i = 0; i <= 2048; i++) {  // Q12, Bhaskara's rational sine, a turn and a quarter so that the cosine reads from the same table
     const int32_t v = i * (2048 - i), q = (int32_t)(((int64_t)v * 65536) / (20971520 - 4 * v));
     SIN[i] = (int16_t)q, SIN[i + 2048] = (int16_t)-q;
     if (i <= 1024) SIN[i + 4096] = (int16_t)q;
   }
   for (int32_t i = 0; i < 1024; i++) {  // how bright so much light on an LED looks, 1023rds: quick at first, so one layer of the sheet is seen, and slow to reach the top
-    const int32_t r = (i * 1024) / (i + 90);
+    const int32_t r = (i * 1024) / (i + 72);
     LEVEL[i] = (int16_t)imin(1023, (root(r * 1023) * 115 + r * 144) >> 8);
   }
-  memset(light, 0, W_ * (H_ + 2) * sizeof(uint32_t));
+  memset(light, 0, 2 * W_ * (H_ + 2) * sizeof(uint32_t));
   first = true, acc = 0, viewX = viewY = 0, room = 0, push = 0, swing = 0, hue = -1000, u_ = v_ = 0;
 }
 
 static void begin() {
   const uint32_t seed = esp_random();
   for (int32_t i = 0; i < 4; i++) k_[i] = want[i];
-  r_ = seed | 1u;
   int32_t best = -1;
   uint32_t pick = 0;
   for (uint32_t n = 0; n < 12; n++) {  // it starts lying open: the first of twelve ways that covers enough of the panel, or the one that covers most
@@ -225,12 +225,12 @@ void draw() {
     const int32_t t = imin(1023, (k_[3] + 256) * 2), c = t >> 8;
     ramp(one, FRONT[c], FRONT[c + 1], t & 255), ramp(two, BACK[c], BACK[c + 1], t & 255);
   }
-  const int32_t gain = clip((room * 66) >> 10, 84, 240);  // the same light spread over more LEDs is let through brighter
-  const uint32_t* from = light + W_;
+  const int32_t gain = clip(((room * 32) >> 10) + 36, 66, 136);  // the same light spread over more LEDs is let through brighter
+  const uint32_t* from = soft + W_;
   for (int32_t v = 0; v < H_; v++) for (int32_t u = 0; u < W_; u++) {
     const uint32_t l = *from++;
-    if (!(l & 0xffc0ffc0u)) continue;  // too little on either end to see
-    const uint32_t p = one[imin(1023, (imax(0, (int32_t)(l & 65535u) - 80) * gain) >> 12)], q = two[imin(1023, (imax(0, (int32_t)(l >> 16) - 80) * gain) >> 12)];
+    if (!(l & 0xff80ff80u)) continue;  // too little on either end to see
+    const uint32_t p = one[imin(1023, (imax(0, (int32_t)(l & 65535u) - 130) * gain) >> 12)], q = two[imin(1023, (imax(0, (int32_t)(l >> 16) - 130) * gain) >> 12)];
     uint32_t c = p + q;
     const uint32_t up = (c ^ p ^ q) & 0x01010100u;  // a colour that has run over stays full
     if (up) c = (c - up) | (up - (up >> 8));
