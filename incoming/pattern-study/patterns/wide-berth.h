@@ -9,15 +9,15 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. A tick, 60 a second, moves four knobs, six slow angles and nine
+// Cost. A tick, 60 a second, moves four knobs, five slow angles and nine
 // openings, a few sums each. A frame first works out where every line is on
-// each of 130 rows: two sines a row, and for each opening that reaches the row,
-// two or three of them, two divisions, and for each of the 14 lines a division, a
-// look-up and a multiply. Then each of the ten lines or so on the panel is
-// drawn row by row: two divisions and a look-up for the lamp, five LEDs of the
-// line at a multiply and a look-up each, and the light it lets into the space
-// beside it, two multiplies an LED. Nothing here is a float but the knobs, and
-// nothing is allocated after setup().
+// each of 130 rows: two sines a row, or four with the first knob turned right,
+// and for each opening that reaches the row, two or three of them, a division,
+// and for each of the 14 lines a division, a look-up and a multiply. Then each
+// of the eight lines or so on the panel is drawn row by row: a look-up for the
+// lamp, two divisions, four LEDs of the line at two multiplies and a look-up
+// each, and what runs off it into the space beside it, three multiplies an LED.
+// Nothing here is a float but the knobs, and nothing is allocated after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -216,7 +216,7 @@ void draw() {
     const int32_t t = p2 + y * 512, bank = (river * (2000 + ((sin14(t) * 800) >> 14) + ((sin14(t * 2 + 9000) * 450) >> 14))) >> 8;
     const int32_t sway = 8192 + ((sin14(p0 + y * 360) * a0) >> 14) + ((sin14(y * 620 - p1) * a1) >> 14) + ((((sin14(t + 20000) * 2600) >> 14) * wide) >> 8);
     // turned left, all of them drawn together where the lamp is
-    const int32_t e = imin(256, iabs(y * 256 - ly) >> 6), tie = 4096 - ((tied * (((LEAF[e] * 4300) >> 14) - 1000)) >> 8);
+    const int32_t e = imin(256, iabs(y * 256 - ly) >> 6), tie = 4096 - ((tied * (((LEAF[e] * 3800) >> 14) - 1000)) >> 8);
     for (int32_t n = 0; n < many; n++) {
       const int32_t u = L[n], v = u - ((u * bank) >> 15) + (n < half ? -bank : bank) + sway;
       L[n] = tied ? lx + (((v - lx) * tie) >> 12) : v;
@@ -224,7 +224,7 @@ void draw() {
   }
 
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t strong = 640 - (imax(0, k_[1] - 512) >> 3) - (tied >> 1);  // many lines or close ones, each a little less
+  const int32_t strong = 572 - (imax(0, k_[1] - 512) >> 3) - (tied >> 1);  // many lines or close ones, each a little less
   const int32_t bare = imax(0, -k_[3]), spill = mix(240 + ((wide * 130) >> 8), 0, bare) + ((imax(0, k_[3]) * 190) >> 8);
   for (int32_t y = 0; y < H_; y++) {
     const int32_t* const L = X + (y + 1) * MOST;
@@ -235,7 +235,7 @@ void draw() {
       if (v > 16896 || (v < -512 && next <= 0)) continue;
       const int32_t m = (L[n + MOST] - L[n - MOST]) >> 1, fx = (v - lx) >> 4, pool = POOL[imin(1023, (fx * fx + fy2) >> 10)];
       const int32_t face = clip((((m * clip(fx, -128, 128)) >> 7) * side) >> 7, -180, 180);  // the side of a bend that looks to the lamp takes more of it
-      int32_t light = 118 + ((((pool * strong) >> 16) * (256 + face)) >> 8);
+      int32_t light = 154 + ((((pool * strong) >> 16) * (256 + face)) >> 8);
       if (tied) light = (light * clip(256 - (((iabs(n * 2 + 1 - many) - 7) * tied) >> 2), 0, 256)) >> 8;  // the ones far out go dark, so that what is tied stands alone
       if (bare) light = (light * mix(256, 128 + imin(200, iabs(m) * 2), bare)) >> 8;  // or only the bends shine
       const int32_t full = (light * spill * 210) >> 16, room = next - v;
@@ -246,7 +246,7 @@ void draw() {
           fold[x] = (int16_t)imax(fold[x], (full * q * q) >> 16);
         }
       }
-      int32_t w = (hyp(256, iabs(m)) * 340) >> 8;  // as thick on a slant as upright, and thicker where the lamp is near
+      int32_t w = (hyp(256, iabs(m)) * 410) >> 8;  // as thick on a slant as upright, and thicker where the lamp is near
       w += (w * pool) >> 17;
       const int32_t inv = 65536 / w, x0 = imax(0, (v - w + 255) >> 8), x1 = imin(W_ - 1, (v + w) >> 8);
       for (int32_t x = x0; x <= x1; x++) row[x] = (int16_t)imax(row[x], (light * SOFT[imin(256, (iabs(x * 256 - v) * inv) >> 8)]) >> 8);

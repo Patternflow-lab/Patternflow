@@ -155,14 +155,14 @@ export function draw(display, params) {
     const at = p2 + y * 512, bank = (river * (2000 + ((sin(at) * 800) >> 14) + ((sin(at * 2 + 9000) * 450) >> 14))) >> 8;
     const sway = 8192 + ((sin(p0 + y * 360) * a0) >> 14) + ((sin(y * 620 - p1) * a1) >> 14) + ((((sin(at + 20000) * 2600) >> 14) * wide) >> 8);
     // turned left, all of them drawn together where the lamp is
-    const e = Math.min(256, Math.abs(y * 256 - ly) >> 6), tie = 4096 - ((tied * (((LEAF[e] * 4300) >> 14) - 1000)) >> 8);
+    const e = Math.min(256, Math.abs(y * 256 - ly) >> 6), tie = 4096 - ((tied * (((LEAF[e] * 3800) >> 14) - 1000)) >> 8);
     for (let n = 0; n < many; n++) {
       const u = X[o + n], v = u - ((u * bank) >> 15) + (n < half ? -bank : bank) + sway;
       X[o + n] = tied ? lx + (((v - lx) * tie) >> 12) : v;
     }
   }
 
-  const strong = 640 - (Math.max(0, k[1] - 512) >> 3) - (tied >> 1); // many lines or close ones, each a little less
+  const strong = 572 - (Math.max(0, k[1] - 512) >> 3) - (tied >> 1); // many lines or close ones, each a little less
   const bare = Math.max(0, -k[3]), spill = mix(240 + ((wide * 130) >> 8), 0, bare) + ((Math.max(0, k[3]) * 190) >> 8);
   for (let y = 0; y < H; y++) {
     const o = (y + 1) * MOST, fy = (y * 256 - ly) >> 4, fy2 = (fy * fy * 3) >> 3, side = clip(fy, -128, 128);
@@ -172,7 +172,7 @@ export function draw(display, params) {
       if (v > 16896 || (v < -512 && next <= 0)) continue;
       const m = (X[o + n + MOST] - X[o + n - MOST]) >> 1, fx = (v - lx) >> 4, pool = POOL[Math.min(1023, (fx * fx + fy2) >> 10)];
       const face = clip((((m * clip(fx, -128, 128)) >> 7) * side) >> 7, -180, 180); // the side of a bend that looks to the lamp takes more of it
-      let light = 118 + ((((pool * strong) >> 16) * (256 + face)) >> 8);
+      let light = 154 + ((((pool * strong) >> 16) * (256 + face)) >> 8);
       if (tied) light = (light * clip(256 - (((Math.abs(n * 2 + 1 - many) - 7) * tied) >> 2), 0, 256)) >> 8; // the ones far out go dark, so that what is tied stands alone
       if (bare) light = (light * mix(256, 128 + Math.min(200, Math.abs(m) * 2), bare)) >> 8; // or only the bends shine
       const full = (light * spill * 210) >> 16, room = next - v;
@@ -180,7 +180,7 @@ export function draw(display, params) {
         const inv = div(65536, room), x0 = Math.max(0, (v + 255) >> 8), x1 = Math.min(W - 1, next >> 8);
         for (let x = x0; x <= x1; x++) { const q = 256 - (((x * 256 - v) * inv) >> 8); fold[x] = Math.max(fold[x], (full * q * q) >> 16); }
       }
-      let w = (hyp(256, Math.abs(m)) * 340) >> 8; // as thick on a slant as upright, and thicker where the lamp is near
+      let w = (hyp(256, Math.abs(m)) * 410) >> 8; // as thick on a slant as upright, and thicker where the lamp is near
       w += (w * pool) >> 17;
       const inv = div(65536, w), x0 = Math.max(0, (v - w + 255) >> 8), x1 = Math.min(W - 1, (v + w) >> 8);
       for (let x = x0; x <= x1; x++) row[x] = Math.max(row[x], (light * SOFT[Math.min(256, (Math.abs(x * 256 - v) * inv) >> 8)]) >> 8);
