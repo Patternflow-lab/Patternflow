@@ -12,7 +12,7 @@
 // @matrix 64x128
 // @knobs Phase=-1..1, Pearls=0..4, Bed=-1..1, Tide=-1..1
 // Knob 1: Phase. How much of each pearl the lamp shows. At 0 the lamp hangs over them and they are round; towards 1 it sinks between them until each is a crescent with its lit side to the lamp; towards -1 they are hollowed out to rings.
-// Knob 2: Pearls. How many. At 0 about a dozen large ones, at 2 some forty, at 4 a hundred small ones.
+// Knob 2: Pearls. How many. At 0 two dozen large ones, at 2 some forty, at 4 nearly a hundred small ones.
 // Knob 3: Bed. How they lie. At 0 side by side; towards -1 they part into strands that sway; towards 1 the bed runs away from you, large at your feet and small at the far shore.
 // Knob 4: Tide. How high the water stands. At -1 it covers nearly all of them and the panel is blue; at 1 it has run out and the lamp finds them dry.
 // Buttons: K1 tap lets a drop fall under the lamp: a ring of low water runs out from it, and the pearls come up as it passes.
@@ -21,13 +21,13 @@
 //
 const W = 64, H = 128, ONE = 65536;
 const TICK = 16667; // microseconds, 60 ticks a second
-const WIDE = 1277952, LESS = 176947; // from one pearl to the next with the second knob at 0, 65536ths of an LED, and how much of it goes with each step of the knob
+const WIDE = 1277952, LESS = 153354; // from one pearl to the next with the second knob at 0, 65536ths of an LED, and how much of it goes with each step of the knob
 const CT = 64230, ST = 13020, ROW = 56756; // the tilt of the bed, and how far apart its rows are for a pitch of 65536
 const GO = [4785000, 3304000, 2621000, 1253000, 945600, 1139000, 2392000, 2017000, 1511000, 1327000, 1093000]; // how far each slow angle turns in a tick, 2^32 to a turn: three swells, the lamp across and down, the sway of the bed and of the strands, the lamp's second way across and down, and where the bed has slid to
 const OPEN = [0, 41, 81, 0, 16, 0, 0, 90, 200, 0, 64]; // where each one opens, 256 to a turn
 const SWELL = [[230, 428, 49152], [-490, 282, 36044], [522, 636, 26214]]; // each swell: 65536ths of a turn for an LED across and down, and how high it is, 65536 to half a pearl
 const LAMP = 30 * 256, REACH = 1024; // how high the lamp hangs over the bed, 256ths of an LED, and how far its light goes, squared, in sixteens
-const DRY = [0x000000, 0x2c1c1c, 0xa08068, 0xfce0bc, 0xfffcf0], WET = [0x000000, 0x042c40, 0x106884, 0x4cacc0, 0xbcf4f8]; // a pearl out of the water, and one under it, from unlit to lit
+const DRY = [0x000000, 0x2c1e1c, 0xa48c78, 0xfce4c4, 0xfffcf0], WET = [0x000000, 0x042c40, 0x106884, 0x4cacc0, 0xbcf4f8]; // a pearl out of the water, and one under it, from unlit to lit
 const DROP = 78643, RUN = 37137, OVER = 300; // a tap: how deep its ring is, how far it runs in a tick, and when it is over
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -49,8 +49,8 @@ for (let i = 0; i <= 256; i++) { // a quarter of the sine from its powers, 2^24 
   v = (v + 128) >> 8, SIN[i] = SIN[512 - i] = v, SIN[512 + i] = SIN[1024 - i] = -v;
 }
 SIN[1024] = SIN[512] = 0;
-for (let i = 0, g = 16777216; i < REACH; i++) POOL[i] = 5243 + mul(60293, g >> 8), g = m24(g, 16721296); // the light at each distance from the lamp
-for (let i = 0, g = 16777216; i < 168; i++) DIM[i] = g >> 16, g = m24(g, 16337040); // and through each depth of water
+for (let i = 0, g = 16777216; i < REACH; i++) POOL[i] = 8520 + mul(57016, g >> 8), g = m24(g, 16721296); // the light at each distance from the lamp
+for (let i = 0, g = 16777216; i < 168; i++) DIM[i] = 80 + ((g * 11) >> 20), g = m24(g, 16240000); // and through each depth of water
 for (let i = 0, a, b; i <= 256; i++) a = i * i, a = mul(a, a), b = mul(a, a), SPARK[i] = mul(a, b); // the 12th power
 for (let i = 0; i < 512; i++) {
   const n = Math.min(3, i >> 7), t = (i - n * 128) * 2;
@@ -77,15 +77,15 @@ function newState() {
 const lampX = (s) => 30 * ONE + sin(s.ph[3] >>> 16) * 12 + sin(s.ph[7] >>> 16) * 5;
 const lampY = (s) => 61 * ONE + sin(s.ph[4] >>> 16) * 23 + sin(s.ph[8] >>> 16) * 9;
 function shape(s) { // only while the first knob turns
-  const ring = Math.max(0, -s.k[0]), low = Math.max(0, s.k[0]), high = ONE - low;
+  const ring = Math.max(0, mul(-s.k[0], 52429)), low = Math.max(0, s.k[0]), high = ONE - low, hush = ONE - (ring >> 2);
   s.phase = s.k[0];
   for (let i = 0; i < 512; i++) {
     const h = mix(BALL[i], HOOP[i], ring), a = mix(STEEP[i], LEAN[i], ring), sl = (a * Q[i]) >> 10, n = div(16777216, root(16777216 + sl * sl)), flat = div(1048576, Math.max(1229, Math.abs(sl)));
     s.HT[i] = h >> 4, s.OUT[i] = (h * flat) >> 12, s.FLAT[i] = flat, s.SIDE[i] = (a * n) >> 12, s.UP[i] = n;
   }
   for (let i = 0; i <= 256; i++) {
-    s.SH[i] = (mul(high, 9830) + ((i * mix(10486, 62259, low)) >> 8) + ((i * i * mul(high, 23593)) >> 16)) >> 7, s.SP[i] = mul(mul(high, 19661), SPARK[i]) >> 7;
-    s.WH[i] = (i * mix(40632, 52429, low)) >> 15, s.WP[i] = mul(mul(high, 13107), SPARK[i]) >> 7;
+    s.SH[i] = mul(mul(high, 9830) + ((i * mix(10486, 62259, low)) >> 8) + ((i * i * mul(high, 23593)) >> 16), hush) >> 7, s.SP[i] = mul(mul(high, 19661), SPARK[i]) >> 7;
+    s.WH[i] = mul(i * mix(42598, 62259, low), hush) >> 15, s.WP[i] = mul(mul(high, 13107), SPARK[i]) >> 7;
   }
 }
 function step(s) {
