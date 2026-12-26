@@ -165,13 +165,13 @@ export function draw(display, params) {
   const strong = 572 - (Math.max(0, k[1] - 512) >> 3) - (tied >> 1); // many lines or close ones, each a little less
   const bare = Math.max(0, -k[3]), spill = mix(240 + ((wide * 130) >> 8), 0, bare) + ((Math.max(0, k[3]) * 190) >> 8);
   for (let y = 0; y < H; y++) {
-    const o = (y + 1) * MOST, fy = (y * 256 - ly) >> 4, fy2 = (fy * fy * 3) >> 3, side = clip(fy, -128, 128);
+    const o = (y + 1) * MOST, fy = (y * 256 - ly) >> 4, fy2 = (fy * fy * 3) >> 3, side = clip(fy, -512, 512);
     row.fill(0), fold.fill(0);
     for (let n = 0; n < many; n++) {
       const v = X[o + n], next = n + 1 < many ? X[o + n + 1] : v;
       if (v > 16896 || (v < -512 && next <= 0)) continue;
       const m = (X[o + n + MOST] - X[o + n - MOST]) >> 1, fx = (v - lx) >> 4, pool = POOL[Math.min(1023, (fx * fx + fy2) >> 10)];
-      const face = clip((((m * clip(fx, -128, 128)) >> 7) * side) >> 7, -180, 180); // the side of a bend that looks to the lamp takes more of it
+      const face = clip((((m * clip(fx, -512, 512)) >> 9) * side) >> 9, -180, 180); // the side of a bend that looks to the lamp takes more of it
       let light = 154 + ((((pool * strong) >> 16) * (256 + face)) >> 8);
       if (tied) light = (light * clip(256 - (((Math.abs(n * 2 + 1 - many) - 7) * tied) >> 2), 0, 256)) >> 8; // the ones far out go dark, so that what is tied stands alone
       if (bare) light = (light * mix(256, 128 + Math.min(200, Math.abs(m) * 2), bare)) >> 8; // or only the bends shine

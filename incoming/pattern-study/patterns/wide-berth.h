@@ -228,13 +228,13 @@ void draw() {
   const int32_t bare = imax(0, -k_[3]), spill = mix(240 + ((wide * 130) >> 8), 0, bare) + ((imax(0, k_[3]) * 190) >> 8);
   for (int32_t y = 0; y < H_; y++) {
     const int32_t* const L = X + (y + 1) * MOST;
-    const int32_t fy = (y * 256 - ly) >> 4, fy2 = (fy * fy * 3) >> 3, side = clip(fy, -128, 128);
+    const int32_t fy = (y * 256 - ly) >> 4, fy2 = (fy * fy * 3) >> 3, side = clip(fy, -512, 512);
     memset(row, 0, sizeof(row)), memset(fold, 0, sizeof(fold));
     for (int32_t n = 0; n < many; n++) {
       const int32_t v = L[n], next = n + 1 < many ? L[n + 1] : v;
       if (v > 16896 || (v < -512 && next <= 0)) continue;
       const int32_t m = (L[n + MOST] - L[n - MOST]) >> 1, fx = (v - lx) >> 4, pool = POOL[imin(1023, (fx * fx + fy2) >> 10)];
-      const int32_t face = clip((((m * clip(fx, -128, 128)) >> 7) * side) >> 7, -180, 180);  // the side of a bend that looks to the lamp takes more of it
+      const int32_t face = clip((((m * clip(fx, -512, 512)) >> 9) * side) >> 9, -180, 180);  // the side of a bend that looks to the lamp takes more of it
       int32_t light = 154 + ((((pool * strong) >> 16) * (256 + face)) >> 8);
       if (tied) light = (light * clip(256 - (((iabs(n * 2 + 1 - many) - 7) * tied) >> 2), 0, 256)) >> 8;  // the ones far out go dark, so that what is tied stands alone
       if (bare) light = (light * mix(256, 128 + imin(200, iabs(m) * 2), bare)) >> 8;  // or only the bends shine
