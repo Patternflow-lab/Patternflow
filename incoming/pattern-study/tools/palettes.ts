@@ -77,10 +77,15 @@ const along = (five: RGB[], u: number): RGB => {
 /**
  * Two lights on one LED add up. The mean of two far colours is grey, which is
  * how a picture in two clear colours still comes out muddy where they meet.
+ * Two from opposite sides of the wheel (2, 5, 6, 12, 15) add up to white, so a
+ * picture in one of those keeps the place where they meet narrow, or dark.
  */
 const together = (a: RGB, b: RGB): RGB => a.map((v, c) => 255 - ((255 - v) * (255 - b[c])) / 255) as RGB;
-/** An LED `light` bright that leans `side` of the way from the first colour to the second. */
-const mixed = (a: RGB[], b: RGB[], light: number, side: number): RGB => together(along(a, light * Math.min(1, 2 - 2 * side) ** 0.7), along(b, light * Math.min(1, 2 * side) ** 0.7));
+/** An LED `light` bright that leans `side` of the way from the first colour to the second. The two share only the middle of the way. */
+const mixed = (a: RGB[], b: RGB[], light: number, side: number): RGB => {
+  const over = Math.max(0, Math.min(1, (side - 0.3) / 0.4));
+  return together(along(a, light * (1 - over)), along(b, light * over));
+};
 
 const W = 64;
 /** Under this an LED is taken for dark, and stays so. */
