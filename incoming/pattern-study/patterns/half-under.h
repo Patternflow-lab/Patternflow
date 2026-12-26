@@ -296,7 +296,7 @@ static void pearl(int32_t X, int32_t Y, int32_t r) {
   const int32_t iv = (int32_t)(1099511627776LL / (rr * rr)), lean = ((iabs(wx) + iabs(wy)) * rr) >> 12;  // how steep the water is, 4096ths, as the pearl has it
   // from its middle out, in fine steps for a large one and coarse ones for a small one
   const int32_t by = rr > 3300 ? 1 : 2, sh = 13 + by, most = ((iabs(wx) + iabs(wy)) * ((rr >> 8) + 2)) >> 8;  // the most the slope adds before the edge
-  const int32_t soft = imin(256, imax(256 - mul(low, 236), 163840 / rr));  // a half moon is lit up to its edge, so that edge fades over a few LEDs
+  const int32_t soft = imin(256, imax(150 - mul(low, 95), 163840 / rr));  // a pearl fades over its last LED or two, and a half moon, which is lit up to its edge, over four
   int32_t lo = 1 << 30, hi = -lo;
   Ply* n = PLY;
   for (int32_t i = by - 1; i < STEPS; i += by, n++) {
@@ -316,7 +316,7 @@ void draw() {
   if (last_ != k_[0]) shape();
   for (int32_t i = 0; i < ANGLES; i++) at[i] = (int32_t)(ph[i] >> 16);
   low = mul(imax(0, k_[0]), 50000), lx = lampX(), ly = lampY();
-  high = 29491 + (k_[3] < 0 ? mul(-k_[3], 55000) : -mul(k_[3], 42000)), swell = 52429 - mul(22938, iabs(k_[3])), flood = mul(imax(0, -k_[3]), 26000);
+  high = 29491 + (k_[3] < 0 ? mul(-k_[3], 55000) : -mul(k_[3], 42000)), swell = 52429 - mul(22938, iabs(k_[3])), flood = mul(imax(0, -k_[3]), 42000);
   ring = tap_ * RUN, deep = tap_ ? (DROP * (OVER - tap_)) / OVER : 0;
 
   for (int32_t i = 0; i < N; i++) {

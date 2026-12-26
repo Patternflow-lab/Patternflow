@@ -160,7 +160,7 @@ export function draw(display, params) {
   if (s.phase !== k[0]) shape(s);
   P.fill(0);
   const low = mul(Math.max(0, k[0]), 50000), lx = lampX(s), ly = lampY(s);
-  const high = 29491 + (k[3] < 0 ? mul(-k[3], 55000) : -mul(k[3], 42000)), swell = 52429 - mul(22938, Math.abs(k[3])), flood = mul(Math.max(0, -k[3]), 26000), ring = s.tap * RUN, deep = s.tap ? div(DROP * (OVER - s.tap), OVER) : 0;
+  const high = 29491 + (k[3] < 0 ? mul(-k[3], 55000) : -mul(k[3], 42000)), swell = 52429 - mul(22938, Math.abs(k[3])), flood = mul(Math.max(0, -k[3]), 42000), ring = s.tap * RUN, deep = s.tap ? div(DROP * (OVER - s.tap), OVER) : 0;
 
   // One pearl: its middle and how far it reaches, 65536ths of an LED.
   const pearl = (X, Y, r) => {
@@ -189,7 +189,7 @@ export function draw(display, params) {
     // from its middle out, in fine steps for a large one and coarse ones for a small one
     const fine = rr > 3300, sh = fine ? 14 : 15;
     const most = ((Math.abs(wx) + Math.abs(wy)) * ((rr >> 8) + 2)) >> 8; // the most the slope adds before the edge
-    const soft = Math.min(256, Math.max(256 - mul(low, 236), div(163840, rr))); // a half moon is lit up to its edge, so that edge fades over a few LEDs
+    const soft = Math.min(256, Math.max(150 - mul(low, 95), div(163840, rr))); // a pearl fades over its last LED or two, and a half moon, which is lit up to its edge, over four
     let end = 0, lo = 1 << 30, hi = -lo;
     for (let i = fine ? 0 : 1; i < STEPS; i += fine ? 1 : 2, end++) {
       const edge = OUT[i] * rr, rim = (((edge >> 8) + 128) * soft) >> 8;
