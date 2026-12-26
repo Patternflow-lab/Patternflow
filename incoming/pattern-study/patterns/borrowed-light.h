@@ -16,9 +16,9 @@
 // once a column and once a row. Once a frame a cell gets five sines for its
 // grain and a look-up for its colour, and a row of LEDs the place, the width
 // and the blur of the window there. An LED inside it is a look-up for the edge
-// and one for each upright bar, one for its brightness and two colours mixed.
-// The first frame runs 300 ticks. Nothing here is a float but the knobs, and
-// nothing is allocated after setup().
+// and one for each upright bar, and two colours mixed. The first frame runs
+// 300 ticks. Nothing here is a float but the knobs, and nothing is allocated
+// after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -39,9 +39,9 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667;  // microseconds, 60 ticks a second
 constexpr int32_t CW = 22, CH = 52, Y0 = 12, ST = CW + 1, CELLS = ST * (CH + 1), ONE = 262144;  // the window in cells of two LEDs, the row it starts at, a row of the grid, how much of each light a cell holds when it is spread evenly
-constexpr uint32_t WARM[7] = {0x000000, 0x1e1510, 0x4c3322, 0x986c48, 0xd8a072, 0xecbe94, 0xf8dab8};  // what a level of the one light looks like
-constexpr uint32_t COOL[7] = {0x000000, 0x061a19, 0x123d3d, 0x246966, 0x4c9b8f, 0x88c1b4, 0xc0ddd0};  // and of the other
-constexpr uint32_t BOTH[7] = {0x000000, 0x1d1020, 0x42273f, 0x844c66, 0xbc7c90, 0xdaaab0, 0xecd0cc};  // and where there is as much of the one as of the other
+constexpr uint32_t WARM[7] = {0x000000, 0x1c1512, 0x463426, 0x8e6a4c, 0xcc9c76, 0xe4ba98, 0xf2d8be};  // what a level of the one light looks like
+constexpr uint32_t COOL[7] = {0x000000, 0x061216, 0x0f2830, 0x1f4651, 0x386874, 0x5c8a96, 0x90b2ba};  // and of the other
+constexpr uint32_t BOTH[7] = {0x000000, 0x1c1315, 0x402a2c, 0x825856, 0xbc8c82, 0xdab2a4, 0xecd4c6};  // and where there is as much of the one as of the other
 constexpr int32_t VEIL = 17;  // how uneven the light is, 256ths for each of six waves
 constexpr uint32_t GO[6] = {2210000, 1370000, 1890000, 1130000, 990000, 830000};  // the slow angles
 
@@ -52,8 +52,8 @@ struct Gas {
 };
 static Gas warm, cool;
 static uint32_t *HOT = nullptr, *COLD = nullptr, *ROSE = nullptr;
-static int32_t lit[CELLS], row_[ST], tint[ST], k_[4], want[4], rows[3], cols[3], rowDim[3], colDim[3], wx, wy, open, ajar, kick, ax, ay, acc;
-static int16_t SIN[1025], TONE[1024], EDGE[1024], hue[CELLS];
+static int32_t row_[ST], tint[ST], k_[4], want[4], rows[3], cols[3], rowDim[3], colDim[3], wx, wy, open, ajar, kick, ax, ay, acc;
+static int16_t SIN[1025], TONE[1024], EDGE[1024], lit[CELLS], hue[CELLS];
 static uint16_t PART[1024];
 static uint8_t px[ST], py[CH + 1];
 static uint32_t ph[6];
@@ -162,7 +162,7 @@ static void step() {
     k_[i] += e ? e : d > 0 ? 1 : 0;
   }
   for (int32_t i = 0; i < 6; i++) ph[i] += GO[i];
-  open -= (open >> 6) + (open > 0 ? 1 : 0), ajar += (open - ajar) >> 3, kick -= kick >> 5;
+  open -= (open >> 6) + (open > 0 ? 1 : 0), ajar += (open - ajar) >> 2, kick -= kick >> 5;
   const int32_t p = turn(0, 16), q = turn(1, 16), away = kick >> 4, along = imax(0, -k_[2]);
   const int32_t u = wave(p, q), a = mix(u, u >> 1, along), b = mix(-wave(p - 6000, q + 5000), a, along);
   flow(warm, a + away, sin14(turn(2, 16)) >> 7, 1);
@@ -194,7 +194,7 @@ void update(float dt, const InputFrame& input) {
     int32_t less = 0;
     for (int32_t y = 0, i = 0; y < CH; y++, i++)
       for (int32_t x = 0; x < CW; x++, i++) less += (x * 2 - 21) * wx + (y * 2 - 51) * wy > 0 ? warm.h[i] >> 10 : -(warm.h[i] >> 10);
-    open = 256, kick = less > 0 ? -6000 : 6000;
+    open = 256, kick = less > 0 ? -7000 : 7000;
   }
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   if (acc >= TICK) place();
@@ -212,15 +212,15 @@ void draw() {
     for (int32_t x = 0; x < CW; x++, i++) {
       const int32_t p = near14(x * 2100 + y * 2300 - ax - ay + by + w2), q = near14(cy - x * 1700 + near14(x * 1900 + y * 700 - ax + w2) * 2 - w3), r = near14(x * 5100 + y * 7300 - ax * 2 - ay * 2 + by * 2 - w2);
       const int32_t a = imax(0, warm.h[i]) >> 8, b = imax(0, cool.h[i]) >> 8;
-      lit[i] = (((a + b) * (256 + (((p * 2 + q * 3 + r) * VEIL) >> 14))) >> 9) * far;
+      lit[i] = TONE[clip(((((a + b) * (256 + (((p * 2 + q * 3 + r) * VEIL) >> 14))) >> 9) * far) >> 10, 0, 1023)];
       hue[i] = (int16_t)clip(128 + ((((int32_t)((uint32_t)a * PART[imin(1023, (a + b) >> 4)] >> 12) - 128) * wash) >> 8) + (((q * 2 - p * 2 + r) * 10) >> 14), 0, 256);
     }
   }
 
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t low = imax(0, k_[3]), high = imax(0, -k_[3]), sway = ((sin14(turn(5, 16)) * 3 + sin14(turn(3, 16))) * 3) >> 7, lean = 2450 + sway + (k_[3] < 0 ? k_[3] * 22 : k_[3] * 9), body = 4600 - ((imax(0, iabs(lean) - 2048) * 115) >> 8);  // the sun moves on; how far the window leans at the ends and half its width, 256ths of an LED
+  const int32_t low = imax(0, k_[3]), sway = ((sin14(turn(5, 16)) * 3 + sin14(turn(3, 16))) * 3) >> 7, lean = 2450 + sway + (k_[3] < 0 ? k_[3] * 22 : k_[3] * 9), body = 4600 - ((imax(0, iabs(lean) - 2048) * 115) >> 8);  // the sun moves on; how far the window leans at the ends and half its width, 256ths of an LED
   const int32_t thin = 22 - ((imax(0, k_[1] - 512) * 12) >> 9);  // the more bars the thinner
-  const int32_t soft0 = mix(mix(6, 5, high), 24, low), soft1 = mix(mix(10, 5, high), 80, low);
+  const int32_t soft0 = mix(7, 15, low), soft1 = mix(22, 52, low);
   for (int32_t y = 0; y < H_; y++) {
     const int32_t v = y - Y0, inv = 131072 / (soft0 + ((clip(v, 0, 103) * soft1) >> 7));  // one over how wide its edge is here, eighths of an LED: it blurs with the way it has come
     int32_t ey = edge(imin(v * 8 + 4, 828 - v * 8), inv);
@@ -229,7 +229,7 @@ void draw() {
     if (ey < 60) continue;  // under what the panel shows, however much light there is
     const int32_t cy = clip(v, 0, CH * 2 - 1);  // two rows of cells, three parts to one
     const int32_t r0 = imax((cy - 1) >> 1, 0) * ST, r1 = imin((cy + 1) >> 1, CH - 1) * ST, most = cy & 1 ? r0 : r1, less = cy & 1 ? r1 : r0;
-    for (int32_t x = 0; x < CW; x++) row_[x] = (lit[most + x] * 3 + lit[less + x]) >> 2, tint[x] = hue[most + x] * 3 + hue[less + x] - 512;
+    for (int32_t x = 0; x < CW; x++) row_[x] = ((lit[most + x] * 3 + lit[less + x]) * ey) >> 10, tint[x] = hue[most + x] * 3 + hue[less + x] - 512;
     row_[CW] = row_[CW - 1], tint[CW] = tint[CW - 1];
     const int32_t half = (body * (1024 + (y - 64) * 3)) >> 10, mid = 8064 - ((lean * (y * 2 - 127)) >> 7), pace = 11534336 / half;
     const int32_t wl = (sin14(y * 800 + w1) + sin14(y * 1300 - w0)) >> 13, wr = (sin14(y * 700 - w1) + sin14(y * 1400 + w0)) >> 13;
@@ -237,15 +237,16 @@ void draw() {
     for (int32_t j = 0; j < 3; j++)
       if (colDim[j]) post[posts] = (cols[j] * half) >> 10, much[posts++] = colDim[j];
     const int32_t past = half + (soft0 + soft1 + 8) * 32, x0 = imax(0, (mid - past) >> 8), x1 = imin(W_, ((mid + past) >> 8) + 2);  // the light ends well inside these
-    for (int32_t x = x0, u = x0 * 256 - mid; x < x1; x++, u += 256) {
+    for (int32_t x = x0, u = x0 * 256 - mid, in = (u + half) * pace; x < x1; x++, u += 256, in += 256 * pace) {
       int32_t ex = edge(((half - iabs(u)) >> 5) + (u < 0 ? wl : wr), inv);
       if (ex < 60) continue;
       for (int32_t j = 0; j < posts; j++) ex = imin(ex, 1024 - (((1024 - edge((iabs(u - post[j]) >> 5) - thin + 4, inv)) * much[j]) >> 8));
-      const int32_t at = clip((((u + half) * pace) >> 16) - 8, 0, 335), c0 = at >> 4, f = at & 15, l = row_[c0] + (((row_[c0 + 1] - row_[c0]) * f) >> 4);
-      const int32_t n = (((TONE[clip(l >> 10, 0, 1023)] * ex) >> 10) * ey) >> 10;
+      const int32_t at = clip((in >> 16) - 8, 0, 335), c0 = at >> 4, f = at & 15, l = row_[c0] + (((row_[c0 + 1] - row_[c0]) * f) >> 4);
+      const int32_t n = (l * ex) >> 12;
       if (n < 60) continue;
-      const int32_t t = tint[c0] + (((tint[c0 + 1] - tint[c0]) * f) >> 4), c = (int32_t)(t < 0 ? COLD : HOT)[n], m = (int32_t)ROSE[n], w = iabs(t) >> 1;  // rose where they meet
-      PFCanvas::setPixel(x, y, (uint8_t)mix(m >> 16, c >> 16, w), (uint8_t)mix((m >> 8) & 255, (c >> 8) & 255, w), (uint8_t)mix(m & 255, c & 255, w));
+      const int32_t t = tint[c0] + (((tint[c0 + 1] - tint[c0]) * f) >> 4), w = iabs(t) >> 1;
+      const uint32_t c = (t < 0 ? COLD : HOT)[n], m = ROSE[n], rb = (m & 0xff00ff) * (256 - w) + (c & 0xff00ff) * w, g = ((m >> 8) & 255) * (256 - w) + ((c >> 8) & 255) * w;  // rose where they meet; red and blue in one go
+      PFCanvas::setPixel(x, y, (uint8_t)(rb >> 24), (uint8_t)(g >> 8), (uint8_t)(rb >> 8));
     }
   }
   PFCanvas::present();
