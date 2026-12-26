@@ -197,10 +197,10 @@ static inline int32_t glow(int32_t t, const Arch& o, int32_t i, int32_t part, in
   int32_t g = imax(0, 140 + (((r - 140) * part) >> 8));
   for (int32_t n = 0; up && n < THROWS; n++) {
     if (age[n] >= 900) continue;
-    const int32_t d = iabs(t - (age[n] - i * 7) * 52) >> 4;
-    if (d < 128) g += ((128 - d) * (128 - d) * 230) >> 14;
+    const int32_t d = ((age[n] - i * 4) * 60 - 1600 - t) >> 4, w = d < 0 ? 128 + d : 128 - d / 6;  // a handful, and the tail behind it
+    if (w > 0) g += (w * w * 300) >> 14;
   }
-  return (imin(330, g) * env) >> 8;
+  return (imin(420, g) * env) >> 8;
 }
 
 // The colour of a sum of light, q 256ths of the way from jade to gold; nothing under what the panel shows.

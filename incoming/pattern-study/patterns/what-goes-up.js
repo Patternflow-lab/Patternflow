@@ -136,8 +136,8 @@ export function draw(display, params) {
       const glow = (t) => { // how much light passes there now
         const a = (((t * 7) >> 3) - o.at) & 262143, b = a >> 8, r = run[b] + (((run[(b + 1) & 1023] - run[b]) * (a & 255)) >> 8);
         let g = Math.max(0, 140 + (((r - 140) * part) >> 8));
-        for (let n = 0; n < THROWS; n++) { const d = Math.abs(t - (age[n] - i * 7) * 52) >> 4; if (d < 128 && age[n] < 900) g += ((128 - d) * (128 - d) * 230) >> 14; }
-        return (Math.min(330, g) * env) >> 8;
+        for (let n = 0; n < THROWS; n++) { const d = ((age[n] - i * 4) * 60 - 1600 - t) >> 4, w = d < 0 ? 128 + d : 128 - Math.floor(d / 6); if (w > 0 && age[n] < 900) g += (w * w * 300) >> 14; } // a handful, and the tail behind it
+        return (Math.min(420, g) * env) >> 8;
       };
       const gl = glow(t), gr = glow(16384 - t), tl = clip((t - 4096) >> 5, 0, 128), ql = (tl * tl * (768 - 2 * tl)) >> 16;
       const rl = ((26 + ((gl * gl * 243) >> 16)) * 150) >> 8, rr = ((26 + ((gr * gr * 243) >> 16)) * 150) >> 8, bl = ((20 + gl) * 260) >> 8, br = ((20 + gr) * 260) >> 8;
