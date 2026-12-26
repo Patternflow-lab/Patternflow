@@ -72,7 +72,7 @@ static bool fresh = true;
 // what draw() works out once for all the pieces of a frame
 static Wave wave[3];
 static bool tri;
-static int32_t star, whole, roll_, far_, lx, ly, burst, cm, pull, L, A, B, lean, dx_, dy_, tilt, flat, lap, reach, middle, e1x, e1y, e2x, e2y, ox, oy, odd0, kv_, ku_, move_, room, shutter, join, ends, span;
+static int32_t star, whole, roll_, far_, lx, ly, burst, cm, pull, L, A, B, lean, dx_, dy_, tilt, flat, lap, reach, middle, e1x, e1y, e2x, e2y, ox, oy, odd0, kv_, ku_, move_, room, shutter, join, ends, span, heart;
 static uint16_t SELF[512];
 static int8_t X0[H_], X1[H_];
 static bool wrap, lit_;
@@ -310,6 +310,10 @@ static void piece(int32_t i, int32_t j, int32_t h) {
     const int32_t q = mul(mul(whole, big), mul(stretch, A == B ? div(dx_, mul(A, c) + mul(B, n)) : imin(div(dx_, mul(A, c) + mul(B, n)), div(dy_, mul(A, n) + mul(B, c)))));
     an = turn + (odd ? t : -t), ha = mul(A, q) >> 1, hb = mul(B, q) >> 1;
   }
+  if (heart) {  // the middle of the rose, where a piece is too small for the LEDs, is left to the light
+    const int32_t t = mix(ONE, soft(clip(div(imin(ha, hb) - 125000, 56000), 0, ONE)), heart);
+    ha = mul(ha, t), hb = mul(hb, t);
+  }
   const int32_t X = x + 32 * ONE, Y = y + 64 * ONE;
   ha += join, hb += join;
   const int32_t at = (across(clip(X >> 8, 0, W_ * 256)) + down(clip(Y >> 8, 0, H_ * 256))) >> 13;  // where the light of it comes from
@@ -353,7 +357,7 @@ void draw() {
   burst = tap_ ? (tap_ < 20 ? div(tap_, 20) : div(200 - tap_, 180)) : 0;
   flat = clip((24000 - roll_) * 16, 0, ONE);
   cm = mix(mix(67600 + mul(sw(0), 1000), 67000, far_), 90000, burst), pull = mul(mul(flat, ONE - mul(47186, far_)), ONE - mul(26000, slat));
-  L = side(k_[1]), A = mul(L, ONE + mul(34000, slat)), B = mul(L, ONE - mul(21000, slat)), lean = div(2 * mul(A, B), mul(A, A) + mul(B, B));
+  L = tri ? mul(side(k_[1]), 42000) : side(k_[1]), A = mul(L, ONE + mul(34000, slat)), B = mul(L, ONE - mul(21000, slat)), lean = div(2 * mul(A, B), mul(A, A) + mul(B, B));
   const int32_t half = asin16(mul(mul(cm, cm) - ONE, lean)) >> 1, cell = mul(L, cm);
   dx_ = mul(A, cos16(half)) + mul(B, sin16(half)), dy_ = mul(A, sin16(half)) + mul(B, cos16(half));
   // the two steps of the net the pieces hang in, before it is tilted
@@ -383,7 +387,7 @@ void draw() {
 
   // which of the net can show, before it is pulled and rolled: how far to either side, how far up and down, and how far a pull can bring a piece in
   shutter = mix(WIDE, 79000, slat), join = mul(JOIN, ONE - far_) * (tri ? 2 : 1);
-  span = mul(A + B, 47841);
+  span = mul(A + B, 47841), heart = clip(div(roll_ - 40000, 20000), 0, ONE);
   wrap = roll_ && middle < 84 * ONE, move_ = wave[0].far + wave[1].far + wave[2].far, room = move_ + (tri ? mul(L, 150000) : mul(A + B, 29491));
   int32_t xm = 33 * ONE + room, ya = -65 * ONE - room, yb = 65 * ONE + room;
   if (roll_) {

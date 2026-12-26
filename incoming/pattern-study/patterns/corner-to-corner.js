@@ -13,7 +13,7 @@
 // @knobs Cut=-1..1, Pieces=0..4, Roll=-1..1, Lamp=-1..1
 // Knob 1: Cut. What the sheet is cut into. At 0 squares; towards 1 their sides are hollowed until the light between them stands in petals; towards -1 the squares shrink away and triangles grow in their place, with six-sided windows between them.
 // Knob 2: Pieces. How many. At 0 four or five, big, are lit; at 2 some twenty are lit, at 4 about fifty.
-// Knob 3: Roll. How the sheet lies. At 0 spread like a fan; towards -1 it is rolled up round a point that comes in from below, until it is a rose opening from the middle of the panel; towards 1 it hangs flat and the squares are drawn out into bricks, laid like the weave of a basket.
+// Knob 3: Roll. How the sheet lies. At 0 spread like a fan; towards -1 it is rolled up round a point that comes in from below, until it is a rose opening from the middle of the panel, with a lit heart; towards 1 it hangs flat and the squares are drawn out into bricks, laid like the weave of a basket.
 // Knob 4: Lamp. Where the lamp is. At the opening it is close behind; at -1 far behind, and the sheet has pulled itself shut to a net of threads; at 1 it has come round to the front, the paper round it is copper satin and the openings are dark.
 // Buttons: K1 tap pulls the sheet open from the middle, and it closes again over three seconds.
 //
@@ -150,7 +150,7 @@ export function draw(display, params) {
   // half a piece's length and breadth, and how far apart they stand away from the lamp
   const burst = s.tap ? (s.tap < 20 ? div(s.tap, 20) : div(200 - s.tap, 180)) : 0;
   const cm = mix(mix(67600 + mul(sw(0), 1000), 67000, far), 90000, burst), flat = clip((24000 - roll) * 16, 0, ONE), pull = mul(mul(flat, ONE - mul(47186, far)), ONE - mul(26000, slat));
-  const L = side(k[1]), A = mul(L, ONE + mul(34000, slat)), B = mul(L, ONE - mul(21000, slat)), lean = div(2 * mul(A, B), mul(A, A) + mul(B, B));
+  const L = tri ? mul(side(k[1]), 42000) : side(k[1]), A = mul(L, ONE + mul(34000, slat)), B = mul(L, ONE - mul(21000, slat)), lean = div(2 * mul(A, B), mul(A, A) + mul(B, B));
   const half = asin(mul(mul(cm, cm) - ONE, lean)) >> 1, dx = mul(A, cos(half)) + mul(B, sin(half)), dy = mul(A, sin(half)) + mul(B, cos(half)), cell = mul(L, cm);
   // the two steps of the net the pieces hang in, before it is tilted
   const ax = tri ? mul(cell, 131072) : dx, bx = tri ? ax >> 1 : 0, by = tri ? mul(cell, 113512) : dy;
@@ -183,6 +183,7 @@ export function draw(display, params) {
     if (!wrap) xm = room + mul(lap, asin(div(33 * ONE, sqrt((low >> 8) * (low >> 8) + 71368704) * 256)));
   }
 
+  const heart = clip(div(roll - 40000, 20000), 0, ONE);
   const piece = (i, j, h) => {
     let x = i * e1x + j * e2x + ox, y = i * e1y + j * e2y + oy;
     if (h) x += Math.trunc((e1x + e2x) / 3), y += Math.trunc((e1y + e2y) / 3);
@@ -226,6 +227,10 @@ export function draw(display, params) {
       const t = asin(mul(mul(wide, wide) - ONE, lean)) >> 1, c = cos(t), n = sin(t);
       const q = mul(mul(whole, big), mul(stretch, Math.min(div(dx, mul(A, c) + mul(B, n)), div(dy, mul(A, n) + mul(B, c)))));
       an = turn + (odd ? t : -t), ha = mul(A, q) >> 1, hb = mul(B, q) >> 1;
+    }
+    if (heart) { // the middle of the rose, where a piece is too small for the LEDs, is left to the light
+      const t = mix(ONE, soft(clip(div(Math.min(ha, hb) - 125000, 56000), 0, ONE)), heart);
+      ha = mul(ha, t), hb = mul(hb, t);
     }
     const join = mul(JOIN, ONE - far) * (tri ? 2 : 1);
     paint(x + 32 * ONE, y + 64 * ONE, an, ha + join, hb + join, odd, f);
