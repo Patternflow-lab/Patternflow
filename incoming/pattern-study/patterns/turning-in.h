@@ -9,15 +9,15 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. A row of the panel is one slice of the form. It gets six sines for
-// its width, its lean and how far it is wrung, and then 64 points round the
-// front of it: a point is two sines for each kind of lobe there is, its place,
-// the slope of the surface there, one divide and two look-ups for the length
-// of the slope and one for each lamp. Between two points the row is filled in
-// quarters of an LED with a depth test, about five quarters to a point. An
-// LED is then four quarters added up and a look-up for each of the two
-// lights. Nothing here is a float but the knobs, and nothing is allocated
-// after setup().
+// Cost. A slice of the form is worked out for every other row, 28 points
+// round the front of it: a point is two sines for each kind of lobe there is,
+// its place, the slope of the surface there, one divide, a look-up for the
+// length of the slope and one for each lamp. The row between two slices lies
+// halfway. Along a row the stretches that go from right to left face the eye,
+// and those are filled in half LEDs with a depth test and three adds; both
+// lights travel in one word. An LED is then two halves added up, a multiply
+// for each light and a look-up for each. Nothing here is a float but the
+// knobs, and nothing is allocated after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -38,25 +38,23 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667;  // microseconds, 60 ticks a second
 constexpr int32_t FINE = 2, SUB = W_ * FINE;                 // a row is cut this fine to find what hides what
-constexpr int32_t STEPS = 36, FROM = -7680, STRIDE = 1365;  // how many points of a slice are looked at, the angle of the first and the angle between, 65536ths of a turn: the front and a little round either side
+constexpr int32_t STEPS = 28, FROM = -6900, STRIDE = 1739;  // how many points of a slice are looked at, the angle of the first and the angle between, 65536ths of a turn: the front and a little round either side
 constexpr uint32_t MOON[5] = {0x000000, 0x0f1012, 0x383a42, 0x9e9ea6, 0xf8f3ea};  // what a level of the one light looks like
-constexpr uint32_t WINE[5] = {0x000000, 0x190c10, 0x3e1821, 0x743646, 0xac707e};  // and of the other
-constexpr uint32_t GO[5] = {2300000, 1730000, 1310000, 1910000, 2520000};         // the slow angles; the last is the turning
-constexpr int32_t SOFT = 3277;  // 65536 over how far in from the outline the light comes up, 256ths of the width
+constexpr uint32_t WINE[5] = {0x000000, 0x190c10, 0x3e1821, 0x743646, 0xa4626f};  // and of the other
+constexpr uint32_t GO[5] = {1430000, 1070000, 810000, 1190000, 1560000};          // the slow angles; the last is the turning
+constexpr int32_t SOFT = 52432;  // 1048576 over how far in from the outline the light comes up, 256ths of the width
 
 float carveK = 0.0f, wringK = 2.0f, waistK = 0.0f, lampsK = 0.06f;  // where the Lab opens them
 
-static uint32_t *PALE = nullptr, *DEEP = nullptr;
+static uint32_t *PALE = nullptr, *DEEP = nullptr, both_[SUB];
 static int16_t SIN[1025], UNIT[1024], LIFT[1025], CA[STEPS], SA[STEPS];
 static int32_t PART[1024], k_[4], want[4], deep_[SUB], acc, way = 256, to = 256;
-static int16_t pale_[SUB], wine_[SUB];
 static uint32_t ph[5];
 static bool first = true;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
 static inline int32_t imin(int32_t a, int32_t b) { return a < b ? a : b; }
 static inline int32_t imax(int32_t a, int32_t b) { return a > b ? a : b; }
-static inline int32_t mix(int32_t a, int32_t b, int32_t t) { return a + (((b - a) * t) >> 8); }  // t in 256ths
 static inline int32_t sin14(int32_t a) {
   const int32_t i = (a >> 6) & 1023;
   return SIN[i] + (((SIN[i + 1] - SIN[i]) * (a & 63)) >> 6);
@@ -100,7 +98,6 @@ void setup() {
   for (int32_t i = 0; i < 1024; i++) UNIT[i] = (int16_t)(524288 / root(256 * (64 + i))), PART[i] = 65536 / imax(1, i);  // one over the length of a normal, by the square of its slope in 64ths, Q12
   for (int32_t i = 0; i <= 1024; i++) LIFT[i] = (int16_t)imin(1023, (i * root(i * 1024) + i * i) >> 11);                // how bright a face looks by how squarely the light meets it
   for (int32_t i = 0; i < STEPS; i++) CA[i] = (int16_t)(cos14(FROM + i * STRIDE) >> 2), SA[i] = (int16_t)(sin14(FROM + i * STRIDE) >> 2);  // Q12
-  for (int32_t c = 0; c < SUB; c++) deep_[c] = -1000000, pale_[c] = wine_[c] = 0;
   first = true, acc = 0, way = to = 256;
 }
 
@@ -134,8 +131,9 @@ void update(float dt, const InputFrame& input) {
   while (acc >= TICK) acc -= TICK, step();
 }
 
-struct Slice {  // the points round one slice: where they are, how much of each light they have, and whether they face the eye
-  int32_t x[STEPS], z[STEPS], m[STEPS], n[STEPS], up[STEPS];
+struct Slice {  // the points round one slice: where they are and how much of each light they have
+  int32_t x[STEPS], z[STEPS];
+  uint32_t mn[STEPS];
 };
 static Slice slices[2];
 static int32_t p0, p1, p2, p3, p4, e2, e3, e7, even, loose, full, swell, lx, lz, rx, rz;  // what a frame is made with
@@ -153,9 +151,10 @@ static void slice(Slice& o, int32_t y) {
     if (seven) g += (near14(A * 7 + 16384) * seven) >> 14, ga -= (near14(A * 7) * seven * 7) >> 14;
     const int32_t r = (w * g) >> 12, a = ga * 4096 / g, b = ((dw * g) >> 12) + ((((w * ga) >> 8) * dt) >> 12);  // how the surface leans round the slice and up the form, Q12
     const int32_t nx = ca + ((a * sa) >> 12), nz = sa - ((a * ca) >> 12), one = UNIT[imin(1023, (a * a + b * b) >> 18)];
-    o.x[i] = (cx + ((r * ca) >> 12)) >> 3, o.z[i] = (r * sa) >> 12, o.up[i] = nz;  // across, 16ths of a fine column, and towards the eye
-    o.m[i] = LIFT[clip((((nx * klx + nz * klz + b * 1100) >> 12) * one) >> 14, 0, 1024)];
-    o.n[i] = LIFT[clip((((nx * krx + nz * krz - b * 700) >> 12) * one) >> 14, 0, 1024)] + ((imax(0, nz) * one) >> 17);
+    o.x[i] = (cx + ((r * ca) >> 12)) >> 4, o.z[i] = (r * sa) >> 12;  // across, 8ths of a fine column
+    const int32_t m = LIFT[clip((((nx * klx + nz * klz + b * 1100) >> 12) * one) >> 14, 0, 1024)];
+    const int32_t n = LIFT[clip((((nx * krx + nz * krz - b * 700) >> 12) * one) >> 14, 0, 1024)] + ((imax(0, nz) * one) >> 17);
+    o.mn[i] = (uint32_t)(m * 524288 + n * 8 + 32 * 65537);  // both lights in one word, 8ths of a level, and four levels up so that a slope rounded down never goes under nothing
   }
 }
 
@@ -163,12 +162,12 @@ void draw() {
   if (!DEEP) return;
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   p0 = (int32_t)(ph[0] >> 16), p1 = (int32_t)(ph[1] >> 16), p2 = (int32_t)(ph[2] >> 16), p3 = (int32_t)(ph[3] >> 16), p4 = (int32_t)(ph[4] >> 16);
-  const int32_t few = imax(0, -k_[0]), many = imax(0, k_[0]), hard = k_[1] - 512, la = 1500 + ((k_[3] * 11000) >> 8);
+  const int32_t few = imax(0, -k_[0]), many = imax(0, k_[0]), hard = k_[1] - 512, la = 1500 + ((k_[3] * 9500) >> 8), lb = la + 30700, drift = sin14(p1 + 9000) >> 12;
   e2 = few * 6, e3 = ((256 - few - many) * 980) >> 8, e7 = (many * 440) >> 8;  // how deep two, three and seven lobes are cut, Q12
   even = hard < 0 ? 130 + ((hard * 100) >> 8) : 130 + ((hard * 420) >> 9), loose = hard < 0 ? 512 + ((hard * 400) >> 8) : 512 + (hard >> 3);  // how far a slice is turned from the next, the same all the way up, and more in one place than another
   full = 3968 - ((imax(0, k_[2]) * 384) >> 8) - ((few * 500) >> 8), swell = k_[2] < 0 ? 2176 + ((k_[2] * 2000) >> 8) : 2176 + ((k_[2] * 760) >> 8);  // the width halfway and how far it goes from there, 256ths of an LED
-  lx = cos14(la) >> 2, lz = sin14(la) >> 2, rx = cos14(la + 30700) >> 2, rz = sin14(la + 30700) >> 2;  // where the lamps stand
-  const int32_t drift = sin14(p1 + 9000) >> 11;
+  const int32_t near1 = 4096 - ((imax(0, sin14(la)) * 600) >> 14), near2 = 4096 - ((imax(0, sin14(lb)) * 1200) >> 14);  // where the two lamps stand; one that comes round to the front is turned down, or it lights the form flat
+  lx = (cos14(la) * near1) >> 14, lz = (sin14(la) * near1) >> 14, rx = (cos14(lb) * near2) >> 14, rz = (sin14(lb) * near2) >> 14;
   Slice *was = &slices[0], *is = &slices[1];
   slice(*is, 0);
   for (int32_t y = 0; y < H_; y++) {
@@ -177,34 +176,51 @@ void draw() {
       was = is, is = t;
       slice(*is, y + 1);
     }
-    const int32_t up = y - 64 + drift, fall = clip(330 - ((up * up * 38) >> 9), 0, 256);
+    const int32_t up = y - 64 + drift, fall = clip(400 - ((up * up * 56) >> 9), 0, 256);  // it goes into the dark before the panel ends
     if (fall < 8) continue;
     const Slice &a = y & 1 ? *was : *is, &b = *is;
-    int32_t ox = 0, oz = 0, om = 0, on = 0, lo = SUB, hi = -1;
-    bool seen = false;
+    int32_t ox = 0, oz = 0, lo = SUB, hi = -1, left = SUB * 16, right = 0;
+    uint32_t om = 0;
     for (int32_t i = 0; i < STEPS; i++) {
-      const int32_t x = (a.x[i] + b.x[i]) >> 1, z = (a.z[i] + b.z[i]) >> 1, m = (a.m[i] + b.m[i]) >> 1, n = (a.n[i] + b.n[i]) >> 1;
-      const bool now = a.up[i] + b.up[i] > 0;
-      if (i && (now || seen) && x != ox) {
-        const int32_t x0 = imin(ox, x), x1 = imax(ox, x), c0 = imax(0, (x0 + 15) >> 4), c1 = imin(SUB, (x1 + 15) >> 4), part = PART[imin(1023, x1 - x0)];
-        const int32_t dz = z - oz, dm = m - om, dn = n - on;
-        for (int32_t c = c0, at = (c0 * 16 - ox) * part, by = 16 * part; c < c1; c++, at += by) {
-          const int32_t d = at >> 8, t = d < 0 ? -d : d, v = oz + ((dz * t) >> 8);
-          if (v > deep_[c]) deep_[c] = v, pale_[c] = (int16_t)(om + ((dm * t) >> 8)), wine_[c] = (int16_t)(on + ((dn * t) >> 8));
+      const int32_t x = a.x[i] + b.x[i], z = a.z[i] + b.z[i];
+      const uint32_t m = a.mn[i] + b.mn[i];
+      if (x < ox) {  // going round from right to left the surface faces the eye, and going back it is turned away and hidden; where something is there already the nearer stays
+        left = imin(left, x), right = imax(right, ox);
+        const int32_t c0 = imax(0, (x + 15) >> 4), c1 = imin(SUB, (ox + 15) >> 4) - 1;
+        if (c1 >= c0) {
+          const int32_t part = PART[imin(1023, ox - x)], d = ox - c1 * 16;
+          const int32_t zs = ((z - oz) * part) >> 4, ms = (((int32_t)(m >> 16) - (int32_t)(om >> 16)) * part) >> 12, ns = (((int32_t)(m & 65535) - (int32_t)(om & 65535)) * part) >> 12;  // to the next column
+          const uint32_t both = (uint32_t)(ms * 65536 + ns);
+          int32_t zc = oz * 256 + ((zs * d) >> 4), c = c1;
+          uint32_t mc = om + (uint32_t)(((ms * d) >> 4) * 65536 + ((ns * d) >> 4));
+          for (int32_t e = hi + 1; e < c0 && hi >= 0; e++) both_[e] = 0, deep_[e] = -1000000000;
+          for (; c >= c0 && c > hi; c--, zc += zs, mc += both) deep_[c] = zc, both_[c] = mc;
+          for (; c >= c0 && c >= lo; c--, zc += zs, mc += both)
+            if (zc > deep_[c]) deep_[c] = zc, both_[c] = mc;
+          for (; c >= c0; c--, zc += zs, mc += both) deep_[c] = zc, both_[c] = mc;
+          lo = imin(lo, c0), hi = imax(hi, c1);
         }
-        lo = imin(lo, c0), hi = imax(hi, c1 - 1);
       }
-      ox = x, oz = z, om = m, on = n, seen = now;
+      ox = x, oz = z, om = m;
     }
-    const int32_t soft = SOFT / imax(1, hi - lo + 1);  // 256ths for each fine column
+    if (hi < lo) continue;
+    if (lo & 1) both_[lo - 1] = both_[lo];
+    if (!(hi & 1)) both_[hi + 1] = both_[hi];
+    const int32_t soft = SOFT / imax(16, right - left);  // 4096ths for each 16th of a fine column
     for (int32_t x = lo >> 1; x <= hi >> 1; x++) {
-      const int32_t q = x * FINE, into = clip(imin(q + 1 - lo, hi - q) * soft, 0, 256), edge = (((into * (512 - into)) >> 8) * fall) >> 8;
-      const int32_t m = ((pale_[q] + pale_[q + 1]) * edge) >> 9, n = ((wine_[q] + wine_[q + 1]) * edge) >> 9;
+      const int32_t q = x * FINE, c = x * 32 + 16, rim = (imin(c - left, right - c) * soft) >> 4;
+      const int32_t edge = rim >= 256 ? fall : rim <= 0 ? 0 : (((rim * (512 - rim)) >> 8) * fall) >> 8;
+      const uint32_t sum = both_[q] + both_[q + 1];
+      const int32_t m = ((int32_t)(sum >> 16) * edge) >> 13, n = ((int32_t)(sum & 65535) * edge) >> 13;
       if (m + n < 90) continue;  // under what the panel shows
-      const uint32_t c = PALE[imin(1023, m)], d = DEEP[imin(1023, n)];
-      PFCanvas::setPixel(x, y, (uint8_t)imin(255, (int32_t)((c >> 16) + (d >> 16))), (uint8_t)imin(255, (int32_t)(((c >> 8) & 255) + ((d >> 8) & 255))), (uint8_t)imin(255, (int32_t)((c & 255) + (d & 255))));
+      if (m + n < 640) {         // two colours that low never add up to more than a channel holds
+        const uint32_t u = PALE[m] + DEEP[n];
+        PFCanvas::setPixel(x, y, (uint8_t)(u >> 16), (uint8_t)(u >> 8), (uint8_t)u);
+      } else {
+        const uint32_t u = PALE[imin(1023, m)], v = DEEP[imin(1023, n)];
+        PFCanvas::setPixel(x, y, (uint8_t)imin(255, (int32_t)((u >> 16) + (v >> 16))), (uint8_t)imin(255, (int32_t)(((u >> 8) & 255) + ((v >> 8) & 255))), (uint8_t)imin(255, (int32_t)((u & 255) + (v & 255))));
+      }
     }
-    for (int32_t c = lo & ~1; c <= (hi | 1); c++) deep_[c] = -1000000, pale_[c] = wine_[c] = 0;
   }
   PFCanvas::present();
 }

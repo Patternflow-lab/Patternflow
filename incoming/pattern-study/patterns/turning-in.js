@@ -21,14 +21,13 @@
 //
 const W = 64, H = 128, TICK = 16667; // microseconds, 60 ticks a second
 const FINE = 2, SUB = W * FINE; // a row is cut this fine to find what hides what
-const STEPS = 36, FROM = -7680, STRIDE = 1365; // how many points of a slice are looked at, the angle of the first and the angle between, 65536ths of a turn: the front and a little round either side
+const STEPS = 28, FROM = -6900, STRIDE = 1739; // how many points of a slice are looked at, the angle of the first and the angle between, 65536ths of a turn: the front and a little round either side
 const MOON = [0x000000, 0x0f1012, 0x383a42, 0x9e9ea6, 0xf8f3ea]; // what a level of the one light looks like
-const WINE = [0x000000, 0x190c10, 0x3e1821, 0x743646, 0xac707e]; // and of the other
-const GO = [2300000, 1730000, 1310000, 1910000, 2520000]; // the slow angles; the last is the turning
-const SOFT = 3277; // 65536 over how far in from the outline the light comes up, 256ths of the width
+const WINE = [0x000000, 0x190c10, 0x3e1821, 0x743646, 0xa4626f]; // and of the other
+const GO = [1430000, 1070000, 810000, 1190000, 1560000]; // the slow angles; the last is the turning
+const SOFT = 52432; // 1048576 over how far in from the outline the light comes up, 256ths of the width
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
-const mix = (a, b, t) => a + (((b - a) * t) >> 8); // t in 256ths
 const SIN = new Int32Array(1025); // Q14
 for (let i = 0; i <= 512; i++) { const v = i * (512 - i), q = Math.floor((v * 262144) / (1310720 - 4 * v)); SIN[i] = q, SIN[i + 512] = -q; }
 const sin = (a) => { const i = (a >> 6) & 1023; return SIN[i] + (((SIN[i + 1] - SIN[i]) * (a & 63)) >> 6); };
@@ -49,7 +48,7 @@ const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math
 const ints = (n) => new Int32Array(n);
 const CA = ints(STEPS), SA = ints(STEPS); // Q12
 for (let i = 0; i < STEPS; i++) CA[i] = cos(FROM + i * STRIDE) >> 2, SA[i] = sin(FROM + i * STRIDE) >> 2;
-const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), ph: new Uint32Array(5), way: 256, to: 256, deep: ints(SUB).fill(-1000000), pale: ints(SUB), wine: ints(SUB), sl: [0, 1].map(() => ({ x: ints(STEPS), z: ints(STEPS), m: ints(STEPS), n: ints(STEPS), up: ints(STEPS) })) });
+const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), ph: new Uint32Array(5), way: 256, to: 256, deep: ints(SUB), both: new Uint32Array(SUB), sl: [0, 1].map(() => ({ x: ints(STEPS), z: ints(STEPS), mn: ints(STEPS) })) });
 
 function step(s) {
   const { k, ph } = s;
@@ -73,8 +72,8 @@ export function update(dt, input, params) {
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) s.acc -= TICK, step(s);
 }
-function slice(o, y, s, f) { // the points round one slice: where they are, how much of each light they have, and whether they face the eye
-  const { p0, p1, p2, p3, p4, e2, e3, e7, even, loose, full, swell, lx, lz, rx, rz } = f, { x: X, z: Z, m: M, n: N, up: U } = o;
+function slice(o, y, s, f) { // the points round one slice: where they are and how much of each light they have
+  const { p0, p1, p2, p3, p4, e2, e3, e7, even, loose, full, swell, lx, lz, rx, rz } = f, { x: X, z: Z, mn: M } = o;
   const v = y - 64, a0 = y * 490 + p0, a1 = y * 940 - p1, a3 = y * 210 + p3;
   const w = full + (((sin(a0) * 3 + sin(a1)) * (swell >> 4)) >> 12), dw = (((cos(a0) * 3 * 193 + cos(a1) * 369) >> 12) * swell) >> 14; // half the width of the slice, and how fast it grows, Q12
   const cx = 8192 + ((sin(y * 260 - p2) * 3) >> 6), tw = (((v * even + ((sin(a3) * loose) >> 8)) * s.way) >> 8) + p4, dt = (((even + (((cos(a3) >> 7) * loose * 5) >> 15)) * s.way >> 8) * 101) >> 8;
@@ -86,51 +85,56 @@ function slice(o, y, s, f) { // the points round one slice: where they are, how 
     if (e7) g += (near(A * 7 + 16384) * e7) >> 14, ga -= (near(A * 7) * e7 * 7) >> 14;
     const r = (w * g) >> 12, a = Math.trunc((ga * 4096) / g), b = ((dw * g) >> 12) + ((((w * ga) >> 8) * dt) >> 12); // how the surface leans round the slice and up the form, Q12
     const nx = ca + ((a * sa) >> 12), nz = sa - ((a * ca) >> 12), one = UNIT[Math.min(1023, (a * a + b * b) >> 18)];
-    X[i] = (cx + ((r * ca) >> 12)) >> 3, Z[i] = (r * sa) >> 12, U[i] = nz; // across, 16ths of a fine column, and towards the eye
-    M[i] = LIFT[clip((((nx * lx + nz * lz + b * 1100) >> 12) * one) >> 14, 0, 1024)];
-    N[i] = LIFT[clip((((nx * rx + nz * rz - b * 700) >> 12) * one) >> 14, 0, 1024)] + ((Math.max(0, nz) * one) >> 17);
+    X[i] = (cx + ((r * ca) >> 12)) >> 4, Z[i] = (r * sa) >> 12; // across, 8ths of a fine column
+    const m = LIFT[clip((((nx * lx + nz * lz + b * 1100) >> 12) * one) >> 14, 0, 1024)];
+    const n = LIFT[clip((((nx * rx + nz * rz - b * 700) >> 12) * one) >> 14, 0, 1024)] + ((Math.max(0, nz) * one) >> 17);
+    M[i] = m * 524288 + n * 8 + 32 * 65537; // both lights in one word, 8ths of a level, and four levels up so that a slope rounded down never goes under nothing
   }
 }
 export function draw(display, params) {
-  const s = params.st, { k, ph, deep, pale, wine, sl } = s, [p0, p1, p2, p3, p4] = Array.from(ph, (v) => v >>> 16);
-  const few = Math.max(0, -k[0]), many = Math.max(0, k[0]), hard = k[1] - 512, la = 1500 + ((k[3] * 11000) >> 8);
+  const s = params.st, { k, ph, deep, both, sl } = s, [p0, p1, p2, p3, p4] = Array.from(ph, (v) => v >>> 16);
+  const few = Math.max(0, -k[0]), many = Math.max(0, k[0]), hard = k[1] - 512, la = 1500 + ((k[3] * 9500) >> 8), lb = la + 30700, drift = sin(p1 + 9000) >> 12;
+  const near1 = 4096 - ((Math.max(0, sin(la)) * 600) >> 14), near2 = 4096 - ((Math.max(0, sin(lb)) * 1200) >> 14); // where the two lamps stand; one that comes round to the front is turned down, or it lights the form flat
   const f = {
     p0, p1, p2, p3, p4, e2: few * 6, e3: ((256 - few - many) * 980) >> 8, e7: (many * 440) >> 8, // how deep two, three and seven lobes are cut, Q12
     even: hard < 0 ? 130 + ((hard * 100) >> 8) : 130 + ((hard * 420) >> 9), loose: hard < 0 ? 512 + ((hard * 400) >> 8) : 512 + (hard >> 3), // how far a slice is turned from the next, the same all the way up, and more in one place than another
     full: 3968 - ((Math.max(0, k[2]) * 384) >> 8) - ((few * 500) >> 8), swell: k[2] < 0 ? 2176 + ((k[2] * 2000) >> 8) : 2176 + ((k[2] * 760) >> 8), // the width halfway and how far it goes from there, 256ths of an LED
-    lx: cos(la) >> 2, lz: sin(la) >> 2, rx: cos(la + 30700) >> 2, rz: sin(la + 30700) >> 2, // where the lamps stand
+    lx: (cos(la) * near1) >> 14, lz: (sin(la) * near1) >> 14, rx: (cos(lb) * near2) >> 14, rz: (sin(lb) * near2) >> 14,
   };
   let was = 0, is = 1;
   for (let y = 0; y < H; y++) {
-    const up = y - 64 + (sin(p1 + 9000) >> 11), fall = clip(330 - ((up * up * 38) >> 9), 0, 256);
+    const up = y - 64 + drift, fall = clip(400 - ((up * up * 56) >> 9), 0, 256); // it goes into the dark before the panel ends
     if (!y) slice(sl[is], 0, s, f);
     if (y & 1) was = is, is = 1 - is, slice(sl[is], y + 1, s, f); // every other slice is worked out, and the one between lies halfway
     if (fall < 8) continue;
     const a = sl[y & 1 ? was : is], b = sl[is], X0 = a.x, X1 = b.x, Z0 = a.z, Z1 = b.z;
-    let ox = 0, oz = 0, om = 0, on = 0, seen = false, lo = SUB, hi = -1;
+    let ox = 0, oz = 0, om = 0, lo = SUB, hi = -1, left = SUB * 16, right = 0;
     for (let i = 0; i < STEPS; i++) {
-      const x = (X0[i] + X1[i]) >> 1, now = a.up[i] + b.up[i] > 0;
-      if (now || seen) {
-        const z = (Z0[i] + Z1[i]) >> 1, m = (a.m[i] + b.m[i]) >> 1, n = (a.n[i] + b.n[i]) >> 1;
-        if (i && x !== ox) {
-          const x0 = Math.min(ox, x), x1 = Math.max(ox, x), c0 = Math.max(0, (x0 + 15) >> 4), c1 = Math.min(SUB, (x1 + 15) >> 4), part = PART[Math.min(1023, x1 - x0)];
-          for (let c = c0; c < c1; c++) {
-            const t = Math.abs(((c * 16 - ox) * part) >> 8), v = mix(oz, z, t);
-            if (v > deep[c]) deep[c] = v, pale[c] = mix(om, m, t), wine[c] = mix(on, n, t);
-          }
-          lo = Math.min(lo, c0), hi = Math.max(hi, c1 - 1);
+      const x = X0[i] + X1[i], z = Z0[i] + Z1[i], m = a.mn[i] + b.mn[i];
+      if (x < ox) { // going round from right to left the surface faces the eye, and going back it is turned away and hidden; where something is there already the nearer stays
+        left = Math.min(left, x), right = Math.max(right, ox);
+        const c0 = Math.max(0, (x + 15) >> 4), c1 = Math.min(SUB, (ox + 15) >> 4) - 1;
+        if (c1 >= c0) {
+          const part = PART[Math.min(1023, ox - x)], d = ox - c1 * 16;
+          const zs = ((z - oz) * part) >> 4, ms = (((m >> 16) - (om >> 16)) * part) >> 12, ns = (((m & 65535) - (om & 65535)) * part) >> 12; // to the next column
+          let zc = oz * 256 + ((zs * d) >> 4), mc = om + ((ms * d) >> 4) * 65536 + ((ns * d) >> 4);
+          for (let c = hi + 1; c < c0 && hi >= 0; c++) both[c] = 0, deep[c] = -1e9;
+          for (let c = c1; c >= c0; c--, zc += zs, mc += ms * 65536 + ns) if (c > hi || c < lo || zc > deep[c]) deep[c] = zc, both[c] = mc;
+          lo = Math.min(lo, c0), hi = Math.max(hi, c1);
         }
       }
-      ox = x, oz = (Z0[i] + Z1[i]) >> 1, om = (a.m[i] + b.m[i]) >> 1, on = (a.n[i] + b.n[i]) >> 1, seen = now;
+      ox = x, oz = z, om = m;
     }
-    const soft = Math.floor(SOFT / Math.max(1, hi - lo + 1)); // 256ths for each fine column
+    if (hi < lo) continue;
+    if (lo & 1) both[lo - 1] = both[lo];
+    if (!(hi & 1)) both[hi + 1] = both[hi];
+    const soft = Math.floor(SOFT / Math.max(16, right - left)); // 4096ths for each 16th of a fine column
     for (let x = lo >> 1; x <= hi >> 1; x++) {
-      const q = x * FINE, into = clip(Math.min(q + 1 - lo, hi - q) * soft, 0, 256), edge = (((into * (512 - into)) >> 8) * fall) >> 8;
-      const m = ((pale[q] + pale[q + 1]) * edge) >> 9, n = ((wine[q] + wine[q + 1]) * edge) >> 9;
+      const q = x * FINE, c = x * 32 + 16, into = clip((Math.min(c - left, right - c) * soft) >> 4, 0, 256), edge = (((into * (512 - into)) >> 8) * fall) >> 8, sum = both[q] + both[q + 1];
+      const m = ((sum >>> 16) * edge) >> 13, n = ((sum & 65535) * edge) >> 13;
       if (m + n < 90) continue; // under what the panel shows
-      const c = PALE[Math.min(1023, m)], d = DEEP[Math.min(1023, n)];
-      display.setPixel(x, y, Math.min(255, (c >> 16) + (d >> 16)), Math.min(255, ((c >> 8) & 255) + ((d >> 8) & 255)), Math.min(255, (c & 255) + (d & 255)));
+      const u = PALE[Math.min(1023, m)], v = DEEP[Math.min(1023, n)];
+      display.setPixel(x, y, Math.min(255, (u >> 16) + (v >> 16)), Math.min(255, ((u >> 8) & 255) + ((v >> 8) & 255)), Math.min(255, (u & 255) + (v & 255)));
     }
-    for (let c = lo & ~1; c <= (hi | 1); c++) deep[c] = -1000000, pale[c] = wine[c] = 0;
   }
 }
