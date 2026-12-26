@@ -12,7 +12,7 @@
 // @matrix 64x128
 // @knobs Hollow=0..1, Drops=0..4, Stretch=0..1, Tint=-1..1
 // Knob 1: Hollow. Opens a hole in every drop. At 0 they are full and brightest in the middle, half way up they are wide rings, at 1 thin hoops.
-// Knob 2: Drops. How many. At 0 six large ones, at 2 fourteen, at 4 thirty-four small ones. The new ones push their way in.
+// Knob 2: Drops. How many. At 0 five large ones, at 2 twelve, at 4 thirty-one small ones. The new ones push their way in.
 // Knob 3: Stretch. Pulls every drop out long, up and down. At 0 they are round, at 1 seven times as tall as they are wide.
 // Knob 4: Tint. The colour. At -1 cyan and indigo, in the middle blue and pink, at 1 violet and red.
 // Buttons: K1 tap lets a drop fall under the lamp: its ring runs out, turns them blue as it goes by and shoves them away, and they drift back over the hole it left.
@@ -21,15 +21,15 @@
 //
 const W = 64, H = 128, ONE = 65536;
 const TICK = 16667; // microseconds, 60 ticks a second
-const N = 34, EDGE = 10 * ONE, DW = 84 * ONE, DH = 168 * ONE, FILL = 2000, LEAST = 24000; // how many drops there can be, the pool they drift in, which meets itself at its edges, how far it goes past the panel to the side and half as far as up and down, how much of it they cover, LEDs over pi, and the smallest there is
+const N = 31, EDGE = 10 * ONE, DW = 84 * ONE, DH = 168 * ONE, FILL = 1700, LEAST = 24000; // how many drops there can be, the pool they drift in, which meets itself at its edges, how far it goes past the panel to the side and half as far as up and down, how much of it they cover, LEDs over pi, and the smallest there is
 const GO = [4785000, 3304000, 2621000, 1253000, 945600, 1139000, 2392000, 2017000, 1511000, 1327000, 1093000]; // how far each slow angle turns in a tick, 2^32 to a turn: three swells, the lamp across and down, two of the currents, the lamp's second way across and down, and the other two currents
 const OPEN = [0, 41, 81, 0, 16, 0, 0, 90, 200, 0, 64]; // where each one opens, 256 to a turn
 const SWELL = [[330, 600, 49152], [-690, 400, 36044], [730, 890, 26214]]; // each swell of the tide: 65536ths of a turn for an LED across and down, and how high it is
-const EDGES = 440; // how sharply blue goes over to pink, 256ths
+const EDGES = 600; // how sharply blue goes over to pink, 256ths
 const REACH = 1024; // how far the lamp's light goes, squared, in sixteens
-const STEPS = 128, GLOW = 340; // how finely a drop is worked out from its middle out, and how far its light goes past where the next one begins, 256ths
-const HOOPS = [[0, 4096, 4096], [2200, 1500, 1896], [2750, 1100, 1250], [3050, 760, 800], [3200, 480, 480]]; // by the first knob, five stops: how far out a drop is brightest, 4096 to its edge, and how far its light fades over inwards and outwards from there
-const THIN = 1500; // the least a ring may fade over to either side, 1024ths of an LED
+const STEPS = 128, GLOW = 400; // how finely a drop is worked out from its middle out, and how far its light goes past where the next one begins, 256ths
+const HOOPS = [[0, 4096, 4096], [1600, 1300, 2300], [2130, 1000, 1400], [2450, 680, 830], [2640, 450, 450]]; // by the first knob, five stops: how far out a drop is brightest, 4096 to its edge, and how far its light fades over inwards and outwards from there
+const THIN = 1800; // the least LEDs a ring fades over to either side, 1024ths
 const PAIRS = [ // by the last knob, five stops: under the tide and out of it, from unlit to lit
   [[0x000000, 0x103c62, 0x228eb4, 0x48cadc, 0x9ee8f0], [0x000000, 0x0e1a5c, 0x2352ae, 0x4c90d6, 0x9ac4ee]],
   [[0x000000, 0x142462, 0x3460b6, 0x669cda, 0xaaccf0], [0x000000, 0x301655, 0x6a3cac, 0xa078d4, 0xceb0ea]],
@@ -56,7 +56,7 @@ for (let i = 0; i <= 256; i++) { // a quarter of the sine from its powers, 2^24 
   v = (v + 128) >> 8, SIN[i] = SIN[512 - i] = v, SIN[512 + i] = SIN[1024 - i] = -v;
 }
 SIN[1024] = SIN[512] = 0;
-for (let i = 0, g = 16777216; i < REACH; i++) POOL[i] = 150 + ((g * 106) / 16777216 | 0), g = m24(g, 16721296); // the light at each distance from the lamp, 256 to all of it
+for (let i = 0, g = 16777216; i < REACH; i++) POOL[i] = 150 + ((g * 106) >> 24), g = m24(g, 16721296); // the light at each distance from the lamp, 256 to all of it
 for (let i = 0; i < STEPS; i++) Q[i] = root((2 * i + 1) * 65536); // how far out each step of a drop is, 4096 to its edge
 for (let i = 0; i <= 256; i++) {
   const a = (i * i) >> 8, b = 256 - i;
@@ -153,36 +153,37 @@ export function draw(display, params) {
   if (s.tint !== k[3]) dye(s);
   P.fill(0);
   const lx = lampX(s), ly = lampY(s), e = tall(s), f = div(65536, e), ring = s.tap * RUN, deep = s.tap ? div(DROP * (OVER - s.tap), OVER) : 0;
-  const stop = Math.min(3, k[0] >> 14), part = (k[0] - (stop << 14)) * 4, hoop = HOOPS[stop].map((v, i) => mix(v, HOOPS[stop + 1][i], part));
+  const stop = Math.min(3, k[0] >> 14), part = (k[0] - (stop << 14)) * 4, [crest, inwards, outwards] = HOOPS[stop].map((v, i) => mix(v, HOOPS[stop + 1][i], part));
 
   // One drop: its middle and how far it reaches, 65536ths of an LED.
-  const one = (X, Y, r) => {
-    const wide = (r >> 8) * GLOW >> 8, rx = wide * f >> 8, ry = wide * e >> 8, x0 = Math.max(0, (X - rx * 256 + 65535) >> 16), x1 = Math.min(W - 1, (X + rx * 256) >> 16), y0 = Math.max(0, (Y - ry * 256 + 65535) >> 16), y1 = Math.min(H - 1, (Y + ry * 256) >> 16);
+  const drop = (X, Y, r) => {
+    const far = ((r >> 8) * GLOW) >> 8, rx = (far * f) >> 8, ry = (far * e) >> 8;
+    const x0 = Math.max(0, (X - rx * 256 + 65535) >> 16), x1 = Math.min(W - 1, (X + rx * 256) >> 16), y0 = Math.max(0, (Y - ry * 256 + 65535) >> 16), y1 = Math.min(H - 1, (Y + ry * 256) >> 16);
     if (x0 > x1 || y0 > y1 || rx < 160) return;
-    const fx = (X - lx) >> 8, fy = (Y - ly) >> 8, pool = (((fx * fx) >> 8) + ((fy * fy) >> 8)) >> 12, glow = POOL[Math.min(REACH - 1, pool)];
-    // where the tide is on it, 65536 to half a swell, and how it slopes there, for an LED
+    const fx = (X - lx) >> 8, fy = (Y - ly) >> 8, glow = POOL[Math.min(REACH - 1, (((fx * fx) >> 8) + ((fy * fy) >> 8)) >> 12)];
+    // where the tide is on it, 65536 for one swell at its highest, and how it slopes there, for an LED
     let z = 0, wx = 0, wy = 0;
     for (let i = 0; i < 3; i++) {
       const [u, v, high] = SWELL[i], a = mul(X, u) + mul(Y, v) + (i === 1 ? ph[i] >>> 16 : -(ph[i] >>> 16)), c = mul(sin(a + 16384), high) >> 4;
       z += mul(sin(a), high), wx += c * u, wy += c * v;
     }
-    wx = (wx >> 8) * 402 >> 10, wy = (wy >> 8) * 402 >> 10; // a turn is 6.28, 65536ths for an LED
+    wx = ((wx >> 8) * 402) >> 10, wy = ((wy >> 8) * 402) >> 10;
     if (deep) {
       const tx = (X - s.tx) >> 8, ty = (Y - s.ty) >> 8, back = ring - root((((tx * tx) >> 8) + ((ty * ty) >> 8)) * 256) * 256; // how far the ring is past it
       if (back > 0 && back < 64 * ONE) z -= mul(deep, sin(back >> 6));
     }
-    // from its middle out
-    const thin = div(THIN * 1024, rx), wide_ = Math.max(hoop[2], thin), rim = Math.min(hoop[0], 4096 - wide_), in_ = div(1048576, Math.max(hoop[1], thin)), out = div(1048576, wide_);
+    // how bright it is from its middle out
+    const thin = div(THIN * 1024, rx), wide = Math.max(outwards, thin), rim = Math.min(crest, 4096 - wide), inner = div(1048576, Math.max(inwards, thin)), outer = div(1048576, wide);
     for (let i = 0; i < STEPS; i++) {
       const q = Q[i] - rim;
-      L[i] = (DOME[Math.min(256, (q < 0 ? -q * in_ : q * out) >> 12)] * glow) >> 8;
+      L[i] = (DOME[Math.min(256, (q < 0 ? -q * inner : q * outer) >> 12)] * glow) >> 8;
     }
-    const ix = Math.floor(1099511627776 / (rx * rx)), iy = Math.floor(1099511627776 / (ry * ry)), dx = x0 * 256 - (X >> 8), more = ix >> 3, gx = (wx * EDGES) >> 8;
+    const ix = Math.floor(1099511627776 / (rx * rx)), iy = Math.floor(1099511627776 / (ry * ry)), dx = x0 * 256 - (X >> 8), more = ix >> 3, lean = ((wx * EDGES) >> 8) << 7;
     for (let y = y0; y <= y1; y++) {
       const dy = y * 256 - (Y >> 8);
-      let kk = Math.floor((dx * dx * ix + dy * dy * iy) / 1048576), dk = Math.floor(((512 * dx + 65536) * ix) / 1048576), t = 8421376 + (((z + ((dx * wx) >> 8) + ((dy * wy) >> 8)) * EDGES) >> 1);
-      for (let x = x0, o = y * W + x0; x <= x1; x++, o++, kk += dk, dk += more, t += gx << 7) {
-        const i = kk >> 13;
+      let q = Math.floor((dx * dx * ix + dy * dy * iy) / 1048576), dq = Math.floor(((512 * dx + 65536) * ix) / 1048576), t = 8421376 + (((z + ((dx * wx) >> 8) + ((dy * wy) >> 8)) * EDGES) >> 1);
+      for (let x = x0, o = y * W + x0; x <= x1; x++, o++, q += dq, dq += more, t += lean) {
+        const i = q >> 13;
         if (i < STEPS) P[o] += (Math.imul(L[Math.max(0, i)], SIDES[clip(t >> 16, 0, 256)]) >>> 8) & 0xff00ff;
       }
     }
@@ -190,7 +191,7 @@ export function draw(display, params) {
 
   for (let i = 0; i < N; i++) {
     const r = s.rad[i], x = s.px[i] - EDGE, y = s.py[i] - 2 * EDGE;
-    if (r > LEAST) for (const X of [x - DW, x, x + DW]) for (const Y of [y - DH, y, y + DH]) one(X, Y, r);
+    if (r > LEAST) for (const X of [x - DW, x, x + DW]) for (const Y of [y - DH, y, y + DH]) drop(X, Y, r);
   }
   // Two lights on one LED add up, and never past all of it.
   for (let y = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, o++) {
