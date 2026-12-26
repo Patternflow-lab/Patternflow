@@ -38,7 +38,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, WAVES = 9, RINGS = 3;  // microseconds, 60 ticks a second; how many trains of waves, and how many rings at once
-constexpr uint32_t HIGH_[5] = {0x000000, 0x04070c, 0x42545f, 0xb4bebe, 0xf6eee0};    // what a level of the high moon looks like
+constexpr uint32_t HIGH_[5] = {0x000000, 0x080b0f, 0x56626a, 0xc6c4b8, 0xf8ecd8};    // what a level of the high moon looks like
 constexpr uint32_t LOW_[5] = {0x000000, 0x140c0d, 0x48302c, 0xa07662, 0xe8caa8};     // and of the moon just up
 constexpr int32_t LONG_[WAVES] = {87, 148, 210, 271, 333, 394, 456, 517, 579};  // how many waves of a train there are to a stretch of water, 256ths
 constexpr int32_t SIDE[WAVES] = {-120, 330, -260, 180, 420, -380, 90, 300, -200};  // how much a train comes from the side, 1024ths
@@ -112,7 +112,7 @@ void setup() {
 
 // How many waves there are to a stretch, 256ths.
 static int32_t wide() {
-  const int32_t s = k_[1] < 512 ? 150 + (((k_[1] - 256) * 106) >> 8) : 275 + (((k_[1] - 512) * 150) >> 8);
+  const int32_t s = k_[1] < 512 ? 150 + (((k_[1] - 256) * 106) >> 8) : 285 + (((k_[1] - 512) * 150) >> 8);
   return k_[2] > 0 ? (s * (256 + k_[2])) >> 8 : s;
 }
 
@@ -184,10 +184,10 @@ void draw() {
   const int32_t p0 = (int32_t)(ph[0] >> 16), p1 = (int32_t)(ph[1] >> 16), p2 = (int32_t)(ph[2] >> 16), p3 = (int32_t)(ph[3] >> 16);
   const int32_t low = imax(0, -k_[3]), high = imax(0, k_[3]);
   tint(low);
-  const int32_t top = 4400 - k_[2] * (k_[2] < 0 ? 46 : 112), grow = wide();  // where the far edge of the water is, 256ths of an LED
+  const int32_t top = 4400 - k_[2] * (k_[2] < 0 ? 46 : 36), grow = wide();  // where the far edge of the water is, 256ths of an LED
   const int32_t mid = ((17664 - top) / 102), el = imax(70, mid + 36 + ((k_[3] * 90) >> 8) + ((sin14(p0) * 26) >> 14));  // how near the middle of the panel is, and where the moon would lie on still water
-  const int32_t mx = 8900 - k_[3] * 7 + ((sin14(p1) * 1100) >> 14), span = 256 + ((high * 130) >> 8) - ((low * 90) >> 8), lum = 232 + ((sin14(p2) * 24) >> 14);
-  const int32_t rough = k_[0] < 0 ? 256 + ((k_[0] * 165) >> 8) : 256 + ((k_[0] * 110) >> 8);
+  const int32_t mx = 8900 - k_[3] * 7 + ((sin14(p1) * 1100) >> 14), span = 256 + ((high * 130) >> 8) - ((low * 90) >> 8) + ((imax(0, k_[0]) * 400) >> 8), lum = 232 + ((sin14(p2) * 24) >> 14);
+  const int32_t rough = k_[0] < 0 ? 256 + ((k_[0] * 165) >> 8) : 256 + ((k_[0] * 40) >> 8);
   const int32_t cy = 78, cx = 30, nc = ((cy * 256 + 1408 - top) / 102);  // where a stone falls
   for (int32_t y = 0; y < H_; y++) {
     const int32_t d = y * 256 + 128 - top;  // from the far edge
@@ -197,8 +197,8 @@ void draw() {
     int32_t n = 0, m = 0, reach = 2048, side[WAVES], tilt[WAVES];
     uint32_t at[WAVES], by[WAVES];
     for (int32_t i = 0; i < WAVES; i++) {
-      const int32_t w = (LONG_[i] * grow) >> 8, u = (w * (z >> 6) * 46) >> 18;  // far waves are too fine to see one by one
-      const int32_t h = (((((TALL[i] * gust) >> 8) * (256 + ((k_[0] * (i - 3) * (k_[0] < 0 ? 22 : 14)) >> 8))) >> 8) * (16777216 / (4096 + u * u))) >> 12;
+      const int32_t w = (LONG_[i] * grow) >> 8, u = (w * (z >> 6) * 56) >> 18;  // far waves are too fine to see one by one
+      const int32_t h = (((((TALL[i] * gust) >> 8) * (256 + ((k_[0] * (i - 3) * (k_[0] < 0 ? 22 : -8)) >> 8))) >> 8) * (16777216 / (4096 + u * u))) >> 12;
       if (h < 8) continue;
       by[n] = (uint32_t)((w * SIDE[i] * 22) >> 10) * (uint32_t)z, at[n] = (uint32_t)(w * 2249) * (uint32_t)z + wave[i] - by[n] * 32u;
       side[n] = (h * SIDE[i]) >> 10, reach += (iabs(side[n]) * 563) >> 8, tilt[n++] = h;
@@ -231,7 +231,7 @@ void draw() {
           sx += e * ((du * one) >> 6), sz += e * ((dv * one) >> 6), blur += (HUSH[in] * amp) >> 10;
         }
         const int32_t ax = clip(((q * 256 + 128 - mx - slip) * turn) >> 16, -8000, 8000) - (((sx >> 14) * 563) >> 8), az = az0 - (((sz >> 14) * 243) >> 8);  // how far the water is from the tilt that would show the moon
-        const int32_t g = BELL[imin(1023, (imin(16384, (ax * ax + ((az * az) >> 8) * 1400) >> 8) * (keen - (((keen - 130) * imin(1024, (blur * 300) >> 8)) >> 10))) >> 12)];
+        const int32_t g = BELL[imin(1023, (imin(16384, (ax * ax + ((az * az) >> 8) * (500 + near * 6)) >> 8) * (keen - (((keen - 130) * imin(1024, (blur * 300) >> 8)) >> 10))) >> 12)];
         const int32_t v = (((g * clip(1023 + (((c >> 14) * 350) >> 8), 480, 1023)) >> 10) * (bright - ((bright * imin(1024, blur)) >> 12))) >> 16;  // the moon is whitest on the small crests
         if (v < 150) continue;  // under what the panel shows
         PFCanvas::setPixel(q, y, (uint8_t)(moon[v] >> 16), (uint8_t)(moon[v] >> 8), (uint8_t)moon[v]);
