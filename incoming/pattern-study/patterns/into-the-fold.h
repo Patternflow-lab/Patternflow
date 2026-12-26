@@ -11,10 +11,10 @@
 //
 // Cost. The cloth is a net of 425 corners, each three sines and a turn. Of its
 // 384 patches the ones off the panel are passed over, about a hundred at the
-// opening. The rest are laid down in threads an LED apart that run down the
+// opening. The rest are laid down in threads about an LED apart that run down the
 // cloth, so the work goes with how much of the panel is covered and not with
-// how it is folded: some 1,200 threads and 8,000 LEDs of thread a frame at the
-// opening, and 14,000 with every knob turned up. An LED of thread is three
+// how it is folded: some 1,100 threads and 7,700 LEDs of thread a frame at the
+// opening. An LED of thread is three
 // products and three sums into a sheet of 16-bit light, one sheet for the face
 // and one for the lining. There are two divides to a patch and none to a
 // thread, whose length is looked up. The panel is then one pass of look-ups,
@@ -42,8 +42,8 @@ constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, EW = W_ + 4, EH = H_
 constexpr int32_t NU = 16, NV = 24, ROW_ = NU + 1, NET = ROW_ * (NV + 1), FULL = 2048;  // the cloth is a net of patches: how many across and how many along
 constexpr int32_t KU[3] = {2934, -1956, 4694}, KV[3] = {1568, 2424, -1853};  // three waves run through it: how far each turns from patch to patch across and along, 65536ths of a turn
 constexpr int32_t AU[3] = {15, 11, 5}, AV[3] = {2, 3, 1};  // and how far it pushes the cloth to the side and along, LEDs
-constexpr uint32_t GO[3] = {1540000u, 1140000u, 1325000u}, FROM[3] = {1156632704u, 1107762704u, 3129793704u};  // how fast each turns, 4294967296ths of a turn in a tick, and where it starts
-constexpr int32_t THREADS = 256, BELL[9] = {63, 113, 165, 207, 235, 249, 255, 256, 256};  // how thick the cloth is from its edge to its middle, 256ths
+constexpr uint32_t GO[3] = {1540000u, 1140000u, 1325000u}, FROM[3] = {2587200000u, 3282330000u, 665293704u};  // how fast each turns, 4294967296ths of a turn in a tick, and where it starts
+constexpr int32_t THREADS = 205, BELL[9] = {63, 113, 165, 207, 235, 249, 255, 256, 256};  // how thick the cloth is from its edge to its middle, 256ths
 constexpr uint32_t FACE[5][5] = {  // what a level of light looks like on the face, for five places of the last knob
   {0x000000, 0x144532, 0x2d9c68, 0x55da90, 0xaaecbd},
   {0x000000, 0x0f2e47, 0x26779c, 0x54b7cd, 0xc2e9f1},
@@ -171,7 +171,9 @@ static void thread(uint16_t* to, int32_t along, int32_t over, int32_t most, int3
     return;
   }
   const int32_t reach = run >> 5, s = 22 - __builtin_clz((uint32_t)reach), inv = OVER[(reach >> s) - 512];  // one over its length
-  const int32_t e = ((light >> 2) * inv) >> (11 + s), slope = (((q1 - q) >> 8) * inv) >> (5 + s), dw = ((e >> 3) * (((ql - pl) * inv) >> (7 + s))) >> 3;  // the light on one LED of it, 8192ths, how far it leans, and how the light changes along it
+  const int32_t e = ((light >> 2) * inv) >> (11 + s);  // the light on one LED of it, 8192ths
+  if (e * imax(pl, ql) < 102400) return;  // too dim to see
+  const int32_t slope = (((q1 - q) >> 8) * inv) >> (5 + s), dw = ((e >> 3) * (((ql - pl) * inv) >> (7 + s))) >> 3;  // how far it leans, and how the light changes along it
   int32_t m = (p + 32768) >> 16, end = (p1 + 32768) >> 16;
   const int32_t off = m * 65536 - p;
   int32_t v = q - 32768 + (((slope >> 4) * (off >> 4)) >> 8), w = e * pl + (((dw >> 4) * (off >> 8)) >> 4), part = (off + 32768) >> 8;  // how much of the first LED it covers, 256ths
@@ -191,10 +193,10 @@ void draw() {
   if (!netX) return;
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t few = imax(0, 512 - k_[1]), many = imax(0, k_[1] - 512) >> 1;  // how far the twists are turned down and up from two, 256ths
-  const int32_t often = few ? mix(220, 64, few) : mix(220, 870, many), wide = k_[2] < 0 ? mix(216, 61, -k_[2]) : mix(216, 371, k_[2]);  // how close the waves are along the cloth, and how wide it is, 256ths
-  const int32_t push = (wide * 230) >> 8, pu = (push * (few ? mix(256, 166, few) : mix(256, 294, many))) >> 8, pv = (push * mix(256, 128, many)) >> 8;  // how far the waves push it, to the side and along
+  const int32_t often = few ? mix(540, 120, few) : mix(540, 960, many), wide = k_[2] < 0 ? mix(216, 61, -k_[2]) : mix(216, 400, k_[2]);  // how close the waves are along the cloth, and how wide it is, 256ths
+  const int32_t push = (wide * 230) >> 8, pu = (push * (few ? mix(256, 166, few) : mix(256, 170, many))) >> 8, pv = (push * mix(256, 128, many)) >> 8;  // how far the waves push it, to the side and along
   const int32_t span = (((159 * wide) >> 8) * (few ? mix(256, 333, few) : mix(256, 154, many)) * 15) >> 10;  // and how wide a patch is, 256ths of an LED
-  const int32_t lean = k_[0] < 0 ? mix(-5600, -14080, -k_[0]) : mix(-5600, 6258, k_[0]), ca = sin14(lean + 16384), sa = sin14(lean);
+  const int32_t lean = k_[0] < 0 ? mix(-2200, -13600, -k_[0]) : mix(-2200, 8200, k_[0]), ca = sin14(lean + 16384), sa = sin14(lean);
   const int32_t thick = k_[2] < 0 ? mix(232, 109, -k_[2]) : mix(232, 320, k_[2]);  // a narrow cloth is thinner, so it is no brighter
 
   // The net: every corner pushed by the waves, turned, and set on the panel, 256ths of an LED.
@@ -209,7 +211,7 @@ void draw() {
       netX[n] = 8576 + ((u * ca + v * sa) >> 14), netY[n] = 16768 + ((v * ca - u * sa) >> 14);
       netL[n] = (LAMP[clip(128 + ((a * 21) >> 16), 0, 256)] * BELL[i < 8 ? i : 16 - i]) >> 8;
     }
-  // The light: every patch has as much of it as any other, laid down in threads an LED apart, so where a patch is squeezed it is bright.
+  // The light: every patch has as much of it as any other, laid down in threads about an LED apart, so where a patch is squeezed it is bright.
   const int32_t light = (16269 * thick) >> 8;  // of one patch
   memset(face, 0, EW * EH * sizeof(uint16_t));
   memset(lining, 0, EW * EH * sizeof(uint16_t));

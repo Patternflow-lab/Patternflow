@@ -21,8 +21,8 @@
 const W = 64, H = 128, TICK = 16667, EW = W + 4, EH = H + 4; // microseconds, 60 ticks a second; the light is gathered with two LEDs to spare on every side
 const NU = 16, NV = 24, ROW = NU + 1; // the cloth is a net of patches: how many across and how many along
 const KU = [2934, -1956, 4694], KV = [1568, 2424, -1853], AU = [15, 11, 5], AV = [2, 3, 1]; // three waves run through it: how far each turns from patch to patch across and along, 65536ths of a turn, and how far it pushes the cloth to the side and along, LEDs
-const GO = [1540000, 1140000, 1325000], FROM = [1156632704, 1107762704, 3129793704]; // how fast each turns, 4294967296ths of a turn in a tick, and where it starts
-const THREADS = 256, BELL = [63, 113, 165, 207, 235, 249, 255, 256, 256]; // how thick the cloth is from its edge to its middle, 256ths
+const GO = [1540000, 1140000, 1325000], FROM = [2587200000, 3282330000, 665293704]; // how fast each turns, 4294967296ths of a turn in a tick, and where it starts
+const THREADS = 205, BELL = [63, 113, 165, 207, 235, 249, 255, 256, 256]; // how thick the cloth is from its edge to its middle, 256ths
 const FACE = [ // what a level of light looks like on the face, for five places of the last knob
   [0x000000, 0x144532, 0x2d9c68, 0x55da90, 0xaaecbd],
   [0x000000, 0x0f2e47, 0x26779c, 0x54b7cd, 0xc2e9f1],
@@ -78,7 +78,9 @@ function thread(to, along, over, most, wide, p, q, pl, p1, q1, ql, light) {
     return;
   }
   const long = run >> 5, s = 22 - Math.clz32(long), inv = OVER[(long >> s) - 512]; // one over its length
-  const e = ((light >> 2) * inv) >> (11 + s), slope = (((q1 - q) >> 8) * inv) >> (5 + s), dw = ((e >> 3) * (((ql - pl) * inv) >> (7 + s))) >> 3; // the light on one LED of it, 8192ths, how far it leans, and how the light changes along it
+  const e = ((light >> 2) * inv) >> (11 + s); // the light on one LED of it, 8192ths
+  if (e * Math.max(pl, ql) < 102400) return; // too dim to see
+  const slope = (((q1 - q) >> 8) * inv) >> (5 + s), dw = ((e >> 3) * (((ql - pl) * inv) >> (7 + s))) >> 3; // how far it leans, and how the light changes along it
   let m = (p + 32768) >> 16, end = (p1 + 32768) >> 16;
   const off = m * 65536 - p;
   let v = q - 32768 + (((slope >> 4) * (off >> 4)) >> 8), w = e * pl + (((dw >> 4) * (off >> 8)) >> 4), part = (off + 32768) >> 8; // how much of the first LED it covers, 256ths
@@ -114,10 +116,10 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   const s = params.st, { k, x, y, l, face, lining, one, two } = s;
   const few = Math.max(0, 512 - k[1]), many = Math.max(0, k[1] - 512) >> 1; // how far the twists are turned down and up from two, 256ths
-  const often = few ? mix(220, 64, few) : mix(220, 870, many), wide = k[2] < 0 ? mix(216, 61, -k[2]) : mix(216, 371, k[2]); // how close the waves are along the cloth, and how wide it is, 256ths
-  const push = (wide * 230) >> 8, pu = (push * (few ? mix(256, 166, few) : mix(256, 294, many))) >> 8, pv = (push * mix(256, 128, many)) >> 8; // how far the waves push it, to the side and along
+  const often = few ? mix(540, 120, few) : mix(540, 960, many), wide = k[2] < 0 ? mix(216, 61, -k[2]) : mix(216, 400, k[2]); // how close the waves are along the cloth, and how wide it is, 256ths
+  const push = (wide * 230) >> 8, pu = (push * (few ? mix(256, 166, few) : mix(256, 170, many))) >> 8, pv = (push * mix(256, 128, many)) >> 8; // how far the waves push it, to the side and along
   const span = (((159 * wide) >> 8) * (few ? mix(256, 333, few) : mix(256, 154, many)) * 15) >> 10; // and how wide a patch is, 256ths of an LED
-  const lean = k[0] < 0 ? mix(-5600, -14080, -k[0]) : mix(-5600, 6258, k[0]), ca = sin(lean + 16384), sa = sin(lean);
+  const lean = k[0] < 0 ? mix(-2200, -13600, -k[0]) : mix(-2200, 8200, k[0]), ca = sin(lean + 16384), sa = sin(lean);
   const thick = k[2] < 0 ? mix(232, 109, -k[2]) : mix(232, 320, k[2]); // a narrow cloth is thinner, so it is no brighter
 
   // The net: every corner pushed by the waves, turned, and set on the panel, 256ths of an LED.
@@ -128,7 +130,7 @@ export function draw(display, params) {
     x[n] = 8576 + ((u * ca + v * sa) >> 14), y[n] = 16768 + ((v * ca - u * sa) >> 14);
     l[n] = (LAMP[clip(128 + ((a * 21) >> 16), 0, 256)] * BELL[i < 8 ? i : 16 - i]) >> 8;
   }
-  // The light: every patch has as much of it as any other, laid down in threads an LED apart, so where a patch is squeezed it is bright.
+  // The light: every patch has as much of it as any other, laid down in threads about an LED apart, so where a patch is squeezed it is bright.
   const light = (16269 * thick) >> 8; // of one patch
   face.fill(0), lining.fill(0);
   for (let j = 0; j < NV; j++) {
