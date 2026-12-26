@@ -41,7 +41,7 @@ constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, WAVES = 9, RINGS = 3
 constexpr uint32_t HIGH_[5] = {0x000000, 0x080b0f, 0x56626a, 0xc6c4b8, 0xf8ecd8};    // what a level of the high moon looks like
 constexpr uint32_t LOW_[5] = {0x000000, 0x140c0d, 0x48302c, 0xa07662, 0xe8caa8};     // and of the moon just up
 constexpr int32_t LONG_[WAVES] = {87, 148, 210, 271, 333, 394, 456, 517, 579};  // how many waves of a train there are to a stretch of water, 256ths
-constexpr int32_t SIDE[WAVES] = {-70, 200, -160, 110, 250, -230, 50, 180, -120};  // how much a train comes from the side, 1024ths
+constexpr int32_t SIDE[WAVES] = {-60, 170, -140, 90, 210, -200, 40, 150, -100};  // how much a train comes from the side, 1024ths
 constexpr int32_t TALL[WAVES] = {512, 371, 291, 239, 203, 177, 156, 140, 127};  // how steep it is, 1024ths
 constexpr uint32_t GO[4] = {860000, 1490000, 610000, 1130000};  // the slow angles, 4294967296ths of a turn in a tick
 
@@ -112,7 +112,7 @@ void setup() {
 
 // How many waves there are to a stretch, 256ths.
 static int32_t wide() {
-  const int32_t s = k_[1] < 512 ? 150 + (((k_[1] - 256) * 106) >> 8) : 270 + (((k_[1] - 512) * 150) >> 8);
+  const int32_t s = k_[1] < 512 ? 100 + (((k_[1] - 256) * 170) >> 8) : 270 + (((k_[1] - 512) * 200) >> 8);
   return k_[2] > 0 ? (s * (256 + k_[2])) >> 8 : s;
 }
 
@@ -188,12 +188,12 @@ void draw() {
   if (!moon) return;
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t p0 = (int32_t)(ph[0] >> 16), p1 = (int32_t)(ph[1] >> 16), p2 = (int32_t)(ph[2] >> 16), p3 = (int32_t)(ph[3] >> 16);
-  const int32_t low = imax(0, -k_[3]), high = imax(0, k_[3]), wind = imax(0, k_[0]), fine = 60 + ((wind * 40) >> 8);
+  const int32_t low = imax(0, -k_[3]), high = imax(0, k_[3]), wind = imax(0, k_[0]), fine = 60 + ((wind * 24) >> 8);
   tint(low);
-  const int32_t top = 2600 - k_[2] * (k_[2] < 0 ? 46 : 36), grow = wide();  // where the far edge of the water is, 256ths of an LED
+  const int32_t top = 2600 - k_[2] * (k_[2] < 0 ? 31 : 36), grow = wide();  // where the far edge of the water is, 256ths of an LED
   const int32_t mid = ((17664 - top) / 102), el = imax(70, mid + 36 + ((k_[3] * 90) >> 8) + ((sin14(p0) * 26) >> 14));  // how near the middle of the panel is, and where the moon would lie on still water
-  const int32_t mx = 8300 - k_[3] * 7 + ((sin14(p1) * 600) >> 14), span = 256 + ((high * 130) >> 8) - ((low * 90) >> 8) + ((wind * 400) >> 8), lum = 232 + ((sin14(p2) * 24) >> 14);
-  const int32_t rough = k_[0] < 0 ? 195 + ((k_[0] * 105) >> 8) : 195 + ((k_[0] * 40) >> 8);
+  const int32_t mx = 8300 - k_[3] * 7 + ((sin14(p1) * 500) >> 14), span = 256 + ((high * 130) >> 8) - ((low * 90) >> 8) + ((wind * 140) >> 8), lum = 232 + ((sin14(p2) * 24) >> 14);
+  const int32_t rough = k_[0] < 0 ? 195 + ((k_[0] * 105) >> 8) : 195 + ((k_[0] * 60) >> 8);
   const int32_t cy = 78, cx = 30, nc = ((cy * 256 + 1408 - top) / 102);  // where a stone falls
   for (int32_t y = 0; y < H_; y++) {
     const int32_t d = y * 256 + 128 - top;  // from the far edge
@@ -206,13 +206,14 @@ void draw() {
       const int32_t w = (LONG_[i] * grow) >> 8, u = (w * (z >> 6) * fine) >> 18;  // far waves are too fine to see one by one
       const int32_t h = (((((TALL[i] * gust) >> 8) * (256 + ((k_[0] * (i - 3) * (k_[0] < 0 ? 22 : -8)) >> 8))) >> 8) * (16777216 / (4096 + u * u))) >> 12;
       if (h < 8) continue;
-      by[n] = (uint32_t)((w * SIDE[i] * 22) >> 10) * (uint32_t)z, at[n] = (uint32_t)(w * 2249) * (uint32_t)z + wave[i] - by[n] * 32u;
-      side[n] = (h * SIDE[i]) >> 10, reach += (iabs(side[n]) * 563) >> 8, tilt[n++] = h;
+      const int32_t across = (SIDE[i] * (256 + ((wind * 220) >> 8))) >> 8;  // wind turns the waves every way
+      by[n] = (uint32_t)((w * across * 22) >> 10) * (uint32_t)z, at[n] = (uint32_t)(w * 2249) * (uint32_t)z + wave[i] - by[n] * 32u;
+      side[n] = (h * across) >> 10, reach += (iabs(side[n]) * 563) >> 8, tilt[n++] = h;
       if (i < 4) m = n;
     }
     const int32_t turn = (67108864 / (((4400 + near * 19) * span) >> 8)), az0 = (near - el) * 3;  // one over how wide the path is here
-    const int32_t keen = 256 + ((imin(near, 235 - ((k_[2] * 60) >> 8)) * (900 - wind)) >> 8), edge = imin(256, d >> 4);  // the far edge is lost in the dark
-    const int32_t steep = 500 + near * 6, dark = (4190208 / keen), lost = imax(0, 256 - near), slip = ((((sin14(d * 13 + p0) * 900) >> 14) + ((sin14(d * 29 - p2 * 3) * 600) >> 14)) * (90 + lost)) >> 8, calm = 256 - (((sin14(d * 21 + p1 * 2) + sin14(d * 9 - p3) + 32768) * 200) >> 24), bright = ((edge * calm) >> 8) * lum;
+    const int32_t keen = 256 + ((imin(near - ((imin(0, k_[2]) * 60) >> 8), 235 - ((imax(0, k_[2]) * 60) >> 8)) * (900 - wind)) >> 8), edge = imin(256, d >> 4);  // the far edge is lost in the dark
+    const int32_t steep = 500 + near * 6, dark = (4190208 / keen), lost = imax(0, 256 - near), slip = ((((sin14(d * 13 + p0) * 800) >> 14) + ((sin14(d * 29 - p2 * 3) * 520) >> 14)) * (90 + lost)) >> 8, calm = 256 - (((sin14(d * 21 + p1 * 2) + sin14(d * 9 - p3) + 32768) * 200) >> 24), bright = ((edge * calm) >> 8) * lum;
     int32_t rings = 0;
     Ring o[RINGS];
     for (int32_t i = 0; i < RINGS; i++) {
@@ -244,7 +245,7 @@ void draw() {
         const int32_t ax = (((q * 256 + from) * turn) >> 16) - (((sx >> 14) * 563) >> 8), far = up + ((ax * ax) >> 8);
         if (!blur && far > dark) continue;
         const int32_t g = BELL[imin(1023, (imin(16384, far) * sharp) >> 12)];
-        const int32_t v = imin(1023, (((g * clip(1023 + (((c >> 14) * 350) >> 8), 480, 1023) + ((body * clip(500 + (((sz >> 14) * 300) >> 8), 60, 1000)) >> 10) * 240) >> 10) * shine) >> 16);  // the moon is whitest on the small crests, and what the finest ripples scatter lies dim under it all along the path
+        const int32_t v = imin(1023, (((g * clip(900 + (((c >> 14) * 550) >> 8), 380, 1023) + ((body * clip(500 + (((sz >> 14) * 300) >> 8), 60, 1000)) >> 10) * 240) >> 10) * shine) >> 16);  // the moon is whitest on the small crests, and what the finest ripples scatter lies dim under it all along the path
         if (v < 230) continue;  // under what the panel shows
         PFCanvas::setPixel(q, y, (uint8_t)(moon[v] >> 16), (uint8_t)(moon[v] >> 8), (uint8_t)moon[v]);
       }
