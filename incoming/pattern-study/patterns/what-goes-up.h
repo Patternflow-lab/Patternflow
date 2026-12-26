@@ -244,7 +244,7 @@ void draw() {
   const int32_t fade = 300 - ((k_[3] * (k_[3] < 0 ? 2300 : 90)) >> 8) - ((imin(0, k_[0]) * 500) >> 8), gold = 256 + ((imax(0, k_[3]) * 170) >> 8);  // how soon the light goes out on its way down, and how much of it there is
   int32_t up = 0;  // how many handfuls are in the air
   for (int32_t i = 0; i < THROWS; i++) up += age[i] < 900;
-  const uint32_t climb = (uint32_t)tick_ * 26u + 20000u;  // 65536ths of the way from one arch to the next: they are born at the foot, rise, and go out at the top
+  const uint32_t climb = (uint32_t)tick_ * 26u + 20000u;  // 65536ths of the way from one arch to the next: an arch is born at the foot and rises until it goes out at the top
   Arch arch[MOST];
   int32_t n = 0;
   for (; n < MOST; n++) {  // from the lowest arch to the highest, one to the right and one to the left

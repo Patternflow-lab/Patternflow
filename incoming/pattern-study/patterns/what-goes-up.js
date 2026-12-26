@@ -34,7 +34,7 @@ const wide16 = (v) => { // the root of 16ths of an LED squared, 256ths of an LED
 const SIN = new Int32Array(1025); // Q14
 for (let i = 0; i <= 512; i++) { const v = i * (512 - i), q = Math.floor((v * 262144) / (1310720 - 4 * v)); SIN[i] = q, SIN[i + 512] = -q; }
 const sin = (a) => { const i = (a >> 6) & 1023; return SIN[i] + (((SIN[i + 1] - SIN[i]) * (a & 63)) >> 6); };
-const LIT = 2048, light = new Int32Array(LIT); // what a sum of light looks like, 1023rds of the brightest; as many as seven arches can add up to
+const LIT = 2048, light = new Int32Array(LIT); // what a sum of light looks like, 1023rds of the brightest; twice as far as the arches ever add up to
 for (let i = 0, e = 16777216; i < LIT; i++) light[i] = 1023 - Math.floor((e * 1023) / 16777216), e = Math.floor((e * 65070) / 65536);
 const ramp = (S) => Uint32Array.from({ length: LIT }, (_, i) => {
   const n = light[i] >> 8, f = light[i] & 255;
@@ -103,7 +103,7 @@ export function draw(display, params) {
     const a = UP[v], b = DOWN[v];
     return ((((a & 0xff00ff) * (256 - q) + (b & 0xff00ff) * q) >>> 8) & 0xff00ff) | (((a & 0xff00) * (256 - q) + (b & 0xff00) * q) >>> 8) & 0xff00;
   };
-  const climb = Math.imul(s.tick, 26) + 20000, born = climb >>> 16, arches = []; // 65536ths of the way from one arch to the next: they are born at the foot, rise, and go out at the top
+  const climb = Math.imul(s.tick, 26) + 20000, born = climb >>> 16, arches = []; // 65536ths of the way from one arch to the next: an arch is born at the foot and rises until it goes out at the top
   for (let i = 0; i < MOST; i++) { // from the lowest arch to the highest, one to the right and one to the left
     const z = Math.floor(((i << 16) + (climb & 65535)) * 16 / count), id = i - born; // how far up, 4096ths, and which one it is
     if (z > 4500) break;
