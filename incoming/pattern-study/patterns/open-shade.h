@@ -250,14 +250,15 @@ void draw() {
     from_[1][j] = (int16_t)(imin(from_[0][a], imin(from_[0][b], from_[0][c])) >> 1), to_[1][j] = (int16_t)((imax(to_[0][a], imax(to_[0][b], to_[0][c])) + 1) >> 1);
   }
   for (int32_t i = 0; i < FW * FH; i++) F[i] = 4096;
-  const int32_t longer = mix(mix(256, 400, slim), 190, broad) * 7, wider = mix(mix(92, 50, slim), 196, broad);
+  const int32_t longer = mix(mix(256, 420, slim), 190, broad) * 7, wider = mix(mix(92, 42, slim), 196, broad);
   for (int32_t b = 0; b < NB; b++) {
     const int32_t* const B = BOUGH[b];
     const int32_t many = B[4], gap = B[5] * grow, size = (B[6] * grow) >> 8, off = B[7], reach = clip((k_[1] - FROM[b]) * 2, 0, 256);
     if (reach <= 0) continue;
     int32_t a = deg(B[2]) + (sway[b] >> 4) + ((sin14((int32_t)(ph[2] >> 16) + b * 23000) * 2000) >> 14);
+    if (slim) a -= (sin14(a * 2) * slim * 60) >> 16;  // with narrow leaves the boughs lie flatter and lower
     const int32_t out = (256 - reach) * 48 + ((sin14((int32_t)(ph[3] >> 16) + b * 15000) * 1700) >> 14);
-    int32_t X = 8192 + (B[0] - 32) * apart - ((cos14(a) * out) >> 14) - ((sx * (off + 1)) >> 2), Y = 15872 + (B[1] - 62) * apart - ((sin14(a) * out) >> 14) - ((sy * (off + 1)) >> 2);
+    int32_t X = 8192 + (B[0] - 32) * apart - ((cos14(a) * out) >> 14) - ((sx * (off + 1)) >> 2), Y = 15872 + (B[1] - 62) * apart + slim * 14 - ((sin14(a) * out) >> 14) - ((sy * (off + 1)) >> 2);
     const int32_t soft = mix(mix(EDGE[1][off], EDGE[0][off], close_), EDGE[2][off], away), dark = DARK[off], g = soft < FINE ? 0 : 1, bend = deg(B[3]) / many + (sway[b] >> 6);
     for (int32_t j = 0; j < many; j++) {
       const int32_t i = b * NL + j, X0 = X, Y0 = Y;
@@ -265,7 +266,7 @@ void draw() {
       twig(g, X0, Y0, a, gap, soft, dark >> 1, lean);
       a += bend;
       int32_t q = a + mix(set_[i], set_[i] >> 1, slim);
-      if (slim) q += (sin14(16384 - q) * slim * 200) >> 16;  // the narrow ones hang
+      if (slim) q += (sin14(16384 - q) * slim * 180) >> 16;  // and the leaves hang
       q += (turn_[i] >> 4) + ((sin14(roll[i] + beat * (300 + ((i * 37) & 127))) * stir) >> 14);
       const int32_t length = (((size * size_[i]) >> 8) * longer) >> 8;  // half as long as it is, 256ths of an LED
       const int32_t face = 150 + ((iabs(sin14(roll[i] + (turn_[i] >> 3))) * 106) >> 14);

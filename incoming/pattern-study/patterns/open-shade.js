@@ -11,7 +11,7 @@
 // ===============================
 // @matrix 64x128
 // @knobs Leaf=-1..1, Boughs=0..4, Slant=-1..1, Away=-1..1
-// Knob 1: Leaf. What grows on the boughs. At -1 long narrow leaves that hang straight down like a willow's; at 0 pointed ones, two and two; at 1 short round ones.
+// Knob 1: Leaf. What grows on the boughs. At -1 long narrow leaves that hang from flatter boughs, like a willow's; at 0 pointed ones, two and two; at 1 short round ones.
 // Knob 2: Boughs. How many reach in. At 0 one, over an open light; at 2 four, from three sides; at 4 seven, with the light in the gaps between them.
 // Knob 3: Slant. The way the light falls on the wall. At 0 it leans to the right; towards -1 it swings over to the left and takes the shades with it; towards 1 it lies down further right.
 // Knob 4: Away. How far from the wall the leaves are. At -1 close to it, small and crisp; at 0 a little off; at 1 near the lamp, large and soft.
@@ -151,7 +151,8 @@ export function draw(display, params) {
     const [bx, by, a0, bend, many, gap0, size0, off] = BOUGH[b], gap = gap0 * grow, size = (size0 * grow) >> 8, reach = clip((k[1] - FROM[b]) * 2, 0, 256);
     if (reach <= 0) continue;
     let a = deg(a0) + (s.sway[b] >> 4) + ((sin((s.ph[2] >>> 16) + b * 23000) * 2000) >> 14), out = (256 - reach) * 48 + ((sin((s.ph[3] >>> 16) + b * 15000) * 1700) >> 14);
-    let X = 8192 + (bx - 32) * apart - ((cos(a) * out) >> 14) - ((sx * (off + 1)) >> 2), Y = 15872 + (by - 62) * apart - ((sin(a) * out) >> 14) - ((sy * (off + 1)) >> 2);
+    if (slim) a -= (sin(a * 2) * slim * 60) >> 16; // with narrow leaves the boughs lie flatter and lower
+    let X = 8192 + (bx - 32) * apart - ((cos(a) * out) >> 14) - ((sx * (off + 1)) >> 2), Y = 15872 + (by - 62) * apart + slim * 14 - ((sin(a) * out) >> 14) - ((sy * (off + 1)) >> 2);
     const soft = mix(mix(EDGE[1][off], EDGE[0][off], close), EDGE[2][off], away), dark = DARK[off], g = soft < FINE ? 0 : 1, at = g ? F : T;
     for (let j = 0; j < many; j++) {
       const i = b * NL + j, X0 = X, Y0 = Y;
@@ -159,11 +160,11 @@ export function draw(display, params) {
       twig(at, g, X0, Y0, a, gap, soft, dark >> 1, lean);
       a += Math.trunc(deg(bend) / many) + (s.sway[b] >> 6);
       let q = a + mix(s.set[i], s.set[i] >> 1, slim);
-      if (slim) q += (sin(16384 - q) * slim * 200) >> 16; // the narrow ones hang
+      if (slim) q += (sin(16384 - q) * slim * 180) >> 16; // and the leaves hang
       q += (s.turn[i] >> 4) + ((sin(s.roll[i] + s.beat * (300 + ((i * 37) & 127))) * stir) >> 14);
-      const long = ((size * s.size[i] >> 8) * mix(mix(256, 400, slim), 190, broad) * 7) >> 8; // half as long as it is, 256ths of an LED
+      const long = ((size * s.size[i] >> 8) * mix(mix(256, 420, slim), 190, broad) * 7) >> 8; // half as long as it is, 256ths of an LED
       const face = 150 + ((Math.abs(sin(s.roll[i] + (s.turn[i] >> 3))) * 106) >> 14);
-      const wide = (((long * mix(mix(92, 50, slim), 196, broad)) >> 8) * face) >> 8;
+      const wide = (((long * mix(mix(92, 42, slim), 196, broad)) >> 8) * face) >> 8;
       const c = cos(q), n = sin(q);
       leaf(at, g, X + ((c * long) >> 14), Y + ((n * long) >> 14), c, n, long, wide, (s.curl[i] * long) >> 8, soft, dark, lean);
     }
