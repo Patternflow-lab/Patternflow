@@ -24,29 +24,31 @@ const MANY = 5, LONG = 152, EACH = 10; // how many beams at most, how many place
 const PART = 16, PARTS = ((LONG / PART) | 0) + 2; // the light is worked out at every sixteenth of those places
 const NEAR = 1024, SHADE = 32; // levels of light either way, and how far the shadow beside a beam reaches, in eighths of an LED
 const BEAMS = [ // from the front to the back, for each beam its middle, across and down in 16ths of an LED, and its slant in 4096ths of a turn, when they all stand, at the opening, and when they all lie; then half its two thicknesses in 256ths of an LED, which way it twists, which side it comes in from, and how much of the light it gets, 256ths
-  [[510, 1010, 1000], [500, 1040, 416], [510, 1010, 150], 3600, 3600, 1, 0, 205],
-  [[80, 1020, 972], [30, 1670, 428], [380, 1570, 118], 1100, 1250, 1, 1, 250],
-  [[940, 1000, 1024], [970, 410, 406], [640, 450, 178], 1250, 1100, -1, -1, 250],
-  [[-90, 1030, 960], [-200, 1990, 436], [330, 1930, 100], 1150, 1250, -1, 1, 270],
-  [[1110, 990, 1036], [1200, 90, 399], [700, 90, 196], 1250, 1150, 1, -1, 270],
+  [[0, 1180], [0, 640], [0, 150], 4700, 4300, 1, 0, 235],
+  [[-430, 24], [-700, -10], [-600, 28], 1250, 1100, -1, -1, 250],
+  [[430, -28], [700, 12], [600, -32], 1100, 1250, 1, 1, 250],
+  [[-600, 36], [-1050, -17], [-920, 46], 1250, 1150, 1, -1, 270],
+  [[600, -40], [1050, 20], [920, -50], 1150, 1250, -1, 1, 270],
 ];
 const ROLL = [4320000, -5152000, 3822000, -5810000, 4900000]; // how fast each beam rolls, 4294967296ths of a turn in a tick
 const FLOW = [2073000, 2710000, 1754000, 2392000, 2233000, 1435000, 1897000, 1631000, 2107000, 1834000, 3188000, 2710000, 2552000, 2392000]; // and the rest: the sway of each beam, its drift up and down, the two lamps across and up and down
 const HOT = [ // what the lower lamp does to a face, from the dark to full light, for five hues
-  [0x000000, 0x692410, 0xcf6d28, 0xf3b950, 0xfae79c], // gold
-  [0x000000, 0x611919, 0xc5483b, 0xee8268, 0xf7c6a6], // coral
-  [0x000000, 0x551332, 0xac3a63, 0xe6759f, 0xf6bccd], // rose
-  [0x000000, 0x3f1156, 0x8338a4, 0xc270e0, 0xe6b5f6], // orchid
-  [0x000000, 0x1f0f55, 0x4a2ba9, 0x8156dd, 0xbda0f1], // violet
+  [0x000000, 0x692410, 0xcf6d28, 0xf3b950, 0xfae79c],
+  [0x000000, 0x692410, 0xcf6d28, 0xf3b950, 0xfae79c],
+  [0x000000, 0x692410, 0xcf6d28, 0xf3b950, 0xfae79c],
+  [0x000000, 0x692410, 0xcf6d28, 0xf3b950, 0xfae79c],
+  [0x000000, 0x692410, 0xcf6d28, 0xf3b950, 0xfae79c],
 ];
 const COLD = [ // and the upper one
-  [0x000000, 0x2a0e62, 0x6126b7, 0x8f49e5, 0xc595f0], // violet
-  [0x000000, 0x131061, 0x332cb9, 0x585be4, 0x9fa5f0], // indigo
-  [0x000000, 0x0e1b5b, 0x1c40b3, 0x3c77e6, 0x89baf1], // blue
-  [0x000000, 0x062b4f, 0x0d5c94, 0x2396d1, 0x77d3f3], // azure
-  [0x000000, 0x083b43, 0x107979, 0x2ebeae, 0x92efda], // aqua
+  [0x000000, 0x2a0e62, 0x471e94, 0x6b37c1, 0xa476eb],
+  [0x000000, 0x2a0e62, 0x471e94, 0x6b37c1, 0xa476eb],
+  [0x000000, 0x2a0e62, 0x471e94, 0x6b37c1, 0xa476eb],
+  [0x000000, 0x2a0e62, 0x471e94, 0x6b37c1, 0xa476eb],
+  [0x000000, 0x2a0e62, 0x471e94, 0x6b37c1, 0xa476eb],
 ];
-const LIFT = 380, POOL = 23000, ROUND = 322122547; // how far the lamps stand off the beams, 16ths of an LED, how far their light carries, and how far a face bulges to either side, 4294967296ths of a turn
+const SWAY = 180, FRONT = 300;
+const COLDER = 150;
+const LIFT = 520, POOL = 23000, ROUND = 536870912; // how far the lamps stand off the beams, 16ths of an LED, how far their light carries, and how far a face bulges to either side, 4294967296ths of a turn
 const QUARTER = 1073741824, LOW = [-256, 256, -256, 0]; // a quarter of a turn, and where the knobs begin, 256ths
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
@@ -96,7 +98,7 @@ function light(L, from, x, y, z, nx, ny, nz) {
     const X = L[e * 2] - x, Y = L[e * 2 + 1] - y, Z = L[4] - z, on = X * nx + Y * ny + Z * nz;
     if (on <= 0) continue;
     const away = (X * L[5] + Y * L[6]) >> 12, d2 = Math.max(16384, X * X + Y * Y + Z * Z - ((away * away) >> 1)), l = Math.floor(on / ((far(d2) * (POOL + (d2 >> 6))) >> 13));
-    v += e ? -l : l;
+    v += e ? -(from ? l : (l * COLDER) >> 8) : l;
   }
   return v;
 }
@@ -111,19 +113,20 @@ function shine(s, from, O, z, deep, half, cx, cy, ca, sa, most) {
 }
 // Each beam, laid out along its length: where its two edges and the ridge between its two faces are, and the light across each face.
 function place(s) {
-  const { k, way, at, row, glow, done, lamps } = s, lie = k[0], count = k[1] * 2 - 256, wide = k[2] < 0 ? mix(256, 90, -k[2]) : mix(256, 362, k[2]);
+  const { k, way, at, row, glow, done, lamps } = s, lie = k[0], count = k[1] < 512 ? k[1] : k[1] * 3 - 1024, wide = k[2] < 0 ? mix(256, 90, -k[2]) : mix(256, 362, k[2]);
   const twist = 1800 + s.wring * 2; // 1048576ths of a turn for each place
   s.n = Math.min(MANY, (count + 255) >> 8);
   for (let i = 0; i < s.n; i++) {
     const [stand, open, down, ha, hb, sign, side, most] = BEAMS[i], to = lie < 0 ? stand : down, t = lie < 0 ? -lie : lie, m = lie < 0 ? mix(most, 220, t) : most;
-    const bx = mix(open[0], to[0], t), by = mix(open[1], to[1], t), sway = i ? wave(way[0]) * 5 + wave(way[i > 2 ? i - 2 : i]) * 3 : wave(way[0]) * 8, g = (mix(open[2], to[2], t) * 1048576 + sway * mix(180, 90, t) * 32) >>> 0, ca = wave((g + QUARTER) >>> 0), sa = wave(g);
-    const here = i ? clip(count - i * 256, 0, 256) : 256, off = side * ((256 - here) * 5 - ((Math.max(0, count - 768) * (i > 2 ? 11 : 5)) >> 4)); // a beam that is only partly there is on its way in from the side, and past three they close up
-    const px = bx - ((sa * off) >> 12), py = by + ((wave(way[5 + i]) * 190) >> 12) + ((ca * off) >> 12);
+    const g = (mix(BEAMS[0][1][1], BEAMS[0][lie < 0 ? 0 : 2][1], t) * 1048576 + wave(way[0]) * mix(SWAY, 90, t) * 256 + (i ? mix(open[1], to[1], t) * 1048576 + wave(way[i > 2 ? i - 2 : i]) * 70 * 256 : 0)) >>> 0, ca = wave((g + QUARTER) >>> 0), sa = wave(g);
+    const here = i ? clip(count - i * 256, 0, 256) : 256, off = mix(open[0], to[0], t) + side * ((256 - here) * 5 - ((Math.max(0, count - 768) * (i > 2 ? 11 : 5)) >> 4)) + (i ? (wave(way[5 + i]) * 90) >> 12 : 0); // a beam that is only partly there is on its way in from the side, and past three they close up
+    if (!i) s.cx = 510 + ((wave(way[9]) * 60) >> 12), s.cy = 1020 + ((wave(way[5]) * 190) >> 12);
+    const px = s.cx - ((sa * off) >> 12), py = s.cy + ((ca * off) >> 12);
     const girth = i ? wide : (wide * (k[1] < 512 ? mix(310, 256, k[1] - 256) : mix(256, 150, k[1] - 512))) >> 8, slim = lie < 0 ? mix(256, 200, t) : 256, a = (ha * girth * slim) >> 16, b = (hb * girth * slim) >> 16;
     if (!i) { // the lamps go up and down beside the big beam, one on either side, and a stouter beam pushes them away
       const room = Math.max(256, girth);
       for (let e = 0; e < 2; e++) {
-        const l = (((e ? 1 : -1) * 440 + ((wave(way[10 + e]) * 320) >> 12)) * (2048 + (Math.abs(sa) >> 1))) >> 12, u = (((e ? -1 : 1) * 380 + ((wave(way[12 + e]) * 130) >> 12)) * room) >> 8;
+        const l = (((e ? 1 : -1) * 440 + ((wave(way[10 + e]) * 320) >> 12)) * (2048 + (Math.abs(sa) >> 1))) >> 12, u = (((e ? -1 : 1) * FRONT + ((wave(way[12 + e]) * 130) >> 12)) * room) >> 8;
         lamps[e * 2] = px + ((ca * l - sa * u) >> 12), lamps[e * 2 + 1] = py + ((sa * l + ca * u) >> 12);
       }
       lamps[4] = (LIFT * room) >> 8, lamps[5] = ca, lamps[6] = sa;
@@ -175,7 +178,7 @@ export function draw(display, params) {
       const place = (x) => (i * LONG + ((x * ca * 16 + along) >> 16)) * EACH, off = (x) => (across - x * sa * 16) >> 8; // the place along it, and how far across it, 256ths of an LED
       const level = (o, u, e) => { const O = o + 4 + e * 3, t = clip(((e ? u + at[o] : u - at[o + 1]) * at[o + 2 + e]) >> 11, 0, 1024); return at[O] + ((t * (at[O + 1] + ((t * at[O + 2]) >> 10))) >> 10); };
       const paint = (v, x) => colour[NEAR + clip((v * lamp[x]) >> 9, 1 - NEAR, NEAR - 1)];
-      const inside = (x) => { const o = place(x), u = off(x), d = u - at[o + 1]; return Math.abs(u) - at[o] > -128 || (d > -128 && d < 128) ? null : [d < 0 ? 1 : 0, level(o, u, d < 0 ? 1 : 0)]; }; // which face an LED is on and its light, if it is on one face alone
+      const inside = (x) => { const o = place(x), u = off(x), d = u - at[o + 1]; return Math.abs(u) - at[o] > -512 || (d > -128 && d < 128) ? null : [d < 0 ? 1 : 0, level(o, u, d < 0 ? 1 : 0)]; }; // which face an LED is on and its light, if it is on one face alone
       for (let x0 = 0, a = inside(0), b; x0 < W; x0 += 4, a = b) {
         b = inside(x0 + 4);
         if (a && b && a[0] === b[0] && left[x0] + left[x0 + 1] + left[x0 + 2] + left[x0 + 3] === 1024) { // four LEDs on one face, with the light in a straight line between the two ends
@@ -186,7 +189,7 @@ export function draw(display, params) {
           if (!left[x]) continue;
           const o = place(x), u = off(x), past = Math.abs(u) - at[o]; // how far past its edge
           if (past < 128) {
-            const near = clip(u - at[o + 1] + 128, 0, 256), cover = Math.min(256, 128 - past);
+            const near = clip(u - at[o + 1] + 128, 0, 256), cover = Math.min(256, ((128 - past) * 102) >> 8);
             const c = (near && part(paint(level(o, u, 0), x), near)) + (near < 256 && part(paint(level(o, u, 1), x), 256 - near));
             line[x] += part(c, (cover * left[x]) >> 8), left[x] = (left[x] * (256 - cover)) >> 8;
           }
