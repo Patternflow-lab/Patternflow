@@ -45,18 +45,18 @@ constexpr uint32_t CLOCK = 0xfffff, QUARTER = 1073741824;
 constexpr int32_t THICK = 770, THIN = 380, FINE = 210;  // the thread from its middle to its edge, 256ths of an LED, and how fine it may get where it is steep
 constexpr int32_t TURN = 1080000, ROAM = 1400000, RISE = 900000;  // about a minute a round, and as slow from side to side and up and down
 constexpr uint32_t SAILS[5][6] = {  // five sails, dark to bright
-  {0x000000, 0x731c1f, 0xd68238, 0xe8c64a, 0xf0e653, 0xf8f4aa},
-  {0x000000, 0x4b153c, 0x992551, 0xc53b51, 0xd26d57, 0xe4ae73},
-  {0x000000, 0x181851, 0x3f2b95, 0x953dae, 0xca4f88, 0xe29bb1},
-  {0x000000, 0x10104e, 0x2c2299, 0x5046bf, 0x798ad3, 0xb5cdea},
-  {0x000000, 0x251163, 0x202fb3, 0x1f55bc, 0x338ccb, 0x8fd4e8},
+  {0x000000, 0x963822, 0xda933d, 0xe9ca56, 0xf2e873, 0xf9f7aa},
+  {0x000000, 0x1e4f51, 0x338c55, 0x6dc154, 0xb9e06a, 0xe7f1a7},
+  {0x000000, 0x193070, 0x2678a2, 0x3cb8a4, 0x78dda4, 0xcceebd},
+  {0x000000, 0x0f126d, 0x1633b3, 0x2263c0, 0x549ed4, 0xb4e1ef},
+  {0x000000, 0x1a0b7c, 0x220fac, 0x3c26b5, 0x6e62c9, 0xb9b4e5},
 };
 constexpr uint32_t THREADS[5][6] = {  // and the thread each goes with
-  {0x000000, 0x1f1356, 0x4d32aa, 0x8669cd, 0xbca8e2, 0xe2d8f2},
-  {0x000000, 0x18225e, 0x3f6dc6, 0x75b0dc, 0xb5e4f0, 0xdcf7f9},
+  {0x000000, 0x1d1651, 0x463aa7, 0x7369cb, 0xa89ede, 0xd8d3f0},
+  {0x000000, 0x592814, 0xba8135, 0xe8c168, 0xf1de94, 0xf8f2be},
+  {0x000000, 0x592814, 0xba8135, 0xe8c168, 0xf1de94, 0xf8f2be},
+  {0x000000, 0x592814, 0xba8135, 0xe8c168, 0xf1de94, 0xf8f2be},
   {0x000000, 0x4a1914, 0xac4935, 0xd37454, 0xe1a17a, 0xeecca9},
-  {0x000000, 0x4a1914, 0xac4935, 0xd37454, 0xe1a17a, 0xeecca9},
-  {0x000000, 0x451627, 0xa23544, 0xcf635a, 0xdf9881, 0xedc6af},
 };
 
 float bendK = 0.0f, trailK = 2.0f, gapK = 0.0f, hueK = 0.06f;  // where the Lab opens them
@@ -97,7 +97,8 @@ static inline int32_t slant(const Pose& p, int32_t z) {  // how much longer than
 }
 
 static void place(Pose& p) {
-  const int32_t c = cosine(turn), n = sine(turn), bent = k_[0] < 0 ? mix(230, 0, -k_[0]) : mix(230, 760, k_[0]);
+  const uint32_t aim = turn + (uint32_t)(k_[0] * (k_[0] < 0 ? -350153 : 699496));  // bending it turns its middle one way, and half of that is taken back
+  const int32_t c = cosine(aim), n = sine(aim), bent = k_[0] < 0 ? mix(230, 0, -k_[0]) : mix(230, 720, k_[0]);
   p.c = c, p.s = n;
   p.reach = 20500 + ((sine(grow) * 1200) >> 14);
   p.inv = 67108864 / p.reach;
@@ -106,7 +107,7 @@ static void place(Pose& p) {
   p.near_ = (sine(grow) * 62) >> 14;
   const int32_t vx = ((cosine(roam) * 4200) >> 14) * (ROAM >> 10), vy = ((cosine(rise) * 7600) >> 14) * (RISE >> 10);  // how fast its middle goes, in the units of its turning
   p.rest = clip(((((vx >> 9) * n - (vy >> 9) * c) >> 14) * 4096) / ((((rate >> 10) * p.reach) >> 9) + 1), -9000, 9000);
-  p.steep = (bent * 23) >> 3, p.end = k_[0] < 0 ? 4200 : mix(4200, 3300, k_[0]), p.wide = imax(THICK, (FINE * slant(p, (p.end * p.end) >> 12)) >> 8);
+  p.steep = (bent * 23) >> 3, p.end = k_[0] < 0 ? 4200 : mix(4200, 3400, k_[0]), p.wide = imax(THICK, (FINE * slant(p, (p.end * p.end) >> 12)) >> 8);
   p.tame = imin(20000, 65536 / ((iabs(n) >> 6) + ((iabs(c) * p.steep) >> 14) + 1)), p.along = 65536 / ((iabs(c) >> 6) + 1);
 }
 
@@ -161,14 +162,14 @@ static void step(int32_t ticks) {
     roam += ROAM, rise += RISE, grow += 730000, sway += 1310000, lean += 940000, drift += 239000;
     now_ = (now_ + PAST) & CLOCK;
   }
-  const int32_t t = k_[1] - 256, peak = k_[2] < 0 ? mix(3200, 260, -k_[2]) : mix(3200, 9600, k_[2]), tail = t < 256 ? mix(700, 7600, t) : mix(7600, 18000, t - 256);  // the sail is brightest 3.3 seconds behind the thread, 0.3 to 10, and gone 8 after that, 0.7 to 19
+  const int32_t t = k_[1] - 256, peak = k_[2] < 0 ? mix(3200, 260, -k_[2]) : mix(3200, 7400, k_[2]), tail = t < 256 ? mix(700, 6400, t) : mix(6400, 16000, t - 256);  // the sail is brightest 3.3 seconds behind the thread, 0.3 to 10, and gone 8 after that, 0.7 to 19
   const int32_t up = 16777216 / peak, down = 16777216 / tail, melt = (380000 / tail) * ticks, span = peak + tail;
   stay = 16777216 / span;
   for (int32_t i = 0; i < 512; i++) {  // how bright the sail is, 1024ths, over the 512 parts of its stay
     const int32_t age = (i * span) >> 9;
-    if (age < peak) { glow[i] = (int16_t)(4 * ease(clip(((age * up) >> 15) - 256, 0, 256))); continue; }
+    if (age < peak) { glow[i] = (int16_t)(4 * ((ease(clip(((age * up) >> 15) - 256, 0, 256)) * 256) >> 8)); continue; }
     const int32_t v = clip(((span - age) * down) >> 16, 0, 256);
-    glow[i] = (int16_t)(4 * (((80 + ((v * 176) >> 8)) * imin(256, v * 14)) >> 8));  // it cools to a third and then ends within a second, so there is no haze
+    glow[i] = (int16_t)(4 * (((64 + ((v * v * 192) >> 16)) * imin(256, v * 14)) >> 8));  // it cools to a third and then ends within a second, so there is no haze
   }
   uint16_t* l = left_;
   for (int32_t i = 0; i < W_ * H_; i++, l++) if (*l) *l = (uint16_t)imax(0, *l - ((*l * melt) >> 12) - 1);
@@ -252,7 +253,7 @@ void draw() {
   if (!mark || !left_) return;
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const Pose& p = at[here];
-  const int32_t own = clip(256 + (((k_[3] - 15) * (k_[3] < 15 ? 242 : 816)) >> 8), 0, 1023), tone = clip(own + ((sine(drift) * 36) >> 14), 0, 1023);  // the second where the knob opens, at 0.06, and the sail drifts a little to either side of it in five minutes
+  const int32_t own = clip(512 + (((k_[3] - 15) * (k_[3] < 15 ? 484 : 543)) >> 8), 0, 1023), tone = clip(own + ((sine(drift) * 36) >> 14), 0, 1023);  // the third where the knob opens, at 0.06, and the sail drifts a little to either side of it in five minutes
   if (hue != tone * 1024 + own) hue = tone * 1024 + own, dye(sail, SAILS, tone, false), dye(thread_, THREADS, own, true);
   int16_t *A = row_[0], *B = row_[1], *C = row_[2];
   read(0, B), memcpy(A, B, sizeof(row_[0]));
