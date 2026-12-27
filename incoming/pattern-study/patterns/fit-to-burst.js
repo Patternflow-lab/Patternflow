@@ -187,9 +187,11 @@ function lay(s, l, back) { // one side of skin l, over what is behind it
   const { line, lon, lit, many } = s, { w, iw, ramp, gap } = l;
   let u = clip(((l.x0 * 64 - CX) * iw) >> 14, -256, 256), p = lon[u + 256];
   for (let x = l.x0; x <= l.x1; x++) {
-    const v = clip(((x * 64 + 64 - CX) * iw) >> 14, -256, 256), q = lon[v + 256], mid = (u + v) >> 1, len = (q - p) * many, lo = ((back ? (32768 - q) * many : p * many) + l.off) & 65535;
+    const v = clip(((x * 64 + 64 - CX) * iw) >> 14, -256, 256), next = lon[v + 256], mid = (u + v) >> 1, q = mid > 240 ? p : next; // the last LED before it goes out of sight takes the band next to it
+    if (mid < -240) p = next;
+    const len = (q - p) * many, lo = ((back ? 32768 - q : p) * many + l.off) & 65535;
     let edge = Math.min(256, (w - Math.abs(x * 64 + 32 - CX) + 32) << 2);
-    u = v, p = q;
+    u = v, p = next;
     if (edge <= 0) continue;
     const shade = back ? 6 : clip((((lit[mid + 256] * l.tall) >> 8) + l.light + 7400) >> 10, 0, 31), at = lo * BANDS, i = at >> 16, e = (at & 65535) + len * BANDS;
     let tint = ramp[i * 32 + shade];

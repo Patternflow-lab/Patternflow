@@ -9,7 +9,12 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. COST
+// Cost. About 9 ms a frame at the opening by the estimate in tools/twin.ts, and 10
+// at the slowest setting measured, all four knobs up. A row of LEDs works out one
+// width for the balloon, and after that an LED is two looks into a table. The bands
+// are mixed before the frame starts, five colours in 32 lights each. While a balloon
+// comes apart there are three skins to a row: the far side of the old one, the new
+// one, and the near side of the old one.
 //
 // Nothing is a float but the knobs, nothing calls libm, and nothing is
 // allocated, in setup() or after it. The square roots are whole numbers, worked
@@ -219,9 +224,11 @@ static void lay(const Skin& l, bool back) {  // one side of skin l, over what is
   int32_t at0 = (l.x0 * 64 - CX) * iw, u = clip(at0 >> 14, -256, 256), p = lon[u + 256];
   for (int32_t x = l.x0; x <= l.x1; x++) {
     at0 += iw * 64;
-    const int32_t v = clip(at0 >> 14, -256, 256), q = lon[v + 256], mid = (u + v) >> 1, len = (q - p) * n, lo = ((back ? (32768 - q) * n : p * n) + off) & 65535;
+    const int32_t v = clip(at0 >> 14, -256, 256), over = lon[v + 256], mid = (u + v) >> 1, q = mid > 240 ? p : over;  // the last LED before it goes out of sight takes the band next to it
+    if (mid < -240) p = over;
+    const int32_t len = (q - p) * n, lo = ((back ? 32768 - q : p) * n + off) & 65535;
     int32_t edge = least(256, (w - mag(x * 64 + 32 - CX) + 32) * 4);
-    u = v, p = q;
+    u = v, p = over;
     if (edge <= 0) continue;
     const int32_t shade = back ? 6 : clip((((lit[mid + 256] * tall) >> 8) + light) >> 10, 0, 31), at = lo * BANDS, i = at >> 16, e = (at & 65535) + len * BANDS;
     uint32_t tint = ramp[i * 32 + shade];
