@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Fit to Burst
 // Family:  fittoburst
-// Idea:    A striped balloon with a smaller one inside it, and a smaller one inside that. Every beat blows them up a little until the outer one fills the panel, and on the first beat of the bar it bursts. The one that was inside is the balloon now, and there is already another in it. Sometimes the knot gives instead, and the big one lets go and tears round the panel till there is nothing left of it
+// Idea:    One balloon in fat bands of colour, as big as the panel. On the first beat of the bar it bursts. The skin splits between the bands and flies off as a lattice, and the ground changes colour behind it. The next balloon was inside all along, with its bands standing straight. Every drum beat after that blows it bigger and winds the bands tighter, until it fills the panel and goes too. One time in three the knot gives instead, and the balloon gets away and tears round the panel till there is nothing left of it
 // Author:  patternflow-lab
 // Date:    2026-12-27
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -12,16 +12,16 @@
 // @knobs Shape=-1..1, Stripes=0..4, Twist=-1..1, Paint=0..1
 // Buttons: K1 tap bursts it now, whatever size it has got to
 //
-// Knob 1: what shape the balloons are, from one drawn in at the waist, through a round one, to three bulges on top of each other
-// Knob 2: how many more balloons there are inside the one you see
-// Knob 3: how far the beats wind it up, from stripes that stay straight to twice as many turns
-// Knob 4: the paint
+// Knob 1: the shape it is blown into, from one drawn in at the waist, through a round one, to three bulges on top of each other
+// Knob 2: how many times the five colours go round it, from once, in broad bands, to five times
+// Knob 3: how tight the beats wind it, from bands that stay straight to twice as many turns
+// Knob 4: the paint, four balloons to a set
 //
-// The drum plays the balloon. Kung, the left hand, blows. Deok, the right hand, gives
-// it a spin. The roll shakes it, and deong is both hands at once, so it bursts. A
-// skin is a shape turned on a lathe: each row of LEDs has one width, and how far round
-// the balloon an LED is comes from how far it is across that width. The strips
-// on the far side are the same ones, seen from behind.
+// The drum plays the balloon. Kung, the left hand, blows. Deok, the right hand, winds
+// it up. The roll shakes it, and deong is both hands at once, so it bursts. A skin is
+// a shape turned on a lathe: each row of LEDs has one width, and how far round the
+// balloon an LED is comes from how far it is across that width. When the skin comes
+// off, the strips behind the new balloon are the far side of the old one.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 
@@ -86,9 +86,9 @@ function polar(s, x, y) { // how far off and which way round, 65536 to a turn
 }
 const rnd = (s, n) => { s.seed = (Math.imul(s.seed, 1664525) + 1013904223) >>> 0; return (s.seed >>> 8) % n; };
 function burst(s) { // the outer one goes, and what was in it is the outer one now
-  s.old = s.z, s.z -= 65536, s.aim = 3932, s.blown = 0, s.now++, s.held = s.spin, s.was = s.wound, s.wound = 0, s.tight = 3000, s.turn = s.now & 1 ? 348 : -348, s.hit = 0, s.ring[0] = s.ring[1] = 9999;
+  s.old = s.z, s.z -= 65536, s.aim = 15000, s.blown = 0, s.now++, s.held = s.spin, s.was = s.wound, s.wound = 0, s.tight = 3000, s.turn = s.now & 1 ? 500 : -500, s.hit = 0, s.ring[0] = s.ring[1] = 9999;
   s.loose = 0, s.bang = 0;
-  if (s.now > 1 && s.now % 3 === 2 && s.old > 40000) { s.loose = 1, s.lx = CX * 4, s.ly = CY * 4, s.lh = -Q, s.lz = s.old, s.way = rnd(s, 2) ? 1 : -1, s.ls = s.spin; return; } // the knot gives
+  if (s.now > 1 && s.now % 3 === 2 && s.old > 40000) { s.loose = 1, s.lx = CX * 4, s.ly = CY * 4, s.lh = -Q, s.lz = s.old, s.way = rnd(s, 2) ? 1 : -1, s.ls = s.spin, s.turn = s.turn > 0 ? 200 : -200; return; } // the knot gives
   s.tear = rnd(s, 18000) - 9000;
 }
 function step(s) {
@@ -113,14 +113,14 @@ function step(s) {
   for (let i = 0; i < 2; i++) if (s.ring[i] < 9999) s.ring[i]++;
   for (const p of s.puff) if (p.age < 99) p.age++;
   if (s.loose) { // it goes where its neck pushes it, and turns back when it is too far out
-    const t = ++s.loose, go = clip((t - 6) * 22, 0, 450);
+    const t = ++s.loose, go = clip((t - 6) * 22, 0, Math.min(450, 690 - s.many * 80));
     if (t > 27) {
       s.lh += s.way * (620 + (sine(s, t * 760) * 480 >> 14));
       const dx = CX * 4 - s.lx, dy = CY * 4 - s.ly, out = Math.max(div(Math.abs(dx) * 10, 256), div(Math.abs(dy) * 5, 256));
       if (out > 256) { polar(s, dx, dy); const d = ((s.a - s.lh + 32768) & 65535) - 32768; s.lh += d * Math.min(out, 512) >> 12; }
     }
     s.lx += cosine(s, s.lh) * go >> 14, s.ly += sine(s, s.lh) * go >> 14;
-    s.lz -= t < 24 ? 3000 : 370, s.ls = (s.ls + 60) & 0xffffff;
+    s.lz -= t < 24 ? 3000 : 520, s.ls = (s.ls + 60) & 0xffffff;
     if (t > 20 && t % 7 === 0) { const p = s.puff[div(t, 7) % PUFFS], r = 100 + (s.size[clip((81920 - s.lz) >> 10, 0, 398)] * 5 >> 2); p.x = s.lx - (cosine(s, s.lh) * r >> 12), p.y = s.ly - (sine(s, s.lh) * r >> 12), p.age = 0; } // the air it leaves behind
     if (t > 150) s.loose = 0;
   }
@@ -132,7 +132,7 @@ export function update(dt, input, params) {
   for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]);
   if (s.first) { // it opens with the last breath in it
     s.first = 0, s.seed = Math.floor(Math.random() * 4294967296) >>> 0, s.k.set(s.want);
-    s.beat = 11, s.clock = 1, s.blown = 7, s.z = 60300, s.aim = 65536, s.turn = -200, s.wound = s.tight = 62000, s.spin = rnd(s, 65536);
+    s.beat = 11, s.ring[0] = s.ring[1] = 9999, s.clock = 1, s.blown = 7, s.z = 60300, s.aim = 65536, s.turn = -200, s.wound = s.tight = 62000, s.spin = rnd(s, 65536);
   }
   if (input && input.btnPressed && input.btnPressed[0]) s.tapped = 1;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
@@ -249,7 +249,7 @@ export function draw(display, params) {
   } else if (bang < RIPS) blow(s, rip, s.old, s.now - 1, s.was, 256 + div(bang * bang * s.fling, 256) + bang * 3), rip.spin = s.held;
   const fresh = paint(s, s.now, 0), stale = paint(s, s.now + 3, 0), wipe = s.loose ? bang * 5 : bang * 9; // half LEDs
   for (let i = 0; i < 32; i++) ground[i] = mix(fresh, 0xffffff, i * 4);
-  const r0 = ring[0] * 4, r1 = ring[1] * 4, wiping = wipe < 160, a0 = clip(44 - ring[0], 0, 31), a1 = clip(44 - ring[1], 0, 31);
+  const out = now.rx >> 5, r0 = ring[0] * 4 + out, r1 = ring[1] * 4 + out, wiping = wipe < 160, a0 = clip(44 - ring[0], 0, 31), a1 = clip(44 - ring[1], 0, 31);
   for (let y = 0; y < H; y++) {
     const py = y * 64 + 32, v = (y < 62 ? 61 - y : y - 62) * 32;
     for (let x = 0; x < W; x++) {
@@ -261,10 +261,10 @@ export function draw(display, params) {
     }
     const split = row(s, rip, py); // the skin comes off in strips, and the far side of it behind the new one
     if (split) rip.gap = clip(bang * 1700 - (Math.abs(rip.t - s.tear) >> 1), 0, 32768), rip.gap && lay(s, rip, 1);
+    if (s.loose || s.now % 3 === 2) air(s, py);
     knot(s, now, py);
     if (row(s, now, py)) lay(s, now, 0);
     if (split) lay(s, rip, 0);
-    if (s.loose || s.now % 3 === 2) air(s, py);
     if (s.loose) flying(s, gone, py);
     for (let x = 0; x < W; x++) { const c = line[x]; display.setPixel(x, y, c >>> 16, (c >> 8) & 255, c & 255); }
   }

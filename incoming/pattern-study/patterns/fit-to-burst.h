@@ -94,9 +94,9 @@ static void polar(int32_t x, int32_t y) {  // how far off and which way round, 6
 }
 static inline int32_t rnd(int32_t n) { seed = seed * 1664525u + 1013904223u; return (int32_t)((seed >> 8) % (uint32_t)n); }
 static void burst() {  // the outer one goes, and what was in it is the outer one now
-  old = z_, z_ -= 65536, aim = 3932, blown = 0, now_++, held = spin, was = wound, wound = 0, tight = 3000, turn = now_ & 1 ? 348 : -348, hit = 0, ring[0] = ring[1] = 9999;
+  old = z_, z_ -= 65536, aim = 15000, blown = 0, now_++, held = spin, was = wound, wound = 0, tight = 3000, turn = now_ & 1 ? 500 : -500, hit = 0, ring[0] = ring[1] = 9999;
   loose = 0, bang = 0;
-  if (now_ > 1 && now_ % 3 == 2 && old > 40000) { loose = 1, lx = CX * 4, ly = CY * 4, lh = -Q_, lz = old, way = rnd(2) ? 1 : -1, ls = spin; return; }  // the knot gives
+  if (now_ > 1 && now_ % 3 == 2 && old > 40000) { loose = 1, lx = CX * 4, ly = CY * 4, lh = -Q_, lz = old, way = rnd(2) ? 1 : -1, ls = spin, turn = turn > 0 ? 200 : -200; return; }  // the knot gives
   tear = rnd(18000) - 9000;
 }
 static void step() {
@@ -120,14 +120,14 @@ static void step() {
   for (int32_t i = 0; i < 2; i++) if (ring[i] < 9999) ring[i]++;
   for (Puff& p : puff) if (p.age < 99) p.age++;
   if (loose) {  // it goes where its neck pushes it, and turns back when it is too far out
-    const int32_t t = ++loose, go = clip((t - 6) * 22, 0, 450);
+    const int32_t t = ++loose, go = clip((t - 6) * 22, 0, least(450, 690 - many * 80));
     if (t > 27) {
       lh += way * (620 + ((sine(t * 760) * 480) >> 14));
       const int32_t dx = CX * 4 - lx, dy = CY * 4 - ly, out = most_(mag(dx) * 10 / 256, mag(dy) * 5 / 256);
       if (out > 256) { polar(dx, dy); const int32_t d = ((pa - lh + 32768) & 65535) - 32768; lh += (d * least(out, 512)) >> 12; }
     }
     lx += (cosine(lh) * go) >> 14, ly += (sine(lh) * go) >> 14;
-    lz -= t < 24 ? 3000 : 370, ls = (ls + 60) & 0xffffff;
+    lz -= t < 24 ? 3000 : 520, ls = (ls + 60) & 0xffffff;
     if (t > 20 && t % 7 == 0) {  // the air it leaves behind
       Puff& p = puff[t / 7 % PUFFS];
       const int32_t r = 100 + ((size_[clip((81920 - lz) >> 10, 0, 398)] * 5) >> 2);
@@ -162,7 +162,7 @@ void update(float dt, const InputFrame& input) {
   if (first) {  // it opens with the last breath in it
     first = false, seed = esp_random();
     for (int32_t i = 0; i < 4; i++) k_[i] = want[i];
-    beat = 11, clock_ = 1, blown = 7, z_ = 60300, aim = 65536, turn = -200, wound = tight = 62000, spin = rnd(65536);
+    beat = 11, ring[0] = ring[1] = 9999, clock_ = 1, blown = 7, z_ = 60300, aim = 65536, turn = -200, wound = tight = 62000, spin = rnd(65536);
   }
   if (input.btnPressed[0]) tapped = 1;
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
@@ -283,7 +283,7 @@ void draw() {
   const uint32_t fresh = paint(now_, 0), stale = paint(now_ + 3, 0);
   const int32_t wipe = loose ? bang * 5 : bang * 9;  // half LEDs
   for (int32_t i = 0; i < 32; i++) ground[i] = mix(fresh, 0xffffff, i * 4);
-  const int32_t r0 = ring[0] * 4, r1 = ring[1] * 4, a0 = clip(44 - ring[0], 0, 31), a1 = clip(44 - ring[1], 0, 31);
+  const int32_t out = here.rx >> 5, r0 = ring[0] * 4 + out, r1 = ring[1] * 4 + out, a0 = clip(44 - ring[0], 0, 31), a1 = clip(44 - ring[1], 0, 31);
   const bool wiping = wipe < 160;
   for (int32_t y = 0; y < H_; y++) {
     const int32_t py = y * 64 + 32;
@@ -297,10 +297,10 @@ void draw() {
     }
     const bool split = row(rip, py);  // the skin comes off in strips, and the far side of it behind the new one
     if (split) { rip.gap = clip(bang * 1700 - (mag(rip.t - tear) >> 1), 0, 32768); if (rip.gap) lay(rip, true); }
+    if (loose || now_ % 3 == 2) air(py);
     knot(here, py);
     if (row(here, py)) lay(here, false);
     if (split) lay(rip, false);
-    if (loose || now_ % 3 == 2) air(py);
     if (loose) flying(gone, py);
     for (int32_t x = 0; x < W_; x++) { const uint32_t c = line[x]; PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c); }
   }
