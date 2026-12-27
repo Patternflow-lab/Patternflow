@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Moving Up in the World
 // Family:  risingslab
-// Idea:    A tall pile of fat coloured slabs. One in the middle is nudged, waits, and slides out, and those over it drop. The same slab comes back down on the very top, lying another way, and everyone under it turns to lie as it does, one after another, all the way down
+// Idea:    A tall pile of fat coloured slabs. One in the middle is nudged, waits, and slides out, and those over it drop. The same slab comes back down on the very top, bigger, hanging well out over one side, and those under it hurry in beneath it one after another, all the way down. Every few slabs the top of the pile goes over the side and hurries back in from the other
 // Author:  patternflow-lab
 // Date:    2026-12-27
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -15,15 +15,16 @@
 // Knob 1: how crooked the pile stands, from leaning right over to the left, through nearly straight, to a corkscrew
 // Knob 2: how the slabs are cut, from a few fat blocks to a pile of thin wide boards
 // Knob 3: the shape of the pile, from a steeple through one drawn in at the waist to a big slab on a thin leg
-// Knob 4: the paint, new colours running down from the top: yellow, sky, pink, mint and violet behind it
+// Knob 4: the paint, new colours running down from the top: sky, yellow, pink, mint and violet behind it
 //
 // The slabs are drawn a slice of a column at a time, the top one first, and
 // what a slab hides is never painted. The shadow on the wall is the outline of
 // the pile itself, set over to the right and down.
 //
 // What the slabs do is a rule each keeps with its neighbours: fall until you lie
-// on the one below, and turn as the one above has turned. Nothing is timed but
-// the nudge.
+// on the one below, and lie as the one above you lies.
+//
+// Everything is integers, so the device copy next to this file lands on the same LED.
 
 const W = 64, H = 128, TICK = 16667, SUB = 4, N = 32, TURN = 262144; // a tick is in microseconds, 60 a second; slices to an LED, slabs kept, and a full turn
 const REST = 21 * 16, SHIFT = 9 * SUB, FALL = 15 * 16, CUTS = N + 4; // where the top of the pile is, 16ths of an LED, how far aside its shadow falls, slices, and how far down

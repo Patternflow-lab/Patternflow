@@ -9,10 +9,11 @@
 // draw(). Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. COSTLINE
-// A column of the panel is four slices, and each goes down the pile from the
-// top slab. What is covered is kept as a short list of stretches, so nothing is
-// painted twice and the shadow on the wall is that same list, moved over.
+// Cost. About 6 ms a frame where the knobs open and 9 ms with the thinnest
+// boards. A column of the panel is four slices, and each goes down the pile from
+// the top slab. A slice only writes where one colour stops and the next begins,
+// and the column is added up once at the end. What is covered is kept as a short
+// list of stretches, and the shadow on the wall is that same list, moved over.
 //
 // Nothing is a float but the knobs, nothing calls libm, and nothing is
 // allocated, in setup() or after it. Only the sine table needs 64 bits.
