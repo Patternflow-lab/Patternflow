@@ -45,18 +45,18 @@ constexpr uint32_t CLOCK = 0xfffff, QUARTER = 1073741824;
 constexpr int32_t THICK = 770, THIN = 380, FINE = 210;  // the thread from its middle to its edge, 256ths of an LED, and how fine it may get where it is steep
 constexpr int32_t TURN = 1080000, ROAM = 1400000, RISE = 900000;  // about a minute a round, and as slow from side to side and up and down
 constexpr uint32_t SAILS[5][6] = {  // five sails, dark to bright
-  {0x000000, 0x963822, 0xda933d, 0xe9ca56, 0xf2e873, 0xf9f7aa},
-  {0x000000, 0x1e4f51, 0x338c55, 0x6dc154, 0xb9e06a, 0xe7f1a7},
-  {0x000000, 0x193070, 0x2678a2, 0x3cb8a4, 0x78dda4, 0xcceebd},
+  {0x000000, 0x1d6067, 0x31a888, 0x50d38e, 0x94eaa6, 0xd9f4ca},
   {0x000000, 0x0f126d, 0x1633b3, 0x2263c0, 0x549ed4, 0xb4e1ef},
-  {0x000000, 0x1a0b7c, 0x220fac, 0x3c26b5, 0x6e62c9, 0xb9b4e5},
+  {0x000000, 0x1d135a, 0x46309f, 0x7a50c6, 0xb17fd8, 0xdcbaeb},
+  {0x000000, 0x390c48, 0x8e245d, 0xc63c5f, 0xd4707c, 0xe7b2ad},
+  {0x000000, 0x64101a, 0xc02f27, 0xc9513b, 0xd88754, 0xeac383},
 };
 constexpr uint32_t THREADS[5][6] = {  // and the thread each goes with
+  {0x000000, 0x4b1c10, 0xb86433, 0xdfa25b, 0xecca8f, 0xf6e8bb},
+  {0x000000, 0x592814, 0xba8135, 0xe8c168, 0xf1de94, 0xf8f2be},
+  {0x000000, 0x592814, 0xba8135, 0xe8c168, 0xf1de94, 0xf8f2be},
+  {0x000000, 0x592814, 0xba8135, 0xe8c168, 0xf1de94, 0xf8f2be},
   {0x000000, 0x1d1651, 0x463aa7, 0x7369cb, 0xa89ede, 0xd8d3f0},
-  {0x000000, 0x592814, 0xba8135, 0xe8c168, 0xf1de94, 0xf8f2be},
-  {0x000000, 0x592814, 0xba8135, 0xe8c168, 0xf1de94, 0xf8f2be},
-  {0x000000, 0x592814, 0xba8135, 0xe8c168, 0xf1de94, 0xf8f2be},
-  {0x000000, 0x4a1914, 0xac4935, 0xd37454, 0xe1a17a, 0xeecca9},
 };
 
 float bendK = 0.0f, trailK = 2.0f, gapK = 0.0f, hueK = 0.06f;  // where the Lab opens them
@@ -107,7 +107,7 @@ static void place(Pose& p) {
   p.near_ = (sine(grow) * 62) >> 14;
   const int32_t vx = ((cosine(roam) * 4200) >> 14) * (ROAM >> 10), vy = ((cosine(rise) * 7600) >> 14) * (RISE >> 10);  // how fast its middle goes, in the units of its turning
   p.rest = clip(((((vx >> 9) * n - (vy >> 9) * c) >> 14) * 4096) / ((((rate >> 10) * p.reach) >> 9) + 1), -9000, 9000);
-  p.steep = (bent * 23) >> 3, p.end = k_[0] < 0 ? 4200 : mix(4200, 3400, k_[0]), p.wide = imax(THICK, (FINE * slant(p, (p.end * p.end) >> 12)) >> 8);
+  p.steep = (bent * 23) >> 3, p.end = k_[0] < 0 ? 4200 : mix(4200, 3000, k_[0]), p.wide = imax(THICK, (FINE * slant(p, (p.end * p.end) >> 12)) >> 8);
   p.tame = imin(20000, 65536 / ((iabs(n) >> 6) + ((iabs(c) * p.steep) >> 14) + 1)), p.along = 65536 / ((iabs(c) >> 6) + 1);
 }
 
@@ -162,14 +162,14 @@ static void step(int32_t ticks) {
     roam += ROAM, rise += RISE, grow += 730000, sway += 1310000, lean += 940000, drift += 239000;
     now_ = (now_ + PAST) & CLOCK;
   }
-  const int32_t t = k_[1] - 256, peak = k_[2] < 0 ? mix(3200, 260, -k_[2]) : mix(3200, 7400, k_[2]), tail = t < 256 ? mix(700, 6400, t) : mix(6400, 16000, t - 256);  // the sail is brightest 3.3 seconds behind the thread, 0.3 to 10, and gone 8 after that, 0.7 to 19
+  const int32_t t = k_[1] - 256, far = t < 256 ? 0 : ((t - 256) * t) >> 9, peak = k_[2] < 0 ? mix(3200, 260, -k_[2]) : mix(3200, 7400, k_[2]), tail = t < 256 ? mix(1300, 7600, t) : mix(7600, 24500, far), low = mix(64, 8, far);  // the sail is brightest 3.3 seconds behind the thread, 0.3 to 7.7, and gone 7.9 after that, 1.4 to 26
   const int32_t up = 16777216 / peak, down = 16777216 / tail, melt = (380000 / tail) * ticks, span = peak + tail;
   stay = 16777216 / span;
   for (int32_t i = 0; i < 512; i++) {  // how bright the sail is, 1024ths, over the 512 parts of its stay
     const int32_t age = (i * span) >> 9;
-    if (age < peak) { glow[i] = (int16_t)(4 * ((ease(clip(((age * up) >> 15) - 256, 0, 256)) * 256) >> 8)); continue; }
+    if (age < peak) { glow[i] = (int16_t)(4 * (ease(clip(((age * up) >> 15) - 256, 0, 256)))); continue; }
     const int32_t v = clip(((span - age) * down) >> 16, 0, 256);
-    glow[i] = (int16_t)(4 * (((64 + ((v * v * 192) >> 16)) * imin(256, v * 14)) >> 8));  // it cools to a third and then ends within a second, so there is no haze
+    glow[i] = (int16_t)(4 * (((low + ((v * v * (256 - low)) >> 16)) * imin(256, v * 14)) >> 8));  // it cools to a quarter and ends quickly there, so there is no haze, and a long one cools almost to nothing
   }
   uint16_t* l = left_;
   for (int32_t i = 0; i < W_ * H_; i++, l++) if (*l) *l = (uint16_t)imax(0, *l - ((*l * melt) >> 12) - 1);
@@ -197,11 +197,11 @@ void setup() {
 void update(float dt, const InputFrame& input) {
   if (!mark || !left_) return;
   static float* const knob[4] = {&bendK, &trailK, &gapK, &hueK};
-  static const float RANGE[4][2] = {{-1.0f, 1.0f}, {1.0f, 3.0f}, {-1.0f, 1.0f}, {-1.0f, 1.0f}};
+  static const float RANGE[4][2] = {{-1.0f, 1.0f}, {1.0f, 3.0f}, {-1.0f, 1.0f}, {0.0f, 1.0f}};
   for (int32_t i = 0; i < 4; i++) {
     const float lo = RANGE[i][0], hi = RANGE[i][1];
     PFParams::apply(input, i, knob[i], lo, hi, (hi - lo) / 48.0f);
-    want[i] = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), i == 1 ? 256 : -256, i == 1 ? 768 : 256);
+    want[i] = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), i == 1 ? 256 : i == 3 ? 0 : -256, i == 1 ? 768 : 256);
   }
   if (first) {
     first = false;
@@ -253,7 +253,7 @@ void draw() {
   if (!mark || !left_) return;
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const Pose& p = at[here];
-  const int32_t own = clip(512 + (((k_[3] - 15) * (k_[3] < 15 ? 484 : 543)) >> 8), 0, 1023), tone = clip(own + ((sine(drift) * 36) >> 14), 0, 1023);  // the third where the knob opens, at 0.06, and the sail drifts a little to either side of it in five minutes
+  const int32_t own = clip(((k_[3] - 15) * 1087) >> 8, 0, 1023), tone = clip(own + ((sine(drift) * 36) >> 14), 0, 1023);  // the first set as far as 0.06, where the knob opens, and the sail drifts a little way to the next and back in five minutes
   if (hue != tone * 1024 + own) hue = tone * 1024 + own, dye(sail, SAILS, tone, false), dye(thread_, THREADS, own, true);
   int16_t *A = row_[0], *B = row_[1], *C = row_[2];
   read(0, B), memcpy(A, B, sizeof(row_[0]));

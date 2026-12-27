@@ -10,12 +10,12 @@
 // Round:   727
 // ===============================
 // @matrix 64x128
-// @knobs Bend=-1..1, Trail=1..3, Gap=-1..1, Hue=-1..1
+// @knobs Bend=-1..1, Trail=1..3, Gap=-1..1, Hue=0..1
 // Buttons: K1 tap throws the thread round, and the whole sail opens at once.
 // Knob 1: Bend. How far the thread is bent, from a straight rod to a deep S.
-// Knob 2: Trail. How long the light stays, from a narrow ribbon to a sail over most of the panel, with the last one showing through.
-// Knob 3: Gap. How far behind the thread the sail comes up, from right against it to half a panel away.
-// Knob 4: Hue. The sail and the thread together, from gold with a violet thread through vermilion with an ice-blue one to violet and blue with a coral one.
+// Knob 2: Trail. How long the light stays, from a narrow ribbon to a broad sail with the last one still showing behind it.
+// Knob 3: Gap. How far behind the thread the sail comes up, from right against it to well behind.
+// Knob 4: Hue. The sail and the thread together, from an emerald sail with an amber thread through blue, violet and rose with a gold one to red with a violet one.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
@@ -31,19 +31,19 @@ for (let i = 0; i <= 512; i++) { const v = i * (512 - i), q = Math.floor((v * 65
 const sine = (a) => { const i = a >>> 22, f = (a >>> 14) & 255; return SIN[i] * 4 + (((SIN[i + 1] - SIN[i]) * f) >> 6); }; // Q14, between the steps too
 const cosine = (a) => sine((a + QUARTER) | 0);
 const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
-const SAILS = [ // five sails, dark to bright: gold, vermilion where it opens, violet, indigo, blue
-  [0x000000, 0x963822, 0xda933d, 0xe9ca56, 0xf2e873, 0xf9f7aa],
-  [0x000000, 0x1e4f51, 0x338c55, 0x6dc154, 0xb9e06a, 0xe7f1a7],
-  [0x000000, 0x193070, 0x2678a2, 0x3cb8a4, 0x78dda4, 0xcceebd],
+const SAILS = [ // five sails, dark to bright: emerald where it opens, blue, violet, rose, red
+  [0x000000, 0x1d6067, 0x31a888, 0x50d38e, 0x94eaa6, 0xd9f4ca],
   [0x000000, 0x0f126d, 0x1633b3, 0x2263c0, 0x549ed4, 0xb4e1ef],
-  [0x000000, 0x1a0b7c, 0x220fac, 0x3c26b5, 0x6e62c9, 0xb9b4e5],
+  [0x000000, 0x1d135a, 0x46309f, 0x7a50c6, 0xb17fd8, 0xdcbaeb],
+  [0x000000, 0x390c48, 0x8e245d, 0xc63c5f, 0xd4707c, 0xe7b2ad],
+  [0x000000, 0x64101a, 0xc02f27, 0xc9513b, 0xd88754, 0xeac383],
 ];
-const THREADS = [ // and the thread each goes with: violet, ice, and three corals
+const THREADS = [ // and the thread each goes with: amber, three golds, violet
+  [0x000000, 0x4b1c10, 0xb86433, 0xdfa25b, 0xecca8f, 0xf6e8bb],
+  [0x000000, 0x592814, 0xba8135, 0xe8c168, 0xf1de94, 0xf8f2be],
+  [0x000000, 0x592814, 0xba8135, 0xe8c168, 0xf1de94, 0xf8f2be],
+  [0x000000, 0x592814, 0xba8135, 0xe8c168, 0xf1de94, 0xf8f2be],
   [0x000000, 0x1d1651, 0x463aa7, 0x7369cb, 0xa89ede, 0xd8d3f0],
-  [0x000000, 0x592814, 0xba8135, 0xe8c168, 0xf1de94, 0xf8f2be],
-  [0x000000, 0x592814, 0xba8135, 0xe8c168, 0xf1de94, 0xf8f2be],
-  [0x000000, 0x592814, 0xba8135, 0xe8c168, 0xf1de94, 0xf8f2be],
-  [0x000000, 0x4a1914, 0xac4935, 0xd37454, 0xe1a17a, 0xeecca9],
 ];
 const pose = () => ({ x: 0, y: 0, c: 0, s: 0, reach: 256, inv: 0, bend: 0, near: 0, rest: 0, steep: 0, curl: 0, end: 4200, wide: THICK, tame: 0, along: 0 }); // where the thread is: its middle in 256ths of an LED, the way it points, half its length, 2^26 over that, how far it bends, which end is nearer, where along it it hardly moves, how steep it gets, how much it is curled, where along it it ends, how far from it its light reaches, and how fast the distance to it and the distance along it can change from an LED to the next, both upside down
 const newState = () => ({ acc: 0, first: 1, k: new Int32Array(4), want: new Int32Array(4), turn: 0, roam: 0, rise: 0, grow: 0, sway: 0, lean: 0, drift: 0, run: 0, rush: 0, rate: TURN, now: 0, span: 17800, stay: 942, hue: -1, at: [pose(), pose()], mark: new Uint32Array(W * H), left: new Uint16Array(W * H), glow: new Int32Array(513), sail: new Uint32Array(512), thread: new Uint32Array(512), from: new Int32Array(H).fill(W), to: new Int32Array(H).fill(-1), rows: [new Int32Array(W), new Int32Array(W), new Int32Array(W)] });
@@ -57,7 +57,7 @@ function place(s, p) {
   p.near = (sine(s.grow) * 62) >> 14;
   const vx = ((cosine(s.roam) * 4200) >> 14) * (ROAM >> 10), vy = ((cosine(s.rise) * 7600) >> 14) * (RISE >> 10); // how fast its middle goes, in the units of its turning
   p.rest = clip(Math.trunc(((((vx >> 9) * n - (vy >> 9) * c) >> 14) * 4096) / ((((s.rate >> 10) * p.reach) >> 9) + 1)), -9000, 9000);
-  p.steep = (bent * 23) >> 3, p.end = k[0] < 0 ? 4200 : mix(4200, 3400, k[0]), p.wide = Math.max(THICK, (FINE * slant(p, (p.end * p.end) >> 12)) >> 8);
+  p.steep = (bent * 23) >> 3, p.end = k[0] < 0 ? 4200 : mix(4200, 3000, k[0]), p.wide = Math.max(THICK, (FINE * slant(p, (p.end * p.end) >> 12)) >> 8);
   p.tame = Math.min(20000, Math.floor(65536 / ((Math.abs(n) >> 6) + ((Math.abs(c) * p.steep) >> 14) + 1))), p.along = Math.floor(65536 / ((Math.abs(c) >> 6) + 1));
 }
 const O = { f: 0, u: 0, z: 0 }; // how far an LED is to one side of the thread, 256ths of an LED, how far along it, 4096 at the end, and the square of that
@@ -107,12 +107,12 @@ function step(s, ticks) {
     s.roam = (s.roam + ROAM) | 0, s.rise = (s.rise + RISE) | 0, s.grow = (s.grow + 730000) | 0, s.sway = (s.sway + 1310000) | 0, s.lean = (s.lean + 940000) | 0, s.drift = (s.drift + 239000) | 0;
     s.now = (s.now + PAST) & CLOCK;
   }
-  const t = k[1] - 256, peak = k[2] < 0 ? mix(3200, 260, -k[2]) : mix(3200, 7400, k[2]), tail = t < 256 ? mix(700, 6400, t) : mix(6400, 16000, t - 256); // the sail is brightest 3.3 seconds behind the thread, 0.3 to 10, and gone 8 after that, 0.7 to 19
+  const t = k[1] - 256, far = t < 256 ? 0 : ((t - 256) * t) >> 9, peak = k[2] < 0 ? mix(3200, 260, -k[2]) : mix(3200, 7400, k[2]), tail = t < 256 ? mix(1300, 7600, t) : mix(7600, 24500, far), low = mix(64, 8, far); // the sail is brightest 3.3 seconds behind the thread, 0.3 to 7.7, and gone 7.9 after that, 1.4 to 26
   const up = Math.floor(16777216 / peak), down = Math.floor(16777216 / tail), melt = Math.floor(380000 / tail) * ticks;
   s.span = peak + tail, s.stay = Math.floor(16777216 / s.span);
   for (let i = 0; i < 512; i++) { // how bright the sail is, 1024ths, over the 512 parts of its stay
     const age = (i * s.span) >> 9, v = clip(((s.span - age) * down) >> 16, 0, 256);
-    glow[i] = 4 * (age < peak ? (ease(clip(((age * up) >> 15) - 256, 0, 256)) * 256) >> 8 : ((64 + ((v * v * 192) >> 16)) * Math.min(256, v * 14)) >> 8); // it cools to a third and then ends within a second, so there is no haze
+    glow[i] = 4 * (age < peak ? ease(clip(((age * up) >> 15) - 256, 0, 256)) : ((low + ((v * v * (256 - low)) >> 16)) * Math.min(256, v * 14)) >> 8); // it cools to a quarter and ends quickly there, so there is no haze, and a long one cools almost to nothing
   }
   for (let i = 0; i < W * H; i++) if (left[i]) left[i] = Math.max(0, left[i] - ((left[i] * melt) >> 12) - 1);
   s.at.reverse();
@@ -123,7 +123,7 @@ export function setup(params) { params.st = newState(); }
 export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0];
-  for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), i === 1 ? 256 : -256, i === 1 ? 768 : 256);
+  for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), i === 1 ? 256 : i === 3 ? 0 : -256, i === 1 ? 768 : 256);
   if (s.first) {
     s.first = 0;
     const seed = Math.floor(Math.random() * 4294967296) | 0;
@@ -152,7 +152,7 @@ function dye(T, all, t, far) { // 512 amounts of light in the colours the last k
 }
 export function draw(display, params) {
   const s = params.st, { mark, left, glow, sail, thread, rows } = s, p = s.at[1];
-  const own = clip(512 + ((s.k[3] - 15) * (s.k[3] < 15 ? 484 : 543) >> 8), 0, 1023), hue = clip(own + ((sine(s.drift) * 36) >> 14), 0, 1023); // the third where the knob opens, at 0.06, and the sail drifts a little to either side of it in five minutes
+  const own = clip(((s.k[3] - 15) * 1087) >> 8, 0, 1023), hue = clip(own + ((sine(s.drift) * 36) >> 14), 0, 1023); // the first set as far as 0.06, where the knob opens, and the sail drifts a little way to the next and back in five minutes
   if (s.hue !== hue * 1024 + own) s.hue = hue * 1024 + own, dye(sail, SAILS, hue, 0), dye(thread, THREADS, own, 1);
   const read = (y, R) => { // the light in one row, each LED with a little of the two beside it
     let a = 0, b = 0;
