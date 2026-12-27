@@ -33,17 +33,17 @@
 
 namespace StrikeALight {
 const char* NAME = "Strike a Light";
-const char* const KNOB_LABELS[4] = {"Climb", "Holes", "Ragged", "Paper"};
+const char* const KNOB_LABELS[4] = {"Climb", "Holes", "Ragged", "Colour"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 33333, GW = 34, GH = 66, CELLS = GW * GH;  // a tick is in microseconds, 30 a second; a cell is two LEDs square, with a rim of one cell round the panel
 constexpr int32_t DEEP = 3, FAR_ = -30000, DONE = 7168, GONE = 3584, KINDS = 6, MOST = 24;  // sheets alight at once; paper no fire is near; as burnt as is worth counting; far enough past the edge to be clear of it
-constexpr int16_t PILE[3][KINDS][6] = {  // three piles of six sheets, a deep one and a lit one by turns: hue, 256 to a sixth of the wheel, then how strong and how bright, at the top of the panel and at the bottom
-  {{985, 232, 96, 1040, 236, 56}, {1180, 205, 205, 1215, 220, 140}, {860, 238, 88, 905, 240, 52}, {925, 215, 225, 985, 225, 165}, {1262, 235, 84, 1300, 235, 50}, {788, 238, 200, 830, 240, 135}},
-  {{985, 228, 145, 1035, 232, 102}, {1175, 175, 245, 1205, 195, 200}, {855, 232, 135, 900, 236, 95}, {915, 190, 250, 970, 205, 215}, {1258, 225, 135, 1295, 228, 95}, {785, 215, 235, 825, 225, 180}},
-  {{960, 150, 215, 1010, 170, 185}, {1140, 72, 255, 1165, 105, 250}, {840, 150, 205, 880, 170, 172}, {890, 80, 255, 940, 115, 250}, {1225, 130, 205, 1255, 155, 172}, {770, 75, 250, 810, 110, 232}},
+constexpr int16_t PILE[3][KINDS][6] = {  // three piles of six sheets. The first is lighter at the foot, the next at the top, and so on by turns: hue, 256 to a sixth of the wheel, then how strong and how bright, at the top of the panel and at the bottom
+  {{1000, 235, 44, 950, 235, 125}, {900, 200, 240, 1005, 232, 86}, {860, 238, 40, 800, 238, 110}, {1085, 185, 235, 1035, 235, 84}, {1130, 235, 44, 1160, 228, 112}, {805, 212, 220, 905, 236, 84}},
+  {{900, 238, 40, 850, 235, 125}, {835, 195, 240, 930, 232, 92}, {830, 240, 38, 775, 238, 108}, {900, 190, 245, 985, 230, 100}, {1000, 235, 42, 960, 228, 130}, {765, 200, 225, 850, 236, 84}},
+  {{790, 238, 34, 735, 236, 98}, {655, 190, 225, 745, 234, 80}, {850, 235, 40, 800, 232, 118}, {735, 190, 235, 810, 232, 92}, {700, 238, 30, 650, 235, 88}, {800, 185, 240, 870, 230, 96}},
 };
 constexpr int32_t SPAN[8] = {300, 256, 210, 182, 163, 149, 138, 128};  // how far the fire goes in a sheet with so many holes, so that every sheet lasts as long
 struct Edge { int32_t d; uint32_t c; int32_t creep, run; };

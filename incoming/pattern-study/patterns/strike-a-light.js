@@ -3,7 +3,7 @@
 // Family:  burnthrough
 // Fabric:  burn
 // Card:    paper-burn
-// Idea:    Fire is eating its way down through a pile of paper, deep blue and violet. Two holes are punched in the top sheet, creep, then run together with a thin white-hot edge, and the colour that shows through them is a sheet that catches in its turn.
+// Idea:    Fire is eating its way down through a pile of paper, as blue as night. Two holes are punched in the top sheet, creep, then run together with a thin white-hot edge, and the colour that shows through them is a sheet that catches in its turn.
 // Author:  patternflow-lab
 // Date:    2026-12-27
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,21 +11,21 @@
 // Round:   731
 // ===============================
 // @matrix 64x128
-// @knobs Climb=-1..1, Holes=1..8, Ragged=-1..1, Paper=0..1
+// @knobs Climb=-1..1, Holes=1..8, Ragged=-1..1, Colour=0..1
 // Buttons: K1 tap strikes a match on the sheet that is burning, and the fire already in it leaps.
 // Knob 1: Climb. Which way the fire goes: down from the top edge at one end, out from holes in the middle, and up from the bottom edge at the other.
 // Knob 2: Holes. How many places each sheet catches in, from one to eight.
 // Knob 3: Ragged. The edge of the burn, from clean round holes to torn, bitten paper.
-// Knob 4: Paper. The colours of the pile, from paper seen at night, through the same sheets with a lamp on them, to pale paper in daylight. A deep sheet and a lit one take turns, and every one is cool, so the only warm thing is the fire.
+// Knob 4: Colour. The colours of the pile, from night blue and violet through the blues of the sea to the greens of a wood. Every one is cool, so the only warm thing is the fire.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
 const W = 64, H = 128, TICK = 33333, GW = 34, GH = 66, CELLS = GW * GH; // a tick is in microseconds, 30 a second; a cell is two LEDs square, with a rim of one cell round the panel
 const DEEP = 3, FAR = -30000, DONE = 7168, GONE = 3584, KINDS = 6, MOST = 24; // sheets alight at once; paper no fire is near; as burnt as is worth counting; far enough past the edge to be clear of it
-const PILE = [ // three piles of six sheets, a deep one and a lit one by turns: hue, 256 to a sixth of the wheel, then how strong and how bright, at the top of the panel and at the bottom
-  [[985, 232, 96, 1040, 236, 56], [1180, 205, 205, 1215, 220, 140], [860, 238, 88, 905, 240, 52], [925, 215, 225, 985, 225, 165], [1262, 235, 84, 1300, 235, 50], [788, 238, 200, 830, 240, 135]],
-  [[985, 228, 145, 1035, 232, 102], [1175, 175, 245, 1205, 195, 200], [855, 232, 135, 900, 236, 95], [915, 190, 250, 970, 205, 215], [1258, 225, 135, 1295, 228, 95], [785, 215, 235, 825, 225, 180]],
-  [[960, 150, 215, 1010, 170, 185], [1140, 72, 255, 1165, 105, 250], [840, 150, 205, 880, 170, 172], [890, 80, 255, 940, 115, 250], [1225, 130, 205, 1255, 155, 172], [770, 75, 250, 810, 110, 232]],
+const PILE = [ // three piles of six sheets. The first is lighter at the foot, the next at the top, and so on by turns: hue, 256 to a sixth of the wheel, then how strong and how bright, at the top of the panel and at the bottom
+  [[1000, 235, 44, 950, 235, 125], [900, 200, 240, 1005, 232, 86], [860, 238, 40, 800, 238, 110], [1085, 185, 235, 1035, 235, 84], [1130, 235, 44, 1160, 228, 112], [805, 212, 220, 905, 236, 84]],
+  [[900, 238, 40, 850, 235, 125], [835, 195, 240, 930, 232, 92], [830, 240, 38, 775, 238, 108], [900, 190, 245, 985, 230, 100], [1000, 235, 42, 960, 228, 130], [765, 200, 225, 850, 236, 84]],
+  [[790, 238, 34, 735, 236, 98], [655, 190, 225, 745, 234, 80], [850, 235, 40, 800, 232, 118], [735, 190, 235, 810, 232, 92], [700, 238, 30, 650, 235, 88], [800, 185, 240, 870, 230, 96]],
 ];
 const EDGE = [ // the edge of a sheet, from the paper to what lies under it: 256ths of an LED, a colour, and how much of it while the fire creeps and while it runs
   [-2048, 0x801008, 0, 0], [-1100, 0x801008, 0, 0], [-430, 0xa01808, 0, 16], [-290, 0xb81c08, 100, 180], [-120, 0xd83018, 200, 250], [60, 0xf86818, 250, 256], [260, 0xffb850, 230, 256],
