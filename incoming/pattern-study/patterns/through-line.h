@@ -44,20 +44,20 @@ constexpr int32_t CELL = 4, GX = W_ / CELL + 1, GY = H_ / CELL + 1;  // what is 
 constexpr int32_t MANY = 16, FINE = 512, LONG = MANY * FINE;  // how many bands there are before the same ones come again, and how many places there are from one to the next
 constexpr int32_t REACH = 256;  // how far the thread's shadow reaches, 16ths of an LED
 constexpr uint32_t BANDS[5][5] = {  // what a band looks like from its edge to its brightest line, for five hues
-  {0x000000, 0x10323c, 0x267c81, 0x4fbead, 0xc2eed5}, // jade
-  {0x000000, 0x112751, 0x2a7495, 0x4eb8bb, 0xbceedf}, // sea
-  {0x000000, 0x141354, 0x2553a1, 0x47abc1, 0xb6ebe3}, // deep blue
-  {0x000000, 0x1f1356, 0x4934a3, 0x7068ca, 0xaeb6e4}, // violet
-  {0x000000, 0x2b103d, 0x722b75, 0xac518a, 0xe197b0}, // plum
+  {0x000000, 0x11215c, 0x2061a1, 0x44b1c2, 0xb1ece2}, // blue
+  {0x000000, 0x22105a, 0x5336a7, 0x8772d0, 0xcdbeea}, // violet
+  {0x000000, 0x30135a, 0x813593, 0xc25f9f, 0xe7adc5}, // plum
+  {0x000000, 0x411226, 0x9b2e4c, 0xcf5e6d, 0xe6b19d}, // rose
+  {0x000000, 0x480f11, 0xac3526, 0xd06b3d, 0xeac383}, // fire
 };
 constexpr uint32_t THREAD[5][5] = {  // and the thread that goes with each
-  {0x000000, 0x531c30, 0xb95b6f, 0xdf969b, 0xf0cec4}, // rose
-  {0x000000, 0x55151f, 0xba504d, 0xdc8d7a, 0xf0d3b6}, // coral
   {0x000000, 0x561a10, 0xb8642e, 0xe5b46f, 0xf6e8bb}, // amber
-  {0x000000, 0x542413, 0xbf7f35, 0xe9c469, 0xf8eebd}, // gold
-  {0x000000, 0x4d3014, 0xb99138, 0xeed678, 0xfaf6c9}, // lemon
+  {0x000000, 0x562b14, 0xc18637, 0xeccf71, 0xf9f2c3}, // gold
+  {0x000000, 0x493f18, 0xb2a33c, 0xeaea91, 0xfbfde0}, // lemon
+  {0x000000, 0x15463c, 0x399c88, 0x91e0c7, 0xe8fbf2}, // mint
+  {0x000000, 0x13274f, 0x3070ab, 0x67bbdd, 0xdbf4f8}, // ice
 };
-constexpr int32_t FLOW[8] = {4784955, 6538000, 5299000, 2191000, 3003000, 14350000, 9730000, 3500000};  // how fast each goes, 4294967296ths of a turn in a tick: the point the bands come from round the panel, its sway, the thread's sway, the row of bands along itself, the thread from side to side, the light across, the light up and down, the bends
+constexpr int32_t FLOW[8] = {2584000, 1764000, 1431000, 1183000, 1621000, 7749000, 5254000, 1890000};  // how fast each goes, 4294967296ths of a turn in a tick: the point the bands come from round the panel, its sway, the thread's sway, the row of bands along itself, the thread from side to side, the light across, the light up and down, the bends
 
 float bendK = 0.0f, bandsK = 2.0f, widthK = 0.0f, hueK = 0.06f;  // where the Lab opens them
 
@@ -125,11 +125,11 @@ static void step() {
 // Where everything is, at each corner of the grid. Places are in 16ths of an LED.
 static void place() {
   const int32_t bend = k_[0], many = k_[1], turn = (int32_t)(way[7] >> 20);
-  const int32_t wide = k_[2] < 0 ? mix(256, 112, -k_[2]) : mix(256, 390, k_[2]);
+  const int32_t wide = k_[2] < 0 ? mix(244, 96, -k_[2]) : mix(244, 384, k_[2]);
   if (broad != wide) broad = wide, lay(wide);
   const int32_t out = bend < 0 ? mix(330, 1000, -bend) : mix(330, 270, bend);  // how far off the point is that the bands come from, 256ths: further for straighter ones
-  const int32_t hook = 53 + ((bend * (bend < 0 ? 53 : 60)) >> 8), loose = 256 + (bend < 0 ? bend : (bend * 240) >> 8);  // how far they turn on the way, and how much they wander
-  const int32_t per = (((3277 * (many < 512 ? mix(140, 256, many - 256) : mix(256, 600, many - 512))) >> 8) * imax(256, (out * 268) >> 8)) >> 8;  // bands to a radian, 4096ths
+  const int32_t hook = 53 + ((bend * (bend < 0 ? 53 : 60)) >> 8), loose = 256 + (bend < 0 ? bend : (bend * 240) >> 8), tight = imin(loose, 320);  // how far they turn on the way, and how much they wander; the thread less, or it would swell where it turns
+  const int32_t per = (((3277 * (many < 512 ? mix(140, 256, many - 256) : mix(256, 600, many - 512))) >> 8) * imax(256, ((out * 268) >> 8) - ((bend * (bend < 0 ? 300 : 50)) >> 8))) >> 8;  // bands to a radian, 4096ths, so that about as many are seen when they are straight as when they are hooked
   const uint32_t a = way[0] + (uint32_t)(wave(way[1]) * 58368), b = a + 1789569707u + (uint32_t)(wave(way[2]) * 87381);
   const int32_t px = 512 + ((((wave(a + 1073741824u) * 800) >> 12) * out) >> 8), py = 1024 + ((((wave(a) * 1472) >> 12) * out) >> 8);
   int32_t cx = 512 - px, cy = 1024 - py, d = root(cx * cx + cy * cy);
@@ -147,7 +147,7 @@ static void place() {
     e += (((root(x * x + y * y) - 960) * hook) >> 4) + (((sine(i * 78 + j * 47 + wa) + sine(j * 88 - i * 44 + wb)) * warp) >> 13);
     band[n] = (((e * per) >> 12) + at) & 65535;  // 4096 from one band to the next
     x = (i * 64 - qx) * 2, y = (j * 64 - qy) * 2;
-    line[n] = root(x * x + y * y) * 2 - rad + (((sine(i * 96 + j * 108 + wc) + sine(j * 124 - i * 70 + wd)) * loose * 3) >> 13);  // how far it is from the thread, 64ths of an LED
+    line[n] = root(x * x + y * y) * 2 - rad + (((sine(i * 96 + j * 108 + wc) + sine(j * 124 - i * 70 + wd)) * tight * 3) >> 13);  // how far it is from the thread, 64ths of an LED
   }
   const int32_t lx = 512 + ((wave(way[5]) * 320) >> 12), ly = 1024 + ((wave(way[6]) * 640) >> 12), dx = lx - qx, dy = ly - qy, dl = root(dx * dx + dy * dy);  // where the light is, and the place on the thread nearest to it, which is where the thread is hot
   const int32_t hx = qx + (dx * (d + off)) / dl, hy = qy + (dy * (d + off)) / dl;
@@ -177,11 +177,11 @@ void setup() {
 void update(float dt, const InputFrame& input) {
   if (!band) return;
   static float* const knob[4] = {&bendK, &bandsK, &widthK, &hueK};
-  static const float RANGE[4][2] = {{-1.0f, 1.0f}, {1.0f, 3.0f}, {-1.0f, 1.0f}, {-1.0f, 1.0f}};
+  static const float RANGE[4][2] = {{-1.0f, 1.0f}, {1.0f, 3.0f}, {-1.0f, 1.0f}, {0.0f, 1.0f}};
   for (int32_t i = 0; i < 4; i++) {
     const float lo = RANGE[i][0], hi = RANGE[i][1];
     PFParams::apply(input, i, knob[i], lo, hi, (hi - lo) / 48.0f);
-    want[i] = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), i == 1 ? 256 : -256, i == 1 ? 768 : 256);
+    want[i] = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), PFMath::ifloor(lo * 256.0f), i == 1 ? 768 : 256);
   }
   bool moved = first;
   if (first) {
@@ -189,6 +189,7 @@ void update(float dt, const InputFrame& input) {
     first = false;
     for (int32_t i = 0; i < 4; i++) k_[i] = want[i];
     for (uint32_t i = 0; i < 8; i++) way[i] = hash(seed + i);
+    way[0] = (way[0] >> 5) + 2348810240u, way[4] &= 0x80000000u;  // it opens with the bands coming in from the left and a little above, and the thread through the middle
   }
   if (input.btnPressed[0]) push = 6000;
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
@@ -201,7 +202,7 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (hue != k_[3]) {
     hue = k_[3];
-    const int32_t t = imin(1023, (k_[3] + 256) * 2), c = t >> 8;
+    const int32_t t = imin(1023, k_[3] * 4), c = t >> 8;
     ramp(one, BANDS[c], BANDS[c + 1], t & 255), ramp(two, THREAD[c], THREAD[c + 1], t & 255);
   }
   for (int32_t y = 0; y < H_; y++) {

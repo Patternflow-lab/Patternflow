@@ -10,12 +10,12 @@
 // Round:   728
 // ===============================
 // @matrix 64x128
-// @knobs Bend=-1..1, Bands=1..3, Width=-1..1, Hue=-1..1
+// @knobs Bend=-1..1, Bands=1..3, Width=-1..1, Hue=0..1
 // Buttons: K1 tap sweeps it round: thread and bands swing through half a minute of turning at once and settle on another crossing.
 // Knob 1: Bend. How far everything bends, from straight beams and a straight thread to hooks and a winding one.
 // Knob 2: Bands. How many bands there are, from a single one to a row of them.
 // Knob 3: Width. How wide the bands are, from narrow strokes with the dark between them to broad ones that nearly touch.
-// Knob 4: Hue. The two colours, which move together: jade with rose, deep blue with amber in the middle, plum with lemon.
+// Knob 4: Hue. The two colours, which move together: blue with amber, violet with gold, plum with lemon, rose, and at the far end fire with a thread of ice.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
@@ -24,20 +24,21 @@ const CELL = 4, GX = W / CELL + 1, GY = H / CELL + 1; // what is slow to work ou
 const MANY = 16, FINE = 512, LONG = MANY * FINE; // how many bands there are before the same ones come again, and how many places there are from one to the next
 const REACH = 256; // how far the thread's shadow reaches, 16ths of an LED
 const BANDS = [ // what a band looks like from its edge to its brightest line, for five hues
-  [0x000000, 0x10323c, 0x267c81, 0x4fbead, 0xc2eed5], // jade
-  [0x000000, 0x112751, 0x2a7495, 0x4eb8bb, 0xbceedf], // sea
-  [0x000000, 0x141354, 0x2553a1, 0x47abc1, 0xb6ebe3], // deep blue
-  [0x000000, 0x1f1356, 0x4934a3, 0x7068ca, 0xaeb6e4], // violet
-  [0x000000, 0x2b103d, 0x722b75, 0xac518a, 0xe197b0], // plum
+  [0x000000, 0x11215c, 0x2061a1, 0x44b1c2, 0xb1ece2], // blue
+  [0x000000, 0x22105a, 0x5336a7, 0x8772d0, 0xcdbeea], // violet
+  [0x000000, 0x30135a, 0x813593, 0xc25f9f, 0xe7adc5], // plum
+  [0x000000, 0x411226, 0x9b2e4c, 0xcf5e6d, 0xe6b19d], // rose
+  [0x000000, 0x480f11, 0xac3526, 0xd06b3d, 0xeac383], // fire
 ];
 const THREAD = [ // and the thread that goes with each
-  [0x000000, 0x531c30, 0xb95b6f, 0xdf969b, 0xf0cec4], // rose
-  [0x000000, 0x55151f, 0xba504d, 0xdc8d7a, 0xf0d3b6], // coral
   [0x000000, 0x561a10, 0xb8642e, 0xe5b46f, 0xf6e8bb], // amber
-  [0x000000, 0x542413, 0xbf7f35, 0xe9c469, 0xf8eebd], // gold
-  [0x000000, 0x4d3014, 0xb99138, 0xeed678, 0xfaf6c9], // lemon
+  [0x000000, 0x562b14, 0xc18637, 0xeccf71, 0xf9f2c3], // gold
+  [0x000000, 0x493f18, 0xb2a33c, 0xeaea91, 0xfbfde0], // lemon
+  [0x000000, 0x15463c, 0x399c88, 0x91e0c7, 0xe8fbf2], // mint
+  [0x000000, 0x13274f, 0x3070ab, 0x67bbdd, 0xdbf4f8], // ice
 ];
-const FLOW = [4784955, 6538000, 5299000, 2191000, 3003000, 14350000, 9730000, 3500000]; // how fast each goes, 4294967296ths of a turn in a tick: the point the bands come from round the panel, its sway, the thread's sway, the row of bands along itself, the thread from side to side, the light across, the light up and down, the bends
+const FLOW = [2584000, 1764000, 1431000, 1183000, 1621000, 7749000, 5254000, 1890000]; // how fast each goes, 4294967296ths of a turn in a tick: the point the bands come from round the panel, its sway, the thread's sway, the row of bands along itself, the thread from side to side, the light across, the light up and down, the bends
+const LOW = [-256, 256, -256, 0]; // where the knobs begin, 256ths
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
 const SIN = new Int16Array(4096); // Q12, Bhaskara's rational sine
@@ -86,11 +87,11 @@ function step(s) {
 // Where everything is, at each corner of the grid. Places are in 16ths of an LED.
 function place(s) {
   const { k, way, band, line } = s, bend = k[0], many = k[1], turn = way[7] >>> 20;
-  const wide = k[2] < 0 ? mix(256, 112, -k[2]) : mix(256, 390, k[2]);
+  const wide = k[2] < 0 ? mix(244, 96, -k[2]) : mix(244, 384, k[2]);
   if (s.wide !== wide) s.wide = wide, lay(s.row, wide);
   const out = bend < 0 ? mix(330, 1000, -bend) : mix(330, 270, bend); // how far off the point is that the bands come from, 256ths: further for straighter ones
-  const hook = 53 + ((bend * (bend < 0 ? 53 : 60)) >> 8), loose = 256 + (bend < 0 ? bend : (bend * 240) >> 8); // how far they turn on the way, and how much they wander
-  const per = (((3277 * (many < 512 ? mix(140, 256, many - 256) : mix(256, 600, many - 512))) >> 8) * Math.max(256, (out * 268) >> 8)) >> 8; // bands to a radian, 4096ths
+  const hook = 53 + ((bend * (bend < 0 ? 53 : 60)) >> 8), loose = 256 + (bend < 0 ? bend : (bend * 240) >> 8), tight = Math.min(loose, 320); // how far they turn on the way, and how much they wander; the thread less, or it would swell where it turns
+  const per = (((3277 * (many < 512 ? mix(140, 256, many - 256) : mix(256, 600, many - 512))) >> 8) * Math.max(256, ((out * 268) >> 8) - ((bend * (bend < 0 ? 300 : 50)) >> 8))) >> 8; // bands to a radian, 4096ths, so that about as many are seen when they are straight as when they are hooked
   const a = (way[0] + wave(way[1]) * 58368) | 0, b = (a + 1789569707 + wave(way[2]) * 87381) | 0;
   const px = 512 + ((((wave(a + 1073741824) * 800) >> 12) * out) >> 8), py = 1024 + ((((wave(a) * 1472) >> 12) * out) >> 8);
   let cx = 512 - px, cy = 1024 - py, d = root(cx * cx + cy * cy);
@@ -108,7 +109,7 @@ function place(s) {
     e += (((root(x * x + y * y) - 960) * hook) >> 4) + (((sin(i * 78 + j * 47 + wa) + sin(j * 88 - i * 44 + wb)) * warp) >> 13);
     band[n] = (((e * per) >> 12) + at) & 65535; // 4096 from one band to the next
     x = (i * 64 - qx) * 2, y = (j * 64 - qy) * 2;
-    line[n] = root(x * x + y * y) * 2 - rad + (((sin(i * 96 + j * 108 + wc) + sin(j * 124 - i * 70 + wd)) * loose * 3) >> 13); // how far it is from the thread, 64ths of an LED
+    line[n] = root(x * x + y * y) * 2 - rad + (((sin(i * 96 + j * 108 + wc) + sin(j * 124 - i * 70 + wd)) * tight * 3) >> 13); // how far it is from the thread, 64ths of an LED
   }
   const lx = 512 + ((wave(way[5]) * 320) >> 12), ly = 1024 + ((wave(way[6]) * 640) >> 12), dx = lx - qx, dy = ly - qy, dl = root(dx * dx + dy * dy); // where the light is, and the place on the thread nearest to it, which is where the thread is hot
   const hx = qx + Math.trunc((dx * (d + off)) / dl), hy = qy + Math.trunc((dy * (d + off)) / dl);
@@ -119,12 +120,13 @@ export function setup(params) { params.st = newState(); }
 export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0];
-  for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), i === 1 ? 256 : -256, i === 1 ? 768 : 256);
+  for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], i === 1 ? 768 : 256);
   let moved = s.first;
   if (s.first) {
     const seed = Math.floor(Math.random() * 4294967296) | 0;
     s.first = 0, s.k.set(s.want);
     for (let i = 0; i < 8; i++) s.way[i] = hash(seed + i);
+    s.way[0] = (s.way[0] >>> 5) + 2348810240, s.way[4] &= 0x80000000; // it opens with the bands coming in from the left and a little above, and the thread through the middle
   }
   if (input && input.btnPressed && input.btnPressed[0]) s.push = 6000;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
@@ -135,7 +137,7 @@ export function draw(display, params) {
   const s = params.st, { k, row, band, line, one, two } = s;
   if (s.hue !== k[3]) {
     s.hue = k[3];
-    const t = Math.min(1023, (k[3] + 256) * 2), c = t >> 8;
+    const t = Math.min(1023, k[3] * 4), c = t >> 8;
     ramp(one, BANDS[c], BANDS[c + 1], t & 255), ramp(two, THREAD[c], THREAD[c + 1], t & 255);
   }
   for (let y = 0; y < H; y++) {
