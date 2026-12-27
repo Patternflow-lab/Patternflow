@@ -10,7 +10,7 @@
 // Round:   735
 // ===============================
 // @matrix 64x128
-// @knobs Tail=-1..1, Mice=1..6, Spots=-1..1, Colour=0..1
+// @knobs Spots=-1..1, Mice=1..5, Body=-1..1, Colour=0..1
 // Buttons: K1 tap bangs on the cloth. A ring runs out from the middle and everything under it jumps and bolts. For a second after that it does nothing.
 // Knob 1: Tail. How long the thing under the cloth is, from a ball to a snake.
 // Knob 2: Mice. How many there are, from one great lump to six small ones.
@@ -19,26 +19,27 @@
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
-const W = 64, H = 128, TICK = 8333, GW = 36, GH = 80, CELLS = GW * GH, FH = 152, MOST = 6, BEADS = 19, PAST = 64; // a tick is in microseconds, 120 a second; the cloth is worked out on cells two LEDs wide, two cells more on each side than can be seen; and it goes on below the foot of the panel, because what is there rises into sight
+const W = 64, H = 128, TICK = 8333, GW = 36, GH = 76, CELLS = GW * GH, MOST = 5, PAST = 64; // a tick is in microseconds, 120 a second; the cloth is worked out on cells two LEDs wide, two cells more on each side than can be seen; and it goes on below the foot of the panel, because what is there rises into sight
 const SETS = [ // the spots and the cloth, each lit, lying flat and turned away from the lamp. The panel makes every colour stronger than it is written
-  [0xfefefb, 0xf7efe5, 0x8a546d, 0xd5795a, 0x9e2330, 0x430c25],
-  [0xfefdfe, 0xf9ebf0, 0x7f5795, 0xdd8aac, 0x9a2663, 0x380c42],
-  [0xffffff, 0xebf0f9, 0x5a5ca1, 0x6ba1d7, 0x26419a, 0x120637],
-  [0xffffff, 0xf1f6e7, 0x3f7380, 0xa3de86, 0x26734b, 0x0d2b35],
+  [0xffffff, 0xf7efe5, 0x955373, 0xdf9a78, 0x8d1f2b, 0x360a1c],
+  [0xffffff, 0xf9ebf5, 0x82559f, 0xe7a7d9, 0x8a2576, 0x2d0a40],
+  [0xffffff, 0xebf0f9, 0x5a5ca1, 0x82b8df, 0x22398b, 0x0b042b],
+  [0xffffff, 0xf1f6e7, 0x3f7384, 0xb7e995, 0x216542, 0x0b242b],
 ];
-const SIZE = [5120, 4096, 3520, 3140, 2860, 2640], FIT = [256, 200, 232, 180, 244, 190]; // how big one is when there are so many, 256ths of an LED, and how big each is of that
-const LOW = [-256, 256, -256, 0], HIGH = [256, 1536, 256, 256]; // where the knobs begin and end, 256ths
-const ACROSS = 1024, DOWN = 1774, SPOT = 300; // from one spot to the next beside it and to the next but one below it, and how big a spot is from the middle, 64ths of an LED
+const SIZE = [5120, 4096, 3500, 3000, 2600], FIT = [256, 204, 232, 188, 240]; // how big one is when there are so many, 256ths of an LED, and how big each is of that
+const LONG = [19, 19, 17, 14, 12]; // and how many beads long
+const LOW = [-256, 256, -256, 0], HIGH = [256, 1280, 256, 256]; // where the knobs begin and end, 256ths
+const SPOT = 300; // how big a spot is from the middle, 64ths of an LED. It is 16 LEDs from one to the next beside it and 28 to the next but one below it
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const blend = (a, b, t) => ((((a & 0xff00ff) * (256 - t) + (b & 0xff00ff) * t) >>> 8) & 0xff00ff) | ((((a & 0xff00) * (256 - t) + (b & 0xff00) * t) >>> 8) & 0xff00); // red and blue at once, then green
 const over = (a, b) => Math.trunc(a / b);
 const root = (v) => { let r = 0; for (let b = 16384; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b; return r; };
 const ints = (n) => new Int32Array(n);
-const DOME = ints(257), LEAN = ints(512), ramp = new Uint32Array(2 * 128);
+const DOME = ints(257), LEAN = ints(512), PART = ints(128), row = ints(GW), top = ints(GH), shades = new Uint32Array(8 * 128), spots = new Uint8Array(65 * 65);
 const newState = () => ({
-  acc: 0, first: 1, seed: 0, count: 0, tone: -1, rest: 0, duck: 0, hush: 0, left: 0, beat: 0, k: ints(4), want: ints(4),
-  h: new Int16Array(CELLS), v: new Int16Array(CELLS), b: new Int16Array(CELLS), dark: new Uint8Array(CELLS), // how high the cloth is, 512ths of an LED, how fast it is rising, 4096ths a tick, what is under it, and the shadow on it
-  x: ints(MOST), y: ints(MOST), vx: ints(MOST), vy: ints(MOST), tx: ints(MOST), ty: ints(MOST), up: ints(MOST), wait: ints(MOST), go: ints(MOST), run: ints(MOST), at: ints(MOST), px: ints(MOST * PAST), py: ints(MOST * PAST),
+  acc: 0, first: 1, seed: 0, count: 0, tone: -1, print: 999, rest: 0, duck: 0, hush: 0, left: 0, beat: 0, k: ints(4), want: ints(4),
+  h: new Int16Array(CELLS), v: new Int16Array(CELLS), b: new Int16Array(CELLS), // how high the cloth is, 512ths of an LED, how fast it is rising, 4096ths a tick, and what is under it
+  x: ints(MOST), y: ints(MOST), vx: ints(MOST), vy: ints(MOST), tx: ints(MOST), ty: ints(MOST), up: ints(MOST), wait: ints(MOST), go: ints(MOST), run: ints(MOST), at: ints(MOST), px: new Int16Array(MOST * PAST), py: new Int16Array(MOST * PAST),
 });
 const roll = (s) => { let h = Math.imul((s.seed + s.count++) | 0, 374761393) ^ 0x5bd1e995; h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
 const many = (s) => clip((s.k[1] + 128) >> 8, 1, MOST);
@@ -46,9 +47,9 @@ const many = (s) => clip((s.k[1] + 128) >> 8, 1, MOST);
 function aim(s, i, n) { // somewhere a good run away, and not where another one is going
   let best = -1000000;
   for (let t = 0; t < 6; t++) {
-    const h = roll(s), x = (10 + (h % 44)) << 8, y = (24 + ((h >>> 8) % 98)) << 8, far = root(((x - s.x[i]) >> 3) ** 2 + ((y - s.y[i]) >> 3) ** 2);
+    const h = roll(s), x = (13 + (h % 38)) << 8, y = (24 + ((h >>> 8) % 98)) << 8, far = root(((x - s.x[i]) >> 3) ** 2 + ((y - s.y[i]) >> 3) ** 2);
     let c = -Math.abs(far - 2100);
-    for (let j = 0; j < n; j++) if (j !== i) c -= Math.max(0, 2000 - root(((x - s.tx[j]) >> 3) ** 2 + ((y - s.ty[j]) >> 3) ** 2));
+    for (let j = 0; j < n; j++) if (j !== i) c -= Math.max(0, 1500 - root(((x - s.tx[j]) >> 3) ** 2 + ((y - s.ty[j]) >> 3) ** 2));
     if (c > best) best = c, s.tx[i] = x, s.ty[i] = y;
   }
   const dx = (s.tx[i] - s.x[i]) >> 3, dy = (s.ty[i] - s.y[i]) >> 3, d = root(dx * dx + dy * dy) + 1, side = roll(s) & 1 ? 4600 : -4600; // it sets off to one side and curves round
@@ -63,8 +64,8 @@ function step(s) {
     s.hush ^= 1, s.left = s.hush ? 96 + (roll(s) & 63) : 260 + (roll(s) & 255);
     for (let i = 0; i < MOST; i++) s.go[i] = 0, s.wait[i] = 1 + i * 11;
   }
-  b.fill(0);
-  const gap = ((s.k[0] + 256) * (s.k[0] + 256)) >> 8, top = 4300 - gap; // from one bead of it to the next, 0 to 4 LEDs, and how fast it goes: a long one has more to carry
+  if (s.beat & 1) b.fill(0);
+  const body = s.k[2], gap = ((body + 256) * (body + 256)) >> 8, skip = Math.min(18, over(1024, gap + 1) + 1), fast = 4300 - gap, stout = body < 0 ? big + ((big * body) >> 9) : big; // it is a string of beads, and this is how far one is from the next, 0 to 4 LEDs, how many can be left out, how fast it goes, for a long one has more to carry, and how thick it is
   for (let i = 0; i < MOST; i++) {
     const awake = i < n;
     if (awake && !s.hush && --s.wait[i] <= 0) {
@@ -73,25 +74,25 @@ function step(s) {
       else s.wait[i] = 5;
     }
     if (s.go[i]) {
-      const dx = (s.tx[i] - s.x[i]) >> 3, dy = (s.ty[i] - s.y[i]) >> 3, d = root(dx * dx + dy * dy) + 1, fast = Math.min(top, d * 7 + 400);
-      s.vx[i] += ((over(dx * fast, d) - s.vx[i]) * 24) >> 8, s.vy[i] += ((over(dy * fast, d) - s.vy[i]) * 24) >> 8;
+      const dx = (s.tx[i] - s.x[i]) >> 3, dy = (s.ty[i] - s.y[i]) >> 3, d = root(dx * dx + dy * dy) + 1, speed = Math.min(fast, d * 7 + 400);
+      s.vx[i] += ((over(dx * speed, d) - s.vx[i]) * 24) >> 8, s.vy[i] += ((over(dy * speed, d) - s.vy[i]) * 24) >> 8;
       if (d < 160) s.wait[i] = Math.min(s.wait[i], 4);
     } else s.vx[i] -= over(s.vx[i], 7), s.vy[i] -= over(s.vy[i], 7);
     s.x[i] += s.vx[i] >> 4, s.y[i] += s.vy[i] >> 4;
     s.run[i] += root((s.vx[i] >> 2) ** 2 + (s.vy[i] >> 2) ** 2) >> 2;
     const o = i * PAST;
-    if (s.run[i] >= 512) s.run[i] -= 512, s.at[i] = (s.at[i] + 1) & (PAST - 1), s.px[o + s.at[i]] = s.x[i], s.py[o + s.at[i]] = s.y[i]; // where it has been, every two LEDs
+    if (s.run[i] >= 512) s.run[i] -= 512, s.at[i] = (s.at[i] + 1) & (PAST - 1), s.px[o + s.at[i]] = s.x[i] >> 1, s.py[o + s.at[i]] = s.y[i] >> 1; // where it has been, every two LEDs
     const to = !awake || s.duck ? 0 : s.hush ? 1500 + ((s.beat + i * 3) & 8 ? 160 : 0) : s.go[i] ? 4096 : 3300, e = to - s.up[i]; // when they hide they hold their breath, but they shake
     s.up[i] += e > 0 ? (e * 20 + 255) >> 8 : (e * (s.duck ? 40 : 9)) >> 8;
-    if (s.up[i] < 60) continue;
-    const r0 = (big * FIT[i]) >> 8;
-    for (let q = 0; q < BEADS; q++) {
+    if (s.up[i] < 60 || !(s.beat & 1)) continue; // the shape of it is made anew every other tick
+    const r0 = (stout * FIT[i]) >> 8;
+    for (let q = 0; q < LONG[n - 1]; q += skip) {
       const back = q * gap;
       let X = s.x[i], Y = s.y[i];
       if (back) {
         const past = back - s.run[i], a = past < 0 ? -1 : past >> 9, f = past < 0 ? over(back * 256, s.run[i]) : (past & 511) >> 1; // between which two of the places it has been
-        const ax = a < 0 ? X : s.px[o + ((s.at[i] - a) & (PAST - 1))], ay = a < 0 ? Y : s.py[o + ((s.at[i] - a) & (PAST - 1))], z = o + ((s.at[i] - a - 1) & (PAST - 1));
-        X = ax + (((s.px[z] - ax) * f) >> 8), Y = ay + (((s.py[z] - ay) * f) >> 8);
+        const ax = a < 0 ? X : s.px[o + ((s.at[i] - a) & (PAST - 1))] * 2, ay = a < 0 ? Y : s.py[o + ((s.at[i] - a) & (PAST - 1))] * 2, z = o + ((s.at[i] - a - 1) & (PAST - 1));
+        X = ax + (((s.px[z] * 2 - ax) * f) >> 8), Y = ay + (((s.py[z] * 2 - ay) * f) >> 8);
       }
       const r = (r0 * (256 - q * 6)) >> 9, high = ((r * 4) * s.up[i]) >> 12, cx = (X >> 1) + 512, cy = (Y >> 1) + 512, rr = (r * r) >> 8, inv = over(4194304, rr);
       const x1 = Math.min(GW - 1, (cx + r) >> 8), y1 = Math.min(GH - 1, (cy + r) >> 8), x0 = Math.max(0, (cx - r + 255) >> 8);
@@ -105,14 +106,13 @@ function step(s) {
       if (!gap) break;
     }
   }
-  for (let y = 1; y < GH - 1; y++) for (let x = 1, p = y * GW + 1; x < GW - 1; x++, p++) {
-    const u = h[p], w = v[p] + (((h[p - 1] + h[p + 1] + h[p - GW] + h[p + GW] - 4 * u) * 61) >> 5) - ((u * 5) >> 5);
-    v[p] = w - ((w * 70) >> 10);
-  }
-  for (let p = 0; p < CELLS; p++) {
-    const u = h[p] + (v[p] >> 3), w = b[p];
-    if (u < w) v[p] = Math.min(4900, Math.max(v[p], (w - h[p]) * 4)), h[p] = w;
-    else h[p] = u;
+  for (let x = 0; x < GW; x++) row[x] = h[x];
+  for (let y = 1; y < GH - 1; y++) for (let x = 1, p = y * GW + 1, l = h[p - 1], u = h[p]; x < GW - 1; x++, p++) { // the cloth pulls itself flat, and what is under it holds it up
+    const r = h[p + 1], t = b[p];
+    let w = v[p] + (((l + r + row[x] + h[p + GW]) * 61 - u * 249) >> 5);
+    w -= (w * 100) >> 10, l = u + (w >> 3);
+    if (l < t) w = Math.min(4900, Math.max(w, (t - u) * 4)), l = t;
+    v[p] = w, h[p] = l, row[x] = l = u, u = r;
   }
   for (let p = 0; p < CELLS; p += GW) h[p] = h[p + 1], h[p + GW - 1] = h[p + GW - 2];
   for (let x = 0; x < GW; x++) h[x] = h[GW + x], h[CELLS - GW + x] = h[CELLS - 2 * GW + x];
@@ -124,14 +124,16 @@ function bang(s) {
 }
 function paint(s) {
   const t = clip(s.k[3] * 3 - 48, 0, 720) , f = t & 255, A = SETS[t >> 8], B = SETS[(t >> 8) + 1];
-  for (let c = 0; c < 2; c++) {
-    const [lit, flat, dark] = [0, 1, 2].map((i) => blend(A[c * 3 + i], B[c * 3 + i], f));
-    for (let i = 0; i < 128; i++) ramp[c * 128 + i] = i < 70 ? blend(dark, flat, over(i * 256, 70)) : blend(flat, lit, over((i - 70) * 256, 58));
+  const [L, M, N, l, m, n] = A.map((a, c) => blend(a, B[c], f));
+  for (let i = 0; i < 128; i++) { // every colour there is: how light it is, and how much of it is spot
+    const a = i < 70 ? blend(N, M, over(i * 256, 70)) : blend(M, L, over((i - 70) * 256, 58)), b = i < 70 ? blend(n, m, over(i * 256, 70)) : blend(m, l, over((i - 70) * 256, 58));
+    for (let j = 0; j < 8; j++) shades[j * 128 + i] = blend(b, a, over(j * 256, 7));
   }
 }
 export function setup(params) {
   for (let i = 0; i <= 256; i++) DOME[i] = root(i * 256);
   for (let i = 0; i < 512; i++) LEAN[i] = over(65536, root((16 + i) * 4096)); // one over the length of a normal, by the square of the slope in 16ths
+  for (let i = 0; i < 128; i++) PART[i] = over(8192, i + 1);
   params.st = newState();
 }
 export function update(dt, input, params) {
@@ -142,7 +144,7 @@ export function update(dt, input, params) {
     s.first = 0, s.k.set(s.want), s.seed = Math.floor(Math.random() * 4294967296) | 0, s.left = 420;
     for (let i = 0; i < MOST; i++) {
       s.x[i] = (i ? -10 - i * 9 : 2) << 8, s.y[i] = (104 - i * 3) << 8, s.up[i] = i ? 0 : 3300, s.wait[i] = 1 + i * 16;
-      for (let q = 0; q < PAST; q++) s.at[i] = 0, s.px[i * PAST + ((PAST - q) & (PAST - 1))] = s.x[i] - q * 512, s.py[i * PAST + ((PAST - q) & (PAST - 1))] = s.y[i];
+      for (let q = 0; q < PAST; q++) s.at[i] = 0, s.px[i * PAST + ((PAST - q) & (PAST - 1))] = (s.x[i] - q * 512) >> 1, s.py[i * PAST + ((PAST - q) & (PAST - 1))] = s.y[i] >> 1;
     }
   }
   if (input && input.btnPressed && input.btnPressed[0] && !s.rest) s.rest = 200, bang(s);
@@ -150,43 +152,57 @@ export function update(dt, input, params) {
   while (s.acc >= TICK) s.acc -= TICK, step(s);
 }
 
-const cols = [ints(FH + 2), ints(FH + 2), ints(FH + 2)], shade = ints(FH + 2), line = ints(GH), rb = new Uint32Array(H), gg = new Uint32Array(H); // the height of the cloth down three columns of LEDs side by side, 128ths of an LED, and the colours piling up in one
-function column(s, x, out) { // halfway between cells it is rounded off, so the slope has no steps in it
-  const c = (x >> 1) + 2, o = c + (x & 1 ? 1 : -1);
-  for (let y = 0; y < GH; y++) line[y] = s.h[y * GW + c] * 3 + s.h[y * GW + o];
-  for (let y = 0; y < FH; y++) { const q = (y >> 1) + 2; out[y + 1] = (line[q] * 3 + line[y & 1 ? q + 1 : q - 1]) >> 6; }
-  out[0] = out[1], out[FH + 1] = out[FH];
+function weave(s) { // one quarter of the pattern, an eighth of an LED across and a quarter down at a time: how much of each place is spot, sevenths. The spots stand in two sets, each in the middle of the other
+  const across = Math.max(0, -s.k[0]), upright = Math.max(0, s.k[0]), size = SPOT - ((upright * 165) >> 8) - ((across * 60) >> 8), edge = over(65536, size), full = size * size, wide = 256 - across, tall = 256 - upright; // a spot drawn out sideways runs into the next one and is a stripe
+  for (let c = 0; c <= 64; c++) for (let a = 0; a <= 64; a++) {
+    const ax = (a * wide) >> 5, ay = (c * 7 * tall) >> 7, bx = ((64 - a) * wide) >> 5, by = ((64 - c) * 7 * tall) >> 7;
+    spots[c * 65 + a] = (clip((((full - Math.min(ax * ax + ay * ay, bx * bx + by * by)) * edge) >> 15) + 128, 0, 256) * 7 + 128) >> 8;
+  }
+}
+const cols = [ints(GH), ints(GH), ints(GH), ints(GH)]; // two columns of cells side by side, and for each cell its height and its light in one number and how far the cloth is pulled there in another
+function look(s, x, P, Q) {
+  const h = s.h, pull = 128 + ((Math.max(0, s.k[0]) * 110) >> 8);
+  for (let y = GH - 2, p = y * GW + x; y > 0; y--, p -= GW) {
+    const u = h[p], dx = clip(h[p + 1] - h[p - 1], -8191, 8191), dy = clip(h[p + GW] - h[p - GW], -8191, 8191);
+    const shut = top[y - 1] - 1058, d = shut - u; // the lamp is up and to the left, and this is how high its light is shut out by what stands in the way
+    let l = ((((dx * 128 + dy * 141 + 352256) >> 11) * LEAN[(dx * dx + dy * dy) >> 18]) >> 8) - 172;
+    if (d > 0) l -= Math.min(77, (d * 7) >> 8), top[y] = shut;
+    else top[y] = u;
+    P[y] = ((((u * 195) >> 10) + 1024) << 16) | (l < 0 ? Math.max(16, 1120 + l * 5) : Math.min(2032, 1120 + ((l * 55) >> 2)));
+    Q[y] = ((((dx * pull) >> 11) + 2048) << 16) | (((dy * 73) >> 11) + 2048); // in the second one LED is 64, and 28 LEDs are 1024
+  }
+  top[0] = h[x], P[0] = P[1], Q[0] = Q[1], P[GH - 1] = P[GH - 2], Q[GH - 1] = Q[GH - 2];
 }
 export function draw(display, params) {
-  const s = params.st, { k, h, dark } = s;
-  if (s.tone !== k[3]) s.tone = k[3], paint(s);
-  for (let y = 0; y < GH; y++) for (let x = 0, p = y * GW; x < GW; x++, p++) { // the lamp is up and to the left, and what stands in its way throws a shadow
-    let d = 0;
-    for (let j = 1; j < 9 && x >= j && y >= j; j += 1 + (j >> 1)) d = Math.max(d, h[p - j * (GW + 1)] - h[p] - j * 1058);
-    dark[p] = Math.min(77, (d * 7) >> 8);
-  }
-  const wide = 256 - Math.max(0, -k[2]), tall = 256 - Math.max(0, k[2]), size = SPOT - ((Math.max(0, k[2]) * 165) >> 8) - ((Math.max(0, -k[2]) * 60) >> 8), edge = over(65536, size); // a spot drawn out sideways runs into the next one and is a stripe
-  let [A, B, C] = cols;
-  column(s, 0, B), column(s, 1, C), A.set(B);
-  for (let x = 0; x < W; x++) {
-    if (x) { const t = A; A = B, B = C, C = t; if (x < W - 1) column(s, x + 1, C); else C.set(B); }
-    const c = (x >> 1) + 2, o = c + (x & 1 ? 1 : -1);
-    for (let y = 0; y < GH; y++) line[y] = dark[y * GW + c] * 3 + dark[y * GW + o];
-    for (let y = 0; y < FH; y++) { const q = (y >> 1) + 2; shade[y + 1] = (line[q] * 3 + line[y & 1 ? q + 1 : q - 1]) >> 4; }
-    rb.fill(0), gg.fill(0);
-    let top = H << 7;
-    for (let i = FH * 2 - 1; i >= 0 && top > 0; i--) { // from the near end of the cloth to the far one, half an LED at a time, and what is behind something higher is hidden by it
-      const y = (i >> 1) + 1, high = i & 1 ? (B[y] + B[y + 1]) >> 1 : B[y], at = i ? Math.max(0, i * 64 - ((high * 195) >> 8)) : 0;
-      if (at >= top) continue;
-      const hx = clip(C[y] - A[y], -1023, 1023), hy = clip(B[y + 1] - B[y - 1], -1023, 1023);
-      const lit = ((((hx * 128 + hy * 141 + 44032) >> 8) * LEAN[(hx * hx + hy * hy) >> 12]) >> 8) - shade[y], level = lit < 172 ? Math.max(0, 70 - (((172 - lit) * 76) >> 8)) : Math.min(127, 70 + (((lit - 172) * 175) >> 8));
-      const u = x * 64 + 32 + (hx >> 1) + 4 * ACROSS, w = i * 32 + 16 + (hy >> 1) + 2 * DOWN; // the cloth is stretched over what is under it
-      const ax = (((u % ACROSS) - 512) * wide) >> 8, ay = (((w % DOWN) - 887) * tall) >> 8, bx = ((((u + 512) % ACROSS) - 512) * wide) >> 8, by = ((((w + 887) % DOWN) - 887) * tall) >> 8;
-      const f = clip((((size * size - Math.min(ax * ax + ay * ay, bx * bx + by * by)) * edge) >> 15) + 128, 0, 256); // how much of this is spot
-      const col = blend(ramp[128 + level], ramp[level], f), red = col & 0xff00ff, green = col & 0xff00;
-      for (let q = at >> 7, lo = at; lo < top; q++) { const hi = Math.min(top, (q + 1) << 7), g = hi - lo; rb[q] += red * g, gg[q] += green * g, lo = hi; }
-      top = at;
+  const s = params.st;
+  if (s.tone !== s.k[3]) s.tone = s.k[3], paint(s);
+  if (s.print !== s.k[0]) s.print = s.k[0], weave(s);
+  let [P, Q, R, S] = cols;
+  for (let y = 0; y < GH; y++) top[y] = s.h[y * GW];
+  look(s, 1, R, S);
+  for (let c = 1; c < GW - 2; c++) {
+    let t = P; P = R, R = t, t = Q, Q = S, S = t;
+    look(s, c + 1, R, S);
+    for (let x = Math.max(0, c * 2 - 3); x < Math.min(W, c * 2 - 1); x++) { // a column of LEDs stands a quarter of the way from one column of cells to the other
+      const M = x & 1 ? P : R, N = x & 1 ? R : P, O = x & 1 ? Q : S, T = x & 1 ? S : Q;
+      const K = ((x * 256 + 144) << 16) - 423;
+      let y = H - 1, Y = y * 256 + 128, i = GH - 1, A = M[i] * 3 + N[i], E = O[i] * 3 + T[i] + ((i * 18725) >> 6) + K;
+      let near = Y + 512, nl = A & 65535, ne = E; // where the place just nearer came out on the panel, 256ths of an LED, its light, and which part of the cloth it is
+      for (i--; y >= 0; i--) { // from the near end of the cloth to the far one, and what is behind something higher is hidden by it
+        A = M[i] * 3 + N[i], E = O[i] * 3 + T[i] + ((i * 18725) >> 6) + K;
+        const at = i ? i * 512 + 1280 - (A >> 17) : -1000, l = A & 65535;
+        if (Y >= at) {
+          const wide = near - at, part = wide < 1024 ? PART[wide >> 3] : over(65536, wide), f = ((Y - at) * part) >> 8, dl = nl - l, du = (ne >> 16) - (E >> 16), dw = (ne & 65535) - (E & 65535);
+          const down = (((du * part) >> 8) << 16) + ((dw * part) >> 8), dim = (dl * part) >> 8;
+          let e = E + (((du * f) >> 8) << 16) + ((dw * f) >> 8), light = l + ((dl * f) >> 8);
+          do { // the cloth is stretched over what is under it
+            const v = shades[spots[Math.abs(((e >> 5) & 127) - 64) * 65 + Math.abs(((e >> 21) & 127) - 64)] * 128 + (light >> 6)];
+            display.setPixel(x, y, v >>> 16, (v >>> 8) & 255, v & 255);
+            e -= down, light -= dim, y--, Y -= 256;
+          } while (Y >= at && y >= 0);
+        }
+        near = at, nl = l, ne = E;
+      }
     }
-    for (let y = 0; y < H; y++) display.setPixel(x, y, rb[y] >>> 23, gg[y] >>> 15, (rb[y] >>> 7) & 255);
   }
 }
