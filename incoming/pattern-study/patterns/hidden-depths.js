@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Hidden Depths
 // Family:  hiddendepths
-// Idea:    A flat flower print, three colours of flower in rows. Then the eye tips over, and every flower turns out to be the end of a long fluted column that was standing straight up at it all along, each of its own height. The eye goes round them while the columns rise and sink, new paint climbs each one from its foot, and when the eye is overhead again there is nothing to see but a flat print, in other colours
+// Idea:    A flat flower print, three colours of flower in rows. Then the ground drops away behind it, and every flower turns out to be the end of a long fluted column that was coming straight at you all along. The columns rise and sink while the eye goes round them, new paint climbs each one from its foot and opens inside the flower, and when the ground comes back up there is nothing to see but a flat print, in other colours
 // Author:  patternflow-lab
 // Date:    2026-12-28
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -10,19 +10,19 @@
 // ===============================
 // @matrix 64x128
 // @knobs Petals=-1..1, Depth=0..4, Twist=-1..1, Paint=0..1
-// Buttons: K1 tap throws the eye over to the other side
+// Buttons: K1 tap drops the ground away at once, or brings it back up
 //
 // Knob 1: how many petals, from three to nine. A flower shuts and opens again with the new number
-// Knob 2: how long the columns are, from biscuits to columns longer than the panel is wide
-// Knob 3: how they are twisted, to the left or to the right. The petals bend with it, and a twisted column turns as it rises
+// Knob 2: how far down the ground goes, from a finger's width to a shaft with the walls of columns closing round it
+// Knob 3: how the columns are twisted, to the left or to the right. The petals bend with it
 // Knob 4: the paint, changed one flower at a time
 //
-// The feet of the columns never move. How far the eye is tipped is a length and a direction,
-// and a point on a column is moved that way by as much of the length as it is high up. So an
-// LED looks down a straight line, and what it sees is the first thing on that line: a flower,
-// or the side of a column, found by going down the line an LED at a time from where it enters
-// the column's round to where it is inside the petals. The columns stand clear of each other,
-// so the one whose foot is furthest back the way the eye has gone is always in front.
+// A column runs straight away from the eye, so everything on it is on a line towards one
+// place in the picture, the one the ground goes down to. Lines of sight are drawn from there
+// like spokes, 448 of them. The flower is drawn once, and a table made from it says where a
+// line that passes so far from its middle goes in and comes out. Each spoke looks that up for
+// each column it runs into and notes which one is in front at every step, and then an LED has
+// only to ask the spoke it lies on.
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, TICK = 16667, MOST = 80; // a tick is in microseconds, 60 a second; columns at most
@@ -46,7 +46,7 @@ const ints = (n) => new Int32Array(n);
 
 const G = 118, ATN = ints(257), SEC = ints(257), CHORD = ints(26), LITE = ints(768), FOG = ints(257); // the angle and the length of a slope of so many 256ths; half the round's width so far from its middle; how much light a side that faces that way gets; how dark it is so far down
 const SIDE = new Uint32Array(12 * 64), FACE = new Uint32Array(12 * 16);
-// The lines of sight run out from the eye like spokes, 88 a side to the left and right and 160 up and down.
+// The lines of sight run out from the eye like spokes, 80 to the left and to the right, 144 up and down.
 const KX = 40, KY = 72, SPOKES = 4 * KX + 4 * KY, MANY = 12, STEPS = 148, LOW = 160; // columns at most on a spoke; LEDs at most along it; how far down anything is seen, 256ths
 const COS = ints(SPOKES), SIN = ints(SPOKES), LONG = ints(SPOKES), DIR = ints(SPOKES), AWAY = ints(SPOKES); // which way each runs, how much of it is across or down, whichever is more, its angle, and one over how much it leans, 256ths
 function make() {
@@ -203,7 +203,7 @@ function plan(s) { // where everything is in the next picture
     const a = { key, x, y, down, spin, lie, at, aa, xt, yt, rt, c0: set + ((c + s.ink + 2) % 3), c1: set + ((c + s.ink) % 3), up: s.rise > 150 ? 999 : over(Math.max(0, s.rise - ((no >>> 20) & 31)) * 256, 86), c: sine(lie + 1024), e: sine(lie), hue: n * 34 };
     a.shown = yt + rt > 0 && yt - rt < 8192 && xt + rt > 0 && xt - rt < 4096;
     if (a.shown) { // the flower's paint as the depth leaves it, and the paint that is on its way up
-      const k = a.up - 256 + down, fog = (FOG[down] * murk) >> 8, f1 = Math.min(190, fog * 2), f2 = Math.max(0, fog * 2 - 256);
+      const k = a.up - 256 + down, fog = (FOG[down] * murk) >> 8, f1 = Math.min(150, fog), f2 = Math.max(0, fog - 160);
       for (let p = 0; p < 2; p++) {
         if (p ? k <= 0 : k > 103) continue;
         const o = p ? a.c1 : a.c0, st = over(o, 3), b = st * 14 + 2 + (o - st * 3) * 4;

@@ -22,6 +22,7 @@
 #include "src/core_canvas.h"
 #include "src/core_params.h"
 #include "src/core_math.h"
+#include "src/core_mem.h"
 
 namespace HiddenDepths {
 const char* NAME = "Hidden Depths";
@@ -39,7 +40,7 @@ constexpr uint32_t PAINT[56] = {  // four sets: the ground, what the feet stand 
   0xffe2cc, 0x340e58, 0xe41c3c, 0xffd23a, 0x7c1068, 0xc01c70, 0x1c50e0, 0xffffff, 0x2c1c94, 0x3c58e8, 0x0c9068, 0xffd23a, 0x04485c, 0x0c8c90,
   0x080318, 0x10062c, 0x7438ff, 0x58f8ff, 0x24108c, 0x3c40e8, 0x18c0ff, 0xffffff, 0x103c9c, 0x1484d0, 0xff48b8, 0xfff080, 0x6c1488, 0xb42cc0,
 };
-constexpr int32_t KX = 40, KY = 72, SPOKES = 4 * KX + 4 * KY, MANY = 12, STEPS = 148, LOW_ = 160;  // the lines of sight run out from the eye like spokes, 88 a side to the left and right and 160 up and down; columns at most on a spoke; LEDs at most along it; how far down anything is seen, 256ths
+constexpr int32_t KX = 40, KY = 72, SPOKES = 4 * KX + 4 * KY, MANY = 12, STEPS = 148, LOW_ = 160;  // the lines of sight run out from the eye like spokes, 80 to the left and to the right, 144 up and down; columns at most on a spoke; LEDs at most along it; how far down anything is seen, 256ths
 constexpr int32_t NO_ = 9999, CELLS = 3200, NONE = 255;  // whose side an LED sees is its place in the order
 enum { FLAT, OUT_, ROUND_, BACK };
 constexpr int32_t TIME[4] = {12, 54, 236, 44};
@@ -273,7 +274,7 @@ static void plan() {  // where everything is in the next picture
     a.c0 = (uint8_t)(set + ((c + ink + 2) % 3)), a.c1 = (uint8_t)(set + ((c + ink) % 3)), a.up = rise > 150 ? 999 : most_(0, rise - (int32_t)((no >> 20) & 31)) * 256 / 86;
     a.shown = yt + rt > 0 && yt - rt < 8192 && xt + rt > 0 && xt - rt < 4096;
     if (!a.shown) continue;
-    const int32_t k = a.up - 256 + down, fog = (FOG[down] * murk) >> 8, f1 = least(190, fog * 2), f2 = most_(0, fog * 2 - 256);  // the flower's paint as the depth leaves it, and the paint that is on its way up
+    const int32_t k = a.up - 256 + down, fog = (FOG[down] * murk) >> 8, f1 = least(150, fog), f2 = most_(0, fog - 160);  // the flower's paint as the depth leaves it, and the paint that is on its way up
     for (int32_t p = 0; p < 2; p++) {
       if (p ? k <= 0 : k > 103) continue;
       const int32_t o = p ? a.c1 : a.c0, st = o / 3, b = st * 14 + 2 + (o - st * 3) * 4;
