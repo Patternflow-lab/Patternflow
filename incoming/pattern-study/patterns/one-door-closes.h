@@ -103,12 +103,12 @@ static void step() {
     if (shut == 62) another(i0), shut = 0;
   } else beat += PACE;
   ev -= ((ey * 90) >> 8) + ((ev * 40) >> 8), ey += ev;
-  const int32_t when = k_[0] < 0 ? -22000 - ((k_[0] * 46000) >> 8) : -22000 - k_[0] * 1870;  // how far into its room the walk has to be for a door to open
+  const int32_t when = k_[0] < 0 ? -40000 - ((k_[0] * 50000) >> 8) : -40000 - k_[0] * k_[0] * 7;  // how far into its room the walk has to be for a door to begin to open
   for (int32_t j = 0; j < SEE; j++) {
     const uint32_t i = (cur + (uint32_t)j) & (RING - 1);
     const int32_t on = beat - j * 65536;
     if (j == 0 && shut) { open_[i] = most(0, open_[i] - 200 - shut * 45), vel[i] = 0; continue; }
-    const int32_t to = on >= when || hid[i] ? 4096 : on >= when - 12000 ? 200 : 0;  // it stands ajar for a moment first
+    const int32_t to = hid[i] ? 4096 : clip(((on - when) * 75) >> 10, 0, 4096);  // and it opens as far as you have come
     vel[i] += ((to - open_[i]) * 15) >> 10, vel[i] -= (vel[i] * 150) >> 10;
     open_[i] = most(0, open_[i] + vel[i]);
   }
@@ -157,8 +157,8 @@ static void span(int32_t a, int32_t b, uint32_t rgb) {  // one slice of a column
   RB[v] += rb * tail, G_[v] += g * tail;
 }
 static void leafed(int32_t a, int32_t b, int32_t along, int32_t len, int32_t top, int32_t t, int32_t own, int32_t tone) {  // a door, with its handle
-  if (along > len - 90 && along < len - 36) {
-    const int32_t m = top + ((TALL - top) >> 1), p = clip(tall(m + 60, t), a, b), q = clip(tall(m + 130, t), a, b);
+  if (along > len - 84 && along < len - 36) {
+    const int32_t m = top + ((TALL - top) >> 1), p = clip(tall(m - 40, t), a, b), q = clip(tall(m + 200, t), a, b);
     span(a, p, ink[own + tone]), span(p, q, ink[own]), span(q, b, ink[own + tone]);
   } else span(a, b, ink[own + tone]);
 }
