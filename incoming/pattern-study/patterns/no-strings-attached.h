@@ -175,8 +175,8 @@ void draw() {
   const int32_t n = count(), t = imin(767, (imax(0, k_[3] - 16) * 16) / 5), s = t >> 8, f = t & 255;
   uint8_t cr[MOST + 1], cg[MOST + 1], cb[MOST + 1];
   for (int32_t i = 0; i <= n; i++) {
-    const int32_t u = imin(1791, (i * 458752) / many()), c = u >> 8;
-    const uint32_t v = blend(tint(s, c, f), tint(s, c + 1, f), (u & 255) + ((u & 255) >> 7));
+    const int32_t u = imin(1792, (i * 458752) / many()), c = (u + 128) >> 8;
+    const uint32_t v = blend(tint(s, c, f), 0xffffff, (imax(0, u - c * 256) * clip(many() - 1792, 0, 256)) >> 8);  // the nearest colour as it is, and past seven strings the second of two alike is paler
     cr[i] = (uint8_t)(v >> 16), cg[i] = (uint8_t)(v >> 8), cb[i] = (uint8_t)v;
   }
   for (int32_t i = 0; i < n; i++) {  // the wave going down and the one coming up are both on the ring, read from the same place in opposite directions

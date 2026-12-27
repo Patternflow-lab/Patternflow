@@ -113,7 +113,7 @@ export function draw(display, params) {
   const s = params.st, { ring, x, edge, ink, R, G, B } = s, n = count(s);
   const t = Math.min(767, Math.floor((Math.max(0, s.k[3] - 16) * 16) / 5)), p = t >> 8, f = t & 255;
   const tint = (c) => blend(INK[p][c], INK[p + 1][c], clip((f - 194 + c * 20) * 32, 0, 256)); // one stripe changes after another, the lightest first, so there is no muddy half way
-  for (let i = 0; i <= n; i++) { const u = Math.min(1791, Math.floor((i * 458752) / many(s))), c = u >> 8; ink[i] = blend(tint(c), tint(c + 1), (u & 255) + ((u & 255) >> 7)); }
+  for (let i = 0; i <= n; i++) { const u = Math.min(1792, Math.floor((i * 458752) / many(s))), c = (u + 128) >> 8; ink[i] = blend(tint(c), 0xffffff, (Math.max(0, u - c * 256) * clip(many(s) - 1792, 0, 256)) >> 8); } // the nearest colour as it is, and past seven strings the second of two alike is paler
   for (let i = 0; i < n; i++) { // the wave going down and the one coming up are both on the ring, read from the same place in opposite directions
     const o = i * RING, a = s.at[i] >> 8, w = s.at[i] & 255, X = rest(s, i), h = i * (N + 1);
     const read = (v) => { const g = ring[o + (v & 127)]; return g + (((ring[o + ((v + 1) & 127)] - g) * w) >> 8); };
