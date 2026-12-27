@@ -27,7 +27,7 @@
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, TICK = 16667, KEEP = 128, MOST = 32; // a tick is in microseconds, 60 a second; ticks remembered; targets at most
-const COUNT = [1, 2, 8, 18, 32], RINGS = [11, 11, 11, 8, 6];
+const COUNT = [1, 2, 8, 18, 32];
 //PALETTE
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const over = (a, b) => Math.trunc(a / b);
@@ -46,28 +46,34 @@ function make() {
     TAB[i] = ((16384 - r) * (16384 - r)) >> 14, TAB[257 + i] = 16384 - t, TAB[514 + i] = up(16384 - sq), TAB[771 + i] = up(up(16384 - q4)), TAB[1028 + i] = up(up(up(16384 - q8))), TAB[1285 + i] = 16384;
   }
 }
-// where a formation of m seats its targets, and how big they are, in 64ths of an LED
 const across = (m) => (m < 3 ? 1 : m === 8 ? 2 : m === 18 ? 3 : 4);
-const seatX = (m, q) => { const c = across(m); return over((2 * (q % c) + 1) * 2048, c); };
-const seatY = (m, q) => { const c = across(m), rows = over(m, c); return over((2 * over(q, c) + 1) * 4096, rows); };
-const sizeOf = (m) => (m === 1 ? 4736 : m === 2 ? 2112 : m === 8 ? 1062 : m === 18 ? 704 : 540);
 const under = (m, x, y) => (m === 1 ? 0 : m === 2 ? (y < 4096 ? 0 : 1) : clip(y >> 11, 0, 3) * 2 + (x < 2048 ? 0 : 1)); // which seat of a smaller formation is over this place
-const TO = 0, SWAP = 1, ROUND = 2, SIDE = 3, UPDOWN = 4, STIR = 5, LOOP = 6;
+const seatX = (m, q) => { const c = across(m); return over((2 * (q % c) + 1) * 2048, c); }; // the middle of seat q in a formation of m, 64ths of an LED
+const seatY = (m, q) => { const c = across(m), rows = over(m, c); return over((2 * over(q, c) + 1) * 4096, rows); };
+const SIZE = (m) => (m === 1 ? 5200 : m === 2 ? 3000 : m === 8 ? 1650 : m === 18 ? 1050 : 760);
+const TO = 0, SWAP = 1, ROUND = 2, SIDE = 3, UPDOWN = 4, LOOP = 6;
 const TIME = [46, 58, 42, 42, 42, 100, 40];
 const RIM = [1, 3, 0, 5, 2, 7, 4, 6]; // the next seat round the edge of eight
-const newState = () => ({ acc: 0, first: 1, seed: 0, count: 0, k: ints(4), want: ints(4), n: 0, rings: 0, m: 1, kind: TO, at: 0, time: 1, rest: 10, left: 0, wait: 999, head: 0, top: 0, ground: 0, was: 0, fade: 256, way: 1, wave: 0,
-  hx: new Int16Array(MOST * KEEP), hy: new Int16Array(MOST * KEEP), hr: new Int16Array(MOST * KEEP), x: ints(MOST), y: ints(MOST), r: ints(MOST), x0: ints(MOST), y0: ints(MOST), r0: ints(MOST), seat: ints(MOST), late: ints(MOST) });
+const newState = () => ({ acc: 0, first: 1, seed: 0, count: 0, k: ints(4), want: ints(4), n: 0, rings: 11, m: 1, kind: TO, at: 0, time: 1, rest: 10, left: 0, wait: 999, head: 0, suit: 0, way: 1, wave: 0, sway: 0,
+  hx: new Int16Array(MOST * KEEP), hy: new Int16Array(MOST * KEEP), hr: new Int16Array(MOST * KEEP), hp: new Uint8Array(KEEP), x: ints(MOST), y: ints(MOST), r: ints(MOST), x0: ints(MOST), y0: ints(MOST), r0: ints(MOST), seat: ints(MOST), late: ints(MOST), sx: ints(MOST), sy: ints(MOST), sr: ints(MOST) });
 const rnd = (s) => hash(s.seed + s.count++);
 const level = (s) => clip((s.k[1] + 128) >> 8, 0, 4);
 const lagOf = (s) => (s.k[2] < 0 ? 860 + ((s.k[2] * 620) >> 8) : 860 + ((s.k[2] * 1240) >> 8)); // 256ths of a tick from ring to ring
-function send(s, kind, m) { // the next thing, for every target there is
+function deal(s) { // where the seats are this time, and how big
+  const m = s.m, c = across(m), dx = over(4096, c), dy = over(8192, over(m, c));
+  for (let q = 0; q < m; q++) {
+    const r = rnd(s), a = (r & 255) - 128, b = ((r >>> 8) & 255) - 128, z = (r >>> 16) & 255;
+    s.sx[q] = seatX(m, q) + (m === 1 ? (s.n > 1 ? 0 : a * 7) : m === 2 ? (q ? 1 : -1) * (300 + a) * (s.way) : (a * dx) >> 9), s.sy[q] = seatY(m, q) + (m === 1 ? (s.n > 1 ? 0 : b * 18) : (b * dy) >> 9), s.sr[q] = (SIZE(m) * (m === 1 ? 256 : 190 + ((z * 170) >> 8))) >> 8;
+  }
+}
+function send(s, kind, m) { // the next thing, for every horn there is
   const n = s.n, was = s.m;
   s.kind = kind, s.at = 0, s.time = TIME[kind], s.way = rnd(s) & 1 ? 1 : -1, s.wave = m > 2 && kind !== TO ? rnd(s) % 3 : 3;
   for (let i = 0; i < n; i++) s.x0[i] = s.x[i], s.y0[i] = s.y[i], s.r0[i] = s.r[i];
   if (kind === TO) {
     s.m = m;
     if (m < was) for (let i = 0; i < n; i++) s.seat[i] = under(m, seatX(was, s.seat[i]), seatY(was, s.seat[i])); // pile up
-    else { // share the targets on a seat out among the seats under it
+    else if (m > was) { // share the horns on a seat out among the seats under it
       const share = over(n, m), old = s.seat.slice(0, n);
       for (let q = 0; q < was; q++) {
         let i = -1;
@@ -83,35 +89,31 @@ function send(s, kind, m) { // the next thing, for every target there is
     else if (kind === LOOP) { let to = RIM[q]; if (s.way < 0) for (to = 0; RIM[to] !== q; ) to++; s.seat[i] = to; }
     else if (kind === ROUND) { const a = (x & 1) + (y & 1) * 2, b = s.way > 0 ? [1, 3, 0, 2][a] : [2, 0, 3, 1][a]; s.seat[i] = q + (b & 1) - (x & 1) + ((b >> 1) - (y & 1)) * c; }
   }
+  if (kind !== LOOP) deal(s);
+  if (kind !== TO) s.time += over(Math.max(0, 860 - lagOf(s)) * 26, 620); // a stiff one goes by all at once, so it goes slower
   const rows = over(m, across(m));
   for (let i = 0; i < n; i++) { const y = over(s.seat[i], across(m)); s.late[i] = s.wave > 2 ? 0 : over((s.wave > 1 ? Math.abs(2 * y + 1 - rows) : (s.wave ? rows - 1 - y : y) * 2) * 9, rows); }
 }
 function next(s) {
   const n = s.n, m = s.m, r = rnd(s);
-  if (s.left-- > 0) {
-    let k = STIR;
-    if (m === 2) k = r % 3 ? SWAP : STIR;
-    else if (m === 8) k = [LOOP, LOOP, ROUND, SIDE, UPDOWN, STIR][r % 6];
-    else if (m === 18) k = [UPDOWN, STIR, SIDE][r % 3];
-    else if (m === 32) k = [ROUND, ROUND, SIDE, UPDOWN, STIR][r % 5];
-    if (k === s.kind && k === STIR && m > 1) k = m === 2 ? SWAP : UPDOWN;
+  if (s.left-- > 0 && m > 1) {
+    const k = m === 2 ? SWAP : m === 8 ? [LOOP, LOOP, ROUND, SIDE, UPDOWN][r % 5] : m === 18 ? [UPDOWN, SIDE][r & 1] : [ROUND, ROUND, SIDE, UPDOWN][r & 3];
     if (k === LOOP) s.left = Math.max(s.left, s.kind === LOOP ? 0 : 1);
     send(s, k, m);
   } else {
     let to = 1;
-    if (m === 1) to = n < 3 ? n : r & 3 ? 2 : n === 32 ? 8 : n;
+    if (n === 1) to = 1;
+    else if (m === 1) to = n < 3 ? n : r & 3 ? 2 : n === 32 ? 8 : n;
     else if (m === 2) to = n > 2 && r % 5 ? (n === 32 ? 8 : n) : 1;
     else if (m === 8 && n === 32) to = r & 3 ? 32 : 1;
     else to = r & 1 ? 2 : 1;
-    if (n === 1) { s.left = 0, send(s, STIR, 1); return; }
-    if (m === n && n > 2) s.top = (s.top + 1 + (r >>> 8) % (n - 1)) % n;
-    send(s, TO, to), s.left = to === 1 ? (r >>> 4) & 1 : to === 2 ? 1 : 2 + ((r >>> 4) & 1);
-    if (to === 1) s.was = s.ground, s.ground = (s.ground + 1) & 3, s.fade = -s.time - 40;
+    if (to === 1) s.suit = (s.suit + 1) % 3;
+    send(s, TO, to), s.left = to === 1 ? 0 : to === 2 ? 1 : 2 + ((r >>> 4) & 1);
   }
 }
-function rest(s) { // how long it lies still before the next thing: the last ring has to get there, and then a moment
+function rest(s) { // how long before the next thing: the last ring has to get there, and then a moment
   const tail = (lagOf(s) * (s.rings - 1)) >> 8;
-  return s.kind === LOOP && s.left > 0 ? 0 : s.kind === STIR ? 10 : Math.min(110, tail) + (s.m === 1 ? 4 : 14);
+  return s.kind === LOOP && s.left > 0 ? Math.max(0, tail - s.time) : Math.min(110, tail) + (s.m === 1 ? 4 : 14);
 }
 function step(s) {
   for (let i = 0; i < 4; i++) { const d = s.want[i] - s.k[i]; s.k[i] += d >> 3 || (d > 0 ? 1 : 0); }
@@ -119,31 +121,26 @@ function step(s) {
   if (n !== s.n) recount(s, n);
   s.at++;
   if (s.wait < 999) s.wait++;
-  if (s.fade < 256) s.fade += s.fade < 0 ? 1 : 8;
-  s.head = (s.head + 1) & (KEEP - 1);
-  const m = s.m, size = sizeOf(m), c = across(m), wave = s.wave > 2 ? 0 : 18;
+  s.head = (s.head + 1) & (KEEP - 1), s.sway = (s.sway + 27) & 4095;
+  s.hp[s.head] = paintOf(s);
+  const wave = s.wave > 2 ? 0 : 18;
   for (let i = 0; i < n; i++) {
-    const q = s.seat[i], X = seatX(m, q), Y = seatY(m, q), u = clip(over((s.at - s.late[i]) * 4096, s.time), 0, 4096);
-    if (s.kind === STIR) {
-      const e = ease(u), a = e * (m === 1 ? 1 : 2), big = (half(u >> 1) * (m === 1 ? 1100 : (size * 11) >> 4)) >> 14, w = ((q % c) + over(q, c)) & 1 ? s.way : -s.way;
-      s.x[i] = X + ((sine(a + 1024) * big * w) >> 14), s.y[i] = Y + ((sine(a) * big) >> 14), s.r[i] = size;
-    } else {
-      const v = Math.min(4096, (u * 5) >> 2), e = ease(ease(v)) + (u > 2253 ? (half(over((u - 2253) * 2048, 1843)) * 190) >> 14 : 0), dx = X - s.x0[i], dy = Y - s.y0[i];
-      const k = (half(clip(e >> 1, 0, 2047)) * (s.kind === TO ? 60 : s.kind === LOOP ? 0 : s.kind === ROUND ? 50 : 118) * s.way) >> 14; // out to one side on the way, so that two who change places do not meet
-      s.x[i] = s.x0[i] + ((dx * e) >> 12) - ((dy * k) >> 8), s.y[i] = s.y0[i] + ((dy * e) >> 12) + ((dx * k) >> 8), s.r[i] = s.r0[i] + (((size - s.r0[i]) * e) >> 12);
-    }
+    const q = s.seat[i], u = clip(over((s.at - s.late[i]) * 4096, s.time), 0, 4096);
+    const v = Math.min(4096, (u * 5) >> 2), e = ease(ease(v)) + (u > 2253 ? (half(over((u - 2253) * 2048, 1843)) * 190) >> 14 : 0), dx = s.sx[q] - s.x0[i], dy = s.sy[q] - s.y0[i];
+    const k = (half(clip(e >> 1, 0, 2047)) * (s.kind === TO ? 60 : s.kind === LOOP ? 0 : s.kind === ROUND ? 50 : 118) * s.way) >> 14; // out to one side on the way, so that two who change places do not meet
+    s.x[i] = s.x0[i] + ((dx * e) >> 12) - ((dy * k) >> 8), s.y[i] = s.y0[i] + ((dy * e) >> 12) + ((dx * k) >> 8), s.r[i] = s.r0[i] + (((s.sr[q] - s.r0[i]) * e) >> 12);
     const o = i * KEEP + s.head;
     s.hx[o] = s.x[i], s.hy[o] = s.y[i], s.hr[o] = s.r[i];
   }
   if (s.at >= s.time + wave + s.rest) { next(s); s.rest = rest(s); }
 }
-function recount(s, n) { // more targets come out of the ones there are, or some go back into others
+function recount(s, n) { // more horns come out of the ones there are, or some go back into others
   const was = s.n;
-  s.n = n, s.rings = RINGS[COUNT.indexOf(n)], s.top = 0;
+  s.n = n;
   if (!was) { // the first of all: everything in one heap
-    s.x.fill(2048), s.y.fill(4096), s.r.fill(4736), s.hx.fill(2048), s.hy.fill(4096), s.hr.fill(4736), s.seat.fill(0);
-    s.m = 1, s.kind = TO, s.at = 0, s.time = 1, s.wave = 3, s.rest = 6, s.left = 0;
-    for (let i = 0; i < n; i++) s.x0[i] = 2048, s.y0[i] = 4096, s.r0[i] = 4736;
+    s.x.fill(2048), s.y.fill(4096), s.r.fill(5200), s.hx.fill(2048), s.hy.fill(4096), s.hr.fill(5200), s.seat.fill(0), s.hp.fill(paintOf(s));
+    s.m = 1, s.kind = TO, s.at = 0, s.time = 1, s.wave = 3, s.rest = 6, s.left = 0, s.sx[0] = 2048, s.sy[0] = 4096, s.sr[0] = 5200;
+    for (let i = 0; i < n; i++) s.x0[i] = 2048, s.y0[i] = 4096, s.r0[i] = 5200;
     return;
   }
   const take = (i) => { const f = over(i * was, n); if (f !== i) { s.x[i] = s.x[f], s.y[i] = s.y[f], s.r[i] = s.r[f]; for (let t = 0; t < KEEP; t++) s.hx[i * KEEP + t] = s.hx[f * KEEP + t], s.hy[i * KEEP + t] = s.hy[f * KEEP + t], s.hr[i * KEEP + t] = s.hr[f * KEEP + t]; } };
@@ -160,32 +157,35 @@ export function update(dt, input, params) {
   if (s.first) s.first = 0, s.k.set(s.want), s.seed = Math.floor(Math.random() * 4294967296) | 0;
   if (input && input.btnPressed && input.btnPressed[0] && s.wait > 90 && s.n) {
     s.wait = 0;
-    if (s.n === 1) send(s, STIR, 1);
-    else { const to = s.m === 1 ? s.n : 1; send(s, TO, to), s.left = to === 1 ? 1 : 2; if (to === 1) s.was = s.ground, s.ground = (s.ground + 1) & 3, s.fade = -s.time - 40; }
+    const to = s.m === 1 ? s.n : 1;
+    if (to === 1) s.suit = (s.suit + 1) % 3;
+    send(s, TO, to), s.left = to === 1 ? 0 : 2;
     s.rest = rest(s);
   }
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) s.acc -= TICK, step(s);
 }
 
-const px = new Uint32Array(W * H), CX = ints(MOST), CY = ints(MOST), CR = ints(MOST);
+const px = new Uint32Array(W * H), CX = ints(MOST), CY = ints(MOST), CR = ints(MOST), RAMP = new Uint32Array(64);
 function wide(r, inv, d) { // half the width, 64ths of an LED, this far above or below the middle
   if (d >= r) return 0;
   const t = (d * inv) >> 12, i = t >> 8, f = t & 255;
   return (r * ((EDGE[i] * (256 - f) + EDGE[i + 1] * f) >> 8)) >> 14;
 }
-function disc(x, y, r, col) {
+function disc(x, y, r, col, mode) { // mode 0 paint shaded, 1 shadow
   if (r < 8) return;
   const inv = over(268435456, r), y0 = Math.max(0, (y - r) >> 6), y1 = Math.min(H - 1, (y + r) >> 6); // 65536 to the whole of r, times 4096
+  const per = over(LIT * 4096, r); // shade across, per 64th of an LED, Q12
   for (let j = y0; j <= y1; j++) {
-    const d = Math.abs(j * 64 + 32 - y), a = wide(r, inv, Math.max(0, d - 32)), b = wide(r, inv, d + 32); // how wide it is at the near side of the row and at the far side
-    const l0 = x - a - 32, l1 = x - b + 32, r0 = x + b - 32, r1 = x + a + 32, tall = Math.min(64, r - d + 32); // from l0 to l1 it comes in, and from r0 to r1 it goes out
+    const v0 = j * 64 + 32 - y, d = Math.abs(v0), a = wide(r, inv, Math.max(0, d - 32)), b = wide(r, inv, d + 32);
+    const l0 = x - a - 32, r1 = x + a + 32, tall = Math.min(64, r - d + 32);
     const slope = over(tall << 14, a - b + 64), from = Math.max(0, (l0 + 32) >> 6), to = Math.min(W - 1, (r1 - 32) >> 6), o = j * W;
     for (let i = from; i <= to; i++) {
       const c = i * 64 + 32, e = Math.min(c - l0, r1 - c, a - b + 64);
       if (e <= 0) continue;
       const v = (e * slope) >> 12;
-      px[o + i] = v > 250 ? col : blend(px[o + i], col, v);
+      const paint = mode ? col : RAMP[clip(32 - (((c - x + v0) * per) >> 12), 0, 63)];
+      px[o + i] = v > 250 ? paint : blend(px[o + i], paint, v);
     }
   }
 }
@@ -193,19 +193,22 @@ export function draw(display, params) {
   const s = params.st, n = s.n, k = clip(s.k[0] + 256, 0, 512), at = k < 256 ? k * 2 : (k - 256) * 3 + 512, sh = Math.min(4, at >> 8), f = at - sh * 256;
   for (let i = 0; i <= 256; i++) EDGE[i] = (TAB[sh * 257 + i] * (256 - f) + TAB[sh * 257 + 257 + i] * f) >> 8;
   EDGE[257] = EDGE[256];
-  px.fill(groundOf(s));
-  const lag = lagOf(s);
-  for (let j = s.rings - 1; j >= 0; j--) {
-    const back = Math.min((KEEP - 2) * 256, lag * j), t0 = (s.head - (back >> 8)) & (KEEP - 1), t1 = (t0 - 1) & (KEEP - 1), g = back & 255;
+  const lag = lagOf(s), N = s.rings, lean = s.k[2] < 0 ? LEAN + ((s.k[2] * LEAN) >> 8) : LEAN + ((s.k[2] * 90) >> 8);
+  const when = (j) => Math.min((KEEP - 2) * 256, lag * j);
+  px.fill(INK[s.hp[(s.head - (when(N) >> 8)) & (KEEP - 1)] * 12 + 11]);
+  for (let j = N - 1; j >= 0; j--) {
+    const back = when(j), t0 = (s.head - (back >> 8)) & (KEEP - 1), t1 = (t0 - 1) & (KEEP - 1), g = back & 255, col = INK[s.hp[t0] * 12 + j];
+    const a = s.sway - ((back * 27) >> 8), tip = N - 1 - j;
     for (let q = 0; q < n; q++) {
-      const o = ((q + s.top) % n) * KEEP, mix = (T) => (T[o + t0] * (256 - g) + T[o + t1] * g) >> 8;
-      CX[q] = mix(s.hx), CY[q] = mix(s.hy), CR[q] = over(mix(s.hr) * (j + 1), s.rings);
+      const o = q * KEEP, mix = (T) => (T[o + t0] * (256 - g) + T[o + t1] * g) >> 8, r = mix(s.hr), x = mix(s.hx), y = mix(s.hy);
+      const w = a + ((x + y) >> 2), l = over(r * lean * tip, 256 * (N - 1)); // it leans, and the lean goes round, the tip first
+      CX[q] = x + ((sine(w + 1024) * l) >> 14), CY[q] = y + ((sine(w) * l) >> 14), CR[q] = over(r * (j * 2 + 1), N * 2 - 1);
     }
-    for (let q = 0; q < n; q++) {
-      let p = q + 1;
-      while (p < n && (CX[p] !== CX[q] || CY[p] !== CY[q] || CR[p] !== CR[q])) p++;
-      if (p === n) disc(CX[q], CY[q], CR[q], colour(s, (q + s.top) % n, j)); // another one is lying exactly on it
-    }
+    for (let i = 0; i < 64; i++) RAMP[i] = i < 32 ? blend(DARK, col, 256 - FALL + ((i * FALL) >> 5)) : blend(col, 0xffffff, ((i - 32) * (i - 32)) / 14 | 0);
+    const under_ = blend(INK[s.hp[t0] * 12 + j + 1], DARK, SHADE);
+    const there = (q) => { for (let p = q + 1; p < n; p++) if (CX[p] === CX[q] && CY[p] === CY[q] && CR[p] === CR[q]) return false; return true; };
+    if (SHADE) for (let q = 0; q < n; q++) if (there(q)) disc(CX[q] + 50 + (CR[q] >> 6), CY[q] + 80 + (CR[q] >> 6), CR[q], under_, 1);
+    for (let q = 0; q < n; q++) if (there(q)) disc(CX[q], CY[q], CR[q], col, 0);
   }
   for (let i = 0; i < W * H; i++) display.setPixel(i & 63, i >> 6, px[i] >> 16, (px[i] >> 8) & 255, px[i] & 255);
 }
