@@ -28,7 +28,7 @@
 
 namespace MovingUpInTheWorld {
 const char* NAME = "Moving Up in the World";
-const char* const KNOB_LABELS[4] = {"Lean", "Slabs", "Waist", "Paint"};
+const char* const KNOB_LABELS[4] = {"Crooked", "Slabs", "Waist", "Paint"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
@@ -37,16 +37,16 @@ constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, SUB = 4, N_ = 32, TU
 constexpr int32_t REST = 21 * 16, SHIFT = 9 * SUB, FALL = 15 * 16, CUTS = N_ + 4;  // where the top of the pile is, 16ths of an LED, how far aside its shadow falls, slices, and how far down
 constexpr int32_t TINTS = 5, SET = 2 + TINTS * 3;
 constexpr uint32_t PAINT[SET * 5] = {  // the ground, the ground in shade, then the top, the light side and the dark side of five slabs
-  0xffcc3c, 0xcd8318, 0xffa0c8, 0xff5c9c, 0x9a1d63, 0xffffff, 0xfff0e0, 0xc890e8, 0x7098ff, 0x2c54f4, 0x162383, 0xff9068, 0xff4a2c, 0x901630, 0x8cf4d0, 0x2cc8a0, 0x0a636a,
   0x80d4ff, 0x3286ca, 0xfff090, 0xffd02c, 0xc07016, 0xffffff, 0xfff0e8, 0x98a4f0, 0xff9c88, 0xff5c4c, 0x9a1d40, 0x5868dc, 0x2838b0, 0x13165a, 0xffb8dc, 0xff80b8, 0xa33073,
+  0xffcc3c, 0xcd8318, 0xffa0c8, 0xff5c9c, 0x9a1d63, 0xffffff, 0xfff0e0, 0xc890e8, 0x7098ff, 0x2c54f4, 0x162383, 0xff9068, 0xff4a2c, 0x901630, 0x8cf4d0, 0x2cc8a0, 0x0a636a,
   0xff94bc, 0xc34376, 0xff8470, 0xf03030, 0x800d36, 0xfffce8, 0xffecc0, 0xe48c68, 0xa070ff, 0x6c30e0, 0x30107a, 0xffc070, 0xff9020, 0xa63a13, 0x70ecdc, 0x18b8b0, 0x06566a,
   0x64e0b4, 0x18907c, 0xb080ff, 0x7838ec, 0x36137d, 0xfff48c, 0xffdc30, 0xc07a16, 0xffffff, 0xf8fff0, 0x74c0dc, 0xffa060, 0xff6c1c, 0x9d2610, 0xff90c8, 0xff3c90, 0x90105a,
   0x7850f4, 0x401b9e, 0xffb060, 0xff8020, 0xa6301a, 0xffa8d8, 0xff64ac, 0x9a206d, 0x90f0ff, 0x30c8f4, 0x10609a, 0xfff490, 0xffdc34, 0xc07316, 0xffffff, 0xfff0ec, 0xb888f0,
 };
 constexpr int32_t PAUSE[8] = {22, 34, 13, 26, 46, 13, 22, 30};  // how long after the nudge it is before a slab goes, ticks
-constexpr int32_t APART = 60 * 540, FASTEST = 8000;  // how far one turn has to have gone before the next goes after it, and how quickly a slab spins at most
+constexpr int32_t APART = 80 * 540;  // how far one turn has to have gone before the next goes after it
 
-float leanK = 0.0f, slabsK = 2.0f, waistK = 0.0f, paintK = 0.06f;  // where the Lab opens them
+float crookedK = 0.0f, slabsK = 2.0f, waistK = 0.0f, paintK = 0.06f;  // where the Lab opens them
 
 struct Slab { int32_t x0, x1, xn, xf, zl, zn, zf, ln, nr, lf, fr, y, gap; uint32_t top, left, right, dark; };  // where its corners are, 64ths of an LED, how its edges slope, its top at the back and its colours
 struct Cuts { int32_t n; int16_t a[CUTS], b[CUTS]; };
@@ -54,7 +54,7 @@ static Slab list_[N_ + 1];
 static Cuts cut, past[SHIFT + 1];
 static uint32_t seed = 0, RB[H_ + 2], G_[H_ + 2];
 static int32_t k_[4], want[4], sin_[1026], tint[N_], ang[N_], spin[N_], aim[N_], off[N_], slip[N_], lie[N_], up[N_], vel[N_], seen[N_], wave[8];
-static int32_t acc = 0, next_ = 0, serial = 0, held = 0, late = 0, wait_ = 0, tapped = 0, dizzy = 0, owed = 0, count = 0, set_ = 0, wet = 0, wide = 256;
+static int32_t acc = 0, next_ = 0, serial = 0, held = 0, late = 0, wait_ = 0, tapped = 0, calm = 0, luck = 5, from_ = 0, to_ = 0, age_ = 0, side_ = 0, count = 0, set_ = 0, wet = 0, wide = 256, coil = 0;
 static struct { int32_t on, at, far, speed, age, ang, tint, way, off, pause; } fly;  // the one that is out: under which slab it was, how far it has gone, and the way it goes
 static bool first = true;
 
@@ -98,11 +98,25 @@ static void pull() {  // one from the middle is drawn out, and will come back do
   lie[0] = off[0] = (lie[1] > 0 ? -1 : 1) * (320 + (int32_t)((r >> 14) & 255u)), slip[0] = 0;  // it comes down well over to one side
   held = m, late = wait_ = 1;
 }
-static void passOn(int32_t i) { owed = 0, seen[i] = ++serial, wave[serial & 7] = 0; }  // from slab i down, one after another
-static void whirl() {  // the one on top spins half round and a little more or less, and the rest will have to go after it
-  const uint32_t r = roll();
-  aim[wait_] += (r & 0x10000000u ? TURN / 2 : -TURN / 2) + turned(aim[wait_], r), owed = 1;
+static void passOn(int32_t i) {
+  wave[++serial & 7] = 0;
+  for (; i >= 0; i--) seen[i] = serial;
+}  // from slab i down, one after another
+static void topple() {  // the top few go over the side they hang out on
+  const int32_t n = clip(8704 / thick(), 2, 5);
+  from_ = wait_, to_ = from_ + n - 1, age_ = 1, side_ = lie[from_] > 0 ? 1 : -1, next_ = most(next_, 100), calm = 110, luck = 5 + (int32_t)(roll() & 3u);
 }
+static void tumble() {  // and hurry back in from the other side, the lowest first
+  if (++age_ == 36) {
+    const uint32_t r = roll();
+    const int32_t by = turned(aim[to_ + 1], r);
+    for (int32_t i = from_; i <= to_; i++) aim[i] = aim[to_ + 1] + by, ang[i] = aim[i] - side_ * 30000, lie[i] = -side_ * (320 + (int32_t)((r >> 14) & 255u)), off[i] = -side_ * 6400, vel[i] = spin[i] = slip[i] = 0;
+  } else if (age_ < 36) for (int32_t i = from_; i <= to_; i++) off[i] += side_ * age_ * (10 + (to_ - i) * 5), up[i] -= most(0, age_ - 10) * 22, ang[i] += side_ * (1200 + (to_ - i) * 500);
+  if (age_ == 50) passOn(to_);
+  for (int32_t i = from_; i <= to_; i++) if (age_ == 36 + (to_ - i) * 9) up[i] = up[i + 1];
+  if (age_ > 50 && age_ >= 36 + (to_ - from_) * 9) age_ = 0;
+}
+static inline bool away(int32_t i) { return age_ && i >= from_ && i <= to_ && age_ < 36 + (to_ - i) * 9; }
 static void step() {
   const int32_t T = thick();
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d >> 3; k_[i] += e ? e : (d > 0 ? 1 : 0); }
@@ -110,15 +124,16 @@ static void step() {
     fly.age++;
     if (fly.age < 14) fly.far += (14 - fly.age) * 20; else if (fly.age > fly.pause) fly.speed += 34, fly.far += fly.speed;
     if (fly.far > 48 * 256) held = 0;
-    if (fly.far > 64 * 256 && wave[serial & 7] > APART + 20 * 540) late = 0;
+    if (fly.far > 64 * 256 && wave[serial & 7] > APART) late = 0;
     if (fly.far > 130 * 256 && !late) fly.on = 0;
     fly.far = least(fly.far, 131 * 256);
   }
-  if (--next_ <= 0 && !wait_) pull(), next_ = 104 + (int32_t)(roll() & 47u);
-  if (--dizzy <= 0 && tapped) tapped = 0, dizzy = 75, whirl();
-  if (owed && wave[serial & 7] > APART && !(wait_ && fly.age > fly.pause + 3)) passOn(wait_);
+  if (age_) tumble();
+  if (--calm <= 0 && !age_ && (!wait_ || late) && (tapped || (luck <= 0 && next_ < 40))) tapped = 0, topple();
+  if (--next_ <= 0 && !wait_ && !age_) pull(), luck--, next_ = 104 + (int32_t)(roll() & 47u);
   for (int32_t i = N_ - 2; i >= 0; i--) {  // every slab falls until it lies on the one under it
     if (!i && late) break;
+    if (away(i)) continue;
     const int32_t rest = up[i + 1] + (i && i == held ? T : 0);
     vel[i] -= 42, up[i] += vel[i];
     if (up[i] < rest) {
@@ -132,7 +147,7 @@ static void step() {
     wave[w] = least(wave[w] + 540, 160000);
     for (int32_t i = 1; i < N_; i++) if (seen[i] < q && i * T - up[i] < wave[w]) seen[i] = q, aim[i] += ((aim[i - 1] - aim[i] + TURN / 4) & (TURN / 2 - 1)) - TURN / 4, lie[i] = lie[i - 1];
   }
-  for (int32_t i = 0; i < N_; i++) spin[i] = clip(spin[i] + (((aim[i] - ang[i]) * 9 - spin[i] * 46) >> 8), -FASTEST, FASTEST), ang[i] += spin[i], slip[i] += ((lie[i] - off[i]) * 9 - slip[i] * 52) >> 8, off[i] += slip[i];
+  for (int32_t i = 0; i < N_; i++) if (!away(i)) spin[i] += ((aim[i] - ang[i]) * 9 - spin[i] * 46) >> 8, ang[i] += spin[i], slip[i] += ((lie[i] - off[i]) * 9 - slip[i] * 52) >> 8, off[i] += slip[i];
 }
 
 void setup() {
@@ -140,11 +155,11 @@ void setup() {
   sin_[1025] = sin_[1];
   memset(tint, 0, sizeof(tint)), memset(ang, 0, sizeof(ang)), memset(spin, 0, sizeof(spin)), memset(aim, 0, sizeof(aim)), memset(off, 0, sizeof(off)), memset(slip, 0, sizeof(slip)), memset(lie, 0, sizeof(lie)), memset(up, 0, sizeof(up)), memset(vel, 0, sizeof(vel)), memset(seen, 0, sizeof(seen)), memset(&fly, 0, sizeof(fly));
   for (int32_t i = 0; i < 8; i++) wave[i] = 160000;
-  acc = next_ = serial = held = late = wait_ = tapped = dizzy = owed = 0, first = true;
+  acc = next_ = serial = held = late = wait_ = tapped = calm = from_ = to_ = age_ = side_ = 0, luck = 5, first = true;
 }
 
 void update(float dt, const InputFrame& input) {
-  float* const knob[4] = {&leanK, &slabsK, &waistK, &paintK};
+  float* const knob[4] = {&crookedK, &slabsK, &waistK, &paintK};
   for (int i = 0; i < 4; i++) {
     const float lo = i == 0 || i == 2 ? -1.0f : 0.0f, hi = i == 1 ? 4.0f : 1.0f;
     PFParams::apply(input, i, knob[i], lo, hi, (hi - lo) / 48.0f);
@@ -170,10 +185,10 @@ static uint32_t shade(int32_t m, uint32_t o, uint32_t u) {  // a side, by the wa
 static void put(int32_t h, int32_t x, int32_t z, int32_t angle, int32_t colour, int32_t gap) {  // a slab h under the top of the pile, 256ths of an LED
   if (h > 34000) return;
   Slab& b = list_[count];
-  const int32_t t = clip(h >> 4, 0, 1792), a = angle + (((h >> 4) * k_[0]) >> 8) * 75;
+  const int32_t t = clip(h >> 4, 0, 1792), turn = t * 150 + TURN / 2, a = angle + ((t * most(0, k_[0])) >> 8) * 60;
   const int32_t e = (t - 920) * 256 / 920, waist = 1080 + ((e * e * 620) >> 16), edge_ = k_[2] < 0 ? 620 + ((t * 1100) >> 10) : most(520, 1800 - ((t * 2300) >> 10));
   const int32_t R = ((waist + (((least(edge_, 1800) - waist) * (k_[2] < 0 ? -k_[2] : k_[2])) >> 8)) * wide) >> 8;  // from the middle to a corner, 64ths of an LED
-  const int32_t c = (R * sine(a + TURN / 4)) >> 14, d = (R * sine(a)) >> 14, X[4] = {c, -d, -c, d}, Z[4] = {d, c, -d, -c}, mid = 2048 + x + (((940 - t) * k_[0] * 3) >> 10);
+  const int32_t c = (R * sine(a + TURN / 4)) >> 14, d = (R * sine(a)) >> 14, X[4] = {c, -d, -c, d}, Z[4] = {d, c, -d, -c}, mid = 2048 + x + ((coil * sine(turn)) >> 14), near_ = z + ((coil * sine(turn + TURN / 4)) >> 14);
   int32_t l = 0, r = 0;
   for (int32_t i = 1; i < 4; i++) { if (X[i] < X[l]) l = i; if (X[i] > X[r]) r = i; }
   int32_t n = (l + 1) & 3, f = (l + 3) & 3;
@@ -182,7 +197,7 @@ static void put(int32_t h, int32_t x, int32_t z, int32_t angle, int32_t colour, 
   if (n == f) n = (l + 1) & 3, f = (l + 3) & 3;
   if (Z[n] < Z[f]) { const int32_t o = n; n = f, f = o; }  // z grows toward the eye
   const auto slope = [&](int32_t p, int32_t q) { return ((Z[q] - Z[p]) * 1024) / most(8, X[q] - X[p]); };
-  b.x0 = X[l] + mid, b.x1 = X[r] + mid, b.xn = X[n] + mid, b.xf = X[f] + mid, b.zl = Z[l] + z, b.zn = Z[n] + z, b.zf = Z[f] + z;
+  b.x0 = X[l] + mid, b.x1 = X[r] + mid, b.xn = X[n] + mid, b.xf = X[f] + mid, b.zl = Z[l] + near_, b.zn = Z[n] + near_, b.zf = Z[f] + near_;
   b.ln = slope(l, n), b.nr = slope(n, r), b.lf = slope(l, f), b.fr = slope(f, r), b.y = REST + (h >> 4), b.gap = gap >> 4;
   const uint32_t* const at = PAINT + ((t >> 4) + 21 < wet ? set_ + 1 : set_) * SET + 2 + colour * 3;
   b.top = at[0], b.left = shade(-b.ln, at[1], at[2]), b.right = shade(-b.nr, at[1], at[2]), b.dark = at[2], count++;
@@ -228,6 +243,7 @@ void draw() {
   const int32_t T = thick(), high = T >> 4, t4 = k_[3] * 4;
   set_ = least(3, t4 >> 8), wet = clip(((t4 - set_ * 256 - 72) * H_) / 112, 0, H_), count = 0;  // the new paint has run down this far
   wide = k_[1] < 512 ? 190 + ((k_[1] * 33) >> 8) : 256 + (((k_[1] - 512) * 15) >> 8);  // a fat slab is narrower
+  coil = ((k_[0] + 256) * (k_[0] + 768) * 7) >> 12;  // how far each is from the middle, 64ths of an LED
   for (int32_t i = late; i < N_; i++) {
     put(i * T - up[i], off[i], 0, ang[i], tint[i], i ? up[i - 1] - up[i] : 0);
     if (fly.on && fly.at == i) put(i * T, fly.off + ((fly.far * sine(fly.way + TURN / 4)) >> 16), (fly.far * sine(fly.way)) >> 16, fly.ang, fly.tint, 60);
@@ -246,7 +262,7 @@ void draw() {
       if (cut.n == 1 && top >= cut.a[0] && top <= cut.b[0]) {  // it goes on from where the last one ended, as nearly all of them do
         int32_t y = cut.b[0];
         if (near_ > y) {
-          if (b.gap < 200) {
+          if (over && b.gap < 200) {
             const int32_t p = least(most(over, top), near_), q = least(over + b.gap + 34, near_);
             if (p > y) span(y, p, b.top), y = p;
             if (q > y) span(y, q, b.dark), y = q;
