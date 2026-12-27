@@ -9,7 +9,17 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. COSTTEXT
+// Cost. The coat is moved at 1,305 places, sixty times a second, and at each of
+// them the hair is two springs: six multiplies, and two more for how hard a
+// finger still holds it. A frame works out 252 tufts, less those that hang out
+// of sight, at one step a LED, seven multiplies a step, and then draws the hairs
+// of each tuft, eight at most and four where hair is long or curled. A hair costs
+// two multiplies a step and lands on two LEDs, and only the highest stays. The
+// skin is laid down first, four LEDs from two reads. Last comes the panel, two
+// multiplies an LED, because the frame before lingers a little. Nothing is a float
+// but the knobs, libm is called only to build a table in setup(), and nothing is
+// allocated after it. PFMem gives 131 KB: 56 for the places, 25 for the tufts and
+// the hairs, 17 for what is highest on each LED and 32 for the picture so far.
 
 #pragma once
 #include <Arduino.h>
@@ -30,8 +40,8 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667;  // a tick is in microseconds, 60 a second
 constexpr int32_t GX = 29, GY = 45, NODES = GX * GY, EDGE = 24;  // the coat moves at places four LEDs apart, which go on 24 LEDs past the panel, because the hair that grows out there hangs into sight
-constexpr int32_t LX = 12, LY = 21, TUFTS = LX * LY, HAIRS = 10, MOST = 48;  // tufts, the hairs in each, and the most steps a hair is drawn in
-constexpr int32_t LIE = 212 * 256, PUSH = 3000, SHUT = 40, BLOW = 110;  // how flat hair lies, 65536ths; how far off a finger pushes it, 256ths of an LED; ticks between two strokes, and ticks before another tap counts
+constexpr int32_t LX = 12, LY = 21, TUFTS = LX * LY, HAIRS = 8, MOST = 48, ROW = W_ + 2;  // tufts, the hairs in each, and the most steps a hair is drawn in
+constexpr int32_t LIE = 212 * 256, PUSH = 3300, SHUT = 40, BLOW = 110;  // how flat hair lies, 65536ths; how far off a finger pushes it, 256ths of an LED; ticks between two strokes, and ticks before another tap counts
 constexpr uint32_t DYES[4][6] = {  // the coat in its own shade, lit, and at the tips; the undercoat at the skin, along the hair, and where it ends
   {0x042c20, 0x14a048, 0xe0ff80, 0xffd8e8, 0xff60a8, 0xe01080},
   {0x04164c, 0x1070f0, 0xa8f0ff, 0xffe858, 0xff9010, 0xff2c10},
@@ -90,14 +100,14 @@ static void aim() {  // the next stroke: down the coat, in from the side and rou
   if (back & 1) for (int32_t i = 0; i < 2; i++) { const int32_t u = qx[i], v = qy[i]; path(i, qx[3 - i], qy[3 - i]), path(3 - i, u, v); }
   leg = 0, legs = within(64, 92);
 }
-static void press(int32_t X, int32_t Y, int32_t ux, int32_t uy) {  // the finger at X, Y, 256ths of an LED, going the way ux, uy: the hair in its way goes to whichever side is nearer, and is dragged along a little
+static void press(int32_t X, int32_t Y, int32_t ux, int32_t uy) {  // the finger at X, Y, 256ths of an LED, going the way ux, uy: the hair in its way is swept along, and out to whichever side is nearer
   const int32_t r = PUSH + 1280, x0 = clip(((X - r) >> 10) + 6, 0, GX - 1), x1 = clip(((X + r) >> 10) + 7, 0, GX - 1), y1 = clip(((Y + r) >> 10) + 7, 0, GY - 1);
   for (int32_t j = clip(((Y - r) >> 10) + 6, 0, GY - 1); j <= y1; j++) for (int32_t i = x0; i <= x1; i++) {
     Node& n = node[j * GX + i];
     const int32_t dx = (i * 4 - EDGE) * 256 - X, dy = (j * 4 - EDGE) * 256 - Y, h = clip((r - far_(dx, dy)) >> 2, 0, 320);
-    if (h < n.hold || dx * ux + dy * uy < -131072) continue;  // what it has passed it leaves alone
-    const int32_t side = dy * ux - dx * uy > 0 ? 225 : -225;
-    n.px = ux * 100 - uy * side, n.py = uy * 100 + ux * side, n.hold = (int16_t)h;
+    if (h * 8 < n.hold || dx * ux + dy * uy < -131072) continue;  // what it has passed it leaves alone
+    const int32_t side = dy * ux - dx * uy > 0 ? 165 : -165;
+    n.px = ux * 195 - uy * side, n.py = uy * 195 + ux * side, n.hold = (int16_t)(h * 8);
   }
 }
 static void step() {
@@ -113,7 +123,7 @@ static void step() {
     const int32_t r = (BLOW - puff--) * 1800;
     if (r < 24000) for (int32_t j = 0, n = 0; j < GY; j++) for (int32_t i = 0; i < GX; i++, n++) {
       const int32_t dx = i * 4 - EDGE - 32, dy = j * 4 - EDGE - 64, d = imax(1, far_(dx, dy));
-      if (d * 256 < r && d * 256 > r - 5400) node[n].px = (dx * 64000) / d, node[n].py = (dy * 64000) / d, node[n].hold = 330;
+      if (d * 256 < r && d * 256 > r - 5400) node[n].px = (dx * 64000) / d, node[n].py = (dy * 64000) / d, node[n].hold = 2640;
     }
   }
   const int32_t lie = combed();
@@ -121,7 +131,7 @@ static void step() {
   for (int32_t j = 0; j < GY; j++) {
     const int32_t row = sin_(j * 8 + (t_ >> 3)) * 10;
     for (int32_t i = 0; i < GX; i++, n++) {  // the hair is two springs, one on the end of the other, so that the tips come after
-      const int32_t h = imin(256, n->hold), way = lie + ((row + sin_(i * 12 - j * 4 + (t_ >> 2)) * 4) >> 8);
+      const int32_t h = imin(256, n->hold >> 3), way = lie + ((row + sin_(i * 12 - j * 4 + (t_ >> 2)) * 4) >> 8);
       int32_t gx = (cos_(way) * LIE) >> 8, gy = (sin_(way) * LIE) >> 8;
       if (h) gx = mix(gx, n->px, h), gy = mix(gy, n->py, h), n->hold = (int16_t)imax(0, n->hold - n->slow);
       n->mu = ((n->mu + (((gx - n->mx) * 22) >> 8)) * 196) >> 8, n->mv = ((n->mv + (((gy - n->my) * 22) >> 8)) * 196) >> 8;
@@ -135,7 +145,7 @@ static void grow() {
   const int32_t lie = combed();
   for (int32_t i = 0; i < NODES; i++) {
     Node& n = node[i];
-    n.slow = (int16_t)within(2, 4), n.mx = n.tx = (cos_(lie) * LIE) >> 8, n.my = n.ty = (sin_(lie) * LIE) >> 8;
+    n.slow = (int16_t)within(20, 28), n.mx = n.tx = (cos_(lie) * LIE) >> 8, n.my = n.ty = (sin_(lie) * LIE) >> 8;
   }
   for (int32_t j = 0, i = 0; j < LY; j++) for (int32_t c = 0; c < LX; c++, i++) {
     const int32_t x = (c * 9 - 20) * 256 + (j & 1) * 1152 + within(-900, 900), y = (j * 8 - 24) * 256 + within(-900, 900);
@@ -145,7 +155,7 @@ static void grow() {
     t.size = (int16_t)within(200, 320), t.tone = (int16_t)within(0, 7), t.spin = (int16_t)within(0, 90);
     for (Hair *h = hair + i * HAIRS, *end = h + HAIRS; h < end; h++) {
       const int32_t a = within(0, 256), r = within(100, 1550);
-      h->x = (int16_t)((cos_(a) * r) >> 8), h->y = (int16_t)((sin_(a) * r) >> 8), h->shade = (int16_t)(within(6, 13) - (r >> 8)), h->end = (int16_t)((h - hair) & 1 ? within(140, 215) : within(215, 256));
+      h->x = (int16_t)((cos_(a) * r) >> 8), h->y = (int16_t)((sin_(a) * r) >> 8), h->shade = (int16_t)imax(2, within(6, 13) - (r >> 8)), h->end = (int16_t)((h - hair) & 1 ? within(140, 215) : within(215, 256));
       h->node = (int16_t)(clip((y + h->y + EDGE * 256 + 512) >> 10, 0, GY - 1) * GX + clip((x + h->x + EDGE * 256 + 512) >> 10, 0, GX - 1));
     }
   }
@@ -156,10 +166,13 @@ static void dye() {  // 32 shades from the skin to the tips, in eight degrees of
   if (t == dyed) return;
   dyed = t;
   uint32_t c[6];
-  for (int32_t i = 0; i < 6; i++) c[i] = blend(DYES[t >> 8][i], DYES[(t >> 8) + 1][i], t & 255);
+  for (int32_t i = 0; i < 6; i++) c[i] = blend(DYES[t >> 8][i], DYES[(t >> 8) + 1][i], clip(((t & 255) - 48 - i * 24) * 8, 0, 256));  // one colour changes after another, so that there is no muddy half way
   for (int32_t u = 0; u < 32; u++) {
-    const uint32_t under = u < 9 ? blend(c[3], c[4], part(u, 0, 9)) : blend(c[4], c[5], part(u, 9, 16)), over = u < 18 ? blend(c[0], c[1], part(u, 0, 18)) : blend(c[1], c[2], part(u, 18, 31));
-    for (int32_t o = 0; o < 8; o++) ink[o * 32 + u] = u < imin(18, o * 5 - 10) ? under : blend(over, c[0], SHADE[o]);
+    const uint32_t over = u < 18 ? blend(c[0], c[1], part(u, 0, 18)) : blend(c[1], c[2], part(u, 18, 31));
+    for (int32_t o = 0; o < 8; o++) {
+      const int32_t hot = imin(18, o * 5 - 10), v = (u * 16) / imax(1, hot);
+      ink[o * 32 + u] = u < hot ? (v < 7 ? blend(c[3], c[4], part(v, 0, 7)) : blend(c[4], c[5], part(v, 7, 13))) : blend(over, c[0], SHADE[o]);
+    }
   }
   const uint32_t dark = blend(c[0], 0, 90);
   for (int32_t o = 0; o < 256; o++) skin[o] = o < 64 ? dark : o < 112 ? blend(dark, c[5], (o - 64) * 5) : o < 160 ? blend(c[5], c[4], (o - 112) * 5) : blend(c[4], c[3], imin(256, (o - 160) * 4));
@@ -170,7 +183,7 @@ void setup() {
   if (!node) node = (Node*)PFMem::alloc(NODES * sizeof(Node));
   if (!tuft) tuft = (Tuft*)PFMem::alloc(TUFTS * sizeof(Tuft));
   if (!hair) hair = (Hair*)PFMem::alloc(TUFTS * HAIRS * sizeof(Hair));
-  if (!buf) buf = (uint16_t*)PFMem::alloc(W_ * H_ * sizeof(uint16_t));
+  if (!buf) buf = (uint16_t*)PFMem::alloc(ROW * (H_ + 2) * sizeof(uint16_t));
   if (!film) film = (uint32_t*)PFMem::alloc(W_ * H_ * sizeof(uint32_t));
   if (!open_) open_ = (uint8_t*)PFMem::alloc(NODES);
   if (!node || !tuft || !hair || !buf || !film || !open_) return;
@@ -209,15 +222,15 @@ void draw() {
   for (int32_t y = 0; y < H_; y++) {  // the skin first
     const uint8_t* const n = open_ + ((y + EDGE) >> 2) * GX + (EDGE >> 2);
     const int32_t v = (y & 3) * 64;
-    uint16_t* b = buf + y * W_;
+    uint16_t* b = buf + (y + 1) * ROW + 1;
     int32_t l = mix(n[0], n[GX], v);
     for (int32_t i = 1; i <= W_ / 4; i++, b += 4) {
       const int32_t r = mix(n[i], n[i + GX], v), d = r - l;
       b[0] = (uint16_t)l, b[1] = (uint16_t)(l + (d >> 2)), b[2] = (uint16_t)(l + (d >> 1)), b[3] = (uint16_t)(l + ((d * 3) >> 2)), l = r;
     }
   }
-  const int32_t length = k_[1] < 512 ? mix(1300, 4900, k_[1] >> 1) : mix(4900, 7600, k_[1] - 512);  // 256ths of an LED
-  const int32_t wet = imax(0, -k_[0]), curl = imax(0, k_[0]), taper = 215 + ((wet * 25 - curl * 25) >> 8), thin = 256 - ((wet * 170 + curl * 205) >> 8), many = 10 - ((imax(imax(wet * 4, curl * 7), (k_[1] - 512) * 5)) >> 8);
+  const int32_t length = k_[1] < 512 ? mix(1300, 5600, k_[1] >> 1) : mix(5600, 8000, k_[1] - 512);  // 256ths of an LED
+  const int32_t wet = imax(0, -k_[0]), curl = imax(0, k_[0]), taper = 215 + ((wet * 25 - curl * 25) >> 8), thin = 256 - ((wet * 170 + curl * 190) >> 8), extra = imax(0, k_[1] - 512), many = 8 - (imax(imax(wet, curl) * 4 + extra, extra * 4) >> 8);
   Place at[MOST];
   for (int32_t i = 0; i < TUFTS; i++) {
     const Tuft& t0 = tuft[i];
@@ -228,7 +241,7 @@ void draw() {
     if (imax(x0, x0 + ex) < -1536 || imin(x0, x0 + ex) > (W_ + 6) * 256 || imax(y0, y0 + ey) < -1536 || imin(y0, y0 + ey) > (H_ + 6) * 256) continue;
     const int32_t amx = mix(mix(n[0].mx, n[1].mx, u), mix(n[GX].mx, n[GX + 1].mx, u), v), amy = mix(mix(n[0].my, n[1].my, u), mix(n[GX].my, n[GX + 1].my, u), v);
     const uint8_t* const w0 = open_ + t0.node;
-    const int32_t kx = ((amx >> 4) * L) >> 13, ky = ((amy >> 4) * L) >> 13, mine = mix(mix(w0[0], w0[1], u), mix(w0[GX], w0[GX + 1], u), v), reach = far_(ex, ey), m = clip((reach >> 8) + 2 + ((curl * 20) >> 8), 4, MOST), one = 65536 / (m - 1);
+    const int32_t kx = ((amx >> 4) * L) >> 13, ky = ((amy >> 4) * L) >> 13, mine = mix(mix(w0[0], w0[1], u), mix(w0[GX], w0[GX + 1], u), v), reach = far_(ex, ey), m = clip((reach >> 8) + 2 + ((curl * 17) >> 8), 4, MOST), one = 65536 / (m - 1), next = abs(ex) > abs(ey) ? ROW : 1;  // a hair is two LEDs thick, across the way it lies
     const int32_t top = reach * 2 < L && mine > 127 ? 0 : 19;  // a tuft that stands up shows its undercoat to the end
     const int32_t light = clip((-ex - ey) >> 10, -3, 3) + (t0.tone >> 1) - 1;
     int32_t from = m, till = 0;
@@ -242,20 +255,21 @@ void draw() {
       const int32_t ox = h->x, oy = h->y, o = imax(mine, open_[h->node]) >> 5, look = (o << 5) + h->shade;
       for (const Place *a = at + (o ? from : imax(from, m >> 2)), *stop = at + imin(till, (m * h->end) >> 8); a < stop; a++) {  // the root of a hair is out of sight where the coat is shut
         const int32_t x = (a->x + ox * a->wide) >> 16, y = (a->y + oy * a->wide) >> 16;
-        if ((uint32_t)x >= (uint32_t)W_ || (uint32_t)y >= (uint32_t)H_) continue;
-        uint16_t* const p = buf + y * W_ + x;
-        *p = (uint16_t)imax(*p, a->look + look);  // what is higher hides what is lower
+        if ((uint32_t)(x + 1) > (uint32_t)W_ || (uint32_t)(y + 1) > (uint32_t)H_) continue;
+        uint16_t* const p = buf + (y + 1) * ROW + x + 1;
+        const int32_t z = a->look + look;
+        *p = (uint16_t)imax(*p, z), p[next] = (uint16_t)imax(p[next], z - 2);  // what is higher hides what is lower
       }
     }
   }
-  const int32_t slip = 150 - (curl >> 3) - (puff ? 24 : 0), keep = !shown ? 256 : ran > 1 ? slip : (ran * slip * 5) >> 3;  // the last frame lingers a little, or hair this fine would flicker
+  const int32_t slip = 190 - (curl >> 3) - (puff ? 48 : 0), keep = !shown ? 256 : ran > 1 ? slip : (ran * slip * 5) >> 3;  // the last frame lingers a little, or hair this fine would flicker
   const uint32_t rest = 256 - keep;
   shown = true, ran = 0;
-  const uint16_t* z = buf;
   uint32_t* f = film;
   uint32_t warm[512], cool[512];
   for (int32_t i = 0; i < 512; i++) { const uint32_t c = i < 256 ? skin[i] : ink[i - 256]; warm[i] = (c & 0xff00ffu) * keep + 0x800080u, cool[i] = (c & 0xff00u) * keep + 0x8000u; }  // red and blue go in one number, green in another
-  for (int32_t y = 0; y < H_; y++) for (int32_t x = 0; x < W_; x++, z++, f++) {
+  for (int32_t y = 0; y < H_; y++) for (int32_t x = 0; x < W_; x++, f++) {
+    const uint16_t* const z = buf + (y + 1) * ROW + x + 1;
     const int32_t c = *z < 256 ? *z : 256 | (*z & 255);
     const uint32_t v = (((*f & 0xff00ffu) * rest + warm[c]) >> 8 & 0xff00ffu) | (((*f & 0xff00u) * rest + cool[c]) >> 8 & 0xff00u);
     *f = v;
