@@ -26,7 +26,7 @@
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, TICK = 16667, MOST = 80; // a tick is in microseconds, 60 a second; columns at most
-const GAP = 50 * 64, ROW = 2771, R = 25 * 64, EYE = 420; // from flower to flower and from row to row, how far a petal reaches and how big the middle is, 64ths of an LED
+const GAP = 64 * 64, ROW = 3547, R = 25 * 64, EYE = 420; // from flower to flower and from row to row, how far a petal reaches and how big the middle is, 64ths of an LED
 const DEEP = [80, 200, 420, 660, 960]; // how much further off the ground is than the flowers, 256ths, at each stop of the second knob
 const PAINT = [ // four sets: the ground, what the feet stand in, and for three flowers the petals, the middle, and the column in the shade and in the light
   0x140a48, 0x160a4c, 0xff2a84, 0xffd84a, 0x7a18b0, 0xb838e0, 0xffc814, 0xe83a20, 0xa80c5c, 0xf0307c, 0x20d4e4, 0xfff4d0, 0x2040c8, 0x2c84f0,
@@ -191,10 +191,10 @@ function plan(s) { // where everything is in the next picture
   s.ground = blend(blend(PAINT[gs * 14], PAINT[gs * 14 + 14], kp - gs * 256), PAINT[gs * 14 + 1], murk);
   s.vx = vx, s.vy = vy, s.z = z, s.wind = wind;
   const reach = 256 + ((z * LOW) >> 8), ra = over(65536, reach), wide = R + 64;
-  const j0 = Math.max(-9, over(vy - 4096 - over8(vy, reach) - wide, ROW)), j1 = Math.min(9, over(vy - 4096 + over8(8192 - vy, reach) + wide, ROW)), i0 = Math.max(-7, over(vx - over8(vx, reach) - wide, GAP) - 1), i1 = Math.min(9, over(vx + over8(4096 - vx, reach) + wide, GAP)); // the seats there is any of to be seen
+  const j0 = Math.max(-9, over(vy - 4096 - over8(vy, reach) - wide, ROW)), j1 = Math.min(9, over(vy - 4096 + over8(8192 - vy, reach) + wide, ROW)), i0 = Math.max(-7, over(vx - 2048 - over8(vx, reach) - wide, GAP) - 1), i1 = Math.min(7, over(vx - 2048 + over8(4096 - vx, reach) + wide, GAP)); // the seats there is any of to be seen
   let n = 0;
   for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-    const x = i * GAP + (j & 1 ? GAP >> 1 : 0), y = 4096 + j * ROW, c = (((i - (j >> 1) - j) % 3) + 3) % 3, no = hash(i * 73 + j * 1031);
+    const x = 2048 + i * GAP + (j & 1 ? GAP >> 1 : 0), y = 4096 + j * ROW, c = (((i - (j >> 1) - j) % 3) + 3) % 3, no = hash(i * 73 + j * 1031);
     const h = high(s, s.how, i, j, c, no), h0 = s.mix < 256 ? high(s, s.was, i, j, c, no) : h, down = clip(h0 + (((h - h0) * s.mix) >> 8), 0, 156);
     const at = 256 + ((z * down) >> 8), aa = over(65536, at), rx = x - vx, ry = y - vy;
     const xt = vx + over8(rx, aa), yt = vy + over8(ry, aa), rt = over8(R, aa) + 32, xf = vx + over8(rx, ra), yf = vy + over8(ry, ra), rf = over8(R, ra) + 32;
@@ -290,15 +290,15 @@ function paint(s, y0, y1) {
       const a = A[q], dy = Math.abs(Y - a.yt);
       if (!a.shown || dy >= a.rt) continue;
       const { at, aa, c, e, down } = a, half_ = over8(CHORD[Math.min(25, (dy * at) >> 14)], aa) + 40, xs = Math.max(0, (a.xt - half_ + 31) >> 6), xe = Math.min(W - 1, (a.xt + half_ - 32) >> 6);
-      const lx = (xs * 64 + 32 - vx) * at + (vx - a.x) * 256, ly = ey * at + (vy - a.y) * 256, du = (at * c) >> 8, dv = (at * e) >> 8, far = Math.min(126, (at >> 5) + 6), k = a.up - 256 + down, k2 = k <= 0 ? 0 : k > 103 ? 1 << 30 : 16 * k * k;
+      const lx = (xs * 64 + 32 - vx) * at + (vx - a.x) * 256, ly = ey * at + (vy - a.y) * 256, du = (at * c) >> 8, dv = (at * e) >> 8, far = Math.min(126, (at >> 5) + 6), k = a.up - 256 + down, fresh = k > 103, both = k > 0 && !fresh, old = ((256 - over(k * 256, 103)) >> 2) ** 2, young = (over(k * 256, 103) >> 2) ** 2;
       let u = ((lx >> 4) * c - (ly >> 4) * e) >> 10, v = ((lx >> 4) * e + (ly >> 4) * c) >> 10;
       for (let x = xs; x <= xe; x++, u += du, v += dv) {
         if (id[x] < q) continue; // something nearer is in the way
         const cell = ((v >> 13) + 59) * G + (u >> 13) + 59, g = edge[cell], tn = tone[cell], rem = left[x];
         if (g > far) continue;
-        let col = hue[a.hue + tn + (k2 >> 30 ? 17 : 0)];
-        if (!tn || (k2 && !(k2 >> 30))) { // in the middle of it, or the new paint is spreading
-          const d2 = (u >> 10) * (u >> 10) + (v >> 10) * (v >> 10), p = a.hue + (d2 < k2 ? 17 : 0);
+        let col = hue[a.hue + tn + (fresh ? 17 : 0)];
+        if (!tn || both) { // in the middle of it, or the new paint is opening inside it, a small flower of its own
+          const d2 = (u >> 10) * (u >> 10) + (v >> 10) * (v >> 10), p = a.hue + (fresh || (both && g < 0 && d2 * old < g * g * young) ? 17 : 0);
           col = hue[p + tn];
           if (d2 < 14000) col = blend(hue[p + 16], col, clip((((d2 - 11025) * 5 * aa) >> 14) + 128, 0, 256));
         }

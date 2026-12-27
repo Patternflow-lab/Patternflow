@@ -31,7 +31,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, MOST = 80;  // a tick is in microseconds, 60 a second; columns at most
-constexpr int32_t G_ = 118, GAP = 50 * 64, ROW = 2771, R_ = 25 * 64, EYE = 420;  // from flower to flower and from row to row, how far a petal reaches and how big the middle is, 64ths of an LED
+constexpr int32_t G_ = 118, GAP = 64 * 64, ROW = 3547, R_ = 25 * 64, EYE = 420;  // from flower to flower and from row to row, how far a petal reaches and how big the middle is, 64ths of an LED
 constexpr int32_t DEEP_[5] = {80, 200, 420, 660, 960};  // how much further off the ground is than the flowers, 256ths, at each stop of the second knob
 constexpr uint32_t PAINT[56] = {  // four sets: the ground, what the feet stand in, and for three flowers the petals, the middle, and the column in the shade and in the light
   0x140a48, 0x160a4c, 0xff2a84, 0xffd84a, 0x7a18b0, 0xb838e0, 0xffc814, 0xe83a20, 0xa80c5c, 0xf0307c, 0x20d4e4, 0xfff4d0, 0x2040c8, 0x2c84f0,
@@ -255,10 +255,10 @@ static void plan() {  // where everything is in the next picture
   const int32_t kp = (most_(0, k_[3] - 16) * 205) >> 6, gs = least(2, kp >> 8), murk = least(256, z);
   ground = blend(blend(PAINT[gs * 14], PAINT[gs * 14 + 14], kp - gs * 256), PAINT[gs * 14 + 1], murk);
   const int32_t reach = 256 + ((z * LOW_) >> 8), ra = 65536 / reach, wide = R_ + 64;
-  const int32_t j0 = most_(-9, (vy - 4096 - over8(vy, reach) - wide) / ROW), j1 = least(9, (vy - 4096 + over8(8192 - vy, reach) + wide) / ROW), i0 = most_(-7, (vx - over8(vx, reach) - wide) / GAP - 1), i1 = least(9, (vx + over8(4096 - vx, reach) + wide) / GAP);  // the seats there is any of to be seen
+  const int32_t j0 = most_(-9, (vy - 4096 - over8(vy, reach) - wide) / ROW), j1 = least(9, (vy - 4096 + over8(8192 - vy, reach) + wide) / ROW), i0 = most_(-7, (vx - 2048 - over8(vx, reach) - wide) / GAP - 1), i1 = least(7, (vx - 2048 + over8(4096 - vx, reach) + wide) / GAP);  // the seats there is any of to be seen
   int32_t n = 0;
   for (int32_t j = j0; j <= j1; j++) for (int32_t i = i0; i <= i1; i++) {
-    const int32_t x = i * GAP + (j & 1 ? GAP >> 1 : 0), y = 4096 + j * ROW, c = (((i - (j >> 1) - j) % 3) + 3) % 3;
+    const int32_t x = 2048 + i * GAP + (j & 1 ? GAP >> 1 : 0), y = 4096 + j * ROW, c = (((i - (j >> 1) - j) % 3) + 3) % 3;
     const uint32_t no = hash(i * 73 + j * 1031);
     const int32_t h = high(how, i, j, c, no), h0 = mix < 256 ? high(was_, i, j, c, no) : h, down = clip(h0 + (((h - h0) * mix) >> 8), 0, 156);
     const int32_t at = 256 + ((z * down) >> 8), aa = 65536 / at, rx = x - vx, ry = y - vy;
@@ -374,8 +374,8 @@ static void paint(int32_t y0, int32_t y1) {
       const int32_t dy = mag(Y - a.yt);
       if (dy >= a.rt) continue;
       const int32_t at = a.at, aa = a.aa, c = a.c, e = a.e, wide = over8(CHORD[least(25, (dy * at) >> 14)], aa) + 40, xs = most_(0, (a.xt - wide + 31) >> 6), xe = least(W_ - 1, (a.xt + wide - 32) >> 6);
-      const int32_t lx = (xs * 64 + 32 - vx_) * at + (vx_ - a.x) * 256, ly = ey * at + (vy - a.y) * 256, du = (at * c) >> 8, dv = (at * e) >> 8, far = least(126, (at >> 5) + 6), k = a.up - 256 + a.down, k2 = k <= 0 ? 0 : k > 103 ? 1 << 30 : 16 * k * k;
-      const bool fresh = k2 >> 30, both = k2 && !fresh;
+      const int32_t lx = (xs * 64 + 32 - vx_) * at + (vx_ - a.x) * 256, ly = ey * at + (vy - a.y) * 256, du = (at * c) >> 8, dv = (at * e) >> 8, far = least(126, (at >> 5) + 6), k = a.up - 256 + a.down, part = k * 256 / 103, old = ((256 - part) >> 2) * ((256 - part) >> 2), young = (part >> 2) * (part >> 2);
+      const bool fresh = k > 103, both = k > 0 && !fresh;
       const uint32_t *const paint_ = hue + a.hue, *const now = paint_ + (fresh ? 17 : 0);
       int32_t u = ((lx >> 4) * c - (ly >> 4) * e) >> 10, v = ((lx >> 4) * e + (ly >> 4) * c) >> 10;
       for (int32_t x = xs; x <= xe; x++, u += du, v += dv) {
@@ -384,8 +384,8 @@ static void paint(int32_t y0, int32_t y1) {
         if (g > far) continue;
         const int32_t tn = tone[o], rem = left_[x];
         uint32_t col = now[tn];
-        if (!tn || both) {  // in the middle of it, or the new paint is spreading
-          const int32_t d2 = (u >> 10) * (u >> 10) + (v >> 10) * (v >> 10), p = d2 < k2 ? 17 : 0;
+        if (!tn || both) {  // in the middle of it, or the new paint is opening inside it, a small flower of its own
+          const int32_t d2 = (u >> 10) * (u >> 10) + (v >> 10) * (v >> 10), p = fresh || (both && g < 0 && d2 * old < g * g * young) ? 17 : 0;
           col = paint_[p + tn];
           if (d2 < 14000) col = blend(paint_[p + 16], col, clip((((d2 - 11025) * 5 * aa) >> 14) + 128, 0, 256));
         }
