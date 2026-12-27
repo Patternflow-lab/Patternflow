@@ -39,7 +39,7 @@ constexpr uint32_t PAINT[56] = {  // four sets: the ground, what the feet stand 
   0xffe2cc, 0x30104c, 0xe41c3c, 0xffd23a, 0x7c1068, 0xc01c70, 0x1c50e0, 0xffffff, 0x2c1c94, 0x3c58e8, 0x0c9068, 0xffd23a, 0x04485c, 0x0c8c90,
   0x080318, 0x080318, 0x7438ff, 0x58f8ff, 0x24108c, 0x3c40e8, 0x18c0ff, 0xffffff, 0x103c9c, 0x1484d0, 0xff48b8, 0xfff080, 0x6c1488, 0xb42cc0,
 };
-constexpr int32_t KX = 44, KY = 80, SPOKES = 4 * KX + 4 * KY, MANY = 8, LOW_ = 160;  // the lines of sight run out from the eye like spokes, 88 a side to the left and right and 160 up and down; columns at most on a spoke; how far down anything is seen, 256ths
+constexpr int32_t KX = 44, KY = 80, SPOKES = 4 * KX + 4 * KY, MANY = 8, STEPS = 148, LOW_ = 160;  // the lines of sight run out from the eye like spokes, 88 a side to the left and right and 160 up and down; columns at most on a spoke; LEDs at most along it; how far down anything is seen, 256ths
 constexpr int32_t NO_ = 9999, CELLS = 3200, HALF_ = 56, NONE = 255;  // whose side an LED sees is its place in the order
 enum { FLAT, OUT_, ROUND_, BACK };
 constexpr int32_t TIME[4] = {12, 54, 236, 44};
@@ -47,15 +47,17 @@ constexpr int32_t TIME[4] = {12, 54, 236, 44};
 float petalsK = 0.0f, depthK = 2.0f, twistK = 0.0f, paintK = 0.06f;  // where the Lab opens them
 
 struct Column { int32_t key, x, y, down, spin, lie, at, aa, xt, yt, rt, up, c, e; uint8_t c0, c1; bool shown; int16_t hue; };
-struct Meeting { uint16_t meet, top, foot; int16_t end, mid, way, cell; uint8_t who, light; };  // a column on a spoke
+struct Meeting { uint16_t meet, top, foot, end; int16_t way, cell; uint8_t who, light; };  // a column on a spoke
 static Column col_[MOST];
 static uint8_t order[MOST], count_[SPOKES], id_[FRAME_W];
 static int16_t ATN[257], SEC[257], CHORD[26], LITE[256], FOG[257], REACH[256], SLOPE[256], FALL[256];  // the angle and the length of a slope of so many 256ths; half the round's width so far from its middle; how much light a side that faces that way gets; how dark it is so far down; and round one petal, how far it reaches, which way its edge faces and how much nearer the edge is than it looks along the ray
 static int16_t COS_[SPOKES], SIN_[SPOKES], LONG_[SPOKES], DIR_[SPOKES];  // which way each spoke runs, how much of it is across or down, whichever is more, and its angle
+static int32_t AWAY[SPOKES], lo_[SPOKES], hi_[SPOKES], stop_[SPOKES];  // one over how much it leans, 256ths; from where to where something is in the way; and where it is off the panel
 static int8_t* EDGE = nullptr;  // one flower, a cell to every half LED: how far it is to its edge in 16ths of an LED, less inside; how light the petal is; and which way the nearest edge faces
 static uint8_t *TONE = nullptr, *FACING = nullptr, *TURNED = nullptr;
 static int16_t *INTO = nullptr, *OUTOF = nullptr;
 static Meeting* met = nullptr;
+static uint8_t* SEEN = nullptr;  // which of them each LED along a spoke sees, 8 more if it is the flower and not the side
 static uint32_t* px_ = nullptr;  // the picture that is being made
 static uint32_t SIDE_[12 * 64], FACE_[12 * 16], row_[W_], lit_[W_], hue[MOST * 34], ground = 0;
 static int32_t left_[W_], INV[W_], drawn = -1, n_ = 0, vx = 0, vy = 0, z_ = 0, wind = 0;
@@ -104,7 +106,7 @@ static void make() {
   }
   for (int32_t i = 0; i < SPOKES; i++) {
     const int32_t side = i < 2 * KX ? 0 : i < 2 * KX + 2 * KY ? 1 : i < 4 * KX + 2 * KY ? 2 : 3, k = side & 1 ? KY : KX, m = i - (side > 2 ? 4 * KX + 2 * KY : side > 1 ? 2 * KX + 2 * KY : side ? 2 * KX : 0) - k, s = (2 * m + 1) * 8192 / k, l = root((uint32_t)(268435456 + s * s)), f = 268435456 / l, g = (s * f) >> 14;
-    LONG_[i] = (int16_t)f, DIR_[i] = (int16_t)((side * 1024 + ATN[mag(s) >> 6] * (s < 0 ? -1 : 1)) & 4095);
+    LONG_[i] = (int16_t)f, AWAY[i] = 4194304 / mag(s), DIR_[i] = (int16_t)((side * 1024 + ATN[mag(s) >> 6] * (s < 0 ? -1 : 1)) & 4095);
     COS_[i] = (int16_t)(side == 0 ? f : side == 1 ? -g : side == 2 ? -f : g), SIN_[i] = (int16_t)(side == 0 ? g : side == 1 ? f : side == 2 ? -g : -f);
   }
 }
@@ -146,8 +148,9 @@ void setup() {
   if (!INTO) INTO = (int16_t*)PFMem::alloc(4 * CELLS);
   if (!OUTOF) OUTOF = (int16_t*)PFMem::alloc(4 * CELLS);
   if (!met) met = (Meeting*)PFMem::alloc(sizeof(Meeting) * SPOKES * MANY);
+  if (!SEEN) SEEN = (uint8_t*)PFMem::alloc(SPOKES * STEPS);
   if (!px_) px_ = (uint32_t*)PFMem::alloc(4 * W_ * H_);
-  if (!EDGE || !TONE || !FACING || !TURNED || !INTO || !OUTOF || !met || !px_) return;
+  if (!EDGE || !TONE || !FACING || !TURNED || !INTO || !OUTOF || !met || !SEEN || !px_) return;
   if (!made) make(), made = true;
   first = true, drawn = -1, n_ = 0, half_ = false;
   acc = t_ = at_ = act = tip = from_ = from2 = shut = ink = 0;
@@ -253,8 +256,12 @@ static void plan() {  // where everything is in the next picture
     }
   }
   n_ = n;
-  for (int32_t i = 0; i < SPOKES; i++) count_[i] = 0;
   if (z < 8) return;
+  const int32_t across[4] = {4096 - vx, 8192 - vy, vx, vy};  // how far a spoke runs before it is off the panel
+  for (int32_t i = 0; i < SPOKES; i++) {
+    const int32_t side = i < 2 * KX ? 0 : i < 2 * KX + 2 * KY ? 1 : i < 4 * KX + 2 * KY ? 2 : 3, on = DIR_[i] > side * 1024 && DIR_[i] < side * 1024 + 512 ? side + 1 : side + 3;
+    count_[i] = 0, lo_[i] = hi_[i] = 0, stop_[i] = least(across[side], (across[on & 3] * AWAY[i]) >> 8) + 64;
+  }
   for (int32_t q = 0; q < n; q++) {  // the nearest first, set down on each spoke that runs into it where the spoke goes in and comes out
     const Column& a = col_[order[q]];
     const int32_t rx = a.x - vx, ry = a.y - vy, far = root((uint32_t)a.key) * 2;
@@ -267,16 +274,50 @@ static void plan() {  // where everything is in the next picture
     for (; many > 0; many--, k = k + 1 == SPOKES ? 0 : k + 1) {
       const int32_t c = COS_[k], e = SIN_[k], w = (rx * e - ry * c) >> 14;
       if (w <= -R_ || w >= R_) continue;
-      const int32_t mid = (rx * c + ry * e) >> 14, f = LONG_[k], j = ((w + R_) >> 6) * 64, way = (((DIR_[k] + a.lie) * petals_) >> 6) & 63;
+      const int32_t mid = (rx * c + ry * e) >> 14, f = LONG_[k], j = ((w + R_) >> 6) * 64, way = (((DIR_[k] + a.lie) * petals_) >> 6) & 63, near = CHORD[mag(w) >> 6];
       for (int32_t p = 0; p < 2; p++) {
         const int32_t o = p * CELLS + j + way, d = INTO[o];
-        if ((d == NO_ && (p || !wind)) || count_[k] == MANY) break;
+        if (d == NO_ && (p || !wind)) break;
+        const int32_t at = most_(0, ((mid + (d == NO_ ? 0 : d)) * f) >> 14), meet = wind ? most_(0, ((mid - ((near * 200) >> 8)) * f) >> 14) : at, end = d == NO_ ? 0 : ((mid + OUTOF[o]) * f) >> 14;
+        const int32_t foot = over8(wind ? most_(0, ((mid - near) * f) >> 14) : at, ra), top = over8(at, a.aa), last = most_(top, over8(most_(0, end), a.aa)), lo = lo_[k], hi = hi_[k];
+        if (foot >= stop_[k] || (foot >= lo && last <= hi) || count_[k] == MANY) continue;  // off the panel, or all of it behind something
+        if (!wind) { if (!hi) lo_[k] = foot, hi_[k] = last; else if (foot <= hi && last >= lo) lo_[k] = least(lo, foot), hi_[k] = most_(hi, last); }
         Meeting& b = met[k * MANY + count_[k]++];
-        const int32_t meet = most_(0, ((mid + (d == NO_ ? 0 : d)) * f) >> 14), end = d == NO_ ? 0 : ((mid + OUTOF[o]) * f) >> 14;
-        b.who = (uint8_t)q, b.meet = (uint16_t)meet, b.top = (uint16_t)over8(meet, a.aa), b.foot = (uint16_t)over8(wind ? most_(0, ((mid - CHORD[mag(w) >> 6]) * f) >> 14) : meet, ra), b.end = (int16_t)(over8(most_(0, end), a.aa) - 72);
-        b.light = (uint8_t)LITE[(TURNED[o] + (DIR_[k] >> 4)) & 255], b.way = (int16_t)(DIR_[k] + (a.spin & 4095)), b.cell = (int16_t)(p * CELLS + j), b.mid = (int16_t)mid;
+        b.who = (uint8_t)q, b.meet = (uint16_t)meet, b.top = (uint16_t)top, b.foot = (uint16_t)foot, b.end = (uint16_t)last;
+        b.light = (uint8_t)LITE[(TURNED[o] + (DIR_[k] >> 4)) & 255], b.way = (int16_t)(DIR_[k] + (a.spin & 4095)), b.cell = (int16_t)(p * CELLS + j);
       }
     }
+  }
+  const int32_t part[4] = {(32 - vx) & 63, (32 - vy) & 63, (vx - 32) & 63, (vy - 32) & 63};  // the LEDs are this much off whole steps from the eye
+  for (int32_t i = 0; i < SPOKES; i++) {  // from the furthest to the nearest
+    const int32_t side = i < 2 * KX ? 0 : i < 2 * KX + 2 * KY ? 1 : i < 4 * KX + 2 * KY ? 2 : 3, all = least(STEPS, (stop_[i] >> 6) + 1), f = 63 - part[side];
+    uint8_t* const o = SEEN + i * STEPS;
+    for (int32_t d = 0; d < all; d++) o[d] = (uint8_t)NONE;
+    for (int32_t c = count_[i] - 1; c >= 0; c--) {
+      const Meeting& b = met[i * MANY + c];
+      const int32_t d0 = (b.foot + f + 1) >> 6, d1 = least(all, (b.top + f) >> 6), d2 = most_(0, (b.top + f + 72) >> 6), d3 = least(all, (b.end + f - 72) >> 6);
+      for (int32_t d = d0; d < d1; d++) o[d] = (uint8_t)c;
+      for (int32_t d = d2; d < d3; d++) o[d] = (uint8_t)(c + 8);
+    }
+  }
+}
+static inline void look(int32_t x, int32_t k, int32_t m, int32_t inv, int32_t zi) {  // whose side an LED sees, and how light it is
+  const int32_t c = SEEN[k * STEPS + (m >> 6)];
+  if (c == NONE) return;
+  const Meeting* b = met + k * MANY + (c & 7);
+  if (c > 7) { id_[x] = b->who, lit_[x] = SIDE_[col_[order[b->who]].c0 * 64 + 24]; return; }
+  for (const Meeting* const e = met + k * MANY + count_[k]; b < e; b++) {
+    if (m >= b->top || m <= b->foot) continue;
+    const Column& a = col_[order[b->who]];
+    const int32_t deep = clip(((((b->meet * inv) >> 10) - 4096) * zi) >> 16, a.down, 256);
+    int32_t li = b->light;
+    if (wind) {  // it has turned by the time the line gets there
+      const int32_t o = b->cell + ((((b->way - ((wind * deep) >> 8)) * petals_) >> 6) & 63);
+      if (INTO[o] == NO_) continue;
+      li = LITE[(TURNED[o] + (DIR_[k] >> 4)) & 255];
+    }
+    id_[x] = b->who, lit_[x] = SIDE_[(a.up > 256 - deep ? a.c1 : a.c0) * 64 + clip((((256 - FOG[deep]) * (66 + li)) >> 10) - (most_(0, 24 - deep + a.down) >> 1), 0, 63)];
+    return;
   }
 }
 static void paint(int32_t y0, int32_t y1) {
@@ -284,32 +325,12 @@ static void paint(int32_t y0, int32_t y1) {
   for (int32_t x = 0; x < W_; x++) INV[x] = 4194304 / most_(8, mag(x * 64 + 32 - vx));
   for (int32_t y = y0; y < y1; y++) {
     const int32_t Y = y * 64 + 32, ey = Y - vy, my = mag(ey), iy = 4194304 / most_(8, my);
-    for (int32_t x = 0; x < W_; x++) {  // whose side
-      row_[x] = 0, left_[x] = 256, id_[x] = (uint8_t)NONE;
-      if (!zi) continue;
-      const int32_t ex = x * 64 + 32 - vx, mx = mag(ex);
-      const bool tall = mx < my;
-      const int32_t m = tall ? my : mx, inv = tall ? iy : INV[x];
-      const int32_t k = tall ? (ey > 0 ? 2 * KX + KY + ((-ex * iy * KY) >> 22) : 4 * KX + 3 * KY + ((ex * iy * KY) >> 22)) : ex > 0 ? KX + ((ey * inv * KX) >> 22) : 3 * KX + 2 * KY + ((-ey * inv * KX) >> 22);
-      for (const Meeting *b = met + k * MANY, *const e = b + count_[k]; b < e; b++) {
-        const int32_t top = b->top;
-        if (m >= top) {  // on the flower, or past it
-          if (m > top + 72 && m < b->end) { id_[x] = b->who, lit_[x] = SIDE_[col_[order[b->who]].c0 * 64 + 24]; break; }
-          continue;
-        }
-        if (m <= b->foot) continue;
-        const Column& a = col_[order[b->who]];
-        int32_t deep = ((((b->meet * inv) >> 10) - 4096) * zi) >> 16, li = b->light;
-        if (wind) {  // it has turned by the time the line gets there, so look again, twice
-          int32_t o = 0, d = 0;
-          for (int32_t i = 0; i < 2 && d != NO_; i++) { o = b->cell + ((((b->way - ((wind * deep) >> 8)) * petals_) >> 6) & 63), d = INTO[o]; if (d != NO_) deep = clip((((((((b->mid + d) * LONG_[k]) >> 14) * inv) >> 10) - 4096) * zi) >> 16, a.down, 256); }
-          if (d == NO_ || deep > LOW_) continue;
-          li = LITE[(TURNED[o] + (DIR_[k] >> 4)) & 255];
-        }
-        const int32_t t = clip((((256 - FOG[deep]) * (66 + li)) >> 10) - (most_(0, 24 - deep + a.down) >> 1), 0, 63);
-        id_[x] = b->who, lit_[x] = SIDE_[(a.up > 256 - deep ? a.c1 : a.c0) * 64 + t];
-        break;
-      }
+    for (int32_t x = 0; x < W_; x++) row_[x] = 0, left_[x] = 256, id_[x] = (uint8_t)NONE;
+    if (zi) {  // whose side: the spokes that run more across than down to the left, the ones that run more down, and the ones to the right
+      const int32_t xl = clip((vx - my + 31) >> 6, 0, W_), xr = clip((vx + my + 31) >> 6, xl, W_), dy = (ey > 0 ? -KY : KY) * iy, ky = ey > 0 ? 2 * KX + KY : 4 * KX + 3 * KY;
+      for (int32_t x = 0; x < xl; x++) look(x, 3 * KX + 2 * KY + ((-ey * KX * INV[x]) >> 22), vx - x * 64 - 32, INV[x], zi);
+      for (int32_t x = xl; x < xr; x++) look(x, ky + (((x * 64 + 32 - vx) * dy) >> 22), my, iy, zi);
+      for (int32_t x = xr; x < W_; x++) look(x, KX + ((ey * KX * INV[x]) >> 22), x * 64 + 32 - vx, INV[x], zi);
     }
     for (int32_t q = 0; q < n_; q++) {  // the flowers
       const Column& a = col_[order[q]];
