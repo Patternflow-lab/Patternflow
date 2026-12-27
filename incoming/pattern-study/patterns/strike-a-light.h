@@ -40,16 +40,16 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 33333, GW = 34, GH = 66, CELLS = GW * GH;  // a tick is in microseconds, 30 a second; a cell is two LEDs square, with a rim of one cell round the panel
 constexpr int32_t DEEP = 3, FAR_ = -30000, DONE = 7168, GONE = 3584, KINDS = 6, MOST = 24;  // sheets alight at once; paper no fire is near; as burnt as is worth counting; far enough past the edge to be clear of it
-constexpr int16_t PILE[3][KINDS][6] = {  // three piles of six sheets, a deep one and a light one by turns: hue, 256 to a sixth of the wheel, then how strong and how bright, at the top of the panel and at the bottom
-  {{930, 225, 180, 1030, 232, 140}, {1440, 150, 255, 1390, 180, 252}, {770, 235, 150, 825, 238, 118}, {1140, 95, 255, 1095, 155, 240}, {1240, 190, 160, 1300, 205, 125}, {610, 95, 250, 680, 145, 220}},
-  {{960, 240, 150, 1055, 240, 112}, {1450, 210, 255, 1390, 210, 240}, {775, 240, 122, 830, 240, 92}, {1165, 150, 255, 1110, 170, 230}, {1250, 225, 140, 1310, 228, 105}, {620, 175, 238, 690, 195, 200}},
-  {{1000, 235, 70, 1060, 235, 45}, {1400, 205, 168, 1350, 205, 130}, {780, 235, 60, 830, 235, 40}, {1160, 185, 172, 1110, 190, 134}, {1260, 230, 68, 1310, 230, 45}, {620, 205, 145, 680, 210, 110}},
+constexpr int16_t PILE[3][KINDS][6] = {  // three piles of six sheets, a deep one and a lit one by turns: hue, 256 to a sixth of the wheel, then how strong and how bright, at the top of the panel and at the bottom
+  {{985, 232, 96, 1040, 236, 56}, {1180, 205, 205, 1215, 220, 140}, {860, 238, 88, 905, 240, 52}, {925, 215, 225, 985, 225, 165}, {1262, 235, 84, 1300, 235, 50}, {788, 238, 200, 830, 240, 135}},
+  {{985, 228, 145, 1035, 232, 102}, {1175, 175, 245, 1205, 195, 200}, {855, 232, 135, 900, 236, 95}, {915, 190, 250, 970, 205, 215}, {1258, 225, 135, 1295, 228, 95}, {785, 215, 235, 825, 225, 180}},
+  {{960, 150, 215, 1010, 170, 185}, {1140, 72, 255, 1165, 105, 250}, {840, 150, 205, 880, 170, 172}, {890, 80, 255, 940, 115, 250}, {1225, 130, 205, 1255, 155, 172}, {770, 75, 250, 810, 110, 232}},
 };
 constexpr int32_t SPAN[8] = {300, 256, 210, 182, 163, 149, 138, 128};  // how far the fire goes in a sheet with so many holes, so that every sheet lasts as long
 struct Edge { int32_t d; uint32_t c; int32_t creep, run; };
 constexpr int32_t EDGES = 13;
 constexpr Edge EDGE[EDGES] = {  // the edge of a sheet, from the paper to what lies under it: 256ths of an LED, a colour, and how much of it while the fire creeps and while it runs
-  {-2048, 0x200018, 0, 0}, {-1100, 0x200018, 0, 0}, {-600, 0x240014, 0, 20}, {-360, 0x380818, 104, 176}, {-120, 0xc82818, 200, 250}, {60, 0xf86818, 250, 256}, {260, 0xffb850, 230, 256},
+  {-2048, 0x801008, 0, 0}, {-1100, 0x801008, 0, 0}, {-430, 0xa01808, 0, 16}, {-290, 0xb81c08, 100, 180}, {-120, 0xd83018, 200, 250}, {60, 0xf86818, 250, 256}, {260, 0xffb850, 230, 256},
   {520, 0xfff0c0, 120, 256}, {800, 0xffa040, 90, 250}, {1080, 0xff9850, 70, 150}, {1320, 0xffc8a0, 40, 80}, {1600, 0xffd8c0, 16, 34}, {1980, 0xffd8c0, 0, 0},
 };
 
@@ -159,11 +159,11 @@ static void burn(Sheet& l, int32_t climb, int32_t rag, int32_t holes) {
   int16_t* b = l.b;
   const int32_t w = abs(climb), fast = 270 + ((w * 330) >> 8), slow = 242 - ((w * 212) >> 8), U = climb < 0 ? slow : fast, D = climb < 0 ? fast : slow;
   const int32_t amp = rag < 0 ? mix(92, 0, -rag) : mix(92, 150, rag), a = l.age++;
-  int32_t v = a < 10 ? 400 : a < 20 ? ramp(400, 44, a, 10, 10) : a < 55 ? 44 : a < 90 ? ramp(44, 216, a, 55, 35) : 216;  // it punches through, creeps for a second, then runs, 256ths of an LED a tick
+  int32_t v = a < 10 ? 400 : a < 20 ? ramp(400, 64, a, 10, 10) : a < 40 ? 64 : a < 72 ? ramp(64, 216, a, 40, 32) : 216;  // it punches through, creeps for the rest of a second, then runs, 256ths of an LED a tick
   const bool blow = a < 20 || l.leap;  // both of those go the same way on every side, and a sheet that has been alight for four seconds gives way everywhere at once
   const int32_t old = clip(a - 130, 0, 200);
   if (l.leap) v = imax(v, l.leap * 20), l.leap--;
-  else if (a < 10 || a >= 55) v = imin(400, (v * SPAN[holes - 1]) >> 8);
+  else if (a < 10 || a >= 40) v = imin(400, (v * SPAN[holes - 1]) >> 8);
   l.pace = v, l.heat += ((imin(256, 90 + v) - l.heat) * 74) >> 8;
   int32_t burnt = 0, low = 32767;
   for (int32_t x = 0; x < GW; x++) row[x] = b[GW + x];
@@ -177,7 +177,7 @@ static void burn(Sheet& l, int32_t climb, int32_t rag, int32_t holes) {
       else {
         const int32_t right = x < GW - 2 ? b[c + 1] : was, down = y < GH - 2 ? b[c + GW] : was;  // the four round it as they were before this tick
         const int32_t gx = imax(imax(left, right) - was, 0), gy = imax(imax(((down - was) * U) >> 8, ((up - was) * D) >> 8), 0);
-        const int32_t f = imax(10, 128 + ((((int32_t)ny[(x + l.off) & 63] - 128) * amp) >> 7));
+        const int32_t f = imax(28, 128 + ((((int32_t)ny[(x + l.off) & 63] - 128) * amp) >> 7));
         if (blow) now = was + ((v * f) >> 7);
         else if (gx || gy) {  // how steep the way to the fire is
           const int32_t hi = imax(gx, gy), lo = imin(gx, gy), g = imin(4000, imax(hi, (hi * 7 + lo * 4) >> 3));
@@ -242,7 +242,7 @@ void update(float dt, const InputFrame& input) {
 void draw() {
   if (!cells || !N_) return;
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t t = imin(511, k_[3] * 2), set = t >> 8, f = t & 255, fray = k_[2] < 0 ? mix(3, 0, -k_[2]) : mix(3, 6, k_[2]);
+  const int32_t t = imin(511, k_[3] * 2), set = t >> 8, f = t & 255, fray = k_[2] < 0 ? mix(3, 0, -k_[2]) : mix(3, 5, k_[2]);
   uint32_t top[DEEP + 1], foot[DEEP + 1], paper[DEEP + 1];
   int32_t lead[DEEP];
   int8_t from[GW];
