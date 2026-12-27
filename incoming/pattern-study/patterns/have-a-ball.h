@@ -9,7 +9,10 @@
 // draw(). Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. COSTLINE
+// Cost. About 10 ms a frame where it opens and 11.4 ms with fourteen balls, by
+// the ratio work.ts measures on a PC against Origin; 12 ms is the ceiling. The
+// shadow is worked out only between the first and the last LED of a row where
+// the ground can be seen, and that is what brought fourteen balls under it.
 //
 // Nothing is a float but the knobs, nothing calls libm, and nothing is
 // allocated, in setup() or after it.
