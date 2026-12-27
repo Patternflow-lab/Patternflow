@@ -39,17 +39,17 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667;  // a tick is in microseconds, 60 a second
 constexpr uint32_t QUARTER = 1073741824;
 constexpr int32_t ARMS = 3;  // as many fronts go round the far point
-constexpr uint32_t TURN = 2400000, ORBIT = 148100, WAVE = 353200, SWELL = 262000, SWAY = 1367000, DRIFT = 239000;  // one comes by every half minute or so, and the point goes round in eight
-constexpr int32_t FREQ = 72967, BENT = 55050, MOST = 102236;  // how fast the wave runs outward, and how much of an arm it bends the bands by, 2^18 for a whole one
+constexpr uint32_t TURN = 2300000, ORBIT = 148100, WAVE = 353200, SWELL = 262000, SWAY = 1367000, DRIFT = 239000;  // one comes by every half minute or so, and the point goes round in eight
+constexpr int32_t FREQ = 72967, BENT = 55050, MOST = 114033;  // how fast the wave runs outward, and how much of an arm it bends the bands by, 2^18 for a whole one
 constexpr int32_t ACROSS = 17, DOWN = 33, SUMS = 1281;  // the places, and the steps of the table with a quarter of a turn over
 constexpr int32_t ATAN[11] = {536870912, 316933406, 167458907, 85004756, 42667331, 21354465, 10679838, 5340245, 2670163, 1335087, 667544};  // the turns of a CORDIC, 2^32 a whole one
-constexpr int32_t FROM[9] = {0, 180, 286, 440, 546, 700, 804, 922, 1024};  // where each of the eight bands begins, no two next to each other as wide
+constexpr int32_t FROM[6 + 1] = {0, 236, 330, 536, 640, 876, 1024};  // where each of the six bands begins, no two next to each other as wide
 constexpr uint32_t BANDS[5][6] = {  // five sets, the new band first
-  {0x9decd5, 0x6ce0c3, 0x4bd5c6, 0x39b7d4, 0x3d87cb, 0x3f5ac1},
+  {0x84e4c9, 0x53d6c2, 0x3bc0cf, 0x3198ce, 0x3c6dc5, 0x3a49b3},
   {0xa9cce9, 0x6293d3, 0x4161c3, 0x5243be, 0x6e3ab6, 0x5e228a},
-  {0xedbded, 0xc66fd6, 0x9a55cb, 0x6f48c3, 0x4942b8, 0x314aa2},
-  {0xedc2d5, 0xd875a2, 0xc5458a, 0xa03396, 0x6e339f, 0x463290},
-  {0xe5af88, 0xd27055, 0xc7454c, 0xc12b5a, 0xa82565, 0x84266b},
+  {0xebb5e2, 0xd871c0, 0xbe4cb4, 0x9a41b7, 0x6f33aa, 0x482588},
+  {0xeab9b9, 0xd57081, 0xc24260, 0xa72b66, 0x7f2675, 0x501f6e},
+  {0xebc492, 0xda8e55, 0xcc5e39, 0xbf3c3a, 0x992745, 0x641c46},
 };
 
 float bendK = 0.0f, bandsK = 2.0f, cutK = 0.0f, hueK = 0.06f;  // where the Lab opens them
@@ -76,7 +76,7 @@ static inline int32_t sine(uint32_t a) {  // Q14, between the steps too
 }
 static inline int32_t cosine(uint32_t a) { return sine(a + QUARTER); }
 static uint32_t hash(uint32_t n) {
-  uint32_t h = (n * 374761393u) ^ 0x5be601fbu;
+  uint32_t h = (n * 374761393u) ^ 0x5c050ea8u;
   h = (h ^ (h >> 13)) * 1103515245u;
   return h ^ (h >> 16);
 }
@@ -157,24 +157,24 @@ static void dye(int32_t t) {  // 512 colours from the new band to the oldest, be
 
 static void lay() {  // the light of one arm all the way round, 1024 steps, summed up from the start
   const int32_t now = (int32_t)(turn >> 16) >> 6;
-  int32_t on = 7;
+  int32_t on = 5;
   while (FROM[on] > now) on--;
   const int32_t done = (((int32_t)(turn >> 16) - FROM[on] * 64) * 4) / (FROM[on + 1] - FROM[on]);  // how much of the new band is laid, 256ths
   const int32_t more = imax(0, k_[1] - 512), lots = (more * (768 + more)) >> 10;  // eased, so the last quarter of the turn shows too
-  const int32_t stay = k_[1] < 512 ? mix(600, 1640, k_[1] - 256) : mix(1640, 2047, lots);  // how many bands stay, 256ths
-  const int32_t low = imax(0, -k_[2]), fade = mix(580, 180, low), aged = mix(mix(178, 85, lots), 250, low), cut = imax(0, k_[2]), shift = mix(100, 0, low), dark = mix(mix(118, 100, low), 120, cut), open = cut ? mix(180, 72, cut) : mix(180, 256, low), whole = 65536 / open;  // from one sheet through bands that lie over each other to slats
+  const int32_t stay = k_[1] < 512 ? mix(520, 1110, k_[1] - 256) : mix(1110, 1490, lots);  // how many bands stay, 256ths
+  const int32_t low = imax(0, -k_[2]), fade = mix(560, 330, low), aged = mix(mix(80, 110, lots), 256, low), cut = imax(0, k_[2]), shift = mix(135, 0, low), dark = mix(mix(210, 30, low), 120, cut), wide = mix(256, 212, lots), open = cut ? mix(wide, 72, cut) : mix(wide, 256, low), whole = 65536 / open;  // from one sheet through bands that lie over each other to slats
   int32_t r = 0, g = 0, b = 0;
   int32_t* s = sum_;
-  for (int32_t n = 0; n < 8; n++) {
-    const int32_t end = FROM[n + 1], per = 65536 / (end - FROM[n]), m = (on - n) & 7;  // the band it is of, counted back from the new one
+  for (int32_t n = 0; n < 6; n++) {
+    const int32_t end = FROM[n + 1], per = 65536 / (end - FROM[n]), m = (on - n + 6) % 6;  // the band it is of, counted back from the new one
     int32_t was = -1, old = 0, high = 0;
     for (int32_t j = FROM[n]; j < end; j++, s += 3) {
       s[0] = r, s[1] = g, s[2] = b;
-      const int32_t nth = m ? m : j > now ? 8 : 0, back = (now - j) & 1023;
-      if (nth != was || low) was = nth, old = (mix(nth * 256 + done, back * 2, low) * 1024) / stay, high = old >= 1024 ? 0 : (ease(imin(256, ((1024 - old) * fade) >> 8)) * (256 - ((((old * old) >> 10) * aged) >> 10))) >> 8;  // how far gone that is, 1024 for out
+      const int32_t nth = m ? m : j > now ? 6 : 0, back = (now - j) & 1023;
+      if (nth != was || low) was = nth, old = (mix(nth * 256 + done, (back * 500) >> 8, low) * 1024) / stay, high = old >= 1024 ? 0 : (ease(imin(256, ((1024 - old) * fade) >> 8)) * (256 - ((((old * old) >> 10) * aged) >> 10))) >> 8;  // how far gone that is, 1024 for out
       if (old >= 1024) continue;
-      const int32_t deep = ((nth ? end - 1 - j : now - j) * per) >> 8, slit = ((open < 256 ? clip((open - deep) * 8, 0, 256) : 256) * (low ? mix(256, ease(imin(256, (back * 420) >> 7)), low) : 256)) >> 8;  // how far behind its front edge this lies
-      const int32_t lean = imin(256, (deep * whole) >> 8), round = (lean * (256 + lean) * dark) >> 17;
+      const int32_t deep = ((nth ? end - 1 - j : now - j) * per) >> 8, slit = ((open < 256 ? clip((open - deep) * 8, 0, 256) : 256) * (back < 193 ? ease(imin(256, ((back * mix(700, 520, low)) >> 7) + cut)) : 256)) >> 8;  // how far behind its front edge this lies
+      const int32_t lean = imin(256, (deep * whole) >> 8), round = (lean * lean * dark) >> 16;
       const int32_t v = (high * (((256 - round) * slit) >> 8)) >> 8;
       const uint32_t c = dyes[imin(511, (old >> 1) + ((deep * shift) >> 8))];  // each is brightest at its front edge
       r += ((int32_t)(c >> 16) * v) >> 4, g += ((int32_t)((c >> 8) & 255) * v) >> 4, b += ((int32_t)(c & 255) * v) >> 4;  // 16ths
