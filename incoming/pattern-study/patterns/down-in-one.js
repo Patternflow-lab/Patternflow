@@ -51,20 +51,20 @@ const gapOf = (s) => { const k = clip(s.k[1] - 256, 0, 1792), i = k >> 8; return
 function gulp(s) {
   if (s.gulps === GULPS) s.gulps--;
   for (let i = s.gulps; i; i--) s.at[i] = s.at[i - 1], s.hue[i] = s.hue[i - 1];
-  s.coat = (s.coat + 1) & 3, s.gulps++, s.at[0] = -4600, s.hue[0] = s.coat, s.left = 250, s.dash = Math.max(s.dash, 200); // it lunges as it swallows
+  s.coat = (s.coat + 1) & 3, s.gulps++, s.at[0] = -4600, s.hue[0] = s.coat, s.left = 250, s.dash = Math.max(s.dash, 130); // it lunges as it swallows
 }
 function step(s) {
   const { k } = s;
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 3 || (d > 0 ? 1 : 0); }
-  s.pace = (s.pace + 80000) & (TURN - 1), s.wave = (s.wave + 130000) & (TURN - 1), s.rest -= s.rest > 0 ? 1 : 0;
+  s.pace = (s.pace + 80000) & (TURN - 1), s.rest -= s.rest > 0 ? 1 : 0;
   lie(s), spot(s, s.u, s.v);
   const x = s.px, y = s.py, dv = (NIP * s.lie[3]) >> 8;
   spot(s, s.u + NIP, s.v + dv);
-  const far = Math.max(40, root((s.px - x) * (s.px - x) + (s.py - y) * (s.py - y))), go = 105 + ((sine(s.pace) * 45) >> 14) + s.dash; // the mouth goes as fast in a tight curl as in a wide one
-  const du = Math.min(NIP * 8, Math.floor((NIP * go) / far));
-  s.dash -= (s.dash + 15) >> 4, s.u = (s.u + du) & (TURN - 1), s.v = (s.v + (du >> 8) * s.lie[3]) & (TURN - 1), s.gone = Math.min(LONG, s.gone + go);
+  const far = Math.max(40, root((s.px - x) * (s.px - x) + (s.py - y) * (s.py - y))), want = 105 + ((sine(s.pace) * 45) >> 14) + s.dash; // the mouth goes as fast in a tight curl as in a wide one
+  const du = Math.min(Math.floor((TURN * 8) / s.lie[3]), Math.floor((NIP * want) / far)), go = du * far >> 15; // but not round a curl more than twice a second, or it would flash
+  s.dash -= (s.dash + 15) >> 4, s.u = (s.u + du) & (TURN - 1), s.v = (s.v + (du >> 8) * s.lie[3]) & (TURN - 1), s.gone = Math.min(LONG, s.gone + go), s.wave = (s.wave + go * 1700 + 80000) & (TURN - 1); // the lumps stay where the tube lies, and drift back along it
   const gap = gapOf(s);
-  s.slip += Math.max(0, go - Math.floor(gap / 30)); // the rings creep after the mouth at two a second and new ones come out of it, or they would run past fast enough to flash
+  s.slip += Math.max(0, go - Math.floor(gap / 50)); // the rings creep after the mouth at about one a second and new ones come out of it, or they would run past fast enough to flash
   while (s.slip >= gap) s.slip -= gap, s.born = (s.born + 1) & 0xffff;
   for (let i = 0; i < s.gulps; i++) s.at[i] += 370;
   while (s.gulps && s.at[s.gulps - 1] > LONG + 6000) s.gulps--;
@@ -89,7 +89,7 @@ export function update(dt, input, params) {
     const h = Math.floor(Math.random() * 4294967296);
     s.first = 0, s.k.set(s.want), s.u = (h >>> 8) & (TURN - 1), s.v = (h & 0xffff) << 8, s.coat = h & 3, s.dash = 2200, s.left = 40;
   }
-  if (input && input.btnPressed && input.btnPressed[0] && !s.rest) gulp(s), s.rest = 48; // a mouthful has to go down before the next
+  if (input && input.btnPressed && input.btnPressed[0] && !s.rest) gulp(s), s.rest = 60; // a mouthful has to go down before the next
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) s.acc -= TICK, step(s);
 }
@@ -105,6 +105,7 @@ function rings(s) {
     const dx = s.px - x, dy = s.py - y, d = Math.max(1, root(dx * dx + dy * dy));
     for (; next <= along + d && next <= s.gone && n < MOST; next = n ? next + gap : s.slip, n++) {
       const f = Math.floor(((next - along) * 256) / d);
+      const beads = mix(0, bead, Math.min(256, next >> 5)); // the mouth stays as it is
       let b = 0, c = -1;
       for (let j = 0; j < s.gulps; j++) {
         const z = (next - s.at[j]) >> 4;
@@ -113,7 +114,7 @@ function rings(s) {
       }
       s.x[n] = (x + ((dx * f) >> 8)) >> 2, s.y[n] = (y + ((dy * f) >> 8)) >> 2, s.b[n] = b;
       s.c[n] = c >= 0 ? c : s.gulps ? (s.hue[s.gulps - 1] + 3) & 3 : s.coat;
-      s.r[n] = (WIDE * (256 + ((b * swell) >> 8) + ((sine((s.wave - next * 1700) & (TURN - 1)) * bead) >> 14) - (bead >> 2))) >> 8;
+      s.r[n] = (WIDE * (256 + ((b * swell) >> 8) + ((sine((s.wave - next * 1700) & (TURN - 1)) * beads) >> 14) - (beads >> 2))) >> 8;
     }
     along += d, x = s.px, y = s.py;
   }
@@ -126,7 +127,7 @@ export function draw(display, params) {
   if (s.tone !== s.k[3]) s.tone = s.k[3], paint(s);
   lie(s);
   const gap = rings(s), n = s.n, back = Math.floor((5120 + gap - 1) / gap), skip = Math.floor((1200 + gap - 1) / gap); // a ring throws its shadow on what lies 20 LEDs or more further down the tube, and every fifth LED is often enough
-  const drop = s.gulps && s.at[0] < 1500 ? s.hue[0] : -1;
+  const drop = s.gulps && s.at[0] < 0 ? s.hue[0] : -1;
   for (let y = 0; y < H; y++) {
     const cy = y * 64 + 32;
     let open = W;
@@ -148,14 +149,15 @@ export function draw(display, params) {
         if (!bare[q]) continue;
         const dx = q * 64 + 32 - cx, edge = (((e - dx * dx) >> 6) * inv) >> 14; // how far inside the rim, 64ths of an LED
         if (edge <= 0) continue;
+        const dim = Math.min(256, shade[q]);
         let t = 128 + ((((dx * 72 + dy * 118) >> 6) * inv) >> 13); // from the lit side to the dark side, and more of either at the rim
         if (edge < 170) t += ((t - 128) * (170 - edge)) >> 7;
-        let c = ramp[coat + (clip(t - lump, 0, 255) >> 2)];
+        let c = ramp[coat + (clip(t - lump + (dim >> 1), 0, 255) >> 2)];
         if (!j) { // the mouth, and the paint in it
           const h = edge - 330; // a lip five LEDs thick, so the mouth is widest as it swallows
           if (h > 0) c = blend(c, drop < 0 ? blend(DARK, ramp[coat + 63], clip(128 + ((dx + dy) >> 3), 0, 255)) : ramp[drop * 64 + (clip(t, 0, 255) >> 2)], Math.min(256, h * 4));
         }
-        if (shade[q]) c = blend(c, DARK, (Math.min(256, shade[q]) * 176) >> 8);
+        if (dim) c = blend(c, DARK, (dim * 110) >> 8);
         const w = (Math.min(256, edge * 4) * bare[q]) >> 8;
         red[q] += ((c >> 16) & 255) * w, green[q] += ((c >> 8) & 255) * w, blue[q] += (c & 255) * w, bare[q] -= w;
         if (!bare[q]) open--;
