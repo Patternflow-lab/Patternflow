@@ -10,7 +10,7 @@
 // ===============================
 // @matrix 64x128
 // @knobs Twist=-1..1, Slabs=0..4, Waist=-1..1, Paint=0..1
-// Buttons: K1 tap sends the next one up now
+// Buttons: K1 tap spins the one on top, and the rest go after it
 //
 // Knob 1: how far each slab lies turned from the one over it, from a screw one way through straight to a screw the other
 // Knob 2: how thick a slab is, from six fat blocks to a pile of thin boards
@@ -34,20 +34,22 @@ const TINTS = 5, PAINT = [ // the ground, the ground in shade, then the top, the
   0x64e0b4, 0x1cac94, 0xb080ff, 0x7838ec, 0x44189c, 0xfff48c, 0xffdc30, 0xf0981c, 0xffffff, 0xf8fff0, 0xa8d8e0, 0xffa060, 0xff6c1c, 0xc43014, 0xff90c8, 0xff3c90, 0xb41470,
   0x7850f4, 0x4c20bc, 0xffb060, 0xff8020, 0xd03c20, 0xffa8d8, 0xff64ac, 0xc02888, 0x90f0ff, 0x30c8f4, 0x1478c0, 0xfff490, 0xffdc34, 0xf0901c, 0xffffff, 0xfff0ec, 0xd0b0f0,
 ];
+const APART = 60 * 540, FASTEST = 8000; // how far one turn has to have gone before the next goes after it, and how quickly a slab spins at most
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const ints = (n) => new Int32Array(n);
 const newState = () => {
-  const s = { acc: 0, first: 1, k: ints(4), want: ints(4), seed: 1, next: 0, serial: 0, tint: ints(N), ang: ints(N), spin: ints(N), aim: ints(N), up: ints(N), vel: ints(N), seen: ints(N), wave: ints(8), by: ints(8), fly: ints(9), held: 0, late: 0, wait: 0, tapped: 0, sin: ints(1026), RB: ints(H), G: ints(H), cl: ints(CUTS), ch: ints(CUTS), cn: 0, past: Array.from({ length: SHIFT + 1 }, () => ints(CUTS * 2 + 1)), list: Array.from({ length: N + 1 }, () => ints(17)) };
+  const s = { acc: 0, first: 1, k: ints(4), want: ints(4), seed: 1, next: 0, serial: 0, tint: ints(N), ang: ints(N), spin: ints(N), aim: ints(N), up: ints(N), vel: ints(N), seen: ints(N), wave: ints(8).fill(160000), fly: ints(9), held: 0, late: 0, wait: 0, tapped: 0, dizzy: 0, owed: 0, sin: ints(1026), RB: ints(H), G: ints(H), cl: ints(CUTS), ch: ints(CUTS), cn: 0, past: Array.from({ length: SHIFT + 1 }, () => ints(CUTS * 2 + 1)), list: Array.from({ length: N + 1 }, () => ints(17)) };
   for (let i = 0; i <= 512; i++) { const v = i * (512 - i), q = Math.floor((v * 65536) / (327680 - v)); s.sin[i] = q, s.sin[i + 512] = -q; } // Bhaskara's sine, Q14, 1024 to a turn
   s.sin[1025] = s.sin[1];
   return s;
 };
 const roll = (s) => { let h = s.seed = (Math.imul(s.seed, 1664525) + 1013904223) | 0; h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); return (h ^ (h >>> 13)) >>> 0; };
 const sine = (s, a) => { const i = (a >> 8) & 1023, t = s.sin; return t[i] + (((t[i + 1] - t[i]) * (a & 255)) >> 8); };
-const thick = (s) => (s.k[1] < 512 ? 4608 - s.k[1] * 5 : 2048 - (((s.k[1] - 512) * 972) >> 9)); // of a slab, 256ths of an LED
+const thick = (s) => (s.k[1] < 512 ? 4608 - s.k[1] * 5 : 2048 - (((s.k[1] - 512) * 800) >> 9)); // of a slab, 256ths of an LED
 function tintFor(s, a, b) { let t = roll(s) % TINTS; while (t === a || t === b) t = (t + 1) % TINTS; return t; }
+const turned = (a, r) => { const p = a & 0xffff; return (p < 32768 ? 37000 : 13500) + (r >>> 9) % 15000 - p; }; // to another way to lie, never square to the eye
 function pull(s) { // one from the middle is drawn out, and will come back down on the top
   const T = thick(s), r = roll(s), { tint, ang, up, fly: f } = s, lo = clip(div(24 * 256, T), 1, N - 4), many = Math.max(1, div(36 * 256, T));
   let m = lo + (r & 255) % many;
@@ -57,39 +59,46 @@ function pull(s) { // one from the middle is drawn out, and will come back down 
   f[0] = 1, f[1] = m, f[2] = 0, f[3] = 0, f[5] = 0, f[6] = a, f[7] = tint[m], f[8] = best;
   for (const v of [tint, ang, s.spin, s.aim, up, s.vel, s.seen]) v.copyWithin(1, 0, m);
   for (let i = 1; i <= m; i++) up[i] += T;
-  const whole = s.aim[1] & ~(TURN - 1);
-  for (let i = 1; i < N; i++) s.aim[i] -= whole, ang[i] -= whole; // whole turns are let go of
-  const p = s.aim[1] & 0xffff, q = p < 32768 ? 37000 + (r >>> 9) % 15000 : 13500 + (r >>> 9) % 15000, by = q - p - (r & 0x10000000 ? 65536 : 0); // it never comes to rest square to the eye
+  for (let i = 1; i < N; i++) { const w = s.aim[i] & -TURN; s.aim[i] -= w, ang[i] -= w; } // whole turns are let go of
+  const by = turned(s.aim[1], r) - (r & 0x10000000 ? 65536 : 0);
   tint[0] = f[7], s.aim[0] = s.aim[1] + by, ang[0] = s.aim[0] + (by > 0 ? 9000 : -9000), s.spin[0] = 0, up[0] = 44 * 256, s.vel[0] = 0;
-  s.serial++, s.seen[0] = s.serial, s.by[s.serial & 7] = by, s.wave[s.serial & 7] = -1, s.held = m, s.late = 1;
+  s.held = m, s.late = s.wait = 1;
+}
+const passOn = (s, i) => { s.owed = 0, s.seen[i] = ++s.serial, s.wave[s.serial & 7] = 0; }; // from slab i down, one after another
+function whirl(s) { // the one on top spins half round and a little more or less, and the rest will have to go after it
+  const i = s.wait, r = roll(s);
+  s.aim[i] += (r & 0x10000000 ? TURN / 2 : -TURN / 2) + turned(s.aim[i], r), s.owed = 1;
 }
 function step(s) {
-  const { k, up, vel, ang, spin, aim, seen, wave, by, fly: f } = s, T = thick(s);
+  const { k, up, vel, ang, spin, aim, seen, wave, fly: f } = s, T = thick(s);
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 3 || (d > 0 ? 1 : 0); }
   if (f[0]) { // a nudge, a wait, and out
     f[5]++;
     if (f[5] < 14) f[2] += (14 - f[5]) * 20; else if (f[5] > 22) f[3] += 34, f[2] += f[3];
     if (f[2] > 48 * 256) s.held = 0;
-    if (f[2] > 64 * 256) s.late = 0;
-    if (f[2] > 130 * 256) f[0] = 0;
+    if (f[2] > 64 * 256 && wave[s.serial & 7] > APART + 20 * 540) s.late = 0;
+    if (f[2] > 130 * 256 && !s.late) f[0] = 0;
+    f[2] = Math.min(f[2], 131 * 256);
   }
-  if (--s.next <= 0 || s.tapped) if (!s.wait) pull(s), s.wait = 1, s.tapped = 0, s.next = 110 + (roll(s) & 31);
+  if (--s.next <= 0 && !s.wait) pull(s), s.next = 110 + (roll(s) & 31);
+  if (--s.dizzy <= 0 && s.tapped) s.tapped = 0, s.dizzy = 50, whirl(s);
+  if (s.owed && wave[s.serial & 7] > APART && !(s.wait && f[5] > 25)) passOn(s, s.wait);
   for (let i = N - 2; i >= 0; i--) { // every slab falls until it lies on the one under it
     if (!i && s.late) break;
     const rest = up[i + 1] + (i && i === s.held ? T : 0);
     vel[i] -= 42, up[i] += vel[i];
     if (up[i] < rest) {
-      if (!i && wave[s.serial & 7] < 0) s.wait = 0, wave[s.serial & 7] = 0; // it is down, and from here its way is passed on
+      if (!i && s.wait) s.wait = 0, passOn(s, 0); // it is down, and the rest turn to lie as it does
       up[i] = rest, vel[i] = vel[i] < -200 ? -vel[i] >> 2 : Math.max(0, vel[i + 1]);
     }
   }
   for (let j = 7; j >= 0; j--) { // oldest first
     const q = s.serial - j, w = q & 7;
-    if (q < 1 || wave[w] < 0) continue;
+    if (q < 1) continue;
     wave[w] = Math.min(wave[w] + 540, 160000);
-    for (let i = 1; i < N; i++) if (seen[i] < q && i * T - up[i] < wave[w]) seen[i] = q, aim[i] += by[w];
+    for (let i = 1; i < N; i++) if (seen[i] < q && i * T - up[i] < wave[w]) seen[i] = q, aim[i] += ((aim[i - 1] - aim[i] + TURN / 4) & (TURN / 2 - 1)) - TURN / 4;
   }
-  for (let i = 0; i < N; i++) spin[i] += ((aim[i] - ang[i]) * 9 - spin[i] * 46) >> 8, ang[i] += spin[i];
+  for (let i = 0; i < N; i++) spin[i] = clip(spin[i] + (((aim[i] - ang[i]) * 9 - spin[i] * 46) >> 8), -FASTEST, FASTEST), ang[i] += spin[i];
 }
 export function setup(params) { params.st = newState(); }
 export function update(dt, input, params) {
