@@ -51,7 +51,7 @@ struct Slab { int32_t x0, x1, xn, xf, zl, zn, zf, ln, nr, lf, fr, y, gap; uint32
 struct Cuts { int32_t n; int16_t a[CUTS], b[CUTS]; };
 static Slab list_[N_ + 1];
 static Cuts cut, past[SHIFT + 1];
-static uint32_t seed = 0, RB[H_], G_[H_];
+static uint32_t seed = 0, RB[H_ + 2], G_[H_ + 2];
 static int32_t k_[4], want[4], sin_[1026], tint[N_], ang[N_], spin[N_], aim[N_], up[N_], vel[N_], seen[N_], wave[8];
 static int32_t acc = 0, next_ = 0, serial = 0, held = 0, late = 0, wait_ = 0, tapped = 0, dizzy = 0, owed = 0, count = 0, set_ = 0, wet = 0;
 static struct { int32_t on, at, far, speed, age, ang, tint, way; } fly;  // the one that is out: under which slab it was, how far it has gone, and the way it goes
@@ -184,18 +184,17 @@ static void put(int32_t h, int32_t x, int32_t z, int32_t angle, int32_t colour, 
   const uint32_t* const at = PAINT + ((t >> 4) + 21 < wet ? set_ + 1 : set_) * SET + 2 + colour * 3;
   b.top = at[0], b.left = shade(-b.ln, at[1], at[2]), b.right = shade(-b.nr, at[1], at[2]), b.dark = at[2], count++;
 }
-static void span(int32_t a, int32_t b, uint32_t rgb) {  // one slice of a column from a down to b
+static inline void edge(int32_t y, uint32_t rb, uint32_t g) {  // from y down there is this much more of a colour. The column is added up at the end
+  const int32_t v = y >> 4;
+  const uint32_t f = (uint32_t)(y & 15), e = 16 - f;
+  RB[v] += rb * e, RB[v + 1] += rb * f, G_[v] += g * e, G_[v + 1] += g * f;
+}
+static inline void span(int32_t a, int32_t b, uint32_t rgb) {  // one slice of a column from a down to b
   if (a < 0) a = 0;
   if (b > H_ * 16) b = H_ * 16;
   if (b <= a) return;
   const uint32_t rb = rgb & 0xff00ff, g = (rgb >> 8) & 255u;
-  const int32_t last = (b - 1) >> 4;
-  int32_t v = a >> 4;
-  if (v == last) { RB[v] += rb * (uint32_t)(b - a), G_[v] += g * (uint32_t)(b - a); return; }
-  const uint32_t head = (uint32_t)(v * 16 + 16 - a), tail = (uint32_t)(b - last * 16), rb16 = rb * 16, g16 = g * 16;
-  RB[v] += rb * head, G_[v] += g * head;
-  while (++v < last) RB[v] += rb16, G_[v] += g16;
-  RB[v] += rb * tail, G_[v] += g * tail;
+  edge(a, rb, g), edge(b, 0u - rb, 0u - g);
 }
 static void paint(int32_t a, int32_t b, uint32_t rgb) {  // as much of it as nothing nearer hides
   for (int32_t j = 0; j < cut.n && a < b; j++) {
@@ -240,6 +239,21 @@ void draw() {
       if (x < b.x0 || x >= b.x1) continue;
       const int32_t zn = x < b.xn ? b.zl + ((b.ln * (x - b.x0)) >> 10) : b.zn + ((b.nr * (x - b.xn)) >> 10), zf = x < b.xf ? b.zl + ((b.lf * (x - b.x0)) >> 10) : b.zf + ((b.fr * (x - b.xf)) >> 10);
       const int32_t top = b.y + ((zf * 108) >> 10), near_ = b.y + ((zn * 108) >> 10), bot = near_ + high + 1;
+      if (cut.n == 1 && top >= cut.a[0] && top <= cut.b[0]) {  // it goes on from where the last one ended, as nearly all of them do
+        int32_t y = cut.b[0];
+        if (near_ > y) {
+          if (b.gap < 200) {
+            const int32_t p = least(most(over, top), near_), q = least(over + b.gap + 34, near_);
+            if (p > y) span(y, p, b.top), y = p;
+            if (q > y) span(y, q, b.dark), y = q;
+          }
+          if (near_ > y) span(y, near_, b.top), y = near_;
+        }
+        if (bot > y) span(y, bot, x < b.xn ? b.left : b.right), y = bot;
+        cut.b[0] = (int16_t)y, over = bot - 1;
+        if (y >= H_ * 16 && cut.a[0] <= 0) break;
+        continue;
+      }
       if (over && b.gap < 200) { const int32_t p = clip(over, top, near_), q = clip(over + b.gap + 34, top, near_); paint(top, p, b.top), paint(p, q, b.dark), paint(q, near_, b.top); } else paint(top, near_, b.top);
       paint(near_, bot, x < b.xn ? b.left : b.right), cover(top, bot), over = bot - 1;
       if (cut.n == 1 && cut.a[0] <= 0 && cut.b[0] >= H_ * 16) break;
@@ -249,7 +263,10 @@ void draw() {
     for (int32_t j = 0; j < cut.n; j++) now.a[j] = cut.a[j], now.b[j] = cut.b[j];
     for (int32_t j = 0; j < then.n; j++) ground(then.a[j] + FALL, then.b[j] + FALL, 1), cover(then.a[j] + FALL, then.b[j] + FALL);  // what stood there throws its shape here
     ground(0, H_ * 16, 0);
-    if ((i & (SUB - 1)) == SUB - 1) for (int32_t v = 0, c = i >> 2; v < H_; v++) PFCanvas::setPixel(c, v, (uint8_t)(RB[v] >> 22), (uint8_t)(G_[v] >> 6), (uint8_t)(RB[v] >> 6));
+    if ((i & (SUB - 1)) == SUB - 1) {
+      uint32_t rb = 0, g = 0;
+      for (int32_t v = 0, c = i >> 2; v < H_; v++) rb += RB[v], g += G_[v], PFCanvas::setPixel(c, v, (uint8_t)(rb >> 22), (uint8_t)(g >> 6), (uint8_t)(rb >> 6));
+    }
   }
   PFCanvas::present();
 }
