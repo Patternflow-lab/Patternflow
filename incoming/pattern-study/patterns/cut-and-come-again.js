@@ -16,7 +16,7 @@
 // Knob 1: Slant. Which way the blade goes: level at one end, slanting in the middle, and straight up and down at the other.
 // Knob 2: Cuts. How many times it is cut, from once, which leaves two halves, to eight times.
 // Knob 3: Swing. How far the slices go, from not at all, so that the target stays whole, to right across the panel.
-// Knob 4: Colour. The four colours, which change together: midnight blue, pink, orange and yellow, then deep teal with vermilion, navy with mint, and at the far end violet with ice.
+// Knob 4: Colour. The four colours, which change together: midnight blue, pink, orange and yellow. A third of the way along the dark is deep teal and the pink vermilion. The far end is violet with ice.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
