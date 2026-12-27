@@ -87,7 +87,7 @@ static void pour() {  // one on top of the other
     now[c] = Cell{}, now[c].q[i] = 255, now[c].has = (uint8_t)(1 << i), heavy[c] = (int16_t)(i * 255), vol[i] += 255;
   }
 }
-static void over() {  // the glass is turned over
+static void over(int32_t push) {  // the glass is turned over
   const uint32_t h = roll();
   const int32_t thin = imax(0, -k_[2]), slow = (h >> 3) & 15, wave = (1200 * thin) >> 8;
   turn = 1, span = 12 + slow - ((slow * thin) >> 8) - (thin >> 6), way = h & 1 ? 1 : -1, since = calm = 0;
@@ -96,9 +96,8 @@ static void over() {  // the glass is turned over
     int16_t& o = om[(2 + (g % (MY - 4))) * MX + 2 + ((g >> 8) % (MX - 4))];
     o = (int16_t)(o + (int32_t)((g >> 16) & 1023) - 512);
   }
-  if (!wave) return;
   for (int32_t x = 1; x < NX; x++) {  // and thin water begins in many places
-    const int32_t w = (sine((int32_t)((h >> 8) & 65535) + x * (3072 + (int32_t)((h >> 24) & 3) * 512)) * wave) >> 14;
+    const int32_t w = way * push + ((sine((int32_t)((h >> 8) & 65535) + x * (3072 + (int32_t)((h >> 24) & 3) * 512)) * wave) >> 14);
     for (int32_t i = MX + x; i < NY * MX; i += MX) om[i] = (int16_t)(om[i] + w);
   }
 }
@@ -110,7 +109,7 @@ static void spin() {  // how fast the water turns, carried along with it and pus
     down += way * 2 * ((((t * t) >> 14) * (49152 - 2 * t)) >> 14);
     if ((turn += 2) > span) turn = 0, base ^= 32768;
   }
-  const int32_t pull = 840 - ((syrup * 440) >> 8) + ((thin * 200) >> 8), drag = 248 - ((syrup * 36) >> 8), visc = 10 + ((syrup * 50) >> 8) - ((thin * 8) >> 8), most = 2600 - thin * 2 - imax(0, k_[1] - 512);  // and it never turns so fast that it flickers
+  const int32_t pull = 840 - ((syrup * 300) >> 8) + ((thin * 200) >> 8), drag = 248 - ((syrup * 36) >> 8), visc = 10 + ((syrup * 50) >> 8) - ((thin * 8) >> 8), most = 2600 - thin * 2 - imax(0, k_[1] - 512);  // and it never turns so fast that it flickers
   const int32_t gx = (sine(down + 16384) * pull) >> 14, gy = (sine(down) * pull) >> 14;
   for (int32_t y = 1; y < NY; y++) {
     const int16_t *hp = heavy + y * NX, *up = u_ + y * NX, *vp = v_ + y * NX;
@@ -153,6 +152,7 @@ static void flow() {  // and where that takes it
     }
   }
 }
+static inline int32_t firmer(int32_t q, int32_t i) { return (((q * (156 + ((q * 100) >> 8))) >> 4) * lean[i]) >> 8; }
 static void carry() {  // each cell looks back to where its water was a tick ago, and what there was most of there gains a little
   const int32_t soft = 4 + (k_[2] < 0 ? k_[2] >> 8 : (k_[2] * 3) >> 8), firm = 64 - soft * 4;
   int32_t fresh = -1;
@@ -166,34 +166,45 @@ static void carry() {  // each cell looks back to where its water was a tick ago
     const int32_t mu = u_[c], mv = v_[c];
     int32_t px = clip(x * 256 - mu, 0, NX * 256 - 257), py = clip(y * 256 - mv, 0, NY * 256 - 257);
     const Cell* s = now + (py >> 8) * NX + (px >> 8);
-    const uint32_t near = s[0].has | s[1].has | s[NX].has | s[NX + 1].has;
-    if (fresh < 0 && one(near)) { const int32_t i = low(near); *to = *s, heavy[c] = (int16_t)(i * 255), vol[i] += 255; continue; }  // the middle of a layer is all one colour
-    if (iabs(mu) + iabs(mv) > 48) {  // how fast it was going half way
+    uint32_t all = s[0].has | s[1].has | s[NX].has | s[NX + 1].has;
+    if (fresh < 0 && one(all)) { const int32_t i = low(all); *to = *s, heavy[c] = (int16_t)(i * 255), vol[i] += 255; continue; }  // the middle of a layer is all one colour
+    if (iabs(mu) + iabs(mv) > 128) {  // how fast it was going half way
       px = clip(x * 512 - mu, 0, NX * 512 - 513), py = clip(y * 512 - mv, 0, NY * 512 - 513);
       const int32_t i = (py >> 9) * NX + (px >> 9), fx = px & 511, fy = py & 511;
       const int16_t *p = u_ + i, *r = v_ + i;
       px = clip(x * 256 - ((((p[0] * (512 - fx) + p[1] * fx) >> 9) * (512 - fy) + ((p[NX] * (512 - fx) + p[NX + 1] * fx) >> 9) * fy) >> 9), 0, NX * 256 - 257);
       py = clip(y * 256 - ((((r[0] * (512 - fx) + r[1] * fx) >> 9) * (512 - fy) + ((r[NX] * (512 - fx) + r[NX + 1] * fx) >> 9) * fy) >> 9), 0, NY * 256 - 257);
-      s = now + (py >> 8) * NX + (px >> 8);
+      s = now + (py >> 8) * NX + (px >> 8), all = s[0].has | s[1].has | s[NX].has | s[NX + 1].has;
     }
     const int32_t fx = px & 255, fy = py & 255, w3 = (fx * fy) >> 8, w1 = fx - w3, w2 = fy - w3, w0 = 256 - fx - w2, nx = (px + 128) >> 8, ny = (py + 128) >> 8;  // and a little of what is round about, which is what keeps an edge smooth
     const Cell *m = now + ny * NX + nx, *l = nx ? m - 1 : m, *r = nx < NX - 1 ? m + 1 : m, *t = ny ? m - NX : m, *d = ny < NY - 1 ? m + NX : m;
-    int32_t q[KINDS + 1], in[KINDS + 1], n = 0, sum = 0;  // only the colours that are here, and there are seldom more than two
-    for (uint32_t all = s[0].has | s[1].has | s[NX].has | s[NX + 1].has | l->has | r->has | t->has | d->has; all; all &= all - 1) {
-      const int32_t i = low(all), e = (((s[0].q[i] * w0 + s[1].q[i] * w1 + s[NX].q[i] * w2 + s[NX + 1].q[i] * w3 + 128) >> 8) * firm + (l->q[i] + r->q[i] + t->q[i] + d->q[i]) * soft + 32) >> 6;
-      if (e > 9 || fresh >= 0) in[n] = i, q[n++] = e;
+    const auto got = [&](int32_t i) { return (((s[0].q[i] * w0 + s[1].q[i] * w1 + s[NX].q[i] * w2 + s[NX + 1].q[i] * w3 + 128) >> 8) * firm + (l->q[i] + r->q[i] + t->q[i] + d->q[i]) * soft + 32) >> 6; };
+    const auto whole = [&](int32_t i) { *to = Cell{}, to->q[i] = 255, to->has = (uint8_t)(1 << i), heavy[c] = (int16_t)(i * 255), vol[i] += 255; };
+    const uint32_t more = all & (all - 1);
+    if (fresh < 0 && one(more)) {  // two colours, which is nearly always
+      const int32_t i = low(all), j = more ? low(more) : i, a = got(i), b = more ? got(j) : 0;
+      if (b < 22) { whole(i); continue; }
+      if (a < 22) { whole(j); continue; }
+      const int32_t e = firmer(a, i), f = firmer(b, j), inv = (255 << 14) / (e + f), g = imin(255, (e * inv + 8192) >> 14), k = imin(255, (f * inv + 8192) >> 14);
+      *to = Cell{}, to->q[i] = (uint8_t)g, to->q[j] = (uint8_t)k, to->has = (uint8_t)all, heavy[c] = (int16_t)(i * g + j * k), vol[i] += g, vol[j] += k;
+      continue;
+    }
+    int32_t q[KINDS + 1], in[KINDS + 1], n = 0, sum = 0;
+    for (; all; all &= all - 1) {
+      const int32_t i = low(all), e = got(i);
+      if (e > 21 || fresh >= 0) in[n] = i, q[n++] = e;
     }
     if (fresh >= 0) {  // it comes up where something lighter meets something heavier
       int32_t up = 0, down = 0, at = -1, z = 0;
       for (int32_t j = 0; j < n; j++) if (in[j] < fresh) up += q[j]; else if (in[j] > fresh) down += q[j]; else at = j;
       if (up > 60 && down > 60) { if (at < 0) at = n, in[n] = fresh, q[n++] = 0; q[at] += 60; }
-      for (int32_t j = 0; j < n; j++) if (q[j] > 9) in[z] = in[j], q[z++] = q[j];
+      for (int32_t j = 0; j < n; j++) if (q[j] > 21) in[z] = in[j], q[z++] = q[j];
       n = z;
     }
-    *to = Cell{};
-    if (n == 1) { const int32_t i = in[0]; to->q[i] = 255, to->has = (uint8_t)(1 << i), heavy[c] = (int16_t)(i * 255), vol[i] += 255; continue; }
-    for (int32_t j = 0; j < n; j++) sum += q[j] = (((q[j] * (156 + ((q[j] * 100) >> 8))) >> 4) * lean[in[j]]) >> 8;
+    if (n == 1) { whole(in[0]); continue; }
+    for (int32_t j = 0; j < n; j++) sum += q[j] = firmer(q[j], in[j]);
     const int32_t inv = (255 << 14) / imax(sum, 1);
+    *to = Cell{};
     int32_t has = 0, w = 0;
     for (int32_t j = 0; j < n; j++) {
       const int32_t i = in[j], g = imin(255, (q[j] * inv + 8192) >> 14);
@@ -203,13 +214,17 @@ static void carry() {  // each cell looks back to where its water was a tick ago
   }
   to = now, now = then_, then_ = to;
 }
+static void open() {  // it starts with the glass on its side and the water already going round
+  over(900 - imax(0, k_[2]) * 3), turn = span >> 1;
+  for (int32_t i = 0; i < 12; i++) flow();
+}
 static void step() {
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d >> 2; k_[i] += e ? e : d > 0 ? 1 : 0; }
   shares();
   since++;
   if (rest) rest--;
-  if (!turn && (calm > 14 || since > 360)) over();
-  if (tapped && !rest) stir = 15, rest = 60, hand = -hand, calm = 0, since = imin(since, 200);
+  if (!turn && (calm > 14 || since > 360)) over(0);
+  if (tapped && !rest) stir = 15, rest = 90, hand = -hand, calm = 0, since = imin(since, 200);
   tapped = false;
   if ((beat ^= 1)) spin(); else flow();  // the one and then the other, so the water is worked out fifteen times a second and the colours thirty
   if (!turn && since > 150 && go < CELLS * 45) calm++;
@@ -241,7 +256,7 @@ void update(float dt, const InputFrame& input) {
   if (first) {
     first = false, seed = esp_random();
     for (int32_t i = 0; i < 4; i++) k_[i] = want[i];
-    shares(), pour(), over(), turn = span >> 1;  // it opens with the glass already on its side
+    shares(), pour(), open();
   }
   if (input.btnPressed[0]) tapped = true;
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);

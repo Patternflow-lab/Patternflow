@@ -78,11 +78,11 @@ function pour(s) { // one on top of the other
     s.a[c] = i < 4 ? (255 << (8 * i)) >>> 0 : 0, s.b[c] = ((i < 4 ? 0 : 255 << (8 * (i - 4))) | (1 << (24 + i))) >>> 0; // and the last eight bits say which colours are in it
   }
 }
-function over(s) { // the glass is turned over
+function over(s, push) { // the glass is turned over
   const h = roll(s), thin = Math.max(0, -s.k[2]), slow = (h >>> 3) & 15, wave = (1200 * thin) >> 8;
   s.turn = 1, s.span = 12 + slow - ((slow * thin) >> 8) - (thin >> 6), s.way = h & 1 ? 1 : -1, s.since = s.calm = 0;
   for (let i = 0; i < 24; i++) { const g = roll(s); s.om[(2 + (g % (MY - 4))) * MX + 2 + ((g >>> 8) % (MX - 4))] += ((g >>> 16) & 1023) - 512; } // never quite still, or it would not know where to begin
-  if (wave) for (let y = 1; y < NY; y++) for (let x = 1; x < NX; x++) s.om[y * MX + x] += (sine(s, ((h >>> 8) & 65535) + x * (3072 + ((h >>> 24) & 3) * 512)) * wave) >> 14; // and thin water begins in many places
+  for (let y = 1; y < NY; y++) for (let x = 1; x < NX; x++) s.om[y * MX + x] += s.way * push + ((sine(s, ((h >>> 8) & 65535) + x * (3072 + ((h >>> 24) & 3) * 512)) * wave) >> 14); // and thin water begins in many places
 }
 function spin(s) { // how fast the water turns, carried along with it and pushed by what is heavier
   const { k, heavy, u, v, om, om2 } = s, syrup = Math.max(0, k[2]), thin = Math.max(0, -k[2]);
@@ -92,7 +92,7 @@ function spin(s) { // how fast the water turns, carried along with it and pushed
     down += s.way * 2 * ((((t * t) >> 14) * (49152 - 2 * t)) >> 14);
     if ((s.turn += 2) > s.span) s.turn = 0, s.base ^= 32768;
   }
-  const pull = 840 - ((syrup * 440) >> 8) + ((thin * 200) >> 8), drag = 248 - ((syrup * 36) >> 8), visc = 10 + ((syrup * 50) >> 8) - ((thin * 8) >> 8), most = 2600 - thin * 2 - Math.max(0, k[1] - 512); // and it never turns so fast that it flickers
+  const pull = 840 - ((syrup * 300) >> 8) + ((thin * 200) >> 8), drag = 248 - ((syrup * 36) >> 8), visc = 10 + ((syrup * 50) >> 8) - ((thin * 8) >> 8), most = 2600 - thin * 2 - Math.max(0, k[1] - 512); // and it never turns so fast that it flickers
   const gx = (sine(s, down + 16384) * pull) >> 14, gy = (sine(s, down) * pull) >> 14;
   for (let y = 1; y < NY; y++) for (let x = 1; x < NX; x++) {
     const c = y * NX + x, px = clip(x * 512 - u[c] - u[c - 1] - u[c - NX] - u[c - NX - 1], 0, NX * 512 - 1), py = clip(y * 512 - v[c] - v[c - 1] - v[c - NX] - v[c - NX - 1], 0, NY * 512 - 1);
@@ -128,14 +128,14 @@ function carry(s) { // each cell looks back to where its water was a tick ago, a
   }
   for (let y = 0, c = 0; y < NY; y++) for (let x = 0; x < NX; x++, c++) {
     let px = clip(x * 256 - u[c], 0, NX * 256 - 257), py = clip(y * 256 - v[c], 0, NY * 256 - 257), i = (py >> 8) * NX + (px >> 8);
-    const all = (b[i] | b[i + 1] | b[i + NX] | b[i + NX + 1]) >>> 24;
+    let all = (b[i] | b[i + 1] | b[i + NX] | b[i + NX + 1]) >>> 24;
     if (fresh < 0 && !(all & (all - 1))) { a2[c] = a[i], b2[c] = b[i]; continue; } // the middle of a layer is all one colour
-    if (Math.abs(u[c]) + Math.abs(v[c]) > 48) { // how fast it was going half way
+    if (Math.abs(u[c]) + Math.abs(v[c]) > 128) { // how fast it was going half way
       px = clip(x * 512 - u[c], 0, NX * 512 - 513), py = clip(y * 512 - v[c], 0, NY * 512 - 513), i = (py >> 9) * NX + (px >> 9);
       const fx = px & 511, fy = py & 511;
       px = clip(x * 256 - ((((u[i] * (512 - fx) + u[i + 1] * fx) >> 9) * (512 - fy) + ((u[i + NX] * (512 - fx) + u[i + NX + 1] * fx) >> 9) * fy) >> 9), 0, NX * 256 - 257);
       py = clip(y * 256 - ((((v[i] * (512 - fx) + v[i + 1] * fx) >> 9) * (512 - fy) + ((v[i + NX] * (512 - fx) + v[i + NX + 1] * fx) >> 9) * fy) >> 9), 0, NY * 256 - 257);
-      i = (py >> 8) * NX + (px >> 8);
+      i = (py >> 8) * NX + (px >> 8), all = (b[i] | b[i + 1] | b[i + NX] | b[i + NX + 1]) >>> 24;
     }
     const A = a[i], A1 = a[i + 1], A2 = a[i + NX], A3 = a[i + NX + 1], B = b[i], B1 = b[i + 1], B2 = b[i + NX], B3 = b[i + NX + 1];
     const fx = px & 255, fy = py & 255, w3 = (fx * fy) >> 8, w1 = fx - w3, w2 = fy - w3, w0 = 256 - fx - w2;
@@ -147,11 +147,11 @@ function carry(s) { // each cell looks back to where its water was a tick ago, a
     q[0] = e & 255, q[1] = o & 255, q[2] = (e >>> 16) & 255, q[3] = (o >>> 16) & 255, q[4] = g & 255, q[5] = h & 255, q[6] = (g >>> 16) & 255;
     if (fresh >= 0) { // it comes up where something lighter meets something heavier
       let up = 0, low = 0;
-      for (let j = 0; j < KINDS; j++) if (j < fresh) up += q[j]; else if (j > fresh) low += q[j];
+      for (let j = 0; j < KINDS; j++) if (!((all >> j) & 1)) continue; else if (j < fresh) up += q[j]; else if (j > fresh) low += q[j];
       if (up > 60 && low > 60) q[fresh] += 60;
     }
     let sum = 0, na = 0, nb = 0;
-    for (let j = 0; j < KINDS; j++) if (q[j] < 10) q[j] = 0; else sum += q[j] = (((q[j] * (156 + ((q[j] * 100) >> 8))) >> 4) * lean[j]) >> 8;
+    for (let j = 0; j < KINDS; j++) if (q[j] < 22 || !((all >> j) & 1 || j === fresh)) q[j] = 0; else sum += q[j] = (((q[j] * (156 + ((q[j] * 100) >> 8))) >> 4) * lean[j]) >> 8;
     const inv = div(255 << 14, Math.max(sum, 1));
     for (let j = 0; j < 4; j++) na |= Math.min(255, (q[j] * inv + 8192) >> 14) << (8 * j), nb |= q[j] ? 1 << (24 + j) : 0;
     for (let j = 4; j < KINDS; j++) nb |= (Math.min(255, (q[j] * inv + 8192) >> 14) << (8 * (j - 4))) | (q[j] ? 1 << (24 + j) : 0);
@@ -159,13 +159,17 @@ function carry(s) { // each cell looks back to where its water was a tick ago, a
   }
   s.a = a2, s.a2 = a, s.b = b2, s.b2 = b;
 }
+function open(s) { // it starts with the glass on its side and the water already going round
+  over(s, 900 - Math.max(0, s.k[2]) * 3), s.turn = s.span >> 1;
+  for (let i = 0; i < 12; i++) flow(s);
+}
 function step(s) {
   const { k } = s;
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 2 || (d > 0 ? 1 : 0); }
   shares(s);
   s.since++, s.rest -= s.rest ? 1 : 0;
-  if (!s.turn && (s.calm > 14 || s.since > 360)) over(s);
-  if (s.tapped && !s.rest) s.stir = 15, s.rest = 60, s.hand = -s.hand, s.calm = 0, s.since = Math.min(s.since, 200);
+  if (!s.turn && (s.calm > 14 || s.since > 360)) over(s, 0);
+  if (s.tapped && !s.rest) s.stir = 15, s.rest = 90, s.hand = -s.hand, s.calm = 0, s.since = Math.min(s.since, 200);
   s.tapped = 0;
   if ((s.beat ^= 1)) spin(s); else flow(s); // the one and then the other, so the water is worked out fifteen times a second and the colours thirty
   if (!s.turn && s.since > 150 && s.go < CELLS * 45) s.calm++;
@@ -176,7 +180,7 @@ export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0];
   for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]);
-  if (s.first) s.first = 0, s.seed = Math.floor(Math.random() * 4294967296) >>> 0, s.k.set(s.want), shares(s), pour(s), weigh(s), over(s), s.turn = s.span >> 1; // it opens with the glass already on its side
+  if (s.first) s.first = 0, s.seed = Math.floor(Math.random() * 4294967296) >>> 0, s.k.set(s.want), shares(s), pour(s), weigh(s), open(s);
   if (input && input.btnPressed && input.btnPressed[0]) s.tapped = 1;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) s.acc -= TICK, step(s);
