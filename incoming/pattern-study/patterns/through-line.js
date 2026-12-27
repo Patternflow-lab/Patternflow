@@ -37,7 +37,7 @@ const THREAD = [ // and the thread that goes with each
   [0x000000, 0x15463c, 0x399c88, 0x91e0c7, 0xe8fbf2], // mint
   [0x000000, 0x13274f, 0x3070ab, 0x67bbdd, 0xdbf4f8], // ice
 ];
-const FLOW = [2584000, 1764000, 1431000, 1183000, 1621000, 7749000, 5254000, 1890000]; // how fast each goes, 4294967296ths of a turn in a tick: the point the bands come from round the panel, its sway, the thread's sway, the row of bands along itself, the thread from side to side, the light across, the light up and down, the bends
+const FLOW = [2273792, 1552128, 1259264, 1040896, 1426432, 6819072, 4623360, 1662976]; // how fast each goes, 4294967296ths of a turn in a tick: the point the bands come from round the panel, its sway, the thread's sway, the row of bands along itself, the thread from side to side, the light across, the light up and down, the bends
 const LOW = [-256, 256, -256, 0]; // where the knobs begin, 256ths
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
@@ -87,7 +87,7 @@ function step(s) {
 // Where everything is, at each corner of the grid. Places are in 16ths of an LED.
 function place(s) {
   const { k, way, band, line } = s, bend = k[0], many = k[1], turn = way[7] >>> 20;
-  const wide = k[2] < 0 ? mix(244, 96, -k[2]) : mix(244, 384, k[2]);
+  const wide = k[2] < 0 ? mix(244, 112, -k[2]) : mix(244, 384, k[2]);
   if (s.wide !== wide) s.wide = wide, lay(s.row, wide);
   const out = bend < 0 ? mix(330, 1000, -bend) : mix(330, 300, bend); // how far off the point is that the bands come from, 256ths: further for straighter ones
   const hook = bend < 0 ? Math.floor(((53 + ((bend * 53) >> 8)) * 330) / out) : 53 + ((bend * 40) >> 8), loose = 256 + (bend < 0 ? bend : (bend * 190) >> 8), wind = 256 + (Math.max(0, bend) * 130 >> 8); // how far they turn on the way, how much they wander, and how often

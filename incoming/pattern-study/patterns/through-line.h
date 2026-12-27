@@ -57,7 +57,7 @@ constexpr uint32_t THREAD[5][5] = {  // and the thread that goes with each
   {0x000000, 0x15463c, 0x399c88, 0x91e0c7, 0xe8fbf2}, // mint
   {0x000000, 0x13274f, 0x3070ab, 0x67bbdd, 0xdbf4f8}, // ice
 };
-constexpr int32_t FLOW[8] = {2584000, 1764000, 1431000, 1183000, 1621000, 7749000, 5254000, 1890000};  // how fast each goes, 4294967296ths of a turn in a tick: the point the bands come from round the panel, its sway, the thread's sway, the row of bands along itself, the thread from side to side, the light across, the light up and down, the bends
+constexpr int32_t FLOW[8] = {2273792, 1552128, 1259264, 1040896, 1426432, 6819072, 4623360, 1662976};  // how fast each goes, 4294967296ths of a turn in a tick: the point the bands come from round the panel, its sway, the thread's sway, the row of bands along itself, the thread from side to side, the light across, the light up and down, the bends
 
 float bendK = 0.0f, bandsK = 2.0f, widthK = 0.0f, hueK = 0.06f;  // where the Lab opens them
 
@@ -125,7 +125,7 @@ static void step() {
 // Where everything is, at each corner of the grid. Places are in 16ths of an LED.
 static void place() {
   const int32_t bend = k_[0], many = k_[1], turn = (int32_t)(way[7] >> 20);
-  const int32_t wide = k_[2] < 0 ? mix(244, 96, -k_[2]) : mix(244, 384, k_[2]);
+  const int32_t wide = k_[2] < 0 ? mix(244, 112, -k_[2]) : mix(244, 384, k_[2]);
   if (broad != wide) broad = wide, lay(wide);
   const int32_t out = bend < 0 ? mix(330, 1000, -bend) : mix(330, 300, bend);  // how far off the point is that the bands come from, 256ths: further for straighter ones
   const int32_t hook = bend < 0 ? ((53 + ((bend * 53) >> 8)) * 330) / out : 53 + ((bend * 40) >> 8), loose = 256 + (bend < 0 ? bend : (bend * 190) >> 8), wind = 256 + (imax(0, bend) * 130 >> 8);  // how far they turn on the way, how much they wander, and how often
