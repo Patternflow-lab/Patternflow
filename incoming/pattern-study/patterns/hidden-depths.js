@@ -25,14 +25,14 @@
 // so the one whose foot is furthest back the way the eye has gone is always in front.
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
-const W = 64, H = 128, TICK = 16667, MOST = 110; // a tick is in microseconds, 60 a second; columns at most
+const W = 64, H = 128, TICK = 16667, MOST = 80; // a tick is in microseconds, 60 a second; columns at most
 const GAP = 50 * 64, ROW = 2771, R = 25 * 64, EYE = 420; // from flower to flower and from row to row, how far a petal reaches and how big the middle is, 64ths of an LED
 const DEEP = [80, 200, 420, 660, 960]; // how much further off the ground is than the flowers, 256ths, at each stop of the second knob
 const PAINT = [ // four sets: the ground, what the feet stand in, and for three flowers the petals, the middle, and the column in the shade and in the light
-  0x120a40, 0x0c0630, 0xff2a84, 0xffd84a, 0x7a18b0, 0xb838e0, 0xffc814, 0xe83a20, 0xa80c5c, 0xf0307c, 0x20d4e4, 0xfff4d0, 0x2040c8, 0x2c84f0,
-  0x06363c, 0x04262c, 0xff5438, 0xffe27a, 0x7c1460, 0xc42c6c, 0xfff0d0, 0xff8a20, 0x107880, 0x34b8a8, 0xffa8c4, 0xc02868, 0x64309c, 0xa85cd0,
-  0xffe2cc, 0x30104c, 0xe41c3c, 0xffd23a, 0x7c1068, 0xc01c70, 0x1c50e0, 0xffffff, 0x2c1c94, 0x3c58e8, 0x0c9068, 0xffd23a, 0x04485c, 0x0c8c90,
-  0x080318, 0x080318, 0x7438ff, 0x58f8ff, 0x24108c, 0x3c40e8, 0x18c0ff, 0xffffff, 0x103c9c, 0x1484d0, 0xff48b8, 0xfff080, 0x6c1488, 0xb42cc0,
+  0x140a48, 0x160a4c, 0xff2a84, 0xffd84a, 0x7a18b0, 0xb838e0, 0xffc814, 0xe83a20, 0xa80c5c, 0xf0307c, 0x20d4e4, 0xfff4d0, 0x2040c8, 0x2c84f0,
+  0x06363c, 0x06303c, 0xff5438, 0xffe27a, 0x7c1460, 0xc42c6c, 0xfff0d0, 0xff8a20, 0x107880, 0x34b8a8, 0xffa8c4, 0xc02868, 0x64309c, 0xa85cd0,
+  0xffe2cc, 0x340e58, 0xe41c3c, 0xffd23a, 0x7c1068, 0xc01c70, 0x1c50e0, 0xffffff, 0x2c1c94, 0x3c58e8, 0x0c9068, 0xffd23a, 0x04485c, 0x0c8c90,
+  0x080318, 0x10062c, 0x7438ff, 0x58f8ff, 0x24108c, 0x3c40e8, 0x18c0ff, 0xffffff, 0x103c9c, 0x1484d0, 0xff48b8, 0xfff080, 0x6c1488, 0xb42cc0,
 ];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const over = (a, b) => Math.trunc(a / b);
@@ -151,11 +151,11 @@ function step(s) {
   if (s.rise < 999) s.rise++;
   const n = count(s);
   if (n !== s.petals) { s.shut += 16; if (s.shut >= 256) s.petals = n; } else if (s.shut) s.shut -= 16;
-  const e = ease(over(Math.min(s.at, TIME[s.mode]) * 4096, TIME[s.mode]));
+  const span = TIME[s.mode] + (s.mode & 1 ? Math.max(0, s.k[1] - 512) >> 3 : 0), e = ease(over(Math.min(s.at, span) * 4096, span)); // further to fall, longer to fall
   if (s.mode === OUT) s.tip = s.from + (((4096 - s.from) * e) >> 12);
   else if (s.mode === BACK) s.tip = (s.from * (4096 - e)) >> 12;
   else if (s.mode === ROUND) s.turn = s.from2 + ((s.by * e) >> 12), s.near = 256 - ((half(e >> 1 & 2047) * 190) >> 14);
-  if (s.at < TIME[s.mode]) return;
+  if (s.at < span) return;
   if (s.mode === FLAT) { if (s.act) s.turn = hash(s.seed + s.act) & 4095; lean(s); begin(s, OUT); }
   else if (s.mode === BACK) begin(s, FLAT);
   else if (s.mode === ROUND) begin(s, BACK);
@@ -174,10 +174,10 @@ export function update(dt, input, params) {
 }
 
 function high(s, how, i, j, c, id) { // how far down a flower has gone, 256ths of the way to the ground
-  if (how === 0) return 66 + ((sine(s.t * 24 - i * 700 - j * 900) * 90) >> 14);
-  if (how === 1) return c === s.act % 3 ? 0 : 104 + ((sine(s.t * 20 + i * 900 + c * 1500) * 40) >> 14);
-  if (how === 2) return 62 + ((sine(j * 1100 + s.t * 18) * 90) >> 14);
-  return 66 + ((sine(s.t * 24 + (id & 4095)) * 90) >> 14);
+  if (how === 0) return 58 + ((sine(s.t * 24 - i * 700 - j * 900) * 80) >> 14);
+  if (how === 1) return c === s.act % 3 ? 0 : 92 + ((sine(s.t * 20 + i * 900 + c * 1500) * 40) >> 14);
+  if (how === 2) return 56 + ((sine(j * 1100 + s.t * 18) * 80) >> 14);
+  return 58 + ((sine(s.t * 24 + (id & 4095)) * 80) >> 14);
 }
 const NONE = 255; // whose side an LED sees is its place in the order
 const row = new Uint32Array(W), left = ints(W), id = ints(W), INV = ints(W);

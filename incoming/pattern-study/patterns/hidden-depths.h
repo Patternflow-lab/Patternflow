@@ -30,14 +30,14 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, MOST = 110;  // a tick is in microseconds, 60 a second; columns at most
+constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, MOST = 80;  // a tick is in microseconds, 60 a second; columns at most
 constexpr int32_t G_ = 118, GAP = 50 * 64, ROW = 2771, R_ = 25 * 64, EYE = 420;  // from flower to flower and from row to row, how far a petal reaches and how big the middle is, 64ths of an LED
 constexpr int32_t DEEP_[5] = {80, 200, 420, 660, 960};  // how much further off the ground is than the flowers, 256ths, at each stop of the second knob
 constexpr uint32_t PAINT[56] = {  // four sets: the ground, what the feet stand in, and for three flowers the petals, the middle, and the column in the shade and in the light
-  0x120a40, 0x0c0630, 0xff2a84, 0xffd84a, 0x7a18b0, 0xb838e0, 0xffc814, 0xe83a20, 0xa80c5c, 0xf0307c, 0x20d4e4, 0xfff4d0, 0x2040c8, 0x2c84f0,
-  0x06363c, 0x04262c, 0xff5438, 0xffe27a, 0x7c1460, 0xc42c6c, 0xfff0d0, 0xff8a20, 0x107880, 0x34b8a8, 0xffa8c4, 0xc02868, 0x64309c, 0xa85cd0,
-  0xffe2cc, 0x30104c, 0xe41c3c, 0xffd23a, 0x7c1068, 0xc01c70, 0x1c50e0, 0xffffff, 0x2c1c94, 0x3c58e8, 0x0c9068, 0xffd23a, 0x04485c, 0x0c8c90,
-  0x080318, 0x080318, 0x7438ff, 0x58f8ff, 0x24108c, 0x3c40e8, 0x18c0ff, 0xffffff, 0x103c9c, 0x1484d0, 0xff48b8, 0xfff080, 0x6c1488, 0xb42cc0,
+  0x140a48, 0x160a4c, 0xff2a84, 0xffd84a, 0x7a18b0, 0xb838e0, 0xffc814, 0xe83a20, 0xa80c5c, 0xf0307c, 0x20d4e4, 0xfff4d0, 0x2040c8, 0x2c84f0,
+  0x06363c, 0x06303c, 0xff5438, 0xffe27a, 0x7c1460, 0xc42c6c, 0xfff0d0, 0xff8a20, 0x107880, 0x34b8a8, 0xffa8c4, 0xc02868, 0x64309c, 0xa85cd0,
+  0xffe2cc, 0x340e58, 0xe41c3c, 0xffd23a, 0x7c1068, 0xc01c70, 0x1c50e0, 0xffffff, 0x2c1c94, 0x3c58e8, 0x0c9068, 0xffd23a, 0x04485c, 0x0c8c90,
+  0x080318, 0x10062c, 0x7438ff, 0x58f8ff, 0x24108c, 0x3c40e8, 0x18c0ff, 0xffffff, 0x103c9c, 0x1484d0, 0xff48b8, 0xfff080, 0x6c1488, 0xb42cc0,
 };
 constexpr int32_t KX = 40, KY = 72, SPOKES = 4 * KX + 4 * KY, MANY = 12, STEPS = 148, LOW_ = 160;  // the lines of sight run out from the eye like spokes, 88 a side to the left and right and 160 up and down; columns at most on a spoke; LEDs at most along it; how far down anything is seen, 256ths
 constexpr int32_t NO_ = 9999, CELLS = 3200, NONE = 255;  // whose side an LED sees is its place in the order
@@ -64,7 +64,8 @@ static int16_t *INTO = nullptr, *OUTOF = nullptr, *TURNED = nullptr;  // what a 
 static Meeting* met = nullptr;
 static uint8_t* SEEN = nullptr;  // which of them each LED along a spoke sees, 16 more if it is the flower and not the side
 static uint32_t* px_ = nullptr;  // the picture that is being made
-static uint32_t SIDE_[12 * 64], FACE_[12 * 16], row_[W_], hue[MOST * 34], ground = 0;
+static uint32_t* hue = nullptr;  // the shades of each flower, and of the paint that is on its way up it
+static uint32_t SIDE_[12 * 64], FACE_[12 * 16], row_[W_], ground = 0;
 static int32_t RX[160], RY[160], RF[160], MET[50], ON[50 * 24];  // the edge of the flower, point by point, and what each line has met of it
 static int32_t left_[W_], INV[W_], drawn = -1, n_ = 0, shown_ = 0, vx = 0, vy = 0, z_ = 0, wind = 0;
 static int32_t stage = 0, cut = 0, work = 0;
@@ -139,11 +140,11 @@ static void step() {
   if (rise < 999) rise++;
   const int32_t n = count();
   if (n != petals_) { shut += 16; if (shut >= 256) petals_ = n; } else if (shut) shut -= 16;
-  const int32_t e = ease(least(at_, TIME[mode]) * 4096 / TIME[mode]);
+  const int32_t span = TIME[mode] + (mode & 1 ? most_(0, k_[1] - 512) >> 3 : 0), e = ease(least(at_, span) * 4096 / span);  // further to fall, longer to fall
   if (mode == OUT_) tip = from_ + (((4096 - from_) * e) >> 12);
   else if (mode == BACK) tip = (from_ * (4096 - e)) >> 12;
   else if (mode == ROUND_) turn_ = from2 + ((sweep * e) >> 12), near_ = 256 - ((half((e >> 1) & 2047) * 190) >> 14);
-  if (at_ < TIME[mode]) return;
+  if (at_ < span) return;
   if (mode == FLAT) { if (act) turn_ = (int32_t)(hash((int32_t)(seed + (uint32_t)act)) & 4095); lean(); begin(OUT_); }
   else if (mode == BACK) begin(FLAT);
   else if (mode == ROUND_) begin(BACK);
@@ -160,8 +161,9 @@ void setup() {
   if (!OUTOF) OUTOF = (int16_t*)PFMem::alloc(4 * CELLS);
   if (!met) met = (Meeting*)PFMem::alloc(sizeof(Meeting) * SPOKES * MANY);
   if (!SEEN) SEEN = (uint8_t*)PFMem::alloc(SPOKES * STEPS);
+  if (!hue) hue = (uint32_t*)PFMem::alloc(4 * MOST * 34);
   if (!px_) px_ = (uint32_t*)PFMem::alloc(4 * W_ * H_);
-  if (!EDGE || !TONE || !FAR_ || !TURN || !TURNED || !INTO || !OUTOF || !met || !SEEN || !px_) return;
+  if (!EDGE || !TONE || !FAR_ || !TURN || !TURNED || !INTO || !OUTOF || !met || !SEEN || !px_ || !hue) return;
   if (!made) make(), made = true;
   first = true, drawn = -1, n_ = 0, shown_ = 0, stage = 0;
   acc = t_ = at_ = act = tip = from_ = from2 = shut = ink = 0;
@@ -237,10 +239,10 @@ static void bloom() {  // draw the flower they all have, when a knob has changed
   }
 }
 static int32_t high(int32_t h, int32_t i, int32_t j, int32_t c, uint32_t id) {  // how far down a flower has gone, 256ths of the way to the ground
-  if (h == 0) return 66 + ((sine(t_ * 24 - i * 700 - j * 900) * 90) >> 14);
-  if (h == 1) return c == act % 3 ? 0 : 104 + ((sine(t_ * 20 + i * 900 + c * 1500) * 40) >> 14);
-  if (h == 2) return 62 + ((sine(j * 1100 + t_ * 18) * 90) >> 14);
-  return 66 + ((sine(t_ * 24 + (int32_t)(id & 4095)) * 90) >> 14);
+  if (h == 0) return 58 + ((sine(t_ * 24 - i * 700 - j * 900) * 80) >> 14);
+  if (h == 1) return c == act % 3 ? 0 : 92 + ((sine(t_ * 20 + i * 900 + c * 1500) * 40) >> 14);
+  if (h == 2) return 56 + ((sine(j * 1100 + t_ * 18) * 80) >> 14);
+  return 58 + ((sine(t_ * 24 + (int32_t)(id & 4095)) * 80) >> 14);
 }
 static inline int32_t over8(int32_t v, int32_t aa) { return (v * aa) >> 8; }
 
