@@ -13,7 +13,7 @@
 // Buttons: K1 tap turns the ribbon over, a twist that runs out of the middle of the roll to the far end
 //
 // Knob 1: how much of it lies flat, from two rolls side by side that wind it back and forth between them, to a ribbon laid out from top to bottom that only curls in at its ends
-// Knob 2: how many times it goes across the panel, from two broad strokes to six thin ones
+// Knob 2: how many times it goes across the panel, from two broad strokes to six narrow ones
 // Knob 3: how hard it swings from side to side, from a lazy wave to bends that press together
 // Knob 4: the paint, each new set opening out of the middle of the panel
 //
@@ -32,7 +32,7 @@ const BANDS = 5, SET = 1 + BANDS, SETS = 5, PAINT = [ // the ground, then the st
   0xff6858, 0xfff0c0, 0x90e8b0, 0x20b098, 0x107088, 0x102858,
   0x5a1c8c, 0xfff0a0, 0xffb050, 0xff5858, 0xd02890, 0x301070,
 ];
-const SWING = [70, 70, 84, 94, 100, 106, 110, 110], RUN = [160, 160, 230, 300, 430, 640, 960, 960]; // how far the road turns off its line, in degrees, and how many ticks it takes to roll down it, by how many times it crosses
+const SWING = [66, 66, 78, 86, 92, 98, 102, 102], RUN = [160, 160, 230, 300, 430, 640, 960, 960]; // how far the road turns off its line, in degrees, and how many ticks it takes to roll down it, by how many times it crosses
 const WAIT = 24, TWIST = 84; // ticks it rocks before it goes, and how long it takes to turn over
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -86,7 +86,7 @@ const A = {}, B = {}, M = {};
 function road(s) { // where it goes, corner to corner and top to bottom however many bends there are
   const { jx, jy, jh } = s, c = s.cross, k3 = s.k[2], n = s.n = 4 + (c >> 6);
   let deg = between(SWING, c) * 256, x = 0, y = 0, x0 = 0, x1 = 0, y0 = 0, y1 = 0; // 256ths of a degree
-  deg = (deg * (256 + ((k3 * (k3 < 0 ? 150 : 52)) >> 8))) >> 8;
+  deg = (deg * (256 + ((k3 * (k3 < 0 ? 146 : 73)) >> 8))) >> 8;
   deg += (((deg * sine(s, s.time * 90)) >> 14) * 5) >> 8; // it breathes a little
   deg = Math.min(deg, 118 * 256);
   const swing = div(deg * 182, 256), line = (s.up ? -Q : Q) + ((sine(s, s.time * 37) * 1500) >> 14);
@@ -121,7 +121,7 @@ function step(s) {
   else most = Q - k[0] * 42, lag = run = (run * (64 + ((most * 3) >> 8))) >> 8;
   const t = ++s.trip - WAIT;
   if (s.turn) { if (--s.turn === 0) s.face = -s.face; }
-  if ((s.tapped || (s.up && t === run)) && !s.turn) s.tapped = 0, s.turn = TWIST, s.way = s.in + s.out < Q ? -1 : 1; // out of whichever roll is the bigger
+  if (s.tapped && !s.turn) s.tapped = 0, s.turn = TWIST, s.way = s.in + s.out < Q ? -1 : 1; // out of whichever roll is the bigger
   s.out = s.low + (((Q - least - s.low) * roll(div(t * Q, run))) >> 14), s.in = s.kept + (((most - s.kept) * roll(div((t - lag) * Q, run))) >> 14);
   if (t - lag >= run) { // and back the way it came
     const low = Q - s.in;
@@ -194,7 +194,7 @@ export function draw(display, params) {
     const py = y * 64 + 32, ring = y & (EDGE - 1), now = ring * ROW + EDGE, e = root(open * open - (y - 64) * (y - 64)), x0 = 32 - e, x1 = 32 + e;
     if (y >= 0) for (let x = 0; x < W; x++) line[x + EDGE] = x >= x0 && x < x1 ? fresh : old, shade[x + EDGE] = 0;
     for (const l of layer) { // what lies flat, and the two rolls on top of it
-      const was = l.was;
+      const was = l.was, on = l !== strip && (strip.seen >> ring) & 1, too = l === front && (tail.seen >> ring) & 1; // is there ribbon under it in this row, and is there a roll
       l.seen &= ~(1 << ring);
       for (let j = l.first; j < l.first + l.n; j++) {
         const p = part[j], dy = py - p.y;
@@ -222,7 +222,7 @@ export function draw(display, params) {
             const r = rr[i], left = p.all - ((side * (aa[i] - p.a)) & 65535), out = ((left * w) >> 16) - r + half;
             let n = out > 0 ? (out * rw) >> 16 : 0, v = out - n * w;
             if (v >= w) v -= w, n++;
-            if (left < n << 16) cov[i] = ((p.hub - r) << 2) + 128, off[i] = Math.min(r, half), along_[i] = 0; // the ribbon's end, in the very middle
+            if (left < n << 16) cov[i] = Math.min(((p.hub - r) << 2) + 128, left < 0 && on ? 255 - strip.was[now + i - EDGE] : 256), off[i] = Math.min(r, half), along_[i] = 0; // the ribbon's end, in the very middle, and under the ribbon until that has gone once round it
             else cov[i] = n ? 256 : (v << 2) + 128, off[i] = Math.max(v, 0) - half, along_[i] = left - (n << 16);
           }
         } else {
@@ -262,13 +262,13 @@ export function draw(display, params) {
         }
       }
       if (y < 0) continue;
-      const above = (y - l.sy) & (EDGE - 1), up = above * ROW + EDGE - l.sx, here = (l.seen >> ring) & 1, on = l !== strip && (strip.seen >> ring) & 1;
+      const above = (y - l.sy) & (EDGE - 1), up = above * ROW + EDGE - l.sx, here = (l.seen >> ring) & 1;
       if ((l.seen >> above) & 1) for (let x = Math.max(0, l.lo[above] + l.sx), to = Math.min(W - 1, l.hi[above] + l.sx); x <= to; x++) { // its shadow, on whatever is beside it
         const a = here ? was[now + x] : 0, i = x + EDGE;
         let d = was[up + x];
         if (!d || a === 255) continue;
         d = (d * l.dark * (256 - a)) >> 16;
-        if (on && strip.was[now + x]) d = (d * clip(div((Math.abs(x * 64 + 32 - l.x) + Math.abs(py - l.y) - w) * 128, w), 0, 256)) >> 8; // but not where the ribbon runs into the roll
+        if ((on && strip.was[now + x]) || (too && tail.was[now + x])) d = (d * clip(div((Math.abs(x * 64 + 32 - l.x) + Math.abs(py - l.y) - w) * 56, w), 0, 104)) >> 8; // but less on the ribbon and on the other roll, and not where the ribbon runs into this one
         if (d <= shade[i]) continue; // two shadows are no darker than one
         const c = line[i];
         line[i] = mix(c, (((c >>> 16) * 100) >> 8) << 16 | ((((c >> 8) & 255) * 110) >> 8) << 8 | (((c & 255) * 150) >> 8), d - shade[i]), shade[i] = d;

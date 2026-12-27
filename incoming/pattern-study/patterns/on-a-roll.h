@@ -9,7 +9,13 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// COST
+// Cost. About 9 ms a frame where the knobs open and 11 ms at the slowest, all
+// four knobs at the top. An arc of what lies flat is asked only about the LEDs in
+// the slanted box it fits in, a row at a time, and how far off the middle of the
+// ribbon an LED is comes out of a table of 2305 square roots. On a roll every other
+// LED is worked out and the one between is halfway, but not near the middle. The
+// ribbon goes straight on to the row, and the shadow round it is that same shape
+// from three or five rows above.
 //
 // Nothing is a float but the knobs, nothing calls libm, and nothing is
 // allocated, in setup() or after it. The square roots are whole numbers, worked
@@ -40,7 +46,7 @@ constexpr uint32_t PAINT[SET * SETS] = {  // the ground, then the stripes from o
   0xff6858, 0xfff0c0, 0x90e8b0, 0x20b098, 0x107088, 0x102858,
   0x5a1c8c, 0xfff0a0, 0xffb050, 0xff5858, 0xd02890, 0x301070,
 };
-constexpr int32_t SWING[8] = {70, 70, 84, 94, 100, 106, 110, 110}, RUN[8] = {160, 160, 230, 300, 430, 640, 960, 960};  // how far the road turns off its line, in degrees, and how many ticks it takes to roll down it, by how many times it crosses
+constexpr int32_t SWING[8] = {66, 66, 78, 86, 92, 98, 102, 102}, RUN[8] = {160, 160, 230, 300, 430, 640, 960, 960};  // how far the road turns off its line, in degrees, and how many ticks it takes to roll down it, by how many times it crosses
 constexpr int32_t WAIT = 24, TWIST = 84;  // ticks it rocks before it goes, and how long it takes to turn over
 
 float unrollK = 0.0f, bendsK = 2.0f, swingK = 0.0f, paintK = 0.06f;  // where the Lab opens them
@@ -103,7 +109,7 @@ static Spot at(int32_t l) { const int32_t j = clip(l / seg, 0, n_ - 1); return a
 static void road() {  // where it goes, corner to corner and top to bottom however many bends there are
   const int32_t c = cross_, k3 = k_[2], n = n_ = 4 + (c >> 6);
   int32_t deg = between(SWING, c) * 256, x = 0, y = 0, x0 = 0, x1 = 0, y0 = 0, y1 = 0;  // 256ths of a degree
-  deg = (deg * (256 + ((k3 * (k3 < 0 ? 150 : 52)) >> 8))) >> 8;
+  deg = (deg * (256 + ((k3 * (k3 < 0 ? 146 : 73)) >> 8))) >> 8;
   deg += (((deg * sine(time_ * 90)) >> 14) * 5) >> 8;  // it breathes a little
   deg = least(deg, 118 * 256);
   const int32_t swing = deg * 182 / 256, line_ = (up_ ? -Q_ : Q_) + ((sine(time_ * 37) * 1500) >> 14);
@@ -138,7 +144,7 @@ static void step() {
   else top = Q_ - k1 * 42, lag = run = (run * (64 + ((top * 3) >> 8))) >> 8;
   const int32_t t = ++trip - WAIT;
   if (turn_) { if (--turn_ == 0) face_ = -face_; }
-  if ((tapped || (up_ && t == run)) && !turn_) tapped = 0, turn_ = TWIST, way = in_ + out_ < Q_ ? -1 : 1;  // out of whichever roll is the bigger
+  if (tapped && !turn_) tapped = 0, turn_ = TWIST, way = in_ + out_ < Q_ ? -1 : 1;  // out of whichever roll is the bigger
   out_ = low + (((Q_ - bottom - low) * roll(t * Q_ / run)) >> 14), in_ = kept + (((top - kept) * roll((t - lag) * Q_ / run)) >> 14);
   if (t - lag >= run) {  // and back the way it came
     const int32_t next_ = Q_ - in_;
@@ -246,9 +252,10 @@ void draw() {
       for (int32_t x = a; x < b; x++) c0[x] = fresh;
       for (int32_t x = b; x < W_; x++) c0[x] = old;
     }
-    const uint8_t* const under = layer[0].was + ring * ROW + EDGE;
+    const uint8_t* const under = layer[0].was + ring * ROW + EDGE, * const beside = layer[1].was + ring * ROW + EDGE;
     for (Layer& l : layer) {
       uint8_t* const now = l.was + ring * ROW + EDGE;
+      const bool on = &l != layer && (layer[0].seen & bit), too = &l == layer + 2 && (layer[1].seen & bit);  // is there ribbon under it in this row, and is there a roll
       l.seen &= ~bit;
       for (uint32_t m = (rows[y + LEAN] >> l.first) & ((1u << l.n) - 1u); m; m &= m - 1u) {
         const Part& p = part_[l.first + __builtin_ctz(m)];
@@ -298,7 +305,7 @@ void draw() {
             const int32_t r = far0[x], left = all - ((sd * (ang0[x] - a0)) & 65535), out = ((left * w) >> 16) - r + half;
             int32_t n = out > 0 ? (out * rw) >> 16 : 0, v = out - n * w;
             if (v >= w) v -= w, n++;
-            if (left < n * 65536) lay(x, ((hub - r) << 2) + 128, least(r, half), 0);  // the ribbon's end, in the very middle
+            if (left < n * 65536) lay(x, least(((hub - r) << 2) + 128, left < 0 && on ? 255 - under[x] : 256), least(r, half), 0);  // the ribbon's end, in the very middle, and under the ribbon until that has gone once round it
             else lay(x, n ? 256 : (v << 2) + 128, most_(v, 0) - half, left - n * 65536);
           }
         } else {
@@ -328,13 +335,13 @@ void draw() {
       if (y < 0) continue;
       const int32_t above = (y - l.sy) & (EDGE - 1);
       const uint8_t* const up = l.was + above * ROW + EDGE - l.sx;
-      const bool here = l.seen & bit, on = &l != layer && (layer[0].seen & bit);
+      const bool here = l.seen & bit;
       if ((l.seen >> above) & 1u) for (int32_t x = most_(0, l.lo[above] + l.sx), to = least(W_ - 1, l.hi[above] + l.sx); x <= to; x++) {  // its shadow, on whatever is beside it
         const int32_t a = here ? now[x] : 0;
         int32_t d = up[x];
         if (!d || a == 255) continue;
         d = (d * l.dark * (256 - a)) >> 16;
-        if (on && under[x]) d = (d * clip((mag(x * 64 + 32 - l.x) + mag(py - l.y) - w) * 128 / w, 0, 256)) >> 8;  // but not where the ribbon runs into the roll
+        if ((on && under[x]) || (too && beside[x])) d = (d * clip((mag(x * 64 + 32 - l.x) + mag(py - l.y) - w) * 56 / w, 0, 104)) >> 8;  // but less on the ribbon and on the other roll, and not where the ribbon runs into this one
         if (d <= dark0[x]) continue;  // two shadows are no darker than one
         const uint32_t c = c0[x];
         c0[x] = mix(c, (((c >> 16) * 100u) >> 8) << 16 | ((((c >> 8) & 255u) * 110u) >> 8) << 8 | (((c & 255u) * 150u) >> 8), d - dark0[x]), dark0[x] = d;
