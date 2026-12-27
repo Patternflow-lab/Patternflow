@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   No Strings Attached
 // Family:  tautcolour
-// Idea:    The panel is upright stripes of flat colour, and every edge between two of them is a taut string. Hands nobody sees drag the edges aside until all the colours run into a point, hold them there, and let them all go at once. Each bend splits in two, runs to both ends of its string and comes back.
+// Idea:    The panel is upright stripes of flat colour, and every edge between two of them is a taut string. Hands nobody sees drag the edges aside until all the colours run into a point. They hold on for a second and let every string go at once. Each bend splits in two, runs to both ends of its string and comes back.
 // Author:  patternflow-lab
 // Date:    2026-12-27
 // SPDX-License-Identifier: CC-BY-SA-4.0
