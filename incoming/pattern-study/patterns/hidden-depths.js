@@ -47,7 +47,7 @@ const ints = (n) => new Int32Array(n);
 const G = 118, ATN = ints(257), SEC = ints(257), CHORD = ints(26), LITE = ints(768), FOG = ints(257); // the angle and the length of a slope of so many 256ths; half the round's width so far from its middle; how much light a side that faces that way gets; how dark it is so far down
 const SIDE = new Uint32Array(12 * 64), FACE = new Uint32Array(12 * 16);
 // The lines of sight run out from the eye like spokes, 88 a side to the left and right and 160 up and down.
-const KX = 40, KY = 72, SPOKES = 4 * KX + 4 * KY, MANY = 8, STEPS = 148, LOW = 160; // columns at most on a spoke; LEDs at most along it; how far down anything is seen, 256ths
+const KX = 40, KY = 72, SPOKES = 4 * KX + 4 * KY, MANY = 12, STEPS = 148, LOW = 160; // columns at most on a spoke; LEDs at most along it; how far down anything is seen, 256ths
 const COS = ints(SPOKES), SIN = ints(SPOKES), LONG = ints(SPOKES), DIR = ints(SPOKES), AWAY = ints(SPOKES); // which way each runs, how much of it is across or down, whichever is more, its angle, and one over how much it leans, 256ths
 function make() {
   for (let t = 0, a = 0; t <= 256; t++) {
@@ -77,12 +77,13 @@ const spoke = (x, y) => Math.abs(x) > Math.abs(y) ? (x > 0 ? KX : 3 * KX + 2 * K
 
 const FAR = ints(59 * 59), TURN = ints(59 * 59); // how far a cell of the drawn flower is from the middle, and at what angle, for a quarter of it
 const REACH = ints(256), SLOPE = ints(256), FALL = ints(256); // round one petal: how far it reaches, which way its edge faces and how much nearer the edge is than it looks along the ray
+const RX = ints(160), RY = ints(160), RF = ints(160), MET = ints(50), ON = ints(50 * 24); // the edge of the flower, point by point, and what each line has met of it
 const NO = 9999, CELLS = 3200;
 function bloom(s) { // draw the flower they all have, when a knob has changed it
   const n = s.petals, deep = (108 * (256 - s.shut)) >> 8, twist = s.k[2] & ~7, bend = twist * 940, now = n * 1048576 + s.shut * 1024 + twist;
   if (now === s.drawn) return;
   s.drawn = now;
-  const { edge, tone, facing, into, out, face } = s;
+  const { edge, tone, into, out, face } = s;
   for (let i = 0; i < 256; i++) { const c = Math.abs(sine(i * 8 + 1024)), q = root(c << 14); REACH[i] = 256 - ((deep * (16384 - ((c + q) >> 1))) >> 14); }
   for (let i = 0; i < 256; i++) {
     const d = (REACH[(i + 2) & 255] - REACH[(i - 2) & 255]) * n * 10, a = Math.abs(d), b = REACH[i], m = Math.max(a, b), t = over(Math.min(a, b) * 256, m), g = a > b ? 1024 - ATN[t] : ATN[t]; // four steps are a 64th of a turn over n
@@ -90,29 +91,39 @@ function bloom(s) { // draw the flower they all have, when a knob has changed it
   }
   for (let j = 0, o = 0; j < G; j++) for (let i = 0; i < G; i++, o++) {
     const a = (j < 59 ? 58 - j : j - 59) * 59 + (i < 59 ? 58 - i : i - 59), d = FAR[a];
-    if (d > R + 512) { edge[o] = 127, tone[o] = facing[o] = 0; continue; }
+    if (d > R + 512) { edge[o] = 127, tone[o] = 0; continue; }
     let g = i < 59 ? 2048 - TURN[a] : TURN[a];
     if (j < 59) g = -g;
     const f = (((g + ((bend * d) >> 18)) * n) >> 4) & 255;
-    edge[o] = clip(((d - ((R * REACH[f]) >> 8)) * FALL[f]) >> 10, -127, 127), tone[o] = clip(((d - EYE) >> 5) - ((256 - REACH[f]) >> 5), 0, 15), facing[o] = (g + SLOPE[f]) >> 4;
+    edge[o] = clip(((d - ((R * REACH[f]) >> 8)) * FALL[f]) >> 10, -127, 127), tone[o] = clip(((d - EYE) >> 5) - ((256 - REACH[f]) >> 5), 0, 15);
   }
-  // What a line meets that goes past the middle so far to one side, for 64 ways it can run between a petal and the next: where it goes in and comes out, twice if it can, and which way the edge there faces
+  // What a line meets that goes past the middle so far to one side, for 64 ways it can run between a petal and the next: where it goes in and comes out, twice if it can, and which way the edge there faces. Go once round the edge of the flower and note each line it steps over
+  const per = n > 5 ? 16 : 32, all = n * per;
+  for (let i = 0; i < all; i++) {
+    const f = (i % per) * over(256, per), d = (R * REACH[f]) >> 8, g = over(i * 4096, all) - ((bend * d) >> 18);
+    RX[i] = (d * sine(g + 1024)) >> 14, RY[i] = (d * sine(g)) >> 14, RF[i] = ((g + SLOPE[f]) >> 4) & 255;
+  }
   for (let i = 0; i < 64; i++) {
     const g = over(i * 128 + 64, 2 * n), c = sine(g + 1024), e = sine(g);
-    for (let j = 0; j < 50; j++) {
-      const w = j * 64 - 1568, ch = CHORD[Math.abs(w) >> 6];
-      let d = -ch;
-      for (let p = 0; p < 2; p++) {
-        const a = p * CELLS + j * 64 + i;
-        into[a] = NO, face[a] = 512;
-        for (let inside = 0; d < ch;) {
-          const o = ((((d * e + w * c) >> 14) >> 5) + 59) * G + (((d * c - w * e) >> 14) >> 5) + 59, v = edge[o];
-          if (!inside && v <= 0) into[a] = d, face[a] = (facing[o] - (g >> 4)) & 255, inside = 1;
-          if (inside && v > 0) break;
-          d += 20 + Math.abs(v) * 3;
+    MET.fill(0);
+    let d = (RX[all - 1] * c + RY[all - 1] * e) >> 14, b = (((RY[all - 1] * c - RX[all - 1] * e) >> 14) + 1568) >> 6;
+    for (let o = 0; o < all; o++) {
+      const d1 = (RX[o] * c + RY[o] * e) >> 14, b1 = (((RY[o] * c - RX[o] * e) >> 14) + 1568) >> 6;
+      if (b1 !== b) {
+        const v = ((d + d1) >> 1) * 256 + RF[o], hi = Math.min(49, Math.max(b, b1));
+        for (let j = Math.max(0, Math.min(b, b1) + 1); j <= hi; j++) { // in the order the line meets them
+          let q = MET[j]++;
+          for (; q && ON[j * 24 + q - 1] > v; q--) ON[j * 24 + q] = ON[j * 24 + q - 1];
+          ON[j * 24 + q] = v;
         }
-        out[a] = Math.min(d, ch);
+        b = b1;
       }
+      d = d1;
+    }
+    for (let j = 0; j < 50; j++) for (let p = 0; p < 2; p++) {
+      const a = p * CELLS + j * 64 + i, v = ON[j * 24 + p * 2];
+      if (MET[j] < p * 2 + 2) into[a] = NO, face[a] = 512, out[a] = 0;
+      else into[a] = v >> 8, face[a] = ((v & 255) - (g >> 4)) & 255, out[a] = ON[j * 24 + p * 2 + 1] >> 8;
     }
   }
 }
@@ -121,7 +132,7 @@ const FLAT = 0, OUT = 1, ROUND = 2, BACK = 3;
 const TIME = [12, 54, 236, 44];
 const newState = () => ({ acc: 0, first: 1, seed: 0, k: ints(4), want: ints(4), t: 0, mode: FLAT, at: 0, act: 0, tip: 0, from: 0, turn: 0, from2: 0, by: 1700, near: 256, wait: 999,
   petals: 5, shut: 0, ink: 0, rise: 999, how: 1, was: 1, mix: 256,
-  drawn: -1, edge: new Int8Array(G * G), tone: new Uint8Array(G * G), facing: new Uint8Array(G * G), // one flower, a cell to every half LED: how far it is to its edge in 16ths of an LED, less inside; how light the petal is; and which way the nearest edge faces
+  drawn: -1, edge: new Int8Array(G * G), tone: new Uint8Array(G * G), // one flower, a cell to every half LED: how far it is to its edge in 16ths of an LED, less inside; and how light the petal is
   into: new Int16Array(2 * CELLS), out: new Int16Array(2 * CELLS), face: new Int16Array(2 * CELLS),
   col: [], n: 0, stage: 0, cut: 0, work: 0, vx: 0, vy: 0, z: 0, wind: 0, ground: 0, hue: new Uint32Array(MOST * 34), px: new Uint32Array(W * H), // the picture that is being made
   count: ints(SPOKES), lo: ints(SPOKES), hi: ints(SPOKES), stop: ints(SPOKES), seen: new Uint8Array(SPOKES * STEPS), who: ints(SPOKES * MANY), top: ints(SPOKES * MANY), foot: ints(SPOKES * MANY), end: ints(SPOKES * MANY), meet: ints(SPOKES * MANY), light: ints(SPOKES * MANY), way: ints(SPOKES * MANY), cell: ints(SPOKES * MANY) });
@@ -228,7 +239,7 @@ function plan(s) { // where everything is in the next picture
         const o = p * CELLS + j + way, d = s.into[o], b = k * MANY + s.count[k];
         if (d === NO && (p || !wind)) break;
         const at = Math.max(0, ((mid + (d === NO ? 0 : d)) * f) >> 14), meet = wind ? Math.max(0, ((mid - ((near * 200) >> 8)) * f) >> 14) : at, end = d === NO ? 0 : ((mid + s.out[o]) * f) >> 14;
-        const foot = wind ? front : over8(at, ra), top = over8(at, a.aa) + 64, last = Math.max(top, over8(Math.max(0, end), a.aa)), lo = s.lo[k], hi = s.hi[k];
+        const foot = wind ? front : over8(at, ra), top = over8(at, a.aa) + 64, last = Math.max(top, over8(Math.max(0, end), a.aa) - 72), lo = s.lo[k], hi = s.hi[k];
         if (foot >= s.stop[k] || (foot >= lo && last <= hi) || s.count[k] === MANY) continue;
         if (!hi) s.lo[k] = foot, s.hi[k] = last;
         else if (foot <= hi && last >= lo) s.lo[k] = Math.min(lo, foot), s.hi[k] = Math.max(hi, last);
@@ -238,15 +249,15 @@ function plan(s) { // where everything is in the next picture
     }
   }
   const part = [(32 - vx) & 63, (32 - vy) & 63, (vx - 32) & 63, (vy - 32) & 63]; // the LEDs are this much off whole steps from the eye
-  for (let i = 0; i < SPOKES; i++) { // from the furthest to the nearest: which of them each LED along the spoke sees, 8 more if it is the flower and not the side
+  for (let i = 0; i < SPOKES; i++) { // from the furthest to the nearest: which of them each LED along the spoke sees, 16 more if it is the flower and not the side
     if (s.stop[i] < 0) continue;
     const side = i < 2 * KX ? 0 : i < 2 * KX + 2 * KY ? 1 : i < 4 * KX + 2 * KY ? 2 : 3, o = i * STEPS, all = Math.min(STEPS, (s.stop[i] >> 6) + 1), f = 63 - part[side];
     s.work += s.count[i];
     for (let d = 0; d < all; d++) s.seen[o + d] = NONE;
     for (let c = s.count[i] - 1; c >= 0; c--) {
-      const b = i * MANY + c, d0 = (s.foot[b] + f + 1) >> 6, d1 = Math.min(all, (s.top[b] + f) >> 6), d3 = Math.min(all, (s.end[b] + f - 72) >> 6);
+      const b = i * MANY + c, d0 = (s.foot[b] + f + 1) >> 6, d1 = Math.min(all, (s.top[b] + f) >> 6), d3 = Math.min(all, (s.end[b] + f) >> 6);
       for (let d = d0; d < d1; d++) s.seen[o + d] = c;
-      for (let d = Math.max(0, (s.top[b] + f) >> 6); d < d3; d++) s.seen[o + d] = c + 8;
+      for (let d = Math.max(0, (s.top[b] + f) >> 6); d < d3; d++) s.seen[o + d] = c + 16;
     }
   }
 }
@@ -256,9 +267,9 @@ function paint(s, y0, y1) {
   const look = (o, x, k, m, inv) => {
     const c = s.seen[k * STEPS + (m >> 6)];
     if (c === NONE) return;
-    const b = k * MANY + (c & 7), a = A[s.who[b]];
+    const b = k * MANY + (c & 15), a = A[s.who[b]];
     id[x] = s.who[b];
-    if (c > 7) { s.px[o + x] = SIDE[a.c0 * 64 + 24]; return; }
+    if (c > 15) { s.px[o + x] = SIDE[a.c0 * 64 + 24]; return; }
     const deep = clip(((((s.meet[b] * inv) >> 10) - 4096) * zi) >> 16, a.down, 256);
     let li = s.light[b];
     if (wind) { // it has turned by the time the line gets there
