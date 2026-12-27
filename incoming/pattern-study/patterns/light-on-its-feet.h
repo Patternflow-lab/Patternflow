@@ -9,11 +9,12 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. About 11 ms a frame where it opens and nowhere much more. Which block
-// an LED is on costs next to nothing, since a column of the panel is one walk
-// over the field. The dear part is the walk from there to the lamp. A shadow is
-// never narrower than the block that throws it, so four corners settle most
-// faces whole, once a frame, and only a face with an edge across it is walked.
+// Cost. About 11 ms a frame where it opens, and 15 at worst, with View all the
+// way down and Relief a little up from flat. Which block an LED is on costs next
+// to nothing, since a column of the panel is one walk over the field. The dear
+// part is the walk from there to the lamp. A shadow is never narrower than the
+// block that throws it, so four corners settle most faces whole, once a frame,
+// and only a face with an edge across it is walked.
 //
 // Nothing is a float but the knobs, nothing calls libm, and nothing is
 // allocated, in setup() or after it. Only the tables need 64 bits.
@@ -38,7 +39,7 @@ constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = 16, CELLS = N_ * N_, TICK = 8
 constexpr int32_t CA = 13522, SA = 9251, IX = 116068, IY = 79407, REST = 348;  // which way the field is turned, Q14; how far the eye goes between two sides, Q16; and how high the lamp sits on a block
 constexpr int32_t EACH = 10;
 constexpr uint32_t SETS[EACH * 4] = {  // the dark on the top and on the two sides of a block, five steps of lamplight from the faintest, the lamp and its halo
-  0x123c78, 0x081c48, 0x030a1e, 0x4c1060, 0xa01c40, 0xf05020, 0xffa030, 0xfff0b8, 0xffffe8, 0xff8428,
+  0x123c78, 0x081c48, 0x030a1e, 0x4c1060, 0xa01c40, 0xf05020, 0xff9c3c, 0xfff0c4, 0xfffff0, 0xff6a30,
   0x0a4a48, 0x042a2c, 0x011012, 0x3c1458, 0x98186c, 0xf03078, 0xff80a0, 0xffe8e8, 0xfff8f8, 0xff5090,
   0x60143a, 0x360624, 0x14020e, 0x501068, 0x283cb0, 0x1c98f0, 0x78dcf8, 0xf0ffff, 0xffffff, 0x40a8ff,
   0x3a1a74, 0x1c0a48, 0x0c0420, 0x143060, 0x087858, 0x48b830, 0xc0e850, 0xf8ffd0, 0xfcfff0, 0x88e040,
@@ -134,7 +135,7 @@ static void step() {
         const int32_t i = cell(x1_ + (int32_t)(r & 7u) - 3, y1_ + (int32_t)((r >> 4) & 7u) - 3);
         if (i != j && t_[i] < 52000) { t_[i] = 68000 + (int32_t)((r >> 8) & 255u) * 270; break; }
       }
-      hops++, wait_ = --left_ > 0 ? (big_ ? 44 - ((k_[1] * 28) >> 10) : 7) : 66;  // three to five hops and then a rest
+      hops++, wait_ = --left_ > 0 ? (big_ ? 44 - ((k_[1] * 28) >> 10) : 7) : 66;  // three or four hops and then a rest
     }
   } else {
     lz = floor_;
@@ -236,7 +237,7 @@ void draw() {
   if (tone != k_[3]) {
     tone = k_[3];
     const int32_t t = (most(0, k_[3] - 20) * 13) >> 2, a = (t >> 8) * EACH;
-    for (int32_t i = 0; i < EACH; i++) hue[i] = blend(SETS[a + i], SETS[a + EACH + i], t & 255);
+    for (int32_t i = 0; i < EACH; i++) hue[i] = blend(SETS[a + i], SETS[a + EACH + i], i < 3 ? ((t & 255) * (t & 255)) >> 8 : t & 255);  // the dark turns later than the light, or the two would meet in grey
     for (int32_t f = 0; f < 3; f++) for (int32_t i = 0, k = 0; i < 256; i++) {  // a side takes the light less well than a top, so the edge between them shows
       const int32_t v = (i * (256 - f * 52)) >> 8;
       if (v > STOPS[k + 1]) k++;

@@ -22,7 +22,7 @@
 const W = 64, H = 128, N = 16, CELLS = N * N, TICK = 8333, S = 21, MID = 8192, Y0 = 72 * 256; // a tick is in microseconds, 120 a second; LEDs to a block; the middle of the field in 1024ths of a block; and where that is on the panel, 256ths of an LED
 const CA = 13522, SA = 9251, IX = 116068, IY = 79407, REST = 348; // which way the field is turned, Q14; how far the eye goes between two sides, Q16; and how high the lamp sits on a block
 const SETS = [ // the dark on the top and on the two sides of a block, five steps of lamplight from the faintest, the lamp and its halo. Neighbours here are what the Night knob mixes
-  0x123c78, 0x081c48, 0x030a1e, 0x4c1060, 0xa01c40, 0xf05020, 0xffa030, 0xfff0b8, 0xffffe8, 0xff8428,
+  0x123c78, 0x081c48, 0x030a1e, 0x4c1060, 0xa01c40, 0xf05020, 0xff9c3c, 0xfff0c4, 0xfffff0, 0xff6a30,
   0x0a4a48, 0x042a2c, 0x011012, 0x3c1458, 0x98186c, 0xf03078, 0xff80a0, 0xffe8e8, 0xfff8f8, 0xff5090,
   0x60143a, 0x360624, 0x14020e, 0x501068, 0x283cb0, 0x1c98f0, 0x78dcf8, 0xf0ffff, 0xffffff, 0x40a8ff,
   0x3a1a74, 0x1c0a48, 0x0c0420, 0x143060, 0x087858, 0x48b830, 0xc0e850, 0xf8ffd0, 0xfcfff0, 0x88e040,
@@ -95,7 +95,7 @@ function step(s) {
       if (s.big) s.ring = 0, s.rx = s.x1, s.ry = s.y1;
       const h = rnd(s);
       for (let q = 0; q < 8; q++) { const r = hash(h + q), i = cell(s.x1 + (r & 7) - 3, s.y1 + ((r >>> 4) & 7) - 3); if (i !== j && s.t[i] < 52000) { s.t[i] = 68000 + ((r >>> 8) & 255) * 270; break; } }
-      s.hops++, s.wait = --s.left > 0 ? (s.big ? 44 - ((s.k[1] * 28) >> 10) : 7) : 66; // three to five hops and then a rest
+      s.hops++, s.wait = --s.left > 0 ? (s.big ? 44 - ((s.k[1] * 28) >> 10) : 7) : 66; // three or four hops and then a rest
     }
   } else {
     s.lz = floor;
@@ -170,7 +170,7 @@ export function draw(display, params) {
   if (s.tone !== s.k[3]) {
     s.tone = s.k[3];
     const t = (Math.max(0, s.k[3] - 20) * 13) >> 2, a = (t >> 8) * EACH;
-    for (let i = 0; i < EACH; i++) hue[i] = blend(SETS[a + i], SETS[a + EACH + i], t & 255);
+    for (let i = 0; i < EACH; i++) hue[i] = blend(SETS[a + i], SETS[a + EACH + i], i < 3 ? ((t & 255) * (t & 255)) >> 8 : t & 255); // the dark turns later than the light, or the two would meet in grey
     for (let f = 0; f < 3; f++) for (let i = 0, k = 0; i < 256; i++) { // a side takes the light less well than a top, so the edge between them shows
       const v = (i * (256 - f * 52)) >> 8;
       if (v > STOPS[k + 1]) k++;
