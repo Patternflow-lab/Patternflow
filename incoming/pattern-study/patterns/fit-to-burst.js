@@ -25,11 +25,12 @@
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 
-const W = 64, H = 128, TICK = 16667, Q = 16384, CX = 32 * 64, CY = 62 * 64, BEAT = 24, BITS = 12, RIPS = 30; // a tick is in microseconds, 60 a second; a quarter turn, which is also 1 in the tables; the middle of the balloon in 64ths of an LED; ticks to a beat; pieces of skin, and how many ticks the skin takes to come off
+const W = 64, H = 128, TICK = 16667, Q = 16384, CX = 32 * 64, CY = 62 * 64, BEAT = 24, BITS = 6, RIPS = 30; // a tick is in microseconds, 60 a second; a quarter turn, which is also 1 in the tables; the middle of the balloon in 64ths of an LED; ticks to a beat; pieces of skin, and how many ticks the skin takes to come off
 const BAR = [1, 0, 2, 3, 0, 4, 3, 0, 2, 3, 0, 4]; // gutgeori: deong, deok, kung and the roll
+const BREATH = [22000, 34000, 43000, 49000, 54000, 58500, 62500, 65536]; // how big each beat blows it, and the first breaths are the biggest
 const LOOKS = 4, BANDS = 5, SET = 1 + BANDS, SETS = 4, PAINT = [ // the ground and the bands, for four balloons
   0x20b0e0, 0xfff0d0, 0xffc828, 0xff7820, 0xe82048, 0x700848,
-  0xffb018, 0xfff4e0, 0x80e0e0, 0x18a0c8, 0x1850b8, 0x141860,
+  0xffb018, 0xfff4e0, 0x78e0e8, 0x1098c8, 0x0c48a0, 0x0a1048,
   0xe02850, 0xfff0d0, 0xffd838, 0x60c850, 0x088878, 0x083850,
   0x2838b0, 0xfff0e0, 0xffb0b8, 0xff5088, 0xc01888, 0x480868,
 
@@ -43,18 +44,18 @@ const LOOKS = 4, BANDS = 5, SET = 1 + BANDS, SETS = 4, PAINT = [ // the ground a
   0x186058, 0xffffff, 0xffd8b8, 0xf89070, 0xd84030, 0x700818,
   0xe88828, 0xffffff, 0xb8e0d0, 0x48a090, 0x106058, 0x082828,
 
-  0xe01020, 0xffffff, 0xc8c8d0, 0x808088, 0x383840, 0x101018,
-  0x101018, 0xffffff, 0xffc0b0, 0xff5040, 0xe01020, 0x600010,
-  0xf0f0e8, 0xffb0a0, 0xff4030, 0xe01020, 0x800818, 0x180008,
-  0x404048, 0xffffff, 0xffe080, 0xffb800, 0xe07000, 0x602000,
+  0x101838, 0xf8fff0, 0xa8ffe0, 0x10d8c0, 0x0880d0, 0x2830a0,
+  0x480828, 0xfff0f0, 0xffb0c8, 0xff4080, 0xc81070, 0x601070,
+  0x083028, 0xffffe0, 0xffe060, 0xff9820, 0xe04020, 0x801828,
+  0x281048, 0xf8fff0, 0xc0f878, 0x40c870, 0x088888, 0x084878,
 ];
-const FORM = [0, 190, -170, 90, -60, 230, 0]; // what each balloon adds to the shape
+const WIND = [36000, -30000, 52000, -48000, 14000, -40000, 44000]; // how far the bands of each balloon wind in half its height, 65536 to a set of them
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const ints = (n) => new Int32Array(n);
 const root = (n) => (n <= 0 ? 0 : Math.floor(Math.sqrt(n)));
-const skin = () => ({ on: 0, rx: 0, ry: 0, rt: 0, spin: 0, wind: 0, knot: 0, look: 0, shape: ints(257), slope: ints(257), wide: ints(257), ramp: ints(BANDS * 32), x0: 0, x1: 0, iw: 0, w: 0, off: 0, light: 0, tall: 0, g0: 0, g1: 0, gap: 0 });
+const skin = () => ({ on: 0, rx: 0, ry: 0, rt: 0, spin: 0, wind: 0, knot: 0, look: 0, shape: ints(257), slope: ints(257), wide: ints(257), ramp: ints(BANDS * 32), x0: 0, x1: 0, iw: 0, w: 0, off: 0, light: 0, tall: 0, shine: 0, gap: 0 });
 const newState = () => {
   const s = { acc: 0, first: 1, tapped: 0, seed: 1, k: ints(4), want: ints(4), clock: 0, beat: 0, blown: 0, now: 0, z: 0, zv: 0, aim: 0, old: 0, bang: 9999, spin: 0, turn: 0, shake: 0, sv: 0, tear: 0, held: 0,
     loose: 0, lx: 0, ly: 0, lh: 0, lz: 0, way: 1, ls: 0, r: 0, a: 0, ring: ints(2), hit: 0,
@@ -91,8 +92,8 @@ function burst(s) { // the outer one goes, and what was in it is the outer one n
   if (s.now > 1 && s.now % 3 === 2 && s.old > 40000) { s.loose = 1, s.lx = CX * 4, s.ly = CY * 4, s.lh = -Q, s.lz = s.old, s.way = rnd(s, 2) ? 1 : -1, s.ls = s.spin; return; } // the knot gives
   s.tear = rnd(s, 18000) - 9000;
   for (let i = 0; i < BITS; i++) {
-    const b = s.bit[i], a = i * 5461 + rnd(s, 4000), v = 380 + rnd(s, 470), c = cosine(s, a), d = sine(s, a);
-    b.x = CX * 4 + ((c * 5632) >> 14), b.y = CY * 4 + ((d * 9216) >> 14), b.vx = (c * v * 13) >> 18, b.vy = ((d * v) >> 14) - 128, b.a = rnd(s, 65536), b.va = (rnd(s, 2) ? 1 : -1) * (520 + rnd(s, 1050)), b.l = 420 + rnd(s, 500);
+    const b = s.bit[i], a = i * 10922 + rnd(s, 8000), v = 300 + rnd(s, 300), c = cosine(s, a), d = sine(s, a);
+    b.x = CX * 4 + ((c * 8600) >> 14), b.y = CY * 4 + ((d * 15000) >> 14), b.vx = (c * v * 13) >> 18, b.vy = ((d * v) >> 14) - 128, b.a = rnd(s, 65536), b.va = (rnd(s, 2) ? 1 : -1) * (520 + rnd(s, 1050)), b.l = 600 + rnd(s, 400);
   }
 }
 function step(s) {
@@ -103,27 +104,27 @@ function step(s) {
   if (!s.clock) {
     const b = BAR[s.beat];
     if (b === 1) burst(s);
-    else if (b) s.blown++, s.aim = Math.min(65536, 3932 + s.blown * 7700);
-    if (b === 3) s.zv += 546, s.ring[s.hit] = 0, s.hit ^= 1;
-    if (b === 2) s.turn += s.turn > 0 ? 174 : -174;
-    if (b === 4) s.sv += 1092;
+    else if (b) s.aim = BREATH[s.blown], s.blown = Math.min(s.blown + 1, 7);
+    if (b === 3) s.zv += 800, s.ring[s.hit] = 0, s.hit ^= 1;
+    if (b === 2) s.turn += s.turn > 0 ? 260 : -260;
+    if (b === 4) s.sv += 1500;
   }
-  s.zv += ((s.aim - s.z) * 2002 >> 16) - (s.zv * 9830 >> 16), s.z += s.zv;
+  s.zv += ((s.aim - s.z) * 2002 >> 16) - (s.zv * 7600 >> 16), s.z += s.zv;
   s.turn += ((s.turn > 0 ? 122 : -122) - s.turn) * 2403 >> 16, s.spin = (s.spin + s.turn) & 0xffffff;
   s.sv -= (s.shake * 2913 >> 16) + (s.sv * 3277 >> 16), s.shake += s.sv;
   if (s.bang < 9999) s.bang++;
   for (let i = 0; i < 2; i++) if (s.ring[i] < 9999) s.ring[i]++;
-  if (s.bang < 160) for (const b of s.bit) b.vy += 9, b.vx -= b.vx * 6 >> 8, b.vy -= b.vy * 6 >> 8, b.x += b.vx, b.y += b.vy, b.a = (b.a + b.va) & 65535;
+  if (s.bang < 200) for (const b of s.bit) b.vy += 9, b.vx -= b.vx * 6 >> 8, b.vy -= b.vy * 6 >> 8, b.x += b.vx, b.y += b.vy, b.a = (b.a + b.va) & 65535;
   if (s.loose) { // it goes where its neck pushes it, and turns back when it is too far out
-    const t = ++s.loose, go = clip((t - 6) * 26, 0, 620);
+    const t = ++s.loose, go = clip((t - 6) * 22, 0, 520);
     if (t > 27) {
-      s.lh += s.way * (730 + (sine(s, t * 870) * 556 >> 14));
+      s.lh += s.way * (620 + (sine(s, t * 760) * 480 >> 14));
       const dx = CX * 4 - s.lx, dy = CY * 4 - s.ly, out = Math.max(div(Math.abs(dx) * 10, 256), div(Math.abs(dy) * 5, 256));
       if (out > 256) { polar(s, dx, dy); const d = ((s.a - s.lh + 32768) & 65535) - 32768; s.lh += d * Math.min(out, 512) >> 12; }
     }
     s.lx += cosine(s, s.lh) * go >> 14, s.ly += sine(s, s.lh) * go >> 14;
-    s.lz -= t < 24 ? 3714 : 382, s.ls = (s.ls + 160) & 0xffffff;
-    if (t > 160) s.loose = 0;
+    s.lz -= t < 24 ? 3000 : 370, s.ls = (s.ls + 60) & 0xffffff;
+    if (t > 150) s.loose = 0;
   }
 }
 export function setup(params) { params.st = newState(); }
@@ -133,7 +134,7 @@ export function update(dt, input, params) {
   for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]);
   if (s.first) { // it opens with the last breath in it
     s.first = 0, s.seed = Math.floor(Math.random() * 4294967296) >>> 0, s.k.set(s.want);
-    s.beat = 11, s.clock = 1, s.blown = 8, s.z = 60300, s.aim = 65536, s.turn = rnd(s, 2) ? 200 : -200, s.spin = rnd(s, 65536);
+    s.beat = 11, s.clock = 1, s.blown = 7, s.z = 60300, s.aim = 65536, s.turn = rnd(s, 2) ? 200 : -200, s.spin = rnd(s, 65536);
   }
   if (input && input.btnPressed && input.btnPressed[0]) s.tapped = 1;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
@@ -151,7 +152,7 @@ function blow(s, l, z, n, more) { // skin l, balloon n, as big as z says
   const q = Math.max((81920 - z) >> 10, 0), r = q > 398 ? 0 : s.size[q] - (((s.size[q] - s.size[q + 1]) * ((81920 - z) & 1023)) >> 10), { shape, slope } = l, { round } = s;
   l.on = r > 100 ? 1 : 0;
   if (!l.on) return;
-  const k = clip(s.k[0] + FORM[n % 7], -256, 256);
+  const k = s.k[0];
   for (let i = 0; i <= 256; i++) { // the shape it is turned to
     const t = (i - 128) * 128, tt = (t * t) >> 14, b = Q - 3 * tt;
     let w = round[i];
@@ -165,10 +166,10 @@ function blow(s, l, z, n, more) { // skin l, balloon n, as big as z says
   let rx = r - (k > 0 ? (r * k) >> 10 : 0);
   if (rx > 1984) rx = 1984 + div(704 * (rx - 1984), rx - 1984 + 896);
   l.rx = (rx + ((rx * s.shake) >> 17)) * more >> 8, l.ry = Math.min(3904, (r * (tall >> 4)) >> 10), l.ry = (l.ry - ((l.ry * s.shake) >> 18)) * more >> 8;
-  l.rt = div(Q << 8, l.ry), l.look = n, l.knot = 64 + (l.rx >> 3), l.wind = 36000 + s.k[2] * 420; // over half the height, 65536 to a set of bands
+  l.rt = div(Q << 8, l.ry), l.look = n, l.knot = 64 + (l.rx >> 3), l.wind = WIND[n % 7] + s.k[2] * 300;
   for (let j = 0; j < BANDS; j++) {
-    const c = paint(s, n, 1 + j), d = mix(c, 0x100030, 190);
-    for (let i = 0; i < 32; i++) l.ramp[j * 32 + i] = i < 17 ? mix(d, c, i * 15) : mix(c, 0xffffff, (i - 17) * 7);
+    const c = paint(s, n, 1 + j), d = mix(c, 0x180038, 150);
+    for (let i = 0; i < 32; i++) l.ramp[j * 32 + i] = i < 13 ? mix(d, c, i * 20) : mix(c, 0xffffff, i > 22 ? (i - 22) * 7 : 0);
   }
 }
 function row(s, l, py) { // where a row of LEDs cuts skin l
@@ -179,10 +180,9 @@ function row(s, l, py) { // where a row of LEDs cuts skin l
   if (w < 40) { l.w = 0; return 0; }
   l.iw = div(256 << 14, w), l.x0 = Math.max(0, (CX - w - 32) >> 6), l.x1 = Math.min(W - 1, (CX + w + 31) >> 6);
   const m = clip(div(l.slope[i] * (l.rx >> 3), l.ry >> 3), -32768, 32768), n = root(Q * Q + m * m);
-  l.light = div(m * 72, n >> 8), l.tall = div(Q * 256, n), l.off = ((t * l.wind) >> 14) + l.spin * s.many;
-  const v = t + 8192, g = 11600000 - ((v * v) >> 2) * 3; // a window shines on it
-  l.g0 = l.g1 = 999;
-  if (g > 0) { const d = root(g) >> 6; l.g0 = -115 - d, l.g1 = -115 + d; }
+  l.light = div(m * 72, n >> 8), l.tall = div(Q * 256, n), l.off = ((t * l.wind) >> 14) + l.spin * Math.min(s.many, 3);
+  const v = t + 9200;
+  l.shine = root(6250000 - v * v) >> 6; // half as wide as the light that shines on it is in this row
   return 1;
 }
 function lay(s, l, back) { // one side of skin l, over what is behind it
@@ -203,7 +203,7 @@ function lay(s, l, back) { // one side of skin l, over what is behind it
       const c = Math.abs((((lo + (len >> 1)) * BANDS) & 65535) - 32768), a = 32768 - gap - c;
       if (a <= 0) continue;
       edge = Math.min(edge, 64 + (a >> 5));
-    } else if (mid > l.g0 && mid < l.g1) tint = 0xffffff;
+    } else if (l.shine) { const a = l.shine - Math.abs(mid + 122); if (a > 0) tint = mix(tint, 0xffffff, Math.min(a * 18, 232)); }
     line[x] = edge >= 256 ? tint : mix(line[x], tint, edge);
   }
 }
@@ -226,21 +226,24 @@ function flying(s, l, py) { // the one that got away
     if (y <= -l.ry) continue;
     const t = (y * l.rt) >> 8, i = (t + Q) >> 7, w = (l.rx * shape[i]) >> 14, edge = clip((w - Math.abs(px) + 32) << 2, 0, 256);
     if (!edge || w < 40) continue;
-    const u = clip((px * wide[i]) >> 14, -256, 256) + 256, at = ((lon[u] * many + ((t * l.wind) >> 14) + l.spin * many) & 65535) * BANDS;
-    line[x] = mix(line[x], l.ramp[(at >> 16) * 32 + clip((lit[u] + 7400) >> 10, 0, 31)], edge);
+    const u = clip((px * wide[i]) >> 14, -256, 256), v = t + 9200, len = (wide[i] * many * BANDS) >> 3, at = ((lon[u + 256] * many + ((t * l.wind) >> 14) + l.spin * Math.min(many, 3)) & 65535) * BANDS, b = at >> 16, e = (at & 65535) - 65536 + len, shade = clip((lit[u + 256] + 7400) >> 10, 0, 31);
+    let tint = l.ramp[b * 32 + shade];
+    if (e > 0) tint = mix(tint, l.ramp[(b + 1 === BANDS ? 0 : b + 1) * 32 + shade], Math.min(256, div(e * 256, len)));
+    if (v < 2500 && v > -2500 && u < -80) { const a = (root(6250000 - v * v) >> 6) - Math.abs(u + 122); if (a > 0) tint = mix(tint, 0xffffff, Math.min(a * 18, 232)); }
+    line[x] = mix(line[x], tint, edge);
   }
 }
 export function draw(display, params) {
   const s = params.st, { line, ground, far, ring, bang } = s, [now, rip, gone] = s.skin, last = s.now + 27;
-  s.many = 1 + ((s.k[1] + 128) >> 8);
+  s.many = 1 + ((s.k[1] + 128) >> 8), s.fling = clip(300 - s.many * 40 - (Math.abs(s.k[2]) >> 1), 40, 230);
   blow(s, now, s.z, s.now, 256), now.spin = s.spin, now.gap = 0;
   rip.on = gone.on = 0;
   if (s.loose) {
-    blow(s, gone, s.lz, s.now - 1, 256), gone.spin = s.ls;
+    blow(s, gone, s.lz, s.now - 1, 256), gone.spin = s.ls, gone.wind = div(gone.wind * clip(40 - s.loose, 4, 40), 40); // its bands unwind as the air goes out
     for (let i = 0; i <= 256; i++) gone.wide[i] = div(256 << 14, Math.max(40, (gone.rx * gone.shape[i]) >> 14));
-  } else if (bang < RIPS) blow(s, rip, s.old, s.now - 1, 256 + div(bang * bang * 9, 10) + bang * 4), rip.spin = s.held;
+  } else if (bang < RIPS) blow(s, rip, s.old, s.now - 1, 256 + div(bang * bang * s.fling, 256) + bang * 3), rip.spin = s.held;
   const fresh = paint(s, s.now, 0), stale = paint(s, last, 0), wipe = s.loose ? bang * 5 : bang * 9; // half LEDs
-  for (let i = 0; i < 32; i++) ground[i] = mix(fresh, 0xffffff, i * 3);
+  for (let i = 0; i < 32; i++) ground[i] = mix(fresh, 0xffffff, i * 4);
   for (const b of s.bit) b.c = cosine(s, b.a), b.s = sine(s, b.a), b.w = 90 + (Math.abs(sine(s, b.a * 2)) * 110 >> 14), b.r = b.l + 200;
   const r0 = ring[0] * 4, r1 = ring[1] * 4, wiping = wipe < 160, a0 = clip(44 - ring[0], 0, 31), a1 = clip(44 - ring[1], 0, 31);
   for (let y = 0; y < H; y++) {
@@ -252,12 +255,8 @@ export function draw(display, params) {
       if (a1) { const e = r1 - d; if (e > 0 && e < 24 && a1 > a) a = a1; }
       line[x] = wiping && d >= wipe ? stale : ground[a];
     }
-    if (rip.on) { rip.gap = 0; if (row(s, rip, py)) rip.gap = clip(bang * 1500 - (Math.abs(rip.t - s.tear) >> 1), 0, 32768), rip.gap && lay(s, rip, 1); }
-    knot(s, now, py);
-    if (row(s, now, py)) lay(s, now, 0);
-    if (rip.w && rip.on) lay(s, rip, 0);
-    if (s.loose) flying(s, gone, py);
-    else if (bang < 160) for (let j = 0; j < BITS; j++) { // and the pieces of the skin
+    if (rip.on) { rip.gap = 0; if (row(s, rip, py)) rip.gap = clip(bang * 1700 - (Math.abs(rip.t - s.tear) >> 1), 0, 32768), rip.gap && lay(s, rip, 1); }
+    if (!s.loose && bang < 200) for (let j = 0; j < BITS; j++) { // pieces of the old skin come down behind the new one
       const b = s.bit[j], by = py - (b.y >> 2), bx = b.x >> 2;
       if (by > b.r || by < -b.r || bx < -900 || bx > 5000) continue;
       const tint = paint(s, last, 1 + (j % BANDS));
@@ -266,6 +265,10 @@ export function draw(display, params) {
         if (a > 0) line[x] = mix(line[x], tint, Math.min(256, a << 2));
       }
     }
+    knot(s, now, py);
+    if (row(s, now, py)) lay(s, now, 0);
+    if (rip.w && rip.on) lay(s, rip, 0);
+    if (s.loose) flying(s, gone, py);
     for (let x = 0; x < W; x++) { const c = line[x]; display.setPixel(x, y, c >>> 16, (c >> 8) & 255, c & 255); }
   }
 }
