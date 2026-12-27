@@ -48,7 +48,7 @@ constexpr int32_t REACH = 256;  // how far the thread's shadow reaches, 16ths of
 constexpr uint32_t BANDS[5][5] = {  // what a band looks like from its edge to its brightest line, for five hues
   {0x000000, 0x11215c, 0x2061a1, 0x44b1c2, 0xb1ece2}, // blue
   {0x000000, 0x22105a, 0x5336a7, 0x8772d0, 0xcdbeea}, // violet
-  {0x000000, 0x30135a, 0x813593, 0xc25f9f, 0xe7adc5}, // plum
+  {0x000000, 0x371351, 0x8e3387, 0xc75791, 0xe6a9bd}, // plum
   {0x000000, 0x411226, 0x9b2e4c, 0xcf5e6d, 0xe6b19d}, // rose
   {0x000000, 0x480f11, 0xac3526, 0xd06b3d, 0xeac383}, // fire
 };
@@ -131,7 +131,7 @@ static void place() {
   if (broad != wide) broad = wide, lay(wide);
   const int32_t out = bend < 0 ? mix(330, 1000, -bend) : mix(330, 300, bend);  // how far off the point is that the bands come from, 256ths: further for straighter ones
   const int32_t hook = bend < 0 ? ((53 + ((bend * 53) >> 8)) * 330) / out : 53 + ((bend * 40) >> 8), loose = 256 + (bend < 0 ? bend : (bend * 190) >> 8), wind = 256 + (imax(0, bend) * 130 >> 8);  // how far they turn on the way, how much they wander, and how often
-  const int32_t per = (((3277 * (many < 512 ? mix(150, 300, many - 256) : mix(300, 660, many - 512))) >> 8) * imax(170, ((out * 268) >> 8) - ((bend * (bend < 0 ? 260 : 140)) >> 8))) >> 8;  // bands to a radian, 4096ths, so that about as many are seen when they are straight as when they are hooked
+  const int32_t per = (((3277 * (many < 512 ? mix(132, 270, many - 256) : mix(270, 640, many - 512))) >> 8) * imax(170, ((out * 268) >> 8) - ((bend * (bend < 0 ? 260 : 140)) >> 8))) >> 8;  // bands to a radian, 4096ths, so that about as many are seen when they are straight as when they are hooked
   const uint32_t a = way[0] + (uint32_t)(wave(way[1]) * 58368), b = a + 1789569707u + (uint32_t)(wave(way[2]) * 87381);
   const int32_t px = 512 + ((((wave(a + 1073741824u) * 800) >> 12) * out) >> 8), py = 1024 + ((((wave(a) * 1472) >> 12) * out) >> 8);
   int32_t cx = 512 - px, cy = 1024 - py, d = root(cx * cx + cy * cy);
@@ -222,7 +222,7 @@ void draw() {
         int32_t r = abs(b) >> 6;
         uint32_t c = 0;
         if (m) {
-          const int32_t l = (m * (62 + ((lightX[x] * ly * 158) >> 16))) >> 8;
+          const int32_t l = (m * (44 + ((lightX[x] * ly * 150) >> 16))) >> 8;
           c = one[r < REACH ? (l * OVER[r]) >> 8 : l];
         }
         if (r < 64) {  // on the thread, which is thicker where it is hot

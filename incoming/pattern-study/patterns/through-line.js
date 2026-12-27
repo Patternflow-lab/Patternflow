@@ -26,7 +26,7 @@ const REACH = 256; // how far the thread's shadow reaches, 16ths of an LED
 const BANDS = [ // what a band looks like from its edge to its brightest line, for five hues
   [0x000000, 0x11215c, 0x2061a1, 0x44b1c2, 0xb1ece2], // blue
   [0x000000, 0x22105a, 0x5336a7, 0x8772d0, 0xcdbeea], // violet
-  [0x000000, 0x30135a, 0x813593, 0xc25f9f, 0xe7adc5], // plum
+  [0x000000, 0x371351, 0x8e3387, 0xc75791, 0xe6a9bd], // plum
   [0x000000, 0x411226, 0x9b2e4c, 0xcf5e6d, 0xe6b19d], // rose
   [0x000000, 0x480f11, 0xac3526, 0xd06b3d, 0xeac383], // fire
 ];
@@ -91,7 +91,7 @@ function place(s) {
   if (s.wide !== wide) s.wide = wide, lay(s.row, wide);
   const out = bend < 0 ? mix(330, 1000, -bend) : mix(330, 300, bend); // how far off the point is that the bands come from, 256ths: further for straighter ones
   const hook = bend < 0 ? Math.floor(((53 + ((bend * 53) >> 8)) * 330) / out) : 53 + ((bend * 40) >> 8), loose = 256 + (bend < 0 ? bend : (bend * 190) >> 8), wind = 256 + (Math.max(0, bend) * 130 >> 8); // how far they turn on the way, how much they wander, and how often
-  const per = (((3277 * (many < 512 ? mix(150, 300, many - 256) : mix(300, 660, many - 512))) >> 8) * Math.max(170, ((out * 268) >> 8) - ((bend * (bend < 0 ? 260 : 140)) >> 8))) >> 8; // bands to a radian, 4096ths, so that about as many are seen when they are straight as when they are hooked
+  const per = (((3277 * (many < 512 ? mix(132, 270, many - 256) : mix(270, 640, many - 512))) >> 8) * Math.max(170, ((out * 268) >> 8) - ((bend * (bend < 0 ? 260 : 140)) >> 8))) >> 8; // bands to a radian, 4096ths, so that about as many are seen when they are straight as when they are hooked
   const a = (way[0] + wave(way[1]) * 58368) | 0, b = (a + 1789569707 + wave(way[2]) * 87381) | 0;
   const px = 512 + ((((wave(a + 1073741824) * 800) >> 12) * out) >> 8), py = 1024 + ((((wave(a) * 1472) >> 12) * out) >> 8);
   let cx = 512 - px, cy = 1024 - py, d = root(cx * cx + cy * cy);
@@ -154,7 +154,7 @@ export function draw(display, params) {
         const m = row[(a >> 7) & (LONG - 1)];
         let r = Math.abs(b) >> 6, c = 0;
         if (m) {
-          const l = (m * (62 + ((s.lx[x] * ly * 158) >> 16))) >> 8;
+          const l = (m * (44 + ((s.lx[x] * ly * 150) >> 16))) >> 8;
           c = one[r < REACH ? (l * OVER[r]) >> 8 : l];
         }
         if (r < 64) { // on the thread, which is thicker where it is hot
