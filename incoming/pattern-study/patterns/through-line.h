@@ -124,8 +124,8 @@ static void step() {
 
 // Where everything is, at each corner of the grid. Places are in 16ths of an LED.
 static void place() {
-  const int32_t bend = k_[0], many = k_[1], turn = (int32_t)(way[7] >> 20);
-  const int32_t wide = k_[2] < 0 ? mix(244, 112, -k_[2]) : mix(244, 384, k_[2]);
+  const int32_t bend = k_[0] < 0 ? mix(-96, -256, -k_[0]) : mix(-96, 256, k_[0]), many = k_[1], turn = (int32_t)(way[7] >> 20);
+  const int32_t wide = k_[2] < 0 ? mix(276, 112, -k_[2]) : mix(276, 408, k_[2]);
   if (broad != wide) broad = wide, lay(wide);
   const int32_t out = bend < 0 ? mix(330, 1000, -bend) : mix(330, 300, bend);  // how far off the point is that the bands come from, 256ths: further for straighter ones
   const int32_t hook = bend < 0 ? ((53 + ((bend * 53) >> 8)) * 330) / out : 53 + ((bend * 40) >> 8), loose = 256 + (bend < 0 ? bend : (bend * 190) >> 8), wind = 256 + (imax(0, bend) * 130 >> 8);  // how far they turn on the way, how much they wander, and how often
@@ -225,8 +225,8 @@ void draw() {
         }
         if (r < 64) {  // on the thread, which is thicker where it is hot
           const int32_t hot = (hotX[x] * hy) >> 8;
-          r = (r * (320 - (hot >> 1))) >> 8;
-          const uint32_t t = two[(LINE[r] * (112 + ((hot * 143) >> 8))) >> 8], u = c + t, up = (u ^ c ^ t) & 0x1010100u;  // a colour that has run over stays full
+          r = (r * (400 - ((hot * 200) >> 8))) >> 8;
+          const uint32_t t = two[(LINE[r] * (80 + ((hot * 175) >> 8))) >> 8], u = c + t, up = (u ^ c ^ t) & 0x1010100u;  // a colour that has run over stays full
           c = up ? (u - up) | (up - (up >> 8)) : u;
         }
         if (c & 0xf0f0f0u) PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);  // under 16 the panel shows nothing

@@ -86,8 +86,8 @@ function step(s) {
 }
 // Where everything is, at each corner of the grid. Places are in 16ths of an LED.
 function place(s) {
-  const { k, way, band, line } = s, bend = k[0], many = k[1], turn = way[7] >>> 20;
-  const wide = k[2] < 0 ? mix(244, 112, -k[2]) : mix(244, 384, k[2]);
+  const { k, way, band, line } = s, bend = k[0] < 0 ? mix(-96, -256, -k[0]) : mix(-96, 256, k[0]), many = k[1], turn = way[7] >>> 20;
+  const wide = k[2] < 0 ? mix(276, 112, -k[2]) : mix(276, 408, k[2]);
   if (s.wide !== wide) s.wide = wide, lay(s.row, wide);
   const out = bend < 0 ? mix(330, 1000, -bend) : mix(330, 300, bend); // how far off the point is that the bands come from, 256ths: further for straighter ones
   const hook = bend < 0 ? Math.floor(((53 + ((bend * 53) >> 8)) * 330) / out) : 53 + ((bend * 40) >> 8), loose = 256 + (bend < 0 ? bend : (bend * 190) >> 8), wind = 256 + (Math.max(0, bend) * 130 >> 8); // how far they turn on the way, how much they wander, and how often
@@ -159,8 +159,8 @@ export function draw(display, params) {
         }
         if (r < 64) { // on the thread, which is thicker where it is hot
           const hot = (s.hx[x] * hy) >> 8;
-          r = (r * (320 - (hot >> 1))) >> 8;
-          const t = two[(LINE[r] * (112 + ((hot * 143) >> 8))) >> 8], u = c + t, up = (u ^ c ^ t) & 0x1010100; // a colour that has run over stays full
+          r = (r * (400 - ((hot * 200) >> 8))) >> 8;
+          const t = two[(LINE[r] * (80 + ((hot * 175) >> 8))) >> 8], u = c + t, up = (u ^ c ^ t) & 0x1010100; // a colour that has run over stays full
           c = up ? (u - up) | (up - (up >> 8)) : u;
         }
         if (c & 0xf0f0f0) display.setPixel(x, y, (c >> 16) & 255, (c >> 8) & 255, c & 255); // under 16 the panel shows nothing
