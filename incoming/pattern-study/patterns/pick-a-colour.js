@@ -12,7 +12,7 @@
 // @matrix 64x128
 // @knobs Open=-1..1, Mouths=1..6, Turn=-1..1, Colour=0..1
 // Buttons: K1 tap throws every mouth open flat, both ways at once. For two seconds after that it does nothing.
-// Knob 1: Open. At one end the paper opens no more than a crack, at the other it never shuts and shows everything it has inside.
+// Knob 1: Open. At one end the paper opens no more than a crack and the answer only halfway, at the other it never shuts and shows everything it has inside.
 // Knob 2: Mouths. How many there are, from one as wide as the panel to six.
 // Knob 3: Turn. Turns the paper where it stands, every other one the other way, a sixth of a turn at either end.
 // Knob 4: Colour. The ground and the paper on it: white on turquoise, then on violet, then on midnight blue.
@@ -151,7 +151,7 @@ function lay(l, y, dim) { // one row of LEDs of one list, over what is in the ro
 
 export function draw(display, params) {
   const s = params.st, { k } = s;
-  const reach = k[0] < 0 ? 2703 + ((k[0] * 1800) >> 8) : 2703 - ((k[0] * 1700) >> 8), least = k[0] < 0 ? 287 + ((k[0] * 40) >> 8) : 287 + ((k[0] * 1760) >> 8); // how far a mouth opens, and how far it is open when it is shut
+  const reach = k[0] < 0 ? 2703 + ((k[0] * 1800) >> 8) : 2703 - ((k[0] * 1700) >> 8), least = k[0] < 0 ? 287 + ((k[0] * 40) >> 8) : 287 + ((k[0] * 1760) >> 8), most = k[0] < 0 ? 256 + ((k[0] * 140) >> 8) : 256; // how far a mouth opens, how far it is open when it is shut, and how much of flat out the answer is
   if (s.tone !== k[3]) { // the ground and the paper change together
     s.tone = k[3];
     const t = Math.min(511, k[3] * 2), g = (t >> 8) * 4;
@@ -163,7 +163,7 @@ export function draw(display, params) {
   for (let i = 0; i < MOST; i++) {
     const cell = s.c[i], cx = s.x[i], cy = s.y[i]; // 256ths of an LED
     if (cell < 512) continue;
-    const odd = i & 1, h = (s.at - i * 9) & (PAST - 1), q = odd ? s.hq[h] : -s.hq[h], n = s.hn[h], w = Math.max(s.hw[h], (i + s.hh[h]) & 1 ? s.ha[h] : 0); // each is a little behind the one before
+    const odd = i & 1, h = (s.at - i * 9) & (PAST - 1), q = odd ? s.hq[h] : -s.hq[h], n = s.hn[h], w = Math.max(s.hw[h], (i + s.hh[h]) & 1 ? (s.ha[h] * most) >> 8 : 0); // each is a little behind the one before
     const turn = (odd ? -1 : 1) * (((k[2] * 683) >> 8) + (s.hl[h] >> 6)), co = sine(1024 + Math.abs(turn)), ss = turn < 0 ? -sine(-turn) : sine(turn), big = (cell * (140 - ((w * 18) >> 16) + (k[0] < 0 ? (k[0] * (65536 - w)) >> 19 : 0))) >> 8;
     let X = least + (q > 0 ? (reach * q) >> 16 : 0), Y = least + (q < 0 ? (reach * -q) >> 16 : 0);
     X = clip(X + (((FLAT - X) * w) >> 16), 82, 3604), Y = clip(Y + (((FLAT - Y) * w) >> 16), 82, 3604);

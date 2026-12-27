@@ -9,10 +9,14 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. COST
+// Cost. What is slow is filling the paper, so nothing is filled twice. A row of
+// LEDs is one pass from left to right that adds, where an edge crosses, the
+// colour to its right less the colour to its left. All the shadows are one
+// colour and share a pass. It comes to about 7 ms a frame as it opens and 10 ms
+// with six mouths, judged on a PC against Origin.
 //
 // Nothing is a float but the knobs, nothing calls libm, and nothing is
-// allocated, in setup() or after it. All of it fits in 32 bits.
+// allocated, in setup() or after it. Only sine() needs 64 bits, for one product.
 
 #pragma once
 #include <Arduino.h>
@@ -205,7 +209,7 @@ static inline V3 face(int32_t x, int32_t y, int32_t z) { return z < 0 ? V3{-x, -
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t reach = k_[0] < 0 ? 2703 + ((k_[0] * 1800) >> 8) : 2703 - ((k_[0] * 1700) >> 8), least = k_[0] < 0 ? 287 + ((k_[0] * 40) >> 8) : 287 + ((k_[0] * 1760) >> 8);  // how far a mouth opens, and how far it is open when it is shut
+  const int32_t reach = k_[0] < 0 ? 2703 + ((k_[0] * 1800) >> 8) : 2703 - ((k_[0] * 1700) >> 8), least = k_[0] < 0 ? 287 + ((k_[0] * 40) >> 8) : 287 + ((k_[0] * 1760) >> 8), most = k_[0] < 0 ? 256 + ((k_[0] * 140) >> 8) : 256;  // how far a mouth opens, how far it is open when it is shut, and how much of flat out the answer is
   if (tone != k_[3]) {  // the ground and the paper change together
     tone = k_[3];
     const int32_t t = k_[3] * 2 < 511 ? k_[3] * 2 : 511, g = (t >> 8) * 4;
@@ -219,7 +223,7 @@ void draw() {
     const int32_t cell = c_[i], cx = x_[i], cy = y_[i];  // 256ths of an LED
     if (cell < 512) continue;
     const int32_t odd = i & 1, h = (at_ - i * 9) & (PAST - 1), q = odd ? hq[h] : -hq[h], n = hn[h];  // each is a little behind the one before
-    int32_t w = (i + hh[h]) & 1 ? ha[h] : 0;
+    int32_t w = (i + hh[h]) & 1 ? (ha[h] * most) >> 8 : 0;
     if (hw[h] > w) w = hw[h];
     const int32_t turn = (odd ? -1 : 1) * (((k_[2] * 683) >> 8) + (hl[h] >> 6)), co = sine(1024 + iabs(turn)), ss = turn < 0 ? -sine(-turn) : sine(turn), big = (cell * (140 - ((w * 18) >> 16) + (k_[0] < 0 ? (k_[0] * (65536 - w)) >> 19 : 0))) >> 8;
     int32_t X = least + (q > 0 ? (reach * q) >> 16 : 0), Y = least + (q < 0 ? (reach * -q) >> 16 : 0);
