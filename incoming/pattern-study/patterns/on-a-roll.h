@@ -40,7 +40,7 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, Q_ = 16384, K_ = 28, EDGE = 8, LEAN = 5, ROW = W_ + EDGE, LUT = 128, PAD = 16;  // a tick is in microseconds, 60 a second; a quarter turn, which is also 1 in the tables; the arcs in the road, and how far a shadow can fall
 constexpr int32_t BANDS = 5, SET = 1 + BANDS, SETS = 5;
 constexpr uint32_t PAINT[SET * SETS] = {  // the ground, then the stripes from one edge of the ribbon to the other
-  0x30b8e0, 0xfff4d8, 0xffc830, 0xff7828, 0xe82850, 0x701058,
+  0x30b8e0, 0xfff4d8, 0xffc830, 0xff7828, 0xe82850, 0x580848,
   0x2430b0, 0xffffff, 0xffb8d0, 0xff5890, 0xd82068, 0x600848,
   0xffc030, 0xffffff, 0x70e0e0, 0x10a0c0, 0x1858b0, 0x181858,
   0xff6858, 0xfff0c0, 0x90e8b0, 0x20b098, 0x107088, 0x102858,
@@ -344,7 +344,7 @@ void draw() {
         if ((on && under[x]) || (too && beside[x])) d = (d * clip((mag(x * 64 + 32 - l.x) + mag(py - l.y) - w) * 56 / w, 0, 104)) >> 8;  // but less on the ribbon and on the other roll, and not where the ribbon runs into this one
         if (d <= dark0[x]) continue;  // two shadows are no darker than one
         const uint32_t c = c0[x];
-        c0[x] = mix(c, (((c >> 16) * 100u) >> 8) << 16 | ((((c >> 8) & 255u) * 110u) >> 8) << 8 | (((c & 255u) * 150u) >> 8), d - dark0[x]), dark0[x] = d;
+        c0[x] = mix(c, (((c >> 16) * 84u) >> 8) << 16 | ((((c >> 8) & 255u) * 96u) >> 8) << 8 | (((c & 255u) * 130u) >> 8), d - dark0[x]), dark0[x] = d;
       }
     }
     if (y >= 0) for (int32_t x = 0; x < W_; x++) { const uint32_t c = c0[x]; PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c); }

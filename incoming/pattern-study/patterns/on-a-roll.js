@@ -26,7 +26,7 @@
 
 const W = 64, H = 128, TICK = 16667, Q = 16384, K = 28, EDGE = 8, LEAN = 5, ROW = W + EDGE, LUT = 128; // a tick is in microseconds, 60 a second; a quarter turn, which is also 1 in the tables; the arcs in the road, and how far a shadow can fall
 const BANDS = 5, SET = 1 + BANDS, SETS = 5, PAINT = [ // the ground, then the stripes from one edge of the ribbon to the other
-  0x30b8e0, 0xfff4d8, 0xffc830, 0xff7828, 0xe82850, 0x701058,
+  0x30b8e0, 0xfff4d8, 0xffc830, 0xff7828, 0xe82850, 0x580848,
   0x2430b0, 0xffffff, 0xffb8d0, 0xff5890, 0xd82068, 0x600848,
   0xffc030, 0xffffff, 0x70e0e0, 0x10a0c0, 0x1858b0, 0x181858,
   0xff6858, 0xfff0c0, 0x90e8b0, 0x20b098, 0x107088, 0x102858,
@@ -271,7 +271,7 @@ export function draw(display, params) {
         if ((on && strip.was[now + x]) || (too && tail.was[now + x])) d = (d * clip(div((Math.abs(x * 64 + 32 - l.x) + Math.abs(py - l.y) - w) * 56, w), 0, 104)) >> 8; // but less on the ribbon and on the other roll, and not where the ribbon runs into this one
         if (d <= shade[i]) continue; // two shadows are no darker than one
         const c = line[i];
-        line[i] = mix(c, (((c >>> 16) * 100) >> 8) << 16 | ((((c >> 8) & 255) * 110) >> 8) << 8 | (((c & 255) * 150) >> 8), d - shade[i]), shade[i] = d;
+        line[i] = mix(c, (((c >>> 16) * 84) >> 8) << 16 | ((((c >> 8) & 255) * 96) >> 8) << 8 | (((c & 255) * 130) >> 8), d - shade[i]), shade[i] = d;
       }
     }
     if (y >= 0) for (let x = 0; x < W; x++) { const c = line[x + EDGE]; display.setPixel(x, y, c >>> 16, (c >> 8) & 255, c & 255); }
