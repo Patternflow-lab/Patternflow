@@ -35,7 +35,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, SUB = 4, N_ = 32, TURN = 262144;  // a tick is in microseconds, 60 a second; slices to an LED, slabs kept, and a full turn
-constexpr int32_t REST = 21 * 16, SHIFT = 9 * SUB, FALL = 15 * 16, CUTS = N_ + 4;  // where the top of the pile is, 16ths of an LED, how far aside its shadow falls, slices, and how far down
+constexpr int32_t REST = 21 * 16, SHIFT = 9 * SUB, FALL = 15 * 16, CUTS = N_ + 4;  // where the top of the pile is, 16ths of an LED, and how far its shadow falls to the side (slices) and down
 constexpr int32_t TINTS = 5, SET = 2 + TINTS * 3;
 constexpr uint32_t PAINT[SET * 5] = {  // the ground, the ground in shade, then the top, the light side and the dark side of five slabs
   0x80d4ff, 0x2472bc, 0xfff090, 0xffd02c, 0xc07016, 0xffffff, 0xfff0e8, 0x98a4f0, 0xff9c88, 0xff5c4c, 0x9a1d40, 0x5868dc, 0x2838b0, 0x13165a, 0xffb8dc, 0xff80b8, 0xa33073,

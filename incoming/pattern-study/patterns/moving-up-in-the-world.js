@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Moving Up in the World
 // Family:  risingslab
-// Idea:    A tall pile of fat coloured slabs. One in the middle is nudged, waits, and slides out, and those over it drop. The same slab comes back down on the very top, bigger, hanging well out over one side, and those under it hurry in beneath it one after another, all the way down. Every few slabs the top of the pile goes over the side and hurries back in from the other
+// Idea:    A tall pile of fat coloured slabs. One in the middle is nudged. It waits a moment and slides out, and those over it drop. The same slab comes back down on the very top, bigger, hanging well out over one side, and those under it hurry in beneath it one after another, all the way down. Every few slabs the top of the pile goes over the side and hurries back in from the other
 // Author:  patternflow-lab
 // Date:    2026-12-27
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -27,7 +27,7 @@
 // Everything is integers, so the device copy next to this file lands on the same LED.
 
 const W = 64, H = 128, TICK = 16667, SUB = 4, N = 32, TURN = 262144; // a tick is in microseconds, 60 a second; slices to an LED, slabs kept, and a full turn
-const REST = 21 * 16, SHIFT = 9 * SUB, FALL = 15 * 16, CUTS = N + 4; // where the top of the pile is, 16ths of an LED, how far aside its shadow falls, slices, and how far down
+const REST = 21 * 16, SHIFT = 9 * SUB, FALL = 15 * 16, CUTS = N + 4; // where the top of the pile is, 16ths of an LED, and how far its shadow falls to the side (slices) and down
 const TINTS = 5, PAINT = [ // the ground, the ground in shade, then the top, the light side and the dark side of five slabs
   0x80d4ff, 0x2472bc, 0xfff090, 0xffd02c, 0xc07016, 0xffffff, 0xfff0e8, 0x98a4f0, 0xff9c88, 0xff5c4c, 0x9a1d40, 0x5868dc, 0x2838b0, 0x13165a, 0xffb8dc, 0xff80b8, 0xa33073,
   0xffcc3c, 0xcd8318, 0xffa0c8, 0xff5c9c, 0x9a1d63, 0xffffff, 0xfff0e0, 0xc890e8, 0x7098ff, 0x2c54f4, 0x162383, 0xff9068, 0xff4a2c, 0x901630, 0x8cf4d0, 0x2cc8a0, 0x0a636a,
