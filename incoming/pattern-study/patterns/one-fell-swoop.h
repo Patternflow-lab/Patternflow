@@ -9,12 +9,12 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. About 9.6 ms a frame as it opens and 10.7 with the third knob full up, by a PC's
+// Cost. About 10 ms a frame as it opens and 11.2 with every knob full up, by a PC's
 // clock against Origin's. Most of that is drawing. A tick goes over only the box of LEDs the
 // blade is in, and working out where a stroke crosses each LED is done as an arc begins.
 //
-// Nothing is a float but the knobs, nothing calls libm, and nothing is allocated
-// after setup(). PFMem gives 80 KB: the paint on every LED, how thick it lies, and
+// Only the knobs are floats, and libm is never called. setup() takes 80 KB from PFMem
+// and nothing after it takes more: the paint on every LED and how thick it lies, and
 // where the stroke crosses it. The square roots are whole numbers, worked out a bit
 // at a time.
 
@@ -48,7 +48,7 @@ constexpr uint32_t PAINT[SETS * PAINTS] = {
 float swingK = 0.0f, blobsK = 2.0f, loadK = 0.0f, paintK = 0.06f;  // where the Lab opens them
 
 struct Bend { int32_t px, py, r, way, flip, start, end; };
-struct Blob { int32_t n, x, y, u, v, r, c, at; };
+struct Blob { int32_t n, x, y, u, v, r, w, c, at; };
 static Bend arcs[2];
 static Blob blob[MANY];
 static uint32_t* col = nullptr;  // the canvas: the paints, how thick they lie; and where the stroke crosses each LED
@@ -56,7 +56,7 @@ static int16_t* hgt = nullptr;
 static int16_t* U_ = nullptr;
 static uint16_t* V_ = nullptr;
 static uint32_t hue[BINS], lc[BINS * LINES], pullRb[PAINTS], pullG[PAINTS], seed = 1, deal = 1;
-static int32_t box_[4], k_[4], want[4], made[4], nick[BINS], amt[BINS], skip_[BINS], order_[PAINTS], sin_[1026], arc_[258], hyp_[258];
+static int32_t box_[4], k_[4], want[4], made[4], nick[BINS], rib[BINS], amt[BINS], skip_[BINS], order_[PAINTS], sin_[1026], arc_[258], hyp_[258];
 static int16_t ld[BINS * LINES];
 static int32_t acc = 0, tapped = 0, many = 0, now_ = 0, half_ = 0, front_ = 0, full_ = 0, rough = 0, phase = 0, t_ = 0, count_ = 0, sway = 0, ground = 0, clear_ = 0, span = SPAN, wait_ = WAIT, pr = 0, pa = 0;
 static bool first = true;
@@ -115,10 +115,10 @@ static int32_t reach(const Bend& A, int32_t a, int32_t way, int32_t over, int32_
   }
   return least(t, most);
 }
-static void squeeze(int32_t n, int32_t u, int32_t v, int32_t r, int32_t c, int32_t at) {  // a blob for the blade to run into
+static void squeeze(int32_t n, int32_t u, int32_t v, int32_t w, int32_t size, int32_t c, int32_t at) {  // a blob for the blade to run into, which picks it up no wider than w, so the lanes stay apart
   const Bend& A = arcs[n];
-  const int32_t a = A.start + A.way * v, q = A.r + u * A.flip;
-  blob[many++] = Blob{n, atX(A, a, q), atY(A, a, q), u, v, r, c, at};
+  const int32_t a = A.start + A.way * v, q = A.r + u * A.flip, r = (w * size) >> 8;
+  blob[many++] = Blob{n, atX(A, a, q), atY(A, a, q), u, v, r, least(w, r), c, at};
 }
 static void daub(const Blob& b, int32_t r) {  // a blob on the canvas, a little out of round
   const int32_t o = r + (r >> 2), x0 = most_(0, (b.x - o) >> 6), x1 = least(W_ - 1, (b.x + o) >> 6), y0 = most_(0, (b.y - o) >> 6), y1 = least(H_ - 1, (b.y + o) >> 6);
@@ -167,20 +167,26 @@ static void plan(bool clear, bool same) {  // the next stroke, or the one that c
   for (int32_t i = PAINTS - 2; i > 0; i--) { const int32_t j = rnd(i + 1), t = order_[i]; order_[i] = order_[j], order_[j] = t; }
   if (clear) { ground = order_[0]; for (int32_t i = 0; i < BINS; i++) amt[i] = 60000, hue[i] = pure(ground); }  // it comes loaded with one colour
   chart(0);
+  const int32_t n = clear ? 1 : LANES[(k_[1] + 128) >> 8], gap = half_ * 2 / n;
+  for (int32_t i = 0; i < BINS; i++) {  // and it is notched, so each lane stands up from its neighbours
+    const int32_t u = (i - MID) * 32 + 16 + half_, t = u < 0 || u >= gap * n ? 256 : mag((u % gap) * 2 - gap) * 256 / gap, q = (t * t) >> 8;
+    rib[i] = 40 + ((nick[i] * rough) >> 8) + (clear ? 0 : ((256 - ((q * q) >> 8)) * (90 + (k_[2] >> 3))) >> 8);
+  }
   if (clear) { swoop(); return; }
-  const int32_t n = LANES[(k_[1] + 128) >> 8], gap = half_ * 2 / n, size = 256 + ((k_[2] * (k_[2] < 0 ? 100 : 120)) >> 8);
+  const int32_t size = 256 + ((k_[2] * (k_[2] < 0 ? 100 : 120)) >> 8);
   for (int32_t i = 0; i < n; i++) {
     const int32_t u = (gap >> 1) - half_ + gap * i, v = (384 + rnd(400)) * 10430 / most_(r + u, 600);
-    squeeze(0, u, v, (clip((gap * 5) >> 3, 160, 704) * size) >> 8, order_[i & 3], 1 + i * most_(0, wait_ - 14) / n);
+    squeeze(0, u, v, clip((gap * 5) >> 3, 160, 704), size, order_[i & 3], 1 + i * most_(0, wait_ - 14) / n);
   }
   for (int32_t i = 0, e = rnd(n); i < 2; i++, e = (e + (n >> 1)) % n) {
     const int32_t v = (B.end >> 3) + rnd(most_(1, B.end >> 1));
-    squeeze(1, (gap >> 1) - half_ + gap * e, v, (clip((gap * 5) >> 3, 200, 576) * size) >> 8, order_[(e + 2) & 3], most_(1, wait_ - 12 + i * 4));
+    squeeze(1, (gap >> 1) - half_ + gap * e, v, clip((gap * 5) >> 3, 200, 576), size, order_[(e + 2) & 3], most_(1, wait_ - 12 + i * 4));
   }
 }
 static void edge(int32_t at, int32_t l, int32_t len) {  // the blade is at this angle: what it picks up, and what it leaves on line l
   const Bend& A = arcs[now_];
   const int32_t pour = 256 + (k_[2] < 0 ? (k_[2] * 150) >> 8 : k_[2]);
+  const int32_t runs = 256 - (most_(0, k_[2]) >> 1);
   uint32_t* const oc = lc + l * BINS;
   int16_t* const od = ld + l * BINS;
   for (int32_t j = 0; j < many; j++) {
@@ -188,7 +194,7 @@ static void edge(int32_t at, int32_t l, int32_t len) {  // the blade is at this 
     if (b.n != now_) continue;
     const int32_t e = (at - b.v) * ((A.r + b.u * A.flip) >> 6) / 163;
     if (e >= b.r || e <= -b.r) continue;
-    const int32_t far_ = b.r * b.r - e * e, h = root(far_), to = least(BINS - 1, MID + ((b.u + h) >> 5));
+    const int32_t far_ = b.r * b.r - e * e, h = least(b.w, root(far_)), to = least(BINS - 1, MID + ((b.u + h) >> 5));
     for (int32_t i = most_(0, MID + ((b.u - h) >> 5)); i <= to; i++) {
       const int32_t c = (i - MID) * 32 + 16 - b.u, p = (root(far_ - c * c) * pour * len) >> 11;
       if (p > 0) hue[i] = mix(hue[i], pure(b.c), least(256, p * (b.n ? 1400 : 512) / (amt[i] + p))), amt[i] += p;
@@ -200,7 +206,7 @@ static void edge(int32_t at, int32_t l, int32_t len) {  // the blade is at this 
   for (int32_t i = 0; i < BINS; i++) {
     const int32_t a = amt[i], a1 = i < BINS - 1 ? amt[i + 1] : 0, creep = (a0 + a1) >> 5;
     const uint32_t h = hue[i];
-    if (creep) hue[i] = mix(h, a0 > a1 ? h0 : hue[i + 1], least(200, creep * 256 / (a + creep + 1)));
+    if (creep) hue[i] = mix(h, a0 > a1 ? h0 : hue[i + 1], least(200, creep * runs / (a + creep + 1)));
     a0 = a, h0 = h, amt[i] = a - (a >> 4) + creep;
     if (i < MID - out || i > MID + out) { od[i] = 0; continue; }
     skip_[i] += ((rnd(256) - skip_[i]) * 40) >> 8;
@@ -223,7 +229,7 @@ static void drag(int32_t to) {  // the blade goes on to this angle, and leaves a
     const int32_t o = v / by * BINS + b, d0 = ld[o], d1 = ld[o + 1], d = (d0 * (256 - f) + d1 * f) >> 8, cover = least(256, d * 9);
     if (!d) continue;
     col[i] = mix(col[i], d0 ? (d1 ? mix(lc[o], lc[o + 1], f) : lc[o]) : lc[o + 1], cover);
-    const int32_t h = 40 + ((nick[b] * rough) >> 8) + (d >> 1) + (half_ - mag(U_[i]) < 128 && !clear_ ? 60 : 0);
+    const int32_t h = rib[b] + (d >> 1) + (half_ - mag(U_[i]) < 128 && !clear_ ? 60 : 0);
     hgt[i] = (int16_t)(hgt[i] + (((h - hgt[i]) * cover) >> press));
   }
   front_ = to;

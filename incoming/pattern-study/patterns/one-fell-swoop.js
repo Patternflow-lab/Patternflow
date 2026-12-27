@@ -22,7 +22,8 @@
 // Every LED knows how far round the arc it is and how far along the blade, so when
 // the edge gets to it, it takes what that bit of the blade is carrying. The blade
 // keeps a tally of paint for every half LED of its length: blobs add to it, what it
-// leaves behind comes off it, and a little creeps to either side.
+// leaves behind comes off it, and a little creeps to either side. It is notched where two
+// lanes meet, so each one stands up from the next.
 //
 // The canvas does not hold colours. It holds how much of each of the five paints is
 // on an LED, four of them in the four bytes of a word and the fifth as what is
@@ -50,8 +51,8 @@ const bend = () => ({ px: 0, py: 0, r: 0, way: 1, flip: 1, start: 0, end: 0 });
 const newState = () => {
   const s = { acc: 0, first: 1, tapped: 0, seed: 1, deal: 1, k: ints(4), want: ints(4), made: ints(4),
     col: new Uint32Array(N), hgt: new Int16Array(N), U: new Int16Array(N), V: new Uint16Array(N), // the canvas: the paints, how thick they lie; and where the stroke crosses each LED
-    nick: ints(BINS), amt: ints(BINS), hue: new Uint32Array(BINS), skip: ints(BINS), lc: new Uint32Array(BINS * LINES), ld: ints(BINS * LINES),
-    blob: Array.from({ length: MANY }, () => ({ n: 0, x: 0, y: 0, u: 0, v: 0, r: 0, c: 0, at: 0 })), many: 0, order: ints(PAINTS),
+    nick: ints(BINS), rib: ints(BINS), amt: ints(BINS), hue: new Uint32Array(BINS), skip: ints(BINS), lc: new Uint32Array(BINS * LINES), ld: ints(BINS * LINES),
+    blob: Array.from({ length: MANY }, () => ({ n: 0, x: 0, y: 0, u: 0, v: 0, r: 0, w: 0, c: 0, at: 0 })), many: 0, order: ints(PAINTS),
     arcs: [bend(), bend()], box: ints(4), now: 0, half: 0, front: 0, full: 0, rough: 0, phase: 0, t: 0, count: 0, sway: 0, ground: 0, clear: 0, span: SPAN, wait: WAIT, r: 0, a: 0,
     sin: ints(1026), arc: ints(258), hyp: ints(258), pal: ints(PAINTS) };
   for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[1024 - i] = -v; }
@@ -94,9 +95,9 @@ function reach(s, A, a, way, over, most) { // how far round the middle of the bl
   for (; t < most; t += step) { const x = atX(s, A, a + way * t, A.r), y = atY(s, A, a + way * t, A.r); if (x < -over || x > W * 64 + over || y < -over || y > H * 64 + over) break; }
   return Math.min(t, most);
 }
-function squeeze(s, n, u, v, r, c, at) { // a blob for the blade to run into
+function squeeze(s, n, u, v, w, size, c, at) { // a blob for the blade to run into, which picks it up no wider than w, so the lanes stay apart
   const b = s.blob[s.many++], A = s.arcs[n], a = A.start + A.way * v, q = A.r + u * A.flip;
-  b.n = n, b.u = u, b.v = v, b.r = r, b.c = c, b.at = at, b.x = atX(s, A, a, q), b.y = atY(s, A, a, q);
+  b.n = n, b.u = u, b.v = v, b.r = (w * size) >> 8, b.w = Math.min(w, b.r), b.c = c, b.at = at, b.x = atX(s, A, a, q), b.y = atY(s, A, a, q);
 }
 function plan(s, clear, same) { // the next stroke, or the one that clears the canvas for it; or the same one again, for a knob that has turned
   if (!same) s.deal = (s.deal + 2654435769) >>> 0;
@@ -126,17 +127,22 @@ function plan(s, clear, same) { // the next stroke, or the one that clears the c
   for (let i = PAINTS - 2; i > 0; i--) { const j = rnd(s, i + 1), t = order[i]; order[i] = order[j], order[j] = t; }
   if (clear) amt.fill(60000), s.ground = order[0], hue.fill(pure(s.ground)); // it comes loaded with one colour
   chart(s, 0);
+  const n = clear ? 1 : LANES[(k[1] + 128) >> 8], gap = div(s.half * 2, n);
+  for (let i = 0; i < BINS; i++) { // and it is notched, so each lane stands up from its neighbours
+    const u = (i - MID) * 32 + 16 + s.half, t = u < 0 || u >= gap * n ? 256 : div(Math.abs((u % gap) * 2 - gap) * 256, gap), q = (t * t) >> 8;
+    s.rib[i] = 40 + ((nick[i] * s.rough) >> 8) + (clear ? 0 : ((256 - ((q * q) >> 8)) * (90 + (k[2] >> 3))) >> 8);
+  }
   if (clear) { swoop(s); return; }
-  const n = LANES[(k[1] + 128) >> 8], gap = div(s.half * 2, n), size = 256 + ((k[2] * (k[2] < 0 ? 100 : 120)) >> 8);
-  for (let i = 0; i < n; i++) { const u = (gap >> 1) - s.half + gap * i, v = div((384 + rnd(s, 400)) * 10430, Math.max(r + u, 600)); squeeze(s, 0, u, v, (clip((gap * 5) >> 3, 160, 704) * size) >> 8, order[i & 3], 1 + div(i * Math.max(0, s.wait - 14), n)); }
-  for (let i = 0, e = rnd(s, n); i < 2; i++, e = (e + (n >> 1)) % n) { const v = (B.end >> 3) + rnd(s, Math.max(1, B.end >> 1)); squeeze(s, 1, (gap >> 1) - s.half + gap * e, v, (clip((gap * 5) >> 3, 200, 576) * size) >> 8, order[(e + 2) & 3], Math.max(1, s.wait - 12 + i * 4)); }
+  const size = 256 + ((k[2] * (k[2] < 0 ? 100 : 120)) >> 8);
+  for (let i = 0; i < n; i++) { const u = (gap >> 1) - s.half + gap * i, v = div((384 + rnd(s, 400)) * 10430, Math.max(r + u, 600)); squeeze(s, 0, u, v, clip((gap * 5) >> 3, 160, 704), size, order[i & 3], 1 + div(i * Math.max(0, s.wait - 14), n)); }
+  for (let i = 0, e = rnd(s, n); i < 2; i++, e = (e + (n >> 1)) % n) { const v = (B.end >> 3) + rnd(s, Math.max(1, B.end >> 1)); squeeze(s, 1, (gap >> 1) - s.half + gap * e, v, clip((gap * 5) >> 3, 200, 576), size, order[(e + 2) & 3], Math.max(1, s.wait - 12 + i * 4)); }
 }
 function edge(s, at, l, len) { // the blade is at this angle: what it picks up, and what it leaves on line l
-  const { amt, hue, nick, skip, lc, ld, now } = s, A = s.arcs[now], pour = 256 + (s.k[2] < 0 ? (s.k[2] * 150) >> 8 : s.k[2]), o = l * BINS;
+  const { amt, hue, nick, skip, lc, ld, now } = s, A = s.arcs[now], pour = 256 + (s.k[2] < 0 ? (s.k[2] * 150) >> 8 : s.k[2]), o = l * BINS, runs = 256 - (Math.max(0, s.k[2]) >> 1);
   for (let j = 0; j < s.many; j++) {
     const b = s.blob[j], e = div((at - b.v) * ((A.r + b.u * A.flip) >> 6), 163);
     if (b.n !== now || e >= b.r || e <= -b.r) continue;
-    const far = b.r * b.r - e * e, h = root(far), to = Math.min(BINS - 1, MID + ((b.u + h) >> 5));
+    const far = b.r * b.r - e * e, h = Math.min(b.w, root(far)), to = Math.min(BINS - 1, MID + ((b.u + h) >> 5));
     for (let i = Math.max(0, MID + ((b.u - h) >> 5)); i <= to; i++) {
       const c = (i - MID) * 32 + 16 - b.u, p = (root(far - c * c) * pour * len) >> 11;
       if (p > 0) hue[i] = mix(hue[i], pure(b.c), Math.min(256, div(p * (b.n ? 1400 : 512), amt[i] + p))), amt[i] += p;
@@ -145,7 +151,7 @@ function edge(s, at, l, len) { // the blade is at this angle: what it picks up, 
   const out = s.half >> 5;
   for (let i = 0, a0 = 0, h0 = 0; i < BINS; i++) {
     const a = amt[i], h = hue[i], a1 = i < BINS - 1 ? amt[i + 1] : 0, creep = (a0 + a1) >> 5;
-    if (creep) hue[i] = mix(h, a0 > a1 ? h0 : hue[i + 1], Math.min(200, div(creep * 256, a + creep + 1)));
+    if (creep) hue[i] = mix(h, a0 > a1 ? h0 : hue[i + 1], Math.min(200, div(creep * runs, a + creep + 1)));
     a0 = a, h0 = h, amt[i] = a - (a >> 4) + creep;
     if (i < MID - out || i > MID + out) { ld[o + i] = 0; continue; }
     skip[i] += ((rnd(s, 256) - skip[i]) * 40) >> 8;
@@ -154,7 +160,7 @@ function edge(s, at, l, len) { // the blade is at this angle: what it picks up, 
   }
 }
 function drag(s, to) { // the blade goes on to this angle, and leaves a film behind it
-  const from = s.front, { U, V, col, hgt, lc, ld, nick, half, rough } = s, press = s.clear ? 11 : 8, outer = (s.arcs[s.now].r + half) >> 6, go = to - from, back = div(667520, s.arcs[s.now].r); // and an LED behind where the arc starts
+  const from = s.front, { U, V, col, hgt, lc, ld, rib, half } = s, press = s.clear ? 11 : 8, outer = (s.arcs[s.now].r + half) >> 6, go = to - from, back = div(667520, s.arcs[s.now].r); // and an LED behind where the arc starts
   if (go <= 0) return;
   const n = clip(div(go * outer, 10430) + 1, 1, LINES), step = div(go, n) + 1, len = Math.max(1, div(step * outer, 163)); // len is a line in 64ths of an LED
   for (let l = 0; l < n; l++) edge(s, from + l * step, l, len);
@@ -168,7 +174,7 @@ function drag(s, to) { // the blade goes on to this angle, and leaves a film beh
     const o = div(v, step) * BINS + b, d0 = ld[o], d1 = ld[o + 1], d = (d0 * (256 - f) + d1 * f) >> 8, cover = Math.min(256, d * 9);
     if (!d) continue;
     col[i] = mix(col[i], d0 ? (d1 ? mix(lc[o], lc[o + 1], f) : lc[o]) : lc[o + 1], cover);
-    const h = 40 + ((nick[b] * rough) >> 8) + (d >> 1) + (half - Math.abs(U[i]) < 128 && !s.clear ? 60 : 0);
+    const h = rib[b] + (d >> 1) + (half - Math.abs(U[i]) < 128 && !s.clear ? 60 : 0);
     hgt[i] += ((h - hgt[i]) * cover) >> press;
   }
   s.front = to;
