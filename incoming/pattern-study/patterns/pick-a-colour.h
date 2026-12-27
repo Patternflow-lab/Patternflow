@@ -49,7 +49,7 @@ constexpr int32_t LAY[MOST][MOST * 3] = {  // where each one stands and how much
   {32, 34, 58, 17, 86, 32, 46, 106, 32},
   {32, 25, 46, 16, 64, 29, 48, 64, 29, 32, 103, 46},
   {32, 64, 50, 15, 20, 30, 49, 20, 30, 15, 108, 30, 49, 108, 30},
-  {16, 22, 32, 48, 22, 32, 16, 64, 32, 48, 64, 32, 16, 106, 32, 48, 106, 32},
+  {16, 22, 30, 48, 22, 30, 16, 64, 30, 48, 64, 30, 16, 106, 30, 48, 106, 30},
 };
 constexpr int32_t LISTS = MOST + 1, HOLDS = MOST * 8, ALL = HOLDS + MOST * EDGES;  // the shadows share one list of edges and then every mouth has its own
 
@@ -58,9 +58,10 @@ float openK = 0.0f, mouthsK = 2.0f, turnK = 0.0f, colourK = 0.06f;  // where the
 static uint32_t ramp[9][64], tint[4], seed = 0, count_ = 0;  // eight inks and the paper, from shade to light
 static int32_t k_[4], want[4], hq[PAST], hw[PAST], hn[PAST], hl[PAST], ha[PAST], hh[PAST], x_[MOST], y_[MOST], c_[MOST];
 static int32_t acc = 0, tone = -1, rest = 0, flat = 0, left_ = 16, more = 0, n_ = 0, side = 0, q_ = 0, v_ = 0, w_ = 0, u_ = 0, l_ = 0, p_ = 0, a_ = 0, b_ = 0, to = 0, who = 0, still = 0, at_ = 0;
-static int32_t from[ALL], till[ALL];  // the lines of samples an edge crosses
-static uint32_t across[ALL], slope[ALL], addRB[ALL], addG[ALL];  // where it does, and what changes there from left to right: red and blue in one number, green and how much is covered in the other
-static int32_t order[ALL], live[ALL], size[LISTS], next_[LISTS], alive[LISTS];
+struct Edge { int32_t from, till; uint32_t at, by, rb, g; };  // the lines of samples it crosses, where, how far that moves in a line, and what changes there from left to right: red and blue in one number, green and how much is covered in the other
+static Edge edges[ALL];
+static int16_t starts[LISTS][H_], after[ALL], live[ALL];  // the first edge that begins in each row of LEDs, the one after it, and the edges being crossed now
+static int32_t size[LISTS], alive[LISTS];
 static int32_t px[29], py[29];  // the four tips and four middles at the rim, at the edge of the ink and at the edge of the heart, then O, then the four P
 static uint32_t rb[32], ga[32];  // the colours of the faces: rim, ink, heart and outside, eight of each
 static uint32_t sumRB[W_ + 2], sumG[W_ + 2], row[W_];
@@ -147,48 +148,55 @@ static void edge(int32_t l, int32_t p, int32_t q, uint32_t r, uint32_t g) {  // 
   int32_t a = (py[q] + 31) >> 6, b = (py[p] + 31) >> 6;  // the top end is q
   if (b > H_ * 4) b = H_ * 4;
   if (a >= b || b <= 0) return;
-  const int32_t o = head(l), e = o + size[l], step = ((px[p] - px[q]) * 4096) / (py[p] - py[q]);
+  const int32_t e = head(l) + size[l], step = ((px[p] - px[q]) * 4096) / (py[p] - py[q]);
   int32_t x = px[q] * 4096 + step * (a * 64 + 32 - py[q]);
   if (a < 0) x -= step * 64 * a, a = 0;
-  from[e] = a, till[e] = b, across[e] = (uint32_t)x, slope[e] = (uint32_t)step * 64u, addRB[e] = r, addG[e] = g;
-  int32_t i = o + size[l]++;
-  while (i > o && from[order[i - 1]] > a) order[i] = order[i - 1], i--;
-  order[i] = e;
+  edges[e] = {a, b, (uint32_t)x, (uint32_t)step * 64u, r, g};
+  after[e] = starts[l][a >> 2], starts[l][a >> 2] = (int16_t)e, size[l]++;
 }
 static void lay(int32_t l, int32_t y, uint32_t dim) {  // one row of LEDs of one list, over what is in the row
   const int32_t o = head(l), top = y * 4, end = top + 4;
-  while (next_[l] < size[l] && from[order[o + next_[l]]] < end) live[o + alive[l]++] = order[o + next_[l]++];
+  for (int32_t e = starts[l][y]; e >= 0; e = after[e]) live[o + alive[l]++] = (int16_t)e;
   if (!alive[l]) return;
   int32_t lo = W_, hi = 0;
   for (int32_t i = 0; i < alive[l]; i++) {
-    const int32_t e = live[o + i], b = till[e] < end ? till[e] : end;
-    const uint32_t r = addRB[e], g = addG[e], s = slope[e];
-    uint32_t at = across[e];
-    for (int32_t j = from[e] > top ? from[e] : top; j < b; j++, at += s) {  // 32nds of an LED
+    Edge& e = edges[live[o + i]];
+    const int32_t a = e.from, b = e.till < end ? e.till : end;
+    const uint32_t r = e.rb, g = e.g, s = e.by;
+    uint32_t at = e.at;
+    const int32_t in = (int32_t)at >> 20;
+    if (a <= top && b == end && in == (int32_t)(at + s * 3) >> 20 && in >= 0 && in < W_) {  // steep enough to stay in one LED for all four lines
+      const uint32_t f = ((at & 0xfffff) * 4 + s * 6) >> 15, n = 128u - f;
+      sumRB[in] += r * n, sumRB[in + 1] += r * f, sumG[in] += g * n, sumG[in + 1] += g * f, at += s * 4;
+      if (in < lo) lo = in;
+      if (in > hi) hi = in;
+    } else for (int32_t j = a > top ? a : top; j < b; j++, at += s) {  // 32nds of an LED
       const int32_t x = clip((int32_t)at >> 15, 0, W_ * 32), k = x >> 5;
       const uint32_t f = (uint32_t)x & 31u, n = 32u - f;
       sumRB[k] += r * n, sumRB[k + 1] += r * f, sumG[k] += g * n, sumG[k + 1] += g * f;
       if (k < lo) lo = k;
       if (k > hi) hi = k;
     }
-    across[e] = at;
-    if (till[e] <= end) alive[l]--, live[o + i] = live[o + alive[l]], i--;
+    e.at = at;
+    if (e.till <= end) alive[l]--, live[o + i] = live[o + alive[l]], i--;
   }
-  uint32_t v = 0, u = 0, c = 0;
-  int32_t w = 0, red = 0, green = 0, blue = 0;
-  for (int32_t q = lo; q < W_ && q <= hi + 1; q++) {
-    if (sumRB[q] | sumG[q]) {
-      v += sumRB[q], u += sumG[q], sumRB[q] = sumG[q] = 0;
-      if (l) w = (int16_t)u, blue = (int16_t)v, red = (int32_t)(v - (uint32_t)blue) >> 16, green = (int32_t)(u - (uint32_t)w) >> 16;
-      else w = clip((int32_t)u, 0, 128), red = (int32_t)((dim >> 16) & 255) * w, green = (int32_t)((dim >> 8) & 255) * w, blue = (int32_t)(dim & 255) * w;  // two shadows are no darker than one
-      c = pack(red, green, blue);
-    }
-    if (w >= 128) row[q] = c;
-    else if (w > 0) {  // an edge of the paper, and what is under it
+  uint32_t v = 0, u = 0;
+  const int32_t stop = hi + 2 < W_ ? hi + 2 : W_;
+  for (int32_t q = lo; q < stop;) {  // a run of LEDs of one colour, up to the next that an edge crosses
+    int32_t w, red, green, blue;
+    v += sumRB[q], u += sumG[q], sumRB[q] = sumG[q] = 0;
+    if (l) w = (int16_t)u, blue = (int16_t)v, red = (int32_t)(v - (uint32_t)blue) >> 16, green = (int32_t)(u - (uint32_t)w) >> 16;
+    else w = clip((int32_t)u, 0, 128), red = (int32_t)((dim >> 16) & 255) * w, green = (int32_t)((dim >> 8) & 255) * w, blue = (int32_t)(dim & 255) * w;  // two shadows are no darker than one
+    if (w >= 128) {
+      const uint32_t c = pack(red, green, blue);
+      do row[q++] = c; while (q < stop && !(sumRB[q] | sumG[q]));
+    } else if (w > 0) {  // an edge of the paper, and what is under it
       const int32_t t = 128 - w;
-      const uint32_t under = row[q];
-      row[q] = pack((int32_t)((under >> 16) & 255) * t + red, (int32_t)((under >> 8) & 255) * t + green, (int32_t)(under & 255) * t + blue);
-    }
+      do {
+        const uint32_t under = row[q];
+        row[q++] = pack((int32_t)((under >> 16) & 255) * t + red, (int32_t)((under >> 8) & 255) * t + green, (int32_t)(under & 255) * t + blue);
+      } while (q < stop && !(sumRB[q] | sumG[q]));
+    } else do q++; while (q < stop && !(sumRB[q] | sumG[q]));
   }
   sumRB[W_] = sumRB[W_ + 1] = sumG[W_] = sumG[W_ + 1] = 0;
 }
@@ -205,7 +213,8 @@ void draw() {
     for (int32_t j = 0; j < 64; j++) ramp[8][j] = blend(tint[3], tint[2], (j * 260) >> 6);
   }
   const uint32_t ground = tint[0], dim = tint[1];
-  for (int32_t l = 0; l < LISTS; l++) size[l] = next_[l] = alive[l] = 0;
+  for (int32_t l = 0; l < LISTS; l++) size[l] = alive[l] = 0;
+  memset(starts, 255, sizeof(starts));  // none
   for (int32_t i = 0; i < MOST; i++) {
     const int32_t cell = c_[i], cx = x_[i], cy = y_[i];  // 256ths of an LED
     if (cell < 512) continue;

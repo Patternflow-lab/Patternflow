@@ -38,7 +38,7 @@ const LAY = [ // where each one stands and how much room it has, in LEDs, for on
   [32, 34, 58, 17, 86, 32, 46, 106, 32],
   [32, 25, 46, 16, 64, 29, 48, 64, 29, 32, 103, 46],
   [32, 64, 50, 15, 20, 30, 49, 20, 30, 15, 108, 30, 49, 108, 30],
-  [16, 22, 32, 48, 22, 32, 16, 64, 32, 48, 64, 32, 16, 106, 32, 48, 106, 32],
+  [16, 22, 30, 48, 22, 30, 16, 64, 30, 48, 64, 30, 16, 106, 30, 48, 106, 30],
 ];
 const LOW = [-256, 256, -256, 0], HIGH = [256, 1536, 256, 256]; // where the knobs begin and end, 256ths
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -90,7 +90,7 @@ export function update(dt, input, params) {
 
 const LISTS = MOST + 1, HOLDS = MOST * 8, ALL = HOLDS + MOST * EDGES; // the shadows share one list of edges and then every mouth has its own
 const from = ints(ALL), till = ints(ALL), across = ints(ALL), slope = ints(ALL), addRB = ints(ALL), addG = ints(ALL); // the lines of samples an edge crosses, where, and what changes there from left to right: red and blue in one number, green and how much is covered in the other
-const order = ints(ALL), size = ints(LISTS), next = ints(LISTS), alive = ints(LISTS), live = ints(ALL);
+const starts = ints(LISTS * H), after = ints(ALL), live = ints(ALL), size = ints(LISTS), alive = ints(LISTS); // the first edge that begins in each row of LEDs, the one after it, and the edges being crossed now
 const px = ints(29), py = ints(29); // the four tips and four middles at the rim, at the edge of the ink and at the edge of the heart, then O, then the four P
 const rb = ints(32), ga = ints(32); // the colours of the faces: rim, ink, heart and outside, eight of each
 const sumRB = ints(W + 2), sumG = ints(W + 2), row = new Uint32Array(W);
@@ -108,18 +108,23 @@ function edge(l, p, q, r, g) { // from corner p to corner q, and what lies to th
   let x = px[q] * 4096 + step * (a * 64 + 32 - py[q]);
   if (a < 0) x -= step * 64 * a, a = 0;
   from[e] = a, till[e] = b, across[e] = x, slope[e] = step * 64, addRB[e] = r, addG[e] = g;
-  let i = head(l) + size[l]++;
-  while (i > head(l) && from[order[i - 1]] > a) order[i] = order[i - 1], i--;
-  order[i] = e;
+  const y = l * H + (a >> 2);
+  after[e] = starts[y], starts[y] = e, size[l]++;
 }
 function lay(l, y, dim) { // one row of LEDs of one list, over what is in the row
   const o = head(l), top = y * 4, end = top + 4;
-  while (next[l] < size[l] && from[order[o + next[l]]] < end) live[o + alive[l]++] = order[o + next[l]++];
+  for (let e = starts[l * H + y]; e >= 0; e = after[e]) live[o + alive[l]++] = e;
   if (!alive[l]) return;
   let lo = W, hi = 0;
   for (let i = 0; i < alive[l]; i++) {
-    const e = live[o + i], b = Math.min(till[e], end);
-    for (let j = Math.max(from[e], top); j < b; j++) { // 32nds of an LED
+    const e = live[o + i], b = Math.min(till[e], end), at = across[e], g = slope[e], n = at >> 20;
+    if (from[e] <= top && b === end && n === (at + g * 3) >> 20 && n >= 0 && n < W) { // steep enough to stay in one LED for all four lines
+      const f = ((at & 0xfffff) * 4 + g * 6) >> 15;
+      across[e] += g * 4;
+      sumRB[n] += addRB[e] * (128 - f), sumRB[n + 1] += addRB[e] * f, sumG[n] += addG[e] * (128 - f), sumG[n + 1] += addG[e] * f;
+      if (n < lo) lo = n;
+      if (n > hi) hi = n;
+    } else for (let j = Math.max(from[e], top); j < b; j++) { // 32nds of an LED
       const x = clip(across[e] >> 15, 0, W * 32), k = x >> 5, f = x & 31;
       across[e] += slope[e];
       sumRB[k] += addRB[e] * (32 - f), sumRB[k + 1] += addRB[e] * f, sumG[k] += addG[e] * (32 - f), sumG[k + 1] += addG[e] * f;
@@ -128,16 +133,18 @@ function lay(l, y, dim) { // one row of LEDs of one list, over what is in the ro
     }
     if (till[e] <= end) live[o + i--] = live[o + --alive[l]];
   }
-  let v = 0, u = 0, w = 0, red = 0, green = 0, blue = 0, c = 0;
-  for (let q = lo; q < W && q <= hi + 1; q++) {
-    if (sumRB[q] || sumG[q]) {
-      v = (v + sumRB[q]) | 0, u = (u + sumG[q]) | 0, sumRB[q] = sumG[q] = 0;
-      if (l) w = (u << 16) >> 16, blue = (v << 16) >> 16, red = (v - blue) >> 16, green = (u - w) >> 16;
-      else w = Math.min(u, 128), red = ((dim >> 16) & 255) * w, green = ((dim >> 8) & 255) * w, blue = (dim & 255) * w; // two shadows are no darker than one
-      c = pack(red, green, blue);
-    }
-    if (w >= 128) row[q] = c;
-    else if (w > 0) { const under = row[q], t = 128 - w; row[q] = pack(((under >> 16) & 255) * t + red, ((under >> 8) & 255) * t + green, (under & 255) * t + blue); } // an edge of the paper, and what is under it
+  let v = 0, u = 0;
+  const stop = Math.min(hi + 2, W), same = (q) => q < stop && !sumRB[q] && !sumG[q];
+  for (let q = lo; q < stop;) { // a run of LEDs of one colour, up to the next that an edge crosses
+    let w, red, green, blue;
+    v = (v + sumRB[q]) | 0, u = (u + sumG[q]) | 0, sumRB[q] = sumG[q] = 0;
+    if (l) w = (u << 16) >> 16, blue = (v << 16) >> 16, red = (v - blue) >> 16, green = (u - w) >> 16;
+    else w = clip(u, 0, 128), red = ((dim >> 16) & 255) * w, green = ((dim >> 8) & 255) * w, blue = (dim & 255) * w; // two shadows are no darker than one
+    if (w >= 128) { const c = pack(red, green, blue); do row[q++] = c; while (same(q)); }
+    else if (w > 0) { // an edge of the paper, and what is under it
+      const t = 128 - w;
+      do { const under = row[q]; row[q++] = pack(((under >> 16) & 255) * t + red, ((under >> 8) & 255) * t + green, (under & 255) * t + blue); } while (same(q));
+    } else do q++; while (same(q));
   }
   sumRB[W] = sumRB[W + 1] = sumG[W] = sumG[W + 1] = 0;
 }
@@ -152,7 +159,7 @@ export function draw(display, params) {
     for (let j = 0; j < 64; j++) ramp[512 + j] = blend(tint[3], tint[2], (j * 260) >> 6);
   }
   const ground = tint[0], dim = tint[1];
-  size.fill(0), next.fill(0), alive.fill(0);
+  size.fill(0), alive.fill(0), starts.fill(-1);
   for (let i = 0; i < MOST; i++) {
     const cell = s.c[i], cx = s.x[i], cy = s.y[i]; // 256ths of an LED
     if (cell < 512) continue;
