@@ -95,7 +95,7 @@ function make() {
     for (let j = 0; j < TY; j++) for (let i = 0; i < TX; i++) {
       const x = (i - OX) * 16, y = (j - OY) * 16, y1 = clip(j - OY, from, len);
       let best = 1 << 30;
-      for (let k = from; k <= len; k++) for (let q = -1; q < 2; q += 2) { const u = mid[k] + q * wide[k] - x, v = k * 16 - y, w = u * u + v * v; if (w < best) best = w; }
+      for (let k = y1, d = 0; d * d * 256 < best; d++, k = y1 + d) for (let e = 0; e < 2; e++, k = y1 - d) if (k >= from && k <= len) for (let q = -1; q < 2; q += 2) { const u = mid[k] + q * wide[k] - x, v = k * 16 - y, w = u * u + v * v; if (w < best) best = w; } // up and down from the nearest row, until they are all further off
       let r = root(best);
       if (y1 === j - OY && Math.abs(x - mid[y1]) <= wide[y1]) r = -r;
       if (s === 1 || s === 2) for (let k = s > 1 ? 0 : 15, to = s > 1 ? 15 : 27; k < to; k += 3) r = Math.min(r, root((x - TOES[k]) * (x - TOES[k]) + (y - TOES[k + 1]) * (y - TOES[k + 1])) - TOES[k + 2]);
@@ -222,8 +222,8 @@ export function update(dt, input, params) {
   while (s.acc >= TICK) s.acc -= TICK, step(s);
 }
 
-const near = ints(W), far = ints(W), row = new Uint32Array(W), REC = ints(256), WEAR = ints(256); // what is left of either lamp along a row; the row itself; and how soft and how strong a shadow is by the height
-const still = ints(F), a11 = ints(F * 3), a12 = ints(F * 3), a21 = ints(F * 3), a22 = ints(F * 3), cx = ints(F * 3), cy = ints(F * 3), room = ints(F * 3), y0 = ints(F * 3), y1 = ints(F * 3), ACROSS = ints(W); // where a picture lies on the panel, how much of it is in use, and on which rows
+const near = [ints(W), ints(W)], far = [ints(W), ints(W)], row = new Uint32Array(W), REC = ints(256), WEAR = ints(256); // what is left of either lamp along a row; the row itself; and how soft and how strong a shadow is by the height
+const still = ints(F), a11 = ints(F * 3), a12 = ints(F * 3), a21 = ints(F * 3), a22 = ints(F * 3), cx = ints(F * 3), cy = ints(F * 3), room = ints(F * 3), y0 = ints(F * 3), y1 = ints(F * 3), ACROSS = ints(W), OUTER = ints(256), INNER = ints(256); // where a picture lies on the panel, how much of it is in use, and on which rows
 let x0 = 0, x1 = 0;
 const U0 = [ints(F * 3), ints(F * 3)], DX = [a11, a21], DY = [a12, a22], LO = [ints(F * 3), ints(F * 3)], UP = [ints(F * 3), ints(F * 3)], IN = [new Float64Array(F * 3), new Float64Array(F * 3)], OUT = [new Float64Array(F * 3), new Float64Array(F * 3)], LEAN = [new Float64Array(F * 3), new Float64Array(F * 3)];
 function edges(j, k, u, lo, up) { // across the picture, k 0, or along it: which LEDs of a row are between lo and up. Both ends move by the same step from row to row, 65536ths of an LED
@@ -272,13 +272,13 @@ export function draw(display, params) {
     }
   }
   for (let x = 0; x < W; x++) ACROSS[x] = (x - 4) * (x - 4) * 2;
-  for (let i = 0; i < 256; i++) REC[i] = over(1 << 22, aa + Math.min(i, 54) * 56), WEAR[i] = 256 - Math.min(160, i * 2); // by the 32nd of a full height
+  for (let i = 0; i < 256; i++) REC[i] = over(1 << 22, aa + Math.min(i, 54) * 56), WEAR[i] = 256 - Math.min(160, i * 2), OUTER[i] = 136 + (aa + Math.min(i, 54) * 56 >> 6), INNER[i] = 120 - (aa + Math.min(i, 54) * 56 >> 6); // by the 32nd of a full height
   const order = [0, 1, 2, 3, 4, 5, 6, 7].slice(0, n).sort((a, b) => s.h[b] + Math.abs(s.p[b]) - s.h[a] - Math.abs(s.p[a]) || a - b);
-  for (let y = 0; y < H; y++) {
+  let U = 0, V = 0;
+  const look = (T, o) => { const p = o * TX * TY + (V >> 12) * TX + (U >> 12), fu = (U >> 4) & 255, fv = (V >> 4) & 255; return ((T[p] * (256 - fu) + T[p + 1] * fu) * (256 - fv) + (T[p + TX] * (256 - fu) + T[p + TX + 1] * fu) * fv) >> 8; }; // 256ths
+  const shade = (y, near, far) => { // what every shadow leaves of the two lamps along a row
     const da = (y - 26) * (y - 26), db = (y - 50) * (y - 50);
     for (let x = 0; x < W; x++) near[x] = 256 - ((da + ACROSS[x]) >> 7), far[x] = 256 - ((db + ACROSS[W - 1 - x]) >> 7);
-    let U = 0, V = 0;
-    const look = (T, o) => { const p = o * TX * TY + (V >> 12) * TX + (U >> 12), fu = (U >> 4) & 255, fv = (V >> 4) & 255; return ((T[p] * (256 - fu) + T[p + 1] * fu) * (256 - fv) + (T[p + TX] * (256 - fu) + T[p + TX + 1] * fu) * fv) >> 8; }; // 256ths
     for (let i = 0; i < n; i++) for (let q = 1; q < 3; q++) {
       const j = i * 3 + q, on = q > 1 ? far : near, p = s.p[i], heel = p > 0 ? OY + 10 : OY + 66;
       if (y < y0[j] || y > y1[j]) continue;
@@ -286,7 +286,10 @@ export function draw(display, params) {
       if (x0 > x1) continue;
       U = U0[0][j] + a12[j] * y + a11[j] * x0, V = U0[1][j] + a22[j] * y + a21[j] * x0;
       const left = () => { // how much of the lamp gets by
-        const v = V >> 12, z = Math.min(255, Math.max(0, s.h[i] + ((v - heel) * p >> 6)) >> 3), g = look(gap, (v - OY < cut ? set + 1 : set) + s.shoe[i] & 3) - 32768;
+        const v = V >> 12, z = Math.min(255, Math.max(0, s.h[i] + ((v - heel) * p >> 6)) >> 3), st = (v - OY < cut ? set + 1 : set) + s.shoe[i] & 3, close = gap[st * TX * TY + v * TX + (U >> 12)];
+        if (close > OUTER[z]) return 256; // the nearest texel is enough to tell that all of the light gets by, or as little as can
+        if (close < INNER[z]) return 256 - (255 * WEAR[z] >> 8);
+        const g = look(gap, st) - 32768;
         return 256 - (SOFT[clip(512 - (g * REC[z] >> 15), 0, 1024)] * WEAR[z] >> 8);
       };
       let was = left();
@@ -302,8 +305,14 @@ export function draw(display, params) {
       }
       for (x -= by - 1; x <= x1; x++) U += a11[j], V += a21[j], on[x] = on[x] * left() >> 8;
     }
+  };
+  shade(0, near[0], far[0]);
+  for (let y = 0; y < H; y++) {
+    if (y & 1) shade(y + 1, near[1], far[1]); // every other row is halfway between the two beside it
+    else if (y) near.reverse(), far.reverse();
+    const [n0, n1] = near, [f0, f1] = far;
     for (let x = 0; x < W; x++) {
-      const a = near[x], b = far[x];
+      const a = y & 1 ? n0[x] + n1[x] >> 1 : n0[x], b = y & 1 ? f0[x] + f1[x] >> 1 : f0[x];
       const both = A2 * a + B2 * b; // red and green at once: no two lamps come to more than 245 of either
       row[x] = 0xa0400 + ((both >>> 8) & 0xff0000) + (both & 0xff00) + Math.min(255, 40 + (((A & 255) * a + (B & 255) * b) >> 8));
     }
