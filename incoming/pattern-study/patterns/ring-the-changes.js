@@ -2,7 +2,7 @@
 // Title:   Ring the Changes
 // Family:  splitshadow
 // Fabric:  coins
-// Idea:    A fat ring lies flat on the back of a white screen, and its shadow is ink. It is flicked up toward the three lamps behind it, and the one dark shadow bursts into three in clear colours that cross into three more. It comes down on its rim, rolls round and round it like a dropped coin, faster and lower, and the colours are drawn back in until it claps flat and is ink again. Then the small one goes up.
+// Idea:    Two rings lie flat on the back of a white screen, a fat one and a small one, and their shadows are ink. One is flicked up toward the three lamps behind the screen, and its one dark shadow bursts into three in clear colours that cross into three more. It comes down on its rim, rolls round and round it like a dropped coin, faster and lower, and the colours are drawn back in until it claps flat and is ink again.
 // Author:  patternflow-lab
 // Date:    2026-12-27
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -10,30 +10,28 @@
 // Round:   733
 // ===============================
 // @matrix 64x128
-// @knobs Split=-1..1, Rings=1..6, Hole=-1..1, Colour=0..1
-// Buttons: K1 tap flicks every ring up at once. For a second and a half after that it does nothing.
-// Knob 1: Split. At one end the three lamps stand close together and a ring in the air has one dark shadow with a thin edge of colour. Turned up they move apart and pull it into three.
-// Knob 2: Rings. How many there are, from one as wide as the panel to six.
-// Knob 3: Hole. A solid coin at one end, a thin hoop at the other.
-// Knob 4: Colour. The lamps change, and the screen and all seven colours of shadow with them.
+// @knobs Split=-1..1, Rings=1..4, Hole=-1..1, Colour=0..1
+// Buttons: K1 tap flicks every ring up at once. For two seconds after that it does nothing.
+// Knob 1: Split. At one end the three lamps stand in one place and a ring has one ink shadow, whatever it does. Turned up they move apart and pull it into three colours.
+// Knob 2: Rings. How many there are, from a big one alone to four.
+// Knob 3: Hole. A solid coin at one end, a thin hoop at the other, and the thinner it is the longer it floats.
+// Knob 4: Colour. The lamps change, and the paper goes from white through pink to lilac with all six colours of shadow.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
-const W = 64, H = 128, TICK = 8333, MOST = 6, FAR = 6400, FLAT = 384; // a tick is in microseconds, 120 a second; rings at most; how far behind the screen the lamps are, 64ths of an LED; and how nearly edge on to a lamp a ring may be
-const LAY = [ // where each ring lies and how wide it is from the middle, in LEDs, for one ring and up to six
+const W = 64, H = 128, TICK = 8333, MOST = 4, FAR = 6400, FLAT = 384; // a tick is in microseconds, 120 a second; rings at most; how far behind the screen the lamps are, 64ths of an LED; and how nearly edge on to a lamp a ring may be
+const LAY = [ // where each ring lies and how wide it is from the middle, in LEDs, for one ring and up to four
   [32, 62, 34],
-  [25, 38, 35, 46, 103, 21],
-  [21, 30, 31, 49, 75, 18, 20, 106, 23],
-  [20, 25, 26, 50, 55, 16, 17, 78, 18, 45, 106, 22],
-  [20, 22, 22, 50, 45, 16, 17, 67, 17, 47, 85, 18, 18, 109, 19],
-  [20, 20, 21, 49, 38, 16, 16, 59, 16, 46, 74, 17, 18, 94, 17, 47, 111, 17],
+  [25, 38, 35, 42, 101, 20],
+  [21, 30, 31, 45, 77, 16, 21, 107, 19],
+  [20, 25, 26, 48, 56, 14, 18, 78, 16, 44, 107, 19],
 ];
 const SETS = [ // the three lamps, and the ink where none of them reaches
   [0xf54600, 0x009655, 0x001987, 0x0a0420],
-  [0xa90007, 0x04bf00, 0x460064, 0x0a0420],
+  [0xf01e2d, 0x05822c, 0x00006e, 0x0a0420],
   [0xac2a01, 0x0d6e00, 0x0003dd, 0x0a0420],
 ];
-const LOW = [-256, 256, -256, 0], HIGH = [256, 1536, 256, 256]; // where the knobs begin and end, 256ths
+const LOW = [-256, 256, -256, 0], HIGH = [256, 1024, 256, 256]; // where the knobs begin and end, 256ths
 const SOFT = [-3, 1, -1, 3]; // the lamps are not points, so the edge of a shadow is four edges, one for each quarter of a row
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
@@ -50,20 +48,21 @@ const sine = (a) => { const i = (a >> 6) & 1023; return SIN[i] + (((SIN[i + 1] -
 const newState = () => ({ acc: 0, first: 1, seed: 0, count: 0, rest: 0, lamp: 0, tone: -1, k: ints(4), want: ints(4), x: ints(MOST), y: ints(MOST), dx: ints(MOST), dy: ints(MOST), r: ints(MOST), z: ints(MOST), z0: ints(MOST), top: ints(MOST), tilt: ints(MOST), tilt0: ints(MOST), tilt1: ints(MOST), land: ints(MOST), turn: ints(MOST), way: ints(MOST), mode: ints(MOST), t: ints(MOST), air: ints(MOST), roll: ints(MOST), lie: ints(MOST), light: ints(4) });
 
 const many = (s) => clip((s.k[1] + 128) >> 8, 1, MOST);
+const slow = (s) => (s.k[2] > 0 ? (s.k[2] * (512 + Math.max(0, s.k[0]))) >> 10 : 0); // a thin hoop is light, so it stays up longer and rolls slower, or its edges going by would flash
 function flick(s, i, hard) { // up it goes and over, to come down on its rim
   const h = hash(s.seed + s.count++), g = hash(s.seed + s.count++), n = many(s);
   if (!s.tilt[i]) s.turn[i] = h & 65535;
-  s.z0[i] = s.z[i], s.tilt0[i] = s.tilt[i] & 32767, s.land[i] = 6300 + ((h >>> 16) & 2047), s.tilt1[i] = (s.k[2] > 128 ? (s.tilt0[i] < 16384 ? 0 : 32768) : s.tilt0[i] < 20000 ? 32768 : 65536) + s.land[i]; // a thin hoop does not turn over, or its edges going by would flash
-  s.top[i] = hard ? 2800 - (s.z[i] >> 1) : 1350 + (g & 511), s.air[i] = hard ? 190 + (g & 15) : 146 + ((g >>> 9) & 31);
+  s.z0[i] = s.z[i], s.tilt0[i] = s.tilt[i] & 32767, s.land[i] = 6300 + ((h >>> 16) & 2047), s.tilt1[i] = (s.tilt0[i] < 20000 ? 32768 : 65536) + s.land[i];
+  s.top[i] = hard ? 2800 - (s.z[i] >> 1) : 1350 + (g & 511), s.air[i] = (hard ? 216 + (g & 15) + n * 18 : 184 + ((g >>> 9) & 31)) + slow(s);
   s.dx[i] = (((g >>> 14) & 511) - 256) * 12, s.dy[i] = (((g >>> 23) & 511) - 256) * 12;
-  s.way[i] = h >>> 31 ? 1 : -1, s.roll[i] = 260 + ((h >>> 27) & 15) * 5, s.lie[i] = 24 + ((g >>> 4) & 31) + n * 14, s.mode[i] = 0, s.t[i] = 0;
+  s.way[i] = h >>> 31 ? 1 : -1, s.roll[i] = 260 + ((h >>> 27) & 15) * 5, s.lie[i] = 44 + ((g >>> 4) & 31) + n * 16, s.mode[i] = 0, s.t[i] = 0;
 }
 function step(s) {
   const { k, x, y, r, z, tilt, turn, mode, t } = s;
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 4 || (d > 0 ? 1 : 0); }
   s.rest -= s.rest > 0 ? 1 : 0, s.lamp = (s.lamp + 26) & 65535;
   const n = many(s), lay = LAY[n - 1];
-  let up = n > 4 ? -1 : 0; // how many are in the air: one at a time, or two when there are five or six
+  let up = -1; // how many are in the air, and no more than two are
   for (let i = 0; i < MOST; i++) up += r[i] && !mode[i] ? 1 : 0;
   for (let i = 0; i < MOST; i++) {
     const to = i < n ? lay[i * 3 + 2] * 1024 : 0;
@@ -81,7 +80,7 @@ function step(s) {
       const q = t[i] < s.roll[i] ? root(Math.floor(((s.roll[i] - t[i]) * 65536) / s.roll[i])) : 0; // how far over it still leans, 256ths of what it came down at
       tilt[i] = (s.land[i] * q) >> 8, z[i] = (R * sine(tilt[i])) >> 14;
       if (q < 4) mode[i] = 2, t[i] = 0, tilt[i] = 0, z[i] = 0;
-      else turn[i] = (turn[i] + s.way[i] * Math.min(1150, Math.floor(116480 / root(q << 8)))) & 65535;
+      else turn[i] = (turn[i] + s.way[i] * ((Math.min(1150, Math.floor(116480 / root(q << 8))) * (256 - ((slow(s) * 3) >> 2))) >> 8)) & 65535;
     } else if (t[i] >= s.lie[i] && up < 1) flick(s, i, 0), up++;
   }
 }
@@ -90,12 +89,12 @@ export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0];
   for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]);
-  if (s.first) { // the first lies flat and goes up at once, and the others are still rolling
+  if (s.first) { // they all lie flat, and go up one after another
     s.first = 0, s.k.set(s.want), s.seed = Math.floor(Math.random() * 4294967296) | 0, s.lamp = hash(s.seed + s.count++) & 65535;
     const n = many(s), lay = LAY[n - 1];
-    for (let i = 0; i < n; i++) s.x[i] = lay[i * 3] << 10, s.y[i] = lay[i * 3 + 1] << 10, s.r[i] = lay[i * 3 + 2] << 10, s.mode[i] = i ? 1 : 2, s.lie[i] = i ? 40 : 8, s.land[i] = 7000, s.way[i] = i & 1 ? 1 : -1, s.roll[i] = 330, s.t[i] = i * 40, s.turn[i] = (s.lamp + i * 23000) & 65535;
+    for (let i = 0; i < n; i++) s.x[i] = lay[i * 3] << 10, s.y[i] = lay[i * 3 + 1] << 10, s.r[i] = lay[i * 3 + 2] << 10, s.mode[i] = 2, s.lie[i] = 14 + i * 84;
   }
-  if (input && input.btnPressed && input.btnPressed[0] && !s.rest) { s.rest = 190; for (let i = 0; i < MOST; i++) if (s.r[i]) flick(s, i, 1); }
+  if (input && input.btnPressed && input.btnPressed[0] && !s.rest) { s.rest = 264; for (let i = 0; i < MOST; i++) if (s.r[i]) flick(s, i, 1); }
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) s.acc -= TICK, step(s);
 }
@@ -121,7 +120,7 @@ function ellipse(e, rr, R, wx, wy, wz, gx, gy, m, sx, sy, soft) { // the cone fr
 export function draw(display, params) {
   const s = params.st, { k, light } = s;
   if (s.tone !== k[3]) { s.tone = k[3]; const t = Math.min(511, k[3] * 2); for (let i = 0; i < 4; i++) light[i] = blend(SETS[t >> 8][i], SETS[(t >> 8) + 1][i], t & 255); }
-  const apart = k[0] < 0 ? mix(448, 2304, 256 + k[0]) : mix(2304, 4480, k[0]), hole = k[2] < 0 ? mix(0, 133, 256 + k[2]) : mix(133, 205, k[2]);
+  const apart = k[0] < 0 ? mix(0, 2304, 256 + k[0]) : mix(2304, 4480, k[0]), hole = k[2] < 0 ? mix(0, 133, 256 + k[2]) : mix(133, 178, k[2]);
   const lx = [], ly = [];
   for (let l = 0; l < 3; l++) lx[l] = 2048 + ((apart * sine(s.lamp + l * 21845 + 16384)) >> 14), ly[l] = 4096 + ((((apart * 5) >> 2) * sine(s.lamp + l * 21845)) >> 14);
   for (let i = 0; i < MOST; i++) for (let l = 0; l < 3; l++) {
@@ -133,7 +132,7 @@ export function draw(display, params) {
     if (K < 0) K = -K, nx = -nx, ny = -ny;
     K = Math.max(K, FLAT);
     const gx = over(nx * 4096, K), gy = over(ny * 4096, K), m = Math.floor((FAR * 16384) / (FAR - cz)), soft = (cz * 9) >> 8; // Q20 and Q14
-    const sx = lx[l] + low(wx * m, 14), sy = ly[l] + low(wy * m, 14), inner = Math.min((R * (i & 1 ? hole - ((hole * (256 - hole) * 180) >> 16) : hole)) >> 8, R - 170); // every other ring has a smaller hole
+    const sx = lx[l] + low(wx * m, 14), sy = ly[l] + low(wy * m, 14), inner = Math.min((R * (i & 1 ? hole + ((hole * (256 - hole) * 150) >> 16) : hole)) >> 8, R - 170); // every other ring has a bigger hole
     ellipse(e, R, 1, wx, wy, wz, gx, gy, m, sx, sy, soft);
     if (inner > 40) ellipse(e + 1, inner, 0, wx, wy, wz, gx, gy, m, sx, sy, soft);
   }
@@ -154,7 +153,7 @@ export function draw(display, params) {
       let rb = ir, g = ig;
       for (let l = 0; l < 3; l++) {
         dark[l] += sum[l][q];
-        const v = clip(256 - dark[l], 0, 256), dx = q - (lx[l] >> 6), dy = (y & 124) - (ly[l] >> 6), f = (Math.max(150, 256 - ((dx * dx * 460 + dy * dy * 220) >> 16)) * v) >> 8; // a lamp lights the screen less the farther off it stands
+        const v = clip(256 - dark[l], 0, 256), dx = q - (lx[l] >> 6), dy = (y & 124) - (ly[l] >> 6), f = (Math.max(176, 256 - ((dx * dx * 330 + dy * dy * 160) >> 16)) * v) >> 8; // a lamp lights the screen less the farther off it stands
         rb += (l === 0 ? ar : l === 1 ? br : cr) * f, g += (l === 0 ? ag : l === 1 ? bg : cg) * f;
       }
       display.setPixel(q, y, (rb >>> 24) & 255, g >> 8, (rb >>> 8) & 255);

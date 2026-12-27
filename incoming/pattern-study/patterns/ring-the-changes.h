@@ -13,13 +13,12 @@
 // a row only wants to know where each begins and ends, so the edges are put
 // down as differences and the row is added up once however many rings there
 // are. A ring lying flat has the same shadow under all three lamps and is
-// worked out once. Fewer rings are in the air than on the screen for the same
-// reason. By incoming/pattern-study/tools/work.ts a frame is about 7.6 ms
-// where the knobs open and 11.0 ms at the dearest setting, six thin hoops.
+// worked out once. By incoming/pattern-study/tools/work.ts a frame is about OPEN ms
+// where the knobs open and PEAK ms at the dearest setting.
 //
 // Nothing is a float but the knobs, nothing calls libm, and nothing is
 // allocated, in setup() or after it. The ellipses want more than 32 bits, so
-// they are worked out in 64, at most thirty-six of them a frame.
+// they are worked out in 64, at most twenty-four of them a frame.
 
 #pragma once
 #include <Arduino.h>
@@ -37,18 +36,16 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 8333, MOST = 6, FAR_ = 6400, FLAT = 384;  // a tick is in microseconds, 120 a second; rings at most; how far behind the screen the lamps are, 64ths of an LED; and how nearly edge on to a lamp a ring may be
-constexpr int32_t LAY[MOST][MOST * 3] = {  // where each ring lies and how wide it is from the middle, in LEDs, for one ring and up to six
+constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 8333, MOST = 4, FAR_ = 6400, FLAT = 384;  // a tick is in microseconds, 120 a second; rings at most; how far behind the screen the lamps are, 64ths of an LED; and how nearly edge on to a lamp a ring may be
+constexpr int32_t LAY[MOST][MOST * 3] = {  // where each ring lies and how wide it is from the middle, in LEDs, for one ring and up to four
   {32, 62, 34},
-  {25, 38, 35, 46, 103, 21},
-  {21, 30, 31, 49, 75, 18, 20, 106, 23},
-  {20, 25, 26, 50, 55, 16, 17, 78, 18, 45, 106, 22},
-  {20, 22, 22, 50, 45, 16, 17, 67, 17, 47, 85, 18, 18, 109, 19},
-  {20, 20, 21, 49, 38, 16, 16, 59, 16, 46, 74, 17, 18, 94, 17, 47, 111, 17},
+  {25, 38, 35, 42, 101, 20},
+  {21, 30, 31, 45, 77, 16, 21, 107, 19},
+  {20, 25, 26, 48, 56, 14, 18, 78, 16, 44, 107, 19},
 };
 constexpr uint32_t SETS[3][4] = {  // the three lamps, and the ink where none of them reaches
   {0xf54600, 0x009655, 0x001987, 0x0a0420},
-  {0xa90007, 0x04bf00, 0x460064, 0x0a0420},
+  {0xf01e2d, 0x05822c, 0x00006e, 0x0a0420},
   {0xac2a01, 0x0d6e00, 0x0003dd, 0x0a0420},
 };
 constexpr int32_t SOFT[4] = {-3, 1, -1, 3};  // the lamps are not points, so the edge of a shadow is four edges, one for each quarter of a row
@@ -88,21 +85,22 @@ static inline int32_t sine(int32_t a) {  // 65536 to a turn
   return SIN[i] + (((SIN[i + 1] - SIN[i]) * (a & 63)) >> 6);
 }
 static inline int32_t many() { return clip((k_[1] + 128) >> 8, 1, MOST); }
+static inline int32_t slow() { return k_[2] > 0 ? (k_[2] * (512 + imax(0, k_[0]))) >> 10 : 0; }  // a thin hoop is light, so it stays up longer and rolls slower, or its edges going by would flash
 
 static void flick(int32_t i, bool hard) {  // up it goes and over, to come down on its rim
   const uint32_t h = hash(), g = hash();
   if (!tilt[i]) turn[i] = (int32_t)(h & 65535u);
-  z0[i] = z_[i], tilt0[i] = tilt[i] & 32767, land[i] = 6300 + (int32_t)((h >> 16) & 2047u), tilt1[i] = (k_[2] > 128 ? (tilt0[i] < 16384 ? 0 : 32768) : tilt0[i] < 20000 ? 32768 : 65536) + land[i];  // a thin hoop does not turn over, or its edges going by would flash
-  top[i] = hard ? 2800 - (z_[i] >> 1) : 1350 + (int32_t)(g & 511u), air[i] = hard ? 190 + (int32_t)(g & 15u) : 146 + (int32_t)((g >> 9) & 31u);
+  z0[i] = z_[i], tilt0[i] = tilt[i] & 32767, land[i] = 6300 + (int32_t)((h >> 16) & 2047u), tilt1[i] = (tilt0[i] < 20000 ? 32768 : 65536) + land[i];
+  top[i] = hard ? 2800 - (z_[i] >> 1) : 1350 + (int32_t)(g & 511u), air[i] = (hard ? 216 + (int32_t)(g & 15u) + many() * 18 : 184 + (int32_t)((g >> 9) & 31u)) + slow();
   dx_[i] = ((int32_t)((g >> 14) & 511u) - 256) * 12, dy_[i] = ((int32_t)((g >> 23) & 511u) - 256) * 12;
-  way[i] = h >> 31 ? 1 : -1, roll[i] = 260 + (int32_t)((h >> 27) & 15u) * 5, lie[i] = 24 + (int32_t)((g >> 4) & 31u) + many() * 14, mode[i] = 0, t_[i] = 0;
+  way[i] = h >> 31 ? 1 : -1, roll[i] = 260 + (int32_t)((h >> 27) & 15u) * 5, lie[i] = 44 + (int32_t)((g >> 4) & 31u) + many() * 16, mode[i] = 0, t_[i] = 0;
 }
 static void step() {
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d >> 4; k_[i] += e ? e : (d > 0 ? 1 : 0); }
   rest -= rest > 0 ? 1 : 0, lamp = (lamp + 26) & 65535;
   const int32_t n = many();
   const int32_t* lay = LAY[n - 1];
-  int32_t up = n > 4 ? -1 : 0;  // how many are in the air: one at a time, or two when there are five or six
+  int32_t up = -1;  // how many are in the air, and no more than two are
   for (int32_t i = 0; i < MOST; i++) up += r_[i] && !mode[i] ? 1 : 0;
   for (int32_t i = 0; i < MOST; i++) {
     const int32_t to = i < n ? lay[i * 3 + 2] * 1024 : 0;
@@ -120,7 +118,7 @@ static void step() {
       const int32_t q = t_[i] < roll[i] ? root((uint32_t)(((roll[i] - t_[i]) * 65536) / roll[i])) : 0;  // how far over it still leans, 256ths of what it came down at
       tilt[i] = (land[i] * q) >> 8, z_[i] = (R * sine(tilt[i])) >> 14;
       if (q < 4) mode[i] = 2, t_[i] = 0, tilt[i] = 0, z_[i] = 0;
-      else turn[i] = (turn[i] + way[i] * imin(1150, 116480 / root((uint32_t)q << 8))) & 65535;
+      else turn[i] = (turn[i] + way[i] * ((imin(1150, 116480 / root((uint32_t)q << 8)) * (256 - ((slow() * 3) >> 2))) >> 8)) & 65535;
     } else if (t_[i] >= lie[i] && up < 1) flick(i, false), up++;
   }
 }
@@ -139,21 +137,21 @@ void setup() {
 
 void update(float dt, const InputFrame& input) {
   static float* const knob[4] = {&splitK, &ringsK, &holeK, &colourK};
-  static const float RANGE[4][2] = {{-1.0f, 1.0f}, {1.0f, 6.0f}, {-1.0f, 1.0f}, {0.0f, 1.0f}};
+  static const float RANGE[4][2] = {{-1.0f, 1.0f}, {1.0f, 4.0f}, {-1.0f, 1.0f}, {0.0f, 1.0f}};
   for (int32_t i = 0; i < 4; i++) {
     const float lo = RANGE[i][0], hi = RANGE[i][1];
     PFParams::apply(input, i, knob[i], lo, hi, (hi - lo) / 48.0f);
     want[i] = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), PFMath::ifloor(lo * 256.0f), PFMath::ifloor(hi * 256.0f));
   }
-  if (first) {  // the first lies flat and goes up at once, and the others are still rolling
+  if (first) {  // they all lie flat, and go up one after another
     first = false, seed = esp_random();
     for (int32_t i = 0; i < 4; i++) k_[i] = want[i];
     lamp = (int32_t)(hash() & 65535u);
     const int32_t n = many();
     const int32_t* lay = LAY[n - 1];
-    for (int32_t i = 0; i < n; i++) x_[i] = lay[i * 3] * 1024, y_[i] = lay[i * 3 + 1] * 1024, r_[i] = lay[i * 3 + 2] * 1024, mode[i] = i ? 1 : 2, lie[i] = i ? 40 : 8, land[i] = 7000, way[i] = i & 1 ? 1 : -1, roll[i] = 330, t_[i] = i * 40, turn[i] = (lamp + i * 23000) & 65535;
+    for (int32_t i = 0; i < n; i++) x_[i] = lay[i * 3] * 1024, y_[i] = lay[i * 3 + 1] * 1024, r_[i] = lay[i * 3 + 2] * 1024, mode[i] = 2, lie[i] = 14 + i * 84;
   }
-  if (input.btnPressed[0] && !rest) { rest = 190; for (int32_t i = 0; i < MOST; i++) if (r_[i]) flick(i, true); }
+  if (input.btnPressed[0] && !rest) { rest = 264; for (int32_t i = 0; i < MOST; i++) if (r_[i]) flick(i, true); }
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   while (acc >= TICK) acc -= TICK, step();
 }
@@ -179,11 +177,11 @@ static void ellipse(int32_t e, int32_t rr, bool outer, int32_t wx, int32_t wy, i
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (tone != k_[3]) { tone = k_[3]; const int32_t t = imin(511, k_[3] * 2); for (int32_t i = 0; i < 4; i++) light[i] = blend(SETS[t >> 8][i], SETS[(t >> 8) + 1][i], t & 255); }
-  const int32_t apart = k_[0] < 0 ? mix(448, 2304, 256 + k_[0]) : mix(2304, 4480, k_[0]), hole = k_[2] < 0 ? mix(0, 133, 256 + k_[2]) : mix(133, 205, k_[2]);
+  const int32_t apart = k_[0] < 0 ? mix(0, 2304, 256 + k_[0]) : mix(2304, 4480, k_[0]), hole = k_[2] < 0 ? mix(0, 133, 256 + k_[2]) : mix(133, 178, k_[2]);
   int32_t lx[3], ly[3];
   for (int32_t l = 0; l < 3; l++) {
     lx[l] = 2048 + ((apart * sine(lamp + l * 21845 + 16384)) >> 14), ly[l] = 4096 + ((((apart * 5) >> 2) * sine(lamp + l * 21845)) >> 14);
-    for (int32_t q = 0; q < W_; q++) { const int32_t dx = q - (lx[l] >> 6); across[l][q] = dx * dx * 460; }
+    for (int32_t q = 0; q < W_; q++) { const int32_t dx = q - (lx[l] >> 6); across[l][q] = dx * dx * 330; }
   }
   for (int32_t i = 0; i < MOST; i++) for (int32_t l = 0; l < 3; l++) {
     const int32_t e = (i * 3 + l) * 2, R = r_[i] >> 4;
@@ -194,7 +192,7 @@ void draw() {
     if (K < 0) K = -K, nx = -nx, ny = -ny;
     K = imax(K, FLAT);
     const int32_t gx = (nx * 4096) / K, gy = (ny * 4096) / K, m = (FAR_ * 16384) / (FAR_ - cz), soft = (cz * 9) >> 8;  // Q20 and Q14
-    const int32_t sx = lx[l] + (int32_t)(((int64_t)wx * m) >> 14), sy = ly[l] + (int32_t)(((int64_t)wy * m) >> 14), inner = imin((R * (i & 1 ? hole - ((hole * (256 - hole) * 180) >> 16) : hole)) >> 8, R - 170);  // every other ring has a smaller hole
+    const int32_t sx = lx[l] + (int32_t)(((int64_t)wx * m) >> 14), sy = ly[l] + (int32_t)(((int64_t)wy * m) >> 14), inner = imin((R * (i & 1 ? hole + ((hole * (256 - hole) * 150) >> 16) : hole)) >> 8, R - 170);  // every other ring has a bigger hole
     ellipse(e, R, true, wx, wy, wz, gx, gy, m, sx, sy, soft);
     if (inner > 40) ellipse(e + 1, inner, false, wx, wy, wz, gx, gy, m, sx, sy, soft);
   }
@@ -205,8 +203,8 @@ void draw() {
   const uint32_t irb = (light[3] & 0xff00ff) * 256u, ig = ((light[3] >> 8) & 255) * 256u;
   for (int32_t y = 0; y < H_; y++) {
     if (!(y & 3)) for (int32_t l = 0; l < 3; l++) {  // a lamp lights the screen less the farther off it stands
-      const int32_t dy = y - (ly[l] >> 6), down = dy * dy * 220;
-      for (int32_t q = 0; q < W_; q++) { const uint32_t f = (uint32_t)imax(150, 256 - ((across[l][q] + down) >> 16)); fall[l][q] = (int32_t)f, fullrb[l][q] = lrb[l] * f, fullg[l][q] = lg[l] * f; }
+      const int32_t dy = y - (ly[l] >> 6), down = dy * dy * 160;
+      for (int32_t q = 0; q < W_; q++) { const uint32_t f = (uint32_t)imax(176, 256 - ((across[l][q] + down) >> 16)); fall[l][q] = (int32_t)f, fullrb[l][q] = lrb[l] * f, fullg[l][q] = lg[l] * f; }
     }
     for (int32_t n = 0; n < edges; n++) {
       const int32_t e = live[n];
