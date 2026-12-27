@@ -1,0 +1,212 @@
+// ===== Patternflow pattern =====
+// Title:   One Fell Swoop
+// Family:  onefellswoop
+// Idea:    sketch
+// Round:   744
+// ===============================
+// @matrix 64x128
+// @knobs Swing=-1..1, Dabs=0..4, Paint=-1..1, Colours=0..1
+const W = 64, H = 128, N = W * H, TICK = 16667, Q = 16384, BINS = 384, MID = BINS / 2, LINES = 16;
+const PAINTS = 5, SETS = 4, PAINT = [
+  0xfff1dc, 0x00a66a, 0xff9cc2, 0xff4a1c, 0x1e1a78,
+  0xfff6e0, 0x1fb4ff, 0xff5a4a, 0xffd23a, 0x0c2e9c,
+  0xc3a6ff, 0xd8f23c, 0xff2e88, 0xffffff, 0x005e6a,
+  0x0c0a2a, 0xff2d6a, 0x19e0d0, 0xf6f24a, 0x6a3cff,
+];
+const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
+const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
+const div = (a, b) => Math.trunc(a / b);
+const ints = (n) => new Int32Array(n);
+const root = (n) => (n <= 0 ? 0 : Math.floor(Math.sqrt(n)));
+const newState = () => {
+  const s = { acc: 0, first: 1, tapped: 0, seed: 1, k: ints(4), want: ints(4),
+    col: new Uint32Array(N), hgt: ints(N), U: ints(N), V: ints(N), tooth: new Uint8Array(N), nick: ints(BINS), amt: ints(BINS), hue: new Uint32Array(BINS),
+    lc: new Uint32Array(BINS * LINES), ld: ints(BINS * LINES),
+    dabs: Array.from({ length: 20 }, () => ({ n: 0, x: 0, y: 0, u: 0, v: 0, r: 0, c: 0, at: 0, big: 0 })), many: 0,
+    phase: 0, t: 0, front: 0, end: 0, way: 1, px: 0, py: 0, rc: 0, half: 0, half2: 0, flip: 1, rc0: 1, full: 0, len: 0, rough: 64, wipe: 0, arcs: [{ px: 0, py: 0, rc: 0, way: 1, flip: 1, start: 0, end: 0 }, { px: 0, py: 0, rc: 0, way: 1, flip: 1, start: 0, end: 0 }], gapp: ints(BINS), start: 0, count: 0, ground: 0, on: 0, total: 0, span: 60, r: 0, a: 0, lift: 0,
+    sin: ints(1026), arc: ints(258), hyp: ints(258), pal: ints(PAINTS) };
+  for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[1024 - i] = -v; }
+  s.sin[1024] = 0, s.sin[1025] = s.sin[1];
+  for (let i = 0; i <= 257; i++) s.arc[i] = (i * (8192 + (((256 - i) * 2847) >> 8))) >> 8, s.hyp[i] = root((65536 + i * i) * 4096);
+  return s;
+};
+const sine = (s, a) => { const i = (a >> 6) & 1023, t = s.sin; return t[i] + (((t[i + 1] - t[i]) * (a & 63)) >> 6); };
+const cosine = (s, a) => sine(s, a + Q);
+function polar(s, x, y) {
+  const ax = x < 0 ? -x : x, ay = y < 0 ? -y : y, big = ax > ay ? ax : ay, small = ax > ay ? ay : ax;
+  if (!big) { s.r = s.a = 0; return; }
+  const q = div(small * 4096, big), i = q >> 4, f = q & 15, { arc, hyp } = s;
+  s.r = (big * (hyp[i] + (((hyp[i + 1] - hyp[i]) * f) >> 4))) >> 14;
+  let a = arc[i] + (((arc[i + 1] - arc[i]) * f) >> 4);
+  if (ay > ax) a = Q - a;
+  if (x < 0) a = 32768 - a;
+  s.a = (y < 0 ? -a : a) & 65535;
+}
+const rnd = (s, n) => { s.seed = (Math.imul(s.seed, 1664525) + 1013904223) >>> 0; return (s.seed >>> 8) % n; };
+const mix = (a, b, f) => { // f of 256 of the way from a to b, four bytes at once
+  const g = 256 - f;
+  return ((((a & 0xff00ff) * g + (b & 0xff00ff) * f) >>> 8 & 0xff00ff) | (((a >>> 8 & 0xff00ff) * g + (b >>> 8 & 0xff00ff) * f) & 0xff00ff00)) >>> 0;
+};
+const pure = (c) => (c ? (255 << ((c - 1) * 8)) >>> 0 : 0);
+function arc(s, n) { // the map for one half of the swoop: how far along the blade an LED is, and how far round
+  const A = s.arcs[n], { U, V } = s;
+  s.half2 = n, s.rc = A.rc, s.way = A.way, s.flip = A.flip, s.start = A.start, s.end = A.end, s.front = 0;
+  for (let i = 0; i < N; i++) {
+    polar(s, (i % W) * 64 + 32 - A.px, (i >> 6) * 64 + 32 - A.py);
+    U[i] = (s.r - A.rc) * A.flip, V[i] = ((s.a - A.start) * A.way) & 65535;
+  }
+}
+function far(s, A, a0, way, box, cap) { // how far round before the middle of the blade is out of the box
+  let t = 0;
+  while (t < cap) { const a = a0 + way * t, x = A.px + ((cosine(s, a) >> 3) * (A.rc >> 3) >> 8), y = A.py + ((sine(s, a) >> 3) * (A.rc >> 3) >> 8); if (x < -box || x > W * 64 + box || y < -box || y > H * 64 + box) break; t += s.rc0; }
+  return Math.min(t, cap);
+}
+function plan(s, wipe) {
+  const k = s.k[0], tight = wipe ? 0 : k + 256; // 0 is straight, 512 is loops
+  const rc = tight < 256 ? 36 * 64 + div((256 - tight) * (256 - tight) * 340, 1024) : 36 * 64 - (tight - 256) * 4;
+  s.wipe = wipe, s.half = wipe ? 92 * 64 : clip((tight < 256 ? 28 : 28 - ((tight - 256) * 9 >> 8)) * 64, 0, rc - 64);
+  const snake = !wipe && (s.count & 1), dir = wipe ? rnd(s, 4) * Q : (rnd(s, 2) * 32768 + (rnd(s, 2) ? 1 : -1) * (snake ? 500 + rnd(s, 2500) + (tight < 256 ? tight * 16 : 4096 + (tight - 256) * 30) : rnd(s, 3000)) + Q) & 65535; // which way it is heading half way
+  const turn = rnd(s, 2) ? 1 : -1, jx = 32 * 64 + (wipe ? 0 : (rnd(s, 17) - 8) * 64), jy = 64 * 64 + (wipe ? 0 : (rnd(s, 33) - 16) * 64), side = (dir - turn * Q) & 65535; // the pivot is to that side
+  const [A, B] = s.arcs, step = Math.max(8, div(4 * 64 * 10430, rc)), t2 = snake ? -turn : turn;
+  s.rc0 = step;
+  // the pivot of a left turn is on the left. from the pivot, the blade is the other way
+  A.rc = B.rc = rc, A.way = turn, B.way = t2;
+  A.px = jx - (cosine(s, side) * (rc >> 3) >> 11), A.py = jy - (sine(s, side) * (rc >> 3) >> 11), A.flip = 1;
+  const s2 = snake ? (side + 32768) & 65535 : side;
+  B.px = jx - (cosine(s, s2) * (rc >> 3) >> 11), B.py = jy - (sine(s, s2) * (rc >> 3) >> 11), B.flip = snake ? -1 : 1;
+  const cap = tight < 256 ? 26000 : 26000 + (tight - 256) * (snake ? 90 : 20);
+  const back = far(s, A, side, -turn, wipe ? 10 * 64 : -7 * 64, cap), on = far(s, B, s2, t2, wipe ? 14 * 64 : 14 * 64, cap);
+  A.start = (side - turn * back) & 65535, A.end = back, B.start = s2, B.end = on;
+  for (let i = 0, a = 128, b = rnd(s, 256), at = 0, n = 6; i < BINS; i++) { if (at === n) a = b, b = rnd(s, 256), at = 0, n = 4 + rnd(s, 6); const t = div(at++ * 256, n); s.nick[i] = a + ((b - a) * (t * t * (768 - 2 * t) >> 16) >> 8), s.amt[i] = 0, s.hue[i] = 0; }
+  s.rough = wipe ? 40 : 110;
+  s.many = 0;
+  if (wipe) {
+    const g = 1 + rnd(s, PAINTS - 1), c = pure((s.ground + g) % PAINTS); s.ground = (s.ground + g) % PAINTS;
+    for (let i = 0; i < BINS; i++) s.amt[i] = 60000, s.hue[i] = c;
+  } else {
+    const n = [1, 3, 5, 8, 12][(s.k[1] + 128) >> 8], gap = div(s.half * 2, n);
+    let c = rnd(s, PAINTS);
+    const add = (n, u, v, r) => { const d = s.dabs[s.many++], A = s.arcs[n], a = A.start + A.way * v, q = A.rc + u * A.flip; c = (c + 1 + rnd(s, 2)) % PAINTS; if (c === s.ground) c = (c + 1) % PAINTS; d.n = n, d.u = u, d.v = v, d.r = r, d.c = c, d.x = A.px + ((cosine(s, a) * (q >> 3)) >> 11), d.y = A.py + ((sine(s, a) * (q >> 3)) >> 11), d.at = s.many * 5; };
+    for (let i = 0; i < n; i++) { const u = -s.half + gap * i + (gap >> 1); add(0, u, div((5 * 64 + rnd(s, 400)) * 10430, Math.max(rc + u, 600)), clip(gap * 5 >> 3, 160, 9 * 64)); }
+    for (let i = 0; i < 2; i++) { const u = rnd(s, s.half * 2 - 800) - s.half + 400; add(1, u, (B.end >> 3) + rnd(s, B.end >> 1), clip(gap * 5 >> 3, 200, 8 * 64)); }
+  }
+  arc(s, 0);
+  s.phase = 0, s.t = 0, s.full = A.end + B.end, s.span = wipe ? 46 : clip(div(div(s.full * (rc >> 6), 10430), 3) + 14, 40, 100);
+}
+function line(s, at, l) { // the blade moves on to angle at: what it picks up and what it leaves
+  const { amt, hue, nick, lc, ld, dabs, gapp } = s, pour = 256 + (s.k[2] * 200 >> 8), len = s.len;
+  for (let j = 0; j < s.many; j++) {
+    const d = dabs[j];
+    if (d.n !== s.half2) continue;
+    const e = ((at - d.v) * (s.rc + d.u * s.flip >> 6)) / 163 | 0; // 64ths of an LED
+    if (e >= d.r || e <= -d.r) continue;
+    const h = root(d.r * d.r - e * e), b0 = Math.max(0, MID + ((d.u - h) >> 5)), b1 = Math.min(BINS - 1, MID + ((d.u + h) >> 5));
+    for (let b = b0; b <= b1; b++) {
+      const o = (b - MID) * 32 + 16 - d.u, z = root(Math.max(0, d.r * d.r - e * e - o * o)), p = z * pour * len >> 11;
+      if (p <= 0) continue;
+      hue[b] = mix(hue[b], pure(d.c), Math.min(256, div(p * 512, amt[b] + p))), amt[b] += p;
+    }
+  }
+  const o = l * BINS;
+  let pa = amt[0], ph = hue[0];
+  for (let b = 1; b < BINS - 1; b++) { // it spreads sideways a little
+    const a = amt[b], c = hue[b], f = amt[b + 1] + pa;
+    if (f + a) { const m = f >> 5; if (m) { const w = div(m * 256, a + m + 1); hue[b] = mix(c, pa > amt[b + 1] ? ph : hue[b + 1], Math.min(w, 200)); } amt[b] = a - (a >> 4) + m; }
+    pa = a, ph = c;
+  }
+  const edge = (s.half >> 5);
+  for (let b = 0; b < BINS; b++) {
+    if (Math.abs(b - MID) > edge) { lc[o + b] = 0, ld[o + b] = 0; continue; }
+    gapp[b] += ((rnd(s, 256) - gapp[b]) * 40 >> 8);
+    const want = 50 + (nick[b] >> 2), give = Math.min(want, amt[b] >> 4);
+    amt[b] -= Math.min(amt[b], (give * len * 256) >> 14);
+    lc[o + b] = hue[b], ld[o + b] = s.wipe ? give : clip(give * 6 - (gapp[b] - 60) * 2, 0, 256) * give >> 8;
+  }
+}
+function sweep(s, to) {
+  const from = s.front, { U, V, col, hgt, lc, ld, nick } = s, far = (s.rc + Math.min(s.half, 4000)) >> 6;
+  if (to <= from) return;
+  const n = clip(div((to - from) * far, 10430) + 1, 1, LINES), step = div(to - from, n) + 1;
+  s.len = Math.max(1, div(step * far, 163)); // 64ths of an LED to a line
+  for (let l = 0; l < n; l++) line(s, from + l * step, l);
+  for (let i = 0; i < N; i++) {
+    let v = V[i] - from;
+    if (!from && v > 65200) v = 0;
+    if (v < 0 || v >= to - from) continue;
+    const u = U[i] + (MID * 32), b = u >> 5, f = (u & 31) << 3;
+    if (b < 0 || b >= BINS - 1) continue;
+    const o = Math.min(n - 1, div(v, step)) * BINS + b, d = (ld[o] * (256 - f) + ld[o + 1] * f) >> 8;
+    if (!d) continue;
+    const c = ld[o] ? ld[o + 1] ? mix(lc[o], lc[o + 1], f) : lc[o] : lc[o + 1];
+    const cover = clip(d * 9, 0, 256);
+    col[i] = mix(col[i], c, cover);
+    const e = s.half - Math.abs(U[i]), lip = e < 128 && !s.wipe ? 60 : 0, h = 40 + (nick[b] * s.rough >> 8) + (d >> 1) + lip;
+    hgt[i] += (h - hgt[i]) * cover >> 8;
+  }
+  s.front = to;
+}
+function drop(s, d, r) { // a dab is squeezed on to the canvas, a little out of round
+  const o = r + (r >> 2), x0 = Math.max(0, (d.x - o) >> 6), x1 = Math.min(W - 1, (d.x + o) >> 6), y0 = Math.max(0, (d.y - o) >> 6), y1 = Math.min(H - 1, (d.y + o) >> 6);
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    const i = y * W + x;
+    polar(s, x * 64 + 32 - d.x, y * 64 + 32 - d.y);
+    const e = r + ((sine(s, s.a * 3 + d.u * 90) + sine(s, s.a * 2 + d.v * 50)) * r >> 18), a = clip((e - s.r + 32) << 2, 0, 256);
+    if (!a) continue;
+    const z = 256 - clip(div(s.r * 256, e), 0, 256), lift = z < 128 ? 256 - ((128 - z) * (128 - z) >> 6) : 256;
+    s.col[i] = mix(s.col[i], pure(d.c), a), s.hgt[i] += (70 + (lift * Math.min(r, 420) >> 9) - s.hgt[i]) * a >> 8;
+  }
+}
+function step(s) {
+  const { k } = s;
+  for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 3 || (d > 0 ? 1 : 0); }
+  s.t++;
+  if (s.phase === 0) {
+    for (let j = 0; j < s.many; j++) { const d = s.dabs[j], e = s.t - d.at; if (e === 0 || e === 2 || e === 4) drop(s, d, d.r * (6 + e * 3 >> 1) >> 3 > d.r ? d.r : d.r * (10 + e * 3 >> 1) >> 3); }
+    if (s.t > s.many * 5 + 8) s.phase = 1, s.t = 0;
+  } else if (s.phase === 1) {
+    const x = div(s.t * 1024, s.span), e = (x * x >> 10) * (3072 - 2 * x) >> 10, to = div(s.full * e, 1024), cut = s.arcs[0].end; // slow, fast, slow
+    if (s.half2 === 0) { sweep(s, Math.min(to, cut)); if (to > cut) arc(s, 1); }
+    if (s.half2 === 1) sweep(s, to - cut);
+    if (s.t >= s.span) s.phase = 2, s.t = 0;
+  } else if (s.t > (s.wipe ? 4 : 16)) s.count++, plan(s, s.count % 3 === 0 ? 1 : 0);
+}
+export function setup(params) { params.st = newState(); }
+export function update(dt, input, params) {
+  if (!params.st) setup(params);
+  const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0];
+  for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]);
+  if (s.first) {
+    s.first = 0, s.seed = Math.floor(Math.random() * 4294967296) >>> 0, s.k.set(s.want);
+    for (let i = 0; i < N; i++) s.tooth[i] = rnd(s, 256);
+    s.ground = rnd(s, PAINTS), s.col.fill(pure(s.ground)), s.hgt.fill(60);
+    s.count = 1, plan(s, 0);
+    for (let j = 0; j < s.many; j++) drop(s, s.dabs[j], s.dabs[j].r);
+    s.phase = 1, s.t = 6;
+  }
+  if (input && input.btnPressed && input.btnPressed[0]) s.tapped = 1;
+  s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
+  while (s.acc >= TICK) s.acc -= TICK, step(s);
+}
+export function draw(display, params) {
+  const s = params.st, { col, hgt, U, V, pal } = s, at = s.k[3] * (SETS - 1), set = Math.min(SETS - 2, at >> 8), f = clip((at - set * 256 - 64) * 2, 0, 256);
+  for (let i = 0; i < PAINTS; i++) pal[i] = mix(PAINT[set * PAINTS + i], PAINT[(set + 1) * PAINTS + i], f);
+  const blade = s.phase === 1 || (s.phase === 0);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x, c = col[i], w1 = c & 255, w2 = c >>> 8 & 255, w3 = c >>> 16 & 255, w4 = c >>> 24, w0 = Math.max(0, 256 - w1 - w2 - w3 - w4);
+    let rb = ((pal[0] & 0xff00ff) * w0 + (pal[1] & 0xff00ff) * w1 + (pal[2] & 0xff00ff) * w2 + (pal[3] & 0xff00ff) * w3 + (pal[4] & 0xff00ff) * w4) / 256 >>> 0;
+    let g = ((pal[0] >> 8 & 255) * w0 + (pal[1] >> 8 & 255) * w1 + (pal[2] >> 8 & 255) * w2 + (pal[3] >> 8 & 255) * w3 + (pal[4] >> 8 & 255) * w4) >> 8;
+    let r = rb >>> 16 & 255, b = rb & 255;
+    const L = x ? hgt[i - 1] : hgt[i], R = x < W - 1 ? hgt[i + 1] : hgt[i], T = y ? hgt[i - W] : hgt[i], B = y < H - 1 ? hgt[i + W] : hgt[i];
+    let sh = clip((R - L) + (B - T), -110, 110), spec = sh > 44 ? (sh - 44) * 3 >> 1 : 0; // the light is up on the left
+    let m = 236 + sh;
+    if (blade && s.on >= 0) {
+      let dv = V[i] - s.front; if (dv > 32768) dv -= 65536; if (dv < -32768) dv += 65536;
+      const u = U[i], e = div(dv * ((s.rc + u * s.flip) >> 6), 163);
+      if (u > -s.half - 100 && u < s.half + 100) {
+        if (e > -200 && e < 60) { const q = clip((e + 200), 0, 260); r = 40 + (q > 180 ? 200 : q >> 1), g = 44 + (q > 180 ? 200 : q >> 1), b = 60 + (q > 180 ? 190 : q >> 1), m = 256, spec = 0; }
+        else if (e <= -200 && e > -420) m = m * (150 + ((-200 - e) >> 1)) >> 8;
+      }
+    }
+    display.setPixel(x, y, clip((r * m >> 8) + spec, 0, 255), clip((g * m >> 8) + spec, 0, 255), clip((b * m >> 8) + spec, 0, 255));
+  }
+}
