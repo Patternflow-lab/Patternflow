@@ -10,7 +10,7 @@
 // Round:   735
 // ===============================
 // @matrix 64x128
-// @knobs Tail=-1..1, Mice=1..6, Weave=-1..1, Colour=0..1
+// @knobs Tail=-1..1, Mice=1..6, Spots=-1..1, Colour=0..1
 // Buttons: K1 tap bangs on the cloth. A ring runs out from the middle and everything under it jumps and bolts. For a second after that it does nothing.
 // Knob 1: Tail. How long the thing under the cloth is, from a ball to a snake.
 // Knob 2: Mice. How many there are, from one great lump to six small ones.
@@ -20,23 +20,23 @@
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
 const W = 64, H = 128, TICK = 8333, GW = 36, GH = 80, CELLS = GW * GH, FH = 152, MOST = 6, BEADS = 19, PAST = 64; // a tick is in microseconds, 120 a second; the cloth is worked out on cells two LEDs wide, two cells more on each side than can be seen; and it goes on below the foot of the panel, because what is there rises into sight
-const SETS = [ // the three colours of a check, each lit, lying flat and turned away from the lamp
-  [0xffffff, 0xf1e6de, 0x7f4b67, 0xe09c92, 0x9d4349, 0x421330, 0xcd5c4d, 0x661621, 0x1e050f],
-  [0xffffff, 0xf3ebd0, 0x7c575c, 0xedd081, 0xb68544, 0x4d212b, 0xdfa54c, 0x7e4720, 0x250d12],
-  [0xffffff, 0xe3edd9, 0x3b6868, 0xa4e096, 0x3f845a, 0x133538, 0x69c16e, 0x194d34, 0x07151a],
-  [0xffffff, 0xdce3f0, 0x4c4c87, 0x8ebae1, 0x39619f, 0x131049, 0x4b7ccb, 0x152c64, 0x04021b],
+const SETS = [ // the spots and the cloth, each lit, lying flat and turned away from the lamp. The panel makes every colour stronger than it is written
+  [0xfefefb, 0xf7efe5, 0x8a546d, 0xd5795a, 0x9e2330, 0x430c25],
+  [0xfefdfe, 0xf9ebf0, 0x7f5795, 0xdd8aac, 0x9a2663, 0x380c42],
+  [0xffffff, 0xebf0f9, 0x5a5ca1, 0x6ba1d7, 0x26419a, 0x120637],
+  [0xffffff, 0xf1f6e7, 0x3f7380, 0xa3de86, 0x26734b, 0x0d2b35],
 ];
 const SIZE = [5120, 4096, 3520, 3140, 2860, 2640], FIT = [256, 200, 232, 180, 244, 190]; // how big one is when there are so many, 256ths of an LED, and how big each is of that
 const LOW = [-256, 256, -256, 0], HIGH = [256, 1536, 256, 256]; // where the knobs begin and end, 256ths
-const PERIOD = 1536, HALF = 768; // of the checks, 64ths of an LED: two and two thirds across the panel
+const ACROSS = 1024, DOWN = 1774, SPOT = 300; // from one spot to the next beside it and to the next but one below it, and how big a spot is from the middle, 64ths of an LED
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const blend = (a, b, t) => ((((a & 0xff00ff) * (256 - t) + (b & 0xff00ff) * t) >>> 8) & 0xff00ff) | ((((a & 0xff00) * (256 - t) + (b & 0xff00) * t) >>> 8) & 0xff00); // red and blue at once, then green
 const over = (a, b) => Math.trunc(a / b);
 const root = (v) => { let r = 0; for (let b = 16384; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b; return r; };
 const ints = (n) => new Int32Array(n);
-const DOME = ints(257), LEAN = ints(512), ramp = new Uint32Array(3 * 128);
+const DOME = ints(257), LEAN = ints(512), ramp = new Uint32Array(2 * 128);
 const newState = () => ({
-  acc: 0, first: 1, seed: 0, count: 0, tone: -1, rest: 0, hush: 0, left: 0, beat: 0, k: ints(4), want: ints(4),
+  acc: 0, first: 1, seed: 0, count: 0, tone: -1, rest: 0, duck: 0, hush: 0, left: 0, beat: 0, k: ints(4), want: ints(4),
   h: new Int16Array(CELLS), v: new Int16Array(CELLS), b: new Int16Array(CELLS), dark: new Uint8Array(CELLS), // how high the cloth is, 512ths of an LED, how fast it is rising, 4096ths a tick, what is under it, and the shadow on it
   x: ints(MOST), y: ints(MOST), vx: ints(MOST), vy: ints(MOST), tx: ints(MOST), ty: ints(MOST), up: ints(MOST), wait: ints(MOST), go: ints(MOST), run: ints(MOST), at: ints(MOST), px: ints(MOST * PAST), py: ints(MOST * PAST),
 });
@@ -48,7 +48,7 @@ function aim(s, i, n) { // somewhere a good run away, and not where another one 
   for (let t = 0; t < 6; t++) {
     const h = roll(s), x = (10 + (h % 44)) << 8, y = (24 + ((h >>> 8) % 98)) << 8, far = root(((x - s.x[i]) >> 3) ** 2 + ((y - s.y[i]) >> 3) ** 2);
     let c = -Math.abs(far - 2100);
-    for (let j = 0; j < n; j++) if (j !== i) c -= Math.max(0, 1300 - root(((x - s.tx[j]) >> 3) ** 2 + ((y - s.ty[j]) >> 3) ** 2));
+    for (let j = 0; j < n; j++) if (j !== i) c -= Math.max(0, 2000 - root(((x - s.tx[j]) >> 3) ** 2 + ((y - s.ty[j]) >> 3) ** 2));
     if (c > best) best = c, s.tx[i] = x, s.ty[i] = y;
   }
   const dx = (s.tx[i] - s.x[i]) >> 3, dy = (s.ty[i] - s.y[i]) >> 3, d = root(dx * dx + dy * dy) + 1, side = roll(s) & 1 ? 4600 : -4600; // it sets off to one side and curves round
@@ -58,7 +58,7 @@ const busy = (s) => { let c = 0; for (let i = 0; i < MOST; i++) c += s.go[i]; re
 function step(s) {
   for (let i = 0; i < 4; i++) { const d = s.want[i] - s.k[i], e = d >> 4; s.k[i] += e ? e : d > 0 ? 1 : 0; }
   const n = many(s), big = SIZE[n - 1], { h, v, b } = s;
-  s.rest -= s.rest > 0 ? 1 : 0, s.beat++;
+  s.rest -= s.rest > 0 ? 1 : 0, s.duck -= s.duck > 0 ? 1 : 0, s.beat++;
   if (--s.left <= 0) { // they all stop dead together, and they are all off again together
     s.hush ^= 1, s.left = s.hush ? 96 + (roll(s) & 63) : 260 + (roll(s) & 255);
     for (let i = 0; i < MOST; i++) s.go[i] = 0, s.wait[i] = 1 + i * 11;
@@ -81,8 +81,8 @@ function step(s) {
     s.run[i] += root((s.vx[i] >> 2) ** 2 + (s.vy[i] >> 2) ** 2) >> 2;
     const o = i * PAST;
     if (s.run[i] >= 512) s.run[i] -= 512, s.at[i] = (s.at[i] + 1) & (PAST - 1), s.px[o + s.at[i]] = s.x[i], s.py[o + s.at[i]] = s.y[i]; // where it has been, every two LEDs
-    const to = !awake ? 0 : s.hush ? 1500 + ((s.beat + i * 3) & 8 ? 160 : 0) : s.go[i] ? 4096 : 3300, e = to - s.up[i]; // when they hide they hold their breath, but they shake
-    s.up[i] += e > 0 ? (e * 20 + 255) >> 8 : (e * 9) >> 8;
+    const to = !awake || s.duck ? 0 : s.hush ? 1500 + ((s.beat + i * 3) & 8 ? 160 : 0) : s.go[i] ? 4096 : 3300, e = to - s.up[i]; // when they hide they hold their breath, but they shake
+    s.up[i] += e > 0 ? (e * 20 + 255) >> 8 : (e * (s.duck ? 40 : 9)) >> 8;
     if (s.up[i] < 60) continue;
     const r0 = (big * FIT[i]) >> 8;
     for (let q = 0; q < BEADS; q++) {
@@ -118,13 +118,13 @@ function step(s) {
   for (let x = 0; x < GW; x++) h[x] = h[GW + x], h[CELLS - GW + x] = h[CELLS - 2 * GW + x];
 }
 function bang(s) {
-  for (let y = 24; y < 45; y++) for (let x = 7; x < 28; x++) { const e = 100 - (x - 17) ** 2 - (y - 34) ** 2; if (e > 0) s.v[y * GW + x] += (e * e * 5) >> 2; }
-  s.hush = 0, s.left = 300;
-  for (let i = 0; i < MOST; i++) s.go[i] = 0, s.wait[i] = 6 + i * 3;
+  for (let y = 24; y < 45; y++) for (let x = 7; x < 28; x++) { const e = 100 - (x - 17) ** 2 - (y - 34) ** 2; if (e > 0) s.v[y * GW + x] += (e * e * 11) >> 2; }
+  s.hush = 1, s.left = 70, s.duck = 60;
+  for (let i = 0; i < MOST; i++) s.go[i] = 0;
 }
 function paint(s) {
   const t = clip(s.k[3] * 3 - 48, 0, 720) , f = t & 255, A = SETS[t >> 8], B = SETS[(t >> 8) + 1];
-  for (let c = 0; c < 3; c++) {
+  for (let c = 0; c < 2; c++) {
     const [lit, flat, dark] = [0, 1, 2].map((i) => blend(A[c * 3 + i], B[c * 3 + i], f));
     for (let i = 0; i < 128; i++) ramp[c * 128 + i] = i < 70 ? blend(dark, flat, over(i * 256, 70)) : blend(flat, lit, over((i - 70) * 256, 58));
   }
@@ -165,7 +165,7 @@ export function draw(display, params) {
     for (let j = 1; j < 9 && x >= j && y >= j; j += 1 + (j >> 1)) d = Math.max(d, h[p - j * (GW + 1)] - h[p] - j * 1058);
     dark[p] = Math.min(77, (d * 7) >> 8);
   }
-  const lie = HALF >> 1, sx = lie + (k[2] < 0 ? (-k[2] * 420) >> 8 : 0), sy = lie + (k[2] > 0 ? (k[2] * 420) >> 8 : 0), deepX = 256 + Math.max(0, k[2]), deepY = 256 + Math.max(0, -k[2]);
+  const wide = 256 - Math.max(0, -k[2]), tall = 256 - Math.max(0, k[2]), size = SPOT - ((Math.max(0, k[2]) * 165) >> 8) - ((Math.max(0, -k[2]) * 60) >> 8), edge = over(65536, size); // a spot drawn out sideways runs into the next one and is a stripe
   let [A, B, C] = cols;
   column(s, 0, B), column(s, 1, C), A.set(B);
   for (let x = 0; x < W; x++) {
@@ -180,9 +180,10 @@ export function draw(display, params) {
       if (at >= top) continue;
       const hx = clip(C[y] - A[y], -1023, 1023), hy = clip(B[y + 1] - B[y - 1], -1023, 1023);
       const lit = ((((hx * 128 + hy * 141 + 44032) >> 8) * LEAN[(hx * hx + hy * hy) >> 12]) >> 8) - shade[y], level = lit < 172 ? Math.max(0, 70 - (((172 - lit) * 76) >> 8)) : Math.min(127, 70 + (((lit - 172) * 175) >> 8));
-      const u = (x * 64 + 32 + (hx >> 1) + 4 * PERIOD + 128) % PERIOD, w = (i * 32 + 16 + (hy >> 1) + 4 * PERIOD) % PERIOD;
-      const a = clip((Math.abs(u - HALF) - sx) * 4 + 128, 0, 256), b = clip((Math.abs(w - HALF) - sy) * 4 + 128, 0, 256);
-      const tone = Math.min(512, (a * deepX + b * deepY) >> 8), t = tone >> 8, f = tone & 255, col = f ? blend(ramp[t * 128 + level], ramp[t * 128 + 128 + level], f) : ramp[t * 128 + level], red = col & 0xff00ff, green = col & 0xff00;
+      const u = x * 64 + 32 + (hx >> 1) + 4 * ACROSS, w = i * 32 + 16 + (hy >> 1) + 2 * DOWN; // the cloth is stretched over what is under it
+      const ax = (((u % ACROSS) - 512) * wide) >> 8, ay = (((w % DOWN) - 887) * tall) >> 8, bx = ((((u + 512) % ACROSS) - 512) * wide) >> 8, by = ((((w + 887) % DOWN) - 887) * tall) >> 8;
+      const f = clip((((size * size - Math.min(ax * ax + ay * ay, bx * bx + by * by)) * edge) >> 15) + 128, 0, 256); // how much of this is spot
+      const col = blend(ramp[128 + level], ramp[level], f), red = col & 0xff00ff, green = col & 0xff00;
       for (let q = at >> 7, lo = at; lo < top; q++) { const hi = Math.min(top, (q + 1) << 7), g = hi - lo; rb[q] += red * g, gg[q] += green * g, lo = hi; }
       top = at;
     }
