@@ -32,15 +32,15 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, MOST = 110;  // a tick is in microseconds, 60 a second; columns at most
 constexpr int32_t G_ = 118, GAP = 50 * 64, ROW = 2771, R_ = 25 * 64, EYE = 420;  // from flower to flower and from row to row, how far a petal reaches and how big the middle is, 64ths of an LED
-constexpr int32_t DEEP_[5] = {80, 200, 420, 700, 1050};  // how much further off the ground is than the flowers, 256ths, at each stop of the second knob
+constexpr int32_t DEEP_[5] = {80, 200, 420, 660, 960};  // how much further off the ground is than the flowers, 256ths, at each stop of the second knob
 constexpr uint32_t PAINT[56] = {  // four sets: the ground, what the feet stand in, and for three flowers the petals, the middle, and the column in the shade and in the light
   0x120a40, 0x0c0630, 0xff2a84, 0xffd84a, 0x7a18b0, 0xb838e0, 0xffc814, 0xe83a20, 0xa80c5c, 0xf0307c, 0x20d4e4, 0xfff4d0, 0x2040c8, 0x2c84f0,
   0x06363c, 0x04262c, 0xff5438, 0xffe27a, 0x7c1460, 0xc42c6c, 0xfff0d0, 0xff8a20, 0x107880, 0x34b8a8, 0xffa8c4, 0xc02868, 0x64309c, 0xa85cd0,
   0xffe2cc, 0x30104c, 0xe41c3c, 0xffd23a, 0x7c1068, 0xc01c70, 0x1c50e0, 0xffffff, 0x2c1c94, 0x3c58e8, 0x0c9068, 0xffd23a, 0x04485c, 0x0c8c90,
   0x080318, 0x080318, 0x7438ff, 0x58f8ff, 0x24108c, 0x3c40e8, 0x18c0ff, 0xffffff, 0x103c9c, 0x1484d0, 0xff48b8, 0xfff080, 0x6c1488, 0xb42cc0,
 };
-constexpr int32_t KX = 44, KY = 80, SPOKES = 4 * KX + 4 * KY, MANY = 8, STEPS = 148, LOW_ = 160;  // the lines of sight run out from the eye like spokes, 88 a side to the left and right and 160 up and down; columns at most on a spoke; LEDs at most along it; how far down anything is seen, 256ths
-constexpr int32_t NO_ = 9999, CELLS = 3200, HALF_ = 56, NONE = 255;  // whose side an LED sees is its place in the order
+constexpr int32_t KX = 40, KY = 72, SPOKES = 4 * KX + 4 * KY, MANY = 8, STEPS = 148, LOW_ = 160;  // the lines of sight run out from the eye like spokes, 88 a side to the left and right and 160 up and down; columns at most on a spoke; LEDs at most along it; how far down anything is seen, 256ths
+constexpr int32_t NO_ = 9999, CELLS = 3200, NONE = 255;  // whose side an LED sees is its place in the order
 enum { FLAT, OUT_, ROUND_, BACK };
 constexpr int32_t TIME[4] = {12, 54, 236, 44};
 
@@ -48,20 +48,25 @@ float petalsK = 0.0f, depthK = 2.0f, twistK = 0.0f, paintK = 0.06f;  // where th
 
 struct Column { int32_t key, x, y, down, spin, lie, at, aa, xt, yt, rt, up, c, e; uint8_t c0, c1; bool shown; int16_t hue; };
 struct Meeting { uint16_t meet, top, foot, end; int16_t way, cell; uint8_t who, light; };  // a column on a spoke
+struct Wall { int32_t down, up; const uint32_t *old, *fresh; };  // what the side of a column needs, in the order
 static Column col_[MOST];
-static uint8_t order[MOST], count_[SPOKES], id_[FRAME_W];
-static int16_t ATN[257], SEC[257], CHORD[26], LITE[256], FOG[257], REACH[256], SLOPE[256], FALL[256];  // the angle and the length of a slope of so many 256ths; half the round's width so far from its middle; how much light a side that faces that way gets; how dark it is so far down; and round one petal, how far it reaches, which way its edge faces and how much nearer the edge is than it looks along the ray
+static Wall wall[MOST];
+static uint8_t order[MOST], top_[MOST], count_[SPOKES];
+static int16_t id_[FRAME_W];
+static uint8_t edge_[FRAME_W * 2];
+static int16_t ATN[257], SEC[257], CHORD[26], LITE[768], FOG[257], REACH[256], SLOPE[256], FALL[256];  // the angle and the length of a slope of so many 256ths; half the round's width so far from its middle; how much light a side that faces that way gets; how dark it is so far down; and round one petal, how far it reaches, which way its edge faces and how much nearer the edge is than it looks along the ray
 static int16_t COS_[SPOKES], SIN_[SPOKES], LONG_[SPOKES], DIR_[SPOKES];  // which way each spoke runs, how much of it is across or down, whichever is more, and its angle
 static int32_t AWAY[SPOKES], lo_[SPOKES], hi_[SPOKES], stop_[SPOKES];  // one over how much it leans, 256ths; from where to where something is in the way; and where it is off the panel
 static int8_t* EDGE = nullptr;  // one flower, a cell to every half LED: how far it is to its edge in 16ths of an LED, less inside; how light the petal is; and which way the nearest edge faces
-static uint8_t *TONE = nullptr, *FACING = nullptr, *TURNED = nullptr;
-static int16_t *INTO = nullptr, *OUTOF = nullptr;
+static uint8_t *TONE = nullptr, *FACING = nullptr;
+static int16_t *FAR_ = nullptr, *TURN = nullptr;  // how far a cell of the drawn flower is from the middle, and at what angle, for a quarter of it
+static int16_t *INTO = nullptr, *OUTOF = nullptr, *TURNED = nullptr;  // what a line meets on its way over the flower: where it goes in, where it comes out, and which way the edge faces, 512 for nothing
 static Meeting* met = nullptr;
 static uint8_t* SEEN = nullptr;  // which of them each LED along a spoke sees, 8 more if it is the flower and not the side
 static uint32_t* px_ = nullptr;  // the picture that is being made
-static uint32_t SIDE_[12 * 64], FACE_[12 * 16], row_[W_], lit_[W_], hue[MOST * 34], ground = 0;
-static int32_t left_[W_], INV[W_], drawn = -1, n_ = 0, vx = 0, vy = 0, z_ = 0, wind = 0;
-static bool half_ = false;
+static uint32_t SIDE_[12 * 64], FACE_[12 * 16], row_[W_], hue[MOST * 34], ground = 0;
+static int32_t left_[W_], INV[W_], drawn = -1, n_ = 0, shown_ = 0, vx = 0, vy = 0, z_ = 0, wind = 0;
+static int32_t stage = 0, cut = 0, work = 0;
 static uint32_t seed = 0;
 static int32_t k_[4], want[4];
 static int32_t acc = 0, t_ = 0, mode = FLAT, at_ = 0, act = 0, tip = 0, from_ = 0, turn_ = 3300, from2 = 0, sweep = 1700, near_ = 256, wait_ = 999, petals_ = 5, shut = 0, ink = 0, rise = 999, how = 1, was_ = 1, mix = 256;
@@ -96,13 +101,17 @@ static void make() {
     ATN[t] = (int16_t)a, SEC[t] = (int16_t)root((uint32_t)(65536 + t * t) * 256);
   }
   for (int32_t i = 0; i < 26; i++) CHORD[i] = i * 64 < R_ ? (int16_t)root((uint32_t)(R_ * R_ - i * i * 4096)) : 0;
-  for (int32_t i = 0; i < 256; i++) LITE[i] = (int16_t)(128 + ((sine(i * 16 + 1434) * 127) >> 14));
+  for (int32_t i = 0; i < 768; i++) LITE[i] = i < 512 ? (int16_t)(128 + ((sine(i * 16 + 1434) * 127) >> 14)) : 24;
   for (int32_t i = 0; i < 257; i++) FOG[i] = (int16_t)least(256, ((i + 768 - (((256 - i) * (256 - i) * 3) >> 8)) >> 2) + most_(0, i - 130) * 2);
   for (int32_t q = 0; q < 12; q++) {
     const int32_t set = q / 3 * 14, c = set + 2 + (q % 3) * 4;
     const uint32_t deep = PAINT[set + 1], dark = PAINT[c + 2], lit = PAINT[c + 3];
     for (int32_t i = 0; i < 64; i++) SIDE_[q * 64 + i] = i < 28 ? blend(deep, dark, i * 256 / 28) : i < 52 ? blend(dark, lit, (i - 28) * 256 / 24) : blend(lit, 0xffffff, (i - 52) * 7);
     for (int32_t i = 0; i < 16; i++) FACE_[q * 16 + i] = blend(lit, PAINT[c], 120 + i * 136 / 15);
+  }
+  for (int32_t j = 0, o = 0; j < 59; j++) for (int32_t i = 0; i < 59; i++, o++) {
+    const int32_t x = i * 32 + 16, y = j * 32 + 16, m = most_(x, y), t = least(x, y) * 256 / m;
+    FAR_[o] = (int16_t)((m * SEC[t]) >> 12), TURN[o] = y > x ? (int16_t)(1024 - ATN[t]) : ATN[t];
   }
   for (int32_t i = 0; i < SPOKES; i++) {
     const int32_t side = i < 2 * KX ? 0 : i < 2 * KX + 2 * KY ? 1 : i < 4 * KX + 2 * KY ? 2 : 3, k = side & 1 ? KY : KX, m = i - (side > 2 ? 4 * KX + 2 * KY : side > 1 ? 2 * KX + 2 * KY : side ? 2 * KX : 0) - k, s = (2 * m + 1) * 8192 / k, l = root((uint32_t)(268435456 + s * s)), f = 268435456 / l, g = (s * f) >> 14;
@@ -144,15 +153,17 @@ void setup() {
   if (!EDGE) EDGE = (int8_t*)PFMem::alloc(G_ * G_);
   if (!TONE) TONE = (uint8_t*)PFMem::alloc(G_ * G_);
   if (!FACING) FACING = (uint8_t*)PFMem::alloc(G_ * G_);
-  if (!TURNED) TURNED = (uint8_t*)PFMem::alloc(2 * CELLS);
+  if (!FAR_) FAR_ = (int16_t*)PFMem::alloc(2 * 59 * 59);
+  if (!TURN) TURN = (int16_t*)PFMem::alloc(2 * 59 * 59);
+  if (!TURNED) TURNED = (int16_t*)PFMem::alloc(4 * CELLS);
   if (!INTO) INTO = (int16_t*)PFMem::alloc(4 * CELLS);
   if (!OUTOF) OUTOF = (int16_t*)PFMem::alloc(4 * CELLS);
   if (!met) met = (Meeting*)PFMem::alloc(sizeof(Meeting) * SPOKES * MANY);
   if (!SEEN) SEEN = (uint8_t*)PFMem::alloc(SPOKES * STEPS);
   if (!px_) px_ = (uint32_t*)PFMem::alloc(4 * W_ * H_);
-  if (!EDGE || !TONE || !FACING || !TURNED || !INTO || !OUTOF || !met || !SEEN || !px_) return;
+  if (!EDGE || !TONE || !FACING || !FAR_ || !TURN || !TURNED || !INTO || !OUTOF || !met || !SEEN || !px_) return;
   if (!made) make(), made = true;
-  first = true, drawn = -1, n_ = 0, half_ = false;
+  first = true, drawn = -1, n_ = 0, shown_ = 0, stage = 0;
   acc = t_ = at_ = act = tip = from_ = from2 = shut = ink = 0;
   mode = FLAT, turn_ = 3300, sweep = 1700, near_ = 256, wait_ = rise = 999, petals_ = 5, how = was_ = 1, mix = 256;
 }
@@ -176,7 +187,7 @@ void update(float dt, const InputFrame& input) {
 }
 
 static void bloom() {  // draw the flower they all have, when a knob has changed it
-  const int32_t n = petals_, deep = (108 * (256 - shut)) >> 8, bend = k_[2] * 940, now = n * 1048576 + shut * 1024 + k_[2];
+  const int32_t n = petals_, deep = (108 * (256 - shut)) >> 8, twist = k_[2] & ~7, bend = twist * 940, now = n * 1048576 + shut * 1024 + twist;
   if (now == drawn) return;
   drawn = now;
   for (int32_t i = 0; i < 256; i++) { const int32_t c = mag(sine(i * 8 + 1024)), q = root((uint32_t)c << 14); REACH[i] = (int16_t)(256 - ((deep * (16384 - ((c + q) >> 1))) >> 14)); }
@@ -184,16 +195,18 @@ static void bloom() {  // draw the flower they all have, when a knob has changed
     const int32_t d = (REACH[(i + 2) & 255] - REACH[(i - 2) & 255]) * n * 10, a = mag(d), b = REACH[i], m = most_(a, b), t = least(a, b) * 256 / m, g = a > b ? 1024 - ATN[t] : ATN[t];  // four steps are a 64th of a turn over n
     SLOPE[i] = (int16_t)(d < 0 ? g : -g), FALL[i] = (int16_t)(sine(g + 1024) >> 6);
   }
+  int8_t* const edge = EDGE;
+  uint8_t *const tone = TONE, *const facing = FACING;
   for (int32_t j = 0, o = 0; j < G_; j++) for (int32_t i = 0; i < G_; i++, o++) {
-    const int32_t x = i * 32 - 1872, y = j * 32 - 1872, ax = mag(x), ay = mag(y), m = most_(ax, ay), t = least(ax, ay) * 256 / m, d = (m * SEC[t]) >> 12;
-    if (d > R_ + 512) { EDGE[o] = 127, TONE[o] = FACING[o] = 0; continue; }
-    int32_t g = ay > ax ? 1024 - ATN[t] : ATN[t];
-    if (x < 0) g = 2048 - g;
-    if (y < 0) g = -g;
+    const int32_t a = (j < 59 ? 58 - j : j - 59) * 59 + (i < 59 ? 58 - i : i - 59), d = FAR_[a];
+    if (d > R_ + 512) { edge[o] = 127, tone[o] = facing[o] = 0; continue; }
+    int32_t g = i < 59 ? 2048 - TURN[a] : TURN[a];
+    if (j < 59) g = -g;
     const int32_t f = (((g + ((bend * d) >> 18)) * n) >> 4) & 255;
-    EDGE[o] = (int8_t)clip(((d - ((R_ * REACH[f]) >> 8)) * FALL[f]) >> 10, -127, 127), TONE[o] = (uint8_t)clip(((d - EYE) >> 5) - ((256 - REACH[f]) >> 5), 0, 15), FACING[o] = (uint8_t)((g + SLOPE[f]) >> 4);
+    edge[o] = (int8_t)clip(((d - ((R_ * REACH[f]) >> 8)) * FALL[f]) >> 10, -127, 127), tone[o] = (uint8_t)clip(((d - EYE) >> 5) - ((256 - REACH[f]) >> 5), 0, 15), facing[o] = (uint8_t)((g + SLOPE[f]) >> 4);
   }
   // What a line meets that goes past the middle so far to one side, for 64 ways it can run between a petal and the next: where it goes in and comes out, twice if it can, and which way the edge there faces
+  int16_t* const into = INTO;
   for (int32_t i = 0; i < 64; i++) {
     const int32_t g = (i * 128 + 64) / (2 * n), c = sine(g + 1024), e = sine(g);
     for (int32_t j = 0; j < 50; j++) {
@@ -201,10 +214,10 @@ static void bloom() {  // draw the flower they all have, when a knob has changed
       int32_t d = -ch;
       for (int32_t p = 0; p < 2; p++) {
         const int32_t a = p * CELLS + j * 64 + i;
-        INTO[a] = NO_;
+        into[a] = NO_, TURNED[a] = 512;
         for (bool inside = false; d < ch;) {
-          const int32_t o = ((((d * e + w * c) >> 14) >> 5) + 59) * G_ + (((d * c - w * e) >> 14) >> 5) + 59, v = EDGE[o];
-          if (!inside && v <= 0) INTO[a] = (int16_t)d, TURNED[a] = (uint8_t)(FACING[o] - (g >> 4)), inside = true;
+          const int32_t o = ((((d * e + w * c) >> 14) >> 5) + 59) * G_ + (((d * c - w * e) >> 14) >> 5) + 59, v = edge[o];
+          if (!inside && v <= 0) into[a] = (int16_t)d, TURNED[a] = (int16_t)((facing[o] - (g >> 4)) & 255), inside = true;
           if (inside && v > 0) break;
           d += 20 + mag(v) * 3;
         }
@@ -255,7 +268,12 @@ static void plan() {  // where everything is in the next picture
       for (int32_t v = 0; v < 17; v++) hue[a.hue + p * 17 + v] = blend(blend(v < 16 ? FACE_[o * 16 + v] : PAINT[b + 1], PAINT[b + 2], f1), PAINT[st * 14 + 1], f2);
     }
   }
-  n_ = n;
+  n_ = n, shown_ = 0, work = petals_ * 40 + (wind ? 500 : 0);
+  for (int32_t q = 0; q < n; q++) {
+    const Column& a = col_[order[q]];
+    wall[q] = Wall{a.down, a.up, SIDE_ + a.c0 * 64, SIDE_ + a.c1 * 64};
+    if (a.shown) top_[shown_++] = (uint8_t)q;
+  }
   if (z < 8) return;
   const int32_t across[4] = {4096 - vx, 8192 - vy, vx, vy};  // how far a spoke runs before it is off the panel
   for (int32_t i = 0; i < SPOKES; i++) {
@@ -273,112 +291,128 @@ static void plan() {  // where everything is in the next picture
     }
     for (; many > 0; many--, k = k + 1 == SPOKES ? 0 : k + 1) {
       const int32_t c = COS_[k], e = SIN_[k], w = (rx * e - ry * c) >> 14;
-      if (w <= -R_ || w >= R_) continue;
-      const int32_t mid = (rx * c + ry * e) >> 14, f = LONG_[k], j = ((w + R_) >> 6) * 64, way = (((DIR_[k] + a.lie) * petals_) >> 6) & 63, near = CHORD[mag(w) >> 6];
+      if (stop_[k] < 0 || w <= -R_ || w >= R_) continue;
+      const int32_t mid = (rx * c + ry * e) >> 14, f = LONG_[k], near = CHORD[mag(w) >> 6], front = over8(most_(0, ((mid - near) * f) >> 14), ra);
+      if (front >= stop_[k] || (front >= lo_[k] && over8(((mid + near) * f) >> 14, a.aa) + 64 <= hi_[k])) continue;  // off the panel, or all of it behind something
+      const int32_t j = ((w + R_) >> 6) * 64, way = (((DIR_[k] + a.lie) * petals_) >> 6) & 63;
       for (int32_t p = 0; p < 2; p++) {
         const int32_t o = p * CELLS + j + way, d = INTO[o];
         if (d == NO_ && (p || !wind)) break;
         const int32_t at = most_(0, ((mid + (d == NO_ ? 0 : d)) * f) >> 14), meet = wind ? most_(0, ((mid - ((near * 200) >> 8)) * f) >> 14) : at, end = d == NO_ ? 0 : ((mid + OUTOF[o]) * f) >> 14;
-        const int32_t foot = over8(wind ? most_(0, ((mid - near) * f) >> 14) : at, ra), top = over8(at, a.aa), last = most_(top, over8(most_(0, end), a.aa)), lo = lo_[k], hi = hi_[k];
-        if (foot >= stop_[k] || (foot >= lo && last <= hi) || count_[k] == MANY) continue;  // off the panel, or all of it behind something
-        if (!wind) { if (!hi) lo_[k] = foot, hi_[k] = last; else if (foot <= hi && last >= lo) lo_[k] = least(lo, foot), hi_[k] = most_(hi, last); }
+        const int32_t foot = wind ? front : over8(at, ra), top = over8(at, a.aa) + 64, last = most_(top, over8(most_(0, end), a.aa)), lo = lo_[k], hi = hi_[k];
+        if (foot >= stop_[k] || (foot >= lo && last <= hi) || count_[k] == MANY) continue;
+        if (!hi) lo_[k] = foot, hi_[k] = last;
+        else if (foot <= hi && last >= lo) lo_[k] = least(lo, foot), hi_[k] = most_(hi, last);
         Meeting& b = met[k * MANY + count_[k]++];
         b.who = (uint8_t)q, b.meet = (uint16_t)meet, b.top = (uint16_t)top, b.foot = (uint16_t)foot, b.end = (uint16_t)last;
-        b.light = (uint8_t)LITE[(TURNED[o] + (DIR_[k] >> 4)) & 255], b.way = (int16_t)(DIR_[k] + (a.spin & 4095)), b.cell = (int16_t)(p * CELLS + j);
+        b.light = (uint8_t)LITE[TURNED[o] + (DIR_[k] >> 4)], b.way = (int16_t)(DIR_[k] + (a.spin & 4095)), b.cell = (int16_t)(p * CELLS + j);
       }
     }
   }
   const int32_t part[4] = {(32 - vx) & 63, (32 - vy) & 63, (vx - 32) & 63, (vy - 32) & 63};  // the LEDs are this much off whole steps from the eye
   for (int32_t i = 0; i < SPOKES; i++) {  // from the furthest to the nearest
+    if (stop_[i] < 0) continue;
     const int32_t side = i < 2 * KX ? 0 : i < 2 * KX + 2 * KY ? 1 : i < 4 * KX + 2 * KY ? 2 : 3, all = least(STEPS, (stop_[i] >> 6) + 1), f = 63 - part[side];
+    work += count_[i];
     uint8_t* const o = SEEN + i * STEPS;
     for (int32_t d = 0; d < all; d++) o[d] = (uint8_t)NONE;
     for (int32_t c = count_[i] - 1; c >= 0; c--) {
       const Meeting& b = met[i * MANY + c];
-      const int32_t d0 = (b.foot + f + 1) >> 6, d1 = least(all, (b.top + f) >> 6), d2 = most_(0, (b.top + f + 72) >> 6), d3 = least(all, (b.end + f - 72) >> 6);
+      const int32_t d0 = (b.foot + f + 1) >> 6, d1 = least(all, (b.top + f) >> 6), d3 = least(all, (b.end + f - 72) >> 6);
       for (int32_t d = d0; d < d1; d++) o[d] = (uint8_t)c;
-      for (int32_t d = d2; d < d3; d++) o[d] = (uint8_t)(c + 8);
+      for (int32_t d = most_(0, (b.top + f) >> 6); d < d3; d++) o[d] = (uint8_t)(c + 8);
     }
-  }
-}
-static inline void look(int32_t x, int32_t k, int32_t m, int32_t inv, int32_t zi) {  // whose side an LED sees, and how light it is
-  const int32_t c = SEEN[k * STEPS + (m >> 6)];
-  if (c == NONE) return;
-  const Meeting* b = met + k * MANY + (c & 7);
-  if (c > 7) { id_[x] = b->who, lit_[x] = SIDE_[col_[order[b->who]].c0 * 64 + 24]; return; }
-  for (const Meeting* const e = met + k * MANY + count_[k]; b < e; b++) {
-    if (m >= b->top || m <= b->foot) continue;
-    const Column& a = col_[order[b->who]];
-    const int32_t deep = clip(((((b->meet * inv) >> 10) - 4096) * zi) >> 16, a.down, 256);
-    int32_t li = b->light;
-    if (wind) {  // it has turned by the time the line gets there
-      const int32_t o = b->cell + ((((b->way - ((wind * deep) >> 8)) * petals_) >> 6) & 63);
-      if (INTO[o] == NO_) continue;
-      li = LITE[(TURNED[o] + (DIR_[k] >> 4)) & 255];
-    }
-    id_[x] = b->who, lit_[x] = SIDE_[(a.up > 256 - deep ? a.c1 : a.c0) * 64 + clip((((256 - FOG[deep]) * (66 + li)) >> 10) - (most_(0, 24 - deep + a.down) >> 1), 0, 63)];
-    return;
   }
 }
 static void paint(int32_t y0, int32_t y1) {
-  const int32_t zi = z_ > 7 ? 1048576 / z_ : 0;
-  for (int32_t x = 0; x < W_; x++) INV[x] = 4194304 / most_(8, mag(x * 64 + 32 - vx));
+  const int32_t zi = z_ > 7 ? 1048576 / z_ : 0, wound = wind, n = petals_, vx_ = vx;
+  const int8_t* const edge = EDGE;
+  const uint8_t *const tone = TONE, *const seen = SEEN;
+  const Meeting* const all = met;
+  const int16_t* const turned = TURNED;
+  for (int32_t x = 0; x < W_; x++) INV[x] = 4194304 / most_(8, mag(x * 64 + 32 - vx_));
+  const auto look = [=](uint32_t* out, int32_t x, int32_t k, int32_t m, int32_t inv) {  // whose side an LED sees, and how light it is
+    const int32_t c = seen[k * STEPS + (m >> 6)];
+    if (c == NONE) return;
+    const Meeting& b = all[k * MANY + (c & 7)];
+    const Wall& a = wall[b.who];
+    id_[x] = b.who;
+    if (c > 7) { out[x] = a.old[24]; return; }
+    const int32_t deep = clip(((((b.meet * inv) >> 10) - 4096) * zi) >> 16, a.down, 256);
+    int32_t li = b.light;
+    if (wound) {  // it has turned by the time the line gets there
+      li = LITE[turned[b.cell + ((((b.way - ((wound * deep) >> 8)) * n) >> 6) & 63)] + (DIR_[k] >> 4)];
+    }
+    out[x] = (a.up > 256 - deep ? a.fresh : a.old)[clip((((256 - FOG[deep]) * (66 + li)) >> 10) - (most_(0, 24 - deep + a.down) >> 1), 0, 63)];
+  };
   for (int32_t y = y0; y < y1; y++) {
     const int32_t Y = y * 64 + 32, ey = Y - vy, my = mag(ey), iy = 4194304 / most_(8, my);
-    for (int32_t x = 0; x < W_; x++) row_[x] = 0, left_[x] = 256, id_[x] = (uint8_t)NONE;
+    uint32_t* const out = px_ + y * W_;
+    int32_t edges = 0;
+    for (int32_t x = 0; x < W_; x++) out[x] = ground, left_[x] = 256, id_[x] = NONE;
     if (zi) {  // whose side: the spokes that run more across than down to the left, the ones that run more down, and the ones to the right
-      const int32_t xl = clip((vx - my + 31) >> 6, 0, W_), xr = clip((vx + my + 31) >> 6, xl, W_), dy = (ey > 0 ? -KY : KY) * iy, ky = ey > 0 ? 2 * KX + KY : 4 * KX + 3 * KY;
-      for (int32_t x = 0; x < xl; x++) look(x, 3 * KX + 2 * KY + ((-ey * KX * INV[x]) >> 22), vx - x * 64 - 32, INV[x], zi);
-      for (int32_t x = xl; x < xr; x++) look(x, ky + (((x * 64 + 32 - vx) * dy) >> 22), my, iy, zi);
-      for (int32_t x = xr; x < W_; x++) look(x, KX + ((ey * KX * INV[x]) >> 22), x * 64 + 32 - vx, INV[x], zi);
+      const int32_t xl = clip((vx_ - my + 31) >> 6, 0, W_), xr = clip((vx_ + my + 31) >> 6, xl, W_), dy = (ey > 0 ? -KY : KY) * iy, ky = ey > 0 ? 2 * KX + KY : 4 * KX + 3 * KY;
+      for (int32_t x = 0; x < xl; x++) look(out, x, 3 * KX + 2 * KY + ((-ey * KX * INV[x]) >> 22), vx_ - x * 64 - 32, INV[x]);
+      for (int32_t x = xl; x < xr; x++) look(out, x, ky + (((x * 64 + 32 - vx_) * dy) >> 22), my, iy);
+      for (int32_t x = xr; x < W_; x++) look(out, x, KX + ((ey * KX * INV[x]) >> 22), x * 64 + 32 - vx_, INV[x]);
     }
-    for (int32_t q = 0; q < n_; q++) {  // the flowers
+    for (int32_t i = 0; i < shown_; i++) {  // the flowers
+      const int32_t q = top_[i];
       const Column& a = col_[order[q]];
       const int32_t dy = mag(Y - a.yt);
-      if (!a.shown || dy >= a.rt) continue;
+      if (dy >= a.rt) continue;
       const int32_t at = a.at, aa = a.aa, c = a.c, e = a.e, wide = over8(CHORD[least(25, (dy * at) >> 14)], aa) + 40, xs = most_(0, (a.xt - wide + 31) >> 6), xe = least(W_ - 1, (a.xt + wide - 32) >> 6);
-      const int32_t lx = (xs * 64 + 32 - vx) * at + (vx - a.x) * 256, ly = ey * at + (vy - a.y) * 256, du = (at * c) >> 8, dv = (at * e) >> 8, far = least(126, (at >> 5) + 6), k = a.up - 256 + a.down, k2 = k <= 0 ? 0 : k > 103 ? 1 << 30 : 16 * k * k;
-      const uint32_t* const paint_ = hue + a.hue;
+      const int32_t lx = (xs * 64 + 32 - vx_) * at + (vx_ - a.x) * 256, ly = ey * at + (vy - a.y) * 256, du = (at * c) >> 8, dv = (at * e) >> 8, far = least(126, (at >> 5) + 6), k = a.up - 256 + a.down, k2 = k <= 0 ? 0 : k > 103 ? 1 << 30 : 16 * k * k;
       const bool fresh = k2 >> 30, both = k2 && !fresh;
+      const uint32_t *const paint_ = hue + a.hue, *const now = paint_ + (fresh ? 17 : 0);
       int32_t u = ((lx >> 4) * c - (ly >> 4) * e) >> 10, v = ((lx >> 4) * e + (ly >> 4) * c) >> 10;
       for (int32_t x = xs; x <= xe; x++, u += du, v += dv) {
-        const int32_t rem = left_[x];
-        if (!rem || id_[x] < q) continue;
-        const int32_t o = ((v >> 13) + 59) * G_ + (u >> 13) + 59, g = EDGE[o], tn = TONE[o];
+        if (id_[x] < q) continue;  // something nearer is in the way
+        const int32_t o = ((v >> 13) + 59) * G_ + (u >> 13) + 59, g = edge[o];
         if (g > far) continue;
-        uint32_t col = paint_[tn + (fresh ? 17 : 0)];
+        const int32_t tn = tone[o], rem = left_[x];
+        uint32_t col = now[tn];
         if (!tn || both) {  // in the middle of it, or the new paint is spreading
           const int32_t d2 = (u >> 10) * (u >> 10) + (v >> 10) * (v >> 10), p = d2 < k2 ? 17 : 0;
           col = paint_[p + tn];
           if (d2 < 14000) col = blend(paint_[p + 16], col, clip((((d2 - 11025) * 5 * aa) >> 14) + 128, 0, 256));
         }
-        if (g < -far && rem == 256) { row_[x] = col, left_[x] = 0; continue; }
+        if (g < -far && rem == 256) { out[x] = col, id_[x] = -1; continue; }
         int32_t f = 256;
         if (g >= -far) {  // near enough to the edge to work it out between four cells
           const int32_t u1 = u - 4096, v1 = v - 4096, fu = (u1 >> 5) & 255, fv = (v1 >> 5) & 255;
-          const int8_t* const o1 = EDGE + ((v1 >> 13) + 59) * G_ + (u1 >> 13) + 59;
+          const int8_t* const o1 = edge + ((v1 >> 13) + 59) * G_ + (u1 >> 13) + 59;
           const int32_t g0 = o1[0] * 256 + (o1[1] - o1[0]) * fu, g1 = o1[G_] * 256 + (o1[G_ + 1] - o1[G_]) * fu;
           f = clip(128 - (((g0 + (((g1 - g0) * fv) >> 8)) * aa) >> 12), 0, 256);
         }
         const int32_t m = (f * rem) >> 8;
-        row_[x] += dim(col, m), left_[x] = rem - m < 6 ? 0 : rem - m;
+        if (!m) continue;
+        if (rem == 256) row_[x] = 0, edge_[edges++] = (uint8_t)x;
+        row_[x] += dim(col, m), left_[x] = rem - m;
+        if (rem - m < 6) left_[x] = 0, id_[x] = -1;
       }
     }
-    uint32_t* const o = px_ + y * W_;
-    for (int32_t x = 0; x < W_; x++) o[x] = left_[x] ? row_[x] + dim(id_[x] == NONE ? ground : lit_[x], left_[x]) : row_[x];
+    for (int32_t i = 0; i < edges; i++) { const int32_t x = edge_[i]; out[x] = row_[x] + dim(out[x], left_[x]); }  // behind the edges of the flowers
   }
 }
 
-void draw() {  // a picture takes two frames, and shows when both halves are there
+static void show() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!made) { PFCanvas::present(); return; }
-  const bool whole = !n_;
-  if (half_) paint(HALF_, H_);
-  else if (whole) plan(), paint(0, H_);
   const uint32_t* o = px_;
   for (int32_t y = 0; y < H_; y++) for (int32_t x = 0; x < W_; x++, o++) PFCanvas::setPixel(x, y, (uint8_t)(*o >> 16), (uint8_t)(*o >> 8), (uint8_t)*o);
-  if (half_ || whole) half_ = false;
-  else plan(), paint(0, HALF_), half_ = true;
   PFCanvas::present();
+}
+
+void draw() {  // a picture takes two frames, or three when there is a lot in it, and shows when all of it is there
+  if (!made) { PFCanvas::setFrame(FRAME_W, FRAME_H); PFCanvas::present(); return; }
+  if (!n_) plan(), paint(0, H_), show();
+  else if (stage == 2) paint(cut, H_), show(), stage = 0;
+  else {
+    show();
+    if (stage) { paint(0, 64), cut = 64, stage = 2; return; }
+    plan();
+    if (work > 1450) stage = 1;
+    else paint(0, 42), cut = 42, stage = 2;
+  }
 }
 }  // namespace HiddenDepths
