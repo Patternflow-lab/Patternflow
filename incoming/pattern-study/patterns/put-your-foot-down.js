@@ -1,29 +1,56 @@
 // ===== Patternflow pattern =====
 // Title:   Put Your Foot Down
 // Family:  underfoot
-// Fabric:  soles
+// Idea:    You are lying under a glass floor, and somebody is dancing on it. A foot in the air is only its shadows, a blue one and a pink one, because two coloured lamps hang over the floor and each throws its own. They run together as the foot comes down, and where they meet there is a sole, pressed flat on the glass with every ridge of its tread sharp. It lands on the heel and leaves off the toe. After two or three dances they walk off over the edge, and whoever is next has started across before the last foot is gone: trainers first, then a cat, then somebody with no shoes on, then boots
+// Author:  patternflow-lab
+// Date:    2026-12-27
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: original, pattern round 745; two coloured lamps whose shadows part and meet were in round 733's Ring the Changes, and what is near the glass being sharp and what is far from it a blur in round 435's Frosted Pane
+// Round:   745
+// ===============================
 // @matrix 64x128
 // @knobs Toes=-1..1, Feet=0..4, Stomp=-1..1, Shoes=0..1
+// Buttons: K1 tap makes them leap with a half turn, and changes the lamps
+//
+// Knob 1: how they stand, from pigeon-toed, through straight, to toes flung out
+// Knob 2: how many feet, from one that is longer than the panel, through a pair, to four pairs
+// Knob 3: how high they step, from a shuffle that hardly leaves the glass to stamping
+// Knob 4: what is on the feet. The next pair comes on from the heel up
+//
+// A sole is a picture, 64 by 128, drawn once: how far each texel is from the
+// outline, and whether there is rubber there. A foot on the panel is that picture turned,
+// moved and scaled, and so is each of its shadows, because the shadow of a flat thing on a
+// flat floor is the same thing sheared. All that changes with the height is how
+// wide the edge is, so one lookup gives a sharp sole on the glass and a soft
+// shadow from up in the air.
+//
+// The ground is what the two lamps make together. A shadow takes one of them away, and
+// what is left is the other one's colour.
+//
+// A foot that is down stays where it is, as in walking, and only the other one moves.
+// The first draft turned both with the body, and the treads sliding by flashed
+// over half the panel. A tread that does slide goes soft.
+//
+// Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, TICK = 8333, TX = 64, TY = 128, OX = 32, OY = 20; // a tick is in microseconds, 120 a second; the picture of a sole, one texel to an LED at full size, and where its heel is in it
 const CP = [ // the outlines of four left feet from heel to toe, 13 points each: how far up, where its middle is and half its width, both in 16ths
   0, 0, 0, 2, 0, 104, 7, 0, 170, 14, 0, 189, 24, -10, 176, 36, -26, 154, 46, -22, 170, 56, -5, 208, 64, 10, 224, 72, 19, 211, 79, 27, 173, 84, 33, 118, 88, 38, 0,
-  0, 0, 0, 2, 0, 84, 7, -2, 136, 14, -4, 150, 24, -20, 126, 34, -44, 92, 44, -46, 98, 54, -28, 138, 62, -10, 184, 68, 0, 196, 74, 4, 178, 78, 0, 128, 81, -4, 0,
-  0, 0, 0, 1, 0, 64, 4, 0, 88, 9, 0, 84, 18, -8, 66, 30, -24, 56, 42, -26, 74, 52, -10, 124, 61, 8, 158, 69, 20, 150, 78, 34, 102, 86, 46, 48, 94, 54, 0,
+  18, 0, 0, 19, 0, 70, 22, 0, 130, 26, 0, 168, 32, 0, 200, 38, 0, 220, 45, 0, 232, 52, 0, 234, 58, 0, 226, 64, 0, 204, 69, 0, 160, 73, 0, 90, 75, 0, 0,
+  0, 0, 0, 2, 0, 90, 7, -2, 148, 14, -4, 166, 24, -14, 150, 34, -30, 126, 44, -32, 130, 54, -20, 160, 62, -8, 194, 68, 0, 204, 74, 4, 184, 78, 0, 132, 81, -4, 0,
   0, 0, 0, 1, 0, 128, 4, 0, 192, 20, 0, 204, 30, -8, 180, 38, -14, 164, 48, -12, 178, 58, 0, 222, 68, 12, 240, 79, 18, 232, 86, 22, 196, 91, 24, 130, 93, 26, 0,
 ];
-const PAD = [112, 1356, 82, 16, 1416, 54, -58, 1390, 50, -124, 1328, 46, -172, 1244, 42]; // the toes of the bare one: across, up and how big, in 16ths
-const LAMPS = [0xf05a5a, 0x0018dc, 0xc89600, 0x006e14, 0x5014f0, 0x00b43c, 0xf01ea0, 0x3c5000]; // two lamps to a set, and what they make together is the ground
-const SHOES = [ // the sole, the heel and the tread: a trainer, a bare foot, a pump and a boot
+const TOES = [112, 1356, 82, 16, 1416, 54, -58, 1390, 50, -124, 1328, 46, -172, 1244, 42, 152, 1068, 102, 60, 1216, 114, -60, 1216, 114, -152, 1068, 102]; // five for the bare foot and four for the cat: across, up and how big, in 16ths
+const LAMPS = [0xf01e74, 0x0064d2, 0x5014f0, 0x00b43c, 0x3c9600, 0x005a78, 0x7800c8, 0x005ae6]; // two lamps to a set, and what they make together is the ground
+const SHOES = [ // the sole, the heel and the tread: a trainer, a cat, a bare foot and a boot
   0x141c78, 0xffb400, 0xfff4dc,
-  0xf01eb0, 0xf01eb0, 0xffdcaa,
-  0xffb400, 0x141c78, 0x141c78,
+  0xffbe00, 0xffbe00, 0xf01e96,
+  0x6e14dc, 0x6e14dc, 0xffdc96,
   0x008c5a, 0x5a1ea0, 0xffb4d2,
 ];
 const SIZE = [448, 346, 282, 176, 122], LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
-const HX = 14 * 256 + 100, REST = -1;
+const HX = 14 * 256 + 100;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const over = (a, b) => Math.trunc(a / b);
-const mul = (a, b) => Math.floor((a * b) / 4096);
 const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
 const root = (v) => { let r = 0; for (let b = 32768; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b; return r; };
 const half = (i) => { const v = i * (2048 - i); return Math.floor((v * 65536) / (5242880 - v)); }; // Bhaskara's sine, Q14, half a turn in 2048
@@ -35,10 +62,15 @@ const ints = (n) => new Int32Array(n);
 const gap = new Uint8Array(TX * TY * 4), tread = new Uint8Array(TX * TY * 4), SOFT = new Uint8Array(1025); // for each of the four, how far a texel is from its edge, in quarters and 128 on it, less inside; its tread; and a soft edge
 function lug(style, x, y, d) { // is there rubber here. All in 16ths, x from the middle and y from the heel, d in from the edge
   const c = x < 5 ? 5 - x : x - 5, m = (v, n) => ((v % n) + n) % n, far = (a, b) => root((x - a) * (x - a) + (y - b) * (y - b));
-  if (style === 1) { // skin: a whorl on the ball, another on the heel and a dab on every toe
+  if (style === 2) { // skin: a whorl on the ball, another on the heel and a dab on every toe
     if (d < 22) return 0;
     if (y > 1296) return 1;
     return y > 700 ? (m(far(24, 1040) + 20, 72) < 32 ? 1 : 0) : y < 400 ? (m(far(0, 190) + 20, 72) < 32 ? 1 : 0) : 0;
+  }
+  if (style === 1) { // pads
+    if (far(0, 790) < 118 || far(-94, 680) < 88 || far(94, 680) < 88 || far(0, 660) < 70) return 1;
+    for (let k = 15; k < 27; k += 3) if (far(TOES[k], TOES[k + 1]) < TOES[k + 2] - 42) return 1;
+    return 0;
   }
   if (d < 34) return 0;
   if (style === 0) {
@@ -48,26 +80,25 @@ function lug(style, x, y, d) { // is there rubber here. All in 16ths, x from the
     const z = m(x + 640, 144) - 72;
     return m(y + (((z < 0 ? -z : z) * 230) >> 8), 84) < 42 ? 1 : 0;
   }
-  if (style === 2) return y < 150 ? 1 : y > 760 && y < 1300 && m(y, 92) < 46 ? 1 : 0;
   if (d < 104) return m(y, 128) < 88 ? 1 : 0;
   return c < 16 ? 0 : m(y + ((c * 205) >> 8), 176) < 104 ? 1 : 0;
 }
 function make() {
   const mid = ints(TY), wide = ints(TY);
   for (let s = 0; s < 4; s++) {
-    const o = s * 39, len = CP[o + 36], T = s * TX * TY;
-    for (let y = 0, i = 0; y <= len; y++) {
+    const o = s * 39, from = CP[o], len = CP[o + 36], T = s * TX * TY;
+    for (let y = from, i = 0; y <= len; y++) {
       while (i < 11 && y > CP[o + i * 3 + 3]) i++;
       const a = o + i * 3, t = over((y - CP[a]) * 4096, CP[a + 3] - CP[a]), e = ease(t);
       mid[y] = CP[a + 1] + (((CP[a + 4] - CP[a + 1]) * e) >> 12), wide[y] = CP[a + 2] + (((CP[a + 5] - CP[a + 2]) * (i > 1 && i < 11 ? e : t)) >> 12);
     }
     for (let j = 0; j < TY; j++) for (let i = 0; i < TX; i++) {
-      const x = (i - OX) * 16, y = (j - OY) * 16, y1 = clip(j - OY, 0, len);
+      const x = (i - OX) * 16, y = (j - OY) * 16, y1 = clip(j - OY, from, len);
       let best = 1 << 30;
-      for (let k = 0; k <= len; k++) for (let q = -1; q < 2; q += 2) { const u = mid[k] + q * wide[k] - x, v = k * 16 - y, w = u * u + v * v; if (w < best) best = w; }
+      for (let k = from; k <= len; k++) for (let q = -1; q < 2; q += 2) { const u = mid[k] + q * wide[k] - x, v = k * 16 - y, w = u * u + v * v; if (w < best) best = w; }
       let r = root(best);
       if (y1 === j - OY && Math.abs(x - mid[y1]) <= wide[y1]) r = -r;
-      if (s === 1) for (let k = 0; k < 15; k += 3) r = Math.min(r, root((x - PAD[k]) * (x - PAD[k]) + (y - PAD[k + 1]) * (y - PAD[k + 1])) - PAD[k + 2]);
+      if (s === 1 || s === 2) for (let k = s > 1 ? 0 : 15, to = s > 1 ? 15 : 27; k < to; k += 3) r = Math.min(r, root((x - TOES[k]) * (x - TOES[k]) + (y - TOES[k + 1]) * (y - TOES[k + 1])) - TOES[k + 2]);
       gap[T + j * TX + i] = clip(128 + (r >> 2), 0, 255);
       let n = 0;
       if (r <= 0) for (let a = 0; a < 9; a++) n += lug(s, x + ((a % 3) - 1) * 5, y + (over(a, 3) - 1) * 5, -r);
@@ -80,7 +111,7 @@ const F = 8; // feet at most
 const newState = () => ({ acc: 0, first: 1, seed: 0, count: 0, k: ints(4), want: ints(4), clock: 0, kind: 0, at: 0, last: -1, left: 2, turn: 0, veer: 0, b: 66, lamps: 0, was: 0, fade: 256, wait: 0, feet: 0, who: 0,
   x: ints(F), y: ints(F), a: ints(F), x0: ints(F), y0: ints(F), a0: ints(F), x1: ints(F), y1: ints(F), a1: ints(F), t: ints(F), n: ints(F), lift: ints(F), h0: ints(F), p0: ints(F), way: ints(F), h: ints(F), p: ints(F), v: ints(F), shoe: ints(F) });
 const rnd = (s) => hash(s.seed + s.count++);
-const MARCH = 0, TWIST = 1, KICK = 2, TAPS = 3, LEAP = 4, CROSS = 5, SLIP = 6, ROUND = 7, SWAP = 8, DROP = 9, BEATS = [4, 4, 4, 4, 4, 4, 4, 4, 5, 2];
+const MARCH = 0, TWIST = 1, KICK = 2, TAPS = 3, LEAP = 4, CROSS = 5, SLIP = 6, ROUND = 7, SWAP = 8, DROP = 9, BEATS = [4, 4, 4, 4, 4, 4, 4, 4, 5, 1];
 const SLIDE = 0, STEP = 1, TAP = 2, JUMP = 3, FALL = 4, HANG = 5, HEADS = [0, 380, -380, 640, -640, 2048, 1700, -1700];
 const many = (s) => (s.k[1] < 180 ? 1 : s.k[1] < 660 ? 2 : s.k[1] < 900 ? 4 : 8);
 const home = (f) => (f ? HX : -HX);
@@ -104,16 +135,16 @@ function beat(s) { // one beat of a dance
     case TWIST: go(s, f, home(f), 0, i < 2 ? g * 420 : 0, 0, B - 6, SLIDE); break; // toes out over the glass, one and then the other, and in again
     case KICK: go(s, f, home(f) + (i < 2 ? g * 2600 : 0), 0, i < 2 ? g * (320 - ((bend * 240) >> 8)) : 0, 220, B - 3, STEP); break; // toes out, one and then the other, and in again
     case TAPS: go(s, i >> 1, home(i >> 1), 0, 0, 0, B - 4, TAP); break;
-    case LEAP: if (i === 1) { s.turn += s.veer; for (let q = 0; q < 2; q++) go(s, q, home(q), 0, 0, 400, over(B * 9, 4), JUMP); } break;
+    case LEAP: if (i === 1) { s.turn += s.veer; for (let q = 0; q < 2; q++) go(s, q, home(q), 0, 0, 290, over(B * 9, 4), JUMP); } break;
     case CROSS: go(s, f, i < 2 ? -over(home(f), 3) : home(f), i < 2 ? (f ? -20 : 18) * L : 0, i < 2 ? 200 : 0, 256, B - 3, STEP); break; // one across the other and back
     case SLIP: if (i > 1) go(s, f, home(f), 0, 0, 230, B - 3, STEP); else for (let q = 0; q < 2; q++) go(s, q, home(q), (q === f ? 14 : -14) * L, 0, 0, B - 6, SLIDE); break; // the splits, one way and the other
     case ROUND: if (!i) go(s, 1, home(1), 0, 0, 300, B * 4 - 6, HANG), go(s, 0, 0, 0, 0, 0, B - 20, SLIDE); else if (i === 1) go(s, 0, 0, 0, 4096, 0, B * 2, SLIDE); else if (i === 3) go(s, 0, home(0), 0, 4096, 0, B - 8, SLIDE); break; // round on one
     case SWAP: { // off over the edge, and before the last foot is gone somebody else is stepping on
-      const near = () => 44 - ((Math.abs(sine(s.turn)) * 14) >> 14); // the panel is half as wide as it is tall
-      if (i < 2) go(s, f, home(f), (near() + i * 80) * L, 0, 280, B - 2, STEP);
+      const reach = () => 44 - ((Math.abs(sine(s.turn)) * 14) >> 14); // the panel is half as wide as it is tall
+      if (i < 2) go(s, f, home(f), (reach() + i * 80) * L, 0, 280, B - 2, STEP);
       else if (i === 2) {
         go(s, 0, home(0), 200 * L, 0, 280, B - 2, STEP);
-        s.turn = HEADS[rnd(s) & 7], s.who++, relamp(s), put(s, 1), go(s, 1, home(1), -near() * L, 0, 200, B - 22, STEP);
+        s.turn = HEADS[rnd(s) & 7], s.who++, relamp(s), put(s, 1), go(s, 1, home(1), -reach() * L, 0, 200, B - 22, STEP);
       } else { if (i === 3) put(s, 0); go(s, i & 1 ^ 1, home(i & 1 ^ 1), 0, 0, 280, B - 2, STEP); }
       break;
     }
@@ -135,17 +166,17 @@ function pick(s) { // what comes next: two dances, or three, and then they walk 
 function enter(s) { // they come down out of nowhere, the left foot first
   s.feet = many(s), s.kind = DROP, s.at = 0, s.clock = 0, s.left = 2, s.turn = 0;
   for (let f = 0; f < 2; f++) put(s, f), each(s, f, (i, m) => { s.x[i] = s.feet < 2 ? over(home(f), 5) : home(f) * m, s.y[i] = 0, s.h[i] = 1500, s.p[i] = 0; });
-  go(s, 0, home(0), 0, 0, 300, 34, FALL), go(s, 1, home(1), 0, 0, 560, 72, FALL);
+  go(s, 0, home(0), 0, 0, 170, 40, FALL), go(s, 1, home(1), 0, 0, 560, 72, FALL);
 }
 function step(s) {
   for (let i = 0; i < 4; i++) { const d = s.want[i] - s.k[i]; s.k[i] += d >> 3 || (d > 0 ? 1 : 0); }
   if (many(s) !== s.feet) enter(s);
   if (++s.clock >= s.b) {
-    s.clock = 0, s.b = 66 + (s.kind === SWAP ? 6 : 0) + (s.k[2] > 0 ? (s.k[2] * 26) >> 8 : 0) + (s.feet < 2 ? 14 : 0); // a high step takes longer, and so does a big foot
+    s.clock = 0, s.b = 66 + (s.kind === SWAP ? 6 : 0) + (s.k[2] > 0 ? (s.k[2] * 26) >> 8 : 0) + (s.feet < 2 ? 14 : s.feet > 2 ? 12 : 0); // a high step takes longer, and so does a big foot
     if (++s.at >= BEATS[s.kind]) pick(s);
     beat(s);
   }
-  s.wait++;
+  if (s.wait < 999) s.wait++;
   if (s.fade < 256) s.fade += 8;
   const high = s.k[2] < 0 ? 256 + ((s.k[2] * 236) >> 8) : 256 + ((s.k[2] * 330) >> 8);
   for (let i = 0; i < s.feet; i++) {
@@ -168,7 +199,7 @@ function step(s) {
         else {
           const m = way === FALL ? 0 : way === HANG ? 700 : 2048, up = u < m, q = up ? 4096 - over(u * 4096, m) : over((u - m) * 4096, 4096 - m);
           const fall = 4096 - clip(w * 5, 0, 4096), z = way === HANG && !up ? 4096 - ((fall * fall) >> 12) : 4096 - ((q * q) >> 12);
-          s.h[i] = (((s.lift[i] * z) >> 12) * high) >> 8;
+          s.h[i] = (((s.lift[i] * z) >> 12) * (way === JUMP ? Math.max(high, 150) : high)) >> 8; // a leap is a leap
           s.p[i] = way === STEP ? (((up ? -170 : 170) * sine(q >> 1)) >> 14) * high >> 8 : 0; // off the toe and on to the heel
         }
         const q0 = 4096 - clip(u * 3, 0, 4096); // sent off before it was down, it comes on from where it is
@@ -192,7 +223,7 @@ export function update(dt, input, params) {
 }
 
 const near = ints(W), far = ints(W), row = new Uint32Array(W), REC = ints(256), WEAR = ints(256); // what is left of either lamp along a row; the row itself; and how soft and how strong a shadow is by the height
-const still = ints(F), a11 = ints(F * 3), a12 = ints(F * 3), a21 = ints(F * 3), a22 = ints(F * 3), cx = ints(F * 3), cy = ints(F * 3), z0 = ints(F), zv = ints(F), use = ints(F * 3);
+const still = ints(F), a11 = ints(F * 3), a12 = ints(F * 3), a21 = ints(F * 3), a22 = ints(F * 3), cx = ints(F * 3), cy = ints(F * 3), use = ints(F * 3);
 let x0 = 0, x1 = 0;
 function span(u, du, top) { // the LEDs of a row where u is on the picture
   if (!du) { if (u < 0 || u >= top) x1 = -1; return; }
@@ -205,9 +236,10 @@ export function draw(display, params) {
   const size = ((SIZE[ki] + (((SIZE[ki + 1] - SIZE[ki]) * (kk - ki * 256)) >> 8)) * (256 - ((bend * 44) >> 8))) >> 8; // 256ths of an LED to a texel
   const toes = (k1 * 290) >> 8, n = s.feet;
   const A = blend(LAMPS[s.was * 2], LAMPS[s.lamps * 2], s.fade), B = blend(LAMPS[s.was * 2 + 1], LAMPS[s.lamps * 2 + 1], s.fade);
-  const kt = s.k[3] <= 15 ? 0 : (s.k[3] - 15) * 3.1875 | 0, set = Math.min(3, kt >> 8), cut = set > 2 ? 0 : ((kt & 255) * 104) >> 8; // the next pair comes on from the heel up
+  const kt = s.k[3] <= 15 ? 0 : ((s.k[3] - 15) * 51) >> 4, set = Math.min(3, kt >> 8), cut = set > 2 ? 0 : ((kt & 255) * 104) >> 8; // the next pair comes on from the heel up
   for (let i = 0; i < n; i++) {
-    const d = i >> 1; still[i] = 256 - clip(((s.v[i] >> 4) - 16) * 3, 0, 226); // a tread that goes by is a blur
+    const d = i >> 1;
+    still[i] = 256 - clip(((s.v[i] >> 4) - 16) * 3, 0, 226); // a tread that goes by is a blur
     const face = n > 2 && !(d & 1) ? 2048 : 0, m = i & 1 ? 1 : -1, cb = face ? -16384 : 16384, c = sine(s.a[i] + 1024), e = sine(s.a[i]);
     const wide = n > 1 ? m * ((Math.abs(sine(toes)) * 26) >> 6) : 0; // toes in or out need room
     const px = s.x[i] + ((wide * c) >> 14), py = s.y[i] - ((wide * e) >> 14), ang = s.a[i] + m * toes + face, ca = sine(ang + 1024), sa = sine(ang);
@@ -215,7 +247,6 @@ export function draw(display, params) {
     const X = mx * 256 + (((px * cb) >> 14) * size >> 8), Y = my * 256 + ((-(py * cb) >> 14) * size >> 8);
     const ux = (-m * ca * size) >> 10, uy = (-m * sa * size) >> 10, vx = (sa * size) >> 10, vy = (-ca * size) >> 10; // LEDs to a texel, Q12
     const p = s.p[i], pivot = p > 0 ? OY + 10 : OY + 66; // it turns on its heel or on its toe
-    z0[i] = s.h[i] * 16 - p * pivot * 16 / 64 | 0, zv[i] = p; // the height, 256ths, of texel v is (z0 * 4 + v * p) / 64... kept in 16ths
     for (let q = 0; q < 3; q++) { // the sole, and the shadow each lamp throws of it. A leaning sole's shadow is only sheared, so all three are straight lines through the same picture
       const j = i * 3 + q, ox = q ? (q > 1 ? 17 : -17) * size : 0, oy = q ? 8 * size : 0; // LEDs a height of one moves the shadow, 256ths
       const grow = q ? 256 + (Math.min(1400, s.h[i]) * 40 >> 8) : 256;
@@ -229,7 +260,7 @@ export function draw(display, params) {
     }
   }
   const aa = over(180 * 256, size); // half an LED's worth of edge, in 256ths of a texel
-  for (let i = 0; i < 256; i++) REC[i] = over(1 << 22, aa + i * 8 * 7), WEAR[i] = 256 - Math.min(160, i * 2); // by 8ths of a height... 
+  for (let i = 0; i < 256; i++) REC[i] = over(1 << 22, aa + Math.min(i, 60) * 56), WEAR[i] = 256 - Math.min(160, i * 2); // by the 32nd of a full height
   const order = [0, 1, 2, 3, 4, 5, 6, 7].slice(0, n).sort((a, b) => s.h[b] + Math.abs(s.p[b]) - s.h[a] - Math.abs(s.p[a]) || a - b);
   for (let y = 0; y < H; y++) {
     const da = (y - 26) * (y - 26), db = (y - 50) * (y - 50);
@@ -239,30 +270,30 @@ export function draw(display, params) {
     let U = 0, V = 0;
     const look = (T, o) => { const p = o * TX * TY + (V >> 12) * TX + (U >> 12), fu = (U >> 4) & 255, fv = (V >> 4) & 255; return ((T[p] * (256 - fu) + T[p + 1] * fu) * (256 - fv) + (T[p + TX] * (256 - fu) + T[p + TX + 1] * fu) * fv) >> 8; }; // 256ths
     for (let i = 0; i < n; i++) for (let q = 1; q < 3; q++) {
-      const j = i * 3 + q, on = q > 1 ? far : near;
+      const j = i * 3 + q, on = q > 1 ? far : near, p = s.p[i], heel = p > 0 ? OY + 10 : OY + 66;
       if (!use[j]) continue;
       begin(j);
       for (let x = x0; x <= x1; x++, U += a11[j], V += a21[j]) {
-        const z = Math.max(0, s.h[i] + (((V >> 12) - (s.p[i] > 0 ? OY + 10 : OY + 66)) * s.p[i] >> 6)), g = look(gap, ((V >> 12) - OY < cut ? set + 1 : set) + s.shoe[i] & 3) - 32768, r = REC[Math.min(255, z >> 3)];
+        const z = Math.max(0, s.h[i] + (((V >> 12) - heel) * p >> 6)), g = look(gap, ((V >> 12) - OY < cut ? set + 1 : set) + s.shoe[i] & 3) - 32768, r = REC[Math.min(255, z >> 3)];
         const e = clip(512 - (g * r >> 15), 0, 1024);
         if (e) on[x] = on[x] * (256 - (SOFT[e] * WEAR[Math.min(255, z >> 3)] >> 8)) >> 8;
       }
     }
     for (let x = 0; x < W; x++) {
       const a = near[x], b = far[x];
-      row[x] = (Math.min(255, 10 + (((A >> 16) * a + (B >> 16) * b) >> 8)) << 16) | (Math.min(255, 4 + ((((A >> 8) & 255) * a + ((B >> 8) & 255) * b) >> 8)) << 8) | Math.min(255, 56 + (((A & 255) * a + (B & 255) * b) >> 8));
+      row[x] = (Math.min(255, 10 + (((A >> 16) * a + (B >> 16) * b) >> 8)) << 16) | (Math.min(255, 4 + ((((A >> 8) & 255) * a + ((B >> 8) & 255) * b) >> 8)) << 8) | Math.min(255, 40 + (((A & 255) * a + (B & 255) * b) >> 8));
     }
     for (const i of order) {
-      const j = i * 3;
+      const j = i * 3, p = s.p[i], heel = p > 0 ? OY + 10 : OY + 66;
       if (!use[j]) continue;
       begin(j);
       for (let x = x0; x <= x1; x++, U += a11[j], V += a21[j]) {
-        const v = V >> 12, z = Math.max(0, s.h[i] + ((v - (s.p[i] > 0 ? OY + 10 : OY + 66)) * s.p[i] >> 6));
+        const v = V >> 12, z = Math.max(0, s.h[i] + ((v - heel) * p >> 6));
         if (z > 134) continue;
         const st = (v - OY < cut ? set + 1 : set) + s.shoe[i] & 3, g = look(gap, st) - 32768, e = clip(512 - (g * REC[z >> 3] >> 15), 0, 1024);
         if (!e) continue;
-        const c = ((256 - Math.min(256, z * 3)) * still[i]) >> 8, t = look(tread, st) >> 8, w = (24 * (256 - c) + t * c) >> 8;
-        const rim = clip(256 + (g >> 2 >> 2), 0, 256) >> 2, q = st * 3;
+        const c = ((256 - Math.min(256, z * 3)) * (st === 1 ? 130 + (still[i] * 126 >> 8) : still[i])) >> 8, t = look(tread, st) >> 8, w = (24 * (256 - c) + t * c) >> 8;
+        const rim = clip(256 + (g >> 3), 0, 256) * 5 >> 3, q = st * 3;
         const col = blend(blend(v < OY + 30 ? SHOES[q + 1] : SHOES[q], 0, rim), SHOES[q + 2], w);
         row[x] = blend(row[x], col, SOFT[e] * Math.min(256, 300 - z * 2) >> 8);
       }
