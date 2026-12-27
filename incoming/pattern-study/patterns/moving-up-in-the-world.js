@@ -1,0 +1,178 @@
+// ===== Patternflow pattern =====
+// Title:   Moving Up in the World
+// Family:  risingslab
+// Idea:    A tall pile of fat coloured slabs. One in the middle is nudged, waits, and slides out, and those over it drop. The same slab comes back down on the very top, lying another way, and everyone under it turns to lie as it does, one after another, all the way down
+// Author:  patternflow-lab
+// Date:    2026-12-27
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: Jenga, where a block is drawn out of the middle and laid on the top, and the ceramic totems Ettore Sottsass piled up out of fat coloured rounds. Pattern round 740
+// Round:   740
+// ===============================
+// @matrix 64x128
+// @knobs Twist=-1..1, Slabs=0..4, Waist=-1..1, Paint=0..1
+// Buttons: K1 tap sends the next one up now
+//
+// Knob 1: how far each slab lies turned from the one over it, from a screw one way through straight to a screw the other
+// Knob 2: how thick a slab is, from six fat blocks to a pile of thin boards
+// Knob 3: the shape of the pile, from drawn in at the waist through straight to a steeple
+// Knob 4: the paint, new colours running down from the top: yellow, sky, pink, mint and violet behind it
+//
+// The slabs are drawn a slice of a column at a time, the top one first, and
+// what a slab hides is never painted. The shadow on the wall is the outline of
+// the pile itself, set over to the right and down.
+//
+// What the slabs do is a rule each keeps with its neighbours: fall until you lie
+// on the one below, and turn as the one above has turned. Nothing is timed but
+// the nudge.
+
+const W = 64, H = 128, TICK = 16667, SUB = 4, N = 32, TURN = 262144; // a tick is in microseconds, 60 a second; slices to an LED, slabs kept, and a full turn
+const REST = 21 * 16, SHIFT = 9 * SUB, FALL = 15 * 16, CUTS = N + 4; // where the top of the pile is, 16ths of an LED, how far aside its shadow falls, slices, and how far down
+const TINTS = 5, PAINT = [ // the ground, the ground in shade, then the top, the light side and the dark side of five slabs
+  0xffcc3c, 0xf49c1c, 0xffa0c8, 0xff5c9c, 0xc0247c, 0xffffff, 0xfff0e0, 0xdcb0dc, 0x7098ff, 0x2c54f4, 0x1c2ca4, 0xff9068, 0xff4a2c, 0xb41c3c, 0x8cf4d0, 0x2cc8a0, 0x0c7c84,
+  0x80d4ff, 0x3ca0f0, 0xfff090, 0xffd02c, 0xf08c1c, 0xffffff, 0xfff0e8, 0xb8c0f0, 0xff9c88, 0xff5c4c, 0xc02450, 0x5868dc, 0x2838b0, 0x181c70, 0xffb8dc, 0xff80b8, 0xcc3c90,
+  0xff94bc, 0xe8508c, 0xff8470, 0xf03030, 0xa01044, 0xfffce8, 0xffecc0, 0xf0a888, 0xa070ff, 0x6c30e0, 0x3c1498, 0xffc070, 0xff9020, 0xd04818, 0x70ecdc, 0x18b8b0, 0x086c84,
+  0x64e0b4, 0x1cac94, 0xb080ff, 0x7838ec, 0x44189c, 0xfff48c, 0xffdc30, 0xf0981c, 0xffffff, 0xf8fff0, 0xa8d8e0, 0xffa060, 0xff6c1c, 0xc43014, 0xff90c8, 0xff3c90, 0xb41470,
+  0x7850f4, 0x4c20bc, 0xffb060, 0xff8020, 0xd03c20, 0xffa8d8, 0xff64ac, 0xc02888, 0x90f0ff, 0x30c8f4, 0x1478c0, 0xfff490, 0xffdc34, 0xf0901c, 0xffffff, 0xfff0ec, 0xd0b0f0,
+];
+const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
+const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
+const div = (a, b) => Math.trunc(a / b);
+const ints = (n) => new Int32Array(n);
+const newState = () => {
+  const s = { acc: 0, first: 1, k: ints(4), want: ints(4), seed: 1, next: 0, serial: 0, tint: ints(N), ang: ints(N), spin: ints(N), aim: ints(N), up: ints(N), vel: ints(N), seen: ints(N), wave: ints(8), by: ints(8), fly: ints(9), held: 0, late: 0, wait: 0, tapped: 0, sin: ints(1026), RB: ints(H), G: ints(H), cl: ints(CUTS), ch: ints(CUTS), cn: 0, past: Array.from({ length: SHIFT + 1 }, () => ints(CUTS * 2 + 1)), list: Array.from({ length: N + 1 }, () => ints(17)) };
+  for (let i = 0; i <= 512; i++) { const v = i * (512 - i), q = Math.floor((v * 65536) / (327680 - v)); s.sin[i] = q, s.sin[i + 512] = -q; } // Bhaskara's sine, Q14, 1024 to a turn
+  s.sin[1025] = s.sin[1];
+  return s;
+};
+const roll = (s) => { let h = s.seed = (Math.imul(s.seed, 1664525) + 1013904223) | 0; h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); return (h ^ (h >>> 13)) >>> 0; };
+const sine = (s, a) => { const i = (a >> 8) & 1023, t = s.sin; return t[i] + (((t[i + 1] - t[i]) * (a & 255)) >> 8); };
+const thick = (s) => (s.k[1] < 512 ? 4608 - s.k[1] * 5 : 2048 - (((s.k[1] - 512) * 972) >> 9)); // of a slab, 256ths of an LED
+function tintFor(s, a, b) { let t = roll(s) % TINTS; while (t === a || t === b) t = (t + 1) % TINTS; return t; }
+function pull(s) { // one from the middle is drawn out, and will come back down on the top
+  const T = thick(s), r = roll(s), { tint, ang, up, fly: f } = s, lo = clip(div(24 * 256, T), 1, N - 4), many = Math.max(1, div(36 * 256, T));
+  let m = lo + (r & 255) % many;
+  for (let i = 0; i < many; i++) { const j = lo + ((r & 255) + i) % many; if (tint[j - 1] !== tint[j + 1] && tint[j] !== tint[0]) { m = j; break; } } // two of a colour never end up touching
+  const a = ang[m]; let best = 0, most = -1e9;
+  for (let q = 0; q < 4; q++) { const g = a + 32768 + q * 65536, v = Math.abs(sine(s, g + TURN / 4)) + (sine(s, g) >> 1); if (v > most) most = v, best = g; } // the side it goes out by, across and toward the eye
+  f[0] = 1, f[1] = m, f[2] = 0, f[3] = 0, f[5] = 0, f[6] = a, f[7] = tint[m], f[8] = best;
+  for (const v of [tint, ang, s.spin, s.aim, up, s.vel, s.seen]) v.copyWithin(1, 0, m);
+  for (let i = 1; i <= m; i++) up[i] += T;
+  const whole = s.aim[1] & ~(TURN - 1);
+  for (let i = 1; i < N; i++) s.aim[i] -= whole, ang[i] -= whole; // whole turns are let go of
+  const p = s.aim[1] & 0xffff, q = p < 32768 ? 37000 + (r >>> 9) % 15000 : 13500 + (r >>> 9) % 15000, by = q - p - (r & 0x10000000 ? 65536 : 0); // it never comes to rest square to the eye
+  tint[0] = f[7], s.aim[0] = s.aim[1] + by, ang[0] = s.aim[0] + (by > 0 ? 9000 : -9000), s.spin[0] = 0, up[0] = 44 * 256, s.vel[0] = 0;
+  s.serial++, s.seen[0] = s.serial, s.by[s.serial & 7] = by, s.wave[s.serial & 7] = -1, s.held = m, s.late = 1;
+}
+function step(s) {
+  const { k, up, vel, ang, spin, aim, seen, wave, by, fly: f } = s, T = thick(s);
+  for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 3 || (d > 0 ? 1 : 0); }
+  if (f[0]) { // a nudge, a wait, and out
+    f[5]++;
+    if (f[5] < 14) f[2] += (14 - f[5]) * 20; else if (f[5] > 22) f[3] += 34, f[2] += f[3];
+    if (f[2] > 48 * 256) s.held = 0;
+    if (f[2] > 64 * 256) s.late = 0;
+    if (f[2] > 130 * 256) f[0] = 0;
+  }
+  if (--s.next <= 0 || s.tapped) if (!s.wait) pull(s), s.wait = 1, s.tapped = 0, s.next = 110 + (roll(s) & 31);
+  for (let i = N - 2; i >= 0; i--) { // every slab falls until it lies on the one under it
+    if (!i && s.late) break;
+    const rest = up[i + 1] + (i && i === s.held ? T : 0);
+    vel[i] -= 42, up[i] += vel[i];
+    if (up[i] < rest) {
+      if (!i && wave[s.serial & 7] < 0) s.wait = 0, wave[s.serial & 7] = 0; // it is down, and from here its way is passed on
+      up[i] = rest, vel[i] = vel[i] < -200 ? -vel[i] >> 2 : Math.max(0, vel[i + 1]);
+    }
+  }
+  for (let j = 7; j >= 0; j--) { // oldest first
+    const q = s.serial - j, w = q & 7;
+    if (q < 1 || wave[w] < 0) continue;
+    wave[w] = Math.min(wave[w] + 540, 160000);
+    for (let i = 1; i < N; i++) if (seen[i] < q && i * T - up[i] < wave[w]) seen[i] = q, aim[i] += by[w];
+  }
+  for (let i = 0; i < N; i++) spin[i] += ((aim[i] - ang[i]) * 9 - spin[i] * 46) >> 8, ang[i] += spin[i];
+}
+export function setup(params) { params.st = newState(); }
+export function update(dt, input, params) {
+  if (!params.st) setup(params);
+  const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0];
+  for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]);
+  if (s.first) {
+    s.first = 0, s.k.set(s.want), s.seed = Math.floor(Math.random() * 4294967296) | 0;
+    for (let i = N - 1; i >= 0; i--) s.tint[i] = tintFor(s, i < N - 1 ? s.tint[i + 1] : 9, i < N - 2 ? s.tint[i + 2] : 9), s.ang[i] = s.aim[i] = 18000;
+    s.next = 20;
+  }
+  if (input && input.btnPressed && input.btnPressed[0]) s.tapped = 1;
+  s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
+  while (s.acc >= TICK) s.acc -= TICK, step(s);
+}
+export function draw(display, params) {
+  const s = params.st, { k, cl, ch, RB, G, past, list } = s, T = thick(s), high = T >> 4;
+  const t4 = k[3] * 4, set = Math.min(3, t4 >> 8), wet = clip((((t4 - set * 256 - 72) * H) / 112) | 0, 0, H); // the new paint has run down this far
+  let count = 0;
+  const put = (h, x, z, ang, tint, gap) => { // a slab h under the top of the pile, 256ths of an LED
+    if (h > 34000) return;
+    const b = list[count], t = clip(h >> 4, 0, 1792), a = ang + (((h >> 4) * k[0]) >> 8) * 117;
+    let R = 1920; // from the middle to a corner, 64ths of an LED
+    if (k[2] < 0) { const e = ((t - 896) * 256 / 896) | 0; R += (((256 - ((e * e) >> 8)) * k[2]) >> 8) * 4; } else R -= (((1792 - t) * k[2]) >> 8) * 11 >> 4;
+    const c = (R * sine(s, a + TURN / 4)) >> 14, d = (R * sine(s, a)) >> 14, X = [c, -d, -c, d], Z = [d, c, -d, -c], mid = 2048 + x;
+    let l = 0, r = 0; for (let i = 1; i < 4; i++) { if (X[i] < X[l]) l = i; if (X[i] > X[r]) r = i; }
+    let n = (l + 1) & 3, f = (l + 3) & 3; if (n === r) n = (l + 2) & 3; if (f === r) f = (l + 2) & 3;
+    if (n === f) n = (l + 1) & 3, f = (l + 3) & 3;
+    if (Z[n] < Z[f]) { const o = n; n = f, f = o; } // z grows toward the eye
+    const slope = (p, q) => div((Z[q] - Z[p]) * 1024, Math.max(8, X[q] - X[p]));
+    b[0] = X[l] + mid, b[1] = X[r] + mid, b[2] = X[n] + mid, b[3] = X[f] + mid, b[4] = Z[l] + z, b[5] = Z[n] + z, b[6] = Z[f] + z, b[7] = slope(l, n), b[8] = slope(n, r), b[9] = slope(l, f), b[10] = slope(f, r);
+    b[11] = REST + (h >> 4), b[12] = gap >> 4;
+    const at = ((t >> 4) + 21 < wet ? set + 1 : set) * 17 + 2 + tint * 3;
+    b[13] = PAINT[at];
+    const shade = (m) => { const e = clip(((m * 160) >> 10) + 128, 0, 256), o = PAINT[at + 1], u = PAINT[at + 2]; let v = 0; for (let q = 16; q >= 0; q -= 8) { const g = (u >> q) & 255; v = (v << 8) | (g + ((((o >> q) & 255) - g) * e >> 8)); } return v; };
+    b[14] = shade(-b[7]), b[15] = shade(-b[8]), b[16] = PAINT[at + 2], count++;
+  };
+  const f = s.fly, flown = (m) => { if (f[0] && f[1] === m) put(m * T, (f[2] * sine(s, f[8] + TURN / 4)) >> 16, (f[2] * sine(s, f[8])) >> 16, f[6], f[7], 60); };
+  for (let i = s.late; i < N; i++) put(i * T - s.up[i], 0, 0, s.ang[i], s.tint[i], i ? s.up[i - 1] - s.up[i] : 0), flown(i);
+  const span = (a, b, rgb) => { // one slice of a column from a down to b
+    if (a < 0) a = 0; if (b > H * 16) b = H * 16;
+    if (b <= a) return;
+    const rb = rgb & 0xff00ff, g = (rgb >> 8) & 255, last = (b - 1) >> 4;
+    let v = a >> 4;
+    if (v === last) { RB[v] += rb * (b - a), G[v] += g * (b - a); return; }
+    const head = v * 16 + 16 - a, tail = b - last * 16;
+    RB[v] += rb * head, G[v] += g * head;
+    while (++v < last) RB[v] += rb * 16, G[v] += g * 16;
+    RB[v] += rb * tail, G[v] += g * tail;
+  };
+  const paint = (a, b, rgb) => { // as much of it as nothing nearer hides
+    for (let j = 0; j < s.cn && a < b; j++) { if (ch[j] <= a) continue; if (cl[j] >= b) break; if (cl[j] > a) span(a, cl[j], rgb); a = ch[j]; }
+    if (a < b) span(a, b, rgb);
+  };
+  const cover = (a, b) => {
+    let i = 0, n = s.cn;
+    while (i < n && ch[i] < a) i++;
+    let j = i;
+    while (j < n && cl[j] <= b) a = Math.min(a, cl[j]), b = Math.max(b, ch[j]), j++;
+    if (j === i) { for (let q = n; q > i; q--) cl[q] = cl[q - 1], ch[q] = ch[q - 1]; s.cn++; } else if (j > i + 1) { for (let q = j; q < n; q++) cl[q - (j - i - 1)] = cl[q], ch[q - (j - i - 1)] = ch[q]; s.cn -= j - i - 1; }
+    cl[i] = a, ch[i] = b;
+  };
+  const ground = (a, b, dark) => { const m = wet * 16; paint(a, Math.min(b, m), PAINT[set * 17 + 17 + dark]), paint(Math.max(a, m), b, PAINT[set * 17 + dark]); };
+  for (const p of past) p[0] = 0;
+  for (let i = 0; i < W * SUB; i++) {
+    if (!(i & (SUB - 1))) RB.fill(0), G.fill(0);
+    const x = i * 16 + 8;
+    let over = 0;
+    s.cn = 0;
+    for (let j = 0; j < count; j++) {
+      const b = list[j];
+      if (x < b[0] || x >= b[1]) continue;
+      const zn = x < b[2] ? b[4] + ((b[7] * (x - b[0])) >> 10) : b[5] + ((b[8] * (x - b[2])) >> 10), zf = x < b[3] ? b[4] + ((b[9] * (x - b[0])) >> 10) : b[6] + ((b[10] * (x - b[3])) >> 10);
+      const top = b[11] + ((zf * 108) >> 10), near = b[11] + ((zn * 108) >> 10), bot = near + high + 1;
+      if (over && b[12] < 200) { const p = clip(over, top, near), q = clip(over + b[12] + 34, top, near); paint(top, p, b[13]), paint(p, q, b[16]), paint(q, near, b[13]); } else paint(top, near, b[13]);
+      paint(near, bot, x < b[2] ? b[14] : b[15]), cover(top, bot), over = bot - 1;
+      if (s.cn === 1 && cl[0] <= 0 && ch[0] >= H * 16) break;
+    }
+    const now = past[i % (SHIFT + 1)], then = past[(i + 1) % (SHIFT + 1)];
+    now[0] = s.cn;
+    for (let j = 0; j < s.cn; j++) now[j * 2 + 1] = cl[j], now[j * 2 + 2] = ch[j];
+    for (let j = 0; j < then[0]; j++) ground(then[j * 2 + 1] + FALL, then[j * 2 + 2] + FALL, 1), cover(then[j * 2 + 1] + FALL, then[j * 2 + 2] + FALL); // what stood there throws its shape here
+    ground(0, H * 16, 0);
+    if ((i & (SUB - 1)) === SUB - 1) for (let v = 0, c = i >> 2; v < H; v++) display.setPixel(c, v, (RB[v] >>> 22) & 255, (G[v] >> 6) & 255, (RB[v] >> 6) & 255);
+  }
+}
