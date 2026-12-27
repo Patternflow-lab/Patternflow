@@ -9,7 +9,7 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. About 8.6 ms a frame as it opens and 10.5 with eight feet on the glass, by a PC's
+// Cost. About 9.4 ms a frame as it opens and 11.3 when they shuffle, by a PC's
 // clock against Origin's. The first draft took 26. Where a picture's edges cross a row moves
 // by the same step from one row to the next, so no row divides; the nearest texel is enough
 // to tell most LEDs that no edge is near; and shadows are worked out on every other row,

@@ -15,7 +15,7 @@
 // Knob 1: how they stand, from pigeon-toed, through straight, to toes flung out
 // Knob 2: how many feet, from one that is longer than the panel, through a pair, to four pairs
 // Knob 3: how high they step, from a shuffle that hardly leaves the glass to stamping
-// Knob 4: what is on the feet. The next pair comes on from the heel up
+// Knob 4: what is on the feet, from trainers, through a cat and bare feet, to boots, changed from the heel up
 //
 // A sole is a picture, 64 by 128, drawn once: how far each texel is from the
 // outline, and whether there is rubber there. A foot on the panel is that picture turned,
@@ -27,7 +27,7 @@
 // The ground is what the two lamps make together. A shadow takes one of them away, and
 // what is left is the other one's colour.
 //
-// A foot that is down stays where it is, as in walking, and only the other one moves.
+// A foot that is down stays where it is, the way walking goes. Only the other one moves.
 // The first draft turned both with the body, and the treads sliding by flashed
 // over half the panel. A tread that does slide goes soft.
 //
