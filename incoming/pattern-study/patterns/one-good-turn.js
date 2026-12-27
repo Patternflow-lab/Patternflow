@@ -2,7 +2,7 @@
 // Title:   One Good Turn
 // Family:  line
 // Fabric:  bands
-// Idea:    A long front comes slowly over the panel from somewhere beyond its edge and lays bands of light behind it, broad ones and narrow ones, with the dark left open between them. A band is mint when it is laid. It turns through sea green to blue as others follow, dims, and goes out in deep blue. The place the front turns about wanders round outside the panel, so no two come in from the same side.
+// Idea:    A long front comes slowly over the panel from somewhere beyond its edge and lays bands of light behind it, broad ones and narrow ones. Each is bright along its front and falls into its own shadow, so the next one seems to lie under it. A band is mint when it is laid. It turns through sea green to blue as others follow, dims, and goes out in deep blue. The place the front turns about wanders round outside the panel, so no two come in from the same side.
 // Author:  patternflow-lab
 // Date:    2026-12-27
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -13,9 +13,9 @@
 // @knobs Bend=-1..1, Bands=1..3, Cut=-1..1, Hue=0..1
 // Buttons: K1 tap throws the front on, and it lays the next bands in a second.
 // Knob 1: Bend. How far the bands are bent, from straight beams through one wave to deep hooks.
-// Knob 2: Bands. How many stay behind the front before the oldest goes out, from two to eight.
-// Knob 3: Cut. How far the bands are cut apart, from bands that lie edge to edge under one soft front, through ribbons with a little dark between them, to thin lines.
-// Knob 4: Hue. Which colours the bands go through, from mint to deep blue, by sky to violet, orchid to blue and rose to violet, to orange and wine red.
+// Knob 2: Bands. How many stay behind the front before the oldest goes out, from two to six.
+// Knob 3: Cut. How far the bands are cut apart, from one smooth sheet with hardly a seam, through bands that lie over each other, to thin lines with dark between them.
+// Knob 4: Hue. Which colours the bands go through, from mint and blue, by sky and violet, orchid and purple, and rose and plum, to orange and wine red.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
@@ -29,7 +29,7 @@ const SIN = new Int16Array(1281); // Q12, Bhaskara's rational sine, a turn and a
 for (let i = 0; i <= 512; i++) { const v = i * (512 - i), q = Math.floor((v * 65536) / (1310720 - 4 * v)); SIN[i] = q, SIN[i + 512] = -q; if (i <= 256) SIN[i + 1024] = q; }
 const sine = (a) => { const i = a >>> 22, f = (a >>> 14) & 255; return SIN[i] * 4 + (((SIN[i + 1] - SIN[i]) * f) >> 6); }; // Q14, between the steps too
 const cosine = (a) => sine((a + QUARTER) | 0);
-const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5c050ea8; h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
+const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5be9c8f9; h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
 const ATAN = [536870912, 316933406, 167458907, 85004756, 42667331, 21354465, 10679838, 5340245, 2670163, 1335087, 667544]; // the turns of a CORDIC, 2^32 a whole one
 const BANDS = [ // five sets, the new band first
   [0x84e4c9, 0x53d6c2, 0x3bc0cf, 0x3198ce, 0x3c6dc5, 0x3a49b3],
@@ -85,24 +85,27 @@ function dye(T, t) { // 512 colours from the new band to the oldest, between the
     T[i] = c;
   }
 }
-const FROM = [0, 236, 330, 536, 640, 876, 1024]; // where each of the six bands begins, no two next to each other as wide
+const FROM = [0, 256, 340, 590, 700, 1024]; // where each of the five bands begins, no two next to each other as wide
 function lay(s) { // the light of one arm all the way round, 1024 steps, summed up from the start
   const { k, dyes, sum } = s, [red, green, blue] = sum, now = (s.turn >>> 16) >> 6;
-  let on = 5;
+  let on = 4;
   while (FROM[on] > now) on--;
   const done = Math.floor((((s.turn >>> 16) - FROM[on] * 64) * 4) / (FROM[on + 1] - FROM[on])); // how much of the new band is laid, 256ths
   const more = Math.max(0, k[1] - 512), lots = (more * (768 + more)) >> 10; // eased, so the last quarter of the turn shows too
-  const stay = k[1] < 512 ? mix(520, 1110, k[1] - 256) : mix(1110, 1490, lots); // how many bands stay, 256ths
-  const low = Math.max(0, -k[2]), fade = mix(560, 330, low), aged = mix(mix(80, 110, lots), 256, low), cut = Math.max(0, k[2]), shift = mix(135, 0, low), dark = mix(mix(210, 30, low), 120, cut), wide = mix(256, 212, lots), open = cut ? mix(wide, 72, cut) : mix(wide, 256, low), whole = Math.floor(65536 / open); // from one sheet through bands that lie over each other to slats
+  const stay = k[1] < 512 ? mix(600, 945, k[1] - 256) : mix(945, 1279, lots); // how many bands stay, 256ths
+  const low = Math.max(0, -k[2]), fade = mix(560, 330, low), aged = mix(mix(80, 125, lots), 256, low), cut = Math.max(0, k[2]), shift = mix(135, 0, low), dark = mix(mix(205, 60, low), 120, cut), gap = mix(44, 66, lots); // how much dark is left behind a band, in steps of the table
   let r = 0, g = 0, b = 0;
-  for (let n = 0; n < 6; n++) for (let j = FROM[n], end = FROM[n + 1], per = Math.floor(65536 / (end - j)); j < end; j++) {
-    red[j] = r, green[j] = g, blue[j] = b;
-    const nth = ((on - n + 6) % 6) || (j > now ? 6 : 0), back = (now - j) & 1023, old = Math.floor((mix(nth * 256 + done, (back * 500) >> 8, low) * 1024) / stay); // the band it is of, counted back from the new one, and how far gone that is, 1024 for out
-    if (old >= 1024) continue;
-    const deep = ((nth ? end - 1 - j : now - j) * per) >> 8, slit = (open < 256 ? clip((open - deep) * 8, 0, 256) : 256) * (back < 193 ? ease(Math.min(256, ((back * mix(700, 520, low)) >> 7) + cut)) : 256) >> 8; // how far behind its front edge this lies
-    const lean = Math.min(256, (deep * whole) >> 8), round = (lean * lean * dark) >> 16;
-    const v = (((ease(Math.min(256, ((1024 - old) * fade) >> 8)) * (256 - ((((old * old) >> 10) * aged) >> 10))) >> 8) * (((256 - round) * slit) >> 8)) >> 8, c = dyes[Math.min(511, (old >> 1) + ((deep * shift) >> 8))]; // each is brightest at its front edge
-    r += ((c >> 16) * v) >> 4, g += (((c >> 8) & 255) * v) >> 4, b += ((c & 255) * v) >> 4; // 16ths
+  for (let n = 0; n < 5; n++) {
+    const end = FROM[n + 1], per = Math.floor(65536 / (end - FROM[n])), wide = 256 - ((gap * per) >> 8), open = cut ? mix(wide, 72, cut) : mix(wide, 256, low), whole = Math.floor(65536 / open); // the dark is as wide behind a narrow band as behind a broad one
+    for (let j = FROM[n]; j < end; j++) {
+      red[j] = r, green[j] = g, blue[j] = b;
+      const nth = ((on - n + 5) % 5) || (j > now ? 5 : 0), back = (now - j) & 1023, old = Math.floor((mix(nth * 256 + done, (back * 500) >> 8, low) * 1024) / stay); // the band it is of, counted back from the new one, and how far gone that is, 1024 for out
+      if (old >= 1024) continue;
+      const deep = ((nth ? end - 1 - j : now - j) * per) >> 8, slit = (open < 256 ? clip((open - deep) * 8, 0, 256) : 256) * (back < 193 ? ease(Math.min(256, ((back * mix(700, 520, low)) >> 7) + cut)) : 256) >> 8; // how far behind its front edge this lies
+      const lean = Math.min(256, (deep * whole) >> 8), round = (lean * lean * dark) >> 16;
+      const v = (((ease(Math.min(256, ((1024 - old) * fade) >> 8)) * (256 - ((((old * old) >> 10) * aged) >> 10))) >> 8) * (((256 - round) * slit) >> 8)) >> 8, c = dyes[Math.min(511, (old >> 1) + ((deep * shift) >> 8))]; // each is brightest at its front edge
+      r += ((c >> 16) * v) >> 4, g += (((c >> 8) & 255) * v) >> 4, b += ((c & 255) * v) >> 4; // 16ths
+    }
   }
   for (let j = 0; j <= 256; j++) red[1024 + j] = r + red[j], green[1024 + j] = g + green[j], blue[1024 + j] = b + blue[j]; // and a quarter of it once more
 }

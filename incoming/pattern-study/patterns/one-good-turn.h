@@ -43,7 +43,7 @@ constexpr uint32_t TURN = 2300000, ORBIT = 148100, WAVE = 353200, SWELL = 262000
 constexpr int32_t FREQ = 72967, BENT = 55050, MOST = 114033;  // how fast the wave runs outward, and how much of an arm it bends the bands by, 2^18 for a whole one
 constexpr int32_t ACROSS = 17, DOWN = 33, SUMS = 1281;  // the places, and the steps of the table with a quarter of a turn over
 constexpr int32_t ATAN[11] = {536870912, 316933406, 167458907, 85004756, 42667331, 21354465, 10679838, 5340245, 2670163, 1335087, 667544};  // the turns of a CORDIC, 2^32 a whole one
-constexpr int32_t FROM[6 + 1] = {0, 236, 330, 536, 640, 876, 1024};  // where each of the six bands begins, no two next to each other as wide
+constexpr int32_t FROM[5 + 1] = {0, 256, 340, 590, 700, 1024};  // where each of the five bands begins, no two next to each other as wide
 constexpr uint32_t BANDS[5][6] = {  // five sets, the new band first
   {0x84e4c9, 0x53d6c2, 0x3bc0cf, 0x3198ce, 0x3c6dc5, 0x3a49b3},
   {0xa9cce9, 0x6293d3, 0x4161c3, 0x5243be, 0x6e3ab6, 0x5e228a},
@@ -76,7 +76,7 @@ static inline int32_t sine(uint32_t a) {  // Q14, between the steps too
 }
 static inline int32_t cosine(uint32_t a) { return sine(a + QUARTER); }
 static uint32_t hash(uint32_t n) {
-  uint32_t h = (n * 374761393u) ^ 0x5c050ea8u;
+  uint32_t h = (n * 374761393u) ^ 0x5be9c8f9u;
   h = (h ^ (h >> 13)) * 1103515245u;
   return h ^ (h >> 16);
 }
@@ -157,20 +157,21 @@ static void dye(int32_t t) {  // 512 colours from the new band to the oldest, be
 
 static void lay() {  // the light of one arm all the way round, 1024 steps, summed up from the start
   const int32_t now = (int32_t)(turn >> 16) >> 6;
-  int32_t on = 5;
+  int32_t on = 4;
   while (FROM[on] > now) on--;
   const int32_t done = (((int32_t)(turn >> 16) - FROM[on] * 64) * 4) / (FROM[on + 1] - FROM[on]);  // how much of the new band is laid, 256ths
   const int32_t more = imax(0, k_[1] - 512), lots = (more * (768 + more)) >> 10;  // eased, so the last quarter of the turn shows too
-  const int32_t stay = k_[1] < 512 ? mix(520, 1110, k_[1] - 256) : mix(1110, 1490, lots);  // how many bands stay, 256ths
-  const int32_t low = imax(0, -k_[2]), fade = mix(560, 330, low), aged = mix(mix(80, 110, lots), 256, low), cut = imax(0, k_[2]), shift = mix(135, 0, low), dark = mix(mix(210, 30, low), 120, cut), wide = mix(256, 212, lots), open = cut ? mix(wide, 72, cut) : mix(wide, 256, low), whole = 65536 / open;  // from one sheet through bands that lie over each other to slats
+  const int32_t stay = k_[1] < 512 ? mix(600, 945, k_[1] - 256) : mix(945, 1279, lots);  // how many bands stay, 256ths
+  const int32_t low = imax(0, -k_[2]), fade = mix(560, 330, low), aged = mix(mix(80, 125, lots), 256, low), cut = imax(0, k_[2]), shift = mix(135, 0, low), dark = mix(mix(205, 60, low), 120, cut), gap = mix(44, 66, lots);  // how much dark is left behind a band, in steps of the table
   int32_t r = 0, g = 0, b = 0;
   int32_t* s = sum_;
-  for (int32_t n = 0; n < 6; n++) {
-    const int32_t end = FROM[n + 1], per = 65536 / (end - FROM[n]), m = (on - n + 6) % 6;  // the band it is of, counted back from the new one
+  for (int32_t n = 0; n < 5; n++) {
+    const int32_t end = FROM[n + 1], per = 65536 / (end - FROM[n]), m = (on - n + 5) % 5;  // the band it is of, counted back from the new one
+    const int32_t wide = 256 - ((gap * per) >> 8), open = cut ? mix(wide, 72, cut) : mix(wide, 256, low), whole = 65536 / open;  // the dark is as wide behind a narrow band as behind a broad one
     int32_t was = -1, old = 0, high = 0;
     for (int32_t j = FROM[n]; j < end; j++, s += 3) {
       s[0] = r, s[1] = g, s[2] = b;
-      const int32_t nth = m ? m : j > now ? 6 : 0, back = (now - j) & 1023;
+      const int32_t nth = m ? m : j > now ? 5 : 0, back = (now - j) & 1023;
       if (nth != was || low) was = nth, old = (mix(nth * 256 + done, (back * 500) >> 8, low) * 1024) / stay, high = old >= 1024 ? 0 : (ease(imin(256, ((1024 - old) * fade) >> 8)) * (256 - ((((old * old) >> 10) * aged) >> 10))) >> 8;  // how far gone that is, 1024 for out
       if (old >= 1024) continue;
       const int32_t deep = ((nth ? end - 1 - j : now - j) * per) >> 8, slit = ((open < 256 ? clip((open - deep) * 8, 0, 256) : 256) * (back < 193 ? ease(imin(256, ((back * mix(700, 520, low)) >> 7) + cut)) : 256)) >> 8;  // how far behind its front edge this lies
