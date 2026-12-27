@@ -36,13 +36,13 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 8333, MOST = 6, PAST = 128, ONE = 4096, EYE = 20480, FLAT = 2950, EDGES = 60;  // a tick is in microseconds, 120 a second; mouths at most; ticks remembered; one, for the paper, is half the side of the sheet; how far off the eye is; how far open is flat out; and the edges of one mouth
 constexpr uint32_t INKS[16] = {  // each colour in the light and in the shade, where it turns to its neighbour and not to grey
-  0xff3c78, 0xc8006e, 0xffd200, 0xff7800,
-  0x8a3cff, 0x4a10d0, 0xff7a1e, 0xe02020,
-  0x00d060, 0x008878, 0xe0f000, 0x58c800,
-  0x2070ff, 0x1818b8, 0xff78b8, 0xd8207c,
+  0xff3c78, 0xa0005c, 0xffd200, 0xf06000,
+  0x8a3cff, 0x3008a8, 0xff7a1e, 0xc01020,
+  0x00d060, 0x006868, 0xe0f000, 0x58c800,
+  0x2070ff, 0x101090, 0xff78b8, 0xb01068,
 };
 constexpr uint32_t SETS[12] = {  // the ground, the shadow on it, the paper in the light and the paper in the shade
-  0x00b4c8, 0x006c9c, 0xffffff, 0x8880ff,
+  0x0098ac, 0x004c70, 0xffffff, 0x8880ff,
   0x8038a8, 0x541478, 0xfffaf0, 0x58c0e8,
   0x182070, 0x080c38, 0xfff6e4, 0x8c80ff,
 };
@@ -62,7 +62,7 @@ float openK = 0.0f, mouthsK = 2.0f, turnK = 0.0f, colourK = 0.06f;  // where the
 static uint32_t ramp[9][64], tint[4], seed = 0, count_ = 0;  // eight inks and the paper, from shade to light
 static int32_t k_[4], want[4], hq[PAST], hw[PAST], hn[PAST], hl[PAST], ha[PAST], hh[PAST], x_[MOST], y_[MOST], c_[MOST];
 static int32_t acc = 0, tone = -1, rest = 0, flat = 0, left_ = 16, more = 0, n_ = 0, side = 0, q_ = 0, v_ = 0, w_ = 0, u_ = 0, l_ = 0, p_ = 0, a_ = 0, b_ = 0, to = 0, who = 0, still = 0, at_ = 0;
-struct Edge { int32_t from, till; uint32_t at, by, rb, g; };  // the lines of samples it crosses, where, how far that moves in a line, and what changes there from left to right: red and blue in one number, green and how much is covered in the other
+struct Edge { int32_t from, till; uint32_t at, by, rb, g; };  // the lines of samples it crosses. What changes there from left to right is two numbers, red with blue and green with how much is covered
 static Edge edges[ALL];
 static int16_t starts[LISTS][H_], after[ALL], live[ALL];  // the first edge that begins in each row of LEDs, the one after it, and the edges being crossed now
 static int32_t size[LISTS], alive[LISTS];

@@ -21,13 +21,13 @@
 //
 const W = 64, H = 128, TICK = 8333, MOST = 6, PAST = 128, ONE = 4096, EYE = 20480, FLAT = 2950, EDGES = 60; // a tick is in microseconds, 120 a second; mouths at most; ticks remembered; one, for the paper, is half the side of the sheet; how far off the eye is; how far open is flat out; and the edges of one mouth
 const INKS = [ // each colour in the light and in the shade, where it turns to its neighbour and not to grey
-  0xff3c78, 0xc8006e, 0xffd200, 0xff7800,
-  0x8a3cff, 0x4a10d0, 0xff7a1e, 0xe02020,
-  0x00d060, 0x008878, 0xe0f000, 0x58c800,
-  0x2070ff, 0x1818b8, 0xff78b8, 0xd8207c,
+  0xff3c78, 0xa0005c, 0xffd200, 0xf06000,
+  0x8a3cff, 0x3008a8, 0xff7a1e, 0xc01020,
+  0x00d060, 0x006868, 0xe0f000, 0x58c800,
+  0x2070ff, 0x101090, 0xff78b8, 0xb01068,
 ];
 const SETS = [ // the ground, the shadow on it, the paper in the light and the paper in the shade
-  0x00b4c8, 0x006c9c, 0xffffff, 0x8880ff,
+  0x0098ac, 0x004c70, 0xffffff, 0x8880ff,
   0x8038a8, 0x541478, 0xfffaf0, 0x58c0e8,
   0x182070, 0x080c38, 0xfff6e4, 0x8c80ff,
 ];
@@ -89,7 +89,7 @@ export function update(dt, input, params) {
 }
 
 const LISTS = MOST + 1, HOLDS = MOST * 8, ALL = HOLDS + MOST * EDGES; // the shadows share one list of edges and then every mouth has its own
-const from = ints(ALL), till = ints(ALL), across = ints(ALL), slope = ints(ALL), addRB = ints(ALL), addG = ints(ALL); // the lines of samples an edge crosses, where, and what changes there from left to right: red and blue in one number, green and how much is covered in the other
+const from = ints(ALL), till = ints(ALL), across = ints(ALL), slope = ints(ALL), addRB = ints(ALL), addG = ints(ALL); // the lines of samples an edge crosses. What changes there from left to right is two numbers, red with blue and green with how much is covered
 const starts = ints(LISTS * H), after = ints(ALL), live = ints(ALL), size = ints(LISTS), alive = ints(LISTS); // the first edge that begins in each row of LEDs, the one after it, and the edges being crossed now
 const px = ints(29), py = ints(29); // the four tips and four middles at the rim, at the edge of the ink and at the edge of the heart, then O, then the four P
 const rb = ints(32), ga = ints(32); // the colours of the faces: rim, ink, heart and outside, eight of each
