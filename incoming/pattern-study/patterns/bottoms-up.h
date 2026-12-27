@@ -9,7 +9,10 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. COST_LINE
+// Cost. About 10 ms a frame at the opening by the estimate in tools/twin.ts, and 11
+// at the slowest setting measured, all four knobs up. Three quarters of it is the picture;
+// the rest is the drink. A cell with only one colour in it is not worked out at all,
+// and the turning of the water takes turns with where the turning sends it.
 //
 // Nothing is a float but the knobs, nothing calls libm, and nothing is
 // allocated after setup(). The two copies of the colours, the picture of the glass

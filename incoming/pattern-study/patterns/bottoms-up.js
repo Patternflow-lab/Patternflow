@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Bottoms Up
 // Family:  poussecafe
-// Idea:    A layered drink in a glass as tall as the panel. One colour after another is poured in, and each goes down through the ones already there, rolls up, and finds its own floor. The glass is swirled and it all winds into a spiral, and then over it goes, bottom up, and everything in it comes out, and the next one is poured
+// Idea:    A layered drink in a glass as tall as the panel. The colours are poured one after another. Each goes down through the ones already there and rolls up again until it finds its own floor. The glass is swirled and it all winds into a spiral. Then the whole glass goes over, bottom up. All of it comes out, and the next one is poured
 // Author:  patternflow-lab
 // Date:    2026-12-27
 // SPDX-License-Identifier: CC-BY-SA-4.0
