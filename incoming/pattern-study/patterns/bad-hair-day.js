@@ -21,7 +21,7 @@
 const W = 64, H = 128, TICK = 16667; // a tick is in microseconds, 60 a second
 const GX = 29, GY = 45, NODES = GX * GY, EDGE = 24; // the coat moves at places four LEDs apart, which go on 24 LEDs past the panel, because the hair that grows out there hangs into sight
 const LX = 12, LY = 21, TUFTS = LX * LY, HAIRS = 8, MOST = 48, ROW = W + 2; // tufts, the hairs in each, and the most steps a hair is drawn in
-const LIE = 212 * 256, PUSH = 3300, SHUT = 40, BLOW = 110; // how flat hair lies, 65536ths; how far off a finger pushes it, 256ths of an LED; ticks between two strokes, and ticks before another tap counts
+const LIE = 212 * 256, PUSH = 3300, KEEP = 24, SHUT = 44, BLOW = 122; // how flat hair lies, 65536ths; how far off a finger pushes it, 256ths of an LED; ticks a furrow stays open once it is drawn; ticks between two strokes, and ticks before another tap counts
 const DYES = [ // the coat in its own shade, lit, and at the tips; the undercoat at the skin, along the hair, and where it ends
   [0x042c20, 0x14a048, 0xe0ff80, 0xffd8e8, 0xff60a8, 0xe01080],
   [0x04164c, 0x1070f0, 0xa8f0ff, 0xffe858, 0xff9010, 0xff2c10],
@@ -38,7 +38,7 @@ const SIN = ints(256);
 const sin = (a) => SIN[a & 255], cos = (a) => SIN[(a + 64) & 255];
 const far = (x, y) => { const p = Math.abs(x), q = Math.abs(y), a = Math.max(p, q), b = Math.min(p, q); return Math.max(a, (a * 123 + b * 51) >> 7); }; // how long x, y is, to a twenty-fifth
 const newState = () => ({ acc: 0, first: 1, ran: 0, k: ints(4), want: ints(4), rnd: 0, t: 0, leg: 0, legs: 1, turn: 0, puff: 0, dyed: -1, qx: ints(4), qy: ints(4), ink: ints(256), skin: ints(256),
-  mx: ints(NODES), my: ints(NODES), mu: ints(NODES), mv: ints(NODES), tx: ints(NODES), ty: ints(NODES), tu: ints(NODES), tv: ints(NODES), px: ints(NODES), py: ints(NODES), hold: ints(NODES), slow: ints(NODES), open: ints(NODES),
+  mx: ints(NODES), my: ints(NODES), mu: ints(NODES), mv: ints(NODES), tx: ints(NODES), ty: ints(NODES), tu: ints(NODES), tv: ints(NODES), px: ints(NODES), py: ints(NODES), hold: ints(NODES), wait: ints(NODES), slow: ints(NODES), open: ints(NODES),
   rx: ints(TUFTS), ry: ints(TUFTS), node: ints(TUFTS), wx: ints(TUFTS), wy: ints(TUFTS), size: ints(TUFTS), tone: ints(TUFTS), spin: ints(TUFTS),
   hx: ints(TUFTS * HAIRS), hy: ints(TUFTS * HAIRS), hs: ints(TUFTS * HAIRS), hl: ints(TUFTS * HAIRS), hn: ints(TUFTS * HAIRS), cx: ints(MOST), cy: ints(MOST), cw: ints(MOST), cz: ints(MOST), buf: ints(ROW * (H + 2)), film: ints(W * H), warm: ints(512), cool: ints(512) });
 const rand = (s) => { s.rnd = (Math.imul(s.rnd, 1103515245) + 12345) | 0; return (s.rnd >>> 16) & 0x7fff; };
@@ -57,16 +57,16 @@ function aim(s) { // the next stroke: down the coat, in from the side and round,
   s.leg = 0, s.legs = within(s, 64, 92);
 }
 function press(s, X, Y, ux, uy) { // the finger at X, Y, 256ths of an LED, going the way ux, uy: the hair in its way is swept along, and out to whichever side is nearer
-  const { px, py, hold } = s, r = PUSH + 1280, x1 = clip(((X + r) >> 10) + 7, 0, GX - 1), y1 = clip(((Y + r) >> 10) + 7, 0, GY - 1);
+  const { px, py, hold, wait } = s, r = PUSH + 1280, x1 = clip(((X + r) >> 10) + 7, 0, GX - 1), y1 = clip(((Y + r) >> 10) + 7, 0, GY - 1);
   for (let j = clip(((Y - r) >> 10) + 6, 0, GY - 1); j <= y1; j++) for (let i = clip(((X - r) >> 10) + 6, 0, GX - 1), n = j * GX + i; i <= x1; i++, n++) {
     const dx = (i * 4 - EDGE) * 256 - X, dy = (j * 4 - EDGE) * 256 - Y, h = clip((r - far(dx, dy)) >> 2, 0, 320);
     if (h * 8 < hold[n] || dx * ux + dy * uy < -131072) continue; // what it has passed it leaves alone
     const side = dy * ux - dx * uy > 0 ? 165 : -165;
-    px[n] = ux * 195 - uy * side, py[n] = uy * 195 + ux * side, hold[n] = h * 8;
+    px[n] = ux * 195 - uy * side, py[n] = uy * 195 + ux * side, hold[n] = h * 8, wait[n] = s.legs - s.leg + KEEP;
   }
 }
 function step(s) {
-  const { k, mx, my, tx, ty, mu, mv, tu, tv, hold, px, py, qx, qy, slow } = s;
+  const { k, mx, my, tx, ty, mu, mv, tu, tv, hold, wait, px, py, qx, qy, slow } = s;
   s.t++, s.ran++;
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 3 || (d > 0 ? 1 : 0); }
   if (++s.leg <= s.legs && !s.puff) {
@@ -79,14 +79,14 @@ function step(s) {
     const r = (BLOW - s.puff--) * 1800;
     if (r < 24000) for (let j = 0, n = 0; j < GY; j++) for (let i = 0; i < GX; i++, n++) {
       const dx = i * 4 - EDGE - 32, dy = j * 4 - EDGE - 64, d = Math.max(1, far(dx, dy));
-      if (d * 256 < r && d * 256 > r - 5400) px[n] = Math.trunc((dx * 64000) / d), py[n] = Math.trunc((dy * 64000) / d), hold[n] = 2640;
+      if (d * 256 < r && d * 256 > r - 5400) px[n] = Math.trunc((dx * 64000) / d), py[n] = Math.trunc((dy * 64000) / d), hold[n] = 2640, wait[n] = 50;
     }
   }
   const lie = combed(s);
   for (let j = 0, n = 0; j < GY; j++) for (let i = 0; i < GX; i++, n++) { // the hair is two springs, one on the end of the other, so that the tips come after
-    const h = Math.min(256, hold[n] >> 3), way = lie + ((sin(j * 8 + (s.t >> 3)) * 10 + sin(i * 12 - j * 4 + (s.t >> 2)) * 4) >> 8);
+    const h = Math.min(256, hold[n] >> 2), way = lie + ((sin(j * 8 + (s.t >> 3)) * 10 + sin(i * 12 - j * 4 + (s.t >> 2)) * 4) >> 8);
     let gx = (cos(way) * LIE) >> 8, gy = (sin(way) * LIE) >> 8;
-    if (h) gx = mix(gx, px[n], h), gy = mix(gy, py[n], h), hold[n] = Math.max(0, hold[n] - slow[n]);
+    if (h) gx = mix(gx, px[n], h), gy = mix(gy, py[n], h), wait[n] > 0 ? wait[n]-- : hold[n] = Math.max(0, hold[n] - slow[n]);
     mu[n] = ((mu[n] + (((gx - mx[n]) * 22) >> 8)) * 196) >> 8, mv[n] = ((mv[n] + (((gy - my[n]) * 22) >> 8)) * 196) >> 8;
     mx[n] += mu[n], my[n] += mv[n];
     tu[n] = ((tu[n] + (((mx[n] - tx[n]) * 26) >> 8)) * 196) >> 8, tv[n] = ((tv[n] + (((my[n] - ty[n]) * 26) >> 8)) * 196) >> 8;
@@ -95,7 +95,7 @@ function step(s) {
 }
 function grow(s) {
   const lie = combed(s);
-  for (let n = 0; n < NODES; n++) s.slow[n] = within(s, 20, 28), s.mx[n] = s.tx[n] = (cos(lie) * LIE) >> 8, s.my[n] = s.ty[n] = (sin(lie) * LIE) >> 8;
+  for (let n = 0; n < NODES; n++) s.slow[n] = within(s, 50, 62), s.mx[n] = s.tx[n] = (cos(lie) * LIE) >> 8, s.my[n] = s.ty[n] = (sin(lie) * LIE) >> 8;
   for (let j = 0, i = 0; j < LY; j++) for (let c = 0; c < LX; c++, i++) {
     const x = (c * 9 - 20) * 256 + (j & 1) * 1152 + within(s, -900, 900), y = (j * 8 - 24) * 256 + within(s, -900, 900);
     const gx = clip(x + EDGE * 256, 0, (GX - 1) * 1024 - 1), gy = clip(y + EDGE * 256, 0, (GY - 1) * 1024 - 1);
@@ -111,9 +111,9 @@ function dye(s) { // 32 shades from the skin to the tips, in eight degrees of ho
   for (let i = 0; i < 6; i++) c[i] = blend(a[i], b[i], clip(((t & 255) - 48 - i * 24) * 8, 0, 256)); // one colour changes after another, so that there is no muddy half way
   for (let u = 0; u < 32; u++) {
     const over = u < 18 ? blend(c[0], c[1], part(u, 0, 18)) : blend(c[1], c[2], part(u, 18, 31));
-    for (let o = 0; o < 8; o++) { const hot = Math.min(18, o * 5 - 10), v = Math.floor((u * 16) / Math.max(1, hot)); s.ink[o * 32 + u] = u < hot ? (v < 7 ? blend(c[3], c[4], part(v, 0, 7)) : blend(c[4], c[5], part(v, 7, 13))) : blend(over, c[0], SHADE[o]); }
+    for (let o = 0; o < 8; o++) { const hot = Math.min(18, o * 6 - 8), v = Math.floor((u * 16) / Math.max(1, hot)) + (7 - o) * 2; s.ink[o * 32 + u] = u < hot ? (v < 7 ? blend(c[3], c[4], part(v, 0, 7)) : blend(c[4], c[5], part(v, 7, 13))) : blend(over, c[0], SHADE[o]); }
   }
-  const dark = blend(c[0], 0, 90);
+  const dark = blend(c[0], c[1], 30);
   for (let o = 0; o < 256; o++) s.skin[o] = o < 64 ? dark : o < 112 ? blend(dark, c[5], (o - 64) * 5) : o < 160 ? blend(c[5], c[4], (o - 112) * 5) : blend(c[4], c[3], Math.min(256, (o - 160) * 4));
 }
 export function setup(params) {
@@ -133,15 +133,15 @@ export function update(dt, input, params) {
   while (s.acc >= TICK) s.acc -= TICK, step(s);
 }
 export function draw(display, params) {
-  const s = params.st, { k, buf, film, ink, skin, cx, cy, cw, cz, mx, my, tx, ty, open } = s;
+  const s = params.st, { k, buf, film, ink, skin, cx, cy, cw, cz, mx, my, tx, ty, hold, open } = s;
   dye(s);
-  for (let j = 1; j < GY - 1; j++) for (let i = 1, n = j * GX + 1; i < GX - 1; i++, n++) open[n] = clip((tx[n + 1] - tx[n - 1] + ty[n + GX] - ty[n - GX]) >> 8, 0, 255); // the coat is open where the hair on one side leans away from the hair on the other
+  for (let j = 1; j < GY - 1; j++) for (let i = 1, n = j * GX + 1; i < GX - 1; i++, n++) open[n] = (clip((tx[n + 1] - tx[n - 1] + ty[n + GX] - ty[n - GX]) >> 8, 0, 255) * clip(((hold[n] - 900) * 40) >> 8, 0, 256)) >> 8; // the coat is open where the hair on one side leans away from the hair on the other, and what it shows cools before the coat has closed over it
   for (let y = 0; y < H; y++) for (let i = 0, p = (y + 1) * ROW + 1, n = ((y + EDGE) >> 2) * GX + (EDGE >> 2), v = (y & 3) * 64, a = mix(open[n], open[n + GX], v); i < W / 4; i++, p += 4) { // the skin first
     const b = mix(open[++n], open[n + GX], v), d = b - a;
     buf[p] = a, buf[p + 1] = a + (d >> 2), buf[p + 2] = a + (d >> 1), buf[p + 3] = a + ((d * 3) >> 2), a = b;
   }
-  const long = k[1] < 512 ? mix(1300, 5600, k[1] >> 1) : mix(5600, 8000, k[1] - 512); // 256ths of an LED
-  const wet = Math.max(0, -k[0]), curl = Math.max(0, k[0]), taper = 215 + ((wet * 25 - curl * 25) >> 8), thin = 256 - ((wet * 170 + curl * 190) >> 8), extra = Math.max(0, k[1] - 512), many = 8 - (Math.max(Math.max(wet, curl) * 4 + extra, extra * 4) >> 8);
+  const long = k[1] < 512 ? mix(2200, 5600, k[1] >> 1) : mix(5600, 8000, k[1] - 512); // 256ths of an LED
+  const wet = Math.max(0, -k[0]), curl = (Math.max(0, k[0]) * 5) >> 3, taper = 215 + ((wet * 25 - curl * 25) >> 8), thin = 256 - ((wet * 170 + curl * 190) >> 8), extra = Math.max(0, k[1] - 512), many = 8 - (Math.max(Math.max(wet, curl) * 4 + extra, extra * 4) >> 8);
   for (let i = 0; i < TUFTS; i++) {
     const n = s.node[i], u = s.wx[i], v = s.wy[i], x0 = s.rx[i], y0 = s.ry[i], L = (((long * s.size[i]) >> 8) * (256 - ((curl * 100) >> 8))) >> 8;
     const at = (f) => mix(mix(f[n], f[n + 1], u), mix(f[n + GX], f[n + GX + 1], u), v);
@@ -166,7 +166,7 @@ export function draw(display, params) {
       }
     }
   }
-  const slip = 190 - (curl >> 3) - (s.puff ? 48 : 0), keep = !s.shown ? 256 : s.ran > 1 ? slip : (s.ran * slip * 5) >> 3; // the last frame lingers a little, or hair this fine would flicker
+  const slip = 180 - (curl >> 3) - (s.puff ? 60 : 0), keep = !s.shown ? 256 : s.ran > 1 ? slip : (s.ran * slip * 5) >> 3; // the last frame lingers a little, or hair this fine would flicker
   s.shown = 1, s.ran = 0;
   for (let i = 0; i < 512; i++) { const c = i < 256 ? skin[i] : ink[i - 256]; s.warm[i] = (c & 0xff00ff) * keep + 0x800080, s.cool[i] = (c & 0xff00) * keep + 0x8000; } // red and blue go in one number, green in another
   for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p++) {
