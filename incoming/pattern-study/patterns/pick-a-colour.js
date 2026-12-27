@@ -2,7 +2,7 @@
 // Title:   Pick a Colour
 // Family:  papermouth
 // Fabric:  origami
-// Idea:    Two paper fortune tellers, each nearly as wide as the panel. They snap open, one upright and one across, and there are two colours inside; they snap the other way and there are two more. They count three or four or five like that, then one of them opens out flat and holds still with everything inside it showing, and that is the answer. Every time a mouth shuts its colours are changed where nobody can see.
+// Idea:    Two paper fortune tellers, each nearly as wide as the panel. They snap open, one upright and one across, and there are two colours inside; they snap the other way and there are two more. They count two or three or four like that, then one of them opens out flat and holds still with everything inside it showing, and that is the answer. Every time a mouth shuts its colours are changed where nobody can see.
 // Author:  patternflow-lab
 // Date:    2026-12-27
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -13,9 +13,9 @@
 // @knobs Open=-1..1, Mouths=1..6, Turn=-1..1, Colour=0..1
 // Buttons: K1 tap throws every mouth open flat, both ways at once. For two seconds after that it does nothing.
 // Knob 1: Open. At one end the paper opens no more than a crack, at the other it never shuts and shows everything it has inside.
-// Knob 2: Mouths. How many there are, from one that fills the panel's width to six.
-// Knob 3: Turn. Turns the paper where it stands, every other one the other way, an eighth of a turn at either end.
-// Knob 4: Colour. The ground and the paper on it: white on turquoise, then lilac on violet, then mint on crimson.
+// Knob 2: Mouths. How many there are, from one as wide as the panel to six.
+// Knob 3: Turn. Turns the paper where it stands, every other one the other way, a sixth of a turn at either end.
+// Knob 4: Colour. The ground and the paper on it: white on turquoise, then on violet, then on midnight blue.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
@@ -28,16 +28,16 @@ const INKS = [ // each colour in the light and in the shade, where it turns to i
 ];
 const SETS = [ // the ground, the shadow on it, the paper in the light and the paper in the shade
   0x00b4c8, 0x006c9c, 0xffffff, 0x8880ff,
-  0x8038a8, 0x541478, 0xf4f0ff, 0x9a84e0,
-  0xe02868, 0x901050, 0xf4fffc, 0x50d0c0,
+  0x8038a8, 0x541478, 0xfffaf0, 0x58c0e8,
+  0x182070, 0x080c38, 0xfff6e4, 0x8c80ff,
 ];
 const PAIRS = [0, 1, 6, 7, 0, 2, 4, 7, 2, 3, 4, 1, 6, 3]; // which inks go together, and no ink is in the next pair or in the one three on
 const LAY = [ // where each one stands and how much room it has, in LEDs, for one and up to six
-  [32, 64, 70],
+  [32, 64, 62],
   [32, 32, 56, 32, 96, 56],
-  [32, 34, 58, 17, 86, 32, 46, 106, 32],
-  [32, 25, 46, 16, 64, 29, 48, 64, 29, 32, 103, 46],
-  [32, 64, 50, 15, 20, 30, 49, 20, 30, 15, 108, 30, 49, 108, 30],
+  [23, 22, 43, 41, 64, 43, 23, 106, 43],
+  [19, 18, 34, 45, 48, 34, 19, 80, 34, 45, 110, 34],
+  [17, 16, 31, 47, 40, 31, 17, 64, 31, 47, 88, 31, 17, 112, 31],
   [16, 22, 30, 48, 22, 30, 16, 64, 30, 48, 64, 30, 16, 106, 30, 48, 106, 30],
 ];
 const LOW = [-256, 256, -256, 0], HIGH = [256, 1536, 256, 256]; // where the knobs begin and end, 256ths
@@ -57,12 +57,12 @@ const glide = (d) => d >> 4 || (d > 0 ? 1 : 0);
 function step(s) {
   for (let i = 0; i < 4; i++) s.k[i] += glide(s.want[i] - s.k[i]);
   s.rest -= s.rest > 0 ? 1 : 0, s.flat -= s.flat > 0 ? 1 : 0;
-  if (--s.left <= 0) { // over to the other way. Three to five of these, then the answer
+  if (--s.left <= 0) { // over to the other way. Two to four of these, then the answer
     s.n++, s.still = 0, s.side = s.side > 0 ? -65536 : 65536;
     const h = hash(s.seed + s.count++);
-    s.to = (s.side > 0 ? 1 : -1) * (70 + (h & 127)) * 64; // and it leans in the hand
+    s.to = (h & 4096 ? 1 : -1) * (40 + (h & 255)) * 64; // and it leans in the hand
     if (--s.more > 0) s.left = 78;
-    else s.more = 4 + ((h >>> 8) % 3), s.left = 236, s.who++, s.still = 1;
+    else s.more = 3 + ((h >>> 8) % 3), s.left = 236, s.who++, s.still = 1;
   }
   s.v += (((s.side - s.q) * 60) >> 11) - ((s.v * 254) >> 10), s.q += s.v; // a spring, so it opens too far and comes back
   s.u += ((((s.flat ? 65536 : 0) - s.w) * 37) >> 11) - ((s.u * 230) >> 10), s.w += s.u;
@@ -164,7 +164,7 @@ export function draw(display, params) {
     const cell = s.c[i], cx = s.x[i], cy = s.y[i]; // 256ths of an LED
     if (cell < 512) continue;
     const odd = i & 1, h = (s.at - i * 9) & (PAST - 1), q = odd ? s.hq[h] : -s.hq[h], n = s.hn[h], w = Math.max(s.hw[h], (i + s.hh[h]) & 1 ? s.ha[h] : 0); // each is a little behind the one before
-    const turn = (odd ? -1 : 1) * (k[2] * 2 + (s.hl[h] >> 6)), co = sine(1024 + Math.abs(turn)), ss = turn < 0 ? -sine(-turn) : sine(turn), big = (cell * (140 - ((w * 18) >> 16))) >> 8;
+    const turn = (odd ? -1 : 1) * (((k[2] * 683) >> 8) + (s.hl[h] >> 6)), co = sine(1024 + Math.abs(turn)), ss = turn < 0 ? -sine(-turn) : sine(turn), big = (cell * (140 - ((w * 18) >> 16) + (k[0] < 0 ? (k[0] * (65536 - w)) >> 19 : 0))) >> 8;
     let X = least + (q > 0 ? (reach * q) >> 16 : 0), Y = least + (q < 0 ? (reach * -q) >> 16 : 0);
     X = clip(X + (((FLAT - X) * w) >> 16), 82, 3604), Y = clip(Y + (((FLAT - Y) * w) >> 16), 82, 3604);
     // a quarter of the sheet: its middle O is at nought, its tip C is at X, Y, Z, and the middles of its two sides are one away from both

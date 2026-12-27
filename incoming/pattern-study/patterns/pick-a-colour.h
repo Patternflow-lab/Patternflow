@@ -39,16 +39,16 @@ constexpr uint32_t INKS[16] = {  // each colour in the light and in the shade, w
 };
 constexpr uint32_t SETS[12] = {  // the ground, the shadow on it, the paper in the light and the paper in the shade
   0x00b4c8, 0x006c9c, 0xffffff, 0x8880ff,
-  0x8038a8, 0x541478, 0xf4f0ff, 0x9a84e0,
-  0xe02868, 0x901050, 0xf4fffc, 0x50d0c0,
+  0x8038a8, 0x541478, 0xfffaf0, 0x58c0e8,
+  0x182070, 0x080c38, 0xfff6e4, 0x8c80ff,
 };
 constexpr int32_t PAIRS[14] = {0, 1, 6, 7, 0, 2, 4, 7, 2, 3, 4, 1, 6, 3};  // which inks go together, and no ink is in the next pair or in the one three on
 constexpr int32_t LAY[MOST][MOST * 3] = {  // where each one stands and how much room it has, in LEDs, for one and up to six
-  {32, 64, 70},
+  {32, 64, 62},
   {32, 32, 56, 32, 96, 56},
-  {32, 34, 58, 17, 86, 32, 46, 106, 32},
-  {32, 25, 46, 16, 64, 29, 48, 64, 29, 32, 103, 46},
-  {32, 64, 50, 15, 20, 30, 49, 20, 30, 15, 108, 30, 49, 108, 30},
+  {23, 22, 43, 41, 64, 43, 23, 106, 43},
+  {19, 18, 34, 45, 48, 34, 19, 80, 34, 45, 110, 34},
+  {17, 16, 31, 47, 40, 31, 17, 64, 31, 47, 88, 31, 17, 112, 31},
   {16, 22, 30, 48, 22, 30, 16, 64, 30, 48, 64, 30, 16, 106, 30, 48, 106, 30},
 };
 constexpr int32_t LISTS = MOST + 1, HOLDS = MOST * 8, ALL = HOLDS + MOST * EDGES;  // the shadows share one list of edges and then every mouth has its own
@@ -90,12 +90,12 @@ static inline int32_t glide(int32_t d) { const int32_t e = d >> 4; return e ? e 
 static void step() {
   for (int32_t i = 0; i < 4; i++) k_[i] += glide(want[i] - k_[i]);
   rest -= rest > 0 ? 1 : 0, flat -= flat > 0 ? 1 : 0;
-  if (--left_ <= 0) {  // over to the other way. Three to five of these, then the answer
+  if (--left_ <= 0) {  // over to the other way. Two to four of these, then the answer
     n_++, still = 0, side = side > 0 ? -65536 : 65536;
     const uint32_t h = hash();
-    to = (side > 0 ? 1 : -1) * (70 + (int32_t)(h & 127u)) * 64;  // and it leans in the hand
+    to = (h & 4096u ? 1 : -1) * (40 + (int32_t)(h & 255u)) * 64;  // and it leans in the hand
     if (--more > 0) left_ = 78;
-    else more = 4 + (int32_t)((h >> 8) % 3u), left_ = 236, who++, still = 1;
+    else more = 3 + (int32_t)((h >> 8) % 3u), left_ = 236, who++, still = 1;
   }
   v_ += (((side - q_) * 60) >> 11) - ((v_ * 254) >> 10), q_ += v_;  // a spring, so it opens too far and comes back
   u_ += ((((flat ? 65536 : 0) - w_) * 37) >> 11) - ((u_ * 230) >> 10), w_ += u_;
@@ -221,7 +221,7 @@ void draw() {
     const int32_t odd = i & 1, h = (at_ - i * 9) & (PAST - 1), q = odd ? hq[h] : -hq[h], n = hn[h];  // each is a little behind the one before
     int32_t w = (i + hh[h]) & 1 ? ha[h] : 0;
     if (hw[h] > w) w = hw[h];
-    const int32_t turn = (odd ? -1 : 1) * (k_[2] * 2 + (hl[h] >> 6)), co = sine(1024 + iabs(turn)), ss = turn < 0 ? -sine(-turn) : sine(turn), big = (cell * (140 - ((w * 18) >> 16))) >> 8;
+    const int32_t turn = (odd ? -1 : 1) * (((k_[2] * 683) >> 8) + (hl[h] >> 6)), co = sine(1024 + iabs(turn)), ss = turn < 0 ? -sine(-turn) : sine(turn), big = (cell * (140 - ((w * 18) >> 16) + (k_[0] < 0 ? (k_[0] * (65536 - w)) >> 19 : 0))) >> 8;
     int32_t X = least + (q > 0 ? (reach * q) >> 16 : 0), Y = least + (q < 0 ? (reach * -q) >> 16 : 0);
     X = clip(X + (((FLAT - X) * w) >> 16), 82, 3604), Y = clip(Y + (((FLAT - Y) * w) >> 16), 82, 3604);
     // a quarter of the sheet: its middle O is at nought, its tip C is at X, Y, Z, and the middles of its two sides are one away from both
