@@ -9,11 +9,15 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// COST_LINE
+// Cost. About 8.6 ms a frame as it opens and 10.5 with eight feet on the glass, by a PC's
+// clock against Origin's. The first draft took 26. Where a picture's edges cross a row moves
+// by the same step from one row to the next, so no row divides; the nearest texel is enough
+// to tell most LEDs that no edge is near; and shadows are worked out on every other row,
+// and along it on every second or fourth LED.
 //
 // Only the knobs are floats, and libm is never called. setup() takes 64 KB from
 // PFMem for the four soles and their treads, draws them, and nothing is
-// allocated after it. Only the sine needs 64 bits.
+// allocated after it. Only the sine and the edges of a picture need 64 bits.
 
 #pragma once
 #include <Arduino.h>
@@ -161,7 +165,7 @@ static void put(int32_t f) {  // stand it out of sight behind where the dancer w
     if (i < feet) foot[i].x = (u * c + y * e) >> 14, foot[i].y = (y * c - u * e) >> 14, foot[i].a = turn_, foot[i].shoe = who + d;
   }
 }
-static int32_t reach() { return 44 - ((mag(sine(turn_)) * 14) >> 14); }  // the panel is half as wide as it is tall
+static int32_t reach() { return 20 - ((mag(sine(turn_)) * 6) >> 14); }  // the first step off stays in sight. The panel is half as wide as it is tall
 static void beat() {  // one beat of a dance
   const int32_t i = at_, f = i & 1, B = b_, bend = mag(k_[0]), g = f ? 1 : -1;
   switch (kind) {

@@ -31,6 +31,9 @@
 // The first draft turned both with the body, and the treads sliding by flashed
 // over half the panel. A tread that does slide goes soft.
 //
+// Shadows are soft, so they are worked out on every other row, and along it on every
+// second or fourth LED. The soles are worked out on all of them.
+//
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, TICK = 8333, TX = 64, TY = 128, OX = 32, OY = 20; // a tick is in microseconds, 120 a second; the picture of a sole, one texel to an LED at full size, and where its heel is in it
 const CP = [ // the outlines of four left feet from heel to toe, 13 points each: how far up, where its middle is and half its width, both in 16ths
@@ -140,7 +143,7 @@ function beat(s) { // one beat of a dance
     case SLIP: if (i > 1) go(s, f, home(f), 0, 0, 230, B - 3, STEP); else for (let q = 0; q < 2; q++) go(s, q, home(q), (q === f ? 14 : -14) * L, 0, 0, B - 6, SLIDE); break; // the splits, one way and the other
     case ROUND: if (!i) go(s, 1, home(1), 0, 0, 300, B * 4 - 6, HANG), go(s, 0, 0, 0, 0, 0, B - 20, SLIDE); else if (i === 1) go(s, 0, 0, 0, 4096, 0, B * 2, SLIDE); else if (i === 3) go(s, 0, home(0), 0, 4096, 0, B - 8, SLIDE); break; // round on one
     case SWAP: { // off over the edge, and before the last foot is gone somebody else is stepping on
-      const reach = () => 44 - ((Math.abs(sine(s.turn)) * 14) >> 14); // the panel is half as wide as it is tall
+      const reach = () => 20 - ((Math.abs(sine(s.turn)) * 6) >> 14); // the first step off stays in sight. The panel is half as wide as it is tall
       if (i < 2) go(s, f, home(f), (reach() + i * 80) * L, 0, 280, B - 2, STEP);
       else if (i === 2) {
         go(s, 0, home(0), 200 * L, 0, 280, B - 2, STEP);
