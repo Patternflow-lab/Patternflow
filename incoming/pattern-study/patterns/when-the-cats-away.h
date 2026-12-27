@@ -30,12 +30,12 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, GW = 36, GH = 76, CELLS = GW * GH, MOST = 5, PAST = 32;  // a tick is in microseconds, 60 a second; the cloth is worked out on cells two LEDs wide, two cells more on each side than can be seen; and it goes on below the foot of the panel, because what is there rises into sight
 constexpr uint32_t SETS[4][6] = {  // the spots and the cloth, each lit, lying flat and turned away from the lamp. The panel makes every colour stronger than it is written
-  {0xffffff, 0xf7efe5, 0x955373, 0xdf9a78, 0x8d1f2b, 0x360a1c},
+  {0xffffff, 0xf7efe5, 0x955373, 0xdc8d80, 0x8d1f2b, 0x360a1c},
   {0xffffff, 0xf9ebf5, 0x82559f, 0xe7a7d9, 0x8a2576, 0x2d0a40},
   {0xffffff, 0xebf0f9, 0x5a5ca1, 0x82b8df, 0x22398b, 0x0b042b},
   {0xffffff, 0xf1f6e7, 0x3f7384, 0xb7e995, 0x216542, 0x0b242b},
 };
-constexpr int32_t SIZE[MOST] = {5120, 4096, 3500, 3000, 2600}, FIT[MOST] = {256, 204, 232, 188, 240};  // how big one is when there are so many, 256ths of an LED, and how big each is of that
+constexpr int32_t SIZE[MOST] = {5120, 4096, 3200, 2650, 2250}, FIT[MOST] = {256, 204, 232, 188, 240};  // how big one is when there are so many, 256ths of an LED, and how big each is of that
 constexpr int32_t LONG[MOST] = {19, 19, 17, 14, 12};  // and how many beads long
 constexpr int32_t SPOT = 300;  // how big a spot is from the middle, 64ths of an LED. It is 16 LEDs from one to the next beside it and 28 to the next but one below it
 
@@ -80,7 +80,7 @@ static void aim(int32_t i, int32_t n) {  // somewhere a good run away, and not w
   int32_t best = -1000000;
   for (int32_t t = 0; t < 6; t++) {
     const uint32_t h = roll();
-    const int32_t x = (13 + (int32_t)(h % 38u)) << 8, y = (24 + (int32_t)((h >> 8) % 98u)) << 8, far = root(sq((x - x_[i]) >> 3) + sq((y - y_[i]) >> 3));
+    const int32_t x = (13 + (int32_t)(h % 38u)) << 8, y = (24 + (int32_t)((h >> 8) % 84u)) << 8, far = root(sq((x - x_[i]) >> 3) + sq((y - y_[i]) >> 3));
     int32_t c = -iabs(far - 2100);
     for (int32_t j = 0; j < n; j++) if (j != i) c -= imax(0, 1500 - root(sq((x - tx[j]) >> 3) + sq((y - ty[j]) >> 3)));
     if (c > best) best = c, tx[i] = x, ty[i] = y;

@@ -2,7 +2,7 @@
 // Title:   When the Cat's Away
 // Family:  underthecloth
 // Fabric:  cloth
-// Idea:    A checked cloth lies flat, and something runs about underneath it. It can only be seen by what it does to the checks: they climb over it, stretch round it and lie down again behind it in little waves. Two of them tear about, stop dead at the same moment and flatten themselves, and one breath later they are off again.
+// Idea:    A red cloth with white spots lies flat, and something runs about underneath it. It can only be seen by what it does to the spots: they climb over it, stretch round it and lie down again behind it. Two of them tear about by turns, then both stop dead and flatten themselves, shaking, and a breath later they are off again.
 // Author:  patternflow-lab
 // Date:    2026-12-27
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,22 +11,22 @@
 // ===============================
 // @matrix 64x128
 // @knobs Spots=-1..1, Mice=1..5, Body=-1..1, Colour=0..1
-// Buttons: K1 tap bangs on the cloth. A ring runs out from the middle and everything under it jumps and bolts. For a second after that it does nothing.
-// Knob 1: Tail. How long the thing under the cloth is, from a ball to a snake.
-// Knob 2: Mice. How many there are, from one great lump to six small ones.
-// Knob 3: Weave. The pattern of the cloth, from stripes that lie across, by way of checks, to stripes that stand up.
-// Knob 4: Colour. Red checks, then yellow, then green, then blue.
+// Buttons: K1 tap bangs on the cloth. It jumps in the middle, everything under it goes flat, and half a second later they all come up again and run. For a second and a half after a tap another does nothing.
+// Knob 1: Spots. The pattern of the cloth, from stripes that lie across, by way of spots, to stripes that stand up.
+// Knob 2: Mice. How many there are, from one great lump to five small ones.
+// Knob 3: Body. What is under there, from a small ball to a long snake.
+// Knob 4: Colour. The cloth is red, then magenta, then blue, then green.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
 const W = 64, H = 128, TICK = 16667, GW = 36, GH = 76, CELLS = GW * GH, MOST = 5, PAST = 32; // a tick is in microseconds, 60 a second; the cloth is worked out on cells two LEDs wide, two cells more on each side than can be seen; and it goes on below the foot of the panel, because what is there rises into sight
 const SETS = [ // the spots and the cloth, each lit, lying flat and turned away from the lamp. The panel makes every colour stronger than it is written
-  [0xffffff, 0xf7efe5, 0x955373, 0xdf9a78, 0x8d1f2b, 0x360a1c],
+  [0xffffff, 0xf7efe5, 0x955373, 0xdc8d80, 0x8d1f2b, 0x360a1c],
   [0xffffff, 0xf9ebf5, 0x82559f, 0xe7a7d9, 0x8a2576, 0x2d0a40],
   [0xffffff, 0xebf0f9, 0x5a5ca1, 0x82b8df, 0x22398b, 0x0b042b],
   [0xffffff, 0xf1f6e7, 0x3f7384, 0xb7e995, 0x216542, 0x0b242b],
 ];
-const SIZE = [5120, 4096, 3500, 3000, 2600], FIT = [256, 204, 232, 188, 240]; // how big one is when there are so many, 256ths of an LED, and how big each is of that
+const SIZE = [5120, 4096, 3200, 2650, 2250], FIT = [256, 204, 232, 188, 240]; // how big one is when there are so many, 256ths of an LED, and how big each is of that
 const LONG = [19, 19, 17, 14, 12]; // and how many beads long
 const LOW = [-256, 256, -256, 0], HIGH = [256, 1280, 256, 256]; // where the knobs begin and end, 256ths
 const SPOT = 300; // how big a spot is from the middle, 64ths of an LED. It is 16 LEDs from one to the next beside it and 28 to the next but one below it
@@ -47,7 +47,7 @@ const many = (s) => clip((s.k[1] + 128) >> 8, 1, MOST);
 function aim(s, i, n) { // somewhere a good run away, and not where another one is going
   let best = -1000000;
   for (let t = 0; t < 6; t++) {
-    const h = roll(s), x = (13 + (h % 38)) << 8, y = (24 + ((h >>> 8) % 98)) << 8, far = root(((x - s.x[i]) >> 3) ** 2 + ((y - s.y[i]) >> 3) ** 2);
+    const h = roll(s), x = (13 + (h % 38)) << 8, y = (24 + ((h >>> 8) % 84)) << 8, far = root(((x - s.x[i]) >> 3) ** 2 + ((y - s.y[i]) >> 3) ** 2);
     let c = -Math.abs(far - 2100);
     for (let j = 0; j < n; j++) if (j !== i) c -= Math.max(0, 1500 - root(((x - s.tx[j]) >> 3) ** 2 + ((y - s.ty[j]) >> 3) ** 2));
     if (c > best) best = c, s.tx[i] = x, s.ty[i] = y;
