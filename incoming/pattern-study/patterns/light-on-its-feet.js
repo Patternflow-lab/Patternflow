@@ -27,7 +27,7 @@ const SETS = [ // the dark on the top and on the two sides of a block, five step
   0x2c0a6c, 0x20064e, 0x100428, 0x640c70, 0xb42050, 0xff6c30, 0xffb450, 0xfff0c8, 0x00e0a8, 0xffffe8, 0xff8040,
   0x58082c, 0x3e0422, 0x1c0212, 0x501068, 0x283cb0, 0x1c98f0, 0x78dcf8, 0xf0ffff, 0xff8010, 0xffffff, 0x40a8ff,
 ];
-const EACH = 11, STOPS = [0, 16, 48, 100, 164, 255]; // where those steps are on the way from dark to light
+const PART = [0, 256, 128, 85, 64, 51, 42, 36, 32], EACH = 11, STOPS = [0, 16, 48, 100, 164, 255]; // where those steps are on the way from dark to light
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256]; // where the knobs begin and end, 256ths
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const over = (a, b) => Math.trunc(a / b);
@@ -41,13 +41,13 @@ const NEAR = new Uint16Array(1024), FAR = new Uint16Array(2048), HALO = new Uint
 for (let i = 0; i < 2048; i++) {
   if (i < 1024) { const r = i * 4096 + 2048; NEAR[i] = Math.min(65535, Math.floor((6144 * 2147483648) / (root(r) * (r + 1258291)))); }
   const r = i * 65536 + 32768;
-  FAR[i] = Math.min(65535, Math.floor((6144 * 17179869184) / (root(r) * (r + 838861))));
+  FAR[i] = Math.min(65535, Math.floor((6144 * 17179869184) / (root(r) * (r + 1258291))));
 }
 for (let i = 0; i < 1296; i++) { const r = root(i * 16384 + 8192); CORE[i] = clip((((3 * 256 + 128 - r) * 3) >> 2) + 64, 0, 256); HALO[i] = clip(over((4608 - r) * 150, 700 + r), 0, 255); }
 for (let i = 0; i < CELLS; i++) { const x = (i & 15) - 8, y = (i >> 4) - 8; away[i] = root((x * x + y * y) * 65536); }
 const newState = () => ({ acc: 0, first: 1, seed: 0, count: 0, tone: -1, k: ints(4), want: ints(4), h: ints(CELLS), v: ints(CELLS), t: ints(CELLS), g: ints(CELLS), x0: 8, y0: 8, x1: 8, y1: 8, z0: 0, top: 0, up: 0, down: 0, at: 0, air: 0, big: 0, wait: 20, hops: 0, left: 3, rest: 0, ring: -1, rx: 0, ry: 0, lx: 0, ly: 0, lz: 0 });
 const rnd = (s) => hash(s.seed + s.count++);
-const relief = (s) => 256 + ((s.k[2] * (s.k[2] < 0 ? 246 : 270)) >> 8);
+const relief = (s) => 256 + ((s.k[2] * (s.k[2] < 0 ? 256 : 270)) >> 8);
 const tall = (s, x, y) => ((s.h[cell(x, y)] >> 6) * relief(s)) >> 8; // 1024ths of a block
 const glide = (d) => d >> 4 || (d > 0 ? 1 : 0);
 const pitch = (s) => 569 + ((s.k[0] * (s.k[0] < 0 ? 262 : 410)) >> 8); // how far down the eye looks
@@ -126,9 +126,12 @@ export function update(dt, input, params) {
 }
 
 const high = ints(CELLS), glow = ints(CELLS), dull = ints(CELLS), ramp = new Uint32Array(768), hue = new Uint32Array(EACH); // the blocks as they stand in this frame, and how well each takes the light, what is left of the glow, and what the light does to a top and to the two sides
-let LX = 0, LY = 0, LZ = 0;
+const tops = ints(CELLS), wests = ints(CELLS), souths = ints(CELLS); // whether the whole of a face sees the lamp or none of it does, and which block that was asked for
+const lit = ints(H); // how much of the lamp each LED of a face gets, in 256ths of a step, and nothing in the shade
+let LX = 0, LY = 0, LZ = 0, peak = 0, hx = 0, hy = 0;
 function seen(cx, cy, x, y, z, vx, vy, vz) { // walk from here to the lamp over the blocks between. No division: both sides of each test are multiplied out
   const ux = vx < 0 ? -vx : vx, uy = vy < 0 ? -vy : vy, sx = vx < 0 ? -1 : 1, sy = vy < 0 ? -1 : 1;
+  const roof = peak - z;
   let ax = vx < 0 ? x - cx * 1024 : cx * 1024 + 1024 - x, ay = vy < 0 ? y - cy * 1024 : cy * 1024 + 1024 - y, a = high[cell(cx, cy)];
   if (ax < 0) ax = 0;
   if (ay < 0) ay = 0;
@@ -142,11 +145,24 @@ function seen(cx, cy, x, y, z, vx, vy, vz) { // walk from here to the lamp over 
       if (ay >= uy) return true;
       far = ay, all = uy, cy += sy, ay += 1024, e -= ux * 1024;
     }
-    const b = high[cell(cx, cy)];
-    if (vz * far < ((a > b ? a : b) - z - 4) * all) return false;
+    const b = high[cell(cx, cy)], rise = vz * far;
+    if (rise < ((a > b ? a : b) - z - 4) * all) { hx = cx, hy = cy; return false; }
+    if (rise > roof * all && vz > 0) return true; // over everything there is
     a = b;
   }
   return true;
+}
+function whole(x, y, z, ex, ey, ez, cx, cy) { // 1 if all the corners of a face see the lamp, 2 if one block, or two side by side, hide it from all of them, and 0 if it has to be asked LED by LED
+  let on = 0, x0 = 0, x1 = 0, y0 = 0, y1 = 0;
+  for (let c = 0; c < 4; c++) {
+    const X = c & 1 ? x + ex : x, Y = c & 1 ? y + ey : y, a = c & 2 ? ez : 0, u = !ez && c & 2 ? 1008 : 0; // a wall's second pair is higher up, a top's is further along
+    const v = seen(cx, cy, X, Y + u, z + a, LX - X, LY - Y - u, LZ - z - a);
+    if (c && v !== (on > 0)) return 0;
+    if (v) { on = 1; if (ez && c) return 1; } // what hides a wall hides the foot of it first
+    else if (!c) x0 = x1 = hx, y0 = y1 = hy;
+    else x0 = Math.min(x0, hx), x1 = Math.max(x1, hx), y0 = Math.min(y0, hy), y1 = Math.max(y1, hy);
+  }
+  return on ? 1 : x1 - x0 + y1 - y0 < 2 ? 2 : 0;
 }
 export function draw(display, params) {
   const s = params.st, el = pitch(s), se = sine(el), ce = sine(el + 1024), R = relief(s);
@@ -160,9 +176,9 @@ export function draw(display, params) {
       ramp[f * 256 + i] = blend(k ? hue[2 + k] : hue[f], hue[3 + k], over((v - STOPS[k]) * 256, STOPS[k + 1] - STOPS[k]));
     }
   }
-  let peak = 0;
-  for (let i = 0; i < CELLS; i++) high[i] = ((s.h[i] >> 6) * R) >> 8, glow[i] = (s.g[i] * 235) >> 14, dull[i] = 256 - (hash(s.seed ^ i) & 3) * 22, peak = Math.max(peak, high[i]);
-  LX = s.lx, LY = s.ly, LZ = s.lz;
+  peak = 0;
+  for (let i = 0; i < CELLS; i++) high[i] = ((s.h[i] >> 6) * R) >> 8, glow[i] = (s.g[i] * 120) >> 14, dull[i] = 256 - (hash(s.seed ^ i) & 3) * 22, peak = Math.max(peak, high[i]);
+  LX = s.lx, LY = s.ly, LZ = s.lz, tops.fill(0), wests.fill(0), souths.fill(0);
   const up = (d, z) => Y0 - ((((d * se + z * ce) >> 14) * S) >> 2); // where on the panel, 256ths of an LED
   const LD = ((LY - MID) * CA - (LX - MID) * SA) >> 14, px = 32 * 256 + ((((((LX - MID) * CA + (LY - MID) * SA) >> 14)) * S) >> 2), py = up(LD, LZ), deep = LD * ce - LZ * se;
   const kz = over(12483 * 16384, ce), kd = over(12483 * 16384, se), D0 = over(-2731 * 16384 - peak * ce, se) - 8;
@@ -182,31 +198,55 @@ export function draw(display, params) {
       rb += (c & 0xff00ff) * cov, ga += (c & 0xff00) * cov;
       if (lo === y * 256) display.setPixel(X, y, (rb / 16777216) & 255, (ga >>> 16) & 255, (rb >>> 8) & 255), rb = ga = 0;
     };
-    const light = (cx, cy, x, y, z, vx, vy, vz, n, d) => {
-      const r = vx * vx + vy * vy + vz * vz, lit = r < 4194304 ? (n * NEAR[r >> 12]) >> 13 : (n * FAR[Math.min(2047, r >> 16)]) >> 16;
-      if (lit < 3 || !seen(cx, cy, x, y, z, vx, vy, vz)) return 0;
-      return ((lit < 256 ? lit >> 1 : Math.min(255, 128 + ((lit - 256) >> 4))) * d) >> 8;
+    const light = (vx, vy, vz, n, d) => {
+      const r = vx * vx + vy * vy + vz * vz, v = r < 4194304 ? (n * NEAR[r >> 12]) >> 13 : (n * FAR[Math.min(2047, r >> 16)]) >> 16;
+      return (v < 256 ? v >> 1 : Math.min(255, 128 + ((v - 256) >> 4))) * d + 1;
+    };
+    const fill = (p, r) => { let v = lit[p]; const w = lit[r], d = v && w ? ((w - v) * PART[p - r]) >> 8 : 0; for (let q = p - 1; q > r; q--) lit[q] = v += d; };
+    const by = (y) => (near && y < py + 4608 && yb > py - 4608 ? ~3 : ~7);
+    const look = (a, b, by, at) => { // only every fourth LED walks to the lamp, or every eighth further off, and those between go evenly, but where one of two is in the shade the edge is found by halving
+      let v = lit[b] = at(b);
+      while (b > a) {
+        const n = Math.max(a, (b - 1) & by), w = lit[n] = at(n);
+        if (!v === !w) fill(b, n);
+        else { // halve down to the edge of the shadow
+          let p = b, r = n;
+          while (p - r > 1) { const m = (p + r) >> 1, u = lit[m] = at(m); if (!u === !v) { fill(p, m); p = m; } else { fill(m, r); r = m; } }
+        }
+        b = n, v = w;
+      }
     };
     for (let i = 0; i < 80 && yb > 0; i++) {
-      const j = cell(cx, cy), h = high[j], t0 = t >> 6, xstep = tx < ty, t1 = xstep ? tx : ty, e1 = t1 >> 6;
-      const yf = Math.max(0, up(D0 + t0, h)), rf = up(D0 + t0, h);
+      const j = cell(cx, cy), h = high[j], t0 = t >> 6, xstep = tx < ty, t1 = xstep ? tx : ty, e1 = t1 >> 6, tag = (((cx & 63) << 6) | (cy & 63)) * 4 + 4;
+      const rf = up(D0 + t0, h), yf = Math.max(0, rf);
       if (yf < yb) { // the side that faces us
-        const x = side ? cx * 1024 + 1024 : x0 - ((t0 * SA) >> 14), y = side ? y0 + ((t0 * CA) >> 14) : cy * 1024, vx = LX - x, vy = LY - y, n = side ? vx : -vy, f = side ? 256 : 512;
-        for (let q = (yb - 1) >> 8; q >= yf >> 8 && yb > yf; q--) {
-          const lo = Math.max(yf, q * 256), hi = Math.min(yb, q * 256 + 256), m = (lo + hi) >> 1, z = h - (((m - rf) * kz) >> 16);
-          lay(q, m, ramp[f + (n > 0 ? light(side ? cx + 1 : cx, side ? cy : cy - 1, x, y, z, vx, vy, LZ - z, n, dull[j]) : 0)], lo, hi - lo, D0 + t0, z);
+        const x = side ? cx * 1024 + 1024 : x0 - ((t0 * SA) >> 14), y = side ? y0 + ((t0 * CA) >> 14) : cy * 1024, vx = LX - x, vy = LY - y, n = side ? vx : -vy, f = side ? 256 : 512, a = yf >> 8, b = (yb - 1) >> 8;
+        const ox = side ? cx + 1 : cx, oy = side ? cy : cy - 1, drop = (m) => h - (((m - rf) * kz) >> 16);
+        if (n > 0) {
+          const kept = side ? wests : souths;
+          if (kept[j] >> 2 !== tag >> 2) { const z = high[cell(ox, oy)]; kept[j] = tag + whole(side ? x : cx * 1024 + 8, side ? cy * 1024 + 8 : y, z, side ? 0 : 1008, side ? 1008 : 0, Math.max(8, h - 8 - z), ox, oy); }
+          const all = kept[j] & 3;
+          if (all > 1) for (let q = a; q <= b; q++) lit[q] = 0;
+          else look(a, b, by(yf), (q) => { const z = drop((Math.max(yf, q * 256) + Math.min(yb, q * 256 + 256)) >> 1); return all || seen(ox, oy, x, y, z, vx, vy, LZ - z) ? light(vx, vy, LZ - z, n, dull[j]) : 0; });
+        }
+        for (let q = b; q >= a; q--) {
+          const lo = Math.max(yf, q * 256), hi = Math.min(yb, q * 256 + 256), m = (lo + hi) >> 1;
+          lay(q, m, ramp[f + (n > 0 ? lit[q] >> 8 : 0)], lo, hi - lo, D0 + t0, near ? drop(m) : 0);
         }
         yb = yf;
       }
-      const yk = Math.max(0, up(D0 + e1, h)), rk = up(D0 + e1, h);
+      const rk = up(D0 + e1, h), yk = Math.max(0, rk);
       if (yk < yb) { // and the top
-        const vz = LZ - h, g = glow[j];
-        for (let q = (yb - 1) >> 8; q >= yk >> 8 && yb > yk; q--) {
-          const lo = Math.max(yk, q * 256), hi = Math.min(yb, q * 256 + 256), m = (lo + hi) >> 1, tt = e1 - (((m - rk) * kd) >> 16), x = x0 - ((tt * SA) >> 14), y = y0 + ((tt * CA) >> 14);
-          const l = vz > 0 ? light(cx, cy, x, y, h, LX - x, LY - y, vz, vz, dull[j]) : 0;
-          let c = ramp[l];
-          if (g && l < 86) c = blend(c, hue[8], (g * (256 - l * 3)) >> 8);
-          lay(q, m, c, lo, hi - lo, D0 + tt, h);
+        const vz = LZ - h, g = glow[j], a = yk >> 8, b = (yb - 1) >> 8, back = (m) => e1 - (((m - rk) * kd) >> 16);
+        if (vz > 0) {
+          if (tops[j] >> 2 !== tag >> 2) tops[j] = tag + whole(cx * 1024 + 8, cy * 1024 + 8, h, 1008, 0, 0, cx, cy);
+          const all = tops[j] & 3;
+          if (all > 1) for (let q = a; q <= b; q++) lit[q] = 0;
+          else look(a, b, by(yk), (q) => { const tt = back((Math.max(yk, q * 256) + Math.min(yb, q * 256 + 256)) >> 1), x = x0 - ((tt * SA) >> 14), y = y0 + ((tt * CA) >> 14); return all || seen(cx, cy, x, y, h, LX - x, LY - y, vz) ? light(LX - x, LY - y, vz, vz, dull[j]) : 0; });
+        }
+        for (let q = b; q >= a; q--) {
+          const lo = Math.max(yk, q * 256), hi = Math.min(yb, q * 256 + 256), m = (lo + hi) >> 1;
+          lay(q, m, ramp[Math.max(g, vz > 0 ? lit[q] >> 8 : 0)], lo, hi - lo, near ? D0 + back(m) : 0, h);
         }
         yb = yk;
       }
