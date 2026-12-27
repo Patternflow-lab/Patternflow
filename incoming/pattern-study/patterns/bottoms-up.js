@@ -251,8 +251,8 @@ const mix = (a, b, f) => { // f of 256 of the way from a to b
   return ((((a & M) * g + (b & M) * f) >>> 8) & M) | ((((a & 0xff00) * g + (b & 0xff00) * f) >>> 8) & 0xff00);
 };
 export function draw(display, params) {
-  const s = params.st, { a, b, k, q, pal, map, out } = s, t = k[3] * (SETS - 1), set = Math.min(SETS - 2, t >> 8), f = (t - set * 256) * 3 - 128;
-  for (let i = 0; i < INKS; i++) pal[i] = mix(PAINT[set * INKS + i], PAINT[(set + 1) * INKS + i], clip(f - i * 42, 0, 256));
+  const s = params.st, { a, b, k, q, pal, map, out } = s, t = k[3] * (SETS - 1), set = Math.min(SETS - 2, t >> 8), f = t - set * 256 - 72;
+  for (let i = 0; i < INKS; i++) pal[i] = mix(PAINT[set * INKS + i], PAINT[(set + 1) * INKS + i], clip((f - i * 15) * 20, 0, 256)); // one after another, or halfway would be mud
   const air = mix(pal[SKY - 1], 0xffffff, 40), drink = (i) => (i ? pal[DRINK + i - 1] : air), dark = mix(pal[TABLE - 1], 0, 100);
   const lean = s.tip + ((sine(s, s.sway) * s.swing) >> 12), big = 256 + (s.lift >> 6) + (s.lift >> 8), sn = (sine(s, lean) * big) >> 14, cs = (sine(s, lean + 16384) * big) >> 14, ox = 8192 + s.side, oy = 16384 - s.lift; // the picture of the glass is turned about the middle of it
   const land = s.top * 2 + 1, shade = 20 - (s.lift >> 9);

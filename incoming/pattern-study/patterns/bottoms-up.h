@@ -355,8 +355,8 @@ static inline uint32_t liquid(int32_t ga, int32_t gb) {  // the colour of the dr
 void draw() {
   if (!now || !then_ || !map_ || !wave_) return;
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t t = k_[3] * (SETS - 1), set = imin(SETS - 2, t >> 8), f = (t - set * 256) * 3 - 128;
-  for (int32_t i = 0; i < INKS; i++) pal[i] = mix(PAINT[set * INKS + i], PAINT[(set + 1) * INKS + i], (uint32_t)clip(f - i * 42, 0, 256));
+  const int32_t t = k_[3] * (SETS - 1), set = imin(SETS - 2, t >> 8), f = t - set * 256 - 72;
+  for (int32_t i = 0; i < INKS; i++) pal[i] = mix(PAINT[set * INKS + i], PAINT[(set + 1) * INKS + i], (uint32_t)clip((f - i * 15) * 20, 0, 256));  // one after another, or halfway would be mud
   cup[0] = mix(pal[SKY - 1], 0xffffff, 40);
   for (int32_t i = 1; i < KINDS; i++) cup[i] = pal[DRINK + i - 1];
   const uint32_t dark = mix(pal[TABLE - 1], 0, 100);
