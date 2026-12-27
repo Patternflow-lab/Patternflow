@@ -159,11 +159,11 @@ static void burn(Sheet& l, int32_t climb, int32_t rag, int32_t holes) {
   int16_t* b = l.b;
   const int32_t w = abs(climb), fast = 270 + ((w * 330) >> 8), slow = 242 - ((w * 212) >> 8), U = climb < 0 ? slow : fast, D = climb < 0 ? fast : slow;
   const int32_t amp = rag < 0 ? mix(92, 0, -rag) : mix(92, 150, rag), a = l.age++;
-  int32_t v = a < 10 ? 400 : a < 20 ? ramp(400, 64, a, 10, 10) : a < 40 ? 64 : a < 72 ? ramp(64, 216, a, 40, 32) : 216;  // it punches through, creeps for the rest of a second, then runs, 256ths of an LED a tick
+  int32_t v = a < 10 ? 400 : a < 20 ? ramp(400, 64, a, 10, 10) : a < 26 ? 64 : a < 62 ? ramp(64, 216, a, 26, 36) : 216;  // it punches through, creeps for a moment, then runs, 256ths of an LED a tick
   const bool blow = a < 20 || l.leap;  // both of those go the same way on every side, and a sheet that has been alight for four seconds gives way everywhere at once
   const int32_t old = clip(a - 130, 0, 200);
   if (l.leap) v = imax(v, l.leap * 20), l.leap--;
-  else if (a < 10 || a >= 40) v = imin(400, (v * SPAN[holes - 1]) >> 8);
+  else if (a < 10 || a >= 26) v = imin(400, (v * SPAN[holes - 1]) >> 8);
   l.pace = v, l.heat += ((imin(256, 90 + v) - l.heat) * 74) >> 8;
   int32_t burnt = 0, low = 32767;
   for (int32_t x = 0; x < GW; x++) row[x] = b[GW + x];

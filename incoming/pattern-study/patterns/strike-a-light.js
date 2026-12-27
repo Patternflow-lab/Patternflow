@@ -103,10 +103,10 @@ function light(s, i, tap) {
 function burn(l, climb, rag, holes) {
   const b = l.b, w = Math.abs(climb), fast = 270 + ((w * 330) >> 8), slow = 242 - ((w * 212) >> 8), U = climb < 0 ? slow : fast, D = climb < 0 ? fast : slow;
   const amp = rag < 0 ? mix(92, 0, -rag) : mix(92, 150, rag), a = l.age++;
-  let v = a < 10 ? 400 : a < 20 ? ramp(400, 64, a, 10, 10) : a < 40 ? 64 : a < 72 ? ramp(64, 216, a, 40, 32) : 216; // it punches through, creeps for the rest of a second, then runs, 256ths of an LED a tick
+  let v = a < 10 ? 400 : a < 20 ? ramp(400, 64, a, 10, 10) : a < 26 ? 64 : a < 62 ? ramp(64, 216, a, 26, 36) : 216; // it punches through, creeps for a moment, then runs, 256ths of an LED a tick
   const blow = a < 20 || l.leap ? 1 : 0, old = clip(a - 130, 0, 200); // both of those go the same way on every side, and a sheet that has been alight for four seconds gives way everywhere at once
   if (l.leap) v = Math.max(v, l.leap * 20), l.leap--;
-  else if (a < 10 || a >= 40) v = Math.min(400, (v * SPAN[holes - 1]) >> 8);
+  else if (a < 10 || a >= 26) v = Math.min(400, (v * SPAN[holes - 1]) >> 8);
   l.pace = v, l.heat += ((Math.min(256, 90 + v) - l.heat) * 74) >> 8;
   let burnt = 0, low = 32767;
   for (let x = 0; x < GW; x++) row[x] = b[GW + x];
