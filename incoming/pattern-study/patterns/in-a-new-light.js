@@ -2,7 +2,7 @@
 // Title:   In a New Light
 // Family:  light
 // Fabric:  beams
-// Idea:    One big beam lies on a slant in the dark between two slender ones and rolls over slowly. A gold lamp lights it from below and a violet one from above, so a side comes round into gold, goes dark, and comes up violet.
+// Idea:    One big beam lies on a slant in the dark between two slender violet ones and rolls over slowly. A gold lamp lights it from below and a violet one from above, so a side comes round into gold, goes dark, and comes up violet. Only the big one ever gets the gold.
 // Author:  patternflow-lab
 // Date:    2026-12-27
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -25,26 +25,26 @@ const PART = 16, PARTS = ((LONG / PART) | 0) + 2; // the light is worked out at 
 const NEAR = 1024, SHADE = 32; // levels of light either way, and how far the shadow beside a beam reaches, in eighths of an LED
 const BEAMS = [ // from the front to the back, for each beam its middle, across and down in 16ths of an LED, and its slant in 4096ths of a turn, when they all stand, at the opening, and when they all lie; then half its two thicknesses in 256ths of an LED, which way it twists, which side it comes in from, and how much of the light it gets, 256ths
   [[510, 1010, 1000], [500, 1040, 416], [510, 1010, 150], 3600, 3600, 1, 0, 205],
-  [[80, 1020, 972], [30, 1670, 428], [380, 1570, 118], 1000, 1150, 1, 1, 250],
-  [[940, 1000, 1024], [970, 410, 406], [640, 450, 178], 1100, 1000, -1, -1, 250],
-  [[-90, 1030, 960], [-200, 1990, 436], [330, 1930, 100], 1050, 1150, -1, 1, 270],
-  [[1110, 990, 1036], [1200, 90, 399], [700, 90, 196], 1150, 1050, 1, -1, 270],
+  [[80, 1020, 972], [30, 1670, 428], [380, 1570, 118], 1100, 1250, 1, 1, 250],
+  [[940, 1000, 1024], [970, 410, 406], [640, 450, 178], 1250, 1100, -1, -1, 250],
+  [[-90, 1030, 960], [-200, 1990, 436], [330, 1930, 100], 1150, 1250, -1, 1, 270],
+  [[1110, 990, 1036], [1200, 90, 399], [700, 90, 196], 1250, 1150, 1, -1, 270],
 ];
 const ROLL = [4320000, -5152000, 3822000, -5810000, 4900000]; // how fast each beam rolls, 4294967296ths of a turn in a tick
 const FLOW = [2073000, 2710000, 1754000, 2392000, 2233000, 1435000, 1897000, 1631000, 2107000, 1834000, 3188000, 2710000, 2552000, 2392000]; // and the rest: the sway of each beam, its drift up and down, the two lamps across and up and down
 const HOT = [ // what the lower lamp does to a face, from the dark to full light, for five hues
-  [0x000000, 0x682009, 0xcf6e17, 0xf4c040, 0xfaed8c], // gold
-  [0x000000, 0x611b16, 0xc54f35, 0xef8d63, 0xf7cc9f], // coral
+  [0x000000, 0x692410, 0xcf6d28, 0xf3b950, 0xfae79c], // gold
+  [0x000000, 0x611919, 0xc5483b, 0xee8268, 0xf7c6a6], // coral
   [0x000000, 0x551332, 0xac3a63, 0xe6759f, 0xf6bccd], // rose
   [0x000000, 0x3f1156, 0x8338a4, 0xc270e0, 0xe6b5f6], // orchid
-  [0x000000, 0x230f61, 0x522eb8, 0x895ee7, 0xc5a8f2], // violet
+  [0x000000, 0x1f0f55, 0x4a2ba9, 0x8156dd, 0xbda0f1], // violet
 ];
 const COLD = [ // and the upper one
-  [0x000000, 0x230d61, 0x5623b7, 0x8444e4, 0xbf91f0], // violet
-  [0x000000, 0x170f61, 0x392cb9, 0x6258e4, 0xa5a2f0], // indigo
+  [0x000000, 0x2a0e62, 0x6126b7, 0x8f49e5, 0xc595f0], // violet
+  [0x000000, 0x131061, 0x332cb9, 0x585be4, 0x9fa5f0], // indigo
   [0x000000, 0x0e1b5b, 0x1c40b3, 0x3c77e6, 0x89baf1], // blue
   [0x000000, 0x062b4f, 0x0d5c94, 0x2396d1, 0x77d3f3], // azure
-  [0x000000, 0x07313b, 0x0f6e74, 0x29b7b0, 0x8beddd], // aqua
+  [0x000000, 0x083b43, 0x107979, 0x2ebeae, 0x92efda], // aqua
 ];
 const LIFT = 380, POOL = 23000, ROUND = 322122547; // how far the lamps stand off the beams, 16ths of an LED, how far their light carries, and how far a face bulges to either side, 4294967296ths of a turn
 const QUARTER = 1073741824, LOW = [-256, 256, -256, 0]; // a quarter of a turn, and where the knobs begin, 256ths
@@ -89,11 +89,10 @@ function step(s) {
   for (let i = 0; i < 14; i++) s.way[i] += FLOW[i];
 }
 // The light on a place that faces (nx, ny, nz): the left lamp's less the right one's. Places are in 16ths of an LED, and 1024 is a full light.
-// The lamps are long ones that lie along the big beam, so what is far off along it (away) counts for half.
-function light(L, only, x, y, z, nx, ny, nz) {
+// The lamps are long ones that lie along the big beam, so what is far off along it (away) counts for half. The slender beams get the upper one alone (from).
+function light(L, from, x, y, z, nx, ny, nz) {
   let v = 0;
-  for (let e = 0; e < 2; e++) {
-    if (e === only) continue;
+  for (let e = from; e < 2; e++) {
     const X = L[e * 2] - x, Y = L[e * 2 + 1] - y, Z = L[4] - z, on = X * nx + Y * ny + Z * nz;
     if (on <= 0) continue;
     const away = (X * L[5] + Y * L[6]) >> 12, d2 = Math.max(16384, X * X + Y * Y + Z * Z - ((away * away) >> 1)), l = Math.floor(on / ((far(d2) * (POOL + (d2 >> 6))) >> 13));
@@ -102,11 +101,11 @@ function light(L, only, x, y, z, nx, ny, nz) {
   return v;
 }
 // The light across one face, which is turned to z and lies deep off the middle of the beam at (cx, cy): at one side, in the middle and at the other, and from those the curve through the three.
-function shine(s, only, O, z, deep, half, cx, cy, ca, sa, most) {
+function shine(s, from, O, z, deep, half, cx, cy, ca, sa, most) {
   const { glow, lamps, three } = s, N = wave(z), M = wave((z + QUARTER) >>> 0);
   for (let h = -1; h < 2; h++) {
     const v = (z + h * ROUND) >>> 0, n = wave(v), u = (deep * N + h * half * M) >> 16;
-    three[h + 1] = light(lamps, only, cx - ((sa * u) >> 12), cy + ((ca * u) >> 12), (deep * M - h * half * N) >> 16, (-sa * n) >> 12, (ca * n) >> 12, wave((v + QUARTER) >>> 0));
+    three[h + 1] = light(lamps, from, cx - ((sa * u) >> 12), cy + ((ca * u) >> 12), (deep * M - h * half * N) >> 16, (-sa * n) >> 12, (ca * n) >> 12, wave((v + QUARTER) >>> 0));
   }
   glow[O] = (three[0] * most) >> 8, glow[O + 1] = ((4 * three[1] - 3 * three[0] - three[2]) * most) >> 8, glow[O + 2] = ((three[0] + three[2] - 2 * three[1]) * most) >> 7;
 }
@@ -116,11 +115,11 @@ function place(s) {
   const twist = 1800 + s.wring * 2; // 1048576ths of a turn for each place
   s.n = Math.min(MANY, (count + 255) >> 8);
   for (let i = 0; i < s.n; i++) {
-    const [stand, open, down, ha, hb, sign, side, most] = BEAMS[i], to = lie < 0 ? stand : down, t = lie < 0 ? -lie : lie, m = lie < 0 ? mix(most, 196, t) : most;
+    const [stand, open, down, ha, hb, sign, side, most] = BEAMS[i], to = lie < 0 ? stand : down, t = lie < 0 ? -lie : lie, m = lie < 0 ? mix(most, 220, t) : most;
     const bx = mix(open[0], to[0], t), by = mix(open[1], to[1], t), sway = i ? wave(way[0]) * 5 + wave(way[i > 2 ? i - 2 : i]) * 3 : wave(way[0]) * 8, g = (mix(open[2], to[2], t) * 1048576 + sway * mix(180, 90, t) * 32) >>> 0, ca = wave((g + QUARTER) >>> 0), sa = wave(g);
-    const here = i ? clip(count - i * 256, 0, 256) : 256, off = side * ((256 - here) * 5 - (Math.max(0, count - 768) >> 2)); // a beam that is only partly there is on its way in from the side, and past three they close up
+    const here = i ? clip(count - i * 256, 0, 256) : 256, off = side * ((256 - here) * 5 - ((Math.max(0, count - 768) * (i > 2 ? 11 : 5)) >> 4)); // a beam that is only partly there is on its way in from the side, and past three they close up
     const px = bx - ((sa * off) >> 12), py = by + ((wave(way[5 + i]) * 190) >> 12) + ((ca * off) >> 12);
-    const girth = i ? wide : (wide * (k[1] < 512 ? mix(310, 256, k[1] - 256) : mix(256, 110, k[1] - 512))) >> 8, a = (ha * girth) >> 8, b = (hb * girth) >> 8;
+    const girth = i ? wide : (wide * (k[1] < 512 ? mix(310, 256, k[1] - 256) : mix(256, 150, k[1] - 512))) >> 8, slim = lie < 0 ? mix(256, 200, t) : 256, a = (ha * girth * slim) >> 16, b = (hb * girth * slim) >> 16;
     if (!i) { // the lamps go up and down beside the big beam, one on either side, and a stouter beam pushes them away
       const room = Math.max(256, girth);
       for (let e = 0; e < 2; e++) {
@@ -141,7 +140,7 @@ function place(s) {
         const f = (4 - q - e) & 3, O = (c * 4 + f) * 3, broad = (e ? m0 : m1) * 2, thin = Math.min(256, broad >> 1); // the same face has the same number all along the beam, and one that is nearly edge on is dimmer, or it is a dotted line
         for (let p = c; p < c + 2; p++) if (!(done[p] & (1 << f))) {
           done[p] |= 1 << f;
-          shine(s, side < 0 ? 0 : side > 0 ? 1 : 2, (p * 4 + f) * 3, (start + p * PART * turn + f * QUARTER) >>> 0, f & 1 ? b : a, f & 1 ? a : b, px + ((ca * (s0 + p * PART * 16)) >> 12), py + ((sa * (s0 + p * PART * 16)) >> 12), ca, sa, m);
+          shine(s, i ? 1 : 0, (p * 4 + f) * 3, (start + p * PART * turn + f * QUARTER) >>> 0, f & 1 ? b : a, f & 1 ? a : b, px + ((ca * (s0 + p * PART * 16)) >> 12), py + ((sa * (s0 + p * PART * 16)) >> 12), ca, sa, m);
         }
         at[o + 2 + e] = Math.min(32767, Math.floor(2097152 / Math.max(1, broad)));
         for (let h = 0; h < 3; h++) at[o + 4 + e * 3 + h] = (mix(glow[O + h], glow[O + 12 + h], z0) * thin) >> 8;

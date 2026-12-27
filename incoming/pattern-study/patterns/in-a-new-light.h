@@ -46,26 +46,26 @@ constexpr int32_t NEAR_ = 1024, SHADE = 32;  // levels of light either way, and 
 struct Beam { int32_t lies[3][3], ha, hb, sign, side, most; };
 constexpr Beam BEAMS[MANY] = {  // from the front to the back, for each beam its middle, across and down in 16ths of an LED, and its slant in 4096ths of a turn, when they all stand, at the opening, and when they all lie; then half its two thicknesses in 256ths of an LED, which way it twists, which side it comes in from, and how much of the light it gets, 256ths
   {{{510, 1010, 1000}, {500, 1040, 416}, {510, 1010, 150}}, 3600, 3600, 1, 0, 205},
-  {{{80, 1020, 972}, {30, 1670, 428}, {380, 1570, 118}}, 1000, 1150, 1, 1, 250},
-  {{{940, 1000, 1024}, {970, 410, 406}, {640, 450, 178}}, 1100, 1000, -1, -1, 250},
-  {{{-90, 1030, 960}, {-200, 1990, 436}, {330, 1930, 100}}, 1050, 1150, -1, 1, 270},
-  {{{1110, 990, 1036}, {1200, 90, 399}, {700, 90, 196}}, 1150, 1050, 1, -1, 270},
+  {{{80, 1020, 972}, {30, 1670, 428}, {380, 1570, 118}}, 1100, 1250, 1, 1, 250},
+  {{{940, 1000, 1024}, {970, 410, 406}, {640, 450, 178}}, 1250, 1100, -1, -1, 250},
+  {{{-90, 1030, 960}, {-200, 1990, 436}, {330, 1930, 100}}, 1150, 1250, -1, 1, 270},
+  {{{1110, 990, 1036}, {1200, 90, 399}, {700, 90, 196}}, 1250, 1150, 1, -1, 270},
 };
 constexpr int32_t ROLL[MANY] = {4320000, -5152000, 3822000, -5810000, 4900000};  // how fast each beam rolls, 4294967296ths of a turn in a tick
 constexpr uint32_t FLOW[14] = {2073000, 2710000, 1754000, 2392000, 2233000, 1435000, 1897000, 1631000, 2107000, 1834000, 3188000, 2710000, 2552000, 2392000};  // and the rest: the sway of each beam, its drift up and down, the two lamps along the big beam and across it
 constexpr uint32_t HOT[5][5] = {  // what the lower lamp does to a face, from the dark to full light, for five hues
-  {0x000000, 0x682009, 0xcf6e17, 0xf4c040, 0xfaed8c}, // gold
-  {0x000000, 0x611b16, 0xc54f35, 0xef8d63, 0xf7cc9f}, // coral
+  {0x000000, 0x692410, 0xcf6d28, 0xf3b950, 0xfae79c}, // gold
+  {0x000000, 0x611919, 0xc5483b, 0xee8268, 0xf7c6a6}, // coral
   {0x000000, 0x551332, 0xac3a63, 0xe6759f, 0xf6bccd}, // rose
   {0x000000, 0x3f1156, 0x8338a4, 0xc270e0, 0xe6b5f6}, // orchid
-  {0x000000, 0x230f61, 0x522eb8, 0x895ee7, 0xc5a8f2}, // violet
+  {0x000000, 0x1f0f55, 0x4a2ba9, 0x8156dd, 0xbda0f1}, // violet
 };
 constexpr uint32_t COLD[5][5] = {  // and the upper one
-  {0x000000, 0x230d61, 0x5623b7, 0x8444e4, 0xbf91f0}, // violet
-  {0x000000, 0x170f61, 0x392cb9, 0x6258e4, 0xa5a2f0}, // indigo
+  {0x000000, 0x2a0e62, 0x6126b7, 0x8f49e5, 0xc595f0}, // violet
+  {0x000000, 0x131061, 0x332cb9, 0x585be4, 0x9fa5f0}, // indigo
   {0x000000, 0x0e1b5b, 0x1c40b3, 0x3c77e6, 0x89baf1}, // blue
   {0x000000, 0x062b4f, 0x0d5c94, 0x2396d1, 0x77d3f3}, // azure
-  {0x000000, 0x07313b, 0x0f6e74, 0x29b7b0, 0x8beddd}, // aqua
+  {0x000000, 0x083b43, 0x107979, 0x2ebeae, 0x92efda}, // aqua
 };
 constexpr int32_t LIFT = 380, POOL = 23000, ROUND = 322122547;  // how far the lamps stand off the beams, 16ths of an LED, how far their light carries, and how far a face bulges to either side, 4294967296ths of a turn
 constexpr uint32_t QUARTER = 1073741824u;  // a quarter of a turn
@@ -134,10 +134,9 @@ static void step() {
 
 // The light on a place that faces (nx, ny, nz): the left lamp's less the right one's. Places are in 16ths of an LED, and 1024 is a full light.
 // The lamps are long ones that lie along the big beam, so what is far off along it (away) counts for half.
-static int32_t light(int32_t only, int32_t x, int32_t y, int32_t z, int32_t nx, int32_t ny, int32_t nz) {
+static int32_t light(int32_t from, int32_t x, int32_t y, int32_t z, int32_t nx, int32_t ny, int32_t nz) {
   int32_t v = 0;
-  for (int32_t e = 0; e < 2; e++) {
-    if (e == only) continue;
+  for (int32_t e = from; e < 2; e++) {
     const int32_t X = lamps[e * 2] - x, Y = lamps[e * 2 + 1] - y, Z = lamps[4] - z, on = X * nx + Y * ny + Z * nz;
     if (on <= 0) continue;
     const int32_t away = (X * lamps[5] + Y * lamps[6]) >> 12, d2 = imax(16384, X * X + Y * Y + Z * Z - ((away * away) >> 1)), l = on / ((far(d2) * (POOL + (d2 >> 6))) >> 13);
@@ -147,13 +146,13 @@ static int32_t light(int32_t only, int32_t x, int32_t y, int32_t z, int32_t nx, 
 }
 
 // The light across one face, which is turned to z and lies deep off the middle of the beam at (cx, cy): at one side, in the middle and at the other, and from those the curve through the three.
-static void shine(int32_t only, int32_t* G, uint32_t z, int32_t deep, int32_t half, int32_t cx, int32_t cy, int32_t ca, int32_t sa, int32_t most) {
+static void shine(int32_t from, int32_t* G, uint32_t z, int32_t deep, int32_t half, int32_t cx, int32_t cy, int32_t ca, int32_t sa, int32_t most) {
   const int32_t N = wave(z), M = wave(z + QUARTER);
   int32_t three[3];
   for (int32_t h = -1; h < 2; h++) {
     const uint32_t v = z + (uint32_t)(h * ROUND);
     const int32_t n = wave(v), u = (deep * N + h * half * M) >> 16;
-    three[h + 1] = light(only, cx - ((sa * u) >> 12), cy + ((ca * u) >> 12), (deep * M - h * half * N) >> 16, (-sa * n) >> 12, (ca * n) >> 12, wave(v + QUARTER));
+    three[h + 1] = light(from, cx - ((sa * u) >> 12), cy + ((ca * u) >> 12), (deep * M - h * half * N) >> 16, (-sa * n) >> 12, (ca * n) >> 12, wave(v + QUARTER));
   }
   G[0] = (three[0] * most) >> 8, G[1] = ((4 * three[1] - 3 * three[0] - three[2]) * most) >> 8, G[2] = ((three[0] + three[2] - 2 * three[1]) * most) >> 7;
 }
@@ -165,14 +164,14 @@ static void place() {
   here_ = imin(MANY, (count + 255) >> 8);
   for (int32_t i = 0; i < here_; i++) {
     const Beam& B = BEAMS[i];
-    const int32_t *open = B.lies[1], *to = B.lies[lie < 0 ? 0 : 2], t = lie < 0 ? -lie : lie, m = lie < 0 ? mix(B.most, 196, t) : B.most;
+    const int32_t *open = B.lies[1], *to = B.lies[lie < 0 ? 0 : 2], t = lie < 0 ? -lie : lie, m = lie < 0 ? mix(B.most, 220, t) : B.most;
     const int32_t bx = mix(open[0], to[0], t), by = mix(open[1], to[1], t);
     const int32_t sway = i ? wave(way[0]) * 5 + wave(way[i > 2 ? i - 2 : i]) * 3 : wave(way[0]) * 8;
     const uint32_t g = (uint32_t)mix(open[2], to[2], t) * 1048576u + (uint32_t)(sway * mix(180, 90, t) * 32);
     const int32_t ca = wave(g + QUARTER), sa = wave(g);
-    const int32_t here = i ? clip(count - i * 256, 0, 256) : 256, off = B.side * ((256 - here) * 5 - (imax(0, count - 768) >> 2));  // a beam that is only partly there is on its way in from the side, and past three they close up
+    const int32_t here = i ? clip(count - i * 256, 0, 256) : 256, off = B.side * ((256 - here) * 5 - ((imax(0, count - 768) * (i > 2 ? 11 : 5)) >> 4));  // a beam that is only partly there is on its way in from the side, and past three they close up
     const int32_t px = bx - ((sa * off) >> 12), py = by + ((wave(way[5 + i]) * 190) >> 12) + ((ca * off) >> 12);
-    const int32_t girth = i ? wide : (wide * (k_[1] < 512 ? mix(310, 256, k_[1] - 256) : mix(256, 110, k_[1] - 512))) >> 8, a = (B.ha * girth) >> 8, b = (B.hb * girth) >> 8;
+    const int32_t girth = i ? wide : (wide * (k_[1] < 512 ? mix(310, 256, k_[1] - 256) : mix(256, 150, k_[1] - 512))) >> 8, slim = lie < 0 ? mix(256, 200, t) : 256, a = (B.ha * girth * slim) >> 16, b = (B.hb * girth * slim) >> 16;
     if (!i) {  // the lamps go up and down beside the big beam, one on either side, and a stouter beam pushes them away
       const int32_t room = imax(256, girth);
       for (int32_t e = 0; e < 2; e++) {
@@ -195,7 +194,7 @@ static void place() {
         const int32_t f = (4 - q - e) & 3, broad = (e ? m0 : m1) * 2, thin = imin(256, broad >> 1);  // the same face has the same number all along the beam, and one that is nearly edge on is dimmer, or it is a dotted line
         for (int32_t p = c; p < c + 2; p++) if (!(done[p] & (1 << f))) {
           done[p] |= (uint8_t)(1 << f);
-          shine(B.side < 0 ? 0 : B.side > 0 ? 1 : 2, glow[p][f], start + (uint32_t)(p * PART) * turn + (uint32_t)f * QUARTER, f & 1 ? b : a, f & 1 ? a : b, px + ((ca * (s0 + p * PART * 16)) >> 12), py + ((sa * (s0 + p * PART * 16)) >> 12), ca, sa, m);
+          shine(i ? 1 : 0, glow[p][f], start + (uint32_t)(p * PART) * turn + (uint32_t)f * QUARTER, f & 1 ? b : a, f & 1 ? a : b, px + ((ca * (s0 + p * PART * 16)) >> 12), py + ((sa * (s0 + p * PART * 16)) >> 12), ca, sa, m);
         }
         o.per[e] = (int16_t)imin(32767, 2097152 / imax(1, broad));
         for (int32_t h = 0; h < 3; h++) o.glow[e][h] = (int16_t)((mix(glow[c][f][h], glow[c + 1][f][h], z0) * thin) >> 8);
