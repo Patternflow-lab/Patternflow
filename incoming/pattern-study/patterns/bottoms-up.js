@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Bottoms Up
 // Family:  poussecafe
-// Idea:    A layered drink in a glass as tall as the panel. One colour after another is poured in, and each goes down through the ones already there, rolls up, and finds its own floor. The straw gives it a stir and it all winds into a spiral, and then it goes, down to the last drop, and the next one is poured
+// Idea:    A layered drink in a glass as tall as the panel. One colour after another is poured in, and each goes down through the ones already there, rolls up, and finds its own floor. The glass is swirled and it all winds into a spiral, and then over it goes, bottom up, and everything in it comes out, and the next one is poured
 // Author:  patternflow-lab
 // Date:    2026-12-27
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -10,7 +10,7 @@
 // ===============================
 // @matrix 64x128
 // @knobs Pour=-1..1, Layers=0..4, Glass=-1..1, Colour=0..1
-// Buttons: K1 tap drinks it down in one, and another is poured
+// Buttons: K1 tap turns the glass over, and another is poured
 //
 // Knob 1: how much is poured, from a mouthful to the brim
 // Knob 2: how many colours there are in it, two to six
@@ -27,12 +27,12 @@
 
 const W = 64, H = 128, NX = 32, NY = 64, MX = NX + 1, MY = NY + 1, CELLS = NX * NY, NODES = MX * MY, TICK = 33333, KINDS = 7, M = 0xff00ff; // a tick is in microseconds, 30 a second; cells, and the corners between them
 const WET = 0, SKY = 1, TABLE = 2, GLASS = 3, SHINE = 4, PEEL = 5; // what an LED can be
-const SETS = 5, INKS = 11, STRAW = 4, DRINK = 5, PAINT = [ // the wall, the table, the glass, the peel, the straw, and six drinks from the lightest to the heaviest. The panel makes every colour stronger than it is written
-  0x3bb2ad, 0x1d4361, 0xfdfbef, 0xeedb65, 0xc7435b, 0xf9f2c8, 0xe9c75a, 0xd78348, 0xc74256, 0x8a2872, 0x311954,
-  0xd36789, 0x762247, 0xfdfbf4, 0xcce969, 0x2e50b3, 0xeefcf2, 0x98e4ce, 0x45a8cb, 0x375fb8, 0x502d90, 0x170d39,
-  0x382982, 0x140d39, 0xfcf5ed, 0xde9e4f, 0x4dc8b9, 0xfaf1e7, 0xebbac4, 0xd67191, 0xb9345b, 0x6e1a42, 0x2b081e,
-  0xe5b951, 0xb0592f, 0xfefef5, 0xb6d958, 0xbb3b62, 0xfcf8e9, 0xe7adc5, 0xca568e, 0x813c9f, 0x3e2a83, 0x170d3f,
-  0x101535, 0x060812, 0xf2f7fc, 0x68dea8, 0xd26197, 0xf7fbcf, 0xc7e973, 0x5ec17c, 0x2c9485, 0x206096, 0x211761,
+const SETS = 5, INKS = 10, DRINK = 4, PAINT = [ // the wall, the table, the glass, the peel, and six drinks from the lightest to the heaviest. The panel makes every colour stronger than it is written
+  0x3bb2ad, 0x1d4361, 0xfdfbef, 0xeedb65, 0xf9f2c8, 0xe9c75a, 0xd78348, 0xc74256, 0x8a2872, 0x311954,
+  0xd36789, 0x762247, 0xfdfbf4, 0xcce969, 0xeefcf2, 0x98e4ce, 0x45a8cb, 0x375fb8, 0x502d90, 0x170d39,
+  0x382982, 0x140d39, 0xfcf5ed, 0xde9e4f, 0xfaf1e7, 0xebbac4, 0xd67191, 0xb9345b, 0x6e1a42, 0x2b081e,
+  0xe5b951, 0xb0592f, 0xfefef5, 0xb6d958, 0xfcf8e9, 0xe7adc5, 0xca568e, 0x813c9f, 0x3e2a83, 0x170d3f,
+  0x101535, 0x060812, 0xf2f7fc, 0x68dea8, 0xf7fbcf, 0xc7e973, 0x5ec17c, 0x2c9485, 0x206096, 0x211761,
 ];
 const SHARE = [ // how much of a drink each colour is, 256ths, when there are two, three, four, five and six
   [0, 128, 0, 0, 128, 0],
@@ -55,7 +55,7 @@ const newState = () => {
     a: words(CELLS), b: words(CELLS), a2: words(CELLS), b2: words(CELLS), heavy: ints(CELLS), u: ints(CELLS), v: ints(CELLS), // the air and three colours and the other three, before and after a tick; how heavy a cell is, and 256ths of a cell it goes in a tick
     om: ints(NODES), om2: ints(NODES), psi: ints(NODES), vol: ints(KINDS), aim: ints(KINDS), goal: ints(KINDS), lean: ints(KINDS), q: ints(KINDS), pal: words(INKS), // how fast it turns, 4096ths of a cell a tick, and the stream that makes; how much there is of each, how much has been poured, how much is going to be, and what it is helped by
     lo: ints(NY), hi: ints(NY), nl: ints(MY), nh: ints(MY), half: ints(H + 1), map: new Uint8Array(W * H), shape: 999, room: 0, rim: 0, floor: 0, // the cells and the corners inside the glass, how far out it goes at each row, 16ths of an LED, and what every LED is
-    beat: 0, phase: 0, clock: 0, what: 0, head: 0, tail: 0, gap: 0, sink: 0, gulp: 0, stir: 0, hand: 1, top: 40, sway: 0, swing: 0, suck: 0, order: ints(6), mood: ints(6) };
+    beat: 0, phase: 0, clock: 0, what: 0, head: 0, tail: 0, gap: 0, sink: 0, stir: 0, hand: 1, top: 40, sway: 0, swing: 0, tip: 0, lift: 0, turn: 0, out: ints(33), side: ints(33), brink: 0, order: ints(6), mood: ints(6) };
   for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[1024 - i] = -v; }
   s.sin[1024] = 0, s.sin[1025] = s.sin[1];
   return s;
@@ -93,9 +93,10 @@ function blow(s) { // the glass, halfway between two of the three, and what ever
     nl[y] = on ? Math.max(lo[y - 1], lo[y]) + 1 : 1, nh[y] = on ? Math.min(hi[y - 1], hi[y]) : 0;
     for (let x = 0, c = y * MX; x <= NX; x++, c++) if (x < nl[y] || x > nh[y]) om[c] = om2[c] = psi[c] = 0;
   }
+  map.fill(0);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const d = Math.abs(2 * x + 1 - W) * 8, h = half[y], ex = Math.abs(2 * (x - lx) + 1), ey = Math.abs(2 * (y - ly) + 1), r = ex * ex + ey * ey;
-    let m = y >= 104 ? TABLE : SKY;
+    let m = SKY;
     if (r < 529) m = r < 361 && (r > 256 || ex < 2 || ey < 2 || Math.abs(ex - ey) < 2) ? GLASS : PEEL; // the slice on the rim
     if (h >= 0) {
       const thick = 30 + (half[y + 1] < 0 ? 0 : Math.abs(half[y + 1] - h) >> 1);
@@ -106,21 +107,22 @@ function blow(s) { // the glass, halfway between two of the three, and what ever
   }
 }
 function menu(s) { // how much of each there is going to be
-  const c = s.k[1], i = Math.min(3, c >> 8), f = c - i * 256, full = (s.room * (190 + ((s.k[0] * (s.k[0] < 0 ? 116 : 46)) >> 8))) >> 8;
+  const c = s.k[1], i = Math.min(3, c >> 8), f = c - i * 256, full = (s.room * (190 + ((s.k[0] * (s.k[0] < 0 ? 96 : 46)) >> 8))) >> 8;
   for (let j = 0; j < KINDS - 1; j++) s.goal[j + 1] = (((SHARE[i][j] * (256 - f) + SHARE[i + 1][j] * f) >> 8) * ((full * s.mood[j]) >> 8)) >> 8;
 }
 function recipe(s) { // the next one: a little more of this and less of that, and the light ones go in first or they would have nothing to go down through
   const h = roll(s), t = h % 5;
   for (let j = 0; j < KINDS - 1; j++) s.order[j] = j + 1, s.mood[j] = 208 + ((h >>> (4 * j + 4)) & 15) * 6, s.aim[j + 1] = 0;
   if (h & 256) s.order[t] = t + 2, s.order[t + 1] = t + 1;
-  s.phase = s.clock = s.what = 0, s.gap = 8;
+  s.phase = s.clock = s.what = s.turn = 0, s.gap = 1;
 }
+function over(s) { s.phase = 2, s.turn = s.what = s.stir = 0; }
 function bar(s) { // what the barman does next
   const { aim, goal, vol, a, lo, hi } = s;
   let sum = 0;
   s.clock++, s.sink = 0;
   for (let j = 1; j < KINDS; j++) sum += aim[j];
-  if (s.tapped && s.phase < 2 && sum * 5 > s.room) s.phase = 2, s.what = 0, s.gulp = 330; // there has to be something in it
+  if (s.tapped && s.phase < 2 && sum * 5 > s.room) over(s); // there has to be something in it
   s.tapped = 0;
   for (let j = 1; j < KINDS; j++) if (aim[j] > goal[j]) aim[j] = Math.max(goal[j], aim[j] - 3);
   if (s.phase === 0) {
@@ -139,27 +141,31 @@ function bar(s) { // what the barman does next
     }
   } else if (s.phase === 1) { // it is left to settle, and stirred once
     for (let j = 1; j < KINDS; j++) if (goal[j] - aim[j] > 24) s.phase = 0, s.gap = s.what = 0;
-    if (s.clock === 75) s.stir = 14, s.hand = -s.hand;
-    if (s.clock > 210) s.phase = 2, s.gulp = 180;
+    if (s.clock === 60) s.stir = 14, s.hand = -s.hand;
+    if (s.clock > 180) over(s);
   }
-  if (s.phase === 2) { // and drunk
-    sum = 0;
-    s.sink = s.gulp, s.suck++;
-    for (let j = 1; j < KINDS; j++) sum += aim[j] = div(vol[j], 255);
-    if (sum < 24) recipe(s);
+  if (s.phase === 2) { // and over it goes: half way round, held there while it comes out, and the rest of the way
+    const n = ++s.turn, ease = (t, m) => { const e = div(t * 256, m); return (e * e * (768 - 2 * e)) >> 8; }; // 65536 when it is done
+    s.tip = s.hand * (n < 24 ? (ease(n, 24) * 11) >> 5 : n < 42 ? 22528 + div((n - 24) * 10240, 18) : 32768 + (ease(n - 42, 24) >> 1)), s.lift = n < 42 ? ease(Math.min(n, 24), 24) >> 4 : 4096 - (ease(n - 42, 24) >> 4);
+    s.sink = -Math.max(0, (-sine(s, s.tip + 16384) * 3) >> 6);
+    for (let j = 1; j < KINDS; j++) aim[j] = div(vol[j], 255);
+    if (n > 65) recipe(s), s.tip = s.lift = 0;
   }
+  for (let i = 31; i; i--) s.out[i] = s.out[i - 1], s.side[i] = s.side[i - 1]; // what has gone over the rim, and where
+  s.out[0] = 0;
+  if (s.sink) { const y = s.rim >> 1, n = ints(KINDS); for (let x = lo[y]; x <= hi[y]; x++) { const c = y * NX + x; for (let j = 1; j < KINDS; j++) n[j] += ((j < 4 ? a[c] >>> (8 * j) : s.b[c] >>> (8 * (j - 4))) & 255) >> 4; } let m = 1, t = 0; for (let j = 1; j < KINDS; j++) { t += n[j]; if (n[j] > n[m]) m = j; } if (t > 24) s.out[0] = m * 1024 + (t >> 4), s.side[0] = 8192 + ((46 * sine(s, s.tip)) >> 6), s.brink = (16384 - s.lift - ((46 * sine(s, s.tip + 16384)) >> 6)) >> 8; }
   aim[0] = s.room;
   for (let j = 1; j < KINDS; j++) aim[0] -= aim[j];
 }
 function spin(s) { // how fast it turns, carried along with it and pushed by what is heavier
-  const { heavy, u, v, om, om2, nl, nh } = s, most = 2600; // and it never turns so fast that it flickers
+  const { heavy, u, v, om, om2, nl, nh } = s, most = 2600, lean = s.tip + ((sine(s, s.sway) * s.swing) >> 12), gx = (sine(s, lean) * 900) >> 14, gy = (sine(s, lean + 16384) * 900) >> 14; // and it never turns so fast that it flickers
   for (let y = 1; y < NY; y++) for (let x = nl[y]; x <= nh[y]; x++) {
     const c = y * NX + x, px = clip(x * 512 - u[c] - u[c - 1] - u[c - NX] - u[c - NX - 1], 0, NX * 512 - 1), py = clip(y * 512 - v[c] - v[c - 1] - v[c - NX] - v[c - NX - 1], 0, NY * 512 - 1);
-    const i = (py >> 9) * MX + (px >> 9), fx = (px & 511) >> 1, fy = (py & 511) >> 1;
+    const i = (py >> 9) * MX + (px >> 9), fx = (px & 511) >> 1, fy = (py & 511) >> 1, p = heavy[c] - heavy[c - NX - 1], r = heavy[c - NX] - heavy[c - 1];
     const w = (((om[i] * (256 - fx) + om[i + 1] * fx) >> 8) * (256 - fy) + ((om[i + MX] * (256 - fx) + om[i + MX + 1] * fx) >> 8) * fy) >> 8;
-    om2[y * MX + x] = clip(((w * 246) >> 8) + ((900 * (heavy[c] - heavy[c - NX - 1] + heavy[c - NX] - heavy[c - 1])) >> 10), -most, most);
+    om2[y * MX + x] = clip(((w * 246) >> 8) + ((gy * (p + r) - gx * (p - r)) >> 10), -most, most);
   }
-  if (s.stir) { // the straw goes round at one speed, however fast the drink is going
+  if (s.stir) { // it is swirled at one speed, however fast the drink is going
     s.stir--;
     const m = (s.rim + s.floor) >> 2;
     for (let y = m - 12; y <= m + 12; y++) for (let x = nl[y]; x <= nh[y]; x++) {
@@ -217,16 +223,17 @@ function step(s) {
   menu(s), bar(s), weigh(s);
   if ((s.beat ^= 1)) spin(s); else flow(s); // the one and then the other
   carry(s), weigh(s);
-  s.swing += s.stir ? (s.swing < 320 ? 40 : 0) : s.swing > 48 ? -8 : 0, s.sway = (s.sway + 500 + s.swing * 8) & 65535;
+  s.swing += s.stir ? (s.swing < 640 ? 64 : 0) : s.swing > 64 ? -16 : 0, s.sway = (s.sway + 900 + s.swing * 3) & 65535;
 }
 export function setup(params) { params.st = newState(); }
 export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0];
   for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]);
-  if (s.first) { // it is on when they are already pouring
-    s.first = 0, s.seed = Math.floor(Math.random() * 4294967296) >>> 0, s.k.set(s.want), recipe(s);
-    for (let i = 0; i < 60; i++) step(s);
+  if (s.first) { // it is on when the last one is already going over
+    s.first = 0, s.seed = Math.floor(Math.random() * 4294967296) >>> 0, s.k.set(s.want), blow(s), recipe(s), menu(s);
+    for (let y = NY - 1, j = KINDS - 1, left = s.goal[j]; y >= 0 && j; y--) for (let x = s.lo[y]; x <= s.hi[y]; x++) { while (j && left <= 0) left = s.goal[--j]; if (j) pure(s.a, s.b, y * NX + x, j), left--; }
+    weigh(s), over(s), s.turn = 6;
   }
   if (input && input.btnPressed && input.btnPressed[0]) s.tapped = 1;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
@@ -237,29 +244,47 @@ const mix = (a, b, f) => { // f of 256 of the way from a to b
   return ((((a & M) * g + (b & M) * f) >>> 8) & M) | ((((a & 0xff00) * g + (b & 0xff00) * f) >>> 8) & 0xff00);
 };
 export function draw(display, params) {
-  const s = params.st, { a, b, k, q, pal, map } = s, t = k[3] * (SETS - 1), set = Math.min(SETS - 2, t >> 8), f = (t - set * 256) * 3 - 128;
-  for (let i = 0; i < INKS; i++) pal[i] = mix(PAINT[set * INKS + i], PAINT[(set + 1) * INKS + i], clip(f - i * 38, 0, 256));
-  const air = mix(pal[SKY - 1], 0xffffff, 40), drink = (i) => (i ? pal[DRINK + i - 1] : air);
-  const tip = s.floor - 5, lean = 24 * 256 + ((sine(s, s.sway) * s.swing) >> 12) - 57 * 256, land = s.top * 2 + 1; // the straw goes from the top of the panel to nearly the bottom of the glass
-  for (let y = 0; y < H; y++) {
-    const straw = 57 + (div(lean * y, tip) >> 8), pour = 32 + (sine(s, y * 900 - s.clock * 5000) >> 14), on = s.what && y >= s.tail && y < s.head && y <= land;
-    for (let x = 0; x < W; x++) {
-      const m = map[y * W + x], wet = m === WET || m === SHINE;
-      let c = 0, one = 0, two = 0;
-      if (!wet) c = pal[m === PEEL ? 3 : m - 1];
-      else { // an LED stands a quarter of the way from one cell to the next
-        const wx = x & 1 ? 1 : 3, wy = y & 1 ? 1 : 3, l = Math.max(x - 1, 0) >> 1, r = Math.min(x + 1, W - 1) >> 1, t = (Math.max(y - 1, 0) >> 1) * NX, d = (Math.min(y + 1, H - 1) >> 1) * NX, w0 = (4 - wx) * (4 - wy), w1 = wx * (4 - wy), w2 = (4 - wx) * wy, w3 = wx * wy;
-        const e = four(a[t + l], a[t + r], a[d + l], a[d + r], w0, w1, w2, w3), o = four(a[t + l] >>> 8, a[t + r] >>> 8, a[d + l] >>> 8, a[d + r] >>> 8, w0, w1, w2, w3);
-        const g = four(b[t + l], b[t + r], b[d + l], b[d + r], w0, w1, w2, w3), h = four(b[t + l] >>> 8, b[t + r] >>> 8, b[d + l] >>> 8, b[d + r] >>> 8, w0, w1, w2, w3);
-        q[0] = e & 65535, q[1] = o & 65535, q[2] = e >>> 16, q[3] = o >>> 16, q[4] = g & 65535, q[5] = h & 65535, q[6] = g >>> 16;
-        let n = -1, p = -1; // what there is most of, and what comes next
-        for (let j = 0; j < KINDS; j++) if (q[j] > n) p = n, two = one, n = q[j], one = j; else if (q[j] > p) p = q[j], two = j;
-        c = mix(drink(one), drink(two), Math.max(0, 128 - (((n - p) * 3) >> 4)));
+  const s = params.st, { a, b, k, q, pal, map, out } = s, t = k[3] * (SETS - 1), set = Math.min(SETS - 2, t >> 8), f = (t - set * 256) * 3 - 128;
+  for (let i = 0; i < INKS; i++) pal[i] = mix(PAINT[set * INKS + i], PAINT[(set + 1) * INKS + i], clip(f - i * 42, 0, 256));
+  const air = mix(pal[SKY - 1], 0xffffff, 40), drink = (i) => (i ? pal[DRINK + i - 1] : air), dark = mix(pal[TABLE - 1], 0, 100);
+  const lean = s.tip + ((sine(s, s.sway) * s.swing) >> 12), sn = sine(s, lean) >> 6, cs = sine(s, lean + 16384) >> 6, oy = 64 * 256 - s.lift; // the picture of the glass is turned about the middle of it
+  const land = s.top * 2 + 1, shade = 20 - (s.lift >> 9);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let back = y >= 104 ? pal[TABLE - 1] : pal[SKY - 1];
+    if (y > 112 && y < 118 && Math.abs(2 * x + 1 - W) < 2 * shade - Math.abs(2 * y - 230) * 2) back = dark;
+    if (y >= s.brink) { // what is on its way down from the rim
+      const z = (y - s.brink) * 64 + (sine(s, x * 1500) >> 9), i = z >> 8, e = z & 255;
+      if (z >= 0 && i < 31 && out[i]) {
+        const wide = (((out[i] & 1023) * (256 - e) + (out[i + 1] & 1023) * e) * 210) >> 8, g = clip(wide - Math.abs(x * 256 + 128 - s.side[i] + (sine(s, y * 1100 + s.turn * 5000) >> 5)), 0, 256);
+        if (g) back = mix(back, drink(out[i] >> 10), g);
       }
-      if (on && (wet || y < s.rim) && x > pour - 6 && x < pour + 5) c = drink(s.what), one = 0;
-      if (m !== GLASS && y <= tip && x > straw - 3 && x < straw + 3) { const e = ((y + x - straw + s.suck) >> 2) & 1 ? pal[STRAW] : pal[GLASS - 1]; c = one ? mix(e, c, 90) : e; }
-      if (m === SHINE) c = mix(c, 0xffffff, 70);
-      display.setPixel(x, y, c >>> 16, (c >> 8) & 255, c & 255);
     }
+    const dx = x * 256 + 128 - 8192, dy = y * 256 + 128 - oy, gx = 8192 + ((dx * cs + dy * sn) >> 8), gy = 16384 + ((dy * cs - dx * sn) >> 8);
+    const mx = (gx - 128) >> 8, my = (gy - 128) >> 8;
+    let c = back;
+    if (mx >= 0 && my >= 0 && mx < W - 1 && my < H - 1) {
+      const m = my * W + mx, m0 = map[m], m1 = map[m + 1], m2 = map[m + W], m3 = map[m + W + 1];
+      let wet = 0;
+      if (m0 === WET || m1 === WET || m2 === WET || m3 === WET || m0 === SHINE || m1 === SHINE || m2 === SHINE || m3 === SHINE) {
+        const hx = (gx >> 1) - 128, hy = (gy >> 1) - 128, i = (hy >> 8) * NX + (hx >> 8), fx = hx & 255, fy = hy & 255, w3 = (fx * fy) >> 8, w1 = fx - w3, w2 = fy - w3, w0 = 256 - fx - w2;
+        const e = four(a[i], a[i + 1], a[i + NX], a[i + NX + 1], w0, w1, w2, w3), o = four(a[i] >>> 8, a[i + 1] >>> 8, a[i + NX] >>> 8, a[i + NX + 1] >>> 8, w0, w1, w2, w3);
+        const g = four(b[i], b[i + 1], b[i + NX], b[i + NX + 1], w0, w1, w2, w3), h = four(b[i] >>> 8, b[i + 1] >>> 8, b[i + NX] >>> 8, b[i + NX + 1] >>> 8, w0, w1, w2, w3);
+        q[0] = e & 65535, q[1] = o & 65535, q[2] = e >>> 16, q[3] = o >>> 16, q[4] = g & 65535, q[5] = h & 65535, q[6] = g >>> 16;
+        let n = -1, p = -1, one = 0, two = 0; // what there is most of, and what comes next
+        for (let j = 0; j < KINDS; j++) if (q[j] > n) p = n, two = one, n = q[j], one = j; else if (q[j] > p) p = q[j], two = j;
+        wet = mix(drink(one), drink(two), Math.max(0, 128 - (((n - p) * 3) >> 8)));
+      }
+      const ink = (m) => (m === SKY ? back : m === WET ? wet : m === SHINE ? mix(wet, 0xffffff, 70) : m === PEEL ? pal[3] : pal[2]);
+      if (m0 === m1 && m0 === m2 && m0 === m3) c = ink(m0);
+      else {
+        const fx = (gx - 128) & 255, fy = (gy - 128) & 255, w3 = (fx * fy) >> 8, w1 = fx - w3, w2 = fy - w3, w0 = 256 - fx - w2, c0 = ink(m0), c1 = ink(m1), c2 = ink(m2), c3 = ink(m3);
+        c = ((four(c0, c1, c2, c3, w0, w1, w2, w3) >>> 8) & M) | (four(c0 >>> 8, c1 >>> 8, c2 >>> 8, c3 >>> 8, w0, w1, w2, w3) & 0xff00);
+      }
+    }
+    if (s.what && y >= s.tail && y < s.head && y <= land) { // and what is being poured
+      const thin = 1100 + (sine(s, y * 1300 - s.clock * 6000) >> 6) - y * 3 - Math.max(0, 6 - (s.head - y)) * 130, off = Math.abs(x * 256 + 128 - 8192 - (sine(s, y * 500 - s.clock * 2500) >> 6)), g = clip(thin - off, 0, 256);
+      if (g) c = mix(c, drink(s.what), g);
+    }
+    display.setPixel(x, y, c >>> 16, (c >> 8) & 255, c & 255);
   }
 }
