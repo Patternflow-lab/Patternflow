@@ -108,7 +108,7 @@ function flow(s) { // how fast the water turns, carried along with it and pushed
     }
   }
   for (let y = 1; y < NY; y++) for (let x = 1, i = y * MX + 1; x < NX; x++, i++) om[i] = om2[i] + (((om2[i - 1] + om2[i + 1] + om2[i - MX] + om2[i + MX] - 4 * om2[i]) * visc) >> 8);
-  for (let n = 0; n < 20; n++) for (let y = 1; y < NY; y++) for (let x = 1 + ((y + n) & 1), i = y * MX + x; x < NX; x += 2, i += 2) psi[i] += ((psi[i - 1] + psi[i + 1] + psi[i - MX] + psi[i + MX] + om[i] - 4 * psi[i]) * 7 + 8) >> 4; // every other corner, then the ones between, from where it was a tick ago
+  for (let n = 0; n < 12; n++) for (let y = 1; y < NY; y++) for (let x = 1 + ((y + n) & 1), i = y * MX + x; x < NX; x += 2, i += 2) psi[i] += ((psi[i - 1] + psi[i + 1] + psi[i - MX] + psi[i + MX] + om[i] - 4 * psi[i]) * 7 + 8) >> 4; // every other corner, then the ones between, from where it was a tick ago
   let go = 0;
   for (let y = 0, c = 0; y < NY; y++) for (let x = 0, i = y * MX; x < NX; x++, c++, i++) {
     const p = psi[i + MX + 1] - psi[i], r = psi[i + MX] - psi[i + 1];
@@ -116,6 +116,7 @@ function flow(s) { // how fast the water turns, carried along with it and pushed
   }
   return go;
 }
+const calm = (a, b, i) => a[i] === a[i + 1] && a[i] === a[i + NX] && a[i] === a[i + NX + 1] && b[i] === b[i + 1] && b[i] === b[i + NX] && b[i] === b[i + NX + 1];
 function carry(s) { // each cell looks back to where its water was a tick ago, and what there was most of there gains a little
   const { k, a, b, a2, b2, u, v, vol, aim, lean, q } = s, soft = 4 + (k[2] < 0 ? k[2] >> 8 : (k[2] * 3) >> 8), firm = 64 - soft * 4;
   let fresh = -1;
@@ -124,15 +125,17 @@ function carry(s) { // each cell looks back to where its water was a tick ago, a
     if (aim[i] > 8 && vol[i] < 4096) fresh = i; // a layer that has only just been asked for
   }
   for (let y = 0, c = 0; y < NY; y++) for (let x = 0; x < NX; x++, c++) {
-    let mu = u[c], mv = v[c];
-    if (Math.abs(mu) + Math.abs(mv) > 48) { // how fast it was going half way
-      const px = clip(x * 512 - mu, 0, NX * 512 - 513), py = clip(y * 512 - mv, 0, NY * 512 - 513), i = (py >> 9) * NX + (px >> 9), fx = px & 511, fy = py & 511;
-      mu = (((u[i] * (512 - fx) + u[i + 1] * fx) >> 9) * (512 - fy) + ((u[i + NX] * (512 - fx) + u[i + NX + 1] * fx) >> 9) * fy) >> 9;
-      mv = (((v[i] * (512 - fx) + v[i + 1] * fx) >> 9) * (512 - fy) + ((v[i + NX] * (512 - fx) + v[i + NX + 1] * fx) >> 9) * fy) >> 9;
+    let px = clip(x * 256 - u[c], 0, NX * 256 - 257), py = clip(y * 256 - v[c], 0, NY * 256 - 257), i = (py >> 8) * NX + (px >> 8);
+    if (fresh < 0 && calm(a, b, i)) { a2[c] = a[i], b2[c] = b[i]; continue; } // the middle of a layer is all one colour
+    if (Math.abs(u[c]) + Math.abs(v[c]) > 48) { // how fast it was going half way
+      px = clip(x * 512 - u[c], 0, NX * 512 - 513), py = clip(y * 512 - v[c], 0, NY * 512 - 513), i = (py >> 9) * NX + (px >> 9);
+      const fx = px & 511, fy = py & 511;
+      px = clip(x * 256 - ((((u[i] * (512 - fx) + u[i + 1] * fx) >> 9) * (512 - fy) + ((u[i + NX] * (512 - fx) + u[i + NX + 1] * fx) >> 9) * fy) >> 9), 0, NX * 256 - 257);
+      py = clip(y * 256 - ((((v[i] * (512 - fx) + v[i + 1] * fx) >> 9) * (512 - fy) + ((v[i + NX] * (512 - fx) + v[i + NX + 1] * fx) >> 9) * fy) >> 9), 0, NY * 256 - 257);
+      i = (py >> 8) * NX + (px >> 8);
+      if (fresh < 0 && calm(a, b, i)) { a2[c] = a[i], b2[c] = b[i]; continue; }
     }
-    const px = clip(x * 256 - mu, 0, NX * 256 - 257), py = clip(y * 256 - mv, 0, NY * 256 - 257), i = (py >> 8) * NX + (px >> 8);
     const A = a[i], A1 = a[i + 1], A2 = a[i + NX], A3 = a[i + NX + 1], B = b[i], B1 = b[i + 1], B2 = b[i + NX], B3 = b[i + NX + 1];
-    if (fresh < 0 && A === A1 && A === A2 && A === A3 && B === B1 && B === B2 && B === B3) { a2[c] = A, b2[c] = B; continue; } // the middle of a layer is all one colour
     const fx = px & 255, fy = py & 255, w3 = (fx * fy) >> 8, w1 = fx - w3, w2 = fy - w3, w0 = 256 - fx - w2;
     const nx = (px + 128) >> 8, ny = (py + 128) >> 8, m = ny * NX + nx, l = nx ? m - 1 : m, r = nx < NX - 1 ? m + 1 : m, t = ny ? m - NX : m, d = ny < NY - 1 ? m + NX : m; // and a little of what is round about, which is what keeps an edge smooth
     const e = ((((four(A, A1, A2, A3, w0, w1, w2, w3) + 0x800080) >>> 8) & M) * firm + four(a[l], a[r], a[t], a[d], soft, soft, soft, soft) + 0x200020) >>> 6;
@@ -146,7 +149,7 @@ function carry(s) { // each cell looks back to where its water was a tick ago, a
       if (up > 60 && low > 60) q[fresh] += 60;
     }
     let sum = 0, na = 0, nb = 0;
-    for (let j = 0; j < KINDS; j++) if (q[j]) sum += q[j] = (((q[j] * (156 + ((q[j] * 100) >> 8))) >> 4) * lean[j]) >> 8;
+    for (let j = 0; j < KINDS; j++) if (q[j] < 10) q[j] = 0; else sum += q[j] = (((q[j] * (156 + ((q[j] * 100) >> 8))) >> 4) * lean[j]) >> 8;
     const inv = div(255 << 14, Math.max(sum, 1));
     for (let j = 0; j < 4; j++) na |= Math.min(255, (q[j] * inv + 8192) >> 14) << (8 * j);
     for (let j = 4; j < KINDS; j++) nb |= Math.min(255, (q[j] * inv + 8192) >> 14) << (8 * (j - 4));
@@ -183,17 +186,14 @@ const mix = (a, b, f) => { // f of 256 of the way from a to b
 export function draw(display, params) {
   const s = params.st, { a, b, k, q, pal } = s, t = k[3] * (SETS - 1), set = Math.min(SETS - 2, t >> 8), f = (t - set * 256) * 3 - 128;
   for (let i = 0; i < KINDS; i++) pal[i] = mix(PAINT[set * KINDS + i], PAINT[(set + 1) * KINDS + i], clip(f - i * 64, 0, 256));
-  for (let y = 0; y < H; y++) {
-    const cy = clip((y - 1) >> 1, 0, NY - 2), wy = y < 1 ? 0 : y > H - 2 ? 4 : y & 1 ? 1 : 3; // an LED stands a quarter of the way from one cell to the next
-    for (let x = 0; x < W; x++) {
-      const i = cy * NX + clip((x - 1) >> 1, 0, NX - 2), wx = x < 1 ? 0 : x > W - 2 ? 4 : x & 1 ? 1 : 3, w0 = (4 - wx) * (4 - wy), w1 = wx * (4 - wy), w2 = (4 - wx) * wy, w3 = wx * wy;
-      const e = four(a[i], a[i + 1], a[i + NX], a[i + NX + 1], w0, w1, w2, w3) >>> 4, o = four(a[i] >>> 8, a[i + 1] >>> 8, a[i + NX] >>> 8, a[i + NX + 1] >>> 8, w0, w1, w2, w3) >>> 4;
-      const g = four(b[i], b[i + 1], b[i + NX], b[i + NX + 1], w0, w1, w2, w3) >>> 4, h = four(b[i] >>> 8, b[i + 1] >>> 8, b[i + NX] >>> 8, b[i + NX + 1] >>> 8, w0, w1, w2, w3) >>> 4;
-      q[0] = e & 255, q[1] = o & 255, q[2] = (e >>> 16) & 255, q[3] = (o >>> 16) & 255, q[4] = g & 255, q[5] = h & 255, q[6] = (g >>> 16) & 255;
-      let m = -1, n = -1, one = 0, two = 0; // what there is most of, and what comes next
-      for (let j = 0; j < KINDS; j++) if (q[j] > m) n = m, two = one, m = q[j], one = j; else if (q[j] > n) n = q[j], two = j;
-      const c = mix(pal[one], pal[two], Math.max(0, 128 - (m - n) * 3));
-      display.setPixel(x, y, c >>> 16, (c >> 8) & 255, c & 255);
-    }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { // an LED stands a quarter of the way from one cell to the next
+    const wx = x & 1 ? 1 : 3, wy = y & 1 ? 1 : 3, l = Math.max(x - 1, 0) >> 1, r = Math.min(x + 1, W - 1) >> 1, t = (Math.max(y - 1, 0) >> 1) * NX, d = (Math.min(y + 1, H - 1) >> 1) * NX, w0 = (4 - wx) * (4 - wy), w1 = wx * (4 - wy), w2 = (4 - wx) * wy, w3 = wx * wy;
+    const e = four(a[t + l], a[t + r], a[d + l], a[d + r], w0, w1, w2, w3), o = four(a[t + l] >>> 8, a[t + r] >>> 8, a[d + l] >>> 8, a[d + r] >>> 8, w0, w1, w2, w3);
+    const g = four(b[t + l], b[t + r], b[d + l], b[d + r], w0, w1, w2, w3), h = four(b[t + l] >>> 8, b[t + r] >>> 8, b[d + l] >>> 8, b[d + r] >>> 8, w0, w1, w2, w3);
+    q[0] = e & 65535, q[1] = o & 65535, q[2] = e >>> 16, q[3] = o >>> 16, q[4] = g & 65535, q[5] = h & 65535, q[6] = g >>> 16;
+    let m = -1, n = -1, one = 0, two = 0; // what there is most of, and what comes next
+    for (let j = 0; j < KINDS; j++) if (q[j] > m) n = m, two = one, m = q[j], one = j; else if (q[j] > n) n = q[j], two = j;
+    const c = mix(pal[one], pal[two], Math.max(0, 128 - (((m - n) * 3) >> 4)));
+    display.setPixel(x, y, c >>> 16, (c >> 8) & 255, c & 255);
   }
 }

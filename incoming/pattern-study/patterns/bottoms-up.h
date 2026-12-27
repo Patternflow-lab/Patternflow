@@ -149,7 +149,7 @@ static int32_t flow() {  // how fast the water turns, carried along with it and 
     int16_t* to = om + y * MX;
     for (int32_t x = 1; x < NX; x++) to[x] = (int16_t)(o[x] + (((o[x - 1] + o[x + 1] + o[x - MX] + o[x + MX] - 4 * o[x]) * visc) >> 8));
   }
-  for (int32_t n = 0; n < 20; n++) for (int32_t y = 1; y < NY; y++) {  // every other corner, then the ones between, from where it was a tick ago
+  for (int32_t n = 0; n < 12; n++) for (int32_t y = 1; y < NY; y++) {  // every other corner, then the ones between, from where it was a tick ago
     int32_t* p = psi + y * MX;
     const int16_t* o = om + y * MX;
     for (int32_t x = 1 + ((y + n) & 1); x < NX; x += 2) p[x] += ((p[x - 1] + p[x + 1] + p[x - MX] + p[x + MX] + o[x] - 4 * p[x]) * 7 + 8) >> 4;
@@ -164,8 +164,9 @@ static int32_t flow() {  // how fast the water turns, carried along with it and 
   }
   return go;
 }
+static inline bool calmAt(const Cell* s) { return s[0].a == s[1].a && s[0].a == s[NX].a && s[0].a == s[NX + 1].a && s[0].b == s[1].b && s[0].b == s[NX].b && s[0].b == s[NX + 1].b; }
 static void carry() {  // each cell looks back to where its water was a tick ago, and what there was most of there gains a little
-  const int32_t soft = 4 + (k_[2] < 0 ? k_[2] >> 8 : (k_[2] * 3) >> 8), firm = 64 - soft * 4;
+  const uint32_t soft = (uint32_t)(4 + (k_[2] < 0 ? k_[2] >> 8 : (k_[2] * 3) >> 8)), firm = 64 - soft * 4;
   int32_t fresh = -1;
   for (int32_t i = 0; i < KINDS; i++) {
     lean[i] = aim[i] ? 256 + clip(((aim[i] * 255 - vol[i]) * 128) / (aim[i] * 255 + 4096), -40, 60) : 200;
@@ -173,50 +174,43 @@ static void carry() {  // each cell looks back to where its water was a tick ago
   }
   Cell* to = then_;
   for (int32_t y = 0, c = 0; y < NY; y++) for (int32_t x = 0; x < NX; x++, c++, to++) {
-    int32_t mu = u_[c], mv = v_[c];
-    if (iabs(mu) + iabs(mv) > 48) {  // how fast it was going half way
-      const int32_t px = clip(x * 512 - mu, 0, NX * 512 - 513), py = clip(y * 512 - mv, 0, NY * 512 - 513), i = (py >> 9) * NX + (px >> 9), fx = px & 511, fy = py & 511;
-      const int16_t *p = u_ + i, *r = v_ + i;
-      mu = (((p[0] * (512 - fx) + p[1] * fx) >> 9) * (512 - fy) + ((p[NX] * (512 - fx) + p[NX + 1] * fx) >> 9) * fy) >> 9;
-      mv = (((r[0] * (512 - fx) + r[1] * fx) >> 9) * (512 - fy) + ((r[NX] * (512 - fx) + r[NX + 1] * fx) >> 9) * fy) >> 9;
-    }
-    const int32_t px = clip(x * 256 - mu, 0, NX * 256 - 257), py = clip(y * 256 - mv, 0, NY * 256 - 257);
+    const int32_t mu = u_[c], mv = v_[c];
+    int32_t px = clip(x * 256 - mu, 0, NX * 256 - 257), py = clip(y * 256 - mv, 0, NY * 256 - 257);
     const Cell* s = now + (py >> 8) * NX + (px >> 8);
-    const uint32_t A = s[0].a, A1 = s[1].a, A2 = s[NX].a, A3 = s[NX + 1].a, B = s[0].b, B1 = s[1].b, B2 = s[NX].b, B3 = s[NX + 1].b;
-    if (fresh < 0 && A == A1 && A == A2 && A == A3 && B == B1 && B == B2 && B == B3) { to->a = A, to->b = B; continue; }  // the middle of a layer is all one colour
-    const int32_t fx = px & 255, fy = py & 255, w3 = (fx * fy) >> 8, w1 = fx - w3, w2 = fy - w3, w0 = 256 - fx - w2;
+    if (fresh < 0 && calmAt(s)) { *to = *s; continue; }  // the middle of a layer is all one colour
+    if (iabs(mu) + iabs(mv) > 48) {  // how fast it was going half way
+      px = clip(x * 512 - mu, 0, NX * 512 - 513), py = clip(y * 512 - mv, 0, NY * 512 - 513);
+      const int32_t i = (py >> 9) * NX + (px >> 9), fx = px & 511, fy = py & 511;
+      const int16_t *p = u_ + i, *r = v_ + i;
+      px = clip(x * 256 - ((((p[0] * (512 - fx) + p[1] * fx) >> 9) * (512 - fy) + ((p[NX] * (512 - fx) + p[NX + 1] * fx) >> 9) * fy) >> 9), 0, NX * 256 - 257);
+      py = clip(y * 256 - ((((r[0] * (512 - fx) + r[1] * fx) >> 9) * (512 - fy) + ((r[NX] * (512 - fx) + r[NX + 1] * fx) >> 9) * fy) >> 9), 0, NY * 256 - 257);
+      s = now + (py >> 8) * NX + (px >> 8);
+      if (fresh < 0 && calmAt(s)) { *to = *s; continue; }
+    }
+    const uint32_t fx = px & 255, fy = py & 255, w3 = (fx * fy) >> 8, w1 = fx - w3, w2 = fy - w3, w0 = 256 - fx - w2;
     const int32_t nx = (px + 128) >> 8, ny = (py + 128) >> 8;  // and a little of what is round about, which is what keeps an edge smooth
     const Cell *m = now + ny * NX + nx, *l = nx ? m - 1 : m, *r = nx < NX - 1 ? m + 1 : m, *t = ny ? m - NX : m, *d = ny < NY - 1 ? m + NX : m;
-    int32_t q[KINDS + 1] = {0, 0, 0, 0, 0, 0, 0, 0};
-    const uint32_t any = A | A1 | A2 | A3 | l->a | r->a | t->a | d->a, more = B | B1 | B2 | B3 | l->b | r->b | t->b | d->b;
-    if (any & M_) {
-      const uint32_t e = (((four(A, A1, A2, A3, w0, w1, w2, w3) + 0x800080) >> 8 & M_) * firm + ((l->a & M_) + (r->a & M_) + (t->a & M_) + (d->a & M_)) * soft + 0x200020) >> 6;
-      q[0] = e & 255, q[2] = (e >> 16) & 255;
-    }
-    if (any & ~M_) {
-      const uint32_t o = (((four(A >> 8, A1 >> 8, A2 >> 8, A3 >> 8, w0, w1, w2, w3) + 0x800080) >> 8 & M_) * firm + ((l->a >> 8 & M_) + (r->a >> 8 & M_) + (t->a >> 8 & M_) + (d->a >> 8 & M_)) * soft + 0x200020) >> 6;
-      q[1] = o & 255, q[3] = (o >> 16) & 255;
-    }
-    if (more & M_) {
-      const uint32_t g = (((four(B, B1, B2, B3, w0, w1, w2, w3) + 0x800080) >> 8 & M_) * firm + ((l->b & M_) + (r->b & M_) + (t->b & M_) + (d->b & M_)) * soft + 0x200020) >> 6;
-      q[4] = g & 255, q[6] = (g >> 16) & 255;
-    }
-    if (more & ~M_) {
-      const uint32_t h = (((four(B >> 8, B1 >> 8, B2 >> 8, B3 >> 8, w0, w1, w2, w3) + 0x800080) >> 8 & M_) * firm + ((l->b >> 8 & M_) + (r->b >> 8 & M_) + (t->b >> 8 & M_) + (d->b >> 8 & M_)) * soft + 0x200020) >> 6;
-      q[5] = h & 255;
+    uint32_t part[2] = {0, 0};
+    int32_t q[KINDS + 1], in[KINDS + 1], n = 0, sum = 0;  // only the colours that are here, and there are seldom more than two
+    for (int32_t z = 0; z < 2; z++) {
+      const uint32_t A = z ? s[0].b : s[0].a, A1 = z ? s[1].b : s[1].a, A2 = z ? s[NX].b : s[NX].a, A3 = z ? s[NX + 1].b : s[NX + 1].a, L = z ? l->b : l->a, R = z ? r->b : r->a, T = z ? t->b : t->a, D = z ? d->b : d->a, any = A | A1 | A2 | A3 | L | R | T | D;
+      for (int32_t v = 0; v < 2; v++) if ((any >> (8 * v)) & M_) {
+        const int32_t g = 8 * v;
+        const uint32_t e = ((((four(A >> g, A1 >> g, A2 >> g, A3 >> g, w0, w1, w2, w3) + 0x800080) >> 8) & M_) * firm + ((L >> g & M_) + (R >> g & M_) + (T >> g & M_) + (D >> g & M_)) * soft + 0x200020) >> 6;
+        const int32_t one = e & 255, two = (e >> 16) & 255;
+        if (one) in[n] = z * 4 + v, q[n++] = one;
+        if (two) in[n] = z * 4 + v + 2, q[n++] = two;
+      }
     }
     if (fresh >= 0) {  // it comes up where something lighter meets something heavier
-      int32_t up = 0, low = 0;
-      for (int32_t j = 0; j < KINDS; j++) if (j < fresh) up += q[j]; else if (j > fresh) low += q[j];
-      if (up > 60 && low > 60) q[fresh] += 60;
+      int32_t up = 0, low = 0, at = -1;
+      for (int32_t j = 0; j < n; j++) if (in[j] < fresh) up += q[j]; else if (in[j] > fresh) low += q[j]; else at = j;
+      if (up > 60 && low > 60) { if (at < 0) at = n, in[n] = fresh, q[n++] = 0; q[at] += 60; }
     }
-    int32_t sum = 0;
-    for (int32_t j = 0; j < KINDS; j++) if (q[j]) sum += q[j] = (((q[j] * (156 + ((q[j] * 100) >> 8))) >> 4) * lean[j]) >> 8;
+    for (int32_t j = 0; j < n; j++) if (q[j] < 10) q[j] = 0; else sum += q[j] = (((q[j] * (156 + ((q[j] * 100) >> 8))) >> 4) * lean[in[j]]) >> 8;
     const int32_t inv = (255 << 14) / imax(sum, 1);
-    uint32_t na = 0, nb = 0;
-    for (int32_t j = 0; j < 4; j++) if (q[j]) na |= (uint32_t)imin(255, (q[j] * inv + 8192) >> 14) << (8 * j);
-    for (int32_t j = 4; j < KINDS; j++) if (q[j]) nb |= (uint32_t)imin(255, (q[j] * inv + 8192) >> 14) << (8 * (j - 4));
-    to->a = na, to->b = nb;
+    for (int32_t j = 0; j < n; j++) part[in[j] >> 2] |= (uint32_t)imin(255, (q[j] * inv + 8192) >> 14) << (8 * (in[j] & 3));
+    to->a = part[0], to->b = part[1];
   }
   to = now, now = then_, then_ = to;
 }
@@ -271,26 +265,47 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t t = k_[3] * (SETS - 1), set = imin(SETS - 2, t >> 8), f = (t - set * 256) * 3 - 128;
   for (int32_t i = 0; i < KINDS; i++) pal[i] = mix(PAINT[set * KINDS + i], PAINT[(set + 1) * KINDS + i], (uint32_t)clip(f - i * 64, 0, 256));
-  for (int32_t cy = -1; cy < NY; cy++) for (int32_t cx = -1; cx < NX; cx++) {  // the four LEDs between four cells, or what there is of them at the rim
-    const int32_t X = cx * 2 + 1, Y = cy * 2 + 1, x0 = imax(X, 0), x1 = imin(X + 1, W_ - 1), y0 = imax(Y, 0), y1 = imin(Y + 1, H_ - 1);
-    const Cell* s = now + clip(cy, 0, NY - 2) * NX + clip(cx, 0, NX - 2);
-    const uint32_t A = s[0].a, A1 = s[1].a, A2 = s[NX].a, A3 = s[NX + 1].a, B = s[0].b, B1 = s[1].b, B2 = s[NX].b, B3 = s[NX + 1].b;
-    if (A == A1 && A == A2 && A == A3 && B == B1 && B == B2 && B == B3 && (!A || !B)) {
-      const uint32_t v = A | B;
-      if (v == 255u || v == 255u << 8 || v == 255u << 16 || v == 255u << 24) {  // all one colour
-        const uint32_t c = pal[(A ? 0 : 4) + (v == 255u ? 0 : v == 255u << 8 ? 1 : v == 255u << 16 ? 2 : 3)];
-        for (int32_t y = y0; y <= y1; y++) for (int32_t x = x0; x <= x1; x++) put(x, y, c);
+  for (int32_t cy = -1; cy < NY; cy++) {  // the four LEDs between four cells, or what there is of them at the rim. An LED stands a quarter of the way from one cell to the next
+    const Cell *up = now + imax(cy, 0) * NX, *low = now + imin(cy + 1, NY - 1) * NX;
+    const int32_t Y = cy * 2 + 1, y0 = cy < 0 ? 1 : 0, y1 = cy == NY - 1 ? 0 : 1;
+    Cell p[4] = {up[0], up[0], low[0], low[0]};
+    for (int32_t cx = -1; cx < NX; cx++, p[0] = p[1], p[2] = p[3]) {
+      const int32_t X = cx * 2 + 1, x0 = cx < 0 ? 1 : 0, x1 = cx == NX - 1 ? 0 : 1, far = imin(cx + 1, NX - 1);
+      p[1] = up[far], p[3] = low[far];
+      const uint32_t any = p[0].a | p[1].a | p[2].a | p[3].a, more = p[0].b | p[1].b | p[2].b | p[3].b;
+      int32_t in[KINDS], n = 0;
+      if (any) for (int32_t j = 0; j < 4; j++) if ((any >> (8 * j)) & 255) in[n++] = j;
+      if (more) for (int32_t j = 4; j < KINDS; j++) if ((more >> (8 * (j - 4))) & 255) in[n++] = j;
+      if (n == 2) {  // nearly always, where it is not all one colour
+        int32_t d[4];
+        for (int32_t c = 0; c < 4; c++) d[c] = (int32_t)(((in[0] < 4 ? p[c].a : p[c].b) >> (8 * (in[0] & 3))) & 255) - (int32_t)(((in[1] < 4 ? p[c].a : p[c].b) >> (8 * (in[1] & 3))) & 255);
+        if (d[0] > 42 && d[1] > 42 && d[2] > 42 && d[3] > 42) n = 1;
+        else if (d[0] < -42 && d[1] < -42 && d[2] < -42 && d[3] < -42) n = 1, in[0] = in[1];
+        else {
+          const uint32_t A = pal[in[0]], B = pal[in[1]];
+          const int32_t a = 3 * d[0] + d[1], b = d[0] + 3 * d[1], e = 3 * d[2] + d[3], f2 = d[2] + 3 * d[3], v[2][2] = {{3 * a + e, 3 * b + f2}, {a + 3 * e, b + 3 * f2}};
+          for (int32_t y = y0; y <= y1; y++) for (int32_t x = x0; x <= x1; x++) {
+            const int32_t w = v[y][x], near = 128 - ((iabs(w) * 3) >> 4);
+            put(X + x, Y + y, near > 0 ? w > 0 ? mix(A, B, (uint32_t)near) : mix(B, A, (uint32_t)near) : w > 0 ? A : B);
+          }
+          continue;
+        }
+      }
+      if (n == 1) {
+        const uint32_t c = pal[in[0]];
+        for (int32_t y = y0; y <= y1; y++) for (int32_t x = x0; x <= x1; x++) put(X + x, Y + y, c);
         continue;
       }
-    }
-    for (int32_t y = y0; y <= y1; y++) for (int32_t x = x0; x <= x1; x++) {
-      const uint32_t wy = y < 1 ? 0 : y > H_ - 2 ? 4 : y & 1 ? 1 : 3, wx = x < 1 ? 0 : x > W_ - 2 ? 4 : x & 1 ? 1 : 3, w0 = (4 - wx) * (4 - wy), w1 = wx * (4 - wy), w2 = (4 - wx) * wy, w3 = wx * wy;  // an LED stands a quarter of the way from one cell to the next
-      const uint32_t e = four(A, A1, A2, A3, w0, w1, w2, w3) >> 4, o = four(A >> 8, A1 >> 8, A2 >> 8, A3 >> 8, w0, w1, w2, w3) >> 4, g = four(B, B1, B2, B3, w0, w1, w2, w3) >> 4, h = four(B >> 8, B1 >> 8, B2 >> 8, B3 >> 8, w0, w1, w2, w3) >> 4;
-      const int32_t q[KINDS] = {(int32_t)(e & 255), (int32_t)(o & 255), (int32_t)((e >> 16) & 255), (int32_t)((o >> 16) & 255), (int32_t)(g & 255), (int32_t)(h & 255), (int32_t)((g >> 16) & 255)};
-      int32_t m = -1, n = -1, one = 0, two = 0;  // what there is most of, and what comes next
-      for (int32_t j = 0; j < KINDS; j++) if (q[j] > m) n = m, two = one, m = q[j], one = j; else if (q[j] > n) n = q[j], two = j;
-      const int32_t near = 128 - (m - n) * 3;
-      put(x, y, near > 0 ? mix(pal[one], pal[two], (uint32_t)near) : pal[one]);
+      for (int32_t y = y0; y <= y1; y++) for (int32_t x = x0; x <= x1; x++) {
+        const int32_t wx = x ? 3 : 1, wy = y ? 3 : 1, w0 = (4 - wx) * (4 - wy), w1 = wx * (4 - wy), w2 = (4 - wx) * wy, w3 = wx * wy;
+        int32_t m = -1, l = -1, one = 0, two = 0;  // what there is most of, and what comes next
+        for (int32_t j = 0; j < n; j++) {
+          const int32_t g = 8 * (in[j] & 3), q = in[j] < 4 ? (int32_t)((p[0].a >> g & 255) * w0 + (p[1].a >> g & 255) * w1 + (p[2].a >> g & 255) * w2 + (p[3].a >> g & 255) * w3) : (int32_t)((p[0].b >> g & 255) * w0 + (p[1].b >> g & 255) * w1 + (p[2].b >> g & 255) * w2 + (p[3].b >> g & 255) * w3);
+          if (q > m) l = m, two = one, m = q, one = in[j]; else if (q > l) l = q, two = in[j];
+        }
+        const int32_t near = 128 - (((m - l) * 3) >> 4);
+        put(X + x, Y + y, near > 0 ? mix(pal[one], pal[two], (uint32_t)near) : pal[one]);
+      }
     }
   }
   PFCanvas::present();
