@@ -1,69 +1,91 @@
 // ===== Patternflow pattern =====
 // Title:   Have a Ball
+// Family:  softballs
+// Fabric:  pile
+// Card:    ball-drop
+// Idea:    Eight big soft balls come down with a crash, squash flat against each other and settle. Three and a half seconds later the panel is turned over, or so it seems, and the whole pile lets go of the floor and pours up to the ceiling.
+// Author:  patternflow-lab
+// Date:    2026-12-27
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: Cundall and Strack's discs that push each other away the more they overlap, 1979, cut where two of them meet by the line on which both are as deep, so that they look pressed together. Pattern round 732
+// Round:   732
+// ===============================
 // @matrix 64x128
 // @knobs Lean=-1..1, Balls=1..8, Squash=-1..1, Colour=0..1
-const OPT=/*OPT*/{};
-const W = 64, H = 128, TICK = 8333, MOST = 20;
-const COUNT = [4, 8, 9, 10, 11, 12, 14, 15], ROUND = [1180, 860, 815, 780, 750, 720, 690, 670]; // how many, and how wide each is from its middle, 64ths of an LED
-const G = OPT.G||18;
-const SETS = OPT.sets||[
-  { ground: [0x70e0ff, 0x2890f0], ball: [[0xfff890, 0xffa820, 0xe82848], [0xb0c8ff, 0x3858f0, 0x200890], [0xffd8e8, 0xff4890, 0x9010a0], [0xf0ff90, 0x40d068, 0x006888], [0xffffff, 0xc8b0ff, 0x6038d8]] },
-  { ground: [0x2848e0, 0x7820b0], ball: [[0xfff890, 0xffa020, 0xe02050], [0xb0f0ff, 0x28a8f0, 0x2828b8], [0xffd0e4, 0xff4898, 0x9818b8], [0xf0ff88, 0x38d070, 0x007088], [0xffffff, 0xc4acff, 0x5c38d8]] },
-  { ground: [0x180858, 0x380860], ball: [[0xfff080, 0xff9020, 0xc81058], [0xb8ffe8, 0x18c0e8, 0x2038c8], [0xffd0e0, 0xff4898, 0x8818c0], [0xf0ff80, 0x38d070, 0x007888], [0xffffff, 0xc0a8ff, 0x5838d8]] },
+// Buttons: K1 tap kicks the floor, and every ball jumps.
+// Knob 1: Lean. The panel leans over: the balls roll to the left wall at one end, fall straight in the middle, and roll to the right wall at the other.
+// Knob 2: Balls. How many there are, from four giants to fifteen.
+// Knob 3: Squash. Hard marbles that click together at one end, jelly that sinks into itself at the other.
+// Knob 4: Colour. The room behind them goes from violet through raspberry to tangerine, and the balls change so that none of them sinks into it.
+//
+// Everything is integers, so the device copy next to this file lands on the same LED.
+//
+const W = 64, H = 128, TICK = 8333, MOST = 15, HUES = 5, TURN = 420; // a tick is in microseconds, 120 a second; balls at most; colours of ball; ticks between one turning over and the next
+const COUNT = [4, 8, 9, 10, 11, 12, 14, 15], ROUND = [1180, 860, 815, 780, 750, 720, 690, 670], FIT = [300, 230, 330, 256, 200, 280, 220, 310]; // how many balls, how wide they are from the middle, 64ths of an LED, and how much of that each one is, 256ths
+const DARK = 0x100030, SETS = [ // the ground at the top and at the foot, and five balls, each from its bright side to its far side
+  { ground: [0x2a10a8, 0x7a1098], ball: [[0xfff080, 0xff9020, 0xd01058], [0xb8ffe8, 0x18c0e8, 0x2038c8], [0xffd0e0, 0xff4898, 0x8818c0], [0xf0ff80, 0x38d070, 0x007888], [0xffffff, 0xc0a8ff, 0x5838d8]] },
+  { ground: [0xb01090, 0xe03890], ball: [[0xffffa0, 0xffc820, 0xe86018], [0xc8fff8, 0x20c0f0, 0x2830c0], [0xffe8d8, 0xff9858, 0xb82878], [0xf0ffa0, 0x40d880, 0x007890], [0xffffff, 0xb8a0ff, 0x5028c8]] },
+  { ground: [0xffa820, 0xff8838], ball: [[0xffffd0, 0xffe040, 0xe08000], [0xc0f8ff, 0x18a8f0, 0x2828b0], [0xffd8f0, 0xf03898, 0x8010a0], [0xe0ffb0, 0x20c088, 0x006888], [0xffffff, 0xa088ff, 0x4820b8]] },
 ];
-const DARK = OPT.dark??0x100030;
-const LOW = [-256, 256, -256, 0], HIGH = [256, 2048, 256, 256];
+const LOW = [-256, 256, -256, 0], HIGH = [256, 2048, 256, 256]; // where the knobs begin and end, 256ths
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
-const SIN = new Int16Array(1025);
+const SIN = new Int16Array(1024); // Q14, Bhaskara's rational sine
 for (let i = 0; i < 512; i++) { const v = i * (512 - i), q = Math.min(16384, Math.floor((v * 65536) / (327680 - v))); SIN[i] = q, SIN[i + 512] = -q; }
 const blend = (a, b, t) => { let v = 0; for (let s = 16; s >= 0; s -= 8) v = (v << 8) | mix((a >> s) & 255, (b >> s) & 255, t); return v; };
 const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
 const root = (v) => { let r = 0; for (let b = 4096; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b; return r; };
 const ints = (n) => new Int32Array(n);
-const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), x: ints(MOST), y: ints(MOST), vx: ints(MOST), vy: ints(MOST), r: ints(MOST), press: ints(MOST), in: ints(MOST), seed: 0, count: 0, way: 256, up: 256, left: 0, rest: 0, tone: -1, ramp: ints(5 * 64), ground: ints(H) });
-const FIT=[300,230,330,256,200,280,220,310];
+const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), x: ints(MOST), y: ints(MOST), vx: ints(MOST), vy: ints(MOST), r: ints(MOST), in: ints(MOST), press: ints(MOST), seed: 0, count: 0, way: 256, down: 256, left: 0, rest: 0, tone: -1, ramp: ints(HUES * 64), ground: ints(H) });
+
+const wideOf = (s) => { const k = clip(s.k[1] - 256, 0, 1792), i = k >> 8; return i < 7 ? mix(ROUND[i], ROUND[i + 1], k & 255) : ROUND[7]; };
+const push = (o, v, K, D) => Math.max(0, ((o * K) >> 8) - ((v * D) >> 8)); // how hard a ball that is o deep in something is thrown back, when it is coming away at v already
 function step(s) {
   const { k, x, y, vx, vy, r, press } = s;
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 4 || (d > 0 ? 1 : 0); }
-  const q = clip(k[1] - 256, 0, 1792), qi = q >> 8, n = COUNT[(k[1] - 128) >> 8] , wide = qi < 7 ? mix(ROUND[qi], ROUND[qi + 1], q & 255) : ROUND[7];
   s.rest -= s.rest > 0 ? 1 : 0;
-  if (--s.left <= 0) s.up = -s.up, s.left = OPT.turn||420;
-  s.way += clip(s.up - s.way, -12, 12);
-  const g = Math.min(330, 288 * wide / 860 * wide / 860 | 0), a = (k[0] * 220) >> 8, gx = (SIN[(a + 1024) & 1023] * g) >> 14, gy = (((SIN[(a + 1280) & 1023] * g) >> 14) * s.way) >> 8; // 16ths
-  const soft = k[2], K = soft < 0 ? mix(OPT.k0||110, 560, -soft) : mix(OPT.k0||110, 44, soft), D = soft < 0 ? mix(16, 34, -soft) : mix(16, 9, soft);
+  if (--s.left <= 0) s.down = -s.down, s.left = TURN;
+  s.way += clip(s.down - s.way, -12, 12);
+  const n = COUNT[(k[1] - 128) >> 8], wide = wideOf(s), g = Math.min(330, Math.floor((wide * wide) / 2568)), a = (k[0] * 220) >> 8, drag = 4 + ((Math.max(0, 860 - wide) * 3) >> 5); // small balls are light and the air holds them up, or a pile of them going by would flash
+  const gx = (SIN[a & 1023] * g) >> 14, gy = (((SIN[(a + 256) & 1023] * g) >> 14) * s.way) >> 8, odd = s.left & 15; // 16ths of a 1024th of an LED, a tick, a tick
+  const K = k[2] < 0 ? mix(110, 560, -k[2]) : mix(110, 28, (k[2] * (512 - k[2])) >> 8), D = k[2] < 0 ? mix(16, 34, -k[2]) : mix(16, 9, k[2]), wall = K + (K >> 1);
   for (let i = 0; i < MOST; i++) {
     const to = i < n ? (wide * FIT[i & 7]) >> 8 : 0;
-    if (!r[i] && to) { const h = hash(s.seed + s.count++); x[i] = (8 + (h % 48)) << 10, y[i] = (16 + ((h >>> 8) % 96)) << 10, vx[i] = vy[i] = 0, s.in[i] = 1; }
-    r[i] += clip(to - r[i], -14, 14);
-    press[i] -= press[i] >> 3;
+    if (!r[i] && to) { // one more swells up out of nothing
+      const h = hash(s.seed + s.count++);
+      x[i] = (8 + (h % 48)) << 10, y[i] = (16 + ((h >>> 8) % 96)) << 10, vx[i] = vy[i] = 0, s.in[i] = 1;
+    }
+    r[i] += clip(to - r[i], -14, 14), press[i] -= press[i] >> 3;
   }
   for (let i = 0; i < MOST; i++) if (r[i]) for (let j = i + 1; j < MOST; j++) if (r[j]) {
-    const dx = (x[j] - x[i]) >> 4, dy = (y[j] - y[i]) >> 4, R = r[i] + r[j];
-    if (dx >= R || dx <= -R || dy >= R || dy <= -R) continue;
-    const dd = dx * dx + dy * dy; if (dd >= R * R) continue;
+    const dx = (x[j] - x[i]) >> 4, dy = (y[j] - y[i]) >> 4, R = r[i] + r[j], dd = Math.abs(dx) < R && Math.abs(dy) < R ? dx * dx + dy * dy : R * R; // 64ths of an LED
+    if (dd >= R * R) continue;
     const d = Math.max(1, root(dd)), nx = Math.trunc((dx * 256) / d), ny = Math.trunc((dy * 256) / d), o = R - d;
-    const vn = ((vx[j] - vx[i]) * nx + (vy[j] - vy[i]) * ny) >> 8, f = Math.max(0, ((o * K) >> 8) - ((vn * D) >> 8));
-    const mi = (r[i] * r[i]) >> 6, mj = (r[j] * r[j]) >> 6, wi = Math.floor((mj * 512) / (mi + mj)), wj = 512 - wi;
-    const fi = (f * wi) >> 8, fj = (f * wj) >> 8;
-    vx[i] -= (fi * nx) >> 8, vy[i] -= (fi * ny) >> 8, vx[j] += (fj * nx) >> 8, vy[j] += (fj * ny) >> 8;
-    press[i] += o >> 1, press[j] += o >> 1;
+    const f = push(o, ((vx[j] - vx[i]) * nx + (vy[j] - vy[i]) * ny) >> 8, K, D), mi = (r[i] * r[i]) >> 6, mj = (r[j] * r[j]) >> 6;
+    const w = Math.floor((mj * 512) / (mi + mj + 1)), fi = (f * w) >> 8, fj = (f * (512 - w)) >> 8; // the lighter one goes farther
+    vx[i] -= (fi * nx) >> 8, vy[i] -= (fi * ny) >> 8, vx[j] += (fj * nx) >> 8, vy[j] += (fj * ny) >> 8, press[i] += o >> 1, press[j] += o >> 1;
   }
   for (let i = 0; i < MOST; i++) if (r[i]) {
-    const KW = K + (K >> 1);
-    let o = r[i] - (x[i] >> 4); if (o > 0) vx[i] += Math.max(0, ((o * KW) >> 8) - ((vx[i] * D) >> 7)), press[i] += o >> 1;
-    o = r[i] + (x[i] >> 4) - W * 64; if (o > 0) vx[i] -= Math.max(0, ((o * KW) >> 8) + ((vx[i] * D) >> 7)), press[i] += o >> 1;
-    o = r[i] - (y[i] >> 4); if (!s.in[i]) { if (o < 0) s.in[i] = 1; } else if (o > 0) vy[i] += Math.max(0, ((o * KW) >> 8) - ((vy[i] * D) >> 7)), press[i] += o >> 1;
-    o = r[i] + (y[i] >> 4) - H * 64; if (o > 0) vy[i] -= Math.max(0, ((o * KW) >> 8) + ((vy[i] * D) >> 7)), press[i] += o >> 1;
-    vx[i] += (gx + (s.left & 15)) >> 4, vy[i] += (gy + (s.left & 15)) >> 4;
-    vx[i] -= (vx[i] + 128) >> 8, vy[i] -= (vy[i] + 128) >> 8;
-    x[i] += clip(vx[i], -4000, 4000), y[i] += clip(vy[i], -4000, 4000);
+    const px = x[i] >> 4, py = y[i] >> 4, L = r[i] - px, E = r[i] + px - W * 64, T = r[i] - py, F = r[i] + py - H * 64;
+    if (L > 0) vx[i] += push(L, vx[i] * 2, wall, D), press[i] += L >> 1;
+    if (E > 0) vx[i] -= push(E, -vx[i] * 2, wall, D), press[i] += E >> 1;
+    if (T <= 0) s.in[i] = 1; // the ceiling lets a ball in once
+    else if (s.in[i]) vy[i] += push(T, vy[i] * 2, wall, D), press[i] += T >> 1;
+    if (F > 0) vy[i] -= push(F, -vy[i] * 2, wall, D), press[i] += F >> 1;
+    vx[i] += (gx + odd) >> 4, vy[i] += (gy + odd) >> 4;
+    vx[i] = clip(vx[i] - ((vx[i] * drag + 512) >> 10), -4000, 4000), vy[i] = clip(vy[i] - ((vy[i] * drag + 512) >> 10), -4000, 4000), x[i] += vx[i], y[i] += vy[i];
   }
 }
-function kick(s) { const q = clip(s.k[1] - 256, 0, 1792), qi = q >> 8, wide = qi < 7 ? mix(ROUND[qi], ROUND[qi + 1], q & 255) : ROUND[7], lift = (OPT.kick??-100) + ((wide * 300) >> 8); for (let i = 0; i < MOST; i++) { const h = hash(s.seed + s.count++); s.vy[i] -= ((lift + (h & 255)) * s.way) >> 8, s.vx[i] += ((h >>> 12) & 1023) - 512 - ((s.k[0]*1100)>>8); } }
+function kick(s) {
+  const lift = ((wideOf(s) * 300) >> 8) - 100, side = (s.k[0] * 1100) >> 8;
+  for (let i = 0; i < MOST; i++) { const h = hash(s.seed + s.count++); s.vy[i] -= ((lift + (h & 255)) * s.way) >> 8, s.vx[i] += ((h >>> 12) & 1023) - 512 - side; }
+}
 function paint(s) {
   const t = Math.min(511, s.k[3] * 2), A = SETS[t >> 8], B = SETS[(t >> 8) + 1], f = t & 255;
-  for (let c = 0; c < 5; c++) { const p = A.ball[c].map((a, i) => blend(a, B.ball[c][i], f)); for (let i = 0; i < 64; i++) s.ramp[c * 64 + i] = i < 28 ? blend(p[0], p[1], Math.floor(i * 256 / 28)) : blend(p[1], p[2], Math.floor((i - 28) * 256 / 36)); }
+  for (let c = 0; c < HUES; c++) {
+    const p = A.ball[c].map((a, i) => blend(a, B.ball[c][i], f));
+    for (let i = 0; i < 64; i++) s.ramp[c * 64 + i] = i < 28 ? blend(p[0], p[1], Math.floor((i * 256) / 28)) : blend(p[1], p[2], Math.floor(((i - 28) * 256) / 36));
+  }
   const a = blend(A.ground[0], B.ground[0], f), b = blend(A.ground[1], B.ground[1], f);
   for (let y = 0; y < H; y++) s.ground[y] = blend(a, b, y * 2);
 }
@@ -72,38 +94,52 @@ export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0];
   for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]);
-  if (s.first) {
-    s.first = 0, s.k.set(s.want), s.seed = Math.floor(Math.random() * 4294967296) | 0, s.left = OPT.turn||420, s.rest = 100;
-    const n = COUNT[(s.k[1] - 128) >> 8], q = clip(s.k[1] - 256, 0, 1792) >> 8;
-    for (let i = 0; i < n; i++) { const h = hash(s.seed + s.count++); s.r[i] = (ROUND[q] * FIT[i & 7]) >> 8, s.x[i] = (12 + (h % 40)) << 10, s.y[i] = (114 - Math.floor((i * (200 - n * 4)) / n)) << 10, s.vy[i] = 0; }
+  if (s.first) { // they hang all the way up the panel and beyond, and drop
+    s.first = 0, s.k.set(s.want), s.seed = Math.floor(Math.random() * 4294967296) | 0, s.left = TURN, s.rest = 100;
+    const n = COUNT[(s.k[1] - 128) >> 8], wide = wideOf(s);
+    for (let i = 0; i < n; i++) s.r[i] = (wide * FIT[i & 7]) >> 8, s.x[i] = (12 + (hash(s.seed + s.count++) % 40)) << 10, s.y[i] = (114 - Math.floor((i * (200 - n * 4)) / n)) << 10;
   }
-  if (input && input.btnPressed && input.btnPressed[0] && !s.rest) kick(s), s.rest = 144;
+  if (input && input.btnPressed && input.btnPressed[0] && !s.rest) kick(s), s.rest = 144; // they have to come down before they can jump again
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) s.acc -= TICK, step(s);
 }
-const best = ints(W), next = ints(W), who = ints(W), shade = ints(W), wr = ints(MOST);
+const deep = ints(W), next = ints(W), who = ints(W), shade = ints(W); // one row of LEDs: how deep each is in the ball it is deepest in, and in the one after that, which ball, and the shadow there
+const wr = ints(MOST), inv = ints(MOST), rim = ints(MOST), seam = ints(MOST);
 export function draw(display, params) {
-  const s = params.st, { x: X, y: Y, r: R } = s;
+  const s = params.st, { x: X, y: Y, r: R, ramp } = s;
   if (s.tone !== s.k[3]) s.tone = s.k[3], paint(s);
-  for (let i = 0; i < MOST; i++) wr[i] = R[i] ? R[i] + Math.min(150, s.press[i] >> 2) : 0; // what is squeezed swells
+  for (let i = 0; i < MOST; i++) if (R[i]) wr[i] = R[i] + Math.min(150, s.press[i] >> 2), inv[i] = Math.floor(1048576 / wr[i]), rim[i] = Math.floor(524288 / wr[i]), seam[i] = Math.floor(136533 / wr[i]); // a ball that is squeezed swells
   for (let y = 0; y < H; y++) {
-    const cy = y * 64 + 32; best.fill(-99999), next.fill(-99999), who.fill(-1), shade.fill(0);
-    for (let i = 0; i < MOST; i++) if (wr[i]) {
-      const r = wr[i] + 32, dy = cy - (Y[i] >> 4), cx = X[i] >> 4;
-      if (dy < r && dy > -r) { const e = (r * r - dy * dy); const h = root(e); for (let q = Math.max(0, (cx - h) >> 6); q <= Math.min(W - 1, (cx + h) >> 6); q++) { const dx = q * 64 + 32 - cx, p = (e - dx * dx) >> 6; if (p > 0) { if (p > best[q]) next[q] = best[q], best[q] = p, who[q] = i; else if (p > next[q]) next[q] = p; } } }
-      const sy = dy - 330, sr = r + 200;
-      if (sy < sr && sy > -sr) { const e = (sr * sr - sy * sy); const h = root(e), sx = cx + 210; for (let q = Math.max(0, (sx - h) >> 6); q <= Math.min(W - 1, (sx + h) >> 6); q++) { const dx = q * 64 + 32 - sx, p = (e - dx * dx) >> 11; if (p > shade[q]) shade[q] = p; } }
+    const cy = y * 64 + 32;
+    deep.fill(0), next.fill(0), who.fill(-1), shade.fill(0);
+    for (let i = 0; i < MOST; i++) if (R[i]) {
+      const r = wr[i] + 32, cx = X[i] >> 4, dy = cy - (Y[i] >> 4), g = r + 200, sx = cx + 210, sy = dy - 330;
+      if (dy < r && dy > -r) {
+        const e = r * r - dy * dy, h = root(e), z = Math.min(W - 1, (cx + h) >> 6);
+        for (let q = Math.max(0, (cx - h) >> 6); q <= z; q++) {
+          const dx = q * 64 + 32 - cx, p = (e - dx * dx) >> 6;
+          if (p > deep[q]) next[q] = deep[q], deep[q] = p, who[q] = i;
+          else if (p > next[q]) next[q] = p;
+        }
+      }
+      if (sy < g && sy > -g) {
+        const e = g * g - sy * sy, h = root(e), z = Math.min(W - 1, (sx + h) >> 6);
+        for (let q = Math.max(0, (sx - h) >> 6); q <= z; q++) { const dx = q * 64 + 32 - sx, p = (e - dx * dx) >> 11; if (p > shade[q]) shade[q] = p; }
+      }
     }
     for (let q = 0; q < W; q++) {
-      const i = who[q]; let v = shade[q] > 0 ? blend(s.ground[y], DARK, (Math.min(256, shade[q]) * 150) >> 8) : s.ground[y];
+      const i = who[q], edge = i < 0 ? 0 : (deep[q] * rim[i]) >> 14; // how far inside the rim, 64ths of an LED
+      let v = 0;
+      if (edge < 64) v = shade[q] ? blend(s.ground[y], DARK, (Math.min(256, shade[q]) * 150) >> 8) : s.ground[y];
       if (i >= 0) {
-        const r = wr[i], inv = Math.floor(16384 * 64 / r), dx = q * 64 + 32 - (X[i] >> 4), dy = cy - (Y[i] >> 4), a = ((dx * inv) >> 14) + 22, b = ((dy * inv) >> 14) + 28; // 64ths of its own width, from the bright spot
-        const edge = (best[q] * Math.floor(524288 / r)) >> 14; // 64ths of an LED inside
-        let t = ((a * a + b * b) * 7) >> 8; if (edge < 200) t -= ((200 - edge) * Math.max(0, t - 120)) >> 8;
-        let c = s.ramp[(i % 5) * 64 + (clip(t, 0, 255) >> 2)];
-        const spot=OPT.spec===0?0:clip(26-((a*a+b*b)>>2),0,26); if(spot) c=blend(c,0xffffff,spot*7);
-        const gap = next[q] > 0 ? best[q] - next[q] : 99999, w = (r * 3); if (gap < w) c = blend(c, DARK, Math.floor(((w - gap) * (OPT.crease??100)) / w));
-        v = blend(v, c, Math.min(256, edge * 4));
+        const a = (((q * 64 + 32 - (X[i] >> 4)) * inv[i]) >> 14) + 22, b = (((cy - (Y[i] >> 4)) * inv[i]) >> 14) + 28, d = a * a + b * b; // from the bright spot up and to the left, 64ths of the ball
+        let t = (d * 7) >> 8;
+        if (edge < 200 && t > 120) t -= ((200 - edge) * (t - 120)) >> 8; // some light comes round the far side
+        let c = ramp[(i % HUES) * 64 + (clip(t, 0, 255) >> 2)];
+        if (d < 104) c = blend(c, 0xffffff, (26 - (d >> 2)) * 7);
+        const gap = deep[q] - next[q];
+        if (next[q] && gap < wr[i] * 3) c = blend(c, DARK, 100 - ((gap * seam[i]) >> 12)); // and it is dark where two are pressed together
+        v = edge < 64 ? blend(v, c, edge * 4) : c;
       }
       display.setPixel(q, y, (v >> 16) & 255, (v >> 8) & 255, v & 255);
     }
