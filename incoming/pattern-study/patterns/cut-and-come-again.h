@@ -9,15 +9,15 @@
 // draw(). Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Sixty times a second each slice, twelve at most, takes a step on
+// Cost. Sixty times a second each slice, nine at most, takes a step on
 // its spring: two sines from a table and a few multiplies. A frame then finds
 // which slice every LED is in, with two adds and a compare, and how far it is
 // from the middle of that slice's target. The first LED a row has in a slice
 // takes a square root bit by bit, and each one after it starts from the LED
 // before and takes two Newton steps, two divides. The colour is one look-up.
-// The LEDs along a cut, eleven cuts at most, are a blend of the slices on both
+// The LEDs along a cut, eight cuts at most, are a blend of the slices on both
 // sides, a square root more for each of them, and three LEDs beyond it are in
-// the shadow, one divide and one blend. The colours are laid out again only while the last knob turns, 1088
+// the shadow, one blend. The colours are laid out again only while the last knob turns, 1088
 // places. Nothing is a float but the knobs, nothing calls libm, and nothing is
 // allocated after setup(). PFMem gives 4 KB for the colours, and the sines are
 // 2 KB of statics.
@@ -39,8 +39,8 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, MOST = 12;  // a tick is in microseconds, 60 a second
-constexpr int32_t WIDE[4] = {26, 12, 20, 10}, LONG = 1088;  // how wide each colour's ring is, LEDs, and all four together, 16ths of an LED
+constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, MOST = 9;  // a tick is in microseconds, 60 a second
+constexpr int32_t WIDE[4] = {30, 12, 16, 10}, LONG = 1088;  // how wide each colour's ring is, LEDs, and all four together, 16ths of an LED
 constexpr uint32_t INK[4][4] = {
   {0x1a2070, 0xf05898, 0xff9a40, 0xffe070}, // midnight, pink, orange, yellow
   {0x004858, 0xf0503c, 0xffa850, 0xffe8a0}, // teal, vermilion, apricot, cream
@@ -53,7 +53,7 @@ float slantK = 0.0f, cutsK = 2.0f, swingK = 0.0f, colourK = 0.06f;  // where the
 
 static int16_t SIN[1024];
 static uint32_t* ink = nullptr;
-static int32_t k_[4], want[4], x_[MOST], v_[MOST];
+static int32_t k_[4], want[4], x_[MOST], v_[MOST], off_[MOST];
 static int32_t acc = 0, turn = 0, fig = 0, was = 0, last = 0, left = 0, since = 0, rest = 0, swing = 0, flow = 0, hue = -1;
 static uint32_t seed = 0;
 static bool first = true, flip = true;
@@ -62,7 +62,6 @@ static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a :
 static inline int32_t imin(int32_t a, int32_t b) { return a < b ? a : b; }
 static inline int32_t imax(int32_t a, int32_t b) { return a > b ? a : b; }
 static inline int32_t mix(int32_t a, int32_t b, int32_t t) { return a + (((b - a) * t) >> 8); }
-static inline int32_t down(int32_t a, int32_t b) { return a >= 0 ? a / b : -((b - 1 - a) / b); }  // a divide that rounds down, b over 0
 static uint32_t blend(uint32_t a, uint32_t b, int32_t t) {
   uint32_t v = 0;
   for (int32_t s = 16; s >= 0; s -= 8) v = (v << 8) | (uint32_t)mix((a >> s) & 255, (b >> s) & 255, t);
@@ -79,33 +78,36 @@ static int32_t root(int32_t v) {
   return r;
 }
 
-// Where slice i of n is in its swing in figure f, 1024ths of a turn: all together, every other one, the same with a lag down the pile, in threes, a snake, an arrow, in pairs. Two or three slices only ever go against each other.
+// Where slice i of n is in its swing in figure f, 1024ths of a turn: all together, every other one, the same with a lag down the pile, in threes, a snake, an arrow, in pairs. Two slices only ever go against each other.
 static int32_t phase(int32_t f, int32_t i, int32_t n) {
-  if (f == 1 || (f && n < 4)) return (i & 1) * 512;
+  if (f == 1 || (f && n < 3)) return (i & 1) * 512;
   if (f == 2) return (i & 1) * 512 + i * 48;
   if (f == 3) return (i % 3) * 341;
   if (f == 4) return i * 150;
   if (f == 5) return abs(i * 2 + 1 - n) * 90;
   return f == 6 ? ((i >> 1) & 1) * 512 : 0;
 }
-static inline int32_t slices(int32_t k) { return k < 512 ? 2 + (((k - 256) * 3) >> 8) : 5 + (((k - 512) * 7) >> 8); }
+static inline int32_t slices(int32_t k) { return 1 + ((k + 128) >> 8); }
 
 static void step() {
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d >> 3; k_[i] += e ? e : (d > 0 ? 1 : 0); }
   flow = (flow + LONG * 16 - 14) % (LONG * 16), swing = (swing + 4) & 1023, since++, rest -= rest > 0 ? 1 : 0;
   if (abs(want[0] - k_[0]) + abs(want[1] - k_[1]) + abs(want[2] - k_[2]) > 3) left = fig ? imax(left, 120) : 0;  // a hand on one of the first three knobs does not have to wait for the next cut
-  if (--left <= 0) {  // whole for two seconds, then cut for six
+  if (--left <= 0) {  // whole for three seconds, then cut for six
     was = fig, since = 0;
-    if (fig) fig = 0, left = 120;
+    if (fig) fig = 0, left = 180;
     else {
       const uint32_t h = hash(seed + (uint32_t)turn);
       fig = turn ? 1 + (last + (int32_t)(h % 5u)) % 6 : 1, last = fig, left = 380, swing = 256 + (int32_t)((h >> 8) & 1u) * 512, turn++;
       bool still = true;
       for (int32_t i = 0; i < MOST; i++) if (abs(x_[i]) > 200) still = false;
-      if (still) flip = !flip;  // the slant leans the other way every time, but not under slices that are still swinging
+      if (still) {  // the slant leans the other way every time and the blade comes down a little to one side, but not under slices that are still swinging
+        flip = !flip;
+        for (int32_t i = 1; i < MOST; i++) off_[i] = turn > 1 ? (int32_t)(hash(h + (uint32_t)i) & 127u) - 64 : 0;
+      }
     }
   }
-  const int32_t n = slices(k_[1]), big = k_[2] < 0 ? mix(256, 0, -k_[2]) : mix(256, 350, k_[2]), late = 40 / n;
+  const int32_t n = slices(k_[1]), big = k_[2] < 0 ? mix(190, 0, -k_[2]) : mix(190, 350, k_[2]), late = 40 / n;
   for (int32_t i = 0; i < n; i++) {
     const int32_t f = since > i * late ? fig : was;  // the news goes down the pile
     const int32_t a = SIN[(SIN[(swing + phase(f, i, n)) & 1023] >> 6) & 1023];  // it hangs at the ends of its swing and hurries through the middle
@@ -131,18 +133,18 @@ void setup() {
     const int32_t v = i * (512 - i), q = imin(16384, (int32_t)(((int64_t)v * 65536) / (327680 - v)));
     SIN[i] = (int16_t)q, SIN[i + 512] = (int16_t)-q;
   }
-  for (int32_t i = 0; i < MOST; i++) x_[i] = 0, v_[i] = 0;
+  for (int32_t i = 0; i < MOST; i++) x_[i] = 0, v_[i] = 0, off_[i] = 0;
   first = true, flip = true, acc = 0, turn = 0, fig = 0, was = 0, last = 0, left = 0, since = 0, rest = 0, swing = 0, flow = 0, hue = -1;
 }
 
 void update(float dt, const InputFrame& input) {
   if (!ink) return;
   static float* const knob[4] = {&slantK, &cutsK, &swingK, &colourK};
-  static const float RANGE[4][2] = {{-1.0f, 1.0f}, {1.0f, 3.0f}, {-1.0f, 1.0f}, {0.0f, 1.0f}};
+  static const float RANGE[4][2] = {{-1.0f, 1.0f}, {1.0f, 8.0f}, {-1.0f, 1.0f}, {0.0f, 1.0f}};
   for (int32_t i = 0; i < 4; i++) {
     const float lo = RANGE[i][0], hi = RANGE[i][1];
     PFParams::apply(input, i, knob[i], lo, hi, (hi - lo) / 48.0f);
-    want[i] = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), PFMath::ifloor(lo * 256.0f), i == 1 ? 768 : 256);
+    want[i] = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), PFMath::ifloor(lo * 256.0f), PFMath::ifloor(hi * 256.0f));
   }
   if (first) {
     first = false;
@@ -173,10 +175,10 @@ void draw() {
   const int32_t n = slices(k_[1]), a = k_[0] < 0 ? 85 + ((k_[0] * 85) >> 8) : 85 + ((k_[0] * 171) >> 8), S = SIN[a], C = SIN[a + 256];  // the way the blade goes, 1024ths of a turn from level
   const int32_t half = S * 512 + C * 1024, wide = (half * 2) / n, f = flow >> 4;  // from the middle of the panel to the first and the last cut, 16384ths of a 16th of an LED
   int32_t edge[MOST + 1];
-  for (int32_t i = 0; i <= n; i++) edge[i] = i < n ? wide * i - half : 0x7fffffff;
+  for (int32_t i = 0; i <= n; i++) edge[i] = i < n ? wide * i - half + (wide >> 8) * off_[i] : 0x7fffffff;
   for (int32_t y = 0; y < H_; y++) {
     const int32_t py = y * 16 + 8 - 1024;
-    int32_t t = py * C - 504 * S, v = -504 * C - py * S, i = clip(down(t + half, wide), 0, n - 1), r = 0, before = -1;  // across the slices, and along them
+    int32_t t = py * C - 504 * S, v = -504 * C - py * S, i = 0, r = 0, before = -1;  // across the slices, and along them
     for (int32_t q = 0; q < W_; q++, t += S * 16, v += C * 16) {
       while (t >= edge[i + 1]) i++;
       const int32_t g = t >> 14, u = v >> 14, over = (t - edge[i]) >> 14, room = i < n - 1 ? (edge[i + 1] - t) >> 14 : 99;
@@ -187,14 +189,14 @@ void draw() {
       while (p >= LONG) p -= LONG;
       uint32_t c = ink[p];
       if (i && over < 48) {  // where two slices have slid apart the one before throws a shadow on this one
-        const int32_t apart = imin(170, abs(x_[i] - x_[i - 1]) >> 4);
+        const int32_t apart = imin(140, abs(x_[i] - x_[i - 1]) >> 4);
         if (apart) {
-          c = blend(c, 0, (apart * (48 - over)) / 48);
+          c = blend(c, 0, (apart * (48 - over) * 1365) >> 16);
           if (over < 8) c = blend(c, at(i - 1, g, u), (8 - over) * 16);
         }
       }
       if (room < 8) {  // half an LED either side of a cut is some of both
-        const int32_t apart = imin(170, abs(x_[i + 1] - x_[i]) >> 4);
+        const int32_t apart = imin(140, abs(x_[i + 1] - x_[i]) >> 4);
         if (apart) c = blend(c, blend(at(i + 1, g, u), 0, apart), (8 - room) * 16);
       }
       PFCanvas::setPixel(flip ? W_ - 1 - q : q, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
