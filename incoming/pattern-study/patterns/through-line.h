@@ -53,7 +53,7 @@ constexpr uint32_t BANDS[5][5] = {  // what a band looks like from its edge to i
 constexpr uint32_t THREAD[5][5] = {  // and the thread that goes with each
   {0x000000, 0x561a10, 0xb8642e, 0xe5b46f, 0xf6e8bb}, // amber
   {0x000000, 0x562b14, 0xc18637, 0xeccf71, 0xf9f2c3}, // gold
-  {0x000000, 0x493f18, 0xb2a33c, 0xeaea91, 0xfbfde0}, // lemon
+  {0x000000, 0x4f3616, 0xc0993b, 0xf0dd7f, 0xfbf6d4}, // lemon
   {0x000000, 0x15463c, 0x399c88, 0x91e0c7, 0xe8fbf2}, // mint
   {0x000000, 0x13274f, 0x3070ab, 0x67bbdd, 0xdbf4f8}, // ice
 };
@@ -127,16 +127,16 @@ static void place() {
   const int32_t bend = k_[0], many = k_[1], turn = (int32_t)(way[7] >> 20);
   const int32_t wide = k_[2] < 0 ? mix(244, 96, -k_[2]) : mix(244, 384, k_[2]);
   if (broad != wide) broad = wide, lay(wide);
-  const int32_t out = bend < 0 ? mix(330, 1000, -bend) : mix(330, 270, bend);  // how far off the point is that the bands come from, 256ths: further for straighter ones
-  const int32_t hook = 53 + ((bend * (bend < 0 ? 53 : 60)) >> 8), loose = 256 + (bend < 0 ? bend : (bend * 240) >> 8), tight = imin(loose, 320);  // how far they turn on the way, and how much they wander; the thread less, or it would swell where it turns
-  const int32_t per = (((3277 * (many < 512 ? mix(140, 256, many - 256) : mix(256, 600, many - 512))) >> 8) * imax(256, ((out * 268) >> 8) - ((bend * (bend < 0 ? 300 : 50)) >> 8))) >> 8;  // bands to a radian, 4096ths, so that about as many are seen when they are straight as when they are hooked
+  const int32_t out = bend < 0 ? mix(330, 1000, -bend) : mix(330, 300, bend);  // how far off the point is that the bands come from, 256ths: further for straighter ones
+  const int32_t hook = bend < 0 ? ((53 + ((bend * 53) >> 8)) * 330) / out : 53 + ((bend * 40) >> 8), loose = 256 + (bend < 0 ? bend : (bend * 190) >> 8), wind = 256 + (imax(0, bend) * 130 >> 8);  // how far they turn on the way, how much they wander, and how often
+  const int32_t per = (((3277 * (many < 512 ? mix(140, 256, many - 256) : mix(256, 600, many - 512))) >> 8) * imax(256, ((out * 268) >> 8) - ((bend * (bend < 0 ? 200 : 96)) >> 8))) >> 8;  // bands to a radian, 4096ths, so that about as many are seen when they are straight as when they are hooked
   const uint32_t a = way[0] + (uint32_t)(wave(way[1]) * 58368), b = a + 1789569707u + (uint32_t)(wave(way[2]) * 87381);
   const int32_t px = 512 + ((((wave(a + 1073741824u) * 800) >> 12) * out) >> 8), py = 1024 + ((((wave(a) * 1472) >> 12) * out) >> 8);
   int32_t cx = 512 - px, cy = 1024 - py, d = root(cx * cx + cy * cy);
   const int32_t ux = (cx * 4096) / d, uy = (cy * 4096) / d, at = (int32_t)(way[3] >> 16), wa = turn, wb = turn * 2 + 700, warp = (2200 * loose) >> 8;  // angles are read from the line through the middle of the panel, so that the cut in them points away from it
   const int32_t far = 256 - (bend < 0 ? bend * 3 : 0), qx = 512 + ((((wave(b + 1073741824u) * 1200) >> 12) * far) >> 8), qy = 1024 + ((((wave(b) * 1760) >> 12) * far) >> 8);  // the thread is an arc round a point of its own
   cx = 512 - qx, cy = 1024 - qy, d = root(cx * cx + cy * cy);
-  const int32_t off = (wave(way[4]) * ((abs(cx) * 200 + abs(cy) * 460) / d)) >> 12, rad = (d + off) * 4, wc = turn + 1900, wd = turn * 2 + 3100;
+  const int32_t off = (wave(way[4]) * ((abs(cx) * 200 + abs(cy) * 460) / d)) >> 12, rad = (d + off) * 4, sway = imin(loose, 264) * 3, slope = (sway * wind >> 8) * 201 >> 9, wc = turn + 1900, wd = turn * 2 + 3100;
   for (int32_t j = 0, n = 0; j < GY; j++) for (int32_t i = 0; i < GX; i++, n++) {
     int32_t x = i * 64 - px, y = j * 64 - py;
     const int32_t f = (x * ux + y * uy) >> 12, g = (y * ux - x * uy) >> 12, m = abs(f), o = abs(g), z = (imin(m, o) * 4096) / imax(imax(m, o), 1);
@@ -144,10 +144,13 @@ static void place() {
     if (o > m) e = 6434 - e;
     if (f < 0) e = 12868 - e;
     if (g < 0) e = -e;
-    e += (((root(x * x + y * y) - 960) * hook) >> 4) + (((sine(i * 78 + j * 47 + wa) + sine(j * 88 - i * 44 + wb)) * warp) >> 13);
+    e += (((root(x * x + y * y) - 960) * hook) >> 4) + (((sine((((i - 8) * 78 + (j - 16) * 47) * wind >> 8) + wa) + sine((((j - 16) * 88 - (i - 8) * 44) * wind >> 8) + wb)) * warp) >> 13);
     band[n] = (((e * per) >> 12) + at) & 65535;  // 4096 from one band to the next
+    // How far it is from the thread, 64ths of an LED: from the arc, pushed about, and over how steeply that changes here, or the thread would swell where it winds.
     x = (i * 64 - qx) * 2, y = (j * 64 - qy) * 2;
-    line[n] = root(x * x + y * y) * 2 - rad + (((sine(i * 96 + j * 108 + wc) + sine(j * 124 - i * 70 + wd)) * tight * 3) >> 13);  // how far it is from the thread, 64ths of an LED
+    const int32_t r = root(x * x + y * y), s1 = (((i - 8) * 96 + (j - 16) * 108) * wind >> 8) + wc, s2 = (((j - 16) * 124 - (i - 8) * 70) * wind >> 8) + wd, c1 = (sine(s1 + 1024) * slope) >> 10, c2 = (sine(s2 + 1024) * slope) >> 10;
+    const int32_t sx = abs((x * 4096) / r + ((c1 * 96 - c2 * 70) >> 7)), sy = abs((y * 4096) / r + ((c1 * 108 + c2 * 124) >> 7)), steep = imax(1400, (imax(sx, sy) * 983 + imin(sx, sy) * 407) >> 10);
+    line[n] = ((r * 2 - rad + (((sine(s1) + sine(s2)) * sway) >> 13)) * 4096) / steep;
   }
   const int32_t lx = 512 + ((wave(way[5]) * 320) >> 12), ly = 1024 + ((wave(way[6]) * 640) >> 12), dx = lx - qx, dy = ly - qy, dl = root(dx * dx + dy * dy);  // where the light is, and the place on the thread nearest to it, which is where the thread is hot
   const int32_t hx = qx + (dx * (d + off)) / dl, hy = qy + (dy * (d + off)) / dl;
@@ -189,7 +192,7 @@ void update(float dt, const InputFrame& input) {
     first = false;
     for (int32_t i = 0; i < 4; i++) k_[i] = want[i];
     for (uint32_t i = 0; i < 8; i++) way[i] = hash(seed + i);
-    way[0] = (way[0] >> 5) + 2348810240u, way[4] &= 0x80000000u;  // it opens with the bands coming in from the left and a little above, and the thread through the middle
+    way[0] = (way[0] >> 5) + 2080374784u, way[4] &= 0x80000000u;  // it opens with the bands coming in from the left, and the thread through the middle
   }
   if (input.btnPressed[0]) push = 6000;
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);

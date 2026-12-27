@@ -33,7 +33,7 @@ const BANDS = [ // what a band looks like from its edge to its brightest line, f
 const THREAD = [ // and the thread that goes with each
   [0x000000, 0x561a10, 0xb8642e, 0xe5b46f, 0xf6e8bb], // amber
   [0x000000, 0x562b14, 0xc18637, 0xeccf71, 0xf9f2c3], // gold
-  [0x000000, 0x493f18, 0xb2a33c, 0xeaea91, 0xfbfde0], // lemon
+  [0x000000, 0x4f3616, 0xc0993b, 0xf0dd7f, 0xfbf6d4], // lemon
   [0x000000, 0x15463c, 0x399c88, 0x91e0c7, 0xe8fbf2], // mint
   [0x000000, 0x13274f, 0x3070ab, 0x67bbdd, 0xdbf4f8], // ice
 ];
@@ -89,16 +89,16 @@ function place(s) {
   const { k, way, band, line } = s, bend = k[0], many = k[1], turn = way[7] >>> 20;
   const wide = k[2] < 0 ? mix(244, 96, -k[2]) : mix(244, 384, k[2]);
   if (s.wide !== wide) s.wide = wide, lay(s.row, wide);
-  const out = bend < 0 ? mix(330, 1000, -bend) : mix(330, 270, bend); // how far off the point is that the bands come from, 256ths: further for straighter ones
-  const hook = 53 + ((bend * (bend < 0 ? 53 : 60)) >> 8), loose = 256 + (bend < 0 ? bend : (bend * 240) >> 8), tight = Math.min(loose, 320); // how far they turn on the way, and how much they wander; the thread less, or it would swell where it turns
-  const per = (((3277 * (many < 512 ? mix(140, 256, many - 256) : mix(256, 600, many - 512))) >> 8) * Math.max(256, ((out * 268) >> 8) - ((bend * (bend < 0 ? 300 : 50)) >> 8))) >> 8; // bands to a radian, 4096ths, so that about as many are seen when they are straight as when they are hooked
+  const out = bend < 0 ? mix(330, 1000, -bend) : mix(330, 300, bend); // how far off the point is that the bands come from, 256ths: further for straighter ones
+  const hook = bend < 0 ? Math.floor(((53 + ((bend * 53) >> 8)) * 330) / out) : 53 + ((bend * 40) >> 8), loose = 256 + (bend < 0 ? bend : (bend * 190) >> 8), wind = 256 + (Math.max(0, bend) * 130 >> 8); // how far they turn on the way, how much they wander, and how often
+  const per = (((3277 * (many < 512 ? mix(140, 256, many - 256) : mix(256, 600, many - 512))) >> 8) * Math.max(256, ((out * 268) >> 8) - ((bend * (bend < 0 ? 200 : 96)) >> 8))) >> 8; // bands to a radian, 4096ths, so that about as many are seen when they are straight as when they are hooked
   const a = (way[0] + wave(way[1]) * 58368) | 0, b = (a + 1789569707 + wave(way[2]) * 87381) | 0;
   const px = 512 + ((((wave(a + 1073741824) * 800) >> 12) * out) >> 8), py = 1024 + ((((wave(a) * 1472) >> 12) * out) >> 8);
   let cx = 512 - px, cy = 1024 - py, d = root(cx * cx + cy * cy);
   const ux = Math.trunc((cx * 4096) / d), uy = Math.trunc((cy * 4096) / d), at = way[3] >>> 16, wa = turn, wb = turn * 2 + 700, warp = (2200 * loose) >> 8; // angles are read from the line through the middle of the panel, so that the cut in them points away from it
   const far = 256 - (bend < 0 ? bend * 3 : 0), qx = 512 + ((((wave(b + 1073741824) * 1200) >> 12) * far) >> 8), qy = 1024 + ((((wave(b) * 1760) >> 12) * far) >> 8); // the thread is an arc round a point of its own
   cx = 512 - qx, cy = 1024 - qy, d = root(cx * cx + cy * cy);
-  const off = (wave(way[4]) * Math.floor((Math.abs(cx) * 200 + Math.abs(cy) * 460) / d)) >> 12, rad = (d + off) * 4, wc = turn + 1900, wd = turn * 2 + 3100;
+  const off = (wave(way[4]) * Math.floor((Math.abs(cx) * 200 + Math.abs(cy) * 460) / d)) >> 12, rad = (d + off) * 4, sway = Math.min(loose, 264) * 3, slope = (sway * wind >> 8) * 201 >> 9, wc = turn + 1900, wd = turn * 2 + 3100;
   for (let j = 0, n = 0; j < GY; j++) for (let i = 0; i < GX; i++, n++) {
     let x = i * 64 - px, y = j * 64 - py;
     const f = (x * ux + y * uy) >> 12, g = (y * ux - x * uy) >> 12, m = Math.abs(f), o = Math.abs(g), z = Math.floor((Math.min(m, o) * 4096) / Math.max(m, o, 1));
@@ -106,10 +106,13 @@ function place(s) {
     if (o > m) e = 6434 - e;
     if (f < 0) e = 12868 - e;
     if (g < 0) e = -e;
-    e += (((root(x * x + y * y) - 960) * hook) >> 4) + (((sin(i * 78 + j * 47 + wa) + sin(j * 88 - i * 44 + wb)) * warp) >> 13);
+    e += (((root(x * x + y * y) - 960) * hook) >> 4) + (((sin((((i - 8) * 78 + (j - 16) * 47) * wind >> 8) + wa) + sin((((j - 16) * 88 - (i - 8) * 44) * wind >> 8) + wb)) * warp) >> 13);
     band[n] = (((e * per) >> 12) + at) & 65535; // 4096 from one band to the next
+    // How far it is from the thread, 64ths of an LED: from the arc, pushed about, and over how steeply that changes here, or the thread would swell where it winds.
     x = (i * 64 - qx) * 2, y = (j * 64 - qy) * 2;
-    line[n] = root(x * x + y * y) * 2 - rad + (((sin(i * 96 + j * 108 + wc) + sin(j * 124 - i * 70 + wd)) * tight * 3) >> 13); // how far it is from the thread, 64ths of an LED
+    const r = root(x * x + y * y), s1 = (((i - 8) * 96 + (j - 16) * 108) * wind >> 8) + wc, s2 = (((j - 16) * 124 - (i - 8) * 70) * wind >> 8) + wd, c1 = (sin(s1 + 1024) * slope) >> 10, c2 = (sin(s2 + 1024) * slope) >> 10;
+    const sx = Math.abs(Math.trunc((x * 4096) / r) + ((c1 * 96 - c2 * 70) >> 7)), sy = Math.abs(Math.trunc((y * 4096) / r) + ((c1 * 108 + c2 * 124) >> 7)), steep = Math.max(1400, (Math.max(sx, sy) * 983 + Math.min(sx, sy) * 407) >> 10);
+    line[n] = Math.trunc(((r * 2 - rad + (((sin(s1) + sin(s2)) * sway) >> 13)) * 4096) / steep);
   }
   const lx = 512 + ((wave(way[5]) * 320) >> 12), ly = 1024 + ((wave(way[6]) * 640) >> 12), dx = lx - qx, dy = ly - qy, dl = root(dx * dx + dy * dy); // where the light is, and the place on the thread nearest to it, which is where the thread is hot
   const hx = qx + Math.trunc((dx * (d + off)) / dl), hy = qy + Math.trunc((dy * (d + off)) / dl);
@@ -126,7 +129,7 @@ export function update(dt, input, params) {
     const seed = Math.floor(Math.random() * 4294967296) | 0;
     s.first = 0, s.k.set(s.want);
     for (let i = 0; i < 8; i++) s.way[i] = hash(seed + i);
-    s.way[0] = (s.way[0] >>> 5) + 2348810240, s.way[4] &= 0x80000000; // it opens with the bands coming in from the left and a little above, and the thread through the middle
+    s.way[0] = (s.way[0] >>> 5) + 2080374784, s.way[4] &= 0x80000000; // it opens with the bands coming in from the left, and the thread through the middle
   }
   if (input && input.btnPressed && input.btnPressed[0]) s.push = 6000;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
