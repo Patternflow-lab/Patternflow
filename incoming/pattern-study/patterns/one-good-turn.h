@@ -43,9 +43,9 @@ constexpr uint32_t TURN = 2400000, ORBIT = 148100, WAVE = 353200, SWELL = 262000
 constexpr int32_t FREQ = 72967, BENT = 55050, MOST = 102236;  // how fast the wave runs outward, and how much of an arm it bends the bands by, 2^18 for a whole one
 constexpr int32_t ACROSS = 17, DOWN = 33, SUMS = 1281;  // the places, and the steps of the table with a quarter of a turn over
 constexpr int32_t ATAN[11] = {536870912, 316933406, 167458907, 85004756, 42667331, 21354465, 10679838, 5340245, 2670163, 1335087, 667544};  // the turns of a CORDIC, 2^32 a whole one
-constexpr int32_t FROM[9] = {0, 204, 286, 452, 534, 722, 796, 944, 1024};  // where each of the eight bands begins, no two next to each other as wide
+constexpr int32_t FROM[9] = {0, 180, 286, 440, 546, 700, 804, 922, 1024};  // where each of the eight bands begins, no two next to each other as wide
 constexpr uint32_t BANDS[5][6] = {  // five sets, the new band first
-  {0x99edc6, 0x6de5ba, 0x4cd8c2, 0x39bad2, 0x3d87cb, 0x3f5ac1},
+  {0x9decd5, 0x6ce0c3, 0x4bd5c6, 0x39b7d4, 0x3d87cb, 0x3f5ac1},
   {0xa9cce9, 0x6293d3, 0x4161c3, 0x5243be, 0x6e3ab6, 0x5e228a},
   {0xedbded, 0xc66fd6, 0x9a55cb, 0x6f48c3, 0x4942b8, 0x314aa2},
   {0xedc2d5, 0xd875a2, 0xc5458a, 0xa03396, 0x6e339f, 0x463290},
@@ -162,7 +162,7 @@ static void lay() {  // the light of one arm all the way round, 1024 steps, summ
   const int32_t done = (((int32_t)(turn >> 16) - FROM[on] * 64) * 4) / (FROM[on + 1] - FROM[on]);  // how much of the new band is laid, 256ths
   const int32_t more = imax(0, k_[1] - 512), lots = (more * (768 + more)) >> 10;  // eased, so the last quarter of the turn shows too
   const int32_t stay = k_[1] < 512 ? mix(600, 1640, k_[1] - 256) : mix(1640, 2047, lots);  // how many bands stay, 256ths
-  const int32_t low = imax(0, -k_[2]), fade = mix(520, 250, low), aged = mix(mix(185, 85, lots), 250, low), cut = imax(0, k_[2]), shift = mix(100, 0, low), dark = mix(mix(150, 130, low), 120, cut), open = cut ? mix(184, 72, cut) : mix(184, 256, low), whole = 65536 / open;  // from one sheet through bands that lie over each other to slats
+  const int32_t low = imax(0, -k_[2]), fade = mix(580, 180, low), aged = mix(mix(178, 85, lots), 250, low), cut = imax(0, k_[2]), shift = mix(100, 0, low), dark = mix(mix(118, 100, low), 120, cut), open = cut ? mix(180, 72, cut) : mix(180, 256, low), whole = 65536 / open;  // from one sheet through bands that lie over each other to slats
   int32_t r = 0, g = 0, b = 0;
   int32_t* s = sum_;
   for (int32_t n = 0; n < 8; n++) {
@@ -190,7 +190,8 @@ void draw() {
   if (hue != tone * 1024 + own) hue = tone * 1024 + own, dye(tone);
   lay();
   const int32_t x0 = 8192 + ((cosine(orbit) * 15360) >> 14), y0 = 16384 + ((sine(orbit) * 25088) >> 14);  // the far point
-  const int32_t amp = (((k_[0] < 0 ? mix(BENT, 0, -k_[0]) : mix(BENT, MOST, k_[0])) >> 4) * (192 + ((sine(swell) * 64) >> 14))) >> 4;
+  const int32_t less = imax(0, -k_[0]), unbent = (less * (384 - (less >> 1))) >> 8;  // eased, so the straight end comes apart slowly
+  const int32_t amp = (((less ? mix(BENT, 0, unbent) : mix(BENT, MOST, k_[0])) >> 4) * (192 + ((sine(swell) * 64) >> 14))) >> 4;
   for (int32_t j = 0, n = 0; j < DOWN; j++)
     for (int32_t i = 0; i < ACROSS; i++, n++) {
       const Polar p = polar((i * 1024 - x0) * 64, (j * 1024 - y0) * 64);

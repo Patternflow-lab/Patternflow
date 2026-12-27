@@ -32,7 +32,7 @@ const cosine = (a) => sine((a + QUARTER) | 0);
 const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5be601fb; h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
 const ATAN = [536870912, 316933406, 167458907, 85004756, 42667331, 21354465, 10679838, 5340245, 2670163, 1335087, 667544]; // the turns of a CORDIC, 2^32 a whole one
 const BANDS = [ // five sets, the new band first
-  [0x99edc6, 0x6de5ba, 0x4cd8c2, 0x39bad2, 0x3d87cb, 0x3f5ac1],
+  [0x9decd5, 0x6ce0c3, 0x4bd5c6, 0x39b7d4, 0x3d87cb, 0x3f5ac1],
   [0xa9cce9, 0x6293d3, 0x4161c3, 0x5243be, 0x6e3ab6, 0x5e228a],
   [0xedbded, 0xc66fd6, 0x9a55cb, 0x6f48c3, 0x4942b8, 0x314aa2],
   [0xedc2d5, 0xd875a2, 0xc5458a, 0xa03396, 0x6e339f, 0x463290],
@@ -85,7 +85,7 @@ function dye(T, t) { // 512 colours from the new band to the oldest, between the
     T[i] = c;
   }
 }
-const FROM = [0, 204, 286, 452, 534, 722, 796, 944, 1024]; // where each of the eight bands begins, no two next to each other as wide
+const FROM = [0, 180, 286, 440, 546, 700, 804, 922, 1024]; // where each of the eight bands begins, no two next to each other as wide
 function lay(s) { // the light of one arm all the way round, 1024 steps, summed up from the start
   const { k, dyes, sum } = s, [red, green, blue] = sum, now = (s.turn >>> 16) >> 6;
   let on = 7;
@@ -93,7 +93,7 @@ function lay(s) { // the light of one arm all the way round, 1024 steps, summed 
   const done = Math.floor((((s.turn >>> 16) - FROM[on] * 64) * 4) / (FROM[on + 1] - FROM[on])); // how much of the new band is laid, 256ths
   const more = Math.max(0, k[1] - 512), lots = (more * (768 + more)) >> 10; // eased, so the last quarter of the turn shows too
   const stay = k[1] < 512 ? mix(600, 1640, k[1] - 256) : mix(1640, 2047, lots); // how many bands stay, 256ths
-  const low = Math.max(0, -k[2]), fade = mix(520, 250, low), aged = mix(mix(185, 85, lots), 250, low), cut = Math.max(0, k[2]), shift = mix(100, 0, low), dark = mix(mix(150, 130, low), 120, cut), open = cut ? mix(184, 72, cut) : mix(184, 256, low), whole = Math.floor(65536 / open); // from one sheet through bands that lie over each other to slats
+  const low = Math.max(0, -k[2]), fade = mix(580, 180, low), aged = mix(mix(178, 85, lots), 250, low), cut = Math.max(0, k[2]), shift = mix(100, 0, low), dark = mix(mix(118, 100, low), 120, cut), open = cut ? mix(180, 72, cut) : mix(180, 256, low), whole = Math.floor(65536 / open); // from one sheet through bands that lie over each other to slats
   let r = 0, g = 0, b = 0;
   for (let n = 0; n < 8; n++) for (let j = FROM[n], end = FROM[n + 1], per = Math.floor(65536 / (end - j)); j < end; j++) {
     red[j] = r, green[j] = g, blue[j] = b;
@@ -112,7 +112,8 @@ export function draw(display, params) {
   if (s.hue !== hue * 1024 + own) s.hue = hue * 1024 + own, dye(dyes, hue);
   lay(s);
   const x0 = 8192 + ((cosine(s.orbit) * 15360) >> 14), y0 = 16384 + ((sine(s.orbit) * 25088) >> 14); // the far point
-  const amp = (((k[0] < 0 ? mix(BENT, 0, -k[0]) : mix(BENT, MOST, k[0])) >> 4) * (192 + ((sine(s.swell) * 64) >> 14))) >> 4;
+  const less = Math.max(0, -k[0]), unbent = (less * (384 - (less >> 1))) >> 8; // eased, so the straight end comes apart slowly
+  const amp = (((less ? mix(BENT, 0, unbent) : mix(BENT, MOST, k[0])) >> 4) * (192 + ((sine(s.swell) * 64) >> 14))) >> 4;
   for (let j = 0, n = 0; j < 33; j++) for (let i = 0; i < 17; i++, n++) { // where in its arm every fourth LED lies, 2^32 a whole one, and how fast that changes from an LED to the next, 65536 a whole one
     polar((i * 1024 - x0) << 6, (j * 1024 - y0) << 6);
     const a = O.a, r = O.r, w = (Math.imul(r >> 6, FREQ) + s.wave) | 0;
