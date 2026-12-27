@@ -9,7 +9,9 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. To be measured.
+// Cost. About 9.6 ms a frame as it opens and 10.7 with the third knob full up, by a PC's
+// clock against Origin's. Most of that is drawing. A tick goes over only the box of LEDs the
+// blade is in, and working out where a stroke crosses each LED is done as an arc begins.
 //
 // Nothing is a float but the knobs, nothing calls libm, and nothing is allocated
 // after setup(). PFMem gives 80 KB: the paint on every LED, how thick it lies, and
@@ -32,13 +34,14 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = W_ * H_, TICK = 16667, Q_ = 16384, BINS = 176, MID = 88, LINES = 16, MANY = 14, SPAN = 62, WIPE = 30, WAIT = 34;  // a tick is in microseconds, 60 a second; a quarter turn, which is also 1 in the tables; half LEDs along the blade, and its middle; the most steps the blade takes in a tick; blobs; and how many ticks a stroke takes, and the one that clears the canvas, and the row of blobs before a stroke
-constexpr uint8_t LANES[5] = {2, 3, 5, 8, 12};
-constexpr int32_t PAINTS = 5, SETS = 4;
+constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = W_ * H_, TICK = 16667, Q_ = 16384, BINS = 176, MID = 88, LINES = 16, MANY = 14, SPAN = 62, WIPE = 30, WAIT = 28;  // a tick is in microseconds, 60 a second; a quarter turn, which is also 1 in the tables; half LEDs along the blade, and its middle; the most steps the blade takes in a tick; blobs; and how many ticks a stroke takes, and the one that clears the canvas, and the row of blobs before a stroke
+constexpr uint8_t LANES[5] = {2, 3, 5, 7, 10};
+constexpr int32_t PAINTS = 5, SETS = 5;
 constexpr uint32_t PAINT[SETS * PAINTS] = {
-  0xfff1dc, 0x00a66a, 0xff9cc2, 0xff4a1c, 0x1e1a78,
-  0xfff6e0, 0x1fb4ff, 0xff5a4a, 0xffd23a, 0x0c2e9c,
+  0xfff6e0, 0x1fb4ff, 0xff5a4a, 0xffd23a, 0x2430e0,
+  0xffe9c8, 0xff4a2a, 0x18a8ff, 0xff9ad0, 0xffc81e,
   0xc3a6ff, 0xd8f23c, 0xff2e88, 0xffffff, 0x005e6a,
+  0xffe2b8, 0xff2e4a, 0xff8a1e, 0x8a1e9c, 0x18c8a8,
   0x0c0a2a, 0xff2d6a, 0x19e0d0, 0xf6f24a, 0x6a3cff,
 };
 
@@ -52,8 +55,8 @@ static uint32_t* col = nullptr;  // the canvas: the paints, how thick they lie; 
 static int16_t* hgt = nullptr;
 static int16_t* U_ = nullptr;
 static uint16_t* V_ = nullptr;
-static uint32_t hue[BINS], lc[BINS * LINES], pal[PAINTS], seed = 1;
-static int32_t k_[4], want[4], made[4], nick[BINS], amt[BINS], skip_[BINS], order_[PAINTS], sin_[1026], arc_[258], hyp_[258];
+static uint32_t hue[BINS], lc[BINS * LINES], pullRb[PAINTS], pullG[PAINTS], seed = 1, deal = 1;
+static int32_t box_[4], k_[4], want[4], made[4], nick[BINS], amt[BINS], skip_[BINS], order_[PAINTS], sin_[1026], arc_[258], hyp_[258];
 static int16_t ld[BINS * LINES];
 static int32_t acc = 0, tapped = 0, many = 0, now_ = 0, half_ = 0, front_ = 0, full_ = 0, rough = 0, phase = 0, t_ = 0, count_ = 0, sway = 0, ground = 0, clear_ = 0, span = SPAN, wait_ = WAIT, pr = 0, pa = 0;
 static bool first = true;
@@ -89,6 +92,12 @@ static inline uint32_t pure(int32_t c) { return c ? 255u << ((c - 1) * 8) : 0; }
 static inline int32_t atX(const Bend& A, int32_t a, int32_t r) { return A.px + ((cosine(a) * (r >> 3)) >> 11); }
 static inline int32_t atY(const Bend& A, int32_t a, int32_t r) { return A.py + ((sine(a) * (r >> 3)) >> 11); }
 
+static void around(int32_t a, int32_t wide, int32_t off) {  // the box of LEDs this far off the blade, when it is at this angle
+  const Bend& A = arcs[now_];
+  const int32_t r0 = most_(0, A.r - wide), r1 = A.r + wide, t = A.start + A.way * a, x0 = atX(A, t, r0), x1 = atX(A, t, r1), y0 = atY(A, t, r0), y1 = atY(A, t, r1);
+  box_[0] = most_(0, (least(x0, x1) - off) >> 6), box_[1] = least(W_ - 1, (most_(x0, x1) + off) >> 6);
+  box_[2] = most_(0, (least(y0, y1) - off) >> 6), box_[3] = least(H_ - 1, (most_(y0, y1) + off) >> 6);
+}
 static void chart(int32_t n) {  // where arc n crosses each LED: how far along the blade, and how far round
   const Bend A = arcs[n];
   now_ = n, front_ = 0;
@@ -126,7 +135,9 @@ static void swoop() {  // all of it out at once, and go
   for (int32_t j = 0; j < many; j++) daub(blob[j], blob[j].r);
   phase = 1, t_ = 0;
 }
-static void plan(bool clear) {  // the next stroke, or the one that clears the canvas for it
+static void plan(bool clear, bool same) {  // the next stroke, or the one that clears the canvas for it; or the same one again, for a knob that has turned
+  if (!same) deal += 2654435769u;
+  seed = (deal ^ (deal >> 15)) * 741103597u;
   Bend &A = arcs[0], &B = arcs[1];
   const int32_t tight = clear ? 0 : k_[0] + 256, loose = 256 - tight, curl = most_(0, -loose);
   for (int32_t i = 0; i < 4; i++) made[i] = k_[i];
@@ -145,6 +156,7 @@ static void plan(bool clear) {  // the next stroke, or the one that clears the c
   B.px = jx - ((cosine(over) * (r >> 3)) >> 11), B.py = jy - ((sine(over) * (r >> 3)) >> 11);
   A.end = reach(A, side, -turn, clear ? 320 : -448, most), A.start = (side - turn * A.end) & 65535;
   B.end = reach(B, over, B.way, 896, most), B.start = over;
+  if (clear) A.end += B.end, B.end = 0;  // all in one
   full_ = A.end + B.end, rough = clear ? 36 : 100 + ((k_[2] * (k_[2] < 0 ? 70 : 150)) >> 8);
   for (int32_t i = 0, a = 128, b = rnd(256), at = 0, n = 6; i < BINS; i++) {  // the edge of the blade is not quite straight
     if (at == n) { a = b, b = rnd(256), n = 4 + rnd(6), at = 0; }
@@ -153,7 +165,7 @@ static void plan(bool clear) {  // the next stroke, or the one that clears the c
   }
   for (int32_t i = 0, c = 0; i < PAINTS; i++) if (i != ground) order_[c++] = i;
   for (int32_t i = PAINTS - 2; i > 0; i--) { const int32_t j = rnd(i + 1), t = order_[i]; order_[i] = order_[j], order_[j] = t; }
-  if (clear) { ground = order_[0]; for (int32_t i = 0; i < BINS; i++) amt[i] = 60000, hue[i] = pure(ground); }  // it comes loaded with one colour, and the notches in it leave a little of the last picture
+  if (clear) { ground = order_[0]; for (int32_t i = 0; i < BINS; i++) amt[i] = 60000, hue[i] = pure(ground); }  // it comes loaded with one colour
   chart(0);
   if (clear) { swoop(); return; }
   const int32_t n = LANES[(k_[1] + 128) >> 8], gap = half_ * 2 / n, size = 256 + ((k_[2] * (k_[2] < 0 ? 100 : 120)) >> 8);
@@ -161,8 +173,8 @@ static void plan(bool clear) {  // the next stroke, or the one that clears the c
     const int32_t u = (gap >> 1) - half_ + gap * i, v = (384 + rnd(400)) * 10430 / most_(r + u, 600);
     squeeze(0, u, v, (clip((gap * 5) >> 3, 160, 704) * size) >> 8, order_[i & 3], 1 + i * most_(0, wait_ - 14) / n);
   }
-  for (int32_t i = 0; i < 2; i++) {
-    const int32_t e = rnd(n), v = (B.end >> 3) + rnd(most_(1, B.end >> 1));
+  for (int32_t i = 0, e = rnd(n); i < 2; i++, e = (e + (n >> 1)) % n) {
+    const int32_t v = (B.end >> 3) + rnd(most_(1, B.end >> 1));
     squeeze(1, (gap >> 1) - half_ + gap * e, v, (clip((gap * 5) >> 3, 200, 576) * size) >> 8, order_[(e + 2) & 3], most_(1, wait_ - 12 + i * 4));
   }
 }
@@ -193,17 +205,18 @@ static void edge(int32_t at, int32_t l, int32_t len) {  // the blade is at this 
     if (i < MID - out || i > MID + out) { od[i] = 0; continue; }
     skip_[i] += ((rnd(256) - skip_[i]) * 40) >> 8;
     const int32_t give = least(50 + (nick[i] >> 2), amt[i] >> 4);
-    amt[i] -= least(amt[i], (give * len) >> 6), oc[i] = hue[i], od[i] = (int16_t)((clip(give * 6 - (skip_[i] - 60) * 2 - (clear_ ? (100 - (k_[2] >> 3) - nick[i]) * 12 : 0), 0, 256) * give) >> 8);
+    amt[i] -= least(amt[i], (give * len) >> 6), oc[i] = hue[i], od[i] = (int16_t)((clip(give * 6 - (skip_[i] - 60) * 2, 0, 256) * give) >> 8);
   }
 }
 static void drag(int32_t to) {  // the blade goes on to this angle, and leaves a film behind it
-  const int32_t from = front_, outer = (arcs[now_].r + half_) >> 6, go = to - from;
+  const int32_t from = front_, outer = (arcs[now_].r + half_) >> 6, go = to - from, back = 667520 / arcs[now_].r, press = clear_ ? 11 : 8;  // and an LED behind where the arc starts
   if (go <= 0) return;
   const int32_t n = clip(go * outer / 10430 + 1, 1, LINES), by = go / n + 1, len = most_(1, by * outer / 163);  // len is a line in 64ths of an LED
   for (int32_t l = 0; l < n; l++) edge(from + l * by, l, len);
-  for (int32_t i = 0; i < N_; i++) {
+  around(from + (go >> 1), half_ + 128, (go + back * 2) * outer / 326 + 192);
+  for (int32_t y = box_[2]; y <= box_[3]; y++) for (int32_t x = box_[0], i = y * W_ + x; x <= box_[1]; x++, i++) {
     int32_t v = V_[i] - from;
-    if (!from && v > 65200) v = 0;
+    if (!from && v > 65536 - back) v = 0;
     if (v < 0 || v >= go) continue;
     const int32_t u = U_[i] + MID * 32, b = u >> 5, f = (u & 31) << 3;
     if (b < 0 || b >= BINS - 1) continue;
@@ -211,27 +224,29 @@ static void drag(int32_t to) {  // the blade goes on to this angle, and leaves a
     if (!d) continue;
     col[i] = mix(col[i], d0 ? (d1 ? mix(lc[o], lc[o + 1], f) : lc[o]) : lc[o + 1], cover);
     const int32_t h = 40 + ((nick[b] * rough) >> 8) + (d >> 1) + (half_ - mag(U_[i]) < 128 && !clear_ ? 60 : 0);
-    hgt[i] = (int16_t)(hgt[i] + (((h - hgt[i]) * cover) >> 8));
+    hgt[i] = (int16_t)(hgt[i] + (((h - hgt[i]) * cover) >> press));
   }
   front_ = to;
 }
-static void stroke() {  // slow, fast, slow
-  const int32_t x = ++t_ * 1024 / span, to = full_ * ((((x * x) >> 10) * (3072 - 2 * x)) >> 10) / 1024, cut = arcs[0].end;
+static void stroke() {  // slow, fast, slow; and to clear, faster and faster
+  const int32_t x = ++t_ * 1024 / span, to = full_ * (clear_ ? (x * (x + 1024)) >> 11 : (((x * x) >> 10) * (3072 - 2 * x)) >> 10) / 1024, cut = arcs[0].end;
   if (!now_) { drag(least(to, cut)); if (to > cut) chart(1); }
   if (now_) drag(to - cut);
   if (t_ >= span) phase = 2, t_ = 0;
 }
 static void next_(bool now) {  // three strokes, and then a clean canvas
-  if (!now && !clear_ && count_ % 3 == 0) { plan(true); return; }
-  count_++, plan(false);
+  if (!now && !clear_ && count_ % 3 == 0) { plan(true, false); return; }
+  count_++, plan(false, false);
 }
 static void step() {
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d >> 3; k_[i] += e ? e : d > 0 ? 1 : 0; }
   sway = (sway + 300) & 65535;
   if (phase == 1) { for (int32_t i = tapped ? 3 : 1; i && phase == 1; i--) stroke(); return; }
-  if (tapped || mag(k_[0] - made[0]) > 30 || mag(k_[1] - made[1]) > 130 || mag(k_[2] - made[2]) > 30) { tapped = 0, next_(true), swoop(); return; }  // a knob has turned, so show what it does
+  const bool turned = mag(k_[0] - made[0]) > 30 || mag(k_[1] - made[1]) > 130 || mag(k_[2] - made[2]) > 30;
+  if (tapped || (turned && clear_)) { tapped = 0, next_(true), swoop(); return; }
+  if (turned) { plan(false, true), swoop(); return; }  // so show what the knob does
   t_++;
-  if (phase) { if (clear_ || t_ > 6) next_(false); return; }
+  if (phase) { if (clear_ || t_ > 3) next_(false); return; }
   for (int32_t j = 0; j < many; j++) { const Blob& b = blob[j]; const int32_t e = t_ - b.at; if (e == 0 || e == 2 || e == 4) daub(b, (b.r * (5 + ((e * 3) >> 2))) >> 3); }
   if (t_ > wait_) phase = 1, t_ = 0;
 }
@@ -260,11 +275,11 @@ void update(float dt, const InputFrame& input) {
     want[i] = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), PFMath::ifloor(lo * 256.0f), PFMath::ifloor(hi * 256.0f));
   }
   if (first) {  // it opens on a clean canvas, with a stroke already under way
-    first = false, seed = esp_random();
+    first = false, seed = deal = esp_random();
     for (int32_t i = 0; i < 4; i++) k_[i] = want[i];
-    ground = rnd(PAINTS), plan(true);
+    ground = rnd(PAINTS), plan(true, false);
     while (phase == 1) stroke();
-    count_ = 1, plan(false), swoop();
+    count_ = 1, plan(false, false), swoop();
     for (int32_t i = 0; i < 14; i++) stroke();
   }
   if (input.btnPressed[0]) tapped = 1;
@@ -272,45 +287,55 @@ void update(float dt, const InputFrame& input) {
   while (acc >= TICK) acc -= TICK, step();
 }
 
-static uint32_t tint(uint32_t c) {  // what a mixture of the paints looks like
-  const uint32_t w1 = c & 255, w2 = (c >> 8) & 255, w3 = (c >> 16) & 255, w4 = c >> 24, w0 = 256 - w1 - w2 - w3 - w4;
-  const uint32_t rb = ((pal[0] & 0xff00ff) * w0 + (pal[1] & 0xff00ff) * w1 + (pal[2] & 0xff00ff) * w2 + (pal[3] & 0xff00ff) * w3 + (pal[4] & 0xff00ff) * w4) >> 8;
-  const uint32_t g = (pal[0] & 0xff00) * w0 + (pal[1] & 0xff00) * w1 + (pal[2] & 0xff00) * w2 + (pal[3] & 0xff00) * w3 + (pal[4] & 0xff00) * w4;
-  return (rb & 0xff00ff) | ((g >> 8) & 0xff00);
+static inline uint32_t tint(uint32_t c) {  // what a mixture of the paints looks like: the first one, and how far each of the others pulls it
+  const uint32_t w1 = c & 255, w2 = (c >> 8) & 255, w3 = (c >> 16) & 255, w4 = c >> 24;
+  const uint32_t rb = pullRb[0] + pullRb[1] * w1 + pullRb[2] * w2 + pullRb[3] * w3 + pullRb[4] * w4, g = pullG[0] + pullG[1] * w1 + pullG[2] * w2 + pullG[3] * w3 + pullG[4] * w4;
+  return ((rb >> 8) & 0xff00ff) | ((g >> 8) & 0xff00);
 }
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!col || !hgt || !U_ || !V_) { PFCanvas::present(); return; }
   const int32_t at = k_[3] * (SETS - 1), set = least(SETS - 2, at >> 8), f = clip((at - set * 256 - 64) * 2, 0, 256);
-  for (int32_t i = 0; i < PAINTS; i++) pal[i] = mix(PAINT[set * PAINTS + i], PAINT[(set + 1) * PAINTS + i], f);
-  const int32_t la = 8192 + ((sine(sway) * 7000) >> 14), deep = 320 + ((k_[2] * 160) >> 8), lx = (cosine(la) * deep) >> 14, ly = (sine(la) * deep) >> 14;  // the light is up on the left, and wanders
+  for (int32_t i = 0; i < PAINTS; i++) {
+    const uint32_t c = mix(PAINT[set * PAINTS + i], PAINT[(set + 1) * PAINTS + i], f), rb = c & 0xff00ff, g = c & 0xff00;
+    if (i) pullRb[i] = rb - pullRb[0], pullG[i] = g - pullG[0]; else pullRb[0] = rb, pullG[0] = g;
+  }
+  pullRb[0] <<= 8, pullG[0] <<= 8;
+  const int32_t la = 8192 + ((sine(sway) * 7000) >> 14), deep = 320 + ((k_[2] * 110) >> 8), lx = (cosine(la) * deep) >> 14, ly = (sine(la) * deep) >> 14;  // the light is up on the left, and wanders
   const bool blade = phase < 2, going = phase == 1;
   const int32_t ar = arcs[now_].r, flip = arcs[now_].flip, half = half_, front = front_;
   uint32_t was = 1, base = 0;  // no mixture is 1
+  around(front, half + 192, 720);
+  const int32_t x0 = box_[0], x1 = box_[1], y0 = box_[2], y1 = box_[3];
   for (int32_t y = 0, i = 0; y < H_; y++) {
     const int32_t up = y ? -W_ : 0, dn = y < H_ - 1 ? W_ : 0;
+    const bool near_ = blade && y >= y0 && y <= y1;
     for (int32_t x = 0; x < W_; x++, i++) {
       const uint32_t c = col[i];
       const int32_t lean = (hgt[x < W_ - 1 ? i + 1 : i] - hgt[x ? i - 1 : i]) * lx + (hgt[i + dn] - hgt[i + up]) * ly, sh = clip(lean >> 8, -120, 120);
       if (c != was) was = c, base = tint(c);
       uint32_t paint = base;
-      int32_t much = 236 + sh, shine = sh > 44 ? ((sh - 44) * 3) >> 1 : 0;
-      if (blade) {
+      int32_t much = 236 + sh, shine = sh > 44 ? ((sh - 44) * 3) >> 1 : 0, on = 0;
+      uint32_t bar = 0;
+      if (near_ && x >= x0 && x <= x1) {
         const int32_t u = U_[i];
         if (u > -half - 160 && u < half + 160) {
           const int32_t d = (((V_[i] - front + 32768) & 65535) - 32768) * ((ar + u * flip) >> 6);  // 163 to a 64th of an LED
-          if (d > -84760 && d < 53790) {
+          if (d > -84760 && d < 101060) {
             const int32_t e = d / 163;
-            if (e > 60) {  // the paint it is pushing
+            if (e > 28) {  // the paint it is pushing
               const int32_t q = clip((u >> 5) + MID, 0, BINS - 1), fat = least(amt[q] >> 4, 300 + k_[2]), z = e - 60;
               if (going && z < fat) paint = tint(hue[q]), much = 270 - (z < fat >> 1 ? 0 : (z - (fat >> 1)) * 200 / fat), shine = 0;
-            } else if (e > -270) paint = e > -10 ? 0x101018 : e > -140 ? 0xfcfcff : e > -210 ? 0xb4b8c8 : 0x282838, much = 256, shine = 0;  // the blade
-            else much = (much * (110 + (-270 - e) * 146 / 250)) >> 8;  // and its shadow
+            } else if (e < -238) much = (much * (110 + most_(0, -270 - e) * 146 / 250)) >> 8;  // its shadow
+            on = least(clip((92 - e) * 4, 0, 256), clip((e + 302) * 4, 0, 256));
+            if (on) bar = e > -108 ? mix(0x101018, 0xfcfcff, clip((22 - e) * 4, 0, 256)) : mix(mix(0xfcfcff, 0xb4b8c8, clip((-108 - e) * 4, 0, 256)), 0x282838, clip((-178 - e) * 4, 0, 256));  // the blade
           }
         }
       }
-      PFCanvas::setPixel(x, y, (uint8_t)clip((((int32_t)(paint >> 16) * much) >> 8) + shine, 0, 255), (uint8_t)clip((((int32_t)((paint >> 8) & 255) * much) >> 8) + shine, 0, 255), (uint8_t)clip((((int32_t)(paint & 255) * much) >> 8) + shine, 0, 255));
+      int32_t r = clip((((int32_t)(paint >> 16) * much) >> 8) + shine, 0, 255), g = clip((((int32_t)((paint >> 8) & 255) * much) >> 8) + shine, 0, 255), b = clip((((int32_t)(paint & 255) * much) >> 8) + shine, 0, 255);
+      if (on) r += (((int32_t)(bar >> 16) - r) * on) >> 8, g += (((int32_t)((bar >> 8) & 255) - g) * on) >> 8, b += (((int32_t)(bar & 255) - b) * on) >> 8;
+      PFCanvas::setPixel(x, y, (uint8_t)r, (uint8_t)g, (uint8_t)b);
     }
   }
   PFCanvas::present();
