@@ -12,16 +12,16 @@
 // ===============================
 // @matrix 64x128
 // @knobs Lean=-1..1, Balls=1..8, Squash=-1..1, Colour=0..1
-// Buttons: K1 tap kicks the floor, and every ball jumps.
+// Buttons: K1 tap kicks the floor, and every ball jumps. While they are still coming down it does nothing.
 // Knob 1: Lean. The panel leans over: the balls roll to the left wall at one end, fall straight in the middle, and roll to the right wall at the other.
-// Knob 2: Balls. How many there are, from four giants to fifteen.
+// Knob 2: Balls. How many there are, from four giants to fourteen.
 // Knob 3: Squash. Hard marbles that click together at one end, jelly that sinks into itself at the other.
 // Knob 4: Colour. The room behind them goes from violet through raspberry to tangerine, and the balls change so that none of them sinks into it.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
-const W = 64, H = 128, TICK = 8333, MOST = 15, HUES = 5, TURN = 420; // a tick is in microseconds, 120 a second; balls at most; colours of ball; ticks between one turning over and the next
-const COUNT = [4, 8, 9, 10, 11, 12, 14, 15], ROUND = [1180, 860, 815, 780, 750, 720, 690, 670], FIT = [300, 230, 330, 256, 200, 280, 220, 310]; // how many balls, how wide they are from the middle, 64ths of an LED, and how much of that each one is, 256ths
+const W = 64, H = 128, TICK = 8333, MOST = 14, HUES = 5, TURN = 420; // a tick is in microseconds, 120 a second; balls at most; colours of ball; ticks between one turning over and the next
+const COUNT = [4, 8, 9, 10, 11, 12, 13, 14], ROUND = [1180, 860, 815, 780, 750, 720, 690, 670], FIT = [300, 230, 330, 256, 200, 280, 220, 310]; // how many balls, how wide they are from the middle, 64ths of an LED, and how much of that each one is, 256ths
 const DARK = 0x100030, SETS = [ // the ground at the top and at the foot, and five balls, each from its bright side to its far side
   { ground: [0x2a10a8, 0x7a1098], ball: [[0xfff080, 0xff9020, 0xd01058], [0xb8ffe8, 0x18c0e8, 0x2038c8], [0xffd0e0, 0xff4898, 0x8818c0], [0xf0ff80, 0x38d070, 0x007888], [0xffffff, 0xc0a8ff, 0x5838d8]] },
   { ground: [0xb01090, 0xe03890], ball: [[0xffffa0, 0xffc820, 0xe86018], [0xc8fff8, 0x20c0f0, 0x2830c0], [0xffe8d8, 0xff9858, 0xb82878], [0xf0ffa0, 0x40d880, 0x007890], [0xffffff, 0xb8a0ff, 0x5028c8]] },
@@ -32,9 +32,9 @@ const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
 const SIN = new Int16Array(1024); // Q14, Bhaskara's rational sine
 for (let i = 0; i < 512; i++) { const v = i * (512 - i), q = Math.min(16384, Math.floor((v * 65536) / (327680 - v))); SIN[i] = q, SIN[i + 512] = -q; }
-const blend = (a, b, t) => { let v = 0; for (let s = 16; s >= 0; s -= 8) v = (v << 8) | mix((a >> s) & 255, (b >> s) & 255, t); return v; };
+const blend = (a, b, t) => ((((a & 0xff00ff) * (256 - t) + (b & 0xff00ff) * t) >>> 8) & 0xff00ff) | ((((a & 0xff00) * (256 - t) + (b & 0xff00) * t) >>> 8) & 0xff00); // red and blue at once, then green
 const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
-const root = (v) => { let r = 0; for (let b = 4096; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b; return r; };
+const root = (v, from) => { let r = 0; for (let b = from; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b; return r; };
 const ints = (n) => new Int32Array(n);
 const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), x: ints(MOST), y: ints(MOST), vx: ints(MOST), vy: ints(MOST), r: ints(MOST), in: ints(MOST), press: ints(MOST), seed: 0, count: 0, way: 256, down: 256, left: 0, rest: 0, tone: -1, ramp: ints(HUES * 64), ground: ints(H) });
 
@@ -44,11 +44,11 @@ function step(s) {
   const { k, x, y, vx, vy, r, press } = s;
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 4 || (d > 0 ? 1 : 0); }
   s.rest -= s.rest > 0 ? 1 : 0;
-  if (--s.left <= 0) s.down = -s.down, s.left = TURN;
+  if (--s.left <= 0) s.down = -s.down, s.left = TURN, s.rest = Math.max(s.rest, 160);
   s.way += clip(s.down - s.way, -12, 12);
-  const n = COUNT[(k[1] - 128) >> 8], wide = wideOf(s), g = Math.min(330, Math.floor((wide * wide) / 2568)), a = (k[0] * 220) >> 8, drag = 4 + ((Math.max(0, 860 - wide) * 3) >> 5); // small balls are light and the air holds them up, or a pile of them going by would flash
+  const n = COUNT[(k[1] - 128) >> 8], wide = wideOf(s), g = Math.min(330, Math.floor((wide * wide) / 2568)), a = (k[0] * 220) >> 8, drag = 12 + ((Math.max(0, 860 - wide) * 3) >> 5); // small balls are light and the air holds them up, or a pile of them going by would flash
   const gx = (SIN[a & 1023] * g) >> 14, gy = (((SIN[(a + 256) & 1023] * g) >> 14) * s.way) >> 8, odd = s.left & 15; // 16ths of a 1024th of an LED, a tick, a tick
-  const K = k[2] < 0 ? mix(110, 560, -k[2]) : mix(110, 28, (k[2] * (512 - k[2])) >> 8), D = k[2] < 0 ? mix(16, 34, -k[2]) : mix(16, 9, k[2]), wall = K + (K >> 1);
+  const K = k[2] < 0 ? mix(110, 560, -k[2]) : mix(110, 28, (k[2] * (512 - k[2])) >> 8), D = k[2] < 0 ? mix(20, 34, -k[2]) : mix(20, 32, k[2]), wall = K + (K >> 1);
   for (let i = 0; i < MOST; i++) {
     const to = i < n ? (wide * FIT[i & 7]) >> 8 : 0;
     if (!r[i] && to) { // one more swells up out of nothing
@@ -60,7 +60,7 @@ function step(s) {
   for (let i = 0; i < MOST; i++) if (r[i]) for (let j = i + 1; j < MOST; j++) if (r[j]) {
     const dx = (x[j] - x[i]) >> 4, dy = (y[j] - y[i]) >> 4, R = r[i] + r[j], dd = Math.abs(dx) < R && Math.abs(dy) < R ? dx * dx + dy * dy : R * R; // 64ths of an LED
     if (dd >= R * R) continue;
-    const d = Math.max(1, root(dd)), nx = Math.trunc((dx * 256) / d), ny = Math.trunc((dy * 256) / d), o = R - d;
+    const d = Math.max(1, root(dd, 2048)), nx = Math.trunc((dx * 256) / d), ny = Math.trunc((dy * 256) / d), o = R - d;
     const f = push(o, ((vx[j] - vx[i]) * nx + (vy[j] - vy[i]) * ny) >> 8, K, D), mi = (r[i] * r[i]) >> 6, mj = (r[j] * r[j]) >> 6;
     const w = Math.floor((mj * 512) / (mi + mj + 1)), fi = (f * w) >> 8, fj = (f * (512 - w)) >> 8; // the lighter one goes farther
     vx[i] -= (fi * nx) >> 8, vy[i] -= (fi * ny) >> 8, vx[j] += (fj * nx) >> 8, vy[j] += (fj * ny) >> 8, press[i] += o >> 1, press[j] += o >> 1;
@@ -99,11 +99,11 @@ export function update(dt, input, params) {
     const n = COUNT[(s.k[1] - 128) >> 8], wide = wideOf(s);
     for (let i = 0; i < n; i++) s.r[i] = (wide * FIT[i & 7]) >> 8, s.x[i] = (12 + (hash(s.seed + s.count++) % 40)) << 10, s.y[i] = (114 - Math.floor((i * (200 - n * 4)) / n)) << 10;
   }
-  if (input && input.btnPressed && input.btnPressed[0] && !s.rest) kick(s), s.rest = 144; // they have to come down before they can jump again
+  if (input && input.btnPressed && input.btnPressed[0] && !s.rest) kick(s), s.rest = 144, s.left = Math.max(s.left, 180); // they have to come down before they can jump again, or before the panel turns over
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) s.acc -= TICK, step(s);
 }
-const deep = ints(W), next = ints(W), who = ints(W), shade = ints(W); // one row of LEDs: how deep each is in the ball it is deepest in, and in the one after that, which ball, and the shadow there
+const deep = ints(W), next = ints(W), who = ints(W), edge = ints(W), shade = ints(W); // one row of LEDs: how deep each is in the ball it is deepest in, and in the one after that, which ball, how far inside its rim, 64ths of an LED, and the shadow there
 const wr = ints(MOST), inv = ints(MOST), rim = ints(MOST), seam = ints(MOST);
 export function draw(display, params) {
   const s = params.st, { x: X, y: Y, r: R, ramp } = s;
@@ -113,33 +113,35 @@ export function draw(display, params) {
     const cy = y * 64 + 32;
     deep.fill(0), next.fill(0), who.fill(-1), shade.fill(0);
     for (let i = 0; i < MOST; i++) if (R[i]) {
-      const r = wr[i] + 32, cx = X[i] >> 4, dy = cy - (Y[i] >> 4), g = r + 200, sx = cx + 210, sy = dy - 330;
+      const r = wr[i] + 32, cx = X[i] >> 4, dy = cy - (Y[i] >> 4);
       if (dy < r && dy > -r) {
-        const e = r * r - dy * dy, h = root(e), z = Math.min(W - 1, (cx + h) >> 6);
+        const e = r * r - dy * dy, h = root(e, 1024), z = Math.min(W - 1, (cx + h) >> 6);
         for (let q = Math.max(0, (cx - h) >> 6); q <= z; q++) {
           const dx = q * 64 + 32 - cx, p = (e - dx * dx) >> 6;
           if (p > deep[q]) next[q] = deep[q], deep[q] = p, who[q] = i;
           else if (p > next[q]) next[q] = p;
         }
       }
-      if (sy < g && sy > -g) {
-        const e = g * g - sy * sy, h = root(e), z = Math.min(W - 1, (sx + h) >> 6);
-        for (let q = Math.max(0, (sx - h) >> 6); q <= z; q++) { const dx = q * 64 + 32 - sx, p = (e - dx * dx) >> 11; if (p > shade[q]) shade[q] = p; }
-      }
+    }
+    let from = W, to = -1; // the LEDs the ground can be seen at
+    for (let q = 0; q < W; q++) { edge[q] = who[q] < 0 ? 0 : (deep[q] * rim[who[q]]) >> 14; if (edge[q] < 64) from = Math.min(from, q), to = q; }
+    if (to >= 0) for (let i = 0; i < MOST; i++) if (R[i]) {
+      const g = wr[i] + 232, sx = (X[i] >> 4) + 210, sy = cy - (Y[i] >> 4) - 330, e = g * g - sy * sy;
+      if (e > 0) for (let q = Math.max(from, (sx - g) >> 6), z = Math.min(to, (sx + g) >> 6); q <= z; q++) { const dx = q * 64 + 32 - sx, p = (e - dx * dx) >> 11; if (p > shade[q]) shade[q] = p; }
     }
     for (let q = 0; q < W; q++) {
-      const i = who[q], edge = i < 0 ? 0 : (deep[q] * rim[i]) >> 14; // how far inside the rim, 64ths of an LED
+      const i = who[q], n = edge[q];
       let v = 0;
-      if (edge < 64) v = shade[q] ? blend(s.ground[y], DARK, (Math.min(256, shade[q]) * 150) >> 8) : s.ground[y];
+      if (n < 64) v = shade[q] ? blend(s.ground[y], DARK, (Math.min(256, shade[q]) * 150) >> 8) : s.ground[y];
       if (i >= 0) {
         const a = (((q * 64 + 32 - (X[i] >> 4)) * inv[i]) >> 14) + 22, b = (((cy - (Y[i] >> 4)) * inv[i]) >> 14) + 28, d = a * a + b * b; // from the bright spot up and to the left, 64ths of the ball
         let t = (d * 7) >> 8;
-        if (edge < 200 && t > 120) t -= ((200 - edge) * (t - 120)) >> 8; // some light comes round the far side
+        if (n < 200 && t > 120) t -= ((200 - n) * (t - 120)) >> 8; // some light comes round the far side
         let c = ramp[(i % HUES) * 64 + (clip(t, 0, 255) >> 2)];
         if (d < 104) c = blend(c, 0xffffff, (26 - (d >> 2)) * 7);
         const gap = deep[q] - next[q];
         if (next[q] && gap < wr[i] * 3) c = blend(c, DARK, 100 - ((gap * seam[i]) >> 12)); // and it is dark where two are pressed together
-        v = edge < 64 ? blend(v, c, edge * 4) : c;
+        v = n < 64 ? blend(v, c, n * 4) : c;
       }
       display.setPixel(q, y, (v >> 16) & 255, (v >> 8) & 255, v & 255);
     }
