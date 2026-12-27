@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Light on Its Feet
 // Author:  patternflow-lab
-// Lineage: original, pattern round 735. One rule came first, as in a playground game: what you land on goes down and something else comes up. The blocks are walked column by column from the near edge to the far one, and every LED asks the lamp whether anything stands between them
+// Lineage: original, pattern round 738. One rule came first, as in a playground game: what you land on goes down and something else comes up. The blocks are walked column by column from the near edge to the far one, and each face asks the lamp whether anything stands between them, LED by LED only where a shadow's edge crosses it
 // Twin:    incoming/pattern-study/patterns/light-on-its-feet.js (the JavaScript is the source of truth)
 //
 // The device's copy of Light on Its Feet, in the form Pattern Lab's C++ export
@@ -9,9 +9,11 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Which block an LED is on costs next to nothing, since a column of the
-// panel is one walk over the field. What costs is the walk from there to the
-// lamp, one for every LED on a face that is turned towards it.
+// Cost. About 11 ms a frame where it opens and nowhere much more. Which block
+// an LED is on costs next to nothing, since a column of the panel is one walk
+// over the field. The dear part is the walk from there to the lamp. A shadow is
+// never narrower than the block that throws it, so four corners settle most
+// faces whole, once a frame, and only a face with an edge across it is walked.
 //
 // Nothing is a float but the knobs, nothing calls libm, and nothing is
 // allocated, in setup() or after it. Only the tables need 64 bits.
@@ -33,13 +35,13 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = 16, CELLS = N_ * N_, TICK = 8333, S_ = 21, MID = 8192, Y0_ = 72 * 256;  // a tick is in microseconds, 120 a second; LEDs to a block; the middle of the field in 1024ths of a block; and where that is on the panel, 256ths of an LED
-constexpr int32_t CA = 13522, SA = 9251, IX = 116068, IY = 79407, REST = 348, FALL = 68;  // which way the field is turned, Q14; how far the eye goes between two sides, Q16; how high the lamp sits on a block; and how fast it falls
-constexpr int32_t EACH = 11;
-constexpr uint32_t SETS[EACH * 4] = {  // the dark on the top and on the two sides of a block, five steps of lamplight from the faintest, the glow, the lamp and its halo
-  0x10127a, 0x0c0e5c, 0x080830, 0x46106c, 0x90203c, 0xe45a08, 0xffa028, 0xfff0b8, 0x00e0c0, 0xffffe8, 0xff9020,
-  0x003c4c, 0x002c3a, 0x00141e, 0x30305c, 0x902858, 0xf04c60, 0xff9880, 0xffecdc, 0x20ffc0, 0xfffff4, 0xff6068,
-  0x2c0a6c, 0x20064e, 0x100428, 0x640c70, 0xb42050, 0xff6c30, 0xffb450, 0xfff0c8, 0x00e0a8, 0xffffe8, 0xff8040,
-  0x58082c, 0x3e0422, 0x1c0212, 0x501068, 0x283cb0, 0x1c98f0, 0x78dcf8, 0xf0ffff, 0xff8010, 0xffffff, 0x40a8ff,
+constexpr int32_t CA = 13522, SA = 9251, IX = 116068, IY = 79407, REST = 348;  // which way the field is turned, Q14; how far the eye goes between two sides, Q16; and how high the lamp sits on a block
+constexpr int32_t EACH = 10;
+constexpr uint32_t SETS[EACH * 4] = {  // the dark on the top and on the two sides of a block, five steps of lamplight from the faintest, the lamp and its halo
+  0x123c78, 0x081c48, 0x030a1e, 0x4c1060, 0xa01c40, 0xf05020, 0xffa030, 0xfff0b8, 0xffffe8, 0xff8428,
+  0x0a4a48, 0x042a2c, 0x011012, 0x3c1458, 0x98186c, 0xf03078, 0xff80a0, 0xffe8e8, 0xfff8f8, 0xff5090,
+  0x60143a, 0x360624, 0x14020e, 0x501068, 0x283cb0, 0x1c98f0, 0x78dcf8, 0xf0ffff, 0xffffff, 0x40a8ff,
+  0x3a1a74, 0x1c0a48, 0x0c0420, 0x143060, 0x087858, 0x48b830, 0xc0e850, 0xf8ffd0, 0xfcfff0, 0x88e040,
 };
 constexpr int32_t PART[9] = {0, 256, 128, 85, 64, 51, 42, 36, 32};
 constexpr int32_t STOPS[6] = {0, 16, 48, 100, 164, 255};  // where those steps are on the way from dark to light
@@ -81,7 +83,7 @@ static inline uint32_t rnd() { return hash(seed + count_++); }
 static inline int32_t relief() { return 256 + ((k_[2] * (k_[2] < 0 ? 256 : 270)) >> 8); }
 static inline int32_t tall(int32_t x, int32_t y) { return ((h_[cell(x, y)] >> 6) * relief()) >> 8; }  // 1024ths of a block
 static inline int32_t glide(int32_t d) { const int32_t e = d >> 4; return e ? e : (d > 0 ? 1 : 0); }
-static inline int32_t pitch() { return 569 + ((k_[0] * (k_[0] < 0 ? 262 : 410)) >> 8); }  // how far down the eye looks
+static inline int32_t pitch() { return 569 + ((k_[0] * (k_[0] < 0 ? 262 : 274)) >> 8); }  // how far down the eye looks
 
 static void go(bool big, int32_t more) {  // choose the next block and set off for it
   const int32_t el = pitch(), se = sine(el), ce = sine(el + 1024), k = k_[1];
@@ -104,7 +106,8 @@ static void go(bool big, int32_t more) {  // choose the next block and set off f
   const int32_t z1 = tall(x1_, y1_) + REST, far = away[cell(bx + 8, by + 8)];
   int32_t top = most(z0_, z1) + (big ? 1700 + ((k * 340) >> 8) + more : 154 + ((k * 215) >> 8) + ((far * least(k, 256)) >> 8));
   for (int32_t m = 1; m < 8; m++) top = most(top, tall((x0_ * 1024 + 512 + bx * m * 128) >> 10, (y0_ * 1024 + 512 + by * m * 128) >> 10) + 512);
-  top_ = top, up_ = root((uint32_t)(((top - z0_) * 64) / FALL)) + 1, down_ = root((uint32_t)(((top - z1) * 64) / FALL)) + 1, at_ = 0, air = true, big_ = big;
+  const int32_t fall = 96 - ((k * 56) >> 10);  // the further it leaps, the longer it hangs
+  top_ = top, up_ = root((uint32_t)(((top - z0_) * 64) / fall)) + 1, down_ = root((uint32_t)(((top - z1) * 64) / fall)) + 1, at_ = 0, air = true, big_ = big;
 }
 static void step() {
   for (int32_t i = 0; i < 4; i++) k_[i] += glide(want[i] - k_[i]);
@@ -131,7 +134,7 @@ static void step() {
         const int32_t i = cell(x1_ + (int32_t)(r & 7u) - 3, y1_ + (int32_t)((r >> 4) & 7u) - 3);
         if (i != j && t_[i] < 52000) { t_[i] = 68000 + (int32_t)((r >> 8) & 255u) * 270; break; }
       }
-      hops++, wait_ = --left_ > 0 ? (big_ ? 40 : 7) : 66;  // three to five hops and then a rest
+      hops++, wait_ = --left_ > 0 ? (big_ ? 44 - ((k_[1] * 28) >> 10) : 7) : 66;  // three to five hops and then a rest
     }
   } else {
     lz = floor_;
@@ -146,7 +149,7 @@ static void step() {
 }
 static void put(int32_t x, int32_t y, int32_t v) { const int32_t i = cell(x, y); h_[i] = t_[i] = v; }
 static void start() {
-  for (int32_t i = 0; i < CELLS; i++) { const int32_t v = (int32_t)(hash(seed + (uint32_t)i) & 255u); h_[i] = t_[i] = (v * v * 138) >> 6; }
+  for (int32_t i = 0; i < CELLS; i++) { const int32_t v = (int32_t)(hash(seed + (uint32_t)i) & 255u); h_[i] = t_[i] = (v * v * 138) >> 6, dull[i] = 256 - (int32_t)(hash(seed ^ (uint32_t)i) & 3u) * 30; }
   count_ = 1000;
   const uint32_t h = rnd();
   const int32_t x = 7 + (int32_t)(h & 1u), y = 7 + (int32_t)((h >> 1) & 1u);  // it opens down in a corner, with a wall on two sides
@@ -232,21 +235,21 @@ void draw() {
   const int32_t el = pitch(), se = sine(el), ce = sine(el + 1024), R = relief();
   if (tone != k_[3]) {
     tone = k_[3];
-    const int32_t t = least(767, k_[3] * 3), a = (t >> 8) * EACH;
+    const int32_t t = (most(0, k_[3] - 20) * 13) >> 2, a = (t >> 8) * EACH;
     for (int32_t i = 0; i < EACH; i++) hue[i] = blend(SETS[a + i], SETS[a + EACH + i], t & 255);
     for (int32_t f = 0; f < 3; f++) for (int32_t i = 0, k = 0; i < 256; i++) {  // a side takes the light less well than a top, so the edge between them shows
-      const int32_t v = (i * (256 - f * 44)) >> 8;
+      const int32_t v = (i * (256 - f * 52)) >> 8;
       if (v > STOPS[k + 1]) k++;
       ramp[f][i] = blend(k ? hue[2 + k] : hue[f], hue[3 + k], ((v - STOPS[k]) * 256) / (STOPS[k + 1] - STOPS[k]));
     }
   }
   peak = 0;
-  for (int32_t i = 0; i < CELLS; i++) high[i] = ((h_[i] >> 6) * R) >> 8, glow[i] = (g_[i] * 120) >> 14, dull[i] = 256 - (int32_t)(hash(seed ^ (uint32_t)i) & 3u) * 22, peak = most(peak, high[i]);
+  for (int32_t i = 0; i < CELLS; i++) high[i] = ((h_[i] >> 6) * R) >> 8, glow[i] = most((g_[i] * 120) >> 14, least(8, high[i] >> 8)), peak = most(peak, high[i]);
   memset(tops, 0, sizeof(tops)), memset(wests, 0, sizeof(wests)), memset(souths, 0, sizeof(souths));
   const auto up = [&](int32_t d, int32_t z) { return Y0_ - ((((d * se + z * ce) >> 14) * S_) >> 2); };  // where on the panel, 256ths of an LED
   const int32_t LD = ((ly - MID) * CA - (lx - MID) * SA) >> 14, px = 32 * 256 + (((((lx - MID) * CA + (ly - MID) * SA) >> 14) * S_) >> 2), py = up(LD, lz), deep = LD * ce - lz * se - 3000000;
   const int32_t kz = (12483 * 16384) / ce, kd = (12483 * 16384) / se, D0 = (-2731 * 16384 - peak * ce) / se - 8;
-  const int32_t oR = (int32_t)(hue[10] >> 16), oG = (int32_t)((hue[10] >> 8) & 255u), oB = (int32_t)(hue[10] & 255u);
+  const int32_t oR = (int32_t)(hue[9] >> 16), oG = (int32_t)((hue[9] >> 8) & 255u), oB = (int32_t)(hue[9] & 255u);
   for (int32_t X = 0; X < W_; X++) {
     const int32_t u = ((X * 2 - 63) * 512) / S_, x0 = MID + ((u * CA - D0 * SA) >> 14), y0 = MID + ((u * SA + D0 * CA) >> 14), dx = X * 256 + 128 - px, dx2 = dx * dx;
     const bool near_ = dx2 < 21233664;
@@ -262,7 +265,7 @@ void draw() {
       if (r < 1296 && far > deep) {
         const int32_t a = HALO_[r];
         c = ((uint32_t)least(255, (int32_t)(c >> 16) + ((oR * a) >> 8)) << 16) | ((uint32_t)least(255, (int32_t)((c >> 8) & 255u) + ((oG * a) >> 8)) << 8) | (uint32_t)least(255, (int32_t)(c & 255u) + ((oB * a) >> 8));
-        if (CORE_[r]) c = blend(c, hue[9], CORE_[r]);
+        if (CORE_[r]) c = blend(c, hue[8], CORE_[r]);
       }
       if (cov == 256) PFCanvas::setPixel(X, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
       else part(y, c, lo, cov);

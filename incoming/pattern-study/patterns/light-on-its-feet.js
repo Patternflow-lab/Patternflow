@@ -2,17 +2,17 @@
 // Title:   Light on Its Feet
 // Family:  lamphop
 // Fabric:  blocks
-// Idea:    A field of square blocks at night and one small lamp loose among them. It hops from block to block, and there is no other light, so every hop swings all the shadows round at once. When it drops between tall blocks the whole field goes dark except for the walls round it; when it leaps, the field floods and drains. Each block it lands on is pushed down and keeps a glow for a second or two, and another one somewhere comes up instead.
+// Idea:    A field of square blocks at night and one small lamp loose among them. It hops from block to block, and there is no other light, so every hop swings all the shadows round at once. When it drops between tall blocks the whole field goes dark except for the walls round it; when it leaps, the field floods and drains. Each block it lands on is pushed down and cools like an ember for a few seconds, and another one somewhere comes up instead.
 // Author:  patternflow-lab
 // Date:    2026-12-27
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 735. One rule came first, as in a playground game: what you land on goes down and something else comes up. The blocks are walked column by column from the near edge to the far one, and every LED asks the lamp whether anything stands between them
+// Lineage: original, pattern round 738. One rule came first, as in a playground game: what you land on goes down and something else comes up. The blocks are walked column by column from the near edge to the far one, and each face asks the lamp whether anything stands between them, LED by LED only where a shadow's edge crosses it
 // Round:   738
 // ===============================
 // @matrix 64x128
 // @knobs View=-1..1, Leap=0..4, Relief=-1..1, Night=0..1
 // Buttons: K1 tap throws the lamp up as high as it goes, and the blocks ripple where it comes down. For two seconds after that it does nothing.
-// Knob 1: View. From low down, where the blocks stand in front of each other, to straight above, where they are a floor of squares.
+// Knob 1: View. From low down, where the blocks stand in front of each other, to nearly overhead, where they are a floor of squares.
 // Knob 2: Leap. From a patter on the spot to leaps half the panel long.
 // Knob 3: Relief. From a flat floor with no shadows on it to towers.
 // Knob 4: Night. The colour of the dark, of the lamp and of the glow it leaves.
@@ -20,14 +20,14 @@
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
 const W = 64, H = 128, N = 16, CELLS = N * N, TICK = 8333, S = 21, MID = 8192, Y0 = 72 * 256; // a tick is in microseconds, 120 a second; LEDs to a block; the middle of the field in 1024ths of a block; and where that is on the panel, 256ths of an LED
-const CA = 13522, SA = 9251, IX = 116068, IY = 79407, REST = 348, FALL = 68; // which way the field is turned, Q14; how far the eye goes between two sides, Q16; how high the lamp sits on a block; and how fast it falls
-const SETS = [ // the dark on the top and on the two sides of a block, five steps of lamplight from the faintest, the glow, the lamp and its halo
-  0x10127a, 0x0c0e5c, 0x080830, 0x46106c, 0x90203c, 0xe45a08, 0xffa028, 0xfff0b8, 0x00e0c0, 0xffffe8, 0xff9020,
-  0x003c4c, 0x002c3a, 0x00141e, 0x30305c, 0x902858, 0xf04c60, 0xff9880, 0xffecdc, 0x20ffc0, 0xfffff4, 0xff6068,
-  0x2c0a6c, 0x20064e, 0x100428, 0x640c70, 0xb42050, 0xff6c30, 0xffb450, 0xfff0c8, 0x00e0a8, 0xffffe8, 0xff8040,
-  0x58082c, 0x3e0422, 0x1c0212, 0x501068, 0x283cb0, 0x1c98f0, 0x78dcf8, 0xf0ffff, 0xff8010, 0xffffff, 0x40a8ff,
+const CA = 13522, SA = 9251, IX = 116068, IY = 79407, REST = 348; // which way the field is turned, Q14; how far the eye goes between two sides, Q16; and how high the lamp sits on a block
+const SETS = [ // the dark on the top and on the two sides of a block, five steps of lamplight from the faintest, the lamp and its halo. Neighbours here are what the Night knob mixes
+  0x123c78, 0x081c48, 0x030a1e, 0x4c1060, 0xa01c40, 0xf05020, 0xffa030, 0xfff0b8, 0xffffe8, 0xff8428,
+  0x0a4a48, 0x042a2c, 0x011012, 0x3c1458, 0x98186c, 0xf03078, 0xff80a0, 0xffe8e8, 0xfff8f8, 0xff5090,
+  0x60143a, 0x360624, 0x14020e, 0x501068, 0x283cb0, 0x1c98f0, 0x78dcf8, 0xf0ffff, 0xffffff, 0x40a8ff,
+  0x3a1a74, 0x1c0a48, 0x0c0420, 0x143060, 0x087858, 0x48b830, 0xc0e850, 0xf8ffd0, 0xfcfff0, 0x88e040,
 ];
-const PART = [0, 256, 128, 85, 64, 51, 42, 36, 32], EACH = 11, STOPS = [0, 16, 48, 100, 164, 255]; // where those steps are on the way from dark to light
+const PART = [0, 256, 128, 85, 64, 51, 42, 36, 32], EACH = 10, STOPS = [0, 16, 48, 100, 164, 255]; // where those steps are on the way from dark to light
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256]; // where the knobs begin and end, 256ths
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const over = (a, b) => Math.trunc(a / b);
@@ -45,12 +45,12 @@ for (let i = 0; i < 2048; i++) {
 }
 for (let i = 0; i < 1296; i++) { const r = root(i * 16384 + 8192); CORE[i] = clip((((3 * 256 + 128 - r) * 3) >> 2) + 64, 0, 256); HALO[i] = clip(over((4608 - r) * 150, 700 + r), 0, 255); }
 for (let i = 0; i < CELLS; i++) { const x = (i & 15) - 8, y = (i >> 4) - 8; away[i] = root((x * x + y * y) * 65536); }
-const newState = () => ({ acc: 0, first: 1, seed: 0, count: 0, tone: -1, k: ints(4), want: ints(4), h: ints(CELLS), v: ints(CELLS), t: ints(CELLS), g: ints(CELLS), x0: 8, y0: 8, x1: 8, y1: 8, z0: 0, top: 0, up: 0, down: 0, at: 0, air: 0, big: 0, wait: 20, hops: 0, left: 3, rest: 0, ring: -1, rx: 0, ry: 0, lx: 0, ly: 0, lz: 0 });
+const newState = () => ({ acc: 0, first: 1, seed: 0, count: 0, tone: -1, k: ints(4), want: ints(4), h: ints(CELLS), v: ints(CELLS), t: ints(CELLS), g: ints(CELLS), dull: ints(CELLS), x0: 8, y0: 8, x1: 8, y1: 8, z0: 0, top: 0, up: 0, down: 0, at: 0, air: 0, big: 0, wait: 20, hops: 0, left: 3, rest: 0, ring: -1, rx: 0, ry: 0, lx: 0, ly: 0, lz: 0 });
 const rnd = (s) => hash(s.seed + s.count++);
 const relief = (s) => 256 + ((s.k[2] * (s.k[2] < 0 ? 256 : 270)) >> 8);
 const tall = (s, x, y) => ((s.h[cell(x, y)] >> 6) * relief(s)) >> 8; // 1024ths of a block
 const glide = (d) => d >> 4 || (d > 0 ? 1 : 0);
-const pitch = (s) => 569 + ((s.k[0] * (s.k[0] < 0 ? 262 : 410)) >> 8); // how far down the eye looks
+const pitch = (s) => 569 + ((s.k[0] * (s.k[0] < 0 ? 262 : 274)) >> 8); // how far down the eye looks
 
 function go(s, big, more) { // choose the next block and set off for it
   const el = pitch(s), se = sine(el), ce = sine(el + 1024), k = s.k[1], a = rnd(s), base = rnd(s), reach = big ? 768 : k < 256 ? 256 : 256 + (a & 1) * 256;
@@ -71,7 +71,8 @@ function go(s, big, more) { // choose the next block and set off for it
   const z1 = tall(s, s.x1, s.y1) + REST, far = away[cell(bx + 8, by + 8)];
   let top = Math.max(s.z0, z1) + (big ? 1700 + ((k * 340) >> 8) + more : 154 + ((k * 215) >> 8) + ((far * Math.min(k, 256)) >> 8));
   for (let m = 1; m < 8; m++) top = Math.max(top, tall(s, (s.x0 * 1024 + 512 + bx * m * 128) >> 10, (s.y0 * 1024 + 512 + by * m * 128) >> 10) + 512);
-  s.top = top, s.up = root(over((top - s.z0) * 64, FALL)) + 1, s.down = root(over((top - z1) * 64, FALL)) + 1, s.at = 0, s.air = 1, s.big = big;
+  const fall = 96 - ((k * 56) >> 10); // the further it leaps, the longer it hangs
+  s.top = top, s.up = root(over((top - s.z0) * 64, fall)) + 1, s.down = root(over((top - z1) * 64, fall)) + 1, s.at = 0, s.air = 1, s.big = big;
 }
 function step(s) {
   for (let i = 0; i < 4; i++) s.k[i] += glide(s.want[i] - s.k[i]);
@@ -94,7 +95,7 @@ function step(s) {
       if (s.big) s.ring = 0, s.rx = s.x1, s.ry = s.y1;
       const h = rnd(s);
       for (let q = 0; q < 8; q++) { const r = hash(h + q), i = cell(s.x1 + (r & 7) - 3, s.y1 + ((r >>> 4) & 7) - 3); if (i !== j && s.t[i] < 52000) { s.t[i] = 68000 + ((r >>> 8) & 255) * 270; break; } }
-      s.hops++, s.wait = --s.left > 0 ? (s.big ? 40 : 7) : 66; // three to five hops and then a rest
+      s.hops++, s.wait = --s.left > 0 ? (s.big ? 44 - ((s.k[1] * 28) >> 10) : 7) : 66; // three to five hops and then a rest
     }
   } else {
     s.lz = floor;
@@ -107,7 +108,7 @@ function step(s) {
   s.lz = Math.max(s.lz, tall(s, s.lx >> 10, s.ly >> 10) + 200);
 }
 function start(s) {
-  for (let i = 0; i < CELLS; i++) { const v = hash(s.seed + i) & 255; s.h[i] = s.t[i] = (v * v * 138) >> 6; }
+  for (let i = 0; i < CELLS; i++) { const v = hash(s.seed + i) & 255; s.h[i] = s.t[i] = (v * v * 138) >> 6, s.dull[i] = 256 - (hash(s.seed ^ i) & 3) * 30; }
   s.count = 1000;
   const h = rnd(s), x = 7 + (h & 1), y = 7 + ((h >> 1) & 1); // it opens down in a corner, with a wall on two sides
   const put = (dx, dy, v) => { const i = cell(x + dx, y + dy); s.h[i] = s.t[i] = v; };
@@ -125,10 +126,10 @@ export function update(dt, input, params) {
   while (s.acc >= TICK) s.acc -= TICK, step(s);
 }
 
-const high = ints(CELLS), glow = ints(CELLS), dull = ints(CELLS), ramp = new Uint32Array(768), hue = new Uint32Array(EACH); // the blocks as they stand in this frame, and how well each takes the light, what is left of the glow, and what the light does to a top and to the two sides
+const high = ints(CELLS), glow = ints(CELLS), ramp = new Uint32Array(768), hue = new Uint32Array(EACH); // the blocks as they stand in this frame, what is left of the glow on them, and what the light does to a top and to the two sides
 const tops = ints(CELLS), wests = ints(CELLS), souths = ints(CELLS); // whether the whole of a face sees the lamp or none of it does, and which block that was asked for
 const lit = ints(H); // how much of the lamp each LED of a face gets, in 256ths of a step, and nothing in the shade
-let LX = 0, LY = 0, LZ = 0, peak = 0, hx = 0, hy = 0;
+let dull = null, LX = 0, LY = 0, LZ = 0, peak = 0, hx = 0, hy = 0;
 function seen(cx, cy, x, y, z, vx, vy, vz) { // walk from here to the lamp over the blocks between. No division: both sides of each test are multiplied out
   const ux = vx < 0 ? -vx : vx, uy = vy < 0 ? -vy : vy, sx = vx < 0 ? -1 : 1, sy = vy < 0 ? -1 : 1;
   const roof = peak - z;
@@ -168,17 +169,17 @@ export function draw(display, params) {
   const s = params.st, el = pitch(s), se = sine(el), ce = sine(el + 1024), R = relief(s);
   if (s.tone !== s.k[3]) {
     s.tone = s.k[3];
-    const t = Math.min(767, s.k[3] * 3), a = (t >> 8) * EACH;
+    const t = (Math.max(0, s.k[3] - 20) * 13) >> 2, a = (t >> 8) * EACH;
     for (let i = 0; i < EACH; i++) hue[i] = blend(SETS[a + i], SETS[a + EACH + i], t & 255);
     for (let f = 0; f < 3; f++) for (let i = 0, k = 0; i < 256; i++) { // a side takes the light less well than a top, so the edge between them shows
-      const v = (i * (256 - f * 44)) >> 8;
+      const v = (i * (256 - f * 52)) >> 8;
       if (v > STOPS[k + 1]) k++;
       ramp[f * 256 + i] = blend(k ? hue[2 + k] : hue[f], hue[3 + k], over((v - STOPS[k]) * 256, STOPS[k + 1] - STOPS[k]));
     }
   }
   peak = 0;
-  for (let i = 0; i < CELLS; i++) high[i] = ((s.h[i] >> 6) * R) >> 8, glow[i] = (s.g[i] * 120) >> 14, dull[i] = 256 - (hash(s.seed ^ i) & 3) * 22, peak = Math.max(peak, high[i]);
-  LX = s.lx, LY = s.ly, LZ = s.lz, tops.fill(0), wests.fill(0), souths.fill(0);
+  for (let i = 0; i < CELLS; i++) high[i] = ((s.h[i] >> 6) * R) >> 8, glow[i] = Math.max((s.g[i] * 120) >> 14, Math.min(8, high[i] >> 8)), peak = Math.max(peak, high[i]);
+  dull = s.dull, LX = s.lx, LY = s.ly, LZ = s.lz, tops.fill(0), wests.fill(0), souths.fill(0);
   const up = (d, z) => Y0 - ((((d * se + z * ce) >> 14) * S) >> 2); // where on the panel, 256ths of an LED
   const LD = ((LY - MID) * CA - (LX - MID) * SA) >> 14, px = 32 * 256 + ((((((LX - MID) * CA + (LY - MID) * SA) >> 14)) * S) >> 2), py = up(LD, LZ), deep = LD * ce - LZ * se;
   const kz = over(12483 * 16384, ce), kd = over(12483 * 16384, se), D0 = over(-2731 * 16384 - peak * ce, se) - 8;
@@ -189,9 +190,9 @@ export function draw(display, params) {
       if (near) {
         const dy = m - py, r = (dx * dx + dy * dy) >> 14;
         if (r < 1296 && r >= 0 && d * ce - z * se > deep - 3000000) {
-          const a = HALO[r], o = hue[10];
+          const a = HALO[r], o = hue[9];
           c = (Math.min(255, (c >> 16) + (((o >> 16) * a) >> 8)) << 16) | (Math.min(255, ((c >> 8) & 255) + ((((o >> 8) & 255) * a) >> 8)) << 8) | Math.min(255, (c & 255) + (((o & 255) * a) >> 8));
-          if (CORE[r]) c = blend(c, hue[9], CORE[r]);
+          if (CORE[r]) c = blend(c, hue[8], CORE[r]);
         }
       }
       if (cov === 256) return display.setPixel(X, y, (c >> 16) & 255, (c >> 8) & 255, c & 255);
