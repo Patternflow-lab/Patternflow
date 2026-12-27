@@ -32,11 +32,11 @@ const sine = (a) => { const i = a >>> 22, f = (a >>> 14) & 255; return SIN[i] * 
 const cosine = (a) => sine((a + QUARTER) | 0);
 const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
 const SAILS = [ // five sails, dark to bright: gold, vermilion where it opens, violet, indigo, blue
-  [0x000000, 0x611c12, 0xd07534, 0xe6bf48, 0xefe151, 0xf7f39f],
-  [0x000000, 0x191255, 0x942856, 0xc53b51, 0xd47459, 0xe6b57f],
+  [0x000000, 0x731c1f, 0xd68238, 0xe8c64a, 0xf0e653, 0xf8f4aa],
+  [0x000000, 0x4b153c, 0x992551, 0xc53b51, 0xd26d57, 0xe4ae73],
   [0x000000, 0x181851, 0x3f2b95, 0x953dae, 0xca4f88, 0xe29bb1],
   [0x000000, 0x10104e, 0x2c2299, 0x5046bf, 0x798ad3, 0xb5cdea],
-  [0x000000, 0x070d4c, 0x1633b3, 0x2a7dc7, 0x39b7d6, 0x8fe8ec],
+  [0x000000, 0x091358, 0x1b48b9, 0x2d8bca, 0x3cc1d9, 0x9cefef],
 ];
 const THREADS = [ // and the thread each goes with: violet, ice, and three corals
   [0x000000, 0x1f1356, 0x4d32aa, 0x8669cd, 0xbca8e2, 0xe2d8f2],
@@ -107,12 +107,12 @@ function step(s, ticks) {
     s.roam = (s.roam + ROAM) | 0, s.rise = (s.rise + RISE) | 0, s.grow = (s.grow + 730000) | 0, s.sway = (s.sway + 1310000) | 0, s.lean = (s.lean + 940000) | 0, s.drift = (s.drift + 239000) | 0;
     s.now = (s.now + PAST) & CLOCK;
   }
-  const t = k[1] - 256, peak = k[2] < 0 ? mix(3800, 260, -k[2]) : mix(3800, 9600, k[2]), tail = t < 256 ? mix(1500, 11500, t) : mix(11500, 23000, t - 256); // the sail is brightest 4 seconds behind the thread, 0.3 to 10, and gone 12 after that, 1.6 to 24
+  const t = k[1] - 256, peak = k[2] < 0 ? mix(3200, 260, -k[2]) : mix(3200, 9600, k[2]), tail = t < 256 ? mix(700, 7600, t) : mix(7600, 18000, t - 256); // the sail is brightest 3.3 seconds behind the thread, 0.3 to 10, and gone 8 after that, 0.7 to 19
   const up = Math.floor(16777216 / peak), down = Math.floor(16777216 / tail), melt = Math.floor(380000 / tail) * ticks;
   s.span = peak + tail, s.stay = Math.floor(16777216 / s.span);
   for (let i = 0; i < 512; i++) { // how bright the sail is, 1024ths, over the 512 parts of its stay
     const age = (i * s.span) >> 9, v = clip(((s.span - age) * down) >> 16, 0, 256);
-    glow[i] = 4 * (age < peak ? ease(clip(((age * up) >> 15) - 256, 0, 256)) : (v * v + v * 256) >> 9);
+    glow[i] = 4 * (age < peak ? ease(clip(((age * up) >> 15) - 256, 0, 256)) : ((80 + ((v * 176) >> 8)) * Math.min(256, v * 14)) >> 8); // it cools to a third and then ends within a second, so there is no haze
   }
   for (let i = 0; i < W * H; i++) if (left[i]) left[i] = Math.max(0, left[i] - ((left[i] * melt) >> 12) - 1);
   s.at.reverse();

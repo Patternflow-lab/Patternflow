@@ -45,11 +45,11 @@ constexpr uint32_t CLOCK = 0xfffff, QUARTER = 1073741824;
 constexpr int32_t THICK = 770, THIN = 380, FINE = 210;  // the thread from its middle to its edge, 256ths of an LED, and how fine it may get where it is steep
 constexpr int32_t TURN = 1080000, ROAM = 1400000, RISE = 900000;  // about a minute a round, and as slow from side to side and up and down
 constexpr uint32_t SAILS[5][6] = {  // five sails, dark to bright
-  {0x000000, 0x611c12, 0xd07534, 0xe6bf48, 0xefe151, 0xf7f39f},
-  {0x000000, 0x191255, 0x942856, 0xc53b51, 0xd47459, 0xe6b57f},
+  {0x000000, 0x731c1f, 0xd68238, 0xe8c64a, 0xf0e653, 0xf8f4aa},
+  {0x000000, 0x4b153c, 0x992551, 0xc53b51, 0xd26d57, 0xe4ae73},
   {0x000000, 0x181851, 0x3f2b95, 0x953dae, 0xca4f88, 0xe29bb1},
   {0x000000, 0x10104e, 0x2c2299, 0x5046bf, 0x798ad3, 0xb5cdea},
-  {0x000000, 0x070d4c, 0x1633b3, 0x2a7dc7, 0x39b7d6, 0x8fe8ec},
+  {0x000000, 0x091358, 0x1b48b9, 0x2d8bca, 0x3cc1d9, 0x9cefef},
 };
 constexpr uint32_t THREADS[5][6] = {  // and the thread each goes with
   {0x000000, 0x1f1356, 0x4d32aa, 0x8669cd, 0xbca8e2, 0xe2d8f2},
@@ -161,14 +161,14 @@ static void step(int32_t ticks) {
     roam += ROAM, rise += RISE, grow += 730000, sway += 1310000, lean += 940000, drift += 239000;
     now_ = (now_ + PAST) & CLOCK;
   }
-  const int32_t t = k_[1] - 256, peak = k_[2] < 0 ? mix(3800, 260, -k_[2]) : mix(3800, 9600, k_[2]), tail = t < 256 ? mix(1500, 11500, t) : mix(11500, 23000, t - 256);  // the sail is brightest 4 seconds behind the thread, 0.3 to 10, and gone 12 after that, 1.6 to 24
+  const int32_t t = k_[1] - 256, peak = k_[2] < 0 ? mix(3200, 260, -k_[2]) : mix(3200, 9600, k_[2]), tail = t < 256 ? mix(700, 7600, t) : mix(7600, 18000, t - 256);  // the sail is brightest 3.3 seconds behind the thread, 0.3 to 10, and gone 8 after that, 0.7 to 19
   const int32_t up = 16777216 / peak, down = 16777216 / tail, melt = (380000 / tail) * ticks, span = peak + tail;
   stay = 16777216 / span;
   for (int32_t i = 0; i < 512; i++) {  // how bright the sail is, 1024ths, over the 512 parts of its stay
     const int32_t age = (i * span) >> 9;
     if (age < peak) { glow[i] = (int16_t)(4 * ease(clip(((age * up) >> 15) - 256, 0, 256))); continue; }
     const int32_t v = clip(((span - age) * down) >> 16, 0, 256);
-    glow[i] = (int16_t)(4 * ((v * v + v * 256) >> 9));
+    glow[i] = (int16_t)(4 * (((80 + ((v * 176) >> 8)) * imin(256, v * 14)) >> 8));  // it cools to a third and then ends within a second, so there is no haze
   }
   uint16_t* l = left_;
   for (int32_t i = 0; i < W_ * H_; i++, l++) if (*l) *l = (uint16_t)imax(0, *l - ((*l * melt) >> 12) - 1);
