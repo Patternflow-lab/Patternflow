@@ -130,7 +130,7 @@ static void plan(bool clear) {  // the next stroke, or the one that clears the c
   Bend &A = arcs[0], &B = arcs[1];
   const int32_t tight = clear ? 0 : k_[0] + 256, loose = 256 - tight, curl = most_(0, -loose);
   for (int32_t i = 0; i < 4; i++) made[i] = k_[i];
-  many = 0, phase = 0, t_ = 0, wait_ = clear_ ? 16 : WAIT, clear_ = clear, span = clear ? WIPE : SPAN;
+  many = 0, phase = 0, t_ = 0, wait_ = clear_ ? 7 : WAIT, clear_ = clear, span = clear ? WIPE : SPAN;
   half_ = clear ? 2816 : 2112 - curl * 3;
   const bool snake = !clear && (count_ & 1);
   const int32_t turn = rnd(2) ? 1 : -1, down = rnd(2) * 32768 + Q_;
@@ -145,7 +145,7 @@ static void plan(bool clear) {  // the next stroke, or the one that clears the c
   B.px = jx - ((cosine(over) * (r >> 3)) >> 11), B.py = jy - ((sine(over) * (r >> 3)) >> 11);
   A.end = reach(A, side, -turn, clear ? 320 : -448, most), A.start = (side - turn * A.end) & 65535;
   B.end = reach(B, over, B.way, 896, most), B.start = over;
-  full_ = A.end + B.end, rough = clear ? 36 : 100 + ((k_[2] * 70) >> 8);
+  full_ = A.end + B.end, rough = clear ? 36 : 100 + ((k_[2] * (k_[2] < 0 ? 70 : 150)) >> 8);
   for (int32_t i = 0, a = 128, b = rnd(256), at = 0, n = 6; i < BINS; i++) {  // the edge of the blade is not quite straight
     if (at == n) { a = b, b = rnd(256), n = 4 + rnd(6), at = 0; }
     const int32_t t = at++ * 256 / n;
@@ -153,17 +153,17 @@ static void plan(bool clear) {  // the next stroke, or the one that clears the c
   }
   for (int32_t i = 0, c = 0; i < PAINTS; i++) if (i != ground) order_[c++] = i;
   for (int32_t i = PAINTS - 2; i > 0; i--) { const int32_t j = rnd(i + 1), t = order_[i]; order_[i] = order_[j], order_[j] = t; }
-  if (clear) { ground = order_[0]; for (int32_t i = 0; i < BINS; i++) amt[i] = 60000, hue[i] = pure(ground); }  // it comes loaded with one colour
+  if (clear) { ground = order_[0]; for (int32_t i = 0; i < BINS; i++) amt[i] = 60000, hue[i] = pure(ground); }  // it comes loaded with one colour, and the notches in it leave a little of the last picture
   chart(0);
   if (clear) { swoop(); return; }
-  const int32_t n = LANES[(k_[1] + 128) >> 8], gap = half_ * 2 / n, size = 256 + ((k_[2] * (k_[2] < 0 ? 90 : 56)) >> 8);
+  const int32_t n = LANES[(k_[1] + 128) >> 8], gap = half_ * 2 / n, size = 256 + ((k_[2] * (k_[2] < 0 ? 100 : 120)) >> 8);
   for (int32_t i = 0; i < n; i++) {
     const int32_t u = (gap >> 1) - half_ + gap * i, v = (384 + rnd(400)) * 10430 / most_(r + u, 600);
-    squeeze(0, u, v, (clip((gap * 5) >> 3, 160, 704) * size) >> 8, order_[i & 3], 2 + i * (wait_ - 14) / n);
+    squeeze(0, u, v, (clip((gap * 5) >> 3, 160, 704) * size) >> 8, order_[i & 3], 1 + i * most_(0, wait_ - 14) / n);
   }
   for (int32_t i = 0; i < 2; i++) {
     const int32_t e = rnd(n), v = (B.end >> 3) + rnd(most_(1, B.end >> 1));
-    squeeze(1, (gap >> 1) - half_ + gap * e, v, (clip((gap * 5) >> 3, 200, 576) * size) >> 8, order_[(e + 2) & 3], wait_ - 12 + i * 4);
+    squeeze(1, (gap >> 1) - half_ + gap * e, v, (clip((gap * 5) >> 3, 200, 576) * size) >> 8, order_[(e + 2) & 3], most_(1, wait_ - 12 + i * 4));
   }
 }
 static void edge(int32_t at, int32_t l, int32_t len) {  // the blade is at this angle: what it picks up, and what it leaves on line l
@@ -193,7 +193,7 @@ static void edge(int32_t at, int32_t l, int32_t len) {  // the blade is at this 
     if (i < MID - out || i > MID + out) { od[i] = 0; continue; }
     skip_[i] += ((rnd(256) - skip_[i]) * 40) >> 8;
     const int32_t give = least(50 + (nick[i] >> 2), amt[i] >> 4);
-    amt[i] -= least(amt[i], (give * len) >> 6), oc[i] = hue[i], od[i] = (int16_t)((clip(give * 6 - (skip_[i] - 60) * 2, 0, 256) * give) >> 8);
+    amt[i] -= least(amt[i], (give * len) >> 6), oc[i] = hue[i], od[i] = (int16_t)((clip(give * 6 - (skip_[i] - 60) * 2 - (clear_ ? (100 - (k_[2] >> 3) - nick[i]) * 12 : 0), 0, 256) * give) >> 8);
   }
 }
 static void drag(int32_t to) {  // the blade goes on to this angle, and leaves a film behind it
@@ -284,7 +284,7 @@ void draw() {
   if (!col || !hgt || !U_ || !V_) { PFCanvas::present(); return; }
   const int32_t at = k_[3] * (SETS - 1), set = least(SETS - 2, at >> 8), f = clip((at - set * 256 - 64) * 2, 0, 256);
   for (int32_t i = 0; i < PAINTS; i++) pal[i] = mix(PAINT[set * PAINTS + i], PAINT[(set + 1) * PAINTS + i], f);
-  const int32_t la = 8192 + ((sine(sway) * 7000) >> 14), deep = 320 + ((k_[2] * 190) >> 8), lx = (cosine(la) * deep) >> 14, ly = (sine(la) * deep) >> 14;  // the light is up on the left, and wanders
+  const int32_t la = 8192 + ((sine(sway) * 7000) >> 14), deep = 320 + ((k_[2] * 160) >> 8), lx = (cosine(la) * deep) >> 14, ly = (sine(la) * deep) >> 14;  // the light is up on the left, and wanders
   const bool blade = phase < 2, going = phase == 1;
   const int32_t ar = arcs[now_].r, flip = arcs[now_].flip, half = half_, front = front_;
   uint32_t was = 1, base = 0;  // no mixture is 1
@@ -303,7 +303,7 @@ void draw() {
           if (d > -84760 && d < 53790) {
             const int32_t e = d / 163;
             if (e > 60) {  // the paint it is pushing
-              const int32_t q = clip((u >> 5) + MID, 0, BINS - 1), fat = least(amt[q] >> 4, 260), z = e - 60;
+              const int32_t q = clip((u >> 5) + MID, 0, BINS - 1), fat = least(amt[q] >> 4, 300 + k_[2]), z = e - 60;
               if (going && z < fat) paint = tint(hue[q]), much = 270 - (z < fat >> 1 ? 0 : (z - (fat >> 1)) * 200 / fat), shine = 0;
             } else if (e > -270) paint = e > -10 ? 0x101018 : e > -140 ? 0xfcfcff : e > -210 ? 0xb4b8c8 : 0x282838, much = 256, shine = 0;  // the blade
             else much = (much * (110 + (-270 - e) * 146 / 250)) >> 8;  // and its shadow

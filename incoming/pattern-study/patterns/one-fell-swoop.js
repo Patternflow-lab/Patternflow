@@ -92,7 +92,7 @@ function squeeze(s, n, u, v, r, c, at) { // a blob for the blade to run into
 }
 function plan(s, clear) { // the next stroke, or the one that clears the canvas for it
   const { k, order, nick, amt, hue } = s, [A, B] = s.arcs, tight = clear ? 0 : k[0] + 256, loose = 256 - tight, curl = Math.max(0, -loose);
-  s.made.set(k), s.many = 0, s.phase = 0, s.t = 0, s.wait = s.clear ? 16 : WAIT, s.clear = clear, s.span = clear ? WIPE : SPAN;
+  s.made.set(k), s.many = 0, s.phase = 0, s.t = 0, s.wait = s.clear ? 7 : WAIT, s.clear = clear, s.span = clear ? WIPE : SPAN;
   s.half = clear ? 2816 : 2112 - curl * 3;
   const snake = !clear && s.count & 1, turn = rnd(s, 2) ? 1 : -1, down = rnd(s, 2) * 32768 + Q;
   let r = loose > 0 ? 2560 + div(loose * loose * 334, 1024) : 2560 - curl * 4, dir = down;
@@ -105,7 +105,7 @@ function plan(s, clear) { // the next stroke, or the one that clears the canvas 
   B.px = jx - ((cosine(s, over) * (r >> 3)) >> 11), B.py = jy - ((sine(s, over) * (r >> 3)) >> 11);
   A.end = reach(s, A, side, -turn, clear ? 320 : -448, most), A.start = (side - turn * A.end) & 65535;
   B.end = reach(s, B, over, B.way, 896, most), B.start = over;
-  s.full = A.end + B.end, s.rough = clear ? 36 : 100 + ((k[2] * 70) >> 8);
+  s.full = A.end + B.end, s.rough = clear ? 36 : 100 + ((k[2] * (k[2] < 0 ? 70 : 150)) >> 8);
   for (let i = 0, a = 128, b = rnd(s, 256), at = 0, n = 6; i < BINS; i++) { // the edge of the blade is not quite straight
     if (at === n) a = b, b = rnd(s, 256), n = 4 + rnd(s, 6), at = 0;
     const t = div(at++ * 256, n);
@@ -113,12 +113,12 @@ function plan(s, clear) { // the next stroke, or the one that clears the canvas 
   }
   for (let i = 0, c = 0; i < PAINTS; i++) if (i !== s.ground) order[c++] = i;
   for (let i = PAINTS - 2; i > 0; i--) { const j = rnd(s, i + 1), t = order[i]; order[i] = order[j], order[j] = t; }
-  if (clear) amt.fill(60000), s.ground = order[0], hue.fill(pure(s.ground)); // it comes loaded with one colour
+  if (clear) amt.fill(60000), s.ground = order[0], hue.fill(pure(s.ground)); // it comes loaded with one colour, and the notches in it leave a little of the last picture
   chart(s, 0);
   if (clear) { swoop(s); return; }
-  const n = LANES[(k[1] + 128) >> 8], gap = div(s.half * 2, n), size = 256 + ((k[2] * (k[2] < 0 ? 90 : 56)) >> 8);
-  for (let i = 0; i < n; i++) { const u = (gap >> 1) - s.half + gap * i, v = div((384 + rnd(s, 400)) * 10430, Math.max(r + u, 600)); squeeze(s, 0, u, v, (clip((gap * 5) >> 3, 160, 704) * size) >> 8, order[i & 3], 2 + div(i * (s.wait - 14), n)); }
-  for (let i = 0; i < 2; i++) { const e = rnd(s, n), v = (B.end >> 3) + rnd(s, Math.max(1, B.end >> 1)); squeeze(s, 1, (gap >> 1) - s.half + gap * e, v, (clip((gap * 5) >> 3, 200, 576) * size) >> 8, order[(e + 2) & 3], s.wait - 12 + i * 4); }
+  const n = LANES[(k[1] + 128) >> 8], gap = div(s.half * 2, n), size = 256 + ((k[2] * (k[2] < 0 ? 100 : 120)) >> 8);
+  for (let i = 0; i < n; i++) { const u = (gap >> 1) - s.half + gap * i, v = div((384 + rnd(s, 400)) * 10430, Math.max(r + u, 600)); squeeze(s, 0, u, v, (clip((gap * 5) >> 3, 160, 704) * size) >> 8, order[i & 3], 1 + div(i * Math.max(0, s.wait - 14), n)); }
+  for (let i = 0; i < 2; i++) { const e = rnd(s, n), v = (B.end >> 3) + rnd(s, Math.max(1, B.end >> 1)); squeeze(s, 1, (gap >> 1) - s.half + gap * e, v, (clip((gap * 5) >> 3, 200, 576) * size) >> 8, order[(e + 2) & 3], Math.max(1, s.wait - 12 + i * 4)); }
 }
 function edge(s, at, l, len) { // the blade is at this angle: what it picks up, and what it leaves on line l
   const { amt, hue, nick, skip, lc, ld, now } = s, A = s.arcs[now], pour = 256 + (s.k[2] < 0 ? (s.k[2] * 150) >> 8 : s.k[2]), o = l * BINS;
@@ -139,7 +139,7 @@ function edge(s, at, l, len) { // the blade is at this angle: what it picks up, 
     if (i < MID - out || i > MID + out) { ld[o + i] = 0; continue; }
     skip[i] += ((rnd(s, 256) - skip[i]) * 40) >> 8;
     const give = Math.min(50 + (nick[i] >> 2), amt[i] >> 4);
-    amt[i] -= Math.min(amt[i], (give * len) >> 6), lc[o + i] = hue[i], ld[o + i] = (clip(give * 6 - (skip[i] - 60) * 2, 0, 256) * give) >> 8;
+    amt[i] -= Math.min(amt[i], (give * len) >> 6), lc[o + i] = hue[i], ld[o + i] = (clip(give * 6 - (skip[i] - 60) * 2 - (s.clear ? (100 - (s.k[2] >> 3) - nick[i]) * 12 : 0), 0, 256) * give) >> 8;
   }
 }
 function drag(s, to) { // the blade goes on to this angle, and leaves a film behind it
@@ -221,7 +221,7 @@ function tint(s, c) { // what a mixture of the paints looks like
 export function draw(display, params) {
   const s = params.st, { col, hgt, U, V, pal, hue, amt, half, front } = s, at = s.k[3] * (SETS - 1), set = Math.min(SETS - 2, at >> 8), f = clip((at - set * 256 - 64) * 2, 0, 256);
   for (let i = 0; i < PAINTS; i++) pal[i] = mix(PAINT[set * PAINTS + i], PAINT[(set + 1) * PAINTS + i], f);
-  const la = 8192 + ((sine(s, s.sway) * 7000) >> 14), deep = 320 + ((s.k[2] * 190) >> 8), lx = (cosine(s, la) * deep) >> 14, ly = (sine(s, la) * deep) >> 14; // the light is up on the left, and wanders
+  const la = 8192 + ((sine(s, s.sway) * 7000) >> 14), deep = 320 + ((s.k[2] * 160) >> 8), lx = (cosine(s, la) * deep) >> 14, ly = (sine(s, la) * deep) >> 14; // the light is up on the left, and wanders
   const blade = s.phase < 2, going = s.phase === 1, { r: ar, flip } = s.arcs[s.now];
   let was = 1, base = 0; // no mixture is 1
   for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
@@ -235,7 +235,7 @@ export function draw(display, params) {
         if (d > -84760 && d < 53790) {
           const e = div(d, 163);
           if (e > 60) { // the paint it is pushing
-            const q = clip((u >> 5) + MID, 0, BINS - 1), fat = Math.min(amt[q] >> 4, 260), z = e - 60;
+            const q = clip((u >> 5) + MID, 0, BINS - 1), fat = Math.min(amt[q] >> 4, 300 + s.k[2]), z = e - 60;
             if (going && z < fat) paint = tint(s, hue[q]), much = 270 - (z < fat >> 1 ? 0 : div((z - (fat >> 1)) * 200, fat)), shine = 0;
           } else if (e > -270) paint = e > -10 ? 0x101018 : e > -140 ? 0xfcfcff : e > -210 ? 0xb4b8c8 : 0x282838, much = 256, shine = 0; // the blade
           else much = (much * (110 + div((-270 - e) * 146, 250))) >> 8; // and its shadow
