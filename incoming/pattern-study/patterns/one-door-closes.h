@@ -9,7 +9,11 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. COSTLINE
+// Cost. About 6 ms a frame wherever the knobs are. A column of the panel is four
+// slices, and each walks on through the doorways, nearest room first, until a
+// wall stops it. What is still open to look through only ever narrows, so
+// nothing is painted over, and a row of open doors costs little more than a
+// shut one.
 //
 // Nothing is a float but the knobs, nothing calls libm, and nothing is
 // allocated, in setup() or after it. Only the sine table needs 64 bits.
@@ -34,7 +38,7 @@ constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, SUB = 4, SEE = 8, RI
 constexpr int32_t HALF_ = 512, TALL = 1024, THICK = 70, LENS = 819, NEAR_ = 24;  // half as wide as a room is, how far the floor and the ceiling are from the eye, the thickness of a wall, 16 times 51.2 LEDs, and the nearest thing drawn
 constexpr int32_t EACH = 6, TONES = 5;
 constexpr uint32_t PAINT[EACH * TONES * 4] = {  // the ceiling, the wall ahead, the wall on the left, the one on the right and the floor, six rooms to a set
-  0xff9cc4, 0xff3c8c, 0xc01474, 0xff68a8, 0x840c60, 0xfff2a8, 0xffcc28, 0xf08a10, 0xffe060, 0xd84c0c, 0x60b4ff, 0x2060f4, 0x1030ac, 0x3c84ff, 0x101870,
+  0xff9cc8, 0xff3c98, 0xbc1480, 0xff68b0, 0x840c64, 0xfff2a8, 0xffcc28, 0xf08a10, 0xffe060, 0xd84c0c, 0x60b4ff, 0x2060f4, 0x1030ac, 0x3c84ff, 0x101870,
   0xffb888, 0xff6820, 0xd43010, 0xff8c44, 0x981a1c, 0xa4f4e4, 0x1cc0bc, 0x087c98, 0x50dcd0, 0x084870, 0xd4a8ff, 0x8838ec, 0x5018b0, 0xa464ff, 0x300c80,
   0x7fe8e0, 0x14a0a8, 0x086078, 0x30c4c4, 0x063e5c, 0xffc4b0, 0xff6e58, 0xd43c48, 0xff8c70, 0x8c1c48, 0xfffce8, 0xffe8b8, 0xf8b878, 0xfff4d0, 0xe08858,
   0x90c0ff, 0x2c68e8, 0x1438a0, 0x4c8cff, 0x101c68, 0xd8ffe0, 0x78e8b0, 0x28b090, 0xa0f8c8, 0x107078, 0xffe4e8, 0xffa8b8, 0xe87098, 0xffc0cc, 0xb04080,
@@ -43,13 +47,14 @@ constexpr uint32_t PAINT[EACH * TONES * 4] = {  // the ceiling, the wall ahead, 
   0xffb0a0, 0xf42c28, 0xa81030, 0xff5848, 0x68083c, 0xe890b8, 0x9c1c5c, 0x5c0c4c, 0xc03c74, 0x380840, 0xffecc8, 0xffa850, 0xf07030, 0xffc070, 0xc04030,
   0xffd8dc, 0xff7890, 0xd84070, 0xff98a8, 0x982060, 0xffffff, 0xfff4ec, 0xffccc0, 0xfffaf4, 0xf09c90, 0xd0f4ff, 0x60c8f8, 0x2888d0, 0x8cdcff, 0x1858a0,
 };
+constexpr uint8_t DEEP[TONES] = {1, 2, 4, 1, 4}, SHARE[TONES] = {160, 160, 100, 160, 0};  // in a room whose door is shut each colour sinks toward a deeper one of that room, and how far, 256ths. A handle keeps its own
 constexpr uint8_t KINDS[8] = {0, 1, 2, 0, 1, 3, 1, 4};  // hung on the left, on the right, a pair, one that slides aside and one that goes up
 
 float openK = 0.0f, roomsK = 2.0f, bendK = 0.0f, paintK = 0.06f;  // where the Lab opens them
 
 struct Doors { int32_t wide[RING], off[RING], top[RING], kind[RING], leaf[RING]; };
 static Doors door, old_;
-static uint32_t seed = 0, cur = 1, ink[EACH * TONES], RB[H_], G_[H_];
+static uint32_t seed = 0, cur = 1, ink[EACH * TONES], lit[(SEE + 1) * 4 * TONES], RB[H_], G_[H_];
 static int32_t k_[4], want[4], open_[RING], vel[RING], hid[RING], paint[RING], sin_[513], z_[SEE + 1], c_[SEE + 1];
 static bool trick[RING];
 static int32_t acc = 0, beat = 7000, at_ = 0, ex = 0, from_ = 0, lag = 0, calm = 5, shut = 0, ey = 0, ev = 0;
@@ -103,12 +108,12 @@ static void step() {
     if (shut == 62) another(i0), shut = 0;
   } else beat += PACE;
   ev -= ((ey * 90) >> 8) + ((ev * 40) >> 8), ey += ev;
-  const int32_t when = k_[0] < 0 ? -40000 - ((k_[0] * 50000) >> 8) : -40000 - k_[0] * k_[0] * 7;  // how far into its room the walk has to be for a door to begin to open
+  const int32_t when = k_[0] < 0 ? -40000 - ((k_[0] * 66000) >> 8) : -40000 - k_[0] * k_[0] * 7, quick = k_[0] < 0 ? 75 - ((k_[0] * 75) >> 8) : 75;  // how far into its room the walk has to be for a door to begin to open, and how quickly it goes from there
   for (int32_t j = 0; j < SEE; j++) {
     const uint32_t i = (cur + (uint32_t)j) & (RING - 1);
     const int32_t on = beat - j * 65536;
     if (j == 0 && shut) { open_[i] = most(0, open_[i] - 200 - shut * 45), vel[i] = 0; continue; }
-    const int32_t to = hid[i] ? 4096 : clip(((on - when) * 75) >> 10, 0, 4096);  // and it opens as far as you have come
+    const int32_t to = hid[i] ? 4096 : clip(((on - when) * quick) >> 10, 0, 4096);  // and it opens as far as you have come
     vel[i] += ((to - open_[i]) * 15) >> 10, vel[i] -= (vel[i] * 150) >> 10;
     open_[i] = most(0, open_[i] + vel[i]);
   }
@@ -159,8 +164,8 @@ static void span(int32_t a, int32_t b, uint32_t rgb) {  // one slice of a column
 static void leafed(int32_t a, int32_t b, int32_t along, int32_t len, int32_t top, int32_t t, int32_t own, int32_t tone) {  // a door, with its handle
   if (along > len - 84 && along < len - 36) {
     const int32_t m = top + ((TALL - top) >> 1), p = clip(tall(m - 40, t), a, b), q = clip(tall(m + 200, t), a, b);
-    span(a, p, ink[own + tone]), span(p, q, ink[own]), span(q, b, ink[own + tone]);
-  } else span(a, b, ink[own + tone]);
+    span(a, p, lit[own + tone]), span(p, q, lit[own]), span(q, b, lit[own + tone]);
+  } else span(a, b, lit[own + tone]);
 }
 
 void draw() {
@@ -171,14 +176,23 @@ void draw() {
     const int32_t f = clip((t3 - set * 256) * 7 - r * 256, 0, 256);
     for (int32_t q = 0; q < TONES; q++) ink[r * TONES + q] = blend(PAINT[(set * EACH + r) * TONES + q], PAINT[(set * EACH + EACH + r) * TONES + q], f);
   }
-  for (int32_t j = 0; j <= SEE; j++) z_[j] = j * D - into, c_[j] = (((z_[j] * (z_[j] - 400)) / D) * k_[2] * 5) >> 11;  // where the walls are, and how far aside the bend has taken them
+  for (int32_t j = 0; j <= SEE; j++) z_[j] = j * D - into, c_[j] = (((z_[j] * (z_[j] - 400)) / D) * k_[2] * 3) >> 11;  // where the walls are, and how far aside the bend has taken them
+  for (int32_t j = 0; j <= SEE; j++) {  // a room is as light as its door is open
+    const uint32_t n = (cur + (uint32_t)j) & (RING - 1), b = (n - 1) & (RING - 1);
+    const int32_t of[4] = {paint[n], door.leaf[n], door.leaf[b], old_.leaf[n]};  // the room, the door ahead, the one that was opened into it and the one that has slammed
+    for (int32_t m = 0; m < 4; m++) {
+      const int32_t l = 4096 - least(4096, open_[m == 2 ? b : n]);
+      for (int32_t q = 0; q < TONES; q++) lit[(j * 4 + m) * TONES + q] = blend(ink[of[m] * TONES + q], ink[of[m] * TONES + DEEP[q]], m && !q ? 0 : (l * SHARE[q]) >> 12);
+    }
+  }
   for (int32_t i = 0; i < W_ * SUB; i++) {
     if (!(i & (SUB - 1))) memset(RB, 0, sizeof(RB)), memset(G_, 0, sizeof(G_));
     const int32_t u = (2 * i + 1 - W_ * SUB) * 10;  // how far aside this slice of the eye goes to each step ahead, Q12
     int32_t y0 = 0, y1 = H_ * 16;  // what is still open to look through
     for (int32_t j = 0; j < SEE && y0 < y1; j++) {
       const uint32_t n = (cur + (uint32_t)j) & (RING - 1), b = (n - 1) & (RING - 1);
-      const int32_t me = paint[n] * TONES, you = paint[(n + 1) & (RING - 1)] * TONES, zk = z_[j + 1];
+      const uint32_t sun = ink[paint[(n + 1) & (RING - 1)] * TONES];
+      const int32_t me = j * 4 * TONES, you = me + 4 * TONES, zk = z_[j + 1];
       const int32_t w = door.wide[n], x0 = c_[j + 1] + door.off[n] - ex, kind = door.kind[n], op = least(4096, open_[n]);
       const int32_t slope = ((c_[j + 1] - c_[j]) * 4096) / D, q = u - slope, edge = c_[j + 1] - ((slope * zk) >> 12) - ex;  // the walls either side
       int32_t end = zk, side = 0;
@@ -194,11 +208,11 @@ void draw() {
           if (m2 > 0) tb = least(tb, (k2 * 4096) / m2); else if (m2 < 0) ta = most(ta, (k2 * 4096) / m2); else if (k2 < 0) tb = 0;
           if (tb > ta) {
             const int32_t la = clip(tall(TALL, tb), a, d), lb = clip(tall(TALL, ta), a, d);
-            span(a, la, ink[me + 4]), span(la, lb, ink[you]), span(lb, d, ink[me + 4]);
+            span(a, la, lit[me + 4]), span(la, lb, sun), span(lb, d, lit[me + 4]);
             return;
           }
         }
-        span(a, d, ink[me + 4]);
+        span(a, d, lit[me + 4]);
       };
       if (door.kind[b] < 3) {  // the door that was opened into this room
         const int32_t kd = door.kind[b], wb = door.wide[b], len = kd == 2 ? wb : wb * 2, ang = (open_[b] * 270) >> 12, sine = sin_[ang], cosine = ang <= 256 ? sin_[256 + ang] : -sin_[ang - 256], hz = z_[j] + THICK;
@@ -210,31 +224,31 @@ void draw() {
           const int32_t t = hz + ((sine * along) >> 14);
           if (t < NEAR_ || t >= end) continue;
           const int32_t a = clip(tall(door.top[b], t), y0, y1), d = clip(tall(TALL, t), y0, y1);
-          floor_(d, y1), leafed(a, d, along, len, door.top[b], t, door.leaf[b] * TONES, cosine > 9000 ? 1 : m ? 3 : 2);
+          floor_(d, y1), leafed(a, d, along, len, door.top[b], t, me + 2 * TONES, cosine > 9000 ? 1 : m ? 3 : 2);
           y1 = a;
         }
       }
       const int32_t yc = clip(tall(-TALL, end), y0, y1), yf = clip(tall(TALL, end), y0, y1);
-      span(y0, yc, ink[me]), floor_(yf, y1), y0 = yc, y1 = yf;
-      if (side) { span(y0, y1, ink[me + side]), y0 = y1; break; }
+      span(y0, yc, lit[me]), floor_(yf, y1), y0 = yc, y1 = yf;
+      if (side) { span(y0, y1, lit[me + side]), y0 = y1; break; }
       const int32_t far = zk + THICK, x = (u * zk) >> 12, X = (u * far) >> 12, mid = c_[j + 1] + old_.off[n] - ex, dw = old_.wide[n];
       const bool mine = x >= x0 - w && x < x0 + w && !(hid[n] == 1 && !open_[n]), gone = (hid[n] == 2 || (hid[n] == 1 && !mine)) && x >= mid - dw && x < mid + dw;  // whether this slice looks into the doorway, or at a door that has slammed
-      if (!mine && !gone) { span(y0, y1, ink[me + 1]), y0 = y1; break; }
+      if (!mine && !gone) { span(y0, y1, lit[me + 1]), y0 = y1; break; }
       const int32_t hole = gone ? mid : x0, hw = gone ? dw : w, head = gone ? old_.top[n] : door.top[n], yl = clip(tall(head, zk), y0, y1);
-      span(y0, yl, ink[me + 1]), y0 = yl;
-      if (!gone && kind == 3 && x - x0 < w - ((op * w * 2) >> 12)) { span(y0, y1, ink[door.leaf[n] * TONES + 1]), y0 = y1; break; }
-      if (!gone && kind == 4) { const int32_t y = clip(tall(TALL - (((TALL - head) * op) >> 12), zk), y0, y1); span(y0, y, ink[door.leaf[n] * TONES + 1]), y0 = y; }
+      span(y0, yl, lit[me + 1]), y0 = yl;
+      if (!gone && kind == 3 && x - x0 < w - ((op * w * 2) >> 12)) { span(y0, y1, lit[me + TONES + 1]), y0 = y1; break; }
+      if (!gone && kind == 4) { const int32_t y = clip(tall(TALL - (((TALL - head) * op) >> 12), zk), y0, y1); span(y0, y, lit[me + TONES + 1]), y0 = y; }
       if (X < hole - hw || X >= hole + hw) {  // the frame is as thick as the wall and has the colours of the next room
         const bool r = X >= hole + hw;
         const int32_t t = most(NEAR_, ((hole + (r ? hw : -hw)) * 4096) / u), a = clip(tall(head, t), y0, y1), d = clip(tall(TALL, t), y0, y1);
-        span(y0, a, ink[you + 2]), span(a, d, ink[you + (r ? 3 : 2)]), span(d, y1, ink[you]), y0 = y1;
+        span(y0, a, lit[you + 2]), span(a, d, lit[you + (r ? 3 : 2)]), span(d, y1, lit[you]), y0 = y1;
         break;
       }
       const int32_t a = clip(tall(head, far), y0, y1), d = clip(tall(TALL, far), y0, y1);
-      span(y0, a, ink[you + 2]), span(d, y1, ink[you]), y0 = a, y1 = d;
+      span(y0, a, lit[you + 2]), span(d, y1, lit[you]), y0 = a, y1 = d;
       if (gone) {
-        const int32_t own = old_.leaf[n] * TONES;
-        if (hid[n] == 2 && open_[n] && X >= x0 - w && X < x0 + w) { const int32_t y = clip(tall(door.top[n], far), y0, y1); span(y0, y, ink[own + 1]), y0 = y; }  // the small door in the big one
+        const int32_t own = me + 3 * TONES;
+        if (hid[n] == 2 && open_[n] && X >= x0 - w && X < x0 + w) { const int32_t y = clip(tall(door.top[n], far), y0, y1); span(y0, y, lit[own + 1]), y0 = y; }  // the small door in the big one
         else { leafed(y0, y1, old_.kind[n] == 1 ? mid + dw - X : old_.kind[n] ? 0 : X - mid + dw, dw * 2, head, far, own, 1), y0 = y1; }
       }
     }
