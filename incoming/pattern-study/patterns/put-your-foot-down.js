@@ -223,19 +223,27 @@ export function update(dt, input, params) {
 }
 
 const near = ints(W), far = ints(W), row = new Uint32Array(W), REC = ints(256), WEAR = ints(256); // what is left of either lamp along a row; the row itself; and how soft and how strong a shadow is by the height
-const still = ints(F), a11 = ints(F * 3), a12 = ints(F * 3), a21 = ints(F * 3), a22 = ints(F * 3), cx = ints(F * 3), cy = ints(F * 3), use = ints(F * 3);
+const still = ints(F), a11 = ints(F * 3), a12 = ints(F * 3), a21 = ints(F * 3), a22 = ints(F * 3), cx = ints(F * 3), cy = ints(F * 3), room = ints(F * 3), y0 = ints(F * 3), y1 = ints(F * 3), ACROSS = ints(W); // where a picture lies on the panel, how much of it is in use, and on which rows
 let x0 = 0, x1 = 0;
-function span(u, du, top) { // the LEDs of a row where u is on the picture
-  if (!du) { if (u < 0 || u >= top) x1 = -1; return; }
-  const a = Math.floor(-u / du), b = Math.floor((top - 1 - u) / du);
-  if (du > 0) x0 = Math.max(x0, a * du + u < 0 ? a + 1 : a), x1 = Math.min(x1, b);
-  else x0 = Math.max(x0, b * du + u >= top ? b + 1 : b), x1 = Math.min(x1, a);
+const U0 = [ints(F * 3), ints(F * 3)], DX = [a11, a21], DY = [a12, a22], LO = [ints(F * 3), ints(F * 3)], UP = [ints(F * 3), ints(F * 3)], IN = [new Float64Array(F * 3), new Float64Array(F * 3)], OUT = [new Float64Array(F * 3), new Float64Array(F * 3)], LEAN = [new Float64Array(F * 3), new Float64Array(F * 3)];
+function edges(j, k, u, lo, up) { // across the picture, k 0, or along it: which LEDs of a row are between lo and up. Both ends move by the same step from row to row, 65536ths of an LED
+  const du = DX[k][j], one = over((lo - u) * 65536, du || 1), two = over((up - u) * 65536, du || 1);
+  U0[k][j] = u, LO[k][j] = lo, UP[k][j] = up, IN[k][j] = Math.min(one, two), OUT[k][j] = Math.max(one, two), LEAN[k][j] = over(-DY[k][j] * 65536, du || 1);
+}
+function begin(j, y) {
+  x0 = 0, x1 = W - 1;
+  for (let k = 0; k < 2; k++) {
+    const du = DX[k][j];
+    if (du > -64 && du < 64) { const u = U0[k][j] + DY[k][j] * y + du * 32; if (u < LO[k][j] || u >= UP[k][j]) x1 = -1; } // it runs along the row
+    else x0 = Math.max(x0, Math.ceil((IN[k][j] + LEAN[k][j] * y) / 65536)), x1 = Math.min(x1, Math.floor((OUT[k][j] + LEAN[k][j] * y) / 65536));
+  }
 }
 export function draw(display, params) {
   const s = params.st, k1 = s.k[0], bend = Math.abs(k1), kk = s.k[1], ki = Math.min(3, kk >> 8);
   const size = ((SIZE[ki] + (((SIZE[ki + 1] - SIZE[ki]) * (kk - ki * 256)) >> 8)) * (256 - ((bend * 44) >> 8))) >> 8; // 256ths of an LED to a texel
-  const toes = (k1 * 290) >> 8, n = s.feet;
+  const toes = (k1 * 290) >> 8, n = s.feet, aa = over(180 * 256, size); // half an LED's worth of edge, in 256ths of a texel
   const A = blend(LAMPS[s.was * 2], LAMPS[s.lamps * 2], s.fade), B = blend(LAMPS[s.was * 2 + 1], LAMPS[s.lamps * 2 + 1], s.fade);
+  const apart = (c) => (c & 0xff0000) | ((c >> 8) & 255), A2 = apart(A), B2 = apart(B);
   const kt = s.k[3] <= 15 ? 0 : ((s.k[3] - 15) * 51) >> 4, set = Math.min(3, kt >> 8), cut = set > 2 ? 0 : ((kt & 255) * 104) >> 8; // the next pair comes on from the heel up
   for (let i = 0; i < n; i++) {
     const d = i >> 1;
@@ -256,46 +264,66 @@ export function draw(display, params) {
       a11[j] = over(fvy * 4096, det), a12[j] = over(-fvx * 4096, det), a21[j] = over(-fuy * 4096, det), a22[j] = over(fux * 4096, det);
       // texel (OX, OY + 44) sits at the middle of the foot, and the shear counts from texel row 0
       cx[j] = c0 + (q ? (ox * p >> 10) * (OY + 44) >> 4 : 0), cy[j] = c1 + (q ? (oy * p >> 10) * (OY + 44) >> 4 : 0);
-      use[j] = q ? (s.h[i] || p ? 1 : 0) : base > 130 && s.h[i] > 130 ? 0 : 1;
+      room[j] = Math.min(13, 1 + ((aa + Math.min(q ? 54 : 16, (s.h[i] + Math.abs(p)) >> 3) * 56) >> 8)) * 4096; // how far past its outline there is anything to see
+      const mid = cy[j] + (fvy * 40 >> 8), half = ((Math.abs(fuy) >> 4) * (16 + (room[j] >> 12)) + (Math.abs(fvy) >> 4) * (48 + (room[j] >> 12))); // the box of it that is in use is 16 texels either way of the middle and 48 either way of row 66.5
+      y0[j] = (mid - half >> 8) - 1, y1[j] = (q ? s.h[i] || p : base <= 130 || s.h[i] <= 130) ? (mid + half >> 8) + 1 : -1;
+      const ex = 128 - cx[j], ey = 128 - cy[j], far = room[j];
+      edges(j, 0, ((a11[j] * ex + a12[j] * ey) >> 8) + OX * 4096, 16 * 4096 - far, 48 * 4096 + far), edges(j, 1, ((a21[j] * ex + a22[j] * ey) >> 8) + (OY + 44) * 4096, 19 * 4096 - far, 113 * 4096 + far);
     }
   }
-  const aa = over(180 * 256, size); // half an LED's worth of edge, in 256ths of a texel
-  for (let i = 0; i < 256; i++) REC[i] = over(1 << 22, aa + Math.min(i, 60) * 56), WEAR[i] = 256 - Math.min(160, i * 2); // by the 32nd of a full height
+  for (let x = 0; x < W; x++) ACROSS[x] = (x - 4) * (x - 4) * 2;
+  for (let i = 0; i < 256; i++) REC[i] = over(1 << 22, aa + Math.min(i, 54) * 56), WEAR[i] = 256 - Math.min(160, i * 2); // by the 32nd of a full height
   const order = [0, 1, 2, 3, 4, 5, 6, 7].slice(0, n).sort((a, b) => s.h[b] + Math.abs(s.p[b]) - s.h[a] - Math.abs(s.p[a]) || a - b);
   for (let y = 0; y < H; y++) {
     const da = (y - 26) * (y - 26), db = (y - 50) * (y - 50);
-    for (let x = 0; x < W; x++) near[x] = 256 - ((da + (x - 4) * (x - 4) * 2) >> 7), far[x] = 256 - ((db + (x - 60) * (x - 60) * 2) >> 7);
-    const Y = y * 256 + 128;
-    const begin = (j) => { x0 = 0, x1 = W - 1; const ex = 128 - cx[j], ey = Y - cy[j]; const u = ((a11[j] * ex + a12[j] * ey) >> 8) + OX * 4096, v = ((a21[j] * ex + a22[j] * ey) >> 8) + (OY + 44) * 4096; span(u, a11[j], 63 * 4096), span(v, a21[j], 127 * 4096); U = u + a11[j] * x0, V = v + a21[j] * x0; };
+    for (let x = 0; x < W; x++) near[x] = 256 - ((da + ACROSS[x]) >> 7), far[x] = 256 - ((db + ACROSS[W - 1 - x]) >> 7);
     let U = 0, V = 0;
     const look = (T, o) => { const p = o * TX * TY + (V >> 12) * TX + (U >> 12), fu = (U >> 4) & 255, fv = (V >> 4) & 255; return ((T[p] * (256 - fu) + T[p + 1] * fu) * (256 - fv) + (T[p + TX] * (256 - fu) + T[p + TX + 1] * fu) * fv) >> 8; }; // 256ths
     for (let i = 0; i < n; i++) for (let q = 1; q < 3; q++) {
       const j = i * 3 + q, on = q > 1 ? far : near, p = s.p[i], heel = p > 0 ? OY + 10 : OY + 66;
-      if (!use[j]) continue;
-      begin(j);
-      for (let x = x0; x <= x1; x++, U += a11[j], V += a21[j]) {
-        const z = Math.max(0, s.h[i] + (((V >> 12) - heel) * p >> 6)), g = look(gap, ((V >> 12) - OY < cut ? set + 1 : set) + s.shoe[i] & 3) - 32768, r = REC[Math.min(255, z >> 3)];
-        const e = clip(512 - (g * r >> 15), 0, 1024);
-        if (e) on[x] = on[x] * (256 - (SOFT[e] * WEAR[Math.min(255, z >> 3)] >> 8)) >> 8;
+      if (y < y0[j] || y > y1[j]) continue;
+      begin(j, y);
+      if (x0 > x1) continue;
+      U = U0[0][j] + a12[j] * y + a11[j] * x0, V = U0[1][j] + a22[j] * y + a21[j] * x0;
+      const left = () => { // how much of the lamp gets by
+        const v = V >> 12, z = Math.min(255, Math.max(0, s.h[i] + ((v - heel) * p >> 6)) >> 3), g = look(gap, (v - OY < cut ? set + 1 : set) + s.shoe[i] & 3) - 32768;
+        return 256 - (SOFT[clip(512 - (g * REC[z] >> 15), 0, 1024)] * WEAR[z] >> 8);
+      };
+      let was = left();
+      on[x0] = on[x0] * was >> 8;
+      const by = (180 * 256 + 56 * Math.min(54, s.h[i] - Math.abs(p) >> 3) * size) >> 16 < 4 ? 2 : 4; // every other LED, or every fourth where the edge is wide, and in between by how far it has got
+      let x = x0 + by;
+      for (; x <= x1; x += by) {
+        U += a11[j] * by, V += a21[j] * by;
+        const now = left();
+        if (by > 2) on[x - 3] = on[x - 3] * (was * 3 + now >> 2) >> 8, on[x - 2] = on[x - 2] * (was + now >> 1) >> 8, on[x - 1] = on[x - 1] * (was + now * 3 >> 2) >> 8;
+        else on[x - 1] = on[x - 1] * (was + now >> 1) >> 8;
+        on[x] = on[x] * now >> 8, was = now;
       }
+      for (x -= by - 1; x <= x1; x++) U += a11[j], V += a21[j], on[x] = on[x] * left() >> 8;
     }
     for (let x = 0; x < W; x++) {
       const a = near[x], b = far[x];
-      row[x] = (Math.min(255, 10 + (((A >> 16) * a + (B >> 16) * b) >> 8)) << 16) | (Math.min(255, 4 + ((((A >> 8) & 255) * a + ((B >> 8) & 255) * b) >> 8)) << 8) | Math.min(255, 40 + (((A & 255) * a + (B & 255) * b) >> 8));
+      const both = A2 * a + B2 * b; // red and green at once: no two lamps come to more than 245 of either
+      row[x] = 0xa0400 + ((both >>> 8) & 0xff0000) + (both & 0xff00) + Math.min(255, 40 + (((A & 255) * a + (B & 255) * b) >> 8));
     }
     for (const i of order) {
       const j = i * 3, p = s.p[i], heel = p > 0 ? OY + 10 : OY + 66;
-      if (!use[j]) continue;
-      begin(j);
+      if (y < y0[j] || y > y1[j]) continue;
+      begin(j, y);
+      U = U0[0][j] + a12[j] * y + a11[j] * x0, V = U0[1][j] + a22[j] * y + a21[j] * x0;
       for (let x = x0; x <= x1; x++, U += a11[j], V += a21[j]) {
         const v = V >> 12, z = Math.max(0, s.h[i] + ((v - heel) * p >> 6));
         if (z > 134) continue;
-        const st = (v - OY < cut ? set + 1 : set) + s.shoe[i] & 3, g = look(gap, st) - 32768, e = clip(512 - (g * REC[z >> 3] >> 15), 0, 1024);
+        const st = (v - OY < cut ? set + 1 : set) + s.shoe[i] & 3, close = z < 16 ? gap[st * TX * TY + v * TX + (U >> 12)] : 128;
+        if (close > 141) continue; // well off it, and there is no edge to work out; nor well inside
+        const g = close < 115 ? -8192 : look(gap, st) - 32768, e = clip(512 - (g * REC[z >> 3] >> 15), 0, 1024);
         if (!e) continue;
         const c = ((256 - Math.min(256, z * 3)) * (st === 1 ? 130 + (still[i] * 126 >> 8) : still[i])) >> 8, t = look(tread, st) >> 8, w = (24 * (256 - c) + t * c) >> 8;
         const rim = clip(256 + (g >> 3), 0, 256) * 5 >> 3, q = st * 3;
-        const col = blend(blend(v < OY + 30 ? SHOES[q + 1] : SHOES[q], 0, rim), SHOES[q + 2], w);
-        row[x] = blend(row[x], col, SOFT[e] * Math.min(256, 300 - z * 2) >> 8);
+        const base = v < OY + 30 ? SHOES[q + 1] : SHOES[q], much = (256 - rim) * (256 - w) >> 8, top = SHOES[q + 2];
+        const col = ((((base & 0xff00ff) * much + (top & 0xff00ff) * w) >>> 8) & 0xff00ff) | ((((base & 0xff00) * much + (top & 0xff00) * w) >>> 8) & 0xff00), on = SOFT[e] * Math.min(256, 300 - z * 2) >> 8;
+        row[x] = on > 254 ? col : blend(row[x], col, on);
       }
     }
     for (let x = 0; x < W; x++) display.setPixel(x, y, row[x] >> 16, (row[x] >> 8) & 255, row[x] & 255);

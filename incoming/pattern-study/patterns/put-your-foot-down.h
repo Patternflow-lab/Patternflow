@@ -55,14 +55,15 @@ constexpr int16_t HEADS[8] = {0, 380, -380, 640, -640, 2048, 1700, -1700};
 float toesK = 0.0f, feetK = 2.0f, stompK = 0.0f, shoesK = 0.06f;  // where the Lab opens them
 
 struct Foot { int32_t x, y, a, x0, y0, a0, x1, y1, a1, t, n, lift, h0, p0, way, h, p, v, shoe; };
-struct Laid { int32_t a11, a12, a21, a22, cx, cy; bool use; };  // how a picture lies on the panel
+struct Edge { int32_t u, du, dv, lo, up; int64_t in, out, lean; };
+struct Laid { int32_t a11, a12, a21, a22, y0, y1; Edge e[2]; };  // where a picture lies on the panel, how much of it is in use, and on which rows
 static Foot foot[MOST];
 static Laid laid[MOST * 3];
 static uint8_t* gap = nullptr;  // for each of the four, how far a texel is from its edge, in quarters and 128 on it, less inside
 static uint8_t* tread = nullptr;
 static uint8_t SOFT[1025];
 static uint32_t seed = 0, count_ = 0, row_[W_];
-static int32_t k_[4], want[4], near_[W_], far_[W_], REC[256], WEAR[256], still[MOST];  // what is left of either lamp along a row; and how soft and how strong a shadow is by the height
+static int32_t k_[4], want[4], near_[W_], far_[W_], REC[256], WEAR[256], ACROSS[W_], still[MOST];  // what is left of either lamp along a row; and how soft and how strong a shadow is by the height
 static int32_t acc = 0, clock_ = 0, kind = 0, at_ = 0, last_ = -1, left_ = 2, turn_ = 0, veer = 0, b_ = 66, lamps = 0, was_ = 0, fade = 256, wait_ = 0, feet = 0, who = 0, xa = 0, xb = 0, U_ = 0, V_ = 0;
 static bool first = true;
 
@@ -70,7 +71,6 @@ static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a :
 static inline int32_t most_(int32_t a, int32_t b) { return a > b ? a : b; }
 static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
 static inline int32_t mag(int32_t a) { return a < 0 ? -a : a; }
-static inline int32_t down(int32_t a, int32_t b) { const int32_t q = a / b; return q - (a % b && (a < 0) != (b < 0) ? 1 : 0); }  // a division that rounds down
 static uint32_t rnd() {
   uint32_t h = ((seed + count_++) * 374761393u) ^ 0x5bd1e995u;
   h = (h ^ (h >> 13)) * 1103515245u;
@@ -277,17 +277,23 @@ void update(float dt, const InputFrame& input) {
   while (acc >= TICK) acc -= TICK, step();
 }
 
-static void span(int32_t u, int32_t du, int32_t top) {  // the LEDs of a row where u is on the picture
-  if (!du) { if (u < 0 || u >= top) xb = -1; return; }
-  const int32_t a = down(-u, du), b = down(top - 1 - u, du);
-  if (du > 0) xa = most_(xa, a * du + u < 0 ? a + 1 : a), xb = least(xb, b);
-  else xa = most_(xa, b * du + u >= top ? b + 1 : b), xb = least(xb, a);
+static Edge edges(int32_t u, int32_t du, int32_t dv, int32_t lo, int32_t up) {  // across the picture, or along it: which LEDs of a row are between lo and up. Both ends move by the same step from row to row, 65536ths of an LED
+  const int32_t by = du ? du : 1;
+  const int64_t one = (int64_t)(lo - u) * 65536 / by, two = (int64_t)(up - u) * 65536 / by;
+  return Edge{u, du, dv, lo, up, one < two ? one : two, one < two ? two : one, (int64_t)-dv * 65536 / by};
 }
-static void begin(const Laid& l, int32_t Y) {
-  const int32_t ex = 128 - l.cx, ey = Y - l.cy, u = ((l.a11 * ex + l.a12 * ey) >> 8) + OX * 4096, v = ((l.a21 * ex + l.a22 * ey) >> 8) + (OY + 44) * 4096;
-  xa = 0, xb = W_ - 1;
-  span(u, l.a11, 63 * 4096), span(v, l.a21, 127 * 4096);
-  if (xa <= xb) U_ = u + l.a11 * xa, V_ = v + l.a21 * xa;
+static bool begin(const Laid& l, int32_t y) {
+  int64_t in = 0, out = (int64_t)(W_ - 1) << 16;
+  for (const Edge& e : l.e) {
+    if (e.du > -64 && e.du < 64) { const int32_t u = e.u + e.dv * y + e.du * 32; if (u < e.lo || u >= e.up) return false; continue; }  // it runs along the row
+    const int64_t by = e.lean * y, a = e.in + by, b = e.out + by;
+    if (a > in) in = a;
+    if (b < out) out = b;
+  }
+  if (in > out) return false;
+  xa = (int32_t)((in + 65535) >> 16), xb = (int32_t)(out >> 16);
+  U_ = l.e[0].u + l.a12 * y + l.a11 * xa, V_ = l.e[1].u + l.a22 * y + l.a21 * xa;
+  return xa <= xb;
 }
 static inline int32_t look(const uint8_t* p, int32_t U, int32_t V) {  // 256ths
   p += (V >> 12) * TX + (U >> 12);
@@ -299,8 +305,9 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!gap || !tread || !feet) { PFCanvas::present(); return; }
   const int32_t k1 = k_[0], bend = mag(k1), kk = k_[1], ki = least(3, kk >> 8), n = feet, toes = (k1 * 290) >> 8;
-  const int32_t size = ((SIZE_[ki] + (((SIZE_[ki + 1] - SIZE_[ki]) * (kk - ki * 256)) >> 8)) * (256 - ((bend * 44) >> 8))) >> 8;  // 256ths of an LED to a texel
+  const int32_t size = ((SIZE_[ki] + (((SIZE_[ki + 1] - SIZE_[ki]) * (kk - ki * 256)) >> 8)) * (256 - ((bend * 44) >> 8))) >> 8, aa = 180 * 256 / size;  // 256ths of an LED to a texel; and half an LED's worth of edge, in 256ths of a texel
   const uint32_t A = blend(LAMPS[was_ * 2], LAMPS[lamps * 2], fade), B = blend(LAMPS[was_ * 2 + 1], LAMPS[lamps * 2 + 1], fade);
+  const uint32_t A2 = (A & 0xff0000) | ((A >> 8) & 255), B2 = (B & 0xff0000) | ((B >> 8) & 255);
   const int32_t kt = k_[3] <= 15 ? 0 : ((k_[3] - 15) * 51) >> 4, set = least(3, kt >> 8), cut = OY + (set > 2 ? 0 : ((kt & 255) * 104) >> 8);  // the next pair comes on from the heel up
   int32_t order[MOST];
   for (int32_t i = 0; i < n; i++) {
@@ -320,52 +327,70 @@ void draw() {
       const int32_t det = ((fux * fvy) >> 12) - ((fvx * fuy) >> 12), base = s.h - ((p * pivot) >> 6);
       l.a11 = fvy * 4096 / det, l.a12 = -fvx * 4096 / det, l.a21 = -fuy * 4096 / det, l.a22 = fux * 4096 / det;
       // texel (OX, OY + 44) sits at the middle of the foot, and the shear counts from texel row 0
-      l.cx = X + ((ox * base) >> 8) + (q ? (lx * (OY + 44)) >> 4 : 0), l.cy = Y + ((oy * base) >> 8) + (q ? (ly * (OY + 44)) >> 4 : 0);
-      l.use = q ? s.h || p : base <= 130 || s.h <= 130;
+      const int32_t cx = X + ((ox * base) >> 8) + (q ? (lx * (OY + 44)) >> 4 : 0), cy = Y + ((oy * base) >> 8) + (q ? (ly * (OY + 44)) >> 4 : 0);
+      const int32_t room = least(13, 1 + ((aa + least(q ? 54 : 16, (s.h + mag(p)) >> 3) * 56) >> 8)) * 4096;  // how far past its outline there is anything to see
+      const int32_t mid = cy + ((fvy * 40) >> 8), half_ = (mag(fuy) >> 4) * (16 + (room >> 12)) + (mag(fvy) >> 4) * (48 + (room >> 12));  // the box of it that is in use is 16 texels either way of the middle and 48 either way of row 66.5
+      l.y0 = ((mid - half_) >> 8) - 1, l.y1 = (q ? s.h || p : base <= 130 || s.h <= 130) ? ((mid + half_) >> 8) + 1 : -1;
+      const int32_t ex = 128 - cx, ey = 128 - cy;
+      l.e[0] = edges(((l.a11 * ex + l.a12 * ey) >> 8) + OX * 4096, l.a11, l.a12, 16 * 4096 - room, 48 * 4096 + room);
+      l.e[1] = edges(((l.a21 * ex + l.a22 * ey) >> 8) + (OY + 44) * 4096, l.a21, l.a22, 19 * 4096 - room, 113 * 4096 + room);
     }
     int32_t j = i;  // the highest first
     for (; j && foot[order[j - 1]].h + mag(foot[order[j - 1]].p) < s.h + mag(p); j--) order[j] = order[j - 1];
     order[j] = i;
   }
-  const int32_t aa = 180 * 256 / size;  // half an LED's worth of edge, in 256ths of a texel
-  for (int32_t i = 0; i < 256; i++) REC[i] = (1 << 22) / (aa + least(i, 60) * 56), WEAR[i] = 256 - least(160, i * 2);  // by the 32nd of a full height
+  for (int32_t x = 0; x < W_; x++) ACROSS[x] = (x - 4) * (x - 4) * 2;
+  for (int32_t i = 0; i < 256; i++) REC[i] = (1 << 22) / (aa + least(i, 54) * 56), WEAR[i] = 256 - least(160, i * 2);  // by the 32nd of a full height
   for (int32_t y = 0; y < H_; y++) {
-    const int32_t da = (y - 26) * (y - 26), db = (y - 50) * (y - 50), Y = y * 256 + 128;
-    for (int32_t x = 0; x < W_; x++) near_[x] = 256 - ((da + (x - 4) * (x - 4) * 2) >> 7), far_[x] = 256 - ((db + (x - 60) * (x - 60) * 2) >> 7);
+    const int32_t da = (y - 26) * (y - 26), db = (y - 50) * (y - 50);
+    for (int32_t x = 0; x < W_; x++) near_[x] = 256 - ((da + ACROSS[x]) >> 7), far_[x] = 256 - ((db + ACROSS[W_ - 1 - x]) >> 7);
     for (int32_t i = 0; i < n; i++) for (int32_t q = 1; q < 3; q++) {
       const Laid& l = laid[i * 3 + q];
-      if (!l.use) continue;
-      begin(l, Y);
+      if (y < l.y0 || y > l.y1 || !begin(l, y)) continue;
       const Foot& s = foot[i];
-      const int32_t p = s.p, heel = p > 0 ? OY + 10 : OY + 66, a11 = l.a11, a21 = l.a21, h = s.h, end = xb;
+      const int32_t p = s.p, heel = p > 0 ? OY + 10 : OY + 66, h = s.h, end = xb, by = (180 * 256 + 56 * least(54, (h - mag(p)) >> 3) * size) >> 16 < 4 ? 2 : 4, a11 = l.a11 * by, a21 = l.a21 * by;  // every other LED, or every fourth where the edge is wide, and in between by how far it has got
       const uint8_t* const lo = gap + ((set + 1 + s.shoe) & 3) * PIC;
       const uint8_t* const hi = gap + ((set + s.shoe) & 3) * PIC;
       int32_t* const on = q > 1 ? far_ : near_;
-      for (int32_t x = xa, U = U_, V = V_; x <= end; x++, U += a11, V += a21) {
-        const int32_t v = V >> 12, z = least(255, most_(0, h + (((v - heel) * p) >> 6)) >> 3), g = look(v < cut ? lo : hi, U, V) - 32768, f = 512 - ((g * REC[z]) >> 15);
-        if (f > 0) on[x] = (on[x] * (256 - ((SOFT[least(f, 1024)] * WEAR[z]) >> 8))) >> 8;
+      const auto left = [&](int32_t U, int32_t V) {  // how much of the lamp gets by
+        const int32_t v = V >> 12, z = least(255, most_(0, h + (((v - heel) * p) >> 6)) >> 3), g = look(v < cut ? lo : hi, U, V) - 32768;
+        return 256 - ((SOFT[clip(512 - ((g * REC[z]) >> 15), 0, 1024)] * WEAR[z]) >> 8);
+      };
+      int32_t U = U_, V = V_, was = left(U, V);
+      on[xa] = (on[xa] * was) >> 8;
+      int32_t x = xa + by;
+      for (; x <= end; x += by) {
+        const int32_t now = left(U += a11, V += a21);
+        if (by > 2) on[x - 3] = (on[x - 3] * ((was * 3 + now) >> 2)) >> 8, on[x - 2] = (on[x - 2] * ((was + now) >> 1)) >> 8, on[x - 1] = (on[x - 1] * ((was + now * 3) >> 2)) >> 8;
+        else on[x - 1] = (on[x - 1] * ((was + now) >> 1)) >> 8;
+        on[x] = (on[x] * now) >> 8, was = now;
       }
+      for (x -= by - 1; x <= end; x++) on[x] = (on[x] * left(U += l.a11, V += l.a21)) >> 8;
     }
     for (int32_t x = 0; x < W_; x++) {
-      const uint32_t a = (uint32_t)near_[x], b = (uint32_t)far_[x], r = 10 + (((A >> 16) * a + (B >> 16) * b) >> 8), g = 4 + ((((A >> 8) & 255) * a + ((B >> 8) & 255) * b) >> 8), u = 40 + (((A & 255) * a + (B & 255) * b) >> 8);
-      row_[x] = ((r > 255 ? 255 : r) << 16) | ((g > 255 ? 255 : g) << 8) | (u > 255 ? 255 : u);
+      const uint32_t a = (uint32_t)near_[x], b = (uint32_t)far_[x], u = 40 + (((A & 255) * a + (B & 255) * b) >> 8);
+      const uint32_t both = A2 * a + B2 * b;  // red and green at once: no two lamps come to more than 245 of either
+      row_[x] = 0xa0400 + ((both >> 8) & 0xff0000) + (both & 0xff00) + (u > 255 ? 255 : u);
     }
     for (int32_t o = 0; o < n; o++) {
       const int32_t i = order[o];
       const Laid& l = laid[i * 3];
-      if (!l.use) continue;
-      begin(l, Y);
+      if (y < l.y0 || y > l.y1 || !begin(l, y)) continue;
       const Foot& s = foot[i];
       const int32_t p = s.p, heel = p > 0 ? OY + 10 : OY + 66, a11 = l.a11, a21 = l.a21, h = s.h, end = xb;
       for (int32_t x = xa, U = U_, V = V_; x <= end; x++, U += a11, V += a21) {
         const int32_t v = V >> 12, z = most_(0, h + (((v - heel) * p) >> 6));
         if (z > 134) continue;
-        const int32_t st = ((v < cut ? set + 1 : set) + s.shoe) & 3, g = look(gap + st * PIC, U, V) - 32768, f = 512 - ((g * REC[z >> 3]) >> 15);
+        const int32_t st = ((v < cut ? set + 1 : set) + s.shoe) & 3, close = z < 16 ? gap[st * PIC + v * TX + (U >> 12)] : 128;
+        if (close > 141) continue;  // well off it, and there is no edge to work out; nor well inside
+        const int32_t g = close < 115 ? -8192 : look(gap + st * PIC, U, V) - 32768, f = 512 - ((g * REC[z >> 3]) >> 15);
         if (f <= 0) continue;
         const int32_t c = ((256 - least(256, z * 3)) * (st == 1 ? 130 + ((still[i] * 126) >> 8) : still[i])) >> 8, t = look(tread + st * PIC, U, V) >> 8, w = (24 * (256 - c) + t * c) >> 8;
         const int32_t rim = (clip(256 + (g >> 3), 0, 256) * 5) >> 3;
-        const uint32_t col = blend(blend(v < OY + 30 ? SHOES[st * 3 + 1] : SHOES[st * 3], 0, rim), SHOES[st * 3 + 2], w);
-        row_[x] = blend(row_[x], col, (SOFT[least(f, 1024)] * least(256, 300 - z * 2)) >> 8);
+        const uint32_t base = v < OY + 30 ? SHOES[st * 3 + 1] : SHOES[st * 3], top = SHOES[st * 3 + 2], much = (uint32_t)((256 - rim) * (256 - w)) >> 8, k = (uint32_t)w;
+        const uint32_t col = ((((base & 0xff00ff) * much + (top & 0xff00ff) * k) >> 8) & 0xff00ff) | ((((base & 0xff00) * much + (top & 0xff00) * k) >> 8) & 0xff00);
+        const int32_t on = (SOFT[least(f, 1024)] * least(256, 300 - z * 2)) >> 8;
+        row_[x] = on > 254 ? col : blend(row_[x], col, on);
       }
     }
     for (int32_t x = 0; x < W_; x++) PFCanvas::setPixel(x, y, (uint8_t)(row_[x] >> 16), (uint8_t)(row_[x] >> 8), (uint8_t)row_[x]);
