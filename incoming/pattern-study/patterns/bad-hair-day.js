@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Curl=-1..1, Length=0..3, Comb=-1..1, Dye=-1..2
 // Buttons: K1 tap blows the whole coat open from the middle.
-// Knob 1: Curl. Hair that is wet and hangs in needles, then dry and shaggy, then wavy, then in ringlets.
+// Knob 1: Curl. Hair that is wet and hangs in needles, then dry and shaggy, then curled over at the ends, all of it the same way, in rows like waves.
 // Knob 2: Length. From a clipped coat to hair that would hang half the way across the panel.
 // Knob 3: Comb. Which way the coat lies. It lies down the panel in the middle, and turning the knob brushes all of it round to the left or to the right, until it lies nearly across.
 // Knob 4: Dye. The coat and what is under it: green over pink, blue over fire, violet over lime, and berry over ice blue.
@@ -101,7 +101,7 @@ function grow(s) {
     const x = (c * 9 - 20) * 256 + (j & 1) * 1152 + within(s, -900, 900), y = (j * 8 - 24) * 256 + within(s, -900, 900);
     const gx = clip(x + EDGE * 256, 0, (GX - 1) * 1024 - 1), gy = clip(y + EDGE * 256, 0, (GY - 1) * 1024 - 1);
     s.rx[i] = x, s.ry[i] = y, s.node[i] = (gy >> 10) * GX + (gx >> 10), s.wx[i] = (gx >> 2) & 255, s.wy[i] = (gy >> 2) & 255;
-    s.size[i] = within(s, 200, 320), s.tone[i] = within(s, 0, 7), s.spin[i] = within(s, 0, 90);
+    s.size[i] = within(s, 200, 320), s.tone[i] = within(s, 0, 7), s.spin[i] = within(s, 0, 16);
     for (let h = i * HAIRS, end = h + HAIRS; h < end; h++) { const a = within(s, 0, 256), r = within(s, 100, 1550); s.hx[h] = (cos(a) * r) >> 8, s.hy[h] = (sin(a) * r) >> 8, s.hs[h] = Math.max(2, within(s, 6, 13) - (r >> 8)), s.hl[h] = h & 1 ? within(s, 140, 215) : within(s, 215, 256), s.hn[h] = clip((y + s.hy[h] + EDGE * 256 + 512) >> 10, 0, GY - 1) * GX + clip((x + s.hx[h] + EDGE * 256 + 512) >> 10, 0, GX - 1); }
   }
 }
@@ -152,9 +152,9 @@ export function draw(display, params) {
     const top = reach * 2 < L && mine > 127 ? 0 : 19, light = clip((-ex - ey) >> 10, -3, 3) + (s.tone[i] >> 1) - 1; // a tuft that stands up shows its undercoat to the end
     let from = m, till = 0;
     for (let j = 0; j < m; j++) { // the middle of the tuft, how far its hairs are from it, its shade, and how high above the skin it is
-      const t = (j * one + 128) >> 8, q = (2 * t * (256 - t)) >> 8, r = (t * t) >> 8, c = ((curl * t >> 8) * t) >> 8, w = s.spin[i] + ((t * 3) >> 1);
+      const t = (j * one + 128) >> 8, q = (2 * t * (256 - t)) >> 8, r = (t * t) >> 8, c = (curl * t) >> 8, w = s.spin[i] + t;
       cx[j] = x0 * 256 + kx * q + ex * r + cos(w) * c * 7, cy[j] = y0 * 256 + ky * q + ey * r + sin(w) * c * 7;
-      cw[j] = ((256 - ((taper * t) >> 8)) * thin) >> 8, cz[j] = ((((t * 200) >> 8) + s.tone[i] * 5 + 1) << 8) + clip(((t * 24 + light * t) >> 8) + ((cos(w + 40) * c) >> 13) - 3, 0, top);
+      cw[j] = ((256 - ((taper * t) >> 8)) * thin) >> 8, cz[j] = ((((t * 200) >> 8) + s.tone[i] * 5 + 1) << 8) + clip(((t * 24 + light * t) >> 8) + ((cos(w + 40) * c) >> 14) - 3, 0, top);
       if (cx[j] > -7 * 65536 && cx[j] < (W + 7) * 65536 && cy[j] > -7 * 65536 && cy[j] < (H + 7) * 65536) from = Math.min(from, j), till = j + 1;
     }
     for (let h = i * HAIRS, end = h + many; h < end; h++) {
@@ -167,7 +167,7 @@ export function draw(display, params) {
       }
     }
   }
-  const slip = 180 - (curl >> 3) - (s.puff ? 60 : 0), keep = !s.shown ? 256 : s.ran > 1 ? slip : (s.ran * slip * 5) >> 3; // the last frame lingers a little, or hair this fine would flicker
+  const slip = 180 - (curl >> 2) - (s.puff ? 60 : 0), keep = !s.shown ? 256 : s.ran > 1 ? slip : (s.ran * slip * 5) >> 3; // the last frame lingers a little, or hair this fine would flicker
   s.shown = 1, s.ran = 0;
   for (let i = 0; i < 512; i++) { const c = i < 256 ? skin[i] : ink[i - 256]; s.warm[i] = (c & 0xff00ff) * keep + 0x800080, s.cool[i] = (c & 0xff00) * keep + 0x8000; } // red and blue go in one number, green in another
   for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p++) {

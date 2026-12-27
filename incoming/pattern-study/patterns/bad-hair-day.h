@@ -157,7 +157,7 @@ static void grow() {
     const int32_t gx = clip(x + EDGE * 256, 0, (GX - 1) * 1024 - 1), gy = clip(y + EDGE * 256, 0, (GY - 1) * 1024 - 1);
     Tuft& t = tuft[i];
     t.rx = x, t.ry = y, t.node = (int16_t)((gy >> 10) * GX + (gx >> 10)), t.wx = (int16_t)((gx >> 2) & 255), t.wy = (int16_t)((gy >> 2) & 255);
-    t.size = (int16_t)within(200, 320), t.tone = (int16_t)within(0, 7), t.spin = (int16_t)within(0, 90);
+    t.size = (int16_t)within(200, 320), t.tone = (int16_t)within(0, 7), t.spin = (int16_t)within(0, 16);
     for (Hair *h = hair + i * HAIRS, *end = h + HAIRS; h < end; h++) {
       const int32_t a = within(0, 256), r = within(100, 1550);
       h->x = (int16_t)((cos_(a) * r) >> 8), h->y = (int16_t)((sin_(a) * r) >> 8), h->shade = (int16_t)imax(2, within(6, 13) - (r >> 8)), h->end = (int16_t)((h - hair) & 1 ? within(140, 215) : within(215, 256));
@@ -251,9 +251,9 @@ void draw() {
     const int32_t light = clip((-ex - ey) >> 10, -3, 3) + (t0.tone >> 1) - 1;
     int32_t from = m, till = 0;
     for (int32_t j = 0; j < m; j++) {  // the middle of the tuft, how far its hairs are from it, its shade, and how high above the skin it is
-      const int32_t t = (j * one + 128) >> 8, q = (2 * t * (256 - t)) >> 8, r = (t * t) >> 8, c = ((curl * t >> 8) * t) >> 8, w = t0.spin + ((t * 3) >> 1);
+      const int32_t t = (j * one + 128) >> 8, q = (2 * t * (256 - t)) >> 8, r = (t * t) >> 8, c = (curl * t) >> 8, w = t0.spin + t;
       at[j].x = x0 * 256 + kx * q + ex * r + cos_(w) * c * 7, at[j].y = y0 * 256 + ky * q + ey * r + sin_(w) * c * 7;
-      at[j].wide = ((256 - ((taper * t) >> 8)) * thin) >> 8, at[j].look = ((((t * 200) >> 8) + t0.tone * 5 + 1) << 8) + clip(((t * 24 + light * t) >> 8) + ((cos_(w + 40) * c) >> 13) - 3, 0, top);
+      at[j].wide = ((256 - ((taper * t) >> 8)) * thin) >> 8, at[j].look = ((((t * 200) >> 8) + t0.tone * 5 + 1) << 8) + clip(((t * 24 + light * t) >> 8) + ((cos_(w + 40) * c) >> 14) - 3, 0, top);
       if (at[j].x > -7 * 65536 && at[j].x < (W_ + 7) * 65536 && at[j].y > -7 * 65536 && at[j].y < (H_ + 7) * 65536) from = imin(from, j), till = j + 1;
     }
     for (const Hair *h = hair + i * HAIRS, *end = h + many; h < end; h++) {
@@ -267,7 +267,7 @@ void draw() {
       }
     }
   }
-  const int32_t slip = 180 - (curl >> 3) - (puff ? 60 : 0), keep = !shown ? 256 : ran > 1 ? slip : (ran * slip * 5) >> 3;  // the last frame lingers a little, or hair this fine would flicker
+  const int32_t slip = 180 - (curl >> 2) - (puff ? 60 : 0), keep = !shown ? 256 : ran > 1 ? slip : (ran * slip * 5) >> 3;  // the last frame lingers a little, or hair this fine would flicker
   const uint32_t rest = 256 - keep;
   shown = true, ran = 0;
   uint32_t* f = film;
