@@ -143,7 +143,7 @@ static void blow() {  // the glass, halfway between two of the three, and what e
   for (int32_t y = 0, c = 0; y < H_ - 1; y++, c++) for (int32_t x = 0; x < W_ - 1; x++, c++) if (map_[c] == (map_[c + 1] & 127) && map_[c] == map_[c + W_] && map_[c] == map_[c + W_ + 1]) map_[c] |= SAME;
 }
 static void menu() {  // how much of each there is going to be
-  const int32_t c = k_[1], i = imin(3, c >> 8), f = c - i * 256, full = (room * (166 + ((k_[0] * (k_[0] < 0 ? 88 : 78)) >> 8))) >> 8;
+  const int32_t c = k_[1], i = imin(3, c >> 8), f = c - i * 256, full = (room * (184 + ((k_[0] * (k_[0] < 0 ? 106 : 60)) >> 8))) >> 8;
   for (int32_t j = 0; j < KINDS - 1; j++) goal[j + 1] = (((SHARE[i][j] * (256 - f) + SHARE[i + 1][j] * f) >> 8) * ((full * mood[j]) >> 8)) >> 8;
 }
 static void recipe() {  // the next one: a little more of this and less of that, and the light ones go in first or they would have nothing to go down through
@@ -155,13 +155,14 @@ static void recipe() {  // the next one: a little more of this and less of that,
 static void over() { phase = 2, turn = what = stir = 0; }
 static void spill() {  // what has gone over the rim, and where: which colour there was most of, and how much came
   for (int32_t i = 15; i; i--) out[i] = out[i - 1], where_[i] = where_[i - 1];
-  out[0] = 0;
+  const int32_t was = out[1] & 1023;
+  out[0] = (int16_t)(was > 9 ? out[1] - was + (was >> 1) : 0);  // the last of it runs out thin
   if (!sink) return;
   const int32_t y = rim_ >> 1;
   int32_t n[KINDS] = {0}, m = 1, t = 0;
   for (int32_t x = lo_[y], c = y * NX + x; x <= hi_[y]; x++, c++) for (int32_t j = 1; j < KINDS; j++) n[j] += now[c].q[j] >> 4;
   for (int32_t j = 1; j < KINDS; j++) { t += n[j]; if (n[j] > n[m]) m = j; }
-  if (t > 24) out[0] = (int16_t)(m * 1024 + (t >> 4)), where_[0] = (int16_t)(8192 + side + ((36 * sine(tip)) >> 6)), brink = (16384 - lift - ((36 * sine(tip + 16384)) >> 6)) >> 8;
+  if (t > 24) out[0] = (int16_t)(m * 1024 + (((t >> 1) + was) >> 1)), where_[0] = (int16_t)(8192 + side + ((36 * sine(tip)) >> 6)), brink = (16384 - lift - ((36 * sine(tip + 16384)) >> 6)) >> 8;
 }
 static int32_t ease(int32_t t, int32_t m) { const int32_t e = (t * 256) / m; return (e * e * (768 - 2 * e)) >> 8; }  // 65536 when it is done
 static void bar() {  // what the barman does next
@@ -368,8 +369,10 @@ void draw() {
   if (wet) for (int32_t x = 0; x < W_; x++) ripple[x] = (int16_t)(sine(x * 1500 + turn * 900) >> 8);
   for (int32_t y = 0; y < H_; y++) {
     const uint32_t wall = y >= 104 ? pal[TABLE - 1] : pal[SKY - 1];
-    const int32_t far = y > 112 && y < 118 ? 2 * shade - iabs(2 * y - 230) * 2 : 0, dy = y * 256 + 128 - oy, sheet = wet && y >= brink ? sine(y * 1900 - turn * 7000) >> 5 : 0;
-    const bool falls = wet && y >= brink, plain = !falls && far <= 0, pours = what && y >= tail && y < head && y <= land;
+    const int32_t far = y > 112 && y < 118 ? 2 * shade - iabs(2 * y - 230) * 2 : 0, dy = y * 256 + 128 - oy, r = y - brink, fell = imax(0, r) * 44, e = fell & 255, i = fell >> 8;
+    const bool falls = wet && r > -5 && i < 15 && out[i];  // what is on its way down from the rim, how wide it is here and where the middle of it is
+    const int32_t wide = falls ? ((((out[i] & 1023) * (256 - e) + (out[i + 1] & 1023) * e) * (210 - i * 14)) >> 11) + imin(0, r) * 400 : 0, along = falls ? (out[i + 1] ? (where_[i] * (256 - e) + where_[i + 1] * e) >> 8 : where_[i]) - (sine(y * 1900 - turn * 11055) >> 5) : 0;
+    const bool plain = !falls && far <= 0, pours = what && y >= tail && y < head && y <= land;
     const int32_t thin = pours ? 1100 + (sine(y * 1300 - clock_ * 6000) >> 6) - y * 3 - imax(0, 6 - (head - y)) * 130 : 0, mid = pours ? 8192 + (sine(y * 500 - clock_ * 2500) >> 6) : 0;
     int32_t ga = (128 - ox) * cs + dy * sn + 8064 * 256, gb = dy * cs - (128 - ox) * sn + 16256 * 256;  // where in it this LED is, 65536ths
     for (int32_t x = 0; x < W_; x++, ga += cs * 256, gb -= sn * 256) {
@@ -380,13 +383,8 @@ void draw() {
       else if (plain && m0 == (SKY | SAME)) c = wall;
       else {
         uint32_t back = iabs(2 * x + 1 - W_) < far ? dark : wall;
-        if (falls) {  // what is on its way down from the rim
-          const int32_t z = (y - brink) * 44 + ripple[x], i = z >> 8, e = z & 255;
-          if (z >= 0 && i < 15 && out[i]) {
-            const int32_t wide = (((out[i] & 1023) * (256 - e) + (out[i + 1] & 1023) * e) * (210 - i * 14)) >> 8, g = clip(wide - iabs(x * 256 + 128 - where_[i] + sheet), 0, 256);
-            if (g) back = mix(back, cup[out[i] >> 10], (uint32_t)g);
-          }
-        }
+        const int32_t g = falls ? clip(wide - iabs(x * 256 + 128 - along), 0, 256) : 0;
+        if (g) { const int32_t o = out[clip((fell + ripple[x]) >> 8, 0, 14)]; back = mix(back, cup[(o ? o : out[i]) >> 10], (uint32_t)g); }
         if (m0 == (SKY | SAME)) c = back;
         else if (m0 == (GLASS | SAME)) c = pal[GLASS - 1];
         else if (m0 == (PEEL | SAME)) c = pal[3];

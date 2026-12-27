@@ -107,7 +107,7 @@ function blow(s) { // the glass, halfway between two of the three, and what ever
   }
 }
 function menu(s) { // how much of each there is going to be
-  const c = s.k[1], i = Math.min(3, c >> 8), f = c - i * 256, full = (s.room * (166 + ((s.k[0] * (s.k[0] < 0 ? 88 : 78)) >> 8))) >> 8;
+  const c = s.k[1], i = Math.min(3, c >> 8), f = c - i * 256, full = (s.room * (184 + ((s.k[0] * (s.k[0] < 0 ? 106 : 60)) >> 8))) >> 8;
   for (let j = 0; j < KINDS - 1; j++) s.goal[j + 1] = (((SHARE[i][j] * (256 - f) + SHARE[i + 1][j] * f) >> 8) * ((full * s.mood[j]) >> 8)) >> 8;
 }
 function recipe(s) { // the next one: a little more of this and less of that, and the light ones go in first or they would have nothing to go down through
@@ -120,12 +120,13 @@ function over(s) { s.phase = 2, s.turn = s.what = s.stir = 0; }
 function spill(s) { // what has gone over the rim, and where: which colour there was most of, and how much came
   const { a, b, out, where } = s, y = s.rim >> 1, n = ints(KINDS);
   for (let i = 15; i; i--) out[i] = out[i - 1], where[i] = where[i - 1];
-  out[0] = 0;
+  const was = out[1] & 1023;
+  out[0] = was > 9 ? out[1] - was + (was >> 1) : 0; // the last of it runs out thin
   if (!s.sink) return;
   for (let x = s.lo[y], c = y * NX + x; x <= s.hi[y]; x++, c++) for (let j = 1; j < KINDS; j++) n[j] += ((j < 4 ? a[c] >>> (8 * j) : b[c] >>> (8 * (j - 4))) & 255) >> 4;
   let m = 1, t = 0;
   for (let j = 1; j < KINDS; j++) { t += n[j]; if (n[j] > n[m]) m = j; }
-  if (t > 24) out[0] = m * 1024 + (t >> 4), where[0] = 8192 + s.side + ((36 * sine(s, s.tip)) >> 6), s.brink = (16384 - s.lift - ((36 * sine(s, s.tip + 16384)) >> 6)) >> 8;
+  if (t > 24) out[0] = m * 1024 + (((t >> 1) + was) >> 1), where[0] = 8192 + s.side + ((36 * sine(s, s.tip)) >> 6), s.brink = (16384 - s.lift - ((36 * sine(s, s.tip + 16384)) >> 6)) >> 8;
 }
 function bar(s) { // what the barman does next
   const { aim, goal, vol, a, lo, hi } = s;
@@ -256,16 +257,14 @@ export function draw(display, params) {
   const air = mix(pal[SKY - 1], 0xffffff, 40), drink = (i) => (i ? pal[DRINK + i - 1] : air), dark = mix(pal[TABLE - 1], 0, 100);
   const lean = s.tip + ((sine(s, s.sway) * s.swing) >> 12), big = 256 + (s.lift >> 6) + (s.lift >> 8), sn = (sine(s, lean) * big) >> 14, cs = (sine(s, lean + 16384) * big) >> 14, ox = 8192 + s.side, oy = 16384 - s.lift; // the picture of the glass is turned about the middle of it
   const land = s.top * 2 + 1, shade = 20 - (s.lift >> 9);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+  for (let y = 0; y < H; y++) {
+    const r = y - s.brink, fell = Math.max(0, r) * 44, e = fell & 255, i = fell >> 8, on = r > -5 && i < 15 && out[i]; // what is on its way down from the rim, how wide it is here and where the middle of it is
+    const wide = on ? ((((out[i] & 1023) * (256 - e) + (out[i + 1] & 1023) * e) * (210 - i * 14)) >> 11) + Math.min(0, r) * 400 : 0, mid = on ? (out[i + 1] ? (s.where[i] * (256 - e) + s.where[i + 1] * e) >> 8 : s.where[i]) - (sine(s, y * 1900 - s.turn * 11055) >> 5) : 0;
+    for (let x = 0; x < W; x++) {
     let back = y >= 104 ? pal[TABLE - 1] : pal[SKY - 1];
     if (y > 112 && y < 118 && Math.abs(2 * x + 1 - W) < 2 * shade - Math.abs(2 * y - 230) * 2) back = dark;
-    if (y >= s.brink) { // what is on its way down from the rim
-      const z = (y - s.brink) * 44 + (sine(s, x * 1500 + s.turn * 900) >> 8), i = z >> 8, e = z & 255;
-      if (z >= 0 && i < 15 && out[i]) {
-        const wide = (((out[i] & 1023) * (256 - e) + (out[i + 1] & 1023) * e) * (210 - i * 14)) >> 8, g = clip(wide - Math.abs(x * 256 + 128 - s.where[i] + (sine(s, y * 1900 - s.turn * 7000) >> 5)), 0, 256);
-        if (g) back = mix(back, drink(out[i] >> 10), g);
-      }
-    }
+    const g = on ? clip(wide - Math.abs(x * 256 + 128 - mid), 0, 256) : 0;
+    if (g) back = mix(back, drink((out[clip((fell + (sine(s, x * 1500 + s.turn * 900) >> 8)) >> 8, 0, 14)] || out[i]) >> 10), g);
     const dx = x * 256 + 128 - ox, dy = y * 256 + 128 - oy, gx = 8192 + ((dx * cs + dy * sn) >> 8), gy = 16384 + ((dy * cs - dx * sn) >> 8);
     const mx = (gx - 128) >> 8, my = (gy - 128) >> 8;
     let c = back;
@@ -293,5 +292,6 @@ export function draw(display, params) {
       if (g) c = mix(c, drink(s.what), g);
     }
     display.setPixel(x, y, c >>> 16, (c >> 8) & 255, c & 255);
+    }
   }
 }
