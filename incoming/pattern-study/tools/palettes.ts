@@ -1,6 +1,6 @@
 /**
  * Sixteen pairs of colours for the panel, and the same picture in six of them
- * side by side (ROUND.md, 색). From web/:
+ * side by side. From web/:
  *
  *   npx tsx ../incoming/pattern-study/tools/palettes.ts --sheet <out.png>
  *   npx tsx ../incoming/pattern-study/tools/palettes.ts <out.png> <what> [<number> …]

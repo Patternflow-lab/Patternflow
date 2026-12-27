@@ -17,14 +17,14 @@
  * may carry its own second: saturn-eclipse@20. A file is given the seed its
  * name makes, so two files of one name in two folders start alike.
  *
- * --blind writes three pictures of each in the order given, named only by
- * letter: A-one.png large at 20 s, A-minute.png eight moments 8 s apart, and
- * A-close.png eight moments half a second apart. Nothing in the folder says
- * which letter is which; the command line does, so keep it to yourself. It
- * also writes what each knob does, A-K1.png to A-K4.png: five stops of the knob
- * from all the way down on the left to all the way up on the right, at five
- * seconds over the same five at nine. An eye that is shown only these has to be
- * able to say in one word what the knob is for.
+ * --blind writes one picture of each in the order given, named only by letter:
+ * A.png, how it moves. The upper row is its first second and a half, a fifth of
+ * a second apart, and the lower row the sixteen after, two seconds apart. Until
+ * 27 December an eye was given stills eight seconds apart, and pieces that
+ * hardly moved did well. Nothing in the folder says which letter is which; the
+ * command line does, so keep it to yourself. It also writes what each knob does,
+ * A-K1.png to A-K4.png: five stops of the knob from all the way down on the left
+ * to all the way up on the right, at five seconds over the same five at nine.
  *
  * --turns gives each piece a row: its first six seconds a second apart, then
  * each knob all the way down and all the way up at three seconds. It shows
@@ -109,9 +109,7 @@ if (mode === "--turns") {
   pieces.forEach(({ pattern }, i) => {
     const letter = String.fromCharCode(65 + i);
     const eight = (from: number, apart: number) => Array.from({ length: 8 }, (_, k) => from + k * apart);
-    fs.writeFileSync(path.join(out, `${letter}-one.png`), png(tiled(draw(pattern, [20], 6), 1)));
-    fs.writeFileSync(path.join(out, `${letter}-minute.png`), png(tiled(draw(pattern, eight(4, 8), 3), 8)));
-    fs.writeFileSync(path.join(out, `${letter}-close.png`), png(tiled(draw(pattern, eight(20, 0.5), 3), 8)));
+    fs.writeFileSync(path.join(out, `${letter}.png`), png(tiled(draw(pattern, [...eight(0.1, 0.2), ...eight(3, 2)], 3), 8)));
     pattern.knobs.forEach((_, k) => {
       const { min, max } = pattern.knobs[k];
       const stops = [0, 0.25, 0.5, 0.75, 1].map((u) =>
@@ -125,7 +123,7 @@ if (mode === "--turns") {
       fs.writeFileSync(path.join(out, `${letter}-K${k + 1}.png`), png(tiled([0, 1].flatMap((moment) => stops.map((s) => s[moment])), 5)));
     });
   });
-  console.log(`${pieces.length * 7} pictures in ${out}`);
+  console.log(`${pieces.length * 5} pictures in ${out}`);
 } else {
   const img = tiled(pieces.flatMap(({ pattern, at }) => draw(pattern, [at], numbers["--pitch"])), numbers["--cols"]);
   fs.writeFileSync(out, png(img));

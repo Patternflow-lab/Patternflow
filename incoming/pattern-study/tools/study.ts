@@ -36,20 +36,10 @@
  * name or a plain kind (knobs.ts). And its device twin: patterns/<slug>.h is there, compiles as a
  * module, draws what the JavaScript draws and fits the board (twin.ts).
  *
- * From round BOLD_FROM on (bold.ts, ROUND.md) a pattern is also not too much:
- * how much of the panel is lit, how much light it gives, its colours, how fine
- * it is cut and how fast it moves each have a ceiling, at the opening and at
- * the ends of its knobs. Every knob changes the picture 0.05 and, turned while
- * it runs, the next second 0.03. When it is measured, a pattern is set beside
- * the six newest others and differs from each in two of fabric, layout, colour
- * and speed, fabric or layout among them. There is no way past a bar by
- * writing down why.
- *
- * From round CLEAR_FROM on, and for the older patterns AGAIN names (colour.ts),
- * a pattern's lit LEDs are clear and bright, and each knob does one thing a
- * hand can name: its ends differ from across a room, no quarter of the turn is
- * idle, something goes one way the whole turn, and no two knobs do the same
- * (hand.ts).
+ * From round FLASH_FROM on (flash.ts) a pattern may not flash in a way that can
+ * bring on a seizure. Nothing here judges taste. From round 704 to 728 this
+ * check also had bars on light, colour, speed and likeness, and they came out on
+ * 27 December (ROUND.md). work.ts still prints those readings to look up.
  *
  * The page is index.html and the chunks beside it (page.ts, chunks.ts). A run
  * leaves every pattern in the chunk it is in and puts new ones at the end, so
@@ -65,8 +55,8 @@
  * looked at. Since the rounds turned to crafting one piece at a time, each
  * piece's folder under craft/ keeps one sheet per round that look.ts drew.
  * From 5 December a round crafts one pattern again, a piece held to the rules
- * above and more: works/<slug>/ keeps its notes and a sheet per round, and
- * work.ts says whether it is finished.
+ * above: works/<slug>/ keeps its notes and a sheet per round, and work.ts looks
+ * at it for longer.
  */
 import fs from "node:fs";
 import { createRequire } from "node:module";
@@ -77,9 +67,7 @@ import type * as TS from "typescript";
 import { isStockPanelFrame, parseMatrixAnnotation } from "@/lib/pattern/matrix";
 import { parseRampAnnotation } from "@/lib/pattern/ramp";
 
-import { BOLD, bandLook, boldProblems, fabricOf, held, isStill, layoutOf } from "./bold";
-import { clear, COLOUR, colourProblems } from "./colour";
-import { HAND, handProblems } from "./hand";
+import { deckProblems } from "./draw";
 import { kindOf, KNOB_RULES_FROM, patternKnobProblems, plainOf, roundKnobProblems, SHAPE_FLOOR, type KnobReading } from "./knobs";
 import { AXES, emptyCells } from "./map";
 import { FAMILIES_FILE, listPatterns, loadFamilies, loadPattern, PATTERNS, roundOf, STUDY, type Family, type Pattern } from "./lab";
@@ -258,11 +246,6 @@ function resultOf(pattern: Pattern, measured: Measured, kept: boolean): Result {
       problems.push(`K${i + 1} ${k.name} moves the form ${k.shape.toFixed(3)}, under ${SHAPE_FLOOR}: it recolours the picture, so it is a colour knob and is named one, or it changes what is drawn`);
     });
   }
-  if (measured.bold && held(pattern.code)) {
-    const knobs = pattern.knobs.map((knob, i) => ({ name: knob.name, kind: kindOf(knob.name), response: measured.knobResponse[i], shape: measured.knobShape[i] }));
-    problems.push(...boldProblems(measured.bold, knobs, fabricOf(pattern.code)), ...measured.besideProblems);
-  }
-  if (measured.seen && clear(pattern.code, pattern.slug)) problems.push(...colourProblems(measured.seen.colour, COLOUR), ...handProblems(measured.seen.hands, pattern.knobs.map((k) => k.name)));
   problems.push(...measured.twinProblems);
   const { measures, thirds, knobResponse, knobShape, twin, ms } = measured;
   return { pattern, problems, measures, thirds, knobResponse, knobShape, twin, ms, measured, kept };
@@ -303,7 +286,7 @@ function printGaps(results: Result[]) {
 
 /** The numbers a pattern measures every time the same, timings left out. */
 const numbersOf = (m: Measured) =>
-  JSON.stringify([m.measures, m.thirds, m.knobResponse, m.knobShape, m.twin && [m.twin.gap, m.twin.worstGap, m.twin.response], m.bold, m.seen]);
+  JSON.stringify([m.measures, m.thirds, m.knobResponse, m.knobShape, m.twin && [m.twin.gap, m.twin.worstGap, m.twin.response]]);
 
 const clock = (ms: number) => `${Math.floor(ms / 60000)}m ${String(Math.round((ms % 60000) / 1000)).padStart(2, "0")}s`;
 
@@ -337,23 +320,6 @@ async function main() {
         r.ms.toFixed(1).padEnd(5) +
         r.knobResponse.map((v) => v.toFixed(2)).join(" ").padEnd(21) +
         r.knobShape.map((v) => v.toFixed(2)).join(" "),
-    );
-  }
-
-  for (const r of results.filter((r) => r.measured.bold && (!r.kept || only))) {
-    const b = r.measured.bold!;
-    const f = (v: number[]) => v.map((x) => x.toFixed(2)).join(" ");
-    console.log(
-      `bold ${r.pattern.slug.padEnd(22)}turned live ${f(b.turn)} (${BOLD.turn})  lit ${b.excess.lit.toFixed(2)} light ${b.excess.light.toFixed(2)}  ` +
-        `motion ${b.start.toFixed(2)} then ${b.excess.motion.toFixed(2)}${isStill(b) ? " still" : ""}  ${fabricOf(r.pattern.code) || "no fabric"}, ${layoutOf(b.signature)}${bandLook(b) ? ", one band" : ""}`,
-    );
-  }
-
-  for (const r of results.filter((r) => r.measured.seen && (!r.kept || only))) {
-    const { colour, hands } = r.measured.seen!;
-    console.log(
-      `seen ${r.pattern.slug.padEnd(22)}vivid ${colour.vivid.toFixed(2)} (${COLOUR.vivid}) level ${colour.level.toFixed(2)} (${COLOUR.level}) bright ${colour.bright.toFixed(2)} (${COLOUR.bright}) dull ${colour.dull.toFixed(2)} (${COLOUR.dull} at most)  ` +
-        `far ${hands.map((h) => h.far.toFixed(2)).join(" ")} (${HAND.far})  does ${hands.map((h) => h.does ?? "nothing").join(", ")}`,
     );
   }
 
@@ -393,6 +359,8 @@ async function main() {
   const failed = results.filter((r) => r.problems.length);
   for (const r of failed) for (const p of r.problems) console.log(`FAIL ${r.pattern.slug}: ${p}`);
   for (const p of familyFailures) console.log(`FAIL ${familyFile}: ${p}`);
+  const deckFailures = deckProblems();
+  for (const p of deckFailures) console.log(`FAIL tools/cards.json: ${p}`);
   console.log(`measured ${fresh.size} in ${clock(measuring)}, ${results.length - fresh.size} from measured.jsonl`);
   console.log(`${results.length - failed.length} of ${results.length} patterns pass`);
 
@@ -457,7 +425,7 @@ async function main() {
     pageFailures.push(...oversized());
     for (const p of pageFailures) console.log(`FAIL ${p}`);
   }
-  if (failed.length || familyFailures.length || shelfFailures.length || roundFailures.length || staleFailures.length || pageFailures.length) process.exit(1);
+  if (failed.length || familyFailures.length || deckFailures.length || shelfFailures.length || roundFailures.length || staleFailures.length || pageFailures.length) process.exit(1);
 }
 
 void main();
