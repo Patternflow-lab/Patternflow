@@ -52,7 +52,7 @@ static Doors door, old_;
 static uint32_t seed = 0, cur = 1, ink[EACH * TONES], RB[H_], G_[H_];
 static int32_t k_[4], want[4], open_[RING], vel[RING], hid[RING], paint[RING], sin_[513], z_[SEE + 1], c_[SEE + 1];
 static bool trick[RING];
-static int32_t acc = 0, beat = 7000, at_ = 0, ex = 0, from_ = 0, calm = 5, shut = 0, ey = 0, ev = 0;
+static int32_t acc = 0, beat = 7000, at_ = 0, ex = 0, from_ = 0, lag = 0, calm = 5, shut = 0, ey = 0, ev = 0;
 static bool first = true;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -74,13 +74,14 @@ static void build(uint32_t n) {  // room n, the wall at its end and the doorway 
   const uint32_t i = n & (RING - 1), p = (n - 1) & (RING - 1), pp = (n - 2) & (RING - 1), h = hash(seed + n * 7);
   trick[i] = --calm < 0, hid[i] = open_[i] = vel[i] = 0;
   if (trick[i]) calm = 3 + (int32_t)((h >> 9) & 1u), door.wide[i] = 196 + (int32_t)(h & 15u), door.off[i] = h & 128u ? 240 : -240, door.top[i] = -720 + (int32_t)((h >> 15) & 255u);
-  else door.wide[i] = 236 + (int32_t)(h & 127u), door.off[i] = (((int32_t)((h >> 7) & 255u) - 128) * (440 - door.wide[i])) >> 7, door.top[i] = -840 + (((int32_t)((h >> 15) & 511u) * 7) >> 3);
+  else door.wide[i] = 210 + (int32_t)(h & 127u), door.off[i] = ((h & 128u ? 64 + (int32_t)((h >> 8) & 63u) : -64 - (int32_t)((h >> 8) & 63u)) * (440 - door.wide[i])) >> 7, door.top[i] = -840 + (((int32_t)((h >> 15) & 511u) * 7) >> 3);
   door.kind[i] = KINDS[(h >> 24) & 7u];
   int32_t c = (paint[p] + 1 + (int32_t)((h >> 27) & 3u)) % EACH, l = (int32_t)((h >> 20) % (uint32_t)EACH);
   while (c == paint[p] || c == paint[pp]) c = (c + 1) % EACH;  // neither of the last two rooms
   while (l == c || l == paint[p]) l = (l + 1) % EACH;  // and the door into it is neither this colour nor that of the room before
   paint[i] = c, door.leaf[p] = l;
 }
+static inline int32_t deep() { return k_[1] < 512 ? 2400 - ((k_[1] * 1150) >> 9) : 1250 - (((k_[1] - 512) * 550) >> 9); }  // how long a room is
 static void another(uint32_t i) {  // the door that slammed stays shut, and there is one beside it that nobody had noticed, or a small one in the door itself. If that is the one that slammed, the first opens again
   const int32_t w = door.wide[i], x = door.off[i], t = door.top[i], leaf = door.leaf[i], kind = door.kind[i], room = HALF_ - 50 + (x < 0 ? -x : x) - w, was = hid[i];
   if (was) door.wide[i] = old_.wide[i], door.off[i] = old_.off[i], door.top[i] = old_.top[i], door.leaf[i] = old_.leaf[i], door.kind[i] = old_.kind[i], hid[i] = was > 2 ? was - 2 : was + 2;
@@ -95,14 +96,14 @@ static void slam() {  // the door ahead goes shut, and one that is shut already 
 static void step() {
   const uint32_t i0 = cur & (RING - 1);
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d >> 3; k_[i] += e ? e : (d > 0 ? 1 : 0); }
-  if (trick[i0] && !shut && beat > 15000 && open_[i0] > 2600) slam();
+  if (trick[i0] && !shut && beat > 24000 && open_[i0] > 2600) slam();
   if (shut) {  // you are thrown back a little, stand there, and then the other one opens
-    shut++, beat += (11000 - beat) >> 3;
+    shut++, beat += (13000 - beat) >> 3;
     if (shut == 30 || (open_[i0] == 0 && shut < 30)) shut = 30, ev = 26;  // it hits the frame, and you feel it
     if (shut == 62) another(i0), shut = 0;
   } else beat += PACE;
   ev -= ((ey * 90) >> 8) + ((ev * 40) >> 8), ey += ev;
-  const int32_t when = k_[0] < 0 ? 2500 - ((k_[0] * 27500) >> 8) : 2500 - k_[0] * 1960;  // how far into its room the walk has to be for a door to open
+  const int32_t when = k_[0] < 0 ? -22000 - ((k_[0] * 46000) >> 8) : -22000 - k_[0] * 1870;  // how far into its room the walk has to be for a door to open
   for (int32_t j = 0; j < SEE; j++) {
     const uint32_t i = (cur + (uint32_t)j) & (RING - 1);
     const int32_t on = beat - j * 65536;
@@ -112,8 +113,10 @@ static void step() {
     open_[i] = most(0, open_[i] + vel[i]);
   }
   if (beat >= 65536) from_ = door.off[i0], beat -= 65536, cur++, build(cur + SEE);
-  const int32_t drag = k_[0] < 0 ? mix(195, 235, -k_[0]) : mix(195, 0, k_[0]), a = (beat >> 6) & 1023, turn = a < 512 ? sin_[a] : -sin_[a - 512];  // slow in the middle of a room and quick through the door
-  at_ = clip(beat + ((((turn * drag) >> 8) * 163) >> 8), 0, 65535);
+  const int32_t drag = k_[0] < 0 ? mix(150, 200, -k_[0]) : mix(150, 60, k_[0]), a = ((beat >> 6) + 307) & 1023, turn = (a < 512 ? sin_[a] : -sin_[a - 512]) - sin_[307];  // slow where you come into a room and quick from there on through the door
+  const int32_t to = beat + ((((turn * drag) >> 8) * 163) >> 8), close = 65536 - 40632320 / deep();  // nobody walks into a door: you wait in front of it until it is half open
+  lag += ((open_[cur & (RING - 1)] < 2000 ? most(0, to - close) : 0) - lag) >> 3;
+  at_ = clip(to - lag, 0, 65535);
   const int32_t f = 256 - (at_ >> 8), e = (f * f * (768 - 2 * f)) >> 16;
   ex += ((mix(door.off[cur & (RING - 1)], from_, e) - ex) * 40) >> 8;  // the eye heads for the next doorway
 }
@@ -121,7 +124,7 @@ static void step() {
 void setup() {
   for (int32_t i = 0; i <= 512; i++) { const int32_t v = i * (512 - i); sin_[i] = (int32_t)(((int64_t)v * 65536) / (327680 - v)); }  // Bhaskara's sine, Q14, half a turn in 512
   memset(&door, 0, sizeof(door)), memset(&old_, 0, sizeof(old_)), memset(paint, 0, sizeof(paint));
-  cur = 1, acc = 0, beat = 7000, at_ = ex = from_ = shut = ey = ev = 0, calm = 5, first = true;
+  cur = 1, acc = 0, beat = 7000, at_ = ex = from_ = lag = shut = ey = ev = 0, calm = 5, first = true;
 }
 
 void update(float dt, const InputFrame& input) {
@@ -162,7 +165,7 @@ static void leafed(int32_t a, int32_t b, int32_t along, int32_t len, int32_t top
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t D = k_[1] < 512 ? 2400 - ((k_[1] * 1150) >> 9) : 1250 - (((k_[1] - 512) * 550) >> 9), into = (int32_t)(((uint32_t)at_ * (uint32_t)D) >> 16);  // how long a room is, and how far into this one you are
+  const int32_t D = deep(), into = (int32_t)(((uint32_t)at_ * (uint32_t)D) >> 16);  // how long a room is and how far into this one you are
   const int32_t t3 = (most(0, k_[3] - 16) * 16) / 5, set = least(2, t3 >> 8);
   for (int32_t r = 0; r < EACH; r++) {  // one room is painted over after another
     const int32_t f = clip((t3 - set * 256) * 7 - r * 256, 0, 256);

@@ -40,7 +40,7 @@ const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math
 const ints = (n) => new Int32Array(n);
 const doors = () => ({ wide: ints(RING), off: ints(RING), top: ints(RING), kind: ints(RING), leaf: ints(RING) });
 const newState = () => {
-  const s = { acc: 0, first: 1, k: ints(4), want: ints(4), seed: 0, cur: 1, beat: 7000, at: 0, ex: 0, from: 0, calm: 5, shut: 0, ey: 0, ev: 0, door: doors(), old: doors(), open: ints(RING), vel: ints(RING), hid: ints(RING), trick: ints(RING), paint: ints(RING), sin: ints(513), ink: ints(EACH * TONES), z: ints(SEE + 1), c: ints(SEE + 1), RB: ints(H), G: ints(H) };
+  const s = { acc: 0, first: 1, k: ints(4), want: ints(4), seed: 0, cur: 1, beat: 7000, at: 0, ex: 0, from: 0, lag: 0, calm: 5, shut: 0, ey: 0, ev: 0, door: doors(), old: doors(), open: ints(RING), vel: ints(RING), hid: ints(RING), trick: ints(RING), paint: ints(RING), sin: ints(513), ink: ints(EACH * TONES), z: ints(SEE + 1), c: ints(SEE + 1), RB: ints(H), G: ints(H) };
   for (let i = 0; i <= 512; i++) { const v = i * (512 - i); s.sin[i] = Math.floor((v * 65536) / (327680 - v)); } // Bhaskara's sine, Q14, half a turn in 512
   return s;
 };
@@ -49,13 +49,14 @@ function build(s, n) { // room n, the wall at its end and the doorway in it
   const i = n & (RING - 1), p = (n - 1) & (RING - 1), pp = (n - 2) & (RING - 1), h = hash(s.seed + n * 7), d = s.door;
   s.trick[i] = --s.calm < 0 ? 1 : 0, s.hid[i] = s.open[i] = s.vel[i] = 0;
   if (s.trick[i]) s.calm = 3 + ((h >>> 9) & 1), d.wide[i] = 196 + (h & 15), d.off[i] = h & 128 ? 240 : -240, d.top[i] = -720 + ((h >>> 15) & 255);
-  else d.wide[i] = 236 + (h & 127), d.off[i] = ((((h >>> 7) & 255) - 128) * (440 - d.wide[i])) >> 7, d.top[i] = -840 + ((((h >>> 15) & 511) * 7) >> 3);
+  else d.wide[i] = 210 + (h & 127), d.off[i] = ((h & 128 ? 64 + ((h >>> 8) & 63) : -64 - ((h >>> 8) & 63)) * (440 - d.wide[i])) >> 7, d.top[i] = -840 + ((((h >>> 15) & 511) * 7) >> 3);
   d.kind[i] = KINDS[(h >>> 24) & 7];
   let c = (s.paint[p] + 1 + ((h >>> 27) & 3)) % EACH, l = (h >>> 20) % EACH;
   while (c === s.paint[p] || c === s.paint[pp]) c = (c + 1) % EACH; // neither of the last two rooms
   while (l === c || l === s.paint[p]) l = (l + 1) % EACH; // and the door into it is neither this colour nor that of the room before
   s.paint[i] = c, d.leaf[p] = l;
 }
+const deep = (s) => (s.k[1] < 512 ? 2400 - ((s.k[1] * 1150) >> 9) : 1250 - (((s.k[1] - 512) * 550) >> 9)); // how long a room is
 function another(s, i) { // the door that slammed stays shut, and there is one beside it that nobody had noticed, or a small one in the door itself. If that is the one that slammed, the first opens again
   const d = s.door, o = s.old, w = d.wide[i], x = d.off[i], t = d.top[i], leaf = d.leaf[i], kind = d.kind[i], room = HALF - 50 + Math.abs(x) - w, was = s.hid[i];
   if (was) d.wide[i] = o.wide[i], d.off[i] = o.off[i], d.top[i] = o.top[i], d.leaf[i] = o.leaf[i], d.kind[i] = o.kind[i], s.hid[i] = was > 2 ? was - 2 : was + 2;
@@ -70,14 +71,14 @@ function slam(s) { // the door ahead goes shut, and one that is shut already get
 function step(s) {
   const { k, open, vel } = s, i0 = s.cur & (RING - 1);
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 3 || (d > 0 ? 1 : 0); }
-  if (s.trick[i0] && !s.shut && s.beat > 15000 && open[i0] > 2600) slam(s);
+  if (s.trick[i0] && !s.shut && s.beat > 24000 && open[i0] > 2600) slam(s);
   if (s.shut) { // you are thrown back a little, stand there, and then the other one opens
-    s.shut++, s.beat += (11000 - s.beat) >> 3;
+    s.shut++, s.beat += (13000 - s.beat) >> 3;
     if (s.shut === 30 || (open[i0] === 0 && s.shut < 30)) s.shut = 30, s.ev = 26; // it hits the frame, and you feel it
     if (s.shut === 62) another(s, i0), s.shut = 0;
   } else s.beat += PACE;
   s.ev -= ((s.ey * 90) >> 8) + ((s.ev * 40) >> 8), s.ey += s.ev;
-  const when = k[0] < 0 ? 2500 - ((k[0] * 27500) >> 8) : 2500 - k[0] * 1960; // how far into its room the walk has to be for a door to open
+  const when = k[0] < 0 ? -22000 - ((k[0] * 46000) >> 8) : -22000 - k[0] * 1870; // how far into its room the walk has to be for a door to open
   for (let j = 0; j < SEE; j++) {
     const i = (s.cur + j) & (RING - 1), on = s.beat - j * 65536;
     if (j === 0 && s.shut) { open[i] = Math.max(0, open[i] - 200 - s.shut * 45), vel[i] = 0; continue; }
@@ -86,8 +87,10 @@ function step(s) {
     open[i] = Math.max(0, open[i] + vel[i]);
   }
   if (s.beat >= 65536) s.from = s.door.off[i0], s.beat -= 65536, s.cur++, build(s, s.cur + SEE);
-  const drag = k[0] < 0 ? mix(195, 235, -k[0]) : mix(195, 0, k[0]), a = (s.beat >> 6) & 1023, turn = a < 512 ? s.sin[a] : -s.sin[a - 512]; // slow in the middle of a room and quick through the door
-  s.at = clip(s.beat + ((((turn * drag) >> 8) * 163) >> 8), 0, 65535);
+  const drag = k[0] < 0 ? mix(150, 200, -k[0]) : mix(150, 60, k[0]), a = ((s.beat >> 6) + 307) & 1023, turn = (a < 512 ? s.sin[a] : -s.sin[a - 512]) - s.sin[307]; // slow where you come into a room and quick from there on through the door
+  const to = s.beat + ((((turn * drag) >> 8) * 163) >> 8), close = 65536 - div(40632320, deep(s)); // nobody walks into a door: you wait in front of it until it is half open
+  s.lag += ((open[s.cur & (RING - 1)] < 2000 ? Math.max(0, to - close) : 0) - s.lag) >> 3;
+  s.at = clip(to - s.lag, 0, 65535);
   const f = 256 - (s.at >> 8), e = (f * f * (768 - 2 * f)) >> 16;
   s.ex += ((mix(s.door.off[s.cur & (RING - 1)], s.from, e) - s.ex) * 40) >> 8; // the eye heads for the next doorway
 }
@@ -106,7 +109,7 @@ export function update(dt, input, params) {
 }
 export function draw(display, params) {
   const s = params.st, { z, c, RB, G, ink, paint, door, old, sin, hid, k } = s;
-  const D = k[1] < 512 ? 2400 - ((k[1] * 1150) >> 9) : 1250 - (((k[1] - 512) * 550) >> 9), into = Math.floor((s.at * D) / 65536); // how long a room is, and how far into this one you are
+  const D = deep(s), into = Math.floor((s.at * D) / 65536); // how long a room is and how far into this one you are
   const t3 = (Math.max(0, k[3] - 16) * 16) / 5 | 0, set = Math.min(2, t3 >> 8);
   for (let r = 0; r < EACH; r++) { // one room is painted over after another
     const f = clip((t3 - set * 256) * 7 - r * 256, 0, 256);
