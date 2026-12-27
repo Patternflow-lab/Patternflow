@@ -26,12 +26,12 @@ const W = 64, H = 128, TICK = 16667, Q = 16384, N = 12, EDGE = 8, ROW = W + EDGE
 const LONG = [9, 8, 10, 7, 9, 8, 10, 8, 9, 7, 10, 9]; // how long each ribbon is, in its own widths
 const KINDS = 5, SET = 1 + KINDS * 3, SETS = 5, PAINT = [ // the ground, then the three stripes of five ribbons
   0x2430b0, 0xff4c78, 0xffa0b8, 0xffffff, 0xffc02c, 0xffe890, 0xff7030, 0x20c8b8, 0xa8f8e0, 0xffffff, 0xff7038, 0xffb880, 0xfff0d0, 0x58a8ff, 0xb8e0ff, 0xffffff,
-  0xffc0d0, 0x2234b4, 0x58b0ff, 0xffffff, 0xf02c48, 0xff9448, 0xfff0c0, 0x088a88, 0x68e0bc, 0xffffff, 0xffb820, 0xfff2b0, 0xff6a50, 0x7a38c8, 0xc890ff, 0xffffff,
-  0xb0f0dc, 0xff4468, 0xff98a8, 0xffffff, 0x2a3cc0, 0x7098ff, 0xe0f0ff, 0xffa820, 0xffe070, 0xffffff, 0x088070, 0x30c098, 0xf0ffc0, 0x8434c0, 0xd088f0, 0xffffff,
-  0xffd45c, 0x2838b8, 0x6088ff, 0xffffff, 0xf03058, 0xff88a0, 0xffffff, 0x108878, 0x60d0a8, 0xffffff, 0xff7a24, 0xffc080, 0xffffff, 0x6828a8, 0xb878e8, 0xffffff,
+  0xa01848, 0xffa0b0, 0xffd8d8, 0xffffff, 0xffb82c, 0xffe48c, 0xff6838, 0x30b8c8, 0xa0f0e8, 0xffffff, 0xff7040, 0xffb088, 0xfff0d0, 0x6880ff, 0xb8c4ff, 0xffffff,
+  0x48b8e8, 0xf03860, 0xff90a8, 0xffffff, 0xffc830, 0xfff0a0, 0xffffff, 0x2030a0, 0x5870f0, 0xffffff, 0xff6830, 0xffb078, 0xfff0d0, 0x8030b0, 0xc880f0, 0xffffff,
+  0xff7890, 0x2838b8, 0x58a0ff, 0xffffff, 0xffc438, 0xfff0a0, 0xffffff, 0x088888, 0x58d8c0, 0xffffff, 0xd01848, 0xff5868, 0xffe0d8, 0x7030b8, 0xb878f0, 0xffffff,
   0x5a1c8c, 0xff5a48, 0xffa878, 0xffe8c8, 0xffb82c, 0xffe68c, 0xffffff, 0xff70b0, 0xffc0dc, 0xffffff, 0x38b8f0, 0xa8e8ff, 0xffffff, 0x40d0a0, 0xb8ffd8, 0xffffff,
 ];
-const AIM = 34, SNAP = 20, OUT = 54, LUT = 128;
+const AIM = 34, SNAP = 20, OUT = 66, RELAY = 120, LUT = 128;
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
@@ -39,7 +39,7 @@ const ints = (n) => new Int32Array(n);
 const root = (n) => Math.floor(Math.sqrt(n));
 const newState = () => {
   const s = { acc: 0, first: 1, k: ints(4), want: ints(4), seed: 1, next: 0, burst: 0, tapped: 0, order: ints(N), sin: ints(1026), arc: ints(258), hyp: ints(258), lut: ints(KINDS * LUT), line: ints(W), col: ints(ROW), r: 0, a: 0,
-    reel: Array.from({ length: N }, () => ({ x: 0, y: 0, head: 0, bow: 1, cx: 0, cy: 0, at: 0, last: 0, side: 1, face: 1, phase: 0, age: 0, grow: 0, lift: 0, go: 0, way: 0, c: 0, ex: 0, ey: 0, eh: 0, out: 0, in: 0, tx: 0, ty: 0, from: 0, by: 0, was: new Uint8Array(ROW * EDGE) })) };
+    reel: Array.from({ length: N }, () => ({ x: 0, y: 0, head: 0, bow: 1, tight: 0, cx: 0, cy: 0, at: 0, last: 0, side: 1, face: 1, phase: 0, age: 0, grow: 0, lift: 0, go: 0, wait: 0, way: 0, c: 0, ex: 0, ey: 0, eh: 0, out: 0, in: 0, tx: 0, ty: 0, from: 0, by: 0, was: new Uint8Array(ROW * EDGE) })) };
   for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[1024 - i] = -v; }
   s.sin[1024] = 0, s.sin[1025] = s.sin[1];
   for (let i = 0; i <= 257; i++) s.arc[i] = (i * (8192 + (((256 - i) * 2847) >> 8))) >> 8, s.hyp[i] = root((65536 + i * i) * 4096);
@@ -62,8 +62,9 @@ function polar(s, x, y) { // how far off and which way round, 65536 to a turn
 const broad = (s) => { const k = s.k[1]; return k < 512 ? 896 - (k >> 1) : 640 - (((k - 512) * 11) >> 4); }; // how wide a ribbon is, 64ths of an LED
 const many = (s) => { const k = s.k[1]; return k < 512 ? 3 + ((k * 2 + 256) >> 9) : 5 + (((k - 512) * 6 + 256) >> 9); };
 const winds = (l, w) => root(div(l * 4096, w) * 5215) * 8; // how many times round a length goes, 65536 to a turn
+const long = (s, i, w) => (w * LONG[i] * (208 + Math.min(48, (s.k[1] * 3) >> 5))) >> 8; // and how long, a little stubbier when there are few
 const wide = (s, r) => Math.max(40, (broad(s) * r.grow) >> 8);
-const bend = (r, w, k) => { const c = div((((k + 256) * 125) >> 4) * 64, w); return c < 13 ? 0 : c * r.bow; }; // how much its way turns in an LED
+const bend = (r, w, k) => { const c = div((((k + 256) * (r.tight ? 237 - (Math.max(0, k) >> 2) : 125)) >> 4) * 64, w); return c < 13 ? 0 : c * r.bow; }; // how much its way turns in an LED
 function track(s, r, l, p) { // where the ribbon is this far along, which way it heads, and the middle of the bend it lies on
   const c = r.c, h = r.head;
   if (!c) { p.x = r.x + ((cosine(s, h) * l) >> 14), p.y = r.y + ((sine(s, h) * l) >> 14), p.h = h; return p; }
@@ -74,47 +75,53 @@ function track(s, r, l, p) { // where the ribbon is this far along, which way it
 }
 const A = {}, B = {}, M = {};
 function lay(s, r, i, k) { // its way across, from the coil it is, along the line it means to go whatever the bend
-  const w = wide(s, r), L = w * LONG[i], f = (winds(L, w) * w) >> 16;
+  const w = wide(s, r), L = long(s, i, w), f = (winds(L, w) * w) >> 16;
   r.c = bend(r, w, k), r.head = r.way - ((r.c * L) >> 7);
   r.x = r.cx - r.side * ((cosine(s, r.head + Q) * f) >> 14), r.y = r.cy - r.side * ((sine(s, r.head + Q) * f) >> 14);
   const e = track(s, r, L, A);
   r.ex = e.x - r.side * ((cosine(s, e.h + Q) * f) >> 14), r.ey = e.y - r.side * ((sine(s, e.h + Q) * f) >> 14), r.eh = e.h; // and the coil it will be
 }
-const size = (s, i) => { const w = broad(s); return ((winds(LONG[i] * w, w) * w) >> 16) + (w >> 1); };
+const size = (s, i) => { const w = broad(s); return ((winds(long(s, i, w), w) * w) >> 16) + (w >> 1); };
 const over = (v, m, n) => Math.max(0, m - v, v - (n * 64 - m));
 function crowd(s, i, x, y) { // how badly a coil put down here would lie over the others, or off the panel
-  const R = size(s, i), m = Math.min(1200, R >> 1);
+  const R = size(s, i), m = Math.min(1500, (R * 7) >> 3);
   let cost = (over(x, m, W) + over(y, m, H)) * 4;
   for (let j = 0; j < N; j++) {
     const o = s.reel[j];
     if (j === i || !o.grow) continue;
-    const dx = Math.abs((o.phase ? o.tx : o.cx) - x), dy = Math.abs((o.phase ? o.ty : o.cy) - y), d = Math.max(dx, dy) + ((Math.min(dx, dy) * 3) >> 3), near = R + size(s, j);
+    const dx = Math.abs((o.phase ? o.tx : o.cx) - x), dy = Math.abs((o.phase ? o.ty : o.cy) - y), d = Math.max(dx, dy) + ((Math.min(dx, dy) * 3) >> 3), near = R + size(s, j) + 640;
     if (d < near) cost += (near - d) * 3;
   }
   return cost;
 }
 function look(s, i) { // round for the best way to roll
   const r = s.reel[i], turn = roll(s) & 4095;
-  let best = 1e9, way = 0, bow = 1;
-  for (let q = 0; q < 48; q++) {
-    r.way = r.last + (((q >> 1) * 8192) / 3 | 0) + turn, r.bow = q & 1 ? 1 : -1;
+  let best = 1e9, way = 0, how = 0;
+  for (let q = 0; q < 128; q++) {
+    r.way = r.last + (q >> 2) * 2048 + turn, r.bow = q & 1 ? 1 : -1, r.tight = (q >> 1) & 1;
     lay(s, r, i, 0);
-    const half = track(s, r, (wide(s, r) * LONG[i]) >> 1, B), cost = (roll(s) & 511) + crowd(s, i, r.ex, r.ey) + over(half.x, 0, W) + over(half.y, 0, H);
-    if (cost < best) best = cost, way = r.way, bow = r.bow, r.tx = r.ex, r.ty = r.ey;
+    const half = track(s, r, long(s, i, wide(s, r)) >> 1, B), cost = (roll(s) & 511) + crowd(s, i, r.ex, r.ey) + (over(half.x, 640, W) + over(half.y, 640, H));
+    if (cost < best) best = cost, way = r.way, how = q, r.tx = r.ex, r.ty = r.ey;
   }
-  r.way = way, r.bow = bow, lay(s, r, i, s.k[2]);
+  r.way = way, r.bow = how & 1 ? 1 : -1, r.tight = (how >> 1) & 1, lay(s, r, i, s.k[2]);
   r.phase = 1, r.age = 0, r.from = r.at, r.by = ((r.head - r.side * Q - r.at + 32768) & 65535) - 32768;
   let j = 0; while (s.order[j] !== i) j++;
   for (; j < N - 1; j++) s.order[j] = s.order[j + 1];
   s.order[N - 1] = i; // and it is over all the others now
 }
-function letGo(s) { // a twist, and every one of them springs out flat
+function letGo(s) { // it runs down the panel, or up it, from each one to the next
+  const up = roll(s) & 1, n = many(s);
   for (let i = 0; i < N; i++) {
-    const r = s.reel[i];
-    if (r.grow < 256 || r.go) continue;
-    if (r.phase < 2) look(s, i); else r.from = r.out, r.by = r.in, r.phase = 3, r.age = -SNAP;
-    r.go = 1 + (roll(s) & 63);
+    const r = s.reel[i]; let before = 0;
+    if (r.grow < 256 || r.go || r.wait) continue;
+    for (let j = 0; j < N; j++) { const o = s.reel[j]; if (o.grow && (up ? o.cy > r.cy || (o.cy === r.cy && j < i) : o.cy < r.cy || (o.cy === r.cy && j < i))) before++; }
+    r.wait = 1 + div(before * RELAY, n);
   }
+}
+function spring(s, i) { // a twist, and it springs out flat
+  const r = s.reel[i];
+  if (r.phase < 2) look(s, i); else r.from = r.out, r.by = r.in, r.phase = 3, r.age = -SNAP;
+  r.go = 1 + (roll(s) & 31);
 }
 function rest(r, x, y, at, last) { r.cx = x, r.cy = y, r.at = r.from = at, r.last = last & 65535, r.phase = r.age = r.go = 0; }
 function step(s) {
@@ -131,12 +138,13 @@ function step(s) {
   for (let i = 0; i < N; i++) {
     const r = reel[i];
     if (i < n && !r.grow) { // a new one turns up where there is most room
-      const m = Math.min(1200, size(s, i) >> 1); let best = 1e9;
+      const m = Math.min(1500, (size(s, i) * 7) >> 3); let best = 1e9;
       for (let q = 0; q < 24; q++) { const v = roll(s), x = m + (v & 0xffff) % (W * 64 - 2 * m), y = m + (v >>> 16) % (H * 64 - 2 * m), c = crowd(s, i, x, y); if (c < best) best = c, r.cx = x, r.cy = y; }
       const v = roll(s); r.side = v & 0x1000000 ? 1 : -1, r.face = 1, r.lift = 0, rest(r, r.cx, r.cy, v & 65535, v >>> 8), r.age = (v >>> 25) & 31;
     }
     r.grow = clip(r.grow + (i < n ? 8 : -8), 0, 256);
     if (!r.grow) continue;
+    if (r.wait && !--r.wait) spring(s, i);
     r.age++;
     if (r.phase) lay(s, r, i, k[2]);
     if (r.phase === 1) { // a twist to wind itself tight, and round to the way it will go
@@ -148,8 +156,10 @@ function step(s) {
       if (r.age >= whole) r.face = -r.face, rest(r, r.ex, r.ey, r.eh + r.side * Q, r.eh);
     } else if (r.phase === 3) {
       const t = ease(div(r.age * Q, OUT)); r.out = r.from + (((Q - r.from) * t) >> 14), r.in = r.by - ((r.by * t) >> 14);
-      if (r.age === OUT && crowd(s, i, r.cx, r.cy) < crowd(s, i, r.tx, r.ty)) r.from = 1, r.tx = r.cx, r.ty = r.cy; else if (r.age === OUT) r.from = 0; // it winds in from whichever end leaves it more room
-      if (r.age >= OUT + 40 + r.go) r.phase = r.from ? 4 : 5, r.age = 0;
+      if (r.age >= OUT + r.go + (((k[0] + 256) * 15) >> 6)) { // it winds in from whichever end leaves it more room
+        r.phase = 5, r.age = 0;
+        if (crowd(s, i, r.cx, r.cy) < crowd(s, i, r.tx, r.ty)) r.phase = 4, r.tx = r.cx, r.ty = r.cy;
+      }
     } else if (r.phase === 4) {
       r.out = Q - ease(div(r.age * Q, run)), r.in = 0;
       if (!r.out) rest(r, r.cx, r.cy, r.head - r.side * Q, r.head);
@@ -196,7 +206,7 @@ export function draw(display, params) {
     const r = reel[s.order[i]], id = s.order[i];
     r.parts = [];
     if (!r.grow) continue;
-    const w = wide(s, r), L = w * LONG[id];
+    const w = wide(s, r), L = long(s, id, w);
     r.near = 0;
     if (r.phase < 2) coil(r, w, r.cx, r.cy, r.at, L, r.face);
     else {
