@@ -21,7 +21,7 @@
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
 const W = 64, H = 128, TICK = 8333, MOST = 14, HUES = 5, TURN = 420; // a tick is in microseconds, 120 a second; balls at most; colours of ball; ticks between one turning over and the next
-const COUNT = [4, 8, 9, 10, 11, 12, 13, 14], ROUND = [1180, 860, 815, 780, 750, 720, 690, 670], FIT = [300, 230, 330, 256, 200, 280, 220, 310]; // how many balls, how wide they are from the middle, 64ths of an LED, and how much of that each one is, 256ths
+const COUNT = [4, 8, 9, 10, 11, 12, 13, 14], ROUND = [1180, 860, 815, 780, 745, 710, 670, 635], FIT = [300, 230, 330, 256, 310, 220, 280, 200]; // how many balls, how wide they are from the middle, 64ths of an LED, and how much of that each one is, 256ths
 const DARK = 0x100030, SETS = [ // the ground at the top and at the foot, and five balls, each from its bright side to its far side
   { ground: [0x2a10a8, 0x7a1098], ball: [[0xfff080, 0xff9020, 0xd01058], [0xb8ffe8, 0x18c0e8, 0x2038c8], [0xffd0e0, 0xff4898, 0x8818c0], [0xf0ff80, 0x38d070, 0x007888], [0xffffff, 0xc0a8ff, 0x5838d8]] },
   { ground: [0xc01078, 0xf03068], ball: [[0xffffa0, 0xffc820, 0xe86018], [0xc8fff8, 0x20c0f0, 0x2830c0], [0xffe0ff, 0xb868ff, 0x5820c8], [0xf0ffa0, 0x40d880, 0x007890], [0xffffff, 0xe0e0ff, 0x8068e0]] },
@@ -104,7 +104,7 @@ export function update(dt, input, params) {
   while (s.acc >= TICK) s.acc -= TICK, step(s);
 }
 const deep = ints(W), next = ints(W), who = ints(W), edge = ints(W), shade = ints(W); // one row of LEDs: how deep each is in the ball it is deepest in, and in the one after that, which ball, how far inside its rim, 64ths of an LED, and the shadow there
-const wr = ints(MOST), inv = ints(MOST), rim = ints(MOST), seam = ints(MOST);
+const wr = ints(MOST), inv = ints(MOST), rim = ints(MOST), seam = ints(MOST), high = ints(MOST);
 export function draw(display, params) {
   const s = params.st, { x: X, y: Y, r: R, ramp } = s;
   if (s.tone !== s.k[3]) s.tone = s.k[3], paint(s);
@@ -115,6 +115,8 @@ export function draw(display, params) {
     for (let i = 0; i < MOST; i++) if (R[i]) {
       const r = wr[i] + 32, cx = X[i] >> 4, dy = cy - (Y[i] >> 4);
       if (dy < r && dy > -r) {
+        const b = ((dy * inv[i]) >> 14) + 28;
+        high[i] = b * b; // how far below its bright spot this row is, squared
         const e = r * r - dy * dy, h = root(e, 1024), z = Math.min(W - 1, (cx + h) >> 6);
         for (let q = Math.max(0, (cx - h) >> 6); q <= z; q++) {
           const dx = q * 64 + 32 - cx, p = (e - dx * dx) >> 6;
@@ -134,7 +136,7 @@ export function draw(display, params) {
       let v = 0;
       if (n < 64) v = shade[q] ? blend(s.ground[y], DARK, (Math.min(256, shade[q]) * 150) >> 8) : s.ground[y];
       if (i >= 0) {
-        const a = (((q * 64 + 32 - (X[i] >> 4)) * inv[i]) >> 14) + 22, b = (((cy - (Y[i] >> 4)) * inv[i]) >> 14) + 28, d = a * a + b * b; // from the bright spot up and to the left, 64ths of the ball
+        const a = (((q * 64 + 32 - (X[i] >> 4)) * inv[i]) >> 14) + 22, d = a * a + high[i]; // from the bright spot up and to the left, 64ths of the ball
         let t = (d * 7) >> 8;
         if (n < 200 && t > 120) t -= ((200 - n) * (t - 120)) >> 8; // some light comes round the far side
         let c = ramp[(i % HUES) * 64 + (clip(t, 0, 255) >> 2)];

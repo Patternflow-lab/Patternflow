@@ -34,7 +34,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 8333, MOST = 14, HUES = 5, TURN = 420;  // a tick is in microseconds, 120 a second; balls at most; colours of ball; ticks between one turning over and the next
-constexpr int32_t COUNT[8] = {4, 8, 9, 10, 11, 12, 13, 14}, ROUND[8] = {1180, 860, 815, 780, 750, 720, 690, 670}, FIT[8] = {300, 230, 330, 256, 200, 280, 220, 310};  // how many balls, how wide they are from the middle, 64ths of an LED, and how much of that each one is, 256ths
+constexpr int32_t COUNT[8] = {4, 8, 9, 10, 11, 12, 13, 14}, ROUND[8] = {1180, 860, 815, 780, 745, 710, 670, 635}, FIT[8] = {300, 230, 330, 256, 310, 220, 280, 200};  // how many balls, how wide they are from the middle, 64ths of an LED, and how much of that each one is, 256ths
 constexpr uint32_t DARK = 0x100030;
 struct Set { uint32_t ground[2], ball[HUES][3]; };
 constexpr Set SETS[3] = {  // the ground at the top and at the foot, and five balls, each from its bright side to its far side
@@ -50,7 +50,7 @@ static uint32_t ramp[HUES * 64], ground[H_], seed = 0, count_ = 0;
 static int32_t k_[4], want[4], x_[MOST], y_[MOST], vx[MOST], vy[MOST], r_[MOST], in_[MOST], press[MOST];
 static int32_t acc = 0, turn = 0, over = 0, side = 1, left = 0, rest = 0, tone = -1;
 static int32_t deep[W_], next_[W_], who[W_], edge[W_], shade[W_];  // one row of LEDs: how deep each is in the ball it is deepest in, and in the one after that, which ball, how far inside its rim, 64ths of an LED, and the shadow there
-static int32_t wr[MOST], inv[MOST], rim[MOST], seam[MOST];
+static int32_t wr[MOST], inv[MOST], rim[MOST], seam[MOST], high[MOST];
 static bool first = true;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -172,6 +172,8 @@ void draw() {
     for (int32_t i = 0; i < MOST; i++) if (r_[i]) {
       const int32_t r = wr[i] + 32, cx = x_[i] >> 4, dy = cy - (y_[i] >> 4);
       if (dy < r && dy > -r) {
+        const int32_t b = ((dy * inv[i]) >> 14) + 28;
+        high[i] = b * b;  // how far below its bright spot this row is, squared
         const int32_t e = r * r - dy * dy, h = root(e, 1024), z = imin(W_ - 1, (cx + h) >> 6);
         for (int32_t q = imax(0, (cx - h) >> 6); q <= z; q++) {
           const int32_t dx = q * 64 + 32 - cx, p = (e - dx * dx) >> 6;
@@ -193,7 +195,7 @@ void draw() {
       uint32_t v = 0;
       if (n < 64) v = shade[q] ? blend(ground[y], DARK, (imin(256, shade[q]) * 150) >> 8) : ground[y];
       if (i >= 0) {
-        const int32_t a = (((q * 64 + 32 - (x_[i] >> 4)) * inv[i]) >> 14) + 22, b = (((cy - (y_[i] >> 4)) * inv[i]) >> 14) + 28, d = a * a + b * b;  // from the bright spot up and to the left, 64ths of the ball
+        const int32_t a = (((q * 64 + 32 - (x_[i] >> 4)) * inv[i]) >> 14) + 22, d = a * a + high[i];  // from the bright spot up and to the left, 64ths of the ball
         int32_t t = (d * 7) >> 8;
         if (n < 200 && t > 120) t -= ((200 - n) * (t - 120)) >> 8;  // some light comes round the far side
         uint32_t c = ramp[(i % HUES) * 64 + (clip(t, 0, 255) >> 2)];
