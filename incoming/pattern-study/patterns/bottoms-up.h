@@ -68,7 +68,7 @@ static int16_t heavy[CELLS], u_[CELLS], v_[CELLS], om[NODES], om2[NODES];  // ho
 static int32_t psi[NODES];  // and the stream that makes
 static int8_t lo_[NY], hi_[NY], nl[MY], nh[MY];  // the cells and the corners inside the glass
 static int32_t k_[4], want[4], vol[KINDS], aim[KINDS], goal[KINDS], lean[KINDS], mood[KINDS - 1], order[KINDS - 1];  // how much there is of each, how much has been poured, how much is going to be, and what it is helped by
-static int16_t out[33], where_[33];
+static int16_t out[16], where_[16];
 static uint32_t pal[INKS], cup[KINDS];
 static uint32_t seed = 1;
 static int32_t shape = 999, room = 0, rim_ = 0, floor_ = 0, acc = 0, beat = 0, phase = 0, clock_ = 0, what = 0, head = 0, tail = 0, gap = 0, sink = 0, stir = 0, hand = 1, top_ = 40, sway = 0, swing = 0, tip = 0, lift = 0, side = 0, turn = 0, brink = 0;
@@ -150,11 +150,11 @@ static void recipe() {  // the next one: a little more of this and less of that,
   const uint32_t h = roll(), t = h % 5;
   for (int32_t j = 0; j < KINDS - 1; j++) order[j] = j + 1, mood[j] = 208 + (int32_t)((h >> (4 * j + 4)) & 15) * 6, aim[j + 1] = 0;
   if (h & 256) order[t] = (int32_t)t + 2, order[t + 1] = (int32_t)t + 1;
-  phase = clock_ = what = turn = 0, gap = 1;
+  phase = clock_ = what = turn = gap = 0;
 }
 static void over() { phase = 2, turn = what = stir = 0; }
 static void spill() {  // what has gone over the rim, and where: which colour there was most of, and how much came
-  for (int32_t i = 31; i; i--) out[i] = out[i - 1], where_[i] = where_[i - 1];
+  for (int32_t i = 15; i; i--) out[i] = out[i - 1], where_[i] = where_[i - 1];
   out[0] = 0;
   if (!sink) return;
   const int32_t y = rim_ >> 1;
@@ -168,7 +168,7 @@ static void bar() {  // what the barman does next
   int32_t sum = 0;
   clock_++, sink = 0;
   for (int32_t j = 1; j < KINDS; j++) sum += aim[j];
-  if (tapped && phase < 2 && sum * 5 > room) over();  // there has to be something in it
+  if (tapped && phase < 2) over();
   tapped = false;
   for (int32_t j = 1; j < KINDS; j++) if (aim[j] > goal[j]) aim[j] = imax(goal[j], aim[j] - 3);
   if (phase == 0) {
@@ -193,10 +193,10 @@ static void bar() {  // what the barman does next
   }
   if (phase == 2) {  // and over it goes: half way round, held there while it comes out, and the rest of the way
     const int32_t n = ++turn;
-    tip = hand * (n < 24 ? (ease(n, 24) * 11) >> 5 : n < 42 ? 22528 + ((n - 24) * 10240) / 18 : 32768 + (ease(n - 42, 24) >> 1)), lift = n < 42 ? ease(imin(n, 18), 18) >> 4 : 4096 - (ease(n - 42, 24) >> 4), side = (-9 * sine(tip)) >> 6;
+    tip = hand * (n < 24 ? (ease(n, 24) * 11) >> 5 : n < 40 ? 22528 + (n - 24) * 640 : 32768 + (ease(n - 40, 18) >> 1)), lift = n < 40 ? ease(imin(n, 18), 18) >> 4 : 4096 - (ease(n - 40, 18) >> 4), side = (-9 * sine(tip)) >> 6;
     sink = -imax(0, ((-sine(tip + 16384) - 6000) * 5) >> 6);
     for (int32_t j = 1; j < KINDS; j++) aim[j] = vol[j] / 255;
-    if (n > 65) recipe(), tip = lift = side = 0;
+    if (n > 57) recipe(), tip = lift = side = 0;
   }
   aim[0] = room;
   for (int32_t j = 1; j < KINDS; j++) aim[0] -= aim[j];
@@ -309,7 +309,7 @@ void setup() {
   wave_[1024] = 0, wave_[1025] = wave_[1];
   for (int32_t i = 0; i < CELLS; i++) now[i] = then_[i] = Cell{}, heavy[i] = u_[i] = v_[i] = 0;
   for (int32_t i = 0; i < NODES; i++) om[i] = om2[i] = 0, psi[i] = 0;
-  for (int32_t i = 0; i < 33; i++) out[i] = where_[i] = 0;
+  for (int32_t i = 0; i < 16; i++) out[i] = where_[i] = 0;
   shape = 999, tapped = false, acc = beat = phase = clock_ = what = head = tail = gap = sink = stir = sway = swing = tip = lift = side = turn = brink = 0, hand = 1, top_ = 40;
 }
 
@@ -338,12 +338,12 @@ void update(float dt, const InputFrame& input) {
 }
 
 static inline void put(int32_t x, int32_t y, uint32_t c) { PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c); }
-static uint32_t liquid(int32_t gx, int32_t gy) {  // the colour of the drink there, and between two of them for as long as it takes
-  const int32_t hx = (gx >> 1) - 128, hy = (gy >> 1) - 128;
-  const Cell* s = now + (hy >> 8) * NX + (hx >> 8);
+static inline uint32_t liquid(int32_t ga, int32_t gb) {  // the colour of the drink there, and between two of them for as long as it takes
+  ga -= 64 << 9, gb -= 64 << 9;  // a cell is two LEDs
+  const Cell* const s = now + (gb >> 17) * NX + (ga >> 17);
   uint32_t all = s[0].has | s[1].has | s[NX].has | s[NX + 1].has;
   if (one(all)) return cup[all ? low(all) : 0];
-  const int32_t fx = hx & 255, fy = hy & 255, w3 = (fx * fy) >> 8, w1 = fx - w3, w2 = fy - w3, w0 = 256 - fx - w2;
+  const int32_t fx = (ga >> 9) & 255, fy = (gb >> 9) & 255, w3 = (fx * fy) >> 8, w1 = fx - w3, w2 = fy - w3, w0 = 256 - fx - w2;
   int32_t n = 0, p = 0, big = 0, next = 0;
   for (; all; all &= all - 1) {
     const int32_t j = low(all), q = s[0].q[j] * w0 + s[1].q[j] * w1 + s[NX].q[j] * w2 + s[NX + 1].q[j] * w3;
@@ -364,27 +364,26 @@ void draw() {
   const int32_t land = top_ * 2 + 1, shade = 20 - (lift >> 9);
   bool wet = false;
   int16_t ripple[W_];
-  for (int32_t i = 0; i < 31; i++) if (out[i]) wet = true;
-  if (wet) for (int32_t x = 0; x < W_; x++) ripple[x] = (int16_t)(sine(x * 1500) >> 9);
+  for (int32_t i = 0; i < 15; i++) if (out[i]) wet = true;
+  if (wet) for (int32_t x = 0; x < W_; x++) ripple[x] = (int16_t)(sine(x * 1500 + turn * 900) >> 8);
   for (int32_t y = 0; y < H_; y++) {
     const uint32_t wall = y >= 104 ? pal[TABLE - 1] : pal[SKY - 1];
-    const int32_t far = y > 112 && y < 118 ? 2 * shade - iabs(2 * y - 230) * 2 : 0, dy = y * 256 + 128 - oy, sheet = wet && y >= brink ? sine(y * 1100 + turn * 5000) >> 5 : 0;
-    const bool falls = wet && y >= brink, pours = what && y >= tail && y < head && y <= land;
+    const int32_t far = y > 112 && y < 118 ? 2 * shade - iabs(2 * y - 230) * 2 : 0, dy = y * 256 + 128 - oy, sheet = wet && y >= brink ? sine(y * 1900 - turn * 7000) >> 5 : 0;
+    const bool falls = wet && y >= brink, plain = !falls && far <= 0, pours = what && y >= tail && y < head && y <= land;
     const int32_t thin = pours ? 1100 + (sine(y * 1300 - clock_ * 6000) >> 6) - y * 3 - imax(0, 6 - (head - y)) * 130 : 0, mid = pours ? 8192 + (sine(y * 500 - clock_ * 2500) >> 6) : 0;
-    int32_t ga = (128 - ox) * cs + dy * sn, gb = dy * cs - (128 - ox) * sn;
+    int32_t ga = (128 - ox) * cs + dy * sn + 8064 * 256, gb = dy * cs - (128 - ox) * sn + 16256 * 256;  // where in it this LED is, 65536ths
     for (int32_t x = 0; x < W_; x++, ga += cs * 256, gb -= sn * 256) {
-      const int32_t gx = 8192 + (ga >> 8), gy = 16384 + (gb >> 8), mx = (gx - 128) >> 8, my = (gy - 128) >> 8;
-      const bool on = (uint32_t)mx < W_ - 1 && (uint32_t)my < H_ - 1;
-      const uint8_t* m = map_ + my * W_ + mx;
-      const int32_t m0 = on ? m[0] : SKY | SAME;
+      const uint8_t* const m = map_ + (gb >> 16) * W_ + (ga >> 16);
+      const int32_t m0 = (uint32_t)ga < (W_ - 1) << 16 && (uint32_t)gb < (H_ - 1) << 16 ? m[0] : SKY | SAME;
       uint32_t c;
-      if (m0 == (WET | SAME)) c = liquid(gx, gy);
+      if (m0 == (WET | SAME)) c = liquid(ga, gb);
+      else if (plain && m0 == (SKY | SAME)) c = wall;
       else {
         uint32_t back = iabs(2 * x + 1 - W_) < far ? dark : wall;
         if (falls) {  // what is on its way down from the rim
-          const int32_t z = (y - brink) * 64 + ripple[x], i = z >> 8, e = z & 255;
-          if (z >= 0 && i < 31 && out[i]) {
-            const int32_t wide = (((out[i] & 1023) * (256 - e) + (out[i + 1] & 1023) * e) * 210) >> 8, g = clip(wide - iabs(x * 256 + 128 - where_[i] + sheet), 0, 256);
+          const int32_t z = (y - brink) * 44 + ripple[x], i = z >> 8, e = z & 255;
+          if (z >= 0 && i < 15 && out[i]) {
+            const int32_t wide = (((out[i] & 1023) * (256 - e) + (out[i + 1] & 1023) * e) * (210 - i * 14)) >> 8, g = clip(wide - iabs(x * 256 + 128 - where_[i] + sheet), 0, 256);
             if (g) back = mix(back, cup[out[i] >> 10], (uint32_t)g);
           }
         }
@@ -395,10 +394,10 @@ void draw() {
           const int32_t a[4] = {m0 & 127, m[1] & 127, m[W_] & 127, m[W_ + 1] & 127};
           uint32_t ink[6] = {0, back, 0, pal[GLASS - 1], 0, pal[3]};
           const uint32_t any = (1u << a[0]) | (1u << a[1]) | (1u << a[2]) | (1u << a[3]);
-          if (any & ((1u << WET) | (1u << SHINE))) { ink[WET] = liquid(gx, gy); if (any & (1u << SHINE)) ink[SHINE] = mix(ink[WET], 0xffffff, 70); }
+          if (any & ((1u << WET) | (1u << SHINE))) { ink[WET] = liquid(ga, gb); if (any & (1u << SHINE)) ink[SHINE] = mix(ink[WET], 0xffffff, 70); }
           if (m0 & SAME) c = ink[a[0]];
           else {  // an edge of the glass is as much of either as there is
-            const uint32_t fx = (gx - 128) & 255, fy = (gy - 128) & 255, w3 = (fx * fy) >> 8, w1 = fx - w3, w2 = fy - w3, w0 = 256 - fx - w2, c0 = ink[a[0]], c1 = ink[a[1]], c2 = ink[a[2]], c3 = ink[a[3]];
+            const uint32_t fx = (ga >> 8) & 255, fy = (gb >> 8) & 255, w3 = (fx * fy) >> 8, w1 = fx - w3, w2 = fy - w3, w0 = 256 - fx - w2, c0 = ink[a[0]], c1 = ink[a[1]], c2 = ink[a[2]], c3 = ink[a[3]];
             c = ((((c0 & M_) * w0 + (c1 & M_) * w1 + (c2 & M_) * w2 + (c3 & M_) * w3) >> 8) & M_) | ((((c0 >> 8) & 255) * w0 + ((c1 >> 8) & 255) * w1 + ((c2 >> 8) & 255) * w2 + ((c3 >> 8) & 255) * w3) & 0xff00);
           }
         }
