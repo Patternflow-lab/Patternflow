@@ -52,9 +52,9 @@ const seatX = (m, q) => { const c = across(m); return over((2 * (q % c) + 1) * 2
 const seatY = (m, q) => { const c = across(m), rows = over(m, c); return over((2 * over(q, c) + 1) * 4096, rows); };
 const SIZE = (m) => (m === 1 ? 5200 : m === 2 ? 3000 : m === 8 ? 1650 : m === 18 ? 1050 : 760);
 const TO = 0, SWAP = 1, ROUND = 2, SIDE = 3, UPDOWN = 4, LOOP = 6;
-const TIME = [46, 58, 42, 42, 42, 100, 40];
+const TIME = [48, 76, 52, 52, 52, 100, 50];
 const RIM = [1, 3, 0, 5, 2, 7, 4, 6]; // the next seat round the edge of eight
-const newState = () => ({ acc: 0, first: 1, seed: 0, count: 0, k: ints(4), want: ints(4), n: 0, rings: 11, m: 1, kind: TO, at: 0, time: 1, rest: 10, left: 0, wait: 999, head: 0, suit: 0, way: 1, wave: 0, sway: 0,
+const newState = () => ({ acc: 0, first: 1, seed: 0, count: 0, k: ints(4), want: ints(4), n: 0, rings: 11, m: 1, kind: TO, at: 0, time: 1, rest: 10, left: 0, wait: 999, head: 0, suit: 0, split: 0, way: 1, wave: 0, sway: 0,
   hx: new Int16Array(MOST * KEEP), hy: new Int16Array(MOST * KEEP), hr: new Int16Array(MOST * KEEP), hp: new Uint8Array(KEEP), x: ints(MOST), y: ints(MOST), r: ints(MOST), x0: ints(MOST), y0: ints(MOST), r0: ints(MOST), seat: ints(MOST), late: ints(MOST), sx: ints(MOST), sy: ints(MOST), sr: ints(MOST) });
 const rnd = (s) => hash(s.seed + s.count++);
 const level = (s) => clip((s.k[1] + 128) >> 8, 0, 4);
@@ -103,12 +103,12 @@ function next(s) {
   } else {
     let to = 1;
     if (n === 1) to = 1;
-    else if (m === 1) to = n < 3 ? n : r & 3 ? 2 : n === 32 ? 8 : n;
-    else if (m === 2) to = n > 2 && r % 5 ? (n === 32 ? 8 : n) : 1;
+    else if (m === 1) to = n < 3 ? n : r & 3 || !s.split ? 2 : n;
+    else if (m === 2) to = n > 2 && (r % 5 || s.split < 3) ? n : 1;
     else if (m === 8 && n === 32) to = r & 3 ? 32 : 1;
-    else to = r & 1 ? 2 : 1;
+    else to = r & 1 ? 2 : r & 2 && n === 32 ? 8 : 1;
     if (to === 1) s.suit = (s.suit + 1) % 3;
-    send(s, TO, to), s.left = to === 1 ? 0 : to === 2 ? 1 : 2 + ((r >>> 4) & 1);
+    s.split++, send(s, TO, to), s.left = to === 1 ? 0 : to === 2 ? 1 : 2 + ((r >>> 4) & 1);
   }
 }
 function rest(s) { // how long before the next thing: the last ring has to get there, and then a moment
