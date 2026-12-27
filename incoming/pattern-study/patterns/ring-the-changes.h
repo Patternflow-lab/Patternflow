@@ -9,7 +9,13 @@
 // draw(). Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. COST_LINE
+// Cost. The row is what this is built around. Each shadow is two ellipses, and
+// a row only wants to know where each begins and ends, so the edges are put
+// down as differences and the row is added up once however many rings there
+// are. A ring lying flat has the same shadow under all three lamps and is
+// worked out once. Fewer rings are in the air than on the screen for the same
+// reason. By incoming/pattern-study/tools/work.ts a frame is about 7.6 ms
+// where the knobs open and 11.0 ms at the dearest setting, six thin hoops.
 //
 // Nothing is a float but the knobs, nothing calls libm, and nothing is
 // allocated, in setup() or after it. The ellipses want more than 32 bits, so
@@ -55,7 +61,7 @@ static uint32_t seed = 0, count_ = 0, light[4];
 static int32_t k_[4], want[4], x_[MOST], y_[MOST], dx_[MOST], dy_[MOST], r_[MOST], z_[MOST], z0[MOST], top[MOST], tilt[MOST], tilt0[MOST], tilt1[MOST], land[MOST], turn[MOST], way[MOST], mode[MOST], t_[MOST], air[MOST], roll[MOST], lie[MOST];
 static int32_t acc = 0, rest = 0, lamp = 0, tone = -1;
 static int32_t ey[EDGES], ex[EDGES], lean[EDGES], from[EDGES], till[EDGES], wide[EDGES * 4], tall[EDGES * 4], inv[EDGES * 4];  // each ring's shadow from each lamp is an outer ellipse and an inner one: where its middle is, how far it leans, and four times over, how wide and how tall it is, 64ths of an LED
-static int32_t sum[3][W_ + 2], across[3][W_], fall[3][W_];  // a row of LEDs under each lamp: how much more of each is in shadow than of the one before, 256ths
+static int32_t sum[4][W_ + 2], across[3][W_], fall[3][W_];  // a row of LEDs under each lamp: how much more of each is in shadow than of the one before, 256ths. The fourth is for rings lying flat, whose shadow is the same under all three
 static uint32_t fullrb[3][W_], fullg[3][W_];  // what a lamp gives where nothing is in its way, for four rows at a time
 static bool on[EDGES], first = true;
 
@@ -83,7 +89,7 @@ static inline int32_t sine(int32_t a) {  // 65536 to a turn
 }
 static inline int32_t many() { return clip((k_[1] + 128) >> 8, 1, MOST); }
 
-static void flick(int32_t i, bool hard) {  // up it goes, over once, to come down on its rim
+static void flick(int32_t i, bool hard) {  // up it goes and over, to come down on its rim
   const uint32_t h = hash(), g = hash();
   if (!tilt[i]) turn[i] = (int32_t)(h & 65535u);
   z0[i] = z_[i], tilt0[i] = tilt[i] & 32767, land[i] = 6300 + (int32_t)((h >> 16) & 2047u), tilt1[i] = (k_[2] > 128 ? (tilt0[i] < 16384 ? 0 : 32768) : tilt0[i] < 20000 ? 32768 : 65536) + land[i];  // a thin hoop does not turn over, or its edges going by would flash
@@ -127,7 +133,7 @@ void setup() {
   SIN[1024] = 0, ARC[1025] = 0;
   for (int32_t i = 0; i <= 1024; i++) ARC[i] = (int16_t)root((uint32_t)(1048576 - i * i) * 256u);
   for (int32_t i = 0; i < MOST; i++) x_[i] = y_[i] = dx_[i] = dy_[i] = r_[i] = z_[i] = z0[i] = top[i] = tilt[i] = tilt0[i] = tilt1[i] = land[i] = turn[i] = way[i] = mode[i] = t_[i] = air[i] = roll[i] = lie[i] = 0;
-  for (int32_t l = 0; l < 3; l++) for (int32_t i = 0; i < W_ + 2; i++) sum[l][i] = 0;
+  for (int32_t l = 0; l < 4; l++) for (int32_t i = 0; i < W_ + 2; i++) sum[l][i] = 0;
   first = true, acc = 0, rest = 0, lamp = 0, tone = -1, seed = 0, count_ = 0;
 }
 
@@ -182,7 +188,7 @@ void draw() {
   for (int32_t i = 0; i < MOST; i++) for (int32_t l = 0; l < 3; l++) {
     const int32_t e = (i * 3 + l) * 2, R = r_[i] >> 4;
     on[e] = on[e + 1] = false;
-    if (R < 64) continue;
+    if (R < 64 || (l && !tilt[i] && !z_[i])) continue;
     const int32_t cx = x_[i] >> 4, cy = y_[i] >> 4, cz = z_[i], st = sine(tilt[i]), wx = cx - lx[l], wy = cy - ly[l], wz = cz - FAR_;
     int32_t nx = (st * sine(turn[i] + 16384)) >> 14, ny = (st * sine(turn[i])) >> 14, K = -((nx * wx + ny * wy + sine(tilt[i] + 16384) * wz) >> 14);  // which way it faces, and how squarely the lamp sees it
     if (K < 0) K = -K, nx = -nx, ny = -ny;
@@ -192,8 +198,8 @@ void draw() {
     ellipse(e, R, true, wx, wy, wz, gx, gy, m, sx, sy, soft);
     if (inner > 40) ellipse(e + 1, inner, false, wx, wy, wz, gx, gy, m, sx, sy, soft);
   }
-  int32_t live[EDGES], edges = 0;
-  for (int32_t e = 0; e < EDGES; e++) if (on[e]) live[edges++] = e;
+  int32_t live[EDGES], under[EDGES], edges = 0;
+  for (int32_t e = 0; e < EDGES; e++) if (on[e]) live[edges] = e, under[edges++] = tilt[e / 6] || z_[e / 6] ? (e >> 1) % 3 : 3;
   uint32_t lrb[3], lg[3];
   for (int32_t l = 0; l < 3; l++) lrb[l] = light[l] & 0xff00ff, lg[l] = (light[l] >> 8) & 255;
   const uint32_t irb = (light[3] & 0xff00ff) * 256u, ig = ((light[3] >> 8) & 255) * 256u;
@@ -205,7 +211,7 @@ void draw() {
     for (int32_t n = 0; n < edges; n++) {
       const int32_t e = live[n];
       if (y < from[e] || y > till[e]) continue;
-      int32_t* const add = sum[(e >> 1) % 3];
+      int32_t* const add = sum[under[n]];
       const int32_t s = e & 1 ? -1 : 1;
       int32_t dy = y * 64 + 8 - ey[e];
       for (int32_t o = e * 4; o < e * 4 + 4; o++, dy += 16) {
@@ -221,15 +227,17 @@ void draw() {
     int32_t dark[3] = {256, 256, 256};
     for (int32_t q = 0; q < W_; q++) {
       uint32_t rb = irb, g = ig;
+      const int32_t flat = sum[3][q];
+      sum[3][q] = 0;
       for (int32_t l = 0; l < 3; l++) {
-        const int32_t v = dark[l] -= sum[l][q];
+        const int32_t v = dark[l] -= sum[l][q] + flat;
         sum[l][q] = 0;
         if (v >= 256) rb += fullrb[l][q], g += fullg[l][q];
         else if (v > 0) { const uint32_t f = (uint32_t)(fall[l][q] * v) >> 8; rb += lrb[l] * f, g += lg[l] * f; }
       }
       PFCanvas::setPixel(q, y, (uint8_t)(rb >> 24), (uint8_t)(g >> 8), (uint8_t)(rb >> 8));
     }
-    for (int32_t l = 0; l < 3; l++) sum[l][W_] = sum[l][W_ + 1] = 0;
+    for (int32_t l = 0; l < 4; l++) sum[l][W_] = sum[l][W_ + 1] = 0;
   }
   PFCanvas::present();
 }

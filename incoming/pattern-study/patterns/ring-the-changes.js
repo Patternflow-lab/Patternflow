@@ -2,7 +2,7 @@
 // Title:   Ring the Changes
 // Family:  splitshadow
 // Fabric:  coins
-// Idea:    Two fat rings lie flat on the back of a white screen, and their shadows are ink. One is flicked up toward the three lamps behind it, and its one dark shadow bursts into three in clear colours that cross into three more. It comes down on its rim, rolls round and round it like a dropped coin, faster and lower, and the colours are drawn back in until it claps flat and is ink again.
+// Idea:    A fat ring lies flat on the back of a white screen, and its shadow is ink. It is flicked up toward the three lamps behind it, and the one dark shadow bursts into three in clear colours that cross into three more. It comes down on its rim, rolls round and round it like a dropped coin, faster and lower, and the colours are drawn back in until it claps flat and is ink again. Then the small one goes up.
 // Author:  patternflow-lab
 // Date:    2026-12-27
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -12,7 +12,7 @@
 // @matrix 64x128
 // @knobs Split=-1..1, Rings=1..6, Hole=-1..1, Colour=0..1
 // Buttons: K1 tap flicks every ring up at once. For a second and a half after that it does nothing.
-// Knob 1: Split. The three lamps stand together at one end and every ring has one ink shadow. Turned up they move apart and pull it into three colours.
+// Knob 1: Split. At one end the three lamps stand close together and a ring in the air has one dark shadow with a thin edge of colour. Turned up they move apart and pull it into three.
 // Knob 2: Rings. How many there are, from one as wide as the panel to six.
 // Knob 3: Hole. A solid coin at one end, a thin hoop at the other.
 // Knob 4: Colour. The lamps change, and the screen and all seven colours of shadow with them.
@@ -50,7 +50,7 @@ const sine = (a) => { const i = (a >> 6) & 1023; return SIN[i] + (((SIN[i + 1] -
 const newState = () => ({ acc: 0, first: 1, seed: 0, count: 0, rest: 0, lamp: 0, tone: -1, k: ints(4), want: ints(4), x: ints(MOST), y: ints(MOST), dx: ints(MOST), dy: ints(MOST), r: ints(MOST), z: ints(MOST), z0: ints(MOST), top: ints(MOST), tilt: ints(MOST), tilt0: ints(MOST), tilt1: ints(MOST), land: ints(MOST), turn: ints(MOST), way: ints(MOST), mode: ints(MOST), t: ints(MOST), air: ints(MOST), roll: ints(MOST), lie: ints(MOST), light: ints(4) });
 
 const many = (s) => clip((s.k[1] + 128) >> 8, 1, MOST);
-function flick(s, i, hard) { // up it goes, over once, to come down on its rim
+function flick(s, i, hard) { // up it goes and over, to come down on its rim
   const h = hash(s.seed + s.count++), g = hash(s.seed + s.count++), n = many(s);
   if (!s.tilt[i]) s.turn[i] = h & 65535;
   s.z0[i] = s.z[i], s.tilt0[i] = s.tilt[i] & 32767, s.land[i] = 6300 + ((h >>> 16) & 2047), s.tilt1[i] = (s.k[2] > 128 ? (s.tilt0[i] < 16384 ? 0 : 32768) : s.tilt0[i] < 20000 ? 32768 : 65536) + s.land[i]; // a thin hoop does not turn over, or its edges going by would flash
