@@ -37,7 +37,7 @@ constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, SUB = 4, N_ = 32, TU
 constexpr int32_t REST = 21 * 16, SHIFT = 9 * SUB, FALL = 15 * 16, CUTS = N_ + 4;  // where the top of the pile is, 16ths of an LED, how far aside its shadow falls, slices, and how far down
 constexpr int32_t TINTS = 5, SET = 2 + TINTS * 3;
 constexpr uint32_t PAINT[SET * 5] = {  // the ground, the ground in shade, then the top, the light side and the dark side of five slabs
-  0x80d4ff, 0x3286ca, 0xfff090, 0xffd02c, 0xc07016, 0xffffff, 0xfff0e8, 0x98a4f0, 0xff9c88, 0xff5c4c, 0x9a1d40, 0x5868dc, 0x2838b0, 0x13165a, 0xffb8dc, 0xff80b8, 0xa33073,
+  0x80d4ff, 0x2472bc, 0xfff090, 0xffd02c, 0xc07016, 0xffffff, 0xfff0e8, 0x98a4f0, 0xff9c88, 0xff5c4c, 0x9a1d40, 0x5868dc, 0x2838b0, 0x13165a, 0xffb8dc, 0xff80b8, 0xa33073,
   0xffcc3c, 0xcd8318, 0xffa0c8, 0xff5c9c, 0x9a1d63, 0xffffff, 0xfff0e0, 0xc890e8, 0x7098ff, 0x2c54f4, 0x162383, 0xff9068, 0xff4a2c, 0x901630, 0x8cf4d0, 0x2cc8a0, 0x0a636a,
   0xff94bc, 0xc34376, 0xff8470, 0xf03030, 0x800d36, 0xfffce8, 0xffecc0, 0xe48c68, 0xa070ff, 0x6c30e0, 0x30107a, 0xffc070, 0xff9020, 0xa63a13, 0x70ecdc, 0x18b8b0, 0x06566a,
   0x64e0b4, 0x18907c, 0xb080ff, 0x7838ec, 0x36137d, 0xfff48c, 0xffdc30, 0xc07a16, 0xffffff, 0xf8fff0, 0x74c0dc, 0xffa060, 0xff6c1c, 0x9d2610, 0xff90c8, 0xff3c90, 0x90105a,
@@ -54,7 +54,7 @@ static Slab list_[N_ + 1];
 static Cuts cut, past[SHIFT + 1];
 static uint32_t seed = 0, RB[H_ + 2], G_[H_ + 2];
 static int32_t k_[4], want[4], sin_[1026], tint[N_], ang[N_], spin[N_], aim[N_], off[N_], slip[N_], lie[N_], up[N_], vel[N_], seen[N_], wave[8];
-static int32_t acc = 0, next_ = 0, serial = 0, held = 0, late = 0, wait_ = 0, tapped = 0, calm = 0, luck = 5, from_ = 0, to_ = 0, age_ = 0, side_ = 0, count = 0, set_ = 0, wet = 0, wide = 256, coil = 0;
+static int32_t acc = 0, next_ = 0, serial = 0, held = 0, late = 0, wait_ = 0, tapped = 0, calm = 0, luck = 3, from_ = 0, to_ = 0, age_ = 0, side_ = 0, count = 0, set_ = 0, wet = 0, wide = 256, coil = 0;
 static struct { int32_t on, at, far, speed, age, ang, tint, way, off, pause; } fly;  // the one that is out: under which slab it was, how far it has gone, and the way it goes
 static bool first = true;
 
@@ -103,8 +103,8 @@ static void passOn(int32_t i) {
   for (; i >= 0; i--) seen[i] = serial;
 }  // from slab i down, one after another
 static void topple() {  // the top few go over the side they hang out on
-  const int32_t n = clip(8704 / thick(), 2, 5);
-  from_ = wait_, to_ = from_ + n - 1, age_ = 1, side_ = lie[from_] > 0 ? 1 : -1, next_ = most(next_, 100), calm = 110, luck = 5 + (int32_t)(roll() & 3u);
+  const int32_t n = clip(8704 / thick(), 2, 4);
+  from_ = wait_, to_ = from_ + n - 1, age_ = 1, side_ = lie[from_] > 0 ? 1 : -1, next_ = most(next_, 100), calm = 135, luck = 3 + (int32_t)(roll() & 1u);
 }
 static void tumble() {  // and hurry back in from the other side, the lowest first
   if (++age_ == 36) {
@@ -155,7 +155,7 @@ void setup() {
   sin_[1025] = sin_[1];
   memset(tint, 0, sizeof(tint)), memset(ang, 0, sizeof(ang)), memset(spin, 0, sizeof(spin)), memset(aim, 0, sizeof(aim)), memset(off, 0, sizeof(off)), memset(slip, 0, sizeof(slip)), memset(lie, 0, sizeof(lie)), memset(up, 0, sizeof(up)), memset(vel, 0, sizeof(vel)), memset(seen, 0, sizeof(seen)), memset(&fly, 0, sizeof(fly));
   for (int32_t i = 0; i < 8; i++) wave[i] = 160000;
-  acc = next_ = serial = held = late = wait_ = tapped = calm = from_ = to_ = age_ = side_ = 0, luck = 5, first = true;
+  acc = next_ = serial = held = late = wait_ = tapped = calm = from_ = to_ = age_ = side_ = 0, luck = 3, first = true;
 }
 
 void update(float dt, const InputFrame& input) {
@@ -186,9 +186,9 @@ static void put(int32_t h, int32_t x, int32_t z, int32_t angle, int32_t colour, 
   if (h > 34000) return;
   Slab& b = list_[count];
   const int32_t t = clip(h >> 4, 0, 1792), turn = t * 150 + TURN / 2, a = angle + ((t * most(0, k_[0])) >> 8) * 60;
-  const int32_t e = (t - 920) * 256 / 920, waist = 1080 + ((e * e * 620) >> 16), edge_ = k_[2] < 0 ? 620 + ((t * 1100) >> 10) : most(520, 1800 - ((t * 2300) >> 10));
+  const int32_t e = (t - 920) * 256 / 920, waist = 1080 + ((e * e * 620) >> 16), edge_ = k_[2] < 0 ? 520 + ((t * 1200) >> 10) : most(460, 1800 - ((t * 2500) >> 10));
   const int32_t R = ((waist + (((least(edge_, 1800) - waist) * (k_[2] < 0 ? -k_[2] : k_[2])) >> 8)) * wide) >> 8;  // from the middle to a corner, 64ths of an LED
-  const int32_t c = (R * sine(a + TURN / 4)) >> 14, d = (R * sine(a)) >> 14, X[4] = {c, -d, -c, d}, Z[4] = {d, c, -d, -c}, mid = 2048 + x + ((coil * sine(turn)) >> 14), near_ = z + ((coil * sine(turn + TURN / 4)) >> 14);
+  const int32_t c = (R * sine(a + TURN / 4)) >> 14, d = (R * sine(a)) >> 14, X[4] = {c, -d, -c, d}, Z[4] = {d, c, -d, -c}, mid = 2048 + x + (((940 - t) * least(0, k_[0]) * 5) >> 10) + ((coil * sine(turn)) >> 14), near_ = z + ((coil * sine(turn + TURN / 4)) >> 14);
   int32_t l = 0, r = 0;
   for (int32_t i = 1; i < 4; i++) { if (X[i] < X[l]) l = i; if (X[i] > X[r]) r = i; }
   int32_t n = (l + 1) & 3, f = (l + 3) & 3;
@@ -243,7 +243,7 @@ void draw() {
   const int32_t T = thick(), high = T >> 4, t4 = k_[3] * 4;
   set_ = least(3, t4 >> 8), wet = clip(((t4 - set_ * 256 - 72) * H_) / 112, 0, H_), count = 0;  // the new paint has run down this far
   wide = k_[1] < 512 ? 190 + ((k_[1] * 33) >> 8) : 256 + (((k_[1] - 512) * 15) >> 8);  // a fat slab is narrower
-  coil = ((k_[0] + 256) * (k_[0] + 768) * 7) >> 12;  // how far each is from the middle, 64ths of an LED
+  coil = ((k_[0] + 256) * (k_[0] + 768)) >> 9;  // how far each is from the middle, 64ths of an LED
   for (int32_t i = late; i < N_; i++) {
     put(i * T - up[i], off[i], 0, ang[i], tint[i], i ? up[i - 1] - up[i] : 0);
     if (fly.on && fly.at == i) put(i * T, fly.off + ((fly.far * sine(fly.way + TURN / 4)) >> 16), (fly.far * sine(fly.way)) >> 16, fly.ang, fly.tint, 60);
