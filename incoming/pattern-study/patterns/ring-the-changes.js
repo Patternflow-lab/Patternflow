@@ -10,28 +10,29 @@
 // Round:   733
 // ===============================
 // @matrix 64x128
-// @knobs Split=-1..1, Rings=1..4, Hole=-1..1, Colour=0..1
+// @knobs Split=-1..1, Rings=1..5, Hole=-1..1, Colour=0..1
 // Buttons: K1 tap flicks every ring up at once. For two seconds after that it does nothing.
 // Knob 1: Split. At one end the three lamps stand in one place and a ring has one ink shadow, whatever it does. Turned up they move apart and pull it into three colours.
-// Knob 2: Rings. How many there are, from a big one alone to four.
+// Knob 2: Rings. How many there are, from a big one alone to five.
 // Knob 3: Hole. A solid coin at one end, a thin hoop at the other, and the thinner it is the longer it floats.
 // Knob 4: Colour. The lamps change, and the paper goes from white through pink to lilac with all six colours of shadow.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
-const W = 64, H = 128, TICK = 8333, MOST = 4, FAR = 6400, FLAT = 384; // a tick is in microseconds, 120 a second; rings at most; how far behind the screen the lamps are, 64ths of an LED; and how nearly edge on to a lamp a ring may be
-const LAY = [ // where each ring lies and how wide it is from the middle, in LEDs, for one ring and up to four
+const W = 64, H = 128, TICK = 8333, MOST = 5, FAR = 6400, FLAT = 384; // a tick is in microseconds, 120 a second; rings at most; how far behind the screen the lamps are, 64ths of an LED; and how nearly edge on to a lamp a ring may be
+const LAY = [ // where each ring lies and how wide it is from the middle, in LEDs, for one ring and up to five
   [32, 62, 34],
   [25, 38, 35, 42, 101, 20],
   [21, 30, 31, 45, 77, 16, 21, 107, 19],
   [20, 25, 26, 48, 56, 14, 18, 78, 16, 44, 107, 19],
+  [22, 22, 23, 48, 50, 14, 17, 67, 16, 45, 85, 17, 18, 109, 17],
 ];
 const SETS = [ // the three lamps, and the ink where none of them reaches
   [0xf54600, 0x009655, 0x001987, 0x0a0420],
   [0xf01e2d, 0x05822c, 0x00006e, 0x0a0420],
   [0xac2a01, 0x0d6e00, 0x0003dd, 0x0a0420],
 ];
-const LOW = [-256, 256, -256, 0], HIGH = [256, 1024, 256, 256]; // where the knobs begin and end, 256ths
+const LOW = [-256, 256, -256, 0], HIGH = [256, 1280, 256, 256]; // where the knobs begin and end, 256ths
 const SOFT = [-3, 1, -1, 3]; // the lamps are not points, so the edge of a shadow is four edges, one for each quarter of a row
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
@@ -153,7 +154,7 @@ export function draw(display, params) {
       let rb = ir, g = ig;
       for (let l = 0; l < 3; l++) {
         dark[l] += sum[l][q];
-        const v = clip(256 - dark[l], 0, 256), dx = q - (lx[l] >> 6), dy = (y & 124) - (ly[l] >> 6), f = (Math.max(176, 256 - ((dx * dx * 330 + dy * dy * 160) >> 16)) * v) >> 8; // a lamp lights the screen less the farther off it stands
+        const v = clip(256 - dark[l], 0, 256), dx = q - (lx[l] >> 6), dy = (y & 124) - (ly[l] >> 6), f = (Math.max(204, 256 - ((dx * dx * 200 + dy * dy * 96) >> 16)) * v) >> 8; // a lamp lights the screen less the farther off it stands
         rb += (l === 0 ? ar : l === 1 ? br : cr) * f, g += (l === 0 ? ag : l === 1 ? bg : cg) * f;
       }
       display.setPixel(q, y, (rb >>> 24) & 255, g >> 8, (rb >>> 8) & 255);

@@ -13,12 +13,12 @@
 // a row only wants to know where each begins and ends, so the edges are put
 // down as differences and the row is added up once however many rings there
 // are. A ring lying flat has the same shadow under all three lamps and is
-// worked out once. By incoming/pattern-study/tools/work.ts a frame is about OPEN ms
-// where the knobs open and PEAK ms at the dearest setting.
+// worked out once. By incoming/pattern-study/tools/work.ts a frame is about 7.7 ms
+// where the knobs open and 9.3 ms at the dearest, five rings.
 //
 // Nothing is a float but the knobs, nothing calls libm, and nothing is
 // allocated, in setup() or after it. The ellipses want more than 32 bits, so
-// they are worked out in 64, at most twenty-four of them a frame.
+// they are worked out in 64, at most thirty of them a frame.
 
 #pragma once
 #include <Arduino.h>
@@ -36,12 +36,13 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 8333, MOST = 4, FAR_ = 6400, FLAT = 384;  // a tick is in microseconds, 120 a second; rings at most; how far behind the screen the lamps are, 64ths of an LED; and how nearly edge on to a lamp a ring may be
-constexpr int32_t LAY[MOST][MOST * 3] = {  // where each ring lies and how wide it is from the middle, in LEDs, for one ring and up to four
+constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 8333, MOST = 5, FAR_ = 6400, FLAT = 384;  // a tick is in microseconds, 120 a second; rings at most; how far behind the screen the lamps are, 64ths of an LED; and how nearly edge on to a lamp a ring may be
+constexpr int32_t LAY[MOST][MOST * 3] = {  // where each ring lies and how wide it is from the middle, in LEDs, for one ring and up to five
   {32, 62, 34},
   {25, 38, 35, 42, 101, 20},
   {21, 30, 31, 45, 77, 16, 21, 107, 19},
   {20, 25, 26, 48, 56, 14, 18, 78, 16, 44, 107, 19},
+  {22, 22, 23, 48, 50, 14, 17, 67, 16, 45, 85, 17, 18, 109, 17},
 };
 constexpr uint32_t SETS[3][4] = {  // the three lamps, and the ink where none of them reaches
   {0xf54600, 0x009655, 0x001987, 0x0a0420},
@@ -137,7 +138,7 @@ void setup() {
 
 void update(float dt, const InputFrame& input) {
   static float* const knob[4] = {&splitK, &ringsK, &holeK, &colourK};
-  static const float RANGE[4][2] = {{-1.0f, 1.0f}, {1.0f, 4.0f}, {-1.0f, 1.0f}, {0.0f, 1.0f}};
+  static const float RANGE[4][2] = {{-1.0f, 1.0f}, {1.0f, 5.0f}, {-1.0f, 1.0f}, {0.0f, 1.0f}};
   for (int32_t i = 0; i < 4; i++) {
     const float lo = RANGE[i][0], hi = RANGE[i][1];
     PFParams::apply(input, i, knob[i], lo, hi, (hi - lo) / 48.0f);
@@ -181,7 +182,7 @@ void draw() {
   int32_t lx[3], ly[3];
   for (int32_t l = 0; l < 3; l++) {
     lx[l] = 2048 + ((apart * sine(lamp + l * 21845 + 16384)) >> 14), ly[l] = 4096 + ((((apart * 5) >> 2) * sine(lamp + l * 21845)) >> 14);
-    for (int32_t q = 0; q < W_; q++) { const int32_t dx = q - (lx[l] >> 6); across[l][q] = dx * dx * 330; }
+    for (int32_t q = 0; q < W_; q++) { const int32_t dx = q - (lx[l] >> 6); across[l][q] = dx * dx * 200; }
   }
   for (int32_t i = 0; i < MOST; i++) for (int32_t l = 0; l < 3; l++) {
     const int32_t e = (i * 3 + l) * 2, R = r_[i] >> 4;
@@ -203,8 +204,8 @@ void draw() {
   const uint32_t irb = (light[3] & 0xff00ff) * 256u, ig = ((light[3] >> 8) & 255) * 256u;
   for (int32_t y = 0; y < H_; y++) {
     if (!(y & 3)) for (int32_t l = 0; l < 3; l++) {  // a lamp lights the screen less the farther off it stands
-      const int32_t dy = y - (ly[l] >> 6), down = dy * dy * 160;
-      for (int32_t q = 0; q < W_; q++) { const uint32_t f = (uint32_t)imax(176, 256 - ((across[l][q] + down) >> 16)); fall[l][q] = (int32_t)f, fullrb[l][q] = lrb[l] * f, fullg[l][q] = lg[l] * f; }
+      const int32_t dy = y - (ly[l] >> 6), down = dy * dy * 96;
+      for (int32_t q = 0; q < W_; q++) { const uint32_t f = (uint32_t)imax(204, 256 - ((across[l][q] + down) >> 16)); fall[l][q] = (int32_t)f, fullrb[l][q] = lrb[l] * f, fullg[l][q] = lg[l] * f; }
     }
     for (int32_t n = 0; n < edges; n++) {
       const int32_t e = live[n];
