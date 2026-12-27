@@ -9,10 +9,14 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. COST
+// Cost. About 8.1 ms a frame as it opens and 8.6 with every knob up, by a PC's
+// clock beside Origin's. A picture is made over two frames, over three when a lot
+// of columns are in it, so a new one comes 20 to 30 times a second. A knob that
+// changes the petals has the flower drawn again, and those frames take about 30 ms.
 //
-// Only the knobs are floats, and libm is never called. setup() takes 42 KB from
-// PFMem for the drawn flower, and nothing is allocated after it.
+// Only the knobs are floats, and libm is never called. setup() takes 259 KB from
+// PFMem in eleven pieces, most of it for what each spoke meets and for which column
+// every step of it sees. Nothing is allocated after that.
 
 #pragma once
 #include <Arduino.h>
@@ -122,8 +126,8 @@ static void make() {
     COS_[i] = (int16_t)(side == 0 ? f : side == 1 ? -g : side == 2 ? -f : g), SIN_[i] = (int16_t)(side == 0 ? g : side == 1 ? f : side == 2 ? -g : -f);
   }
 }
-static int32_t spoke(int32_t x, int32_t y) {
-  return mag(x) > mag(y) ? (x > 0 ? KX : 3 * KX + 2 * KY) + ((y * 1024 / x * KX) >> 10) : y > 0 ? 2 * KX + KY + ((x * -1024 / y * KY) >> 10) : 4 * KX + 3 * KY + ((x * 1024 / -y * KY) >> 10);
+static int32_t spoke(int32_t x, int32_t y) {  // which spoke a place is on
+  return (mag(x) > mag(y) ? (x > 0 ? KX : 3 * KX + 2 * KY) + ((y * 1024 / x * KX) >> 10) : y > 0 ? 2 * KX + KY + ((x * -1024 / y * KY) >> 10) : 4 * KX + 3 * KY + ((x * 1024 / -y * KY) >> 10)) % SPOKES;
 }
 
 static inline int32_t count() { return 5 + ((k_[0] * (k_[0] < 0 ? 2 : 4) + 128) >> 8); }
@@ -245,7 +249,7 @@ static int32_t high(int32_t h, int32_t i, int32_t j, int32_t c, uint32_t id) {  
   if (h == 2) return 56 + ((sine(j * 1100 + t_ * 18) * 80) >> 14);
   return 58 + ((sine(t_ * 24 + (int32_t)(id & 4095)) * 80) >> 14);
 }
-static inline int32_t over8(int32_t v, int32_t aa) { return (v * aa) >> 8; }
+static inline int32_t apart(int32_t v, int32_t aa) { return (v * aa) >> 12; }  // how far from the place it all goes down to, 4096ths of what it is up close
 
 static void plan() {  // where everything is in the next picture
   const int32_t kk = k_[1], ki = least(3, kk >> 8), full = DEEP_[ki] + (((DEEP_[ki + 1] - DEEP_[ki]) * (kk - ki * 256)) >> 8);
@@ -255,15 +259,15 @@ static void plan() {  // where everything is in the next picture
   wind = (k_[2] * full * 5) >> 8;  // how far round a column is wound from top to foot
   const int32_t kp = (most_(0, k_[3] - 16) * 205) >> 6, gs = least(2, kp >> 8), murk = least(256, z);
   ground = blend(blend(PAINT[gs * 14], PAINT[gs * 14 + 14], kp - gs * 256), PAINT[gs * 14 + 1], murk);
-  const int32_t reach = 256 + ((z * LOW_) >> 8), ra = 65536 / reach, wide = R_ + 64;
-  const int32_t j0 = most_(-9, (vy - 4096 - over8(vy, reach) - wide) / ROW), j1 = least(9, (vy - 4096 + over8(8192 - vy, reach) + wide) / ROW), i0 = most_(-7, (vx - 2048 - over8(vx, reach) - wide) / GAP - 1), i1 = least(7, (vx - 2048 + over8(4096 - vx, reach) + wide) / GAP);  // the seats there is any of to be seen
+  const int32_t reach = 256 + ((z * LOW_) >> 8), ra = 1048576 / reach, wide = R_ + 64;
+  const int32_t j0 = most_(-9, (vy - 4096 - ((vy * reach) >> 8) - wide) / ROW), j1 = least(9, (vy - 4096 + (((8192 - vy) * reach) >> 8) + wide) / ROW), i0 = most_(-7, (vx - 2048 - ((vx * reach) >> 8) - wide) / GAP - 1), i1 = least(7, (vx - 2048 + (((4096 - vx) * reach) >> 8) + wide) / GAP);  // the seats there is any of to be seen
   int32_t n = 0;
   for (int32_t j = j0; j <= j1; j++) for (int32_t i = i0; i <= i1; i++) {
     const int32_t x = 2048 + i * GAP + (j & 1 ? GAP >> 1 : 0), y = 4096 + j * ROW, c = (((i - (j >> 1) - j) % 3) + 3) % 3;
     const uint32_t no = hash(i * 73 + j * 1031);
     const int32_t h = high(how, i, j, c, no), h0 = mix < 256 ? high(was_, i, j, c, no) : h, down = clip(h0 + (((h - h0) * mix) >> 8), 0, 156);
-    const int32_t at = 256 + ((z * down) >> 8), aa = 65536 / at, rx = x - vx, ry = y - vy;
-    const int32_t xt = vx + over8(rx, aa), yt = vy + over8(ry, aa), rt = over8(R_, aa) + 32, xf = vx + over8(rx, ra), yf = vy + over8(ry, ra), rf = over8(R_, ra) + 32;
+    const int32_t at = 256 + ((z * down) >> 8), aa = 1048576 / at, rx = x - vx, ry = y - vy;
+    const int32_t xt = vx + apart(rx, aa), yt = vy + apart(ry, aa), rt = apart(R_, aa) + 32, xf = vx + apart(rx, ra), yf = vy + apart(ry, ra), rf = apart(R_, ra) + 32;
     if (most_(xt + rt, xf + rf) < 0 || least(xt - rt, xf - rf) > 4096 || most_(yt + rt, yf + rf) < 0 || least(yt - rt, yf - rf) > 8192 || n >= MOST) continue;
     const int32_t key = (int32_t)((uint32_t)(rx * rx + ry * ry) >> 2), set = ((kp + (int32_t)(no & 255)) >> 8) * 3, spin = (int32_t)((no >> 8) & 4095) + (j & 1 ? t_ : -t_) * 4, lie = spin - ((wind * down) >> 8);
     int32_t q = n;
@@ -305,14 +309,14 @@ static void plan() {  // where everything is in the next picture
     for (; many > 0; many--, k = k + 1 == SPOKES ? 0 : k + 1) {
       const int32_t c = COS_[k], e = SIN_[k], w = (rx * e - ry * c) >> 14;
       if (stop_[k] < 0 || w <= -R_ || w >= R_) continue;
-      const int32_t mid = (rx * c + ry * e) >> 14, f = LONG_[k], near = CHORD[mag(w) >> 6], front = over8(most_(0, ((mid - near) * f) >> 14), ra);
-      if (front >= stop_[k] || (front >= lo_[k] && over8(((mid + near) * f) >> 14, a.aa) + 64 <= hi_[k])) continue;  // off the panel, or all of it behind something
+      const int32_t mid = (rx * c + ry * e) >> 14, f = LONG_[k], near = CHORD[mag(w) >> 6], front = apart(most_(0, ((mid - near) * f) >> 14), ra);
+      if (front >= stop_[k] || (front >= lo_[k] && apart(((mid + near) * f) >> 14, a.aa) + 64 <= hi_[k])) continue;  // off the panel, or all of it behind something
       const int32_t j = ((w + R_) >> 6) * 64, way = (((DIR_[k] + a.lie) * petals_) >> 6) & 63;
       for (int32_t p = 0; p < 2; p++) {
         const int32_t o = p * CELLS + j + way, d = INTO[o];
         if (d == NO_ && (p || !wind)) break;
         const int32_t at = most_(0, ((mid + (d == NO_ ? 0 : d)) * f) >> 14), meet = wind ? most_(0, ((mid - ((near * 200) >> 8)) * f) >> 14) : at, end = d == NO_ ? 0 : ((mid + OUTOF[o]) * f) >> 14;
-        const int32_t foot = wind ? front : over8(at, ra), top = over8(at, a.aa) + 64, last = most_(top, over8(most_(0, end), a.aa) - 72), lo = lo_[k], hi = hi_[k];
+        const int32_t foot = wind ? front : apart(at, ra), top = apart(at, a.aa) + 64, last = most_(top, apart(most_(0, end), a.aa) - 72), lo = lo_[k], hi = hi_[k];
         if (foot >= stop_[k] || (foot >= lo && last <= hi) || count_[k] == MANY) continue;
         if (!hi) lo_[k] = foot, hi_[k] = last;
         else if (foot <= hi && last >= lo) lo_[k] = least(lo, foot), hi_[k] = most_(hi, last);
@@ -374,8 +378,8 @@ static void paint(int32_t y0, int32_t y1) {
       const Column& a = col_[order[q]];
       const int32_t dy = mag(Y - a.yt);
       if (dy >= a.rt) continue;
-      const int32_t at = a.at, aa = a.aa, c = a.c, e = a.e, wide = over8(CHORD[least(25, (dy * at) >> 14)], aa) + 40, xs = most_(0, (a.xt - wide + 31) >> 6), xe = least(W_ - 1, (a.xt + wide - 32) >> 6);
-      const int32_t lx = (xs * 64 + 32 - vx_) * at + (vx_ - a.x) * 256, ly = ey * at + (vy - a.y) * 256, du = (at * c) >> 8, dv = (at * e) >> 8, far = least(126, (at >> 5) + 6), k = a.up - 256 + a.down, part = k * 256 / 103, old = ((256 - part) >> 2) * ((256 - part) >> 2), young = (part >> 2) * (part >> 2);
+      const int32_t at = a.at, aa = a.aa, c = a.c, e = a.e, wide = apart(CHORD[least(25, (dy * at) >> 14)], aa) + 40, xs = most_(0, (a.xt - wide + 31) >> 6), xe = least(W_ - 1, (a.xt + wide - 32) >> 6);
+      const int32_t lx = (xs * 64 + 32 - a.xt) * at, ly = (Y - a.yt) * at, du = (at * c) >> 8, dv = (at * e) >> 8, far = least(126, (at >> 5) + 6), k = a.up - 256 + a.down, part = k * 256 / 103, old = ((256 - part) >> 2) * ((256 - part) >> 2), young = (part >> 2) * (part >> 2);
       const bool fresh = k > 103, both = k > 0 && !fresh;
       const uint32_t *const paint_ = hue + a.hue, *const now = paint_ + (fresh ? 17 : 0);
       int32_t u = ((lx >> 4) * c - (ly >> 4) * e) >> 10, v = ((lx >> 4) * e + (ly >> 4) * c) >> 10;
@@ -388,7 +392,7 @@ static void paint(int32_t y0, int32_t y1) {
         if (!tn || both) {  // in the middle of it, or the new paint is opening inside it, a small flower of its own
           const int32_t d2 = (u >> 10) * (u >> 10) + (v >> 10) * (v >> 10), p = fresh || (both && g < 0 && d2 * old < g * g * young) ? 17 : 0;
           col = paint_[p + tn];
-          if (d2 < 14000) col = blend(paint_[p + 16], col, clip((((d2 - 11025) * 5 * aa) >> 14) + 128, 0, 256));
+          if (d2 < 14000) col = blend(paint_[p + 16], col, clip((((d2 - 11025) * 5 * aa) >> 18) + 128, 0, 256));
         }
         if (g < -far && rem == 256) { out[x] = col, id_[x] = -1; continue; }
         int32_t f = 256;
@@ -396,7 +400,7 @@ static void paint(int32_t y0, int32_t y1) {
           const int32_t u1 = u - 4096, v1 = v - 4096, fu = (u1 >> 5) & 255, fv = (v1 >> 5) & 255;
           const int8_t* const o1 = edge + ((v1 >> 13) + 59) * G_ + (u1 >> 13) + 59;
           const int32_t g0 = o1[0] * 256 + (o1[1] - o1[0]) * fu, g1 = o1[G_] * 256 + (o1[G_ + 1] - o1[G_]) * fu;
-          f = clip(128 - (((g0 + (((g1 - g0) * fv) >> 8)) * aa) >> 12), 0, 256);
+          f = clip(128 - (((g0 + (((g1 - g0) * fv) >> 8)) * aa) >> 16), 0, 256);
         }
         const int32_t m = (f * rem) >> 8;
         if (!m) continue;
