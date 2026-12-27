@@ -9,7 +9,7 @@
 // draw(). Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Sixty times a second each string, thirteen at most, smooths its ring of
+// Cost. Sixty times a second each string, ten at most, smooths its ring of
 // 128 samples: three reads and two multiplies a sample. While hands hold it,
 // where it bends is worked out as well, two divides a bend. A frame reads every
 // string at 65 places, four reads each. A row then finds where each string
@@ -18,7 +18,7 @@
 // an edge are shared by how much of them each colour covers. A row where an edge
 // lies nearly flat does this twice or four times. Nothing is a float but the
 // knobs, nothing calls libm, and nothing is allocated after setup(). PFMem gives
-// 10 KB for the rings and the places.
+// 8 KB for the rings and the places.
 
 #pragma once
 #include <Arduino.h>
@@ -37,15 +37,15 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, MOST = 13, N_ = 64, RING = 128;  // a tick is in microseconds, 60 a second. A string is 64 steps long and its ring goes there and back
-constexpr int32_t PULL = 36, HOLD_ = 72, GAP = 2;  // ticks: the hands come, they work the strings, and then a string goes every other tick
+constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, MOST = 10, N_ = 64, RING = 128;  // a tick is in microseconds, 60 a second. A string is 64 steps long and its ring goes there and back
+constexpr int32_t PULL = 36, HOLD_ = 72;  // ticks: the hands come, they work the strings, and then they let go
 constexpr uint32_t INK[4][8] = {  // from dark to light, so that a string swinging past an LED is one change up and one down however many colours it brings along
-  {0x101848, 0x1c40c0, 0x2a80f0, 0xf03030, 0xff6a98, 0xffb048, 0xffe880, 0xfffae8},
+  {0x101848, 0x1430b8, 0x2890f4, 0xff4830, 0xff789c, 0xffb048, 0xffe880, 0xfffae8},
   {0x240c50, 0x5c20b8, 0x9048f0, 0xf84070, 0xff9048, 0x70e0c8, 0xf4f0a0, 0xffffff},
   {0x30102c, 0x901440, 0xe82838, 0xff7030, 0x60c8d8, 0xffc858, 0xffe8b0, 0xfffaf0},
   {0x0a2c30, 0x005c58, 0x08845c, 0xff5a48, 0xffa070, 0xffd45c, 0xffeea8, 0xf8ffff},
 };
-constexpr int32_t FROM[4] = {22, 20, 5, 16}, TO[4] = {5, 3, 20, 4};  // how far apart the hands are when they have come and when they let go, turn by turn, steps of the string
+constexpr int32_t FROM[4] = {22, 20, 5, 16}, TO[4] = {10, 9, 20, 9};  // how far apart the hands are when they have come and when they let go, turn by turn, steps of the string
 
 float handsK = 0.0f, stringsK = 2.0f, pullK = 0.0f, colourK = 0.06f;  // where the Lab opens them
 
@@ -55,7 +55,7 @@ static int32_t k_[4], want[4], y_[6], way[6], p_[6], knots[MOST], ky[MOST * 6], 
 static bool holds[6], on_[MOST];
 static int32_t acc = 0, t_ = 0, longer = 0, hands = 0, handful = 0;
 static uint32_t seed = 0, turn = 0;
-static bool first = true, quick = false, order = false;
+static bool first = true, quick = false;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
 static inline int32_t imin(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -66,6 +66,7 @@ static uint32_t blend(uint32_t a, uint32_t b, int32_t t) {
   for (int32_t s = 16; s >= 0; s -= 8) v = (v << 8) | (uint32_t)mix((a >> s) & 255, (b >> s) & 255, t);
   return v;
 }
+static uint32_t tint(int32_t s, int32_t c, int32_t f) { return blend(INK[s][c], INK[s + 1][c], clip((f - 194 + c * 20) * 32, 0, 256)); }  // one stripe changes after another, the lightest first, so there is no muddy half way
 static uint32_t hash(uint32_t n) {
   uint32_t h = (n * 374761393u) ^ 0x5bd1e995u;
   h = (h ^ (h >> 13)) * 1103515245u;
@@ -80,9 +81,9 @@ static void place() {  // where the hands are along the strings, 256ths of a ste
   const int32_t k = k_[0], r = k < 0 ? 512 + k : 512 + k * 2, m = (r + 255) >> 8, w = (int32_t)(turn & 3u);  // r is how many hands there are, 256ths: the last of them is as strong as what is left over
   const uint32_t h = hash(seed + turn);
   const int32_t u = t_ < PULL ? 0 : imin(256, ((t_ - PULL) * 256) / HOLD_), e = (u * u * (768 - 2 * u)) >> 16;  // they work their way along while they hold
-  const int32_t three = clip(r - 512, 0, 256), from = mix(FROM[w] * 256, imin(FROM[w], 15) * 256, three), to = mix(TO[w] * 256, clip(TO[w], 8, 13) * 256, three), gap = mix(from, to, e);
+  const int32_t three = clip(r - 512, 0, 256), from = mix(FROM[w] * 256, imin(FROM[w], 15) * 256, three), to = mix(TO[w] * 256, clip(TO[w], 8, 13) * 256, three), near_ = mix(from, to, e), gap = mix(near_, mix(6144 + ((near_ * 3) >> 2), (near_ * 21) >> 4, three), imax(0, k_[2]));
   const int32_t mid = (28 + (int32_t)(h & 7u)) * 256 + mix((w & 1 ? 14 : -14) * (e - 128), ((int32_t)((h >> 9) & 7u) - 4) * e, imin(256, r - 256));
-  hands = m, handful = r, order = (h >> 4) & 1u, longer = 60 + (int32_t)((h >> 5) & 31u);
+  hands = m, handful = r, longer = 60 + (int32_t)((h >> 5) & 31u);
   for (int32_t i = 0; i < m; i++) way[i + 1] = (i + (int32_t)((turn >> 1) & 1u)) & 1, y_[i + 1] = clip(mid + (((i * 512 + 256 - r) * (gap >> 4)) >> 5), (4 + i * 3) * 256, (60 - (m - 1 - i) * 3) * 256);
 }
 static void begin(bool q) { quick = q, turn++, t_ = 0, place(); }
@@ -117,11 +118,11 @@ static void step() {
   if (t_ < PULL + HOLD_) place();
   const int32_t n = count(), m = hands, u = imin(256, (t_ * 256) / PULL), e = 256 - (((256 - u) * (256 - u)) >> 8);
   const int32_t reach = ((8192 + (k_[2] < 0 ? mix(6200, 1200, -k_[2]) : mix(6200, 7300, k_[2]))) * e) >> 8;  // how far across the hands are, 256ths of an LED
-  const int32_t go = handful > 768 ? mix(260, 190, handful - 768) : mix(430, 260, imax(0, handful - 512)), more = m > 2 ? 30 : 50, melt = m > 1 ? m * 2 - 3 : 1;  // the more bends there are on a string the slower they run and the sooner they round off, or the panel would flash
+  const int32_t go = handful > 768 ? mix(260, 190, handful - 768) : mix(mix(430, 340, imax(0, k_[2])), 260, imax(0, handful - 512)), more = m > 2 ? 30 : 50, melt = m > 1 ? m * 2 - 3 : 1;  // the more bends there are on a string the slower they run and the sooner they round off, or the panel would flash
   for (int32_t i = 0; i < n; i++) {
-    const int32_t release = PULL + HOLD_ + (order ? i : n - 1 - i) * GAP, a = at_[i] >> 8;
+    const int32_t a = at_[i] >> 8;
     int32_t* const r = ring + i * RING;
-    if (t_ < release) drag(i, reach);
+    if (t_ < PULL + HOLD_) drag(i, reach);
     else if (on_[i]) {  // let go: half of the bend sets off each way, which on the ring is the same bend twice, once upside down
       for (int32_t j = 1; j < N_; j++) { const int32_t d = pulled(i, j * 256) >> 1; r[(a + j) & 127] += d, r[(a - j) & 127] -= d; }
       on_[i] = false;
@@ -142,13 +143,13 @@ void setup() {
   if (!ring || !x_) return;
   for (int32_t i = 0; i < MOST * RING; i++) ring[i] = 0;
   for (int32_t i = 0; i < MOST; i++) knots[i] = 0, at_[i] = 0, on_[i] = false;
-  first = true, quick = false, order = false, acc = 0, t_ = 0, longer = 0, hands = 0, handful = 0, turn = 0;
+  first = true, quick = false, acc = 0, t_ = 0, longer = 0, hands = 0, handful = 0, turn = 0;
 }
 
 void update(float dt, const InputFrame& input) {
   if (!ring || !x_) return;
   static float* const knob[4] = {&handsK, &stringsK, &pullK, &colourK};
-  static const float RANGE[4][2] = {{-1.0f, 1.0f}, {0.0f, 4.0f}, {-1.0f, 1.0f}, {0.0f, 1.0f}};
+  static const float RANGE[4][2] = {{-1.0f, 1.0f}, {0.0f, 3.0f}, {-1.0f, 1.0f}, {0.0f, 1.0f}};
   for (int32_t i = 0; i < 4; i++) {
     const float lo = RANGE[i][0], hi = RANGE[i][1];
     PFParams::apply(input, i, knob[i], lo, hi, (hi - lo) / 48.0f);
@@ -175,7 +176,7 @@ void draw() {
   uint8_t cr[MOST + 1], cg[MOST + 1], cb[MOST + 1];
   for (int32_t i = 0; i <= n; i++) {
     const int32_t u = imin(1791, (i * 458752) / many()), c = u >> 8;
-    const uint32_t v = blend(blend(INK[s][c], INK[s + 1][c], f), blend(INK[s][c + 1], INK[s + 1][c + 1], f), (u & 255) + ((u & 255) >> 7));
+    const uint32_t v = blend(tint(s, c, f), tint(s, c + 1, f), (u & 255) + ((u & 255) >> 7));
     cr[i] = (uint8_t)(v >> 16), cg[i] = (uint8_t)(v >> 8), cb[i] = (uint8_t)v;
   }
   for (int32_t i = 0; i < n; i++) {  // the wave going down and the one coming up are both on the ring, read from the same place in opposite directions
