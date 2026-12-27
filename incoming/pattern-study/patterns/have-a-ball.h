@@ -36,8 +36,8 @@ constexpr uint32_t DARK = 0x100030;
 struct Set { uint32_t ground[2], ball[HUES][3]; };
 constexpr Set SETS[3] = {  // the ground at the top and at the foot, and five balls, each from its bright side to its far side
   {{0x2a10a8, 0x7a1098}, {{0xfff080, 0xff9020, 0xd01058}, {0xb8ffe8, 0x18c0e8, 0x2038c8}, {0xffd0e0, 0xff4898, 0x8818c0}, {0xf0ff80, 0x38d070, 0x007888}, {0xffffff, 0xc0a8ff, 0x5838d8}}},
-  {{0xb01090, 0xe03890}, {{0xffffa0, 0xffc820, 0xe86018}, {0xc8fff8, 0x20c0f0, 0x2830c0}, {0xffe8d8, 0xff9858, 0xb82878}, {0xf0ffa0, 0x40d880, 0x007890}, {0xffffff, 0xb8a0ff, 0x5028c8}}},
-  {{0xffa820, 0xff8838}, {{0xffffd0, 0xffe040, 0xe08000}, {0xc0f8ff, 0x18a8f0, 0x2828b0}, {0xffd8f0, 0xf03898, 0x8010a0}, {0xe0ffb0, 0x20c088, 0x006888}, {0xffffff, 0xa088ff, 0x4820b8}}},
+  {{0xc01078, 0xf03068}, {{0xffffa0, 0xffc820, 0xe86018}, {0xc8fff8, 0x20c0f0, 0x2830c0}, {0xffe0ff, 0xb868ff, 0x5820c8}, {0xf0ffa0, 0x40d880, 0x007890}, {0xffffff, 0xe0e0ff, 0x8068e0}}},
+  {{0xffa010, 0xff7820}, {{0xffffd0, 0xffe040, 0xe08000}, {0xc0f8ff, 0x18a8f0, 0x2828b0}, {0xffd8f0, 0xf03898, 0x8010a0}, {0xe0ffb0, 0x20c088, 0x006888}, {0xffffff, 0xa088ff, 0x4820b8}}},
 };
 
 float leanK = 0.0f, ballsK = 2.0f, squashK = 0.0f, colourK = 0.06f;  // where the Lab opens them
@@ -45,7 +45,7 @@ float leanK = 0.0f, ballsK = 2.0f, squashK = 0.0f, colourK = 0.06f;  // where th
 static int16_t SIN[1024];
 static uint32_t ramp[HUES * 64], ground[H_], seed = 0, count_ = 0;
 static int32_t k_[4], want[4], x_[MOST], y_[MOST], vx[MOST], vy[MOST], r_[MOST], in_[MOST], press[MOST];
-static int32_t acc = 0, way = 256, down = 256, left = 0, rest = 0, tone = -1;
+static int32_t acc = 0, turn = 0, over = 0, side = 1, left = 0, rest = 0, tone = -1;
 static int32_t deep[W_], next_[W_], who[W_], edge[W_], shade[W_];  // one row of LEDs: how deep each is in the ball it is deepest in, and in the one after that, which ball, how far inside its rim, 64ths of an LED, and the shadow there
 static int32_t wr[MOST], inv[MOST], rim[MOST], seam[MOST];
 static bool first = true;
@@ -78,11 +78,11 @@ static inline int32_t push(int32_t o, int32_t v, int32_t K, int32_t D) { return 
 static void step() {
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d >> 4; k_[i] += e ? e : (d > 0 ? 1 : 0); }
   rest -= rest > 0 ? 1 : 0;
-  if (--left <= 0) down = -down, left = TURN, rest = imax(rest, 160);
-  way += clip(down - way, -12, 12);
+  if (--left <= 0) over = 512 - over, side = hash() & 1u ? 1 : -1, left = TURN, rest = imax(rest, 210);
+  turn += clip(over - turn, -5, 5);
   const int32_t n = COUNT[(k_[1] - 128) >> 8], wide = wideOf(), g = imin(330, (wide * wide) / 2568), a = (k_[0] * 220) >> 8, drag = 12 + ((imax(0, 860 - wide) * 3) >> 5);  // small balls are light and the air holds them up, or a pile of them going by would flash
-  const int32_t gx = (SIN[a & 1023] * g) >> 14, gy = (((SIN[(a + 256) & 1023] * g) >> 14) * way) >> 8, odd = left & 15;  // 16ths of a 1024th of an LED, a tick, a tick
-  const int32_t k = k_[2], K = k < 0 ? mix(110, 560, -k) : mix(110, 28, (k * (512 - k)) >> 8), D = k < 0 ? mix(20, 34, -k) : mix(20, 32, k), wall = K + (K >> 1);
+  const int32_t way = SIN[turn + 256], gx = (SIN[a & 1023] * g + SIN[turn & 511] * side * g) >> 14, gy = (((SIN[(a + 256) & 1023] * g) >> 14) * way) >> 14, spin = SIN[turn & 511] * side * (k_[2] > 0 ? 8 - (k_[2] >> 6) : 8), odd = left & 15;  // 16ths of a 1024th of an LED, a tick, a tick. The way down swings round past one side, and they are stirred as it does
+  const int32_t k = k_[2], K = k < 0 ? mix(110, 560, -k) : mix(110, 34, (k * (512 - k)) >> 8), D = k < 0 ? mix(20, 48, -k) : mix(20, 52, k), wall = K + (K >> 1);
   for (int32_t i = 0; i < MOST; i++) {
     const int32_t to = i < n ? (wide * FIT[i & 7]) >> 8 : 0;
     if (!r_[i] && to) {  // one more swells up out of nothing
@@ -102,21 +102,21 @@ static void step() {
     vx[i] -= (fi * nx) >> 8, vy[i] -= (fi * ny) >> 8, vx[j] += (fj * nx) >> 8, vy[j] += (fj * ny) >> 8, press[i] += o >> 1, press[j] += o >> 1;
   }
   for (int32_t i = 0; i < MOST; i++) if (r_[i]) {
-    const int32_t px = x_[i] >> 4, py = y_[i] >> 4, L = r_[i] - px, E = r_[i] + px - W_ * 64, T = r_[i] - py, F = r_[i] + py - H_ * 64;
+    const int32_t air = drag + (imax(0, wide - r_[i]) >> 4), px = x_[i] >> 4, py = y_[i] >> 4, L = r_[i] - px, E = r_[i] + px - W_ * 64, T = r_[i] - py, F = r_[i] + py - H_ * 64;
     if (L > 0) vx[i] += push(L, vx[i] * 2, wall, D), press[i] += L >> 1;
     if (E > 0) vx[i] -= push(E, -vx[i] * 2, wall, D), press[i] += E >> 1;
     if (T <= 0) in_[i] = 1;  // the ceiling lets a ball in once
     else if (in_[i]) vy[i] += push(T, vy[i] * 2, wall, D), press[i] += T >> 1;
     if (F > 0) vy[i] -= push(F, -vy[i] * 2, wall, D), press[i] += F >> 1;
-    vx[i] += (gx + odd) >> 4, vy[i] += (gy + odd) >> 4;
-    vx[i] = clip(vx[i] - ((vx[i] * drag + 512) >> 10), -4000, 4000), vy[i] = clip(vy[i] - ((vy[i] * drag + 512) >> 10), -4000, 4000), x_[i] += vx[i], y_[i] += vy[i];
+    vx[i] += (gx + ((((y_[i] - 65536) >> 10) * spin) >> 14) + odd) >> 4, vy[i] += (gy - ((((x_[i] - 32768) >> 10) * spin) >> 13) + odd) >> 4;
+    vx[i] = clip(vx[i] - ((vx[i] * air + 512) >> 10), -4000, 4000), vy[i] = clip(vy[i] - ((vy[i] * air + 512) >> 10), -4000, 4000), x_[i] += vx[i], y_[i] += vy[i];
   }
 }
 static void kick() {
   const int32_t lift = ((wideOf() * 300) >> 8) - 100, side = (k_[0] * 1100) >> 8;
   for (int32_t i = 0; i < MOST; i++) {
     const uint32_t h = hash();
-    vy[i] -= ((lift + (int32_t)(h & 255u)) * way) >> 8, vx[i] += (int32_t)((h >> 12) & 1023u) - 512 - side;
+    vy[i] -= ((lift + (int32_t)(h & 255u)) * SIN[turn + 256]) >> 14, vx[i] += (int32_t)((h >> 12) & 1023u) - 512 - side;
   }
 }
 static void paint() {
@@ -137,7 +137,7 @@ void setup() {
     SIN[i] = (int16_t)q, SIN[i + 512] = (int16_t)-q;
   }
   for (int32_t i = 0; i < MOST; i++) x_[i] = y_[i] = vx[i] = vy[i] = r_[i] = in_[i] = press[i] = 0;
-  first = true, acc = 0, way = 256, down = 256, left = 0, rest = 0, tone = -1, seed = 0, count_ = 0;
+  first = true, acc = 0, turn = 0, over = 0, side = 1, left = 0, rest = 0, tone = -1, seed = 0, count_ = 0;
 }
 
 void update(float dt, const InputFrame& input) {

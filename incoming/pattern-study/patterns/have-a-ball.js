@@ -3,7 +3,7 @@
 // Family:  softballs
 // Fabric:  pile
 // Card:    ball-drop
-// Idea:    Eight big soft balls come down with a crash, squash flat against each other and settle. Three and a half seconds later the panel is turned over, or so it seems, and the whole pile lets go of the floor and pours up to the ceiling.
+// Idea:    Eight big soft balls come down with a crash, squash flat against each other and settle. Three and a half seconds later the panel is turned over, or so it seems, and the pile leans, stirs and pours up to the ceiling, where it settles in another order.
 // Author:  patternflow-lab
 // Date:    2026-12-27
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -24,8 +24,8 @@ const W = 64, H = 128, TICK = 8333, MOST = 14, HUES = 5, TURN = 420; // a tick i
 const COUNT = [4, 8, 9, 10, 11, 12, 13, 14], ROUND = [1180, 860, 815, 780, 750, 720, 690, 670], FIT = [300, 230, 330, 256, 200, 280, 220, 310]; // how many balls, how wide they are from the middle, 64ths of an LED, and how much of that each one is, 256ths
 const DARK = 0x100030, SETS = [ // the ground at the top and at the foot, and five balls, each from its bright side to its far side
   { ground: [0x2a10a8, 0x7a1098], ball: [[0xfff080, 0xff9020, 0xd01058], [0xb8ffe8, 0x18c0e8, 0x2038c8], [0xffd0e0, 0xff4898, 0x8818c0], [0xf0ff80, 0x38d070, 0x007888], [0xffffff, 0xc0a8ff, 0x5838d8]] },
-  { ground: [0xb01090, 0xe03890], ball: [[0xffffa0, 0xffc820, 0xe86018], [0xc8fff8, 0x20c0f0, 0x2830c0], [0xffe8d8, 0xff9858, 0xb82878], [0xf0ffa0, 0x40d880, 0x007890], [0xffffff, 0xb8a0ff, 0x5028c8]] },
-  { ground: [0xffa820, 0xff8838], ball: [[0xffffd0, 0xffe040, 0xe08000], [0xc0f8ff, 0x18a8f0, 0x2828b0], [0xffd8f0, 0xf03898, 0x8010a0], [0xe0ffb0, 0x20c088, 0x006888], [0xffffff, 0xa088ff, 0x4820b8]] },
+  { ground: [0xc01078, 0xf03068], ball: [[0xffffa0, 0xffc820, 0xe86018], [0xc8fff8, 0x20c0f0, 0x2830c0], [0xffe0ff, 0xb868ff, 0x5820c8], [0xf0ffa0, 0x40d880, 0x007890], [0xffffff, 0xe0e0ff, 0x8068e0]] },
+  { ground: [0xffa010, 0xff7820], ball: [[0xffffd0, 0xffe040, 0xe08000], [0xc0f8ff, 0x18a8f0, 0x2828b0], [0xffd8f0, 0xf03898, 0x8010a0], [0xe0ffb0, 0x20c088, 0x006888], [0xffffff, 0xa088ff, 0x4820b8]] },
 ];
 const LOW = [-256, 256, -256, 0], HIGH = [256, 2048, 256, 256]; // where the knobs begin and end, 256ths
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -36,7 +36,7 @@ const blend = (a, b, t) => ((((a & 0xff00ff) * (256 - t) + (b & 0xff00ff) * t) >
 const hash = (n) => { let h = Math.imul(n | 0, 374761393) ^ 0x5bd1e995; h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
 const root = (v, from) => { let r = 0; for (let b = from; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b; return r; };
 const ints = (n) => new Int32Array(n);
-const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), x: ints(MOST), y: ints(MOST), vx: ints(MOST), vy: ints(MOST), r: ints(MOST), in: ints(MOST), press: ints(MOST), seed: 0, count: 0, way: 256, down: 256, left: 0, rest: 0, tone: -1, ramp: ints(HUES * 64), ground: ints(H) });
+const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), x: ints(MOST), y: ints(MOST), vx: ints(MOST), vy: ints(MOST), r: ints(MOST), in: ints(MOST), press: ints(MOST), seed: 0, count: 0, turn: 0, over: 0, side: 1, left: 0, rest: 0, tone: -1, ramp: ints(HUES * 64), ground: ints(H) });
 
 const wideOf = (s) => { const k = clip(s.k[1] - 256, 0, 1792), i = k >> 8; return i < 7 ? mix(ROUND[i], ROUND[i + 1], k & 255) : ROUND[7]; };
 const push = (o, v, K, D) => Math.max(0, ((o * K) >> 8) - ((v * D) >> 8)); // how hard a ball that is o deep in something is thrown back, when it is coming away at v already
@@ -44,11 +44,11 @@ function step(s) {
   const { k, x, y, vx, vy, r, press } = s;
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 4 || (d > 0 ? 1 : 0); }
   s.rest -= s.rest > 0 ? 1 : 0;
-  if (--s.left <= 0) s.down = -s.down, s.left = TURN, s.rest = Math.max(s.rest, 160);
-  s.way += clip(s.down - s.way, -12, 12);
+  if (--s.left <= 0) s.over = 512 - s.over, s.side = hash(s.seed + s.count++) & 1 ? 1 : -1, s.left = TURN, s.rest = Math.max(s.rest, 210);
+  s.turn += clip(s.over - s.turn, -5, 5);
   const n = COUNT[(k[1] - 128) >> 8], wide = wideOf(s), g = Math.min(330, Math.floor((wide * wide) / 2568)), a = (k[0] * 220) >> 8, drag = 12 + ((Math.max(0, 860 - wide) * 3) >> 5); // small balls are light and the air holds them up, or a pile of them going by would flash
-  const gx = (SIN[a & 1023] * g) >> 14, gy = (((SIN[(a + 256) & 1023] * g) >> 14) * s.way) >> 8, odd = s.left & 15; // 16ths of a 1024th of an LED, a tick, a tick
-  const K = k[2] < 0 ? mix(110, 560, -k[2]) : mix(110, 28, (k[2] * (512 - k[2])) >> 8), D = k[2] < 0 ? mix(20, 34, -k[2]) : mix(20, 32, k[2]), wall = K + (K >> 1);
+  const way = SIN[s.turn + 256], gx = (SIN[a & 1023] * g + SIN[s.turn & 511] * s.side * g) >> 14, gy = (((SIN[(a + 256) & 1023] * g) >> 14) * way) >> 14, spin = SIN[s.turn & 511] * s.side * (k[2] > 0 ? 8 - (k[2] >> 6) : 8), odd = s.left & 15; // 16ths of a 1024th of an LED, a tick, a tick. The way down swings round past one side, and they are stirred as it does
+  const K = k[2] < 0 ? mix(110, 560, -k[2]) : mix(110, 34, (k[2] * (512 - k[2])) >> 8), D = k[2] < 0 ? mix(20, 48, -k[2]) : mix(20, 52, k[2]), wall = K + (K >> 1);
   for (let i = 0; i < MOST; i++) {
     const to = i < n ? (wide * FIT[i & 7]) >> 8 : 0;
     if (!r[i] && to) { // one more swells up out of nothing
@@ -66,19 +66,19 @@ function step(s) {
     vx[i] -= (fi * nx) >> 8, vy[i] -= (fi * ny) >> 8, vx[j] += (fj * nx) >> 8, vy[j] += (fj * ny) >> 8, press[i] += o >> 1, press[j] += o >> 1;
   }
   for (let i = 0; i < MOST; i++) if (r[i]) {
-    const px = x[i] >> 4, py = y[i] >> 4, L = r[i] - px, E = r[i] + px - W * 64, T = r[i] - py, F = r[i] + py - H * 64;
+    const air = drag + (Math.max(0, wide - r[i]) >> 4), px = x[i] >> 4, py = y[i] >> 4, L = r[i] - px, E = r[i] + px - W * 64, T = r[i] - py, F = r[i] + py - H * 64;
     if (L > 0) vx[i] += push(L, vx[i] * 2, wall, D), press[i] += L >> 1;
     if (E > 0) vx[i] -= push(E, -vx[i] * 2, wall, D), press[i] += E >> 1;
     if (T <= 0) s.in[i] = 1; // the ceiling lets a ball in once
     else if (s.in[i]) vy[i] += push(T, vy[i] * 2, wall, D), press[i] += T >> 1;
     if (F > 0) vy[i] -= push(F, -vy[i] * 2, wall, D), press[i] += F >> 1;
-    vx[i] += (gx + odd) >> 4, vy[i] += (gy + odd) >> 4;
-    vx[i] = clip(vx[i] - ((vx[i] * drag + 512) >> 10), -4000, 4000), vy[i] = clip(vy[i] - ((vy[i] * drag + 512) >> 10), -4000, 4000), x[i] += vx[i], y[i] += vy[i];
+    vx[i] += (gx + ((((y[i] - 65536) >> 10) * spin) >> 14) + odd) >> 4, vy[i] += (gy - ((((x[i] - 32768) >> 10) * spin) >> 13) + odd) >> 4;
+    vx[i] = clip(vx[i] - ((vx[i] * air + 512) >> 10), -4000, 4000), vy[i] = clip(vy[i] - ((vy[i] * air + 512) >> 10), -4000, 4000), x[i] += vx[i], y[i] += vy[i];
   }
 }
 function kick(s) {
   const lift = ((wideOf(s) * 300) >> 8) - 100, side = (s.k[0] * 1100) >> 8;
-  for (let i = 0; i < MOST; i++) { const h = hash(s.seed + s.count++); s.vy[i] -= ((lift + (h & 255)) * s.way) >> 8, s.vx[i] += ((h >>> 12) & 1023) - 512 - side; }
+  for (let i = 0; i < MOST; i++) { const h = hash(s.seed + s.count++); s.vy[i] -= ((lift + (h & 255)) * SIN[s.turn + 256]) >> 14, s.vx[i] += ((h >>> 12) & 1023) - 512 - side; }
 }
 function paint(s) {
   const t = Math.min(511, s.k[3] * 2), A = SETS[t >> 8], B = SETS[(t >> 8) + 1], f = t & 255;
