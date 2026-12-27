@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: One Good Turn
 // Author:  patternflow-lab
-// Lineage: original, pattern round 727. Only the way the thread pointed is kept, every eighth of its steps for 68 seconds, and where a line of the fan lies is worked out from that anew for each picture
+// Lineage: original, pattern round 727. Which blade an LED lies in is one number, its angle about a far point plus a wave that runs out from there
 // Twin:    incoming/pattern-study/patterns/one-good-turn.js (the JavaScript is the source of truth)
 //
 // The device's copy of One Good Turn, in the form Pattern Lab's C++ export
@@ -9,16 +9,16 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. A step, sixty times a second, moves a handful of angles and every
-// eighth one keeps the way the thread points. A line of the fan is worked out
-// at 35 places along it and drawn in the 34 straight pieces between them, two
-// divides a piece and four multiplies for each of the three or four LEDs its
-// light reaches across. There are ten lines at the most. The thread is looked
-// for LED by LED with about ten multiplies, and a row goes on from there by as
-// many LEDs as the thread cannot have reached. The first frame runs 4096 steps
-// to fill the list of angles, two milliseconds. Nothing is a float but the
-// knobs, and nothing is allocated after setup(). PFMem gives 16 KB for the light
-// of the fan. The sines, the angles and the colours are 9 KB of statics.
+// Cost. A step, sixty times a second, moves six angles. A picture begins with
+// one table, the light of a whole turn in 1024 steps summed up from its start,
+// about forty multiplies a step. Then every fourth LED of every fourth row is
+// given its place in the turn, a CORDIC of 11 steps, one of 4 and a divide at each
+// of 561 places. An LED in between is three additions and the difference of
+// two sums for each colour, so a blade costs the same however
+// wide it is. Only the LEDs under the thread are worked out one by one. Nothing
+// is a float but the knobs, and nothing is allocated after setup(). PFMem gives
+// 20 KB for the table and the places, and the sines and the colours are 7 KB of
+// statics.
 
 #pragma once
 #include <Arduino.h>
@@ -32,42 +32,43 @@
 
 namespace OneGoodTurn {
 const char* NAME = "One Good Turn";
-const char* const KNOB_LABELS[4] = {"Bend", "Echoes", "Spread", "Hue"};
+const char* const KNOB_LABELS[4] = {"Bend", "Blades", "Cut", "Hue"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667;  // a tick is in microseconds, 60 a second
-constexpr int32_t LOG = 512, EVERY = 8;  // where the thread pointed, kept every 8 ticks
 constexpr uint32_t QUARTER = 1073741824;
-constexpr int32_t THICK = 770, THIN = 380, FINE = 210, LINE = 400;  // the thread from its middle to its edge, 256ths of an LED, how fine it may get where it is steep, and a line of the fan
-constexpr int32_t TURN = 1080000;
-constexpr uint32_t ROAM = 1400000, RISE = 900000, GROW = 730000, SWAY = 1310000, LEAN = 940000, DRIFT = 239000;  // about a minute a round, and as slow from side to side and up and down
-constexpr uint32_t FANS[5][6] = {  // five fans, dark to bright
-  {0x000000, 0x237277, 0x31a888, 0x50d38e, 0x94eaa6, 0xd9f4ca},
-  {0x000000, 0x141e8a, 0x183ab5, 0x2469c2, 0x549ed4, 0xb4e1ef},
-  {0x000000, 0x362385, 0x553dae, 0x7a50c6, 0xb17fd8, 0xdcbaeb},
-  {0x000000, 0x51115b, 0x952864, 0xc63c5f, 0xd4707c, 0xe7b2ad},
-  {0x000000, 0x76131d, 0xc03228, 0xc9513b, 0xd88754, 0xeac383},
+constexpr int32_t ARMS = 5;  // as many threads go round the far point
+constexpr uint32_t TURN = 3400000, ORBIT = 148100, WAVE = 353200, SWELL = 262000, SWAY = 1367000, DRIFT = 239000;  // one comes by every half minute or so, and the point goes round in eight
+constexpr int32_t FREQ = 72967, BENT = 91750, MOST = 170394;  // how fast the wave runs outward, and how much of an arm it bends the blades by, 2^18 for a whole one
+constexpr int32_t ACROSS = 17, DOWN = 33, SUMS = 1281;  // the places, and the steps of the table with a quarter of a turn over
+constexpr int32_t ATAN[11] = {536870912, 316933406, 167458907, 85004756, 42667331, 21354465, 10679838, 5340245, 2670163, 1335087, 667544};  // the turns of a CORDIC, 2^32 a whole one
+constexpr uint32_t BLADES[5][6] = {  // five sets, the new blade first
+  {0xadec8a, 0x51e0a0, 0x5ae3c6, 0x3bc0cf, 0x4388cc, 0x4f4fb7},
+  {0xcadef1, 0x71a3d8, 0x416ec6, 0x4247bd, 0x5937ad, 0x472282},
+  {0xeed0f2, 0xbc81d9, 0x8f53c9, 0x6539b4, 0x4339a6, 0x2d4186},
+  {0xf2d5cb, 0xdc8997, 0xca4876, 0xaf317d, 0x812b86, 0x542a7b},
+  {0xe09b88, 0xd06653, 0xc64444, 0xc12e51, 0x9f235e, 0x732469},
 };
-constexpr uint32_t THREADS[5][6] = {  // and the thread each goes with
-  {0x000000, 0x4b1c10, 0xb86433, 0xdfa25b, 0xecca8f, 0xf6e8bb},
+constexpr uint32_t THREADS[5][6] = {  // and the thread each goes with, dark to hot
+  {0x000000, 0x4b1c10, 0xb86433, 0xdc984e, 0xe9c27d, 0xf4e3b0},
+  {0x000000, 0x481628, 0xac4558, 0xd77a84, 0xe4a79f, 0xf2d5cb},
   {0x000000, 0x592814, 0xba8135, 0xe8c168, 0xf1de94, 0xf8f2be},
   {0x000000, 0x592814, 0xba8135, 0xe8c168, 0xf1de94, 0xf8f2be},
-  {0x000000, 0x592814, 0xba8135, 0xe8c168, 0xf1de94, 0xf8f2be},
-  {0x000000, 0x1d1651, 0x463aa7, 0x7369cb, 0xa89ede, 0xd8d3f0},
+  {0x000000, 0x23145b, 0x4f2faf, 0x7549c4, 0x9d76d3, 0xc9b0e6},
 };
 
-float bendK = 0.0f, echoesK = 2.0f, spreadK = 0.0f, hueK = 0.06f;  // where the Lab opens them
-
-// Where the thread is: its middle in 256ths of an LED, the way it points, half its length, 2^26 over that, how far it bends, which end is nearer, where along it it hardly moves, how steep it gets, how much it is curled, where along it it ends, how far from it its light reaches, and how fast the distance to it and the distance along it can change from an LED to the next, both upside down.
-struct Pose { int32_t x, y, c, s, reach, inv, bend, near_, rest, steep, curl, end, wide, tame, along; };
+float bendK = 0.0f, bladesK = 2.0f, cutK = 0.0f, hueK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[1281];
-static uint32_t fan[512], thread_[512], log_[LOG];
-static uint16_t* light = nullptr;
-static uint32_t turn = 0, roam = 0, rise = 0, grow = 0, sway = 0, lean = 0, drift = 0;
-static int32_t k_[4], want[4], acc = 0, run_ = 0, rush = 0, rate = TURN, since = 0, beat = 26112, lines = 1536, tick = 0, at = 0, hue = -1;
+static uint32_t dyes[512], thread_[512];
+static int32_t* sum_ = nullptr;   // red, green and blue of each step, summed up
+static uint32_t* node = nullptr;  // where in its arm every fourth LED lies, 2^32 a whole one
+static int32_t* near_ = nullptr;  // and how fast that changes from an LED to the next, 65536 a whole one
+static uint32_t turn = 0, orbit = 0, wave = 0, swell = 0, sway = 0, drift = 0;
+static int32_t k_[4], want[4], acc = 0, run_ = 0, rush = 0, hue = -1;
+static uint32_t over_[256];  // 65536 over so many steps
 static bool first = true;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -82,84 +83,56 @@ static inline int32_t sine(uint32_t a) {  // Q14, between the steps too
 }
 static inline int32_t cosine(uint32_t a) { return sine(a + QUARTER); }
 static uint32_t hash(uint32_t n) {
-  uint32_t h = (n * 374761393u) ^ 0x5bd1e995u;
+  uint32_t h = (n * 374761393u) ^ 0x5bd2239au;
   h = (h ^ (h >> 13)) * 1103515245u;
   return h ^ (h >> 16);
 }
 
-static inline int32_t slant(const Pose& p, int32_t z) {  // how much longer than its shadow the thread is there, 256ths
-  const int32_t a = (iabs(3 * z - 1843) * p.curl) >> 12, b = imin(a, 256);
-  return imax(a, 256) + ((b * b * 106) >> 16);
+struct Polar { uint32_t a; int32_t r; };
+static inline Polar polar(int32_t x, int32_t y) {  // the angle of a place and how far off it is, 1.6468 times too far
+  uint32_t a = 0;
+  if (x < 0) a = 0x80000000u, x = -x, y = -y;
+  for (int32_t i = 0; i < 11; i++) {
+    const int32_t u = x >> i, v = y >> i, m = y > 0 ? 0 : -1;  // forwards or back, without a jump
+    x += (v ^ m) - m, y -= (u ^ m) - m, a += (uint32_t)((ATAN[i] ^ m) - m);
+  }
+  return {a, x};
 }
-
-struct Look { uint32_t turn; int32_t rate; };
-static Look look(int32_t age) {  // which way the thread pointed so many ticks ago, and how fast it was turning
-  const int32_t back = age - tick;
-  if (back < 0) return {turn - (uint32_t)(((int32_t)(turn - log_[at]) / tick) * age), rate};
-  const uint32_t a = log_[(at - (back >> 3)) & (LOG - 1)], b = log_[(at - (back >> 3) - 1) & (LOG - 1)];
-  const int32_t r = (int32_t)(a - b) >> 3;
-  return {a - (uint32_t)(r * (back & 7)), r};
-}
-
-static void place(Pose& p, int32_t age, uint32_t was, int32_t fast) {  // the thread as it lay so many ticks ago, bent the way the knob has it now
-  const uint32_t ago = (uint32_t)age, ro = roam - ROAM * ago, ri = rise - RISE * ago, gr = grow - GROW * ago, le = lean - LEAN * ago;
-  const uint32_t aim = was + (uint32_t)(k_[0] * (k_[0] < 0 ? 700000 : -660000));  // bending it turns its middle a little too, so the whole fan leans over with the knob
-  const int32_t c = cosine(aim), n = sine(aim), bent = k_[0] < 0 ? mix(230, 0, -k_[0]) : mix(230, 720, k_[0]);
-  p.c = c, p.s = n;
-  p.reach = 20500 + ((sine(gr) * 1200) >> 14);
-  p.inv = 67108864 / p.reach;
-  p.curl = (bent * (170 + ((sine(le) * 86) >> 14))) >> 8, p.bend = (p.reach * p.curl) >> 8;
-  p.x = 8192 + ((sine(ro) * 4200) >> 14), p.y = 16384 + ((sine(ri) * 5200) >> 14);
-  p.near_ = (sine(gr) * 62) >> 14;
-  const int32_t vx = ((cosine(ro) * 4200) >> 14) * (int32_t)(ROAM >> 10), vy = ((cosine(ri) * 5200) >> 14) * (int32_t)(RISE >> 10);  // how fast its middle goes, in the units of its turning
-  p.rest = clip(((((vx >> 9) * n - (vy >> 9) * c) >> 14) * 4096) / ((((fast >> 10) * p.reach) >> 9) + 1), -9000, 9000);
-  p.steep = (bent * 23) >> 3, p.end = k_[0] < 0 ? 4200 : mix(4200, 3000, k_[0]);
-  p.wide = imax(THICK, (FINE * slant(p, (p.end * p.end) >> 12)) >> 8);
-  p.tame = imin(20000, 65536 / ((iabs(n) >> 6) + ((iabs(c) * p.steep) >> 14) + 1)), p.along = 65536 / ((iabs(c) >> 6) + 1);
-}
-
-// How far an LED is to one side of the thread, 256ths of an LED, how far along it, 4096 at the end, and the square of that.
-struct Spot { int32_t f, u, z; };
-static inline Spot side(const Pose& p, int32_t X, int32_t Y) {
-  const int32_t u = (X * p.inv) >> 14, w = clip(u, -4300, 4300), z = (w * w) >> 12;
-  return {Y - ((((w * (z - 1843)) >> 12) * p.bend) >> 12), u, z};
-}
-static inline int32_t strong(const Pose& p, int32_t u) { return (ease(clip(((p.end - iabs(u)) * 57) >> 9, 0, 256)) * (194 + ((u * p.near_) >> 12))) >> 8; }  // how strong the thread is there: it thins away to its ends, and one end is nearer
-static inline int32_t onward(const Pose& p, int32_t d, int32_t u) {  // how many LEDs of a row the thread cannot have reached from here
-  return imax(imax(1, ((d - p.wide) * p.tame) >> 16), ((((iabs(u) - 4300) * p.reach) >> 16) * p.along) >> 12);
+static inline int32_t longer(int32_t x, int32_t y) {  // only how long it is, just as much too long
+  x = iabs(x);
+  for (int32_t i = 0; i < 4; i++) {
+    const int32_t u = x >> i, v = y >> i, m = y > 0 ? 0 : -1;
+    x += (v ^ m) - m, y -= (u ^ m) - m;
+  }
+  return x;
 }
 
 static void step(int32_t ticks) {
   for (int32_t n = 0; n < ticks; n++) {
     for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d >> 3; k_[i] += e ? e : (d > 0 ? 1 : 0); }
     run_ -= (run_ + 31) >> 5, rush += (run_ - rush) >> 3;  // a tap
-    rate = TURN + sine(sway) * 28 + rush * 65536;  // it nearly stops and then goes on, twice in a round
-    turn += (uint32_t)rate;
-    roam += ROAM, rise += RISE, grow += GROW, sway += SWAY, lean += LEAN, drift += DRIFT;
-    if (++tick == EVERY) tick = 0, at = (at + 1) & (LOG - 1), log_[at] = turn;
-    const int32_t t = k_[1] - 256;
-    beat = k_[2] < 0 ? mix(26112, 12288, -k_[2]) : mix(26112, 39936, k_[2]);  // ticks from one line to the next, 256ths: 1.7 seconds, 0.8 to 2.6
-    lines = t < 256 ? mix(512, 1536, t) : mix(1536, 2432, t - 256);  // how many there are, 256ths: six, two to nine and a half
-    since += 256;
-    while (since >= beat) since -= beat;
+    turn += TURN + (uint32_t)(sine(sway) * 93 + rush * 65536);  // it lingers and then goes on
+    orbit += ORBIT, wave += WAVE, swell += SWELL, sway += SWAY, drift += DRIFT;
   }
 }
 
 void setup() {
-  if (!light) light = (uint16_t*)PFMem::alloc(W_ * H_ * sizeof(uint16_t));
-  if (!light) return;
+  if (!sum_) sum_ = (int32_t*)PFMem::alloc(SUMS * 3 * sizeof(int32_t));
+  if (!node) node = (uint32_t*)PFMem::alloc(ACROSS * DOWN * sizeof(uint32_t));
+  if (!near_) near_ = (int32_t*)PFMem::alloc(ACROSS * DOWN * sizeof(int32_t));
+  if (!sum_ || !node || !near_) return;
   for (int32_t i = 0; i <= 512; i++) {  // Q12, Bhaskara's rational sine, a turn and a quarter so that the cosine reads from the same table
     const int32_t v = i * (512 - i), q = (int32_t)(((int64_t)v * 65536) / (1310720 - 4 * v));
     SIN[i] = (int16_t)q, SIN[i + 512] = (int16_t)-q;
     if (i <= 256) SIN[i + 1024] = (int16_t)q;
   }
-  memset(log_, 0, sizeof(log_));
-  first = true, acc = 0, run_ = 0, rush = 0, rate = TURN, since = 0, beat = 26112, lines = 1536, tick = 0, at = 0, hue = -1;
+  for (int32_t i = 1; i < 256; i++) over_[i] = 65536u / (uint32_t)i;
+  first = true, acc = 0, run_ = 0, rush = 0, hue = -1;
 }
 
 void update(float dt, const InputFrame& input) {
-  if (!light) return;
-  static float* const knob[4] = {&bendK, &echoesK, &spreadK, &hueK};
+  if (!sum_ || !node || !near_) return;
+  static float* const knob[4] = {&bendK, &bladesK, &cutK, &hueK};
   static const float RANGE[4][2] = {{-1.0f, 1.0f}, {1.0f, 3.0f}, {-1.0f, 1.0f}, {0.0f, 1.0f}};
   for (int32_t i = 0; i < 4; i++) {
     const float lo = RANGE[i][0], hi = RANGE[i][1];
@@ -170,8 +143,7 @@ void update(float dt, const InputFrame& input) {
     first = false;
     const uint32_t seed = esp_random();
     for (int32_t i = 0; i < 4; i++) k_[i] = want[i];
-    turn = hash(seed), roam = hash(seed + 1), rise = hash(seed + 2), grow = hash(seed + 3), sway = hash(seed + 4), lean = hash(seed + 5), drift = hash(seed + 6);
-    step(LOG * EVERY);  // it has been turning for a while
+    turn = hash(seed), orbit = hash(seed + 1), wave = hash(seed + 2), swell = hash(seed + 3), sway = hash(seed + 4), drift = hash(seed + 5);
   }
   if (input.btnPressed[0]) run_ = 900;
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
@@ -179,7 +151,7 @@ void update(float dt, const InputFrame& input) {
   if (due) acc -= due * TICK, step(due);
 }
 
-static void dye(uint32_t* T, const uint32_t (*all)[6], int32_t t, bool far) {  // 512 amounts of light in the colours the last knob chooses, between two sets. For the thread the stronger light wins there, as the mean of two far colours is grey
+static void dye(uint32_t* T, const uint32_t (*all)[6], int32_t t, bool far) {  // 512 colours between the ones the last knob chooses, from the new blade to the oldest, or for the thread from dim to hot. There the stronger light wins, as the mean of two far colours is grey
   const uint32_t *A = all[t >> 8], *B = all[imin(4, (t >> 8) + 1)];
   const int32_t r = far ? clip(((t & 255) - 96) * 4, 0, 256) : t & 255, a = imin(256, 512 - r * 2), b = imin(256, r * 2);
   for (int32_t i = 0; i < 512; i++) {
@@ -193,79 +165,71 @@ static void dye(uint32_t* T, const uint32_t (*all)[6], int32_t t, bool far) {  /
   }
 }
 
-static void dash(int32_t x0, int32_t y0, int32_t a0, int32_t x1, int32_t y1, int32_t a1) {  // a short straight piece of a line: along the axis it runs more along it takes every LED once, and across it the three or four its light reaches
-  const bool flat = iabs(x1 - x0) >= iabs(y1 - y0), back = flat ? x1 < x0 : y1 < y0;
-  if (back) { int32_t t = x0; x0 = x1, x1 = t, t = y0, y0 = y1, y1 = t, t = a0, a0 = a1, a1 = t; }
-  const int32_t m0 = flat ? x0 : y0, m1 = flat ? x1 : y1, n0 = flat ? y0 : x0, n1 = flat ? y1 : x1;
-  const int32_t from = imax(0, (m0 + 127) >> 8), to = imin(flat ? W_ : H_, (m1 + 127) >> 8), most = flat ? H_ : W_, down = flat ? W_ : 1, along = flat ? 1 : W_;
-  if (from >= to) return;
-  const int32_t slope = ((n1 - n0) * 4096) / (m1 - m0), gain = ((a1 - a0) * 256) / (m1 - m0), a = iabs(slope) >> 4, longer = 256 + ((a * a * 106) >> 16), over = 65536 / longer, half = (LINE * longer) >> 8;
-  for (int32_t m = from; m < to; m++) {
-    const int32_t t = m * 256 + 128 - m0, mid = n0 + ((slope * t) >> 12), amp = a0 + ((gain * t) >> 8), first_ = imax(0, (mid - half + 127) >> 8), last = imin(most, (mid + half + 127) >> 8);
-    uint16_t* l = light + m * along + first_ * down;
-    for (int32_t n = first_; n < last; n++, l += down) {
-      const int32_t v = (imin(256, ((half - iabs(n * 256 + 128 - mid)) * over) >> 8) * amp) >> 14;
-      if (v > *l) *l = (uint16_t)v;  // where two lines cross the brighter one is seen, so a crossing never burns
-    }
+static void lay() {  // the light of one arm all the way round, 1024 steps, eight blades of 128, summed up from the start
+  const uint32_t gold = thread_[312];
+  const int32_t now = (int32_t)(turn >> 16) >> 6, on = now >> 7, part = (int32_t)(turn >> 16) & 8191;
+  const int32_t stay = k_[1] < 512 ? mix(820, 1440, k_[1] - 256) : mix(1440, 1912, k_[1] - 512), inv = 16777216 / (stay - ((imax(0, -k_[0]) * stay * 36) >> 16));  // how many blades stay, 256ths, a few less of the straight ones as they are wider
+  const int32_t lots = k_[1] - 512, aged = 205 + ((lots * (lots < 0 ? 110 : 16)) >> 8);  // with a few of them each stays brighter
+  const int32_t down = imax(0, -k_[2]), melt = (down * (768 + down)) >> 10, cut = imax(0, k_[2]), dusk = (imax(0, lots) * 105) >> 8, open = 256 - ((cut * 150) >> 8), soak = 140 + ((melt * 290 + imax(0, lots) * 0) >> 8), keep = 256 - ((melt * 140 + (lots < 0 ? -lots * 110 : -lots * 430)) >> 8), fade = mix(lots < 0 ? 124 : mix(124, 106, lots), 78, melt);
+  int32_t r = 0, g = 0, b = 0, was = -1, high = 0;
+  int32_t* s = sum_;
+  for (int32_t j = 0; j < 1024; j++, s += 3) {
+    s[0] = r, s[1] = g, s[2] = b;
+    const int32_t loc = j & 127, back = (now - j) & 1023, m = (on - (j >> 7)) & 7, nth = m ? m : j > now ? 8 : 0;  // the blade it is of, counted back from the thread
+        const int32_t flat = nth * 256 + (part >> 5), old = imin(1024, (mix(flat, back * 2, melt) * inv) >> 14);  // how far gone that blade is, 1024 for out
+    if (old >= 1024) continue;
+    const int32_t under = 127 - loc, deep = (under * under) >> 6;  // how far in under the one before it
+    const int32_t slit = cut ? clip((open - iabs(2 * loc - 127) * 2) * 6, 0, 256) : 256;  // the cut takes a blade away from both its edges
+    const int32_t lain = (imin(256, flat) * (256 - imax(melt, cut))) >> 8, shade = 256 - ((((deep * (108 + ((dusk * (imin(256, old) - 64)) >> 8))) >> 8) * lain) >> 8);  // once it is laid it goes down at its old edge, in light and further on in colour, and stays high at its new one
+    if (old != was) was = old, high = (ease(imin(256, ((1024 - old) * fade) >> 8)) * (256 - ((((old * old) >> 10) * aged) >> 10))) >> 8;  // one for all of a blade
+    const int32_t v = (high * ((shade * slit) >> 8)) >> 8;
+    const uint32_t c = dyes[imin(511, (((old >> 1) * keep) >> 8) + ((((under * 11570) >> 15) * 420 * lain) >> 16))];
+    const int32_t warm = back < soak ? (ease(((soak - back) * 256) / soak) * 200) >> 8 : 0;  // the thread still shines on what it has just laid
+    r += (mix(c >> 16, gold >> 16, warm) * v) >> 4, g += (mix((c >> 8) & 255, (gold >> 8) & 255, warm) * v) >> 4, b += (mix(c & 255, gold & 255, warm) * v) >> 4;  // 16ths
   }
-}
-
-static void line(const Pose& p, int32_t much, int32_t room) {  // one line of the fan, in 34 pieces
-  int32_t x0 = 0, y0 = 0, a0 = 0, dx = 0, dy = 0;
-  bool flat = false;
-  for (int32_t i = 0; i <= 34; i++) {
-    const int32_t u = -p.end + (((p.end * i) * 241) >> 12), z = (u * u) >> 12, X = (u * p.reach) >> 12, Y = (((u * (z - 1843)) >> 12) * p.bend) >> 12;
-    const int32_t x = p.x + ((X * p.c - Y * p.s) >> 14), y = p.y + ((X * p.s + Y * p.c) >> 14);
-    const int32_t open = clip(((iabs(u - p.rest) * room) >> 12) - 300, 0, 256), a = (strong(p, u) * ((much * open) >> 8)) >> 1;  // near where the thread stood still the lines would run into one, so a line begins where it is an LED and a bit from the one before it
-    const bool f = iabs(x - x0) >= iabs(y - y0);
-    if (i > 0 && (a > 0 || a0 > 0)) {
-      if (i > 1 && f != flat) dash(x0, y0, a0, x0 + dx, y0 + dy, a0), dash(x0 - ((x - x0) >> 1), y0 - ((y - y0) >> 1), a0, x0, y0, a0);  // where it turns from lying to standing both pieces go a little too far, so there is no notch between them
-      dash(x0, y0, a0, x, y, a);
-    }
-    flat = f, dx = (x - x0) >> 1, dy = (y - y0) >> 1;
-    x0 = x, y0 = y, a0 = a;
-  }
+  for (int32_t i = 0; i <= 256; i++, s += 3) s[0] = r + sum_[i * 3], s[1] = g + sum_[i * 3 + 1], s[2] = b + sum_[i * 3 + 2];  // and a quarter of it once more
 }
 
 void draw() {
-  if (!light) return;
+  if (!sum_ || !node || !near_) return;
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t own = clip(((k_[3] - 15) * 1087) >> 8, 0, 1023), tone = clip(own + ((sine(drift) * 36) >> 14), 0, 1023);  // the first set as far as 0.06, where the knob opens, and the fan drifts a little way to the next and back in five minutes
-  if (hue != tone * 1024 + own) hue = tone * 1024 + own, dye(fan, FANS, tone, false), dye(thread_, THREADS, own, true);
-  memset(light, 0, W_ * H_ * sizeof(uint16_t));
-  Pose p, q;
-  place(p, 0, turn, rate);
-  uint32_t next = turn;
-  const int32_t part = (since * 256) / beat;
-  for (int32_t j = 0; j * 256 + part < lines; j++) {
-    const int32_t nth = j * 256 + part, age = imax(1, (since + j * beat) >> 8);  // which line this is, 256ths
-    const Look was = look(age);
-    const int32_t gap = imin(32767, iabs((int32_t)(next - was.turn) >> 16)), room = imin(40000, (((gap * p.reach) >> 10) * 402) >> 12);  // how far it lies from the one before it at the end of the thread, 256ths of an LED
-    const int32_t much = (((ease(imin(256, nth)) * imin(256, lines - nth)) >> 8) * mix(256, 120, (nth * 256) / lines)) >> 8;  // it comes up while the thread leaves it, cools to half and goes out
-    next = was.turn;
-    if (much > 7) place(q, age, was.turn, was.rate), line(q, much, room);
-  }
-  const uint16_t* l = light;
-  for (int32_t y = 0; y < H_; y++, l += W_) {
-    const int32_t px = (128 - p.x) * p.c + (y * 256 + 128 - p.y) * p.s, py = (y * 256 + 128 - p.y) * p.c - (128 - p.x) * p.s;
-    int32_t hop = 0;  // the next LED of the row the thread could have reached
-    for (int32_t x = 0; x < W_; x++) {
-      uint32_t c = fan[l[x]];
-      if (x >= hop) {
-        const Spot o = side(p, (px + x * 256 * p.c) >> 14, (py - x * 256 * p.s) >> 14);
-        const int32_t d = iabs(o.f);
-        if (d >= p.wide || o.u <= -4300 || o.u >= 4300) hop = x + onward(p, d, o.u);
-        else {
-          const int32_t g = strong(p, o.u);
-          if (g > 0) {  // the thread itself, over the fan and soft at its edge
-            const int32_t slow = ease(clip(256 - ((iabs(o.u - p.rest) * 77) >> 10), 0, 256)), thick = imax(mix(THIN, THICK, slow), (FINE * slant(p, o.z)) >> 8);  // the slower it goes the thicker and hotter it burns
-            const int32_t e = (ease(clip(((thick - d) * 256) / (thick - 60), 0, 256)) * imin(256, g * 2)) >> 8;
-            const uint32_t b = thread_[(mix(205, 256, slow) * g) >> 7];
-            c = ((uint32_t)mix(c >> 16, b >> 16, e) << 16) | ((uint32_t)mix((c >> 8) & 255, (b >> 8) & 255, e) << 8) | (uint32_t)mix(c & 255, b & 255, e);
-          }
+  const int32_t own = clip(((k_[3] - 15) * 1087) >> 8, 0, 1023), tone = clip(own + ((sine(drift) * 36) >> 14), 0, 1023);  // the first set as far as 0.06, where the knob opens, and the blades drift a little way to the next and back in five minutes
+  if (hue != tone * 1024 + own) hue = tone * 1024 + own, dye(dyes, BLADES, tone, false), dye(thread_, THREADS, own, true);
+  lay();
+  const int32_t x0 = 8192 + ((cosine(orbit) * 15360) >> 14), y0 = 16384 + ((sine(orbit) * 25088) >> 14);  // the far point
+  const int32_t amp = (((k_[0] < 0 ? mix(BENT, 0, -k_[0]) : mix(BENT, MOST, k_[0])) >> 4) * (192 + ((sine(swell) * 64) >> 14))) >> 4;
+  for (int32_t j = 0, n = 0; j < DOWN; j++)
+    for (int32_t i = 0; i < ACROSS; i++, n++) {
+      const Polar p = polar((i * 1024 - x0) * 64, (j * 1024 - y0) * 64);
+      const uint32_t w = (uint32_t)(p.r >> 6) * (uint32_t)FREQ + wave;
+      node[n] = p.a * (uint32_t)ARMS + (uint32_t)sine(w) * (uint32_t)amp;
+      near_[n] = longer(213609040 / (p.r >> 6), ((amp >> 4) * ((cosine(w) * 7163) >> 14)) >> 12) >> 4;
+    }
+  const int32_t now = (int32_t)(turn >> 16);
+  for (int32_t y = 0; y < H_; y++) {
+    const uint32_t* N = node + (y >> 2) * ACROSS;
+    const int32_t* E = near_ + (y >> 2) * ACROSS;
+    const int32_t t = y & 3;
+    uint32_t b = N[0] + (uint32_t)(((int32_t)(N[ACROSS] - N[0]) >> 2) * t);
+    int32_t v = E[0] * 4 + (E[ACROSS] - E[0]) * t;
+    for (int32_t i = 0, x = 0; i < 16; i++) {
+      const uint32_t a = b;
+      const int32_t u = v;
+      b = N[i + 1] + (uint32_t)(((int32_t)(N[i + 1 + ACROSS] - N[i + 1]) >> 2) * t), v = E[i + 1] * 4 + (E[i + 1 + ACROSS] - E[i + 1]) * t;
+      const int32_t d = (int32_t)(b - a) >> 2, e = (v - u) >> 2;
+      for (int32_t z = 0; z < 4; z++, x++) {
+        const int32_t p = (int32_t)((a + (uint32_t)(d * z)) >> 16), g = imax(64, (u + e * z) >> 2), wide = clip(g >> 6, 4, 255), from = ((p >> 6) - (wide >> 1)) & 1023, over = (int32_t)over_[wide];  // as much of the table as an LED covers
+        const int32_t *lo = sum_ + from * 3, *hi = lo + wide * 3;
+        const int32_t off = (int16_t)(now - p);  // how far behind the thread it lies
+        if (hi[1] == lo[1] && hi[2] == lo[2] && hi[0] == lo[0] && (off <= -g * 2 || off >= g * 3)) continue;  // the dark
+        int32_t R = ((hi[0] - lo[0]) * over) >> 20, G = ((hi[1] - lo[1]) * over) >> 20, B = ((hi[2] - lo[2]) * over) >> 20;
+        if (off > -g * 2 && off < g * 3) {
+          const int32_t far = (off * 256) / g, core = ease(clip(clip(170 + ((g * 90) >> 10), 170, 350) - iabs(far - 90), 0, 256));
+          const uint32_t c = thread_[255 + ((core * 130) >> 8)];  // the thread itself, two LEDs wide, and thicker where it goes slowly
+          R = mix(R, c >> 16, core), G = mix(G, (c >> 8) & 255, core), B = mix(B, c & 255, core);
         }
+        if ((R | G | B) & 0xf0) PFCanvas::setPixel(x, y, (uint8_t)R, (uint8_t)G, (uint8_t)B);  // under 16 the panel shows nothing
       }
-      if (c & 0xf0f0f0u) PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);  // under 16 the panel shows nothing
     }
   }
   PFCanvas::present();
