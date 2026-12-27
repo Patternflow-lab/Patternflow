@@ -12,8 +12,8 @@
 // Cost. The coat is moved at 1,305 places, sixty times a second, and at each of
 // them the hair is two springs: six multiplies, and two more for how hard a
 // finger still holds it. A frame works out 252 tufts, less those that hang out
-// of sight, at one step a LED, seven multiplies a step, and then draws the hairs
-// of each tuft, eight at most and four where hair is long or curled. A hair costs
+// of sight, at about one step an LED, and most of the multiplies are there. Then
+// it draws the hairs of each tuft, eight at most and four at least. A hair costs
 // two multiplies a step and lands on two LEDs, and only the highest stays. The
 // skin is laid down first, four LEDs from two reads. Last comes the panel, two
 // multiplies an LED, because the frame before lingers a little. Nothing is a float
@@ -42,7 +42,7 @@ constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667;  // a tick is in mic
 constexpr int32_t GX = 29, GY = 45, NODES = GX * GY, EDGE = 24;  // the coat moves at places four LEDs apart, which go on 24 LEDs past the panel, because the hair that grows out there hangs into sight
 constexpr int32_t LX = 12, LY = 21, TUFTS = LX * LY, HAIRS = 8, MOST = 48, ROW = W_ + 2;  // tufts, the hairs in each, and the most steps a hair is drawn in
 constexpr int32_t LIE = 212 * 256, PUSH = 3300, KEEP = 24, SHUT = 52, BLOW = 122;  // how flat hair lies, 65536ths; how far off a finger pushes it, 256ths of an LED; ticks a furrow stays open once it is drawn; ticks between two strokes, and ticks before another tap counts
-constexpr uint32_t DYES[4][6] = {  // the coat in its own shade, lit, and at the tips; the undercoat at the skin, along the hair, and where it ends
+constexpr uint32_t DYES[4][6] = {  // the coat from its shade to its tips, then the undercoat from the skin to where the hair ends, three colours each
   {0x042c20, 0x14a048, 0xe0ff80, 0xffd8e8, 0xff60a8, 0xe01080},
   {0x04164c, 0x1070f0, 0xa8f0ff, 0xffe858, 0xff9010, 0xff2c10},
   {0x1c0650, 0x7a2cf0, 0xf0c8ff, 0xf0ff70, 0x60e858, 0x00a890},

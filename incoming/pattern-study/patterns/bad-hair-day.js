@@ -22,7 +22,7 @@ const W = 64, H = 128, TICK = 16667; // a tick is in microseconds, 60 a second
 const GX = 29, GY = 45, NODES = GX * GY, EDGE = 24; // the coat moves at places four LEDs apart, which go on 24 LEDs past the panel, because the hair that grows out there hangs into sight
 const LX = 12, LY = 21, TUFTS = LX * LY, HAIRS = 8, MOST = 48, ROW = W + 2; // tufts, the hairs in each, and the most steps a hair is drawn in
 const LIE = 212 * 256, PUSH = 3300, KEEP = 24, SHUT = 52, BLOW = 122; // how flat hair lies, 65536ths; how far off a finger pushes it, 256ths of an LED; ticks a furrow stays open once it is drawn; ticks between two strokes, and ticks before another tap counts
-const DYES = [ // the coat in its own shade, lit, and at the tips; the undercoat at the skin, along the hair, and where it ends
+const DYES = [ // the coat from its shade to its tips, then the undercoat from the skin to where the hair ends, three colours each
   [0x042c20, 0x14a048, 0xe0ff80, 0xffd8e8, 0xff60a8, 0xe01080],
   [0x04164c, 0x1070f0, 0xa8f0ff, 0xffe858, 0xff9010, 0xff2c10],
   [0x1c0650, 0x7a2cf0, 0xf0c8ff, 0xf0ff70, 0x60e858, 0x00a890],
