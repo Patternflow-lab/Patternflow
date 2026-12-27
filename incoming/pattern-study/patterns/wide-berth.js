@@ -2,28 +2,54 @@
 // Title:   Wide Berth
 // Family:  line
 // Fabric:  furrows
-// Idea:    Fine copper lines run down the dark side by side, and wherever something unseen comes up between two of them they part, go round it and close again behind it. A little teal light spills off each line into the space it leaves.
+// Idea:    A black river takes the middle of the panel and its lit banks stand aside for it. It winds from one side to the other and is wide in one place and narrow in the next. Each bank is sharp where it meets the dark and soft away from it, and its light comes and goes along the edge as if a lamp went by. Three of the bands go from violet through blue to clear water. One thin one is plum, rose and apricot, and now and then it comes to the front and stands beside the water.
 // Author:  patternflow-lab
 // Date:    2026-12-26
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 714; lines moved aside row by row by the long side of a right angle, so that they part round an opening and never cross or break
+// Lineage: original, pattern round 714; a dark way between lines that make room for it; the river and its banks, new colours and knobs, 26 December
 // Round:   714
 // ===============================
 // @matrix 64x128
-// @knobs Part=-1..1, Lines=0..4, Run=-1..1, Spill=-1..1
-// Knob 1: Part. What the lines go round. At -1 many small things, like pebbles in a stream; at 0 a few long openings; towards 1 these give way to one dark river that winds the whole way down, with the lines along its banks.
-// Knob 2: Lines. How many. At 0 five, far apart; at 2 eight; at 4 ten, close together.
-// Knob 3: Run. How they lie. At 0 they sway a little, all together; towards -1 they are drawn together where the lamp is, like a sheaf with a tie round it; towards 1 they swing in wide bends from side to side.
-// Knob 4: Spill. How much light runs off a line into the space beside it. At -1 none, and only the bends shine, bare wire; at 1 every space fills with teal, brightest in the openings.
-// Buttons: K1 tap makes every opening spring wide at once and push the lines together; they swing back and settle in a few seconds.
+// @knobs Part=-1..1, Banks=0..4, Bend=-1..1, Tint=-1..1
+// Knob 1: Part. How wide the river is. At -1 it is a narrow channel; at 0 it is a quarter of the panel; at 1 it is more than half and the banks run off the edges. The bands keep their width.
+// Knob 2: Banks. How many lit bands there are. At 0 one; at 1 two; at 2, where it opens, four; from there new ones light up beside the water, until at 4 there are six.
+// Knob 3: Bend. How far the river winds. At -1 it runs straight down; at 0 it swings from side to side; at 1 it turns back and forth all the way down.
+// Knob 4: Tint. The colours, all of them together and one way round. At -1 fire with a violet band; at 0 violet, blue and water with a rose and apricot one; at 1 plum and rose gold with an amber one.
+// Buttons: K1 tap makes the river spring wide and push its banks out; they swing back and settle in a few seconds.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
 const W = 64, H = 128, TICK = 16667; // microseconds, 60 ticks a second
-const N = 9, FEW = 4, MOST = 18; // the openings, how many of them are the large ones, and how many lines at most
-const GAP = [3400, 2750, 2160, 1860, 1660]; // from one line to the next, 256ths of an LED, by the second knob
-const GO = [3300000, 2150000, 1190000, 1730000, 2610000]; // how far each slow angle turns in a tick, 2^32 to a turn: the two sways, the lamp across and down, and across again
-const INK = [0x000000, 0x201516, 0x5c3e38, 0xb89284, 0xf8e4cc, 0xfffaf0], FOLD = [0x000000, 0x06181c, 0x0e3840, 0x2a6c70, 0x70a89c, 0xc0dcc8]; // a line and the space beside it, from unlit to lit
+const N = 6, OPEN = 2048; // how many bands at most, and half the width of the river where the first knob opens, 256ths of an LED
+const FROM = [4, 0, 2, 5, 1, 3, 3, 5, 1]; // the bands from the water outwards, by when the second knob brings them in: those on the left bank, those on the right, and those on the right where the odd one, 3, is next to the water
+const COUNT = [256, 512, 1024, 1280, 1536]; // how many there are, 256ths, at five places of that knob
+const GO = [2500000, 1890000, 1190000, 3150000, 4030000, 2230000, 980000]; // how far each slow angle turns in a tick, 2^32 to a turn: three for the way of the river, one for its width, two for the light on its banks and one for the light on the odd one
+// A band, from unlit to lit, at nine places of the fourth knob, and the one that is not like the others. The panel makes them stronger than they are here.
+const INK = [
+  [0x000000, 0x6e3d00, 0xbc7200, 0xe1ab4b, 0xf0da89],
+  [0x000000, 0x561825, 0x965600, 0xcd9b47, 0xeccc7b],
+  [0x000000, 0x121d47, 0x005b60, 0x308b71, 0x7eba8b],
+  [0x000000, 0x201657, 0x21538c, 0x008897, 0x76c7b1],
+  [0x000000, 0x321560, 0x2a479e, 0x2b8fbc, 0x6fd0cc],
+  [0x000000, 0x3a1664, 0x38319e, 0x4d6fc3, 0x81b5da],
+  [0x000000, 0x3a1569, 0x44269f, 0x5f48bf, 0x9ea3de],
+  [0x000000, 0x43166a, 0x5f24a2, 0x8244c2, 0xc2a2e0],
+  [0x000000, 0x491770, 0x7627a0, 0xa342bb, 0xe5a6be],
+];
+const ODD = [
+  [0x000000, 0x1e0f4f, 0x442184, 0x6532a3, 0x9d62c5],
+  [0x000000, 0x3a1344, 0x701e48, 0xa23d5b, 0xd1786e],
+  [0x000000, 0x461a33, 0x8b4b37, 0xca924a, 0xeac576],
+  [0x000000, 0x421336, 0x944045, 0xd0864d, 0xe8c270],
+  [0x000000, 0x3d0f3f, 0x98304f, 0xd8734a, 0xf0c06c],
+  [0x000000, 0x40133b, 0x9a3e50, 0xd4804f, 0xe8c16d],
+  [0x000000, 0x441a38, 0x9d4e44, 0xd28d4f, 0xe9c574],
+  [0x000000, 0x482135, 0x9a5a3c, 0xd19651, 0xebc97a],
+  [0x000000, 0x412300, 0x8e6100, 0xd2a34f, 0xedd081],
+];
+const PLACE = [0, 102, 118, 192, 256, 320, 384, 448, 512]; // where on the fourth knob's turn those nine are; amber gives way to sea green quickly, since what lies between them is lime
+const PART = [512, 1152, 2048, 3328, 4864]; // half the width of the river, 256ths of an LED, at five places of the first knob
+const WIND = [0, 5200, 11500, 11500, 7000], TURN = [0, 1500, 5000, 12000, 22000], VARY = [16, 90, 160, 180, 180]; // how far the long bends and the short ones go, Q14, and how much the width comes and goes, at five places of the third
 
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
@@ -34,71 +60,36 @@ const sin = (a) => { const i = (a >> 6) & 1023; return SIN[i] + (((SIN[i + 1] - 
 const LONG = new Int32Array(1025); // the root of one and a square, Q14
 for (let i = 0; i <= 1024; i++) LONG[i] = Math.floor(Math.sqrt(268435456 + i * i * 256));
 const hyp = (a, b) => (a > b ? (a * LONG[div(b * 1024, a)]) >> 14 : b ? (b * LONG[div(a * 1024, b)]) >> 14 : 0); // the long side of a right angle
-const LEAF = new Int32Array(258), SOFT = new Int32Array(258), POOL = new Int32Array(1024);
-for (let i = 0; i <= 256; i++) {
-  const q = 65536 - i * i, p = 256 - i;
-  LEAF[i] = Math.floor((q * (q >> 8)) / 1024); // Q14, how wide an opening is along its length, from its widest to its end
-  SOFT[i] = (p * p * (256 + 2 * i)) >> 16; // the light across a line, from its middle out
+// the 256 steps of a band, unlit to lit, for where the fourth knob is
+function dye(S, k, out) {
+  let n = 0;
+  while (n < 7 && k + 256 >= PLACE[n + 1]) n++;
+  const u = div((k + 256 - PLACE[n]) * 256, PLACE[n + 1] - PLACE[n]);
+  for (let i = 0; i < 256; i++) {
+    const j = i >> 6, f = i & 63;
+    let c = 0;
+    for (let b = 16; b >= 0; b -= 8) {
+      const p = mix((S[n][j] >> b) & 255, (S[n + 1][j] >> b) & 255, u), q = mix((S[n][j + 1] >> b) & 255, (S[n + 1][j + 1] >> b) & 255, u);
+      c = c * 256 + p + (((q - p) * f) >> 6);
+    }
+    out[i] = c;
+  }
 }
-for (let i = 0, g = 16777216; i < 1024; i++) POOL[i] = Math.min(65535, g >> 8), g -= div(g, 600) + 1; // the light by how far the lamp is, squared
-const ramp = (S, i) => {
-  const n = (i * 5) >> 10, f = (i * 5) & 1023;
-  let c = 0;
-  for (let b = 16; b >= 0; b -= 8) { const p = (S[n] >> b) & 255, q = (S[n + 1] >> b) & 255; c = c * 256 + p + (((q - p) * f) >> 10); }
-  return c;
-};
-const COL = Uint32Array.from({ length: 1024 }, (_, i) => ramp(INK, i)), DEEP = Uint32Array.from({ length: 1024 }, (_, i) => ramp(FOLD, i));
 
-function rnd(s, n) {
-  let r = s.seed;
-  r = (r ^ (r << 13)) >>> 0, r = (r ^ (r >>> 17)) >>> 0, r = (r ^ (r << 5)) >>> 0;
-  s.seed = r;
-  return (r >>> 8) % n;
-}
 const ints = (n) => new Int32Array(n);
 function newState() {
   return {
-    seed: 1, acc: 0, first: 1, ph: new Uint32Array(5), k: ints(4), want: ints(4), breath: 0, push: 0, flow: 0,
-    at: ints(N), lane: ints(N), y: ints(N), v: ints(N), big: ints(N), r: ints(N), // each opening: where across it means to be, between which lines it is, how far down, how fast it goes, how large it means to be and how large it is
-    X: ints((H + 2) * MOST), c: ints(N), row: ints(W), fold: ints(W), // where each line is on each row, from the one above the panel to the one below, 256ths of an LED
-    part: ints(N), up: ints(N), down: ints(N),
+    acc: 0, first: 1, ph: new Uint32Array(7), k: ints(4), want: ints(4), breath: 0, push: 0, dyed: 999, col: new Uint32Array(256), odd: new Uint32Array(256),
+    L: ints(H + 2), R: ints(H + 2), Q: ints(H + 2), // where the two banks are on each row, from the one above the panel to the one below, 256ths of an LED
   };
 }
-const lampX = (s) => 8192 + ((sin(s.ph[2] >>> 16) * 4300 + sin(s.ph[4] >>> 16) * 1700) >> 14);
-const lampY = (s) => 16384 + ((sin(s.ph[3] >>> 16) * 11000) >> 14);
-// from one line to the next, and wider when they are to be drawn together
-const gap = (s) => {
-  const i = Math.min(3, s.k[1] >> 8), g = mix(GAP[i], GAP[i + 1], s.k[1] - i * 256);
-  return g + ((g * Math.max(0, -s.k[2])) >> 9);
-};
-// one of them starts again below the panel, a little behind the last of its kind and, of six places, where there is the most room
-function born(s, i) {
-  const few = i < FEW, from = few ? 0 : FEW, to = few ? FEW : N, wait = few ? 54 : 30;
-  s.lane[i] = 0, s.r[i] = 0, s.big[i] = few ? 2500 + rnd(s, 1700) : 1500 + rnd(s, 900), s.v[i] = 6000 + rnd(s, 1100);
-  let last = 172 - wait, best = -1;
-  for (let j = from; j < to; j++) if (j !== i) last = Math.max(last, s.y[j] >> 16);
-  for (let n = 0; n < 6; n++) {
-    const x = 2560 + rnd(s, 11264), y = last + wait + rnd(s, 16);
-    let near = 1 << 30;
-    for (let j = 0; j < to; j++) if (j !== i) { const dx = (x - s.at[j]) >> 8, dy = (y - (s.y[j] >> 16)) >> 1; near = Math.min(near, dx * dx + dy * dy); }
-    if (near > best) best = near, s.at[i] = x, s.y[i] = y * 65536;
-  }
-}
+// what a table of five says at place k, 256ths of a step
+const pick = (T, k) => { const i = Math.min(3, k >> 8); return mix(T[i], T[i + 1], k - i * 256); };
 function step(s) {
   const { k } = s;
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 3 || (d > 0 ? 1 : 0); }
   for (let i = 0; i < GO.length; i++) s.ph[i] += GO[i];
-  s.flow = (s.flow + 12288) & 0xffffff; // the river goes by as fast as the openings do
-  const g = gap(s);
-  for (let i = 0; i < N; i++) {
-    s.y[i] -= s.v[i];
-    // it keeps to the space between two lines, the one nearest where it means to be; to change over it closes first
-    const to = Math.floor((s.at[i] - 8192 + (g >> 1)) / g), gone = s.y[i] < -24 * 65536;
-    if (gone || to !== s.lane[i]) s.r[i] -= (s.r[i] >> 4) + 4;
-    else s.r[i] += (s.big[i] - s.r[i]) >> 5;
-    if (s.r[i] <= 0) { s.r[i] = 0, s.lane[i] = to; if (gone) born(s, i); }
-  }
-  // a tap makes them all spring wide, and they swing back
+  // a tap makes the river spring wide, and it swings back
   s.push -= ((s.breath * 149) >> 16) + ((s.push * 13) >> 9);
   s.breath = clip(s.breath + s.push, -46000, 76800);
 }
@@ -108,15 +99,11 @@ export function update(dt, input, params) {
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), i === 1 ? 0 : -256, i === 1 ? 1024 : 256);
   if (s.first) {
-    s.first = 0, s.seed = Math.floor(Math.random() * 4294967296) || 1;
-    for (let i = 0; i < GO.length; i++) s.ph[i] = rnd(s, 65536) * 65536;
-    s.ph[2] = s.ph[3] = 0; // the lamp opens near the middle, and so does the first of them
+    s.first = 0;
+    let r = Math.floor(Math.random() * 4294967296) || 1;
+    for (let i = 0; i < GO.length; i++) { r = (r ^ (r << 13)) >>> 0, r = (r ^ (r >>> 17)) >>> 0, r = (r ^ (r << 5)) >>> 0; s.ph[i] = r; }
+    s.ph[6] = 923417968 + (r >>> 5); // the odd band opens away from the water
     s.k.set(s.want);
-    for (let i = 0; i < N; i++) s.y[i] = -100 * 65536, s.at[i] = 8192;
-    for (let i = 0; i < N; i++) born(s, i);
-    for (let i = 0; i < N; i++) s.y[i] -= 78 * 65536;
-    s.at[0] = 5632 + rnd(s, 5120);
-    for (let i = 0; i < 300; i++) step(s);
   }
   if (input && input.btnPressed && input.btnPressed[0]) s.push = 3900;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
@@ -124,71 +111,53 @@ export function update(dt, input, params) {
 }
 
 export function draw(display, params) {
-  const s = params.st, { k, X, c, row, fold, part, up, down } = s, g = gap(s), half = Math.min(MOST >> 1, div(12288, g) + 2), many = half * 2;
-  const wide = Math.max(0, k[0]), small = Math.max(0, -k[0]), bend = Math.max(0, k[2]), tied = Math.max(0, -k[2]);
-  // how large each opening is now, and how far it reaches ahead of its middle and behind
-  for (let i = 0; i < N; i++) {
-    const r = (s.r[i] * (256 + (s.breath >> 8))) >> 8, few = i < FEW;
-    const size = Math.min(7400, (r * (few ? 256 - ((small * 100 + tied * 110) >> 8) : small)) >> 8), long = (size * (few ? 820 - (small >> 1) : 860)) >> 8;
-    part[i] = (size * (256 - wide)) >> 8;
-    up[i] = (long * 236) >> 8, down[i] = (long * 330) >> 8;
-    if (part[i] < 8) up[i] = down[i] = 0;
-  }
-  // Where every line is on every row. They start out even, and each opening in turn moves all of them, and the openings after it,
-  // away from its own middle: what was d away is as far as the long side of a right angle on d and on how wide it is there. So a
-  // line never crosses another one, and none is ever cut.
-  const p0 = s.ph[0] >>> 16, p1 = s.ph[1] >>> 16, a0 = mix(1700, 4200, bend), a1 = mix(500, 1400, bend), p2 = s.flow >> 8;
-  const lx = lampX(s), ly = lampY(s), river = (wide * (256 + (s.breath >> 8))) >> 8;
+  const s = params.st, { k, L, R, Q, col, odd } = s;
+  if (s.dyed !== k[3]) s.dyed = k[3], dye(INK, k[3], col), dye(ODD, k[3], odd);
+  const wide = Math.min(5300, (pick(PART, (k[0] + 256) * 2) * (256 + ((s.breath * 3) >> 10))) >> 8), bend = (k[2] + 256) * 2, a = pick(WIND, bend), b = pick(TURN, bend), vary = (pick(VARY, bend) * Math.max(40, 256 - ((wide * 3) >> 6))) >> 8, count = pick(COUNT, k[1]), reach = 6700 - ((Math.max(0, count - 1024) * 3) >> 1);
+  // Where the banks are on every row. The river winds by a long bend and two short ones that go by at their own pace, so it is
+  // never the same way twice, and however far it swings there is room left for a bank on either side.
+  const p0 = s.ph[0] >>> 16, p1 = s.ph[1] >>> 16, p2 = s.ph[2] >>> 16, p3 = s.ph[3] >>> 16, p4 = s.ph[4] >>> 16, p5 = s.ph[5] >>> 16;
   for (let y = -1; y <= H; y++) {
-    const o = (y + 1) * MOST;
-    for (let n = 0; n < many; n++) X[o + n] = (n - half) * g + (g >> 1);
-    for (let i = 0; i < N; i++) c[i] = s.lane[i] * g;
-    for (let i = 0; i < N; i++) {
-      const dy = y * 256 - (s.y[i] >> 8), far = dy < 0 ? up[i] : down[i], d = Math.abs(dy);
-      if (d >= far) continue;
-      const z = div(d * 4096, far), h = (part[i] * (LEAF[z >> 4] + (((LEAF[(z >> 4) + 1] - LEAF[z >> 4]) * (z & 15)) >> 4))) >> 14, C = c[i];
-      if (h < 2) continue;
-      for (let n = 0; n < many; n++) { const v = X[o + n] - C; X[o + n] = v < 0 ? C - hyp(-v, h) : C + hyp(v, h); }
-      for (let j = i + 1; j < N; j++) { const v = c[j] - C; c[j] = v < 0 ? C - hyp(-v, h) : C + hyp(v, h); }
-    }
-    // turned right, one dark river the whole way down in place of the openings, and its banks widen and narrow as they go by
-    const at = p2 + y * 512, bank = (river * (2000 + ((sin(at) * 800) >> 14) + ((sin(at * 2 + 9000) * 450) >> 14))) >> 8;
-    const sway = 8192 + ((sin(p0 + y * 360) * a0) >> 14) + ((sin(y * 620 - p1) * a1) >> 14) + ((((sin(at + 20000) * 2600) >> 14) * wide) >> 8);
-    // turned left, all of them drawn together where the lamp is
-    const e = Math.min(256, Math.abs(y * 256 - ly) >> 6), tie = 4096 - ((tied * (((LEAF[e] * 3800) >> 14) - 1000)) >> 8);
-    for (let n = 0; n < many; n++) {
-      const u = X[o + n], v = u - ((u * bank) >> 15) + (n < half ? -bank : bank) + sway;
-      X[o + n] = tied ? lx + (((v - lx) * tie) >> 12) : v;
-    }
+    const w = Math.min(5600, (wide * (256 + ((vary * ((sin(y * 610 + p3) >> 1) + (sin(y * 1130 - p2 + 9000) >> 1))) >> 14))) >> 8);
+    const far = clip((((a * sin(y * 350 + p0)) >> 14) * 3 + ((b * sin(y * 790 + p1)) >> 14) * 3 + ((b * sin(y * 1270 - p2)) >> 14)) >> 2, -24576, 24576);
+    const way = far - ((((((far * far) >> 14) * far) >> 14) * 2427) >> 14); // eased, so that it slows down where it can go no further
+    const mid = 8064 + (((reach - w) * way) >> 14);
+    L[y + 1] = mid - w, R[y + 1] = mid + w, Q[y + 1] = ((6700 - OPEN) * way) >> 14;
   }
 
-  const strong = 572 - (Math.max(0, k[1] - 512) >> 3) - (tied >> 1); // many lines or close ones, each a little less
-  const bare = Math.max(0, -k[3]), spill = mix(240 + ((wide * 130) >> 8), 0, bare) + ((Math.max(0, k[3]) * 190) >> 8);
+  // A band is sharp on the side of the river and fades away from it, and goes dark before the next one starts. They crowd
+  // together where the river comes close and fan out where it goes away, but by the width it opens at, so that turning the first
+  // knob moves them and leaves them as broad as they were.
   for (let y = 0; y < H; y++) {
-    const o = (y + 1) * MOST, fy = (y * 256 - ly) >> 4, fy2 = (fy * fy * 3) >> 3, side = clip(fy, -512, 512);
-    row.fill(0), fold.fill(0);
-    for (let n = 0; n < many; n++) {
-      const v = X[o + n], next = n + 1 < many ? X[o + n + 1] : v;
-      if (v > 16896 || (v < -512 && next <= 0)) continue;
-      const m = (X[o + n + MOST] - X[o + n - MOST]) >> 1, fx = (v - lx) >> 4, pool = POOL[Math.min(1023, (fx * fx + fy2) >> 10)];
-      const face = clip((((m * clip(fx, -512, 512)) >> 9) * side) >> 9, -180, 180); // the side of a bend that looks to the lamp takes more of it
-      let light = 154 + ((((pool * strong) >> 16) * (256 + face)) >> 8);
-      if (tied) light = (light * clip(256 - (((Math.abs(n * 2 + 1 - many) - 7) * tied) >> 2), 0, 256)) >> 8; // the ones far out go dark, so that what is tied stands alone
-      if (bare) light = (light * mix(256, 128 + Math.min(200, Math.abs(m) * 2), bare)) >> 8; // or only the bends shine
-      const full = (light * spill * 210) >> 16, room = next - v;
-      if (full > 30 && room > 128) { // what runs off it, bright at the line and gone by the next
-        const inv = div(4194304, room), x0 = Math.max(0, (v + 255) >> 8), x1 = Math.min(W - 1, next >> 8);
-        for (let x = x0; x <= x1; x++) { const q = 256 - (((x * 256 - v) * inv) >> 14); fold[x] = Math.max(fold[x], (full * q * q) >> 16); }
+    for (let side = 0; side < 2; side++) {
+      const B = side ? R : L, edge = B[y + 1], room = 8064 - OPEN + (side ? -Q[y + 1] : Q[y + 1]), slant = Math.min(640, hyp(256, Math.abs(B[y + 2] - B[y]) >> 1));
+      const many = clip(count - 256 * side, 0, 256) + clip(count - 512 - 256 * side, 0, 256) + clip(count - 1024 - 256 * side, 0, 256);
+      if (many <= 0) continue;
+      const pitch = clip(div((room - 256) * 256, many), 1500, 4300);
+      // The light on the odd band comes and goes more slowly than on the others. Three times out of four it is behind the one next to
+      // the water, and the fourth time it is in front, and that one stands aside for it.
+      const turn = (s.ph[6] + y * 6242685) >>> 0, glow = Math.min(256, 156 + ((sin((turn >>> 14 & 65535) - 16384) * 112) >> 14)), row = side ? (turn >>> 30 === 3 ? 6 : 3) : 0;
+      let from = 0;
+      for (let i = 0; i < 3; i++) {
+        const n = FROM[row + i], here = clip(count - 256 * n, 0, 256);
+        if (here <= 0) continue;
+        const mine = n === 3, next = from + (row === 6 && mine ? (((1950 * here) >> 8) * ((glow * glow) >> 8)) >> 8 : ((pitch * here) >> 8) + ((sin(y * 480 + p4 + n * 15000) * pitch) >> 17));
+        // the light on it comes and goes along the edge, and where there is more of it it reaches further from the edge
+        const lamp = clip(150 + ((sin(y * 520 + p4 + n * 23000) * 122 + sin(y * 830 - p5 + n * 39000) * 84) >> 14), 0, 256);
+        let light = mix(n < 2 || n > 3 ? 100 : 44, 256, (((lamp * lamp) >> 8) * (768 - 2 * lamp)) >> 8);
+        if (mine) light = (((glow * glow) >> 8) * Math.min(256, Math.min(y, H - 1 - y) * 14)) >> 8; // and it is dark where it runs off the panel
+        const full = (light * here * (mine ? 225 : 256)) >> 16;
+        const long = Math.max(440, Math.min(((mine ? 1700 : 3500) * (170 + ((light * 170) >> 8)) * slant) >> 16, next - from - 420)), inv = div(4194304, long);
+        const at = side ? edge + from : edge - from, C = mine ? odd : col, soft = div(65536, slant);
+        const x0 = Math.max(0, (side ? at - 200 : at - long + 255) >> 8), x1 = Math.min(W - 1, (side ? at + long : at + 200) >> 8);
+        for (let x = x0; x <= x1; x++) {
+          const e = side ? x * 256 - at : at - x * 256, q = 256 - ((Math.max(0, e) * inv) >> 14), lit = (((full * q) >> 8) * q) >> 8, f = clip(((e + 128) * soft) >> 8, 0, 256);
+          if (f <= 0 || lit <= 6) continue;
+          const p = C[Math.min(255, lit)];
+          display.setPixel(x, y, ((p >>> 16) * f) >> 8, (((p >> 8) & 255) * f) >> 8, ((p & 255) * f) >> 8);
+        }
+        from = row === 6 && mine ? next : Math.max(from + 500, next);
       }
-      let w = (hyp(256, Math.abs(m)) * 410) >> 8; // as thick on a slant as upright, and thicker where the lamp is near
-      w += (w * pool) >> 17;
-      const inv = div(4194304, w), x0 = Math.max(0, (v - w + 255) >> 8), x1 = Math.min(W - 1, (v + w) >> 8);
-      for (let x = x0; x <= x1; x++) row[x] = Math.max(row[x], (light * SOFT[Math.min(256, (Math.abs(x * 256 - v) * inv) >> 14)]) >> 8);
-    }
-    for (let x = 0; x < W; x++) {
-      if (row[x] <= 30 && fold[x] <= 30) continue;
-      const p = COL[Math.min(1023, row[x])], q = DEEP[Math.min(1023, fold[x])];
-      display.setPixel(x, y, Math.max(p >>> 16, q >>> 16), Math.max((p >> 8) & 255, (q >> 8) & 255), Math.max(p & 255, q & 255));
     }
   }
 }
