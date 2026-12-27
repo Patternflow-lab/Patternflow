@@ -28,8 +28,8 @@ const PILE = [ // three piles of six sheets: hue, 256 to a sixth of the wheel, t
   [[1000, 225, 130, 1060, 225, 85], [1400, 200, 130, 1300, 200, 90], [680, 215, 105, 740, 215, 75], [10, 215, 140, -40, 215, 95], [1170, 205, 140, 1110, 205, 95], [40, 190, 150, 0, 190, 110]],
 ];
 const EDGE = [ // the edge of a sheet, from the paper to what lies under it: 256ths of an LED, a colour, and how much of it while the fire creeps and while it runs
-  [-2048, 0xb82840, 0, 0], [-1100, 0xb82840, 0, 0], [-720, 0xa01c38, 34, 90], [-380, 0x74102c, 110, 200], [-120, 0xc82818, 190, 250], [60, 0xf86818, 250, 256], [260, 0xffb850, 230, 256],
-  [520, 0xfff0c0, 120, 256], [800, 0xff9030, 90, 250], [1050, 0xb82838, 80, 170], [1300, 0x501850, 70, 84], [1500, 0x401850, 46, 52], [1980, 0x401850, 0, 0],
+  [-2048, 0xb82840, 0, 0], [-1100, 0xb82840, 0, 0], [-680, 0xb01c38, 14, 56], [-380, 0x74102c, 110, 200], [-120, 0xc82818, 190, 250], [60, 0xf86818, 250, 256], [260, 0xffb850, 230, 256],
+  [520, 0xfff0c0, 120, 256], [800, 0xff9030, 90, 250], [1080, 0xff7c3c, 70, 150], [1320, 0xf87048, 48, 84], [1600, 0xf07050, 18, 34], [1980, 0xf07050, 0, 0],
 ];
 const LOW = [-256, 256, -256, 0], HIGH = [256, 2048, 256, 256]; // where the knobs begin and end, 256ths
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -82,7 +82,7 @@ function light(s, i, tap) {
   let best = -0x7fffffff, bx = 0, by = 0;
   for (let c = 0; c < 24; c++) {
     const h = hash(s.seed + s.count++), x = 3 + (h % 28);
-    let y = 5 + ((h >>> 8) % 56), d = over ? Math.min(1800, over[y * GW + x]) : 0;
+    let y = s.kind || i ? 5 + ((h >>> 8) % 56) : 20 + ((h >>> 8) % 26), d = over ? Math.min(1800, over[y * GW + x]) : 0;
     if (tap) d -= l.b[y * GW + x];
     else {
       y = climb > 0 ? mix(y, 64 - (y >> 4), climb) : mix(y, 1 + (y >> 4), -climb);
@@ -101,7 +101,8 @@ function light(s, i, tap) {
 function burn(l, climb, rag) {
   const b = l.b, w = Math.abs(climb), fast = 270 + ((w * 330) >> 8), slow = 242 - ((w * 212) >> 8), U = climb < 0 ? slow : fast, D = climb < 0 ? fast : slow;
   const amp = rag < 0 ? mix(92, 0, -rag) : mix(92, 150, rag), a = l.age++;
-  let v = a < 10 ? 400 : a < 20 ? ramp(400, 44, a, 10, 10) : a < 55 ? 44 : a < 90 ? ramp(44, 232, a, 55, 35) : Math.min(400, 142 + a); // it punches through, creeps for a second, then runs, 256ths of an LED a tick
+  let v = a < 10 ? 400 : a < 20 ? ramp(400, 44, a, 10, 10) : a < 55 ? 44 : a < 90 ? ramp(44, 216, a, 55, 35) : 216; // it punches through, creeps for a second, then runs, 256ths of an LED a tick
+  const blow = a < 20 || l.leap ? 1 : 0, old = clip(a - 130, 0, 200); // both of those go the same way on every side, and a sheet that has been alight for four seconds gives way everywhere at once
   if (l.leap) v = Math.max(v, l.leap * 20), l.leap--;
   l.pace = v, l.heat += ((Math.min(256, 90 + v) - l.heat) * 74) >> 8;
   let burnt = 0, low = 32767;
@@ -116,10 +117,11 @@ function burn(l, climb, rag) {
       else {
         const right = x < GW - 2 ? b[c + 1] : was, down = y < GH - 2 ? b[c + GW] : was; // the four round it as they were before this tick
         const gx = Math.max(left - was, right - was, 0), gy = Math.max(((down - was) * U) >> 8, ((up - was) * D) >> 8, 0);
-        if (gx || gy) { // how steep the way to the fire is
+        const f = Math.max(10, 128 + (((N[ny | ((x + l.off) & 63)] - 128) * amp) >> 7));
+        if (blow) now = was + ((v * f) >> 7);
+        else if (gx || gy) { // how steep the way to the fire is
           const hi = Math.max(gx, gy), lo = Math.min(gx, gy), g = Math.min(4000, Math.max(hi, (hi * 7 + lo * 4) >> 3));
-          const f = Math.max(10, 128 + (((N[ny | ((x + l.off) & 63)] - 128) * amp) >> 7));
-          now = was + Math.min(Math.max(left, right, up, down) - was, ((g * v * f) >> 16) + 1);
+          now = was + Math.min(Math.max(left, right, up, down) - was, ((g * v * f) >> 16) + 1) + ((old * f) >> 7);
         }
       }
       left = row[x] = was, b[c] = now;
@@ -138,7 +140,7 @@ function step(s) {
   for (let i = 0; i < s.live; i++) burn(L[i], k[0], k[2]);
   const l = L[s.live - 1];
   if (l.n < (k[1] + 128) >> 8 && l.age < 50 && l.age & 1) light(s, s.live - 1, 0); // one match after another, and more of them at once when the knob goes up
-  if (s.live < DEEP && l.burnt > 900 && l.age > 50) lay(s);
+  if (s.live < DEEP && l.burnt > 1400 && l.age > 66) lay(s);
   if (s.live > 1 && L[0].low > GONE) L.push(L.shift()), s.live--, s.kind = (s.kind + 1) % KINDS;
 }
 export function setup(params) { params.st = newState(), grain(), edges(); }
