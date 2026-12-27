@@ -16,21 +16,22 @@
 // Knob 1: Climb. Which way the fire goes: down from the top edge at one end, out from holes in the middle, and up from the bottom edge at the other.
 // Knob 2: Holes. How many places each sheet catches in, from one to eight.
 // Knob 3: Ragged. The edge of the burn, from clean round holes to torn, bitten paper.
-// Knob 4: Paper. The colours of the pile, from pale summer paper through full strong colours to paper as dark as night, with the fire the brightest thing in it.
+// Knob 4: Paper. The colours of the pile, from pale summer paper through full strong colours to paper as dark as night. Not one of them is yellow, which is left to the fire.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
 const W = 64, H = 128, TICK = 33333, GW = 34, GH = 66, CELLS = GW * GH; // a tick is in microseconds, 30 a second; a cell is two LEDs square, with a rim of one cell round the panel
 const DEEP = 3, FAR = -30000, DONE = 7168, GONE = 3584, KINDS = 6, MOST = 24; // sheets alight at once; paper no fire is near; as burnt as is worth counting; far enough past the edge to be clear of it
 const PILE = [ // three piles of six sheets: hue, 256 to a sixth of the wheel, then how strong and how bright, at the top of the panel and at the bottom
-  [[870, 180, 245, 980, 210, 225], [1550, 150, 255, 1440, 180, 250], [650, 100, 240, 740, 210, 185], [240, 140, 255, 150, 180, 255], [1130, 95, 255, 1080, 160, 225], [160, 50, 255, 40, 90, 255]],
-  [[960, 230, 230, 1060, 230, 200], [1480, 210, 240, 1380, 210, 215], [600, 200, 210, 700, 200, 165], [150, 210, 255, 60, 210, 245], [1180, 190, 225, 1110, 190, 190], [190, 130, 255, 100, 130, 255]],
-  [[1000, 225, 130, 1060, 225, 85], [1400, 200, 130, 1300, 200, 90], [680, 215, 105, 740, 215, 75], [10, 215, 140, -40, 215, 95], [1170, 205, 140, 1110, 205, 95], [40, 190, 150, 0, 190, 110]],
+  [[870, 180, 245, 980, 210, 225], [1440, 150, 255, 1390, 185, 245], [740, 110, 245, 800, 200, 205], [1130, 95, 255, 1080, 165, 225], [1340, 35, 255, 1400, 90, 255], [610, 85, 240, 690, 150, 190]],
+  [[960, 230, 230, 1060, 230, 200], [1450, 215, 245, 1390, 215, 215], [700, 215, 205, 770, 215, 160], [1180, 190, 225, 1110, 190, 190], [1400, 90, 255, 1420, 130, 255], [620, 185, 215, 690, 200, 160]],
+  [[1000, 225, 130, 1060, 225, 85], [1340, 205, 135, 1290, 205, 90], [750, 220, 110, 790, 220, 75], [1170, 205, 140, 1110, 205, 95], [1480, 200, 150, 1440, 200, 105], [620, 215, 100, 680, 215, 65]],
 ];
 const EDGE = [ // the edge of a sheet, from the paper to what lies under it: 256ths of an LED, a colour, and how much of it while the fire creeps and while it runs
-  [-2048, 0xb82840, 0, 0], [-1100, 0xb82840, 0, 0], [-680, 0xb01c38, 14, 56], [-380, 0x74102c, 110, 200], [-120, 0xc82818, 190, 250], [60, 0xf86818, 250, 256], [260, 0xffb850, 230, 256],
-  [520, 0xfff0c0, 120, 256], [800, 0xff9030, 90, 250], [1080, 0xff7c3c, 70, 150], [1320, 0xf87048, 48, 84], [1600, 0xf07050, 18, 34], [1980, 0xf07050, 0, 0],
+  [-2048, 0x200018, 0, 0], [-1100, 0x200018, 0, 0], [-680, 0x240014, 12, 44], [-380, 0x380818, 110, 176], [-120, 0xc82818, 200, 250], [60, 0xf86818, 250, 256], [260, 0xffb850, 230, 256],
+  [520, 0xfff0c0, 120, 256], [800, 0xffa040, 90, 250], [1080, 0xff9850, 70, 150], [1320, 0xffc8a0, 40, 80], [1600, 0xffd8c0, 16, 34], [1980, 0xffd8c0, 0, 0],
 ];
+const SPAN = [300, 256, 210, 182, 163, 149, 138, 128]; // how far the fire goes in a sheet with so many holes, so that every sheet lasts as long
 const LOW = [-256, 256, -256, 0], HIGH = [256, 2048, 256, 256]; // where the knobs begin and end, 256ths
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
@@ -92,18 +93,20 @@ function light(s, i, tap) {
     }
     if (d > best) best = d, bx = x, by = y;
   }
+  const wide = tap ? 256 : 256 - ((Math.abs(climb) * 150) >> 8); // a match at the edge of the sheet lights a length of it
   if (l.n < MOST) l.px[l.n] = bx, l.py[l.n++] = by;
   for (let y = 0, c = 0; y < GH; y++) for (let x = 0; x < GW; x++, c++) { // the paper round a hole falls away like a cone, which is what the edge runs down
-    const v = 256 - root(((x - bx) * (x - bx) + (y - by) * (y - by)) * 1024) * 16;
+    const dx = ((x - bx) * wide) >> 8, v = 256 - root((dx * dx + (y - by) * (y - by)) * 1024) * 16;
     if (v > l.b[c]) l.b[c] = v;
   }
 }
-function burn(l, climb, rag) {
+function burn(l, climb, rag, holes) {
   const b = l.b, w = Math.abs(climb), fast = 270 + ((w * 330) >> 8), slow = 242 - ((w * 212) >> 8), U = climb < 0 ? slow : fast, D = climb < 0 ? fast : slow;
   const amp = rag < 0 ? mix(92, 0, -rag) : mix(92, 150, rag), a = l.age++;
   let v = a < 10 ? 400 : a < 20 ? ramp(400, 44, a, 10, 10) : a < 55 ? 44 : a < 90 ? ramp(44, 216, a, 55, 35) : 216; // it punches through, creeps for a second, then runs, 256ths of an LED a tick
   const blow = a < 20 || l.leap ? 1 : 0, old = clip(a - 130, 0, 200); // both of those go the same way on every side, and a sheet that has been alight for four seconds gives way everywhere at once
   if (l.leap) v = Math.max(v, l.leap * 20), l.leap--;
+  else if (a < 10 || a >= 55) v = Math.min(400, (v * SPAN[holes - 1]) >> 8);
   l.pace = v, l.heat += ((Math.min(256, 90 + v) - l.heat) * 74) >> 8;
   let burnt = 0, low = 32767;
   for (let x = 0; x < GW; x++) row[x] = b[GW + x];
@@ -137,7 +140,7 @@ function step(s) {
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 2 || (d > 0 ? 1 : 0); }
   s.rest -= s.rest > 0 ? 1 : 0;
   if (!s.live) lay(s);
-  for (let i = 0; i < s.live; i++) burn(L[i], k[0], k[2]);
+  for (let i = 0; i < s.live; i++) burn(L[i], k[0], k[2], (k[1] + 128) >> 8);
   const l = L[s.live - 1];
   if (l.n < (k[1] + 128) >> 8 && l.age < 50 && l.age & 1) light(s, s.live - 1, 0); // one match after another, and more of them at once when the knob goes up
   if (s.live < DEEP && l.burnt > 1400 && l.age > 66) lay(s);
