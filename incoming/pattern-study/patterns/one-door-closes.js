@@ -106,13 +106,13 @@ export function update(dt, input, params) {
 }
 export function draw(display, params) {
   const s = params.st, { z, c, RB, G, ink, paint, door, old, sin, hid, k } = s;
-  const D = k[1] < 512 ? 2400 - ((k[1] * 1150) >> 9) : 1250 - (((k[1] - 512) * 550) >> 9), gone = (s.at * D) >> 16; // how long a room is, and how far into this one you are
+  const D = k[1] < 512 ? 2400 - ((k[1] * 1150) >> 9) : 1250 - (((k[1] - 512) * 550) >> 9), into = Math.floor((s.at * D) / 65536); // how long a room is, and how far into this one you are
   const t3 = (Math.max(0, k[3] - 16) * 16) / 5 | 0, set = Math.min(2, t3 >> 8);
   for (let r = 0; r < EACH; r++) { // one room is painted over after another
     const f = clip((t3 - set * 256) * 7 - r * 256, 0, 256);
     for (let q = 0; q < TONES; q++) ink[r * TONES + q] = blend(PAINT[(set * EACH + r) * TONES + q], PAINT[(set * EACH + EACH + r) * TONES + q], f);
   }
-  for (let j = 0; j <= SEE; j++) z[j] = j * D - gone, c[j] = (div(z[j] * (z[j] - 400), D) * k[2] * 5) >> 11; // where the walls are, and how far aside the bend has taken them
+  for (let j = 0; j <= SEE; j++) z[j] = j * D - into, c[j] = (div(z[j] * (z[j] - 400), D) * k[2] * 5) >> 11; // where the walls are, and how far aside the bend has taken them
   const tall = (h, t) => 1024 + div((h - s.ey) * LENS, t); // where a height is seen at a depth, 16ths of an LED from the top
   const span = (a, b, rgb) => { // one slice of a column from a down to b
     if (b <= a) return;
