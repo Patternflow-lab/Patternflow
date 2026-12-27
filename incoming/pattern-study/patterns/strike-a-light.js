@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Strike a Light
 // Family:  burnthrough
-// Fabric:  sheets
+// Fabric:  burn
 // Card:    paper-burn
 // Idea:    Fire is eating its way down through a pile of bright paper. Two holes are punched in the top sheet, creep, then run together with a thin white-hot edge, and the colour that shows through them is a sheet that catches in its turn.
 // Author:  patternflow-lab
@@ -16,19 +16,19 @@
 // Knob 1: Climb. Which way the fire goes: down from the top edge at one end, out from holes in the middle, and up from the bottom edge at the other.
 // Knob 2: Holes. How many places each sheet catches in, from one to eight.
 // Knob 3: Ragged. The edge of the burn, from clean round holes to torn, bitten paper.
-// Knob 4: Paper. The colours of the pile, from pale summer paper through full strong colours to paper as dark as night. Not one of them is yellow, which is left to the fire.
+// Knob 4: Paper. The colours of the pile, from pale summer paper through full strong colours to paper as dark as night. A deep sheet and a light one take turns, and not one is yellow, which is left to the fire.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
 const W = 64, H = 128, TICK = 33333, GW = 34, GH = 66, CELLS = GW * GH; // a tick is in microseconds, 30 a second; a cell is two LEDs square, with a rim of one cell round the panel
 const DEEP = 3, FAR = -30000, DONE = 7168, GONE = 3584, KINDS = 6, MOST = 24; // sheets alight at once; paper no fire is near; as burnt as is worth counting; far enough past the edge to be clear of it
-const PILE = [ // three piles of six sheets: hue, 256 to a sixth of the wheel, then how strong and how bright, at the top of the panel and at the bottom
-  [[870, 180, 245, 980, 210, 225], [1440, 150, 255, 1390, 185, 245], [740, 110, 245, 800, 200, 205], [1130, 95, 255, 1080, 165, 225], [1340, 35, 255, 1400, 90, 255], [610, 85, 240, 690, 150, 190]],
-  [[960, 230, 230, 1060, 230, 200], [1450, 215, 245, 1390, 215, 215], [700, 215, 205, 770, 215, 160], [1180, 190, 225, 1110, 190, 190], [1400, 90, 255, 1420, 130, 255], [620, 185, 215, 690, 200, 160]],
-  [[1000, 225, 130, 1060, 225, 85], [1340, 205, 135, 1290, 205, 90], [750, 220, 110, 790, 220, 75], [1170, 205, 140, 1110, 205, 95], [1480, 200, 150, 1440, 200, 105], [620, 215, 100, 680, 215, 65]],
+const PILE = [ // three piles of six sheets, a deep one and a light one by turns: hue, 256 to a sixth of the wheel, then how strong and how bright, at the top of the panel and at the bottom
+  [[930, 225, 180, 1030, 232, 140], [1440, 150, 255, 1390, 180, 252], [770, 235, 150, 825, 238, 118], [1140, 95, 255, 1095, 155, 240], [1240, 190, 160, 1300, 205, 125], [610, 95, 250, 680, 145, 220]],
+  [[960, 240, 150, 1055, 240, 112], [1450, 210, 255, 1390, 210, 240], [775, 240, 122, 830, 240, 92], [1165, 150, 255, 1110, 170, 230], [1250, 225, 140, 1310, 228, 105], [620, 175, 238, 690, 195, 200]],
+  [[1000, 235, 70, 1060, 235, 45], [1400, 205, 168, 1350, 205, 130], [780, 235, 60, 830, 235, 40], [1160, 185, 172, 1110, 190, 134], [1260, 230, 68, 1310, 230, 45], [620, 205, 145, 680, 210, 110]],
 ];
 const EDGE = [ // the edge of a sheet, from the paper to what lies under it: 256ths of an LED, a colour, and how much of it while the fire creeps and while it runs
-  [-2048, 0x200018, 0, 0], [-1100, 0x200018, 0, 0], [-680, 0x240014, 12, 44], [-380, 0x380818, 110, 176], [-120, 0xc82818, 200, 250], [60, 0xf86818, 250, 256], [260, 0xffb850, 230, 256],
+  [-2048, 0x200018, 0, 0], [-1100, 0x200018, 0, 0], [-600, 0x240014, 0, 20], [-360, 0x380818, 104, 176], [-120, 0xc82818, 200, 250], [60, 0xf86818, 250, 256], [260, 0xffb850, 230, 256],
   [520, 0xfff0c0, 120, 256], [800, 0xffa040, 90, 250], [1080, 0xff9850, 70, 150], [1320, 0xffc8a0, 40, 80], [1600, 0xffd8c0, 16, 34], [1980, 0xffd8c0, 0, 0],
 ];
 const SPAN = [300, 256, 210, 182, 163, 149, 138, 128]; // how far the fire goes in a sheet with so many holes, so that every sheet lasts as long
@@ -124,7 +124,7 @@ function burn(l, climb, rag, holes) {
         if (blow) now = was + ((v * f) >> 7);
         else if (gx || gy) { // how steep the way to the fire is
           const hi = Math.max(gx, gy), lo = Math.min(gx, gy), g = Math.min(4000, Math.max(hi, (hi * 7 + lo * 4) >> 3));
-          now = was + Math.min(Math.max(left, right, up, down) - was, ((g * v * f) >> 16) + 1) + ((old * f) >> 7);
+          now = was + Math.min(Math.max(left, right, up, down) - was, ((g * v * f) >> 16) + 1) + old;
         }
       }
       left = row[x] = was, b[c] = now;
