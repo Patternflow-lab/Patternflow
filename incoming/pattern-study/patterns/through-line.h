@@ -125,7 +125,7 @@ static void step() {
 // Where everything is, at each corner of the grid. Places are in 16ths of an LED.
 static void place() {
   const int32_t bend = k_[0] < 0 ? mix(-96, -256, -k_[0]) : mix(-96, 256, k_[0]), many = k_[1], turn = (int32_t)(way[7] >> 20);
-  const int32_t wide = k_[2] < 0 ? mix(276, 112, -k_[2]) : mix(276, 408, k_[2]);
+  const int32_t wide = k_[2] < 0 ? mix(264, 120, -k_[2]) : mix(264, 430, k_[2]);
   if (broad != wide) broad = wide, lay(wide);
   const int32_t out = bend < 0 ? mix(330, 1000, -bend) : mix(330, 300, bend);  // how far off the point is that the bands come from, 256ths: further for straighter ones
   const int32_t hook = bend < 0 ? ((53 + ((bend * 53) >> 8)) * 330) / out : 53 + ((bend * 40) >> 8), loose = 256 + (bend < 0 ? bend : (bend * 190) >> 8), wind = 256 + (imax(0, bend) * 130 >> 8);  // how far they turn on the way, how much they wander, and how often
