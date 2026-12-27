@@ -55,7 +55,7 @@ const newState = () => {
     a: words(CELLS), b: words(CELLS), a2: words(CELLS), b2: words(CELLS), heavy: ints(CELLS), u: ints(CELLS), v: ints(CELLS), // the air and three colours and the other three, before and after a tick; how heavy a cell is, and 256ths of a cell it goes in a tick
     om: ints(NODES), om2: ints(NODES), psi: ints(NODES), vol: ints(KINDS), aim: ints(KINDS), goal: ints(KINDS), lean: ints(KINDS), q: ints(KINDS), pal: words(INKS), // how fast it turns, 4096ths of a cell a tick, and the stream that makes; how much there is of each, how much has been poured, how much is going to be, and what it is helped by
     lo: ints(NY), hi: ints(NY), nl: ints(MY), nh: ints(MY), half: ints(H + 1), map: new Uint8Array(W * H), shape: 999, room: 0, rim: 0, floor: 0, // the cells and the corners inside the glass, how far out it goes at each row, 16ths of an LED, and what every LED is
-    beat: 0, phase: 0, clock: 0, what: 0, head: 0, tail: 0, gap: 0, sink: 0, stir: 0, hand: 1, top: 40, sway: 0, swing: 0, tip: 0, lift: 0, turn: 0, out: ints(33), side: ints(33), brink: 0, order: ints(6), mood: ints(6) };
+    beat: 0, phase: 0, clock: 0, what: 0, head: 0, tail: 0, gap: 0, sink: 0, stir: 0, hand: 1, top: 40, sway: 0, swing: 0, tip: 0, lift: 0, side: 0, turn: 0, out: ints(33), where: ints(33), brink: 0, order: ints(6), mood: ints(6) };
   for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[1024 - i] = -v; }
   s.sin[1024] = 0, s.sin[1025] = s.sin[1];
   return s;
@@ -74,7 +74,7 @@ function weigh(s) { // how heavy each cell is, and how much there is of each col
   }
 }
 function blow(s) { // the glass, halfway between two of the three, and what every LED of the picture is
-  const { a, b, u, v, om, om2, psi, lo, hi, nl, nh, half, map } = s, k = (s.shape = s.k[2]), i = k < 0 ? 0 : 1, f = k < 0 ? k + 256 : k, by = (t) => (t[i] * (256 - f) + t[i + 1] * f) >> 4;
+  const { a, b, a2, b2, u, v, om, om2, psi, lo, hi, nl, nh, half, map } = s, k = (s.shape = s.k[2]), i = k < 0 ? 0 : 1, f = k < 0 ? k + 256 : k, by = (t) => (t[i] * (256 - f) + t[i + 1] * f) >> 4;
   const rim = by(RIM), floor = by(FLOOR), foot = by(FOOT), w = WIDE[i].map((n, j) => (n * (256 - f) + WIDE[i + 1][j] * f) >> 4), lx = 31 - (w[0] >> 4), ly = (rim >> 4) + 1;
   s.rim = rim >> 4, s.floor = floor >> 4, s.room = 0;
   for (let y = 0; y <= H; y++) {
@@ -86,7 +86,7 @@ function blow(s) { // the glass, halfway between two of the three, and what ever
   for (let y = 0; y < NY; y++) { // a cell more all round than is seen, so that nothing shows at the edge
     const h = Math.max(half[2 * y], half[2 * y + 1], half[Math.max(0, 2 * y - 1)], half[2 * y + 2]), n = h < 0 ? 0 : Math.min(16, (h + 40) >> 5);
     lo[y] = 16 - n, hi[y] = 15 + n, s.room += 2 * n;
-    for (let x = 0, c = y * NX; x < NX; x++, c++) if (x < lo[y] || x > hi[y]) a[c] = b[c] = u[c] = v[c] = 0; else if (!(b[c] >>> 24)) pure(a, b, c, 0);
+    for (let x = 0, c = y * NX; x < NX; x++, c++) if (x < lo[y] || x > hi[y]) a[c] = b[c] = a2[c] = b2[c] = u[c] = v[c] = 0; else if (!(b[c] >>> 24)) pure(a, b, c, 0);
   }
   for (let y = 0; y <= NY; y++) {
     const on = y && y < NY;
@@ -107,7 +107,7 @@ function blow(s) { // the glass, halfway between two of the three, and what ever
   }
 }
 function menu(s) { // how much of each there is going to be
-  const c = s.k[1], i = Math.min(3, c >> 8), f = c - i * 256, full = (s.room * (190 + ((s.k[0] * (s.k[0] < 0 ? 96 : 46)) >> 8))) >> 8;
+  const c = s.k[1], i = Math.min(3, c >> 8), f = c - i * 256, full = (s.room * (166 + ((s.k[0] * (s.k[0] < 0 ? 88 : 78)) >> 8))) >> 8;
   for (let j = 0; j < KINDS - 1; j++) s.goal[j + 1] = (((SHARE[i][j] * (256 - f) + SHARE[i + 1][j] * f) >> 8) * ((full * s.mood[j]) >> 8)) >> 8;
 }
 function recipe(s) { // the next one: a little more of this and less of that, and the light ones go in first or they would have nothing to go down through
@@ -117,6 +117,16 @@ function recipe(s) { // the next one: a little more of this and less of that, an
   s.phase = s.clock = s.what = s.turn = 0, s.gap = 1;
 }
 function over(s) { s.phase = 2, s.turn = s.what = s.stir = 0; }
+function spill(s) { // what has gone over the rim, and where: which colour there was most of, and how much came
+  const { a, b, out, where } = s, y = s.rim >> 1, n = ints(KINDS);
+  for (let i = 31; i; i--) out[i] = out[i - 1], where[i] = where[i - 1];
+  out[0] = 0;
+  if (!s.sink) return;
+  for (let x = s.lo[y], c = y * NX + x; x <= s.hi[y]; x++, c++) for (let j = 1; j < KINDS; j++) n[j] += ((j < 4 ? a[c] >>> (8 * j) : b[c] >>> (8 * (j - 4))) & 255) >> 4;
+  let m = 1, t = 0;
+  for (let j = 1; j < KINDS; j++) { t += n[j]; if (n[j] > n[m]) m = j; }
+  if (t > 24) out[0] = m * 1024 + (t >> 4), where[0] = 8192 + s.side + ((36 * sine(s, s.tip)) >> 6), s.brink = (16384 - s.lift - ((36 * sine(s, s.tip + 16384)) >> 6)) >> 8;
+}
 function bar(s) { // what the barman does next
   const { aim, goal, vol, a, lo, hi } = s;
   let sum = 0;
@@ -141,19 +151,16 @@ function bar(s) { // what the barman does next
     }
   } else if (s.phase === 1) { // it is left to settle, and stirred once
     for (let j = 1; j < KINDS; j++) if (goal[j] - aim[j] > 24) s.phase = 0, s.gap = s.what = 0;
-    if (s.clock === 60) s.stir = 14, s.hand = -s.hand;
-    if (s.clock > 180) over(s);
+    if (s.clock === 50) s.stir = 14, s.hand = -s.hand;
+    if (s.clock > 160) over(s);
   }
   if (s.phase === 2) { // and over it goes: half way round, held there while it comes out, and the rest of the way
     const n = ++s.turn, ease = (t, m) => { const e = div(t * 256, m); return (e * e * (768 - 2 * e)) >> 8; }; // 65536 when it is done
-    s.tip = s.hand * (n < 24 ? (ease(n, 24) * 11) >> 5 : n < 42 ? 22528 + div((n - 24) * 10240, 18) : 32768 + (ease(n - 42, 24) >> 1)), s.lift = n < 42 ? ease(Math.min(n, 24), 24) >> 4 : 4096 - (ease(n - 42, 24) >> 4);
-    s.sink = -Math.max(0, (-sine(s, s.tip + 16384) * 3) >> 6);
+    s.tip = s.hand * (n < 24 ? (ease(n, 24) * 11) >> 5 : n < 42 ? 22528 + div((n - 24) * 10240, 18) : 32768 + (ease(n - 42, 24) >> 1)), s.lift = n < 42 ? ease(Math.min(n, 18), 18) >> 4 : 4096 - (ease(n - 42, 24) >> 4), s.side = (-9 * sine(s, s.tip)) >> 6;
+    s.sink = -Math.max(0, ((-sine(s, s.tip + 16384) - 6000) * 5) >> 6);
     for (let j = 1; j < KINDS; j++) aim[j] = div(vol[j], 255);
-    if (n > 65) recipe(s), s.tip = s.lift = 0;
+    if (n > 65) recipe(s), s.tip = s.lift = s.side = 0;
   }
-  for (let i = 31; i; i--) s.out[i] = s.out[i - 1], s.side[i] = s.side[i - 1]; // what has gone over the rim, and where
-  s.out[0] = 0;
-  if (s.sink) { const y = s.rim >> 1, n = ints(KINDS); for (let x = lo[y]; x <= hi[y]; x++) { const c = y * NX + x; for (let j = 1; j < KINDS; j++) n[j] += ((j < 4 ? a[c] >>> (8 * j) : s.b[c] >>> (8 * (j - 4))) & 255) >> 4; } let m = 1, t = 0; for (let j = 1; j < KINDS; j++) { t += n[j]; if (n[j] > n[m]) m = j; } if (t > 24) s.out[0] = m * 1024 + (t >> 4), s.side[0] = 8192 + ((46 * sine(s, s.tip)) >> 6), s.brink = (16384 - s.lift - ((46 * sine(s, s.tip + 16384)) >> 6)) >> 8; }
   aim[0] = s.room;
   for (let j = 1; j < KINDS; j++) aim[0] -= aim[j];
 }
@@ -220,7 +227,7 @@ function step(s) {
   const { k } = s;
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 2 || (d > 0 ? 1 : 0); }
   if (k[2] !== s.shape) blow(s), weigh(s);
-  menu(s), bar(s), weigh(s);
+  menu(s), bar(s), spill(s), weigh(s);
   if ((s.beat ^= 1)) spin(s); else flow(s); // the one and then the other
   carry(s), weigh(s);
   s.swing += s.stir ? (s.swing < 640 ? 64 : 0) : s.swing > 64 ? -16 : 0, s.sway = (s.sway + 900 + s.swing * 3) & 65535;
@@ -247,7 +254,7 @@ export function draw(display, params) {
   const s = params.st, { a, b, k, q, pal, map, out } = s, t = k[3] * (SETS - 1), set = Math.min(SETS - 2, t >> 8), f = (t - set * 256) * 3 - 128;
   for (let i = 0; i < INKS; i++) pal[i] = mix(PAINT[set * INKS + i], PAINT[(set + 1) * INKS + i], clip(f - i * 42, 0, 256));
   const air = mix(pal[SKY - 1], 0xffffff, 40), drink = (i) => (i ? pal[DRINK + i - 1] : air), dark = mix(pal[TABLE - 1], 0, 100);
-  const lean = s.tip + ((sine(s, s.sway) * s.swing) >> 12), sn = sine(s, lean) >> 6, cs = sine(s, lean + 16384) >> 6, oy = 64 * 256 - s.lift; // the picture of the glass is turned about the middle of it
+  const lean = s.tip + ((sine(s, s.sway) * s.swing) >> 12), big = 256 + (s.lift >> 6) + (s.lift >> 8), sn = (sine(s, lean) * big) >> 14, cs = (sine(s, lean + 16384) * big) >> 14, ox = 8192 + s.side, oy = 16384 - s.lift; // the picture of the glass is turned about the middle of it
   const land = s.top * 2 + 1, shade = 20 - (s.lift >> 9);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     let back = y >= 104 ? pal[TABLE - 1] : pal[SKY - 1];
@@ -255,11 +262,11 @@ export function draw(display, params) {
     if (y >= s.brink) { // what is on its way down from the rim
       const z = (y - s.brink) * 64 + (sine(s, x * 1500) >> 9), i = z >> 8, e = z & 255;
       if (z >= 0 && i < 31 && out[i]) {
-        const wide = (((out[i] & 1023) * (256 - e) + (out[i + 1] & 1023) * e) * 210) >> 8, g = clip(wide - Math.abs(x * 256 + 128 - s.side[i] + (sine(s, y * 1100 + s.turn * 5000) >> 5)), 0, 256);
+        const wide = (((out[i] & 1023) * (256 - e) + (out[i + 1] & 1023) * e) * 210) >> 8, g = clip(wide - Math.abs(x * 256 + 128 - s.where[i] + (sine(s, y * 1100 + s.turn * 5000) >> 5)), 0, 256);
         if (g) back = mix(back, drink(out[i] >> 10), g);
       }
     }
-    const dx = x * 256 + 128 - 8192, dy = y * 256 + 128 - oy, gx = 8192 + ((dx * cs + dy * sn) >> 8), gy = 16384 + ((dy * cs - dx * sn) >> 8);
+    const dx = x * 256 + 128 - ox, dy = y * 256 + 128 - oy, gx = 8192 + ((dx * cs + dy * sn) >> 8), gy = 16384 + ((dy * cs - dx * sn) >> 8);
     const mx = (gx - 128) >> 8, my = (gy - 128) >> 8;
     let c = back;
     if (mx >= 0 && my >= 0 && mx < W - 1 && my < H - 1) {
@@ -270,9 +277,9 @@ export function draw(display, params) {
         const e = four(a[i], a[i + 1], a[i + NX], a[i + NX + 1], w0, w1, w2, w3), o = four(a[i] >>> 8, a[i + 1] >>> 8, a[i + NX] >>> 8, a[i + NX + 1] >>> 8, w0, w1, w2, w3);
         const g = four(b[i], b[i + 1], b[i + NX], b[i + NX + 1], w0, w1, w2, w3), h = four(b[i] >>> 8, b[i + 1] >>> 8, b[i + NX] >>> 8, b[i + NX + 1] >>> 8, w0, w1, w2, w3);
         q[0] = e & 65535, q[1] = o & 65535, q[2] = e >>> 16, q[3] = o >>> 16, q[4] = g & 65535, q[5] = h & 65535, q[6] = g >>> 16;
-        let n = -1, p = -1, one = 0, two = 0; // what there is most of, and what comes next
+        let n = 0, p = 0, one = 0, two = 0; // what there is most of, and what comes next
         for (let j = 0; j < KINDS; j++) if (q[j] > n) p = n, two = one, n = q[j], one = j; else if (q[j] > p) p = q[j], two = j;
-        wet = mix(drink(one), drink(two), Math.max(0, 128 - (((n - p) * 3) >> 8)));
+        wet = mix(drink(one), drink(p ? two : one), Math.max(0, 128 - (((n - p) * 3) >> 8)));
       }
       const ink = (m) => (m === SKY ? back : m === WET ? wet : m === SHINE ? mix(wet, 0xffffff, 70) : m === PEEL ? pal[3] : pal[2]);
       if (m0 === m1 && m0 === m2 && m0 === m3) c = ink(m0);
