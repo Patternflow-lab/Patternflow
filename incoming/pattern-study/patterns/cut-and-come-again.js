@@ -3,7 +3,7 @@
 // Family:  geometry
 // Fabric:  strips
 // Card:    sliced-disc
-// Idea:    A round target far larger than the panel keeps opening from its middle, one flat colour inside the next, and the whole of it is cut straight across like a cake. The slices shoot apart, one half against the other or every other slice against the rest, swing past each other, and snap back into one target.
+// Idea:    A round target far larger than the panel keeps opening from its middle, one flat colour inside the next, and the whole of it is cut straight across like a cake. The slices shoot apart, every other one to the left and the rest to the right, swing past each other, and snap back into one target.
 // Author:  patternflow-lab
 // Date:    2026-12-27
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -14,13 +14,13 @@
 // @knobs Lean=-1..1, Cuts=1..3, Swing=-1..1, Colour=0..1
 // Buttons: K1 tap knocks every slice out sideways, and they spring back into place in two seconds.
 // Knob 1: Lean. Pushes the pile over like a deck of cards: the top goes left and the foot right, or the other way, and in the middle it stands straight.
-// Knob 2: Cuts. How many slices there are, from two halves through eight to thirty-two.
+// Knob 2: Cuts. How many slices there are, from two halves through five to sixteen.
 // Knob 3: Swing. How far the slices go, from hardly at all, so that the target stays whole, to right across the panel.
 // Knob 4: Colour. The four colours, which change together: cobalt, pink, orange and yellow, then teal with vermilion, navy with mint, and at the far end violet with ice.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
 //
-const W = 64, H = 128, TICK = 16667, MOST = 32; // a tick is in microseconds, 60 a second
+const W = 64, H = 128, TICK = 16667, MOST = 16; // a tick is in microseconds, 60 a second
 const WIDE = [26, 12, 20, 10], LONG = 1088; // how wide each colour's ring is, LEDs, and all four together, 16ths of an LED
 const INK = [
   [0x2030c8, 0xf05898, 0xff9a40, 0xffe070], // cobalt, pink, orange, yellow
@@ -28,7 +28,7 @@ const INK = [
   [0x1a2a90, 0xf05a60, 0xffd050, 0x30c09a], // navy, coral, yellow, mint
   [0x4a2a9a, 0xf0586a, 0xffa860, 0xb8e8e0], // violet, rose, apricot, ice
 ];
-const FAR = [3, 24, 26, 28, 30, 28, 26]; // how far the slices swing in each figure, LEDs
+const FAR = [3, 26, 26, 28, 28, 30, 26]; // how far the slices swing in each figure, LEDs
 const LOW = [-256, 256, -256, 0]; // where the knobs begin, 256ths
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (((b - a) * t) >> 8);
@@ -39,24 +39,24 @@ const root = (v) => { let r = 0; for (let b = 4096; b; b >>= 1) if ((r + b) * (r
 const ints = (n) => new Int32Array(n);
 const newState = () => ({ acc: 0, first: 1, k: ints(4), want: ints(4), x: ints(MOST), v: ints(MOST), seed: 0, turn: 0, fig: 0, was: 0, left: 0, since: 0, swing: 0, flow: 0, hue: -1, ink: new Uint32Array(LONG) });
 
-// Where slice i of n is in its swing in figure f, 1024ths of a turn: all together, halves, every other one, a snake, an arrow, in threes, in pairs.
+// Where slice i of n is in its swing in figure f, 1024ths of a turn: all together, every other one, the same with a lag down the pile, in threes, a snake, an arrow, in pairs. Two or three slices only ever go against each other.
 function phase(f, i, n) {
-  if (f === 1) return (i * 2 < n ? 0 : 512) + Math.floor(((i * 2 + 1 - n) * 110) / n);
-  if (f === 2) return (i & 1) * 512;
-  if (f === 3) return Math.floor((i * 1024) / n);
-  if (f === 4) return Math.floor((Math.abs(i * 2 + 1 - n) * 640) / n);
-  if (f === 5) return (i % 3) * 341;
+  if (f === 1 || (f && n < 4)) return (i & 1) * 512;
+  if (f === 2) return (i & 1) * 512 + i * 48;
+  if (f === 3) return (i % 3) * 341;
+  if (f === 4) return i * 150;
+  if (f === 5) return Math.abs(i * 2 + 1 - n) * 90;
   return f === 6 ? ((i >> 1) & 1) * 512 : 0;
 }
-const slices = (k) => (k < 512 ? 2 + (((k - 256) * 6) >> 8) : 8 + (((k - 512) * 24) >> 8));
+const slices = (k) => (k < 512 ? 2 + (((k - 256) * 3) >> 8) : 5 + (((k - 512) * 11) >> 8));
 function step(s) {
   const { k, x, v } = s;
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 3 || (d > 0 ? 1 : 0); }
   s.flow = (s.flow + LONG * 16 - 14) % (LONG * 16), s.swing = (s.swing + 4) & 1023, s.since++;
   if (Math.abs(s.want[1] - k[1]) + Math.abs(s.want[2] - k[2]) > 3) s.left = s.fig ? Math.max(s.left, 120) : 0; // a hand on the second or third knob does not have to wait for the next cut
-  if (--s.left <= 0) { // whole for two and a half seconds, then cut for six
+  if (--s.left <= 0) { // whole for two seconds, then cut for six
     s.was = s.fig, s.since = 0;
-    if (s.fig) s.fig = 0, s.left = 150;
+    if (s.fig) s.fig = 0, s.left = 120;
     else {
       const h = hash(s.seed + s.turn);
       s.fig = s.turn ? 1 + ((s.last + (h % 5)) % 6) : 1, s.last = s.fig, s.left = 380, s.swing = 256 + ((h >>> 8) & 1) * 512, s.turn++;

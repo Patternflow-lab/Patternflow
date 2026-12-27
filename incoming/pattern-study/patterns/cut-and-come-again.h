@@ -9,7 +9,7 @@
 // draw(). Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Sixty times a second each slice, thirty-two at most, takes a step on
+// Cost. Sixty times a second each slice, sixteen at most, takes a step on
 // its spring: two sines from a table and a few multiplies. A frame then finds
 // how far every LED is from the middle of its slice's target. The first LED of
 // a row takes a square root bit by bit, and each one after it starts from the
@@ -36,7 +36,7 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, MOST = 32;  // a tick is in microseconds, 60 a second
+constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, MOST = 16;  // a tick is in microseconds, 60 a second
 constexpr int32_t WIDE[4] = {26, 12, 20, 10}, LONG = 1088;  // how wide each colour's ring is, LEDs, and all four together, 16ths of an LED
 constexpr uint32_t INK[4][4] = {
   {0x2030c8, 0xf05898, 0xff9a40, 0xffe070}, // cobalt, pink, orange, yellow
@@ -44,7 +44,7 @@ constexpr uint32_t INK[4][4] = {
   {0x1a2a90, 0xf05a60, 0xffd050, 0x30c09a}, // navy, coral, yellow, mint
   {0x4a2a9a, 0xf0586a, 0xffa860, 0xb8e8e0}, // violet, rose, apricot, ice
 };
-constexpr int32_t FAR_[7] = {3, 24, 26, 28, 30, 28, 26};  // how far the slices swing in each figure, LEDs
+constexpr int32_t FAR_[7] = {3, 26, 26, 28, 28, 30, 26};  // how far the slices swing in each figure, LEDs
 
 float leanK = 0.0f, cutsK = 2.0f, swingK = 0.0f, colourK = 0.06f;  // where the Lab opens them
 
@@ -71,24 +71,24 @@ static int32_t root(int32_t v) {
   return r;
 }
 
-// Where slice i of n is in its swing in figure f, 1024ths of a turn: all together, halves, every other one, a snake, an arrow, in threes, in pairs.
+// Where slice i of n is in its swing in figure f, 1024ths of a turn: all together, every other one, the same with a lag down the pile, in threes, a snake, an arrow, in pairs. Two or three slices only ever go against each other.
 static int32_t phase(int32_t f, int32_t i, int32_t n) {
-  if (f == 1) return (i * 2 < n ? 0 : 512) + down((i * 2 + 1 - n) * 110, n);
-  if (f == 2) return (i & 1) * 512;
-  if (f == 3) return (i * 1024) / n;
-  if (f == 4) return (abs(i * 2 + 1 - n) * 640) / n;
-  if (f == 5) return (i % 3) * 341;
+  if (f == 1 || (f && n < 4)) return (i & 1) * 512;
+  if (f == 2) return (i & 1) * 512 + i * 48;
+  if (f == 3) return (i % 3) * 341;
+  if (f == 4) return i * 150;
+  if (f == 5) return abs(i * 2 + 1 - n) * 90;
   return f == 6 ? ((i >> 1) & 1) * 512 : 0;
 }
-static inline int32_t slices(int32_t k) { return k < 512 ? 2 + (((k - 256) * 6) >> 8) : 8 + (((k - 512) * 24) >> 8); }
+static inline int32_t slices(int32_t k) { return k < 512 ? 2 + (((k - 256) * 3) >> 8) : 5 + (((k - 512) * 11) >> 8); }
 
 static void step() {
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d >> 3; k_[i] += e ? e : (d > 0 ? 1 : 0); }
   flow = (flow + LONG * 16 - 14) % (LONG * 16), swing = (swing + 4) & 1023, since++;
   if (abs(want[1] - k_[1]) + abs(want[2] - k_[2]) > 3) left = fig ? imax(left, 120) : 0;  // a hand on the second or third knob does not have to wait for the next cut
-  if (--left <= 0) {  // whole for two and a half seconds, then cut for six
+  if (--left <= 0) {  // whole for two seconds, then cut for six
     was = fig, since = 0;
-    if (fig) fig = 0, left = 150;
+    if (fig) fig = 0, left = 120;
     else {
       const uint32_t h = hash(seed + (uint32_t)turn);
       fig = turn ? 1 + (last + (int32_t)(h % 5u)) % 6 : 1, last = fig, left = 380, swing = 256 + (int32_t)((h >> 8) & 1u) * 512, turn++;
