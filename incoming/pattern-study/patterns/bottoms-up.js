@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Bottoms Up
 // Family:  poussecafe
-// Idea:    A layered drink in a glass as tall as the panel. The colours are poured one after another. Each goes down through the ones already there and rolls up again until it finds its own floor. The glass is swirled and it all winds into a spiral. Then the whole glass goes over, bottom up. All of it comes out, and the next one is poured
+// Idea:    A layered drink in a glass as tall as the panel. The whole glass goes over with its bottom up and everything in it comes out. It is hardly standing again when the next one comes down in one stream that changes colour as it falls. Each colour goes down through the ones already there until it finds its own floor. Then the glass is swirled and it all winds into a spiral, and over it goes
 // Author:  patternflow-lab
 // Date:    2026-12-27
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -268,37 +268,37 @@ export function draw(display, params) {
     const wide = on ? ((((out[i] & 1023) * (256 - e) + (out[i + 1] & 1023) * e) * (210 - i * 14)) >> 11) + Math.min(0, r) * 400 : 0, mid = on ? (out[i + 1] ? (s.where[i] * (256 - e) + s.where[i + 1] * e) >> 8 : s.where[i]) - (sine(s, y * 1900 - s.turn * 11055) >> 5) : 0;
     const deep = div(y, 14), more = y - deep * 14, string = y <= land && s.rope[deep] ? 500 + s.rate * 42 + (sine(s, y * 1300 - s.pace * 6000) >> 6) - y * 3 - (s.rope[deep + 1] ? 0 : Math.max(0, more - 6) * 130) - (deep && !s.rope[deep - 1] ? Math.max(0, 7 - more) * 130 : 0) : 0;
     for (let x = 0; x < W; x++) {
-    let back = y >= 104 ? pal[TABLE - 1] : pal[SKY - 1];
-    if (y > 112 && y < 118 && Math.abs(2 * x + 1 - W) < 2 * shade - Math.abs(2 * y - 230) * 2) back = dark;
-    const g = on ? clip(wide - Math.abs(x * 256 + 128 - mid), 0, 256) : 0;
-    if (g) back = mix(back, drink((out[clip((fell + (sine(s, x * 1500 + s.turn * 900) >> 8)) >> 8, 0, 14)] || out[i]) >> 10), g);
-    const dx = x * 256 + 128 - ox, dy = y * 256 + 128 - oy, gx = 8192 + ((dx * cs + dy * sn) >> 8), gy = 16384 + ((dy * cs - dx * sn) >> 8);
-    const mx = (gx - 128) >> 8, my = (gy - 128) >> 8;
-    let c = back;
-    if (mx >= 0 && my >= 0 && mx < W - 1 && my < H - 1) {
-      const m = my * W + mx, m0 = map[m], m1 = map[m + 1], m2 = map[m + W], m3 = map[m + W + 1];
-      let wet = 0;
-      if (m0 === WET || m1 === WET || m2 === WET || m3 === WET || m0 === SHINE || m1 === SHINE || m2 === SHINE || m3 === SHINE) {
-        const hx = (gx >> 1) - 128, hy = (gy >> 1) - 128, i = (hy >> 8) * NX + (hx >> 8), fx = hx & 255, fy = hy & 255, w3 = (fx * fy) >> 8, w1 = fx - w3, w2 = fy - w3, w0 = 256 - fx - w2;
-        const e = four(a[i], a[i + 1], a[i + NX], a[i + NX + 1], w0, w1, w2, w3), o = four(a[i] >>> 8, a[i + 1] >>> 8, a[i + NX] >>> 8, a[i + NX + 1] >>> 8, w0, w1, w2, w3);
-        const g = four(b[i], b[i + 1], b[i + NX], b[i + NX + 1], w0, w1, w2, w3), h = four(b[i] >>> 8, b[i + 1] >>> 8, b[i + NX] >>> 8, b[i + NX + 1] >>> 8, w0, w1, w2, w3);
-        q[0] = e & 65535, q[1] = o & 65535, q[2] = e >>> 16, q[3] = o >>> 16, q[4] = g & 65535, q[5] = h & 65535, q[6] = g >>> 16;
-        let n = 0, p = 0, one = 0, two = 0; // what there is most of, and what comes next
-        for (let j = 0; j < KINDS; j++) if (q[j] > n) p = n, two = one, n = q[j], one = j; else if (q[j] > p) p = q[j], two = j;
-        wet = mix(drink(one), drink(p ? two : one), Math.max(0, 128 - (((n - p) * 3) >> 8)));
+      let back = y >= 104 ? pal[TABLE - 1] : pal[SKY - 1];
+      if (y > 112 && y < 118 && Math.abs(2 * x + 1 - W) < 2 * shade - Math.abs(2 * y - 230) * 2) back = dark;
+      const g = on ? clip(wide - Math.abs(x * 256 + 128 - mid), 0, 256) : 0;
+      if (g) back = mix(back, drink((out[clip((fell + (sine(s, x * 1500 + s.turn * 900) >> 8)) >> 8, 0, 14)] || out[i]) >> 10), g);
+      const dx = x * 256 + 128 - ox, dy = y * 256 + 128 - oy, gx = 8192 + ((dx * cs + dy * sn) >> 8), gy = 16384 + ((dy * cs - dx * sn) >> 8);
+      const mx = (gx - 128) >> 8, my = (gy - 128) >> 8;
+      let c = back;
+      if (mx >= 0 && my >= 0 && mx < W - 1 && my < H - 1) {
+        const m = my * W + mx, m0 = map[m], m1 = map[m + 1], m2 = map[m + W], m3 = map[m + W + 1];
+        let wet = 0;
+        if (m0 === WET || m1 === WET || m2 === WET || m3 === WET || m0 === SHINE || m1 === SHINE || m2 === SHINE || m3 === SHINE) {
+          const hx = (gx >> 1) - 128, hy = (gy >> 1) - 128, i = (hy >> 8) * NX + (hx >> 8), fx = hx & 255, fy = hy & 255, w3 = (fx * fy) >> 8, w1 = fx - w3, w2 = fy - w3, w0 = 256 - fx - w2;
+          const e = four(a[i], a[i + 1], a[i + NX], a[i + NX + 1], w0, w1, w2, w3), o = four(a[i] >>> 8, a[i + 1] >>> 8, a[i + NX] >>> 8, a[i + NX + 1] >>> 8, w0, w1, w2, w3);
+          const g = four(b[i], b[i + 1], b[i + NX], b[i + NX + 1], w0, w1, w2, w3), h = four(b[i] >>> 8, b[i + 1] >>> 8, b[i + NX] >>> 8, b[i + NX + 1] >>> 8, w0, w1, w2, w3);
+          q[0] = e & 65535, q[1] = o & 65535, q[2] = e >>> 16, q[3] = o >>> 16, q[4] = g & 65535, q[5] = h & 65535, q[6] = g >>> 16;
+          let n = 0, p = 0, one = 0, two = 0; // what there is most of, and what comes next
+          for (let j = 0; j < KINDS; j++) if (q[j] > n) p = n, two = one, n = q[j], one = j; else if (q[j] > p) p = q[j], two = j;
+          wet = mix(drink(one), drink(p ? two : one), Math.max(0, 128 - (((n - p) * 3) >> 8)));
+        }
+        const ink = (m) => (m === SKY ? back : m === WET ? wet : m === SHINE ? mix(wet, 0xffffff, 70) : m === PEEL ? pal[3] : pal[2]);
+        if (m0 === m1 && m0 === m2 && m0 === m3) c = ink(m0);
+        else {
+          const fx = (gx - 128) & 255, fy = (gy - 128) & 255, w3 = (fx * fy) >> 8, w1 = fx - w3, w2 = fy - w3, w0 = 256 - fx - w2, c0 = ink(m0), c1 = ink(m1), c2 = ink(m2), c3 = ink(m3);
+          c = ((four(c0, c1, c2, c3, w0, w1, w2, w3) >>> 8) & M) | (four(c0 >>> 8, c1 >>> 8, c2 >>> 8, c3 >>> 8, w0, w1, w2, w3) & 0xff00);
+        }
       }
-      const ink = (m) => (m === SKY ? back : m === WET ? wet : m === SHINE ? mix(wet, 0xffffff, 70) : m === PEEL ? pal[3] : pal[2]);
-      if (m0 === m1 && m0 === m2 && m0 === m3) c = ink(m0);
-      else {
-        const fx = (gx - 128) & 255, fy = (gy - 128) & 255, w3 = (fx * fy) >> 8, w1 = fx - w3, w2 = fy - w3, w0 = 256 - fx - w2, c0 = ink(m0), c1 = ink(m1), c2 = ink(m2), c3 = ink(m3);
-        c = ((four(c0, c1, c2, c3, w0, w1, w2, w3) >>> 8) & M) | (four(c0 >>> 8, c1 >>> 8, c2 >>> 8, c3 >>> 8, w0, w1, w2, w3) & 0xff00);
+      if (string) { // and what is being poured
+        const f = clip(string - Math.abs(x * 256 + 128 - 8192 - (sine(s, y * 500 - s.pace * 2500) >> 6)), 0, 256), d = Math.abs(2 * x + 1 - W);
+        if (f) c = mix(c, drink(s.rope[div(y + ((d * d) >> 4), 14)] || s.rope[div(y, 14)]), f);
       }
-    }
-    if (string) { // and what is being poured
-      const f = clip(string - Math.abs(x * 256 + 128 - 8192 - (sine(s, y * 500 - s.pace * 2500) >> 6)), 0, 256), d = Math.abs(2 * x + 1 - W);
-      if (f) c = mix(c, drink(s.rope[div(y + ((d * d) >> 4), 14)] || s.rope[div(y, 14)]), f);
-    }
-    display.setPixel(x, y, c >>> 16, (c >> 8) & 255, c & 255);
+      display.setPixel(x, y, c >>> 16, (c >> 8) & 255, c & 255);
     }
   }
 }
