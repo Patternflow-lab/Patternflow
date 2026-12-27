@@ -186,10 +186,10 @@ static uint32_t shade(int32_t m, uint32_t o, uint32_t u) {  // a side, by the wa
 static void put(int32_t h, int32_t x, int32_t z, int32_t angle, int32_t colour, int32_t gap) {  // a slab h under the top of the pile, 256ths of an LED
   if (h > 34000) return;
   Slab& b = list_[count];
-  const int32_t t = clip(h >> 4, 0, 1792), turn = t * 150 + TURN / 2, a = angle + ((t * most(0, k_[0])) >> 8) * 60;
+  const int32_t t = clip(h >> 4, 0, 1792), turn = t * 150 + TURN / 2, a = angle + ((t * (k_[0] + 256)) >> 9) * 60;
   const int32_t e = (t - 920) * 256 / 920, waist = 1080 + ((e * e * 620) >> 16), edge_ = k_[2] < 0 ? 520 + ((t * 1200) >> 10) : most(460, 1800 - ((t * 2500) >> 10));
   const int32_t R = ((waist + (((least(edge_, 1800) - waist) * (k_[2] < 0 ? -k_[2] : k_[2])) >> 8)) * wide) >> 8;  // from the middle to a corner, 64ths of an LED
-  const int32_t c = (R * sine(a + TURN / 4)) >> 14, d = (R * sine(a)) >> 14, X[4] = {c, -d, -c, d}, Z[4] = {d, c, -d, -c}, mid = 2048 + x + (((940 - t) * least(0, k_[0]) * 5) >> 10) + ((coil * sine(turn)) >> 14), near_ = z + ((coil * sine(turn + TURN / 4)) >> 14);
+  const int32_t c = (R * sine(a + TURN / 4)) >> 14, d = (R * sine(a)) >> 14, X[4] = {c, -d, -c, d}, Z[4] = {d, c, -d, -c}, mid = 2048 + x + ((coil * sine(turn)) >> 14), near_ = z + ((coil * sine(turn + TURN / 4)) >> 14);
   int32_t l = 0, r = 0;
   for (int32_t i = 1; i < 4; i++) { if (X[i] < X[l]) l = i; if (X[i] > X[r]) r = i; }
   int32_t n = (l + 1) & 3, f = (l + 3) & 3;
@@ -244,7 +244,7 @@ void draw() {
   const int32_t T = thick(), high = T >> 4, t4 = k_[3] * 4;
   set_ = least(3, t4 >> 8), wet = clip(((t4 - set_ * 256 - 72) * H_) / 112, 0, H_), count = 0;  // the new paint has run down this far
   wide = k_[1] < 512 ? 190 + ((k_[1] * 33) >> 8) : 256 + (((k_[1] - 512) * 15) >> 8);  // a fat slab is narrower
-  coil = ((k_[0] + 256) * (k_[0] + 768)) >> 9;  // how far each is from the middle, 64ths of an LED
+  coil = (k_[0] + 256) * 2;  // how far each is from the middle, 64ths of an LED
   for (int32_t i = late; i < N_; i++) {
     put(i * T - up[i], off[i], 0, ang[i], tint[i], i ? up[i - 1] - up[i] : 0);
     if (fly.on && fly.at == i) put(i * T, fly.off + ((fly.far * sine(fly.way + TURN / 4)) >> 16), (fly.far * sine(fly.way)) >> 16, fly.ang, fly.tint, 60);

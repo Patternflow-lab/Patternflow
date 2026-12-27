@@ -12,7 +12,7 @@
 // @knobs Crooked=-1..1, Slabs=0..4, Waist=-1..1, Paint=0..1
 // Buttons: K1 tap knocks the top few off, and they hurry back in from the other side
 //
-// Knob 1: how crooked the pile stands, from leaning right over to the left, through nearly straight, to a corkscrew
+// Knob 1: how crooked the pile stands, from dead straight, through half a twist, to a corkscrew
 // Knob 2: how the slabs are cut, from a few fat blocks to a pile of thin wide boards
 // Knob 3: the shape of the pile, from a steeple through one drawn in at the waist to a big slab on a thin leg
 // Knob 4: the paint, new colours running down from the top: sky, yellow, pink, mint and violet behind it
@@ -132,15 +132,15 @@ export function update(dt, input, params) {
 }
 export function draw(display, params) {
   const s = params.st, { k, cl, ch, RB, G, past, list } = s, T = thick(s), high = T >> 4, wide = k[1] < 512 ? 190 + ((k[1] * 33) >> 8) : 256 + (((k[1] - 512) * 15) >> 8); // a fat one is narrower
-  const coil = ((k[0] + 256) * (k[0] + 768)) >> 9; // how far each is from the middle, 64ths of an LED
+  const twist = k[0] + 256, coil = twist * 2; // how far round the pile turns on its way down, and how far each is from the middle, 64ths of an LED
   const t4 = k[3] * 4, set = Math.min(3, t4 >> 8), wet = clip((((t4 - set * 256 - 72) * H) / 112) | 0, 0, H); // the new paint has run down this far
   let count = 0;
   const put = (h, x, z, ang, tint, gap) => { // a slab h under the top of the pile, 256ths of an LED
     if (h > 34000) return;
-    const b = list[count], t = clip(h >> 4, 0, 1792), turn = t * 150 + TURN / 2, a = ang + ((t * Math.max(0, k[0])) >> 8) * 60;
+    const b = list[count], t = clip(h >> 4, 0, 1792), turn = t * 150 + TURN / 2, a = ang + ((t * twist) >> 9) * 60;
     const e = ((t - 920) * 256 / 920) | 0, waist = 1080 + ((e * e * 620) >> 16), tilt = k[2] < 0 ? 520 + ((t * 1200) >> 10) : Math.max(460, 1800 - ((t * 2500) >> 10)); // from the middle to a corner, 64ths of an LED
     const R = ((waist + (((Math.min(tilt, 1800) - waist) * Math.abs(k[2])) >> 8)) * wide) >> 8;
-    const c = (R * sine(s, a + TURN / 4)) >> 14, d = (R * sine(s, a)) >> 14, X = [c, -d, -c, d], Z = [d, c, -d, -c], mid = 2048 + x + (((940 - t) * Math.min(0, k[0]) * 5) >> 10) + ((coil * sine(s, turn)) >> 14), near = z + ((coil * sine(s, turn + TURN / 4)) >> 14);
+    const c = (R * sine(s, a + TURN / 4)) >> 14, d = (R * sine(s, a)) >> 14, X = [c, -d, -c, d], Z = [d, c, -d, -c], mid = 2048 + x + ((coil * sine(s, turn)) >> 14), near = z + ((coil * sine(s, turn + TURN / 4)) >> 14);
     let l = 0, r = 0; for (let i = 1; i < 4; i++) { if (X[i] < X[l]) l = i; if (X[i] > X[r]) r = i; }
     let n = (l + 1) & 3, f = (l + 3) & 3; if (n === r) n = (l + 2) & 3; if (f === r) f = (l + 2) & 3;
     if (n === f) n = (l + 1) & 3, f = (l + 3) & 3;
