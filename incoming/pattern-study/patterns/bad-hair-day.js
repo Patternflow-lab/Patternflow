@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Bad Hair Day
 // Family:  shag
-// Idea:    Long blue fur covers the whole panel. A finger nobody sees is drawn through it, and the hair falls away to both sides and shows an undercoat as bright as a fire. Then the coat closes over the furrow, tuft by tuft, and the finger is already somewhere else.
+// Idea:    Long blue fur covers the whole panel. A finger nobody sees is drawn through it, and the hair lies down to both sides of it and shows an undercoat as bright as a fire. The furrow stays open a moment, then cools along its whole length while the hair gets up and closes over it, and by then the finger is somewhere else.
 // Author:  patternflow-lab
 // Date:    2026-12-27
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -13,7 +13,7 @@
 // Buttons: K1 tap blows the whole coat open from the middle.
 // Knob 1: Curl. Hair that is wet and hangs in needles, then dry and shaggy, then wavy, then in ringlets.
 // Knob 2: Length. From a clipped coat to hair that would hang half the way across the panel.
-// Knob 3: Comb. Which way the coat lies. It lies down the panel in the middle, and turning the knob either way brushes all of it round, until it lies up and across.
+// Knob 3: Comb. Which way the coat lies. It lies down the panel in the middle, and turning the knob brushes all of it round to the left or to the right, until it lies nearly across.
 // Knob 4: Dye. The coat and what is under it: green over pink, blue over fire, violet over lime, and berry over ice blue.
 //
 // Everything is integers, so the device copy next to this file lands on the same LED.
@@ -21,13 +21,14 @@
 const W = 64, H = 128, TICK = 16667; // a tick is in microseconds, 60 a second
 const GX = 29, GY = 45, NODES = GX * GY, EDGE = 24; // the coat moves at places four LEDs apart, which go on 24 LEDs past the panel, because the hair that grows out there hangs into sight
 const LX = 12, LY = 21, TUFTS = LX * LY, HAIRS = 8, MOST = 48, ROW = W + 2; // tufts, the hairs in each, and the most steps a hair is drawn in
-const LIE = 212 * 256, PUSH = 3300, KEEP = 24, SHUT = 44, BLOW = 122; // how flat hair lies, 65536ths; how far off a finger pushes it, 256ths of an LED; ticks a furrow stays open once it is drawn; ticks between two strokes, and ticks before another tap counts
+const LIE = 212 * 256, PUSH = 3300, KEEP = 24, SHUT = 52, BLOW = 122; // how flat hair lies, 65536ths; how far off a finger pushes it, 256ths of an LED; ticks a furrow stays open once it is drawn; ticks between two strokes, and ticks before another tap counts
 const DYES = [ // the coat in its own shade, lit, and at the tips; the undercoat at the skin, along the hair, and where it ends
   [0x042c20, 0x14a048, 0xe0ff80, 0xffd8e8, 0xff60a8, 0xe01080],
   [0x04164c, 0x1070f0, 0xa8f0ff, 0xffe858, 0xff9010, 0xff2c10],
   [0x1c0650, 0x7a2cf0, 0xf0c8ff, 0xf0ff70, 0x60e858, 0x00a890],
   [0x30042c, 0xc41c94, 0xffc0e8, 0xd0fff4, 0x28d0f0, 0x1058e0],
 ];
+const HOT = [0, 0, 4, 10, 16, 20, 26, 32]; // how many of its shades a hair spends on the undercoat, by how open the coat is there
 const SHADE = [0, 90, 150, 130, 80, 40, 0, 0]; // how much darker the coat is at the lips of a furrow, by how open it is there
 const LOW = [-256, 0, -256, -256], HIGH = [256, 768, 256, 512]; // where the knobs begin and end, 256ths
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -43,7 +44,7 @@ const newState = () => ({ acc: 0, first: 1, ran: 0, k: ints(4), want: ints(4), r
   hx: ints(TUFTS * HAIRS), hy: ints(TUFTS * HAIRS), hs: ints(TUFTS * HAIRS), hl: ints(TUFTS * HAIRS), hn: ints(TUFTS * HAIRS), cx: ints(MOST), cy: ints(MOST), cw: ints(MOST), cz: ints(MOST), buf: ints(ROW * (H + 2)), film: ints(W * H), warm: ints(512), cool: ints(512) });
 const rand = (s) => { s.rnd = (Math.imul(s.rnd, 1103515245) + 12345) | 0; return (s.rnd >>> 16) & 0x7fff; };
 const within = (s, a, b) => a + (((b - a) * rand(s)) >> 15);
-const combed = (s) => 64 + ((s.k[2] * 96) >> 8); // which way the coat lies, 256ths of a turn
+const combed = (s) => 64 + ((s.k[2] * 54) >> 8); // which way the coat lies, 256ths of a turn
 
 function aim(s) { // the next stroke: down the coat, in from the side and round, or across it
   const { qx, qy } = s, kind = s.turn++ % 3;
@@ -95,7 +96,7 @@ function step(s) {
 }
 function grow(s) {
   const lie = combed(s);
-  for (let n = 0; n < NODES; n++) s.slow[n] = within(s, 50, 62), s.mx[n] = s.tx[n] = (cos(lie) * LIE) >> 8, s.my[n] = s.ty[n] = (sin(lie) * LIE) >> 8;
+  for (let n = 0; n < NODES; n++) s.slow[n] = within(s, 40, 50), s.mx[n] = s.tx[n] = (cos(lie) * LIE) >> 8, s.my[n] = s.ty[n] = (sin(lie) * LIE) >> 8;
   for (let j = 0, i = 0; j < LY; j++) for (let c = 0; c < LX; c++, i++) {
     const x = (c * 9 - 20) * 256 + (j & 1) * 1152 + within(s, -900, 900), y = (j * 8 - 24) * 256 + within(s, -900, 900);
     const gx = clip(x + EDGE * 256, 0, (GX - 1) * 1024 - 1), gy = clip(y + EDGE * 256, 0, (GY - 1) * 1024 - 1);
@@ -111,7 +112,7 @@ function dye(s) { // 32 shades from the skin to the tips, in eight degrees of ho
   for (let i = 0; i < 6; i++) c[i] = blend(a[i], b[i], clip(((t & 255) - 48 - i * 24) * 8, 0, 256)); // one colour changes after another, so that there is no muddy half way
   for (let u = 0; u < 32; u++) {
     const over = u < 18 ? blend(c[0], c[1], part(u, 0, 18)) : blend(c[1], c[2], part(u, 18, 31));
-    for (let o = 0; o < 8; o++) { const hot = Math.min(18, o * 6 - 8), v = Math.floor((u * 16) / Math.max(1, hot)) + (7 - o) * 2; s.ink[o * 32 + u] = u < hot ? (v < 7 ? blend(c[3], c[4], part(v, 0, 7)) : blend(c[4], c[5], part(v, 7, 13))) : blend(over, c[0], SHADE[o]); }
+    for (let o = 0; o < 8; o++) { const hot = HOT[o], v = Math.floor((u * 16) / Math.max(1, hot)) + (7 - o) * 2; s.ink[o * 32 + u] = u < hot ? (v < 7 ? blend(c[3], c[4], part(v, 0, 7)) : blend(c[4], c[5], part(v, 7, 13))) : blend(over, c[0], SHADE[o]); }
   }
   const dark = blend(c[0], c[1], 30);
   for (let o = 0; o < 256; o++) s.skin[o] = o < 64 ? dark : o < 112 ? blend(dark, c[5], (o - 64) * 5) : o < 160 ? blend(c[5], c[4], (o - 112) * 5) : blend(c[4], c[3], Math.min(256, (o - 160) * 4));
@@ -135,13 +136,13 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   const s = params.st, { k, buf, film, ink, skin, cx, cy, cw, cz, mx, my, tx, ty, hold, open } = s;
   dye(s);
-  for (let j = 1; j < GY - 1; j++) for (let i = 1, n = j * GX + 1; i < GX - 1; i++, n++) open[n] = (clip((tx[n + 1] - tx[n - 1] + ty[n + GX] - ty[n - GX]) >> 8, 0, 255) * clip(((hold[n] - 900) * 40) >> 8, 0, 256)) >> 8; // the coat is open where the hair on one side leans away from the hair on the other, and what it shows cools before the coat has closed over it
+  for (let j = 1; j < GY - 1; j++) for (let i = 1, n = j * GX + 1; i < GX - 1; i++, n++) open[n] = (clip((tx[n + 1] - tx[n - 1] + ty[n + GX] - ty[n - GX]) >> 8, 0, 255) * clip(((hold[n] - 100) * 27) >> 8, 0, 256)) >> 8; // the coat is open where the hair on one side leans away from the hair on the other, and what it shows cools before the coat has closed over it
   for (let y = 0; y < H; y++) for (let i = 0, p = (y + 1) * ROW + 1, n = ((y + EDGE) >> 2) * GX + (EDGE >> 2), v = (y & 3) * 64, a = mix(open[n], open[n + GX], v); i < W / 4; i++, p += 4) { // the skin first
     const b = mix(open[++n], open[n + GX], v), d = b - a;
     buf[p] = a, buf[p + 1] = a + (d >> 2), buf[p + 2] = a + (d >> 1), buf[p + 3] = a + ((d * 3) >> 2), a = b;
   }
-  const long = k[1] < 512 ? mix(2200, 5600, k[1] >> 1) : mix(5600, 8000, k[1] - 512); // 256ths of an LED
-  const wet = Math.max(0, -k[0]), curl = (Math.max(0, k[0]) * 5) >> 3, taper = 215 + ((wet * 25 - curl * 25) >> 8), thin = 256 - ((wet * 170 + curl * 190) >> 8), extra = Math.max(0, k[1] - 512), many = 8 - (Math.max(Math.max(wet, curl) * 4 + extra, extra * 4) >> 8);
+  const long = k[1] < 512 ? mix(2800, 5600, k[1] >> 1) : mix(5600, 8000, k[1] - 512); // 256ths of an LED
+  const wet = Math.max(0, -k[0]), curl = Math.max(0, k[0]), taper = 215 + ((wet * 25 - curl * 25) >> 8), thin = 256 - ((wet * 170 + curl * 90) >> 8), extra = Math.max(0, k[1] - 512), many = 8 - (Math.max(Math.max(wet, curl) * 4 + extra, extra * 4) >> 8);
   for (let i = 0; i < TUFTS; i++) {
     const n = s.node[i], u = s.wx[i], v = s.wy[i], x0 = s.rx[i], y0 = s.ry[i], L = (((long * s.size[i]) >> 8) * (256 - ((curl * 100) >> 8))) >> 8;
     const at = (f) => mix(mix(f[n], f[n + 1], u), mix(f[n + GX], f[n + GX + 1], u), v);
@@ -151,8 +152,8 @@ export function draw(display, params) {
     const top = reach * 2 < L && mine > 127 ? 0 : 19, light = clip((-ex - ey) >> 10, -3, 3) + (s.tone[i] >> 1) - 1; // a tuft that stands up shows its undercoat to the end
     let from = m, till = 0;
     for (let j = 0; j < m; j++) { // the middle of the tuft, how far its hairs are from it, its shade, and how high above the skin it is
-      const t = (j * one + 128) >> 8, q = (2 * t * (256 - t)) >> 8, r = (t * t) >> 8, c = (curl * t) >> 8, w = s.spin[i] + ((t * 3) >> 1);
-      cx[j] = x0 * 256 + kx * q + ex * r + cos(w) * c * 6, cy[j] = y0 * 256 + ky * q + ey * r + sin(w) * c * 6;
+      const t = (j * one + 128) >> 8, q = (2 * t * (256 - t)) >> 8, r = (t * t) >> 8, c = ((curl * t >> 8) * t) >> 8, w = s.spin[i] + ((t * 3) >> 1);
+      cx[j] = x0 * 256 + kx * q + ex * r + cos(w) * c * 7, cy[j] = y0 * 256 + ky * q + ey * r + sin(w) * c * 7;
       cw[j] = ((256 - ((taper * t) >> 8)) * thin) >> 8, cz[j] = ((((t * 200) >> 8) + s.tone[i] * 5 + 1) << 8) + clip(((t * 24 + light * t) >> 8) + ((cos(w + 40) * c) >> 13) - 3, 0, top);
       if (cx[j] > -7 * 65536 && cx[j] < (W + 7) * 65536 && cy[j] > -7 * 65536 && cy[j] < (H + 7) * 65536) from = Math.min(from, j), till = j + 1;
     }
