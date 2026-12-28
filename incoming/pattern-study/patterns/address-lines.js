@@ -20,11 +20,11 @@
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, N = W * H, B = 13; // sockets 0 to 5 are worth 1 to 32 columns, 6 to 12 are worth 1 to 64 rows
 const INK = [ // seven steps of light each, from none
-  0, 0, 0, 6, 28, 34, 16, 72, 78, 44, 122, 104, 134, 172, 112, 226, 214, 150, 255, 253, 238,
-  0, 0, 0, 28, 12, 38, 86, 30, 76, 162, 68, 106, 222, 132, 134, 250, 202, 184, 255, 247, 238,
-  0, 0, 0, 18, 16, 40, 56, 44, 96, 120, 84, 140, 190, 132, 150, 240, 196, 172, 255, 248, 236,
+  0, 0, 0, 6, 24, 18, 14, 60, 42, 52, 104, 66, 150, 160, 120, 236, 222, 190, 255, 252, 242,
+  0, 0, 0, 26, 10, 40, 70, 26, 86, 136, 66, 110, 206, 140, 144, 246, 216, 200, 255, 250, 242,
+  0, 0, 0, 8, 18, 40, 18, 46, 86, 62, 74, 100, 176, 112, 78, 246, 198, 140, 255, 248, 230,
   0, 0, 0, 26, 20, 8, 78, 60, 20, 154, 122, 44, 222, 186, 86, 248, 230, 168, 255, 250, 234,
-  0, 0, 0, 12, 12, 16, 42, 44, 50, 106, 108, 114, 174, 176, 176, 232, 228, 220, 255, 255, 255,
+  0, 0, 0, 16, 15, 18, 48, 46, 52, 104, 100, 104, 174, 168, 162, 234, 224, 206, 255, 252, 244,
 ];
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
 const ROOM = [42, 30, 20, 12, 6]; // how far out of order the wires can get when the smallest may not be touched
@@ -32,6 +32,7 @@ const PAIR = []; // the changes of place there are: a socket with the next one i
 for (let i = 0; i < 12; i++) if (i !== 5) PAIR.push(i, i + 1);
 for (let i = 0; i < 6; i++) PAIR.push(i, i + 6, i, i + 7);
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
+const ease = (p) => (((p * p) >> 12) * (12288 - 2 * p)) >> 12; // 4096 is all the way there
 const div = (a, b) => Math.trunc(a / b);
 const ints = (n) => new Int32Array(n);
 const size = (q) => (q < 6 ? q : q - 6);
@@ -60,9 +61,10 @@ function wrong(s, r) {
     over += c;
     if (size(t) < low || size(q) < low) bad += e + c;
   }
-  bad += Math.max(0, x - ((Math.min(256, 256 - g) * 18) >> 8)) + Math.max(0, y - ((Math.min(256, 256 + g) * 24) >> 8)) + Math.max(0, over - ((Math.max(0, 192 - Math.abs(g)) * 6) >> 7));
-  const far = 90 + ((sine(s, s.turn[3]) * 75) >> 14), k = s.k[0], want = s.hold || s.call === 1 ? 0 : s.call === 2 ? 150 : k < 0 ? (far * (256 + k)) >> 8 : far + ((230 - far) * k >> 8);
-  return bad * 2048 + Math.max(0, Math.abs((x + y + over) * 256 - ((room * want) >> 8)) - Math.min(512, want * 8));
+  const far = 86 + ((sine(s, s.turn[3]) * 72) >> 14), k = s.k[0], want = s.hold || s.call === 1 ? 0 : s.call === 2 ? 150 : k < 0 ? (far * (256 + k)) >> 8 : far + ((230 - far) * k >> 8);
+  const much = (room * want) >> 8, lean = Math.abs(g), some = (256 - lean) >> 7; // K3 hands out how much of it may be in the row's wires and how much in the column's
+  bad += Math.max(0, x - ((much * (256 - g)) >> 17) - some) + Math.max(0, y - ((much * (256 + g)) >> 17) - some) + Math.max(0, over - (Math.max(0, 140 - lean) >> 5));
+  return bad * 2048 + Math.max(0, Math.abs((x + y + over) * 256 - much) - Math.min(512, want * 8));
 }
 function swap(r, a, b) { for (let t = 0; t < B; t++) r[t] = r[t] === a ? b : r[t] === b ? a : r[t]; }
 function change(s, r, many) { // the best change of place there is, or one of the best, and then the best of the others that can go along with it
@@ -72,11 +74,11 @@ function change(s, r, many) { // the best change of place there is, or one of th
     let best = 0x7fffffff, n = 0, pick = -1;
     for (let j = 0; j < PAIR.length; j += 2) {
       const a = PAIR[j], b = PAIR[j + 1];
-      if (j === s.last || (used >> a & 1) || (used >> b & 1)) continue;
+      if ((used >> a & 1) || (used >> b & 1)) continue;
       swap(r, a, b);
-      const w = wrong(s, r);
+      const w = wrong(s, r) + (j === s.last || (j > 21 && a < 3) ? 600 : 0); // the last one is not taken back while there is another, and small blocks seldom go from a row to a column
       swap(r, a, b);
-      if (m && w >= now && now) continue;
+      if (m && w >= now) continue;
       if (w < best) best = w, n = 0;
       if (w === best && !next(s, ++n)) pick = j;
     }
@@ -113,8 +115,8 @@ export function update(dt, input, params) {
   s.rest -= ms, s.hold = Math.max(0, s.hold - ms);
   if (s.call && !off) s.hold = s.call === 1 ? 2200 : 0, s.call = 0, s.rest = 1200;
   if (s.hold || (s.rest > 0 && !off) || (!w && s.k[0] < -250 && !s.call)) return;
-  change(s, s.to, off ? 3 : 1 + next(s, 2));
-  s.gone = 0, s.long = 800, s.dim = 0, s.rest = 400 + next(s, 600);
+  change(s, s.to, off ? 3 : 1);
+  s.gone = 0, s.long = 800, s.dim = 0, s.rest = 300 + next(s, 500);
   for (let z = 0; z < 2; z++) { // along a row and then down a column: how far they go, and how many stripes go past an LED on the way
     let far = 0, fine = 7;
     for (let t = 0; t < B; t++) {
@@ -140,18 +142,19 @@ function dye(s) {
 export function draw(display, params) {
   const s = params.st, { sum, ink, xu, yu, xv, yv, gu, gv } = s;
   if (s.k[3] !== s.lit) s.lit = s.k[3], dye(s);
-  const p = div(s.gone * 4096, s.long), e = ((p * p >> 12) * (12288 - 2 * p)) >> 12, still = s.gone === s.long; // 4096 is all the way there
+  const p = div(s.gone * 4096, s.long), still = s.gone === s.long, along = ease(p), before = ease(Math.min(4096, p * 3 >> 1)), then = ease(Math.max(0, (p * 3 >> 1) - 2048));
   const dim = 256 - (s.dim * Math.min(256, Math.min(p, 4096 - p) >> 1) * 170 >> 16); // a block that carries fine stripes goes dark while it is on its way, or it would flicker
   xu.fill(0), yu.fill(0), xv.fill(0), yv.fill(0), gu.fill(0), gv.fill(0);
   for (let t = 0; t < B; t++) {
-    const a = s.at[t], b = s.to[t], x = (a < 6 ? (1 << a) * (4096 - e) : 0) + (b < 6 ? (1 << b) * e : 0), y = (a > 5 ? (1 << (a - 6)) * (4096 - e) : 0) + (b > 5 ? (1 << (b - 6)) * e : 0);
+    const a = s.at[t], b = s.to[t], turns = (a < 6) !== (b < 6), e = turns ? before : along, f = turns ? then : along; // a wire that goes from a row to a column takes its blocks along the row a little before it takes them down
+    const x = (a < 6 ? (1 << a) * (4096 - e) : 0) + (b < 6 ? (1 << b) * e : 0), y = (a > 5 ? (1 << (a - 6)) * (4096 - f) : 0) + (b > 5 ? (1 << (b - 6)) * f : 0);
     const go = (1 << b) - (1 << a); // what is on its way has something here, and what stays put has nothing
     if (t < 6) { for (let u = 0; u < W; u++) if (u >> t & 1) xu[u] += x, yu[u] += y, gu[u] += go; } else for (let v = 0; v < H; v++) if (v >> (t - 6) & 1) xv[v] += x, yv[v] += y, gv[v] += go;
   }
   const lean = 563 + (sine(s, s.turn[2]) * 200 >> 14), tall = 410 + (sine(s, s.turn[2] * 2 + 9000) * 110 >> 14);
   if (!still) sum.fill(0);
   for (let v = 0; v < H; v++) for (let u = 0; u < W; u++) {
-    const n = (sine(s, (u - 32) * lean + (v - 64) * tall + s.turn[0] + (sine(s, v * 256 - u * 307 + s.turn[1]) * 13560 >> 14)) + 16384) >> 5, o = 1024 - n, l = ((n * n >> 10) * (188 + (sine(s, u * 2300 + v * 1300 - s.turn[1] * 2) * 66 >> 14)) >> 10) + ((o * o >> 10) * (o * o >> 10) * 72 >> 20);
+    const n = (sine(s, (u - 32) * lean + (v - 64) * tall + s.turn[0] + (sine(s, v * 256 - u * 307 + s.turn[1]) * 13560 >> 14)) + 16384) >> 5, o = 1024 - n, l = ((n * n >> 10) * (204 + (sine(s, u * 2300 + v * 1300 - s.turn[1] * 2) * 46 >> 14)) >> 10) + ((o * o >> 10) * (o * o >> 10) * 72 >> 20);
     const x = xu[u] + xv[v], y = yu[u] + yv[v], i = (y >> 12) * W + (x >> 12);
     if (still) { sum[i] = l << 6; continue; }
     const f = (x >> 9) & 7, g = (y >> 9) & 7, m = gu[u] + gv[v] ? l * dim >> 8 : l, a = m * (8 - f), b = m * f;
