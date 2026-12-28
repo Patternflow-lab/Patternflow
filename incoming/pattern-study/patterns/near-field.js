@@ -83,9 +83,9 @@ export function draw(display, params) {
   for (let m = 0; m < 4; m++) if (s.hole[m] !== hole) { const was = s.hole[m]; s.hole[m] = hole, wave(s, m, hole); if (was >= 0) break; } // one of the four a frame, while the knob turns
   // Which way the holes run, which way the screen leans, and how far off the middle of it is
   const a = turn(s, 28) + 4400, c = sine(s, a + 16384), n = sine(s, a), b = 3900 + ((sine(s, turn(s, 61)) * 5200) >> 14), wy = sine(s, b + 16384), wx = sine(s, b);
-  const lean = 140 + ((s.k[0] * (s.k[0] < 0 ? 134 : 170)) >> 8), swell = (300 * (256 + s.k[2])) >> 8, far = turn(s, 268) + s.far, slide = turn(s, 100), bow = turn(s, 520);
+  const lean = 180 + ((s.k[0] * (s.k[0] < 0 ? 130 : 170)) >> 8), swell = (300 * (256 + s.k[2])) >> 8, far = turn(s, 268) + s.far, slide = turn(s, 100), bow = turn(s, 520);
   // A tap: a ring that leaves half a length behind it
-  const t = s.ring, R = t >> 3, wide = 34, over = Math.max(1, 2 * R * wide + 600);
+  const t = s.ring, R = (t * 21) >> 8, wide = 36, over = Math.max(1, 2 * R * wide + 600);
   for (let y = 0, i = 0; y < H; y++) {
     const Y = 2 * y - 127;
     for (let x = 0; x < W; x++, i++) {
