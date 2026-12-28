@@ -11,10 +11,10 @@
 //
 // Cost. The cuts are made again every frame, a hundred and fifty pieces at
 // most, and each of eleven levels keeps its light in a row of 576 samples.
-// An LED then reads that row twice and the light once.
+// An LED then reads two of those rows and the light once.
 //
 // Only the knobs are floats, and libm is never called. The rows take 12.4 KB,
-// the light 4 KB, the pieces and one row of sums 9.4 KB, and nothing is
+// the light 4 KB, the pieces and one row of sums 11 KB, and nothing is
 // allocated.
 
 #pragma once
@@ -35,10 +35,10 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H;
 constexpr uint8_t LIGHT[5][18] = {  // from the least light to the most
-  {0, 0, 0, 4, 10, 60, 0, 50, 170, 0, 136, 214, 130, 230, 214, 255, 248, 200},
+  {0, 0, 0, 44, 0, 30, 150, 0, 66, 70, 90, 230, 130, 218, 250, 214, 252, 196},
+  {0, 0, 0, 30, 0, 50, 116, 0, 96, 0, 140, 170, 140, 232, 190, 255, 250, 214},
+  {0, 0, 0, 0, 20, 44, 0, 84, 90, 70, 156, 50, 255, 208, 50, 255, 250, 215},
   {0, 0, 0, 6, 6, 60, 40, 20, 190, 150, 70, 240, 255, 160, 170, 255, 250, 226},
-  {0, 0, 0, 8, 10, 50, 70, 14, 130, 220, 30, 120, 255, 160, 110, 255, 252, 225},
-  {0, 0, 0, 8, 10, 34, 66, 16, 70, 214, 50, 30, 255, 190, 60, 255, 252, 235},
   {0, 0, 0, 14, 14, 20, 52, 52, 62, 112, 112, 124, 196, 196, 200, 255, 255, 250},
 };
 constexpr int32_t N_ = 576, HALF_ = 4608, ROWS_ = 11, MOST_ = 360, ABOVE_ = 3;  // samples across, four to an LED. Half of that in 64ths of an LED. How many levels are kept, how many pieces there may be, and how many cuts were made before the panel begins
@@ -49,7 +49,8 @@ float shareK = 0.0f, cutsK = 2.0f, leanK = 0.0f, lightK = 0.06f;  // where the L
 static uint32_t tint[1024];
 static int16_t sin_[512];
 static uint8_t log_[256];
-static int16_t row_[ROWS_][N_], lean_[MOST_];
+static uint16_t row_[ROWS_][N_];
+static int16_t lean_[MOST_], mid_[MOST_], open_[442];
 static int32_t at_[MOST_ + 1], has_[MOST_], sum_[N_], glow_[N_], k_[4];
 static uint32_t id_[MOST_], ms = 0;
 static int32_t acc = 0, deep = 0, part = 0, stop_ = 0, mean_ = 0, hush = 9999, lit = -1, pieces = 0;
@@ -77,12 +78,13 @@ static inline int32_t under(int32_t level) { return (level - deep) * 256 - (part
 static int32_t swing(int32_t level, uint32_t id) {  // how unfair one cut is just now, out of 4096, and which part gains by it
   const uint32_t h = mix((uint32_t)(level * 31 + 5), id);
   const int32_t u = clip((sine(ms * (205000u + (h >> 20) * 50u) + h) * 29) >> 6, -4096, 4096);
-  int32_t b = ((over ? -u : u) * (3277 + ((k_[0] * (k_[0] < 0 ? 1843 : 737)) >> 8))) >> 12;
+  const int32_t rule = k_[0] < 0 || (level & 1) ? -3600 : 3600, w = u + (((rule - u) * (k_[0] < 0 ? -k_[0] : k_[0])) >> 8);
+  int32_t b = ((over ? -w : w) * 3480) >> 12;
   if (hush < 1400) b = (b * (256 - 2 * ease(clip((hush - ((under(level) + 256) >> 2)) * 256 / 400, 0, 256)))) >> 8;  // a tap turns it over, the widest first
   return id == 1 && (b > 0) != (side(level) == 1) ? (b * clip((under(level) - 768) >> 1, 0, 256)) >> 8 : b;  // the part that is opened into may not be left in the dark
 }
 static inline int32_t gain(int32_t b, int32_t c, bool second) { const int32_t a = b < 0 ? -b : b; return 4096 - a + ((b > 0) == second && a ? a * 4096 / (second ? 4096 - c : c) : 0); }  // how much brighter or darker a part is than the whole was, 4096 to one
-static inline int32_t aim() { return 392 - (((k_[0] < 0 ? k_[0] : 0) * 200) >> 8); }  // how light the panel is kept
+constexpr int32_t AIM = 392;  // how light the panel is kept
 
 void update(float dt, const InputFrame& input) {
   float* const knob[4] = {&shareK, &cutsK, &leanK, &lightK};
@@ -95,11 +97,11 @@ void update(float dt, const InputFrame& input) {
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   const int32_t d = acc / 1000, was = hush;
   acc -= d * 1000, ms += (uint32_t)d;
-  if (!first) stop_ += (aim() - mean_) * d / 20;  // an eye getting used to it, in about a second
+  if (!first) stop_ += (AIM - mean_) * d / 20;  // an eye getting used to it, in about a second
   hush = clip(hush + d, 0, 9999);
   if (was < 1400 && hush >= 1400) over = !over;
   if (input.btnPressed[0] && hush >= 1400) hush = 0;
-  part += d * 13;
+  part += d * 17;
   if (part > 65535) {  // the widest sheet is long out of sight, and one part of it takes its place
     stop_ += (lg((uint32_t)gain(swing(deep, 1), 2048, side(deep) == 1)) - 3072) * 16;
     part -= 65536, deep++;
@@ -107,35 +109,43 @@ void update(float dt, const InputFrame& input) {
 }
 
 static inline int32_t times(int32_t g, int32_t by) { const int32_t v = (((g >> 8) * by) >> 4) + (((g & 255) * by) >> 12); return v < 4194304 ? v : 4194304; }
-static void weigh(int32_t level) {  // drop what is off the panel, and see which way each piece is about to be cut
+static void weigh(int32_t level) {  // drop what is off the panel, and see how each piece is about to be cut
   int32_t n = 0;
   for (int32_t i = 0; i < pieces; i++) if (at_[i + 1] > -HALF_ && at_[i] < HALF_) { const int32_t next = at_[i + 1]; at_[n] = at_[i], id_[n] = id_[i], has_[n] = has_[i], at_[++n] = next; }
   pieces = n;
-  for (int32_t i = 0; i < n; i++) lean_[i] = at_[i + 1] - at_[i] > 96 ? (int16_t)swing(level, id_[i]) : (int16_t)0;
+  for (int32_t i = 0; i < n; i++) {
+    if (at_[i + 1] - at_[i] <= 96) { lean_[i] = mid_[i] = 0; continue; }  // a piece no wider than an LED and a half stays whole
+    const uint32_t h = mix((uint32_t)(level * 7 + 3), id_[i]);
+    lean_[i] = (int16_t)swing(level, id_[i]);
+    mid_[i] = (int16_t)(id_[i] == 1 ? 2048 : 1229 + (((int32_t)(h & 1023) * 1638) >> 10) + ((sine(ms * 273000u + h) * 245) >> 14));
+  }
 }
-static void cut(int32_t level) {  // every piece wider than an LED and a half is cut in two
+static void cut(int32_t level) {
   const int32_t n = pieces;
   int32_t more = 0;
-  for (int32_t i = 0; i < n; i++) if (at_[i + 1] - at_[i] > 96) more++;
+  for (int32_t i = 0; i < n; i++) if (mid_[i]) more++;
   if (more > MOST_ - n) more = MOST_ - n;
   pieces = n + more, at_[pieces] = at_[n];
   for (int32_t i = n - 1, j = pieces - 1; j > i; i--, j--) {  // from the far end, so they can stay where they are
-    const int32_t a = at_[i], w = at_[j + 1] - a, g = has_[i], b = lean_[i];
+    const int32_t a = at_[i], w = at_[j + 1] - a, g = has_[i], b = lean_[i], c = mid_[i];
     const uint32_t me = id_[i];
-    if (w <= 96) { at_[j] = a, id_[j] = me, has_[j] = g; continue; }
-    const uint32_t h = mix((uint32_t)(level * 7 + 3), me);
-    const int32_t c = me == 1 ? 2048 : 1229 + (((int32_t)(h & 1023) * 1638) >> 10) + ((sine(ms * 273000u + h) * 245) >> 14), p = me == 1 ? side(level) : 2;
+    if (!c) { at_[j] = a, id_[j] = me, has_[j] = g; continue; }
+    const int32_t p = me == 1 ? side(level) : 2;
     at_[j] = a + ((w * c) >> 12), id_[j] = p == 1 ? 1 : mix(me, (uint32_t)(level * 2 + 1)) | 2, has_[j] = times(g, gain(b, c, true)), j--;
     at_[j] = a, id_[j] = p == 0 ? 1 : mix(me, (uint32_t)(level * 2)) | 2, has_[j] = times(g, gain(b, c, false));
   }
 }
-static void keep(int16_t* to) {  // the light at one level, along the cut, as doublings
-  for (int32_t i = 0; i < N_; i++) sum_[i] = 0;
+static void keep(uint16_t* to) {  // one level along the cut. In each sample the light as doublings, and under it when the cut gets there, out of 32
+  for (int32_t i = 0; i < N_; i++) sum_[i] = 0, to[i] = 0;
   for (int32_t i = 0; i < pieces; i++) {
     const int32_t a = clip(at_[i] + HALF_, 0, N_ * 16), b = clip(at_[i + 1] + HALF_, 0, N_ * 16), g = has_[i], j = a >> 4, e = b >> 4;
     if (a >= b) continue;
+    if (mid_[i]) {  // it opens from its own line and reaches the sides last
+      const int32_t w = at_[i + 1] - at_[i], l1 = (w * mid_[i]) >> 12, far = (w < 512 ? w : 512) * 3968, k1 = -far / l1, k2 = far / (w - l1), last = e < N_ ? e : N_ - 1;
+      for (int32_t q = j, d = j * 16 + 8 - HALF_ - at_[i] - l1; q <= last; q++, d += 16) { const int32_t z = (d * (d < 0 ? k1 : k2)) >> 16; to[q] = (uint16_t)(z < 31 ? z : 31); }
+    }
     if (j == e) { sum_[j] += g * (b - a); continue; }
-    const int32_t w = (at_[i + 1] - at_[i]) >> 4, much = ((g >> 4) * lean_[i]) >> 3, up = (much - (much >> 3)) / w;  // it crowds to the side it will go to before it is cut
+    const int32_t w = (at_[i + 1] - at_[i]) >> 4, much = ((g >> 4) * ((lean_[i] * 5) >> 3)) >> 3, up = (much - (much >> 3)) / w;  // it crowds to the side it will go to before it is cut
     int32_t v = g * 16 + up * (j - ((at_[i] + HALF_) >> 4) - (w >> 1));
     sum_[j] += ((v > 0 ? v : 0) >> 4) * (16 - (a & 15));
     for (int32_t q = j + 1; q < e; q++) v += up, sum_[q] = v > 0 ? v : 0;
@@ -145,7 +155,12 @@ static void keep(int16_t* to) {  // the light at one level, along the cut, as do
   for (int32_t i = 0; i < N_; i++) r += (sum_[i] - r) >> 5, glow_[i] = r;
   r = sum_[N_ - 1];
   for (int32_t i = N_ - 1; i >= 0; i--) r += (sum_[i] - r) >> 5, glow_[i] = (glow_[i] + r) >> 1;  // a little of it spills over
-  for (int32_t i = 0; i < N_; i++) to[i] = (int16_t)lg((uint32_t)(sum_[i > 2 ? i - 2 : 0] + sum_[i > 1 ? i - 1 : 0] + sum_[i] + sum_[i < N_ - 1 ? i + 1 : i] + ((glow_[i] * 26) >> 6)) | 1u);
+  int32_t t = sum_[0] * 10 + sum_[1] * 3 + sum_[2] * 2 + sum_[3], ahead = sum_[1] + sum_[2] + sum_[3] + sum_[4], back = sum_[0] * 4;  // seven samples, the middle one the most
+  for (int32_t i = 0; i < N_; i++) {
+    to[i] |= (uint16_t)((lg((uint32_t)((t >> 2) + (((glow_[i] >> 3) * 13) >> 2)) | 1u) >> 2) << 5);
+    const int32_t next = sum_[i + 1 < N_ ? i + 1 : N_ - 1];
+    t += ahead - back, ahead += sum_[i + 5 < N_ ? i + 5 : N_ - 1] - next, back += next - sum_[i > 3 ? i - 3 : 0];
+  }
 }
 static void light() {
   const int32_t l = k_[3] >> 6 > 3 ? 3 : k_[3] >> 6, f = clip((k_[3] * 4 - l * 256 - 64) * 2, 0, 256);
@@ -165,12 +180,14 @@ void draw() {
   const int32_t x4 = part >> 2, wide = ((65536 + ((x4 * (45613 + ((x4 * (14745 + ((x4 * 5178) >> 14))) >> 14))) >> 14)) * 5) >> 2;  // it doubles while one level goes by
   int32_t off = 0;
   for (int32_t j = 0; j < 16; j++) off = off * 2 + side(deep + j);
-  pieces = 1, at_[0] = -(int32_t)(((int64_t)wide * off) >> 16), at_[1] = at_[0] + wide, id_[0] = 1, has_[0] = 16384;
-  for (int32_t l = 0; l < ABOVE_ + ROWS_; l++) { weigh(deep + l); if (l >= ABOVE_) keep(row_[l - ABOVE_]); cut(deep + l); }
   const int32_t k2 = k_[2], turn = 5215 + ((k2 * (k2 < 0 ? 5215 : 11169)) >> 8) + ((sine(ms * 116000u) * 1043) >> 14), sn = sine((uint32_t)turn << 16), cs = sine((uint32_t)(turn + 16384) << 16);
   const int32_t span = k_[1] < 512 ? 768 + ((k_[1] * 410) >> 8) : 1588 + (((k_[1] - 512) * 282) >> 8), by = span * 65536 / ((32 * (sn < 0 ? -sn : sn) + 64 * (cs < 0 ? -cs : cs)) >> 6);
-  const int32_t steep = 190 - (((k_[0] < 0 ? k_[0] : 0) * 130) >> 8);  // where the cuts are nearly fair, smaller differences are seen
+  const int32_t quick = 65536 / (span >> 5);  // how sharp the opening edge is
+  for (int32_t i = 0; i < 442; i++) open_[i] = (int16_t)ease(clip(((i - 186) * quick) >> 8, 0, 256));
   const int32_t ux = cs * 4, uy = -sn * 4, vx = (sn * by) >> 15, vy = (cs * by) >> 15, u0 = 4718592 - ((63 * ux + 127 * uy) >> 1), v0 = part + 32768 + span * 128 - ((63 * vx + 127 * vy) >> 1);
+  pieces = 1, at_[0] = -(int32_t)(((int64_t)wide * off) >> 16), at_[1] = at_[0] + wide, id_[0] = 1, has_[0] = 16384;
+  const int32_t below = ((v0 + (vx > 0 ? 63 * vx : 0) + (vy > 0 ? 127 * vy : 0)) >> 16) + 2, deepest = ABOVE_ + (below < ROWS_ ? below : ROWS_);  // no further down than the panel shows
+  for (int32_t l = 0; l < deepest; l++) { weigh(deep + l); if (l >= ABOVE_) keep(row_[l - ABOVE_]); cut(deep + l); }
   for (int go = first ? 7 : 1; go > 0; go--) {
     const int32_t stop = stop_ >> 4;
     int32_t all = 0;
@@ -178,14 +195,14 @@ void draw() {
       int32_t u = u0 + y * uy, w = v0 + y * vy;
       for (int32_t x = 0; x < W_; x++, u += ux, w += vx) {
         const int32_t v = w < 0 ? 0 : w, q = u >> 14;
-        const int16_t* const r = row_[v >> 16];
-        const int32_t a = r[q], t = clip(((a + (((r[q + N_] - a) * ease((v >> 8) & 255)) >> 8) + stop) * steep) >> 8, 0, 2047);
+        const uint16_t* const r = &row_[v >> 16][q];
+        const int32_t a = (r[0] >> 5) << 2, e = open_[((v >> 8) & 255) + 186 - (r[0] & 31) * 6], t = clip(((a + (((((r[N_] >> 5) << 2) - a) * e) >> 8) + stop) * 190) >> 8, 0, 2047);
         all += t;
         if (go == 1) { const uint32_t c = tint[t >> 1]; PFCanvas::setPixel(x, y, (uint8_t)c, (uint8_t)(c >> 8), (uint8_t)(c >> 16)); }
       }
     }
     mean_ = all >> 13;
-    if (go > 1) stop_ += (aim() - mean_) * 22;  // the first look is already used to it
+    if (go > 1) stop_ += (AIM - mean_) * 22;  // the first look is already used to it
   }
   first = false;
   PFCanvas::present();
