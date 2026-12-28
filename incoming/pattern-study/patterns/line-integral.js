@@ -9,25 +9,27 @@
 // Round:   757
 // ===============================
 // @matrix 64x128
-// @knobs Turn=-1..1, Thick=0..4, Apart=-1..1, Tint=0..1
+// @knobs Turn=-1..1, Sheets=0..4, Apart=-1..1, Tint=0..1
 // Buttons: K1 tap knocks every sheet round, each its own way, and the white runs along them
 //
-// Knob 1: how far round the views go from the foot of the panel to the top. A few degrees is one tall sheet leaning, a turn and a half is a braid
-// Knob 2: how thick the sheets are. As leaves they burn to a point edge-on, as square bars they hardly change
-// Knob 3: how far apart they stand. Together they open and shut round one line, apart they swing across each other
-// Knob 4: the light. Ember and ultramarine, rose and jade, violet and amber, teal and coral, bone
+// Knob 1: how far round the views go from the foot of the panel to the top. A few degrees is one wide sheet leaning, a whole turn is a braid
+// Knob 2: how many sheets there are, from one alone to eleven
+// Knob 3: how far apart they stand. Together they all close on one line, apart they swing across each other and off the sides
+// Knob 4: the light. Indigo to rose, sea to moss, wine to amber, violet to coral, bone
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
-const W = 64, H = 128, N = 5;
-const LONG = [15000, 6300, 9800, 4100, 11900]; // half the length of each sheet, 256 is an LED
-const OUT = [5300, 8600, 7900, 11300, 3100]; // how far out it stands
-const THICK = [70, 120, 230, 620, 1500]; // half its thickness
-const INK = [ // two lights, each from the first glow to white. Sheets 1 and 4 take the first
-  0, 0, 0, 0, 36, 30, 0, 150, 110, 120, 240, 180, 246, 255, 246, 0, 0, 0, 10, 8, 60, 34, 40, 190, 110, 140, 255, 240, 244, 255,
-  0, 0, 0, 0, 40, 28, 0, 150, 104, 130, 236, 176, 248, 255, 246, 0, 0, 0, 46, 4, 34, 176, 28, 92, 255, 130, 150, 255, 242, 240,
-  0, 0, 0, 60, 22, 0, 220, 96, 10, 255, 190, 96, 255, 250, 236, 0, 0, 0, 26, 4, 60, 92, 26, 170, 190, 120, 246, 250, 240, 255,
-  0, 0, 0, 60, 14, 0, 214, 70, 6, 255, 170, 70, 255, 248, 228, 0, 0, 0, 34, 16, 2, 140, 72, 8, 246, 176, 64, 255, 250, 228,
-  0, 0, 0, 30, 28, 28, 126, 114, 104, 220, 206, 188, 255, 250, 240, 0, 0, 0, 24, 26, 32, 100, 106, 118, 196, 204, 214, 250, 252, 255,
+const W = 64, H = 128, N = 11;
+const LONG = [17000, 8000, 13000, 5500, 10500, 7000, 15000, 4500, 9000, 12000, 6200]; // half the length of each sheet, 256 is an LED
+const OUT = [7300, 11600, 2900, 14000, 9400, 5200, 12800, 8300, 15500, 6400, 10700]; // how far out it stands
+const SPIN = [410, -560, 500, -700, 620, -450, 380, 760, -520, 590, -660]; // how fast it turns by itself
+const MANY = [256, 640, 1024, 1680, 2816]; // how many sheets, 256 is one
+const DEEP = [460, 200, 330, 170, 260, 210, 380, 150, 240, 300, 180]; // half its thickness. The first is the heaviest and burns the most
+const INK = [ // from the first glow to white, by how much stuff the light went through
+  0, 0, 0, 0, 22, 66, 60, 60, 190, 250, 130, 150, 255, 246, 226,
+  0, 0, 0, 0, 16, 58, 0, 104, 120, 140, 226, 150, 255, 252, 226,
+  0, 0, 0, 34, 0, 34, 172, 14, 50, 255, 136, 60, 255, 248, 220,
+  0, 0, 0, 12, 6, 72, 140, 18, 130, 255, 104, 84, 255, 244, 214,
+  0, 0, 0, 24, 22, 26, 108, 100, 98, 212, 200, 184, 255, 251, 242,
 ];
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -37,7 +39,7 @@ const turn = (s, rate) => Math.imul(s.ms, rate) >>> 8; // 65536 is a turn. It co
 const sine = (s, a) => { const i = (a >> 6) & 1023, v = s.sin[i]; return v + (((s.sin[(i + 1) & 1023] - v) * (a & 63)) >> 6); };
 const next = (s, n) => { s.seed ^= s.seed << 13, s.seed ^= s.seed >>> 17, s.seed ^= s.seed << 5; return (s.seed >>> 8) % n; };
 export function setup(params) {
-  const s = params.st = { acc: 0, ms: 0, k: ints(4), first: 1, lit: -1, seed: 1, sin: ints(1024), glow: ints(512), ink: [ints(512), ints(512)], knock: ints(N), at: ints(N), sum: [ints(W), ints(W)] };
+  const s = params.st = { acc: 0, ms: 0, k: ints(4), first: 1, lit: -1, seed: 1, sin: ints(1024), tint: ints(512), knock: ints(N), at: ints(N), sum: ints(W) };
   for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[(1024 - i) & 1023] = -v; }
   s.seed = (Math.floor(Math.random() * 4294967296) | 0) || 1;
   s.ms = next(s, 1000000);
@@ -50,45 +52,43 @@ export function update(dt, input, params) {
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   const d = div(s.acc, 1000);
   s.acc -= d * 1000, s.ms = (s.ms + d) | 0;
-  if (input && input.btnPressed && input.btnPressed[0]) for (let i = 0; i < N; i++) s.knock[i] = clip(s.knock[i] + (i & 1 ? -1 : 1) * (9000 + next(s, 14000)), -40000, 40000);
+  if (input && input.btnPressed && input.btnPressed[0]) for (let i = 0; i < N; i++) s.knock[i] = clip(s.knock[i] + (i & 1 ? -1 : 1) * (9000 + next(s, 14000)), -30000, 30000);
   for (let i = 0; i < N; i++) { const go = (s.knock[i] * d) >> 10; s.knock[i] -= go, s.at[i] = (s.at[i] + go) & 65535; }
 }
 function light(s) {
   const l = Math.min(3, s.k[3] >> 6), f = clip((s.k[3] * 4 - l * 256 - 64) * 2, 0, 256);
-  for (let i = 0, e = 65536; i < 512; i++, e -= (e * 900) >> 16) {
+  for (let i = 0, e = 65536; i < 512; i++, e -= (e * 700) >> 16) {
     const q = Math.min(1023, (65536 - e) >> 6), j = q >> 8, g = q & 255;
-    for (let m = 0; m < 2; m++) {
-      let c = 0;
-      for (let z = 2; z >= 0; z--) {
-        const one = (o) => (INK[l * 30 + m * 15 + o * 3 + z] * (256 - f) + INK[l * 30 + 30 + m * 15 + o * 3 + z] * f) >> 8;
-        c = (c << 8) | ((one(j) * (256 - g) + one(j + 1) * g) >> 8);
-      }
-      s.ink[m][i] = c;
+    let c = 0;
+    for (let z = 2; z >= 0; z--) {
+      const one = (o) => (INK[l * 15 + o * 3 + z] * (256 - f) + INK[l * 15 + 15 + o * 3 + z] * f) >> 8;
+      c = (c << 8) | ((one(j) * (256 - g) + one(j + 1) * g) >> 8);
     }
+    s.tint[i] = c;
   }
 }
 export function draw(display, params) {
-  const s = params.st;
+  const s = params.st, S = s.sum;
   if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
-  const h = Math.min(3, s.k[1] >> 8), thick = THICK[h] + (((THICK[h + 1] - THICK[h]) * (s.k[1] - h * 256)) >> 8);
-  const pitch = 128 + (s.k[0] < 0 ? (s.k[0] * 72) >> 8 : (s.k[0] * 250) >> 8), base = turn(s, 330), far = 256 + ((s.k[2] * 240) >> 8), gain = div(256 * 240, thick + 70);
+  const h = Math.min(3, s.k[1] >> 8), many = MANY[h] + (((MANY[h + 1] - MANY[h]) * (s.k[1] - h * 256)) >> 8);
+  const pitch = 95 + ((s.k[0] * (s.k[0] < 0 ? 60 : 150)) >> 8), base = turn(s, 330), far = 256 + ((s.k[2] * (s.k[2] < 0 ? 210 : 160)) >> 8), gain = 310 - (many >> 4);
   for (let y = 0; y < H; y++) {
-    const view = base + (2 * y - 127) * pitch;
-    s.sum[0].fill(0), s.sum[1].fill(0);
-    for (let k = 0; k < N; k++) {
-      const long = LONG[k], out = (OUT[k] * far) >> 8;
+    const up = (2 * y - 127) * pitch, view = base + up;
+    S.fill(0);
+    for (let k = 0; k * 256 < many; k++) {
+      const long = LONG[k], in_ = Math.min(256, many - k * 256), out = (OUT[k] * far) >> 8;
       const u = 8064 + ((sine(s, view + k * 40503 + ((sine(s, turn(s, 170 + k * 23)) * 5000) >> 14)) * out) >> 14);
-      const a = view + k * 9362 + turn(s, 420 + k * 70) * (k & 1 ? 1 : -1) + s.at[k];
-      const A = Math.max(140, (Math.abs(sine(s, a + 16384)) * long) >> 14), B = Math.max(110, (Math.abs(sine(s, a)) * thick) >> 14);
-      const hi = Math.max(A, B), lo = Math.min(A, B), T = div(2 * long * thick, hi), per = div(T << 11, lo), end = hi + lo, S = s.sum[k % 3 === 1 ? 0 : 1];
+      const a = view + ((up * SPIN[k]) >> 11) + k * 23170 + turn(s, SPIN[k]) + s.at[k];
+      const A = Math.max(140, (Math.abs(sine(s, a + 16384)) * long) >> 14), B = Math.max(110, (Math.abs(sine(s, a)) * DEEP[k]) >> 14);
+      const hi = Math.max(A, B), lo = Math.min(A, B), T = (div(2 * long * DEEP[k], hi) * in_) >> 8, per = div(T << 11, lo), end = hi + lo;
       for (let x = Math.max(0, (u - end) >> 8); x < W && x * 256 < u + end; x++) {
         const d = end - Math.abs(x * 256 - u);
         if (d > 0) S[x] += d >= 2 * lo ? T : (d * per) >> 12;
       }
     }
     for (let x = 0; x < W; x++) {
-      const p = s.ink[0][Math.min(511, (s.sum[0][x] * gain) >> 13)], q = s.ink[1][Math.min(511, (s.sum[1][x] * gain) >> 13)];
-      display.setPixel(x, y, Math.min(255, (p & 255) + (q & 255)), Math.min(255, ((p >> 8) & 255) + ((q >> 8) & 255)), Math.min(255, (p >> 16) + (q >> 16)));
+      const q = s.tint[Math.min(511, (S[x] * gain) >> 13)];
+      display.setPixel(x, y, q & 255, (q >> 8) & 255, q >> 16);
     }
   }
 }
