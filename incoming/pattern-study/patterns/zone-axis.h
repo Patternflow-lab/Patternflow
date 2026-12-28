@@ -38,14 +38,14 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = W_ * H_, GAP = 9, LEG = 10200, REST = 4200;  // LEDs from atom to atom, ms from one direction to the next, and how much of that it rests
 constexpr uint8_t LIGHT[5][24] = {  // two atoms, one after the other. Each from the first glow up to where the most of them stand
-  {70, 28, 0, 220, 110, 0, 255, 205, 70, 255, 252, 230, 20, 4, 90, 60, 40, 240, 140, 150, 255, 250, 250, 255},
-  {0, 30, 60, 0, 110, 170, 90, 220, 240, 240, 255, 255, 60, 10, 0, 200, 60, 0, 255, 170, 40, 255, 250, 220},
-  {70, 8, 30, 230, 50, 20, 255, 170, 60, 255, 250, 225, 0, 22, 90, 0, 90, 230, 60, 190, 255, 235, 255, 255},
+  {44, 38, 34, 150, 128, 112, 236, 220, 200, 255, 255, 250, 70, 0, 6, 224, 14, 24, 255, 100, 70, 255, 236, 215},
   {30, 46, 0, 120, 190, 0, 215, 250, 70, 252, 255, 230, 34, 0, 90, 110, 20, 240, 190, 130, 255, 252, 245, 255},
-  {0, 50, 34, 0, 170, 90, 110, 250, 150, 245, 255, 235, 76, 0, 34, 230, 10, 70, 255, 120, 140, 255, 245, 240},
+  {70, 28, 0, 220, 110, 0, 255, 205, 70, 255, 252, 230, 20, 4, 90, 60, 40, 240, 140, 150, 255, 250, 250, 255},
+  {70, 8, 30, 230, 50, 20, 255, 170, 60, 255, 250, 225, 0, 22, 90, 0, 90, 230, 60, 190, 255, 235, 255, 255},
+  {0, 40, 44, 0, 150, 140, 90, 240, 210, 240, 255, 250, 80, 0, 50, 220, 10, 120, 255, 120, 180, 255, 240, 246},
 };
-constexpr int32_t WAY[4][3] = {  // the directions it stops at, round and round or back again. Two of them it goes between share a plane, so on the way over the planes stay edge on. Down the first and third the atoms take turns, down the second and fourth every row is one kind
-  {0, 0, 16384}, {6689, 6689, 13377}, {9459, 9459, 9459}, {0, 11585, 11585},
+constexpr int32_t WAY[6][3] = {  // the directions it stops at, along an edge or straight across a face, round and round or back again. They are the ones the atoms stand closest behind one another in, and two it goes between share a face, so on the way over the planes stay edge on. Down an edge the atoms take turns, across a face every row is one kind
+  {0, 0, 16384}, {0, 11585, 11585}, {0, 16384, 0}, {11585, 11585, 0}, {16384, 0, 0}, {11585, 0, 11585},
 };
 constexpr int32_t DIM[5] = {422, 318, 262, 226, 201};  // the more layers, the less light in an atom
 constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256};
@@ -95,7 +95,7 @@ void setup() {
   acc = 0, gone = 33, at = 6900, lit = -1, from = to = 0, hush = 9999, lean = 1, first = true;
   seed = esp_random();
   if (!seed) seed = 1;
-  ms = (uint32_t)next(1000000), a_ = next(2) * 2, b_ = a_ + 1;
+  ms = (uint32_t)next(1000000), a_ = next(6), b_ = (a_ + 1) % 6;
 }
 
 static int32_t wound() { return hush < 450 ? from + (((to - from) * ease(hush * 16384 / 450)) >> 14) : hush < 4400 ? to - ((to * ease((hush - 450) * 16384 / 3950)) >> 14) : 0; }  // what a tap has left in it
@@ -111,9 +111,9 @@ void update(float dt, const InputFrame& input) {
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   const int32_t d = acc / 1000;
   acc -= d * 1000, ms += (uint32_t)d, gone = least(100, gone + d), at += d;
-  if (at >= LEG) {  // on round the four, and one time in four back the way it came
+  if (at >= LEG) {  // on round the six, and one time in four back the way it came
     const int32_t was = a_;
-    at -= LEG, a_ = b_, b_ = next(4) ? (b_ * 2 - was + 4) & 3 : was, lean = -lean;
+    at -= LEG, a_ = b_, b_ = next(4) ? (b_ * 2 - was + 6) % 6 : was, lean = -lean;
   }
   if (input.btnPressed[0] && hush > 600) from = wound(), to = (21000 - k_[1] * 8) * (to > 0 ? -1 : 1), hush = 0;
   else hush = least(9999, hush + d);
@@ -163,15 +163,15 @@ void draw() {
   const V3 Y = cross(d, X);
   // The sum of it: a point goes to itself times one less so much a layer, and that much is one number for near and one for round
   const int32_t deep = 10240 + k_[1] * 23, soft = least(6144, deep >> 2);  // 256 is an LED
-  const int32_t k = k_[0], z_ = size(k_[2]), lens = k < 0 ? (4614 * (256 + k)) >> 8 : 4614 + ((10905 * k * k) >> 16), near = least(393216000 / deep, lens + ((lens * most_(0, 512 - k_[1])) >> 10));  // however deep it is, the back of it stays more than half as big as the middle
-  const bool going = at < LEG / 2;
-  const int32_t rest = most_(0, 5100 - (going ? at + 700 : size(LEG - at - 700))), curl = ease(clip(rest * 16384 / 5100, 0, 16384)) * (going ? lean : -lean);  // it leans into a curl as it comes to rest, is straight again halfway over, and then leans the other way
-  const int32_t round = clip(((((k_[2] * (108 + ((148 * z_) >> 8))) >> 8) * 20972) >> 8) + wound() + ((curl * 8000) >> 14), -45000, 45000);
+  const int32_t thin = (t * (16384 - t)) >> 18;  // how far it is between one direction and the next, 256 halfway
+  const int32_t k = k_[0], z_ = size(k_[2]), lens = k < 0 ? (4614 * (256 + k)) >> 8 : 4614 + ((10905 * k * k) >> 16), near = least(393216000 / deep, ((lens + ((lens * most_(0, 512 - k_[1])) >> 10)) * (320 - thin)) >> 8);  // it draws near where it stops and stands off on the way, and however deep it is the back of it stays more than half as big as the middle
+  const int32_t curl = (ease(least(16384, least(at, LEG - at) * 16384 / 2700)) * lean * (500 - thin)) >> 10;  // the rows are straight where it stops, and lean one way as it comes and the other as it goes
+  const int32_t round = clip(((((k_[2] * (108 + ((148 * z_) >> 8))) >> 8) * 20972) >> 8) + wound() + curl, -45000, 45000);
   // How long the light stays: longer when it turns fast, so that it smears and does not flicker
   const int32_t fast = ((root(far) * ((t * (16384 - t)) >> 14)) >> 14) * 8, stay = clip(166 + ((fast * (52 + (k_[1] >> 4))) >> 12) + (hush < 3000 ? 30 + (k_[1] >> 5) : 0), 166, 236), lose = clip((256 - stay) * gone / 33, 8, 200), keep = 256 - lose;
   gone = 0;
   const int32_t m = least(3, k_[1] >> 8), dim = (((DIM[m] * (256 - (k_[1] - m * 256)) + DIM[m + 1] * (k_[1] - m * 256)) >> 8) * lose) >> 8;
-  const int32_t thin = (t * (16384 - t)) >> 18, sheet = turn(1600);
+  const int32_t sheet = turn(1600);
   for (int32_t i = 0; i < 130; i++) {  // by depth, nothing at either face. A sheet of light goes through it, away for one kind and nearer for the other, and while it turns there is little but the sheet, so the rows stay clear of one another
     const int32_t a = clip((128 - size(i - 64) * 2) * deep * 2 / soft, 0, 256);
     near_[0][i] = (((shine((i << 9) + sheet, thin) * a) >> 8) * dim * 12) >> 8, near_[1][i] = (((shine((i << 9) + 20000 - sheet, thin) * a) >> 8) * dim * 12) >> 8;

@@ -15,19 +15,19 @@
 // Knob 1: how near the crystal is, from so far that the rows stand end on and level to so near that they fly out of one point
 // Knob 2: how many layers of it there are, from nine to twenty nine. The fewer they are the nearer they stand, so a row is broken up and still points somewhere
 // Knob 3: how far each layer is turned past the one in front, one way or the other. In the middle it only leans by itself, and at both ends it is a whirl
-// Knob 4: the light of the two atoms. Gold and ultramarine, orange and sky, ember and azure, lime and violet, green and rose
+// Knob 4: the light of the two atoms. Bone and red, lime and violet, gold and ultramarine, ember and azure, teal and magenta
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, N = W * H, GAP = 9, LEG = 10200, REST = 4200; // LEDs from atom to atom, ms from one direction to the next, and how much of that it rests
 const LIGHT = [ // two atoms, one after the other. Each from the first glow up to where the most of them stand
-  70, 28, 0, 220, 110, 0, 255, 205, 70, 255, 252, 230, 20, 4, 90, 60, 40, 240, 140, 150, 255, 250, 250, 255,
-  0, 30, 60, 0, 110, 170, 90, 220, 240, 240, 255, 255, 60, 10, 0, 200, 60, 0, 255, 170, 40, 255, 250, 220,
-  70, 8, 30, 230, 50, 20, 255, 170, 60, 255, 250, 225, 0, 22, 90, 0, 90, 230, 60, 190, 255, 235, 255, 255,
+  44, 38, 34, 150, 128, 112, 236, 220, 200, 255, 255, 250, 70, 0, 6, 224, 14, 24, 255, 100, 70, 255, 236, 215,
   30, 46, 0, 120, 190, 0, 215, 250, 70, 252, 255, 230, 34, 0, 90, 110, 20, 240, 190, 130, 255, 252, 245, 255,
-  0, 50, 34, 0, 170, 90, 110, 250, 150, 245, 255, 235, 76, 0, 34, 230, 10, 70, 255, 120, 140, 255, 245, 240,
+  70, 28, 0, 220, 110, 0, 255, 205, 70, 255, 252, 230, 20, 4, 90, 60, 40, 240, 140, 150, 255, 250, 250, 255,
+  70, 8, 30, 230, 50, 20, 255, 170, 60, 255, 250, 225, 0, 22, 90, 0, 90, 230, 60, 190, 255, 235, 255, 255,
+  0, 40, 44, 0, 150, 140, 90, 240, 210, 240, 255, 250, 80, 0, 50, 220, 10, 120, 255, 120, 180, 255, 240, 246,
 ];
-const WAY = [ // the directions it stops at, round and round or back again. Two of them it goes between share a plane, so on the way over the planes stay edge on. Down the first and third the atoms take turns, down the second and fourth every row is one kind
-  0, 0, 16384, 6689, 6689, 13377, 9459, 9459, 9459, 0, 11585, 11585,
+const WAY = [ // the directions it stops at, along an edge or straight across a face, round and round or back again. They are the ones the atoms stand closest behind one another in, and two it goes between share a face, so on the way over the planes stay edge on. Down an edge the atoms take turns, across a face every row is one kind
+  0, 0, 16384, 0, 11585, 11585, 0, 16384, 0, 11585, 11585, 0, 16384, 0, 0, 11585, 0, 11585,
 ];
 const DIM = [422, 318, 262, 226, 201]; // the more layers, the less light in an atom
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
@@ -46,7 +46,7 @@ export function setup(params) {
   for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[(1024 - i) & 1023] = -v; }
   for (let i = 0; i < 320; i++) { const q = div(307200, 1200 + i * 64); s.fall[i] = Math.max(0, ((((q * q) >> 8) * 600) >> 8) - 6); } // an LED away or a hundred, how much of a lamp is left
   s.seed = (Math.floor(Math.random() * 4294967296) | 0) || 1;
-  s.ms = next(s, 1000000), s.a = next(s, 2) * 2, s.b = s.a + 1;
+  s.ms = next(s, 1000000), s.a = next(s, 6), s.b = (s.a + 1) % 6;
 }
 const wound = (s) => (s.hush < 450 ? s.from + (((s.to - s.from) * ease(div(s.hush * 16384, 450))) >> 14) : s.hush < 4400 ? s.to - ((s.to * ease(div((s.hush - 450) * 16384, 3950))) >> 14) : 0); // what a tap has left in it
 export function update(dt, input, params) {
@@ -57,9 +57,9 @@ export function update(dt, input, params) {
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   const d = div(s.acc, 1000);
   s.acc -= d * 1000, s.ms = (s.ms + d) | 0, s.gone = Math.min(100, s.gone + d), s.at += d;
-  if (s.at >= LEG) { // on round the four, and one time in four back the way it came
+  if (s.at >= LEG) { // on round the six, and one time in four back the way it came
     const was = s.a;
-    s.at -= LEG, s.a = s.b, s.b = next(s, 4) ? (s.b * 2 - was + 4) & 3 : was, s.lean = -s.lean;
+    s.at -= LEG, s.a = s.b, s.b = next(s, 4) ? (s.b * 2 - was + 6) % 6 : was, s.lean = -s.lean;
   }
   if (input && input.btnPressed && input.btnPressed[0] && s.hush > 600) s.from = wound(s), s.to = (21000 - s.k[1] * 8) * (s.to > 0 ? -1 : 1), s.hush = 0;
   else s.hush = Math.min(9999, s.hush + d);
@@ -93,14 +93,15 @@ export function draw(display, params) {
   const Y = cross(d, unit(X));
   // The sum of it: a point goes to itself times one less so much a layer, and that much is one number for near and one for round
   const deep = 10240 + s.k[1] * 23, soft = Math.min(6144, deep >> 2); // 256 is an LED
-  const k = s.k[0], z = Math.abs(s.k[2]), lens = k < 0 ? (4614 * (256 + k)) >> 8 : 4614 + ((10905 * k * k) >> 16), near = Math.min(div(393216000, deep), lens + ((lens * Math.max(0, 512 - s.k[1])) >> 10)); // however deep it is, the back of it stays more than half as big as the middle
-  const rest = Math.max(0, 5100 - (s.at < LEG / 2 ? s.at + 700 : Math.abs(LEG - s.at - 700))), curl = ease(clip(div(rest * 16384, 5100), 0, 16384)) * (s.at < LEG / 2 ? s.lean : -s.lean); // it leans into a curl as it comes to rest, is straight again halfway over, and then leans the other way
-  const tap = wound(s), round = clip(((((s.k[2] * (108 + ((148 * z) >> 8))) >> 8) * 20972) >> 8) + tap + ((curl * 8000) >> 14), -45000, 45000);
+  const thin = (t * (16384 - t)) >> 18; // how far it is between one direction and the next, 256 halfway
+  const k = s.k[0], z = Math.abs(s.k[2]), lens = k < 0 ? (4614 * (256 + k)) >> 8 : 4614 + ((10905 * k * k) >> 16), near = Math.min(div(393216000, deep), ((lens + ((lens * Math.max(0, 512 - s.k[1])) >> 10)) * (320 - thin)) >> 8); // it draws near where it stops and stands off on the way, and however deep it is the back of it stays more than half as big as the middle
+  const curl = (ease(Math.min(16384, div(Math.min(s.at, LEG - s.at) * 16384, 2700))) * s.lean * (500 - thin)) >> 10; // the rows are straight where it stops, and lean one way as it comes and the other as it goes
+  const tap = wound(s), round = clip(((((s.k[2] * (108 + ((148 * z) >> 8))) >> 8) * 20972) >> 8) + tap + curl, -45000, 45000);
   // How long the light stays: longer when it turns fast, so that it smears and does not flicker
   const fast = ((root(far) * ((t * (16384 - t)) >> 14)) >> 14) * 8, stay = clip(166 + ((fast * (52 + (s.k[1] >> 4))) >> 12) + (s.hush < 3000 ? 30 + (s.k[1] >> 5) : 0), 166, 236), lose = clip(div((256 - stay) * s.gone, 33), 8, 200), keep = 256 - lose;
   s.gone = 0;
   const m = Math.min(3, s.k[1] >> 8), dim = (((DIM[m] * (256 - (s.k[1] - m * 256)) + DIM[m + 1] * (s.k[1] - m * 256)) >> 8) * lose) >> 8;
-  const thin = (t * (16384 - t)) >> 18, sheet = turn(s, 1600), lit = (p) => { const c = (sine(s, p) + 16384) >> 7; return 100 - ((thin * 80) >> 8) + ((((c * c) >> 8) * (200 + thin)) >> 8); };
+  const sheet = turn(s, 1600), lit = (p) => { const c = (sine(s, p) + 16384) >> 7; return 100 - ((thin * 80) >> 8) + ((((c * c) >> 8) * (200 + thin)) >> 8); };
   for (let i = 0; i < 130; i++) { // by depth, nothing at either face. A sheet of light goes through it, away for one kind and nearer for the other, and while it turns there is little but the sheet, so the rows stay clear of one another
     const a = clip(div((128 - Math.abs(i - 64) * 2) * deep * 2, soft), 0, 256);
     NA[i] = (((lit((i << 9) + sheet) * a) >> 8) * dim * 12) >> 8, NB[i] = (((lit((i << 9) + 20000 - sheet) * a) >> 8) * dim * 12) >> 8;
