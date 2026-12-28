@@ -65,9 +65,11 @@ const ASIDE = ["pattern-0512", "pattern-0712-2", "pattern-0712", "pattern-0713",
 /**
  * Knobs of the presets that end in another world, for --knobs to set a new one
  * beside. Picked by eye from all 48 on 29 December: a cloud that becomes a mesh,
- * rings that shatter, four squares that become a weave.
+ * rings that shatter, four squares that become a weave. Two that new eyes found
+ * fault with in the hand are out: 0628 K3 is a switch that is dead for two
+ * thirds of the turn, and 0526 K3 falls back halfway.
  */
-const FAR = ["3 0515-3", "4 0518", "3 0521", "3 0526", "1 0528", "3 0531", "1 0622", "3 0622", "3 0628", "1 0701", "1 0707", "3 0707", "4 0715", "1 0716"].map((f) => f.replace(" ", " pattern-"));
+const FAR = ["3 0515-3", "4 0518", "3 0521", "1 0528", "3 0531", "1 0622", "3 0622", "1 0701", "1 0707", "3 0707", "4 0715", "1 0716"].map((f) => f.replace(" ", " pattern-"));
 const plain: string[] = [];
 for (let i = 0; i < args.length; i++) {
   if (!args[i].startsWith("--")) plain.push(args[i]);
