@@ -16,8 +16,9 @@
 // the other half in the next, and then the two are shown together.
 //
 // Only the knobs are floats, and libm is never called. The picture that is
-// shown and half of the next one take 36 KB, asked for once in setup(). The rest is 24 KB,
-// 9 of them for the two lamps' colours and 7 for what the corners have seen.
+// shown and half of the next one take 36 KB, asked for once in setup(). The
+// rest is 24 KB, 9 of them for the two lamps' colours and 7 for what is seen
+// from the corners.
 
 #pragma once
 #include <Arduino.h>
