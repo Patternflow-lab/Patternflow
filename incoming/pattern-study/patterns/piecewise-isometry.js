@@ -41,7 +41,7 @@ function root(s, v) { // the whole part of a square root, out of a table of 256
 }
 export function setup(params) {
   const word = (n) => new Int32Array(n), cuts = () => ({ from: word(MOST), to: word(MOST), x: word(MOST), y: word(MOST), c: word(MOST), q: word(MOST) });
-  const s = params.st = { sine: word(257), roots: word(257), ink: new Uint8Array(3072), sum: word(W * 3), k: new Int32Array([0, 512, 0, 15]), plate: word(M), at: word(M), ms: word(M), far: word(M), cx: word(M), cy: word(M), c: word(M), q: word(M), now: cuts(), then: cuts(), first: 1, lit: -1, us: 0, go: 0, clock: 0, head: 0, wait: 0, hold: 0, owe: 0, side: 0, n: 0, gx: 0, gy: 0, cos: 0, sin: 0, base: 0, step: word(4), dice: 0 };
+  const s = params.st = { sine: word(257), roots: word(257), ink: new Uint8Array(6144), sum: word(W * 3), k: new Int32Array([0, 512, 0, 15]), plate: word(M), at: word(M), ms: word(M), far: word(M), cx: word(M), cy: word(M), c: word(M), q: word(M), now: cuts(), then: cuts(), first: 1, lit: -1, us: 0, go: 0, clock: 0, head: 0, wait: 0, hold: 0, owe: 0, side: 0, n: 0, gx: 0, gy: 0, cos: 0, sin: 0, base: 0, step: word(4), dice: 0 };
   s.dice = Math.floor(Math.random() * 4294967296) >>> 0;
   for (let i = 0, x = 268435456, y = 0; i < 257; i++) { // a turn in 256 steps, by turning the last step on
     s.sine[i] = (y + 8192) >> 14;
@@ -131,15 +131,15 @@ function line(s, y) { // along one line across the panel, which piece each stret
     const from = a.from[j], to = a.to[j], step = (a.c[j] * gx + a.q[j] * gy) >> 14; // the light along it rises evenly, 256 to one of the 1024
     let x = from >> 8, v = (((a.x[j] - 8192) * gx + (a.y[j] - 16384) * gy) >> 8) + ((step * (2 * x + 1)) >> 1) + s.base * 256;
     for (; x * 256 < to; x++, v += step) {
-      const w = Math.min(to, x * 256 + 256) - Math.max(from, x * 256), l = (v >> 8) & 2047, i = (l > 1023 ? 2047 - l : l) * 3;
+      const w = Math.min(to, x * 256 + 256) - Math.max(from, x * 256), i = ((v >> 8) & 2047) * 3;
       sum[x * 3] += ink[i] * w, sum[x * 3 + 1] += ink[i + 1] * w, sum[x * 3 + 2] += ink[i + 2] * w;
     }
   }
 }
 function light(s) {
   const l = Math.min(3, s.k[3] >> 6), f = clip((s.k[3] * 4 - l * 256 - 96) * 4, 0, 256), one = (i) => (DYE[l * 21 + i] * (256 - f) + DYE[l * 21 + 21 + i] * f) >> 8;
-  for (let i = 0; i < 1024; i++) {
-    const v = (i * (700 + ((i * 324) >> 10))) >> 10, j = div(v, 171), h = div((v - j * 171) * 256, 171); // a little darker in the middle
+  for (let i = 0; i < 2048; i++) { // it rises for fifteen sixteenths of the way and falls in the last, so a piece is a plane with one edge to it
+    const u = i < 1920 ? div(i * 1023, 1920) : ((2048 - i) * 1023) >> 7, v = (u * (700 + ((u * 324) >> 10))) >> 10, j = div(v, 171), h = div((v - j * 171) * 256, 171); // a little darker in the middle
     for (let z = 0; z < 3; z++) s.ink[i * 3 + z] = (one(j * 3 + z) * (256 - h) + one(j * 3 + 3 + z) * h) >> 8;
   }
 }

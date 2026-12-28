@@ -61,7 +61,7 @@ static Back back[M_];
 static Cut cut[MOST];
 static int16_t sine[257];
 static int32_t roots[257];
-static uint32_t ink[2048], whole[W_];                    // up to all and down again, the three colours in one word with ten bits for each
+static uint32_t ink[2048], whole[W_];                    // up to all and at once down again, the three colours in one word with ten bits for each
 static uint32_t sum[W_][3];
 static uint32_t dice = 0;
 static int32_t k_[4], lit_ = -1, us = 0, go = 0, clock_ = 0, head = 0, wait_ = 0, hold_ = 0, side_ = 0, n_ = 0, gx = 0, gy = 0, cos_ = 0, sin_ = 0, base = 0;
@@ -210,11 +210,11 @@ static void light() {
   const int32_t l = least(3, k_[3] >> 6), f = clip((k_[3] * 4 - l * 256 - 96) * 4, 0, 256);
   int32_t one[21];
   for (int32_t i = 0; i < 21; i++) one[i] = (DYE[l][i] * (256 - f) + DYE[l + 1][i] * f) >> 8;
-  for (int32_t i = 0; i < 1024; i++) {
-    const int32_t v = (i * (700 + ((i * 324) >> 10))) >> 10, j = v / 171, h = (v - j * 171) * 256 / 171;  // a little darker in the middle
+  for (int32_t i = 0; i < 2048; i++) {  // it rises for fifteen sixteenths of the way and falls in the last, so a piece is a plane with one edge to it
+    const int32_t u = i < 1920 ? i * 1023 / 1920 : ((2048 - i) * 1023) >> 7, v = (u * (700 + ((u * 324) >> 10))) >> 10, j = v / 171, h = (v - j * 171) * 256 / 171;  // a little darker in the middle
     uint32_t c = 0;
     for (int32_t z = 0; z < 3; z++) c |= (uint32_t)((one[j * 3 + z] * (256 - h) + one[j * 3 + 3 + z] * h) >> 8) << (z * 10);
-    ink[i] = ink[2047 - i] = c;
+    ink[i] = c;
   }
 }
 void draw() {
