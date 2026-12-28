@@ -12,16 +12,17 @@
 // @knobs Fold=0..1, Weight=0..4, Bend=-1..1, Spread=-1..1
 // Buttons: K1 tap lays the sheets flat on one another, and if they are that already, pries them open
 //
-// Knob 1: how sharply the whole pile is folded, like paper. All the way down it lies smooth, and turned up it breaks along two creases or three, till every edge goes across the panel in one long zigzag
+// Knob 1: how sharply the whole pile is folded, like paper. All the way down it lies smooth, from there it bends along one long crease, and all the way up the creases have come closer together and every edge crosses the panel in pleats
 // Knob 2: how the light is shared out. All the way down the first sheet has nearly all of it and is one hard plate, bright on black, in the middle each sheet has half of what the one before it has, and all the way up the lightest has the most and its stripes run over everything
 // Knob 3: how the light underneath is bent. In the middle the big edges are wide arcs, all the way up they close into whole rounds, one for each sheet, and all the way down they bend away from each other
 // Knob 4: how far the sheets are turned from one another. All the way down they lie together and the light goes up in even bands side by side, and all the way up they lie right across each other
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, STEP = 16667, SHEETS = 3; // sixty steps a second
-const DEEP = [-40, -256, 140], OWN = [0, 120, -150], BIG = [0, -100, 60]; // for each sheet, how far it turns, how much it bends by itself, and how much finer it gets
+const DEEP = [-40, -256, 140], OWN = [0, 120, -150], BIG = [0, -100, 110], NEAR = [0, 0, 7000]; // for each sheet, how far it turns, how much it bends by itself, how much finer it gets, and how much nearer the middle of its light comes, by which its bands go from broad to narrow
 const TURN = 14000, SLIDE = 14, STEEP = 48000, MIDDLE = 590558003, LEAN = 8000; // how far the second one goes of 65536 to a turn, how many LEDs it slides, one over 22400 for the slope of the light, the light at the middle of the panel, and how far the light swings from side to side
-const APART = 7500, SWING = 5000, WRING = 2500, PRY = 11000, FOLD = 32, CREASE = 780; // how far open the sheets are, 16384 for as far as DEEP says, and how far they go to either side of that. How much further round an end of the panel is than its middle, how far a tap pries them, how many LEDs K1 folds them by, and how far one row goes of 65536 from one fold to the next
+const APART = 7500, SWING = 5000, WRING = 2500, PRY = 11000, UP = 14000; // how far open the sheets are, 16384 for as far as DEEP says, and how far they go to either side of that. How much further round an end of the panel is than its middle, how far a tap pries them, and how far K4 opens them on top of that
+const FOLD = 256, CREASE = 400, PLEAT = 1000; // how steep a side of a fold is, 256 for as far across as up, how far one row goes of 65536 from one fold to the next, and how much farther it goes with K1 all the way up
 const FAN = 50, PULL = 4, HOLD = 66, CALM = 96, BLUR = 16; // the round goes on this much a step, and a tap this much of 256. How long it holds them. From what speed an edge is smeared, and how many steps of going it is smeared over
 const SHARE = [230, 26, 0, 196, 52, 8, 146, 73, 37, 90, 86, 80, 56, 80, 120]; // K2's five stops, and in each what every sheet is worth of 256
 const TINT = [0, 0, 0, 0, 30, 38, 0, 66, 78, 6, 122, 132, 78, 72, 216, 138, 140, 244, 226, 220, 255, 255, 253, 248]; // eight lights, and between the fourth and the fifth, where the first sheet comes in, another colour
@@ -30,7 +31,7 @@ const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const wave = (s, a) => { const i = (a >> 8) & 255, z = s.sine[i]; return z + (((s.sine[i + 1] - z) * (a & 255)) >> 8); }; // 16384 for one
 export function setup(params) {
-  const ints = (n) => new Int32Array(n), s = params.st = { sine: ints(257), sum: ints(W), ink: new Uint8Array(3072), coef: ints(18), spin: ints(3), k: ints(4), want: ints(4), first: 1, us: 0, fan: 3600, tie: 0, goal: 0, hold: 0, ask: 0, open: 0, wrung: 0, fold: 0, was: 0, wound: 0, a: 0, b: 0, c: 0, d: 0, side: 0, way: 0, steep: 0, co: 0, mu: 0, mw: 0, sx: 0, sy: 0, ph: 0 };
+  const ints = (n) => new Int32Array(n), s = params.st = { sine: ints(257), sum: ints(W), ink: new Uint8Array(3072), coef: ints(18), spin: ints(3), k: ints(4), want: ints(4), first: 1, us: 0, fan: 3600, tie: 0, goal: 0, hold: 0, ask: 0, open: 0, wrung: 0, fold: 0, crease: 0, was: 0, wound: 0, a: 0, b: 0, c: 0, d: 0, side: 0, way: 0, steep: 0, co: 0, mu: 0, mw: 0, sx: 0, sy: 0, ph: 0 };
   let x = 268435456, y = 0;
   for (let i = 0; i < 257; i++) { // a turn in 256 steps, by turning the last step on
     s.sine[i] = (y + 8192) >> 14;
@@ -46,13 +47,14 @@ export function setup(params) {
 }
 // How far open the sheets are, how much further round they are at an end of the panel, and how far they are folded
 function gape(s) {
-  const { k, tie } = s, f = wave(s, s.fan), e = Math.abs(tie), t = (e * e * (768 - 2 * e)) >> 16, down = Math.min(0, k[3]), up = Math.max(0, k[3]);
-  const own = APART + ((APART * down + 9000 * up) >> 8) + ((f * (SWING + ((4200 * down - 2000 * up) >> 8))) >> 14), end = WRING + ((wave(s, s.b) * WRING) >> 14), fold = k[0] * FOLD;
+  const { k, tie } = s, f = wave(s, s.fan), e = Math.abs(tie), t = (e * e * (768 - 2 * e)) >> 16, down = Math.min(0, k[3]), up = Math.max(0, k[3]), n = k[0];
+  s.crease = CREASE + ((n * n * PLEAT) >> 16);
+  const own = APART + ((APART * down + UP * up) >> 8) + ((f * (SWING + ((4200 * down - 2000 * up) >> 8))) >> 14), end = WRING + ((wave(s, s.b) * WRING) >> 14), fold = div((n < 128 ? n * 2 : 128 + n) * FOLD * 64, s.crease);
   s.open = tie < 0 ? own + ((PRY * t) >> 8) : (own * (256 - t)) >> 8, s.wrung = tie < 0 ? end : (end * (256 - t)) >> 8, s.fold = tie < 0 ? fold : (fold * (256 - t)) >> 8;
 }
 function step(s) {
   s.was = s.open, s.wound = s.wrung;
-  for (let i = 0; i < 4; i++) { const d = s.want[i] - s.k[i], top = i === 1 ? 28 : 14; s.k[i] += clip(div(d, 8) || Math.sign(d), -top, top); }
+  for (let i = 0; i < 4; i++) { const d = s.want[i] - s.k[i], top = i === 1 ? 28 : i ? 12 : 5; s.k[i] += clip(div(d, 8) || Math.sign(d), -top, top); }
   if (s.ask && (s.tie === s.goal || (!s.goal && Math.abs(s.tie) < 128))) s.ask = 0, s.goal = Math.abs(s.open) < 3000 ? -256 : 256, s.hold = HOLD;
   if (s.tie !== s.goal) s.tie = s.tie < s.goal ? Math.min(s.goal, s.tie + PULL) : Math.max(s.goal, s.tie - PULL);
   else if (s.hold) s.hold--;
@@ -83,13 +85,13 @@ function lay(s) {
 }
 // Along a row the light of a sheet is a square, so three numbers give all of it: where it starts, how it goes on, and how that changes
 function row(s, y, to) {
-  const { coef, spin } = s, now = ((y * 2 - 127) * s.wrung) >> 7, then = ((y * 2 - 127) * s.wound) >> 7, big = Math.min(16384, Math.abs(s.open)), turn = (y * CREASE + s.b * 3) & 65535, folded = (((turn < 32768 ? turn : 65535 - turn) - 16384) * s.fold) >> 14;
+  const { coef, spin } = s, now = ((y * 2 - 127) * s.wrung) >> 7, then = ((y * 2 - 127) * s.wound) >> 7, big = Math.min(16384, Math.abs(s.open)), turn = ((((y * 2 - 127) * s.crease) >> 1) + s.b * 3) & 65535, folded = (((turn < 32768 ? turn : 65535 - turn) - 16384) * s.fold) >> 14;
   for (let j = 0; j < SHEETS; j++) {
     const at = (s.open * DEEP[j]) >> 8, r = ((at + now) * TURN) >> 14, a = wave(s, s.way + r + 16384), b = wave(s, s.way + r), o = to + j * 3;
     const dx = folded - 8064 - ((((at * s.sx) >> 14) * SLIDE) >> 6), dy = y * 256 - 16256 - ((((at * s.sy) >> 14) * SLIDE) >> 6);
-    const st = s.steep + div(s.steep * ((big * BIG[j]) >> 14), 256), c = s.co + ((big * OWN[j]) >> 14);
-    const u = ((dx * a + dy * b) >> 14) - s.mu, w = ((dy * a - dx * b) >> 14) - s.mw;
-    coef[o] = s.ph + Math.floor((st * Math.floor(((u * u - s.mu * s.mu) * 256 + c * (w * w - s.mw * s.mw)) / 256)) / 65536);
+    const st = s.steep + div(s.steep * ((big * BIG[j]) >> 14), 256), c = s.co + ((big * OWN[j]) >> 14), m = s.mu - ((big * NEAR[j]) >> 14);
+    const u = ((dx * a + dy * b) >> 14) - m, w = ((dy * a - dx * b) >> 14) - s.mw;
+    coef[o] = s.ph + Math.floor((st * Math.floor(((u * u - m * m) * 256 + c * (w * w - s.mw * s.mw)) / 256)) / 65536);
     coef[o + 1] = Math.floor((st * Math.floor((u * a * 256 - c * w * b) / 32768)) / 16384);
     coef[o + 2] = Math.floor((st * (((a * a) >> 14) * 256 + c * ((b * b) >> 14))) / 4194304);
     spin[j] = Math.max(0, Math.abs(r - (((((s.was * DEEP[j]) >> 8) + then) * TURN) >> 14)) - CALM) * BLUR;
