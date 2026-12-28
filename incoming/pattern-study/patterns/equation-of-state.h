@@ -54,7 +54,7 @@ static uint32_t one_[1024], two_[1024], ms = 0, dice = 0;
 static int32_t at[CUTS], go[CUTS], shut[CUTS], join_[CUTS], off[CUTS], off8[CUTS], d0[CUTS], dx[CUTS], way[CUTS], rank_[CUTS], leaf[CUTS];
 static uint16_t grip[1025], warm[512], seed[NODES];
 static int16_t sin_[1024], ln_[2049];
-static int32_t k_[4], acc = 0, lit_ = -1, wait_ = 0, swap_ = 0, gone = 0, rooms = 0, hard = 0;
+static int32_t k_[4], acc = 0, lit_ = -1, wait_ = 0, swap_ = 0, gone = 0, rooms = 0, hard = 0, top = 0;
 static bool first = true;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -105,7 +105,8 @@ void setup() {
 }
 
 static void weigh() {  // what is behind each wall, from the smallest rooms up
-  const int32_t s = least(3, k_[1] >> 8), top = MANY[s] * 256 + (MANY[s + 1] - MANY[s]) * (k_[1] - s * 256);
+  const int32_t s = least(3, k_[1] >> 8);
+  top = MANY[s] * 256 + (MANY[s + 1] - MANY[s]) * (k_[1] - s * 256);
   hard = 190 + ((k_[2] * (k_[2] < 0 ? 150 : 330)) >> 8);
   for (int32_t i = NODES - 1; i > 0; i--) {
     Room& r = room[i];
@@ -158,7 +159,7 @@ static void turned(int32_t i) {
   aim(i * 2, up ? w >> 1 : w, up ? h : h >> 1), aim(i * 2 + 1, up ? w >> 1 : w, up ? h : h >> 1);
 }
 static void tip(int32_t d) {  // each room leans the way the whole panel does, a little behind, and its light piles up against a wall that comes in
-  const int32_t k = k_[0], steep = 340 + ((k * (k < 0 ? 270 : 420)) >> 8), slant = 100 + ((k * (k < 0 ? 70 : 90)) >> 8);
+  const int32_t k = k_[0], steep = 340 + ((k * (k < 0 ? 270 : 560)) >> 8), slant = 100 + ((k * (k < 0 ? 70 : 90)) >> 8);
   for (int32_t i = 1; i < NODES; i++) {
     if (i > 1 && !shut[i >> 1]) continue;
     Room& r = room[i];
@@ -209,13 +210,15 @@ void update(float dt, const InputFrame& input) {
   if (gone > 0) { if ((join_[gone] -= pull) <= 0) join_[gone] = 0, turned(gone), gone = -gone; }
   else if (gone < 0 && (join_[-gone] += pull) >= 256) join_[-gone] = 256, gone = 0;
   weigh();
+  const int32_t fast = 460000 - 40 * top;  // a wall in a crowd is slower, so that slits do not run past like a strobe
+  const int32_t near = 1240 - 2 * hard;    // how close a wall may come to the side of what it divides, so that no room takes the lot
   while (d > 0) {  // the walls, pushed from both sides
     const int32_t h = least(d, 16);
     d -= h, ms += (uint32_t)h;
     for (int32_t i = 1; i < NODES; i++) room[i].heat -= room[i].heat * h / 2400;
     for (int32_t i = 1; i < CUTS; i++) {
-      const int32_t p = room[i * 2].push, to = clip(p * 4096 / (p + room[i * 2 + 1].push), 330, 3766) << 8;
-      go[i] += ((to - at[i]) * 5 - go[i] * 5 / 2) * h / 1000;
+      const int32_t p = room[i * 2].push, to = clip(p * 4096 / (p + room[i * 2 + 1].push), near, 4096 - near) << 8;
+      go[i] = clip(go[i] + ((to - at[i]) * 5 - go[i] * 5 / 2) * h / 1000, -fast, fast);
       at[i] = clip(at[i] + go[i] * h / 1000, 30000, 1018576);
     }
   }
@@ -266,7 +269,8 @@ static uint32_t ink(int32_t i, int32_t x, int32_t y) {  // the light at one LED,
   }
   const Room& r = room[i];
   const int32_t run = ((x * 256 - r.mx) * r.gx + (y * 256 - r.my) * r.gy) >> 8;
-  const uint32_t c = one_[clip((r.a + run) >> 5, 0, 1023)] + two_[clip((r.b - run) >> 5, 0, 1023)], R = c & 1023, G = (c >> 10) & 1023, B = c >> 20;
+  const int32_t p = r.a + run, q = r.b - run - (p > 19000 ? (p - 19000) * 2 : 0);  // where the heavy light lies thick the cold one is not
+  const uint32_t c = one_[clip(p >> 5, 0, 1023)] + two_[clip(q >> 5, 0, 1023)], R = c & 1023, G = (c >> 10) & 1023, B = c >> 20;
   return ((R > 255 ? 255 : R) << 16) | ((G > 255 ? 255 : G) << 8) | (B > 255 ? 255 : B);
 }
 

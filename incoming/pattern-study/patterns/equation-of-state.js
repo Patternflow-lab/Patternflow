@@ -132,13 +132,15 @@ export function update(dt, input, params) {
   if (s.gone > 0) { if ((s.join[s.gone] -= div(d * 77, 256) + 1) <= 0) s.join[s.gone] = 0, turned(s, s.gone), s.gone = -s.gone; }
   else if (s.gone < 0 && (s.join[-s.gone] += div(d * 77, 256) + 1) >= 256) s.join[-s.gone] = 256, s.gone = 0;
   weigh(s, top);
+  const fast = 460000 - 40 * top; // a wall in a crowd is slower, so that slits do not run past like a strobe
+  const near = 1240 - 2 * s.hard; // how close a wall may come to the side of what it divides, so that no room takes the lot
   while (d > 0) { // the walls, pushed from both sides
     const h = Math.min(d, 16);
     d -= h, s.ms = (s.ms + h) | 0;
     for (let i = 1; i < NODES; i++) s.heat[i] -= div(s.heat[i] * h, 2400);
     for (let i = 1; i < CUTS; i++) {
-      const to = clip(div(s.push[i * 2] * 4096, s.push[i * 2] + s.push[i * 2 + 1]), 330, 3766) << 8;
-      s.go[i] += div(((to - s.at[i]) * 5 - div(s.go[i] * 5, 2)) * h, 1000);
+      const to = clip(div(s.push[i * 2] * 4096, s.push[i * 2] + s.push[i * 2 + 1]), near, 4096 - near) << 8;
+      s.go[i] = clip(s.go[i] + div(((to - s.at[i]) * 5 - div(s.go[i] * 5, 2)) * h, 1000), -fast, fast);
       s.at[i] = clip(s.at[i] + div(s.go[i] * h, 1000), 30000, 1018576);
     }
   }
@@ -163,7 +165,7 @@ function light(s) {
   }
 }
 function tip(s, d) { // each room leans the way the whole panel does, a little behind, and its light piles up against a wall that comes in
-  const steep = 340 + ((s.k[0] * (s.k[0] < 0 ? 270 : 420)) >> 8), slant = 100 + ((s.k[0] * (s.k[0] < 0 ? 70 : 90)) >> 8);
+  const steep = 340 + ((s.k[0] * (s.k[0] < 0 ? 270 : 560)) >> 8), slant = 100 + ((s.k[0] * (s.k[0] < 0 ? 70 : 90)) >> 8);
   for (let i = 1; i < NODES; i++) {
     if (i > 1 && !s.shut[i >> 1]) continue;
     const w = Math.max(512, s.x1[i] - s.x0[i]) >> 4, h = Math.max(512, s.y1[i] - s.y0[i]) >> 4, cx = (s.x0[i] + s.x1[i]) >> 1, cy = (s.y0[i] + s.y1[i]) >> 1;
@@ -219,7 +221,8 @@ function ink(s, i, x, y) { // the light at one LED, from the whole panel down to
     }
   }
   const run = ((x * 256 - s.mx[i]) * s.gx[i] + (y * 256 - s.my[i]) * s.gy[i]) >> 8;
-  const c = s.one[clip((s.a[i] + run) >> 5, 0, 1023)] + s.two[clip((s.b[i] - run) >> 5, 0, 1023)];
+  const p = s.a[i] + run, q = s.b[i] - run - (p > 19000 ? (p - 19000) * 2 : 0); // where the heavy light lies thick the cold one is not
+  const c = s.one[clip(p >> 5, 0, 1023)] + s.two[clip(q >> 5, 0, 1023)];
   return (Math.min(255, c & 1023) << 16) | (Math.min(255, (c >> 10) & 1023) << 8) | Math.min(255, c >> 20);
 }
 export function draw(display, params) {
