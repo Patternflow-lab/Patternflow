@@ -22,7 +22,7 @@ const W = 64, H = 128, STEP = 16667; // sixty steps a second. An LED is 256
 const FAR = [492, 4500, 8356, 13800, 20000], SWELL = [3072, 3072, 3072, 2300, 1100]; // K1's five stops, how far off the middle of the sheet is, 4096 for one focal length, and how high the swell goes, 4096 for the whole of that
 const RIM = [-4096, -900, 2458, 1200, 0], BASE = [4096, 4096, 4096, 3400, 2600], FOLD = [0, 0, 0, 128, 288]; // K2's, how much stronger a lens is at its rim than in its middle, how strong it is there, and how far it is folded
 const ROUND = [1200, 440, 850, 1500, 2700], SADDLE = [-1200, 440, 850, 1500, 2700], LINE = [256, 256, 230, 128, 0]; // K3's, how the light is bent across and down, and how much of it is straight
-const WIDE = [25856, 17152, 11264, 6144, 3328], TALL = [4608, 8704, 15360, 26624, 46080]; // K4's
+const WIDE = [25856, 17152, 11264, 6656, 4608], TALL = [4608, 8704, 15360, 26624, 46080]; // K4's
 const ACROSS = 200, ALONG = 360, BOW = 102; // the lens is stronger along than across, 256 for as strong as K1 says, and its rows are a little bowed
 const NEXT = 11474, ABOVE = 17732, BRICK = 26214; // how far on the swell is one lens over and one lens down, 65536 to a turn, and how far each file is set down from the last, 65536 for a whole lens
 const PITCH = 745, DRIFT = 5368709, SLIDE = 170; // one over 88 LEDs, from one light to the next, and how fast the light goes and the sheet
@@ -37,16 +37,17 @@ const wave = (s, a) => { const i = (a >> 8) & 255, z = s.sine[i]; return z + (((
 const pick = (stops, at, bits) => { const i = min(3, at >> bits); return stops[i] + (((stops[i + 1] - stops[i]) * (at - (i << bits))) >> bits); };
 const many = (v) => (67108864 / v) | 0; // lenses to an LED, 262144 for one
 export function setup(params) {
-  const ints = (n) => new Int32Array(n), s = params.st = { sine: ints(257), sum: ints(1026), ink: new Uint8Array(3072), k: ints(4), want: ints(4), first: 1, us: 0, swell: 0, way: 0, lean: 0, ph: 0, slid: 0, ask: 0, age: 0 };
+  const ints = (n) => new Int32Array(n), s = params.st = { sine: ints(257), sum: ints(2050), one: ints(1025), ink: new Uint8Array(3072), cu: ints(561), cv: ints(561), k: ints(4), want: ints(4), first: 1, us: 0, swell: 0, way: 0, lean: 0, ph: 0, slid: 0, ask: 0, age: 0 };
   let x = 268435456, y = 0;
   for (let i = 0; i < 257; i++) { // a turn in 256 steps, by turning the last step on
     s.sine[i] = (y + 8192) >> 14;
     const u = Math.floor((x * 16772163 - y * 411733) / 16777216);
     y = Math.floor((y * 16772163 + x * 411733) / 16777216), x = u;
   }
-  for (let i = 0; i < 1025; i++) { // one light, a short rise and a long fall, added up so that any stretch of it is one subtraction
-    const z = 1024 - i;
-    s.sum[i + 1] = s.sum[i] + ((i < 24 ? (i * 1023) / 24 : (z * (z + 480) * 341) / 493333) | 0);
+  for (let i = 1; i < 1025; i++) s.one[i] = (4194304 / i) | 0;
+  for (let n = 0; n < 2049; n++) { // two lights, a short rise and a long fall each, added up so that any stretch of them is one subtraction
+    const i = (n + 512) & 1023, z = 1024 - i;
+    s.sum[n + 1] = s.sum[n] + ((i < 24 ? (i * 511) / 24 : (z * (z + 480)) / 2896) | 0);
   }
   for (let i = 0; i < 512; i++) { // from no light to all of it
     const v = i * 5, j = (v >> 9) * 3, g = v & 511;
@@ -79,22 +80,27 @@ function lay(s) {
   s.cr = wave(s, lean + 16384), s.sr = wave(s, lean), s.ax = (line * (wave(s, way + 16384) >> 2)) >> 12, s.ay = (line * (wave(s, way) >> 2)) >> 12;
   s.fine = (40263680 / max(s.far, 6000) | 0) >> 5;
 }
-const across = (s, qx, qy) => (((qx + (((qy >> 4) * (qy >> 4) * BOW) >> 16)) * s.iw >> 10) + s.slid) | 0; // 65536 to a lens
-const along = (s, qy, i) => ((qy * s.ih >> 10) + imul(i, BRICK)) | 0;
-// One lens, or a quarter of one where they are folded, and how far off it is
-function lens(s, i, j, sx, sy) {
+// Which lens a place on the sheet is in, 65536 to a lens, and which quarter of it where they are folded, as one number
+function under(s, u, v) {
+  const i = u >> 16, w = (v + imul(i, BRICK)) | 0;
+  s.i = i, s.j = w >> 16, s.q = s.fold ? ((u >> 15) & 1) | ((w >> 14) & 2) : 3;
+  return imul(i, 262144) | ((s.j & 65535) << 2) | s.q;
+}
+// That lens, and how far off it is
+function lens(s) {
+  const { i, j, q } = s;
   let d = s.far + ((((wave(s, imul(i, NEXT) + imul(j, ABOVE) + s.swell) * s.high) >> 14) * s.far) >> 12);
   if (s.age) {
     const a = (((((i << 16) + 32768 - s.slid) | 0) >> 8) * (s.wide >> 8)) >> 8, b = (((((j << 16) + 32768 - imul(i, BRICK)) | 0) >> 8) * (s.tall >> 8)) >> 8, t = s.age - (max(abs(a), abs(b)) >> 1);
     const e = t < 0 || t >= UP ? 0 : t < DOWN ? (t * 256 / DOWN) | 0 : t < HELD ? 256 : ((UP - t) * 256 / (UP - HELD)) | 0;
     d = (d * (256 - ((e * e * (768 - 2 * e)) >> 16))) >> 8;
   }
-  return { i, j, sx, sy, d, cold: clip((d - WARM) >> 5, 0, COLD >> 5), focus: (max(0, 4096 - abs(d - 4096)) * SHADE) >> 12 };
+  return { i, j, sx: q & 1 ? 1 : -1, sy: q & 2 ? 1 : -1, d, cold: clip((d - WARM) >> 5, 0, COLD >> 5), focus: (max(0, 4096 - abs(d - 4096)) * SHADE) >> 12 };
 }
 // Through that lens at a corner of the grid: where on the light it looks, how much of the light it takes in to either side, and how bright that is
-function look(s, l, nx, ny) {
-  const { d } = l, px = nx * 1024 - 8064, py = ny * 1024 - 16256, qy = (py * s.cr - px * s.sr) >> 14, qx = (px * s.cr + py * s.sr) >> 14;
-  const X = ((across(s, qx, qy) - (l.i << 16)) | 0) - 32768, Y = ((along(s, qy, l.i) - (l.j << 16)) | 0) - 32768, X2 = ((X >> 2) * (X >> 2)) >> 11, Y2 = ((Y >> 2) * (Y >> 2)) >> 11, r = X2 + Y2; // 32768 from its middle to its rim
+function look(s, l, n) {
+  const { d } = l, px = (n % 17) * 1024 - 8064, py = ((n / 17) | 0) * 1024 - 16256;
+  const X = ((s.cu[n] - (l.i << 16)) | 0) - 32768, Y = ((s.cv[n] + imul(l.i, BRICK) - (l.j << 16)) | 0) - 32768, X2 = ((X >> 2) * (X >> 2)) >> 11, Y2 = ((Y >> 2) * (Y >> 2)) >> 11, r = X2 + Y2; // 32768 from its middle to its rim
   const m = (d * (s.base + ((s.rim * (s.rim < 0 ? r - (((X2 >> 3) * (Y2 >> 3)) >> 9) : r - ((((r >> 2) * (r >> 2)) >> 11) * 205 >> 10))) >> 15))) >> 12;
   const mx = (m * ACROSS) >> 8, my = (m * ALONG) >> 8, bx = X + (((2 * l.sx * X - 32768 - X) * s.fold) >> 8), by = Y + (((2 * l.sy * Y - 32768 - Y) * s.fold) >> 8);
   const fx = (((bx * s.wide) >> 18) * (mx >> 2)) >> 12, fy = (((by * s.tall) >> 18) * (my >> 2)) >> 12;
@@ -105,23 +111,27 @@ function look(s, l, nx, ny) {
   return [(Math.floor((ux * s.ax + uy * s.ay + vx * vx * s.cx + vy * vy * s.cy) / 65536) + (s.ph >>> 16)) | 0, h, dim];
 }
 export function draw(display, params) {
-  const s = params.st, { sum, ink } = s, all = sum[1024] * 64;
-  const upTo = (v) => { const u = v & 65535, i = u >> 6; return (v >> 16) * all + sum[i] * 64 + (sum[i + 1] - sum[i]) * (u & 63); }; // all the light from 0 to there
+  const s = params.st, { sum, one, ink, cu, cv } = s;
   lay(s);
+  for (let n = 0; n < 561; n++) { // where in the sheet every fourth LED over and down is
+    const px = (n % 17) * 1024 - 8064, py = ((n / 17) | 0) * 1024 - 16256, qy = (py * s.cr - px * s.sr) >> 14, qx = ((px * s.cr + py * s.sr) >> 14) + (((qy >> 4) * (qy >> 4) * BOW) >> 16);
+    cu[n] = ((qx * s.iw) >> 10) + s.slid, cv[n] = (qy * s.ih) >> 10;
+  }
   for (let by = 0; by < H; by += 4) for (let bx = 0; bx < W; bx += 4) { // four LEDs by four, and in them every lens that shows there
-    const here = new Map();
+    const n = (by >> 2) * 17 + (bx >> 2), u = cu[n], v = cv[n], uX = ((cu[n + 1] - u) | 0) >> 2, uY = ((cu[n + 17] - u) | 0) >> 2, vX = (cv[n + 1] - v) >> 2, vY = (cv[n + 17] - v) >> 2;
+    const here = new Map(), all = under(s, u, v), whole = [1, 17, 18].every((m) => under(s, cu[n + m], cv[n + m]) === all);
     for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
-      const px = (bx + x) * 256 - 8064, py = (by + y) * 256 - 16256, qy = (py * s.cr - px * s.sr) >> 14, u = across(s, (px * s.cr + py * s.sr) >> 14, qy), i = u >> 16, v = along(s, qy, i), j = v >> 16;
-      const sx = s.fold && !(u & 32768) ? -1 : 1, sy = s.fold && !(v & 32768) ? -1 : 1, name = i + " " + j + " " + sx + sy;
+      const name = whole ? all : under(s, (u + x * uX + y * uY) | 0, v + x * vX + y * vY);
       let l = here.get(name);
       if (!l) {
-        l = lens(s, i, j, sx, sy);
-        const a = look(s, l, bx >> 2, by >> 2), b = look(s, l, (bx >> 2) + 1, by >> 2), c = look(s, l, bx >> 2, (by >> 2) + 1), e = look(s, l, (bx >> 2) + 1, (by >> 2) + 1);
-        l.on = a.map((v, n) => [imul(v, 16), imul(b[n] - v, 4), imul(c[n] - v, 4), (e[n] - b[n] - c[n] + v) | 0]);
+        l = lens(s);
+        const a = look(s, l, n), b = look(s, l, n + 1), c = look(s, l, n + 17), e = look(s, l, n + 18);
+        l.on = a.map((v, z) => [imul(v, 16), imul(b[z] - v, 4), imul(c[z] - v, 4), (e[z] - b[z] - c[z] + v) | 0]);
         here.set(name, l);
       }
-      const [p, h, dim] = l.on.map(([v, over, down, both]) => (v + imul(over, x) + imul(down, y) + imul(both, x * y)) >> 4);
-      const at = p & 65535, light = min(511, ((((upTo(at + h) - upTo(at - h)) / (2 * h)) | 0) * dim) >> 9) * 6, warm = 256 - l.cold;
+      const [at, h, dim] = l.on.map(([v, over, down, both]) => (v + imul(over, x) + imul(down, y) + imul(both, x * y)) >> 4);
+      const mid = (at & 65535) + 32768, from = (mid - h) >> 6, to = (mid + h) >> 6, warm = 256 - l.cold;
+      const light = (((imul(sum[to] - sum[from], one[to - from]) >>> 14) * dim) >> 16) * 6; // the mean of the light it takes in
       display.setPixel(bx + x, by + y, (ink[light] * warm + ink[light + 3] * l.cold) >> 8, (ink[light + 1] * warm + ink[light + 4] * l.cold) >> 8, (ink[light + 2] * warm + ink[light + 5] * l.cold) >> 8);
     }
   }

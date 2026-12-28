@@ -36,23 +36,24 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, STEP = 16667;  // sixty steps a second. An LED is 256
-constexpr int32_t FAR_[5] = {492, 4915, 9830, 17694, 25558};  // K1's five stops, how far off the middle of the sheet is, 4096 for one focal length
-constexpr int32_t RIM[5] = {-4096, -900, 2458, 700, 0}, BASE_[5] = {4096, 4096, 4096, 3000, 2600}, FOLD[5] = {0, 0, 0, 176, 256};  // K2's, how much stronger a lens is at its rim than in its middle, how strong it is there, and how far it is folded
-constexpr int32_t ROUND_[5] = {900, 335, 700, 1200, 1900}, SADDLE[5] = {-900, 335, 700, 1200, 1900}, LINE_[5] = {256, 256, 256, 150, 0};  // K3's, how the light is bent across and down, and how much of it is straight
-constexpr int32_t WIDE[5] = {25856, 17152, 11264, 6144, 3328}, TALL[5] = {4608, 8704, 15360, 26624, 46080};  // K4's
+constexpr int32_t FAR_[5] = {492, 4500, 8356, 13800, 20000}, SWELL[5] = {3072, 3072, 3072, 2300, 1100};  // K1's five stops, how far off the middle of the sheet is, 4096 for one focal length, and how high the swell goes, 4096 for the whole of that
+constexpr int32_t RIM[5] = {-4096, -900, 2458, 1200, 0}, BASE_[5] = {4096, 4096, 4096, 3400, 2600}, FOLD[5] = {0, 0, 0, 128, 288};  // K2's, how much stronger a lens is at its rim than in its middle, how strong it is there, and how far it is folded
+constexpr int32_t ROUND_[5] = {1200, 440, 850, 1500, 2700}, SADDLE[5] = {-1200, 440, 850, 1500, 2700}, LINE_[5] = {256, 256, 230, 128, 0};  // K3's, how the light is bent across and down, and how much of it is straight
+constexpr int32_t WIDE[5] = {25856, 17152, 11264, 6656, 4608}, TALL[5] = {4608, 8704, 15360, 26624, 46080};  // K4's
 constexpr int32_t ACROSS = 200, ALONG = 360, BOW = 102;  // the lens is stronger along than across, 256 for as strong as K1 says, and its rows are a little bowed
-constexpr int32_t SWELL = 3072, NEXT_ = 11474, ABOVE = 17732, BRICK = 26214;  // how high the swell goes, 4096 for the whole of FAR, how far on it is one lens over and one lens down, 65536 to a turn, and how far each file is set down from the last, 65536 for a whole lens
-constexpr int32_t PITCH = 546, DRIFT = 3579139, SLIDE = 102;  // one over 120 LEDs, from one light to the next, and how fast the light goes and the sheet
+constexpr int32_t NEXT_ = 11474, ABOVE = 17732, BRICK = 26214;  // how far on the swell is one lens over and one lens down, 65536 to a turn, and how far each file is set down from the last, 65536 for a whole lens
+constexpr int32_t PITCH = 745, DRIFT = 5368709, SLIDE = 170;  // one over 88 LEDs, from one light to the next, and how fast the light goes and the sheet
 constexpr int32_t LEAN = 3650, SWAY = 1500, OFF_ = 8192, TURN = 1600;  // how far round the sheet is, how far it sways, and how far round from that the light is and sways
-constexpr int32_t DARK = 160, SHADE = 160, WARM = 2458, COLD = 8192;  // how much of 256 a picture loses that is too fine, and a lens in focus on its lower side, how far off a lens begins to be cold, and how much farther it is all cold
+constexpr int32_t DARK = 130, SHADE = 160, WARM = 2458, COLD = 8192;  // how much of 256 a picture loses that is too fine, and a lens in focus on its lower side, how far off a lens begins to be cold, and how much farther it is all cold
 constexpr int32_t DOWN_ = 20, HELD = 50, UP_ = 130;  // a tap, in steps
 constexpr int32_t NEAR_[18] = {0, 0, 0, 24, 8, 4, 110, 40, 14, 220, 110, 50, 255, 200, 150, 255, 248, 238}, DEEP[18] = {0, 0, 0, 0, 8, 34, 0, 50, 120, 30, 130, 220, 150, 215, 255, 245, 252, 255};  // the light, from none to all, in a lens that touches and in one far off
 constexpr int32_t LOW_[4] = {-256, 0, -256, -256}, HIGH_[4] = {256, 1024, 768, 256};
 
 float liftK = 0.0f, edgeK = 2.0f, curlK = 0.0f, shapeK = 0.06f;  // where the Lab opens them
 
-static int32_t sine[257], sum[1026], k_[4];
-static uint8_t ink[512][6];
+static int32_t sine[257], sum[2050], k_[4];
+static uint32_t one_[1025];
+static uint32_t ink[512][4];
 static int32_t us_ = 0, swell_ = 0, way_ = 0, lean_ = 0, age = 0;
 static uint32_t ph = 0, slid = 0;
 static bool first = true, ask = false;
@@ -64,7 +65,6 @@ static inline int32_t size(int32_t v) { return v < 0 ? -v : v; }
 static inline int32_t wave(int32_t a) { const int32_t i = (a >> 8) & 255, z = sine[i]; return z + (((sine[i + 1] - z) * (a & 255)) >> 8); }  // 16384 for one
 static inline int32_t pick(const int32_t* stops, int32_t at, int32_t bits) { const int32_t i = least(3, at >> bits); return stops[i] + (((stops[i + 1] - stops[i]) * (at - (i << bits))) >> bits); }
 static inline int32_t many(int32_t v) { return 67108864 / v; }  // lenses to an LED, 262144 for one
-static inline int32_t upTo(int32_t v, int32_t all) { const int32_t u = v & 65535, i = u >> 6; return (v >> 16) * all + sum[i] * 64 + (sum[i + 1] - sum[i]) * (u & 63); }  // all the light from 0 to there
 
 void setup() {
   int64_t x = 268435456, y = 0;
@@ -74,13 +74,18 @@ void setup() {
     y = (y * 16772163 + x * 411733) >> 24, x = u;
   }
   sum[0] = 0;
-  for (int32_t i = 0; i < 1025; i++) {  // one light, a short rise and a long fall, added up so that any stretch of it is one subtraction
-    const int32_t z = 1024 - i;
-    sum[i + 1] = sum[i] + (i < 62 ? i * 1023 / 62 : z * (z + 480) * 341 / 462401);
+  one_[0] = 0;
+  for (int32_t i = 1; i < 1025; i++) one_[i] = 4194304u / (uint32_t)i;
+  for (int32_t n = 0; n < 2049; n++) {  // two lights, a short rise and a long fall each, added up so that any stretch of them is one subtraction
+    const int32_t i = (n + 512) & 1023, z = 1024 - i;
+    sum[n + 1] = sum[n] + (i < 24 ? i * 511 / 24 : z * (z + 480) / 2896);
   }
   for (int32_t i = 0; i < 512; i++) {  // from no light to all of it
     const int32_t v = i * 5, j = (v >> 9) * 3, g = v & 511;
-    for (int32_t z = 0; z < 3; z++) ink[i][z] = (uint8_t)((NEAR_[j + z] * (512 - g) + NEAR_[j + 3 + z] * g) >> 9), ink[i][z + 3] = (uint8_t)((DEEP[j + z] * (512 - g) + DEEP[j + 3 + z] * g) >> 9);
+    for (int32_t z = 0; z < 2; z++) {
+      const int32_t* const c = (z ? DEEP : NEAR_) + j;
+      ink[i][z] = (uint32_t)((c[0] * (512 - g) + c[3] * g) >> 9) << 16 | (uint32_t)((c[2] * (512 - g) + c[5] * g) >> 9), ink[i][z + 2] = (uint32_t)((c[1] * (512 - g) + c[4] * g) >> 9);
+    }
   }
   us_ = 0, slid = 0, age = 0, first = true, ask = false;
   for (int32_t i = 0; i < 4; i++) k_[i] = 0;
@@ -92,7 +97,7 @@ void setup() {
 
 static void step(const int32_t* want) {
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d / 8; k_[i] += e ? e : d > 0 ? 1 : d < 0 ? -1 : 0; }
-  swell_ = (swell_ + 61) & 65535, way_ = (way_ + 23) & 65535, lean_ = (lean_ + 17) & 65535, ph += (uint32_t)DRIFT;
+  swell_ = (swell_ + 95) & 65535, way_ = (way_ + 23) & 65535, lean_ = (lean_ + 17) & 65535, ph += (uint32_t)DRIFT;
   slid += (uint32_t)((SLIDE * many(pick(WIDE, k_[3] + 256, 7))) >> 14);
   if (age) age = age < 200 ? age + 1 : 0;
   if (ask && !age) ask = false, age = 1;
@@ -113,45 +118,133 @@ void update(float dt, const InputFrame& input) {
   while (us_ >= STEP) us_ -= STEP, step(want);
 }
 
+// Whatever does not change over the panel in one frame
+static int32_t far, high, rim, base, fold, cx, cy, wide, tall, iw, ih, cr, sr, ax, ay, fine;
+// One lens, or a quarter of one where they are folded, and how far off it is
+struct Lens { uint32_t name, u, v; int32_t sx, sy, d, near, cold, focus; };
+// Through a lens at a corner of the grid: where on the light it looks, and in one number how much of the light it takes in to either side and how bright that is
+struct Look { uint32_t name, at, take; };
+static Look seen[2][17][4];  // the corners above and below the row of blocks being drawn, through up to four lenses each
+static int32_t held[2][17];
+static uint32_t name_[2][17], cu[2][17], cv[2][17];  // the lens at each of them, and where in the sheet that is
+static Lens now;
+static const Look *lastB, *lastE;
+static int32_t lastX, lastY;
+
+static inline int32_t across(int32_t qx, int32_t qy) { return (int32_t)((uint32_t)(((qx + (((qy >> 4) * (qy >> 4) * BOW) >> 16)) * iw) >> 10) + slid); }  // 65536 to a lens
+static inline int32_t along(int32_t qy, int32_t i) { return (int32_t)((uint32_t)((qy * ih) >> 10) + (uint32_t)i * (uint32_t)BRICK); }
+
+// Which lens a corner of the grid is under, and which quarter of it where they are folded, as one number
+static void under(int32_t nx, int32_t ny) {
+  const int32_t px = nx * 1024 - 8064, py = ny * 1024 - 16256, qy = (py * cr - px * sr) >> 14;
+  const uint32_t u = (uint32_t)across((px * cr + py * sr) >> 14, qy), v = (uint32_t)((qy * ih) >> 10), i = (uint32_t)((int32_t)u >> 16), w = v + i * (uint32_t)BRICK;
+  cu[ny & 1][nx] = u, cv[ny & 1][nx] = v, held[ny & 1][nx] = 0;
+  name_[ny & 1][nx] = (i << 18) | ((w >> 16) << 2) | (fold ? ((u >> 15) & 1) | ((w >> 14) & 2) : 3u);
+}
+
+static void lens(uint32_t name) {
+  // the number has fourteen bits of how far over it is, and the rest is that of the lens the sheet has slid to
+  const int32_t near = (int32_t)(slid) >> 16, i = (int16_t)(near + ((int32_t)(((name >> 18) - (uint32_t)near) << 18) >> 18)), j = (int16_t)(name >> 2);
+  int32_t d = far + ((((wave((int32_t)((uint32_t)i * (uint32_t)NEXT_ + (uint32_t)j * (uint32_t)ABOVE + (uint32_t)swell_)) * high) >> 14) * far) >> 12);
+  if (age) {
+    const int32_t a = (((int32_t)(((uint32_t)i << 16) + 32768u - slid) >> 8) * (wide >> 8)) >> 8, b = (((int32_t)(((uint32_t)j << 16) + 32768u - (uint32_t)i * (uint32_t)BRICK) >> 8) * (tall >> 8)) >> 8, t = age - (most(size(a), size(b)) >> 1);
+    const int32_t e = t < 0 || t >= UP_ ? 0 : t < DOWN_ ? t * 256 / DOWN_ : t < HELD ? 256 : (UP_ - t) * 256 / (UP_ - HELD);
+    d = (d * (256 - ((e * e * (768 - 2 * e)) >> 16))) >> 8;
+  }
+  now.name = name, now.u = ((uint32_t)i << 16) + 32768u, now.v = ((uint32_t)j << 16) + 32768u - (uint32_t)i * (uint32_t)BRICK, now.sx = name & 1 ? 1 : -1, now.sy = name & 2 ? 1 : -1;
+  now.d = d, now.near = (d * base) >> 12, now.cold = clip((d - WARM) >> 5, 0, COLD >> 5), now.focus = (most(0, 4096 - size(d - 4096)) * SHADE) >> 12;
+}
+
+static const Look* look(uint32_t name, int32_t nx, int32_t ny) {
+  Look* const row = seen[ny & 1][nx];
+  int32_t& got = held[ny & 1][nx];
+  for (int32_t n = 0; n < least(got, 4); n++) if (row[n].name == name) return row + n;
+  Look& o = row[got++ & 3];
+  const int32_t d = now.d, px = nx * 1024 - 8064, py = ny * 1024 - 16256;
+  const int32_t X = (int32_t)(cu[ny & 1][nx] - now.u), Y = (int32_t)(cv[ny & 1][nx] - now.v), X2 = ((X >> 2) * (X >> 2)) >> 11, Y2 = ((Y >> 2) * (Y >> 2)) >> 11, r = X2 + Y2;  // 32768 from its middle to its rim
+  const int32_t m = (d * (base + ((rim * (rim < 0 ? r - (((X2 >> 3) * (Y2 >> 3)) >> 9) : r - ((((r >> 2) * (r >> 2)) >> 11) * 205 >> 10))) >> 15))) >> 12;
+  const int32_t mx = (m * ACROSS) >> 8, my = (m * ALONG) >> 8, bx = X + (((2 * now.sx * X - 32768 - X) * fold) >> 8), by = Y + (((2 * now.sy * Y - 32768 - Y) * fold) >> 8);
+  const int32_t fx = (((bx * wide) >> 18) * (mx >> 2)) >> 12, fy = (((by * tall) >> 18) * (my >> 2)) >> 12;
+  const int32_t ux = px - ((fx * cr - fy * sr) >> 10), uy = py - ((fx * sr + fy * cr) >> 10), vx = ux >> 4, vy = uy >> 4;
+  const int32_t g = least(65535, size((ax >> 8) + ((cx * vx) >> 11)) + size((ay >> 8) + ((cy * vy) >> 11)));
+  o.name = name;
+  o.at = (uint32_t)(((int64_t)ux * ax + (int64_t)uy * ay + (int64_t)vx * vx * cx + (int64_t)vy * vy * cy) >> 16) + (ph >> 16);
+  const int32_t h = clip((((g * ((most(size(4096 - mx), size(4096 - my)) + 2 * size(m - now.near) + ((size(m) * fold) >> 8) + 1200) >> 6)) >> 6) * 26) >> 6, 40, 32767);
+  o.take = (uint32_t)(((256 - least(DARK, (h * fine) >> 12)) * (256 - ((now.focus * ((Y + 32768) >> 8)) >> 8))) >> 8) << 19 | (uint32_t)h;
+  return &o;
+}
+
+// Both over a block, sixteen times as large: at its first LED, one over, one down, and what one of each adds to that
+struct Part { uint32_t name, cold, at, atX, atY, atXY, take, takeX, takeY, takeXY; };
+static void part(Part& o, uint32_t name, int32_t nx, int32_t ny) {
+  const bool on = name == now.name && nx == lastX && ny == lastY;
+  if (name != now.name) lens(name);
+  const Look *const a = on ? lastB : look(name, nx, ny), *const c = on ? lastE : look(name, nx, ny + 1), *const b = look(name, nx + 1, ny), *const e = look(name, nx + 1, ny + 1);
+  lastB = b, lastE = e, lastX = nx + 1, lastY = ny;
+  o.name = name, o.cold = (uint32_t)now.cold;
+  o.at = a->at * 16, o.atX = (b->at - a->at) * 4, o.atY = (c->at - a->at) * 4, o.atXY = e->at - b->at - c->at + a->at;
+  o.take = a->take * 16, o.takeX = (b->take - a->take) * 4, o.takeY = (c->take - a->take) * 4, o.takeXY = e->take - b->take - c->take + a->take;
+}
+static inline void dot(int32_t x, int32_t y, uint32_t at, uint32_t take, uint32_t cold) {
+  const uint32_t mid = ((at >> 4) & 65535) + 32768, h = (take >> 4) & 32767, a = (mid - h) >> 6, b = (mid + h) >> 6, warm = 256 - cold;
+  const uint32_t* const c = ink[(((uint32_t)(sum[b] - sum[a]) * one_[b - a] >> 14) * (take >> 23)) >> 16];
+  const uint32_t rb = c[0] * warm + c[1] * cold;
+  PFCanvas::setPixel(x, y, (uint8_t)(rb >> 24), (uint8_t)((c[2] * warm + c[3] * cold) >> 8), (uint8_t)(rb >> 8));
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t k2 = k_[1], k3 = k_[2] + 256, k4 = k_[3] + 256;
-  const int32_t far = pick(FAR_, k_[0] + 256, 7), rim = pick(RIM, k2, 8), base = pick(BASE_, k2, 8), fold = pick(FOLD, k2, 8);
-  const int32_t cx = pick(ROUND_, k3, 8), cy = pick(SADDLE, k3, 8), line = pick(LINE_, k3, 8) * PITCH, wide = pick(WIDE, k4, 7), tall = pick(TALL, k4, 7), iw = many(wide), ih = many(tall);
-  const int32_t lean = LEAN + ((wave(lean_) * SWAY) >> 14), way = lean + OFF_ + ((wave(way_) * TURN) >> 14), cr = wave(lean + 16384), sr = wave(lean);
-  const int32_t ax = (line * (wave(way + 16384) >> 2)) >> 12, ay = (line * (wave(way) >> 2)) >> 12, gx = ax >> 8, gy = ay >> 8;
-  const int32_t all = sum[1024] * 64, fine = (40263680 / most(far, 6000)) >> 5;
-  const uint32_t sl = slid, at = ph;
-  int32_t li = 0, lj = 0, d = -1, cold = 0, focus = 0;
-  for (int32_t y = 0; y < H_; y++) {
-    const int32_t py = y * 256 - 16256;
-    for (int32_t x = 0, px = -8064, down = py * cr + 8064 * sr, over = py * sr - 8064 * cr; x < W_; x++, px += 256, down -= 256 * sr, over += 256 * cr) {
-      // which lens this LED is under, and where in it, 32768 from its middle to its rim
-      const int32_t qy = down >> 14, qx = (over >> 14) + (((qy >> 4) * (qy >> 4) * BOW) >> 16);
-      const int32_t u = (int32_t)((uint32_t)((qx * iw) >> 10) + sl), i = u >> 16, v = (int32_t)((uint32_t)((qy * ih) >> 10) + (uint32_t)i * (uint32_t)BRICK), j = v >> 16;
-      if (d < 0 || i != li || j != lj) {  // another lens, and how far off it is
-        li = i, lj = j;
-        d = far + ((((wave((int32_t)((uint32_t)i * (uint32_t)NEXT_ + (uint32_t)j * (uint32_t)ABOVE + (uint32_t)swell_)) * SWELL) >> 14) * far) >> 12);
-        if (age) {
-          const int32_t a = (((int32_t)(((uint32_t)i << 16) + 32768u - sl) >> 8) * (wide >> 8)) >> 8, b = (((int32_t)(((uint32_t)j << 16) + 32768u - (uint32_t)i * (uint32_t)BRICK) >> 8) * (tall >> 8)) >> 8, t = age - (most(size(a), size(b)) >> 1);
-          const int32_t e = t < 0 || t >= UP_ ? 0 : t < DOWN_ ? t * 256 / DOWN_ : t < HELD ? 256 : (UP_ - t) * 256 / (UP_ - HELD);
-          d = (d * (256 - ((e * e * (768 - 2 * e)) >> 16))) >> 8;
+  const int32_t k1 = k_[0] + 256, k2 = k_[1], k3 = k_[2] + 256, k4 = k_[3] + 256, line = pick(LINE_, k3, 8) * PITCH, lean = LEAN + ((wave(lean_) * SWAY) >> 14), way = lean + OFF_ + ((wave(way_) * TURN) >> 14);
+  far = pick(FAR_, k1, 7), high = pick(SWELL, k1, 7), rim = pick(RIM, k2, 8), base = pick(BASE_, k2, 8), fold = pick(FOLD, k2, 8);
+  cx = pick(ROUND_, k3, 8), cy = pick(SADDLE, k3, 8), wide = pick(WIDE, k4, 7), tall = pick(TALL, k4, 7), iw = many(wide), ih = many(tall);
+  cr = wave(lean + 16384), sr = wave(lean), ax = (line * (wave(way + 16384) >> 2)) >> 12, ay = (line * (wave(way) >> 2)) >> 12;
+  fine = (40263680 / most(far, 6000)) >> 5;
+  const uint32_t side = fold ? 32768 : 65536;
+  now.name = ~name_[0][0];
+  for (int32_t n = 0; n < 17; n++) under(n, 0);
+  lens(name_[0][0]), lastX = -1;
+  Part some[16];
+  for (int32_t by = 0; by < H_; by += 4) {
+    const int32_t ny = by >> 2;
+    const uint32_t *const above = name_[ny & 1], *const below = name_[(ny + 1) & 1];
+    for (int32_t n = 0; n < 17; n++) under(n, ny + 1);
+    for (int32_t bx = 0; bx < W_; bx += 4) {  // four LEDs by four, and in them every lens that shows there
+      const int32_t nx = bx >> 2;
+      const uint32_t one = above[nx];
+      if (above[nx + 1] == one && below[nx] == one && below[nx + 1] == one) {
+        Part o;
+        part(o, one, nx, ny);
+        for (int32_t y = by; y < by + 4; y++) {
+          uint32_t at = o.at, take = o.take;
+          for (int32_t x = bx; x < bx + 4; x++, at += o.atX, take += o.takeX) dot(x, y, at, take, o.cold);
+          o.at += o.atY, o.atX += o.atXY, o.take += o.takeY, o.takeX += o.takeXY;
         }
-        cold = clip((d - WARM) >> 5, 0, COLD >> 5), focus = (most(0, 4096 - size(d - 4096)) * SHADE) >> 12;
+        continue;
       }
-      const int32_t X = (u & 65535) - 32768, Y = (v & 65535) - 32768, X2 = (X * X) >> 15, Y2 = (Y * Y) >> 15, r = X2 + Y2;
-      const int32_t m = (d * (base + ((rim * (rim < 0 ? r - ((X2 * Y2) >> 15) : r - ((((r >> 2) * (r >> 2)) >> 11) * 205 >> 10))) >> 15))) >> 12;
-      const int32_t mx = (m * ACROSS) >> 8, my = (m * ALONG) >> 8, bx = X + (((2 * size(X) - 32768 - X) * fold) >> 8), by = Y + (((2 * size(Y) - 32768 - Y) * fold) >> 8);
-      // where on the light it looks, and how much of the light it takes in
-      const int32_t fx = (((bx * wide) >> 18) * (mx >> 2)) >> 12, fy = (((by * tall) >> 18) * (my >> 2)) >> 12;
-      const int32_t ux = px - ((fx * cr - fy * sr) >> 10), uy = py - ((fx * sr + fy * cr) >> 10), vx = ux >> 4, vy = uy >> 4;
-      const int32_t p = (int32_t)(((uint32_t)ux * (uint32_t)ax + (uint32_t)uy * (uint32_t)ay + (uint32_t)vx * (uint32_t)vx * (uint32_t)cx + (uint32_t)vy * (uint32_t)vy * (uint32_t)cy + at) >> 16);
-      const int32_t g = least(65535, size(gx + ((cx * vx) >> 11)) + size(gy + ((cy * vy) >> 11)));
-      const int32_t h = clip((((g * ((most(size(4096 - mx), size(4096 - my)) + 2 * size(m - ((d * base) >> 12)) + ((m * fold) >> 8) + 1200) >> 6)) >> 6) * 26) >> 6, 40, 32767);
-      const int32_t dim = ((256 - least(DARK, (h * fine) >> 12)) * (256 - ((focus * ((Y + 32768) >> 8)) >> 8))) >> 8;
-      const uint8_t* const c = ink[least(511, ((upTo(p + h, all) - upTo(p - h, all)) / (2 * h) * dim) >> 9)];
-      const int32_t warm = 256 - cold;
-      PFCanvas::setPixel(x, y, (uint8_t)((c[0] * warm + c[3] * cold) >> 8), (uint8_t)((c[1] * warm + c[4] * cold) >> 8), (uint8_t)((c[2] * warm + c[5] * cold) >> 8));
+      const uint32_t* const cu0 = cu[ny & 1] + nx, * const cv0 = cv[ny & 1] + nx;
+      const uint32_t uX = (uint32_t)((int32_t)(cu0[1] - cu0[0]) >> 2), vX = (uint32_t)((int32_t)(cv0[1] - cv0[0]) >> 2), uY = (uint32_t)((int32_t)(cu[(ny + 1) & 1][nx] - cu0[0]) >> 2), vY = (uint32_t)((int32_t)(cv[(ny + 1) & 1][nx] - cv0[0]) >> 2);
+      int32_t got = 0;
+      const Part* o = some;
+      uint32_t u0 = 0, v0 = 0;
+      for (int32_t y = 0; y < 4; y++) {
+        uint32_t at = 0, take = 0, atX = 0, takeX = 0, u = cu0[0] + uY * (uint32_t)y, v = cv0[0] + vY * (uint32_t)y;
+        bool on = false;
+        for (int32_t x = 0; x < 4; x++, u += uX, v += vX) {
+          if (!got || u - u0 >= side || v - v0 >= side) {
+            const uint32_t i = (uint32_t)((int32_t)u >> 16), up = i * (uint32_t)BRICK, w = v + up, name = (i << 18) | ((w >> 16) << 2) | (fold ? ((u >> 15) & 1) | ((w >> 14) & 2) : 3u);
+            int32_t n = 0;
+            while (n < got && some[n].name != name) n++;
+            if (n == got) part(some[got++], name, nx, ny);
+            o = some + n, u0 = u & ~(side - 1), v0 = (w & ~(side - 1)) - up, on = false;
+          }
+          if (on) at += atX, take += takeX;
+          else {
+            const uint32_t X = (uint32_t)x, Y = (uint32_t)y;
+            atX = o->atX + o->atXY * Y, takeX = o->takeX + o->takeXY * Y, at = o->at + o->atY * Y + atX * X, take = o->take + o->takeY * Y + takeX * X, on = true;
+          }
+          dot(bx + x, by + y, at, take, o->cold);
+        }
+      }
     }
   }
   PFCanvas::present();
