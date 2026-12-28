@@ -38,8 +38,9 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { hash, loadPattern, loadPatternFile, loadPreset, PRESETS, run, type Pattern } from "./lab";
+import { hash, loadPattern, loadPatternFile, run, type Pattern } from "./lab";
 import { blit, column, image, leds, png, row, type Frame, type Image } from "./pictures";
+import { loadPreset, PRESETS } from "./presets";
 
 const FPS = 30;
 const fail = (message: string): never => {
