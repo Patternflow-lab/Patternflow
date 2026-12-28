@@ -45,7 +45,7 @@ constexpr uint8_t INK[5][18] = {  // the light of a grain from nothing to full, 
   {2, 4, 10, 22, 28, 46, 92, 108, 142, 158, 174, 204, 222, 230, 244, 255, 255, 255},
 };
 constexpr int32_t STOP[6] = {0, 60, 104, 146, 190, 256};
-constexpr int32_t RING[8] = {333, 190, 256, 160, 384, 205, 282, 170}, TONE[8] = {120, 430, 215, 560, 150, 360, 95, 470};  // how loud a reed rings and how much of the light it gets, eight of them in turn
+constexpr int32_t RING[8] = {333, 205, 256, 384, 282, 205, 170, 333}, TONE[8] = {110, 470, 330, 90, 160, 560, 400, 130};  // how loud a reed rings and how much of the light it gets, eight of them in turn. Two and two share a clamp, a dim one and a bright one
 constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256};
 
 float shakeK = 0.0f, pitchK = 2.0f, bendK = 0.0f, tintK = 0.06f;  // where the Lab opens them
@@ -54,8 +54,8 @@ static uint8_t* tile = nullptr;  // a tile of grain and how it turns into anothe
 static uint8_t sharp[H_ * T_];  // tonight's grain
 static uint16_t soft[2048], silk[128];  // the same half as sharp, and with hardly a grain left
 static uint8_t tint[768][3];
-static int16_t sin_[1024], lod[256], beam[GY * GX], sway[GY * GX], dealt[GY * GX];
-static int32_t reed[GY * GX], loud[264], tone[264];
+static int16_t sin_[1024], lod[256], ring[256], tone[256], beam[GY * GX], sway[GY * GX], dealt[GY * GX];
+static int32_t reed[GY * GX];
 static int32_t k_[4], now_[3], was_[3], way[4], since = 0, old = 0, step = 0;
 static uint32_t ms = 0, seed = 1;
 static int32_t acc = 0, lit = -1;
@@ -99,7 +99,7 @@ static void grain() {  // every point of a round pupil sends light at a phase of
 static void strike() {  // the reeds go on as they were until the blow gets there. It deals the light and the loudness out anew, and a dim reed comes up bright
   for (int32_t i = 0; i < 3; i++) was_[i] = now_[i];
   old = since, since = 0;
-  now_[0] = 6 + next(53), now_[1] = 12 + next(105), now_[2] = (was_[2] + 1 + 2 * next(4)) & 7;
+  now_[0] = 6 + next(53), now_[1] = 12 + next(105), now_[2] = (was_[2] + 64 + 128 * next(2)) & 255;
 }
 
 template <typename A>
@@ -144,7 +144,12 @@ void setup() {
   if (!seed) seed = 1;
   if (tile) grain();
   for (int32_t i = 0; i < 256; i++) lod[i] = (int16_t)(i < 60 ? i * 256 / 60 : least(512, 256 + (i - 60) * 256 / 110));  // from how far a place shakes to its blur. 256 is half as sharp, 512 is silk
-  for (int32_t i = 0; i < 4; i++) way[i] = i ? next(65536) : 6300 + next(14600);
+  for (int32_t i = 0; i < 256; i++) {  // 32 is a reed. Where two free ends meet, one runs into the other
+    const int32_t a = i >> 5, b = (a + (a & 1 ? 1 : 7)) & 7, d = (i & 31) * 2 + 1, u = a & 1 ? 64 - d : d, k = 128 + ((u * u * (192 - 2 * u)) >> 11);
+    ring[i] = (int16_t)((RING[a] * k + RING[b] * (256 - k)) >> 8), tone[i] = (int16_t)((TONE[a] * k + TONE[b] * (256 - k)) >> 8);
+  }
+  way[0] = next(2) ? 5200 : 21800, way[0] += next(5800);
+  for (int32_t i = 1; i < 4; i++) way[i] = next(65536);
   now_[0] = now_[1] = now_[2] = 0;
   acc = 0, lit = -1, first = true, since = 0, old = 0;
   ms = (uint32_t)next(1000000);
@@ -195,8 +200,8 @@ void draw() {
   if (!tile) { PFCanvas::present(); return; }
   if (k_[3] != lit) lit = k_[3], light();
   boil(), step = (step + 1) & 3;
-  const int32_t hard = 2800 + (k_[0] < 0 ? (k_[0] * 1900) >> 8 : ((k_[0] * k_[0]) >> 8) * 24), many = 380 + (k_[1] >> 2) + ((k_[1] * k_[1]) >> 10), bend = 92 + ((k_[2] * (k_[2] < 0 ? 92 : 164)) >> 8);  // 256 is one reed over the panel's height
-  const int32_t lean = way[0] + ((sine(slow(33, 1)) * 57) >> 8), cx = sine(lean + 16384), cy = sine(lean), on = (int32_t)((ms * 189u) >> 9) & 32767;
+  const int32_t hard = 2800 + (k_[0] < 0 ? (k_[0] * 1900) >> 8 : ((k_[0] * k_[0]) >> 8) * 24), many = 560 + (k_[1] >> 1) + ((k_[1] * k_[1] * 3) >> 11), bend = 104 + ((k_[2] * (k_[2] < 0 ? 104 : 240)) >> 8);  // 256 is one reed over the panel's height
+  const int32_t lean = way[0] + ((sine(slow(33, 1)) * 36) >> 8), cx = sine(lean + 16384), cy = sine(lean), on = (int32_t)((ms * 283u) >> 9) & 32767;
   const int32_t left = fall(since), had = fall(old + since), wide = slow(73, 2), close = slow(-113, 3);
   const int32_t bx = 32 + ((sine((int32_t)(ms * 3u)) * 3) >> 11), by = 64 + ((sine((int32_t)(ms * 2u + 9000u)) * 5) >> 11);
   for (int32_t j = 0; j < GY; j++) for (int32_t i = 0; i < GX; i++) {
@@ -206,13 +211,9 @@ void draw() {
     int32_t e = 0;
     if (here) e += 3072000 / (12000 + far * far) * left * here;
     if (here < 256) { const int32_t ere = away(was_, X, Y); e += 3072000 / (12000 + ere * ere) * had * (256 - here); }
-    sway[o] = (int16_t)(e >> 16), dealt[o] = (int16_t)here;
+    sway[o] = (int16_t)(((e >> 16) * hard) >> 8), dealt[o] = (int16_t)here;
     const int32_t p = X - bx, q = Y - by, m = most(0, 16384 - p * p * 2 - q * q) >> 6;  // the laser is brightest along its middle
     beam[o] = (int16_t)(40 + ((m * m * 330) >> 16));
-  }
-  for (int32_t f = 0; f <= 32; f++) for (int32_t i = 0; i < 8; i++) {  // from the old deal to the new
-    const int32_t a = (i + was_[2]) & 7, b = (i + now_[2]) & 7;
-    loud[f * 8 + i] = (hard * (RING[a] * (32 - f) + RING[b] * f)) >> 13, tone[f * 8 + i] = (TONE[a] * (32 - f) + TONE[b] * f) >> 5;
   }
   const bool still = since >= 920;  // the blow has been everywhere
 
@@ -245,10 +246,16 @@ void draw() {
       if (!still) d2 = mix(dealt + i);
       const int32_t t1 = t2 - t0, s1 = s2 - s0, b1 = b2 - b0, d1 = d2 - d0;
       for (int32_t end = x + 4, t = t0 * 4, w = s0 * 4, z = b0 * 4, d = d0 * 4; x < end; x++, t += t1, w += s1, z += b1, d += d1) {
-        const int32_t which = ((t >> 16) & 7) + (d >> 7) * 8, r = lod[least(255, (((t >> 8) & 255) * ((w * loud[which]) >> 12)) >> 9)];  // a reed is held along one edge, and shakes more the farther from it
+        const int32_t n = ((t >> 11) + now_[2]) & 255;
+        int32_t loud = ring[n], share = tone[n];
+        if (d < 4096) {  // the blow is not all the way here yet
+          const int32_t o = ((t >> 11) + was_[2]) & 255;
+          loud += ((ring[o] - loud) * (4096 - d)) >> 12, share += ((tone[o] - share) * (4096 - d)) >> 12;
+        }
+        const int32_t r = lod[least(255, ((abs((t & 131071) - 65536) >> 8) * ((w * loud) >> 12)) >> 9)];  // a reed is held along one edge, and shakes more the farther from it
         const int32_t* const* const l = is + (r >> 8);
         const int32_t a = l[0][x], e = a + (((l[1][x] - a) * (r & 255)) >> 8);
-        const uint8_t* const p = tint[least(767, (((e * z) >> 12) * tone[which]) >> 13)];
+        const uint8_t* const p = tint[least(767, (((e * z) >> 12) * share) >> 13)];
         PFCanvas::setPixel(x, y, p[0], p[1], p[2]);
       }
     }

@@ -27,7 +27,7 @@ const INK = [ // the light of a grain from nothing to full, at the stops below
   2, 4, 10, 22, 28, 46, 92, 108, 142, 158, 174, 204, 222, 230, 244, 255, 255, 255,
 ];
 const STOP = [0, 60, 104, 146, 190, 256];
-const RING = [333, 190, 256, 160, 384, 205, 282, 170], TONE = [120, 430, 215, 560, 150, 360, 95, 470]; // how loud a reed rings and how much of the light it gets, eight of them in turn
+const RING = [333, 205, 256, 384, 282, 205, 170, 333], TONE = [110, 470, 330, 90, 160, 560, 400, 130]; // how loud a reed rings and how much of the light it gets, eight of them in turn. Two and two share a clamp, a dim one and a bright one
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
@@ -39,14 +39,18 @@ export function setup(params) {
     acc: 0, ms: 0, k: ints(4), first: 1, lit: -1, seed: 1, since: 0, old: 0, step: 0, sin: ints(1024),
     M: new Uint8Array(T * T), P: new Int8Array(T * T), Q: new Int8Array(T * T), // a tile of grain, and how it turns into another
     L: [0, 1, 3].map((l) => new Uint16Array((T * 2 * T) >> (2 * l))), row: [0, 1, 2, 3].map(() => ints(W)), // tonight's grain, the same half as sharp, and silk
-    tint: new Uint8Array(2304), lod: ints(256), reed: ints(GX * GY), sway: ints(GX * GY), dealt: ints(GX * GY), loud: ints(264), tone: ints(264), beam: ints(GX * GY),
+    tint: new Uint8Array(2304), lod: ints(256), reed: ints(GX * GY), sway: ints(GX * GY), dealt: ints(GX * GY), ring: ints(256), tone: ints(256), beam: ints(GX * GY),
     now: [0, 0, 0], was: [0, 0, 0], way: [0, 0, 0, 0],
   };
   for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[(512 + i) & 1023] = s.sin[(1024 - i) & 1023] = -v; }
   s.seed = (Math.floor(Math.random() * 4294967296) | 0) || 1;
   grain(s);
   for (let i = 0; i < 256; i++) s.lod[i] = i < 60 ? div(i * 256, 60) : Math.min(512, 256 + div((i - 60) * 256, 110)); // from how far a place shakes to its blur. 256 is half as sharp, 512 is silk
-  for (let i = 0; i < 4; i++) s.way[i] = i ? next(s, 65536) : 6300 + next(s, 14600);
+  for (let i = 0; i < 256; i++) { // 32 is a reed. Where two free ends meet, one runs into the other
+    const a = i >> 5, b = (a + (a & 1 ? 1 : 7)) & 7, d = (i & 31) * 2 + 1, u = a & 1 ? 64 - d : d, k = 128 + (u * u * (192 - 2 * u) >> 11);
+    s.ring[i] = (RING[a] * k + RING[b] * (256 - k)) >> 8, s.tone[i] = (TONE[a] * k + TONE[b] * (256 - k)) >> 8;
+  }
+  for (let i = 0; i < 4; i++) s.way[i] = i ? next(s, 65536) : (next(s, 2) ? 5200 : 21800) + next(s, 5800);
   s.ms = next(s, 1000000);
   strike(s), strike(s), s.since = 600;
   for (s.step = 0; s.step < 4; s.step++) boil(s);
@@ -75,7 +79,7 @@ function grain(s) { // every point of a round pupil sends light at a phase of it
 function strike(s) { // the reeds go on as they were until the blow gets there. It deals the light and the loudness out anew, and a dim reed comes up bright
   for (let i = 0; i < 3; i++) s.was[i] = s.now[i];
   s.old = s.since, s.since = 0;
-  s.now[0] = 6 + next(s, 53), s.now[1] = 12 + next(s, 105), s.now[2] = (s.was[2] + 1 + 2 * next(s, 4)) & 7;
+  s.now[0] = 6 + next(s, 53), s.now[1] = 12 + next(s, 105), s.now[2] = (s.was[2] + 64 + 128 * next(s, 2)) & 255;
 }
 export function update(dt, input, params) {
   if (!params.st) setup(params);
@@ -128,12 +132,12 @@ function halve(A, B, n, m) { // n by m, from twice that
   }
 }
 export function draw(display, params) {
-  const s = params.st, { L, lod, reed, sway, dealt, loud, tone, beam, tint, row, way, now, was } = s;
+  const s = params.st, { L, lod, reed, sway, dealt, ring, tone, beam, tint, row, way, now, was } = s;
   if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
   boil(s), s.step = (s.step + 1) & 3;
   const slow = (k, n) => (Math.imul(s.ms, k) >>> 6) + way[n];
-  const hard = 2800 + (s.k[0] < 0 ? s.k[0] * 1900 >> 8 : (s.k[0] * s.k[0] >> 8) * 24), many = 380 + (s.k[1] >> 2) + (s.k[1] * s.k[1] >> 10), bend = 92 + ((s.k[2] * (s.k[2] < 0 ? 92 : 164)) >> 8); // 256 is one reed over the panel's height
-  const lean = way[0] + (sine(s, slow(33, 1)) * 57 >> 8), cx = sine(s, lean + 16384), cy = sine(s, lean), on = (Math.imul(s.ms, 189) >>> 9) & 32767;
+  const hard = 2800 + (s.k[0] < 0 ? s.k[0] * 1900 >> 8 : (s.k[0] * s.k[0] >> 8) * 24), many = 560 + (s.k[1] >> 1) + (s.k[1] * s.k[1] * 3 >> 11), bend = 104 + ((s.k[2] * (s.k[2] < 0 ? 104 : 240)) >> 8); // 256 is one reed over the panel's height
+  const lean = way[0] + (sine(s, slow(33, 1)) * 36 >> 8), cx = sine(s, lean + 16384), cy = sine(s, lean), on = (Math.imul(s.ms, 283) >>> 9) & 32767;
   const left = fall(s.since), had = fall(s.old + s.since);
   const bx = 32 + (sine(s, Math.imul(s.ms, 3)) * 3 >> 11), by = 64 + (sine(s, Math.imul(s.ms, 2) + 9000) * 5 >> 11);
   for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
@@ -141,13 +145,9 @@ export function draw(display, params) {
     reed[j * GX + i] = (u * many >> 10) + ((sine(s, slow(73, 2) + ((v * 53 + u * 20) >> 4)) * 7 + sine(s, slow(-113, 3) + ((v * 93 - u * 51) >> 4)) * 3) * bend >> 13) + on; // 4096 is a reed
     const away = (of) => { const dx = Math.abs(X - of[0]), dy = Math.abs(Y - of[1]); return Math.max(dx, dy) + (Math.min(dx, dy) * 3 >> 3); };
     const far = away(now), ere = away(was), here = clip(s.since - far * 5, 0, 256); // the blow runs out at 200 LEDs a second
-    sway[j * GX + i] = (div(3072000, 12000 + far * far) * left * here + div(3072000, 12000 + ere * ere) * had * (256 - here)) >> 16, dealt[j * GX + i] = here;
+    sway[j * GX + i] = (div(3072000, 12000 + far * far) * left * here + div(3072000, 12000 + ere * ere) * had * (256 - here) >> 16) * hard >> 8, dealt[j * GX + i] = here;
     const p = X - bx, q = Y - by, m = Math.max(0, 16384 - p * p * 2 - q * q) >> 6; // the laser is brightest along its middle
     beam[j * GX + i] = 40 + (m * m * 330 >> 16);
-  }
-  for (let f = 0; f <= 32; f++) for (let i = 0; i < 8; i++) { // from the old deal to the new
-    const a = (i + was[2]) & 7, b = (i + now[2]) & 7;
-    loud[f * 8 + i] = hard * (RING[a] * (32 - f) + RING[b] * f) >> 13, tone[f * 8 + i] = (TONE[a] * (32 - f) + TONE[b] * f) >> 5;
   }
   for (let y = 0; y < H; y++) {
     const j = (y >> 2) * GX, g = y & 3, near = (v, n) => ((v >> 1) + (v & 1 ? 1 : -1)) & (n - 1), c = y * 32 - 112, S = L[2];
@@ -159,9 +159,9 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) {
       const i = j + (x >> 2), h = x & 3;
       const mix = (of) => (of[i] * (4 - g) + of[i + GX] * g) * (4 - h) + (of[i + 1] * (4 - g) + of[i + 1 + GX] * g) * h;
-      const t = mix(reed), which = ((t >> 16) & 7) + (mix(dealt) >> 7) * 8; // a reed is held along one edge, and shakes more the farther from it
-      const r = lod[Math.min(255, (((t >> 8) & 255) * (mix(sway) * loud[which] >> 12)) >> 9)], a = row[r >> 8][x];
-      const e = Math.min(767, (((a + (((row[(r >> 8) + 1][x] - a) * (r & 255)) >> 8)) * mix(beam) >> 12) * tone[which]) >> 13) * 3;
+      const t = mix(reed), n = mix(dealt), deal = (of) => { const a = of[((t >> 11) + now[2]) & 255]; return a + (((of[((t >> 11) + was[2]) & 255] - a) * (4096 - n)) >> 12); };
+      const r = lod[Math.min(255, ((Math.abs((t & 131071) - 65536) >> 8) * (mix(sway) * deal(ring) >> 12)) >> 9)], a = row[r >> 8][x]; // a reed is held along one edge, and shakes more the farther from it
+      const e = Math.min(767, (((a + (((row[(r >> 8) + 1][x] - a) * (r & 255)) >> 8)) * mix(beam) >> 12) * deal(tone)) >> 13) * 3;
       display.setPixel(x, y, tint[e], tint[e + 1], tint[e + 2]);
     }
   }
