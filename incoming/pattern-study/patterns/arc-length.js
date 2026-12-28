@@ -1,51 +1,52 @@
 // ===== Patternflow pattern =====
 // Title:   Arc Length
 // Family:  onelongline
-// Idea:    The panel is one unbroken line of 8192 LEDs that closes on itself, folded into squares within squares. Pieces of light run along the line and nowhere else. Eight movers go round it for ever, and each takes up every lit LED it meets and puts it down in the first dark places after, so a piece goes forward by its own length each time. The long ones are fast and pass through the short ones, and come out whole
+// Idea:    The panel is one line of 8192 LEDs, folded up and down in columns and the columns laid in rows of uneven height, to the right through one row and to the left through the next. Pieces of light run along the line and nowhere else, so a piece that stands as a tall slab in a high row draws out into a long beam when it turns into a thin one. Eight movers go round for ever. Each takes up the lit LEDs it meets, as many as it can carry, and puts them down in the first dark places after. The longer pieces are the faster, pass through the shorter ones, and come out whole
 // Author:  patternflow-lab
 // Date:    2026-12-28
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 756, sheet 758; the box and ball system of Takahashi and Satsuma for the pieces and Hilbert's curve for the folding (both from memory)
+// Lineage: original, pattern round 756, sheet 758; the box and ball system of Takahashi and Satsuma, with movers that can only carry so much, for the pieces (from memory)
 // Round:   758
 // ===============================
 // @matrix 64x128
 // @knobs Fold=-1..1, Pieces=0..4, Trail=-1..1, Tint=0..1
 // Buttons: K1 tap gathers all the light into one long piece
 //
-// Knob 1: how often the line is folded. All the way down it runs up and down the panel and the pieces are upright bars, and all the way up it is folded down to four LEDs and they are clusters. It opens with some squares folded further than others
-// Knob 2: how many pieces the same light is in, from one to about seventy. It opens at ten
-// Knob 3: how long an LED keeps glowing once the light has moved on. All the way down not at all, and all the way up most of the panel never goes dark
-// Knob 4: the light, from what is left behind to what has just been put down. Cobalt to ice, leaf to lime, indigo to orange, violet to rose, and white alone
+// Knob 1: how many rows the line is folded into. All the way down there is one and the pieces are bars as tall as the panel, and all the way up there are eleven and they are beams that shuttle left and right. It opens at three
+// Knob 2: how many pieces the same light is in, from one to thirty. It opens at five
+// Knob 3: how long an LED keeps glowing once the light has moved on. All the way down not at all, and all the way up the whole way it has come is still to be seen
+// Knob 4: the light, and what it leaves behind it. Amber and ultramarine, ice and violet, coral and teal, lime and blue, white and blue
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
-const W = 64, H = 128, N = 8192, MOVERS = 8, LIT = 8192, HOLD = 116, LEFT = 80, HOLDS = 260, ROWS = 11, TOTAL = 2100;
-const STOP = [0, 30, 80, 116, 180, 255]; // an LED is at 255 as the light is put down, stays at 150 while it is there and goes to nothing after
-const LIGHT = [
-  0, 0, 0, 10, 3, 0, 58, 17, 0, 190, 80, 0, 255, 164, 34, 255, 246, 222,
-  0, 0, 0, 0, 1, 16, 0, 8, 72, 0, 58, 196, 40, 166, 255, 236, 250, 255,
-  0, 0, 0, 1, 0, 18, 6, 4, 84, 206, 26, 8, 255, 130, 44, 255, 242, 216,
-  0, 0, 0, 3, 0, 14, 20, 0, 68, 92, 16, 206, 206, 104, 255, 252, 238, 255,
-  0, 0, 0, 3, 3, 4, 20, 20, 24, 84, 84, 90, 190, 188, 186, 255, 252, 244,
+const W = 64, H = 128, N = 8192, MOVERS = 8, LIT = 8192, HOLD = 116, LEFT = 80, CARRY = 260, ROWS = 11, TOTAL = 2100;
+const STOP = [0, 30, 80, 116, 180, 255]; // an LED is at 255 as the light is put down, is let down to 116 while it is there and goes to nothing after
+const LIGHT = [ // for each tint, what those six are
+  0, 0, 0, 0, 0, 34, 16, 8, 118, 196, 84, 0, 255, 168, 36, 255, 246, 222,
+  0, 0, 0, 12, 0, 26, 52, 0, 96, 0, 96, 206, 80, 206, 255, 240, 252, 255,
+  0, 0, 0, 0, 10, 16, 0, 46, 62, 206, 30, 60, 255, 132, 120, 255, 240, 232,
+  0, 0, 0, 0, 2, 30, 0, 18, 104, 96, 170, 0, 206, 246, 70, 252, 255, 226,
+  0, 0, 0, 0, 2, 30, 6, 14, 96, 120, 120, 132, 206, 204, 206, 255, 252, 244,
 ];
-const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256], MANY = [2, 4, 8, 17, 36];
-const SHARE = [16, 28, 44, 70, 120, 220, 450, 1100]; // eight sizes of piece, 256 for the middling one. They add up to eight of those
-const FADE = [2600, 400, 110, 40, 14]; // how fast the glow goes, in steps a second
+const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256], MANY = [1, 3, 5, 12, 30];
+const SHARE = [24, 66, 140, 330, 720]; // five sizes of piece, 256 for the mean
+const FADE = [2600, 300, 80, 32, 12]; // how fast the glow goes, in steps a second
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const ints = (n) => new Int32Array(n);
 const draw16 = (s) => { s.dice = (Math.imul(s.dice, 1664525) + 1013904223) >>> 0; return s.dice >>> 16; };
 export function setup(params) {
-  const s = params.st = { line: new Uint16Array(N), glow: new Uint8Array(N), ink: ints(256), at: ints(MOVERS), load: ints(MOVERS), order: ints(8), edge: ints(ROWS + 1), k: ints(4), first: 1, lit: -1, fold: 0, bent: -1, seed: 0, down: 0, dice: 0, us: 0, walk: 0, hot: 0, cold: 0, turn: 0, deal: 0, who: 0, run: 0, gap: 0, haul: 0, soon: 15000, tick: 0, beat: 400 };
+  const s = params.st = { line: new Uint16Array(N), glow: new Uint8Array(N), ink: ints(256), at: ints(MOVERS), load: ints(MOVERS), order: ints(5), edge: ints(ROWS + 1), k: ints(4), first: 1, lit: -1, fold: 0, bent: -1, seed: 0, down: 0, dice: 0, us: 0, walk: 0, hot: 0, cold: 0, turn: 0, deal: 0, who: 0, run: 0, gap: 0, haul: 0, soon: 15000, tick: 0, beat: 400 };
   s.dice = Math.floor(Math.random() * 4294967296) >>> 0;
-  s.seed = draw16(s), s.down = (draw16(s) & 127) * W;
-  for (let i = 0; i < 8; i++) s.order[i] = i, s.at[i] = i * (N / MOVERS);
+  s.seed = draw16(s), s.down = draw16(s) & 127;
+  for (let i = 0; i < 5; i++) s.order[i] = i;
+  for (let i = 0; i < MOVERS; i++) s.at[i] = i * (N / MOVERS);
 }
-const sine = (s, a) => { const x = a & 511, v = x < 256 ? x : 512 - x; return ((v * v * (768 - 2 * v)) >> 16) - 128; }; // -128 to 128 and back, 512 a turn
+const sway = (a) => { const x = a & 511, v = x < 256 ? x : 512 - x; return ((v * v * (768 - 2 * v)) >> 16) - 128; }; // -128 to 128 and back, 512 a turn
 function lay(s) { // the line goes up and down in columns, to the right through one row of them and to the left through the next
   let sum = 0;
   for (let k = 0; k < ROWS; k++) {
-    const in_ = clip(s.fold - k * 256, 0, 256), r = Math.imul((k + 1) * 40503 + s.seed, 0x9E3779B1) >>> 16;
-    sum += (in_ * (168 + sine(s, (r >> 7) + ((s.tick * (5 + (r & 3))) >> 1)))) >> 6, s.edge[k + 1] = sum;
+    const part = clip(s.fold - k * 256, 0, 256), r = Math.imul((k + 1) * 40503 + s.seed, 0x9E3779B1) >>> 16;
+    sum += (part * (168 + sway((r >> 7) + ((s.tick * (5 + (r & 3))) >> 1)))) >> 6, s.edge[k + 1] = sum;
   }
   for (let k = 0, d = 0; k < ROWS; k++) {
     const top = div(s.edge[k] * H, sum), h = div(s.edge[k + 1] * H, sum) - top;
@@ -53,10 +54,10 @@ function lay(s) { // the line goes up and down in columns, to the right through 
   }
 }
 function next(s) { // the next piece to lay down and the dark after it
-  if (!s.turn) for (let i = 7; i > 0; i--) { const j = draw16(s) % (i + 1), t = s.order[i]; s.order[i] = s.order[j], s.order[j] = t; }
+  if (!s.turn) for (let i = 4; i > 0; i--) { const j = draw16(s) % (i + 1), t = s.order[i]; s.order[i] = s.order[j], s.order[j] = t; }
   const i = Math.min(3, s.k[1] >> 8), many = MANY[i] * 256 + (MANY[i + 1] - MANY[i]) * (s.k[1] - i * 256);
   const mean = div(TOTAL * 256, many), dark = div((N - TOTAL) * 256, many), odd = clip((many - 256) >> 2, 0, 256);
-  s.run = Math.max(2, (mean * (256 + (((SHARE[s.order[s.turn]] - 256) * odd) >> 8))) >> 8), s.turn = (s.turn + 1) & 7;
+  s.run = Math.max(2, (mean * (256 + (((SHARE[s.order[s.turn]] - 256) * odd) >> 8))) >> 8), s.turn = (s.turn + 1) % 5;
   s.gap = s.run + (((dark - mean) * (256 + ((((draw16(s) >> 7) - 256) * odd) >> 9))) >> 8);
 }
 const bright = (have) => Math.min(255, HOLD + 24 + (have >> 1)); // how an LED comes on, by how much is still to be put down, so that only a long piece is white
@@ -70,7 +71,7 @@ function walk(s, n) { // every mover goes n LEDs along the line. It takes up wha
         if (!s.run && !s.gap) next(s);
         if (s.run) { s.run--; if (!(c & LIT)) line[d] = c | LIT, glow[c] = bright(s.run); } else s.gap--, line[d] = c & 8191;
         have = 0, s.deal--;
-      } else if (c & LIT) { if (have < HOLDS || s.haul) line[d] = c & 8191, have++; }
+      } else if (c & LIT) { if (have < CARRY || s.haul) line[d] = c & 8191, have++; }
       else if (have && !s.haul) line[d] = c | LIT, glow[c] = bright(have--);
     }
     at[m] = d, load[m] = have;
@@ -89,7 +90,7 @@ function deal(s) {
   s.deal = N;
 }
 function step(s, d) { // d thousandths of a second
-  s.walk += d * 2600; // so eight movers pass an LED two and a half times a second, and it cannot flash faster than that
+  s.walk += d * 2600; // so eight movers pass an LED two and a half times a second, and it cannot come on more often than that
   const n = div(s.walk, 1000);
   s.walk -= n * 1000, go(s, n);
   const z = s.k[2] + 256, i = Math.min(3, z >> 7);
@@ -108,7 +109,7 @@ export function update(dt, input, params) {
   s.us += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   const d = div(s.us, 1000);
   s.us -= d * 1000;
-  if ((s.beat -= d) < 0) s.beat += 400, s.bent = -1, s.down += s.tick++ & 1 ? W : 0;
+  if ((s.beat -= d) < 0) s.beat += 400, s.bent = -1, s.down += s.tick++ & 1;
   s.fold = 720 + ((s.k[0] * (s.k[0] < 0 ? 464 : 2096)) >> 8);
   if (s.fold !== s.bent) s.bent = s.fold, lay(s);
   if (first) { s.first = 0, deal(s); for (let i = 0; i < 130; i++) step(s, 33); }
