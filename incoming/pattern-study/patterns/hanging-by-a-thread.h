@@ -32,7 +32,7 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, MID = 2016;  // a tick is in microseconds, 60 a second; lengths are 64ths of an LED
 constexpr int32_t MOST = 7, MANY[5] = {2, 3, 5, 6, 7}, SIZE = 25 * 64, OUT = 11 * 64, TOP = 40 * 64, END = 122 * 64;  // bands, how many at each stop of the second knob, half the ball, how far outside the panel they are tied, how high the first is and how low the ball may pull one
-constexpr int32_t NONE = 30000, PULL = 2800, KICK = 5000, PEAK = 8 * 64, WHOLE = 1 << 14, LOOK_ = 42 * 64;  // no band in this column, how hard the ball is pulled down, how hard it drops when one snaps, how high that one lashes, a ground that covers everything, and how far below its middle the ball looks
+constexpr int32_t NONE = 30000, PULL = 2800, KICK = 5000, PEAK = 8 * 64, WHOLE = 1 << 14, LOOK_ = 42 * 64, RIM = 1632 * 1632, CORE = RIM - 209716;  // no band in this column, how hard the ball is pulled down, how hard it drops when one snaps, how high that one lashes, a ground that covers everything, how far below its middle the ball looks, and how far it reaches and is certainly solid, squared
 constexpr int32_t LOOKS = 5, TONES = 8;
 constexpr uint32_t WHITE_ = 0xffffff, EDGE = 0x140c28;
 constexpr uint32_t PAINT[LOOKS * TONES] = {  // eight a look: one is the ground, the others are bands
@@ -227,11 +227,12 @@ void draw() {
   const uint32_t was = paint[old_], full = paint[new_], was_ = sky(was), full_ = sky(full);
   const bool opening = ring < WHOLE;
   const int32_t in = ring > 31 ? (ring - 31) * (ring - 31) : 0, out = (ring + 32) * (ring + 32), rim = (ring + 1) * (ring + 1);
-  uint32_t before[H_], after[H_], ink[MOST], lit[MOST], dim[MOST], col[H_];
+  uint32_t before[H_], after[H_], above[2][231], ink[MOST], lit[MOST], dim[MOST], col[H_];
+  for (int32_t i = 0; i <= 230; i++) above[0][i] = mix(full, full_, i), above[1][i] = mix(was, was_, i);  // the sky as the glass has it
   for (int32_t y = 0; y < H_; y++) { const int32_t f = clip(270 - (y * 90 >> 6), 70, 256); before[y] = mix(was, was_, f), after[y] = mix(full, full_, f); }
   for (int32_t i = 0; i < MOST; i++) hang(i), ink[i] = mix(paint[band[i].tone], WHITE_, band[i].on == 1 ? band[i].pale : 0), lit[i] = mix(ink[i], WHITE_, 30), dim[i] = mix(paint[band[i].tone], 0x300030, 30);
   for (int32_t x = 0; x < W_; x++) {
-    const int32_t X = x * 64, rx = X - ox, d = X - bx, inner = (SIZE - 31) * (SIZE - 31) - 1 - d * d;
+    const int32_t X = x * 64, rx = X - ox, d = X - bx, inner = CORE - d * d;
     int32_t hide0 = H_, hide1 = H_;  // the rows of this column that the ball covers for certain. Nothing behind it is drawn there
     if (inner >= 0) { const int32_t h = root(inner); hide0 = clip((by - h + 63) >> 6, 0, H_), hide1 = clip(((by + h) >> 6) + 1, hide0, H_); }
     const auto ground = [&](int32_t y0, int32_t y1) {
@@ -262,22 +263,25 @@ void draw() {
       const int32_t SX = clip(bx - ((d * 400) >> 8), 0, 4032), sx = SX >> 6, qx = (SX - ox) * (SX - ox), a = d + 630;
       int32_t seen = 0, sh[MOST], sc[MOST], sf[MOST];
       uint32_t si[MOST];
-      for (int32_t i = 0; i < MOST; i++) if (band[i].on == 1 && high[i][sx] != NONE) sh[seen] = high[i][sx], sc[seen] = thin_[i][sx], sf[seen] = fat[i][sx] + 50, si[seen++] = ink[i];
+      for (int32_t i = 0; i < MOST; i++) if (band[i].on == 1 && high[i][sx] != NONE) sh[seen] = high[i][sx], sc[seen] = thin_[i][sx], sf[seen] = fat[i][sx] + 40, si[seen++] = ink[i];
       for (int32_t y = most_(0, (by - SIZE) >> 6), y1 = least(H_ - 1, (by + SIZE + 63) >> 6); y <= y1; y++) {
-        const int32_t e = y * 64 - by, far = root(d * d + e * e), v = clip(SIZE + 32 - far, 0, 64) * 4;
+        const int32_t e = y * 64 - by, n = d * d + e * e, v = clip(((RIM - n) * 5) >> 12, 0, 256);  // n is how far from the middle, squared, and so are the rest of them. There is no root to take
         if (!v) continue;
-        const int32_t Y = by + LOOK_ - ((e * (480 + ((far * far) >> 13))) >> 8), up = clip(110 - (Y >> 5), 0, 230);
-        uint32_t tone = opening && qx + (Y - oy) * (Y - oy) >= rim ? mix(was, was_, up) : mix(full, full_, up);
-        for (int32_t i = 0; i < seen; i++) { const int32_t f = clip(sf[i] - mag(((Y - sh[i]) * sc[i]) >> 8), 0, 85) * 3; if (f) tone = mix(tone, si[i], f); }
-        const int32_t shade = clip(((far - 1180) * 5) >> 3, 0, 256);
-        if (haste) tone = mix(tone, full, haste);
-        tone = mix(tone, EDGE, clip(((shade * shade) >> 8) + 24, 0, 235 - haste));
-        if (e > 0) {  // light gathers at the bottom of it
-          const int32_t n = d * d + (e + 430) * (e + 430);
-          if (n >= 1501 * 1501) { const int32_t low = root(n) - 1500; tone = mix(tone, WHITE_, ((clip(low, 0, 150) - clip((far - 1360) * 2, 0, clip(low, 0, 150))) * (200 - haste)) >> 8); }
+        const int32_t Y = by + LOOK_ - ((e * (480 + (n >> 13))) >> 8);
+        uint32_t tone = above[opening && qx + (Y - oy) * (Y - oy) >= rim][clip(110 - (Y >> 5), 0, 230)];
+        for (int32_t i = 0; i < seen; i++) {
+          const int32_t f = sf[i] - mag(((Y - sh[i]) * sc[i]) >> 8);
+          if (f >= 64) tone = si[i];
+          else if (f > 0) tone = mix(tone, si[i], f * 4);
         }
-        const int32_t b = e + 780, w = (a * 3 - b * 2) >> 2, l = (a * 2 + b * 3) >> 2, n = w * w + l * l * 5;
-        if (n < 390 * 390) tone = mix(tone, WHITE_, clip(390 - root(n), 0, 64) * 4);
+        if (haste) tone = mix(tone, full, haste);
+        if (n > 1180 * 1180) { const int32_t shade = least((n - 1180 * 1180) >> 12, 256); tone = mix(tone, EDGE, least((shade * shade) >> 8, 235 - haste)); }
+        if (e > 0) {  // light gathers at the bottom of it
+          const int32_t low = clip((d * d + (e + 430) * (e + 430) - 1500 * 1500) >> 11, 0, 150);
+          if (low) tone = mix(tone, WHITE_, ((low - clip((n - 1360 * 1360) >> 10, 0, low)) * (200 - haste)) >> 8);
+        }
+        const int32_t b = e + 780, w = (a * 3 - b * 2) >> 2, l = (a * 2 + b * 3) >> 2, g = 390 * 390 - w * w - l * l * 5;
+        if (g > 0) tone = mix(tone, WHITE_, least(g >> 7, 256));
         if (free_) tone = mix(tone, full, free_);
         col[y] = v == 256 ? tone : mix(col[y], tone, v);
       }
