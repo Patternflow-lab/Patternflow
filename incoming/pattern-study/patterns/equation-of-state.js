@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Equation of State
 // Family:  gaslaw
-// Idea:    Every room on the panel holds the same amount of light, and light has weight. A room that is squeezed burns, a room that is let out goes nearly black, and where a room leans the light runs down to one side and a colder light rises to the other. The walls are pushed about by what is in the rooms, and now and then the tightest one bursts open and shoves all the rest
+// Idea:    Every room on the panel holds the same amount of light, and light has weight. A room that is squeezed burns, a room that is let out goes nearly black, and where a room leans the light runs down to one side and a colder light rises to the other. The walls are pushed about by what is in the rooms and never stand quite straight, and now and then the tightest room bursts open and shoves all the rest
 // Author:  patternflow-lab
 // Date:    2026-12-28
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -12,22 +12,22 @@
 // @knobs Lean=-1..1, Rooms=0..4, Push=-1..1, Tint=0..1
 // Buttons: K1 tap bursts the tightest room open
 //
-// Knob 1: how steeply the rooms lean. All the way down every room is one flat light, and all the way up the light is pressed into the edges and the rest is black
-// Knob 2: how many rooms there are, from two to thirty-two. It opens at ten
-// Knob 3: how hard the rooms push. All the way down they are all but the same size and hardly stir, and all the way up some are slits and some take most of the panel
-// Knob 4: the two lights, heavy and cold. Ember and night blue, rose and sea green, gold and violet, lime and ink, and white alone
+// Knob 1: how steeply the rooms lean. All the way down every room is nearly one flat light, and all the way up the light is pressed into the edges and the rest is black
+// Knob 2: how many rooms there are, from two to twenty-five. It opens at eight
+// Knob 3: how hard the rooms push. All the way down they are all but the same size and hardly stir, and all the way up some are slits and some take most of the panel. It opens with a third of that
+// Knob 4: the two lights, heavy and cold. Brass and emerald, bone and cobalt, coral and violet, cream and wine, and white alone
 //
-// Everything after setup() is whole numbers, and firmware does the same sums.
+// Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, CUTS = 32, NODES = 64;
 const STOP = [-20480, -9011, -3686, 0, 3277, 6963, 11878]; // how dense, as a natural log, 4096 to one
 const LIGHT = [ // the heavy light and the cold one, from next to nothing to its hottest
-  0, 0, 0, 0, 0, 0, 6, 0, 0, 26, 2, 4, 150, 18, 10, 255, 104, 24, 255, 238, 204, 0, 0, 0, 0, 0, 8, 0, 4, 34, 2, 14, 84, 0, 46, 160, 14, 104, 220, 110, 190, 255,
-  0, 0, 0, 0, 0, 0, 8, 0, 2, 30, 0, 14, 170, 8, 50, 255, 100, 84, 255, 240, 215, 0, 0, 0, 0, 4, 6, 0, 16, 26, 0, 40, 56, 0, 90, 104, 20, 170, 160, 150, 240, 210,
-  0, 0, 0, 2, 0, 0, 14, 5, 0, 44, 20, 0, 170, 90, 0, 255, 190, 40, 255, 246, 204, 0, 0, 0, 3, 0, 10, 14, 0, 38, 36, 4, 90, 80, 20, 180, 140, 80, 250, 200, 180, 255,
-  0, 0, 0, 0, 2, 0, 4, 12, 0, 16, 40, 0, 80, 150, 0, 190, 240, 40, 246, 255, 206, 0, 0, 0, 0, 0, 8, 0, 6, 30, 0, 18, 64, 0, 56, 130, 10, 120, 200, 120, 210, 255,
+  0, 0, 0, 0, 0, 0, 7, 3, 0, 30, 13, 2, 156, 82, 16, 255, 178, 72, 255, 248, 222, 0, 0, 0, 0, 4, 3, 0, 18, 13, 0, 50, 36, 0, 102, 70, 20, 176, 118, 150, 240, 190,
+  0, 0, 0, 0, 0, 0, 5, 3, 2, 22, 14, 10, 132, 96, 74, 244, 204, 164, 255, 250, 238, 0, 0, 0, 0, 0, 8, 0, 2, 36, 0, 10, 92, 0, 36, 172, 22, 88, 240, 120, 178, 255,
+  0, 0, 0, 0, 0, 0, 8, 0, 3, 30, 2, 12, 170, 18, 46, 255, 116, 92, 255, 240, 218, 0, 0, 0, 3, 0, 8, 14, 0, 34, 38, 2, 84, 70, 16, 150, 116, 66, 230, 192, 166, 255,
+  0, 0, 0, 0, 0, 0, 5, 4, 2, 22, 16, 9, 128, 98, 66, 244, 208, 156, 255, 250, 236, 0, 0, 0, 5, 0, 2, 24, 0, 8, 64, 0, 22, 132, 2, 44, 214, 24, 80, 255, 120, 150,
   0, 0, 0, 1, 1, 1, 8, 8, 9, 26, 26, 28, 110, 110, 114, 210, 208, 204, 255, 252, 244, 0, 0, 0, 0, 0, 0, 4, 4, 5, 14, 14, 16, 40, 40, 44, 90, 90, 96, 170, 170, 178,
 ];
-const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256], MANY = [1, 4, 9, 17, 31];
+const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256], MANY = [1, 3, 7, 14, 24];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const ints = (n) => new Int32Array(n);
@@ -37,11 +37,20 @@ const sine = (s, a) => s.sin[(a >> 6) & 1023]; // 16384 is one
 const draw16 = (s) => { s.dice = (Math.imul(s.dice, 1664525) + 1013904223) >>> 0; return s.dice >>> 16; };
 export function setup(params) {
   const s = params.st = { acc: 0, ms: 0, k: ints(4), first: 1, lit: -1, dice: 0, wait: 1500, swap: 5200, gone: 0, sin: ints(1024), ln: ints(2049), grip: ints(1025), warm: ints(512), one: ints(1024), two: ints(1024), seed: ints(NODES), way: ints(CUTS), rank: ints(CUTS), at: ints(CUTS), go: ints(CUTS), shut: ints(CUTS), join: ints(CUTS), heat: ints(NODES), n: ints(NODES), push: ints(NODES), x0: ints(NODES), x1: ints(NODES), y0: ints(NODES), y1: ints(NODES), vx0: ints(NODES), vx1: ints(NODES), vy0: ints(NODES), vy1: ints(NODES), a: ints(NODES), b: ints(NODES), gx: ints(NODES), gy: ints(NODES), off: ints(CUTS), off8: ints(CUTS), d0: ints(CUTS), dx: ints(CUTS), tx: ints(NODES), ty: ints(NODES), leaf: ints(CUTS), mx: ints(NODES), my: ints(NODES), left: ints(NODES), right: ints(NODES), over: ints(NODES), under: ints(NODES) };
-  for (let i = 0; i < 1024; i++) s.sin[i] = Math.floor(Math.sin(i * Math.PI / 512) * 16384 + 0.5);
-  for (let i = 1; i <= 2048; i++) s.ln[i] = Math.floor(Math.log(i / 16) * 4096 + 0.5); // sixteen to an LED
+  for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[(1024 - i) & 1023] = -v; }
+  for (let i = 1, v = -2907267; i <= 2048; i++) { // natural logs, sixteen to an LED, each a little more than the last
+    if (i > 1) { const z = 2 * i - 1, a = div(2097152, z), b = div(div(a, z), z), c = div(div(b, z), z), e = div(div(c, z), z); v += a + div(b, 3) + div(c, 5) + div(e, 7); }
+    s.ln[i] = (v + 128) >> 8;
+  }
   s.ln[0] = s.ln[1];
-  for (let i = 1; i <= 1024; i++) { const u = i / 64; s.grip[i] = Math.floor(Math.log((Math.exp(u) - Math.exp(-u)) / (2 * u)) * 4096 + 0.5); } // what a lean of u takes off the middle of a room, so that it still holds the same
-  for (let i = 0; i < 512; i++) s.warm[i] = Math.floor(Math.exp((i - 256) / 64) * 256 + 0.5);
+  for (let i = 1, v = 0, last = 0; i <= 1024; i++) { // what a lean of i sixty-fourths takes off the middle of a room, so that it still holds the same
+    let q = 45056; // Lambert's fraction for coth u less one over u, from the bottom up
+    for (let z = 41; z > 1; z -= 2) q = z * 1024 + div(i * i * 256, q);
+    const now = div(i * 1048576, q);
+    v += (last + now) >> 1, last = now, s.grip[i] = (v + 512) >> 10;
+  }
+  for (let i = 0, v = 65536, u = 65536; i < 256; i++) s.warm[256 + i] = v >> 8, s.warm[256 - i] = u >> 8, v += (v >> 6) + (v >> 13), u += (u >> 13) - (u >> 6);
+  s.warm[0] = s.warm[1];
   for (let i = 0; i < NODES; i++) s.seed[i] = Math.floor(Math.random() * 4294967296) >>> 16;
   s.dice = (s.seed[0] * 65536 + s.seed[1]) >>> 0;
   for (let i = 1; i < CUTS; i++) {
@@ -64,7 +73,7 @@ function cut(s, i, top) { // how far wall i is in, 256 for all the way
   return ease(Math.min(clip(top - (s.rank[i] - 1) * 256, 0, 256), s.join[i]));
 }
 function weigh(s, top) { // what is behind each wall, from the smallest rooms up
-  const { n, push, heat, shut } = s, hard = s.k[2] < 0 ? 372 + ((s.k[2] * 310) >> 8) : 372 + ((s.k[2] * 170) >> 8);
+  const { n, push, heat, shut } = s, hard = 190 + ((s.k[2] * (s.k[2] < 0 ? 150 : 330)) >> 8);
   s.hard = hard;
   for (let i = NODES - 1; i > 0; i--) {
     const idle = ((sine(s, turn(s, 900 + (s.seed[i] & 1023)) + s.seed[i]) + sine(s, turn(s, 2100 + (s.seed[i] >> 6)) + s.seed[i] * 3)) * 74) >> 14;
@@ -115,7 +124,7 @@ export function update(dt, input, params) {
   const gone = d;
   s.acc -= d * 1000;
   if (input && input.btnPressed && input.btnPressed[0]) burst(s, 42000);
-  if ((s.wait -= d) < 0) s.wait += 3400 + (draw16(s) >> 5), burst(s, (24000 * s.hard) >> 8);
+  if ((s.wait -= d) < 0) s.wait += 3400 + (draw16(s) >> 5), burst(s, 9000 + 88 * s.hard);
   if ((s.swap -= d) < 0) { // a wall is drawn out, and goes back in the other way round
     s.swap += 7000 + (draw16(s) >> 4);
     if (!s.gone) { const i = 2 + draw16(s) % 14; if (s.shut[i] === 256) s.gone = i; }
@@ -128,8 +137,8 @@ export function update(dt, input, params) {
     d -= h, s.ms = (s.ms + h) | 0;
     for (let i = 1; i < NODES; i++) s.heat[i] -= div(s.heat[i] * h, 2400);
     for (let i = 1; i < CUTS; i++) {
-      const to = clip(div(s.push[i * 2] * 4096, s.push[i * 2] + s.push[i * 2 + 1]), 200, 3896) << 8;
-      s.go[i] += div(((to - s.at[i]) * 7 - div(s.go[i] * 5, 2)) * h, 1000);
+      const to = clip(div(s.push[i * 2] * 4096, s.push[i * 2] + s.push[i * 2 + 1]), 330, 3766) << 8;
+      s.go[i] += div(((to - s.at[i]) * 5 - div(s.go[i] * 5, 2)) * h, 1000);
       s.at[i] = clip(s.at[i] + div(s.go[i] * h, 1000), 30000, 1018576);
     }
   }
@@ -154,11 +163,11 @@ function light(s) {
   }
 }
 function tip(s, d) { // each room leans the way the whole panel does, a little behind, and its light piles up against a wall that comes in
-  const steep = 330 + ((s.k[0] * (s.k[0] < 0 ? 330 : 420)) >> 8), slant = 80 + ((s.k[0] * (s.k[0] < 0 ? 80 : 100)) >> 8);
+  const steep = 340 + ((s.k[0] * (s.k[0] < 0 ? 270 : 420)) >> 8), slant = 100 + ((s.k[0] * (s.k[0] < 0 ? 70 : 90)) >> 8);
   for (let i = 1; i < NODES; i++) {
     if (i > 1 && !s.shut[i >> 1]) continue;
     const w = Math.max(512, s.x1[i] - s.x0[i]) >> 4, h = Math.max(512, s.y1[i] - s.y0[i]) >> 4, cx = (s.x0[i] + s.x1[i]) >> 1, cy = (s.y0[i] + s.y1[i]) >> 1;
-    const way = turn(s, 1180) + ((cx * 150 + cy * 130) >> 8) + s.seed[60], much = 17000 + ((sine(s, ((cy * 80 + cx * 50) >> 8) - turn(s, 1010)) * 9000) >> 14);
+    const way = turn(s, 1180) + ((cx * 300 + cy * 220) >> 8) + s.seed[60], much = 17000 + ((sine(s, ((cy * 80 + cx * 50) >> 8) - turn(s, 1010)) * 9000) >> 14);
     const gx = ((((sine(s, way + 16384) * much) >> 14) * steep) >> 13) - div(clip(s.vx0[i] + s.vx1[i], -12000, 12000) * 10, w); // 4096 is e times as much an LED further on
     const gy = ((((sine(s, way) * much) >> 14) * steep) >> 13) - div(clip(s.vy0[i] + s.vy1[i], -12000, 12000) * 10, h);
     if (d < 0) s.tx[i] = clip(gx, -4000, 4000) << 4, s.ty[i] = clip(gy, -4000, 4000) << 4;
@@ -186,7 +195,7 @@ function fill(s) { // how dense the light is in the middle of each room, and how
     const w = Math.max(64, s.x1[i] - s.x0[i]), h = Math.max(64, s.y1[i] - s.y0[i]), cx = (s.x0[i] + s.x1[i]) >> 1, cy = (s.y0[i] + s.y1[i]) >> 1;
     let gx = s.tx[i] >> 4, gy = s.ty[i] >> 4;
     const lean = s.grip[Math.min(1024, (Math.abs(gx) * (w >> 4)) >> 11)] + s.grip[Math.min(1024, (Math.abs(gy) * (h >> 4)) >> 11)]; // half a room times the slope, in sixty-fourths
-    const room = s.ln[Math.min(2048, w >> 4)] + s.ln[Math.min(2048, h >> 4)], fair = 36909 - s.ln[Math.min(2048, all >> 4)] + 0; // ln 8192 less ln of how many share it
+    const room = s.ln[Math.min(2048, w >> 4)] + s.ln[Math.min(2048, h >> 4)], fair = 36909 - s.ln[Math.min(2048, all >> 4)]; // ln 8192 less ln of how many share it
     let a = fair - room - lean + 20480, b = 20480 + (((room - fair) * 7) >> 4) - lean; // the heavy light crowds the cold one out
     if (i > 1) { // a wall that is still coming in parts nothing yet
       const p = i >> 1, f = s.shut[p];
