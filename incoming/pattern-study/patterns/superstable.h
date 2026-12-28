@@ -38,9 +38,9 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = W_ * H_;
 constexpr int32_t MID[3] = {13670, 12857, 12411}, ACROSS[3] = {6014, -3832, -797}, DOWN[3] = {-1313, -588, -7033}, DEEP[3] = {3690, 6039, -1194};  // the three settings in the middle of the panel, a quarter of the growth in 16384ths, and how much each changes from one LED to the next across, down and into the cut, in 256ths of that
 constexpr int32_t SWING[3] = {140, 330, 380}, RATE[3] = {4618244, 5506368, 3869340};  // how far the cut drifts in, across and down, in sixteenths of an LED, and how much of a turn it makes in a beat
-constexpr int32_t SWAY = 60, CLIMB = 7000000, WRING = 700, TALL = 208, CREASE = 816;  // what the knobs come to at their ends: how many LEDs a swing goes to each side and how much of one it climbs in a beat, how far the top row is turned in 1024ths of a whole turn, how tall one pleat stands with 256 for the whole panel, and how many more come in
+constexpr int32_t SWAY = 60, CLIMB = 7000000, WIND = 4, WRING = 560, SPIN = 65536, TALL = 208, CREASE = 816;  // what the knobs come to at their ends: how many LEDs a swing goes to each side and how much of one it climbs in a beat and in a step of the knob, how far the top row is turned in 1024ths of a whole turn and half a turn for all of them, how tall one pleat stands with 256 for the whole panel, and how many more come in
 constexpr uint8_t ORDER[20] = {2, 2, 2, 2, 0, 2, 0, 1, 2, 1, 0, 1, 2, 2, 1, 1, 0, 1, 0, 1};  // which setting each of the four moves of a beat takes, for each whole number of knob 2
-constexpr int32_t BEAT = 33333, FULL = 1 << 30, START[2] = {32768, 13107}, LOST = 4000, QUICK = 12, HEAL = 48, HOLD = 2, REST = 15;  // thirty beats a second, the two numbers a tap starts them from, how unsettled it leaves them, how long the light keeps up after a knob has turned, how long more rows start again, how many beats a row waits for its light, and how long a tap has to be waited for
+constexpr int32_t BEAT = 33333, FULL = 1 << 30, START[2] = {32768, 13107}, LOST = 4000, QUICK = 12, HEAL = 36, HOLD = 2, REST = 15;  // thirty beats a second, the two numbers a tap starts them from, how unsettled it leaves them, how long the light keeps up after a knob has turned, how long more rows start again, how many beats a row waits for its light, and how long a tap has to be waited for
 constexpr uint8_t INK[42] = {  // six steps of light and the grain in the dark, for the LEDs that settled the one way and for the other
   0, 0, 0, 44, 0, 20, 140, 0, 50, 240, 40, 90, 255, 170, 170, 255, 246, 240, 80, 5, 38,
   0, 0, 0, 0, 24, 34, 0, 80, 100, 20, 160, 176, 160, 232, 230, 244, 255, 254, 5, 48, 68,
@@ -106,7 +106,7 @@ static void beat() {
   if (quick) quick--;
   if (heal) heal--;
   if (rest) rest--;
-  const int32_t keep = quick ? 2 : 4, few = quick ? 1 : 2, many = heal ? 3 : 2;  // the light keeps up while a knob turns
+  const int32_t keep = quick ? 2 : 4, few = quick ? 1 : 2, many = heal ? 4 : 2;  // the light keeps up while a knob turns
   next = (next + many) & 127;  // a few rows start again in every beat, so that each LED is where its own settings put it and not where the picture was before
   int32_t go[3], c[3], cc[4], uu[4], vv[4];
   for (int32_t i = 0; i < 3; i++) go[i] = (sin_[(uint32_t)ph[i] >> 22] * SWING[i]) >> 14, ph[i] = (int32_t)((uint32_t)ph[i] + (uint32_t)RATE[i]);
@@ -122,7 +122,7 @@ static void beat() {
   int16_t *e = e_, *was = was_;
   for (int32_t y = 0; y < H_; y++, x += W_, m += W_, e += W_, was += W_) {
     const int32_t p = ((((2 * y - 127) * fold) >> 5) + 1024) & 4095, d = p < 2048 ? p - 1024 : 3072 - p;  // where the row is in its pleat, in sixteenths of an LED from the middle
-    const int32_t turn = ((k_[2] * WRING * (2 * y - 127)) >> 15) & 1023, si = sin_[turn], co = sin_[(turn + 256) & 1023], x0 = ((k_[0] * SWAY * sin_[(y * 20 + (int32_t)((uint32_t)sway >> 22)) & 1023]) >> 18) - 504;
+    const int32_t turn = ((k_[2] * (WRING * (2 * y - 127) - SPIN)) >> 15) & 1023, si = sin_[turn], co = sin_[(turn + 256) & 1023], x0 = ((k_[0] * SWAY * sin_[(y * 20 + k_[0] * WIND + (int32_t)((uint32_t)sway >> 22)) & 1023]) >> 18) - 504;
     Move at[4];
     int32_t high = 0, low = 1 << 30;
     for (int32_t n = 0; n < 4; n++) {
