@@ -33,7 +33,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, Q_ = 16384, CX = 2016, CY = 4064, EYE = 130 * 64;  // a tick is in microseconds, 60 a second; a quarter turn, which is also 1 in the tables; the middle of the panel and how far off the eye is, 64ths of an LED
-constexpr int32_t HIT = 112, SNAP = 154, NEXT = 288, LEAVE = 290, GONE = 64, POP = 16, PAIRS = 3;  // ticks of a pair's life: they meet, they snap, the next two set out, the pieces leave, when the last of them is off the paper too, and how long the pieces take. And how many pairs there can be
+constexpr int32_t HIT = 112, SNAP = 154, NEXT = 326, LEAVE = 328, GONE = 64, POP = 16, PAIRS = 3;  // ticks of a pair's life: they meet, they snap, the next two set out, the pieces leave, when the last of them is off the paper too, and how long the pieces take. And how many pairs there can be
 constexpr int32_t MANY[5] = {3, 4, 6, 8, 11}, MORE[4] = {0, -2, 1, -1};  // pieces, at each stop of the second knob, and how many more one crash after another makes
 constexpr int32_t LEVEL = 417, ABOVE = 15645, COMING = 5200, VIEW[4] = {8600, 11000, 7600, 10200};  // where the eye is, from level with them to straight above: at each end of the first knob, while they come, and when they snap, by turns
 constexpr int32_t LONG_ = 256;
@@ -48,7 +48,7 @@ constexpr uint32_t PAINT[LOOKS * 4] = {  // the paper, the two inks, and the one
   0x0c2c90, 0xff58a0, 0x30e0b0, 0xfff4c8,
 };
 constexpr uint32_t SWELL[LOOKS] = {0x2438a8, 0x481468, 0x801840, 0x087058, 0x1c48c0};  // what the crash leaves running across the paper
-constexpr int32_t SWELLS = 5;
+constexpr int32_t SWELLS = 7;
 
 float tiltK = 0.0f, piecesK = 2.0f, bodyK = 0.0f, inksK = 0.06f;  // where the Lab opens them
 

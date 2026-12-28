@@ -29,7 +29,7 @@
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, TICK = 16667, Q = 16384, CX = 2016, CY = 4064, EYE = 130 * 64; // a tick is in microseconds, 60 a second; a quarter turn, which is also 1 in the tables; the middle of the panel and how far off the eye is, 64ths of an LED
-const HIT = 112, SNAP = 154, NEXT = 288, LEAVE = 290, GONE = 64, POP = 16, PAIRS = 3; // ticks of a pair's life: they meet, they snap, the next two set out, the pieces leave, when the last of them is off the paper too, and how long the pieces take. And how many pairs there can be
+const HIT = 112, SNAP = 154, NEXT = 326, LEAVE = 328, GONE = 64, POP = 16, PAIRS = 3; // ticks of a pair's life: they meet, they snap, the next two set out, the pieces leave, when the last of them is off the paper too, and how long the pieces take. And how many pairs there can be
 const MANY = [3, 4, 6, 8, 11], MORE = [0, -2, 1, -1]; // pieces, at each stop of the second knob, and how many more one crash after another makes
 const LEVEL = 417, ABOVE = 15645, COMING = 5200, VIEW = [8600, 11000, 7600, 10200]; // where the eye is, from level with them to straight above: at each end of the first knob, while they come, and when they snap, by turns
 const FADES = [4227, 760, 1618, 3196], LONG = 256; // how much of what is left goes each tick, 65536ths
@@ -40,7 +40,7 @@ const LOOKS = 5, PAINT = [ // the paper, the two inks, and the one over the othe
   0x004838, 0xff7040, 0xf0e8ff, 0xffc820,
   0x0c2c90, 0xff58a0, 0x30e0b0, 0xfff4c8,
 ];
-const SWELL = [0x2438a8, 0x481468, 0x801840, 0x087058, 0x1c48c0], SWELLS = 5; // what the crash leaves running across the paper
+const SWELL = [0x2438a8, 0x481468, 0x801840, 0x087058, 0x1c48c0], SWELLS = 7; // what the crash leaves running across the paper
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
