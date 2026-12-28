@@ -34,7 +34,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, F_ = 3, FAR_ = 1280, LONG_ = 1024, FAST = 35800;  // distances are in eighths of an LED, and what happens after a break is kept every four thousandths of a second
-constexpr int32_t ONE = 1 << 20, TAP = 600000, RATE = 145, REST = 900, NEXT = 560;  // a load of one is eighteen LEDs of push on either side, more or less with K1
+constexpr int32_t ONE = 1 << 20, TAP = 600000, RATE = 155, REST = 900, NEXT = 560;  // a load of one is eighteen LEDs of push on either side, more or less with K1
 constexpr int32_t CUT[F_][3] = {  // which way each one runs, out of 65536 for all the way round, and where the middle of it is
   {-10950, 30, 66}, {4600, 32, 20}, {-8200, 40, 112},
 };
@@ -112,15 +112,15 @@ static void snap(int32_t i) {  // it lets go somewhere along its length, and is 
   }
 }
 static void set(int32_t i) {  // and sets off those that hold enough, one after another
-  const int32_t k = k_[0], need = 400 - (k < 0 ? k * 6 : k);
+  const int32_t k = k_[0], need = 400 - (k < 0 ? k * 6 : k), gap = NEXT + up();
   snap(i);
-  for (int32_t n = 1, at = NEXT; n < F_; n++) {
+  for (int32_t n = 1, at = gap; n < F_; n++) {
     Cut& c = cut[(i + n) % F_];
     if (c.go >= 0 || c.wait || (c.load >> 10) * 1024 < (limit(c) >> 10) * need) continue;
-    c.wait = at, at += NEXT;
+    c.wait = at, at += gap;
   }
 }
-static inline int32_t push(int32_t i, int32_t k, int32_t lay) { return (least(FAST - k * 6 + up() * 36, (18 + ((k_[0] * (k_[0] < 0 ? 6 : 10)) >> 8)) * k) * (wave(turn(i) + 16384 - lay) >> 2)) >> 12; }  // how far a load of one carries the layers along the cut, 65536 for about five of them, and fewer of the fine ones, so that they do not flicker as they go by
+static inline int32_t push(int32_t i, int32_t k, int32_t lay) { return (least(FAST - k * 6 + up() * 48, (18 + ((k_[0] * (k_[0] < 0 ? 6 : 10)) >> 8)) * k) * (wave(turn(i) + 16384 - lay) >> 2)) >> 12; }  // how far a load of one carries the layers along the cut, 65536 for about five of them, and fewer of the fine ones, so that they do not flicker as they go by
 static inline int32_t wide() { const int32_t g = k_[1] >> 8 > 3 ? 3 : k_[1] >> 8; return WIDTH_[g] + (((WIDTH_[g + 1] - WIDTH_[g]) * (k_[1] - g * 256)) >> 8); }
 static inline int32_t lie() { return 22200 + k_[2] * 64; }
 
@@ -146,7 +146,7 @@ void update(float dt, const InputFrame& input) {
     Cut& c = cut[i];
     c.sway += (uint32_t)(d * c.slow), c.slip += (uint32_t)(d * (c.slow + 9000));
     if (c.go < 0) {
-      c.load += d * RATE;
+      c.load += d * (RATE + (up() * 48 >> 8));
       if (c.wait) { if ((c.wait -= d) <= 0) snap(i); }
       else if (c.load > limit(c)) set(i);
     } else if ((c.go += d) >= c.over) {  // what has moved stays where it is
@@ -176,7 +176,7 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (k_[3] != lit_) lit_ = k_[3], light();
   if (k_[0] != held) hold();
-  const int32_t k = wide(), lay = lie(), cx = (k * wave(lay + 16384)) >> 14, cy = (k * wave(lay)) >> 14, grip = k_[0] < 0 ? 4096 + k_[0] * 14 : 4096, pace = 256 - (up() * 80 >> 8), hot = k_[0] < 0 ? 6 - (k_[0] * 8 >> 8) : 6 - (k_[0] * 2 >> 8);  // the further they bend, the slower they spring back
+  const int32_t k = wide(), lay = lie(), cx = (k * wave(lay + 16384)) >> 14, cy = (k * wave(lay)) >> 14, grip = k_[0] < 0 ? 4096 + k_[0] * 14 : 4096, pace = 256 - (up() * 104 >> 8), hot = k_[0] < 0 ? 9 - (k_[0] * 7 >> 8) : 9 - (k_[0] * 3 >> 8);  // the further they bend, the slower they spring back
   Line line[F_];
   for (int32_t i = 0; i < F_; i++) {
     const Cut& c = cut[i];
@@ -209,7 +209,7 @@ void draw() {
       }
     }
     for (int32_t x = 0; x < W_; x++) {
-      const int32_t w = warm[x], b = bed[(ph[x] & WRAP) >> 7], l = 2300 + ((w * hot + ((w * w) >> 12) * 4 + hit[x] * 14) >> 4);
+      const int32_t w = warm[x], b = bed[(ph[x] & WRAP) >> 7], l = 2450 + ((w * hot + ((w * w) >> 12) * 3 + hit[x] * 14) >> 4);
       const uint8_t* c = ink[b >> 10][l < 0 ? 0 : least(1023, ((b & 1023) * l) >> 12)];
       PFCanvas::setPixel(x, y, c[0], c[1], c[2]);
     }

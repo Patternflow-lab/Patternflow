@@ -12,14 +12,14 @@
 // @knobs Hold=-1..1, Bands=0..4, Lay=-1..1, Dye=0..1
 // Buttons: K1 tap lets the cut that holds the most go now, and it sets off the others
 //
-// Knob 1: how well the cuts hold. All the way down they hardly do, so the layers lie straight, broken clean at every cut, and slip by a little at a time. All the way up they hold for about ten seconds and the layers bend in long curves before anything gives
+// Knob 1: how well the cuts hold. All the way down they hardly do, so the layers lie straight, broken clean at every cut, and slip by a little every second or two. All the way up nothing gives until the layers have bent into long curves over the whole panel
 // Knob 2: how many layers there are, from two or three that fill the panel to forty fine ones
 // Knob 3: which way the layers lie. From one end to the other they turn half way round
 // Knob 4: the light, from still to breaking. Ultramarine to ice, violet to rose, silver, petrol to pale lemon, and gold
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, F = 3, FAR = 1280, LONG = 1024, FAST = 35800; // distances are in eighths of an LED, and what happens after a break is kept every four thousandths of a second
-const ONE = 1 << 20, TAP = 600000, RATE = 145, REST = 900, NEXT = 560; // a load of one is eighteen LEDs of push on either side, more or less with K1
+const ONE = 1 << 20, TAP = 600000, RATE = 155, REST = 900, NEXT = 560; // a load of one is eighteen LEDs of push on either side, more or less with K1
 const CUT = [ // which way each one runs, out of 65536 for all the way round, and where the middle of it is
   [-10950, 30, 66], [4600, 32, 20], [-8200, 40, 112],
 ];
@@ -76,14 +76,14 @@ function snap(s, i) { // it lets go somewhere along its length, and is over a wh
 function set(s, i) { // and sets off those that hold enough, one after another
   const k = s.k[0], need = 400 - (k < 0 ? k * 6 : k);
   snap(s, i);
-  for (let n = 1, at = NEXT; n < F; n++) {
+  for (let n = 1, gap = NEXT + up(s), at = gap; n < F; n++) {
     const j = (i + n) % F;
     if (s.go[j] >= 0 || s.wait[j] || (s.load[j] >> 10) * 1024 < (limit(s, j) >> 10) * need) continue;
-    s.wait[j] = at, at += NEXT;
+    s.wait[j] = at, at += gap;
   }
 }
 const turn = (s, i) => CUT[i][0] + ((wave(s, s.sway[i] >>> 16) * 3300) >> 14); // the cuts themselves turn a little, back and forth, in a minute and a half
-const push = (s, i, k, lay) => (Math.min(FAST - k * 6 + up(s) * 36, (18 + ((s.k[0] * (s.k[0] < 0 ? 6 : 10)) >> 8)) * k) * (wave(s, turn(s, i) + 16384 - lay) >> 2)) >> 12; // how far a load of one carries the layers along the cut, 65536 for about five of them, and fewer of the fine ones, so that they do not flicker as they go by
+const push = (s, i, k, lay) => (Math.min(FAST - k * 6 + up(s) * 48, (18 + ((s.k[0] * (s.k[0] < 0 ? 6 : 10)) >> 8)) * k) * (wave(s, turn(s, i) + 16384 - lay) >> 2)) >> 12; // how far a load of one carries the layers along the cut, 65536 for about five of them, and fewer of the fine ones, so that they do not flicker as they go by
 const wide = (s) => { const g = Math.min(3, s.k[1] >> 8); return WIDTH[g] + (((WIDTH[g + 1] - WIDTH[g]) * (s.k[1] - g * 256)) >> 8); };
 const lie = (s) => 22200 + s.k[2] * 64;
 export function update(dt, input, params) {
@@ -105,7 +105,7 @@ export function update(dt, input, params) {
   for (let i = 0; i < F; i++) {
     s.sway[i] += d * s.slow[i], s.slip[i] += d * (s.slow[i] + 9000);
     if (s.go[i] < 0) {
-      s.load[i] += d * RATE;
+      s.load[i] += d * (RATE + (up(s) * 48 >> 8));
       if (s.wait[i]) { if ((s.wait[i] -= d) <= 0) snap(s, i); }
       else if (s.load[i] > limit(s, i)) set(s, i);
     } else if ((s.go[i] += d) >= s.over[i]) { // what has moved stays where it is
@@ -130,7 +130,7 @@ export function draw(display, params) {
   const s = params.st, { bed, near, bend, fade, calm, beat, ink, go, from } = s;
   if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
   if (s.k[0] !== s.held) hold(s);
-  const k = wide(s), lay = lie(s), cx = (k * wave(s, lay + 16384)) >> 14, cy = (k * wave(s, lay)) >> 14, grip = s.k[0] < 0 ? 4096 + s.k[0] * 14 : 4096, pace = 256 - (up(s) * 80 >> 8), hot = s.k[0] < 0 ? 6 - (s.k[0] * 8 >> 8) : 6 - (s.k[0] * 2 >> 8); // the further they bend, the slower they spring back
+  const k = wide(s), lay = lie(s), cx = (k * wave(s, lay + 16384)) >> 14, cy = (k * wave(s, lay)) >> 14, grip = s.k[0] < 0 ? 4096 + s.k[0] * 14 : 4096, pace = 256 - (up(s) * 104 >> 8), hot = s.k[0] < 0 ? 9 - (s.k[0] * 7 >> 8) : 9 - (s.k[0] * 3 >> 8); // the further they bend, the slower they spring back
   const word = () => new Int32Array(F), own = word(), bent = word(), load = word(), lamp = word(), u = word(), v = word();
   for (let i = 0; i < F; i++) {
     const a = turn(s, i);
@@ -152,7 +152,7 @@ export function draw(display, params) {
         ph += own[i] * side + ((((bend[n] * b) >> 12) - b) * calm[z] >> 12), warm += (((near[n] * load[i]) >> 12) * calm[z]) >> 12, hit += (beat[z] * lamp[i]) >> 12;
         u[i] -= s.ty[i], v[i] += s.tx[i];
       }
-      const b = bed[(ph & WRAP) >> 7], lit = Math.max(0, 2300 + ((warm * hot + ((warm * warm) >> 12) * 4 + hit * 14) >> 4)), g = Math.min(1023, ((b & 1023) * lit) >> 12), j = ((b & 1024) + g) * 3;
+      const b = bed[(ph & WRAP) >> 7], lit = Math.max(0, 2450 + ((warm * hot + ((warm * warm) >> 12) * 3 + hit * 14) >> 4)), g = Math.min(1023, ((b & 1023) * lit) >> 12), j = ((b & 1024) + g) * 3;
       display.setPixel(x, y, ink[j], ink[j + 1], ink[j + 2]);
     }
   }
