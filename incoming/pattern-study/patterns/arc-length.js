@@ -12,13 +12,13 @@
 // @knobs Fold=-1..1, Pieces=0..4, Afterglow=-1..1, Tint=0..1
 // Buttons: K1 tap gathers all the light into one long piece
 //
-// Knob 1: how many rows the line is folded into. All the way down there is one and the pieces are bars as tall as the panel, and all the way up there are eleven and they are beams that shuttle left and right. It opens at three
+// Knob 1: how many rows the line is folded into. All the way down there is one and the pieces are bars as tall as the panel, and all the way up there are nine and they are beams that shuttle left and right. It opens with a tall row and part of a second
 // Knob 2: how many pieces the same light is in, from one to two dozen. It opens at three
 // Knob 3: how slowly the light cools. All the way down a piece is one flat colour with nothing behind it, and all the way up it stays white to its tail and the whole way it has come is still to be seen
 // Knob 4: the light, and what it leaves behind it. Amber and ultramarine, ice and violet, coral and teal, violet and dark red, white and blue
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
-const W = 64, H = 128, N = 8192, MOVERS = 8, LIT = 8192, HOLD = 116, LEFT = 80, CARRY = 260, ROWS = 11, TOTAL = 2100;
+const W = 64, H = 128, N = 8192, MOVERS = 8, LIT = 8192, HOLD = 116, LEFT = 80, CARRY = 260, ROWS = 9, TOTAL = 2100;
 const STOP = [0, 30, 80, 116, 180, 255]; // an LED is at 255 as the light is put down, is let down to 116 while it is there and goes to nothing after
 const LIGHT = [ // for each tint, what those six are
   0, 0, 0, 0, 0, 34, 16, 8, 118, 196, 84, 0, 255, 168, 36, 255, 246, 222,
@@ -28,7 +28,7 @@ const LIGHT = [ // for each tint, what those six are
   0, 0, 0, 0, 2, 30, 6, 14, 96, 120, 120, 132, 206, 204, 206, 255, 252, 244,
 ];
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256], MANY = [1, 2, 3, 9, 24];
-const SHARE = [52, 84, 210, 394, 540]; // five sizes of piece, 256 for the mean
+const SHARE = [70, 84, 200, 386, 540]; // five sizes of piece, 256 for the mean
 const FADE = [2600, 130, 36, 15, 6]; // how fast the glow goes once the light has moved on, in steps a second
 const COOL = [1400, 260, 80, 36, 14]; // and how fast the light is let down while it is there
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -112,7 +112,7 @@ export function update(dt, input, params) {
   const d = div(s.us, 1000);
   s.us -= d * 1000;
   if ((s.beat -= d) < 0) s.beat += 400, s.bent = -1, s.tick++;
-  s.fold = 720 + ((s.k[0] * (s.k[0] < 0 ? 464 : 2096)) >> 8);
+  s.fold = 416 + (s.k[0] < 0 ? (s.k[0] * 160) >> 8 : (((s.k[0] * s.k[0]) >> 6) * 472) >> 8);
   if (s.fold !== s.bent) s.bent = s.fold, lay(s);
   if (first) { s.first = 0, deal(s); for (let i = 0; i < 130; i++) step(s, 33); }
   else if (s.k[1] !== was) deal(s);

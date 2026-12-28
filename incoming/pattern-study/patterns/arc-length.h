@@ -33,7 +33,7 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = 8192, MOVERS = 8, LIT = 8192, HOLD = 116, LEFT = 80, CARRY = 260, ROWS = 11, TOTAL = 2100;
+constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = 8192, MOVERS = 8, LIT = 8192, HOLD = 116, LEFT = 80, CARRY = 260, ROWS = 9, TOTAL = 2100;
 constexpr int32_t STOP[6] = {0, 30, 80, 116, 180, 255};  // an LED is at 255 as the light is put down, is let down to 116 while it is there and goes to nothing after
 constexpr uint8_t LIGHT[5][18] = {  // for each tint, what those six are
   {0, 0, 0, 0, 0, 34, 16, 8, 118, 196, 84, 0, 255, 168, 36, 255, 246, 222},
@@ -43,7 +43,7 @@ constexpr uint8_t LIGHT[5][18] = {  // for each tint, what those six are
   {0, 0, 0, 0, 2, 30, 6, 14, 96, 120, 120, 132, 206, 204, 206, 255, 252, 244},
 };
 constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256}, MANY[5] = {1, 2, 3, 9, 24};
-constexpr int32_t SHARE[5] = {52, 84, 210, 394, 540};  // five sizes of piece, 256 for the mean
+constexpr int32_t SHARE[5] = {70, 84, 200, 386, 540};  // five sizes of piece, 256 for the mean
 constexpr int32_t FADE[5] = {2600, 130, 36, 15, 6};     // how fast the glow goes once the light has moved on, in steps a second
 constexpr int32_t COOL[5] = {1400, 260, 80, 36, 14};   // and how fast the light is let down while it is there
 
@@ -146,7 +146,7 @@ void update(float dt, const InputFrame& input) {
   const int32_t d = us / 1000;
   us -= d * 1000;
   if ((beat -= d) < 0) beat += 400, bent = -1, tick++;
-  fold = 720 + ((k_[0] * (k_[0] < 0 ? 464 : 2096)) >> 8);
+  fold = 416 + (k_[0] < 0 ? (k_[0] * 160) >> 8 : (((k_[0] * k_[0]) >> 6) * 472) >> 8);
   if (fold != bent) bent = fold, lay();
   if (first) { first = false, deal(); for (int32_t i = 0; i < 130; i++) step(33); }
   else if (k_[1] != was) deal();
