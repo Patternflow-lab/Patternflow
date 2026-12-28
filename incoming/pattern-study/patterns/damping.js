@@ -15,16 +15,16 @@
 // Knob 1: how hard the plate is struck. All the way down it stands still and every grain is sharp, all the way up only hairlines of grain are left between great even glows
 // Knob 2: how high the plate sounds, from one or two great patches to a close quilt of them
 // Knob 3: how coarse the grain is, dust or pebbles of light
-// Knob 4: the light. Ultraviolet, lapis and gold, rose, jade, white
+// Knob 4: the light. Lapis and gold, petrol, rose, copper, silver
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, T = 64, R = 15, S = 2 * R + 1, N = 7, GX = 17, GY = 33; // the grain's tile, the pupil's radius, waves in the plate, and points it is worked out at, one every 4 LEDs
 const INK = [ // the light of a grain from nothing to full, at 0, 1/5, 4/9, 5/8, 4/5 and 1
-  4, 0, 14, 34, 0, 96, 112, 22, 250, 214, 64, 236, 255, 164, 186, 255, 250, 244,
-  0, 0, 12, 4, 12, 76, 20, 54, 232, 134, 84, 232, 255, 160, 96, 255, 246, 226,
-  8, 0, 14, 80, 0, 60, 240, 30, 104, 255, 94, 84, 255, 194, 116, 255, 250, 236,
-  0, 6, 12, 0, 42, 54, 0, 168, 124, 116, 220, 96, 255, 228, 120, 255, 252, 236,
-  4, 4, 6, 40, 42, 48, 132, 136, 146, 190, 192, 200, 232, 232, 234, 255, 255, 255,
+  0, 0, 12, 4, 12, 80, 16, 54, 226, 96, 110, 240, 255, 190, 110, 255, 248, 226,
+  0, 4, 10, 0, 34, 48, 0, 124, 140, 90, 190, 180, 240, 220, 170, 255, 252, 240,
+  8, 0, 10, 70, 6, 40, 214, 40, 86, 250, 110, 120, 255, 200, 180, 255, 250, 244,
+  6, 2, 4, 60, 16, 14, 190, 66, 30, 246, 128, 60, 255, 208, 150, 255, 250, 240,
+  2, 4, 10, 24, 30, 48, 96, 112, 146, 160, 176, 206, 222, 230, 244, 255, 255, 255,
 ];
 const STOP = [0, 51, 114, 160, 205, 256];
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
@@ -38,7 +38,7 @@ export function setup(params) {
     acc: 0, ms: 0, k: ints(4), first: 1, lit: -1, seed: 1, since: 0, sin: ints(256),
     M: new Uint8Array(T * T), P: new Int8Array(T * T), Q: new Int8Array(T * T), // a tile of grain, and how it turns into another
     L: [0, 1, 2, 3, 4].map((l) => new Uint16Array((T * 2 * T) >> (2 * l))), // tonight's grain, sharp, then each half as sharp
-    tint: new Uint8Array(1536), lod: ints(257), node: ints(GX * GY),
+    tint: new Uint8Array(1536), lod: ints(257), node: ints(GX * GY), beam: ints(GX * GY),
     now: { x: 0, y: 0, k: ints(N * 4) }, was: { x: 0, y: 0, k: ints(N * 4), old: 0 },
   };
   for (let i = 0; i <= 64; i++) { const x = i << 8, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[128 - i] = v, s.sin[(128 + i) & 255] = s.sin[(256 - i) & 255] = -v; }
@@ -78,7 +78,7 @@ function strike(s) { // the plate goes on as it was until the blow gets there, t
   now.x = 10 + next(s, 45), now.y = 16 + next(s, 97);
   for (let i = 0, a = next(s, 65536); i < N; i++) { // waves of about one length run every way through the place it was struck
     const j = i * 4, d = a + div(i * 32768, N) + next(s, 5000), l = 230 + next(s, 70);
-    now.k[j] = (sine(s, d + 16384) * l) >> 14, now.k[j + 1] = (sine(s, d) * l) >> 14, now.k[j + 2] = next(s, 20000) - 10000, now.k[j + 3] = 130 + next(s, 126);
+    now.k[j] = (sine(s, d + 16384) * l) >> 14, now.k[j + 1] = (sine(s, d) * l) >> 14, now.k[j + 2] = next(s, 65536), now.k[j + 3] = 130 + next(s, 126);
   }
   s.since = 0;
 }
@@ -106,12 +106,12 @@ function light(s) {
   }
 }
 function fall(t, k) { // what is left of a wave so long after the blow. The higher it is the sooner it dies
-  let e = 65536, n = div(t * k, 2600);
+  let e = 65536, n = div(t * k, 5600);
   while (n >= 64) e -= e >> 2, n -= 64; // about a quarter goes every so often
   return (e - ((e >> 2) * n >> 6)) >> 8;
 }
 export function draw(display, params) {
-  const s = params.st, { M, P, Q, L, lod, node, tint } = s;
+  const s = params.st, { M, P, Q, L, lod, node, beam, tint } = s;
   if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
   const w = Math.imul(s.ms, 5) & 65535; // the grain boils, once round in 13 seconds
   for (let y = 0; y < H; y++) {
@@ -126,12 +126,13 @@ export function draw(display, params) {
       B[y * n + x] = (line(y * 2 - 1) + 3 * (line(y * 2) + line(y * 2 + 1)) + line(y * 2 + 2)) >> 6;
     }
   }
-  const hard = s.k[0] < 0 ? ((s.k[0] + 256) * 5) >> 2 : 320 + s.k[0] * 3, pitch = 90 + ((s.k[1] * s.k[1]) >> 12) + (s.k[1] >> 2); // turns of the plate over the panel
+  const hard = s.k[0] < 0 ? ((s.k[0] + 256) * 5) >> 2 : 320 + s.k[0] * 2, pitch = 90 + ((s.k[1] * s.k[1]) >> 12) + (s.k[1] >> 2); // turns of the plate over the panel
   const wave = (of, t, X, Y) => {
     let v = 0;
     for (let i = 0; i < N * 4; i += 4) v += (sine(s, 16384 + of.k[i + 2] + ((of.k[i] * (X - of.x) + of.k[i + 1] * (Y - of.y)) * pitch >> 6)) * ((of.k[i + 3] * fall(t, of.k[i + 3])) >> 8)) >> 10;
     return v;
   };
+  const bx = 32 + (sine(s, Math.imul(s.ms, 3)) >> 9), by = 64 + (sine(s, Math.imul(s.ms, 2) + 9000) * 5 >> 11);
   for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
     const X = i * 4, Y = j * 4, dx = X - s.now.x, dy = Y - s.now.y, far = Math.max(Math.abs(dx), Math.abs(dy)) + (Math.min(Math.abs(dx), Math.abs(dy)) * 3 >> 3);
     const here = clip(s.since - far * 5, 0, 256); // the blow runs out at 200 LEDs a second
@@ -139,18 +140,22 @@ export function draw(display, params) {
     if (here) v += wave(s.now, Math.max(0, s.since - far * 5), X, Y) * here >> 8;
     if (here < 256) v += wave(s.was, s.was.old + s.since, X, Y) * (256 - here) >> 8;
     node[j * GX + i] = v * hard >> 13;
+    const p = X - bx, q = Y - by, m = Math.max(0, 16384 - p * p - (q * q >> 1)) >> 6; // the laser is brightest along its middle
+    beam[j * GX + i] = 90 + (m * m * 250 >> 16);
   }
-  const zoom = 180 - ((s.k[2] * (s.k[2] < 0 ? 76 : 96)) >> 8), ox = (s.ms >> 5) & 16383, oy = (s.ms >> 4) & 32767;
+  const zoom = 232 - ((s.k[2] * (s.k[2] < 0 ? 60 : 140)) >> 8), ox = (s.ms >> 5) & 16383, oy = (s.ms >> 4) & 32767;
   for (let y = 0; y < H; y++) {
     const j = (y >> 2) * GX, g = y & 3, v = (y - 64) * zoom + oy;
     for (let x = 0; x < W; x++) {
       const i = x >> 2, h = x & 3, a = node[j + i] * (4 - g) + node[j + i + GX] * g, b = node[j + i + 1] * (4 - g) + node[j + i + 1 + GX] * g;
-      const r = lod[Math.min(256, Math.abs(a * (4 - h) + b * h) >> 4)], l = r >> 8, f = r & 255, u = (x - 32) * zoom + ox;
+      const m = Math.min(1023, Math.abs(a * (4 - h) + b * h) >> 4);
+      const r = lod[Math.min(256, Math.imul(m, m) >> 9)], l = r >> 8, f = r & 255, u = (x - 32) * zoom + ox;
       const get = (l) => {
         const A = L[l], n = T >> l, uu = ((u + 128) >> l) - 128, vv = ((v + 128) >> l) - 128, x0 = (uu >> 8) & (n - 1), x1 = (x0 + 1) & (n - 1), y0 = ((vv >> 8) & (2 * n - 1)) * n, y1 = (((vv >> 8) + 1) & (2 * n - 1)) * n, p = uu & 255, q = vv & 255;
         return ((A[y0 + x0] * (256 - p) + A[y0 + x1] * p >> 8) * (256 - q) + (A[y1 + x0] * (256 - p) + A[y1 + x1] * p >> 8) * q) >> 8;
       };
-      const e = Math.min(511, (get(l) * (256 - f) + get(l + 1) * f) >> 13) * 3;
+      const z = (beam[j + i] * (4 - g) + beam[j + i + GX] * g) * (4 - h) + (beam[j + i + 1] * (4 - g) + beam[j + i + 1 + GX] * g) * h;
+      const e = Math.min(511, ((get(l) * (256 - f) + get(l + 1) * f) >> 8) * z >> 17) * 3;
       display.setPixel(x, y, tint[e], tint[e + 1], tint[e + 2]);
     }
   }
