@@ -31,7 +31,7 @@
 const W = 64, H = 128, TICK = 16667, Q = 16384, CX = 2016, CY = 4064, EYE = 130 * 64; // a tick is in microseconds, 60 a second; a quarter turn, which is also 1 in the tables; the middle of the panel and how far off the eye is, 64ths of an LED
 const HIT = 112, SNAP = 154, LEAVE = 244, FLY = 54, BORN = 28, PAIRS = 3; // ticks of a pair's life: they meet, they snap, the pieces leave, how long that takes them, and at what tick of their own the next two are first seen. And how many pairs there can be
 const MANY = [3, 4, 6, 8, 10], MORE = [0, -2, 1, -1]; // pieces, at each stop of the second knob, and how many more one crash after another makes
-const LEVEL = 1000, COMING = 14400, VIEW = [13000, 15000, 12400, 14400]; // where the eye is, straight above being a quarter turn: at either end of the first knob, while they come, and when they snap, by turns
+const LEVEL = 3500, COMING = 14400, VIEW = [13000, 15000, 12400, 14400]; // where the eye is, straight above being a quarter turn: at either end of the first knob, while they come, and when they snap, by turns
 const FADES = [4227, 760, 1618, 3196], LONG = 256; // how much of what is left goes each tick, 65536ths
 const LOOKS = 5, PAINT = [ // the paper, the two inks, the one over the other, and the paper where a ripple is on it
   0x1a2a9c, 0xff5a3c, 0x20d8e8, 0xfff0b8, 0x3c50d8,
@@ -127,7 +127,7 @@ function crash(s, p) {
   // the pieces: how far out they are, and half their width and height, which take turns to be the larger
   const reach = div(div(R * 12868, 4096), n), r0 = (reach * 3031) >> 12, wob = (((fade[1][U] * cosine(s, u * Math.min(1400, div(500000, r0) + 380))) >> 14) * 1230) >> 12, big = 5120 - (fade[2][U] >> 2);
   const rho = R + 330 - ((330 * ((fade[0][U] * cosine(s, u * 700)) >> 14)) >> 12) + (u * 10 >> 4) + v * v * 2;
-  const swell = ease(t - BORN + 9, 48), more = 4096 + v * 80; // the two open out from a bead, and the pieces get larger as they leave
+  const swell = ease(t - BORN + 9, 48), more = 4096 + ((v * 80 * sa) >> 14); // the two open out from a bead, and the pieces get larger as they leave
   const w = t > SNAP ? 32 + (((((r0 * (4096 + wob)) >> 12) * big) >> 12) * more >> 12) : reach, h0 = (high * 6554) >> 12;
   const h = (h0 + (((((((r0 * (4096 - wob)) >> 12) * big) >> 12) - h0) * ease(u, 15)) >> 12)) * more >> 12;
   const girth = 346 + ((k[2] * (k[2] < 0 ? 190 : 150)) >> 8);
