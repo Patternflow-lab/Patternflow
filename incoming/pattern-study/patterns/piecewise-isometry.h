@@ -16,7 +16,7 @@
 // turned back whole. A turn costs a stretch one square root and a dozen
 // multiplications, however many LEDs it covers. Along what is left the light
 // rises evenly, so an LED costs one addition and three multiplications, and the
-// LEDs a cut goes through are shared out by how much of them each side has. K1
+// LEDs a cut goes through are shared out by how much of them each side has. K3
 // is how many turns there are to take back, so all the way up is the dearest.
 //
 // Only the knobs are floats, and libm is never called. The tables are 7 KB, and
@@ -33,15 +33,15 @@
 
 namespace PiecewiseIsometry {
 const char* NAME = "Piecewise Isometry";
-const char* const KNOB_LABELS[4] = {"Cuts", "Folds", "Reach", "Light"};
+const char* const KNOB_LABELS[4] = {"Turn", "Folds", "Meet", "Light"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, M_ = 9, ONE = 4096, MOST = 128;  // the last nine turns are kept, 4096 is all of one, and a row of LEDs is in so many stretches at most
-constexpr int32_t BEAT = 2600, NEXT = 2028, SNAP = 1500, REST = 1500;  // a plate takes 2.6 s and the other starts while it slows, and a tap's takes 1.5 s
-constexpr int32_t ROUND = 24576, PAST = 36, ROWS = 3;  // a plate goes 135 degrees, its rim comes so many LEDs past the middle of the panel, and a row of LEDs is asked along three lines
-constexpr int32_t STEEP[5] = {8, 12, 18, 33, 62};  // how much the light rises in an LED, of 1024 from none to all
+constexpr int32_t BEAT = 2600, NEXT = 2028, SNAP = 1600;  // a plate takes 2.6 s and the other starts while it slows, and a tap's takes 1.6 s
+constexpr int32_t ROUND = 24576, REACH = 35840, ROWS = 3, MANY = 12288;  // a plate goes 135 degrees, it is 140 LEDs from its middle to its rim, and a row of LEDs is asked along three lines
+constexpr int32_t STEEP[5] = {8, 13, 22, 36, 62};  // how much the light rises in an LED, of 1024 from none to all
 constexpr uint8_t DYE[5][21] = {  // for each, seven steps from none to all
   {0, 0, 0, 10, 14, 22, 34, 44, 62, 92, 96, 104, 190, 158, 134, 250, 214, 184, 255, 250, 240},
   {0, 0, 0, 20, 14, 10, 74, 54, 30, 160, 116, 58, 232, 184, 110, 255, 228, 176, 255, 251, 236},
@@ -51,10 +51,10 @@ constexpr uint8_t DYE[5][21] = {  // for each, seven steps from none to all
 };
 constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256};
 
-float cutsK = 0.0f, foldsK = 2.0f, reachK = 0.0f, lightK = 0.06f;  // where the Lab opens them
+float turnK = 0.0f, foldsK = 2.0f, meetK = 0.0f, lightK = 0.06f;  // where the Lab opens them
 
-struct Turn { int32_t plate, x, y, ms, far; };          // one that was made, the last one first
-struct Back { int32_t cx, cy, r, c, q; };               // the same one as it stands now, for taking it back
+struct Turn { int32_t plate, at, ms, far; };            // one that was made, the last one first
+struct Back { int32_t cx, cy, c, q; };                  // the same one as it stands now, for taking it back
 struct Cut { int32_t from, to, x, y, c, q; };           // a stretch of a line, where the line would start in the sheet, and which way it runs there
 static Turn turn[M_];
 static Back back[M_];
@@ -64,7 +64,7 @@ static int32_t roots[257];
 static uint32_t ink[2048], whole[W_];                    // up to all and down again, the three colours in one word with ten bits for each
 static uint32_t sum[W_][3];
 static uint32_t dice = 0;
-static int32_t k_[4], lit_ = -1, us = 0, go = 0, clock_ = 0, head = 0, wait_ = 0, hold_ = 0, side_ = 0, n_ = 0, gx = 0, gy = 0, base = 0;
+static int32_t k_[4], lit_ = -1, us = 0, go = 0, clock_ = 0, head = 0, wait_ = 0, hold_ = 0, side_ = 0, n_ = 0, gx = 0, gy = 0, cos_ = 0, sin_ = 0, base = 0;
 static bool first = true, owe = false;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -79,7 +79,6 @@ static inline int32_t root(uint32_t v) {  // the whole part of a square root, ou
   const int32_t i = v >> 24, a = roots[i];
   return (a + (((roots[i + 1] - a) * (int32_t)((v >> 8) & 65535)) >> 16)) >> (z >> 1);
 }
-static inline int32_t large() { return 20480 + (k_[2] < 0 ? k_[2] * 24 : k_[2] * 80); }  // from the middle of a plate to its rim, 256 to an LED: 56 LEDs, 80 or 160
 static inline int32_t steep() {  // 256 to one of the 1024, in an LED
   const int32_t f = least(3, k_[1] >> 8);
   return STEEP[f] * 256 + (STEEP[f + 1] - STEEP[f]) * (k_[1] - f * 256);
@@ -89,9 +88,9 @@ static void begin(int32_t plate) {  // plates 0 and 1 are the two, and 2 is one 
   for (int32_t i = M_ - 1; i > 0; i--) turn[i] = turn[i - 1];
   Turn& t = turn[0];
   t.plate = plate, t.ms = 0, t.far = 3300 + (draw16() >> 5);  // no two turns go quite as far, from eight tenths to a third over
-  if (plate == 2) {
-    t.x = 2048 + ((draw16() * 3) >> 4);
-    t.y = 4096 + ((draw16() * 3) >> 3);
+  if (plate == 2) {  // from one side or the other
+    const int32_t a = draw16() >> 2, b = draw16() >> 15;
+    t.at = (clock_ / 3 + a + b * 32768 + 8192) & 65535;
   }
 }
 
@@ -121,42 +120,51 @@ void setup() {
 }
 
 void update(float dt, const InputFrame& input) {
-  float* const knob[4] = {&cutsK, &foldsK, &reachK, &lightK};
+  int32_t want[4], step[4], far = 0;
+  float* const knob[4] = {&turnK, &foldsK, &meetK, &lightK};
   for (int i = 0; i < 4; i++) {
     const float lo = i == 0 || i == 2 ? -1.0f : 0.0f, hi = i == 1 ? 4.0f : 1.0f;
     PFParams::apply(input, i, knob[i], lo, hi, (hi - lo) / 48.0f);
-    const int32_t w = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), LOW_[i], HIGH_[i]), d = w - k_[i], s = d / 6;
-    k_[i] = first ? w : k_[i] + (s ? s : d > 0 ? 1 : d < 0 ? -1 : 0);
+    want[i] = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), LOW_[i], HIGH_[i]);
   }
-  first = false;
   if (input.btnPressed[0]) owe = true;
   us += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
-  const int32_t real = us / 1000, quick = least(4096, 1500000000 / steep() * 256 / large());
+  const int32_t real = us / 1000, up = steep(), f = least(3, k_[1] >> 8), top = real ? real * 1050 : 1;
+  const int32_t weigh[4] = {((up + 3072) * 120) >> 8, (STEEP[f + 1] - STEEP[f]) * 260, (up * 116) >> 8, 0};  // how far the light goes past an LED for a 256th of a knob
+  for (int32_t i = 0; i < 4; i++) {
+    if (first) k_[i] = want[i];
+    const int32_t d = want[i] - k_[i], s = d * real / 160;
+    step[i] = s || !real ? s : d > 0 ? 1 : d < 0 ? -1 : 0;
+    far += (step[i] < 0 ? -step[i] : step[i]) * weigh[i];
+  }
+  for (int32_t i = 0; i < 4; i++) k_[i] += far > top && weigh[i] ? step[i] * top / far : step[i];  // it follows the hand as fast as it can without a flicker
+  const int32_t slow = least(far, top) * 256 / top, quick = (least(4096, 1500000000 / up * 256 / REACH) * (1024 - slow * 3)) >> 10;  // and the plates wait for the hand
+  first = false;
   us -= real * 1000, clock_ = (int32_t)((uint32_t)clock_ + (uint32_t)real);
   go += real * quick;  // the finer the bars and the farther a plate goes, the slower it turns, so that no LED flickers
   const int32_t ms = go >> 12;
   go &= 4095, wait_ -= ms, hold_ = most(0, hold_ - ms);
   for (int32_t i = 0; i < M_; i++) turn[i].ms = least(BEAT, turn[i].ms + ms);
   if (wait_ <= 0) begin(side_), side_ ^= 1, wait_ += NEXT;
-  if (owe && !hold_) begin(2), owe = false, hold_ = REST, wait_ = most(wait_, REST);  // the two wait for it
+  if (owe && !hold_) begin(2), owe = false, hold_ = SNAP, wait_ = most(wait_, SNAP);  // the two wait for it
 }
 
 static void lay() {  // where every plate is now, and how far round
-  const int32_t t = clock_ / 3, reach = large(), far = (reach >> 4) - PAST * 16 + (wave(clock_ / 5) >> 7), ax = (far * wave(t)) >> 10, ay = (far * wave(t + 16384)) >> 10;  // the line they stand on goes round in three minutes and a quarter
-  const int32_t many = (k_[0] + 256) * 40;  // 4096 to a turn: none, two and a half, five
+  const int32_t t = clock_ / 3, past = 480 - (k_[2] < 0 ? k_[2] : k_[2] * 13 / 8), far = (REACH >> 4) - past + (wave(clock_ / 5) >> 7);  // a rim comes 46 LEDs past the middle, 30 or 4, and the line they stand on goes round in three minutes and a quarter
   int32_t later = 0;
   n_ = 0;
-  for (int32_t i = 0; i < M_ && later < many; i++) {
+  for (int32_t i = 0; i < M_ && later < MANY; i++) {
     const Turn& m = turn[i];
     Back& b = back[i];
     const bool tap = m.plate == 2;
+    const int32_t on = tap ? m.at : t + m.plate * 32768, off = tap ? (REACH >> 4) - 128 : far;
     const int32_t u = clip(m.ms * ONE / (tap ? SNAP : BEAT), 0, ONE), e = (((u * u) >> 12) * (3 * ONE - 2 * u)) >> 12;
-    const int32_t a = ((((tap ? 32768 : (ROUND * m.far) >> 12) * e) >> 12) * least(ONE, many - later)) >> 12;
-    b.cx = tap ? m.x : 8192 + (m.plate ? -ax : ax), b.cy = tap ? m.y : 16384 + (m.plate ? ay : -ay);
-    b.r = tap ? 7680 : reach, b.c = wave(a + 16384), b.q = -wave(a);
+    const int32_t a = ((((tap ? 16384 : (ROUND * m.far) >> 12) * e) >> 12) * least(ONE, MANY - later)) >> 12;
+    b.cx = 8192 + ((off * wave(on)) >> 10), b.cy = 16384 - ((off * wave(on + 16384)) >> 10), b.c = wave(a + 16384), b.q = -wave(a);
     later += e, n_++;
   }
   const int32_t g = (int32_t)((uint32_t)head + (uint32_t)clock_), up = steep();
+  cos_ = wave(k_[0] * 64 + 16384), sin_ = wave(k_[0] * 64);
   gx = (wave(g + 16384) * up) >> 14, gy = (wave(g) * up) >> 14, base = 512 + clock_ / 12;
 }
 static inline void share(int32_t x, uint32_t v, uint32_t part) {  // an LED a cut goes through
@@ -166,14 +174,17 @@ static inline void share(int32_t x, uint32_t v, uint32_t part) {  // an LED a cu
 }
 static void row(int32_t y) {  // along three lines across a row of LEDs, which piece each stretch of them is in, and where that piece lay in the sheet
   int32_t n = ROWS;
-  for (int32_t i = 0; i < ROWS; i++) cut[i] = Cut{0, W_ * 256, 0, y * 256 + 43 + i * 85, 16384, 0};
+  for (int32_t i = 0; i < ROWS; i++) {
+    const int32_t v = y * 256 + 43 + i * 85 - 16384;
+    cut[i] = Cut{0, W_ * 256, 8192 - ((8192 * cos_ + v * sin_) >> 14), 16384 + ((v * cos_ - 8192 * sin_) >> 14), cos_, sin_};
+  }
   for (int32_t i = 0; i < n_; i++) {  // every turn is taken back, from the last to the first
     const Back& k = back[i];
     for (int32_t j = 0, m = n; j < m; j++) {
       Cut& w = cut[j];
       const int32_t dx = w.x - k.cx, dy = w.y - k.cy, off = (dx * w.q - dy * w.c) >> 14;
-      if (off >= k.r || off <= -k.r) continue;
-      const int32_t mid = -((dx * w.c + dy * w.q) >> 14), h = root((uint32_t)(k.r * k.r - off * off)), t0 = most(mid - h, w.from), t1 = least(mid + h, w.to);
+      if (off >= REACH || off <= -REACH) continue;
+      const int32_t mid = -((dx * w.c + dy * w.q) >> 14), h = root((uint32_t)(REACH * REACH - off * off)), t0 = most(mid - h, w.from), t1 = least(mid + h, w.to);
       if (t1 <= t0) continue;  // it goes by, and what goes through the plate does so from t0 to t1
       if (t0 > w.from && n < MOST) cut[n] = w, cut[n++].to = t0;
       if (t1 < w.to && n < MOST) cut[n] = w, cut[n++].from = t1;

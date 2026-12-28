@@ -9,19 +9,19 @@
 // Round:   767
 // ===============================
 // @matrix 64x128
-// @knobs Cuts=-1..1, Folds=0..4, Reach=-1..1, Light=0..1
-// Buttons: K1 tap puts a smaller plate down somewhere else and gives it half a turn, and what it cut is carried round with the rest
+// @knobs Turn=-1..1, Folds=0..4, Meet=-1..1, Light=0..1
+// Buttons: K1 tap brings a third plate in from the side, which cuts across the middle and goes a quarter of a turn, and what it cut is carried round with the rest
 //
-// Knob 1: how many turns the sheet remembers. All the way down it is none and the sheet is whole, and all the way up it is five and the sheet is in pieces. A turn that is forgotten winds itself back until its cut has closed
+// Knob 1: turns the whole picture under the hand, a quarter turn each way
 // Knob 2: how often the light rises and falls across the sheet. All the way down a piece is one plain slope, and all the way up it is full of bars, and every piece has them running its own way
-// Knob 3: how large the plates are. All the way down the cuts are round, and all the way up they are nearly straight
+// Knob 3: how far in the plates come. All the way down their rims only touch the corners and the sheet is nearly whole, and all the way up they meet in the middle and cut it across
 // Knob 4: the light, from none to all
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, M = 9, ONE = 4096, MOST = 64; // the last nine turns are kept, 4096 is all of one, and a line across the panel is in so many pieces at most
-const BEAT = 2600, NEXT = 2028, SNAP = 1500, REST = 1500; // a plate takes 2.6 s and the other starts while it slows, and a tap's takes 1.5 s
-const ROUND = 24576, PAST = 36, ROWS = 3; // a plate goes 135 degrees, its rim comes so many LEDs past the middle of the panel, and a row of LEDs is asked along three lines
-const STEEP = [8, 12, 18, 33, 62]; // how much the light rises in an LED, of 1024 from none to all
+const BEAT = 2600, NEXT = 2028, SNAP = 1600; // a plate takes 2.6 s and the other starts while it slows, and a tap's takes 1.6 s
+const ROUND = 24576, REACH = 35840, ROWS = 3, MANY = 12288; // a plate goes 135 degrees, it is 140 LEDs from its middle to its rim, and a row of LEDs is asked along three lines
+const STEEP = [8, 13, 22, 36, 62]; // how much the light rises in an LED, of 1024 from none to all
 const DYE = [ // for each, seven steps from none to all
   0, 0, 0, 10, 14, 22, 34, 44, 62, 92, 96, 104, 190, 158, 134, 250, 214, 184, 255, 250, 240,
   0, 0, 0, 20, 14, 10, 74, 54, 30, 160, 116, 58, 232, 184, 110, 255, 228, 176, 255, 251, 236,
@@ -41,7 +41,7 @@ function root(s, v) { // the whole part of a square root, out of a table of 256
 }
 export function setup(params) {
   const word = (n) => new Int32Array(n), cuts = () => ({ from: word(MOST), to: word(MOST), x: word(MOST), y: word(MOST), c: word(MOST), q: word(MOST) });
-  const s = params.st = { sine: word(257), roots: word(257), ink: new Uint8Array(3072), sum: word(W * 3), k: new Int32Array([0, 512, 0, 15]), plate: word(M), x: word(M), y: word(M), ms: word(M), far: word(M), cx: word(M), cy: word(M), r: word(M), c: word(M), q: word(M), now: cuts(), then: cuts(), first: 1, lit: -1, us: 0, go: 0, clock: 0, head: 0, wait: 0, hold: 0, owe: 0, side: 0, n: 0, gx: 0, gy: 0, base: 0, dice: 0 };
+  const s = params.st = { sine: word(257), roots: word(257), ink: new Uint8Array(3072), sum: word(W * 3), k: new Int32Array([0, 512, 0, 15]), plate: word(M), at: word(M), ms: word(M), far: word(M), cx: word(M), cy: word(M), c: word(M), q: word(M), now: cuts(), then: cuts(), first: 1, lit: -1, us: 0, go: 0, clock: 0, head: 0, wait: 0, hold: 0, owe: 0, side: 0, n: 0, gx: 0, gy: 0, cos: 0, sin: 0, base: 0, step: word(4), dice: 0 };
   s.dice = Math.floor(Math.random() * 4294967296) >>> 0;
   for (let i = 0, x = 268435456, y = 0; i < 257; i++) { // a turn in 256 steps, by turning the last step on
     s.sine[i] = (y + 8192) >> 14;
@@ -58,54 +58,58 @@ export function setup(params) {
   s.ms[0] = 700, s.wait = NEXT - 700;
 }
 function begin(s, plate) { // plates 0 and 1 are the two, and 2 is one a tap puts down
-  for (let i = M - 1; i > 0; i--) s.plate[i] = s.plate[i - 1], s.x[i] = s.x[i - 1], s.y[i] = s.y[i - 1], s.ms[i] = s.ms[i - 1], s.far[i] = s.far[i - 1];
+  for (let i = M - 1; i > 0; i--) s.plate[i] = s.plate[i - 1], s.at[i] = s.at[i - 1], s.ms[i] = s.ms[i - 1], s.far[i] = s.far[i - 1];
   s.plate[0] = plate, s.ms[0] = 0, s.far[0] = 3300 + (draw16(s) >> 5); // no two turns go quite as far, from eight tenths to a third over
-  if (plate === 2) s.x[0] = 2048 + ((draw16(s) * 3) >> 4), s.y[0] = 4096 + ((draw16(s) * 3) >> 3);
+  if (plate === 2) s.at[0] = (div(s.clock, 3) + (draw16(s) >> 2) + (draw16(s) >> 15) * 32768 + 8192) & 65535; // from one side or the other
 }
 export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
-  for (let i = 0; i < 4; i++) {
-    const w = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]), d = w - s.k[i];
-    s.k[i] = s.first ? w : s.k[i] + (div(d, 6) || Math.sign(d));
-  }
-  s.first = 0;
   if (input && input.btnPressed && input.btnPressed[0]) s.owe = 1;
   s.us += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
-  const real = div(s.us, 1000), quick = Math.min(4096, div(div(1500000000, steep(s)) * 256, large(s)));
+  const real = div(s.us, 1000), up = steep(s), f = Math.min(3, s.k[1] >> 8), most = real * 1050 || 1;
+  const { step } = s, weigh = [((up + 3072) * 120) >> 8, (STEEP[f + 1] - STEEP[f]) * 260, (up * 116) >> 8, 0]; // how far the light goes past an LED for a 256th of a knob
+  let far = 0;
+  for (let i = 0; i < 4; i++) {
+    const w = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]), d = w - s.k[i];
+    if (s.first) s.k[i] = w, step[i] = 0; else step[i] = div(d * real, 160) || (real ? Math.sign(d) : 0);
+    far += Math.abs(step[i]) * weigh[i];
+  }
+  for (let i = 0; i < 4; i++) s.k[i] += far > most && weigh[i] ? div(step[i] * most, far) : step[i]; // it follows the hand as fast as it can without a flicker
+  const slow = div(Math.min(far, most) * 256, most), quick = (Math.min(4096, div(div(1500000000, up) * 256, REACH)) * (1024 - slow * 3)) >> 10; // and the plates wait for the hand
+  s.first = 0;
   s.us -= real * 1000, s.clock = (s.clock + real) | 0;
   s.go += real * quick; // the finer the bars and the farther a plate goes, the slower it turns, so that no LED flickers
   const ms = s.go >> 12;
   s.go &= 4095, s.wait -= ms, s.hold = Math.max(0, s.hold - ms);
   for (let i = 0; i < M; i++) s.ms[i] = Math.min(BEAT, s.ms[i] + ms);
   if (s.wait <= 0) begin(s, s.side), s.side ^= 1, s.wait += NEXT;
-  if (s.owe && !s.hold) begin(s, 2), s.owe = 0, s.hold = REST, s.wait = Math.max(s.wait, REST); // the two wait for it
+  if (s.owe && !s.hold) begin(s, 2), s.owe = 0, s.hold = SNAP, s.wait = Math.max(s.wait, SNAP); // the two wait for it
 }
-const large = (s) => 20480 + (s.k[2] < 0 ? s.k[2] * 24 : s.k[2] * 80); // from the middle of a plate to its rim, 256 to an LED: 56 LEDs, 80 or 160
 function steep(s) { // 256 to one of the 1024, in an LED
   const f = Math.min(3, s.k[1] >> 8);
   return STEEP[f] * 256 + (STEEP[f + 1] - STEEP[f]) * (s.k[1] - f * 256);
 }
 function lay(s) { // where every plate is now, and how far round
-  const { k } = s, t = div(s.clock, 3), reach = large(s), far = (reach >> 4) - PAST * 16 + (wave(s, div(s.clock, 5)) >> 7), ax = (far * wave(s, t)) >> 10, ay = (far * wave(s, t + 16384)) >> 10; // the line they stand on goes round in three minutes and a quarter
-  const many = (k[0] + 256) * 40; // 4096 to a turn: none, two and a half, five
+  const { k } = s, t = div(s.clock, 3), past = 480 - (k[2] < 0 ? k[2] : div(k[2] * 13, 8)), far = (REACH >> 4) - past + (wave(s, div(s.clock, 5)) >> 7); // a rim comes 46 LEDs past the middle, 30 or 4, and the line they stand on goes round in three minutes and a quarter
+  
   let later = 0;
   s.n = 0;
-  for (let i = 0; i < M && later < many; i++) {
-    const tap = s.plate[i] === 2, u = clip(div(s.ms[i] * ONE, tap ? SNAP : BEAT), 0, ONE), e = (((u * u) >> 12) * (3 * ONE - 2 * u)) >> 12;
-    const a = ((((tap ? 32768 : (ROUND * s.far[i]) >> 12) * e) >> 12) * Math.min(ONE, many - later)) >> 12;
-    s.cx[i] = tap ? s.x[i] : 8192 + (s.plate[i] ? -ax : ax), s.cy[i] = tap ? s.y[i] : 16384 + (s.plate[i] ? ay : -ay);
-    s.r[i] = tap ? 7680 : reach, s.c[i] = wave(s, a + 16384), s.q[i] = -wave(s, a);
+  for (let i = 0; i < M && later < MANY; i++) {
+    const tap = s.plate[i] === 2, on = tap ? s.at[i] : t + s.plate[i] * 32768, off = tap ? (REACH >> 4) - 128 : far, u = clip(div(s.ms[i] * ONE, tap ? SNAP : BEAT), 0, ONE), e = (((u * u) >> 12) * (3 * ONE - 2 * u)) >> 12;
+    const a = ((((tap ? 16384 : (ROUND * s.far[i]) >> 12) * e) >> 12) * Math.min(ONE, MANY - later)) >> 12;
+    s.cx[i] = 8192 + ((off * wave(s, on)) >> 10), s.cy[i] = 16384 - ((off * wave(s, on + 16384)) >> 10), s.c[i] = wave(s, a + 16384), s.q[i] = -wave(s, a);
     later += e, s.n++;
   }
   const g = s.head + s.clock, up = steep(s);
+  s.cos = wave(s, k[0] * 64 + 16384), s.sin = wave(s, k[0] * 64);
   s.gx = (wave(s, g + 16384) * up) >> 14, s.gy = (wave(s, g) * up) >> 14, s.base = 512 + div(s.clock, 12);
 }
 function line(s, y) { // along one line across the panel, which piece each stretch of it is in, and where that piece lay in the sheet
   let a = s.now, b = s.then, n = 1;
-  a.from[0] = 0, a.to[0] = W * 256, a.x[0] = 0, a.y[0] = y, a.c[0] = 16384, a.q[0] = 0;
+  a.from[0] = 0, a.to[0] = W * 256, a.c[0] = s.cos, a.q[0] = s.sin, a.x[0] = 8192 - ((8192 * s.cos + (y - 16384) * s.sin) >> 14), a.y[0] = 16384 + (((y - 16384) * s.cos - 8192 * s.sin) >> 14);
   for (let i = 0; i < s.n; i++) { // every turn is taken back, from the last to the first
-    const cx = s.cx[i], cy = s.cy[i], r = s.r[i], c = s.c[i], q = s.q[i];
+    const cx = s.cx[i], cy = s.cy[i], r = REACH, c = s.c[i], q = s.q[i];
     let m = 0;
     for (let j = 0; j < n; j++) {
       const from = a.from[j], to = a.to[j], x = a.x[j], y = a.y[j], u = a.c[j], v = a.q[j], dx = x - cx, dy = y - cy, off = (dx * v - dy * u) >> 14;
