@@ -35,7 +35,7 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, MOST = 8, STEP = 4, COLS = W_ / STEP + 1;
 constexpr uint8_t LIGHT[5][36] = {  // two lamps, and each from nothing to its hottest
-  {0, 0, 0, 54, 0, 10, 160, 4, 18, 244, 46, 20, 255, 150, 90, 255, 242, 222, 0, 0, 0, 0, 18, 26, 6, 66, 82, 70, 142, 154, 200, 228, 226, 255, 255, 250},
+  {0, 0, 0, 54, 0, 10, 160, 4, 18, 244, 46, 20, 255, 150, 90, 255, 242, 222, 0, 0, 0, 0, 18, 26, 6, 66, 82, 60, 138, 154, 150, 206, 212, 255, 255, 250},
   {0, 0, 0, 50, 12, 0, 160, 54, 0, 246, 130, 14, 255, 206, 110, 255, 248, 224, 0, 0, 0, 4, 6, 50, 6, 30, 150, 20, 100, 230, 130, 200, 250, 240, 250, 255},
   {0, 0, 0, 0, 26, 34, 0, 96, 96, 20, 190, 150, 160, 246, 196, 250, 255, 236, 0, 0, 0, 22, 0, 56, 80, 14, 150, 150, 60, 236, 214, 160, 255, 248, 240, 255},
   {0, 0, 0, 46, 0, 34, 150, 0, 76, 240, 40, 110, 255, 150, 170, 255, 240, 236, 0, 0, 0, 0, 20, 40, 0, 74, 110, 60, 160, 200, 170, 232, 246, 250, 255, 255},
@@ -58,7 +58,7 @@ static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
 static inline int32_t most_(int32_t a, int32_t b) { return a > b ? a : b; }
 static inline int32_t mag(int32_t a) { return a < 0 ? -a : a; }
 static inline int32_t ease(int32_t v) { return (v * v * (768 - 2 * v)) >> 16; }
-static inline int32_t apart(int32_t k) { return k < 0 ? 170 - ((k * 86) >> 8) : most_(0, 170 - ((k * 170) >> 7)); }  // how much they keep to one way, 256 for never crossing
+static inline int32_t apart(int32_t k) { return 170 - ((k * (k < 0 ? 86 : 170)) >> 8); }  // how much they keep to one way, 256 for never crossing
 static inline int32_t turn(int32_t rate) { return (int32_t)((ms * (uint32_t)rate) >> 8); }  // 65536 is a turn. It comes round without a seam
 static inline int32_t sine(int32_t a) { const int32_t i = (a >> 6) & 1023, v = sin_[i]; return v + (((sin_[(i + 1) & 1023] - v) * (a & 63)) >> 6); }  // 16384 is one
 
@@ -101,13 +101,13 @@ static void light() {
 }
 static int32_t lay() {  // where the curves are now
   const int32_t cross = k_[0], near = apart(cross), meet = most_(0, cross * 2 - 256), many = 512 + (k_[1] >> 1) + most_(0, k_[1] - 512), n = (many + 255) >> 8;
-  const int32_t bend = k_[2] < 0 ? 256 + k_[2] : 256 + ((k_[2] * 560) >> 8), base = (int32_t)seed[0] + turn(300);
+  const int32_t bend = k_[2] < 0 ? 256 + k_[2] : 256 + ((k_[2] * 560) >> 8), base = (int32_t)seed[0] + turn(460);
   for (int32_t i = 0; i < n; i++) {
-    const int32_t spread = i * 25033 - ((i * 25033 + 16384) & ~32767), lean = (sine(turn(LEAN[i]) + (int32_t)seed[1 + i]) * 5200) >> 14;  // a golden turn on from the last, and leaning
-    const int32_t way = base + spread + lean - (((spread + lean) * near) >> 8), c = sine(way + 16384), q = sine(way), reach = 5200 + ((mag(q) * 5600) >> 14);
+    const int32_t spread = i * 25033 - ((i * 25033 + 16384) & ~32767), lean = (sine(turn(LEAN[i]) + (int32_t)seed[1 + i]) * 2400) >> 14;  // a golden turn on from the last, and leaning a little
+    const int32_t way = base + spread + lean - (((spread + lean) * ((near * near) >> 8)) >> 8), c = sine(way + 16384), q = sine(way), reach = 5200 + ((mag(q) * 5600) >> 14);
     const int32_t slid = (sine(turn(SLIDE[i]) + (int32_t)seed[9 + i]) * reach) >> 14, rank = ((many - 256 - i * 512) * 12800) / many + (slid >> 2);
     int32_t o = slid + (((rank - slid) * near) >> 8) - ((slid * meet * 15) >> 12);
-    if (i == n - 1) o -= (((n << 8) - many) * 40000) >> 8;  // the last one waits outside, and all of the panel is on its lit side
+    if (i == n - 1) o -= ((((n << 8) - many) * ((n << 8) - many)) * 5) >> 3;  // the last one waits outside, and all of the panel is on its lit side
     const int32_t own = 1500 + (((int32_t)seed[17 + i] * 1700) >> 16), often = 400 + (((int32_t)seed[24 + i] * 260) >> 16);
     cs[i] = c, sn[i] = q;
     sway[i] = ((own + (((2300 - own) * near) >> 8)) * bend) >> 8, beat[i] = often + (((500 - often) * near) >> 8), hour[i] = (int32_t)run[i] >> 8;

@@ -12,7 +12,7 @@
 // @knobs Cross=-1..1, Curves=0..4, Bend=-1..1, Tint=0..1
 // Buttons: K1 tap sends one more curve across the panel, and everything it has passed has changed sides
 //
-// Knob 1: how the curves cross. They open side by side and cross now and then. All the way down they never do, halfway up they cross at any angle, and all the way up they all cross at one place
+// Knob 1: how the curves cross. They open side by side and cross now and then. All the way down they never do, higher up they cross at any angle, and all the way up they all cross at one place
 // Knob 2: how many curves there are, from two to six. It opens at three
 // Knob 3: how they run. All the way down they are straight as rulers, and all the way up they swing from side to side
 // Knob 4: the two lights. Red and petrol, amber and blue, sea glass and violet, rose and ice, and white alone
@@ -20,7 +20,7 @@
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, MOST = 8, STEP = 4, COLS = W / STEP + 1;
 const LIGHT = [ // two lamps, and each from nothing to its hottest
-  0, 0, 0, 54, 0, 10, 160, 4, 18, 244, 46, 20, 255, 150, 90, 255, 242, 222, 0, 0, 0, 0, 18, 26, 6, 66, 82, 70, 142, 154, 200, 228, 226, 255, 255, 250,
+  0, 0, 0, 54, 0, 10, 160, 4, 18, 244, 46, 20, 255, 150, 90, 255, 242, 222, 0, 0, 0, 0, 18, 26, 6, 66, 82, 60, 138, 154, 150, 206, 212, 255, 255, 250,
   0, 0, 0, 50, 12, 0, 160, 54, 0, 246, 130, 14, 255, 206, 110, 255, 248, 224, 0, 0, 0, 4, 6, 50, 6, 30, 150, 20, 100, 230, 130, 200, 250, 240, 250, 255,
   0, 0, 0, 0, 26, 34, 0, 96, 96, 20, 190, 150, 160, 246, 196, 250, 255, 236, 0, 0, 0, 22, 0, 56, 80, 14, 150, 150, 60, 236, 214, 160, 255, 248, 240, 255,
   0, 0, 0, 46, 0, 34, 150, 0, 76, 240, 40, 110, 255, 150, 170, 255, 240, 236, 0, 0, 0, 0, 20, 40, 0, 74, 110, 60, 160, 200, 170, 232, 246, 250, 255, 255,
@@ -34,7 +34,7 @@ const ints = (n) => new Int32Array(n);
 const ease = (v) => (v * v * (768 - 2 * v)) >> 16;
 const turn = (s, rate) => Math.imul(s.ms, rate) >>> 8; // 65536 is a turn. It comes round without a seam
 const sine = (s, a) => { const i = (a >> 6) & 1023, v = s.sin[i]; return v + (((s.sin[(i + 1) & 1023] - v) * (a & 63)) >> 6); }; // 16384 is one
-const apart = (k) => (k < 0 ? 170 - ((k * 86) >> 8) : Math.max(0, 170 - ((k * 170) >> 7))); // how much they keep to one way, 256 for never crossing
+const apart = (k) => 170 - ((k * (k < 0 ? 86 : 170)) >> 8); // how much they keep to one way, 256 for never crossing
 export function setup(params) {
   const s = params.st = { acc: 0, ms: 0, k: ints(4), first: 1, lit: -1, hush: 9999, over: 0, taps: 0, sin: ints(1024), seed: ints(32), glow: ints(2048), level: ints(128), one: ints(1024), two: ints(1024), at: ints(MOST), cs: ints(MOST), sn: ints(MOST), sway: ints(MOST), beat: ints(MOST), hour: ints(MOST), run: ints(MOST), power: ints(MOST), d: ints(MOST), go: ints(MOST), who: ints(MOST), down: ints(MOST), tilt: ints(MOST), knot: ints(MOST * COLS), next: ints(MOST * COLS), shine: ints(MOST * COLS), soon: ints(MOST * COLS) };
   for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[(1024 - i) & 1023] = -v; }
@@ -67,13 +67,13 @@ function light(s) {
 }
 function lay(s) { // where the curves are now
   const cross = s.k[0], near = apart(cross), meet = Math.max(0, cross * 2 - 256), many = 512 + (s.k[1] >> 1) + Math.max(0, s.k[1] - 512), n = (many + 255) >> 8;
-  const bend = s.k[2] < 0 ? 256 + s.k[2] : 256 + ((s.k[2] * 560) >> 8), base = s.seed[0] + turn(s, 300);
+  const bend = s.k[2] < 0 ? 256 + s.k[2] : 256 + ((s.k[2] * 560) >> 8), base = s.seed[0] + turn(s, 460);
   for (let i = 0; i < n; i++) {
-    const spread = i * 25033 - ((i * 25033 + 16384) & ~32767), lean = (sine(s, turn(s, LEAN[i]) + s.seed[1 + i]) * 5200) >> 14; // a golden turn on from the last, and leaning
-    const way = base + spread + lean - (((spread + lean) * near) >> 8), c = sine(s, way + 16384), q = sine(s, way), reach = 5200 + ((Math.abs(q) * 5600) >> 14);
+    const spread = i * 25033 - ((i * 25033 + 16384) & ~32767), lean = (sine(s, turn(s, LEAN[i]) + s.seed[1 + i]) * 2400) >> 14; // a golden turn on from the last, and leaning a little
+    const way = base + spread + lean - (((spread + lean) * ((near * near) >> 8)) >> 8), c = sine(s, way + 16384), q = sine(s, way), reach = 5200 + ((Math.abs(q) * 5600) >> 14);
     const slid = (sine(s, turn(s, SLIDE[i]) + s.seed[9 + i]) * reach) >> 14, rank = div((many - 256 - i * 512) * 12800, many) + (slid >> 2);
     let o = slid + (((rank - slid) * near) >> 8) - ((slid * meet * 15) >> 12);
-    if (i === n - 1) o -= (((n << 8) - many) * 40000) >> 8; // the last one waits outside, and all of the panel is on its lit side
+    if (i === n - 1) o -= ((((n << 8) - many) * ((n << 8) - many)) * 5) >> 3; // the last one waits outside, and all of the panel is on its lit side
     const own = 1500 + ((s.seed[17 + i] * 1700) >> 16), often = 400 + ((s.seed[24 + i] * 260) >> 16);
     s.cs[i] = c, s.sn[i] = q;
     s.sway[i] = ((own + (((2300 - own) * near) >> 8)) * bend) >> 8, s.beat[i] = often + (((500 - often) * near) >> 8), s.hour[i] = s.run[i] >> 8;
