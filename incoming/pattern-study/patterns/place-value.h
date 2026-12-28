@@ -31,25 +31,25 @@
 
 namespace PlaceValue {
 const char* NAME = "Place Value";
-const char* const KNOB_LABELS[4] = {"Spread", "Weight", "Bend", "Fold"};
+const char* const KNOB_LABELS[4] = {"Fold", "Weight", "Bend", "Spread"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, STEP = 16667, SHEETS = 3;  // sixty steps a second
-constexpr int32_t DEEP[3] = {256, -60, -150}, OWN[3] = {0, 120, -150}, BIG[3] = {0, -100, 60};  // for each sheet, how far it turns, how much it bends by itself, and how much finer it gets
-constexpr int32_t TURN = 14000, SLIDE = 14, STEEP = 48000, MIDDLE = 590558003, LEAN = 10000;  // how far the first one goes of 65536 to a turn, how many LEDs it slides, one over 22400 for the slope of the light, the light at the middle of the panel, and how far the light swings from side to side
-constexpr int32_t APART = 7500, SWING = 5000, WRING = 2500, PRY = 11000, FOLD = 34, CREASE = 780;  // how far open the sheets are, 16384 for as far as DEEP says, and how far they go to either side of that. How much further round an end of the panel is than its middle, how far a tap pries them, how many LEDs K4 folds them by, and how far one row goes of 65536 from one fold to the next
-constexpr int32_t FAN = 50, PULL = 3, HOLD = 66, CALM = 96, BLUR = 16;  // the round goes on this much a step, and a tap this much of 256. How long it holds them. From what speed an edge is smeared, and how many steps of going it is smeared over
+constexpr int32_t DEEP[3] = {-40, -256, 140}, OWN[3] = {0, 120, -150}, BIG[3] = {0, -100, 60};  // for each sheet, how far it turns, how much it bends by itself, and how much finer it gets
+constexpr int32_t TURN = 14000, SLIDE = 14, STEEP = 48000, MIDDLE = 590558003, LEAN = 8000;  // how far the second one goes of 65536 to a turn, how many LEDs it slides, one over 22400 for the slope of the light, the light at the middle of the panel, and how far the light swings from side to side
+constexpr int32_t APART = 7500, SWING = 5000, WRING = 2500, PRY = 11000, FOLD = 32, CREASE = 780;  // how far open the sheets are, 16384 for as far as DEEP says, and how far they go to either side of that. How much further round an end of the panel is than its middle, how far a tap pries them, how many LEDs K1 folds them by, and how far one row goes of 65536 from one fold to the next
+constexpr int32_t FAN = 50, PULL = 4, HOLD = 66, CALM = 96, BLUR = 16;  // the round goes on this much a step, and a tap this much of 256. How long it holds them. From what speed an edge is smeared, and how many steps of going it is smeared over
 constexpr int32_t SHARE[15] = {230, 26, 0, 196, 52, 8, 146, 73, 37, 90, 86, 80, 56, 80, 120};  // K2's five stops, and in each what every sheet is worth of 256
-constexpr int32_t TINT[24] = {0, 0, 0, 0, 32, 40, 0, 68, 80, 8, 124, 132, 108, 110, 224, 154, 156, 242, 204, 196, 255, 255, 253, 248};  // eight lights, and between the fourth and the fifth, where the first sheet comes in, another colour
-constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256};
+constexpr int32_t TINT[24] = {0, 0, 0, 0, 30, 38, 0, 66, 78, 6, 122, 132, 78, 72, 216, 138, 140, 244, 226, 220, 255, 255, 253, 248};  // eight lights, and between the fourth and the fifth, where the first sheet comes in, another colour
+constexpr int32_t LOW_[4] = {0, 0, -256, -256}, HIGH_[4] = {256, 1024, 256, 256};
 
-float spreadK = 0.0f, weightK = 2.0f, bendK = 0.0f, foldK = 0.06f;  // where the Lab opens them
+float foldK = 0.0f, weightK = 2.0f, bendK = 0.0f, spreadK = 0.06f;  // where the Lab opens them
 
 struct Row { int32_t v, g, d; };  // the light of a sheet at a row's first LED, how it goes on from there, and how that changes
 static Row now_[SHEETS], next_[SHEETS];
-static int32_t sine[257], sum[W_], spin[SHEETS], lean[SHEETS], k_[4];
+static int32_t sine[257], sum[W_], spin[SHEETS], k_[4];
 static uint8_t ink[1024][3];
 static int32_t us_ = 0, fan_ = 3600, tie = 0, goal = 0, hold_ = 0, open_ = 0, wrung = 0, fold = 0, was_ = 0, wound = 0, a_ = 0, b_ = 0, c_ = 0, d_ = 0, side = 0, way = 0;
 static int32_t steep = 0, bent = 0, mu = 0, mw = 0, sx = 0, sy = 0, ph = 0;
@@ -82,16 +82,15 @@ void setup() {
   side = (int32_t)(esp_random() >> 16) & 32768;
 }
 
-// How far open the sheets are, and how much further round they are at an end of the panel. K1 down takes the wring to all of them alike, so that they stay together
+// How far open the sheets are, how much further round they are at an end of the panel, and how far they are folded
 static void gape() {
-  const int32_t f = wave(fan_), e = size(tie), t = (e * e * (768 - 2 * e)) >> 16, down = least(0, k_[0]), up = most(0, k_[0]);
-  const int32_t own = APART + ((APART * down + 9000 * up) >> 8) + ((f * (SWING + ((4200 * down - 2000 * up) >> 8))) >> 14), end = WRING + ((wave(b_) * WRING) >> 14), all = most(0, k_[3] - 16) * FOLD;
+  const int32_t f = wave(fan_), e = size(tie), t = (e * e * (768 - 2 * e)) >> 16, down = least(0, k_[3]), up = most(0, k_[3]);
+  const int32_t own = APART + ((APART * down + 9000 * up) >> 8) + ((f * (SWING + ((4200 * down - 2000 * up) >> 8))) >> 14), end = WRING + ((wave(b_) * WRING) >> 14), all = k_[0] * FOLD;
   open_ = tie < 0 ? own + ((PRY * t) >> 8) : (own * (256 - t)) >> 8, wrung = tie < 0 ? end : (end * (256 - t)) >> 8, fold = tie < 0 ? all : (all * (256 - t)) >> 8;
-  for (int32_t j = 0; j < SHEETS; j++) lean[j] = (DEEP[j] * (256 + down) - 256 * down) >> 8;
 }
 static void step(const int32_t* want) {
   was_ = open_, wound = wrung;
-  for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], top = i == 1 ? 16 : 8, e = d / 8; k_[i] += clip(e ? e : d > 0 ? 1 : d < 0 ? -1 : 0, -top, top); }
+  for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], top = i == 1 ? 28 : 14, e = d / 8; k_[i] += clip(e ? e : d > 0 ? 1 : d < 0 ? -1 : 0, -top, top); }
   if (ask && (tie == goal || (!goal && size(tie) < 128))) ask = false, goal = size(open_) < 3000 ? -256 : 256, hold_ = HOLD;
   if (tie != goal) tie = tie < goal ? least(goal, tie + PULL) : most(goal, tie - PULL);
   else if (hold_) hold_--;
@@ -102,10 +101,10 @@ static void step(const int32_t* want) {
 }
 
 void update(float dt, const InputFrame& input) {
-  float* const knob[4] = {&spreadK, &weightK, &bendK, &foldK};
+  float* const knob[4] = {&foldK, &weightK, &bendK, &spreadK};
   int32_t want[4];
   for (int i = 0; i < 4; i++) {
-    const float low = i == 0 || i == 2 ? -1.0f : 0.0f, high = i == 1 ? 4.0f : 1.0f;
+    const float low = i > 1 ? -1.0f : 0.0f, high = i == 1 ? 4.0f : 1.0f;
     PFParams::apply(input, i, knob[i], low, high, (high - low) / 48.0f);
     want[i] = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), LOW_[i], HIGH_[i]);
     if (first) k_[i] = want[i];
@@ -131,14 +130,14 @@ static void lay() {
 static void row(int32_t y, Row* to) {
   const int32_t now = ((y * 2 - 127) * wrung) >> 7, then = ((y * 2 - 127) * wound) >> 7, big = least(16384, size(open_)), turn = (y * CREASE + b_ * 3) & 65535, folded = (((turn < 32768 ? turn : 65535 - turn) - 16384) * fold) >> 14;
   for (int32_t j = 0; j < SHEETS; j++) {
-    const int32_t at = (open_ * DEEP[j]) >> 8, r = ((at + ((now * lean[j]) >> 8)) * TURN) >> 14, a = wave(way + r + 16384), b = wave(way + r);
+    const int32_t at = (open_ * DEEP[j]) >> 8, r = ((at + now) * TURN) >> 14, a = wave(way + r + 16384), b = wave(way + r);
     const int32_t dx = folded - 8064 - ((((at * sx) >> 14) * SLIDE) >> 6), dy = y * 256 - 16256 - ((((at * sy) >> 14) * SLIDE) >> 6);
     const int32_t st = steep + (steep * ((big * BIG[j]) >> 14)) / 256, c = bent + ((big * OWN[j]) >> 14);
     const int32_t u = ((dx * a + dy * b) >> 14) - mu, w = ((dy * a - dx * b) >> 14) - mw;
     to[j].v = (int32_t)(uint32_t)(ph + ((st * ((((int64_t)u * u - (int64_t)mu * mu) * 256 + c * ((int64_t)w * w - (int64_t)mw * mw)) >> 8)) >> 16));
     to[j].g = (int32_t)((st * (((int64_t)u * a * 256 - (int64_t)w * b * c) >> 15)) >> 14);
     to[j].d = (int32_t)(((int64_t)st * (((a * a) >> 14) * 256 + c * ((b * b) >> 14))) >> 22);
-    spin[j] = most(0, size(r - ((((was_ * DEEP[j]) >> 8) + ((then * lean[j]) >> 8)) * TURN >> 14)) - CALM) * BLUR;
+    spin[j] = most(0, size(r - ((((was_ * DEEP[j]) >> 8) + then) * TURN >> 14)) - CALM) * BLUR;
   }
 }
 
