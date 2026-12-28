@@ -47,7 +47,7 @@ constexpr int32_t PITCH = 745, DRIFT = 2684355, SLIDE = 170;  // one over 88 LED
 constexpr int32_t SWAY = 1500, OFF_ = 11842, TURN = 1600;  // how far the sheet sways, and how far round the lights are and sway from that
 constexpr int32_t DARK = 130, SHADE = 166;  // how much of 256 a picture loses that is too fine, and how much a lens near its focus loses towards its sides and its lower end, 171 for all of it
 constexpr int32_t DOWN_ = 20, HELD = 50, UP_ = 130;  // a tap, in steps
-constexpr int32_t COPPER[18] = {0, 0, 0, 50, 24, 8, 122, 60, 14, 230, 126, 38, 255, 202, 134, 255, 244, 230}, GREEN[18] = {0, 0, 0, 0, 30, 22, 0, 86, 60, 20, 178, 120, 150, 230, 190, 236, 248, 240};  // the two lights, from none to all. Half of one and half of the other added up stay under 255
+constexpr int32_t GOLD[18] = {0, 0, 0, 42, 27, 0, 104, 76, 2, 200, 162, 20, 234, 214, 112, 252, 246, 220}, VIOLET[18] = {0, 0, 0, 20, 4, 44, 52, 14, 112, 142, 62, 206, 206, 164, 242, 242, 234, 252};  // the two lights, from none to all. Half of one and half of the other added up stay under 255
 constexpr int32_t LOW_[4] = {-256, 0, -256, -256}, HIGH_[4] = {256, 1024, 768, 256};
 
 float liftK = 0.0f, edgeK = 2.0f, curlK = 0.0f, shapeK = 0.06f;  // where the Lab opens them
@@ -84,7 +84,7 @@ void setup() {
   for (int32_t i = 0; i < 512; i++) {  // from no light to all of it
     const int32_t v = i * 5, j = (v >> 9) * 3, g = v & 511;
     for (int32_t z = 0; z < 2; z++) {
-      const int32_t* const c = (z ? GREEN : COPPER) + j;
+      const int32_t* const c = (z ? VIOLET : GOLD) + j;
       ink[i][z] = (uint32_t)((c[0] * (512 - g) + c[3] * g) >> 9) << 20 | (uint32_t)((c[1] * (512 - g) + c[4] * g) >> 9) << 10 | (uint32_t)((c[2] * (512 - g) + c[5] * g) >> 9);
     }
   }
@@ -187,9 +187,9 @@ static void part(Part& o, uint32_t name, int32_t nx, int32_t ny) {
   o.take = a->take * 16, o.takeX = (b->take - a->take) * 4, o.takeY = (c->take - a->take) * 4, o.takeXY = e->take - b->take - c->take + a->take;
 }
 static inline void dot(int32_t x, int32_t y, uint32_t at, uint32_t take) {
-  const uint32_t mid = ((at >> 4) & 65535) + 32768, h = (take >> 4) & 32767, a = (mid - h) >> 6, b = (mid + h) >> 6, share = one_[b - a], dim = take >> 23, green = (at >> 20) & 1;
+  const uint32_t mid = ((at >> 4) & 65535) + 32768, h = (take >> 4) & 32767, a = (mid - h) >> 6, b = (mid + h) >> 6, share = one_[b - a], dim = take >> 23, back = (at >> 20) & 1;
   const int32_t *const from = sum[a], *const to = sum[b];
-  const uint32_t c = ink[(((uint32_t)(to[0] - from[0]) * share >> 14) * dim) >> 16][green] + ink[(((uint32_t)(to[1] - from[1]) * share >> 14) * dim) >> 16][green ^ 1];
+  const uint32_t c = ink[(((uint32_t)(to[0] - from[0]) * share >> 14) * dim) >> 16][back] + ink[(((uint32_t)(to[1] - from[1]) * share >> 14) * dim) >> 16][back ^ 1];
   PFCanvas::setPixel(x, y, (uint8_t)(c >> 20), (uint8_t)(c >> 10), (uint8_t)c);
 }
 

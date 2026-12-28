@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Focal Plane
 // Family:  lenslet
-// Idea:    Two lights, one copper and one the green that copper turns, one behind the other, and in front of them a sheet of lenses set edge to edge. A lens that touches the lights shows them as they are. Lifted off, it shows less and less of them larger and larger, until at its own focal length one point fills all of it. Past that they come back upside down and small, and the farther the lens goes the more of them fits in. The sheet is not flat. A slow swell goes through it, so at any moment some lenses show one edge of one light as large as they are and others a whole stack of both, and their pictures slide against the way the lights move
+// Idea:    Two lights, one gold and one violet, one behind the other, and in front of them a sheet of lenses set edge to edge. A lens that touches the lights shows them as they are. Lifted off, it shows less and less of them larger and larger, until at its own focal length one point fills all of it. Past that they come back upside down and small, and the farther the lens goes the more of them fits in. The sheet is not flat. A slow swell goes through it, so at any moment some lenses show one edge of one light as large as they are and others a whole stack of both, and their pictures slide against the way the lights move
 // Author:  patternflow-lab
 // Date:    2026-12-29
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -29,7 +29,7 @@ const PITCH = 745, DRIFT = 2684355, SLIDE = 170; // one over 88 LEDs, from one l
 const SWAY = 1500, OFF = 11842, TURN = 1600; // how far the sheet sways, and how far round the lights are and sway from that
 const DARK = 130, SHADE = 166; // how much of 256 a picture loses that is too fine, and how much a lens near its focus loses towards its sides and its lower end, 171 for all of it
 const DOWN = 20, HELD = 50, UP = 130; // a tap, in steps
-const COPPER = [0, 0, 0, 50, 24, 8, 122, 60, 14, 230, 126, 38, 255, 202, 134, 255, 244, 230], GREEN = [0, 0, 0, 0, 30, 22, 0, 86, 60, 20, 178, 120, 150, 230, 190, 236, 248, 240]; // the two lights, from none to all. Half of one and half of the other added up stay under 255
+const GOLD = [0, 0, 0, 42, 27, 0, 104, 76, 2, 200, 162, 20, 234, 214, 112, 252, 246, 220], VIOLET = [0, 0, 0, 20, 4, 44, 52, 14, 112, 142, 62, 206, 206, 164, 242, 242, 234, 252]; // the two lights, from none to all. Half of one and half of the other added up stay under 255
 const LOW = [-256, 0, -256, -256], HIGH = [256, 1024, 768, 256];
 const { imul, abs, min, max } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -51,7 +51,7 @@ export function setup(params) {
   }
   for (let i = 0; i < 512; i++) { // from no light to all of it
     const v = i * 5, j = (v >> 9) * 3, g = v & 511;
-    for (let z = 0; z < 3; z++) s.ink[i * 6 + z] = (COPPER[j + z] * (512 - g) + COPPER[j + 3 + z] * g) >> 9, s.ink[i * 6 + 3 + z] = (GREEN[j + z] * (512 - g) + GREEN[j + 3 + z] * g) >> 9;
+    for (let z = 0; z < 3; z++) s.ink[i * 6 + z] = (GOLD[j + z] * (512 - g) + GOLD[j + 3 + z] * g) >> 9, s.ink[i * 6 + 3 + z] = (VIOLET[j + z] * (512 - g) + VIOLET[j + 3 + z] * g) >> 9;
   }
   const some = () => Math.floor(Math.random() * 4294967296) >>> 16;
   s.swell = 45056 + (some() >> 3), s.way = some(), s.lean = some(), s.ph = imul(38200 + (some() >> 3), 32768); // it opens with a large lens lying low in the middle and a light just come up in it
@@ -130,8 +130,8 @@ export function draw(display, params) {
         here.set(name, l);
       }
       const [at, h, dim] = l.on.map(([v, over, down, both]) => (v + imul(over, x) + imul(down, y) + imul(both, x * y)) >> 4);
-      const middle = (at & 65535) + 32768, from = (middle - h) >> 6, to = (middle + h) >> 6, share = one[to - from], green = (at >> 16) & 1;
-      const a = (((imul(mid[to] - mid[from], share) >>> 14) * dim) >> 16) * 6 + green * 3, b = (((imul(side[to] - side[from], share) >>> 14) * dim) >> 16) * 6 + 3 - green * 3; // the mean of each light over what it takes in
+      const middle = (at & 65535) + 32768, from = (middle - h) >> 6, to = (middle + h) >> 6, share = one[to - from], back = (at >> 16) & 1;
+      const a = (((imul(mid[to] - mid[from], share) >>> 14) * dim) >> 16) * 6 + back * 3, b = (((imul(side[to] - side[from], share) >>> 14) * dim) >> 16) * 6 + 3 - back * 3; // the mean of each light over what it takes in
       display.setPixel(bx + x, by + y, ink[a] + ink[b], ink[a + 1] + ink[b + 1], ink[a + 2] + ink[b + 2]);
     }
   }
