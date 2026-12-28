@@ -31,9 +31,9 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, Q_ = 16384, CX = 2016, CY = 4064, EYE = 130 * 64;  // a tick is in microseconds, 60 a second; a quarter turn, which is also 1 in the tables; the middle of the panel and how far off the eye is, 64ths of an LED
-constexpr int32_t HIT = 112, SNAP = 154, NEXT = 232, LEAVE = 244, GONE = 60, PAIRS = 3;  // ticks of a pair's life: they meet, they snap, the next two set out, the pieces leave, and how long that takes them. And how many pairs there can be
-constexpr int32_t MANY[5] = {3, 4, 6, 8, 11};  // pieces, at each stop of the second knob
-constexpr int32_t LEVEL = 417, ABOVE = 15645, COMING = 4400, VIEW[4] = {6000, 9600, 5200, 8800};  // where the eye is, from level with them to straight above: at each end of the first knob, while they come, and when they snap, by turns
+constexpr int32_t HIT = 112, SNAP = 154, NEXT = 262, LEAVE = 274, GONE = 60, PAIRS = 3;  // ticks of a pair's life: they meet, they snap, the next two set out, the pieces leave, and how long that takes them. And how many pairs there can be
+constexpr int32_t MANY[5] = {3, 4, 6, 8, 11}, MORE[4] = {0, -2, 1, -1};  // pieces, at each stop of the second knob, and how many more one crash after another makes
+constexpr int32_t LEVEL = 417, ABOVE = 15645, COMING = 4000, VIEW[4] = {6000, 9600, 5200, 8800};  // where the eye is, from level with them to straight above: at each end of the first knob, while they come, and when they snap, by turns
 constexpr int32_t LONG_ = 256;
 constexpr uint32_t FADES[4] = {4227, 760, 1618, 3196};  // how much of what is left goes each tick, 65536ths
 constexpr int32_t PARTS = 20, BANDS = 2, BROAD = 1450, NONE = -30000;  // the most parts an arc is drawn in, the stripes round a ring and how wide they are, 4096ths of it, and nowhere to draw on from
@@ -48,7 +48,7 @@ constexpr uint32_t PAINT[LOOKS * 4] = {  // the paper, the two inks, and the one
 
 float tiltK = 0.0f, piecesK = 2.0f, bodyK = 0.0f, inksK = 0.06f;  // where the Lab opens them
 
-struct Pair { bool on, fast; int32_t t, turn, lean, view, flip, go; };
+struct Pair { bool on, fast; int32_t t, turn, lean, view, flip, more, go; };
 struct Spot { int32_t x, y, r; };
 struct Eye { int32_t ca, sa, cl, sl, zoom; };
 static Pair pair_[PAIRS];
@@ -77,7 +77,7 @@ static void launch(bool fast, int32_t t) {  // sends the next two on their way
   Pair& p = pair_[last_];
   if (first) odd = (int32_t)((r >> 30) & 2);
   p.on = true, p.fast = fast, p.t = t, p.turn = (int32_t)(r & 65535), p.lean = (12200 + (int32_t)((((r >> 17) & 1023) * 3600) >> 10)) * ((r >> 16) & 1 ? 1 : -1);
-  p.view = VIEW[(seq + odd) & 3], p.flip = seq & 1, p.go = LEAVE;
+  p.view = VIEW[(seq + odd) & 3], p.flip = seq & 1, p.more = MORE[seq & 3], p.go = LEAVE;
   seq = seq > 1000 ? 1 + (seq & 3) : seq + 1;
 }
 static void step() {
@@ -85,7 +85,7 @@ static void step() {
   for (Pair& p : pair_) if (p.on) { p.t += p.fast && p.t < HIT ? 2 : 1; if (p.t - p.go >= GONE) p.on = false; }
   Pair& p = pair_[last_];
   if (tapped && p.t < HIT - 8) p.fast = true, tapped = false;  // they are on their way, and run the rest of it
-  else if (tapped && p.t >= SNAP + 34) {  // the pieces make room for the next two
+  else if (tapped && p.t >= SNAP + 46) {  // the pieces make room for the next two
     for (Pair& o : pair_) if (o.on) o.go = least(o.go, most_(o.t, SNAP));
     launch(true, 34), tapped = false;
   } else if (p.t >= NEXT) launch(false, 0);
@@ -96,7 +96,7 @@ void setup() {
   for (int32_t i = 0; i <= 65; i++) half_[i] = i < 64 ? root((4096 - i * i) << 8) : 0;  // how far a circle reaches at i 64ths of the way up it, 1024ths
   sin_[1024] = 0, sin_[1025] = sin_[1];
   for (int32_t j = 0; j < 4; j++) { uint32_t v = 65536; for (int32_t i = 0; i < LONG_; i++, v -= (v * FADES[j]) >> 16) fade[j][i] = (int32_t)(v >> 4); }  // 4096ths
-  for (Pair& p : pair_) p = {false, false, 0, 0, 0, 0, 0, 0};
+  for (Pair& p : pair_) p = {false, false, 0, 0, 0, 0, 0, 0, 0};
   acc = last_ = seq = odd = 0, first = true, tapped = false;
 }
 
@@ -161,9 +161,9 @@ static inline void on(uint8_t* sheet, uint8_t* off, Spot& p, const Spot& q, bool
 
 static void crash(const Pair& p, bool bare) {  // bare if there is no ink on the paper yet
   const int32_t t = p.t, u = most_(0, t - SNAP), v = most_(0, t - p.go), U = least(LONG_ - 1, u);
-  const int32_t kn = k_[1] >> 8, n = kn > 3 ? MANY[4] : MANY[kn] + (((MANY[kn + 1] - MANY[kn]) * (k_[1] & 255) + 128) >> 8);
+  const int32_t kn = k_[1] >> 8, n = clip((kn > 3 ? MANY[4] : MANY[kn] + (((MANY[kn + 1] - MANY[kn]) * (k_[1] & 255) + 128) >> 8)) + p.more, MANY[0], MANY[4]);
   // where the eye is, how near it goes and how the panel is held
-  int32_t eye = COMING + (((p.view - COMING) * ease(t - HIT + 33, 90)) >> 12);
+  int32_t eye = COMING + (((p.view - COMING) * ease(t - SNAP + 30, 70)) >> 12);
   eye += ((k_[0] < 0 ? LEVEL - eye : ABOVE - eye) * mag(k_[0])) >> 8;
   Eye i_ = {cosine(eye), sine(eye), cosine(p.lean), sine(p.lean), 0};
   const int32_t ca = i_.ca, sa = i_.sa, low = (i_.sl * sa) >> 14, across = root(i_.cl * i_.cl + low * low);
@@ -178,12 +178,12 @@ static void crash(const Pair& p, bool bare) {  // bare if there is no ink on the
   const int32_t rho = R + 576 - ((576 * ((fade[0][U] * cosine(u * 700)) >> 14)) >> 12) + (u * 17 >> 4) + (v * v >> 2);
   const int32_t w = t > SNAP ? (((r0 * (4096 + wob)) >> 12) * big) >> 12 : reach, h0 = (high * 6554) >> 12;
   const int32_t h = h0 + (((((((r0 * (4096 - wob)) >> 12) * big) >> 12) - h0) * ease(u, 15)) >> 12);
-  // it is as near as it can be with all of it on the panel, whichever way the panel is held
-  const int32_t near = least(6900, 4096 * Q_ / most_(1, across)), wide = ((((R + 576 + u) * sa) >> 14) * 4600 >> 12) + r0, whole = least(2000 * 4096 / wide, 3900 * 4096 / (R + 576 + u + r0));
-  i_.zoom = near + (((whole - near) * ease(t - HIT - 30, 48)) >> 12);
-  const int32_t fold = (((12516 * ease(eye - 6884, 5736)) >> 12) * ease(u, 54)) >> 12, co = cosine(fold), so = sine(fold), bow = w * w / (2 * rho) * fade[3][U] >> 12;  // seen from above they lie back like petals
   const int32_t girth = 346 + ((k_[2] * (k_[2] < 0 ? 190 : 170)) >> 8), slim = clip(GONE - v, 0, 56) * 4096 / 56;
   const int32_t tube = (least((girth * (4096 - ((1720 * b) >> 12))) >> 12, (girth * c + ((r0 * 2294) >> 12) * b) >> 12) * slim) >> 12;
+  // it is as near as it can be with all of it on the panel, whichever way the panel is held
+  const int32_t near = least(least(6900, 4096 * Q_ / most_(1, across)), 2100 * 4096 / (((R * sa + 416 * ca) >> 14) + tube)), wide = ((((R + 576 + u) * sa) >> 14) * 4600 >> 12) + r0, whole = least(2000 * 4096 / wide, 3900 * 4096 / (R + 576 + u + r0));
+  i_.zoom = near + (((whole - near) * ease(t - HIT - 30, 48)) >> 12);
+  const int32_t fold = (((12516 * ease(eye - 6884, 5736)) >> 12) * ease(u, 54)) >> 12, co = cosine(fold), so = sine(fold), bow = w * w / (2 * rho) * fade[3][U] >> 12;  // seen from above they lie back like petals
   // One arc of the upper ring and one of the lower, x out, y along and z up. Every piece has the same two, turned.
   const int32_t m = clip((53 + n) / n, 7, PARTS), wind = most_(1, 11 / n), roll = t * -420, trim = (tube * 6000 / w * b) >> 12, deep = (tube * 3400) >> 12;
   for (int32_t i = 0; i <= m; i++) {
