@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Address Lines
 // Author:  patternflow-lab
-// Lineage: original, pattern round 762, sheet 764; the row address lines of a HUB75 panel and what a wrong scan setting does to a picture (docs/panel-compatibility.md)
+// Lineage: original, pattern round 762, sheet 764; the row address lines of a HUB75 panel (docs/panel-compatibility.md) and what a picture does when they are set wrong
 // Twin:    incoming/pattern-study/patterns/address-lines.js (the JavaScript is the source of truth)
 //
 // The device's copy of Address Lines, in the form Pattern Lab's C++ export
@@ -15,7 +15,7 @@
 // change is 23 trials of 13 wires, and happens once in a slide.
 //
 // Only the knobs are floats, and libm is never called. The panel being laid
-// down is 16 KB and stays in fast memory with the tables, 21 KB in all.
+// down is 16 KB and stays in fast memory with the tables, 22.5 KB in all.
 
 #pragma once
 #include <Arduino.h>
@@ -28,21 +28,21 @@
 
 namespace AddressLines {
 const char* NAME = "Address Lines";
-const char* const KNOB_LABELS[4] = {"Astray", "Cut", "Grain", "Tint"};
+const char* const KNOB_LABELS[4] = {"Astray", "Cut", "Lay", "Tint"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = W_ * H_, B_ = 13;  // sockets 0 to 5 are worth 1 to 32 columns, 6 to 12 are worth 1 to 64 rows
 constexpr uint8_t INK[5][21] = {  // seven steps of light each, from none
-  {0, 0, 0, 5, 24, 30, 14, 56, 62, 104, 80, 78, 190, 122, 98, 242, 204, 172, 255, 249, 238},
-  {0, 0, 0, 8, 18, 40, 18, 46, 86, 62, 74, 100, 176, 112, 78, 246, 198, 140, 255, 248, 230},
-  {0, 0, 0, 24, 11, 36, 60, 28, 78, 112, 72, 74, 180, 142, 74, 240, 214, 142, 255, 250, 232},
-  {0, 0, 0, 30, 11, 14, 76, 30, 34, 106, 78, 88, 138, 148, 172, 214, 226, 238, 255, 252, 248},
-  {0, 0, 0, 16, 15, 18, 48, 46, 52, 104, 100, 104, 174, 168, 162, 234, 224, 206, 255, 252, 244},
+  {0, 0, 0, 5, 28, 34, 18, 74, 80, 104, 88, 86, 194, 124, 98, 242, 204, 172, 255, 249, 238},
+  {0, 0, 0, 9, 21, 46, 24, 58, 104, 70, 80, 110, 178, 114, 80, 246, 198, 140, 255, 248, 230},
+  {0, 0, 0, 27, 13, 42, 70, 36, 92, 112, 76, 84, 180, 140, 88, 238, 212, 156, 255, 250, 234},
+  {0, 0, 0, 34, 13, 17, 92, 40, 44, 112, 86, 96, 140, 150, 174, 214, 226, 238, 255, 252, 248},
+  {0, 0, 0, 18, 17, 20, 58, 56, 62, 106, 102, 106, 174, 168, 162, 234, 224, 206, 255, 252, 244},
 };
 constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256};
-constexpr int32_t LOWS[5] = {5, 4, 3, 2, 1}, ROOM[6] = {0, 30, 20, 12, 6, 4};  // the smallest wire that may be touched, and how far out of order they can all get then
+constexpr int32_t LOW_X[5] = {5, 4, 3, 2, 2}, LOW_Y[5] = {5, 4, 3, 3, 2}, ROOM[5] = {4, 6, 12, 15, 18};  // the smallest wire of the column and of the row that may be touched, and how far out of order they can all get then
 constexpr int32_t PAIRS = 23;
 constexpr uint8_t PAIR[PAIRS][2] = {  // the changes of place there are: a socket with the next one in size, along a row, down a column, or from one to the other
   {0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5}, {6, 7}, {7, 8}, {8, 9}, {9, 10}, {10, 11}, {11, 12},
@@ -50,7 +50,7 @@ constexpr uint8_t PAIR[PAIRS][2] = {  // the changes of place there are: a socke
 };
 constexpr int32_t RATE[4] = {3650, 2400, 700, 1500};
 
-float astrayK = 0.0f, cutK = 2.0f, grainK = 0.0f, tintK = 0.06f;  // where the Lab opens them
+float astrayK = 0.0f, cutK = 2.0f, layK = 0.0f, tintK = 0.06f;  // where the Lab opens them
 
 static uint16_t sum[N_];  // the light laid down so far, 64 to one
 static uint8_t ink_[512][3];
@@ -85,17 +85,19 @@ static int32_t aim() {  // how far out of order they should be, and 0 is home
   return hold || call == 1 ? 0 : call == 2 ? 150 : k < 0 ? (far * (256 + k)) >> 8 : far + (((230 - far) * k) >> 8);
 }
 // How wrong the wires are. Out of order is asked for up to a point, but a wire
-// that K2 or K3 leaves alone has to be in its own socket.
+// that K2 or K3 leaves alone has to be in its own socket, and the less they are
+// to stray the fewer small ones may.
 static int32_t wrong(const int32_t* r) {
-  const int32_t low = LOWS[(k_[1] + 128) >> 8], g = k_[2], room = ROOM[low] * 256;
+  const int32_t cut = most(0, (k_[1] + 128 + 2 * least(0, k_[0])) >> 8), g = k_[2], room = ROOM[cut] * 256;
+  const auto low = [cut](int32_t q) { return q < 6 ? LOW_X[cut] : LOW_Y[cut]; };
   const int32_t want = aim(), much = (room * want) >> 8, lean = far_(g), some = (256 - lean) >> 7;  // K3 hands out how much of it may be in the row's wires and how much in the column's
   int32_t x = 0, y = 0, over = 0, bad = 0;
   for (int32_t t = 0; t < B_; t++) {
     const int32_t q = r[t], e = far_(size_(q) - size_(t)), c = (q < 6) != (t < 6) ? 1 : 0;
     if (t < 6) x += e; else y += e;
     over += c;
-    bad += most(0, e - 1 - least(2, much >> 10));  // none goes so far that a big light is ground to a chessboard
-    if (size_(t) < low || size_(q) < low) bad += e + c;
+    bad += most(0, e - 1 - least(1, much >> 10));  // none goes so far that a big light is ground to a chessboard
+    if (size_(t) < low(t) || size_(q) < low(q)) bad += e + c;
   }
   bad += most(0, x - ((much * (256 - g)) >> 17) - some) + most(0, y - ((much * (256 + g)) >> 17) - some) + most(0, over - (most(0, 140 - lean) >> 5));
   return bad * 2048 + most(0, far_((x + y + over) * 256 - much) - least(512, want * 8));
@@ -129,7 +131,7 @@ static void change(int32_t* r, int32_t many) {  // the best change of place ther
 }
 
 void update(float dt, const InputFrame& input) {
-  float* const knob[4] = {&astrayK, &cutK, &grainK, &tintK};
+  float* const knob[4] = {&astrayK, &cutK, &layK, &tintK};
   for (int i = 0; i < 4; i++) {
     const float low = i == 0 || i == 2 ? -1.0f : 0.0f, high = i == 1 ? 4.0f : 1.0f;
     PFParams::apply(input, i, knob[i], low, high, (high - low) / 48.0f);
@@ -151,7 +153,7 @@ void update(float dt, const InputFrame& input) {
     call = d ? 1 : 2, hold = 0;
   }
   const int32_t w = wrong(to_);
-  const bool off = w > (call ? 0 : 1024);
+  const bool off = w > (aim() ? 6000 : 0);  // a turned knob or a tap is in a hurry
   if (gone < long_) {
     gone = least(long_, gone + (off ? ms + (ms >> 1) : ms));
     if (gone == long_) for (int32_t t = 0; t < B_; t++) at_[t] = to_[t];
@@ -171,7 +173,7 @@ void update(float dt, const InputFrame& input) {
       if ((a > 5) == (z > 0) && size_(t) > 2 && size_(t) > size_(a)) fine = least(fine, size_(a));
     }
     const int32_t past = (far * (off ? 224 : 128)) >> fine;  // 256 to a stripe and the dark beside it
-    long_ = most(most(long_, 800 + far * 24), least(2000, past * 2)), dim_ = most(dim_, clip(past - 500, 0, 256));
+    long_ = most(most(long_, 800 + far * 24), least(2000, past * 2)), dim_ = most(dim_, clip(past - 1000, 100, 256));
   }
 }
 
@@ -206,12 +208,12 @@ void draw() {
     if (t < 6) { for (int32_t u = 0; u < W_; u++) if ((u >> t) & 1) xu[u] += x, yu[u] += y, gu[u] += go; }
     else for (int32_t v = 0; v < H_; v++) if ((v >> (t - 6)) & 1) xv[v] += x, yv[v] += y, gv[v] += go;
   }
-  const int32_t lean = 563 + ((sine(turn[2]) * 200) >> 14), tall = 410 + ((sine(turn[2] * 2 + 9000) * 110) >> 14);
+  const int32_t lean = 563 + ((sine(turn[2]) * 200) >> 14), tall = 560 + ((sine(turn[2] * 2 + 9000) * 110) >> 14);
   if (!still) memset(sum, 0, sizeof sum);
   for (int32_t v = 0; v < H_; v++) for (int32_t u = 0; u < W_; u++) {
     const int32_t n = (sine((u - 32) * lean + (v - 64) * tall + turn[0] + ((sine(v * 256 - u * 307 + turn[1]) * 13560) >> 14)) + 16384) >> 5;  // the broad light
     const int32_t r = 1024 - least(1024, far_(sine((v - 64) * 340 - (u - 32) * 560 + turn[1] + (n << 4))) >> 2);  // and the thin line that lies across it
-    const int32_t l = 24 + ((((n * n) >> 10) * 155) >> 10) + ((((r * r) >> 10) * (56 + ((n * 100) >> 10))) >> 10);
+    const int32_t l = ((((n * n) >> 10) * 132 + n * 26) >> 10) + ((((r * r) >> 10) * (64 + ((n * 92) >> 10))) >> 10);
     const int32_t x = xu[u] + xv[v], y = yu[u] + yv[v], i = (y >> 12) * W_ + (x >> 12);
     if (still) { sum[i] = (uint16_t)(l << 6); continue; }
     const int32_t f = (x >> 9) & 7, g = (y >> 9) & 7, m = gu[u] + gv[v] ? (l * dim) >> 8 : l, a = m * (8 - f), b = m * f;
@@ -219,7 +221,7 @@ void draw() {
     if (f) lay(i + 1, b * (8 - g));
     if (g) { lay(i + W_, a * g); if (f) lay(i + W_ + 1, b * g); }
   }
-  for (int32_t y = 0, i = 0; y < H_; y++) for (int32_t x = 0; x < W_; x++, i++) { const uint8_t* const c = ink_[least(511, sum[i] >> 6)]; PFCanvas::setPixel(x, y, c[0], c[1], c[2]); }
+  for (int32_t y = 0, i = 0; y < H_; y++) for (int32_t x = 0; x < W_; x++, i++) { const uint8_t* const c = ink_[least(511, 26 + (sum[i] >> 6))]; PFCanvas::setPixel(x, y, c[0], c[1], c[2]); }
   PFCanvas::present();
 }
 }  // namespace AddressLines

@@ -1,33 +1,33 @@
 // ===== Patternflow pattern =====
 // Title:   Address Lines
 // Family:  addressing
-// Idea:    A panel finds an LED by thirteen wires, six for the column and seven for the row, and each wire halves what the one before it left. One broad light with a thin line across it is sent to the panel with the wires plugged in out of order. No LED is lost and none is lit twice, but the light arrives in blocks, and in the blocks smaller blocks. Every two seconds or so two wires change places, and all the blocks of that size cross over to where the other ones were. The line shows what was cut from what. Now and then the wires come right by themselves and the light lies there whole
+// Idea:    Say a panel finds each LED by thirteen wires, six for the column and seven for the row, and each wire halves what the one before it left. One broad light with a thin line across it is sent to the panel with the wires plugged in out of order. No LED is lost and none is lit twice, but the light arrives in blocks, and in the blocks smaller blocks. Every two seconds or so two wires change places, and all the blocks of that size cross over to where the other ones were. The line shows what was cut from what. Now and then the wires come right by themselves and the light lies there whole
 // Author:  patternflow-lab
 // Date:    2026-12-28
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 762, sheet 764; the row address lines of a HUB75 panel and what a wrong scan setting does to a picture (docs/panel-compatibility.md)
+// Lineage: original, pattern round 762, sheet 764; the row address lines of a HUB75 panel (docs/panel-compatibility.md) and what a picture does when they are set wrong
 // Round:   764
 // ===============================
 // @matrix 64x128
-// @knobs Astray=-1..1, Cut=0..4, Grain=-1..1, Tint=0..1
+// @knobs Astray=-1..1, Cut=0..4, Lay=-1..1, Tint=0..1
 // Buttons: K1 tap plugs every wire back where it belongs, a few at a time, and lets them stray again. When the light is already whole it scatters it
 //
-// Knob 1: how far the wires stray from their own sockets. All the way down the light is whole and only drifts, all the way up it is in pieces everywhere
-// Knob 2: the smallest block. All the way down only halves and quarters of the panel are touched, all the way up the cut goes down to two LEDs
-// Knob 3: which wires. All the way down only the column's, so the light stands in upright slats, all the way up only the row's, so it lies in level ones
+// Knob 1: how far the wires stray from their own sockets. All the way down the light is whole and only drifts, a little up it comes apart in large pieces, all the way up it is in pieces everywhere
+// Knob 2: the smallest block. All the way down only halves and quarters of the panel are touched, all the way up the cut goes down to four LEDs
+// Knob 3: which way the pieces lie, by which wires may stray. All the way down only the column's, so the light stands in upright slats, all the way up only the row's, so it lies in level ones
 // Knob 4: the light
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, N = W * H, B = 13; // sockets 0 to 5 are worth 1 to 32 columns, 6 to 12 are worth 1 to 64 rows
 const INK = [ // seven steps of light each, from none
-  0, 0, 0, 5, 24, 30, 14, 56, 62, 104, 80, 78, 190, 122, 98, 242, 204, 172, 255, 249, 238,
-  0, 0, 0, 8, 18, 40, 18, 46, 86, 62, 74, 100, 176, 112, 78, 246, 198, 140, 255, 248, 230,
-  0, 0, 0, 24, 11, 36, 60, 28, 78, 112, 72, 74, 180, 142, 74, 240, 214, 142, 255, 250, 232,
-  0, 0, 0, 30, 11, 14, 76, 30, 34, 106, 78, 88, 138, 148, 172, 214, 226, 238, 255, 252, 248,
-  0, 0, 0, 16, 15, 18, 48, 46, 52, 104, 100, 104, 174, 168, 162, 234, 224, 206, 255, 252, 244,
+  0, 0, 0, 5, 28, 34, 18, 74, 80, 104, 88, 86, 194, 124, 98, 242, 204, 172, 255, 249, 238,
+  0, 0, 0, 9, 21, 46, 24, 58, 104, 70, 80, 110, 178, 114, 80, 246, 198, 140, 255, 248, 230,
+  0, 0, 0, 27, 13, 42, 70, 36, 92, 112, 76, 84, 180, 140, 88, 238, 212, 156, 255, 250, 234,
+  0, 0, 0, 34, 13, 17, 92, 40, 44, 112, 86, 96, 140, 150, 174, 214, 226, 238, 255, 252, 248,
+  0, 0, 0, 18, 17, 20, 58, 56, 62, 106, 102, 106, 174, 168, 162, 234, 224, 206, 255, 252, 244,
 ];
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
-const LOWS = [5, 4, 3, 2, 1], ROOM = [0, 30, 20, 12, 6, 4]; // the smallest wire that may be touched, and how far out of order they can all get then
+const LOW_X = [5, 4, 3, 2, 2], LOW_Y = [5, 4, 3, 3, 2], ROOM = [4, 6, 12, 15, 18]; // the smallest wire of the column and of the row that may be touched, and how far out of order they can all get then
 const PAIR = []; // the changes of place there are: a socket with the next one in size, along a row, down a column, or from one to the other
 for (let i = 0; i < 12; i++) if (i !== 5) PAIR.push(i, i + 1);
 for (let i = 0; i < 6; i++) PAIR.push(i, i + 6, i, i + 7);
@@ -55,17 +55,18 @@ function aim(s) { // how far out of order they should be, and 0 is home
   return s.hold || s.call === 1 ? 0 : s.call === 2 ? 150 : k < 0 ? (far * (256 + k)) >> 8 : far + ((230 - far) * k >> 8);
 }
 // How wrong the wires are. Out of order is asked for up to a point, but a wire
-// that K2 or K3 leaves alone has to be in its own socket.
+// that K2 or K3 leaves alone has to be in its own socket, and the less they are
+// to stray the fewer small ones may.
 function wrong(s, r) {
-  const low = LOWS[(s.k[1] + 128) >> 8], g = s.k[2], room = ROOM[low] * 256;
+  const cut = Math.max(0, (s.k[1] + 128 + 2 * Math.min(0, s.k[0])) >> 8), low = (q) => (q < 6 ? LOW_X[cut] : LOW_Y[cut]), g = s.k[2], room = ROOM[cut] * 256;
   const want = aim(s), much = (room * want) >> 8, lean = Math.abs(g), some = (256 - lean) >> 7; // K3 hands out how much of it may be in the row's wires and how much in the column's
   let x = 0, y = 0, over = 0, bad = 0;
   for (let t = 0; t < B; t++) {
     const q = r[t], e = Math.abs(size(q) - size(t)), c = (q < 6) !== (t < 6) ? 1 : 0;
     if (t < 6) x += e; else y += e;
     over += c;
-    bad += Math.max(0, e - 1 - Math.min(2, much >> 10)); // none goes so far that a big light is ground to a chessboard
-    if (size(t) < low || size(q) < low) bad += e + c;
+    bad += Math.max(0, e - 1 - Math.min(1, much >> 10)); // none goes so far that a big light is ground to a chessboard
+    if (size(t) < low(t) || size(q) < low(q)) bad += e + c;
   }
   bad += Math.max(0, x - ((much * (256 - g)) >> 17) - some) + Math.max(0, y - ((much * (256 + g)) >> 17) - some) + Math.max(0, over - (Math.max(0, 140 - lean) >> 5));
   return bad * 2048 + Math.max(0, Math.abs((x + y + over) * 256 - much) - Math.min(512, want * 8));
@@ -114,7 +115,7 @@ export function update(dt, input, params) {
     for (let t = 0; t < B; t++) d += s.to[t] !== t ? 1 : 0;
     s.call = d ? 1 : 2, s.hold = 0;
   }
-  const w = wrong(s, s.to), off = w > (s.call ? 0 : 1024);
+  const w = wrong(s, s.to), off = w > (aim(s) ? 6000 : 0); // a turned knob or a tap is in a hurry
   if (s.gone < s.long) {
     s.gone = Math.min(s.long, s.gone + (off ? ms + (ms >> 1) : ms));
     if (s.gone === s.long) s.at.set(s.to);
@@ -134,7 +135,7 @@ export function update(dt, input, params) {
       if (((a > 5) === (z > 0)) && size(t) > 2 && size(t) > size(a)) fine = Math.min(fine, size(a));
     }
     const past = (far * (off ? 224 : 128)) >> fine; // 256 to a stripe and the dark beside it
-    s.long = Math.max(s.long, 800 + far * 24, Math.min(2000, past * 2)), s.dim = Math.max(s.dim, clip(past - 500, 0, 256));
+    s.long = Math.max(s.long, 800 + far * 24, Math.min(2000, past * 2)), s.dim = Math.max(s.dim, clip(past - 1000, 100, 256));
   }
 }
 function dye(s) {
@@ -159,11 +160,11 @@ export function draw(display, params) {
     const go = (1 << b) - (1 << a); // what is on its way has something here, and what stays put has nothing
     if (t < 6) { for (let u = 0; u < W; u++) if (u >> t & 1) xu[u] += x, yu[u] += y, gu[u] += go; } else for (let v = 0; v < H; v++) if (v >> (t - 6) & 1) xv[v] += x, yv[v] += y, gv[v] += go;
   }
-  const lean = 563 + (sine(s, s.turn[2]) * 200 >> 14), tall = 410 + (sine(s, s.turn[2] * 2 + 9000) * 110 >> 14);
+  const lean = 563 + (sine(s, s.turn[2]) * 200 >> 14), tall = 560 + (sine(s, s.turn[2] * 2 + 9000) * 110 >> 14);
   if (!still) sum.fill(0);
   for (let v = 0; v < H; v++) for (let u = 0; u < W; u++) {
     const w = (u - 32) * lean + (v - 64) * tall + s.turn[0] + (sine(s, v * 256 - u * 307 + s.turn[1]) * 13560 >> 14), n = (sine(s, w) + 16384) >> 5; // the broad light
-    const r = 1024 - Math.min(1024, Math.abs(sine(s, (v - 64) * 340 - (u - 32) * 560 + s.turn[1] + (n << 4))) >> 2), l = 24 + ((n * n >> 10) * 155 >> 10) + ((r * r >> 10) * (56 + (n * 100 >> 10)) >> 10); // and the thin line that lies across it
+    const r = 1024 - Math.min(1024, Math.abs(sine(s, (v - 64) * 340 - (u - 32) * 560 + s.turn[1] + (n << 4))) >> 2), l = (((n * n >> 10) * 132 + n * 26) >> 10) + ((r * r >> 10) * (64 + (n * 92 >> 10)) >> 10); // and the thin line that lies across it
     const x = xu[u] + xv[v], y = yu[u] + yv[v], i = (y >> 12) * W + (x >> 12);
     if (still) { sum[i] = l << 6; continue; }
     const f = (x >> 9) & 7, g = (y >> 9) & 7, m = gu[u] + gv[v] ? l * dim >> 8 : l, a = m * (8 - f), b = m * f;
@@ -171,5 +172,5 @@ export function draw(display, params) {
     if (f) sum[i + 1] = Math.min(65535, sum[i + 1] + b * (8 - g));
     if (g) { sum[i + W] = Math.min(65535, sum[i + W] + a * g); if (f) sum[i + W + 1] = Math.min(65535, sum[i + W + 1] + b * g); }
   }
-  for (let i = 0; i < N; i++) { const j = Math.min(511, sum[i] >> 6) * 3; display.setPixel(i & 63, i >> 6, ink[j], ink[j + 1], ink[j + 2]); }
+  for (let i = 0; i < N; i++) { const j = Math.min(511, 26 + (sum[i] >> 6)) * 3; display.setPixel(i & 63, i >> 6, ink[j], ink[j + 1], ink[j + 2]); }
 }
