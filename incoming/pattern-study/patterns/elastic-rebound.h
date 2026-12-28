@@ -33,18 +33,19 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, F_ = 3, FAR_ = 1280, LONG_ = 768;  // distances are in eighths of an LED, and what happens after a break is kept every four thousandths of a second
-constexpr int32_t SHADE = 374 << 11, ONE = 1 << 20, TAP = 600000, RATE = 126, REST = 760, NEXT = 420;  // a load of one is eighteen LEDs of push on either side
+constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, F_ = 3, FAR_ = 1280, LONG_ = 768, FAST = 26000;  // distances are in eighths of an LED, and what happens after a break is kept every four thousandths of a second
+constexpr int32_t SHADE = 374 << 11, ONE = 1 << 20, TAP = 600000, RATE = 145, REST = 960, NEXT = 420;  // a load of one is eighteen LEDs of push on either side, more or less with K1
 constexpr int32_t CUT[F_][4] = {  // which way each one runs, out of 65536 for all the way round, where the middle of it is, and which side of it is on top
   {-10950, 30, 66, -1}, {4600, 32, 20, 1}, {-8200, 40, 112, 1},
 };
-constexpr int32_t WIDTH_[5] = {862, 1260, 1725, 3277, 7282};  // 65536 for one band to an LED
-constexpr uint8_t DYE[5][2][18] = {  // for each, six steps from dark to lit for the one band and for the next
-  {{4, 0, 24, 34, 0, 96, 80, 20, 220, 90, 130, 255, 200, 230, 255, 255, 255, 255}, {16, 0, 16, 90, 0, 50, 200, 0, 90, 255, 70, 130, 255, 200, 200, 255, 250, 245}},
-  {{2, 0, 20, 30, 0, 90, 120, 0, 150, 255, 40, 110, 255, 190, 150, 255, 250, 235}, {0, 6, 20, 0, 40, 60, 0, 110, 110, 60, 210, 150, 220, 255, 200, 255, 255, 245}},
-  {{0, 8, 20, 0, 40, 84, 0, 120, 170, 40, 210, 220, 200, 255, 240, 255, 255, 255}, {18, 0, 8, 96, 0, 24, 210, 10, 50, 255, 96, 70, 255, 214, 150, 255, 255, 235}},
-  {{0, 10, 16, 0, 50, 60, 0, 130, 110, 90, 220, 120, 230, 255, 160, 255, 255, 240}, {8, 0, 30, 40, 0, 110, 90, 20, 210, 170, 110, 255, 230, 210, 255, 255, 255, 255}},
-  {{12, 4, 0, 70, 34, 0, 170, 104, 0, 250, 190, 40, 255, 236, 150, 255, 255, 235}, {14, 0, 22, 60, 0, 76, 130, 10, 130, 220, 80, 170, 255, 196, 220, 255, 250, 250}},
+constexpr int32_t WIDTH_[5] = {504, 936, 1638, 2520, 4096};  // the layers go by 65536 to about five of them, and this is how much of that an LED is
+constexpr int32_t WRAP = 262143, BED = 2048;  // and come round again after twenty
+constexpr uint8_t DYE[5][2][21] = {  // for each, seven steps from still to breaking for the one layer and for the next
+  {{0, 4, 16, 0, 20, 66, 0, 60, 160, 0, 130, 230, 60, 206, 255, 176, 240, 255, 255, 255, 255}, {4, 0, 18, 20, 6, 80, 40, 40, 180, 30, 110, 240, 90, 190, 255, 190, 236, 255, 255, 255, 255}},
+  {{0, 0, 12, 14, 0, 70, 66, 0, 156, 170, 0, 170, 250, 50, 150, 255, 176, 170, 255, 250, 236}, {0, 2, 14, 0, 20, 76, 26, 20, 176, 120, 20, 200, 236, 70, 190, 255, 180, 196, 255, 250, 240}},
+  {{8, 4, 0, 46, 22, 0, 126, 66, 0, 214, 128, 0, 255, 190, 40, 255, 230, 136, 255, 252, 230}, {12, 2, 4, 56, 12, 6, 140, 44, 4, 230, 104, 0, 255, 176, 50, 255, 226, 150, 255, 252, 230}},
+  {{0, 6, 10, 0, 34, 40, 0, 96, 84, 20, 176, 100, 150, 236, 90, 246, 250, 130, 255, 255, 236}, {0, 4, 14, 0, 24, 56, 0, 80, 110, 0, 170, 130, 110, 236, 120, 230, 250, 150, 255, 255, 236}},
+  {{0, 4, 16, 0, 20, 66, 0, 60, 160, 0, 130, 230, 60, 206, 255, 176, 240, 255, 255, 255, 255}, {14, 4, 0, 62, 20, 0, 150, 60, 0, 236, 120, 0, 255, 184, 40, 255, 230, 140, 255, 252, 230}},
 };
 constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256};
 
@@ -56,7 +57,7 @@ struct Cut {
 };
 struct Line { int32_t tx, ty, y, load, all, bent, past, go, from, lamp, side; };
 static Cut cut[F_];
-static int16_t sine[257], pleat[1024], near_[FAR_], bend[FAR_], dark[374], fade[LONG_], calm[LONG_ + 1], beat[LONG_ + 1];
+static int16_t sine[257], bed[BED], near_[FAR_], bend[FAR_], dark[374], fade[LONG_], calm[LONG_ + 1], beat[LONG_ + 1];
 static uint8_t ink[2][1024][3];
 static uint32_t dice = 0;
 static int32_t k_[4], lit_ = -1, held = -999, us = 0, flow = 0, owe = 0;
@@ -75,25 +76,30 @@ void setup() {
     const int32_t u = (int32_t)(((int64_t)x * 16772163 - (int64_t)y * 411733) >> 24);
     y = (int32_t)(((int64_t)y * 16772163 + (int64_t)x * 411733) >> 24), x = u;
   }
-  for (int32_t i = 0; i < 1024; i++) pleat[i] = (int16_t)(i < 880 ? i * (1200 + i) / 447 : (1024 - i) * 28);  // a band comes up slowly from the dark to its edge, and goes down at once
+  for (int32_t i = 0, n = 0; i < BED; n++) {  // layers thick and thin, each as bright as it happens to be and few of them very. 1024 on top of it for every other one
+    int32_t t = 56 + ((draw16() * 116) >> 16);
+    if (BED - i - t < 56) t = BED - i;
+    const int32_t q = draw16() >> 6, l = (n & 1 ? 1024 + 300 : 130) + (((q * q) >> 10) * 11 >> 4);
+    for (int32_t j = 0; j < t; j++, i++) bed[i] = (int16_t)l;
+  }
   int32_t a = 11744051, b = 16777216;
   for (int32_t i = 0; i < 374; i++) dark[i] = (int16_t)(256 - (a >> 16)), a = (int32_t)(((int64_t)a * 64632) >> 16);
-  for (int32_t i = 0; i < LONG_; i++) fade[i] = (int16_t)(b >> 12), b = (int32_t)(((int64_t)b * 64912) >> 16);
+  for (int32_t i = 0; i < LONG_; i++) fade[i] = (int16_t)(b >> 12), b = (int32_t)(((int64_t)b * 65210) >> 16);
   x = 268435456, y = 0, b = 16777216, calm[0] = 4096, beat[0] = 0;
   for (int32_t i = 0; i < LONG_; i++) {  // it springs back past where it will stay, and settles
     calm[i + 1] = (int16_t)(x >> 16), beat[i + 1] = (int16_t)(((b >> 12) * (i < 7 ? i + 1 : 8)) >> 3);
-    const int32_t u = (int32_t)(((int64_t)x * 63664 - (int64_t)y * 2802) >> 16);
-    y = (int32_t)(((int64_t)y * 63664 + (int64_t)x * 2802) >> 16), x = u, b = (int32_t)(((int64_t)b * 64496) >> 16);
+    const int32_t u = (int32_t)(((int64_t)x * 64213 - (int64_t)y * 1798) >> 16);
+    y = (int32_t)(((int64_t)y * 64213 + (int64_t)x * 1798) >> 16), x = u, b = (int32_t)(((int64_t)b * 64880) >> 16);
   }
   for (int32_t i = 0; i < F_; i++) {
     Cut& c = cut[i];
-    c.sway = (uint32_t)draw16() << 16, c.slip = (uint32_t)draw16() << 16, c.slow = 36000 + (draw16() >> 2), c.past = draw16() * 2;
-    c.load = draw16() * 8 + 200000, c.go = -1, c.most = ONE + draw16() * 6, c.wait = c.from = 0;
+    c.sway = (uint32_t)draw16() << 16, c.slip = (uint32_t)draw16() << 16, c.slow = 36000 + (draw16() >> 2), c.past = draw16() * 4;
+    c.load = draw16() * 6 + 480000, c.go = -1, c.most = ONE + draw16() * 6, c.wait = c.from = 0;
   }
   us = flow = owe = 0, lit_ = -1, held = -999, first = true;
 }
 
-static inline int32_t limit(const Cut& c) { const int32_t k = k_[0]; return c.most / 256 * (256 + (k < 0 ? (k * 170) >> 8 : k >> 1)); }
+static inline int32_t limit(const Cut& c) { const int32_t k = k_[0]; return c.most / 256 * (256 + (k < 0 ? (k * 170) >> 8 : k >> 2)); }
 static inline int32_t turn(int32_t i) { return CUT[i][0] + ((wave((int32_t)(cut[i].sway >> 16)) * 3300) >> 14); }  // the cuts themselves turn a little, back and forth, in a minute and a half
 static inline int32_t size(int32_t v) { return v < 0 ? -v : v; }
 static void snap(int32_t i) {  // it lets go somewhere along its length, and is over a while after the break has come to the last corner
@@ -115,7 +121,7 @@ static void set(int32_t i) {  // and sets off those that hold enough, one after 
     c.wait = at, at += NEXT;
   }
 }
-static inline int32_t push(int32_t i, int32_t k, int32_t lay) { return (18 * k * (wave(turn(i) + 16384 - lay) >> 2)) >> 12; }  // how far a load of one carries the bands along the cut, 65536 for a whole band
+static inline int32_t push(int32_t i, int32_t k, int32_t lay) { return (least(FAST, (18 + ((k_[0] * (k_[0] < 0 ? 6 : 10)) >> 8)) * k) * (wave(turn(i) + 16384 - lay) >> 2)) >> 12; }  // how far a load of one carries the bands along the cut, 65536 for a whole band
 static inline int32_t wide() { const int32_t g = k_[1] >> 8 > 3 ? 3 : k_[1] >> 8; return WIDTH_[g] + (((WIDTH_[g + 1] - WIDTH_[g]) * (k_[1] - g * 256)) >> 8); }
 static inline int32_t lie() { return 22200 + k_[2] * 64; }
 
@@ -129,8 +135,8 @@ void update(float dt, const InputFrame& input) {
   }
   us += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   const int32_t d = us / 1000;
-  us -= d * 1000, flow = (flow + d * 2) & 131071;
-  if (first) first = false, cut[0].load = limit(cut[0]) - RATE * 1800;
+  us -= d * 1000, flow = (flow + d * 2) & WRAP;
+  if (first) first = false, cut[0].load = limit(cut[0]) - RATE * 400;
   if (input.btnPressed[0]) {  // the one that holds the most of those that are still
     int32_t j = -1;
     for (int32_t i = 0; i < F_; i++) if (cut[i].go < 0 && (j < 0 || cut[i].load > cut[j].load)) j = i;
@@ -145,7 +151,7 @@ void update(float dt, const InputFrame& input) {
       if (c.wait) { if ((c.wait -= d) <= 0) snap(i); }
       else if (c.load > limit(c)) set(i);
     } else if ((c.go += d) >= c.over) {  // what has moved stays where it is
-      c.past = (c.past + (((c.load >> 8) * push(i, wide(), lie())) >> 12)) & 131071;
+      c.past = (c.past + (((c.load >> 8) * push(i, wide(), lie())) >> 12)) & WRAP;
       c.go = -1, c.load = 0, c.most = ONE + draw16() * 6;
       if (owe) owe = 0, c.load = TAP, set(i);
     }
@@ -155,10 +161,10 @@ void update(float dt, const InputFrame& input) {
 static void light() {
   const int32_t l = k_[3] >> 6 > 3 ? 3 : k_[3] >> 6, f = clip((k_[3] * 4 - l * 256 - 96) * 4, 0, 256);
   for (int32_t p = 0; p < 2; p++) {
-    int32_t one[18];
-    for (int32_t i = 0; i < 18; i++) one[i] = (DYE[l][p][i] * (256 - f) + DYE[l + 1][p][i] * f) >> 8;
+    int32_t one[21];
+    for (int32_t i = 0; i < 21; i++) one[i] = (DYE[l][p][i] * (256 - f) + DYE[l + 1][p][i] * f) >> 8;
     for (int32_t i = 0; i < 1024; i++) {
-      const int32_t j = i / 205, h = (i - j * 205) * 256 / 205;
+      const int32_t j = i / 171, h = (i - j * 171) * 256 / 171;
       for (int32_t z = 0; z < 3; z++) ink[p][i][z] = (uint8_t)((one[j * 3 + z] * (256 - h) + one[j * 3 + 3 + z] * h) >> 8);
     }
   }
@@ -173,12 +179,11 @@ void draw() {
   if (k_[0] != held) hold();
   const int32_t k = wide(), lay = lie(), cx = (k * wave(lay + 16384)) >> 14, cy = (k * wave(lay)) >> 14, grip = k_[0] < 0 ? 4096 + k_[0] * 14 : 4096;
   Line line[F_];
-  bool live = false;
   for (int32_t i = 0; i < F_; i++) {
     const Cut& c = cut[i];
     Line& l = line[i];
     const int32_t a = turn(i);
-    l.tx = wave(a + 16384), l.ty = wave(a), l.y = CUT[i][2] * 256 + ((wave((int32_t)(c.slip >> 16)) * 14) >> 6), l.load = c.load >> 8, l.all = (l.load * push(i, k, lay)) >> 12, l.bent = (l.all * (grip >> 4)) >> 8, l.past = c.past, l.go = c.go, l.from = c.from, l.side = CUT[i][3] < 0, l.lamp = c.go < 0 ? 0 : (l.load * fade[c.go >> 2]) >> 12, live |= c.go >= 0;
+    l.tx = wave(a + 16384), l.ty = wave(a), l.y = CUT[i][2] * 256 + ((wave((int32_t)(c.slip >> 16)) * 14) >> 6), l.load = c.load >> 8, l.all = (l.load * push(i, k, lay)) >> 12, l.bent = (l.all * (grip >> 4)) >> 8, l.past = c.past, l.go = c.go, l.from = c.from, l.side = CUT[i][3] < 0, l.lamp = c.go < 0 ? 0 : (l.load * fade[c.go >> 2]) >> 12;
   }
   for (int32_t y = 0; y < H_; y++) {
     int32_t ph[W_], warm[W_], hit[W_], shut[W_], base = (y - 64) * cy - 32 * cx + flow;
@@ -208,13 +213,9 @@ void draw() {
         u -= l.ty * n, v += l.tx * n;
       }
     }
-    if (!live) for (int32_t x = 0; x < W_; x++) {
-      const uint8_t* c = ink[(ph[x] >> 16) & 1][least(1023, ((pleat[(ph[x] & 65535) >> 6] * (1880 + ((warm[x] * 1060) >> 12))) >> 14) * shut[x] >> 8)];
-      PFCanvas::setPixel(x, y, c[0], c[1], c[2]);
-    } else for (int32_t x = 0; x < W_; x++) {
-      int32_t lit = 1880 + ((warm[x] * 1060) >> 12) + (hit[x] >> 1);
-      if (lit < 0) lit = 0;
-      const uint8_t* c = ink[(ph[x] >> 16) & 1][clip((((pleat[(ph[x] & 65535) >> 6] * lit) >> 14) + (hit[x] >> 4)) * shut[x] >> 8, 0, 1023)];
+    for (int32_t x = 0; x < W_; x++) {
+      const int32_t b = bed[(ph[x] & WRAP) >> 7], l = 1750 + ((warm[x] * 11 + hit[x] * 14) >> 4);
+      const uint8_t* c = ink[b >> 10][least(1023, ((((b & 1023) * (l < 0 ? 0 : l)) >> 12) * (256 + shut[x])) >> 9)];
       PFCanvas::setPixel(x, y, c[0], c[1], c[2]);
     }
   }
