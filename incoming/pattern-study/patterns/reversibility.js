@@ -19,7 +19,7 @@
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 // A step is undone by the same sums in the other order, so nothing is ever rounded away.
-const W = 64, H = 128, N = W * H, FAR = 400, NEAR = 45, START = 240, RATE = 7680; // time is counted in steps, thirty a second, and kept in 256ths of one
+const W = 64, H = 128, N = W * H, FAR = 360, NEAR = 45, START = 240, RATE = 7680; // time is counted in steps, thirty a second, and kept in 256ths of one
 const INK = [ // five steps of light for the pendulums that turn one way, five for the others
   8, 7, 6, 46, 42, 38, 128, 120, 110, 212, 204, 192, 255, 252, 244, 2, 4, 24, 14, 28, 96, 60, 90, 190, 170, 190, 236, 250, 252, 255,
   0, 10, 12, 6, 48, 50, 50, 128, 122, 160, 212, 200, 246, 255, 250, 18, 4, 14, 84, 30, 54, 190, 100, 120, 240, 184, 186, 255, 246, 240,
@@ -128,12 +128,12 @@ export function draw(display, params) {
   const apart = (a, b) => { const d = (at[a] - at[b]) & 65535; return d > 32768 ? 65536 - d : d; };
   for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) { // how far each one has lost its neighbours, and how wide a stretch of the turn there is between them
     const near = apart(i, x ? i - 1 : i + 1) + apart(i, x < 63 ? i + 1 : i - 1) + apart(i, y ? i - 64 : i + 64) + apart(i, y < 127 ? i + 64 : i - 64);
-    wide[i] = near >> 7, lost[i] = clip(((near * many >> 8) - 30000) >> 8, 0, 255);
+    wide[i] = near >> 7, lost[i] = clip(((near * many >> 8) - 20000) >> 7, 0, 255);
   }
   for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
     // An LED gives the light of the whole stretch. Where the blades are finer than it, or go past more than twice a second, that comes to one even dusk
-    const all = lost[x ? i - 1 : i + 1] + lost[x < 63 ? i + 1 : i - 1] + lost[y ? i - 64 : i + 64] + lost[y < 127 ? i + 64 : i - 64], gone = Math.max(lost[i], Math.min(all - 600, 255)), v = go[i];
-    const dusk = Math.max(gone, clip((Math.abs(v) * pace >> 14) - 600, 0, 256)), n = wide[i] + 1, from = (((at[i] + 32768 + (v * f >> 12)) >> 6) - (n >> 1)) & 1023, to = from + n; // the part of a step that is not taken yet is only drawn
+    const all = lost[x ? i - 1 : i + 1] + lost[x < 63 ? i + 1 : i - 1] + lost[y ? i - 64 : i + 64] + lost[y < 127 ? i + 64 : i - 64], gone = Math.max(lost[i], Math.min(all - 500, 255)), v = go[i];
+    const dusk = Math.max(gone, clip((Math.abs(v) * pace >> 13) - 1150, 0, 256)), n = wide[i] + 1, from = (((at[i] + 32768 + (v * f >> 12)) >> 6) - (n >> 1)) & 1023, to = from + n; // the part of a step that is not taken yet is only drawn
     const a = div(sum[to & 1023] - sum[from] + (to > 1023 ? sum[1024] : 0), n);
     const e = (((clip((v >> 9) + 8, 0, 16) * (256 - gone) + 8 * gone) >> 8) * 128 + ((a * (256 - dusk) + (sum[1024] >> 10) * dusk) >> 8)) * 3;
     display.setPixel(x, y, tint[e], tint[e + 1], tint[e + 2]);

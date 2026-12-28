@@ -35,7 +35,7 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = W_ * H_, FAR_ = 400, NEAR_ = 45, START = 240, RATE = 7680;  // time is counted in steps, thirty a second, and kept in 256ths of one
+constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = W_ * H_, FAR_ = 360, NEAR_ = 45, START = 240, RATE = 7680;  // time is counted in steps, thirty a second, and kept in 256ths of one
 constexpr uint8_t INK[5][30] = {  // five steps of light for the pendulums that turn one way, five for the others
   {8, 7, 6, 46, 42, 38, 128, 120, 110, 212, 204, 192, 255, 252, 244, 2, 4, 24, 14, 28, 96, 60, 90, 190, 170, 190, 236, 250, 252, 255},
   {0, 10, 12, 6, 48, 50, 50, 128, 122, 160, 212, 200, 246, 255, 250, 18, 4, 14, 84, 30, 54, 190, 100, 120, 240, 184, 186, 255, 246, 240},
@@ -192,7 +192,7 @@ void draw() {
       if (x < W_ - 1) side = apart(at[x], at[x + 1]);
       if (y < H_ - 1) down[x] = apart(at[x], at[x + W_]);
       const int32_t near = was + side + up + down[x];
-      w[x] = (int16_t)(near >> 7), l[x] = (int16_t)clip((((near * many) >> 8) - 30000) >> 8, 0, 255);
+      w[x] = (int16_t)(near >> 7), l[x] = (int16_t)clip((((near * many) >> 8) - 20000) >> 7, 0, 255);
     }
   };
   row(0), row(1);
@@ -203,8 +203,8 @@ void draw() {
     const int16_t *const above = lost[(y ? y - 1 : 1) % 3], *const here = lost[y % 3], *const below = lost[(y < H_ - 1 ? y + 1 : y - 1) % 3], *const w = wide[y % 3];
     for (int32_t x = 0; x < W_; x++) {
       // An LED gives the light of the whole stretch. Where the blades are finer than it, or go past more than twice a second, that comes to one even dusk
-      const int32_t all = here[x ? x - 1 : 1] + here[x < W_ - 1 ? x + 1 : W_ - 2] + above[x] + below[x], gone = most(here[x], least(all - 600, 255)), v = go[x];
-      const int32_t dusk = most(gone, clip((((v < 0 ? -v : v) * quicker) >> 14) - 600, 0, 256)), n = w[x] + 1, from = (((at[x] + 32768 + ((v * f) >> 12)) >> 6) - (n >> 1)) & 1023, to = from + n;  // the part of a step that is not taken yet is only drawn
+      const int32_t all = here[x ? x - 1 : 1] + here[x < W_ - 1 ? x + 1 : W_ - 2] + above[x] + below[x], gone = most(here[x], least(all - 500, 255)), v = go[x];
+      const int32_t dusk = most(gone, clip((((v < 0 ? -v : v) * quicker) >> 13) - 1150, 0, 256)), n = w[x] + 1, from = (((at[x] + 32768 + ((v * f) >> 12)) >> 6) - (n >> 1)) & 1023, to = from + n;  // the part of a step that is not taken yet is only drawn
       const int32_t a = (sum[to & 1023] - sum[from] + (to > 1023 ? sum[1024] : 0)) / n;
       const uint8_t* const c = tint[(clip((v >> 9) + 8, 0, 16) * (256 - gone) + 8 * gone) >> 8][(a * (256 - dusk) + even * dusk) >> 8];
       PFCanvas::setPixel(x, y, c[0], c[1], c[2]);
