@@ -9,7 +9,7 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. The cuts are made again every frame, a hundred and fifty pieces at
+// Cost. The cuts are made again every frame, a hundred and sixty pieces at
 // most, and each of ten levels keeps its light in a row of 576 samples.
 // An LED then reads two of those rows and the light once.
 //
@@ -35,7 +35,7 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H;
 constexpr uint8_t LIGHT[5][18] = {  // from the least light to the most
-  {0, 0, 0, 26, 0, 64, 160, 0, 66, 70, 90, 230, 130, 218, 250, 214, 252, 196},
+  {0, 0, 0, 26, 0, 64, 156, 0, 92, 70, 90, 230, 130, 218, 250, 214, 252, 196},
   {0, 0, 0, 30, 0, 50, 116, 0, 96, 0, 140, 170, 140, 232, 190, 255, 250, 214},
   {0, 0, 0, 6, 6, 60, 40, 20, 190, 150, 70, 240, 255, 160, 170, 255, 250, 226},
   {0, 0, 0, 34, 0, 56, 130, 0, 90, 244, 70, 30, 255, 196, 80, 255, 250, 215},
@@ -79,11 +79,11 @@ static int32_t swing(int32_t level, uint32_t id) {  // how unfair one cut is jus
   const uint32_t h = mix((uint32_t)(level * 31 + 5), id);
   const int32_t u = clip((sine(ms * (205000u + (h >> 20) * 50u) + h) * 29) >> 6, -4096, 4096);
   int32_t b = ((over ? -u : u) * 3480) >> 12;
-  if (hush < 1600) b = (b * (256 - 2 * ease(clip((hush - (clip(under(level) - 512, 0, 8192) >> 2)) * 256 / 600, 0, 256)))) >> 8;  // a tap turns it over, the widest first
+  if (hush < 1600) b = (b * (256 - 2 * ease(clip((hush - (clip(under(level) - 512, 0, 8192) >> 3)) * 256 / 600, 0, 256)))) >> 8;  // a tap turns it over, the widest first
   return id == 1 && (b > 0) != (side(level) == 1) ? (b * clip((under(level) - 768) >> 1, 0, 256)) >> 8 : b;  // the part that is opened into may not be left in the dark
 }
 static inline int32_t gain(int32_t b, int32_t c, bool second) { const int32_t a = b < 0 ? -b : b; return 4096 - a + ((b > 0) == second && a ? a * 4096 / (second ? 4096 - c : c) : 0); }  // how much brighter or darker a part is than the whole was, 4096 to one
-constexpr int32_t AIM = 392;  // how light the panel is kept
+static inline int32_t aim() { return 392 + (((k_[1] < 512 ? 512 - k_[1] : 0) * 100) >> 8); }  // how light the panel is kept, and a little lighter when the sheets are wide
 
 void update(float dt, const InputFrame& input) {
   float* const knob[4] = {&spreadK, &cutsK, &leanK, &lightK};
@@ -96,11 +96,11 @@ void update(float dt, const InputFrame& input) {
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   const int32_t d = acc / 1000, was = hush;
   acc -= d * 1000, ms += (uint32_t)d;
-  if (!first) stop_ += (AIM - mean_) * d / 20;  // an eye getting used to it, in about a second
+  if (!first) stop_ += (aim() - mean_) * d / 20;  // an eye getting used to it, in about a second
   hush = clip(hush + d, 0, 9999);
   if (was < 1600 && hush >= 1600) over = !over;
   if (input.btnPressed[0] && hush >= 1600) hush = 0;
-  part += d * 18;
+  part += d * 20;
   if (part > 65535) {  // the widest sheet is long out of sight, and one part of it takes its place
     stop_ += (lg((uint32_t)gain(swing(deep, 1), 2048, side(deep) == 1)) - 3072) * 16;
     part -= 65536, deep++;
@@ -184,7 +184,7 @@ void draw() {
   const int32_t f = k_[0] < 0 ? -k_[0] : k_[0], more = k_[1] > 512 ? k_[1] - 512 : 0, span = 768 + (((k_[1] - more) * 410) >> 8) + (more >> 1), by = span * 65536 / ((32 * (sn < 0 ? -sn : sn) + 64 * (cs < 0 ? -cs : cs)) >> 6);
   const int32_t quick = 65536 / (span >> 5);  // how sharp the opening edge is
   for (int32_t i = 0; i < 442; i++) open_[i] = (int16_t)ease(clip(((i - 186) * quick) >> 8, 0, 256));
-  const int32_t ux = cs * 4, uy = -sn * 4, vx = (sn * by) >> 15, vy = (cs * by) >> 15, top = part + 32768 + more * 192 + f * 288, skip = top >> 16, v0 = top - skip * 65536 + span * 128 - ((63 * vx + 127 * vy) >> 1);
+  const int32_t ux = cs * 4, uy = -sn * 4, vx = (sn * by) >> 15, vy = (cs * by) >> 15, top = part + 32768 + (more * 192 > f * 288 ? more * 192 : f * 288), skip = top >> 16, v0 = top - skip * 65536 + span * 128 - ((63 * vx + 127 * vy) >> 1);
   const int32_t wide = 1030, near = 1054720 / (1024 - ((f * (1382 - ((f * 582) >> 8))) >> 8)), d0 = k_[0] < 0 ? near : wide, d1 = k_[0] > 0 ? near : wide;  // how large it is drawn at the start and at the end, 1024 to one
   const int32_t dx = vx * (d1 - d0) / span, dy = vy * (d1 - d0) / span, o0 = (d0 + d1) * 128 - ((63 * dx + 127 * dy) >> 1), u0 = -((63 * ux + 127 * uy) >> 1);
   pieces = 1, at_[0] = -(int32_t)(((int64_t)whole * off) >> 16), at_[1] = at_[0] + whole, id_[0] = 1, has_[0] = 16384;
@@ -210,7 +210,7 @@ void draw() {
       }
     }
     mean_ = all >> 13;
-    if (go > 1) stop_ += (AIM - mean_) * 22;  // the first look is already used to it
+    if (go > 1) stop_ += (aim() - mean_) * 22;  // the first look is already used to it
   }
   first = false;
   PFCanvas::present();
