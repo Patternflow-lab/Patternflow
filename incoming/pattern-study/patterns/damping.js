@@ -31,26 +31,26 @@ const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const ints = (n) => new Int32Array(n);
-const sine = (s, a) => { const i = (a >> 8) & 255, v = s.sin[i]; return v + (((s.sin[(i + 1) & 255] - v) * (a & 255)) >> 8); }; // 65536 is a turn
-const root = (v) => { let r = 0; for (let b = 1 << 30; b; b >>= 2) if (v >= r + b) v -= r + b, r = (r >> 1) + b; else r >>= 1; return r; };
+const sine = (s, a) => s.sin[(a >> 6) & 1023]; // 65536 is a turn
 const next = (s, n) => { s.seed ^= s.seed << 13, s.seed ^= s.seed >>> 17, s.seed ^= s.seed << 5; return (s.seed >>> 8) % n; };
 export function setup(params) {
   const s = params.st = {
-    acc: 0, ms: 0, k: ints(4), first: 1, lit: -1, seed: 1, since: 0, sin: ints(256),
+    acc: 0, ms: 0, k: ints(4), first: 1, lit: -1, seed: 1, since: 0, sin: ints(1024),
     M: new Uint8Array(T * T), P: new Int8Array(T * T), Q: new Int8Array(T * T), // a tile of grain, and how it turns into another
-    L: [0, 1, 2, 3, 4].map((l) => new Uint16Array((T * 2 * T) >> (2 * l))), // tonight's grain, sharp, then each half as sharp
-    tint: new Uint8Array(1536), lod: ints(257), node: ints(GX * GY), sway: ints(GX * GY), beam: ints(GX * GY),
+    L: [0, 1, 2].map((l) => new Uint16Array((T * 2 * T) >> (2 * l))), row: [0, 1, 2].map((l) => ints(T >> l)), // tonight's grain, sharp, half as sharp, and silk
+    tint: new Uint8Array(2304), lod: ints(512), sum: [ints(GX), ints(GX)], node: ints(GX * GY), sway: ints(GX * GY), beam: ints(GX * GY),
     now: { x: 0, y: 0, k: ints(N * 5) }, was: { x: 0, y: 0, k: ints(N * 5), old: 0 },
   };
-  for (let i = 0; i <= 64; i++) { const x = i << 8, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[128 - i] = v, s.sin[(128 + i) & 255] = s.sin[(256 - i) & 255] = -v; }
+  for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[(512 + i) & 1023] = s.sin[(1024 - i) & 1023] = -v; }
   s.seed = (Math.floor(Math.random() * 4294967296) | 0) || 1;
   grain(s);
-  for (let i = 0; i <= 256; i++) { // from how far a place shakes, 32 is an LED, to how blurred it is, 256 is half as sharp
-    const at = [0, 28, 62, 127, 257], j = i < 28 ? 0 : i < 62 ? 1 : i < 127 ? 2 : 3;
-    s.lod[i] = Math.min(670, j * 256 + div((i - at[j]) * 256, at[j + 1] - at[j]));
+  for (let i = 0; i < 512; i++) { // from how far a place shakes to how blurred it is, 256 is half as sharp. On one side of a still line the plate shakes hard, on the other only a little
+    const w = (i - 256) * 8, m = w < 0 ? -w * 66 >> 8 : w, h = Math.min(100, m * m >> 9);
+    s.lod[i] = h < 28 ? div(h * 256, 28) : 256 + div((h - 28) * 256, 72);
   }
   s.ms = next(s, 1000000);
   strike(s), strike(s), s.since = 600;
+  for (s.step = 0; s.step < 4; s.step++) boil(s);
 }
 function grain(s) { // every point of a round pupil sends light at a phase of its own, and the panel adds it all up. Twice over
   const F = [0, 1].map(() => [ints(T * T), ints(T * T)]);
@@ -91,11 +91,11 @@ export function update(dt, input, params) {
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   const d = div(s.acc, 1000);
   s.acc -= d * 1000, s.ms = (s.ms + d) | 0, s.since += d;
-  if (s.since > 5200 || (s.since > 700 && input && input.btnPressed && input.btnPressed[0])) strike(s);
+  if (s.since > 5200 || (s.since > 920 && input && input.btnPressed && input.btnPressed[0])) strike(s);
 }
 function light(s) {
   const l = Math.min(3, s.k[3] >> 6), f = clip((s.k[3] * 4 - l * 256 - 64) * 2, 0, 256);
-  for (let i = 0, e = 65536 << 8; i < 512; i++, e -= div(e, 112)) { // 64 is the mean
+  for (let i = 0, e = 65536 << 8; i < 768; i++, e -= div(e, 112)) { // 64 is the mean
     const q = 256 - (e >> 16);
     let j = 0;
     while (j < 4 && q >= STOP[j + 1]) j++;
@@ -111,58 +111,73 @@ function fall(t, k) { // what is left of a wave so long after the blow. The high
   while (n >= 64) e -= e >> 2, n -= 64; // about a quarter goes every so often
   return (e - ((e >> 2) * n >> 6)) >> 8;
 }
-export function draw(display, params) {
-  const s = params.st, { M, P, Q, L, lod, node, sway, beam, tint } = s;
-  if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
-  const w = Math.imul(s.ms, 5) & 65535; // the grain boils, once round in 13 seconds
-  for (let y = 0; y < H; y++) {
+function boil(s) { // the grain turns into another and back, once round in 13 seconds. A quarter of the work a frame
+  const { M, P, Q, L: [A, B, C] } = s, w = Math.imul(s.ms, 5) & 65535, k = s.step & 3;
+  if (k < 2) for (let y = k * T; y < k * T + T; y++) {
     const c = sine(s, w + y * 512 + 16384), d = sine(s, w + y * 512), o = (y & 63) * T;
-    for (let x = 0; x < T; x++) { const v = M[o + x] + ((P[o + x] * c + Q[o + x] * d) >> 14); L[0][y * T + x] = v < 0 ? 0 : v << 6; }
-  }
-  for (let l = 1; l < 5; l++) { // each half as sharp as the one before
-    const A = L[l - 1], B = L[l], n = T >> l, m = H >> l, p = n * 2 - 1, q = m * 2 - 1;
-    for (let y = 0; y < m; y++) for (let x = 0; x < n; x++) {
-      const u = [x * 2 - 1 & p, x * 2, x * 2 + 1, x * 2 + 2 & p];
-      const line = (r) => { const o = (r & q) * (p + 1); return A[o + u[0]] + 3 * (A[o + u[1]] + A[o + u[2]]) + A[o + u[3]]; };
-      B[y * n + x] = (line(y * 2 - 1) + 3 * (line(y * 2) + line(y * 2 + 1)) + line(y * 2 + 2)) >> 6;
+    for (let x = 0; x < T; x++) A[y * T + x] = clip(M[o + x] + ((P[o + x] * c + Q[o + x] * d) >> 14), 0, 255) << 6;
+  } else if (k < 3) halve(A, B, 32, 64);
+  else {
+    const D = new Uint16Array(512);
+    halve(B, D, 16, 32);
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 16; x++) {
+      const line = (r) => { const o = (r & 31) * 16; return D[o + (x - 1 & 15)] + 2 * D[o + x] + D[o + (x + 1 & 15)]; };
+      C[y * 16 + x] = (line(y - 1) + 2 * line(y) + line(y + 1)) >> 4;
     }
   }
-  const hard = 680 + ((s.k[0] * (s.k[0] < 0 ? 480 : 1300)) >> 8), pitch = 46 + ((s.k[1] * s.k[1]) >> 12) + (s.k[1] >> 2); // turns of the plate over the panel
-  const wave = (of, t, X, Y) => {
-    let v = 0;
-    for (let i = 0; i < N * 5; i += 5) v += (sine(s, 16384 + of.k[i + 2] + (Math.imul(s.ms, of.k[i + 4]) >> 4) + ((of.k[i] * (X - of.x) + of.k[i + 1] * (Y - of.y)) * pitch >> 6)) * ((of.k[i + 3] * fall(t, of.k[i + 3])) >> 8)) >> 10;
-    return v;
-  };
+}
+function halve(A, B, n, m) { // n by m, from twice that
+  const p = n * 2 - 1, q = m * 2 - 1;
+  for (let y = 0; y < m; y++) for (let x = 0; x < n; x++) {
+    const line = (r) => { const o = (r & q) * (p + 1); return A[o + (x * 2 - 1 & p)] + 3 * (A[o + x * 2] + A[o + x * 2 + 1]) + A[o + (x * 2 + 2 & p)]; };
+    B[y * n + x] = (line(y * 2 - 1) + 3 * (line(y * 2) + line(y * 2 + 1)) + line(y * 2 + 2)) >> 6;
+  }
+}
+function wave(s, of, old, j, pitch, to) { // the plate along one row of points
+  to.fill(0);
+  for (let i = 0; i < N * 5; i += 5) {
+    const k = of.k, loud = (k[i + 3] * fall(old, k[i + 3])) >> 8, dx = k[i] * pitch * 4;
+    let p = (((16384 + k[i + 2] + (Math.imul(s.ms, k[i + 4]) >> 4)) << 6) + (k[i + 1] * (j * 4 - of.y) - k[i] * of.x) * pitch) | 0; // 4194304 is a turn
+    for (let x = 0; x < GX; x++) to[x] += (s.sin[(p >> 12) & 1023] * loud) >> 10, p = (p + dx) | 0;
+  }
+}
+export function draw(display, params) {
+  const s = params.st, { L, lod, node, sway, beam, tint, row, sum } = s;
+  if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
+  boil(s), s.step = (s.step + 1) & 3;
+  const hard = 680 + ((s.k[0] * (s.k[0] < 0 ? 480 : 1300)) >> 8), pitch = 110 + ((s.k[1] * s.k[1]) >> 12) + (s.k[1] >> 3); // turns of the plate over the panel
+  const ago = s.was.old + s.since, left = fall(s.since, 170), was = fall(ago, 170);
   const bx = 32 + (sine(s, Math.imul(s.ms, 3)) * 3 >> 11), by = 64 + (sine(s, Math.imul(s.ms, 2) + 9000) * 5 >> 11);
-  for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
-    const X = i * 4, Y = j * 4, dx = X - s.now.x, dy = Y - s.now.y, far = Math.max(Math.abs(dx), Math.abs(dy)) + (Math.min(Math.abs(dx), Math.abs(dy)) * 3 >> 3);
-    const here = clip(s.since - far * 5, 0, 256); // the blow runs out at 200 LEDs a second
-    let v = 0, e = 0;
-    if (here) { const t = Math.max(0, s.since - far * 5); v += wave(s.now, t, X, Y) * here >> 8, e += fall(t, 170) * here >> 8; }
-    if (here < 256) { const t = s.was.old + s.since; v += wave(s.was, t, X, Y) * (256 - here) >> 8, e += fall(t, 170) * (256 - here) >> 8; }
-    sway[j * GX + i] = v >> 2, node[j * GX + i] = e;
-    const p = X - bx, q = Y - by, m = Math.max(0, 16384 - p * p * 2 - q * q) >> 6; // the laser is brightest along its middle
-    beam[j * GX + i] = 40 + (m * m * 330 >> 16);
+  for (let j = 0; j < GY; j++) {
+    wave(s, s.now, s.since, j, pitch, sum[0]);
+    if (s.since < 920) wave(s, s.was, ago, j, pitch, sum[1]);
+    for (let i = 0; i < GX; i++) {
+      const X = i * 4, Y = j * 4, dx = Math.abs(X - s.now.x), dy = Math.abs(Y - s.now.y), far = Math.max(dx, dy) + (Math.min(dx, dy) * 3 >> 3);
+      const here = clip(s.since - far * 5, 0, 256); // the blow runs out at 200 LEDs a second
+      sway[j * GX + i] = (sum[0][i] * here + sum[1][i] * (256 - here)) >> 10, node[j * GX + i] = (left * here + was * (256 - here)) >> 8;
+      const p = X - bx, q = Y - by, m = Math.max(0, 16384 - p * p * 2 - q * q) >> 6; // the laser is brightest along its middle
+      beam[j * GX + i] = 40 + (m * m * 330 >> 16);
+    }
   }
   const flat = Math.max(1, div(20152, pitch)); // a wave's height against its slope from one point to the next
   for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) { // how far off the nearest still line is, in turns of the wave there and not in height, so the lines come out one width
     const o = j * GX + i, v = sway[o], a = (sway[o + (i < GX - 1 ? 1 : 0)] - sway[o - (i ? 1 : 0)]) * (i && i < GX - 1 ? 1 : 2), b = (sway[o + (j < GY - 1 ? GX : 0)] - sway[o - (j ? GX : 0)]) * (j && j < GY - 1 ? 1 : 2);
-    const c = a * flat >> 6, d = b * flat >> 6;
-    node[o] = div(v * (hard * node[o] >> 8), root(v * v + c * c + d * d) + 16);
+    const c = Math.abs(a * flat >> 6), d = Math.abs(b * flat >> 6), h = Math.abs(v), t = Math.max(c, d, h);
+    node[o] = div(v * (hard * node[o] >> 8), t + ((c + d + h - t) * 3 >> 3) + 16);
   }
   const zoom = 286 - ((s.k[2] * (s.k[2] < 0 ? 70 : 150)) >> 8), ox = (s.ms >> 5) & 16383, oy = (s.ms >> 4) & 32767;
   for (let y = 0; y < H; y++) {
-    const j = (y >> 2) * GX, g = y & 3, v = (y - 64) * zoom + oy;
+    const j = (y >> 2) * GX, g = y & 3;
+    for (let l = 0; l < 3; l++) {
+      const v = (((y - 64) * zoom + oy + 128) >> l) - 128, n = T >> l, a = ((v >> 8) & (2 * n - 1)) * n, b = (((v >> 8) + 1) & (2 * n - 1)) * n, A = L[l];
+      for (let x = 0; x < n; x++) row[l][x] = A[a + x] + (((A[b + x] - A[a + x]) * (v & 255)) >> 8);
+    }
     for (let x = 0; x < W; x++) {
-      const i = x >> 2, h = x & 3, a = node[j + i] * (4 - g) + node[j + i + GX] * g, b = node[j + i + 1] * (4 - g) + node[j + i + 1 + GX] * g;
-      const w = (a * (4 - h) + b * h) >> 4, m = Math.min(1023, w < 0 ? -w * 66 >> 8 : w); // on one side of a still line the plate shakes hard, on the other only a little
-      const r = lod[Math.min(256, Math.imul(m, m) >> 9)], l = r >> 8, f = r & 255, u = (x - 32) * zoom + ox;
-      const get = (l) => {
-        const A = L[l], n = T >> l, uu = ((u + 128) >> l) - 128, vv = ((v + 128) >> l) - 128, x0 = (uu >> 8) & (n - 1), x1 = (x0 + 1) & (n - 1), y0 = ((vv >> 8) & (2 * n - 1)) * n, y1 = (((vv >> 8) + 1) & (2 * n - 1)) * n, p = uu & 255, q = vv & 255;
-        return ((A[y0 + x0] * (256 - p) + A[y0 + x1] * p >> 8) * (256 - q) + (A[y1 + x0] * (256 - p) + A[y1 + x1] * p >> 8) * q) >> 8;
-      };
-      const z = (beam[j + i] * (4 - g) + beam[j + i + GX] * g) * (4 - h) + (beam[j + i + 1] * (4 - g) + beam[j + i + 1 + GX] * g) * h;
-      const e = Math.min(511, ((get(l) * (256 - f) + get(l + 1) * f) >> 8) * z >> 17) * 3;
+      const i = j + (x >> 2), h = x & 3, u = (x - 32) * zoom + ox;
+      const mix = (of) => (of[i] * (4 - g) + of[i + GX] * g) * (4 - h) + (of[i + 1] * (4 - g) + of[i + 1 + GX] * g) * h;
+      const get = (l) => { const c = ((u + 128) >> l) - 128, n = (T >> l) - 1, a = row[l][(c >> 8) & n]; return a + (((row[l][((c >> 8) + 1) & n] - a) * (c & 255)) >> 8); };
+      const r = lod[(mix(node) >> 7) + 256], f = r & 255, one = get(r >> 8);
+      const e = ((f ? one + (((get((r >> 8) + 1) - one) * f) >> 8) : one) * mix(beam) >> 17) * 3;
       display.setPixel(x, y, tint[e], tint[e + 1], tint[e + 2]);
     }
   }
