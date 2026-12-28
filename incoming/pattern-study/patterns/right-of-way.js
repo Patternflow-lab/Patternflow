@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Right of Way
 // Family:  rightofway
-// Idea:    Two streams of thin lines cross the panel, one along the rows and one along the columns, and no line may run over another. Each looks only at the LED in front of it. If that is free it goes on, and if a line of the other stream is lying there it stands and waits, and waiting heats it until its head is white. The ones behind it run up and wait too, so what is held up stands in steps of hatching, level against upright, and when the first line gets through the whole step goes off after it. They do not come alone. Lines next to each other set off together, a dozen or two abreast, so what meets in the middle is one body against another
+// Idea:    Two streams of thin lines cross the panel, one along the rows and one along the columns, and no line may run over another. Each looks only at the LED in front of it. If that is free it goes on, and if a line of the other stream is lying there it stands and waits, and waiting heats it until its head is white. The ones behind it run up and wait too, so what is held up stands in steps of hatching, level against upright, and when the first line gets through the whole step goes off after it. They do not come alone. Lines next to each other set off together, a dozen or two abreast and often in a slant, so what meets in the middle is one body against another
 // Author:  patternflow-lab
 // Date:    2026-12-28
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -15,17 +15,17 @@
 // Knob 1: how many lines come side by side. All the way down they come one at a time, and all the way up a whole side of the panel sets off at once
 // Knob 2: how long a line is, from three LEDs to the width of the panel
 // Knob 3: which stream has more of them. All the way down there are only level lines and all the way up only upright ones, and then nothing is in the way
-// Knob 4: the colours of the two streams, five pairs, and the last pair is one plain white
+// Knob 4: the colours of the two streams, five pairs, and the last pair is one bone white
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, N = W * H, UP = 32, LANES = UP + 64, GAP = 3, TALL = 26, WIDE = 14, ALL = UP * TALL + 64 * WIDE; // a lane every other LED, first the upright ones, the LEDs two lines in a lane keep between them, and how many lines a lane can hold
-const TICK = 50000, HOT = 12, COOL = 18, BASE = 80, FADE = 204, HALT = 12, WIDTH = 12, DEEP = 4, REST = 30; // twenty steps a second, what a step of waiting adds and a step of going takes, the light of a line that never waited, the steps it takes to turn round, and how many lanes a body is wide, how many lines deep, and how long it is till the next
+const TICK = 50000, HOT = 12, COOL = 18, BASE = 80, FADE = 204, HALT = 12, WIDTH = 12, DEEP = 4, REST = 30, LEAN = 8, FEW = 5; // twenty steps a second, what a step of waiting adds and a step of going takes, the light of a line that never waited, the steps it takes to turn round, how many lanes a body is wide, how many lines deep and how long it is till the next, how far it may lean, and how few lit LEDs hurry the next one
 const REACH = [8, 14, 24, 40, 64];
 const INK = [ // for each pair, six steps of light for the level lines and six for the upright ones
-  0, 0, 0, 50, 26, 2, 124, 72, 8, 214, 142, 24, 252, 214, 116, 255, 251, 228, 0, 0, 0, 30, 32, 34, 74, 80, 84, 140, 148, 152, 210, 216, 216, 255, 255, 250,
-  0, 0, 0, 46, 6, 24, 120, 14, 48, 214, 46, 74, 252, 156, 128, 255, 242, 222, 0, 0, 0, 46, 6, 24, 120, 14, 48, 214, 46, 74, 252, 156, 128, 255, 242, 222,
-  0, 0, 0, 40, 6, 30, 104, 14, 66, 196, 40, 98, 250, 150, 150, 255, 240, 228, 0, 0, 0, 8, 20, 54, 22, 54, 120, 70, 116, 190, 170, 206, 236, 244, 250, 255,
-  0, 0, 0, 2, 34, 26, 4, 84, 58, 40, 150, 96, 170, 220, 150, 244, 252, 226, 0, 0, 0, 30, 32, 34, 74, 80, 84, 140, 148, 152, 210, 216, 216, 255, 255, 250,
+  0, 0, 0, 30, 32, 34, 74, 80, 84, 140, 148, 152, 210, 216, 216, 255, 255, 250, 0, 0, 0, 50, 26, 2, 124, 72, 8, 214, 142, 24, 252, 214, 116, 255, 251, 228,
+  0, 0, 0, 30, 30, 28, 76, 74, 68, 146, 140, 128, 214, 206, 190, 255, 250, 238, 0, 0, 0, 46, 6, 24, 120, 14, 48, 214, 46, 74, 252, 156, 128, 255, 242, 222,
+  0, 0, 0, 40, 16, 8, 104, 46, 22, 182, 98, 56, 238, 184, 140, 255, 244, 228, 0, 0, 0, 8, 20, 54, 18, 50, 126, 54, 110, 206, 160, 204, 244, 244, 250, 255,
+  0, 0, 0, 36, 26, 8, 98, 74, 28, 178, 142, 68, 236, 210, 150, 255, 250, 230, 0, 0, 0, 2, 32, 28, 4, 82, 70, 28, 150, 126, 150, 220, 200, 240, 254, 246,
   0, 0, 0, 30, 30, 28, 76, 74, 68, 146, 140, 128, 214, 206, 190, 255, 250, 238, 0, 0, 0, 30, 30, 28, 76, 74, 68, 146, 140, 128, 214, 206, 190, 255, 250, 238,
 ];
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
@@ -38,7 +38,7 @@ export function setup(params) {
   const ints = (n) => new Int32Array(n), s = params.st = {
     k: ints(4), first: 1, lit: -1, seed: 1, ink: new Uint8Array(2 * 256 * 3), held: new Uint8Array(N), lev: new Uint8Array(N), who: new Uint8Array(N),
     n: ints(LANES), rod: [ints(ALL), ints(ALL), ints(ALL), ints(ALL), ints(ALL), ints(ALL)],
-    way: [1, 1], halt: [0, 0], turn: [0, 0], some: [0, 0], rest: [0, 0], due: ints(LANES), kin: ints(LANES), us: 0, tick: 0,
+    way: [1, 1], halt: [0, 0], turn: [0, 0], some: [0, 0], rest: [0, 0], due: ints(LANES), kin: ints(LANES), wait: ints(LANES), busy: 0, us: 0, tick: 0,
   };
   s.seed = (Math.floor(Math.random() * 4294967296) | 0) || 1;
   s.turn[0] = 260 + (next(s) >> 8), s.turn[1] = 420 + (next(s) >> 8);
@@ -50,12 +50,12 @@ function out(s, l, i) { const e = home(l) + --s.n[l]; for (const a of s.rod) for
 function add(s, l, i, at, len, u, rank) { for (const a of s.rod) for (let j = home(l) + s.n[l]; j > i; j--) a[j] = a[j - 1]; s.n[l]++, s.rod[0][i] = at, s.rod[1][i] = len, s.rod[2][i] = u, s.rod[3][i] = rank, s.rod[4][i] = s.rod[5][i] = 0; }
 const reach = (s, u) => { const q = Math.min(3, s.k[1] >> 8), l = REACH[q] * 256 + (REACH[q + 1] - REACH[q]) * (s.k[1] - q * 256); return Math.max(2, (l * (128 + u)) >> 16); };
 function room(s, z) { // of 256 lines that come, how many may stay: more of the stream K3 leans to, and never none of the other, or nothing would be in the way
-  const k = s.k[0], c = 128 + (k < 0 ? (k * 88) >> 8 : k >> 1) + (Math.max(0, 512 - s.k[1]) >> 3), g = z ? s.k[2] : -s.k[2];
+  const k = s.k[0], c = 128 + (k < 0 ? (k * 72) >> 8 : k >> 1) + (Math.max(0, 512 - s.k[1]) >> 3), g = z ? s.k[2] : -s.k[2];
   return Math.min(256, (c * (256 + (g < 0 ? (g * 242) >> 8 : g))) >> 8);
 }
 function lane(s, l) {
   const [at, len, own, rank, heat, went] = s.rod, z = l < UP ? 1 : 0, far = z ? H : W, d = s.way[z], b = home(l), full = s.some[z], held = s.held;
-  const mark = (p, v) => { if (p >= 0 && p < far) held[cell(l, p)] = v; };
+  const mark = (p, v) => { if (p >= 0 && p < far) held[cell(l, p)] = v, s.busy += v ? 1 : -1; };
   for (let m = 0; m < s.n[l]; m++) { // the one in front goes first
     const i = d > 0 ? b + s.n[l] - 1 - m : b + m, want = rank[i] < full ? reach(s, own[i]) : 0;
     for (let c = want ? 1 : 3; c > 0 && len[i] > want; c--) { mark(d > 0 ? at[i] : at[i] + len[i] - 1, 0); if (d > 0) at[i]++; len[i]--; }
@@ -70,6 +70,7 @@ function lane(s, l) {
     else mark(d > 0 ? at[i] : at[i] + len[i] - 1, 0), at[i] += d;
     if (d > 0 ? at[i] >= far : at[i] + len[i] <= 0) out(s, l, i), m--;
   }
+  if (s.wait[l]) { s.wait[l]--; return; }
   if (!s.due[l] || s.halt[z] || s.n[l] === (z ? TALL : WIDE)) return;
   for (let c = 0; c < 2; c++) if (held[cell(l, d > 0 ? c : far - 1 - c)]) return;
   const e = b + s.n[l], u = clip(s.kin[l] + (next(s) >> 11) - 16, 0, 255), n = reach(s, u), r = (next(s) * full) >> 16;
@@ -77,8 +78,12 @@ function lane(s, l) {
   s.due[l]--, add(s, l, d > 0 ? b : e, d > 0 ? -n : far, n, u, r);
 }
 function send(s, z) { // the next body of lines: which lanes, how many one behind the other, and how long
-  const m = s.some[z], lanes = z ? UP : LANES - UP, wide = Math.max(1, (m * (WIDTH + ((next(s) * WIDTH) >> 16))) >> 7), from = ((next(s) * (lanes + (wide >> 1))) >> 16) - (wide >> 1), deep = 1 + ((next(s) * DEEP) >> 16), u = next(s) >> 8;
-  for (let i = Math.max(0, from); i < Math.min(lanes, from + wide); i++) { const l = z ? i : UP + i; s.due[l] = Math.min(4, s.due[l] + deep), s.kin[l] = u; }
+  const m = s.some[z], lanes = z ? UP : LANES - UP, wide = Math.max(1, (m * (WIDTH + ((next(s) * WIDTH) >> 16))) >> 7), from = ((next(s) * (lanes + (wide >> 1))) >> 16) - (wide >> 1), deep = 1 + ((next(s) * DEEP) >> 16), u = next(s) >> 8, lean = ((next(s) * (2 * LEAN + 1)) >> 16) - LEAN;
+  for (let i = Math.max(0, from); i < Math.min(lanes, from + wide); i++) {
+    const l = z ? i : UP + i;
+    if (!s.due[l]) s.wait[l] = Math.min(255, ((lean < 0 ? from + wide - 1 - i : i - from) * Math.abs(lean)) >> 1);
+    s.due[l] = Math.min(4, s.due[l] + deep), s.kin[l] = u;
+  }
   s.rest[z] = ((((REST + reach(s, u) * deep) * (192 + (next(s) >> 9))) >> 8) * (384 - m)) >> 8; // the more there is room for, the sooner the next
 }
 function step(s) {
@@ -87,7 +92,8 @@ function step(s) {
     const now = room(s, z);
     if (now > s.some[z] + 3) s.rest[z] >>= 1; // when a knob asks for more they come at once
     s.some[z] = now;
-    if (--s.rest[z] <= 0) send(s, z);
+    s.rest[z] -= s.busy < (s.some[0] + s.some[1]) * FEW ? 4 : 1; // and when the panel is nearly empty
+    if (s.rest[z] <= 0) send(s, z);
     if (s.halt[z]) { if (--s.halt[z] === HALT >> 1) s.way[z] = -s.way[z]; } else if (--s.turn[z] <= 0) s.halt[z] = HALT, s.turn[z] = 300 + (next(s) >> 7);
   }
   for (let y = 0; y < 2; y++) { const z = (y + s.tick) & 1; for (let l = z ? 0 : UP, e = z ? UP : LANES; l < e; l++) lane(s, l); }
