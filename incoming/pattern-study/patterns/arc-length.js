@@ -18,46 +18,38 @@
 // Knob 4: the light, from what is left behind to what has just been put down. Cobalt to ice, leaf to lime, indigo to orange, violet to rose, and white alone
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
-const W = 64, H = 128, N = 8192, MOVERS = 8, LIT = 8192, HOLD = 150, LEFT = 92, TOTAL = 2100;
-const STOP = [0, 34, 92, 150, 206, 255]; // an LED is at 255 as the light is put down, stays at 150 while it is there and goes to nothing after
+const W = 64, H = 128, N = 8192, MOVERS = 8, LIT = 8192, HOLD = 116, LEFT = 80, HOLDS = 260, ROWS = 11, TOTAL = 2100;
+const STOP = [0, 30, 80, 116, 180, 255]; // an LED is at 255 as the light is put down, stays at 150 while it is there and goes to nothing after
 const LIGHT = [
-  0, 0, 0, 12, 4, 0, 78, 28, 0, 226, 116, 0, 255, 196, 76, 255, 248, 228,
-  0, 0, 0, 0, 2, 20, 0, 14, 104, 0, 84, 236, 84, 196, 255, 240, 252, 255,
-  0, 0, 0, 3, 0, 22, 14, 4, 92, 232, 44, 6, 255, 160, 60, 255, 244, 222,
-  0, 0, 0, 3, 0, 18, 26, 0, 92, 110, 30, 240, 210, 140, 255, 252, 240, 255,
-  0, 0, 0, 3, 3, 4, 26, 26, 30, 108, 108, 114, 200, 198, 194, 255, 252, 244,
+  0, 0, 0, 10, 3, 0, 58, 17, 0, 190, 80, 0, 255, 164, 34, 255, 246, 222,
+  0, 0, 0, 0, 1, 16, 0, 8, 72, 0, 58, 196, 40, 166, 255, 236, 250, 255,
+  0, 0, 0, 1, 0, 18, 6, 4, 84, 206, 26, 8, 255, 130, 44, 255, 242, 216,
+  0, 0, 0, 3, 0, 14, 20, 0, 68, 92, 16, 206, 206, 104, 255, 252, 238, 255,
+  0, 0, 0, 3, 3, 4, 20, 20, 24, 84, 84, 90, 190, 188, 186, 255, 252, 244,
 ];
-const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256], MANY = [1, 4, 10, 26, 72];
+const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256], MANY = [2, 4, 8, 17, 36];
 const SHARE = [16, 28, 44, 70, 120, 220, 450, 1100]; // eight sizes of piece, 256 for the middling one. They add up to eight of those
-const FADE = [2600, 520, 160, 60, 24]; // how fast the glow goes, in steps a second
+const FADE = [2600, 400, 110, 40, 14]; // how fast the glow goes, in steps a second
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const ints = (n) => new Int32Array(n);
 const draw16 = (s) => { s.dice = (Math.imul(s.dice, 1664525) + 1013904223) >>> 0; return s.dice >>> 16; };
 export function setup(params) {
-  const s = params.st = { line: new Uint16Array(N), glow: new Uint8Array(N), ink: ints(256), at: ints(MOVERS), load: ints(MOVERS), order: ints(8), k: ints(4), first: 1, lit: -1, fold: 0, bent: -1, seed: 0, down: 0, dice: 0, us: 0, walk: 0, hot: 0, cold: 0, turn: 0, deal: 0, who: 0, run: 0, gap: 0, haul: 0, soon: 15000, tick: 0, beat: 400 };
+  const s = params.st = { line: new Uint16Array(N), glow: new Uint8Array(N), ink: ints(256), at: ints(MOVERS), load: ints(MOVERS), order: ints(8), edge: ints(ROWS + 1), k: ints(4), first: 1, lit: -1, fold: 0, bent: -1, seed: 0, down: 0, dice: 0, us: 0, walk: 0, hot: 0, cold: 0, turn: 0, deal: 0, who: 0, run: 0, gap: 0, haul: 0, soon: 15000, tick: 0, beat: 400 };
   s.dice = Math.floor(Math.random() * 4294967296) >>> 0;
   s.seed = draw16(s), s.down = (draw16(s) & 127) * W;
   for (let i = 0; i < 8; i++) s.order[i] = i, s.at[i] = i * (N / MOVERS);
 }
-function shy(s, node) { // how unwilling a square is to be folded, 0 to 511, there and back in a minute or two and each at its own pace
-  if (node === 1) return 511 - shy(s, 0); // the two halves are never folded alike
-  const r = Math.imul((node + 1) * 40503 + s.seed, 0x9E3779B1) >>> 16, a = ((r >> 6) + ((s.tick * (9 + (r & 7))) >> 4)) & 1023;
-  return a < 512 ? a : 1023 - a;
-}
-function lay(s, d, at, a, b, n, node, deep, up) { // the line through a square n on a side, from one corner to the next one along a. b is the way across
-  const will = (up + shy(s, node)) >> 1;
-  if (n > 8 && s.fold > deep * 150 + will) {
-    const h = n >> 1, q = h * h, m = node * 4;
-    lay(s, d, at, b, a, h, m + 1, deep + 1, will);
-    lay(s, d + q, at + b * h, a, b, h, m + 2, deep + 1, will);
-    lay(s, d + 2 * q, at + b * h + a * h, a, b, h, m + 3, deep + 1, will);
-    lay(s, d + 3 * q, at + a * (n - 1) + b * (h - 1), -b, -a, h, m + 4, deep + 1, will);
-    return;
+const sine = (s, a) => { const x = a & 511, v = x < 256 ? x : 512 - x; return ((v * v * (768 - 2 * v)) >> 16) - 128; }; // -128 to 128 and back, 512 a turn
+function lay(s) { // the line goes up and down in columns, to the right through one row of them and to the left through the next
+  let sum = 0;
+  for (let k = 0; k < ROWS; k++) {
+    const in_ = clip(s.fold - k * 256, 0, 256), r = Math.imul((k + 1) * 40503 + s.seed, 0x9E3779B1) >>> 16;
+    sum += (in_ * (168 + sine(s, (r >> 7) + ((s.tick * (5 + (r & 3))) >> 1)))) >> 6, s.edge[k + 1] = sum;
   }
-  for (let u = 0; u < n; u++) for (let v = 0; v < n; v++, d++) { // not folded, it goes there and back
-    const i = at + a * u + b * (u & 1 ? n - 1 - v : v);
-    s.line[d] = (s.line[d] & LIT) | ((i + s.down) & 8128) | (i & 63);
+  for (let k = 0, d = 0; k < ROWS; k++) {
+    const top = div(s.edge[k] * H, sum), h = div(s.edge[k + 1] * H, sum) - top;
+    if (h) for (let u = 0; u < W; u++) for (let v = 0; v < h; v++, d++) s.line[d] = (s.line[d] & LIT) | (((top + (u & 1 ? h - 1 - v : v) + s.down) & 127) * W + (k & 1 ? W - 1 - u : u));
   }
 }
 function next(s) { // the next piece to lay down and the dark after it
@@ -67,7 +59,7 @@ function next(s) { // the next piece to lay down and the dark after it
   s.run = Math.max(2, (mean * (256 + (((SHARE[s.order[s.turn]] - 256) * odd) >> 8))) >> 8), s.turn = (s.turn + 1) & 7;
   s.gap = s.run + (((dark - mean) * (256 + ((((draw16(s) >> 7) - 256) * odd) >> 9))) >> 8);
 }
-const bright = (have) => Math.min(255, HOLD + 6 + (have >> 1)); // how an LED comes on, by how much is still to be put down, so that only a long piece is white
+const bright = (have) => Math.min(255, HOLD + 24 + (have >> 1)); // how an LED comes on, by how much is still to be put down, so that only a long piece is white
 function walk(s, n) { // every mover goes n LEDs along the line. It takes up what it meets and puts it down in the first dark places after
   const { line, glow, at, load } = s;
   for (let m = 0; m < MOVERS; m++) {
@@ -78,7 +70,7 @@ function walk(s, n) { // every mover goes n LEDs along the line. It takes up wha
         if (!s.run && !s.gap) next(s);
         if (s.run) { s.run--; if (!(c & LIT)) line[d] = c | LIT, glow[c] = bright(s.run); } else s.gap--, line[d] = c & 8191;
         have = 0, s.deal--;
-      } else if (c & LIT) line[d] = c & 8191, have++;
+      } else if (c & LIT) { if (have < HOLDS || s.haul) line[d] = c & 8191, have++; }
       else if (have && !s.haul) line[d] = c | LIT, glow[c] = bright(have--);
     }
     at[m] = d, load[m] = have;
@@ -101,7 +93,7 @@ function step(s, d) { // d thousandths of a second
   const n = div(s.walk, 1000);
   s.walk -= n * 1000, go(s, n);
   const z = s.k[2] + 256, i = Math.min(3, z >> 7);
-  s.hot += d * 260, s.cold += d * (FADE[i] + (((FADE[i + 1] - FADE[i]) * (z - i * 128)) >> 7));
+  s.hot += d * 110, s.cold += d * (FADE[i] + (((FADE[i + 1] - FADE[i]) * (z - i * 128)) >> 7));
   const hot = div(s.hot, 1000), cold = div(s.cold, 1000), { line, glow } = s;
   s.hot -= hot * 1000, s.cold -= cold * 1000;
   for (let j = 0; j < N; j++) {
@@ -117,8 +109,8 @@ export function update(dt, input, params) {
   const d = div(s.us, 1000);
   s.us -= d * 1000;
   if ((s.beat -= d) < 0) s.beat += 400, s.bent = -1, s.down += s.tick++ & 1 ? W : 0;
-  s.fold = 270 + ((s.k[0] * (s.k[0] < 0 ? 270 : 560)) >> 8);
-  if (s.fold !== s.bent) s.bent = s.fold, lay(s, 0, 63 * W, 1, -W, 64, 0, 0, 150), lay(s, 4096, 64 * W + 63, -1, W, 64, 1, 0, 150);
+  s.fold = 720 + ((s.k[0] * (s.k[0] < 0 ? 464 : 2096)) >> 8);
+  if (s.fold !== s.bent) s.bent = s.fold, lay(s);
   if (first) { s.first = 0, deal(s); for (let i = 0; i < 130; i++) step(s, 33); }
   else if (s.k[1] !== was) deal(s);
   if (input && input.btnPressed && input.btnPressed[0] && !s.haul) s.haul = N / MOVERS, s.deal = 0;
