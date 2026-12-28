@@ -10,19 +10,23 @@
  *   ... --press 5      tap K1 at that second
  *
  *   npx tsx ../incoming/pattern-study/tools/lineup.ts --blind <folder> <what> <what> …
+ *   ... --presets 5    mix in that many of the creator's own, and shuffle the letters
  *
  *   npx tsx ../incoming/pattern-study/tools/lineup.ts --turns <out.png> <what> <what> …
  *
- * <what> is a slug in patterns/ or a path to a .js file anywhere, and either
- * may carry its own second: saturn-eclipse@20. A file is given the seed its
- * name makes, so two files of one name in two folders start alike.
+ * <what> is a slug in patterns/, a path to a .js file anywhere, or the id of a
+ * preset the creator made (pattern-0628), and any of them may carry its own
+ * second: saturn-eclipse@20. The word presets is all 48 of those. A file is
+ * given the seed its name makes, so two files of one name in two folders start
+ * alike.
  *
  * --blind writes one picture of each in the order given, named only by letter:
  * A.png, how it moves. The upper row is its first second and a half, a fifth of
  * a second apart, and the lower row the sixteen after, two seconds apart. Until
  * 27 December an eye was given stills eight seconds apart, and pieces that
- * hardly moved did well. Nothing in the folder says which letter is which; the
- * command line does, so keep it to yourself. It also writes what each knob does,
+ * hardly moved did well. Nothing in the folder says which letter is which; this
+ * prints it, so keep that to yourself. --presets picks by the names it is given,
+ * so another set of patterns meets another handful. It also writes what each knob does,
  * A-K1.png to A-K4.png: five stops of the knob from all the way down on the left
  * to all the way up on the right, at five seconds over the same five at nine.
  *
@@ -34,7 +38,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { loadPattern, loadPatternFile, loadPreset, PRESETS, run, type Pattern } from "./lab";
+import { hash, loadPattern, loadPatternFile, loadPreset, PRESETS, run, type Pattern } from "./lab";
 import { blit, column, image, leds, png, row, type Frame, type Image } from "./pictures";
 
 const FPS = 30;
@@ -44,7 +48,9 @@ const fail = (message: string): never => {
 };
 const args = process.argv.slice(2);
 const mode = args[0] === "--blind" || args[0] === "--turns" ? args.shift() : "";
-const numbers: Record<string, number> = { "--at": 6, "--cols": 8, "--pitch": mode === "--turns" ? 2 : 3, "--press": -1 };
+const numbers: Record<string, number> = { "--at": 6, "--cols": 8, "--pitch": mode === "--turns" ? 2 : 3, "--press": -1, "--presets": 0 };
+/** Presets --presets leaves out: a game, a sea and fireflies, which are pictures of things, and three that open on a panel nearly black. */
+const ASIDE = ["pattern-0712-2", "pattern-0712", "pattern-0713", "pattern-0519-1", "pattern-0527", "pattern-0719"];
 const plain: string[] = [];
 for (let i = 0; i < args.length; i++) {
   if (!args[i].startsWith("--")) plain.push(args[i]);
@@ -56,10 +62,14 @@ for (let i = 0; i < args.length; i++) {
   }
 }
 const [out, ...names] = plain;
-if (!out || !names.length) fail("usage: lineup.ts <out.png> <what> … [--at s] [--cols n] [--pitch px] [--press s]   or   lineup.ts --blind <folder> <what> …   or   lineup.ts --turns <out.png> <what> …");
+if (!out || !names.length) fail("usage: lineup.ts <out.png> <what> … [--at s] [--cols n] [--pitch px] [--press s]   or   lineup.ts --blind <folder> <what> … [--presets n]   or   lineup.ts --turns <out.png> <what> …");
 
 const load = (name: string): Pattern => (name.endsWith(".js") ? loadPatternFile(path.resolve(name), path.basename(name, ".js")) : PRESETS.includes(name) ? loadPreset(name) : loadPattern(name));
-const pieces = names.flatMap((name) => (name === "presets" ? PRESETS : [name])).map((name) => {
+const mixed = (list: string[], key: string) => [...list].sort((a, b) => hash(`${key} ${a}`) - hash(`${key} ${b}`));
+const asked = names.flatMap((name) => (name === "presets" ? PRESETS : [name]));
+const key = names.join(" ");
+const guests = mixed(PRESETS.filter((id) => !ASIDE.includes(id) && !asked.includes(id)), key).slice(0, numbers["--presets"]);
+const pieces = (guests.length ? mixed([...asked, ...guests], `${key} letters`) : asked).map((name) => {
   const [what, second] = name.split("@");
   return { name, pattern: load(what), at: second === undefined ? numbers["--at"] : Number(second) };
 });
@@ -124,6 +134,7 @@ if (mode === "--turns") {
     });
   });
   console.log(`${pieces.length * 5} pictures in ${out}`);
+  console.log(pieces.map(({ name }, i) => `${String.fromCharCode(65 + i)} ${name}`).join("\n"));
 } else {
   const img = tiled(pieces.flatMap(({ pattern, at }) => draw(pattern, [at], numbers["--pitch"])), numbers["--cols"]);
   fs.writeFileSync(out, png(img));
