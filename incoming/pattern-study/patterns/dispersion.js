@@ -1,20 +1,20 @@
 // ===== Patternflow pattern =====
 // Title:   Dispersion
 // Family:  wavepacket
-// Idea:    One point of light is let go. It is a wave, so it bursts into curves that fill the panel and run off every side. Every four seconds the next is let go inside it and pushes the old curves aside until they are off the panel
+// Idea:    One point of light is let go. It is a wave, so it bursts into curves that wind outward and fill the panel. Every few seconds the next one is let go inside it with a shape of its own, and pushes the old curves aside until they are off the panel
 // Author:  patternflow-lab
 // Date:    2026-12-28
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 749; the spreading of a free quantum particle let go from a point (E. H. Kennard, 1927, from memory), with one sign turned over
+// Lineage: original, pattern round 749; the spreading of a free quantum particle let go from a point (E. H. Kennard, 1927, from memory), with its phase made uneven round the circle
 // Round:   749
 // ===============================
 // @matrix 64x128
-// @knobs Bend=0..1, Point=0..4, Turn=-1..1, Light=0..1
-// Buttons: K1 tap lets go of the next one now, or a second and a half after the last
+// @knobs Close=0..1, Point=0..4, Twist=-1..1, Light=0..1
+// Buttons: K1 tap lets go of the next one now, or two seconds after the last
 //
-// Knob 1: how the curves bend. All the way down they bend away from each other and make a star. Turned up they straighten into stripes, and past the middle they close into long rings
+// Knob 1: how closed the curves are. All the way down they all run off to the sides. Turned up they bend back on themselves, and all the way up they are crooked rings
 // Knob 2: how small the point is. A small one bursts into many fine curves, a big soft one into a few broad ones
-// Knob 3: turns the whole of it, about a tenth of a turn either way. It also turns by itself, once in under three minutes
+// Knob 3: how the curves wind, to the left or to the right. In the middle each one winds a little, its own way
 // Knob 4: the light. Amber and violet, white and red, sea green and blue, blue and magenta, and white alone
 //
 // A wave let go from a point has a strength and a direction at every LED. The strength falls off
@@ -23,17 +23,17 @@
 // The direction makes the colour, one half of the turn being the bright curves and the other half
 // the dark ones.
 //
-// In a real one the direction turns the same way across and down, and the curves are rings. Here
-// down starts out turning the other way, which makes them hyperbolas, and knob 1 turns it round.
-// The next one is always let go the other way about.
+// In a real one the direction turns alike all the way round, and the curves are rings. Here it
+// turns forward on two sides and back on the two between, so the curves run off instead. Two
+// smaller waves round the circle make each one uneven, and the further out, the more it is wound.
 //
 // The new one takes up room inside the last one, and the curves it lands on are pushed outward by
-// just as much. So they bunch into a bright edge round it and slide off the panel with their lines
-// whole, where adding the two would have left a tangle.
+// just as much. So they bunch into an edge round it and slide off the panel with their lines whole,
+// where adding the two would have left a tangle. It is let go on a bright curve, and that makes
+// the edge bright.
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
-const W = 64, H = 128, TICK = 16667, LIFE = 240; // a tick is in microseconds, 60 a second; the ticks from one to the next
-const WIDE = 576, MID = 288; // what a row of a wave holds, in quarters of an LED, and its middle
+const W = 64, H = 128, TICK = 16667, LIFE = 250, HOLD = 120; // a tick is in microseconds, 60 a second; the ticks from one wave to the next, and the ticks before a tap can let go of one more
 const LIGHT = [ // the bright curves, the dark ones, and what is under both
   240, 120, 14, 60, 20, 170, 40, 14, 20,
   215, 200, 185, 225, 8, 24, 24, 14, 20,
@@ -42,8 +42,7 @@ const LIGHT = [ // the bright curves, the dark ones, and what is under both
   190, 190, 185, 92, 94, 104, 22, 22, 24,
 ];
 const EDGE = 1000, REACH = 1040, RIM = 218; // how much room the new one takes up, how far out the last one starts to be seen, and how fast, 256 over the 300 it takes
-const HOLD = 90; // the ticks before a tap can let go of one more
-const LOW = [0, 0, -256, 0], HIGH = [256, 1024, 256, 256], FULL = 23040, TURN = 67108863;
+const LOW = [0, 0, -256, 0], HIGH = [256, 1024, 256, 256], TURN = 67108863;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const root = (v) => Math.floor(Math.sqrt(v));
@@ -53,44 +52,60 @@ const fall = (x) => { let v = Math.max(0, 32768 - (x >> 1)); for (let i = 0; i <
 const sine = (s, a) => { const i = (a >> 16) & 1023; return s.sin[i] + (((s.sin[i + 1] - s.sin[i]) * (a & 65535)) >> 16); }; // 2^26 is a turn
 const cosine = (s, a) => sine(s, a + 16777216);
 const push = (d) => (d > EDGE ? root(16777216 - div(EDGE * 16384, d) * 1024) : 0); // what was in the middle has gone out to here, so from here look in by this much, out of 4096
-const newState = () => {
-  const s = { acc: 0, first: 1, tapped: 0, still: 0, other: 0, turn: 0, lean: 11100000, k: ints(4), want: ints(4), sin: ints(1025), bell: ints(1024), x: ints(3), y: ints(3), age: ints(3), way: ints(3), from: ints(3), full: ints(3), mid: ints(6), row: [], off: [], tint: ints(257 * 3), near: ints(1024), away: ints(1024) }; // of each three the first is the newest wave, the next is the one it is let go in, and the last is one a tap has cut short. Of the rows two are across and two are down, off is how far out it is, and mid is where the middles are
-  for (let i = 0; i < 12; i++) s.row.push(ints(WIDE)), s.off.push(ints(WIDE));
+// where it was let go, in sixteenths of an LED, and when. Then its shape: how it lies, the two uneven parts and where they start, a part that is even, and its own winding. The rest is worked out for each frame
+const wave = () => ({ x: 0, y: 0, age: 0, way: 0, from: 0, full: 0, lean: 0, one: 0, one0: 0, three: 0, three0: 0, all: 0, wind: 0, kd: 0, end: 0, cu: 0, much: 0, tw: 0, turn: 0, c: ints(257) });
+export function setup(params) {
+  const s = params.st = { acc: 0, first: 1, tapped: 0, still: 0, other: 0, turn: 0, k: ints(4), want: ints(4), sin: ints(1025), arc: ints(257), bell: ints(1024), show: ints(1024), near: ints(1025), away: ints(1024), curl: ints(1025), w: [wave(), wave(), wave()], tint: ints(771), row: [], line: [] }; // of the three waves the first is the newest, the next is the one it is let go in, and the last is one a tap has cut short
   for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[1024 - i] = -v; }
-  for (let i = 0; i < 1024; i++) s.bell[i] = fall((i * i) >> 9);
-  for (let i = 0; i < 1024; i++) s.near[i] = push(i * 4 + 2), s.away[i] = push(i * 128 + 64);
-  return s;
-};
+  for (let i = 0, a = 0; i <= 256; i++) { while (sine(s, a << 10) * 256 < cosine(s, a << 10) * i) a++; s.arc[i] = a; }
+  for (let i = 0; i < 1024; i++) s.bell[i] = fall(i * 4 + 2), s.show[i] = root(div(i * i * 1024, i * i + 2300) * 16384), s.away[i] = push(i * 128 + 64);
+  for (let i = 0; i <= 1024; i++) s.near[i] = push(i * 4), s.curl[i] = Math.min(3072, root(i * 16384)); // how far out in units of its own size, 1024 to one, and no further than three
+  for (let i = 0; i < 12; i++) s.row.push(ints(33)); for (let i = 0; i < 6; i++) s.line.push(ints(33));
+}
 const open = (d) => clip(((d - REACH) * RIM) >> 8, 0, 256);
-const left = (s, i) => (i === 0 ? s.full[0] : i === 1 ? div(s.full[1] * (LIFE * LIFE - s.age[0] * s.age[0]), LIFE * LIFE) : div(s.full[2] * s.still, HOLD)); // how much there is of each, out of 256
-function release(s, x, y) { // the next one, let go here
-  s.full[2] = left(s, 1), s.full[1] = s.full[0], s.full[0] = 256;
-  for (let i = 2; i > 0; i--) s.x[i] = s.x[i - 1], s.y[i] = s.y[i - 1], s.age[i] = s.age[i - 1], s.way[i] = s.way[i - 1], s.from[i] = s.from[i - 1];
-  s.x[0] = x, s.y[0] = y, s.age[0] = 0, s.way[0] = s.way[1] ? 0 : 1, s.from[0] = s.turn, s.other ^= 1;
+const left = (s, i) => (i === 0 ? s.w[0].full : i === 1 ? (s.w[1].full * (256 - div(s.w[0].age * s.w[0].age * 215, LIFE * LIFE))) >> 8 : div(s.w[2].full * s.still, HOLD)); // how much there is of each, out of 256
+function ready(s, w) { // how far it has spread, and its shape
+  const k = s.k[0], fine = 1300 + s.k[1] * 4, S = div(div(899380, fine) * 3860, fine);
+  const part = Math.min(16384, div(w.age * 16384, LIFE)), far = ((sine(s, div((part * (65536 - part)) >> 14, 3) << 10) * 1500) >> 14) + w.age * 2; // it bursts, and then it only drifts
+  const U = 77 + div(far * 3860, fine), N = S * S + U * U;
+  w.kd = Math.floor((4194304 * S) / N), w.end = div(1073741823, w.kd), w.cu = Math.floor((5340353 * U) / N), w.much = Math.floor((140000 * S) / root(N)), w.turn = (s.turn - w.from) >> 10, w.tw = w.wind + s.k[2] * 28;
+  const two = 3400 - k * 10, some = 256 - (k >> 1), one = (w.one * some) >> 8, three = (w.three * some) >> 8, all = w.all + k * 12, at = (a) => s.sin[((a + 16384) >> 6) & 1023];
+  for (let i = 0; i <= 256; i++) { const a = i << 8, c = ((two * at(a * 2) + one * at(a + w.one0) + three * at(a * 3 + w.three0)) >> 14) + all; w.c[i] = w.way ? c : -c; } // the next one is always let go the other way about
+}
+const out = (w, x, y) => { const q = (x * x + y * y) >> 4; return q > w.end ? 65535 : (q * w.kd) >> 14; }; // how far out that is, 256 where it has fallen to a third
+function phase(s, w, x, y, d) { // which way it points here, 65536 to a turn
+  const p = Math.abs(x), q = Math.abs(y), t = p + q ? div(Math.min(p, q) * 65536, Math.max(p, q)) : 0, i = t >> 8;
+  let a = s.arc[i] + (i < 256 ? ((s.arc[i + 1] - s.arc[i]) * (t & 255)) >> 8 : 0);
+  if (q > p) a = 16384 - a; if (x < 0) a = 32768 - a; if (y < 0) a = -a;
+  const j = d >> 2, g = j < 1024 ? s.curl[j] + (((s.curl[j + 1] - s.curl[j]) * (d & 3)) >> 2) : 3072;
+  a = (a - w.lean - ((w.tw * g) >> 10)) & 65535;
+  const m = a >> 8, c = w.c[m] + (((w.c[m + 1] - w.c[m]) * (a & 255)) >> 8);
+  return ((((((x * x + y * y) >> 4) * w.cu) >> 15) * c) >> 6);
+}
+function release(s, x, y, age) { // the next one, let go here
+  const w = s.w, last = w[2], a = random(), b = random();
+  w[1].full = left(s, 1), w[2] = w[1], w[1] = w[0], w[0] = last;
+  last.x = x, last.y = y, last.age = age, last.way = w[1].way ^ 1, last.from = s.turn, last.full = 256, s.other ^= 1;
+  last.lean = a & 65535, last.one = ((a >>> 16) & 255) * 10, last.one0 = (a >>> 24) << 8, last.three = (b & 255) * 4, last.three0 = ((b >>> 8) & 255) << 8, last.all = (((b >>> 16) & 255) - 128) * 6, last.wind = ((b >>> 24) - 128) * 36;
 }
 function step(s) {
   for (let i = 0; i < 4; i++) { const d = s.want[i] - s.k[i]; s.k[i] += d >> 3 || (d > 0 ? 1 : 0); }
-  s.still = Math.max(0, s.still - 1);
-  for (let i = 0; i < 3; i++) s.age[i]++;
-  s.turn = (s.turn - 125000) & TURN, s.lean = (s.lean + 7000) & TURN;
-  if (s.age[0] >= LIFE || (s.tapped && !s.still)) { const r = random(), y = 48 + ((r >>> 16) % 125); release(s, ((r >>> 8) % 129) - 64, s.other ? y : -y), s.still = HOLD, s.tapped = 0; } // in the lower half and then in the upper
+  s.still = Math.max(0, s.still - 1), s.turn = (s.turn - 125000) & TURN;
+  for (const w of s.w) w.age++, w.lean = (w.lean + 7) & 65535;
+  if (s.w[0].age >= LIFE || (s.tapped && !s.still)) {
+    let X = 0, Y = 0, most = -99999; const w = s.w[0]; ready(s, w);
+    for (let i = 0; i < 12; i++) { const r = random(), y = 192 + ((r >>> 16) % 500), x = ((r >>> 8) % 513) - 256, v = s.other ? y : -y, d = out(w, x - w.x, v - w.y), h = d < 3072 ? s.sin[((phase(s, w, x - w.x, v - w.y, d) + w.turn + 9384) >> 6) & 1023] : -99998; if (h > most) most = h, X = x, Y = v; } // of twelve places, the one that will be brightest in a second. In the lower half and then in the upper
+    release(s, X, Y, 0), s.still = HOLD, s.tapped = 0;
+  }
 }
-export function setup(params) { params.st = newState(); }
 export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]);
-  if (s.first) s.k.set(s.want), s.first = 0, release(s, 24, -56);
+  if (s.first) s.k.set(s.want), s.first = 0, release(s, 96, -224, 30);
   if (input && input.btnPressed && input.btnPressed[0]) s.tapped = 1;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) s.acc -= TICK, step(s);
-}
-function lay(s, n, middle, much, thin, curve, start) { // one wave along one of its two sides
-  const re = s.row[n], im = s.row[n + 1], off = s.off[n];
-  for (let i = 0; i < WIDE; i++) {
-    const d = i - middle, w = Math.min(4095, (Math.abs(d) * thin) >> 8), g = (much * s.bell[Math.min(1023, w)]) >> 12, t = (Math.imul(d * d, curve) + start) >>> 22;
-    off[i] = (w * w) >> 9, re[i] = (g * s.sin[(t + 256) & 1023]) >> 14, im[i] = (g * s.sin[t]) >> 14;
-  }
 }
 export function draw(display, params) {
   const s = params.st, l = Math.min(3, s.k[3] >> 6), f = clip((s.k[3] * 4 - l * 256 - 64) * 2, 0, 256);
@@ -99,29 +114,33 @@ export function draw(display, params) {
     const z = Math.max(0, ((i * 410) >> 8) - 140), d = (i * i) >> 8;
     tint[i] = pack((c) => Math.min(255, (i * ink(c) + z * (252 - c * 4)) >> 8)), tint[257 + i] = pack((c) => (i * ink(3 + c)) >> 8), tint[514 + i] = pack((c) => (d * ink(6 + c)) >> 8);
   }
-  const lean = s.lean + s.k[2] * 25600, si = sine(s, lean), co = cosine(s, lean);
-  const fine = 1300 + s.k[1] * 4, S = div(div(899380, fine) * 3860, fine), bend = div(((s.k[0] * (768 - s.k[0])) >> 9) * 11, 8) - 256; // the smaller the point, the finer the curves
-  const some = s.still && s.full[2] ? 3 : 2;
-  for (let i = 0; i < some; i++) {
-    const age = s.age[i], part = Math.min(16384, div(age * 16384, LIFE)), far = ((sine(s, div((part * (65536 - part)) >> 14, 3) << 10) * 2400) >> 14) + age * 2; // it bursts, and then it only drifts
-    const U = 77 + div(far * 3860, fine), N = S * S + U * U, thin = root(Math.floor((8589934592 * S) / N)), curve = Math.floor((683565276 * U) / N), much = root(Math.floor((176160768 * S) / root(N)));
-    const x = s.mid[i * 2] = MID + ((s.x[i] * co - s.y[i] * si) >> 14), y = s.mid[i * 2 + 1] = MID + ((s.x[i] * si + s.y[i] * co) >> 14), way = s.way[i] ? curve : -curve;
-    lay(s, i * 4, x, (much * left(s, i)) >> 8, thin, way, ((s.turn - s.from[i]) * 64) | 0), lay(s, i * 4 + 2, y, much, thin, div(way * bend, 256), 0);
-  }
-  const [a, b, c, d, e, g, h, m, n, o, p, r] = s.row, off = s.off, mid = s.mid;
-  const small = div(1024000, 920 - ((Math.max(0, s.k[1] - 512) * 340) >> 9)), look = (d) => { const t = (d * small) >> 10; return t < 4096 ? s.near[t >> 2] : s.away[t >> 7]; }; // the smallest points push less
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const X = x * 4 - 126, Y = y * 4 - 254, i = MID + ((X * co - Y * si) >> 14), j = MID + ((X * si + Y * co) >> 14);
-    let re = (a[i] * c[j] - b[i] * d[j]) >> 11, im = (a[i] * d[j] + b[i] * c[j]) >> 11;
-    const d0 = off[0][i] + off[2][j], room = open(d0);
-    if (room) { // out here the last one is still seen
-      const f = look(d0), I = mid[0] + (((i - mid[0]) * f) >> 12), J = mid[1] + (((j - mid[1]) * f) >> 12);
-      re += (((e[I] * h[J] - g[I] * m[J]) >> 11) * room) >> 8, im += (((e[I] * m[J] + g[I] * h[J]) >> 11) * room) >> 8;
-      const d1 = some > 2 ? off[4][I] + off[6][J] : 0, less = (room * open(d1)) >> 8;
-      if (less) { const f = look(d1), K = mid[2] + (((I - mid[2]) * f) >> 12), L = mid[3] + (((J - mid[3]) * f) >> 12); re += (((n[K] * p[L] - o[K] * r[L]) >> 11) * less) >> 8, im += (((n[K] * r[L] + o[K] * p[L]) >> 11) * less) >> 8; }
+  const some = s.still && s.w[2].full ? 3 : 2, small = div(1024000, 920 - ((Math.max(0, s.k[1] - 512) * 340) >> 9)), has = [256, left(s, 1), left(s, 2)]; // the smallest points push less
+  for (let i = 0; i < some; i++) ready(s, s.w[i]);
+  const look = (d) => { const t = (d * small) >> 10, i = t >> 2; return t < 4096 ? s.near[i] + (((s.near[i + 1] - s.near[i]) * (t & 3)) >> 2) : s.away[t >> 7]; };
+  const nodes = (y, to) => { // the direction and the strength, for every other LED of every other line. The ones between are halfway
+    for (let n = 0; n <= 32; n++) {
+      let x = n * 32 - 504, v = y * 16 - 1016, room = 256;
+      for (let i = 0; i < some; i++) {
+        const w = s.w[i], dx = x - w.x, dy = v - w.y, d = out(w, dx, dy);
+        s.row[to + i * 2][n] = d < 3072 ? phase(s, w, dx, dy, d) : 0;
+        s.row[to + i * 2 + 1][n] = d < 4096 ? (s.show[Math.min(1023, (((w.much * s.bell[d >> 2]) >> 12) * has[i]) >> 13)] * room) >> 8 : 0; // the strong ones are held to 4096
+        const g = look(d); room = (room * open(d)) >> 8, x = w.x + ((dx * g) >> 12), v = w.y + ((dy * g) >> 12);
+      }
     }
-    re = clip(re, -FULL, FULL), im = clip(im, -FULL, FULL);
-    const q = (re * re + im * im) >> 8, k = div(1073741824, q + 9200), t = tint[514 + ((q * k) >> 22)] + tint[(re > 0 ? 0 : 257) + ((((re * re) >> 8) * k) >> 22)]; // how much of it is here, 256 for all an LED can show, and how much of that points one way
-    display.setPixel(x, y, Math.min(255, t & 1023), Math.min(255, (t >> 10) & 1023), Math.min(255, t >> 20));
+  };
+  nodes(0, 6);
+  const line = s.line, turn = s.w.map((w) => w.turn + 16384);
+  for (let y = 0; y < H; y++) {
+    if (!(y & 1)) { for (let i = 0; i < 6; i++) { const t = s.row[i]; s.row[i] = s.row[i + 6], s.row[i + 6] = t; } nodes(y + 2, 6); }
+    for (let i = 0; i < some * 2; i++) for (let n = 0; n <= 32; n++) line[i][n] = y & 1 ? (s.row[i][n] + s.row[i + 6][n]) >> 1 : s.row[i][n];
+    for (let x = 0; x < W; x++) {
+      const n = x >> 1; let one = 0, all = 0; // how much of it is here, and how much of that points one way
+      for (let i = 0; i < some; i++) {
+        const a = line[i * 2], b = line[i * 2 + 1], p = x & 1 ? (a[n] + a[n + 1]) >> 1 : a[n], g = x & 1 ? (b[n] + b[n + 1]) >> 1 : b[n];
+        one += (g * s.sin[((p + turn[i]) >> 6) & 1023]) >> 14, all += (g * g) >> 16;
+      }
+      const t = tint[514 + Math.min(256, all)] + tint[(one > 0 ? 0 : 257) + Math.min(256, (one * one) >> 16)];
+      display.setPixel(x, y, Math.min(255, t & 1023), Math.min(255, (t >> 10) & 1023), Math.min(255, t >> 20));
+    }
   }
 }
