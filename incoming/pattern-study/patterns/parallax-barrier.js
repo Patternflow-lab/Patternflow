@@ -10,10 +10,10 @@
 // ===============================
 // @matrix 64x128
 // @knobs Turn=-1..1, Slits=0..4, View=-1..1, Lamps=0..1
-// Buttons: K1 tap slides every sheet back until its slits line up, and they come out again somewhere else
+// Buttons: K1 tap slides every sheet back until its slits line up, and they come apart again somewhere else, leaning the other way
 //
 // Knob 1: how far a sheet turns against the slits behind it. All the way down it stands straight, and its lines get thin and shut all along at once. Further up a line shuts at one height and opens at the next, and what is left of it is slanting blades
-// Knob 2: how many slits, from two and a half to sixteen. The rest come in from the left
+// Knob 2: how many slits, from two and a quarter to sixteen. The rest come in from the left
 // Knob 3: where it is seen from. All the way down the near lines are at the right, and all the way up at the left
 // Knob 4: the two lamps, five pairs, and the last pair is two white ones
 //
@@ -27,7 +27,7 @@ const LAMP = [ // for each pair and each lamp, what a narrow slit lets through a
   196, 0, 70, 255, 40, 124, 0, 96, 60, 0, 196, 120,
   92, 89, 83, 166, 160, 150, 92, 89, 83, 166, 160, 150,
 ];
-const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256], AGES = [40, 100, 170], LIFT = [60, 256, 140]; // and of 256, how far along the first sheets are, and how far each lifts off
+const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256], AGES = [84, 150, 176], LIFT = [60, 256, 140]; // and of 256, how far along the first sheets are, and how far each lifts off
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const draw16 = (s) => { s.dice = (Math.imul(s.dice, 1664525) + 1013904223) >>> 0; return s.dice >>> 16; };
@@ -35,10 +35,10 @@ const some = (s, n) => (draw16(s) * n) >> 16;
 const wave = (s, a) => { const i = (a >> 8) & 255, z = s.sine[i]; return z + (((s.sine[i + 1] - z) * (a & 255)) >> 8); }; // 16384 for one
 const ease = (u) => { const v = clip(u, 0, 512); return (v * v * (1536 - 2 * v)) >> 12; }; // 32768 for one
 const turn = (a) => ((a + HALF) & 65535) - HALF;
-const many = (w) => (w < 512 ? 640 + ((w * 5) >> 2) : 1280 + (((w - 512) * 11) >> 1)); // 256 to a slit
+const many = (w) => (w < 512 ? 576 + ((w * 7) >> 3) : 1024 + (w - 512) * 6); // 256 to a slit
 export function setup(params) {
   const word = (n) => new Int32Array(n);
-  const s = params.st = { sine: word(257), far: word(768), sum: word(W * 3), pair: word(12), edge: word(MOST * 2 + 1), k: new Int32Array([0, 512, 0, 15]), want: word(4), x0: word(N), x1: word(N), y0: word(N), y1: word(N), age: word(N), life: word(N), side: word(N), off: word(N), lean: word(N), slip: word(N), apart: word(N), tilt: word(N), row: word(N * 2), first: 1, lit: -1, owe: 0, tap: 0, open: 256, clock: 0, dice: 0, us: 0 };
+  const s = params.st = { sine: word(257), far: word(768), sum: word(W * 3), pair: word(12), edge: word(MOST * 2 + 1), k: new Int32Array([0, 512, 0, 15]), want: word(4), x0: word(N), x1: word(N), y0: word(N), y1: word(N), age: word(N), life: word(N), side: word(N), off: word(N), lean: word(N), slip: word(N), apart: word(N), tilt: word(N), row: word(N * 2), first: 1, lit: -1, owe: 0, tap: HOLD + 8, open: 0, way: 1, clock: 0, dice: 0, us: 0 }; // it is switched on with everything lined up, and comes apart in the first two seconds
   s.dice = Math.floor(Math.random() * 4294967296) >>> 0;
   for (let i = 0, x = 268435456, y = 0; i < 257; i++) { // a turn in 256 steps, by turning the last step on
     s.sine[i] = (y + 8192) >> 14;
@@ -46,19 +46,19 @@ export function setup(params) {
     y = Math.floor((y * 16772163 + x * 411733) / 16777216), x = u;
   }
   for (let i = 0; i < 768; i++) s.far[i] = Math.min(256, div(832000, 2600 + i * 32)); // what is left of a lamp so far off, for the distance squared over 32
-  s.clock = draw16(s) * 4;
+  s.clock = draw16(s) * 4, s.way = draw16(s) & 32768 ? 1 : -1;
   for (let i = 0; i < N; i++) place(s, i), s.age[i] = (s.life[i] * AGES[i]) >> 8;
   settle(s);
 }
-function place(s, i) { // two big sheets, which leave a line whole at either side, and a small one
+function place(s, i) { // one big sheet at the right, a big one anywhere, and a small one
   const big = ~i & 1, w = big ? 28 + some(s, 19) : 14 + some(s, 27), h = big ? 6 + some(s, 6) : 3 + some(s, 7), rim = big ? 4 : 0;
-  s.x0[i] = rim + some(s, W + 1 - w - 2 * rim), s.x1[i] = s.x0[i] + w;
+  s.x0[i] = i ? rim + some(s, W + 1 - w - 2 * rim) : W - w - some(s, 7), s.x1[i] = s.x0[i] + w;
   s.y0[i] = (big ? 1 + some(s, 15 - h) : some(s, 17 - h)) * 8, s.y1[i] = s.y0[i] + h * 8; // eight LEDs to a course, so that breaks often fall at one height
   s.life[i] = 120 + some(s, 90), s.age[i] = -some(s, 24); // four to seven seconds from lined up to lined up, after up to a second of lying still
-  s.side[i] = draw16(s) & 32768 ? 1 : -1, s.off[i] = 5000 + some(s, 9000), s.lean[i] = (154 + some(s, 205)) * (draw16(s) & 32768 ? 1 : -1);
+  s.side[i] = draw16(s) & 32768 ? 1 : -1, s.off[i] = 5000 + some(s, 9000), s.lean[i] = (154 + some(s, 205)) * s.way; // they all lean one way, since two that crossed would make diamonds
 }
 function settle(s) { // how far each sheet has slid, how far apart the lamps are through it, and how far it is turned
-  const k = s.k[0], more = ((k + 256) * 115) >> 8, bent = (more * (160 + more)) >> 6;
+  const k = s.k[0], more = 180 + ((k * (k < 0 ? 180 : 100)) >> 8), bent = (more * (160 + more)) >> 6;
   for (let i = 0; i < N; i++) {
     const u = div(Math.max(0, s.age[i]) * 1024, s.life[i]); // it slides half a slit over, is shut for a moment, and goes on the same way until it lines up with the next
     s.slip[i] = (s.side[i] * (u < 512 ? ease(div(u * 17, 16)) : -ease(div((1024 - u) * 17, 16))) * s.open) >> 8;
@@ -77,7 +77,10 @@ function step(s) {
   if (s.tap) {
     s.tap++;
     s.open = s.tap <= SHUT ? 256 - (ease(div(s.tap * 512, SHUT)) >> 7) : s.tap <= HOLD ? 0 : ease(div((s.tap - HOLD) * 512, BACK - HOLD)) >> 7;
-    if (s.tap === HOLD) for (let i = 0; i < N; i++) place(s, i), s.age[i] = (s.life[i] * (60 + some(s, 60))) >> 8;
+    if (s.tap === HOLD) {
+      s.way = -s.way;
+      for (let i = 0; i < N; i++) place(s, i), s.age[i] = (s.life[i] * (60 + some(s, 60))) >> 8;
+    }
     if (s.tap >= BACK) s.tap = s.owe, s.owe = 0, s.open = 256;
   } else for (let i = 0; i < N; i++) if (++s.age[i] >= s.life[i]) place(s, i); // it lines up, so it can go anywhere and nobody sees it go
   settle(s);

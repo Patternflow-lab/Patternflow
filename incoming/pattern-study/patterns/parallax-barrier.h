@@ -42,7 +42,7 @@ constexpr uint8_t LAMP[60] = {  // for each pair and each lamp, what a narrow sl
   196, 0, 70, 255, 40, 124, 0, 96, 60, 0, 196, 120,
   92, 89, 83, 166, 160, 150, 92, 89, 83, 166, 160, 150,
 };
-constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256}, AGES[3] = {40, 100, 170}, LIFT[3] = {60, 256, 140};  // and of 256, how far along the first sheets are, and how far each lifts off
+constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256}, AGES[3] = {84, 150, 176}, LIFT[3] = {60, 256, 140};  // and of 256, how far along the first sheets are, and how far each lifts off
 
 float turnK = 0.0f, slitsK = 2.0f, viewK = 0.0f, lampsK = 0.06f;  // where the Lab opens them
 
@@ -53,7 +53,7 @@ static Sheet sheet[N_];
 static int32_t sine[257], far_[768], sum[W_ * 3], pair_[12], edge[MOST * 2 + 1], from_[MOST], to_[MOST], mid[MOST];
 static uint8_t under[MOST];
 static uint32_t dice = 0;
-static int32_t k_[4], want[4], lit_ = -1, us = 0, clock_ = 0, tap = 0, open_ = 256;
+static int32_t k_[4], want[4], lit_ = -1, us = 0, clock_ = 0, tap = 0, open_ = 0, way = 1;
 static bool first = true, owe = false;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -65,21 +65,20 @@ static inline int32_t some(int32_t n) { return (draw16() * n) >> 16; }
 static inline int32_t wave(int32_t a) { const int32_t i = (a >> 8) & 255, z = sine[i]; return z + (((sine[i + 1] - z) * (a & 255)) >> 8); }  // 16384 for one
 static inline int32_t ease(int32_t u) { const int32_t v = clip(u, 0, 512); return (v * v * (1536 - 2 * v)) >> 12; }  // 32768 for one
 static inline int32_t turn(int32_t a) { return ((a + HALF_) & 65535) - HALF_; }
-static inline int32_t many(int32_t w) { return w < 512 ? 640 + ((w * 5) >> 2) : 1280 + (((w - 512) * 11) >> 1); }  // 256 to a slit
+static inline int32_t many(int32_t w) { return w < 512 ? 576 + ((w * 7) >> 3) : 1024 + (w - 512) * 6; }  // 256 to a slit
 
-static void place(int32_t i) {  // two big sheets, which leave a line whole at either side, and a small one
+static void place(int32_t i) {  // one big sheet at the right, a big one anywhere, and a small one
   Sheet& s = sheet[i];
   const bool big = !(i & 1);
   const int32_t w = big ? 28 + some(19) : 14 + some(27);
   const int32_t h = big ? 6 + some(6) : 3 + some(7), rim = big ? 4 : 0;
-  s.x0 = rim + some(W_ + 1 - w - 2 * rim), s.x1 = s.x0 + w;
+  s.x0 = i ? rim + some(W_ + 1 - w - 2 * rim) : W_ - w - some(7), s.x1 = s.x0 + w;
   s.y0 = (big ? 1 + some(15 - h) : some(17 - h)) * 8, s.y1 = s.y0 + h * 8;  // eight LEDs to a course, so that breaks often fall at one height
   s.life = 120 + some(90), s.age = -some(24);  // four to seven seconds from lined up to lined up, after up to a second of lying still
-  s.side = draw16() & 32768 ? 1 : -1, s.off = 5000 + some(9000), s.lean = 154 + some(205);
-  if (!(draw16() & 32768)) s.lean = -s.lean;
+  s.side = draw16() & 32768 ? 1 : -1, s.off = 5000 + some(9000), s.lean = (154 + some(205)) * way;  // they all lean one way, since two that crossed would make diamonds
 }
 static void settle() {  // how far each sheet has slid, how far apart the lamps are through it, and how far it is turned
-  const int32_t more = ((k_[0] + 256) * 115) >> 8, bent = (more * (160 + more)) >> 6;
+  const int32_t more = 180 + ((k_[0] * (k_[0] < 0 ? 180 : 100)) >> 8), bent = (more * (160 + more)) >> 6;
   for (int32_t i = 0; i < N_; i++) {
     Sheet& s = sheet[i];
     const int32_t u = most(0, s.age) * 1024 / s.life;  // it slides half a slit over, is shut for a moment, and goes on the same way until it lines up with the next
@@ -99,7 +98,10 @@ static void step() {
   if (tap) {
     tap++;
     open_ = tap <= SHUT ? 256 - (ease(tap * 512 / SHUT) >> 7) : tap <= HOLD ? 0 : ease((tap - HOLD) * 512 / (BACK - HOLD)) >> 7;
-    if (tap == HOLD) for (int32_t i = 0; i < N_; i++) place(i), sheet[i].age = (sheet[i].life * (60 + some(60))) >> 8;
+    if (tap == HOLD) {
+      way = -way;
+      for (int32_t i = 0; i < N_; i++) place(i), sheet[i].age = (sheet[i].life * (60 + some(60))) >> 8;
+    }
     if (tap >= BACK) tap = owe ? 1 : 0, owe = false, open_ = 256;
   } else for (int32_t i = 0; i < N_; i++) if (++sheet[i].age >= sheet[i].life) place(i);  // it lines up, so it can go anywhere and nobody sees it go
   settle();
@@ -114,8 +116,8 @@ void setup() {
     y = (int32_t)(((int64_t)y * 16772163 + (int64_t)x * 411733) >> 24), x = u;
   }
   for (int32_t i = 0; i < 768; i++) far_[i] = least(256, 832000 / (2600 + i * 32));  // what is left of a lamp so far off, for the distance squared over 32
-  k_[0] = 0, k_[1] = 512, k_[2] = 0, k_[3] = 15, lit_ = -1, us = tap = 0, open_ = 256, first = true, owe = false;
-  clock_ = draw16() * 4;
+  k_[0] = 0, k_[1] = 512, k_[2] = 0, k_[3] = 15, lit_ = -1, us = 0, tap = HOLD + 8, open_ = 0, first = true, owe = false;  // it is switched on with everything lined up, and comes apart in the first two seconds
+  clock_ = draw16() * 4, way = draw16() & 32768 ? 1 : -1;
   for (int32_t i = 0; i < N_; i++) place(i), sheet[i].age = (sheet[i].life * AGES[i]) >> 8;
   settle();
 }
