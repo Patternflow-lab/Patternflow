@@ -35,7 +35,7 @@ const sine = (s, a) => s.sin[(a >> 6) & 1023]; // 65536 is a turn
 const next = (s, n) => { s.seed ^= s.seed << 13, s.seed ^= s.seed >>> 17, s.seed ^= s.seed << 5; return (s.seed >>> 8) % n; };
 export function setup(params) {
   const s = params.st = {
-    acc: 0, k: ints(4), first: 1, lit: -1, cut: -1, seed: 1, sin: ints(1024), push: ints(1024), sum: ints(1025), wide: ints(N), lost: ints(N), tint: new Uint8Array(17 * 128 * 3),
+    acc: 0, k: ints(4), first: 1, lit: -1, cut: -1, seed: 1, sin: ints(1024), push: ints(1024), sum: ints(1025), wide: ints(N), lost: ints(N), worst: ints(N), tint: new Uint8Array(17 * 128 * 3),
     at: new Uint16Array(N), go: new Int16Array(N), // where each pendulum is, and how far it goes in a step, 16 to one
     n: 0, t: 0, way: 1, rush: 0, pace: 256, hand: 0, used: 0, out: 0, show: 0, wave: [0, 0], off: [0, 0],
   };
@@ -123,20 +123,22 @@ function cuts(s) { // what a pendulum gives by where it is: more and more up to 
   }
 }
 export function draw(display, params) {
-  const s = params.st, { at, go, tint, sum, wide, lost } = s, f = s.t & 255, many = 512 + s.k[2], pace = s.pace * many >> 8;
+  const s = params.st, { at, go, tint, sum, wide, lost, worst } = s, f = s.t & 255, many = 512 + s.k[2], pace = s.pace * many >> 8;
   if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
   if (s.k[2] !== s.cut) s.cut = s.k[2], cuts(s);
   const apart = (a, b) => { const d = (at[a] - at[b]) & 65535; return d > 32768 ? 65536 - d : d; };
-  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) { // how far each one has lost its neighbours, and how wide a stretch of the turn there is between them
-    const near = apart(i, x ? i - 1 : i + 1) + apart(i, x < 63 ? i + 1 : i - 1) + apart(i, y ? i - 64 : i + 64) + apart(i, y < 127 ? i + 64 : i - 64);
+  const round = (i, y, f) => { const x = i & 63; return f(x ? i - 1 : i + 1, x < 63 ? i + 1 : i - 1, y ? i - 64 : i + 64, y < 127 ? i + 64 : i - 64); };
+  for (let i = 0; i < N; i++) { // how far each one has lost its neighbours, and how wide a stretch of the turn there is between them
+    const near = round(i, i >> 6, (l, r, u, d) => apart(i, l) + apart(i, r) + apart(i, u) + apart(i, d));
     wide[i] = near >> 7, lost[i] = clip(((near * many >> 8) - 20000) >> 7, 0, 255);
   }
-  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
-    // An LED gives the light of the whole stretch. Where the blades are finer than it, or go past more than twice a second, that comes to one even dusk
-    const all = lost[x ? i - 1 : i + 1] + lost[x < 63 ? i + 1 : i - 1] + lost[y ? i - 64 : i + 64] + lost[y < 127 ? i + 64 : i - 64], gone = Math.max(lost[i], Math.min(all - 500, 255)), v = go[i];
-    const dusk = Math.max(gone, clip((Math.abs(v) * pace >> 13) - 1150, 0, 256)), n = wide[i] + 1, from = (((at[i] + 32768 + (v * f >> 12)) >> 6) - (n >> 1)) & 1023, to = from + n; // the part of a step that is not taken yet is only drawn
+  for (let i = 0; i < N; i++) worst[i] = round(i, i >> 6, (l, r, u, d) => Math.max(lost[i], lost[l], lost[r], lost[u], lost[d]));
+  for (let i = 0; i < N; i++) {
+    // An LED gives the light of the whole stretch. Where the blades are finer than it, or go past more than twice a second, that comes to one even dusk, and what is left clear in it has to be three LEDs across
+    const gone = Math.max(lost[i], round(i, i >> 6, (l, r, u, d) => Math.min(worst[i], worst[l], worst[r], worst[u], worst[d]))), v = go[i];
+    const dusk = Math.max(gone, clip((Math.abs(v) * pace >> 13) - 1000, 0, 256)), n = wide[i] + 1, from = (((at[i] + 32768 + (v * f >> 12)) >> 6) - (n >> 1)) & 1023, to = from + n; // the part of a step that is not taken yet is only drawn
     const a = div(sum[to & 1023] - sum[from] + (to > 1023 ? sum[1024] : 0), n);
     const e = (((clip((v >> 9) + 8, 0, 16) * (256 - gone) + 8 * gone) >> 8) * 128 + ((a * (256 - dusk) + (sum[1024] >> 10) * dusk) >> 8)) * 3;
-    display.setPixel(x, y, tint[e], tint[e + 1], tint[e + 2]);
+    display.setPixel(i & 63, i >> 6, tint[e], tint[e + 1], tint[e + 2]);
   }
 }

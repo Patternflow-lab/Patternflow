@@ -181,11 +181,13 @@ void draw() {
   if (k_[3] != lit) lit = k_[3], light();
   if (k_[2] != cut) cut = k_[2], cuts();
   const int32_t f = t_ & 255, many = 512 + k_[2], quicker = (pace * many) >> 8, even = sum[1024] >> 10;
-  int16_t wide[3][W_], lost[3][W_];  // three rows of how far each one has lost its neighbours, and how wide a stretch of the turn there is between them
+  int16_t wide[4][W_];                  // a few rows at a time of how wide a stretch of the turn there is between each one and its neighbours,
+  uint8_t lost[4][W_], worst[3][W_];  // how far it has lost them, and the most any of them has
   int32_t down[W_];
   for (int32_t x = 0; x < W_; x++) down[x] = apart(at_[x], at_[x + W_]);
   const auto row = [&](int32_t y) {
-    int16_t *const w = wide[y % 3], *const l = lost[y % 3];
+    int16_t* const w = wide[y & 3];
+    uint8_t* const l = lost[y & 3];
     const uint16_t* const at = at_ + y * W_;
     int32_t side = apart(at[0], at[1]);
     for (int32_t x = 0; x < W_; x++) {
@@ -193,19 +195,25 @@ void draw() {
       if (x < W_ - 1) side = apart(at[x], at[x + 1]);
       if (y < H_ - 1) down[x] = apart(at[x], at[x + W_]);
       const int32_t near = was + side + up + down[x];
-      w[x] = (int16_t)(near >> 7), l[x] = (int16_t)clip((((near * many) >> 8) - 20000) >> 7, 0, 255);
+      w[x] = (int16_t)(near >> 7), l[x] = (uint8_t)clip((((near * many) >> 8) - 20000) >> 7, 0, 255);
     }
   };
-  row(0), row(1);
+  const auto worse = [&](int32_t y) {
+    const uint8_t *const a = lost[(y ? y - 1 : 1) & 3], *const l = lost[y & 3], *const b = lost[(y < H_ - 1 ? y + 1 : y - 1) & 3];
+    uint8_t* const w = worst[y % 3];
+    for (int32_t x = 0; x < W_; x++) w[x] = (uint8_t)most(most(most(l[x], l[x ? x - 1 : 1]), l[x < W_ - 1 ? x + 1 : W_ - 2]), most(a[x], b[x]));
+  };
+  row(0), row(1), row(2), worse(0), worse(1);
   for (int32_t y = 0; y < H_; y++) {
-    if (y && y < H_ - 1) row(y + 1);
+    if (y && y < H_ - 2) row(y + 2);
+    if (y && y < H_ - 1) worse(y + 1);
     const uint16_t* const at = at_ + y * W_;
-    const int16_t* const go = go_ + y * W_;
-    const int16_t *const above = lost[(y ? y - 1 : 1) % 3], *const here = lost[y % 3], *const below = lost[(y < H_ - 1 ? y + 1 : y - 1) % 3], *const w = wide[y % 3];
+    const int16_t *const go = go_ + y * W_, *const w = wide[y & 3];
+    const uint8_t *const own = lost[y & 3], *const above = worst[(y ? y - 1 : 1) % 3], *const here = worst[y % 3], *const below = worst[(y < H_ - 1 ? y + 1 : y - 1) % 3];
     for (int32_t x = 0; x < W_; x++) {
-      // An LED gives the light of the whole stretch. Where the blades are finer than it, or go past more than twice a second, that comes to one even dusk
-      const int32_t all = here[x ? x - 1 : 1] + here[x < W_ - 1 ? x + 1 : W_ - 2] + above[x] + below[x], gone = most(here[x], least(all - 500, 255)), v = go[x];
-      const int32_t dusk = most(gone, clip((((v < 0 ? -v : v) * quicker) >> 13) - 1150, 0, 256)), n = w[x] + 1, from = (((at[x] + 32768 + ((v * f) >> 12)) >> 6) - (n >> 1)) & 1023, to = from + n;  // the part of a step that is not taken yet is only drawn
+      // An LED gives the light of the whole stretch. Where the blades are finer than it, or go past more than twice a second, that comes to one even dusk, and what is left clear in it has to be three LEDs across
+      const int32_t gone = most(own[x], least(least(least(here[x], here[x ? x - 1 : 1]), here[x < W_ - 1 ? x + 1 : W_ - 2]), least(above[x], below[x]))), v = go[x];
+      const int32_t dusk = most(gone, clip((((v < 0 ? -v : v) * quicker) >> 13) - 1000, 0, 256)), n = w[x] + 1, from = (((at[x] + 32768 + ((v * f) >> 12)) >> 6) - (n >> 1)) & 1023, to = from + n;  // the part of a step that is not taken yet is only drawn
       const int32_t a = (sum[to & 1023] - sum[from] + (to > 1023 ? sum[1024] : 0)) / n;
       const uint8_t* const c = tint[(clip((v >> 9) + 8, 0, 16) * (256 - gone) + 8 * gone) >> 8][(a * (256 - dusk) + even * dusk) >> 8];
       PFCanvas::setPixel(x, y, c[0], c[1], c[2]);
