@@ -15,15 +15,15 @@
 // Knob 1: how hard the plate is struck. All the way down it stands still and every grain is sharp, all the way up only hairlines of grain are left between great even glows
 // Knob 2: how high the plate sounds, from one or two great patches to a close quilt of them
 // Knob 3: how coarse the grain is, dust or pebbles of light
-// Knob 4: the light. Sky and apricot, indigo and amber, ultramarine and lilac, sea green and cream, silver
+// Knob 4: the light. Indigo and amber, sky and apricot, sea green and cream, ultramarine and lilac, silver
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, T = 64, R = 15, S = 2 * R + 1, N = 7, GX = 17, GY = 33; // the grain's tile, the pupil's radius, waves in the plate, and points it is worked out at, one every 4 LEDs
 const INK = [ // the light of a grain from nothing to full, at the stops below
-  0, 4, 18, 0, 42, 112, 44, 126, 204, 168, 194, 222, 255, 212, 166, 255, 255, 248,
   4, 4, 26, 24, 26, 110, 150, 80, 110, 255, 170, 100, 255, 224, 160, 255, 255, 245,
-  0, 0, 14, 8, 10, 96, 40, 60, 236, 150, 130, 250, 255, 200, 190, 255, 252, 244,
+  0, 4, 18, 0, 42, 112, 44, 126, 204, 168, 194, 222, 255, 212, 166, 255, 255, 248,
   0, 6, 20, 0, 50, 80, 20, 150, 140, 140, 220, 180, 250, 236, 180, 255, 255, 248,
+  0, 0, 14, 8, 10, 96, 40, 60, 236, 150, 130, 250, 255, 200, 190, 255, 252, 244,
   2, 4, 10, 22, 28, 46, 92, 108, 142, 158, 174, 204, 222, 230, 244, 255, 255, 255,
 ];
 const STOP = [0, 60, 104, 138, 180, 256];
@@ -127,7 +127,7 @@ export function draw(display, params) {
       B[y * n + x] = (line(y * 2 - 1) + 3 * (line(y * 2) + line(y * 2 + 1)) + line(y * 2 + 2)) >> 6;
     }
   }
-  const hard = 520 + ((s.k[0] * (s.k[0] < 0 ? 400 : 1100)) >> 8), pitch = 46 + ((s.k[1] * s.k[1]) >> 12) + (s.k[1] >> 2); // turns of the plate over the panel
+  const hard = 680 + ((s.k[0] * (s.k[0] < 0 ? 480 : 1300)) >> 8), pitch = 46 + ((s.k[1] * s.k[1]) >> 12) + (s.k[1] >> 2); // turns of the plate over the panel
   const wave = (of, t, X, Y) => {
     let v = 0;
     for (let i = 0; i < N * 5; i += 5) v += (sine(s, 16384 + of.k[i + 2] + (Math.imul(s.ms, of.k[i + 4]) >> 4) + ((of.k[i] * (X - of.x) + of.k[i + 1] * (Y - of.y)) * pitch >> 6)) * ((of.k[i + 3] * fall(t, of.k[i + 3])) >> 8)) >> 10;
@@ -155,7 +155,7 @@ export function draw(display, params) {
     const j = (y >> 2) * GX, g = y & 3, v = (y - 64) * zoom + oy;
     for (let x = 0; x < W; x++) {
       const i = x >> 2, h = x & 3, a = node[j + i] * (4 - g) + node[j + i + GX] * g, b = node[j + i + 1] * (4 - g) + node[j + i + 1 + GX] * g;
-      const m = Math.min(1023, Math.abs(a * (4 - h) + b * h) >> 4);
+      const w = (a * (4 - h) + b * h) >> 4, m = Math.min(1023, w < 0 ? -w * 66 >> 8 : w); // on one side of a still line the plate shakes hard, on the other only a little
       const r = lod[Math.min(256, Math.imul(m, m) >> 9)], l = r >> 8, f = r & 255, u = (x - 32) * zoom + ox;
       const get = (l) => {
         const A = L[l], n = T >> l, uu = ((u + 128) >> l) - 128, vv = ((v + 128) >> l) - 128, x0 = (uu >> 8) & (n - 1), x1 = (x0 + 1) & (n - 1), y0 = ((vv >> 8) & (2 * n - 1)) * n, y1 = (((vv >> 8) + 1) & (2 * n - 1)) * n, p = uu & 255, q = vv & 255;
