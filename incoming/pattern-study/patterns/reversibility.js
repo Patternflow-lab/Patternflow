@@ -19,7 +19,7 @@
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 // A step is undone by the same sums in the other order, so nothing is ever rounded away.
-const W = 64, H = 128, N = W * H, FAR = 360, NEAR = 45, START = 240, RATE = 7680; // time is counted in steps, thirty a second, and kept in 256ths of one
+const W = 64, H = 128, N = W * H, FAR = 360, NEAR = 45, START = 240, SHOW = 200, RATE = 7680; // time is counted in steps, thirty a second, and kept in 256ths of one
 const INK = [ // five steps of light for the pendulums that turn one way, five for the others
   8, 7, 6, 46, 42, 38, 128, 120, 110, 212, 204, 192, 255, 252, 244, 2, 4, 24, 14, 28, 96, 60, 90, 190, 170, 190, 236, 250, 252, 255,
   0, 10, 12, 6, 48, 50, 50, 128, 122, 160, 212, 200, 246, 255, 250, 18, 4, 14, 84, 30, 54, 190, 100, 120, 240, 184, 186, 255, 246, 240,
@@ -37,7 +37,7 @@ export function setup(params) {
   const s = params.st = {
     acc: 0, k: ints(4), first: 1, lit: -1, cut: -1, seed: 1, sin: ints(1024), push: ints(1024), sum: ints(1025), wide: ints(N), lost: ints(N), tint: new Uint8Array(17 * 128 * 3),
     at: new Uint16Array(N), go: new Int16Array(N), // where each pendulum is, and how far it goes in a step, 16 to one
-    n: 0, t: 0, way: 1, rush: 0, pace: 256, hand: 0, used: 0, out: 0, wave: [0, 0], off: [0, 0],
+    n: 0, t: 0, way: 1, rush: 0, pace: 256, hand: 0, used: 0, out: 0, show: 0, wave: [0, 0], off: [0, 0],
   };
   for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[(512 + i) & 1023] = s.sin[(1024 - i) & 1023] = -v; }
   s.seed = (Math.floor(Math.random() * 4294967296) | 0) || 1;
@@ -83,21 +83,22 @@ export function update(dt, input, params) {
   s.acc -= go * 1000000;
   if (input && input.btnPressed && input.btnPressed[0]) s.way = -s.way, s.rush = s.rush ? s.rush : 512;
   let to = s.t;
-  if (s.k[1] !== s.used) { // everybody home
+  if (s.k[1] !== s.used && !s.show) { // everybody home, and while the hand is still turning, a little way out again under each new push
     s.out = Math.max(s.out, Math.abs(to)), s.way = to < 0 ? -1 : 1;
     to = to < 0 ? Math.min(0, to + fast) : Math.max(0, to - fast);
-    if (!to && !s.n) s.used = s.k[1];
+    if (!to && !s.n) s.used = s.k[1], s.show = SHOW * 256;
   } else if (to > hi) to = Math.max(hi, to - fast), s.way = -1;
   else if (to < lo) to = Math.min(lo, to + fast), s.way = 1;
   else {
     const h = clip(s.hand, -fast, fast);
     s.hand -= h;
     if (Math.abs(to) >= s.out) s.out = 0;
-    to = clip(to + h + s.way * (s.out ? fast : go * (256 + s.rush) >> 8), lo, hi);
+    to = clip(to + h + s.way * (s.show ? go * 2 : s.out ? fast : go * (256 + s.rush) >> 8), lo, hi);
     if (to === hi) s.way = -1; else if (to === lo) s.way = 1;
   }
+  if (Math.abs(to) >= s.show) s.show = 0;
   s.rush = Math.max(0, s.rush - div(us, 4000));
-  if (go) s.pace = clip(div(Math.abs(to - s.t) * 256, go), s.pace - (go >> 1), s.pace + (go >> 1)); // 256 is the usual one
+  if (go) s.pace = clip(div(Math.abs(to - s.t) * 256, go), s.pace - (go >> 4), s.pace + (go >> 1)); // 256 is the usual one. It is quick to blur and slow to clear
   s.t = to;
   while (s.n < to >> 8) on(s);
   while (s.n > to >> 8) undo(s);

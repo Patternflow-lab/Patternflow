@@ -35,7 +35,7 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = W_ * H_, FAR_ = 360, NEAR_ = 45, START = 240, RATE = 7680;  // time is counted in steps, thirty a second, and kept in 256ths of one
+constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = W_ * H_, FAR_ = 360, NEAR_ = 45, START = 240, SHOW = 200, RATE = 7680;  // time is counted in steps, thirty a second, and kept in 256ths of one
 constexpr uint8_t INK[5][30] = {  // five steps of light for the pendulums that turn one way, five for the others
   {8, 7, 6, 46, 42, 38, 128, 120, 110, 212, 204, 192, 255, 252, 244, 2, 4, 24, 14, 28, 96, 60, 90, 190, 170, 190, 236, 250, 252, 255},
   {0, 10, 12, 6, 48, 50, 50, 128, 122, 160, 212, 200, 246, 255, 250, 18, 4, 14, 84, 30, 54, 190, 100, 120, 240, 184, 186, 255, 246, 240},
@@ -52,7 +52,7 @@ static int16_t* go_ = nullptr;  // how far it goes in a step, 16 to one
 static uint8_t tint[17][128][3];
 static int16_t sin_[1024], push_[1024];
 static int32_t sum[1025];
-static int32_t k_[4], n_ = 0, t_ = 0, way = 1, rush = 0, pace = 256, hand = 0, used = 0, out_ = 0, wave[2], off_[2];
+static int32_t k_[4], n_ = 0, t_ = 0, way = 1, rush = 0, pace = 256, hand = 0, used = 0, out_ = 0, show = 0, wave[2], off_[2];
 static uint32_t seed = 1;
 static int32_t acc = 0, lit = -1, cut = -1;
 static bool first = true;
@@ -98,7 +98,7 @@ void setup() {
   for (int32_t i = 0; i <= 256; i++) { const int32_t x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; sin_[i] = sin_[512 - i] = (int16_t)v, sin_[(512 + i) & 1023] = sin_[(1024 - i) & 1023] = (int16_t)-v; }
   seed = esp_random();
   if (!seed) seed = 1;
-  acc = 0, lit = -1, cut = -1, first = true, n_ = 0, t_ = 0, way = 1, rush = 0, pace = 256, hand = 0, used = 0, out_ = 0;
+  acc = 0, lit = -1, cut = -1, first = true, n_ = 0, t_ = 0, way = 1, rush = 0, pace = 256, hand = 0, used = 0, out_ = 0, show = 0;
   const int32_t a = 58000 + next(3000), c = sine(a + 16384), d = sine(a), cx = 30000 + next(5000), cy = 1000 + next(1400);  // the panel is laid askew over all the ways a pendulum can start, near the top, where the least thing decides
   if (go_) for (int32_t y = 0; y < H_; y++) for (int32_t x = 0; x < W_; x++) {
     const int32_t X = x * 2 - 63, Y = y * 2 - 127;
@@ -129,22 +129,23 @@ void update(float dt, const InputFrame& input) {
   acc -= go * 1000000;
   if (input.btnPressed[0]) way = -way, rush = rush ? rush : 512;
   int32_t to = t_;
-  if (k_[1] != used) {  // everybody home
+  if (k_[1] != used && !show) {  // everybody home, and while the hand is still turning, a little way out again under each new push
     out_ = most(out_, to < 0 ? -to : to), way = to < 0 ? -1 : 1;
     to = to < 0 ? least(0, to + fast) : most(0, to - fast);
-    if (!to && !n_) used = k_[1];
+    if (!to && !n_) used = k_[1], show = SHOW * 256;
   } else if (to > hi) to = most(hi, to - fast), way = -1;
   else if (to < lo) to = least(lo, to + fast), way = 1;
   else {
     const int32_t h = clip(hand, -fast, fast);
     hand -= h;
     if ((to < 0 ? -to : to) >= out_) out_ = 0;
-    to = clip(to + h + way * (out_ ? fast : (go * (256 + rush)) >> 8), lo, hi);
+    to = clip(to + h + way * (show ? go * 2 : out_ ? fast : (go * (256 + rush)) >> 8), lo, hi);
     if (to == hi) way = -1;
     else if (to == lo) way = 1;
   }
+  if ((to < 0 ? -to : to) >= show) show = 0;
   rush = most(0, rush - us / 4000);
-  if (go) pace = clip((to < t_ ? t_ - to : to - t_) * 256 / go, pace - (go >> 1), pace + (go >> 1));  // 256 is the usual one
+  if (go) pace = clip((to < t_ ? t_ - to : to - t_) * 256 / go, pace - (go >> 4), pace + (go >> 1));  // 256 is the usual one. It is quick to blur and slow to clear
   t_ = to;
   while (n_ < to >> 8) on();
   while (n_ > to >> 8) undo();
