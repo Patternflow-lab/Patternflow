@@ -42,10 +42,10 @@ constexpr uint8_t LIGHT[5][18] = {  // for each tint, what those six are
   {0, 0, 0, 14, 0, 0, 66, 6, 0, 104, 34, 214, 190, 134, 255, 248, 240, 255},
   {0, 0, 0, 0, 2, 30, 6, 14, 96, 120, 120, 132, 206, 204, 206, 255, 252, 244},
 };
-constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256}, MANY[5] = {1, 2, 3, 8, 24};
-constexpr int32_t SHARE[5] = {24, 66, 140, 330, 720};  // five sizes of piece, 256 for the mean
-constexpr int32_t FADE[5] = {2600, 340, 80, 26, 8};     // how fast the glow goes once the light has moved on, in steps a second
-constexpr int32_t COOL[5] = {1400, 330, 110, 44, 14};   // and how fast the light is let down while it is there
+constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256}, MANY[5] = {1, 2, 4, 10, 24};
+constexpr int32_t SHARE[5] = {40, 130, 150, 260, 700};  // five sizes of piece, 256 for the mean
+constexpr int32_t FADE[5] = {2600, 130, 36, 15, 6};     // how fast the glow goes once the light has moved on, in steps a second
+constexpr int32_t COOL[5] = {1400, 260, 80, 36, 14};   // and how fast the light is let down while it is there
 
 float foldK = 0.0f, piecesK = 2.0f, trailK = 0.0f, tintK = 0.06f;  // where the Lab opens them
 
