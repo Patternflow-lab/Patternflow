@@ -9,12 +9,12 @@
 // Round:   762
 // ===============================
 // @matrix 64x128
-// @knobs Time=-1..1, Push=0..4, Cuts=-1..1, Tint=0..1
+// @knobs Moment=-1..1, Push=0..4, Cuts=-1..1, Tint=0..1
 // Buttons: K1 tap turns time round, and it runs fast for a moment
 //
 // Knob 1: a hand on time. In the middle it runs through the whole sheet, out to the threads on either side, and back. All the way down it stays out among the threads of the past, all the way up among those still to come, and a turn moves the hand at once
-// Knob 2: how hard the pendulums are pushed. All the way down they only swing or go over and over, and it stays a few broad blades, all the way up nearly everything is torn. A turn sends them all home first and out again under the new push
-// Knob 3: how many times a turn of the pendulum is cut, from one to three
+// Knob 2: how hard the pendulums are pushed. All the way down they only swing or go over and over, and it stays in broad blades to the end, all the way up about half the panel is dusk out there. A turn sends them all home first and out again under the new push
+// Knob 3: how many times a turn of the pendulum is cut, from one to three. A new cut opens at the top as a thin line
 // Knob 4: the two lights, one for each way of turning
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
