@@ -151,7 +151,7 @@ static void light() {
   for (int32_t i = 0; i < 75; i++) ink[i] = (INK[l][i] * (256 - f) + INK[l + 1][i] * f) >> 8;
   for (int32_t i = 0, e = 65536 << 8; i < 128; i++, e -= e / 53) full[i] = 256 - (e >> 16);
   for (int32_t m = 0; m < 33; m++) {  // 16 stands still
-    const int32_t w = m * 32, n = least(3, w >> 8), a = n * 15, b = w - n * 256, plain = clip(abs(w - 512) * 3 - 640, 0, 470);  // how far it swings, and how nearly the threads have run into one colour
+    const int32_t w = m * 32, n = least(3, w >> 8), a = n * 15, b = w - n * 256, plain = clip(abs(w - 512) * 3 - 640, 0, 400);  // how far it swings, and how nearly the threads have run into one colour
     for (int32_t i = 0; i < 128; i++) {  // 48 is the mean
       const int32_t q = full[48 + (i - 48) * (768 - plain) / 768];
       int32_t j = 0;
@@ -177,7 +177,7 @@ void draw() {
   if (!tile) { PFCanvas::present(); return; }
   if (k_[3] != lit) lit = k_[3], light();
   boil(), step = (step + 1) & 3;
-  const int32_t many = 800 + k_[1] * 3 + ((k_[1] * k_[1]) >> 9), reach = 30 * 256 * 2400 / (960 + many);  // how fast the swing changes over the plate, and how far it goes at most
+  const int32_t many = 800 + ((k_[1] * 3) >> 1) + ((k_[1] * k_[1]) >> 9), reach = 30 * 256 * 2400 / (960 + many);  // how fast the swing changes over the plate, and how far it goes at most
   const int32_t hard = 256 + (k_[0] < 0 ? (k_[0] * 170) >> 8 : k_[0]), up = sine(16384 - k_[2] * 64), along = sine(k_[2] * 64);
   const int32_t sway = (sine(((int32_t)((ms * 33u) >> 6)) + way[0]) * 40) >> 8;
   int32_t cx[2], cy[2], e[2] = {(fall(since) * hard) >> 8, (fall(old + since) * hard) >> 8};
