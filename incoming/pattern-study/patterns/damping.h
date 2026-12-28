@@ -40,7 +40,7 @@ constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, T_ = 64, R_ = 15, S_ = 2 * R_ + 1,
 constexpr uint8_t INK[5][18] = {  // the light of a grain from nothing to full, at the stops below
   {0, 2, 30, 6, 20, 120, 24, 84, 220, 150, 140, 230, 255, 130, 110, 255, 240, 220},
   {26, 2, 10, 110, 14, 40, 200, 60, 60, 220, 130, 130, 160, 216, 250, 250, 255, 255},
-  {18, 0, 30, 70, 0, 84, 14, 150, 122, 90, 214, 170, 255, 196, 214, 255, 250, 250},
+  {0, 14, 20, 0, 58, 62, 130, 90, 220, 200, 150, 250, 255, 214, 190, 255, 250, 240},
   {4, 6, 30, 24, 30, 96, 200, 96, 44, 240, 170, 90, 190, 226, 250, 250, 255, 255},
   {2, 4, 10, 22, 28, 46, 92, 108, 142, 158, 174, 204, 222, 230, 244, 255, 255, 255},
 };
@@ -193,24 +193,27 @@ static int32_t fall(int32_t t) {  // how hard the plate still shakes so long aft
 }
 
 static inline int32_t slow(int32_t k, int32_t n) { return ((int32_t)(ms * (uint32_t)k) >> 6) + way[n]; }
-static inline int32_t away(const int32_t* of, int32_t X, int32_t Y) { const int32_t dx = abs(X - of[0]), dy = abs(Y - of[1]); return most(dx, dy) + ((least(dx, dy) * 3) >> 3); }
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!tile) { PFCanvas::present(); return; }
   if (k_[3] != lit) lit = k_[3], light();
   boil(), step = (step + 1) & 3;
-  const int32_t hard = 2800 + (k_[0] < 0 ? (k_[0] * 1900) >> 8 : ((k_[0] * k_[0]) >> 8) * 24), many = 560 + (k_[1] >> 1) + ((k_[1] * k_[1] * 3) >> 11), bend = 104 + ((k_[2] * (k_[2] < 0 ? 104 : 240)) >> 8);  // 256 is one reed over the panel's height
+  const int32_t hard = 2800 + (k_[0] < 0 ? (k_[0] * 1250) >> 8 : ((k_[0] * k_[0]) >> 8) * 24), many = 560 + (k_[1] >> 1) + ((k_[1] * k_[1] * 3) >> 11), bend = (116 + ((k_[2] * (k_[2] < 0 ? 116 : 244)) >> 8)) * many / 1200;  // 256 is one reed over the panel's height
   const int32_t lean = way[0] + ((sine(slow(33, 1)) * 36) >> 8), cx = sine(lean + 16384), cy = sine(lean), on = (int32_t)((ms * 283u) >> 9) & 32767;
   const int32_t left = fall(since), had = fall(old + since), wide = slow(73, 2), close = slow(-113, 3);
   const int32_t bx = 32 + ((sine((int32_t)(ms * 3u)) * 3) >> 11), by = 64 + ((sine((int32_t)(ms * 2u + 9000u)) * 5) >> 11);
+  const auto across = [&](int32_t X, int32_t Y) -> int32_t { return ((X - 32) * cx + (Y - 64) * cy) >> 7; };
+  const auto along = [&](int32_t X, int32_t Y) -> int32_t { return ((Y - 64) * cx - (X - 32) * cy) >> 7; };
+  const auto comb = [&](int32_t u, int32_t v) -> int32_t { return ((u * many) >> 10) + (((sine(wide + ((v * 53 + u * 20) >> 4)) * 7 + sine(close + ((v * 93 - u * 51) >> 4)) * 3) * bend) >> 13) + on; };  // 4096 is a reed
+  const int32_t per = 1048576 / many, nowV = along(now_[0], now_[1]), wasV = along(was_[0], was_[1]), nowT = comb(across(now_[0], now_[1]), nowV), wasT = comb(across(was_[0], was_[1]), wasV);
+  const auto away = [&](int32_t t, int32_t v) -> int32_t { return least(132, ((abs(t) * per) >> 17) + (abs(v) >> 9)); };  // from reed to reed it is a long way, and along one it is not
   for (int32_t j = 0; j < GY; j++) for (int32_t i = 0; i < GX; i++) {
-    const int32_t X = i * 4, Y = j * 4, o = j * GX + i, u = ((X - 32) * cx + (Y - 64) * cy) >> 7, v = ((Y - 64) * cx - (X - 32) * cy) >> 7;
-    reed[o] = ((u * many) >> 10) + (((sine(wide + ((v * 53 + u * 20) >> 4)) * 7 + sine(close + ((v * 93 - u * 51) >> 4)) * 3) * bend) >> 13) + on;  // 4096 is a reed
-    const int32_t far = away(now_, X, Y), here = clip(since - far * 5, 0, 256);  // the blow runs out at 200 LEDs a second
+    const int32_t X = i * 4, Y = j * 4, o = j * GX + i, v = along(X, Y), t = reed[o] = comb(across(X, Y), v);
+    const int32_t far = away(t - nowT, v - nowV), here = clip(since - far * 5, 0, 256);  // the blow goes through the comb at 200 LEDs a second
     int32_t e = 0;
     if (here) e += 3072000 / (12000 + far * far) * left * here;
-    if (here < 256) { const int32_t ere = away(was_, X, Y); e += 3072000 / (12000 + ere * ere) * had * (256 - here); }
+    if (here < 256) { const int32_t ere = away(t - wasT, v - wasV); e += 3072000 / (12000 + ere * ere) * had * (256 - here); }
     sway[o] = (int16_t)(((e >> 16) * hard) >> 8), dealt[o] = (int16_t)here;
     const int32_t p = X - bx, q = Y - by, m = most(0, 16384 - p * p * 2 - q * q) >> 6;  // the laser is brightest along its middle
     beam[o] = (int16_t)(40 + ((m * m * 330) >> 16));

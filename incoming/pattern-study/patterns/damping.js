@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Damping
 // Family:  struckplate
-// Idea:    Laser light on a rough plate breaks into bright grain. The plate is a comb of long reeds, each held along one edge. Where a reed is held it stands still and its grain stays sharp, and the farther out it shakes the more the grain runs together into silk. A blow goes outward from one point, melts the grain and deals the light out anew among the reeds. Then the shaking dies and the grain sets again from the held edges
+// Idea:    Laser light on a rough plate breaks into bright grain. The plate is a comb of long bent reeds, two and two held in one clamp. At the clamp a reed stands still and its grain stays sharp, and the farther out it shakes the more the grain runs together into silk. A blow goes through the comb from reed to reed, melts the grain and deals the light out anew. Then the shaking dies and the grain sets again from the held edges
 // Author:  patternflow-lab
 // Date:    2026-12-28
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -10,19 +10,19 @@
 // ===============================
 // @matrix 64x128
 // @knobs Shake=-1..1, Pitch=0..4, Bend=-1..1, Tint=0..1
-// Buttons: K1 tap strikes the plate somewhere new. The grain melts outward from there and the reeds trade their light
+// Buttons: K1 tap strikes the plate somewhere new. The grain melts from there through the comb and the reeds trade their light
 //
-// Knob 1: how hard the plate is struck. All the way down hardly anything melts and it is grain from edge to edge, all the way up the reeds are silk with a hairline of grain between
+// Knob 1: how hard the plate is struck. All the way down the grain spills far out over the reeds, all the way up they are silk with a hairline of grain at the clamps
 // Knob 2: how many reeds there are, from one or two to six
 // Knob 3: how far the reeds are bent, from straight blades to deep swirls
-// Knob 4: the light. Cobalt and coral, crimson and sky, jade and pink, navy and ochre, silver
+// Knob 4: the light. Cobalt and coral, crimson and sky, forest and lilac, navy and ochre, silver
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, T = 64, R = 15, S = 2 * R + 1, GX = 17, GY = 33; // the grain's tile, the pupil's radius, and the points the reeds are worked out at, one every 4 LEDs
 const INK = [ // the light of a grain from nothing to full, at the stops below
   0, 2, 30, 6, 20, 120, 24, 84, 220, 150, 140, 230, 255, 130, 110, 255, 240, 220,
   26, 2, 10, 110, 14, 40, 200, 60, 60, 220, 130, 130, 160, 216, 250, 250, 255, 255,
-  18, 0, 30, 70, 0, 84, 14, 150, 122, 90, 214, 170, 255, 196, 214, 255, 250, 250,
+  0, 14, 20, 0, 58, 62, 130, 90, 220, 200, 150, 250, 255, 214, 190, 255, 250, 240,
   4, 6, 30, 24, 30, 96, 200, 96, 44, 240, 170, 90, 190, 226, 250, 250, 255, 255,
   2, 4, 10, 22, 28, 46, 92, 108, 142, 158, 174, 204, 222, 230, 244, 255, 255, 255,
 ];
@@ -136,15 +136,17 @@ export function draw(display, params) {
   if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
   boil(s), s.step = (s.step + 1) & 3;
   const slow = (k, n) => (Math.imul(s.ms, k) >>> 6) + way[n];
-  const hard = 2800 + (s.k[0] < 0 ? s.k[0] * 1900 >> 8 : (s.k[0] * s.k[0] >> 8) * 24), many = 560 + (s.k[1] >> 1) + (s.k[1] * s.k[1] * 3 >> 11), bend = 104 + ((s.k[2] * (s.k[2] < 0 ? 104 : 240)) >> 8); // 256 is one reed over the panel's height
+  const hard = 2800 + (s.k[0] < 0 ? s.k[0] * 1250 >> 8 : (s.k[0] * s.k[0] >> 8) * 24), many = 560 + (s.k[1] >> 1) + (s.k[1] * s.k[1] * 3 >> 11), bend = div((116 + ((s.k[2] * (s.k[2] < 0 ? 116 : 244)) >> 8)) * many, 1200); // 256 is one reed over the panel's height
   const lean = way[0] + (sine(s, slow(33, 1)) * 36 >> 8), cx = sine(s, lean + 16384), cy = sine(s, lean), on = (Math.imul(s.ms, 283) >>> 9) & 32767;
   const left = fall(s.since), had = fall(s.old + s.since);
   const bx = 32 + (sine(s, Math.imul(s.ms, 3)) * 3 >> 11), by = 64 + (sine(s, Math.imul(s.ms, 2) + 9000) * 5 >> 11);
+  const across = (X, Y) => ((X - 32) * cx + (Y - 64) * cy) >> 7, along = (X, Y) => ((Y - 64) * cx - (X - 32) * cy) >> 7;
+  const comb = (u, v) => (u * many >> 10) + ((sine(s, slow(73, 2) + ((v * 53 + u * 20) >> 4)) * 7 + sine(s, slow(-113, 3) + ((v * 93 - u * 51) >> 4)) * 3) * bend >> 13) + on; // 4096 is a reed
+  const per = div(1048576, many), from = [now, was].map((o) => { const v = along(o[0], o[1]); return [comb(across(o[0], o[1]), v), v]; });
   for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
-    const X = i * 4, Y = j * 4, u = ((X - 32) * cx + (Y - 64) * cy) >> 7, v = ((Y - 64) * cx - (X - 32) * cy) >> 7;
-    reed[j * GX + i] = (u * many >> 10) + ((sine(s, slow(73, 2) + ((v * 53 + u * 20) >> 4)) * 7 + sine(s, slow(-113, 3) + ((v * 93 - u * 51) >> 4)) * 3) * bend >> 13) + on; // 4096 is a reed
-    const away = (of) => { const dx = Math.abs(X - of[0]), dy = Math.abs(Y - of[1]); return Math.max(dx, dy) + (Math.min(dx, dy) * 3 >> 3); };
-    const far = away(now), ere = away(was), here = clip(s.since - far * 5, 0, 256); // the blow runs out at 200 LEDs a second
+    const X = i * 4, Y = j * 4, v = along(X, Y), t = reed[j * GX + i] = comb(across(X, Y), v);
+    const away = (o) => Math.min(132, (Math.abs(t - o[0]) * per >> 17) + (Math.abs(v - o[1]) >> 9)); // from reed to reed it is a long way, and along one it is not
+    const far = away(from[0]), ere = away(from[1]), here = clip(s.since - far * 5, 0, 256); // the blow goes through the comb at 200 LEDs a second
     sway[j * GX + i] = (div(3072000, 12000 + far * far) * left * here + div(3072000, 12000 + ere * ere) * had * (256 - here) >> 16) * hard >> 8, dealt[j * GX + i] = here;
     const p = X - bx, q = Y - by, m = Math.max(0, 16384 - p * p * 2 - q * q) >> 6; // the laser is brightest along its middle
     beam[j * GX + i] = 40 + (m * m * 330 >> 16);
