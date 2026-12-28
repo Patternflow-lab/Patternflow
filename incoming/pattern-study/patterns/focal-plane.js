@@ -37,7 +37,7 @@ const wave = (s, a) => { const i = (a >> 8) & 255, z = s.sine[i]; return z + (((
 const pick = (stops, at, bits) => { const i = min(3, at >> bits); return stops[i] + (((stops[i + 1] - stops[i]) * (at - (i << bits))) >> bits); };
 const many = (v) => (67108864 / v) | 0; // lenses to an LED, 262144 for one
 export function setup(params) {
-  const ints = (n) => new Int32Array(n), s = params.st = { sine: ints(257), mid: ints(2050), side: ints(2050), one: ints(1025), ink: new Uint8Array(3072), cu: ints(561), cv: ints(561), k: ints(4), want: ints(4), first: 1, us: 0, swell: 0, way: 0, lean: 0, ph: 0, slid: 0, ask: 0, age: 0 };
+  const ints = (n) => new Int32Array(n), s = params.st = { sine: ints(257), mid: ints(2050), side: ints(2050), one: ints(1025), ink: new Uint8Array(3072), cu: ints(561), cv: ints(561), k: ints(4), want: ints(4), first: 1, run: 0, us: 0, swell: 0, way: 0, lean: 0, ph: 0, slid: 0, ask: 0, age: 0 };
   let x = 268435456, y = 0;
   for (let i = 0; i < 257; i++) { // a turn in 256 steps, by turning the last step on
     s.sine[i] = (y + 8192) >> 14;
@@ -58,6 +58,7 @@ export function setup(params) {
 }
 function step(s) {
   for (let i = 0; i < 4; i++) { const d = s.want[i] - s.k[i], most = (HIGH[i] - LOW[i]) >> 7; s.k[i] += clip(((d / 8) | 0) || Math.sign(d), -most, most); } // two seconds from end to end at the fastest, so that a hand going to and fro does not make it flash
+  s.run += clip(s.k[1] + s.k[2] - s.run, -5, 5); // and three for how far the lights have run on
   s.swell = (s.swell + 95) & 65535, s.way = (s.way + 23) & 65535, s.lean = (s.lean + 17) & 65535, s.ph = (s.ph + DRIFT) | 0;
   s.slid = (s.slid + ((SLIDE * many(pick(WIDE, s.k[3] + 256, 7))) >> 14)) | 0;
   if (s.age) s.age = s.age < 200 ? s.age + 1 : 0;
@@ -67,7 +68,7 @@ export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   for (let i = 0; i < 4; i++) { s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]); if (s.first) s.k[i] = s.want[i]; }
-  s.first = 0;
+  if (s.first) s.first = 0, s.run = s.k[1] + s.k[2];
   if (input && input.btnPressed && input.btnPressed[0]) s.ask = 1;
   s.us += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.us >= STEP) s.us -= STEP, step(s);
@@ -78,7 +79,7 @@ function lay(s) {
   s.far = pick(FAR, k[0] + 256, 7), s.high = pick(SWELL, k[0] + 256, 7), s.rim = pick(RIM, k[1], 8), s.base = pick(BASE, k[1], 8), s.fold = pick(FOLD, k[1], 8), s.tip = pick(TIP, k[1], 8);
   s.cx = pick(ROUND, k3, 8), s.cy = pick(SADDLE, k3, 8), s.wide = pick(WIDE, k4, 7), s.tall = pick(TALL, k4, 7), s.iw = many(s.wide), s.ih = many(s.tall), s.along = pick(ALONG, k4, 7);
   s.cr = wave(s, lean + 16384), s.sr = wave(s, lean), s.ax = (line * (wave(s, way + 16384) >> 2)) >> 12, s.ay = (line * (wave(s, way) >> 2)) >> 12;
-  s.push = imul(k[1] + k[2], PUSH), s.fine = (40263680 / max(s.far, 6000) | 0) >> 5;
+  s.push = imul(s.run, PUSH), s.fine = (40263680 / max(s.far, 6000) | 0) >> 5;
 }
 // Which lens a place on the sheet is in, 65536 to a lens, and which quarter of it where they are folded, as one number
 function under(s, u, v) {

@@ -52,7 +52,7 @@ constexpr int32_t LOW_[4] = {-256, 0, -256, -256}, HIGH_[4] = {256, 1024, 768, 2
 
 float liftK = 0.0f, edgeK = 2.0f, curlK = 0.0f, shapeK = 0.06f;  // where the Lab opens them
 
-static int32_t sine[257], sum[2050][2], k_[4];
+static int32_t sine[257], sum[2050][2], k_[4], run_;
 static uint32_t one_[1025];
 static uint32_t ink[512][2];
 static int32_t us_ = 0, swell_ = 0, way_ = 0, lean_ = 0, age = 0;
@@ -90,6 +90,7 @@ void setup() {
   }
   us_ = 0, slid = 0, age = 0, first = true, ask = false;
   for (int32_t i = 0; i < 4; i++) k_[i] = 0;
+  run_ = 0;
   swell_ = 45056 + (int32_t)(esp_random() >> 19);  // it opens with a large lens lying low in the middle and a light just come up in it
   way_ = (int32_t)(esp_random() >> 16);
   lean_ = (int32_t)(esp_random() >> 16);
@@ -98,6 +99,7 @@ void setup() {
 
 static void step(const int32_t* want) {
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d / 8, top = (HIGH_[i] - LOW_[i]) >> 7; k_[i] += clip(e ? e : d > 0 ? 1 : d < 0 ? -1 : 0, -top, top); }  // two seconds from end to end at the fastest, so that a hand going to and fro does not make it flash
+  run_ += clip(k_[1] + k_[2] - run_, -5, 5);  // and three for how far the lights have run on
   swell_ = (swell_ + 95) & 65535, way_ = (way_ + 23) & 65535, lean_ = (lean_ + 17) & 65535, ph += (uint32_t)DRIFT;
   slid += (uint32_t)((SLIDE * many(pick(WIDE, k_[3] + 256, 7))) >> 14);
   if (age) age = age < 200 ? age + 1 : 0;
@@ -113,7 +115,7 @@ void update(float dt, const InputFrame& input) {
     want[i] = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), LOW_[i], HIGH_[i]);
     if (first) k_[i] = want[i];
   }
-  first = false;
+  if (first) first = false, run_ = k_[1] + k_[2];
   if (input.btnPressed[0]) ask = true;
   us_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   while (us_ >= STEP) us_ -= STEP, step(want);
@@ -201,7 +203,7 @@ void draw() {
   far = pick(FAR_, k1, 7), high = pick(SWELL, k1, 7), rim = pick(RIM, k2, 8), base = pick(BASE_, k2, 8), fold = pick(FOLD, k2, 8), tip = pick(TIP, k2, 8);
   cx = pick(ROUND_, k3, 8), cy = pick(SADDLE, k3, 8), wide = pick(WIDE, k4, 7), tall = pick(TALL, k4, 7), iw = many(wide), ih = many(tall), strong = pick(ALONG, k4, 7);
   cr = wave(lean + 16384), sr = wave(lean), ax = (line * (wave(way + 16384) >> 2)) >> 12, ay = (line * (wave(way) >> 2)) >> 12;
-  push = (ph >> 15) + (uint32_t)((k_[1] + k_[2]) * PUSH), fine = (40263680 / most(far, 6000)) >> 5;
+  push = (ph >> 15) + (uint32_t)(run_ * PUSH), fine = (40263680 / most(far, 6000)) >> 5;
   const uint32_t side = fold ? 32768 : 65536;
   now.name = ~name_[0][0];
   for (int32_t n = 0; n < 17; n++) under(n, 0);
