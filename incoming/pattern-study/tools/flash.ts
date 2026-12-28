@@ -25,8 +25,8 @@ const AREA = 1 / 8;
 
 const linear = Array.from({ length: 256 }, (_, v) => ((v / 255) * 100 <= 8 ? (v / 255) * 100 / 903.3 : (((v / 255) * 100 + 16) / 116) ** 3));
 
-/** The largest share of the panel that flashes more than three times within one second, and when that second ends. */
-export function flashing(pattern: Pattern, knobs: number[], seconds: number, presses: [number, number][] = []): { share: number; at: number } {
+/** The largest share of the panel that flashes more than three times within one second, and when that second ends. `turn` moves the knobs in the array it was given while the run lasts. */
+export function flashing(pattern: Pattern, knobs: number[], seconds: number, presses: [number, number][] = [], turn?: (t: number) => void): { share: number; at: number } {
   const n = pattern.matrix.width * pattern.matrix.height;
   // Two readings an LED: its luminance, and how far it is into saturated red. Each keeps the last turning point and which way it is going.
   const turned = [new Float32Array(n).fill(-1), new Float32Array(n).fill(-1)];
@@ -64,11 +64,15 @@ export function flashing(pattern: Pattern, knobs: number[], seconds: number, pre
         if (flashes) over++;
       }
       if (over / n > worst.share) worst = { share: over / n, at: t };
+      turn?.(t);
     },
   });
   if (result.error) throw new Error(`${pattern.slug} throws: ${result.error.split("\n")[0]}`);
   return worst;
 }
+
+const flashes = (where: string, { share, at }: { share: number; at: number }) =>
+  share > AREA ? [`flashes: ${where}, ${(share * 100).toFixed(0)}% of the panel goes bright and dark more than ${MOST} times in the second before ${at.toFixed(1)} s, over ${AREA * 100}%`] : [];
 
 /** At the opening, with each knob at either end, with all of them there, and after a tap on each knob. */
 export function flashProblems(pattern: Pattern): string[] {
@@ -82,8 +86,23 @@ export function flashProblems(pattern: Pattern): string[] {
       (["min", "max"] as const).map((end): [string, number[], number] => [`with K${k + 1} ${knob.name} at its ${end === "min" ? "minimum" : "maximum"}`, start.map((v, i) => (i === k ? knob[end] : v)), 6]),
     ),
   ];
-  return looks.flatMap(([where, at, seconds, presses]) => {
-    const { share, at: t } = flashing(pattern, [...at], seconds, presses);
-    return share > AREA ? [`flashes: ${where}, ${(share * 100).toFixed(0)}% of the panel goes bright and dark more than ${MOST} times in the second before ${t.toFixed(1)} s, over ${AREA * 100}%`] : [];
+  return looks.flatMap(([where, at, seconds, presses]) => flashes(where, flashing(pattern, [...at], seconds, presses)));
+}
+
+/**
+ * While a hand turns each knob from one end to the other in four seconds, and
+ * back. A knob that changes the picture a great deal can pass flashProblems at
+ * both ends and still run a grating past the eye on the way. work.ts holds a
+ * piece to this; study.ts does not, so that the patterns there already stand.
+ */
+export function turningProblems(pattern: Pattern): string[] {
+  return pattern.knobs.flatMap(({ name, min, max }, k) => {
+    const hand = pattern.start.map((v, i) => (i === k ? min : v));
+    const worst = flashing(pattern, hand, 12, [], (t) => {
+      const up = Math.min(1, Math.max(0, (t - 2) / 4));
+      const down = Math.min(1, Math.max(0, (t - 7) / 4));
+      hand[k] = min + (max - min) * (up - down);
+    });
+    return flashes(`while K${k + 1} ${name} is turned`, worst);
   });
 }
