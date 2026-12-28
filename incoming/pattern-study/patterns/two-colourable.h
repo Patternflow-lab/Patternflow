@@ -41,7 +41,7 @@ constexpr uint8_t LIGHT[5][36] = {  // two lamps, and each from nothing to its h
   {0, 0, 0, 46, 0, 34, 150, 0, 76, 240, 40, 110, 255, 150, 170, 255, 240, 236, 0, 0, 0, 0, 20, 40, 0, 74, 110, 60, 160, 200, 170, 232, 246, 250, 255, 255},
   {0, 0, 0, 14, 14, 18, 60, 60, 66, 130, 130, 134, 210, 210, 210, 255, 255, 250, 0, 0, 0, 14, 14, 18, 60, 60, 66, 130, 130, 134, 210, 210, 210, 255, 255, 250},
 };
-constexpr int32_t LEAN[8] = {1450, 1770, 1210, 1610, 1350, 1900, 1150, 0}, SLIDE[8] = {2110, 1670, 2460, 1890, 2650, 1780, 2250, 0}, RUN[8] = {2210, -2690, 3010, -2030, 2470, -3190, 2830, 2600};  // how fast each curve leans, slides, and runs along itself, all different, so no picture comes round again
+constexpr int32_t LEAN[8] = {1450, 1770, 1210, 1610, 1350, 1900, 1150, 0}, SLIDE[8] = {2110, 1670, 2460, 1890, 2650, 1780, 2250, 0}, RUN[8] = {2210, -2690, 3010, -2030, 2470, -3190, 2830, 2600};  // how fast each curve leans and slides and runs along itself, all different, so no picture comes round again
 constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256};
 
 float crossK = 0.0f, curvesK = 2.0f, bendK = 0.0f, tintK = 0.06f;  // where the Lab opens them
