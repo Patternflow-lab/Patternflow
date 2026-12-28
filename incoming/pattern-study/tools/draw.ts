@@ -11,14 +11,20 @@
  * smooth shape on black. A card names a technique, a layout, a force, a ground
  * and the one thing that hits in the first second, and leaves the rest open.
  *
+ * On 28 December the creator called the nineteen patterns after that childish.
+ * They were a wine glass, a balloon, a shoe, flowers and toy blocks on flat
+ * bright paper, and cards that named a ball, a cube, a sheet of paper or the sun
+ * had pointed that way. A card names a phenomenon now, something light or
+ * numbers do, and never a thing.
+ *
  * A card is out while one of the ten newest patterns has its technique or its
  * layout, and a smooth curve on black is out while one of the ten is another.
  * Of the cards left, the ones used least go first, and among those the one least
  * like the last three patterns in force, ground and hit. The round's number
  * settles what is still even, so a round gets the same card on every machine.
  *
- * A pattern made from a card says so on a "// Card:" line. For the patterns
- * from before the deck, `before` says what they were. One that has neither
+ * A pattern made from a card says so on a "// Card:" line. For the last ten
+ * from before this deck, `before` says what they were. One that has neither
  * keeps no card out.
  */
 import fs from "node:fs";
@@ -82,7 +88,8 @@ export function deckProblems(): string[] {
 function check() {
   const problems = deckProblems();
   const past: Past[] = [...before];
-  for (let r = 729; r < 1129; r++) {
+  const first = Math.max(...before.map((b) => b.round)) + 1;
+  for (let r = first; r < first + 400; r++) {
     const card = next(cards, past, r);
     if (past.slice(-BACK).some((p) => p.tech === card.tech || p.layout === card.layout)) problems.push(`round ${r} is dealt ${card.id}, and one of the ten before has its technique or its layout`);
     past.push(card);
