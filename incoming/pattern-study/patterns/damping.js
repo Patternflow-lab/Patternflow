@@ -36,7 +36,7 @@ const sine = (s, a) => s.sin[(a >> 6) & 1023]; // 65536 is a turn
 const next = (s, n) => { s.seed ^= s.seed << 13, s.seed ^= s.seed >>> 17, s.seed ^= s.seed << 5; return (s.seed >>> 8) % n; };
 export function setup(params) {
   const s = params.st = {
-    acc: 0, ms: 0, k: ints(4), first: 1, lit: -1, seed: 1, since: 0, old: 0, step: 0, sin: ints(1024),
+    acc: 0, ms: 0, k: ints(4), first: 1, lit: -1, seed: 1, since: 0, old: 0, want: 0, step: 0, sin: ints(1024),
     M: new Uint8Array(T * T), P: new Int8Array(T * T), Q: new Int8Array(T * T), // a tile of grain, and how it turns into another
     now: new Uint8Array((T + 1) * (H + 1)), // tonight's grain, its first row and column once more at the end
     tint: new Uint8Array(33 * 128 * 3), vx: ints(GX * GY), vy: ints(GX * GY), far: ints(GX * GY), beam: ints(GX * GY),
@@ -86,14 +86,15 @@ export function update(dt, input, params) {
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   const d = div(s.acc, 1000);
   s.acc -= d * 1000, s.ms = (s.ms + d) | 0, s.since += d;
-  if (s.since > 6400 || (s.since > 920 && input && input.btnPressed && input.btnPressed[0])) strike(s);
+  if (input && input.btnPressed && input.btnPressed[0]) s.want = 1; // a tap that comes too soon waits for its turn, so no LED changes its light twice in a second
+  if (s.since > 6400 || (s.want && s.since > 1280)) s.want = 0, strike(s);
 }
 function light(s) {
   const l = Math.min(3, s.k[3] >> 6), f = clip((s.k[3] * 4 - l * 256 - 112) * 8, 0, 256), ink = ints(75), full = ints(128);
   for (let i = 0; i < 75; i++) ink[i] = (INK[l * 75 + i] * (256 - f) + INK[l * 75 + 75 + i] * f) >> 8;
   for (let i = 0, e = 65536 << 8; i < 128; i++, e -= div(e, 53)) full[i] = 256 - (e >> 16);
   for (let m = 0; m < 33; m++) { // 16 stands still
-    const w = m * 32, a = Math.min(3, w >> 8) * 15, b = w - Math.min(3, w >> 8) * 256, plain = clip(Math.abs(w - 512) * 3 - 640, 0, 400); // how far it swings, and how nearly the threads have run into one colour
+    const w = m * 32, a = Math.min(3, w >> 8) * 15, b = w - Math.min(3, w >> 8) * 256, plain = clip(Math.abs(w - 512) * 3 - 640, 0, 470); // how far it swings, and how nearly the threads have run into one colour
     for (let i = 0; i < 128; i++) { // 48 is the mean
       const q = full[48 + div((i - 48) * (768 - plain), 768)];
       let j = 0;

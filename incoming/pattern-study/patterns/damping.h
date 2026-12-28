@@ -54,7 +54,7 @@ static uint8_t* tile = nullptr;  // a tile of grain and how it turns into anothe
 static uint8_t now_[(H_ + 1) * (T_ + 1)];  // tonight's grain, its first row and column once more at the end
 static uint8_t tint[33][128][3];
 static int16_t sin_[1024], vx[GY * GX], vy[GY * GX], far_[GY * GX], beam[GY * GX];
-static int32_t to_[3], from_[3], way[2], k_[4], since = 0, old = 0, step = 0;
+static int32_t to_[3], from_[3], way[2], k_[4], since = 0, old = 0, step = 0, want = 0;
 static uint32_t ms = 0, seed = 1;
 static int32_t acc = 0, lit = -1;
 static bool first = true;
@@ -123,7 +123,7 @@ void setup() {
   if (tile) grain();
   for (int32_t i = 0; i < 2; i++) way[i] = next(65536);
   to_[0] = to_[1] = to_[2] = 0;
-  acc = 0, lit = -1, first = true, since = 0, old = 0;
+  acc = 0, lit = -1, first = true, since = 0, old = 0, want = 0;
   ms = (uint32_t)next(1000000);
   strike(), strike(), since = 600;
   if (tile) for (step = 0; step < 4; step++) boil();
@@ -142,7 +142,8 @@ void update(float dt, const InputFrame& input) {
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   const int32_t d = acc / 1000;
   acc -= d * 1000, ms += (uint32_t)d, since += d;
-  if (since > 6400 || (since > 920 && input.btnPressed[0])) strike();
+  if (input.btnPressed[0]) want = 1;  // a tap that comes too soon waits for its turn, so no LED changes its light twice in a second
+  if (since > 6400 || (want && since > 1280)) want = 0, strike();
 }
 
 static void light() {
@@ -151,7 +152,7 @@ static void light() {
   for (int32_t i = 0; i < 75; i++) ink[i] = (INK[l][i] * (256 - f) + INK[l + 1][i] * f) >> 8;
   for (int32_t i = 0, e = 65536 << 8; i < 128; i++, e -= e / 53) full[i] = 256 - (e >> 16);
   for (int32_t m = 0; m < 33; m++) {  // 16 stands still
-    const int32_t w = m * 32, n = least(3, w >> 8), a = n * 15, b = w - n * 256, plain = clip(abs(w - 512) * 3 - 640, 0, 400);  // how far it swings, and how nearly the threads have run into one colour
+    const int32_t w = m * 32, n = least(3, w >> 8), a = n * 15, b = w - n * 256, plain = clip(abs(w - 512) * 3 - 640, 0, 470);  // how far it swings, and how nearly the threads have run into one colour
     for (int32_t i = 0; i < 128; i++) {  // 48 is the mean
       const int32_t q = full[48 + (i - 48) * (768 - plain) / 768];
       int32_t j = 0;
