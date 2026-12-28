@@ -201,7 +201,7 @@ static inline void cover(int32_t y, int32_t x1, int32_t x2) {  // from x1 up to 
   else if (x2 - x1 > t - f) from_[y] = (uint8_t)x1, to_[y] = (uint8_t)x2;
 }
 static inline int32_t span(int32_t p, int32_t q, int32_t e) { return most_(0, least(q, e + 64) - most_(p, e)); }  // how much of the LED at e is between p and q
-// Paints shape a behind everything so far, in c, and what shape b covers of it in d.
+// Paints shape a in c behind everything so far. What shape b covers of it is painted in d.
 static void lay(const Shape& a, uint32_t c, const Shape* b, uint32_t d) {
   const int32_t *const al = ends[a.l], *const ar = ends[a.r], *const bl = b ? ends[b->l] : al, *const br = b ? ends[b->r] : al;
   const int32_t atop = a.top, aend = a.end, btop = b ? b->top : 0, bend = b ? b->end : 0;

@@ -161,7 +161,7 @@ function cover(s, y, x1, x2) { // from x1 up to x2 this row is done with
   else if (x2 - x1 > t - f) from[y] = x1, to[y] = x2;
 }
 const times = (c, f) => ((((c & 0xff00ff) * f >>> 8) & 0xff00ff) | (((c & 0xff00) * f >>> 8) & 0xff00)); // f of 256 of a colour
-// Paints shape a behind everything so far, in c, and what shape b covers of it in d. An LED is its colour so far and,
+// Paints shape a in c behind everything so far. What shape b covers of it is painted in d. An LED is its colour so far and,
 // in the top byte, how much of it is taken.
 function lay(s, a, c, b, d) {
   const { out, from, to } = s, al = s.ends[a.l], ar = s.ends[a.r], bl = b && s.ends[b.l], br = b && s.ends[b.r], cx = c & 0xff00ff, cg = c & 0xff00, dx = d & 0xff00ff, dg = d & 0xff00;
