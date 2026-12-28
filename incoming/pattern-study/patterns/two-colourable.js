@@ -26,7 +26,7 @@ const LIGHT = [ // two lamps, and each from nothing to its hottest
   0, 0, 0, 46, 0, 34, 150, 0, 76, 240, 40, 110, 255, 150, 170, 255, 240, 236, 0, 0, 0, 0, 20, 40, 0, 74, 110, 60, 160, 200, 170, 232, 246, 250, 255, 255,
   0, 0, 0, 14, 14, 18, 60, 60, 66, 130, 130, 134, 210, 210, 210, 255, 255, 250, 0, 0, 0, 14, 14, 18, 60, 60, 66, 130, 130, 134, 210, 210, 210, 255, 255, 250,
 ];
-const LEAN = [1970, 2370, 1640, 2170, 1810, 2560, 1540, 0], SLIDE = [3090, 2470, 3630, 2780, 3900, 2630, 3320, 0], RUN = [2210, -2690, 3010, -2030, 2470, -3190, 2830, 2600]; // how fast each curve leans, slides, and runs along itself, all different, so no picture comes round again
+const LEAN = [1570, 1900, 1310, 1740, 1450, 2050, 1230, 0], SLIDE = [2230, 1780, 2610, 2000, 2810, 1890, 2390, 0], RUN = [2210, -2690, 3010, -2030, 2470, -3190, 2830, 2600]; // how fast each curve leans, slides, and runs along itself, all different, so no picture comes round again
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
@@ -35,11 +35,12 @@ const ease = (v) => (v * v * (768 - 2 * v)) >> 16;
 const turn = (s, rate) => Math.imul(s.ms, rate) >>> 8; // 65536 is a turn. It comes round without a seam
 const sine = (s, a) => { const i = (a >> 6) & 1023, v = s.sin[i]; return v + (((s.sin[(i + 1) & 1023] - v) * (a & 63)) >> 6); }; // 16384 is one
 export function setup(params) {
-  const s = params.st = { acc: 0, ms: 0, k: ints(4), first: 1, lit: -1, hush: 9999, over: 0, taps: 0, sin: ints(1024), seed: ints(32), glow: ints(2048), level: ints(128), one: ints(1024), two: ints(1024), at: ints(MOST), cs: ints(MOST), sn: ints(MOST), sway: ints(MOST), beat: ints(MOST), hour: ints(MOST), power: ints(MOST), d: ints(MOST), go: ints(MOST), who: ints(MOST), down: ints(MOST), tilt: ints(MOST), knot: ints(MOST * COLS), next: ints(MOST * COLS), shine: ints(MOST * COLS), soon: ints(MOST * COLS) };
+  const s = params.st = { acc: 0, ms: 0, k: ints(4), first: 1, lit: -1, hush: 9999, over: 0, taps: 0, sin: ints(1024), seed: ints(32), glow: ints(2048), level: ints(128), one: ints(1024), two: ints(1024), at: ints(MOST), cs: ints(MOST), sn: ints(MOST), sway: ints(MOST), beat: ints(MOST), hour: ints(MOST), run: ints(MOST), power: ints(MOST), d: ints(MOST), go: ints(MOST), who: ints(MOST), down: ints(MOST), tilt: ints(MOST), knot: ints(MOST * COLS), next: ints(MOST * COLS), shine: ints(MOST * COLS), soon: ints(MOST * COLS) };
   for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[(1024 - i) & 1023] = -v; }
   for (let i = 0; i < 2048; i++) s.glow[i] = div(4096 * 88, 88 + i); // sixteen to an LED. Half gone five and a half LEDs away
   for (let i = 0; i < 128; i++) { const v = 65536 + i * i * 64; let r = 256; while (r * r < v) r++; s.level[i] = div(65536, r); } // how much nearer a steep curve is than it looks, by its slope in thirty-seconds
   for (let i = 0; i < 32; i++) s.seed[i] = Math.floor(Math.random() * 4294967296) >>> 16;
+  for (let i = 0; i < MOST; i++) s.run[i] = s.seed[17 + i] << 8;
 }
 export function update(dt, input, params) {
   if (!params.st) setup(params);
@@ -49,6 +50,8 @@ export function update(dt, input, params) {
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   const d = div(s.acc, 1000);
   s.acc -= d * 1000, s.ms = (s.ms + d) | 0;
+  const near = Math.max(0, -s.k[0]);
+  for (let i = 0; i < MOST; i++) s.run[i] += d * (RUN[i] + (((RUN[0] - RUN[i]) * near) >> 8) + ((sine(s, (s.run[0] >> 8) - (s.run[i] >> 8)) * near) >> 9)); // each at its own pace, but the less they cross the harder the first one pulls the rest into step
   if (s.hush < 1800) { s.hush += d; if (s.hush >= 1800) s.hush = 9999, s.over ^= 1; } // it is off the panel, and what it turned over stays so
   else if (input && input.btnPressed && input.btnPressed[0]) s.hush = 0, s.taps++;
 }
@@ -67,19 +70,19 @@ function lay(s) { // where the curves are now
   for (let i = 0; i < n; i++) {
     const spread = i * 25033 - ((i * 25033 + 16384) & ~32767), lean = (sine(s, turn(s, LEAN[i]) + s.seed[1 + i]) * 5200) >> 14; // a golden turn on from the last, and leaning
     const way = base + spread + lean - (((spread + lean) * near) >> 8), c = sine(s, way + 16384), q = sine(s, way), reach = 5200 + ((Math.abs(q) * 5600) >> 14);
-    const slid = (sine(s, turn(s, SLIDE[i]) + s.seed[9 + i]) * reach) >> 14, rank = (i * 2 - n + 1) * div(12800, n) + (slid >> 2);
+    const slid = (sine(s, turn(s, SLIDE[i]) + s.seed[9 + i]) * reach) >> 14, rank = div((many - 256 - i * 512) * 12800, many) + (slid >> 2);
     let o = slid + (((rank - slid) * near) >> 8) - ((slid * meet * 15) >> 12);
-    if (i === n - 1) o += (((n << 8) - many) * (o < 0 ? -30000 : 30000)) >> 8; // the last one comes in from outside
-    const own = 1500 + ((s.seed[17 + i] * 1700) >> 16), often = 400 + ((s.seed[24 + i] * 260) >> 16), since = turn(s, RUN[i]) + s.seed[17 + i];
+    if (i === n - 1) o -= (((n << 8) - many) * 40000) >> 8; // the last one waits outside, and all of the panel is on its lit side
+    const own = 1500 + ((s.seed[17 + i] * 1700) >> 16), often = 400 + ((s.seed[24 + i] * 260) >> 16);
     s.cs[i] = c, s.sn[i] = q;
-    s.sway[i] = ((own + (((2300 - own) * near) >> 8)) * bend) >> 8, s.beat[i] = often + (((500 - often) * near) >> 8), s.hour[i] = since - ((((since & 65535) - (turn(s, RUN[0]) & 65535)) * near) >> 8);
+    s.sway[i] = ((own + (((2300 - own) * near) >> 8)) * bend) >> 8, s.beat[i] = often + (((500 - often) * near) >> 8), s.hour[i] = s.run[i] >> 8;
     s.at[i] = o - ((((s.sway[i] * sine(s, s.hour[i])) >> 14) * meet) >> 8);
-    const lead = (sine(s, turn(s, 1650) + div(i * 65536, n)) + 16384) >> 1; // the lead goes round
+    const lead = (sine(s, turn(s, 1650) + div(i * 16777216, many)) + 16384) >> 1; // the lead goes round
     s.power[i] = 116 + ((((lead * lead) >> 14) * 420) >> 14);
   }
   if (s.hush < 1800) { // the one a tap sends across
     const way = s.seed[8] + s.taps * 25033, t = div(s.hush * 256, 1800);
-    s.cs[n] = sine(s, way + 16384), s.sn[n] = sine(s, way), s.at[n] = (t - 128) * 220, s.sway[n] = (2300 * bend) >> 8, s.beat[n] = 480, s.hour[n] = turn(s, RUN[7]), s.power[n] = ease(clip(Math.min(t, 256 - t) * 6, 0, 256)) + (ease(clip(Math.min(t, 256 - t) * 6, 0, 256)) >> 1);
+    s.cs[n] = sine(s, way + 16384), s.sn[n] = sine(s, way), s.at[n] = (t - 128) * 220, s.sway[n] = (2300 * bend) >> 8, s.beat[n] = 480, s.hour[n] = s.run[7] >> 8, s.power[n] = ease(clip(Math.min(t, 256 - t) * 6, 0, 256)) + (ease(clip(Math.min(t, 256 - t) * 6, 0, 256)) >> 1);
     return n + 1;
   }
   return n;

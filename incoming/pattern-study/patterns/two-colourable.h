@@ -41,12 +41,12 @@ constexpr uint8_t LIGHT[5][36] = {  // two lamps, and each from nothing to its h
   {0, 0, 0, 46, 0, 34, 150, 0, 76, 240, 40, 110, 255, 150, 170, 255, 240, 236, 0, 0, 0, 0, 20, 40, 0, 74, 110, 60, 160, 200, 170, 232, 246, 250, 255, 255},
   {0, 0, 0, 14, 14, 18, 60, 60, 66, 130, 130, 134, 210, 210, 210, 255, 255, 250, 0, 0, 0, 14, 14, 18, 60, 60, 66, 130, 130, 134, 210, 210, 210, 255, 255, 250},
 };
-constexpr int32_t LEAN[8] = {1970, 2370, 1640, 2170, 1810, 2560, 1540, 0}, SLIDE[8] = {3090, 2470, 3630, 2780, 3900, 2630, 3320, 0}, RUN[8] = {2210, -2690, 3010, -2030, 2470, -3190, 2830, 2600};  // how fast each curve leans, slides, and runs along itself, all different, so no picture comes round again
+constexpr int32_t LEAN[8] = {1570, 1900, 1310, 1740, 1450, 2050, 1230, 0}, SLIDE[8] = {2230, 1780, 2610, 2000, 2810, 1890, 2390, 0}, RUN[8] = {2210, -2690, 3010, -2030, 2470, -3190, 2830, 2600};  // how fast each curve leans, slides, and runs along itself, all different, so no picture comes round again
 constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256};
 
 float crossK = 0.0f, curvesK = 2.0f, bendK = 0.0f, tintK = 0.06f;  // where the Lab opens them
 
-static uint32_t one_[1024], two_[1024], ms = 0;
+static uint32_t one_[1024], two_[1024], run[MOST], ms = 0;
 static uint16_t glow[2048], seed[32], level[128];
 static int16_t sin_[1024];
 static int32_t k_[4], at[MOST], cs[MOST], sn[MOST], sway[MOST], beat[MOST], hour[MOST], power[MOST], acc = 0, lit_ = -1, hush = 9999, taps = 0;
@@ -66,6 +66,7 @@ void setup() {
   for (int32_t i = 0; i < 2048; i++) glow[i] = (uint16_t)(4096 * 88 / (88 + i));  // sixteen to an LED. Half gone five and a half LEDs away
   for (int32_t i = 0; i < 128; i++) { const int32_t v = 65536 + i * i * 64; int32_t r = 256; while (r * r < v) r++; level[i] = (uint16_t)(65536 / r); }  // how much nearer a steep curve is than it looks, by its slope in thirty-seconds
   for (int32_t i = 0; i < 32; i++) seed[i] = (uint16_t)(esp_random() >> 16);
+  for (int32_t i = 0; i < MOST; i++) run[i] = (uint32_t)seed[17 + i] << 8;
   ms = 0, acc = 0, lit_ = -1, hush = 9999, taps = 0, first = true, over = false;
 }
 void update(float dt, const InputFrame& input) {
@@ -80,6 +81,8 @@ void update(float dt, const InputFrame& input) {
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   const int32_t d = acc / 1000;
   acc -= d * 1000, ms += (uint32_t)d;
+  const int32_t near = most_(0, -k_[0]);
+  for (int32_t i = 0; i < MOST; i++) run[i] += (uint32_t)(d * (RUN[i] + (((RUN[0] - RUN[i]) * near) >> 8) + ((sine(((int32_t)run[0] >> 8) - ((int32_t)run[i] >> 8)) * near) >> 9)));  // each at its own pace, but the less they cross the harder the first one pulls the rest into step
   if (hush < 1800) { hush += d; if (hush >= 1800) hush = 9999, over = !over; }  // it is off the panel, and what it turned over stays so
   else if (input.btnPressed[0]) hush = 0, taps++;
 }
@@ -101,19 +104,19 @@ static int32_t lay() {  // where the curves are now
   for (int32_t i = 0; i < n; i++) {
     const int32_t spread = i * 25033 - ((i * 25033 + 16384) & ~32767), lean = (sine(turn(LEAN[i]) + (int32_t)seed[1 + i]) * 5200) >> 14;  // a golden turn on from the last, and leaning
     const int32_t way = base + spread + lean - (((spread + lean) * near) >> 8), c = sine(way + 16384), q = sine(way), reach = 5200 + ((mag(q) * 5600) >> 14);
-    const int32_t slid = (sine(turn(SLIDE[i]) + (int32_t)seed[9 + i]) * reach) >> 14, rank = (i * 2 - n + 1) * (12800) / n + (slid >> 2);
+    const int32_t slid = (sine(turn(SLIDE[i]) + (int32_t)seed[9 + i]) * reach) >> 14, rank = ((many - 256 - i * 512) * 12800) / many + (slid >> 2);
     int32_t o = slid + (((rank - slid) * near) >> 8) - ((slid * meet * 15) >> 12);
-    if (i == n - 1) o += (((n << 8) - many) * (o < 0 ? -30000 : 30000)) >> 8;  // the last one comes in from outside
-    const int32_t own = 1500 + (((int32_t)seed[17 + i] * 1700) >> 16), often = 400 + (((int32_t)seed[24 + i] * 260) >> 16), since = turn(RUN[i]) + (int32_t)seed[17 + i];
+    if (i == n - 1) o -= (((n << 8) - many) * 40000) >> 8;  // the last one waits outside, and all of the panel is on its lit side
+    const int32_t own = 1500 + (((int32_t)seed[17 + i] * 1700) >> 16), often = 400 + (((int32_t)seed[24 + i] * 260) >> 16);
     cs[i] = c, sn[i] = q;
-    sway[i] = ((own + (((2300 - own) * near) >> 8)) * bend) >> 8, beat[i] = often + (((500 - often) * near) >> 8), hour[i] = since - ((((since & 65535) - (turn(RUN[0]) & 65535)) * near) >> 8);
+    sway[i] = ((own + (((2300 - own) * near) >> 8)) * bend) >> 8, beat[i] = often + (((500 - often) * near) >> 8), hour[i] = (int32_t)run[i] >> 8;
     at[i] = o - ((((sway[i] * sine(hour[i])) >> 14) * meet) >> 8);
-    const int32_t lead = (sine(turn(1650) + (i * 65536) / n) + 16384) >> 1;  // the lead goes round
+    const int32_t lead = (sine(turn(1650) + (i * 16777216) / many) + 16384) >> 1;  // the lead goes round
     power[i] = 116 + ((((lead * lead) >> 14) * 420) >> 14);
   }
   if (hush < 1800) {  // the one a tap sends across
     const int32_t way = (int32_t)seed[8] + taps * 25033, t = (hush * 256) / 1800;
-    cs[n] = sine(way + 16384), sn[n] = sine(way), at[n] = (t - 128) * 220, sway[n] = (2300 * bend) >> 8, beat[n] = 480, hour[n] = turn(RUN[7]), power[n] = ease(clip(least(t, 256 - t) * 6, 0, 256)) + (ease(clip(least(t, 256 - t) * 6, 0, 256)) >> 1);
+    cs[n] = sine(way + 16384), sn[n] = sine(way), at[n] = (t - 128) * 220, sway[n] = (2300 * bend) >> 8, beat[n] = 480, hour[n] = (int32_t)run[7] >> 8, power[n] = ease(clip(least(t, 256 - t) * 6, 0, 256)) + (ease(clip(least(t, 256 - t) * 6, 0, 256)) >> 1);
     return n + 1;
   }
   return n;
