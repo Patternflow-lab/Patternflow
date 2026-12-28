@@ -13,7 +13,7 @@
 // Buttons: K1 tap lets the cut that holds the most go now, and it sets off the others
 //
 // Knob 1: how well the cuts hold. All the way down they hardly do, so the layers lie straight, broken clean at every cut, and slip by a little every second or two. All the way up nothing gives until the layers have bent into long curves over the whole panel
-// Knob 2: how many layers there are, from two or three that fill the panel to forty fine ones
+// Knob 2: how many layers there are, from five or six broad ones to about forty fine ones
 // Knob 3: which way the layers lie. From one end to the other they turn half way round
 // Knob 4: the light, from still to breaking. Ultramarine to ice, violet to rose, silver, petrol to pale lemon, and gold
 //
