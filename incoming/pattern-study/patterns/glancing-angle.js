@@ -1,6 +1,6 @@
 // @matrix 64x128
 // @knobs Lamps=-1..1, Graze=0..4, Soak=-1..1, Tint=0..1
-const W = 64, H = 128, R = 176, OPEN = 14, FLY = 256, SHOW = 5, FAST = 150;
+const W = 64, H = 128, R = 176, OPEN = 14, FLY = 256, SHOW = 5, FAST = 150, SWEEP = 6, DIM = 58;
 const LIGHT = [
   0,0,0, 38,30,58, 146,132,142, 236,222,204, 255,250,238,   0,0,0, 92,0,14, 236,14,14, 255,104,58, 255,228,206,
   0,0,0, 78,0,44, 214,8,92, 255,96,132, 255,232,226,   0,0,0, 4,30,54, 20,112,168, 130,208,236, 240,252,255,
@@ -10,26 +10,26 @@ const LIGHT = [
 ];
 const STOP = [0, 70, 150, 212, 255];
 const GRAZE = [300, 760, 1700, 2500, 3600];
-const LEAN = [-190, 60, 240, 440];
+const LEAN = [-430, 340, -120];
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const draw16 = (s) => { s.dice = (Math.imul(s.dice, 1664525) + 1013904223) >>> 0; return s.dice >>> 16; };
 export function setup(params) {
-  const s = params.st = { heat: new Uint8Array(W * R), fly: new Int32Array(FLY * 5), at: 0, hue: new Uint8Array(W * R), ink: new Uint8Array(1536), row: new Uint8Array(W * 2), k: new Int32Array(4), first: 1, lit: -1, dice: 0, us: 0, top: R, goal: R * 256, side: 0, lean: 0, soon: 5000, rush: 0, cool: 0, wave: 0, owe: 0 };
+  const s = params.st = { heat: new Uint8Array(W * R), fly: new Int32Array(FLY * 5), at: 0, hue: new Uint8Array(W * R), ink: new Uint8Array(1536), row: new Uint8Array(W * 2), k: new Int32Array(4), first: 1, lit: -1, dice: 0, us: 0, top: R, goal: R * 256, side: 0, lean: 0, turn: 0, since: 0, on: new Int32Array(H), soon: 5000, rush: 0, cool: 0, wave: 0, owe: 0 };
   s.dice = Math.floor(Math.random() * 4294967296) >>> 0;
-  s.side = draw16(s) & 1;
+  s.side = draw16(s) & 1, s.turn = draw16(s) % 3;
   for (let i = 0; i < W; i++) s.heat[i] = 2; // R mod R is row 0
 }
 const cell = (x, y) => (y % R) * W + (x & 63);
 function leg(s) { // the other lamp takes over, from an angle of its own
   s.side ^= 1;
   const r = draw16(s) & 1023;
-  s.lean = LEAN[r & 3] + ((r >> 2) - 128), s.soon = 3600 + r * 5;
+  s.turn = (s.turn + 1) % 3, s.lean = LEAN[s.turn] + (r >> 3) - 64, s.soon = 4200 + r * 4, s.since = 0;
 }
+const duties = (s) => (s.k[0] <= 0 ? (s.side ? 256 + s.k[0] : 0) : s.side ? 256 : s.k[0]); // how much of what comes in is from the second lamp
 function drop(s) {
-  const { heat, hue } = s;
-  const duty = s.k[0] <= 0 ? (s.side ? 256 + s.k[0] : 0) : (s.side ? 256 : s.k[0]);
+  const { heat, hue } = s, duty = duties(s);
   const a = (draw16(s) & 255) < duty ? 1 : 0; // which lamp
   const k = clip(s.k[1] + s.lean, 0, 1024), g = Math.min(3, k >> 8);
   let slope = GRAZE[g] + (((GRAZE[g + 1] - GRAZE[g]) * (k - g * 256)) >> 8);
@@ -63,7 +63,7 @@ function drop(s) {
 }
 function step(s, d) {
   if ((s.soon -= d) < 0) leg(s);
-  const v = s.rush > 0 ? 3600 : 1250; s.rush -= d; // 256ths of a row a millisecond... per 1000
+  const v = s.rush > 0 ? 3000 : 1300; s.rush -= d; // 256ths of a row a millisecond... per 1000
   s.goal += div(d * v, 1000);
   const late = s.goal - s.top * 256;
   s.owe += d * clip(300 + (late >> 1), 0, 1600);
@@ -72,7 +72,9 @@ function step(s, d) {
   s.cool += d * 260; const c = div(s.cool, 1000); s.cool -= c * 1000;
   for (let y = 0; y < 64; y++) { const b = ((s.top + 3 - y) % R) * W; for (let i = b; i < b + W; i++) if (s.heat[i] > 2) s.heat[i] = Math.max(2, s.heat[i] - c); }
   for (let f = 0; f < FLY * 5; f += 5) if (s.fly[f + 4] > 0 && (s.fly[f + 4] -= d) <= 0) s.heat[s.fly[f]] = 255;
-  if (s.wave) { s.wave += d; if (s.wave > 1600) s.wave = 0; }
+  s.since = Math.min(4000, s.since + d); // the light of the lamp that is on goes up the panel, and the other one's goes down behind it
+  const duty = duties(s) << 6;
+  for (let i = 0; i < H && i * SWEEP <= s.since; i++) { const far = duty - s.on[i]; s.on[i] += div(far * d, 420); }
 }
 export function update(dt, input, params) {
   if (!params.st) setup(params);
@@ -81,7 +83,7 @@ export function update(dt, input, params) {
   s.us += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   const d = div(s.us, 1000); s.us -= d * 1000;
   if (first) { for (let i = 0; i < 1100; i++) step(s, 33); s.first = 0; }
-  if (input && input.btnPressed && input.btnPressed[0]) leg(s), s.rush = 1400, s.wave = 1;
+  if (input && input.btnPressed && input.btnPressed[0]) leg(s), s.rush = 1400;
   step(s, d);
 }
 function light(s) {
@@ -91,29 +93,30 @@ function light(s) {
 export function draw(display, params) {
   const s = params.st, { heat, hue, ink, row } = s;
   if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
-  const skin = 222 + ((s.k[2] * (s.k[2] < 0 ? 120 : 15)) >> 8), body = s.k[2] < 0 ? 20 + ((s.k[2] * 20) >> 8) : 20 + ((s.k[2] * 14) >> 8);
+  const skin = 230 + ((s.k[2] * (s.k[2] < 0 ? 120 : 12)) >> 8), body = s.k[2] < 0 ? 20 + ((s.k[2] * 20) >> 8) : 20 + ((s.k[2] * 14) >> 8);
   let a = 0, b = W; row.fill(255);
   const base = s.goal >> 8;
   for (let y = H - 1; y >= 0; y--) {
-    const d = H - 1 - y, yy = base + OPEN - d, far = 256 - ((d * 92) >> 7), ring = s.wave ? clip(70 - Math.abs(d - (s.wave >> 3)) * 5, 0, 70) : 0;
+    const d = H - 1 - y, yy = base + OPEN - d, far = 256 - ((d * 92) >> 7), on = s.on[d] >> 6;
     for (let x = 0; x < W; x++) {
       const z = (yy % R) * W + x, h = yy > s.top + 4 ? 0 : heat[z];
       if (h < 2) {
         row[b + x] = 255;
-        let g = 0, m = 0; for (let u = 1; u < 3 && !g; u++) { const q = ((yy - u + R) % R) * W + x; if (yy - u <= s.top + 4 && heat[q] > 1) g = ((u < 2 ? 62 : 26) * far) >> 8, m = hue[q]; }
+        let g = 0, m = 0; for (let u = 1; u < 3 && !g; u++) { const q = ((yy - u + R) % R) * W + x; if (yy - u <= s.top + 4 && heat[q] > 1) m = hue[q], g = ((u < 2 ? 62 : 26) * far) >> 8, g = (g * (DIM + (((256 - DIM) * (m * on + (255 - m) * (256 - on))) >> 16))) >> 8; }
         const i = g * 3, o = 768 + i;
         display.setPixel(x, y, (ink[i] * (255 - m) + ink[o] * m) >> 8, (ink[i + 1] * (255 - m) + ink[o + 1] * m) >> 8, (ink[i + 2] * (255 - m) + ink[o + 2] * m) >> 8); continue;
       }
       const L = ((row[a + x] * 2 + row[a + ((x + 1) & 63)] + row[a + ((x + 63) & 63)]) >> 2) * skin >> 8;
       row[b + x] = L;
-      let v = ((body + ((L * L) >> 9) + ((L * 148) >> 8)) * far) >> 8; v += (ring * L) >> 7; if (h > v) v = h; if (v > 255) v = 255;
-      const m = hue[z], i = v * 3, o = 768 + i;
+      let v = ((body + ((L * L) >> 9) + ((L * 148) >> 8)) * far) >> 8; const m = hue[z]; v = (v * (DIM + (((256 - DIM) * (m * on + (255 - m) * (256 - on))) >> 16))) >> 8; if (h > v) v = h; if (v > 255) v = 255;
+      const i = v * 3, o = 768 + i;
       display.setPixel(x, y, (ink[i] * (255 - m) + ink[o] * m) >> 8, (ink[i + 1] * (255 - m) + ink[o + 1] * m) >> 8, (ink[i + 2] * (255 - m) + ink[o + 2] * m) >> 8);
     }
     const t = a; a = b, b = t;
   }
-  for (let i = 0; i < FLY; i += SHOW) { // the grains on their way in
-    const f = i * 5, t = s.fly[f + 4]; if (t <= 0) continue;
+  let room = 14;
+  for (let i = 0; i < FLY && room; i += SHOW) { // the grains on their way in
+    const f = i * 5, t = s.fly[f + 4]; if (t <= 0) continue; room--;
     const dy = Math.abs(s.fly[f + 3]), sgn = s.fly[f + 3] > 0 ? 1 : -1;
     for (let q = 0; q < 6; q++) {
       const n = div((t + q * 7) * FAST, 1000), x = ((s.fly[f + 1] >> 8) - sgn * n) & 63, y = H - 1 - (base + OPEN - ((s.fly[f + 2] + n * dy) >> 8));
