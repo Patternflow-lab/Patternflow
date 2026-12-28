@@ -13,13 +13,13 @@
 // Buttons: K1 tap tells the next one at once, and turns it over: what stood out sinks in
 //
 // Knob 1: how many points there are, from one that fills the panel to a crowd
-// Knob 2: how wide a slab is: 16, 22, 28, 36 or 44 LEDs
+// Knob 2: how wide a slab is: 12, 18, 28, 40 or 56 LEDs
 // Knob 3: how the shapes are stretched, from tall and narrow to low and wide
 // Knob 4: the light. Orange and crimson over violet, sky over blue, vermilion over teal, sea green over magenta, and white alone
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
-const W = 64, H = 128, M = 8, UNDER = 48, X = W + 2 * M, Y = H + M + UNDER, N = X * Y; // the panel, the rim round it nobody sees and the deeper one below, and all of it together
-const TICK = 33333, HOLD = 180, FULL = 24, FAR = 9999; // a step in microseconds, 30 a second; the steps from one time to the next; the most points there can be
+const W = 64, H = 128, M = 8, UNDER = 40, X = W + 2 * M, Y = H + M + UNDER, N = X * Y; // the panel, the rim round it nobody sees and the deeper one below, and all of it together
+const HOLD = 6000, FULL = 24, FAR = 9999; // the milliseconds from one time to the next, and the most points there can be
 const LIGHT = [ // the face away from the lamp, the two between, and the one that looks at it. Each has the colour of its foot and the colour of its edge
   24, 0, 110, 84, 14, 236, 110, 0, 90, 230, 0, 88, 170, 10, 20, 255, 105, 0, 255, 84, 0, 255, 242, 208,
   20, 0, 90, 30, 24, 170, 10, 0, 130, 0, 80, 230, 0, 50, 180, 20, 185, 245, 0, 130, 225, 246, 252, 255,
@@ -27,7 +27,8 @@ const LIGHT = [ // the face away from the lamp, the two between, and the one tha
   70, 0, 120, 168, 0, 130, 40, 0, 140, 0, 60, 232, 0, 64, 170, 0, 206, 216, 0, 170, 170, 250, 255, 240,
   10, 10, 18, 40, 42, 54, 20, 20, 32, 92, 94, 108, 44, 46, 60, 172, 172, 178, 90, 92, 104, 255, 255, 250,
 ];
-const WIDE = [16, 22, 28, 36, 44], FOLD = [3, 0, 1, 3, 2, 0]; // how wide a slab can be, and the folds one after the other: squares, diamonds, and 1 and 2 lean one way and the other
+const WIDE = [12, 18, 28, 40, 56], PACE = [70000, 48000, 33333, 28000, 23000]; // how wide a slab can be, and how long a step is then, in microseconds. A slab takes about a second to go by
+const FOLD = [1, 3, 2, 3, 0, 3]; // the folds one after the other: 3 is squares, 0 diamonds, and 1 and 2 lean one way and the other
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
@@ -36,7 +37,7 @@ const random = () => Math.floor(Math.random() * 4294967296);
 const sine = (s, a) => s.sin[(a >> 6) & 1023]; // 65536 is a turn
 const wrap = (d, n) => (d > n >> 1 ? d - n : d < -(n >> 1) ? d + n : d);
 export function setup(params) {
-  const s = params.st = { acc: 0, tapped: 0, k: ints(4), want: ints(4), first: 1, sin: ints(1024), at: new Uint8Array(N), n: 28, t: 0, now: 0, up: 0, fold: 0, told: 0, wait: 60, busy: 0, idle: 0, far: 34, long: 0, sy: 0, go: ints(2), cores: [], tone: ints(81), tint: ints(33 * 64), slope: ints(128), twice: ints(128), high: ints(256), lit: -1 };
+  const s = params.st = { acc: 0, tapped: 0, k: ints(4), want: ints(4), first: 1, sin: ints(1024), at: new Uint8Array(N), n: 28, pace: 33333, t: 0, now: 0, up: 0, fold: 3, told: 0, wait: 2000, busy: 0, idle: 0, far: 34, long: 0, sy: 0, go: ints(2), cores: [], tone: ints(81), tint: ints(33 * 64), slope: ints(128), twice: ints(128), high: ints(256), lit: -1 };
   for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[(1024 - i) & 1023] = -v; }
   for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) { // which of 32 ways a face leans, and 32 is a flat one
     let best = 0, t = 32;
@@ -70,7 +71,7 @@ function tell(s) { // something new to tell. It starts at the points, a little s
 }
 function drift(s) { // the panel looks a little further down
   const A = s.at, n = s.n;
-  if ((s.sy += 51) < 256) return;
+  if ((s.sy += div(s.pace, 980)) < 256) return;
   s.sy -= 256, A.copyWithin(0, X);
   for (let p = N - 2 * X; p < N; p++) { const a = A[p - X], b = A[p - 2 * X]; A[p] = (a ^ b) & 192 ? a : (a & 192) | (((a & 63) + clip(wrap((a & 63) - (b & 63), n), -3, 3) + n) % n); } // a face goes on as it was
   for (const c of s.cores) c.y--;
@@ -78,7 +79,7 @@ function drift(s) { // the panel looks a little further down
 }
 function spread(s) { // whoever has not heard it and stands next to one who has, hears it now, and keeps the time
   if (!s.busy) return;
-  const A = s.at, E = s.now, mark = ((s.t + (s.up ? 0 : 5)) % s.n) | E | s.up, g = s.go, rate = [256 + ((Math.min(0, s.long) * 172) >> 8), 256 - ((Math.max(0, s.long) * 172) >> 8)], ok = [0, 0]; let some = 0;
+  const A = s.at, E = s.now, mark = ((s.t + (s.up ? 0 : 5)) % s.n) | E | s.up, g = s.go, most = Math.min(172, 256 - div(2048, s.n)), rate = [256 + ((Math.min(0, s.long) * most) >> 8), 256 - ((Math.max(0, s.long) * most) >> 8)], ok = [0, 0]; let some = 0;
   for (let i = 0; i < 2; i++) { g[i] += rate[i]; if (g[i] >= 256) g[i] -= 256, ok[i] = 1; }
   const [across, down] = ok, a = across && down && s.fold & 1, b = across && down && s.fold & 2, heard = (p) => !((A[p] ^ E) & 64);
   for (let y = 1; y < Y - 1; y++) for (let x = 1, p = y * X + 1; x < X - 1; x++, p++) {
@@ -93,18 +94,19 @@ function spread(s) { // whoever has not heard it and stands next to one who has,
 }
 function step(s) {
   const A = s.at, n = WIDE[(s.k[1] + 128) >> 8], far = room(s), still = s.k[0] === s.want[0] && s.k[2] === s.want[2];
-  s.t = (s.t + 1) % 11088, s.idle++, drift(s);
+  s.t = (s.t + 1) % 2520, s.idle++, drift(s);
   let again = s.idle > 5 && (n !== s.n || Math.abs(far - s.far) > (still ? 0 : 3) || Math.abs(s.long - s.k[2]) > (still ? 0 : 40));
   if (n !== s.n && again) { // the faces keep their places
     for (let p = 0; p < N; p++) A[p] = (A[p] & 192) | ((s.t + n - div(((s.t + s.n - (A[p] & 63)) % s.n) * n, s.n)) % n);
-    s.n = n;
+    s.n = n, s.pace = PACE[WIDE.indexOf(n)];
   }
   if (far !== s.far && again) {
     const list = s.cores; s.far = far;
     for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length;) if (apart(s, list[i], list[j].x, list[j].y) * 5 < far * 4) list.splice(j, 1); else j++;
     fill(s, M + 4);
   }
-  if (s.tapped || (--s.wait <= 0 && !s.busy) || s.wait < -HOLD) { // every few seconds there is something new, once the last has been all round
+  s.wait -= div(s.pace, 1000);
+  if (s.tapped || (s.wait <= 0 && !s.busy) || s.wait < -HOLD) { // every few seconds there is something new, once the last has been all round
     fill(s, M + H - 14), again = 1, s.wait = HOLD;
     if (!s.tapped) s.told = (s.told + 1) % 9;
     if (s.tapped || s.told % 3 === 0) s.up ^= 128; // and now and then what stood out sinks in
@@ -122,7 +124,7 @@ export function update(dt, input, params) {
   if (input && input.btnPressed && input.btnPressed[0]) s.tapped = 1;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   for (let i = 0; i < 4; i++) { const d = s.want[i] - s.k[i]; s.k[i] += div(d, 6) || Math.sign(d); }
-  while (s.acc >= TICK) s.acc -= TICK, step(s);
+  while (s.acc >= s.pace) s.acc -= s.pace, step(s);
 }
 function light(s) { // the colour of a face for each way it can lean, and up the slab from its foot to its edge
   const l = Math.min(3, s.k[3] >> 6), f = clip((s.k[3] * 4 - l * 256 - 64) * 2, 0, 256), lx = sine(s, 13400 + 16384), ly = sine(s, 13400);
@@ -141,9 +143,9 @@ function light(s) { // the colour of a face for each way it can lean, and up the
   }
 }
 export function draw(display, params) {
-  const s = params.st, A = s.at, n = s.n, part = div(s.acc * 64, TICK);
+  const s = params.st, A = s.at, n = s.n, part = div(s.acc * 64, s.pace);
   if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
-  for (let i = 0; i < 128; i++) s.slope[i] = clip(wrap(i - 64, n), -4, 4), s.twice[i] = clip(wrap(i - 64, n) * 2, -4, 4);
+  for (let i = 0; i < 128; i++) s.slope[i] = clip(wrap(i - 64, n) * 2, -4, 4), s.twice[i] = clip(wrap(i - 64, n) * 4, -4, 4);
   for (let v = 0; v < n; v++) { // how high it stands: how long ago it heard, round and round
     const h = div((((s.t + n - v) % n) * 64 + part) * 63, n * 64);
     s.high[v] = h, s.high[v | 128] = 63 - h;
@@ -154,7 +156,7 @@ export function draw(display, params) {
     return s.slope[(b & 63) - (a & 63) + 64];
   };
   for (let y = 0; y < H; y++) for (let x = 0, p = (y + M) * X + M; x < W; x++, p++) {
-    const v = A[p], i = lean(p, 2 * X) * 9 + lean(p, 2), c = s.tint[s.tone[v & 128 ? 40 + i : 40 - i] * 64 + s.high[v & 191]];
+    const v = A[p], i = lean(p, X) * 9 + lean(p, 1), c = s.tint[s.tone[v & 128 ? 40 + i : 40 - i] * 64 + s.high[v & 191]];
     display.setPixel(x, y, c & 255, (c >> 8) & 255, c >> 16);
   }
 }

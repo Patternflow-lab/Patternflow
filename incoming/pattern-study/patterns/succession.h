@@ -30,8 +30,8 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, M_ = 8, UNDER = 48, X_ = W_ + 2 * M_, Y_ = H_ + M_ + UNDER, N_ = X_ * Y_;  // the panel, the rim round it nobody sees and the deeper one below, and all of it together
-constexpr int32_t TICK = 33333, HOLD = 180, FULL = 24, FAR_ = 9999;  // a step in microseconds, 30 a second; the steps from one time to the next; the most points there can be
+constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, M_ = 8, UNDER = 40, X_ = W_ + 2 * M_, Y_ = H_ + M_ + UNDER, N_ = X_ * Y_;  // the panel, the rim round it nobody sees and the deeper one below, and all of it together
+constexpr int32_t HOLD = 6000, FULL = 24, FAR_ = 9999;  // the milliseconds from one time to the next, and the most points there can be
 constexpr uint8_t LIGHT[5][24] = {  // the face away from the lamp, the two between, and the one that looks at it. Each has the colour of its foot and the colour of its edge
   {24, 0, 110, 84, 14, 236, 110, 0, 90, 230, 0, 88, 170, 10, 20, 255, 105, 0, 255, 84, 0, 255, 242, 208},
   {20, 0, 90, 30, 24, 170, 10, 0, 130, 0, 80, 230, 0, 50, 180, 20, 185, 245, 0, 130, 225, 246, 252, 255},
@@ -39,7 +39,8 @@ constexpr uint8_t LIGHT[5][24] = {  // the face away from the lamp, the two betw
   {70, 0, 120, 168, 0, 130, 40, 0, 140, 0, 60, 232, 0, 64, 170, 0, 206, 216, 0, 170, 170, 250, 255, 240},
   {10, 10, 18, 40, 42, 54, 20, 20, 32, 92, 94, 108, 44, 46, 60, 172, 172, 178, 90, 92, 104, 255, 255, 250},
 };
-constexpr int32_t WIDE[5] = {16, 22, 28, 36, 44}, FOLD[6] = {3, 0, 1, 3, 2, 0};  // how wide a slab can be, and the folds one after the other: squares, diamonds, and 1 and 2 lean one way and the other
+constexpr int32_t WIDE[5] = {12, 18, 28, 40, 56}, PACE[5] = {70000, 48000, 33333, 28000, 23000};  // how wide a slab can be, and how long a step is then, in microseconds. A slab takes about a second to go by
+constexpr int32_t FOLD[6] = {1, 3, 2, 3, 0, 3};  // the folds one after the other: 3 is squares, 0 diamonds, and 1 and 2 lean one way and the other
 constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256};
 constexpr int32_t OPEN[4][2] = {{63, 10}, {-1, 46}, {65, 84}, {0, 124}};  // the first four
 
@@ -53,7 +54,7 @@ static uint32_t tint[33][64];
 static int16_t sin_[1024];
 static uint8_t tone[81], slope[128], twice[128], high[256];
 static int32_t k_[4], want[4], go[2];
-static int32_t acc = 0, n_ = 28, t_ = 0, now_ = 0, up_ = 0, fold = 0, told = 0, wait_ = 60, idle = 0, far_ = 34, long_ = 0, sy = 0, lit = -1;
+static int32_t acc = 0, n_ = 28, pace = 33333, t_ = 0, now_ = 0, up_ = 0, fold = 3, told = 0, wait_ = 2000, idle = 0, far_ = 34, long_ = 0, sy = 0, lit = -1;
 static bool first = true, tapped = false, busy = false;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -83,7 +84,7 @@ static void tell() {  // something new to tell. It starts at the points, a littl
   for (int32_t i = 0; i < some; i++) cores[i].late = 1 + (int32_t)(esp_random() % (uint32_t)n_);
 }
 static void drift() {  // the panel looks a little further down
-  if ((sy += 51) < 256) return;
+  if ((sy += pace / 980) < 256) return;
   sy -= 256, memmove(at, at + X_, N_ - X_);
   for (int32_t p = N_ - 2 * X_; p < N_; p++) {  // a face goes on as it was
     const int32_t a = at[p - X_], b = at[p - 2 * X_];
@@ -97,7 +98,7 @@ static void spread() {  // whoever has not heard it and stands next to one who h
   if (!busy) return;
   const int32_t E = now_;
   const uint8_t mark = (uint8_t)(((t_ + (up_ ? 0 : 5)) % n_) | E | up_);
-  const int32_t rate[2] = {256 + (((long_ < 0 ? long_ : 0) * 172) >> 8), 256 - (((long_ > 0 ? long_ : 0) * 172) >> 8)};
+  const int32_t most = clip(256 - 2048 / n_, 0, 172), rate[2] = {256 + (((long_ < 0 ? long_ : 0) * most) >> 8), 256 - (((long_ > 0 ? long_ : 0) * most) >> 8)};
   bool ok[2] = {false, false}, more = false;
   for (int32_t i = 0; i < 2; i++) { go[i] += rate[i]; if (go[i] >= 256) go[i] -= 256, ok[i] = true; }
   const bool across = ok[0], down = ok[1], a = across && down && (fold & 1), b = across && down && (fold & 2);
@@ -120,13 +121,13 @@ static void spread() {  // whoever has not heard it and stands next to one who h
   busy = more;
 }
 static void step() {
-  const int32_t n = WIDE[(k_[1] + 128) >> 8], far = room();
+  const int32_t wide = (k_[1] + 128) >> 8, n = WIDE[wide], far = room();
   const bool still = k_[0] == want[0] && k_[2] == want[2];
-  t_ = (t_ + 1) % 11088, idle++, drift();
+  t_ = (t_ + 1) % 2520, idle++, drift();
   bool again = idle > 5 && (n != n_ || mag(far - far_) > (still ? 0 : 3) || mag(long_ - k_[2]) > (still ? 0 : 40));
   if (n != n_ && again) {  // the faces keep their places
     for (int32_t p = 0; p < N_; p++) at[p] = (uint8_t)((at[p] & 192) | ((t_ + n - ((t_ + n_ - (at[p] & 63)) % n_) * n / n_) % n));
-    n_ = n;
+    n_ = n, pace = PACE[wide];
   }
   if (far != far_ && again) {
     far_ = far;
@@ -135,7 +136,8 @@ static void step() {
     }
     fill(M_ + 4);
   }
-  if (tapped || (--wait_ <= 0 && !busy) || wait_ < -HOLD) {  // every few seconds there is something new, once the last has been all round
+  wait_ -= pace / 1000;
+  if (tapped || (wait_ <= 0 && !busy) || wait_ < -HOLD) {  // every few seconds there is something new, once the last has been all round
     fill(M_ + H_ - 14), again = true, wait_ = HOLD;
     if (!tapped) told = (told + 1) % 9;
     if (tapped || told % 3 == 0) up_ ^= 128;  // and now and then what stood out sinks in
@@ -153,7 +155,7 @@ void setup() {
     if (mag(i) + mag(j) > 1) for (int32_t a = 0; a < 32; a++) { const int32_t v = i * sine(a * 2048 + 16384) + j * sine(a * 2048); if (v > best) best = v, t = a; }
     tone[(j + 4) * 9 + i + 4] = (uint8_t)t;
   }
-  acc = t_ = now_ = up_ = fold = told = idle = sy = some = 0, n_ = 28, wait_ = 60, far_ = 34, lit = -1, first = true, tapped = false;
+  acc = t_ = now_ = up_ = told = idle = sy = some = 0, fold = 3, n_ = 28, pace = 33333, wait_ = 2000, far_ = 34, lit = -1, first = true, tapped = false;
   k_[0] = k_[1] = k_[2] = k_[3] = 0;
   memset(at, 0, sizeof(at));
   for (int32_t i = 0; i < 4; i++) cores[some++] = {M_ + OPEN[i][0], M_ + OPEN[i][1], 0};
@@ -172,7 +174,7 @@ void update(float dt, const InputFrame& input) {
   if (input.btnPressed[0]) tapped = true;
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d / 6; k_[i] += e ? e : d > 0 ? 1 : d < 0 ? -1 : 0; }
-  while (acc >= TICK) acc -= TICK, step();
+  while (acc >= pace) acc -= pace, step();
 }
 
 static void light() {  // the colour of a face for each way it can lean, and up the slab from its foot to its edge
@@ -197,9 +199,9 @@ static void light() {  // the colour of a face for each way it can lean, and up 
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t n = n_, part = acc * 64 / TICK;
+  const int32_t n = n_, part = acc * 64 / pace;
   if (k_[3] != lit) lit = k_[3], light();
-  for (int32_t i = 0; i < 128; i++) slope[i] = (uint8_t)(clip(wrap(i - 64, n), -4, 4) + 4), twice[i] = (uint8_t)(clip(wrap(i - 64, n) * 2, -4, 4) + 4);
+  for (int32_t i = 0; i < 128; i++) slope[i] = (uint8_t)(clip(wrap(i - 64, n) * 2, -4, 4) + 4), twice[i] = (uint8_t)(clip(wrap(i - 64, n) * 4, -4, 4) + 4);
   for (int32_t v = 0; v < n; v++) {  // how high it stands: how long ago it heard, round and round
     const int32_t h = (((t_ + n - v) % n) * 64 + part) * 63 / (n * 64);
     high[v] = (uint8_t)h, high[v | 128] = (uint8_t)(63 - h);
@@ -212,7 +214,7 @@ void draw() {
   for (int32_t y = 0; y < H_; y++) {
     const uint8_t* p = at + (y + M_) * X_ + M_;
     for (int32_t x = 0; x < W_; x++, p++) {
-      const int32_t i = lean(p, 2 * X_) * 9 + lean(p, 2);
+      const int32_t i = lean(p, X_) * 9 + lean(p, 1);
       const uint32_t c = tint[tone[*p & 128 ? i : 80 - i]][high[*p & 191]];
       PFCanvas::setPixel(x, y, (uint8_t)c, (uint8_t)(c >> 8), (uint8_t)(c >> 16));
     }
