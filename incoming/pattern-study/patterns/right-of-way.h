@@ -33,7 +33,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = W_ * H_, UP_ = 32, LANES = UP_ + 64, GAP = 3, TALL = 26, WIDE = 14, ALL = UP_ * TALL + 64 * WIDE;  // a lane every other LED, first the upright ones, the LEDs two lines in a lane keep between them, and how many lines a lane can hold
-constexpr int32_t TICK = 50000, HOT = 12, COOL = 18, BASE = 80, FADE = 204, HALT = 12, WIDTH = 12, DEEP = 4, REST = 30, LEAN = 8, FEW = 6, FULL = 9;  // twenty steps a second, what a step of waiting adds and a step of going takes, the light of a line that never waited, the steps it takes to turn round, how many lanes a body is wide, how many lines deep and how long it is till the next, how far it may lean, how few lit LEDs hurry the next one, and how full the panel is when it opens
+constexpr int32_t TICK = 50000, HOT = 12, COOL = 18, BASE = 80, FADE = 204, HALT = 12, WIDTH = 20, DEEP = 4, REST = 30, LEAN = 8, FEW = 6, FULL = 9;  // twenty steps a second, what a step of waiting adds and a step of going takes, the light of a line that never waited, the steps it takes to turn round, how many lanes a body is wide, how many lines deep and how long it is till the next, how far it may lean, how few lit LEDs hurry the next one, and how full the panel is when it opens
 constexpr int32_t REACH[5] = {7, 12, 20, 32, 48};
 constexpr uint8_t INK[5][36] = {  // for each pair, six steps of light for the level lines and six for the upright ones
   {0, 0, 0, 30, 32, 34, 74, 80, 84, 140, 148, 152, 210, 216, 216, 255, 255, 250, 0, 0, 0, 50, 26, 2, 124, 72, 8, 214, 142, 24, 252, 214, 116, 255, 251, 228},
@@ -128,17 +128,17 @@ static void send(int32_t z) {  // the next body of lines: which lanes, how many 
     if (!due[l]) wait_[l] = (uint8_t)least(255, ((lean < 0 ? from + wide - 1 - i : i - from) * (lean < 0 ? -lean : lean)) >> 1);
     due[l] = (uint8_t)least(4, due[l] + deep), kin[l] = (uint8_t)u;
   }
-  rest_[z] = ((((REST + reach(u) * deep) * (192 + (next() >> 9))) >> 8) * (((384 - m) * (w + 6)) >> 5)) >> 7;  // the more there is room for, the sooner the next
+  rest_[z] = ((((REST + reach(u) * deep) * (192 + (next() >> 9))) >> 8) * (((384 - m) * (w + 14)) >> 6)) >> 7;  // the more there is room for, the sooner the next
 }
 static void step() {
-  const int32_t k = k_[0], w = WIDTH + ((k * (k < 0 ? 10 : 24)) >> 8);
+  const int32_t k = k_[0], w = WIDTH + ((k * (k < 0 ? 16 : 24)) >> 8);
   const bool other = w != wide_;
   tick_++, wide_ = w;
   for (int32_t z = 0; z < 2; z++) {
     const int32_t now = room(z);
     if (now > some[z] + 3 || other) rest_[z] >>= 1;  // when a knob asks for more they come at once
     some[z] = now;
-    rest_[z] -= busy < (some[0] + some[1]) * (FEW + ((k < 0 ? k : k * 2) >> 8)) ? 4 : 1;  // and when the panel is nearly empty
+    rest_[z] -= busy < (some[0] + some[1]) * (FEW + (most(0, k) >> 7)) ? 4 : 1;  // and when the panel is nearly empty
     if (rest_[z] <= 0) send(z);
     if (halt_[z]) { if (--halt_[z] == HALT >> 1) way[z] = -way[z]; }
     else if ((!z || way[1] < 0) && --turn_[z] <= 0) halt_[z] = HALT, turn_[z] = 300 + (next() >> 7);

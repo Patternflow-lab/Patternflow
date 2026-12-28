@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Right of Way
 // Family:  rightofway
-// Idea:    Two streams of thin lines cross the panel, one along the rows and one along the columns, and no line may run over another. Each looks only at the LED in front of it. If that is free it goes on, and if a line of the other stream is lying there it stands and waits, and waiting heats it until its head is white. The ones behind it run up and wait too, so what is held up stands in steps of hatching, level against upright, and when the first line gets through the whole step goes off after it. They do not come alone. Lines next to each other set off together, a dozen or two abreast and often in a slant, so what meets in the middle is one body against another
+// Idea:    Two streams of thin lines cross the panel, one along the rows and one along the columns, and no line may run over another. Each looks only at the LED in front of it. If that is free it goes on, and if a line of the other stream is lying there it stands and waits, and waiting heats it until its head is white. The ones behind it run up and wait too, so what is held up stands in steps of hatching, level against upright, and when the first line gets through the whole step goes off after it. They do not come alone. Lines next to each other set off together, twenty or more abreast and often in a slant, so what meets in the middle is one body against another
 // Author:  patternflow-lab
 // Date:    2026-12-28
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -12,14 +12,14 @@
 // @knobs Crowd=-1..1, Reach=0..4, Share=-1..1, Tint=0..1
 // Buttons: K1 tap turns every line round where it stands, and they all go back the way they came. The upright ones turn down again by themselves before the minute is out
 //
-// Knob 1: how many lines go side by side. All the way down they come by ones and twos and slip past one another, and all the way up a whole side of the panel sets off at once
+// Knob 1: how many lines go side by side. All the way down they come a few at a time and slip past one another, and all the way up a whole side of the panel sets off at once
 // Knob 2: how long a line is, from a few LEDs to more than the width of the panel
 // Knob 3: which stream has more of them. All the way down nearly all of them are level and all the way up nearly all are upright, and a few of the other are left to stand in the way
 // Knob 4: the colours of the two streams, five pairs, and the last pair is one bone white
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, N = W * H, UP = 32, LANES = UP + 64, GAP = 3, TALL = 26, WIDE = 14, ALL = UP * TALL + 64 * WIDE; // a lane every other LED, first the upright ones, the LEDs two lines in a lane keep between them, and how many lines a lane can hold
-const TICK = 50000, HOT = 12, COOL = 18, BASE = 80, FADE = 204, HALT = 12, WIDTH = 12, DEEP = 4, REST = 30, LEAN = 8, FEW = 6, FULL = 9; // twenty steps a second, what a step of waiting adds and a step of going takes, the light of a line that never waited, the steps it takes to turn round, how many lanes a body is wide, how many lines deep and how long it is till the next, how far it may lean, how few lit LEDs hurry the next one, and how full the panel is when it opens
+const TICK = 50000, HOT = 12, COOL = 18, BASE = 80, FADE = 204, HALT = 12, WIDTH = 20, DEEP = 4, REST = 30, LEAN = 8, FEW = 6, FULL = 9; // twenty steps a second, what a step of waiting adds and a step of going takes, the light of a line that never waited, the steps it takes to turn round, how many lanes a body is wide, how many lines deep and how long it is till the next, how far it may lean, how few lit LEDs hurry the next one, and how full the panel is when it opens
 const REACH = [7, 12, 20, 32, 48];
 const INK = [ // for each pair, six steps of light for the level lines and six for the upright ones
   0, 0, 0, 30, 32, 34, 74, 80, 84, 140, 148, 152, 210, 216, 216, 255, 255, 250, 0, 0, 0, 50, 26, 2, 124, 72, 8, 214, 142, 24, 252, 214, 116, 255, 251, 228,
@@ -92,16 +92,16 @@ function send(s, z) { // the next body of lines: which lanes, how many one behin
     if (!s.due[l]) s.wait[l] = Math.min(255, ((lean < 0 ? from + wide - 1 - i : i - from) * Math.abs(lean)) >> 1);
     s.due[l] = Math.min(4, s.due[l] + deep), s.kin[l] = u;
   }
-  s.rest[z] = ((((REST + reach(s, u) * deep) * (192 + (next(s) >> 9))) >> 8) * (((384 - m) * (w + 6)) >> 5)) >> 7; // the more there is room for, the sooner the next
+  s.rest[z] = ((((REST + reach(s, u) * deep) * (192 + (next(s) >> 9))) >> 8) * (((384 - m) * (w + 14)) >> 6)) >> 7; // the more there is room for, the sooner the next
 }
 function step(s) {
-  const k = s.k[0], w = WIDTH + ((k * (k < 0 ? 10 : 24)) >> 8), other = w !== s.wide;
+  const k = s.k[0], w = WIDTH + ((k * (k < 0 ? 16 : 24)) >> 8), other = w !== s.wide;
   s.tick++, s.wide = w;
   for (let z = 0; z < 2; z++) {
     const now = room(s, z);
     if (now > s.some[z] + 3 || other) s.rest[z] >>= 1; // when a knob asks for more they come at once
     s.some[z] = now;
-    s.rest[z] -= s.busy < (s.some[0] + s.some[1]) * (FEW + ((k < 0 ? k : k * 2) >> 8)) ? 4 : 1; // and when the panel is nearly empty
+    s.rest[z] -= s.busy < (s.some[0] + s.some[1]) * (FEW + (Math.max(0, k) >> 7)) ? 4 : 1; // and when the panel is nearly empty
     if (s.rest[z] <= 0) send(s, z);
     if (s.halt[z]) { if (--s.halt[z] === HALT >> 1) s.way[z] = -s.way[z]; } else if ((!z || s.way[1] < 0) && --s.turn[z] <= 0) s.halt[z] = HALT, s.turn[z] = 300 + (next(s) >> 7);
   }
