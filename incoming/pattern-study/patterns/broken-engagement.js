@@ -141,7 +141,7 @@ function crash(s, p) {
     eyes[0] = CX + ((((e * cl - up * sl) >> 14) * near) >> 12), eyes[1] = CY - ((((up * cl + e * sl) >> 14) * near) >> 12), eyes[2] = (r * near) >> 12;
   };
   const go = (sheet, off, q, last) => {
-    if (eyes[0] !== NONE && q[0] !== NONE) { stroke(ink[sheet], off ? ink[1 - sheet] : null, q, eyes[0], eyes[1], eyes[2], last, off ? 116 : 130); return; }
+    if (eyes[0] !== NONE && q[0] !== NONE) { stroke(ink[sheet], off ? ink[1 - sheet] : null, q, eyes[0], eyes[1], eyes[2], last, off ? 140 : 140); return; }
     q[0] = eyes[0], q[1] = eyes[1], q[2] = eyes[2];
     if (q[0] !== NONE) disc(ink[sheet], q[0], q[1], q[2], off ? ink[1 - sheet] : null);
   };
@@ -172,7 +172,7 @@ function crash(s, p) {
   };
   const stripes = (l, o) => { // the stripes are printed on it in the other ink
     const th = p.turn + div((l * 2 + 1) * 32768, n), ct = cosine(s, th), st = sine(s, th);
-    for (let j = 0; j < BANDS; j++) {
+    for (let j = 0; j < (n > 8 && o ? 1 : BANDS); j++) {
       const q = from[j];
       q[0] = NONE;
       for (let i = 0; i <= m; i++) {

@@ -215,15 +215,15 @@ static void crash(const Pair& p) {
   const auto body = [&](int32_t l, int32_t o) {  // one arc, over whatever is behind it
     const int32_t th = p.turn + (l * 2 + 1) * 32768 / n, ct = cosine(th), st = sine(th);
     Spot q = {NONE, 0, 0};
-    for (int32_t i = 0; i <= m; i++) on(o ? lower : upper, bare ? nullptr : o ? upper : lower, q, see(i_, mid[o][i][0], mid[o][i][1], mid[o][i][2], plump[i], ct, st), i == m, 116);
+    for (int32_t i = 0; i <= m; i++) on(o ? lower : upper, bare ? nullptr : o ? upper : lower, q, see(i_, mid[o][i][0], mid[o][i][1], mid[o][i][2], plump[i], ct, st), i == m, 140);
   };
   const auto stripes = [&](int32_t l, int32_t o) {  // the stripes are printed on it in the other ink
     const int32_t th = p.turn + (l * 2 + 1) * 32768 / n, ct = cosine(th), st = sine(th);
-    for (int32_t j = 0; j < BANDS; j++) {
+    for (int32_t j = 0; j < (n > 8 && o ? 1 : BANDS); j++) {
       Spot q = {NONE, 0, 0};
       for (int32_t i = 0; i <= m; i++) {
         const int32_t *const at = mid[o][i], *const e = rim[o][i][j], deep = (plump[i] * 3400) >> 12, front = (e[2] * sa - ((e[0] * st + e[1] * ct) >> 14) * ca) >> 14;  // how much of it faces the eye
-        on(o ? upper : lower, nullptr, q, see(i_, at[0] + ((e[0] * deep) >> 14), at[1] + ((e[1] * deep) >> 14), at[2] + ((e[2] * deep) >> 14), front > 0 ? (slip[i] * front) >> 14 : 0, ct, st), i == m, 130);
+        on(o ? upper : lower, nullptr, q, see(i_, at[0] + ((e[0] * deep) >> 14), at[1] + ((e[1] * deep) >> 14), at[2] + ((e[2] * deep) >> 14), front > 0 ? (slip[i] * front) >> 14 : 0, ct, st), i == m, 140);
       }
     }
   };
