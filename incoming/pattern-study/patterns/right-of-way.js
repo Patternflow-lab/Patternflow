@@ -1,0 +1,138 @@
+// ===== Patternflow pattern =====
+// Title:   Right of Way
+// Family:  rightofway
+// Idea:    Two streams of thin lines cross the panel, one along the rows and one along the columns, and no line may run over another. Each looks only at the LED in front of it. If that is free it goes on, and if a line of the other stream is lying there it stands and waits, and waiting heats it until its head is white. The ones behind it run up and wait too, so what is held up stands in steps of hatching, level against upright, and when the first line gets through the whole step goes off after it
+// Author:  patternflow-lab
+// Date:    2026-12-28
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: original, pattern round 764, sheet 766; the traffic of two streams that cross (O. Biham, A. A. Middleton and D. Levine, 1992), from memory, with cars many times longer than the road is wide
+// Round:   766
+// ===============================
+// @matrix 64x128
+// @knobs Crowd=-1..1, Reach=0..4, Share=-1..1, Tint=0..1
+// Buttons: K1 tap turns every line round where it stands, and they all go back the way they came
+//
+// Knob 1: how many lines there are. All the way down a few cross without meeting, and all the way up they hold one another up from edge to edge
+// Knob 2: how long a line is, from three LEDs to the width of the panel
+// Knob 3: which stream has more of them. All the way down there are only level lines and all the way up only upright ones, and then nothing is in the way
+// Knob 4: the colours of the two streams, five pairs, and the last pair is one plain white
+//
+// Everything after this line is whole numbers, and firmware does the same sums.
+const W = 64, H = 128, N = W * H, UP = 32, LANES = UP + 64, MOST = 32, GAP = 3; // a lane every other LED, first the upright ones, and the LEDs two lines in a lane keep between them
+const TICK = 62500, HOT = 14, COOL = 18, BASE = 92, FADE = 204, HALT = 12; // sixteen steps a second, what a step of waiting adds and a step of going takes, the light of a line that never waited, and the steps it takes to turn round
+const REACH = [3, 8, 18, 34, 60], PACE = [90, 130, 170, 70];
+const INK = [ // for each pair, six steps of light for the level lines and six for the upright ones
+  0, 0, 0, 34, 20, 60, 84, 46, 130, 150, 92, 200, 214, 176, 240, 250, 244, 255, 0, 0, 0, 24, 34, 4, 62, 86, 8, 132, 164, 16, 220, 232, 96, 252, 255, 220,
+  0, 0, 0, 50, 26, 2, 124, 72, 8, 214, 142, 24, 252, 214, 116, 255, 251, 228, 0, 0, 0, 30, 32, 34, 74, 80, 84, 140, 148, 152, 210, 216, 216, 255, 255, 250,
+  0, 0, 0, 46, 6, 24, 120, 14, 48, 214, 46, 74, 252, 156, 128, 255, 242, 222, 0, 0, 0, 46, 6, 24, 120, 14, 48, 214, 46, 74, 252, 156, 128, 255, 242, 222,
+  0, 0, 0, 2, 34, 26, 4, 84, 58, 40, 150, 96, 170, 220, 150, 244, 252, 226, 0, 0, 0, 50, 26, 2, 124, 72, 8, 214, 142, 24, 252, 214, 116, 255, 251, 228,
+  0, 0, 0, 30, 30, 28, 76, 74, 68, 146, 140, 128, 214, 206, 190, 255, 250, 238, 0, 0, 0, 30, 30, 28, 76, 74, 68, 146, 140, 128, 214, 206, 190, 255, 250, 238,
+];
+const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
+const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
+const div = (a, b) => Math.trunc(a / b);
+const sine = (s, a) => s.sin[(a >> 6) & 1023]; // 65536 is a turn
+const next = (s) => { s.seed ^= s.seed << 13, s.seed ^= s.seed >>> 17, s.seed ^= s.seed << 5; return s.seed >>> 16; };
+const cell = (l, p) => (l < UP ? p * W + l * 2 : (l - UP) * 2 * W + p);
+export function setup(params) {
+  const ints = (n) => new Int32Array(n), s = params.st = {
+    k: ints(4), first: 1, lit: -1, seed: 1, sin: ints(1024), ink: new Uint8Array(2 * 256 * 3), held: new Uint8Array(N), lev: new Uint8Array(N), who: new Uint8Array(N),
+    n: ints(LANES), rod: [ints(LANES * MOST), ints(LANES * MOST), ints(LANES * MOST), ints(LANES * MOST), ints(LANES * MOST), ints(LANES * MOST)],
+    way: [1, 1], halt: [0, 0], turn: [0, 0], some: [0, 0], sow: [0, 0], ph: ints(4), us: 0, tick: 0,
+  };
+  for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[(512 + i) & 1023] = s.sin[(1024 - i) & 1023] = -v; }
+  s.seed = (Math.floor(Math.random() * 4294967296) | 0) || 1;
+  for (let i = 0; i < 4; i++) s.ph[i] = next(s);
+  s.turn[0] = 260 + (next(s) >> 8), s.turn[1] = 420 + (next(s) >> 8);
+}
+// A line is where its upper or left end is, how long it is, the two numbers it
+// drew when it came, one for its length and one for when it has to go, how hot
+// it is, and whether it went on in the last step.
+function out(s, l, i) { const e = l * MOST + --s.n[l]; for (const a of s.rod) for (let j = i; j < e; j++) a[j] = a[j + 1]; }
+function add(s, l, i, at, len, u, rank) { for (const a of s.rod) for (let j = l * MOST + s.n[l]; j > i; j--) a[j] = a[j - 1]; s.n[l]++, s.rod[0][i] = at, s.rod[1][i] = len, s.rod[2][i] = u, s.rod[3][i] = rank, s.rod[4][i] = s.rod[5][i] = 0; }
+const reach = (s, u) => { const q = Math.min(3, s.k[1] >> 8), l = REACH[q] * 256 + (REACH[q + 1] - REACH[q]) * (s.k[1] - q * 256); return Math.max(2, (l * (128 + u)) >> 16); };
+function room(s, z) { // of 256 lines that come, how many may stay
+  const k = s.k[0], c = 128 + (k < 0 ? (k * 88) >> 8 : k >> 1), g = z ? s.k[2] : -s.k[2];
+  return clip((c * Math.min(256, 256 + g)) >> 8, 0, 256);
+}
+function lane(s, l) {
+  const [at, len, own, rank, heat, went] = s.rod, z = l < UP ? 1 : 0, far = z ? H : W, d = s.way[z], b = l * MOST, full = s.some[z], held = s.held;
+  const mark = (p, v) => { if (p >= 0 && p < far) held[cell(l, p)] = v; };
+  for (let m = 0; m < s.n[l]; m++) { // the one in front goes first
+    const i = d > 0 ? b + s.n[l] - 1 - m : b + m, want = rank[i] < full ? reach(s, own[i]) : 0;
+    for (let c = want ? 1 : 3; c > 0 && len[i] > want; c--) { mark(d > 0 ? at[i] : at[i] + len[i] - 1, 0); if (d > 0) at[i]++; len[i]--; }
+    if (!len[i]) { out(s, l, i), m--; continue; }
+    went[i] = 0;
+    if (s.halt[z]) continue;
+    const h = d > 0 ? at[i] + len[i] : at[i] - 1;
+    const near = d > 0 ? i + 1 < b + s.n[l] && at[i + 1] - h < GAP : i > b && h - at[i - 1] - len[i - 1] + 1 < GAP;
+    if (near || (h >= 0 && h < far && held[cell(l, h)])) { heat[i] = Math.min(255, heat[i] + HOT); continue; }
+    mark(h, 1), went[i] = 1, heat[i] = Math.max(0, heat[i] - COOL);
+    if (len[i] < want) { len[i]++; if (d < 0) at[i]--; } // a line grows by leaving its other end where it is
+    else mark(d > 0 ? at[i] : at[i] + len[i] - 1, 0), at[i] += d;
+    if (d > 0 ? at[i] >= far : at[i] + len[i] <= 0) out(s, l, i), m--;
+  }
+  if (s.halt[z] || s.n[l] === MOST) return;
+  const j = z ? l : l - UP, tide = 32768 + sine(s, j * (z ? 5200 : 2900) + s.ph[z]) + sine(s, j * (z ? 9100 : 6100) - s.ph[z + 2]), u = next(s) >> 8, r = next(s) >> 8, q = next(s), n = reach(s, u);
+  if (r >= full) return;
+  if (s.sow[z] > 0 && q < 5000) { // when a knob asks for more, some start where there is room, as one LED
+    const p = 4 + ((next(s) * (far - 8)) >> 16);
+    let i = b, ok = !held[cell(l, p)];
+    while (i < b + s.n[l] && at[i] < p) i++;
+    if (i > b && p - at[i - 1] - len[i - 1] < GAP) ok = false;
+    if (i < b + s.n[l] && at[i] - p <= GAP) ok = false;
+    if (ok) mark(p, 1), add(s, l, i, p, 1, u, r);
+    return;
+  }
+  const g = Math.abs(s.k[2]), e = b + s.n[l];
+  if (q >= div((tide >> 4) * (6032 + 24 * g), 256 * (n + 3)) + 300) return;
+  if (d > 0) { if (e === b || at[b] >= GAP) add(s, l, b, -n, n, u, r); } else if (e === b || at[e - 1] + len[e - 1] <= far - GAP) add(s, l, e, far, n, u, r);
+}
+function step(s) {
+  s.tick++;
+  for (let i = 0; i < 4; i++) s.ph[i] = (s.ph[i] + PACE[i]) & 65535;
+  for (let z = 0; z < 2; z++) {
+    const now = room(s, z);
+    s.sow[z] = clip(s.sow[z] + (s.first ? 0 : now - s.some[z]), 0, 40), s.sow[z] -= s.sow[z] ? 1 : 0, s.some[z] = now;
+    if (s.halt[z]) { if (--s.halt[z] === HALT >> 1) s.way[z] = -s.way[z]; } else if (--s.turn[z] <= 0) s.halt[z] = HALT, s.turn[z] = 420 + (next(s) >> 7);
+  }
+  for (let y = 0; y < 2; y++) { const z = (y + s.tick) & 1; for (let l = z ? 0 : UP, e = z ? UP : LANES; l < e; l++) lane(s, l); }
+}
+export function update(dt, input, params) {
+  if (!params.st) setup(params);
+  const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
+  for (let i = 0; i < 4; i++) { const w = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]), d = w - s.k[i]; s.k[i] = s.first ? w : s.k[i] + (div(d, 6) || Math.sign(d)); }
+  if (s.first) { for (let i = 0; i < 700; i++) step(s); s.first = 0; }
+  if (input && input.btnPressed && input.btnPressed[0]) for (let z = 0; z < 2; z++) if (!s.halt[z]) s.halt[z] = HALT;
+  s.us += clip(Math.floor(dt * 1000000 + 0.5), 0, 200000);
+  while (s.us >= TICK) s.us -= TICK, step(s);
+}
+function dye(s) {
+  const l = Math.min(3, s.k[3] >> 6), f = clip((s.k[3] * 4 - l * 256 - 112) * 8, 0, 256);
+  for (let i = 0; i < 512; i++) {
+    const v = (i & 255) * 5, j = (i >> 8) * 18 + (v >> 8) * 3, g = v & 255;
+    for (let z = 0; z < 3; z++) { const at = (n) => INK[n * 36 + j + z] * (256 - g) + INK[n * 36 + j + 3 + z] * g; s.ink[i * 3 + z] = (at(l) * (256 - f) + at(l + 1) * f) >> 16; }
+  }
+}
+export function draw(display, params) {
+  const s = params.st, { lev, who, ink } = s, [at, len, , , heat, went] = s.rod, f = div(s.us * 256, TICK);
+  if (s.k[3] !== s.lit) s.lit = s.k[3], dye(s);
+  lev.fill(0);
+  for (let l = 0; l < LANES; l++) {
+    const z = l < UP ? 1 : 0, far = z ? H : W, d = s.way[z], h = s.halt[z], face = h ? (h > HALT >> 1 ? 256 - (HALT - h) * 21 : 128 + ((HALT >> 1) - h) * 21) : 256; // the light runs from one end of a line to the other as it turns
+    for (let i = l * MOST; i < l * MOST + s.n[l]; i++) {
+      const a = at[i], n = len[i], seen = Math.min(far, a + n) - Math.max(0, a), top = BASE + (((255 - BASE) * Math.min(heat[i], seen * 24)) >> 8), part = div(65536, n);
+      for (let c = -went[i]; c < n; c++) { // from its tail to its head
+        const p = d > 0 ? a + c : a + n - 1 - c;
+        if (p < 0 || p >= far) continue;
+        const t = Math.min(256, ((n - 1 - c) * part) >> 8), e = (t * face + (256 - t) * (256 - face)) >> 8;
+        let v = (top * (256 - ((e * FADE) >> 8))) >> 8;
+        if (went[i] && c === n - 1) v = (v * f) >> 8;
+        if (c < 0) v = (v * (256 - f)) >> 8;
+        const o = cell(l, p);
+        if (v > lev[o]) lev[o] = v, who[o] = 1 - z;
+      }
+    }
+  }
+  for (let i = 0; i < N; i++) { const j = (lev[i] + (who[i] ? 0 : 256)) * 3; display.setPixel(i & 63, i >> 6, ink[j], ink[j + 1], ink[j + 2]); }
+}
