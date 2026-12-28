@@ -218,7 +218,7 @@ static void crash(const Pair& p) {
   for (int32_t i = 0; i <= m; i++) {
     const int32_t f = trim + i * (32768 - 2 * trim) / m, a = (f - Q_) / n * 2, e = -cosine(f), q = sine(f), sn = sine(a), cs = cosine(a), wave = (cosine(a * n) >> 3) + 2048;  // f is half a turn from one end of it to the other
     plump[i] = tube - ((((tube * (4096 - wave)) >> 12) * ((c * 1400) >> 12)) >> 12);  // each is a string of as many as they will break into
-    slip[i] = (plump[i] * (glow * c + (((glow * least(Q_, q * 3 + 3000)) >> 14) * b) >> 12)) >> 12;  // the shine runs out towards the ends of a piece
+    slip[i] = (plump[i] * ((glow * c + (((glow * least(Q_, q * 3 + 3000)) >> 14) * b)) >> 12)) >> 12;  // the shine runs out towards the ends of a piece
     turn[i] = a;
     const int32_t swing = (amp * q) >> 14, rise = (h * q) >> 14, out = (((swing * so) >> 14) * cs) >> 14, along = (((swing * so) >> 14) * sn) >> 14;  // the two go round each other, crossing where they will break
     const int32_t y = ((w * e) >> 14) * b, x = -((bow * ((e * e) >> 14)) >> 14) * b, lie = out * c + ((rise * so) >> 14) * b, z = ((swing * co) >> 14) * c + ((rise * co) >> 14) * b;

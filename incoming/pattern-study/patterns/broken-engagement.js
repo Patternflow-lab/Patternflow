@@ -22,9 +22,10 @@
 // both their ends, so the two are already a ring, and all that happens is that it rounds out.
 //
 // There are only ever two inks, and each keeps to a sheet of its own. A ring takes the other
-// ink out from under it, so the nearer one hides the further, and has its stripe printed
-// over it in that other ink. That is the third colour. Where a ring goes over the next one it
-// takes a little of both sheets away on either side, and the paper shows which is on top.
+// ink out from under it, so the nearer one hides the further, and the line of light along it
+// is printed over it in that other ink. That is the third colour. Where a ring goes over the
+// next one it takes a little of both sheets away on either side, and the paper shows which is
+// on top. The shadow is the same two sheets once more, a little to the right and further down.
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, TICK = 16667, Q = 16384, CX = 2016, CY = 4064, EYE = 130 * 64; // a tick is in microseconds, 60 a second; a quarter turn, which is also 1 in the tables; the middle of the panel and how far off the eye is, 64ths of an LED
@@ -169,7 +170,7 @@ function crash(s, p) {
   for (let i = 0; i <= m; i++) {
     const f = trim + div(i * (32768 - 2 * trim), m), a = div(f - Q, n) * 2, e = -cosine(s, f), q = sine(s, f), sn = sine(s, a), cs = cosine(s, a), wave = (cosine(s, a * n) >> 3) + 2048; // f is half a turn from one end of it to the other
     plump[i] = tube - ((((tube * (4096 - wave)) >> 12) * ((c * 1400) >> 12)) >> 12); // each is a string of as many as they will break into
-    slip[i] = (plump[i] * (glow * c + (((glow * Math.min(Q, q * 3 + 3000)) >> 14) * b) >> 12)) >> 12; // the shine runs out towards the ends of a piece
+    slip[i] = (plump[i] * ((glow * c + (((glow * Math.min(Q, q * 3 + 3000)) >> 14) * b)) >> 12)) >> 12; // the shine runs out towards the ends of a piece
     turn[i] = a;
     const swing = (amp * q) >> 14, rise = (h * q) >> 14, out = (((swing * so) >> 14) * cs) >> 14, along = (((swing * so) >> 14) * sn) >> 14; // the two go round each other, crossing where they will break
     const y = ((w * e) >> 14) * b, x = -((bow * ((e * e) >> 14)) >> 14) * b, lie = out * c + ((rise * so) >> 14) * b, z = ((swing * co) >> 14) * c + ((rise * co) >> 14) * b;
