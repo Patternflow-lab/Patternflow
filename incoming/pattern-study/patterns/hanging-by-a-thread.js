@@ -10,11 +10,11 @@
 const W = 64, H = 128, TICK = 16667, MID = 2016;
 const MOST = 7, MANY = [2, 3, 5, 6, 7], SIZE = 19 * 64, OUT = 11 * 64, TOP = 33 * 64, END = 122 * 64; // bands, how many at each stop of the second knob, half the ball, how far outside the panel they are tied, how high the first is and how low the ball may pull one
 const LOOKS = 5, TONES = 8, PAINT = [ // eight a look: one is the ground, the others are bands
-  0xff5fa8, 0xffd01c, 0x12b8a6, 0xffaa30, 0x3a7dff, 0xffe9c4, 0x9ade38, 0x8a4dff,
-  0x3fc4ff, 0xffe03a, 0xff5fa8, 0xfff4dc, 0x2f6bff, 0xffaa30, 0x25d0a0, 0xb070ff,
-  0xffd21c, 0xff6cb0, 0x20a8e0, 0xffc4dc, 0x18b080, 0xfff6e0, 0xffaa30, 0x7a62ff,
-  0x7a4dff, 0xffaa30, 0x40e0d0, 0xff5fa8, 0xffe45c, 0x3f8cff, 0x90dc50, 0xffe0f0,
-  0x18c090, 0xffd84a, 0xff74a8, 0xf8f0d8, 0x3aa0ff, 0xffc0d8, 0xffaa30, 0x9a6cff,
+  0xff5fa8, 0xffd01c, 0x12b8a6, 0xffaa30, 0x3a7dff, 0x45d0ff, 0x9ade38, 0x8a4dff,
+  0x2f6bff, 0x40c8ff, 0x18c8b0, 0x78f0b0, 0x5a50f0, 0x18a0c8, 0xffe03a, 0xff6cb0,
+  0xffaa30, 0xffd42c, 0xff6cb0, 0xd858e8, 0x8a48f0, 0xffc070, 0xff8cc0, 0x5a48e8,
+  0x30c070, 0xffe03a, 0x9ade38, 0xffaa30, 0x18b0a8, 0xff74a8, 0xd0f040, 0x3a9cff,
+  0x7a4dff, 0xc864ff, 0x4a60ff, 0xff5fa8, 0x30c0ff, 0xff90d0, 0x40e0d0, 0xffb83a,
 ];
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -23,9 +23,9 @@ const ints = (n) => new Int32Array(n);
 const root = (n) => (n <= 0 ? 0 : Math.floor(Math.sqrt(n)));
 const random = () => Math.floor(Math.random() * 4294967296);
 const round = (half, tip) => (tip < half * 2 ? root(half * half - div((half * 2 - tip) * (half * 2 - tip), 4)) : half); // how thick a band is so near its end
-const NONE = 30000, NIGHT = 0x0c0620, PULL = 2800, STRING = 0, HOLD = 1;
+const NONE = 30000, NIGHT = 0x0c0620, PULL = 2800, REST = 0, HOLD = 1, UP = 2, DOWN = 3, FLING = 104000;
 const newState = () => {
-  const s = { acc: 0, first: 1, tapped: 0, k: ints(4), want: ints(4), sin: ints(1026), wait: 0, n: 0, t: 0, x: MID * 16, vx: 0, y: 0, vy: 0, new: 0, old: 0, open: 99, ox: 0, oy: 0, shake: 0, alone: 0, dim: 0, free: 0, band: [], high: [], thin: [], fat: [] };
+  const s = { acc: 0, first: 1, tapped: 0, k: ints(4), want: ints(4), sin: ints(1026), wait: 0, n: 0, t: 0, x: MID * 16, vx: 0, y: 0, vy: 0, new: 0, old: 0, open: 99, ox: 0, oy: 0, shake: 0, part: REST, alone: 0, dim: 0, free: 0, band: [], high: [], thin: [], fat: [] };
   for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[1024 - i] = -v; }
   s.sin[1024] = 0, s.sin[1025] = s.sin[1];
   for (let i = 0; i < MOST; i++) s.band.push({ on: 0, t: 0, tone: 0, off: 0, amp: 0, va: 0, deep: 0, half: 0, end: 0, cut: 0, pale: 0, from: ints(W) }), s.high.push(ints(W)), s.thin.push(ints(W)), s.fat.push(ints(W));
@@ -44,7 +44,7 @@ function string(s, i) { // band i shoots in, in a colour nothing else on the pan
 function snap(s, i) { // and the ground behind it opens in its colour, from where it broke
   const b = s.band[i], r = random();
   hang(s, i), b.from.set(s.high[i]), b.on = 2, b.t = 0, b.cut = 20 + ((r & 255) * 24 >> 8);
-  s.old = s.new, s.new = b.tone, s.dim = s.alone, b.pale = s.alone, s.alone = 0, s.open = 0, s.ox = b.cut * 64, s.oy = b.from[b.cut] === NONE ? tied(s, i) : b.from[b.cut];
+  s.old = s.new, s.new = b.tone, s.dim = (s.alone * 218) >> 8, b.pale = s.alone, s.alone = 0, s.open = 0, s.ox = b.cut * 64, s.oy = b.from[b.cut] === NONE ? tied(s, i) : b.from[b.cut];
   s.vx += (s.ox - MID) * -3, s.shake = 240;
 }
 function pop(s) { // one of those that are left
@@ -52,7 +52,7 @@ function pop(s) { // one of those that are left
   if (!left) return;
   let pick = ((random() >>> 24) * left) >> 8;
   for (let i = 0; i < MOST; i++) if (s.band[i].on === 1 && !pick--) { snap(s, i); break; }
-  s.wait = left === 2 ? 72 : Math.max(1, div(150, Math.max(1, s.n - 1)) - 44) + (random() >>> 28); // few of them hold on longer
+  s.wait = Math.max(1, div(150, Math.max(1, s.n - 1)) - 44) + (random() >>> 28); // few of them hold on longer
 }
 function step(s) {
   for (let i = 0; i < 4; i++) { const d = s.want[i] - s.k[i]; s.k[i] += d >> 3 || (d > 0 ? 1 : 0); }
@@ -65,7 +65,7 @@ function step(s) {
   if (s.t <= 40) for (let i = 0; i < n; i++) if (s.t === 1 + i * 3 && s.band[i].on !== 1) string(s, i);
   // every band the ball pushes down pushes back, the more the further
   const heavy = s.k[0] < 0 ? 256 + ((s.k[0] * 166) >> 8) : 256 + ((s.k[0] * 220) >> 8), lean = s.k[2] * 10;
-  let sum = 0, off = SIZE, bound = 0;
+  let sum = 0, off = SIZE, bound = 0, left = 0; for (const b of s.band) left += b.on === 1;
   s.band.forEach((b, i) => {
     if (b.on !== 1) return;
     const thin = 256 - clip(div((b.deep - 512) * 200, 4400), 0, 204), half = Math.max(56, (w * thin) >> 9), to = off + half;
@@ -76,13 +76,19 @@ function step(s) {
     else { b.va -= (b.amp * 5) >> 6, b.va -= b.va >> 3 || (b.va > 0 ? 1 : 0), b.amp = clip(b.amp + b.va, -400, 400); if (b.amp * b.amp + b.va * b.va < 40) b.amp = 0; }
     b.deep = Math.max(0, deep);
   });
-  s.alone = clip(s.alone + (bound === 1 && s.band.every((b) => b.on !== 1 || b.deep > 0) ? 4 : -24), 0, 230);
-  s.free = clip(s.free + (bound ? -7 : 40), 0, 200);
+  if (left !== 1) s.part = REST;
+  else if (s.part === REST && bound) s.part = HOLD, s.wait = 62;
+  s.alone = clip(s.alone + (s.part ? 4 : -24), 0, 230);
+  s.free = clip(s.free + (!bound && !s.part && s.y < 2048 * 16 ? 40 : -7), 0, 150);
   const low = Math.max(0, (s.y >> 4) + SIZE - END);
-  s.vy += PULL - div(sum * 32, heavy + ((heavy * s.alone) >> 7)) - (bound ? low * 6 : 0), s.vy -= bound && s.vy >> (s.alone || s.vy < 0 || s.t < 80 || heavy > 300 ? 3 : 4);
+  if (s.part >= UP) s.vy += PULL; // it has let go of the ball, or is about to break
+  else s.vy += PULL - div(sum * 32, heavy + ((heavy * s.alone) >> 7)) - (bound ? low * 6 : 0), s.vy -= bound && s.vy >> (s.alone || s.vy < 0 || s.t < 80 || heavy > 300 ? 3 : 4);
   s.y += s.vy >> 4;
   s.vx += (MID * 16 + s.k[2] * 50 - s.x) >> 6, s.vx -= s.vx >> 4, s.x += s.vx >> 1;
-  if (s.open >= 40) if ((s.tapped && s.t > 70 && (!s.alone || s.alone > 210)) || --s.wait <= 0) s.tapped = 0, pop(s);
+  if (s.part === HOLD) { if ((s.tapped && s.alone > 180) || --s.wait <= 0) s.tapped = 0, s.part = UP, s.vy = -FLING, s.shake = 400; } // and up it goes
+  else if (s.part === UP) { if (s.vy > 0 && bound) s.part = DOWN; }
+  else if (s.part === DOWN) { if (s.y > (108 * 64 - SIZE) * 16) pop(s), s.part = REST, s.vy >>= 1; }
+  else if (s.open >= 40 && ((s.tapped && s.t > 70) || --s.wait <= 0)) s.tapped = 0, pop(s);
   if (s.y > (H * 64 + SIZE) * 16) s.t = -12, s.tapped = 0, s.y = -(SIZE + 2200) * 16, s.vy = 9000, s.vx = 0, s.x = MID * 16 + s.k[2] * 50, s.wait = 96;
 }
 export function setup(params) { params.st = newState(); }
@@ -135,7 +141,7 @@ function hang(s, i) { // how low band i is in every column, and how much of its 
 }
 export function draw(display, params) {
   const s = params.st, pal = Math.min(LOOKS - 1, (s.k[3] * 5) >> 8) * TONES, bx = s.x >> 4, by = s.y >> 4;
-  const from = mix(PAINT[pal + s.old], NIGHT, s.dim), to = mix(PAINT[pal + s.new], NIGHT, s.alone), edge = mix(0x140c28, 0xffffff, s.alone >> 1), ring = s.open < 32 ? s.open * 160 + Math.max(0, s.open - 8) * Math.max(0, s.open - 8) * 14 : 1 << 14;
+  const from = mix(PAINT[pal + s.old], NIGHT, s.dim), full = PAINT[pal + s.new], to = mix(full, NIGHT, (s.alone * 218) >> 8), edge = 0x140c28, ring = s.open < 32 ? s.open * 160 + Math.max(0, s.open - 8) * Math.max(0, s.open - 8) * 14 : 1 << 14;
   for (let i = 0; i < MOST; i++) hang(s, i);
   const blur = s.free; // in the air it is too fast to see through
   const haste = clip((Math.abs(s.vy) - 2000) >> 4, 0, 210);
@@ -150,7 +156,7 @@ export function draw(display, params) {
   };
   const scene = (X, Y) => { // what is at a place, for the ball to show
     const x = X >> 6, rx = X - s.ox, ry = Y - s.oy;
-    let ink = ring < 1 << 14 && root(rx * rx + ry * ry) > ring ? from : to; 
+    let ink = ring < 1 << 14 && root(rx * rx + ry * ry) > ring ? from : full;
     for (let i = 0; i < MOST; i++) if (s.high[i][x] !== NONE) ink = mix(ink, mix(PAINT[pal + s.band[i].tone], 0xffffff, s.alone), clip(s.fat[i][x] + 50 - Math.abs(((Y - s.high[i][x]) * s.thin[i][x]) >> 8), 0, 85) * 3);
     return ink;
   };
@@ -164,10 +170,10 @@ export function draw(display, params) {
       // glass: what lies behind it upside down, the further out from its middle the further off, and dark along the edge
       const pull = 530 + (((far * far) >> 13) * 3 >> 1), shade = clip(((far - 880) * 3) >> 2, 0, 256);
       let tone = scene(clip(bx - ((d * 400) >> 8), 0, 4032), by - ((e * pull) >> 8));
-      tone = mix(tone, to, haste), tone = mix(tone, edge, clip(((shade * shade) >> 8) + 24, 0, 235 - (haste >> 1)));
+      tone = mix(tone, full, haste), tone = mix(tone, edge, clip(((shade * shade) >> 8) + 24, 0, 235 - (haste >> 1)));
       const low = root(d * d + (e + 330) * (e + 330)); if (e > 0) tone = mix(tone, 0xffffff, clip(((low - 1130) * 2) >> 1, 0, 150) - clip((far - 1010) * 2, 0, clip(low - 1130, 0, 150))); // light gathers at the bottom of it
       const a = d + 480, b = e + 590, w = (a * 3 - b * 2) >> 2, l = (a * 2 + b * 3) >> 2, z = root(w * w + l * l * 5);
-      col[y] = mix(col[y], mix(mix(tone, 0xffffff, clip(300 - z, 0, 64) * 4), mix(to, 0x140c28, 80), blur), v);
+      col[y] = mix(col[y], mix(mix(tone, 0xffffff, clip(300 - z, 0, 64) * 4), mix(full, 0xffffff, 40), blur), v);
     }
     for (let i = 0; i < MOST; i++) if (s.band[i].on === 2) paint(col, x, i);
     for (let y = 0; y < H; y++) display.setPixel(x, y, col[y] >>> 16, (col[y] >>> 8) & 255, col[y] & 255);
