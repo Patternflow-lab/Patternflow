@@ -13,19 +13,19 @@
 // Buttons: K1 tap pushes the sheet down on to the lights from the middle outwards, and it comes up again
 //
 // Knob 1: how far the sheet is held off the lights. All the way down it lies on them and they are two broad fields as large as the panel, a quarter of the way up the lenses are in focus and each is nearly one colour, and all the way up every lens has a whole small picture of its own
-// Knob 2: what happens where one lens meets the next. All the way down they are melted together and the light runs over from one to the other in drops, in the middle they are cut apart, and all the way up each is folded down its middle and across, so that what it shows is drawn in to a star
-// Knob 3: how the lights behind the sheet lie. All the way down they are straight bars and stand up, from there they swing round to lie down at the opening, then they bow until at three quarters they have closed into rings, and all the way up the rings burst open
+// Knob 2: what happens where one lens meets the next. All the way down they are melted together and the light runs over from one to the other in drops, in the middle they are cut apart, and all the way up each is folded down its middle and across, so that what it shows is drawn in to a star. The lights run on through the lenses as it turns
+// Knob 3: how the lights behind the sheet lie. All the way down they are straight bars and stand up, from there they swing round to lie down at the opening, then they bow until at three quarters they have closed into rings, and all the way up the rings burst open. The lights run on as it turns, so that violet lenses go over to gold and gold ones to violet
 // Knob 4: the shape of a lens. All the way down they are low slabs lying on one another, in the middle nearly square, and all the way up they are long reeds, and the sheet turns under the hand as they grow
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, STEP = 16667; // sixty steps a second. An LED is 256
 const FAR = [492, 4300, 9400, 13200, 19000], SWELL = [3072, 3400, 2050, 1700, 900]; // K1's five stops, how far off the middle of the sheet is, 4096 for one focal length, and how high the swell goes, 4096 for the whole of that
-const RIM = [-4096, -1700, 2458, 3000, 1800], BASE = [4096, 4096, 4096, 1900, 3200], FOLD = [0, 0, 0, 150, 288], TIP = [0, 130, 256, 190, 90]; // K2's, how much stronger a lens is at its rim than in its middle, how strong it is in the middle, how far it is folded, and how much of 256 its corners lose
-const ROUND = [120, 440, 1000, 1700, 2100], SADDLE = [120, 440, 1000, 1700, -1500], LINE = [330, 256, 190, 0, -120], AIM = [-15000, 0, 0, 3000, 12000]; // K3's, how the lights are bent across and down, how much of them is straight, and how far round that lies, 65536 to a turn
+const RIM = [-4096, -1700, 2458, 3000, 1800], BASE = [4096, 4096, 4096, 1900, 3200], FOLD = [0, 0, 0, 200, 288], TIP = [0, 130, 256, 190, 90]; // K2's, how much stronger a lens is at its rim than in its middle, how strong it is in the middle, how far it is folded, and how much of 256 its corners lose
+const ROUND = [120, 440, 1000, 1700, 2100], SADDLE = [120, 440, 1000, 1700, -1500], LINE = [330, 256, 190, 0, -120], AIM = [-15000, 0, 6000, 11000, 16000]; // K3's, how the lights are bent across and down, how much of them is straight, and how far round that lies, 65536 to a turn
 const WIDE = [25856, 17152, 11264, 7424, 6400], TALL = [4864, 8704, 15360, 26624, 46080], TILT = [-1800, 900, 3650, 5600, 6800], ALONG = [360, 360, 360, 300, 220]; // K4's, how wide and tall a lens is, how far round the sheet is, and how strong a lens is along, 256 for as strong as K1 says
 const ACROSS = 200, BOW = 102; // how strong it is across, and how its rows are bowed
 const NEXT = 11474, ABOVE = 17732, BRICK = 26214; // how far on the swell is one lens over and one lens down, 65536 to a turn, and how far each file is set down from the last, 65536 for a whole lens
-const PITCH = 745, DRIFT = 2684355, SLIDE = 170; // one over 88 LEDs, from one light to the next, and how fast the lights go and the sheet
+const PITCH = 745, DRIFT = 2684355, SLIDE = 170, PUSH = 72; // one over 88 LEDs, from one light to the next, how fast the lights go and the sheet, and how far the lights run on as K2 or K3 turns, 72 for one light and a little more from end to end
 const SWAY = 1500, OFF = 11842, TURN = 1600; // how far the sheet sways, and how far round the lights are and sway from that
 const DARK = 130, SHADE = 166, CUT = 48000; // how much of 256 a picture loses that is too fine, how much a lens near its focus loses towards its sides and its lower end, 171 for all of it, and how far out its corners start to go dark, 32768 for the middle of a side and 65536 for the corner
 const DOWN = 20, HELD = 50, UP = 130; // a tap, in steps
@@ -54,7 +54,7 @@ export function setup(params) {
     for (let z = 0; z < 3; z++) s.ink[i * 6 + z] = (GOLD[j + z] * (512 - g) + GOLD[j + 3 + z] * g) >> 9, s.ink[i * 6 + 3 + z] = (VIOLET[j + z] * (512 - g) + VIOLET[j + 3 + z] * g) >> 9;
   }
   const some = () => Math.floor(Math.random() * 4294967296) >>> 16;
-  s.swell = 45056 + (some() >> 3), s.way = some(), s.lean = some(), s.ph = imul(60000 + (some() >> 3), 32768); // it opens with a large lens lying low in the middle and a light just come up in it
+  s.swell = 45056 + (some() >> 3), s.way = some(), s.lean = some(), s.ph = imul(23136 + (some() >> 3), 32768); // it opens with a large lens lying low in the middle and a light just come up in it
 }
 function step(s) {
   for (let i = 0; i < 4; i++) { const d = s.want[i] - s.k[i], most = (HIGH[i] - LOW[i]) >> 7; s.k[i] += clip(((d / 8) | 0) || Math.sign(d), -most, most); } // two seconds from end to end at the fastest, so that a hand going to and fro does not make it flash
@@ -78,7 +78,7 @@ function lay(s) {
   s.far = pick(FAR, k[0] + 256, 7), s.high = pick(SWELL, k[0] + 256, 7), s.rim = pick(RIM, k[1], 8), s.base = pick(BASE, k[1], 8), s.fold = pick(FOLD, k[1], 8), s.tip = pick(TIP, k[1], 8);
   s.cx = pick(ROUND, k3, 8), s.cy = pick(SADDLE, k3, 8), s.wide = pick(WIDE, k4, 7), s.tall = pick(TALL, k4, 7), s.iw = many(s.wide), s.ih = many(s.tall), s.along = pick(ALONG, k4, 7);
   s.cr = wave(s, lean + 16384), s.sr = wave(s, lean), s.ax = (line * (wave(s, way + 16384) >> 2)) >> 12, s.ay = (line * (wave(s, way) >> 2)) >> 12;
-  s.fine = (40263680 / max(s.far, 6000) | 0) >> 5;
+  s.push = imul(k[1] + k[2], PUSH), s.fine = (40263680 / max(s.far, 6000) | 0) >> 5;
 }
 // Which lens a place on the sheet is in, 65536 to a lens, and which quarter of it where they are folded, as one number
 function under(s, u, v) {
@@ -108,7 +108,7 @@ function look(s, l, n) {
   const g = min(65535, abs((s.ax >> 8) + ((s.cx * vx) >> 11)) + abs((s.ay >> 8) + ((s.cy * vy) >> 11)));
   const h = clip((((g * ((max(abs(4096 - mx), abs(4096 - my)) + 2 * abs(m - ((d * s.base) >> 12)) + ((abs(m) * s.fold) >> 8) + 1200) >> 6)) >> 6) * 26) >> 6, 40, 32767);
   const dim = ((((256 - min(DARK, (h * s.fine) >> 12)) * (256 - ((l.focus * clip((X2 + Y + 16384) >> 8, 0, 255)) >> 8))) >> 8) * (256 - ((l.tip * clip((r - CUT) >> 5, 0, 256)) >> 8))) >> 8;
-  return [(Math.floor((ux * s.ax + uy * s.ay + vx * vx * s.cx + vy * vy * s.cy) / 65536) + (s.ph >>> 15)) | 0, h, dim];
+  return [(Math.floor((ux * s.ax + uy * s.ay + vx * vx * s.cx + vy * vy * s.cy) / 65536) + (s.ph >>> 15) + s.push) | 0, h, dim];
 }
 export function draw(display, params) {
   const s = params.st, { mid, side, one, ink, cu, cv } = s;

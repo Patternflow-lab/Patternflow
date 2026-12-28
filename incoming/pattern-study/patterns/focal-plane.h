@@ -38,12 +38,12 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, STEP = 16667;  // sixty steps a second. An LED is 256
 constexpr int32_t FAR_[5] = {492, 4300, 9400, 13200, 19000}, SWELL[5] = {3072, 3400, 2050, 1700, 900};  // K1's five stops, how far off the middle of the sheet is, 4096 for one focal length, and how high the swell goes, 4096 for the whole of that
-constexpr int32_t RIM[5] = {-4096, -1700, 2458, 3000, 1800}, BASE_[5] = {4096, 4096, 4096, 1900, 3200}, FOLD[5] = {0, 0, 0, 150, 288}, TIP[5] = {0, 130, 256, 190, 90};  // K2's, how much stronger a lens is at its rim than in its middle, how strong it is in the middle, how far it is folded, and how much of 256 its corners lose
-constexpr int32_t ROUND_[5] = {120, 440, 1000, 1700, 2100}, SADDLE[5] = {120, 440, 1000, 1700, -1500}, LINE_[5] = {330, 256, 190, 0, -120}, AIM[5] = {-15000, 0, 0, 3000, 12000};  // K3's, how the lights are bent across and down, how much of them is straight, and how far round that lies, 65536 to a turn
+constexpr int32_t RIM[5] = {-4096, -1700, 2458, 3000, 1800}, BASE_[5] = {4096, 4096, 4096, 1900, 3200}, FOLD[5] = {0, 0, 0, 200, 288}, TIP[5] = {0, 130, 256, 190, 90};  // K2's, how much stronger a lens is at its rim than in its middle, how strong it is in the middle, how far it is folded, and how much of 256 its corners lose
+constexpr int32_t ROUND_[5] = {120, 440, 1000, 1700, 2100}, SADDLE[5] = {120, 440, 1000, 1700, -1500}, LINE_[5] = {330, 256, 190, 0, -120}, AIM[5] = {-15000, 0, 6000, 11000, 16000};  // K3's, how the lights are bent across and down, how much of them is straight, and how far round that lies, 65536 to a turn
 constexpr int32_t WIDE[5] = {25856, 17152, 11264, 7424, 6400}, TALL[5] = {4864, 8704, 15360, 26624, 46080}, TILT[5] = {-1800, 900, 3650, 5600, 6800}, ALONG[5] = {360, 360, 360, 300, 220};  // K4's, how wide and tall a lens is, how far round the sheet is, and how strong a lens is along, 256 for as strong as K1 says
 constexpr int32_t ACROSS = 200, BOW = 102;  // how strong it is across, and how its rows are bowed
 constexpr int32_t NEXT_ = 11474, ABOVE = 17732, BRICK = 26214;  // how far on the swell is one lens over and one lens down, 65536 to a turn, and how far each file is set down from the last, 65536 for a whole lens
-constexpr int32_t PITCH = 745, DRIFT = 2684355, SLIDE = 170;  // one over 88 LEDs, from one light to the next, and how fast the lights go and the sheet
+constexpr int32_t PITCH = 745, DRIFT = 2684355, SLIDE = 170, PUSH = 72;  // one over 88 LEDs, from one light to the next, how fast the lights go and the sheet, and how far the lights run on as K2 or K3 turns, 72 for one light and a little more from end to end
 constexpr int32_t SWAY = 1500, OFF_ = 11842, TURN = 1600;  // how far the sheet sways, and how far round the lights are and sway from that
 constexpr int32_t DARK = 130, SHADE = 166, CUT = 48000;  // how much of 256 a picture loses that is too fine, how much a lens near its focus loses towards its sides and its lower end, 171 for all of it, and how far out its corners start to go dark, 32768 for the middle of a side and 65536 for the corner
 constexpr int32_t DOWN_ = 20, HELD = 50, UP_ = 130;  // a tap, in steps
@@ -93,7 +93,7 @@ void setup() {
   swell_ = 45056 + (int32_t)(esp_random() >> 19);  // it opens with a large lens lying low in the middle and a light just come up in it
   way_ = (int32_t)(esp_random() >> 16);
   lean_ = (int32_t)(esp_random() >> 16);
-  ph = (60000u + (esp_random() >> 19)) << 15;
+  ph = (23136u + (esp_random() >> 19)) << 15;
 }
 
 static void step(const int32_t* want) {
@@ -121,6 +121,7 @@ void update(float dt, const InputFrame& input) {
 
 // Whatever does not change over the panel in one frame
 static int32_t far, high, rim, base, fold, tip, cx, cy, wide, tall, iw, ih, strong, cr, sr, ax, ay, fine;
+static uint32_t push;
 // One lens, or a quarter of one where they are folded, and how far off it is
 struct Lens { uint32_t name, u, v; int32_t sx, sy, d, near, focus, tip; };
 // Through a lens at a corner of the grid: where on the lights it looks, and in one number how much of them it takes in to either side and how bright that is
@@ -169,7 +170,7 @@ static const Look* look(uint32_t name, int32_t nx, int32_t ny) {
   const int32_t ux = px - ((fx * cr - fy * sr) >> 10), uy = py - ((fx * sr + fy * cr) >> 10), vx = ux >> 4, vy = uy >> 4;
   const int32_t g = least(65535, size((ax >> 8) + ((cx * vx) >> 11)) + size((ay >> 8) + ((cy * vy) >> 11)));
   o.name = name;
-  o.at = (uint32_t)(((int64_t)ux * ax + (int64_t)uy * ay + (int64_t)vx * vx * cx + (int64_t)vy * vy * cy) >> 16) + (ph >> 15);
+  o.at = (uint32_t)(((int64_t)ux * ax + (int64_t)uy * ay + (int64_t)vx * vx * cx + (int64_t)vy * vy * cy) >> 16) + push;
   const int32_t h = clip((((g * ((most(size(4096 - mx), size(4096 - my)) + 2 * size(m - now.near) + ((size(m) * fold) >> 8) + 1200) >> 6)) >> 6) * 26) >> 6, 40, 32767);
   const int32_t dim = ((256 - least(DARK, (h * fine) >> 12)) * (256 - ((now.focus * clip((X2 + Y + 16384) >> 8, 0, 255)) >> 8))) >> 8;
   o.take = (uint32_t)((dim * (256 - ((now.tip * clip((r - CUT) >> 5, 0, 256)) >> 8))) >> 8) << 19 | (uint32_t)h;
@@ -200,7 +201,7 @@ void draw() {
   far = pick(FAR_, k1, 7), high = pick(SWELL, k1, 7), rim = pick(RIM, k2, 8), base = pick(BASE_, k2, 8), fold = pick(FOLD, k2, 8), tip = pick(TIP, k2, 8);
   cx = pick(ROUND_, k3, 8), cy = pick(SADDLE, k3, 8), wide = pick(WIDE, k4, 7), tall = pick(TALL, k4, 7), iw = many(wide), ih = many(tall), strong = pick(ALONG, k4, 7);
   cr = wave(lean + 16384), sr = wave(lean), ax = (line * (wave(way + 16384) >> 2)) >> 12, ay = (line * (wave(way) >> 2)) >> 12;
-  fine = (40263680 / most(far, 6000)) >> 5;
+  push = (ph >> 15) + (uint32_t)((k_[1] + k_[2]) * PUSH), fine = (40263680 / most(far, 6000)) >> 5;
   const uint32_t side = fold ? 32768 : 65536;
   now.name = ~name_[0][0];
   for (int32_t n = 0; n < 17; n++) under(n, 0);
