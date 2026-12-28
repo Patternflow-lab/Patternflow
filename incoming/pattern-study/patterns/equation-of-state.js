@@ -36,7 +36,7 @@ const turn = (s, rate) => Math.imul(s.ms, rate) >>> 8; // 65536 is a turn. It co
 const sine = (s, a) => s.sin[(a >> 6) & 1023]; // 16384 is one
 const draw16 = (s) => { s.dice = (Math.imul(s.dice, 1664525) + 1013904223) >>> 0; return s.dice >>> 16; };
 export function setup(params) {
-  const s = params.st = { acc: 0, ms: 0, k: ints(4), first: 1, lit: -1, dice: 0, wait: 1500, swap: 5200, gone: 0, sin: ints(1024), ln: ints(2049), grip: ints(1025), warm: ints(512), one: ints(1024), two: ints(1024), seed: ints(NODES), way: ints(CUTS), rank: ints(CUTS), at: ints(CUTS), go: ints(CUTS), shut: ints(CUTS), join: ints(CUTS), heat: ints(NODES), n: ints(NODES), push: ints(NODES), x0: ints(NODES), x1: ints(NODES), y0: ints(NODES), y1: ints(NODES), vx0: ints(NODES), vx1: ints(NODES), vy0: ints(NODES), vy1: ints(NODES), a: ints(NODES), b: ints(NODES), gx: ints(NODES), gy: ints(NODES), leaf: ints(CUTS), row: ints(W), r: ints(W), g: ints(W), bl: ints(W), part: ints(W) };
+  const s = params.st = { acc: 0, ms: 0, k: ints(4), first: 1, lit: -1, dice: 0, wait: 1500, swap: 5200, gone: 0, sin: ints(1024), ln: ints(2049), grip: ints(1025), warm: ints(512), one: ints(1024), two: ints(1024), seed: ints(NODES), way: ints(CUTS), rank: ints(CUTS), at: ints(CUTS), go: ints(CUTS), shut: ints(CUTS), join: ints(CUTS), heat: ints(NODES), n: ints(NODES), push: ints(NODES), x0: ints(NODES), x1: ints(NODES), y0: ints(NODES), y1: ints(NODES), vx0: ints(NODES), vx1: ints(NODES), vy0: ints(NODES), vy1: ints(NODES), a: ints(NODES), b: ints(NODES), gx: ints(NODES), gy: ints(NODES), tx: ints(NODES), ty: ints(NODES), leaf: ints(CUTS), row: ints(W), r: ints(W), g: ints(W), bl: ints(W), part: ints(W) };
   for (let i = 0; i < 1024; i++) s.sin[i] = Math.floor(Math.sin(i * Math.PI / 512) * 16384 + 0.5);
   for (let i = 1; i <= 2048; i++) s.ln[i] = Math.floor(Math.log(i / 16) * 4096 + 0.5); // sixteen to an LED
   s.ln[0] = s.ln[1];
@@ -108,15 +108,16 @@ export function update(dt, input, params) {
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   for (let i = 0; i < 4; i++) { const w = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]), d = w - s.k[i]; s.k[i] = s.first ? w : s.k[i] + (div(d, 6) || Math.sign(d)); }
   const top = many(s);
-  if (s.first) { weigh(s, top); for (let i = 1; i < CUTS; i++) s.at[i] = div(s.push[i * 2] * 4096, s.push[i * 2] + s.push[i * 2 + 1]) << 8; lay(s); }
+  if (s.first) { weigh(s, top); for (let i = 1; i < CUTS; i++) s.at[i] = div(s.push[i * 2] * 4096, s.push[i * 2] + s.push[i * 2 + 1]) << 8; lay(s), tip(s, -1); }
   s.first = 0;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   let d = div(s.acc, 1000);
+  const gone = d;
   s.acc -= d * 1000;
-  if (input && input.btnPressed && input.btnPressed[0]) burst(s, 48000);
-  if ((s.wait -= d) < 0) s.wait += 2600 + (draw16(s) >> 5), burst(s, (32000 * s.hard) >> 8);
+  if (input && input.btnPressed && input.btnPressed[0]) burst(s, 42000);
+  if ((s.wait -= d) < 0) s.wait += 3400 + (draw16(s) >> 5), burst(s, (32000 * s.hard) >> 8);
   if ((s.swap -= d) < 0) { // a wall is drawn out, and goes back in the other way round
-    s.swap += 5200 + (draw16(s) >> 4);
+    s.swap += 7000 + (draw16(s) >> 4);
     if (!s.gone) { const i = 2 + draw16(s) % 14; if (s.shut[i] === 256) s.gone = i; }
   }
   if (s.gone > 0) { if ((s.join[s.gone] -= div(d * 77, 256) + 1) <= 0) s.join[s.gone] = 0, turned(s, s.gone), s.gone = -s.gone; }
@@ -128,11 +129,11 @@ export function update(dt, input, params) {
     for (let i = 1; i < NODES; i++) s.heat[i] -= div(s.heat[i] * h, 2400);
     for (let i = 1; i < CUTS; i++) {
       const to = clip(div(s.push[i * 2] * 4096, s.push[i * 2] + s.push[i * 2 + 1]), 200, 3896) << 8;
-      s.go[i] += div(((to - s.at[i]) * 11 - s.go[i] * 2) * h, 1000);
+      s.go[i] += div(((to - s.at[i]) * 7 - div(s.go[i] * 5, 2)) * h, 1000);
       s.at[i] = clip(s.at[i] + div(s.go[i] * h, 1000), 30000, 1018576);
     }
   }
-  lay(s);
+  lay(s), tip(s, gone);
 }
 function turned(s, i) {
   let w = W, h = H;
@@ -152,18 +153,27 @@ function light(s) {
     s.one[i] = a, s.two[i] = b;
   }
 }
+function tip(s, d) { // each room leans the way the whole panel does, a little behind, and its light piles up against a wall that comes in
+  const steep = s.k[0] < 0 ? 256 + s.k[0] : 256 + ((s.k[0] * 400) >> 8);
+  for (let i = 1; i < NODES; i++) {
+    if (i > 1 && !s.shut[i >> 1]) continue;
+    const w = Math.max(512, s.x1[i] - s.x0[i]) >> 4, h = Math.max(512, s.y1[i] - s.y0[i]) >> 4, cx = (s.x0[i] + s.x1[i]) >> 1, cy = (s.y0[i] + s.y1[i]) >> 1;
+    const way = turn(s, 1180) + ((cx * 104 + cy * 52) >> 8) + s.seed[60], much = 14800 + ((sine(s, ((cy * 80 + cx * 50) >> 8) - turn(s, 1010)) * 13000) >> 14);
+    const gx = ((((sine(s, way + 16384) * much) >> 14) * steep) >> 13) - div(clip(s.vx0[i] + s.vx1[i], -12000, 12000) * 10, w); // 4096 is e times as much an LED further on
+    const gy = ((((sine(s, way) * much) >> 14) * steep) >> 13) - div(clip(s.vy0[i] + s.vy1[i], -12000, 12000) * 10, h);
+    if (d < 0) s.tx[i] = clip(gx, -4000, 4000) << 4, s.ty[i] = clip(gy, -4000, 4000) << 4;
+    else s.tx[i] += div((clip(gx, -4000, 4000) * 16 - s.tx[i]) * d, 360 + d), s.ty[i] += div((clip(gy, -4000, 4000) * 16 - s.ty[i]) * d, 360 + d);
+  }
+}
 function fill(s) { // how dense the light is in the middle of each room, and how it runs off
-  const steep = s.k[0] < 0 ? 256 + s.k[0] : 256 + ((s.k[0] * 400) >> 8), all = s.n[1];
+  const all = s.n[1];
   for (let i = 1; i < NODES; i++) {
     if (i > 1 && !s.shut[i >> 1]) continue;
     const w = Math.max(64, s.x1[i] - s.x0[i]), h = Math.max(64, s.y1[i] - s.y0[i]), cx = (s.x0[i] + s.x1[i]) >> 1, cy = (s.y0[i] + s.y1[i]) >> 1;
-    const way = turn(s, 1180) + ((cx * 104 + cy * 52) >> 8) + s.seed[60], much = 14800 + ((sine(s, ((cy * 80 + cx * 50) >> 8) - turn(s, 1010)) * 13000) >> 14);
-    let gx = (((sine(s, way + 16384) * much) >> 14) * steep) >> 13, gy = (((sine(s, way) * much) >> 14) * steep) >> 13; // 4096 is e times as much an LED further on
-    gx -= div((s.vx0[i] + s.vx1[i]) * 20, w >> 4), gy -= div((s.vy0[i] + s.vy1[i]) * 20, h >> 4); // it piles up against a wall that comes in
-    gx = clip(gx, -4000, 4000), gy = clip(gy, -4000, 4000);
+    let gx = s.tx[i] >> 4, gy = s.ty[i] >> 4;
     const lean = s.grip[Math.min(1024, (Math.abs(gx) * (w >> 4)) >> 11)] + s.grip[Math.min(1024, (Math.abs(gy) * (h >> 4)) >> 11)]; // half a room times the slope, in sixty-fourths
     const room = s.ln[Math.min(2048, w >> 4)] + s.ln[Math.min(2048, h >> 4)], fair = 36909 - s.ln[Math.min(2048, all >> 4)] + 0; // ln 8192 less ln of how many share it
-    let a = fair - room - lean, b = (((fair - room) * 5) >> 4) - lean;
+    let a = fair - room - lean, b = (((room - fair) * 3) >> 4) - lean;
     if (i > 1) { // a wall that is still coming in parts nothing yet
       const p = i >> 1, f = s.shut[p];
       if (f < 256) {
