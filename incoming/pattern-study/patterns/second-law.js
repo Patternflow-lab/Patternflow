@@ -13,14 +13,14 @@
 // Buttons: K1 tap sends one blade across the whole panel at once, cold if the panel is bright and hot if it is dark
 //
 // Knob 1: how fast an edge melts once the blade has left it. All the way down it hardly does, and the planes lie over one another as if they were cut out. All the way up they run together almost as soon as they are there
-// Knob 2: how many blades are at work, from one to five
+// Knob 2: how many blades are at work, from two to five
 // Knob 3: how far the blades lean from one another. All the way down they lie in line and leave bands, and as it turns up they open like scissors
 // Knob 4: the light, from none to all. Red to ice, green to rose, ultramarine to apricot, violet to mint, and white by itself
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, N = W * H, B = 6, WIPE = B - 1, STEP = 33333, FULL = 65535; // five blades and the one a tap sends, thirty steps a second, and 65535 for all the light there is
 const LIFE = 420, THICK = 1024; // a blade is let go after fourteen seconds if it has not crossed by then, and it is four LEDs through, of 256 each
-const FLOW = [250, 3000, 14000, 36000, 78000]; // what crosses from an LED to the next in a step, out of 65536 for all that is between them
+const FLOW = [250, 2400, 9600, 30000, 78000]; // what crosses from an LED to the next in a step, out of 65536 for all that is between them
 const DYE = [ // for each, seven steps from none to all
   0, 0, 6, 20, 6, 34, 104, 6, 36, 226, 28, 34, 248, 118, 112, 206, 196, 236, 232, 248, 255,
   0, 6, 8, 0, 44, 38, 6, 112, 84, 116, 156, 126, 246, 142, 156, 255, 198, 204, 255, 250, 244,
@@ -56,10 +56,10 @@ function room(s) { // what every LED would come to if no blade came
   for (let y = 0; y < H; y++) s.row[y] = 16000 + ((wave(s, y * 290 - (s.clock >> 5)) * 7600) >> 14);
 }
 function place(s, i, fifths) { // so far from the middle of the panel to its last corner, the way the blade goes, with one of its ends in view and the other a long way off
-  const c = wave(s, s.turn[i] + 16384) >> 2, q = wave(s, s.turn[i]) >> 2, far = (Math.abs(c) * 32 + Math.abs(q) * 64) >> 4, at = div(far * fifths, 5), end = 18432 - (draw16(s) >> 2), side = i === WIPE ? 0 : draw16(s) & 32768 ? end : -end;
+  const c = wave(s, s.turn[i] + 16384) >> 2, q = wave(s, s.turn[i]) >> 2, far = (Math.abs(c) * 32 + Math.abs(q) * 64) >> 4, at = div(far * fifths, 5), end = 15360 - (draw16(s) >> 2), side = i === WIPE ? 0 : draw16(s) & 32768 ? end : -end;
   s.x[i] = 131072 + ((at * c - side * q) >> 8), s.y[i] = 262144 + ((at * q + side * c) >> 8);
 }
-const wide = (s) => (s.k[2] < 0 ? (s.k[2] + 256) >> 1 : 128 + ((s.k[2] * 90) >> 8));
+const wide = (s) => (s.k[2] < 0 ? ((s.k[2] + 256) * 148) >> 8 : 148 + ((s.k[2] * 118) >> 8));
 const aim = (s, i) => (s.head + s.back[i] + ((s.lean[i] * wide(s)) >> 8)) | 0;
 function enter(s, i) {
   let more = 0;
@@ -93,7 +93,7 @@ function wipe(s) { // what a tap sends
   place(s, WIPE, -5);
 }
 function step(s) {
-  const { heat, above, col, row } = s, n = 1 + ((s.k[1] * 4 + 512) >> 10);
+  const { heat, above, col, row } = s, n = 2 + ((s.k[1] * 3 + 511) >> 10);
   s.clock = (s.clock + 40) | 0, s.head = (s.head + 5) | 0; // the whole of it turns once in seven minutes
   for (let i = 0; i < B; i++) {
     if (!s.on[i]) { if (i >= n) continue; enter(s, i), place(s, i, -4); }

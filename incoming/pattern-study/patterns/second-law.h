@@ -16,7 +16,7 @@
 // from every blade. Here a row is cut to the LEDs the blade can have touched
 // first, and the same question is asked of those.
 //
-// Only the knobs are floats, and libm is never called. The tables are 20 KB
+// Only the knobs are floats, and libm is never called. The tables are 21 KB
 // with the plate and the dye in them, and nothing is allocated.
 
 #pragma once
@@ -37,7 +37,7 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = W_ * H_, B_ = 6, WIPE = B_ - 1, STEP = 33333, FULL = 65535;  // five blades and the one a tap sends, thirty steps a second, and 65535 for all the light there is
 constexpr int32_t LIFE = 420, THICK = 1024;  // a blade is let go after fourteen seconds if it has not crossed by then, and it is four LEDs through, of 256 each
-constexpr int32_t FLOW[5] = {250, 3000, 14000, 36000, 78000};  // what crosses from an LED to the next in a step, out of 65536 for all that is between them
+constexpr int32_t FLOW[5] = {250, 2400, 9600, 30000, 78000};  // what crosses from an LED to the next in a step, out of 65536 for all that is between them
 constexpr uint8_t DYE[5][21] = {  // for each, seven steps from none to all
   {0, 0, 6, 20, 6, 34, 104, 6, 36, 226, 28, 34, 248, 118, 112, 206, 196, 236, 232, 248, 255},
   {0, 6, 8, 0, 44, 38, 6, 112, 84, 116, 156, 126, 246, 142, 156, 255, 198, 204, 255, 250, 244},
@@ -74,10 +74,10 @@ static void room() {  // what every LED would come to if no blade came
 }
 static void place(int32_t i, int32_t fifths) {  // so far from the middle of the panel to its last corner, the way the blade goes, with one of its ends in view and the other a long way off
   Blade& b = blade[i];
-  const int32_t c = wave(b.turn + 16384) >> 2, q = wave(b.turn) >> 2, at = ((size(c) * 32 + size(q) * 64) >> 4) * fifths / 5, end = 18432 - (draw16() >> 2), side = i == WIPE ? 0 : draw16() & 32768 ? end : -end;
+  const int32_t c = wave(b.turn + 16384) >> 2, q = wave(b.turn) >> 2, at = ((size(c) * 32 + size(q) * 64) >> 4) * fifths / 5, end = 15360 - (draw16() >> 2), side = i == WIPE ? 0 : draw16() & 32768 ? end : -end;
   b.x = 131072 + ((at * c - side * q) >> 8), b.y = 262144 + ((at * q + side * c) >> 8);
 }
-static inline int32_t wide() { return k_[2] < 0 ? (k_[2] + 256) >> 1 : 128 + ((k_[2] * 90) >> 8); }
+static inline int32_t wide() { return k_[2] < 0 ? ((k_[2] + 256) * 148) >> 8 : 148 + ((k_[2] * 118) >> 8); }
 static inline int32_t aim(const Blade& b) { return (int32_t)((uint32_t)head + (uint32_t)(b.back + ((b.lean * wide()) >> 8))); }
 static void enter(int32_t i) {
   Blade& b = blade[i];
@@ -132,7 +132,7 @@ static void wipe() {  // what a tap sends
   place(WIPE, -5);
 }
 static void step() {
-  const int32_t n = 1 + ((k_[1] * 4 + 512) >> 10);
+  const int32_t n = 2 + ((k_[1] * 3 + 511) >> 10);
   clock_ = (int32_t)((uint32_t)clock_ + 40u), head = (int32_t)((uint32_t)head + 5u);  // the whole of it turns once in seven minutes
   for (int32_t i = 0; i < B_; i++) {
     Blade& b = blade[i];
