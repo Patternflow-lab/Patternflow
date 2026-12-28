@@ -20,12 +20,12 @@
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, N = W * H, UP = 32, LANES = UP + 64, GAP = 3, TALL = 26, WIDE = 14, ALL = UP * TALL + 64 * WIDE; // a lane every other LED, first the upright ones, the LEDs two lines in a lane keep between them, and how many lines a lane can hold
 const TICK = 50000, HOT = 12, COOL = 18, BASE = 92, FADE = 204, HALT = 12; // twenty steps a second, what a step of waiting adds and a step of going takes, the light of a line that never waited, and the steps it takes to turn round
-const REACH = [3, 8, 18, 34, 60], PACE = [90, 130, 170, 70];
+const REACH = [5, 10, 18, 34, 60], PACE = [90, 130, 170, 70];
 const INK = [ // for each pair, six steps of light for the level lines and six for the upright ones
-  0, 0, 0, 34, 20, 60, 84, 46, 130, 150, 92, 200, 214, 176, 240, 250, 244, 255, 0, 0, 0, 24, 34, 4, 62, 86, 8, 132, 164, 16, 220, 232, 96, 252, 255, 220,
   0, 0, 0, 50, 26, 2, 124, 72, 8, 214, 142, 24, 252, 214, 116, 255, 251, 228, 0, 0, 0, 30, 32, 34, 74, 80, 84, 140, 148, 152, 210, 216, 216, 255, 255, 250,
   0, 0, 0, 46, 6, 24, 120, 14, 48, 214, 46, 74, 252, 156, 128, 255, 242, 222, 0, 0, 0, 46, 6, 24, 120, 14, 48, 214, 46, 74, 252, 156, 128, 255, 242, 222,
-  0, 0, 0, 2, 34, 26, 4, 84, 58, 40, 150, 96, 170, 220, 150, 244, 252, 226, 0, 0, 0, 50, 26, 2, 124, 72, 8, 214, 142, 24, 252, 214, 116, 255, 251, 228,
+  0, 0, 0, 40, 6, 30, 104, 14, 66, 196, 40, 98, 250, 150, 150, 255, 240, 228, 0, 0, 0, 8, 20, 54, 22, 54, 120, 70, 116, 190, 170, 206, 236, 244, 250, 255,
+  0, 0, 0, 2, 34, 26, 4, 84, 58, 40, 150, 96, 170, 220, 150, 244, 252, 226, 0, 0, 0, 30, 32, 34, 74, 80, 84, 140, 148, 152, 210, 216, 216, 255, 255, 250,
   0, 0, 0, 30, 30, 28, 76, 74, 68, 146, 140, 128, 214, 206, 190, 255, 250, 238, 0, 0, 0, 30, 30, 28, 76, 74, 68, 146, 140, 128, 214, 206, 190, 255, 250, 238,
 ];
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
@@ -51,9 +51,9 @@ export function setup(params) {
 function out(s, l, i) { const e = home(l) + --s.n[l]; for (const a of s.rod) for (let j = i; j < e; j++) a[j] = a[j + 1]; }
 function add(s, l, i, at, len, u, rank) { for (const a of s.rod) for (let j = home(l) + s.n[l]; j > i; j--) a[j] = a[j - 1]; s.n[l]++, s.rod[0][i] = at, s.rod[1][i] = len, s.rod[2][i] = u, s.rod[3][i] = rank, s.rod[4][i] = s.rod[5][i] = 0; }
 const reach = (s, u) => { const q = Math.min(3, s.k[1] >> 8), l = REACH[q] * 256 + (REACH[q + 1] - REACH[q]) * (s.k[1] - q * 256); return Math.max(2, (l * (128 + u)) >> 16); };
-function room(s, z) { // of 256 lines that come, how many may stay
-  const k = s.k[0], c = 128 + (k < 0 ? (k * 88) >> 8 : k >> 1), g = z ? s.k[2] : -s.k[2];
-  return clip((c * Math.min(256, 256 + g)) >> 8, 0, 256);
+function room(s, z) { // of 256 lines that come, how many may stay: more of the stream K3 leans to, and never none of the other, or nothing would be in the way
+  const k = s.k[0], c = 128 + (k < 0 ? (k * 88) >> 8 : k >> 1) + (Math.max(0, 512 - s.k[1]) >> 3), g = z ? s.k[2] : -s.k[2];
+  return Math.min(256, (c * (256 + (g < 0 ? (g * 242) >> 8 : g))) >> 8);
 }
 function lane(s, l) {
   const [at, len, own, rank, heat, went] = s.rod, z = l < UP ? 1 : 0, far = z ? H : W, d = s.way[z], b = home(l), full = s.some[z], held = s.held;
@@ -73,7 +73,7 @@ function lane(s, l) {
     if (d > 0 ? at[i] >= far : at[i] + len[i] <= 0) out(s, l, i), m--;
   }
   if (s.halt[z] || s.n[l] === (z ? TALL : WIDE)) return;
-  const j = z ? l : l - UP, tide = 32768 + sine(j * (z ? 5200 : 2900) + s.ph[z]) + sine(j * (z ? 9100 : 6100) - s.ph[z + 2]), u = next(s) >> 8, r = next(s) >> 8, q = next(s), n = reach(s, u);
+  const j = z ? l : l - UP, g = z ? s.k[2] : -s.k[2], tide = clip(24000 + g * 90 + s.k[0] * 90 + (sine(j * (z ? 2600 : 1500) + s.ph[z]) + sine(j * (z ? 4300 : 3100) - s.ph[z + 2])) * 4, 0, 65535), u = next(s) >> 8, r = next(s) >> 8, q = next(s), n = reach(s, u);
   if (r >= full) return;
   if (s.sow[z] > 0 && q < 5000) { // when a knob asks for more, some start where there is room, as one LED
     const p = 4 + ((next(s) * (far - 8)) >> 16);
@@ -84,9 +84,9 @@ function lane(s, l) {
     if (ok) mark(p, 1), add(s, l, i, p, 1, u, r);
     return;
   }
-  const g = Math.abs(s.k[2]), e = b + s.n[l];
+  const e = b + s.n[l];
   for (let c = 0; c < 4; c++) if (held[cell(l, d > 0 ? c : far - 1 - c)]) return;
-  if (q >= div((tide >> 4) * (6032 + 24 * g), 256 * (n + 3)) + 300) return;
+  if (q >= div((tide >> 4) * (12000 + 24 * (Math.max(0, g) + Math.max(0, s.k[0]) + Math.max(0, 512 - s.k[1]))), 256 * (n + 3))) return;
   if (d > 0) { if (e === b || at[b] >= GAP) add(s, l, b, -n, n, u, r); } else if (e === b || at[e - 1] + len[e - 1] <= far - GAP) add(s, l, e, far, n, u, r);
 }
 function step(s) {
