@@ -11,7 +11,7 @@
 //
 // Cost. One number to an LED, how much light it holds. Thirty times a second
 // the blades are laid over it, it evens out with the four beside it, and it
-// goes a little of the way back. K1 all the way up evens it out six times to a
+// goes a little of the way back. K1 all the way up evens it out five times to a
 // step, and that is the dearest place. The page asks every LED how far it is
 // from every blade. Here a row is cut to the LEDs the blade can have touched
 // first, and the same question is asked of those.
@@ -37,7 +37,7 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = W_ * H_, B_ = 6, WIPE = B_ - 1, STEP = 33333, FULL = 65535;  // five blades and the one a tap sends, thirty steps a second, and 65535 for all the light there is
 constexpr int32_t LIFE = 420, THICK = 1024;  // a blade is let go after fourteen seconds if it has not crossed by then, and it is four LEDs through, of 256 each
-constexpr int32_t FLOW[5] = {250, 2400, 9600, 30000, 78000};  // what crosses from an LED to the next in a step, out of 65536 for all that is between them
+constexpr int32_t FLOW[5] = {250, 2400, 9600, 30000, 65000};  // what crosses from an LED to the next in a step, out of 65536 for all that is between them
 constexpr uint8_t DYE[5][21] = {  // for each, seven steps from none to all
   {0, 0, 6, 20, 6, 34, 104, 6, 36, 226, 28, 34, 248, 118, 112, 206, 196, 236, 232, 248, 255},
   {0, 6, 8, 0, 44, 38, 6, 112, 84, 116, 156, 126, 246, 142, 156, 255, 198, 204, 255, 250, 244},
@@ -91,8 +91,8 @@ static void enter(int32_t i) {
   b.back = draw16() & 32768;
   b.turn = aim(b);
 }
-static void pass(const Blade& b, int32_t thick, int32_t much, bool old) {  // what is within so far behind the blade comes to what the blade is, and less of it the longer ago that was
-  const int32_t c = wave(b.turn + 16384) >> 2, q = wave(b.turn) >> 2, bx = b.x >> 4, by = b.y >> 4, to = b.hot ? FULL : 0, half = b.half + 128, all = thick + 256;
+static void pass(const Blade& b, int32_t thick, int32_t much, bool old, int32_t whole) {  // what is within so far behind the blade comes to what the blade is, and less of it the longer ago that was
+  const int32_t c = wave(b.turn + 16384) >> 2, q = wave(b.turn) >> 2, bx = b.x >> 4, by = b.y >> 4, to = b.hot ? 32768 + ((32767 * whole) >> 8) : 32768 - 128 * whole, half = b.half + 128, all = thick + 256;
   const int32_t du = c * 256, dv = q * 256, near = 128 * 4096, far = (128 - all) * 4096;  // u from far to near is where the blade has been
   for (int32_t y = 0; y < H_; y++) {
     int32_t u = (y * 256 - by) * q - bx * c, x = 0, end = W_;
@@ -132,23 +132,24 @@ static void wipe() {  // what a tap sends
   place(WIPE, -5);
 }
 static void step() {
-  const int32_t n = 2 + ((k_[1] * 3 + 511) >> 10);
+  const int32_t n = 512 + (k_[1] < 512 ? k_[1] >> 1 : k_[1] - 256);  // 256 to a blade, and between two whole ones the last is faint
   clock_ = (int32_t)((uint32_t)clock_ + 40u), head = (int32_t)((uint32_t)head + 5u);  // the whole of it turns once in seven minutes
   for (int32_t i = 0; i < B_; i++) {
     Blade& b = blade[i];
+    const int32_t whole = i < WIPE ? clip(n - i * 256, 0, 256) : 256;
     if (!b.on) {
-      if (i >= n) continue;
+      if (i == WIPE || !whole) continue;
       enter(i), place(i, -4);
     }
     if (i < WIPE) b.turn = (int32_t)((uint32_t)b.turn + (uint32_t)clip((int32_t)((uint32_t)aim(b) - (uint32_t)b.turn), -200, 200));
     b.x += (b.pace * wave(b.turn + 16384)) >> 14, b.y += (b.pace * wave(b.turn)) >> 14;
-    if (++b.age > LIFE || gone(b) || (i >= n && i < WIPE)) { b.on = false; continue; }
-    if (i < WIPE) pass(b, THICK, least(110, least(b.age * 6, (LIFE - b.age) * 6)), false);
-    else pass(b, THICK * 2, 230, false);
+    if (++b.age > LIFE || gone(b) || !whole) { b.on = false; continue; }
+    if (i < WIPE) pass(b, THICK, least(110, least(b.age * 6, (LIFE - b.age) * 6)), false, whole);
+    else pass(b, THICK * 2, 230, false, 256);
   }
   if (owe && !blade[WIPE].on) owe = false, wipe();
   const int32_t k = k_[0] + 256, g = least(3, k >> 7), all = FLOW[g] + (((FLOW[g + 1] - FLOW[g]) * (k - g * 128)) >> 7), times = all / 13108 + 1, part = all / times >> 2;
-  for (int32_t m = 0; m < times; m++) {  // more than a fifth at once would not settle, so it is done in up to six goes
+  for (int32_t m = 0; m < times; m++) {  // more than a fifth at once would not settle, so it is done in up to five goes
     for (int32_t x = 0; x < W_; x++) above[x] = heat[x];
     uint16_t* h = heat;
     for (int32_t y = 0; y < H_; y++) {
@@ -186,7 +187,7 @@ void setup() {
   for (int32_t j = 0; j < N_; j++) heat[j] = (uint16_t)(col[j & 63] + row[j >> 6]);
   for (int32_t i = 0; i < 3; i++) {  // it opens with three blades some way across, and what they would have left by then
     enter(i), blade[i].hot = !(i & 1);
-    place(i, i * 2 - 2), pass(blade[i], 23040, 256, true);
+    place(i, i * 2 - 2), pass(blade[i], 23040, 256, true, 256);
   }
   for (int32_t i = 0; i < 40; i++) step();
 }

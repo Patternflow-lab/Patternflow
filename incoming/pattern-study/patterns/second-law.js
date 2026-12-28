@@ -13,14 +13,14 @@
 // Buttons: K1 tap sends one blade across the whole panel at once, cold if the panel is bright and hot if it is dark
 //
 // Knob 1: how fast an edge melts once the blade has left it. All the way down it hardly does, and the planes lie over one another as if they were cut out. All the way up they run together almost as soon as they are there
-// Knob 2: how many blades are at work, from two to five
+// Knob 2: how many blades are at work, from two to five. Between one number and the next the last of them is faint, and what it leaves is a plane of the middle light
 // Knob 3: how far the blades lean from one another. All the way down they lie in line and leave bands, and as it turns up they open like scissors
 // Knob 4: the light, from none to all. Red to ice, green to rose, ultramarine to apricot, violet to mint, and white by itself
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, N = W * H, B = 6, WIPE = B - 1, STEP = 33333, FULL = 65535; // five blades and the one a tap sends, thirty steps a second, and 65535 for all the light there is
 const LIFE = 420, THICK = 1024; // a blade is let go after fourteen seconds if it has not crossed by then, and it is four LEDs through, of 256 each
-const FLOW = [250, 2400, 9600, 30000, 78000]; // what crosses from an LED to the next in a step, out of 65536 for all that is between them
+const FLOW = [250, 2400, 9600, 30000, 65000]; // what crosses from an LED to the next in a step, out of 65536 for all that is between them
 const DYE = [ // for each, seven steps from none to all
   0, 0, 6, 20, 6, 34, 104, 6, 36, 226, 28, 34, 248, 118, 112, 206, 196, 236, 232, 248, 255,
   0, 6, 8, 0, 44, 38, 6, 112, 84, 116, 156, 126, 246, 142, 156, 255, 198, 204, 255, 250, 244,
@@ -47,7 +47,7 @@ export function setup(params) {
   for (let y = 0, j = 0; y < H; y++) for (let x = 0; x < W; x++, j++) s.heat[j] = s.col[x] + s.row[y];
   for (let i = 0; i < 3; i++) { // it opens with three blades some way across, and what they would have left by then
     enter(s, i), s.hot[i] = ~i & 1;
-    place(s, i, i * 2 - 2), pass(s, i, 23040, 256, 1);
+    place(s, i, i * 2 - 2), pass(s, i, 23040, 256, 1, 256);
   }
   for (let i = 0; i < 40; i++) step(s);
 }
@@ -69,8 +69,8 @@ function enter(s, i) {
   s.on[i] = 1, s.age[i] = 0, s.half[i] = 20480, s.pace[i] = 1500 + (draw16(s) >> 7), s.lean[i] = s.side * (9000 + (draw16(s) >> 2)), s.back[i] = draw16(s) & 32768; // eleven to fifteen LEDs a second, from either side of the panel
   s.turn[i] = aim(s, i);
 }
-function pass(s, i, thick, much, old) { // what is within so far behind the blade comes to what the blade is, and less of it the longer ago that was
-  const { heat } = s, c = wave(s, s.turn[i] + 16384) >> 2, q = wave(s, s.turn[i]) >> 2, bx = s.x[i] >> 4, by = s.y[i] >> 4, to = s.hot[i] ? FULL : 0, half = s.half[i] + 128, all = thick + 256;
+function pass(s, i, thick, much, old, whole) { // what is within so far behind the blade comes to what the blade is, and less of it the longer ago that was
+  const { heat } = s, c = wave(s, s.turn[i] + 16384) >> 2, q = wave(s, s.turn[i]) >> 2, bx = s.x[i] >> 4, by = s.y[i] >> 4, to = s.hot[i] ? 32768 + ((32767 * whole) >> 8) : 32768 - 128 * whole, half = s.half[i] + 128, all = thick + 256;
   for (let y = 0, j = 0; y < H; y++) {
     let u = (y * 256 - by) * q - bx * c, v = (y * 256 - by) * c + bx * q;
     for (let x = 0; x < W; x++, j++, u += c * 256, v -= q * 256) {
@@ -93,18 +93,19 @@ function wipe(s) { // what a tap sends
   place(s, WIPE, -5);
 }
 function step(s) {
-  const { heat, above, col, row } = s, n = 2 + ((s.k[1] * 3 + 511) >> 10);
+  const { heat, above, col, row } = s, n = 512 + (s.k[1] < 512 ? s.k[1] >> 1 : s.k[1] - 256); // 256 to a blade
   s.clock = (s.clock + 40) | 0, s.head = (s.head + 5) | 0; // the whole of it turns once in seven minutes
   for (let i = 0; i < B; i++) {
-    if (!s.on[i]) { if (i >= n) continue; enter(s, i), place(s, i, -4); }
+    const whole = i < WIPE ? clip(n - i * 256, 0, 256) : 256;
+    if (!s.on[i]) { if (i === WIPE || !whole) continue; enter(s, i), place(s, i, -4); }
     if (i < WIPE) s.turn[i] += clip((aim(s, i) - s.turn[i]) | 0, -200, 200);
     s.x[i] += (s.pace[i] * wave(s, s.turn[i] + 16384)) >> 14, s.y[i] += (s.pace[i] * wave(s, s.turn[i])) >> 14;
-    if (++s.age[i] > LIFE || gone(s, i) || (i >= n && i < WIPE)) { s.on[i] = 0; continue; }
-    if (i < WIPE) pass(s, i, THICK, Math.min(110, s.age[i] * 6, (LIFE - s.age[i]) * 6), 0); else pass(s, i, THICK * 2, 230, 0);
+    if (++s.age[i] > LIFE || gone(s, i) || !whole) { s.on[i] = 0; continue; }
+    if (i < WIPE) pass(s, i, THICK, Math.min(110, s.age[i] * 6, (LIFE - s.age[i]) * 6), 0, whole); else pass(s, i, THICK * 2, 230, 0, 256);
   }
   if (s.owe && !s.on[WIPE]) s.owe = 0, wipe(s);
   const k = s.k[0] + 256, g = Math.min(3, k >> 7), all = FLOW[g] + (((FLOW[g + 1] - FLOW[g]) * (k - g * 128)) >> 7), times = div(all, 13108) + 1, part = div(all, times) >> 2;
-  for (let m = 0; m < times; m++) { // more than a fifth at once would not settle, so it is done in up to six goes
+  for (let m = 0; m < times; m++) { // more than a fifth at once would not settle, so it is done in up to five goes
     for (let x = 0; x < W; x++) above[x] = heat[x];
     for (let y = 0, j = 0; y < H; y++) for (let x = 0, left = heat[j]; x < W; x++, j++) {
       const o = heat[j], right = x < W - 1 ? heat[j + 1] : o, below = y < H - 1 ? heat[j + W] : o;
