@@ -49,8 +49,8 @@ const fail = (message: string): never => {
 const args = process.argv.slice(2);
 const mode = args[0] === "--blind" || args[0] === "--turns" ? args.shift() : "";
 const numbers: Record<string, number> = { "--at": 6, "--cols": 8, "--pitch": mode === "--turns" ? 2 : 3, "--press": -1, "--presets": 0 };
-/** Presets --presets leaves out: a game, a sea and fireflies, which are pictures of things, and three that open on a panel nearly black. */
-const ASIDE = ["pattern-0712-2", "pattern-0712", "pattern-0713", "pattern-0519-1", "pattern-0527", "pattern-0719"];
+/** Presets --presets leaves out: a flower, a game, a sea and fireflies, which are pictures of things, and four that stills cannot show, three nearly black as they open and one that is a single flat colour at a time. */
+const ASIDE = ["pattern-0512", "pattern-0712-2", "pattern-0712", "pattern-0713", "pattern-0519-1", "pattern-0527", "pattern-0719", "pattern-0614-2"];
 const plain: string[] = [];
 for (let i = 0; i < args.length; i++) {
   if (!args[i].startsWith("--")) plain.push(args[i]);
