@@ -13,19 +13,19 @@
 // Buttons: K1 tap turns every line round where it stands, and they all go back the way they came. The upright ones turn down again by themselves before the minute is out
 //
 // Knob 1: how many lines go side by side. All the way down they come by ones and twos and slip past one another, and all the way up a whole side of the panel sets off at once
-// Knob 2: how long a line is, from three LEDs to the width of the panel
-// Knob 3: which stream has more of them. All the way down there are only level lines and all the way up only upright ones, and then nothing is in the way
+// Knob 2: how long a line is, from a few LEDs to more than the width of the panel
+// Knob 3: which stream has more of them. All the way down nearly all of them are level and all the way up nearly all are upright, and a few of the other are left to stand in the way
 // Knob 4: the colours of the two streams, five pairs, and the last pair is one bone white
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, N = W * H, UP = 32, LANES = UP + 64, GAP = 3, TALL = 26, WIDE = 14, ALL = UP * TALL + 64 * WIDE; // a lane every other LED, first the upright ones, the LEDs two lines in a lane keep between them, and how many lines a lane can hold
 const TICK = 50000, HOT = 12, COOL = 18, BASE = 80, FADE = 204, HALT = 12, WIDTH = 12, DEEP = 4, REST = 30, LEAN = 8, FEW = 6, FULL = 9; // twenty steps a second, what a step of waiting adds and a step of going takes, the light of a line that never waited, the steps it takes to turn round, how many lanes a body is wide, how many lines deep and how long it is till the next, how far it may lean, how few lit LEDs hurry the next one, and how full the panel is when it opens
-const REACH = [8, 14, 24, 40, 64];
+const REACH = [7, 12, 20, 32, 48];
 const INK = [ // for each pair, six steps of light for the level lines and six for the upright ones
   0, 0, 0, 30, 32, 34, 74, 80, 84, 140, 148, 152, 210, 216, 216, 255, 255, 250, 0, 0, 0, 50, 26, 2, 124, 72, 8, 214, 142, 24, 252, 214, 116, 255, 251, 228,
   0, 0, 0, 30, 30, 28, 76, 74, 68, 146, 140, 128, 214, 206, 190, 255, 250, 238, 0, 0, 0, 46, 6, 24, 120, 14, 48, 214, 46, 74, 252, 156, 128, 255, 242, 222,
   0, 0, 0, 40, 16, 8, 104, 46, 22, 182, 98, 56, 238, 184, 140, 255, 244, 228, 0, 0, 0, 8, 20, 54, 18, 50, 126, 54, 110, 206, 160, 204, 244, 244, 250, 255,
-  0, 0, 0, 36, 26, 8, 98, 74, 28, 178, 142, 68, 236, 210, 150, 255, 250, 230, 0, 0, 0, 2, 32, 28, 4, 82, 70, 28, 150, 126, 150, 220, 200, 240, 254, 246,
+  0, 0, 0, 30, 32, 34, 74, 80, 84, 140, 148, 152, 210, 216, 216, 255, 255, 250, 0, 0, 0, 2, 32, 28, 4, 82, 70, 28, 150, 126, 150, 220, 200, 240, 254, 246,
   0, 0, 0, 30, 30, 28, 76, 74, 68, 146, 140, 128, 214, 206, 190, 255, 250, 238, 0, 0, 0, 30, 30, 28, 76, 74, 68, 146, 140, 128, 214, 206, 190, 255, 250, 238,
 ];
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
@@ -51,7 +51,7 @@ function add(s, l, i, at, len, u, rank) { for (const a of s.rod) for (let j = ho
 const reach = (s, u) => { const q = Math.min(3, s.k[1] >> 8), l = REACH[q] * 256 + (REACH[q + 1] - REACH[q]) * (s.k[1] - q * 256); return Math.max(2, (l * (128 + u)) >> 16); };
 function room(s, z) { // of 256 lines that come, how many may stay: more of the stream K3 leans to, and never none of the other, or nothing would be in the way
   const c = 128 + (Math.max(0, 512 - s.k[1]) >> 3), g = z ? s.k[2] : -s.k[2];
-  return Math.min(256, (c * (256 + (g < 0 ? (g * 242) >> 8 : g))) >> 8);
+  return Math.min(256, (c * (256 + (g < 0 ? (g * 210) >> 8 : g))) >> 8);
 }
 function lane(s, l) {
   const [at, len, own, rank, heat, went] = s.rod, z = l < UP ? 1 : 0, far = z ? H : W, d = s.way[z], b = home(l), full = s.some[z], held = s.held;
@@ -78,7 +78,15 @@ function lane(s, l) {
   s.due[l]--, add(s, l, d > 0 ? b : e, d > 0 ? -n : far, n, u, r);
 }
 function send(s, z) { // the next body of lines: which lanes, how many one behind the other, and how long
-  const m = s.some[z], w = s.wide, lanes = z ? UP : LANES - UP, wide = Math.max(1, (m * (w + ((next(s) * w) >> 16))) >> 7), from = ((next(s) * (lanes + (wide >> 1))) >> 16) - (wide >> 1), deep = 1 + ((next(s) * (DEEP + ((Math.min(0, s.k[0]) * 3) >> 8))) >> 16), u = next(s) >> 8, lean = ((next(s) * (2 * LEAN + 1)) >> 16) - LEAN;
+  const m = s.some[z], w = s.wide, lanes = z ? UP : LANES - UP, wide = Math.max(1, (m * (w + ((next(s) * w) >> 16))) >> 7), deep = 1 + ((next(s) * (DEEP + ((Math.min(0, s.k[0]) * 3) >> 8))) >> 16), u = next(s) >> 8, lean = ((next(s) * (2 * LEAN + 1)) >> 16) - LEAN;
+  let from = 0, fewest = -1;
+  for (let t = 0; t < 2; t++) { // of two places, the emptier one
+    const a = ((next(s) * (lanes + (wide >> 1))) >> 16) - (wide >> 1), b = Math.max(0, a), e = Math.min(lanes, a + wide);
+    let n = 0;
+    for (let i = b; i < e; i++) { const l = z ? i : UP + i; n += s.n[l] + s.due[l]; }
+    n = div(n * 256, e - b);
+    if (fewest < 0 || n < fewest) fewest = n, from = a;
+  }
   for (let i = Math.max(0, from); i < Math.min(lanes, from + wide); i++) {
     const l = z ? i : UP + i;
     if (!s.due[l]) s.wait[l] = Math.min(255, ((lean < 0 ? from + wide - 1 - i : i - from) * Math.abs(lean)) >> 1);
@@ -93,7 +101,7 @@ function step(s) {
     const now = room(s, z);
     if (now > s.some[z] + 3 || other) s.rest[z] >>= 1; // when a knob asks for more they come at once
     s.some[z] = now;
-    s.rest[z] -= s.busy < (s.some[0] + s.some[1]) * (FEW + ((k * 2) >> 8)) ? 4 : 1; // and when the panel is nearly empty
+    s.rest[z] -= s.busy < (s.some[0] + s.some[1]) * (FEW + ((k < 0 ? k : k * 2) >> 8)) ? 4 : 1; // and when the panel is nearly empty
     if (s.rest[z] <= 0) send(s, z);
     if (s.halt[z]) { if (--s.halt[z] === HALT >> 1) s.way[z] = -s.way[z]; } else if ((!z || s.way[1] < 0) && --s.turn[z] <= 0) s.halt[z] = HALT, s.turn[z] = 300 + (next(s) >> 7);
   }
