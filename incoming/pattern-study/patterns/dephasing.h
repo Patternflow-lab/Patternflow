@@ -40,14 +40,14 @@ constexpr uint8_t LIGHT[5][30] = {  // two folds, one after the other. Each is t
   {26, 4, 0, 100, 20, 0, 206, 70, 10, 255, 160, 90, 255, 244, 224, 14, 0, 40, 60, 0, 130, 130, 40, 220, 206, 150, 255, 250, 244, 255},
   {8, 8, 14, 44, 44, 56, 120, 120, 132, 210, 210, 214, 255, 255, 250, 8, 8, 14, 44, 44, 56, 120, 120, 132, 210, 210, 214, 255, 255, 250},
 };
-constexpr int32_t SIZE[5] = {1, 2, 1, 2, 3}, ACROSS[5] = {49472, 49472, 40503, 16064, 49472}, DOWN[5] = {37345, 37345, 25033, 37345, 37345}, SLIP[5] = {256, 230, 256, 230, 176}, KIND[8] = {1, 0, 3, 2, 4, 0, 3, 2};  // five weaves: how many LEDs a piece is across, how much later the next one over and the next one down are, how much of that they keep, since a big piece far out of step hides the fold, and which weave comes after which
+constexpr int32_t ACROSS[5] = {49472, 16064, 40503, 24109, 8011}, DOWN[5] = {37345, 37345, 25033, 49472, 26500}, KIND[8] = {1, 0, 3, 2, 4, 0, 3, 2};  // five weaves of single LEDs: how much later the next one over and the next one down are, and which weave comes after which
 constexpr int32_t WIDE[7] = {1, 1, 1, 1, 3, 8, 99}, TALL[7] = {99, 8, 3, 1, 1, 1, 1};  // the seven ways to cut
 constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256};
 
 float driftK = 0.0f, foldsK = 2.0f, cutK = 0.0f, lightK = 0.06f;  // where the Lab opens them
 
 static uint32_t tint[1024];
-static int16_t sin_[1024], far_[256];
+static int16_t sin_[1024];
 static uint16_t gx[5][W_], gy[5][H_];
 static int32_t k_[4];
 static uint32_t ms = 6800;
@@ -61,7 +61,6 @@ static inline int32_t turn(uint32_t rate) { return (int32_t)((ms * rate) >> 8); 
 
 void setup() {
   for (int32_t i = 0; i <= 256; i++) { const int32_t x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; sin_[i] = sin_[512 - i] = (int16_t)v, sin_[512 + i] = sin_[(1024 - i) & 1023] = (int16_t)-v; }
-  for (int32_t i = 0; i < 256; i++) far_[i] = (int16_t)ease(clip((i < 128 ? i - 40 : 215 - i) * 4, 0, 256));  // out of step for the middle of its time, and in step at both ends
   ms = 6800, acc = kind = 0, cut_ = lit = -1, hush = 9999, from = 256, first = true;
 }
 
@@ -85,8 +84,8 @@ void update(float dt, const InputFrame& input) {
 
 static void cut(int32_t c) {  // which piece each LED is in, and how late that piece is
   for (int32_t k = 0; k < 5; k++) {
-    for (int32_t x = 0; x < W_; x++) gx[k][x] = (uint16_t)((x / (SIZE[k] * WIDE[c])) * ACROSS[k]);
-    for (int32_t y = 0; y < H_; y++) gy[k][y] = (uint16_t)((y / (SIZE[k] * TALL[c])) * DOWN[k]);
+    for (int32_t x = 0; x < W_; x++) gx[k][x] = (uint16_t)((x / WIDE[c]) * ACROSS[k]);
+    for (int32_t y = 0; y < H_; y++) gy[k][y] = (uint16_t)((y / TALL[c]) * DOWN[k]);
   }
 }
 static void light() {  // a crest that comes up fast and a tail that takes its time
@@ -108,19 +107,17 @@ void draw() {
   if (k_[3] != lit) lit = k_[3], light();
   const int32_t a = turn(801), b = turn(641), e = turn(760), go = turn(7550), on = turn(1602);
   const int32_t many = ((k_[1] < 512 ? 80 + ((k_[1] * 88) >> 8) : 256 + (((k_[1] - 512) * 200) >> 8)) * (256 + ((sine(turn(440) + 20000) * 84) >> 14))) >> 8;  // they spread and crowd by a third, every forty seconds
-  const int32_t most = 170 + ((k_[0] * (k_[0] < 0 ? 170 : 86)) >> 8), more = k_[0] > 0 ? k_[0] : 0;
-  const int32_t left = still();
+  const int32_t most = 170 + ((k_[0] * (k_[0] < 0 ? 170 : 70)) >> 8), room = 40 - (((k_[0] > 0 ? k_[0] : 0) * 26) >> 8), left = still();
   const int32_t lean = 10200 + ((sine(turn(330)) * 110) >> 8), ax = (sine(lean + 16384) * 1475) >> 14, ay = (sine(lean) * 1475) >> 14;  // which way the folds go, swinging slowly
-  int32_t late[256], slip[5];
-  for (int32_t i = 0; i < 256; i++) late[i] = ((((far_[i] * most) >> 8) + more) * left) >> 8;
-  for (int32_t i = 0; i < 5; i++) slip[i] = SLIP[i] + (((256 - SLIP[i]) * more) >> 8);
+  int32_t late[256];
+  for (int32_t i = 0; i < 256; i++) late[i] = (((ease(clip(((i < 128 ? i : 255 - i) - room) * 4, 0, 256)) * most) >> 8) * left) >> 8;  // out of step for the middle of its time, and in step at both ends, so a whole fold is always somewhere
   for (int32_t y = 0; y < H_; y++) {
     const int32_t v = y - 64;
     int32_t f0 = -32 * ax + v * ay, s1 = -32 * 489 + v * 359 + a, s2 = v * 603 + 32 * 391 - b, q0 = -32 * 260 - v * 400 + on, s3 = -32 * 424 + v * 163 + e;
     for (int32_t x = 0; x < W_; x++, f0 += ax, s1 += 489, s2 -= 391, q0 += 260, s3 += 424) {
       const int32_t f = f0 + ((sine(s1) * 164 + sine(s2) * 134) >> 8), q = q0 + ((sine(s3) * 147) >> 8), k = KIND[((q >> 16) + kind) & 7];
       const int32_t g = (gx[k][x] + gy[k][y]) & 65535, w = ((f * many) >> 8) - go;
-      const uint32_t t = tint[(((w + ((((late[(q >> 8) & 255] * slip[k]) >> 8) * g) >> 8)) >> 7) & 511) | ((w >> 7) & 512)];  // how bright is the piece's own time, and which colour is everybody's
+      const uint32_t t = tint[(((w + ((late[(q >> 8) & 255] * g) >> 8)) >> 7) & 511) | ((w >> 7) & 512)];  // how bright is the piece's own time, and which colour is everybody's
       PFCanvas::setPixel(x, y, (uint8_t)t, (uint8_t)(t >> 8), (uint8_t)(t >> 16));
     }
   }
