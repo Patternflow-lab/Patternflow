@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Two-Colourable
 // Family:  twocolour
-// Idea:    A few long curves run right across the panel and each one is a lamp, but it only shines to one side. Wherever it crosses another the light has to change sides, and however the curves wander this always comes out: no field ever ends up lit against a lit one. One lamp leads and the others are embers, and as the curves lean and slide the fields narrow to a splinter, close, and open on the other side
+// Idea:    A few long curves run right across the panel and each one is a lamp, but it only shines to one side, and on the other side there is only a breath of the other light. Wherever it crosses another the bright side has to change over, and however the curves wander this always comes out: no bright field ever ends up beside a bright one. One lamp leads and the others are embers. Mostly they run side by side, and now and then two touch, and the field between them closes to a splinter and opens again turned over
 // Author:  patternflow-lab
 // Date:    2026-12-28
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -13,7 +13,7 @@
 // Buttons: K1 tap sends one more curve across the panel, and everything it has passed has changed sides
 //
 // Knob 1: how the curves cross. They open side by side and cross now and then. All the way down they never do, halfway up they cross at any angle, and all the way up they all cross at one place
-// Knob 2: how many curves there are, from two to six
+// Knob 2: how many curves there are, from two to six. It opens at three
 // Knob 3: how they run. All the way down they are straight as rulers, and all the way up they swing from side to side
 // Knob 4: the two lights. Red and petrol, amber and blue, sea glass and violet, rose and ice, and white alone
 //
@@ -26,7 +26,7 @@ const LIGHT = [ // two lamps, and each from nothing to its hottest
   0, 0, 0, 46, 0, 34, 150, 0, 76, 240, 40, 110, 255, 150, 170, 255, 240, 236, 0, 0, 0, 0, 20, 40, 0, 74, 110, 60, 160, 200, 170, 232, 246, 250, 255, 255,
   0, 0, 0, 14, 14, 18, 60, 60, 66, 130, 130, 134, 210, 210, 210, 255, 255, 250, 0, 0, 0, 14, 14, 18, 60, 60, 66, 130, 130, 134, 210, 210, 210, 255, 255, 250,
 ];
-const LEAN = [1090, 1330, 910, 1210, 1010, 1430, 860, 0], SLIDE = [1560, 1240, 1820, 1400, 1960, 1320, 1670, 0], RUN = [2210, -2690, 3010, -2030, 2470, -3190, 2830, 2600]; // how fast each curve leans, slides, and runs along itself, all different, so no picture comes round again
+const LEAN = [1450, 1770, 1210, 1610, 1350, 1900, 1150, 0], SLIDE = [2110, 1670, 2460, 1890, 2650, 1780, 2250, 0], RUN = [2210, -2690, 3010, -2030, 2470, -3190, 2830, 2600]; // how fast each curve leans, slides, and runs along itself, all different, so no picture comes round again
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
@@ -66,7 +66,7 @@ function light(s) {
   }
 }
 function lay(s) { // where the curves are now
-  const cross = s.k[0], near = apart(cross), meet = Math.max(0, cross * 2 - 256), many = 512 + s.k[1], n = (many + 255) >> 8;
+  const cross = s.k[0], near = apart(cross), meet = Math.max(0, cross * 2 - 256), many = 512 + (s.k[1] >> 1) + Math.max(0, s.k[1] - 512), n = (many + 255) >> 8;
   const bend = s.k[2] < 0 ? 256 + s.k[2] : 256 + ((s.k[2] * 560) >> 8), base = s.seed[0] + turn(s, 300);
   for (let i = 0; i < n; i++) {
     const spread = i * 25033 - ((i * 25033 + 16384) & ~32767), lean = (sine(s, turn(s, LEAN[i]) + s.seed[1 + i]) * 5200) >> 14; // a golden turn on from the last, and leaning
@@ -79,7 +79,7 @@ function lay(s) { // where the curves are now
     s.sway[i] = ((own + (((2300 - own) * near) >> 8)) * bend) >> 8, s.beat[i] = often + (((500 - often) * near) >> 8), s.hour[i] = s.run[i] >> 8;
     s.at[i] = o - ((((s.sway[i] * sine(s, s.hour[i])) >> 14) * meet) >> 8);
     const lead = (sine(s, turn(s, 1650) + div(i * 16777216, many)) + 16384) >> 1; // the lead goes round
-    s.power[i] = 116 + ((((lead * lead) >> 14) * 420) >> 14);
+    s.power[i] = ((116 + ((((lead * lead) >> 14) * 420) >> 14)) * (384 - ((many * 26) >> 8))) >> 8; // and the more there are the less each one gives
   }
   if (s.hush < 1800) { // the one a tap sends across
     const way = s.seed[8] + s.taps * 25033, t = div(s.hush * 256, 1800);
@@ -125,7 +125,7 @@ export function draw(display, params) {
             if (e < 2800) side = (side * div(v * 4096, 2800)) >> 12; else if (v < 0) side = -side;
             if (who[i] & 1) g += l; else h += l;
           }
-          const lit = (side + 4096) >> 5, dark = ((256 - lit) * 52) >> 8, c = one[Math.min(1023, (g * lit + h * dark) >> 12)] + two[Math.min(1023, (h * lit + g * dark) >> 12)]; // in the dark a little of the other light comes through
+          const lit = (side + 4096) >> 5, dark = ((256 - lit) * 84) >> 8, c = one[Math.min(1023, (g * lit + h * dark) >> 12)] + two[Math.min(1023, (h * lit + g * dark) >> 12)]; // in the dark a little of the other light comes through
           display.setPixel(j * STEP + x, top + y, Math.min(255, c & 1023), Math.min(255, (c >> 10) & 1023), Math.min(255, c >> 20));
         }
         for (let i = 0; i < m; i++) d[i] += down[i], go[i] += tilt[i];

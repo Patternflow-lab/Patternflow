@@ -41,7 +41,7 @@ constexpr uint8_t LIGHT[5][36] = {  // two lamps, and each from nothing to its h
   {0, 0, 0, 46, 0, 34, 150, 0, 76, 240, 40, 110, 255, 150, 170, 255, 240, 236, 0, 0, 0, 0, 20, 40, 0, 74, 110, 60, 160, 200, 170, 232, 246, 250, 255, 255},
   {0, 0, 0, 14, 14, 18, 60, 60, 66, 130, 130, 134, 210, 210, 210, 255, 255, 250, 0, 0, 0, 14, 14, 18, 60, 60, 66, 130, 130, 134, 210, 210, 210, 255, 255, 250},
 };
-constexpr int32_t LEAN[8] = {1090, 1330, 910, 1210, 1010, 1430, 860, 0}, SLIDE[8] = {1560, 1240, 1820, 1400, 1960, 1320, 1670, 0}, RUN[8] = {2210, -2690, 3010, -2030, 2470, -3190, 2830, 2600};  // how fast each curve leans, slides, and runs along itself, all different, so no picture comes round again
+constexpr int32_t LEAN[8] = {1450, 1770, 1210, 1610, 1350, 1900, 1150, 0}, SLIDE[8] = {2110, 1670, 2460, 1890, 2650, 1780, 2250, 0}, RUN[8] = {2210, -2690, 3010, -2030, 2470, -3190, 2830, 2600};  // how fast each curve leans, slides, and runs along itself, all different, so no picture comes round again
 constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256};
 
 float crossK = 0.0f, curvesK = 2.0f, bendK = 0.0f, tintK = 0.06f;  // where the Lab opens them
@@ -100,7 +100,7 @@ static void light() {
   }
 }
 static int32_t lay() {  // where the curves are now
-  const int32_t cross = k_[0], near = apart(cross), meet = most_(0, cross * 2 - 256), many = 512 + k_[1], n = (many + 255) >> 8;
+  const int32_t cross = k_[0], near = apart(cross), meet = most_(0, cross * 2 - 256), many = 512 + (k_[1] >> 1) + most_(0, k_[1] - 512), n = (many + 255) >> 8;
   const int32_t bend = k_[2] < 0 ? 256 + k_[2] : 256 + ((k_[2] * 560) >> 8), base = (int32_t)seed[0] + turn(300);
   for (int32_t i = 0; i < n; i++) {
     const int32_t spread = i * 25033 - ((i * 25033 + 16384) & ~32767), lean = (sine(turn(LEAN[i]) + (int32_t)seed[1 + i]) * 5200) >> 14;  // a golden turn on from the last, and leaning
@@ -113,7 +113,7 @@ static int32_t lay() {  // where the curves are now
     sway[i] = ((own + (((2300 - own) * near) >> 8)) * bend) >> 8, beat[i] = often + (((500 - often) * near) >> 8), hour[i] = (int32_t)run[i] >> 8;
     at[i] = o - ((((sway[i] * sine(hour[i])) >> 14) * meet) >> 8);
     const int32_t lead = (sine(turn(1650) + (i * 16777216) / many) + 16384) >> 1;  // the lead goes round
-    power[i] = 116 + ((((lead * lead) >> 14) * 420) >> 14);
+    power[i] = ((116 + ((((lead * lead) >> 14) * 420) >> 14)) * (384 - ((many * 26) >> 8))) >> 8;  // and the more there are the less each one gives
   }
   if (hush < 1800) {  // the one a tap sends across
     const int32_t way = (int32_t)seed[8] + taps * 25033, t = (hush * 256) / 1800;
@@ -159,7 +159,7 @@ void draw() {
           a[z] += l, ar[z] += r, ad[z] += tl[i] - l, ax[z] += tr[i] - tl[i] - r;
         } else odd[m] = i & 1, pw[m] = power[i], d[m] = v * 4, go[m] = w - v, down[m] = t - v, tilt[m++] = (u - t - w + v) >> 2;
       }
-      const int32_t day = turned > 0 ? 256 : 0, night = turned > 0 ? 0 : 52;
+      const int32_t day = turned > 0 ? 256 : 0, night = turned > 0 ? 0 : 84;
       for (int32_t y = 0; y < STEP; y++) {
         const int32_t up = (ar[1] * 4 + ax[1] * y) >> 2, vp = (ar[0] * 4 + ax[0] * y) >> 2;
         int32_t p = a[1] * 4 + ad[1] * y, q = a[0] * 4 + ad[0] * y;
@@ -173,7 +173,7 @@ void draw() {
             lamp[odd[i]] += (glow[least(2047, e >> 8)] * pw[i]) >> 8;
           }
           const int32_t lit = (side + 4096) >> 5;
-          ink(j * STEP + x, top + y, lamp[1], lamp[0], lit, ((256 - lit) * 52) >> 8);
+          ink(j * STEP + x, top + y, lamp[1], lamp[0], lit, ((256 - lit) * 84) >> 8);
         }
         for (int32_t i = 0; i < m; i++) d[i] += down[i], go[i] += tilt[i];
       }
