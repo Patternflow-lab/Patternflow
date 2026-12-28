@@ -1,0 +1,144 @@
+// ===== Patternflow pattern =====
+// Title:   Succession
+// Family:  cyclic
+// Idea:    Every LED waits for a neighbour that is one ahead of it and then takes its place, round and round. From that alone the panel folds itself into long slabs that climb out of a few turning points, and one lamp lights each face by the way it leans
+// Author:  patternflow-lab
+// Date:    2026-12-28
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: original, pattern round 750; the cyclic cellular automaton (D. Griffeath, about 1988, from memory), read as a height and lit from one side
+// Round:   750
+// ===============================
+// @matrix 64x128
+// @knobs Fold=-1..1, Slab=0..4, Lamp=-1..1, Light=0..1
+// Buttons: K1 tap turns it over: what stood out sinks in
+//
+// Knob 1: which way it folds. All the way down every fold is a diagonal, all the way up every fold is upright or level. In the middle it has both, and the diagonals lean one way and then the other
+// Knob 2: how wide a slab is, from 12 LEDs to 44
+// Knob 3: where the lamp stands. It goes all the way round
+// Knob 4: the light. Vermilion and teal, rose and violet, red and crimson, sky and blue, and white alone
+//
+// Everything after this line is whole numbers, and firmware does the same sums.
+const W = 64, H = 128, M = 12, X = W + 2 * M, Y = H + 2 * M, N = X * Y; // the panel, the rim round it nobody sees, and both together
+const TICK = 33333, HOLD = 170, FULL = 12; // a step in microseconds, 30 a second; the steps from one change to the next; the most turning points there can be
+const LIGHT = [ // the face away from the lamp, the two between, and the one that looks at it
+  0, 44, 130, 0, 140, 140, 240, 56, 14, 255, 228, 180,
+  24, 14, 140, 110, 24, 215, 240, 60, 140, 255, 225, 190,
+  44, 10, 120, 160, 0, 60, 240, 30, 10, 255, 235, 205,
+  20, 16, 130, 0, 70, 215, 30, 185, 240, 250, 250, 240,
+  36, 38, 48, 84, 86, 98, 165, 165, 170, 255, 255, 250,
+];
+const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
+const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
+const div = (a, b) => Math.trunc(a / b);
+const root = (v) => Math.floor(Math.sqrt(v));
+const ints = (n) => new Int32Array(n);
+const random = () => Math.floor(Math.random() * 4294967296);
+const sine = (s, a) => s.sin[(a >> 6) & 1023]; // 65536 is a turn
+export function setup(params) {
+  const s = params.st = { acc: 0, tapped: 0, k: ints(4), want: ints(4), first: 1, sin: ints(1024), at: new Uint8Array(N), n: 28, two: 0, other: 0, lean: 0, back: 0, was: 0, turn: 0, since: 0, steps: 0, sx: 0, sy: 0, hand: 1, room: 30, cores: [], tone: ints(81), tint: ints(33 * 64), slope: ints(128), level: ints(65), lit: -1 };
+  for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[(1024 - i) & 1023] = -v; }
+  s.k[1] = 512;
+  seed(s, M + 44, M + 6), seed(s, M + 14, M + 34), seed(s, M + 50, M + 60), seed(s, M + 22, M + 92), seed(s, M + 46, M + 124);
+  for (let i = 0; i < 150; i++) step(s, 0);
+}
+const wide = (s) => (s.n + 11) >> 3; // half the side of the smallest square a turn fits round
+function seed(s, x, y, hand = (s.hand = -s.hand), from = random() % s.n) { // a turning point: once round it counts through every number there is
+  const r = wide(s), n = s.n;
+  if (s.cores.length < FULL) s.cores.push({ x, y, hand });
+  for (let j = -r; j < r; j++) for (let i = -r; i < r; i++) {
+    const u = i * 2 + 1, v = j * 2 + 1, p = Math.abs(u), q = Math.abs(v), m = Math.max(p, q);
+    const a = div((p === m ? (u > 0 ? m + v : 5 * m - v) : v > 0 ? 3 * m - u : 7 * m + u) * n, 8 * m);
+    if (x + i >= 0 && x + i < X && y + j >= 0 && y + j < Y) s.at[(y + j) * X + x + i] = (from + (hand > 0 ? a : n - 1 - a)) % n;
+  }
+}
+function drift(s) { // the panel looks a little further down, and now and then a little to the side
+  const A = s.at; let dx = 0, dy = 0;
+  s.sy += 43, s.sx += (22 * sine(s, s.steps * 21)) >> 14;
+  if (s.sy >= 256) s.sy -= 256, dy = 1;
+  if (s.sx >= 256) s.sx -= 256, dx = 1; else if (s.sx <= -256) s.sx += 256, dx = -1;
+  if (!dx && !dy) return;
+  if (dy) A.copyWithin(0, X);
+  if (dx > 0) { A.copyWithin(0, 1); for (let y = 0; y < Y; y++) A[y * X + X - 1] = A[y * X + X - 2]; }
+  if (dx < 0) { A.copyWithin(1, 0, N - 1); for (let y = 0; y < Y; y++) A[y * X] = A[y * X + 1]; }
+  for (const c of s.cores) c.x -= dx, c.y -= dy;
+  s.cores = s.cores.filter((c) => c.x > 2 && c.x < X - 2 && c.y > 2);
+  if (dy) { // the next one is made in the rim below, where there is room
+    const x = M + 6 + (random() % (W - 12)), y = Y - 1 - wide(s); let near = 9999;
+    for (const c of s.cores) near = Math.min(near, Math.max((Math.abs(c.x - x) * 5) >> 3, Math.abs(c.y - y)));
+    if (near > s.room) seed(s, x, y), s.room = 24 + (random() & 15);
+  }
+}
+function step(s, live) {
+  const A = s.at, last = s.n - 1;
+  for (let p = 0; p < N; p++) if (A[p] & 64) { const v = A[p] & 63; A[p] = s.was ? (v ? v - 1 : last) : v === last ? 0 : v + 1; }
+  if (live) {
+    const n = 12 + ((s.k[1] + 16) >> 5), was = s.n;
+    if (n !== was) { // one number more, or one fewer
+      s.n += n > was ? 1 : -1;
+      for (let p = 0; p < N; p++) A[p] = div(A[p] * s.n, was);
+      for (const c of s.cores.splice(0)) seed(s, c.x, c.y, c.hand, 0);
+    }
+    s.steps++, drift(s);
+    if (++s.since >= HOLD || s.tapped) { if (s.tapped || s.turn === 2) s.back ^= 1; else s.lean ^= 1; if (!s.tapped) s.turn = (s.turn + 1) % 3; s.since = 0, s.tapped = 0; }
+  }
+  const k = s.k[0], much = 256 + Math.min(0, k), less = Math.max(0, k), n = s.n;
+  s.two += s.lean ? less : much, s.other += s.lean ? much : less;
+  const two = s.two >= 256, other = s.other >= 256; if (two) s.two -= 256; if (other) s.other -= 256; // which diagonals count as neighbours this time
+  s.was = s.back;
+  for (let y = 1; y < Y - 1; y++) for (let x = 1, p = y * X + 1; x < X - 1; x++, p++) {
+    const v = A[p] & 63, next = s.back ? (v ? v - 1 : n - 1) : v === n - 1 ? 0 : v + 1, is = (d) => (A[p + d] & 63) === next;
+    if (is(-1) || is(1) || is(-X) || is(X) || (two && (is(-X - 1) || is(X + 1))) || (other && (is(1 - X) || is(X - 1)))) A[p] = v | 64;
+  }
+  for (let x = 0; x < X; x++) A[x] = A[x + X], A[N - X + x] = A[N - 2 * X + x];
+  for (let y = 0; y < Y; y++) A[y * X] = A[y * X + 1], A[y * X + X - 1] = A[y * X + X - 2];
+}
+export function update(dt, input, params) {
+  if (!params.st) setup(params);
+  const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
+  for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]);
+  if (s.first) s.first = 0, s.k.set(s.want);
+  if (input && input.btnPressed && input.btnPressed[0]) s.tapped = 1;
+  s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
+  for (let i = 0; i < 4; i++) { const d = s.want[i] - s.k[i]; s.k[i] += div(d, 6) || Math.sign(d); }
+  while (s.acc >= TICK) s.acc -= TICK, step(s, 1);
+}
+function light(s) { // the colour of a face for each way it can lean, and up the slab from its foot to its edge
+  const l = Math.min(3, s.k[3] >> 6), f = clip((s.k[3] * 4 - l * 256 - 64) * 2, 0, 256), a = s.k[2] * 128 - 20300, lx = sine(s, a + 16384), ly = sine(s, a);
+  for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) { // how much it looks at the lamp, out of 256, and which of 32 tones that is
+    const far = root((i * i + j * j) * 256), dot = far ? -div(i * lx + j * ly, far * 4) : 0;
+    s.tone[(j + 4) * 9 + i + 4] = Math.abs(i) + Math.abs(j) < 2 ? 32 : clip(((dot + 240) * 31 + 240) >> 9 << 1 >> 1, 0, 31);
+  }
+  for (let t = 0; t <= 32; t++) {
+    const q = t < 32 ? t * 99 : 0, i = Math.min(2, q >> 10), g = clip((q - i * 1024 - 256) >> 1, 0, 256), at = t < 32 ? t * 16 - 248 : -248;
+    for (let v = 0; v < 64; v++) {
+      const b = t < 32 ? 26 + ((v * (90 + ((v * 166) >> 6)) * 230) >> 14) : 60, w = clip((v - 56) * 32, 0, 256), up = (w * (38 + clip((at + 77) >> 1, 0, 128))) >> 8;
+      let c = 0;
+      for (let z = 2; z >= 0; z--) {
+        const one = (o) => (LIGHT[l * 12 + o * 3 + z] * (256 - f) + LIGHT[l * 12 + 12 + o * 3 + z] * f) >> 8, base = (one(i) * (256 - g) + one(i + 1) * g) >> 8, h = (base * b) >> 8;
+        c = (c << 8) | (h + (((255 - h) * up) >> 8));
+      }
+      s.tint[t * 64 + v] = c;
+    }
+  }
+}
+export function draw(display, params) {
+  const s = params.st, A = s.at, n = s.n, lit = (s.k[2] + 256) * 1024 + s.k[3], part = div(s.acc * 64, TICK), half = n >> 1;
+  if (lit !== s.lit) s.lit = lit, light(s);
+  for (let i = 0; i < 128; i++) { let d = i - 64; if (d > half) d -= n; if (d < -half) d += n; s.slope[i] = clip(d, -4, 4) + 4; }
+  for (let i = 0; i <= n; i++) s.level[i] = div(i * 4032, n); // 64ths of a level
+  const put = (x, y, p, tone) => {
+    const v = A[p] & 63; let e = s.level[v];
+    if (A[p] & 64) e = s.was ? (v ? e - (((e - s.level[v - 1]) * part) >> 6) : (s.level[n - 1] * part) >> 6) : v === n - 1 ? (e * (64 - part)) >> 6 : e + (((s.level[v + 1] - e) * part) >> 6);
+    const c = s.tint[tone * 64 + (e >> 6)];
+    display.setPixel(x, y, c & 255, (c >> 8) & 255, c >> 16);
+  };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const p = (y + M) * X + x + M, at = (d) => A[p + d] & 63;
+    put(x, y, p, s.tone[s.slope[at(2 * X) - at(-2 * X) + 64] * 9 + s.slope[at(2) - at(-2) + 64]]);
+  }
+  const r = wide(s);
+  for (const c of s.cores) for (let j = -r; j < r; j++) for (let i = -r; i < r; i++) { // round a turning point the slope goes round too
+    const x = c.x + i - M, y = c.y + j - M, u = i * 2 + 1, v = j * 2 + 1, m = Math.max(Math.abs(u), Math.abs(v));
+    if (x >= 0 && x < W && y >= 0 && y < H) put(x, y, (y + M) * X + x + M, s.tone[(div(u * 4 * c.hand, m) + 4) * 9 + div(-v * 4 * c.hand, m) + 4]);
+  }
+}
