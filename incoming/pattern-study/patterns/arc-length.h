@@ -28,7 +28,7 @@
 
 namespace ArcLength {
 const char* NAME = "Arc Length";
-const char* const KNOB_LABELS[4] = {"Fold", "Pieces", "Trail", "Tint"};
+const char* const KNOB_LABELS[4] = {"Fold", "Pieces", "Afterglow", "Tint"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
@@ -39,12 +39,13 @@ constexpr uint8_t LIGHT[5][18] = {  // for each tint, what those six are
   {0, 0, 0, 0, 0, 34, 16, 8, 118, 196, 84, 0, 255, 168, 36, 255, 246, 222},
   {0, 0, 0, 12, 0, 26, 52, 0, 96, 0, 96, 206, 80, 206, 255, 240, 252, 255},
   {0, 0, 0, 0, 10, 16, 0, 46, 62, 206, 30, 60, 255, 132, 120, 255, 240, 232},
-  {0, 0, 0, 0, 2, 30, 0, 18, 104, 96, 170, 0, 206, 246, 70, 252, 255, 226},
+  {0, 0, 0, 14, 0, 0, 66, 6, 0, 104, 34, 214, 190, 134, 255, 248, 240, 255},
   {0, 0, 0, 0, 2, 30, 6, 14, 96, 120, 120, 132, 206, 204, 206, 255, 252, 244},
 };
-constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256}, MANY[5] = {1, 3, 5, 12, 30};
+constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256}, MANY[5] = {1, 2, 3, 8, 24};
 constexpr int32_t SHARE[5] = {24, 66, 140, 330, 720};  // five sizes of piece, 256 for the mean
-constexpr int32_t FADE[5] = {2600, 300, 80, 32, 12};                 // how fast the glow goes, in steps a second
+constexpr int32_t FADE[5] = {2600, 340, 80, 26, 8};     // how fast the glow goes once the light has moved on, in steps a second
+constexpr int32_t COOL[5] = {1400, 330, 110, 44, 14};   // and how fast the light is let down while it is there
 
 float foldK = 0.0f, piecesK = 2.0f, trailK = 0.0f, tintK = 0.06f;  // where the Lab opens them
 
@@ -123,7 +124,7 @@ static void step(int32_t d) {  // d thousandths of a second
   const int32_t n = walk_ / 1000;
   walk_ -= n * 1000, go(n);
   const int32_t z = k_[2] + 256, i = least(3, z >> 7);
-  hot_ += d * 110, cold_ += d * (FADE[i] + (((FADE[i + 1] - FADE[i]) * (z - i * 128)) >> 7));
+  hot_ += d * (COOL[i] + (((COOL[i + 1] - COOL[i]) * (z - i * 128)) >> 7)), cold_ += d * (FADE[i] + (((FADE[i + 1] - FADE[i]) * (z - i * 128)) >> 7));
   const int32_t hot = hot_ / 1000, cold = cold_ / 1000;
   hot_ -= hot * 1000, cold_ -= cold * 1000;
   for (int32_t j = 0; j < N_; j++) {
