@@ -33,7 +33,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = W_ * H_, UP_ = 32, LANES = UP_ + 64, GAP = 3, TALL = 26, WIDE = 14, ALL = UP_ * TALL + 64 * WIDE;  // a lane every other LED, first the upright ones, the LEDs two lines in a lane keep between them, and how many lines a lane can hold
-constexpr int32_t TICK = 50000, HOT = 12, COOL = 18, BASE = 80, FADE = 204, HALT = 12, WIDTH = 12, DEEP = 4, REST = 30, LEAN = 8, FEW = 5;  // twenty steps a second, what a step of waiting adds and a step of going takes, the light of a line that never waited, the steps it takes to turn round, how many lanes a body is wide, how many lines deep and how long it is till the next, how far it may lean, and how few lit LEDs hurry the next one
+constexpr int32_t TICK = 50000, HOT = 12, COOL = 18, BASE = 80, FADE = 204, HALT = 12, WIDTH = 12, DEEP = 4, REST = 30, LEAN = 8, FEW = 6, FULL = 9;  // twenty steps a second, what a step of waiting adds and a step of going takes, the light of a line that never waited, the steps it takes to turn round, how many lanes a body is wide, how many lines deep and how long it is till the next, how far it may lean, how few lit LEDs hurry the next one, and how full the panel is when it opens
 constexpr int32_t REACH[5] = {8, 14, 24, 40, 64};
 constexpr uint8_t INK[5][36] = {  // for each pair, six steps of light for the level lines and six for the upright ones
   {0, 0, 0, 30, 32, 34, 74, 80, 84, 140, 148, 152, 210, 216, 216, 255, 255, 250, 0, 0, 0, 50, 26, 2, 124, 72, 8, 214, 142, 24, 252, 214, 116, 255, 251, 228},
@@ -49,7 +49,7 @@ float crowdK = 0.0f, reachK = 2.0f, shareK = 0.0f, tintK = 0.06f;  // where the 
 struct Line { int16_t at; uint8_t len, own, rank, heat, went; };  // where its upper or left end is, how long it is, the two numbers it drew when it came, one for its length and one for when it has to go, how hot it is, and whether it went on in the last step
 static Line line_[ALL];
 static uint8_t lev[N_], held[N_ / 8], who[N_ / 8], ink_[512][3], n_[LANES], due[LANES], kin[LANES], wait_[LANES];
-static int32_t k_[4], way[2], halt_[2], turn_[2], some[2], rest_[2], busy = 0, us_ = 0, tick_ = 0, lit = -1;
+static int32_t k_[4], way[2], halt_[2], turn_[2], some[2], rest_[2], busy = 0, wide_ = WIDTH, us_ = 0, tick_ = 0, lit = -1;
 static uint32_t seed = 1;
 static bool first = true;
 
@@ -65,7 +65,7 @@ void setup() {
   memset(held, 0, sizeof held), memset(n_, 0, sizeof n_), memset(due, 0, sizeof due), memset(kin, 0, sizeof kin), memset(wait_, 0, sizeof wait_), memset(line_, 0, sizeof line_);
   seed = esp_random();
   if (!seed) seed = 1;
-  first = true, us_ = 0, tick_ = 0, busy = 0, lit = -1;
+  first = true, us_ = 0, tick_ = 0, busy = 0, wide_ = WIDTH, lit = -1;
   for (int32_t i = 0; i < 4; i++) k_[i] = 0;
   for (int32_t z = 0; z < 2; z++) way[z] = 1, halt_[z] = 0, some[z] = 0, rest_[z] = 0;
   turn_[0] = 260 + (next() >> 8);
@@ -80,7 +80,7 @@ static void add(int32_t l, int32_t i, int32_t at, int32_t len, int32_t u, int32_
 }
 static int32_t reach(int32_t u) { const int32_t q = least(3, k_[1] >> 8), l = REACH[q] * 256 + (REACH[q + 1] - REACH[q]) * (k_[1] - q * 256); return most(2, (l * (128 + u)) >> 16); }
 static int32_t room(int32_t z) {  // of 256 lines that come, how many may stay: more of the stream K3 leans to, and never none of the other, or nothing would be in the way
-  const int32_t k = k_[0], c = 128 + (k < 0 ? (k * 72) >> 8 : k >> 1) + (most(0, 512 - k_[1]) >> 3), g = z ? k_[2] : -k_[2];
+  const int32_t c = 128 + (most(0, 512 - k_[1]) >> 3), g = z ? k_[2] : -k_[2];
   return least(256, (c * (256 + (g < 0 ? (g * 242) >> 8 : g))) >> 8);
 }
 static void lane(int32_t l) {
@@ -114,24 +114,26 @@ static void lane(int32_t l) {
   due[l]--, add(l, d > 0 ? b : e, d > 0 ? -n : far, n, u, r);
 }
 static void send(int32_t z) {  // the next body of lines: which lanes, how many one behind the other, and how long
-  const int32_t m = some[z], lanes = z ? UP_ : LANES - UP_, wide = most(1, (m * (WIDTH + ((next() * WIDTH) >> 16))) >> 7), from = ((next() * (lanes + (wide >> 1))) >> 16) - (wide >> 1), deep = 1 + ((next() * DEEP) >> 16), u = next() >> 8, lean = ((next() * (2 * LEAN + 1)) >> 16) - LEAN;
+  const int32_t m = some[z], w = wide_, lanes = z ? UP_ : LANES - UP_, wide = most(1, (m * (w + ((next() * w) >> 16))) >> 7), from = ((next() * (lanes + (wide >> 1))) >> 16) - (wide >> 1), deep = 1 + ((next() * (DEEP + ((least(0, k_[0]) * 3) >> 8))) >> 16), u = next() >> 8, lean = ((next() * (2 * LEAN + 1)) >> 16) - LEAN;
   for (int32_t i = most(0, from); i < least(lanes, from + wide); i++) {
     const int32_t l = z ? i : UP_ + i;
     if (!due[l]) wait_[l] = (uint8_t)least(255, ((lean < 0 ? from + wide - 1 - i : i - from) * (lean < 0 ? -lean : lean)) >> 1);
     due[l] = (uint8_t)least(4, due[l] + deep), kin[l] = (uint8_t)u;
   }
-  rest_[z] = ((((REST + reach(u) * deep) * (192 + (next() >> 9))) >> 8) * (384 - m)) >> 8;  // the more there is room for, the sooner the next
+  rest_[z] = ((((REST + reach(u) * deep) * (192 + (next() >> 9))) >> 8) * (((384 - m) * (w + 6)) >> 5)) >> 7;  // the more there is room for, the sooner the next
 }
 static void step() {
-  tick_++;
+  const int32_t k = k_[0], w = WIDTH + ((k * (k < 0 ? 10 : 24)) >> 8);
+  const bool other = w != wide_;
+  tick_++, wide_ = w;
   for (int32_t z = 0; z < 2; z++) {
     const int32_t now = room(z);
-    if (now > some[z] + 3) rest_[z] >>= 1;  // when a knob asks for more they come at once
+    if (now > some[z] + 3 || other) rest_[z] >>= 1;  // when a knob asks for more they come at once
     some[z] = now;
-    rest_[z] -= busy < (some[0] + some[1]) * FEW ? 4 : 1;  // and when the panel is nearly empty
+    rest_[z] -= busy < (some[0] + some[1]) * (FEW + ((k * 2) >> 8)) ? 4 : 1;  // and when the panel is nearly empty
     if (rest_[z] <= 0) send(z);
     if (halt_[z]) { if (--halt_[z] == HALT >> 1) way[z] = -way[z]; }
-    else if (--turn_[z] <= 0) halt_[z] = HALT, turn_[z] = 300 + (next() >> 7);
+    else if ((!z || way[1] < 0) && --turn_[z] <= 0) halt_[z] = HALT, turn_[z] = 300 + (next() >> 7);
   }
   for (int32_t y = 0; y < 2; y++) { const int32_t z = (y + tick_) & 1; for (int32_t l = z ? 0 : UP_, e = z ? UP_ : LANES; l < e; l++) lane(l); }
 }
@@ -144,7 +146,7 @@ void update(float dt, const InputFrame& input) {
     const int32_t w = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), LOW_[i], HIGH_[i]), d = w - k_[i], e = d / 6;
     k_[i] = first ? w : k_[i] + (e ? e : d > 0 ? 1 : d < 0 ? -1 : 0);
   }
-  if (first) { for (int32_t i = 0; i < 700; i++) step(); first = false; }
+  if (first) { for (int32_t i = 0; i < 700 || (i < 1400 && busy < (some[0] + some[1]) * (FULL + ((k_[0] * 3) >> 8))); i++) step(); first = false; }
   if (input.btnPressed[0]) for (int32_t z = 0; z < 2; z++) if (!halt_[z]) halt_[z] = HALT;
   us_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 200000);
   while (us_ >= TICK) us_ -= TICK, step();
