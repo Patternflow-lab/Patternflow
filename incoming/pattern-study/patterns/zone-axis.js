@@ -42,7 +42,7 @@ const unit = (v) => { const l = root(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) ||
 const cross = (a, b) => [(a[1] * b[2] - a[2] * b[1]) >> 14, (a[2] * b[0] - a[0] * b[2]) >> 14, (a[0] * b[1] - a[1] * b[0]) >> 14];
 const next = (s, n) => { s.seed ^= s.seed << 13, s.seed ^= s.seed >>> 17, s.seed ^= s.seed << 5; return (s.seed >>> 8) % n; };
 export function setup(params) {
-  const s = params.st = { acc: 0, ms: 0, gone: 33, at: 6900, k: ints(4), first: 1, lit: -1, seed: 1, sin: ints(1024), hi: [new Uint8Array(N), new Uint8Array(N)], lo: new Uint8Array(N), tint: [ints(256), ints(256)], near: [ints(130), ints(130)], fall: ints(320), from: 0, to: 0, hush: 9999, a: 0, b: 0, lean: 1 };
+  const s = params.st = { acc: 0, ms: 0, gone: 33, at: 6900, k: ints(4), first: 1, lit: -1, seed: 1, sin: ints(1024), hi: [new Uint8Array(N), new Uint8Array(N)], lo: new Uint8Array(N), tint: [ints(256), ints(256)], near: [ints(130), ints(130)], fall: ints(320), from: 0, to: 0, hush: 9999, a: 0, b: 0, lean: 1, face: 0 };
   for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[(1024 - i) & 1023] = -v; }
   for (let i = 0; i < 320; i++) { const q = div(307200, 1200 + i * 64); s.fall[i] = Math.max(0, ((((q * q) >> 8) * 600) >> 8) - 6); } // an LED away or a hundred, how much of a lamp is left
   s.seed = (Math.floor(Math.random() * 4294967296) | 0) || 1;
@@ -58,8 +58,9 @@ export function update(dt, input, params) {
   const d = div(s.acc, 1000);
   s.acc -= d * 1000, s.ms = (s.ms + d) | 0, s.gone = Math.min(100, s.gone + d), s.at += d;
   if (s.at >= LEG) { // on round the six, and one time in four back the way it came
-    const was = s.a;
-    s.at -= LEG, s.a = s.b, s.b = next(s, 4) ? (s.b * 2 - was + 6) % 6 : was, s.lean = -s.lean;
+    const was = s.a, on = (s.b - was + 6) % 6;
+    s.at -= LEG, s.a = s.b, s.b = next(s, 4) ? (s.a + on) % 6 : was, s.lean = -s.lean;
+    s.face = (s.face + (s.b === was ? 32768 : s.a & 1 ? 0 : on === 1 ? 16384 : 49152)) & 65535; // the axis it turns about is another one now, and the picture must not jump
   }
   if (input && input.btnPressed && input.btnPressed[0] && s.hush > 600) s.from = wound(s), s.to = (21000 - s.k[1] * 8) * (s.to > 0 ? -1 : 1), s.hush = 0;
   else s.hush = Math.min(9999, s.hush + d);
@@ -80,11 +81,12 @@ export function draw(display, params) {
   const s = params.st, [A, B] = s.hi, L = s.lo, [TA, TB] = s.tint, [NA, NB] = s.near;
   if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
   // Where it is looked at from: down one direction, then over to the next, and always a little off, going round it
-  const t = clip(div((s.at - (REST >> 1)) * 16384, LEG - REST), 0, 16384), e = ease(t), d = [0, 0, 0];
+  const t = clip(div((s.at - (REST >> 1)) * 16384, LEG - REST), 0, 16384), e = ease(t), d = [0, 0, 0], one = WAY.slice(s.a * 3, s.a * 3 + 3), two = WAY.slice(s.b * 3, s.b * 3 + 3);
   let far = 0;
-  for (let i = 0; i < 3; i++) { const a = WAY[s.a * 3 + i], b = WAY[s.b * 3 + i]; d[i] = a + (((b - a) * e) >> 14), far += ((b - a) * (b - a)) >> 6; }
+  for (let i = 0; i < 3; i++) d[i] = one[i] + (((two[i] - one[i]) * e) >> 14), far += ((two[i] - one[i]) * (two[i] - one[i])) >> 6;
   unit(d);
-  const u = unit(cross(d, [11469, -11141, 3277])), v = cross(d, u), roll = turn(s, 107), c = sine(s, roll + 16384), n = sine(s, roll), X = [0, 0, 0];
+  const u = unit(cross(one, two)), v = cross(d, u), roll = turn(s, 107) + s.face, // u is what it turns about. An atom then moves along its row and never across it
+    c = sine(s, roll + 16384), n = sine(s, roll), X = [0, 0, 0];
   const off = turn(s, 730), ox = (sine(s, off + 16384) * 470) >> 14, oy = (sine(s, off) * 860) >> 14;
   for (let i = 0; i < 3; i++) X[i] = (u[i] * c + v[i] * n) >> 14, d[i] += (X[i] * ox + ((v[i] * c - u[i] * n) >> 14) * oy) >> 14;
   unit(d);
@@ -98,7 +100,7 @@ export function draw(display, params) {
   const curl = (ease(Math.min(16384, div(Math.min(s.at, LEG - s.at) * 16384, 2700))) * s.lean * (500 - thin)) >> 10; // the rows are straight where it stops, and lean one way as it comes and the other as it goes
   const tap = wound(s), round = clip(((((s.k[2] * (108 + ((148 * z) >> 8))) >> 8) * 20972) >> 8) + tap + curl, -45000, 45000);
   // How long the light stays: longer when it turns fast, so that it smears and does not flicker
-  const fast = ((root(far) * ((t * (16384 - t)) >> 14)) >> 14) * 8, stay = clip(166 + ((fast * (52 + (s.k[1] >> 4))) >> 12) + (s.hush < 3000 ? 30 + (s.k[1] >> 5) : 0), 166, 236), lose = clip(div((256 - stay) * s.gone, 33), 8, 200), keep = 256 - lose;
+  const fast = ((root(far) * ((t * (16384 - t)) >> 14)) >> 14) * 8, stay = clip(166 + ((fast * (90 + (s.k[1] >> 4))) >> 12) + (s.hush < 3000 ? 30 + (s.k[1] >> 5) : 0), 166, 241), lose = clip(div((256 - stay) * s.gone, 33), 8, 200), keep = 256 - lose;
   s.gone = 0;
   const m = Math.min(3, s.k[1] >> 8), dim = (((DIM[m] * (256 - (s.k[1] - m * 256)) + DIM[m + 1] * (s.k[1] - m * 256)) >> 8) * lose) >> 8;
   const sheet = turn(s, 1600), lit = (p) => { const c = (sine(s, p) + 16384) >> 7; return 100 - ((thin * 80) >> 8) + ((((c * c) >> 8) * (200 + thin)) >> 8); };

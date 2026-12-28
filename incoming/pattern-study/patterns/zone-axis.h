@@ -59,7 +59,7 @@ static int32_t near_[2][130];
 static int16_t fall[320];
 static int32_t k_[4];
 static uint32_t ms = 0, seed = 1;
-static int32_t acc = 0, gone = 33, at = 6900, lit = -1, from = 0, to = 0, hush = 9999, a_ = 0, b_ = 1, lean = 1;
+static int32_t acc = 0, gone = 33, at = 6900, lit = -1, from = 0, to = 0, hush = 9999, a_ = 0, b_ = 1, lean = 1, face = 0;
 static bool first = true;
 
 struct V3 { int32_t v[3]; };
@@ -92,7 +92,7 @@ void setup() {
   for (int32_t i = 0; i <= 256; i++) { const int32_t x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; sin_[i] = sin_[512 - i] = (int16_t)v, sin_[512 + i] = sin_[(1024 - i) & 1023] = (int16_t)-v; }
   for (int32_t i = 0; i < 320; i++) { const int32_t q = 307200 / (1200 + i * 64); fall[i] = (int16_t)(most_(0, (((q * q) >> 8) * 600 >> 8) - 6)); }  // an LED away or a hundred, how much of a lamp is left
   memset(hi, 0, sizeof hi), memset(lo, 0, sizeof lo);
-  acc = 0, gone = 33, at = 6900, lit = -1, from = to = 0, hush = 9999, lean = 1, first = true;
+  acc = 0, gone = 33, at = 6900, lit = -1, from = to = 0, hush = 9999, lean = 1, face = 0, first = true;
   seed = esp_random();
   if (!seed) seed = 1;
   ms = (uint32_t)next(1000000), a_ = next(6), b_ = (a_ + 1) % 6;
@@ -112,8 +112,9 @@ void update(float dt, const InputFrame& input) {
   const int32_t d = acc / 1000;
   acc -= d * 1000, ms += (uint32_t)d, gone = least(100, gone + d), at += d;
   if (at >= LEG) {  // on round the six, and one time in four back the way it came
-    const int32_t was = a_;
-    at -= LEG, a_ = b_, b_ = next(4) ? (b_ * 2 - was + 6) % 6 : was, lean = -lean;
+    const int32_t was = a_, on = (b_ - was + 6) % 6;
+    at -= LEG, a_ = b_, b_ = next(4) ? (a_ + on) % 6 : was, lean = -lean;
+    face = (face + (b_ == was ? 32768 : a_ & 1 ? 0 : on == 1 ? 16384 : 49152)) & 65535;  // the axis it turns about is another one now, and the picture must not jump
   }
   if (input.btnPressed[0] && hush > 600) from = wound(), to = (21000 - k_[1] * 8) * (to > 0 ? -1 : 1), hush = 0;
   else hush = least(9999, hush + d);
@@ -149,12 +150,13 @@ void draw() {
   if (k_[3] != lit) lit = k_[3], light();
   // Where it is looked at from: down one direction, then over to the next, and always a little off, going round it
   const int32_t t = clip((at - (REST >> 1)) * 16384 / (LEG - REST), 0, 16384), e = ease(t);
+  const V3 one = {{WAY[a_][0], WAY[a_][1], WAY[a_][2]}}, two = {{WAY[b_][0], WAY[b_][1], WAY[b_][2]}};
   V3 d, X;
   int32_t far = 0;
-  for (int i = 0; i < 3; i++) { const int32_t a = WAY[a_][i], b = WAY[b_][i]; d.v[i] = a + (((b - a) * e) >> 14), far += ((b - a) * (b - a)) >> 6; }
+  for (int i = 0; i < 3; i++) d.v[i] = one.v[i] + (((two.v[i] - one.v[i]) * e) >> 14), far += ((two.v[i] - one.v[i]) * (two.v[i] - one.v[i])) >> 6;
   d = unit(d);
-  const V3 u = unit(cross(d, V3{{11469, -11141, 3277}})), v = cross(d, u);
-  const int32_t roll = turn(107), c = sine(roll + 16384), n = sine(roll), off = turn(730), ox = (sine(off + 16384) * 470) >> 14, oy = (sine(off) * 860) >> 14;
+  const V3 u = unit(cross(one, two)), v = cross(d, u);  // u is what it turns about. An atom then moves along its row and never across it
+  const int32_t roll = turn(107) + face, c = sine(roll + 16384), n = sine(roll), off = turn(730), ox = (sine(off + 16384) * 470) >> 14, oy = (sine(off) * 860) >> 14;
   for (int i = 0; i < 3; i++) X.v[i] = (u.v[i] * c + v.v[i] * n) >> 14, d.v[i] += (X.v[i] * ox + ((v.v[i] * c - u.v[i] * n) >> 14) * oy) >> 14;
   d = unit(d);
   const int32_t w = (X.v[0] * d.v[0] + X.v[1] * d.v[1] + X.v[2] * d.v[2]) >> 14;
@@ -168,7 +170,7 @@ void draw() {
   const int32_t curl = (ease(least(16384, least(at, LEG - at) * 16384 / 2700)) * lean * (500 - thin)) >> 10;  // the rows are straight where it stops, and lean one way as it comes and the other as it goes
   const int32_t round = clip(((((k_[2] * (108 + ((148 * z_) >> 8))) >> 8) * 20972) >> 8) + wound() + curl, -45000, 45000);
   // How long the light stays: longer when it turns fast, so that it smears and does not flicker
-  const int32_t fast = ((root(far) * ((t * (16384 - t)) >> 14)) >> 14) * 8, stay = clip(166 + ((fast * (52 + (k_[1] >> 4))) >> 12) + (hush < 3000 ? 30 + (k_[1] >> 5) : 0), 166, 236), lose = clip((256 - stay) * gone / 33, 8, 200), keep = 256 - lose;
+  const int32_t fast = ((root(far) * ((t * (16384 - t)) >> 14)) >> 14) * 8, stay = clip(166 + ((fast * (90 + (k_[1] >> 4))) >> 12) + (hush < 3000 ? 30 + (k_[1] >> 5) : 0), 166, 241), lose = clip((256 - stay) * gone / 33, 8, 200), keep = 256 - lose;
   gone = 0;
   const int32_t m = least(3, k_[1] >> 8), dim = (((DIM[m] * (256 - (k_[1] - m * 256)) + DIM[m + 1] * (k_[1] - m * 256)) >> 8) * lose) >> 8;
   const int32_t sheet = turn(1600);
