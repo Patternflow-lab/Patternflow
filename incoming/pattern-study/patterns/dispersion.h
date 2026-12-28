@@ -56,7 +56,7 @@ static int16_t sin_[1025], arc[258], bell[1024], show[1024], near_[1026], away[1
 static int32_t node[2][6][N_];  // the direction and the strength of each of the three
 static uint32_t tint[3][257];  // the light, for so much of each of the three, ten bits to a colour
 static int32_t k_[4], want[4];
-static int32_t acc = 0, still = 0, other = 0, turn_ = 0;
+static int32_t acc = 0, lit = -1, still = 0, other = 0, turn_ = 0;
 static bool first = true, tapped = false;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -72,15 +72,15 @@ static int32_t sine(int32_t a) { const int32_t i = (a >> 16) & 1023, f = a & 655
 static int32_t cosine(int32_t a) { return sine(a + 16777216); }
 static int32_t push(int32_t d) { return d > EDGE ? root(16777216 - EDGE * 16384 / d * 1024) : 0; }  // what was in the middle has gone out to here, so from here look in by this much, out of 4096
 static inline int32_t open(int32_t d) { return clip(((d - REACH) * RIM) >> 8, 0, 256); }
-static int32_t left(int32_t i) { return i == 0 ? wave[0].full : i == 1 ? (wave[1].full * (256 - wave[0].age * wave[0].age * 215 / (LIFE * LIFE))) >> 8 : wave[2].full * still / HOLD; }  // how much there is of each, out of 256
+static int32_t left(int32_t i) { return i == 0 ? wave[0].full : i == 1 ? (wave[1].full * (256 - wave[0].age * wave[0].age * 64 / (LIFE * LIFE))) >> 8 : wave[2].full * (still > 60 ? still - 60 : 0) / (HOLD - 60); }  // how much there is of each, out of 256
 
 static void ready(int32_t n) {  // how far it has spread, and its shape
   Wave& w = wave[n];
-  const int32_t k = k_[0], fine = 1300 + k_[1] * 4, S = 899380 / fine * 3860 / fine;
+  const int32_t k = k_[0], fine = 1300 + k_[1] * 4 - (k_[1] > 512 ? k_[1] - 512 : 0) * 2, S = 899380 / fine * 3860 / fine;
   const int32_t part = w.age >= LIFE ? 16384 : w.age * 16384 / LIFE, far = ((sine((((part * (65536 - part)) >> 14) / 3) << 10) * 1500) >> 14) + w.age * 2;  // it bursts, and then it only drifts
   const int32_t U = 77 + far * 3860 / fine, N = S * S + U * U;
-  w.kd = (int32_t)(4194304ull * (uint32_t)S / (uint32_t)N), w.end = 1073741823 / w.kd, w.cu = (int32_t)(5340353ull * (uint32_t)U / (uint32_t)N), w.much = 140000 * S / root(N), w.turn = (turn_ - w.from) >> 10, w.tw = w.wind + k_[2] * 28;
-  const int32_t two = 3400 - k * 10, some = 256 - (k >> 1), one = (w.one * some) >> 8, three = (w.three * some) >> 8, all = w.all + k * 12;
+  w.kd = (int32_t)(4194304ull * (uint32_t)S / (uint32_t)N), w.end = 1073741823 / w.kd, w.cu = (int32_t)(5340353ull * (uint32_t)U / (uint32_t)N), w.much = 140000 * S / root(N), w.turn = (turn_ - w.from) >> 10, w.tw = w.wind + k_[2] * 34;
+  const int32_t two = 3400 - k * 10, some = 256 - (k >> 2), one = (w.one * some) >> 8, three = (w.three * some) >> 8, all = w.all + k * 12;
   const auto at = [](int32_t a) { return (int32_t)sin_[((a + 16384) >> 6) & 1023]; };
   for (int32_t i = 0; i <= 256; i++) { const int32_t a = i << 8, c = ((two * at(a * 2) + one * at(a + w.one0) + three * at(a * 3 + w.three0)) >> 14) + all; curve[n][i] = (int16_t)(w.way ? c : -c); }  // the next one is always let go the other way about
 }
@@ -103,7 +103,7 @@ static void release(int32_t x, int32_t y, int32_t age) {  // the next one, let g
   wave[2] = wave[1], wave[2].full = was, wave[1] = wave[0], other ^= 1;
   Wave& w = wave[0];
   w.x = x, w.y = y, w.age = age, w.way = wave[1].way ^ 1, w.from = turn_, w.full = 256;
-  w.lean = (int32_t)(a & 65535), w.one = (int32_t)((a >> 16) & 255) * 10, w.one0 = (int32_t)(a >> 24) << 8, w.three = (int32_t)(b & 255) * 4, w.three0 = (int32_t)((b >> 8) & 255) << 8, w.all = ((int32_t)((b >> 16) & 255) - 128) * 6, w.wind = ((int32_t)(b >> 24) - 128) * 36;
+  w.lean = (int32_t)(a & 65535), w.one = (int32_t)((a >> 16) & 255) * 10, w.one0 = (int32_t)(a >> 24) << 8, w.three = (int32_t)(b & 255) * 4, w.three0 = (int32_t)((b >> 8) & 255) << 8, w.all = ((int32_t)((b >> 16) & 255) - 128) * 6, w.wind = ((int32_t)(b >> 24) - 128) * 18;
 }
 static void step() {
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d >> 3; k_[i] += e ? e : d > 0 ? 1 : 0; }
@@ -129,7 +129,7 @@ void setup() {
   for (int32_t i = 0, a = 0; i <= 256; i++) { while (sine(a << 10) * 256 < cosine(a << 10) * i) a++; arc[i] = arc[i + 1] = (int16_t)a; }
   for (int32_t i = 0; i < 1024; i++) bell[i] = (int16_t)fall(i * 4 + 2), show[i] = (int16_t)root(i * i * 1024 / (i * i + 2300) * 16384), away[i] = (int16_t)push(i * 128 + 64);
   for (int32_t i = 0; i <= 1024; i++) { const int32_t r = root(i * 16384); near_[i] = (int16_t)push(i * 4), curl[i] = (int16_t)(r > 3072 ? 3072 : r); }  // how far out in units of its own size, 1024 to one, and no further than three
-  acc = still = other = turn_ = 0, first = true, tapped = false;
+  acc = still = other = turn_ = 0, lit = -1, first = true, tapped = false;
   for (int32_t i = 0; i < 3; i++) wave[i] = {};
 }
 
@@ -140,7 +140,7 @@ void update(float dt, const InputFrame& input) {
     PFParams::apply(input, i, knob[i], lo, hi, (hi - lo) / 48.0f);
     want[i] = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), PFMath::ifloor(lo * 256.0f), PFMath::ifloor(hi * 256.0f));
   }
-  if (first) { for (int32_t i = 0; i < 4; i++) k_[i] = want[i]; first = false, release(96, -224, 30); }
+  if (first) { for (int32_t i = 0; i < 4; i++) k_[i] = want[i]; first = false, release(-64, 300, 150), release(96, -224, 12); }
   if (input.btnPressed[0]) tapped = true;
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   while (acc >= TICK) acc -= TICK, step();
@@ -148,7 +148,7 @@ void update(float dt, const InputFrame& input) {
 
 static inline void spot(int32_t i, int32_t x, int32_t v, int32_t room, int32_t some, int32_t small, const int32_t* has, const int32_t (*mid)[3], int32_t* const* to, int32_t n) {  // the direction and the strength of each wave here, from this one on
   for (; i < some; i++) {
-    const Wave& w = wave[i];
+    const Wave w = wave[i];
     const int32_t dx = x - w.x, dy = v - w.y, q = (dx * dx + dy * dy) >> 4, d = out(w, q);
     int32_t g = 0;
     if (d < 4096) { const int32_t u = (((w.much * bell[d >> 2]) >> 12) * has[i]) >> 13; g = (show[u > 1023 ? 1023 : u] * room) >> 8; }  // the strong ones are held to 4096
@@ -165,17 +165,20 @@ static inline void spot(int32_t i, int32_t x, int32_t v, int32_t room, int32_t s
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  uint32_t ink[9];
-  const int32_t l = k_[3] >> 6 > 3 ? 3 : k_[3] >> 6, f = clip((k_[3] * 4 - l * 256 - 64) * 2, 0, 256);
-  for (int32_t i = 0; i < 9; i++) ink[i] = (uint32_t)((LIGHT[l][i] * (256 - f) + LIGHT[l + 1][i] * f) >> 8);
-  const auto pack = [](uint32_t r, uint32_t g, uint32_t b) { return r | (g << 10) | (b << 20); };
-  const auto top = [](uint32_t v) { return v > 255 ? 255u : v; };
-  for (uint32_t i = 0; i <= 256; i++) {
-    const uint32_t w = (i * 410) >> 8, z = w > 140 ? w - 140 : 0, d = (i * i) >> 8;  // the bright curves are white in the middle
-    tint[0][i] = pack(top((i * ink[0] + z * 252) >> 8), top((i * ink[1] + z * 248) >> 8), top((i * ink[2] + z * 244) >> 8));
-    tint[1][i] = pack((i * ink[3]) >> 8, (i * ink[4]) >> 8, (i * ink[5]) >> 8), tint[2][i] = pack((d * ink[6]) >> 8, (d * ink[7]) >> 8, (d * ink[8]) >> 8);
+  if (lit != k_[3]) {  // the light has been turned
+    lit = k_[3];
+    uint32_t ink[9];
+    const int32_t l = k_[3] >> 6 > 3 ? 3 : k_[3] >> 6, f = clip((k_[3] * 4 - l * 256 - 64) * 2, 0, 256);
+    for (int32_t i = 0; i < 9; i++) ink[i] = (uint32_t)((LIGHT[l][i] * (256 - f) + LIGHT[l + 1][i] * f) >> 8);
+    const auto top = [&](uint32_t v, int32_t n) { return v > 255 - ink[n] ? 255 - ink[n] : v; };  // so the two together never pass 255
+    const auto pack = [](uint32_t r, uint32_t g, uint32_t b) { return r | (g << 10) | (b << 20); };
+    for (uint32_t i = 0; i <= 256; i++) {
+      const uint32_t w = (i * 410) >> 8, z = w > 140 ? w - 140 : 0, d = (i * i) >> 8;  // the bright curves are white in the middle
+      tint[0][i] = pack(top((i * ink[0] + z * 252) >> 8, 6), top((i * ink[1] + z * 248) >> 8, 7), top((i * ink[2] + z * 244) >> 8, 8));
+      tint[1][i] = pack((i * ink[3]) >> 8, (i * ink[4]) >> 8, (i * ink[5]) >> 8), tint[2][i] = pack((d * ink[6]) >> 8, (d * ink[7]) >> 8, (d * ink[8]) >> 8);
+    }
   }
-  const int32_t some = still && wave[2].full ? 3 : 2, small = 1024000 / (920 - ((k_[1] > 512 ? k_[1] - 512 : 0) * 340 >> 9));  // the smallest points push less
+  const int32_t some = left(2) ? 3 : 2, small = 1024000 / (920 - ((k_[1] > 512 ? k_[1] - 512 : 0) * 340 >> 9));  // the smallest points push less
   const int32_t has[3] = {256, left(1), left(2)};
   for (int32_t i = 0; i < some; i++) ready(i);
   int32_t mid[2][3], line[6][W_ + 1];
@@ -184,15 +187,21 @@ void draw() {
     spot(i + 1, wave[i].x, wave[i].y, 0, some, small, has, nullptr, to, 0);
     for (int32_t m = i + 1; m < some; m++) mid[i][m] = a[m * 2];
   }
-  const auto nodes = [&](int32_t y, int32_t (*row)[N_]) {  // every other LED of every other line. The ones between are halfway
+  const auto nodes = [&](int32_t y, int32_t (*row)[N_], const int32_t (*was)[N_]) {  // every other LED of every other line. The ones between are halfway
     int32_t* const to[6] = {row[0], row[1], row[2], row[3], row[4], row[5]};
     for (int32_t n = 0; n < N_; n++) spot(0, n * 32 - 504, y * 16 - 1016, 256, some, small, has, mid, to, n);
+    for (int32_t i = 0; i < some * 2; i += 2) {  // curves too fine for the LEDs go dark before they break into dots
+      const int32_t *p = row[i], *b = was[i];
+      int32_t* const g = row[i + 1];
+      int32_t near = p[1];
+      for (int32_t n = 0; n < N_; near = p[n++]) { const int32_t f = (56000 - mag(p[n] - near) - mag(p[n] - b[n])) >> 6; if (f < 256) g[n] = f > 0 ? (g[n] * f) >> 8 : 0; }
+    }
   };
   const int32_t t0 = wave[0].turn + 16384, t1 = wave[1].turn + 16384, t2 = wave[2].turn + 16384;
-  nodes(0, node[0]);
+  nodes(0, node[0], node[0]);
   for (int32_t y = 0; y < H_; y++) {
     const int32_t odd = y & 1, on = (y >> 1) & 1;
-    if (!odd) nodes(y + 2, node[on ^ 1]);
+    if (!odd) nodes(y + 2, node[on ^ 1], node[on]);
     for (int32_t i = 0; i < some * 2; i++) {
       const int32_t *a = node[on][i], *b = node[on ^ 1][i];
       int32_t* const to = line[i];
@@ -206,7 +215,7 @@ void draw() {
       if (some > 2) { const int32_t m = line[5][x]; one += (m * sin_[((line[4][x] + t2) >> 6) & 1023]) >> 14, all += (m * m) >> 16; }
       const int32_t part = (one * one) >> 16;
       const uint32_t c = tint[2][all > 256 ? 256 : all] + tint[one > 0 ? 0 : 1][part > 256 ? 256 : part];
-      PFCanvas::setPixel(x, y, (uint8_t)top(c & 1023), (uint8_t)top((c >> 10) & 1023), (uint8_t)top(c >> 20));
+      PFCanvas::setPixel(x, y, (uint8_t)c, (uint8_t)(c >> 10), (uint8_t)(c >> 20));
     }
   }
   PFCanvas::present();

@@ -63,13 +63,13 @@ export function setup(params) {
   for (let i = 0; i < 12; i++) s.row.push(ints(33)); for (let i = 0; i < 6; i++) s.line.push(ints(33));
 }
 const open = (d) => clip(((d - REACH) * RIM) >> 8, 0, 256);
-const left = (s, i) => (i === 0 ? s.w[0].full : i === 1 ? (s.w[1].full * (256 - div(s.w[0].age * s.w[0].age * 215, LIFE * LIFE))) >> 8 : div(s.w[2].full * s.still, HOLD)); // how much there is of each, out of 256
+const left = (s, i) => (i === 0 ? s.w[0].full : i === 1 ? (s.w[1].full * (256 - div(s.w[0].age * s.w[0].age * 64, LIFE * LIFE))) >> 8 : div(s.w[2].full * Math.max(0, s.still - 60), HOLD - 60)); // how much there is of each, out of 256
 function ready(s, w) { // how far it has spread, and its shape
-  const k = s.k[0], fine = 1300 + s.k[1] * 4, S = div(div(899380, fine) * 3860, fine);
+  const k = s.k[0], fine = 1300 + s.k[1] * 4 - Math.max(0, s.k[1] - 512) * 2, S = div(div(899380, fine) * 3860, fine);
   const part = Math.min(16384, div(w.age * 16384, LIFE)), far = ((sine(s, div((part * (65536 - part)) >> 14, 3) << 10) * 1500) >> 14) + w.age * 2; // it bursts, and then it only drifts
   const U = 77 + div(far * 3860, fine), N = S * S + U * U;
-  w.kd = Math.floor((4194304 * S) / N), w.end = div(1073741823, w.kd), w.cu = Math.floor((5340353 * U) / N), w.much = Math.floor((140000 * S) / root(N)), w.turn = (s.turn - w.from) >> 10, w.tw = w.wind + s.k[2] * 28;
-  const two = 3400 - k * 10, some = 256 - (k >> 1), one = (w.one * some) >> 8, three = (w.three * some) >> 8, all = w.all + k * 12, at = (a) => s.sin[((a + 16384) >> 6) & 1023];
+  w.kd = Math.floor((4194304 * S) / N), w.end = div(1073741823, w.kd), w.cu = Math.floor((5340353 * U) / N), w.much = Math.floor((140000 * S) / root(N)), w.turn = (s.turn - w.from) >> 10, w.tw = w.wind + s.k[2] * 34;
+  const two = 3400 - k * 10, some = 256 - (k >> 2), one = (w.one * some) >> 8, three = (w.three * some) >> 8, all = w.all + k * 12, at = (a) => s.sin[((a + 16384) >> 6) & 1023];
   for (let i = 0; i <= 256; i++) { const a = i << 8, c = ((two * at(a * 2) + one * at(a + w.one0) + three * at(a * 3 + w.three0)) >> 14) + all; w.c[i] = w.way ? c : -c; } // the next one is always let go the other way about
 }
 const out = (w, x, y) => { const q = (x * x + y * y) >> 4; return q > w.end ? 65535 : (q * w.kd) >> 14; }; // how far out that is, 256 where it has fallen to a third
@@ -86,7 +86,7 @@ function release(s, x, y, age) { // the next one, let go here
   const w = s.w, last = w[2], a = random(), b = random();
   w[1].full = left(s, 1), w[2] = w[1], w[1] = w[0], w[0] = last;
   last.x = x, last.y = y, last.age = age, last.way = w[1].way ^ 1, last.from = s.turn, last.full = 256, s.other ^= 1;
-  last.lean = a & 65535, last.one = ((a >>> 16) & 255) * 10, last.one0 = (a >>> 24) << 8, last.three = (b & 255) * 4, last.three0 = ((b >>> 8) & 255) << 8, last.all = (((b >>> 16) & 255) - 128) * 6, last.wind = ((b >>> 24) - 128) * 36;
+  last.lean = a & 65535, last.one = ((a >>> 16) & 255) * 10, last.one0 = (a >>> 24) << 8, last.three = (b & 255) * 4, last.three0 = ((b >>> 8) & 255) << 8, last.all = (((b >>> 16) & 255) - 128) * 6, last.wind = ((b >>> 24) - 128) * 18;
 }
 function step(s) {
   for (let i = 0; i < 4; i++) { const d = s.want[i] - s.k[i]; s.k[i] += d >> 3 || (d > 0 ? 1 : 0); }
@@ -102,7 +102,7 @@ export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]);
-  if (s.first) s.k.set(s.want), s.first = 0, release(s, 96, -224, 30);
+  if (s.first) s.k.set(s.want), s.first = 0, release(s, -64, 300, 150), release(s, 96, -224, 12);
   if (input && input.btnPressed && input.btnPressed[0]) s.tapped = 1;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) s.acc -= TICK, step(s);
@@ -110,9 +110,9 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   const s = params.st, l = Math.min(3, s.k[3] >> 6), f = clip((s.k[3] * 4 - l * 256 - 64) * 2, 0, 256);
   const pack = (tone) => tone(0) | (tone(1) << 10) | (tone(2) << 20), ink = (i) => (LIGHT[l * 9 + i] * (256 - f) + LIGHT[l * 9 + 9 + i] * f) >> 8, tint = s.tint;
-  for (let i = 0; i <= 256; i++) { // what so much of each of the three gives, ten bits to a colour. The bright curves are white in the middle
+  for (let i = 0; i <= 256; i++) { // what so much of each of the three gives, ten bits to a colour. The bright curves are white in the middle, and no two together pass 255
     const z = Math.max(0, ((i * 410) >> 8) - 140), d = (i * i) >> 8;
-    tint[i] = pack((c) => Math.min(255, (i * ink(c) + z * (252 - c * 4)) >> 8)), tint[257 + i] = pack((c) => (i * ink(3 + c)) >> 8), tint[514 + i] = pack((c) => (d * ink(6 + c)) >> 8);
+    tint[i] = pack((c) => Math.min(255 - ink(6 + c), (i * ink(c) + z * (252 - c * 4)) >> 8)), tint[257 + i] = pack((c) => (i * ink(3 + c)) >> 8), tint[514 + i] = pack((c) => (d * ink(6 + c)) >> 8);
   }
   const some = s.still && s.w[2].full ? 3 : 2, small = div(1024000, 920 - ((Math.max(0, s.k[1] - 512) * 340) >> 9)), has = [256, left(s, 1), left(s, 2)]; // the smallest points push less
   for (let i = 0; i < some; i++) ready(s, s.w[i]);
@@ -127,6 +127,10 @@ export function draw(display, params) {
         const g = look(d); room = (room * open(d)) >> 8, x = w.x + ((dx * g) >> 12), v = w.y + ((dy * g) >> 12);
       }
     }
+    for (let i = 0; i < some * 2; i += 2) for (let n = 0, p = s.row[to + i], b = s.row[i + 6 - to]; n <= 32; n++) { // curves too fine for the LEDs go dark before they break into dots
+      const h = Math.abs(p[n] - p[n ? n - 1 : 1]), v = y ? Math.abs(p[n] - b[n]) : 0;
+      s.row[to + i + 1][n] = (s.row[to + i + 1][n] * clip((56000 - h - v) >> 6, 0, 256)) >> 8;
+    }
   };
   nodes(0, 6);
   const line = s.line, turn = s.w.map((w) => w.turn + 16384);
@@ -140,7 +144,7 @@ export function draw(display, params) {
         one += (g * s.sin[((p + turn[i]) >> 6) & 1023]) >> 14, all += (g * g) >> 16;
       }
       const t = tint[514 + Math.min(256, all)] + tint[(one > 0 ? 0 : 257) + Math.min(256, (one * one) >> 16)];
-      display.setPixel(x, y, Math.min(255, t & 1023), Math.min(255, (t >> 10) & 1023), Math.min(255, t >> 20));
+      display.setPixel(x, y, t & 255, (t >> 10) & 255, t >> 20);
     }
   }
 }
