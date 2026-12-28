@@ -19,40 +19,41 @@
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, N = 8192, HALF = 4096; // the LEDs, and the strip, which is as long as half of them and lies there twice
-const ENOUGH = 6144, SLOW = 5, FAST = 40; // how much of a road is laid before the next one starts, and how fast, in LEDs every eight milliseconds
-const LIGHT = [ // black, nearly black, the colour, the colour at its brightest, nearly white, and white
-  0, 0, 0, 70, 0, 0, 200, 0, 0, 255, 10, 0, 255, 222, 200, 255, 255, 250,
-  0, 0, 0, 0, 0, 80, 0, 24, 220, 0, 66, 255, 200, 230, 255, 250, 255, 255,
-  0, 0, 0, 0, 10, 90, 0, 40, 220, 255, 60, 0, 255, 214, 160, 255, 252, 240,
-  0, 0, 0, 80, 22, 0, 220, 84, 0, 255, 136, 0, 255, 236, 180, 255, 255, 244,
-  0, 0, 0, 30, 30, 36, 92, 94, 104, 150, 152, 162, 238, 240, 246, 255, 255, 255,
+const NEAR = 256, FAR = 99999; // LEDs this close along the road belong together, and there is nothing past the edge of the panel
+const SLOW = 5, FAST = 40; // how fast a road is laid, in LEDs every eight milliseconds
+const LIGHT = [ // black, nearly black, the colour it cools to and the same a little brighter, the colour it burns in and the same a little brighter, nearly white, and white
+  0, 0, 0, 64, 0, 0, 180, 0, 0, 220, 0, 0, 236, 4, 0, 255, 14, 0, 255, 222, 200, 255, 255, 250,
+  0, 0, 0, 0, 0, 70, 0, 16, 196, 0, 30, 230, 0, 44, 244, 0, 80, 255, 200, 230, 255, 250, 255, 255,
+  0, 0, 0, 0, 4, 70, 0, 26, 196, 0, 40, 236, 255, 44, 0, 255, 70, 0, 255, 214, 160, 255, 252, 240,
+  0, 0, 0, 70, 16, 0, 206, 66, 0, 232, 84, 0, 246, 106, 0, 255, 140, 0, 255, 236, 180, 255, 255, 244,
+  0, 0, 0, 8, 8, 10, 30, 30, 38, 46, 46, 56, 190, 192, 200, 216, 218, 224, 240, 242, 246, 255, 255, 255,
 ];
-const AT = [0, 30, 64, 176, 196, 239], TOP = 239; // where on the way up each of them is. Above TOP are the sixteen steps by which a piece comes on
-const WAVES = [140, 175, 230, 760, 2300]; // 256 is one wave to the whole road
-const RISE = 14, STAY = 640; // out of 1024, how long a piece takes to come on and to go out
+const AT = [0, 28, 60, 116, 126, 178, 196, 239], TOP = 239; // where on the way up each of them is. Above TOP are the sixteen steps by which a piece comes on
+const WAVES = [80, 140, 230, 620, 1900]; // 256 is one wave to the whole road
+const RISE = 8, STAY = 640; // out of 1024, how long a piece takes to come on and to go out
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
+const near = (a, b) => Math.abs(a - b) < NEAR;
 const ints = (n) => new Int32Array(n);
 const random = () => Math.floor(Math.random() * 4294967296);
 const sine = (s, a) => s.sin[(a >> 6) & 1023]; // 65536 is a turn
 export function setup(params) {
-  const s = params.st = { k: ints(4), want: ints(4), first: 1, sin: ints(1024), at: new Uint16Array(N), tone: ints(1024), show: ints(1024), tint: ints(256), us: 0, t: 20000, a: 9000, b: 30000, luck: [random(), random()], sig: ints(2), kind: 1, i: N, x: 0, y: 0, way: 0, ox: 0, oy: 0, side: 0, rate: SLOW, owed: 0, since: 0, tail: 999, lit: -1 };
+  const s = params.st = { k: ints(4), want: ints(4), first: 1, sin: ints(1024), at: new Uint16Array(N), tone: ints(1024), show: ints(1024), tint: ints(256), us: 0, t: 20000, a: 9000, b: 30000, luck: [random(), random()], sig: ints(2), kind: 1, share: 3, i: N, x: 0, y: 0, way: 0, ox: 0, oy: 0, side: 0, rate: SLOW, owed: 0, since: 0, tail: 999, lit: -1 };
   for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[(1024 - i) & 1023] = -v; }
 }
-function turns(s, kind) { // how many of the twelve folds take turns, and that makes an edge straight. The others all go the same way and curl it up
-  const k = s.k[0];
-  return kind ? (k < 0 ? (128 - k * 12) >> 8 : 0) : k > 0 ? 12 - ((k * 12 + 128) >> 8) : 12;
+function share(s) { // how much of a curled road is laid before the next one starts, in eighths of it. Of a straight one it is nine less that
+  return 3 + ((clip(s.k[0], 0, 256) * 4 + 128) >> 8);
 }
-function folds(s, kind) { // twelve bits, the smallest fold first: which way each of them went
-  const m = turns(s, kind), r = s.luck[kind]; let g = 0;
+function folds(s, kind) { // twelve bits, the smallest fold first: which way each of them went. Taking turns makes an edge straight, and all the same way curls it up
+  const k = s.k[0], m = !kind ? 12 : k < 0 ? (128 - k * 12) >> 8 : 0, r = s.luck[kind]; let g = 0;
   for (let b = 0; b < 12; b++) g |= ((b < m ? b & 1 : 0) ^ (r >>> 31)) << b;
   return g ^ (1 << (5 + ((r >>> 4) & 7) % 7)) ^ (1 << (5 + ((r >>> 8) & 7) % 7)); // two of the large ones go as they like
 }
 function begin(s, kind, again, rate) { // a new strip, over whatever lies there
   if (again) s.luck[kind] = random();
-  const r = s.luck[kind], j = (r >>> 12) & 3, curls = turns(s, kind) < 6, a = curls ? 2 + j * 4 : (j & 1) * 8, b = curls ? (6 + j * 8) & 15 : (j & 2) * 4; // so placed that the edge of the panel cuts no crumbs off it
-  s.kind = kind, s.sig[kind] = folds(s, kind), s.i = s.x = s.y = s.way = s.since = 0, s.rate = rate, s.side = (s.side + N) & 65535;
+  const r = s.luck[kind], j = (r >>> 12) & 3, curls = kind && s.k[0] > -118, a = curls ? 2 + j * 4 : (j & 1) * 8, b = curls ? (6 + j * 8) & 15 : (j & 2) * 4; // so placed that the edge of the panel cuts no crumbs off it
+  s.kind = kind, s.sig[kind] = folds(s, kind), s.share = share(s), s.i = s.x = s.y = s.way = s.since = 0, s.rate = rate, s.side = (s.side + N) & 65535;
   s.ox = (r >>> 31 ? b : a) + ((r >>> 14) & 3) * 16, s.oy = (r >>> 31 ? a : b) + ((r >>> 16) & 7) * 16;
 }
 function walk(s, n) { // one crease after another. An LED is the middle of what lies between two creases, and it is told how far along the road it is
@@ -71,27 +72,27 @@ export function update(dt, input, params) {
   s.us += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   const ms = div(s.us, 1000);
   s.us -= ms * 1000;
-  if (s.first) s.first = 0, s.k.set(s.want), begin(s, 1, 0, FAST), walk(s, N), begin(s, 0, 0, SLOW), walk(s, 3000);
+  if (s.first) s.first = 0, s.k.set(s.want), begin(s, 0, 0, SLOW), walk(s, N), begin(s, 1, 0, SLOW), walk(s, s.share << 10);
   s.k[0] = s.want[0];
   for (let i = 1; i < 4; i++) { const d = s.want[i] - s.k[i]; s.k[i] += div(d, 6) || Math.sign(d); }
   s.t = (s.t + ms * 9) & 65535, s.a = (s.a + ms * 3) & 65535, s.b = (s.b + ms * 5) & 65535, s.since += ms;
-  const turned = folds(s, 0) !== s.sig[0] ? 0 : folds(s, 1) !== s.sig[1] ? 1 : 2;
+  const more = share(s) - s.share || (folds(s, 1) !== s.sig[1] ? 1 : 0);
   if (input && input.btnPressed && input.btnPressed[0]) begin(s, s.kind ^ 1, 1, FAST);
-  else if (turned < 2 && s.since > 250) begin(s, turned, 0, FAST);
-  else if (s.i >= ENOUGH) begin(s, s.kind ^ 1, 1, SLOW); // so there is always something left of the one before
+  else if (more && s.since > 250) begin(s, more > 0 ? 1 : 0, 0, FAST);
+  else if (s.i >= (s.kind ? s.share : 9 - s.share) << 10) begin(s, s.kind ^ 1, 1, SLOW); // so there is always something left of the one before
   s.owed += ms * s.rate, walk(s, s.owed >> 3), s.owed &= 7;
 }
-function light(s) { // the colours from dark to white, and the steps up out of the dark
-  const l = Math.min(3, s.lit >> 6), f = clip((s.lit - l * 64 - 16) * 8, 0, 256), one = (o) => (LIGHT[l * 18 + o] * (256 - f) + LIGHT[l * 18 + 18 + o] * f) >> 8;
+function light(s) { // the colours from dark to white, and the steps by which a piece comes on, from its colour to white
+  const l = Math.min(3, s.lit >> 6), f = clip((s.lit - l * 64 - 16) * 8, 0, 256), one = (o) => (LIGHT[l * 24 + o] * (256 - f) + LIGHT[l * 24 + 24 + o] * f) >> 8;
   for (let v = 0, i = 0; v < 256; v++) {
-    if (v <= TOP) while (i < 4 && v > AT[i + 1]) i++;
-    const h = v > TOP ? 256 : div((v - AT[i]) * 256, AT[i + 1] - AT[i]), dim = v > TOP ? (v - TOP) * (v - TOP) : 256; let c = 0;
-    for (let z = 2; z >= 0; z--) c = (c << 8) | ((((one(i * 3 + z) * (256 - h) + one(i * 3 + 3 + z) * h) >> 8) * dim) >> 8);
+    if (v <= TOP) while (i < 6 && v > AT[i + 1]) i++;
+    const on = v > TOP, a = on ? 9 : i * 3, b = on ? 21 : a + 3, h = on ? (v - TOP) * (v - TOP) : div((v - AT[i]) * 256, AT[i + 1] - AT[i]); let c = 0;
+    for (let z = 2; z >= 0; z--) c = (c << 8) | ((one(a + z) * (256 - h) + one(b + z) * h) >> 8);
     s.tint[v] = c;
   }
 }
 function fade(s) { // what is left of the light at an LED, by how long ago it came past
-  const k = s.tail, stay = STAY + ((k < 0 ? k * (STAY - 170) : k * (900 - STAY)) >> 8), g = Math.max(0, k);
+  const k = s.tail, stay = STAY + ((k < 0 ? k * (STAY - 250) : k * (900 - STAY)) >> 8), g = Math.max(0, k);
   for (let i = 0; i < 1024; i++) {
     const x = clip(256 - div((i - RISE) * 256, stay), 0, 256), y = 256 - x, z = 256 - ((((y * y) >> 8) * y) >> 8);
     s.show[i] = i < RISE ? TOP + 1 + div(i * 16, RISE) : ((x * 256 + (z - x) * (g >> 1)) * TOP) >> 16;
@@ -106,9 +107,12 @@ export function draw(display, params) {
     s.tone[j] = s.show[(a >> 6) & 1023];
   }
   for (let p = 0; p < N; p++) {
-    const v = s.at[p], e = s.i - (v & (N - 1)); let o = s.tone[(v >> 4) & 1023];
+    const x = p & 63, y = p >> 6, l = x > 0 ? s.at[p - 1] : FAR, r = x < 63 ? s.at[p + 1] : FAR, u = y > 0 ? s.at[p - W] : -FAR, d = y < 127 ? s.at[p + W] : -FAR; let v = s.at[p];
+    const by = near(l, v) + near(r, v) + near(u, v) + near(d, v);
+    if (by < 2) v = near(l, u) || near(l, d) ? l : near(r, u) || near(r, d) ? r : x > 0 ? l : r; // the road was here and is covered before or behind, so the LED goes with what lies round it
+    const e = s.i - (v & (N - 1)); let o = s.tone[(v >> 4) & 1023];
     if (s.i < N && (v & ~(N - 1)) === s.side && e >= 0 && e < 2 * TOP && (o > TOP || TOP - (e >> 1) > o)) o = TOP - (e >> 1); // the road is white where it has just been laid
-    const c = s.tint[o];
-    display.setPixel(p & 63, p >> 6, c & 255, (c >> 8) & 255, c >> 16);
+    const t = s.tint[o];
+    display.setPixel(x, y, t & 255, (t >> 8) & 255, t >> 16);
   }
 }

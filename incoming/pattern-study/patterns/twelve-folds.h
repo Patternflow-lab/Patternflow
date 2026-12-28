@@ -33,17 +33,18 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, N_ = 8192, HALF_ = 4096;  // the LEDs, and the strip, which is as long as half of them and lies there twice
-constexpr int32_t ENOUGH = 6144, SLOW = 5, FAST = 40;  // how much of a road is laid before the next one starts, and how fast, in LEDs every eight milliseconds
-constexpr uint8_t LIGHT[90] = {  // black, nearly black, the colour, the colour at its brightest, nearly white, and white
-  0, 0, 0, 70, 0, 0, 200, 0, 0, 255, 10, 0, 255, 222, 200, 255, 255, 250,
-  0, 0, 0, 0, 0, 80, 0, 24, 220, 0, 66, 255, 200, 230, 255, 250, 255, 255,
-  0, 0, 0, 0, 10, 90, 0, 40, 220, 255, 60, 0, 255, 214, 160, 255, 252, 240,
-  0, 0, 0, 80, 22, 0, 220, 84, 0, 255, 136, 0, 255, 236, 180, 255, 255, 244,
-  0, 0, 0, 30, 30, 36, 92, 94, 104, 150, 152, 162, 238, 240, 246, 255, 255, 255,
+constexpr int32_t NEAR_ = 256, FAR_ = 99999;  // LEDs this close along the road belong together, and there is nothing past the edge of the panel
+constexpr int32_t SLOW = 5, FAST = 40;  // how fast a road is laid, in LEDs every eight milliseconds
+constexpr uint8_t LIGHT[120] = {  // black, nearly black, the colour it cools to and the same a little brighter, the colour it burns in and the same a little brighter, nearly white, and white
+  0, 0, 0, 64, 0, 0, 180, 0, 0, 220, 0, 0, 236, 4, 0, 255, 14, 0, 255, 222, 200, 255, 255, 250,
+  0, 0, 0, 0, 0, 70, 0, 16, 196, 0, 30, 230, 0, 44, 244, 0, 80, 255, 200, 230, 255, 250, 255, 255,
+  0, 0, 0, 0, 4, 70, 0, 26, 196, 0, 40, 236, 255, 44, 0, 255, 70, 0, 255, 214, 160, 255, 252, 240,
+  0, 0, 0, 70, 16, 0, 206, 66, 0, 232, 84, 0, 246, 106, 0, 255, 140, 0, 255, 236, 180, 255, 255, 244,
+  0, 0, 0, 8, 8, 10, 30, 30, 38, 46, 46, 56, 190, 192, 200, 216, 218, 224, 240, 242, 246, 255, 255, 255,
 };
-constexpr int32_t AT[6] = {0, 30, 64, 176, 196, 239}, TOP_ = 239;  // where on the way up each of them is. Above TOP_ are the sixteen steps by which a piece comes on
-constexpr int32_t WAVES[5] = {140, 175, 230, 760, 2300};  // 256 is one wave to the whole road
-constexpr int32_t RISE = 14, STAY = 640;  // out of 1024, how long a piece takes to come on and to go out
+constexpr int32_t AT[8] = {0, 28, 60, 116, 126, 178, 196, 239}, TOP_ = 239;  // where on the way up each of them is. Above TOP_ are the sixteen steps by which a piece comes on
+constexpr int32_t WAVES[5] = {80, 140, 230, 620, 1900};  // 256 is one wave to the whole road
+constexpr int32_t RISE = 8, STAY = 640;  // out of 1024, how long a piece takes to come on and to go out
 constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256};
 
 float foldK = 0.0f, wavesK = 2.0f, tailK = 0.0f, lightK = 0.06f;  // where the Lab opens them
@@ -53,20 +54,20 @@ static uint32_t tint[256];
 static int16_t sin_[1024];
 static uint8_t tone[1024], show_[1024];
 static int32_t k_[4], want[4];
-static int32_t us = 0, t_ = 20000, a_ = 9000, b_ = 30000, kind = 1, i_ = N_, x_ = 0, y_ = 0, way = 0, ox = 0, oy = 0, side = 0, rate = SLOW, owed = 0, since = 0, tail = 999, lit = -1;
+static int32_t us = 0, t_ = 20000, a_ = 9000, b_ = 30000, kind = 1, share_ = 3, i_ = N_, x_ = 0, y_ = 0, way = 0, ox = 0, oy = 0, side = 0, rate = SLOW, owed = 0, since = 0, tail = 999, lit = -1;
 static int32_t sig[2];
 static uint32_t luck[2];
 static bool first = true;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
+static inline bool near(int32_t a, int32_t b) { return a - b < NEAR_ && b - a < NEAR_; }
 static int32_t sine(int32_t a) { return sin_[(a >> 6) & 1023]; }  // 65536 is a turn
 
-static int32_t turns(int32_t of) {  // how many of the twelve folds take turns, and that makes an edge straight. The others all go the same way and curl it up
-  const int32_t k = k_[0];
-  return of ? (k < 0 ? (128 - k * 12) >> 8 : 0) : k > 0 ? 12 - ((k * 12 + 128) >> 8) : 12;
+static int32_t share() {  // how much of a curled road is laid before the next one starts, in eighths of it. Of a straight one it is nine less that
+  return 3 + ((clip(k_[0], 0, 256) * 4 + 128) >> 8);
 }
-static int32_t folds(int32_t of) {  // twelve bits, the smallest fold first: which way each of them went
-  const int32_t m = turns(of);
+static int32_t folds(int32_t of) {  // twelve bits, the smallest fold first: which way each of them went. Taking turns makes an edge straight, and all the same way curls it up
+  const int32_t k = k_[0], m = !of ? 12 : k < 0 ? (128 - k * 12) >> 8 : 0;
   const uint32_t r = luck[of];
   int32_t g = 0;
   for (int32_t b = 0; b < 12; b++) g |= ((b < m ? b & 1 : 0) ^ (int32_t)(r >> 31)) << b;
@@ -75,9 +76,9 @@ static int32_t folds(int32_t of) {  // twelve bits, the smallest fold first: whi
 static void begin(int32_t of, bool again, int32_t fast) {  // a new strip, over whatever lies there
   if (again) luck[of] = esp_random();
   const uint32_t r = luck[of];
-  const bool curls = turns(of) < 6;
+  const bool curls = of && k_[0] > -118;
   const int32_t j = (int32_t)((r >> 12) & 3), a = curls ? 2 + j * 4 : (j & 1) * 8, b = curls ? (6 + j * 8) & 15 : (j & 2) * 4;  // so placed that the edge of the panel cuts no crumbs off it
-  kind = of, sig[of] = folds(of), i_ = x_ = y_ = way = since = 0, rate = fast, side = (side + N_) & 65535;
+  kind = of, sig[of] = folds(of), share_ = share(), i_ = x_ = y_ = way = since = 0, rate = fast, side = (side + N_) & 65535;
   ox = (r >> 31 ? b : a) + (int32_t)((r >> 14) & 3) * 16, oy = (r >> 31 ? a : b) + (int32_t)((r >> 16) & 7) * 16;
 }
 static void walk(int32_t n) {  // one crease after another. An LED is the middle of what lies between two creases, and it is told how far along the road it is
@@ -92,7 +93,7 @@ static void walk(int32_t n) {  // one crease after another. An LED is the middle
 
 void setup() {
   for (int32_t i = 0; i <= 256; i++) { const int32_t x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; sin_[i] = sin_[512 - i] = (int16_t)v, sin_[512 + i] = sin_[(1024 - i) & 1023] = (int16_t)-v; }
-  us = x_ = y_ = way = ox = oy = side = owed = since = 0, t_ = 20000, a_ = 9000, b_ = 30000, kind = 1, i_ = N_, rate = SLOW, tail = 999, lit = -1, first = true;
+  us = x_ = y_ = way = ox = oy = side = owed = since = 0, t_ = 20000, a_ = 9000, b_ = 30000, kind = 1, share_ = 3, i_ = N_, rate = SLOW, tail = 999, lit = -1, first = true;
   luck[0] = esp_random(), luck[1] = esp_random(), sig[0] = sig[1] = 0;
   memset(at, 0, sizeof(at));
 }
@@ -107,31 +108,32 @@ void update(float dt, const InputFrame& input) {
   us += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   const int32_t ms = us / 1000;
   us -= ms * 1000;
-  if (first) { first = false; for (int32_t i = 0; i < 4; i++) k_[i] = want[i]; begin(1, false, FAST), walk(N_), begin(0, false, SLOW), walk(3000); }
+  if (first) { first = false; for (int32_t i = 0; i < 4; i++) k_[i] = want[i]; begin(0, false, SLOW), walk(N_), begin(1, false, SLOW), walk(share_ << 10); }
   k_[0] = want[0];
   for (int32_t i = 1; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d / 6; k_[i] += e ? e : d > 0 ? 1 : d < 0 ? -1 : 0; }
   t_ = (t_ + ms * 9) & 65535, a_ = (a_ + ms * 3) & 65535, b_ = (b_ + ms * 5) & 65535, since += ms;
-  const int32_t turned = folds(0) != sig[0] ? 0 : folds(1) != sig[1] ? 1 : 2;
+  const int32_t step = share() - share_, more = step ? step : folds(1) != sig[1] ? 1 : 0;
   if (input.btnPressed[0]) begin(kind ^ 1, true, FAST);
-  else if (turned < 2 && since > 250) begin(turned, false, FAST);
-  else if (i_ >= ENOUGH) begin(kind ^ 1, true, SLOW);  // so there is always something left of the one before
+  else if (more && since > 250) begin(more > 0 ? 1 : 0, false, FAST);
+  else if (i_ >= (kind ? share_ : 9 - share_) << 10) begin(kind ^ 1, true, SLOW);  // so there is always something left of the one before
   owed += ms * rate, walk(owed >> 3), owed &= 7;
 }
 
-static void light() {  // the colours from dark to white, and the steps up out of the dark
+static void light() {  // the colours from dark to white, and the steps by which a piece comes on, from its colour to white
   const int32_t l = lit >> 6 > 3 ? 3 : lit >> 6, f = clip((lit - l * 64 - 16) * 8, 0, 256);
-  int32_t ink[18];
-  for (int32_t o = 0; o < 18; o++) ink[o] = (LIGHT[l * 18 + o] * (256 - f) + LIGHT[l * 18 + 18 + o] * f) >> 8;
+  int32_t ink[24];
+  for (int32_t o = 0; o < 24; o++) ink[o] = (LIGHT[l * 24 + o] * (256 - f) + LIGHT[l * 24 + 24 + o] * f) >> 8;
   for (int32_t v = 0, i = 0; v < 256; v++) {
-    if (v <= TOP_) while (i < 4 && v > AT[i + 1]) i++;
-    const int32_t h = v > TOP_ ? 256 : (v - AT[i]) * 256 / (AT[i + 1] - AT[i]), dim = v > TOP_ ? (v - TOP_) * (v - TOP_) : 256;
+    if (v <= TOP_) while (i < 6 && v > AT[i + 1]) i++;
+    const bool on = v > TOP_;
+    const int32_t a = on ? 9 : i * 3, b = on ? 21 : a + 3, h = on ? (v - TOP_) * (v - TOP_) : (v - AT[i]) * 256 / (AT[i + 1] - AT[i]);
     uint32_t c = 0;
-    for (int32_t z = 2; z >= 0; z--) c = (c << 8) | (uint32_t)((((ink[i * 3 + z] * (256 - h) + ink[i * 3 + 3 + z] * h) >> 8) * dim) >> 8);
+    for (int32_t z = 2; z >= 0; z--) c = (c << 8) | (uint32_t)((ink[a + z] * (256 - h) + ink[b + z] * h) >> 8);
     tint[v] = c;
   }
 }
 static void fade() {  // what is left of the light at an LED, by how long ago it came past
-  const int32_t k = tail, stay = STAY + ((k < 0 ? k * (STAY - 170) : k * (900 - STAY)) >> 8), g = k > 0 ? k : 0;
+  const int32_t k = tail, stay = STAY + ((k < 0 ? k * (STAY - 250) : k * (900 - STAY)) >> 8), g = k > 0 ? k : 0;
   for (int32_t i = 0; i < 1024; i++) {
     const int32_t x = clip(256 - (i - RISE) * 256 / stay, 0, 256), y = 256 - x, z = 256 - ((((y * y) >> 8) * y) >> 8);
     show_[i] = (uint8_t)(i < RISE ? TOP_ + 1 + i * 16 / RISE : ((x * 256 + (z - x) * (g >> 1)) * TOP_) >> 16);
@@ -149,8 +151,12 @@ void draw() {
   }
   const bool laying = i_ < N_;
   const uint16_t* p = at;
-  for (int32_t y = 0; y < FRAME_H; y++) for (int32_t x = 0; x < W_; x++) {
-    const int32_t v = *p++, e = i_ - (v & (N_ - 1));
+  for (int32_t y = 0; y < FRAME_H; y++) for (int32_t x = 0; x < W_; x++, p++) {
+    const int32_t l = x > 0 ? p[-1] : FAR_, r = x < 63 ? p[1] : FAR_, u = y > 0 ? p[-W_] : -FAR_, d = y < 127 ? p[W_] : -FAR_;
+    int32_t v = *p;
+    const int32_t by = near(l, v) + near(r, v) + near(u, v) + near(d, v);
+    if (by < 2) v = near(l, u) || near(l, d) ? l : near(r, u) || near(r, d) ? r : x > 0 ? l : r;  // the road was here and is covered before or behind, so the LED goes with what lies round it
+    const int32_t e = i_ - (v & (N_ - 1));
     int32_t o = tone[(v >> 4) & 1023];
     if (laying && (v & ~(N_ - 1)) == side && e >= 0 && e < 2 * TOP_ && (o > TOP_ || TOP_ - (e >> 1) > o)) o = TOP_ - (e >> 1);  // the road is white where it has just been laid
     const uint32_t c = tint[o];
