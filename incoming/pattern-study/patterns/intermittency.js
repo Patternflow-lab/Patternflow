@@ -9,7 +9,7 @@
 // Round:   752
 // ===============================
 // @matrix 64x128
-// @knobs Spread=-1..1, Cuts=0..4, Lean=-1..1, Light=0..1
+// @knobs Spread=-1..1, Cuts=0..4, Lean=-1..1, Tint=0..1
 // Buttons: K1 tap turns every cut over. What went to one side goes to the other, from the widest sheet down to the splinters
 //
 // Knob 1: how the parts lie to each other. All the way down they draw in towards a point, in the middle they run side by side, and all the way up they open like a fan

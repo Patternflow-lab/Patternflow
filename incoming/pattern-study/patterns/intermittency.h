@@ -28,7 +28,7 @@
 
 namespace Intermittency {
 const char* NAME = "Intermittency";
-const char* const KNOB_LABELS[4] = {"Spread", "Cuts", "Lean", "Light"};
+const char* const KNOB_LABELS[4] = {"Spread", "Cuts", "Lean", "Tint"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
