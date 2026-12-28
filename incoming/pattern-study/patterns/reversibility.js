@@ -35,7 +35,7 @@ const sine = (s, a) => s.sin[(a >> 6) & 1023]; // 65536 is a turn
 const next = (s, n) => { s.seed ^= s.seed << 13, s.seed ^= s.seed >>> 17, s.seed ^= s.seed << 5; return (s.seed >>> 8) % n; };
 export function setup(params) {
   const s = params.st = {
-    acc: 0, k: ints(4), first: 1, lit: -1, cut: -1, seed: 1, sin: ints(1024), push: ints(1024), read: ints(1024), tint: new Uint8Array(17 * 128 * 3),
+    acc: 0, k: ints(4), first: 1, lit: -1, cut: -1, seed: 1, sin: ints(1024), push: ints(1024), sum: ints(1025), wide: ints(N), lost: ints(N), tint: new Uint8Array(17 * 128 * 3),
     at: new Uint16Array(N), go: new Int16Array(N), // where each pendulum is, and how far it goes in a step, 16 to one
     n: 0, t: 0, way: 1, rush: 0, pace: 256, hand: 0, used: 0, out: 0, wave: [0, 0], off: [0, 0],
   };
@@ -52,7 +52,7 @@ function roll(s, i) { // the second push goes round at a pace of its own. It is 
   s.wave[i] = (380 + next(s, 160)) * (next(s, 2) * 2 - 1), s.off[i] = next(s, 65536);
 }
 function force(s) {
-  const i = s.n < 0 ? 0 : 1, a = s.off[i] + s.wave[i] * s.n, hard = s.used * s.used * 70 >> 17;
+  const i = s.n < 0 ? 0 : 1, a = s.off[i] + s.wave[i] * s.n, hard = (s.used * 72 + Math.max(0, s.used - 512) * 136) >> 8;
   for (let j = 0; j < 1024; j++) s.push[j] = (s.sin[j] * 297 + sine(s, j * 64 - a) * hard) >> 14;
 }
 function on(s) {
@@ -75,13 +75,13 @@ export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06], was = s.k[0];
   for (let i = 0; i < 4; i++) { const w = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]), d = w - s.k[i]; s.k[i] = s.first ? w : s.k[i] + (div(d, 6) || Math.sign(d)); }
-  if (s.first) { s.first = 0, s.used = s.k[1]; while (s.n > -START) undo(s); s.t = -START * 256; } else s.hand += (s.k[0] - was) * FAR;
+  const c = s.k[0] * (FAR - NEAR), e = 256 - Math.abs(s.k[0]), wide = NEAR * 256 + (e * e >> 8) * (FAR - NEAR), lo = c - wide, hi = c + wide;
+  if (s.first) { s.first = 0, s.used = s.k[1], s.way = s.k[0] < 0 ? -1 : 1, s.t = clip(-START * 256, lo, hi); while (s.n > s.t >> 8) undo(s); while (s.n < s.t >> 8) on(s); } else s.hand += (s.k[0] - was) * FAR;
   const us = clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   s.acc += us * RATE;
   const go = div(s.acc, 1000000), fast = go * 4;
   s.acc -= go * 1000000;
   if (input && input.btnPressed && input.btnPressed[0]) s.way = -s.way, s.rush = s.rush ? s.rush : 512;
-  const c = s.k[0] * (FAR - NEAR), e = 256 - Math.abs(s.k[0]), wide = NEAR * 256 + (e * e >> 8) * (FAR - NEAR), lo = c - wide, hi = c + wide;
   let to = s.t;
   if (s.k[1] !== s.used) { // everybody home
     s.out = Math.max(s.out, Math.abs(to)), s.way = to < 0 ? -1 : 1;
@@ -113,34 +113,29 @@ function light(s) {
     }
   }
 }
-function cuts(s) { // what a pendulum gives by where it is: more and more up to the top, and there it is cut off
-  const many = 512 + s.k[2]; // 256 to a cut
-  for (let i = 0; i < 1024; i++) {
-    const b = (i * many >> 2) & 65535;
-    s.read[i] = b > 63000 ? (65536 - b) * 127 >> 12 : Math.min(127, (b >> 8) * (b >> 8) >> 9);
+function cuts(s) { // what a pendulum gives by where it is: more and more up to the top, and there it is cut off. Kept as a running sum, so that any stretch of it can be read at once
+  const many = 512 + s.k[2], whole = many >> 8, part = many & 255; // 256 to a cut. A new one opens at the top as a thin line
+  for (let i = 0, v = 0; i < 1024; i++) {
+    const c = i * many >> 2, last = c >> 16 === whole, b = last ? Math.min(65535, div((c & 65535) * 256, part)) : c & 65535;
+    v = b > 63000 ? (65536 - b) * 127 >> 12 : Math.min(127, (b >> 8) * (b >> 8) >> 9);
+    s.sum[i + 1] = s.sum[i] + (last ? v * Math.min(32, part) >> 5 : v);
   }
 }
 export function draw(display, params) {
-  const s = params.st, { at, go, tint, read } = s, f = s.t & 255, pace = s.pace * (512 + s.k[2]) >> 8;
+  const s = params.st, { at, go, tint, sum, wide, lost } = s, f = s.t & 255, many = 512 + s.k[2], pace = s.pace * many >> 8;
   if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
   if (s.k[2] !== s.cut) s.cut = s.k[2], cuts(s);
-  const give = (i) => read[((at[i] + 32768 + (go[i] * f >> 12)) & 65535) >> 6], turn = (i) => clip((go[i] >> 9) + 8, 0, 16); // the part of a step that is not taken yet is only drawn
   const apart = (a, b) => { const d = (at[a] - at[b]) & 65535; return d > 32768 ? 65536 - d : d; };
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) { // how far each one has lost its neighbours, and how wide a stretch of the turn there is between them
+    const near = apart(i, x ? i - 1 : i + 1) + apart(i, x < 63 ? i + 1 : i - 1) + apart(i, y ? i - 64 : i + 64) + apart(i, y < 127 ? i + 64 : i - 64);
+    wide[i] = near >> 7, lost[i] = clip(((near * many >> 8) - 30000) >> 8, 0, 255);
+  }
   for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
-    const l = x ? i - 1 : i + 1, r = x < 63 ? i + 1 : i - 1, u = y ? -64 : 64, d = y < 127 ? 64 : -64;
-    const far = apart(i, l) + apart(i, r) + apart(i, i + u) + apart(i, i + d) - 14000; // how far this one has lost its neighbours
-    let a = give(i), m = turn(i);
-    if (far > 127) { // what is finer than an LED is seen as the light of all of it together, and in the end as one even dusk
-      const lost = Math.min(256, far >> 7), all = clip((far - 2000) >> 6, 0, 224);
-      let p = a, q = m;
-      for (const o of [i, l, r]) p += give(o + u) + give(o + d), q += turn(o + u) + turn(o + d);
-      p += a + give(l) + give(r), q += m + turn(l) + turn(r);
-      p = (div(p * (256 - all), 10) + 44 * all) >> 8;
-      a = (a * (256 - lost) + p * lost) >> 8, m = (m * (256 - lost) + div(q * lost, 10)) >> 8;
-    }
-    const quick = clip((Math.abs(go[i]) * pace >> 14) - 600, 0, 256); // and so is what goes past more than twice a second
-    a = (a * (256 - quick) + 44 * quick) >> 8;
-    const e = (m * 128 + a) * 3;
+    // An LED gives the light of the whole stretch. Where the blades are finer than it, or go past more than twice a second, that comes to one even dusk
+    const all = lost[x ? i - 1 : i + 1] + lost[x < 63 ? i + 1 : i - 1] + lost[y ? i - 64 : i + 64] + lost[y < 127 ? i + 64 : i - 64], gone = Math.max(lost[i], Math.min(all - 600, 255)), v = go[i];
+    const dusk = Math.max(gone, clip((Math.abs(v) * pace >> 14) - 600, 0, 256)), n = wide[i] + 1, from = (((at[i] + 32768 + (v * f >> 12)) >> 6) - (n >> 1)) & 1023, to = from + n; // the part of a step that is not taken yet is only drawn
+    const a = div(sum[to & 1023] - sum[from] + (to > 1023 ? sum[1024] : 0), n);
+    const e = (((clip((v >> 9) + 8, 0, 16) * (256 - gone) + 8 * gone) >> 8) * 128 + ((a * (256 - dusk) + (sum[1024] >> 10) * dusk) >> 8)) * 3;
     display.setPixel(x, y, tint[e], tint[e + 1], tint[e + 2]);
   }
 }

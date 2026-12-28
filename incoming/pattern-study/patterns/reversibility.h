@@ -11,12 +11,12 @@
 //
 // Cost. A step is one reading of a table and two additions an LED, and there
 // are thirty steps a second. Everybody going home after a turn of K2 is four
-// times that. Drawing is two readings an LED, kept for three rows, and nine of
-// them are added up only where the LED has lost its neighbours.
+// times that. Drawing is a look at the four neighbours, two readings of a
+// running sum and one division an LED.
 //
 // Only the knobs are floats, and libm is never called. How fast each pendulum
 // goes is 16 KB of PFMem, taken once. Where it is stays in fast memory with the
-// tables, 28 KB.
+// tables, 31 KB.
 
 #pragma once
 #include <Arduino.h>
@@ -49,8 +49,9 @@ float timeK = 0.0f, pushK = 2.0f, cutsK = 0.0f, tintK = 0.06f;  // where the Lab
 
 static uint16_t at_[N_];         // where each pendulum is
 static int16_t* go_ = nullptr;  // how far it goes in a step, 16 to one
-static uint8_t tint[17][128][3], read_[1024];
+static uint8_t tint[17][128][3];
 static int16_t sin_[1024], push_[1024];
+static int32_t sum[1025];
 static int32_t k_[4], n_ = 0, t_ = 0, way = 1, rush = 0, pace = 256, hand = 0, used = 0, out_ = 0, wave[2], off_[2];
 static uint32_t seed = 1;
 static int32_t acc = 0, lit = -1, cut = -1;
@@ -60,7 +61,6 @@ static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a :
 static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
 static inline int32_t most(int32_t a, int32_t b) { return a > b ? a : b; }
 static inline int32_t sine(int32_t a) { return sin_[(a >> 6) & 1023]; }  // 65536 is a turn
-static inline int32_t many() { return 512 + k_[2]; }  // cuts in a turn, 256 to one
 static int32_t next(uint32_t n) { seed ^= seed << 13, seed ^= seed >> 17, seed ^= seed << 5; return (int32_t)((seed >> 8) % n); }
 
 static void roll(int32_t i) {  // the second push goes round at a pace of its own. It is a new one each time, and can only be changed while they are all together
@@ -69,7 +69,7 @@ static void roll(int32_t i) {  // the second push goes round at a pace of its ow
   off_[i] = next(65536);
 }
 static void force() {
-  const int32_t i = n_ < 0 ? 0 : 1, a = off_[i] + wave[i] * n_, hard = (used * used * 70) >> 17;
+  const int32_t i = n_ < 0 ? 0 : 1, a = off_[i] + wave[i] * n_, hard = (used * 72 + most(0, used - 512) * 136) >> 8;
   for (int32_t j = 0; j < 1024; j++) push_[j] = (int16_t)((sin_[j] * 297 + sine(j * 64 - a) * hard) >> 14);
 }
 static void home(int32_t i) {
@@ -117,17 +117,17 @@ void update(float dt, const InputFrame& input) {
     k_[i] = first ? w : k_[i] + (e ? e : d > 0 ? 1 : d < 0 ? -1 : 0);
   }
   if (!go_) return;
+  const int32_t c = k_[0] * (FAR_ - NEAR_), e = 256 - (k_[0] < 0 ? -k_[0] : k_[0]), wide = NEAR_ * 256 + ((e * e) >> 8) * (FAR_ - NEAR_), lo = c - wide, hi = c + wide;
   if (first) {
-    first = false, used = k_[1];
-    while (n_ > -START) undo();
-    t_ = -START * 256;
+    first = false, used = k_[1], way = k_[0] < 0 ? -1 : 1, t_ = clip(-START * 256, lo, hi);
+    while (n_ > t_ >> 8) undo();
+    while (n_ < t_ >> 8) on();
   } else hand += (k_[0] - was) * FAR_;
   const int32_t us = clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   acc += us * RATE;
   const int32_t go = acc / 1000000, fast = go * 4;
   acc -= go * 1000000;
   if (input.btnPressed[0]) way = -way, rush = rush ? rush : 512;
-  const int32_t c = k_[0] * (FAR_ - NEAR_), e = 256 - (k_[0] < 0 ? -k_[0] : k_[0]), wide = NEAR_ * 256 + ((e * e) >> 8) * (FAR_ - NEAR_), lo = c - wide, hi = c + wide;
   int32_t to = t_;
   if (k_[1] != used) {  // everybody home
     out_ = most(out_, to < 0 ? -to : to), way = to < 0 ? -1 : 1;
@@ -162,11 +162,13 @@ static void light() {
     }
   }
 }
-static void cuts() {  // what a pendulum gives by where it is: more and more up to the top, and there it is cut off
-  const int32_t c = many();
+static void cuts() {  // what a pendulum gives by where it is: more and more up to the top, and there it is cut off. Kept as a running sum, so that any stretch of it can be read at once
+  const int32_t many = 512 + k_[2], whole = many >> 8, part = many & 255;  // 256 to a cut. A new one opens at the top as a thin line
   for (int32_t i = 0; i < 1024; i++) {
-    const int32_t b = ((i * c) >> 2) & 65535;
-    read_[i] = (uint8_t)(b > 63000 ? ((65536 - b) * 127) >> 12 : least(127, ((b >> 8) * (b >> 8)) >> 9));
+    const int32_t c = (i * many) >> 2;
+    const bool last = c >> 16 == whole;
+    const int32_t b = last ? least(65535, ((c & 65535) * 256) / part) : c & 65535, v = b > 63000 ? ((65536 - b) * 127) >> 12 : least(127, ((b >> 8) * (b >> 8)) >> 9);
+    sum[i + 1] = sum[i] + (last ? (v * least(32, part)) >> 5 : v);
   }
 }
 
@@ -177,38 +179,34 @@ void draw() {
   if (!go_) { PFCanvas::present(); return; }
   if (k_[3] != lit) lit = k_[3], light();
   if (k_[2] != cut) cut = k_[2], cuts();
-  const int32_t f = t_ & 255, quicker = (pace * many()) >> 8;
-  uint8_t give[3][W_], turn[3][W_];  // three rows of what each gives and which way it turns
+  const int32_t f = t_ & 255, many = 512 + k_[2], quicker = (pace * many) >> 8, even = sum[1024] >> 10;
+  int16_t wide[3][W_], lost[3][W_];  // three rows of how far each one has lost its neighbours, and how wide a stretch of the turn there is between them
   int32_t down[W_];
-  const auto row = [&](int32_t y) {  // the part of a step that is not taken yet is only drawn
-    uint8_t *const g = give[y % 3], *const t = turn[y % 3];
+  for (int32_t x = 0; x < W_; x++) down[x] = apart(at_[x], at_[x + W_]);
+  const auto row = [&](int32_t y) {
+    int16_t *const w = wide[y % 3], *const l = lost[y % 3];
     const uint16_t* const at = at_ + y * W_;
-    const int16_t* const go = go_ + y * W_;
-    for (int32_t x = 0; x < W_; x++) { const int32_t v = go[x]; g[x] = read_[((at[x] + 32768 + ((v * f) >> 12)) & 65535) >> 6], t[x] = (uint8_t)clip((v >> 9) + 8, 0, 16); }
+    int32_t side = apart(at[0], at[1]);
+    for (int32_t x = 0; x < W_; x++) {
+      const int32_t was = side, up = down[x];
+      if (x < W_ - 1) side = apart(at[x], at[x + 1]);
+      if (y < H_ - 1) down[x] = apart(at[x], at[x + W_]);
+      const int32_t near = was + side + up + down[x];
+      w[x] = (int16_t)(near >> 7), l[x] = (int16_t)clip((((near * many) >> 8) - 30000) >> 8, 0, 255);
+    }
   };
   row(0), row(1);
-  for (int32_t x = 0; x < W_; x++) down[x] = apart(at_[x], at_[x + W_]);
   for (int32_t y = 0; y < H_; y++) {
-    const int32_t above = (y ? y - 1 : 1) % 3, here = y % 3, below = (y < H_ - 1 ? y + 1 : y - 1) % 3;
     if (y && y < H_ - 1) row(y + 1);
     const uint16_t* const at = at_ + y * W_;
     const int16_t* const go = go_ + y * W_;
-    const uint8_t *const g0 = give[above], *const g1 = give[here], *const g2 = give[below], *const t0 = turn[above], *const t1 = turn[here], *const t2 = turn[below];
-    int32_t side = apart(at[0], at[1]);
+    const int16_t *const above = lost[(y ? y - 1 : 1) % 3], *const here = lost[y % 3], *const below = lost[(y < H_ - 1 ? y + 1 : y - 1) % 3], *const w = wide[y % 3];
     for (int32_t x = 0; x < W_; x++) {
-      const int32_t l = x ? x - 1 : 1, r = x < W_ - 1 ? x + 1 : W_ - 2, was = side, up = down[x];
-      if (x < W_ - 1) side = apart(at[x], at[x + 1]);
-      if (y < H_ - 1) down[x] = apart(at[x], at[x + W_]);
-      const int32_t far = was + side + up + down[x] - 14000;  // how far this one has lost its neighbours
-      int32_t a = g1[x], m = t1[x];
-      if (far > 127) {  // what is finer than an LED is seen as the light of all of it together, and in the end as one even dusk
-        const int32_t lost = least(256, far >> 7), all = clip((far - 2000) >> 6, 0, 224);
-        const int32_t p = 2 * a + g1[l] + g1[r] + g0[x] + g0[l] + g0[r] + g2[x] + g2[l] + g2[r], q = 2 * m + t1[l] + t1[r] + t0[x] + t0[l] + t0[r] + t2[x] + t2[l] + t2[r];
-        a = (a * (256 - lost) + (((p * (256 - all)) / 10 + 44 * all) >> 8) * lost) >> 8, m = (m * (256 - lost) + (q * lost) / 10) >> 8;
-      }
-      const int32_t v = go[x], quick = clip((((v < 0 ? -v : v) * quicker) >> 14) - 600, 0, 256);  // and so is what goes past more than twice a second
-      a = (a * (256 - quick) + 44 * quick) >> 8;
-      const uint8_t* const c = tint[m][a];
+      // An LED gives the light of the whole stretch. Where the blades are finer than it, or go past more than twice a second, that comes to one even dusk
+      const int32_t all = here[x ? x - 1 : 1] + here[x < W_ - 1 ? x + 1 : W_ - 2] + above[x] + below[x], gone = most(here[x], least(all - 600, 255)), v = go[x];
+      const int32_t dusk = most(gone, clip((((v < 0 ? -v : v) * quicker) >> 14) - 600, 0, 256)), n = w[x] + 1, from = (((at[x] + 32768 + ((v * f) >> 12)) >> 6) - (n >> 1)) & 1023, to = from + n;  // the part of a step that is not taken yet is only drawn
+      const int32_t a = (sum[to & 1023] - sum[from] + (to > 1023 ? sum[1024] : 0)) / n;
+      const uint8_t* const c = tint[(clip((v >> 9) + 8, 0, 16) * (256 - gone) + 8 * gone) >> 8][(a * (256 - dusk) + even * dusk) >> 8];
       PFCanvas::setPixel(x, y, c[0], c[1], c[2]);
     }
   }
