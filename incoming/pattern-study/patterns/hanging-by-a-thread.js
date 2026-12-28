@@ -74,7 +74,7 @@ function pop(s) { // one of those that are left
   if (!left) return;
   let pick = ((random() >>> 24) * left) >> 8;
   for (let i = 0; i < MOST; i++) if (s.band[i].on === 1 && !pick--) { snap(s, i); break; }
-  s.wait = left === 2 ? 64 : Math.max(1, div(200, Math.max(1, s.n - 1)) - 54) + (random() >>> 28); // few of them hold on longer, and so does the last
+  s.wait = left === 2 ? 30 : Math.max(1, div(200, Math.max(1, s.n - 1)) - 54) + (random() >>> 28); // few of them hold on longer
 }
 function step(s) {
   for (let i = 0; i < 4; i++) { const d = s.want[i] - s.k[i]; s.k[i] += d >> 3 || (d > 0 ? 1 : 0); }
@@ -130,7 +130,7 @@ function hang(s, i) { // how low band i is in every column, and how much of its 
     for (let x = 0; x < W; x++) {
       const X = x * 64, near = x < b.cut, all = near ? b.cut * 64 + OUT : 4032 + OUT - b.cut * 64, long = all - ((all * back) >> 12) - Math.min(b.t, 10) * 24, q = near ? X + OUT : 4032 + OUT - X;
       if (q > long) continue;
-      fat[x] = round(whole, long - q);
+      fat[x] = Math.min(whole, 24 + (((long - q) * 90) >> 8)); // it comes to a point
       const e = flat(near ? -OUT : 4032 + OUT), y = b.from[x], u = div(q * 256, all), v = (u * u) >> 8;
       high[x] = e + (((y === NONE ? 0 : y - e) * keep) >> 8) - ((lift * v) >> 8) + ((((sine(s, u * 170 - b.t * 3600) * crack) >> 14) * v) >> 8);
     }
@@ -175,9 +175,11 @@ export function draw(display, params) {
       col[y] = mix(col[y], tone, v);
     }
   };
+  let air = 0; // the ground there, before the bands
   const scene = (X, Y) => { // what is at a place, for the ball to show
     const x = X >> 6, rx = X - s.ox, ry = Y - s.oy, up = clip(110 - (Y >> 5), 0, 230);
-    let ink = ring < 1 << 14 && rx * rx + ry * ry >= (ring + 1) * (ring + 1) ? mix(was, was_, up) : mix(full, full_, up);
+    air = ring < 1 << 14 && rx * rx + ry * ry >= (ring + 1) * (ring + 1) ? was : full;
+    let ink = mix(air, air === was ? was_ : full_, up);
     for (let i = 0; i < MOST; i++) if (s.band[i].on === 1 && s.high[i][x] !== NONE) ink = mix(ink, mix(PAINT[pal + s.band[i].tone], 0xffffff, s.band[i].pale), clip(s.fat[i][x] + 40 - Math.abs(((Y - s.high[i][x]) * s.thin[i][x]) >> 8), 0, 64) * 4);
     return ink;
   };
@@ -185,19 +187,19 @@ export function draw(display, params) {
     const col = ints(H), X = x * 64, rx = X - s.ox;
     for (let y = 0; y < H; y++) { const ry = y * 64 - s.oy; col[y] = ring >= 1 << 14 ? to[y] : mix(from[y], to[y], clip(ring - root(rx * rx + ry * ry) + 32, 0, 64) * 4); }
     for (let i = 0; i < MOST; i++) if (s.band[i].on === 1) paint(col, x, i);
+    for (let i = 0; i < MOST; i++) if (s.band[i].on === 2) paint(col, x, i); // a loose one goes by behind the ball
     const d = X - bx;
     if (Math.abs(d) < SIZE + 32) for (let y = Math.max(0, (by - SIZE) >> 6); y <= Math.min(H - 1, (by + SIZE + 63) >> 6); y++) {
       const e = y * 64 - by, n = d * d + e * e, v = clip(((1632 * 1632 - n) * 5) >> 12, 0, 256); if (!v) continue; // n is how far from the middle, squared, and so are the rest of them. There is no root to take
       // glass: what lies behind it upside down, the further out from its middle the further off, and dark along the edge
       let tone = scene(clip(bx - ((d * 400) >> 8), 0, 4032), by + LOOK - ((e * (480 + (n >> 13))) >> 8));
       const shade = clip((n - 1180 * 1180) >> 12, 0, 256), low = clip((d * d + (e + 430) * (e + 430) - 1500 * 1500) >> 11, 0, 150);
-      tone = mix(tone, full, haste), tone = mix(tone, edge, clip((shade * shade) >> 8, 0, 235 - haste));
+      tone = mix(tone, air, haste), tone = mix(tone, edge, clip((shade * shade) >> 8, 0, 235 - haste));
       if (e > 0) tone = mix(tone, 0xffffff, ((low - clip((n - 1360 * 1360) >> 10, 0, low)) * (200 - haste)) >> 8); // light gathers at the bottom of it
       const a = d + 630, b = e + 780, w = (a * 3 - b * 2) >> 2, l = (a * 2 + b * 3) >> 2;
       tone = mix(tone, 0xffffff, clip((390 * 390 - w * w - l * l * 5) >> 7, 0, 256));
-      col[y] = mix(col[y], mix(tone, full, s.free), v);
+      col[y] = mix(col[y], mix(tone, air, s.free), v);
     }
-    for (let i = 0; i < MOST; i++) if (s.band[i].on === 2) paint(col, x, i);
     for (let y = 0; y < H; y++) display.setPixel(x, y, col[y] >>> 16, (col[y] >>> 8) & 255, col[y] & 255);
   }
 }

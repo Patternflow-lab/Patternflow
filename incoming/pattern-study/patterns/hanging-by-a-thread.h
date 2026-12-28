@@ -87,7 +87,7 @@ static void hang(int32_t i) {  // how low band i is in every column, and how muc
       const bool near = x < b.cut;
       const int32_t X = x * 64, all = near ? b.cut * 64 + OUT : 4032 + OUT - b.cut * 64, long_ = all - ((all * back) >> 12) - least(b.t, 10) * 24, q = near ? X + OUT : 4032 + OUT - X;
       if (q > long_) continue;
-      fat[i][x] = (int16_t)round_(whole, long_ - q);
+      fat[i][x] = (int16_t)least(whole, 24 + (((long_ - q) * 90) >> 8));  // it comes to a point
       const int32_t e = flat(near ? -OUT : 4032 + OUT), y = from_[i][x], u = q * 256 / all, v = (u * u) >> 8;
       h[x] = e + (((y == NONE ? 0 : y - e) * keep) >> 8) - ((lift * v) >> 8) + ((((sine(u * 170 - b.t * 3600) * crack) >> 14) * v) >> 8);
     }
@@ -145,7 +145,7 @@ static void pop_() {  // one of those that are left
   if (!left) return;
   int32_t pick = ((int32_t)(esp_random() >> 24) * left) >> 8;
   for (int32_t i = 0; i < MOST; i++) if (band[i].on == 1 && !pick--) { snap(i); break; }
-  wait_ = left == 2 ? 64 : most_(1, 200 / most_(1, n_ - 1) - 54) + (int32_t)(esp_random() >> 28);  // few of them hold on longer, and so does the last
+  wait_ = left == 2 ? 30 : most_(1, 200 / most_(1, n_ - 1) - 54) + (int32_t)(esp_random() >> 28);  // few of them hold on longer
 }
 static void enter(int32_t wait) { t_ = -12, by16 = -(SIZE + 2200) * 16, vy = 9000, wait_ = wait; }
 static void step() {
@@ -258,6 +258,7 @@ void draw() {
       }
     };
     for (int32_t i = 0; i < MOST; i++) if (band[i].on == 1 && high[i][x] != NONE) lay(i, 0, hide0), lay(i, hide1, H_);
+    for (int32_t i = 0; i < MOST; i++) if (band[i].on == 2 && high[i][x] != NONE) lay(i, 0, hide0), lay(i, hide1, H_);  // a loose one goes by behind the ball
     if (mag(d) < SIZE + 32) {
       // glass: what lies behind it upside down, the further out from its middle the further off, and dark along the edge
       const int32_t SX = clip(bx - ((d * 400) >> 8), 0, 4032), sx = SX >> 6, qx = (SX - ox) * (SX - ox), a = d + 630;
@@ -268,13 +269,15 @@ void draw() {
         const int32_t e = y * 64 - by, n = d * d + e * e, v = clip(((RIM - n) * 5) >> 12, 0, 256);  // n is how far from the middle, squared, and so are the rest of them. There is no root to take
         if (!v) continue;
         const int32_t Y = by + LOOK_ - ((e * (480 + (n >> 13))) >> 8);
-        uint32_t tone = above[opening && qx + (Y - oy) * (Y - oy) >= rim][clip(110 - (Y >> 5), 0, 230)];
+        const bool old = opening && qx + (Y - oy) * (Y - oy) >= rim;
+        const uint32_t air = old ? was : full;  // the ground there, before the bands
+        uint32_t tone = above[old][clip(110 - (Y >> 5), 0, 230)];
         for (int32_t i = 0; i < seen; i++) {
           const int32_t f = sf[i] - mag(((Y - sh[i]) * sc[i]) >> 8);
           if (f >= 64) tone = si[i];
           else if (f > 0) tone = mix(tone, si[i], f * 4);
         }
-        if (haste) tone = mix(tone, full, haste);
+        if (haste) tone = mix(tone, air, haste);
         if (n > 1180 * 1180) { const int32_t shade = least((n - 1180 * 1180) >> 12, 256); tone = mix(tone, EDGE, least((shade * shade) >> 8, 235 - haste)); }
         if (e > 0) {  // light gathers at the bottom of it
           const int32_t low = clip((d * d + (e + 430) * (e + 430) - 1500 * 1500) >> 11, 0, 150);
@@ -282,11 +285,10 @@ void draw() {
         }
         const int32_t b = e + 780, w = (a * 3 - b * 2) >> 2, l = (a * 2 + b * 3) >> 2, g = 390 * 390 - w * w - l * l * 5;
         if (g > 0) tone = mix(tone, WHITE_, least(g >> 7, 256));
-        if (free_) tone = mix(tone, full, free_);
+        if (free_) tone = mix(tone, air, free_);
         col[y] = v == 256 ? tone : mix(col[y], tone, v);
       }
     }
-    for (int32_t i = 0; i < MOST; i++) if (band[i].on == 2 && high[i][x] != NONE) lay(i, 0, H_);
     for (int32_t y = 0; y < H_; y++) PFCanvas::setPixel(x, y, (uint8_t)(col[y] >> 16), (uint8_t)(col[y] >> 8), (uint8_t)col[y]);
   }
   PFCanvas::present();
