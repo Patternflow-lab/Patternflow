@@ -15,13 +15,13 @@
 // Knob 1: how unfair the cuts are. All the way down each part gets what it is due and the panel is one even light. All the way up one part takes nearly everything
 // Knob 2: how many times the light is cut on its way across, from three to eleven
 // Knob 3: which way it runs, from straight down through a slant to level
-// Knob 4: the light. Petrol to lime, blue to mint, plum to rose, ink to ember, and white alone
+// Knob 4: the light. Deep blue to sea glass, indigo to peach, plum to rose, ink to ember, and white alone
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128;
 const LIGHT = [ // from the least light to the most
-  0, 0, 0, 6, 14, 48, 0, 60, 96, 0, 160, 130, 170, 236, 90, 255, 255, 225,
-  0, 0, 0, 18, 4, 56, 26, 36, 180, 0, 140, 200, 110, 236, 170, 255, 255, 225,
+  0, 0, 0, 4, 10, 60, 0, 50, 170, 0, 136, 214, 130, 230, 214, 255, 248, 200,
+  0, 0, 0, 6, 6, 60, 40, 20, 190, 150, 70, 240, 255, 160, 170, 255, 250, 226,
   0, 0, 0, 8, 10, 50, 70, 14, 130, 220, 30, 120, 255, 160, 110, 255, 252, 225,
   0, 0, 0, 8, 10, 34, 66, 16, 70, 214, 50, 30, 255, 190, 60, 255, 252, 235,
   0, 0, 0, 14, 14, 20, 52, 52, 62, 112, 112, 124, 196, 196, 200, 255, 255, 250,
@@ -45,7 +45,7 @@ export function setup(params) {
 const under = (s, level) => (level - s.deep) * 256 - (s.part >> 8); // how far down a cut is, 256 to a level. The panel begins at 768
 const swing = (s, level, id) => { // how unfair one cut is just now, out of 4096, and which part gains by it
   const h = mix(level * 31 + 5, id), u = clip((sine(s, (Math.imul(s.ms, 205000 + (h >>> 20) * 50) + h) >>> 0) * 29) >> 6, -4096, 4096);
-  let b = ((s.over ? -u : u) * (3277 + ((s.k[0] * (s.k[0] < 0 ? 2458 : 737)) >> 8))) >> 12;
+  let b = ((s.over ? -u : u) * (3277 + ((s.k[0] * (s.k[0] < 0 ? 1843 : 737)) >> 8))) >> 12;
   if (s.hush < 1400) b = (b * (256 - 2 * ease(clip(div((s.hush - ((under(s, level) + 256) >> 2)) * 256, 400), 0, 256)))) >> 8; // a tap turns it over, the widest first
   return id === 1 && b > 0 !== (side(level) === 1) ? (b * clip((under(s, level) - 768) >> 1, 0, 256)) >> 8 : b; // the part that is opened into may not be left in the dark
 };
@@ -111,7 +111,7 @@ function keep(s, l) { // the light at one level, along the cut, as doublings
 function light(s) {
   const l = Math.min(3, s.k[3] >> 6), f = clip((s.k[3] * 4 - l * 256 - 64) * 2, 0, 256), one = (i) => (LIGHT[l * 18 + i] * (256 - f) + LIGHT[l * 18 + 18 + i] * f) >> 8;
   for (let i = 0; i < 1024; i++) {
-    const q = i * 5, j = (q >> 10) * 3, g = q & 1023;
+    const v = i * 2, q = (v < 640 ? v : Math.min(1023, 640 + div((v - 640) * 580, v - 160))) * 5, j = (q >> 10) * 3, g = q & 1023; // the brightest never quite burn out
     let c = 0;
     for (let z = 2; z >= 0; z--) c = (c << 8) | ((one(j + z) * (1024 - g) + one(j + 3 + z) * g) >> 10);
     s.tint[i] = c;
@@ -127,14 +127,15 @@ export function draw(display, params) {
   for (let l = 0; l < ABOVE + ROWS; l++) { weigh(s, s.deep + l); if (l >= ABOVE) keep(s, l - ABOVE); cut(s, s.deep + l); }
   const k2 = s.k[2], turn = 5215 + ((k2 * (k2 < 0 ? 5215 : 11169)) >> 8) + ((sine(s, Math.imul(s.ms, 116000) >>> 0) * 1043) >> 14), sn = sine(s, (turn << 16) >>> 0), cs = sine(s, ((turn + 16384) << 16) >>> 0);
   const span = s.k[1] < 512 ? 768 + ((s.k[1] * 410) >> 8) : 1588 + (((s.k[1] - 512) * 282) >> 8), by = div(span * 65536, (32 * Math.abs(sn) + 64 * Math.abs(cs)) >> 6);
+  const steep = 190 - ((Math.min(0, s.k[0]) * 130) >> 8); // where the cuts are nearly fair, smaller differences are seen
   const ux = cs * 4, uy = -sn * 4, vx = (sn * by) >> 15, vy = (cs * by) >> 15, u0 = 4718592 - ((63 * ux + 127 * uy) >> 1), v0 = s.part + 32768 + span * 128 - ((63 * vx + 127 * vy) >> 1);
   for (let go = s.first ? 7 : 1; go > 0; go--) {
     const stop = s.stop >> 4;
     let all = 0;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const v = Math.max(0, v0 + x * vx + y * vy), i = (v >> 16) * N + ((u0 + x * ux + y * uy) >> 14), a = row[i], t = clip(((a + (((row[i + N] - a) * ease((v >> 8) & 255)) >> 8) + stop) * 190) >> 8, 0, 1023);
+      const v = Math.max(0, v0 + x * vx + y * vy), i = (v >> 16) * N + ((u0 + x * ux + y * uy) >> 14), a = row[i], t = clip(((a + (((row[i + N] - a) * ease((v >> 8) & 255)) >> 8) + stop) * steep) >> 8, 0, 2047);
       all += t;
-      if (go === 1) { const c = tint[t]; display.setPixel(x, y, c & 255, (c >> 8) & 255, c >> 16); }
+      if (go === 1) { const c = tint[t >> 1]; display.setPixel(x, y, c & 255, (c >> 8) & 255, c >> 16); }
     }
     s.mean = all >> 13;
     if (go > 1) s.stop += (aim(s) - s.mean) * 22; // the first look is already used to it

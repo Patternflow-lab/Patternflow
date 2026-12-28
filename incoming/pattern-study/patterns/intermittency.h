@@ -14,7 +14,7 @@
 // An LED then reads that row twice and the light once.
 //
 // Only the knobs are floats, and libm is never called. The rows take 12.4 KB,
-// the light 4 KB, the pieces and one row of sums 9 KB, and nothing is
+// the light 4 KB, the pieces and one row of sums 9.4 KB, and nothing is
 // allocated.
 
 #pragma once
@@ -35,8 +35,8 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H;
 constexpr uint8_t LIGHT[5][18] = {  // from the least light to the most
-  {0, 0, 0, 6, 14, 48, 0, 60, 96, 0, 160, 130, 170, 236, 90, 255, 255, 225},
-  {0, 0, 0, 18, 4, 56, 26, 36, 180, 0, 140, 200, 110, 236, 170, 255, 255, 225},
+  {0, 0, 0, 4, 10, 60, 0, 50, 170, 0, 136, 214, 130, 230, 214, 255, 248, 200},
+  {0, 0, 0, 6, 6, 60, 40, 20, 190, 150, 70, 240, 255, 160, 170, 255, 250, 226},
   {0, 0, 0, 8, 10, 50, 70, 14, 130, 220, 30, 120, 255, 160, 110, 255, 252, 225},
   {0, 0, 0, 8, 10, 34, 66, 16, 70, 214, 50, 30, 255, 190, 60, 255, 252, 235},
   {0, 0, 0, 14, 14, 20, 52, 52, 62, 112, 112, 124, 196, 196, 200, 255, 255, 250},
@@ -77,7 +77,7 @@ static inline int32_t under(int32_t level) { return (level - deep) * 256 - (part
 static int32_t swing(int32_t level, uint32_t id) {  // how unfair one cut is just now, out of 4096, and which part gains by it
   const uint32_t h = mix((uint32_t)(level * 31 + 5), id);
   const int32_t u = clip((sine(ms * (205000u + (h >> 20) * 50u) + h) * 29) >> 6, -4096, 4096);
-  int32_t b = ((over ? -u : u) * (3277 + ((k_[0] * (k_[0] < 0 ? 2458 : 737)) >> 8))) >> 12;
+  int32_t b = ((over ? -u : u) * (3277 + ((k_[0] * (k_[0] < 0 ? 1843 : 737)) >> 8))) >> 12;
   if (hush < 1400) b = (b * (256 - 2 * ease(clip((hush - ((under(level) + 256) >> 2)) * 256 / 400, 0, 256)))) >> 8;  // a tap turns it over, the widest first
   return id == 1 && (b > 0) != (side(level) == 1) ? (b * clip((under(level) - 768) >> 1, 0, 256)) >> 8 : b;  // the part that is opened into may not be left in the dark
 }
@@ -152,7 +152,7 @@ static void light() {
   int32_t ink[18];
   for (int32_t i = 0; i < 18; i++) ink[i] = (LIGHT[l][i] * (256 - f) + LIGHT[l + 1][i] * f) >> 8;
   for (int32_t i = 0; i < 1024; i++) {
-    const int32_t q = i * 5, j = (q >> 10) * 3, g = q & 1023;
+    const int32_t v = i * 2, w = 640 + (v - 640) * 580 / (v > 640 ? v - 160 : 480), q = (v < 640 ? v : w < 1023 ? w : 1023) * 5, j = (q >> 10) * 3, g = q & 1023;  // the brightest never quite burn out
     uint32_t c = 0;
     for (int32_t z = 2; z >= 0; z--) c = (c << 8) | (uint32_t)((ink[j + z] * (1024 - g) + ink[j + 3 + z] * g) >> 10);
     tint[i] = c;
@@ -169,6 +169,7 @@ void draw() {
   for (int32_t l = 0; l < ABOVE_ + ROWS_; l++) { weigh(deep + l); if (l >= ABOVE_) keep(row_[l - ABOVE_]); cut(deep + l); }
   const int32_t k2 = k_[2], turn = 5215 + ((k2 * (k2 < 0 ? 5215 : 11169)) >> 8) + ((sine(ms * 116000u) * 1043) >> 14), sn = sine((uint32_t)turn << 16), cs = sine((uint32_t)(turn + 16384) << 16);
   const int32_t span = k_[1] < 512 ? 768 + ((k_[1] * 410) >> 8) : 1588 + (((k_[1] - 512) * 282) >> 8), by = span * 65536 / ((32 * (sn < 0 ? -sn : sn) + 64 * (cs < 0 ? -cs : cs)) >> 6);
+  const int32_t steep = 190 - (((k_[0] < 0 ? k_[0] : 0) * 130) >> 8);  // where the cuts are nearly fair, smaller differences are seen
   const int32_t ux = cs * 4, uy = -sn * 4, vx = (sn * by) >> 15, vy = (cs * by) >> 15, u0 = 4718592 - ((63 * ux + 127 * uy) >> 1), v0 = part + 32768 + span * 128 - ((63 * vx + 127 * vy) >> 1);
   for (int go = first ? 7 : 1; go > 0; go--) {
     const int32_t stop = stop_ >> 4;
@@ -178,9 +179,9 @@ void draw() {
       for (int32_t x = 0; x < W_; x++, u += ux, w += vx) {
         const int32_t v = w < 0 ? 0 : w, q = u >> 14;
         const int16_t* const r = row_[v >> 16];
-        const int32_t a = r[q], t = clip(((a + (((r[q + N_] - a) * ease((v >> 8) & 255)) >> 8) + stop) * 190) >> 8, 0, 1023);
+        const int32_t a = r[q], t = clip(((a + (((r[q + N_] - a) * ease((v >> 8) & 255)) >> 8) + stop) * steep) >> 8, 0, 2047);
         all += t;
-        if (go == 1) { const uint32_t c = tint[t]; PFCanvas::setPixel(x, y, (uint8_t)c, (uint8_t)(c >> 8), (uint8_t)(c >> 16)); }
+        if (go == 1) { const uint32_t c = tint[t >> 1]; PFCanvas::setPixel(x, y, (uint8_t)c, (uint8_t)(c >> 8), (uint8_t)(c >> 16)); }
       }
     }
     mean_ = all >> 13;
