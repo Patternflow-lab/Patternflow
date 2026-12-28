@@ -41,7 +41,7 @@ const LIGHT = [ // the bright curves, the dark ones, and what is under both
   60, 80, 240, 170, 14, 90, 14, 10, 60,
   190, 190, 185, 92, 94, 104, 22, 22, 24,
 ];
-const EDGE = 1000, REACH = 1040, RIM = 218; // how much room the new one takes up, how far out the last one starts to be seen, and how fast, 256 over the 300 it takes
+const EDGE = 1000, REACH = 1100, RIM = 297; // how much room the new one takes up, how far out the last one starts to be seen, and how fast, 256 over the 220 it takes
 const LOW = [0, 0, -256, 0], HIGH = [256, 1024, 256, 256], TURN = 67108863;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
@@ -65,11 +65,11 @@ export function setup(params) {
 const open = (d) => clip(((d - REACH) * RIM) >> 8, 0, 256);
 const left = (s, i) => (i === 0 ? s.w[0].full : i === 1 ? (s.w[1].full * (256 - div(s.w[0].age * s.w[0].age * 64, LIFE * LIFE))) >> 8 : div(s.w[2].full * Math.max(0, s.still - 60), HOLD - 60)); // how much there is of each, out of 256
 function ready(s, w) { // how far it has spread, and its shape
-  const k = s.k[0], fine = 1300 + s.k[1] * 4 - Math.max(0, s.k[1] - 512) * 2, S = div(div(899380, fine) * 3860, fine);
+  const k = 36 + ((s.k[0] * (640 - s.k[0]) * 293) >> 17), fine = 1300 + s.k[1] * 4 - Math.max(0, s.k[1] - 512), S = div(div(899380, fine) * 3860, fine);
   const part = Math.min(16384, div(w.age * 16384, LIFE)), far = ((sine(s, div((part * (65536 - part)) >> 14, 3) << 10) * 1500) >> 14) + w.age * 2; // it bursts, and then it only drifts
   const U = 77 + div(far * 3860, fine), N = S * S + U * U;
   w.kd = Math.floor((4194304 * S) / N), w.end = div(1073741823, w.kd), w.cu = Math.floor((5340353 * U) / N), w.much = Math.floor((140000 * S) / root(N)), w.turn = (s.turn - w.from) >> 10, w.tw = w.wind + s.k[2] * 34;
-  const two = 3400 - k * 10, some = 256 - (k >> 2), one = (w.one * some) >> 8, three = (w.three * some) >> 8, all = w.all + k * 12, at = (a) => s.sin[((a + 16384) >> 6) & 1023];
+  const two = 3300 - k * 10, some = 256 - (k >> 2), one = (w.one * some) >> 8, three = (w.three * some) >> 8, all = w.all + k * 12, at = (a) => s.sin[((a + 16384) >> 6) & 1023];
   for (let i = 0; i <= 256; i++) { const a = i << 8, c = ((two * at(a * 2) + one * at(a + w.one0) + three * at(a * 3 + w.three0)) >> 14) + all; w.c[i] = w.way ? c : -c; } // the next one is always let go the other way about
 }
 const out = (w, x, y) => { const q = (x * x + y * y) >> 4; return q > w.end ? 65535 : (q * w.kd) >> 14; }; // how far out that is, 256 where it has fallen to a third
@@ -86,7 +86,7 @@ function release(s, x, y, age) { // the next one, let go here
   const w = s.w, last = w[2], a = random(), b = random();
   w[1].full = left(s, 1), w[2] = w[1], w[1] = w[0], w[0] = last;
   last.x = x, last.y = y, last.age = age, last.way = w[1].way ^ 1, last.from = s.turn, last.full = 256, s.other ^= 1;
-  last.lean = a & 65535, last.one = ((a >>> 16) & 255) * 10, last.one0 = (a >>> 24) << 8, last.three = (b & 255) * 4, last.three0 = ((b >>> 8) & 255) << 8, last.all = (((b >>> 16) & 255) - 128) * 6, last.wind = ((b >>> 24) - 128) * 18;
+  last.lean = a & 65535, last.one = ((a >>> 16) & 255) * 12, last.one0 = (a >>> 24) << 8, last.three = (b & 255) * 5, last.three0 = ((b >>> 8) & 255) << 8, last.all = (((b >>> 16) & 255) - 128) * 6, last.wind = ((b >>> 24) - 128) * 18;
 }
 function step(s) {
   for (let i = 0; i < 4; i++) { const d = s.want[i] - s.k[i]; s.k[i] += d >> 3 || (d > 0 ? 1 : 0); }
@@ -102,7 +102,7 @@ export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]);
-  if (s.first) s.k.set(s.want), s.first = 0, release(s, -64, 300, 150), release(s, 96, -224, 12);
+  if (s.first) s.k.set(s.want), s.first = 0, release(s, -90, 170, 230), release(s, 96, -224, 34);
   if (input && input.btnPressed && input.btnPressed[0]) s.tapped = 1;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) s.acc -= TICK, step(s);
@@ -129,7 +129,7 @@ export function draw(display, params) {
     }
     for (let i = 0; i < some * 2; i += 2) for (let n = 0, p = s.row[to + i], b = s.row[i + 6 - to]; n <= 32; n++) { // curves too fine for the LEDs go dark before they break into dots
       const h = Math.abs(p[n] - p[n ? n - 1 : 1]), v = y ? Math.abs(p[n] - b[n]) : 0;
-      s.row[to + i + 1][n] = (s.row[to + i + 1][n] * clip((56000 - h - v) >> 6, 0, 256)) >> 8;
+      s.row[to + i + 1][n] = (s.row[to + i + 1][n] * clip((52000 - h - v) >> 6, 0, 256)) >> 8;
     }
   };
   nodes(0, 6);
