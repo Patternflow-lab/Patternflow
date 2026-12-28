@@ -15,8 +15,8 @@
 // lamp gets through is worked out once to a run. The LEDs between the slits
 // are only written as black.
 //
-// Only the knobs are floats, and libm is never called. The tables are under
-// 6 KB, and nothing is allocated.
+// Only the knobs are floats, and libm is never called. The tables are 6 KB, and
+// nothing is allocated.
 
 #pragma once
 #include <Arduino.h>
@@ -120,7 +120,7 @@ void setup() {
     y = (int32_t)(((int64_t)y * 16772163 + (int64_t)x * 411733) >> 24), x = u;
   }
   for (int32_t i = 0; i < 768; i++) far_[i] = least(256, 832000 / (2600 + i * 32));  // what is left of a lamp so far off, for the distance squared over 32
-  k_[0] = 0, k_[1] = 512, k_[2] = 0, k_[3] = 15, lit_ = -1, us = 0, tap = HOLD + 8, open_ = 0, first = true, owe = false;  // it is switched on with everything lined up, and comes apart in the first two seconds
+  k_[0] = 0, k_[1] = 512, k_[2] = 0, k_[3] = 15, lit_ = -1, us = 0, tap = HOLD + 8, open_ = 0, first = true, owe = false;  // it is switched on with everything lined up, and comes apart in the first two seconds and a bit
   clock_ = draw16() * 4, way = draw16() & 32768 ? 1 : -1;
   slant();
   for (int32_t i = 0; i < N_; i++) place(i), sheet[i].age = (sheet[i].life * AGES[i]) >> 8;

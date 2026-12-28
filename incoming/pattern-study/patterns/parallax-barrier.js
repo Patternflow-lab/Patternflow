@@ -38,7 +38,7 @@ const turn = (a) => ((a + HALF) & 65535) - HALF;
 const many = (w) => (w < 512 ? 576 + ((w * 7) >> 3) : 1024 + (w - 512) * 6); // 256 to a slit
 export function setup(params) {
   const word = (n) => new Int32Array(n);
-  const s = params.st = { sine: word(257), far: word(768), sum: word(W * 3), pair: word(12), edge: word(MOST * 2 + 1), k: new Int32Array([0, 512, 0, 15]), want: word(4), x0: word(N), x1: word(N), y0: word(N), y1: word(N), age: word(N), life: word(N), side: word(N), off: word(N), lean: word(N), slip: word(N), apart: word(N), tilt: word(N), cut: word(W), from: word(MOST), to: word(MOST), mid: word(MOST), under: word(MOST), first: 1, lit: -1, owe: 0, tap: HOLD + 8, open: 0, way: 1, clock: 0, dice: 0, us: 0 }; // it is switched on with everything lined up, and comes apart in the first two seconds
+  const s = params.st = { sine: word(257), far: word(768), sum: word(W * 3), pair: word(12), edge: word(MOST * 2 + 1), k: new Int32Array([0, 512, 0, 15]), want: word(4), x0: word(N), x1: word(N), y0: word(N), y1: word(N), age: word(N), life: word(N), side: word(N), off: word(N), lean: word(N), slip: word(N), apart: word(N), tilt: word(N), cut: word(W), from: word(MOST), to: word(MOST), mid: word(MOST), under: word(MOST), first: 1, lit: -1, owe: 0, tap: HOLD + 8, open: 0, way: 1, clock: 0, dice: 0, us: 0 }; // it is switched on with everything lined up, and comes apart in the first two seconds and a bit
   s.dice = Math.floor(Math.random() * 4294967296) >>> 0;
   for (let i = 0, x = 268435456, y = 0; i < 257; i++) { // a turn in 256 steps, by turning the last step on
     s.sine[i] = (y + 8192) >> 14;
