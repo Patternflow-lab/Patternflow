@@ -15,18 +15,18 @@
 // Knob 1: which lamp is on for longer, and the one it is turned to comes on at once. All the way down only the first is ever on and every blade leans one way, all the way up only the second. It opens with the two in turn
 // Knob 2: how low the grains come in. All the way down they come at a slope and pile close, and all the way up they skim across and leave long blades with wide dark between
 // Knob 3: how far the light soaks into a blade from the edge that faces the lamps. All the way down only the edge is lit, and all the way up the blade is lit through
-// Knob 4: the two lights. Bone and ultramarine, rose and ice, gold and violet, mint and ultramarine, bone and bone
+// Knob 4: the two lights. Bone and violet by both, rose and ice, gold and violet, mint and ultramarine, bone and ultramarine
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, U = 128, R = 256, N = 8192; // the grains are half an LED across, so an LED holds four of them
 const OPEN = 14, DEEP = 112, FLY = 16, FAST = 150, SWEEP = 11, EDGE = 230, DIM = 120;
 const STOP = [0, 70, 150, 212, 255];
 const LIGHT = [ // for each tint, what those five are by the first lamp and by the second
-  0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238, 0, 0, 0, 8, 12, 104, 34, 66, 238, 112, 172, 255, 232, 244, 255,
+  0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238, 0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238,
   0, 0, 0, 70, 0, 60, 200, 16, 132, 250, 112, 176, 255, 232, 240, 0, 0, 0, 4, 30, 54, 20, 112, 168, 130, 208, 236, 240, 252, 255,
   0, 0, 0, 70, 44, 0, 206, 150, 10, 255, 206, 84, 255, 248, 214, 0, 0, 0, 40, 0, 92, 118, 24, 220, 196, 120, 255, 252, 236, 255,
   0, 0, 0, 0, 44, 46, 0, 150, 116, 110, 240, 190, 236, 255, 240, 0, 0, 0, 8, 12, 104, 34, 66, 238, 112, 172, 255, 232, 244, 255,
-  0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238, 0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238,
+  0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238, 0, 0, 0, 8, 12, 104, 34, 66, 238, 112, 172, 255, 232, 244, 255,
 ];
 const GRAZE = [300, 1000, 2400, 3300, 4600]; // how far across a grain comes for every one it comes up, 256 for the same
 const LEAN = [-290, 400, -40]; // three turns of a lamp come in at three slopes, so that close work has long blades after it
@@ -127,11 +127,11 @@ function light(s) {
     for (let z = 0; z < 3; z++) s.ink[(p * 256 + i) * 3 + z] = (one(p * 15 + j * 3 + z) * (256 - h) + one(p * 15 + j * 3 + 3 + z) * h) >> 8;
   }
 }
-function mend(s, w, yy) { // a gap of a grain, or of two along, is closed before the light goes in
+function mend(s, w, yy) { // before the light goes in, a gap of a grain, or of two along, is closed, and a grain that hangs on by itself is left out
   const r = (yy & 255) << 2, b = s.bits[r | w], up = s.bits[(((yy + 1) & 255) << 2) | w], down = s.bits[(((yy - 1) & 255) << 2) | w];
   const left = (b << 1) | (s.bits[r | ((w + 3) & 3)] >>> 31), right = (b >>> 1) | (s.bits[r | ((w + 1) & 3)] << 31);
   const more = (b << 2) | (s.bits[r | ((w + 3) & 3)] >>> 30), last = (b >>> 2) | (s.bits[r | ((w + 1) & 3)] << 30);
-  return b | (left & (right | last)) | (more & right) | (up & down);
+  return (b & (((left | right) & (up | down)) | (left & right))) | (left & (right | last)) | (more & right) | (up & down);
 }
 export function draw(display, params) {
   const s = params.st, { heat, hue, ink, row, fly, sum } = s, k = s.k[2];
@@ -157,10 +157,10 @@ export function draw(display, params) {
       display.setPixel(x, y, (ink[i] * n + ink[o] * m) >> 8, (ink[i + 1] * n + ink[o + 1] * m) >> 8, (ink[i + 2] * n + ink[o + 2] * m) >> 8);
     }
   }
-  for (let f = 0; f < FLY * 5; f += 5) if (fly[f + 4]) for (let q = 0; q < 6; q++) { // the grains on their way in
+  for (let f = 0; f < FLY * 5; f += 5) if (fly[f + 4]) for (let q = 0; q < 14; q++) { // the grains on their way in
     const n = div((fly[f + 4] + q * 7) * FAST, 1000), a = fly[f + 3], y = H - 1 - base + ((fly[f + 1] + n * 2 * fly[f + 2]) >> 9);
     if (y < 0 || y >= H) continue;
-    const i = (a * 256 + 168 - q * 26) * 3;
+    const i = (a * 256 + 170 - q * 12) * 3;
     display.setPixel(((fly[f] >> 1) + (a ? -n : n)) & 63, y, ink[i], ink[i + 1], ink[i + 2]);
   }
 }

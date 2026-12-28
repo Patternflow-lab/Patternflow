@@ -38,11 +38,11 @@ constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, U_ = 128, R_ = 256, N_ = 8192;  //
 constexpr int32_t OPEN = 14, DEEP = 112, FLY = 16, FAST = 150, SWEEP = 11, EDGE = 230, DIM = 120;
 constexpr int32_t STOP[5] = {0, 70, 150, 212, 255};
 constexpr uint8_t LIGHT[5][2][15] = {  // for each tint, what those five are by the first lamp and by the second
-  {{0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238}, {0, 0, 0, 8, 12, 104, 34, 66, 238, 112, 172, 255, 232, 244, 255}},
+  {{0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238}, {0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238}},
   {{0, 0, 0, 70, 0, 60, 200, 16, 132, 250, 112, 176, 255, 232, 240}, {0, 0, 0, 4, 30, 54, 20, 112, 168, 130, 208, 236, 240, 252, 255}},
   {{0, 0, 0, 70, 44, 0, 206, 150, 10, 255, 206, 84, 255, 248, 214}, {0, 0, 0, 40, 0, 92, 118, 24, 220, 196, 120, 255, 252, 236, 255}},
   {{0, 0, 0, 0, 44, 46, 0, 150, 116, 110, 240, 190, 236, 255, 240}, {0, 0, 0, 8, 12, 104, 34, 66, 238, 112, 172, 255, 232, 244, 255}},
-  {{0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238}, {0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238}},
+  {{0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238}, {0, 0, 0, 8, 12, 104, 34, 66, 238, 112, 172, 255, 232, 244, 255}},
 };
 constexpr int32_t GRAZE[5] = {300, 1000, 2400, 3300, 4600};  // how far across a grain comes for every one it comes up, 256 for the same
 constexpr int32_t LEAN[3] = {-290, 400, -40};  // three turns of a lamp come in at three slopes, so that close work has long blades after it
@@ -169,12 +169,12 @@ static void light() {
   }
 }
 
-static uint32_t mend(int32_t w, int32_t yy) {  // a gap of a grain, or of two along, is closed before the light goes in
+static uint32_t mend(int32_t w, int32_t yy) {  // before the light goes in, a gap of a grain, or of two along, is closed, and a grain that hangs on by itself is left out
   const uint32_t* r = bits + ((yy & 255) << 2);
   const uint32_t b = r[w], up = bits[(((yy + 1) & 255) << 2) | w], down = bits[(((yy - 1) & 255) << 2) | w];
   const uint32_t left = (b << 1) | (r[(w + 3) & 3] >> 31), right = (b >> 1) | (r[(w + 1) & 3] << 31);
   const uint32_t more = (b << 2) | (r[(w + 3) & 3] >> 30), last = (b >> 2) | (r[(w + 1) & 3] << 30);
-  return b | (left & (right | last)) | (more & right) | (up & down);
+  return (b & (((left | right) & (up | down)) | (left & right))) | (left & (right | last)) | (more & right) | (up & down);
 }
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
@@ -218,11 +218,11 @@ void draw() {
       PFCanvas::setPixel(x, y, (uint8_t)((i[0] * n + o[0] * m) >> 8), (uint8_t)((i[1] * n + o[1] * m) >> 8), (uint8_t)((i[2] * n + o[2] * m) >> 8));
     }
   }
-  for (int32_t f = 0; f < FLY; f++) if (fly[f].t) for (int32_t q = 0; q < 6; q++) {  // the grains on their way in
+  for (int32_t f = 0; f < FLY; f++) if (fly[f].t) for (int32_t q = 0; q < 14; q++) {  // the grains on their way in
     const Grain& g = fly[f];
     const int32_t n = (g.t + q * 7) * FAST / 1000, y = H_ - 1 - base + ((g.y + n * 2 * g.dy) >> 9);
     if (y < 0 || y >= H_) continue;
-    const uint8_t* i = ink[g.a][168 - q * 26];
+    const uint8_t* i = ink[g.a][170 - q * 12];
     PFCanvas::setPixel(((g.x >> 1) + (g.a ? -n : n)) & 63, y, i[0], i[1], i[2]);
   }
   PFCanvas::present();
