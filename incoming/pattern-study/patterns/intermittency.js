@@ -14,13 +14,13 @@
 //
 // Knob 1: how the parts lie to each other. All the way down they draw in towards a point, in the middle they run side by side, and all the way up they open like a fan
 // Knob 2: how many times the light is cut on its way across the panel. All the way down it is three, and all the way up it is seven and the panel starts further in
-// Knob 3: which way it runs, from straight down through a slant to level
-// Knob 4: the light. Wine and ice, plum and sea glass, indigo and peach, plum and ember, and white alone
+// Knob 3: which way it leans, from far over to the left through a slant to far over to the right
+// Knob 4: the light. Crimson and ice, plum and sea glass, indigo and peach, plum and ember, and white alone
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128;
 const LIGHT = [ // from the least light to the most
-  0, 0, 0, 44, 0, 34, 146, 0, 84, 70, 90, 230, 130, 218, 250, 214, 252, 196,
+  0, 0, 0, 26, 0, 64, 160, 0, 66, 70, 90, 230, 130, 218, 250, 214, 252, 196,
   0, 0, 0, 30, 0, 50, 116, 0, 96, 0, 140, 170, 140, 232, 190, 255, 250, 214,
   0, 0, 0, 6, 6, 60, 40, 20, 190, 150, 70, 240, 255, 160, 170, 255, 250, 226,
   0, 0, 0, 34, 0, 56, 130, 0, 90, 244, 70, 30, 255, 196, 80, 255, 250, 215,
@@ -46,7 +46,7 @@ const under = (s, level) => (level - s.deep) * 256 - (s.part >> 8); // how far d
 const swing = (s, level, id) => { // how unfair one cut is just now, out of 4096, and which part gains by it
   const h = mix(level * 31 + 5, id), u = clip((sine(s, (Math.imul(s.ms, 205000 + (h >>> 20) * 50) + h) >>> 0) * 29) >> 6, -4096, 4096);
   let b = ((s.over ? -u : u) * 3480) >> 12;
-  if (s.hush < 1400) b = (b * (256 - 2 * ease(clip(div((s.hush - ((under(s, level) + 256) >> 2)) * 256, 400), 0, 256)))) >> 8; // a tap turns it over, the widest first
+  if (s.hush < 1600) b = (b * (256 - 2 * ease(clip(div((s.hush - (Math.max(0, under(s, level) - 512) >> 2)) * 256, 600), 0, 256)))) >> 8; // a tap turns it over, the widest first
   return id === 1 && b > 0 !== (side(level) === 1) ? (b * clip((under(s, level) - 768) >> 1, 0, 256)) >> 8 : b; // the part that is opened into may not be left in the dark
 };
 const gain = (b, c, second) => { const a = Math.abs(b); return 4096 - a + (b > 0 === second && a ? div(a * 4096, second ? 4096 - c : c) : 0); }; // how much brighter or darker a part is than the whole was, 4096 to one
@@ -60,9 +60,9 @@ export function update(dt, input, params) {
   s.acc -= d * 1000, s.ms = (s.ms + d) | 0;
   if (!s.first) s.stop += div((AIM - s.mean) * d, 20); // an eye getting used to it, in about a second
   s.hush = Math.min(9999, s.hush + d);
-  if (was < 1400 && s.hush >= 1400) s.over ^= 1;
-  if (input && input.btnPressed && input.btnPressed[0] && s.hush >= 1400) s.hush = 0;
-  s.part += d * 17;
+  if (was < 1600 && s.hush >= 1600) s.over ^= 1;
+  if (input && input.btnPressed && input.btnPressed[0] && s.hush >= 1600) s.hush = 0;
+  s.part += d * 18;
   if (s.part > 65535) { // the widest sheet is long out of sight, and one part of it takes its place
     s.stop += (lg(s, gain(swing(s, s.deep, 1), 2048, side(s.deep) === 1)) - 3072) * 16;
     s.part -= 65536, s.deep++;
@@ -137,21 +137,23 @@ export function draw(display, params) {
   const x = s.part >> 2, whole = ((65536 + ((x * (45613 + ((x * (14745 + ((x * 5178) >> 14))) >> 14))) >> 14)) * 5) >> 2; // it doubles while one level goes by
   let off = 0;
   for (let j = 0; j < 16; j++) off = off * 2 + side(s.deep + j);
-  const k2 = s.k[2], turn = 5215 + ((k2 * (k2 < 0 ? 5215 : 11169)) >> 8) + ((sine(s, Math.imul(s.ms, 116000) >>> 0) * 1043) >> 14), sn = sine(s, (turn << 16) >>> 0), cs = sine(s, ((turn + 16384) << 16) >>> 0);
-  const more = Math.max(0, s.k[1] - 512), span = 768 + ((Math.min(512, s.k[1]) * 410) >> 8) + (more >> 1), by = div(span * 65536, (32 * Math.abs(sn) + 64 * Math.abs(cs)) >> 6);
+  const k2 = s.k[2], turn = 5215 + ((k2 * (k2 < 0 ? 24420 + k2 * 31 : 6072)) >> 8) + ((sine(s, Math.imul(s.ms, 116000) >>> 0) * 1043) >> 14), sn = sine(s, (turn << 16) >>> 0), cs = sine(s, ((turn + 16384) << 16) >>> 0);
+  const f = Math.abs(s.k[0]), more = Math.max(0, s.k[1] - 512), span = 768 + ((Math.min(512, s.k[1]) * 410) >> 8) + (more >> 1), by = div(span * 65536, (32 * Math.abs(sn) + 64 * Math.abs(cs)) >> 6);
   const quick = div(65536, span >> 5); // how sharp the opening edge is
   for (let i = 0; i < 442; i++) s.open[i] = ease(clip(((i - 186) * quick) >> 8, 0, 256));
-  const ux = cs * 4, uy = -sn * 4, vx = (sn * by) >> 15, vy = (cs * by) >> 15, top = s.part + 32768 + more * 192, skip = top >> 16, v0 = top - skip * 65536 + span * 128 - ((63 * vx + 127 * vy) >> 1);
-  const f = Math.abs(s.k[0]), wide = 1030, near = div(1054720, 1024 - ((f * (1382 - ((f * 582) >> 8))) >> 8)), d0 = s.k[0] < 0 ? near : wide, d1 = s.k[0] > 0 ? near : wide; // how large it is drawn at the start and at the end, 1024 to one
+  const ux = cs * 4, uy = -sn * 4, vx = (sn * by) >> 15, vy = (cs * by) >> 15, top = s.part + 32768 + more * 192 + f * 288, skip = top >> 16, v0 = top - skip * 65536 + span * 128 - ((63 * vx + 127 * vy) >> 1);
+  const wide = 1030, near = div(1054720, 1024 - ((f * (1382 - ((f * 582) >> 8))) >> 8)), d0 = s.k[0] < 0 ? near : wide, d1 = s.k[0] > 0 ? near : wide; // how large it is drawn at the start and at the end, 1024 to one
   const dx = div(vx * (d1 - d0), span), dy = div(vy * (d1 - d0), span), o0 = (d0 + d1) * 128 - ((63 * dx + 127 * dy) >> 1), u0 = -((63 * ux + 127 * uy) >> 1);
+  const across = (x, y) => { const o = (o0 + x * dx + y * dy) >> 8; return div((u0 + x * ux + y * uy + o * 4608) * 16, o); }; // where in a row an LED looks, in 256ths of a sample
   s.n = 1, s.at[0] = -Math.floor((whole * off) / 65536), s.at[1] = s.at[0] + whole, s.id[0] = 1, s.has[0] = 16384;
   const above = ABOVE + skip, deepest = above + Math.min(ROWS, ((v0 + Math.max(0, 63 * vx) + Math.max(0, 127 * vy)) >> 16) + 2); // no further down than the panel shows
   for (let l = 0; l < deepest; l++) { weigh(s, s.deep + l); if (l >= above) keep(s, l - above); cut(s, s.deep + l); }
   for (let go = s.first ? 7 : 1; go > 0; go--) {
     const stop = s.stop >> 4;
-    let all = 0;
+    let all = 0, from = 0, step = 0;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const v = Math.max(0, v0 + x * vx + y * vy), o = (o0 + x * dx + y * dy) >> 8, i = (v >> 16) * N + div(u0 + x * ux + y * uy + o * 4608, o * 16), r = row[i], a = (r >> 5) << 2, e = open[((v >> 8) & 255) + 186 - (r & 31) * 6], t = clip(((a + (((((row[i + N] >> 5) << 2) - a) * e) >> 8) + stop) * 190) >> 8, 0, 2047);
+      if (!(x & 7)) from = across(x, y), step = (across(x + 8, y) - from) >> 3; // straight on for eight LEDs is near enough
+      const v = Math.max(0, v0 + x * vx + y * vy), i = (v >> 16) * N + ((from + (x & 7) * step) >> 8), r = row[i], a = (r >> 5) << 2, e = open[((v >> 8) & 255) + 186 - (r & 31) * 6], t = clip(((a + (((((row[i + N] >> 5) << 2) - a) * e) >> 8) + stop) * 190) >> 8, 0, 2047);
       all += t;
       if (go === 1) { const c = tint[t >> 1]; display.setPixel(x, y, c & 255, (c >> 8) & 255, c >> 16); }
     }

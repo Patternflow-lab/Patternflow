@@ -35,7 +35,7 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H;
 constexpr uint8_t LIGHT[5][18] = {  // from the least light to the most
-  {0, 0, 0, 44, 0, 34, 146, 0, 84, 70, 90, 230, 130, 218, 250, 214, 252, 196},
+  {0, 0, 0, 26, 0, 64, 160, 0, 66, 70, 90, 230, 130, 218, 250, 214, 252, 196},
   {0, 0, 0, 30, 0, 50, 116, 0, 96, 0, 140, 170, 140, 232, 190, 255, 250, 214},
   {0, 0, 0, 6, 6, 60, 40, 20, 190, 150, 70, 240, 255, 160, 170, 255, 250, 226},
   {0, 0, 0, 34, 0, 56, 130, 0, 90, 244, 70, 30, 255, 196, 80, 255, 250, 215},
@@ -79,7 +79,7 @@ static int32_t swing(int32_t level, uint32_t id) {  // how unfair one cut is jus
   const uint32_t h = mix((uint32_t)(level * 31 + 5), id);
   const int32_t u = clip((sine(ms * (205000u + (h >> 20) * 50u) + h) * 29) >> 6, -4096, 4096);
   int32_t b = ((over ? -u : u) * 3480) >> 12;
-  if (hush < 1400) b = (b * (256 - 2 * ease(clip((hush - ((under(level) + 256) >> 2)) * 256 / 400, 0, 256)))) >> 8;  // a tap turns it over, the widest first
+  if (hush < 1600) b = (b * (256 - 2 * ease(clip((hush - (clip(under(level) - 512, 0, 8192) >> 2)) * 256 / 600, 0, 256)))) >> 8;  // a tap turns it over, the widest first
   return id == 1 && (b > 0) != (side(level) == 1) ? (b * clip((under(level) - 768) >> 1, 0, 256)) >> 8 : b;  // the part that is opened into may not be left in the dark
 }
 static inline int32_t gain(int32_t b, int32_t c, bool second) { const int32_t a = b < 0 ? -b : b; return 4096 - a + ((b > 0) == second && a ? a * 4096 / (second ? 4096 - c : c) : 0); }  // how much brighter or darker a part is than the whole was, 4096 to one
@@ -98,9 +98,9 @@ void update(float dt, const InputFrame& input) {
   acc -= d * 1000, ms += (uint32_t)d;
   if (!first) stop_ += (AIM - mean_) * d / 20;  // an eye getting used to it, in about a second
   hush = clip(hush + d, 0, 9999);
-  if (was < 1400 && hush >= 1400) over = !over;
-  if (input.btnPressed[0] && hush >= 1400) hush = 0;
-  part += d * 17;
+  if (was < 1600 && hush >= 1600) over = !over;
+  if (input.btnPressed[0] && hush >= 1600) hush = 0;
+  part += d * 18;
   if (part > 65535) {  // the widest sheet is long out of sight, and one part of it takes its place
     stop_ += (lg((uint32_t)gain(swing(deep, 1), 2048, side(deep) == 1)) - 3072) * 16;
     part -= 65536, deep++;
@@ -180,12 +180,12 @@ void draw() {
   const int32_t x4 = part >> 2, whole = ((65536 + ((x4 * (45613 + ((x4 * (14745 + ((x4 * 5178) >> 14))) >> 14))) >> 14)) * 5) >> 2;  // it doubles while one level goes by
   int32_t off = 0;
   for (int32_t j = 0; j < 16; j++) off = off * 2 + side(deep + j);
-  const int32_t k2 = k_[2], turn = 5215 + ((k2 * (k2 < 0 ? 5215 : 11169)) >> 8) + ((sine(ms * 116000u) * 1043) >> 14), sn = sine((uint32_t)turn << 16), cs = sine((uint32_t)(turn + 16384) << 16);
-  const int32_t more = k_[1] > 512 ? k_[1] - 512 : 0, span = 768 + (((k_[1] - more) * 410) >> 8) + (more >> 1), by = span * 65536 / ((32 * (sn < 0 ? -sn : sn) + 64 * (cs < 0 ? -cs : cs)) >> 6);
+  const int32_t k2 = k_[2], turn = 5215 + ((k2 * (k2 < 0 ? 24420 + k2 * 31 : 6072)) >> 8) + ((sine(ms * 116000u) * 1043) >> 14), sn = sine((uint32_t)turn << 16), cs = sine((uint32_t)(turn + 16384) << 16);
+  const int32_t f = k_[0] < 0 ? -k_[0] : k_[0], more = k_[1] > 512 ? k_[1] - 512 : 0, span = 768 + (((k_[1] - more) * 410) >> 8) + (more >> 1), by = span * 65536 / ((32 * (sn < 0 ? -sn : sn) + 64 * (cs < 0 ? -cs : cs)) >> 6);
   const int32_t quick = 65536 / (span >> 5);  // how sharp the opening edge is
   for (int32_t i = 0; i < 442; i++) open_[i] = (int16_t)ease(clip(((i - 186) * quick) >> 8, 0, 256));
-  const int32_t ux = cs * 4, uy = -sn * 4, vx = (sn * by) >> 15, vy = (cs * by) >> 15, top = part + 32768 + more * 192, skip = top >> 16, v0 = top - skip * 65536 + span * 128 - ((63 * vx + 127 * vy) >> 1);
-  const int32_t f = k_[0] < 0 ? -k_[0] : k_[0], wide = 1030, near = 1054720 / (1024 - ((f * (1382 - ((f * 582) >> 8))) >> 8)), d0 = k_[0] < 0 ? near : wide, d1 = k_[0] > 0 ? near : wide;  // how large it is drawn at the start and at the end, 1024 to one
+  const int32_t ux = cs * 4, uy = -sn * 4, vx = (sn * by) >> 15, vy = (cs * by) >> 15, top = part + 32768 + more * 192 + f * 288, skip = top >> 16, v0 = top - skip * 65536 + span * 128 - ((63 * vx + 127 * vy) >> 1);
+  const int32_t wide = 1030, near = 1054720 / (1024 - ((f * (1382 - ((f * 582) >> 8))) >> 8)), d0 = k_[0] < 0 ? near : wide, d1 = k_[0] > 0 ? near : wide;  // how large it is drawn at the start and at the end, 1024 to one
   const int32_t dx = vx * (d1 - d0) / span, dy = vy * (d1 - d0) / span, o0 = (d0 + d1) * 128 - ((63 * dx + 127 * dy) >> 1), u0 = -((63 * ux + 127 * uy) >> 1);
   pieces = 1, at_[0] = -(int32_t)(((int64_t)whole * off) >> 16), at_[1] = at_[0] + whole, id_[0] = 1, has_[0] = 16384;
   const int32_t below = ((v0 + (vx > 0 ? 63 * vx : 0) + (vy > 0 ? 127 * vy : 0)) >> 16) + 2, above = ABOVE_ + skip, deepest = above + (below < ROWS_ ? below : ROWS_);  // no further down than the panel shows
@@ -195,8 +195,14 @@ void draw() {
     int32_t all = 0;
     for (int32_t y = 0; y < H_; y++) {
       int32_t u = u0 + y * uy, w = v0 + y * vy, z = o0 + y * dy;
-      for (int32_t x = 0; x < W_; x++, u += ux, w += vx, z += dx) {
-        const int32_t v = w < 0 ? 0 : w, o = z >> 8, q = (u + o * 4608) / (o * 16);
+      int32_t from = 0, step = 0;  // where in a row an LED looks, in 256ths of a sample
+      for (int32_t x = 0; x < W_; x++, w += vx, from += step) {
+        if (!(x & 7)) {  // straight on for eight LEDs is near enough
+          const int32_t o = z >> 8, o8 = (z + 8 * dx) >> 8;
+          from = (u + o * 4608) * 16 / o, step = ((u + 8 * ux + o8 * 4608) * 16 / o8 - from) >> 3;
+          u += 8 * ux, z += 8 * dx;
+        }
+        const int32_t v = w < 0 ? 0 : w, q = from >> 8;
         const uint16_t* const r = &row_[v >> 16][q];
         const int32_t a = (r[0] >> 5) << 2, e = open_[((v >> 8) & 255) + 186 - (r[0] & 31) * 6], t = clip(((a + (((((r[N_] >> 5) << 2) - a) * e) >> 8) + stop) * 190) >> 8, 0, 2047);
         all += t;
