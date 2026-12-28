@@ -9,7 +9,7 @@
 // Round:   753
 // ===============================
 // @matrix 64x128
-// @knobs Lens=-1..1, Layers=0..4, Twist=-1..1, Light=0..1
+// @knobs Lens=-1..1, Layers=0..4, Twist=-1..1, Tint=0..1
 // Buttons: K1 tap winds the crystal up round the line of sight, one way and then the other, and it unwinds back into straight rows
 //
 // Knob 1: how near the crystal is, from so far that the rows stand end on and level to so near that they fly out of one point
