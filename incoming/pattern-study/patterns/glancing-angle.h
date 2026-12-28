@@ -35,13 +35,13 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, U_ = 128, R_ = 256, N_ = 8192;  // the grains are half an LED across, so an LED holds four of them
-constexpr int32_t OPEN = 14, DEEP = 112, FLY = 16, FAST = 150, SWEEP = 6, EDGE = 230, DIM = 120;
+constexpr int32_t OPEN = 14, DEEP = 112, FLY = 16, FAST = 150, SWEEP = 11, EDGE = 230, DIM = 120;
 constexpr int32_t STOP[5] = {0, 70, 150, 212, 255};
 constexpr uint8_t LIGHT[5][2][15] = {  // for each tint, what those five are by the first lamp and by the second
   {{0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238}, {0, 0, 0, 8, 12, 104, 34, 66, 238, 112, 172, 255, 232, 244, 255}},
-  {{0, 0, 0, 78, 0, 44, 214, 8, 92, 255, 96, 132, 255, 232, 226}, {0, 0, 0, 4, 30, 54, 20, 112, 168, 130, 208, 236, 240, 252, 255}},
-  {{0, 0, 0, 70, 28, 0, 206, 104, 0, 255, 190, 60, 255, 248, 214}, {0, 0, 0, 40, 0, 92, 118, 24, 220, 196, 120, 255, 252, 236, 255}},
-  {{0, 0, 0, 0, 50, 44, 0, 160, 120, 110, 240, 190, 236, 255, 240}, {0, 0, 0, 78, 0, 44, 214, 8, 92, 255, 96, 132, 255, 232, 226}},
+  {{0, 0, 0, 70, 0, 60, 200, 16, 132, 250, 112, 176, 255, 232, 240}, {0, 0, 0, 4, 30, 54, 20, 112, 168, 130, 208, 236, 240, 252, 255}},
+  {{0, 0, 0, 70, 44, 0, 206, 150, 10, 255, 206, 84, 255, 248, 214}, {0, 0, 0, 40, 0, 92, 118, 24, 220, 196, 120, 255, 252, 236, 255}},
+  {{0, 0, 0, 0, 44, 46, 0, 150, 116, 110, 240, 190, 236, 255, 240}, {0, 0, 0, 8, 12, 104, 34, 66, 238, 112, 172, 255, 232, 244, 255}},
   {{0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238}, {0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238}},
 };
 constexpr int32_t GRAZE[5] = {300, 1000, 2400, 3300, 4600};  // how far across a grain comes for every one it comes up, 256 for the same
@@ -55,6 +55,7 @@ static uint32_t bits[R_ * 4], dice = 0;
 static uint8_t hue_[N_], heat[N_];  // hue is 0 where the first lamp laid the grains and 255 where the second did. heat is 255 as one lands
 static uint8_t ink[2][256][3], row_[2][U_ + 2];
 static uint32_t go[256];
+static uint8_t air[256];
 static int32_t sum_[W_], on_[H_], k_[4], lit_ = -1, us = 0, top_ = 0, goal = 0, side = 0, turn_ = 0, lean = 0, soon = 0, since = 0, rush = 0, owe = 0, cool = 0, next_ = 0;
 static Grain fly[FLY];
 static bool first = true;
@@ -76,11 +77,12 @@ void setup() {
   top_ = R_, goal = R_ * 256, lit_ = -1, us = lean = soon = since = rush = owe = cool = next_ = 0, first = true;
 }
 
-static void leg() {  // the other lamp takes over
+static inline int32_t longer(int32_t lamp, int32_t r) { return ((4200 + r * 4) * (256 + (lamp ? k_[0] : -k_[0]))) >> 8; }
+static void leg(bool by) {  // the other lamp takes over, for as long as K1 gives it. By hand it always does, and by itself not where K1 gives it next to nothing
   const int32_t r = draw16() & 1023;
-  side ^= 1, turn_ = (turn_ + 1) % 3, lean = LEAN[turn_] + (r >> 3) - 64, soon = 4200 + r * 4, since = 0;
+  if (by || longer(side ^ 1, r) > 600) side ^= 1, since = 0;
+  turn_ = (turn_ + 1) % 3, lean = LEAN[turn_] + (r >> 3) - 64, soon = most(1800, longer(side, r));
 }
-static inline int32_t duty() { return k_[0] <= 0 ? (side ? 256 + k_[0] : 0) : side ? 256 : k_[0]; }  // how much of what comes in is from the second lamp
 static void land(int32_t x, int32_t y, int32_t a) {
   int32_t sum = a * 510, n = 2;
   for (int32_t v = -1; v < 2; v++) for (int32_t u = -1; u < 2; u++) if (has(x + u, y + v)) sum += hue_[led(x + u, y + v)], n++;
@@ -90,11 +92,11 @@ static void land(int32_t x, int32_t y, int32_t a) {
     top_++;
     const int32_t c = ((top_ + 6) & 255) << 2;
     for (int32_t i = 0; i < 4; i++) bits[c + i] = 0;
-    if (top_ & 1) for (int32_t i = 0, z = led(0, top_ + 6); i < W_; i++) heat[z + i] = 0;
+    if (top_ & 1) for (int32_t i = 0, z = led(0, top_ + 6); i < W_; i++) heat[z + i] = 0, hue_[z + i] = (uint8_t)(a * 255);
   }
 }
 static void drop() {  // one grain, from below the lowest point in a straight line to the first thing in its way
-  const int32_t a = (draw16() & 255) < duty() ? 1 : 0, k = clip(k_[1] + lean, 0, 1024), g = least(3, k >> 8);
+  const int32_t a = side, k = clip(k_[1] + lean, 0, 1024), g = least(3, k >> 8);
   const int32_t slope = ((GRAZE[g] + (((GRAZE[g + 1] - GRAZE[g]) * (k - g * 256)) >> 8)) * (240 + (draw16() & 31))) >> 8;
   const int32_t dx = slope > 256 ? 256 : slope, dy = slope > 256 ? 65536 / slope : 256, end = top_ - DEEP;
   int32_t x = draw16() & 32767, y = (top_ + 2) * 256, cx = x >> 8, cy = top_ + 2;
@@ -116,12 +118,12 @@ static void drop() {  // one grain, from below the lowest point in a straight li
     cx = bx, cy = by;
   }
   Grain& f = fly[next_];
-  if (first || f.t || (dice & 7u)) { land(cx, cy, a); return; }
+  if (first || f.t || (dice >> 29)) { land(cx, cy, a); return; }
   f = Grain{cx & 127, cy * 256 + 128, dy, a, 0}, f.t = 300 + (draw16() & 127), next_ = (next_ + 1) % FLY;  // a few are seen coming
 }
 static void step(int32_t d) {  // d thousandths of a second
-  if ((soon -= d) < 0) leg();
-  goal += d * (rush > 0 ? 4400 : 2600) / 1000, rush = most(0, rush - d);  // the lowest point is let down five LEDs a second, and as many grains are thrown as that takes
+  if ((soon -= d) < 0) leg(false);
+  goal += d * (rush > 0 ? 3400 : 2600) / 1000, rush = most(0, rush - d);  // the lowest point is let down five LEDs a second, and as many grains are thrown as that takes
   owe += d * clip(1200 + (goal - top_ * 256) * 2, 0, 6400);
   for (int32_t n = 0; owe > 1000 && n < 200; n++) owe -= 1000, drop();
   owe = least(1000, owe), cool += d * 260;
@@ -130,7 +132,7 @@ static void step(int32_t d) {  // d thousandths of a second
   for (int32_t y = 0; y < DEEP + 8; y += 2) { uint8_t* h = heat + led(0, top_ + 4 - y); for (int32_t i = 0; i < W_; i++) if (h[i]) h[i] = (uint8_t)most(0, h[i] - c); }
   for (int32_t i = 0; i < FLY; i++) if (fly[i].t && (fly[i].t -= d) <= 0) fly[i].t = 0, land(fly[i].x, fly[i].y >> 8, fly[i].a);
   since = least(4000, since + d);  // the light of the lamp that is on goes up the panel, and the other one's falls back behind it
-  const int32_t to = duty() * 64;
+  const int32_t to = side << 14;
   for (int32_t i = 0; i < H_ && i * SWEEP <= since; i++) on_[i] += (to - on_[i]) * d / 420;
   if (top_ > 1048576) { top_ -= 524288, goal -= 134217728; for (int32_t i = 0; i < FLY; i++) fly[i].y -= 134217728; }
 }
@@ -142,13 +144,15 @@ void update(float dt, const InputFrame& input) {
     PFParams::apply(input, i, knob[i], lo, hi, (hi - lo) / 48.0f);
     const int32_t w = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), LOW_[i], HIGH_[i]), d = w - k_[i], s = d / 6;
     k_[i] = first ? w : k_[i] + (s ? s : d > 0 ? 1 : d < 0 ? -1 : 0);
-    if (!first && i < 2 && (d > 6 || d < -6)) rush = 900;  // it grows faster while K1 or K2 is turned, so that the turn is soon seen
+    if (first || i > 1 || (d < 7 && d > -7)) continue;
+    rush = 900;  // it grows faster while K1 or K2 is turned, and the lamp that K1 is turned to comes on, so that the turn is soon seen
+    if (i == 0 && side != (d > 0 ? 1 : 0)) leg(true);
   }
   us += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   const int32_t d = us / 1000;
   us -= d * 1000;
   if (first) { for (int32_t i = 0; i < 250; i++) step(100); first = false, soon = 500, rush = 1500; }
-  if (input.btnPressed[0]) leg(), rush = 1400;
+  if (input.btnPressed[0]) leg(true), rush = 1200;
   step(d);
 }
 
@@ -165,18 +169,19 @@ static void light() {
   }
 }
 
-static uint32_t mend(int32_t w, int32_t yy) {  // a gap one grain wide is closed before the light goes in
+static uint32_t mend(int32_t w, int32_t yy) {  // a gap of a grain, or of two along, is closed before the light goes in
   const uint32_t* r = bits + ((yy & 255) << 2);
   const uint32_t b = r[w], up = bits[(((yy + 1) & 255) << 2) | w], down = bits[(((yy - 1) & 255) << 2) | w];
   const uint32_t left = (b << 1) | (r[(w + 3) & 3] >> 31), right = (b >> 1) | (r[(w + 1) & 3] << 31);
-  return b | (left & right) | (up & down);
+  const uint32_t more = (b << 2) | (r[(w + 3) & 3] >> 30), last = (b >> 2) | (r[(w + 1) & 3] << 30);
+  return b | (left & (right | last)) | (more & right) | (up & down);
 }
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   PFCanvas::clear();
   if (k_[3] != lit_) lit_ = k_[3], light();
-  const int32_t k = k_[2], skin = 243 + ((k * (k < 0 ? 100 : 11)) >> 8), body = 20 + ((k * (k < 0 ? 20 : 14)) >> 8), base = (goal >> 9) + OPEN;
-  for (int32_t l = 0; l < 256; l++) go[l] = (uint32_t)(((least(255, body + ((l * l) >> 9) + ((l * 148) >> 8)) + 1024) << 8) | ((l * skin) >> 8));  // what a grain shows of the light that reaches it, and what it lets by
+  const int32_t k = k_[2], skin = 243 + ((k * (k < 0 ? 75 : 11)) >> 8), body = 20 + ((k * (k < 0 ? 20 : 14)) >> 8), base = (goal >> 9) + OPEN;
+  for (int32_t l = 0; l < 256; l++) air[l] = (uint8_t)(l + ((EDGE + 3 - l) >> 2)), go[l] = (uint32_t)(((least(255, body + ((l * l) >> 9) + ((l * 148) >> 8)) + 1024) << 8) | ((l * skin) >> 8));  // what a grain shows of the light that reaches it and what it lets by. In the open it comes back a quarter at a time, so that a small hole stays dim
   for (int32_t x = 0; x < U_ + 2; x++) row_[0][x] = EDGE;
   for (int32_t d = 0, a = 0; d < H_; d++) {  // from the bottom up, the way the light goes in
     const int32_t far = (256 - ((d * 92) >> 7)) * 21, on = on_[d] >> 6, y = H_ - 1 - d, up = base - d;
@@ -189,12 +194,12 @@ void draw() {
       const bool gone = yy > top_ + 5;
       for (int32_t w = 0; w < 4; w++, from += 32, to += 32) {
         uint32_t b = gone ? 0u : mend(w, yy);
-        if (!b) { memset(to, EDGE, 32); continue; }
+        if (!b) { for (int32_t x = 0; x < 32; x++) to[x] = air[from[x + 1]]; continue; }
         int32_t* s = sum_ + w * 16;
         for (int32_t x = 0; x < 32; x += 2, b >>= 2) {  // the two that share an LED
           const uint32_t p = from[x + 1], q = from[x + 2], i = 0u - (b & 1u), j = 0u - ((b >> 1) & 1u);
           const uint32_t g = go[(p * 2 + q + from[x]) >> 2] & i, f = go[(q * 2 + from[x + 3] + p) >> 2] & j;
-          to[x] = (uint8_t)(g | (EDGE & ~i)), to[x + 1] = (uint8_t)(f | (EDGE & ~j)), s[x >> 1] += (int32_t)((g >> 8) + (f >> 8));
+          to[x] = (uint8_t)(g | (air[p] & ~i)), to[x + 1] = (uint8_t)(f | (air[q] & ~j)), s[x >> 1] += (int32_t)((g >> 8) + (f >> 8));
         }
       }
     }
