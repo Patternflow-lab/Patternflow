@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Broken Engagement
 // Family:  headon
-// Idea:    Two fat rings of ink come at each other from opposite ends of the panel and meet head on. They spread, they buckle, and wherever the one touches the other both of them snap, so what flies apart is a chain of small rings, each half of the one and half of the other. The snap runs out across the paper and changes its colour. They hang there wobbling until the next two arrive
+// Idea:    Two rings of ink come at each other, one from behind the panel and one from in front of it. They meet and wind round each other like a rope, and wherever they cross, both of them snap. What is left is a closed chain of small rings, each of them half the one colour and half the other and each through the next. It opens out past the edges of the panel, and the next two are already coming through the middle
 // Author:  patternflow-lab
 // Date:    2026-12-28
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -12,32 +12,31 @@
 // @knobs Tilt=-1..1, Pieces=0..4, Body=-1..1, Inks=0..1
 // Buttons: K1 tap brings the next two together now
 //
-// Knob 1: how far you are leaning over them, from level with the crash to straight above it
-// Knob 2: how many pieces the two of them break into, from three to ten. They bulge in as many places on the way in
+// Knob 1: where you see it from. In the middle you look straight down on them. Either way ends beside them, where they come from left and right at the one end and from above and below at the other
+// Knob 2: how many rings the two of them break into, about two to about ten. They wind round each other as often
 // Knob 3: how fat the rings are, from a wire hoop to a swimming ring with hardly a hole
 // Knob 4: the inks and the paper. Every crash moves on to the next of five, and this is how far ahead of them you are. New ones are pulled down over the old like a blind
 //
-// There are only ever two inks, and each keeps to a sheet of its own. A ring takes the
-// other ink out from under it, so the nearer one hides the further, and then has its stripes
-// printed over it in that other ink. That is the third colour.
+// The snap is not drawn. Each of the two is made of as many arcs as there will be pieces,
+// and they cross where the arcs end. There an arc of the one and an arc of the other share
+// both their ends, so the two are already a ring, and all that happens is that it rounds out.
 //
-// The snap sends rings of colour out across the paper. What the last of them leaves behind
-// it is the paper the next two are printed on.
-//
-// A ring is a closed line, and the snap is not drawn. Each of the two is cut where they
-// touch, and the arc above and the arc below that share two ends are already one ring.
+// There are only ever two inks, and each keeps to a sheet of its own. A ring takes the other
+// ink out from under it, so the nearer one hides the further, and has its stripe printed
+// over it in that other ink. That is the third colour. Where a ring goes over the next one it
+// takes a little of both sheets away on either side, and the paper shows which is on top.
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, TICK = 16667, Q = 16384, CX = 2016, CY = 4064, EYE = 130 * 64; // a tick is in microseconds, 60 a second; a quarter turn, which is also 1 in the tables; the middle of the panel and how far off the eye is, 64ths of an LED
 const HIT = 112, SNAP = 180, LEAVE = 256, FLY = 68, BORN = 32, PAIRS = 3; // ticks of a pair's life: they meet, they snap, the pieces leave, how long that takes them, and at what tick of their own the next two are first seen. And how many pairs there can be
 const MANY = [2, 4, 6, 8, 10], MORE = [0, 2, 0, -2], MOST = 12; // pieces, at each stop of the second knob, how many more one crash after another makes, and the most of them. Always an even number
-const LEVEL = 6000, COMING = 15400, VIEW = [13000, 15000, 12400, 14400]; // where the eye is, straight above being a quarter turn: at either end of the first knob, while they come, and when they snap, by turns
+const LEVEL = 6000, COMING = 15400, VIEW = [13000, 15000, 12400, 14400]; // where the eye is, straight above being a quarter turn: at either end of the first knob, while they come, and once they snap, by turns
 const FADES = [4227, 760, 1618, 3196], LONG = 256; // how much of what is left goes each tick, 65536ths
 const LOOKS = 5, PAINT = [ // the paper, the two inks, and the one over the other
   0x1a2a9c, 0xff5a3c, 0x20d8e8, 0xfff0b8,
   0x6a1060, 0xffb420, 0xff5aa0, 0xfff4d8,
   0x005c58, 0xff6a3c, 0xffe8c8, 0xffc828,
-  0x8c1830, 0xfff0c8, 0x8a58ff, 0xff8ab8,
+  0x7c1840, 0xfff0c8, 0x8a58ff, 0xff8ab8,
   0x3c1890, 0xff70b0, 0x40e0b0, 0xfff4c8,
 ];
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
@@ -47,8 +46,8 @@ const ints = (n) => new Int32Array(n);
 const root = (n) => (n <= 0 ? 0 : Math.floor(Math.sqrt(n)));
 const ease = (t, n) => { const x = clip(div(t * 4096, n), 0, 4096); return (((x * x) >> 12) * (12288 - 2 * x)) >> 12; }; // t of n, slow at both ends, 4096ths
 const newState = () => {
-  const s = { acc: 0, first: 1, tapped: 0, k: ints(4), want: ints(4), last: 0, look: 0, seq: 0, odd: 0, sin: ints(1026), fade: FADES.map(() => ints(LONG)), ink: [new Uint8Array(W * H), new Uint8Array(W * H)], pair: [], mid: ints((PARTS + 1) * 6), rim: ints((PARTS + 1) * 6 * BANDS), from: [], eyes: ints(3), depth: ints(MOST), order: ints(MOST), seen: ints(MOST), slip: ints(PARTS + 1), plump: ints(PARTS + 1), turn: ints(PARTS + 1), spot: ints(4), place: ints(PLACES * 4) };
-  for (let i = 0; i < BANDS; i++) s.from.push(ints(3));
+  const s = { acc: 0, first: 1, tapped: 0, k: ints(4), want: ints(4), last: 0, look: 0, seq: 0, odd: 0, sin: ints(1026), fade: FADES.map(() => ints(LONG)), ink: [new Uint8Array(W * H), new Uint8Array(W * H)], pair: [], mid: ints((PARTS + 1) * 6), rim: ints((PARTS + 1) * 12), from: [], eyes: ints(3), depth: ints(MOST), order: ints(MOST), seen: ints(MOST), slip: ints(PARTS + 1), plump: ints(PARTS + 1), turn: ints(PARTS + 1), spot: ints(4), place: ints(PLACES * 4) };
+  s.from.push(ints(3));
   for (let i = 0; i < PAIRS; i++) s.pair.push({ on: 0, t: 0, turn: 0, lean: 0, view: 0, flip: 0, more: 0, look: 0, go: 0, fast: 0 });
   for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[1024 - i] = -v; }
   s.sin[1024] = 0, s.sin[1025] = s.sin[1];
@@ -121,8 +120,9 @@ function stroke(ink, off, p, x, y, r, last, step) {
   const one = root(room), n = clip(div(far + (one >> 1), one), 1, 24);
   for (let i = 1; i <= n; i++) disc(ink, x0 + div(dx * i, n), y0 + div(dy * i, n), r0 + div((r - r0) * i, n), off);
 }
-const GAP = 96; // how much paper shows on each side of it, 64ths of an LED
-const PARTS = 20, PLACES = 96, BANDS = 2, BROAD = 1450, NONE = -30000; // the most parts an arc is drawn in and all of them can have, the stripes round a ring and how wide they are, 4096ths of it, and nowhere to draw on from
+const SHADE = 5; // eighths of the paper left where a shadow falls
+const GAP = 96; // how much paper shows on each side of whatever goes over, 64ths of an LED
+const PARTS = 20, PLACES = 96, DEEP = 2300, NONE = -30000; // the most parts an arc is drawn in and all of them can have, how far out from its middle a ring catches the light, 4096ths of it, and nowhere to draw on from
 function crash(s, p) {
   const { k, ink, fade, mid, rim, from, eyes, depth, order, seen, slip, plump, turn, spot, place } = s, t = p.t, u = Math.max(0, t - SNAP), v = Math.max(0, t - p.go), U = Math.min(LONG - 1, u);
   const kn = k[1] >> 8, n = clip((kn > 3 ? MANY[4] : MANY[kn] + ((((MANY[kn + 1] - MANY[kn]) * (k[1] & 255) + 256) >> 9) << 1)) + p.more, MANY[0], MOST), wind_ = clip(SNAP - t, 0, SNAP - HIT), round = wind_ * wind_ + (n > 4 ? p.turn : (p.turn >> 3) - 4096 - (n > 2 ? 0 : Q)); // two pieces go one above the other, and four two by two
@@ -137,7 +137,7 @@ function crash(s, p) {
   else high = 416 - (g >> 6), R = 1408 + ((320 * g) >> 12);
   const b = ease(t - SNAP + 17, 30), c = 4096 - b; // how far from two rings to many
   // the pieces: how far out they are, and half their width and height, which take turns to be the larger
-  const reach = (div(div(R * 12868, 4096), n) * (4096 + (((tall - 4096) * 1430) >> 12))) >> 12, r0 = (reach * 4096) >> 12, wob = (((fade[1][U] * cosine(s, u * Math.min(1400, div(500000, r0) + 380))) >> 14) * 700) >> 12, big = 5120 - (fade[2][U] >> 2);
+  const reach = (div(div(R * 12868, 4096), n) * (4096 + (((tall - 4096) * 1430) >> 12))) >> 12, r0 = (reach * 4096) >> 12, wob = (((fade[1][U] * cosine(s, u * Math.min(1000, div(400000, r0) + 330))) >> 14) * 700) >> 12, big = 5120 - (fade[2][U] >> 2);
   const rho = R + 330 - ((330 * ((fade[0][U] * cosine(s, u * 700)) >> 14)) >> 12) + (u * 10 >> 4) + ((v * 22 + (v * v * 11 >> 4)) * (3000 + r0) >> 12);
   const swell = ease(t - BORN + 9, 20), more = 4096 + ((v * 80 * sa) >> 14); // the two open out from a bead, and the pieces get larger as they leave
   const amp = (Math.min((r0 * 2700) >> 12, R >> 1) * ((g * g) >> 12)) >> 12, set = ease(u, 20); // how far apart the two swing on their way round each other, and how far the pieces have rounded out
@@ -154,7 +154,7 @@ function crash(s, p) {
     eyes[0] = CX + ((((e * cl - up * sl) >> 14) * near) >> 12), eyes[1] = CY - ((((up * cl + e * sl) >> 14) * near) >> 12), eyes[2] = (r * near) >> 12;
   };
   const go = (sheet, off, q, last) => {
-    if (eyes[0] !== NONE && q[0] !== NONE) { stroke(ink[sheet], off ? ink[1 - sheet] : null, q, eyes[0], eyes[1], eyes[2], last, 170); return; }
+    if (eyes[0] !== NONE && q[0] !== NONE) { stroke(ink[sheet], off ? ink[1 - sheet] : null, q, eyes[0], eyes[1], eyes[2], last, 210); return; }
     q[0] = eyes[0], q[1] = eyes[1], q[2] = eyes[2];
     if (q[0] !== NONE) disc(ink[sheet], q[0], q[1], q[2], off ? ink[1 - sheet] : null);
   };
@@ -164,11 +164,12 @@ function crash(s, p) {
     spot[0] = (gc * tall) >> 12, spot[1] = gs, spot[2] = div(nx * Q, ln), spot[3] = div(ny * Q, ln);
   };
   // One arc of the upper ring and one of the lower, x out from the oval, y along it and z up. Every piece has the same two.
-  const m = clip(div(53 + n, n), 6, PARTS), wind = clip(div(11, n), 1, 3), roll = t * -260, trim = Math.min(12000, (div(tube * 6000, w) * b) >> 12);
+  const glow = 1100 - ((900 * ease(v, 40)) >> 12); // the light on them goes out as they leave
+  const m = clip(div(53 + n, n), 6, PARTS), trim = Math.min(12000, (div(tube * 6000, w) * b) >> 12);
   for (let i = 0; i <= m; i++) {
     const f = trim + div(i * (32768 - 2 * trim), m), a = div(f - Q, n) * 2, e = -cosine(s, f), q = sine(s, f), sn = sine(s, a), cs = cosine(s, a), wave = (cosine(s, a * n) >> 3) + 2048; // f is half a turn from one end of it to the other
     plump[i] = tube - ((((tube * (4096 - wave)) >> 12) * ((c * 1400) >> 12)) >> 12); // each is a string of as many as they will break into
-    slip[i] = (plump[i] * BROAD >> 12) * (c + ((b * Math.min(Q, q * 2)) >> 14)) >> 12; // the stripes run out towards the ends of a piece
+    slip[i] = (plump[i] * (glow * c + (((glow * Math.min(Q, q * 3 + 3000)) >> 14) * b) >> 12)) >> 12; // the shine runs out towards the ends of a piece
     turn[i] = a;
     const swing = (amp * q) >> 14, rise = (h * q) >> 14, out = (((swing * so) >> 14) * cs) >> 14, along = (((swing * so) >> 14) * sn) >> 14; // the two go round each other, crossing where they will break
     const y = ((w * e) >> 14) * b, x = -((bow * ((e * e) >> 14)) >> 14) * b, lie = out * c + ((rise * so) >> 14) * b, z = ((swing * co) >> 14) * c + ((rise * co) >> 14) * b;
@@ -178,10 +179,7 @@ function crash(s, p) {
       // two ways across the ring: straight out from its middle, and straight through it
       const nx = (cs * c + ((q * so) >> 14) * b * up) >> 12, ny = (sn * c + e * b) >> 12, nz = (((q * co) >> 14) * b * up) >> 12, m0 = (co * b) >> 12, m2 = (Q * c - so * b) >> 12;
       const ln = Math.max(1, root(nx * nx + ny * ny + nz * nz)), slant = div(div(nx * m0 + nz * m2, ln) * 4096, ln), mx = m0 - ((nx * slant) >> 12), my = -((ny * slant) >> 12), mz = m2 - ((nz * slant) >> 12), lm = Math.max(1, root(mx * mx + my * my + mz * mz));
-      for (let j = 0; j < BANDS; j++) {
-        const g0 = div(j * 65536 - f * 2 * wind, BANDS) - roll, cu = cosine(s, g0), su = sine(s, g0), v = (at * BANDS) + j * 3;
-        rim[v] = div(nx * cu, ln) + div(mx * su, lm), rim[v + 1] = div(ny * cu, ln) + div(my * su, lm), rim[v + 2] = div(nz * cu, ln) + div(mz * su, lm);
-      }
+      rim[at * 2] = div(nx * Q, ln), rim[at * 2 + 1] = div(ny * Q, ln), rim[at * 2 + 2] = div(nz * Q, ln), rim[at * 2 + 3] = div(mx * Q, lm), rim[at * 2 + 4] = div(my * Q, lm), rim[at * 2 + 5] = div(mz * Q, lm);
     }
   }
   // Where on the oval the parts of each arc are. Those of a ring are each at a place of their own, and a whole piece has only the one.
@@ -198,20 +196,23 @@ function crash(s, p) {
       place[at + 2] = (((spot[2] * cs + spot[3] * sn) >> 14) * c + pc * b) >> 12, place[at + 3] = (((spot[3] * cs - spot[2] * sn) >> 14) * c + ps * b) >> 12;
     }
   }
-  const high_ = (high * c) >> 12;
-  const body = (l, o, i0, i1) => { // from one part of an arc to another, over whatever is behind it
-    const q = from[0], on = l * (m + 1), sheet = (l + o + p.flip) & 1, lift = (l + o) & 1 ? -high_ : high_;
+  const apart = (high * c) >> 12, gx = -6000, gy = 8600, gz = 12580, light = [(gx * cl + gy * sl) >> 14, ((((gy * cl - gx * sl) >> 14) * sa) >> 14) - ((gz * ca) >> 14), ((((gy * cl - gx * sl) >> 14) * ca) >> 14) + ((gz * sa) >> 14)]; // the light is over your left shoulder
+  const tube_ = (l, o, i0, i1) => { // from one part of an arc to another, over whatever is behind it
+    const q = from[0], on = l * (m + 1), sheet = (l + o + p.flip) & 1, lift = (l + o) & 1 ? -apart : apart;
     q[0] = NONE;
     for (let i = i0; i <= i1; i++) { const at = (o * (PARTS + 1) + i) * 3, h = (on + i) * 4; see(place[h], place[h + 1], mid[at], mid[at + 1], mid[at + 2] + lift, plump[i], place[h + 2], place[h + 3]), go(sheet, true, q, i === i1); }
-    for (let j = 0; j < (n > 8 && o ? 1 : BANDS); j++) { // and its stripes are printed on it in the other ink
-      const q = from[j];
-      q[0] = NONE;
-      for (let i = i0; i <= i1; i++) {
-        const h = (on + i) * 4, ct = place[h + 2], st = place[h + 3], at = (o * (PARTS + 1) + i) * 3, v = at * BANDS + j * 3, a = rim[v], b = rim[v + 1], c = rim[v + 2], deep = (plump[i] * 3400) >> 12, front = (c * sa - ((a * st + b * ct) >> 14) * ca) >> 14; // how much of it faces the eye
-        see(place[h], place[h + 1], mid[at] + ((a * deep) >> 14), mid[at + 1] + ((b * deep) >> 14), mid[at + 2] + lift + ((c * deep) >> 14), front > 0 ? (slip[i] * front) >> 14 : 0, ct, st), go(1 - sheet, false, q, i === i1);
-      }
+  };
+  const shine = (l, o, i0, i1) => { // one line of light runs along it, printed in the other ink
+    const q = from[0], on = l * (m + 1), sheet = (l + o + p.flip) & 1, lift = (l + o) & 1 ? -apart : apart;
+    q[0] = NONE;
+    for (let i = i0; i <= i1; i++) {
+      const h = (on + i) * 4, ct = place[h + 2], st = place[h + 3], at = (o * (PARTS + 1) + i) * 3, v = at * 2, lx = (light[0] * ct + light[1] * st) >> 14, ly = (light[1] * ct - light[0] * st) >> 14, lz = light[2];
+      const g = (lx * rim[v] + ly * rim[v + 1] + lz * rim[v + 2]) >> 14, e = (lx * rim[v + 3] + ly * rim[v + 4] + lz * rim[v + 5]) >> 14, ln = Math.max(1, root(g * g + e * e)), deep = (plump[i] * DEEP) >> 12;
+      const out = (a, b) => (div(a * g + b * e, ln) * deep) >> 14;
+      see(place[h], place[h + 1], mid[at] + out(rim[v], rim[v + 3]), mid[at + 1] + out(rim[v + 1], rim[v + 4]), mid[at + 2] + lift + out(rim[v + 2], rim[v + 5]), (slip[i] * ln) >> 14, ct, st), go(1 - sheet, false, q, i === i1);
     }
   };
+  const body = (l, o, i0, i1) => { tube_(l, o, i0, i1), shine(l, o, i0, i1); };
   const clear = (l, o, i0, i1) => { // the paper shows on both sides of whatever goes over
     const on = l * (m + 1);
     for (let i = i0; i <= i1; i++) { const at = (o * (PARTS + 1) + i) * 3, h = (on + i) * 4; see(place[h], place[h + 1], mid[at], mid[at + 1], mid[at + 2], plump[i], place[h + 2], place[h + 3]); if (eyes[0] !== NONE) bite(ink, eyes[0], eyes[1], eyes[2] + GAP); }
@@ -222,9 +223,18 @@ function crash(s, p) {
     for (; i && depth[i - 1] < d; i--) depth[i] = depth[i - 1], order[i] = order[i - 1];
     depth[i] = d, order[i] = l;
   }
-  if (t < SNAP) { for (let e = 1; e >= 0; e--) for (let i = 0; i < n; i++) body(order[i], (order[i] + e) & 1, 0, m); return; } // two rings, the further one first
-  const most = (m * 5) >> 3; // they cross in the last third of an arc
+  const most = (m * 5) >> 3, cut = Math.max(2, (m + 2) >> 2); // they cross in the last third of an arc
   seen.fill(0);
+  if (t < SNAP) { // two rings, the further one first
+    for (let e = 1; e >= 0; e--) for (let i = 0; i < n; i++) {
+      const l = order[i], before = (l + n - 1) % n, after = (l + 1) % n;
+      const a = seen[before] === 2 - e, b = seen[after] === 2 - e; // the round end of an arc covers the end of the one beside it, which waits for that with its light
+      tube_(l, (l + e) & 1, 0, m), shine(l, (l + e) & 1, a ? 0 : cut, b ? m : m - cut), seen[l] = 2 - e;
+      if (a) shine(before, (before + e) & 1, m - cut, m);
+      if (b) shine(after, (after + e) & 1, 0, cut);
+    }
+    return;
+  }
   for (let i = 0; i < n; i++) { // or many, each of them through the next. So the one that is under it on one side is over it on the other
     const l = order[i], before = (l + n - 1) % n, after = (l + 1) % n;
     if (seen[before]) clear(l, 1, 2, m - most - 1);
@@ -244,11 +254,12 @@ export function draw(display, params) {
   const old = s.pair[(s.last + PAIRS - 1) % PAIRS], front = old.on && old.t - old.go < FLY ? old : s.pair[s.last];
   crash(s, front); // there are never two crashes at once, so the inks can change between them
   const age = Math.max(0, front.t - front.go), wide = age + ((age * age) >> 5); // the next paper opens from the middle as the pieces leave
+  const up = ease(front.t - SNAP + 10, 40), right = 2 + ((up * 4 + 2048) >> 12), down = 4 + ((up * 4 + 2048) >> 12); // how far off its shadow falls. It jumps up from the paper as it snaps
   for (let y = 0, i = 0; y < H; y++) {
     const l = Math.min(LOOKS - 1, look + (y < edge ? 1 : 0)) * 4, tone = (n) => PAINT[(l + n) % (LOOKS * 4)], o = front.look * 4, first = tone(o + 1), second = tone(o + 2), both = tone(o + 3);
     for (let x = 0; x < W; x++, i++) {
       const a = one[i], b = two[i], d = (x * 2 - 63) * (x * 2 - 63) + (y * 2 - 127) * (y * 2 - 127);
-      const paper = tone(d < wide * wide ? o + 4 : o), c = a | b ? mix(mix(paper, first, a + (a >> 7)), mix(second, both, a + (a >> 7)), b + (b >> 7)) : paper;
+      const bare = tone(d < wide * wide ? o + 4 : o), h = x < right || y < down ? 0 : Math.max(one[i - right - down * W], two[i - right - down * W]), paper = h ? mix(bare, ((bare >> 3) & 0x1f1f1f) * SHADE, h + (h >> 7)) : bare, c = a | b ? mix(mix(paper, first, a + (a >> 7)), mix(second, both, a + (a >> 7)), b + (b >> 7)) : paper;
       display.setPixel(x, y, c >>> 16, (c >>> 8) & 255, c & 255);
     }
   }
