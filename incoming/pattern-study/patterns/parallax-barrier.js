@@ -55,16 +55,16 @@ function place(s, i) { // one big sheet at the right, a big one anywhere, and a 
   s.x0[i] = i ? rim + some(s, W + 1 - w - 2 * rim) : W - w - some(s, 7), s.x1[i] = s.x0[i] + w;
   s.y0[i] = (big ? 1 + some(s, 15 - h) : some(s, 17 - h)) * 8, s.y1[i] = s.y0[i] + h * 8; // eight LEDs to a course, so that breaks often fall at one height
   s.life[i] = 120 + some(s, 90), s.age[i] = -some(s, 24); // four to seven seconds from lined up to lined up, after up to a second of lying still
-  s.side[i] = draw16(s) & 32768 ? 1 : -1, s.off[i] = 5000 + some(s, 9000), s.lean[i] = (154 + some(s, 205)) * s.way; // they all lean one way, since two that crossed would make diamonds
+  s.side[i] = draw16(s) & 32768 ? 1 : -1, s.off[i] = 5000 + some(s, 9000), s.lean[i] = (118 + some(s, 80)) * s.way; // they all lean one way, since two that crossed would make diamonds
 }
 function settle(s) { // how far each sheet has slid, how far apart the lamps are through it, and how far it is turned
-  const k = s.k[0], more = 180 + ((k * (k < 0 ? 180 : 100)) >> 8), bent = (more * (160 + more)) >> 6;
+  const k = s.k[0], bent = 256 + (k < 0 ? k : (k * 3) >> 2);
   for (let i = 0; i < N; i++) {
     const u = div(Math.max(0, s.age[i]) * 1024, s.life[i]); // it slides half a slit over, is shut for a moment, and goes on the same way until it lines up with the next
     s.slip[i] = (s.side[i] * (u < 512 ? ease(div(u * 17, 16)) : -ease(div((1024 - u) * 17, 16))) * s.open) >> 8;
     const z = Math.abs(s.slip[i]), arch = ((z * (HALF - z)) >> 16) + (((z * z) >> 16) * LIFT[i] >> 8); // it is off furthest where it is shut, and lies flat again where it lines up
     s.apart[i] = (s.off[i] * arch) >> 12;
-    s.tilt[i] = (((bent * s.lean[i]) >> 8) * ((ease(Math.min(u, 1024 - u) * 2) * s.open) >> 15)) >> 8;
+    s.tilt[i] = div(((bent * s.lean[i]) >> 8) * ((ease(Math.min(u, 1024 - u) * 2) * s.open) >> 15), s.y1[i] - s.y0[i]); // so much from its top to its foot however tall it is, for one fold to a line and not a row of them
   }
 }
 function step(s) {

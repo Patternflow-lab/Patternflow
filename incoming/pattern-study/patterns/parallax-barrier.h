@@ -75,17 +75,17 @@ static void place(int32_t i) {  // one big sheet at the right, a big one anywher
   s.x0 = i ? rim + some(W_ + 1 - w - 2 * rim) : W_ - w - some(7), s.x1 = s.x0 + w;
   s.y0 = (big ? 1 + some(15 - h) : some(17 - h)) * 8, s.y1 = s.y0 + h * 8;  // eight LEDs to a course, so that breaks often fall at one height
   s.life = 120 + some(90), s.age = -some(24);  // four to seven seconds from lined up to lined up, after up to a second of lying still
-  s.side = draw16() & 32768 ? 1 : -1, s.off = 5000 + some(9000), s.lean = (154 + some(205)) * way;  // they all lean one way, since two that crossed would make diamonds
+  s.side = draw16() & 32768 ? 1 : -1, s.off = 5000 + some(9000), s.lean = (118 + some(80)) * way;  // they all lean one way, since two that crossed would make diamonds
 }
 static void settle() {  // how far each sheet has slid, how far apart the lamps are through it, and how far it is turned
-  const int32_t more = 180 + ((k_[0] * (k_[0] < 0 ? 180 : 100)) >> 8), bent = (more * (160 + more)) >> 6;
+  const int32_t bent = 256 + (k_[0] < 0 ? k_[0] : (k_[0] * 3) >> 2);
   for (int32_t i = 0; i < N_; i++) {
     Sheet& s = sheet[i];
     const int32_t u = most(0, s.age) * 1024 / s.life;  // it slides half a slit over, is shut for a moment, and goes on the same way until it lines up with the next
     s.slip = (s.side * (u < 512 ? ease(u * 17 / 16) : -ease((1024 - u) * 17 / 16)) * open_) >> 8;
     const int32_t z = size(s.slip), arch = ((z * (HALF_ - z)) >> 16) + ((((z * z) >> 16) * LIFT[i]) >> 8);  // it is off furthest where it is shut, and lies flat again where it lines up
     s.apart = (s.off * arch) >> 12;
-    s.tilt = (((bent * s.lean) >> 8) * ((ease(least(u, 1024 - u) * 2) * open_) >> 15)) >> 8;
+    s.tilt = ((bent * s.lean) >> 8) * ((ease(least(u, 1024 - u) * 2) * open_) >> 15) / (s.y1 - s.y0);  // so much from its top to its foot however tall it is, for one fold to a line and not a row of them
   }
 }
 static void step() {
