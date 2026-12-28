@@ -1,11 +1,11 @@
 // ===== Patternflow pattern =====
 // Title:   Zone Axis
 // Family:  zoneaxis
-// Idea:    A crystal bigger than the panel, two kinds of atom taking turns along every edge, each atom one point of light. It turns, and the points are dust; then it comes round to a direction the rows run in and thousands of them fall into line behind one another, orange behind orange and blue behind blue, or both together and white
+// Idea:    A crystal bigger than the panel, two kinds of atom taking turns along every edge, each atom one point of light. Two lamps wander through it, and each kind answers to only one of them. It turns, and wherever it comes round to a direction its rows run in, the atoms fall in behind one another and a row is as bright as it is deep
 // Author:  patternflow-lab
 // Date:    2026-12-28
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 753; the rock salt lattice (W. H. and W. L. Bragg, 1913, from memory) looked at down its zone axes, the directions its planes share, and only ever counted: an LED is as bright as the atoms that stand behind it
+// Lineage: original, pattern round 753; the rock salt lattice (W. H. and W. L. Bragg, 1913, from memory) looked at down its zone axes, the directions its planes share, an LED as bright as the atoms that stand behind it
 // Round:   753
 // ===============================
 // @matrix 64x128
@@ -14,20 +14,20 @@
 //
 // Knob 1: how near the crystal is, from so far that the rows stand end on and level to so near that they fly out of one point
 // Knob 2: how many layers of it there are, from two to forty or so
-// Knob 3: how far each layer is turned past the one in front, one way or the other. Straight in the middle, a whirl at both ends
-// Knob 4: the light of the two atoms. Orange and sky, gold and ultramarine, ember and azure, lime and violet, green and rose
+// Knob 3: how far each layer is turned past the one in front, one way or the other. In the middle it only leans by itself, and at both ends it is a whirl
+// Knob 4: the light of the two atoms. Gold and ultramarine, orange and sky, ember and azure, lime and violet, green and rose
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
-const W = 64, H = 128, N = W * H, GAP = 9, LEG = 7500; // LEDs from atom to atom, and ms from one direction to the next
+const W = 64, H = 128, N = W * H, GAP = 9, LEG = 10200, REST = 4200; // LEDs from atom to atom, ms from one direction to the next, and how much of that it rests
 const LIGHT = [ // two atoms, one after the other. Each from the first glow up to where the most of them stand
-  0, 30, 60, 0, 110, 170, 90, 220, 240, 240, 255, 255, 60, 10, 0, 200, 60, 0, 255, 170, 40, 255, 250, 220,
   70, 28, 0, 220, 110, 0, 255, 205, 70, 255, 252, 230, 20, 4, 90, 60, 40, 240, 140, 150, 255, 250, 250, 255,
+  0, 30, 60, 0, 110, 170, 90, 220, 240, 240, 255, 255, 60, 10, 0, 200, 60, 0, 255, 170, 40, 255, 250, 220,
   70, 8, 30, 230, 50, 20, 255, 170, 60, 255, 250, 225, 0, 22, 90, 0, 90, 230, 60, 190, 255, 235, 255, 255,
   30, 46, 0, 120, 190, 0, 215, 250, 70, 252, 255, 230, 34, 0, 90, 110, 20, 240, 190, 130, 255, 252, 245, 255,
   0, 50, 34, 0, 170, 90, 110, 250, 150, 245, 255, 235, 76, 0, 34, 230, 10, 70, 255, 120, 140, 255, 245, 240,
 ];
-const WAY = [ // the directions it stops at. Down the first four every row is one kind of atom, down the last three they take turns
-  0, 11585, 11585, 6689, 6689, 13377, 0, 5181, 15543, 4379, 8758, 13137, 9459, 9459, 9459, 0, 0, 16384, 0, 7327, 14654,
+const WAY = [ // the directions it stops at, round and round or back again. Two of them it goes between share a plane, so on the way over the planes stay edge on. Down the first and third the atoms take turns, down the second and fourth every row is one kind
+  0, 0, 16384, 6689, 6689, 13377, 9459, 9459, 9459, 0, 11585, 11585,
 ];
 const DIM = [998, 369, 256, 204, 172]; // the more layers, the less light in an atom
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
@@ -42,10 +42,11 @@ const unit = (v) => { const l = root(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) ||
 const cross = (a, b) => [(a[1] * b[2] - a[2] * b[1]) >> 14, (a[2] * b[0] - a[0] * b[2]) >> 14, (a[0] * b[1] - a[1] * b[0]) >> 14];
 const next = (s, n) => { s.seed ^= s.seed << 13, s.seed ^= s.seed >>> 17, s.seed ^= s.seed << 5; return (s.seed >>> 8) % n; };
 export function setup(params) {
-  const s = params.st = { acc: 0, ms: 0, gone: 33, at: 5700, k: ints(4), first: 1, lit: -1, seed: 1, sin: ints(1024), hi: [new Uint8Array(N), new Uint8Array(N)], lo: new Uint8Array(N), tint: [ints(256), ints(256)], near: [ints(130), ints(130)], from: 0, to: 0, hush: 9999, a: 0, b: 0 };
+  const s = params.st = { acc: 0, ms: 0, gone: 33, at: 6900, k: ints(4), first: 1, lit: -1, seed: 1, sin: ints(1024), hi: [new Uint8Array(N), new Uint8Array(N)], lo: new Uint8Array(N), tint: [ints(256), ints(256)], near: [ints(130), ints(130)], fall: ints(320), from: 0, to: 0, hush: 9999, a: 0, b: 0, lean: 1 };
   for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[(1024 - i) & 1023] = -v; }
+  for (let i = 0; i < 320; i++) { const q = div(307200, 1200 + i * 64); s.fall[i] = 6 + ((((q * q) >> 8) * 600) >> 8); } // an LED away or a hundred, how much of a lamp is left
   s.seed = (Math.floor(Math.random() * 4294967296) | 0) || 1;
-  s.ms = next(s, 1000000), s.a = 4 + next(s, 3), s.b = 0;
+  s.ms = next(s, 1000000), s.a = next(s, 2) * 2, s.b = s.a + 1;
 }
 const wound = (s) => (s.hush < 450 ? s.from + (((s.to - s.from) * ease(div(s.hush * 16384, 450))) >> 14) : s.hush < 4400 ? s.to - ((s.to * ease(div((s.hush - 450) * 16384, 3950))) >> 14) : 0); // what a tap has left in it
 export function update(dt, input, params) {
@@ -56,16 +57,16 @@ export function update(dt, input, params) {
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   const d = div(s.acc, 1000);
   s.acc -= d * 1000, s.ms = (s.ms + d) | 0, s.gone = Math.min(100, s.gone + d), s.at += d;
-  if (s.at >= LEG) { // on to the next, one kind of direction and then the other, and never the same one twice running
+  if (s.at >= LEG) { // on round the four, and one time in four back the way it came
     const was = s.a;
-    s.at -= LEG, s.a = s.b, s.b = was < 4 ? (was + 1 + next(s, 3)) & 3 : 4 + ((was - 3 + next(s, 2)) % 3);
+    s.at -= LEG, s.a = s.b, s.b = next(s, 4) ? (s.b * 2 - was + 4) & 3 : was, s.lean = -s.lean;
   }
-  if (input && input.btnPressed && input.btnPressed[0] && s.hush > 600) s.from = wound(s), s.to = s.to > 0 ? -21000 : 21000, s.hush = 0;
+  if (input && input.btnPressed && input.btnPressed[0] && s.hush > 600) s.from = wound(s), s.to = (21000 - s.k[1] * 8) * (s.to > 0 ? -1 : 1), s.hush = 0;
   else s.hush = Math.min(9999, s.hush + d);
 }
 function light(s) {
   const l = Math.min(3, s.k[3] >> 6), f = clip((s.k[3] * 4 - l * 256 - 64) * 2, 0, 256);
-  for (let n = 0; n < 2; n++) for (let i = 0, e = 65536; i < 256; i++, e -= (e * 4 + 128) >> 8) { // the first few atoms tell the most
+  for (let n = 0; n < 2; n++) for (let i = 0, e = 65536; i < 256; i++, e -= (e * 4 + 128) >> 8) { // one atom is an ember. It takes a few to be bright
     const q = Math.min(1023, (65536 - e) >> 6), j = q >> 8, g = q & 255;
     let c = 0;
     for (let z = 2; z >= 0; z--) {
@@ -79,9 +80,9 @@ export function draw(display, params) {
   const s = params.st, [A, B] = s.hi, L = s.lo, [TA, TB] = s.tint, [NA, NB] = s.near;
   if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
   // Where it is looked at from: down one direction, then over to the next, and always a little off, going round it
-  const t = clip(div((s.at - 450) * 16384, LEG - 900), 0, 16384), e = ease(t), d = [0, 0, 0];
+  const t = clip(div((s.at - (REST >> 1)) * 16384, LEG - REST), 0, 16384), e = ease(t), d = [0, 0, 0];
   let far = 0;
-  for (let i = 0; i < 3; i++) { const a = WAY[s.a * 3 + i], b = WAY[s.b * 3 + i]; d[i] = a + (((b - a) * e) >> 14), far += (b - a) * (b - a) >> 6; }
+  for (let i = 0; i < 3; i++) { const a = WAY[s.a * 3 + i], b = WAY[s.b * 3 + i]; d[i] = a + (((b - a) * e) >> 14), far += ((b - a) * (b - a)) >> 6; }
   unit(d);
   const u = unit(cross(d, [11469, -11141, 3277])), v = cross(d, u), roll = turn(s, 107), c = sine(s, roll + 16384), n = sine(s, roll), X = [0, 0, 0];
   const off = turn(s, 730), ox = (sine(s, off + 16384) * 470) >> 14, oy = (sine(s, off) * 860) >> 14;
@@ -92,15 +93,17 @@ export function draw(display, params) {
   const Y = cross(d, unit(X));
   // The sum of it: a point goes to itself times one less so much a layer, and that much is one number for near and one for round
   const k = s.k[0], z = Math.abs(s.k[2]), near = k < 0 ? (4614 * (256 + k)) >> 8 : 4614 + ((10905 * k * k) >> 16);
-  const tap = wound(s), round = clip(((((s.k[2] * (108 + ((148 * z) >> 8))) >> 8) * 20972) >> 8) + tap + ((sine(s, turn(s, 881)) * 5450) >> 14), -45000, 45000);
+  const rest = Math.max(0, 3400 - (s.at < LEG / 2 ? s.at + 700 : Math.abs(LEG - s.at - 700))), curl = ease(clip(div(rest * 16384, 3400), 0, 16384)) * (s.at < LEG / 2 ? s.lean : -s.lean); // it leans into a curl as it comes to rest, and is straight again when it goes on
+  const tap = wound(s), round = clip(((((s.k[2] * (108 + ((148 * z) >> 8))) >> 8) * 20972) >> 8) + tap + ((curl * 8000) >> 14), -45000, 45000);
   const deep = 2560 + s.k[1] * 40, soft = Math.min(6144, deep >> 2); // 256 is an LED
   // How long the light stays: longer when it turns fast, so that it smears and does not flicker
-  const fast = ((root(far) * ((t * (16384 - t)) >> 14)) >> 14) * 8, stay = clip(166 + ((fast * 52) >> 12) + (s.hush < 1500 ? 30 : 0), 166, 224), lose = clip(div((256 - stay) * s.gone, 33), 8, 200), keep = 256 - lose;
+  const fast = ((root(far) * ((t * (16384 - t)) >> 14)) >> 14) * 8, stay = clip(166 + ((fast * (52 + (s.k[1] >> 4))) >> 12) + (s.hush < 3000 ? 30 + (s.k[1] >> 5) : 0), 166, 236), lose = clip(div((256 - stay) * s.gone, 33), 8, 200), keep = 256 - lose;
   s.gone = 0;
   const m = Math.min(3, s.k[1] >> 8), dim = (((DIM[m] * (256 - (s.k[1] - m * 256)) + DIM[m + 1] * (s.k[1] - m * 256)) >> 8) * lose) >> 8;
-  for (let i = 0; i < 130; i++) { // one kind shines nearest, the other farthest, so a row that holds both runs from one colour to the other
-    const g = Math.min(256, i * 2), h = 256 - g, a = clip(div((128 - Math.abs(i - 64) * 2) * deep * 2, soft), 0, 256);
-    NA[i] = (((13 + ((g * g * 3) >> 9)) * a) >> 8) * dim * 10 >> 8, NB[i] = (((13 + ((h * h * 3) >> 9)) * a) >> 8) * dim * 10 >> 8;
+  const sheet = turn(s, 1600), lit = (p) => { const c = (sine(s, p) + 16384) >> 7; return 100 + ((((c * c) >> 8) * 200) >> 8); };
+  for (let i = 0; i < 130; i++) { // by depth, nothing at either face. A sheet of light goes through it too, away for one kind and nearer for the other
+    const a = clip(div((128 - Math.abs(i - 64) * 2) * deep * 2, soft), 0, 256);
+    NA[i] = (((lit((i << 9) + sheet) * a) >> 8) * dim * 12) >> 8, NB[i] = (((lit((i << 9) + 20000 - sheet) * a) >> 8) * dim * 12) >> 8;
   }
   let wide = 0, tall = 0; // how much of the crystal the panel can see
   for (let i = -4; i <= 4; i++) {
@@ -116,6 +119,8 @@ export function draw(display, params) {
     if (one) { const q = Math.min(4095, ((B[i] << 4) | (L[i] >> 4)) + v); B[i] = q >> 4, L[i] = (L[i] & 15) | ((q & 15) << 4); }
     else { const q = Math.min(4095, ((A[i] << 4) | (L[i] & 15)) + v); A[i] = q >> 4, L[i] = (L[i] & 240) | (q & 15); }
   };
+  // Two lamps, one that only the one kind answers to and one for the other
+  const l1 = turn(s, 1310), l2 = turn(s, 947), lampx = [8192 + ((sine(s, l1) * 7000) >> 14), 8192 - ((sine(s, l1 + 5000) * 7000) >> 14)], lampy = [16384 + ((sine(s, l2) * 13000) >> 14), 16384 - ((sine(s, l2 + 7000) * 13000) >> 14)];
   // Every atom the panel can see
   const reach = (i) => div((Math.abs(X[i]) * wide + Math.abs(Y[i]) * tall + Math.abs(d[i]) * deep) >> 14, GAP * 256), RI = reach(0), RJ = reach(1), RM = reach(2);
   const xm = X[2] * GAP, ym = Y[2] * GAP, zm = d[2] * GAP, sort = div(4194304, deep), put = [0, 0];
@@ -134,7 +139,7 @@ export function draw(display, params) {
       const x = (x0 + g * xm) >> 6, y = (y0 + g * ym) >> 6, p = 4096 - ((z * near) >> 18), r = (z * round) >> 18;
       const px = ((x * p - y * r) >> 12) + 8192, py = ((x * r + y * p) >> 12) + 16384;
       if (px < 0 || py < 0 || px >= 16128 || py >= 32512) continue;
-      const far = 64 + ((z * sort) >> 16), one = (i + j + g) & 1, w = (one ? NB : NA)[far], fx = px & 255, fy = py & 255, at = (py >> 8) * W + (px >> 8);
+      const far = 64 + ((z * sort) >> 16), one = (i + j + g) & 1, du = (px - lampx[one]) >> 8, dv = (py - lampy[one]) >> 8, w = ((one ? NB : NA)[far] * s.fall[(du * du + dv * dv) >> 6]) >> 8, fx = px & 255, fy = py & 255, at = (py >> 8) * W + (px >> 8);
       add(one, at, (w * (256 - fx) * (256 - fy)) >> 16), add(one, at + 1, (w * fx * (256 - fy)) >> 16);
       add(one, at + W, (w * (256 - fx) * fy) >> 16), add(one, at + W + 1, (w * fx * fy) >> 16);
     }
