@@ -39,15 +39,15 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, STEP = 16667;  // sixty steps a second. An LED is 256
 constexpr int32_t FAR_[5] = {492, 4300, 9400, 13200, 19000}, SWELL[5] = {3072, 3400, 2050, 1700, 900};  // K1's five stops, how far off the middle of the sheet is, 4096 for one focal length, and how high the swell goes, 4096 for the whole of that
 constexpr int32_t RIM[5] = {-4096, -900, 2458, 3000, 1600}, BASE_[5] = {4096, 4096, 4096, 2600, 2700}, FOLD[5] = {0, 0, 0, 150, 288};  // K2's, how much stronger a lens is at its rim than in its middle, how strong it is there, and how far it is folded
-constexpr int32_t ROUND_[5] = {120, 440, 1000, 1700, 2100}, SADDLE[5] = {120, 440, 1000, 1700, -1500}, LINE_[5] = {330, 256, 190, 0, -120}, AIM[5] = {-15000, 0, 0, 3000, 12000};  // K3's, how the light is bent across and down, how much of it is straight, and how far round that lies, 65536 to a turn
+constexpr int32_t ROUND_[5] = {120, 440, 1000, 1700, 2100}, SADDLE[5] = {120, 440, 1000, 1700, -1500}, LINE_[5] = {330, 256, 190, 0, -120}, AIM[5] = {-15000, 0, 0, 3000, 12000};  // K3's, how the lights are bent across and down, how much of them is straight, and how far round that lies, 65536 to a turn
 constexpr int32_t WIDE[5] = {25856, 17152, 11264, 7168, 5632}, TALL[5] = {4608, 8704, 15360, 26624, 46080}, TILT[5] = {-1800, 900, 3650, 5600, 6800}, ALONG[5] = {360, 360, 360, 300, 220};  // K4's, how wide and tall a lens is, how far round the sheet is, and how strong a lens is along, 256 for as strong as K1 says
 constexpr int32_t ACROSS = 200, BOW = 102;  // how strong it is across, and how its rows are bowed
 constexpr int32_t NEXT_ = 11474, ABOVE = 17732, BRICK = 26214;  // how far on the swell is one lens over and one lens down, 65536 to a turn, and how far each file is set down from the last, 65536 for a whole lens
-constexpr int32_t PITCH = 745, DRIFT = 2684355, SLIDE = 170;  // one over 88 LEDs, from one light to the next, and how fast the light goes and the sheet
-constexpr int32_t SWAY = 1500, OFF_ = 11842, TURN = 1600;  // how far the sheet sways, and how far round the light is and sways from that
+constexpr int32_t PITCH = 745, DRIFT = 2684355, SLIDE = 170;  // one over 88 LEDs, from one light to the next, and how fast the lights go and the sheet
+constexpr int32_t SWAY = 1500, OFF_ = 11842, TURN = 1600;  // how far the sheet sways, and how far round the lights are and sway from that
 constexpr int32_t DARK = 130, SHADE = 166;  // how much of 256 a picture loses that is too fine, and how much a lens near its focus loses towards its sides and its lower end, 171 for all of it
 constexpr int32_t DOWN_ = 20, HELD = 50, UP_ = 130;  // a tap, in steps
-constexpr int32_t COPPER[18] = {0, 0, 0, 48, 15, 6, 110, 40, 14, 220, 110, 50, 255, 200, 150, 255, 248, 238}, ICE[18] = {0, 0, 0, 0, 15, 58, 0, 50, 120, 30, 130, 220, 150, 215, 250, 240, 250, 250};  // the two lights, from none to all. Half of one and half of the other added up stay under 255
+constexpr int32_t COPPER[18] = {0, 0, 0, 50, 24, 8, 122, 60, 14, 230, 126, 38, 255, 202, 134, 255, 244, 230}, GREEN[18] = {0, 0, 0, 0, 30, 22, 0, 86, 60, 20, 178, 120, 150, 230, 190, 236, 248, 240};  // the two lights, from none to all. Half of one and half of the other added up stay under 255
 constexpr int32_t LOW_[4] = {-256, 0, -256, -256}, HIGH_[4] = {256, 1024, 768, 256};
 
 float liftK = 0.0f, edgeK = 2.0f, curlK = 0.0f, shapeK = 0.06f;  // where the Lab opens them
@@ -84,13 +84,13 @@ void setup() {
   for (int32_t i = 0; i < 512; i++) {  // from no light to all of it
     const int32_t v = i * 5, j = (v >> 9) * 3, g = v & 511;
     for (int32_t z = 0; z < 2; z++) {
-      const int32_t* const c = (z ? ICE : COPPER) + j;
+      const int32_t* const c = (z ? GREEN : COPPER) + j;
       ink[i][z] = (uint32_t)((c[0] * (512 - g) + c[3] * g) >> 9) << 20 | (uint32_t)((c[1] * (512 - g) + c[4] * g) >> 9) << 10 | (uint32_t)((c[2] * (512 - g) + c[5] * g) >> 9);
     }
   }
   us_ = 0, slid = 0, age = 0, first = true, ask = false;
   for (int32_t i = 0; i < 4; i++) k_[i] = 0;
-  swell_ = 45056 + (int32_t)(esp_random() >> 19);  // it opens with a large lens lying low in the middle and the light just come up in it
+  swell_ = 45056 + (int32_t)(esp_random() >> 19);  // it opens with a large lens lying low in the middle and a light just come up in it
   way_ = (int32_t)(esp_random() >> 16);
   lean_ = (int32_t)(esp_random() >> 16);
   ph = (38200u + (esp_random() >> 19)) << 15;
@@ -123,7 +123,7 @@ void update(float dt, const InputFrame& input) {
 static int32_t far, high, rim, base, fold, cx, cy, wide, tall, iw, ih, strong, cr, sr, ax, ay, fine;
 // One lens, or a quarter of one where they are folded, and how far off it is
 struct Lens { uint32_t name, u, v; int32_t sx, sy, d, near, focus; };
-// Through a lens at a corner of the grid: where on the light it looks, and in one number how much of the light it takes in to either side and how bright that is
+// Through a lens at a corner of the grid: where on the lights it looks, and in one number how much of them it takes in to either side and how bright that is
 struct Look { uint32_t name, at, take; };
 static Look seen[2][17][4];  // the corners above and below the row of blocks being drawn, through up to four lenses each
 static int32_t held[2][17];
@@ -187,9 +187,9 @@ static void part(Part& o, uint32_t name, int32_t nx, int32_t ny) {
   o.take = a->take * 16, o.takeX = (b->take - a->take) * 4, o.takeY = (c->take - a->take) * 4, o.takeXY = e->take - b->take - c->take + a->take;
 }
 static inline void dot(int32_t x, int32_t y, uint32_t at, uint32_t take) {
-  const uint32_t mid = ((at >> 4) & 65535) + 32768, h = (take >> 4) & 32767, a = (mid - h) >> 6, b = (mid + h) >> 6, share = one_[b - a], dim = take >> 23, ice = (at >> 20) & 1;
+  const uint32_t mid = ((at >> 4) & 65535) + 32768, h = (take >> 4) & 32767, a = (mid - h) >> 6, b = (mid + h) >> 6, share = one_[b - a], dim = take >> 23, green = (at >> 20) & 1;
   const int32_t *const from = sum[a], *const to = sum[b];
-  const uint32_t c = ink[(((uint32_t)(to[0] - from[0]) * share >> 14) * dim) >> 16][ice] + ink[(((uint32_t)(to[1] - from[1]) * share >> 14) * dim) >> 16][ice ^ 1];
+  const uint32_t c = ink[(((uint32_t)(to[0] - from[0]) * share >> 14) * dim) >> 16][green] + ink[(((uint32_t)(to[1] - from[1]) * share >> 14) * dim) >> 16][green ^ 1];
   PFCanvas::setPixel(x, y, (uint8_t)(c >> 20), (uint8_t)(c >> 10), (uint8_t)c);
 }
 

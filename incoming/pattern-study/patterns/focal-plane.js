@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Focal Plane
 // Family:  lenslet
-// Idea:    One light, and in front of it a sheet of lenses set edge to edge. A lens that touches the light shows it as it is. Lifted off, it shows less and less of it larger and larger, until at its own focal length one point of the light fills all of it with one even colour. Past that the light comes back upside down and small, and the farther the lens goes the more of it fits in. The sheet is not flat. A slow swell goes through it, so at any moment some lenses lie near the light, some stand in focus and some are far off, and their pictures slide against the way the light moves
+// Idea:    Two lights, one copper and one the green that copper turns, one behind the other, and in front of them a sheet of lenses set edge to edge. A lens that touches the lights shows them as they are. Lifted off, it shows less and less of them larger and larger, until at its own focal length one point fills all of it. Past that they come back upside down and small, and the farther the lens goes the more of them fits in. The sheet is not flat. A slow swell goes through it, so at any moment some lenses show one edge of one light as large as they are and others a whole stack of both, and their pictures slide against the way the lights move
 // Author:  patternflow-lab
 // Date:    2026-12-29
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -10,26 +10,26 @@
 // ===============================
 // @matrix 64x128
 // @knobs Lift=-1..1, Edge=0..4, Curl=-1..3, Shape=-1..1
-// Buttons: K1 tap pushes the sheet down on to the light from the middle outwards, and it comes up again
+// Buttons: K1 tap pushes the sheet down on to the lights from the middle outwards, and it comes up again
 //
-// Knob 1: how far the sheet is held off the light. All the way down it lies on it and the light is one piece, warm and as large as the panel, in the middle some lenses are in focus and some are past it, and all the way up every lens has a whole small picture of its own
-// Knob 2: what happens where one lens meets the next. All the way down they are melted together and the light runs over from one to the other in drops, in the middle they are cut apart, and all the way up each is folded down its middle, so the light joins up again and runs over the panel in a net of ribbons
-// Knob 3: how the light behind the sheet is bent. At the opening it is nearly straight, down from there it bends away on both sides like a saddle, and up from there it closes round until all of it is rings
-// Knob 4: the shape of a lens. All the way down they are low slabs lying on one another, in the middle nearly square, and all the way up they are long reeds, and the light in them is drawn out into slashes
+// Knob 1: how far the sheet is held off the lights. All the way down it lies on them and they are two broad fields as large as the panel, a quarter of the way up the lenses are in focus and each is nearly one colour, and all the way up every lens has a whole small picture of its own
+// Knob 2: what happens where one lens meets the next. All the way down they are melted together and the light runs over from one to the other in drops, in the middle they are cut apart, and all the way up each is folded down its middle and across, so that what it shows is drawn in to a star
+// Knob 3: how the lights behind the sheet lie. All the way down they are straight bars and stand up, from there they swing round to lie down at the opening, then they bow until at three quarters they have closed into rings, and all the way up the rings burst open
+// Knob 4: the shape of a lens. All the way down they are low slabs lying on one another, in the middle nearly square, and all the way up they are long reeds, and the sheet turns under the hand as they grow
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, STEP = 16667; // sixty steps a second. An LED is 256
 const FAR = [492, 4300, 9400, 13200, 19000], SWELL = [3072, 3400, 2050, 1700, 900]; // K1's five stops, how far off the middle of the sheet is, 4096 for one focal length, and how high the swell goes, 4096 for the whole of that
 const RIM = [-4096, -900, 2458, 3000, 1600], BASE = [4096, 4096, 4096, 2600, 2700], FOLD = [0, 0, 0, 150, 288]; // K2's, how much stronger a lens is at its rim than in its middle, how strong it is there, and how far it is folded
-const ROUND = [120, 440, 1000, 1700, 2100], SADDLE = [120, 440, 1000, 1700, -1500], LINE = [330, 256, 190, 0, -120], AIM = [-15000, 0, 0, 3000, 12000]; // K3's, how the light is bent across and down, how much of it is straight, and how far round that lies, 65536 to a turn
+const ROUND = [120, 440, 1000, 1700, 2100], SADDLE = [120, 440, 1000, 1700, -1500], LINE = [330, 256, 190, 0, -120], AIM = [-15000, 0, 0, 3000, 12000]; // K3's, how the lights are bent across and down, how much of them is straight, and how far round that lies, 65536 to a turn
 const WIDE = [25856, 17152, 11264, 7168, 5632], TALL = [4608, 8704, 15360, 26624, 46080], TILT = [-1800, 900, 3650, 5600, 6800], ALONG = [360, 360, 360, 300, 220]; // K4's, how wide and tall a lens is, how far round the sheet is, and how strong a lens is along, 256 for as strong as K1 says
 const ACROSS = 200, BOW = 102; // how strong it is across, and how its rows are bowed
 const NEXT = 11474, ABOVE = 17732, BRICK = 26214; // how far on the swell is one lens over and one lens down, 65536 to a turn, and how far each file is set down from the last, 65536 for a whole lens
-const PITCH = 745, DRIFT = 2684355, SLIDE = 170; // one over 88 LEDs, from one light to the next, and how fast the light goes and the sheet
-const SWAY = 1500, OFF = 11842, TURN = 1600; // how far the sheet sways, and how far round the light is and sways from that
+const PITCH = 745, DRIFT = 2684355, SLIDE = 170; // one over 88 LEDs, from one light to the next, and how fast the lights go and the sheet
+const SWAY = 1500, OFF = 11842, TURN = 1600; // how far the sheet sways, and how far round the lights are and sway from that
 const DARK = 130, SHADE = 166; // how much of 256 a picture loses that is too fine, and how much a lens near its focus loses towards its sides and its lower end, 171 for all of it
 const DOWN = 20, HELD = 50, UP = 130; // a tap, in steps
-const COPPER = [0, 0, 0, 48, 15, 6, 110, 40, 14, 220, 110, 50, 255, 200, 150, 255, 248, 238], ICE = [0, 0, 0, 0, 15, 58, 0, 50, 120, 30, 130, 220, 150, 215, 250, 240, 250, 250]; // the two lights, from none to all. Half of one and half of the other added up stay under 255
+const COPPER = [0, 0, 0, 50, 24, 8, 122, 60, 14, 230, 126, 38, 255, 202, 134, 255, 244, 230], GREEN = [0, 0, 0, 0, 30, 22, 0, 86, 60, 20, 178, 120, 150, 230, 190, 236, 248, 240]; // the two lights, from none to all. Half of one and half of the other added up stay under 255
 const LOW = [-256, 0, -256, -256], HIGH = [256, 1024, 768, 256];
 const { imul, abs, min, max } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -51,10 +51,10 @@ export function setup(params) {
   }
   for (let i = 0; i < 512; i++) { // from no light to all of it
     const v = i * 5, j = (v >> 9) * 3, g = v & 511;
-    for (let z = 0; z < 3; z++) s.ink[i * 6 + z] = (COPPER[j + z] * (512 - g) + COPPER[j + 3 + z] * g) >> 9, s.ink[i * 6 + 3 + z] = (ICE[j + z] * (512 - g) + ICE[j + 3 + z] * g) >> 9;
+    for (let z = 0; z < 3; z++) s.ink[i * 6 + z] = (COPPER[j + z] * (512 - g) + COPPER[j + 3 + z] * g) >> 9, s.ink[i * 6 + 3 + z] = (GREEN[j + z] * (512 - g) + GREEN[j + 3 + z] * g) >> 9;
   }
   const some = () => Math.floor(Math.random() * 4294967296) >>> 16;
-  s.swell = 45056 + (some() >> 3), s.way = some(), s.lean = some(), s.ph = imul(38200 + (some() >> 3), 32768); // it opens with a large lens lying low in the middle and the light just come up in it
+  s.swell = 45056 + (some() >> 3), s.way = some(), s.lean = some(), s.ph = imul(38200 + (some() >> 3), 32768); // it opens with a large lens lying low in the middle and a light just come up in it
 }
 function step(s) {
   for (let i = 0; i < 4; i++) { const d = s.want[i] - s.k[i], most = (HIGH[i] - LOW[i]) >> 7; s.k[i] += clip(((d / 8) | 0) || Math.sign(d), -most, most); } // two seconds from end to end at the fastest, so that a hand going to and fro does not make it flash
@@ -97,7 +97,7 @@ function lens(s) {
   }
   return { i, j, sx: q & 1 ? 1 : -1, sy: q & 2 ? 1 : -1, d, focus: (max(0, min((d * 3) >> 1, 10240 - d)) * SHADE) >> 12 };
 }
-// Through that lens at a corner of the grid: where on the light it looks, how much of the light it takes in to either side, and how bright that is
+// Through that lens at a corner of the grid: where on the lights it looks, how much of them it takes in to either side, and how bright that is
 function look(s, l, n) {
   const { d } = l, px = (n % 17) * 1024 - 8064, py = ((n / 17) | 0) * 1024 - 16256;
   const X = ((s.cu[n] - (l.i << 16)) | 0) - 32768, Y = ((s.cv[n] + imul(l.i, BRICK) - (l.j << 16)) | 0) - 32768, X2 = ((X >> 2) * (X >> 2)) >> 11, Y2 = ((Y >> 2) * (Y >> 2)) >> 11, r = X2 + Y2; // 32768 from its middle to its rim
@@ -130,8 +130,8 @@ export function draw(display, params) {
         here.set(name, l);
       }
       const [at, h, dim] = l.on.map(([v, over, down, both]) => (v + imul(over, x) + imul(down, y) + imul(both, x * y)) >> 4);
-      const middle = (at & 65535) + 32768, from = (middle - h) >> 6, to = (middle + h) >> 6, share = one[to - from], ice = (at >> 16) & 1;
-      const a = (((imul(mid[to] - mid[from], share) >>> 14) * dim) >> 16) * 6 + ice * 3, b = (((imul(side[to] - side[from], share) >>> 14) * dim) >> 16) * 6 + 3 - ice * 3; // the mean of each light over what it takes in
+      const middle = (at & 65535) + 32768, from = (middle - h) >> 6, to = (middle + h) >> 6, share = one[to - from], green = (at >> 16) & 1;
+      const a = (((imul(mid[to] - mid[from], share) >>> 14) * dim) >> 16) * 6 + green * 3, b = (((imul(side[to] - side[from], share) >>> 14) * dim) >> 16) * 6 + 3 - green * 3; // the mean of each light over what it takes in
       display.setPixel(bx + x, by + y, ink[a] + ink[b], ink[a + 1] + ink[b + 1], ink[a + 2] + ink[b + 2]);
     }
   }
