@@ -39,7 +39,7 @@ constexpr int FRAME_H = 128;
 constexpr int32_t MOST = 10;  // the most slabs there can be
 constexpr int32_t CURVE = 393216, FULL = 1100;  // how soon more light stops looking brighter, and one more than the most light there is
 constexpr int32_t EDGE = 6;  // this near to the end of a slab, where it lies is worked out for every LED
-constexpr int32_t TWIST = 21000, BACK = 140;  // how far a slab is turned from the one above it with the knob in the middle, and how bright the backs get, out of 256
+constexpr int32_t TWIST = 12500, LINGER = 4600, BACK = 128;  // how far a slab is turned from the one above it with the knob in the middle, how much longer a lamp shines into the panel than off it, and how bright the backs get, out of 256
 constexpr uint32_t LIGHT[60] = {  // two lamps to each place of the knob: black, a glow, the colour, the same brighter, nearly white, and white
   0x000000, 0x2a0400, 0xb82a00, 0xff7a14, 0xfff0c8, 0xffffff, 0x000000, 0x00061e, 0x0038a8, 0x1e8cff, 0xdcf4ff, 0xffffff,
   0x000000, 0x200c00, 0xa05000, 0xffb428, 0xfff8d8, 0xffffff, 0x000000, 0x0a0024, 0x3a14a8, 0x7864ff, 0xece6ff, 0xffffff,
@@ -48,13 +48,13 @@ constexpr uint32_t LIGHT[60] = {  // two lamps to each place of the knob: black,
   0x000000, 0x101014, 0x4c4c54, 0xb4b0ac, 0xfffcf0, 0xffffff, 0x000000, 0x101014, 0x4c4c54, 0xb4b0ac, 0xfffcf0, 0xffffff,
 };
 constexpr int32_t AT[6] = {0, 52, 196, 392, 528, 1140};  // where on the way up each of them is
-constexpr int32_t SPACE_[5] = {2731, 2048, 1365, 1170, 1080};  // from one slab to the next
+constexpr int32_t SPACE_[5] = {2500, 1900, 1365, 1180, 1024};  // from one slab to the next
 constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256};
 
 float twistK = 0.0f, slabsK = 2.0f, facesK = 0.0f, lightK = 0.06f;  // where the Lab opens them
 
 struct Slab {  // where it is, how bright its two sides are, where it starts and how wide it is from the place in hand, and which of the others lie to one side of it
-  int32_t x1, y1, x2, y2, mid, front, back, a, w; uint32_t know, pos, rel; bool hue;
+  int32_t x1, y1, x2, y2, mid, len, front, back, a, w; uint32_t know, pos, rel; bool hue;
 };
 struct Seen { int32_t f, g, left; uint32_t sig, who; };  // where the two ends of a slab are from there, how much light its lamp gives, and which slabs hide it in what order
 static int16_t sin_[1024];
@@ -63,9 +63,10 @@ static uint32_t tint[2][FULL];
 static Slab slab[MOST];
 static Seen seen[2][17][MOST];
 static uint32_t sides[2][17], broad[2][17], close_[2][17];  // the lamps each corner sees, the slabs that look wide from it, and those that pass close by
-static int32_t at[MOST][16], wide[MOST][16], over[MOST][16];  // where a slab starts, how wide it is and how far to its bright side, from each of the LEDs in hand
-static uint32_t runs[MOST];  // which of the LEDs in hand a slab runs through
-static int32_t k_[4], want[4], us = 0, n_ = 0, lit = -1, flip = 0, far_ = 0, per = 0, len = 1;
+static int32_t at[MOST][16], wide[MOST][16];  // where a slab starts and how wide it is from each of the LEDs in hand
+static uint32_t from[16];  // which lamps each of them sees
+static int32_t across[16], share[16];  // which slab runs through it, and how much of the LED is on the side its middle is on
+static int32_t k_[4], want[4], us = 0, n_ = 0, lit = -1, flip = 0, far_ = 0, per = 0;
 static uint32_t turn = 0, off = 0, slow = 0;
 static bool first = true, fresh = true, low = false;
 static uint8_t* kept = nullptr;  // the picture, half of which is new in every frame
@@ -136,16 +137,19 @@ static int32_t place() {  // where the slabs are now, and which of them lie whol
   const int32_t twist = TWIST + ((k * (k < 0 ? TWIST : 32768 - TWIST)) >> 8) + ((sway * 1500) >> 14) * (k < 0 ? 256 + k : 256 - k) / 256;
   const int32_t h = d >> 1, reach = root(h * h + out * out) * 248 >> 8, part = (int32_t)(off & 1048575) >> 8, many = (2048 + d * 2) / d + 1;
   const uint32_t base = off >> 20;
-  len = reach * 2, n_ = 0;
+  const int32_t linger = -((LINGER * (256 - mag(k))) >> 8);  // a lamp hurries while it shines off the panel
+  n_ = 0;
   for (int32_t r = -many; r <= many; r++) {
     const int32_t p = r * 4096 - part, y = 2048 + ((p * d) >> 12), out_ = y < 0 ? -y : y - 4096;
-    if (out_ * 4 > d * 3 || n_ >= MOST) continue;
+    if (out_ * 2 > d || n_ >= MOST) continue;
     const bool e = (base + r) & 1;
-    const uint32_t a = (turn >> 8) + (uint32_t)((p * twist) >> 12);
-    const int32_t x = 1024 + (e ? out : -out), c = (sine(a + 16384) * reach) >> 14, v = (sine(a) * reach) >> 14, on = clip(300 - out_ * 800 / d, 0, 256);  // a slab goes dark while it leaves the panel
+    const uint32_t b = (turn >> 8) + (uint32_t)((p * twist) >> 12), a = b + (uint32_t)((sine(b - (e ? 16384 : 49152)) * linger) >> 14);
+    const int32_t size = (clip(256 - out_ * 512 / d, 0, 256) * reach) >> 8;  // a slab grows while it comes in and shrinks while it leaves
+    if (size < 32) continue;
+    const int32_t x = 1024 + (e ? out : -out), c = (sine(a + 16384) * size) >> 14, v = (sine(a) * size) >> 14;
     Slab& s = slab[n_++];
-    s.x1 = x - c, s.y1 = y - v, s.x2 = x + c, s.y2 = y + v, s.mid = y, s.hue = e;
-    s.front = e && k_[2] < 0 ? on * (256 + k_[2]) >> 8 : on, s.back = k_[2] > 0 ? (on * k_[2] >> 8) * BACK >> 8 : 0;
+    s.x1 = x - c, s.y1 = y - v, s.x2 = x + c, s.y2 = y + v, s.mid = y, s.len = size * 2, s.hue = e;
+    s.front = e && k_[2] < 0 ? 256 + k_[2] : 256, s.back = k_[2] > 0 ? (k_[2] * BACK) >> 8 : 0;
   }
   for (int32_t i = 0; i < n_; i++) {
     Slab& s = slab[i];
@@ -226,17 +230,16 @@ static uint32_t tip, cut;  // slabs that end near here, and slabs that lie acros
 static bool fine;  // whether all sixteen are looked at, or the five places half way between the corners
 constexpr int32_t HALF_X[5] = {2, 0, 2, 4, 2}, HALF_Y[5] = {0, 2, 2, 2, 4};
 static inline void half(int32_t o, int32_t a, int32_t b, int32_t c, int32_t* v) { v[0] = o + (a >> 1), v[1] = o + (b >> 1), v[2] = o + ((a + b + c) >> 2), v[3] = o + ((a + c) >> 1), v[4] = o + ((b + c) >> 1); }
-static uint32_t from[16];  // which lamps each of those places sees
 static void make(uint32_t need, uint32_t s0) {  // where slabs start and how wide they are, from each of those places
   const int32_t n = fine ? 16 : 5, whole = (1 << n) - 1;
-  for (int32_t e = 0; e < n; e++) from[e] = s0;
+  for (int32_t e = 0; e < n; e++) from[e] = s0, across[e] = -1;
   for (; need; need &= need - 1) {
     const int32_t j = __builtin_ctz(need);
     const bool lies = (cut >> j) & 1;
     const Slab& q = slab[j];
     const int32_t f0 = p_[0][j].f, g0 = p_[0][j].g;
     int32_t f[16], g[16];
-    uint32_t bits = 0, thin = 0;
+    uint32_t bits = 0;
     if ((tip >> j) & 1) for (int32_t e = 0; e < n; e++) {
       const int32_t x = (bx + (fine ? e & 3 : HALF_X[e])) * 32 + 16, y = (by + (fine ? e >> 2 : HALF_Y[e])) * 32 + 16;
       f[e] = angle(q.x1 - x, q.y1 - y), g[e] = angle(q.x2 - x, q.y2 - y);
@@ -253,53 +256,48 @@ static void make(uint32_t need, uint32_t s0) {  // where slabs start and how wid
     for (int32_t e = 0; e < n; e++) {
       const int32_t t = lies ? t0 + ((fine ? e & 3 : HALF_X[e]) * dx + (fine ? e >> 2 : HALF_Y[e]) * dy) * 32 : (int16_t)(g[e] - f[e]);
       const bool up = t > 0;
-      const int32_t z = (up ? g[e] - f[e] : f[e] - g[e]) & 65535;
-      over[j][e] = t, at[j][e] = up ? f[e] : g[e], wide[j][e] = z > 32768 ? (z > 49152 ? 0 : 32768) : z, bits |= (uint32_t)up << e;
-      if (lies && wide[j][e] > 16384 && mag(t) < len * 16) thin |= 1u << e;
+      const int32_t z = (up ? g[e] - f[e] : f[e] - g[e]) & 65535, w = z > 32768 ? (z > 49152 ? 0 : 32768) : z;
+      at[j][e] = up ? f[e] : g[e], wide[j][e] = w, bits |= (uint32_t)up << e;
+      if (lies && w > 16384 && mag(t) < q.len * 16) across[e] = j, share[e] = 128 + mag(t) * 8 / q.len;
     }
-    runs[j] = thin;
     if ((int32_t)bits != ((s0 >> j) & 1 ? whole : 0)) for (int32_t e = 0; e < n; e++) from[e] = (from[e] & ~(1u << j)) | ((bits >> e) & 1) << j;
   }
 }
-static int32_t sum[2][16];  // light of the two colours
-static inline int32_t share(int32_t j, int32_t e) { return 128 + over[j][e] * 8 / len; }  // how much of an LED slab j runs through is on its bright side
-static inline void set(uint32_t m, int32_t e) { for (; m; m &= m - 1) { const int32_t j = __builtin_ctz(m); slab[j].a = at[j][e], slab[j].w = wide[j][e]; } }
+static int32_t sum[2][16], past[2][16];  // light of the two colours, and the same from the other side of the slab that runs through the LED
 static void part(int32_t i, uint32_t near) {  // face i, where it changes among these sixteen which slabs hide it
   const Slab& s = slab[i];
   const int32_t n = fine ? 16 : 5;
-  uint32_t crossed = 0, was = from[0], in = before(i, was) & near;  // the LEDs another slab runs through, and those that stand before this one
-  for (uint32_t r = cut & near; r; r &= r - 1) crossed |= runs[__builtin_ctz(r)];
+  uint32_t was = from[0], in = before(i, was) & near;
   for (int32_t e = 0; e < n; e++) {
     const uint32_t side = from[e];
     if (side != was) was = side, in = before(i, side) & near;
-    const bool u = (side >> i) & 1, own = (runs[i] >> e) & 1;
-    int32_t front = u ? s.front : 0, back = u ? 0 : s.back;
-    if (own) { const int32_t c = share(i, e); front = s.front * c >> 8, back = s.back * (256 - c) >> 8; }
-    if (!(front | back)) continue;
-    const int32_t a = at[i][e], w = wide[i][e], fade = dims[i][fine ? e >> 2 : HALF_Y[e]];
-    int32_t v = w, l1 = 0, h1 = 0;
-    for (uint32_t r = in; r; r &= r - 1) {
-      const int32_t j = __builtin_ctz(r), c = (int16_t)(at[j][e] - a), z = c + wide[j][e];
-      if (z <= 0 || c >= w) continue;
-      const int32_t l = c > 0 ? c : 0, t = z < w ? z : w;
-      if (!h1) l1 = l, h1 = t;
-      else if (l <= h1 && l1 <= t) { if (l < l1) l1 = l; if (t > h1) h1 = t; }
-      else {  // two gaps or more, which is rare
-        set(in | 1u << i, e), v = clear(i, in), l1 = h1 = 0;
-        break;
+    const int32_t j = across[e], fade = dims[i][fine ? e >> 2 : HALF_Y[e]];
+    const bool u = (side >> i) & 1;
+    const int32_t shine = u ? s.front : s.back;
+    if (shine) {
+      const int32_t a = at[i][e], w = wide[i][e];
+      int32_t v = w, l1 = 0, h1 = 0;
+      for (uint32_t r = in; r; r &= r - 1) {
+        const int32_t j = __builtin_ctz(r), c = (int16_t)(at[j][e] - a), z = c + wide[j][e];
+        if (z <= 0 || c >= w) continue;
+        const int32_t l = c > 0 ? c : 0, t = z < w ? z : w;
+        if (!h1) l1 = l, h1 = t;
+        else if (l <= h1 && l1 <= t) { if (l < l1) l1 = l; if (t > h1) h1 = t; }
+        else {  // two gaps or more, which is rare
+          for (uint32_t m = in | 1u << i; m; m &= m - 1) { const int32_t q = __builtin_ctz(m); slab[q].a = at[q][e], slab[q].w = wide[q][e]; }
+          v = clear(i, in), l1 = h1 = 0;
+          break;
+        }
       }
+      sum[s.hue ^ u ^ true][e] += ((v - h1 + l1) * ((shine * fade) >> 8)) >> 8;
     }
-    v -= h1 - l1;
-    if (!own && (crossed >> e) & 1) {  // from the rest of the LED the light is what is seen from the other side of that slab
-      int32_t j = 0;
-      while (!((cut & near) >> j & 1 && (runs[j] >> e) & 1)) j++;
-      const uint32_t all = before(i, side ^ 1u << j) & near;
-      const int32_t c = (side >> j) & 1 ? share(j, e) : 256 - share(j, e);
-      set(all | 1u << i, e), slab[j].a = at[j][e] + wide[j][e], slab[j].w = 32768;
-      v = (v * c + clear(i, all) * (256 - c)) >> 8;
-    }
-    if (front) sum[s.hue][e] += (v * ((front * fade) >> 8)) >> 8;
-    if (back) sum[!s.hue][e] += (v * ((back * fade) >> 8)) >> 8;
+    if (j < 0) continue;
+    const uint32_t other = side ^ 1u << j, all = before(i, other) & near;
+    const bool p = (other >> i) & 1;
+    const int32_t glow = p ? s.front : s.back;
+    if (!glow) continue;
+    for (uint32_t m = all | 1u << i; m; m &= m - 1) { const int32_t q = __builtin_ctz(m); slab[q].a = at[q][e] + (q == j ? wide[q][e] : 0), slab[q].w = q == j ? 32768 : wide[q][e]; }
+    past[s.hue ^ p ^ true][e] += (clear(i, all) * ((glow * fade) >> 8)) >> 8;
   }
 }
 
@@ -320,10 +318,11 @@ static void light() {  // the colours, when the knob has moved
   }
 }
 
-static inline void put(int32_t x, int32_t y, int32_t u, int32_t v) {  // the light of both colours on one LED
-  uint32_t z = tint[0][u >> 6] + tint[1][v >> 6];
-  const uint32_t more = z & 0x10040100u;
-  z |= more - (more >> 8);
+static inline uint32_t ink(int32_t u, int32_t v) {  // the light of both colours, ten bits to each of red, green and blue
+  const uint32_t z = tint[0][u >> 6] + tint[1][v >> 6], more = z & 0x10040100u;
+  return z | (more - (more >> 8));
+}
+static inline void put(int32_t x, int32_t y, uint32_t z) {
   uint8_t* o = kept + (y * FRAME_W + x) * 3;
   o[0] = (uint8_t)(z >> 20), o[1] = (uint8_t)(z >> 10), o[2] = (uint8_t)z;
 }
@@ -366,7 +365,7 @@ static void paint() {  // the light on one half of the panel. The other half has
         const int32_t i = __builtin_ctz(m);
         const Slab& s = slab[i];
         const bool up = (s0 >> i) & 1, one = (same >> i) & 1;
-        if (one && !(up ? s.front : s.back)) continue;
+        if (one && !((cut >> i) & 1) && !(up ? s.front : s.back)) continue;
         const int32_t v0 = p_[0][i].left, v1 = p_[1][i].left, v2 = p_[2][i].left, v3 = p_[3][i].left;
         const uint32_t w = p_[0][i].who | p_[1][i].who | p_[2][i].who | p_[3][i].who;
         const uint32_t in = (tip | cut) & (before(i, s0) | ~same) & ~(1u << i);  // those of them that may stand before this lamp
@@ -381,6 +380,7 @@ static void paint() {  // the light on one half of the panel. The other half has
       if (!some && !(v[0][0] | v[0][1] | v[0][2] | v[0][3] | v[1][0] | v[1][1] | v[1][2] | v[1][3])) continue;  // nothing shines here
       if (some) {
         make(need | some, s0), memset(sum, 0, sizeof(sum));
+        if (fine) memset(past, 0, sizeof(past));
         for (uint32_t m = some; m; m &= m - 1) { const int32_t i = __builtin_ctz(m); part(i, who_[i]); }
       }
       if (some && !fine) {  // the corners have it all already, and between them the rest of the light is even
@@ -395,17 +395,25 @@ static void paint() {  // the light on one half of the panel. The other half has
         const int32_t S[9] = {a[0], s[0], a[1], s[1], s[2], s[3], a[2], s[4], a[3]}, T[9] = {b[0], t[0], b[1], t[1], t[2], t[3], b[2], t[4], b[3]};
         for (int32_t q = 0; q < 4; q++) {
           const int32_t o = q + (q >> 1), x = bx + (q & 1) * 2, y = by + (q >> 1) * 2;
-          put(x, y, S[o], T[o]), put(x + 1, y, (S[o] + S[o + 1]) >> 1, (T[o] + T[o + 1]) >> 1);
-          put(x, y + 1, (S[o] + S[o + 3]) >> 1, (T[o] + T[o + 3]) >> 1), put(x + 1, y + 1, (S[o] + S[o + 1] + S[o + 3] + S[o + 4]) >> 2, (T[o] + T[o + 1] + T[o + 3] + T[o + 4]) >> 2);
+          put(x, y, ink(S[o], T[o])), put(x + 1, y, ink((S[o] + S[o + 1]) >> 1, (T[o] + T[o + 1]) >> 1));
+          put(x, y + 1, ink((S[o] + S[o + 3]) >> 1, (T[o] + T[o + 3]) >> 1)), put(x + 1, y + 1, ink((S[o] + S[o + 1] + S[o + 3] + S[o + 4]) >> 2, (T[o] + T[o + 1] + T[o + 3] + T[o + 4]) >> 2));
         }
         continue;
       }
-      const int32_t *a = v[0], *b = v[1], *s = sum[0], *t = sum[1];
+      const int32_t *a = v[0], *b = v[1];
       for (int32_t r = 0; r < 4; r++) {
         int32_t u = 4 * (a[0] * (4 - r) + a[2] * r), w = 4 * (b[0] * (4 - r) + b[2] * r);
         const int32_t du = (a[1] - a[0]) * (4 - r) + (a[3] - a[2]) * r, dw = (b[1] - b[0]) * (4 - r) + (b[3] - b[2]) * r;
-        if (some) for (int32_t c = 0; c < 4; c++, u += du, w += dw) put(bx + c, by + r, (u >> 4) + *s++, (w >> 4) + *t++);
-        else for (int32_t c = 0; c < 4; c++, u += du, w += dw) put(bx + c, by + r, u >> 4, w >> 4);
+        if (!some) for (int32_t c = 0; c < 4; c++, u += du, w += dw) put(bx + c, by + r, ink(u >> 4, w >> 4));
+        else for (int32_t c = 0; c < 4; c++, u += du, w += dw) {
+          const int32_t e = r * 4 + c;
+          uint32_t z = ink((u >> 4) + sum[0][e], (w >> 4) + sum[1][e]);
+          if (across[e] >= 0) {  // a slab runs through this LED, and it shows both sides
+            const uint32_t q = ink((u >> 4) + past[0][e], (w >> 4) + past[1][e]), g = (uint32_t)share[e], k = 256 - g;
+            z = ((z >> 20 & 255) * g + (q >> 20 & 255) * k) >> 8 << 20 | ((z >> 10 & 255) * g + (q >> 10 & 255) * k) >> 8 << 10 | ((z & 255) * g + (q & 255) * k) >> 8;
+          }
+          put(bx + c, by + r, z);
+        }
       }
     }
   }
