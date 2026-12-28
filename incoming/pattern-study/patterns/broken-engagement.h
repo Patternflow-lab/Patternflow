@@ -33,7 +33,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, Q_ = 16384, CX = 2016, CY = 4064, EYE = 130 * 64;  // a tick is in microseconds, 60 a second; a quarter turn, which is also 1 in the tables; the middle of the panel and how far off the eye is, 64ths of an LED
-constexpr int32_t HIT = 112, SNAP = 154, NEXT = 262, LEAVE = 274, GONE = 60, PAIRS = 3;  // ticks of a pair's life: they meet, they snap, the next two set out, the pieces leave, and how long that takes them. And how many pairs there can be
+constexpr int32_t HIT = 112, SNAP = 154, NEXT = 288, LEAVE = 290, GONE = 64, POP = 16, PAIRS = 3;  // ticks of a pair's life: they meet, they snap, the next two set out, the pieces leave, when the last of them is off the paper too, and how long the pieces take. And how many pairs there can be
 constexpr int32_t MANY[5] = {3, 4, 6, 8, 11}, MORE[4] = {0, -2, 1, -1};  // pieces, at each stop of the second knob, and how many more one crash after another makes
 constexpr int32_t LEVEL = 417, ABOVE = 15645, COMING = 4000, VIEW[4] = {6000, 9600, 5200, 8800};  // where the eye is, from level with them to straight above: at each end of the first knob, while they come, and when they snap, by turns
 constexpr int32_t LONG_ = 256;
@@ -47,6 +47,8 @@ constexpr uint32_t PAINT[LOOKS * 4] = {  // the paper, the two inks, and the one
   0x004838, 0xff7040, 0xf0e8ff, 0xffc820,
   0x0c2c90, 0xff58a0, 0x30e0b0, 0xfff4c8,
 };
+constexpr uint32_t SWELL[LOOKS] = {0x2438a8, 0x481468, 0x801840, 0x087058, 0x1c48c0};  // what the crash leaves running across the paper
+constexpr int32_t SWELLS = 5;
 
 float tiltK = 0.0f, piecesK = 2.0f, bodyK = 0.0f, inksK = 0.06f;  // where the Lab opens them
 
@@ -84,13 +86,13 @@ static void launch(bool fast, int32_t t) {  // sends the next two on their way
 }
 static void step() {
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d >> 3; k_[i] += e ? e : d > 0 ? 1 : 0; }
-  for (Pair& p : pair_) if (p.on) { p.t += p.fast && p.t < HIT ? 2 : 1; if (p.t - p.go >= GONE) p.on = false; }
+  for (Pair& p : pair_) if (p.on) { p.t += p.t < (p.fast ? HIT : 48) ? 2 : 1; if (p.t - p.go >= GONE) p.on = false; }
   Pair& p = pair_[last_];
   if (tapped && p.t < HIT - 8) p.fast = true, tapped = false;  // they are on their way, and run the rest of it
   else if (tapped && p.t >= SNAP + 46) {  // the pieces make room for the next two
     for (Pair& o : pair_) if (o.on) o.go = least(o.go, most_(o.t, SNAP));
     launch(true, 34), tapped = false;
-  } else if (p.t >= NEXT) launch(false, 0);
+  } else if (p.t >= NEXT) launch(false, 14);
 }
 
 void setup() {
@@ -111,7 +113,7 @@ void update(float dt, const InputFrame& input) {
   }
   if (first) {  // it opens with the first two well on their way
     for (int32_t i = 0; i < 4; i++) k_[i] = want[i];
-    launch(false, HIT - 44), first = false;
+    launch(false, HIT - 10), first = false;
   }
   if (input.btnPressed[0]) tapped = true;
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
@@ -143,7 +145,7 @@ static void stroke(uint8_t* sheet, uint8_t* off, Spot& p, const Spot& q, bool la
   const int32_t wide = most_(a.r, q.r), dx = q.x - a.x, dy = q.y - a.y;
   const bool seen = wide >= 34 && least(a.x, q.x) <= W_ * 64 + wide && most_(a.x, q.x) >= -wide && least(a.y, q.y) <= H_ * 64 + wide && most_(a.y, q.y) >= -wide;
   const int32_t far = most_(mag(dx), mag(dy)) + (least(mag(dx), mag(dy)) >> 1), room = wide * step;
-  if (seen && !last && far * far < room >> 3) return;
+  if (seen && !last && far * far < wide * 10) return;
   p = q;
   if (!seen) return;
   const int32_t one = root(room), n = clip((far + (one >> 1)) / one, 1, 24);
@@ -178,13 +180,13 @@ static void crash(const Pair& p, bool bare) {  // bare if there is no ink on the
   // the pieces: how far out they are, and half their width and height, which take turns to be the larger
   const int32_t reach = R * 12868 / 4096 / n, r0 = (reach * 3031) >> 12, wob = (((fade[1][U] * cosine(u * least(1400, 500000 / r0 + 380))) >> 14) * 1230) >> 12, big = 5120 - (fade[2][U] >> 2);
   const int32_t rho = R + 330 - ((330 * ((fade[0][U] * cosine(u * 700)) >> 14)) >> 12) + (u * 10 >> 4) + (v * v >> 3);
-  const int32_t slim = clip((GONE - v) * 4096 / 56, 0, 4096), small = (slim * slim) >> 12;  // leaving, they close up into beads
+  const int32_t slim = most_(0, POP - v) * 4096 / POP, small = (slim * slim) >> 12;  // leaving, they close up into beads
   const int32_t w = t > SNAP ? 32 + (((((r0 * (4096 + wob)) >> 12) * big) >> 12) * small >> 12) : reach, h0 = (high * 6554) >> 12;
   const int32_t h = (h0 + (((((((r0 * (4096 - wob)) >> 12) * big) >> 12) - h0) * ease(u, 15)) >> 12)) * small >> 12;
   const int32_t girth = 346 + ((k_[2] * (k_[2] < 0 ? 190 : 170)) >> 8);
   const int32_t tube = (((girth * c + least((girth * most_(3200, r0 * 5)) >> 12, (r0 * 2294) >> 12) * b) >> 12) * slim) >> 12;
   // they are small and far until both of them fit, and as near as they can be with all of it on the panel, whichever way the panel is held
-  const int32_t near = least(least(6500, 4096 * Q_ / most_(1, across)), most_(3100, 2000 * 4096 / (((R * sa + high * ca) >> 14) + tube))), wide = most_((((R + 330 + u) * sa >> 14) * 4600 >> 12) + r0, (r0 * 13 >> 3) + tube), whole = least(2000 * 4096 / wide, 3900 * 4096 / (R + 330 + u + r0));
+  const int32_t near = least(least(6100, 4096 * Q_ / most_(1, across)), most_(3300, 2000 * 4096 / (((R * sa + high * ca) >> 14) + tube))), wide = most_((((R + 330 + u) * sa >> 14) * 4600 >> 12) + r0, (r0 * 13 >> 3) + tube), whole = least(2000 * 4096 / wide, 3450 * 4096 / (R + 330 + u + r0));
   i_.zoom = near + (((whole - near) * ease(t - HIT - 30, 48)) >> 12);
   const int32_t fold = (((12516 * ease(eye - 6884, 5736)) >> 12) * ease(u, 54)) >> 12, co = cosine(fold), so = sine(fold), bow = w * w / (2 * rho) * fade[3][U] >> 12;  // seen from above they lie back like petals
   // One arc of the upper ring and one of the lower, x out, y along and z up. Every piece has the same two, turned.
@@ -213,7 +215,7 @@ static void crash(const Pair& p, bool bare) {  // bare if there is no ink on the
   const auto body = [&](int32_t l, int32_t o) {  // one arc, over whatever is behind it
     const int32_t th = p.turn + (l * 2 + 1) * 32768 / n, ct = cosine(th), st = sine(th);
     Spot q = {NONE, 0, 0};
-    for (int32_t i = 0; i <= m; i++) on(o ? lower : upper, bare ? nullptr : o ? upper : lower, q, see(i_, mid[o][i][0], mid[o][i][1], mid[o][i][2], plump[i], ct, st), i == m, 80);
+    for (int32_t i = 0; i <= m; i++) on(o ? lower : upper, bare ? nullptr : o ? upper : lower, q, see(i_, mid[o][i][0], mid[o][i][1], mid[o][i][2], plump[i], ct, st), i == m, 116);
   };
   const auto stripes = [&](int32_t l, int32_t o) {  // the stripes are printed on it in the other ink
     const int32_t th = p.turn + (l * 2 + 1) * 32768 / n, ct = cosine(th), st = sine(th);
@@ -221,7 +223,7 @@ static void crash(const Pair& p, bool bare) {  // bare if there is no ink on the
       Spot q = {NONE, 0, 0};
       for (int32_t i = 0; i <= m; i++) {
         const int32_t *const at = mid[o][i], *const e = rim[o][i][j], deep = (plump[i] * 3400) >> 12, front = (e[2] * sa - ((e[0] * st + e[1] * ct) >> 14) * ca) >> 14;  // how much of it faces the eye
-        on(o ? upper : lower, nullptr, q, see(i_, at[0] + ((e[0] * deep) >> 14), at[1] + ((e[1] * deep) >> 14), at[2] + ((e[2] * deep) >> 14), front > 0 ? (slip[i] * front) >> 14 : 0, ct, st), i == m, 120);
+        on(o ? upper : lower, nullptr, q, see(i_, at[0] + ((e[0] * deep) >> 14), at[1] + ((e[1] * deep) >> 14), at[2] + ((e[2] * deep) >> 14), front > 0 ? (slip[i] * front) >> 14 : 0, ct, st), i == m, 130);
       }
     }
   };
@@ -254,20 +256,44 @@ static inline uint32_t mix(uint32_t a, uint32_t b, uint32_t f) {  // f of 256 of
   return ((((a & 0xff00ffu) * g + (b & 0xff00ffu) * f) >> 8) & 0xff00ffu) | ((((a & 0xff00u) * g + (b & 0xff00u) * f) >> 8) & 0xff00u);
 }
 
+static inline int32_t follow(int32_t& v, int32_t most) {  // the last whole number up to 63 whose square is under most, from what it was a row ago
+  while (v >= 0 && v * v >= most) v--;
+  while (v < 63 && (v + 1) * (v + 1) < most) v++;
+  return v;
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t at = k_[3] * 4, look = at >> 8, edge = clip((at & 255) - 64, 0, 128);  // the rows that have the next inks already
   memset(ink, 0, sizeof ink);
   bool bare = true;
-  for (const Pair& p : pair_) if (p.on) crash(p, bare), bare = false;
+  int32_t runs[PAIRS * SWELLS][2], many = 0;
+  for (int32_t i = 1; i <= PAIRS; i++) {  // the newest is in front
+    const Pair& p = pair_[(last_ + i) % PAIRS];
+    if (!p.on) continue;
+    if (p.t - p.go < POP) crash(p, bare), bare = false;
+    for (int32_t j = 0; j < SWELLS; j++) {  // rings on the paper, from half an LED to the next
+      const int32_t age = p.t - SNAP - j * 24, r = (age * 5) >> 2, wide = most_(3, 11 - (age >> 4)) * least(POP, GONE + p.go - p.t) / POP;
+      if (age > 0 && wide > 0 && r < 146) runs[many][0] = r > wide ? (r - wide) * (r - wide) : 0, runs[many++][1] = (r + wide) * (r + wide);
+    }
+  }
+  int32_t ends[PAIRS * SWELLS][2] = {};
   const uint8_t *one = ink[0], *two = ink[1];
   for (int32_t y = 0; y < H_; y++) {
-    const uint32_t *const o = PAINT + least(LOOKS - 1, look + (y < edge ? 1 : 0)) * 4, paper = o[0], ink1 = o[1], ink2 = o[2], both = o[3];
+    const int32_t l = least(LOOKS - 1, look + (y < edge ? 1 : 0)), up = (y * 2 - 127) * (y * 2 - 127);
+    const uint32_t *const o = PAINT + l * 4, ink1 = o[1], ink2 = o[2], both = o[3];
+    uint32_t back[W_];
+    for (uint32_t& p : back) p = o[0];
+    for (int32_t j = 0; j < many; j++) if (runs[j][1] > up) {
+      const int32_t to = follow(ends[j][1], runs[j][1] - up), from = follow(ends[j][0], runs[j][0] - up) + 1;
+      for (int32_t d = from | 1; d <= to; d += 2) back[(63 + d) >> 1] = back[(63 - d) >> 1] = SWELL[l];
+    }
     for (int32_t x = 0; x < W_; x++, one++, two++) {
       const uint32_t a = *one, b = *two;
       uint32_t c;
-      if (((a + 1) & 255) < 2 && ((b + 1) & 255) < 2) c = o[(a & 1) + (b & 2)];  // most LEDs have all of an ink or nothing
-      else c = mix(mix(paper, ink1, a + (a >> 7)), mix(ink2, both, a + (a >> 7)), b + (b >> 7));
+      if (!(a | b)) c = back[x];
+      else if (((a + 1) & 255) < 2 && ((b + 1) & 255) < 2) c = o[(a & 1) + (b & 2)];  // most LEDs have all of an ink or nothing
+      else c = mix(mix(back[x], ink1, a + (a >> 7)), mix(ink2, both, a + (a >> 7)), b + (b >> 7));
       PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
     }
   }

@@ -13,7 +13,7 @@
 // Buttons: K1 tap brings the next two together now
 //
 // Knob 1: how far you are leaning over them, from level with the crash to straight above it
-// Knob 2: how many pieces the two of them break into, from three to eleven
+// Knob 2: how many pieces the two of them break into, from three to eleven. They bulge in as many places on the way in
 // Knob 3: how fat the rings are, from a wire hoop to a swimming ring with hardly a hole
 // Knob 4: the inks and the paper. New ones are pulled down over the old like a blind
 //
@@ -26,7 +26,7 @@
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, TICK = 16667, Q = 16384, CX = 2016, CY = 4064, EYE = 130 * 64; // a tick is in microseconds, 60 a second; a quarter turn, which is also 1 in the tables; the middle of the panel and how far off the eye is, 64ths of an LED
-const HIT = 112, SNAP = 154, NEXT = 262, LEAVE = 274, GONE = 60, PAIRS = 3; // ticks of a pair's life: they meet, they snap, the next two set out, the pieces leave, and how long that takes them. And how many pairs there can be
+const HIT = 112, SNAP = 154, NEXT = 288, LEAVE = 290, GONE = 64, POP = 16, PAIRS = 3; // ticks of a pair's life: they meet, they snap, the next two set out, the pieces leave, when the last of them is off the paper too, and how long the pieces take. And how many pairs there can be
 const MANY = [3, 4, 6, 8, 11], MORE = [0, -2, 1, -1]; // pieces, at each stop of the second knob, and how many more one crash after another makes
 const LEVEL = 417, ABOVE = 15645, COMING = 4000, VIEW = [6000, 9600, 5200, 8800]; // where the eye is, from level with them to straight above: at each end of the first knob, while they come, and when they snap, by turns
 const FADES = [4227, 760, 1618, 3196], LONG = 256; // how much of what is left goes each tick, 65536ths
@@ -37,6 +37,7 @@ const LOOKS = 5, PAINT = [ // the paper, the two inks, and the one over the othe
   0x004838, 0xff7040, 0xf0e8ff, 0xffc820,
   0x0c2c90, 0xff58a0, 0x30e0b0, 0xfff4c8,
 ];
+const SWELL = [0x2438a8, 0x481468, 0x801840, 0x087058, 0x1c48c0], SWELLS = 5; // what the crash leaves running across the paper
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
@@ -64,20 +65,20 @@ function launch(s, fast, t) { // sends the next two on their way
 function step(s) {
   const { k, pair } = s;
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 3 || (d > 0 ? 1 : 0); }
-  for (const p of pair) if (p.on) { p.t += p.fast && p.t < HIT ? 2 : 1; if (p.t - p.go >= GONE) p.on = 0; }
+  for (const p of pair) if (p.on) { p.t += p.t < (p.fast ? HIT : 48) ? 2 : 1; if (p.t - p.go >= GONE) p.on = 0; }
   const p = pair[s.last];
   if (s.tapped && p.t < HIT - 8) p.fast = 1, s.tapped = 0; // they are on their way, and run the rest of it
   else if (s.tapped && p.t >= SNAP + 46) { // the pieces make room for the next two
     for (const o of pair) if (o.on) o.go = Math.min(o.go, Math.max(o.t, SNAP));
     launch(s, 1, 34), s.tapped = 0;
-  } else if (p.t >= NEXT) launch(s, 0, 0);
+  } else if (p.t >= NEXT) launch(s, 0, 14);
 }
 export function setup(params) { params.st = newState(); }
 export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]);
-  if (s.first) s.k.set(s.want), launch(s, 0, HIT - 44), s.first = 0; // it opens with the first two well on their way
+  if (s.first) s.k.set(s.want), launch(s, 0, HIT - 10), s.first = 0; // it opens with the first two well on their way
   if (input && input.btnPressed && input.btnPressed[0]) s.tapped = 1;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) s.acc -= TICK, step(s);
@@ -100,7 +101,7 @@ function stroke(ink, off, p, x, y, r, last, step) {
   const seen = wide >= 34 && Math.min(x0, x) <= W * 64 + wide && Math.max(x0, x) >= -wide && Math.min(y0, y) <= H * 64 + wide && Math.max(y0, y) >= -wide;
   const far = Math.max(Math.abs(dx), Math.abs(dy)) + (Math.min(Math.abs(dx), Math.abs(dy)) >> 1);
   const room = wide * step;
-  if (seen && !last && far * far < room >> 3) return;
+  if (seen && !last && far * far < wide * 10) return;
   p[0] = x, p[1] = y, p[2] = r;
   if (!seen) return;
   const one = root(room), n = clip(div(far + (one >> 1), one), 1, 24);
@@ -123,13 +124,13 @@ function crash(s, p) {
   // the pieces: how far out they are, and half their width and height, which take turns to be the larger
   const reach = div(div(R * 12868, 4096), n), r0 = (reach * 3031) >> 12, wob = (((fade[1][U] * cosine(s, u * Math.min(1400, div(500000, r0) + 380))) >> 14) * 1230) >> 12, big = 5120 - (fade[2][U] >> 2);
   const rho = R + 330 - ((330 * ((fade[0][U] * cosine(s, u * 700)) >> 14)) >> 12) + (u * 10 >> 4) + (v * v >> 3);
-  const slim = clip(div((GONE - v) * 4096, 56), 0, 4096), small = (slim * slim) >> 12; // leaving, they close up into beads
+  const slim = div(Math.max(0, POP - v) * 4096, POP), small = (slim * slim) >> 12; // leaving, they close up into beads
   const w = t > SNAP ? 32 + (((((r0 * (4096 + wob)) >> 12) * big) >> 12) * small >> 12) : reach, h0 = (high * 6554) >> 12;
   const h = (h0 + (((((((r0 * (4096 - wob)) >> 12) * big) >> 12) - h0) * ease(u, 15)) >> 12)) * small >> 12;
   const girth = 346 + ((k[2] * (k[2] < 0 ? 190 : 170)) >> 8);
   const tube = (((girth * c + Math.min((girth * Math.max(3200, r0 * 5)) >> 12, (r0 * 2294) >> 12) * b) >> 12) * slim) >> 12;
   // they are small and far until both of them fit, and as near as they can be with all of it on the panel, whichever way the panel is held
-  const near = Math.min(6500, div(4096 * Q, Math.max(1, across)), Math.max(3100, div(2000 * 4096, ((R * sa + high * ca) >> 14) + tube))), wide = Math.max((((R + 330 + u) * sa >> 14) * 4600 >> 12) + r0, (r0 * 13 >> 3) + tube), whole = Math.min(div(2000 * 4096, wide), div(3900 * 4096, R + 330 + u + r0)), zoom = near + (((whole - near) * ease(t - HIT - 30, 48)) >> 12);
+  const near = Math.min(6100, div(4096 * Q, Math.max(1, across)), Math.max(3300, div(2000 * 4096, ((R * sa + high * ca) >> 14) + tube))), wide = Math.max((((R + 330 + u) * sa >> 14) * 4600 >> 12) + r0, (r0 * 13 >> 3) + tube), whole = Math.min(div(2000 * 4096, wide), div(3450 * 4096, R + 330 + u + r0)), zoom = near + (((whole - near) * ease(t - HIT - 30, 48)) >> 12);
   const fold = (((12516 * ease(eye - 6884, 5736)) >> 12) * ease(u, 54)) >> 12, co = cosine(s, fold), so = sine(s, fold), bow = div(w * w, 2 * rho) * fade[3][U] >> 12; // seen from above they lie back like petals
   const see = (x, y, z, r, ct, st) => { // what is x out, y along and z up from the middle of the crash, turned by ct and st, where the eye sees it
     const e = (x * ct - y * st) >> 14, f = (x * st + y * ct) >> 14, up = (z * ca + f * sa) >> 14, far = EYE + ((f * ca - z * sa) >> 14), near = far < 2400 ? 20000 : div(zoom * EYE, far);
@@ -137,7 +138,7 @@ function crash(s, p) {
     eyes[0] = CX + ((((e * cl - up * sl) >> 14) * near) >> 12), eyes[1] = CY - ((((up * cl + e * sl) >> 14) * near) >> 12), eyes[2] = (r * near) >> 12;
   };
   const go = (sheet, off, q, last) => {
-    if (eyes[0] !== NONE && q[0] !== NONE) { stroke(ink[sheet], off ? ink[1 - sheet] : null, q, eyes[0], eyes[1], eyes[2], last, off ? 80 : 120); return; }
+    if (eyes[0] !== NONE && q[0] !== NONE) { stroke(ink[sheet], off ? ink[1 - sheet] : null, q, eyes[0], eyes[1], eyes[2], last, off ? 116 : 130); return; }
     q[0] = eyes[0], q[1] = eyes[1], q[2] = eyes[2];
     if (q[0] !== NONE) disc(ink[sheet], q[0], q[1], q[2], off ? ink[1 - sheet] : null);
   };
@@ -207,11 +208,23 @@ const mix = (a, b, f) => { // f of 256 of the way from a to b
 export function draw(display, params) {
   const s = params.st, [one, two] = s.ink, at = s.k[3] * 4, look = at >> 8, edge = clip((at & 255) - 64, 0, 128); // the rows that have the next inks already
   one.fill(0), two.fill(0);
-  for (const p of s.pair) if (p.on) crash(s, p);
+  const runs = [];
+  for (let i = 1; i <= PAIRS; i++) { // the newest is in front
+    const p = s.pair[(s.last + i) % PAIRS];
+    if (!p.on) continue;
+    if (p.t - p.go < POP) crash(s, p);
+    for (let j = 0; j < SWELLS; j++) { // rings on the paper, from half an LED to the next
+      const age = p.t - SNAP - j * 24, r = (age * 5) >> 2, wide = div(Math.max(3, 11 - (age >> 4)) * Math.min(POP, GONE + p.go - p.t), POP);
+      if (age > 0 && wide > 0 && r < 146) runs.push(r > wide ? (r - wide) * (r - wide) : 0, (r + wide) * (r + wide));
+    }
+  }
   for (let y = 0, i = 0; y < H; y++) {
-    const o = Math.min(LOOKS - 1, look + (y < edge ? 1 : 0)) * 4, paper = PAINT[o], first = PAINT[o + 1], second = PAINT[o + 2], both = PAINT[o + 3];
+    const l = Math.min(LOOKS - 1, look + (y < edge ? 1 : 0)), o = l * 4, first = PAINT[o + 1], second = PAINT[o + 2], both = PAINT[o + 3];
     for (let x = 0; x < W; x++, i++) {
-      const a = one[i], b = two[i], c = a | b ? mix(mix(paper, first, a + (a >> 7)), mix(second, both, a + (a >> 7)), b + (b >> 7)) : paper;
+      const a = one[i], b = two[i], d = (x * 2 - 63) * (x * 2 - 63) + (y * 2 - 127) * (y * 2 - 127);
+      let paper = PAINT[o];
+      for (let j = 0; j < runs.length; j += 2) if (d >= runs[j] && d < runs[j + 1]) paper = SWELL[l];
+      const c = a | b ? mix(mix(paper, first, a + (a >> 7)), mix(second, both, a + (a >> 7)), b + (b >> 7)) : paper;
       display.setPixel(x, y, c >>> 16, (c >>> 8) & 255, c & 255);
     }
   }
