@@ -17,7 +17,7 @@
 //
 // Only the knobs are floats, and libm is never called. The tile of grain and
 // the room setup() makes it in are 28 KB of PFMem, taken once. What is read
-// for every LED stays in fast memory, 23 KB with the tables.
+// for every LED stays in fast memory, 28 KB with the tables.
 
 #pragma once
 #include <Arduino.h>
@@ -31,29 +31,29 @@
 
 namespace Damping {
 const char* NAME = "Damping";
-const char* const KNOB_LABELS[4] = {"Shake", "Pitch", "Shear", "Tint"};
+const char* const KNOB_LABELS[4] = {"Shake", "Pitch", "Lean", "Tint"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, T_ = 64, R_ = 15, S_ = 2 * R_ + 1, GX = 17, GY = 33;  // the grain's tile, the pupil's radius, and the points the swing is worked out at, one every 4 LEDs
-constexpr uint8_t INK[5][45] = {  // the light of a grain from nothing to full, for an LED that stands still, one that swings some and one that swings far
-  {0, 0, 8, 0, 20, 90, 40, 120, 255, 190, 230, 255, 255, 255, 255, 0, 0, 30, 40, 10, 150, 150, 60, 235, 240, 170, 255, 255, 250, 255, 20, 0, 30, 150, 10, 90, 255, 118, 92, 255, 190, 150, 255, 250, 235},
-  {0, 2, 6, 0, 50, 60, 0, 170, 160, 190, 255, 230, 255, 255, 255, 0, 8, 40, 0, 50, 150, 30, 130, 240, 170, 225, 255, 255, 255, 255, 8, 0, 40, 50, 10, 140, 120, 70, 240, 210, 190, 255, 255, 255, 255},
-  {6, 0, 0, 90, 10, 0, 240, 70, 10, 255, 200, 90, 255, 255, 230, 20, 0, 10, 140, 0, 50, 250, 40, 90, 255, 160, 150, 255, 250, 240, 10, 0, 40, 70, 0, 130, 180, 40, 200, 250, 150, 230, 255, 245, 255},
-  {0, 2, 10, 10, 30, 80, 50, 110, 180, 180, 215, 240, 255, 255, 255, 0, 14, 24, 0, 70, 90, 60, 165, 160, 210, 240, 200, 255, 255, 245, 24, 8, 0, 130, 50, 0, 250, 160, 40, 255, 225, 140, 255, 252, 230},
-  {0, 0, 2, 22, 24, 34, 100, 108, 130, 210, 218, 232, 255, 255, 255, 4, 4, 10, 34, 38, 60, 120, 130, 165, 215, 222, 240, 255, 255, 255, 8, 8, 16, 50, 54, 80, 150, 158, 190, 225, 230, 245, 255, 255, 255},
+constexpr uint8_t INK[5][75] = {  // five lights in five steps each: far out on one side, near it, on the still line, near the other side, far out there
+  {60, 14, 0, 170, 60, 16, 255, 112, 44, 255, 190, 110, 255, 240, 200, 40, 6, 20, 130, 34, 50, 240, 120, 100, 255, 205, 160, 255, 248, 225, 4, 0, 12, 26, 14, 50, 160, 136, 170, 246, 232, 230, 255, 252, 245, 12, 0, 44, 44, 22, 120, 110, 90, 220, 200, 185, 250, 248, 245, 255, 10, 0, 46, 30, 10, 124, 62, 34, 222, 140, 120, 255, 230, 225, 255},
+  {0, 30, 44, 0, 100, 126, 60, 200, 220, 170, 240, 245, 240, 255, 255, 0, 20, 40, 10, 70, 110, 90, 175, 215, 200, 235, 250, 250, 255, 255, 4, 0, 10, 24, 14, 50, 150, 140, 170, 240, 235, 245, 255, 255, 255, 20, 0, 30, 76, 14, 80, 170, 80, 160, 235, 185, 225, 255, 248, 253, 20, 0, 34, 52, 4, 66, 104, 14, 110, 190, 90, 180, 245, 215, 240},
+  {50, 10, 34, 150, 60, 96, 246, 140, 170, 255, 205, 215, 255, 245, 248, 30, 6, 30, 110, 44, 80, 220, 140, 170, 255, 215, 220, 255, 250, 250, 0, 4, 6, 14, 30, 40, 140, 160, 165, 236, 244, 240, 255, 255, 255, 0, 16, 18, 4, 60, 56, 60, 150, 130, 180, 235, 215, 248, 255, 252, 0, 20, 20, 0, 48, 46, 0, 96, 84, 70, 180, 150, 215, 250, 235},
+  {36, 34, 0, 126, 120, 10, 232, 216, 64, 255, 242, 156, 255, 253, 232, 16, 30, 10, 60, 100, 40, 170, 205, 110, 230, 245, 185, 252, 255, 240, 0, 4, 10, 10, 30, 44, 130, 155, 165, 234, 242, 240, 255, 255, 252, 0, 16, 34, 0, 56, 92, 40, 130, 170, 170, 222, 236, 244, 254, 255, 0, 14, 34, 0, 34, 78, 0, 74, 130, 56, 150, 196, 208, 242, 252},
+  {16, 18, 24, 90, 96, 110, 214, 222, 236, 240, 244, 250, 255, 255, 255, 10, 12, 18, 60, 66, 80, 170, 180, 200, 230, 236, 246, 255, 255, 255, 0, 0, 4, 20, 22, 32, 130, 138, 158, 235, 238, 245, 255, 255, 255, 0, 0, 6, 14, 16, 28, 70, 78, 110, 190, 198, 220, 250, 252, 255, 0, 0, 8, 6, 8, 18, 14, 18, 40, 80, 90, 130, 215, 222, 240},
 };
 constexpr int32_t STOP[5] = {0, 77, 154, 205, 256};
-constexpr int32_t LEAVE[6] = {254, 237, 203, 156, 98, 33};  // where a thing that swings is, at moments evenly apart. It lingers at the ends
-constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256};
+constexpr int32_t LEAVE[6] = {238, 195, 152, 108, 65, 22};  // the places along half a thread where it is read
+constexpr int32_t LOW_[4] = {-256, 0, 0, 0}, HIGH_[4] = {256, 1024, 256, 256};
 
-float shakeK = 0.0f, pitchK = 2.0f, shearK = 0.0f, tintK = 0.06f;  // where the Lab opens them
+float shakeK = 0.0f, pitchK = 2.0f, leanK = 0.0f, tintK = 0.06f;  // where the Lab opens them
 
 static uint8_t* tile = nullptr;  // a tile of grain and how it turns into another, 4 KB each, then the room it is made in
 static uint8_t now_[(H_ + 1) * (T_ + 1)];  // tonight's grain, its first row and column once more at the end
-static uint8_t tint[24][128][3];
-static int16_t sin_[1024], vx[GY * GX], vy[GY * GX], far_[GY * GX];
+static uint8_t tint[33][128][3];
+static int16_t sin_[1024], vx[GY * GX], vy[GY * GX], far_[GY * GX], beam[GY * GX];
 static int32_t to_[3], from_[3], way[2], k_[4], since = 0, old = 0, step = 0;
 static uint32_t ms = 0, seed = 1;
 static int32_t acc = 0, lit = -1;
@@ -98,7 +98,8 @@ static void strike() {  // the plate goes on as it was until the blow gets there
   for (int32_t i = 0; i < 3; i++) from_[i] = to_[i];
   old = since, since = 0;
   do to_[0] = 8 + next(49), to_[1] = 14 + next(101); while (abs(to_[1] - from_[1]) < 30);
-  to_[2] = from_[2] + 6000 + next(9000);
+  to_[2] = 5000 + ((from_[2] & 32767) + next(12768)) % 22768;  // the line is never level
+  to_[2] += next(2) << 15;
 }
 
 static void boil() {  // the grain turns into another and back, once round in 13 seconds. A quarter of it a frame
@@ -130,9 +131,9 @@ void setup() {
 }
 
 void update(float dt, const InputFrame& input) {
-  float* const knob[4] = {&shakeK, &pitchK, &shearK, &tintK};
+  float* const knob[4] = {&shakeK, &pitchK, &leanK, &tintK};
   for (int i = 0; i < 4; i++) {
-    const float low = i == 0 || i == 2 ? -1.0f : 0.0f, high = i == 1 ? 4.0f : 1.0f;
+    const float low = i == 0 ? -1.0f : 0.0f, high = i == 1 ? 4.0f : 1.0f;
     PFParams::apply(input, i, knob[i], low, high, (high - low) / 48.0f);
     const int32_t w = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), LOW_[i], HIGH_[i]), d = w - k_[i], e = d / 6;
     k_[i] = first ? w : k_[i] + (e ? e : d > 0 ? 1 : d < 0 ? -1 : 0);
@@ -141,16 +142,16 @@ void update(float dt, const InputFrame& input) {
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   const int32_t d = acc / 1000;
   acc -= d * 1000, ms += (uint32_t)d, since += d;
-  if (since > 5200 || (since > 920 && input.btnPressed[0])) strike();
+  if (since > 6400 || (since > 920 && input.btnPressed[0])) strike();
 }
 
 static void light() {
   const int32_t l = least(3, k_[3] >> 6), f = clip((k_[3] * 4 - l * 256 - 64) * 2, 0, 256);
-  int32_t ink[45], full[128];
-  for (int32_t i = 0; i < 45; i++) ink[i] = (INK[l][i] * (256 - f) + INK[l + 1][i] * f) >> 8;
+  int32_t ink[75], full[128];
+  for (int32_t i = 0; i < 75; i++) ink[i] = (INK[l][i] * (256 - f) + INK[l + 1][i] * f) >> 8;
   for (int32_t i = 0, e = 65536 << 8; i < 128; i++, e -= e / 53) full[i] = 256 - (e >> 16);
-  for (int32_t m = 0; m < 24; m++) {
-    const int32_t w = m * 512 / 23, a = w >> 8 ? 15 : 0, b = w >> 8 ? w - 256 : w, plain = clip(w * 3 - 640, 0, 640);  // how far it swings, and how nearly the threads have run into one colour
+  for (int32_t m = 0; m < 33; m++) {  // 16 stands still
+    const int32_t w = m * 32, n = least(3, w >> 8), a = n * 15, b = w - n * 256, plain = clip(abs(w - 512) * 3 - 640, 0, 470);  // how far it swings, and how nearly the threads have run into one colour
     for (int32_t i = 0; i < 128; i++) {  // 48 is the mean
       const int32_t q = full[48 + (i - 48) * (768 - plain) / 768];
       int32_t j = 0;
@@ -166,9 +167,9 @@ static void light() {
 }
 
 static int32_t fall(int32_t t) {  // how hard the plate still shakes so long after a blow. A hum stays
-  int32_t e = 65536, n = (t * 5) >> 5;
+  int32_t e = 65536, n = (t * 5) >> 6;
   while (n >= 64) e -= e >> 2, n -= 64;  // about a quarter goes every so often
-  return 84 + (((e - (((e >> 2) * n) >> 6)) * 172) >> 16);
+  return 136 + (((e - (((e >> 2) * n) >> 6)) * 120) >> 16);
 }
 
 void draw() {
@@ -176,47 +177,46 @@ void draw() {
   if (!tile) { PFCanvas::present(); return; }
   if (k_[3] != lit) lit = k_[3], light();
   boil(), step = (step + 1) & 3;
-  const int32_t many = 800 + (k_[1] >> 1) + (((((k_[1] * k_[1]) >> 10) * k_[1]) >> 8) * 3 >> 2), reach = 30 * 256 * 2400 / (960 + many);  // how fast the swing changes over the plate, and how far it goes at most
-  const int32_t hard = 256 + ((k_[0] * (k_[0] < 0 ? 200 : 350)) >> 8), turn = 6900 + ((k_[2] * (k_[2] < 0 ? 6900 : 4900)) >> 8), up = sine(turn + 16384) + sine(turn), low = sine(turn) - sine(turn + 16384);  // 8192 is a slide
+  const int32_t many = 800 + ((k_[1] * 3) >> 1) + ((k_[1] * k_[1]) >> 9), reach = 30 * 256 * 2400 / (960 + many);  // how fast the swing changes over the plate, and how far it goes at most
+  const int32_t hard = 256 + ((k_[0] * (k_[0] < 0 ? 200 : 350)) >> 8), up = sine(16384 - k_[2] * 64), along = sine(k_[2] * 64);
   const int32_t sway = (sine(((int32_t)((ms * 33u) >> 6)) + way[0]) * 40) >> 8;
   int32_t cx[2], cy[2], e[2] = {(fall(since) * hard) >> 8, (fall(old + since) * hard) >> 8};
   for (int32_t i = 0; i < 2; i++) { const int32_t a = (i ? from_ : to_)[2] + sway; cx[i] = sine(a + 16384), cy[i] = sine(a); }
+  const int32_t midX = 32 + ((sine((int32_t)(ms * 3u)) * 3) >> 11), midY = 64 + ((sine((int32_t)(ms * 2u) + 9000) * 5) >> 11);
   for (int32_t j = 0; j < GY; j++) for (int32_t i = 0; i < GX; i++) {
     const int32_t dx = abs(i * 4 - to_[0]), dy = abs(j * 4 - to_[1]), here = clip(since - (most(dx, dy) + ((least(dx, dy) * 3) >> 3)) * 2, 0, 256);  // the blow runs out at 500 LEDs a second
-    int32_t x = 0, y = 0;
+    int32_t x = 0, y = 0, l = 0;
     for (int32_t p = 0; p < 2; p++) {  // the way and the length of the thread here, 256 is an LED
       const int32_t part = p ? 256 - here : here;
       if (!part) continue;
       const int32_t *const of = p ? from_ : to_, X = i * 4 - of[0], Y = j * 4 - of[1];
-      const int32_t u = sine((((X * cx[p] + Y * cy[p]) >> 7) * many) >> 9), v = sine((((Y * cx[p] - X * cy[p]) >> 7) * many) >> 9);
-      const int32_t a = ((((v * low) >> 14) * reach >> 14) * e[p]) >> 8, b = ((((u * up) >> 14) * reach >> 14) * e[p]) >> 8;
-      x += ((a * cx[p] - b * cy[p]) >> 14) * part, y += ((a * cy[p] + b * cx[p]) >> 14) * part;
+      const int32_t u = sine((((X * cx[p] + Y * cy[p]) >> 7) * many) >> 9), v = sine(((((Y * cx[p] - X * cy[p]) >> 7) * many) >> 9) + ((u * 5) >> 5));  // 0 on the still line, and the line is a little bent
+      const int32_t n = (((v * reach) >> 14) * e[p]) >> 8, a = (n * along) >> 14, b = (n * up) >> 14;
+      x += ((a * cx[p] - b * cy[p]) >> 14) * part, y += ((a * cy[p] + b * cx[p]) >> 14) * part, l += n * part;
     }
     x >>= 8, y >>= 8;
-    const int32_t o = j * GX + i, ax = abs(x), ay = abs(y);
-    vx[o] = (int16_t)x, vy[o] = (int16_t)y, far_[o] = (int16_t)(most(ax, ay) + ((least(ax, ay) * 3) >> 3));
+    const int32_t o = j * GX + i, lx = i * 4 - midX, ly = j * 4 - midY, near = most(0, 16384 - lx * lx * 2 - ly * ly) >> 6;  // the laser is brightest along its middle
+    vx[o] = (int16_t)x, vy[o] = (int16_t)y, far_[o] = (int16_t)(l >> 8);  // one light on this side of the line, the other on that
+    beam[o] = (int16_t)(116 + ((near * near * 140) >> 16));
   }
   for (int32_t y = 0; y < H_; y += 2) {
     const int32_t g = y & 2 ? 5 : 1, j = (y >> 2) * GX;
     const auto down = [&](const int16_t* of) -> int32_t { return of[0] * (8 - g) + of[GX] * g; };
-    int32_t a1 = down(vx + j), b1 = down(vy + j), m1 = down(far_ + j);
+    int32_t a1 = down(vx + j), b1 = down(vy + j), m1 = down(far_ + j), l1 = down(beam + j);
     for (int32_t i = j + 1, x = 0; x < W_; i++) {
-      const int32_t a0 = a1, b0 = b1, m0 = m1;
-      a1 = down(vx + i), b1 = down(vy + i), m1 = down(far_ + i);
+      const int32_t a0 = a1, b0 = b1, m0 = m1, l0 = l1;
+      a1 = down(vx + i), b1 = down(vy + i), m1 = down(far_ + i), l1 = down(beam + i);
       for (int32_t h = 1; h < 9; h += 4, x += 2) {  // four LEDs share a thread's way
-        const int32_t a = (a0 * (8 - h) + a1 * h) >> 6, b = (b0 * (8 - h) + b1 * h) >> 6, m = (m0 * (8 - h) + m1 * h) >> 6;
+        const int32_t a = (a0 * (8 - h) + a1 * h) >> 6, b = (b0 * (8 - h) + b1 * h) >> 6, m = (m0 * (8 - h) + m1 * h) >> 6, lit = (l0 * (8 - h) + l1 * h) >> 6;
         int32_t s0 = 0, s1 = 0, s2 = 0, s3 = 0;
         for (int32_t n = 0; n < 6; n++) {
           const int32_t p = (a * LEAVE[n] + 32768) >> 16, q = (b * LEAVE[n] + 32768) >> 16;
           const uint8_t *const c = now_ + ((y + q) & 127) * 65 + ((x + p) & 63), *const d = now_ + ((y - q) & 127) * 65 + ((x - p) & 63);
           s0 += c[0] + d[0], s1 += c[1] + d[1], s2 += c[65] + d[65], s3 += c[66] + d[66];
         }
-        const uint8_t (*const l)[3] = tint[least(23, (m * 29) >> 13)];
-        const uint8_t *t = l[least(127, s0 >> 3)];
-        PFCanvas::setPixel(x, y, t[0], t[1], t[2]);
-        t = l[least(127, s1 >> 3)], PFCanvas::setPixel(x + 1, y, t[0], t[1], t[2]);
-        t = l[least(127, s2 >> 3)], PFCanvas::setPixel(x, y + 1, t[0], t[1], t[2]);
-        t = l[least(127, s3 >> 3)], PFCanvas::setPixel(x + 1, y + 1, t[0], t[1], t[2]);
+        const uint8_t (*const of)[3] = tint[16 + clip((m * 23) >> 13, -16, 16)];
+        const auto put = [&](int32_t px, int32_t py, int32_t sum) { const uint8_t* const t = of[least(127, sum >> 3)]; PFCanvas::setPixel(px, py, (t[0] * lit) >> 8, (t[1] * lit) >> 8, (t[2] * lit) >> 8); };
+        put(x, y, s0), put(x + 1, y, s1), put(x, y + 1, s2), put(x + 1, y + 1, s3);
       }
     }
   }

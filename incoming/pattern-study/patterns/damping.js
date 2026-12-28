@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Damping
 // Family:  struckplate
-// Idea:    Laser light on a rough plate breaks into bright grain, and the picture is a long exposure of it. A blow sets the plate swinging about a point that stays still. There the grain stays black and white. The farther an LED is from it the farther the plate carries its grain, first into threads and then into plain colour, and the colour tells how far. The shaking dies, the threads shorten and the grain sets again, outward from the still point
+// Idea:    Laser light on a rough plate breaks into bright grain, and the picture is a long exposure of it. A blow sets the plate swinging about a line that stays still. On the line the grain stays black and white. Farther out the plate carries its grain along, into threads and then into plain colour, and the two sides swing opposite ways, so each has a light of its own. The shaking dies, the threads shorten and the grain sets again, outward from the line
 // Author:  patternflow-lab
 // Date:    2026-12-28
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -10,20 +10,20 @@
 // ===============================
 // @matrix 64x128
 // @knobs Shake=-1..1, Pitch=0..4, Lean=0..1, Tint=0..1
-// Buttons: K1 tap strikes the plate again. The two lights change places along another line, outward from the blow
+// Buttons: K1 tap strikes the plate again. Another line stays still, and the lights part along it, outward from the blow
 //
 // Knob 1: how hard the plate is struck. All the way down it is grain and short dashes, all the way up two plain lights with one torn edge between them
-// Knob 2: how many lines stay still, from one to five or so
+// Knob 2: how many lines stay still, from one to four or five
 // Knob 3: how the threads lean on the line. All the way down they cross it square, all the way up they lie along it
-// Knob 4: the two lights
+// Knob 4: the two lights. Vermilion and violet, cyan and plum, rose and pine, lemon and blue, white and ink
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, T = 64, R = 15, S = 2 * R + 1, GX = 17, GY = 33; // the grain's tile, the pupil's radius, and the points the swing is worked out at, one every 4 LEDs
 const INK = [ // five lights in five steps each: far out on one side, near it, on the still line, near the other side, far out there
+  60, 14, 0, 170, 60, 16, 255, 112, 44, 255, 190, 110, 255, 240, 200, 40, 6, 20, 130, 34, 50, 240, 120, 100, 255, 205, 160, 255, 248, 225, 4, 0, 12, 26, 14, 50, 160, 136, 170, 246, 232, 230, 255, 252, 245, 12, 0, 44, 44, 22, 120, 110, 90, 220, 200, 185, 250, 248, 245, 255, 10, 0, 46, 30, 10, 124, 62, 34, 222, 140, 120, 255, 230, 225, 255,
   0, 30, 44, 0, 100, 126, 60, 200, 220, 170, 240, 245, 240, 255, 255, 0, 20, 40, 10, 70, 110, 90, 175, 215, 200, 235, 250, 250, 255, 255, 4, 0, 10, 24, 14, 50, 150, 140, 170, 240, 235, 245, 255, 255, 255, 20, 0, 30, 76, 14, 80, 170, 80, 160, 235, 185, 225, 255, 248, 253, 20, 0, 34, 52, 4, 66, 104, 14, 110, 190, 90, 180, 245, 215, 240,
-  50, 12, 30, 160, 60, 70, 250, 116, 96, 255, 190, 160, 255, 240, 230, 30, 0, 30, 120, 30, 80, 230, 110, 130, 255, 200, 190, 255, 250, 245, 0, 0, 8, 16, 16, 50, 150, 140, 170, 240, 235, 245, 255, 255, 255, 0, 0, 40, 20, 30, 120, 90, 100, 220, 190, 200, 250, 250, 250, 255, 0, 2, 40, 8, 16, 120, 24, 48, 220, 110, 140, 255, 230, 235, 255,
   50, 10, 34, 150, 60, 96, 246, 140, 170, 255, 205, 215, 255, 245, 248, 30, 6, 30, 110, 44, 80, 220, 140, 170, 255, 215, 220, 255, 250, 250, 0, 4, 6, 14, 30, 40, 140, 160, 165, 236, 244, 240, 255, 255, 255, 0, 16, 18, 4, 60, 56, 60, 150, 130, 180, 235, 215, 248, 255, 252, 0, 20, 20, 0, 48, 46, 0, 96, 84, 70, 180, 150, 215, 250, 235,
-  40, 30, 0, 140, 110, 10, 240, 205, 60, 255, 235, 150, 255, 252, 230, 30, 16, 0, 120, 80, 20, 235, 180, 90, 255, 230, 170, 255, 252, 240, 2, 0, 8, 30, 16, 50, 160, 140, 170, 240, 235, 240, 255, 255, 255, 16, 0, 40, 60, 24, 110, 140, 90, 200, 215, 185, 245, 250, 245, 255, 18, 0, 50, 56, 14, 120, 106, 40, 196, 170, 120, 240, 235, 220, 255,
+  36, 34, 0, 126, 120, 10, 232, 216, 64, 255, 242, 156, 255, 253, 232, 16, 30, 10, 60, 100, 40, 170, 205, 110, 230, 245, 185, 252, 255, 240, 0, 4, 10, 10, 30, 44, 130, 155, 165, 234, 242, 240, 255, 255, 252, 0, 16, 34, 0, 56, 92, 40, 130, 170, 170, 222, 236, 244, 254, 255, 0, 14, 34, 0, 34, 78, 0, 74, 130, 56, 150, 196, 208, 242, 252,
   16, 18, 24, 90, 96, 110, 214, 222, 236, 240, 244, 250, 255, 255, 255, 10, 12, 18, 60, 66, 80, 170, 180, 200, 230, 236, 246, 255, 255, 255, 0, 0, 4, 20, 22, 32, 130, 138, 158, 235, 238, 245, 255, 255, 255, 0, 0, 6, 14, 16, 28, 70, 78, 110, 190, 198, 220, 250, 252, 255, 0, 0, 8, 6, 8, 18, 14, 18, 40, 80, 90, 130, 215, 222, 240,
 ];
 const STOP = [0, 77, 154, 205, 256];
@@ -75,7 +75,8 @@ function strike(s) { // the plate goes on as it was until the blow gets there
   for (let i = 0; i < 3; i++) s.from[i] = s.to[i];
   s.old = s.since, s.since = 0;
   do s.to[0] = 8 + next(s, 49), s.to[1] = 14 + next(s, 101); while (Math.abs(s.to[1] - s.from[1]) < 30);
-  s.to[2] = 5000 + (s.from[2] - 5000 + 5000 + next(s, 12768)) % 22768 + next(s, 2) * 32768; // never level
+  s.to[2] = 5000 + ((s.from[2] & 32767) + next(s, 12768)) % 22768; // the line is never level
+  s.to[2] += next(s, 2) << 15;
 }
 export function update(dt, input, params) {
   if (!params.st) setup(params);
@@ -92,7 +93,7 @@ function light(s) {
   for (let i = 0; i < 75; i++) ink[i] = (INK[l * 75 + i] * (256 - f) + INK[l * 75 + 75 + i] * f) >> 8;
   for (let i = 0, e = 65536 << 8; i < 128; i++, e -= div(e, 53)) full[i] = 256 - (e >> 16);
   for (let m = 0; m < 33; m++) { // 16 stands still
-    const w = m * 32, a = Math.min(3, w >> 8) * 15, b = w - Math.min(3, w >> 8) * 256, plain = clip(Math.abs(w - 512) * 3 - 640, 0, 640); // how far it swings, and how nearly the threads have run into one colour
+    const w = m * 32, a = Math.min(3, w >> 8) * 15, b = w - Math.min(3, w >> 8) * 256, plain = clip(Math.abs(w - 512) * 3 - 640, 0, 470); // how far it swings, and how nearly the threads have run into one colour
     for (let i = 0; i < 128; i++) { // 48 is the mean
       const q = full[48 + div((i - 48) * (768 - plain), 768)];
       let j = 0;
@@ -123,7 +124,7 @@ export function draw(display, params) {
   const s = params.st, { vx, vy, far, beam, tint, now } = s;
   if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
   boil(s), s.step = (s.step + 1) & 3;
-  const many = 800 + s.k[1] * 3 / 2 + (s.k[1] * s.k[1] >> 9) | 0, reach = div(30 * 256 * 2400, 960 + many); // how fast the swing changes over the plate, and how far it goes at most
+  const many = 800 + (s.k[1] * 3 >> 1) + (s.k[1] * s.k[1] >> 9), reach = div(30 * 256 * 2400, 960 + many); // how fast the swing changes over the plate, and how far it goes at most
   const hard = 256 + (s.k[0] < 0 ? s.k[0] * 200 >> 8 : s.k[0] * 350 >> 8), up = sine(s, 16384 - s.k[2] * 64), along = sine(s, s.k[2] * 64);
   const left = fall(s.since) * hard >> 8, had = fall(s.old + s.since) * hard >> 8;
   const plate = [s.to, s.from].map((o, i) => { const a = o[2] + (sine(s, (Math.imul(s.ms, 33) >>> 6) + s.way[0]) * 40 >> 8); return [sine(s, a + 16384), sine(s, a), o[0], o[1], i ? had : left]; });
@@ -137,7 +138,7 @@ export function draw(display, params) {
     const dx = Math.abs(i * 4 - s.to[0]), dy = Math.abs(j * 4 - s.to[1]), here = clip(s.since - (Math.max(dx, dy) + (Math.min(dx, dy) * 3 >> 3)) * 2, 0, 256); // the blow runs out at 500 LEDs a second
     const [ax, ay, al] = swing(plate[0]), [bx, by, bl] = swing(plate[1]), o = j * GX + i, x = vx[o] = (ax * here + bx * (256 - here)) >> 8, y = vy[o] = (ay * here + by * (256 - here)) >> 8;
     const lx = i * 4 - midX, ly = j * 4 - midY, l = Math.max(0, 16384 - lx * lx * 2 - ly * ly) >> 6; // the laser is brightest along its middle
-    beam[o] = 76 + (l * l * 180 >> 16);
+    beam[o] = 116 + (l * l * 140 >> 16);
     far[o] = (al * here + bl * (256 - here)) >> 8; // one light on this side of the line, the other on that
   }
   for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) { // four LEDs share a thread's way
