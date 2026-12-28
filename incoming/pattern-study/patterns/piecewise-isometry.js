@@ -10,18 +10,18 @@
 // ===============================
 // @matrix 64x128
 // @knobs Turn=-1..1, Folds=0..4, Meet=-1..1, Light=0..1
-// Buttons: K1 tap brings a third plate in from the side, which cuts across the middle and goes a quarter of a turn, and what it cut is carried round with the rest
+// Buttons: K1 tap brings the next plate at once and farther in, so that it cuts across the middle, and gives it a quarter of a turn
 //
 // Knob 1: turns the whole picture under the hand, a quarter turn each way
-// Knob 2: how often the light rises and falls across the sheet. All the way down a piece is one plain slope, and all the way up it is full of bars, and every piece has them running its own way
+// Knob 2: how often the light rises and falls across the sheet. All the way down a piece is one long slope, and all the way up there are three or four to a piece, and every piece has them lying its own way
 // Knob 3: how far in the plates come. All the way down their rims only touch the corners and the sheet is nearly whole, and all the way up they meet in the middle and cut it across
 // Knob 4: the light, from none to all
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
-const W = 64, H = 128, M = 9, ONE = 4096, MOST = 64; // the last nine turns are kept, 4096 is all of one, and a line across the panel is in so many pieces at most
+const W = 64, H = 128, M = 9, ONE = 4096, MOST = 64; // the last nine turns are kept, 4096 is all of one, and a line across the panel is in so many stretches at most
 const BEAT = 2600, NEXT = 2028, SNAP = 1600; // a plate takes 2.6 s and the other starts while it slows, and a tap's takes 1.6 s
 const ROUND = 24576, REACH = 35840, ROWS = 3, MANY = 12288; // a plate goes 135 degrees, it is 140 LEDs from its middle to its rim, and a row of LEDs is asked along three lines
-const STEEP = [8, 13, 22, 36, 62]; // how much the light rises in an LED, of 1024 from none to all
+const STEEP = [11, 15, 22, 33, 48]; // how much the light rises in an LED, of 1024 from none to all
 const DYE = [ // for each, seven steps from none to all
   0, 0, 0, 10, 14, 22, 34, 44, 62, 92, 96, 104, 190, 158, 134, 250, 214, 184, 255, 250, 240,
   0, 0, 0, 20, 14, 10, 74, 54, 30, 160, 116, 58, 232, 184, 110, 255, 228, 176, 255, 251, 236,
@@ -57,10 +57,10 @@ export function setup(params) {
   for (let i = 0; i < M; i++) begin(s, s.side), s.side ^= 1, s.ms[0] = BEAT; // it opens as if it had been at it for a while
   s.ms[0] = 700, s.wait = NEXT - 700;
 }
-function begin(s, plate) { // plates 0 and 1 are the two, and 2 is one a tap puts down
+function begin(s, plate) { // plates 0 and 1 are the two, and 2 is one of them brought by a tap
   for (let i = M - 1; i > 0; i--) s.plate[i] = s.plate[i - 1], s.at[i] = s.at[i - 1], s.ms[i] = s.ms[i - 1], s.far[i] = s.far[i - 1];
   s.plate[0] = plate, s.ms[0] = 0, s.far[0] = 3300 + (draw16(s) >> 5); // no two turns go quite as far, from eight tenths to a third over
-  if (plate === 2) s.at[0] = (div(s.clock, 3) + (draw16(s) >> 2) + (draw16(s) >> 15) * 32768 + 8192) & 65535; // from one side or the other
+  if (plate === 2) s.at[0] = (div(s.clock, 3) + s.side * 32768) & 65535; // it stays where it came in
 }
 export function update(dt, input, params) {
   if (!params.st) setup(params);
@@ -75,16 +75,16 @@ export function update(dt, input, params) {
     if (s.first) s.k[i] = w, step[i] = 0; else step[i] = div(d * real, 160) || (real ? Math.sign(d) : 0);
     far += Math.abs(step[i]) * weigh[i];
   }
-  for (let i = 0; i < 4; i++) s.k[i] += far > most && weigh[i] ? div(step[i] * most, far) : step[i]; // it follows the hand as fast as it can without a flicker
+  for (let i = 0; i < 4; i++) s.k[i] += far > most && weigh[i] ? div(step[i] * most, far) : step[i]; // the picture follows the hand as fast as it can without a flicker
   const slow = div(Math.min(far, most) * 256, most), quick = (Math.min(4096, div(div(1500000000, up) * 256, REACH)) * (1024 - slow * 3)) >> 10; // and the plates wait for the hand
   s.first = 0;
   s.us -= real * 1000, s.clock = (s.clock + real) | 0;
-  s.go += real * quick; // the finer the bars and the farther a plate goes, the slower it turns, so that no LED flickers
+  s.go += real * quick; // the oftener the light falls the slower a plate turns, so that no LED flickers
   const ms = s.go >> 12;
   s.go &= 4095, s.wait -= ms, s.hold = Math.max(0, s.hold - ms);
   for (let i = 0; i < M; i++) s.ms[i] = Math.min(BEAT, s.ms[i] + ms);
   if (s.wait <= 0) begin(s, s.side), s.side ^= 1, s.wait += NEXT;
-  if (s.owe && !s.hold) begin(s, 2), s.owe = 0, s.hold = SNAP, s.wait = Math.max(s.wait, SNAP); // the two wait for it
+  if (s.owe && !s.hold) begin(s, 2), s.side ^= 1, s.owe = 0, s.hold = SNAP, s.wait = Math.max(s.wait, SNAP); // the two wait for it
 }
 function steep(s) { // 256 to one of the 1024, in an LED
   const f = Math.min(3, s.k[1] >> 8);
@@ -92,7 +92,6 @@ function steep(s) { // 256 to one of the 1024, in an LED
 }
 function lay(s) { // where every plate is now, and how far round
   const { k } = s, t = div(s.clock, 3), past = 480 - (k[2] < 0 ? k[2] : div(k[2] * 13, 8)), far = (REACH >> 4) - past + (wave(s, div(s.clock, 5)) >> 7); // a rim comes 46 LEDs past the middle, 30 or 4, and the line they stand on goes round in three minutes and a quarter
-  
   let later = 0;
   s.n = 0;
   for (let i = 0; i < M && later < MANY; i++) {
