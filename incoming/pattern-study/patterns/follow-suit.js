@@ -13,7 +13,7 @@
 // Buttons: K1 tap sends the cards off to their next figure now
 //
 // Knob 1: how far each card is turned from the one before it, from a fan just opening to a wheel wound nearly twice round
-// Knob 2: how many cards, from five to sixty
+// Knob 2: how many cards, from eight to sixty
 // Knob 3: the corners, from a card cut to three of them, to a playing card, to a disc with none
 // Knob 4: the paint. The cards change into it one at a time, from the top of the deck
 //
@@ -24,9 +24,9 @@
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, TICK = 16667, Q = 16384, CX = 32 * 64, CY = 64 * 64, EYE = 190 * 64; // a tick is in microseconds, 60 a second; a quarter turn, which is also 1 in the tables; the middle of the panel and how far off the eye is, 64ths of an LED
-const HOLD = 120, MOVE = 106, LAG = 56, FAST = 1450, THROW = 2400; // ticks a figure stays and ticks the next one takes, how many the last card waits for, how fast a card gets there, and how far towards you it is thrown on the way
+const HOLD = 120, MOVE = 106, LAG = 56, THROW = 2400; // ticks a figure stays and ticks the next one takes, how many the last card waits for, and how far towards you a card is thrown on the way
 const WIDE = 14 * 64, TALL = 20 * 64, FACE = 232, SIDES = 12; // half a card each way, how much of it is inside the light edge, 256ths, and the corners it is drawn with
-const MANY = [5, 12, 30, 45, 60], FEW = 30, MOST = 60; // cards, at each stop of the second knob. With more than FEW a picture is made over two frames
+const MANY = [8, 16, 30, 45, 60], FEW = 30, MOST = 60; // cards, at each stop of the second knob. With more than FEW a picture is made over two frames
 const ORDER = [0, 1, 2, 3, 3, 4]; // the spread comes twice, so it is turned over where it lies
 const LOOKS = 4, STOPS = 5, SET = 2 + STOPS, SETS = 5, PAINT = [ // the wall, the shadow on it, and the colours down the deck
   0xc8f0ff, 0x78c0f8, 0xffe010, 0xff7810, 0xff1058, 0xa010d0, 0x1848f8,
@@ -105,7 +105,8 @@ export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]);
-  if (s.first) s.first = 0, s.k.set(s.want), s.clock = HOLD - 8, s.spin = Math.floor(Math.random() * 4294967296) >>> 16;
+  // it opens with the top card just leaving the deck, turned so that the wheel it makes is seen with that card at the bottom
+  if (s.first) s.first = 0, s.k.set(s.want), s.clock = HOLD - 8, s.spin = 61184 + (Math.floor(Math.random() * 4294967296) >>> 21);
   if (input && input.btnPressed && input.btnPressed[0]) s.tapped = 1;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) s.acc -= TICK, step(s);
@@ -211,13 +212,13 @@ function shade(s, a, dark) { // darkens the wall behind it
 }
 const DEEP = 12; // what is kept of a card: where it is, its two sides, how high it has been thrown, and how large it looks from there and how that changes with nearness
 function deal(s) { // puts every card where it is now
-  const { a, b, card, now } = s, fa = ORDER[s.at % 6], fb = ORDER[(s.at + 1) % 6];
+  const { a, b, card, now } = s, fa = ORDER[s.at % 6], fb = ORDER[(s.at + 1) % 6], lag = LAG - Math.max(0, FEW - s.many), fast = div(65536, MOVE - 5 - lag); // a few cards go closer together, and slower
   for (let i = 0; i < s.many; i++) {
     const u = div(i * 65536, s.many - 1), o = i * DEEP;
     let up = 0, flip = 0;
     figure(s, fa, u, a);
     if (now > 0) { // one after another, the top one first
-      const w0 = clip((now * 256 - ((65536 - u) * LAG >> 8)) * FAST >> 16, 0, 256), w = (w0 * w0 * (768 - 2 * w0)) >> 16;
+      const w0 = clip((now * 256 - ((65536 - u) * lag >> 8)) * fast >> 16, 0, 256), w = (w0 * w0 * (768 - 2 * w0)) >> 16;
       if (w) {
         figure(s, fb, u, b);
         for (let j = 0; j < 6; j++) { let d = b[j] - a[j]; if (j > 2) d = ((d + 32768) & 65535) - 32768; a[j] += d * w >> 8; } // the short way round
@@ -265,14 +266,17 @@ function show(s, i) { // paints card i
   let nx = (card[o + 4] * card[o + 8] - card[o + 5] * card[o + 7]) >> 14, ny = (card[o + 5] * card[o + 6] - card[o + 3] * card[o + 8]) >> 14, nz = (card[o + 3] * card[o + 7] - card[o + 4] * card[o + 6]) >> 14, n = s.at;
   if (nz < 0) nx = -nx, ny = -ny, nz = -nz, n++; // its back is dressed for the next figure
   const lit = (nz * 180 - nx * 115 - ny * 140) >> 14;
+  const along = paint(set, n, 2 + (t + 2 < STOPS ? t + 2 : STOPS - 3)); // the colour two along
   let c = mix(paint(set, n, 2 + t), paint(set, n, 3 + t), Math.min(256, (v - t * 65536) >> 8));
-  if (lit < 176) c = mix(c, paint(set, n, 2 + (t + 2 < STOPS ? t + 2 : STOPS - 3)), clip(176 - lit, 0, 72)); // out of the light a card leans to the colour two along, and never to grey
+  if (lit < 176) c = mix(c, along, clip(176 - lit, 0, 72)); // out of the light a card leans to it, and never to grey
   else c = mix(c, 0xffffff, clip((lit - 190) * 2, 0, 70));
   let clear = 640; // how far the next card has got from this one, up to ten LEDs
   if (i + 1 < many) { const p = o + DEEP, dx = Math.abs(card[p] - card[o]), dy = Math.abs(card[p + 1] - card[o + 1]); clear = clip(Math.max(dx, dy) + (Math.min(dx, dy) >> 1) - 700, 0, 640); }
   if (clear > 150 && outline(s, o, clear * 13 >> 4, clear * 13 >> 4, s.ring, SIDES, face, null)) lay(s, face, paint(set, n, 2 + (u < 32768 ? STOPS - 1 : 0)), null, 0);
   const rim = (many > FEW ? div(112 * FEW, many) : 112) * clip(16384 - card[o + 9] * 2, 2600, 16384) >> 14;
-  if (outline(s, o, WIDE, TALL, s.shape, s.sides, whole, face)) lay(s, whole, mix(c, 0xffffff, rim), face, c);
+  const pale = ((c >> 16) * 2 + ((c >> 8) & 255) * 5 + (c & 255)) >> 3;
+  const edge = mix(0xffffff, along, clip((pale - 176) * 6, 0, 256)); // a light edge, but not on a pale card
+  if (outline(s, o, WIDE, TALL, s.shape, s.sides, whole, face)) lay(s, whole, mix(c, edge, rim), face, c);
 }
 function finish(s) { // the shadows, and the wall with its next colour spreading out from behind the cards
   const { card, many, face, mask, out, seen, wall } = s, wear = s.dress + (s.worn > 128 ? 1 : 0), far = Math.max(0, s.now) * 190;
