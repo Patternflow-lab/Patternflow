@@ -10,9 +10,9 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. A frame goes over the 32768 places for a grain once, to let the light
-// in from the bottom, and throws forty grains in a thirtieth of a second, or
-// two hundred at the most while the surface is behind. The first frame grows
-// the whole panel, which is thirty thousand of them.
+// in from the bottom, and throws thirty or forty grains, or two hundred at the
+// most while the surface is behind. The first frame grows the whole panel,
+// which is twenty-six thousand of them and half a second.
 //
 // Only the knobs are floats, and libm is never called. The grains take a bit
 // each, 4 KB, and the LEDs a hue and a heat, 16 KB. The colours are 1.5 KB and

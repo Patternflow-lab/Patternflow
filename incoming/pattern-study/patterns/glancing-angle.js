@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Glancing Angle
 // Family:  glancing
-// Idea:    Two lamps out of sight below throw grains of light at a surface that hangs from the top, and they come in so low that whatever already stands out keeps what is behind it in the dark. So it does not grow as a sheet. It grows as fine leaning blades with black between them, and each time the other lamp takes over, from a slope of its own, the blades bend and go on the other way. The lamp that is on lifts the blades that were laid by it, all the way up the panel, and the others fall back
+// Idea:    Two lamps out of sight below throw grains of light at a surface that hangs from the top, and they come in so low that whatever already stands out keeps what is behind it in the dark. So it does not grow as a sheet. It hangs in heavy slabs and leaning blades with black between them, and each time the other lamp takes over, from a slope of its own, they bend and go on the other way. The lamp that is on lifts what was laid by it, all the way up the panel, and the rest falls back
 // Author:  patternflow-lab
 // Date:    2026-12-28
 // SPDX-License-Identifier: CC-BY-SA-4.0
