@@ -33,9 +33,9 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, Q_ = 16384, CX = 2016, CY = 4064, EYE = 130 * 64;  // a tick is in microseconds, 60 a second; a quarter turn, which is also 1 in the tables; the middle of the panel and how far off the eye is, 64ths of an LED
-constexpr int32_t HIT = 112, SNAP = 154, LEAVE = 320, POP = 14, NEXT = 326, PAIRS = 3;  // ticks of a pair's life: they meet, they snap, the pieces leave, how long that takes them, and the next two set out. And how many pairs there can be
+constexpr int32_t HIT = 112, SNAP = 154, LEAVE = 244, FLY = 54, BORN = 28, PAIRS = 3;  // ticks of a pair's life: they meet, they snap, the pieces leave, how long that takes them, and at what tick of their own the next two are first seen. And how many pairs there can be
 constexpr int32_t MANY[5] = {3, 4, 6, 8, 10}, MORE[4] = {0, -2, 1, -1};  // pieces, at each stop of the second knob, and how many more one crash after another makes
-constexpr int32_t LEVEL = 417, ABOVE = 15645, COMING = 3600, VIEW[4] = {3900, 4800, 3400, 4400};  // where the eye is, from level with them to straight above: at each end of the first knob, while they come, and when they snap, by turns
+constexpr int32_t LEVEL = 1000, COMING = 14400, VIEW[4] = {13000, 15000, 12400, 14400};  // where the eye is, straight above being a quarter turn: at either end of the first knob, while they come, and when they snap, by turns
 constexpr int32_t LONG_ = 256;
 constexpr uint32_t FADES[4] = {4227, 760, 1618, 3196};  // how much of what is left goes each tick, 65536ths
 constexpr int32_t PARTS = 20, BANDS = 2, BROAD = 1450, NONE = -30000;  // the most parts an arc is drawn in, the stripes round a ring and how wide they are, 4096ths of it, and nowhere to draw on from
@@ -75,23 +75,23 @@ static inline int32_t cosine(int32_t a) { return sine(a + Q_); }
 static int32_t ease(int32_t t, int32_t n) { const int32_t x = clip(t * 4096 / n, 0, 4096); return (((x * x) >> 12) * (12288 - 2 * x)) >> 12; }  // t of n, slow at both ends, 4096ths
 
 static void launch(bool fast, int32_t t) {  // sends the next two on their way
+  for (Pair& o : pair_) if (o.on) o.go = least(o.go, o.t);
   const uint32_t r = esp_random();
   last_ = (last_ + 1) % PAIRS;
   Pair& p = pair_[last_];
   if (first) odd = (int32_t)((r >> 30) & 2);
   p.on = true, p.fast = fast, p.t = t, p.turn = (int32_t)(r & 65535), p.lean = (12200 + (int32_t)((((r >> 17) & 1023) * 3600) >> 10)) * ((r >> 16) & 1 ? 1 : -1);
-  p.view = VIEW[(seq + odd) & 3], p.flip = seq & 1, p.more = MORE[seq & 3], p.look = look_, look_ = (look_ + 1) % LOOKS, p.go = LEAVE;
+  p.view = VIEW[(seq + odd) & 3], p.flip = seq & 1, p.more = MORE[seq & 3], p.look = look_, look_ = (look_ + 1) % LOOKS, p.go = 9999;
   seq = seq > 1000 ? 1 + (seq & 3) : seq + 1;
 }
 static void step() {
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d >> 3; k_[i] += e ? e : d > 0 ? 1 : 0; }
-  for (Pair& p : pair_) if (p.on) { p.t += p.t < (p.fast ? HIT : 72) ? 2 : 1; if (p.t >= most_(SNAP + DONE, p.go + POP)) p.on = false; }
+  for (Pair& p : pair_) if (p.on) { p.t += p.t < (p.fast ? HIT : 72) ? 2 : 1; if (p.t >= most_(SNAP + DONE, p.go + FLY)) p.on = false; }
   Pair& p = pair_[last_];
   if (tapped && p.t < HIT - 8) p.fast = true, tapped = false;  // they are on their way, and run the rest of it
   else if (tapped && p.t >= SNAP + 46) {  // the pieces make room for the next two
-    for (Pair& o : pair_) if (o.on) o.go = least(o.go, most_(o.t, SNAP));
-    launch(true, 24), tapped = false;
-  } else if (p.t >= NEXT) launch(false, 24);
+    launch(true, BORN - 2 * FLY), tapped = false;
+  } else if (p.t >= LEAVE) launch(false, BORN - 2 * FLY);
 }
 
 void setup() {
@@ -123,7 +123,7 @@ void update(float dt, const InputFrame& input) {
 static void disc(uint8_t* sheet, uint8_t* off, int32_t x, int32_t y, int32_t r) {
   if (r < 34) return;
   const int32_t x0 = most_(0, (x - r + 31) >> 6), x1 = least(W_ - 1, (x + r + 32) >> 6), y0 = most_(0, (y - r + 31) >> 6), y1 = least(H_ - 1, (y + r + 32) >> 6), by = 32768 / r;
-  const int32_t in = r - 70, by_in = r < 200 ? 0 : 65536 / in, out = r + 34, by_out = 65536 / out;  // so far from the middle it is all ink for certain, and so far there is none
+  const int32_t in = r - 70, by_in = r < 200 ? 0 : (1 << 22) / in, out = r + 44, by_out = (1 << 22) / out;  // so far from the middle it is all ink for certain, and so far there is none
   for (int32_t j = y0; j <= y1; j++) {
     const int32_t dy = j * 64 - y, left = r * r - dy * dy, far = mag(dy);
     uint8_t *const o = sheet + j * W_, *const u = off ? off + j * W_ : nullptr;
@@ -132,7 +132,7 @@ static void disc(uint8_t* sheet, uint8_t* off, int32_t x, int32_t y, int32_t r) 
       else for (; i < stop; i++) { const int32_t dx = i * 64 - x, v = clip(128 + (((left - dx * dx) * by) >> 14), 0, 255), was = o[i], out = u[i]; o[i] = (uint8_t)(v > was ? v : was), u[i] = (uint8_t)least(out, 255 - v); }
     };
     if (by_in && far < in) {
-      const int32_t h = (half_[(far * by_in >> 10) + 1] * in) >> 10, a = clip((x - h + 63) >> 6, x0, x1 + 1), b = clip((x + h) >> 6, a - 1, x1), f = (half_[far * by_out >> 10] * out >> 10) + 2;
+      const int32_t h = (half_[(far * by_in >> 16) + 1] * in) >> 10, a = clip((x - h + 63) >> 6, x0, x1 + 1), b = clip((x + h) >> 6, a - 1, x1), f = ((half_[far * by_out >> 16] + 1) * out >> 10) + 2;
       edge(most_(x0, (x - f + 63) >> 6), a), memset(o + a, 255, b - a + 1), edge(b + 1, least(x1, (x + f) >> 6) + 1);
       if (off) memset(u + a, 0, b - a + 1);
     } else edge(x0, x1 + 1);
@@ -168,25 +168,26 @@ static void crash(const Pair& p) {
   const int32_t kn = k_[1] >> 8, n = clip((kn > 3 ? MANY[4] : MANY[kn] + (((MANY[kn + 1] - MANY[kn]) * (k_[1] & 255) + 128) >> 8)) + p.more, MANY[0], MANY[4]);
   // where the eye is, how near it goes and how the panel is held
   int32_t eye = COMING + (((p.view - COMING) * ease(t - SNAP + 30, 70)) >> 12);
-  eye += ((k_[0] < 0 ? LEVEL - eye : ABOVE - eye) * mag(k_[0])) >> 8;
-  Eye i_ = {cosine(eye), sine(eye), cosine(p.lean), sine(p.lean), 0};
+  eye += ((LEVEL - eye) * mag(k_[0])) >> 8;
+  const int32_t lean = p.lean - ((p.lean * most_(0, k_[0])) >> 8);
+  Eye i_ = {cosine(eye), sine(eye), cosine(lean), sine(lean), 0};
   const int32_t ca = i_.ca, sa = i_.sa, low = (i_.sl * sa) >> 14, across = root(i_.cl * i_.cl + low * low);
   // the two as they come, and as they spread and buckle, 64ths of an LED
   int32_t high, R;
   const int32_t g = clip((t - HIT) * 4096 / (SNAP - HIT), 0, 4096);
-  if (t < HIT) { const int32_t c = (HIT - t) * Q_ / HIT, a = Q_ - c; high = 416 + ((4480 * ((c * root(c << 14)) >> 14)) >> 14), R = 1024 + ((384 * ((((a * a) >> 14) * a) >> 14)) >> 14); }
+  if (t < HIT) { const int32_t c = (HIT - t) * Q_ / HIT, a = Q_ - c; high = 416 + ((4480 * ((c * root(c << 14)) >> 14)) >> 14), R = ((1024 + ((384 * ((((a * a) >> 14) * a) >> 14)) >> 14)) * ease(t - BORN + 9, 48)) >> 12; }
   else high = 416 - (g >> 6), R = 1408 + ((320 * g) >> 12);
   const int32_t amp = (high * ((g * g) >> 12)) >> 12, b = ease(t - SNAP + 17, 30), c = 4096 - b;  // how deep they are buckled, and how far from two rings to many
   // the pieces: how far out they are, and half their width and height, which take turns to be the larger
   const int32_t reach = R * 12868 / 4096 / n, r0 = (reach * 3031) >> 12, wob = (((fade[1][U] * cosine(u * least(1400, 500000 / r0 + 380))) >> 14) * 1230) >> 12, big = 5120 - (fade[2][U] >> 2);
-  const int32_t rho = R + 330 - ((330 * ((fade[0][U] * cosine(u * 700)) >> 14)) >> 12) + (u * 10 >> 4) + (v * v >> 3);
-  const int32_t slim = most_(0, POP - v) * 4096 / POP, small = (slim * slim) >> 12;  // leaving, they close up into beads
-  const int32_t w = t > SNAP ? 32 + (((((r0 * (4096 + wob)) >> 12) * big) >> 12) * small >> 12) : reach, h0 = (high * 6554) >> 12;
-  const int32_t h = (h0 + (((((((r0 * (4096 - wob)) >> 12) * big) >> 12) - h0) * ease(u, 15)) >> 12)) * small >> 12;
+  const int32_t rho = R + 330 - ((330 * ((fade[0][U] * cosine(u * 700)) >> 14)) >> 12) + (u * 10 >> 4) + v * v * 2;
+  const int32_t swell = ease(t - BORN + 9, 48), more = 4096 + v * 80;  // the two open out from a bead, and the pieces get larger as they leave
+  const int32_t w = t > SNAP ? 32 + (((((r0 * (4096 + wob)) >> 12) * big) >> 12) * more >> 12) : reach, h0 = (high * 6554) >> 12;
+  const int32_t h = (h0 + (((((((r0 * (4096 - wob)) >> 12) * big) >> 12) - h0) * ease(u, 15)) >> 12)) * more >> 12;
   const int32_t girth = 346 + ((k_[2] * (k_[2] < 0 ? 190 : 150)) >> 8);
-  const int32_t tube = (((girth * c + least((girth * most_(3200, r0 * 5)) >> 12, (r0 * 2294) >> 12) * b) >> 12) * slim) >> 12;
+  const int32_t tube = (((girth * c + least((girth * most_(3200, r0 * 5)) >> 12, (r0 * 2294) >> 12) * b) >> 12) * (t > SNAP ? more : swell)) >> 12;
   // they are small and far until both of them fit, and as near as they can be with all of it on the panel, whichever way the panel is held
-  const int32_t near = least(least(6500, 4096 * Q_ / most_(1, across)), most_(4000, 1900 * 4096 / (((R * sa + high * ca) >> 14) + tube))), wide = most_((((R + 330 + u) * sa >> 14) * 4600 >> 12) + r0, (r0 * 13 >> 3) + tube), whole = least(1760 * 4096 / wide, 3450 * 4096 / (R + 330 + u + r0));
+  const int32_t near = least(least(6500, 4096 * Q_ / most_(1, across)), most_(4000, 1900 * 4096 / (((most_(1024, R) * sa + high * ca) >> 14) + tube))), wide = most_((((R + 330 + u) * across >> 14) * 4600 >> 12) + r0, (r0 * 13 >> 3) + tube), whole = least((1760 + ((2000 - 1760) * sa >> 14)) * 4096 / wide, 3450 * 4096 / (R + 330 + u + r0));
   i_.zoom = near + (((whole - near) * ease(t - HIT - 30, 48)) >> 12);
   const int32_t fold = (((12516 * ease(eye - 6884, 5736)) >> 12) * ease(u, 54)) >> 12, co = cosine(fold), so = sine(fold), bow = w * w / (2 * rho) * fade[3][U] >> 12;  // seen from above they lie back like petals
   // One arc of the upper ring and one of the lower, x out, y along and z up. Every piece has the same two, turned.
@@ -266,7 +267,7 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t at = k_[3] * 4, look = at >> 8, edge = clip((at & 255) - 64, 0, 128);  // the rows that have the next inks already
   memset(ink, 0, sizeof ink);
-  const Pair &old = pair_[(last_ + PAIRS - 1) % PAIRS], &front = old.on && old.t - old.go < POP ? old : pair_[last_];
+  const Pair &old = pair_[(last_ + PAIRS - 1) % PAIRS], &front = old.on && old.t - old.go < FLY ? old : pair_[last_];
   crash(front);  // there are never two crashes at once, so the inks can change between them
   int32_t most[PAIRS * 4], back[PAIRS * 4], ends[PAIRS * 4] = {}, many = 0, base = -1;  // how far out each ring on the paper has run, and what is behind it
   for (int32_t i = 1; i <= PAIRS; i++) {  // the oldest first

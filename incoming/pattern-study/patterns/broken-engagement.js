@@ -29,9 +29,9 @@
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, TICK = 16667, Q = 16384, CX = 2016, CY = 4064, EYE = 130 * 64; // a tick is in microseconds, 60 a second; a quarter turn, which is also 1 in the tables; the middle of the panel and how far off the eye is, 64ths of an LED
-const HIT = 112, SNAP = 154, LEAVE = 320, POP = 14, NEXT = 326, PAIRS = 3; // ticks of a pair's life: they meet, they snap, the pieces leave, how long that takes them, and the next two set out. And how many pairs there can be
+const HIT = 112, SNAP = 154, LEAVE = 244, FLY = 54, BORN = 28, PAIRS = 3; // ticks of a pair's life: they meet, they snap, the pieces leave, how long that takes them, and at what tick of their own the next two are first seen. And how many pairs there can be
 const MANY = [3, 4, 6, 8, 10], MORE = [0, -2, 1, -1]; // pieces, at each stop of the second knob, and how many more one crash after another makes
-const LEVEL = 417, ABOVE = 15645, COMING = 3600, VIEW = [3900, 4800, 3400, 4400]; // where the eye is, from level with them to straight above: at each end of the first knob, while they come, and when they snap, by turns
+const LEVEL = 1000, COMING = 14400, VIEW = [13000, 15000, 12400, 14400]; // where the eye is, straight above being a quarter turn: at either end of the first knob, while they come, and when they snap, by turns
 const FADES = [4227, 760, 1618, 3196], LONG = 256; // how much of what is left goes each tick, 65536ths
 const LOOKS = 5, PAINT = [ // the paper, the two inks, the one over the other, and the paper where a ripple is on it
   0x1a2a9c, 0xff5a3c, 0x20d8e8, 0xfff0b8, 0x3c50d8,
@@ -58,23 +58,23 @@ const newState = () => {
 };
 const sine = (s, a) => { const i = (a >> 6) & 1023, t = s.sin; return t[i] + (((t[i + 1] - t[i]) * (a & 63)) >> 6); };
 const cosine = (s, a) => sine(s, a + Q);
-function launch(s, fast, t) { // sends the next two on their way
+function launch(s, fast, t) { // sends the next two on their way, and what is there makes room for them
+  for (const o of s.pair) if (o.on) o.go = Math.min(o.go, o.t);
   const r = Math.floor(Math.random() * 4294967296), i = s.last = (s.last + 1) % PAIRS, p = s.pair[i];
   if (s.first) s.odd = (r >>> 30) & 2;
   p.on = 1, p.t = t, p.turn = r & 65535, p.lean = (12200 + ((((r >>> 17) & 1023) * 3600) >> 10)) * ((r >>> 16) & 1 ? 1 : -1);
-  p.view = VIEW[(s.seq + s.odd) & 3], p.flip = s.seq & 1, p.more = MORE[s.seq & 3], p.look = s.look, s.look = (s.look + 1) % LOOKS, p.go = LEAVE, p.fast = fast;
+  p.view = VIEW[(s.seq + s.odd) & 3], p.flip = s.seq & 1, p.more = MORE[s.seq & 3], p.look = s.look, s.look = (s.look + 1) % LOOKS, p.go = 9999, p.fast = fast;
   s.seq = s.seq > 1000 ? 1 + (s.seq & 3) : s.seq + 1;
 }
 function step(s) {
   const { k, pair } = s;
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 3 || (d > 0 ? 1 : 0); }
-  for (const p of pair) if (p.on) { p.t += p.t < (p.fast ? HIT : 72) ? 2 : 1; if (p.t >= Math.max(SNAP + DONE, p.go + POP)) p.on = 0; }
+  for (const p of pair) if (p.on) { p.t += p.t < (p.fast ? HIT : 72) ? 2 : 1; if (p.t >= Math.max(SNAP + DONE, p.go + FLY)) p.on = 0; }
   const p = pair[s.last];
   if (s.tapped && p.t < HIT - 8) p.fast = 1, s.tapped = 0; // they are on their way, and run the rest of it
   else if (s.tapped && p.t >= SNAP + 46) { // the pieces make room for the next two
-    for (const o of pair) if (o.on) o.go = Math.min(o.go, Math.max(o.t, SNAP));
-    launch(s, 1, 24), s.tapped = 0;
-  } else if (p.t >= NEXT) launch(s, 0, 24);
+    launch(s, 1, BORN - 2 * FLY), s.tapped = 0;
+  } else if (p.t >= LEAVE) launch(s, 0, BORN - 2 * FLY);
 }
 export function setup(params) { params.st = newState(); }
 export function update(dt, input, params) {
@@ -116,24 +116,24 @@ function crash(s, p) {
   const kn = k[1] >> 8, n = clip((kn > 3 ? MANY[4] : MANY[kn] + (((MANY[kn + 1] - MANY[kn]) * (k[1] & 255) + 128) >> 8)) + p.more, MANY[0], MANY[4]);
   // where the eye is, how near it goes and how the panel is held
   let eye = COMING + (((p.view - COMING) * ease(t - SNAP + 30, 70)) >> 12);
-  eye += ((k[0] < 0 ? LEVEL - eye : ABOVE - eye) * Math.abs(k[0])) >> 8;
-  const ca = cosine(s, eye), sa = sine(s, eye), cl = cosine(s, p.lean), sl = sine(s, p.lean), across = root(cl * cl + ((sl * sa) >> 14) * ((sl * sa) >> 14));
+  eye += ((LEVEL - eye) * Math.abs(k[0])) >> 8;
+  const ca = cosine(s, eye), sa = sine(s, eye), lean = p.lean - ((p.lean * Math.max(0, k[0])) >> 8), cl = cosine(s, lean), sl = sine(s, lean), across = root(cl * cl + ((sl * sa) >> 14) * ((sl * sa) >> 14));
   // the two as they come, and as they spread and buckle, 64ths of an LED
   let high, R;
   const g = clip(div((t - HIT) * 4096, SNAP - HIT), 0, 4096);
-  if (t < HIT) { const c = div((HIT - t) * Q, HIT), a = Q - c; high = 416 + ((4480 * ((c * root(c << 14)) >> 14)) >> 14), R = 1024 + ((384 * ((((a * a) >> 14) * a) >> 14)) >> 14); }
+  if (t < HIT) { const c = div((HIT - t) * Q, HIT), a = Q - c; high = 416 + ((4480 * ((c * root(c << 14)) >> 14)) >> 14), R = ((1024 + ((384 * ((((a * a) >> 14) * a) >> 14)) >> 14)) * ease(t - BORN + 9, 48)) >> 12; }
   else high = 416 - (g >> 6), R = 1408 + ((320 * g) >> 12);
   const amp = (high * ((g * g) >> 12)) >> 12, b = ease(t - SNAP + 17, 30), c = 4096 - b; // how deep they are buckled, and how far from two rings to many
   // the pieces: how far out they are, and half their width and height, which take turns to be the larger
   const reach = div(div(R * 12868, 4096), n), r0 = (reach * 3031) >> 12, wob = (((fade[1][U] * cosine(s, u * Math.min(1400, div(500000, r0) + 380))) >> 14) * 1230) >> 12, big = 5120 - (fade[2][U] >> 2);
-  const rho = R + 330 - ((330 * ((fade[0][U] * cosine(s, u * 700)) >> 14)) >> 12) + (u * 10 >> 4) + (v * v >> 3);
-  const slim = div(Math.max(0, POP - v) * 4096, POP), small = (slim * slim) >> 12; // leaving, they close up into beads
-  const w = t > SNAP ? 32 + (((((r0 * (4096 + wob)) >> 12) * big) >> 12) * small >> 12) : reach, h0 = (high * 6554) >> 12;
-  const h = (h0 + (((((((r0 * (4096 - wob)) >> 12) * big) >> 12) - h0) * ease(u, 15)) >> 12)) * small >> 12;
+  const rho = R + 330 - ((330 * ((fade[0][U] * cosine(s, u * 700)) >> 14)) >> 12) + (u * 10 >> 4) + v * v * 2;
+  const swell = ease(t - BORN + 9, 48), more = 4096 + v * 80; // the two open out from a bead, and the pieces get larger as they leave
+  const w = t > SNAP ? 32 + (((((r0 * (4096 + wob)) >> 12) * big) >> 12) * more >> 12) : reach, h0 = (high * 6554) >> 12;
+  const h = (h0 + (((((((r0 * (4096 - wob)) >> 12) * big) >> 12) - h0) * ease(u, 15)) >> 12)) * more >> 12;
   const girth = 346 + ((k[2] * (k[2] < 0 ? 190 : 150)) >> 8);
-  const tube = (((girth * c + Math.min((girth * Math.max(3200, r0 * 5)) >> 12, (r0 * 2294) >> 12) * b) >> 12) * slim) >> 12;
+  const tube = (((girth * c + Math.min((girth * Math.max(3200, r0 * 5)) >> 12, (r0 * 2294) >> 12) * b) >> 12) * (t > SNAP ? more : swell)) >> 12;
   // they are small and far until both of them fit, and as near as they can be with all of it on the panel, whichever way the panel is held
-  const near = Math.min(6500, div(4096 * Q, Math.max(1, across)), Math.max(4000, div(1900 * 4096, ((R * sa + high * ca) >> 14) + tube))), wide = Math.max((((R + 330 + u) * sa >> 14) * 4600 >> 12) + r0, (r0 * 13 >> 3) + tube), whole = Math.min(div(1760 * 4096, wide), div(3450 * 4096, R + 330 + u + r0)), zoom = near + (((whole - near) * ease(t - HIT - 30, 48)) >> 12);
+  const near = Math.min(6500, div(4096 * Q, Math.max(1, across)), Math.max(4000, div(1900 * 4096, ((Math.max(1024, R) * sa + high * ca) >> 14) + tube))), wide = Math.max((((R + 330 + u) * across >> 14) * 4600 >> 12) + r0, (r0 * 13 >> 3) + tube), whole = Math.min(div((1760 + ((2000 - 1760) * sa >> 14)) * 4096, wide), div(3450 * 4096, R + 330 + u + r0)), zoom = near + (((whole - near) * ease(t - HIT - 30, 48)) >> 12);
   const fold = (((12516 * ease(eye - 6884, 5736)) >> 12) * ease(u, 54)) >> 12, co = cosine(s, fold), so = sine(s, fold), bow = div(w * w, 2 * rho) * fade[3][U] >> 12; // seen from above they lie back like petals
   const see = (x, y, z, r, ct, st) => { // what is x out, y along and z up from the middle of the crash, turned by ct and st, where the eye sees it
     const e = (x * ct - y * st) >> 14, f = (x * st + y * ct) >> 14, up = (z * ca + f * sa) >> 14, far = EYE + ((f * ca - z * sa) >> 14), near = far < 2400 ? 20000 : div(zoom * EYE, far);
@@ -211,7 +211,7 @@ const mix = (a, b, f) => { // f of 256 of the way from a to b
 export function draw(display, params) {
   const s = params.st, [one, two] = s.ink, at = s.k[3] * 4, look = at >> 8, edge = clip((at & 255) - 64, 0, 128); // the rows that have the next inks already
   one.fill(0), two.fill(0);
-  const old = s.pair[(s.last + PAIRS - 1) % PAIRS], front = old.on && old.t - old.go < POP ? old : s.pair[s.last];
+  const old = s.pair[(s.last + PAIRS - 1) % PAIRS], front = old.on && old.t - old.go < FLY ? old : s.pair[s.last];
   crash(s, front); // there are never two crashes at once, so the inks can change between them
   const most = [], back = []; // how far out each ring on the paper has run, and what is behind it
   let base = -1;
