@@ -13,7 +13,7 @@
 // Buttons: K1 tap throws the three colours apart. Every white edge comes open into them, and in three seconds they are together again
 //
 // Knob 1: how high the swell runs. All the way down the lines lie straight. Turned up they bend, crowd into a bright edge, and at last whole sheets of them slide over one another
-// Knob 2: how many lines there are, from seventeen or so to twice as many
+// Knob 2: how many lines there are, from eighteen or so to twice as many
 // Knob 3: whether the waves run together or across each other. One way the light gathers in long straight bands, the other way the bands bend and break up into short ones
 // Knob 4: the three colours the light comes apart into. Orange, sea green and blue; amber, rose and violet; green, grey and violet; red and white; white alone
 //
