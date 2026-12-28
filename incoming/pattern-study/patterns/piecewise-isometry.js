@@ -9,23 +9,24 @@
 // Round:   767
 // ===============================
 // @matrix 64x128
-// @knobs Turn=-1..1, Cuts=0..4, Reach=-1..1, Light=0..1
+// @knobs Cuts=-1..1, Folds=0..4, Reach=-1..1, Light=0..1
 // Buttons: K1 tap puts a smaller plate down somewhere else and gives it half a turn, and what it cut is carried round with the rest
 //
-// Knob 1: how far a plate goes each time. All the way down it is an eighth of a turn, and the cuts fall close together in fans. All the way up it is half a turn, and the pieces are large and lie opposite one another
-// Knob 2: how many turns the sheet remembers, from one to eleven. An older one winds itself back until its cut has closed
-// Knob 3: how far the plates reach. All the way down they only just overlap, and all the way up their rims are nearly straight where they cross the panel
+// Knob 1: how many turns the sheet remembers. All the way down it is none and the sheet is whole, and all the way up it is five and the sheet is in pieces. A turn that is forgotten winds itself back until its cut has closed
+// Knob 2: how often the light rises and falls across the sheet. All the way down a piece is one plain slope, and all the way up it is full of bars, and every piece has them running its own way
+// Knob 3: how large the plates are. All the way down the cuts are round, and all the way up they are nearly straight
 // Knob 4: the light, from none to all
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
-const W = 64, H = 128, M = 14, ONE = 4096; // the last fourteen turns are kept, and 4096 is all of one
-const BEAT = 2600, NEXT = 2028, SNAP = 1100, REST = 300; // a plate takes 2.6 s and the other starts while it slows, and a tap's takes 1.1 s
-const APART = 38, STAND = 5200; // each plate's middle is so many LEDs from the panel's, on a line that leans by so much of 65536
+const W = 64, H = 128, M = 9, ONE = 4096, MOST = 64; // the last nine turns are kept, 4096 is all of one, and a line across the panel is in so many pieces at most
+const BEAT = 2600, NEXT = 2028, SNAP = 1500, REST = 1500; // a plate takes 2.6 s and the other starts while it slows, and a tap's takes 1.5 s
+const ROUND = 24576, PAST = 36, ROWS = 3; // a plate goes 135 degrees, its rim comes so many LEDs past the middle of the panel, and a row of LEDs is asked along three lines
+const STEEP = [8, 12, 18, 33, 62]; // how much the light rises in an LED, of 1024 from none to all
 const DYE = [ // for each, seven steps from none to all
-  0, 0, 0, 16, 16, 0, 66, 60, 0, 160, 140, 0, 238, 214, 10, 255, 246, 140, 255, 255, 240,
+  0, 0, 0, 10, 14, 22, 34, 44, 62, 92, 96, 104, 190, 158, 134, 250, 214, 184, 255, 250, 240,
+  0, 0, 0, 20, 14, 10, 74, 54, 30, 160, 116, 58, 232, 184, 110, 255, 228, 176, 255, 251, 236,
+  0, 0, 0, 8, 0, 34, 40, 10, 110, 110, 60, 210, 216, 130, 230, 255, 206, 226, 255, 250, 250,
   0, 0, 0, 0, 14, 24, 0, 52, 72, 30, 120, 120, 180, 170, 110, 255, 212, 140, 255, 250, 228,
-  0, 0, 0, 26, 0, 26, 92, 0, 64, 200, 24, 92, 255, 108, 110, 255, 204, 170, 255, 250, 236,
-  0, 0, 0, 0, 18, 18, 0, 64, 58, 0, 140, 108, 70, 218, 158, 190, 252, 214, 250, 255, 246,
   0, 0, 0, 14, 14, 18, 50, 50, 58, 108, 106, 112, 176, 172, 170, 232, 226, 216, 255, 252, 246,
 ];
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
@@ -33,22 +34,32 @@ const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const draw16 = (s) => { s.dice = (Math.imul(s.dice, 1664525) + 1013904223) >>> 0; return s.dice >>> 16; };
 const wave = (s, a) => { const i = (a >> 8) & 255, z = s.sine[i]; return z + (((s.sine[i + 1] - z) * (a & 255)) >> 8); }; // 16384 for one
+function root(s, v) { // the whole part of a square root, out of a table of 256
+  if (!v) return 0;
+  const z = Math.clz32(v) & 30, w = (v << z) >>> 0, i = w >>> 24, a = s.roots[i];
+  return (a + (((s.roots[i + 1] - a) * ((w >>> 8) & 65535)) >> 16)) >> (z >> 1);
+}
 export function setup(params) {
-  const word = () => new Int32Array(M);
-  const s = params.st = { sine: new Int32Array(257), ink: new Uint8Array(3072), k: new Int32Array([0, 512, 0, 15]), plate: word(), x: word(), y: word(), ms: word(), cx: word(), cy: word(), rr: word(), by: word(), c: word(), q: word(), first: 1, lit: -1, us: 0, clock: 0, head: 0, wait: 0, hold: 0, owe: 0, side: 0, n: 0, near: 0, gx: 0, gy: 0, dice: 0 };
+  const word = (n) => new Int32Array(n), cuts = () => ({ from: word(MOST), to: word(MOST), x: word(MOST), y: word(MOST), c: word(MOST), q: word(MOST) });
+  const s = params.st = { sine: word(257), roots: word(257), ink: new Uint8Array(3072), sum: word(W * 3), k: new Int32Array([0, 512, 0, 15]), plate: word(M), x: word(M), y: word(M), ms: word(M), far: word(M), cx: word(M), cy: word(M), r: word(M), c: word(M), q: word(M), now: cuts(), then: cuts(), first: 1, lit: -1, us: 0, go: 0, clock: 0, head: 0, wait: 0, hold: 0, owe: 0, side: 0, n: 0, gx: 0, gy: 0, base: 0, dice: 0 };
   s.dice = Math.floor(Math.random() * 4294967296) >>> 0;
   for (let i = 0, x = 268435456, y = 0; i < 257; i++) { // a turn in 256 steps, by turning the last step on
     s.sine[i] = (y + 8192) >> 14;
     const u = Math.floor((x * 16772163 - y * 411733) / 16777216);
     y = Math.floor((y * 16772163 + x * 411733) / 16777216), x = u;
   }
-  s.head = draw16(s), s.clock = draw16(s) * 8, s.side = draw16(s) >> 15;
+  for (let i = 0; i < 257; i++) { // 4096 times the square root of i, a bit at a time
+    let v = i * 16777216, r = 0;
+    for (let b = 4294967296; b >= 1; b /= 4) if (v >= r + b) v -= r + b, r = r / 2 + b; else r /= 2;
+    s.roots[i] = r;
+  }
+  s.head = draw16(s), s.clock = draw16(s) * 16, s.side = draw16(s) >> 15;
   for (let i = 0; i < M; i++) begin(s, s.side), s.side ^= 1, s.ms[0] = BEAT; // it opens as if it had been at it for a while
   s.ms[0] = 700, s.wait = NEXT - 700;
 }
 function begin(s, plate) { // plates 0 and 1 are the two, and 2 is one a tap puts down
-  for (let i = M - 1; i > 0; i--) s.plate[i] = s.plate[i - 1], s.x[i] = s.x[i - 1], s.y[i] = s.y[i - 1], s.ms[i] = s.ms[i - 1];
-  s.plate[0] = plate, s.ms[0] = 0;
+  for (let i = M - 1; i > 0; i--) s.plate[i] = s.plate[i - 1], s.x[i] = s.x[i - 1], s.y[i] = s.y[i - 1], s.ms[i] = s.ms[i - 1], s.far[i] = s.far[i - 1];
+  s.plate[0] = plate, s.ms[0] = 0, s.far[0] = 3300 + (draw16(s) >> 5); // no two turns go quite as far, from eight tenths to a third over
   if (plate === 2) s.x[0] = 2048 + ((draw16(s) * 3) >> 4), s.y[0] = 4096 + ((draw16(s) * 3) >> 3);
 }
 export function update(dt, input, params) {
@@ -61,44 +72,65 @@ export function update(dt, input, params) {
   s.first = 0;
   if (input && input.btnPressed && input.btnPressed[0]) s.owe = 1;
   s.us += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
-  const ms = div(s.us, 1000);
-  s.us -= ms * 1000, s.clock = (s.clock + ms) | 0, s.wait -= ms, s.hold = Math.max(0, s.hold - ms);
+  const real = div(s.us, 1000), quick = Math.min(4096, div(div(1500000000, steep(s)) * 256, large(s)));
+  s.us -= real * 1000, s.clock = (s.clock + real) | 0;
+  s.go += real * quick; // the finer the bars and the farther a plate goes, the slower it turns, so that no LED flickers
+  const ms = s.go >> 12;
+  s.go &= 4095, s.wait -= ms, s.hold = Math.max(0, s.hold - ms);
   for (let i = 0; i < M; i++) s.ms[i] = Math.min(BEAT, s.ms[i] + ms);
   if (s.wait <= 0) begin(s, s.side), s.side ^= 1, s.wait += NEXT;
-  if (s.owe && !s.hold) begin(s, 2), s.owe = 0, s.hold = REST;
+  if (s.owe && !s.hold) begin(s, 2), s.owe = 0, s.hold = REST, s.wait = Math.max(s.wait, REST); // the two wait for it
+}
+const large = (s) => 20480 + (s.k[2] < 0 ? s.k[2] * 24 : s.k[2] * 80); // from the middle of a plate to its rim, 256 to an LED: 56 LEDs, 80 or 160
+function steep(s) { // 256 to one of the 1024, in an LED
+  const f = Math.min(3, s.k[1] >> 8);
+  return STEEP[f] * 256 + (STEEP[f + 1] - STEEP[f]) * (s.k[1] - f * 256);
 }
 function lay(s) { // where every plate is now, and how far round
-  const { k } = s, t = STAND + (wave(s, s.clock >> 3) >> 2), ax = (APART * wave(s, t)) >> 6, ay = (APART * wave(s, t + 16384)) >> 6;
-  const full = 23666 + (k[0] < 0 ? (k[0] * 15474) >> 8 : (k[0] * 9102) >> 8), many = ONE + k[1] * 40; // an eighth, 130 degrees, a half
-  const reach = 66 * 32 + (k[2] < 0 ? (k[2] * 22) >> 3 : (k[2] * 36) >> 3); // in 32nds of an LED
+  const { k } = s, t = div(s.clock, 3), reach = large(s), far = (reach >> 4) - PAST * 16 + (wave(s, div(s.clock, 5)) >> 7), ax = (far * wave(s, t)) >> 10, ay = (far * wave(s, t + 16384)) >> 10; // the line they stand on goes round in three minutes and a quarter
+  const many = (k[0] + 256) * 40; // 4096 to a turn: none, two and a half, five
   let later = 0;
   s.n = 0;
   for (let i = 0; i < M && later < many; i++) {
     const tap = s.plate[i] === 2, u = clip(div(s.ms[i] * ONE, tap ? SNAP : BEAT), 0, ONE), e = (((u * u) >> 12) * (3 * ONE - 2 * u)) >> 12;
-    const a = (((tap ? 32768 : full) * e) >> 12) * Math.min(ONE, many - later) >> 12, r = tap ? reach >> 1 : reach;
+    const a = ((((tap ? 32768 : (ROUND * s.far[i]) >> 12) * e) >> 12) * Math.min(ONE, many - later)) >> 12;
     s.cx[i] = tap ? s.x[i] : 8192 + (s.plate[i] ? -ax : ax), s.cy[i] = tap ? s.y[i] : 16384 + (s.plate[i] ? ay : -ay);
-    s.rr[i] = r * r, s.by[i] = r * 44, s.c[i] = wave(s, a + 16384), s.q[i] = -wave(s, a);
+    s.r[i] = tap ? 7680 : reach, s.c[i] = wave(s, a + 16384), s.q[i] = -wave(s, a);
     later += e, s.n++;
   }
-  const g = s.head + s.clock;
-  s.gx = wave(s, g + 16384), s.gy = wave(s, g);
+  const g = s.head + s.clock, up = steep(s);
+  s.gx = (wave(s, g + 16384) * up) >> 14, s.gy = (wave(s, g) * up) >> 14, s.base = 512 + div(s.clock, 12);
 }
-function find(s, x, y) { // which light has come to rest here, by taking back every turn from the last to the first
-  let known = 0, within = 0;
-  s.near = 0;
-  for (let i = 0; i < s.n; i++) {
-    const p = s.plate[i], dx = x - s.cx[i], dy = y - s.cy[i];
-    if (p < 2 && known >> p & 1) { if (!(within >> p & 1)) continue; } // no other plate has moved it since, so it is where it was
-    else {
-      const u = dx >> 3, v = dy >> 3, z = u * u + v * v - s.rr[i];
-      if (z < s.by[i] && z > -s.by[i]) s.near = 1;
-      if (z >= 0) { known |= 1 << p, within &= ~(1 << p); continue; }
-      known = within = 1 << p;
+function line(s, y) { // along one line across the panel, which piece each stretch of it is in, and where that piece lay in the sheet
+  let a = s.now, b = s.then, n = 1;
+  a.from[0] = 0, a.to[0] = W * 256, a.x[0] = 0, a.y[0] = y, a.c[0] = 16384, a.q[0] = 0;
+  for (let i = 0; i < s.n; i++) { // every turn is taken back, from the last to the first
+    const cx = s.cx[i], cy = s.cy[i], r = s.r[i], c = s.c[i], q = s.q[i];
+    let m = 0;
+    for (let j = 0; j < n; j++) {
+      const from = a.from[j], to = a.to[j], x = a.x[j], y = a.y[j], u = a.c[j], v = a.q[j], dx = x - cx, dy = y - cy, off = (dx * v - dy * u) >> 14;
+      let t0 = to, t1 = to;
+      if (off < r && off > -r) { // it goes through the plate, from t0 to t1
+        const mid = -((dx * u + dy * v) >> 14), h = root(s, r * r - off * off);
+        t0 = clip(mid - h, from, to), t1 = clip(mid + h, from, to);
+      }
+      const keep = (g0, g1) => { if (g1 > g0 && m < MOST) b.from[m] = g0, b.to[m] = g1, b.x[m] = x, b.y[m] = y, b.c[m] = u, b.q[m] = v, m++; };
+      if (t1 <= t0) { keep(from, to); continue; }
+      keep(from, t0);
+      if (m < MOST) b.from[m] = t0, b.to[m] = t1, b.x[m] = cx + ((dx * c - dy * q + 8192) >> 14), b.y[m] = cy + ((dx * q + dy * c + 8192) >> 14), b.c[m] = (u * c - v * q + 8192) >> 14, b.q[m] = (u * q + v * c + 8192) >> 14, m++;
+      keep(t1, to);
     }
-    x = s.cx[i] + ((dx * s.c[i] - dy * s.q[i] + 8192) >> 14), y = s.cy[i] + ((dx * s.q[i] + dy * s.c[i] + 8192) >> 14);
+    const w = a; a = b, b = w, n = m;
   }
-  const v = (512 + ((((((x - 8192) * s.gx + (y - 16384) * s.gy) >> 14) * 2185) >> 16))) & 2047;
-  return (v > 1023 ? 2047 - v : v) * 3;
+  const { sum, ink, gx, gy } = s;
+  for (let j = 0; j < n; j++) {
+    const from = a.from[j], to = a.to[j], step = (a.c[j] * gx + a.q[j] * gy) >> 14; // the light along it rises evenly, 256 to one of the 1024
+    let x = from >> 8, v = (((a.x[j] - 8192) * gx + (a.y[j] - 16384) * gy) >> 8) + ((step * (2 * x + 1)) >> 1) + s.base * 256;
+    for (; x * 256 < to; x++, v += step) {
+      const w = Math.min(to, x * 256 + 256) - Math.max(from, x * 256), l = (v >> 8) & 2047, i = (l > 1023 ? 2047 - l : l) * 3;
+      sum[x * 3] += ink[i] * w, sum[x * 3 + 1] += ink[i + 1] * w, sum[x * 3 + 2] += ink[i + 2] * w;
+    }
+  }
 }
 function light(s) {
   const l = Math.min(3, s.k[3] >> 6), f = clip((s.k[3] * 4 - l * 256 - 96) * 4, 0, 256), one = (i) => (DYE[l * 21 + i] * (256 - f) + DYE[l * 21 + 21 + i] * f) >> 8;
@@ -108,13 +140,12 @@ function light(s) {
   }
 }
 export function draw(display, params) {
-  const s = params.st, { ink } = s;
+  const s = params.st, { sum } = s;
   if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
   lay(s);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const X = x * 256 + 128, Y = y * 256 + 128, a = find(s, X, Y);
-    if (!s.near) { display.setPixel(x, y, ink[a], ink[a + 1], ink[a + 2]); continue; }
-    const b = find(s, X - 96, Y - 32), c = find(s, X + 32, Y - 96), d = find(s, X + 96, Y + 32), e = find(s, X - 32, Y + 96); // a cut goes through it, so it is asked in four places
-    display.setPixel(x, y, (ink[b] + ink[c] + ink[d] + ink[e]) >> 2, (ink[b + 1] + ink[c + 1] + ink[d + 1] + ink[e + 1]) >> 2, (ink[b + 2] + ink[c + 2] + ink[d + 2] + ink[e + 2]) >> 2);
+  for (let y = 0; y < H; y++) {
+    sum.fill(0);
+    for (let i = 0; i < ROWS; i++) line(s, y * 256 + 43 + i * 85);
+    for (let x = 0; x < W; x++) display.setPixel(x, y, div(sum[x * 3], ROWS * 256), div(sum[x * 3 + 1], ROWS * 256), div(sum[x * 3 + 2], ROWS * 256));
   }
 }
