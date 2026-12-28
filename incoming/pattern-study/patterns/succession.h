@@ -135,7 +135,7 @@ static void step() {
     }
     fill(M_ + 4);
   }
-  if (tapped || --wait_ <= 0) {  // every few seconds there is something new
+  if (tapped || (--wait_ <= 0 && !busy) || wait_ < -HOLD) {  // every few seconds there is something new, once the last has been all round
     fill(M_ + H_ - 14), again = true, wait_ = HOLD;
     if (!tapped) told = (told + 1) % 9;
     if (tapped || told % 3 == 0) up_ ^= 128;  // and now and then what stood out sinks in

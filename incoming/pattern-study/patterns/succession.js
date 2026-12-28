@@ -104,7 +104,7 @@ function step(s) {
     for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length;) if (apart(s, list[i], list[j].x, list[j].y) * 5 < far * 4) list.splice(j, 1); else j++;
     fill(s, M + 4);
   }
-  if (s.tapped || --s.wait <= 0) { // every few seconds there is something new
+  if (s.tapped || (--s.wait <= 0 && !s.busy) || s.wait < -HOLD) { // every few seconds there is something new, once the last has been all round
     fill(s, M + H - 14), again = 1, s.wait = HOLD;
     if (!s.tapped) s.told = (s.told + 1) % 9;
     if (s.tapped || s.told % 3 === 0) s.up ^= 128; // and now and then what stood out sinks in
