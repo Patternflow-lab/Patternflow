@@ -40,7 +40,7 @@ constexpr uint8_t LIGHT[5][30] = {  // two folds, one after the other. Each is t
   {26, 4, 0, 100, 20, 0, 206, 70, 10, 255, 160, 90, 255, 244, 224, 14, 0, 40, 60, 0, 130, 130, 40, 220, 206, 150, 255, 250, 244, 255},
   {8, 8, 14, 44, 44, 56, 120, 120, 132, 210, 210, 214, 255, 255, 250, 8, 8, 14, 44, 44, 56, 120, 120, 132, 210, 210, 214, 255, 255, 250},
 };
-constexpr int32_t SIZE[5] = {1, 2, 4, 8, 16}, SLIP[5] = {256, 230, 128, 104, 88}, KIND[8] = {1, 0, 3, 1, 2, 0, 4, 2};  // how many LEDs a piece can be across, how much of its delay it keeps, since a big one that is far out of step hides the fold, and which comes after which
+constexpr int32_t SIZE[5] = {1, 2, 1, 2, 3}, ACROSS[5] = {49472, 49472, 40503, 16064, 49472}, DOWN[5] = {37345, 37345, 25033, 37345, 37345}, SLIP[5] = {256, 230, 256, 230, 176}, KIND[8] = {1, 0, 3, 2, 4, 0, 3, 2};  // five weaves: how many LEDs a piece is across, how much later the next one over and the next one down are, how much of that they keep, since a big piece far out of step hides the fold, and which weave comes after which
 constexpr int32_t WIDE[7] = {1, 1, 1, 1, 3, 8, 99}, TALL[7] = {99, 8, 3, 1, 1, 1, 1};  // the seven ways to cut
 constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256};
 
@@ -85,8 +85,8 @@ void update(float dt, const InputFrame& input) {
 
 static void cut(int32_t c) {  // which piece each LED is in, and how late that piece is
   for (int32_t k = 0; k < 5; k++) {
-    for (int32_t x = 0; x < W_; x++) gx[k][x] = (uint16_t)((x / (SIZE[k] * WIDE[c])) * 49472);
-    for (int32_t y = 0; y < H_; y++) gy[k][y] = (uint16_t)((y / (SIZE[k] * TALL[c])) * 37345);
+    for (int32_t x = 0; x < W_; x++) gx[k][x] = (uint16_t)((x / (SIZE[k] * WIDE[c])) * ACROSS[k]);
+    for (int32_t y = 0; y < H_; y++) gy[k][y] = (uint16_t)((y / (SIZE[k] * TALL[c])) * DOWN[k]);
   }
 }
 static void light() {  // a crest that comes up fast and a tail that takes its time

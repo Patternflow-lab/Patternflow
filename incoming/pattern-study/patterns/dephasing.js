@@ -10,7 +10,7 @@
 // ===============================
 // @matrix 64x128
 // @knobs Drift=-1..1, Folds=0..4, Cut=-1..1, Light=0..1
-// Buttons: K1 tap brings every piece back into step at once, and they drift apart again as pieces of another size
+// Buttons: K1 tap brings every piece back into step at once, and they drift apart again in another weave
 //
 // Knob 1: how far the pieces are out of step, from all as one to no two alike
 // Knob 2: how many folds there are, from one that fills the panel to seven or eight
@@ -26,7 +26,7 @@ const LIGHT = [ // two folds, one after the other. Each is the colour of its tai
   26, 4, 0, 100, 20, 0, 206, 70, 10, 255, 160, 90, 255, 244, 224, 14, 0, 40, 60, 0, 130, 130, 40, 220, 206, 150, 255, 250, 244, 255,
   8, 8, 14, 44, 44, 56, 120, 120, 132, 210, 210, 214, 255, 255, 250, 8, 8, 14, 44, 44, 56, 120, 120, 132, 210, 210, 214, 255, 255, 250,
 ];
-const SIZE = [1, 2, 4, 8, 16], SLIP = [256, 230, 128, 104, 88], KIND = [1, 0, 3, 1, 2, 0, 4, 2]; // how many LEDs a piece can be across, how much of its delay it keeps, since a big one that is far out of step hides the fold, and which comes after which
+const SIZE = [1, 2, 1, 2, 3], ACROSS = [49472, 49472, 40503, 16064, 49472], DOWN = [37345, 37345, 25033, 37345, 37345], SLIP = [256, 230, 256, 230, 176], KIND = [1, 0, 3, 2, 4, 0, 3, 2]; // five weaves: how many LEDs a piece is across, how much later the next one over and the next one down are, how much of that they keep, since a big piece far out of step hides the fold, and which weave comes after which
 const WIDE = [1, 1, 1, 1, 3, 8, 99], TALL = [99, 8, 3, 1, 1, 1, 1]; // the seven ways to cut
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -55,8 +55,8 @@ export function update(dt, input, params) {
 }
 function cut(s, c) { // which piece each LED is in, and how late that piece is
   for (let k = 0; k < 5; k++) {
-    for (let x = 0; x < W; x++) s.gx[k * W + x] = (div(x, SIZE[k] * WIDE[c]) * 49472) & 65535;
-    for (let y = 0; y < H; y++) s.gy[k * H + y] = (div(y, SIZE[k] * TALL[c]) * 37345) & 65535;
+    for (let x = 0; x < W; x++) s.gx[k * W + x] = (div(x, SIZE[k] * WIDE[c]) * ACROSS[k]) & 65535;
+    for (let y = 0; y < H; y++) s.gy[k * H + y] = (div(y, SIZE[k] * TALL[c]) * DOWN[k]) & 65535;
   }
 }
 function light(s) { // a crest that comes up fast and a tail that takes its time
