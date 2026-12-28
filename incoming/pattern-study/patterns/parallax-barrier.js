@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Parallax Barrier
 // Family:  slits
-// Idea:    A sheet of upright slits stands in front of two lamps and is seen from an angle, so its lines are wide at one side and thin at the other. Smaller sheets with the same slits lie against it, and while the slits line up nobody can tell they are there. When one slides, all its slits narrow together. The lamps stand apart, so one is shut out before the other, and a plane goes to one colour and then to black, with nothing to mark its edges but where the lines break off
+// Idea:    A sheet of upright slits stands in front of two lamps and is seen from an angle, so its lines go from thin to wide across the panel. Smaller sheets with the same slits lie against it, and while the slits line up nobody can tell they are there. When one slides it lifts off and turns a little, and through it the lamps part. A plane breaks up into blades of the one colour and the other, goes dark, comes back, and is gone
 // Author:  patternflow-lab
 // Date:    2026-12-28
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -12,9 +12,9 @@
 // @knobs Turn=-1..1, Slits=0..4, View=-1..1, Lamps=0..1
 // Buttons: K1 tap slides every sheet back until its slits line up, and they come out again somewhere else
 //
-// Knob 1: how far the sheets are turned against the slits behind them, one way or the other. In the middle they stand straight and close all at once. Turned, a line closes at one height and opens at the next, and what is left of it is long blades
+// Knob 1: how far a sheet turns against the slits behind it. All the way down it stands straight, and its lines get thin and shut all along at once. Further up a line shuts at one height and opens at the next, and what is left of it is slanting blades
 // Knob 2: how many slits, from three to sixteen
-// Knob 3: where it is seen from. All the way down the near lines are at the left, and all the way up at the right
+// Knob 3: where it is seen from. All the way down the near lines are at the right, and all the way up at the left
 // Knob 4: the two lamps, five pairs, and the last pair is two white ones
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
@@ -23,11 +23,11 @@ const SHUT = 10, HOLD = 34, BACK = 110; // steps a tap takes to line them up, to
 const LAMP = [ // for each pair and each lamp, what a narrow slit lets through and what a wide one does
   190, 0, 14, 255, 26, 24, 0, 74, 130, 0, 200, 220,
   200, 40, 0, 255, 110, 24, 0, 50, 190, 0, 145, 231,
-  76, 0, 210, 112, 46, 255, 96, 78, 0, 150, 190, 0,
+  76, 0, 210, 116, 50, 255, 0, 104, 74, 90, 236, 176,
   196, 0, 70, 255, 40, 124, 0, 96, 60, 0, 196, 120,
-  72, 70, 66, 128, 124, 116, 72, 70, 66, 127, 124, 116,
+  92, 89, 83, 166, 160, 150, 92, 89, 83, 166, 160, 150,
 ];
-const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256], AGES = [64, 20, 190]; // and how far along the first sheets are, of 256
+const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256], AGES = [54, 196, 160], LIFT = [60, 256, 140]; // and of 256, how far along the first sheets are, and how far each lifts off
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const draw16 = (s) => { s.dice = (Math.imul(s.dice, 1664525) + 1013904223) >>> 0; return s.dice >>> 16; };
@@ -54,14 +54,14 @@ function place(s, i) { // two big sheets, which leave a line whole at either sid
   s.x0[i] = rim + some(s, W + 1 - w - 2 * rim), s.x1[i] = s.x0[i] + w;
   s.y0[i] = (big ? 1 + some(s, 15 - h) : some(s, 17 - h)) * 8, s.y1[i] = s.y0[i] + h * 8; // eight LEDs to a course, so that breaks often fall at one height
   s.life[i] = 150 + some(s, 110), s.age[i] = -some(s, 45); // five to nine seconds from lined up to lined up, after up to a second and a half of lying still
-  s.side[i] = draw16(s) & 32768 ? 1 : -1, s.off[i] = 5000 + some(s, 9000), s.lean[i] = 154 + some(s, 205);
+  s.side[i] = draw16(s) & 32768 ? 1 : -1, s.off[i] = 5000 + some(s, 9000), s.lean[i] = (154 + some(s, 205)) * (draw16(s) & 32768 ? 1 : -1);
 }
 function settle(s) { // how far each sheet has slid, how far apart the lamps are through it, and how far it is turned
-  const k = s.k[0], bent = (k * (160 + Math.abs(k))) >> 6;
+  const k = s.k[0], more = ((k + 256) * 115) >> 8, bent = (more * (160 + more)) >> 6;
   for (let i = 0; i < N; i++) {
-    const u = div(Math.max(0, s.age[i]) * 1024, s.life[i]); // it slides half a slit over, stays shut for a sixth of the time, and goes on the same way until it lines up with the next
-    s.slip[i] = (s.side[i] * (u < 512 ? ease(div(u * 6, 5)) : -ease(div((1024 - u) * 6, 5))) * s.open) >> 8;
-    const z = Math.abs(s.slip[i]), arch = (z * (HALF - z)) >> 16; // it lifts off as it slides, and lies flat again when it is shut
+    const u = div(Math.max(0, s.age[i]) * 1024, s.life[i]); // it slides half a slit over, is shut for a moment, and goes on the same way until it lines up with the next
+    s.slip[i] = (s.side[i] * (u < 512 ? ease(div(u * 17, 16)) : -ease(div((1024 - u) * 17, 16))) * s.open) >> 8;
+    const z = Math.abs(s.slip[i]), arch = ((z * (HALF - z)) >> 16) + (((z * z) >> 16) * LIFT[i] >> 8); // it is off furthest where it is shut, and lies flat again where it lines up
     s.apart[i] = (s.off[i] * arch) >> 12;
     s.tilt[i] = (((bent * s.lean[i]) >> 8) * ((ease(Math.min(u, 1024 - u) * 2) * s.open) >> 15)) >> 8;
   }
@@ -95,7 +95,7 @@ function light(s) {
 export function draw(display, params) {
   const s = params.st, { sum, pair, row, edge } = s, w = s.k[1];
   if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
-  const n = w < 512 ? 3 + ((w * 5 + 256) >> 9) : 8 + (((w - 512) * 8 + 256) >> 9), a = ((s.k[2] * 440) >> 8) + ((wave(s, s.clock * 2) * 270) >> 14);
+  const n = w < 512 ? 3 + ((w * 5 + 256) >> 9) : 8 + (((w - 512) * 8 + 256) >> 9), a = ((s.k[2] * 440) >> 8) - (((256 - Math.abs(s.k[2])) * 250) >> 8) + ((wave(s, s.clock * 2) * 200) >> 14);
   for (let j = 0; j <= n * 2; j++) { // the sheet from an angle, a line and the bar beside it getting smaller with how far off they are, in 1024ths of an LED
     const u = div(j * 1024, n) - 1024;
     edge[j] = 32768 + div((u + a) * 32768, 1024 + ((a * u) >> 10));
