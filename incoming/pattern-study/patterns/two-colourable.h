@@ -41,7 +41,7 @@ constexpr uint8_t LIGHT[5][36] = {  // two lamps, and each from nothing to its h
   {0, 0, 0, 46, 0, 34, 150, 0, 76, 240, 40, 110, 255, 150, 170, 255, 240, 236, 0, 0, 0, 0, 20, 40, 0, 74, 110, 60, 160, 200, 170, 232, 246, 250, 255, 255},
   {0, 0, 0, 14, 14, 18, 60, 60, 66, 130, 130, 134, 210, 210, 210, 255, 255, 250, 0, 0, 0, 14, 14, 18, 60, 60, 66, 130, 130, 134, 210, 210, 210, 255, 255, 250},
 };
-constexpr int32_t LEAN[8] = {1570, 1900, 1310, 1740, 1450, 2050, 1230, 0}, SLIDE[8] = {2230, 1780, 2610, 2000, 2810, 1890, 2390, 0}, RUN[8] = {2210, -2690, 3010, -2030, 2470, -3190, 2830, 2600};  // how fast each curve leans, slides, and runs along itself, all different, so no picture comes round again
+constexpr int32_t LEAN[8] = {1090, 1330, 910, 1210, 1010, 1430, 860, 0}, SLIDE[8] = {1560, 1240, 1820, 1400, 1960, 1320, 1670, 0}, RUN[8] = {2210, -2690, 3010, -2030, 2470, -3190, 2830, 2600};  // how fast each curve leans, slides, and runs along itself, all different, so no picture comes round again
 constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256};
 
 float crossK = 0.0f, curvesK = 2.0f, bendK = 0.0f, tintK = 0.06f;  // where the Lab opens them
@@ -58,6 +58,7 @@ static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
 static inline int32_t most_(int32_t a, int32_t b) { return a > b ? a : b; }
 static inline int32_t mag(int32_t a) { return a < 0 ? -a : a; }
 static inline int32_t ease(int32_t v) { return (v * v * (768 - 2 * v)) >> 16; }
+static inline int32_t apart(int32_t k) { return k < 0 ? 170 - ((k * 86) >> 8) : most_(0, 170 - ((k * 170) >> 7)); }  // how much they keep to one way, 256 for never crossing
 static inline int32_t turn(int32_t rate) { return (int32_t)((ms * (uint32_t)rate) >> 8); }  // 65536 is a turn. It comes round without a seam
 static inline int32_t sine(int32_t a) { const int32_t i = (a >> 6) & 1023, v = sin_[i]; return v + (((sin_[(i + 1) & 1023] - v) * (a & 63)) >> 6); }  // 16384 is one
 
@@ -81,7 +82,7 @@ void update(float dt, const InputFrame& input) {
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   const int32_t d = acc / 1000;
   acc -= d * 1000, ms += (uint32_t)d;
-  const int32_t near = most_(0, -k_[0]);
+  const int32_t near = apart(k_[0]);
   for (int32_t i = 0; i < MOST; i++) run[i] += (uint32_t)(d * (RUN[i] + (((RUN[0] - RUN[i]) * near) >> 8) + ((sine(((int32_t)run[0] >> 8) - ((int32_t)run[i] >> 8)) * near) >> 9)));  // each at its own pace, but the less they cross the harder the first one pulls the rest into step
   if (hush < 1800) { hush += d; if (hush >= 1800) hush = 9999, over = !over; }  // it is off the panel, and what it turned over stays so
   else if (input.btnPressed[0]) hush = 0, taps++;
@@ -99,7 +100,7 @@ static void light() {
   }
 }
 static int32_t lay() {  // where the curves are now
-  const int32_t cross = k_[0], near = most_(0, -cross), meet = most_(0, cross), many = 512 + k_[1], n = (many + 255) >> 8;
+  const int32_t cross = k_[0], near = apart(cross), meet = most_(0, cross * 2 - 256), many = 512 + k_[1], n = (many + 255) >> 8;
   const int32_t bend = k_[2] < 0 ? 256 + k_[2] : 256 + ((k_[2] * 560) >> 8), base = (int32_t)seed[0] + turn(300);
   for (int32_t i = 0; i < n; i++) {
     const int32_t spread = i * 25033 - ((i * 25033 + 16384) & ~32767), lean = (sine(turn(LEAN[i]) + (int32_t)seed[1 + i]) * 5200) >> 14;  // a golden turn on from the last, and leaning
