@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Right of Way
 // Family:  rightofway
-// Idea:    Two streams of thin lines cross the panel, one along the rows and one along the columns, and no line may run over another. Each looks only at the LED in front of it. If that is free it goes on, and if a line of the other stream is lying there it stands and waits, and waiting heats it until its head is white. The ones behind it run up and wait too, so what is held up stands in steps of hatching, level against upright, and when the first line gets through the whole step goes off after it. They do not come alone. Lines next to each other set off together, twenty or more abreast and often in a slant, so what meets in the middle is one body against another
+// Idea:    Two streams of thin lines cross the panel, one along the rows and one along the columns, and no line may run over another. Each looks only at the LED in front of it. If that is free it goes on, and if a line of the other stream is lying there it stands and waits, and waiting heats it until its head is white. The ones behind it run up and wait too, so what is held up stands in steps, level lines against upright ones. When the first of them gets through, the whole step goes off after it. They do not come alone. Lines next to each other set off together, twenty or more abreast and often in a slant, so what meets in the middle is one body against another
 // Author:  patternflow-lab
 // Date:    2026-12-28
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -12,9 +12,9 @@
 // @knobs Crowd=-1..1, Reach=0..4, Share=-1..1, Tint=0..1
 // Buttons: K1 tap turns every line round where it stands, and they all go back the way they came. The upright ones turn down again by themselves before the minute is out
 //
-// Knob 1: how many lines there are. All the way down ribbons of a few cross a nearly empty panel, and all the way up a whole side sets off at once and they hold one another up everywhere. Turned up, more of them start at once where there is room, and turned down, some draw in and go out
+// Knob 1: how many lines there are. All the way down a few narrow ribbons cross a nearly empty panel, and all the way up a whole side sets off at once and they hold one another up everywhere. Turned up, more of them start at once where there is room, and turned down, some draw in and go out
 // Knob 2: how long a line is, from a few LEDs to more than the width of the panel
-// Knob 3: which stream has more of them. All the way down nearly all of them are level and all the way up nearly all are upright, and a few of the other are left to stand in the way
+// Knob 3: which stream has more of them. All the way down three in four are level and all the way up five in six are upright, and the rest are left to stand in the way
 // Knob 4: the colours of the two streams, five pairs, and the last pair is one bone white
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
