@@ -36,7 +36,7 @@ const LOOKS = 5, PAINT = [ // the paper, the two inks, and the one over the othe
   0x1a2a9c, 0xff5a3c, 0x20d8e8, 0xfff0b8,
   0x6a1060, 0xffb420, 0xff5aa0, 0xfff4d8,
   0x005c58, 0xff6a3c, 0xffe8c8, 0xffc828,
-  0x7c1840, 0xfff0c8, 0x8a58ff, 0xff8ab8,
+  0x7a5200, 0xfff0c8, 0x8a58ff, 0xff8ab8,
   0x3c1890, 0xff70b0, 0x40e0b0, 0xfff4c8,
 ];
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
@@ -67,7 +67,7 @@ function launch(s, fast, t) { // sends the next two on their way, and what is th
 function step(s) {
   const { k, pair } = s;
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 3 || (d > 0 ? 1 : 0); }
-  for (const p of pair) if (p.on) { p.t += p.t < (p.fast ? HIT : 72) ? 2 : 1; if (p.t >= p.go + FLY) p.on = 0; }
+  for (const p of pair) if (p.on) { p.t += p.t < (p.fast ? HIT : 100) ? 2 : 1; if (p.t >= p.go + FLY) p.on = 0; }
   const p = pair[s.last];
   if (s.tapped && p.t < HIT - 8) p.fast = 1, s.tapped = 0; // they are on their way, and run the rest of it
   else if (s.tapped && p.t >= SNAP + 46) { // the pieces make room for the next two
@@ -138,9 +138,9 @@ function crash(s, p) {
   const b = ease(t - SNAP + 17, 30), c = 4096 - b; // how far from two rings to many
   // the pieces: how far out they are, and half their width and height, which take turns to be the larger
   const reach = (div(div(R * 12868, 4096), n) * (4096 + (((tall - 4096) * 1430) >> 12))) >> 12, r0 = (reach * 4096) >> 12, wob = (((fade[1][U] * cosine(s, u * Math.min(1000, div(400000, r0) + 330))) >> 14) * 700) >> 12, big = 5120 - (fade[2][U] >> 2);
-  const rho = R + 330 - ((330 * ((fade[0][U] * cosine(s, u * 700)) >> 14)) >> 12) + (u * 10 >> 4) + ((v * 22 + (v * v * 11 >> 4)) * (3000 + r0) >> 12);
+  const rho = R + 330 - ((330 * ((fade[0][U] * cosine(s, u * 700)) >> 14)) >> 12) + (u * 10 >> 4) + ((v * 22 + (v * v * 11 >> 4) + (v * v * v >> 8)) * (3000 + r0) >> 12);
   const swell = ease(t - BORN + 9, 20), more = 4096 + ((v * 80 * sa) >> 14); // the two open out from a bead, and the pieces get larger as they leave
-  const amp = (Math.min((r0 * 2700) >> 12, R >> 1) * ((g * g) >> 12)) >> 12, set = ease(u, 20); // how far apart the two swing on their way round each other, and how far the pieces have rounded out
+  const near_ = clip(div((t - HIT + 70) * 4096, SNAP - HIT + 70), 0, 4096), amp = (Math.min((r0 * 2700) >> 12, R >> 1) * ((near_ * near_) >> 12)) >> 12, set = ease(u, 20); // how far apart the two swing on their way round each other, and how far the pieces have rounded out
   const w = (reach + ((((((r0 * (4096 + wob)) >> 12) * big) >> 12) - reach) * set >> 12)) * more >> 12;
   const h = (amp + ((((((r0 * (4096 - wob)) >> 12) * big) >> 12) - amp) * set >> 12)) * more >> 12;
   const girth = 346 + ((k[2] * (k[2] < 0 ? 190 : 150)) >> 8);
@@ -259,7 +259,7 @@ export function draw(display, params) {
     const l = Math.min(LOOKS - 1, look + (y < edge ? 1 : 0)) * 4, tone = (n) => PAINT[(l + n) % (LOOKS * 4)], o = front.look * 4, first = tone(o + 1), second = tone(o + 2), both = tone(o + 3);
     for (let x = 0; x < W; x++, i++) {
       const a = one[i], b = two[i], d = (x * 2 - 63) * (x * 2 - 63) + (y * 2 - 127) * (y * 2 - 127);
-      const bare = tone(d < wide * wide ? o + 4 : o), h = x < right || y < down ? 0 : Math.max(one[i - right - down * W], two[i - right - down * W]), paper = h ? mix(bare, ((bare >> 3) & 0x1f1f1f) * SHADE, h + (h >> 7)) : bare, c = a | b ? mix(mix(paper, first, a + (a >> 7)), mix(second, both, a + (a >> 7)), b + (b >> 7)) : paper;
+      const bare = tone(d < wide * wide ? o + 4 : o), from = Math.max(0, y - down) * W + Math.max(0, x - right), h = Math.max(one[from], two[from]), paper = h ? mix(bare, ((bare >> 3) & 0x1f1f1f) * SHADE, h + (h >> 7)) : bare, c = a | b ? mix(mix(paper, first, a + (a >> 7)), mix(second, both, a + (a >> 7)), b + (b >> 7)) : paper;
       display.setPixel(x, y, c >>> 16, (c >>> 8) & 255, c & 255);
     }
   }

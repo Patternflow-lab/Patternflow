@@ -9,7 +9,7 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. About COST_OPEN ms a frame as it opens and COST_MOST ms at the slowest, with the fattest
+// Cost. About 11 ms a frame as it opens and 11.7 ms at the slowest, with the fattest
 // rings, by a PC's clock beside Origin's. Half of it is the edges of the round spots a
 // ring is made of; whatever is certainly inside one is filled a row at a time.
 //
@@ -46,7 +46,7 @@ constexpr uint32_t PAINT[LOOKS * 4] = {  // the paper, the two inks, and the one
   0x1a2a9c, 0xff5a3c, 0x20d8e8, 0xfff0b8,
   0x6a1060, 0xffb420, 0xff5aa0, 0xfff4d8,
   0x005c58, 0xff6a3c, 0xffe8c8, 0xffc828,
-  0x7c1840, 0xfff0c8, 0x8a58ff, 0xff8ab8,
+  0x7a5200, 0xfff0c8, 0x8a58ff, 0xff8ab8,
   0x3c1890, 0xff70b0, 0x40e0b0, 0xfff4c8,
 };
 
@@ -89,7 +89,7 @@ static void launch(bool fast, int32_t t) {  // sends the next two on their way
 }
 static void step() {
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d >> 3; k_[i] += e ? e : d > 0 ? 1 : 0; }
-  for (Pair& p : pair_) if (p.on) { p.t += p.t < (p.fast ? HIT : 72) ? 2 : 1; if (p.t >= p.go + FLY) p.on = false; }
+  for (Pair& p : pair_) if (p.on) { p.t += p.t < (p.fast ? HIT : 100) ? 2 : 1; if (p.t >= p.go + FLY) p.on = false; }
   Pair& p = pair_[last_];
   if (tapped && p.t < HIT - 8) p.fast = true, tapped = false;  // they are on their way, and run the rest of it
   else if (tapped && p.t >= SNAP + 46) {  // the pieces make room for the next two
@@ -195,9 +195,9 @@ static void crash(const Pair& p) {
   const int32_t b = ease(t - SNAP + 17, 30), c = 4096 - b;  // how far from two rings to many
   // the pieces: how far out they are, and half their width and height, which take turns to be the larger
   const int32_t reach = (R * 12868 / 4096 / n * (4096 + (((tall - 4096) * 1430) >> 12))) >> 12, r0 = (reach * 4096) >> 12, wob = (((fade[1][U] * cosine(u * least(1000, 400000 / r0 + 330))) >> 14) * 700) >> 12, big = 5120 - (fade[2][U] >> 2);
-  const int32_t rho = R + 330 - ((330 * ((fade[0][U] * cosine(u * 700)) >> 14)) >> 12) + (u * 10 >> 4) + ((v * 22 + (v * v * 11 >> 4)) * (3000 + r0) >> 12);
+  const int32_t rho = R + 330 - ((330 * ((fade[0][U] * cosine(u * 700)) >> 14)) >> 12) + (u * 10 >> 4) + ((v * 22 + (v * v * 11 >> 4) + (v * v * v >> 8)) * (3000 + r0) >> 12);
   const int32_t swell = ease(t - BORN + 9, 20), more = 4096 + ((v * 80 * sa) >> 14);  // the two open out from a bead, and the pieces get larger as they leave
-  const int32_t amp = (least((r0 * 2700) >> 12, R >> 1) * ((g * g) >> 12)) >> 12, set = ease(u, 20);  // how far apart the two swing on their way round each other, and how far the pieces have rounded out
+  const int32_t near_ = clip((t - HIT + 70) * 4096 / (SNAP - HIT + 70), 0, 4096), amp = (least((r0 * 2700) >> 12, R >> 1) * ((near_ * near_) >> 12)) >> 12, set = ease(u, 20);  // how far apart the two swing on their way round each other, and how far the pieces have rounded out
   const int32_t w = (reach + ((((((r0 * (4096 + wob)) >> 12) * big) >> 12) - reach) * set >> 12)) * more >> 12;
   const int32_t h = (amp + ((((((r0 * (4096 - wob)) >> 12) * big) >> 12) - amp) * set >> 12)) * more >> 12;
   const int32_t girth = 346 + ((k_[2] * (k_[2] < 0 ? 190 : 150)) >> 8);
@@ -337,7 +337,7 @@ void draw() {
     }
     const auto put = [&](int32_t x, uint32_t c) { PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c); };
     const auto four = [&](int32_t x, uint32_t a, uint32_t b, uint32_t c, uint32_t d) { put(x, a), put(x + 1, b), put(x + 2, c), put(x + 3, d); };
-    const uint8_t *const a = one - down * W_ - right, *const b = two - down * W_ - right;  // what throws a shadow on this row
+    const uint8_t *const a = ink[0] + most_(0, y - down) * W_, *const b = ink[1] + most_(0, y - down) * W_;  // what throws a shadow on this row
     for (int32_t x = 0; x < W_; x += 4) {  // four at a time, and mostly all four have all of an ink or nothing
       uint32_t a4, b4, s4 = 0, t4 = 0;
       memcpy(&a4, one + x, 4), memcpy(&b4, two + x, 4);
@@ -349,13 +349,13 @@ void draw() {
         continue;
       }
       const uint32_t *p = paper + x;
-      if (y >= down && x + 3 >= right) {
-        if (x >= right) memcpy(&s4, a + x, 4), memcpy(&t4, b + x, 4);
-        if (s4 + 1 == 0 || t4 + 1 == 0) p = dusk + x;
-        else if (s4 | t4 || x < right) {  // the edge of a shadow
-          for (int32_t i = x; i < x + 4; i++) edge_[i - x] = i < right ? paper[i] : over(paper[i], dusk[i], most_(a[i], b[i]));
-          p = edge_;
-        }
+      const int32_t at_ = x - right;
+      if (at_ >= 0) memcpy(&s4, a + at_, 4), memcpy(&t4, b + at_, 4);
+      else for (int32_t i = 0; i < 4; i++) s4 |= (uint32_t)most_(a[most_(0, at_ + i)], b[most_(0, at_ + i)]) << i * 8;
+      if (s4 + 1 == 0 || t4 + 1 == 0) p = dusk + x;
+      else if (s4 | t4) {  // the edge of a shadow
+        for (int32_t i = 0; i < 4; i++) edge_[i] = over(paper[x + i], dusk[x + i], most_((s4 >> i * 8) & 255, (t4 >> i * 8) & 255));
+        p = edge_;
       }
       const uint8_t *const m = one + x, *const n = two + x;
       if (!(a4 | b4)) four(x, p[0], p[1], p[2], p[3]);
