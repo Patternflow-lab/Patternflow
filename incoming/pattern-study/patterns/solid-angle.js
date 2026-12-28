@@ -13,15 +13,15 @@
 // Buttons: K1 tap turns every slab half way round, so that the lamps shine the other way
 //
 // Knob 1: how far each slab is turned from the one above it. To the left they all stand the same way and turn as one, and to the right each stands the other way round from the next
-// Knob 2: how many slabs there are, from two on the panel to five
-// Knob 3: the faces. To the left one lamp in two goes out and a single colour is left, and to the right the backs of the slabs come on in the other colour
+// Knob 2: how many slabs there are, from two on the panel to four
+// Knob 3: the faces. To the left one lamp in two goes out and a single colour is left, and to the right the backs of the slabs glow in the other colour
 // Knob 4: the light, from amber and azure through gold and violet, rose and teal, and red and bone white to bone white alone
 //
 // Everything after this line is whole numbers, and firmware does the same sums. An LED is 32 long and a turn is 65536.
 const W = 64, H = 128, MOST = 10; // the LEDs, and the most slabs there can be
 const CURVE = 393216, FULL = 1100; // how soon more light stops looking brighter, and one more than the most light there is
 const EDGE = 6; // this near to the end of a slab, where it lies is worked out for every LED
-const TWIST = 12500, LINGER = 4600, BACK = 128; // how far a slab is turned from the one above it with the knob in the middle, and how bright the backs get, out of 256
+const TWIST = 12500, LINGER = 4600, BACK = 80; // how far a slab is turned from the one above it with the knob in the middle, and how bright the backs get, out of 256
 const LIGHT = [ // two lamps to each place of the knob: black, a glow, the colour, the same brighter, nearly white, and white
   0x000000, 0x2a0400, 0xb82a00, 0xff7a14, 0xfff0c8, 0xffffff, 0x000000, 0x00061e, 0x0038a8, 0x1e8cff, 0xdcf4ff, 0xffffff,
   0x000000, 0x200c00, 0xa05000, 0xffb428, 0xfff8d8, 0xffffff, 0x000000, 0x0a0024, 0x3a14a8, 0x7864ff, 0xece6ff, 0xffffff,
@@ -30,7 +30,7 @@ const LIGHT = [ // two lamps to each place of the knob: black, a glow, the colou
   0x000000, 0x101014, 0x4c4c54, 0xb4b0ac, 0xfffcf0, 0xffffff, 0x000000, 0x101014, 0x4c4c54, 0xb4b0ac, 0xfffcf0, 0xffffff,
 ];
 const AT = [0, 52, 196, 392, 528, 1140]; // where on the way up each of them is
-const SPACE = [2500, 1900, 1365, 1180, 1024]; // from one slab to the next
+const SPACE = [2350, 1850, 1365, 1180, 1024]; // from one slab to the next
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
@@ -41,7 +41,7 @@ const sine = (s, a) => { const i = (a >> 6) & 1023, v = s.sin[i]; return v + (((
 export function setup(params) {
   const s = params.st = {
     k: ints(4), want: ints(4), us: 0, first: 1, fresh: 1, low: 0, turn: 0, off: 0, slow: 0, flip: 0, lit: -1, tint: [ints(FULL), ints(FULL)], sin: ints(1024), atan: ints(1025),
-    kept: new Uint8Array(W * H * 3), // the picture, half of which is new in every frame
+    kept: new Uint8Array(W * H * 9 / 2), into: 0, // the picture, and after it the upper half of the next one, which waits there for the lower half
     n: 0, far: 0, per: 0, x1: ints(MOST), y1: ints(MOST), x2: ints(MOST), y2: ints(MOST), mid: ints(MOST), len: ints(MOST), front: ints(MOST), back: ints(MOST), hue: ints(MOST), a: ints(MOST), w: ints(MOST), know: ints(MOST), pos: ints(MOST), rel: ints(MOST), dims: ints(MOST * 5),
     f: ints(34 * MOST), g: ints(34 * MOST), left: ints(34 * MOST), sigs: ints(34 * MOST), whos: ints(34 * MOST), sides: ints(34), broad: ints(34), close: ints(34), // two rows of seventeen places, one in four each way, and all there is to see from them
     last: -1, nearer: ints(MOST), sig: 0, who: 0, tips: ints(16), pins: ints(16),
@@ -183,17 +183,21 @@ function ink(s, u, v) { // the light of both colours
   const z = s.tint[0][u >> 6] + s.tint[1][v >> 6];
   return [Math.min(255, z >> 20), Math.min(255, (z >> 10) & 1023), Math.min(255, z & 1023)];
 }
-function put(s, x, y, u, v) { s.kept.set(ink(s, u, v), (y * W + x) * 3); }
+function put(s, x, y, u, v) { s.kept.set(ink(s, u, v), s.into + (y * W + x) * 3); }
 function ends(s, i, x, y, m, o) { // which sixteens along this row of them have the end of slab i within m LEDs
   y -= s.by * 32;
   if (y < -m * 32 || y >= (4 + m) * 32) return;
   for (let a = Math.max(0, (x - (4 + m) * 32 + 128) >> 7), b = Math.min(15, (x + m * 32) >> 7); a <= b; a++) o[a] |= 1 << i;
 }
-function paint(s) { // the light on one half of the panel. The other half has its turn in the next frame
-  const d = place(s), end = s.low ? H : H / 2, v = [ints(4), ints(4)], P = s.p, who = ints(MOST);
-  if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
-  s.far = d * 2, s.per = div(512 << 12, d), s.by = s.low ? H / 2 : 0, s.low ^= 1;
-  s.kept.fill(0, s.by * W * 3, end * W * 3);
+function paint(s) { // the light on one half of the panel. The other half has its turn in the next frame, and then both are shown
+  const end = s.low ? H : H / 2, v = [ints(4), ints(4)], P = s.p, who = ints(MOST);
+  if (!s.low) {
+    const d = place(s);
+    s.far = d * 2, s.per = div(512 << 12, d);
+    if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
+  }
+  s.by = s.low ? H / 2 : 0, s.into = s.low ? 0 : W * H * 3;
+  s.kept.fill(0, s.into + s.by * W * 3, s.into + end * W * 3);
   for (let m0 = row(s, s.by); s.by < end; s.by += 4) {
     const m1 = row(s, s.by + 4), all = m0 & m1, top = ((s.by >> 2) & 1) * 17;
     m0 = m1, s.tips.fill(0), s.pins.fill(0);
@@ -240,10 +244,12 @@ function paint(s) { // the light on one half of the panel. The other half has it
       for (let e = 0; e < 16; e++) {
         const x = s.bx + (e & 3), y = s.by + (e >> 2), a = mix(v[0], e & 3, e >> 2), b = mix(v[1], e & 3, e >> 2), c = s.share[e];
         put(s, x, y, a + s.sum[0][e], b + s.sum[1][e]);
-        if (some && s.across[e] >= 0) ink(s, a + s.past[0][e], b + s.past[1][e]).forEach((z, q) => { const o = (y * W + x) * 3 + q; s.kept[o] = (s.kept[o] * c + z * (256 - c)) >> 8; }); // a slab runs through this LED, and it shows both sides
+        if (some && s.across[e] >= 0) ink(s, a + s.past[0][e], b + s.past[1][e]).forEach((z, q) => { const o = s.into + (y * W + x) * 3 + q; s.kept[o] = (s.kept[o] * c + z * (256 - c)) >> 8; }); // a slab runs through this LED, and it shows both sides
       }
     }
   }
+  if (s.low) s.kept.copyWithin(0, W * H * 3, W * H * 9 / 2);
+  s.low ^= 1;
 }
 export function draw(display, params) {
   const s = params.st, p = s.kept;

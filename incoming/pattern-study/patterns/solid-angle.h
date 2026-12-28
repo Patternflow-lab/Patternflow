@@ -13,10 +13,10 @@
 // between four of those is even as long as the same slabs hide the same lamps
 // from each. Where they do not, five more places are looked at, or all sixteen
 // where a slab lies across them. One half of the panel is done in a frame and
-// the other half in the next, so every LED is new thirty times a second.
+// the other half in the next, and then the two are shown together.
 //
-// Only the knobs are floats, and libm is never called. The picture that is kept
-// from frame to frame takes 24 KB, asked for once in setup(). The rest is 24 KB,
+// Only the knobs are floats, and libm is never called. The picture that is
+// shown and half of the next one take 36 KB, asked for once in setup(). The rest is 24 KB,
 // 9 of them for the two lamps' colours and 7 for what the corners have seen.
 
 #pragma once
@@ -39,7 +39,7 @@ constexpr int FRAME_H = 128;
 constexpr int32_t MOST = 10;  // the most slabs there can be
 constexpr int32_t CURVE = 393216, FULL = 1100;  // how soon more light stops looking brighter, and one more than the most light there is
 constexpr int32_t EDGE = 6;  // this near to the end of a slab, where it lies is worked out for every LED
-constexpr int32_t TWIST = 12500, LINGER = 4600, BACK = 128;  // how far a slab is turned from the one above it with the knob in the middle, how much longer a lamp shines into the panel than off it, and how bright the backs get, out of 256
+constexpr int32_t TWIST = 12500, LINGER = 4600, BACK = 80;  // how far a slab is turned from the one above it with the knob in the middle, how much longer a lamp shines into the panel than off it, and how bright the backs get, out of 256
 constexpr uint32_t LIGHT[60] = {  // two lamps to each place of the knob: black, a glow, the colour, the same brighter, nearly white, and white
   0x000000, 0x2a0400, 0xb82a00, 0xff7a14, 0xfff0c8, 0xffffff, 0x000000, 0x00061e, 0x0038a8, 0x1e8cff, 0xdcf4ff, 0xffffff,
   0x000000, 0x200c00, 0xa05000, 0xffb428, 0xfff8d8, 0xffffff, 0x000000, 0x0a0024, 0x3a14a8, 0x7864ff, 0xece6ff, 0xffffff,
@@ -48,7 +48,7 @@ constexpr uint32_t LIGHT[60] = {  // two lamps to each place of the knob: black,
   0x000000, 0x101014, 0x4c4c54, 0xb4b0ac, 0xfffcf0, 0xffffff, 0x000000, 0x101014, 0x4c4c54, 0xb4b0ac, 0xfffcf0, 0xffffff,
 };
 constexpr int32_t AT[6] = {0, 52, 196, 392, 528, 1140};  // where on the way up each of them is
-constexpr int32_t SPACE_[5] = {2500, 1900, 1365, 1180, 1024};  // from one slab to the next
+constexpr int32_t SPACE_[5] = {2350, 1850, 1365, 1180, 1024};  // from one slab to the next
 constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256};
 
 float twistK = 0.0f, slabsK = 2.0f, facesK = 0.0f, lightK = 0.06f;  // where the Lab opens them
@@ -69,7 +69,7 @@ static int32_t across[16], share[16];  // which slab runs through it, and how mu
 static int32_t k_[4], want[4], us = 0, n_ = 0, lit = -1, flip = 0, far_ = 0, per = 0;
 static uint32_t turn = 0, off = 0, slow = 0;
 static bool first = true, fresh = true, low = false;
-static uint8_t* kept = nullptr;  // the picture, half of which is new in every frame
+static uint8_t *kept = nullptr, *into = nullptr;  // the picture, and after it the upper half of the next one, which waits there for the lower half
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
 static inline int32_t mag(int32_t v) { return v < 0 ? -v : v; }
@@ -89,7 +89,7 @@ void setup() {
     atan_[i] = (uint16_t)a;
   }
   us = 0, lit = -1, flip = 0, first = fresh = true, low = false;
-  if (!kept) kept = (uint8_t*)PFMem::alloc(FRAME_W * FRAME_H * 3);
+  if (!kept) kept = (uint8_t*)PFMem::alloc(FRAME_W * FRAME_H * 9 / 2);
 }
 
 static inline int32_t angle(int32_t x, int32_t y) {  // which way (x, y) lies
@@ -323,7 +323,7 @@ static inline uint32_t ink(int32_t u, int32_t v) {  // the light of both colours
   return z | (more - (more >> 8));
 }
 static inline void put(int32_t x, int32_t y, uint32_t z) {
-  uint8_t* o = kept + (y * FRAME_W + x) * 3;
+  uint8_t* o = into + (y * FRAME_W + x) * 3;
   o[0] = (uint8_t)(z >> 20), o[1] = (uint8_t)(z >> 10), o[2] = (uint8_t)z;
 }
 static uint32_t tips[16], pins[16];  // for every sixteen LEDs in this row of them, the slabs that end near it, and those that end in it or next to it
@@ -334,12 +334,15 @@ static void ends(int32_t i, int32_t x, int32_t y, int32_t m, uint32_t* o) {
   for (a = a < 0 ? 0 : a, b = b > 15 ? 15 : b; a <= b; a++) o[a] |= 1u << i;
 }
 
-static void paint() {  // the light on one half of the panel. The other half has its turn in the next frame
-  const int32_t d = place(), end = low ? FRAME_H : FRAME_H / 2;
-  if (k_[3] != lit) lit = k_[3], light();
-  far_ = d * 2, per = (512 << 12) / d;
-  by = low ? FRAME_H / 2 : 0, low = !low;
-  memset(kept + by * FRAME_W * 3, 0, FRAME_W * FRAME_H / 2 * 3);
+static void paint() {  // the light on one half of the panel. The other half has its turn in the next frame, and then both are shown
+  const int32_t end = low ? FRAME_H : FRAME_H / 2;
+  if (!low) {
+    const int32_t d = place();
+    far_ = d * 2, per = (512 << 12) / d;
+    if (k_[3] != lit) lit = k_[3], light();
+  }
+  by = low ? FRAME_H / 2 : 0, into = low ? kept : kept + FRAME_W * FRAME_H * 3;
+  memset(into + by * FRAME_W * 3, 0, FRAME_W * FRAME_H / 2 * 3);
   uint32_t m0 = row(by);
   for (; by < end; by += 4) {
     const uint32_t m1 = row(by + 4), all = m0 & m1;
@@ -417,6 +420,8 @@ static void paint() {  // the light on one half of the panel. The other half has
       }
     }
   }
+  if (low) memcpy(kept, kept + FRAME_W * FRAME_H * 3, FRAME_W * FRAME_H / 2 * 3);
+  low = !low;
 }
 
 void draw() {
