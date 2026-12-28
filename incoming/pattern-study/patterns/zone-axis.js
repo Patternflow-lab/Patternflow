@@ -13,7 +13,7 @@
 // Buttons: K1 tap winds the crystal up round the line of sight, one way and then the other, and it unwinds back into straight rows
 //
 // Knob 1: how near the crystal is, from so far that the rows stand end on and level to so near that they fly out of one point
-// Knob 2: how many layers of it there are, from two to forty or so
+// Knob 2: how many layers of it there are, from nine to twenty nine. The fewer they are the nearer they stand, so a row is broken up and still points somewhere
 // Knob 3: how far each layer is turned past the one in front, one way or the other. In the middle it only leans by itself, and at both ends it is a whirl
 // Knob 4: the light of the two atoms. Gold and ultramarine, orange and sky, ember and azure, lime and violet, green and rose
 //
@@ -29,7 +29,7 @@ const LIGHT = [ // two atoms, one after the other. Each from the first glow up t
 const WAY = [ // the directions it stops at, round and round or back again. Two of them it goes between share a plane, so on the way over the planes stay edge on. Down the first and third the atoms take turns, down the second and fourth every row is one kind
   0, 0, 16384, 6689, 6689, 13377, 9459, 9459, 9459, 0, 11585, 11585,
 ];
-const DIM = [998, 369, 256, 204, 172]; // the more layers, the less light in an atom
+const DIM = [422, 318, 262, 226, 201]; // the more layers, the less light in an atom
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
@@ -44,7 +44,7 @@ const next = (s, n) => { s.seed ^= s.seed << 13, s.seed ^= s.seed >>> 17, s.seed
 export function setup(params) {
   const s = params.st = { acc: 0, ms: 0, gone: 33, at: 6900, k: ints(4), first: 1, lit: -1, seed: 1, sin: ints(1024), hi: [new Uint8Array(N), new Uint8Array(N)], lo: new Uint8Array(N), tint: [ints(256), ints(256)], near: [ints(130), ints(130)], fall: ints(320), from: 0, to: 0, hush: 9999, a: 0, b: 0, lean: 1 };
   for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[(1024 - i) & 1023] = -v; }
-  for (let i = 0; i < 320; i++) { const q = div(307200, 1200 + i * 64); s.fall[i] = 6 + ((((q * q) >> 8) * 600) >> 8); } // an LED away or a hundred, how much of a lamp is left
+  for (let i = 0; i < 320; i++) { const q = div(307200, 1200 + i * 64); s.fall[i] = Math.max(0, ((((q * q) >> 8) * 600) >> 8) - 6); } // an LED away or a hundred, how much of a lamp is left
   s.seed = (Math.floor(Math.random() * 4294967296) | 0) || 1;
   s.ms = next(s, 1000000), s.a = next(s, 2) * 2, s.b = s.a + 1;
 }
@@ -92,56 +92,63 @@ export function draw(display, params) {
   for (let i = 0; i < 3; i++) X[i] -= (d[i] * w) >> 14;
   const Y = cross(d, unit(X));
   // The sum of it: a point goes to itself times one less so much a layer, and that much is one number for near and one for round
-  const k = s.k[0], z = Math.abs(s.k[2]), near = k < 0 ? (4614 * (256 + k)) >> 8 : 4614 + ((10905 * k * k) >> 16);
-  const rest = Math.max(0, 3400 - (s.at < LEG / 2 ? s.at + 700 : Math.abs(LEG - s.at - 700))), curl = ease(clip(div(rest * 16384, 3400), 0, 16384)) * (s.at < LEG / 2 ? s.lean : -s.lean); // it leans into a curl as it comes to rest, and is straight again when it goes on
+  const deep = 10240 + s.k[1] * 23, soft = Math.min(6144, deep >> 2); // 256 is an LED
+  const k = s.k[0], z = Math.abs(s.k[2]), lens = k < 0 ? (4614 * (256 + k)) >> 8 : 4614 + ((10905 * k * k) >> 16), near = Math.min(div(393216000, deep), lens + ((lens * Math.max(0, 512 - s.k[1])) >> 10)); // however deep it is, the back of it stays more than half as big as the middle
+  const rest = Math.max(0, 5100 - (s.at < LEG / 2 ? s.at + 700 : Math.abs(LEG - s.at - 700))), curl = ease(clip(div(rest * 16384, 5100), 0, 16384)) * (s.at < LEG / 2 ? s.lean : -s.lean); // it leans into a curl as it comes to rest, is straight again halfway over, and then leans the other way
   const tap = wound(s), round = clip(((((s.k[2] * (108 + ((148 * z) >> 8))) >> 8) * 20972) >> 8) + tap + ((curl * 8000) >> 14), -45000, 45000);
-  const deep = 2560 + s.k[1] * 40, soft = Math.min(6144, deep >> 2); // 256 is an LED
   // How long the light stays: longer when it turns fast, so that it smears and does not flicker
   const fast = ((root(far) * ((t * (16384 - t)) >> 14)) >> 14) * 8, stay = clip(166 + ((fast * (52 + (s.k[1] >> 4))) >> 12) + (s.hush < 3000 ? 30 + (s.k[1] >> 5) : 0), 166, 236), lose = clip(div((256 - stay) * s.gone, 33), 8, 200), keep = 256 - lose;
   s.gone = 0;
   const m = Math.min(3, s.k[1] >> 8), dim = (((DIM[m] * (256 - (s.k[1] - m * 256)) + DIM[m + 1] * (s.k[1] - m * 256)) >> 8) * lose) >> 8;
-  const sheet = turn(s, 1600), lit = (p) => { const c = (sine(s, p) + 16384) >> 7; return 100 + ((((c * c) >> 8) * 200) >> 8); };
-  for (let i = 0; i < 130; i++) { // by depth, nothing at either face. A sheet of light goes through it too, away for one kind and nearer for the other
+  const thin = (t * (16384 - t)) >> 18, sheet = turn(s, 1600), lit = (p) => { const c = (sine(s, p) + 16384) >> 7; return 100 - ((thin * 80) >> 8) + ((((c * c) >> 8) * (200 + thin)) >> 8); };
+  for (let i = 0; i < 130; i++) { // by depth, nothing at either face. A sheet of light goes through it, away for one kind and nearer for the other, and while it turns there is little but the sheet, so the rows stay clear of one another
     const a = clip(div((128 - Math.abs(i - 64) * 2) * deep * 2, soft), 0, 256);
     NA[i] = (((lit((i << 9) + sheet) * a) >> 8) * dim * 12) >> 8, NB[i] = (((lit((i << 9) + 20000 - sheet) * a) >> 8) * dim * 12) >> 8;
   }
-  let wide = 0, tall = 0; // how much of the crystal the panel can see
-  for (let i = -4; i <= 4; i++) {
-    const h = (deep >> 2) * i, p = Math.abs(4096 - ((h * near) >> 18)), r = Math.abs((h * round) >> 18), q = Math.max(1, (p * p + r * r) >> 12);
-    wide = Math.max(wide, div(8704 * p + 16896 * r, q)), tall = Math.max(tall, div(16896 * p + 8704 * r, q));
-  }
-  wide += wide >> 4, tall += tall >> 4;
   for (let i = 0; i < N; i++) {
     const l = L[i], a = (((A[i] << 4) | (l & 15)) * keep) >> 8, b = (((B[i] << 4) | (l >> 4)) * keep) >> 8;
     A[i] = a >> 4, B[i] = b >> 4, L[i] = (a & 15) | ((b & 15) << 4);
   }
   const add = (one, i, v) => { // twelve bits for each kind: eight of its own and four in a byte they share
-    if (one) { const q = Math.min(4095, ((B[i] << 4) | (L[i] >> 4)) + v); B[i] = q >> 4, L[i] = (L[i] & 15) | ((q & 15) << 4); }
-    else { const q = Math.min(4095, ((A[i] << 4) | (L[i] & 15)) + v); A[i] = q >> 4, L[i] = (L[i] & 240) | (q & 15); }
+    const own = s.hi[one], side = one << 2, q = Math.min(4095, ((own[i] << 4) | ((L[i] >> side) & 15)) + v);
+    own[i] = q >> 4, L[i] = (L[i] & (240 >> side)) | ((q & 15) << side);
   };
   // Two lamps, one that only the one kind answers to and one for the other
   const l1 = turn(s, 1310), l2 = turn(s, 947), lampx = [8192 + ((sine(s, l1) * 7000) >> 14), 8192 - ((sine(s, l1 + 5000) * 7000) >> 14)], lampy = [16384 + ((sine(s, l2) * 13000) >> 14), 16384 - ((sine(s, l2 + 7000) * 13000) >> 14)];
-  // Every atom the panel can see
-  const reach = (i) => div((Math.abs(X[i]) * wide + Math.abs(Y[i]) * tall + Math.abs(d[i]) * deep) >> 14, GAP * 256), RI = reach(0), RJ = reach(1), RM = reach(2);
-  const xm = X[2] * GAP, ym = Y[2] * GAP, zm = d[2] * GAP, sort = div(4194304, deep), put = [0, 0];
+  // Every atom the panel can see, a quarter of the depth at a time, because it sees more of the back than of the front
+  const sort = div(4194304, deep), put = [0, 0];
   const span = (v, b, most) => { // the atoms of a row that lie within most of the middle
-    if (Math.abs(b) < 64) { if (Math.abs(v) > most) put[1] = -99; return; }
+    if (Math.abs(b) < 64) { if (Math.abs(v) > most) put[1] = put[0] - 1; return; }
     const p = div(-most - v, b), q = div(most - v, b);
     put[0] = Math.max(put[0], Math.min(p, q)), put[1] = Math.min(put[1], Math.max(p, q));
   };
-  for (let i = -RI; i <= RI; i++) for (let j = -RJ; j <= RJ; j++) {
-    const x0 = (i * X[0] + j * X[1]) * GAP, y0 = (i * Y[0] + j * Y[1]) * GAP, z0 = (i * d[0] + j * d[1]) * GAP;
-    put[0] = -RM, put[1] = RM;
-    span(z0, zm, deep << 6), span(x0, xm, wide << 6), span(y0, ym, tall << 6);
-    for (let g = put[0]; g <= put[1]; g++) {
-      const z = (z0 + g * zm) >> 6;
-      if (z > deep || z < -deep) continue;
-      const x = (x0 + g * xm) >> 6, y = (y0 + g * ym) >> 6, p = 4096 - ((z * near) >> 18), r = (z * round) >> 18;
-      const px = ((x * p - y * r) >> 12) + 8192, py = ((x * r + y * p) >> 12) + 16384;
-      if (px < 0 || py < 0 || px >= 16128 || py >= 32512) continue;
-      const far = 64 + ((z * sort) >> 16), one = (i + j + g) & 1, du = (px - lampx[one]) >> 8, dv = (py - lampy[one]) >> 8, w = ((one ? NB : NA)[far] * s.fall[(du * du + dv * dv) >> 6]) >> 8, fx = px & 255, fy = py & 255, at = (py >> 8) * W + (px >> 8);
-      add(one, at, (w * (256 - fx) * (256 - fy)) >> 16), add(one, at + 1, (w * fx * (256 - fy)) >> 16);
-      add(one, at + W, (w * (256 - fx) * fy) >> 16), add(one, at + W + 1, (w * fx * fy) >> 16);
+  for (let part = -2; part < 2; part++) {
+    const low = (deep * part) >> 1, high = (deep * (part + 1)) >> 1, mid = (low + high) >> 1, half = (deep >> 2) + 2;
+    let wide = 0, tall = 0; // how much of it the panel can see there
+    for (const h of [low, mid, high]) {
+      const p = Math.abs(4096 - ((h * near) >> 18)), r = Math.abs((h * round) >> 18), q = Math.max(1, (p * p + r * r) >> 12);
+      wide = Math.max(wide, div(8704 * p + 16896 * r, q)), tall = Math.max(tall, div(16896 * p + 8704 * r, q));
+    }
+    wide += wide >> 4, tall += tall >> 4;
+    const reach = (i) => (Math.abs(X[i]) * wide + Math.abs(Y[i]) * tall + Math.abs(d[i]) * half) >> 14, first = (i) => div(((d[i] * mid) >> 14) - reach(i), GAP * 256), last = (i) => div(((d[i] * mid) >> 14) + reach(i), GAP * 256);
+    let c = 0; // rows run along whichever edge the most of them lie on, so there are fewest of them
+    for (let i = 1; i < 3; i++) if (reach(i) > reach(c)) c = i;
+    const a = (c + 1) % 3, b = (c + 2) % 3, xm = X[c] * GAP, ym = Y[c] * GAP, zm = d[c] * GAP;
+    for (let i = first(a), I = last(a); i <= I; i++) for (let j = first(b), J = last(b); j <= J; j++) {
+      const x0 = (i * X[a] + j * X[b]) * GAP, y0 = (i * Y[a] + j * Y[b]) * GAP, z0 = (i * d[a] + j * d[b]) * GAP;
+      put[0] = first(c), put[1] = last(c);
+      span(z0 - (mid << 6), zm, half << 6), span(x0, xm, wide << 6), span(y0, ym, tall << 6);
+      for (let g = put[0]; g <= put[1]; g++) {
+        const z = (z0 + g * zm) >> 6;
+        if (z > high || z <= low) continue;
+        const x = (x0 + g * xm) >> 6, y = (y0 + g * ym) >> 6, p = 4096 - ((z * near) >> 18), r = (z * round) >> 18;
+        const px = ((x * p - y * r) >> 12) + 8192, py = ((x * r + y * p) >> 12) + 16384;
+        if (px < 0 || py < 0 || px >= 16128 || py >= 32512) continue;
+        const far = 64 + ((z * sort) >> 16), one = (i + j + g) & 1, du = (px - lampx[one]) >> 8, dv = (py - lampy[one]) >> 8, w = ((one ? NB : NA)[far] * s.fall[(du * du + dv * dv) >> 6]) >> 8, fx = px & 255, fy = py & 255, at = (py >> 8) * W + (px >> 8);
+        if (w < 24) continue; // too far from its lamp to be seen
+        add(one, at, (w * (256 - fx) * (256 - fy)) >> 16), add(one, at + 1, (w * fx * (256 - fy)) >> 16);
+        add(one, at + W, (w * (256 - fx) * fy) >> 16), add(one, at + W + 1, (w * fx * fy) >> 16);
+      }
     }
   }
   for (let i = 0; i < N; i++) {
