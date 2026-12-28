@@ -19,15 +19,15 @@
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, STEP = 16667; // sixty steps a second. An LED is 256
-const FAR = [492, 4300, 8356, 12600, 19000], SWELL = [3072, 3400, 3072, 1900, 900]; // K1's five stops, how far off the middle of the sheet is, 4096 for one focal length, and how high the swell goes, 4096 for the whole of that
+const FAR = [492, 4300, 9400, 13200, 19000], SWELL = [3072, 3400, 2050, 1700, 900]; // K1's five stops, how far off the middle of the sheet is, 4096 for one focal length, and how high the swell goes, 4096 for the whole of that
 const RIM = [-4096, -900, 2458, 3000, 1600], BASE = [4096, 4096, 4096, 2600, 2700], FOLD = [0, 0, 0, 150, 288]; // K2's, how much stronger a lens is at its rim than in its middle, how strong it is there, and how far it is folded
-const ROUND = [1900, 440, 1000, 1550, 2100], SADDLE = [-1900, 440, 1000, 1550, 2100], LINE = [256, 256, 190, 20, -260]; // K3's, how the light is bent across and down, and how much of it is straight
+const ROUND = [120, 440, 1000, 1700, 2100], SADDLE = [120, 440, 1000, 1700, -1500], LINE = [330, 256, 190, 0, -120], AIM = [-15000, 0, 0, 3000, 12000]; // K3's, how the light is bent across and down, how much of it is straight, and how far round that lies, 65536 to a turn
 const WIDE = [25856, 17152, 11264, 7168, 5632], TALL = [4608, 8704, 15360, 26624, 46080], TILT = [-1800, 900, 3650, 5600, 6800], ALONG = [360, 360, 360, 300, 220]; // K4's, how wide and tall a lens is, how far round the sheet is, and how strong a lens is along, 256 for as strong as K1 says
 const ACROSS = 200, BOW = 102; // how strong it is across, and how its rows are bowed
 const NEXT = 11474, ABOVE = 17732, BRICK = 26214; // how far on the swell is one lens over and one lens down, 65536 to a turn, and how far each file is set down from the last, 65536 for a whole lens
 const PITCH = 745, DRIFT = 2684355, SLIDE = 170; // one over 88 LEDs, from one light to the next, and how fast the light goes and the sheet
 const SWAY = 1500, OFF = 11842, TURN = 1600; // how far the sheet sways, and how far round the light is and sways from that
-const DARK = 130, SHADE = 160; // how much of 256 a picture loses that is too fine, and a lens in focus on its lower side
+const DARK = 130, SHADE = 166; // how much of 256 a picture loses that is too fine, and how much a lens near its focus loses towards its sides and its lower end, 171 for all of it
 const DOWN = 20, HELD = 50, UP = 130; // a tap, in steps
 const COPPER = [0, 0, 0, 48, 15, 6, 110, 40, 14, 220, 110, 50, 255, 200, 150, 255, 248, 238], ICE = [0, 0, 0, 0, 15, 58, 0, 50, 120, 30, 130, 220, 150, 215, 250, 240, 250, 250]; // the two lights, from none to all. Half of one and half of the other added up stay under 255
 const LOW = [-256, 0, -256, -256], HIGH = [256, 1024, 768, 256];
@@ -57,7 +57,7 @@ export function setup(params) {
   s.swell = 45056 + (some() >> 3), s.way = some(), s.lean = some(), s.ph = imul(38200 + (some() >> 3), 32768); // it opens with a large lens lying low in the middle and the light just come up in it
 }
 function step(s) {
-  for (let i = 0; i < 4; i++) { const d = s.want[i] - s.k[i]; s.k[i] += ((d / 8) | 0) || Math.sign(d); }
+  for (let i = 0; i < 4; i++) { const d = s.want[i] - s.k[i], most = (HIGH[i] - LOW[i]) >> 7; s.k[i] += clip(((d / 8) | 0) || Math.sign(d), -most, most); } // two seconds from end to end at the fastest, so that a hand going to and fro does not make it flash
   s.swell = (s.swell + 95) & 65535, s.way = (s.way + 23) & 65535, s.lean = (s.lean + 17) & 65535, s.ph = (s.ph + DRIFT) | 0;
   s.slid = (s.slid + ((SLIDE * many(pick(WIDE, s.k[3] + 256, 7))) >> 14)) | 0;
   if (s.age) s.age = s.age < 200 ? s.age + 1 : 0;
@@ -74,7 +74,7 @@ export function update(dt, input, params) {
 }
 // Whatever does not change over the panel in one frame
 function lay(s) {
-  const { k } = s, k3 = k[2] + 256, k4 = k[3] + 256, sway = (wave(s, s.lean) * SWAY) >> 14, lean = pick(TILT, k4, 7) + sway, way = OFF + sway + ((wave(s, s.way) * TURN) >> 14), line = pick(LINE, k3, 8) * PITCH;
+  const { k } = s, k3 = k[2] + 256, k4 = k[3] + 256, sway = (wave(s, s.lean) * SWAY) >> 14, lean = pick(TILT, k4, 7) + sway, way = OFF + pick(AIM, k3, 8) + sway + ((wave(s, s.way) * TURN) >> 14), line = pick(LINE, k3, 8) * PITCH;
   s.far = pick(FAR, k[0] + 256, 7), s.high = pick(SWELL, k[0] + 256, 7), s.rim = pick(RIM, k[1], 8), s.base = pick(BASE, k[1], 8), s.fold = pick(FOLD, k[1], 8);
   s.cx = pick(ROUND, k3, 8), s.cy = pick(SADDLE, k3, 8), s.wide = pick(WIDE, k4, 7), s.tall = pick(TALL, k4, 7), s.iw = many(s.wide), s.ih = many(s.tall), s.along = pick(ALONG, k4, 7);
   s.cr = wave(s, lean + 16384), s.sr = wave(s, lean), s.ax = (line * (wave(s, way + 16384) >> 2)) >> 12, s.ay = (line * (wave(s, way) >> 2)) >> 12;
@@ -95,7 +95,7 @@ function lens(s) {
     const e = t < 0 || t >= UP ? 0 : t < DOWN ? (t * 256 / DOWN) | 0 : t < HELD ? 256 : ((UP - t) * 256 / (UP - HELD)) | 0;
     d = (d * (256 - ((e * e * (768 - 2 * e)) >> 16))) >> 8;
   }
-  return { i, j, sx: q & 1 ? 1 : -1, sy: q & 2 ? 1 : -1, d, focus: (max(0, 4096 - abs(d - 4096)) * SHADE) >> 12 };
+  return { i, j, sx: q & 1 ? 1 : -1, sy: q & 2 ? 1 : -1, d, focus: (max(0, min((d * 3) >> 1, 10240 - d)) * SHADE) >> 12 };
 }
 // Through that lens at a corner of the grid: where on the light it looks, how much of the light it takes in to either side, and how bright that is
 function look(s, l, n) {
@@ -107,7 +107,7 @@ function look(s, l, n) {
   const ux = px - ((fx * s.cr - fy * s.sr) >> 10), uy = py - ((fx * s.sr + fy * s.cr) >> 10), vx = ux >> 4, vy = uy >> 4;
   const g = min(65535, abs((s.ax >> 8) + ((s.cx * vx) >> 11)) + abs((s.ay >> 8) + ((s.cy * vy) >> 11)));
   const h = clip((((g * ((max(abs(4096 - mx), abs(4096 - my)) + 2 * abs(m - ((d * s.base) >> 12)) + ((abs(m) * s.fold) >> 8) + 1200) >> 6)) >> 6) * 26) >> 6, 40, 32767);
-  const dim = ((256 - min(DARK, (h * s.fine) >> 12)) * (256 - ((l.focus * ((Y + 32768) >> 8)) >> 8))) >> 8;
+  const dim = ((256 - min(DARK, (h * s.fine) >> 12)) * (256 - ((l.focus * clip((X2 + Y + 16384) >> 8, 0, 255)) >> 8))) >> 8;
   return [(Math.floor((ux * s.ax + uy * s.ay + vx * vx * s.cx + vy * vy * s.cy) / 65536) + (s.ph >>> 15)) | 0, h, dim];
 }
 export function draw(display, params) {
