@@ -42,7 +42,7 @@ constexpr uint8_t LAMP[5][9] = {  // the three colours, from the least bent to t
   {255, 12, 10, 150, 160, 150, 130, 50, 50},
   {130, 130, 124, 130, 130, 124, 130, 130, 124},
 };
-constexpr int32_t WIDE = 30, APART = 85;  // how much further the last colour is bent than the first, 256 to one, and how much more of that a tap makes
+constexpr int32_t WIDE = 30, APART = 94;  // how much further the last colour is bent than the first, 256 to one, and how much more of that a tap makes, less of it where the water is high or the lines are close
 constexpr int32_t COS_ = 15652, SIN_ = 4842;  // the way the lines run, 16384 to one
 constexpr int32_t WAVES = 4, ASIDE[WAVES] = {-8738, -2549, 4005, 10194};  // how far each wave's way is from straight across the lines, 65536 to a turn
 constexpr int32_t HIGH_[WAVES] = {4126, 3432, 2037, 990}, ALONG[WAVES] = {13981, 20165, 28340, 41943};  // how far each can push, in 256ths of an LED, and what its turn goes on by in 8 LEDs
@@ -94,11 +94,11 @@ void setup() {
 
 static void step() {
   for (int i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d >> 3; k_[i] += e ? e : d > 0; }
-  const int32_t up = (k_[0] * 230) >> 8, one = (k_[2] * 120) >> 8;
-  const uint32_t pace = (uint32_t)((65536 / (256 + (up > 0 ? up : 0)) * (256 + (one < 0 ? one : 0))) >> 8);  // high water, and waves all one way, go slower
+  const int32_t up = (k_[0] * 230) >> 8, one = (k_[2] * 120) >> 8, close = k_[1] > 512 ? (k_[1] - 512) >> 3 : 0;
+  const uint32_t pace = (uint32_t)((65536 / (256 + (up > 0 ? up : 0) + close) * (256 + (one < 0 ? one : 0))) >> 8);  // high water, waves all one way and lines close together go slower
   for (int i = 0; i < WAVES; i++) at_[i] += PACE[i] * pace;
   roll_ = (roll_ + 838861 / gapOf()) & 65535;  // the lines crawl along, three LEDs a second
-  go -= go >> 5, apart += (go - apart) >> 4;  // a tap parts the colours in half a second, and they come together again in three
+  go -= go >> 5, apart += ((go < 8192 ? go : 8192) - apart) >> 4;  // a tap parts the colours in half a second, and they come together again in three. More taps hold them there and part them no further
 }
 
 void update(float dt, const InputFrame& input) {
@@ -161,7 +161,7 @@ static void inks() {  // the colours, when the knob has moved
 
 void draw() {
   const int32_t gap = gapOf(), high = k_[0] < 0 ? 256 + ((k_[0] * 236) >> 8) : 256 + ((k_[0] * 110) >> 8), cross = k_[2] < 0 ? 256 + ((k_[2] * 230) >> 8) : 256 + ((k_[2] * 45) >> 8);
-  const int32_t wide = high < 256 ? WIDE : WIDE * 256 / high, more = (apart * APART) >> 14, chop = k_[2] > 0 ? k_[2] : 0;
+  const int32_t wide = high < 256 ? WIDE : WIDE * 256 / high, more = ((apart * APART) >> 10) * (gap < 1376 ? gap : 1376) / ((high < 256 ? 256 : high) * 86), chop = k_[2] > 0 ? k_[2] : 0;
   bent[0] = 256 - more, bent[1] = 256 + (wide >> 1), bent[2] = 256 + wide + more;
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   memset(light, 0, sizeof(light));

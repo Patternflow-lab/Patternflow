@@ -10,7 +10,7 @@
 // ===============================
 // @matrix 64x128
 // @knobs Swell=-1..1, Lines=0..4, Cross=-1..1, Lamp=0..1
-// Buttons: K1 tap throws the three colours apart. Every white edge comes open into them, and in three seconds they are together again
+// Buttons: K1 tap throws the three colours apart. Every white line comes open into them, and in three seconds they are together again
 //
 // Knob 1: how high the swell runs. All the way down the lines lie straight. Turned up they bend, crowd into a bright edge, and at last whole sheets of them slide over one another
 // Knob 2: how many lines there are, from eighteen or so to twice as many
@@ -34,7 +34,7 @@ const LAMP = [ // the three colours, from the least bent to the most
   255, 12, 10, 150, 160, 150, 130, 50, 50,
   130, 130, 124, 130, 130, 124, 130, 130, 124,
 ];
-const WIDE = 30, APART = 85; // how much further the last colour is bent than the first, 256 to one, and how much more of that a tap makes
+const WIDE = 30, APART = 94; // how much further the last colour is bent than the first, 256 to one, and how much more of that a tap makes, less of it where the water is high or the lines are close
 const COS = 15652, SIN = 4842; // the way the lines run, 16384 to one
 const WAVES = 4, ASIDE = [-8738, -2549, 4005, 10194]; // how far each wave's way is from straight across the lines, 65536 to a turn
 const HIGH = [4126, 3432, 2037, 990], ALONG = [13981, 20165, 28340, 41943], ACROSS = [111848, 161319, 226719, 335544]; // how far each can push, in 256ths of an LED, and what its turn goes on by in 8 LEDs and in a 256th of one. They are 150, 104, 74 and 50 LEDs long
@@ -59,10 +59,10 @@ export function setup(params) {
 }
 function step(s) {
   for (let i = 0; i < 4; i++) { const d = s.want[i] - s.k[i]; s.k[i] += d >> 3 || (d > 0 ? 1 : 0); }
-  const k = s.k, pace = div(65536, 256 + Math.max(0, (k[0] * 230) >> 8)) * (256 + Math.min(0, (k[2] * 120) >> 8)) >> 8; // high water, and waves all one way, go slower
+  const k = s.k, pace = div(65536, 256 + Math.max(0, (k[0] * 230) >> 8) + (Math.max(0, k[1] - 512) >> 3)) * (256 + Math.min(0, (k[2] * 120) >> 8)) >> 8; // high water, waves all one way and lines close together go slower
   for (let i = 0; i < WAVES; i++) s.at[i] += PACE[i] * pace;
   s.roll = (s.roll + div(838861, gapOf(s))) & 65535; // the lines crawl along, three LEDs a second
-  s.go -= s.go >> 5, s.apart += (s.go - s.apart) >> 4; // a tap parts the colours in half a second, and they come together again in three
+  s.go -= s.go >> 5, s.apart += (Math.min(8192, s.go) - s.apart) >> 4; // a tap parts the colours in half a second, and they come together again in three. More taps hold them there and part them no further
 }
 export function update(dt, input, params) {
   if (!params.st) setup(params);
@@ -89,7 +89,7 @@ export function draw(display, params) {
   const s = params.st, k = s.k, dot = s.dot, wave = [], gap = gapOf(s);
   for (const b of s.light) b.fill(0);
   const high = k[0] < 0 ? 256 + ((k[0] * 236) >> 8) : 256 + ((k[0] * 110) >> 8), cross = k[2] < 0 ? 256 + ((k[2] * 230) >> 8) : 256 + ((k[2] * 45) >> 8);
-  const wide = high < 256 ? WIDE : div(WIDE * 256, high), more = (s.apart * APART) >> 14, bent = [256 - more, 256 + (wide >> 1), 256 + wide + more];
+  const wide = high < 256 ? WIDE : div(WIDE * 256, high), more = div(((s.apart * APART) >> 10) * Math.min(1376, gap), Math.max(256, high) * 86), bent = [256 - more, 256 + (wide >> 1), 256 + wide + more];
   let mx = 0, my = 0;
   for (let i = 0; i < WAVES; i++) {
     const a = (((ASIDE[i] * cross) >> 8) * 65536) >>> 0, u = -sine(s, a), v = sine(s, (a + 1073741824) >>> 0), h = (((HIGH[i] * (256 + ((Math.max(0, k[2]) * CHOP[i]) >> 8))) >> 8) * high) >> 8, q = sine(s, -s.at[i] >>> 0) >> 2, half = sine(s, (ALONG[i] * u) >> 1 >>> 0);
