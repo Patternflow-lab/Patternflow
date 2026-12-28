@@ -12,22 +12,22 @@
 // @knobs Seams=-1..1, Flashes=0..4, Slant=-1..1, Tint=0..1
 // Buttons: K1 tap shoves the seams to one side, and every track bends after them
 //
-// Knob 1: how unlike the layers are. Alike, the tracks run straight through. The more unlike, the harder they kink and the more light is turned back, until it is shut in and rattles between two seams
-// Knob 2: how often a flash goes in, from one alone on the panel to a dozen
+// Knob 1: how unlike the layers are. Nearly alike, the tracks run almost straight. The more unlike, the harder they kink and the more light is turned back, until it is shut in and rattles between two seams
+// Knob 2: how often a flash goes in, from one great one on the panel to a close run of them
 // Knob 3: how slow the light is. Quick light lies nearly flat, slow light stands up
-// Knob 4: the light, one colour for what goes in and one for what is turned back
+// Knob 4: the light, one colour for what goes in and one for what is turned back. Silver and copper, gold and blue, lavender and crimson, amber and violet, black and white
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
-const W = 64, H = 128, B = 4, PAST = 224, N = (PAST + H) * 2; // seams, rows of record before the top one, and half rows in all
+const W = 64, H = 128, B = 4, PAST = 224, N = (PAST + H + 2) * 2; // seams, rows of record before the top one, and half rows in all
 const REST = [3000, 6500, 9800, 13200]; // where the seams stand, 256 is an LED
 const WIDE = [1700, 2200, 2200, 1800]; // how far they wander
-const UNLIKE = [-170, 220, -210, 230, -180]; // how much slower or quicker each layer is, 256 is all of it. They drift, so a seam dies out here and another opens there
+const UNLIKE = [-170, 220, -210, 230, -180]; // how much slower or quicker each layer is, 256 is all of it. They drift, so the kinks open and close
 const INK = [ // what goes in, dark to light, and then what is turned back
-  44, 40, 70, 150, 140, 206, 236, 226, 244, 255, 252, 246, 60, 0, 44, 212, 30, 92, 255, 132, 108, 255, 240, 224,
+  30, 40, 66, 124, 142, 182, 214, 222, 238, 255, 253, 248, 60, 26, 10, 204, 110, 56, 255, 190, 128, 255, 246, 230,
   60, 30, 8, 214, 136, 50, 255, 224, 160, 255, 252, 240, 0, 16, 62, 0, 70, 170, 70, 170, 230, 230, 246, 255,
+  44, 40, 70, 150, 140, 206, 236, 226, 244, 255, 252, 246, 60, 0, 44, 212, 30, 92, 255, 132, 108, 255, 240, 224,
   70, 26, 0, 226, 100, 20, 255, 190, 110, 255, 250, 232, 24, 0, 70, 84, 30, 200, 176, 150, 255, 244, 242, 255,
-  0, 40, 44, 20, 150, 130, 170, 236, 180, 250, 255, 236, 44, 10, 70, 126, 40, 176, 224, 146, 232, 255, 240, 250,
-  44, 44, 52, 134, 136, 148, 218, 218, 220, 255, 252, 244, 38, 26, 16, 140, 98, 62, 226, 182, 136, 255, 246, 230,
+  46, 46, 48, 142, 142, 144, 222, 221, 218, 255, 253, 248, 26, 28, 34, 98, 104, 118, 184, 190, 204, 246, 249, 255,
 ];
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -48,7 +48,7 @@ export function setup(params) {
   s.seed = (Math.floor(Math.random() * 4294967296) | 0) || 1;
   s.ms = next(s, 1000000), s.in[0] = next(s, 1 << 24), s.in[1] = next(s, 1 << 24);
 }
-const every = (s) => { const h = Math.min(3, s.k[1] >> 8), P = [150, 98, 64, 44, 31]; return P[h] * 256 + (P[h + 1] - P[h]) * (s.k[1] - h * 256); }; // from one flash to the next, 256 is a row
+const every = (s) => { const h = Math.min(3, s.k[1] >> 8), P = [128, 92, 64, 48, 37]; return P[h] * 256 + (P[h + 1] - P[h]) * (s.k[1] - h * 256); }; // from one flash to the next, 256 is a row
 const slant = (s) => 330 + ((s.k[2] * (s.k[2] < 0 ? 190 : 320)) >> 8); // rows light takes to cross an LED, 256 is one
 export function update(dt, input, params) {
   if (!params.st) setup(params);
@@ -68,7 +68,8 @@ export function update(dt, input, params) {
 }
 function light(s) {
   const l = Math.min(3, s.k[3] >> 6), f = clip((s.k[3] * 4 - l * 256 - 64) * 2, 0, 256);
-  for (let m = 0; m < 2; m++) for (let i = 0, e = 65536; i < 512; i++, e -= (e * 470) >> 16) {
+  for (let m = 0; m < 2; m++) for (let i = 0, e = 65536; i < 512; i++) {
+    const e = div(65536 * 76, 76 + i);
     const q = Math.min(1023, (65536 - e) >> 6), j = q >> 8, g = q & 255;
     let c = 0;
     for (let z = 2; z >= 0; z--) {
@@ -94,7 +95,7 @@ function flashes(s, out, at, phase, P, salt) { // what goes in from one side, at
 export function draw(display, params) {
   const s = params.st, X = s.X, go = s.go, back = s.back;
   if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
-  const P = every(s), all = (slant(s) * (256 + (sine(s, turn(s, 430)) >> 8))) >> 8, unlike = 184 + ((s.k[0] * (s.k[0] < 0 ? 130 : 44)) >> 8);
+  const P = every(s), all = (slant(s) * (256 + (sine(s, turn(s, 430)) >> 8))) >> 8, unlike = 150 + ((s.k[0] * (s.k[0] < 0 ? 96 : 66)) >> 8);
   const calm = Math.min(256, div(P * 5, all)); // and wander less
   X[0] = 0, X[B + 1] = W * 256;
   for (let i = 0; i < B; i++) X[i + 1] = clip(REST[i] + s.at[i] + ((sine(s, turn(s, 520 + i * 139) + i * 23170) * ((WIDE[i] * calm) >> 8)) >> 14), X[i] + 1900, (W - 8 * (B - i)) * 256);
@@ -116,13 +117,13 @@ export function draw(display, params) {
   for (let x = 0, i = 0; x < W; x++) {
     const p = x * 256 + 128;
     while (p >= X[i + 1]) i++;
-    s.lay[x] = i, s.a[x] = ((p - X[i]) * s.slow[i]) >> 7, s.b[x] = ((X[i + 1] - p) * s.slow[i]) >> 7;
+    s.lay[x] = i, s.a[x] = Math.min((PAST - 4) << 9, ((p - X[i]) * s.slow[i]) >> 7), s.b[x] = Math.min((PAST - 4) << 9, ((X[i + 1] - p) * s.slow[i]) >> 7);
   }
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const i = s.lay[x] * N, t = (PAST + y) << 9, o = s.slow[s.lay[x]] >> 1, a = t - s.a[x], b = t - s.b[x];
     const get = (A, t) => { const j = i + (t >> 8); return (A[j] * (256 - (t & 255)) + A[j + 1] * (t & 255)) >> 8; };
     const u = (get(go, a - o) + get(go, a + (o >> 1))) >> 1, d = (get(back, b - o) + get(back, b + (o >> 1))) >> 1;
-    const q = s.tint[Math.min(511, (u * u) >> 18)], e = s.tint[512 + Math.min(511, (d * d) >> 18)];
+    const q = s.tint[Math.min(511, (u * u) >> 19)], e = s.tint[512 + Math.min(511, (d * d) >> 19)];
     display.setPixel(x, y, Math.min(255, (q & 255) + (e & 255)), Math.min(255, ((q >> 8) & 255) + ((e >> 8) & 255)), Math.min(255, (q >> 16) + (e >> 16)));
   }
 }
