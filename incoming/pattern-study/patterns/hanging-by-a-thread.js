@@ -90,7 +90,7 @@ export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]);
-  if (s.first) { s.k.set(s.want), s.first = 0, s.y = -(SIZE + 900) * 16, s.vy = 9000, s.wait = 160; for (let i = 0; i < 60; i++) step(s); }
+  if (s.first) { s.k.set(s.want), s.first = 0, s.t = -12, s.y = -(SIZE + 2200) * 16, s.vy = 9000, s.wait = 146; for (let i = 0; i < 72; i++) step(s); }
   if (input && input.btnPressed && input.btnPressed[0]) s.tapped = 1;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) s.acc -= TICK, step(s);
