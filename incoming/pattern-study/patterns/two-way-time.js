@@ -22,7 +22,7 @@ const W = 64, H = 128, B = 4, PAST = 224, N = (PAST + H + 2) * 2; // seams, rows
 const REST = [3000, 6500, 9800, 13200]; // where the seams stand, 256 is an LED
 const WIDE = [1700, 2200, 2200, 1800]; // how far they wander
 const UNLIKE = [-170, 220, -210, 230, -180]; // how much slower or quicker each layer is, 256 is all of it. They drift, so the kinks open and close
-const INK = [ // what goes in, dark to light, and then what is turned back
+const INK = [ // dark to light: what goes in, then what is turned back
   30, 40, 66, 124, 142, 182, 214, 222, 238, 255, 253, 248, 60, 26, 10, 204, 110, 56, 255, 190, 128, 255, 246, 230,
   60, 30, 8, 214, 136, 50, 255, 224, 160, 255, 252, 240, 0, 16, 62, 0, 70, 170, 70, 170, 230, 230, 246, 255,
   44, 40, 70, 150, 140, 206, 236, 226, 244, 255, 252, 246, 60, 0, 44, 212, 30, 92, 255, 132, 108, 255, 240, 224,
