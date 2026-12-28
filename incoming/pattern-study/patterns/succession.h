@@ -9,7 +9,9 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. COST
+// Cost. 4 to 6 ms a frame on the board. A step asks every LED for one look at
+// its neighbours, 14 to 43 times a second, and only while a telling is still
+// going round. Turning K4 builds the light again.
 //
 // Only the knobs are floats, and libm is never called. The panel and its rim
 // take 14 KB and the light 8 KB more, and nothing is allocated.
