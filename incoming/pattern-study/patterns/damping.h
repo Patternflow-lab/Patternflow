@@ -177,8 +177,8 @@ void draw() {
   if (!tile) { PFCanvas::present(); return; }
   if (k_[3] != lit) lit = k_[3], light();
   boil(), step = (step + 1) & 3;
-  const int32_t many = 800 + ((k_[1] * 3) >> 1) + ((k_[1] * k_[1]) >> 9), reach = 30 * 256 * 2400 / (960 + many);  // how fast the swing changes over the plate, and how far it goes at most
-  const int32_t hard = 256 + ((k_[0] * (k_[0] < 0 ? 200 : 350)) >> 8), up = sine(16384 - k_[2] * 64), along = sine(k_[2] * 64);
+  const int32_t many = 800 + k_[1] * 3 + ((k_[1] * k_[1]) >> 9), reach = 30 * 256 * 2400 / (960 + many);  // how fast the swing changes over the plate, and how far it goes at most
+  const int32_t hard = 256 + (k_[0] < 0 ? (k_[0] * 170) >> 8 : k_[0]), up = sine(16384 - k_[2] * 64), along = sine(k_[2] * 64);
   const int32_t sway = (sine(((int32_t)((ms * 33u) >> 6)) + way[0]) * 40) >> 8;
   int32_t cx[2], cy[2], e[2] = {(fall(since) * hard) >> 8, (fall(old + since) * hard) >> 8};
   for (int32_t i = 0; i < 2; i++) { const int32_t a = (i ? from_ : to_)[2] + sway; cx[i] = sine(a + 16384), cy[i] = sine(a); }

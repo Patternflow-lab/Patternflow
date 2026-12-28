@@ -13,7 +13,7 @@
 // Buttons: K1 tap strikes the plate again. Another line stays still, and the lights part along it, outward from the blow
 //
 // Knob 1: how hard the plate is struck. All the way down it is grain and short dashes, all the way up two plain lights with one torn edge between them
-// Knob 2: how many lines stay still, from one to four or five
+// Knob 2: how many lines stay still, from one to five or six
 // Knob 3: how the threads lean on the line. All the way down they cross it square, all the way up they lie along it
 // Knob 4: the two lights. Vermilion and violet, cyan and plum, rose and pine, lemon and blue, white and ink
 //
@@ -124,8 +124,8 @@ export function draw(display, params) {
   const s = params.st, { vx, vy, far, beam, tint, now } = s;
   if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
   boil(s), s.step = (s.step + 1) & 3;
-  const many = 800 + (s.k[1] * 3 >> 1) + (s.k[1] * s.k[1] >> 9), reach = div(30 * 256 * 2400, 960 + many); // how fast the swing changes over the plate, and how far it goes at most
-  const hard = 256 + (s.k[0] < 0 ? s.k[0] * 200 >> 8 : s.k[0] * 350 >> 8), up = sine(s, 16384 - s.k[2] * 64), along = sine(s, s.k[2] * 64);
+  const many = 800 + s.k[1] * 3 + (s.k[1] * s.k[1] >> 9), reach = div(30 * 256 * 2400, 960 + many); // how fast the swing changes over the plate, and how far it goes at most
+  const hard = 256 + (s.k[0] < 0 ? s.k[0] * 170 >> 8 : s.k[0]), up = sine(s, 16384 - s.k[2] * 64), along = sine(s, s.k[2] * 64);
   const left = fall(s.since) * hard >> 8, had = fall(s.old + s.since) * hard >> 8;
   const plate = [s.to, s.from].map((o, i) => { const a = o[2] + (sine(s, (Math.imul(s.ms, 33) >>> 6) + s.way[0]) * 40 >> 8); return [sine(s, a + 16384), sine(s, a), o[0], o[1], i ? had : left]; });
   const midX = 32 + (sine(s, Math.imul(s.ms, 3)) * 3 >> 11), midY = 64 + (sine(s, Math.imul(s.ms, 2) + 9000) * 5 >> 11);
