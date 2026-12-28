@@ -11,8 +11,8 @@
 //
 // Cost. @COST@
 //
-// Only the knobs are floats, and libm is never called. setup() takes 40 KB from
-// PFMem in two pieces, the picture and the shadow on the wall behind it. Nothing is
+// Only the knobs are floats, and libm is never called. setup() takes 72 KB from
+// PFMem in three pieces, two pictures and the shadow on the wall behind the cards. Nothing is
 // allocated after that.
 
 #pragma once
@@ -34,8 +34,8 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, Q_ = 16384, CX = 32 * 64, CY = 64 * 64, EYE = 190 * 64;  // a tick is in microseconds, 60 a second; a quarter turn, which is also 1 in the tables; the middle of the panel and how far off the eye is, 64ths of an LED
 constexpr int32_t HOLD = 120, MOVE = 106, LAG = 56, FAST = 1450, THROW = 2400;  // ticks a figure stays and ticks the next one takes, how many the last card waits for, how fast a card gets there, and how far towards you it is thrown on the way
-constexpr int32_t WIDE = 14 * 64, TALL = 20 * 64, RIM = 100, SIDES = 16;  // half a card each way, its light edge, and the corners it is drawn with
-constexpr int32_t MANY[5] = {5, 12, 34, 52, 72}, FEW = 34, MOST = 72;  // cards, at each stop of the second knob
+constexpr int32_t WIDE = 14 * 64, TALL = 20 * 64, FACE = 232, SIDES = 12;  // half a card each way, how much of it is inside the light edge, 256ths, and the corners it is drawn with
+constexpr int32_t MANY[5] = {5, 12, 30, 45, 60}, FEW = 30, MOST = 60;  // cards, at each stop of the second knob. With more than FEW a picture is made over two frames
 constexpr int32_t ORDER[6] = {0, 1, 2, 3, 3, 4};  // the spread comes twice, so it is turned over where it lies
 constexpr int32_t LOOKS = 4, STOPS = 5, SET = 2 + STOPS, SETS = 5;
 constexpr uint32_t PAINT[SETS * LOOKS * SET] = {  // the wall, the shadow on it, and the colours down the deck
@@ -68,13 +68,17 @@ constexpr uint32_t PAINT[SETS * LOOKS * SET] = {  // the wall, the shadow on it,
 float twistK = 0.0f, cardsK = 2.0f, cornersK = 0.0f, paintK = 0.06f;  // where the Lab opens them
 
 struct Pose { int32_t x, y, z, roll, pitch, turn; };  // where a card is, and how far it is rolled, tipped back and turned in its own plane
-struct Card { int32_t x, y, z, ux, uy, uz, vx, vy, vz, up; };  // where it is, its two sides, and how high it has been thrown
+struct Card { int32_t x, y, z, ux, uy, uz, vx, vy, vz, up, big, grow; };  // where it is, its two sides, how high it has been thrown, and how large it looks from there and how that changes with nearness
+struct Shape { int32_t one, l, r, top, end; };  // what was traced: which of the lists of ends it has, and from which half row to which
 static Card card[MOST];
-static uint32_t* out = nullptr;
+static Shape whole = {0, 0, 1, 0, 0}, face = {2, 2, 3, 0, 0};
+static uint32_t *out = nullptr, *seen = nullptr, wall[2][256];  // the picture being made, with how much of an LED is taken in the top byte; the last one that was finished; the wall as it is and as it is going to be, in every depth of shadow
 static uint8_t* mask = nullptr;
-static int32_t k_[4], want[4], sin_[1026], shape[SIDES * 2], px[SIDES], py[SIDES], l_[FRAME_H * 4], r_[FRAME_H * 4];
-static int32_t acc = 0, clock_ = 0, turn_ = 0, spin = 0, tw = 256, top_ = 0, end_ = 0;
-static bool first = true, tapped = false;
+static int32_t k_[4], want[4], sin_[1026], ring[SIDES * 2], shape[SIDES * 2], px[SIDES], py[SIDES], ix[SIDES], iy[SIDES], ends[4][FRAME_H * 2];
+static uint8_t from_[FRAME_H], to_[FRAME_H];
+static int32_t acc = 0, clock_ = 0, turn_ = 0, spin = 0;
+static int32_t many = 0, rest = 0, now = 0, at = 0, dress = 0, worn = 0, tw = 256, sides = 8;  // of the picture being made
+static bool first = true, tapped = false, shown = false;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
 static inline int32_t most_(int32_t a, int32_t b) { return a > b ? a : b; }
@@ -120,8 +124,10 @@ void setup() {
   for (int32_t i = 0; i <= 256; i++) { const int32_t x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; sin_[i] = sin_[512 - i] = v, sin_[512 + i] = sin_[1024 - i] = -v; }
   sin_[1024] = 0, sin_[1025] = sin_[1];
   if (!out) out = (uint32_t*)PFMem::alloc(4 * FRAME_W * FRAME_H);
+  if (!seen) seen = (uint32_t*)PFMem::alloc(4 * FRAME_W * FRAME_H);
+  for (int32_t i = 0; i < SIDES; i++) { const int32_t a = i * 65536 / SIDES; ring[i * 2] = cosine(a) >> 6, ring[i * 2 + 1] = sine(a) >> 6; }
   if (!mask) mask = (uint8_t*)PFMem::alloc(FRAME_W * FRAME_H);
-  acc = clock_ = turn_ = spin = 0, first = true, tapped = false;
+  acc = clock_ = turn_ = spin = rest = 0, first = true, tapped = shown = false;
 }
 
 void update(float dt, const InputFrame& input) {
@@ -145,64 +151,114 @@ static inline uint32_t mix(uint32_t a, uint32_t b, int32_t f) {  // f of 256 of 
   return ((((a & 0xff00ffu) * g + (b & 0xff00ffu) * t) >> 8) & 0xff00ffu) | ((((a & 0xff00u) * g + (b & 0xff00u) * t) >> 8) & 0xff00u);
 }
 static inline uint32_t paint(int32_t set, int32_t n, int32_t j) { return PAINT[(set * LOOKS + n % LOOKS) * SET + j]; }  // colour j of look n
+static inline uint32_t times(uint32_t c, uint32_t f) { return (((c & 0xff00ffu) * f >> 8) & 0xff00ffu) | (((c & 0xff00u) * f >> 8) & 0xff00u); }  // f of 256 of a colour
 static void cut() {  // the outline of a card, from a triangle through a card to a disc
   const int32_t k = k_[2], f = mag(k);
+  sides = 0;
   for (int32_t i = 0; i < SIDES; i++) {
-    const int32_t a = (i * 2 + 1) * 2048, c = cosine(a), d = sine(a), ac = mag(c), ad = mag(d);
-    int32_t x = ac > 6000 ? (c < 0 ? -256 : 256) : c * 256 / 6000, y = ad > 6000 ? (d < 0 ? -256 : 256) : d * 256 / 6000;
-    if (ac > 6000 && ad > 6000) { if (ac > ad) y = (y * 226) >> 8; else x = (x * 218) >> 8; }  // its corners are taken off
+    const int32_t a = (i * 2 + 1) * 8192 / 3, c = cosine(a), d = sine(a);
+    const bool mid = i % 3 == 1, wide = mag(c) > mag(d);
+    if (!k && mid) continue;  // a plain card has its corners taken off straight, and needs only the ends of that
+    const int32_t x = (mid ? 237 : wide ? 256 : 218) * (c < 0 ? -1 : 1), y = (mid ? 241 : wide ? 226 : 256) * (d < 0 ? -1 : 1);
     int32_t tx = c >> 6, ty = d >> 6;
     if (k < 0) ty = y, tx = (x * (y + 282)) >> 9, tx = (((tx * 63) >> 3) + x) >> 3;  // the same points, slid along the sides of a triangle
-    shape[i * 2] = x + (((tx - x) * f) >> 8), shape[i * 2 + 1] = y + (((ty - y) * f) >> 8);
+    shape[sides * 2] = x + (((tx - x) * f) >> 8), shape[sides * 2 + 1] = y + (((ty - y) * f) >> 8), sides++;
   }
 }
-static bool trace() {  // the left and right ends of a shape at every quarter of a row
-  int32_t lo = 1 << 30, hi = -(1 << 30);
-  for (int32_t i = 0; i < SIDES; i++) { if (py[i] < lo) lo = py[i]; if (py[i] > hi) hi = py[i]; }
-  const int32_t top = clip((lo + 7) >> 4, 0, H_ * 4), end = clip((hi + 7) >> 4, 0, H_ * 4);  // quarter rows whose middles are inside
-  top_ = top, end_ = end;
+// The left and right ends, at every half of a row, of shape a with its corners at px and py, and of shape b, if there
+// is one, which is the same but smaller and has them at ix and iy. Both have the same slopes, so that is worked out once.
+static bool trace(int32_t n, Shape& a, Shape* b) {
+  int32_t lo = py[0], hi = lo, low = 0, high = 0;
+  for (int32_t i = 1; i < n; i++) { const int32_t y = py[i]; if (y < lo) lo = y, low = i; if (y > hi) hi = y, high = i; }
+  const int32_t top = a.top = clip((lo + 15) >> 5, 0, H_ * 2), end = a.end = clip((hi + 15) >> 5, 0, H_ * 2);  // half rows whose middles are inside
+  if (b) b->top = clip((iy[low] + 15) >> 5, 0, H_ * 2), b->end = clip((iy[high] + 15) >> 5, 0, H_ * 2);
   if (top >= end) return false;
-  for (int32_t j = top; j < end; j++) l_[j] = 1 << 28, r_[j] = -(1 << 28);
-  for (int32_t i = 0; i < SIDES; i++) {
-    const int32_t e = i + 1 == SIDES ? 0 : i + 1;
-    int32_t x0 = px[i], y0 = py[i], x1 = px[e], y1 = py[e];
-    if (y0 > y1) { int32_t v = x0; x0 = x1, x1 = v, v = y0, y0 = y1, y1 = v; }
-    const int32_t j0 = most_(top, (y0 + 7) >> 4), j1 = least(end, (y1 + 7) >> 4);
+  for (int32_t i = 0; i < n; i++) {  // the sides going down are one end and the sides going up the other
+    const int32_t e = i + 1 == n ? 0 : i + 1, down = py[i] < py[e] ? 1 : 0, u = down ? i : e, v = down ? e : i, y0 = py[u], j0 = most_(top, (y0 + 15) >> 5), j1 = least(end, (py[v] + 15) >> 5);
     if (j0 >= j1) continue;
-    const int32_t m = (x1 - x0) * 1024 / (y1 - y0);  // in 1024ths, across for every 64th down
-    int32_t x = x0 * 1024 + (j0 * 16 + 8 - y0) * m;
-    for (int32_t j = j0; j < j1; j++, x += m * 16) { const int32_t v = x >> 10; if (v < l_[j]) l_[j] = v; if (v > r_[j]) r_[j] = v; }
+    const int32_t m = (px[v] - px[u]) * 1024 / (py[v] - y0);  // in 1024ths, across for every 64th down
+    int32_t* o = ends[a.one + 1 - down];
+    int32_t x = px[u] * 1024 + (j0 * 32 + 16 - y0) * m;
+    for (int32_t j = j0; j < j1; j++, x += m * 32) o[j] = x >> 10;
+    if (!b) continue;
+    const int32_t y1 = iy[u], k0 = most_(b->top, (y1 + 15) >> 5), k1 = least(b->end, (iy[v] + 15) >> 5);
+    o = ends[b->one + 1 - down], x = ix[u] * 1024 + (k0 * 32 + 16 - y1) * m;
+    for (int32_t j = k0; j < k1; j++, x += m * 32) o[j] = x >> 10;
   }
+  const int32_t j = (top + end) >> 1, turned = ends[a.one][j] > ends[a.one + 1][j] ? 1 : 0;  // which of the two is the left
+  a.l = a.one + turned, a.r = a.one + 1 - turned;
+  if (b) b->l = b->one + turned, b->r = b->one + 1 - turned;
   return true;
 }
-template <bool SHADE>
-static void fill(uint32_t c, int32_t dark) {  // paints what was traced, or darkens the wall behind it
-  const int32_t top = top_, end = end_;
-  for (int32_t y = top >> 2; y < (end + 3) >> 2; y++) {
-    int32_t a = 1 << 28, b = -(1 << 28), a1 = b, b1 = a;
-    const int32_t j0 = most_(top, y * 4), j1 = least(end, y * 4 + 4);
-    for (int32_t j = j0; j < j1; j++) { const int32_t p = l_[j], q = r_[j]; if (p < a) a = p; if (p > a1) a1 = p; if (q > b) b = q; if (q < b1) b1 = q; }
-    if (b <= a) continue;
-    const int32_t x0 = most_(0, a >> 6), x3 = least(W_ - 1, (b - 1) >> 6);
-    int32_t x1 = most_(x0, (a1 + 63) >> 6), x2 = least(W_, b1 >> 6);  // whole LEDs from x1 up to x2
-    if (j1 - j0 < 4 || x2 <= x1) x1 = x2 = W_;
+// Of every row it is known from where to where nothing more can show, and nothing is done there.
+static inline void cover(int32_t y, int32_t x1, int32_t x2) {  // from x1 up to x2 this row is done with
+  const int32_t f = from_[y], t = to_[y];
+  if (x1 <= t && x2 >= f && t > f) from_[y] = (uint8_t)least(f, x1), to_[y] = (uint8_t)most_(t, x2);
+  else if (x2 - x1 > t - f) from_[y] = (uint8_t)x1, to_[y] = (uint8_t)x2;
+}
+static inline int32_t span(int32_t p, int32_t q, int32_t e) { return most_(0, least(q, e + 64) - most_(p, e)); }  // how much of the LED at e is between p and q
+// Paints shape a behind everything so far, in c, and what shape b covers of it in d.
+static void lay(const Shape& a, uint32_t c, const Shape* b, uint32_t d) {
+  const int32_t *const al = ends[a.l], *const ar = ends[a.r], *const bl = b ? ends[b->l] : al, *const br = b ? ends[b->r] : al;
+  const int32_t atop = a.top, aend = a.end, btop = b ? b->top : 0, bend = b ? b->end : 0;
+  const uint32_t cx = c & 0xff00ffu, cg = c & 0xff00u, dx = d & 0xff00ffu, dg = d & 0xff00u;
+  for (int32_t y = atop >> 1; y < (aend + 1) >> 1; y++) {
+    const int32_t j = y * 2, f = from_[y], t = to_[y];
+    const bool one = j >= atop, two = j + 1 < aend;  // which halves of the row it is in
+    const int32_t p0 = one ? al[j] : al[j + 1], q0 = one ? ar[j] : p0, p1 = two ? al[j + 1] : p0, q1 = two ? ar[j + 1] : p1;
+    const int32_t x0 = most_(0, least(p0, p1) >> 6), x3 = least(W_, (most_(q0, q1) + 63) >> 6);  // it touches the LEDs from x0 up to x3
+    if (x0 >= x3 || (x0 >= f && x3 <= t)) continue;
+    const bool in0 = j >= btop && j < bend, in1 = j + 1 >= btop && j + 1 < bend;
+    const int32_t u0 = in0 ? bl[j] : 0, v0 = in0 ? br[j] : 0, u1 = in1 ? bl[j + 1] : 0, v1 = in1 ? br[j + 1] : 0;
+    const int32_t w1 = in0 && in1 ? (most_(u0, u1) + 63) >> 6 : W_, w2 = in0 && in1 ? least(v0, v1) >> 6 : W_;  // whole LEDs of b from w1 up to w2
     uint32_t* const o = out + y * W_;
-    uint8_t* const s = mask + y * W_;
-    for (int32_t x = x0; x <= x3; x++) {
-      if (x == x1) {
-        for (; x < x2; x++) { if (SHADE) { if (s[x] < dark) s[x] = (uint8_t)dark; } else o[x] = c; }
-        if (x > x3) break;
+    const auto edge = [&](int32_t x, int32_t stop) {  // LEDs that are not all in one colour
+      for (; x < stop; x++) {
+        const uint32_t p = o[x], taken = p >> 24, left = 256 - taken;
+        const int32_t e = x * 64;
+        const uint32_t w = (uint32_t)(span(u0, v0, e) + span(u1, v1, e)) * left >> 7, all = (uint32_t)(span(p0, q0, e) + span(p1, q1, e)) * left >> 7, v = all > w ? all - w : 0, sum = taken + v + w;
+        o[x] = (p & 0xffffffu) + ((((cx * v + dx * w) >> 8) & 0xff00ffu) | (((cg * v + dg * w) >> 8) & 0xff00u)) + ((sum - (sum >> 8)) << 24);
       }
-      int32_t v = 0;
-      for (int32_t j = j0; j < j1; j++) { const int32_t p = most_(l_[j], x * 64), q = least(r_[j], x * 64 + 64); if (q > p) v += q - p; }
-      if (SHADE) { v = (v * dark) >> 8; if (s[x] < v) s[x] = (uint8_t)v; } else if (v) o[x] = mix(o[x], c, v);
+    };
+    const auto part = [&](int32_t x, int32_t stop) {
+      if (stop - x < 5) { edge(x, stop); return; }
+      const int32_t a1 = clip(w1, x, stop), a2 = clip(w2, a1, stop);
+      edge(x, a1);
+      for (int32_t i = a1; i < a2; i++) { const uint32_t p = o[i]; o[i] = (p & 0xffffffu) + times(d, 256 - (p >> 24)) + 0xff000000u; }
+      edge(a2, stop);
+    };
+    if (t <= f) part(x0, x3);
+    else {  // to the left of what is done with, and to the right of it
+      if (x0 < f) part(x0, least(x3, f));
+      if (x3 > t) part(most_(x0, t), x3);
     }
+    const int32_t x1 = most_(0, (most_(p0, p1) + 63) >> 6), x2 = least(W_, least(q0, q1) >> 6);  // whole LEDs from x1 up to x2
+    if (one && two && x1 < x2) cover(y, x1, x2);
   }
 }
-static void deal(int32_t N) {  // puts every card where it is now
-  const int32_t now = clock_ - HOLD, fa = ORDER[turn_ % 6], fb = ORDER[(turn_ + 1) % 6];
-  for (int32_t i = 0; i < N; i++) {
-    const int32_t u = i * 65536 / (N - 1);
+static void shade(const Shape& a, int32_t dark) {  // darkens the wall behind it
+  const int32_t *const al = ends[a.l], *const ar = ends[a.r], atop = a.top, aend = a.end;
+  for (int32_t y = atop >> 1; y < (aend + 1) >> 1; y++) {
+    const int32_t j = y * 2, f = from_[y], t = to_[y];
+    const bool one = j >= atop, two = j + 1 < aend;
+    const int32_t p0 = one ? al[j] : al[j + 1], q0 = one ? ar[j] : p0, p1 = two ? al[j + 1] : p0, q1 = two ? ar[j + 1] : p1;
+    const int32_t x0 = most_(0, least(p0, p1) >> 6), x3 = least(W_, (most_(q0, q1) + 63) >> 6);
+    if (x0 >= x3 || (x0 >= f && x3 <= t)) continue;
+    uint8_t* const o = mask + y * W_;
+    const auto part = [&](int32_t x, int32_t stop) { for (; x < stop; x++) { const int32_t e = x * 64, v = (span(p0, q0, e) + span(p1, q1, e)) * dark >> 7; o[x] = (uint8_t)most_(o[x], v); } };
+    if (t <= f) part(x0, x3);
+    else {
+      if (x0 < f) part(x0, least(x3, f));
+      if (x3 > t) part(most_(x0, t), x3);
+    }
+    const int32_t x1 = most_(0, (most_(p0, p1) + 63) >> 6), x2 = least(W_, least(q0, q1) >> 6);
+    if (dark == 255 && one && two && x1 < x2) cover(y, x1, x2);
+  }
+}
+static void deal() {  // puts every card where it is now
+  const int32_t fa = ORDER[at % 6], fb = ORDER[(at + 1) % 6];
+  for (int32_t i = 0; i < many; i++) {
+    const int32_t u = i * 65536 / (many - 1);
     int32_t up = 0, flip = 0;
     Pose a, b;
     figure(fa, u, a);
@@ -225,56 +281,82 @@ static void deal(int32_t N) {  // puts every card where it is now
       v = (x * cr - y * sr) >> 14, y = (x * sr + y * cr) >> 14, x = v;
       side[j * 3] = x, side[j * 3 + 1] = y, side[j * 3 + 2] = z;
     }
-    card[i] = {a.x, a.y, a.z, side[0], side[1], side[2], side[3], side[4], side[5], up};
+    const int32_t big = EYE * 4096 / (EYE - a.z);
+    card[i] = {a.x, a.y, a.z, side[0], side[1], side[2], side[3], side[4], side[5], up, big, big * 1024 / (EYE - a.z)};
   }
 }
-static bool outline(const Card& o, int32_t hw, int32_t hh, bool round, bool flat) {  // a card, or the spot on it, as the eye sees it or as its shadow falls
+static bool outline(const Card& o, int32_t hw, int32_t hh, const int32_t* form, int32_t n, Shape& a, Shape* b) {  // a card and the face inside its rim, or the spot on it, as the eye sees them
   const int32_t ux = (o.ux * hw) >> 14, uy = (o.uy * hw) >> 14, uz = (o.uz * hw) >> 14, vx = (o.vx * hh) >> 14, vy = (o.vy * hh) >> 14, vz = (o.vz * hh) >> 14;
-  for (int32_t j = 0; j < SIDES; j++) {
-    const int32_t p = round ? sin_[(j * 64 + 256) & 1023] >> 6 : shape[j * 2], q = round ? sin_[j * 64] >> 6 : shape[j * 2 + 1];
-    const int32_t x = o.x + ((ux * p + vx * q) >> 8), y = o.y + ((uy * p + vy * q) >> 8), z = o.z + ((uz * p + vz * q) >> 8);
-    if (flat) px[j] = CX + x + (((z + 3000) * 60) >> 8), py[j] = CY + y + (((z + 3000) * 80) >> 8);
-    else { const int32_t g = EYE * 4096 / (EYE - z); px[j] = CX + ((x * g) >> 12), py[j] = CY + ((y * g) >> 12); }
+  const int32_t x0 = CX + ((o.x * o.big) >> 12), y0 = CY + ((o.y * o.big) >> 12);
+  for (int32_t j = 0; j < n; j++) {
+    const int32_t p = form[j * 2], q = form[j * 2 + 1], g = o.big + ((((uz * p + vz * q) >> 8) * o.grow) >> 10);
+    const int32_t x = px[j] = CX + (((o.x + ((ux * p + vx * q) >> 8)) * g) >> 12), y = py[j] = CY + (((o.y + ((uy * p + vy * q) >> 8)) * g) >> 12);
+    ix[j] = x0 + (((x - x0) * FACE) >> 8), iy[j] = y0 + (((y - y0) * FACE) >> 8);
   }
-  return trace();
+  return trace(n, a, b);
+}
+static bool fall(const Card& o, Shape& a) {  // its shadow, which lies further down and to the right the further it is from the wall
+  const auto side = [](int32_t h, int32_t x, int32_t z, int32_t by) { return ((h * x) >> 14) + ((((h * z) >> 14) * by) >> 8); };
+  const int32_t ux = side(WIDE, o.ux, o.uz, 60), uy = side(WIDE, o.uy, o.uz, 80), vx = side(TALL, o.vx, o.vz, 60), vy = side(TALL, o.vy, o.vz, 80);
+  const int32_t x = CX + o.x + (((o.z + 3000) * 60) >> 8), y = CY + o.y + (((o.z + 3000) * 80) >> 8);
+  for (int32_t j = 0; j < sides; j++) px[j] = x + ((ux * shape[j * 2] + vx * shape[j * 2 + 1]) >> 8), py[j] = y + ((uy * shape[j * 2] + vy * shape[j * 2 + 1]) >> 8);
+  return trace(sides, a, nullptr);
+}
+static void begin() {  // settles what the next picture is of
+  const int32_t m = k_[1] >> 8;
+  tw = k_[0] < 0 ? 256 + ((k_[0] * 226) >> 8) : 256 + ((k_[0] * 3) >> 2);
+  rest = many = m > 3 ? MANY[4] : MANY[m] + (((MANY[m + 1] - MANY[m]) * (k_[1] & 255)) >> 8);
+  now = clock_ - HOLD, at = turn_;
+  dress = least(SETS - 2, k_[3] >> 6), worn = clip((k_[3] - dress * 64 - 16) * 8, 0, 256);  // K4 dresses the cards one at a time, from the top
+  cut(), deal();
+  memset(mask, 0, W_ * H_), memset(out, 0, 4 * W_ * H_), memset(from_, 0, H_), memset(to_, 0, H_);
+}
+static void show(int32_t i) {  // paints card i
+  const Card& o = card[i];
+  const int32_t u = i * 65536 / (many - 1), v = u * (STOPS - 1), t = least(STOPS - 2, v >> 16), set = 65536 - u < worn * 257 ? dress + 1 : dress;
+  int32_t nx = (o.uy * o.vz - o.uz * o.vy) >> 14, ny = (o.uz * o.vx - o.ux * o.vz) >> 14, nz = (o.ux * o.vy - o.uy * o.vx) >> 14, n = at;
+  if (nz < 0) nx = -nx, ny = -ny, nz = -nz, n++;  // its back is dressed for the next figure
+  const int32_t lit = (nz * 180 - nx * 115 - ny * 140) >> 14;
+  uint32_t c = mix(paint(set, n, 2 + t), paint(set, n, 3 + t), least(256, (v - t * 65536) >> 8));
+  if (lit < 176) c = mix(c, paint(set, n, 2 + (t + 2 < STOPS ? t + 2 : STOPS - 3)), clip(176 - lit, 0, 72));  // out of the light a card leans to the colour two along, and never to grey
+  else c = mix(c, 0xffffff, clip((lit - 190) * 2, 0, 70));
+  int32_t clear = 640;  // how far the next card has got from this one, up to ten LEDs
+  if (i + 1 < many) { const int32_t dx = mag(card[i + 1].x - o.x), dy = mag(card[i + 1].y - o.y); clear = clip(most_(dx, dy) + (least(dx, dy) >> 1) - 700, 0, 640); }
+  if (clear > 150 && outline(o, (clear * 13) >> 4, (clear * 13) >> 4, ring, SIDES, face, nullptr)) lay(face, paint(set, n, 2 + (u < 32768 ? STOPS - 1 : 0)), nullptr, 0);
+  const int32_t rim = ((many > FEW ? 112 * FEW / many : 112) * clip(16384 - o.up * 2, 2600, 16384)) >> 14;
+  if (outline(o, WIDE, TALL, shape, sides, whole, &face)) lay(whole, mix(c, 0xffffff, rim), &face, c);
+}
+static void finish() {  // the shadows, and the wall with its next colour spreading out from behind the cards
+  const int32_t wear = dress + (worn > 128 ? 1 : 0), far = most_(0, now) * 190;
+  static uint8_t done0[FRAME_H], done1[FRAME_H];
+  memcpy(done0, from_, H_), memcpy(done1, to_, H_);
+  for (int32_t i = many - 1; i >= 0; i -= 1 + many / 20) {  // a card high off the wall hardly shades it, and of a lot of cards a few are enough
+    const int32_t dark = 255 - (card[i].up >> 6);
+    if (dark > 7 && fall(card[i], face)) shade(face, dark);
+  }
+  for (int32_t i = 0; i < 2; i++) { const uint32_t a = paint(wear, at + i, 0), b = paint(wear, at + i, 1); for (int32_t v = 0; v < 256; v++) wall[i][v] = mix(a, b, v); }
+  for (int32_t y = 0; y < H_; y++) {
+    const int32_t dy = mag(y * 64 + 32 - CY), h = far > dy ? root(far * far - dy * dy) : 0, x0 = done0[y], x1 = done1[y];  // no wall shows from x0 up to x1
+    const uint32_t* const o = out + y * W_;
+    uint32_t* const q = seen + y * W_;
+    const uint8_t* const s = mask + y * W_;
+    const uint32_t* const all = wall[h >= 33 * 64 ? 1 : 0];
+    const auto part = [&](int32_t x, int32_t stop) {
+      if (!h || h >= 33 * 64) for (; x < stop; x++) q[x] = (o[x] & 0xffffffu) + times(all[s[x]], 256 - (o[x] >> 24));
+      else for (; x < stop; x++) q[x] = (o[x] & 0xffffffu) + times(mix(wall[0][s[x]], wall[1][s[x]], clip(h - mag(x * 64 + 32 - CX) + 32, 0, 64) * 4), 256 - (o[x] >> 24));
+    };
+    if (x0 < x1) part(0, x0), memcpy(q + x0, o + x0, 4 * (x1 - x0)), part(x1, W_);
+    else part(0, W_);
+  }
 }
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!out || !mask) { PFCanvas::present(); return; }
-  const int32_t now = clock_ - HOLD, m = k_[1] >> 8, N = m > 3 ? MANY[4] : MANY[m] + (((MANY[m + 1] - MANY[m]) * (k_[1] & 255)) >> 8);
-  tw = k_[0] < 0 ? 256 + ((k_[0] * 226) >> 8) : 256 + ((k_[0] * 3) >> 2);
-  const int32_t dress = least(SETS - 2, k_[3] >> 6), worn = clip((k_[3] - dress * 64 - 16) * 8, 0, 256), wear = dress + (worn > 128 ? 1 : 0);  // K4 dresses the cards one at a time, from the top
-  cut(), deal(N);
-  memset(mask, 0, W_ * H_);
-  for (int32_t i = 0; i < N; i++) { const int32_t dark = 255 - (card[i].up >> 6); if (dark > 7 && outline(card[i], WIDE, TALL, false, true)) fill<true>(0, dark); }  // a card high off the wall hardly shades it
-  const uint32_t w0 = paint(wear, turn_, 0), d0 = paint(wear, turn_, 1), w1 = paint(wear, turn_ + 1, 0), d1 = paint(wear, turn_ + 1, 1);
-  const int32_t far = most_(0, now) * 190;
-  for (int32_t y = 0, i = 0; y < H_; y++) {  // the wall, and its next colour spreading out from behind the cards
-    const int32_t dy = mag(y * 64 + 32 - CY), h = far > dy ? root(far * far - dy * dy) : 0;
-    for (int32_t x = 0; x < W_; x++, i++) {
-      const int32_t e = clip(h - mag(x * 64 + 32 - CX) + 32, 0, 64) * 4, v = mask[i];
-      const uint32_t c = e < 256 ? (v ? mix(w0, d0, v) : w0) : 0, d = e ? (v ? mix(w1, d1, v) : w1) : 0;
-      out[i] = !e ? c : e == 256 ? d : mix(c, d, e);
-    }
-  }
-  const int32_t rim = N > FEW ? 112 * FEW / N : 112;
-  for (int32_t i = 0; i < N; i++) {
-    const Card& o = card[i];
-    if (!outline(o, WIDE, TALL, false, false)) continue;
-    const int32_t u = i * 65536 / (N - 1), v = u * (STOPS - 1), t = least(STOPS - 2, v >> 16), set = 65536 - u < worn * 257 ? dress + 1 : dress;
-    int32_t nx = (o.uy * o.vz - o.uz * o.vy) >> 14, ny = (o.uz * o.vx - o.ux * o.vz) >> 14, nz = (o.ux * o.vy - o.uy * o.vx) >> 14, n = turn_;
-    if (nz < 0) nx = -nx, ny = -ny, nz = -nz, n++;  // its back is dressed for the next figure
-    const int32_t lit = (nz * 180 - nx * 115 - ny * 140) >> 14;
-    uint32_t c = mix(paint(set, n, 2 + t), paint(set, n, 3 + t), least(256, (v - t * 65536) >> 8));
-    if (lit < 176) c = mix(c, paint(set, n, 2 + (t + 2 < STOPS ? t + 2 : STOPS - 3)), clip(176 - lit, 0, 72));  // out of the light a card leans to the colour two along, and never to grey
-    else c = mix(c, 0xffffff, clip((lit - 190) * 2, 0, 70));
-    fill<false>(mix(c, 0xffffff, (rim * clip(16384 - o.up * 2, 2600, 16384)) >> 14), 0);
-    if (outline(o, WIDE - RIM, TALL - RIM, false, false)) fill<false>(c, 0);
-    int32_t clear = 640;  // how far the next card has got from this one, up to ten LEDs
-    if (i + 1 < N) { const int32_t dx = mag(card[i + 1].x - o.x), dy = mag(card[i + 1].y - o.y); clear = clip(most_(dx, dy) + (least(dx, dy) >> 1) - 700, 0, 640); }
-    if (clear > 150 && outline(o, (clear * 13) >> 4, (clear * 13) >> 4, true, false)) fill<false>(paint(set, n, 2 + (u < 32768 ? STOPS - 1 : 0)), 0);
-  }
-  const uint32_t* o = out;
+  if (!out || !seen || !mask) { PFCanvas::present(); return; }
+  if (!rest) begin();
+  const int32_t stop = shown && many > FEW && rest == many ? many * 2 / 5 : 0;
+  while (rest > stop) show(--rest);  // the top card first, so what it covers is never painted
+  if (!stop) finish(), shown = true;
+  const uint32_t* o = seen;
   for (int32_t y = 0; y < H_; y++) for (int32_t x = 0; x < W_; x++, o++) PFCanvas::setPixel(x, y, (uint8_t)(*o >> 16), (uint8_t)(*o >> 8), (uint8_t)*o);
   PFCanvas::present();
 }

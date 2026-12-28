@@ -13,7 +13,7 @@
 // Buttons: K1 tap sends the cards off to their next figure now
 //
 // Knob 1: how far each card is turned from the one before it, from a fan just opening to a wheel wound nearly twice round
-// Knob 2: how many cards, from five to seventy-two
+// Knob 2: how many cards, from five to sixty
 // Knob 3: the corners, from a card cut to three of them, to a playing card, to a disc with none
 // Knob 4: the paint. The cards change into it one at a time, from the top of the deck
 //
@@ -25,8 +25,8 @@
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, TICK = 16667, Q = 16384, CX = 32 * 64, CY = 64 * 64, EYE = 190 * 64; // a tick is in microseconds, 60 a second; a quarter turn, which is also 1 in the tables; the middle of the panel and how far off the eye is, 64ths of an LED
 const HOLD = 120, MOVE = 106, LAG = 56, FAST = 1450, THROW = 2400; // ticks a figure stays and ticks the next one takes, how many the last card waits for, how fast a card gets there, and how far towards you it is thrown on the way
-const WIDE = 14 * 64, TALL = 20 * 64, RIM = 100, SIDES = 16; // half a card each way, its light edge, and the corners it is drawn with
-const MANY = [5, 12, 34, 52, 72], FEW = 34, MOST = 72; // cards, at each stop of the second knob
+const WIDE = 14 * 64, TALL = 20 * 64, FACE = 232, SIDES = 12; // half a card each way, how much of it is inside the light edge, 256ths, and the corners it is drawn with
+const MANY = [5, 12, 30, 45, 60], FEW = 30, MOST = 60; // cards, at each stop of the second knob. With more than FEW a picture is made over two frames
 const ORDER = [0, 1, 2, 3, 3, 4]; // the spread comes twice, so it is turned over where it lies
 const LOOKS = 4, STOPS = 5, SET = 2 + STOPS, SETS = 5, PAINT = [ // the wall, the shadow on it, and the colours down the deck
   0xc8f0ff, 0x78c0f8, 0xffe010, 0xff7810, 0xff1058, 0xa010d0, 0x1848f8,
@@ -60,9 +60,15 @@ const div = (a, b) => Math.trunc(a / b);
 const ints = (n) => new Int32Array(n);
 const root = (n) => (n <= 0 ? 0 : Math.floor(Math.sqrt(n)));
 const newState = () => {
-  const s = { acc: 0, first: 1, tapped: 0, k: ints(4), want: ints(4), clock: 0, n: 0, spin: 0, tw: 256, sin: ints(1026), shape: ints(SIDES * 2), a: ints(6), b: ints(6), px: ints(SIDES), py: ints(SIDES), l: ints(H * 4), r: ints(H * 4), top: 0, end: 0, card: ints(MOST * DEEP), mask: new Uint8Array(W * H), out: new Uint32Array(W * H) };
+  const s = {
+    acc: 0, first: 1, tapped: 0, k: ints(4), want: ints(4), clock: 0, turn: 0, spin: 0, sin: ints(1026), ring: ints(SIDES * 2),
+    many: 0, rest: 0, shown: 0, now: 0, at: 0, dress: 0, worn: 0, tw: 256, sides: 8, shape: ints(SIDES * 2), a: ints(6), b: ints(6), card: ints(MOST * DEEP), // the picture being made
+    px: ints(SIDES), py: ints(SIDES), ix: ints(SIDES), iy: ints(SIDES), ends: [0, 1, 2, 3].map(() => ints(H * 2)), whole: { one: 0, l: 0, r: 1, top: 0, end: 0 }, face: { one: 2, l: 2, r: 3, top: 0, end: 0 },
+    from: new Uint8Array(H), to: new Uint8Array(H), mask: new Uint8Array(W * H), out: new Uint32Array(W * H), seen: new Uint32Array(W * H), wall: [new Uint32Array(256), new Uint32Array(256)],
+  };
   for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[1024 - i] = -v; }
   s.sin[1024] = 0, s.sin[1025] = s.sin[1];
+  for (let i = 0; i < SIDES; i++) { const a = div(i * 65536, SIDES); s.ring[i * 2] = cosine(s, a) >> 6, s.ring[i * 2 + 1] = sine(s, a) >> 6; }
   return s;
 };
 const sine = (s, a) => { const i = (a >> 6) & 1023, t = s.sin; return t[i] + (((t[i + 1] - t[i]) * (a & 63)) >> 6); };
@@ -87,12 +93,11 @@ function figure(s, f, u, p) {
     p[0] = cosine(s, a) * 1000 >> 14, p[1] = (-c * 15 >> 7) + 1000, p[2] = sine(s, a) * 1000 >> 14, p[3] = 0, p[4] = 8600, p[5] = a;
   }
 }
-const at = (n) => ORDER[n % ORDER.length];
 function step(s) {
   const { k } = s;
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 3 || (d > 0 ? 1 : 0); }
   s.spin += 30;
-  if (++s.clock >= HOLD + MOVE) s.clock = 0, s.n = (s.n + 1) % 60, s.spin &= 65535;
+  if (++s.clock >= HOLD + MOVE) s.clock = 0, s.turn = (s.turn + 1) % 60, s.spin &= 65535;
   if (s.tapped && s.clock >= 24) { if (s.clock < HOLD) s.clock = HOLD; s.tapped = 0; }
 }
 export function setup(params) { params.st = newState(); }
@@ -111,64 +116,104 @@ const mix = (a, b, f) => { // f of 256 of the way from a to b
 };
 const paint = (set, n, j) => PAINT[(set * LOOKS + n % LOOKS) * SET + j]; // colour j of look n
 function cut(s) { // the outline of a card, from a triangle through a card to a disc
-  const k = s.k[2], { shape } = s;
+  const k = s.k[2], { shape } = s, f = Math.abs(k);
+  let n = 0;
   for (let i = 0; i < SIDES; i++) {
-    const a = (i * 2 + 1) * 2048, c = cosine(s, a), d = sine(s, a), ac = Math.abs(c), ad = Math.abs(d);
-    // a card with its corners taken off
-    let x = ac > 6000 ? (c < 0 ? -256 : 256) : div(c * 256, 6000), y = ad > 6000 ? (d < 0 ? -256 : 256) : div(d * 256, 6000);
-    if (ac > 6000 && ad > 6000) { if (ac > ad) y = y * 226 >> 8; else x = x * 218 >> 8; }
-    let tx, ty;
-    if (k >= 0) tx = c >> 6, ty = d >> 6;
-    else { // slide the same points along the sides of a triangle
-      ty = y, tx = x * (y + 282) >> 9;
-      tx = (tx * 63 >> 3) + x >> 3;
-    }
-    const f = Math.abs(k);
-    shape[i * 2] = x + ((tx - x) * f >> 8), shape[i * 2 + 1] = y + ((ty - y) * f >> 8);
+    const a = div((i * 2 + 1) * 8192, 3), c = cosine(s, a), d = sine(s, a), mid = i % 3 === 1, wide = Math.abs(c) > Math.abs(d);
+    if (!k && mid) continue; // a plain card has its corners taken off straight, and needs only the ends of that
+    const x = (mid ? 237 : wide ? 256 : 218) * (c < 0 ? -1 : 1), y = (mid ? 241 : wide ? 226 : 256) * (d < 0 ? -1 : 1);
+    let tx = c >> 6, ty = d >> 6;
+    if (k < 0) ty = y, tx = x * (y + 282) >> 9, tx = (tx * 63 >> 3) + x >> 3; // the same points, slid along the sides of a triangle
+    shape[n * 2] = x + ((tx - x) * f >> 8), shape[n * 2 + 1] = y + ((ty - y) * f >> 8), n++;
   }
+  s.sides = n;
 }
-function trace(s) { // the left and right ends of a shape at every quarter of a row
-  const { px, py, l, r } = s;
-  let lo = 1 << 30, hi = -(1 << 30);
-  for (let i = 0; i < SIDES; i++) { if (py[i] < lo) lo = py[i]; if (py[i] > hi) hi = py[i]; }
-  const top = clip((lo + 7) >> 4, 0, H * 4), end = clip((hi + 7) >> 4, 0, H * 4); // quarter rows whose middles are inside
-  s.top = top, s.end = end;
-  if (top >= end) return;
-  for (let j = top; j < end; j++) l[j] = 1 << 28, r[j] = -(1 << 28);
-  for (let i = 0; i < SIDES; i++) {
-    const e = i + 1 === SIDES ? 0 : i + 1;
-    let x0 = px[i], y0 = py[i], x1 = px[e], y1 = py[e];
-    if (y0 > y1) { let v = x0; x0 = x1, x1 = v, v = y0, y0 = y1, y1 = v; }
-    const j0 = Math.max(top, (y0 + 7) >> 4), j1 = Math.min(end, (y1 + 7) >> 4);
+// The left and right ends, at every half of a row, of shape a with its corners at px and py, and of shape b, if there
+// is one, which is the same but smaller and has them at ix and iy. Both have the same slopes, so that is worked out once.
+function trace(s, n, a, b) {
+  const { px, py, ix, iy } = s;
+  let lo = py[0], hi = lo, low = 0, high = 0;
+  for (let i = 1; i < n; i++) { const y = py[i]; if (y < lo) lo = y, low = i; if (y > hi) hi = y, high = i; }
+  const top = a.top = clip((lo + 15) >> 5, 0, H * 2), end = a.end = clip((hi + 15) >> 5, 0, H * 2); // half rows whose middles are inside
+  if (b) b.top = clip((iy[low] + 15) >> 5, 0, H * 2), b.end = clip((iy[high] + 15) >> 5, 0, H * 2);
+  if (top >= end) return 0;
+  for (let i = 0; i < n; i++) { // the sides going down are one end and the sides going up the other
+    const e = i + 1 === n ? 0 : i + 1, down = py[i] < py[e] ? 1 : 0, u = down ? i : e, v = down ? e : i, y0 = py[u], j0 = Math.max(top, (y0 + 15) >> 5), j1 = Math.min(end, (py[v] + 15) >> 5);
     if (j0 >= j1) continue;
-    const m = div((x1 - x0) * 1024, y1 - y0); // in 1024ths, across for every 64th down
-    let x = x0 * 1024 + (j0 * 16 + 8 - y0) * m;
-    for (let j = j0; j < j1; j++, x += m * 16) { const v = x >> 10; if (v < l[j]) l[j] = v; if (v > r[j]) r[j] = v; }
+    const m = div((px[v] - px[u]) * 1024, py[v] - y0), o = s.ends[a.one + 1 - down]; // in 1024ths, across for every 64th down
+    let x = px[u] * 1024 + (j0 * 32 + 16 - y0) * m;
+    for (let j = j0; j < j1; j++, x += m * 32) o[j] = x >> 10;
+    if (!b) continue;
+    const y1 = iy[u], k0 = Math.max(b.top, (y1 + 15) >> 5), k1 = Math.min(b.end, (iy[v] + 15) >> 5), q = s.ends[b.one + 1 - down];
+    x = ix[u] * 1024 + (k0 * 32 + 16 - y1) * m;
+    for (let j = k0; j < k1; j++, x += m * 32) q[j] = x >> 10;
   }
+  const j = (top + end) >> 1, turned = s.ends[a.one][j] > s.ends[a.one + 1][j] ? 1 : 0; // which of the two is the left
+  a.l = a.one + turned, a.r = a.one + 1 - turned;
+  if (b) b.l = b.one + turned, b.r = b.one + 1 - turned;
+  return 1;
 }
-function fill(s, c, dark) { // paints what was traced, or with dark darkens the wall behind it
-  const { l, r, out, mask, top, end } = s;
-  for (let y = top >> 2; y < (end + 3) >> 2; y++) {
-    let a = 1 << 28, b = -(1 << 28), a1 = b, b1 = a;
-    const j0 = Math.max(top, y * 4), j1 = Math.min(end, y * 4 + 4), row = y * W;
-    for (let j = j0; j < j1; j++) { const p = l[j], q = r[j]; if (p < a) a = p; if (p > a1) a1 = p; if (q > b) b = q; if (q < b1) b1 = q; }
-    if (b <= a) continue;
-    const x0 = Math.max(0, a >> 6), x3 = Math.min(W - 1, (b - 1) >> 6);
-    let x1 = Math.max(x0, (a1 + 63) >> 6), x2 = Math.min(W, b1 >> 6); // whole LEDs from x1 up to x2
-    if (j1 - j0 < 4 || x2 <= x1) x1 = x2 = W;
-    for (let x = x0; x <= x3; x++) {
-      if (x === x1) { for (; x < x2; x++) if (dark) { if (mask[row + x] < dark) mask[row + x] = dark; } else out[row + x] = c; if (x > x3) break; }
-      let v = 0;
-      for (let j = j0; j < j1; j++) { const p = Math.max(l[j], x * 64), q = Math.min(r[j], x * 64 + 64); if (q > p) v += q - p; }
-      if (dark) { v = v * dark >> 8; if (mask[row + x] < v) mask[row + x] = v; } else if (v) out[row + x] = mix(out[row + x], c, v);
+// Of every row it is known from where to where nothing more can show, and nothing is done there.
+function cover(s, y, x1, x2) { // from x1 up to x2 this row is done with
+  const { from, to } = s, f = from[y], t = to[y];
+  if (x1 <= t && x2 >= f && t > f) from[y] = Math.min(f, x1), to[y] = Math.max(t, x2);
+  else if (x2 - x1 > t - f) from[y] = x1, to[y] = x2;
+}
+const times = (c, f) => ((((c & 0xff00ff) * f >>> 8) & 0xff00ff) | (((c & 0xff00) * f >>> 8) & 0xff00)); // f of 256 of a colour
+// Paints shape a behind everything so far, in c, and what shape b covers of it in d. An LED is its colour so far and,
+// in the top byte, how much of it is taken.
+function lay(s, a, c, b, d) {
+  const { out, from, to } = s, al = s.ends[a.l], ar = s.ends[a.r], bl = b && s.ends[b.l], br = b && s.ends[b.r], cx = c & 0xff00ff, cg = c & 0xff00, dx = d & 0xff00ff, dg = d & 0xff00;
+  for (let y = a.top >> 1; y < (a.end + 1) >> 1; y++) {
+    const j = y * 2, f = from[y], t = to[y], one = j >= a.top ? 1 : 0, two = j + 1 < a.end ? 1 : 0; // which halves of the row it is in
+    const p0 = one ? al[j] : al[j + 1], q0 = one ? ar[j] : p0, p1 = two ? al[j + 1] : p0, q1 = two ? ar[j + 1] : p1;
+    const x0 = Math.max(0, Math.min(p0, p1) >> 6), x3 = Math.min(W, (Math.max(q0, q1) + 63) >> 6); // it touches the LEDs from x0 up to x3
+    if (x0 >= x3 || (x0 >= f && x3 <= t)) continue;
+    const in0 = b && j >= b.top && j < b.end, in1 = b && j + 1 >= b.top && j + 1 < b.end, u0 = in0 ? bl[j] : 0, v0 = in0 ? br[j] : 0, u1 = in1 ? bl[j + 1] : 0, v1 = in1 ? br[j + 1] : 0;
+    const w1 = in0 && in1 ? (Math.max(u0, u1) + 63) >> 6 : W, w2 = in0 && in1 ? Math.min(v0, v1) >> 6 : W; // whole LEDs of b from w1 up to w2
+    for (let part = 0; part < 2; part++) { // to the left of what is done with, and to the right of it
+      const start = part ? Math.max(x0, t) : x0, stop = part || t <= f ? x3 : Math.min(x3, f);
+      if (part && t <= f) break;
+      for (let x = start; x < stop; x++) {
+        const i = y * W + x, p = out[i], taken = p >>> 24, left = 256 - taken;
+        let v = 0, w = left;
+        if (x < w1 || x >= w2) {
+          const e = x * 64, z = e + 64;
+          w = (Math.max(0, Math.min(v0, z) - Math.max(u0, e)) + Math.max(0, Math.min(v1, z) - Math.max(u1, e))) * left >> 7;
+          v = Math.max(0, ((Math.max(0, Math.min(q0, z) - Math.max(p0, e)) + Math.max(0, Math.min(q1, z) - Math.max(p1, e))) * left >> 7) - w);
+        }
+        const sum = taken + v + w;
+        out[i] = (p & 0xffffff) + ((((cx * v + dx * w) >>> 8) & 0xff00ff) | (((cg * v + dg * w) >>> 8) & 0xff00)) + (sum - (sum >> 8)) * 16777216;
+      }
     }
+    const x1 = Math.max(0, (Math.max(p0, p1) + 63) >> 6), x2 = Math.min(W, Math.min(q0, q1) >> 6); // whole LEDs from x1 up to x2
+    if (one && two && x1 < x2) cover(s, y, x1, x2);
   }
 }
-const DEEP = 10; // what is kept of a card: where it is, its two sides, and how high it has been thrown
-function deal(s, N) { // puts every card where it is now
-  const { a, b, card } = s, now = s.clock - HOLD, fa = at(s.n), fb = at(s.n + 1);
-  for (let i = 0; i < N; i++) {
-    const u = div(i * 65536, N - 1), o = i * DEEP;
+function shade(s, a, dark) { // darkens the wall behind it
+  const { mask, from, to } = s, al = s.ends[a.l], ar = s.ends[a.r];
+  for (let y = a.top >> 1; y < (a.end + 1) >> 1; y++) {
+    const j = y * 2, f = from[y], t = to[y], one = j >= a.top ? 1 : 0, two = j + 1 < a.end ? 1 : 0;
+    const p0 = one ? al[j] : al[j + 1], q0 = one ? ar[j] : p0, p1 = two ? al[j + 1] : p0, q1 = two ? ar[j + 1] : p1;
+    const x0 = Math.max(0, Math.min(p0, p1) >> 6), x3 = Math.min(W, (Math.max(q0, q1) + 63) >> 6);
+    if (x0 >= x3 || (x0 >= f && x3 <= t)) continue;
+    for (let part = 0; part < 2; part++) {
+      const start = part ? Math.max(x0, t) : x0, stop = part || t <= f ? x3 : Math.min(x3, f);
+      if (part && t <= f) break;
+      for (let x = start; x < stop; x++) {
+        const i = y * W + x, e = x * 64, z = e + 64, v = (Math.max(0, Math.min(q0, z) - Math.max(p0, e)) + Math.max(0, Math.min(q1, z) - Math.max(p1, e))) * dark >> 7;
+        if (mask[i] < v) mask[i] = v;
+      }
+    }
+    const x1 = Math.max(0, (Math.max(p0, p1) + 63) >> 6), x2 = Math.min(W, Math.min(q0, q1) >> 6);
+    if (dark === 255 && one && two && x1 < x2) cover(s, y, x1, x2);
+  }
+}
+const DEEP = 12; // what is kept of a card: where it is, its two sides, how high it has been thrown, and how large it looks from there and how that changes with nearness
+function deal(s) { // puts every card where it is now
+  const { a, b, card, now } = s, fa = ORDER[s.at % 6], fb = ORDER[(s.at + 1) % 6];
+  for (let i = 0; i < s.many; i++) {
+    const u = div(i * 65536, s.many - 1), o = i * DEEP;
     let up = 0, flip = 0;
     figure(s, fa, u, a);
     if (now > 0) { // one after another, the top one first
@@ -186,48 +231,69 @@ function deal(s, N) { // puts every card where it is now
       c = cosine(s, a[3]), d = sine(s, a[3]), v = (x * c - y * d) >> 14, y = (x * d + y * c) >> 14, x = v;
       card[o + 3 + j * 3] = x, card[o + 4 + j * 3] = y, card[o + 5 + j * 3] = z;
     }
-    card[o] = a[0], card[o + 1] = a[1], card[o + 2] = a[2], card[o + 9] = up;
+    card[o] = a[0], card[o + 1] = a[1], card[o + 2] = a[2], card[o + 9] = up, card[o + 10] = div(EYE * 4096, EYE - a[2]), card[o + 11] = div(card[o + 10] * 1024, EYE - a[2]);
+  }
+}
+function outline(s, o, hw, hh, shape, n, a, b) { // a card and the face inside its rim, or the spot on it, as the eye sees them
+  const { card, px, py, ix, iy } = s, x = card[o], y = card[o + 1], big = card[o + 10], grow = card[o + 11], x0 = CX + (x * big >> 12), y0 = CY + (y * big >> 12);
+  const ux = card[o + 3] * hw >> 14, uy = card[o + 4] * hw >> 14, uz = card[o + 5] * hw >> 14, vx = card[o + 6] * hh >> 14, vy = card[o + 7] * hh >> 14, vz = card[o + 8] * hh >> 14;
+  for (let j = 0; j < n; j++) {
+    const p = shape[j * 2], q = shape[j * 2 + 1], g = big + ((uz * p + vz * q >> 8) * grow >> 10);
+    px[j] = CX + ((x + (ux * p + vx * q >> 8)) * g >> 12), py[j] = CY + ((y + (uy * p + vy * q >> 8)) * g >> 12);
+    ix[j] = x0 + ((px[j] - x0) * FACE >> 8), iy[j] = y0 + ((py[j] - y0) * FACE >> 8);
+  }
+  return trace(s, n, a, b);
+}
+function fall(s, o, a) { // its shadow, which lies further down and to the right the further it is from the wall
+  const { card, px, py, shape } = s, side = (h, x, z, by) => (h * x >> 14) + ((h * z >> 14) * by >> 8), high = card[o + 2] + 3000;
+  const ux = side(WIDE, card[o + 3], card[o + 5], 60), uy = side(WIDE, card[o + 4], card[o + 5], 80), vx = side(TALL, card[o + 6], card[o + 8], 60), vy = side(TALL, card[o + 7], card[o + 8], 80);
+  const x = CX + card[o] + (high * 60 >> 8), y = CY + card[o + 1] + (high * 80 >> 8);
+  for (let j = 0; j < s.sides; j++) px[j] = x + (ux * shape[j * 2] + vx * shape[j * 2 + 1] >> 8), py[j] = y + (uy * shape[j * 2] + vy * shape[j * 2 + 1] >> 8);
+  return trace(s, s.sides, a, null);
+}
+function begin(s) { // settles what the next picture is of
+  const { k } = s, m = k[1] >> 8;
+  s.tw = k[0] < 0 ? 256 + (k[0] * 226 >> 8) : 256 + (k[0] * 3 >> 2);
+  s.rest = s.many = m > 3 ? MANY[4] : MANY[m] + ((MANY[m + 1] - MANY[m]) * (k[1] & 255) >> 8);
+  s.now = s.clock - HOLD, s.at = s.turn;
+  s.dress = Math.min(SETS - 2, k[3] >> 6), s.worn = clip((k[3] - s.dress * 64 - 16) * 8, 0, 256); // K4 dresses the cards one at a time, from the top
+  cut(s), deal(s);
+  s.mask.fill(0), s.out.fill(0), s.from.fill(0), s.to.fill(0);
+}
+function show(s, i) { // paints card i
+  const { card, many, whole, face } = s, o = i * DEEP, u = div(i * 65536, many - 1), v = u * (STOPS - 1), t = Math.min(STOPS - 2, v >> 16), set = 65536 - u < s.worn * 257 ? s.dress + 1 : s.dress;
+  let nx = (card[o + 4] * card[o + 8] - card[o + 5] * card[o + 7]) >> 14, ny = (card[o + 5] * card[o + 6] - card[o + 3] * card[o + 8]) >> 14, nz = (card[o + 3] * card[o + 7] - card[o + 4] * card[o + 6]) >> 14, n = s.at;
+  if (nz < 0) nx = -nx, ny = -ny, nz = -nz, n++; // its back is dressed for the next figure
+  const lit = (nz * 180 - nx * 115 - ny * 140) >> 14;
+  let c = mix(paint(set, n, 2 + t), paint(set, n, 3 + t), Math.min(256, (v - t * 65536) >> 8));
+  if (lit < 176) c = mix(c, paint(set, n, 2 + (t + 2 < STOPS ? t + 2 : STOPS - 3)), clip(176 - lit, 0, 72)); // out of the light a card leans to the colour two along, and never to grey
+  else c = mix(c, 0xffffff, clip((lit - 190) * 2, 0, 70));
+  let clear = 640; // how far the next card has got from this one, up to ten LEDs
+  if (i + 1 < many) { const p = o + DEEP, dx = Math.abs(card[p] - card[o]), dy = Math.abs(card[p + 1] - card[o + 1]); clear = clip(Math.max(dx, dy) + (Math.min(dx, dy) >> 1) - 700, 0, 640); }
+  if (clear > 150 && outline(s, o, clear * 13 >> 4, clear * 13 >> 4, s.ring, SIDES, face, null)) lay(s, face, paint(set, n, 2 + (u < 32768 ? STOPS - 1 : 0)), null, 0);
+  const rim = (many > FEW ? div(112 * FEW, many) : 112) * clip(16384 - card[o + 9] * 2, 2600, 16384) >> 14;
+  if (outline(s, o, WIDE, TALL, s.shape, s.sides, whole, face)) lay(s, whole, mix(c, 0xffffff, rim), face, c);
+}
+function finish(s) { // the shadows, and the wall with its next colour spreading out from behind the cards
+  const { card, many, face, mask, out, seen, wall } = s, wear = s.dress + (s.worn > 128 ? 1 : 0), far = Math.max(0, s.now) * 190;
+  for (let i = many - 1; i >= 0; i -= 1 + div(many, 20)) { // a card high off the wall hardly shades it, and of a lot of cards a few are enough
+    const dark = 255 - (card[i * DEEP + 9] >> 6);
+    if (dark > 7 && fall(s, i * DEEP, face)) shade(s, face, dark);
+  }
+  for (let i = 0; i < 2; i++) for (let v = 0, a = paint(wear, s.at + i, 0), b = paint(wear, s.at + i, 1); v < 256; v++) wall[i][v] = mix(a, b, v);
+  for (let y = 0, i = 0; y < H; y++) {
+    const dy = Math.abs(y * 64 + 32 - CY), h = far > dy ? root(far * far - dy * dy) : 0, all = wall[h >= 33 * 64 ? 1 : 0];
+    for (let x = 0; x < W; x++, i++) {
+      const v = mask[i], c = !h || h >= 33 * 64 ? all[v] : mix(wall[0][v], wall[1][v], clip(h - Math.abs(x * 64 + 32 - CX) + 32, 0, 64) * 4);
+      seen[i] = (out[i] & 0xffffff) + times(c, 256 - (out[i] >>> 24));
+    }
   }
 }
 export function draw(display, params) {
-  const s = params.st, { k, card, shape, px, py, out, mask } = s, now = s.clock - HOLD;
-  s.tw = k[0] < 0 ? 256 + (k[0] * 226 >> 8) : 256 + (k[0] * 3 >> 2);
-  const m = k[1] >> 8, N = m > 3 ? MANY[4] : MANY[m] + ((MANY[m + 1] - MANY[m]) * (k[1] & 255) >> 8);
-  const dress = Math.min(SETS - 2, k[3] >> 6), worn = clip((k[3] - dress * 64 - 16) * 8, 0, 256), wear = dress + (worn > 128 ? 1 : 0); // K4 dresses the cards one at a time, from the top
-  cut(s), deal(s, N);
-  const outline = (o, hw, hh, round, flat) => { // a card, or the spot on it, as the eye sees it or as its shadow falls
-    const ux = card[o + 3] * hw >> 14, uy = card[o + 4] * hw >> 14, uz = card[o + 5] * hw >> 14, vx = card[o + 6] * hh >> 14, vy = card[o + 7] * hh >> 14, vz = card[o + 8] * hh >> 14;
-    for (let j = 0; j < SIDES; j++) {
-      const p = round ? cosine(s, j * 4096) >> 6 : shape[j * 2], q = round ? sine(s, j * 4096) >> 6 : shape[j * 2 + 1], x = card[o] + (ux * p + vx * q >> 8), y = card[o + 1] + (uy * p + vy * q >> 8), z = card[o + 2] + (uz * p + vz * q >> 8);
-      if (flat) px[j] = CX + x + ((z + 3000) * 60 >> 8), py[j] = CY + y + ((z + 3000) * 80 >> 8);
-      else { const g = div(EYE * 4096, EYE - z); px[j] = CX + (x * g >> 12), py[j] = CY + (y * g >> 12); }
-    }
-    trace(s);
-  };
-  mask.fill(0);
-  for (let i = 0; i < N; i++) { const o = i * DEEP, dark = 255 - (card[o + 9] >> 6); if (dark > 7) outline(o, WIDE, TALL, 0, 1), fill(s, 0, dark); } // a card high off the wall hardly shades it
-  const w0 = paint(wear, s.n, 0), d0 = paint(wear, s.n, 1), w1 = paint(wear, s.n + 1, 0), d1 = paint(wear, s.n + 1, 1), far = Math.max(0, now) * 190;
-  for (let y = 0, i = 0; y < H; y++) { // the wall, and its next colour spreading out from behind the cards
-    const dy = Math.abs(y * 64 + 32 - CY), h = far > dy ? root(far * far - dy * dy) : 0;
-    for (let x = 0; x < W; x++, i++) { const e = clip(h - Math.abs(x * 64 + 32 - CX) + 32, 0, 64) * 4, v = mask[i]; out[i] = e < 256 ? mix(mix(w0, d0, v), mix(w1, d1, v), e) : mix(w1, d1, v); }
-  }
-  const rim = N > FEW ? div(112 * FEW, N) : 112;
-  for (let i = 0; i < N; i++) {
-    const o = i * DEEP, u = div(i * 65536, N - 1), up = card[o + 9];
-    let nx = (card[o + 4] * card[o + 8] - card[o + 5] * card[o + 7]) >> 14, ny = (card[o + 5] * card[o + 6] - card[o + 3] * card[o + 8]) >> 14, nz = (card[o + 3] * card[o + 7] - card[o + 4] * card[o + 6]) >> 14;
-    outline(o, WIDE, TALL, 0, 0);
-    if (s.top >= s.end) continue;
-    const back = nz < 0 ? 1 : 0, n = s.n + back, set = 65536 - u < worn * 257 ? dress + 1 : dress, v = u * (STOPS - 1), t = Math.min(STOPS - 2, v >> 16);
-    if (back) nx = -nx, ny = -ny, nz = -nz;
-    const lit = (nz * 180 - nx * 115 - ny * 140) >> 14;
-    let c = mix(paint(set, n, 2 + t), paint(set, n, 3 + t), Math.min(256, (v - t * 65536) >> 8));
-    if (lit < 176) c = mix(c, paint(set, n, 2 + (t + 2 < STOPS ? t + 2 : STOPS - 3)), clip(176 - lit, 0, 72)); // out of the light a card leans to the colour two along, and never to grey
-    else c = mix(c, 0xffffff, clip((lit - 190) * 2, 0, 70));
-    fill(s, mix(c, 0xffffff, rim * clip(16384 - up * 2, 2600, 16384) >> 14), 0);
-    outline(o, WIDE - RIM, TALL - RIM, 0, 0), fill(s, c, 0);
-    let clear = 640; // how far the next card has got from this one, up to ten LEDs
-    if (i + 1 < N) { const p = o + DEEP, dx = Math.abs(card[p] - card[o]), dy = Math.abs(card[p + 1] - card[o + 1]); clear = clip(Math.max(dx, dy) + (Math.min(dx, dy) >> 1) - 700, 0, 640); }
-    if (clear > 150) outline(o, clear * 13 >> 4, clear * 13 >> 4, 1, 0), fill(s, paint(set, n, 2 + (u < 32768 ? STOPS - 1 : 0)), 0);
-  }
-  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) { const c = out[i]; display.setPixel(x, y, c >>> 16, (c >> 8) & 255, c & 255); }
+  const s = params.st, { seen } = s;
+  if (!s.rest) begin(s);
+  const stop = s.shown && s.many > FEW && s.rest === s.many ? div(s.many * 2, 5) : 0;
+  while (s.rest > stop) show(s, --s.rest); // the top card first, so what it covers is never painted
+  if (!stop) finish(s), s.shown = 1;
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) display.setPixel(x, y, (seen[i] >>> 16) & 255, (seen[i] >>> 8) & 255, seen[i] & 255);
 }
