@@ -37,7 +37,7 @@ const sine = (s, a) => { const i = (a >>> 23) & 511, v = s.sin[i]; return v + ((
 const side = (level) => (mix(level >> 1, 77) ^ level) & 1; // the part the panel is opening into
 const lg = (s, v) => { const z = 31 - Math.clz32(v); return (z << 8) + s.log[(z > 8 ? v >> (z - 8) : v << (8 - z)) & 255]; }; // 256 to a doubling
 export function setup(params) {
-  const s = params.st = { acc: 0, ms: 0, k: ints(4), first: 1, deep: 0, part: 0, stop: 0, mean: 0, over: 0, hush: 9999, lit: -1, n: 0, sin: ints(512), log: ints(256), tint: ints(1024), at: ints(MOST + 1), id: ints(MOST), has: ints(MOST), sum: ints(N), glow: ints(N), row: new Int16Array(ROWS * N) };
+  const s = params.st = { acc: 0, ms: 0, k: ints(4), first: 1, deep: 0, part: 0, stop: -75200, mean: 0, over: 0, hush: 9999, lit: -1, n: 0, sin: ints(512), log: ints(256), tint: ints(1024), at: ints(MOST + 1), id: ints(MOST), has: ints(MOST), lean: ints(MOST), sum: ints(N), glow: ints(N), row: new Int16Array(ROWS * N) };
   for (let i = 0; i <= 128; i++) { const x = i << 7, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[256 - i] = v, s.sin[256 + i] = s.sin[(512 - i) & 511] = -v; }
   for (let i = 0; i < 256; i++) { let v = (256 + i) << 7, b = 0; for (let j = 0; j < 9; j++) { v = (v * v) >>> 15, b <<= 1; if (v > 65535) v >>>= 1, b |= 1; } s.log[i] = Math.min(255, (b + 1) >> 1); }
   s.deep = (Math.floor(Math.random() * 4294967296) >>> 12) + 16;
@@ -58,7 +58,7 @@ export function update(dt, input, params) {
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   const d = div(s.acc, 1000), was = s.hush;
   s.acc -= d * 1000, s.ms = (s.ms + d) | 0;
-  if (!s.first) s.stop += div((aim(s) - s.mean) * d, 30); // an eye getting used to it, in about a second
+  if (!s.first) s.stop += div((aim(s) - s.mean) * d, 20); // an eye getting used to it, in about a second
   s.hush = Math.min(9999, s.hush + d);
   if (was < 1400 && s.hush >= 1400) s.over ^= 1;
   if (input && input.btnPressed && input.btnPressed[0] && s.hush >= 1400) s.hush = 0;
@@ -69,30 +69,38 @@ export function update(dt, input, params) {
   }
 }
 const times = (g, by) => Math.min(4194304, (((g >> 8) * by) >> 4) + (((g & 255) * by) >> 12));
-function cut(s, level) { // every piece wider than an LED and a half is cut in two
-  const { at, id, has } = s;
-  let n = 0, more = 0;
+function weigh(s, level) { // drop what is off the panel, and see which way each piece is about to be cut
+  const { at, id, has, lean } = s;
+  let n = 0;
   for (let i = 0; i < s.n; i++) if (at[i + 1] > -HALF && at[i] < HALF) at[n] = at[i], id[n] = id[i], has[n] = has[i], at[++n] = at[i + 1];
+  s.n = n;
+  for (let i = 0; i < n; i++) lean[i] = at[i + 1] - at[i] > 96 ? swing(s, level, id[i]) : 0;
+}
+function cut(s, level) { // every piece wider than an LED and a half is cut in two
+  const { at, id, has, lean } = s, n = s.n;
+  let more = 0;
   for (let i = 0; i < n; i++) if (at[i + 1] - at[i] > 96) more++;
   more = Math.min(more, MOST - n), s.n = n + more, at[n + more] = at[n];
   for (let i = n - 1, j = s.n - 1; j > i; i--, j--) { // from the far end, so they can stay where they are
-    const a = at[i], w = at[j + 1] - a, me = id[i], g = has[i];
+    const a = at[i], w = at[j + 1] - a, me = id[i], g = has[i], b = lean[i];
     if (w <= 96) { at[j] = a, id[j] = me, has[j] = g; continue; }
-    const h = mix(level * 7 + 3, me), c = me === 1 ? 2048 : 1229 + (((h & 1023) * 1638) >> 10) + ((sine(s, (Math.imul(s.ms, 273000) + h) >>> 0) * 245) >> 14), b = swing(s, level, me), p = me === 1 ? side(level) : 2;
+    const h = mix(level * 7 + 3, me), c = me === 1 ? 2048 : 1229 + (((h & 1023) * 1638) >> 10) + ((sine(s, (Math.imul(s.ms, 273000) + h) >>> 0) * 245) >> 14), p = me === 1 ? side(level) : 2;
     at[j] = a + ((w * c) >> 12), id[j] = p === 1 ? 1 : mix(me, level * 2 + 1) | 2, has[j] = times(g, gain(b, c, true)), j--;
     at[j] = a, id[j] = p === 0 ? 1 : mix(me, level * 2) | 2, has[j] = times(g, gain(b, c, false));
   }
 }
 function keep(s, l) { // the light at one level, along the cut, as doublings
-  const { at, has, sum, glow } = s;
+  const { at, has, lean, sum, glow } = s;
   sum.fill(0);
   for (let i = 0; i < s.n; i++) {
     const a = clip(at[i] + HALF, 0, N * 16), b = clip(at[i + 1] + HALF, 0, N * 16), g = has[i], j = a >> 4, e = b >> 4;
     if (a >= b) continue;
     if (j === e) { sum[j] += g * (b - a); continue; }
-    sum[j] += g * (16 - (a & 15));
-    for (let q = j + 1; q < e; q++) sum[q] = g * 16;
-    if (b & 15) sum[e] += g * (b & 15);
+    const w = (at[i + 1] - at[i]) >> 4, much = ((g >> 4) * lean[i]) >> 3, up = div(much - (much >> 3), w); // it crowds to the side it will go to before it is cut
+    let v = g * 16 + up * (j - ((at[i] + HALF) >> 4) - (w >> 1));
+    sum[j] += (Math.max(0, v) >> 4) * (16 - (a & 15));
+    for (let q = j + 1; q < e; q++) v += up, sum[q] = Math.max(0, v);
+    if (b & 15) sum[e] += (Math.max(0, v) >> 4) * (b & 15);
   }
   let r = sum[0];
   for (let i = 0; i < N; i++) r += (sum[i] - r) >> 5, glow[i] = r;
@@ -116,20 +124,20 @@ export function draw(display, params) {
   let off = 0;
   for (let j = 0; j < 16; j++) off = off * 2 + side(s.deep + j);
   s.n = 1, s.at[0] = -Math.floor((wide * off) / 65536), s.at[1] = s.at[0] + wide, s.id[0] = 1, s.has[0] = 16384;
-  for (let l = 0; l < ABOVE + ROWS; l++) { if (l) cut(s, s.deep + l - 1); if (l >= ABOVE) keep(s, l - ABOVE); }
+  for (let l = 0; l < ABOVE + ROWS; l++) { weigh(s, s.deep + l); if (l >= ABOVE) keep(s, l - ABOVE); cut(s, s.deep + l); }
   const k2 = s.k[2], turn = 5215 + ((k2 * (k2 < 0 ? 5215 : 11169)) >> 8) + ((sine(s, Math.imul(s.ms, 116000) >>> 0) * 1043) >> 14), sn = sine(s, (turn << 16) >>> 0), cs = sine(s, ((turn + 16384) << 16) >>> 0);
-  const span = s.k[1] < 512 ? 768 + ((s.k[1] * 410) >> 8) : 1588 + (((s.k[1] - 512) * 282) >> 8), by = div(span * 65536, (32 * Math.abs(sn) + 64 * cs) >> 6);
-  const ux = cs * 4, uy = -sn * 4, vx = (sn * by) >> 15, vy = (cs * by) >> 15, u0 = 4718592 - ((63 * ux + 127 * uy) >> 1), v0 = s.part + span * 128 - ((63 * vx + 127 * vy) >> 1);
-  for (let go = s.first ? 5 : 1; go > 0; go--) {
+  const span = s.k[1] < 512 ? 768 + ((s.k[1] * 410) >> 8) : 1588 + (((s.k[1] - 512) * 282) >> 8), by = div(span * 65536, (32 * Math.abs(sn) + 64 * Math.abs(cs)) >> 6);
+  const ux = cs * 4, uy = -sn * 4, vx = (sn * by) >> 15, vy = (cs * by) >> 15, u0 = 4718592 - ((63 * ux + 127 * uy) >> 1), v0 = s.part + 32768 + span * 128 - ((63 * vx + 127 * vy) >> 1);
+  for (let go = s.first ? 7 : 1; go > 0; go--) {
     const stop = s.stop >> 4;
     let all = 0;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const v = Math.max(0, v0 + x * vx + y * vy), i = (v >> 16) * N + ((u0 + x * ux + y * uy) >> 14), a = row[i], t = clip(((a + (((row[i + N] - a) * ease((v >> 8) & 255)) >> 8) + stop) * 172) >> 8, 0, 1023);
+      const v = Math.max(0, v0 + x * vx + y * vy), i = (v >> 16) * N + ((u0 + x * ux + y * uy) >> 14), a = row[i], t = clip(((a + (((row[i + N] - a) * ease((v >> 8) & 255)) >> 8) + stop) * 190) >> 8, 0, 1023);
       all += t;
       if (go === 1) { const c = tint[t]; display.setPixel(x, y, c & 255, (c >> 8) & 255, c >> 16); }
     }
     s.mean = all >> 13;
-    if (go > 1) s.stop += (aim(s) - s.mean) * 27; // the first look is already used to it
+    if (go > 1) s.stop += (aim(s) - s.mean) * 22; // the first look is already used to it
   }
   s.first = 0;
 }
