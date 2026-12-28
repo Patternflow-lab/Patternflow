@@ -1,12 +1,34 @@
 // ===== Patternflow pattern =====
 // Title:   Hanging by a Thread
 // Family:  bythread
-// Idea:    sketch
+// Idea:    A heavy glass ball lands on a stack of stretched rubber bands, and all of it stands upside down in the glass. The bands snap one at a time. Each lashes up over the ball, its colour floods the panel from where it broke, and the ball drops a little lower. The last one is drawn out thin and white before it goes. Then the ball falls out of the panel and comes in again at the top, onto new ones
+// Author:  patternflow-lab
+// Date:    2026-12-28
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: original, pattern round 749; a glass ball on stretched rubber bands, and the picture upside down inside it
 // Round:   749
 // ===============================
 // @matrix 64x128
 // @knobs Weight=-1..1, Bands=0..4, Lean=-1..1, Paint=0..1
-// Buttons: K1 tap snaps a band
+// Buttons: K1 tap snaps a band now
+//
+// Knob 1: how heavy the ball is. A light one hardly dents the bands, and a heavy one pulls them down to the foot of the panel and stretches them thin
+// Knob 2: how many bands are strung, two to seven. Fewer of them are fatter, and turned on the way they shoot in or snap
+// Knob 3: which way the bands slope and the ball lies, from the left edge to the right
+// Knob 4: the paints, five sets of eight
+//
+// A band is straight from where it is tied to where it meets the ball, and round the ball
+// after that. Each pushes back by how far it is pushed down, and by more the further it is.
+// It gets thinner as it stretches, so when one goes the others have it to carry and show it.
+//
+// The glass is not traced. An LED in it shows what is on the other side of the middle, two
+// to four times as far out, and that is the whole lens. What is there is asked of the same
+// bands and the same sky as the rest of the panel.
+//
+// Overhead a colour turns to another, yellow to crimson and blue to navy, so the ground is
+// a sky with an evening in it and not a flat sheet.
+//
+// Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, TICK = 16667, MID = 2016;
 const MOST = 7, MANY = [2, 3, 5, 6, 7], SIZE = 25 * 64, OUT = 11 * 64, TOP = 40 * 64, END = 122 * 64; // bands, how many at each stop of the second knob, half the ball, how far outside the panel they are tied, how high the first is and how low the ball may pull one
 const LOOKS = 5, TONES = 8, PAINT = [ // eight a look: one is the ground, the others are bands
@@ -23,7 +45,7 @@ const ints = (n) => new Int32Array(n);
 const root = (n) => (n <= 0 ? 0 : Math.floor(Math.sqrt(n)));
 const random = () => Math.floor(Math.random() * 4294967296);
 const round = (half, tip) => (tip < half * 2 ? root(half * half - div((half * 2 - tip) * (half * 2 - tip), 4)) : half); // how thick a band is so near its end
-const NONE = 30000, FALL = 90, PEAK = 8 * 64, KICK = 5000, PULL = 2800;
+const NONE = 30000, PULL = 2800, KICK = 5000, PEAK = 8 * 64, LOOK = 42 * 64; // no band in this column, how hard the ball is pulled down, how hard it drops when one snaps, how high that one lashes, and how far below its middle the ball looks
 const newState = () => {
   const s = { acc: 0, first: 1, tapped: 0, k: ints(4), want: ints(4), sin: ints(1026), wait: 0, n: 0, t: 0, x: MID * 16, vx: 0, y: 0, vy: 0, new: 0, old: 0, open: 99, ox: 0, oy: 0, shake: 0, haste: 0, free: 0, band: [], high: [], thin: [], fat: [] };
   for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[1024 - i] = -v; }
@@ -58,7 +80,7 @@ function step(s) {
   for (let i = 0; i < 4; i++) { const d = s.want[i] - s.k[i]; s.k[i] += d >> 3 || (d > 0 ? 1 : 0); }
   const n = (many(s.want[1]) + 128) >> 8, w = wide(s);
   s.t++, s.open++, s.shake -= (s.shake + 15) >> 4;
-  for (const b of s.band) if (b.on && ++b.t > 34 && b.on === 2) b.on = 0;
+  for (const b of s.band) if (b.on && ++b.t > 44 && b.on === 2) b.on = 0;
   if (n > s.n && s.t > 40) for (let i = s.n; i < n; i++) if (s.band[i].on !== 1) string(s, i); // the second knob strings more of them, or takes them off
   if (n < s.n && s.open >= 24) for (let i = n; i < s.n; i++) if (s.band[i].on === 1) { snap(s, i); break; }
   if (n > s.n || !s.band.some((b, i) => i >= n && b.on === 1)) s.n = n;
@@ -76,6 +98,7 @@ function step(s) {
     else { b.va -= (b.amp * 5) >> 6, b.va -= b.va >> 3 || (b.va > 0 ? 1 : 0), b.amp = clip(b.amp + b.va, -400, 400); if (b.amp * b.amp + b.va * b.va < 40) b.amp = 0; }
     b.deep = Math.max(0, deep), b.pale = clip(b.pale + (left === 1 ? 4 : -8), 0, 180);
   });
+  if (left === 1 && s.wait < 40) s.shake = Math.max(s.shake, 300 - s.wait * 6); // the last one trembles before it goes
   s.free = clip(s.free + (bound ? -7 : 40), 0, 90);
   const low = Math.max(0, (s.y >> 4) + SIZE - END);
   s.vy += PULL - div(sum * 32, heavy) - (bound ? low * 6 : 0), s.vy -= bound && s.vy >> (s.t < 60 ? 2 : s.vy < 0 || heavy > 300 ? 3 : 4);
@@ -103,13 +126,13 @@ function hang(s, i) { // how low band i is in every column, and how much of its 
   const flat = (x) => a + slant(s, x); // where it would be with nothing on it
   const set = (x, y, m) => { high[x] = y, fat[x] = round(b.half, b.end), thin[x] = div(65536, root(65536 + m * m)); };
   if (b.on === 2) { // it has snapped, and either half runs back to where it is tied, cracking like a whip
-    const up = 4096 - div(4096 * Math.min(b.t, 12), 12), lift = ((a - PEAK) * (4096 - ((up * up) >> 12))) >> 12, keep = Math.max(0, 256 - b.t * b.t * 4), p = clip(div((b.t - 10) * 4096, 24), 0, 4096), back = (p * p) >> 12, whole = Math.min((wide(s) >> 1) + 90, b.half + b.t * 60), crack = Math.min(b.t, 12) * 150;
+    const up = 4096 - div(4096 * Math.min(b.t, 16), 16), lift = ((a - PEAK) * (4096 - ((up * up) >> 12))) >> 12, keep = Math.max(0, 256 - b.t * b.t * 4), p = clip(div((b.t - 16) * 4096, 28), 0, 4096), back = (p * p) >> 12, whole = Math.min((wide(s) >> 1) + 90, b.half + b.t * 60), crack = Math.min(b.t, 12) * 150;
     for (let x = 0; x < W; x++) {
       const X = x * 64, near = x < b.cut, all = near ? b.cut * 64 + OUT : 4032 + OUT - b.cut * 64, long = all - ((all * back) >> 12) - Math.min(b.t, 10) * 24, q = near ? X + OUT : 4032 + OUT - X;
       if (q > long) continue;
       fat[x] = round(whole, long - q);
       const e = flat(near ? -OUT : 4032 + OUT), y = b.from[x], u = div(q * 256, all), v = (u * u) >> 8;
-      high[x] = e + (((y === NONE ? 0 : y - e) * keep) >> 8) - ((lift * v) >> 8) + ((((sine(s, u * 170 - b.t * 5000) * crack) >> 14) * v) >> 8);
+      high[x] = e + (((y === NONE ? 0 : y - e) * keep) >> 8) - ((lift * v) >> 8) + ((((sine(s, u * 170 - b.t * 3600) * crack) >> 14) * v) >> 8);
     }
     for (let x = 0; x < W; x++) if (high[x] !== NONE) {
       const p = x && high[x - 1] !== NONE ? x - 1 : x, n = x < W - 1 && high[x + 1] !== NONE ? x + 1 : x, m = n > p ? div((high[n] - high[p]) * 4, n - p) : 0;
@@ -140,23 +163,22 @@ const sky = (c) => { // what a colour turns to overhead: yellow goes to crimson,
 export function draw(display, params) {
   const s = params.st, pal = Math.min(LOOKS - 1, (s.k[3] * 5) >> 8) * TONES, bx = s.x >> 4, by = s.y >> 4;
   const was = PAINT[pal + s.old], full = PAINT[pal + s.new], was_ = sky(was), full_ = sky(full), edge = 0x140c28, ring = s.open < 32 ? s.open * 160 + Math.max(0, s.open - 8) * Math.max(0, s.open - 8) * 14 : 1 << 14;
-  const from = ints(H), to = ints(H); for (let y = 0; y < H; y++) { const f = clip(270 - (y * FALL >> 6), 70, 256); from[y] = mix(was, was_, f), to[y] = mix(full, full_, f); }
+  const from = ints(H), to = ints(H); for (let y = 0; y < H; y++) { const f = clip(270 - (y * 90 >> 6), 70, 256); from[y] = mix(was, was_, f), to[y] = mix(full, full_, f); }
   for (let i = 0; i < MOST; i++) hang(s, i);
-  const blur = s.free; // in the air it is too fast to see through
-  const haste = s.haste;
+  const haste = s.haste; // what passes behind a ball on the move is blurred in it
   const paint = (col, x, i) => {
     const Y = s.high[i][x], b = s.band[i]; if (Y === NONE) return;
     const c = s.thin[i][x], half = s.fat[i][x], tall = div((half + 32) * 256, c), ink = mix(PAINT[pal + b.tone], 0xffffff, b.on === 1 ? b.pale : 0), lit = mix(ink, 0xffffff, 30), dim = mix(PAINT[pal + b.tone], 0x300030, 30);
     for (let y = Math.max(0, (Y - tall + 63) >> 6), y1 = Math.min(H - 1, (Y + tall) >> 6); y <= y1; y++) {
       const p = ((y * 64 - Y) * c) >> 8, v = clip(half + 32 - Math.abs(p), 0, 64) * 4;
-      let tone = ink; if (half > 100) tone = mix(tone, dim, clip(p - half + 128, 0, 64) * 4), tone = mix(tone, lit, clip(32 + 40 - Math.abs(p + (half >> 1)), 0, 64) * 4);
+      let tone = ink; if (half > 100) tone = mix(tone, dim, clip(p - half + 128, 0, 64) * 4), tone = mix(tone, lit, clip(72 - Math.abs(p + (half >> 1)), 0, 64) * 4);
       col[y] = mix(col[y], tone, v);
     }
   };
   const scene = (X, Y) => { // what is at a place, for the ball to show
     const x = X >> 6, rx = X - s.ox, ry = Y - s.oy;
     const old = ring < 1 << 14 && root(rx * rx + ry * ry) > ring; let ink = old ? mix(was, was_, clip(110 - (Y >> 5), 0, 230)) : mix(full, full_, clip(110 - (Y >> 5), 0, 230));
-    for (let i = 0; i < MOST; i++) if (s.band[i].on === 1 && s.high[i][x] !== NONE) ink = mix(ink, mix(PAINT[pal + s.band[i].tone], 0xffffff, s.band[i].on === 1 ? s.band[i].pale : 0), clip(s.fat[i][x] + 50 - Math.abs(((Y - s.high[i][x]) * s.thin[i][x]) >> 8), 0, 85) * 3);
+    for (let i = 0; i < MOST; i++) if (s.band[i].on === 1 && s.high[i][x] !== NONE) ink = mix(ink, mix(PAINT[pal + s.band[i].tone], 0xffffff, s.band[i].pale), clip(s.fat[i][x] + 50 - Math.abs(((Y - s.high[i][x]) * s.thin[i][x]) >> 8), 0, 85) * 3);
     return ink;
   };
   for (let x = 0; x < W; x++) {
@@ -167,12 +189,12 @@ export function draw(display, params) {
     if (Math.abs(d) < SIZE + 32) for (let y = Math.max(0, (by - SIZE) >> 6); y <= Math.min(H - 1, (by + SIZE + 63) >> 6); y++) {
       const e = y * 64 - by, far = root(d * d + e * e), v = clip(SIZE + 32 - far, 0, 64) * 4; if (!v) continue;
       // glass: what lies behind it upside down, the further out from its middle the further off, and dark along the edge
-      const pull = 760 + ((far * far) >> 13), shade = clip(((far - 1180) * 5) >> 3, 0, 256);
-      let tone = scene(clip(bx - ((d * 400) >> 8), 0, 4032), by - ((e * pull) >> 8));
+      const pull = 480 + ((far * far) >> 13), shade = clip(((far - 1180) * 5) >> 3, 0, 256);
+      let tone = scene(clip(bx - ((d * 400) >> 8), 0, 4032), by + LOOK - ((e * pull) >> 8));
       tone = mix(tone, full, haste), tone = mix(tone, edge, clip(((shade * shade) >> 8) + 24, 0, 235 - haste));
       const low = root(d * d + (e + 430) * (e + 430)); if (e > 0) tone = mix(tone, 0xffffff, ((clip(low - 1500, 0, 150) - clip((far - 1360) * 2, 0, clip(low - 1500, 0, 150))) * (200 - haste)) >> 8); // light gathers at the bottom of it
       const a = d + 630, b = e + 780, w = (a * 3 - b * 2) >> 2, l = (a * 2 + b * 3) >> 2, z = root(w * w + l * l * 5);
-      col[y] = mix(col[y], mix(mix(tone, 0xffffff, clip(390 - z, 0, 64) * 4), full, blur), v);
+      col[y] = mix(col[y], mix(mix(tone, 0xffffff, clip(390 - z, 0, 64) * 4), full, s.free), v);
     }
     for (let i = 0; i < MOST; i++) if (s.band[i].on === 2) paint(col, x, i);
     for (let y = 0; y < H; y++) display.setPixel(x, y, col[y] >>> 16, (col[y] >>> 8) & 255, col[y] & 255);
