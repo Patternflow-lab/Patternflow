@@ -38,13 +38,13 @@ constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, U_ = 128, R_ = 256, N_ = 8192;  //
 constexpr int32_t OPEN = 14, DEEP = 112, FLY = 16, FAST = 150, SWEEP = 6, EDGE = 230, DIM = 120;
 constexpr int32_t STOP[5] = {0, 70, 150, 212, 255};
 constexpr uint8_t LIGHT[5][2][15] = {  // for each tint, what those five are by the first lamp and by the second
-  {{0, 0, 0, 38, 30, 58, 146, 132, 142, 236, 222, 204, 255, 250, 238}, {0, 0, 0, 8, 12, 104, 34, 66, 238, 112, 172, 255, 232, 244, 255}},
+  {{0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238}, {0, 0, 0, 8, 12, 104, 34, 66, 238, 112, 172, 255, 232, 244, 255}},
   {{0, 0, 0, 78, 0, 44, 214, 8, 92, 255, 96, 132, 255, 232, 226}, {0, 0, 0, 4, 30, 54, 20, 112, 168, 130, 208, 236, 240, 252, 255}},
   {{0, 0, 0, 70, 28, 0, 206, 104, 0, 255, 190, 60, 255, 248, 214}, {0, 0, 0, 40, 0, 92, 118, 24, 220, 196, 120, 255, 252, 236, 255}},
   {{0, 0, 0, 0, 50, 44, 0, 160, 120, 110, 240, 190, 236, 255, 240}, {0, 0, 0, 78, 0, 44, 214, 8, 92, 255, 96, 132, 255, 232, 226}},
-  {{0, 0, 0, 38, 30, 58, 146, 132, 142, 236, 222, 204, 255, 250, 238}, {0, 0, 0, 38, 30, 58, 146, 132, 142, 236, 222, 204, 255, 250, 238}},
+  {{0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238}, {0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238}},
 };
-constexpr int32_t GRAZE[5] = {300, 760, 1700, 2500, 3600};  // how far across a grain comes for every one it comes up, 256 for the same
+constexpr int32_t GRAZE[5] = {300, 1000, 2400, 3300, 4600};  // how far across a grain comes for every one it comes up, 256 for the same
 constexpr int32_t LEAN[3] = {-290, 400, -40};  // three turns of a lamp come in at three slopes, so that close work has long blades after it
 constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256};
 
@@ -53,7 +53,8 @@ float lampsK = 0.0f, grazeK = 2.0f, soakK = 0.0f, tintK = 0.06f;  // where the L
 struct Grain { int32_t x, y, dy, a, t; };
 static uint32_t bits[R_ * 4], dice = 0;
 static uint8_t hue_[N_], heat[N_];  // hue is 0 where the first lamp laid the grains and 255 where the second did. heat is 255 as one lands
-static uint8_t ink[2][256][3], row_[2][U_];
+static uint8_t ink[2][256][3], row_[2][U_ + 2];
+static uint32_t go[256];
 static int32_t sum_[W_], on_[H_], k_[4], lit_ = -1, us = 0, top_ = 0, goal = 0, side = 0, turn_ = 0, lean = 0, soon = 0, since = 0, rush = 0, owe = 0, cool = 0, next_ = 0;
 static Grain fly[FLY];
 static bool first = true;
@@ -146,7 +147,7 @@ void update(float dt, const InputFrame& input) {
   us += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   const int32_t d = us / 1000;
   us -= d * 1000;
-  if (first) { for (int32_t i = 0; i < 250; i++) step(100); first = false, soon = 900; }
+  if (first) { for (int32_t i = 0; i < 250; i++) step(100); first = false, soon = 500, rush = 1500; }
   if (input.btnPressed[0]) leg(), rush = 1400;
   step(d);
 }
@@ -164,35 +165,51 @@ static void light() {
   }
 }
 
+static uint32_t mend(int32_t w, int32_t yy) {  // a gap one grain wide is closed before the light goes in
+  const uint32_t* r = bits + ((yy & 255) << 2);
+  const uint32_t b = r[w], up = bits[(((yy + 1) & 255) << 2) | w], down = bits[(((yy - 1) & 255) << 2) | w];
+  const uint32_t left = (b << 1) | (r[(w + 3) & 3] >> 31), right = (b >> 1) | (r[(w + 1) & 3] << 31);
+  return b | (left & right) | (up & down);
+}
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
+  PFCanvas::clear();
   if (k_[3] != lit_) lit_ = k_[3], light();
-  const int32_t k = k_[2], skin = 243 + ((k * (k < 0 ? 100 : 7)) >> 8), body = 20 + ((k * (k < 0 ? 20 : 14)) >> 8), base = (goal >> 9) + OPEN;
-  for (int32_t x = 0; x < U_; x++) row_[0][x] = EDGE;
+  const int32_t k = k_[2], skin = 243 + ((k * (k < 0 ? 100 : 11)) >> 8), body = 20 + ((k * (k < 0 ? 20 : 14)) >> 8), base = (goal >> 9) + OPEN;
+  for (int32_t l = 0; l < 256; l++) go[l] = (uint32_t)(((least(255, body + ((l * l) >> 9) + ((l * 148) >> 8)) + 1024) << 8) | ((l * skin) >> 8));  // what a grain shows of the light that reaches it, and what it lets by
+  for (int32_t x = 0; x < U_ + 2; x++) row_[0][x] = EDGE;
   for (int32_t d = 0, a = 0; d < H_; d++) {  // from the bottom up, the way the light goes in
-    const int32_t far = 256 - ((d * 92) >> 7), on = on_[d] >> 6, y = H_ - 1 - d, up = base - d;
+    const int32_t far = (256 - ((d * 92) >> 7)) * 21, on = on_[d] >> 6, y = H_ - 1 - d, up = base - d;
+    const int32_t one = DIM + (((256 - DIM) * 255 * (256 - on)) >> 16), two = DIM + (((256 - DIM) * 255 * on) >> 16);
     for (int32_t x = 0; x < W_; x++) sum_[x] = 0;
     for (int32_t yy = up * 2 + 1; yy >= up * 2; yy--, a ^= 1) {
-      const uint8_t* from = row_[a];
-      uint8_t* to = row_[a ^ 1];
-      const uint32_t* line = bits + ((yy & 255) << 2);
+      uint8_t* from = row_[a];  // one along, so that there is a grain to look at before the first and after the last
+      uint8_t* to = row_[a ^ 1] + 1;
+      from[0] = from[U_], from[U_ + 1] = from[1];
       const bool gone = yy > top_ + 5;
-      for (int32_t w = 0; w < 4; w++) {
-        uint32_t b = gone ? 0u : line[w];
-        for (int32_t x = w * 32, e = x + 32; x < e; x++, b >>= 1) {
-          if (!(b & 1u)) { to[x] = EDGE; continue; }
-          const int32_t l = (from[x] * 2 + from[(x + 1) & 127] + from[(x + 127) & 127]) >> 2;
-          to[x] = (uint8_t)((l * skin) >> 8), sum_[x >> 1] += body + ((l * l) >> 9) + ((l * 148) >> 8) + 1024;
+      for (int32_t w = 0; w < 4; w++, from += 32, to += 32) {
+        uint32_t b = gone ? 0u : mend(w, yy);
+        if (!b) { memset(to, EDGE, 32); continue; }
+        int32_t* s = sum_ + w * 16;
+        for (int32_t x = 0; x < 32; x += 2, b >>= 2) {  // the two that share an LED
+          const uint32_t p = from[x + 1], q = from[x + 2], i = 0u - (b & 1u), j = 0u - ((b >> 1) & 1u);
+          const uint32_t g = go[(p * 2 + q + from[x]) >> 2] & i, f = go[(q * 2 + from[x + 3] + p) >> 2] & j;
+          to[x] = (uint8_t)(g | (EDGE & ~i)), to[x + 1] = (uint8_t)(f | (EDGE & ~j)), s[x >> 1] += (int32_t)((g >> 8) + (f >> 8));
         }
       }
     }
     const uint8_t *h = hue_ + ((up & 127) << 6), *t = heat + ((up & 127) << 6);
     for (int32_t x = 0; x < W_; x++) {
       const int32_t c = sum_[x];
-      if (!c) { PFCanvas::setPixel(x, y, 0, 0, 0); continue; }
-      const int32_t m = h[x], n = 255 - m, lamp = DIM + (((256 - DIM) * (m * on + n * (256 - on))) >> 16);
-      const int32_t v = least(255, most((t[x] * (c >> 10)) >> 2, ((((c & 1023) * far * 21) >> 14) * lamp) >> 8));
+      if (!c) continue;  // the canvas is black already
+      const int32_t m = h[x], n = 255 - m, lamp = m == 0 ? one : n == 0 ? two : DIM + (((256 - DIM) * (m * on + n * (256 - on))) >> 16);
+      const int32_t v = least(255, most((t[x] * (c >> 10)) >> 2, ((((c & 1023) * far) >> 14) * lamp) >> 8));
       const uint8_t *i = ink[0][v], *o = ink[1][v];
+      if (m == 0 || n == 0) {  // most LEDs hold the grains of one lamp, and 255 of a colour in 256 is one less
+        const uint8_t* q = m ? o : i;
+        PFCanvas::setPixel(x, y, (uint8_t)(q[0] - (q[0] > 0)), (uint8_t)(q[1] - (q[1] > 0)), (uint8_t)(q[2] - (q[2] > 0)));
+        continue;
+      }
       PFCanvas::setPixel(x, y, (uint8_t)((i[0] * n + o[0] * m) >> 8), (uint8_t)((i[1] * n + o[1] * m) >> 8), (uint8_t)((i[2] * n + o[2] * m) >> 8));
     }
   }

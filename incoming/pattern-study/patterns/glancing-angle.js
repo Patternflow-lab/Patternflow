@@ -22,13 +22,13 @@ const W = 64, H = 128, U = 128, R = 256, N = 8192; // the grains are half an LED
 const OPEN = 14, DEEP = 112, FLY = 16, FAST = 150, SWEEP = 6, EDGE = 230, DIM = 120;
 const STOP = [0, 70, 150, 212, 255];
 const LIGHT = [ // for each tint, what those five are by the first lamp and by the second
-  0, 0, 0, 38, 30, 58, 146, 132, 142, 236, 222, 204, 255, 250, 238, 0, 0, 0, 8, 12, 104, 34, 66, 238, 112, 172, 255, 232, 244, 255,
+  0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238, 0, 0, 0, 8, 12, 104, 34, 66, 238, 112, 172, 255, 232, 244, 255,
   0, 0, 0, 78, 0, 44, 214, 8, 92, 255, 96, 132, 255, 232, 226, 0, 0, 0, 4, 30, 54, 20, 112, 168, 130, 208, 236, 240, 252, 255,
   0, 0, 0, 70, 28, 0, 206, 104, 0, 255, 190, 60, 255, 248, 214, 0, 0, 0, 40, 0, 92, 118, 24, 220, 196, 120, 255, 252, 236, 255,
   0, 0, 0, 0, 50, 44, 0, 160, 120, 110, 240, 190, 236, 255, 240, 0, 0, 0, 78, 0, 44, 214, 8, 92, 255, 96, 132, 255, 232, 226,
-  0, 0, 0, 38, 30, 58, 146, 132, 142, 236, 222, 204, 255, 250, 238, 0, 0, 0, 38, 30, 58, 146, 132, 142, 236, 222, 204, 255, 250, 238,
+  0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238, 0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238,
 ];
-const GRAZE = [300, 760, 1700, 2500, 3600]; // how far across a grain comes for every one it comes up, 256 for the same
+const GRAZE = [300, 1000, 2400, 3300, 4600]; // how far across a grain comes for every one it comes up, 256 for the same
 const LEAN = [-290, 400, -40]; // three turns of a lamp come in at three slopes, so that close work has long blades after it
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -113,7 +113,7 @@ export function update(dt, input, params) {
   s.us += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   const d = div(s.us, 1000);
   s.us -= d * 1000;
-  if (first) { for (let i = 0; i < 250; i++) step(s, 100); s.first = 0, s.soon = 900; }
+  if (first) { for (let i = 0; i < 250; i++) step(s, 100); s.first = 0, s.soon = 500, s.rush = 1500; }
   if (input && input.btnPressed && input.btnPressed[0]) leg(s), s.rush = 1400;
   step(s, d);
 }
@@ -125,20 +125,26 @@ function light(s) {
     for (let z = 0; z < 3; z++) s.ink[(p * 256 + i) * 3 + z] = (one(p * 15 + j * 3 + z) * (256 - h) + one(p * 15 + j * 3 + 3 + z) * h) >> 8;
   }
 }
+function mend(s, w, yy) { // a gap one grain wide is closed before the light goes in
+  const r = (yy & 255) << 2, b = s.bits[r | w], up = s.bits[(((yy + 1) & 255) << 2) | w], down = s.bits[(((yy - 1) & 255) << 2) | w];
+  const left = (b << 1) | (s.bits[r | ((w + 3) & 3)] >>> 31), right = (b >>> 1) | (s.bits[r | ((w + 1) & 3)] << 31);
+  return b | (left & right) | (up & down);
+}
 export function draw(display, params) {
   const s = params.st, { heat, hue, ink, row, fly, sum } = s, k = s.k[2];
   if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
-  const skin = 243 + ((k * (k < 0 ? 100 : 7)) >> 8), body = 20 + ((k * (k < 0 ? 20 : 14)) >> 8), base = (s.goal >> 9) + OPEN;
+  const skin = 243 + ((k * (k < 0 ? 100 : 11)) >> 8), body = 20 + ((k * (k < 0 ? 20 : 14)) >> 8), base = (s.goal >> 9) + OPEN;
   row.fill(EDGE);
   for (let d = 0, a = 0; d < H; d++) { // from the bottom up, the way the light goes in
     const far = 256 - ((d * 92) >> 7), on = s.on[d] >> 6, y = H - 1 - d;
     sum.fill(0);
     for (let yy = (base - d) * 2 + 1, e = yy - 2; yy > e; yy--, a ^= U) {
       const b = a ^ U, gone = yy > s.top + 5;
-      for (let x = 0; x < U; x++) {
-        if (gone || !has(s, x, yy)) { row[b + x] = EDGE; continue; }
+      for (let x = 0, m = 0; x < U; x++, m >>>= 1) {
+        if (!(x & 31)) m = gone ? 0 : mend(s, x >> 5, yy);
+        if (!(m & 1)) { row[b + x] = EDGE; continue; }
         const l = (row[a + x] * 2 + row[a + ((x + 1) & 127)] + row[a + ((x + 127) & 127)]) >> 2;
-        row[b + x] = (l * skin) >> 8, sum[x >> 1] += body + ((l * l) >> 9) + ((l * 148) >> 8) + 1024;
+        row[b + x] = (l * skin) >> 8, sum[x >> 1] += Math.min(255, body + ((l * l) >> 9) + ((l * 148) >> 8)) + 1024;
       }
     }
     for (let x = 0; x < W; x++) {
