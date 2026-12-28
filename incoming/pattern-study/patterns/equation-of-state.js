@@ -13,7 +13,7 @@
 // Buttons: K1 tap bursts the tightest room open
 //
 // Knob 1: how steeply the rooms lean. All the way down every room is nearly one flat light, and all the way up the light is pressed into the edges and the rest is black
-// Knob 2: how many rooms there are, from two to twenty-five. It opens at eight
+// Knob 2: how many rooms there are, from two to twenty-one. It opens at eight
 // Knob 3: how hard the rooms push. All the way down they are all but the same size and hardly stir, and all the way up some are slits and some take most of the panel. It opens with a third of that
 // Knob 4: the two lights, heavy and cold. Brass and emerald, bone and cobalt, coral and violet, cream and wine, and white alone
 //
@@ -27,7 +27,7 @@ const LIGHT = [ // the heavy light and the cold one, from next to nothing to its
   0, 0, 0, 0, 0, 0, 5, 4, 2, 22, 16, 9, 128, 98, 66, 244, 208, 156, 255, 250, 236, 0, 0, 0, 5, 0, 2, 24, 0, 8, 64, 0, 22, 132, 2, 44, 214, 24, 80, 255, 120, 150,
   0, 0, 0, 1, 1, 1, 8, 8, 9, 26, 26, 28, 110, 110, 114, 210, 208, 204, 255, 252, 244, 0, 0, 0, 0, 0, 0, 4, 4, 5, 14, 14, 16, 40, 40, 44, 90, 90, 96, 170, 170, 178,
 ];
-const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256], MANY = [1, 3, 7, 14, 24];
+const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256], MANY = [1, 3, 7, 13, 20];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const ints = (n) => new Int32Array(n);
