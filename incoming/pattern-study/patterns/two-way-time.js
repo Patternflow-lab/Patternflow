@@ -10,7 +10,7 @@
 // ===============================
 // @matrix 64x128
 // @knobs Seams=-1..1, Flashes=0..4, Slant=-1..1, Tint=0..1
-// Buttons: K1 tap shoves the seams to new places, and every track bends after them
+// Buttons: K1 tap shoves the seams to one side, and every track bends after them
 //
 // Knob 1: how unlike the layers are. Alike, the tracks run straight through. The more unlike, the harder they kink and the more light is turned back, until it is shut in and rattles between two seams
 // Knob 2: how often a flash goes in, from one alone on the panel to a dozen
@@ -18,16 +18,16 @@
 // Knob 4: the light, one colour for what goes in and one for what is turned back
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
-const W = 64, H = 128, B = 5, PAST = 224, N = (PAST + H) * 2; // seams, rows of record before the top one, and half rows in all
-const REST = [2900, 5600, 8300, 11200, 13900]; // where the seams stand, 256 is an LED
-const WIDE = [1500, 1200, 1400, 1300, 1500]; // how far they wander
-const UNLIKE = [70, -200, 150, -250, 210, -110]; // how much slower or quicker each layer is, 256 is all of it
+const W = 64, H = 128, B = 4, PAST = 224, N = (PAST + H) * 2; // seams, rows of record before the top one, and half rows in all
+const REST = [3000, 6500, 9800, 13200]; // where the seams stand, 256 is an LED
+const WIDE = [1700, 2200, 2200, 1800]; // how far they wander
+const UNLIKE = [-170, 220, -210, 230, -180]; // how much slower or quicker each layer is, 256 is all of it. They drift, so a seam dies out here and another opens there
 const INK = [ // what goes in, dark to light, and then what is turned back
-  70, 30, 0, 220, 120, 16, 255, 214, 120, 255, 250, 232, 24, 0, 70, 84, 30, 200, 176, 150, 255, 244, 242, 255,
-  40, 36, 60, 150, 140, 200, 236, 226, 240, 255, 252, 246, 60, 0, 20, 210, 20, 50, 255, 120, 90, 255, 240, 224,
-  0, 30, 60, 20, 120, 210, 150, 220, 250, 250, 252, 255, 64, 10, 0, 214, 70, 10, 255, 176, 80, 255, 244, 214,
-  50, 0, 60, 214, 24, 96, 255, 150, 96, 255, 244, 222, 0, 24, 44, 0, 104, 112, 80, 214, 176, 236, 255, 244,
-  44, 44, 52, 134, 136, 148, 218, 218, 220, 255, 252, 244, 34, 28, 24, 124, 100, 82, 214, 186, 158, 255, 246, 230,
+  44, 40, 70, 150, 140, 206, 236, 226, 244, 255, 252, 246, 60, 0, 44, 212, 30, 92, 255, 132, 108, 255, 240, 224,
+  60, 30, 8, 214, 136, 50, 255, 224, 160, 255, 252, 240, 0, 16, 62, 0, 70, 170, 70, 170, 230, 230, 246, 255,
+  70, 26, 0, 226, 100, 20, 255, 190, 110, 255, 250, 232, 24, 0, 70, 84, 30, 200, 176, 150, 255, 244, 242, 255,
+  0, 40, 44, 20, 150, 130, 170, 236, 180, 250, 255, 236, 44, 10, 70, 126, 40, 176, 224, 146, 232, 255, 240, 250,
+  44, 44, 52, 134, 136, 148, 218, 218, 220, 255, 252, 244, 38, 26, 16, 140, 98, 62, 226, 182, 136, 255, 246, 230,
 ];
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -48,7 +48,8 @@ export function setup(params) {
   s.seed = (Math.floor(Math.random() * 4294967296) | 0) || 1;
   s.ms = next(s, 1000000), s.in[0] = next(s, 1 << 24), s.in[1] = next(s, 1 << 24);
 }
-const every = (s) => { const h = Math.min(3, s.k[1] >> 8), P = [150, 92, 58, 34, 19]; return P[h] * 256 + (P[h + 1] - P[h]) * (s.k[1] - h * 256); }; // from one flash to the next, 256 is a row
+const every = (s) => { const h = Math.min(3, s.k[1] >> 8), P = [150, 98, 64, 44, 31]; return P[h] * 256 + (P[h + 1] - P[h]) * (s.k[1] - h * 256); }; // from one flash to the next, 256 is a row
+const slant = (s) => 330 + ((s.k[2] * (s.k[2] < 0 ? 190 : 320)) >> 8); // rows light takes to cross an LED, 256 is one
 export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
@@ -59,12 +60,15 @@ export function update(dt, input, params) {
   s.acc -= d * 1000, s.ms = (s.ms + d) | 0;
   const P = every(s); // 65536 is one flash
   s.in[0] = (s.in[0] + div(d * 65536 * 4, P)) & 0xffffff, s.in[1] = (s.in[1] + div(d * 65536 * 3, P)) & 0xffffff;
-  if (input && input.btnPressed && input.btnPressed[0]) for (let i = 0; i < B; i++) if (Math.abs(s.to[i] - s.at[i]) < 200) s.to[i] = s.to[i] > 0 ? -600 - next(s, 1400) : 600 + next(s, 1400); // a seam still on its way is left to it
-  for (let i = 0; i < B; i++) s.at[i] += div((s.to[i] - s.at[i]) * d, 520) || Math.sign(s.to[i] - s.at[i]);
+  let still = 1;
+  for (let i = 0; i < B; i++) if (Math.abs(s.to[i] - s.at[i]) > 200) still = 0;
+  if (still && input && input.btnPressed && input.btnPressed[0]) for (let i = 0, way = s.to[0] > 0 ? -1 : 1; i < B; i++) s.to[i] = way * (700 + next(s, 1500)); // all of them one way, and back the next time
+  const most = Math.max(1, div(P * d, slant(s) * 24)); // slow light and close flashes make more of a shove, so there the seams go gently
+  for (let i = 0; i < B; i++) { const far = s.to[i] - s.at[i]; s.at[i] += clip(div(far * d, 520) || Math.sign(far), -most, most); }
 }
 function light(s) {
   const l = Math.min(3, s.k[3] >> 6), f = clip((s.k[3] * 4 - l * 256 - 64) * 2, 0, 256);
-  for (let m = 0; m < 2; m++) for (let i = 0, e = 65536; i < 512; i++, e -= (e * 640) >> 16) {
+  for (let m = 0; m < 2; m++) for (let i = 0, e = 65536; i < 512; i++, e -= (e * 470) >> 16) {
     const q = Math.min(1023, (65536 - e) >> 6), j = q >> 8, g = q & 255;
     let c = 0;
     for (let z = 2; z >= 0; z--) {
@@ -79,10 +83,10 @@ function flashes(s, out, at, phase, P, salt) { // what goes in from one side, at
   for (let n = 0, t = phase - (N - 1) * step; n < N; n++, t += step) {
     let v = 0;
     for (let o = 0; o < 2; o++) {
-      const i = (t >> 16) - o, r = Math.imul((i & 255) + salt, 40503) >>> 4, a = t - (i << 16) - (r & 16383); // each comes a little early or late, and some are fainter
+      const i = (t >> 16) - o, r = Math.imul((i & 255) + salt, 40503) >>> 4, a = t - (i << 16) - (r % 26000); // each comes a little early or late, some are fainter and some die away slower
       if (a < 0) continue;
-      const big = 4200 + ((r >> 5) & 4095), p = Math.min(65535, (a - rise));
-      v += a < rise ? div(big * a, rise) : (big * s.fall[Math.min(256, p >> 8)]) >> 14;
+      const big = 4700 + ((r >> 5) & 4095);
+      v += a < rise ? div(big * a, rise) : (big * s.fall[Math.min(256, (a - rise) >> (r & 96 ? 9 : 8))]) >> 14;
     }
     out[at + n] = v;
   }
@@ -90,17 +94,17 @@ function flashes(s, out, at, phase, P, salt) { // what goes in from one side, at
 export function draw(display, params) {
   const s = params.st, X = s.X, go = s.go, back = s.back;
   if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
-  const P = every(s), unlike = s.k[0] < 0 ? 150 + ((s.k[0] * 150) >> 8) : 150 + ((s.k[0] * 52) >> 8);
-  const all = s.k[2] < 0 ? 330 + ((s.k[2] * 200) >> 8) : 330 + ((s.k[2] * 420) >> 8); // rows light takes to cross an LED, 256 is one
+  const P = every(s), all = (slant(s) * (256 + (sine(s, turn(s, 430)) >> 8))) >> 8, unlike = 184 + ((s.k[0] * (s.k[0] < 0 ? 130 : 44)) >> 8);
+  const calm = Math.min(256, div(P * 5, all)); // and wander less
   X[0] = 0, X[B + 1] = W * 256;
-  for (let i = 0; i < B; i++) X[i + 1] = clip(REST[i] + s.at[i] + ((sine(s, turn(s, 13 + i * 3) + i * 23170) * WIDE[i]) >> 14), X[i] + 1100, (W - 5 * (B - i)) * 256);
+  for (let i = 0; i < B; i++) X[i + 1] = clip(REST[i] + s.at[i] + ((sine(s, turn(s, 520 + i * 139) + i * 23170) * ((WIDE[i] * calm) >> 8)) >> 14), X[i] + 1900, (W - 8 * (B - i)) * 256);
   for (let i = 0; i <= B; i++) {
-    s.slow[i] = 256 + (((UNLIKE[i] + ((sine(s, turn(s, 17 + i * 2) + i * 40503) * 50) >> 14)) * unlike) >> 8);
+    s.slow[i] = 256 + (((UNLIKE[i] + ((sine(s, turn(s, 640 + i * 117) + i * 40503) * 60) >> 14)) * unlike) >> 8);
   }
   for (let i = 0; i < B; i++) { const r = div((s.slow[i + 1] - s.slow[i]) * 16384, s.slow[i + 1] + s.slow[i]); s.turned[i] = r, s.through[i] = root(268435456 - r * r); }
   for (let i = 0; i <= B; i++) s.slow[i] = Math.max(40, (s.slow[i] * all) >> 8), s.late[i] = Math.max(512, ((X[i + 1] - X[i]) * s.slow[i]) >> 7); // to cross the layer, 256 is half a row
   flashes(s, go, 0, s.in[0], P, 0);
-  flashes(s, back, B * N, s.in[1], P + (P >> 2), 77);
+  flashes(s, back, B * N, s.in[1], P + (P >> 1), 77);
   for (let n = 0; n < N; n++) for (let i = 0; i < B; i++) { // at a seam, some goes on and some is turned back
     let l = 0, r = 0;
     const a = (n << 8) - s.late[i], b = (n << 8) - s.late[i + 1];
