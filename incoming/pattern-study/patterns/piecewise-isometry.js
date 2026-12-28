@@ -13,7 +13,7 @@
 // Buttons: K1 tap brings the next plate at once and farther in, so that it cuts across the middle, and gives it a quarter of a turn
 //
 // Knob 1: turns the whole picture under the hand, a quarter turn each way
-// Knob 2: how often the light rises and falls across the sheet. All the way down a piece is one long slope, and all the way up there are three or four to a piece, and every piece has them lying its own way
+// Knob 2: how often the light rises and falls across the sheet. All the way down a piece is one long slope, and all the way up there are three or four to a piece, and every piece has them lying its own way. The plates come a little farther in with them, so that the cuts are not lost among them
 // Knob 3: how far in the plates come. All the way down their rims only touch the corners and the sheet is nearly whole, and all the way up they meet in the middle and cut it across
 // Knob 4: the light, from none to all
 //
@@ -21,7 +21,7 @@
 const W = 64, H = 128, M = 9, ONE = 4096, MOST = 64; // the last nine turns are kept, 4096 is all of one, and a line across the panel is in so many stretches at most
 const BEAT = 2600, NEXT = 2028, SNAP = 1600; // a plate takes 2.6 s and the other starts while it slows, and a tap's takes 1.6 s
 const ROUND = 24576, REACH = 35840, ROWS = 3, MANY = 12288; // a plate goes 135 degrees, it is 140 LEDs from its middle to its rim, and a row of LEDs is asked along three lines
-const STEEP = [11, 15, 22, 33, 48]; // how much the light rises in an LED, of 1024 from none to all
+const STEEP = [14, 17, 22, 33, 48]; // how much the light rises in an LED, of 1024 from none to all
 const DYE = [ // for each, seven steps from none to all
   0, 0, 0, 10, 14, 22, 34, 44, 62, 92, 96, 104, 190, 158, 134, 250, 214, 184, 255, 250, 240,
   0, 0, 0, 20, 14, 10, 74, 54, 30, 160, 116, 58, 232, 184, 110, 255, 228, 176, 255, 251, 236,
@@ -68,7 +68,7 @@ export function update(dt, input, params) {
   if (input && input.btnPressed && input.btnPressed[0]) s.owe = 1;
   s.us += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   const real = div(s.us, 1000), up = steep(s), f = Math.min(3, s.k[1] >> 8), most = real * 1050 || 1;
-  const { step } = s, weigh = [((up + 3072) * 120) >> 8, (STEEP[f + 1] - STEEP[f]) * 260, (up * 116) >> 8, 0]; // how far the light goes past an LED for a 256th of a knob
+  const { step } = s, weigh = [((up + 3072) * 120) >> 8, (STEEP[f + 1] - STEEP[f]) * 260 + ((up * 52) >> 8), (up * 116) >> 8, 0]; // how far the light goes past an LED for a 256th of a knob
   let far = 0;
   for (let i = 0; i < 4; i++) {
     const w = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]), d = w - s.k[i];
@@ -91,7 +91,7 @@ function steep(s) { // 256 to one of the 1024, in an LED
   return STEEP[f] * 256 + (STEEP[f + 1] - STEEP[f]) * (s.k[1] - f * 256);
 }
 function lay(s) { // where every plate is now, and how far round
-  const { k } = s, t = div(s.clock, 3), past = 480 - (k[2] < 0 ? k[2] : div(k[2] * 13, 8)), far = (REACH >> 4) - past + (wave(s, div(s.clock, 5)) >> 7); // a rim comes 46 LEDs past the middle, 30 or 4, and the line they stand on goes round in three minutes and a quarter
+  const { k } = s, t = div(s.clock, 3), edge = 480 - ((Math.max(0, k[1] - 512) * 15) >> 5), past = edge - (k[2] < 0 ? k[2] : (k[2] * (edge - 64)) >> 8), far = (REACH >> 4) - past + (wave(s, div(s.clock, 5)) >> 7); // a rim comes 46 LEDs past the middle, 30 or 4, less where there are many folds, and the line they stand on goes round in three minutes and a quarter
   let later = 0;
   s.n = 0;
   for (let i = 0; i < M && later < MANY; i++) {

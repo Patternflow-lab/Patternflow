@@ -41,7 +41,7 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, M_ = 9, ONE = 4096, MOST = 128;  // the last nine turns are kept, 4096 is all of one, and a row of LEDs is in so many stretches at most
 constexpr int32_t BEAT = 2600, NEXT = 2028, SNAP = 1600;  // a plate takes 2.6 s and the other starts while it slows, and a tap's takes 1.6 s
 constexpr int32_t ROUND = 24576, REACH = 35840, ROWS = 3, MANY = 12288;  // a plate goes 135 degrees, it is 140 LEDs from its middle to its rim, and a row of LEDs is asked along three lines
-constexpr int32_t STEEP[5] = {11, 15, 22, 33, 48};  // how much the light rises in an LED, of 1024 from none to all
+constexpr int32_t STEEP[5] = {14, 17, 22, 33, 48};  // how much the light rises in an LED, of 1024 from none to all
 constexpr uint8_t DYE[5][21] = {  // for each, seven steps from none to all
   {0, 0, 0, 10, 14, 22, 34, 44, 62, 92, 96, 104, 190, 158, 134, 250, 214, 184, 255, 250, 240},
   {0, 0, 0, 20, 14, 10, 74, 54, 30, 160, 116, 58, 232, 184, 110, 255, 228, 176, 255, 251, 236},
@@ -127,7 +127,7 @@ void update(float dt, const InputFrame& input) {
   if (input.btnPressed[0]) owe = true;
   us += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   const int32_t real = us / 1000, up = steep(), f = least(3, k_[1] >> 8), top = real ? real * 1050 : 1;
-  const int32_t weigh[4] = {((up + 3072) * 120) >> 8, (STEEP[f + 1] - STEEP[f]) * 260, (up * 116) >> 8, 0};  // how far the light goes past an LED for a 256th of a knob
+  const int32_t weigh[4] = {((up + 3072) * 120) >> 8, (STEEP[f + 1] - STEEP[f]) * 260 + ((up * 52) >> 8), (up * 116) >> 8, 0};  // how far the light goes past an LED for a 256th of a knob
   for (int32_t i = 0; i < 4; i++) {
     if (first) k_[i] = want[i];
     const int32_t d = want[i] - k_[i], s = d * real / 160;
@@ -147,7 +147,7 @@ void update(float dt, const InputFrame& input) {
 }
 
 static void lay() {  // where every plate is now, and how far round
-  const int32_t t = clock_ / 3, past = 480 - (k_[2] < 0 ? k_[2] : k_[2] * 13 / 8), far = (REACH >> 4) - past + (wave(clock_ / 5) >> 7);  // a rim comes 46 LEDs past the middle, 30 or 4, and the line they stand on goes round in three minutes and a quarter
+  const int32_t t = clock_ / 3, edge = 480 - ((most(0, k_[1] - 512) * 15) >> 5), past = edge - (k_[2] < 0 ? k_[2] : (k_[2] * (edge - 64)) >> 8), far = (REACH >> 4) - past + (wave(clock_ / 5) >> 7);  // a rim comes 46 LEDs past the middle, 30 or 4, less where there are many folds, and the line they stand on goes round in three minutes and a quarter
   int32_t later = 0;
   n_ = 0;
   for (int32_t i = 0; i < M_ && later < MANY; i++) {
