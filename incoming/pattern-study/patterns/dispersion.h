@@ -76,10 +76,10 @@ static int32_t left(int32_t i) { return i == 0 ? wave[0].full : i == 1 ? (wave[1
 
 static void ready(int32_t n) {  // how far it has spread, and its shape
   Wave& w = wave[n];
-  const int32_t k = 36 + ((k_[0] * (640 - k_[0]) * 293) >> 17), fine = 1300 + k_[1] * 4 - (k_[1] > 512 ? k_[1] - 512 : 0), S = 899380 / fine * 3860 / fine;
+  const int32_t k = 36 + ((k_[0] * (896 - k_[0]) * 176) >> 17), fine = 1300 + ((k_[1] * 29) >> 3), S = 899380 / fine * 3860 / fine;
   const int32_t part = w.age >= LIFE ? 16384 : w.age * 16384 / LIFE, far = ((sine((((part * (65536 - part)) >> 14) / 3) << 10) * 1500) >> 14) + w.age * 2;  // it bursts, and then it only drifts
   const int32_t U = 77 + far * 3860 / fine, N = S * S + U * U;
-  w.kd = (int32_t)(4194304ull * (uint32_t)S / (uint32_t)N), w.end = 1073741823 / w.kd, w.cu = (int32_t)(5340353ull * (uint32_t)U / (uint32_t)N), w.much = 140000 * S / root(N), w.turn = (turn_ - w.from) >> 10, w.tw = w.wind + k_[2] * 34;
+  w.kd = (int32_t)(4194304ull * (uint32_t)S / (uint32_t)N), w.end = 1073741823 / w.kd, w.cu = (int32_t)(5340353ull * (uint32_t)U / (uint32_t)N), w.much = 140000 * S / root(N), w.turn = (turn_ - w.from) >> 10, w.tw = ((w.wind * (256 - mag(k_[2]))) >> 8) + k_[2] * 35;
   const int32_t two = 3300 - k * 10, some = 256 - (k >> 2), one = (w.one * some) >> 8, three = (w.three * some) >> 8, all = w.all + k * 12;
   const auto at = [](int32_t a) { return (int32_t)sin_[((a + 16384) >> 6) & 1023]; };
   for (int32_t i = 0; i <= 256; i++) { const int32_t a = i << 8, c = ((two * at(a * 2) + one * at(a + w.one0) + three * at(a * 3 + w.three0)) >> 14) + all; curve[n][i] = (int16_t)(w.way ? c : -c); }  // the next one is always let go the other way about
@@ -103,7 +103,7 @@ static void release(int32_t x, int32_t y, int32_t age) {  // the next one, let g
   wave[2] = wave[1], wave[2].full = was, wave[1] = wave[0], other ^= 1;
   Wave& w = wave[0];
   w.x = x, w.y = y, w.age = age, w.way = wave[1].way ^ 1, w.from = turn_, w.full = 256;
-  w.lean = (int32_t)(a & 65535), w.one = (int32_t)((a >> 16) & 255) * 12, w.one0 = (int32_t)(a >> 24) << 8, w.three = (int32_t)(b & 255) * 5, w.three0 = (int32_t)((b >> 8) & 255) << 8, w.all = ((int32_t)((b >> 16) & 255) - 128) * 6, w.wind = ((int32_t)(b >> 24) - 128) * 18;
+  w.lean = (int32_t)(a & 65535), w.one = (int32_t)((a >> 16) & 255) * 12, w.one0 = (int32_t)(a >> 24) << 8, w.three = (int32_t)(b & 255) * 5, w.three0 = (int32_t)((b >> 8) & 255) << 8, w.all = ((int32_t)((b >> 16) & 255) - 128) * 6, w.wind = ((int32_t)(b >> 24) - 128) * 36 + (b >> 31 ? 1500 : -1500);
 }
 static void step() {
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d >> 3; k_[i] += e ? e : d > 0 ? 1 : 0; }
