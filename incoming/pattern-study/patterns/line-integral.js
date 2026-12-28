@@ -9,38 +9,49 @@
 // Round:   757
 // ===============================
 // @matrix 64x128
-// @knobs Turn=-1..1, Sheets=0..4, Apart=-1..1, Tint=0..1
-// Buttons: K1 tap knocks every sheet round, each its own way, and the white runs along them
+// @knobs Turn=-1..1, Bend=0..4, Apart=-1..1, Tint=0..1
+// Buttons: K1 tap knocks every sheet round, each its own way
 //
 // Knob 1: how far round the views go from the foot of the panel to the top. A few degrees is one wide sheet leaning, a whole turn is a braid
-// Knob 2: how many sheets there are, from one alone to eleven
-// Knob 3: how far apart they stand. Together they all close on one line, apart they swing across each other and off the sides
-// Knob 4: the light. Indigo to rose, sea to moss, wine to amber, violet to coral, bone
+// Knob 2: how far the sheets are bent. Flat they fold up into white knots, bent they carry a bright rim, and at the end they close into tubes
+// Knob 3: how far apart they stand. Together they all run up one line, apart they swing across each other and off the sides
+// Knob 4: the light. Cobalt to ice, blue to copper, plum to coral, sea to moss, bone
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
-const W = 64, H = 128, N = 11;
-const LONG = [17000, 8000, 13000, 5500, 10500, 7000, 15000, 4500, 9000, 12000, 6200]; // half the length of each sheet, 256 is an LED
-const OUT = [7300, 11600, 2900, 14000, 9400, 5200, 12800, 8300, 15500, 6400, 10700]; // how far out it stands
-const SPIN = [410, -560, 500, -700, 620, -450, 380, 760, -520, 590, -660]; // how fast it turns by itself
-const MANY = [256, 640, 1024, 1680, 2816]; // how many sheets, 256 is one
-const DEEP = [460, 200, 330, 170, 260, 210, 380, 150, 240, 300, 180]; // half its thickness. The first is the heaviest and burns the most
+const W = 64, H = 128, N = 5, TURN = 1048576;
+const LONG = [11800, 7600, 9800, 5600, 8600]; // half the length of each sheet, 256 is an LED
+const OUT = [3300, 7400, 5200, 9600, 6400]; // how far out its middle stands
+const SPIN = [52000, -250000, 104000, -310000, -196000]; // how fast it turns by itself. Three of them turn against the views, so their rims run down while the rest climb
+const LEAN = [90, -120, 150, 70, -160]; // how much more or less than the views it turns from the foot to the top, out of 1024
+const DEEP = [260, 60, 110, 45, 80]; // how thick it is. One is heavy and the rest are gauze
 const INK = [ // from the first glow to white, by how much stuff the light went through
-  0, 0, 0, 0, 22, 66, 60, 60, 190, 250, 130, 150, 255, 246, 226,
-  0, 0, 0, 0, 16, 58, 0, 104, 120, 140, 226, 150, 255, 252, 226,
-  0, 0, 0, 34, 0, 34, 172, 14, 50, 255, 136, 60, 255, 248, 220,
-  0, 0, 0, 12, 6, 72, 140, 18, 130, 255, 104, 84, 255, 244, 214,
+  0, 0, 0, 2, 16, 58, 10, 76, 172, 124, 196, 236, 255, 242, 214,
+  0, 0, 0, 6, 10, 60, 20, 60, 200, 230, 110, 70, 255, 240, 214,
+  0, 0, 0, 22, 4, 60, 96, 16, 120, 246, 90, 64, 255, 240, 206,
+  0, 0, 0, 0, 26, 40, 0, 104, 100, 190, 206, 84, 255, 250, 225,
   0, 0, 0, 24, 22, 26, 108, 100, 98, 212, 200, 184, 255, 251, 242,
 ];
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const ints = (n) => new Int32Array(n);
-const turn = (s, rate) => Math.imul(s.ms, rate) >>> 8; // 65536 is a turn. It comes round without a seam
-const sine = (s, a) => { const i = (a >> 6) & 1023, v = s.sin[i]; return v + (((s.sin[(i + 1) & 1023] - v) * (a & 63)) >> 6); };
+const mul = (a, b) => Math.floor((a * b) / 1048576);
+const turn = (s, rate) => Math.imul(s.ms, rate) >>> 12; // TURN is all the way round. It comes round without a seam
+const sine = (s, a) => { const i = (a >> 10) & 1023, v = s.sin[i]; return v + (((s.sin[(i + 1) & 1023] - v) * (a & 1023)) >> 10); };
 const next = (s, n) => { s.seed ^= s.seed << 13, s.seed ^= s.seed >>> 17, s.seed ^= s.seed << 5; return (s.seed >>> 8) % n; };
 export function setup(params) {
-  const s = params.st = { acc: 0, ms: 0, k: ints(4), first: 1, lit: -1, seed: 1, sin: ints(1024), tint: ints(512), knock: ints(N), at: ints(N), sum: ints(W) };
+  const s = params.st = { acc: 0, ms: 0, k: ints(4), first: 1, lit: -1, seed: 1, sin: ints(1024), arc: ints(2050), tint: ints(512), knock: ints(N), at: ints(N), sum: ints(W) };
   for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[(1024 - i) & 1023] = -v; }
+  for (let i = 0; i <= 1024; i++) { // the angle whose cosine is i, by halving it down to one the series is quick for
+    let far = i > 724, x = i * 1024, r = 0;
+    if (far) { const v = (1048576 - x) / 2; for (let b = 524288; b; b >>= 1) if ((r + b) * (r + b) <= v * 1048576) r += b; x = r; }
+    let t = x, a = x;
+    const q = mul(x, x);
+    for (let n = 1; n < 24; n += 2) t = div(mul(t, q) * n, n + 1), a += div(t, n + 2);
+    a = mul(a, 166886); // to TURN for all the way round
+    s.arc[1024 + i] = far ? 2 * a : 262144 - a, s.arc[1024 - i] = TURN / 2 - s.arc[1024 + i];
+  }
+  s.arc[2049] = 0;
   s.seed = (Math.floor(Math.random() * 4294967296) | 0) || 1;
   s.ms = next(s, 1000000);
 }
@@ -52,8 +63,8 @@ export function update(dt, input, params) {
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   const d = div(s.acc, 1000);
   s.acc -= d * 1000, s.ms = (s.ms + d) | 0;
-  if (input && input.btnPressed && input.btnPressed[0]) for (let i = 0; i < N; i++) s.knock[i] = clip(s.knock[i] + (i & 1 ? -1 : 1) * (9000 + next(s, 14000)), -30000, 30000);
-  for (let i = 0; i < N; i++) { const go = (s.knock[i] * d) >> 10; s.knock[i] -= go, s.at[i] = (s.at[i] + go) & 65535; }
+  if (input && input.btnPressed && input.btnPressed[0]) for (let i = 0; i < N; i++) if (Math.abs(s.knock[i]) < 9000) s.knock[i] = (i & 1 ? -1 : 1) * (18000 + next(s, 15000)); // a sheet still on its way is left to it
+  for (let i = 0; i < N; i++) { const go = clip((s.knock[i] * d) >> 10, -8 * d, 8 * d); s.knock[i] -= go, s.at[i] = (s.at[i] + go) & 65535; }
 }
 function light(s) {
   const l = Math.min(3, s.k[3] >> 6), f = clip((s.k[3] * 4 - l * 256 - 64) * 2, 0, 256);
@@ -68,26 +79,29 @@ function light(s) {
   }
 }
 export function draw(display, params) {
-  const s = params.st, S = s.sum;
+  const s = params.st, S = s.sum, A = s.arc;
   if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
-  const h = Math.min(3, s.k[1] >> 8), many = MANY[h] + (((MANY[h + 1] - MANY[h]) * (s.k[1] - h * 256)) >> 8);
-  const pitch = 95 + ((s.k[0] * (s.k[0] < 0 ? 60 : 150)) >> 8), base = turn(s, 330), far = 256 + ((s.k[2] * (s.k[2] < 0 ? 210 : 160)) >> 8), gain = 310 - (many >> 4);
+  const pitch = 3400 + ((s.k[0] * (s.k[0] < 0 ? 2500 : 5200)) >> 8), base = turn(s, 130000), far = 256 + ((s.k[2] * (s.k[2] < 0 ? 236 : 260)) >> 8);
+  const bend = 9000 + ((s.k[1] * s.k[1]) >> 10) * 330 + s.k[1] * 170;
   for (let y = 0; y < H; y++) {
-    const up = (2 * y - 127) * pitch, view = base + up;
+    const up = ((2 * y - 127) * pitch) >> 1, view = base + up;
     S.fill(0);
-    for (let k = 0; k * 256 < many; k++) {
-      const long = LONG[k], in_ = Math.min(256, many - k * 256), out = (OUT[k] * far) >> 8;
-      const u = 8064 + ((sine(s, view + k * 40503 + ((sine(s, turn(s, 170 + k * 23)) * 5000) >> 14)) * out) >> 14);
-      const a = view + ((up * SPIN[k]) >> 11) + k * 23170 + turn(s, SPIN[k]) + s.at[k];
-      const A = Math.max(140, (Math.abs(sine(s, a + 16384)) * long) >> 14), B = Math.max(110, (Math.abs(sine(s, a)) * DEEP[k]) >> 14);
-      const hi = Math.max(A, B), lo = Math.min(A, B), T = (div(2 * long * DEEP[k], hi) * in_) >> 8, per = div(T << 11, lo), end = hi + lo;
-      for (let x = Math.max(0, (u - end) >> 8); x < W && x * 256 < u + end; x++) {
-        const d = end - Math.abs(x * 256 - u);
-        if (d > 0) S[x] += d >= 2 * lo ? T : (d * per) >> 12;
+    for (let k = 0; k < N; k++) {
+      const h = clip(bend + ((sine(s, turn(s, 21000 + k * 3300) + k * 300000) * (bend >> 5)) >> 10), 9000, TURN / 2); // half of what it is bent round by
+      const r = div(LONG[k] * 652, h >> 8); // and so how far off it is bent round
+      let n = (view + ((up * LEAN[k]) >> 10) + k * 370720 + turn(s, SPIN[k]) + s.at[k] * 16) & (TURN - 1);
+      const u = 8192 + ((sine(s, view + k * 648000) * ((OUT[k] * far) >> 8)) >> 14), c = u - ((r * (sine(s, n + 262144) >> 1)) >> 13);
+      if (n > TURN / 2) n = TURN - n;
+      const lo = n - h, hi = n + h, wrap = TURN - hi, g = (r * DEEP[k]) >> 12;
+      for (let x = 0, was = 0, old = 0; x <= W + 1; x++) { // an LED takes in what falls within one of its middle. All that lies to the right of here, less all that lies to the right of there
+        const z = clip(((x * 256 - 128 - c) * 1024) / r, -1024, 1024), i = Math.floor(z), a = A[1024 + i] + Math.trunc((A[Math.min(2048, 1025 + i)] - A[1024 + i]) * (z - i));
+        const F = Math.max(0, Math.min(hi, a) - Math.max(lo, -a)) + Math.max(0, a - wrap);
+        if (x > 1) S[x - 2] += ((old - F) * g) >> 11;
+        old = was, was = F;
       }
     }
     for (let x = 0; x < W; x++) {
-      const q = s.tint[Math.min(511, (S[x] * gain) >> 13)];
+      const q = s.tint[Math.min(511, S[x] >> 6)];
       display.setPixel(x, y, q & 255, (q >> 8) & 255, q >> 16);
     }
   }
