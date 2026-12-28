@@ -28,7 +28,7 @@ const LIGHT = [ // for each tint, what those six are
   0, 0, 0, 0, 2, 30, 6, 14, 96, 120, 120, 132, 206, 204, 206, 255, 252, 244,
 ];
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256], MANY = [1, 2, 3, 9, 24];
-const SHARE = [40, 130, 150, 260, 700]; // five sizes of piece, 256 for the mean
+const SHARE = [52, 84, 210, 394, 540]; // five sizes of piece, 256 for the mean
 const FADE = [2600, 130, 36, 15, 6]; // how fast the glow goes once the light has moved on, in steps a second
 const COOL = [1400, 260, 80, 36, 14]; // and how fast the light is let down while it is there
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -57,7 +57,7 @@ function lay(s) { // the line goes up and down in columns, to the right through 
 function next(s) { // the next piece to lay down and the dark after it
   if (!s.turn) for (let i = 4; i > 0; i--) { const j = draw16(s) % (i + 1), t = s.order[i]; s.order[i] = s.order[j], s.order[j] = t; }
   const i = Math.min(3, s.k[1] >> 8), many = MANY[i] * 256 + (MANY[i + 1] - MANY[i]) * (s.k[1] - i * 256);
-  const mean = div(TOTAL * 256, many), dark = div((N - TOTAL) * 256, many), odd = clip((many - 256) >> 2, 0, 256);
+  const mean = div(TOTAL * 256, many), dark = div((N - TOTAL) * 256, many), odd = clip((many - 256) >> 1, 0, 256);
   s.run = Math.max(2, (mean * (256 + (((SHARE[s.order[s.turn]] - 256) * odd) >> 8))) >> 8), s.turn = (s.turn + 1) % 5;
   s.gap = s.run + (((dark - mean) * (256 + ((((draw16(s) >> 7) - 256) * odd) >> 9))) >> 8);
 }

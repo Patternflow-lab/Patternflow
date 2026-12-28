@@ -43,7 +43,7 @@ constexpr uint8_t LIGHT[5][18] = {  // for each tint, what those six are
   {0, 0, 0, 0, 2, 30, 6, 14, 96, 120, 120, 132, 206, 204, 206, 255, 252, 244},
 };
 constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256}, MANY[5] = {1, 2, 3, 9, 24};
-constexpr int32_t SHARE[5] = {40, 130, 150, 260, 700};  // five sizes of piece, 256 for the mean
+constexpr int32_t SHARE[5] = {52, 84, 210, 394, 540};  // five sizes of piece, 256 for the mean
 constexpr int32_t FADE[5] = {2600, 130, 36, 15, 6};     // how fast the glow goes once the light has moved on, in steps a second
 constexpr int32_t COOL[5] = {1400, 260, 80, 36, 14};   // and how fast the light is let down while it is there
 
@@ -87,7 +87,7 @@ static void lay() {  // the line goes up and down in columns, to the right throu
 static void next() {  // the next piece to lay down and the dark after it
   if (!turn_) for (int32_t i = 4; i > 0; i--) { const int32_t j = draw16() % (i + 1), t = order_[i]; order_[i] = order_[j], order_[j] = t; }
   const int32_t i = least(3, k_[1] >> 8), many = MANY[i] * 256 + (MANY[i + 1] - MANY[i]) * (k_[1] - i * 256);
-  const int32_t mean = TOTAL * 256 / many, dark = (N_ - TOTAL) * 256 / many, odd = clip((many - 256) >> 2, 0, 256);
+  const int32_t mean = TOTAL * 256 / many, dark = (N_ - TOTAL) * 256 / many, odd = clip((many - 256) >> 1, 0, 256);
   run_ = most(2, (mean * (256 + (((SHARE[order_[turn_]] - 256) * odd) >> 8))) >> 8), turn_ = (turn_ + 1) % 5;
   gap = run_ + (((dark - mean) * (256 + ((((draw16() >> 7) - 256) * odd) >> 9))) >> 8);
 }
