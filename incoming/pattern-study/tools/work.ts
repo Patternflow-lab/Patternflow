@@ -8,7 +8,7 @@
  *
  *   flash   nothing in it flashes in a way that can bring on a seizure
  *           (flash.ts): at the opening, with the knobs at their ends, after a
- *           tap.
+ *           tap, and while each knob is turned from end to end.
  *   alive   900 seconds at the opening, and the last eight still lit and moving.
  *   twin    thirty seconds frame for frame against the JavaScript at the
  *           opening and with every knob at 0, 1/2 and 1 of its range: how
@@ -33,7 +33,7 @@
 import fs from "node:fs";
 
 import { colourOf } from "./colour";
-import { flashProblems } from "./flash";
+import { flashProblems, turningProblems } from "./flash";
 import { measureHands } from "./hand";
 import { loadPattern, run, type Frame } from "./lab";
 import { difference, measure } from "./measure";
@@ -94,7 +94,7 @@ function frames(knobs: number[], seconds: number, presses: [number, number][] = 
 console.log(`work ${slug} · ${pattern.title}${quick ? " · quick" : ""}`);
 
 {
-  const wrong = flashProblems(pattern);
+  const wrong = [...flashProblems(pattern), ...turningProblems(pattern)];
   for (const p of wrong) console.log(`  ${p}`);
   console.log(`flash          ${mark(!wrong.length)}`);
 }
