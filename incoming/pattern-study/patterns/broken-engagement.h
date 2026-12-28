@@ -9,8 +9,8 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. About 9 ms a frame as it opens and 11.6 ms at the slowest, looking level
-// at them, by a PC's clock beside Origin's. Most of it is the edges of the round
+// Cost. About 10 ms a frame as it opens and 11.3 ms at the slowest, looking level
+// at them, by a PC's clock beside Origin's. Half of it is the edges of the round
 // spots a ring is made of; whatever is certainly inside one is filled a row at a time.
 //
 // Only the knobs are floats, and libm is never called. The two sheets of ink take
@@ -35,7 +35,7 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, Q_ = 16384, CX = 2016, CY = 4064, EYE = 130 * 64;  // a tick is in microseconds, 60 a second; a quarter turn, which is also 1 in the tables; the middle of the panel and how far off the eye is, 64ths of an LED
 constexpr int32_t HIT = 112, SNAP = 154, NEXT = 288, LEAVE = 290, GONE = 64, POP = 16, PAIRS = 3;  // ticks of a pair's life: they meet, they snap, the next two set out, the pieces leave, when the last of them is off the paper too, and how long the pieces take. And how many pairs there can be
 constexpr int32_t MANY[5] = {3, 4, 6, 8, 11}, MORE[4] = {0, -2, 1, -1};  // pieces, at each stop of the second knob, and how many more one crash after another makes
-constexpr int32_t LEVEL = 417, ABOVE = 15645, COMING = 4000, VIEW[4] = {6000, 9600, 5200, 8800};  // where the eye is, from level with them to straight above: at each end of the first knob, while they come, and when they snap, by turns
+constexpr int32_t LEVEL = 417, ABOVE = 15645, COMING = 5200, VIEW[4] = {8600, 11000, 7600, 10200};  // where the eye is, from level with them to straight above: at each end of the first knob, while they come, and when they snap, by turns
 constexpr int32_t LONG_ = 256;
 constexpr uint32_t FADES[4] = {4227, 760, 1618, 3196};  // how much of what is left goes each tick, 65536ths
 constexpr int32_t PARTS = 20, BANDS = 2, BROAD = 1450, NONE = -30000;  // the most parts an arc is drawn in, the stripes round a ring and how wide they are, 4096ths of it, and nowhere to draw on from
@@ -113,7 +113,7 @@ void update(float dt, const InputFrame& input) {
   }
   if (first) {  // it opens with the first two well on their way
     for (int32_t i = 0; i < 4; i++) k_[i] = want[i];
-    launch(false, HIT - 10), first = false;
+    launch(false, HIT + 26), first = false;
   }
   if (input.btnPressed[0]) tapped = true;
   acc += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
@@ -186,7 +186,7 @@ static void crash(const Pair& p, bool bare) {  // bare if there is no ink on the
   const int32_t girth = 346 + ((k_[2] * (k_[2] < 0 ? 190 : 170)) >> 8);
   const int32_t tube = (((girth * c + least((girth * most_(3200, r0 * 5)) >> 12, (r0 * 2294) >> 12) * b) >> 12) * slim) >> 12;
   // they are small and far until both of them fit, and as near as they can be with all of it on the panel, whichever way the panel is held
-  const int32_t near = least(least(6100, 4096 * Q_ / most_(1, across)), most_(3300, 2000 * 4096 / (((R * sa + high * ca) >> 14) + tube))), wide = most_((((R + 330 + u) * sa >> 14) * 4600 >> 12) + r0, (r0 * 13 >> 3) + tube), whole = least(2000 * 4096 / wide, 3450 * 4096 / (R + 330 + u + r0));
+  const int32_t near = least(least(6100, 4096 * Q_ / most_(1, across)), most_(3300, 2000 * 4096 / (((R * sa + high * ca) >> 14) + tube))), wide = most_((((R + 330 + u) * sa >> 14) * 4600 >> 12) + r0, (r0 * 13 >> 3) + tube), whole = least(1950 * 4096 / wide, 3450 * 4096 / (R + 330 + u + r0));
   i_.zoom = near + (((whole - near) * ease(t - HIT - 30, 48)) >> 12);
   const int32_t fold = (((12516 * ease(eye - 6884, 5736)) >> 12) * ease(u, 54)) >> 12, co = cosine(fold), so = sine(fold), bow = w * w / (2 * rho) * fade[3][U] >> 12;  // seen from above they lie back like petals
   // One arc of the upper ring and one of the lower, x out, y along and z up. Every piece has the same two, turned.

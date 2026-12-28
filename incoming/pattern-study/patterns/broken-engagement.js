@@ -21,6 +21,9 @@
 // other ink out from under it, so the nearer one hides the further, and then has its stripes
 // printed over it in that other ink. That is the third colour.
 //
+// The snap sends ripples across the paper, which are only a lighter paper. They go on
+// after the pieces have closed up, until the next two are nearly there.
+//
 // A ring is a closed line, and the snap is not drawn. Each of the two is cut where they
 // touch, and the arc above and the arc below that share two ends are already one ring.
 //
@@ -28,7 +31,7 @@
 const W = 64, H = 128, TICK = 16667, Q = 16384, CX = 2016, CY = 4064, EYE = 130 * 64; // a tick is in microseconds, 60 a second; a quarter turn, which is also 1 in the tables; the middle of the panel and how far off the eye is, 64ths of an LED
 const HIT = 112, SNAP = 154, NEXT = 288, LEAVE = 290, GONE = 64, POP = 16, PAIRS = 3; // ticks of a pair's life: they meet, they snap, the next two set out, the pieces leave, when the last of them is off the paper too, and how long the pieces take. And how many pairs there can be
 const MANY = [3, 4, 6, 8, 11], MORE = [0, -2, 1, -1]; // pieces, at each stop of the second knob, and how many more one crash after another makes
-const LEVEL = 417, ABOVE = 15645, COMING = 4000, VIEW = [6000, 9600, 5200, 8800]; // where the eye is, from level with them to straight above: at each end of the first knob, while they come, and when they snap, by turns
+const LEVEL = 417, ABOVE = 15645, COMING = 5200, VIEW = [8600, 11000, 7600, 10200]; // where the eye is, from level with them to straight above: at each end of the first knob, while they come, and when they snap, by turns
 const FADES = [4227, 760, 1618, 3196], LONG = 256; // how much of what is left goes each tick, 65536ths
 const LOOKS = 5, PAINT = [ // the paper, the two inks, and the one over the other
   0x142078, 0xff5040, 0x00d0e0, 0xfff0b0,
@@ -78,7 +81,7 @@ export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   for (let i = 0; i < 4; i++) s.want[i] = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]);
-  if (s.first) s.k.set(s.want), launch(s, 0, HIT - 10), s.first = 0; // it opens with the first two well on their way
+  if (s.first) s.k.set(s.want), launch(s, 0, HIT + 26), s.first = 0; // it opens with the first two well on their way
   if (input && input.btnPressed && input.btnPressed[0]) s.tapped = 1;
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.acc >= TICK) s.acc -= TICK, step(s);
@@ -130,7 +133,7 @@ function crash(s, p) {
   const girth = 346 + ((k[2] * (k[2] < 0 ? 190 : 170)) >> 8);
   const tube = (((girth * c + Math.min((girth * Math.max(3200, r0 * 5)) >> 12, (r0 * 2294) >> 12) * b) >> 12) * slim) >> 12;
   // they are small and far until both of them fit, and as near as they can be with all of it on the panel, whichever way the panel is held
-  const near = Math.min(6100, div(4096 * Q, Math.max(1, across)), Math.max(3300, div(2000 * 4096, ((R * sa + high * ca) >> 14) + tube))), wide = Math.max((((R + 330 + u) * sa >> 14) * 4600 >> 12) + r0, (r0 * 13 >> 3) + tube), whole = Math.min(div(2000 * 4096, wide), div(3450 * 4096, R + 330 + u + r0)), zoom = near + (((whole - near) * ease(t - HIT - 30, 48)) >> 12);
+  const near = Math.min(6100, div(4096 * Q, Math.max(1, across)), Math.max(3300, div(2000 * 4096, ((R * sa + high * ca) >> 14) + tube))), wide = Math.max((((R + 330 + u) * sa >> 14) * 4600 >> 12) + r0, (r0 * 13 >> 3) + tube), whole = Math.min(div(1950 * 4096, wide), div(3450 * 4096, R + 330 + u + r0)), zoom = near + (((whole - near) * ease(t - HIT - 30, 48)) >> 12);
   const fold = (((12516 * ease(eye - 6884, 5736)) >> 12) * ease(u, 54)) >> 12, co = cosine(s, fold), so = sine(s, fold), bow = div(w * w, 2 * rho) * fade[3][U] >> 12; // seen from above they lie back like petals
   const see = (x, y, z, r, ct, st) => { // what is x out, y along and z up from the middle of the crash, turned by ct and st, where the eye sees it
     const e = (x * ct - y * st) >> 14, f = (x * st + y * ct) >> 14, up = (z * ca + f * sa) >> 14, far = EYE + ((f * ca - z * sa) >> 14), near = far < 2400 ? 20000 : div(zoom * EYE, far);
