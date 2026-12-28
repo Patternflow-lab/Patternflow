@@ -39,13 +39,13 @@ constexpr int32_t OPEN = 14, DEEP = 112, FLY = 16, FAST = 150, SWEEP = 11, EDGE 
 constexpr int32_t STOP[5] = {0, 70, 150, 212, 255};
 constexpr uint8_t LIGHT[5][2][15] = {  // for each tint, what those five are by the first lamp and by the second
   {{0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238}, {0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238}},
-  {{0, 0, 0, 70, 0, 60, 200, 16, 132, 250, 112, 176, 255, 232, 240}, {0, 0, 0, 4, 30, 54, 20, 112, 168, 130, 208, 236, 240, 252, 255}},
-  {{0, 0, 0, 70, 44, 0, 206, 150, 10, 255, 206, 84, 255, 248, 214}, {0, 0, 0, 40, 0, 92, 118, 24, 220, 196, 120, 255, 252, 236, 255}},
-  {{0, 0, 0, 0, 44, 46, 0, 150, 116, 110, 240, 190, 236, 255, 240}, {0, 0, 0, 8, 12, 104, 34, 66, 238, 112, 172, 255, 232, 244, 255}},
-  {{0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238}, {0, 0, 0, 8, 12, 104, 34, 66, 238, 112, 172, 255, 232, 244, 255}},
+  {{0, 0, 0, 4, 30, 54, 20, 112, 168, 130, 208, 236, 240, 252, 255}, {0, 0, 0, 8, 12, 104, 34, 66, 238, 112, 172, 255, 232, 244, 255}},
+  {{0, 0, 0, 0, 44, 46, 0, 150, 116, 110, 240, 190, 236, 255, 240}, {0, 0, 0, 4, 30, 54, 20, 112, 168, 130, 208, 236, 240, 252, 255}},
+  {{0, 0, 0, 70, 44, 0, 206, 150, 10, 255, 206, 84, 255, 248, 214}, {0, 0, 0, 62, 26, 18, 168, 112, 72, 240, 214, 172, 255, 250, 238}},
+  {{0, 0, 0, 70, 0, 60, 200, 16, 132, 250, 112, 176, 255, 232, 240}, {0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238}},
 };
-constexpr int32_t GRAZE[5] = {300, 1000, 2400, 3300, 4600};  // how far across a grain comes for every one it comes up, 256 for the same
-constexpr int32_t LEAN[3] = {-290, 400, -40};  // three turns of a lamp come in at three slopes, so that close work has long blades after it
+constexpr int32_t GRAZE[5] = {200, 300, 640, 1900, 4600};  // how far across a grain comes for every one it comes up, 256 for the same
+constexpr int32_t LEAN[3] = {-256, 256, -64};  // three turns come in at three slopes, so that a heavy mass has long blades after it
 constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256};
 
 float lampsK = 0.0f, grazeK = 2.0f, soakK = 0.0f, tintK = 0.06f;  // where the Lab opens them
@@ -180,7 +180,7 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   PFCanvas::clear();
   if (k_[3] != lit_) lit_ = k_[3], light();
-  const int32_t k = k_[2], skin = 243 + ((k * (k < 0 ? 75 : 11)) >> 8), body = 20 + ((k * (k < 0 ? 20 : 14)) >> 8), base = (goal >> 9) + OPEN;
+  const int32_t k = k_[2], skin = 243 + ((k * (k < 0 ? 75 : 8)) >> 8), body = 20 + ((k * (k < 0 ? 20 : 6)) >> 8), base = (goal >> 9) + OPEN;
   for (int32_t l = 0; l < 256; l++) air[l] = (uint8_t)(l + ((EDGE + 3 - l) >> 2)), go[l] = (uint32_t)(((least(255, body + ((l * l) >> 9) + ((l * 148) >> 8)) + 1024) << 8) | ((l * skin) >> 8));  // what a grain shows of the light that reaches it and what it lets by. In the open it comes back a quarter at a time, so that a small hole stays dim
   for (int32_t x = 0; x < U_ + 2; x++) row_[0][x] = EDGE;
   for (int32_t d = 0, a = 0; d < H_; d++) {  // from the bottom up, the way the light goes in

@@ -13,9 +13,9 @@
 // Buttons: K1 tap changes the lamps over now, and the bend it makes stays in the picture
 //
 // Knob 1: which lamp is on for longer, and the one it is turned to comes on at once. All the way down only the first is ever on and every blade leans one way, all the way up only the second. It opens with the two in turn
-// Knob 2: how low the grains come in. All the way down they come at a slope and pile close, and all the way up they skim across and leave long blades with wide dark between
+// Knob 2: how low the grains come in. All the way down they come up steeply and hang as a heavy mass with its light at the lower edge, and all the way up they skim across and leave long blades with wide dark between
 // Knob 3: how far the light soaks into a blade from the edge that faces the lamps. All the way down only the edge is lit, and all the way up the blade is lit through
-// Knob 4: the two lights. Bone and violet by both, rose and ice, gold and violet, mint and ultramarine, bone and ultramarine
+// Knob 4: the two lights. Bone and violet by both, ice and ultramarine, mint and ice, gold and sand, rose and violet
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, U = 128, R = 256, N = 8192; // the grains are half an LED across, so an LED holds four of them
@@ -23,13 +23,13 @@ const OPEN = 14, DEEP = 112, FLY = 16, FAST = 150, SWEEP = 11, EDGE = 230, DIM =
 const STOP = [0, 70, 150, 212, 255];
 const LIGHT = [ // for each tint, what those five are by the first lamp and by the second
   0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238, 0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238,
-  0, 0, 0, 70, 0, 60, 200, 16, 132, 250, 112, 176, 255, 232, 240, 0, 0, 0, 4, 30, 54, 20, 112, 168, 130, 208, 236, 240, 252, 255,
-  0, 0, 0, 70, 44, 0, 206, 150, 10, 255, 206, 84, 255, 248, 214, 0, 0, 0, 40, 0, 92, 118, 24, 220, 196, 120, 255, 252, 236, 255,
-  0, 0, 0, 0, 44, 46, 0, 150, 116, 110, 240, 190, 236, 255, 240, 0, 0, 0, 8, 12, 104, 34, 66, 238, 112, 172, 255, 232, 244, 255,
-  0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238, 0, 0, 0, 8, 12, 104, 34, 66, 238, 112, 172, 255, 232, 244, 255,
+  0, 0, 0, 4, 30, 54, 20, 112, 168, 130, 208, 236, 240, 252, 255, 0, 0, 0, 8, 12, 104, 34, 66, 238, 112, 172, 255, 232, 244, 255,
+  0, 0, 0, 0, 44, 46, 0, 150, 116, 110, 240, 190, 236, 255, 240, 0, 0, 0, 4, 30, 54, 20, 112, 168, 130, 208, 236, 240, 252, 255,
+  0, 0, 0, 70, 44, 0, 206, 150, 10, 255, 206, 84, 255, 248, 214, 0, 0, 0, 62, 26, 18, 168, 112, 72, 240, 214, 172, 255, 250, 238,
+  0, 0, 0, 70, 0, 60, 200, 16, 132, 250, 112, 176, 255, 232, 240, 0, 0, 0, 36, 6, 74, 132, 88, 178, 240, 222, 208, 255, 250, 238,
 ];
-const GRAZE = [300, 1000, 2400, 3300, 4600]; // how far across a grain comes for every one it comes up, 256 for the same
-const LEAN = [-290, 400, -40]; // three turns of a lamp come in at three slopes, so that close work has long blades after it
+const GRAZE = [200, 300, 640, 1900, 4600]; // how far across a grain comes for every one it comes up, 256 for the same
+const LEAN = [-256, 256, -64]; // three turns come in at three slopes, so that a heavy mass has long blades after it
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
@@ -136,7 +136,7 @@ function mend(s, w, yy) { // before the light goes in, a gap of a grain, or of t
 export function draw(display, params) {
   const s = params.st, { heat, hue, ink, row, fly, sum } = s, k = s.k[2];
   if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
-  const skin = 243 + ((k * (k < 0 ? 75 : 11)) >> 8), body = 20 + ((k * (k < 0 ? 20 : 14)) >> 8), base = (s.goal >> 9) + OPEN;
+  const skin = 243 + ((k * (k < 0 ? 75 : 8)) >> 8), body = 20 + ((k * (k < 0 ? 20 : 6)) >> 8), base = (s.goal >> 9) + OPEN;
   row.fill(EDGE);
   for (let d = 0, a = 0; d < H; d++) { // from the bottom up, the way the light goes in
     const far = 256 - ((d * 92) >> 7), on = s.on[d] >> 6, y = H - 1 - d;
