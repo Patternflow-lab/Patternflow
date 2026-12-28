@@ -18,14 +18,14 @@
 // Knob 4: the light. Emerald and gold, sea blue and mint, violet and coral, ember, bone
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
-const W = 64, H = 128, Q = 128, ROW = 34; // the table's steps over a quarter of the way to the next image, and its row, half a square and a bit
+const W = 64, H = 128, Q = 128, ROW = 34; // the table's steps over a quarter of the way to the next image, its row, half a square and a bit
 const FINE = [5, 8, 12, 17]; // how many overtones of the grating are kept. A square of a few LEDs can hold only a few
-const WIDE = [3709, 5622, 8520, 12914, 19573]; // the hole as a share of the square, 65536 is all of it
+const WIDE = [2900, 4200, 6000, 10000, 18000]; // the hole as a share of the square, 65536 is all of it
 const INK = [ // from the first glow to the light of an image
-  0, 44, 30, 10, 140, 80, 255, 190, 60, 255, 250, 225,
-  0, 20, 70, 0, 110, 190, 60, 240, 190, 245, 255, 210,
+  0, 52, 80, 0, 164, 180, 255, 178, 88, 255, 246, 225,
   10, 14, 90, 70, 40, 230, 255, 110, 90, 255, 240, 200,
-  50, 10, 0, 190, 50, 0, 255, 170, 40, 255, 250, 220,
+  44, 0, 40, 160, 0, 80, 255, 130, 40, 255, 245, 205,
+  0, 26, 80, 0, 110, 210, 70, 235, 225, 245, 255, 240,
   30, 32, 40, 110, 120, 140, 215, 225, 235, 255, 255, 255,
 ];
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
@@ -40,7 +40,7 @@ export function setup(params) {
   const s = params.st = { acc: 0, ms: 0, k: ints(4), first: 1, lit: -1, seed: 1, sin: ints(1024), field: FINE.map(() => new Uint8Array((Q + 2) * ROW)), hole: ints(4).fill(-1), tint: ints(512), far: 0, ring: 0, cx: 0, cy: 0 };
   for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[(1024 - i) & 1023] = -v; }
   s.seed = (Math.floor(Math.random() * 4294967296) | 0) || 1;
-  s.ms = next(s, 1000000), s.far = (30000 - turn(s, 268)) & 65535; // an image is about to stand across the middle
+  s.ms = next(s, 1000000);
 }
 export function update(dt, input, params) {
   if (!params.st) setup(params);
@@ -50,7 +50,7 @@ export function update(dt, input, params) {
   s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   const d = div(s.acc, 1000);
   s.acc -= d * 1000, s.ms = (s.ms + d) | 0;
-  if (s.ring) { s.ring += d; if (s.ring > 2600) s.ring = 0, s.far = (s.far + 32768) & 65535; } // it has left the panel, and all of the screen is half a length on
+  if (s.ring) { s.ring += d; if (s.ring > 2300) s.ring = 0, s.far = (s.far + 32768) & 65535; } // it has left the panel, and all of the screen is half a length on
   else if (input && input.btnPressed && input.btnPressed[0]) s.ring = 1, s.cx = next(s, 64), s.cy = 24 + next(s, 80);
 }
 function light(s) {
@@ -82,29 +82,29 @@ export function draw(display, params) {
   const h = Math.min(3, s.k[1] >> 8), hole = WIDE[h] + (((WIDE[h + 1] - WIDE[h]) * (s.k[1] - h * 256)) >> 8);
   for (let m = 0; m < 4; m++) if (s.hole[m] !== hole) { const was = s.hole[m]; s.hole[m] = hole, wave(s, m, hole); if (was >= 0) break; } // one of the four a frame, while the knob turns
   // Which way the holes run, which way the screen leans, and how far off the middle of it is
-  const a = turn(s, 28) + 4400, c = sine(s, a + 16384), n = sine(s, a), b = 3900 + ((sine(s, turn(s, 61)) * 5200) >> 14), wy = sine(s, b + 16384), wx = sine(s, b);
-  const lean = 180 + ((s.k[0] * (s.k[0] < 0 ? 130 : 170)) >> 8), swell = (300 * (256 + s.k[2])) >> 8, far = turn(s, 268) + s.far, slide = turn(s, 100), bow = turn(s, 520);
+  const a = turn(s, 28) + 4400, c = sine(s, a + 16384), n = sine(s, a), b = turn(s, 450) + ((sine(s, turn(s, 1290)) * 5000) >> 14), wy = sine(s, b + 16384), wx = sine(s, b);
+  const lean = 150 + ((s.k[0] * (s.k[0] < 0 ? 100 : 200)) >> 8), swell = (300 * (256 + s.k[2])) >> 8, far = s.far + ((sine(s, turn(s, 950)) * 4600) >> 14), slide = turn(s, 300), bow = turn(s, 520);
   // A tap: a ring that leaves half a length behind it
-  const t = s.ring, R = (t * 21) >> 8, wide = 36, over = Math.max(1, 2 * R * wide + 600);
-  for (let y = 0, i = 0; y < H; y++) {
-    const Y = 2 * y - 127;
-    for (let x = 0; x < W; x++, i++) {
-      const X = 2 * x - 63, w = (X * wx + Y * wy) >> 7, p = 4096 + ((w * swell) >> 12), r = div(30840 * 1024, p); // 256 is an LED, and 4096 is a square of 34 LEDs
-      let z = far + ((w * lean) >> 8) + ((sine(s, bow + X * 230 + Y * 160) * 1900) >> 14);
-      if (t) { const dx = x - s.cx, dy = y - s.cy, f = clip(div((R * R - dx * dx - dy * dy) * 256, over) + 128, 0, 256); z += (f * f * (768 - 2 * f)) >> 9; }
-      let u = (((X * c + Y * n) >> 6) * (r >> 2) >> 9) + slide, v = ((Y * c - X * n) >> 6) * (r >> 2) >> 9;
+  const t = s.ring, R = (t * 22) >> 8, wide = 36, over = Math.max(1, 2 * R * wide + 600);
+  for (let y = 0; y < H; y++) {
+    const Y = 2 * y - 127, U0 = Y * n, V0 = Y * c, W0 = Y * wy, size = (x) => 4096 + ((((2 * x - 63) * wx + W0) >> 7) * swell >> 12); // 256 is an LED, and 4096 is a square of 34 LEDs
+    let r = div(31580160, size(0)) << 1, step = 0;
+    for (let x = 0; x < W; x++, r += step) {
+      if (!(x & 7)) step = ((div(31580160, size(x + 8)) << 1) - r) >> 3; // a divide every eight LEDs, and a straight line from one to the next
+      const X = 2 * x - 63, w = (X * wx + W0) >> 7, p = 4096 + ((w * swell) >> 12);
+      let dim = 256, z = far + ((w * lean) >> 8) + ((s.sin[((bow + X * 230 + Y * 160) >> 6) & 1023] * 2600) >> 14);
+      if (t) { const dx = x - s.cx, dy = y - s.cy, f = clip(div((R * R - dx * dx - dy * dy) * 256, over) + 128, 0, 256); z += (f * f * (768 - 2 * f)) >> 9, dim -= (f * (256 - f) * 5) >> 9; }
+      let u = (((X * c + U0) >> 6) * (r >> 3) >> 9) + slide, v = ((V0 - X * n) >> 6) * (r >> 3) >> 9;
       // The far half of the way to the next image is the near half over again, half a square across, and a quarter of it is enough to keep
-      z &= 65535;
-      if (z >= 32768) z -= 32768, u += 32768, v += 32768;
-      if (z > 16384) z = 32768 - z, u += 32768, v += 32768;
-      u &= 65535, v &= 65535;
-      if (u > 32768) u = 65536 - u;
-      if (v > 32768) v = 65536 - v;
-      const m = clip(((p * 9) >> 5) - 355, 0, 767), one = s.field[m >> 8], two = s.field[(m >> 8) + 1], g = m & 255;
-      const zi = (z >> 7) * ROW, zf = z & 127, ui = zi + (u >> 10), uf = (u & 1023) >> 3, vi = zi + (v >> 10), vf = (v & 1023) >> 3;
-      const get = (T, i, f) => { const p = T[i] * (128 - f) + T[i + 1] * f, q = T[i + ROW] * (128 - f) + T[i + ROW + 1] * f; return (p * (128 - zf) + q * zf) >> 14; };
-      const A = get(one, ui, uf) * get(one, vi, vf), B = get(two, ui, uf) * get(two, vi, vf);
-      const q = s.tint[Math.min(511, (A + (((B - A) >> 4) * g >> 4)) >> 5)];
+      const back = -((z >> 14) & 1), half = ((z >> 15) ^ back) << 15;
+      z = ((z & 16383) ^ back) - back + (back & 16384);
+      u = Math.abs(((u ^ half) << 16) >> 16), v = Math.abs(((v ^ half) << 16) >> 16);
+      const m = clip(((p * 9) >> 5) - 355, 0, 767), k = m >> 8, g = clip((m & 255) * 4 - 384, 0, 256), zf = z & 127, at = (z >> 7) * ROW; // most of the way from one table to the next is all the one or all the other
+      const get = (T, a) => { const i = at + (a >> 10), f = (a & 1023) >> 3, p = (T[i] << 7) + (T[i + 1] - T[i]) * f, q = (T[i + ROW] << 7) + (T[i + ROW + 1] - T[i + ROW]) * f; return ((p << 7) + (q - p) * zf) >> 14; };
+      let l = g < 256 ? get(s.field[k], u) * get(s.field[k], v) : 0;
+      if (g) l = (l * (256 - g) + get(s.field[k + 1], u) * get(s.field[k + 1], v) * g) >> 8;
+      if (dim < 256) l = (l * dim) >> 8;
+      const q = s.tint[Math.min(511, l >> 5)];
       display.setPixel(x, y, q & 255, (q >> 8) & 255, q >> 16);
     }
   }
