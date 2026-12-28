@@ -15,7 +15,7 @@
 // Knob 1: how far each card is turned from the one before it, from a fan just opening to a wheel wound one and a half times round
 // Knob 2: how many cards, from eight to sixty
 // Knob 3: the corners, from a card cut to three of them, to a playing card, to a disc with none
-// Knob 4: the paint. The cards change into it one at a time, from the top of the deck
+// Knob 4: the paint, which the cards change into one at a time, from the top of the deck
 //
 // A figure is only a rule that says where card number so-and-so is and which way it faces.
 // No card knows about the others. Each one goes from the old rule to the new one, and the
@@ -24,7 +24,7 @@
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, TICK = 16667, Q = 16384, CX = 32 * 64, CY = 64 * 64, EYE = 190 * 64; // a tick is in microseconds, 60 a second; a quarter turn, which is also 1 in the tables; the middle of the panel and how far off the eye is, 64ths of an LED
-const HOLD = 120, MOVE = 124, LAG = 66, THROW = 1700; // ticks a figure stays and ticks the next one takes, how many the last card waits for, and how far towards you a card is thrown on the way
+const HOLD = 120, MOVE = 124, LAG = 66, THROW = 1400; // ticks a figure stays and ticks the next one takes, how many the last card waits for, and how far towards you a card is thrown on the way
 const WIDE = 14 * 64, TALL = 20 * 64, FACE = 232, SIDES = 12; // half a card each way, how much of it is inside the dark edge, 256ths, and the corners it is drawn with
 const MANY = [8, 16, 30, 45, 60], FEW = 30, MOST = 60; // cards, at each stop of the second knob. With more than FEW a picture is made over two frames
 const ORDER = [0, 1, 2, 3, 3, 4]; // the spread comes twice, so it is turned over where it lies
@@ -274,7 +274,8 @@ function show(s, i) { // paints card i
   if (i + 1 < many) { const p = o + DEEP, dx = Math.abs(card[p] - card[o]), dy = Math.abs(card[p + 1] - card[o + 1]); gap = Math.max(dx, dy) + (Math.min(dx, dy) >> 1); }
   const clear = Math.min(640, gap - 900);
   if (clear > 150 && outline(s, o, clear * 13 >> 4, clear * 13 >> 4, s.ring, SIDES, face, null)) lay(s, face, paint(set, n, 2 + (u < 32768 ? STOPS - 1 : 0)), null, 0);
-  const rim = Math.min(170, gap * 270 >> 8) * clip(16384 - card[o + 9] * 6, 0, 16384) >> 14; // a dark edge, as far as there is room for one
+  const r = c >> 16, g = (c >> 8) & 255, b = c & 255, glow = (r * r * 14 + g * g * 46 + b * b * 5) >> 16; // how bright it is to the eye, up to 64
+  const rim = Math.min(170, gap * 270 >> 8) * clip(16384 - card[o + 9] * 6, Math.min(16384, div(60000, glow + 4)), 16384) >> 14; // a dark edge, as far as there is room for one, and in the air only as dark as does not flicker
   if (outline(s, o, WIDE, TALL, s.shape, s.sides, whole, face)) lay(s, whole, mix(c, times(along, 64), rim), face, c);
 }
 function finish(s) { // the shadows, and the wall with its next colour spreading out from behind the cards

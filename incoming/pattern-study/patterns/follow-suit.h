@@ -37,7 +37,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, Q_ = 16384, CX = 32 * 64, CY = 64 * 64, EYE = 190 * 64;  // a tick is in microseconds, 60 a second; a quarter turn, which is also 1 in the tables; the middle of the panel and how far off the eye is, 64ths of an LED
-constexpr int32_t HOLD = 120, MOVE = 124, LAG = 66, THROW = 1700;  // ticks a figure stays and ticks the next one takes, how many the last card waits for, and how far towards you a card is thrown on the way
+constexpr int32_t HOLD = 120, MOVE = 124, LAG = 66, THROW = 1400;  // ticks a figure stays and ticks the next one takes, how many the last card waits for, and how far towards you a card is thrown on the way
 constexpr int32_t WIDE = 14 * 64, TALL = 20 * 64, FACE = 232, SIDES = 12;  // half a card each way, how much of it is inside the dark edge, 256ths, and the corners it is drawn with
 constexpr int32_t MANY[5] = {8, 16, 30, 45, 60}, FEW = 30, MOST = 60;  // cards, at each stop of the second knob. With more than FEW a picture is made over two frames
 constexpr int32_t ORDER[6] = {0, 1, 2, 3, 3, 4};  // the spread comes twice, so it is turned over where it lies
@@ -329,7 +329,8 @@ static void show(int32_t i) {  // paints card i
   if (i + 1 < many) { const int32_t dx = mag(card[i + 1].x - o.x), dy = mag(card[i + 1].y - o.y); gap = most_(dx, dy) + (least(dx, dy) >> 1); }
   const int32_t clear = least(640, gap - 900);
   if (clear > 150 && outline(o, (clear * 13) >> 4, (clear * 13) >> 4, ring, SIDES, face, nullptr)) lay(face, paint(set, n, 2 + (u < 32768 ? STOPS - 1 : 0)), nullptr, 0);
-  const int32_t rim = (least(170, gap * 270 >> 8) * clip(16384 - o.up * 6, 0, 16384)) >> 14;  // a dark edge, as far as there is room for one
+  const int32_t r = (int32_t)(c >> 16), g = (int32_t)((c >> 8) & 255), b = (int32_t)(c & 255), glow = (r * r * 14 + g * g * 46 + b * b * 5) >> 16;  // how bright it is to the eye, up to 64
+  const int32_t rim = (least(170, gap * 270 >> 8) * clip(16384 - o.up * 6, least(16384, 60000 / (glow + 4)), 16384)) >> 14;  // a dark edge, as far as there is room for one, and in the air only as dark as does not flicker
   if (outline(o, WIDE, TALL, shape, sides, whole, &face)) lay(whole, mix(c, times(along, 64), rim), &face, c);
 }
 static void finish() {  // the shadows, and the wall with its next colour spreading out from behind the cards
