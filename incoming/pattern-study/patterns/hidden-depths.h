@@ -9,10 +9,10 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. About 8.1 ms a frame as it opens and 8.6 with every knob up, by a PC's
-// clock beside Origin's. A picture is made over two frames, over three when a lot
-// of columns are in it, so a new one comes 20 to 30 times a second. A knob that
-// changes the petals has the flower drawn again, and those frames take about 30 ms.
+// Cost. About 8 ms a frame at any setting, by a PC's clock beside Origin's. A
+// picture is made over two frames, over three when a lot of columns are in it, so a
+// new one comes 20 to 30 times a second. A knob that changes the petals has the
+// flower drawn again, and those frames take about 30 ms.
 //
 // Only the knobs are floats, and libm is never called. setup() takes 264 KB from
 // PFMem in twelve pieces, most of it for what each spoke meets and for which column
@@ -71,7 +71,7 @@ static uint8_t* SEEN = nullptr;  // which of them each LED along a spoke sees, 1
 static uint32_t* px_ = nullptr;  // the picture that is being made
 static uint32_t* hue = nullptr;  // the shades of each flower, and of the paint that is on its way up it
 static uint32_t SIDE_[12 * 64], FACE_[12 * 16], row_[W_], ground = 0;
-static int32_t RX[160], RY[160], RF[160], MET[50], *ON = nullptr;  // the edge of the flower, point by point, and what each line has met of it
+static int32_t RX[160], RY[160], RF[160], MET[50], *ON = nullptr;  // points round the edge of the flower, with what each line has met of it
 static int32_t left_[W_], INV[W_], drawn = -1, n_ = 0, shown_ = 0, vx = 0, vy = 0, z_ = 0, wind = 0;
 static int32_t stage = 0, cut = 0, work = 0;
 static uint32_t seed = 0;

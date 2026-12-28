@@ -77,7 +77,7 @@ const spoke = (x, y) => (Math.abs(x) > Math.abs(y) ? (x > 0 ? KX : 3 * KX + 2 * 
 
 const FAR = ints(59 * 59), TURN = ints(59 * 59); // how far a cell of the drawn flower is from the middle, and at what angle, for a quarter of it
 const REACH = ints(256), SLOPE = ints(256), FALL = ints(256); // round one petal: how far it reaches, which way its edge faces and how much nearer the edge is than it looks along the ray
-const RX = ints(160), RY = ints(160), RF = ints(160), MET = ints(50), ON = ints(50 * 24); // the edge of the flower, point by point, and what each line has met of it
+const RX = ints(160), RY = ints(160), RF = ints(160), MET = ints(50), ON = ints(50 * 24); // points round the edge of the flower, with what each line has met of it
 const NO = 9999, CELLS = 3200;
 function bloom(s) { // draw the flower they all have, when a knob has changed it
   const n = s.petals, deep = (108 * (256 - s.shut)) >> 8, twist = s.k[2] & ~7, bend = twist * 940, now = n * 1048576 + s.shut * 1024 + twist;
