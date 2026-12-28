@@ -1,26 +1,26 @@
 // ===== Patternflow pattern =====
 // Title:   Near Field
 // Family:  nearfield
-// Idea:    Light through a plate of square holes, caught on a screen that leans away from it. A little way off the holes blur into nothing, and at one distance they stand there again, whole, with no lens. Short of it they come twice as close, or three times, or five, so that one leaning screen holds every one of those distances at once, and it moves away
+// Idea:    Light through a plate of slits, caught on a screen that leans into it and never stops turning. A little way off the slits spread into fans and cross, and at one distance they stand there again, thin and white, with no lens and black between them. Short of it they come twice as close, or three times, or five, and a leaning screen holds every one of those distances at once
 // Author:  patternflow-lab
 // Date:    2026-12-28
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 755; the self images of a grating (Henry Fox Talbot, 1836, and Lord Rayleigh's sum for them, 1881, both from memory), for a grating that runs two ways, on a screen that is not square to the light
+// Lineage: original, pattern round 755; the self images of a grating (Henry Fox Talbot, 1836, and Lord Rayleigh's sum for them, 1881, both from memory), for a grating that can run two ways, on a screen that is not square to the light
 // Round:   755
 // ===============================
 // @matrix 64x128
-// @knobs Lean=-1..1, Hole=0..4, Swell=-1..1, Tint=0..1
+// @knobs Lean=-1..1, Hole=0..4, Cross=0..1, Tint=0..1
 // Buttons: K1 tap sends a ring out across the screen, and past it every light stands where the dark was
 //
 // Knob 1: how far the screen leans. Upright, it is all at one distance and the whole of it does one thing. Leaning, it runs through distance after distance, a band to each
-// Knob 2: how wide the holes are. Pinholes throw long fans and leave deep dark, wide ones fill the screen with squares
-// Knob 3: how fast the light spreads after the holes. At one end it does not, and every square is one size. At the other the far side of the screen has squares five times the near side's
+// Knob 2: how wide the holes are. Narrow ones throw long fine fans, wide ones broad bands with hard edges
+// Knob 3: how far the slits are cut up into holes. At one end they are nearly whole and throw one fan of lines, at the other they are square holes and a second fan crosses the first, and the lines break into a net of points
 // Knob 4: the light. Emerald and gold, sea blue and mint, violet and coral, ember, bone
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, Q = 128, ROW = 34; // the table's steps over a quarter of the way to the next image, its row, half a square and a bit
 const FINE = [5, 8, 12, 17]; // how many overtones of the grating are kept. A square of a few LEDs can hold only a few
-const WIDE = [2900, 4200, 6000, 10000, 18000]; // the hole as a share of the square, 65536 is all of it
+const WIDE = [2600, 4000, 5800, 8400, 11500]; // the hole as a share of the square, 65536 is all of it
 const INK = [ // from the first glow to the light of an image
   0, 52, 80, 0, 164, 180, 255, 178, 88, 255, 246, 225,
   10, 14, 90, 70, 40, 230, 255, 110, 90, 255, 240, 200,
@@ -28,7 +28,7 @@ const INK = [ // from the first glow to the light of an image
   0, 26, 80, 0, 110, 210, 70, 235, 225, 245, 255, 240,
   30, 32, 40, 110, 120, 140, 215, 225, 235, 255, 255, 255,
 ];
-const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
+const LOW = [-256, 0, 0, 0], HIGH = [256, 1024, 256, 256];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const ints = (n) => new Int32Array(n);
@@ -83,14 +83,14 @@ export function draw(display, params) {
   for (let m = 0; m < 4; m++) if (s.hole[m] !== hole) { const was = s.hole[m]; s.hole[m] = hole, wave(s, m, hole); if (was >= 0) break; } // one of the four a frame, while the knob turns
   // Which way the holes run, which way the screen leans, and how far off the middle of it is
   const a = turn(s, 28) + 4400, c = sine(s, a + 16384), n = sine(s, a), b = turn(s, 450) + ((sine(s, turn(s, 1290)) * 5000) >> 14), wy = sine(s, b + 16384), wx = sine(s, b);
-  const lean = 150 + ((s.k[0] * (s.k[0] < 0 ? 100 : 200)) >> 8), swell = (300 * (256 + s.k[2])) >> 8, far = s.far + ((sine(s, turn(s, 950)) * 4600) >> 14), slide = turn(s, 300), bow = turn(s, 520);
+  const lean = 136 + ((s.k[0] * (s.k[0] < 0 ? 90 : 190)) >> 8), swell = 270, whole = 224 - ((s.k[2] * 224) >> 8), far = s.far + ((sine(s, turn(s, 950)) * 4600) >> 14), slide = turn(s, 300), bow = turn(s, 520);
   // A tap: a ring that leaves half a length behind it
   const t = s.ring, R = (t * 22) >> 8, wide = 36, over = Math.max(1, 2 * R * wide + 600);
   for (let y = 0; y < H; y++) {
-    const Y = 2 * y - 127, U0 = Y * n, V0 = Y * c, W0 = Y * wy, size = (x) => 4096 + ((((2 * x - 63) * wx + W0) >> 7) * swell >> 12); // 256 is an LED, and 4096 is a square of 34 LEDs
-    let r = div(31580160, size(0)) << 1, step = 0;
+    const Y = 2 * y - 127, U0 = Y * n, V0 = Y * c, W0 = Y * wy, size = (x) => 4096 + ((((2 * x - 63) * wx + W0) >> 7) * swell >> 12); // 256 is an LED, and 4096 is a square of 40 LEDs
+    let r = div(26843136, size(0)) << 1, step = 0;
     for (let x = 0; x < W; x++, r += step) {
-      if (!(x & 7)) step = ((div(31580160, size(x + 8)) << 1) - r) >> 3; // a divide every eight LEDs, and a straight line from one to the next
+      if (!(x & 7)) step = ((div(26843136, size(x + 8)) << 1) - r) >> 3; // a divide every eight LEDs, and a straight line from one to the next
       const X = 2 * x - 63, w = (X * wx + W0) >> 7, p = 4096 + ((w * swell) >> 12);
       let dim = 256, z = far + ((w * lean) >> 8) + ((s.sin[((bow + X * 230 + Y * 160) >> 6) & 1023] * 2600) >> 14);
       if (t) { const dx = x - s.cx, dy = y - s.cy, f = clip(div((R * R - dx * dx - dy * dy) * 256, over) + 128, 0, 256); z += (f * f * (768 - 2 * f)) >> 9, dim -= (f * (256 - f) * 5) >> 9; }
@@ -99,11 +99,12 @@ export function draw(display, params) {
       const back = -((z >> 14) & 1), half = ((z >> 15) ^ back) << 15;
       z = ((z & 16383) ^ back) - back + (back & 16384);
       u = Math.abs(((u ^ half) << 16) >> 16), v = Math.abs(((v ^ half) << 16) >> 16);
-      const m = clip(((p * 9) >> 5) - 355, 0, 767), k = m >> 8, g = clip((m & 255) * 4 - 384, 0, 256), zf = z & 127, at = (z >> 7) * ROW; // most of the way from one table to the next is all the one or all the other
+      const m = clip(((p * 85) >> 8) - 355, 0, 767), k = m >> 8, g = clip((m & 255) * 4 - 384, 0, 256), zf = z & 127, at = (z >> 7) * ROW; // most of the way from one table to the next is all the one or all the other
       const get = (T, a) => { const i = at + (a >> 10), f = (a & 1023) >> 3, p = (T[i] << 7) + (T[i + 1] - T[i]) * f, q = (T[i + ROW] << 7) + (T[i + ROW + 1] - T[i + ROW]) * f; return ((p << 7) + (q - p) * zf) >> 14; };
-      let l = g < 256 ? get(s.field[k], u) * get(s.field[k], v) : 0;
-      if (g) l = (l * (256 - g) + get(s.field[k + 1], u) * get(s.field[k + 1], v) * g) >> 8;
-      if (dim < 256) l = (l * dim) >> 8;
+      let i = g < 256 ? get(s.field[k], u) : 0, j = g < 256 ? get(s.field[k], v) : 0;
+      if (g) i = (i * (256 - g) + get(s.field[k + 1], u) * g) >> 8, j = (j * (256 - g) + get(s.field[k + 1], v) * g) >> 8;
+      let l = i * ((j * (256 - whole) + (whole << 6)) >> 8); // along a slit the light goes through as it came
+      l = (l * (dim - ((z * dim * 3) >> 17))) >> 8; // brightest where an image stands, and deeper blue the further it is from one
       const q = s.tint[Math.min(511, l >> 5)];
       display.setPixel(x, y, q & 255, (q >> 8) & 255, q >> 16);
     }
