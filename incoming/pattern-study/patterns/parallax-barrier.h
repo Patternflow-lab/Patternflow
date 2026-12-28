@@ -42,7 +42,7 @@ constexpr uint8_t LAMP[60] = {  // for each pair and each lamp, what a narrow sl
   196, 0, 70, 255, 40, 124, 0, 96, 60, 0, 196, 120,
   92, 89, 83, 166, 160, 150, 92, 89, 83, 166, 160, 150,
 };
-constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256}, AGES[3] = {54, 196, 160}, LIFT[3] = {60, 256, 140};  // and of 256, how far along the first sheets are, and how far each lifts off
+constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256}, AGES[3] = {40, 100, 170}, LIFT[3] = {60, 256, 140};  // and of 256, how far along the first sheets are, and how far each lifts off
 
 float turnK = 0.0f, slitsK = 2.0f, viewK = 0.0f, lampsK = 0.06f;  // where the Lab opens them
 
@@ -53,7 +53,7 @@ static Sheet sheet[N_];
 static int32_t sine[257], far_[768], sum[W_ * 3], pair_[12], edge[MOST * 2 + 1], from_[MOST], to_[MOST], mid[MOST];
 static uint8_t under[MOST];
 static uint32_t dice = 0;
-static int32_t k_[4], lit_ = -1, us = 0, clock_ = 0, tap = 0, open_ = 256;
+static int32_t k_[4], want[4], lit_ = -1, us = 0, clock_ = 0, tap = 0, open_ = 256;
 static bool first = true, owe = false;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -65,15 +65,16 @@ static inline int32_t some(int32_t n) { return (draw16() * n) >> 16; }
 static inline int32_t wave(int32_t a) { const int32_t i = (a >> 8) & 255, z = sine[i]; return z + (((sine[i + 1] - z) * (a & 255)) >> 8); }  // 16384 for one
 static inline int32_t ease(int32_t u) { const int32_t v = clip(u, 0, 512); return (v * v * (1536 - 2 * v)) >> 12; }  // 32768 for one
 static inline int32_t turn(int32_t a) { return ((a + HALF_) & 65535) - HALF_; }
+static inline int32_t many(int32_t w) { return w < 512 ? 640 + ((w * 5) >> 2) : 1280 + (((w - 512) * 11) >> 1); }  // 256 to a slit
 
 static void place(int32_t i) {  // two big sheets, which leave a line whole at either side, and a small one
   Sheet& s = sheet[i];
   const bool big = !(i & 1);
   const int32_t w = big ? 28 + some(19) : 14 + some(27);
-  const int32_t h = big ? 6 + some(6) : 3 + some(7), rim = big ? 8 : 0;
+  const int32_t h = big ? 6 + some(6) : 3 + some(7), rim = big ? 4 : 0;
   s.x0 = rim + some(W_ + 1 - w - 2 * rim), s.x1 = s.x0 + w;
   s.y0 = (big ? 1 + some(15 - h) : some(17 - h)) * 8, s.y1 = s.y0 + h * 8;  // eight LEDs to a course, so that breaks often fall at one height
-  s.life = 150 + some(110), s.age = -some(45);  // five to nine seconds from lined up to lined up, after up to a second and a half of lying still
+  s.life = 120 + some(90), s.age = -some(24);  // four to seven seconds from lined up to lined up, after up to a second of lying still
   s.side = draw16() & 32768 ? 1 : -1, s.off = 5000 + some(9000), s.lean = 154 + some(205);
   if (!(draw16() & 32768)) s.lean = -s.lean;
 }
@@ -89,6 +90,11 @@ static void settle() {  // how far each sheet has slid, how far apart the lamps 
   }
 }
 static void step() {
+  const int32_t both = size(want[1] - k_[1]) > 32 && size(want[2] - k_[2]) > 16 ? 1 : 0, by = (k_[2] < 0 ? 35840 : 10240) / many(k_[1]);  // a knob is caught up with, and however fast K2 and K3 are turned, only so many slits a second go by
+  for (int32_t i = 0; i < 4; i++) {
+    const int32_t d = want[i] - k_[i], s = d / 6, top = i == 1 ? (k_[1] < 512 ? 16 : 4) >> both : i == 2 ? by >> both : 64;
+    k_[i] += clip(s ? s : d > 0 ? 1 : d < 0 ? -1 : 0, -top, top);
+  }
   clock_ = (int32_t)((uint32_t)clock_ + 26u);  // the lamps go once round in eighty-four seconds
   if (tap) {
     tap++;
@@ -119,8 +125,8 @@ void update(float dt, const InputFrame& input) {
   for (int i = 0; i < 4; i++) {
     const float lo = i == 0 || i == 2 ? -1.0f : 0.0f, hi = i == 1 ? 4.0f : 1.0f;
     PFParams::apply(input, i, knob[i], lo, hi, (hi - lo) / 48.0f);
-    const int32_t w = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), LOW_[i], HIGH_[i]), d = w - k_[i], s = d / 6;
-    k_[i] = first ? w : k_[i] + (s ? s : d > 0 ? 1 : d < 0 ? -1 : 0);
+    want[i] = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), LOW_[i], HIGH_[i]);
+    if (first) k_[i] = want[i];
   }
   first = false;
   if (input.btnPressed[0]) { if (tap) owe = true; else tap = 1; }
@@ -135,16 +141,16 @@ static void light() {
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (k_[3] != lit_) lit_ = k_[3], light();
-  const int32_t w = k_[1], n = w < 512 ? 3 + ((w * 5 + 256) >> 9) : 8 + (((w - 512) * 8 + 256) >> 9);
+  const int32_t n = many(k_[1]), m = (n + 255) >> 8;
   const int32_t a = ((k_[2] * 440) >> 8) - (((256 - size(k_[2])) * 250) >> 8) + ((wave((int32_t)((uint32_t)clock_ * 2u)) * 200) >> 14);
-  for (int32_t j = 0; j <= n * 2; j++) {  // the sheet from an angle, a line and the bar beside it getting smaller with how far off they are, in 1024ths of an LED
-    const int32_t u = j * 1024 / n - 1024;
+  for (int32_t j = 0; j <= m * 2; j++) {  // the sheet from an angle, a line and the bar beside it getting smaller with how far off they are, in 1024ths of an LED, and what does not fit is squeezed against the left
+    const int32_t u = most(-1024, 1024 - j * 262144 / n);
     edge[j] = 32768 + (u + a) * 32768 / (1024 + ((a * u) >> 10));
   }
-  for (int32_t j = 0; j < n; j++) {  // whole LEDs, and every line goes over to the next at a moment of its own
-    const int32_t wide = (edge[j * 2 + 2] - edge[j * 2]) >> 2, odd = (j * 397 + 200) & 1023, at = (j * 2 + 1) * 32;
-    from_[j] = (edge[j * 2] + wide + odd) >> 10, to_[j] = most(from_[j] + 1, (edge[j * 2 + 2] - wide + odd) >> 10), mid[j] = edge[j * 2 + 1] >> 10, under[j] = 0;
-    for (int32_t i = 0; i < N_; i++) if (at >= sheet[i].x0 * n && at < sheet[i].x1 * n) under[j] |= 1 << i;  // a slit is under a sheet or it is not
+  for (int32_t j = 0; j < m; j++) {  // whole LEDs, and every line goes over to the next at a moment of its own
+    const int32_t wide = (edge[j * 2] - edge[j * 2 + 2]) >> 2, odd = (j * 397 + 200) & 1023, at = most(0, 2048 - (j * 2 + 1) * 262144 / n) >> 5;
+    from_[j] = (edge[j * 2 + 2] + wide + odd) >> 10, to_[j] = most(from_[j] + 1, (edge[j * 2] - wide + odd) >> 10), mid[j] = edge[j * 2 + 1] >> 10, under[j] = 0;
+    for (int32_t i = 0; i < N_; i++) if (at >= sheet[i].x0 && at < sheet[i].x1) under[j] |= 1 << i;  // a slit is under a sheet or it is not
   }
   const int32_t c = wave((int32_t)((uint32_t)clock_ + 16384u)), q = wave(clock_), r = 34 + (wave(clock_ >> 2) >> 11), lx = (c * 17) >> 14, ly = (q * r) >> 14;  // the lamps go round the middle of the panel, across from each other
   for (int32_t y = 0; y < H_; y++) {
@@ -156,7 +162,7 @@ void draw() {
       const int32_t at = s.slip + s.tilt * ((y * 2 - s.y0 - s.y1) >> 1);
       any |= 1 << i, row[i][0] = turn(at - s.apart), row[i][1] = turn(at + s.apart);
     }
-    for (int32_t j = 0; j < n; j++) {
+    for (int32_t j = 0; j < m; j++) {
       const int32_t x0 = from_[j], x1 = to_[j], on = any & under[j];
       for (int32_t l = 0; l < 2; l++) {
         int32_t lo = 0, hi = HALF_;
