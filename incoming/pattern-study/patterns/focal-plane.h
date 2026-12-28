@@ -36,17 +36,17 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, STEP = 16667;  // sixty steps a second. An LED is 256
-constexpr int32_t FAR_[5] = {492, 4500, 8356, 13800, 20000}, SWELL[5] = {3072, 3072, 3072, 2300, 1100};  // K1's five stops, how far off the middle of the sheet is, 4096 for one focal length, and how high the swell goes, 4096 for the whole of that
-constexpr int32_t RIM[5] = {-4096, -900, 2458, 1200, 0}, BASE_[5] = {4096, 4096, 4096, 3400, 2600}, FOLD[5] = {0, 0, 0, 128, 288};  // K2's, how much stronger a lens is at its rim than in its middle, how strong it is there, and how far it is folded
-constexpr int32_t ROUND_[5] = {1200, 440, 850, 1500, 2700}, SADDLE[5] = {-1200, 440, 850, 1500, 2700}, LINE_[5] = {256, 256, 230, 128, 0};  // K3's, how the light is bent across and down, and how much of it is straight
-constexpr int32_t WIDE[5] = {25856, 17152, 11264, 6656, 4608}, TALL[5] = {4608, 8704, 15360, 26624, 46080};  // K4's
-constexpr int32_t ACROSS = 200, ALONG = 360, BOW = 102;  // the lens is stronger along than across, 256 for as strong as K1 says, and its rows are a little bowed
+constexpr int32_t FAR_[5] = {492, 4300, 8356, 14200, 20000}, SWELL[5] = {3072, 3400, 3072, 1700, 900};  // K1's five stops, how far off the middle of the sheet is, 4096 for one focal length, and how high the swell goes, 4096 for the whole of that
+constexpr int32_t RIM[5] = {-4096, -1900, 2458, 600, 0}, BASE_[5] = {4096, 4096, 4096, 3000, 3200}, FOLD[5] = {0, 0, 0, 180, 288};  // K2's, how much stronger a lens is at its rim than in its middle, how strong it is there, and how far it is folded
+constexpr int32_t ROUND_[5] = {1200, 440, 850, 1500, 2100}, SADDLE[5] = {-1200, 440, 850, 1500, 2100}, LINE_[5] = {256, 256, 220, 60, -160};  // K3's, how the light is bent across and down, and how much of it is straight
+constexpr int32_t WIDE[5] = {25856, 17152, 11264, 6656, 4608}, TALL[5] = {4608, 8704, 15360, 26624, 46080}, TILT[5] = {-1800, 900, 3650, 5600, 6800}, ALONG[5] = {360, 360, 360, 300, 220};  // K4's, how wide and tall a lens is, how far round the sheet is, and how strong a lens is along, 256 for as strong as K1 says
+constexpr int32_t ACROSS = 200, BOW = 102;  // how strong it is across, and how its rows are bowed
 constexpr int32_t NEXT_ = 11474, ABOVE = 17732, BRICK = 26214;  // how far on the swell is one lens over and one lens down, 65536 to a turn, and how far each file is set down from the last, 65536 for a whole lens
 constexpr int32_t PITCH = 745, DRIFT = 5368709, SLIDE = 170;  // one over 88 LEDs, from one light to the next, and how fast the light goes and the sheet
-constexpr int32_t LEAN = 3650, SWAY = 1500, OFF_ = 8192, TURN = 1600;  // how far round the sheet is, how far it sways, and how far round from that the light is and sways
+constexpr int32_t SWAY = 1500, OFF_ = 11842, TURN = 1600;  // how far the sheet sways, and how far round the light is and sways from that
 constexpr int32_t DARK = 130, SHADE = 160, WARM = 2458, COLD = 8192;  // how much of 256 a picture loses that is too fine, and a lens in focus on its lower side, how far off a lens begins to be cold, and how much farther it is all cold
 constexpr int32_t DOWN_ = 20, HELD = 50, UP_ = 130;  // a tap, in steps
-constexpr int32_t NEAR_[18] = {0, 0, 0, 24, 8, 4, 110, 40, 14, 220, 110, 50, 255, 200, 150, 255, 248, 238}, DEEP[18] = {0, 0, 0, 0, 8, 34, 0, 50, 120, 30, 130, 220, 150, 215, 255, 245, 252, 255};  // the light, from none to all, in a lens that touches and in one far off
+constexpr int32_t NEAR_[18] = {0, 0, 0, 48, 15, 6, 110, 40, 14, 220, 110, 50, 255, 200, 150, 255, 248, 238}, DEEP[18] = {0, 0, 0, 0, 15, 58, 0, 50, 120, 30, 130, 220, 150, 215, 255, 245, 252, 255};  // the light, from none to all, in a lens that touches and in one far off
 constexpr int32_t LOW_[4] = {-256, 0, -256, -256}, HIGH_[4] = {256, 1024, 768, 256};
 
 float liftK = 0.0f, edgeK = 2.0f, curlK = 0.0f, shapeK = 0.06f;  // where the Lab opens them
@@ -78,7 +78,7 @@ void setup() {
   for (int32_t i = 1; i < 1025; i++) one_[i] = 4194304u / (uint32_t)i;
   for (int32_t n = 0; n < 2049; n++) {  // two lights, a short rise and a long fall each, added up so that any stretch of them is one subtraction
     const int32_t i = (n + 512) & 1023, z = 1024 - i;
-    sum[n + 1] = sum[n] + (i < 24 ? i * 511 / 24 : z * (z + 480) / 2896);
+    sum[n + 1] = sum[n] + (i < 24 ? i * 511 / 24 : z * (z + 1000) / 3913);
   }
   for (int32_t i = 0; i < 512; i++) {  // from no light to all of it
     const int32_t v = i * 5, j = (v >> 9) * 3, g = v & 511;
@@ -89,10 +89,10 @@ void setup() {
   }
   us_ = 0, slid = 0, age = 0, first = true, ask = false;
   for (int32_t i = 0; i < 4; i++) k_[i] = 0;
-  swell_ = (int32_t)(esp_random() >> 16);
+  swell_ = 45056 + (int32_t)(esp_random() >> 19);  // it opens with a large lens lying low in the middle and the light just come up in it
   way_ = (int32_t)(esp_random() >> 16);
   lean_ = (int32_t)(esp_random() >> 16);
-  ph = (esp_random() >> 16) << 16;
+  ph = (38200u + (esp_random() >> 19)) << 16;
 }
 
 static void step(const int32_t* want) {
@@ -119,7 +119,7 @@ void update(float dt, const InputFrame& input) {
 }
 
 // Whatever does not change over the panel in one frame
-static int32_t far, high, rim, base, fold, cx, cy, wide, tall, iw, ih, cr, sr, ax, ay, fine;
+static int32_t far, high, rim, base, fold, cx, cy, wide, tall, iw, ih, strong, cr, sr, ax, ay, fine;
 // One lens, or a quarter of one where they are folded, and how far off it is
 struct Lens { uint32_t name, u, v; int32_t sx, sy, d, near, cold, focus; };
 // Through a lens at a corner of the grid: where on the light it looks, and in one number how much of the light it takes in to either side and how bright that is
@@ -163,7 +163,7 @@ static const Look* look(uint32_t name, int32_t nx, int32_t ny) {
   const int32_t d = now.d, px = nx * 1024 - 8064, py = ny * 1024 - 16256;
   const int32_t X = (int32_t)(cu[ny & 1][nx] - now.u), Y = (int32_t)(cv[ny & 1][nx] - now.v), X2 = ((X >> 2) * (X >> 2)) >> 11, Y2 = ((Y >> 2) * (Y >> 2)) >> 11, r = X2 + Y2;  // 32768 from its middle to its rim
   const int32_t m = (d * (base + ((rim * (rim < 0 ? r - (((X2 >> 3) * (Y2 >> 3)) >> 9) : r - ((((r >> 2) * (r >> 2)) >> 11) * 205 >> 10))) >> 15))) >> 12;
-  const int32_t mx = (m * ACROSS) >> 8, my = (m * ALONG) >> 8, bx = X + (((2 * now.sx * X - 32768 - X) * fold) >> 8), by = Y + (((2 * now.sy * Y - 32768 - Y) * fold) >> 8);
+  const int32_t mx = (m * ACROSS) >> 8, my = (m * strong) >> 8, bx = X + (((2 * now.sx * X - 32768 - X) * fold) >> 8), by = Y + (((2 * now.sy * Y - 32768 - Y) * fold) >> 8);
   const int32_t fx = (((bx * wide) >> 18) * (mx >> 2)) >> 12, fy = (((by * tall) >> 18) * (my >> 2)) >> 12;
   const int32_t ux = px - ((fx * cr - fy * sr) >> 10), uy = py - ((fx * sr + fy * cr) >> 10), vx = ux >> 4, vy = uy >> 4;
   const int32_t g = least(65535, size((ax >> 8) + ((cx * vx) >> 11)) + size((ay >> 8) + ((cy * vy) >> 11)));
@@ -194,9 +194,9 @@ static inline void dot(int32_t x, int32_t y, uint32_t at, uint32_t take, uint32_
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t k1 = k_[0] + 256, k2 = k_[1], k3 = k_[2] + 256, k4 = k_[3] + 256, line = pick(LINE_, k3, 8) * PITCH, lean = LEAN + ((wave(lean_) * SWAY) >> 14), way = lean + OFF_ + ((wave(way_) * TURN) >> 14);
+  const int32_t k1 = k_[0] + 256, k2 = k_[1], k3 = k_[2] + 256, k4 = k_[3] + 256, line = pick(LINE_, k3, 8) * PITCH, sway = (wave(lean_) * SWAY) >> 14, lean = pick(TILT, k4, 7) + sway, way = OFF_ + sway + ((wave(way_) * TURN) >> 14);
   far = pick(FAR_, k1, 7), high = pick(SWELL, k1, 7), rim = pick(RIM, k2, 8), base = pick(BASE_, k2, 8), fold = pick(FOLD, k2, 8);
-  cx = pick(ROUND_, k3, 8), cy = pick(SADDLE, k3, 8), wide = pick(WIDE, k4, 7), tall = pick(TALL, k4, 7), iw = many(wide), ih = many(tall);
+  cx = pick(ROUND_, k3, 8), cy = pick(SADDLE, k3, 8), wide = pick(WIDE, k4, 7), tall = pick(TALL, k4, 7), iw = many(wide), ih = many(tall), strong = pick(ALONG, k4, 7);
   cr = wave(lean + 16384), sr = wave(lean), ax = (line * (wave(way + 16384) >> 2)) >> 12, ay = (line * (wave(way) >> 2)) >> 12;
   fine = (40263680 / most(far, 6000)) >> 5;
   const uint32_t side = fold ? 32768 : 65536;
