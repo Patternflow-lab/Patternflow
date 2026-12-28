@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Address Lines
 // Family:  addressing
-// Idea:    A panel finds an LED by thirteen wires, six for the column and seven for the row, and each wire halves what the one before it left. One soft light is sent to the panel with the wires plugged in out of order. No LED is lost and none is lit twice, but the light arrives in blocks, and in the blocks smaller blocks. Every second or so two wires change places, and all the blocks of that size cross over to where the other ones were. Now and then the wires come right by themselves and the light lies there whole
+// Idea:    A panel finds an LED by thirteen wires, six for the column and seven for the row, and each wire halves what the one before it left. One broad light with a thin line across it is sent to the panel with the wires plugged in out of order. No LED is lost and none is lit twice, but the light arrives in blocks, and in the blocks smaller blocks. Every two seconds or so two wires change places, and all the blocks of that size cross over to where the other ones were. The line shows what was cut from what. Now and then the wires come right by themselves and the light lies there whole
 // Author:  patternflow-lab
 // Date:    2026-12-28
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -13,21 +13,21 @@
 // Buttons: K1 tap plugs every wire back where it belongs, a few at a time, and lets them stray again. When the light is already whole it scatters it
 //
 // Knob 1: how far the wires stray from their own sockets. All the way down the light is whole and only drifts, all the way up it is in pieces everywhere
-// Knob 2: the smallest block. All the way down only wires that move sixteen LEDs or more are touched, all the way up the cut goes down to single LEDs
+// Knob 2: the smallest block. All the way down only halves and quarters of the panel are touched, all the way up the cut goes down to two LEDs
 // Knob 3: which wires. All the way down only the column's, so the light stands in upright slats, all the way up only the row's, so it lies in level ones
 // Knob 4: the light
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, N = W * H, B = 13; // sockets 0 to 5 are worth 1 to 32 columns, 6 to 12 are worth 1 to 64 rows
 const INK = [ // seven steps of light each, from none
-  0, 0, 0, 6, 24, 18, 14, 60, 42, 52, 104, 66, 150, 160, 120, 236, 222, 190, 255, 252, 242,
-  0, 0, 0, 26, 10, 40, 70, 26, 86, 136, 66, 110, 206, 140, 144, 246, 216, 200, 255, 250, 242,
+  0, 0, 0, 5, 24, 30, 14, 56, 62, 104, 80, 78, 190, 122, 98, 242, 204, 172, 255, 249, 238,
   0, 0, 0, 8, 18, 40, 18, 46, 86, 62, 74, 100, 176, 112, 78, 246, 198, 140, 255, 248, 230,
-  0, 0, 0, 26, 20, 8, 78, 60, 20, 154, 122, 44, 222, 186, 86, 248, 230, 168, 255, 250, 234,
+  0, 0, 0, 24, 11, 36, 60, 28, 78, 112, 72, 74, 180, 142, 74, 240, 214, 142, 255, 250, 232,
+  0, 0, 0, 30, 11, 14, 76, 30, 34, 106, 78, 88, 138, 148, 172, 214, 226, 238, 255, 252, 248,
   0, 0, 0, 16, 15, 18, 48, 46, 52, 104, 100, 104, 174, 168, 162, 234, 224, 206, 255, 252, 244,
 ];
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
-const ROOM = [42, 30, 20, 12, 6]; // how far out of order the wires can get when the smallest may not be touched
+const LOWS = [5, 4, 3, 2, 1], ROOM = [0, 30, 20, 12, 6, 4]; // the smallest wire that may be touched, and how far out of order they can all get then
 const PAIR = []; // the changes of place there are: a socket with the next one in size, along a row, down a column, or from one to the other
 for (let i = 0; i < 12; i++) if (i !== 5) PAIR.push(i, i + 1);
 for (let i = 0; i < 6; i++) PAIR.push(i, i + 6, i, i + 7);
@@ -50,41 +50,49 @@ export function setup(params) {
   for (let i = 0; i < 3; i++) s.turn[i] = next(s, 65536);
   s.turn[3] = 60000; // how far they stray comes and goes, and it opens on the way up
 }
+function aim(s) { // how far out of order they should be, and 0 is home
+  const far = 84 + ((sine(s, s.turn[3]) * 60) >> 14), k = s.k[0];
+  return s.hold || s.call === 1 ? 0 : s.call === 2 ? 150 : k < 0 ? (far * (256 + k)) >> 8 : far + ((230 - far) * k >> 8);
+}
 // How wrong the wires are. Out of order is asked for up to a point, but a wire
 // that K2 or K3 leaves alone has to be in its own socket.
 function wrong(s, r) {
-  const low = 4 - ((s.k[1] + 128) >> 8), g = s.k[2], room = ROOM[low] * 256;
+  const low = LOWS[(s.k[1] + 128) >> 8], g = s.k[2], room = ROOM[low] * 256;
+  const want = aim(s), much = (room * want) >> 8, lean = Math.abs(g), some = (256 - lean) >> 7; // K3 hands out how much of it may be in the row's wires and how much in the column's
   let x = 0, y = 0, over = 0, bad = 0;
   for (let t = 0; t < B; t++) {
     const q = r[t], e = Math.abs(size(q) - size(t)), c = (q < 6) !== (t < 6) ? 1 : 0;
     if (t < 6) x += e; else y += e;
     over += c;
+    bad += Math.max(0, e - 1 - Math.min(2, much >> 10)); // none goes so far that a big light is ground to a chessboard
     if (size(t) < low || size(q) < low) bad += e + c;
   }
-  const far = 86 + ((sine(s, s.turn[3]) * 72) >> 14), k = s.k[0], want = s.hold || s.call === 1 ? 0 : s.call === 2 ? 150 : k < 0 ? (far * (256 + k)) >> 8 : far + ((230 - far) * k >> 8);
-  const much = (room * want) >> 8, lean = Math.abs(g), some = (256 - lean) >> 7; // K3 hands out how much of it may be in the row's wires and how much in the column's
   bad += Math.max(0, x - ((much * (256 - g)) >> 17) - some) + Math.max(0, y - ((much * (256 + g)) >> 17) - some) + Math.max(0, over - (Math.max(0, 140 - lean) >> 5));
   return bad * 2048 + Math.max(0, Math.abs((x + y + over) * 256 - much) - Math.min(512, want * 8));
 }
 function swap(r, a, b) { for (let t = 0; t < B; t++) r[t] = r[t] === a ? b : r[t] === b ? a : r[t]; }
 function change(s, r, many) { // the best change of place there is, or one of the best, and then the best of the others that can go along with it
+  const home = !aim(s);
   let used = 0, last = -1;
   for (let m = 0; m < many; m++) {
-    const now = wrong(s, r);
+    const now = wrong(s, r), lost = now > (home ? 0 : 1024);
     let best = 0x7fffffff, n = 0, pick = -1;
-    for (let j = 0; j < PAIR.length; j += 2) {
+    if (!home) for (let j = 0; j < PAIR.length; j += 2) {
       const a = PAIR[j], b = PAIR[j + 1];
       if ((used >> a & 1) || (used >> b & 1)) continue;
       swap(r, a, b);
-      const w = wrong(s, r) + (j === s.last || (j > 21 && a < 3) ? 600 : 0); // the last one is not taken back while there is another, and small blocks seldom go from a row to a column
+      const w = wrong(s, r) + (!lost && (j === s.last || (j > 21 && a < 4)) ? 600 : 0); // the last one is not taken back while there is another, and small blocks seldom go from a row to a column
       swap(r, a, b);
-      if (m && w >= now) continue;
+      if ((m || lost) && w >= now) continue;
       if (w < best) best = w, n = 0;
       if (w === best && !next(s, ++n)) pick = j;
     }
-    if (pick < 0) break;
-    last = pick, used |= 1 << PAIR[pick] | 1 << PAIR[pick + 1];
-    swap(r, PAIR[pick], PAIR[pick + 1]);
+    let a = -1, b = -1;
+    if (pick >= 0) a = PAIR[pick], b = PAIR[pick + 1];
+    else if (lost) for (let t = B - 1; t >= 0 && a < 0; t--) if (r[t] !== t && !(used >> t & 1) && !(used >> r[t] & 1)) a = r[t], b = t; // on the way home, or when no small step helps, a wire goes straight back to its own socket
+    if (a < 0) break;
+    last = pick, used |= 1 << a | 1 << b;
+    swap(r, a, b);
   }
   s.last = last;
 }
@@ -104,7 +112,7 @@ export function update(dt, input, params) {
   if (input && input.btnPressed && input.btnPressed[0]) {
     let d = 0;
     for (let t = 0; t < B; t++) d += s.to[t] !== t ? 1 : 0;
-    s.call = d > 2 ? 1 : 2, s.hold = 0;
+    s.call = d ? 1 : 2, s.hold = 0;
   }
   const w = wrong(s, s.to), off = w > (s.call ? 0 : 1024);
   if (s.gone < s.long) {
@@ -143,7 +151,7 @@ export function draw(display, params) {
   const s = params.st, { sum, ink, xu, yu, xv, yv, gu, gv } = s;
   if (s.k[3] !== s.lit) s.lit = s.k[3], dye(s);
   const p = div(s.gone * 4096, s.long), still = s.gone === s.long, along = ease(p), before = ease(Math.min(4096, p * 3 >> 1)), then = ease(Math.max(0, (p * 3 >> 1) - 2048));
-  const dim = 256 - (s.dim * Math.min(256, Math.min(p, 4096 - p) >> 1) * 170 >> 16); // a block that carries fine stripes goes dark while it is on its way, or it would flicker
+  const dim = 256 - (s.dim * Math.min(256, Math.min(p, 4096 - p) >> 1) * 248 >> 16); // a block that carries fine stripes goes out on its way and comes up again where it lands, or it would flicker
   xu.fill(0), yu.fill(0), xv.fill(0), yv.fill(0), gu.fill(0), gv.fill(0);
   for (let t = 0; t < B; t++) {
     const a = s.at[t], b = s.to[t], turns = (a < 6) !== (b < 6), e = turns ? before : along, f = turns ? then : along; // a wire that goes from a row to a column takes its blocks along the row a little before it takes them down
@@ -154,7 +162,8 @@ export function draw(display, params) {
   const lean = 563 + (sine(s, s.turn[2]) * 200 >> 14), tall = 410 + (sine(s, s.turn[2] * 2 + 9000) * 110 >> 14);
   if (!still) sum.fill(0);
   for (let v = 0; v < H; v++) for (let u = 0; u < W; u++) {
-    const n = (sine(s, (u - 32) * lean + (v - 64) * tall + s.turn[0] + (sine(s, v * 256 - u * 307 + s.turn[1]) * 13560 >> 14)) + 16384) >> 5, o = 1024 - n, l = ((n * n >> 10) * (204 + (sine(s, u * 2300 + v * 1300 - s.turn[1] * 2) * 46 >> 14)) >> 10) + ((o * o >> 10) * (o * o >> 10) * 72 >> 20);
+    const w = (u - 32) * lean + (v - 64) * tall + s.turn[0] + (sine(s, v * 256 - u * 307 + s.turn[1]) * 13560 >> 14), n = (sine(s, w) + 16384) >> 5; // the broad light
+    const r = 1024 - Math.min(1024, Math.abs(sine(s, (v - 64) * 340 - (u - 32) * 560 + s.turn[1] + (n << 4))) >> 2), l = 24 + ((n * n >> 10) * 155 >> 10) + ((r * r >> 10) * (56 + (n * 100 >> 10)) >> 10); // and the thin line that lies across it
     const x = xu[u] + xv[v], y = yu[u] + yv[v], i = (y >> 12) * W + (x >> 12);
     if (still) { sum[i] = l << 6; continue; }
     const f = (x >> 9) & 7, g = (y >> 9) & 7, m = gu[u] + gv[v] ? l * dim >> 8 : l, a = m * (8 - f), b = m * f;
