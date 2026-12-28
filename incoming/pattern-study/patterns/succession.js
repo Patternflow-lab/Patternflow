@@ -30,7 +30,6 @@ const LIGHT = [ // the face away from the lamp, the two between, and the one tha
 const FOLD = [2, 0, 1, 3], LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256]; // the folds one after the other: 1 has the neighbours on one diagonal, 2 on the other, 3 on both
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
-const root = (v) => Math.floor(Math.sqrt(v));
 const ints = (n) => new Int32Array(n);
 const random = () => Math.floor(Math.random() * 4294967296);
 const sine = (s, a) => s.sin[(a >> 6) & 1023]; // 65536 is a turn
