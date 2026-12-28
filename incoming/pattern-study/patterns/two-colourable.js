@@ -13,7 +13,7 @@
 // Buttons: K1 tap sends one more curve across the panel, and everything it has passed has changed sides
 //
 // Knob 1: how the curves cross. All the way down they lie one behind another and never do, and all the way up they all cross at one place
-// Knob 2: how many curves there are, from two to seven
+// Knob 2: how many curves there are, from two to six
 // Knob 3: how they run. All the way down they are straight as rulers, and all the way up they swing from side to side
 // Knob 4: the two lights. Red and petrol, amber and blue, sea glass and violet, rose and ice, and white alone
 //
@@ -35,7 +35,7 @@ const ease = (v) => (v * v * (768 - 2 * v)) >> 16;
 const turn = (s, rate) => Math.imul(s.ms, rate) >>> 8; // 65536 is a turn. It comes round without a seam
 const sine = (s, a) => { const i = (a >> 6) & 1023, v = s.sin[i]; return v + (((s.sin[(i + 1) & 1023] - v) * (a & 63)) >> 6); }; // 16384 is one
 export function setup(params) {
-  const s = params.st = { acc: 0, ms: 0, k: ints(4), first: 1, lit: -1, hush: 9999, over: 0, taps: 0, sin: ints(1024), seed: ints(32), glow: ints(2048), level: ints(128), one: ints(1024), two: ints(1024), at: ints(MOST), cs: ints(MOST), sn: ints(MOST), sway: ints(MOST), beat: ints(MOST), hour: ints(MOST), power: ints(MOST), d: ints(MOST), go: ints(MOST), knot: ints(MOST * COLS) };
+  const s = params.st = { acc: 0, ms: 0, k: ints(4), first: 1, lit: -1, hush: 9999, over: 0, taps: 0, sin: ints(1024), seed: ints(32), glow: ints(2048), level: ints(128), one: ints(1024), two: ints(1024), at: ints(MOST), cs: ints(MOST), sn: ints(MOST), sway: ints(MOST), beat: ints(MOST), hour: ints(MOST), power: ints(MOST), d: ints(MOST), go: ints(MOST), who: ints(MOST), down: ints(MOST), tilt: ints(MOST), knot: ints(MOST * COLS), next: ints(MOST * COLS), shine: ints(MOST * COLS), soon: ints(MOST * COLS) };
   for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[(1024 - i) & 1023] = -v; }
   for (let i = 0; i < 2048; i++) s.glow[i] = div(4096 * 88, 88 + i); // sixteen to an LED. Half gone five and a half LEDs away
   for (let i = 0; i < 128; i++) { const v = 65536 + i * i * 64; let r = 256; while (r * r < v) r++; s.level[i] = div(65536, r); } // how much nearer a steep curve is than it looks, by its slope in thirty-seconds
@@ -57,12 +57,12 @@ function light(s) {
   for (let i = 0, left = 65536; i < 1024; i++, left -= (left * 7) >> 11) { // the more light there already is, the less one more lamp adds
     const q = ((65536 - left) * 5) >> 6, j = Math.min(4, q >> 10) * 3, h = q - ((j / 3) << 10);
     let a = 0, b = 0;
-    for (let z = 2; z >= 0; z--) a = (a << 8) | ((one(j + z) * (1024 - h) + one(j + 3 + z) * h) >> 10), b = (b << 8) | ((one(18 + j + z) * (1024 - h) + one(21 + j + z) * h) >> 10);
+    for (let z = 2; z >= 0; z--) a = (a << 10) | ((one(j + z) * (1024 - h) + one(j + 3 + z) * h) >> 10), b = (b << 10) | ((one(18 + j + z) * (1024 - h) + one(21 + j + z) * h) >> 10);
     s.one[i] = a, s.two[i] = b;
   }
 }
 function lay(s) { // where the curves are now
-  const cross = s.k[0], near = Math.max(0, -cross), meet = Math.max(0, cross), many = s.k[1] < 512 ? 512 + s.k[1] : 1024 + (((s.k[1] - 512) * 3) >> 1), n = (many + 255) >> 8;
+  const cross = s.k[0], near = Math.max(0, -cross), meet = Math.max(0, cross), many = 512 + s.k[1], n = (many + 255) >> 8;
   const bend = s.k[2] < 0 ? 256 + s.k[2] : 256 + ((s.k[2] * 560) >> 8), base = s.seed[0] + turn(s, 300);
   for (let i = 0; i < n; i++) {
     const spread = i * 25033 - ((i * 25033 + 16384) & ~32767), lean = (sine(s, turn(s, LEAN[i]) + s.seed[1 + i]) * 5200) >> 14; // a golden turn on from the last, and leaning
@@ -70,9 +70,9 @@ function lay(s) { // where the curves are now
     const slid = (sine(s, turn(s, SLIDE[i]) + s.seed[9 + i]) * reach) >> 14, rank = (i * 2 - n + 1) * div(12800, n) + (slid >> 2);
     let o = slid + (((rank - slid) * near) >> 8) - ((slid * meet * 15) >> 12);
     if (i === n - 1) o += (((n << 8) - many) * (o < 0 ? -30000 : 30000)) >> 8; // the last one comes in from outside
-    const own = 1500 + ((s.seed[17 + i] * 1700) >> 16), beat = 400 + ((s.seed[24 + i] * 260) >> 16), hour = turn(s, RUN[i]) + s.seed[17 + i];
+    const own = 1500 + ((s.seed[17 + i] * 1700) >> 16), often = 400 + ((s.seed[24 + i] * 260) >> 16), since = turn(s, RUN[i]) + s.seed[17 + i];
     s.cs[i] = c, s.sn[i] = q;
-    s.sway[i] = ((own + (((2300 - own) * near) >> 8)) * bend) >> 8, s.beat[i] = beat + (((500 - beat) * near) >> 8), s.hour[i] = hour - ((((hour & 65535) - (turn(s, RUN[0]) & 65535)) * near) >> 8);
+    s.sway[i] = ((own + (((2300 - own) * near) >> 8)) * bend) >> 8, s.beat[i] = often + (((500 - often) * near) >> 8), s.hour[i] = since - ((((since & 65535) - (turn(s, RUN[0]) & 65535)) * near) >> 8);
     s.at[i] = o - ((((s.sway[i] * sine(s, s.hour[i])) >> 14) * meet) >> 8);
     const lead = (sine(s, turn(s, 1650) + div(i * 65536, n)) + 16384) >> 1; // the lead goes round
     s.power[i] = 116 + ((((lead * lead) >> 14) * 420) >> 14);
@@ -84,28 +84,48 @@ function lay(s) { // where the curves are now
   }
   return n;
 }
+function rows(s, n, y) { // how far off each curve is along one row, 4096 to an LED, at every fourth LED, and what light it sends there
+  const { at, cs, sn, sway, beat, hour, power, level, glow, next, soon } = s, yy = y * 2 - 127;
+  for (let i = 0; i < n; i++) for (let j = 0; j < COLS; j++) {
+    const xx = j * STEP * 2 - 63, a = ((((yy * cs[i] - xx * sn[i]) >> 8) * beat[i]) >> 7) + hour[i];
+    const steep = ((Math.abs(((sway[i] * beat[i]) >> 8) * s.sin[((a >> 6) + 256) & 1023]) >> 14) * 25) >> 13;
+    const v = ((((xx * cs[i] + yy * sn[i]) >> 3) - at[i] * 16 - ((sway[i] * sine(s, a)) >> 10)) * level[Math.min(127, steep)]) >> 8;
+    next[i * COLS + j] = v, soon[i * COLS + j] = (glow[Math.min(2047, Math.abs(v) >> 8)] * power[i]) >> 8;
+  }
+}
 export function draw(display, params) {
-  const s = params.st, { at, cs, sn, sway, beat, hour, power, d, go, knot, glow, level, one, two } = s;
+  const s = params.st, { d, go, who, down, tilt, knot, next, shine, soon, power, glow, one, two } = s;
   if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
-  const n = lay(s);
-  for (let y = 0; y < H; y++) {
-    const yy = y * 2 - 127;
-    for (let i = 0; i < n; i++) for (let j = 0; j < COLS; j++) { // how far off each curve is, 4096 to an LED, worked out at every fourth LED
-      const xx = j * STEP * 2 - 63, along = (yy * cs[i] - xx * sn[i]) >> 8, a = ((along * beat[i]) >> 7) + hour[i];
-      const steep = Math.abs((((sway[i] * beat[i]) >> 8) * sine(s, a + 16384) >> 14) * 25) >> 13;
-      knot[i * COLS + j] = (((xx * cs[i] + yy * sn[i]) >> 3) - at[i] * 16 - ((sway[i] * sine(s, a)) >> 10)) * level[Math.min(127, steep)] >> 8;
-    }
-    for (let x = 0; x < W; x++) {
-      if (!(x & 3)) for (let i = 0; i < n; i++) { const o = i * COLS + (x >> 2); d[i] = knot[o], go[i] = (knot[o + 1] - knot[o]) >> 2; }
-      let side = s.over ? -4096 : 4096, a = 0, b = 0;
+  const n = lay(s), all = n * COLS;
+  rows(s, n, 0);
+  for (let top = 0; top < H; top += STEP) {
+    for (let i = 0; i < all; i++) knot[i] = next[i], shine[i] = soon[i];
+    rows(s, n, top + STEP);
+    for (let j = 0; j < COLS - 1; j++) { // a square of four LEDs by four
+      let turned = s.over ? -4096 : 4096, a = 0, b = 0, ar = 0, br = 0, ad = 0, bd = 0, ax = 0, bx = 0, m = 0;
       for (let i = 0; i < n; i++) {
-        const v = d[i], e = v < 0 ? -v : v, g = (glow[e > 524032 ? 2047 : e >> 8] * power[i]) >> 8;
-        d[i] = v + go[i];
-        if (e < 2800) side = (side * div(v * 4096, 2800)) >> 12; else if (v < 0) side = -side;
-        if (i & 1) a += g; else b += g;
+        const o = i * COLS + j, v = knot[o], w = knot[o + 1], t = next[o], u = next[o + 1];
+        if (v > 12288 && w > 12288 && t > 12288 && u > 12288 || v < -12288 && w < -12288 && t < -12288 && u < -12288) { // three LEDs off or more, so it is all one side, and its light is as good as straight
+          const l = shine[o], r = shine[o + 1] - l, f = soon[o] - l, x = soon[o + 1] - soon[o] - r;
+          if (v < 0) turned = -turned;
+          if (i & 1) a += l, ar += r, ad += f, ax += x; else b += l, br += r, bd += f, bx += x;
+        } else who[m] = i, d[m] = v * 4, go[m] = w - v, down[m] = t - v, tilt[m++] = (u - t - w + v) >> 2;
       }
-      const lit = (side + 4096) >> 5, dark = ((256 - lit) * 52) >> 8, c = one[Math.min(1023, (a * lit + b * dark) >> 12)], e = two[Math.min(1023, (b * lit + a * dark) >> 12)]; // in the dark a little of the other light comes through
-      display.setPixel(x, y, Math.min(255, (c & 255) + (e & 255)), Math.min(255, ((c >> 8) & 255) + ((e >> 8) & 255)), Math.min(255, (c >> 16) + (e >> 16)));
+      for (let y = 0; y < STEP; y++) {
+        const up = (ar * 4 + ax * y) >> 2, vp = (br * 4 + bx * y) >> 2;
+        let p = a * 4 + ad * y, q = b * 4 + bd * y;
+        for (let x = 0; x < STEP; x++, p += up, q += vp) {
+          let side = turned, g = p >> 2, h = q >> 2;
+          for (let i = 0; i < m; i++) {
+            const v = (d[i] + go[i] * x) >> 2, e = v < 0 ? -v : v, l = (glow[Math.min(2047, e >> 8)] * power[who[i]]) >> 8;
+            if (e < 2800) side = (side * div(v * 4096, 2800)) >> 12; else if (v < 0) side = -side;
+            if (who[i] & 1) g += l; else h += l;
+          }
+          const lit = (side + 4096) >> 5, dark = ((256 - lit) * 52) >> 8, c = one[Math.min(1023, (g * lit + h * dark) >> 12)] + two[Math.min(1023, (h * lit + g * dark) >> 12)]; // in the dark a little of the other light comes through
+          display.setPixel(j * STEP + x, top + y, Math.min(255, c & 1023), Math.min(255, (c >> 10) & 1023), Math.min(255, c >> 20));
+        }
+        for (let i = 0; i < m; i++) d[i] += down[i], go[i] += tilt[i];
+      }
     }
   }
 }

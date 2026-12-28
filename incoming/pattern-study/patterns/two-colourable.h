@@ -9,13 +9,13 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. How far off a curve is gets worked out at every fourth LED of a row and
-// is stepped to in between, so an LED spends one add and one look at a table on
-// each curve. A frame grows with K2, from two curves to seven, and there is one
-// more for two seconds after a tap.
+// Cost. How far off a curve is gets worked out at the corners of squares four
+// LEDs wide and stepped to in between, and so is its light, except in a square the
+// curve runs through. So a frame grows with how many squares have a curve in
+// them, which is K2, and there is one more curve for two seconds after a tap.
 //
 // Only the knobs are floats, and libm is never called. The two lights take 8 KB,
-// the fall of a lamp and the sines 6 KB, and nothing is allocated.
+// the fall of a lamp and the sines 6 KB, the corners 2 KB, and nothing is allocated.
 
 #pragma once
 #include <Arduino.h>
@@ -50,6 +50,7 @@ static uint32_t one_[1024], two_[1024], ms = 0;
 static uint16_t glow[2048], seed[32], level[128];
 static int16_t sin_[1024];
 static int32_t k_[4], at[MOST], cs[MOST], sn[MOST], sway[MOST], beat[MOST], hour[MOST], power[MOST], acc = 0, lit_ = -1, hush = 9999, taps = 0;
+static int32_t knot[COLS][MOST], next_[COLS][MOST], shine[COLS][MOST], soon[COLS][MOST];
 static bool first = true, over = false;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -90,12 +91,12 @@ static void light() {
   for (int32_t i = 0; i < 1024; i++, left -= (left * 7) >> 11) {  // the more light there already is, the less one more lamp adds
     const int32_t q = ((65536 - left) * 5) >> 6, n = q >> 10 < 4 ? q >> 10 : 4, j = n * 3, h = q - (n << 10);
     uint32_t a = 0, b = 0;
-    for (int32_t z = 2; z >= 0; z--) a = (a << 8) | (uint32_t)((ink[j + z] * (1024 - h) + ink[j + 3 + z] * h) >> 10), b = (b << 8) | (uint32_t)((ink[18 + j + z] * (1024 - h) + ink[21 + j + z] * h) >> 10);
+    for (int32_t z = 2; z >= 0; z--) a = (a << 10) | (uint32_t)((ink[j + z] * (1024 - h) + ink[j + 3 + z] * h) >> 10), b = (b << 10) | (uint32_t)((ink[18 + j + z] * (1024 - h) + ink[21 + j + z] * h) >> 10);
     one_[i] = a, two_[i] = b;
   }
 }
 static int32_t lay() {  // where the curves are now
-  const int32_t cross = k_[0], near = most_(0, -cross), meet = most_(0, cross), many = k_[1] < 512 ? 512 + k_[1] : 1024 + (((k_[1] - 512) * 3) >> 1), n = (many + 255) >> 8;
+  const int32_t cross = k_[0], near = most_(0, -cross), meet = most_(0, cross), many = 512 + k_[1], n = (many + 255) >> 8;
   const int32_t bend = k_[2] < 0 ? 256 + k_[2] : 256 + ((k_[2] * 560) >> 8), base = (int32_t)seed[0] + turn(300);
   for (int32_t i = 0; i < n; i++) {
     const int32_t spread = i * 25033 - ((i * 25033 + 16384) & ~32767), lean = (sine(turn(LEAN[i]) + (int32_t)seed[1 + i]) * 5200) >> 14;  // a golden turn on from the last, and leaning
@@ -103,9 +104,9 @@ static int32_t lay() {  // where the curves are now
     const int32_t slid = (sine(turn(SLIDE[i]) + (int32_t)seed[9 + i]) * reach) >> 14, rank = (i * 2 - n + 1) * (12800) / n + (slid >> 2);
     int32_t o = slid + (((rank - slid) * near) >> 8) - ((slid * meet * 15) >> 12);
     if (i == n - 1) o += (((n << 8) - many) * (o < 0 ? -30000 : 30000)) >> 8;  // the last one comes in from outside
-    const int32_t own = 1500 + (((int32_t)seed[17 + i] * 1700) >> 16), beat = 400 + (((int32_t)seed[24 + i] * 260) >> 16), hour = turn(RUN[i]) + (int32_t)seed[17 + i];
+    const int32_t own = 1500 + (((int32_t)seed[17 + i] * 1700) >> 16), often = 400 + (((int32_t)seed[24 + i] * 260) >> 16), since = turn(RUN[i]) + (int32_t)seed[17 + i];
     cs[i] = c, sn[i] = q;
-    sway[i] = ((own + (((2300 - own) * near) >> 8)) * bend) >> 8, beat[i] = beat + (((500 - beat) * near) >> 8), hour[i] = hour - ((((hour & 65535) - (turn(RUN[0]) & 65535)) * near) >> 8);
+    sway[i] = ((own + (((2300 - own) * near) >> 8)) * bend) >> 8, beat[i] = often + (((500 - often) * near) >> 8), hour[i] = since - ((((since & 65535) - (turn(RUN[0]) & 65535)) * near) >> 8);
     at[i] = o - ((((sway[i] * sine(hour[i])) >> 14) * meet) >> 8);
     const int32_t lead = (sine(turn(1650) + (i * 65536) / n) + 16384) >> 1;  // the lead goes round
     power[i] = 116 + ((((lead * lead) >> 14) * 420) >> 14);
@@ -118,37 +119,59 @@ static int32_t lay() {  // where the curves are now
   return n;
 }
 
+static void rows(int32_t n, int32_t y) {  // how far off each curve is along one row, 4096 to an LED, at every fourth LED, and what light it sends there
+  const int32_t yy = y * 2 - 127;
+  for (int32_t i = 0; i < n; i++) {
+    const int32_t c = cs[i], q = sn[i], b = beat[i], w = sway[i], h = hour[i], o = at[i] * 16, sb = (w * b) >> 8, pw = power[i];
+    for (int32_t j = 0; j < COLS; j++) {
+      const int32_t xx = j * STEP * 2 - 63, a = ((((yy * c - xx * q) >> 8) * b) >> 7) + h, steep = ((mag(sb * sin_[((a >> 6) + 256) & 1023]) >> 14) * 25) >> 13;
+      const int32_t v = ((((xx * c + yy * q) >> 3) - o - ((w * sine(a)) >> 10)) * (int32_t)level[least(127, steep)]) >> 8;
+      next_[j][i] = v, soon[j][i] = (glow[least(2047, mag(v) >> 8)] * pw) >> 8;
+    }
+  }
+}
+
+static inline void ink(int32_t x, int32_t y, int32_t g, int32_t h, int32_t lit, int32_t dark) {  // in the dark a little of the other light comes through
+  const uint32_t c = one_[least(1023, (g * lit + h * dark) >> 12)] + two_[least(1023, (h * lit + g * dark) >> 12)], R = c & 1023, G = (c >> 10) & 1023, B = c >> 20;
+  PFCanvas::setPixel(x, y, (uint8_t)(R > 255 ? 255 : R), (uint8_t)(G > 255 ? 255 : G), (uint8_t)(B > 255 ? 255 : B));
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (k_[3] != lit_) lit_ = k_[3], light();
   const int32_t n = lay();
-  int32_t knot[MOST][COLS], d[MOST], go[MOST], pw[MOST];
-  for (int32_t i = 0; i < n; i++) pw[i] = power[i];
-  for (int32_t y = 0; y < H_; y++) {
-    const int32_t yy = y * 2 - 127;
-    for (int32_t i = 0; i < n; i++) {  // how far off each curve is, 4096 to an LED, worked out at every fourth LED
-      const int32_t c = cs[i], q = sn[i], b = beat[i], w = sway[i], h = hour[i], o = at[i] * 16, sb = (w * b) >> 8;
-      for (int32_t j = 0; j < COLS; j++) {
-        const int32_t xx = j * STEP * 2 - 63, along = (yy * c - xx * q) >> 8, a = ((along * b) >> 7) + h;
-        const int32_t steep = (mag((sb * sine(a + 16384)) >> 14) * 25) >> 13;
-        knot[i][j] = ((((xx * c + yy * q) >> 3) - o - ((w * sine(a)) >> 10)) * (int32_t)level[least(127, steep)]) >> 8;
+  rows(n, 0);
+  for (int32_t top = 0; top < H_; top += STEP) {
+    for (int32_t j = 0; j < COLS; j++) for (int32_t i = 0; i < n; i++) knot[j][i] = next_[j][i], shine[j][i] = soon[j][i];
+    rows(n, top + STEP);
+    for (int32_t j = 0; j < COLS - 1; j++) {  // a square of four LEDs by four
+      const int32_t *V = knot[j], *W = knot[j + 1], *T = next_[j], *U = next_[j + 1], *sl = shine[j], *sr = shine[j + 1], *tl = soon[j], *tr = soon[j + 1];
+      int32_t turned = over ? -4096 : 4096, a[2] = {0, 0}, ar[2] = {0, 0}, ad[2] = {0, 0}, ax[2] = {0, 0}, m = 0, d[MOST], go[MOST], down[MOST], tilt[MOST], pw[MOST], odd[MOST];
+      for (int32_t i = 0; i < n; i++) {
+        const int32_t v = V[i], w = W[i], t = T[i], u = U[i];
+        if ((v > 12288 && w > 12288 && t > 12288 && u > 12288) || (v < -12288 && w < -12288 && t < -12288 && u < -12288)) {  // three LEDs off or more, so it is all one side, and its light is as good as straight
+          const int32_t l = sl[i], r = sr[i] - l, z = i & 1;
+          if (v < 0) turned = -turned;
+          a[z] += l, ar[z] += r, ad[z] += tl[i] - l, ax[z] += tr[i] - tl[i] - r;
+        } else odd[m] = i & 1, pw[m] = power[i], d[m] = v * 4, go[m] = w - v, down[m] = t - v, tilt[m++] = (u - t - w + v) >> 2;
       }
-    }
-    for (int32_t j = 0; j < COLS - 1; j++) {
-      for (int32_t i = 0; i < n; i++) d[i] = knot[i][j], go[i] = (knot[i][j + 1] - knot[i][j]) >> 2;
-      for (int32_t x = j * STEP; x < (j + 1) * STEP; x++) {
-        int32_t side = over ? -4096 : 4096, lamp[2] = {0, 0};
-        for (int32_t i = 0; i < n; i++) {
-          const int32_t v = d[i], e = v < 0 ? -v : v;
-          d[i] = v + go[i];
-          if (e < 2800) side = (side * (v * 4096 / 2800)) >> 12;
-          else if (v < 0) side = -side;
-          lamp[i & 1] += ((int32_t)glow[e > 524032 ? 2047 : e >> 8] * pw[i]) >> 8;
+      const int32_t day = turned > 0 ? 256 : 0, night = turned > 0 ? 0 : 52;
+      for (int32_t y = 0; y < STEP; y++) {
+        const int32_t up = (ar[1] * 4 + ax[1] * y) >> 2, vp = (ar[0] * 4 + ax[0] * y) >> 2;
+        int32_t p = a[1] * 4 + ad[1] * y, q = a[0] * 4 + ad[0] * y;
+        for (int32_t x = 0; x < STEP; x++, p += up, q += vp) {
+          if (!m) { ink(j * STEP + x, top + y, p >> 2, q >> 2, day, night); continue; }  // no curve in this square, so it is lit or dark all over
+          int32_t side = turned, lamp[2] = {q >> 2, p >> 2};
+          for (int32_t i = 0; i < m; i++) {
+            const int32_t v = (d[i] + go[i] * x) >> 2, e = v < 0 ? -v : v;
+            if (e < 2800) side = (side * (v * 4096 / 2800)) >> 12;
+            else if (v < 0) side = -side;
+            lamp[odd[i]] += (glow[least(2047, e >> 8)] * pw[i]) >> 8;
+          }
+          const int32_t lit = (side + 4096) >> 5;
+          ink(j * STEP + x, top + y, lamp[1], lamp[0], lit, ((256 - lit) * 52) >> 8);
         }
-        const int32_t a = lamp[1], b = lamp[0], lit = (side + 4096) >> 5, dark = ((256 - lit) * 52) >> 8;
-        const uint32_t c = one_[least(1023, (a * lit + b * dark) >> 12)], e = two_[least(1023, (b * lit + a * dark) >> 12)];  // in the dark a little of the other light comes through
-        const uint32_t R = (c & 255) + (e & 255), G = ((c >> 8) & 255) + ((e >> 8) & 255), B = (c >> 16) + (e >> 16);
-        PFCanvas::setPixel(x, y, (uint8_t)(R > 255 ? 255 : R), (uint8_t)(G > 255 ? 255 : G), (uint8_t)(B > 255 ? 255 : B));
+        for (int32_t i = 0; i < m; i++) d[i] += down[i], go[i] += tilt[i];
       }
     }
   }
