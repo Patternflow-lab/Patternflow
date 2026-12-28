@@ -9,8 +9,9 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. About 11 ms a frame on the board. A wave is one row across times one row down, so an LED takes
-// one number from each and multiplies them. The light is looked up in a table.
+// Cost. About 10 ms a frame on the board. A wave is one row across times one row down, so an LED takes
+// one number from each and multiplies them. How far the old curves are pushed and the light they give
+// are looked up in tables.
 //
 // Only the knobs are floats, and libm is never called. The waves take 21 KB,
 // and nothing is allocated.
@@ -40,16 +41,18 @@ constexpr int32_t LIGHT[5][9] = {  // the bright curves, the dark ones, and what
   {60, 80, 240, 170, 14, 90, 14, 10, 60},
   {190, 190, 185, 92, 94, 104, 22, 22, 24},
 };
-constexpr int32_t REACH = 1400, RIM = 109;  // how far out from the new one the last one is cleared away, and how sharply, 256 over the 600 it takes
+constexpr int32_t EDGE = 1000, REACH = 1040, RIM = 218;  // how much room the new one takes up, how far out the last one starts to be seen, and how fast, 256 over the 300 it takes
+constexpr int32_t HOLD = 90;  // the ticks before a tap can let go of one more
 constexpr int32_t FULL = 23040, TURN = 67108863;
 
 float bendK = 0.0f, pointK = 2.0f, turnK = 0.0f, lightK = 0.06f;  // where the Lab opens them
 
-struct Row { int16_t re[WIDE], im[WIDE], off[WIDE]; };  // and how far out it is
-struct Wave { int32_t x, y, age, way, from, full; };
+struct Row { int16_t re[WIDE], im[WIDE]; };
+struct Wave { int32_t x, y, age, way, from, full, midX, midY; };
 static Row across[3], down[3];
 static Wave wave[3];  // the first is the newest, the next is the one it is let go in, and the last is one a tap has cut short
-static int16_t sin_[1025], bell[1024];
+static int16_t outX[2][WIDE], outY[2][WIDE];  // how far out from its middle, for the first two
+static int16_t sin_[1025], bell[1024], near_[1024], away[1024];
 static uint32_t tint[3][257];  // the light, for so much of each of the three, ten bits to a colour
 static int32_t k_[4], want[4];
 static int32_t acc = 0, still = 0, other = 0, turn_ = 0, lean_ = 0;
@@ -67,27 +70,27 @@ static int32_t fall(int32_t x) { int32_t v = x < 65536 ? 32768 - (x >> 1) : 0; f
 static int32_t sine(int32_t a) { const int32_t i = (a >> 16) & 1023, f = a & 65535; return sin_[i] + (((sin_[i + 1] - sin_[i]) * f) >> 16); }  // 2^26 is a turn
 static int32_t cosine(int32_t a) { return sine(a + 16777216); }
 static inline int32_t open(int32_t d) { return clip(((d - REACH) * RIM) >> 8, 0, 256); }
-static int32_t left(int32_t i) { return i == 0 ? wave[0].full : i == 1 ? wave[1].full * (LIFE * LIFE - wave[0].age * wave[0].age) / (LIFE * LIFE) : wave[2].full * still / 30; }  // how much there is of each, out of 256
+static int32_t push(int32_t d) { return d > EDGE ? root(16777216 - EDGE * 16384 / d * 1024) : 0; }  // what was in the middle has gone out to here, so from here look in by this much, out of 4096
+static int32_t left(int32_t i) { return i == 0 ? wave[0].full : i == 1 ? wave[1].full * (LIFE * LIFE - wave[0].age * wave[0].age) / (LIFE * LIFE) : wave[2].full * still / HOLD; }  // how much there is of each, out of 256
 
 static void release(int32_t x, int32_t y) {  // the next one, let go here
   const int32_t was = left(1);
   wave[2] = wave[1], wave[2].full = was, wave[1] = wave[0];
-  wave[0] = {x, y, 0, wave[1].way ? 0 : 1, turn_, 256}, other ^= 1;
+  wave[0] = {x, y, 0, wave[1].way ? 0 : 1, turn_, 256, MID, MID}, other ^= 1;
 }
 static void step() {
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d >> 3; k_[i] += e ? e : d > 0 ? 1 : 0; }
   if (still > 0) still--;
   for (int32_t i = 0; i < 3; i++) wave[i].age++;
   turn_ = (turn_ - 125000) & TURN, lean_ = (lean_ + 7000) & TURN;
-  if (wave[0].age >= LIFE || (tapped && !still)) { const uint32_t r = esp_random(); const int32_t y = 48 + (int32_t)((r >> 16) % 125); release((int32_t)((r >> 8) % 129) - 64, other ? y : -y), still = 30; }  // in the lower half and then in the upper
-  tapped = false;
+  if (wave[0].age >= LIFE || (tapped && !still)) { const uint32_t r = esp_random(); const int32_t y = 48 + (int32_t)((r >> 16) % 125); release((int32_t)((r >> 8) % 129) - 64, other ? y : -y), still = HOLD, tapped = false; }  // in the lower half and then in the upper
 }
 
 void setup() {
   for (int32_t i = 0; i <= 256; i++) { const int32_t x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; sin_[i] = sin_[512 - i] = (int16_t)v, sin_[512 + i] = sin_[1024 - i] = (int16_t)-v; }
-  for (int32_t i = 0; i < 1024; i++) bell[i] = (int16_t)fall((i * i) >> 9);
+  for (int32_t i = 0; i < 1024; i++) bell[i] = (int16_t)fall((i * i) >> 9), near_[i] = (int16_t)push(i * 4 + 2), away[i] = (int16_t)push(i * 128 + 64);
   acc = still = other = turn_ = 0, lean_ = 11100000, first = true, tapped = false;
-  for (int32_t i = 0; i < 3; i++) wave[i] = {0, 0, 0, 0, 0, 0};
+  for (int32_t i = 0; i < 3; i++) wave[i] = {0, 0, 0, 0, 0, 0, MID, MID};
 }
 
 void update(float dt, const InputFrame& input) {
@@ -103,11 +106,12 @@ void update(float dt, const InputFrame& input) {
   while (acc >= TICK) acc -= TICK, step();
 }
 
-static void lay(Row& row, int32_t middle, int32_t much, int32_t thin, int32_t curve, uint32_t start) {  // one wave along one of its two sides
+static void lay(Row& row, int16_t* out, int32_t middle, int32_t much, int32_t thin, int32_t curve, uint32_t start) {  // one wave along one of its two sides
   for (int32_t i = 0; i < WIDE; i++) {
-    const int32_t d = i - middle, u = (mag(d) * thin) >> 8, w = u > 1023 ? 1023 : u, g = (much * bell[w]) >> 12;
+    const int32_t d = i - middle, u = (mag(d) * thin) >> 8, w = u > 4095 ? 4095 : u, g = (much * bell[w > 1023 ? 1023 : w]) >> 12;
     const uint32_t t = ((uint32_t)(d * d) * (uint32_t)curve + start) >> 22;
-    row.off[i] = (int16_t)((w * w) >> 9), row.re[i] = (int16_t)((g * sin_[(t + 256) & 1023]) >> 14), row.im[i] = (int16_t)((g * sin_[t]) >> 14);
+    if (out) out[i] = (int16_t)((w * w) >> 9);
+    row.re[i] = (int16_t)((g * sin_[(t + 256) & 1023]) >> 14), row.im[i] = (int16_t)((g * sin_[t]) >> 14);
   }
 }
 
@@ -127,23 +131,30 @@ void draw() {
   const int32_t fine = 1300 + k_[1] * 4, S = 899380 / fine * 3860 / fine, bend = ((k_[0] * (768 - k_[0])) >> 9) * 11 / 8 - 256;  // the smaller the point, the finer the curves
   const int32_t some = still && wave[2].full ? 3 : 2;
   for (int32_t i = 0; i < some; i++) {
-    const Wave& v = wave[i];
+    Wave& v = wave[i];
     const int32_t part = v.age >= LIFE ? 16384 : v.age * 16384 / LIFE, far = ((sine((((part * (65536 - part)) >> 14) / 3) << 10) * 2400) >> 14) + v.age * 2;  // it bursts, and then it only drifts
     const int32_t U = 77 + far * 3860 / fine, N = S * S + U * U, thin = root((int32_t)(8589934592ull * (uint32_t)S / (uint32_t)N)), curve = (int32_t)(683565276ull * (uint32_t)U / (uint32_t)N), much = root((int32_t)(176160768ull * (uint32_t)S / (uint32_t)root(N)));
-    const int32_t x = MID + ((v.x * co - v.y * si) >> 14), y = MID + ((v.x * si + v.y * co) >> 14), way = v.way ? curve : -curve;
-    lay(across[i], x, (much * left(i)) >> 8, thin, way, (uint32_t)(turn_ - v.from) * 64u), lay(down[i], y, much, thin, way * bend / 256, 0);
+    const int32_t way = v.way ? curve : -curve;
+    v.midX = MID + ((v.x * co - v.y * si) >> 14), v.midY = MID + ((v.x * si + v.y * co) >> 14);
+    lay(across[i], i < 2 ? outX[i] : nullptr, v.midX, (much * left(i)) >> 8, thin, way, (uint32_t)(turn_ - v.from) * 64u), lay(down[i], i < 2 ? outY[i] : nullptr, v.midY, much, thin, way * bend / 256, 0);
   }
+  const int32_t small = 1024000 / (920 - ((k_[1] > 512 ? k_[1] - 512 : 0) * 340 >> 9));  // the smallest points push less
+  const auto look = [small](int32_t d) { const int32_t t = (d * small) >> 10; return (int32_t)(t < 4096 ? near_[t >> 2] : away[t >> 7]); };
+  const int32_t x0 = wave[0].midX, y0 = wave[0].midY, x1 = wave[1].midX, y1 = wave[1].midY;
   for (int32_t y = 0; y < H_; y++) {
     int32_t u = -126 * co - (y * 4 - 254) * si, v = -126 * si + (y * 4 - 254) * co;
     for (int32_t x = 0; x < W_; x++, u += co * 4, v += si * 4) {
       const int32_t i = MID + (u >> 14), j = MID + (v >> 14);
-      const int32_t a = across[0].re[i], b = across[0].im[i], c = down[0].re[j], d = down[0].im[j], room = open(across[0].off[i] + down[0].off[j]);
+      const int32_t a = across[0].re[i], b = across[0].im[i], c = down[0].re[j], d = down[0].im[j], d0 = outX[0][i] + outY[0][j], room = open(d0);
       int32_t re = (a * c - b * d) >> 11, im = (a * d + b * c) >> 11;
       if (room) {  // out here the last one is still seen
-        const int32_t e = across[1].re[i], g = across[1].im[i], h = down[1].re[j], m = down[1].im[j];
+        const int32_t f0 = look(d0), I = x0 + (((i - x0) * f0) >> 12), J = y0 + (((j - y0) * f0) >> 12);
+        const int32_t e = across[1].re[I], g = across[1].im[I], h = down[1].re[J], m = down[1].im[J];
         re += (((e * h - g * m) >> 11) * room) >> 8, im += (((e * m + g * h) >> 11) * room) >> 8;
-        if (some > 2) {
-          const int32_t n = across[2].re[i], o = across[2].im[i], p = down[2].re[j], r = down[2].im[j], less = (room * open(across[1].off[i] + down[1].off[j])) >> 8;
+        const int32_t d1 = some > 2 ? outX[1][I] + outY[1][J] : 0, less = (room * open(d1)) >> 8;
+        if (less) {
+          const int32_t f1 = look(d1), K = x1 + (((I - x1) * f1) >> 12), L = y1 + (((J - y1) * f1) >> 12);
+          const int32_t n = across[2].re[K], o = across[2].im[K], p = down[2].re[L], r = down[2].im[L];
           re += (((n * p - o * r) >> 11) * less) >> 8, im += (((n * r + o * p) >> 11) * less) >> 8;
         }
       }
