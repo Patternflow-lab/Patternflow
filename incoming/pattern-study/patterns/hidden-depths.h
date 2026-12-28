@@ -14,8 +14,8 @@
 // of columns are in it, so a new one comes 20 to 30 times a second. A knob that
 // changes the petals has the flower drawn again, and those frames take about 30 ms.
 //
-// Only the knobs are floats, and libm is never called. setup() takes 259 KB from
-// PFMem in eleven pieces, most of it for what each spoke meets and for which column
+// Only the knobs are floats, and libm is never called. setup() takes 264 KB from
+// PFMem in twelve pieces, most of it for what each spoke meets and for which column
 // every step of it sees. Nothing is allocated after that.
 
 #pragma once
@@ -71,7 +71,7 @@ static uint8_t* SEEN = nullptr;  // which of them each LED along a spoke sees, 1
 static uint32_t* px_ = nullptr;  // the picture that is being made
 static uint32_t* hue = nullptr;  // the shades of each flower, and of the paint that is on its way up it
 static uint32_t SIDE_[12 * 64], FACE_[12 * 16], row_[W_], ground = 0;
-static int32_t RX[160], RY[160], RF[160], MET[50], ON[50 * 24];  // the edge of the flower, point by point, and what each line has met of it
+static int32_t RX[160], RY[160], RF[160], MET[50], *ON = nullptr;  // the edge of the flower, point by point, and what each line has met of it
 static int32_t left_[W_], INV[W_], drawn = -1, n_ = 0, shown_ = 0, vx = 0, vy = 0, z_ = 0, wind = 0;
 static int32_t stage = 0, cut = 0, work = 0;
 static uint32_t seed = 0;
@@ -166,9 +166,10 @@ void setup() {
   if (!OUTOF) OUTOF = (int16_t*)PFMem::alloc(4 * CELLS);
   if (!met) met = (Meeting*)PFMem::alloc(sizeof(Meeting) * SPOKES * MANY);
   if (!SEEN) SEEN = (uint8_t*)PFMem::alloc(SPOKES * STEPS);
+  if (!ON) ON = (int32_t*)PFMem::alloc(4 * 50 * 24);
   if (!hue) hue = (uint32_t*)PFMem::alloc(4 * MOST * 34);
   if (!px_) px_ = (uint32_t*)PFMem::alloc(4 * W_ * H_);
-  if (!EDGE || !TONE || !FAR_ || !TURN || !TURNED || !INTO || !OUTOF || !met || !SEEN || !px_ || !hue) return;
+  if (!EDGE || !TONE || !FAR_ || !TURN || !TURNED || !INTO || !OUTOF || !met || !SEEN || !px_ || !hue || !ON) return;
   if (!made) make(), made = true;
   first = true, drawn = -1, n_ = 0, shown_ = 0, stage = 0;
   acc = t_ = at_ = act = tip = from_ = from2 = shut = ink = 0;
@@ -256,7 +257,7 @@ static void plan() {  // where everything is in the next picture
   bloom();
   const int32_t z = (full * tip) >> 12;  // the ground is this much further off, and the place it goes down towards
   vx = 2048 + ((sine(turn_ + 1024) * 11 * near_) >> 14), vy = 4096 + ((sine(turn_) * 20 * near_) >> 14), z_ = z;
-  wind = (k_[2] * full * 5) >> 8;  // how far round a column is wound from top to foot
+  wind = (k_[2] * least(full, 420) * 4) >> 8;  // how far round a column is wound from top to foot, and no further than this, or the flowers spin as they rise
   const int32_t kp = (most_(0, k_[3] - 16) * 205) >> 6, gs = least(2, kp >> 8), murk = least(256, z);
   ground = blend(blend(PAINT[gs * 14], PAINT[gs * 14 + 14], kp - gs * 256), PAINT[gs * 14 + 1], murk);
   const int32_t reach = 256 + ((z * LOW_) >> 8), ra = 1048576 / reach, wide = R_ + 64;

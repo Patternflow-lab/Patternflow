@@ -186,7 +186,7 @@ function plan(s) { // where everything is in the next picture
   const kk = s.k[1], ki = Math.min(3, kk >> 8), full = DEEP[ki] + (((DEEP[ki + 1] - DEEP[ki]) * (kk - ki * 256)) >> 8), A = s.col;
   bloom(s);
   const z = (full * s.tip) >> 12, vx = 2048 + ((sine(s.turn + 1024) * 11 * s.near) >> 14), vy = 4096 + ((sine(s.turn) * 20 * s.near) >> 14); // the ground is this much further off, and the place it goes down towards
-  const wind = (s.k[2] * full * 5) >> 8; // how far round a column is wound from top to foot
+  const wind = (s.k[2] * Math.min(full, 420) * 4) >> 8; // how far round a column is wound from top to foot, and no further than this, or the flowers spin as they rise
   const kp = (Math.max(0, s.k[3] - 16) * 205) >> 6, gs = Math.min(2, kp >> 8), murk = Math.min(256, z);
   s.ground = blend(blend(PAINT[gs * 14], PAINT[gs * 14 + 14], kp - gs * 256), PAINT[gs * 14 + 1], murk);
   s.vx = vx, s.vy = vy, s.z = z, s.wind = wind;
