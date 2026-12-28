@@ -123,7 +123,7 @@ static void light() {
     int32_t ink[12];
     for (int32_t i = 0; i < 12; i++) ink[i] = (INK[l][m * 12 + i] * (256 - f) + INK[l + 1][m * 12 + i] * f) >> 8;
     for (int32_t i = 0; i < 512; i++) {
-      const int32_t e = 65536 * 76 / (76 + i), q = least(1023, (65536 - e) >> 6), j = q >> 8, g = q & 255;
+      const int32_t e = 65536 * 56 / (56 + i), q = least(1023, (65536 - e) >> 6), j = q >> 8, g = q & 255;
       uint32_t c = 0;
       for (int32_t z = 2; z >= 0; z--) c = (c << 8) | (uint32_t)(((j ? ink[j * 3 - 3 + z] : 0) * (256 - g) + ink[j * 3 + z] * g) >> 8);
       tint[m][i] = c;

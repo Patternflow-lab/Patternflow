@@ -69,7 +69,7 @@ export function update(dt, input, params) {
 function light(s) {
   const l = Math.min(3, s.k[3] >> 6), f = clip((s.k[3] * 4 - l * 256 - 64) * 2, 0, 256);
   for (let m = 0; m < 2; m++) for (let i = 0, e = 65536; i < 512; i++) {
-    const e = div(65536 * 76, 76 + i);
+    const e = div(65536 * 56, 56 + i);
     const q = Math.min(1023, (65536 - e) >> 6), j = q >> 8, g = q & 255;
     let c = 0;
     for (let z = 2; z >= 0; z--) {
