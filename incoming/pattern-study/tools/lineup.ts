@@ -34,7 +34,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { loadPattern, loadPatternFile, run, type Pattern } from "./lab";
+import { loadPattern, loadPatternFile, loadPreset, PRESETS, run, type Pattern } from "./lab";
 import { blit, column, image, leds, png, row, type Frame, type Image } from "./pictures";
 
 const FPS = 30;
@@ -58,8 +58,8 @@ for (let i = 0; i < args.length; i++) {
 const [out, ...names] = plain;
 if (!out || !names.length) fail("usage: lineup.ts <out.png> <what> … [--at s] [--cols n] [--pitch px] [--press s]   or   lineup.ts --blind <folder> <what> …   or   lineup.ts --turns <out.png> <what> …");
 
-const load = (name: string): Pattern => (name.endsWith(".js") ? loadPatternFile(path.resolve(name), path.basename(name, ".js")) : loadPattern(name));
-const pieces = names.map((name) => {
+const load = (name: string): Pattern => (name.endsWith(".js") ? loadPatternFile(path.resolve(name), path.basename(name, ".js")) : PRESETS.includes(name) ? loadPreset(name) : loadPattern(name));
+const pieces = names.flatMap((name) => (name === "presets" ? PRESETS : [name])).map((name) => {
   const [what, second] = name.split("@");
   return { name, pattern: load(what), at: second === undefined ? numbers["--at"] : Number(second) };
 });

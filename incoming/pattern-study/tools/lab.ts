@@ -21,6 +21,7 @@ import { codeLayerFromSource } from "@/lib/lab/store/shared";
 import type { CodeLayer } from "@/lib/lab/types";
 import { parseKnobsAnnotation } from "@/lib/pattern/knobs";
 import { DEFAULT_MATRIX, type MatrixSize } from "@/lib/pattern/matrix";
+import { livePresets } from "@/lib/presets";
 
 export const STUDY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const PATTERNS = path.join(STUDY, "patterns");
@@ -65,7 +66,19 @@ export function loadPattern(slug: string): Pattern {
 
 /** A pattern from any file, such as an earlier version of one that look.ts sets beside it. */
 export function loadPatternFile(file: string, slug: string): Pattern {
-  const code = fs.readFileSync(file, "utf8");
+  return patternOf(file, fs.readFileSync(file, "utf8"), slug);
+}
+
+/** The presets the creator made, by id: what ROUND.md measures taste against. */
+export const PRESETS = livePresets.filter((p) => p.author === "Seunghun LEE").map((p) => p.id);
+
+export function loadPreset(id: string): Pattern {
+  const preset = livePresets.find((p) => p.id === id);
+  if (!preset) throw new Error(`no preset ${id}`);
+  return patternOf(id, preset.code, id);
+}
+
+function patternOf(file: string, code: string, slug: string): Pattern {
   const { layer, matrix, knobEntries } = codeLayerFromSource(code, slug);
   const state = knobEntries ? applyKnobEntries(knobEntries, defaultKnobState()) : defaultKnobState();
   const entries = parseKnobsAnnotation(layer.code) ?? [null, null, null, null];
