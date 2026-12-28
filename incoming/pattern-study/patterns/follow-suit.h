@@ -9,9 +9,9 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. About 10.5 ms a frame as it opens and no more anywhere, by a PC's clock
+// Cost. About 11 ms a frame as it opens and no more anywhere, by a PC's clock
 // beside Origin's. With more than thirty cards a picture is made over two frames, so
-// a new one comes about 30 times a second and each frame takes about 8.5 ms. The cards are
+// a new one comes about 30 times a second and each frame takes about 9 ms. The cards are
 // painted from the top one down, and what the cards above have covered is not touched
 // again. Painted the other way up it was 69 ms.
 //
@@ -37,8 +37,8 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, Q_ = 16384, CX = 32 * 64, CY = 64 * 64, EYE = 190 * 64;  // a tick is in microseconds, 60 a second; a quarter turn, which is also 1 in the tables; the middle of the panel and how far off the eye is, 64ths of an LED
-constexpr int32_t HOLD = 120, MOVE = 106, LAG = 56, THROW = 2400;  // ticks a figure stays and ticks the next one takes, how many the last card waits for, and how far towards you a card is thrown on the way
-constexpr int32_t WIDE = 14 * 64, TALL = 20 * 64, FACE = 232, SIDES = 12;  // half a card each way, how much of it is inside the light edge, 256ths, and the corners it is drawn with
+constexpr int32_t HOLD = 120, MOVE = 124, LAG = 66, THROW = 1700;  // ticks a figure stays and ticks the next one takes, how many the last card waits for, and how far towards you a card is thrown on the way
+constexpr int32_t WIDE = 14 * 64, TALL = 20 * 64, FACE = 232, SIDES = 12;  // half a card each way, how much of it is inside the dark edge, 256ths, and the corners it is drawn with
 constexpr int32_t MANY[5] = {8, 16, 30, 45, 60}, FEW = 30, MOST = 60;  // cards, at each stop of the second knob. With more than FEW a picture is made over two frames
 constexpr int32_t ORDER[6] = {0, 1, 2, 3, 3, 4};  // the spread comes twice, so it is turned over where it lies
 constexpr int32_t LOOKS = 4, STOPS = 5, SET = 2 + STOPS, SETS = 5;
@@ -119,7 +119,7 @@ static void figure(int32_t f, int32_t u, Pose& p) {  // where card u of the deck
 }
 static void step() {
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d >> 3; k_[i] += e ? e : d > 0 ? 1 : 0; }
-  spin += 30;
+  spin += 30 - clip(((k_[1] - 512) * 5) >> 7, 0, 15);  // a lot of cards go round slower, or their edges flicker
   if (++clock_ >= HOLD + MOVE) clock_ = 0, turn_ = (turn_ + 1) % 60, spin &= 65535;
   if (tapped && clock_ >= 24) { if (clock_ < HOLD) clock_ = HOLD; tapped = false; }
 }
@@ -308,7 +308,7 @@ static bool fall(const Card& o, Shape& a) {  // its shadow, which lies further d
 }
 static void begin() {  // settles what the next picture is of
   const int32_t m = k_[1] >> 8;
-  tw = k_[0] < 0 ? 256 + ((k_[0] * 226) >> 8) : 256 + ((k_[0] * 3) >> 2);
+  tw = k_[0] < 0 ? 256 + ((k_[0] * 226) >> 8) : 256 + (k_[0] >> 1);
   rest = many = m > 3 ? MANY[4] : MANY[m] + (((MANY[m + 1] - MANY[m]) * (k_[1] & 255)) >> 8);
   now = clock_ - HOLD, at = turn_;
   dress = least(SETS - 2, k_[3] >> 6), worn = clip((k_[3] - dress * 64 - 16) * 8, 0, 256);  // K4 dresses the cards one at a time, from the top
@@ -325,13 +325,12 @@ static void show(int32_t i) {  // paints card i
   uint32_t c = mix(paint(set, n, 2 + t), paint(set, n, 3 + t), least(256, (v - t * 65536) >> 8));
   if (lit < 176) c = mix(c, along, clip(176 - lit, 0, 72));  // out of the light a card leans to it, and never to grey
   else c = mix(c, 0xffffff, clip((lit - 190) * 2, 0, 70));
-  int32_t clear = 640;  // how far the next card has got from this one, up to ten LEDs
-  if (i + 1 < many) { const int32_t dx = mag(card[i + 1].x - o.x), dy = mag(card[i + 1].y - o.y); clear = clip(most_(dx, dy) + (least(dx, dy) >> 1) - 900, 0, 640); }
+  int32_t gap = 1540;  // how far the next card has got from this one, 64ths of an LED
+  if (i + 1 < many) { const int32_t dx = mag(card[i + 1].x - o.x), dy = mag(card[i + 1].y - o.y); gap = most_(dx, dy) + (least(dx, dy) >> 1); }
+  const int32_t clear = least(640, gap - 900);
   if (clear > 150 && outline(o, (clear * 13) >> 4, (clear * 13) >> 4, ring, SIDES, face, nullptr)) lay(face, paint(set, n, 2 + (u < 32768 ? STOPS - 1 : 0)), nullptr, 0);
-  const int32_t rim = ((many > FEW ? 112 * FEW / many : 112) * clip(16384 - o.up * 2, 2600, 16384)) >> 14;
-  const int32_t pale = (int32_t)(((c >> 16) * 2 + ((c >> 8) & 255) * 5 + (c & 255)) >> 3);
-  const uint32_t edge = mix(0xffffff, along, clip((pale - 176) * 6, 0, 256));  // a light edge, but not on a pale card
-  if (outline(o, WIDE, TALL, shape, sides, whole, &face)) lay(whole, mix(c, edge, rim), &face, c);
+  const int32_t rim = (least(170, gap * 270 >> 8) * clip(16384 - o.up * 6, 0, 16384)) >> 14;  // a dark edge, as far as there is room for one
+  if (outline(o, WIDE, TALL, shape, sides, whole, &face)) lay(whole, mix(c, times(along, 64), rim), &face, c);
 }
 static void finish() {  // the shadows, and the wall with its next colour spreading out from behind the cards
   const int32_t wear = dress + (worn > 128 ? 1 : 0), far = most_(0, now) * 190;

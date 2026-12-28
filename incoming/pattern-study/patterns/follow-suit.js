@@ -12,7 +12,7 @@
 // @knobs Twist=-1..1, Cards=0..4, Corners=-1..1, Paint=0..1
 // Buttons: K1 tap sends the cards off to their next figure now
 //
-// Knob 1: how far each card is turned from the one before it, from a fan just opening to a wheel wound nearly twice round
+// Knob 1: how far each card is turned from the one before it, from a fan just opening to a wheel wound one and a half times round
 // Knob 2: how many cards, from eight to sixty
 // Knob 3: the corners, from a card cut to three of them, to a playing card, to a disc with none
 // Knob 4: the paint. The cards change into it one at a time, from the top of the deck
@@ -24,8 +24,8 @@
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, TICK = 16667, Q = 16384, CX = 32 * 64, CY = 64 * 64, EYE = 190 * 64; // a tick is in microseconds, 60 a second; a quarter turn, which is also 1 in the tables; the middle of the panel and how far off the eye is, 64ths of an LED
-const HOLD = 120, MOVE = 106, LAG = 56, THROW = 2400; // ticks a figure stays and ticks the next one takes, how many the last card waits for, and how far towards you a card is thrown on the way
-const WIDE = 14 * 64, TALL = 20 * 64, FACE = 232, SIDES = 12; // half a card each way, how much of it is inside the light edge, 256ths, and the corners it is drawn with
+const HOLD = 120, MOVE = 124, LAG = 66, THROW = 1700; // ticks a figure stays and ticks the next one takes, how many the last card waits for, and how far towards you a card is thrown on the way
+const WIDE = 14 * 64, TALL = 20 * 64, FACE = 232, SIDES = 12; // half a card each way, how much of it is inside the dark edge, 256ths, and the corners it is drawn with
 const MANY = [8, 16, 30, 45, 60], FEW = 30, MOST = 60; // cards, at each stop of the second knob. With more than FEW a picture is made over two frames
 const ORDER = [0, 1, 2, 3, 3, 4]; // the spread comes twice, so it is turned over where it lies
 const LOOKS = 4, STOPS = 5, SET = 2 + STOPS, SETS = 5, PAINT = [ // the wall, the shadow on it, and the colours down the deck
@@ -96,7 +96,7 @@ function figure(s, f, u, p) {
 function step(s) {
   const { k } = s;
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += d >> 3 || (d > 0 ? 1 : 0); }
-  s.spin += 30;
+  s.spin += 30 - clip((k[1] - 512) * 5 >> 7, 0, 15); // a lot of cards go round slower, or their edges flicker
   if (++s.clock >= HOLD + MOVE) s.clock = 0, s.turn = (s.turn + 1) % 60, s.spin &= 65535;
   if (s.tapped && s.clock >= 24) { if (s.clock < HOLD) s.clock = HOLD; s.tapped = 0; }
 }
@@ -254,7 +254,7 @@ function fall(s, o, a) { // its shadow, which lies further down and to the right
 }
 function begin(s) { // settles what the next picture is of
   const { k } = s, m = k[1] >> 8;
-  s.tw = k[0] < 0 ? 256 + (k[0] * 226 >> 8) : 256 + (k[0] * 3 >> 2);
+  s.tw = k[0] < 0 ? 256 + (k[0] * 226 >> 8) : 256 + (k[0] >> 1);
   s.rest = s.many = m > 3 ? MANY[4] : MANY[m] + ((MANY[m + 1] - MANY[m]) * (k[1] & 255) >> 8);
   s.now = s.clock - HOLD, s.at = s.turn;
   s.dress = Math.min(SETS - 2, k[3] >> 6), s.worn = clip((k[3] - s.dress * 64 - 16) * 8, 0, 256); // K4 dresses the cards one at a time, from the top
@@ -270,13 +270,12 @@ function show(s, i) { // paints card i
   let c = mix(paint(set, n, 2 + t), paint(set, n, 3 + t), Math.min(256, (v - t * 65536) >> 8));
   if (lit < 176) c = mix(c, along, clip(176 - lit, 0, 72)); // out of the light a card leans to it, and never to grey
   else c = mix(c, 0xffffff, clip((lit - 190) * 2, 0, 70));
-  let clear = 640; // how far the next card has got from this one, up to ten LEDs
-  if (i + 1 < many) { const p = o + DEEP, dx = Math.abs(card[p] - card[o]), dy = Math.abs(card[p + 1] - card[o + 1]); clear = clip(Math.max(dx, dy) + (Math.min(dx, dy) >> 1) - 900, 0, 640); }
+  let gap = 1540; // how far the next card has got from this one, 64ths of an LED
+  if (i + 1 < many) { const p = o + DEEP, dx = Math.abs(card[p] - card[o]), dy = Math.abs(card[p + 1] - card[o + 1]); gap = Math.max(dx, dy) + (Math.min(dx, dy) >> 1); }
+  const clear = Math.min(640, gap - 900);
   if (clear > 150 && outline(s, o, clear * 13 >> 4, clear * 13 >> 4, s.ring, SIDES, face, null)) lay(s, face, paint(set, n, 2 + (u < 32768 ? STOPS - 1 : 0)), null, 0);
-  const rim = (many > FEW ? div(112 * FEW, many) : 112) * clip(16384 - card[o + 9] * 2, 2600, 16384) >> 14;
-  const pale = ((c >> 16) * 2 + ((c >> 8) & 255) * 5 + (c & 255)) >> 3;
-  const edge = mix(0xffffff, along, clip((pale - 176) * 6, 0, 256)); // a light edge, but not on a pale card
-  if (outline(s, o, WIDE, TALL, s.shape, s.sides, whole, face)) lay(s, whole, mix(c, edge, rim), face, c);
+  const rim = Math.min(170, gap * 270 >> 8) * clip(16384 - card[o + 9] * 6, 0, 16384) >> 14; // a dark edge, as far as there is room for one
+  if (outline(s, o, WIDE, TALL, s.shape, s.sides, whole, face)) lay(s, whole, mix(c, times(along, 64), rim), face, c);
 }
 function finish(s) { // the shadows, and the wall with its next colour spreading out from behind the cards
   const { card, many, face, mask, out, seen, wall } = s, wear = s.dress + (s.worn > 128 ? 1 : 0), far = Math.max(0, s.now) * 190;
