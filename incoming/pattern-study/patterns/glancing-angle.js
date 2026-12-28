@@ -88,7 +88,7 @@ function drop(s) { // one grain, from below the lowest point in a straight line 
 function step(s, d) { // d thousandths of a second
   const { heat, fly, on } = s;
   if ((s.soon -= d) < 0) leg(s);
-  s.goal += div(d * (s.rush > 0 ? 6000 : 2600), 1000), s.rush = Math.max(0, s.rush - d); // the lowest point is let down five LEDs a second, and as many grains are thrown as that takes
+  s.goal += div(d * (s.rush > 0 ? 4400 : 2600), 1000), s.rush = Math.max(0, s.rush - d); // the lowest point is let down five LEDs a second, and as many grains are thrown as that takes
   s.owe += d * clip(1200 + (s.goal - s.top * 256) * 2, 0, 6400);
   for (let n = 0; s.owe > 1000 && n < 200; n++) s.owe -= 1000, drop(s);
   s.owe = Math.min(1000, s.owe);
