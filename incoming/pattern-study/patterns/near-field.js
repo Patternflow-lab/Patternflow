@@ -20,7 +20,7 @@
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, Q = 128, ROW = 34; // the table's steps over a quarter of the way to the next image, its row, half a square and a bit
 const FINE = [5, 8, 12, 17]; // how many overtones of the grating are kept. A square of a few LEDs can hold only a few
-const WIDE = [3200, 4200, 5600, 7300, 9200]; // the hole as a share of the square, 65536 is all of it
+const WIDE = [3300, 4600, 6400, 9200, 13500]; // the hole as a share of the square, 65536 is all of it
 const INK = [ // from the first glow to the light of an image
   0, 52, 80, 0, 164, 180, 255, 178, 88, 255, 246, 225,
   10, 14, 90, 70, 40, 230, 255, 110, 90, 255, 240, 200,
@@ -73,7 +73,7 @@ function wave(s, m, hole) { // how high the light swings, for each distance and 
     let a = c[0] << 2, b = 0;
     for (let n = 1; n <= N; n++) { const v = (c[n] * s.sin[(n * x * 16 + 256) & 1023]) >> 12, p = n * n * z * 2; a += (v * s.sin[(p + 256) & 1023]) >> 14, b -= (v * s.sin[p & 1023]) >> 14; }
     a >>= 2, b >>= 2;
-    T[z * ROW + x] = Math.min(255, (root(a * a + b * b) * up) >> 20);
+    T[z * ROW + x] = Math.min(255, (((root(a * a + b * b) * up) >> 20) * (256 - ((z * 3) >> 2))) >> 8); // brightest where an image stands, and deeper blue the further it is from one
   }
 }
 export function draw(display, params) {
@@ -82,35 +82,35 @@ export function draw(display, params) {
   const h = Math.min(3, s.k[1] >> 8), hole = WIDE[h] + (((WIDE[h + 1] - WIDE[h]) * (s.k[1] - h * 256)) >> 8);
   for (let m = 0; m < 4; m++) if (s.hole[m] !== hole) { const was = s.hole[m]; s.hole[m] = hole, wave(s, m, hole); if (was >= 0) break; } // one of the four a frame, while the knob turns
   // Which way the screen leans, and the slits, which turn with it and stay askew of the lean. Square across it they would throw no fans, and straight along it the dark closes to an eye
-  const b = turn(s, 280) + ((sine(s, turn(s, 940)) * 1300) >> 14), a = 8800 + ((sine(s, turn(s, 610)) * 1800) >> 14) - b, c = sine(s, a + 16384), n = sine(s, a), wy = sine(s, b + 16384), wx = sine(s, b);
-  const lean = 136 + ((s.k[0] * (s.k[0] < 0 ? 90 : 190)) >> 8), swell = 270, whole = 240 - ((s.k[2] * 140) >> 8), far = s.far + ((sine(s, turn(s, 760)) * 4200) >> 14), slide = turn(s, 300), bow = turn(s, 520);
+  const b = turn(s, 280) + ((sine(s, turn(s, 940)) * 1300) >> 14), a = 10200 + ((sine(s, turn(s, 610)) * 1500) >> 14) - b, c = sine(s, a + 16384), n = sine(s, a), wy = sine(s, b + 16384), wx = sine(s, b);
+  const lean = 136 + ((s.k[0] * (s.k[0] < 0 ? 90 : 130)) >> 8), swell = 270, whole = 240 - ((s.k[2] * 140) >> 8), far = s.far + ((sine(s, turn(s, 760)) * 4200) >> 14), slide = turn(s, 300), bow = turn(s, 520);
   // A tap: a ring that leaves half a length behind it
-  const t = s.ring, R = (t * 22) >> 8, wide = 36, over = Math.max(1, 2 * R * wide + 600);
-  const from = [0, 0, 0], here = (x, Y) => { // how big a square is there, how far the light has come, and which of the tables suits
-    const X = 2 * x - 63, w = (X * wx + Y * wy) >> 7, p = 4096 + ((w * swell) >> 12); // 256 is an LED, and 4096 is a square of 40 LEDs
-    from[0] = div(26843136, p) << 1, from[1] = far + ((w * lean) >> 8) + ((sine(s, bow + X * 230 + Y * 160) * 2600) >> 14), from[2] = ((p * 85) >> 8) - 355;
+  const t = s.ring, R = (t * 22) >> 8, side = 36 * R + 300, per = div(8388608, side); // the ring's middle, and how far to either side of it, in squares of an LED
+  const mix = 256 - whole, here = (x, Y) => { // where in its square a place is, along the two ways, how far the light has come there, and which of the tables suits
+    const X = 2 * x - 63, w = (X * wx + Y * wy) >> 7, p = 4096 + ((w * swell) >> 12), r = div(26843136, p) >> 2; // a square is 40 LEDs where p is 4096
+    return [((((X * c + Y * n) >> 6) * r) >> 9) + slide, (((Y * c - X * n) >> 6) * r) >> 9, far + ((w * lean) >> 8) + ((sine(s, bow + X * 230 + Y * 160) * 2600) >> 14), ((p * 85) >> 8) - 355];
   };
   for (let y = 0; y < H; y++) {
-    const Y = 2 * y - 127;
-    here(0, Y);
-    let [r, d, m] = from, rs = 0, ds = 0, mj = 0, U = Y * n - 63 * c, V = Y * c + 63 * n;
-    for (let x = 0; x < W; x++, r += rs, d += ds, m += mj, U += 2 * c, V -= 2 * n) {
-      if (!(x & 7)) here(x + 8, Y), rs = (from[0] - r) >> 3, ds = (from[1] - d) >> 3, mj = (from[2] - m) >> 3; // worked out every eight LEDs, and a straight line from one to the next
-      let dim = 256, z = d;
-      if (t) { const dx = x - s.cx, dy = y - s.cy, f = clip(div((R * R - dx * dx - dy * dy) * 256, over) + 128, 0, 256); z += (f * f * (768 - 2 * f)) >> 9, dim -= (f * (256 - f) * 5) >> 9; }
-      let u = ((U >> 6) * (r >> 3) >> 9) + slide, v = (V >> 6) * (r >> 3) >> 9;
-      // The far half of the way to the next image is the near half over again, half a square across, and a quarter of it is enough to keep
-      const back = -((z >> 14) & 1), half = ((z >> 15) ^ back) << 15;
-      z = ((z & 16383) ^ back) - back + (back & 16384);
-      u = Math.abs(((u ^ half) << 16) >> 16), v = Math.abs(((v ^ half) << 16) >> 16);
-      const o = clip(m, 0, 767), T = s.field[o >> 8], S = s.field[(o >> 8) + 1], g = clip((o & 255) * 4 - 384, 0, 256), zf = z & 127, at = (z >> 7) * ROW; // most of the way from one table to the next is all the one or all the other
-      const get = (T, a) => { const i = at + (a >> 10), f = (a & 1023) >> 3, p = (T[i] << 7) + (T[i + 1] - T[i]) * f, q = (T[i + ROW] << 7) + (T[i + ROW + 1] - T[i + ROW]) * f; return ((p << 7) + (q - p) * zf) >> 14; };
-      let i = g < 256 ? get(T, u) : 0, j = g < 256 ? get(T, v) : 0;
-      if (g) i = (i * (256 - g) + get(S, u) * g) >> 8, j = (j * (256 - g) + get(S, v) * g) >> 8;
-      let l = i * ((j * (256 - whole) + (whole << 6)) >> 8); // along a slit the light goes through as it came
-      l = (l * (dim - ((z * dim * 3) >> 17))) >> 8; // brightest where an image stands, and deeper blue the further it is from one
-      const q = s.tint[Math.min(511, l >> 5)];
-      display.setPixel(x, y, q & 255, (q >> 8) & 255, q >> 16);
+    const Y = 2 * y - 127, dy = y - s.cy;
+    let to = here(0, Y);
+    for (let e = 8; e <= W; e += 8) { // worked out every eight LEDs, and a straight line from one to the next
+      let [u, v, d, m] = to;
+      to = here(e, Y);
+      const us = (to[0] - u) >> 3, vs = (to[1] - v) >> 3, ds = (to[2] - d) >> 3, ms = (to[3] - m) >> 3;
+      for (let x = e - 8; x < e; x++, u += us, v += vs, d += ds, m += ms) {
+        let z = d, dim = 256;
+        if (t) { const dx = x - s.cx, f = ((clip(R * R - dx * dx - dy * dy, -side, side) * per + 32768) >> 16) + 128; z += (f * f * (768 - 2 * f)) >> 9, dim -= (f * (256 - f) * 5) >> 9; }
+        // The far half of the way to the next image is the near half over again, half a square across, and a quarter of it is enough to keep
+        const back = -((z >> 14) & 1), half = ((z >> 15) ^ back) << 15;
+        z = ((z & 16383) ^ back) - back + (back & 16384);
+        const U = Math.abs(((u ^ half) << 16) >> 16), V = Math.abs(((v ^ half) << 16) >> 16), zf = z & 127, at = (z >> 7) * ROW;
+        const o = clip(m, 0, 767), T = s.field[o >> 8], S = s.field[(o >> 8) + 1], g = clip((o & 255) * 4 - 384, 0, 256); // most of the way from one table to the next is all the one or all the other
+        const get = (T, a) => { const i = at + (a >> 10), f = (a & 1023) >> 3, p = (T[i] << 7) + (T[i + 1] - T[i]) * f, q = (T[i + ROW] << 7) + (T[i + ROW + 1] - T[i + ROW]) * f; return ((p << 7) + (q - p) * zf) >> 14; };
+        let i = g < 256 ? get(T, U) : 0, j = g < 256 ? get(T, V) : 0;
+        if (g) i = (i * (256 - g) + get(S, U) * g) >> 8, j = (j * (256 - g) + get(S, V) * g) >> 8;
+        const l = (i * (j * mix + (whole << 6))) >> 8, q = s.tint[Math.min(511, (l * dim) >> 13)]; // along a slit the light goes through as it came
+        display.setPixel(x, y, q & 255, (q >> 8) & 255, q >> 16);
+      }
     }
   }
 }

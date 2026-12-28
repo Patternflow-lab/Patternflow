@@ -9,12 +9,14 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. The sum over the overtones is done once for a hole of one width, into a
-// table of every distance by every place in a square. A square hole's light is
-// one number across times one number down, so an LED looks the table up twice.
-// The table is kept at four sharpnesses, for squares that shrink with the
-// distance, and only an LED between two of them looks at both. One divide every
-// eight LEDs. Turning Hole works one of the four out again each frame.
+// Cost. The sum over the overtones is done once for a slit of one width, into a
+// table of every distance by every place in a square. The light through a hole
+// is one number across times one number down, so an LED looks the table up
+// twice. The table is kept at four sharpnesses, for squares that shrink with
+// the distance, and only an LED between two of them looks at both. Where an LED
+// is, how far off and how sharp are worked out every eight LEDs, with the one
+// divide, and run straight between. A ring is worked out only in the eights it
+// is on. Turning Hole works one of the four tables out again each frame.
 //
 // Only the knobs are floats, and libm is never called. The tables take 17 KB,
 // the colours 2 KB and the sines 2 KB, and nothing is allocated.
@@ -37,7 +39,7 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, Q_ = 128, ROW_ = 34;  // the table's steps over a quarter of the way to the next image, its row, half a square and a bit
 constexpr int32_t FINE[4] = {5, 8, 12, 17};  // how many overtones of the grating are kept. A square of a few LEDs can hold only a few
-constexpr int32_t WIDE[5] = {3200, 4200, 5600, 7300, 9200};  // the hole as a share of the square, 65536 is all of it
+constexpr int32_t WIDE[5] = {3300, 4600, 6400, 9200, 13500};  // the hole as a share of the square, 65536 is all of it
 constexpr uint8_t INK[5][12] = {  // from the first glow to the light of an image
   {0, 52, 80, 0, 164, 180, 255, 178, 88, 255, 246, 225},
   {10, 14, 90, 70, 40, 230, 255, 110, 90, 255, 240, 200},
@@ -124,7 +126,7 @@ static void wave(int32_t m, int32_t hole) {  // how high the light swings, for e
       int32_t a = c[0] << 2, b = 0;
       for (int32_t n = 1; n <= N; n++) { const int32_t p = n * n * z * 2; a += (v[n] * sin_[(p + 256) & 1023]) >> 14, b -= (v[n] * sin_[p & 1023]) >> 14; }
       a >>= 2, b >>= 2;
-      T[z * ROW_ + x] = (uint8_t)least(255, (root(a * a + b * b) * up) >> 20);
+      T[z * ROW_ + x] = (uint8_t)least(255, (((root(a * a + b * b) * up) >> 20) * (256 - ((z * 3) >> 2))) >> 8);  // brightest where an image stands, and deeper blue the further it is from one
     }
   }
 }
@@ -145,44 +147,60 @@ void draw() {
     if (was >= 0) break;
   }
   // Which way the screen leans, and the slits, which turn with it and stay askew of the lean. Square across it they would throw no fans, and straight along it the dark closes to an eye
-  const int32_t b = turn(280) + ((sine(turn(940)) * 1300) >> 14), a = 8800 + ((sine(turn(610)) * 1800) >> 14) - b, c = sine(a + 16384), n = sine(a), wy = sine(b + 16384), wx = sine(b);
-  const int32_t lean = 136 + ((k_[0] * (k_[0] < 0 ? 90 : 190)) >> 8), swell = 270, whole = 240 - ((k_[2] * 140) >> 8), away = far_ + ((sine(turn(760)) * 4200) >> 14), slide = turn(300), bow = turn(520);
+  const int32_t b = turn(280) + ((sine(turn(940)) * 1300) >> 14), a = 10200 + ((sine(turn(610)) * 1500) >> 14) - b, c = sine(a + 16384), n = sine(a), wy = sine(b + 16384), wx = sine(b);
+  const int32_t lean = 136 + ((k_[0] * (k_[0] < 0 ? 90 : 130)) >> 8), swell = 270, whole = 240 - ((k_[2] * 140) >> 8), away = far_ + ((sine(turn(760)) * 4200) >> 14), slide = turn(300), bow = turn(520);
   // A tap: a ring that leaves half a length behind it
-  const int32_t t = ring, R = (t * 22) >> 8, wide = 36, over = 2 * R * wide + 600;
-  int32_t r1 = 0, d1 = 0, m1 = 0;
-  const auto here = [&](int32_t x, int32_t Y) {  // how big a square is there, how far the light has come, and which of the tables suits
-    const int32_t X = 2 * x - 63, w = (X * wx + Y * wy) >> 7, p = 4096 + ((w * swell) >> 12);  // 256 is an LED, and 4096 is a square of 40 LEDs
-    r1 = (26843136 / p) << 1, d1 = away + ((w * lean) >> 8) + ((sine(bow + X * 230 + Y * 160) * 2600) >> 14), m1 = ((p * 85) >> 8) - 355;
+  const int32_t t = ring, R = (t * 22) >> 8, side = 36 * R + 300, per = 8388608 / side;  // the ring's middle, and how far to either side of it, in squares of an LED
+  const int32_t mix = 256 - whole, keep = whole << 6;
+  int32_t u1 = 0, v1 = 0, d1 = 0, m1 = 0;
+  const auto here = [&](int32_t x, int32_t Y) {  // where in its square a place is, along the two ways, how far the light has come there, and which of the tables suits
+    const int32_t X = 2 * x - 63, w = (X * wx + Y * wy) >> 7, p = 4096 + ((w * swell) >> 12), r = (26843136 / p) >> 2;  // a square is 40 LEDs where p is 4096
+    u1 = ((((X * c + Y * n) >> 6) * r) >> 9) + slide, v1 = (((Y * c - X * n) >> 6) * r) >> 9;
+    d1 = away + ((w * lean) >> 8) + ((sine(bow + X * 230 + Y * 160) * 2600) >> 14), m1 = ((p * 85) >> 8) - 355;
   };
+  const auto blend = [](int32_t m) { return clip((clip(m, 0, 767) & 255) * 4 - 384, 0, 256); };  // most of the way from one table to the next is all the one or all the other
   for (int32_t y = 0; y < H_; y++) {
-    const int32_t Y = 2 * y - 127;
+    const int32_t Y = 2 * y - 127, dy = y - cy;
     here(0, Y);
-    int32_t r = r1, d = d1, m = m1, U = Y * n - 63 * c, V = Y * c + 63 * n;
-    for (int32_t x8 = 0; x8 < W_; x8 += 8) {
-      here(x8 + 8, Y);
-      const int32_t rs = (r1 - r) >> 3, ds = (d1 - d) >> 3, mj = (m1 - m) >> 3;  // worked out every eight LEDs, and a straight line from one to the next
-      for (int32_t x = x8; x < x8 + 8; x++, r += rs, d += ds, m += mj, U += 2 * c, V -= 2 * n) {
-        int32_t dim = 256, z = d;
-        if (t) { const int32_t dx = x - cx, dy = y - cy, f = clip((R * R - dx * dx - dy * dy) * 256 / over + 128, 0, 256); z += (f * f * (768 - 2 * f)) >> 9, dim -= (f * (256 - f) * 5) >> 9; }
-        int32_t u = ((U >> 6) * (r >> 3) >> 9) + slide, v = (V >> 6) * (r >> 3) >> 9;
-        // The far half of the way to the next image is the near half over again, half a square across, and a quarter of it is enough to keep
-        const int32_t back = -((z >> 14) & 1), half = ((z >> 15) ^ back) << 15;
-        z = ((z & 16383) ^ back) - back + (back & 16384);
-        u = abs((int16_t)(u ^ half)), v = abs((int16_t)(v ^ half));
-        const int32_t o = clip(m, 0, 767), g = clip((o & 255) * 4 - 384, 0, 256), zf = z & 127;  // most of the way from one table to the next is all the one or all the other
-        const uint8_t* T = field[o >> 8] + (z >> 7) * ROW_;
-        int32_t i, j;
-        if (g && g < 256) {
-          i = (get(T, u, zf) * (256 - g) + get(T + sizeof field[0], u, zf) * g) >> 8, j = (get(T, v, zf) * (256 - g) + get(T + sizeof field[0], v, zf) * g) >> 8;
-        } else {
-          if (g) T += sizeof field[0];
-          i = get(T, u, zf), j = get(T, v, zf);
-        }
-        int32_t l = i * ((j * (256 - whole) + (whole << 6)) >> 8);  // along a slit the light goes through as it came
-        l = (l * (dim - ((z * dim * 3) >> 17))) >> 8;  // brightest where an image stands, and deeper blue the further it is from one
-        const uint32_t q = tint[least(511, l >> 5)];
-        PFCanvas::setPixel(x, y, (uint8_t)q, (uint8_t)(q >> 8), (uint8_t)(q >> 16));
+    for (int32_t e = 8; e <= W_; e += 8) {  // worked out every eight LEDs, and a straight line from one to the next
+      int32_t u = u1, v = v1, d = d1, m = m1;
+      here(e, Y);
+      const int32_t us = (u1 - u) >> 3, vs = (v1 - v) >> 3, ds = (d1 - d) >> 3, ms_ = (m1 - m) >> 3;
+      // Eight LEDs the ring is not on are all inside it or all outside
+      bool on = false;
+      if (t) {
+        const int32_t a = e - 8 - cx, b = a + 7, q = R * R - dy * dy, close = a > 0 ? a : b < 0 ? b : 0, off = a + b > 0 ? b : a;
+        on = q - close * close > -side && q - off * off < side;
+        if (!on && q - close * close >= side) d += 32768;
       }
+      // Eight that want one table and no other look at that one
+      const int32_t last = m + 7 * ms_, o = clip(m, 0, 767) >> 8, g0 = blend(m);
+      const bool one = o == clip(last, 0, 767) >> 8 && g0 == blend(last) && !(g0 & 255);
+      const uint8_t* const T1 = field[o + (g0 >> 8)];
+      // The two kinds of eight are the same loop twice, so that the plain one, nearly all of them, asks nothing an LED
+      const auto eight = [&](const auto plain) {
+        for (int32_t x = e - 8; x < e; x++, u += us, v += vs, d += ds, m += ms_) {
+          int32_t z = d, dim = 256;
+          if (!plain() && on) { const int32_t dx = x - cx, f = ((clip(R * R - dx * dx - dy * dy, -side, side) * per + 32768) >> 16) + 128; z += (f * f * (768 - 2 * f)) >> 9, dim -= (f * (256 - f) * 5) >> 9; }
+          // The far half of the way to the next image is the near half over again, half a square across, and a quarter of it is enough to keep
+          const int32_t back = -((z >> 14) & 1), half = ((z >> 15) ^ back) << 15;
+          z = ((z & 16383) ^ back) - back + (back & 16384);
+          const int32_t A = abs((int16_t)(u ^ half)), B = abs((int16_t)(v ^ half)), zf = z & 127, at = (z >> 7) * ROW_;
+          int32_t i, j;
+          if (plain() || one) {
+            i = get(T1 + at, A, zf), j = get(T1 + at, B, zf);
+          } else {
+            const int32_t g = blend(m);
+            const uint8_t *const T = field[clip(m, 0, 767) >> 8] + at, *const N = T + sizeof field[0];
+            i = (get(T, A, zf) * (256 - g) + get(N, A, zf) * g) >> 8, j = (get(T, B, zf) * (256 - g) + get(N, B, zf) * g) >> 8;
+          }
+          const int32_t l = (i * (j * mix + keep)) >> 8;  // along a slit the light goes through as it came
+          const uint32_t q = tint[least(511, (plain() ? l << 8 : l * dim) >> 13)];
+          PFCanvas::setPixel(x, y, (uint8_t)q, (uint8_t)(q >> 8), (uint8_t)(q >> 16));
+        }
+      };
+      if (one && !on) eight([] { return true; });
+      else eight([] { return false; });
     }
   }
   PFCanvas::present();
