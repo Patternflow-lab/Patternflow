@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Focal Plane
 // Family:  lenslet
-// Idea:    Two lights, one gold and one violet, one behind the other, and in front of them a sheet of lenses set edge to edge. A lens that touches the lights shows them as they are. Lifted off, it shows less and less of them larger and larger, until at its own focal length one point fills all of it. Past that they come back upside down and small, and the farther the lens goes the more of them fits in. The sheet is not flat. A slow swell goes through it, so at any moment some lenses show one edge of one light as large as they are and others a whole stack of both, and their pictures slide against the way the lights move
+// Idea:    Two lights, one gold and one violet, one behind the other, and in front of them a sheet of lenses set edge to edge. A lens that touches the lights shows them as they are. Lifted off, it shows less and less of them larger and larger, until at its own focal length one point fills all of it. Past that they come back upside down and small, and the farther the lens goes the more of them fits in and the darker its corners are. The sheet is not flat. A slow swell goes through it, so at any moment some lenses show one edge of one light as large as they are and others a whole stack of both, and their pictures slide against the way the lights move
 // Author:  patternflow-lab
 // Date:    2026-12-29
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -20,7 +20,7 @@
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, STEP = 16667; // sixty steps a second. An LED is 256
 const FAR = [492, 4300, 9400, 13200, 19000], SWELL = [3072, 3400, 2050, 1700, 900]; // K1's five stops, how far off the middle of the sheet is, 4096 for one focal length, and how high the swell goes, 4096 for the whole of that
-const RIM = [-4096, -2400, 2458, 3000, 1600], BASE = [4096, 4096, 4096, 2600, 2700], FOLD = [0, 0, 0, 210, 288], TIP = [0, 130, 256, 190, 90]; // K2's, how much stronger a lens is at its rim than in its middle, how strong it is in the middle, how far it is folded, and how much of 256 its corners lose
+const RIM = [-4096, -1700, 2458, 3000, 1800], BASE = [4096, 4096, 4096, 1900, 3200], FOLD = [0, 0, 0, 150, 288], TIP = [0, 130, 256, 190, 90]; // K2's, how much stronger a lens is at its rim than in its middle, how strong it is in the middle, how far it is folded, and how much of 256 its corners lose
 const ROUND = [120, 440, 1000, 1700, 2100], SADDLE = [120, 440, 1000, 1700, -1500], LINE = [330, 256, 190, 0, -120], AIM = [-15000, 0, 0, 3000, 12000]; // K3's, how the lights are bent across and down, how much of them is straight, and how far round that lies, 65536 to a turn
 const WIDE = [25856, 17152, 11264, 7168, 5632], TALL = [4608, 8704, 15360, 26624, 46080], TILT = [-1800, 900, 3650, 5600, 6800], ALONG = [360, 360, 360, 300, 220]; // K4's, how wide and tall a lens is, how far round the sheet is, and how strong a lens is along, 256 for as strong as K1 says
 const ACROSS = 200, BOW = 102; // how strong it is across, and how its rows are bowed

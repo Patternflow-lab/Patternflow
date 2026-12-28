@@ -38,7 +38,7 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, STEP = 16667;  // sixty steps a second. An LED is 256
 constexpr int32_t FAR_[5] = {492, 4300, 9400, 13200, 19000}, SWELL[5] = {3072, 3400, 2050, 1700, 900};  // K1's five stops, how far off the middle of the sheet is, 4096 for one focal length, and how high the swell goes, 4096 for the whole of that
-constexpr int32_t RIM[5] = {-4096, -2400, 2458, 3000, 1600}, BASE_[5] = {4096, 4096, 4096, 2600, 2700}, FOLD[5] = {0, 0, 0, 210, 288}, TIP[5] = {0, 130, 256, 190, 90};  // K2's, how much stronger a lens is at its rim than in its middle, how strong it is in the middle, how far it is folded, and how much of 256 its corners lose
+constexpr int32_t RIM[5] = {-4096, -1700, 2458, 3000, 1800}, BASE_[5] = {4096, 4096, 4096, 1900, 3200}, FOLD[5] = {0, 0, 0, 150, 288}, TIP[5] = {0, 130, 256, 190, 90};  // K2's, how much stronger a lens is at its rim than in its middle, how strong it is in the middle, how far it is folded, and how much of 256 its corners lose
 constexpr int32_t ROUND_[5] = {120, 440, 1000, 1700, 2100}, SADDLE[5] = {120, 440, 1000, 1700, -1500}, LINE_[5] = {330, 256, 190, 0, -120}, AIM[5] = {-15000, 0, 0, 3000, 12000};  // K3's, how the lights are bent across and down, how much of them is straight, and how far round that lies, 65536 to a turn
 constexpr int32_t WIDE[5] = {25856, 17152, 11264, 7168, 5632}, TALL[5] = {4608, 8704, 15360, 26624, 46080}, TILT[5] = {-1800, 900, 3650, 5600, 6800}, ALONG[5] = {360, 360, 360, 300, 220};  // K4's, how wide and tall a lens is, how far round the sheet is, and how strong a lens is along, 256 for as strong as K1 says
 constexpr int32_t ACROSS = 200, BOW = 102;  // how strong it is across, and how its rows are bowed
