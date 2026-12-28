@@ -10,7 +10,7 @@
 // ===============================
 // @matrix 64x128
 // @knobs Sway=0..1, Order=0..4, Twist=0..1, Pleats=0..1
-// Buttons: K1 tap throws every LED out of its round and starts them all from another number, so they settle again from the bright lines outward, and over half the panel the sheet that was behind comes to the front
+// Buttons: K1 tap throws every LED out of its round and starts them all from another number, so they settle again from the bright lines outward, and where two sheets lie one over the other the one behind comes to the front
 //
 // The three settings are the three sides of a room. In the room stand solid shapes of settled LEDs, and the panel is a flat cut through them that drifts a little by itself.
 // Knob 1: how far the picture swings from side to side on its way down the panel. All the way down every edge runs straight, and all the way up the same edges snake across the whole width. The swings climb slowly by themselves, and a turn of the knob winds them up faster
@@ -29,7 +29,7 @@ const INK = [ // six steps of light and the grain in the dark, for the LEDs that
   0, 0, 0, 44, 0, 20, 140, 0, 50, 240, 40, 90, 255, 170, 170, 255, 246, 240, 80, 5, 38,
   0, 0, 0, 0, 24, 34, 0, 80, 100, 20, 160, 176, 160, 232, 230, 244, 255, 254, 5, 48, 68,
 ];
-const HIGH = [256, 1024, 256, 256], MOST = [999, 96, 999, 999]; // where the knobs end, and how far each may go in a beat
+const HIGH = [256, 1024, 256, 256], MOST = [999, 96, 32, 999]; // where the knobs end, and how far each may go in a beat
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const F = new Float32Array(1), B = new Int32Array(F.buffer);

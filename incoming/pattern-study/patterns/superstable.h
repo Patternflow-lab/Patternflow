@@ -45,7 +45,7 @@ constexpr uint8_t INK[42] = {  // six steps of light and the grain in the dark, 
   0, 0, 0, 44, 0, 20, 140, 0, 50, 240, 40, 90, 255, 170, 170, 255, 246, 240, 80, 5, 38,
   0, 0, 0, 0, 24, 34, 0, 80, 100, 20, 160, 176, 160, 232, 230, 244, 255, 254, 5, 48, 68,
 };
-constexpr int32_t HIGH_[4] = {256, 1024, 256, 256}, MOST[4] = {999, 96, 999, 999};  // where the knobs end, and how far each may go in a beat
+constexpr int32_t HIGH_[4] = {256, 1024, 256, 256}, MOST[4] = {999, 96, 32, 999};  // where the knobs end, and how far each may go in a beat
 
 float swayK = 0.0f, orderK = 2.0f, twistK = 0.0f, pleatsK = 0.06f;  // where the Lab opens them
 
