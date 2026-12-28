@@ -9,27 +9,27 @@
 // Round:   769
 // ===============================
 // @matrix 64x128
-// @knobs Sway=0..1, Order=0..4, Twist=-1..1, Pleats=-1..1
+// @knobs Sway=0..1, Order=0..4, Twist=0..1, Pleats=0..1
 // Buttons: K1 tap throws every LED out of its round and starts them all from another number, so they settle again from the bright lines outward, and over half the panel the sheet that was behind comes to the front
 //
 // The three settings are the three sides of a room. In the room stand solid shapes of settled LEDs, and the panel is a flat cut through them that drifts a little by itself.
 // Knob 1: how far the picture swings from side to side on its way down the panel. All the way down every edge runs straight, and all the way up the same edges snake across the whole width and the swings climb slowly
 // Knob 2: what order the settings take their turns in. Every whole number is another order, and another set of shapes stands in the room: level bands, a hanging loop, a horn on a slab, one slow bend, upright rods. In between they melt from one into the next
-// Knob 3: the picture wrung like a cloth, the top turned one way and the bottom the other. In the middle it hangs flat, and the two ends bow it out to opposite sides
-// Knob 4: how the panel is folded. In the middle it is one piece. One way it creases into pleats, each the mirror of the one before, until four are stacked up. The other way it is cut into four upright slats that slide past each other and turn over
+// Knob 3: the picture wrung like a cloth, the top turned one way and the bottom the other. All the way down it hangs flat, then its edges bow into one round tongue, and all the way up the ends have come more than half a turn round and close on it from above and below
+// Knob 4: how many pleats the panel is folded into. All the way down it is one piece pulled tall. Turned up, creases come in from the top and the bottom, each pleat the mirror of the one before, until four are stacked up
 //
 // Everything after this line is whole numbers but for one product, which is a 32-bit float in both, and firmware does the same sums.
 const W = 64, H = 128, N = W * H;
 const MID = [13670, 12857, 12411], ACROSS = [6014, -3832, -797], DOWN = [-1313, -588, -7033], DEEP = [3690, 6039, -1194]; // the three settings in the middle of the panel, a quarter of the growth in 16384ths, and how much each changes from one LED to the next across, down and into the cut, in 256ths of that
 const SWING = [140, 330, 380], RATE = [4618244, 5506368, 3869340]; // how far the cut drifts in, across and down, in sixteenths of an LED, and how much of a turn it makes in a beat
-const SWAY = 48, CLIMB = 7000000, WRING = 356, CREASE = 768, TURN = 614, SLIDE = 34; // what the knobs come to at their ends: how many LEDs a swing goes to each side and how much of one it climbs in a beat, how far the top row is turned in 1024ths of a whole turn, how many more pleats, how far a slat turns over and how many LEDs it slides
+const SWAY = 60, CLIMB = 7000000, WRING = 700, TALL = 208, CREASE = 816; // what the knobs come to at their ends: how many LEDs a swing goes to each side and how much of one it climbs in a beat, how far the top row is turned in 1024ths of a whole turn, how tall one pleat stands with 256 for the whole panel, and how many more come in
 const ORDER = [2, 2, 2, 2, 0, 2, 0, 1, 2, 1, 0, 1, 2, 2, 1, 1, 0, 1, 0, 1]; // which setting each of the four moves of a beat takes, for each whole number of knob 2
 const BEAT = 33333, FULL = 1 << 30, START = [32768, 13107], LOST = 4000, QUICK = 12, HEAL = 48, HOLD = 2, REST = 15; // thirty beats a second, the two numbers a tap starts them from, how unsettled it leaves them, how long the light keeps up after a knob has turned, how long more rows start again, how many beats a row waits for its light, and how long a tap has to be waited for
 const INK = [ // six steps of light and the grain in the dark, for the LEDs that settled the one way and for the other
   0, 0, 0, 44, 0, 20, 140, 0, 50, 240, 40, 90, 255, 170, 170, 255, 246, 240, 80, 5, 38,
   0, 0, 0, 0, 24, 34, 0, 80, 100, 20, 160, 176, 160, 232, 230, 244, 255, 254, 5, 48, 68,
 ];
-const LOW = [0, 0, -256, -256], HIGH = [256, 1024, 256, 256], MOST = [999, 96, 999, 999]; // where the knobs end, and how far each may go in a beat
+const HIGH = [256, 1024, 256, 256], MOST = [999, 96, 999, 999]; // where the knobs end, and how far each may go in a beat
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const F = new Float32Array(1), B = new Int32Array(F.buffer);
@@ -55,7 +55,7 @@ function beat(s) {
   s.next = (s.next + many) & 127; // a few rows start again in every beat, so that each LED is where its own settings put it and not where the picture was before
   for (let i = 0; i < 3; i++) go[i] = (sin[s.ph[i] >>> 22] * SWING[i]) >> 14, s.ph[i] = (s.ph[i] + RATE[i]) | 0;
   s.sway = (s.sway + CLIMB) | 0;
-  const cut = clip(k[3] - 15, -241, 241), fold = 256 + div(Math.max(cut, 0) * CREASE, 241), over = 256 - div(Math.max(-cut, 0) * TURN, 241), slide = div(Math.max(-cut, 0) * SLIDE * 16, 241);
+  const fold = TALL + ((k[3] * CREASE) >> 8);
   for (let i = 0; i < 3; i++) c[i] = MID[i] * 256 + ((DEEP[i] * go[0] + ACROSS[i] * go[1] + DOWN[i] * go[2]) >> 4);
   const at = Math.min(3, k[1] >> 8) * 4, f = k[1] - at * 64, move = [0, 1, 2, 3].map((n) => { // the setting of each of the four moves, part of the way from one order to the next
     const i = ORDER[at + n], j = ORDER[at + n + 4], mix = (a) => (a[i] * (256 - f) + a[j] * f) >> 8;
@@ -65,12 +65,12 @@ function beat(s) {
   for (let y = 0, i = 0; y < H; y++) {
     const p = (((2 * y - 127) * fold) >> 5) + 1024 & 4095, d = p < 2048 ? p - 1024 : 3072 - p; // where the row is in its pleat, in sixteenths of an LED from the middle
     const turn = (k[2] * WRING * (2 * y - 127) >> 15) & 1023, si = sin[turn], co = sin[(turn + 256) & 1023], x0 = ((k[0] * SWAY * sin[(y * 20 + (s.sway >>> 22)) & 1023]) >> 18) - 504;
-    const rows = move.map(([c, u, v]) => { const a = (u * co + v * si) >> 14, b = (v * co - u * si) >> 14, by = (a * over) >> 4; return [c * 16 + a * x0 + b * (d - slide) + ((a * 16 - by) * 15 >> 1), a * 256, b * slide * 2, by]; });
+    const rows = move.map(([c, u, v]) => { const a = (u * co + v * si) >> 14, b = (v * co - u * si) >> 14; return [c * 16 + a * x0 + b * d, a * 16]; }); // where the row starts and how much the next LED adds
     const since = (s.next - y) & 127, late = since < many * HOLD ? 31 : few, slow = late > 9 ? 31 : 4; // the light of a row that has just started again waits until it has settled
     if (since < many) x.fill(START[s.from], y * W, y * W + W);
-    let a, b, g, w; const [da, db, dg, dw] = rows.map((n) => n[3]);
+    let [a, b, g, w] = rows.map((n) => n[0]);
+    const [da, db, dg, dw] = rows.map((n) => n[1]);
     for (let q = 0; q < W; q++, i++) {
-      if (!(q & 15)) [a, b, g, w] = rows.map((n) => n[0] + n[1] * (q >> 4) + n[2] * (q >> 4 & 1)); // the next slat
       const old = x[i], r0 = most(a >> 12), r1 = most(b >> 12), r2 = most(g >> 12), r3 = most(w >> 12);
       const w0 = old * (65536 - old), z1 = ((w0 >> 14) * r0) >> 14, w1 = z1 * (65536 - z1), z2 = ((w1 >> 14) * r1) >> 14, w2 = z2 * (65536 - z2), z3 = ((w2 >> 14) * r2) >> 14, w3 = z3 * (65536 - z3);
       const all = bits(f32(f32(FULL - w0) * f32(FULL - w1)) * f32(f32(FULL - w2) * f32(FULL - w3)));
@@ -86,7 +86,7 @@ function beat(s) {
 export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
-  for (let i = 0; i < 4; i++) { s.to[i] = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]); if (s.first) s.k[i] = s.to[i]; }
+  for (let i = 0; i < 4; i++) { s.to[i] = clip(Math.floor(kv[i] * 256 + 0.5), 0, HIGH[i]); if (s.first) s.k[i] = s.to[i]; }
   if (s.first) { s.first = 0; for (let i = 0; i < 60; i++) beat(s); }
   if (input && input.btnPressed && input.btnPressed[0] && !s.rest) s.from ^= 1, s.x.fill(START[s.from]), s.e.fill(LOST), s.quick = 0, s.rest = REST;
   s.us += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
