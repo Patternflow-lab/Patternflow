@@ -33,7 +33,10 @@
  * sets colour, speed, brightness or size (known by its name, or by a picture
  * whose form it does not move); at most one of the four is; every other knob
  * moves the form at least SHAPE_FLOOR; and no two knobs in one round share a
- * name or a plain kind (knobs.ts). And its device twin: patterns/<slug>.h is there, compiles as a
+ * name or a plain kind (knobs.ts). From round ANY_SEAT_FROM on the one plain
+ * knob may be K1 too. Kept off K1 it went to K4 on every pattern from round
+ * 749 to 767, so roles.ts shows a round the seats now and this check leaves
+ * them alone. And its device twin: patterns/<slug>.h is there, compiles as a
  * module, draws what the JavaScript draws and fits the board (twin.ts).
  *
  * From round FLASH_FROM on (flash.ts) a pattern may not flash in a way that can
@@ -177,6 +180,9 @@ try {
   familyFailures.push(`cannot read it: ${(error as Error).message.split("\n")[0]}`);
 }
 
+/** The first round whose one plain knob may be K1. knobs.ts still says otherwise: a word changed there measures every pattern again (measured.ts). */
+const ANY_SEAT_FROM = 768;
+
 export type Result = {
   pattern: Pattern;
   problems: string[];
@@ -240,7 +246,8 @@ function resultOf(pattern: Pattern, measured: Measured, kept: boolean): Result {
   const problems = [...fileProblems(pattern), ...measured.problems];
   if (measured.measures && roundOf(pattern.code) >= KNOB_RULES_FROM) {
     const readings: KnobReading[] = pattern.knobs.map((knob, i) => ({ name: knob.name, kind: kindOf(knob.name), shape: measured.knobShape[i] }));
-    problems.push(...patternKnobProblems(readings));
+    const seatOnly = `K1 ${readings[0].name} is a `;
+    problems.push(...patternKnobProblems(readings).filter((p) => roundOf(pattern.code) < ANY_SEAT_FROM || !p.startsWith(seatOnly)));
     readings.forEach((k, i) => {
       if (!plainOf(k) || k.kind) return;
       problems.push(`K${i + 1} ${k.name} moves the form ${k.shape.toFixed(3)}, under ${SHAPE_FLOOR}: it recolours the picture, so it is a colour knob and is named one, or it changes what is drawn`);
