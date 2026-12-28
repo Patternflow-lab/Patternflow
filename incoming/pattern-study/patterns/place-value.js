@@ -54,7 +54,7 @@ function gape(s) {
 }
 function step(s) {
   s.was = s.open, s.wound = s.wrung;
-  for (let i = 0; i < 4; i++) { const d = s.want[i] - s.k[i], top = i === 1 ? 28 : i ? 12 : 5; s.k[i] += clip(div(d, 8) || Math.sign(d), -top, top); }
+  for (let i = 0; i < 4; i++) { const d = s.want[i] - s.k[i], top = i === 1 ? 28 : i ? 8 : 3; s.k[i] += clip(div(d, 8) || Math.sign(d), -top, top); }
   if (s.ask && (s.tie === s.goal || (!s.goal && Math.abs(s.tie) < 128))) s.ask = 0, s.goal = Math.abs(s.open) < 3000 ? -256 : 256, s.hold = HOLD;
   if (s.tie !== s.goal) s.tie = s.tie < s.goal ? Math.min(s.goal, s.tie + PULL) : Math.max(s.goal, s.tie - PULL);
   else if (s.hold) s.hold--;

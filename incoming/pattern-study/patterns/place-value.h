@@ -92,7 +92,7 @@ static void gape() {
 }
 static void step(const int32_t* want) {
   was_ = open_, wound = wrung;
-  for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], top = i == 1 ? 28 : i ? 12 : 5, e = d / 8; k_[i] += clip(e ? e : d > 0 ? 1 : d < 0 ? -1 : 0, -top, top); }
+  for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], top = i == 1 ? 28 : i ? 8 : 3, e = d / 8; k_[i] += clip(e ? e : d > 0 ? 1 : d < 0 ? -1 : 0, -top, top); }
   if (ask && (tie == goal || (!goal && size(tie) < 128))) ask = false, goal = size(open_) < 3000 ? -256 : 256, hold_ = HOLD;
   if (tie != goal) tie = tie < goal ? least(goal, tie + PULL) : most(goal, tie - PULL);
   else if (hold_) hold_--;
