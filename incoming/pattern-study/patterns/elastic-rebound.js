@@ -21,7 +21,7 @@
 const W = 64, H = 128, F = 3, FAR = 1280, LONG = 1024, FAST = 35800; // distances are in eighths of an LED, and what happens after a break is kept every four thousandths of a second
 const ONE = 1 << 20, TAP = 600000, RATE = 155, REST = 900, NEXT = 560; // a load of one is eighteen LEDs of push on either side, more or less with K1
 const CUT = [ // which way each one runs, out of 65536 for all the way round, and where the middle of it is
-  [-10950, 30, 66], [4600, 32, 20], [-8200, 40, 112],
+  [-10950, 30, 66], [-1600, 32, 28], [-8200, 40, 112],
 ];
 const WIDTH = [504, 936, 1638, 2520, 3600]; // the layers go by 65536 to about five of them, and this is how much of that an LED is
 const WRAP = 262143, BED = 2048; // and come round again after twenty
@@ -76,14 +76,14 @@ function snap(s, i) { // it lets go somewhere along its length, and is over a wh
 function set(s, i) { // and sets off those that hold enough, one after another
   const k = s.k[0], need = 400 - (k < 0 ? k * 6 : k);
   snap(s, i);
-  for (let n = 1, gap = NEXT + up(s), at = gap; n < F; n++) {
+  for (let n = 1, gap = NEXT + up(s) * 2, at = gap; n < F; n++) {
     const j = (i + n) % F;
     if (s.go[j] >= 0 || s.wait[j] || (s.load[j] >> 10) * 1024 < (limit(s, j) >> 10) * need) continue;
     s.wait[j] = at, at += gap;
   }
 }
 const turn = (s, i) => CUT[i][0] + ((wave(s, s.sway[i] >>> 16) * 3300) >> 14); // the cuts themselves turn a little, back and forth, in a minute and a half
-const push = (s, i, k, lay) => (Math.min(FAST - k * 6 + up(s) * 48, (18 + ((s.k[0] * (s.k[0] < 0 ? 6 : 10)) >> 8)) * k) * (wave(s, turn(s, i) + 16384 - lay) >> 2)) >> 12; // how far a load of one carries the layers along the cut, 65536 for about five of them, and fewer of the fine ones, so that they do not flicker as they go by
+const push = (s, i, k, lay) => (Math.min(FAST - k * 6 + up(s) * 16, (18 + ((s.k[0] * (s.k[0] < 0 ? 6 : 10)) >> 8)) * k) * (wave(s, turn(s, i) + 16384 - lay) >> 2)) >> 12; // how far a load of one carries the layers along the cut, 65536 for about five of them, and fewer of the fine ones, so that they do not flicker as they go by
 const wide = (s) => { const g = Math.min(3, s.k[1] >> 8); return WIDTH[g] + (((WIDTH[g + 1] - WIDTH[g]) * (s.k[1] - g * 256)) >> 8); };
 const lie = (s) => 22200 + s.k[2] * 64;
 export function update(dt, input, params) {
@@ -130,13 +130,13 @@ export function draw(display, params) {
   const s = params.st, { bed, near, bend, fade, calm, beat, ink, go, from } = s;
   if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
   if (s.k[0] !== s.held) hold(s);
-  const k = wide(s), lay = lie(s), cx = (k * wave(s, lay + 16384)) >> 14, cy = (k * wave(s, lay)) >> 14, grip = s.k[0] < 0 ? 4096 + s.k[0] * 14 : 4096, pace = 256 - (up(s) * 104 >> 8), hot = s.k[0] < 0 ? 9 - (s.k[0] * 7 >> 8) : 9 - (s.k[0] * 3 >> 8); // the further they bend, the slower they spring back
+  const k = wide(s), lay = lie(s), cx = (k * wave(s, lay + 16384)) >> 14, cy = (k * wave(s, lay)) >> 14, grip = s.k[0] < 0 ? 4096 + s.k[0] * 14 : 4096, pace = 256 - (up(s) * 128 >> 8), hot = s.k[0] < 0 ? 11 - (s.k[0] * 7 >> 8) : 11 - (s.k[0] * 3 >> 8); // the further they bend, the slower they spring back
   const word = () => new Int32Array(F), own = word(), bent = word(), load = word(), lamp = word(), u = word(), v = word();
   for (let i = 0; i < F; i++) {
     const a = turn(s, i);
     s.tx[i] = wave(s, a + 16384), s.ty[i] = wave(s, a), s.px[i] = CUT[i][1] * 256, s.py[i] = CUT[i][2] * 256 + ((wave(s, s.slip[i] >>> 16) * 14) >> 6);
     const all = ((load[i] = s.load[i] >> 8) * push(s, i, k, lay)) >> 12;
-    bent[i] = (all * (grip >> 4)) >> 8, own[i] = s.past[i] + all, lamp[i] = go[i] < 0 ? 0 : (load[i] * fade[go[i] >> 2]) >> 12;
+    bent[i] = (all * (grip >> 4)) >> 8, own[i] = s.past[i] + all, lamp[i] = go[i] < 0 ? 0 : ((load[i] * fade[go[i] >> 2]) >> 12) * 14, load[i] *= hot;
   }
   for (let y = 0; y < H; y++) {
     let base = (y - 64) * cy - 32 * cx + s.flow;
@@ -145,14 +145,14 @@ export function draw(display, params) {
       u[i] = ((b * s.tx[i]) >> 8) - ((a * s.ty[i]) >> 8), v[i] = ((a * s.tx[i]) >> 8) + ((b * s.ty[i]) >> 8);
     }
     for (let x = 0; x < W; x++, base += cx) {
-      let ph = base, warm = 0, hit = 0;
+      let ph = base, warm = 0;
       for (let i = 0; i < F; i++) {
         const d = u[i], n = Math.abs(d) >> 11, side = d < 0 ? -1 : 1, b = bent[i] * side;
         const t = go[i] < 0 ? -1 : go[i] * 8 - Math.abs((v[i] >> 11) - from[i]) * 8 - n * 11, z = t < 0 ? 0 : (t * pace >> 13) + 1; // 0 where the break has not come by yet
-        ph += own[i] * side + ((((bend[n] * b) >> 12) - b) * calm[z] >> 12), warm += (((near[n] * load[i]) >> 12) * calm[z]) >> 12, hit += (beat[z] * lamp[i]) >> 12;
+        ph += own[i] * side + ((((bend[n] * b) >> 12) - b) * calm[z] >> 12), warm += (((near[n] * load[i]) >> 12) * calm[z] + beat[z] * lamp[i]) >> 12;
         u[i] -= s.ty[i], v[i] += s.tx[i];
       }
-      const b = bed[(ph & WRAP) >> 7], lit = Math.max(0, 2450 + ((warm * hot + ((warm * warm) >> 12) * 3 + hit * 14) >> 4)), g = Math.min(1023, ((b & 1023) * lit) >> 12), j = ((b & 1024) + g) * 3;
+      const b = bed[(ph & WRAP) >> 7], lit = Math.max(0, 2450 + (warm >> 4)), g = Math.min(1023, ((b & 1023) * lit) >> 12), j = ((b & 1024) + g) * 3;
       display.setPixel(x, y, ink[j], ink[j + 1], ink[j + 2]);
     }
   }

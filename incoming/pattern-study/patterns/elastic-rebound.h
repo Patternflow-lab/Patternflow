@@ -36,7 +36,7 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, F_ = 3, FAR_ = 1280, LONG_ = 1024, FAST = 35800;  // distances are in eighths of an LED, and what happens after a break is kept every four thousandths of a second
 constexpr int32_t ONE = 1 << 20, TAP = 600000, RATE = 155, REST = 900, NEXT = 560;  // a load of one is eighteen LEDs of push on either side, more or less with K1
 constexpr int32_t CUT[F_][3] = {  // which way each one runs, out of 65536 for all the way round, and where the middle of it is
-  {-10950, 30, 66}, {4600, 32, 20}, {-8200, 40, 112},
+  {-10950, 30, 66}, {-1600, 32, 28}, {-8200, 40, 112},
 };
 constexpr int32_t WIDTH_[5] = {504, 936, 1638, 2520, 3600};  // the layers go by 65536 to about five of them, and this is how much of that an LED is
 constexpr int32_t WRAP = 262143, BED = 2048;  // and come round again after twenty
@@ -112,7 +112,7 @@ static void snap(int32_t i) {  // it lets go somewhere along its length, and is 
   }
 }
 static void set(int32_t i) {  // and sets off those that hold enough, one after another
-  const int32_t k = k_[0], need = 400 - (k < 0 ? k * 6 : k), gap = NEXT + up();
+  const int32_t k = k_[0], need = 400 - (k < 0 ? k * 6 : k), gap = NEXT + up() * 2;
   snap(i);
   for (int32_t n = 1, at = gap; n < F_; n++) {
     Cut& c = cut[(i + n) % F_];
@@ -120,7 +120,7 @@ static void set(int32_t i) {  // and sets off those that hold enough, one after 
     c.wait = at, at += gap;
   }
 }
-static inline int32_t push(int32_t i, int32_t k, int32_t lay) { return (least(FAST - k * 6 + up() * 48, (18 + ((k_[0] * (k_[0] < 0 ? 6 : 10)) >> 8)) * k) * (wave(turn(i) + 16384 - lay) >> 2)) >> 12; }  // how far a load of one carries the layers along the cut, 65536 for about five of them, and fewer of the fine ones, so that they do not flicker as they go by
+static inline int32_t push(int32_t i, int32_t k, int32_t lay) { return (least(FAST - k * 6 + up() * 16, (18 + ((k_[0] * (k_[0] < 0 ? 6 : 10)) >> 8)) * k) * (wave(turn(i) + 16384 - lay) >> 2)) >> 12; }  // how far a load of one carries the layers along the cut, 65536 for about five of them, and fewer of the fine ones, so that they do not flicker as they go by
 static inline int32_t wide() { const int32_t g = k_[1] >> 8 > 3 ? 3 : k_[1] >> 8; return WIDTH_[g] + (((WIDTH_[g + 1] - WIDTH_[g]) * (k_[1] - g * 256)) >> 8); }
 static inline int32_t lie() { return 22200 + k_[2] * 64; }
 
@@ -176,17 +176,17 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (k_[3] != lit_) lit_ = k_[3], light();
   if (k_[0] != held) hold();
-  const int32_t k = wide(), lay = lie(), cx = (k * wave(lay + 16384)) >> 14, cy = (k * wave(lay)) >> 14, grip = k_[0] < 0 ? 4096 + k_[0] * 14 : 4096, pace = 256 - (up() * 104 >> 8), hot = k_[0] < 0 ? 9 - (k_[0] * 7 >> 8) : 9 - (k_[0] * 3 >> 8);  // the further they bend, the slower they spring back
+  const int32_t k = wide(), lay = lie(), cx = (k * wave(lay + 16384)) >> 14, cy = (k * wave(lay)) >> 14, grip = k_[0] < 0 ? 4096 + k_[0] * 14 : 4096, pace = 256 - (up() * 128 >> 8), hot = k_[0] < 0 ? 11 - (k_[0] * 7 >> 8) : 11 - (k_[0] * 3 >> 8);  // the further they bend, the slower they spring back
   Line line[F_];
   for (int32_t i = 0; i < F_; i++) {
     const Cut& c = cut[i];
     Line& l = line[i];
     const int32_t a = turn(i);
-    l.tx = wave(a + 16384), l.ty = wave(a), l.y = CUT[i][2] * 256 + ((wave((int32_t)(c.slip >> 16)) * 14) >> 6), l.load = c.load >> 8, l.all = (l.load * push(i, k, lay)) >> 12, l.bent = (l.all * (grip >> 4)) >> 8, l.past = c.past, l.go = c.go, l.from = c.from, l.lamp = c.go < 0 ? 0 : (l.load * fade[c.go >> 2]) >> 12;
+    l.tx = wave(a + 16384), l.ty = wave(a), l.y = CUT[i][2] * 256 + ((wave((int32_t)(c.slip >> 16)) * 14) >> 6), l.load = c.load >> 8, l.all = (l.load * push(i, k, lay)) >> 12, l.bent = (l.all * (grip >> 4)) >> 8, l.past = c.past, l.go = c.go, l.from = c.from, l.lamp = c.go < 0 ? 0 : ((l.load * fade[c.go >> 2]) >> 12) * 14, l.load *= hot;
   }
   for (int32_t y = 0; y < H_; y++) {
-    int32_t ph[W_], warm[W_], hit[W_], base = (y - 64) * cy - 32 * cx + flow;
-    for (int32_t x = 0; x < W_; x++, base += cx) ph[x] = base, warm[x] = hit[x] = 0;
+    int32_t ph[W_], warm[W_], base = (y - 64) * cy - 32 * cx + flow;
+    for (int32_t x = 0; x < W_; x++, base += cx) ph[x] = base, warm[x] = 0;
     for (int32_t i = 0; i < F_; i++) {
       const Line l = line[i];
       const int32_t a = -CUT[i][1] * 256, b = y * 256 - l.y;
@@ -202,14 +202,14 @@ void draw() {
         } else for (int32_t w = v; x < end; x++, d += go, w += l.tx) {
           const int32_t n = d >> 11, along = (w >> 11) - l.from, t = l.go * 8 - (along < 0 ? -along : along) * 8 - n * 11;
           const int32_t z = t < 0 ? 0 : (t * pace >> 13) + 1, still = calm[z];  // before the break has come by there is nothing yet
-          ph[x] += own + bent + (((((bend[n] * bent) >> 12) - bent) * still) >> 12), warm[x] += (((near_[n] * load) >> 12) * still) >> 12, hit[x] += (beat[z] * l.lamp) >> 12;
+          ph[x] += own + bent + (((((bend[n] * bent) >> 12) - bent) * still) >> 12), warm[x] += (((near_[n] * load) >> 12) * still + beat[z] * l.lamp) >> 12;
         }
         const int32_t n = end - from;
         u -= l.ty * n, v += l.tx * n;
       }
     }
     for (int32_t x = 0; x < W_; x++) {
-      const int32_t w = warm[x], b = bed[(ph[x] & WRAP) >> 7], l = 2450 + ((w * hot + ((w * w) >> 12) * 3 + hit[x] * 14) >> 4);
+      const int32_t b = bed[(ph[x] & WRAP) >> 7], l = 2450 + (warm[x] >> 4);
       const uint8_t* c = ink[b >> 10][l < 0 ? 0 : least(1023, ((b & 1023) * l) >> 12)];
       PFCanvas::setPixel(x, y, c[0], c[1], c[2]);
     }
