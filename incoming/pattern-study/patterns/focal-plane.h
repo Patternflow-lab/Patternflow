@@ -38,14 +38,14 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, STEP = 16667;  // sixty steps a second. An LED is 256
 constexpr int32_t FAR_[5] = {492, 4300, 9400, 13200, 19000}, SWELL[5] = {3072, 3400, 2050, 1700, 900};  // K1's five stops, how far off the middle of the sheet is, 4096 for one focal length, and how high the swell goes, 4096 for the whole of that
-constexpr int32_t RIM[5] = {-4096, -900, 2458, 3000, 1600}, BASE_[5] = {4096, 4096, 4096, 2600, 2700}, FOLD[5] = {0, 0, 0, 150, 288};  // K2's, how much stronger a lens is at its rim than in its middle, how strong it is there, and how far it is folded
+constexpr int32_t RIM[5] = {-4096, -900, 2458, 3000, 1600}, BASE_[5] = {4096, 4096, 4096, 2600, 2700}, FOLD[5] = {0, 0, 0, 150, 288}, TIP[5] = {0, 130, 256, 190, 90};  // K2's, how much stronger a lens is at its rim than in its middle, how strong it is there, and how far it is folded
 constexpr int32_t ROUND_[5] = {120, 440, 1000, 1700, 2100}, SADDLE[5] = {120, 440, 1000, 1700, -1500}, LINE_[5] = {330, 256, 190, 0, -120}, AIM[5] = {-15000, 0, 0, 3000, 12000};  // K3's, how the lights are bent across and down, how much of them is straight, and how far round that lies, 65536 to a turn
 constexpr int32_t WIDE[5] = {25856, 17152, 11264, 7168, 5632}, TALL[5] = {4608, 8704, 15360, 26624, 46080}, TILT[5] = {-1800, 900, 3650, 5600, 6800}, ALONG[5] = {360, 360, 360, 300, 220};  // K4's, how wide and tall a lens is, how far round the sheet is, and how strong a lens is along, 256 for as strong as K1 says
 constexpr int32_t ACROSS = 200, BOW = 102;  // how strong it is across, and how its rows are bowed
 constexpr int32_t NEXT_ = 11474, ABOVE = 17732, BRICK = 26214;  // how far on the swell is one lens over and one lens down, 65536 to a turn, and how far each file is set down from the last, 65536 for a whole lens
 constexpr int32_t PITCH = 745, DRIFT = 2684355, SLIDE = 170;  // one over 88 LEDs, from one light to the next, and how fast the lights go and the sheet
 constexpr int32_t SWAY = 1500, OFF_ = 11842, TURN = 1600;  // how far the sheet sways, and how far round the lights are and sway from that
-constexpr int32_t DARK = 130, SHADE = 166;  // how much of 256 a picture loses that is too fine, and how much a lens near its focus loses towards its sides and its lower end, 171 for all of it
+constexpr int32_t DARK = 130, SHADE = 166, CUT = 36000;  // how much of 256 a picture loses that is too fine, and how much a lens near its focus loses towards its sides and its lower end, 171 for all of it
 constexpr int32_t DOWN_ = 20, HELD = 50, UP_ = 130;  // a tap, in steps
 constexpr int32_t GOLD[18] = {0, 0, 0, 42, 27, 0, 104, 76, 2, 200, 162, 20, 234, 214, 112, 252, 246, 220}, VIOLET[18] = {0, 0, 0, 20, 4, 44, 52, 14, 112, 142, 62, 206, 206, 164, 242, 242, 234, 252};  // the two lights, from none to all. Half of one and half of the other added up stay under 255
 constexpr int32_t LOW_[4] = {-256, 0, -256, -256}, HIGH_[4] = {256, 1024, 768, 256};
@@ -120,9 +120,9 @@ void update(float dt, const InputFrame& input) {
 }
 
 // Whatever does not change over the panel in one frame
-static int32_t far, high, rim, base, fold, cx, cy, wide, tall, iw, ih, strong, cr, sr, ax, ay, fine;
+static int32_t far, high, rim, base, fold, tip, cx, cy, wide, tall, iw, ih, strong, cr, sr, ax, ay, fine;
 // One lens, or a quarter of one where they are folded, and how far off it is
-struct Lens { uint32_t name, u, v; int32_t sx, sy, d, near, focus; };
+struct Lens { uint32_t name, u, v; int32_t sx, sy, d, near, focus, tip; };
 // Through a lens at a corner of the grid: where on the lights it looks, and in one number how much of them it takes in to either side and how bright that is
 struct Look { uint32_t name, at, take; };
 static Look seen[2][17][4];  // the corners above and below the row of blocks being drawn, through up to four lenses each
@@ -153,7 +153,7 @@ static void lens(uint32_t name) {
     d = (d * (256 - ((e * e * (768 - 2 * e)) >> 16))) >> 8;
   }
   now.name = name, now.u = ((uint32_t)i << 16) + 32768u, now.v = ((uint32_t)j << 16) + 32768u - (uint32_t)i * (uint32_t)BRICK, now.sx = name & 1 ? 1 : -1, now.sy = name & 2 ? 1 : -1;
-  now.d = d, now.near = (d * base) >> 12, now.focus = (most(0, least((d * 3) >> 1, 10240 - d)) * SHADE) >> 12;
+  now.d = d, now.near = (d * base) >> 12, now.focus = (most(0, least((d * 3) >> 1, 10240 - d)) * SHADE) >> 12, now.tip = (least(d, 4096) * tip) >> 12;
 }
 
 static const Look* look(uint32_t name, int32_t nx, int32_t ny) {
@@ -171,7 +171,8 @@ static const Look* look(uint32_t name, int32_t nx, int32_t ny) {
   o.name = name;
   o.at = (uint32_t)(((int64_t)ux * ax + (int64_t)uy * ay + (int64_t)vx * vx * cx + (int64_t)vy * vy * cy) >> 16) + (ph >> 15);
   const int32_t h = clip((((g * ((most(size(4096 - mx), size(4096 - my)) + 2 * size(m - now.near) + ((size(m) * fold) >> 8) + 1200) >> 6)) >> 6) * 26) >> 6, 40, 32767);
-  o.take = (uint32_t)(((256 - least(DARK, (h * fine) >> 12)) * (256 - ((now.focus * clip((X2 + Y + 16384) >> 8, 0, 255)) >> 8))) >> 8) << 19 | (uint32_t)h;
+  const int32_t dim = ((256 - least(DARK, (h * fine) >> 12)) * (256 - ((now.focus * clip((X2 + Y + 16384) >> 8, 0, 255)) >> 8))) >> 8;
+  o.take = (uint32_t)((dim * (256 - ((now.tip * clip((r - CUT) >> 6, 0, 256)) >> 8))) >> 8) << 19 | (uint32_t)h;
   return &o;
 }
 
@@ -196,7 +197,7 @@ static inline void dot(int32_t x, int32_t y, uint32_t at, uint32_t take) {
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t k1 = k_[0] + 256, k2 = k_[1], k3 = k_[2] + 256, k4 = k_[3] + 256, line = pick(LINE_, k3, 8) * PITCH, sway = (wave(lean_) * SWAY) >> 14, lean = pick(TILT, k4, 7) + sway, way = OFF_ + pick(AIM, k3, 8) + sway + ((wave(way_) * TURN) >> 14);
-  far = pick(FAR_, k1, 7), high = pick(SWELL, k1, 7), rim = pick(RIM, k2, 8), base = pick(BASE_, k2, 8), fold = pick(FOLD, k2, 8);
+  far = pick(FAR_, k1, 7), high = pick(SWELL, k1, 7), rim = pick(RIM, k2, 8), base = pick(BASE_, k2, 8), fold = pick(FOLD, k2, 8), tip = pick(TIP, k2, 8);
   cx = pick(ROUND_, k3, 8), cy = pick(SADDLE, k3, 8), wide = pick(WIDE, k4, 7), tall = pick(TALL, k4, 7), iw = many(wide), ih = many(tall), strong = pick(ALONG, k4, 7);
   cr = wave(lean + 16384), sr = wave(lean), ax = (line * (wave(way + 16384) >> 2)) >> 12, ay = (line * (wave(way) >> 2)) >> 12;
   fine = (40263680 / most(far, 6000)) >> 5;
