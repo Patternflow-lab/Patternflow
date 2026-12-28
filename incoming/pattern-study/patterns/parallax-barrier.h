@@ -9,10 +9,11 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. The page asks at every line of the panel where each slit is and which
-// sheets lie over it. Neither changes on the way down the panel, so here they
-// are found once a frame. What is left to do at a line is how much of a slit
-// each lamp gets through, and the LEDs in between are only written as black.
+// Cost. Where each slit is, and which sheets reach it, does not change on the
+// way down the panel, so it is found once a frame. A line of the panel is then
+// cut into runs that lie under the same sheets, and how much of the slit each
+// lamp gets through is worked out once to a run. The LEDs between the slits
+// are only written as black.
 //
 // Only the knobs are floats, and libm is never called. The tables are under
 // 6 KB, and nothing is allocated.
@@ -34,7 +35,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = 3, MOST = 16, STEP = 33333, HALF_ = 32768;  // three sheets, sixteen slits at most, thirty steps a second, and 65536 from one slit to the next, half of it open
-constexpr int32_t SHUT = 10, HOLD = 34, BACK = 110;  // steps a tap takes to line them up, to let them lie, and to let them out again
+constexpr int32_t SHUT = 10, HOLD = 34, BACK = 110, CUT = 96;  // steps a tap takes to line them up, to let them lie, and to let them out again, and how steeply a sheet is cut off at its top and its foot
 constexpr uint8_t LAMP[60] = {  // for each pair and each lamp, what a narrow slit lets through and what a wide one does
   190, 0, 14, 255, 26, 24, 0, 74, 130, 0, 200, 220,
   200, 40, 0, 255, 110, 24, 0, 50, 190, 0, 145, 231,
@@ -50,7 +51,7 @@ struct Sheet {
   int32_t x0, x1, y0, y1, age, life, side, off, lean, slip, apart, tilt;
 };
 static Sheet sheet[N_];
-static int32_t sine[257], far_[768], sum[W_ * 3], pair_[12], edge[MOST * 2 + 1], from_[MOST], to_[MOST], mid[MOST];
+static int32_t sine[257], far_[768], sum[W_ * 3], pair_[12], edge[MOST * 2 + 1], from_[MOST], to_[MOST], mid[MOST], cut[W_];
 static uint8_t under[MOST];
 static uint32_t dice = 0;
 static int32_t k_[4], want[4], lit_ = -1, us = 0, clock_ = 0, tap = 0, open_ = 0, way = 1;
@@ -77,6 +78,9 @@ static void place(int32_t i) {  // one big sheet at the right, a big one anywher
   s.life = 120 + some(90), s.age = -some(24);  // four to seven seconds from lined up to lined up, after up to a second of lying still
   s.side = draw16() & 32768 ? 1 : -1, s.off = 5000 + some(9000), s.lean = (118 + some(80)) * way;  // they all lean one way, since two that crossed would make diamonds
 }
+static void slant() {  // so many LEDs further down that a sheet starts, for its cut to run on across the black between two lines
+  for (int32_t x = 0; x < W_; x++) cut[x] = (128 - (x * 2 - 63) * way * CUT) >> 8;
+}
 static void settle() {  // how far each sheet has slid, how far apart the lamps are through it, and how far it is turned
   const int32_t bent = 256 + (k_[0] < 0 ? k_[0] : (k_[0] * 3) >> 2);
   for (int32_t i = 0; i < N_; i++) {
@@ -99,7 +103,7 @@ static void step() {
     tap++;
     open_ = tap <= SHUT ? 256 - (ease(tap * 512 / SHUT) >> 7) : tap <= HOLD ? 0 : ease((tap - HOLD) * 512 / (BACK - HOLD)) >> 7;
     if (tap == HOLD) {
-      way = -way;
+      way = -way, slant();
       for (int32_t i = 0; i < N_; i++) place(i), sheet[i].age = (sheet[i].life * (60 + some(60))) >> 8;
     }
     if (tap >= BACK) tap = owe ? 1 : 0, owe = false, open_ = 256;
@@ -118,6 +122,7 @@ void setup() {
   for (int32_t i = 0; i < 768; i++) far_[i] = least(256, 832000 / (2600 + i * 32));  // what is left of a lamp so far off, for the distance squared over 32
   k_[0] = 0, k_[1] = 512, k_[2] = 0, k_[3] = 15, lit_ = -1, us = 0, tap = HOLD + 8, open_ = 0, first = true, owe = false;  // it is switched on with everything lined up, and comes apart in the first two seconds
   clock_ = draw16() * 4, way = draw16() & 32768 ? 1 : -1;
+  slant();
   for (int32_t i = 0; i < N_; i++) place(i), sheet[i].age = (sheet[i].life * AGES[i]) >> 8;
   settle();
 }
@@ -140,6 +145,12 @@ static void light() {
   const int32_t l = least(3, k_[3] >> 6), f = clip((k_[3] * 4 - l * 256 - 96) * 4, 0, 256);
   for (int32_t i = 0; i < 12; i++) pair_[i] = (LAMP[l * 12 + i] * (256 - f) + LAMP[l * 12 + 12 + i] * f) >> 8;
 }
+static inline int32_t over(int32_t j, int32_t x, int32_t y) {  // which sheets lie over this LED of a slit
+  const int32_t v = y + cut[x];
+  int32_t on = 0;
+  for (int32_t i = 0; i < N_; i++) if ((under[j] >> i) & 1 && v >= sheet[i].y0 && v < sheet[i].y1) on |= 1 << i;
+  return on;
+}
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (k_[3] != lit_) lit_ = k_[3], light();
@@ -156,28 +167,29 @@ void draw() {
   }
   const int32_t c = wave((int32_t)((uint32_t)clock_ + 16384u)), q = wave(clock_), r = 34 + (wave(clock_ >> 2) >> 11), lx = (c * 17) >> 14, ly = (q * r) >> 14;  // the lamps go round the middle of the panel, across from each other
   for (int32_t y = 0; y < H_; y++) {
-    int32_t any = 0, row[N_][2];
     for (int32_t i = 0; i < W_ * 3; i++) sum[i] = 0;
-    for (int32_t i = 0; i < N_; i++) {
-      const Sheet& s = sheet[i];
-      if (y < s.y0 || y >= s.y1) continue;
-      const int32_t at = s.slip + s.tilt * ((y * 2 - s.y0 - s.y1) >> 1);
-      any |= 1 << i, row[i][0] = turn(at - s.apart), row[i][1] = turn(at + s.apart);
-    }
     for (int32_t j = 0; j < m; j++) {
-      const int32_t x0 = from_[j], x1 = to_[j], on = any & under[j];
-      for (int32_t l = 0; l < 2; l++) {
-        int32_t lo = 0, hi = HALF_;
-        for (int32_t i = 0; i < N_; i++) if ((on >> i) & 1) lo = most(lo, row[i][l]), hi = least(hi, row[i][l] + HALF_);
-        if (hi - lo < 512) continue;
-        const int32_t dx = mid[j] - (l ? 32 + lx : 32 - lx), dy = y - (l ? 64 + ly : 64 - ly), i = far_[(dx * dx + dy * dy) >> 5], f = (least(256, (hi - lo) >> 6) * i) >> 8;
-        const int32_t* p = pair_ + l * 6;
-        const int32_t from = x0 * 256 + (((x1 - x0) * lo) >> 7), to = x0 * 256 + (((x1 - x0) * hi) >> 7);
-        const int32_t red = (((p[0] << 8) + (p[3] - p[0]) * f) >> 8) * i, green = (((p[1] << 8) + (p[4] - p[1]) * f) >> 8) * i, blue = (((p[2] << 8) + (p[5] - p[2]) * f) >> 8) * i;
-        int32_t* o = sum + (from >> 8) * 3;
-        for (int32_t x = from >> 8; x < W_ && x * 256 < to; x++, o += 3) {
-          const int32_t much = least(to, x * 256 + 256) - most(from, x * 256);
-          o[0] += (red * much) >> 8, o[1] += (green * much) >> 8, o[2] += (blue * much) >> 8;
+      const int32_t x0 = from_[j], x1 = to_[j], stop = least(W_, x1), wide = x1 - x0, rise = mid[j] * 2 - 63;
+      for (int32_t x = x0, e = 0; x < stop; x = e) {  // as far as the same sheets lie over it
+        const int32_t on = under[j] ? over(j, x, y) : 0;
+        for (e = under[j] ? x + 1 : stop; e < stop && over(j, e, y) == on;) e++;
+        for (int32_t l = 0; l < 2; l++) {
+          int32_t lo = 0, hi = HALF_;
+          for (int32_t i = 0; i < N_; i++) if ((on >> i) & 1) {
+            const Sheet& s = sheet[i];
+            const int32_t o = turn(s.slip + s.tilt * ((y * 2 - s.y0 - s.y1 - ((rise * way * CUT) >> 7)) >> 1) + (l ? s.apart : -s.apart));
+            lo = most(lo, o), hi = least(hi, o + HALF_);
+          }
+          if (hi - lo < 512) continue;
+          const int32_t dx = mid[j] - (l ? 32 + lx : 32 - lx), dy = y - (l ? 64 + ly : 64 - ly), i = far_[(dx * dx + dy * dy) >> 5], f = (least(256, (hi - lo) >> 6) * i) >> 8;
+          const int32_t* p = pair_ + l * 6;
+          const int32_t a0 = x0 * 256 + ((wide * lo) >> 7), a1 = x0 * 256 + ((wide * hi) >> 7);
+          const int32_t red = (((p[0] << 8) + (p[3] - p[0]) * f) >> 8) * i, green = (((p[1] << 8) + (p[4] - p[1]) * f) >> 8) * i, blue = (((p[2] << 8) + (p[5] - p[2]) * f) >> 8) * i;
+          int32_t at = most(x, a0 >> 8), * o = sum + at * 3;
+          for (; at < e && at * 256 < a1; at++, o += 3) {
+            const int32_t much = least(a1, at * 256 + 256) - most(a0, at * 256);
+            o[0] += (red * much) >> 8, o[1] += (green * much) >> 8, o[2] += (blue * much) >> 8;
+          }
         }
       }
     }

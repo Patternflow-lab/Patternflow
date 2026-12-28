@@ -19,7 +19,7 @@
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, N = 3, MOST = 16, STEP = 33333, HALF = 32768; // three sheets, sixteen slits at most, thirty steps a second, and 65536 from one slit to the next, half of it open
-const SHUT = 10, HOLD = 34, BACK = 110; // steps a tap takes to line them up, to let them lie, and to let them out again
+const SHUT = 10, HOLD = 34, BACK = 110, CUT = 96; // steps a tap takes to line them up, to let them lie, and to let them out again, and how steeply a sheet is cut off at its top and its foot
 const LAMP = [ // for each pair and each lamp, what a narrow slit lets through and what a wide one does
   190, 0, 14, 255, 26, 24, 0, 74, 130, 0, 200, 220,
   200, 40, 0, 255, 110, 24, 0, 50, 190, 0, 145, 231,
@@ -38,7 +38,7 @@ const turn = (a) => ((a + HALF) & 65535) - HALF;
 const many = (w) => (w < 512 ? 576 + ((w * 7) >> 3) : 1024 + (w - 512) * 6); // 256 to a slit
 export function setup(params) {
   const word = (n) => new Int32Array(n);
-  const s = params.st = { sine: word(257), far: word(768), sum: word(W * 3), pair: word(12), edge: word(MOST * 2 + 1), k: new Int32Array([0, 512, 0, 15]), want: word(4), x0: word(N), x1: word(N), y0: word(N), y1: word(N), age: word(N), life: word(N), side: word(N), off: word(N), lean: word(N), slip: word(N), apart: word(N), tilt: word(N), row: word(N * 2), first: 1, lit: -1, owe: 0, tap: HOLD + 8, open: 0, way: 1, clock: 0, dice: 0, us: 0 }; // it is switched on with everything lined up, and comes apart in the first two seconds
+  const s = params.st = { sine: word(257), far: word(768), sum: word(W * 3), pair: word(12), edge: word(MOST * 2 + 1), k: new Int32Array([0, 512, 0, 15]), want: word(4), x0: word(N), x1: word(N), y0: word(N), y1: word(N), age: word(N), life: word(N), side: word(N), off: word(N), lean: word(N), slip: word(N), apart: word(N), tilt: word(N), cut: word(W), from: word(MOST), to: word(MOST), mid: word(MOST), under: word(MOST), first: 1, lit: -1, owe: 0, tap: HOLD + 8, open: 0, way: 1, clock: 0, dice: 0, us: 0 }; // it is switched on with everything lined up, and comes apart in the first two seconds
   s.dice = Math.floor(Math.random() * 4294967296) >>> 0;
   for (let i = 0, x = 268435456, y = 0; i < 257; i++) { // a turn in 256 steps, by turning the last step on
     s.sine[i] = (y + 8192) >> 14;
@@ -47,6 +47,7 @@ export function setup(params) {
   }
   for (let i = 0; i < 768; i++) s.far[i] = Math.min(256, div(832000, 2600 + i * 32)); // what is left of a lamp so far off, for the distance squared over 32
   s.clock = draw16(s) * 4, s.way = draw16(s) & 32768 ? 1 : -1;
+  slant(s);
   for (let i = 0; i < N; i++) place(s, i), s.age[i] = (s.life[i] * AGES[i]) >> 8;
   settle(s);
 }
@@ -56,6 +57,9 @@ function place(s, i) { // one big sheet at the right, a big one anywhere, and a 
   s.y0[i] = (big ? 1 + some(s, 15 - h) : some(s, 17 - h)) * 8, s.y1[i] = s.y0[i] + h * 8; // eight LEDs to a course, so that breaks often fall at one height
   s.life[i] = 120 + some(s, 90), s.age[i] = -some(s, 24); // four to seven seconds from lined up to lined up, after up to a second of lying still
   s.side[i] = draw16(s) & 32768 ? 1 : -1, s.off[i] = 5000 + some(s, 9000), s.lean[i] = (118 + some(s, 80)) * s.way; // they all lean one way, since two that crossed would make diamonds
+}
+function slant(s) { // so many LEDs further down that a sheet starts, for its cut to run on across the black between two lines
+  for (let x = 0; x < W; x++) s.cut[x] = (128 - (x * 2 - 63) * s.way * CUT) >> 8;
 }
 function settle(s) { // how far each sheet has slid, how far apart the lamps are through it, and how far it is turned
   const k = s.k[0], bent = 256 + (k < 0 ? k : (k * 3) >> 2);
@@ -78,7 +82,7 @@ function step(s) {
     s.tap++;
     s.open = s.tap <= SHUT ? 256 - (ease(div(s.tap * 512, SHUT)) >> 7) : s.tap <= HOLD ? 0 : ease(div((s.tap - HOLD) * 512, BACK - HOLD)) >> 7;
     if (s.tap === HOLD) {
-      s.way = -s.way;
+      s.way = -s.way, slant(s);
       for (let i = 0; i < N; i++) place(s, i), s.age[i] = (s.life[i] * (60 + some(s, 60))) >> 8;
     }
     if (s.tap >= BACK) s.tap = s.owe, s.owe = 0, s.open = 256;
@@ -101,8 +105,14 @@ function light(s) {
   const l = Math.min(3, s.k[3] >> 6), f = clip((s.k[3] * 4 - l * 256 - 96) * 4, 0, 256);
   for (let i = 0; i < 12; i++) s.pair[i] = (LAMP[l * 12 + i] * (256 - f) + LAMP[l * 12 + 12 + i] * f) >> 8;
 }
+function over(s, j, x, y) { // which sheets lie over this LED of a slit
+  const v = y + s.cut[x];
+  let on = 0;
+  for (let i = 0; i < N; i++) if ((s.under[j] >> i) & 1 && v >= s.y0[i] && v < s.y1[i]) on |= 1 << i;
+  return on;
+}
 export function draw(display, params) {
-  const s = params.st, { sum, pair, row, edge } = s, n = many(s.k[1]), m = (n + 255) >> 8;
+  const s = params.st, { sum, pair, edge, from, to, mid, under } = s, n = many(s.k[1]), m = (n + 255) >> 8;
   if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
   const a = ((s.k[2] * 440) >> 8) - (((256 - Math.abs(s.k[2])) * 250) >> 8) + ((wave(s, s.clock * 2) * 200) >> 14);
   for (let j = 0; j <= m * 2; j++) { // the sheet from an angle, a line and the bar beside it getting smaller with how far off they are, in 1024ths of an LED, and what does not fit is squeezed against the left
@@ -110,29 +120,33 @@ export function draw(display, params) {
     edge[j] = 32768 + div((u + a) * 32768, 1024 + ((a * u) >> 10));
   }
   const c = wave(s, s.clock + 16384), q = wave(s, s.clock), r = 34 + (wave(s, s.clock >> 2) >> 11), lx = (c * 17) >> 14, ly = (q * r) >> 14; // the lamps go round the middle of the panel, across from each other
+  for (let j = 0; j < m; j++) { // whole LEDs, and every line goes over to the next at a moment of its own
+    const wide = (edge[j * 2] - edge[j * 2 + 2]) >> 2, odd = (j * 397 + 200) & 1023, at = Math.max(0, 2048 - div((j * 2 + 1) * 262144, n)) >> 5;
+    from[j] = (edge[j * 2 + 2] + wide + odd) >> 10, to[j] = Math.max(from[j] + 1, (edge[j * 2] - wide + odd) >> 10), mid[j] = edge[j * 2 + 1] >> 10, under[j] = 0;
+    for (let i = 0; i < N; i++) if (at >= s.x0[i] && at < s.x1[i]) under[j] |= 1 << i; // a slit is under a sheet or it is not
+  }
   for (let y = 0; y < H; y++) {
     sum.fill(0);
-    let any = 0;
-    for (let i = 0; i < N; i++) if (y >= s.y0[i] && y < s.y1[i]) {
-      const at = s.slip[i] + s.tilt[i] * ((y * 2 - s.y0[i] - s.y1[i]) >> 1);
-      any |= 1 << i, row[i * 2] = turn(at - s.apart[i]), row[i * 2 + 1] = turn(at + s.apart[i]);
-    }
     for (let j = 0; j < m; j++) {
-      const wide = (edge[j * 2] - edge[j * 2 + 2]) >> 2, odd = (j * 397 + 200) & 1023, x0 = (edge[j * 2 + 2] + wide + odd) >> 10, x1 = Math.max(x0 + 1, (edge[j * 2] - wide + odd) >> 10), at = Math.max(0, 2048 - div((j * 2 + 1) * 262144, n)) >> 5; // whole LEDs, and every line goes over to the next at a moment of its own
-      for (let l = 0; l < 2; l++) {
-        let lo = 0, hi = HALF;
-        for (let i = 0; i < N; i++) if ((any >> i) & 1 && at >= s.x0[i] && at < s.x1[i]) { // a slit is under a sheet or it is not
-          const o = row[i * 2 + l];
-          if (o > lo) lo = o;
-          if (o + HALF < hi) hi = o + HALF;
-        }
-        if (hi - lo < 512) continue;
-        const dx = (edge[j * 2 + 1] >> 10) - (l ? 32 + lx : 32 - lx), dy = y - (l ? 64 + ly : 64 - ly), i = s.far[(dx * dx + dy * dy) >> 5], f = (Math.min(256, (hi - lo) >> 6) * i) >> 8, g = l * 6;
-        const from = x0 * 256 + (((x1 - x0) * lo) >> 7), to = x0 * 256 + (((x1 - x0) * hi) >> 7);
-        const red = (((pair[g] << 8) + (pair[g + 3] - pair[g]) * f) >> 8) * i, green = (((pair[g + 1] << 8) + (pair[g + 4] - pair[g + 1]) * f) >> 8) * i, blue = (((pair[g + 2] << 8) + (pair[g + 5] - pair[g + 2]) * f) >> 8) * i;
-        for (let x = from >> 8; x < W && x * 256 < to; x++) {
-          const much = Math.min(to, x * 256 + 256) - Math.max(from, x * 256);
-          sum[x * 3] += (red * much) >> 8, sum[x * 3 + 1] += (green * much) >> 8, sum[x * 3 + 2] += (blue * much) >> 8;
+      const x0 = from[j], x1 = to[j], stop = Math.min(W, x1), wide = x1 - x0, rise = mid[j] * 2 - 63;
+      for (let x = x0, e = 0; x < stop; x = e) { // as far as the same sheets lie over it
+        const on = over(s, j, x, y);
+        for (e = under[j] ? x + 1 : stop; e < stop && over(s, j, e, y) === on; ) e++;
+        for (let l = 0; l < 2; l++) {
+          let lo = 0, hi = HALF;
+          for (let i = 0; i < N; i++) if ((on >> i) & 1) {
+            const o = turn(s.slip[i] + s.tilt[i] * ((y * 2 - s.y0[i] - s.y1[i] - ((rise * s.way * CUT) >> 7)) >> 1) + (l ? s.apart[i] : -s.apart[i]));
+            if (o > lo) lo = o;
+            if (o + HALF < hi) hi = o + HALF;
+          }
+          if (hi - lo < 512) continue;
+          const dx = mid[j] - (l ? 32 + lx : 32 - lx), dy = y - (l ? 64 + ly : 64 - ly), i = s.far[(dx * dx + dy * dy) >> 5], f = (Math.min(256, (hi - lo) >> 6) * i) >> 8, g = l * 6;
+          const a0 = x0 * 256 + ((wide * lo) >> 7), a1 = x0 * 256 + ((wide * hi) >> 7);
+          const red = (((pair[g] << 8) + (pair[g + 3] - pair[g]) * f) >> 8) * i, green = (((pair[g + 1] << 8) + (pair[g + 4] - pair[g + 1]) * f) >> 8) * i, blue = (((pair[g + 2] << 8) + (pair[g + 5] - pair[g + 2]) * f) >> 8) * i;
+          for (let p = Math.max(x, a0 >> 8); p < e && p * 256 < a1; p++) {
+            const much = Math.min(a1, p * 256 + 256) - Math.max(a0, p * 256);
+            sum[p * 3] += (red * much) >> 8, sum[p * 3 + 1] += (green * much) >> 8, sum[p * 3 + 2] += (blue * much) >> 8;
+          }
         }
       }
     }
