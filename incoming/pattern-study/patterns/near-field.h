@@ -12,9 +12,9 @@
 // Cost. The sum over the overtones is done once for a hole of one width, into a
 // table of every distance by every place in a square. A square hole's light is
 // one number across times one number down, so an LED looks the table up twice.
-// It does so at two sharpnesses and mixes them, for squares that shrink with
-// the distance. One divide an LED. Turning Hole works one of the four tables
-// out again each frame.
+// The table is kept at four sharpnesses, for squares that shrink with the
+// distance, and only an LED between two of them looks at both. One divide every
+// eight LEDs. Turning Hole works one of the four out again each frame.
 //
 // Only the knobs are floats, and libm is never called. The tables take 17 KB,
 // the colours 2 KB and the sines 2 KB, and nothing is allocated.
@@ -37,7 +37,7 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, Q_ = 128, ROW_ = 34;  // the table's steps over a quarter of the way to the next image, its row, half a square and a bit
 constexpr int32_t FINE[4] = {5, 8, 12, 17};  // how many overtones of the grating are kept. A square of a few LEDs can hold only a few
-constexpr int32_t WIDE[5] = {2600, 4000, 5800, 8400, 11500};  // the hole as a share of the square, 65536 is all of it
+constexpr int32_t WIDE[5] = {3200, 4200, 5600, 7300, 9200};  // the hole as a share of the square, 65536 is all of it
 constexpr uint8_t INK[5][12] = {  // from the first glow to the light of an image
   {0, 52, 80, 0, 164, 180, 255, 178, 88, 255, 246, 225},
   {10, 14, 90, 70, 40, 230, 255, 110, 90, 255, 240, 200},
@@ -144,9 +144,9 @@ void draw() {
     have[m] = hole, wave(m, hole);
     if (was >= 0) break;
   }
-  // Which way the holes run, which way the screen leans, and how far off the middle of it is
-  const int32_t a = turn(28) + 4400, c = sine(a + 16384), n = sine(a), b = turn(450) + ((sine(turn(1290)) * 5000) >> 14), wy = sine(b + 16384), wx = sine(b);
-  const int32_t lean = 136 + ((k_[0] * (k_[0] < 0 ? 90 : 190)) >> 8), swell = 270, whole = 224 - ((k_[2] * 224) >> 8), away = far_ + ((sine(turn(950)) * 4600) >> 14), slide = turn(300), bow = turn(520);
+  // Which way the screen leans, and the slits, which turn with it and stay askew of the lean. Square across it they would throw no fans, and straight along it the dark closes to an eye
+  const int32_t b = turn(280) + ((sine(turn(940)) * 1300) >> 14), a = 8800 + ((sine(turn(610)) * 1800) >> 14) - b, c = sine(a + 16384), n = sine(a), wy = sine(b + 16384), wx = sine(b);
+  const int32_t lean = 136 + ((k_[0] * (k_[0] < 0 ? 90 : 190)) >> 8), swell = 270, whole = 240 - ((k_[2] * 140) >> 8), away = far_ + ((sine(turn(760)) * 4200) >> 14), slide = turn(300), bow = turn(520);
   // A tap: a ring that leaves half a length behind it
   const int32_t t = ring, R = (t * 22) >> 8, wide = 36, over = 2 * R * wide + 600;
   int32_t r1 = 0, d1 = 0, m1 = 0;

@@ -13,14 +13,14 @@
 // Buttons: K1 tap sends a ring out across the screen, and past it every light stands where the dark was
 //
 // Knob 1: how far the screen leans. Upright, it is all at one distance and the whole of it does one thing. Leaning, it runs through distance after distance, a band to each
-// Knob 2: how wide the holes are. Narrow ones throw long fine fans, wide ones broad bands with hard edges
-// Knob 3: how far the slits are cut up into holes. At one end they are nearly whole and throw one fan of lines, at the other they are square holes and a second fan crosses the first, and the lines break into a net of points
-// Knob 4: the light. Emerald and gold, sea blue and mint, violet and coral, ember, bone
+// Knob 2: how wide the slits are. Narrow ones throw many fine fans, wide ones a few broad ones, and the gold runs along in a ribbon
+// Knob 3: how far the slits are cut up into holes. At one end they are nearly whole and throw one fan of lines, at the other a second fan crosses the first, and the lines break into points
+// Knob 4: the light. Teal and gold, violet and coral, plum and gold, blue and mint, bone
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, Q = 128, ROW = 34; // the table's steps over a quarter of the way to the next image, its row, half a square and a bit
 const FINE = [5, 8, 12, 17]; // how many overtones of the grating are kept. A square of a few LEDs can hold only a few
-const WIDE = [2600, 4000, 5800, 8400, 11500]; // the hole as a share of the square, 65536 is all of it
+const WIDE = [3200, 4200, 5600, 7300, 9200]; // the hole as a share of the square, 65536 is all of it
 const INK = [ // from the first glow to the light of an image
   0, 52, 80, 0, 164, 180, 255, 178, 88, 255, 246, 225,
   10, 14, 90, 70, 40, 230, 255, 110, 90, 255, 240, 200,
@@ -81,9 +81,9 @@ export function draw(display, params) {
   if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
   const h = Math.min(3, s.k[1] >> 8), hole = WIDE[h] + (((WIDE[h + 1] - WIDE[h]) * (s.k[1] - h * 256)) >> 8);
   for (let m = 0; m < 4; m++) if (s.hole[m] !== hole) { const was = s.hole[m]; s.hole[m] = hole, wave(s, m, hole); if (was >= 0) break; } // one of the four a frame, while the knob turns
-  // Which way the holes run, which way the screen leans, and how far off the middle of it is
-  const a = turn(s, 28) + 4400, c = sine(s, a + 16384), n = sine(s, a), b = turn(s, 450) + ((sine(s, turn(s, 1290)) * 5000) >> 14), wy = sine(s, b + 16384), wx = sine(s, b);
-  const lean = 136 + ((s.k[0] * (s.k[0] < 0 ? 90 : 190)) >> 8), swell = 270, whole = 224 - ((s.k[2] * 224) >> 8), far = s.far + ((sine(s, turn(s, 950)) * 4600) >> 14), slide = turn(s, 300), bow = turn(s, 520);
+  // Which way the screen leans, and the slits, which turn with it and stay askew of the lean. Square across it they would throw no fans, and straight along it the dark closes to an eye
+  const b = turn(s, 280) + ((sine(s, turn(s, 940)) * 1300) >> 14), a = 8800 + ((sine(s, turn(s, 610)) * 1800) >> 14) - b, c = sine(s, a + 16384), n = sine(s, a), wy = sine(s, b + 16384), wx = sine(s, b);
+  const lean = 136 + ((s.k[0] * (s.k[0] < 0 ? 90 : 190)) >> 8), swell = 270, whole = 240 - ((s.k[2] * 140) >> 8), far = s.far + ((sine(s, turn(s, 760)) * 4200) >> 14), slide = turn(s, 300), bow = turn(s, 520);
   // A tap: a ring that leaves half a length behind it
   const t = s.ring, R = (t * 22) >> 8, wide = 36, over = Math.max(1, 2 * R * wide + 600);
   const from = [0, 0, 0], here = (x, Y) => { // how big a square is there, how far the light has come, and which of the tables suits
