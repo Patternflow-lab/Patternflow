@@ -5,7 +5,7 @@
 // Author:  patternflow-lab
 // Date:    2026-12-28
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 752, sheet 754; the theorem that the fields between any closed curves need only two colours, and light that falls away from a long lamp as one over the distance (both from memory)
+// Lineage: original, pattern round 752, sheet 754; the theorem that the fields between any closed curves need only two colours, and light that falls away from a long lamp as one over the distance, and faster far off (both from memory)
 // Round:   754
 // ===============================
 // @matrix 64x128
@@ -38,7 +38,7 @@ const apart = (k) => 170 - ((k * (k < 0 ? 86 : 170)) >> 8); // how much they kee
 export function setup(params) {
   const s = params.st = { acc: 0, ms: 0, k: ints(4), first: 1, lit: -1, hush: 9999, over: 0, taps: 0, sin: ints(1024), seed: ints(32), glow: ints(2048), level: ints(128), one: ints(1024), two: ints(1024), at: ints(MOST), cs: ints(MOST), sn: ints(MOST), sway: ints(MOST), beat: ints(MOST), hour: ints(MOST), run: ints(MOST), power: ints(MOST), d: ints(MOST), go: ints(MOST), who: ints(MOST), down: ints(MOST), tilt: ints(MOST), knot: ints(MOST * COLS), next: ints(MOST * COLS), shine: ints(MOST * COLS), soon: ints(MOST * COLS) };
   for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[(1024 - i) & 1023] = -v; }
-  for (let i = 0; i < 2048; i++) s.glow[i] = div(4096 * 88, 88 + i); // sixteen to an LED. Half gone five and a half LEDs away
+  for (let i = 0; i < 2048; i++) s.glow[i] = div(div(4096 * 88, 88 + i) * 320, 320 + i); // sixteen to an LED. Half gone four LEDs away, and faster further off
   for (let i = 0; i < 128; i++) { const v = 65536 + i * i * 64; let r = 256; while (r * r < v) r++; s.level[i] = div(65536, r); } // how much nearer a steep curve is than it looks, by its slope in thirty-seconds
   for (let i = 0; i < 32; i++) s.seed[i] = Math.floor(Math.random() * 4294967296) >>> 16;
   for (let i = 0; i < MOST; i++) s.run[i] = s.seed[17 + i] << 8;
@@ -67,7 +67,7 @@ function light(s) {
 }
 function lay(s) { // where the curves are now
   const cross = s.k[0], near = apart(cross), meet = Math.max(0, cross * 2 - 256), many = 512 + (s.k[1] >> 1) + Math.max(0, s.k[1] - 512), n = (many + 255) >> 8;
-  const bend = s.k[2] < 0 ? 256 + s.k[2] : 256 + ((s.k[2] * 560) >> 8), base = s.seed[0] + turn(s, 460);
+  const bend = s.k[2] < 0 ? 256 + s.k[2] : 256 + ((s.k[2] * 460) >> 8), base = s.seed[0] + turn(s, 460);
   for (let i = 0; i < n; i++) {
     const spread = i * 25033 - ((i * 25033 + 16384) & ~32767), lean = (sine(s, turn(s, LEAN[i]) + s.seed[1 + i]) * 2400) >> 14; // a golden turn on from the last, and leaning a little
     const way = base + spread + lean - (((spread + lean) * ((near * near) >> 8)) >> 8), c = sine(s, way + 16384), q = sine(s, way), reach = 5200 + ((Math.abs(q) * 5600) >> 14);
@@ -79,7 +79,7 @@ function lay(s) { // where the curves are now
     s.sway[i] = ((own + (((2300 - own) * near) >> 8)) * bend) >> 8, s.beat[i] = often + (((500 - often) * near) >> 8), s.hour[i] = s.run[i] >> 8;
     s.at[i] = o - ((((s.sway[i] * sine(s, s.hour[i])) >> 14) * meet) >> 8);
     const lead = (sine(s, turn(s, 1650) + div(i * 16777216, many)) + 16384) >> 1; // the lead goes round
-    s.power[i] = ((116 + ((((lead * lead) >> 14) * 420) >> 14)) * (384 - ((many * 26) >> 8))) >> 8; // and the more there are the less each one gives
+    s.power[i] = ((116 + ((((lead * lead) >> 14) * 420) >> 14)) * (420 - ((many * 26) >> 8))) >> 8; // and the more there are the less each one gives
   }
   if (s.hush < 1800) { // the one a tap sends across
     const way = s.seed[8] + s.taps * 25033, t = div(s.hush * 256, 1800);

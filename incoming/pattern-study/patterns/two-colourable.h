@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Two-Colourable
 // Author:  patternflow-lab
-// Lineage: original, pattern round 752, sheet 754; the theorem that the fields between any closed curves need only two colours, and light that falls away from a long lamp as one over the distance (both from memory)
+// Lineage: original, pattern round 752, sheet 754; the theorem that the fields between any closed curves need only two colours, and light that falls away from a long lamp as one over the distance, and faster far off (both from memory)
 // Twin:    incoming/pattern-study/patterns/two-colourable.js (the JavaScript is the source of truth)
 //
 // The device's copy of Two-Colourable, in the form Pattern Lab's C++ export writes:
@@ -64,7 +64,7 @@ static inline int32_t sine(int32_t a) { const int32_t i = (a >> 6) & 1023, v = s
 
 void setup() {
   for (int32_t i = 0; i <= 256; i++) { const int32_t x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; sin_[i] = sin_[512 - i] = (int16_t)v, sin_[512 + i] = sin_[(1024 - i) & 1023] = (int16_t)-v; }
-  for (int32_t i = 0; i < 2048; i++) glow[i] = (uint16_t)(4096 * 88 / (88 + i));  // sixteen to an LED. Half gone five and a half LEDs away
+  for (int32_t i = 0; i < 2048; i++) glow[i] = (uint16_t)(4096 * 88 / (88 + i) * 320 / (320 + i));  // sixteen to an LED. Half gone four LEDs away, and faster further off
   for (int32_t i = 0; i < 128; i++) { const int32_t v = 65536 + i * i * 64; int32_t r = 256; while (r * r < v) r++; level[i] = (uint16_t)(65536 / r); }  // how much nearer a steep curve is than it looks, by its slope in thirty-seconds
   for (int32_t i = 0; i < 32; i++) seed[i] = (uint16_t)(esp_random() >> 16);
   for (int32_t i = 0; i < MOST; i++) run[i] = (uint32_t)seed[17 + i] << 8;
@@ -101,7 +101,7 @@ static void light() {
 }
 static int32_t lay() {  // where the curves are now
   const int32_t cross = k_[0], near = apart(cross), meet = most_(0, cross * 2 - 256), many = 512 + (k_[1] >> 1) + most_(0, k_[1] - 512), n = (many + 255) >> 8;
-  const int32_t bend = k_[2] < 0 ? 256 + k_[2] : 256 + ((k_[2] * 560) >> 8), base = (int32_t)seed[0] + turn(460);
+  const int32_t bend = k_[2] < 0 ? 256 + k_[2] : 256 + ((k_[2] * 460) >> 8), base = (int32_t)seed[0] + turn(460);
   for (int32_t i = 0; i < n; i++) {
     const int32_t spread = i * 25033 - ((i * 25033 + 16384) & ~32767), lean = (sine(turn(LEAN[i]) + (int32_t)seed[1 + i]) * 2400) >> 14;  // a golden turn on from the last, and leaning a little
     const int32_t way = base + spread + lean - (((spread + lean) * ((near * near) >> 8)) >> 8), c = sine(way + 16384), q = sine(way), reach = 5200 + ((mag(q) * 5600) >> 14);
@@ -113,7 +113,7 @@ static int32_t lay() {  // where the curves are now
     sway[i] = ((own + (((2300 - own) * near) >> 8)) * bend) >> 8, beat[i] = often + (((500 - often) * near) >> 8), hour[i] = (int32_t)run[i] >> 8;
     at[i] = o - ((((sway[i] * sine(hour[i])) >> 14) * meet) >> 8);
     const int32_t lead = (sine(turn(1650) + (i * 16777216) / many) + 16384) >> 1;  // the lead goes round
-    power[i] = ((116 + ((((lead * lead) >> 14) * 420) >> 14)) * (384 - ((many * 26) >> 8))) >> 8;  // and the more there are the less each one gives
+    power[i] = ((116 + ((((lead * lead) >> 14) * 420) >> 14)) * (420 - ((many * 26) >> 8))) >> 8;  // and the more there are the less each one gives
   }
   if (hush < 1800) {  // the one a tap sends across
     const int32_t way = (int32_t)seed[8] + taps * 25033, t = (hush * 256) / 1800;
