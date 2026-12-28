@@ -9,15 +9,16 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Every LED finds the lens it is under and where in it, looks from there
-// at one place on the light, and takes the mean of as much of the light as it
-// covers. That mean is two looks into a table of sums and the one division in
-// the loop. How far off a lens is gets asked only where one lens ends and the
-// next begins. Nothing in the loop depends on what the picture shows, so every
-// setting costs about the same.
+// Cost. Where a lens looks changes smoothly over it, so that is worked out at
+// every fourth LED over and down and carried between by adding. Where lenses
+// meet inside such a block, every lens showing there is worked out for its four
+// corners. A corner keeps what it has seen for the block to its right and the
+// one below. An LED then takes the mean of a stretch of either light, two looks
+// into a table of sums and one into a table of what to share them by, and adds
+// the two colours. No LED divides, and none asks which light it is in.
 //
-// Only the knobs are floats, and libm is never called. Nothing is kept but
-// tables, 8 KB with the colours.
+// Only the knobs are floats, and libm is never called. Tables, colours and the
+// corners in hand are 29 KB.
 
 #pragma once
 #include <Arduino.h>
@@ -37,23 +38,23 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, STEP = 16667;  // sixty steps a second. An LED is 256
 constexpr int32_t FAR_[5] = {492, 4300, 8356, 12600, 19000}, SWELL[5] = {3072, 3400, 3072, 1900, 900};  // K1's five stops, how far off the middle of the sheet is, 4096 for one focal length, and how high the swell goes, 4096 for the whole of that
-constexpr int32_t RIM[5] = {-4096, -1900, 2458, 3000, 1600}, BASE_[5] = {4096, 4096, 4096, 2400, 2700}, FOLD[5] = {0, 0, 0, 200, 288};  // K2's, how much stronger a lens is at its rim than in its middle, how strong it is there, and how far it is folded
-constexpr int32_t ROUND_[5] = {1200, 440, 1000, 1550, 2100}, SADDLE[5] = {-1200, 440, 1000, 1550, 2100}, LINE_[5] = {256, 256, 190, 20, -260};  // K3's, how the light is bent across and down, and how much of it is straight
+constexpr int32_t RIM[5] = {-4096, -900, 2458, 3000, 1600}, BASE_[5] = {4096, 4096, 4096, 2600, 2700}, FOLD[5] = {0, 0, 0, 150, 288};  // K2's, how much stronger a lens is at its rim than in its middle, how strong it is there, and how far it is folded
+constexpr int32_t ROUND_[5] = {1900, 440, 1000, 1550, 2100}, SADDLE[5] = {-1900, 440, 1000, 1550, 2100}, LINE_[5] = {256, 256, 190, 20, -260};  // K3's, how the light is bent across and down, and how much of it is straight
 constexpr int32_t WIDE[5] = {25856, 17152, 11264, 7168, 5632}, TALL[5] = {4608, 8704, 15360, 26624, 46080}, TILT[5] = {-1800, 900, 3650, 5600, 6800}, ALONG[5] = {360, 360, 360, 300, 220};  // K4's, how wide and tall a lens is, how far round the sheet is, and how strong a lens is along, 256 for as strong as K1 says
 constexpr int32_t ACROSS = 200, BOW = 102;  // how strong it is across, and how its rows are bowed
-constexpr int32_t NEXT_ = 11474, ABOVE = 17732, BRICK = 26214, HUE = 18567;  // how far on the swell is one lens over and one lens down, 65536 to a turn, how far each file is set down from the last, 65536 for a whole lens, and how far on it is one lens over with that counted in
-constexpr int32_t PITCH = 745, DRIFT = 5368709, SLIDE = 170;  // one over 88 LEDs, from one light to the next, and how fast the light goes and the sheet
+constexpr int32_t NEXT_ = 11474, ABOVE = 17732, BRICK = 26214;  // how far on the swell is one lens over and one lens down, 65536 to a turn, and how far each file is set down from the last, 65536 for a whole lens
+constexpr int32_t PITCH = 745, DRIFT = 2684355, SLIDE = 170;  // one over 88 LEDs, from one light to the next, and how fast the light goes and the sheet
 constexpr int32_t SWAY = 1500, OFF_ = 11842, TURN = 1600;  // how far the sheet sways, and how far round the light is and sways from that
-constexpr int32_t DARK = 130, SHADE = 160, WARM = 3584;  // how much of 256 a picture loses that is too fine, and a lens in focus on its lower side, and how far off the sheet begins to be cold, which it is altogether one focal length on
+constexpr int32_t DARK = 130, SHADE = 160;  // how much of 256 a picture loses that is too fine, and a lens in focus on its lower side
 constexpr int32_t DOWN_ = 20, HELD = 50, UP_ = 130;  // a tap, in steps
-constexpr int32_t NEAR_[18] = {0, 0, 0, 48, 15, 6, 110, 40, 14, 220, 110, 50, 255, 200, 150, 255, 248, 238}, DEEP[18] = {0, 0, 0, 0, 15, 58, 0, 50, 120, 30, 130, 220, 150, 215, 255, 245, 252, 255};  // the light, from none to all, in a lens that touches and in one far off
+constexpr int32_t COPPER[18] = {0, 0, 0, 48, 15, 6, 110, 40, 14, 220, 110, 50, 255, 200, 150, 255, 248, 238}, ICE[18] = {0, 0, 0, 0, 15, 58, 0, 50, 120, 30, 130, 220, 150, 215, 250, 240, 250, 250};  // the two lights, from none to all. Half of one and half of the other added up stay under 255
 constexpr int32_t LOW_[4] = {-256, 0, -256, -256}, HIGH_[4] = {256, 1024, 768, 256};
 
 float liftK = 0.0f, edgeK = 2.0f, curlK = 0.0f, shapeK = 0.06f;  // where the Lab opens them
 
-static int32_t sine[257], sum[2050], k_[4];
+static int32_t sine[257], sum[2050][2], k_[4];
 static uint32_t one_[1025];
-static uint32_t ink[512][4];
+static uint32_t ink[512][2];
 static int32_t us_ = 0, swell_ = 0, way_ = 0, lean_ = 0, age = 0;
 static uint32_t ph = 0, slid = 0;
 static bool first = true, ask = false;
@@ -73,18 +74,18 @@ void setup() {
     const int64_t u = (x * 16772163 - y * 411733) >> 24;
     y = (y * 16772163 + x * 411733) >> 24, x = u;
   }
-  sum[0] = 0;
+  sum[0][0] = sum[0][1] = 0;
   one_[0] = 0;
   for (int32_t i = 1; i < 1025; i++) one_[i] = 4194304u / (uint32_t)i;
-  for (int32_t n = 0; n < 2049; n++) {  // two lights, a short rise and a long fall each, added up so that any stretch of them is one subtraction
-    const int32_t i = (n + 512) & 1023, z = 1024 - i;
-    sum[n + 1] = sum[n] + (i < 24 ? i * 511 / 24 : z * (z + 1000) / 3913);
+  for (int32_t n = 0; n < 2049; n++) {  // one light in the middle and half of the other to either side, a short rise and a long fall each, added up so that any stretch of them is one subtraction
+    const int32_t i = (n + 512) & 1023, z = 1024 - i, v = i < 24 ? i * 511 / 24 : z * (z + 1000) / 3913, mid = n > 511 && n < 1536;
+    sum[n + 1][0] = sum[n][0] + (mid ? v : 0), sum[n + 1][1] = sum[n][1] + (mid ? 0 : v);
   }
   for (int32_t i = 0; i < 512; i++) {  // from no light to all of it
     const int32_t v = i * 5, j = (v >> 9) * 3, g = v & 511;
     for (int32_t z = 0; z < 2; z++) {
-      const int32_t* const c = (z ? DEEP : NEAR_) + j;
-      ink[i][z] = (uint32_t)((c[0] * (512 - g) + c[3] * g) >> 9) << 16 | (uint32_t)((c[2] * (512 - g) + c[5] * g) >> 9), ink[i][z + 2] = (uint32_t)((c[1] * (512 - g) + c[4] * g) >> 9);
+      const int32_t* const c = (z ? ICE : COPPER) + j;
+      ink[i][z] = (uint32_t)((c[0] * (512 - g) + c[3] * g) >> 9) << 20 | (uint32_t)((c[1] * (512 - g) + c[4] * g) >> 9) << 10 | (uint32_t)((c[2] * (512 - g) + c[5] * g) >> 9);
     }
   }
   us_ = 0, slid = 0, age = 0, first = true, ask = false;
@@ -92,7 +93,7 @@ void setup() {
   swell_ = 45056 + (int32_t)(esp_random() >> 19);  // it opens with a large lens lying low in the middle and the light just come up in it
   way_ = (int32_t)(esp_random() >> 16);
   lean_ = (int32_t)(esp_random() >> 16);
-  ph = (38200u + (esp_random() >> 19)) << 16;
+  ph = (38200u + (esp_random() >> 19)) << 15;
 }
 
 static void step(const int32_t* want) {
@@ -121,9 +122,9 @@ void update(float dt, const InputFrame& input) {
 // Whatever does not change over the panel in one frame
 static int32_t far, high, rim, base, fold, cx, cy, wide, tall, iw, ih, strong, cr, sr, ax, ay, fine;
 // One lens, or a quarter of one where they are folded, and how far off it is
-struct Lens { uint32_t name, u, v; int32_t sx, sy, d, near, push, focus; };
-// Through a lens at a corner of the grid: where on the light it looks, in one number how much of the light it takes in to either side and how bright that is, and how cold. The colour goes by the swell itself and not by the lens, so it runs on from one lens to the next
-struct Look { uint32_t name, at, take, cold; };
+struct Lens { uint32_t name, u, v; int32_t sx, sy, d, near, focus; };
+// Through a lens at a corner of the grid: where on the light it looks, and in one number how much of the light it takes in to either side and how bright that is
+struct Look { uint32_t name, at, take; };
 static Look seen[2][17][4];  // the corners above and below the row of blocks being drawn, through up to four lenses each
 static int32_t held[2][17];
 static uint32_t name_[2][17], cu[2][17], cv[2][17];  // the lens at each of them, and where in the sheet that is
@@ -145,14 +146,14 @@ static void under(int32_t nx, int32_t ny) {
 static void lens(uint32_t name) {
   // the number has fourteen bits of how far over it is, and the rest is that of the lens the sheet has slid to
   const int32_t near = (int32_t)(slid) >> 16, i = (int16_t)(near + ((int32_t)(((name >> 18) - (uint32_t)near) << 18) >> 18)), j = (int16_t)(name >> 2);
-  int32_t push = 256, d = far + ((((wave((int32_t)((uint32_t)i * (uint32_t)NEXT_ + (uint32_t)j * (uint32_t)ABOVE + (uint32_t)swell_)) * high) >> 14) * far) >> 12);
+  int32_t d = far + ((((wave((int32_t)((uint32_t)i * (uint32_t)NEXT_ + (uint32_t)j * (uint32_t)ABOVE + (uint32_t)swell_)) * high) >> 14) * far) >> 12);
   if (age) {
     const int32_t a = (((int32_t)(((uint32_t)i << 16) + 32768u - slid) >> 8) * (wide >> 8)) >> 8, b = (((int32_t)(((uint32_t)j << 16) + 32768u - (uint32_t)i * (uint32_t)BRICK) >> 8) * (tall >> 8)) >> 8, t = age - (most(size(a), size(b)) >> 1);
     const int32_t e = t < 0 || t >= UP_ ? 0 : t < DOWN_ ? t * 256 / DOWN_ : t < HELD ? 256 : (UP_ - t) * 256 / (UP_ - HELD);
-    push = 256 - ((e * e * (768 - 2 * e)) >> 16), d = (d * push) >> 8;
+    d = (d * (256 - ((e * e * (768 - 2 * e)) >> 16))) >> 8;
   }
   now.name = name, now.u = ((uint32_t)i << 16) + 32768u, now.v = ((uint32_t)j << 16) + 32768u - (uint32_t)i * (uint32_t)BRICK, now.sx = name & 1 ? 1 : -1, now.sy = name & 2 ? 1 : -1;
-  now.d = d, now.near = (d * base) >> 12, now.push = push, now.focus = (most(0, 4096 - size(d - 4096)) * SHADE) >> 12;
+  now.d = d, now.near = (d * base) >> 12, now.focus = (most(0, 4096 - size(d - 4096)) * SHADE) >> 12;
 }
 
 static const Look* look(uint32_t name, int32_t nx, int32_t ny) {
@@ -168,16 +169,14 @@ static const Look* look(uint32_t name, int32_t nx, int32_t ny) {
   const int32_t ux = px - ((fx * cr - fy * sr) >> 10), uy = py - ((fx * sr + fy * cr) >> 10), vx = ux >> 4, vy = uy >> 4;
   const int32_t g = least(65535, size((ax >> 8) + ((cx * vx) >> 11)) + size((ay >> 8) + ((cy * vy) >> 11)));
   o.name = name;
-  o.at = (uint32_t)(((int64_t)ux * ax + (int64_t)uy * ay + (int64_t)vx * vx * cx + (int64_t)vy * vy * cy) >> 16) + (ph >> 16);
+  o.at = (uint32_t)(((int64_t)ux * ax + (int64_t)uy * ay + (int64_t)vx * vx * cx + (int64_t)vy * vy * cy) >> 16) + (ph >> 15);
   const int32_t h = clip((((g * ((most(size(4096 - mx), size(4096 - my)) + 2 * size(m - now.near) + ((size(m) * fold) >> 8) + 1200) >> 6)) >> 6) * 26) >> 6, 40, 32767);
   o.take = (uint32_t)(((256 - least(DARK, (h * fine) >> 12)) * (256 - ((now.focus * ((Y + 32768) >> 8)) >> 8))) >> 8) << 19 | (uint32_t)h;
-  const int32_t swell = wave((int32_t)(((cu[ny & 1][nx] >> 4) * (uint32_t)HUE) >> 12) + ((int32_t)((uint32_t)((int32_t)cv[ny & 1][nx] >> 4) * (uint32_t)ABOVE) >> 12) + swell_ - 18150);  // 18150 is half a lens over and half a lens down
-  o.cold = (uint32_t)clip((((far + ((((swell * high) >> 14) * far) >> 12)) * now.push >> 8) - WARM) >> 4, 0, 256);
   return &o;
 }
 
-// All three over a block, sixteen times as large: at its first LED, one over, one down, and what one of each adds to that
-struct Part { uint32_t name, at, atX, atY, atXY, take, takeX, takeY, takeXY, cold, coldX, coldY, coldXY; };
+// Both over a block, sixteen times as large: at its first LED, one over, one down, and what one of each adds to that
+struct Part { uint32_t name, at, atX, atY, atXY, take, takeX, takeY, takeXY; };
 static void part(Part& o, uint32_t name, int32_t nx, int32_t ny) {
   const bool on = name == now.name && nx == lastX && ny == lastY;
   if (name != now.name) lens(name);
@@ -186,14 +185,12 @@ static void part(Part& o, uint32_t name, int32_t nx, int32_t ny) {
   o.name = name;
   o.at = a->at * 16, o.atX = (b->at - a->at) * 4, o.atY = (c->at - a->at) * 4, o.atXY = e->at - b->at - c->at + a->at;
   o.take = a->take * 16, o.takeX = (b->take - a->take) * 4, o.takeY = (c->take - a->take) * 4, o.takeXY = e->take - b->take - c->take + a->take;
-  o.cold = a->cold * 16, o.coldX = (b->cold - a->cold) * 4, o.coldY = (c->cold - a->cold) * 4, o.coldXY = e->cold - b->cold - c->cold + a->cold;
 }
-static inline void dot(int32_t x, int32_t y, uint32_t at, uint32_t take, uint32_t cold16) {
-  const uint32_t mid = ((at >> 4) & 65535) + 32768, h = (take >> 4) & 32767, a = (mid - h) >> 6, b = (mid + h) >> 6, cold = cold16 >> 4, warm = 256 - cold;
-  const uint32_t* const c = ink[(((uint32_t)(sum[b] - sum[a]) * one_[b - a] >> 14) * (take >> 23)) >> 16];
-  if (cold == 256) return PFCanvas::setPixel(x, y, (uint8_t)(c[1] >> 16), (uint8_t)c[3], (uint8_t)c[1]);  // most of them are far off
-  const uint32_t rb = c[0] * warm + c[1] * cold;
-  PFCanvas::setPixel(x, y, (uint8_t)(rb >> 24), (uint8_t)((c[2] * warm + c[3] * cold) >> 8), (uint8_t)(rb >> 8));
+static inline void dot(int32_t x, int32_t y, uint32_t at, uint32_t take) {
+  const uint32_t mid = ((at >> 4) & 65535) + 32768, h = (take >> 4) & 32767, a = (mid - h) >> 6, b = (mid + h) >> 6, share = one_[b - a], dim = take >> 23, ice = (at >> 20) & 1;
+  const int32_t *const from = sum[a], *const to = sum[b];
+  const uint32_t c = ink[(((uint32_t)(to[0] - from[0]) * share >> 14) * dim) >> 16][ice] + ink[(((uint32_t)(to[1] - from[1]) * share >> 14) * dim) >> 16][ice ^ 1];
+  PFCanvas::setPixel(x, y, (uint8_t)(c >> 20), (uint8_t)(c >> 10), (uint8_t)c);
 }
 
 void draw() {
@@ -219,9 +216,9 @@ void draw() {
         Part o;
         part(o, one, nx, ny);
         for (int32_t y = by; y < by + 4; y++) {
-          uint32_t at = o.at, take = o.take, cold = o.cold;
-          for (int32_t x = bx; x < bx + 4; x++, at += o.atX, take += o.takeX, cold += o.coldX) dot(x, y, at, take, cold);
-          o.at += o.atY, o.atX += o.atXY, o.take += o.takeY, o.takeX += o.takeXY, o.cold += o.coldY, o.coldX += o.coldXY;
+          uint32_t at = o.at, take = o.take;
+          for (int32_t x = bx; x < bx + 4; x++, at += o.atX, take += o.takeX) dot(x, y, at, take);
+          o.at += o.atY, o.atX += o.atXY, o.take += o.takeY, o.takeX += o.takeXY;
         }
         continue;
       }
@@ -231,7 +228,7 @@ void draw() {
       const Part* o = some;
       uint32_t u0 = 0, v0 = 0;
       for (int32_t y = 0; y < 4; y++) {
-        uint32_t at = 0, take = 0, cold = 0, atX = 0, takeX = 0, coldX = 0, u = cu0[0] + uY * (uint32_t)y, v = cv0[0] + vY * (uint32_t)y;
+        uint32_t at = 0, take = 0, atX = 0, takeX = 0, u = cu0[0] + uY * (uint32_t)y, v = cv0[0] + vY * (uint32_t)y;
         bool on = false;
         for (int32_t x = 0; x < 4; x++, u += uX, v += vX) {
           if (!got || u - u0 >= side || v - v0 >= side) {
@@ -241,13 +238,13 @@ void draw() {
             if (n == got) part(some[got++], name, nx, ny);
             o = some + n, u0 = u & ~(side - 1), v0 = (w & ~(side - 1)) - up, on = false;
           }
-          if (on) at += atX, take += takeX, cold += coldX;
+          if (on) at += atX, take += takeX;
           else {
             const uint32_t X = (uint32_t)x, Y = (uint32_t)y;
-            atX = o->atX + o->atXY * Y, takeX = o->takeX + o->takeXY * Y, coldX = o->coldX + o->coldXY * Y, on = true;
-            at = o->at + o->atY * Y + atX * X, take = o->take + o->takeY * Y + takeX * X, cold = o->cold + o->coldY * Y + coldX * X;
+            atX = o->atX + o->atXY * Y, takeX = o->takeX + o->takeXY * Y, on = true;
+            at = o->at + o->atY * Y + atX * X, take = o->take + o->takeY * Y + takeX * X;
           }
-          dot(bx + x, by + y, at, take, cold);
+          dot(bx + x, by + y, at, take);
         }
       }
     }
