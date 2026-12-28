@@ -40,13 +40,14 @@ constexpr uint8_t LIGHT[120] = {  // black, nearly black, the colour it cools to
   0, 0, 0, 64, 0, 0, 180, 0, 0, 220, 0, 0, 236, 4, 0, 255, 14, 0, 255, 222, 200, 255, 255, 250,
   0, 0, 0, 0, 0, 70, 0, 16, 196, 0, 30, 230, 0, 44, 244, 0, 80, 255, 200, 230, 255, 250, 255, 255,
   0, 0, 0, 0, 4, 40, 0, 18, 96, 0, 26, 120, 255, 44, 0, 255, 70, 0, 255, 226, 190, 255, 252, 244,
-  0, 0, 0, 70, 16, 0, 206, 66, 0, 232, 84, 0, 246, 106, 0, 255, 140, 0, 255, 236, 180, 255, 255, 244,
-  0, 0, 0, 8, 8, 10, 30, 30, 38, 46, 46, 56, 190, 192, 200, 216, 218, 224, 240, 242, 246, 255, 255, 255,
+  0, 0, 0, 70, 28, 0, 200, 92, 0, 226, 112, 0, 250, 140, 0, 255, 172, 0, 255, 240, 196, 255, 255, 246,
+  0, 0, 0, 0, 22, 24, 0, 62, 66, 0, 80, 84, 255, 0, 92, 255, 36, 116, 255, 220, 226, 255, 250, 252,
 };
 constexpr int32_t AT[8] = {0, 16, 36, 116, 126, 178, 196, 239}, TOP_ = 239;  // where on the way up each of them is. Above TOP_ are the sixteen steps by which a piece comes on
 constexpr int32_t WAVES[5] = {80, 140, 230, 450, 1100};  // 256 is one wave to the whole road
 constexpr int32_t RISE = 8, STAY = 640;  // out of 1024, how long a piece takes to come on and to go out
-constexpr int32_t PLAN[8] = {6, 38, 10, 18, 50, 30, 3, 99};  // which of the seven large folds of a straight road go against their turn. With any other choice a line can run right across the panel
+constexpr int32_t PLAN[8] = {6, 38, 10, 18, 50, 30, 3, 99};  // which of the seven large folds of a plain road go against their turn. With any other choice a line can run right across the panel
+constexpr int32_t TEETH[8] = {9, 57, 81, 97, 105, 25, 49, 65};  // and the same for a road with teeth. With other choices up to three times as much of the panel lies in crumbs
 constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256};
 
 float foldK = 0.0f, wavesK = 2.0f, tailK = 0.0f, lightK = 0.06f;  // where the Lab opens them
@@ -65,22 +66,24 @@ static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a :
 static inline bool near(int32_t a, int32_t b) { return a - b < NEAR_ && b - a < NEAR_; }
 static int32_t sine(int32_t a) { return sin_[(a >> 6) & 1023]; }  // 65536 is a turn
 
-static int32_t share() {  // how much of a curled road is laid before the next one starts, in eighths. The more of it, the less of a straight one, from seven eighths to two
-  return 3 + ((clip(k_[0], 0, 256) * 4 + 128) >> 8);
+static int32_t share() {  // how much of a toothed road is laid before the next one starts, in eighths. The more of it, the less of a plain one, from seven eighths to three
+  return 3 + ((abs(k_[0]) * 3 + 128) >> 8);
 }
-static bool curls(int32_t of) { return of && k_[0] > -118; }
-static int32_t folds(int32_t of) {  // twelve bits, the smallest fold first: which way each of them went. Taking turns makes an edge straight, and all the same way curls it up
-  const int32_t k = k_[0], m = !of ? 12 : k < 0 ? (128 - k * 12) >> 8 : 0;
+static int32_t turns(int32_t of) {  // how many of the smallest folds take turns. The road turns the same way at all the others, and that cuts teeth into its edges: small ones after two, large ones after four, and none when all twelve take turns
+  const int32_t k = k_[0];
+  return !of || k < -160 ? 12 : k < -32 ? 4 : 2;
+}
+static int32_t folds(int32_t of) {  // twelve bits, the smallest fold first: which way each of them went
+  const int32_t m = turns(of);
   const uint32_t r = luck[of];
   int32_t g = 0;
   for (int32_t b = 0; b < 12; b++) g |= ((b < m ? b & 1 : 0) ^ (int32_t)(r >> 31)) << b;
-  return g ^ (curls(of) ? (1 << (5 + ((r >> 4) & 7) % 7)) ^ (1 << (5 + ((r >> 8) & 7) % 7)) : PLAN[(r >> 4) & 7] << 5);  // in a curled one, two of the large ones go as they like
+  return g ^ ((m < 12 ? TEETH[(r >> 4) & 7] ^ (m == 4 ? 15 : 0) : PLAN[(r >> 4) & 7]) << 5);
 }
 static void begin(int32_t of, bool again, int32_t fast) {  // a new strip, over whatever lies there
   if (again) luck[of] = esp_random();
   const uint32_t r = luck[of];
-  const bool c = curls(of);
-  const int32_t j = (int32_t)((r >> 12) & 3), a = c ? 2 + j * 4 : (j & 1) * 8, b = c ? (6 + j * 8) & 15 : (j & 2) * 4;  // so placed that the edge of the panel cuts no crumbs off it
+  const int32_t j = (int32_t)((r >> 12) & 3), c = turns(of) == 2 ? 4 : 0, a = (j & 1) * 8 + c, b = (j & 2) * 4 + c;  // so placed that the edge of the panel cuts no crumbs off it
   kind = of, sig[of] = folds(of), share_ = share(), i_ = x_ = y_ = since = 0, way = from = (int32_t)((r >> 20) & 3), rate = fast, side = (side + N_) & 65535;
   ox = (r >> 31 ? b : a) + (int32_t)((r >> 14) & 3) * 16, oy = (r >> 31 ? a : b) + (int32_t)((r >> 16) & 7) * 16;
 }
@@ -136,7 +139,7 @@ static void light() {  // the colours from dark to white, and the steps by which
   }
 }
 static void fade() {  // what is left of the light at an LED, by how long ago it came past
-  const int32_t k = tail, stay = STAY + ((k < 0 ? k * (STAY - 250) : k * (900 - STAY)) >> 8), g = k > 0 ? k : 0;
+  const int32_t k = tail, stay = STAY + ((k < 0 ? k * (STAY - 320) : k * (900 - STAY)) >> 8), g = k > 0 ? k : 0;
   for (int32_t i = 0; i < 1024; i++) {
     const int32_t x = clip(256 - (i - RISE) * 256 / stay, 0, 256), y = 256 - x, z = 256 - ((((y * y) >> 8) * y) >> 8);
     show_[i] = (uint8_t)(i < RISE ? TOP_ + 1 + i * 16 / RISE : ((x * 256 + (z - x) * (g >> 1)) * TOP_) >> 16);
