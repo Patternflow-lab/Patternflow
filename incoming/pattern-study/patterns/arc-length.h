@@ -42,7 +42,7 @@ constexpr uint8_t LIGHT[5][18] = {  // for each tint, what those six are
   {0, 0, 0, 14, 0, 0, 66, 6, 0, 104, 34, 214, 190, 134, 255, 248, 240, 255},
   {0, 0, 0, 0, 2, 30, 6, 14, 96, 120, 120, 132, 206, 204, 206, 255, 252, 244},
 };
-constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256}, MANY[5] = {1, 2, 4, 10, 24};
+constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256}, MANY[5] = {1, 2, 3, 9, 24};
 constexpr int32_t SHARE[5] = {40, 130, 150, 260, 700};  // five sizes of piece, 256 for the mean
 constexpr int32_t FADE[5] = {2600, 130, 36, 15, 6};     // how fast the glow goes once the light has moved on, in steps a second
 constexpr int32_t COOL[5] = {1400, 260, 80, 36, 14};   // and how fast the light is let down while it is there
@@ -52,7 +52,7 @@ float foldK = 0.0f, piecesK = 2.0f, trailK = 0.0f, tintK = 0.06f;  // where the 
 static uint16_t line_[N_];  // where on the panel each LED of the line is, and whether the light is on it
 static uint8_t glow[N_];    // by place on the panel
 static uint32_t ink[256], dice = 0;
-static int32_t at_[MOVERS], load_[MOVERS], order_[5], edge_[ROWS + 1], k_[4], lit_ = -1, fold = 0, bent = -1, seed = 0, down_ = 0, us = 0, walk_ = 0, hot_ = 0, cold_ = 0;
+static int32_t at_[MOVERS], load_[MOVERS], order_[5], edge_[ROWS + 1], k_[4], lit_ = -1, fold = 0, bent = -1, seed = 0, us = 0, walk_ = 0, hot_ = 0, cold_ = 0;
 static int32_t turn_ = 0, deal_ = 0, who = 0, run_ = 0, gap = 0, haul = 0, soon = 0, tick = 0, beat = 0;
 static bool first = true;
 
@@ -64,7 +64,7 @@ static inline int32_t draw16() { dice = dice * 1664525u + 1013904223u; return (i
 void setup() {
   for (int32_t i = 0; i < N_; i++) line_[i] = 0, glow[i] = 0;
   dice = esp_random();
-  seed = draw16(), down_ = draw16() & 127;
+  seed = draw16();
   for (int32_t i = 0; i < 5; i++) order_[i] = i;
   for (int32_t i = 0; i < MOVERS; i++) at_[i] = i * (N_ / MOVERS), load_[i] = 0;
   lit_ = bent = -1, fold = us = walk_ = hot_ = cold_ = turn_ = deal_ = who = run_ = gap = haul = tick = 0, soon = 15000, beat = 400, first = true;
@@ -81,7 +81,7 @@ static void lay() {  // the line goes up and down in columns, to the right throu
   uint16_t* to = line_;
   for (int32_t k = 0; k < ROWS; k++) {
     const int32_t top = edge_[k] * H_ / sum, high = edge_[k + 1] * H_ / sum - top;
-    if (high) for (int32_t u = 0; u < W_; u++) for (int32_t v = 0; v < high; v++, to++) *to = (uint16_t)((*to & LIT) | (((top + (u & 1 ? high - 1 - v : v) + down_) & 127) * W_ + (k & 1 ? W_ - 1 - u : u)));
+    if (high) for (int32_t u = 0; u < W_; u++) for (int32_t v = 0; v < high; v++, to++) *to = (uint16_t)((*to & LIT) | ((top + (u & 1 ? high - 1 - v : v)) * W_ + (k & 1 ? W_ - 1 - u : u)));
   }
 }
 static void next() {  // the next piece to lay down and the dark after it
@@ -145,7 +145,7 @@ void update(float dt, const InputFrame& input) {
   us += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   const int32_t d = us / 1000;
   us -= d * 1000;
-  if ((beat -= d) < 0) beat += 400, bent = -1, down_ += tick++ & 1;
+  if ((beat -= d) < 0) beat += 400, bent = -1, tick++;
   fold = 720 + ((k_[0] * (k_[0] < 0 ? 464 : 2096)) >> 8);
   if (fold != bent) bent = fold, lay();
   if (first) { first = false, deal(); for (int32_t i = 0; i < 130; i++) step(33); }

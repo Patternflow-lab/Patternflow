@@ -13,7 +13,7 @@
 // Buttons: K1 tap gathers all the light into one long piece
 //
 // Knob 1: how many rows the line is folded into. All the way down there is one and the pieces are bars as tall as the panel, and all the way up there are eleven and they are beams that shuttle left and right. It opens at three
-// Knob 2: how many pieces the same light is in, from one to two dozen. It opens at four
+// Knob 2: how many pieces the same light is in, from one to two dozen. It opens at three
 // Knob 3: how slowly the light cools. All the way down a piece is one flat colour with nothing behind it, and all the way up it stays white to its tail and the whole way it has come is still to be seen
 // Knob 4: the light, and what it leaves behind it. Amber and ultramarine, ice and violet, coral and teal, violet and dark red, white and blue
 //
@@ -27,7 +27,7 @@ const LIGHT = [ // for each tint, what those six are
   0, 0, 0, 14, 0, 0, 66, 6, 0, 104, 34, 214, 190, 134, 255, 248, 240, 255,
   0, 0, 0, 0, 2, 30, 6, 14, 96, 120, 120, 132, 206, 204, 206, 255, 252, 244,
 ];
-const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256], MANY = [1, 2, 4, 10, 24];
+const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256], MANY = [1, 2, 3, 9, 24];
 const SHARE = [40, 130, 150, 260, 700]; // five sizes of piece, 256 for the mean
 const FADE = [2600, 130, 36, 15, 6]; // how fast the glow goes once the light has moved on, in steps a second
 const COOL = [1400, 260, 80, 36, 14]; // and how fast the light is let down while it is there
@@ -36,9 +36,9 @@ const div = (a, b) => Math.trunc(a / b);
 const ints = (n) => new Int32Array(n);
 const draw16 = (s) => { s.dice = (Math.imul(s.dice, 1664525) + 1013904223) >>> 0; return s.dice >>> 16; };
 export function setup(params) {
-  const s = params.st = { line: new Uint16Array(N), glow: new Uint8Array(N), ink: ints(256), at: ints(MOVERS), load: ints(MOVERS), order: ints(5), edge: ints(ROWS + 1), k: ints(4), first: 1, lit: -1, fold: 0, bent: -1, seed: 0, down: 0, dice: 0, us: 0, walk: 0, hot: 0, cold: 0, turn: 0, deal: 0, who: 0, run: 0, gap: 0, haul: 0, soon: 15000, tick: 0, beat: 400 };
+  const s = params.st = { line: new Uint16Array(N), glow: new Uint8Array(N), ink: ints(256), at: ints(MOVERS), load: ints(MOVERS), order: ints(5), edge: ints(ROWS + 1), k: ints(4), first: 1, lit: -1, fold: 0, bent: -1, seed: 0, dice: 0, us: 0, walk: 0, hot: 0, cold: 0, turn: 0, deal: 0, who: 0, run: 0, gap: 0, haul: 0, soon: 15000, tick: 0, beat: 400 };
   s.dice = Math.floor(Math.random() * 4294967296) >>> 0;
-  s.seed = draw16(s), s.down = draw16(s) & 127;
+  s.seed = draw16(s);
   for (let i = 0; i < 5; i++) s.order[i] = i;
   for (let i = 0; i < MOVERS; i++) s.at[i] = i * (N / MOVERS);
 }
@@ -51,7 +51,7 @@ function lay(s) { // the line goes up and down in columns, to the right through 
   }
   for (let k = 0, d = 0; k < ROWS; k++) {
     const top = div(s.edge[k] * H, sum), h = div(s.edge[k + 1] * H, sum) - top;
-    if (h) for (let u = 0; u < W; u++) for (let v = 0; v < h; v++, d++) s.line[d] = (s.line[d] & LIT) | (((top + (u & 1 ? h - 1 - v : v) + s.down) & 127) * W + (k & 1 ? W - 1 - u : u));
+    if (h) for (let u = 0; u < W; u++) for (let v = 0; v < h; v++, d++) s.line[d] = (s.line[d] & LIT) | ((top + (u & 1 ? h - 1 - v : v)) * W + (k & 1 ? W - 1 - u : u));
   }
 }
 function next(s) { // the next piece to lay down and the dark after it
@@ -111,7 +111,7 @@ export function update(dt, input, params) {
   s.us += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   const d = div(s.us, 1000);
   s.us -= d * 1000;
-  if ((s.beat -= d) < 0) s.beat += 400, s.bent = -1, s.down += s.tick++ & 1;
+  if ((s.beat -= d) < 0) s.beat += 400, s.bent = -1, s.tick++;
   s.fold = 720 + ((s.k[0] * (s.k[0] < 0 ? 464 : 2096)) >> 8);
   if (s.fold !== s.bent) s.bent = s.fold, lay(s);
   if (first) { s.first = 0, deal(s); for (let i = 0; i < 130; i++) step(s, 33); }
