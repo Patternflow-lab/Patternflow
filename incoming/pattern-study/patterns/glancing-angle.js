@@ -1,128 +1,157 @@
+// ===== Patternflow pattern =====
+// Title:   Glancing Angle
+// Family:  glancing
+// Idea:    Two lamps out of sight below throw grains of light at a surface that hangs from the top, and they come in so low that whatever already stands out keeps what is behind it in the dark. So it does not grow as a sheet. It grows as fine leaning blades with black between them, and each time the other lamp takes over, from a slope of its own, the blades bend and go on the other way. The lamp that is on lifts the blades that were laid by it, all the way up the panel, and the others fall back
+// Author:  patternflow-lab
+// Date:    2026-12-28
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: original, pattern round 758, sheet 760; glancing angle deposition, the way thin films of slanted and zigzag columns are grown, for the blades (from memory)
+// Round:   760
+// ===============================
 // @matrix 64x128
 // @knobs Lamps=-1..1, Graze=0..4, Soak=-1..1, Tint=0..1
-const W = 64, H = 128, R = 176, OPEN = 14, FLY = 256, SHOW = 5, FAST = 150, SWEEP = 6, DIM = 58;
-const LIGHT = [
-  0,0,0, 38,30,58, 146,132,142, 236,222,204, 255,250,238,   0,0,0, 92,0,14, 236,14,14, 255,104,58, 255,228,206,
-  0,0,0, 78,0,44, 214,8,92, 255,96,132, 255,232,226,   0,0,0, 4,30,54, 20,112,168, 130,208,236, 240,252,255,
-  0,0,0, 70,28,0, 206,104,0, 255,190,60, 255,248,214,   0,0,0, 6,10,96, 26,52,226, 92,150,255, 226,240,255,
-  0,0,0, 0,50,44, 0,160,120, 110,240,190, 236,255,240,   0,0,0, 40,0,92, 118,24,220, 196,120,255, 252,236,255,
-  0,0,0, 38,30,58, 146,132,142, 236,222,204, 255,250,238,   0,0,0, 38,30,58, 146,132,142, 236,222,204, 255,250,238,
-];
+// Buttons: K1 tap changes the lamps over now, and the bend it makes stays in the picture
+//
+// Knob 1: which lamp. All the way down only the first is ever on and every blade leans one way, all the way up only the second. It opens with the two in turn
+// Knob 2: how low the grains come in. All the way down they come at a slope and pile close, and all the way up they skim across and leave long blades with wide dark between
+// Knob 3: how far the light soaks into a blade from the edge that faces the lamps. All the way down only the edge is lit, and all the way up the blade is lit through
+// Knob 4: the two lights. Bone and ultramarine, rose and ice, gold and violet, mint and rose, bone and bone
+//
+// Everything after this line is whole numbers, and firmware does the same sums.
+const W = 64, H = 128, U = 128, R = 256, N = 8192; // the grains are half an LED across, so an LED holds four of them
+const OPEN = 14, DEEP = 112, FLY = 16, FAST = 150, SWEEP = 6, EDGE = 230, DIM = 120;
 const STOP = [0, 70, 150, 212, 255];
-const GRAZE = [300, 760, 1700, 2500, 3600];
-const LEAN = [-430, 340, -120];
+const LIGHT = [ // for each tint, what those five are by the first lamp and by the second
+  0, 0, 0, 38, 30, 58, 146, 132, 142, 236, 222, 204, 255, 250, 238, 0, 0, 0, 8, 12, 104, 34, 66, 238, 112, 172, 255, 232, 244, 255,
+  0, 0, 0, 78, 0, 44, 214, 8, 92, 255, 96, 132, 255, 232, 226, 0, 0, 0, 4, 30, 54, 20, 112, 168, 130, 208, 236, 240, 252, 255,
+  0, 0, 0, 70, 28, 0, 206, 104, 0, 255, 190, 60, 255, 248, 214, 0, 0, 0, 40, 0, 92, 118, 24, 220, 196, 120, 255, 252, 236, 255,
+  0, 0, 0, 0, 50, 44, 0, 160, 120, 110, 240, 190, 236, 255, 240, 0, 0, 0, 78, 0, 44, 214, 8, 92, 255, 96, 132, 255, 232, 226,
+  0, 0, 0, 38, 30, 58, 146, 132, 142, 236, 222, 204, 255, 250, 238, 0, 0, 0, 38, 30, 58, 146, 132, 142, 236, 222, 204, 255, 250, 238,
+];
+const GRAZE = [300, 760, 1700, 2500, 3600]; // how far across a grain comes for every one it comes up, 256 for the same
+const LEAN = [-290, 400, -40]; // three turns of a lamp come in at three slopes, so that close work has long blades after it
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const draw16 = (s) => { s.dice = (Math.imul(s.dice, 1664525) + 1013904223) >>> 0; return s.dice >>> 16; };
+const has = (s, x, y) => (s.bits[((y & 255) << 2) | ((x >> 5) & 3)] >>> (x & 31)) & 1; // whether there is a grain
+const led = (x, y) => (((y >> 1) & 127) << 6) | ((x >> 1) & 63);
 export function setup(params) {
-  const s = params.st = { heat: new Uint8Array(W * R), fly: new Int32Array(FLY * 5), at: 0, hue: new Uint8Array(W * R), ink: new Uint8Array(1536), row: new Uint8Array(W * 2), k: new Int32Array(4), first: 1, lit: -1, dice: 0, us: 0, top: R, goal: R * 256, side: 0, lean: 0, turn: 0, since: 0, on: new Int32Array(H), soon: 5000, rush: 0, cool: 0, wave: 0, owe: 0 };
+  // hue is 0 where the first lamp laid the grains and 255 where the second did. heat is 255 as one lands
+  const s = params.st = { bits: new Uint32Array(R * 4), hue: new Uint8Array(N), heat: new Uint8Array(N), ink: new Uint8Array(1536), row: new Uint8Array(U * 2), sum: new Int32Array(W), on: new Int32Array(H), fly: new Int32Array(FLY * 5), k: new Int32Array(4), first: 1, lit: -1, dice: 0, us: 0, top: R, goal: R * 256, side: 0, turn: 0, lean: 0, soon: 0, since: 0, rush: 0, owe: 0, cool: 0, next: 0 };
   s.dice = Math.floor(Math.random() * 4294967296) >>> 0;
   s.side = draw16(s) & 1, s.turn = draw16(s) % 3;
-  for (let i = 0; i < W; i++) s.heat[i] = 2; // R mod R is row 0
+  for (let i = 0; i < 4; i++) s.bits[i] = 0xFFFFFFFF;
 }
-const cell = (x, y) => (y % R) * W + (x & 63);
-function leg(s) { // the other lamp takes over, from an angle of its own
-  s.side ^= 1;
+function leg(s) { // the other lamp takes over
   const r = draw16(s) & 1023;
-  s.turn = (s.turn + 1) % 3, s.lean = LEAN[s.turn] + (r >> 3) - 64, s.soon = 4200 + r * 4, s.since = 0;
+  s.side ^= 1, s.turn = (s.turn + 1) % 3, s.lean = LEAN[s.turn] + (r >> 3) - 64, s.soon = 4200 + r * 4, s.since = 0;
 }
-const duties = (s) => (s.k[0] <= 0 ? (s.side ? 256 + s.k[0] : 0) : s.side ? 256 : s.k[0]); // how much of what comes in is from the second lamp
-function drop(s) {
-  const { heat, hue } = s, duty = duties(s);
-  const a = (draw16(s) & 255) < duty ? 1 : 0; // which lamp
-  const k = clip(s.k[1] + s.lean, 0, 1024), g = Math.min(3, k >> 8);
-  let slope = GRAZE[g] + (((GRAZE[g + 1] - GRAZE[g]) * (k - g * 256)) >> 8);
-  slope = (slope * (224 + (draw16(s) & 63))) >> 8;
-  const dx = (slope > 256 ? 256 : slope) * (a ? 1 : -1), dy = slope > 256 ? div(65536, slope) : 256;
-  let x = draw16(s) & 16383, y = (s.top + 2) * 256, cx = x >> 8, cy = s.top + 2;
-  for (let i = 0; i < 900; i++) {
-    const nx = (x + dx) & 16383, ny = y - dy, ix = nx >> 8, iy = ny >> 8;
-    if (iy < s.top - 56 || heat[cell(ix, iy)]) break;
-    x = nx, y = ny, cx = ix, cy = iy;
+const duty = (s) => (s.k[0] <= 0 ? (s.side ? 256 + s.k[0] : 0) : s.side ? 256 : s.k[0]); // how much of what comes in is from the second lamp
+function land(s, x, y, a) {
+  let sum = a * 510, n = 2;
+  for (let v = -1; v < 2; v++) for (let u = -1; u < 2; u++) if (has(s, x + u, y + v)) sum += s.hue[led(x + u, y + v)], n++;
+  s.bits[((y & 255) << 2) | ((x >> 5) & 3)] |= 1 << (x & 31);
+  s.hue[led(x, y)] = div(sum, n), s.heat[led(x, y)] = 255;
+  while (y > s.top) { // the place after next is cleared for it
+    s.top++;
+    const c = ((s.top + 6) & 255) << 2;
+    for (let i = 0; i < 4; i++) s.bits[c + i] = 0;
+    if (s.top & 1) for (let i = 0, z = led(0, s.top + 6); i < W; i++) s.heat[z + i] = 0;
   }
-  for (let h = 0; h < 2; h++) {
+}
+function drop(s) { // one grain, from below the lowest point in a straight line to the first thing in its way
+  const a = (draw16(s) & 255) < duty(s) ? 1 : 0, k = clip(s.k[1] + s.lean, 0, 1024), g = Math.min(3, k >> 8);
+  const slope = ((GRAZE[g] + (((GRAZE[g + 1] - GRAZE[g]) * (k - g * 256)) >> 8)) * (240 + (draw16(s) & 31))) >> 8;
+  const dx = slope > 256 ? 256 : slope, dy = slope > 256 ? div(65536, slope) : 256;
+  let x = draw16(s) & 32767, y = (s.top + 2) * 256, cx = x >> 8, cy = s.top + 2;
+  for (;;) {
+    x = (a ? x + dx : x - dx) & 32767, y -= dy;
+    if ((y >> 8) < s.top - DEEP || has(s, x >> 8, y >> 8)) break;
+    cx = x >> 8, cy = y >> 8;
+  }
+  for (let h = 0; h < 4; h++) { // it settles into the corner with the most round it
     let best = -1, bx = cx, by = cy;
     for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) {
-      if (heat[cell(cx + i, cy + j)]) continue;
+      if (has(s, cx + i, cy + j)) continue;
       let c = !i && !j ? 1 : 0;
-      for (let v = -1; v < 2; v++) for (let u = -1; u < 2; u++) if (heat[cell(cx + i + u, cy + j + v)]) c += 2;
+      for (let v = -1; v < 2; v++) for (let u = -1; u < 2; u++) if (has(s, cx + i + u, cy + j + v)) c += 2;
       if (c > best) best = c, bx = cx + i, by = cy + j;
     }
     if (bx === cx && by === cy) break;
     cx = bx, cy = by;
   }
-  let sum = a * 510, n = 2;
-  for (let v = -1; v < 2; v++) for (let u = -1; u < 2; u++) { const z = cell(cx + u, cy + v); if (heat[z]) sum += hue[z], n++; }
-  const z = cell(cx, cy);
-  hue[z] = div(sum, n);
-  const f = s.at * 5; s.at = (s.at + 1) % FLY;
-  if (s.fly[f + 4] > 0) heat[s.fly[f]] = 255;
-  heat[z] = 1, s.fly[f] = z, s.fly[f + 1] = ((cx & 63) << 8) + 128, s.fly[f + 2] = cy * 256 + 128, s.fly[f + 3] = a ? dy : -dy, s.fly[f + 4] = s.first ? 1 : 300 + (draw16(s) & 127);
-  while (cy > s.top) { s.top++; const c = ((s.top + 5) % R) * W; for (let i = 0; i < W; i++) heat[c + i] = 0; }
+  const f = s.next * 5;
+  if (s.first || s.fly[f + 4] || (s.dice & 7)) { land(s, cx, cy, a); return; }
+  s.fly[f] = cx & 127, s.fly[f + 1] = cy * 256 + 128, s.fly[f + 2] = dy, s.fly[f + 3] = a, s.fly[f + 4] = 300 + (draw16(s) & 127), s.next = (s.next + 1) % FLY; // a few are seen coming
 }
-function step(s, d) {
+function step(s, d) { // d thousandths of a second
+  const { heat, fly, on } = s;
   if ((s.soon -= d) < 0) leg(s);
-  const v = s.rush > 0 ? 3000 : 1300; s.rush -= d; // 256ths of a row a millisecond... per 1000
-  s.goal += div(d * v, 1000);
-  const late = s.goal - s.top * 256;
-  s.owe += d * clip(300 + (late >> 1), 0, 1600);
-  for (let n = 0; s.owe > 1000 && n < 60; n++) s.owe -= 1000, drop(s);
-  if (s.owe > 1000) s.owe = 1000;
-  s.cool += d * 260; const c = div(s.cool, 1000); s.cool -= c * 1000;
-  for (let y = 0; y < 64; y++) { const b = ((s.top + 3 - y) % R) * W; for (let i = b; i < b + W; i++) if (s.heat[i] > 2) s.heat[i] = Math.max(2, s.heat[i] - c); }
-  for (let f = 0; f < FLY * 5; f += 5) if (s.fly[f + 4] > 0 && (s.fly[f + 4] -= d) <= 0) s.heat[s.fly[f]] = 255;
-  s.since = Math.min(4000, s.since + d); // the light of the lamp that is on goes up the panel, and the other one's goes down behind it
-  const duty = duties(s) << 6;
-  for (let i = 0; i < H && i * SWEEP <= s.since; i++) { const far = duty - s.on[i]; s.on[i] += div(far * d, 420); }
+  s.goal += div(d * (s.rush > 0 ? 6000 : 2600), 1000), s.rush = Math.max(0, s.rush - d); // the lowest point is let down five LEDs a second, and as many grains are thrown as that takes
+  s.owe += d * clip(1200 + (s.goal - s.top * 256) * 2, 0, 6400);
+  for (let n = 0; s.owe > 1000 && n < 200; n++) s.owe -= 1000, drop(s);
+  s.owe = Math.min(1000, s.owe);
+  s.cool += d * 260;
+  const c = div(s.cool, 1000);
+  s.cool -= c * 1000;
+  for (let y = 0; y < DEEP + 8; y += 2) for (let i = led(0, s.top + 4 - y), e = i + W; i < e; i++) heat[i] = Math.max(0, heat[i] - c);
+  for (let f = 0; f < FLY * 5; f += 5) if (fly[f + 4] && (fly[f + 4] -= d) <= 0) fly[f + 4] = 0, land(s, fly[f], fly[f + 1] >> 8, fly[f + 3]);
+  s.since = Math.min(4000, s.since + d); // the light of the lamp that is on goes up the panel, and the other one's falls back behind it
+  const to = duty(s) << 6;
+  for (let i = 0; i < H && i * SWEEP <= s.since; i++) on[i] += div((to - on[i]) * d, 420);
+  if (s.top > 1048576) { s.top -= 524288, s.goal -= 134217728; for (let f = 0; f < FLY * 5; f += 5) fly[f + 1] -= 134217728; }
 }
 export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06], first = s.first;
-  for (let i = 0; i < 4; i++) { const w = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]), d = w - s.k[i]; s.k[i] = first ? w : s.k[i] + (div(d, 6) || Math.sign(d)); if (!first && i < 2 && Math.abs(d) > 6) s.rush = 900; }
+  for (let i = 0; i < 4; i++) {
+    const w = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]), d = w - s.k[i];
+    s.k[i] = first ? w : s.k[i] + (div(d, 6) || Math.sign(d));
+    if (!first && i < 2 && Math.abs(d) > 6) s.rush = 900; // it grows faster while K1 or K2 is turned, so that the turn is soon seen
+  }
   s.us += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
-  const d = div(s.us, 1000); s.us -= d * 1000;
-  if (first) { for (let i = 0; i < 1100; i++) step(s, 33); s.first = 0; }
+  const d = div(s.us, 1000);
+  s.us -= d * 1000;
+  if (first) { for (let i = 0; i < 250; i++) step(s, 100); s.first = 0, s.soon = 900; }
   if (input && input.btnPressed && input.btnPressed[0]) leg(s), s.rush = 1400;
   step(s, d);
 }
 function light(s) {
   const l = Math.min(3, s.k[3] >> 6), f = clip((s.k[3] * 4 - l * 256 - 96) * 4, 0, 256), one = (i) => (LIGHT[l * 30 + i] * (256 - f) + LIGHT[l * 30 + 30 + i] * f) >> 8;
-  for (let p = 0; p < 2; p++) for (let i = 0, j = 0; i < 256; i++) { while (j < 3 && i > STOP[j + 1]) j++; const h = div((i - STOP[j]) * 256, STOP[j + 1] - STOP[j]); for (let z = 0; z < 3; z++) s.ink[(p * 256 + i) * 3 + z] = (one(p * 15 + j * 3 + z) * (256 - h) + one(p * 15 + j * 3 + 3 + z) * h) >> 8; }
+  for (let p = 0; p < 2; p++) for (let i = 0, j = 0; i < 256; i++) {
+    while (j < 3 && i > STOP[j + 1]) j++;
+    const h = div((i - STOP[j]) * 256, STOP[j + 1] - STOP[j]);
+    for (let z = 0; z < 3; z++) s.ink[(p * 256 + i) * 3 + z] = (one(p * 15 + j * 3 + z) * (256 - h) + one(p * 15 + j * 3 + 3 + z) * h) >> 8;
+  }
 }
 export function draw(display, params) {
-  const s = params.st, { heat, hue, ink, row } = s;
+  const s = params.st, { heat, hue, ink, row, fly, sum } = s, k = s.k[2];
   if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
-  const skin = 230 + ((s.k[2] * (s.k[2] < 0 ? 120 : 12)) >> 8), body = s.k[2] < 0 ? 20 + ((s.k[2] * 20) >> 8) : 20 + ((s.k[2] * 14) >> 8);
-  let a = 0, b = W; row.fill(255);
-  const base = s.goal >> 8;
-  for (let y = H - 1; y >= 0; y--) {
-    const d = H - 1 - y, yy = base + OPEN - d, far = 256 - ((d * 92) >> 7), on = s.on[d] >> 6;
-    for (let x = 0; x < W; x++) {
-      const z = (yy % R) * W + x, h = yy > s.top + 4 ? 0 : heat[z];
-      if (h < 2) {
-        row[b + x] = 255;
-        let g = 0, m = 0; for (let u = 1; u < 3 && !g; u++) { const q = ((yy - u + R) % R) * W + x; if (yy - u <= s.top + 4 && heat[q] > 1) m = hue[q], g = ((u < 2 ? 62 : 26) * far) >> 8, g = (g * (DIM + (((256 - DIM) * (m * on + (255 - m) * (256 - on))) >> 16))) >> 8; }
-        const i = g * 3, o = 768 + i;
-        display.setPixel(x, y, (ink[i] * (255 - m) + ink[o] * m) >> 8, (ink[i + 1] * (255 - m) + ink[o + 1] * m) >> 8, (ink[i + 2] * (255 - m) + ink[o + 2] * m) >> 8); continue;
+  const skin = 243 + ((k * (k < 0 ? 100 : 7)) >> 8), body = 20 + ((k * (k < 0 ? 20 : 14)) >> 8), base = (s.goal >> 9) + OPEN;
+  row.fill(EDGE);
+  for (let d = 0, a = 0; d < H; d++) { // from the bottom up, the way the light goes in
+    const far = 256 - ((d * 92) >> 7), on = s.on[d] >> 6, y = H - 1 - d;
+    sum.fill(0);
+    for (let yy = (base - d) * 2 + 1, e = yy - 2; yy > e; yy--, a ^= U) {
+      const b = a ^ U, gone = yy > s.top + 5;
+      for (let x = 0; x < U; x++) {
+        if (gone || !has(s, x, yy)) { row[b + x] = EDGE; continue; }
+        const l = (row[a + x] * 2 + row[a + ((x + 1) & 127)] + row[a + ((x + 127) & 127)]) >> 2;
+        row[b + x] = (l * skin) >> 8, sum[x >> 1] += body + ((l * l) >> 9) + ((l * 148) >> 8) + 1024;
       }
-      const L = ((row[a + x] * 2 + row[a + ((x + 1) & 63)] + row[a + ((x + 63) & 63)]) >> 2) * skin >> 8;
-      row[b + x] = L;
-      let v = ((body + ((L * L) >> 9) + ((L * 148) >> 8)) * far) >> 8; const m = hue[z]; v = (v * (DIM + (((256 - DIM) * (m * on + (255 - m) * (256 - on))) >> 16))) >> 8; if (h > v) v = h; if (v > 255) v = 255;
-      const i = v * 3, o = 768 + i;
-      display.setPixel(x, y, (ink[i] * (255 - m) + ink[o] * m) >> 8, (ink[i + 1] * (255 - m) + ink[o + 1] * m) >> 8, (ink[i + 2] * (255 - m) + ink[o + 2] * m) >> 8);
     }
-    const t = a; a = b, b = t;
+    for (let x = 0; x < W; x++) {
+      if (!sum[x]) { display.setPixel(x, y, 0, 0, 0); continue; }
+      const z = (((base - d) & 127) << 6) | x, m = hue[z], n = 255 - m, lamp = DIM + (((256 - DIM) * (m * on + n * (256 - on))) >> 16);
+      const v = Math.min(255, Math.max((heat[z] * (sum[x] >> 10)) >> 2, ((((sum[x] & 1023) * far * 21) >> 14) * lamp) >> 8)), i = v * 3, o = 768 + i;
+      display.setPixel(x, y, (ink[i] * n + ink[o] * m) >> 8, (ink[i + 1] * n + ink[o + 1] * m) >> 8, (ink[i + 2] * n + ink[o + 2] * m) >> 8);
+    }
   }
-  let room = 14;
-  for (let i = 0; i < FLY && room; i += SHOW) { // the grains on their way in
-    const f = i * 5, t = s.fly[f + 4]; if (t <= 0) continue; room--;
-    const dy = Math.abs(s.fly[f + 3]), sgn = s.fly[f + 3] > 0 ? 1 : -1;
-    for (let q = 0; q < 6; q++) {
-      const n = div((t + q * 7) * FAST, 1000), x = ((s.fly[f + 1] >> 8) - sgn * n) & 63, y = H - 1 - (base + OPEN - ((s.fly[f + 2] + n * dy) >> 8));
-      if (y < 0 || y >= H) continue;
-      const v = 168 - q * 26, i3 = (sgn > 0 ? 768 : 0) + v * 3;
-      display.setPixel(x, y, ink[i3], ink[i3 + 1], ink[i3 + 2]);
-    }
+  for (let f = 0; f < FLY * 5; f += 5) if (fly[f + 4]) for (let q = 0; q < 6; q++) { // the grains on their way in
+    const n = div((fly[f + 4] + q * 7) * FAST, 1000), a = fly[f + 3], y = H - 1 - base + ((fly[f + 1] + n * 2 * fly[f + 2]) >> 9);
+    if (y < 0 || y >= H) continue;
+    const i = (a * 256 + 168 - q * 26) * 3;
+    display.setPixel(((fly[f] >> 1) + (a ? -n : n)) & 63, y, ink[i], ink[i + 1], ink[i + 2]);
   }
 }
