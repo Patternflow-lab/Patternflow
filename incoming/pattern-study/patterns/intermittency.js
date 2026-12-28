@@ -1,0 +1,135 @@
+// ===== Patternflow pattern =====
+// Title:   Intermittency
+// Family:  intermittency
+// Idea:    One wide sheet of light comes in at the top corner and is cut in two, and each part is cut again, all the way down to a thread one LED wide. Nothing is lost on the way, but no cut is ever fair, so the light crowds into fewer and fewer threads until they burn, and the ones left out go dark. The whole of it keeps opening from the middle, so every thread grows into a sheet
+// Author:  patternflow-lab
+// Date:    2026-12-28
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: original, pattern round 750, sheet 752; the uneven cascade that hands the energy of a turbulent flow down from large eddies to small (L. F. Richardson, 1922; C. Meneveau and K. R. Sreenivasan's two unequal shares, 1987, both from memory)
+// Round:   752
+// ===============================
+// @matrix 64x128
+// @knobs Share=-1..1, Cuts=0..4, Lean=-1..1, Light=0..1
+// Buttons: K1 tap turns every cut over. What went to one side goes to the other, from the widest sheet down to the threads
+//
+// Knob 1: how unfair the cuts are. All the way down each part gets what it is due and the panel is one even light. All the way up one part takes nearly everything
+// Knob 2: how many times the light is cut on its way across, from three to eleven
+// Knob 3: which way it runs, from straight down through a slant to level
+// Knob 4: the light. Petrol to lime, blue to mint, plum to rose, ink to ember, and white alone
+//
+// Everything after this line is whole numbers, and firmware does the same sums.
+const W = 64, H = 128;
+const LIGHT = [ // from the least light to the most
+  0, 0, 0, 6, 14, 48, 0, 60, 96, 0, 160, 130, 170, 236, 90, 255, 255, 225,
+  0, 0, 0, 18, 4, 56, 26, 36, 180, 0, 140, 200, 110, 236, 170, 255, 255, 225,
+  0, 0, 0, 8, 10, 50, 70, 14, 130, 220, 30, 120, 255, 160, 110, 255, 252, 225,
+  0, 0, 0, 8, 10, 34, 66, 16, 70, 214, 50, 30, 255, 190, 60, 255, 252, 235,
+  0, 0, 0, 14, 14, 20, 52, 52, 62, 112, 112, 124, 196, 196, 200, 255, 255, 250,
+];
+const N = 576, HALF = 4608, ROWS = 11, MOST = 360, ABOVE = 3; // samples across, four to an LED. Half of that in 64ths of an LED. How many levels are kept, how many pieces there may be, and how many cuts were made before the panel begins
+const LOW = [-256, 0, -256, 0], HIGH = [256, 1024, 256, 256];
+const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
+const div = (a, b) => Math.trunc(a / b);
+const ints = (n) => new Int32Array(n);
+const ease = (v) => (v * v * (768 - 2 * v)) >> 16;
+const mix = (a, b) => { let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 4660, 0xc2b2ae35); h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 12; h = Math.imul(h, 0x297a2d39); return (h ^ (h >>> 15)) >>> 0; };
+const sine = (s, a) => { const i = (a >>> 23) & 511, v = s.sin[i]; return v + (((s.sin[(i + 1) & 511] - v) * ((a >>> 7) & 65535)) >> 16); }; // 2^32 is a turn, 16384 is one
+const side = (level) => (mix(level >> 1, 77) ^ level) & 1; // the part the panel is opening into
+const lg = (s, v) => { const z = 31 - Math.clz32(v); return (z << 8) + s.log[(z > 8 ? v >> (z - 8) : v << (8 - z)) & 255]; }; // 256 to a doubling
+export function setup(params) {
+  const s = params.st = { acc: 0, ms: 0, k: ints(4), first: 1, deep: 0, part: 0, stop: 0, mean: 0, over: 0, hush: 9999, lit: -1, n: 0, sin: ints(512), log: ints(256), tint: ints(1024), at: ints(MOST + 1), id: ints(MOST), has: ints(MOST), sum: ints(N), glow: ints(N), row: new Int16Array(ROWS * N) };
+  for (let i = 0; i <= 128; i++) { const x = i << 7, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[256 - i] = v, s.sin[256 + i] = s.sin[(512 - i) & 511] = -v; }
+  for (let i = 0; i < 256; i++) { let v = (256 + i) << 7, b = 0; for (let j = 0; j < 9; j++) { v = (v * v) >>> 15, b <<= 1; if (v > 65535) v >>>= 1, b |= 1; } s.log[i] = Math.min(255, (b + 1) >> 1); }
+  s.deep = (Math.floor(Math.random() * 4294967296) >>> 12) + 16;
+}
+const under = (s, level) => (level - s.deep) * 256 - (s.part >> 8); // how far down a cut is, 256 to a level. The panel begins at 768
+const swing = (s, level, id) => { // how unfair one cut is just now, out of 4096, and which part gains by it
+  const h = mix(level * 31 + 5, id), u = clip((sine(s, (Math.imul(s.ms, 205000 + (h >>> 20) * 50) + h) >>> 0) * 29) >> 6, -4096, 4096);
+  let b = ((s.over ? -u : u) * (3277 + ((s.k[0] * (s.k[0] < 0 ? 2458 : 737)) >> 8))) >> 12;
+  if (s.hush < 1400) b = (b * (256 - 2 * ease(clip(div((s.hush - ((under(s, level) + 256) >> 2)) * 256, 400), 0, 256)))) >> 8; // a tap turns it over, the widest first
+  return id === 1 && b > 0 !== (side(level) === 1) ? (b * clip((under(s, level) - 768) >> 1, 0, 256)) >> 8 : b; // the part that is opened into may not be left in the dark
+};
+const gain = (b, c, second) => { const a = Math.abs(b); return 4096 - a + (b > 0 === second && a ? div(a * 4096, second ? 4096 - c : c) : 0); }; // how much brighter or darker a part is than the whole was, 4096 to one
+const aim = (s) => 392 - ((Math.min(0, s.k[0]) * 200) >> 8); // how light the panel is kept
+export function update(dt, input, params) {
+  if (!params.st) setup(params);
+  const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
+  for (let i = 0; i < 4; i++) { const w = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]), d = w - s.k[i]; s.k[i] = s.first ? w : s.k[i] + (div(d, 6) || Math.sign(d)); }
+  s.acc += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
+  const d = div(s.acc, 1000), was = s.hush;
+  s.acc -= d * 1000, s.ms = (s.ms + d) | 0;
+  if (!s.first) s.stop += div((aim(s) - s.mean) * d, 30); // an eye getting used to it, in about a second
+  s.hush = Math.min(9999, s.hush + d);
+  if (was < 1400 && s.hush >= 1400) s.over ^= 1;
+  if (input && input.btnPressed && input.btnPressed[0] && s.hush >= 1400) s.hush = 0;
+  s.part += d * 13;
+  if (s.part > 65535) { // the widest sheet is long out of sight, and one part of it takes its place
+    s.stop += (lg(s, gain(swing(s, s.deep, 1), 2048, side(s.deep) === 1)) - 3072) * 16;
+    s.part -= 65536, s.deep++;
+  }
+}
+const times = (g, by) => Math.min(4194304, (((g >> 8) * by) >> 4) + (((g & 255) * by) >> 12));
+function cut(s, level) { // every piece wider than an LED and a half is cut in two
+  const { at, id, has } = s;
+  let n = 0, more = 0;
+  for (let i = 0; i < s.n; i++) if (at[i + 1] > -HALF && at[i] < HALF) at[n] = at[i], id[n] = id[i], has[n] = has[i], at[++n] = at[i + 1];
+  for (let i = 0; i < n; i++) if (at[i + 1] - at[i] > 96) more++;
+  more = Math.min(more, MOST - n), s.n = n + more, at[n + more] = at[n];
+  for (let i = n - 1, j = s.n - 1; j > i; i--, j--) { // from the far end, so they can stay where they are
+    const a = at[i], w = at[j + 1] - a, me = id[i], g = has[i];
+    if (w <= 96) { at[j] = a, id[j] = me, has[j] = g; continue; }
+    const h = mix(level * 7 + 3, me), c = me === 1 ? 2048 : 1229 + (((h & 1023) * 1638) >> 10) + ((sine(s, (Math.imul(s.ms, 273000) + h) >>> 0) * 245) >> 14), b = swing(s, level, me), p = me === 1 ? side(level) : 2;
+    at[j] = a + ((w * c) >> 12), id[j] = p === 1 ? 1 : mix(me, level * 2 + 1) | 2, has[j] = times(g, gain(b, c, true)), j--;
+    at[j] = a, id[j] = p === 0 ? 1 : mix(me, level * 2) | 2, has[j] = times(g, gain(b, c, false));
+  }
+}
+function keep(s, l) { // the light at one level, along the cut, as doublings
+  const { at, has, sum, glow } = s;
+  sum.fill(0);
+  for (let i = 0; i < s.n; i++) {
+    const a = clip(at[i] + HALF, 0, N * 16), b = clip(at[i + 1] + HALF, 0, N * 16), g = has[i], j = a >> 4, e = b >> 4;
+    if (a >= b) continue;
+    if (j === e) { sum[j] += g * (b - a); continue; }
+    sum[j] += g * (16 - (a & 15));
+    for (let q = j + 1; q < e; q++) sum[q] = g * 16;
+    if (b & 15) sum[e] += g * (b & 15);
+  }
+  let r = sum[0];
+  for (let i = 0; i < N; i++) r += (sum[i] - r) >> 5, glow[i] = r;
+  r = sum[N - 1];
+  for (let i = N - 1; i >= 0; i--) r += (sum[i] - r) >> 5, glow[i] = (glow[i] + r) >> 1; // a little of it spills over
+  for (let i = 0; i < N; i++) s.row[l * N + i] = lg(s, sum[Math.max(0, i - 2)] + sum[Math.max(0, i - 1)] + sum[i] + sum[Math.min(N - 1, i + 1)] + ((glow[i] * 26) >> 6) | 1);
+}
+function light(s) {
+  const l = Math.min(3, s.k[3] >> 6), f = clip((s.k[3] * 4 - l * 256 - 64) * 2, 0, 256), one = (i) => (LIGHT[l * 18 + i] * (256 - f) + LIGHT[l * 18 + 18 + i] * f) >> 8;
+  for (let i = 0; i < 1024; i++) {
+    const q = i * 5, j = (q >> 10) * 3, g = q & 1023;
+    let c = 0;
+    for (let z = 2; z >= 0; z--) c = (c << 8) | ((one(j + z) * (1024 - g) + one(j + 3 + z) * g) >> 10);
+    s.tint[i] = c;
+  }
+}
+export function draw(display, params) {
+  const s = params.st, { row, tint } = s;
+  if (s.k[3] !== s.lit) s.lit = s.k[3], light(s);
+  const x = s.part >> 2, wide = ((65536 + ((x * (45613 + ((x * (14745 + ((x * 5178) >> 14))) >> 14))) >> 14)) * 5) >> 2; // it doubles while one level goes by
+  let off = 0;
+  for (let j = 0; j < 16; j++) off = off * 2 + side(s.deep + j);
+  s.n = 1, s.at[0] = -Math.floor((wide * off) / 65536), s.at[1] = s.at[0] + wide, s.id[0] = 1, s.has[0] = 16384;
+  for (let l = 0; l < ABOVE + ROWS; l++) { if (l) cut(s, s.deep + l - 1); if (l >= ABOVE) keep(s, l - ABOVE); }
+  const k2 = s.k[2], turn = 5215 + ((k2 * (k2 < 0 ? 5215 : 11169)) >> 8) + ((sine(s, Math.imul(s.ms, 116000) >>> 0) * 1043) >> 14), sn = sine(s, (turn << 16) >>> 0), cs = sine(s, ((turn + 16384) << 16) >>> 0);
+  const span = s.k[1] < 512 ? 768 + ((s.k[1] * 410) >> 8) : 1588 + (((s.k[1] - 512) * 282) >> 8), by = div(span * 65536, (32 * Math.abs(sn) + 64 * cs) >> 6);
+  const ux = cs * 4, uy = -sn * 4, vx = (sn * by) >> 15, vy = (cs * by) >> 15, u0 = 4718592 - ((63 * ux + 127 * uy) >> 1), v0 = s.part + span * 128 - ((63 * vx + 127 * vy) >> 1);
+  for (let go = s.first ? 5 : 1; go > 0; go--) {
+    const stop = s.stop >> 4;
+    let all = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const v = Math.max(0, v0 + x * vx + y * vy), i = (v >> 16) * N + ((u0 + x * ux + y * uy) >> 14), a = row[i], t = clip(((a + (((row[i + N] - a) * ease((v >> 8) & 255)) >> 8) + stop) * 172) >> 8, 0, 1023);
+      all += t;
+      if (go === 1) { const c = tint[t]; display.setPixel(x, y, c & 255, (c >> 8) & 255, c >> 16); }
+    }
+    s.mean = all >> 13;
+    if (go > 1) s.stop += (aim(s) - s.mean) * 27; // the first look is already used to it
+  }
+  s.first = 0;
+}
