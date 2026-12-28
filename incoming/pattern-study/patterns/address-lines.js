@@ -15,7 +15,7 @@
 // Knob 1: how far the wires stray from their own sockets. All the way down the light is whole and only drifts, a little up it comes apart in large pieces, all the way up it is in pieces everywhere
 // Knob 2: the smallest block. All the way down only halves and quarters of the panel are touched, all the way up the cut goes down to four LEDs
 // Knob 3: which way the pieces lie, by which wires may stray. All the way down only the column's, so the light stands in upright slats, all the way up only the row's, so it lies in level ones
-// Knob 4: the light
+// Knob 4: the colours, five of them, petrol and clay first and plain white last
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, N = W * H, B = 13; // sockets 0 to 5 are worth 1 to 32 columns, 6 to 12 are worth 1 to 64 rows
