@@ -271,7 +271,7 @@ function show(s, i) { // paints card i
   if (lit < 176) c = mix(c, along, clip(176 - lit, 0, 72)); // out of the light a card leans to it, and never to grey
   else c = mix(c, 0xffffff, clip((lit - 190) * 2, 0, 70));
   let clear = 640; // how far the next card has got from this one, up to ten LEDs
-  if (i + 1 < many) { const p = o + DEEP, dx = Math.abs(card[p] - card[o]), dy = Math.abs(card[p + 1] - card[o + 1]); clear = clip(Math.max(dx, dy) + (Math.min(dx, dy) >> 1) - 700, 0, 640); }
+  if (i + 1 < many) { const p = o + DEEP, dx = Math.abs(card[p] - card[o]), dy = Math.abs(card[p + 1] - card[o + 1]); clear = clip(Math.max(dx, dy) + (Math.min(dx, dy) >> 1) - 900, 0, 640); }
   if (clear > 150 && outline(s, o, clear * 13 >> 4, clear * 13 >> 4, s.ring, SIDES, face, null)) lay(s, face, paint(set, n, 2 + (u < 32768 ? STOPS - 1 : 0)), null, 0);
   const rim = (many > FEW ? div(112 * FEW, many) : 112) * clip(16384 - card[o + 9] * 2, 2600, 16384) >> 14;
   const pale = ((c >> 16) * 2 + ((c >> 8) & 255) * 5 + (c & 255)) >> 3;

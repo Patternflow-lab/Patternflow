@@ -326,7 +326,7 @@ static void show(int32_t i) {  // paints card i
   if (lit < 176) c = mix(c, along, clip(176 - lit, 0, 72));  // out of the light a card leans to it, and never to grey
   else c = mix(c, 0xffffff, clip((lit - 190) * 2, 0, 70));
   int32_t clear = 640;  // how far the next card has got from this one, up to ten LEDs
-  if (i + 1 < many) { const int32_t dx = mag(card[i + 1].x - o.x), dy = mag(card[i + 1].y - o.y); clear = clip(most_(dx, dy) + (least(dx, dy) >> 1) - 700, 0, 640); }
+  if (i + 1 < many) { const int32_t dx = mag(card[i + 1].x - o.x), dy = mag(card[i + 1].y - o.y); clear = clip(most_(dx, dy) + (least(dx, dy) >> 1) - 900, 0, 640); }
   if (clear > 150 && outline(o, (clear * 13) >> 4, (clear * 13) >> 4, ring, SIDES, face, nullptr)) lay(face, paint(set, n, 2 + (u < 32768 ? STOPS - 1 : 0)), nullptr, 0);
   const int32_t rim = ((many > FEW ? 112 * FEW / many : 112) * clip(16384 - o.up * 2, 2600, 16384)) >> 14;
   const int32_t pale = (int32_t)(((c >> 16) * 2 + ((c >> 8) & 255) * 5 + (c & 255)) >> 3);
