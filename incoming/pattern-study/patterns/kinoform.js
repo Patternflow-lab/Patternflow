@@ -80,7 +80,7 @@ export function draw(display, params) {
   s.at = s.bar >> 16, s.bars = pick(BARS, k[0] + 256), s.lens = (pick(LENS, k[1] - 256) * pick(THIN, k[0] + 256)) >> 8;
   for (let y = -1, last = 0, over = 0; y < H; y++) { // the row above the first is not drawn, it is there to be measured from
     const Y = 2 * y - 127, far = ((abs(Y - from) * 39) >> 2) + NEAR, px = (rx / far) | 0;
-    const down = ((ry / far) | 0) * 256, t = clip((2 * abs(px) + abs(down - over) + abs(px - last) * 32) >> 8, 400, 9000), half = t >> 1, tp = (16777216 / t) | 0; // how much of a tooth of the fan goes into one LED of this row, half of it, and what is divided by it
+    const down = ((ry / far) | 0) * 256, t = clip((2 * abs(px) + abs(down - over) + abs(px - last) * 32) >> 8, 400, 9000), half = t >> 1, tp = (16777216 / t) | 0; // how much of a tooth of the fan goes into one LED of this row. The two after it are half of that and its inverse
     last = px, over = down;
     if (y < 0) continue;
     const w = 2 * s.bars + ((edge * abs(bend)) >> 13) + ((abs(s.lens) * (Y + ABOVE)) >> 2), wh = w >> 1, wp = (16777216 / w) | 0; // the same for the first plate

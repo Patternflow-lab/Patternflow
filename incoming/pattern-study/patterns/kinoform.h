@@ -123,7 +123,7 @@ void draw() {
   at_ = (int32_t)bar_ >> 16, gain_ = 256 - ((rush_ * RUSH) >> 14), bars_ = pick(BARS, k_[0] + 256), lens_ = (pick(LENS, k_[1] - 256) * pick(THIN, k_[0] + 256)) >> 8;
   for (int32_t y = -1, last = 0, over = 0; y < H_; y++) {  // the row above the first is not drawn, it is there to be measured from
     const int32_t Y = 2 * y - 127, far = ((size(Y - from) * 39) >> 2) + NEAR_, px = rx / far;
-    const int32_t down = ry / far * 256, t = clip((2 * size(px) + size(down - over) + size(px - last) * 32) >> 8, 400, 9000), half = t >> 1, tp = 16777216 / t;  // how much of a tooth of the fan goes into one LED of this row, half of it, and what is divided by it
+    const int32_t down = ry / far * 256, t = clip((2 * size(px) + size(down - over) + size(px - last) * 32) >> 8, 400, 9000), half = t >> 1, tp = 16777216 / t;  // how much of a tooth of the fan goes into one LED of this row. The two after it are half of that and its inverse
     last = px, over = down;
     if (y < 0) continue;
     const int32_t w = 2 * bars_ + ((edge * size(bend)) >> 13) + ((size(lens_) * (Y + ABOVE)) >> 2), wh = w >> 1, wp = 16777216 / w;  // the same for the first plate
