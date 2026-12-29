@@ -14,7 +14,7 @@
 // Nothing is drawn from the frame before, only from the last seven blows and when each
 // quarter of the panel was last heated by hand.
 //
-// Only the knobs are floats, and libm is never called. The statics are 9 KB,
+// Only the knobs are floats, and libm is never called. The statics are under 10 KB,
 // and 8 of those are one turn of a sine.
 
 #pragma once
@@ -33,8 +33,7 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, KEPT = 7, REST = 1200, MORE = 1000, FAST = 220, COOL = 260, ROLL = 550, ROUND = 20;  // how many blows are remembered, how long it is from one to the next at least and how much longer it can be, how long the quickest swing takes, how long until a line has lost half its heat, how soon after one tap the next is part of a roll, all in thousandths of a second, and how much further the slowest swing goes round, in sixteenths of a turn
-constexpr int32_t TALL[7] = {2, 4, 8, 16, 32, 64, 128};  // K2's, how many lines there are to a slice
+constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, KEPT = 7, REST = 1200, MORE = 1000, FAST = 220, COOL = 260, ROLL = 550, ROUND = 17;  // how many blows are remembered, how long it is from one to the next at least and how much longer it can be, how long the quickest swing takes, how long until a line has lost half its heat, how soon after one tap the next is part of a roll, all in thousandths of a second, and how much further the slowest swing goes round, in sixteenths of a turn
 constexpr int32_t LAG[3] = {0, 900, 3000};  // K1's, thousandths of a second at the left, in the middle and at the right
 constexpr int32_t WIDE[3] = {2560, 1280, 1280}, EDGE[4][3] = {{210, 170, 8}, {210, 250, 304}, {676, 426, 352}, {764, 1016, 1204}}, HUB = 720;  // K3's, all in sixteenths of an LED: how far it is from one fat slab to the next, where a thin one begins and ends and where a fat one does, and the place everything turns about
 constexpr int32_t HEAT[21] = {0, 70, 255, 10, 30, 175, 75, 0, 45, 215, 15, 0, 255, 110, 0, 255, 210, 80, 255, 252, 235};  // from cold to white hot
@@ -116,13 +115,14 @@ void update(float dt, const InputFrame& input) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t lag = pick(LAG, k_[0]), quick = lag >> 2 > FAST ? lag >> 2 : FAST, tall = TALL[(k_[1] * 6 + 256) >> 9];  // when the news is slow the swing is too, so that it is bent over a quarter of the panel and not over a few lines
+  const int32_t lag = pick(LAG, k_[0]), quick = lag >> 2 > FAST ? lag >> 2 : FAST;  // when the news is slow the swing is too, so that it is bent over a quarter of the panel and not over a few lines
+  const int32_t whole = (k_[1] - 256) >> 1, cut = k_[1] >> 1;  // the line K2's first cut has come up to, and the second
   const int32_t wide = pick(WIDE, k_[2]) * 1024, a0 = pick(EDGE[0], k_[2]) * 1024, a1 = pick(EDGE[1], k_[2]) * 1024, b0 = pick(EDGE[2], k_[2]) * 1024, b1 = pick(EDGE[3], k_[2]) * 1024;  // the same, 16384 to an LED
   const int32_t easy = slow(), on = far_();
   pose[1] = turn_[1] + base, pose[0] = pose[1] + turn_[0] - turn_[1] + (turn_[0] < turn_[1] ? -on : on);  // K4 turns the others about the last blow but one
   for (int32_t i = 2; i < KEPT; i++) pose[i] = pose[i - 1] + turn_[i] - turn_[i - 1] + (turn_[i] < turn_[i - 1] ? -on : on);
   for (int32_t y = 0; y < H_; y++) {
-    const int32_t late = (y % tall) * lag / (tall - 1), part = 1 << (y >> 5), i = heard(0, late, part);
+    const int32_t tall = y < whole ? H_ : y < cut ? 16 : 2, late = (y % tall) * lag / (tall - 1), part = 1 << (y >> 5), i = heard(0, late, part);
     const int32_t since = told[i] ? age[i] : age[i] - late, swing = told[i] ? 0 : quick + (((wait_[i] - quick) * easy) >> 8);
     int32_t a = pose[i], o = off_[i] * 256, cool = since - swing;  // how long ago it struck
     if (told[i]) cool = heat[y >> 5];

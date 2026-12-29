@@ -13,13 +13,12 @@
 // Buttons: K4 tap strikes at once, and that one every line sees in the frame it is pressed. All of the panel is at the new angle and white hot. In a quick roll of taps it is a quarter of the panel at a time, from the top down
 //
 // Knob 1: how long it takes the last line to hear. All the way to the left every line sees the same moment and the slabs jump whole. It opens at nine tenths of a second from top to bottom. All the way to the right it takes three seconds, and two or three blows are on their way down the panel one after another
-// Knob 2: how many slices the panel is cut in, and the news runs down all of them at once. It opens all the way to the right, where the panel is one. To the left it is cut in half and in half again, six times over, until all the way to the left every other line is late and two angles are woven through each other
+// Knob 2: how much of the panel is cut in slices, and the news runs down all the slices at once. It opens all the way to the right, where the panel is one. To the left a cut comes up from the bottom line and leaves slices of sixteen lines below it. In the middle it has reached the top and a second one follows it up, and below that one every other line is late, until all the way to the left two angles are woven through each other over the whole panel
 // Knob 3: how wide the slabs are. All the way to the left there is one line of light, five LEDs across, and the rest of the panel is black. It opens where a fat slab is thirty-seven LEDs and a thin one five. To the right they grow until light is everywhere and what is left between them is black lines, one of three LEDs and one of five
-// Knob 4: how long a swing takes, and the longer it takes, the further it goes round. It opens all the way to the left, where the slabs are at the new angle in a fifth of a second and stand still until the next blow, so nearly all their edges are straight. What is still turning when a line looks is drawn bent, and all the way to the right the slabs go round once and a half each time and never stand still, so nothing on the panel is straight and they come out as arcs and rings
+// Knob 4: how long a swing takes, and the longer it takes, the further it goes round. It opens all the way to the left, where the slabs are at the new angle in a fifth of a second and stand still until the next blow, so nearly all their edges are straight. What is still turning when a line looks is drawn bent, and all the way to the right the slabs go round once and a quarter each time and never stand still, so nothing on the panel is straight and they come out as arcs and rings
 //
 // Everything after this line is whole numbers, and firmware does the same sums. Nothing is kept but the last seven blows and when each quarter of the panel was last heated by hand, so a knob is read as it stands and the whole picture answers it in the same frame.
-const W = 64, H = 128, KEPT = 7, REST = 1200, MORE = 1000, FAST = 220, COOL = 260, ROLL = 550, ROUND = 20; // how many blows are remembered, how long it is from one to the next at least and how much longer it can be, how long the quickest swing takes, how long until a line has lost half its heat, how soon after one tap the next is part of a roll, all in thousandths of a second, and how much further the slowest swing goes round, in sixteenths of a turn
-const TALL = [2, 4, 8, 16, 32, 64, 128]; // K2's, how many lines there are to a slice
+const W = 64, H = 128, KEPT = 7, REST = 1200, MORE = 1000, FAST = 220, COOL = 260, ROLL = 550, ROUND = 17; // how many blows are remembered, how long it is from one to the next at least and how much longer it can be, how long the quickest swing takes, how long until a line has lost half its heat, how soon after one tap the next is part of a roll, all in thousandths of a second, and how much further the slowest swing goes round, in sixteenths of a turn
 const LAG = [0, 900, 3000]; // K1's, thousandths of a second at the left, in the middle and at the right
 const WIDE = [2560, 1280, 1280], EDGE = [[210, 170, 8], [210, 250, 304], [676, 426, 352], [764, 1016, 1204]], HUB = 720; // K3's, all in sixteenths of an LED: how far it is from one fat slab to the next, where a thin one begins and ends and where a fat one does, and the place everything turns about
 const HEAT = [0, 70, 255, 10, 30, 175, 75, 0, 45, 215, 15, 0, 255, 110, 0, 255, 210, 80, 255, 252, 235]; // from cold to white hot
@@ -70,13 +69,14 @@ export function update(dt, input, params) {
   }
 }
 export function draw(display, params) {
-  const s = params.st, { age, turn, off, wait, told, pose, k, sine, ink } = s, lag = pick(LAG, k[0]), quick = max(FAST, lag >> 2), tall = TALL[(k[1] * 6 + 256) >> 9]; // when the news is slow the swing is too, so that it is bent over a quarter of the panel and not over a few lines
+  const s = params.st, { age, turn, off, wait, told, pose, k, sine, ink } = s, lag = pick(LAG, k[0]), quick = max(FAST, lag >> 2); // when the news is slow the swing is too, so that it is bent over a quarter of the panel and not over a few lines
+  const whole = (k[1] - 256) >> 1, cut = k[1] >> 1; // the line K2's first cut has come up to, and the second
   const [wide, a0, a1, b0, b1] = [WIDE, ...EDGE].map((t) => pick(t, k[2]) * 1024); // the same, 16384 to an LED
   const easy = slow(s), on = far(s);
   pose[1] = turn[1] + s.base, pose[0] = pose[1] + turn[0] - turn[1] + (turn[0] < turn[1] ? -on : on); // K4 turns the others about the last blow but one
   for (let i = 2; i < KEPT; i++) pose[i] = pose[i - 1] + turn[i] - turn[i - 1] + (turn[i] < turn[i - 1] ? -on : on);
   for (let y = 0; y < H; y++) {
-    const late = ((y % tall) * lag / (tall - 1)) | 0, part = 1 << (y >> 5), i = heard(s, 0, late, part);
+    const tall = y < whole ? H : y < cut ? 16 : 2, late = ((y % tall) * lag / (tall - 1)) | 0, part = 1 << (y >> 5), i = heard(s, 0, late, part);
     const since = told[i] ? age[i] : age[i] - late, swing = told[i] ? 0 : quick + (((wait[i] - quick) * easy) >> 8);
     let a = pose[i], o = off[i] * 256, cool = since - swing; // how long ago it struck
     if (told[i]) cool = s.heat[y >> 5];
