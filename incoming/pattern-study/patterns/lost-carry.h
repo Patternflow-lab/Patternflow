@@ -16,7 +16,7 @@
 // is on the move. The rest is one pass over the panel to hand the colours on.
 //
 // Only the knobs are floats, and libm is never called. What is kept is how
-// bright each LED is, 8 KB, and tables of 2 KB.
+// bright each LED is, 8 KB, and tables of 3 KB.
 
 #pragma once
 #include <Arduino.h>
