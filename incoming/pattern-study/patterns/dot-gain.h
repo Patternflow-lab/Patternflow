@@ -36,12 +36,12 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = W_ * H_, DIAG = W_ + H_ - 1, HW = W_ >> 1, HH = H_ >> 1, HD = HW + HH - 1, STEP = 16667, FULL_ = 120, PAD = 8, PRE = 48, SPAN = 190, LOOSE = 32;  // sixty steps a second, how far a light can be on or off, how many steps are run before the first frame, how far the fall is kept either side of the middle, and for how many steps the lights let go of one another after the screen has moved under them
+constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = W_ * H_, DIAG = W_ + H_ - 1, HW = W_ >> 1, HH = H_ >> 1, HD = HW + HH - 1, STEP = 16667, FULL_ = 120, PAD = 8, PRE = 48, SPAN = 190, LOOSE = 16;  // sixty steps a second, how far a light can be on or off, how many steps are run before the first frame, how far the fall is kept either side of the middle, and for how many steps the lights let go of one another after the screen has moved under them
 constexpr int32_t RATE = 90, SPIN = 100, BREATH = 300;  // how far a light goes in a step toward what it is told, of 2048 for all the way, and how far the fall turns in a step and how far it breathes, 65536 to a turn
-constexpr int32_t LAYS[3] = {-256, 0, 256};  // K1's stops, bars one way, dots, bars the other
-constexpr int32_t SWELL[6] = {0, 650, 1500, 5000, 2600, 2600}, FOLD[6] = {50, 50, 50, 50, 150, 300}, HEAVE[6] = {900, 480, 340, 160, 160, 160};  // K2's, how far the fall goes from the middle to either side, 1024 for as much as one well of the screen, how many turns of it lie across 64 LEDs, of 256, and how far all of it rises and sinks
+constexpr int32_t NET = 207, LEAN = 40;  // K1's, what the mesh gives back for joining the two rulings, of 256, so that as much is lit as before, and how much deeper one ruling is than the other, which changes over as the fall turns
+constexpr int32_t SWELL[6] = {0, 800, 1500, 1600, 1700, 1800}, FOLD[6] = {50, 50, 50, 120, 230, 360}, HEAVE[6] = {1300, 600, 340, 220, 180, 160};  // K2's, how far the fall goes from the middle to either side, 1024 for as much as one well of the screen, how many turns of it lie across 64 LEDs, of 256, and how far all of it rises and sinks
 constexpr int32_t PITCH[5] = {2048, 2560, 3072, 3584, 4096}, WIDE_ = 60;  // K3's, how many LEDs the screen takes to come round, 256 to an LED, and how far along the diagonals a light hears, of 512 of those
-constexpr int32_t HEAR[5] = {0, 231, 462, 676, 800}, GRID[5] = {1000, 800, 610, 330, 40};  // K4's, how much a light makes of what it hears and how deep the wells of the screen are
+constexpr int32_t HEAR[5] = {0, 231, 462, 720, 800}, GRID[5] = {1000, 800, 610, 200, 0}, ROUGH[5] = {0, 0, 0, 400, 600};  // K4's, how much a light makes of what it hears, how deep the wells of the screen are, and how deep the grain that takes their place, a place of its own for every LED
 constexpr int32_t INK[15] = {190, 252, 255, 80, 232, 255, 0, 165, 255, 0, 100, 220, 0, 65, 175};  // the colour of a light, from where the least is asked to where the most is
 constexpr int32_t LOW_[4] = {-256, 0, 0, -512}, HIGH_[4] = {256, 1280, 1024, 512}, FAST[4] = {10, 16, 10, 12};
 
@@ -49,8 +49,9 @@ float layK = 0.0f, fallK = 2.0f, pitchK = 0.0f, hearK = 0.06f;  // where the Lab
 
 static int8_t u_[N_], lo[HW * HH];
 static uint8_t tint[N_], shade[96 * 16 * 3], tt[2 * SPAN + 1];
-static int32_t sine[256], ln[HH + 2 * PAD], raw[HW], rows[3 * W_], px[DIAG], py[DIAG], ax[W_], by_[H_], ft[2 * SPAN + 1], k_[4];
+static int32_t sine[256], ln[HH + 2 * PAD], raw[HW], rows[3 * W_], dr[W_], px[DIAG], py[DIAG], ax[W_], by_[H_], ft[2 * SPAN + 1], k_[4];
 static int32_t us_ = 0, turn_ = 0, breath_ = 0, side_ = 256, goal_ = 256, loose = 0;
+static uint32_t salt = 0;
 static bool first = true, ask = false, odd = false;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -81,7 +82,8 @@ void setup() {
   us_ = 0, breath_ = 0, side_ = 256, goal_ = 256, loose = 0, first = true, ask = false, odd = false;
   uint32_t r = esp_random();
   for (int32_t p = 0; p < N_; p++) r = r * 1664525u + 1013904223u, u_[p] = (int8_t)((int32_t)(r >> 24) - 128);  // every light starts somewhere of its own
-  turn_ = (int32_t)(esp_random() >> 16);  // and the fall starts turned any way
+  turn_ = (int32_t)(esp_random() >> 16);  // the fall starts turned any way
+  salt = esp_random();  // and the grain is another one every time
 }
 
 // The mean along one diagonal of `len` places of the coarse copy, over `r` 256ths of a step to either side, with the ends mirrored
@@ -104,16 +106,17 @@ static void three(int32_t y, int32_t to) {
   for (int32_t x = 1; x < W_ - 1; x++) o[x] = v[x - 1] + v[x] + v[x + 1];
 }
 static void step(const int32_t* want) {
-  const int32_t was = k_[2];
+  const int32_t lay0 = k_[0], pitch0 = k_[2];
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d / 8; k_[i] += clip(e ? e : d > 0 ? 1 : d < 0 ? -1 : 0, -FAST[i], FAST[i]); }
-  if (k_[2] != was) loose = LOOSE;
+  if (k_[0] != lay0 || k_[2] != pitch0) loose = LOOSE;
   else if (loose) loose--;
   if (ask) { ask = false; if (side_ == goal_) goal_ = -goal_; }
   if (side_ != goal_) side_ += side_ < goal_ ? 8 : -8;
   turn_ = (turn_ + SPIN) & 65535, breath_ = (breath_ + BREATH) & 65535;
-  const int32_t lay = pick(LAYS, k_[0] + 256, 8), L = pick(PITCH, k_[2], 8), hear = (pick(HEAR, k_[3] + 512, 8) * (LOOSE - loose)) >> 5, grid = pick(GRID, k_[3] + 512, 8);
-  const int32_t up = lay < 0 ? 256 + lay : 256, down = lay > 0 ? 256 - lay : 256, K = 16777216 / L, reach = (L * WIDE_) >> 9;
-  for (int32_t i = 0; i < DIAG; i++) px[i] = -((((wave(16384 + (i - 96) * K) * grid) >> 14) * up) >> 8), py[i] = -((((wave(16384 + (i - 95) * K) * grid) >> 14) * down) >> 8);  // the wells of the screen, along one diagonal and along the other
+  const int32_t lay = k_[0], L = pick(PITCH, k_[2], 8), heard = pick(HEAR, k_[3] + 512, 8), deep = pick(GRID, k_[3] + 512, 8), rough = pick(ROUGH, k_[3] + 512, 8);
+  const int32_t hold = least(256, (deep * 107) >> 8), hear = heard - ((((heard * loose) >> 4) * hold) >> 8), grid = deep + ((deep * loose) >> 5);  // while the screen moves under them the lights let go, and the screen bites harder
+  const int32_t lean = (wave(2 * turn_) * LEAN) >> 14, up = ((lay < 0 ? 256 + lay : 256) * (256 - lean)) >> 8, down = 256 + lean, net = lay > 0 ? lay : 0, mesh = (grid * NET) >> 8, K = 16777216 / L, reach = (L * WIDE_) >> 9;
+  for (int32_t i = 0; i < DIAG; i++) px[i] = -((((wave(16384 + (i - 96) * K) * grid) >> 14) * up) >> 8), py[i] = -((((wave(16384 + (i - 95) * K) * grid) >> 14) * down) >> 8);  // the wells of the screen, ruled along one diagonal and along the other
   const int32_t all = (((wave(breath_) * pick(HEAVE, k_[1], 8)) >> 14) * side_) >> 8, swell = (pick(SWELL, k_[1], 8) * side_) >> 8, fold = pick(FOLD, k_[1], 8), cs = wave(turn_ + 16384), sn = wave(turn_);
   for (int32_t x = 0; x < W_; x++) ax[x] = (2 * x - 63) * cs;
   for (int32_t y = 0; y < H_; y++) by_[y] = (2 * y - 127) * sn + (SPAN << 14);
@@ -133,10 +136,15 @@ static void step(const int32_t* want) {
     const int32_t b = y < H_ - 1 ? (a == c ? W_ : 3 * W_ - a - c) : c, e = by_[y];
     const int8_t* const q = lo + (y >> 1) * HW;
     if (y < H_ - 1) three(y + 1, b);
-    for (int32_t x = 0; x < W_; x++, p++) {
-      const int32_t i = (ax[x] + e) >> 14, d = (hear ? ((rows[a + x] + rows[c + x] + rows[b + x] - 9 * q[x >> 1]) * hear) >> 8 : 0) + ft[i] + px[x + y] + py[x - y + 127];
-      u_[p] = (int8_t)clip(u_[p] + ((d * RATE + 1024) >> 11), -FULL_, FULL_), tint[p] = tt[i];
+    const int32_t* const o = px + y;
+    const int32_t* const t = py + 127 - y;
+    for (int32_t x = 0; x < W_; x++) {  // what is asked, the screen, and what is heard
+      const int32_t i = (ax[x] + e) >> 14;
+      dr[x] = ft[i] + o[x] + t[x] + (((rows[a + x] + rows[c + x] + rows[b + x] - 9 * q[x >> 1]) * hear) >> 8), tint[p + x] = tt[i];
     }
+    if (net) for (int32_t x = 0; x < W_; x++) { const int32_t g = o[x] - t[x]; dr[x] += (net * ((g < 0 ? -g : g) - mesh)) >> 8; }  // two rulings added make dots, and the higher of the two makes a mesh
+    if (rough) for (int32_t x = 0; x < W_; x++) { uint32_t g = ((uint32_t)(p + x) + salt) * 2654435761u; g ^= g >> 15, g *= 2246822519u, dr[x] += (((int32_t)g >> 24) * rough) >> 7; }
+    for (int32_t x = 0; x < W_; x++, p++) u_[p] = (int8_t)clip(u_[p] + ((dr[x] * RATE + 1024) >> 11), -FULL_, FULL_);
     a = c, c = b;
   }
 }
