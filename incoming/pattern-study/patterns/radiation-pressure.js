@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Cut=0..1, Walls=2..5, Girth=-1..1, Open=0.06..1
 // Buttons: K3 tap strikes from another side at once
-const W = 64, H = 128, N = 7, RAYS = 16, STRIDE = 256, HOPS = 8, DEEP = 6, OUT = 40, STEP = 8, ONE = 65536, TURN = 1 << 20, HALF = TURN / 2, RIGHT = TURN / 4, HOME = 24000, LED = 4096, FULL = 16384;
+const W = 64, H = 128, N = 7, RAYS = 16, STRIDE = 256, HOPS = 8, DEEP = 6, OUT = 40, STEP = 8, ONE = 65536, TURN = 1 << 20, HALF = TURN / 2, RIGHT = TURN / 4, HOME = 24000, LED = 4096;
 const GIRTH = [4080, 3180, 2560, 2050, 1640, 1230, 900], FLATS = [9, 8, 7, 7, 6, 5, 5], SPIN = [-9, 14, -21, 17, 26, -31, 37];
 const LOW = [0, 512, -256, 15], HIGH = [256, 1280, 256, 256];
 const FIRST = [[0, 0, 0], [6, 14, 90], [14, 50, 235], [70, 150, 255], [180, 215, 255], [255, 250, 240]];
@@ -80,39 +80,40 @@ function trace(s, p, u) { // one ray, u from -2048 to 2048 across the beam, writ
     a = (2 * face - a + HALF) & (TURN - 1), from = hit;
   }
 }
-const edge = (ax, ay, bx, by, y) => (ay < by ? ax + (((bx - ax) * (y - ay) / (by - ay)) | 0) : bx + (((ax - bx) * (y - by) / (ay - by)) | 0));
-function tube(s, g, h, flux, thin, side, into) { // the light between two rays, thinner the further they are apart
-  const dx = cs(s, g.a), dy = sn(s, g.a), t = min(g.t, h.t), same = g.id === h.id;
-  const x0 = g.x, y0 = g.y, x3 = h.x, y3 = h.y, hx = cs(s, h.a), hy = sn(s, h.a);
-  const x1 = same ? g.X : x0 + both(dx, t, 0, 0), y1 = same ? g.Y : y0 + both(dy, t, 0, 0), x2 = same ? h.X : x3 + both(hx, t, 0, 0), y2 = same ? h.Y : y3 + both(hy, t, 0, 0);
-  const wide1 = max(thin, abs(both(x2 - x1, dy, y1 - y2, dx)) * 4), fine = wide1 < FULL / 4 ? FULL : 1, w0 = max(fine, thin), w1 = max(fine, wide1), e0 = ((w0 - thin) >> 3) * side, e1 = ((w1 - wide1) >> 3) * side, long = max(256, t >> 4), xs = x0 >> 4, ys = y0 >> 4; // how wide it is where it starts and where it ends, 16384 to an LED
-  const ax = both(e0, dy, 0, 0), ay = both(e0, dx, 0, 0), bx = both(e1, dy, 0, 0), by = both(e1, dx, 0, 0); // light finer than a quarter of an LED is laid out over the width of one
-  const px = [x0 + ax >> 5, x1 + bx >> 5, x2 - bx >> 5, x3 - ax >> 5], py = [y0 - ay >> 5, y1 - by >> 5, y2 + by >> 5, y3 + ay >> 5]; // 128 to an LED
-  const top = max(0, (min(py[0], py[1], py[2], py[3]) + 63) >> 7), end = min(H, (max(py[0], py[1], py[2], py[3]) + 63) >> 7);
-  for (let y = top; y < end; y++) {
-    const yc = y * 128 + 64;
+const edge = (au, av, bu, bv, u) => (au < bu ? av + (((bv - av) * (u - au) / (bu - au)) | 0) : bv + (((av - bv) * (u - bu) / (au - bu)) | 0));
+function tube(s, g, h, flux, thin, into) { // the light between two rays, thinner the further they are apart
+  const dx = cs(s, g.a), dy = sn(s, g.a), hx = cs(s, h.a), hy = sn(s, h.a), t = min(g.t, h.t), same = g.id === h.id, flat = abs(dx) > abs(dy), U = flat ? W : H, V = flat ? H : W;
+  const x1 = same ? g.X : g.x + both(dx, t, 0, 0), y1 = same ? g.Y : g.y + both(dy, t, 0, 0), x2 = same ? h.X : h.x + both(hx, t, 0, 0), y2 = same ? h.Y : h.y + both(hy, t, 0, 0);
+  const wide = max(thin, abs(both(x2 - x1, dy, y1 - y2, dx))), long = max(256, t >> 4), more = ((wide - thin) * 256 / long) | 0; // how wide it is where it ends, 4096 to an LED
+  const px = [g.x >> 5, x1 >> 5, x2 >> 5, h.x >> 5], py = [g.y >> 5, y1 >> 5, y2 >> 5, h.y >> 5], pu = flat ? px : py, pv = flat ? py : px; // 128 to an LED
+  const top = max(0, (min(pu[0], pu[1], pu[2], pu[3]) + 63) >> 7), end = min(U, (max(pu[0], pu[1], pu[2], pu[3]) + 63) >> 7), on = flat ? W : 1;
+  const ou = g.x >> 4, ov = g.y >> 4;
+  for (let u = top; u < end; u++) { // line by line across the way it goes, each LED getting as much of it as lies on it
+    const c = u * 128 + 64;
     let l = 1 << 28, r = -l;
     for (let i = 0; i < 4; i++) {
       const j = (i + 1) & 3;
-      if (py[i] <= yc === py[j] <= yc) continue;
-      const x = edge(px[i], py[i], px[j], py[j], yc);
-      l = min(l, x), r = max(r, x);
+      if (pu[i] <= c === pu[j] <= c) continue;
+      const v = edge(pu[i], pv[i], pu[j], pv[j], c);
+      l = min(l, v), r = max(r, v);
     }
-    const a = max(0, (l + 63) >> 7), b = min(W, (r + 63) >> 7);
-    if (a >= b) continue;
-    const wide = (x) => { const far = clip(((x * 256 + 128 - xs) * dx + (yc * 2 - ys) * dy) >> 14, 0, long); return w0 + (((w1 - w0) / 64 | 0) * (far >> 2) / (long >> 2) | 0) * 64; };
-    let w = wide(a);
-    const on = b - a > 1 ? ((wide(b - 1) - w) / (b - 1 - a)) | 0 : 0;
-    for (let x = a, o = y * W + a; x < b; x++, o++, w += on) into[o] = min(4095, into[o] + ((flux / w) | 0));
+    l = max(l, 0), r = min(r, V * 128);
+    if (l >= r) continue;
+    const a = l >> 7, b = (r + 127) >> 7;
+    let far = flat ? (c * 2 - ou) * dx + (a * 256 + 128 - ov) * dy : (a * 256 + 128 - ou) * dx + (c * 2 - ov) * dy;
+    for (let v = a, o = flat ? a * W + u : u * W + a; v < b; v++, o += on, far += (flat ? dy : dx) * 256) {
+      const lit = (flux / (thin + (clip(far >> 14, 0, long) * more >> 8))) | 0, part = min(r, v * 128 + 128) - max(l, v * 128);
+      into[o] = min(65535, into[o] + (lit * part >> 7));
+    }
   }
 }
 const apart = (p, q, k) => abs(((q.hop[k].a - p.hop[k].a + HALF) & (TURN - 1)) - HALF);
 const alike = (p, q, k, most) => p.hop[k].id === q.hop[k].id && apart(p, q, k) <= most; // whether two rays do the same at their k-th hop
 function light(s, p, q, u, v, k) { // the light between two of them, for that one hop
-  let w = max(1, ((v - u) * s.wide) >> 6); // 4096 across, 256 to an LED, comes to 16384 to an LED
-  const flux = w * 4096;
-  for (let i = 0; i < k; i++) { const g = p.hop[i], h = q.hop[i]; w = max(w, abs(both(h.X - g.X, sn(s, g.a), g.Y - h.Y, cs(s, g.a))) * 4); }
-  tube(s, p.hop[k], q.hop[k], flux, w, k & 1 ? -1 : 1, p.hop[k].gen < 2 ? s.one : s.two), s.tubes++;
+  let w = max(1, ((v - u) * s.wide) >> 8); // 4096 across, 256 to an LED, comes to 4096 to an LED
+  const flux = w * 32768;
+  for (let i = 0; i < k; i++) { const g = p.hop[i], h = q.hop[i]; w = max(w, abs(both(h.X - g.X, sn(s, g.a), g.Y - h.Y, cs(s, g.a)))); }
+  tube(s, p.hop[k], q.hop[k], flux, w, p.hop[k].gen < 2 ? s.one : s.two), s.tubes++;
 }
 function between(s, p, q, u, v, k, deep) { // as far as two rays go the same way it is one piece, and where they part, look in between
   while (alike(p, q, k, deep < 3 ? 24000 : 70400)) { light(s, p, q, u, v, k); if (++k === p.n) return; }
@@ -199,7 +200,7 @@ export function draw(display, params) {
   one.fill(0), two.fill(0), s.tubes = 0;
   for (let i = 0; i <= RAYS; i++) trace(s, s.path[i], i * STRIDE - 2048);
   span(s, 0, RAYS, 0);
-  const at = (v) => (v < 256 ? v : 256 + (((v - 256) / 15) | 0));
+  const at = (v) => (v < 2048 ? v >> 3 : min(511, 256 + (((v - 2048) / 120) | 0)));
   for (let y = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, o++) {
     const a = ink[at(one[o])], b = ink[512 + at(two[o])];
     display.setPixel(x, y, min(255, (a >> 16) + (b >> 16)), min(255, ((a >> 8) & 255) + ((b >> 8) & 255)), min(255, (a & 255) + (b & 255)));
