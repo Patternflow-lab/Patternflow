@@ -31,7 +31,7 @@ constexpr int32_t ONE = 512, FULL = 32767, SOUND = 369, PRESS = 133, TOP = 1024;
 constexpr int32_t PULL[4] = {940, 3010, 4700, 6270}, UNDER[4] = {83, 160, 160, 160}, OVER[4] = {128, 256, 269, 282};  // K1's: how hard the tank pulls, and how far below and above even the picture goes, 64 to a doubling
 constexpr int32_t WRING[7] = {0, 14600, 29200, 45900, 64700, 87600, 114700};  // K2's, how far round the pull goes from the top of the tank to its foot, 65536 to a turn
 constexpr int32_t ROOMS = 6;
-constexpr int32_t PALE[18] = {0, 0, 0, 20, 4, 26, 84, 22, 84, 205, 84, 150, 255, 170, 185, 255, 244, 232}, GREEN[18] = {0, 0, 0, 0, 14, 8, 0, 52, 30, 0, 140, 76, 70, 225, 120, 225, 255, 205};  // from no light to the most there is
+constexpr int32_t PALE[18] = {0, 0, 0, 30, 4, 8, 118, 20, 26, 236, 78, 52, 255, 170, 130, 255, 244, 226}, GREEN[18] = {0, 0, 0, 0, 12, 14, 0, 48, 50, 0, 126, 116, 80, 215, 180, 230, 255, 235};  // from no light to the most there is
 
 float weightK = 0.0f, twistK = 2.0f, shelvesK = 0.0f, followK = 0.06f;  // where the Lab opens them
 

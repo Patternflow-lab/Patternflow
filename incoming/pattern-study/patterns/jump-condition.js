@@ -23,7 +23,7 @@ const ONE = 512, FULL = 32767, SOUND = 369, PRESS = 133, TOP = 1024; // the ligh
 const PULL = [940, 3010, 4700, 6270], UNDER = [83, 160, 160, 160], OVER = [128, 256, 269, 282]; // K1's: how hard the tank pulls, and how far below and above even the picture goes, 64 to a doubling
 const WRING = [0, 14600, 29200, 45900, 64700, 87600, 114700]; // K2's, how far round the pull goes from the top of the tank to its foot, 65536 to a turn
 const ROOMS = 6;
-const PALE = [0, 0, 0, 20, 4, 26, 84, 22, 84, 205, 84, 150, 255, 170, 185, 255, 244, 232], GREEN = [0, 0, 0, 0, 14, 8, 0, 52, 30, 0, 140, 76, 70, 225, 120, 225, 255, 205]; // from no light to the most there is
+const PALE = [0, 0, 0, 30, 4, 8, 118, 20, 26, 236, 78, 52, 255, 170, 130, 255, 244, 226], GREEN = [0, 0, 0, 0, 12, 14, 0, 48, 50, 0, 126, 116, 80, 215, 180, 230, 255, 235]; // from no light to the most there is
 const { floor, min, max, abs, clz32 } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const pick = (stops, at) => { const i = min(stops.length - 2, at >> 8); return stops[i] + (((stops[i + 1] - stops[i]) * (at - i * 256)) >> 8); };
