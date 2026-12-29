@@ -40,7 +40,7 @@ constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = W_ * H_, TICK = 16667;
 constexpr int32_t HALF_ = 168, SAMP = 2 * HALF_, PAD = 40, ALL = SAMP + 2 * PAD, ONE = 1 << 20, HELD = 32, TOP = 6000;  // what is measured, two samples to an LED and 84 LEDs to either side of the middle, some more at both ends, one direction from the next, how many directions there is room for, and the most there can be of the light
 constexpr int32_t SLAB[4][3] = {{96, 5, 96}, {70, 3, 130}, {44, 12, 60}, {15, 15, -120}};  // how long and how wide each is, in LEDs, and how dense, 64 for one, less than none for the block that takes light away
 constexpr int32_t TURN[4] = {347, -426, 282, 177}, WANDER[4] = {125, 157, 190, 223}, CLIMB[4] = {98, 122, 147, 171}, ACROSS = 22, UP_ = 34, SCAN = 59, AXIS = 46;  // how fast each turns and goes about, how far, how fast the directions turn and how fast the strips do, 4294967296 to a turn and for a millionth of a second
-constexpr int32_t SPAN[4] = {0, 30000, 56000, 90000}, WAYS[4] = {1200, 4096, 7500, 13000}, BEND[4] = {22, 200, 340, 460}, MOST = 22, MORE = 640;  // K1's, how far the directions turn over the panel, 65536 to a turn, K2's, how far it is from one to the next, K3's, how much the strips bow, 256 where the middle of the cut is as far off as the panel is wide that way, the most directions there can be over the panel, and how many more there are where K3 is all the way up
+constexpr int32_t SPAN[4] = {0, 30000, 56000, 90000}, WAYS[4] = {1200, 4096, 7500, 13000}, BEND[4] = {22, 300, 410, 470}, LEAN[4] = {0, 8800, 14000, 18400}, MOST = 22;  // K1's, how far the directions turn over the panel, 65536 to a turn, K2's, how far it is from one to the next, K3's, how much the strips bow, 256 where the middle of the cut is as far off as the panel is wide that way, and how far the directions turn with it, and the most directions there can be over the panel
 constexpr int32_t ROUND_[5] = {39, 38, 36, 24, 9}, FULL_[5] = {-220, 150, 256, 640, 1240}, LESS[5] = {-520, -60, 110, 540, 1230};  // K4's, how many samples to either side are round about, how much of what is measured is kept, and how much of what is round about is taken away, of 256
 constexpr int32_t INK[15] = {0, 0, 0, 18, 20, 30, 96, 100, 112, 232, 230, 224, 255, 255, 250};  // from none to the most, dark blue, a cold grey, a warm white
 constexpr int32_t LOW_[4] = {-256, 256, 0, -256}, HIGH_[4] = {512, 1024, 768, 256}, FAST[4] = {5, 4, 6, 4}, LAG = 110, RUSH = 120;  // the ends of the four knobs, 256 to one, how fast each follows the hand, how far one can lie behind it before the light goes down, and by how much, of 256
@@ -152,10 +152,10 @@ static int32_t ask(int32_t v) {  // the row of samples for direction v, measured
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t axis = high(axis_), cb = wave(axis + 16384), sb = wave(axis);
-  const int32_t len = (W_ * size(cb) + H_ * size(sb)) >> 14, span = pick(SPAN, k_[0] + 256), step = most(pick(WAYS, k_[1] - 256), span / MOST), nv = least(MOST * 512, (span * 512 / step * (256 + ((k_[2] * MORE) >> 10))) >> 8), far = len * 1024 / pick(BEND, k_[2]), blend = most(0, 256 - (k_[1] - 256) * 2) * 4096;
+  const int32_t len = (W_ * size(cb) + H_ * size(sb)) >> 14, span = pick(SPAN, k_[0] + 256), step = most(pick(WAYS, k_[1] - 256), span / MOST), nv = span * 512 / step, far = len * 1024 / pick(BEND, k_[2]), blend = most(0, 256 - (k_[1] - 256) * 2) * 4096;
   const int32_t side = (far * len) >> 2, range = 5120 + 2 * side - ((len * len) >> 2), lean = far * 262144 / range, along = (nv * lean) >> 11, ex = (along * cb) >> 12, ey = (along * sb) >> 12, q = nv * 512 / range;
   const int32_t light = 256 - ((rush_ * RUSH) >> 14);
-  scanAt = high(scan_) + k_[2] * 24, stepBy = step;
+  scanAt = high(scan_) + pick(LEAN, k_[2]), stepBy = step;
   for (int32_t j = 0; j < HELD; j++) which[j] = -1000000;
   for (int32_t y = 0; y < H_; y++) {
     const int32_t Y = 2 * y - 127, dy = most(size(4 * q * Y + 2 * ey), most(blend, 4096));
