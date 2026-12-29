@@ -27,7 +27,8 @@
  * dark more than three times in a second (flash.ts) when the hand takes one
  * second from end to end, not the four that work.ts holds a piece to. Where it
  * is high, one turn runs many edges over the same LED. Change what the knob
- * multiplies, not how fast it follows.
+ * multiplies, not how fast it follows. Under the knobs come the turns that do
+ * miss what work.ts holds a piece to, so that a sketch can be asked too.
  *
  * A tap is read against the same seconds without it: how long until it has done
  * half of the most it does.
@@ -38,7 +39,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { flashing } from "./flash";
+import { flashing, turningProblems } from "./flash";
 import { run, type Pattern } from "./lab";
 import { expand, loadAny } from "./presets";
 
@@ -133,6 +134,7 @@ if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
   }
   for (const name of expand(names)) {
     console.log(name);
-    for (const line of lateness(loadAny(name))) console.log(`  ${line}`);
+    const pattern = loadAny(name);
+    for (const line of [...lateness(pattern), ...turningProblems(pattern)]) console.log(`  ${line}`);
   }
 }
