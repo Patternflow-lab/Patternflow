@@ -188,9 +188,10 @@ const ANY_SEAT_FROM = 768;
  * The first round whose pattern may leave the panel nearly dark. runs.ts wants
  * 3% of it lit on the average, and a knob to change 0.012 of all the light there
  * could be, so a few LEDs, or one thing that happens now and then, could not be
- * handed in at all. From here on a pattern under 3% is held to those two and to
- * the motion floor in proportion to the light it has. The three numbers are
- * those of runs.ts, which stays as it is for the reason above.
+ * handed in at all. From here on a pattern under 3% is held to the motion floor
+ * in proportion to the light it has, and its knobs to a third of that, for a red
+ * line lights one channel of the three. A knob that moves nothing still fails.
+ * The numbers are those of runs.ts, which stays as it is for the reason above.
  */
 const SPARSE_FROM = 783;
 const [LIT, MOVES, TURNS] = [0.03, 0.004, 0.012];
@@ -201,7 +202,7 @@ function sparse(problem: string, measured: Measured): boolean {
   if (problem.startsWith("hardly moves")) return measured.measures!.motion >= (MOVES * lit) / LIT;
   const [, twin, seat] = problem.match(/^(twin: )?K([1-4]) .* barely changes /) ?? [];
   const turned = twin ? measured.twin?.response : measured.knobResponse;
-  return Boolean(seat && turned && turned[Number(seat) - 1] >= (TURNS * lit) / LIT);
+  return Boolean(seat && turned && turned[Number(seat) - 1] >= (TURNS * lit) / LIT / 3);
 }
 
 export type Result = {

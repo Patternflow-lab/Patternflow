@@ -58,6 +58,8 @@ function coarse(rgb: Uint8Array, w: number, h: number): Float32Array {
 }
 const apart = (a: Float32Array, b: Float32Array) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length / (16 * 255);
 const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
+/** How far apart is as good as nothing, and less for a piece that is nearly dark. */
+const least = (film: Float32Array[]) => Math.min(0.004, mean(film.slice(FROM).map((f) => f.reduce((a, b) => a + b, 0) / f.length / (16 * 255))) / 10);
 
 /** Every frame, with one knob at `before` and from the third second at `after`. */
 function film(pattern: Pattern, k: number, before: number, after: number, presses: [number, number][] = []): Float32Array[] {
@@ -87,14 +89,15 @@ function late(thrown: Float32Array[], old: Float32Array[], there: Float32Array[]
   // Against the second round it, for a piece that goes dark now and then has its ends near each other just then.
   const left = after.map((i, n) => apart(thrown[i], there[i]) / (mean(between.slice(Math.max(0, n - FPS / 2), n + FPS / 2)) || 1));
   const floor = mean(left.slice(-FPS));
-  if (wide >= 0.004 && floor < 0.5) {
+  const nothing = Math.max(least(old), least(there), 1e-6);
+  if (wide >= nothing && floor < 0.5) {
     const until = (share: number) => (left.findLastIndex((v) => v > floor + (1 - floor) * (1 - share)) + 1) / FPS;
     return { half: until(0.5), most: until(0.9), paced: false };
   }
   // A pace, or a knob the pattern reads as steps turned rather than as where it stands.
   const gone = after.map((i) => apart(thrown[i], old[i]));
   const far = mean(gone.slice(-FPS));
-  if (far < 0.004) return null;
+  if (far < nothing) return null;
   const until = (share: number) => Math.max(0, gone.findIndex((v) => v >= far * share)) / FPS;
   return { half: until(0.5), most: until(0.9), paced: true };
 }
@@ -121,7 +124,7 @@ export function lateness(pattern: Pattern): string[] {
     const does = pressed.slice(FROM).map((f, i) => apart(f, still[FROM + i]));
     const most = Math.max(...does);
     const until = (share: number) => (does.findIndex((v) => v >= most * share) / FPS).toFixed(1);
-    lines.push(most < 0.004 ? `K${k + 1} tap         changes next to nothing` : `K${k + 1} tap         half ${until(0.5)}  most ${until(0.9)}`);
+    lines.push(most < Math.max(least(still), 1e-6) ? `K${k + 1} tap         changes next to nothing` : `K${k + 1} tap         half ${until(0.5)}  most ${until(0.9)}`);
   }
   return lines;
 }
