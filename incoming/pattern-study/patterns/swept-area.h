@@ -1,8 +1,26 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Swept Area
 // Author:  patternflow-lab
-// Lineage: original, pattern round 777, sheet 779
+// Lineage: original, pattern round 777, sheet 779; the pivot move used to stir models of polymer chains, one joint turned and everything beyond it carried round (M. Lal, 1969; N. Madras and A. D. Sokal, 1988), on a chain whose joints may each stand in two ways only; and long exposure photographs of a moving lamp
 // Twin:    incoming/pattern-study/patterns/swept-area.js (the JavaScript is the source of truth)
+//
+// The device's copy of Swept Area, in the form Pattern Lab's C++ export
+// writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
+// Paste it into Pattern Lab's To hardware and Apply, or build it with
+// firmware/toolchain/port_preset.py and build_module.py into a .pfm.
+//
+// Cost. No picture is kept from one frame to the next. What is kept is the
+// last forty stretches of time, how the joints stood and how the knobs did,
+// and every sheet is laid down again from them, so a turned knob changes what
+// was left behind as well. A swing is twelve steps, a step is up to nine
+// four cornered sheets, and a sheet goes down a row at a time. To halve that
+// the two lights take turns, one afresh in each frame, and the other only
+// gets the part of the swing that is new. Where K4 moves the sheets fast both
+// are laid down every frame, or a dark seam would open between them.
+//
+// Only the knobs are floats, and libm is never called. The two lights are
+// 16 KB as bytes, and the tables and what is remembered are under 7 KB.
+
 #pragma once
 #include <Arduino.h>
 #include "config.h"
@@ -14,34 +32,34 @@
 
 namespace SweptArea {
 const char* NAME = "Swept Area";
-const char* const KNOB_LABELS[4] = {"Bend", "Rods", "Stay", "Drift"};
+const char* const KNOB_LABELS[4] = {"Bend", "Rods", "Stay", "Near"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = W_ * H_, RODS = 9, ENDS = 3 * RODS + 1, KEPT = 40, TICK = 16667;
-constexpr int32_t SLOT = 620000, SWING = 450, OVER_ = 900, HAND = 120000;
+constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = W_ * H_, RODS = 9, ENDS = 3 * RODS + 1, KEPT = 40, TICK = 16667;  // nine rods, the most points a line can have, how many stretches of time are remembered, and sixty steps a second for the knobs
+constexpr int32_t SLOT = 620000, SWING = 450, OVER_ = 900, HAND = 120000;  // the beat: eight places of so many millionths of a second, the ones with a swing in them, how many thousandths a swing takes, and the one a tap asks for, and how long the hand moves the line before what it went over is put down
 constexpr uint8_t SCORE[8] = {1, 0, 1, 1, 0, 1, 1, 0};
-constexpr int32_t EASE[25] = {0, 58, 117, 178, 242, 307, 375, 445, 518, 594, 674, 757, 845, 938, 1037, 1142, 1256, 1380, 1516, 1668, 1842, 2048, 2307, 2676, 4096};
-constexpr int32_t BEND[5] = {1820, 5461, 10194, 13300, 16384}, LONG_[5] = {256, 256, 256, 290, 330}, BRIEF[5] = {256, 256, 256, 190, 124}, BEYOND = 38400;
-constexpr int32_t LENS[5][RODS] = {{216, 66, 26, 11, 6, 3, 1, 1, 0}, {120, 50, 54, 28, 34, 14, 14, 7, 9}, {45, 25, 41, 31, 50, 29, 40, 25, 43}, {45, 25, 41, 31, 50, 29, 40, 25, 43}, {45, 25, 41, 31, 50, 29, 40, 25, 43}};
-constexpr int32_t ROUND[5] = {0, 0, 0, 110, 190}, CURL[5] = {256, 256, 256, 320, 430}, BUSY[5] = {256, 256, 256, 190, 96}, SHUT = 16800;
-constexpr int32_t LIFE[5] = {1900, 2900, 4600, 4900, 5200}, HOLD[5] = {256, 290, 360, 520, 760};
-constexpr int32_t DRIFT[5] = {0, 0, 0, 5600, 14000}, TOWARD[2] = {-229, -115}, ASIDE[5] = {0, 0, 0, 3400, 7000}, DEEP[5] = {900, 300, 44, 0, 0}, AWAY[5] = {150, 150, 230, 180, 145};
-constexpr int32_t REST = 60, THREAD = 8, DWELL = 24576, NEAR_ = 90, FAINT = 2048, MOST = 12000, EVEN[2] = {5200, -3600};
-constexpr int32_t BLINK = 20, BLUR = 70000, BARE = 44, HOT = 300, COOL = 150, THICK = 90, EDGE = 150;
-constexpr int32_t INK[2][15] = {{0, 0, 0, 44, 4, 36, 190, 20, 110, 255, 140, 180, 255, 245, 245}, {0, 0, 0, 34, 18, 0, 205, 120, 8, 255, 212, 96, 255, 250, 225}};
+constexpr int32_t EASE[25] = {0, 58, 117, 178, 242, 307, 375, 445, 518, 594, 674, 757, 845, 938, 1037, 1142, 1256, 1380, 1516, 1668, 1842, 2048, 2307, 2676, 4096};  // when a swing has done each twenty-fourth of its way, 4096 for all of its time, fast at first and slow at the end
+constexpr int32_t BEND[5] = {1820, 5461, 10194, 13300, 16384}, LONG_[5] = {256, 256, 256, 290, 330}, BRIEF[5] = {256, 256, 256, 200, 160}, BEYOND = 38400;  // K1's, how far a joint is bent, 65536 to a turn, how long the line is, and for how much less a swing is seen where there is a lot of it, of 256, and how far the two ends run on out of the panel, 256 to an LED
+constexpr int32_t LENS[5][RODS] = {{216, 66, 26, 11, 6, 3, 1, 1, 0}, {120, 50, 54, 28, 34, 14, 14, 7, 9}, {45, 25, 41, 31, 50, 29, 40, 25, 43}, {45, 25, 41, 31, 50, 29, 40, 25, 43}, {45, 25, 41, 31, 50, 29, 40, 25, 43}};  // K2's, how many LEDs long each rod is, how much of a rod goes into its corners, how much farther a joint is bent for that, of 256, for how much less a swing is seen, and as far as a joint is ever bent
+constexpr int32_t ROUND[5] = {0, 0, 0, 110, 190}, CURL[5] = {256, 256, 256, 320, 430}, BUSY[5] = {256, 256, 256, 190, 124}, SHUT = 16800;
+constexpr int32_t LIFE[5] = {1900, 2900, 4600, 4900, 5200}, HOLD[5] = {256, 290, 360, 620, 1100};  // K3's, how many thousandths of a second a swing is seen for, and how long it keeps its light before it fades, 256 for not at all
+constexpr int32_t SCALE[5] = {100, 160, 256, 380, 540}, DEEP = 44, AWAY[5] = {230, 230, 230, 230, 230};
+constexpr int32_t REST = 60, THREAD = 8, DWELL = 24576, NEAR_ = 90, FAINT = 2048, MOST = 12000, EVEN[2] = {5200, -3600}, THIN = 150, RUSH = 220;  // how much light a pose the line has rested in gets, and one it went through, how much a sheet gets for the time it took, how slow is as slow as it matters, the least and the most a sheet can get, and how much closer the two are where K1 or K4 is far from the middle
+constexpr int32_t BLINK = 20, BLUR = 70000, BARE = 44, HOT = 320, FALL = 1536, COOL = 150, THICK = 90, EDGE = 120;  // the line: how many thousandths back it is seen to be quick by, how much light that leaves it, and at least, how white it is by the joint that turned, how much of that it loses as it rests, from how white it is two LEDs thick, and how bright it is where it is not white
+constexpr int32_t INK[2][15] = {{0, 0, 0, 44, 4, 36, 190, 20, 110, 255, 140, 180, 255, 245, 245}, {0, 0, 0, 34, 18, 0, 205, 120, 8, 255, 212, 96, 255, 250, 225}};  // the two lights, one for each way a rod turns, from none to the most, and the line where it is white
 constexpr uint8_t CORE[3] = {255, 250, 240};
-constexpr int32_t LOW_[4] = {-256, 0, -256, -256}, HIGH_[4] = {256, 1024, 256, 256}, FAST[4] = {6, 12, 6, 5};
+constexpr int32_t LOW_[4] = {-256, 0, -256, -256}, HIGH_[4] = {256, 1024, 256, 256}, FAST[4] = {6, 8, 4, 3};
 
-float bendK = 0.0f, rodsK = 2.0f, stayK = 0.0f, driftK = 0.06f;  // where the Lab opens them
+float bendK = 0.0f, rodsK = 2.0f, stayK = 0.0f, nearK = 0.06f;  // where the Lab opens them
 
 struct Time { int32_t from, to, rot, back, hue, a0, a1, b0, b1, age, lasts; };  // a stretch of time, as it is remembered
 static Time kept[KEPT];
 static uint8_t lit[2][N_];
 static uint32_t ink[2][256];  // ten bits a colour, so that two can be added in one go
 static int32_t sine[256], rod[RODS], X_[2][ENDS], Y_[2][ENDS], glow[ENDS], heat[ENDS], k_[4], wait_[2];
-static int32_t bend_ = 0, round_ = 0, drift_ = 0, deep_ = 0, aside_ = 0, joints_ = 0, rot_ = 0, hue_ = 0, pin_ = -1, since_ = 0, last_ = 0, before_ = 0, slot_ = 0, us_ = 0, tick_ = 0, moved_ = 0, seen_ = 0;
+static int32_t bend_ = 0, round_ = 0, scale_ = 256, calm_ = 0, rush_ = 0, joints_ = 0, rot_ = 0, hue_ = 0, pin_ = -1, since_ = 0, last_ = 0, before_ = 0, slot_ = 0, us_ = 0, tick_ = 0, moved_ = 0, seen_ = 0;
 static uint32_t seed_ = 0;
 static bool first = true, ask = false;
 
@@ -76,7 +94,7 @@ void setup() {
     left -= (int32_t)(((int64_t)left * 1016) >> 16);
   }
   memset(kept, 0, sizeof kept), memset(k_, 0, sizeof k_), memset(lit, 0, sizeof lit);
-  hue_ = 0, pin_ = -1, since_ = 0, last_ = 0, before_ = 0, slot_ = 0, us_ = 0, tick_ = 0, moved_ = 0, seen_ = 0, drift_ = 0, deep_ = 0, aside_ = 0, wait_[0] = 1000000, wait_[1] = 1000000, first = true, ask = false;
+  hue_ = 0, pin_ = -1, since_ = 0, last_ = 0, before_ = 0, slot_ = 0, us_ = 0, tick_ = 0, moved_ = 0, seen_ = 0, scale_ = 256, calm_ = 0, rush_ = 0, wait_[0] = 1000000, wait_[1] = 1000000, first = true, ask = false;
   seed_ = esp_random();
   joints_ = dice() & 510, rot_ = dice();  // every joint is bent one way or the other
   for (Time& t : kept) t.age = 99000000;
@@ -109,9 +127,9 @@ static void pose(int32_t from, int32_t to, int32_t rot, int32_t e, int32_t w, in
     t = next;
   }
   mx = (mx / all) * 4, my = (my / all) * 4;
-  const int32_t gone = ((drift_ * ago) >> 10) - aside_, near = 65536 / (256 + ((deep_ * ago) >> 10)), cx = W_ * 128 + ((gone * TOWARD[0]) >> 8), cy = H_ * 128 + ((gone * TOWARD[1]) >> 8);  // since then it has gone this far, across or back
+  const int32_t near = scale_ * 256 / (256 + ((DEEP * ago) >> 10));  // it has gone back a little since then
+  for (int32_t i = 0; i < n; i++) X[i] = W_ * 128 + (((X[i] - mx) * near) >> 8), Y[i] = H_ * 128 + (((Y[i] - my) * near) >> 8);
   X[0] -= (wave(rot + 16384) * BEYOND) >> 14, Y[0] -= (wave(rot) * BEYOND) >> 14, X[n - 1] += (wave(h + 16384) * BEYOND) >> 14, Y[n - 1] += (wave(h) * BEYOND) >> 14;  // the two ends run on out of the panel
-  for (int32_t i = 0; i < n; i++) X[i] = cx + (((X[i] - mx) * near) >> 8), Y[i] = cy + (((Y[i] - my) * near) >> 8);
 }
 static int32_t count(int32_t v) { int32_t n = 0; for (; v; v >>= 1) n += v & 1; return n; }
 
@@ -124,21 +142,21 @@ static void begin(int32_t to, int32_t back, int32_t age, int32_t lasts) {
 // A swing begins: the joints go to `to`, and the two sides of the line share the turn so that its ends come to stand over one another
 static void swing(int32_t to, int32_t age, int32_t lasts) {
   const int32_t D = 2 * (count(to & ~joints_) - count(joints_ & ~to));  // how far the far end turns against the near one, in bends
-  lie(0, 512);  // whatever the knobs say, the choice is made for the line as it opens
+  scale_ = 256, lie(0, 512);  // whatever the knobs say, the choice is made for the line as it opens
   int32_t best = 128, cost = 1 << 30;
   for (int32_t z = 40; z <= 216; z += 16) {
     pose(to, to, rot_ - ((D * bend_ * z) >> 8), 0, 0, 0, 1);
     const int32_t dx = size(X_[0][RODS] - X_[0][0]), dy = size(Y_[0][RODS] - Y_[0][0]), c = size(2 * dx - dy) * 256 / (dx + dy + 1) + (size(z - 128) >> 1);
     if (c < cost) cost = c, best = z;
   }
-  lie(k_[0], k_[1]), hue_ = 0;
+  scale_ = pick(SCALE, k_[3] + 256, 7), lie(k_[0], k_[1]), hue_ = 0;
   for (int32_t r = 0, v = 0; r < RODS; r++) { if (r) v += ((to >> r) & 1) - ((joints_ >> r) & 1); if (512 * v > D * best) hue_ |= 1 << r; }
   const int32_t turned = joints_ ^ to;
   pin_ = turned & (turned - 1) ? -1 : highest(turned), since_ = age;
   begin(to, (D * bend_ * best) >> 8, age, lasts);
 }
 static void beat(int32_t age) {
-  lie(0, 512), pose(joints_, joints_, rot_, 0, 0, 0, 1);
+  scale_ = 256, lie(0, 512), pose(joints_, joints_, rot_, 0, 0, 0, 1);
   int32_t j = 0, near = 1 << 30;
   for (int32_t i = 0; i < 4; i++) {  // of four joints, the one nearest the middle, and never one of the last two
     int32_t t = 1 + ((dice() * (RODS - 1)) >> 16);
@@ -160,7 +178,7 @@ static void pass(int32_t us) {
 }
 
 void update(float dt, const InputFrame& input) {
-  float* const knob[4] = {&bendK, &rodsK, &stayK, &driftK};
+  float* const knob[4] = {&bendK, &rodsK, &stayK, &nearK};
   int32_t want[4];
   for (int i = 0; i < 4; i++) {
     const float low = LOW_[i] / 256.0f, high = HIGH_[i] / 256.0f;
@@ -176,10 +194,12 @@ void update(float dt, const InputFrame& input) {
   const int32_t us = clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   tick_ += us;
   while (tick_ >= TICK) {
-    tick_ -= TICK;
+    const int32_t lag = most(most(size(want[0] - k_[0]), size(want[1] - k_[1]) >> 1), most(size(want[2] - k_[2]) >> 1, size(want[3] - k_[3])));
+    rush_ += clip(clip((lag - 30) * 5, 0, RUSH) - rush_, -2, 40);
+    tick_ -= TICK, calm_ = clip(calm_ + (k_[0] != want[0] || k_[1] != want[1] || k_[3] != want[3] ? 32 : -4), 0, 256);
     for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d / 6; k_[i] += clip(e ? e : d > 0 ? 1 : d < 0 ? -1 : 0, -FAST[i], FAST[i]); }
   }
-  drift_ = pick(DRIFT, k_[3] + 256, 7), deep_ = pick(DEEP, k_[3] + 256, 7), aside_ = pick(ASIDE, k_[3] + 256, 7);
+  scale_ = pick(SCALE, k_[3] + 256, 7);
   pass(us);
   for (int32_t l = 0; l < 2; l++) wait_[l] = least(1000000, wait_[l] + us);
   if (input.btnPressed[0]) ask = true;
@@ -265,14 +285,14 @@ static int32_t along(int32_t ms, int32_t lasts) { const int32_t m = 4096 - clip(
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t life = (pick(LIFE, k_[2] + 256, 7) * least(least(pick(BRIEF, k_[0] + 256, 7), pick(BUSY, k_[1], 8)), pick(AWAY, k_[3] + 256, 7))) >> 8;
-  const int32_t hold = pick(HOLD, k_[2] + 256, 7), even = least(256, size(k_[3]) + most(0, k_[0])), faint = FAINT + ((EVEN[0] * even) >> 8), top = MOST + ((EVEN[1] * even) >> 8), ribs = (THREAD * most(0, 256 - 3 * even)) >> 4, rests = REST * (256 - size(k_[3]));
-  const int32_t turn = wait_[1] > wait_[0] ? 1 : 0, fresh = wait_[1 - turn] > 90000 || drift_ > 3800 || deep_ > 170 ? 3 : 1 << turn;  // the two lights are drawn afresh by turns, and the one whose turn it is not only gets what is new
+  const int32_t hold = pick(HOLD, k_[2] + 256, 7), even = most(0, k_[0]), faint = FAINT + ((EVEN[0] * even) >> 8), top = MOST + ((EVEN[1] * even) >> 8), ribs = (THREAD * most(0, 256 - 3 * even) * (256 - calm_)) >> 12, dwell = (DWELL * scale_) >> 8;
+  const int32_t turn = wait_[1] > wait_[0] ? 1 : 0, fresh = wait_[1 - turn] > 90000 ? 3 : 1 << turn;  // the two lights are drawn afresh by turns, and the one whose turn it is not only gets what is new
   for (int32_t l = 0; l < 2; l++) if ((fresh >> l) & 1) memset(lit[l], 0, N_), wait_[l] = 0;
   for (int32_t i = 0, next = 0; i < KEPT; i++) {  // from the last stretch of time back
     const Time& t = kept[i];
     const int32_t d0 = t.b0 - t.a0, d1 = t.b1 - t.a1, age = t.age / 1000, lasts = t.lasts;
     if (age >= life) break;
-    const int32_t fade = least(256, ((life - age) * 256 / life * hold) >> 8), w = fade * (fade + 96) / 352, parts = most(t.a1, t.b1) > 512 ? 3 : 1, n = 1 + RODS * parts;
+    const int32_t fade = least(256, ((life - age) * 256 / life * hold) >> 8), w = (fade * (fade + 96) / 352 * (256 - most(rush_, least(THIN, size(d1))))) >> 8, parts = most(t.a1, t.b1) > 512 ? 3 : 1, n = 1 + RODS * parts;
     const auto wires = [&](int32_t v, int32_t q, int32_t which) {
       if (v) for (int32_t p = 0; p < n - 1; p++) {
         const int32_t l = (t.hue >> (p / parts)) & 1;
@@ -283,7 +303,7 @@ void draw() {
     const auto between = [&](int32_t took, int32_t a, int32_t b, int32_t which) {  // the ground between two poses, for the time it took
       for (int32_t p = 0; p < n; p++) {
         const int32_t dx = size(X_[b][p] - X_[a][p]), dy = size(Y_[b][p] - Y_[a][p]);
-        glow[p] = (clip(DWELL * took / (most(dx, dy) + ((least(dx, dy) * 3) >> 3) + NEAR_), faint, top) * w) >> 8;
+        glow[p] = (clip(dwell * took / (most(dx, dy) + ((least(dx, dy) * 3) >> 3) + NEAR_), faint, top) * w) >> 8;
       }
       for (int32_t p = 0; p < n - 1; p++) {
         const int32_t l = (t.hue >> (p / parts)) & 1;
@@ -295,10 +315,10 @@ void draw() {
     if (!lasts) {  // between two swings the line lies still, and only the hand moves it, but what it left goes on
       const int32_t rest = age - next;
       const bool hand = d0 || d1;
-      if (rest > 0 && (hand || drift_ || deep_)) {
+      if (rest > 0) {
         lie(t.a0, t.a1), pose(t.to, t.to, t.rot, 0, 0, age, parts);
         if (hand) wires((ribs * w) >> 12, 0, fresh), lie(t.b0, t.b1);
-        pose(t.to, t.to, t.rot, 0, 1, next, parts), between((hand ? least(rest, 240) : rest) * 4096 / SWING, 0, 1, fresh);
+        pose(t.to, t.to, t.rot, 0, 1, next, parts), between((hand ? least(rest, d1 ? 60 : 240) : rest) * 4096 / SWING, 0, 1, fresh);
       }
       next = age;
       continue;
@@ -312,7 +332,7 @@ void draw() {
     const auto go = [&](int32_t was, int32_t ago, int32_t which) {  // the swing from there on
       int32_t a = 0;
       at(was, 0, ago);
-      if (!was) wires((rests * w) >> 16, 0, which);
+      if (!was) wires((REST * w * w) >> 16, 0, which);
       for (int32_t q = over; q <= 24; q += over) {
         const int32_t start = (q - over) * 4096 / 24, whole = q * 4096 / 24, e = least(done, whole), f = most(start, was), b = 1 - a, all = EASE[q] - EASE[q - over];
         if (whole <= was) continue;
@@ -337,17 +357,17 @@ void draw() {
   const auto line = [&](int32_t e, int32_t q) { pose(t.from, t.to, t.rot - ((t.back * e) >> 12), e, q, 0, parts); };
   lie(k_[0], k_[1]), line(quick ? along(now, quick) : 0, 0);
   if (quick) line(along(now - BLINK, quick), 1);
-  const int32_t pin = pin_ * parts, cool = clip((since_ / 1000 - SWING) >> 2, 0, COOL);
+  const int32_t wide = scale_ > 400 ? 3 : 2, pin = pin_ * parts, cool = clip((since_ / 1000 - SWING) >> 2, 0, COOL);
   for (int32_t p = 0; p < n; p++) {
     const int32_t dx = pin < 0 ? 0 : size(X_[0][p] - X_[0][pin]) >> 8, dy = pin < 0 ? 0 : size(Y_[0][p] - Y_[0][pin]) >> 8;
     glow[p] = quick ? clip(BLUR / (size(X_[1][p] - X_[0][p]) + size(Y_[1][p] - Y_[0][p]) + 1), BARE, 256) : 256;  // a rod that is quick is a blur
-    heat[p] = (clip(HOT - 3 * (most(dx, dy) + ((least(dx, dy) * 3) >> 3)) - cool, 0, 256) * glow[p]) >> 8;
+    heat[p] = (clip(HOT - (most(dx, dy) + ((least(dx, dy) * 3) >> 3)) * FALL / scale_ - cool, 0, 256) * glow[p]) >> 8;
   }
   for (int32_t p = 0; p < n - 1; p++) {
     const uint32_t edge = ink[(hue_ >> (p / parts)) & 1][EDGE];
     wire(X_[0][p], Y_[0][p], X_[0][p + 1], Y_[0][p + 1], [&](int32_t c, int32_t r, int32_t f, bool down) {
       const int32_t v = glow[p] + (((glow[p + 1] - glow[p]) * f) >> 8), hot = heat[p] + (((heat[p + 1] - heat[p]) * f) >> 8);
-      for (int32_t j = 0; j < (hot > THICK ? 2 : 1); j++) {
+      for (int32_t j = 0; j < (hot > THICK ? wide : 1); j++) {
         const int32_t x = down ? c - j : c, y = down ? r : r - j;
         if (x < 0 || y < 0 || x >= W_ || y >= H_) continue;
         const uint32_t under = both(lit[0][y * W_ + x], lit[1][y * W_ + x]);
