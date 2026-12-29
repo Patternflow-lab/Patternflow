@@ -11,14 +11,14 @@
 // @matrix 64x128
 // @knobs Focus=-2..2, Relief=0..6, Bend=-1..2, Warp=0..1
 // Buttons: K1 tap brings every lamp to a point
-// Knob 1: how far off the lens is set. At one end nearly the whole wall is at the first focus and lies in rose files, at the other nearly all of it is at the second and lies in gold rows
+// Knob 1: how far off the lens is set. At one end the whole wall is at the first focus and lies in rose files, at the other all of it is at the second and lies in gold rows
 // Knob 2: how many places the panel is in and out of focus in, from the whole of it at once to small patches
 // Knob 3: how the lamps stand, from upright files and level rows to parabolas round one point in the panel
 // Knob 4: how far the glass is out of true. It pushes the lamps sideways until their files run in rings
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, NX = 33, STEP = 16667; // sixty steps a second. The sums are done at every second LED
-const SET = [-460, -205, 0, 210, 480], APART = [300, 230, 200, 230, 310], DEEP = [330, 490, 620, 520, 360]; // K1's stops, where the lens is set, 1024 for a lamp blurred as wide as the way to the next, how far the two foci are from the middle of it, and how far it drifts either way
+const SET = [-480, -200, 0, 200, 480], APART = [470, 240, 200, 240, 470], DEEP = [230, 540, 620, 540, 230]; // K1's stops, where the lens is set, 1024 for a lamp blurred as wide as the way to the next, how far the two foci are from the middle of it, and how far it drifts either way
 const FINE = [30, 120, 256, 380, 495, 600, 690]; // K2's, how close the swells of it lie, 256 for how it opens
 const TURN = 20, NEAR = 19200; // K3's, how far round the lamps go for one step of it, 65536 to a turn, and how far off the point they bend round is a quarter of the way up, 64 to an LED
 const ACROSS = 4934, ALONG = 11983, WARP = 1000; // one over the way from a lamp to the next in its row, 13.3 LEDs, and in its file, 5.5 of them, and how far K4 pushes them

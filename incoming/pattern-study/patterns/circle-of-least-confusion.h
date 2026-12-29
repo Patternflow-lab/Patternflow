@@ -37,7 +37,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t NX = 33, STEP = 16667;  // sixty steps a second. The sums are done at every second LED
-constexpr int32_t SET_[5] = {-460, -205, 0, 210, 480}, APART[5] = {300, 230, 200, 230, 310}, DEEP[5] = {330, 490, 620, 520, 360};  // K1's stops, where the lens is set, 1024 for a lamp blurred as wide as the way to the next, how far the two foci are from the middle of it, and how far it drifts either way
+constexpr int32_t SET_[5] = {-480, -200, 0, 200, 480}, APART[5] = {470, 240, 200, 240, 470}, DEEP[5] = {230, 540, 620, 540, 230};  // K1's stops, where the lens is set, 1024 for a lamp blurred as wide as the way to the next, how far the two foci are from the middle of it, and how far it drifts either way
 constexpr int32_t FINE[7] = {30, 120, 256, 380, 495, 600, 690};  // K2's, how close the swells of it lie, 256 for how it opens
 constexpr int32_t TURN = 20, NEAR_ = 19200;  // K3's, how far round the lamps go for one step of it, 65536 to a turn, and how far off the point they bend round is a quarter of the way up, 64 to an LED
 constexpr int32_t ACROSS = 4934, ALONG = 11983, WARP = 1000;  // one over the way from a lamp to the next in its row, 13.3 LEDs, and in its file, 5.5 of them, and how far K4 pushes them
