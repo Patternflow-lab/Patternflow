@@ -21,11 +21,11 @@ const W = 64, H = 128, STEP = 33333, TURN = 1048576, PLACES = 512; // thirty ste
 const KEPT = 130, HASTE = 400, EVEN = 1066, WAKE = 200; // what a trip costs the light, 256 for half of it, the most it costs while a hand is moving the mirror, how much light there is on the whole, and how much of its waves a trip leaves as they were, 256 for all
 const BLUR = 64, THIN = 220; // how far a wave may go in a step before it is blurred, 1024 to one, and how sharp it has to be to be drawn whole
 const HANG = [4864, 7424, 10752, 14336, 19200], KEEP = [5120, 7808, 10752, 14080, 17920], ROAM = 1500; // K1's stops, how far from the left wall the mirror hangs, 256 to an LED, how wide a room its swing keeps time with, and how far it drifts
-const PUSH = [2400, 5000, 6200, 7400, 8600, 9800, 11000], LONG = [20480, 14336, 11776, 10240, 8704, 7424, 6144], WIDE = [0, 0, 0, 4600, 8200, 11000, 12800], OCTAVE = 11000; // K2's, how fast it swings, 16384 for the light itself, how long the light's own wave is, 256 to an LED, how much of the swing is the one half as fast, 16384 for all of it, and how much of it comes by itself
-const ARCH = [400, 150, 90, 50, 30, 0, 0, 0, -280], RIPPLE = [0, 0, 50, 30, 0], SAG = [0, 0, 0, 500, 1150], BREATH = 70; // K3's, how much slower the light is in the middle of the panel and in two places, 256 for as much as lets it stand still, how much later the middle is than the sides, 1024 for as long as light takes across two thirds of the panel, and how much of the first comes and goes by itself
-const SLOW = [115, 180, 256, 340, 450, 600, 800], RUN = [126, 158, 184, 200, 212, 224, 236], ROUND = [1130, 744]; // K4's, how many rows down the light takes to go so far across, 256 for one to one, how far the picture goes in a step, 256 to a row, and how fast the two slow turns go that everything drifts by, 1048576 to a turn
+const PUSH = [2400, 4400, 6200, 8400, 9400, 10200, 11000], LONG = [20480, 15360, 11776, 8960, 7680, 6912, 6144], WIDE = [0, 0, 0, 10500, 11600, 12300, 12800], OCTAVE = 11000; // K2's, how fast it swings, 16384 for the light itself, how long the light's own wave is, 256 to an LED, how much of the swing is the one half as fast, 16384 for all of it, and how much of it comes by itself
+const ARCH = [400, 170, 60, 40, 30, 0, 0, 0, -280], RIPPLE = [0, 130, 50, 30, 0], SAG = [0, 0, 0, 0, 0, 480, 700, 920, 1150], BREATH = 70; // K3's, how much slower the light is in the middle of the panel and in two places, 256 for as much as lets it stand still, how much later the middle is than the sides, 1024 for as long as light takes across two thirds of the panel, and how much of the first comes and goes by itself
+const SLOW = [115, 180, 256, 360, 530, 820, 1300], RUN = [126, 158, 184, 200, 212, 224, 236], ROUND = [1130, 744]; // K4's, how many rows down the light takes to go so far across, 256 for one to one, how far the picture goes in a step, 256 to a row, and how fast the two slow turns go that everything drifts by, 1048576 to a turn
 const INK = [0, 0, 0, 0, 10, 24, 0, 36, 60, 0, 104, 110, 50, 190, 150, 255, 236, 190, 255, 250, 235]; // from no light to all of it
-const LOW = [-256, 0, -256, -256], HIGH = [256, 1536, 256, 512], FAST = [10, 16, 12, 16]; // the knobs' ends, 256 for one, and how far each may go in a step
+const LOW = [-256, 0, -256, -256], HIGH = [256, 1536, 256, 512], FAST = [6, 16, 10, 8]; // the knobs' ends, 256 for one, and how far each may go in a step, which hands on more than one share
 const LINE = 832, BACK = [60416, 44032]; // how many halves of an LED light is worked out for along its way, and how long before it crosses the middle of the panel that starts, on its way out and on its way home
 const { abs, min, max } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -34,7 +34,7 @@ export function setup(params) {
   const ints = (n) => new Int32Array(n), some = (n, k) => Array.from({ length: n }, () => ints(k)), chance = (bits) => Math.floor(Math.random() * 4294967296) >>> bits;
   const s = params.st = {
     ink: new Uint8Array(768), tone: new Uint8Array(480), two: ints(256), sine: ints(PLACES), sway: ints(PLACES), haste: ints(PLACES), go: ints(PLACES), gain: ints(PLACES), next: ints(PLACES), raw: ints(PLACES), lamp: ints(PLACES), edge: ints(PLACES),
-    sum: some(2, PLACES), high: some(2, PLACES), rise: some(2, PLACES), phase: some(4, PLACES), pace: some(4, PLACES), line: some(4, LINE), k: ints(4), want: ints(4), slow: ints(2), back: ints(2), one: ints(2), rush: ints(2), first: 1, us: 0, at: 0, wave: 0, flip: 256, goal: 256, ask: 0, turn: 0, down: 0, slope: 256, run: 0,
+    sum: some(2, PLACES), high: some(2, PLACES), rise: some(2, PLACES), phase: some(4, PLACES), pace: some(4, PLACES), line: some(4, LINE), k: ints(4), want: ints(4), turns: ints(4), slow: ints(2), back: ints(2), one: ints(2), rush: ints(2), first: 1, us: 0, at: 0, wave: 0, flip: 256, goal: 256, ask: 0, turn: 0, down: 0, slope: 256, run: 0,
   };
   let x = 268435456, y = 0;
   for (let i = 0; i < PLACES; i++) { // a turn in 512 steps, by turning the last step on
@@ -114,7 +114,9 @@ function lay(s) { // the light in the two rooms a step on, from what it was a tr
   for (let i = 0; i < PLACES; i++) sway[i] = c + ((swing * sway[i]) >> 14); // and from here on, how far from the left wall it is
 }
 function step(s) {
-  for (let i = 0; i < 4; i++) { const d = s.want[i] - s.k[i]; s.k[i] += clip(((d / 4) | 0) || Math.sign(d), -FAST[i], FAST[i]); }
+  let all = 0;
+  for (let i = 0; i < 4; i++) { const d = s.want[i] - s.k[i], e = s.turns[i] = clip(((d / 4) | 0) || Math.sign(d), -FAST[i], FAST[i]); all += ((abs(e) * 256) / FAST[i]) | 0; }
+  for (let i = 0; i < 4; i++) { const e = s.turns[i]; s.k[i] += all > 256 ? (((e * 256) / all) | 0) || Math.sign(e) : e; }
   if (s.ask && s.flip === s.goal) s.ask = 0, s.goal = -s.goal;
   if (s.flip !== s.goal) s.flip += s.flip < s.goal ? 16 : -16;
   for (let i = 0; i < 2; i++) s.slow[i] = (s.slow[i] + ROUND[i]) & (2 * TURN - 1); // two turns, so that half as fast comes round as well
@@ -133,7 +135,7 @@ export function update(dt, input, params) {
   while (s.us >= STEP) s.us -= STEP, step(s);
 }
 export function draw(display, params) {
-  const s = params.st, { sine, sway, tone, ink, turn, at, k } = s, place = [], late = [], sag = pick(SAG, k[2] + 256, 7), rough = (pick(RIPPLE, k[2] + 256, 7) * 2608) >> 8;
+  const s = params.st, { sine, sway, tone, ink, turn, at, k } = s, place = [], late = [], sag = pick(SAG, k[2] + 256, 6), rough = (pick(RIPPLE, k[2] + 256, 7) * 2608) >> 8;
   const bent = ((((((sine[(s.slow[0] >> 11) & 511] * BREATH) >> 14) * (256 - abs(k[2]))) >> 8) - pick(ARCH, k[2] + 256, 6)) * 2608) >> 8, off = ((s.us * s.run) / STEP) | 0;
   for (let x = 0; x < W; x++) { // how far across it is to the light, which is slower where the glass is thick, and how much later it is seen
     place[x] = x * 256 + 128 + ((bent * sine[(x * 8 + 4) & 511] + rough * sine[(x * 16 + 8) & 511]) >> 14);
