@@ -9,16 +9,17 @@
 // Round:   780
 // ===============================
 // @matrix 64x128
-// @knobs Span=-1..2, Ways=1..4, Lap=-1..3, Grain=-1..1
+// @knobs Span=-1..2, Ways=1..4, Lap=0..3, Grain=-1..1
 // Buttons: K1 tap
 //
 const W = 64, H = 128, N = W * H, TICK = 16667;
 const HALF = 168, SAMP = 2 * HALF, PAD = 40, ALL = SAMP + 2 * PAD, ONE = 1 << 23, TOP = 6000; // what is measured, two samples to an LED and 84 LEDs to either side of the middle, some more at both ends, one direction from the next, and the most there can be of it
-const SLAB = [[84, 8, 77], [60, 4, 96], [40, 16, 58], [13, 13, -115]]; // how long, how wide and how dense, of 64
+const SLAB = [[96, 5, 96], [70, 3, 130], [44, 12, 60], [15, 15, -120]]; // how long, how wide and how dense, of 64
 const TURN = [347, -426, 282, 177], WANDER = [125, 157, 190, 223], CLIMB = [98, 122, 147, 171], ACROSS = 22, UP = 34, SCAN = 59, AXIS = 46; // how fast each turns and goes about, how far, how fast the directions turn and how fast the strips do, 4294967296 to a turn and for a millionth of a second
-const SPAN = [0, 30000, 56000, 90000], WAYS = [500, 4096, 7500, 13000], LAP = [128, 256, 440, 700, 1024], MOST = 96;
-const INK = [0, 0, 0, 0, 34, 20, 40, 130, 10, 180, 235, 20, 255, 255, 215];
-const LOW = [-256, 256, -256, -256], HIGH = [512, 1024, 768, 256], FAST = [8, 8, 10, 6];
+const SPAN = [0, 30000, 56000, 90000], WAYS = [500, 4096, 7500, 13000], LAP = [256, 440, 700, 1024], MOST = 96;
+const ROUND = [30, 36, 7], FULL = [0, 256, 1340], LESS = [-230, 110, 1380]; // K4
+const INK = [0, 0, 0, 18, 20, 30, 96, 100, 112, 232, 230, 224, 255, 255, 250];
+const LOW = [-256, 256, 0, -256], HIGH = [512, 1024, 768, 256], FAST = [8, 8, 10, 6];
 const { min, max, abs } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const pick = (stops, at) => { const i = min(stops.length - 2, at >> 8); return stops[i] + (((stops[i + 1] - stops[i]) * (at - (i << 8))) >> 8); };
@@ -35,7 +36,7 @@ export function setup(params) {
   for (let v = 0, left = 65536; v < 512; v++) { // light tends to a most and never gets there
     const at = min(1023, ((65536 - left) * 1060) >> 16), j = at >> 8, f = at & 255;
     for (let z = 0; z < 3; z++) s.ink[v * 3 + z] = (INK[j * 3 + z] * (256 - f) + INK[j * 3 + 3 + z] * f) >> 8;
-    left -= (left * 560) >> 16;
+    left -= (left * 430) >> 16;
   }
   s.seed = Math.floor(Math.random() * 4294967296) >>> 0;
   for (let b = 0; b < 4; b++) s.turn[b] = dice(s) << 16, s.wander[b] = dice(s) << 16, s.climb[b] = dice(s) << 16;
@@ -75,19 +76,20 @@ function measure(s, c, n, th, grain) {
     edge(mid - o1 - o2, by), edge(mid - o1 + o2, -by), edge(mid + o1 - o2, -by), edge(mid + o1 + o2, by);
   }
   for (let j = 0; j < ALL; j++) rise += dose[j], v += rise, dose[j] = v >> 4, all += v >> 4, sum[j + 1] = all;
-  const near = grain > 0 ? 36 - ((grain * 33) >> 8) : 36 + ((grain * 20) >> 8), full = grain > 0 ? 256 + grain * 3 : 256 + grain, less = grain > 0 ? 110 + ((grain * 146) >> 8) : 110 + ((grain * 300) >> 8), part = (65536 / (2 * near + 1)) | 0;
-  for (let j = 0, p = PAD; j < SAMP; j++, p++) { const m = ((sum[p + near + 1] - sum[p - near]) >> 4) * part >> 12; seen[j] = clip(((dose[p] * full - m * less * (full >> 5) / 8) | 0) >> 8, -TOP, TOP); }
+  // round about is wide to begin with and a few samples in the end, and less of it is left in on the way there
+  const u = grain + 256, near = pick(ROUND, u), full = pick(FULL, u), less = pick(LESS, u), part = (32768 / (2 * near + 1)) | 0;
+  for (let j = 0, p = PAD; j < SAMP; j++, p++) seen[j] = clip((dose[p] * full - (((sum[p + near + 1] - sum[p - near]) >> 3) * part >> 12) * less) >> 8, -TOP, TOP);
 }
 export function draw(display, params) {
   const s = params.st, { k, lit, seen, ink } = s, axis = s.axis >> 16, scan = s.scan >> 16, cb = wave(s, axis + 16384), sb = wave(s, axis);
-  const LEN = (W * abs(cb) + H * abs(sb)) >> 14, span = pick(SPAN, k[0] + 256), step = max(pick(WAYS, k[1] - 256), (span / MOST) | 0), lap = pick(LAP, k[2] + 256);
+  const LEN = (W * abs(cb) + H * abs(sb)) >> 14, span = pick(SPAN, k[0] + 256), step = max(pick(WAYS, k[1] - 256), (span / MOST) | 0), lap = max(pick(LAP, k[2]), 900 - (k[1] - 256) * 8), grain = min(256, k[3] + (k[2] >> 3));
   const nv = ((span * 512) / step) | 0, ex = ((nv * cb) / LEN) | 0, ey = ((nv * sb) / LEN) | 0, reach = lap * 32768, soft = max(4096, (nv * 16384 / LEN) | 0) , out = reach + (soft >> 1), each = (32768 / lap) | 0, far = (nv >> 10) + (lap >> 8) + 2;
   lit.fill(0);
   for (let v = -far; v <= far; v++) {
     const mid = ((-63 * ex) >> 1) + ((-127 * ey) >> 1) - v * ONE, side = abs(ex) * 63 + abs(ey) * 127;
     if (abs(v) * ONE - (side >> 1) >= out) continue; // it is nowhere on the panel
     const th = scan + v * step, c = wave(s, th + 16384), n = wave(s, th);
-    measure(s, c, n, th, k[3]);
+    measure(s, c, n, th, grain);
     for (let y = 0; y < H; y++) {
       const D0 = mid + y * ey;
       let x0 = 0, x1 = W - 1;
