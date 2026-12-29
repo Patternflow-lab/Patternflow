@@ -180,7 +180,7 @@ void draw() {
   tall_[SIX] = (FULL * up) >> 10;
   int32_t all = 0;
   for (int32_t j = 0; j < 7; j++) all += tall_[j] * tall_[j];
-  const int32_t base = all >> 2, mean = height((uint32_t)(all + base));  // lines are wound from where the wave stands at its usual height, so that a turn of the knob does not drag all of them along, and hardly at all round a point, where they would be too close to draw
+  const int32_t base = all >> 1, mean = height((uint32_t)(all + base));  // lines are wound from where the wave stands at its usual height, so that a turn of the knob does not drag all of them along, and hardly at all round a point, where they would be too close to draw
   const int32_t part = 8388607 / (all >> 10);  // one part of the light there would be if the waves were strangers to each other
   const int32_t wind = (k_[2] * WOUND) >> 8, q0 = 512 - k_[1], along = (k_[0] * PULL) >> 8, down = (k_[0] * LEAN) >> 8;  // the field from outside is a slope of its own, laid on that of the wave
   const int32_t half = many_ & 255, fill = k_[3] - 15;

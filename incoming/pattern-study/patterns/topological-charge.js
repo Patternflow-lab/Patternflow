@@ -72,7 +72,7 @@ export function draw(display, params) {
   tall[SIX] = (FULL * up) >> 10;
   let all = 0;
   for (let j = 0; j < 7; j++) all += tall[j] * tall[j];
-  const base = all >> 2, mean = height(log, all + base); // lines are wound from where the wave stands at its usual height, so that a turn of the knob does not drag all of them along, and hardly at all round a point, where they would be too close to draw
+  const base = all >> 1, mean = height(log, all + base); // lines are wound from where the wave stands at its usual height, so that a turn of the knob does not drag all of them along, and hardly at all round a point, where they would be too close to draw
   const part = div(8388607, all >> 10); // one part of the light there would be if the waves were strangers to each other
   const wind = (k[2] * WOUND) >> 8, n = s.many >> 8, half = s.many & 255, turn = s.turn >>> 16;
   const fat = 256 + div((((512 - k[1]) * (512 - k[1])) >> 9) * FAT, 1024 + k[0] * 4), gain = div(81920, fat); // how far a line reaches to the side it leaves behind, where it fades slowly, 256 to 1.15 LEDs. Ahead it is always 256
