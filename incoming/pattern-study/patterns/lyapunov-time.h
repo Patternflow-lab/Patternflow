@@ -10,10 +10,10 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Every frame plays each of the 128 lines again from when they were alike,
-// which is some 1000 meetings, and 2700 at the most. Before a meeting each of the five gaps takes a
-// 32-bit division, and a second one where it may be the next to close. After
-// that a line is three spans of light, and an LED in one takes a multiplication
-// and a look in a table.
+// which is some 900 meetings, and 3000 at the most with the knobs turned up.
+// Before a meeting each of the five gaps takes a 32-bit division, and a second
+// one where it may be the next to close. After that a line is three spans of
+// light, and an LED in one takes a multiplication and a look in a table.
 //
 // Only the knobs are floats, and libm is never called. The statics are under 5 KB.
 
@@ -33,7 +33,7 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = 5, ONE = 1 << 20, RING = 1 << 14, SPEED = 280, HAIR = 900, MOST = 160, AHEAD = 400000, WIDE = 1000000, SHUT = 380000, REST = 420000, SOON = 2000000, TERM = 4000000, TORN = 4;
+constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = 5, ONE = 1 << 20, RING = 1 << 14, SPEED = 240, HAIR = 900, MOST = 160, AHEAD = 400000, WIDE = 1000000, SHUT = 380000, REST = 420000, SOON = 1400000, TERM = 4000000, TORN = 1;
 constexpr int32_t MASS[N_] = {10, 1, 13, 1, 9}, ALL = 34;  // three heavy ones and two light ones between them
 constexpr int32_t INKS[2][5][3] = {{{0, 0, 0}, {50, 50, 66}, {132, 132, 152}, {214, 212, 220}, {255, 253, 250}}, {{0, 0, 0}, {70, 0, 28}, {206, 14, 60}, {255, 120, 96}, {255, 240, 220}}};  // ahead of the picked one, and behind it
 constexpr int32_t LOW_[4] = {-256, 0, 0, 15}, HIGH_[4] = {256, 512, 256, 256};  // the ends of the four knobs, 256 to one
@@ -41,8 +41,8 @@ constexpr float FROM[4] = {-1.0f, 0.0f, 0.0f, 0.06f}, TO[4] = {1.0f, 2.0f, 1.0f,
 
 float reachK = 0.0f, runsK = 2.0f, crowdK = 0.0f, leanK = 0.06f;  // where the Lab opens them
 
-static int32_t x_[N_], v_[N_], x0_[N_], v0_[N_], hair_[N_], k_[4], wall_[3], lead_[3];
-static int16_t gap_[H_][3], shown_[H_][3];
+static int32_t x_[N_], v_[N_], x0_[N_], v0_[N_], hair_[N_], k_[4], wall_[3], was_[3];
+static int16_t lead_[H_][3], gap_[H_][3], shown_[H_][3];
 static int32_t base_, from_, since_, last_, shut_, lean_, span_, deep_, torn_;
 static uint32_t ink[512], dice;
 static uint8_t line_[W_ * 3];
@@ -54,6 +54,10 @@ static inline int32_t under(int32_t a, int32_t by) { return a >= 0 ? a / by : -(
 static int32_t roll(uint32_t n) {
   dice ^= dice << 13, dice ^= dice >> 17, dice ^= dice << 5;
   return (int32_t)((dice >> 8) % n);
+}
+static inline int32_t mid5(int32_t a, int32_t b, int32_t c, int32_t d, int32_t e) {
+  const int32_t f = most(least(a, b), least(d, e)), g = least(most(a, b), most(d, e));
+  return most(least(f, g), least(most(f, g), c));
 }
 static int32_t root(uint32_t v) {
   uint32_t r = 0;
@@ -84,9 +88,10 @@ static void run(int32_t c, int32_t left) {  // the whole of one run from when th
   }
 }
 static inline int32_t mid(int32_t y, int32_t h) { return y / h * h * 256 + h * 128; }  // the middle of the block a line is in, 256 to a line
-static int32_t row(int32_t y) {  // which run is seen there: blocks of 32 lines come apart into 16, 8, 4 and then into single ones, and the halves of one start out alike
-  const int32_t n = least(3, k_[1] >> 7), f = k_[1] * 4 - n * 512;
-  return (mid(y, 32 >> n) * (512 - f) + mid(y, n < 3 ? 16 >> n : 1) * f) >> 9;
+static int32_t row(int32_t y) {  // which run is seen there: blocks of 32 lines come apart into four each and those into single ones, and the pieces of one start out alike
+  const bool fine = k_[1] > 255;
+  const int32_t f = fine ? k_[1] * 2 - 512 : k_[1] * 2;
+  return (mid(y, fine ? 8 : 32) * (512 - f) + mid(y, fine ? 1 : 8) * f) >> 9;
 }
 static inline int32_t kin(int32_t at) { return ((at - from_) * deep_) >> 10; }  // how unlike the picked one that run is, 256 to a line
 static void pick(int32_t ago) {  // one run is picked, and what the others are ahead of it or behind it is what is seen from there on
@@ -113,8 +118,8 @@ void setup() {
   dice = esp_random() | 1u;
   k_[0] = 0, k_[1] = 512, k_[2] = 0, k_[3] = 15;
   from_ = 16384, since_ = 0, lean_ = 0, span_ = 104, deep_ = 1024, torn_ = 0;
-  for (int32_t i = 0; i < 3; i++) wall_[i] = 0, lead_[i] = 0;
-  for (int32_t y = 0; y < H_; y++) for (int32_t i = 0; i < 3; i++) gap_[y][i] = 0, shown_[y][i] = 0;
+  for (int32_t i = 0; i < 3; i++) wall_[i] = 0, was_[i] = 0;
+  for (int32_t y = 0; y < H_; y++) for (int32_t i = 0; i < 3; i++) lead_[y][i] = 0, gap_[y][i] = 0, shown_[y][i] = 0;
   for (int32_t z = 0; z < 2; z++) for (int32_t i = 0; i < 256; i++) {
     const int32_t lit = 220 + ((i * 803) >> 8), j = lit >> 8, f = lit & 255;
     uint32_t v = 0;
@@ -134,7 +139,7 @@ void update(float dt, const InputFrame& input) {
     PFParams::apply(input, i, knob[i], FROM[i], TO[i], (TO[i] - FROM[i]) / 48.0f);
     k_[i] = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), LOW_[i], HIGH_[i]);
   }
-  lean_ = k_[3] - 15, span_ = 26624 / (256 + ((((k_[2] * (768 - k_[2])) >> 9) * 527) >> 8)), deep_ = 1024 + k_[2] * 2;  // how many LEDs the ring takes up, and as it is seen from further off so are the runs
+  lean_ = (k_[3] - 15) * (738 - k_[3]) / 482, span_ = 26624 / (256 + ((((k_[2] * (768 - k_[2])) >> 9) * 695) >> 8)), deep_ = 1024 + k_[2] * 2;  // how many LEDs the ring takes up, and as it is seen from further off so are the runs
   const int32_t us = clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   since_ += us, last_ = least(last_ + us, REST), shut_ = least(shut_ + us, REST);
   const bool hit = input.btnPressed[1];
@@ -151,19 +156,18 @@ void draw() {
   for (int32_t i = 0; i < 3; i++) wall_[i] = x_[i * 2] >> 6;
   torn_ = 0;
   for (int32_t y = 0, last = -1; y < H_; y++) {
-    const int32_t at = row(y), off = base_ + (((y - 64) * deep_) >> 10) * lean_;  // and how far that line is pushed over, 16384 to the ring
-    if (at != last) {
-      run(kin(at), since_ >> 4);
-      for (int32_t i = 0; i < 3; i++) {
-        const int32_t apart = clip((x_[i * 2] >> 6) - wall_[i], -RING, RING), step = apart - lead_[i];
-        if (y && (step < 0 ? -step : step) > (320 * most(256, at - last)) >> 8) torn_++;  // lines next to each other no longer agree
-        lead_[i] = apart;
-      }
-      last = at;
-    }
+    const int32_t at = row(y);
+    if (at != last) run(kin(at), since_ >> 4), last = at;
+    for (int32_t i = 0; i < 3; i++) lead_[y][i] = (int16_t)clip((x_[i * 2] >> 6) - wall_[i], -RING, RING);
+  }
+  for (int32_t y = 0; y < H_; y++) {
+    const int32_t off = base_ + (((y - 64) * deep_) >> 10) * lean_, a = most(0, y - 2), b = most(0, y - 1), c = least(H_ - 1, y + 1), d = least(H_ - 1, y + 2);  // how far that line is pushed over, 16384 to the ring, and the two lines on either side of it
     memset(line_, 0, sizeof(line_));
     for (int32_t i = 0; i < 3; i++) {  // light goes from where the picked one has it to where this one has it, and the two light ones are not shown
-      const int32_t it = lead_[i] + (((gap_[y][i] - lead_[i]) * shut) >> 8), wide = it < 0 ? -it : it;
+      const int32_t now = mid5(lead_[a][i], lead_[b][i], lead_[y][i], lead_[c][i], lead_[d][i]), step = now - was_[i];  // of the five lines round it the middle one, so that one stray line does not fray the edge
+      if (y && (step < 0 ? -step : step) > 640) torn_++;  // lines next to each other no longer agree
+      was_[i] = now;
+      const int32_t it = now + (((gap_[y][i] - now) * shut) >> 8), wide = it < 0 ? -it : it;
       shown_[y][i] = (int16_t)it;
       const bool ahead = it > 0;
       const int32_t far = least(all - 256, (((wide * reach) >> 8) * span_) >> 6), tail = k_[0] < 0 ? most(384, (far * thin) >> 8) : most(256, far);
