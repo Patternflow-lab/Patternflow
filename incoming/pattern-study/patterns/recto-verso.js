@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Recto Verso
 // Family:  both-sides
-// Idea:    A sheet hangs in the panel, cut into bands. Every other band is paper and shows only the light that falls on its front. The ones between are open and show only the light behind the sheet, in another color. Two glowing plates stand right through it. A plate leans over one half of the front, so behind the sheet it leans over the other half, and all along the line where it goes through, whatever is lit on the paper is dark in the opening next to it. Nothing on the sheet changes color. The plates turn, lean over and go across, and every band they pass changes places with its neighbors
+// Idea:    A sheet hangs in the panel, cut into bands. Every other band is paper and shows only the light that falls on its front. The ones between are open and show only the light behind the sheet, in another color. Glowing plates stand right through it. A plate leans over one half of the front, so behind the sheet it leans over the other half, and all along the line where it goes through, whatever is lit on the paper is dark in the opening next to it. Nothing on the sheet changes color. The plates turn, lean over and go across, and every band they pass changes places with its neighbors
 // Author:  patternflow-lab
 // Date:    2026-12-30
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -12,10 +12,10 @@
 // @knobs Plates=0..1, Cut=0..4, Side=-1..1, Fold=0.06..1
 // Buttons: K2 tap hangs a new sheet in the frame it is pressed, cut in other places
 //
-// Knob 1: how many of the first plate stand behind one another. It opens with one, nearly ninety LEDs high, and its light lies over the sheet in one broad field. To the right it gets lower and more of them come in from the edges, until there is a row of low plates forty LEDs apart and every band is crossed by parallel strips of light. The second plate stays as it is
+// Knob 1: how many of the first plate stand behind one another. It opens with one, nearly ninety LEDs high, and its light lies over the sheet in one broad field. To the right it gets lower and more of them come in from the edges, until there is a row of low plates forty LEDs apart and every band is crossed by parallel strips of light. The second plate gets low and is gone by the middle. A third kind comes in instead, halfway between the first and leaning the other way, so all the strips lie side by side
 // Knob 2: how often the sheet is cut. All the way to the left it has a few cuts and the light is hardly broken. To the right a band of the other kind opens inside every band and grows, and then one more in each of those. It opens in the middle, at 2, where the first of them are fully grown
 // Knob 3: which side of the sheet there is more of. It opens in the middle, at 0, as it was cut. To the left the openings close until only slits are left in the paper. To the right the paper shrinks until only thin strips of it hang before the light behind
-// Knob 4: how the cuts run. It opens at 0.06, all the way to the left, where they are arcs round a point off the edge of the panel. To the right the arcs open until they are straight, halfway, and then they fold into a zigzag
+// Knob 4: how the cuts run. It opens at 0.06, all the way to the left, where they are arcs round a point off the edge of the panel. To the right the arcs open until they are straight, halfway, and then they fold into a steep zigzag
 //
 // Everything after this line is whole numbers, and firmware does the same sums. No knob has to wait, because the sheet is cut anew in the frame a knob moves.
 const W = 64, H = 128, ALL = W * H, REACH = 1664, FROM = 800; // the panel, how long the ruler is that the cuts are marked on, eight marks to an LED, and where on it the middle of the panel lies
@@ -58,7 +58,7 @@ export function update(dt, input, params) {
 }
 
 function fresh(s, e) { s.seed[e] = mix(s.seed[e], 77), s.stale |= 1 << e; }
-function rule(s, seed) { // marks the bands on the ruler: a band of one side opens inside every band of the other, and then one inside each of those
+function rule(s, seed, edge) { // marks the bands on the ruler: a band of one side opens inside every band of the other, and then one inside each of those
   const { hard, soft, k } = s, deep = k[1] >> 1;
   let from = 0, to = 0, side = -1;
   const lay = () => { // knob 3 takes the bands of one side away from both their edges
@@ -81,14 +81,15 @@ function rule(s, seed) { // marks the bands on the ruler: a band of one side ope
     split(a, a + w, q, 0, mix(seed, 300 + i)), a += w;
   }
   lay();
+  hard.fill(hard[edge + 48], 0, edge + 48); // the tip of a band that comes less than six LEDs onto the panel is left off
   let sum = 0;
   for (let i = 0; i < 8; i++) sum += hard[i];
   for (let i = 0; i < REACH; i++) soft[i] = (sum * 7 + 4) >> 3, sum += hard[i + 8] - hard[i]; // the edge of a band is one LED wide
 }
 function cut(s, e) { // puts the ruler on the panel, across or down, and bends it round a point off its edge
   const { cell, soft, k } = s, seed = s.seed[e], down = e, near = mix(seed, 91) & 1 ? 1 : -1;
-  const far = (down ? 50 : 80) + (mix(seed, 97) % 17), flat = max(0, 128 - k[3]), bend = div((flat * flat * 660) >> 7, far), fold = max(0, k[3] - 116) * near; // 65536 divided by how far away the point is
-  rule(s, seed);
+  const far = (down ? 50 : 80) + (mix(seed, 97) % 17), flat = max(0, 128 - k[3]), bend = div((flat * flat * 660) >> 7, far), fold = max(0, k[3] - 116) * near * 2; // 65536 divided by how far away the point is
+  rule(s, seed, FROM - (down ? 508 : 252));
   const aside = down ? (mix(seed, 93) % 90) - 45 : (mix(seed, 92) % 56) - 28, shift = e * 3, keep = 255 - (7 << shift);
   let r = 1024;
   for (let y = 0; y < H; y++) for (let x = 0, last = 0; x <= W; x += 4) { // exact at every fourth LED, and straight between
@@ -102,8 +103,8 @@ function cut(s, e) { // puts the ruler on the panel, across or down, and bends i
 }
 export function draw(display, params) {
   const s = params.st, { k, sin, ink, cell, way } = s, less = (k[0] * (HALVED * 2 - ((k[0] * HALVED) >> 8))) >> 8;
-  const per = [div(83886080, (FULL * (512 - (less & 255))) >> ((less >> 8) + 9)), div(83886080, FULL)], half = per[0] * 8; // a sixteenth of an LED and half of one. There are 16777216 from a plate to the next of its kind, a bit more than three times its height
-  const u = [0, 0], dx = [0, 0], dy = [0, 0], ends = new Int32Array(8);
+  const per = [div(83886080, (FULL * (512 - (less & 255))) >> ((less >> 8) + 9)), div(83886080, FULL)], half = per[0] * 8, low = max(0, ((((256 - k[0]) * (256 - k[0]) * (256 - k[0])) >> 13) * 9 >> 6) - 32), more = min(256, k[0] * 3); // a sixteenth of an LED and half of one. There are 16777216 from a plate to the next of its kind, a bit more than three times its height. The second plate gets low as knob 1 goes up, and the third kind gets high
+  const u = [0, 0], dx = [0, 0], dy = [0, 0], ends = new Int32Array(12), fade = [min(256, low * 64), min(256, more * 64)];
   for (let i = 0; i < 2; i++) {
     const at = (j) => wave(sin, way[j * 2 + i] >>> 16), turn = way[i] >>> 16, nx = wave(sin, turn + 16384), ny = wave(sin, turn);
     const o = clip((at(1) * 720) >> 8, -16384, 16384), lean = (14700 * ((o * (49152 - ((o * o) >> 14))) >> 15)) >> 14, c = wave(sin, lean), h = wave(sin, lean + 16384); // it leans to one side, comes up fast and goes over to the other
@@ -116,6 +117,7 @@ export function draw(display, params) {
     else { const p = (way[4] >>> 16) + 16384, go = 16384 - abs((p & 65535) - 32768); u[0] = -((((32 * abs(nx) + 64 * abs(ny)) >> 10) * ((go * 35) >> 5)) >> 14) * per[0]; } // the first goes all the way across and off the panel
     u[i] -= (63 * dx[i] + 127 * dy[i]) >> 1;
   }
+  for (let i = 0; i < 4; i++) ends[8 + i] = (ends[i ^ 1] >> 8) * more, ends[4 + i] = (ends[4 + i] >> 8) * low; // the third kind leans the other way
   for (let e = 0; e < 2; e++) if (s.stale & (1 << e)) cut(s, e);
   s.stale = 0;
   let R = 0, G = 0, B = 0;
@@ -127,11 +129,17 @@ export function draw(display, params) {
     const f = div((a + h) * 16, p);
     return (till(ends[n], 0, p) * f + till(ends[n + 1], 0, p) * (256 - f)) >> 8;
   };
+  const seen = (side, a, b) => { // the light of the first, the second and the third kind, 256 for one plate and never more than two
+    let sum = lit(side * 2, a, per[0]);
+    if (fade[0]) sum += (lit(side * 2 + 4, b, per[1]) * fade[0]) >> 8;
+    if (fade[1]) sum += (lit(side * 2 + 8, a + 8388608, per[0]) * fade[1]) >> 8;
+    return min(512, sum);
+  };
   const tone = (part, a, b, all) => { // the front where it is paper, the back where it is open, and both on the cut between them
     for (let side = 0; side < 2; side++) {
       const open = (part * 293) >> 3, much = ((side ? open : 256 - open) * all) >> 8;
       if (!much) continue;
-      const n = (side * 257 + ((lit(side * 2, a, per[0]) + lit(side * 2 + 4, b, per[1])) >> 1)) * 3;
+      const n = (side * 257 + (seen(side, a, b) >> 1)) * 3;
       R += ink[n] * much, G += ink[n + 1] * much, B += ink[n + 2] * much;
     }
   };

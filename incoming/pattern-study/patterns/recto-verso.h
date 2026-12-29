@@ -98,7 +98,7 @@ static void split(int32_t a, int32_t b, int32_t q, int32_t level, uint32_t h) {
   const int32_t w = (((span * (87 + ((56 * (int32_t)(h >> 20)) >> 12))) >> 8) * grown) >> 8, m = a + ((span * (92 + ((72 * (int32_t)(h & 4095)) >> 12))) >> 8) - (w >> 1);
   split(a, m, q, level + 1, mix(h, 1)), split(m, m + w, 1 - q, level + 1, mix(h, 2)), split(m + w, b, q, level + 1, mix(h, 3));
 }
-static void rule(uint32_t seed) {  // marks the bands on the ruler: a band of one side opens inside every band of the other, and then one inside each of those
+static void rule(uint32_t seed, int32_t edge) {  // marks the bands on the ruler: a band of one side opens inside every band of the other, and then one inside each of those
   side_ = -1;
   int32_t a = -(int32_t)(mix(seed, 94) % 640), q = mix(seed, 95) & 1;
   for (uint32_t i = 0; a < REACH + 8; i++, q ^= 1) {
@@ -106,6 +106,7 @@ static void rule(uint32_t seed) {  // marks the bands on the ruler: a band of on
     split(a, a + w, q, 0, mix(seed, 300 + i)), a += w;
   }
   lay();
+  paint(hard_[edge + 48], 0, edge + 48);  // the tip of a band that comes less than six LEDs onto the panel is left off
   int32_t sum = 0;
   for (int32_t i = 0; i < 8; i++) sum += hard_[i];
   for (int32_t i = 0; i < REACH; i++) soft_[i] = (uint8_t)((sum * 7 + 4) >> 3), sum += hard_[i + 8] - hard_[i];  // the edge of a band is one LED wide
@@ -113,8 +114,8 @@ static void rule(uint32_t seed) {  // marks the bands on the ruler: a band of on
 static void cut(int32_t e) {  // puts the ruler on the panel, across or down, and bends it round a point off its edge
   const uint32_t seed = seed_[e];
   const bool down = e != 0;
-  const int32_t near = mix(seed, 91) & 1 ? 1 : -1, far = (down ? 50 : 80) + (int32_t)(mix(seed, 97) % 17), flat = most(0, 128 - k_[3]), bend = ((flat * flat * 660) >> 7) / far, fold = most(0, k_[3] - 116) * near;  // 65536 divided by how far away the point is
-  rule(seed);
+  const int32_t near = mix(seed, 91) & 1 ? 1 : -1, far = (down ? 50 : 80) + (int32_t)(mix(seed, 97) % 17), flat = most(0, 128 - k_[3]), bend = ((flat * flat * 660) >> 7) / far, fold = most(0, k_[3] - 116) * near * 2;  // 65536 divided by how far away the point is
+  rule(seed, FROM - (down ? 508 : 252));
   const int32_t aside = down ? (int32_t)(mix(seed, 93) % 90) - 45 : (int32_t)(mix(seed, 92) % 56) - 28, shift = e * 3, keep = 255 - (7 << shift);
   int32_t r = 1024;
   for (int32_t y = 0; y < H_; y++) {
@@ -134,7 +135,7 @@ static void cut(int32_t e) {  // puts the ruler on the panel, across or down, an
   }
 }
 
-static int32_t per_[2], ends_[8], red_, green_, blue_;
+static int32_t per_[2], ends_[12], fade_[2], red_, green_, blue_;
 static inline int32_t till(int32_t end, int32_t v, int32_t p) {  // how much of an LED lies before an edge, 256 for all of it
   const int32_t left = end - v;
   return left >= p * 8 ? 256 : left <= p * -8 ? 0 : left * 16 / p + 128;
@@ -146,7 +147,12 @@ static inline int32_t lit(int32_t n, int32_t far, int32_t p) {
   const int32_t f = (a + h) * 16 / p;
   return (till(ends_[n], 0, p) * f + till(ends_[n + 1], 0, p) * (256 - f)) >> 8;
 }
-static inline const uint8_t* shade(int32_t side, int32_t a, int32_t b) { return ink_[side][(lit(side * 2, a, per_[0]) + lit(side * 2 + 4, b, per_[1])) >> 1]; }
+static inline const uint8_t* shade(int32_t side, int32_t a, int32_t b) {  // the light of the first, the second and the third kind, 256 for one plate and never more than two
+  int32_t sum = lit(side * 2, a, per_[0]);
+  if (fade_[0]) sum += (lit(side * 2 + 4, b, per_[1]) * fade_[0]) >> 8;
+  if (fade_[1]) sum += (lit(side * 2 + 8, a + 8388608, per_[0]) * fade_[1]) >> 8;
+  return ink_[side][least(512, sum) >> 1];
+}
 static void tone(int32_t part, int32_t a, int32_t b, int32_t all) {  // the front where it is paper, the back where it is open, and both on the cut between them
   const int32_t open = (part * 293) >> 3;
   for (int32_t side = 0; side < 2; side++) {
@@ -161,8 +167,9 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!cell_) return;
   const int32_t less = (k_[0] * (HALVED * 2 - ((k_[0] * HALVED) >> 8))) >> 8;
-  per_[0] = 83886080 / ((FULL * (512 - (less & 255))) >> ((less >> 8) + 9)), per_[1] = 83886080 / FULL;  // a sixteenth of an LED. There are 16777216 from a plate to the next of its kind, a bit more than three times its height
-  const int32_t half = per_[0] * 8;
+  per_[0] = 83886080 / ((FULL * (512 - (less & 255))) >> ((less >> 8) + 9)), per_[1] = 83886080 / FULL;  // a sixteenth of an LED. There are 16777216 from a plate to the next of its kind, a bit more than three times its height. The second plate gets low as knob 1 goes up, and the third kind gets high
+  const int32_t half = per_[0] * 8, rest = 256 - k_[0], low = most(0, (((rest * rest * rest) >> 13) * 9 >> 6) - 32), more = least(256, k_[0] * 3);
+  fade_[0] = least(256, low * 64), fade_[1] = least(256, more * 64);
   int32_t u[2], dx[2], dy[2];
   for (int32_t i = 0; i < 2; i++) {
     int32_t at[5];
@@ -182,6 +189,7 @@ void draw() {
     }
     u[i] -= (63 * dx[i] + 127 * dy[i]) >> 1;
   }
+  for (int32_t i = 0; i < 4; i++) ends_[8 + i] = (ends_[i ^ 1] >> 8) * more, ends_[4 + i] = (ends_[4 + i] >> 8) * low;  // the third kind leans the other way
   for (int32_t e = 0; e < 2; e++)
     if (stale_ & (1 << e)) cut(e);
   stale_ = 0;
