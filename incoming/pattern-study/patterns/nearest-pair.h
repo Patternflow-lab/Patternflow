@@ -37,7 +37,7 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N = 22, MOST = 2 * N - 1, PUSHES = 3, ALL = (1 << N) - 1;  // the dots, the most boxes there can be with the dots counted, how many pushes there are, and every dot, a bit for each
 constexpr int32_t SLICE = 4000, REST = 42;  // how often a dot can move on by one LED, in millionths of a second, and how many of those the boxes hold before a strike can take them apart again
 constexpr int32_t VX[PUSHES] = {61, 104, 150}, VY[PUSHES] = {97, 83, 47}, LED = 250;  // how fast a dot with each push goes, LEDs a second, across and down, and what one LED comes to when that is added up once a slice
-constexpr int32_t RULE[5] = {6, 150, 256, 430, 1024}, JOIN[4] = {8, 14, 18, 21};  // K1's, what one LED across counts, 256 for one, and the same read backwards for one down, and K2's, how many boxes there are
+constexpr int32_t RULE[9] = {64, 370, 600, 800, 1024, 1500, 2048, 3700, 32768}, JOIN[7] = {4, 10, 13, 16, 18, 20, 21};  // K1's, what one LED across counts where one down counts 1024, spaced so that every part of the turn changes as much, and K2's, how many boxes there are
 constexpr int32_t VIOLET[15] = {0, 0, 0, 40, 0, 110, 110, 10, 255, 190, 110, 255, 245, 225, 255}, GOLD[15] = {0, 0, 0, 78, 44, 0, 226, 132, 0, 255, 196, 60, 255, 246, 205};  // from no light to all of it
 constexpr int32_t LOW_[4] = {-256, 0, -256, 26}, HIGH_[4] = {256, 768, 256, 256};  // the ends of the four knobs, 256 to one
 constexpr float FROM[4] = {-1.0f, 0.0f, -1.0f, 0.1f}, TO[4] = {1.0f, 3.0f, 1.0f, 1.0f};  // and as the knobs have them
@@ -45,7 +45,7 @@ constexpr float FROM[4] = {-1.0f, 0.0f, -1.0f, 0.1f}, TO[4] = {1.0f, 3.0f, 1.0f,
 float rulerK = 0.0f, joinK = 2.0f, fillK = 0.0f, tiltK = 0.1f;  // where the Lab opens them
 
 static int32_t x_[N], y_[N], thrown[N], who[PUSHES], vx[PUSHES], vy[PUSHES], ax[PUSHES], ay[PUSHES], k_[4], box[MOST * 4], live[N], pair[MOST * 2], to_[MOST], has[MOST], flat[MOST];
-static int32_t made, cut, rest_, turn_, hold, across, down, loose, tick_, out_, want, lean, still, ask, hush;
+static int32_t made, cut, rest_, turn_, hold, across, loose, tick_, out_, want, lean, still, ask, hush;
 static uint32_t ink[512], dice;
 static uint8_t on_[W_ * H_];
 
@@ -90,7 +90,7 @@ void setup() {
     vx[m] = roll(2) ? VX[m] : -VX[m];
     vy[m] = roll(2) ? VY[m] : -VY[m];
   }
-  made = N, cut = ALL, rest_ = 0, turn_ = 0, hold = 0, across = 0, down = 0, loose = 0, tick_ = 0, out_ = 0, want = 0, lean = 0, still = 0, ask = 0, hush = 0;
+  made = N, cut = ALL, rest_ = 0, turn_ = 0, hold = 0, across = 0, loose = 0, tick_ = 0, out_ = 0, want = 0, lean = 0, still = 0, ask = 0, hush = 0;
 }
 
 static void push(int32_t m, int32_t dx, int32_t dy) {  // the dot that has the push goes on by one LED, or strikes another and stops
@@ -119,8 +119,8 @@ void update(float dt, const InputFrame& input) {
       thrown[i] = out_ ? way : ((way + 1) & 3) + 1;
     }
   }
-  const int32_t lie = k_[0] < 0 ? -((k_[0] * (k_[0] * 3 - 256)) / 1280) : k_[0], a = pick(RULE, (lie + 256) * 2), d = pick(RULE, (256 - lie) * 2), n = N - pick(JOIN, k_[1]);  // to the left K1 bites a little later, so that every part of its turn does as much
-  if (a != across || n != loose) across = a, down = d, loose = n, turn_ = 1;
+  const int32_t a = pick(RULE, (k_[0] + 256) * 4), n = N - pick(JOIN, k_[1] * 2);
+  if (a != across || n != loose) across = a, loose = n, turn_ = 1;
   const int32_t tip = ((k_[3] - 26) * 256) / 230;
   want = tip - ((tip * (256 - tip) * 88) >> 16);  // how far the boxes are to tip over, 256 for 45 degrees, in even steps of the angle
   tick_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
@@ -163,12 +163,13 @@ static void join() {  // the boxes that came apart are gone, and of what is left
         const int32_t* const q = box + live[j] * 4;
         const int32_t x = most(p[0], q[0]) - least(p[1], q[1]), y = most(p[2], q[2]) - least(p[3], q[3]);
         const int32_t w = most(p[1], q[1]) - least(p[0], q[0]), h = most(p[3], q[3]) - least(p[2], q[2]);
-        const int32_t far = across * (most(0, x) + w) + down * (most(0, y) + h);
+        const int32_t far = across * (most(0, x) + w) + 1024 * (most(0, y) + h);
         if (far < best) best = far, one = i, two = j;
       }
     }
     const int32_t n = made++, a = pair[n * 2] = live[one], b = pair[n * 2 + 1] = live[two];
-    has[n] = has[a] | has[b], span(n, a, b), flat[n] = box[n * 4 + 1] - box[n * 4] >= box[n * 4 + 3] - box[n * 4 + 2], live[two] = n, live[one] = live[left - 1];
+    has[n] = has[a] | has[b], span(n, a, b), live[two] = n, live[one] = live[left - 1];
+    flat[n] = (box[n * 4 + 1] - box[n * 4]) * 256 >= (box[n * 4 + 3] - box[n * 4 + 2]) * least(256, across);  // strung from side to side, and it stays so for as long as it lasts, whatever becomes of its shape
   }
 }
 
@@ -189,7 +190,7 @@ void draw() {
   if (turn_ && !hold) hold = REST, cut = ALL, rest_ = 0;
   if (cut && !rest_ && (turn_ || !air)) join();
   else for (int32_t i = N; i < made; i++) span(i, pair[i * 2], pair[i * 2 + 1]);  // the boxes there are go along with what is in them
-  const int32_t few = most(0, -k_[2]) * 3, out = few & 255, more = most(0, k_[2]), full = 1024 - more;
+  const int32_t few = (most(0, -k_[2]) * 5) >> 1, out = few & 255, more = most(0, k_[2]), full = 1024 - more;
   struct Strung { int32_t from, length, edge, gap; };
   static Strung strung[MOST];
   memset(on_, 255, sizeof on_);
@@ -210,9 +211,13 @@ void draw() {
       if (from <= to) memset(on_ + y * W_ + from + 32, (int)i, (size_t)(to - from + 1));
     }
   }
-  for (int32_t i = 0; i < N; i++) {  // a dot is one LED, and one that flies is three by three
-    const int32_t big = thrown[i] || who[0] == i || who[1] == i || who[2] == i ? 1 : 0;
-    for (int32_t y = y_[i] - big; y <= y_[i] + big; y++) memset(on_ + y * W_ + x_[i] - big, 254, (size_t)(big * 2 + 1));
+  for (int32_t i = 0; i < N; i++) {  // a dot is one LED, and one that flies draws a thread of its own behind it
+    const int32_t w = thrown[i], m = w ? -1 : who[0] == i ? 0 : who[1] == i ? 1 : who[2] == i ? 2 : -1;
+    const int32_t dx = w ? (w == 1) - (w == 3) : m < 0 ? 0 : vx[m], dy = w ? (w == 2) - (w == 4) : m < 0 ? 0 : vy[m], far = most(1, most(size(dx), size(dy)));
+    for (int32_t q = 0; q < (dx || dy ? 7 : 1); q++) {
+      const int32_t x = x_[i] - (dx * q) / far, y = y_[i] - (dy * q) / far;
+      if (x >= 0 && y >= 0 && x < W_ && y < H_) on_[y * W_ + x] = 254;
+    }
   }
   const uint8_t* at = on_;
   for (int32_t y = 0; y < H_; y++) {
