@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Nearest Pair
 // Family:  nearestpair
-// Idea:    There is nothing here but twenty-two white dots. The two that lie nearest one another are put in a box. The box now counts as one of them, and again the two nearest are put in a box, eighteen times over. Near is not the same all over: towards the top two on one level count as near, and towards the bottom two above one another do. No box is drawn. It is strung with threads one LED thick, violet ones from side to side when by that ruler it is wide and gold ones from top to bottom when it is tall, white where the light comes in and dark at the far end. A small box is strung close and a large one wide. Three of the dots have a push. A dot with a push flies straight on, with a short white thread behind it as straight as the others, and pulls the boxes it is in along with it. It comes back off the edge, and when it strikes another it stops dead and the other flies on. At a strike every box these two were in comes apart, and what is left loose is put in boxes again.
+// Idea:    There is nothing here but twenty-two white dots. The two that lie nearest one another are put in a box. The box now counts as one of them, and again the two nearest are put in a box, seventeen times over. Near is not the same all over: towards the top two on one level count as near, and towards the bottom two above one another do. No box is drawn. It is strung with threads one LED thick, violet ones from side to side when by that ruler it is wide and gold ones from top to bottom when it is tall, white where the light comes in and dark at the far end. A small box is strung close and a large one wide. Three of the dots have a push. A dot with a push flies straight on, with a short white thread behind it as straight as the others, and pulls the boxes it is in along with it. It comes back off the edge, and when it strikes another it stops dead and the other flies on. At a strike every box these two were in comes apart, and what is left loose is put in boxes again.
 // Author:  patternflow-lab
 // Date:    2026-12-29
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -13,16 +13,17 @@
 // Buttons: K1 tap throws every dot straight out to the edge at once, and the next one throws them all back across. A tap while they are in the air goes off once they have landed
 //
 // Knob 1: how much of the panel stands. It opens in the middle, violet lying at the top and gold standing at the bottom. To the right the gold climbs until all of it stands, and to the left the violet comes down until all of it lies
-// Knob 2: how many dots there are. All the way to the left there are five and three boxes round them, and most of the panel is black. To the right there is one dot more and then one more, and with each a box. It opens at twenty-two, two thirds of the way, and all the way to the right there are twenty-eight and everything is in one box
+// Knob 2: how many dots there are. All the way to the left there are five and three boxes round them, and most of the panel is black. To the right there is one dot more and then one more, and with each a box. It opens at twenty-two, two thirds of the way, and all the way to the right there are thirty and everything is in one box
 // Knob 3: how full a box is. To the left every other thread goes out, and then every other one of those, until there are a few to a box. To the right the threads get thicker until they touch, and all the way to the right every box is one plane of light
 // Knob 4: how the boxes stand. It opens all the way to the left, where they are upright. To the right they tip over, threads and all, and as they do other dots come to be the nearest, until all the way to the right every box stands on a corner
 //
 // Everything after this line is whole numbers, and firmware does the same sums. A knob is read as it stands in every frame and nothing follows it.
-const W = 64, H = 128, N = 28, MOST = 2 * N - 1, PUSHES = 3, ALL = (1 << N) - 1; // the most dots there can be, and the most boxes with the dots counted, how many pushes there are, and every dot, a bit for each
+const W = 64, H = 128, N = 30, MOST = 2 * N - 1, PUSHES = 3, ALL = (1 << N) - 1; // the most dots there can be, and the most boxes with the dots counted, how many pushes there are, and every dot, a bit for each
 const SLICE = 4000, REST = 42; // how often a dot can move on by one LED, in millionths of a second, and how many of those the boxes hold before a strike can take them apart again
 const VX = [61, 104, 150], VY = [97, 83, 47], LED = 250; // how fast a dot with each push goes, LEDs a second, across and down, and what one LED comes to when that is added up once a slice
 const RULE = [64, 160, 256, 410, 1024]; // what one LED across counts, 256 for one, and the same read backwards for one down, from the top of the panel to the bottom
-const DOTS = [5, 13, 22, 28], LOOSE = [2, 3, 4, 1]; // K2's, how many dots there are, and how many of them and of their boxes are left in no other box
+const DOTS = [5, 12, 22, 30], LOOSE = [2, 5, 5, 1]; // K2's, how many dots there are, and how many of them and of their boxes are left in no other box
+const FRONT = [-1650, -600, 0, 600, 1650]; // K1's, how far the ruler is moved up the panel, 24 for one LED
 const VIOLET = [0, 0, 0, 40, 0, 110, 110, 10, 255, 190, 110, 255, 245, 225, 255], GOLD = [0, 0, 0, 78, 44, 0, 226, 132, 0, 255, 196, 60, 255, 246, 205]; // from no light to all of it
 const LOW = [-256, 0, -256, 26], HIGH = [256, 768, 256, 256]; // the ends of the four knobs, 256 to one
 const { min, max, abs, sign } = Math;
@@ -32,7 +33,7 @@ const roll = (s, n) => { s.dice ^= s.dice << 13, s.dice ^= s.dice >>> 17, s.dice
 const met = (s, i, x, y, n) => { for (let j = 0; j < n; j++) if (j !== i && abs(x - s.x[j]) < 3 && abs(y - s.y[j]) < 3) return j; return -1; }; // the dot that is there already
 const edge = (x, y) => x < 1 || y < 1 || x > W - 2 || y > H - 2;
 export function setup(params) {
-  const ints = (n) => new Int32Array(n), s = params.st = { x: ints(N), y: ints(N), thrown: ints(N), who: ints(PUSHES), vx: ints(PUSHES), vy: ints(PUSHES), ax: ints(PUSHES), ay: ints(PUSHES), k: ints(4), box: ints(MOST * 4), live: ints(N), pair: ints(MOST * 2), to: ints(MOST), has: ints(MOST), made: N, cut: ALL, rest: 0, turn: 0, hold: 0, want: 0, lean: 0, still: 0,  loose: 0, ink: ints(512), on: new Uint8Array(W * H), flat: ints(MOST), n: 0, was: 0, ask: 0, hush: 0, tick: 0, out: 0, dice: Math.floor(Math.random() * 4294967296) | 1 };
+  const ints = (n) => new Int32Array(n), s = params.st = { x: ints(N), y: ints(N), thrown: ints(N), who: ints(PUSHES), vx: ints(PUSHES), vy: ints(PUSHES), ax: ints(PUSHES), ay: ints(PUSHES), k: ints(4), box: ints(MOST * 4), live: ints(N), pair: ints(MOST * 2), to: ints(MOST), has: ints(MOST), made: N, cut: ALL, rest: 0, turn: 0, hold: 0, want: 0, lean: 0, still: 0,  loose: 0, ink: ints(512), on: new Uint8Array(W * H), flat: ints(MOST), n: 0, was: 0, front: 0, ask: 0, hush: 0, tick: 0, out: 0, dice: Math.floor(Math.random() * 4294967296) | 1 };
   for (let i = 0; i < 512; i++) {
     const of = i < 256 ? VIOLET : GOLD, j = ((i & 255) >> 6) * 3, f = i & 63;
     for (let z = 0; z < 3; z++) s.ink[i] = s.ink[i] * 256 + ((of[j + z] * (64 - f) + of[j + 3 + z] * f) >> 6);
@@ -64,7 +65,7 @@ export function update(dt, input, params) {
     }
   }
   const n = pick(DOTS, s.k[1]), loose = pick(LOOSE, s.k[1]);
-  if (s.k[0] !== s.was || n !== s.n || loose !== s.loose) s.was = s.k[0], s.loose = loose, s.turn = 1;
+  if (s.k[0] !== s.was || n !== s.n || loose !== s.loose) s.was = s.k[0], s.front = pick(FRONT, (s.k[0] + 256) * 2), s.loose = loose, s.turn = 1;
   for (; s.n > n; thrown[s.n] = 0) s.n--;
   for (; s.n < n; s.n++) for (let g = 0; g < 60; g++) { // a new dot comes down where there is none
     x[s.n] = 1 + roll(s, W - 2), y[s.n] = 1 + roll(s, H - 2);
@@ -105,13 +106,13 @@ const join = (s) => { // the boxes that came apart are gone, and of what is left
     for (let i = 1; i < left; i++) for (let j = 0, p = live[i] * 4; j < i; j++) {
       const q = live[j] * 4, x = max(box[p], box[q]) - min(box[p + 1], box[q + 1]), y = max(box[p + 2], box[q + 2]) - min(box[p + 3], box[q + 3]);
       const w = max(box[p + 1], box[q + 1]) - min(box[p], box[q]), h = max(box[p + 3], box[q + 3]) - min(box[p + 2], box[q + 2]);
-      const at = clip(1024 + s.k[0] * 8 + ((min(box[p + 2], box[q + 2]) + max(box[p + 3], box[q + 3])) * 3 >> 1), 0, 2048) >> 1; // the ruler goes from one end to the other down the panel, and K1 moves it up and down
+      const at = clip(1024 + s.front + ((min(box[p + 2], box[q + 2]) + max(box[p + 3], box[q + 3])) * 3 >> 1), 0, 2048) >> 1; // the ruler goes from one end to the other down the panel, and K1 moves it up and down
       const far = pick(RULE, at) * (max(0, x) + w) + pick(RULE, 1024 - at) * (max(0, y) + h);
       if (far < best) best = far, one = i, two = j;
     }
     const n = s.made++, a = pair[n * 2] = live[one], b = pair[n * 2 + 1] = live[two];
     has[n] = has[a] | has[b], span(s, n, a, b), live[two] = n, live[one] = live[left - 1];
-    const at = clip(1024 + s.k[0] * 8 + ((box[n * 4 + 2] + box[n * 4 + 3]) * 3 >> 1), 0, 2048) >> 1;
+    const at = clip(1024 + s.front + ((box[n * 4 + 2] + box[n * 4 + 3]) * 3 >> 1), 0, 2048) >> 1;
     flat[n] = (box[n * 4 + 1] - box[n * 4]) * pick(RULE, 1024 - at) >= (box[n * 4 + 3] - box[n * 4 + 2]) * pick(RULE, at) ? 1 : 0; // strung from side to side, and it stays so for as long as it lasts, whatever becomes of its shape
   }
 };

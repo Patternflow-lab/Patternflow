@@ -9,7 +9,7 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Twenty-eight dots make at most 27 boxes, and which two lie nearest is only
+// Cost. Thirty dots make at most 29 boxes, and which two lie nearest is only
 // asked again after a strike, a tap or a turn of K1 or K2. In every other frame
 // the boxes there are take their edges from the dots in them. Each box is laid
 // into one byte an LED, a row at a time, the last one made first, so that an LED
@@ -34,11 +34,12 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N = 28, MOST = 2 * N - 1, PUSHES = 3, ALL = (1 << N) - 1;  // the most dots there can be, and the most boxes with the dots counted, how many pushes there are, and every dot, a bit for each
+constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N = 30, MOST = 2 * N - 1, PUSHES = 3, ALL = (1 << N) - 1;  // the most dots there can be, and the most boxes with the dots counted, how many pushes there are, and every dot, a bit for each
 constexpr int32_t SLICE = 4000, REST = 42;  // how often a dot can move on by one LED, in millionths of a second, and how many of those the boxes hold before a strike can take them apart again
 constexpr int32_t VX[PUSHES] = {61, 104, 150}, VY[PUSHES] = {97, 83, 47}, LED = 250;  // how fast a dot with each push goes, LEDs a second, across and down, and what one LED comes to when that is added up once a slice
 constexpr int32_t RULE[5] = {64, 160, 256, 410, 1024};  // what one LED across counts, 256 for one, and the same read backwards for one down, from the top of the panel to the bottom
-constexpr int32_t DOTS[4] = {5, 13, 22, 28}, LOOSE[4] = {2, 3, 4, 1};  // K2's, how many dots there are, and how many of them and of their boxes are left in no other box
+constexpr int32_t DOTS[4] = {5, 12, 22, 30}, LOOSE[4] = {2, 5, 5, 1};  // K2's, how many dots there are, and how many of them and of their boxes are left in no other box
+constexpr int32_t FRONT[5] = {-1650, -600, 0, 600, 1650};  // K1's, how far the ruler is moved up the panel, 24 for one LED
 constexpr int32_t VIOLET[15] = {0, 0, 0, 40, 0, 110, 110, 10, 255, 190, 110, 255, 245, 225, 255}, GOLD[15] = {0, 0, 0, 78, 44, 0, 226, 132, 0, 255, 196, 60, 255, 246, 205};  // from no light to all of it
 constexpr int32_t LOW_[4] = {-256, 0, -256, 26}, HIGH_[4] = {256, 768, 256, 256};  // the ends of the four knobs, 256 to one
 constexpr float FROM[4] = {-1.0f, 0.0f, -1.0f, 0.1f}, TO[4] = {1.0f, 3.0f, 1.0f, 1.0f};  // and as the knobs have them
@@ -46,7 +47,7 @@ constexpr float FROM[4] = {-1.0f, 0.0f, -1.0f, 0.1f}, TO[4] = {1.0f, 3.0f, 1.0f,
 float rulerK = 0.0f, joinK = 2.0f, fillK = 0.0f, tiltK = 0.1f;  // where the Lab opens them
 
 static int32_t x_[N], y_[N], thrown[N], who[PUSHES], vx[PUSHES], vy[PUSHES], ax[PUSHES], ay[PUSHES], k_[4], box[MOST * 4], live[N], pair[MOST * 2], to_[MOST], has[MOST], flat[MOST];
-static int32_t made, cut, rest_, turn_, hold, dots, was, loose, tick_, out_, want, lean, still, ask, hush;
+static int32_t made, cut, rest_, turn_, hold, dots, was, front, loose, tick_, out_, want, lean, still, ask, hush;
 static uint32_t ink[512], dice;
 static uint8_t on_[W_ * H_];
 
@@ -87,7 +88,7 @@ void setup() {
     vx[m] = roll(2) ? VX[m] : -VX[m];
     vy[m] = roll(2) ? VY[m] : -VY[m];
   }
-  made = N, cut = ALL, rest_ = 0, turn_ = 0, hold = 0, dots = 0, was = 0, loose = 0, tick_ = 0, out_ = 0, want = 0, lean = 0, still = 0, ask = 0, hush = 0;
+  made = N, cut = ALL, rest_ = 0, turn_ = 0, hold = 0, dots = 0, was = 0, front = 0, loose = 0, tick_ = 0, out_ = 0, want = 0, lean = 0, still = 0, ask = 0, hush = 0;
 }
 
 static void push(int32_t m, int32_t dx, int32_t dy) {  // the dot that has the push goes on by one LED, or strikes another and stops
@@ -117,7 +118,7 @@ void update(float dt, const InputFrame& input) {
     }
   }
   const int32_t n = pick(DOTS, k_[1]), l = pick(LOOSE, k_[1]);
-  if (k_[0] != was || n != dots || l != loose) was = k_[0], loose = l, turn_ = 1;
+  if (k_[0] != was || n != dots || l != loose) was = k_[0], front = pick(FRONT, (k_[0] + 256) * 2), loose = l, turn_ = 1;
   for (; dots > n; thrown[dots] = 0) dots--;
   for (; dots < n; dots++) for (int32_t g = 0; g < 60; g++) {  // a new dot comes down where there is none
     x_[dots] = 1 + roll(W_ - 2), y_[dots] = 1 + roll(H_ - 2);
@@ -166,14 +167,14 @@ static void join() {  // the boxes that came apart are gone, and of what is left
         const int32_t* const q = box + live[j] * 4;
         const int32_t x = most(p[0], q[0]) - least(p[1], q[1]), y = most(p[2], q[2]) - least(p[3], q[3]);
         const int32_t w = most(p[1], q[1]) - least(p[0], q[0]), h = most(p[3], q[3]) - least(p[2], q[2]);
-        const int32_t at = clip(1024 + k_[0] * 8 + ((least(p[2], q[2]) + most(p[3], q[3])) * 3 >> 1), 0, 2048) >> 1;  // the ruler goes from one end to the other down the panel, and K1 moves it up and down
+        const int32_t at = clip(1024 + front + ((least(p[2], q[2]) + most(p[3], q[3])) * 3 >> 1), 0, 2048) >> 1;  // the ruler goes from one end to the other down the panel, and K1 moves it up and down
         const int32_t far = pick(RULE, at) * (most(0, x) + w) + pick(RULE, 1024 - at) * (most(0, y) + h);
         if (far < best) best = far, one = i, two = j;
       }
     }
     const int32_t n = made++, a = pair[n * 2] = live[one], b = pair[n * 2 + 1] = live[two];
     has[n] = has[a] | has[b], span(n, a, b), live[two] = n, live[one] = live[left - 1];
-    const int32_t at = clip(1024 + k_[0] * 8 + ((box[n * 4 + 2] + box[n * 4 + 3]) * 3 >> 1), 0, 2048) >> 1;
+    const int32_t at = clip(1024 + front + ((box[n * 4 + 2] + box[n * 4 + 3]) * 3 >> 1), 0, 2048) >> 1;
     flat[n] = (box[n * 4 + 1] - box[n * 4]) * pick(RULE, 1024 - at) >= (box[n * 4 + 3] - box[n * 4 + 2]) * pick(RULE, at);  // strung from side to side, and it stays so for as long as it lasts, whatever becomes of its shape
   }
 }
