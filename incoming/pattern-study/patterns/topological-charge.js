@@ -78,7 +78,7 @@ export function draw(display, params) {
   const fat = 256 + div((((512 - k[1]) * (512 - k[1])) >> 9) * FAT, 1024 + k[0] * 4), gain = div(81920, fat); // how far a line reaches to the side it leaves behind, where it fades slowly, 256 to 1.15 LEDs. Ahead it is always 256
   const near = ((fat - div(fat, 20)) * 147) >> 8, faint = half ? (max(0, 256 - div(3328, half)) * 147) >> 8 : 0, far = half ? (max(0, fat - div(fat * 13, half)) * 147) >> 8 : 0; // how far out it can still be seen. One of the fainter ones less far, ahead and behind
   const along = (k[0] * PULL) >> 8, down = (k[0] * LEAN) >> 8; // the field from outside is a slope of its own, laid on that of the wave
-  const fill = k[3] - 15, cover = fill * 5 >> 2, turned = clip(fill * 2 - 226, 0, 256); // knob 4 spreads the light behind every line until it reaches the next one, 256 to that, and from halfway up it turns the lines themselves from light to black
+  const fill = k[3] - 15, cover = fill && fill + 40, turned = clip(fill * 2 - 226, 0, 256); // knob 4 spreads the light behind every line until it reaches the next one, 256 to that, and from halfway up it turns the lines themselves from light to black
   const glow = (i) => (cover ? max(0, 224 - div(i * 224, cover)) : 0); // lit ground is brightest just behind a line
   for (let i = 0; i < 256; i++) ground[i] = (glow(i) * (256 - half) + glow(i * 2 & 255) * half) >> 8;
   const rule = (v, w) => { // one line of the panel

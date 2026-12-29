@@ -188,7 +188,7 @@ void draw() {
   fat_ = 256 + ((q0 * q0) >> 9) * FAT / (1024 + k_[0] * 4);  // how far a line reaches to the side it leaves behind, where it fades slowly, 256 to 1.15 LEDs. Ahead it is always 256
   near_ = ((fat_ - fat_ / 20) * 147) >> 8, faint_ = half ? (most(0, 256 - 3328 / half) * 147) >> 8 : 0, far_ = half ? (most(0, fat_ - fat_ * 13 / half) * 147) >> 8 : 0;  // how far out it can still be seen. One of the fainter ones less far, ahead and behind
   turned_ = clip(fill * 2 - 226, 0, 256);  // knob 4 spreads the light behind every line until it reaches the next one, 256 to that, and from halfway up it turns the lines themselves from light to black
-  cover_ = (fill * 5) >> 2;
+  cover_ = fill ? fill + 40 : 0;
   if (!cover_) memset(wet_, 0, sizeof(wet_));
   int32_t glow[256];
   for (int32_t i = 0; i < 256; i++) glow[i] = cover_ ? most(0, 224 - i * 224 / cover_) : 0;  // lit ground is brightest just behind a line
