@@ -9,7 +9,7 @@
 // Round:   776
 // ===============================
 // @matrix 64x128
-// @knobs Hang=-1..1, Swing=0..6, Glass=-1..1, Slow=-1..2
+// @knobs Hang=-1..0.5, Swing=0..5, Glass=-1..1, Slow=-1..2
 // Buttons: K1 tap brings the mirror to a stop and sends it swinging the other way about, and the light has to fall into step again
 // Knob 1: where the mirror hangs, from past the left wall, where the light is quick to turn and weaves a net of five beams, to past the right one, where a single beam has all the room
 // Knob 2: how hard the mirror swings, from hardly at all, a still weave, to so hard that the light is swept into bundles of fine ribbons
@@ -20,12 +20,12 @@
 const W = 64, H = 128, STEP = 33333, TURN = 1048576, PLACES = 512; // thirty steps a second, two swings of the mirror, and how many places of them are worked out
 const KEPT = 130, HASTE = 400, EVEN = 1066, WAKE = 200; // what a trip costs the light, 256 for half of it, the most it costs while a hand is moving the mirror, how much light there is on the whole, and how much of its waves a trip leaves as they were, 256 for all
 const BLUR = 40, THIN = 220, HURRY = 2200; // how far a wave may be moved in a step before it is blurred, 1024 to one, how sharp it has to be to be drawn whole, and how far the picture may carry it in a step, 65536 to one
-const HANG = [-2816, 0, 4096, 7424, 10752, 12544, 14336, 16768, 19200], KEEP = [3840, 4096, 6144, 7424, 10752, 12416, 14080, 16000, 17920], ROAM = 1500; // K1's stops, how far from the left wall the mirror hangs, 256 to an LED, how wide a room its swing keeps time with, and how far it drifts
-const PUSH = [1200, 5400, 6200, 7000, 8000, 9400, 11000], LONG = [24576, 14336, 11776, 10240, 8704, 6656, 4096], WIDE = [0, 0, 0, 3000, 6000, 9400, 12800], OCTAVE = 11000; // K2's, how fast it swings, 16384 for the light itself, how long the light's own wave is, 256 to an LED, how much of the swing is the one half as fast, 16384 for all of it, and how much of it comes by itself
+const HANG = [-2816, 0, 4096, 7424, 10752, 14848, 19200], KEEP = [3840, 4096, 6144, 7424, 10752, 14592, 17920], ROAM = 1500; // K1's stops, how far from the left wall the mirror hangs, 256 to an LED, how wide a room its swing keeps time with, and how far it drifts
+const PUSH = [1200, 5400, 6200, 7400, 9000, 11000], LONG = [24576, 14336, 11776, 9728, 6912, 4096], WIDE = [0, 0, 0, 4000, 8500, 12800], OCTAVE = 11000; // K2's, how fast it swings, 16384 for the light itself, how long the light's own wave is, 256 to an LED, how much of the swing is the one half as fast, 16384 for all of it, and how much of it comes by itself
 const ARCH = [400, 170, 60, 40, 30, 0, 0, 0, -280], RIPPLE = [0, 130, 50, 30, 0], SAG = [0, 0, 0, 0, 0, 480, 700, 920, 1150], BREATH = 70; // K3's, how much slower the light is in the middle of the panel and in two places, 256 for as much as lets it stand still, how much later the middle is than the sides, 1024 for as long as light takes across two thirds of the panel, and how much of the first comes and goes by itself
 const SLOW = [115, 180, 256, 360, 530, 820, 1300], RUN = [126, 158, 184, 200, 212, 224, 236], ROUND = [1130, 744]; // K4's, how many rows down the light takes to go so far across, 256 for one to one, how far the picture goes in a step, 256 to a row, and how fast the two slow turns go that everything drifts by, 1048576 to a turn
 const INK = [0, 0, 0, 0, 10, 24, 0, 36, 60, 0, 104, 110, 50, 190, 150, 255, 236, 190, 255, 250, 235]; // from no light to all of it
-const LOW = [-256, 0, -256, -256], HIGH = [256, 1536, 256, 512], FAST = [6, 16, 10, 8], SHARE = 208; // the knobs' ends, 256 for one, how far each may go in a step, and how much of that they share between them, 256 for all of it
+const LOW = [-256, 0, -256, -256], HIGH = [128, 1280, 256, 512], FAST = [6, 16, 10, 8], SHARE = 208; // the knobs' ends, 256 for one, how far each may go in a step, and how much of that they share between them, 256 for all of it
 const LINE = 832, BACK = [60416, 44032]; // how many halves of an LED light is worked out for along its way, and how long before it crosses the middle of the panel that starts, on its way out and on its way home
 const { abs, min, max } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
