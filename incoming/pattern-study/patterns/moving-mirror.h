@@ -36,13 +36,13 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, STEP = 33333, TURN = 1048576, PLACES = 512;  // thirty steps a second, two swings of the mirror, and how many places of them are worked out
 constexpr int32_t KEPT = 130, HASTE = 400, EVEN = 1066, WAKE = 200;  // what a trip costs the light, 256 for half of it, the most it costs while a hand is moving the mirror, how much light there is on the whole, and how much of its waves a trip leaves as they were, 256 for all
-constexpr int32_t BLUR = 64, THIN = 220;  // how far a wave may go in a step before it is blurred, 1024 to one, and how sharp it has to be to be drawn whole
-constexpr int32_t HANG[5] = {4864, 7424, 10752, 14336, 19200}, KEEP[5] = {5120, 7808, 10752, 14080, 17920}, ROAM = 1500;  // K1's stops, how far from the left wall the mirror hangs, 256 to an LED, how wide a room its swing keeps time with, and how far it drifts
-constexpr int32_t PUSH[7] = {2400, 4400, 6200, 8400, 9400, 10200, 11000}, LONG[7] = {20480, 15360, 11776, 8960, 7680, 6912, 6144}, WIDE[7] = {0, 0, 0, 10500, 11600, 12300, 12800}, OCTAVE = 11000;  // K2's, how fast it swings, 16384 for the light itself, how long the light's own wave is, 256 to an LED, how much of the swing is the one half as fast, 16384 for all of it, and how much of it comes by itself
+constexpr int32_t BLUR = 40, THIN = 220, HURRY = 2200;  // how far a wave may be moved in a step before it is blurred, 1024 to one, how sharp it has to be to be drawn whole, and how far the picture may carry it in a step, 65536 to one
+constexpr int32_t HANG[5] = {4096, 8192, 10752, 14336, 19200}, KEEP[5] = {5460, 8192, 10752, 14080, 17920}, ROAM = 1500;  // K1's stops, how far from the left wall the mirror hangs, 256 to an LED, how wide a room its swing keeps time with, and how far it drifts
+constexpr int32_t PUSH[7] = {1200, 5400, 6200, 7000, 8000, 9400, 11000}, LONG[7] = {24576, 14336, 11776, 10240, 8704, 6656, 4096}, WIDE[7] = {0, 0, 0, 3000, 6000, 9400, 12800}, OCTAVE = 11000;  // K2's, how fast it swings, 16384 for the light itself, how long the light's own wave is, 256 to an LED, how much of the swing is the one half as fast, 16384 for all of it, and how much of it comes by itself
 constexpr int32_t ARCH[9] = {400, 170, 60, 40, 30, 0, 0, 0, -280}, RIPPLE[5] = {0, 130, 50, 30, 0}, SAG[9] = {0, 0, 0, 0, 0, 480, 700, 920, 1150}, BREATH = 70;  // K3's, how much slower the light is in the middle of the panel and in two places, 256 for as much as lets it stand still, how much later the middle is than the sides, 1024 for as long as light takes across two thirds of the panel, and how much of the first comes and goes by itself
 constexpr int32_t SLOW[7] = {115, 180, 256, 360, 530, 820, 1300}, RUN[7] = {126, 158, 184, 200, 212, 224, 236}, ROUND[2] = {1130, 744};  // K4's, how many rows down the light takes to go so far across, 256 for one to one, how far the picture goes in a step, 256 to a row, and how fast the two slow turns go that everything drifts by, 1048576 to a turn
 constexpr int32_t INK[21] = {0, 0, 0, 0, 10, 24, 0, 36, 60, 0, 104, 110, 50, 190, 150, 255, 236, 190, 255, 250, 235};  // from no light to all of it
-constexpr int32_t LOW_[4] = {-256, 0, -256, -256}, HIGH_[4] = {256, 1536, 256, 512}, FAST[4] = {6, 16, 10, 8};  // the knobs' ends, 256 for one, and how far each may go in a step, which hands on more than one share
+constexpr int32_t LOW_[4] = {-256, 0, -256, -256}, HIGH_[4] = {256, 1536, 256, 512}, FAST[4] = {6, 16, 10, 8}, SHARE = 208;  // the knobs' ends, 256 for one, how far each may go in a step, and how much of that they share between them, 256 for all of it
 constexpr int32_t LINE = 832, BACK[2] = {60416, 44032};  // how many halves of an LED light is worked out for along its way, and how long before it crosses the middle of the panel that starts, on its way out and on its way home
 
 float hangK = 0.0f, swingK = 2.0f, glassK = 0.0f, slowK = 0.06f;  // where the Lab opens them
@@ -51,7 +51,7 @@ static uint8_t ink[256][3], tone[480], pace[4][PLACES];
 static uint16_t two[256], next_[PLACES], raw[PLACES], lamp[PLACES], edge[PLACES], sum[2][PLACES], rise[2][PLACES], phase[4][PLACES], line[4][LINE];
 static int16_t sine[PLACES], sway[PLACES], haste[PLACES], gain[PLACES], high[2][PLACES];
 static int32_t go[PLACES], k_[4], slow_[2], back_[2], one_[2], rush_[2];
-static int32_t us_ = 0, at_ = 0, wave_ = 0, flip = 256, goal = 256, turn_ = 0, down_ = 0, slope_ = 256, run_ = 0;
+static int32_t us_ = 0, at_ = 0, wave_ = 0, flip = 256, goal = 256, turn_ = 0, down_ = 0, slope_ = 256, run_ = 0, sag_ = 0, arch_ = 0, grain_ = 0;
 static bool first = true, ask = false;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -86,7 +86,7 @@ void setup() {
   memset(phase, 0, sizeof phase), memset(pace, 0, sizeof pace), memset(line, 0, sizeof line);
   for (int32_t i = 0; i < 4; i++) k_[i] = 0;
   for (int32_t i = 0; i < 2; i++) back_[i] = one_[i] = rush_[i] = 0;
-  us_ = 0, flip = goal = 256, down_ = 0, first = true, ask = false;
+  us_ = 0, flip = goal = 256, down_ = sag_ = arch_ = grain_ = 0, first = true, ask = false;
   at_ = (int32_t)(esp_random() >> 12);
   wave_ = (int32_t)(esp_random() >> 16);
   slow_[0] = (int32_t)(esp_random() >> 11);
@@ -113,9 +113,11 @@ static void lay() {
     sway[i] = (int16_t)(((sine[j] * (16384 - wide)) >> 15) + ((sine[h] * wide) >> 14)), haste[i] = (int16_t)(((sine[(j + 128) & 511] * (16384 - wide)) >> 14) + ((sine[(h + 128) & 511] * wide) >> 14));
   }
   const int32_t wave = pick(LONG, k_[1], 8), many = per * 512 / wave, grain = 16777216 / wave, half = turn >> 12, was = down_;
-  slope_ = pick(SLOW, k_[3] + 256, 7), run_ = pick(RUN, k_[3] + 256, 7), down_ = turn * 256 / slope_;  // how much of two swings a row of the panel is, 1048576 to one
+  slope_ = pick(SLOW, k_[3] + 256, 7), run_ = least(pick(RUN, k_[3] + 256, 7), HURRY * slope_ / grain), down_ = turn * 256 / slope_;  // how much of two swings a row of the panel is, 1048576 to one
   at_ = (at_ + ((down_ * run_) >> 8)) & (TURN - 1), wave_ = (wave_ + ((grain * 256 / slope_ * run_) >> 8)) & 65535;
-  const int32_t slip = (size(down_ - was) * 40) >> 11;
+  const int32_t slip = (size(down_ - was) * 40) >> 11, sag = pick(SAG, k_[2] + 256, 6), arch = pick(ARCH, k_[2] + 256, 6);
+  const int32_t drift = (((size(sag - sag_) * 7 + size(arch - arch_) * 10) * grain) >> 8) + size(grain - grain_) * 40;  // how far the glass and the length of the waves have moved them, 65536 for a wave
+  sag_ = sag, arch_ = arch, grain_ = grain;
   for (int32_t m = 0; m < 2; m++) {  // the room to the left of the mirror, and the one to the right
     const int32_t width = m ? W_ * 256 - c : c, one = (width * turn) >> 8, f = m ? -far : far, p = m ? -push : push, back = width * 512 / wave * 256, shift = back - back_[m];
     rush_[m] = least(HASTE, most(size(one - one_[m]) >> 4, rush_[m] - (rush_[m] >> 3) - (rush_[m] ? 1 : 0)));  // moved by hand, the mirror makes the light forget where it has been
@@ -144,7 +146,7 @@ static void lay() {
       for (int32_t j = -half; j < half; j++) run += raw[j & 511];
       for (int32_t j = 0; j < PLACES; j++) {  // as wide as an LED, so that a thin beam stays whole, and turned by hand the waves run faster than an eye can follow and are drawn the more blurred the faster they are
         run += raw[(j + half) & 511], lamp[j] = (uint16_t)(run / (2 * half + 1)), run -= raw[(j - half) & 511];
-        const int32_t v = next_[j], d = (apart(v - phase[to][j] - moved) + apart(next_[(j + slip) & 511] - v)) >> 6, o = pace[to][j], z = least(255, o + ((d - o) >> 2) + (d > o ? 1 : 0));
+        const int32_t v = next_[j], d = (apart(v - phase[to][j] - moved) + apart(next_[(j + slip) & 511] - v) + drift) >> 6, o = pace[to][j], z = least(255, o + ((d - o) >> (d > o ? 1 : 3)) + (d > o ? 1 : 0));
         const int32_t e = edge[j], w = least(e, least(last, edge[(j + 1) & 511]));
         phase[to][j] = (uint16_t)v, pace[to][j] = (uint8_t)z, last = e, edge[j] = (uint16_t)(z > BLUR ? least(w, 48) * BLUR / z : w);
       }
@@ -161,7 +163,7 @@ static void lay() {
 static void step(const int32_t* want) {
   int32_t turns[4], all = 0;
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = turns[i] = clip(d / 4 ? d / 4 : sign(d), -FAST[i], FAST[i]); all += size(e) * 256 / FAST[i]; }
-  for (int32_t i = 0; i < 4; i++) { const int32_t e = turns[i], f = all > 256 ? e * 256 / all : e; k_[i] += f ? f : sign(e); }
+  for (int32_t i = 0; i < 4; i++) { const int32_t e = turns[i], f = all > SHARE ? e * SHARE / all : e; k_[i] += f ? f : sign(e); }
   if (ask && flip == goal) ask = false, goal = -goal;
   if (flip != goal) flip += flip < goal ? 16 : -16;
   for (int32_t i = 0; i < 2; i++) slow_[i] = (slow_[i] + ROUND[i]) & (2 * TURN - 1);  // two turns, so that half as fast comes round as well
@@ -189,8 +191,8 @@ void update(float dt, const InputFrame& input) {
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   int32_t place[W_], late[W_];
-  const int32_t turn = turn_, at = at_, sag = pick(SAG, k_[2] + 256, 6), rough = (pick(RIPPLE, k_[2] + 256, 7) * 2608) >> 8;
-  const int32_t bent = ((((((sine[(slow_[0] >> 11) & 511] * BREATH) >> 14) * (256 - size(k_[2]))) >> 8) - pick(ARCH, k_[2] + 256, 6)) * 2608) >> 8, off = us_ * run_ / STEP;
+  const int32_t turn = turn_, at = at_, sag = sag_, rough = (pick(RIPPLE, k_[2] + 256, 7) * 2608) >> 8;
+  const int32_t bent = ((((((sine[(slow_[0] >> 11) & 511] * BREATH) >> 14) * (256 - size(k_[2]))) >> 8) - arch_) * 2608) >> 8, off = us_ * run_ / STEP;
   for (int32_t x = 0; x < W_; x++) {  // how far across it is to the light, which is slower where the glass is thick, and how much later it is seen
     place[x] = x * 256 + 128 + ((bent * sine[(x * 8 + 4) & 511] + rough * sine[(x * 16 + 8) & 511]) >> 14);
     late[x] = (((x * 2 - 63) * (x * 2 - 63) - 1323) * sag) >> 8;
