@@ -106,7 +106,7 @@ static void rule(uint32_t seed, int32_t edge) {  // marks the bands on the ruler
     split(a, a + w, q, 0, mix(seed, 300 + i)), a += w;
   }
   lay();
-  paint(hard_[edge + 48], 0, edge + 48);  // the tip of a band that comes less than six LEDs onto the panel is left off
+  paint(hard_[edge + 48], 0, edge + 48);  // nothing ends less than six LEDs from the edge or from the point the arcs run round
   int32_t sum = 0;
   for (int32_t i = 0; i < 8; i++) sum += hard_[i];
   for (int32_t i = 0; i < REACH; i++) soft_[i] = (uint8_t)((sum * 7 + 4) >> 3), sum += hard_[i + 8] - hard_[i];  // the edge of a band is one LED wide
@@ -114,8 +114,8 @@ static void rule(uint32_t seed, int32_t edge) {  // marks the bands on the ruler
 static void cut(int32_t e) {  // puts the ruler on the panel, across or down, and bends it round a point off its edge
   const uint32_t seed = seed_[e];
   const bool down = e != 0;
-  const int32_t near = mix(seed, 91) & 1 ? 1 : -1, far = (down ? 50 : 80) + (int32_t)(mix(seed, 97) % 17), flat = most(0, 128 - k_[3]), bend = ((flat * flat * 660) >> 7) / far, fold = most(0, k_[3] - 116) * near * 2;  // 65536 divided by how far away the point is
-  rule(seed, FROM - (down ? 508 : 252));
+  const int32_t near = mix(seed, 91) & 1 ? 1 : -1, far = (down ? 50 : 80) + (int32_t)(mix(seed, 97) % 17), flat = most(0, 96 - k_[3]), bend = ((flat * flat * 1284) >> 7) / far, fold = ((most(0, k_[3] - 84) * 13) >> 3) * near;  // 65536 divided by how far away the point is
+  rule(seed, FROM - 4 * least(65536 / most(1, bend), down ? 64 : 128));
   const int32_t aside = down ? (int32_t)(mix(seed, 93) % 90) - 45 : (int32_t)(mix(seed, 92) % 56) - 28, shift = e * 3, keep = 255 - (7 << shift);
   int32_t r = 1024;
   for (int32_t y = 0; y < H_; y++) {

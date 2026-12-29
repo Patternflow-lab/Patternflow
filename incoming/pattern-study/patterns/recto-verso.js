@@ -15,7 +15,7 @@
 // Knob 1: how many of the first plate stand behind one another. It opens with one, nearly ninety LEDs high, and its light lies over the sheet in one broad field. To the right it gets lower and more of them come in from the edges, until there is a row of low plates forty LEDs apart and every band is crossed by parallel strips of light. The second plate gets low and is gone by the middle. A third kind comes in instead, halfway between the first and leaning the other way, so all the strips lie side by side
 // Knob 2: how often the sheet is cut. All the way to the left it has a few cuts and the light is hardly broken. To the right a band of the other kind opens inside every band and grows, and then one more in each of those. It opens in the middle, at 2, where the first of them are fully grown
 // Knob 3: which side of the sheet there is more of. It opens in the middle, at 0, as it was cut. To the left the openings close until only slits are left in the paper. To the right the paper shrinks until only thin strips of it hang before the light behind
-// Knob 4: how the cuts run. It opens at 0.06, all the way to the left, where they are arcs round a point off the edge of the panel. To the right the arcs open until they are straight, halfway, and then they fold into a steep zigzag
+// Knob 4: how the cuts run. It opens at 0.06, all the way to the left, where they are arcs round a point off the edge of the panel. To the right the arcs open until they are straight, a little before the middle, and then they fold into a steep zigzag
 //
 // Everything after this line is whole numbers, and firmware does the same sums. No knob has to wait, because the sheet is cut anew in the frame a knob moves.
 const W = 64, H = 128, ALL = W * H, REACH = 1664, FROM = 800; // the panel, how long the ruler is that the cuts are marked on, eight marks to an LED, and where on it the middle of the panel lies
@@ -81,15 +81,15 @@ function rule(s, seed, edge) { // marks the bands on the ruler: a band of one si
     split(a, a + w, q, 0, mix(seed, 300 + i)), a += w;
   }
   lay();
-  hard.fill(hard[edge + 48], 0, edge + 48); // the tip of a band that comes less than six LEDs onto the panel is left off
+  hard.fill(hard[edge + 48], 0, edge + 48); // nothing ends less than six LEDs from the edge or from the point the arcs run round
   let sum = 0;
   for (let i = 0; i < 8; i++) sum += hard[i];
   for (let i = 0; i < REACH; i++) soft[i] = (sum * 7 + 4) >> 3, sum += hard[i + 8] - hard[i]; // the edge of a band is one LED wide
 }
 function cut(s, e) { // puts the ruler on the panel, across or down, and bends it round a point off its edge
   const { cell, soft, k } = s, seed = s.seed[e], down = e, near = mix(seed, 91) & 1 ? 1 : -1;
-  const far = (down ? 50 : 80) + (mix(seed, 97) % 17), flat = max(0, 128 - k[3]), bend = div((flat * flat * 660) >> 7, far), fold = max(0, k[3] - 116) * near * 2; // 65536 divided by how far away the point is
-  rule(s, seed, FROM - (down ? 508 : 252));
+  const far = (down ? 50 : 80) + (mix(seed, 97) % 17), flat = max(0, 96 - k[3]), bend = div((flat * flat * 1284) >> 7, far), fold = ((max(0, k[3] - 84) * 13) >> 3) * near; // 65536 divided by how far away the point is
+  rule(s, seed, FROM - 4 * min(div(65536, max(1, bend)), down ? 64 : 128));
   const aside = down ? (mix(seed, 93) % 90) - 45 : (mix(seed, 92) % 56) - 28, shift = e * 3, keep = 255 - (7 << shift);
   let r = 1024;
   for (let y = 0; y < H; y++) for (let x = 0, last = 0; x <= W; x += 4) { // exact at every fourth LED, and straight between
