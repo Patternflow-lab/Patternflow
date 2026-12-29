@@ -48,7 +48,7 @@ constexpr int32_t LOW_[4] = {-512, 0, -256, 0}, HIGH_[4] = {512, 1536, 512, 256}
 float focusK = 0.0f, reliefK = 2.0f, bendK = 0.0f, warpK = 0.06f;  // where the Lab opens them
 
 struct Node { int32_t u, v, side, z; };  // where among the lamps, 65536 from one to the next, before the point they bend round or behind it, and how far out of focus
-struct Blur { uint8_t across, along; uint16_t bright, light; };  // how wide a lamp is either way, how bright, and where its colours are
+struct Blur { uint8_t across, along; uint16_t bright, light; };  // the width of a lamp either way, and its light
 static int16_t sine[257];
 static uint16_t comb[96][65];
 static union { uint8_t ink[17 * 128][3]; int32_t bell[1025]; } made;  // the bell is only wanted while the comb is made

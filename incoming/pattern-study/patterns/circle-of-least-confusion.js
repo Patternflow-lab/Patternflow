@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Circle of Least Confusion
 // Family:  astigmatic
-// Idea:    A lens that bends light more one way than the other has two foci. At the first every lamp behind it is a line lying one way, at the second a line lying the other, and between them, where both are equally out, it is a round spot, the smallest the lens can make. A wall of lamps stands still behind such a lens, and only the distance it is set for drifts across the wall
+// Idea:    A lens that bends light more one way than the other has two foci. At the first every lamp behind it is a line lying one way, at the second a line lying the other, and between them, where both are equally out, it is a round spot, the smallest the lens can make. A wall of lamps stands still behind such a lens while the distance it is set for drifts across the wall
 // Author:  patternflow-lab
 // Date:    2026-12-29
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -77,7 +77,7 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   const s = params.st, { k, comb, ink, look, way, node, swell } = s, near = 256 - s.tie;
   const apart = (pick(APART, k[0] + 512, 8) * near) >> 8, deep = (pick(DEEP, k[0] + 512, 8) * near) >> 8, set = (pick(SET, k[0] + 512, 8) * near) >> 8, fine = pick(FINE, k[1], 8);
-  for (let i = 0; i < 256; i++) { // for a lamp so far from the middle of the two foci: how wide it is across and along, how bright, and which light it has
+  for (let i = 0; i < 256; i++) { // for a lamp so far from the middle of the two foci: its width across and along, and its light
     const f = (i - 128) * 16, off = max(0, abs(abs(f) - apart) - CLEAR);
     look[i * 4] = min(95, abs(f + apart) >> 3), look[i * 4 + 1] = min(95, abs(f - apart) >> 3), look[i * 4 + 2] = floor((DIM * DIM * 256) / (DIM * DIM + off * off)) * GAIN, look[i * 4 + 3] = clip(8 + (f >> 4), 0, 16) * 128;
   }
