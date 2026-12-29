@@ -14,11 +14,11 @@
 //
 // Knob 1: how hard one field pulls all the lines the same way. It opens with no pull at all and every point has its lines all round it. Turned up, the lines are drawn out the long way of the panel, a little aslant, until they lie side by side from end to end, and only at a point do they part or meet
 // Knob 2: how many lines come out of a point. All the way to the left it is two, with two fainter ones between them, and each is a sheet of light with one sharp side that fades over fifteen LEDs to the other. To the right they split and get thinner until they are lines of two LEDs, eight and eight fainter ones, and that is where it opens
-// Knob 3: how far the lines are wound round the points. It opens where they run straight out. To the right they curl, and at the end they go round and round a point and hardly leave it
+// Knob 3: how far the lines are bent round by the height of the wave. It opens where they run straight out of a point. To the right they curl, and more so the higher the wave stands, until in the high places they close on themselves and the panel is rings with whirls between them
 // Knob 4: how much of the ground is lit. It opens with thin lines on black. To the right light spreads out behind every line, all over the panel at once, until it comes up against the next one. From halfway up the lines themselves go from white hot to black, and at the end the whole panel is folds of mint and violet cut by black lines that all run into the black points
 //
 // Everything after this line is whole numbers, and firmware does the same sums. No knob has to wait, because every frame is drawn anew from where the waves stand.
-const W = 64, H = 128, SIX = 6, ONE = 1024, FULL = 9 * ONE, LONG = 47721859, CROSS = 67108864, WOUND = 6500, THIN = 250, PULL = 2300, LEAN = 700, FAT = 5200; // a wave of height one is 1024, how much of a turn the six make in an LED and how much the seventh, 2^32 to a turn, how far a line can be wound and how many go missing for it, how much of a turn the field makes in an LED across and in one down, 65536 to one, and how much wider the bands are
+const W = 64, H = 128, SIX = 6, ONE = 1024, FULL = 9 * ONE, LONG = 47721859, CROSS = 67108864, WOUND = 24000, THIN = 420, PULL = 2300, LEAN = 700, FAT = 5200; // a wave of height one is 1024, how much of a turn the six make in an LED and how much the seventh, 2^32 to a turn, how far a line can be wound and how many go missing for it, how much of a turn the field makes in an LED across and in one down, 65536 to one, and how much wider the bands are
 const PACE = [3436, 1907, 1058, 587, 326]; // how fast the lines go round with 1, 2, 4 ... of them to a point, 2^22 to a turn, a millisecond
 const PLUS = [40, 255, 176], MINUS = [128, 0, 255];
 const LOW = [0, 0, 0, 15], HIGH = [256, 512, 256, 256]; // the ends of the four knobs, 256 to one
@@ -26,8 +26,8 @@ const { min, max, abs } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const roll = (s, n) => { s.dice ^= s.dice << 13, s.dice ^= s.dice >>> 17, s.dice ^= s.dice << 5; return (s.dice >>> 8) % n; };
-
 const height = (log, v) => { const e = 31 - Math.clz32(v); return e * 4096 + log[(v << (31 - e) >>> 21) & 1023]; }; // 4096 to a doubling
+
 function seventh(s, tap) { // it comes from anywhere
   const a = roll(s, 1024);
   s.kx[SIX] = (CROSS >> 14) * s.sin[(a + 256) & 1023], s.ky[SIX] = (CROSS >> 14) * s.sin[a], s.at[SIX] = roll(s, 1024) << 22, s.age = tap ? 1500 : 0, s.wait = 6000 + roll(s, 2500);
@@ -72,7 +72,7 @@ export function draw(display, params) {
   tall[SIX] = (FULL * up) >> 10;
   let all = 0;
   for (let j = 0; j < 7; j++) all += tall[j] * tall[j];
-  const mean = height(log, all); // lines are wound from where the wave stands at its usual height, so that a turn of the knob does not drag all of them along
+  const base = all >> 2, mean = height(log, all + base); // lines are wound from where the wave stands at its usual height, so that a turn of the knob does not drag all of them along, and hardly at all round a point, where they would be too close to draw
   const part = div(8388607, all >> 10); // one part of the light there would be if the waves were strangers to each other
   const wind = (k[2] * WOUND) >> 8, n = s.many >> 8, half = s.many & 255, turn = s.turn >>> 16;
   const fat = 256 + div((((512 - k[1]) * (512 - k[1])) >> 9) * FAT, 1024 + k[0] * 4), gain = div(81920, fat); // how far a line reaches to the side it leaves behind, where it fades slowly, 256 to 1.15 LEDs. Ahead it is always 256
@@ -120,7 +120,7 @@ export function draw(display, params) {
       let o = ar >= ai ? t : 16384 - t;
       if (R < 0) o = 32768 - o;
       if (I < 0) o = -o;
-      if (wind) o += ((height(log, R * R + I * I + 1) - mean) * wind) >> 12;
+      if (wind) o += ((height(log, R * R + I * I + base) - mean) * wind) >> 12;
       w[i * 2] = o + along * (i * 2 - 33) + down * (y - 64), tide[h][i * 2] = ((R * R + I * I) >> 9) * part >> 14;
     }
     for (let i = 1; i < 66; i += 2) w[i] = w[i - 1] + ((w[i + 1] - w[i - 1]) << 16 >> 17), tide[h][i] = (tide[h][i - 1] + tide[h][i + 1]) >> 1; // the LED between lies halfway
