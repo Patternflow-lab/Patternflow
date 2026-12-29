@@ -27,7 +27,7 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, SIX = 6, ONE = 1024, FULL = 9 * ONE, LONG_ = 47721859, CROSS = 67108864, WOUND = 9400, THIN = 400, PULL = 2300, LEAN = 700, FAT = 5200;  // a wave of height one is 1024, how much of a turn the six make in an LED and how much the seventh, 2^32 to a turn, how far a line can be wound and how many go missing for it, how much of a turn the field makes in an LED across and in one down, 65536 to one, and how much wider the bands are
+constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, SIX = 6, ONE = 1024, FULL = 9 * ONE, LONG_ = 47721859, CROSS = 67108864, WOUND = 6500, THIN = 250, PULL = 2300, LEAN = 700, FAT = 5200;  // a wave of height one is 1024, how much of a turn the six make in an LED and how much the seventh, 2^32 to a turn, how far a line can be wound and how many go missing for it, how much of a turn the field makes in an LED across and in one down, 65536 to one, and how much wider the bands are
 constexpr int32_t PACE[5] = {3436, 1907, 1058, 587, 326};  // how fast the lines go round with 1, 2, 4 ... of them to a point, 2^22 to a turn, a millisecond
 constexpr int32_t PLUS[3] = {40, 255, 176}, MINUS[3] = {128, 0, 255};
 constexpr int32_t LOW_[4] = {0, 0, 0, 15}, HIGH_[4] = {256, 512, 256, 256};  // the ends of the four knobs, 256 to one
@@ -37,7 +37,7 @@ float fieldK = 0.0f, linesK = 2.0f, windK = 0.0f, floodK = 0.06f;  // where the 
 
 static int16_t sin_[1280], arc_[2049], log_[1024], dip_[256], bell_[256], fade_[512], cube_[257];  // the sine runs on a quarter turn, for the cosine
 static uint8_t on_[64], tint_[257][4];
-static int32_t k_[4], kx_[7], ky_[7], pace_[7], tall_[7], sum_[40], rare_[4][68], re_[3][34], im_[3][34], way_[3][67], tide_[3][67], mid_[66], low_[34], high_[34], rise_[64], slope_[64], off_[64], half_[66], ground_[256], hit_[64], side_[64], n_, fat_, near_, faint_, far_, age_, wait_, part_, dry_, rate_, many_;
+static int32_t k_[4], kx_[7], ky_[7], pace_[7], tall_[7], sum_[40], rare_[4][68], re_[3][34], im_[3][34], way_[3][67], tide_[3][67], mid_[66], low_[34], high_[34], slope_[64], off_[64], wet_[64], dark_[64], wide_[64], ground_[256], hit_[64], side_[64], n_, fat_, near_, faint_, far_, age_, wait_, part_, turned_, cover_, many_;
 static uint32_t at_[7], turn_, dice;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -125,6 +125,11 @@ static void waves(int32_t y) {  // the waves are smooth, so they are added up at
   }
 }
 
+static inline void between(int32_t* v) {  // what lies between two of them comes from both
+  for (int32_t u = 1; u < 63; u += 2) v[u] = (v[u - 1] + v[u + 1]) >> 1;
+  v[63] = v[62];
+}
+
 static inline void light(int32_t u, int32_t v, int32_t lit, int32_t white) {
   const uint8_t* const t = tint_[side_[u]];
   PFCanvas::setPixel(u, v, (uint8_t)least(255, ((t[0] * lit) >> 8) + white), (uint8_t)least(255, ((t[1] * lit) >> 8) + white), (uint8_t)least(255, ((t[2] * lit) >> 8) + white));
@@ -135,48 +140,36 @@ static inline void flat(int32_t u, int32_t v, int32_t lit) {
   PFCanvas::setPixel(u, v, (uint8_t)((t[0] * lit) >> 8), (uint8_t)((t[1] * lit) >> 8), (uint8_t)((t[2] * lit) >> 8));
 }
 
-static void rule(int32_t v, const int32_t* w, const int32_t* high) {  // one line of the panel
+static void rule(int32_t v, const int32_t* w) {  // one line of the panel
   const int32_t n = n_, m = 8 - n, half = many_ & 255, turn = (int32_t)(turn_ >> 16), fat = fat_, gain = 81920 / fat, a0 = 140, a1 = faint_, b0 = far_, b1 = near_;
-  for (int32_t u = 0; u < W_; u++) {  // how much further on the wave is two LEDs away, and how far off the nearest line is
-    const int32_t gx = size((int16_t)(w[u + 2] - w[u])), gm = most(gx, rise_[u]), gl = least(gx, rise_[u]);
-    slope_[u] = gm - (gm >> 5) + (gl >> 2) + (gl >> 3) + 158, off_[u] = (int16_t)((w[u + 1] - turn) << n);
-  }
-  for (int32_t u = 0; u < W_; u++) {  // the LEDs a line reaches, 2 from ahead and 1 from behind. Where the wave goes through a quarter of its swing within two LEDs there is no line left to draw
+  for (int32_t u = 0; u < W_; u++) off_[u] = (int16_t)((w[u + 1] - turn) << n);  // how far off the nearest line is
+  for (int32_t u = 0; u < W_; u++) {  // the LEDs a line reaches, 2 from ahead and 1 from behind
     const int32_t o = off_[u], g = slope_[u], past = (-o) >> 31, a = (32768 & past) - o, ahead = a < ((g * (a0 + ((a1 - a0) & past))) >> m), behind = 32768 - a < ((g * (b0 + ((b1 - b0) & past))) >> m);
-    hit_[u] = (g < 16384) * (ahead * 2 + behind);
+    hit_[u] = ahead * 2 + behind;
   }
+  if (cover_)
+    for (int32_t u = 0; u < W_; u++) wet_[u] = ground_[(off_[u] >> 8) & 255];
   int32_t many = 0;
-  if (dry_ < 8192) {
-    int32_t some = 0;
-    for (int32_t u = 0; u < W_; u++) on_[some] = (uint8_t)u, some += (hit_[u] == 0) & (high[u] > dry_);
-    for (int32_t i = 0; i < some; i++) {
-      const int32_t u = on_[i];
-      flat(u, v, (ground_[(off_[u] >> 8) & 255] * least(256, ((high[u] - dry_) * rate_) >> 8)) >> 8);
-    }
-  }
-  {
-    for (int32_t u = 0; u < W_; u++) on_[many] = (uint8_t)u, many += hit_[u] != 0;  // setFrame() has put out the rest
-  }
+  for (int32_t u = 0; u < W_; u++) on_[many] = (uint8_t)u, many += ((hit_[u] | wet_[u]) != 0) & (dark_[u] != 0);  // setFrame() has put out the rest
+  const int32_t still = 256 - turned_;
   for (int32_t i = 0; i < many; i++) {
-    const int32_t u = on_[i], t = high[u] > dry_ ? least(256, ((high[u] - dry_) * rate_) >> 8) : 0;
-    const int32_t g = slope_[u], f = size(off_[u]), ahead = hit_[u] >> 1, past = off_[u] > 0, one = past == ahead ? half : 256, d = (past == ahead ? 32768 - f : f) * 446 / (g << n);  // how far the middle of the line is, 256 to 1.15 LEDs
-    const int32_t ink = t ? (clip(((256 - d) * 320) >> 8, 0, 256) * one) >> 8 : 0;
-    if (t == 256) {
-      flat(u, v, (ground_[(off_[u] >> 8) & 255] * (256 - ink)) >> 8);
+    const int32_t u = on_[i], g = slope_[u], dark = dark_[u];
+    if (!hit_[u]) {
+      flat(u, v, (wet_[u] * dark) >> 8);
       continue;
     }
-    int32_t lit = 0, white = 0;
-    {
-      const int32_t dim = dip_[clip(high[u] - (g >> 8), 0, 255)] * one;
-      lit = (clip(ahead ? ((256 - d) * 320) >> 8 : ((fat - d) * gain) >> 8, 0, 256) * dim) >> 16;
-      if (d < 256) {
-        const int32_t core = ((256 - d) * dim) >> 16;
-        white = (cube_[core] * tint_[side_[u]][3] + core * bell_[least(255, g >> 3)]) >> 8;
-      }
+    const int32_t f = size(off_[u]), ahead = hit_[u] >> 1, past = off_[u] > 0, one = past == ahead ? half : 256, d = ((past == ahead ? 32768 - f : f) * wide_[u]) >> 14, dim = dark * one;  // how far the middle of the line is, 256 to 1.15 LEDs
+    const int32_t ink = (clip(((256 - d) * 320) >> 8, 0, 256) * one) >> 8, fold = (((wet_[u] * (256 - ink)) >> 8) * dark) >> 8;
+    if (!still) {
+      flat(u, v, fold);
+      continue;
     }
-    if (t) {
-      lit = (lit * (256 - t) + ((ground_[(off_[u] >> 8) & 255] * (256 - ink)) >> 8) * t) >> 8, white = (white * (256 - t)) >> 8;
+    int32_t lit = (clip(ahead ? ((256 - d) * 320) >> 8 : ((fat - d) * gain) >> 8, 0, 256) * dim) >> 16, white = 0;
+    if (d < 256) {
+      const int32_t core = ((256 - d) * dim) >> 16;
+      white = (cube_[core] * tint_[side_[u]][3] + core * bell_[least(255, g >> 3)]) >> 8;
     }
+    lit = most((lit * still) >> 8, fold), white = (white * still) >> 8;
     light(u, v, lit, white);
   }
 }
@@ -190,12 +183,16 @@ void draw() {
   const int32_t mean = height((uint32_t)all);  // lines are wound from where the wave stands at its usual height, so that a turn of the knob does not drag all of them along
   const int32_t part = 8388607 / (all >> 10);  // one part of the light there would be if the waves were strangers to each other
   const int32_t wind = (k_[2] * WOUND) >> 8, q0 = 512 - k_[1], along = (k_[0] * PULL) >> 8, down = (k_[0] * LEAN) >> 8;  // the field from outside is a slope of its own, laid on that of the wave
-  const int32_t half = many_ & 255, full = (k_[3] - 15) * 200 / 241;
+  const int32_t half = many_ & 255, fill = k_[3] - 15;
   n_ = many_ >> 8;
   fat_ = 256 + ((q0 * q0) >> 9) * FAT / (1024 + k_[0] * 4);  // how far a line reaches to the side it leaves behind, where it fades slowly, 256 to 1.15 LEDs. Ahead it is always 256
   near_ = ((fat_ - fat_ / 20) * 147) >> 8, faint_ = half ? (most(0, 256 - 3328 / half) * 147) >> 8 : 0, far_ = half ? (most(0, fat_ - fat_ * 13 / half) * 147) >> 8 : 0;  // how far out it can still be seen. One of the fainter ones less far, ahead and behind
-  dry_ = full ? ((32768 - height((uint32_t)full)) * 710) >> 12 : 1 << 20, rate_ = 262144 / dry_;  // how high a wave must stand for the ground to be lit, so that knob 4 lights an even share of the panel. 1024 is the height it has on the whole
-  if (full) for (int32_t i = 0; i < 256; i++) ground_[i] = 20 + ((((255 - i) * (256 - half) + (255 - ((i * 2) & 255)) * half) * 200) >> 16);  // lit ground is brightest just behind a line
+  turned_ = clip(fill * 2 - 226, 0, 256);  // knob 4 spreads the light behind every line until it reaches the next one, 256 to that, and from halfway up it turns the lines themselves from light to black
+  cover_ = (fill * 5) >> 2;
+  if (!cover_) memset(wet_, 0, sizeof(wet_));
+  int32_t glow[256];
+  for (int32_t i = 0; i < 256; i++) glow[i] = cover_ ? most(0, 224 - i * 224 / cover_) : 0;  // lit ground is brightest just behind a line
+  for (int32_t i = 0; i < 256; i++) ground_[i] = (glow[i] * (256 - half) + glow[(i * 2) & 255] * half) >> 8;
   for (int32_t y = -2, done = -12; y <= H_; y += 2) {
     while (done < y + (y & 2 ? 6 : 0)) done += 4, waves(done);
     const int32_t h = ((y >> 1) + 3) % 3;
@@ -224,19 +221,20 @@ void draw() {
     for (int32_t i = 1; i < 66; i += 2) w[i] = w[i - 1] + ((int16_t)(w[i + 1] - w[i - 1]) >> 1), t[i] = (t[i - 1] + t[i + 1]) >> 1;  // the LED between lies halfway
     if (y < 2) continue;
     const int32_t a = (h + 1) % 3, c = (h + 2) % 3;
-    const int32_t *const w0 = way_[a], *const w1 = way_[c], *const r0 = re_[a], *const q0 = im_[a], *const r1 = re_[c], *const q1 = im_[c];  // two lines up and the line itself. Two lines down is w, r and q
+    const int32_t *const w1 = way_[c], *const r0 = re_[a], *const q0 = im_[a], *const r1 = re_[c], *const q1 = im_[c];  // two lines up and the line itself. Two lines down is w, r and q
     for (int32_t i = 0; i < 32; i++) {  // which count is nearer, once for four LEDs
       const int32_t Rx = r1[i + 1] - r1[i], Ix = q1[i + 1] - q1[i], Ry = (r[i] + r[i + 1] - r0[i] - r0[i + 1]) >> 2, Iy = (q[i] + q[i + 1] - q0[i] - q0[i + 1]) >> 2;
       side_[i * 2] = clip(128 + (((Rx * Iy - Ry * Ix) / (((Rx * Rx + Ry * Ry + Ix * Ix + Iy * Iy) >> 9) + 1) * 281) >> 8), 0, 256);
     }
-    for (int32_t u = 1; u < 63; u += 2) side_[u] = (side_[u - 1] + side_[u + 1]) >> 1;
-    side_[63] = side_[62];
-    for (int32_t u = 0; u < W_; u++) rise_[u] = size((int16_t)(w[u + 1] - w1[u + 1]) + (int16_t)(w1[u + 1] - w0[u + 1])) >> 1;
-    rule(y - 2, w1, tide_[c] + 1);
+    const int32_t* const t1 = tide_[c];
+    for (int32_t i = 0; i < 32; i++) {  // how much further on the wave is two LEDs away, once for four LEDs
+      const int32_t u = i * 2, gx = size((int16_t)(w1[u + 2] - w1[u])), gy = size((int16_t)(w[u + 1] - w1[u + 1])), gm = most(gx, gy), gl = least(gx, gy), g = gm - (gm >> 5) + (gl >> 2) + (gl >> 3) + 158;
+      slope_[u] = g, wide_[u] = 7307264 / (g << n_), dark_[u] = g < 16384 ? dip_[clip(((t1[u + 1] + t[u + 1]) >> 1) - (g >> 8), 0, 255)] : 0;  // where the wave goes through a quarter of its swing within two LEDs there is no line left to draw
+    }
+    between(side_), between(slope_), between(wide_), between(dark_);
+    rule(y - 2, w1);
     for (int32_t i = 0; i < 66; i++) mid_[i] = w1[i] + ((int16_t)(w[i] - w1[i]) >> 1);  // and the line between too
-    for (int32_t u = 0; u < W_; u++) rise_[u] = size((int16_t)(w[u + 1] - w1[u + 1]));
-    for (int32_t u = 1; u <= W_; u++) half_[u] = (tide_[c][u] + tide_[h][u]) >> 1;
-    rule(y - 1, mid_, half_ + 1);
+    rule(y - 1, mid_);
   }
   PFCanvas::present();
 }
