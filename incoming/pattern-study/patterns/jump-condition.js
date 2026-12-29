@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Jump Condition
 // Family:  slosh
-// Idea:    Two lights are shut in a tank the size of the panel and the tank is tipped, first one way and then another. The pale one is heavy and falls to the low side. The green one is as much lighter than nothing and climbs to the high side. Light on the move piles up behind a front, a front has a sharp face and a long soft back, and when the tank tips again the two lights go through each other
+// Idea:    Two lights are shut in a tank the size of the panel and the tank is tipped, first one way and then another. The red one is heavy and falls to the low side. The teal one is as much lighter than nothing and climbs to the high side. Light on the move piles up behind a front, a front has a sharp face and a long soft back, and when the tank tips again the two lights go through each other
 // Author:  patternflow-lab
 // Date:    2026-12-29
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -18,18 +18,18 @@
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, GW = 32, GH = 64, M = GW * GH, STEP = 33333; // a cell is two LEDs by two, and there are thirty steps a second
-const LOW = [0, 0, 0, 0], HIGH = [256, 1536, 256, 256];
+const LOW = [0, 0, 0, 0], HIGH = [256, 1536, 256, 256], HASTE = [5, 16, 6, 4]; // a knob is followed no faster than this in a step, so that a hand in a hurry does not make the panel flicker
 const ONE = 512, FULL = 32767, SOUND = 369, PRESS = 133, TOP = 1024; // the light in a cell when it is spread evenly and the most a cell takes, how fast a ripple goes and that times itself, and how fast light may go, 1024 for an LED in a step
 const PULL = 3010, WRING = 29200, UNDER = 160, OVER = 256; // how hard the tank pulls, how far round the pull goes from its top to its foot, 65536 to a turn, and how far below and above even the picture goes, 64 to a doubling
-const LEAN = [0, 70, 130, 220, 350, 540, 800], REED = 5, EDGE = 5, COUNT = 1430; // how far a row slides for each row further from the middle, 256 to an LED, how much of the tank a rib gathers in, how bright a front is, and how close the fringes get
-const PALE = [0, 0, 0, 30, 4, 8, 118, 20, 26, 236, 78, 52, 255, 170, 130, 255, 244, 226], GREEN = [0, 0, 0, 0, 12, 14, 0, 48, 50, 0, 126, 116, 80, 215, 180, 230, 255, 235]; // from no light to the most there is
+const LEAN = [0, 70, 130, 220, 350, 540, 800], REED = 5, EDGE = 5, COUNT = 1430, WAIT = 105; // how far a row slides for each row further from the middle, 256 to an LED, how much of the tank a rib gathers in, how bright a front is, how close the fringes get, and for how many steps after a tap they stay away
+const RED = [0, 0, 0, 30, 4, 8, 118, 20, 26, 236, 78, 52, 255, 170, 130, 255, 244, 226], TEAL = [0, 0, 0, 0, 12, 14, 0, 48, 50, 0, 126, 116, 80, 215, 180, 230, 255, 235]; // from no light to the most there is
 const { floor, min, max, abs, clz32 } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const pick = (stops, at) => { const i = min(stops.length - 2, at >> 8); return stops[i] + (((stops[i + 1] - stops[i]) * (at - i * 256)) >> 8); };
 const wave = (s, a) => { const i = (a >> 8) & 255, z = s.sine[i]; return z + (((s.sine[(i + 1) & 255] - z) * (a & 255)) >> 8); }; // 16384 for one
 export function setup(params) {
   const ints = (n) => new Int32Array(n), bytes = (n) => new Uint8Array(n), gas = () => ({ h: ints(M), u: ints(M), v: ints(M), see: bytes(M), lit: bytes(M) });
-  const s = params.st = { sine: ints(256), lg: ints(64), tone: bytes(1024), pale: bytes(768), green: bytes(768), pair: [gas(), gas()], k: ints(4), want: ints(4), cut: -1, first: 1, us: 0, gx: 0, gy: 0, n: 0, side: 0, up: 65, lean: floor(Math.random() * 4294967296) & 65535, held: 0 };
+  const s = params.st = { sine: ints(256), lg: ints(64), tone: bytes(1024), red: bytes(768), teal: bytes(768), pair: [gas(), gas()], k: ints(4), want: ints(4), cut: -1, calm: 256, wait: 0, first: 1, us: 0, gx: 0, gy: 0, n: 0, side: 0, up: 65, lean: floor(Math.random() * 4294967296) & 65535, held: 0 };
   for (let g = 0; g < 2; g++) { // it opens with the lights already heaped in two corners and on their way out of them
     const deep = (i) => { const w = g ? 94 - 2 * (i % GW) - (i >> 6) : 2 * (i % GW) + (i >> 6) + 1; return w * w * w; };
     let all = 0;
@@ -49,15 +49,16 @@ export function setup(params) {
   }
   for (let i = 0; i < 1024; i++) s.tone[i] = clip((((i - 576 + UNDER) * 255) / (UNDER + OVER)) | 0, 0, 255);
 }
-/** The colours, with K4's dark lines across them. */
-function paint(s, k) {
-  const turn = 240 + ((k * COUNT) >> 8), bite = clip((k - 16) * 14, 0, 256);
-  s.cut = k;
+const tint = ({ k, calm }) => (k[0] * 512 + k[3]) * 512 + calm;
+/** The colours, with K4's dark lines across them. The lines lift while a tap or a hand in a hurry has the light rushing about, for they would flicker, and there are fewer of them across bare fronts. */
+function paint(s) {
+  const k = s.k[3], turn = 240 + ((k * COUNT * (256 - ((s.k[0] * 3) >> 2))) >> 16), bite = (clip((k - 16) * 14, 0, 256) * s.calm) >> 8;
+  s.cut = tint(s);
   for (let i = 0; i < 256; i++) {
     const at = i * 5, f = at & 255, left = 256 - ((bite * (16384 + wave(s, 16384 + i * turn))) >> 15);
     for (let z = 0; z < 3; z++) {
       const j = (at >> 8) * 3 + z;
-      s.pale[i * 3 + z] = ((PALE[j] + (((PALE[j + 3] - PALE[j]) * f) >> 8)) * left) >> 8, s.green[i * 3 + z] = ((GREEN[j] + (((GREEN[j + 3] - GREEN[j]) * f) >> 8)) * left) >> 8;
+      s.red[i * 3 + z] = ((RED[j] + (((RED[j + 3] - RED[j]) * f) >> 8)) * left) >> 8, s.teal[i * 3 + z] = ((TEAL[j] + (((TEAL[j + 3] - TEAL[j]) * f) >> 8)) * left) >> 8;
     }
   }
 }
@@ -86,9 +87,16 @@ function run(h, u, v, o, n, st) {
 }
 function step(s) {
   const { k, want, pair } = s;
-  for (let i = 0; i < 4; i++) k[i] += clip(want[i] - k[i], -48, 48);
+  let hands = 0; // how many of the first three are being turned, for they share the haste
+  for (let i = 0; i < 3; i++) if (want[i] !== k[i]) hands++;
+  for (let i = 0; i < 4; i++) {
+    const most = i < 3 && hands > 1 ? floor(HASTE[i] / hands) : HASTE[i], by = clip(want[i] - k[i], -most, most);
+    k[i] += by;
+    if (i < 3 && abs(by) * 8 >= most * 7) s.wait = max(s.wait, 12);
+  }
   s.n = (s.n + 1) & 65535, s.side = (s.side + 1) % 234, s.up = (s.up + 1) % 374, s.lean = (s.lean + 33) & 65535;
   if (s.held) s.held--;
+  if (s.wait) s.wait--, s.calm = max(0, s.calm - 32); else s.calm = min(256, s.calm + 4);
   const pull = s.held ? 0 : PULL, way = 8192 + (wave(s, s.lean) >> 3);
   const tx = ((s.side < 117 ? 1 : -1) * pull * wave(s, way + 16384)) >> 14, ty = ((s.up < 187 ? 1 : -1) * pull * wave(s, way)) >> 14;
   s.gx += ((tx - s.gx) * 18) >> 8, s.gy += ((ty - s.gy) * 18) >> 8;
@@ -114,10 +122,10 @@ export function update(dt, input, params) {
   for (let i = 0; i < 4; i++) { s.want[i] = clip(floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]); if (s.first) k[i] = s.want[i]; }
   if (s.first) for (let i = 0; i < 24; i++) step(s);
   s.first = 0;
-  if (input && input.btnPressed && input.btnPressed[0]) s.held = 45;
+  if (input && input.btnPressed && input.btnPressed[0]) s.held = 45, s.wait = WAIT;
   s.us += clip(floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.us >= STEP) s.us -= STEP, step(s);
-  if (k[3] !== s.cut) paint(s, k[3]);
+  if (tint(s) !== s.cut) paint(s);
   const keen = min(256, k[0] * 3); // the fronts are all there by a third of the way, and the light between them goes last
   for (const { h, see, lit } of s.pair) {
     for (let i = 0; i < M; i++) { const v = h[i], e = 31 - clz32(v); see[i] = tone[e * 64 + lg[((v << (15 - e)) >> 9) & 63]]; }
@@ -128,7 +136,7 @@ export function update(dt, input, params) {
   }
 }
 export function draw(display, params) {
-  const s = params.st, a = s.pair[0].lit, b = s.pair[1].lit, { pale, green, k } = s, lean = pick(LEAN, k[1]);
+  const s = params.st, a = s.pair[0].lit, b = s.pair[1].lit, { red, teal, k } = s, lean = pick(LEAN, k[1]);
   for (let y = 0; y < H; y++) {
     const r = y >> 1, slid = 1280 + (((2 * y - 127) * lean) >> 9), to = clip(r + (y & 1 ? 1 : -1), 0, GH - 1);
     for (let at = 0; at < W; at++) {
@@ -136,7 +144,7 @@ export function draw(display, params) {
       const c = x >> 1, d = clip(c + (x & 1 ? 1 : -1), 0, GW - 1);
       const i = r * GW + c, j = to * GW + c, l = r * GW + d, m = to * GW + d;
       const p = ((9 * a[i] + 3 * a[j] + 3 * a[l] + a[m]) >> 4) * 3, q = ((9 * b[i] + 3 * b[j] + 3 * b[l] + b[m]) >> 4) * 3;
-      display.setPixel(at, y, min(255, pale[p] + green[q]), min(255, pale[p + 1] + green[q + 1]), min(255, pale[p + 2] + green[q + 2]));
+      display.setPixel(at, y, min(255, red[p] + teal[q]), min(255, red[p + 1] + teal[q + 1]), min(255, red[p + 2] + teal[q + 2]));
     }
   }
 }

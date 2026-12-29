@@ -8,6 +8,15 @@
 // writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
+//
+// Cost. A step comes thirty times a second. It takes both lights through 2048
+// cells, first across the tank and then down it, a whole row at a time and with
+// no branch, and each cell costs one division each way. The drawing is about a
+// third of a frame. That is estimated at 11.4 ms on the board, from the time a
+// PC takes.
+//
+// Only the knobs are floats, and libm is never called. The lights are 24 KB, the
+// walls between their cells 3 KB and the tables 4 KB.
 
 #pragma once
 #include <Arduino.h>
@@ -26,11 +35,11 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, GW = 32, GH = 64, M_ = GW * GH, STEP = 33333;  // a cell is two LEDs by two, and there are thirty steps a second
-constexpr int32_t LOW_[4] = {0, 0, 0, 0}, HIGH_[4] = {256, 1536, 256, 256};
+constexpr int32_t LOW_[4] = {0, 0, 0, 0}, HIGH_[4] = {256, 1536, 256, 256}, HASTE[4] = {5, 16, 6, 4};  // a knob is followed no faster than HASTE in a step, so that a hand in a hurry does not make the panel flicker
 constexpr int32_t ONE = 512, FULL = 32767, SOUND = 369, PRESS = 133, TOP = 1024;  // the light in a cell when it is spread evenly and the most a cell takes, how fast a ripple goes and that times itself, and how fast light may go, 1024 for an LED in a step
 constexpr int32_t PULL = 3010, WRING = 29200, UNDER = 160, OVER = 256;  // how hard the tank pulls, how far round the pull goes from its top to its foot, 65536 to a turn, and how far below and above even the picture goes, 64 to a doubling
-constexpr int32_t LEAN[7] = {0, 70, 130, 220, 350, 540, 800}, REED = 5, EDGE = 5, COUNT = 1430;  // how far a row slides for each row further from the middle, 256 to an LED, how much of the tank a rib gathers in, how bright a front is, and how close the fringes get
-constexpr int32_t PALE[18] = {0, 0, 0, 30, 4, 8, 118, 20, 26, 236, 78, 52, 255, 170, 130, 255, 244, 226}, GREEN[18] = {0, 0, 0, 0, 12, 14, 0, 48, 50, 0, 126, 116, 80, 215, 180, 230, 255, 235};  // from no light to the most there is
+constexpr int32_t LEAN[7] = {0, 70, 130, 220, 350, 540, 800}, REED = 5, EDGE = 5, COUNT = 1430, WAIT = 105;  // how far a row slides for each row further from the middle, 256 to an LED, how much of the tank a rib gathers in, how bright a front is, how close the fringes get, and for how many steps after a tap they stay away
+constexpr int32_t RED[18] = {0, 0, 0, 30, 4, 8, 118, 20, 26, 236, 78, 52, 255, 170, 130, 255, 244, 226}, TEAL[18] = {0, 0, 0, 0, 12, 14, 0, 48, 50, 0, 126, 116, 80, 215, 180, 230, 255, 235};  // from no light to the most there is
 
 float frontsK = 0.0f, leanK = 2.0f, reedsK = 0.0f, fringesK = 0.06f;  // where the Lab opens them
 
@@ -41,10 +50,10 @@ static Gas pair_[2];
 static Side near_[2], beyond_;
 static Flow flow_[2];
 static int16_t sine[256];
-static uint32_t pale[256], green[256];  // red, green and blue, ten bits apart
+static uint32_t red[256], teal[256];  // three colours to a number, ten bits apart
 static uint8_t lg[64], tone[1024];
 static int32_t now_[4];
-static int32_t cut_, us_, gx_, gy_, n_, side_, up_, lean_, held_;
+static int32_t cut_, calm_, wait_, us_, gx_, gy_, n_, side_, up_, lean_, held_;
 static bool first = true;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -55,7 +64,7 @@ static inline int32_t pick(const int32_t* stops, int32_t last, int32_t at) { con
 static inline int32_t wave(int32_t a) { const int32_t i = (a >> 8) & 255, z = sine[i]; return z + (((sine[(i + 1) & 255] - z) * (a & 255)) >> 8); }  // 16384 for one
 
 void setup() {
-  cut_ = -1, us_ = 0, gx_ = 0, gy_ = 0, n_ = 0, side_ = 0, up_ = 65, held_ = 0, first = true;
+  cut_ = -1, calm_ = 256, wait_ = 0, us_ = 0, gx_ = 0, gy_ = 0, n_ = 0, side_ = 0, up_ = 65, held_ = 0, first = true;
   lean_ = (int32_t)(esp_random() & 65535u);
   for (int32_t g = 0; g < 2; g++) {  // it opens with the lights already heaped in two corners and on their way out of them
     const auto deep = [g](int32_t i) { const int32_t w = g ? 94 - 2 * (i % GW) - (i >> 6) : 2 * (i % GW) + (i >> 6) + 1; return w * w * w; };
@@ -79,16 +88,17 @@ void setup() {
   for (int32_t i = 0; i < 1024; i++) tone[i] = (uint8_t)clip(((i - 576 + UNDER) * 255) / (UNDER + OVER), 0, 255);
 }
 
-// The colours, with K4's dark lines across them
-static void paint(int32_t k) {
-  const int32_t turn = 240 + ((k * COUNT) >> 8), bite = clip((k - 16) * 14, 0, 256);
-  cut_ = k;
+static inline int32_t tint() { return (now_[0] * 512 + now_[3]) * 512 + calm_; }
+// The colours, with K4's dark lines across them. The lines lift while a tap or a hand in a hurry has the light rushing about, for they would flicker, and there are fewer of them across bare fronts
+static void paint() {
+  const int32_t k = now_[3], turn = 240 + ((k * COUNT * (256 - ((now_[0] * 3) >> 2))) >> 16), bite = (clip((k - 16) * 14, 0, 256) * calm_) >> 8;
+  cut_ = tint();
   for (int32_t i = 0; i < 256; i++) {
     const int32_t at = i * 5, f = at & 255, left = 256 - ((bite * (16384 + wave(16384 + i * turn))) >> 15);
-    pale[i] = green[i] = 0;
+    red[i] = teal[i] = 0;
     for (int32_t z = 0; z < 3; z++) {
       const int32_t j = (at >> 8) * 3 + z;
-      pale[i] |= (uint32_t)(((PALE[j] + (((PALE[j + 3] - PALE[j]) * f) >> 8)) * left) >> 8) << (z * 10), green[i] |= (uint32_t)(((GREEN[j] + (((GREEN[j + 3] - GREEN[j]) * f) >> 8)) * left) >> 8) << (z * 10);
+      red[i] |= (uint32_t)(((RED[j] + (((RED[j + 3] - RED[j]) * f) >> 8)) * left) >> 8) << (z * 10), teal[i] |= (uint32_t)(((TEAL[j] + (((TEAL[j + 3] - TEAL[j]) * f) >> 8)) * left) >> 8) << (z * 10);
     }
   }
 }
@@ -162,9 +172,17 @@ static int32_t urge(const int16_t* __restrict h, int16_t* __restrict u, int16_t*
 }
 
 static void step(const int32_t* want) {
-  for (int32_t i = 0; i < 4; i++) now_[i] += clip(want[i] - now_[i], -48, 48);
+  int32_t hands = 0;  // how many of the first three are being turned, for they share the haste
+  for (int32_t i = 0; i < 3; i++) if (want[i] != now_[i]) hands++;
+  for (int32_t i = 0; i < 4; i++) {
+    const int32_t limit = i < 3 && hands > 1 ? HASTE[i] / hands : HASTE[i], by = clip(want[i] - now_[i], -limit, limit);
+    now_[i] += by;
+    if (i < 3 && size(by) * 8 >= limit * 7) wait_ = most(wait_, 12);
+  }
   n_ = (n_ + 1) & 65535, side_ = (side_ + 1) % 234, up_ = (up_ + 1) % 374, lean_ = (lean_ + 33) & 65535;
   if (held_) held_--;
+  if (wait_) wait_--, calm_ = most(0, calm_ - 32);
+  else calm_ = least(256, calm_ + 4);
   const int32_t pull = held_ ? 0 : PULL, way = 8192 + (wave(lean_) >> 3);
   const int32_t tx = ((side_ < 117 ? 1 : -1) * pull * wave(way + 16384)) >> 14, ty = ((up_ < 187 ? 1 : -1) * pull * wave(way)) >> 14;
   gx_ += ((tx - gx_) * 18) >> 8, gy_ += ((ty - gy_) * 18) >> 8;
@@ -194,10 +212,10 @@ void update(float dt, const InputFrame& input) {
   }
   if (first) for (int32_t i = 0; i < 24; i++) step(want);
   first = false;
-  if (input.btnPressed[0]) held_ = 45;
+  if (input.btnPressed[0]) held_ = 45, wait_ = WAIT;
   us_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   while (us_ >= STEP) us_ -= STEP, step(want);
-  if (now_[3] != cut_) paint(now_[3]);
+  if (tint() != cut_) paint();
 }
 
 static void look(const int16_t* __restrict h, uint8_t* __restrict see) {
@@ -242,7 +260,7 @@ void draw() {
     }
     for (int32_t at = 0; at < W_; at++) {
       const int32_t t = (slid + rib[at]) & 127, x = t < W_ ? t : 127 - t;  // what slides out at one side comes back in, as if off a mirror
-      const uint32_t all = pale[line[0][x]] + green[line[1][x]], over = all & 0x10040100u, c = all | (over - (over >> 8));
+      const uint32_t all = red[line[0][x]] + teal[line[1][x]], over = all & 0x10040100u, c = all | (over - (over >> 8));
       PFCanvas::setPixel(at, y, (uint8_t)c, (uint8_t)(c >> 10), (uint8_t)(c >> 20));
     }
   }
