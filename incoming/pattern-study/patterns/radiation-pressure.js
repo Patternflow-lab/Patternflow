@@ -15,7 +15,7 @@ const W = 64, H = 128, N = 7, SLITS = 8, HOPS = 4, DEEP = 6, OUT = 40, STEP = 8,
 const WIDE = 1792; // 256 to an LED, how wide the light of a lamp is
 const GIRTH = [4080, 3180, 2560, 2050, 1640, 1230, 900], FLATS = [9, 8, 7, 7, 6, 5, 5], SPIN = [-9, 14, -21, 17, 26, -31, 37];
 const LOW = [0, 0, -256, 15], HIGH = [256, 512, 256, 256];
-const INKS = [[[0, 0, 0], [0, 44, 52], [0, 165, 70], [120, 240, 10], [235, 255, 130], [255, 250, 240]], [[0, 0, 0], [8, 10, 85], [10, 40, 225], [50, 140, 255], [175, 220, 255], [255, 250, 240]]];
+const INKS = [[[0, 0, 0], [66, 17, 0], [198, 70, 0], [255, 160, 14], [255, 228, 134], [255, 250, 240]], [[0, 0, 0], [2, 20, 70], [0, 88, 195], [18, 176, 240], [172, 234, 252], [255, 250, 240]]]; // one lamp is amber and the other blue, and where both get to it is nearly white
 const { min, max, abs } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const roll = (s, n) => { s.dice ^= s.dice << 13, s.dice ^= s.dice >>> 17, s.dice ^= s.dice << 5; return (s.dice >>> 8) % n; };
@@ -142,7 +142,7 @@ function bump(s) { // they are hard and do not lie over one another
 }
 export function setup(params) {
   const ints = (n) => new Int32Array(n), path = () => ({ n: 0, hop: Array.from({ length: HOPS }, () => ({ x: 0, y: 0, X: 0, Y: 0, a: 0, t: 0, id: -1, hit: -1 })) });
-  const s = params.st = { x: ints(N), y: ints(N), vx: ints(N), vy: ints(N), fx: ints(N), fy: ints(N), r: ints(N), spin: ints(N), sine: ints(4096), arc: ints(1025), ink: ints(1024), one: ints(W * H), two: ints(W * H), k: ints(4), path: Array.from({ length: 2 + DEEP }, path), lamp: [0, 1].map(() => ({ aim: 0, x: 0, y: 0, since: 0, gone: 0, seen: 0 })), tick: 0, big: 256, slit: 0, flat: 0, open: 0, next: 0, tubes: 0, dice: Math.floor(Math.random() * 4294967296) | 1 };
+  const s = params.st = { x: ints(N), y: ints(N), vx: ints(N), vy: ints(N), fx: ints(N), fy: ints(N), r: ints(N), spin: ints(N), sine: ints(4096), arc: ints(1025), ink: ints(1024), one: ints(W * H), two: ints(W * H), k: ints(4), path: Array.from({ length: 2 + DEEP }, path), lamp: [0, 1].map(() => ({ aim: 0, x: 0, y: 0, since: 0, gone: 0, seen: 0 })), tick: 0, big: 256, slit: 0, flat: 0, open: 0, gain: 256, next: 0, tubes: 0, dice: Math.floor(Math.random() * 4294967296) | 1 };
   for (let i = 0; i < 2048; i++) {
     const p = (i * (2048 - i)) >> 7;
     s.sine[i] = (262144 * p / (163840 - 4 * p)) | 0, s.sine[i + 2048] = -s.sine[i];
@@ -161,7 +161,7 @@ export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06], { x, y, vx, vy, fx, fy, r } = s;
   for (let i = 0; i < 4; i++) s.k[i] = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]);
-  s.slit = s.k[0], s.flat = 256 - (s.k[1] >> 1), s.big = 256 + (s.k[2] < 0 ? (s.k[2] * 190) >> 8 : (s.k[2] * 110) >> 8), s.open = (s.k[3] - 15) * 960;
+  s.slit = s.k[0], s.flat = (512 - s.k[1]) * 215 >> 9, s.big = 256 + (s.k[2] < 0 ? (s.k[2] * 190) >> 8 : (s.k[2] * 110) >> 8), s.open = (s.k[3] - 15) * 800, s.gain = 256 + (s.k[3] - 15) * 4;
   for (let i = 0; i < N; i++) r[i] = girth(s, i);
   if (input && input.btnPressed && input.btnPressed[2]) strike(s, s.lamp[s.next]), s.next ^= 1;
   s.tick += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
@@ -204,7 +204,7 @@ export function draw(display, params) {
     trace(s, l, p, c - half), trace(s, l, q, c + half);
     between(s, l, p, q, c - half, c + half, 0, 0, n ? two : one);
   }
-  const at = (v) => (v < 2048 ? v >> 3 : min(511, 256 + (((v - 2048) / 120) | 0)));
+  const at = (n) => { const v = min(65535, (n * s.gain) >> 8); return v < 2048 ? v >> 3 : min(511, 256 + (((v - 2048) / 120) | 0)); };
   for (let y = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, o++) {
     const a = ink[at(one[o])], b = ink[512 + at(two[o])];
     display.setPixel(x, y, min(255, (a >> 16) + (b >> 16)), min(255, ((a >> 8) & 255) + ((b >> 8) & 255)), min(255, (a & 255) + (b & 255)));
