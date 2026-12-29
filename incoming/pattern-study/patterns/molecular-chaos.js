@@ -51,9 +51,9 @@ function pick(s) { // one run is picked and the others take after it, and from t
   on = (on / ALL) | 0;
   for (let i = 0; i < N; i++) s.v[i] -= on; // and as many go one way as the other
   for (let i = 0; i < N; i++) e += MASS[i] * (s.v[i] >> 9) * (s.v[i] >> 9);
-  const turns = Math.floor(s.x[0] / ONE) * ONE, now = max(1, root((e / ALL) | 0));
-  for (let i = 0; i < N; i++) g.x[i] = s.x[i] - turns, g.v[i] = (s.v[i] * SPEED / now) | 0, g.lean[i] = (128 + roll(s, 129)) * (roll(s, 2) ? 1 : -1);
-  g.base = ((at % (2 * SPAN)) + 2 * SPAN) % (2 * SPAN), g.tilt = (90 + roll(s, 110)) * (h.tilt > 0 ? -1 : 1), g.from = c, g.since = 0;
+  const turns = Math.floor(s.x[0] / ONE), now = max(1, root((e / ALL) | 0));
+  for (let i = 0; i < N; i++) g.x[i] = s.x[i] - turns * ONE, g.v[i] = (s.v[i] * SPEED / now) | 0, g.lean[i] = (128 + roll(s, 129)) * (roll(s, 2) ? 1 : -1);
+  g.base = ((at - turns * s.room) % SPAN + SPAN) % SPAN, g.tilt = (90 + roll(s, 110)) * (h.tilt > 0 ? -1 : 1), g.from = c, g.since = 0;
   if (again) g.tilt = h.tilt, g.lean.fill(0);
   s.held = again;
   s.now = g, s.was = h;
@@ -66,7 +66,7 @@ export function setup(params) {
     for (let c = 0; c < 3; c++) s.ink[z * 256 + i] = s.ink[z * 256 + i] * 256 + ((ramp[j][c] * (256 - f) + ramp[j + 1][c] * f) >> 8);
   }
   for (let i = 0; i < N; i++) s.now.x[i] = (((i * 256 + 50 + roll(s, 156)) * ONE) / (N * 256)) | 0, s.now.v[i] = (80000 + roll(s, 260000)) * (roll(s, 2) ? 1 : -1);
-  s.now.base = roll(s, 2 * SPAN), s.now.tilt = roll(s, 2) ? 1 : -1;
+  s.now.base = roll(s, SPAN), s.now.tilt = roll(s, 2) ? 1 : -1;
   pick(s), pick(s), s.now.since = 500000;
 }
 export function update(dt, input, params) {
