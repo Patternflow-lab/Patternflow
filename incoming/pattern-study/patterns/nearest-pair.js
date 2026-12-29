@@ -10,7 +10,7 @@
 // ===============================
 // @matrix 64x128
 // @knobs Ruler=-1..1, Join=0..3, Fill=-1..1, Tilt=0.1..1
-// Buttons: K1 tap throws every dot straight out to the edge at once, and the next one throws them all back across. A tap while they are in the air goes off once they have landed
+// Buttons: K1 tap throws every dot straight out to the edge in the frame it is pressed, and the next one throws them all back across. Until they have landed the boxes are a few long threads, and a tap while they are in the air turns them round
 //
 // Knob 1: how much of the panel stands. It opens in the middle, violet lying at the top and gold standing at the bottom. To the right the gold climbs in every box until all of it stands, and to the left the violet comes down until all of it lies
 // Knob 2: how many dots there are. All the way to the left there are five and two boxes round them, and most of the panel is black. To the right there is one dot more and then one more, and with each a box. It opens at twenty, two thirds of the way, and all the way to the right there are thirty and everything is in one box
@@ -33,7 +33,7 @@ const met = (s, i, x, y, n) => { for (let j = 0; j < n; j++) if (j !== i && abs(
 const flown = (s, m) => m * 7 < s.n - 2; // one dot in seven or so has a push, three at most
 const edge = (x, y) => x < 1 || y < 1 || x > W - 2 || y > H - 2;
 export function setup(params) {
-  const ints = (n) => new Int32Array(n), s = params.st = { x: ints(N), y: ints(N), thrown: ints(N), who: ints(PUSHES), vx: ints(PUSHES), vy: ints(PUSHES), ax: ints(PUSHES), ay: ints(PUSHES), k: ints(4), box: ints(MOST * 4), live: ints(N), pair: ints(MOST * 2), to: ints(MOST), has: ints(MOST), made: N, cut: ALL, rest: 0, turn: 0, hold: 0, want: 0, lean: 0, still: 0, loose: 0, ink: ints(512), on: new Uint8Array(W * H), flat: ints(MOST), n: 0, ask: 0, hush: 0, tick: 0, out: 0, dice: Math.floor(Math.random() * 4294967296) | 1 };
+  const ints = (n) => new Int32Array(n), s = params.st = { x: ints(N), y: ints(N), thrown: ints(N), who: ints(PUSHES), vx: ints(PUSHES), vy: ints(PUSHES), ax: ints(PUSHES), ay: ints(PUSHES), k: ints(4), box: ints(MOST * 4), live: ints(N), pair: ints(MOST * 2), to: ints(MOST), has: ints(MOST), made: N, cut: ALL, rest: 0, turn: 0, hold: 0, want: 0, lean: 0, still: 0, loose: 0, ink: ints(512), on: new Uint8Array(W * H), flat: ints(MOST), n: 0, burst: 0, hush: 0, tick: 0, out: 0, dice: Math.floor(Math.random() * 4294967296) | 1 };
   for (let i = 0; i < 512; i++) {
     const of = i < 256 ? VIOLET : GOLD, j = ((i & 255) >> 6) * 3, f = i & 63;
     for (let z = 0; z < 3; z++) s.ink[i] = s.ink[i] * 256 + ((of[j + z] * (64 - f) + of[j + 3 + z] * f) >> 6);
@@ -56,12 +56,11 @@ export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, { x, y, thrown } = s, kv = (input && input.knobValues) || [0, 2, 0, 0.1];
   for (let i = 0; i < 4; i++) s.k[i] = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]);
-  if (input && input.btnPressed && input.btnPressed[0]) s.ask = 1;
-  if (s.ask && !s.hush && !thrown.some((q) => q)) { // a tap made while the dots are in the air goes off once they have landed
-    s.ask = 0, s.out = s.out ? 0 : 1;
+  if (input && input.btnPressed && input.btnPressed[0]) {
+    s.out = s.out ? 0 : 1, s.burst = 1;
     for (let i = 0; i < s.n; i++) {
-      const u = 2 * x[i] - W + 1, v = 2 * y[i] - H + 1, way = 2 * abs(u) > abs(v) ? (u > 0 ? 1 : 3) : v > 0 ? 2 : 4; // the edge it is nearest to
-      thrown[i] = s.out ? way : ((way + 1) & 3) + 1;
+      const u = 2 * x[i] - W + 1, v = 2 * y[i] - H + 1, way = thrown[i] ? ((thrown[i] + 1) & 3) + 1 : 2 * abs(u) > abs(v) ? (u > 0 ? 1 : 3) : v > 0 ? 2 : 4; // the edge it is nearest to, and one still in the air turns round
+      thrown[i] = s.out || thrown[i] ? way : ((way + 1) & 3) + 1;
     }
   }
   const n = pick(DOTS, s.k[1]), loose = pick(LOOSE, s.k[1]);
@@ -84,7 +83,7 @@ export function update(dt, input, params) {
     if (s.hush) s.hush--;
     for (let i = 0; i < s.n; i++) if (thrown[i]) {
       const w = thrown[i], u = x[i] + (w === 1 ? 1 : w === 3 ? -1 : 0), v = y[i] + (w === 2 ? 1 : w === 4 ? -1 : 0);
-      if (edge(u, v) || met(s, i, u, v, s.n) >= 0) { thrown[i] = 0; if (!thrown.some((q) => q)) s.cut = ALL, s.rest = 0, s.hush = 2 * REST + max(0, s.k[2]); } else x[i] = u, y[i] = v;
+      if (edge(u, v) || met(s, i, u, v, s.n) >= 0) { thrown[i] = 0; if (!thrown.some((q) => q)) s.cut = ALL, s.rest = 0; } else x[i] = u, y[i] = v;
     }
     for (let m = 0; m < PUSHES && flown(s, m); m++) {
       if ((s.ax[m] += abs(s.vx[m])) >= LED) s.ax[m] -= LED, push(s, m, sign(s.vx[m]), 0);
@@ -119,7 +118,7 @@ const join = (s) => { // the boxes that came apart are gone, and of what is left
 };
 const under = (a, b) => (a >= 0 ? (a / b) | 0 : -(((b - 1 - a) / b) | 0)); // divided and rounded down
 export function draw(display, params) {
-  const s = params.st, { box, on, k, ink, flat } = s, air = s.thrown.some((q) => q); // whether a tap still has a dot in the air
+  const s = params.st, { box, on, k, ink, flat } = s, fly = s.thrown.some((q) => q); // whether a tap still has a dot in the air
   if (s.want !== s.lean && !s.still) s.lean = s.want, s.still = REST;
   let long = 256;
   while (long * long < 65536 + s.lean * s.lean) long++;
@@ -129,11 +128,13 @@ export function draw(display, params) {
     box[o] = u - 12, box[o + 1] = u + 12, box[o + 2] = v - 12, box[o + 3] = v + 12;
   }
   if (s.turn && !s.hold) s.hold = REST, s.cut = ALL, s.rest = 0;
-  if (s.cut && !s.rest && (s.turn || !air)) join(s);
-  else for (let i = N; i < s.made; i++) span(s, i, s.pair[i * 2], s.pair[i * 2 + 1]); // the boxes there are go along with what is in them
+  if (s.cut && !s.rest && (s.turn || (!fly && !(s.burst && s.hush)))) {
+    join(s);
+    if (!fly && s.burst) s.burst = 0, s.hush = 2 * REST; // and what a tap pulled apart is tied again once every dot has landed
+  } else for (let i = N; i < s.made; i++) span(s, i, s.pair[i * 2], s.pair[i * 2 + 1]); // the boxes there are go along with what is in them
   on.fill(255);
   for (let i = s.made - 1, held = 0; i >= N; i--) { // a box is always made after the ones inside it, so the last goes on first
-    if (air && held & s.has[i]) continue; // and until the dots land, only the outermost ones are strung
+    if (s.burst && held & s.has[i]) continue; // and after a tap, until they are tied again, only the outermost ones are strung
     held |= s.has[i];
     const o = i * 4, l = box[o] * 32, r = box[o + 1] * 32 + 31, t = box[o + 2] * 32, m = box[o + 3] * 32 + 31;
     const top = max(0, 64 + under(t * a - r * b, 65536)), low = min(H - 1, 65 + under(m * a - l * b, 65536));
@@ -150,14 +151,14 @@ export function draw(display, params) {
     const dx = abs(u) > abs(v) ? sign(u) : 0, dy = dx ? 0 : sign(v);
     for (let q = 0, x = s.x[i], y = s.y[i]; q < (dx || dy ? 5 : 1) && x >= 0 && y >= 0 && x < W && y < H; q++, x -= dx, y -= dy) on[y * W + x] = 254;
   }
-  const spare = max(0, -k[2]), few = ((spare * (128 + spare)) / 192) | 0, out = few & 255, more = max(0, k[2]), full = 1024 - more, fall = 176 - ((more * 60) >> 8); // over a whole plane the light is spread thinner and falls less from one end to the other
+  const spare = max(0, -k[2]), few = ((spare * (128 + spare)) / 192) | 0, out = few & 255, more = s.burst ? 0 : max(0, k[2]), full = 1024 - more, fall = 176 - ((more * 60) >> 8); // over a whole plane the light is spread thinner and falls less from one end to the other
   const up = (k[0] * 683) >> 8; // how far K1 has every line up, in eighths of an LED
   for (let y = 0, at = 0; y < H; y++) for (let x = 0; x < W; x++, at++) {
     const i = on[at], u = (x - 32) * a - (y - 64) * b, v = (y - 64) * a + (x - 32) * b;
     let c = i === 254 ? 0xffffff : 0;
     if (i < 254) {
       const o = i * 4, w = box[o + 1] - box[o] + 1, h = box[o + 3] - box[o + 2] + 1, line = max(box[o + 2], flat[i] - up), wide = v >> 5 < line, area = (w * h) >> 6;
-      const apart = area < 724 && s.lean < 80 ? 1 : area < 4096 ? 2 : 3, gap = 8 + apart + (few >> 8), p = wide ? v : u, m = p & ((1 << gap) - 1), edge = 256 + (more << apart) - m; // a thread every two, four or eight LEDs, and never every two on the slant
+      const apart = s.burst || area >= 4096 ? 3 : area < 724 && s.lean < 80 ? 1 : 2, gap = 8 + apart + (few >> 8), p = wide ? v : u, m = p & ((1 << gap) - 1), edge = 256 + (more << apart) - m; // a thread every two, four or eight LEDs, never every two on the slant, and every eight after a tap
       if (m < 256 || edge > 0) {
         let lit = ((255 - (((wide ? ((u >> 5) - box[o]) * fall / w : ((v >> 5) - line) * fall / (box[o + 3] - line + 1))) | 0)) * full) >> 10; // the light comes in from the left or from the top
         if (m >= 256 && edge < 256) lit = (lit * edge) >> 8; // the thread gets thicker bit by bit

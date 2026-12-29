@@ -10,7 +10,7 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Thirty dots make at most 29 boxes, and which two lie nearest is only
-// asked again after a strike, a tap or a turn of K2 or K4. In every other frame
+// asked again after a strike, a tap or a turn of K2. In every other frame
 // the boxes there are take their edges from the dots in them. Each box is laid
 // into one byte an LED, a row at a time, the last one made first, so that an LED
 // is coloured once however many boxes it lies in. The frame the boxes stand in is
@@ -46,7 +46,7 @@ constexpr float FROM[4] = {-1.0f, 0.0f, -1.0f, 0.1f}, TO[4] = {1.0f, 3.0f, 1.0f,
 float rulerK = 0.0f, joinK = 2.0f, fillK = 0.0f, tiltK = 0.1f;  // where the Lab opens them
 
 static int32_t x_[N], y_[N], thrown[N], who[PUSHES], vx[PUSHES], vy[PUSHES], ax[PUSHES], ay[PUSHES], k_[4], box[MOST * 4], live[N], pair[MOST * 2], to_[MOST], has[MOST], flat[MOST];
-static int32_t made, cut, rest_, turn_, hold, dots, loose, tick_, out_, want, lean, still, ask, hush;
+static int32_t made, cut, rest_, turn_, hold, dots, loose, tick_, out_, want, lean, still, burst, hush;
 static uint32_t ink[512], dice;
 static uint8_t on_[W_ * H_];
 
@@ -88,7 +88,7 @@ void setup() {
     vx[m] = roll(2) ? VX[m] : -VX[m];
     vy[m] = roll(2) ? VY[m] : -VY[m];
   }
-  made = N, cut = ALL, rest_ = 0, turn_ = 0, hold = 0, dots = 0, loose = 0, tick_ = 0, out_ = 0, want = 0, lean = 0, still = 0, ask = 0, hush = 0;
+  made = N, cut = ALL, rest_ = 0, turn_ = 0, hold = 0, dots = 0, loose = 0, tick_ = 0, out_ = 0, want = 0, lean = 0, still = 0, burst = 0, hush = 0;
 }
 
 static void push(int32_t m, int32_t dx, int32_t dy) {  // the dot that has the push goes on by one LED, or strikes another and stops
@@ -109,12 +109,11 @@ void update(float dt, const InputFrame& input) {
     PFParams::apply(input, i, knob[i], FROM[i], TO[i], (TO[i] - FROM[i]) / 48.0f);
     k_[i] = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), LOW_[i], HIGH_[i]);
   }
-  if (input.btnPressed[0]) ask = 1;
-  if (ask && !hush && !flung()) {  // a tap made while the dots are in the air goes off once they have landed
-    ask = 0, out_ = out_ ? 0 : 1;
+  if (input.btnPressed[0]) {
+    out_ = out_ ? 0 : 1, burst = 1;
     for (int32_t i = 0; i < dots; i++) {
-      const int32_t u = 2 * x_[i] - W_ + 1, v = 2 * y_[i] - H_ + 1, way = 2 * size(u) > size(v) ? (u > 0 ? 1 : 3) : v > 0 ? 2 : 4;  // the edge it is nearest to
-      thrown[i] = out_ ? way : ((way + 1) & 3) + 1;
+      const int32_t u = 2 * x_[i] - W_ + 1, v = 2 * y_[i] - H_ + 1, way = thrown[i] ? ((thrown[i] + 1) & 3) + 1 : 2 * size(u) > size(v) ? (u > 0 ? 1 : 3) : v > 0 ? 2 : 4;  // the edge it is nearest to, and one still in the air turns round
+      thrown[i] = out_ || thrown[i] ? way : ((way + 1) & 3) + 1;
     }
   }
   const int32_t n = pick(DOTS, k_[1]), l = pick(LOOSE, k_[1]);
@@ -137,7 +136,7 @@ void update(float dt, const InputFrame& input) {
     if (hush) hush--;
     for (int32_t i = 0; i < dots; i++) if (thrown[i]) {
       const int32_t w = thrown[i], u = x_[i] + (w == 1 ? 1 : w == 3 ? -1 : 0), v = y_[i] + (w == 2 ? 1 : w == 4 ? -1 : 0);
-      if (edge(u, v) || met(i, u, v, dots) >= 0) { thrown[i] = 0; if (!flung()) cut = ALL, rest_ = 0, hush = 2 * REST + most(0, k_[2]); } else x_[i] = u, y_[i] = v;
+      if (edge(u, v) || met(i, u, v, dots) >= 0) { thrown[i] = 0; if (!flung()) cut = ALL, rest_ = 0; } else x_[i] = u, y_[i] = v;
     }
     for (int32_t m = 0; m < PUSHES && flown(m); m++) {
       if ((ax[m] += size(vx[m])) >= LED) ax[m] -= LED, push(m, sign(vx[m]), 0);
@@ -184,7 +183,7 @@ static inline int32_t under(int32_t a, int32_t b) { return a >= 0 ? a / b : -((b
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const bool air = flung();
+  const bool fly = flung();
   if (want != lean && !still) lean = want, still = REST;
   int32_t len = 256, held = 0;
   while (len * len < 65536 + lean * lean) len++;
@@ -195,19 +194,21 @@ void draw() {
     o[0] = u - 12, o[1] = u + 12, o[2] = v - 12, o[3] = v + 12;
   }
   if (turn_ && !hold) hold = REST, cut = ALL, rest_ = 0;
-  if (cut && !rest_ && (turn_ || !air)) join();
-  else for (int32_t i = N; i < made; i++) span(i, pair[i * 2], pair[i * 2 + 1]);  // the boxes there are go along with what is in them
-  const int32_t spare = most(0, -k_[2]), few = (spare * (128 + spare)) / 192, out = few & 255, more = most(0, k_[2]), full = 1024 - more, fall = 176 - ((more * 60) >> 8);  // over a whole plane the light is spread thinner and falls less from one end to the other
+  if (cut && !rest_ && (turn_ || (!fly && !(burst && hush)))) {
+    join();
+    if (!fly && burst) burst = 0, hush = 2 * REST;  // and what a tap pulled apart is tied again once every dot has landed
+  } else for (int32_t i = N; i < made; i++) span(i, pair[i * 2], pair[i * 2 + 1]);  // the boxes there are go along with what is in them
+  const int32_t spare = most(0, -k_[2]), few = (spare * (128 + spare)) / 192, out = few & 255, more = burst ? 0 : most(0, k_[2]), full = 1024 - more, fall = 176 - ((more * 60) >> 8);  // over a whole plane the light is spread thinner and falls less from one end to the other
   const int32_t up = (k_[0] * 683) >> 8;  // how far K1 has every line up, in eighths of an LED
   struct Strung { int32_t left, across, line, down, edge, gap; };
   static Strung strung[MOST];
   memset(on_, 255, sizeof on_);
   for (int32_t i = made - 1; i >= N; i--) {  // a box is always made after the ones inside it, so the last goes on first
-    if (air && (held & has[i])) continue;  // and until the dots land, only the outermost ones are strung
+    if (burst && (held & has[i])) continue;  // and after a tap, until they are tied again, only the outermost ones are strung
     held |= has[i];
     const int32_t* const o = box + i * 4;
     const int32_t w = o[1] - o[0] + 1, h = o[3] - o[2] + 1, area = (w * h) >> 6;
-    const int32_t apart = area < 724 && lean < 80 ? 1 : area < 4096 ? 2 : 3;  // a thread every two, four or eight LEDs, and never every two on the slant
+    const int32_t apart = burst || area >= 4096 ? 3 : area < 724 && lean < 80 ? 1 : 2;  // a thread every two, four or eight LEDs, never every two on the slant, and every eight after a tap
     const int32_t line = most(o[2], flat[i] - up);
     strung[i] = {o[0], w, line, most(1, o[3] - line + 1), 256 + (more << apart), 8 + apart + (few >> 8)};
     const int32_t l = o[0] * 32, r = o[1] * 32 + 31, t = o[2] * 32, m = o[3] * 32 + 31;
