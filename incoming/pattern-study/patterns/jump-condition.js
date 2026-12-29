@@ -9,33 +9,33 @@
 // Round:   775
 // ===============================
 // @matrix 64x128
-// @knobs Weight=-1..2, Twist=0..6, Shelves=0..1, Follow=0..1
+// @knobs Fronts=0..1, Lean=0..6, Reeds=0..1, Fringes=0..1
 // Buttons: K1 tap lets the tank go and pulls the heavy light into the middle, and a second later it bursts
-// Knob 1: how heavy the lights are, from a mist that fills the tank to two hard slabs with black between them
-// Knob 2: how far the tank is wrung, so that its top tips one way while its foot tips another
-// Knob 3: how far the shelves reach in from the sides, from none to a stair the light has to run down
-// Knob 4: whether the green light goes against the pale one, stays where it is, or falls with it
+// Knob 1: from the light itself to nothing but the fronts in it, bare lines on black
+// Knob 2: how far the tank leans as you look through it, from upright to folded over between its own walls
+// Knob 3: how deep the glass in front of the tank is reeded, from flat to eight ribs that each gather in more of it than they cover
+// Knob 4: from smooth light to fringes, a dark line each time the light is so much deeper
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, GW = 32, GH = 64, M = GW * GH, STEP = 33333; // a cell is two LEDs by two, and there are thirty steps a second
-const LOW = [-256, 0, 0, 0], HIGH = [512, 1536, 256, 256];
+const LOW = [0, 0, 0, 0], HIGH = [256, 1536, 256, 256];
 const ONE = 512, FULL = 32767, SOUND = 369, PRESS = 133, TOP = 1024; // the light in a cell when it is spread evenly and the most a cell takes, how fast a ripple goes and that times itself, and how fast light may go, 1024 for an LED in a step
-const PULL = [940, 3010, 4700, 6270], UNDER = [83, 160, 160, 160], OVER = [128, 256, 269, 282]; // K1's: how hard the tank pulls, and how far below and above even the picture goes, 64 to a doubling
-const WRING = [0, 14600, 29200, 45900, 64700, 87600, 114700]; // K2's, how far round the pull goes from the top of the tank to its foot, 65536 to a turn
-const ROOMS = 6;
+const PULL = 3010, WRING = 29200, UNDER = 160, OVER = 256; // how hard the tank pulls, how far round the pull goes from its top to its foot, 65536 to a turn, and how far below and above even the picture goes, 64 to a doubling
+const LEAN = [0, 70, 130, 220, 350, 540, 800], REED = 5, EDGE = 5, COUNT = 1430; // how far a row slides for each row further from the middle, 256 to an LED, how much of the tank a rib gathers in, how bright a front is, and how close the fringes get
 const PALE = [0, 0, 0, 30, 4, 8, 118, 20, 26, 236, 78, 52, 255, 170, 130, 255, 244, 226], GREEN = [0, 0, 0, 0, 12, 14, 0, 48, 50, 0, 126, 116, 80, 215, 180, 230, 255, 235]; // from no light to the most there is
 const { floor, min, max, abs, clz32 } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const pick = (stops, at) => { const i = min(stops.length - 2, at >> 8); return stops[i] + (((stops[i + 1] - stops[i]) * (at - i * 256)) >> 8); };
 const wave = (s, a) => { const i = (a >> 8) & 255, z = s.sine[i]; return z + (((s.sine[(i + 1) & 255] - z) * (a & 255)) >> 8); }; // 16384 for one
 export function setup(params) {
-  const ints = (n) => new Int32Array(n), bytes = (n) => new Uint8Array(n), gas = () => ({ h: ints(M), u: ints(M), v: ints(M), see: bytes(M) });
-  const s = params.st = { sine: ints(256), lg: ints(64), tone: bytes(1024), pale: bytes(768), green: bytes(768), pair: [gas(), gas()], k: ints(4), want: ints(4), toned: 9999, first: 1, us: 0, gx: 0, gy: 0, n: 0, side: 0, up: 65, lean: floor(Math.random() * 4294967296) & 65535, held: 0, len: 0 };
-  for (let g = 0; g < 2; g++) { // it opens with the lights already heaped in two corners
+  const ints = (n) => new Int32Array(n), bytes = (n) => new Uint8Array(n), gas = () => ({ h: ints(M), u: ints(M), v: ints(M), see: bytes(M), lit: bytes(M) });
+  const s = params.st = { sine: ints(256), lg: ints(64), tone: bytes(1024), pale: bytes(768), green: bytes(768), pair: [gas(), gas()], k: ints(4), want: ints(4), cut: -1, first: 1, us: 0, gx: 0, gy: 0, n: 0, side: 0, up: 65, lean: floor(Math.random() * 4294967296) & 65535, held: 0 };
+  for (let g = 0; g < 2; g++) { // it opens with the lights already heaped in two corners and on their way out of them
     const deep = (i) => { const w = g ? 94 - 2 * (i % GW) - (i >> 6) : 2 * (i % GW) + (i >> 6) + 1; return w * w * w; };
     let all = 0;
     for (let i = 0; i < M; i++) all += deep(i);
     for (let i = 0; i < M; i++) s.pair[g].h[i] = max(8, floor((deep(i) * M * ONE) / all));
+    s.pair[g].u.fill(g ? 300 : -300), s.pair[g].v.fill(g ? -300 : 300);
   }
   let x = 268435456, y = 0;
   for (let i = 0; i < 256; i++) { // a turn in 256 steps, by turning the last step on
@@ -47,9 +47,18 @@ export function setup(params) {
     z = floor((z * z) / 32768), s.lg[i] *= 2;
     if (z >= 65536) z >>= 1, s.lg[i]++;
   }
-  for (let i = 0; i < 256; i++) for (let z = 0; z < 3; z++) {
-    const at = i * 5, j = (at >> 8) * 3 + z, f = at & 255;
-    s.pale[i * 3 + z] = PALE[j] + (((PALE[j + 3] - PALE[j]) * f) >> 8), s.green[i * 3 + z] = GREEN[j] + (((GREEN[j + 3] - GREEN[j]) * f) >> 8);
+  for (let i = 0; i < 1024; i++) s.tone[i] = clip((((i - 576 + UNDER) * 255) / (UNDER + OVER)) | 0, 0, 255);
+}
+/** The colours, with K4's dark lines across them. */
+function paint(s, k) {
+  const turn = 240 + ((k * COUNT) >> 8), bite = clip((k - 16) * 8, 0, 256);
+  s.cut = k;
+  for (let i = 0; i < 256; i++) {
+    const at = i * 5, f = at & 255, left = 256 - ((bite * (16384 + wave(s, 16384 + i * turn))) >> 15);
+    for (let z = 0; z < 3; z++) {
+      const j = (at >> 8) * 3 + z;
+      s.pale[i * 3 + z] = ((PALE[j] + (((PALE[j + 3] - PALE[j]) * f) >> 8)) * left) >> 8, s.green[i * 3 + z] = ((GREEN[j] + (((GREEN[j + 3] - GREEN[j]) * f) >> 8)) * left) >> 8;
+    }
   }
 }
 /** How far the light falls or climbs within half a cell, taken from the gentler of its two sides, and level on a crest or in a hollow. */
@@ -75,23 +84,20 @@ function run(h, u, v, o, n, st) {
     p0 = f0, p1 = f1, p2 = f2, ph = ch, pu = cu, pv = cv, ah = ch, au = cu, av = cv, rh = nh, ru = nu, rv = nv, ch = bh, cu = bu, cv = bv;
   }
 }
-const shut = (s, k, x) => (k & 1 ? x < s.len : x >= GW - s.len);
-const shelf = (k) => floor((k * GH) / ROOMS);
 function step(s) {
   const { k, want, pair } = s;
   for (let i = 0; i < 4; i++) k[i] += clip(want[i] - k[i], -48, 48);
   s.n = (s.n + 1) & 65535, s.side = (s.side + 1) % 234, s.up = (s.up + 1) % 374, s.lean = (s.lean + 33) & 65535;
   if (s.held) s.held--;
-  const pull = s.held ? 0 : pick(PULL, k[0] + 256), way = 8192 + (wave(s, s.lean) >> 3), wring = pick(WRING, k[1]), foe = k[3] * 2 - 256;
+  const pull = s.held ? 0 : PULL, way = 8192 + (wave(s, s.lean) >> 3);
   const tx = ((s.side < 117 ? 1 : -1) * pull * wave(s, way + 16384)) >> 14, ty = ((s.up < 187 ? 1 : -1) * pull * wave(s, way)) >> 14;
   s.gx += ((tx - s.gx) * 18) >> 8, s.gy += ((ty - s.gy) * 18) >> 8;
-  s.len = (k[2] * 27 + 128) >> 8;
   for (let g = 0; g < 2; g++) {
     const { h, u, v } = pair[g], hold = s.held ? (g ? -270 : 354) : 0;
     let all = -M * ONE;
     for (let r = 0, i = 0; r < GH; r++) {
-      const a = ((2 * r - 63) * wring) >> 7, c = wave(s, a + 16384), n = wave(s, a), mul = g ? foe : 256;
-      const ax = (((s.gx * c - s.gy * n) >> 14) * mul) >> 8, ay = ((((s.gx * n + s.gy * c) >> 14) * mul) >> 8) - (2 * r - 63) * hold;
+      const a = ((2 * r - 63) * WRING) >> 7, c = wave(s, a + 16384), n = wave(s, a), sx = (s.gx * c - s.gy * n) >> 14, sy = (s.gx * n + s.gy * c) >> 14;
+      const ax = g ? -sx : sx, ay = (g ? -sy : sy) - (2 * r - 63) * hold;
       for (let x = 0; x < GW; x++, i++) {
         const p = u[i], q = v[i], dice = (x * 37 + r * 91 + s.n * 53) & 255; // rounded down as often as up
         u[i] = clip(p + ((ax - (2 * x - 31) * hold + dice + (((q - p) * 557) >> 8)) >> 8), -TOP, TOP), v[i] = clip(q + ((ay + dice - (((p + q) * 557) >> 8)) >> 8), -TOP, TOP), all += h[i];
@@ -99,11 +105,7 @@ function step(s) {
     }
     if (abs(all) > M) for (let i = 0; i < M; i++) h[i] = clip(h[i] + (all > 0 ? -1 : 1), 8, FULL); // what rounding has made or lost is put right, a grain to a cell
     for (let r = 0; r < GH; r++) run(h, u, v, r * GW, GW, 1);
-    for (let x = 0; x < GW; x++) {
-      let from = 0;
-      for (let e = 1; e < ROOMS; e++) if (shut(s, e, x)) { const to = shelf(e); run(h, v, u, from * GW + x, to - from, GW), from = to; }
-      run(h, v, u, from * GW + x, GH - from, GW);
-    }
+    for (let x = 0; x < GW; x++) run(h, v, u, x, GH, GW);
   }
 }
 export function update(dt, input, params) {
@@ -115,24 +117,25 @@ export function update(dt, input, params) {
   if (input && input.btnPressed && input.btnPressed[0]) s.held = 45;
   s.us += clip(floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.us >= STEP) s.us -= STEP, step(s);
-  if (k[0] !== s.toned) {
-    const under = pick(UNDER, k[0] + 256), over = pick(OVER, k[0] + 256);
-    s.toned = k[0];
-    for (let i = 0; i < 1024; i++) tone[i] = clip((((i - 576 + under) * 255) / (under + over)) | 0, 0, 255);
+  if (k[3] !== s.cut) paint(s, k[3]);
+  for (const { h, see, lit } of s.pair) {
+    for (let i = 0; i < M; i++) { const v = h[i], e = 31 - clz32(v); see[i] = tone[e * 64 + lg[((v << (15 - e)) >> 9) & 63]]; }
+    for (let r = 0, i = 0; r < GH; r++) for (let x = 0; x < GW; x++, i++) { // a front is where the light changes from one side of a cell to the other
+      const a = abs(see[x < GW - 1 ? i + 1 : i] - see[x ? i - 1 : i]), b = abs(see[r < GH - 1 ? i + GW : i] - see[r ? i - GW : i]);
+      lit[i] = see[i] + (((min(255, ((max(a, b) + (min(a, b) >> 1)) * EDGE) >> 1) - see[i]) * k[0]) >> 8);
+    }
   }
-  for (const { h, see } of s.pair) for (let i = 0; i < M; i++) { const v = h[i], e = 31 - clz32(v); see[i] = tone[e * 64 + lg[((v << (15 - e)) >> 9) & 63]]; }
 }
 export function draw(display, params) {
-  const s = params.st, a = s.pair[0].see, b = s.pair[1].see, { pale, green } = s;
+  const s = params.st, a = s.pair[0].lit, b = s.pair[1].lit, { pale, green, k } = s, lean = pick(LEAN, k[1]);
   for (let y = 0; y < H; y++) {
-    const r = y >> 1, to = clip(r + (y & 1 ? 1 : -1), 0, GH - 1);
-    let e = 0;
-    for (let i = 1; i < ROOMS; i++) if (to !== r && shelf(i) === max(r, to)) e = i;
-    const far = (x) => (e && shut(s, e, x) ? r : to) * GW + x; // light does not show through a shelf
-    for (let x = 0; x < W; x++) {
-      const c = x >> 1, d = clip(c + (x & 1 ? 1 : -1), 0, GW - 1), i = r * GW + c, j = far(c), l = r * GW + d, m = far(d);
+    const r = y >> 1, slid = 1280 + (((2 * y - 127) * lean) >> 9), to = clip(r + (y & 1 ? 1 : -1), 0, GH - 1);
+    for (let at = 0; at < W; at++) {
+      const t = (at + slid + (((2 * (at & 7) - 7) * k[2] * REED) >> 9)) & 127, x = t < W ? t : 127 - t; // what slides out at one side comes back in, as if off a mirror
+      const c = x >> 1, d = clip(c + (x & 1 ? 1 : -1), 0, GW - 1);
+      const i = r * GW + c, j = to * GW + c, l = r * GW + d, m = to * GW + d;
       const p = ((9 * a[i] + 3 * a[j] + 3 * a[l] + a[m]) >> 4) * 3, q = ((9 * b[i] + 3 * b[j] + 3 * b[l] + b[m]) >> 4) * 3;
-      display.setPixel(x, y, min(255, pale[p] + green[q]), min(255, pale[p + 1] + green[q + 1]), min(255, pale[p + 2] + green[q + 2]));
+      display.setPixel(at, y, min(255, pale[p] + green[q]), min(255, pale[p + 1] + green[q + 1]), min(255, pale[p + 2] + green[q + 2]));
     }
   }
 }
