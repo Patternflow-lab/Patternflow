@@ -16,8 +16,8 @@ const W = 64, H = 128, N = W * H, TICK = 16667;
 const HALF = 168, SAMP = 2 * HALF, PAD = 40, ALL = SAMP + 2 * PAD, ONE = 1 << 23, TOP = 6000; // what is measured, two samples to an LED and 84 LEDs to either side of the middle, some more at both ends, one direction from the next, and the most there can be of it
 const SLAB = [[96, 5, 96], [70, 3, 130], [44, 12, 60], [15, 15, -120]]; // how long, how wide and how dense, of 64
 const TURN = [347, -426, 282, 177], WANDER = [125, 157, 190, 223], CLIMB = [98, 122, 147, 171], ACROSS = 22, UP = 34, SCAN = 59, AXIS = 46; // how fast each turns and goes about, how far, how fast the directions turn and how fast the strips do, 4294967296 to a turn and for a millionth of a second
-const SPAN = [0, 30000, 56000, 90000], WAYS = [500, 4096, 7500, 13000], LAP = [256, 440, 700, 1024], MOST = 96;
-const ROUND = [30, 36, 7], FULL = [0, 256, 1340], LESS = [-230, 110, 1380]; // K4
+const SPAN = [0, 30000, 56000, 90000], WAYS = [1200, 4096, 7500, 13000], LAP = [256, 500, 760, 1024], MOST = 22;
+const ROUND = [39, 36, 9], FULL = [0, 256, 1240], LESS = [-250, 110, 1230]; // K4
 const INK = [0, 0, 0, 18, 20, 30, 96, 100, 112, 232, 230, 224, 255, 255, 250];
 const LOW = [-256, 256, 0, -256], HIGH = [512, 1024, 768, 256], FAST = [8, 8, 10, 6];
 const { min, max, abs } = Math;
@@ -53,13 +53,13 @@ export function update(dt, input, params) {
   while (s.tick >= TICK) {
     s.tick -= TICK;
     for (let i = 0; i < 4; i++) { const d = want[i] - k[i]; k[i] += clip(((d / 6) | 0) || Math.sign(d), -FAST[i], FAST[i]); }
-    if (s.whip) { const d = min(900, (s.whip >> 5) + 1); s.whip = max(0, s.whip - d); s.axis = (s.axis + d * 32768) | 0; for (let b = 0; b < 4; b++) s.turn[b] = (s.turn[b] + (TURN[b] < 0 ? -d : d) * 65536) | 0; }
+    if (s.whip) { const d = min(240, (s.whip >> 5) + 1); s.whip = max(0, s.whip - d); s.axis = (s.axis + d * 32768) | 0; for (let b = 0; b < 4; b++) s.turn[b] = (s.turn[b] + (TURN[b] < 0 ? -d : d) * 65536) | 0; }
   }
   for (let b = 0; b < 4; b++) s.turn[b] = (s.turn[b] + TURN[b] * us) | 0, s.wander[b] = (s.wander[b] + WANDER[b] * us) | 0, s.climb[b] = (s.climb[b] + CLIMB[b] * us) | 0;
   s.scan = (s.scan + SCAN * us) | 0, s.axis = (s.axis + AXIS * us) | 0;
 }
 // What there is of the slabs along every line that runs in one direction, and the same with less of what lies round about
-function measure(s, c, n, th, grain) {
+function measure(s, c, n, th, grain, each) {
   const { dose, sum, seen } = s;
   dose.fill(0);
   let rise = 0, v = 0, all = 0;
@@ -78,25 +78,27 @@ function measure(s, c, n, th, grain) {
   for (let j = 0; j < ALL; j++) rise += dose[j], v += rise, dose[j] = v >> 4, all += v >> 4, sum[j + 1] = all;
   // round about is wide to begin with and a few samples in the end, and less of it is left in on the way there
   const u = grain + 256, near = pick(ROUND, u), full = pick(FULL, u), less = pick(LESS, u), part = (32768 / (2 * near + 1)) | 0;
-  for (let j = 0, p = PAD; j < SAMP; j++, p++) seen[j] = clip((dose[p] * full - (((sum[p + near + 1] - sum[p - near]) >> 3) * part >> 12) * less) >> 8, -TOP, TOP);
+  for (let j = 0, p = PAD; j < SAMP; j++, p++) seen[j] = clip((dose[p] * full - (((sum[p + near + 1] - sum[p - near]) >> 3) * part >> 12) * less) >> 8, -TOP, TOP) * each >> 7;
 }
 export function draw(display, params) {
   const s = params.st, { k, lit, seen, ink } = s, axis = s.axis >> 16, scan = s.scan >> 16, cb = wave(s, axis + 16384), sb = wave(s, axis);
-  const LEN = (W * abs(cb) + H * abs(sb)) >> 14, span = pick(SPAN, k[0] + 256), step = max(pick(WAYS, k[1] - 256), (span / MOST) | 0), lap = max(pick(LAP, k[2]), 900 - (k[1] - 256) * 8), grain = min(256, k[3] + (k[2] >> 3));
-  const nv = ((span * 512) / step) | 0, ex = ((nv * cb) / LEN) | 0, ey = ((nv * sb) / LEN) | 0, reach = lap * 32768, soft = max(4096, (nv * 16384 / LEN) | 0) , out = reach + (soft >> 1), each = (32768 / lap) | 0, far = (nv >> 10) + (lap >> 8) + 2;
+  const LEN = (W * abs(cb) + H * abs(sb)) >> 14, span = pick(SPAN, k[0] + 256), step = max(pick(WAYS, k[1] - 256), (span / MOST) | 0), lap = pick(LAP, k[2]), grain = min(256, k[3] + (k[2] >> 3));
+  const nv = ((span * 512) / step) | 0, ex = ((nv * cb) / LEN) | 0, ey = ((nv * sb) / LEN) | 0, reach = lap * 32768, soft = max(65536, (nv * 16384 / LEN) | 0, max(0, 256 - (k[1] - 256) * 2) * 65536), out = reach + (soft >> 1), each = (32768 / lap) | 0, far = (nv >> 10) + (lap >> 8) + 2;
   lit.fill(0);
+  const full = out - soft, slope = (268435456 / soft) | 0; // so near its own strip a direction is heard in full, and from there on less and less
   for (let v = -far; v <= far; v++) {
     const mid = ((-63 * ex) >> 1) + ((-127 * ey) >> 1) - v * ONE, side = abs(ex) * 63 + abs(ey) * 127;
     if (abs(v) * ONE - (side >> 1) >= out) continue; // it is nowhere on the panel
     const th = scan + v * step, c = wave(s, th + 16384), n = wave(s, th);
-    measure(s, c, n, th, grain);
+    measure(s, c, n, th, grain, each);
     for (let y = 0; y < H; y++) {
-      const D0 = mid + y * ey;
-      let x0 = 0, x1 = W - 1;
-      if (ex > 255) x0 = max(0, ((-out - D0) / ex) | 0), x1 = min(W - 1, ((out - D0) / ex) | 0);
-      else if (ex < -255) x0 = max(0, ((out - D0) / ex) | 0), x1 = min(W - 1, ((-out - D0) / ex) | 0);
-      let u = (((2 * x0 - 63) * c + (2 * y - 127) * n) >> 1) + HALF * 8192 + 4096, D = D0 + ex * x0;
-      for (let x = x0, p = y * W + x0; x <= x1; x++, p++, u += c, D += ex) { const w = out - abs(D); if (w > 0) lit[p] += ((w >= soft ? each : ((w >> 8) * each / (soft >> 8)) | 0) * seen[u >> 13]) >> 7; }
+      const D = mid + y * ey, e = abs(ex) > 255 ? abs(ex) : 0, a = e ? (ex > 0 ? -D : D) : abs(D), row = y * W, u0 = ((-63 * c + (2 * y - 127) * n) >> 1) + HALF * 8192 + 4096; // the strip has its middle at a / e
+      const upto = (z) => (z < 0 ? 0 : e ? min(W, ((z / e) | 0) + 1) : W); // how many LEDs of the row lie so far along
+      const fade = (x, to, w, by) => { for (let u = u0 + x * c; x < to; x++, u += c, w += by) lit[row + x] += ((((w >> 12) * slope) >> 8) * seen[u >> 13]) >> 8; };
+      const x0 = upto(a - out), f0 = upto(a - full), f1 = upto(a + full), x1 = upto(a + out);
+      fade(x0, f0, out - a + e * x0, e);
+      for (let x = f0, u = u0 + f0 * c; x < f1; x++, u += c) lit[row + x] += seen[u >> 13];
+      fade(f1, x1, out + a - e * f1, -e);
     }
   }
   for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p++) { const i = clip(lit[p] >> 4, 0, 511) * 3; display.setPixel(x, y, ink[i], ink[i + 1], ink[i + 2]); }
