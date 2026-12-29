@@ -40,15 +40,17 @@ constexpr int32_t LOW_[4] = {-256, 256, -256, 0}, HIGH_[4] = {512, 1792, 512, 25
 constexpr int32_t SWING[4] = {0, 40, 64, 92}, WIND[4] = {330, 330, 430, 700};  // K1's, how many half LEDs to each side, and how much of a swing goes by in two rows, 65536 to one
 constexpr int32_t FOLD[7] = {300, 1700, 2700, 3500, 4300, 5100, 5800}, TALL[7] = {6000, 4300, 3700, 3400, 3200, 3000, 2800};  // K2's, how often the ground folds and how high it stands
 constexpr int32_t WIDE[7] = {1500, 440, 256, 175, 125, 94, 72}, LOOSE[4] = {256, 256, 300, 400};  // K3's, how much wider every strip is than the one before it, 32 to an LED, and what K1 stretches that by, 256 to one, for a curl wants wide strips
+constexpr int32_t TILT[4] = {-60, 12, 90, 200};  // K1's too, how many rows higher the dark band is at the right edge than at the left
+constexpr int32_t LAP[4] = {184, 184, 80, 30}, FINE[7] = {256, 256, 256, 220, 180, 140, 110}, EASE[7] = {256, 256, 200, 160, 130, 110, 96};  // the finer the picture the slower it goes, or the lights would never catch up: the swing under K1 and K3, the turning under K2
 constexpr int32_t GOLD[15] = {0, 0, 0, 14, 5, 0, 132, 62, 6, 246, 176, 66, 255, 244, 212}, BLUE[15] = {0, 0, 0, 2, 2, 22, 14, 22, 160, 76, 108, 252, 206, 220, 255};  // from a light of middling weight, which is black, to the heaviest and the lightest
 
 float bendK = 0.0f, foldsK = 2.0f, stripsK = 0.0f, cellsK = 0.06f;  // where the Lab opens them
 
-static int16_t sine[256], odds[320], hill[33 * 65], pit[152];
+static int16_t sine[256], odds[320], hill[33 * 65], pit[268];
 static uint8_t gold[128][3], blue[128][3], strip[160], lean[33];
 static uint8_t light[N_], warm[N_], cool[N_];  // the lights, and how much of each colour an LED shows
 static int32_t now_[4];
-static int32_t us_, turn_, drift_, sway_, beat_, climb_, over_, tick_, busy_;
+static int32_t us_, turn_, drift_, sway_, beat_, climb_, over_, tick_, busy_, lap_;
 static uint32_t dice_;
 static bool first = true;
 
@@ -62,7 +64,7 @@ static inline uint32_t roll() { return dice_ = dice_ * 1664525u + 1013904223u; }
 template <class T> static void shuffle(T* t, int32_t n) { for (int32_t i = n - 1; i > 0; i--) { const uint32_t j = ((roll() >> 16) * (uint32_t)(i + 1)) >> 16; const T v = t[i]; t[i] = t[j], t[j] = v; } }
 
 void setup() {
-  us_ = 0, turn_ = 3000, drift_ = 0, sway_ = 0, beat_ = 0, climb_ = 0, over_ = 0, tick_ = 0, busy_ = 0, first = true;
+  us_ = 0, turn_ = 3000, drift_ = 0, sway_ = 0, beat_ = 0, climb_ = 0, over_ = 0, tick_ = 0, busy_ = 0, lap_ = 20000, first = true;
   dice_ = esp_random();
   int64_t x = 268435456, y = 0;
   for (int32_t i = 0; i < 256; i++) {  // a turn in 256 steps, by turning the last step on
@@ -76,7 +78,6 @@ void setup() {
   }
   shuffle(odds, 256);
   for (int32_t i = 0; i < 64; i++) odds[256 + i] = odds[i];
-  for (int32_t q = 0; q < 33; q++) lean[q] = (uint8_t)((q * 12) >> 5);  // how far the band the dark lies in leans
   for (int32_t i = 0; i < 128; i++) for (int32_t z = 0; z < 3; z++) {
     const int32_t j = (i >> 5) * 3 + z, f = i & 31;
     gold[i][z] = (uint8_t)(GOLD[j] + (((GOLD[j + 3] - GOLD[j]) * f) >> 5)), blue[i][z] = (uint8_t)(BLUE[j] + (((BLUE[j + 3] - BLUE[j]) * f) >> 5));
@@ -97,14 +98,16 @@ static void lay() {
   const int32_t grid = most(0, now_[3] - 15), cells = least(256, grid * 9), keep = 256 - ((cells * 240) >> 8), deep = (cells * 5000) >> 8, across = 1300 + ((grid * 4700) >> 8), up = (across * 5) >> 3;
   int16_t* at = hill;
   for (int32_t r = 0; r < 65; r++) {
-    const int32_t y = 4 * r - 111 - py, B = (r - 28) * up, to = (wave(r * wind + sway_ * 4 + 20000) * swing) >> 14;
+    const int32_t y = 4 * r - 111 - py, B = (r - 28) * up, to = (wave(r * wind + lap_) * swing) >> 14;
     for (int32_t q = 0; q < 33; q++) {
       const int32_t u = 4 * q - 64 + to, x = u - px, saddle = (x * y * c + ((y * y - x * x) >> 1) * n) >> 14, A = (q - 16) * across;
       const int32_t ground = (wave(((saddle * fold) >> 8) + drift_ + strip[(u >> 1) + 78] * 32768) * tall) >> 14, board = cells ? ((wave(A + B + sway_ * 9) + wave(B - A + drift_ * 5)) * deep) >> 15 : 0;
       *at++ = (int16_t)(((ground * keep) >> 8) + board);
     }
   }
-  for (int32_t y = 0; y < 152; y++) pit[y] = (int16_t)((wave((y - 72) * 512 + climb_) * 12000) >> 14);  // one over the height of the panel
+  const int32_t tilt = pick(TILT, 2, now_[0] + 256);
+  for (int32_t q = 0; q < 33; q++) lean[q] = (uint8_t)(((q * tilt) >> 5) & 127);  // the band comes round again every 128 rows
+  for (int32_t y = 0; y < 268; y++) pit[y] = (int16_t)((wave((y - 72) * 512 + climb_) * 12000) >> 14);  // one over the height of the panel
 }
 
 // Every light in p meets the one in the same place in q, and they change places if that is downhill or if the dice say so
@@ -162,7 +165,8 @@ static void step(const int32_t* want) {
   busy_ = most(0, busy_ - 1);
   for (int32_t i = 0; i < 4; i++) { if (want[i] != now_[i]) busy_ = 12; now_[i] += clip(want[i] - now_[i], -32, 32); }
   beat_ = (beat_ + 180) & 65535, sway_ = (sway_ + 46) & 65535, drift_ = (drift_ + 220 + (over_ ? 2048 : 0)) & 65535, climb_ = (climb_ + 240) & 65535;
-  turn_ = (turn_ + 48 + (most(0, wave(beat_)) >> 6)) & 65535;
+  turn_ = (turn_ + (((48 + (most(0, wave(beat_)) >> 6)) * pick(EASE, 5, now_[1] - 256)) >> 8)) & 65535;
+  lap_ = (lap_ + ((pick(LAP, 2, now_[0] + 256) * pick(FINE, 5, (now_[2] + 256) * 2)) >> 8)) & 65535;
   if (over_) over_--, busy_ = 12;
   lay(), trades();
   const int32_t t = tick_ * 5, soft = busy_ ? 3 : 4, all = (1 << soft) - 1;
