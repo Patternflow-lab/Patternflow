@@ -51,7 +51,7 @@ export function setup(params) {
 }
 /** The colours, with K4's dark lines across them. */
 function paint(s, k) {
-  const turn = 240 + ((k * COUNT) >> 8), bite = clip((k - 16) * 8, 0, 256);
+  const turn = 240 + ((k * COUNT) >> 8), bite = clip((k - 16) * 14, 0, 256);
   s.cut = k;
   for (let i = 0; i < 256; i++) {
     const at = i * 5, f = at & 255, left = 256 - ((bite * (16384 + wave(s, 16384 + i * turn))) >> 15);
@@ -118,11 +118,12 @@ export function update(dt, input, params) {
   s.us += clip(floor(dt * 1000000 + 0.5), 0, 100000);
   while (s.us >= STEP) s.us -= STEP, step(s);
   if (k[3] !== s.cut) paint(s, k[3]);
+  const keen = min(256, k[0] * 3); // the fronts are all there by a third of the way, and the light between them goes last
   for (const { h, see, lit } of s.pair) {
     for (let i = 0; i < M; i++) { const v = h[i], e = 31 - clz32(v); see[i] = tone[e * 64 + lg[((v << (15 - e)) >> 9) & 63]]; }
     for (let r = 0, i = 0; r < GH; r++) for (let x = 0; x < GW; x++, i++) { // a front is where the light changes from one side of a cell to the other
       const a = abs(see[x < GW - 1 ? i + 1 : i] - see[x ? i - 1 : i]), b = abs(see[r < GH - 1 ? i + GW : i] - see[r ? i - GW : i]);
-      lit[i] = see[i] + (((min(255, ((max(a, b) + (min(a, b) >> 1)) * EDGE) >> 1) - see[i]) * k[0]) >> 8);
+      lit[i] = min(255, ((see[i] * (256 - k[0])) >> 8) + ((min(255, ((max(a, b) + (min(a, b) >> 1)) * EDGE) >> 1) * keen) >> 8));
     }
   }
 }

@@ -81,7 +81,7 @@ void setup() {
 
 // The colours, with K4's dark lines across them
 static void paint(int32_t k) {
-  const int32_t turn = 240 + ((k * COUNT) >> 8), bite = clip((k - 16) * 8, 0, 256);
+  const int32_t turn = 240 + ((k * COUNT) >> 8), bite = clip((k - 16) * 14, 0, 256);
   cut_ = k;
   for (int32_t i = 0; i < 256; i++) {
     const int32_t at = i * 5, f = at & 255, left = 256 - ((bite * (16384 + wave(16384 + i * turn))) >> 15);
@@ -203,31 +203,33 @@ void update(float dt, const InputFrame& input) {
 static void look(const int16_t* __restrict h, uint8_t* __restrict see) {
   for (int32_t x = 0; x < GW; x++) { const uint32_t v = (uint32_t)h[x]; const int32_t e = 31 - __builtin_clz(v); see[x] = tone[e * 64 + lg[((v << (15 - e)) >> 9) & 63]]; }
 }
-// Two rows of LEDs' worth of one light between its cells: 3 parts of the nearer to 1 of the farther, both ways
-static void blend(const uint8_t* __restrict near, const uint8_t* __restrict far, uint8_t* __restrict out) {
-  int16_t m[GW + 2];
-  for (int32_t x = 0; x < GW; x++) m[x + 1] = (int16_t)(3 * near[x] + far[x]);
-  m[0] = m[1], m[GW + 1] = m[GW];
-  for (int32_t x = 0; x < GW; x++) out[2 * x] = (uint8_t)((3 * m[x + 1] + m[x]) >> 4), out[2 * x + 1] = (uint8_t)((3 * m[x + 1] + m[x + 2]) >> 4);
-}
-
-// A front is where the light changes from one side of a cell to the other
-static void edges(const uint8_t* __restrict up, const uint8_t* __restrict see, const uint8_t* __restrict low, uint8_t* __restrict out, int32_t k) {
-  uint8_t m[GW + 2];
+// A front is where the light changes from one side of a cell to the other. The row comes out as wide as the panel, 3 parts of the nearer cell to 1 of the farther
+static void edges(const uint8_t* __restrict up, const uint8_t* __restrict see, const uint8_t* __restrict low, int16_t* __restrict out, int32_t k) {
+  const int16_t left = (int16_t)(256 - k), keen = (int16_t)least(256, k * 3);  // the fronts are all there by a third of the way, and the light between them goes last
+  int16_t m[GW + 2], lit[GW + 2];
   for (int32_t x = 0; x < GW; x++) m[x + 1] = see[x];
   m[0] = m[1], m[GW + 1] = m[GW];
   for (int32_t x = 0; x < GW; x++) {
-    const int32_t a = size(m[x + 2] - m[x]), b = size(low[x] - up[x]), s = see[x];
-    out[x] = (uint8_t)(s + (((least(255, ((most(a, b) + (least(a, b) >> 1)) * EDGE) >> 1) - s) * k) >> 8));
+    const int16_t p = (int16_t)(m[x + 2] - m[x]), q = (int16_t)(low[x] - up[x]), a = (int16_t)(p < 0 ? -p : p), b = (int16_t)(q < 0 ? -q : q);
+    const int16_t e = (int16_t)((int16_t)(((a > b ? a : b) + ((a > b ? b : a) >> 1)) * EDGE) >> 1);
+    const uint16_t f = (uint16_t)((uint16_t)((e > 255 ? 255 : e) * keen) >> 8), s = (uint16_t)((uint16_t)(m[x + 1] * left) >> 8);
+    lit[x + 1] = (int16_t)(s + f > 255 ? 255 : s + f);
   }
+  lit[0] = lit[1], lit[GW + 1] = lit[GW];
+  for (int32_t x = 0; x < GW; x++) out[2 * x] = (int16_t)(3 * lit[x + 1] + lit[x]), out[2 * x + 1] = (int16_t)(3 * lit[x + 1] + lit[x + 2]);
+}
+// A row of LEDs between two rows of cells, the same three to one
+static void blend(const int16_t* __restrict near, const int16_t* __restrict far, uint8_t* __restrict out) {
+  for (int32_t x = 0; x < W_; x++) out[x] = (uint8_t)((3 * near[x] + far[x]) >> 4);
 }
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  uint8_t see[2][4][GW], lit[2][4][GW], line[2][W_];  // the four rows of cells last looked at, and the fronts in them
+  uint8_t see[2][4][GW], line[2][W_];  // the four rows of cells last looked at, and the fronts in them
+  int16_t lit[2][4][W_];
   const int32_t lean = pick(LEAN, 7 - 2, now_[1]);
-  int32_t rib[8];
-  for (int32_t i = 0; i < 8; i++) rib[i] = ((2 * i - 7) * now_[2] * REED) >> 9;
+  int32_t rib[W_];
+  for (int32_t i = 0; i < W_; i++) rib[i] = i + (((2 * (i & 7) - 7) * now_[2] * REED) >> 9);
   for (int32_t g = 0; g < 2; g++) look(pair_[g].h, see[g][0]), look(pair_[g].h + GW, see[g][1]), edges(see[g][0], see[g][0], see[g][1], lit[g][0], now_[0]);
   for (int32_t y = 0; y < H_; y++) {
     const int32_t r = y >> 1, slid = 1280 + (((2 * y - 127) * lean) >> 9), to = clip(r + (y & 1 ? 1 : -1), 0, GH - 1);
@@ -239,7 +241,7 @@ void draw() {
       blend(lit[g][r & 3], lit[g][to & 3], line[g]);
     }
     for (int32_t at = 0; at < W_; at++) {
-      const int32_t t = (at + slid + rib[at & 7]) & 127, x = t < W_ ? t : 127 - t;  // what slides out at one side comes back in, as if off a mirror
+      const int32_t t = (slid + rib[at]) & 127, x = t < W_ ? t : 127 - t;  // what slides out at one side comes back in, as if off a mirror
       const uint32_t all = pale[line[0][x]] + green[line[1][x]], over = all & 0x10040100u, c = all | (over - (over >> 8));
       PFCanvas::setPixel(at, y, (uint8_t)c, (uint8_t)(c >> 10), (uint8_t)(c >> 20));
     }
