@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Nearest Pair
 // Family:  nearestpair
-// Idea:    There is nothing here but twenty white dots. The two that lie nearest one another are put in a box. The box now counts as one of them, and again the two nearest are put in a box, seventeen times over. No box is drawn. It is strung with threads one LED thick, and it is strung two ways: from its left the threads lie, violet, and from its right they stand, gold, white where the light comes in and dark at the far end. A small box is strung close and a large one wide, so the two colours cut into one another at every size. Three of the dots have a push. A dot with a push flies straight on, with a short white thread behind it as straight as the others, and pulls the boxes it is in along with it. It comes back off the edge, and when it strikes another it stops dead and the other flies on. At a strike every box these two were in comes apart, and what is left loose is put in boxes again.
+// Idea:    There is nothing here but twenty white dots. The two that lie nearest one another are put in a box. The box now counts as one of them, and again the two nearest are put in a box, seventeen times over. No box is drawn. It is strung with threads one LED thick, and it is strung two ways. On its left violet threads lie flat and on its right gold ones stand. A thread is white where the light comes in and dark at its far end. A small box is strung close and a large one wide, so the two colours cut into one another at every size. Three of the dots have a push. A dot with a push flies straight on, with a short white thread behind it as straight as the others, and pulls the boxes it is in along with it. It comes back off the edge, and when it strikes another it stops dead and the other flies on. At a strike every box these two were in comes apart, and what is left loose is put in boxes again.
 // Author:  patternflow-lab
 // Date:    2026-12-29
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -10,7 +10,7 @@
 // ===============================
 // @matrix 64x128
 // @knobs Weft=-1..1, Dots=0..3, Fill=-1..1, Tilt=0.1..1
-// Buttons: K1 tap throws every dot straight out to the edge in the frame it is pressed, and the next one throws them all back across. Until they have landed the boxes are a few long threads, and a tap while they are in the air turns them round
+// Buttons: K1 tap throws every dot straight out to the edge in the frame it is pressed, and the next one throws them all back across. For half a second, and until they have landed, the boxes are a few long threads, and a tap while they are in the air turns them round
 //
 // Knob 1: how much of every box lies. It opens in the middle, half of each lying and half standing. To the right the violet goes on across every box until all of it lies, and to the left the gold does until all of it stands
 // Knob 2: how many dots there are. All the way to the left there are five and two boxes round them, and most of the panel is black. To the right there is one dot more and then one more, and with each a box. It opens at twenty, two thirds of the way, and all the way to the right there are thirty and everything is in one box

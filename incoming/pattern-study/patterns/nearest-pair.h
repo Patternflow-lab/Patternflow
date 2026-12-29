@@ -16,7 +16,7 @@
 // is coloured once however many boxes it lies in. The frame the boxes stand in is
 // turned once a frame, and going along a row in it takes two sums an LED.
 //
-// Only the knobs are floats, and libm is never called. The statics are 14 KB.
+// Only the knobs are floats, and libm is never called. The statics are 15 KB.
 
 #pragma once
 #include <Arduino.h>
