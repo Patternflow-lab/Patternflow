@@ -15,10 +15,12 @@
 // top of it. The one between takes one, for the wave is smooth until it is cut
 // into crests. How fine it is costs nothing more, since that is how far this LED
 // is from the one to its left and the one above.
-// Only while a knob turns are there two pictures to work out, the one it leaves
-// and the one it goes to.
+// While a knob turns there are two pictures on top of each other, the one it leaves
+// and the one it goes to. The one it leaves is worked out once and held, so only
+// one frame in fourteen costs twice.
 //
-// Only the knobs are floats, and libm is never called. Tables are 7 KB.
+// Only the knobs are floats, and libm is never called. Tables are 7 KB, and the
+// picture that is held is 16 KB.
 
 #pragma once
 #include <Arduino.h>
@@ -59,11 +61,11 @@ static int16_t sine[257];
 static uint8_t beat[256];
 static int32_t wrung[380];
 static uint8_t ink[17 * 128][3];
-static uint16_t dots[2][FRAME_W];  // the colour of every LED in the row, for either sheet
-static Sheet sheet[2];
+static uint16_t dots[FRAME_W], held[FRAME_H][FRAME_W];  // the colour of every LED in the row, and of every LED in the picture a turned knob leaves
+static Sheet sheet;
 static int32_t old_[4], now_[4], way_[7];
 static int32_t us_ = 0, mix_ = FADE_, hold_ = 0, hush_ = 0;
-static bool first = true, ask = false;
+static bool first = true, ask = false, kept = false;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
 static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -102,7 +104,7 @@ static void step(const int32_t* want) {
   if (mix_ == FADE_) {
     bool far = false;
     for (int32_t i = 0; i < 4; i++) old_[i] = now_[i], far = far || want[i] != now_[i];
-    if (far) { mix_ = 1; for (int32_t i = 0; i < 4; i++) now_[i] = want[i]; }
+    if (far) { mix_ = 1, kept = false; for (int32_t i = 0; i < 4; i++) now_[i] = want[i]; }
   }
   if (ask && !hold_) ask = false, hold_ = 120;
   if (hold_) hold_--;
@@ -174,20 +176,22 @@ static void read(Sheet& l, int32_t j, uint16_t* dot) {
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const bool two = mix_ < FADE_;
-  lay(sheet[0], two ? old_ : now_);
-  if (two) lay(sheet[1], now_);
-  read(sheet[0], -1, dots[0]);
-  if (two) read(sheet[1], -1, dots[1]);
+  if (two && !kept) {  // the picture a turned knob leaves is worked out once and held while it goes
+    lay(sheet, old_);
+    for (int32_t y = -1; y < FRAME_H; y++) read(sheet, y, held[y < 0 ? 0 : y]);
+    kept = true;
+  }
+  lay(sheet, now_);
+  read(sheet, -1, dots);
   for (int32_t y = 0; y < FRAME_H; y++) {
-    read(sheet[0], y, dots[0]);
+    read(sheet, y, dots);
     if (!two) {
-      for (int32_t x = 0; x < FRAME_W; x++) { const uint8_t* const p = ink[dots[0][x]]; PFCanvas::setPixel(x, y, p[0], p[1], p[2]); }
+      for (int32_t x = 0; x < FRAME_W; x++) { const uint8_t* const p = ink[dots[x]]; PFCanvas::setPixel(x, y, p[0], p[1], p[2]); }
       continue;
     }
-    read(sheet[1], y, dots[1]);
     const int32_t z = FADE_ - mix_;
     for (int32_t x = 0; x < FRAME_W; x++) {
-      const uint8_t *const p = ink[dots[0][x]], *const q = ink[dots[1][x]];
+      const uint8_t *const p = ink[held[y][x]], *const q = ink[dots[x]];
       PFCanvas::setPixel(x, y, (p[0] * z + q[0] * mix_) / FADE_, (p[1] * z + q[1] * mix_) / FADE_, (p[2] * z + q[2] * mix_) / FADE_);
     }
   }

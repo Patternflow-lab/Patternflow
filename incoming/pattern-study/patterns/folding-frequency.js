@@ -33,7 +33,7 @@ const part = (v, k) => floor(v / k); // rounds down, where a shift would lose wh
 const pick = (stops, at) => { const i = min(stops.length - 2, at >> 8); return stops[i] + part((stops[i + 1] - stops[i]) * (at - i * 256), 256); };
 const wave = (s, a) => { const i = (a >> 8) & 255, z = s.sine[i]; return z + (((s.sine[(i + 1) & 255] - z) * (a & 255)) >> 8); }; // 16384 for one
 export function setup(params) {
-  const ints = (n) => new Int32Array(n), s = params.st = { sine: ints(256), beat: ints(256), ink: new Uint8Array(17 * 128 * 3), wrung: ints(380), cos: ints(380), sin: ints(380), old: ints(4), now: ints(4), want: ints(4), way: ints(7), mix: FADE, first: 1, us: 0, ask: 0, hold: 0, hush: 0 };
+  const ints = (n) => new Int32Array(n), s = params.st = { sine: ints(256), beat: ints(256), ink: new Uint8Array(17 * 128 * 3), wrung: ints(380), cos: ints(380), sin: ints(380), old: ints(4), now: ints(4), want: ints(4), way: ints(7), held: new Uint16Array(W * H), kept: 0, mix: FADE, first: 1, us: 0, ask: 0, hold: 0, hush: 0 };
   let x = 268435456, y = 0;
   for (let i = 0; i < 256; i++) { // a turn in 256 steps, by turning the last step on
     s.sine[i] = (y + 8192) >> 14;
@@ -61,7 +61,7 @@ function step(s) {
   if (s.mix === FADE) {
     let far = 0;
     for (let i = 0; i < 4; i++) s.old[i] = s.now[i], far |= s.want[i] - s.now[i];
-    if (far) { s.mix = 1; for (let i = 0; i < 4; i++) s.now[i] = s.want[i]; }
+    if (far) { s.mix = 1, s.kept = 0; for (let i = 0; i < 4; i++) s.now[i] = s.want[i]; }
   }
   if (s.ask && !s.hold) s.ask = 0, s.hold = 120;
   if (s.hold) s.hold--;
@@ -94,9 +94,9 @@ function lay(s, k) {
     uu: part(a - part(3 * (c * p + n * q), 4096), 1024), uv: part(b + part(6 * (c * q - n * p), 4096), 1024), vv: part(d + part(3 * (c * p + n * q), 4096), 1024), c: part(c, 16), n: part(n, 16),
     xx: part(e, 1024), xy: part(f, 1024), yy: part(g, 1024), x: part(-2 * e * p - f * q, 268435456), y: part(-f * p - 2 * g * q, 268435456) };
 }
-const DOT = new Uint16Array(W * 2);
+const DOT = new Uint16Array(W);
 /** The colour of every LED in row j. Row -1 is only for row 0 to be measured against. */
-function read(s, l, j, z) {
+function read(s, l, j, dot, z) {
   const { beat, way } = s, { cos, sin, push, uu, uv, vv, c, n } = l, here = l.rows[j & 1], last = l.rows[~j & 1], { dim } = l, keep = 256 - s.hush, Y = j * 2 - 115, YY = Y * Y;
   for (let i = 0; i < 69; i += 2) { // the wave in every other column, from three to the left of the panel to two past it
     const X = i * 2 - 69, rr = X * X + YY, k = rr >> 6, r = rr & 63, C = cos[k] + (((cos[k + 1] - cos[k]) * r) >> 6), N = sin[k] + (((sin[k + 1] - sin[k]) * r) >> 6);
@@ -112,17 +112,22 @@ function read(s, l, j, z) {
     if (j < 0) continue;
     const at = here[i], m = clip((max(abs(at - here[i - 1]), abs(at - last[i])) - 31744) >> 7, 0, 16); // more than half a wave from one LED to the next is more than they can show
     const sh = ((dim[i] + l.dusk) >> 8) & 255, k = m ? (m * keep + (16 - m) * 256) >> 4 : 256;
-    DOT[z + x] = m * 128 + min(127, ((60 * 256 + (beat[((at + l.way) >> 8) & 255] - 60) * k) * (256 - ((sh * 184) >> 8))) >> 17);
+    dot[z + x] = m * 128 + min(127, ((60 * 256 + (beat[((at + l.way) >> 8) & 255] - 60) * k) * (256 - ((sh * 184) >> 8))) >> 17);
   }
 }
 export function draw(display, params) {
-  const s = params.st, { ink, mix } = s, two = mix < FADE, A = lay(s, two ? s.old : s.now), B = two ? lay(s, s.now) : A, z = FADE - mix;
+  const s = params.st, { ink, mix, held } = s, two = mix < FADE, z = FADE - mix;
+  if (two && !s.kept) { // the picture a turned knob leaves is worked out once and held while it goes
+    const l = lay(s, s.old);
+    for (let y = -1; y < H; y++) read(s, l, y, held, max(0, y) * W);
+    s.kept = 1;
+  }
+  const l = lay(s, s.now);
   for (let y = -1; y < H; y++) {
-    read(s, A, y, 0);
-    if (two) read(s, B, y, W);
+    read(s, l, y, DOT, 0);
     if (y < 0) continue;
     for (let x = 0; x < W; x++) {
-      const p = DOT[x] * 3, q = DOT[W + x] * 3;
+      const q = DOT[x] * 3, p = two ? held[y * W + x] * 3 : q;
       if (!two) display.setPixel(x, y, ink[p], ink[p + 1], ink[p + 2]);
       else display.setPixel(x, y, part(ink[p] * z + ink[q] * mix, FADE), part(ink[p + 1] * z + ink[q + 1] * mix, FADE), part(ink[p + 2] * z + ink[q + 2] * mix, FADE));
     }
