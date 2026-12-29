@@ -36,7 +36,7 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = W_ * H_, DIAG = W_ + H_ - 1, HW = W_ >> 1, HH = H_ >> 1, HD = HW + HH - 1, STEP = 16667, FULL_ = 120, PAD = 8, PRE = 48, SPAN = 190;  // sixty steps a second, how far a light can be on or off, how many steps are run before the first frame, and how far the fall is kept either side of the middle
+constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = W_ * H_, DIAG = W_ + H_ - 1, HW = W_ >> 1, HH = H_ >> 1, HD = HW + HH - 1, STEP = 16667, FULL_ = 120, PAD = 8, PRE = 48, SPAN = 190, LOOSE = 32;  // sixty steps a second, how far a light can be on or off, how many steps are run before the first frame, how far the fall is kept either side of the middle, and for how many steps the lights let go of one another after the screen has moved under them
 constexpr int32_t RATE = 90, SPIN = 100, BREATH = 300;  // how far a light goes in a step toward what it is told, of 2048 for all the way, and how far the fall turns in a step and how far it breathes, 65536 to a turn
 constexpr int32_t LAYS[3] = {-256, 0, 256};  // K1's stops, bars one way, dots, bars the other
 constexpr int32_t SWELL[6] = {0, 650, 1500, 5000, 2600, 2600}, FOLD[6] = {50, 50, 50, 50, 150, 300}, HEAVE[6] = {900, 480, 340, 160, 160, 160};  // K2's, how far the fall goes from the middle to either side, 1024 for as much as one well of the screen, how many turns of it lie across 64 LEDs, of 256, and how far all of it rises and sinks
@@ -50,7 +50,7 @@ float layK = 0.0f, fallK = 2.0f, pitchK = 0.0f, hearK = 0.06f;  // where the Lab
 static int8_t u_[N_], lo[HW * HH];
 static uint8_t tint[N_], shade[96 * 16 * 3], tt[2 * SPAN + 1];
 static int32_t sine[256], ln[HH + 2 * PAD], raw[HW], rows[3 * W_], px[DIAG], py[DIAG], ax[W_], by_[H_], ft[2 * SPAN + 1], k_[4];
-static int32_t us_ = 0, turn_ = 0, breath_ = 0, side_ = 256, goal_ = 256;
+static int32_t us_ = 0, turn_ = 0, breath_ = 0, side_ = 256, goal_ = 256, loose = 0;
 static bool first = true, ask = false, odd = false;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -78,7 +78,7 @@ void setup() {
   for (int32_t i = 0; i < 4; i++) k_[i] = 0;
   memset(tint, 0, sizeof tint);
   memset(lo, 0, sizeof lo);
-  us_ = 0, breath_ = 0, side_ = 256, goal_ = 256, first = true, ask = false, odd = false;
+  us_ = 0, breath_ = 0, side_ = 256, goal_ = 256, loose = 0, first = true, ask = false, odd = false;
   uint32_t r = esp_random();
   for (int32_t p = 0; p < N_; p++) r = r * 1664525u + 1013904223u, u_[p] = (int8_t)((int32_t)(r >> 24) - 128);  // every light starts somewhere of its own
   turn_ = (int32_t)(esp_random() >> 16);  // and the fall starts turned any way
@@ -104,11 +104,14 @@ static void three(int32_t y, int32_t to) {
   for (int32_t x = 1; x < W_ - 1; x++) o[x] = v[x - 1] + v[x] + v[x + 1];
 }
 static void step(const int32_t* want) {
+  const int32_t was = k_[2];
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d / 8; k_[i] += clip(e ? e : d > 0 ? 1 : d < 0 ? -1 : 0, -FAST[i], FAST[i]); }
+  if (k_[2] != was) loose = LOOSE;
+  else if (loose) loose--;
   if (ask) { ask = false; if (side_ == goal_) goal_ = -goal_; }
   if (side_ != goal_) side_ += side_ < goal_ ? 8 : -8;
   turn_ = (turn_ + SPIN) & 65535, breath_ = (breath_ + BREATH) & 65535;
-  const int32_t lay = pick(LAYS, k_[0] + 256, 8), L = pick(PITCH, k_[2], 8), hear = pick(HEAR, k_[3] + 512, 8), grid = pick(GRID, k_[3] + 512, 8);
+  const int32_t lay = pick(LAYS, k_[0] + 256, 8), L = pick(PITCH, k_[2], 8), hear = (pick(HEAR, k_[3] + 512, 8) * (LOOSE - loose)) >> 5, grid = pick(GRID, k_[3] + 512, 8);
   const int32_t up = lay < 0 ? 256 + lay : 256, down = lay > 0 ? 256 - lay : 256, K = 16777216 / L, reach = (L * WIDE_) >> 9;
   for (int32_t i = 0; i < DIAG; i++) px[i] = -((((wave(16384 + (i - 96) * K) * grid) >> 14) * up) >> 8), py[i] = -((((wave(16384 + (i - 95) * K) * grid) >> 14) * down) >> 8);  // the wells of the screen, along one diagonal and along the other
   const int32_t all = (((wave(breath_) * pick(HEAVE, k_[1], 8)) >> 14) * side_) >> 8, swell = (pick(SWELL, k_[1], 8) * side_) >> 8, fold = pick(FOLD, k_[1], 8), cs = wave(turn_ + 16384), sn = wave(turn_);
