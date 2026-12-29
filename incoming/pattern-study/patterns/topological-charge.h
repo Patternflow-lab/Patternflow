@@ -9,11 +9,12 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. The seven waves are added up at one LED in four, two looks in a table
-// for each, and the rest is drawn between those. Then every LED takes one
-// division, for which moment of its swing the wave is at. How fast that changes
-// is read off the LEDs beside it, and two LEDs in three are done there, because
-// no line is on them. One that is lit takes three more divisions.
+// Cost. The seven waves are added up at one LED in sixteen, two looks in a
+// table for each. For every other line of the panel each LED takes one division,
+// for which moment of its swing the wave is at, and the lines between lie
+// halfway. How fast that changes is read off the LEDs beside it. Where no line
+// is, an LED is done there. One that is lit takes a second division, and four
+// LEDs share the one that says which count is nearer.
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"
@@ -26,7 +27,7 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, SIX = 6, ONE = 1024, FULL = 9 * ONE, LONG_ = 47721859, CROSS = 67108864, WOUND = 9400, THIN = 400, PULL = 1200, FAT = 1536;  // a wave of height one is 1024, how much of a turn the six make in an LED and how much the seventh, 2^32 to a turn, then how far a line can be wound and how many go missing for it
+constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, SIX = 6, ONE = 1024, FULL = 9 * ONE, LONG_ = 47721859, CROSS = 67108864, WOUND = 9400, THIN = 400, PULL = 2300, LEAN = 700, FAT = 1200;  // a wave of height one is 1024, how much of a turn the six make in an LED and how much the seventh, 2^32 to a turn, how far a line can be wound and how many go missing for it, how much of a turn the field makes in an LED across and in one down, 65536 to one, and how much wider the bands are
 constexpr int32_t PACE[5] = {3436, 1907, 1058, 587, 326};  // how fast the lines go round with 1, 2, 4 ... of them to a point, 2^22 to a turn, a millisecond
 constexpr int32_t PLUS[3] = {40, 255, 176}, MINUS[3] = {128, 0, 255};
 constexpr int32_t LOW_[4] = {0, 0, 0, 15}, HIGH_[4] = {256, 512, 256, 256};  // the ends of the four knobs, 256 to one
@@ -35,8 +36,8 @@ constexpr float FROM[4] = {0.0f, 0.0f, 0.0f, 0.06f}, TO[4] = {1.0f, 2.0f, 1.0f, 
 float fieldK = 0.0f, linesK = 2.0f, windK = 0.0f, crowdK = 0.06f;  // where the Lab opens them
 
 static int16_t sin_[1280], arc_[2049], log_[1024], dip_[256], bell_[256], fade_[512], cube_[257];  // the sine runs on a quarter turn, for the cosine
-static uint8_t on_[64], ink_[32][3];
-static int32_t k_[4], kx_[7], ky_[7], pace_[7], tall_[7], across_[7], down_[7], sum_[40], rare_[4][136], re_[3][66], im_[3][66], way_[3][66], mid_[66], low_[66], high_[66], rise_[64], slope_[64], off_[64], glow_[32], n_, fat_, near_, faint_, age_, wait_, part_, many_;
+static uint8_t on_[64], tint_[257][4];
+static int32_t k_[4], kx_[7], ky_[7], pace_[7], tall_[7], across_[7], down_[7], sum_[40], rare_[4][136], re_[3][66], im_[3][66], way_[3][66], mid_[66], low_[66], high_[66], rise_[64], slope_[64], off_[64], hit_[64], side_[32], n_, fat_, near_, faint_, age_, wait_, part_, many_;
 static uint32_t at_[7], turn_, share_, dice;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -73,7 +74,10 @@ void setup() {
     const int32_t q = i * i;
     bell_[i] = (int16_t)(13369344 / (65536 + q * 20 + ((q * (q >> 4)) >> 3)));
   }
-  for (int32_t i = 0; i <= 256; i++) cube_[i] = (int16_t)((((i * i) >> 8) * i) >> 8);
+  for (int32_t i = 0; i <= 256; i++) {  // the color from one count to the other, and how white the middle of a line is there
+    cube_[i] = (int16_t)((((i * i) >> 8) * i) >> 8), tint_[i][3] = (uint8_t)(30 + (((128 - size(i - 128)) * 3) >> 1));
+    for (int32_t z = 0; z < 3; z++) tint_[i][z] = (uint8_t)((MINUS[z] * (256 - i) + PLUS[z] * i) >> 8);
+  }
   const int32_t a0 = roll(1024);
   for (int32_t j = 0; j < SIX; j++) {  // six ways round the compass and none of them quite
     const int32_t a = (a0 + (j * 1000 + 100 + roll(800)) * 1024 / 6000) & 1023, k = ((LONG_ >> 10) * (768 + roll(512))) >> 10;
@@ -91,7 +95,7 @@ void update(float dt, const InputFrame& input) {
   part_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   const int32_t ms = part_ / 1000;
   part_ -= ms * 1000, age_ += ms;
-  many_ = most(0, 256 + ((k_[1] * 307) >> 8) - ((((k_[0] * k_[1]) >> 9) * 102) >> 8) - ((k_[2] * THIN) >> 8) - (((k_[3] - 15) * 353) >> 8));  // how often one line has become two, 256 to a doubling. Lines that are pulled, wound or crowded lie closer, so there are fewer
+  many_ = most(200, 384 + ((k_[1] * 243) >> 8) - ((k_[0] * (128 + ((k_[1] * 115) >> 8))) >> 8) - ((k_[2] * THIN) >> 8) - (((k_[3] - 15) * 240) >> 8));  // how often one line has become two, 256 to a doubling. Lines that are pulled, wound or crowded lie closer, so there are fewer
   const int32_t n = many_ >> 8, f = many_ & 255;
   turn_ += (uint32_t)((((PACE[n] * (256 - f) + PACE[n + 1] * f) >> 8) << 8) * ms);
   for (int32_t j = 0; j < SIX; j++) at_[j] += (uint32_t)(pace_[j] * ms);
@@ -129,14 +133,15 @@ static void rule(int32_t v, const int32_t* w, const int32_t* r, const int32_t* q
   }
   for (int32_t u = 0; u < W_; u++) off_[u] = size((int16_t)((w[u + 1] - turn) << n));  // and how far off the nearest line is
   int32_t many = 0;
-  for (int32_t u = 0; u < W_; u++) on_[many] = (uint8_t)u, many += (off_[u] < ((slope_[u] * near) >> (8 - n))) | (32768 - off_[u] < ((slope_[u] * faint) >> (8 - n)));  // the LEDs a line reaches. setFrame() has put out the rest
+  for (int32_t u = 0; u < W_; u++) hit_[u] = (slope_[u] < 16384) & ((off_[u] < ((slope_[u] * near) >> (8 - n))) | (32768 - off_[u] < ((slope_[u] * faint) >> (8 - n))));  // the LEDs a line reaches. setFrame() has put out the rest. Where the wave goes through a quarter of its swing within two LEDs there is no line left to draw
+  for (int32_t u = 0; u < W_; u++) on_[many] = (uint8_t)u, many += hit_[u];
   for (int32_t z = 0; z < many; z++) {
     const int32_t u = on_[z], g = slope_[u], f = off_[u], d = least(f, 32768 - f) * 446 / (g << n);  // how far the middle of the line is, 256 to 1.15 LEDs
     const int32_t R = (r[u + 1] + r2[u + 1]) >> 1, I = (q[u + 1] + q2[u + 1]) >> 1;
     const int32_t dim = dip_[least(255, (int32_t)(((uint64_t)(uint32_t)(R * R + I * I) * share_) >> 32))] * pair[(f + 16383) >> 15];
     const int32_t body = (clip(((fat - d) * 5) >> 2, 0, 256) * dim) >> 16, core = (most(0, 256 - d) * dim) >> 16;
-    const int32_t white = (cube_[core] * glow_[u >> 1] + core * bell_[least(255, g >> 3)]) >> 8;
-    const uint8_t* const t = ink_[u >> 1];
+    const uint8_t* const t = tint_[side_[u >> 1]];
+    const int32_t white = (cube_[core] * t[3] + core * bell_[least(255, g >> 3)]) >> 8;
     PFCanvas::setPixel(u, v, (uint8_t)least(255, ((t[0] * body) >> 8) + white), (uint8_t)least(255, ((t[1] * body) >> 8) + white), (uint8_t)least(255, ((t[2] * body) >> 8) + white));
   }
 }
@@ -149,9 +154,9 @@ void draw() {
   for (int32_t j = 0; j < 7; j++) all += tall_[j] * tall_[j];
   const int32_t mean = height((uint32_t)all);  // lines are wound from where the wave stands at its usual height, so that a turn of the knob does not drag all of them along
   share_ = 0xffffffffu / (uint32_t)(all >> 10);  // one part of the light there would be if the waves were strangers to each other
-  const int32_t wide = 1024 + (((k_[3] - 15) * 2176) >> 8), wind = (k_[2] * WOUND) >> 8, half = many_ & 255;
-  n_ = many_ >> 8, fat_ = 256 + (512 - k_[1]) * FAT / wide, near_ = ((fat_ - 14) * 147) >> 8, faint_ = half ? (most(0, fat_ - 3277 / half) * 147) >> 8 : 0;  // half of how wide a line is, 256 to 1.15 LEDs, and how far out it can still be seen, one of the fainter ones less far
-  const int32_t along = (k_[0] * PULL) >> 8;  // the field from outside is a slope of its own, laid on that of the wave
+  const int32_t wide = 1024 + (((k_[3] - 15) * 1400) >> 8), wind = k_[2] * WOUND * 8 / (1024 + wide), half = many_ & 255;
+  n_ = many_ >> 8, fat_ = 256 + (512 - k_[1]) * FAT / (wide + k_[0] * 4), near_ = ((fat_ - 14) * 147) >> 8, faint_ = half ? (most(0, fat_ - 3277 / half) * 147) >> 8 : 0;  // half of how wide a line is, 256 to 1.15 LEDs, and how far out it can still be seen, one of the fainter ones less far
+  const int32_t along = (k_[0] * PULL) >> 8, down = (k_[0] * LEAN) >> 8;  // the field from outside is a slope of its own, laid on that of the wave
   for (int32_t j = 0; j < 7; j++) {
     const int32_t z = j < SIX ? wide : (wide + 1024) >> 1;
     across_[j] = (kx_[j] >> 10) * z, down_[j] = (ky_[j] >> 10) * z;
@@ -177,7 +182,7 @@ void draw() {
     for (int32_t i = 0; i < 66; i++) {  // which moment of its swing the wave is at, 65536 to the whole of it
       int32_t o = size(r[i]) >= size(q[i]) ? lo[i] : 16384 - lo[i];
       o = r[i] < 0 ? 32768 - o : o;
-      w[i] = (q[i] < 0 ? -o : o) + along * (i - 33);
+      w[i] = (q[i] < 0 ? -o : o) + along * (i - 33) + down * (y - 64);
     }
     if (wind) for (int32_t i = 0; i < 66; i++) w[i] += ((height((uint32_t)(r[i] * r[i] + q[i] * q[i] + 1)) - mean) * wind) >> 12;
     if (y < 2) continue;
@@ -185,9 +190,7 @@ void draw() {
     const int32_t *const w0 = way_[a], *const w1 = way_[c], *const r0 = re_[a], *const q0 = im_[a], *const r1 = re_[c], *const q1 = im_[c];  // two lines up and the line itself. Two lines down is w, r and q
     for (int32_t u = 1; u < W_; u += 2) {  // which count is nearer, once for four LEDs
       const int32_t Rx = r1[u + 1] - r1[u - 1], Ix = q1[u + 1] - q1[u - 1], Ry = (r[u] - r0[u]) >> 1, Iy = (q[u] - q0[u]) >> 1;
-      const int32_t p = clip(128 + (((Rx * Iy - Ry * Ix) / (((Rx * Rx + Ry * Ry + Ix * Ix + Iy * Iy) >> 9) + 1) * 281) >> 8), 0, 256);
-      for (int32_t z = 0; z < 3; z++) ink_[u >> 1][z] = (uint8_t)((MINUS[z] * (256 - p) + PLUS[z] * p) >> 8);
-      glow_[u >> 1] = 30 + (((128 - size(p - 128)) * 3) >> 1);
+      side_[u >> 1] = clip(128 + (((Rx * Iy - Ry * Ix) / (((Rx * Rx + Ry * Ry + Ix * Ix + Iy * Iy) >> 9) + 1) * 281) >> 8), 0, 256);
     }
     for (int32_t u = 0; u < W_; u++) rise_[u] = size((int16_t)(w[u + 1] - w1[u + 1]) + (int16_t)(w1[u + 1] - w0[u + 1])) >> 1;
     rule(y - 2, w1, r1, q1, r1, q1);
