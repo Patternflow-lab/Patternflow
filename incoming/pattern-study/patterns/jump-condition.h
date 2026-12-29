@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Jump Condition
 // Author:  patternflow-lab
-// Lineage: original, pattern round 773, sheet 775. What a front has to carry across itself is William Rankine's rule of 1870 and Pierre-Henri Hugoniot's of 1887, the slopes inside a cell are Bram van Leer's of 1979, and the toll at every wall between two cells is Vladimir Rusanov's of 1961
+// Lineage: original, pattern round 773, sheet 775. What a front has to carry across itself is William Rankine's rule of 1870 and Pierre-Henri Hugoniot's of 1887, the slopes inside a cell are Bram van Leer's of 1979, and the toll at every wall between two cells is Vladimir Rusanov's of 1961. K1 shows what August Toepler's schlieren pictures of 1864 show, and K4 what Ludwig Zehnder's interferometer of 1891 does
 // Twin:    incoming/pattern-study/patterns/jump-condition.js (the JavaScript is the source of truth)
 //
 // The device's copy of Jump Condition, in the form Pattern Lab's C++ export
@@ -16,7 +16,7 @@
 // PC takes.
 //
 // Only the knobs are floats, and libm is never called. The lights are 24 KB, the
-// walls between their cells 3 KB and the tables 4 KB.
+// walls between their cells 2 KB and the tables 4 KB.
 
 #pragma once
 #include <Arduino.h>
