@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Nearest Pair
 // Family:  nearestpair
-// Idea:    There is nothing here but twenty-two white dots, all alike. The two that lie nearest one another are put in a box. The box now counts as one of them, and again the two nearest are put in a box, until nothing lies near enough any more. The wide ones are violet and the tall ones mustard, and the more of the panel a box lights, the dimmer it is. Three pushes go round among the dots. A dot that has one flies straight on and pulls the boxes it is in along with it, comes back off the edge, and when it strikes another it stops dead and the other flies on. In that same frame every box these two were in comes apart, and what is left loose is put in boxes again.
+// Idea:    There is nothing here but twenty-two white dots, all alike. The two that lie nearest one another are put in a box. The box now counts as one of them, and again the two nearest are put in a box, eighteen times over. The wide ones are violet and the tall ones mustard, and the more of the panel a box lights, the dimmer it is. Three pushes go round among the dots. A dot that has one flies straight on and pulls the boxes it is in along with it, comes back off the edge, and when it strikes another it stops dead and the other flies on. In that same frame every box these two were in comes apart, and what is left loose is put in boxes again.
 // Author:  patternflow-lab
 // Date:    2026-12-29
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -9,22 +9,22 @@
 // Round:   783
 // ===============================
 // @matrix 64x128
-// @knobs Ruler=-1..1, Reach=0..3, Fill=-1..1, Corner=0.1..1
+// @knobs Ruler=-1..1, Join=0..3, Fill=-1..1, Corner=0.1..1
 // Buttons: K1 tap throws every dot straight out to the edge at once, and the next one throws them all back in
 //
 // Knob 1: wide or tall. It opens in the middle, where the boxes are both. To the left, dots on one level count as near and the panel is wide violet slabs, and to the right dots above one another do and it is tall mustard towers
-// Knob 2: how much goes into one box. All the way to the left there are the dots, and a small box where two all but touch. It opens two thirds of the way up, where there are some large boxes and black between them. All the way to the right everything is in one, box in box in box
-// Knob 3: how full a box is. All the way to the left it is a bright line one LED thick. To the right the line grows inwards, it opens where the small boxes are full and the large ones are frames, and all the way to the right every box is full
+// Knob 2: how many boxes there are. All the way to the left there are three small ones among the dots. To the right there is one more and then one more, each round what is nearest by then. It opens at eighteen, two thirds of the way, and all the way to the right it is twenty-one and everything is in one
+// Knob 3: how full a box is. All the way to the left it is a bright line one LED thick. To the right the line grows inwards, it opens where the small boxes are full and the large ones are frames, and all the way to the right every box is full and brighter
 // Knob 4: the corners. It opens all the way to the left, where they are square. To the right they are cut off, halfway the boxes have eight sides, and all the way to the right they stand on their points
 //
 // Everything after this line is whole numbers, and firmware does the same sums. A knob is read as it stands in every frame and nothing follows it.
 const W = 64, H = 128, N = 22, MOST = 2 * N - 1, PUSHES = 3, ALL = (1 << N) - 1; // the dots, the most boxes there can be with the dots counted, how many pushes there are, and every dot, a bit for each
 const SLICE = 4000, REST = 42; // how often a dot can move on by one LED, in millionths of a second, and how many of those the boxes hold before a strike can take them apart again
 const VX = [61, 104, 150], VY = [97, 83, 47], LED = 250; // how fast a dot with each push goes, LEDs a second, across and down, and what one LED comes to when that is added up once a slice
-const RULE = [73, 137, 256, 479, 896], REACH = [4, 9, 13, 19]; // K1's, what one LED across counts, 256 for one, and the same read backwards for one down, and K2's, how many may lie between two
-const BAND = [1, 2, 9, 15, 33], OPEN = 9, CUT = [0, 150, 280, 400, 512]; // K3's, how thick a box is from its edge inwards, where 33 is all of it, and what it is at the opening. And K4's, how far the corners are cut: at 256 they reach the dots, and from there on the straight sides go too
+const RULE = [6, 150, 256, 430, 1024], JOIN = [3, 12, 18, 21]; // K1's, what one LED across counts, 256 for one, and the same read backwards for one down, and K2's, how many boxes there are
+const BAND = [1, 4, 9, 13, 33], OPEN = 9, CUT = [0, 200, 320, 420, 512]; // K3's, how thick a box is from its edge inwards, where 33 is all of it, and what it is at the opening. And K4's, how far the corners are cut: at 256 they reach the dots, and from there on the straight sides go too
 const WIDE = [0, 0, 0, 18, 0, 45, 36, 0, 90, 59, 0, 139, 83, 0, 188, 106, 2, 235, 134, 41, 242, 162, 81, 248, 190, 120, 255]; // from no light to all of it, for a box wider than it is tall
-const TALL = [0, 0, 0, 13, 12, 0, 26, 24, 0, 52, 47, 0, 79, 70, 0, 106, 94, 1, 149, 138, 14, 192, 181, 27, 235, 225, 40]; // and for one that is taller
+const TALL = [0, 0, 0, 16, 12, 0, 32, 23, 0, 60, 44, 0, 89, 66, 0, 118, 88, 1, 161, 129, 14, 205, 171, 27, 248, 212, 40]; // and for one that is taller
 const LOW = [-256, 0, -256, 26], HIGH = [256, 768, 256, 256]; // the ends of the four knobs, 256 to one
 const { min, max, abs, sign } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -34,7 +34,7 @@ const roll = (s, n) => { s.dice ^= s.dice << 13, s.dice ^= s.dice >>> 17, s.dice
 const met = (s, i, x, y, n) => { for (let j = 0; j < n; j++) if (j !== i && abs(x - s.x[j]) < 3 && abs(y - s.y[j]) < 3) return j; return -1; }; // the dot that is there already
 const edge = (x, y) => x < 1 || y < 1 || x > W - 2 || y > H - 2;
 export function setup(params) {
-  const ints = (n) => new Int32Array(n), s = params.st = { x: ints(N), y: ints(N), thrown: ints(N), who: ints(PUSHES), vx: ints(PUSHES), vy: ints(PUSHES), ax: ints(PUSHES), ay: ints(PUSHES), k: ints(4), box: ints(MOST * 8), hue: ints(MOST), lit: ints(MOST), live: ints(N), pair: ints(MOST * 2), to: ints(MOST), has: ints(MOST), made: N, cut: ALL, rest: 0, turn: 0, hold: 0, across: 0, down: 0, reach: 0, ink: ints(512), fade: ints(W), on: new Uint8Array(W * H), tick: 0, out: 0, dice: Math.floor(Math.random() * 4294967296) | 1 };
+  const ints = (n) => new Int32Array(n), s = params.st = { x: ints(N), y: ints(N), thrown: ints(N), who: ints(PUSHES), vx: ints(PUSHES), vy: ints(PUSHES), ax: ints(PUSHES), ay: ints(PUSHES), k: ints(4), box: ints(MOST * 8), hue: ints(MOST), lit: ints(MOST), live: ints(N), pair: ints(MOST * 2), to: ints(MOST), has: ints(MOST), made: N, cut: ALL, rest: 0, turn: 0, hold: 0, across: 0, down: 0, loose: 0, ink: ints(512), fade: ints(W), on: new Uint8Array(W * H), tick: 0, out: 0, dice: Math.floor(Math.random() * 4294967296) | 1 };
   for (let i = 0; i < 256; i++) {
     const j = (i >> 5) * 3, f = i & 31;
     for (let z = 0; z < 3; z++) s.ink[i] = s.ink[i] * 256 + ((WIDE[j + z] * (32 - f) + WIDE[j + 3 + z] * f) >> 5), s.ink[256 + i] = s.ink[256 + i] * 256 + ((TALL[j + z] * (32 - f) + TALL[j + 3 + z] * f) >> 5);
@@ -69,8 +69,8 @@ export function update(dt, input, params) {
       thrown[i] = s.out ? way : ((way + 1) & 3) + 1;
     }
   }
-  const across = pick(RULE, (s.k[0] + 256) * 2), down = pick(RULE, (256 - s.k[0]) * 2), reach = pick(REACH, s.k[1]) * 256;
-  if (across !== s.across || reach !== s.reach) s.across = across, s.down = down, s.reach = reach, s.turn = 1;
+  const across = pick(RULE, (s.k[0] + 256) * 2), down = pick(RULE, (256 - s.k[0]) * 2), loose = N - pick(JOIN, s.k[1]);
+  if (across !== s.across || loose !== s.loose) s.across = across, s.down = down, s.loose = loose, s.turn = 1;
   s.tick += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   for (; s.tick >= SLICE; s.tick -= SLICE) {
     if (s.rest) s.rest--;
@@ -85,28 +85,27 @@ export function update(dt, input, params) {
     }
   }
 }
-const span = (s, o, a, b) => { for (let z = 0; z < 8; z += 2) s.box[o + z] = min(s.box[a + z], s.box[b + z]), s.box[o + z + 1] = max(s.box[a + z + 1], s.box[b + z + 1]); };
-const join = (s) => { // the boxes that came apart are gone, and of what is left the two nearest go into one box, again and again
-  const { box, live, pair, has, across, down } = s, last = s.made, to = s.to;
-  let left = 0;
+const span = (s, n, a, b) => { const { box } = s; for (let z = 0; z < 8; z++) box[n * 8 + z] = (z & 1 ? max : min)(box[a * 8 + z], box[b * 8 + z]); }; // the box round two others
+const join = (s) => { // the boxes that came apart are gone, and of what is left the two nearest go into one box, until there are as many as K2 says
+  const { box, live, pair, has, to, across, down } = s, last = s.made, whole = min(256, abs(s.k[0]) * 2); // near is how much lies between two, and towards the ends of K1 also how far it is round both
+  let left = 0, held = 0; // how many lie loose, and the dots that are in a box already, from the last one made back
   s.made = N;
   for (let i = N; i < last; i++) if (!(has[i] & s.cut)) { // a box none of them is in stays as it is
     const n = to[i] = s.made++, a = pair[i * 2], b = pair[i * 2 + 1];
-    pair[n * 2] = a < N ? a : to[a], pair[n * 2 + 1] = b < N ? b : to[b], has[n] = has[i], span(s, n * 8, pair[n * 2] * 8, pair[n * 2 + 1] * 8);
+    pair[n * 2] = a < N ? a : to[a], pair[n * 2 + 1] = b < N ? b : to[b], has[n] = has[i], span(s, n, pair[n * 2], pair[n * 2 + 1]);
   }
-  let held = 0; // the dots that are in a box already, from the last one made back
-  for (let i = s.made - 1; i >= 0; i--) if (i < N ? !(held >> i & 1) : !(held & has[i])) live[left++] = i * 8, held |= has[i];
+  for (let i = s.made - 1; i >= 0; i--) if (!(held & has[i])) live[left++] = i, held |= has[i];
   s.cut = 0, s.turn = 0, s.rest = REST;
-  for (; left > 1; left--) {
-    let best = s.reach + 1, one = 0, two = 0;
-    for (let i = 1; i < left; i++) for (let j = 0, a = live[i]; j < i; j++) {
-      const b = live[j], u = max(0, box[a] - box[b + 1] - 1, box[b] - box[a + 1] - 1), v = max(0, box[a + 2] - box[b + 3] - 1, box[b + 2] - box[a + 3] - 1), far = across * u + down * v;
+  for (; left > s.loose; left--) {
+    let best = 1 << 30, one = 0, two = 0;
+    for (let i = 1; i < left; i++) for (let j = 0, p = live[i] * 8; j < i; j++) {
+      const q = live[j] * 8, x = max(box[p], box[q]) - min(box[p + 1], box[q + 1]) - 1, y = max(box[p + 2], box[q + 2]) - min(box[p + 3], box[q + 3]) - 1;
+      const w = max(box[p + 1], box[q + 1]) - min(box[p], box[q]), h = max(box[p + 3], box[q + 3]) - min(box[p + 2], box[q + 2]);
+      const far = across * (max(0, x) * 256 + w * whole) + down * (max(0, y) * 256 + h * whole);
       if (far < best) best = far, one = i, two = j;
     }
-    if (!one) break;
-    const n = s.made++, a = live[one], b = live[two];
-    pair[n * 2] = a >> 3, pair[n * 2 + 1] = b >> 3, has[n] = has[a >> 3] | has[b >> 3];
-    span(s, n * 8, a, b), live[two] = n * 8, live[one] = live[left - 1];
+    const n = s.made++, a = pair[n * 2] = live[one], b = pair[n * 2 + 1] = live[two];
+    has[n] = has[a] | has[b], span(s, n, a, b), live[two] = n, live[one] = live[left - 1];
   }
 };
 export function draw(display, params) {
@@ -117,7 +116,7 @@ export function draw(display, params) {
   }
   if (s.turn && !s.hold) s.hold = REST, s.cut = ALL, s.rest = 0;
   if (s.cut && !s.rest && (s.turn || !s.thrown.some((q) => q))) join(s);
-  else for (let i = N; i < s.made; i++) span(s, i * 8, s.pair[i * 2] * 8, s.pair[i * 2 + 1] * 8); // the boxes there are go along with what is in them
+  else for (let i = N; i < s.made; i++) span(s, i, s.pair[i * 2], s.pair[i * 2 + 1]); // the boxes there are go along with what is in them
   const n = s.made, cut = pick(CUT, (((k[3] - 26) * 1024) / 230) | 0), square = min(cut, 256), slant = max(0, cut - 256), hollow = pick(BAND, (k[2] + 256) * 2), dim = 192 - max(0, k[2] >> 2);
   on.fill(255);
   for (let i = n - 1; i >= 0; i--) { // a box is always made after the ones inside it, so the last goes on first
