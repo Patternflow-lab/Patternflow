@@ -10,13 +10,12 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. No picture is kept from one frame to the next, only five phases. The
-// lean of a pane is worked out for every fourth LED, and those between lie on
-// a straight line. How high a plate stands is a table, built when K2 moves.
-// Blades are drawn soft. How much of a tooth
-// goes into one LED is worked out once a row, and where the drop runs through
-// an LED both sides are looked up and mixed.
+// first plate is worked out for every fourth LED, and those between lie on a
+// straight line. Where a pane ends, each LED is worked out by itself. How much
+// of a tooth goes into one LED is known for a whole row, and where a tooth
+// drops back inside an LED both sides are looked up and mixed.
 //
-// Only the knobs are floats, and libm is never called. The statics are 7 KB.
+// Only the knobs are floats, and libm is never called. The statics are 5 KB.
 
 #pragma once
 #include <Arduino.h>
@@ -35,10 +34,10 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667;
-constexpr int32_t BEND[4] = {0, 6000, 13000, 23000}, LENS[4] = {0, 34, 92, 160}, TURN[3] = {31500, 42500, 49152}, SOURCE[5] = {-640, -260, -176, -85, 0};  // K1's, the lean at the edge of a pane, 65536 to a turn, K2's, how strong the lens is, 1048576 for a tooth to a half LED squared, K3's, the way the fan is laid out, 65536 to a turn, and K4's, where it comes from, in half LEDs from the middle of the panel
-constexpr int32_t PANES = 2240, BARS = 660, RAYS = 125000, NEAR_ = 461, DOWN_ = 11000, SLANT = 18774, SWAY = 2600, ROCK = 1500, ASIDE = 50, ABOVE = 150, LEVEL = 40000;  // how close the panes are, how close the teeth of one plate are and those of the other, how near the eye is to where they come from, how much closer they get on the way there, how the panes lie, how far that sways how far the fan does, 65536 to a turn, where the middle of the lens is, in half LEDs from that of the panel, and how far from there, squared, it neither adds nor takes away
+constexpr int32_t BEND[4] = {0, 6000, 11000, 16000}, LENS[4] = {0, 34, 92, 160}, EASE[4] = {256, 256, 158, 60}, THIN[4] = {48, 256, 144, 40}, PANES[4] = {2240, 2240, 1500, 900}, BARS[4] = {660, 660, 900, 1200}, TURN[3] = {31500, 42500, 49152}, SOURCE[5] = {-640, -260, -176, -85, 0};  // K1's, the lean at the edge of a pane, 65536 to a turn, K2's, how strong the lens is, 1048576 for a tooth to a half LED squared, how much of the lean is left as the lens grows and how much of the lens as K1 goes up, of 256, how close the panes are then and how close the teeth, K3's, the way the fan is laid out, 65536 to a turn, and K4's, where it comes from, in half LEDs from the middle of the panel
+constexpr int32_t RAYS = 125000, NEAR_ = 461, DOWN_ = 11000, SLANT = 18774, SWAY = 2600, ROCK = 1500, ASIDE = 50, ABOVE = 150, FAR_ = -15000;  // how close the blades of the fan are, how near the eye is to where they come from, how much closer they get on the way there, how the panes lie, how far that sways and how far the fan does, 65536 to a turn, where the middle of the lens is, in half LEDs from that of the panel, and what is taken off so that it turns about the lower half
 constexpr int32_t PANE = 470, BAR = 640, RAY = 400, TILT = 61, SWING = 83;  // how fast each of them goes, 4294967296 to a turn and for a millionth of a second
-constexpr int32_t RED_[27] = {0, 0, 0, 10, 1, 1, 29, 2, 2, 60, 5, 4, 128, 14, 7, 195, 40, 16, 246, 96, 49, 255, 194, 137, 255, 248, 232};  // from level to a whole tooth apart, for the one plate
+constexpr int32_t RED_[27] = {0, 0, 0, 10, 1, 1, 29, 2, 2, 60, 5, 4, 128, 14, 7, 196, 36, 24, 242, 86, 64, 252, 178, 160, 255, 248, 240};  // from level to a whole tooth apart, for the one plate
 constexpr int32_t STEEL[27] = {0, 0, 0, 3, 4, 5, 8, 10, 14, 18, 23, 30, 45, 56, 66, 92, 108, 118, 156, 172, 178, 224, 232, 228, 255, 255, 250};  // and for the other
 constexpr int32_t LOW_[4] = {-256, 256, 0, -256}, HIGH_[4] = {512, 1024, 512, 256}, FAST[4] = {6, 6, 5, 4}, LAG = 60, RUSH = 150;  // the ends of the four knobs, 256 to one, how fast each follows the hand, how far one can lie behind it before the light goes down, and by how much, of 256
 
@@ -47,7 +46,7 @@ float bendK = 0.0f, lensK = 2.0f, turnK = 0.0f, sourceK = 0.06f;  // where the L
 static int32_t sine[256], k_[4], row[FRAME_W];
 static uint8_t ink[1024][3];
 static uint32_t pane_, bar_, ray_, tilt_, swing_;
-static int32_t lean_ = 16384, to_ = 16384, rush_ = 0, tick_ = 0, at_, gain_, lens_;
+static int32_t lean_ = 16384, to_ = 16384, rush_ = 0, tick_ = 0, at_, gain_, lens_, bars_;
 static bool first = true;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -64,8 +63,8 @@ static inline int32_t wave(int32_t a) {  // 16384 for one
   return z + (((sine[(i + 1) & 255] - z) * (a & 255)) >> 8);
 }
 static inline int32_t bow(int32_t x, int32_t y, int32_t th) {  // how far through its tooth the first plate is, seen leaning by th
-  const int32_t X = x - ASIDE, Y = y + ABOVE;
-  return (((((x * wave(th + 16384) - y * wave(th)) >> 4) * BARS) >> 10) + (((X * X + Y * Y - LEVEL) * lens_) >> 4) - at_) & 65535;
+  const int32_t c = wave(th + 16384), n = wave(th), X = (x * c - y * n) >> 4, Y = (x * n + y * c) >> 4;
+  return (((X * bars_) >> 10) + (((x * x + y * y + ((ABOVE * Y - ASIDE * X) >> 9) + FAR_) * lens_) >> 4) - at_) & 65535;
 }
 static inline const uint8_t* light(int32_t d) { return ink[clip((d * gain_) >> 15, -512, 511) + 512]; }
 static inline void mix(int32_t (&c)[3], int32_t d, int32_t m) {
@@ -116,17 +115,17 @@ void update(float dt, const InputFrame& input) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t bend = (pick(BEND, k_[0] + 256) * lean_) >> 14, turn = pick(TURN, k_[2]) + ((wave((int32_t)swing_ >> 16) * ROCK) >> 14), from = pick(SOURCE, (k_[3] + 256) * 2);
-  const int32_t slant = SLANT + ((wave((int32_t)tilt_ >> 16) * SWAY) >> 14), qx = wave(slant + 16384) * PANES, qy = wave(slant) * PANES;  // how far through a pane it is from one half LED to the next, 4294967296 for all of it
+  const int32_t bend = (((pick(BEND, k_[0] + 256) * pick(EASE, k_[1] - 256)) >> 8) * lean_) >> 14, turn = pick(TURN, k_[2]) + ((wave((int32_t)swing_ >> 16) * ROCK) >> 14), from = pick(SOURCE, (k_[3] + 256) * 2);
+  const int32_t panes = pick(PANES, k_[0] + 256), slant = SLANT + ((wave((int32_t)tilt_ >> 16) * SWAY) >> 14), qx = wave(slant + 16384) * panes, qy = wave(slant) * panes;  // how far through a pane it is from one half LED to the next, 4294967296 for all of it
   const int32_t edge = (size(qx) + size(qy)) >> 16, ray = (int32_t)ray_ >> 8;
   const int32_t rx = ((wave(turn + 16384) * RAYS) >> 5) * 8, ry = wave(turn) * DOWN_;
-  at_ = (int32_t)bar_ >> 16, gain_ = 256 - ((rush_ * RUSH) >> 14), lens_ = pick(LENS, k_[1] - 256);
+  at_ = (int32_t)bar_ >> 16, gain_ = 256 - ((rush_ * RUSH) >> 14), bars_ = pick(BARS, k_[0] + 256), lens_ = (pick(LENS, k_[1] - 256) * pick(THIN, k_[0] + 256)) >> 8;
   for (int32_t y = -1, last = 0, over = 0; y < H_; y++) {  // the row above the first is not drawn, it is there to be measured from
     const int32_t Y = 2 * y - 127, far = ((size(Y - from) * 39) >> 2) + NEAR_, px = rx / far;
     const int32_t down = ry / far * 256, t = clip((2 * size(px) + size(down - over) + size(px - last) * 32) >> 8, 400, 9000), half = t >> 1, tp = 16777216 / t;  // how much of a tooth of the fan goes into one LED of this row, half of it, and what is divided by it
     last = px, over = down;
     if (y < 0) continue;
-    const int32_t w = 1300 + ((edge * size(bend)) >> 13) + ((lens_ * (Y + ABOVE)) >> 2), wh = w >> 1, wp = 16777216 / w;  // the same for the first plate
+    const int32_t w = 2 * bars_ + ((edge * size(bend)) >> 13) + ((lens_ * (Y + ABOVE)) >> 2), wh = w >> 1, wp = 16777216 / w;  // the same for the first plate
     int32_t p = down - 63 * px - ray;  // the fan, 16777216 to a tooth
     uint32_t q = (uint32_t)Y * (uint32_t)qy - 63u * (uint32_t)qx + pane_;
     for (int32_t x = 0; x < W_; x += 4) {  // every fourth LED is leant over, and those between lie on a straight line, unless a pane ends there
