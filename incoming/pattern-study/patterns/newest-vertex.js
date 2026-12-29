@@ -18,16 +18,16 @@
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, STEP = 16667, ONE = 64, SIDE = 16384, BAND = 16, SHARE = 14000, LOOK = 900, FEW = 4;
-const AT = [40, 72], SMALL = 40000, HEAL = 600, WHOLE = 2600, DUSK = 1400, LONG = 1800, RISE = 240, THIN = 40;
-const ROUND = [0, 800, 1600, 2700, 4900, 5600, 6400, 7400, 8600], APART = [7600, 4900, 3700, 2850, 2200];
-const REACH = [50, 100, 180, 330, 640], THICK = [5600, 15000, 30000, 54000, 100000], RULE = [36, 58, 96, 160, 256];
-const START = [10400, 20800, 9600, 52000], PACE = [71, 85, 40, 52], ROAM = [1300, 2700], SWING = 26, SKEW = 72, WALK = 64, GONE = 1048576;
+const AT = [40, 72], SMALL = 40000, HEAL = 600, WHOLE = 2600, DUSK = 1400, LONG = 1800, RISE = 240, CORE = 120, THIN = 40;
+const ROUND = [0, 1000, 2200, 3400, 4900, 5600, 6400, 7400, 8600], AWAY = [0, 0, 0, 1400, 4900, 5600, 6400, 7400, 8600], APART = [7600, 5200, 4200, 3500, 2900], ACROSS = [9000, 5200, 3000];
+const REACH = [50, 115, 180, 330, 640], THICK = [5600, 15000, 30000, 54000, 100000], RULE = [36, 58, 96, 160, 256];
+const START = [10400, 20800, 9600, 52000], PACE = [71, 85, 40, 52], ROAM = [1300, 2700], SWING = 26, SKEW = 72, LEAN = 20, WALK = 64, GONE = 1048576;
 const LOW = [-256, 0, -256, -256], HIGH = [256, 1024, 256, 256], FAST = [12, 24, 12, 12];
 const FADE = [0, 32, 60, 84, 106, 125, 141, 155, 168, 179, 189, 197, 204, 211, 217, 221, 226];
 const INK = [
-  0, 0, 0, 84, 16, 4, 214, 74, 6, 255, 160, 44, 255, 242, 200,
-  6, 0, 20, 50, 14, 90, 130, 50, 160, 224, 124, 184, 255, 210, 214,
-  34, 34, 100, 88, 104, 210, 150, 176, 250, 210, 224, 255, 255, 253, 246];
+  0, 4, 30, 0, 56, 210, 70, 170, 255, 190, 232, 255, 250, 254, 255,
+  6, 0, 16, 40, 10, 76, 110, 36, 100, 196, 84, 74, 246, 160, 90,
+  24, 4, 0, 104, 26, 0, 206, 82, 2, 252, 140, 20, 255, 184, 70];
 const { abs, min, max } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const pick = (t, at, bits) => { const i = min(t.length - 2, at >> bits); return t[i] + (((t[i + 1] - t[i]) * (at - (i << bits))) >> bits); };
@@ -59,16 +59,18 @@ export function update(dt, input, params) {
 }
 export function draw(display, params) {
   const s = params.st, { left, right, lit, hot, ink, k, t } = s, reach = pick(REACH, k[1], 8);
-  const bend = pick(ROUND, k[0] + 256, 6), turn = t[2] + k[0] * SWING, apart = k[0] > 0 ? pick(APART, k[0], 6) : 0;
+  const bend = pick(ROUND, k[0] + 256, 6), away = pick(AWAY, k[0] + 256, 6), turn = t[2] + k[0] * SWING, ux = wave(s, turn + 16384), uy = wave(s, turn), apart = k[0] > 0 ? pick(APART, k[0], 6) : 0, across = k[0] > 128 ? pick(ACROSS, k[0] - 128, 6) : 0;
   const ox = AT[0] * ONE + 2048 + ((ROAM[0] * wave(s, t[0])) >> 14), oy = AT[1] * ONE + 4096 + ((ROAM[1] * wave(s, t[1])) >> 14);
-  const hx = ox - ((bend * wave(s, turn + 16384)) >> 14), hy = oy - ((bend * wave(s, turn)) >> 14), lx = wave(s, t[3] + 16384), ly = wave(s, t[3]);
-  const skew = (max(0, k[2]) * SKEW) >> 8, heal = max(0, -k[2]), small = SMALL + heal * HEAL;
+  const hx = ox - ((away * ux) >> 14), hy = oy - ((away * uy) >> 14), lx = wave(s, t[3] + 16384), ly = wave(s, t[3]);
+  const heal = max(0, -k[2]), skew = heal ? LEAN - ((heal * LEAN) >> 8) : LEAN + ((k[2] * (SKEW - LEAN)) >> 8), small = SMALL + heal * HEAL, core = (CORE * (256 - heal)) >> 8;
   const wire = max(0, -k[3]), thick = wire ? pick(THICK, 256 - wire, 6) : 0, hatch = ((max(0, k[3] - 16) * 16) / 15) | 0, deepest = min(256, hatch * 3), rule = pick(RULE, hatch, 6);
   let slow = 0, spent = 0;
   const near = (x, y) => { // how far a place is from the nearest crack
     let r = far(x - hx, y - hy) - bend;
     if (apart) { r = r % apart; if (r < 0) r += apart; if (r * 2 > apart) r = apart - r; }
-    r = abs(r), r = min(r, abs(r - s.out));
+    r = abs(r);
+    if (across) { let q = (((y - oy) * ux - (x - ox) * uy) >> 14) % across; if (q < 0) q += across; r = min(r, abs(q - (across >> 1))); }
+    r = min(r, abs(r - s.out));
     return r + (((max(0, WHOLE - r) - r) * heal) >> 8);
   };
   const cut = (ax, ay, bx, by, cx, cy, deep, row, rows, at, end) => { // a triangle, its newest corner in the middle, and the rows of the panel it has
@@ -94,12 +96,16 @@ export function draw(display, params) {
       cut(bx, by, mx, my, cx, cy, deep + 1, row, rows, end, end + rows);
       return;
     }
+    if (few < 3 || few < rows) { // too thin to be seen whole, so it goes with the LED beside it
+      for (let i = 0; i < rows; i++) for (let y = row + i, x = left[at + i]; x < right[at + i]; x++) { const o = y * W + x, n = x ? o - 1 : o + 1; lit[o] = lit[n], hot[o] = hot[n]; }
+      return;
+    }
     const way = deep & 1 ? 1 : -1, x0 = AT[0] * ONE + 32, y0 = AT[1] * ONE + 32;
     const side = (x, y, dx, dy) => { const inv = (16777216 / max(1, max(abs(dx), abs(dy)))) | 0, qx = (-dy * way * inv) >> 12, qy = (dx * way * inv) >> 12; return [(((x0 - x) * qx) >> 6) + (((y0 - y) * qy) >> 6), qx, qy]; }; // how far the panel's first LED is from a side, 4096 to an LED, and how much farther the next one across and down is
     const [c0, qx, qy] = side(ax, ay, ex, ey), tall = max(THIN, ((bx - ax) * qx + (by - ay) * qy) >> 12);
-    const calm = min(256, 96 + (size >> 1)), face = 128 + (((((-ey * lx + ex * ly) >> 14) * way * calm >> 1) / size) | 0), base = 24 + ((face * face * 250) >> 16); // how squarely the lamp falls on it, a little less so where it is small
+    const calm = min(256, 64 + ((size * 3) >> 4)), face = 128 + (((((-ey * lx + ex * ly) >> 14) * way * calm >> 1) / size) | 0), haze = ((g << 8) / (g + DUSK)) | 0, base = 24 + ((face * face * 250) >> 16) + ((max(0, 64 - haze) * core) >> 6); // how squarely the lamp falls on it, less so where it is small, and brighter right in the crack
     const rise = ((base * RISE * 16) / tall) | 0, nx = (qx * rise) >> 6, ny = (qy * rise) >> 6, n0 = base * LONG + (((c0 >> 4) * rise) >> 2); // light along the long side, and how much more there is an LED nearer to the newest corner
-    const haze = ((g << 8) / (g + DUSK)) | 0, lines = tall > 200 ? deepest : 0, d1 = wire ? side(bx, by, ax - bx, ay - by) : 0, d2 = wire ? side(cx, cy, bx - cx, by - cy) : 0;
+    const lines = tall > 200 ? deepest : 0, d1 = wire ? side(bx, by, ax - bx, ay - by) : 0, d2 = wire ? side(cx, cy, bx - cx, by - cy) : 0;
     for (let i = 0; i < rows; i++) {
       const y = row + i, e = right[at + i]; let x = left[at + i], o = y * W + x;
       let v = n0 + nx * x + ny * y, p = c0 + qx * x + qy * y;

@@ -45,32 +45,35 @@ constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, STEP = 16667, ONE = 64, SIDE = 163
 // Where in that square the panel is, twice the least a triangle has to cover to
 // be cut, how much more that is when K3 is down, how near the crack it then
 // stays whole, how far from the crack the heat is half gone, how much light
-// lies along the long side, how much more at the newest corner, and how thin a
+// lies along the long side, how much more at the newest corner, how
+// much more there is right in the crack, and how thin a
 // triangle may get before that is held.
-constexpr int32_t AT[2] = {40, 72}, SMALL = 40000, HEAL = 600, WHOLE = 2600, DUSK = 1400, LONG = 1800, RISE = 240, THIN = 40;
-// K1's stops: how far the crack is from the middle it bends round, and how far
-// apart two of them are. K2's: how far off the crack a triangle is cut, 256 for
+constexpr int32_t AT[2] = {40, 72}, SMALL = 40000, HEAL = 600, WHOLE = 2600, DUSK = 1400, LONG = 1800, RISE = 240, CORE = 120, THIN = 40;
+// K1's stops: how far the crack is from the middle it bends round, how far that
+// middle is from where the crack wanders, how far apart two cracks are, and how
+// far apart the ones across them. K2's: how far off the crack a triangle is cut, 256 for
 // as far as its long side. K4's below the middle: how thick a wire is, 4096 to
 // an LED, and above it how close together the stripes are, 256 for two LEDs.
-constexpr int32_t ROUND[9] = {0, 800, 1600, 2700, 4900, 5600, 6400, 7400, 8600}, APART[5] = {7600, 4900, 3700, 2850, 2200};
-constexpr int32_t REACH[5] = {50, 100, 180, 330, 640}, THICK[5] = {5600, 15000, 30000, 54000, 100000}, RULE[5] = {36, 58, 96, 160, 256};
+constexpr int32_t ROUND[9] = {0, 1000, 2200, 3400, 4900, 5600, 6400, 7400, 8600}, AWAY[9] = {0, 0, 0, 1400, 4900, 5600, 6400, 7400, 8600};
+constexpr int32_t APART[5] = {7600, 5200, 4200, 3500, 2900}, ACROSS[3] = {9000, 5200, 3000};
+constexpr int32_t REACH[5] = {50, 115, 180, 330, 640}, THICK[5] = {5600, 15000, 30000, 54000, 100000}, RULE[5] = {36, 58, 96, 160, 256};
 // Where the slow turns begin, 65536 to a turn, and how far they go in a step.
 // How far the crack wanders from the middle of the panel, how far K1 turns it
-// as well, how far off the middle K3 cuts, how fast the two a tap sends out go,
+// as well, how far off the middle K3 cuts at the most and where it opens, how fast the two a tap sends out go,
 // and where they are gone.
-constexpr int32_t START[4] = {10400, 20800, 9600, 52000}, PACE[4] = {71, 85, 40, 52}, ROAM[2] = {1300, 2700}, SWING = 26, SKEW = 72, WALK = 64, GONE = 1048576;
+constexpr int32_t START[4] = {10400, 20800, 9600, 52000}, PACE[4] = {71, 85, 40, 52}, ROAM[2] = {1300, 2700}, SWING = 26, SKEW = 72, LEAN = 20, WALK = 64, GONE = 1048576;
 constexpr int32_t LOW_[4] = {-256, 0, -256, -256}, HIGH_[4] = {256, 1024, 256, 256}, FAST[4] = {12, 24, 12, 12};  // the knobs' ends, 256 to one, and the most each goes in a step
 constexpr int32_t FADE[17] = {0, 32, 60, 84, 106, 125, 141, 155, 168, 179, 189, 197, 204, 211, 217, 221, 226};  // how much of the way an LED goes to its new light in so many steps, 256 for all of it
 constexpr int32_t INK[45] = {
-  0, 0, 0, 84, 16, 4, 214, 74, 6, 255, 160, 44, 255, 242, 200,  // in the crack, from no light to all of it
-  6, 0, 20, 50, 14, 90, 130, 50, 160, 224, 124, 184, 255, 210, 214,  // near it
-  34, 34, 100, 88, 104, 210, 150, 176, 250, 210, 224, 255, 255, 253, 246};  // and far from it
+  0, 4, 30, 0, 56, 210, 70, 170, 255, 190, 232, 255, 250, 254, 255,  // in the crack, from no light to all of it
+  6, 0, 16, 40, 10, 76, 110, 36, 100, 196, 84, 74, 246, 160, 90,  // near it
+  24, 4, 0, 104, 26, 0, 206, 82, 2, 252, 140, 20, 255, 184, 70};  // and far from it
 
 float crackK = 0.0f, reachK = 2.0f, cutK = 0.0f, faceK = 0.06f;  // where the Lab opens them
 
 static uint8_t lit[W_ * H_], hot[W_ * H_], ink[32 * 64][3], left_[640], right_[640];
 static int32_t sine[256], k_[4], turns[4], seen[8], cost[8], us_ = 0, now_ = 0, band = 0, out_ = 0;
-static int32_t reach, bend, apart, hx, hy, lx, ly, skew, heal, small_, wire, thick, hatch, deepest, rule, slow, spent;  // the frame being drawn
+static int32_t reach, bend, apart, across, ox, oy, ux, uy, hx, hy, lx, ly, skew, heal, small_, core, wire, thick, hatch, deepest, rule, slow, spent;  // the frame being drawn
 static bool first_ = true;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -139,7 +142,13 @@ static int32_t near_(int32_t x, int32_t y) {
     if (r < 0) r += apart;
     if (r * 2 > apart) r = apart - r;
   }
-  r = size_(r), r = least(r, size_(r - out_));
+  r = size_(r);
+  if (across) {
+    int32_t q = (((y - oy) * ux - (x - ox) * uy) >> 14) % across;
+    if (q < 0) q += across;
+    r = least(r, size_(q - (across >> 1)));
+  }
+  r = least(r, size_(r - out_));
   return r + (((most(0, WHOLE - r) - r) * heal) >> 8);
 }
 // How far the panel's first LED is from a side, 4096 to an LED, and how much farther the next one across and down is
@@ -179,12 +188,16 @@ static void cut(int32_t ax, int32_t ay, int32_t bx, int32_t by, int32_t cx, int3
     cut(bx, by, mx, my, cx, cy, deep + 1, row, rows, end, end + rows);
     return;
   }
+  if (few < 3 || few < rows) {  // too thin to be seen whole, so it goes with the LED beside it
+    for (int32_t i = 0; i < rows; i++) for (int32_t y = row + i, x = left_[at + i]; x < right_[at + i]; x++) { const int32_t o = y * W_ + x, n = x ? o - 1 : o + 1; lit[o] = lit[n], hot[o] = hot[n]; }
+    return;
+  }
   const int32_t way = deep & 1 ? 1 : -1;
   const Side s = side(ax, ay, ex, ey, way);
   const int32_t tall = most(THIN, ((bx - ax) * s.x + (by - ay) * s.y) >> 12);
-  const int32_t calm = least(256, 96 + (size >> 1)), face = 128 + ((((-ey * lx + ex * ly) >> 14) * way * calm) >> 1) / size, base = 24 + ((face * face * 250) >> 16);  // how squarely the lamp falls on it, a little less so where it is small
+  const int32_t calm = least(256, 64 + ((size * 3) >> 4)), haze = (g << 8) / (g + DUSK), face = 128 + ((((-ey * lx + ex * ly) >> 14) * way * calm) >> 1) / size, base = 24 + ((face * face * 250) >> 16) + ((most(0, 64 - haze) * core) >> 6);  // how squarely the lamp falls on it, less so where it is small, and brighter right in the crack
   const int32_t rise = base * RISE * 16 / tall, nx = (s.x * rise) >> 6, ny = (s.y * rise) >> 6, n0 = base * LONG + (((s.c >> 4) * rise) >> 2);  // light along the long side, and how much more there is an LED nearer to the newest corner
-  const int32_t haze = (g << 8) / (g + DUSK), lines = tall > 200 ? deepest : 0;
+  const int32_t lines = tall > 200 ? deepest : 0;
   Side d1 = {0, 0, 0}, d2 = d1;
   if (wire) d1 = side(bx, by, ax - bx, ay - by, way), d2 = side(cx, cy, bx - cx, by - cy, way);
   for (int32_t i = 0; i < rows; i++) {
@@ -203,10 +216,11 @@ static void cut(int32_t ax, int32_t ay, int32_t bx, int32_t by, int32_t cx, int3
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  reach = pick(REACH, k_[1], 8), bend = pick(ROUND, k_[0] + 256, 6), apart = k_[0] > 0 ? pick(APART, k_[0], 6) : 0;
-  const int32_t turn = turns[2] + k_[0] * SWING, ox = AT[0] * ONE + 2048 + ((ROAM[0] * wave(turns[0])) >> 14), oy = AT[1] * ONE + 4096 + ((ROAM[1] * wave(turns[1])) >> 14);
-  hx = ox - ((bend * wave(turn + 16384)) >> 14), hy = oy - ((bend * wave(turn)) >> 14), lx = wave(turns[3] + 16384), ly = wave(turns[3]);
-  skew = (most(0, k_[2]) * SKEW) >> 8, heal = most(0, -k_[2]), small_ = SMALL + heal * HEAL;
+  reach = pick(REACH, k_[1], 8), bend = pick(ROUND, k_[0] + 256, 6), apart = k_[0] > 0 ? pick(APART, k_[0], 6) : 0, across = k_[0] > 128 ? pick(ACROSS, k_[0] - 128, 6) : 0;
+  const int32_t turn = turns[2] + k_[0] * SWING, away = pick(AWAY, k_[0] + 256, 6);
+  ox = AT[0] * ONE + 2048 + ((ROAM[0] * wave(turns[0])) >> 14), oy = AT[1] * ONE + 4096 + ((ROAM[1] * wave(turns[1])) >> 14);
+  ux = wave(turn + 16384), uy = wave(turn), hx = ox - ((away * ux) >> 14), hy = oy - ((away * uy) >> 14), lx = wave(turns[3] + 16384), ly = wave(turns[3]);
+  heal = most(0, -k_[2]), skew = heal ? LEAN - ((heal * LEAN) >> 8) : LEAN + ((k_[2] * (SKEW - LEAN)) >> 8), small_ = SMALL + heal * HEAL, core = (CORE * (256 - heal)) >> 8;
   wire = most(0, -k_[3]), thick = wire ? pick(THICK, 256 - wire, 6) : 0, hatch = most(0, k_[3] - 16) * 16 / 15, deepest = least(256, hatch * 3), rule = pick(RULE, hatch, 6);
   for (int32_t n = 0, all = 0; n < 8 && (!n || first_ || all + cost[band] <= SHARE); n++) {  // as many bands of the panel as a frame has time for
     const int32_t b = band, top = b * BAND;
