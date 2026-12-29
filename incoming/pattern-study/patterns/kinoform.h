@@ -34,7 +34,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667;
-constexpr int32_t BEND[4] = {0, 6000, 11000, 16000}, LENS[4] = {0, 34, 92, 160}, EASE[4] = {256, 256, 158, 60}, THIN[4] = {48, 256, 144, 40}, PANES[4] = {2240, 2240, 1500, 900}, BARS[4] = {660, 660, 900, 1200}, TURN[3] = {31500, 42500, 49152}, SOURCE[5] = {-640, -260, -176, -85, 0};  // K1's, the lean at the edge of a pane, 65536 to a turn, K2's, how strong the lens is, 1048576 for a tooth to a half LED squared, how much of the lean is left as the lens grows and how much of the lens as K1 goes up, of 256, how close the panes are then and how close the teeth, K3's, the way the fan is laid out, 65536 to a turn, and K4's, where it comes from, in half LEDs from the middle of the panel
+constexpr int32_t BEND[4] = {0, 6000, 13500, 17000}, LENS[4] = {-40, 34, 92, 160}, EASE[4] = {60, 256, 158, 60}, THIN[4] = {48, 256, 80, 24}, PANES[4] = {2240, 2240, 1150, 900}, BARS[4] = {660, 660, 1040, 1200}, OVER[4] = {400, 400, 280, 210}, TURN[3] = {31500, 42500, 49152}, SOURCE[5] = {-640, -260, -176, -85, 0};  // K1's, the lean at the edge of a pane, 65536 to a turn, K2's, how strong the lens is, 1048576 for a tooth to a half LED squared, how much of the lean is left at each of those and how much of the lens as K1 goes up, of 256, how close the panes are then, how close the teeth, and how fast a tap turns them over, K3's, the way the fan is laid out, 65536 to a turn, and K4's, where it comes from, in half LEDs from the middle of the panel
 constexpr int32_t RAYS = 125000, NEAR_ = 461, DOWN_ = 11000, SLANT = 18774, SWAY = 2600, ROCK = 1500, ASIDE = 50, ABOVE = 150, FAR_ = -15000;  // how close the blades of the fan are, how near the eye is to where they come from, how much closer they get on the way there, how the panes lie, how far that sways and how far the fan does, 65536 to a turn, where the middle of the lens is, in half LEDs from that of the panel, and what is taken off so that it turns about the lower half
 constexpr int32_t PANE = 470, BAR = 640, RAY = 400, TILT = 61, SWING = 83;  // how fast each of them goes, 4294967296 to a turn and for a millionth of a second
 constexpr int32_t RED_[27] = {0, 0, 0, 10, 1, 1, 29, 2, 2, 60, 5, 4, 128, 14, 7, 196, 36, 24, 242, 86, 64, 252, 178, 160, 255, 248, 240};  // from level to a whole tooth apart, for the one plate
@@ -104,11 +104,12 @@ void update(float dt, const InputFrame& input) {
   tick_ += us;
   while (tick_ >= TICK) {
     tick_ -= TICK;
+    const int32_t over = pick(OVER, k_[0] + 256);
     int32_t behind = 0;
     for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d / 6; behind = most(behind, size(d)), k_[i] += clip(e ? e : sign(d), -FAST[i], FAST[i]); }
     const int32_t dim = clip((behind - LAG) * 128, 0, 16384) - rush_, d = to_ - lean_, e = d / 16;  // it dims at once and comes back slowly
     rush_ += dim > 0 ? (dim >> 2) + 1 : dim >> 5;
-    lean_ += clip(e ? e : sign(d), -400, 400);
+    lean_ += clip(e ? e : sign(d), -over, over);
   }
   pane_ += (uint32_t)(PANE * us), bar_ += (uint32_t)(BAR * us), ray_ += (uint32_t)(RAY * us), tilt_ += (uint32_t)(TILT * us), swing_ += (uint32_t)(SWING * us);
 }
@@ -125,7 +126,7 @@ void draw() {
     const int32_t down = ry / far * 256, t = clip((2 * size(px) + size(down - over) + size(px - last) * 32) >> 8, 400, 9000), half = t >> 1, tp = 16777216 / t;  // how much of a tooth of the fan goes into one LED of this row, half of it, and what is divided by it
     last = px, over = down;
     if (y < 0) continue;
-    const int32_t w = 2 * bars_ + ((edge * size(bend)) >> 13) + ((lens_ * (Y + ABOVE)) >> 2), wh = w >> 1, wp = 16777216 / w;  // the same for the first plate
+    const int32_t w = 2 * bars_ + ((edge * size(bend)) >> 13) + ((size(lens_) * (Y + ABOVE)) >> 2), wh = w >> 1, wp = 16777216 / w;  // the same for the first plate
     int32_t p = down - 63 * px - ray;  // the fan, 16777216 to a tooth
     uint32_t q = (uint32_t)Y * (uint32_t)qy - 63u * (uint32_t)qx + pane_;
     for (int32_t x = 0; x < W_; x += 4) {  // every fourth LED is leant over, and those between lie on a straight line, unless a pane ends there

@@ -10,16 +10,16 @@
 // ===============================
 // @matrix 64x128
 // @knobs Bend=-1..2, Lens=1..4, Turn=0..2, Source=-1..1
-// Buttons: K1 tap makes every pane lean the other way, in about two seconds, and halfway there the cuts are gone and the teeth stand straight
+// Buttons: K1 tap makes every pane lean the other way, in about two seconds, or three with K1 all the way up, and halfway there the cuts are gone and the teeth stand straight
 //
-// Knob 1: how far the teeth lean from one edge of a pane to the other. All the way down they do not lean at all, so there are no panes and straight blades stand from the top of the panel to the bottom. It opens a third of the way up, at 66 degrees, where they are arches cut off at each pane. On the way up the panes get wider and the teeth narrower, and all the way up they lean 176 degrees, so that they come round and lie as great coils one inside the other
-// Knob 2: how strong the lens is. All the way down it is flat, its teeth are as wide at the bottom as at the top, and a few tall bows fill the panel. It opens a third of the way up. From there the teeth lie down and crowd together toward the bottom, and all the way up they cut the fan into a dozen arched tiers
+// Knob 1: how far the teeth lean from one edge of a pane to the other. All the way down they do not lean at all, so there are no panes and straight blades stand from the top of the panel to the bottom. It opens a third of the way up, at 66 degrees, where they are arches cut off at each pane. On the way up the panes get wider and the teeth narrower, and all the way up they lean 187 degrees, so that they come round and lie as great coils one inside the other
+// Knob 2: how strong the lens is. All the way down it is hollow and bends the other way, the panes hardly show, and long blades sweep down and across the panel. It opens a third of the way up. From there the teeth lie down and crowd together toward the bottom, and all the way up they cut the fan into a dozen arched tiers
 // Knob 3: which way the fan runs. All the way down, where it opens, its blades come down the panel. On the way up they lie over to the side, and all the way up they lie flat and cut the panel into a few wide tiers
 // Knob 4: where the fan comes from. In the middle, where it opens, that is a little above the panel. All the way down it is far off, and two or three great bows fill the panel. All the way up it is in the middle of the panel, what comes down from it also goes up, and the blades break there into sharp corners one inside the other
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, TICK = 16667;
-const BEND = [0, 6000, 11000, 16000], LENS = [0, 34, 92, 160], EASE = [256, 256, 158, 60], THIN = [48, 256, 144, 40], PANES = [2240, 2240, 1500, 900], BARS = [660, 660, 900, 1200], TURN = [31500, 42500, 49152], SOURCE = [-640, -260, -176, -85, 0]; // K1's, the lean at the edge of a pane, 65536 to a turn, K2's, how strong the lens is, 1048576 for a tooth to a half LED squared, how much of the lean is left as the lens grows and how much of the lens as K1 goes up, of 256, how close the panes are then and how close the teeth, K3's, the way the fan is laid out, 65536 to a turn, and K4's, where it comes from, in half LEDs from the middle of the panel
+const BEND = [0, 6000, 13500, 17000], LENS = [-40, 34, 92, 160], EASE = [60, 256, 158, 60], THIN = [48, 256, 80, 24], PANES = [2240, 2240, 1150, 900], BARS = [660, 660, 1040, 1200], OVER = [400, 400, 280, 210], TURN = [31500, 42500, 49152], SOURCE = [-640, -260, -176, -85, 0]; // K1's, the lean at the edge of a pane, 65536 to a turn, K2's, how strong the lens is, 1048576 for a tooth to a half LED squared, how much of the lean is left at each of those and how much of the lens as K1 goes up, of 256, how close the panes are then, how close the teeth, and how fast a tap turns them over, K3's, the way the fan is laid out, 65536 to a turn, and K4's, where it comes from, in half LEDs from the middle of the panel
 const RAYS = 125000, NEAR = 461, DOWN = 11000, SLANT = 18774, SWAY = 2600, ROCK = 1500, ASIDE = 50, ABOVE = 150, FAR = -15000; // how close the blades of the fan are, how near the eye is to where they come from, how much closer they get on the way there, how the panes lie, how far that sways and how far the fan does, 65536 to a turn, where the middle of the lens is, in half LEDs from that of the panel, and what is taken off so that it turns about the lower half
 const PANE = 470, BAR = 640, RAY = 400, TILT = 61, SWING = 83; // how fast each of them goes, 4294967296 to a turn and for a millionth of a second
 const RED = [0, 0, 0, 10, 1, 1, 29, 2, 2, 60, 5, 4, 128, 14, 7, 196, 36, 24, 242, 86, 64, 252, 178, 160, 255, 248, 240]; // from level to a whole tooth apart, for the one plate
@@ -59,11 +59,12 @@ export function update(dt, input, params) {
   s.tick += us;
   while (s.tick >= TICK) {
     s.tick -= TICK;
+    const over = pick(OVER, k[0] + 256);
     let behind = 0;
     for (let i = 0; i < 4; i++) { const d = want[i] - k[i]; behind = max(behind, abs(d)), k[i] += clip(((d / 6) | 0) || Math.sign(d), -FAST[i], FAST[i]); }
     const dim = clip((behind - LAG) * 128, 0, 16384) - s.rush, d = s.to - s.lean; // it dims at once and comes back slowly
     s.rush += dim > 0 ? (dim >> 2) + 1 : dim >> 5;
-    s.lean += clip(((d / 16) | 0) || Math.sign(d), -400, 400);
+    s.lean += clip(((d / 16) | 0) || Math.sign(d), -over, over);
   }
   s.pane = (s.pane + PANE * us) | 0, s.bar = (s.bar + BAR * us) | 0, s.ray = (s.ray + RAY * us) | 0, s.tilt = (s.tilt + TILT * us) | 0, s.swing = (s.swing + SWING * us) | 0;
 }
@@ -82,7 +83,7 @@ export function draw(display, params) {
     const down = ((ry / far) | 0) * 256, t = clip((2 * abs(px) + abs(down - over) + abs(px - last) * 32) >> 8, 400, 9000), half = t >> 1, tp = (16777216 / t) | 0; // how much of a tooth of the fan goes into one LED of this row, half of it, and what is divided by it
     last = px, over = down;
     if (y < 0) continue;
-    const w = 2 * s.bars + ((edge * abs(bend)) >> 13) + ((s.lens * (Y + ABOVE)) >> 2), wh = w >> 1, wp = (16777216 / w) | 0; // the same for the first plate
+    const w = 2 * s.bars + ((edge * abs(bend)) >> 13) + ((abs(s.lens) * (Y + ABOVE)) >> 2), wh = w >> 1, wp = (16777216 / w) | 0; // the same for the first plate
     let p = down - 63 * px - ray, q = (Math.imul(Y, qy) - 63 * qx + s.pane) | 0; // p is the fan, 16777216 to a tooth
     for (let x = 0; x < W; x += 4) { // every fourth LED is leant over, and those between lie on a straight line, unless a pane ends there
       const X = 2 * x - 63, e = (q + 8 * qx) | 0, f = q >> 16, g = e >> 16, u = bow(s, X, Y, (f * bend) >> 15);
