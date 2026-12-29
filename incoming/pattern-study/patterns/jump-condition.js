@@ -10,7 +10,7 @@
 // ===============================
 // @matrix 64x128
 // @knobs Fronts=0..1, Lean=0..6, Reeds=0..1, Fringes=0..1
-// Buttons: K1 tap lets the tank go and pulls the heavy light into the middle, and a second later it bursts
+// Buttons: K1 tap lets the tank go and pulls the heavy light into the middle, and a second and a half later it bursts
 // Knob 1: from the light itself to nothing but the fronts in it, bare lines on black
 // Knob 2: how far the tank leans as you look through it, from upright to folded over between its own walls
 // Knob 3: how deep the glass in front of the tank is reeded, from flat to eight ribs that each gather in more of it than they cover
