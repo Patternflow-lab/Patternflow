@@ -13,9 +13,10 @@
 // Buttons: K3 tap strikes from another side at once
 const W = 64, H = 128, N = 7, RAYS = 16, STRIDE = 256, HOPS = 8, DEEP = 6, OUT = 40, STEP = 8, ONE = 65536, TURN = 1 << 20, HALF = TURN / 2, RIGHT = TURN / 4, HOME = 24000, LED = 4096;
 const GIRTH = [4080, 3180, 2560, 2050, 1640, 1230, 900], FLATS = [9, 8, 7, 7, 6, 5, 5], SPIN = [-9, 14, -21, 17, 26, -31, 37];
+const WORN = [32768, 13000, 5200, 2100, 800, 330, 130, 50]; // what is left after so many walls
 const LOW = [0, 512, -256, 15], HIGH = [256, 1280, 256, 256];
-const FIRST = [[0, 0, 0], [6, 14, 90], [14, 50, 235], [70, 150, 255], [180, 215, 255], [255, 250, 240]];
-const NEXT = [[0, 0, 0], [70, 0, 60], [200, 10, 110], [255, 60, 110], [255, 170, 170], [255, 250, 240]];
+const FIRST = [[0, 0, 0], [0, 44, 52], [0, 165, 70], [120, 240, 10], [235, 255, 130], [255, 250, 240]]; // stopped once
+const NEXT = [[0, 0, 0], [8, 10, 85], [10, 40, 225], [50, 140, 255], [175, 220, 255], [255, 250, 240]]; // stopped twice
 const { min, max, abs } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const roll = (s, n) => { s.dice ^= s.dice << 13, s.dice ^= s.dice >>> 17, s.dice ^= s.dice << 5; return (s.dice >>> 8) % n; };
@@ -34,10 +35,18 @@ function strike(s) { // the lamp goes somewhere else and is aimed at one of them
     if (x < 0 || x > W * LED || y < 0 || y > H * LED) continue;
     while (x > -2 * LED && x < (W + 2) * LED && y > -2 * LED && y < (H + 2) * LED) x -= dx >> 1, y -= dy >> 1;
     s.aim = a, s.lx = x, s.ly = y;
+    let back = 0;
+    for (let u = -1500; u <= 1500; u += 600) { // and how much of what comes back stays on the panel and finds the others
+      const p = s.path[2], g = p.hop[1];
+      trace(s, p, u);
+      if (p.n < 2 || p.hop[0].id < 0) continue;
+      const X = g.x + both(cs(s, g.a), min(g.t, 40 * LED) >> 1, 0, 0), Y = g.y + both(sn(s, g.a), min(g.t, 40 * LED) >> 1, 0, 0);
+      if (X > 0 && X < W * LED && Y > 0 && Y < H * LED) back += g.id < 0 ? 1500 : 4000;
+    }
     trace(s, s.path[2], 0);
     const g = s.path[2].hop[0], off = abs(((a - s.was + HALF) & (TURN - 1)) - HALF), left = both(W * LED / 2 - g.X, dx, H * LED / 2 - g.Y, dy) >> 4;
     const wide = abs(both(W * LED / 2 - x, dy, y - H * LED / 2, dx)) >> 4, way = g.t >> 4; // how far it passes from the middle of the panel
-    const worth = 60000 + min(way, 18000) + clip(left, -8000, 8000) - max(0, wide - 1500) * 3 + (off < 112000 ? 0 : 9000) - (g.id < 0 ? 12000 : 0) - (way < 5000 ? 30000 : 0);
+    const worth = 60000 + back + min(way, 18000) + clip(left, -8000, 8000) - max(0, wide - 1500) * 3 - (wide > 7000 ? 30000 : 0) + (off < 112000 ? 0 : 9000) - (g.id < 0 ? 12000 : 0) - (way < 5000 ? 30000 : 0);
     if (worth > most) most = worth, bx = x, by = y, ba = a;
   }
   s.aim = s.was = ba, s.lx = bx, s.ly = by, s.since = 0, s.clear = 0;
@@ -46,7 +55,7 @@ function trace(s, p, u) { // one ray, u from -2048 to 2048 across the beam, writ
   let a = s.aim + ((u * s.open) >> 12), from = -1;
   const o = (u * s.wide) >> 8;
   let x = s.lx - both(o, sn(s, s.aim), 0, 0), y = s.ly + both(o, cs(s, s.aim), 0, 0);
-  let room = s.walls, struck = 0, off = 0;
+  let room = s.walls, struck = 0, off = 0, walls = 0;
   p.n = 0;
   const out = room ? 0 : OUT; // with the walls off the light just leaves
   for (let h = 0; h < HOPS; h++) {
@@ -57,7 +66,7 @@ function trace(s, p, u) { // one ray, u from -2048 to 2048 across the beam, writ
     for (let i = 0; i < N; i++) {
       if (i === from) continue;
       const ox = (s.x[i] >> 4) - x, oy = (s.y[i] >> 4) - y, r = s.r[i], t = both(ox, dx, oy, dy), aside = both(ox, dy, -oy, dx), n = r - 640 >> 4;
-      if (abs(ox) < r && abs(oy) < r && (ox >> 4) * (ox >> 4) + (oy >> 4) * (oy >> 4) < n * n) { far = 0, hit = -2; break; } // two of them lie over one another and it is caught between
+      if (abs(ox) < r && abs(oy) < r && (ox >> 4) * (ox >> 4) + (oy >> 4) * (oy >> 4) < n * n) { if (!h) continue; far = 0, hit = -2; break; } // two of them lie over one another and it is caught between; one that lies over the lamp lets it out
       if (t <= 0 || aside <= -r || aside >= r) continue;
       const v = (aside * 16384 / r) | 0, turn = asn(s, v * 16 + (((aside * 16384 - v * r) * 16 / r) | 0)), back = both(cs(s, turn), r, 0, 0);
       if (t - back > -1024 && t - back < far) far = max(0, t - back), hit = i, side = turn;
@@ -65,11 +74,11 @@ function trace(s, p, u) { // one ray, u from -2048 to 2048 across the beam, writ
     if (off && far >= room) far = room, hit = -1; // that was all of it
     if (off) room -= far;
     const g = p.hop[p.n++];
-    g.x = x, g.y = y, g.a = a, g.t = far, g.id = min(hit, -1), g.gen = struck;
+    g.x = x, g.y = y, g.a = a, g.t = far, g.id = min(hit, -1), g.gen = struck, g.wall = walls;
     x += both(dx, far, 0, 0), y += both(dy, far, 0, 0);
     g.X = x, g.Y = y;
     if (hit === -1 || hit === -2 || hit < 0 && (!room || struck > 1)) break;
-    if (hit < 0) { a = (hit === -3 ? HALF - a : -a) & (TURN - 1), from = -1, off = 1; continue; }
+    if (hit < 0) { a = (hit === -3 ? HALF - a : -a) & (TURN - 1), from = -1, off = 1, walls++; continue; }
     if (++struck > 2) break;
     let face = a + HALF - side, id = hit * 16; // the way the mirror faces there
     if (s.cut) {
@@ -111,7 +120,7 @@ const apart = (p, q, k) => abs(((q.hop[k].a - p.hop[k].a + HALF) & (TURN - 1)) -
 const alike = (p, q, k, most) => p.hop[k].id === q.hop[k].id && apart(p, q, k) <= most; // whether two rays do the same at their k-th hop
 function light(s, p, q, u, v, k) { // the light between two of them, for that one hop
   let w = max(1, ((v - u) * s.wide) >> 8); // 4096 across, 256 to an LED, comes to 4096 to an LED
-  const flux = w * 32768;
+  const flux = w * WORN[p.hop[k].wall];
   for (let i = 0; i < k; i++) { const g = p.hop[i], h = q.hop[i]; w = max(w, abs(both(h.X - g.X, sn(s, g.a), g.Y - h.Y, cs(s, g.a)))); }
   tube(s, p.hop[k], q.hop[k], flux, w, p.hop[k].gen < 2 ? s.one : s.two), s.tubes++;
 }
@@ -135,7 +144,7 @@ function span(s, i, j, k) { // the same for the first few rays, all of them at o
   span(s, i, (i + j) >> 1, k), span(s, (i + j) >> 1, j, k);
 }
 export function setup(params) {
-  const ints = (n) => new Int32Array(n), path = () => ({ n: 0, hop: Array.from({ length: HOPS }, () => ({ x: 0, y: 0, X: 0, Y: 0, a: 0, t: 0, id: -1, hit: -1, gen: 0 })) });
+  const ints = (n) => new Int32Array(n), path = () => ({ n: 0, hop: Array.from({ length: HOPS }, () => ({ x: 0, y: 0, X: 0, Y: 0, a: 0, t: 0, id: -1, hit: -1, gen: 0, wall: 0 })) });
   const s = params.st = { x: ints(N), y: ints(N), vx: ints(N), vy: ints(N), fx: ints(N), fy: ints(N), r: ints(N), spin: ints(N), sine: ints(4096), arc: ints(1025), ink: ints(1024), one: ints(W * H), two: ints(W * H), k: ints(4), path: Array.from({ length: RAYS + 1 + DEEP }, path), tick: 0, big: 256, walls: 0, wide: 1792, open: 0, cut: 0, aim: 0, was: 0, lx: 0, ly: 0, since: 0, clear: 0, tubes: 0, dice: Math.floor(Math.random() * 4294967296) | 1 };
   for (let i = 0; i < 2048; i++) {
     const p = (i * (2048 - i)) >> 7;
@@ -147,7 +156,7 @@ export function setup(params) {
     for (let c = 0; c < 3; c++) s.ink[z * 512 + i] = s.ink[z * 512 + i] * 256 + ((ramp[j][c] * (256 - f) + ramp[j + 1][c] * f) >> 8);
   }
   for (let i = 0; i < N; i++) s.x[i] = (8 + roll(s, 48)) * ONE, s.y[i] = ((10 + i * 5 % 7 * 16 + roll(s, 8)) * ONE), s.spin[i] = roll(s, TURN), s.r[i] = GIRTH[i];
-  strike(s);
+  strike(s), s.since = 2500; // and again two seconds in
 }
 export function update(dt, input, params) {
   if (!params.st) setup(params);
@@ -165,7 +174,7 @@ export function update(dt, input, params) {
     trace(s, p, i * 170 - 1955);
     if (p.hop[0].id < 0) through++;
     for (let h = 0; h < p.n; h++) {
-      if (p.hop[h].id < 0) continue;
+      if (p.hop[h].id < 0 || p.hop[h].wall) continue;
       const g = p.hop[h], a = h + 1 < p.n ? p.hop[h + 1].a : g.a + HALF;
       fx[g.hit] += cs(s, g.a) - cs(s, a), fy[g.hit] += sn(s, g.a) - sn(s, a);
     }
@@ -176,7 +185,7 @@ export function update(dt, input, params) {
       const m = (GIRTH[i] >> 5) + 20;
       vx[i] += ((fx[i] >> 4) * 90 / m) | 0, vy[i] += ((fy[i] >> 4) * 90 / m) | 0; // LED a second, 65536 to one
       vx[i] -= vx[i] >> 7, vy[i] -= vy[i] >> 7;
-      x[i] += (vx[i] / 125) | 0, y[i] += (vy[i] / 125) | 0, s.spin[i] = (s.spin[i] + SPIN[i] * 16) & (TURN - 1);
+      x[i] += (vx[i] / 125) | 0, y[i] += (vy[i] / 125) | 0, s.spin[i] = (s.spin[i] + SPIN[i] * 8) & (TURN - 1);
       const edge = GIRTH[i] * 256 + 2 * ONE;
       vx[i] += x[i] < 0 ? HOME : x[i] > W * ONE ? -HOME : 0, vy[i] += y[i] < 0 ? HOME : y[i] > H * ONE ? -HOME : 0; // and nothing stays out for long
       if (x[i] < -edge && vx[i] < 0 || x[i] > W * ONE + edge && vx[i] > 0) vx[i] = -vx[i] >> 1;
@@ -193,7 +202,7 @@ export function update(dt, input, params) {
       vx[i] -= (p * nx) >> 6, vy[i] -= (p * ny) >> 6, vx[j] += (q * nx) >> 6, vy[j] += (q * ny) >> 6;
     }
   }
-  if (s.clear > 350 && s.since > 1200 || s.since > 5000) strike(s);
+  if (s.clear > 160 && s.since > 800 || s.since > 4500) strike(s);
 }
 export function draw(display, params) {
   const s = params.st, { one, two, ink } = s;
