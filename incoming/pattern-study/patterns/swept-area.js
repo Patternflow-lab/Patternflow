@@ -9,26 +9,26 @@
 // Round:   779
 // ===============================
 // @matrix 64x128
-// @knobs Bend=-1..1, Rods=0..4, Stay=-1..1, Near=-1..1
+// @knobs Bend=-1..2, Rods=0..4, Stay=-3..1, Near=-1..1
 // Buttons: K1 tap turns every joint over to its other side at once, a slower and wider swing than the beat makes
 //
 // Knob 1: how far each joint is bent. All the way down that is ten degrees, so the line is almost straight, every swing is a narrow one and the sheets lie on top of one another in a slim ribbon with dark on both sides. In the middle, where it opens, it is fifty six. All the way up it is a right angle and the line is longer, and the swings lay big square cornered planes across each other to the edges of the panel
 // Knob 2: how the length is shared out between the rods. All the way down the first rod has most of it, so two long beams cross and the swings open like fans. By the middle, where it opens, the nine rods are all of a size. From there the corners grow round and the joints bend farther, until all the way up there is no straight piece left and the line curls into loops
-// Knob 3: how long the ground stays lit. All the way down it goes out in under two seconds and begins to fade at once, so the line is nearly alone on black. In the middle, where it opens, it takes four and a half seconds. All the way up it keeps its full light for most of its time and goes out late, so the sheets of eight or nine swings are there together
-// Knob 4: where the ground goes once the line has left it. A little above the middle, where it opens, it stays where it was. Below that it goes back into the panel, smaller and smaller toward the middle, so the last few swings stand one behind the other like the walls of a passage. Above that it slides off up and to the left the way film runs through a camera, and as the line goes on lighting it while it slides, the sheets grow into broad flat bands that cross the whole panel. The line stands off to the lower right to make room for them
+// Knob 3: how long the ground stays lit. All the way down it begins to fade at once and is gone in under two seconds, so the line is nearly alone on black. In the middle, where it opens, it takes a little over four seconds. All the way up it is not much longer, but it keeps its full light for three quarters of that and then goes, so the sheets of four or five swings are there together and the panel is full
+// Knob 4: how near the line is. In the middle, where it opens, three or four rods reach from the top of the panel to the bottom. All the way down the whole line is seen from far off, folded up small in the middle, and its two ends run out of the panel and sweep it in wide fans. All the way up it is so near that one bend fills the panel and a sheet is a wall of light. What was left behind comes nearer and goes farther along with it. A knob that is turned very fast is followed at a slower pace, and the ground behind the line dims until the line has caught up
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, N = W * H, RODS = 9, ENDS = 3 * RODS + 1, KEPT = 40, TICK = 16667; // nine rods, the most points a line can have, how many stretches of time are remembered, and sixty steps a second for the knobs
 const SLOT = 620000, SCORE = [1, 0, 1, 1, 0, 1, 1, 0], SWING = 450, OVER = 900, HAND = 120000; // the beat: eight places of so many millionths of a second, the ones with a swing in them, how many thousandths a swing takes, and the one a tap asks for, and how long the hand moves the line before what it went over is put down
 const EASE = [0, 58, 117, 178, 242, 307, 375, 445, 518, 594, 674, 757, 845, 938, 1037, 1142, 1256, 1380, 1516, 1668, 1842, 2048, 2307, 2676, 4096]; // when a swing has done each twenty-fourth of its way, 4096 for all of its time, fast at first and slow at the end
-const BEND = [1820, 5461, 10194, 13300, 16384], LONG = [256, 256, 256, 290, 330], BRIEF = [256, 256, 256, 200, 160], BEYOND = 38400; // K1's, how far a joint is bent, 65536 to a turn, how long the line is, and for how much less a swing is seen where there is a lot of it, of 256, and how far the two ends run on out of the panel, 256 to an LED
-const LENS = [[216, 66, 26, 11, 6, 3, 1, 1, 0], [120, 50, 54, 28, 34, 14, 14, 7, 9], [45, 25, 41, 31, 50, 29, 40, 25, 43], [45, 25, 41, 31, 50, 29, 40, 25, 43], [45, 25, 41, 31, 50, 29, 40, 25, 43]], ROUND = [0, 0, 0, 110, 190], CURL = [256, 256, 256, 320, 430], BUSY = [256, 256, 256, 190, 124], SHUT = 16800; // K2's, how many LEDs long each rod is, how much of a rod goes into its corners, how much farther a joint is bent for that, of 256, for how much less a swing is seen, and as far as a joint is ever bent
-const LIFE = [1900, 2900, 4600, 4900, 5200], HOLD = [256, 290, 360, 620, 1100]; // K3's, how many thousandths of a second a swing is seen for, and how long it keeps its light before it fades, 256 for not at all
-const SCALE = [100, 160, 256, 380, 540], DEEP = 44, AWAY = [230, 230, 230, 230, 230]; // K4's, how near the line is, 256 for as it opens, how fast what was left goes back into the panel, 256 for as deep in 1024 thousandths of a second as makes it half as large, and for how much less a swing is seen where it is near
-const REST = 60, THREAD = 8, DWELL = 24576, NEAR = 90, FAINT = 2048, MOST = 12000, EVEN = [5200, -3600], THIN = 150, RUSH = 220; // how much light a pose the line has rested in gets, and one it went through, how much a sheet gets for the time it took, how slow is as slow as it matters, the least and the most a sheet can get, and how much closer the two are where K1 or K4 is far from the middle
-const BLINK = 20, BLUR = 70000, BARE = 44, HOT = 320, FALL = 1536, COOL = 150, THICK = 90, EDGE = 120; // the line: how many thousandths back it is seen to be quick by, how much light that leaves it, and at least, how white it is by the joint that turned, how much of that it loses as it rests, from how white it is two LEDs thick, and how bright it is where it is not white
+const BEND = [1820, 10194, 13600, 16384], LONG = [256, 256, 290, 330], BRIEF = [230, 230, 200, 160], BEYOND = 38400; // K1's, how far a joint is bent, 65536 to a turn, how long the line is, and for how much less a swing is seen where there is a lot of it, of 256, and how far the two ends run on out of the panel, 256 to an LED
+const LENS = [[216, 66, 26, 11, 6, 3, 1, 1, 0], [120, 50, 54, 28, 34, 14, 14, 7, 9], [45, 25, 41, 31, 50, 29, 40, 25, 43], [45, 25, 41, 31, 50, 29, 40, 25, 43], [45, 25, 41, 31, 50, 29, 40, 25, 43]], ROUND = [0, 0, 0, 110, 190], CURL = [256, 256, 256, 320, 430], BUSY = [230, 230, 230, 190, 124], SHUT = 16800; // K2's, how many LEDs long each rod is, how much of a rod goes into its corners, how much farther a joint is bent for that, of 256, for how much less a swing is seen, and as far as a joint is ever bent
+const LIFE = [1600, 2300, 3300, 4600, 5200], HOLD = [256, 270, 300, 360, 1100]; // K3's, how many thousandths of a second a swing is seen for, and how long it keeps its light before it fades, 256 for not at all
+const SCALE = [84, 160, 256, 370, 580], DEEP = 44; // K4's, how near the line is, 256 for as it opens, and how fast what was left goes back into the panel, 256 for as deep in 1024 thousandths of a second as makes it half as large
+const REST = 40, THREAD = 8, DWELL = 24576, NEAR = 90, FAINT = 2048, MOST = 12000, EVEN = [5200, -3600], THIN = 150, RUSH = 220; // how much light a pose the line has rested in gets, and one it went through, how much a sheet gets for the time it took, how slow is as slow as it matters, the least and the most a sheet can get, how much closer the two are where K1 is far up, and how much a swing dims while K2 is turned and while a knob is far from where the hand has put it, of 256
+const BLINK = 20, BLUR = 70000, BARE = 44, HOT = 320, FALL = 1536, COOL = 150, THICK = 90, EDGE = 120, LOST = 50; // the line: how many thousandths back it is seen to be quick by, how much light that leaves it, and at least, how white it is by the joint that turned, how much of that it loses for an LED away, 256 for one, how much as it rests, from how white it is two LEDs thick or three, how bright it is where it is not white, and how much of it is seen there, of 256
 const INK = [[0, 0, 0, 44, 4, 36, 190, 20, 110, 255, 140, 180, 255, 245, 245], [0, 0, 0, 34, 18, 0, 205, 120, 8, 255, 212, 96, 255, 250, 225]], CORE = [255, 250, 240]; // the two lights, one for each way a rod turns, from none to the most, and the line where it is white
-const LOW = [-256, 0, -256, -256], HIGH = [256, 1024, 256, 256], FAST = [6, 8, 4, 3];
+const LOW = [-256, 0, -768, -256], HIGH = [512, 1024, 256, 256], FAST = [7, 8, 8, 3];
 const { min, max, abs } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const pick = (stops, at, bits) => { const i = min(stops.length - 2, at >> bits); return stops[i] + (((stops[i + 1] - stops[i]) * (at - (i << bits))) >> bits); };
@@ -55,8 +55,8 @@ export function setup(params) {
 }
 // How the rods lie for these two knobs
 function lie(s, bend, rods) {
-  const i = min(3, rods >> 8), f = rods - (i << 8), long = pick(LONG, bend + 256, 7);
-  s.bend = min(SHUT, (pick(BEND, bend + 256, 7) * pick(CURL, rods, 8)) >> 8), s.round = pick(ROUND, rods, 8);
+  const i = min(3, rods >> 8), f = rods - (i << 8), long = pick(LONG, bend + 256, 8);
+  s.bend = min(SHUT, (pick(BEND, bend + 256, 8) * pick(CURL, rods, 8)) >> 8), s.round = pick(ROUND, rods, 8);
   for (let r = 0; r < RODS; r++) s.rod[r] = ((LENS[i][r] * (256 - f) + LENS[i + 1][r] * f) * long) >> 8;
 }
 // The line `e` of 4096 of the way from the one set of joints to the other, `ago` thousandths of a second ago, with its middle in the middle of the panel
@@ -145,7 +145,7 @@ export function update(dt, input, params) {
   s.us += us;
   if (s.us >= SLOT) {
     s.us -= SLOT, s.slot = (s.slot + 1) & 7;
-    if (SCORE[s.slot] && !s.ask && !s.r_lasts[0]) beat(s, s.us);
+    if ((SCORE[s.slot] || k.some((v, i) => v !== want[i])) && !s.ask && !s.r_lasts[0]) beat(s, s.us); // and in the empty places too while a knob is turned
   }
   if (s.ask && !s.r_lasts[0]) s.ask = 0, swing(s, s.joints ^ 510, 0, OVER);
 }
@@ -190,8 +190,8 @@ function wire(x0, y0, x1, y1, put) {
 // How far a swing is so many thousandths of a second after it began, 4096 for all the way
 function along(ms, lasts) { const m = 4096 - ((clip(ms, 0, lasts) * 4096 / lasts) | 0); return 4096 - ((((m * m) >> 12) * m) >> 12); }
 export function draw(display, params) {
-  const s = params.st, { lit, k, x, y, glow, heat, ink } = s, life = (pick(LIFE, k[2] + 256, 7) * min(pick(BRIEF, k[0] + 256, 7), pick(BUSY, k[1], 8), pick(AWAY, k[3] + 256, 7))) >> 8;
-  const hold = pick(HOLD, k[2] + 256, 7), even = max(0, k[0]), faint = FAINT + ((EVEN[0] * even) >> 8), most = MOST + ((EVEN[1] * even) >> 8), ribs = (THREAD * max(0, 256 - 3 * even) * (256 - s.calm)) >> 12;
+  const s = params.st, { lit, k, x, y, glow, heat, ink } = s, life = (pick(LIFE, k[2] + 768, 8) * min(pick(BRIEF, k[0] + 256, 8), pick(BUSY, k[1], 8))) >> 8;
+  const hold = pick(HOLD, k[2] + 768, 8), even = max(0, k[0]) >> 1, faint = FAINT + ((EVEN[0] * even) >> 8), most = MOST + ((EVEN[1] * even) >> 8), ribs = (((THREAD * max(0, 256 - 3 * even) * (256 - s.calm)) >> 12) * min(256, 128 + (k[1] >> 2))) >> 8;
   const turn = s.wait[1] > s.wait[0] ? 1 : 0, fresh = s.wait[1 - turn] > 90000 ? 3 : 1 << turn; // the two lights are drawn afresh by turns, and the one whose turn it is not only gets what is new
   for (let l = 0; l < 2; l++) if ((fresh >> l) & 1) lit[l].fill(0), s.wait[l] = 0;
   for (let i = 0, next = 0; i < KEPT; i++) { // from the last stretch of time back
@@ -262,7 +262,7 @@ export function draw(display, params) {
       for (let t = 0; t < (hot > THICK ? wide : 1); t++) {
         const X = down ? c - t : c, Y = down ? r : r - t;
         if (X < 0 || Y < 0 || X >= W || Y >= H) continue;
-        const a = lit[0][Y * W + X] * 3, b = lit[1][Y * W + X] * 3, mix = (z) => { const u = min(255, ink[0][a + z] + ink[1][b + z]), e = ink[l][EDGE * 3 + z], o = e + (((CORE[z] - e) * hot) >> 8); return u + (((max(u, o) - u) * v) >> 8); };
+        const a = lit[0][Y * W + X] * 3, b = lit[1][Y * W + X] * 3, seen = (v * min(256, hot + LOST)) >> 8, mix = (z) => { const u = min(255, ink[0][a + z] + ink[1][b + z]), e = ink[l][EDGE * 3 + z], o = e + (((CORE[z] - e) * hot) >> 8); return u + (((max(u, o) - u) * seen) >> 8); };
         display.setPixel(X, Y, mix(0), mix(1), mix(2));
       }
     });
