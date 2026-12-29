@@ -12,7 +12,7 @@
 // @knobs Angle=-1..1, Frost=1..4, Third=0..1, Round=-1..1
 // Buttons: K1 tap lets the lines melt into the fog in half a second, and in the next one they come back lying another way, a third of a turn on
 //
-// Knob 1: the angle between the two lights. All the way down they come from nearly the same side, and what was a line is a band as wide as half the panel, orange inside blue inside orange. It opens in the middle, at a line every eight LEDs. All the way up there is one every five, thin as if drawn with a pen, and the lilac and black of the fog show around them
+// Knob 1: the angle between the two lights. All the way down they come from nearly the same side, and one line and its gap take up half the width of the panel, orange inside blue inside orange. It opens in the middle, at a line every eight LEDs. All the way up there is one every five, thin as if drawn with a pen, and the lilac and black of the fog show around them
 // Knob 2: how frosted the glass is. All the way down it is nearly clear, there is no fog, and straight lines go from one edge of the panel to the other. It opens a third of the way up. From there the fog breaks into smaller and smaller pieces, and all the way up the lines are only left as dabs, three or four strokes in each
 // Knob 3: a third hole. It opens all the way down, where it is dark. On the way up its light lays more lines across those of the other two, they are cut into beads, and all the way up a woven cloth of dots covers the panel, with folds in it that wander
 // Knob 4: how the lines are bent. It opens in the middle, where they are nearly straight. All the way down they sweep past each other on four sides of a crossing. All the way up they close into rings around a place at the left edge
