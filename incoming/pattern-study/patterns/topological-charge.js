@@ -9,19 +9,19 @@
 // Round:   786
 // ===============================
 // @matrix 64x128
-// @knobs Light=-1..1, Lines=0..4, Wind=0..1, Crowd=0.06..1
+// @knobs Light=-1..1, Lines=0..2, Wind=0..1, Crowd=0.06..1
 // Buttons: K3 tap brings the seventh wave in at full height in the frame it is pressed, from a new side, so the whole panel is ruled with lines at once and then tears open
 //
 // Knob 1: where on a line the light is. All the way to the left it stays by the points and each is a tuft of its own on black, in the middle the lines are lit from end to end, and to the right it draws back from the points until only what is furthest from any of them is left
-// Knob 2: how many lines come out of a point, from one to thirty two. In between, every other line is still on its way in
+// Knob 2: how many lines come out of a point, from one to eight and eight fainter ones between them. It opens all the way to the right. On the way every other line goes out
 // Knob 3: how far the lines are wound round the points. It opens where they run straight out. To the right they curl, and at the end they go round and round a point and hardly leave it
 // Knob 4: how many points there are, from four or five on the panel to about forty
 //
 // Everything after this line is whole numbers, and firmware does the same sums. Nothing is kept from frame to frame but the time, so no knob has to wait.
 const W = 64, H = 128, SIX = 6, ONE = 1024, FULL = 9 * ONE, LONG = 47721859, CROSS = 67108864; // a wave of height one is 1024, how much of a turn the six make in an LED and how much the seventh, 2^32 to a turn
-const PACE = [3436, 1907, 1058, 587, 326, 181, 100, 56]; // how fast the lines go round with 1, 2, 4 ... of them to a point, 2^22 to a turn, a millisecond
+const PACE = [3436, 1907, 1058, 587, 326]; // how fast the lines go round with 1, 2, 4 ... of them to a point, 2^22 to a turn, a millisecond
 const PLUS = [40, 255, 176], MINUS = [128, 0, 255];
-const LOW = [-256, 0, 0, 15], HIGH = [256, 1024, 256, 256]; // the ends of the four knobs, 256 to one
+const LOW = [-256, 0, 0, 15], HIGH = [256, 512, 256, 256]; // the ends of the four knobs, 256 to one
 const { min, max, abs } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
@@ -39,13 +39,13 @@ export function setup(params) {
   for (let i = 0, a = 2048; i < 1024; i++) s.log[i] = a >> 12, a += div(48408805, 2049 + 2 * i); // 4096 to a doubling
   for (let i = 0, a = 1 << 20; i < 512; i++) s.fade[i] = a >> 10, a = (a >> 10) * 1010; // a wave that dies away, a step every eight milliseconds
   for (let i = 0, a = 1 << 20; i < 256; i++) s.dip[i] = 256 - (a >> 12), a -= (a >> 10) * 22; // how the light goes out toward a point
-  for (let i = 0; i < 256; i++) { const q = 65536 + i * i * 22 + ((i * i * i * i) >> 9) * 2; s.bell[i] = div(16777216, q); }
+  for (let i = 0; i < 256; i++) { const q = i * i; s.bell[i] = div(16777216, 65536 + q * 20 + ((q * (q >> 4)) >> 3)); }
   const a0 = roll(s, 1024);
   for (let j = 0; j < SIX; j++) { // six ways round the compass and none of them quite
     const a = (a0 + div((j * 1000 + 100 + roll(s, 800)) * 1024, 6000)) & 1023, k = (LONG >> 10) * (768 + roll(s, 512)) >> 10;
     s.kx[j] = (k * s.sin[(a + 256) & 1023]) >> 4, s.ky[j] = (k * s.sin[a]) >> 4, s.at[j] = roll(s, 1024) << 22, s.pace[j] = (roll(s, 2048) - 1024) * 267, s.tall[j] = 700 + roll(s, 600);
   }
-  s.pace[SIX] = 1025000, s.turn = roll(s, 1024) << 22, seventh(s, 1);
+  s.turn = roll(s, 1024) << 22, seventh(s, 1);
 }
 export function update(dt, input, params) {
   if (!params.st) setup(params);
@@ -54,10 +54,10 @@ export function update(dt, input, params) {
   s.part += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   const ms = div(s.part, 1000);
   s.part -= ms * 1000, s.age += ms;
-  s.many = max(0, (k[1] < 512 ? (k[1] * 435) >> 8 : 870 + (((k[1] - 512) * 205) >> 8)) - ((k[2] * 358) >> 8) - (((k[3] - 15) * 353) >> 8)); // how often one line has become two, 256 to a doubling. Wound lines and crowded points lie closer, so there are fewer
+  s.many = max(0, ((k[1] * 435) >> 8) - ((k[2] * 358) >> 8) - (((k[3] - 15) * 353) >> 8)); // how often one line has become two, 256 to a doubling. Wound lines and crowded points lie closer, so there are fewer
   const n = s.many >> 8, f = s.many & 255;
   s.turn = (s.turn + Math.imul(((PACE[n] * (256 - f) + PACE[n + 1] * f) >> 8) << 8, ms)) | 0;
-  for (let j = 0; j < 7; j++) s.at[j] = (s.at[j] + Math.imul(s.pace[j], ms)) | 0;
+  for (let j = 0; j < SIX; j++) s.at[j] = (s.at[j] + Math.imul(s.pace[j], ms)) | 0;
   if (input && input.btnPressed && input.btnPressed[2]) seventh(s, 1);
   else if (s.age > s.wait) seventh(s, 0);
 }
@@ -67,8 +67,9 @@ export function draw(display, params) {
   tall[SIX] = (FULL * up) >> 10;
   let all = 0;
   for (let j = 0; j < 7; j++) all += tall[j] * tall[j];
+  const most = 31 - Math.clz32(all), mean = most * 4096 + log[(all << (31 - most) >>> 21) & 1023]; // lines are wound from where the wave stands at its usual height, so that a turn of the knob does not drag all of them along
   all >>= 10; // the light there would be if the waves were strangers to each other
-  const calm = max(0, 256 - ((up * 77) >> 8)), near = k[0] < 0 ? (((k[0] * k[0]) >> 8) * calm * 3) >> 8 : 0, far = k[0] > 0 ? (k[0] * calm) >> 8 : 0;
+  const calm = max(0, 256 - ((up * 77) >> 8)), near = k[0] < 0 ? (((k[0] * k[0]) >> 8) * calm) >> 8 : 0, far = k[0] > 0 ? (k[0] * calm * 3) >> 10 : 0;
   for (let i = 0; i < 512; i++) { const z = min(255, (i * near) >> 7); gate[i] = far ? clip(div(((i * 4 - far) << 8), (far >> 2) + 6), 0, 256) : near ? bell[z] : 256; } // where on a line the light is, by how high the wave stands, 64 to one
   const wide = 1024 + (((k[3] - 15) * 2176) >> 8), wind = (k[2] * 11568) >> 8, c = (k[2] * 205) >> 8, n = s.many >> 8, m = 1 << n, half = s.many & 255, turn = s.turn >>> 16;
   const across = (j) => Math.imul(s.kx[j] >> 10, j < SIX ? wide : (wide + 1024) >> 1), down = (j) => Math.imul(s.ky[j] >> 10, j < SIX ? wide : (wide + 1024) >> 1);
@@ -91,7 +92,7 @@ export function draw(display, params) {
       let gx = abs(R * Ix - I * Rx + (c ? ((R * Rx + I * Ix) >> 6) * c : 0)), gy = abs(R * Iy - I * Ry + (c ? ((R * Ry + I * Iy) >> 6) * c : 0));
       if (gx < gy) { const t = gx; gx = gy, gy = t; }
       const sh = max(0, e - 17), g = div(min(400000, (gx - (gx >> 5) + (gy >> 2) + (gy >> 3)) >> sh) * 5215, M >> sh) + 79; // and how much further on it is an LED away, 65536 to a turn
-      if (c) way += ((e * 4096 + log[(M << (31 - e) >>> 21) & 1023]) * wind) >> 12;
+      if (c) way += ((e * 4096 + log[(M << (31 - e) >>> 21) & 1023] - mean) * wind) >> 12;
       const o = (Math.imul(way - turn, m) & 65535), f = o > 32768 ? 65536 - o : o, slope = g * m;
       let lit = 256 - div(f * 223, slope);
       if (half) lit = max(lit, ((256 - div((32768 - f) * 223, slope)) * half) >> 8);
