@@ -45,7 +45,7 @@ constexpr int32_t SWELL[5] = {1500, 2000, 2200, 2300, 2400}, FOLD[5] = {50, 240,
 constexpr int32_t PITCH[5] = {2048, 2816, 3840, 5120, 7168}, WIDE_ = 60;  // K3's, how many LEDs the screen takes to come round, 256 to an LED, and how far along the diagonals a light hears, of 512 of those
 constexpr int32_t HEAR[9] = {0, 350, 400, 440, 462, 520, 600, 700, 620}, GRID[9] = {1400, 880, 790, 690, 610, 400, 150, 0, 0}, ROUGH[9] = {0, 0, 0, 0, 0, 500, 900, 1200, 1300}, DRIFT = 5, CROSS = 7;  // K4's, how much a light makes of what it hears, how deep the wells of the screen are, how deep the grain that takes their place, and how far the two sheets of the grain slide in a step, 256 for two LEDs
 constexpr int32_t INK[15] = {190, 252, 255, 80, 232, 255, 0, 165, 255, 0, 100, 220, 0, 65, 175};  // the colour of a light, from where the least is asked to where the most is
-constexpr int32_t LOW_[4] = {-256, 512, 0, -512}, HIGH_[4] = {256, 1536, 1024, 512}, FAST[4] = {4, 16, 6, 12};
+constexpr int32_t LOW_[4] = {-256, 512, 0, -512}, HIGH_[4] = {256, 1536, 1024, 512}, FAST[4] = {3, 16, 6, 12};
 
 float layK = 0.0f, fallK = 2.0f, pitchK = 0.0f, hearK = 0.06f;  // where the Lab opens them
 

@@ -26,7 +26,7 @@ const SWELL = [1500, 2000, 2200, 2300, 2400], FOLD = [50, 240, 330, 320, 300], H
 const PITCH = [2048, 2816, 3840, 5120, 7168], WIDE = 60; // K3's, how many LEDs the screen takes to come round, 256 to an LED, and how far along the diagonals a light hears, of 512 of those
 const HEAR = [0, 350, 400, 440, 462, 520, 600, 700, 620], GRID = [1400, 880, 790, 690, 610, 400, 150, 0, 0], ROUGH = [0, 0, 0, 0, 0, 500, 900, 1200, 1300], DRIFT = 5, CROSS = 7; // K4's, how much a light makes of what it hears, how deep the wells of the screen are, how deep the grain that takes their place, and how far the two sheets of the grain slide in a step, 256 for two LEDs
 const INK = [190, 252, 255, 80, 232, 255, 0, 165, 255, 0, 100, 220, 0, 65, 175]; // the colour of a light, from where the least is asked to where the most is
-const LOW = [-256, 512, 0, -512], HIGH = [256, 1536, 1024, 512], FAST = [4, 16, 6, 12];
+const LOW = [-256, 512, 0, -512], HIGH = [256, 1536, 1024, 512], FAST = [3, 16, 6, 12];
 const { min } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const pick = (stops, at, bits) => { const i = min(stops.length - 2, at >> bits); return stops[i] + (((stops[i + 1] - stops[i]) * (at - (i << bits))) >> bits); };
