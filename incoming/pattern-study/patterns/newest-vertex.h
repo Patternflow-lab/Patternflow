@@ -14,8 +14,8 @@
 // row it has, so cutting it in two takes one division, and no LED is looked at
 // until its triangle is cut no further. A frame does as many of the eight bands
 // as it has time for, going by what each took the last time, and begins the
-// next one where it stopped. That is all eight where the knobs open. A band
-// that waited goes that much farther toward its new light.
+// next one where it stopped. Where the knobs open that is about five of them.
+// A band that waited goes that much farther toward its new light.
 //
 // Only the knobs are floats, and libm is never called. What is kept is how
 // bright and how hot each LED is, 16 KB, a colour for every pair of the two,
@@ -48,7 +48,7 @@ constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, STEP = 16667, ONE = 64, SIDE = 163
 // lies along the long side, how much more at the newest corner, how
 // much more there is right in the crack, and how thin a
 // triangle may get before that is held.
-constexpr int32_t AT[2] = {40, 72}, SMALL = 40000, HEAL = 600, WHOLE = 2600, DUSK = 1400, LONG = 1800, RISE = 240, CORE = 120, THIN = 40;
+constexpr int32_t AT[2] = {40, 72}, SMALL = 140000, HEAL = 600, WHOLE = 2600, DUSK = 1400, LONG = 1800, RISE = 240, CORE = 130, THIN = 40;
 // K1's stops: how far the crack is from the middle it bends round, how far that
 // middle is from where the crack wanders, how far apart two cracks are, and how
 // far apart the ones across them. K2's: how far off the crack a triangle is cut, 256 for
@@ -56,7 +56,7 @@ constexpr int32_t AT[2] = {40, 72}, SMALL = 40000, HEAL = 600, WHOLE = 2600, DUS
 // an LED, and above it how close together the stripes are, 256 for two LEDs.
 constexpr int32_t ROUND[9] = {0, 1000, 2200, 3400, 4900, 5600, 6400, 7400, 8600}, AWAY[9] = {0, 0, 0, 1400, 4900, 5600, 6400, 7400, 8600};
 constexpr int32_t APART[5] = {7600, 5200, 4200, 3500, 2900}, ACROSS[3] = {9000, 5200, 3000};
-constexpr int32_t REACH[5] = {40, 84, 180, 360, 720}, THICK[5] = {5600, 12000, 20000, 33000, 100000}, RULE[5] = {36, 58, 96, 160, 256};
+constexpr int32_t REACH[5] = {30, 120, 210, 360, 720}, THICK[5] = {5600, 12000, 20000, 33000, 100000}, RULE[5] = {36, 58, 96, 160, 256};
 // Where the slow turns begin, 65536 to a turn, and how far they go in a step.
 // How far the crack wanders from the middle of the panel, how far K1 turns it
 // as well, how far off the middle K3 cuts at the most and where it opens, how fast the two a tap sends out go,
