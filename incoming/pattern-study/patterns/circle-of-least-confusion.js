@@ -18,8 +18,8 @@
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, NX = 33, STEP = 16667; // sixty steps a second. The sums are done at every second LED
-const SET = [-400, -215, 0, 230, 440], APART = [240, 220, 200, 220, 250], DEEP = [350, 500, 620, 540, 420]; // K1's stops, where the lens is set, 1024 for a lamp blurred as wide as the way to the next, how far the two foci are from the middle of it, and how far it drifts either way
-const FINE = [30, 120, 256, 390, 520, 640, 740]; // K2's, how close the swells of it lie, 256 for how it opens
+const SET = [-460, -205, 0, 210, 480], APART = [300, 230, 200, 230, 310], DEEP = [330, 490, 620, 520, 360]; // K1's stops, where the lens is set, 1024 for a lamp blurred as wide as the way to the next, how far the two foci are from the middle of it, and how far it drifts either way
+const FINE = [30, 120, 256, 380, 495, 600, 690]; // K2's, how close the swells of it lie, 256 for how it opens
 const TURN = 20, NEAR = 19200; // K3's, how far round the lamps go for one step of it, 65536 to a turn, and how far off the point they bend round is a quarter of the way up, 64 to an LED
 const ACROSS = 4934, ALONG = 11983, WARP = 1000; // one over the way from a lamp to the next in its row, 13.3 LEDs, and in its file, 5.5 of them, and how far K4 pushes them
 const DIM = 620, CLEAR = 130, GAIN = 70; // how fast light goes down away from a focus and from where, and how bright it all is
@@ -59,7 +59,7 @@ export function setup(params) {
   for (let i = 0; i < 5; i++) s.way[i] = floor(Math.random() * 4294967296) >>> 16;
 }
 function step(s) {
-  for (let i = 0; i < 4; i++) { const d = s.want[i] - s.k[i]; s.k[i] += clip(((d / 8) | 0) || Math.sign(d), -FAST[i], FAST[i]); }
+  for (let i = 0; i < 4; i++) { const d = s.want[i] - s.k[i]; s.k[i] += clip(((d / 4) | 0) || Math.sign(d), -FAST[i], FAST[i]); }
   s.way[0] = (s.way[0] + 150) & 65535, s.way[1] = (s.way[1] + 89) & 65535, s.way[2] = (s.way[2] - 61) & 65535, s.way[3] = (s.way[3] + 23) & 65535, s.way[4] = (s.way[4] - 17) & 65535;
   if (s.ask && !s.hold) s.ask = 0, s.hold = 110;
   if (s.hold) s.hold--;

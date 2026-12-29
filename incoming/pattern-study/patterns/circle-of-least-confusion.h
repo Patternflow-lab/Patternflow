@@ -37,8 +37,8 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t NX = 33, STEP = 16667;  // sixty steps a second. The sums are done at every second LED
-constexpr int32_t SET_[5] = {-400, -215, 0, 230, 440}, APART[5] = {240, 220, 200, 220, 250}, DEEP[5] = {350, 500, 620, 540, 420};  // K1's stops, where the lens is set, 1024 for a lamp blurred as wide as the way to the next, how far the two foci are from the middle of it, and how far it drifts either way
-constexpr int32_t FINE[7] = {30, 120, 256, 390, 520, 640, 740};  // K2's, how close the swells of it lie, 256 for how it opens
+constexpr int32_t SET_[5] = {-460, -205, 0, 210, 480}, APART[5] = {300, 230, 200, 230, 310}, DEEP[5] = {330, 490, 620, 520, 360};  // K1's stops, where the lens is set, 1024 for a lamp blurred as wide as the way to the next, how far the two foci are from the middle of it, and how far it drifts either way
+constexpr int32_t FINE[7] = {30, 120, 256, 380, 495, 600, 690};  // K2's, how close the swells of it lie, 256 for how it opens
 constexpr int32_t TURN = 20, NEAR_ = 19200;  // K3's, how far round the lamps go for one step of it, 65536 to a turn, and how far off the point they bend round is a quarter of the way up, 64 to an LED
 constexpr int32_t ACROSS = 4934, ALONG = 11983, WARP = 1000;  // one over the way from a lamp to the next in its row, 13.3 LEDs, and in its file, 5.5 of them, and how far K4 pushes them
 constexpr int32_t DIM = 620, CLEAR_ = 130, GAIN = 70;  // how fast light goes down away from a focus and from where, and how bright it all is
@@ -114,7 +114,7 @@ void setup() {
 
 static void step(const int32_t* want) {
   static constexpr int32_t DRIFT[5] = {150, 89, -61, 23, -17};
-  for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d / 8; k_[i] += clip(e ? e : d > 0 ? 1 : d < 0 ? -1 : 0, -FAST_[i], FAST_[i]); }
+  for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d / 4; k_[i] += clip(e ? e : d > 0 ? 1 : d < 0 ? -1 : 0, -FAST_[i], FAST_[i]); }
   for (int32_t i = 0; i < 5; i++) way_[i] = (way_[i] + DRIFT[i]) & 65535;
   if (ask && !hold_) ask = false, hold_ = 110;
   if (hold_) hold_--;
