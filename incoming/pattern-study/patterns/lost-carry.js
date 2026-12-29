@@ -1,20 +1,33 @@
 // ===== Patternflow pattern =====
 // Title:   Lost Carry
 // Family:  carry
-// Idea:    x
+// Idea:    An adding machine that keeps time. Ten times a second a line is struck across the panel, one light to a column, and each light stands on the row that two numbers add up to, one for how far across it is and one for how many beats have gone by. A place of the sum that is full ought to hand one on to the next. Where that is dropped, the light comes down half a panel away from its line, and it comes down blue. The beats do not weigh the same. Every other line is gone in two and a half seconds, and one in sixteen stays for thirteen, so the lines stand behind the newest one like the marks on a ruler and close up in to one bent cloth with pieces cut out of it and laid somewhere else
+// Author:  patternflow-lab
+// Date:    2026-12-29
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: original, pattern round 769, sheet 771; munching squares, the display hack Jackson Wright found on the PDP-1 at MIT in 1962 (HAKMEM, items 146 to 148), and addition inside one word with the carries held back at chosen places
 // Round:   771
 // ===============================
 // @matrix 64x128
 // @knobs Lose=-1..1, Apart=0..6, Slope=-1..2, Arch=0..1
-// Buttons: K1 tap turns the places over, so what was carried is lost and what was lost is carried, and then back
+// Buttons: K1 tap turns the places over, so that what was carried is lost and what was lost is carried, and after two seconds back again
 //
+// Knob 1: how much of what is carried gets lost. All the way down nothing is and the lines are one whole grey cloth, in the middle one place loses it and pieces of the cloth lie blue half a panel away, and all the way up two places do, the pieces have come apart in to wedges, and hardly a line is left standing where it was struck
+// Knob 2: how far each line is from the one before. All the way down they lie on one another as one white wave with a lot of black round it, at the opening they are three rows apart, and from there they are turned as well, each a little more than the last, until they cross in sheaves that open and close
+// Knob 3: how the lines lie. All the way down they climb in long low hills, at the opening they fall a little to the right, and all the way up they are few and steep and stand like rain
+// Knob 4: how they are bent. All the way down they are ruled straight, then one fold comes up in the middle and gets higher, and all the way up there are four folds and the light runs down their sides
+//
+// Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, STEP = 16667; // sixty steps a second
 const BEAT = 6, REST = [24, 36, 52, 80, 128]; // steps to a beat, and how many beats a line stays lit: every other one, every fourth, eighth and sixteenth, and one in sixteen
-const SLOPE = [-230, 154, 420, 800], STRIDE = [130, 768, 820, 860], FAN = [0, 24, 210, 390], WAVE = [0, 5200, 6500, 8500, 10500, 9300, 7300, 6000, 5200], TURN = [150, 165, 185, 215, 260, 330, 420, 510, 590]; // K3's stops, 256 for one row down to a column across. K2's, how far one line is turned from the next. K4's, how high the line is bent, 256 to a row, and how much of a turn that takes from one column to the next, 65536 for a whole one, over 4
-const CUT = [120, 420, 300], TIP = 170, SWING = 30000; // how steep the cuts lie, how far that sways, how much steeper they get with K1, and how far their ends lean one way and the other
+const CUT = [120, 420, 180], TIP = 170, SWING = 30000; // K1's stops, how steep the cuts lie, 256 for one row down to a column across, how far that sways, and how far their ends lean one way and the other
+const STRIDE = [170, 768, 820, 860], FAN = [0, 24, 210, 390]; // K2's, how far apart two lines are, 256 to a row, and how far one is turned from the next
+const SLOPE = [-90, 154, 420, 760], SPACE = [256, 256, 400, 620], LIFE = [256, 256, 190, 110]; // K3's, how steep a line is, how much farther apart they are than K2 says, and how much of their time they stay, 256 for all of it
+const WAVE = [0, 5200, 6500, 8500, 9500, 8600, 7000, 5400, 4200], TURN = [150, 165, 185, 215, 260, 340, 450, 600, 800]; // K4's, how high a line is bent, 256 to a row, and how much of a turn that takes from one column to the next, 16384 for a whole one
 const FULL = 112, FRESH = 15, HEAD = 12; // how bright a line is of 127, how much brighter one just struck is, and for how many steps
-const GLOW = [256, 150, 96, 56]; // how bright the rows behind a line are
-const SMEAR = [256, 160, 120, 100, 86, 76, 69, 63]; // how bright a light is that is drawn over so many rows more than one
+const GLOW = [150, 96, 56]; // how much of its light the three rows behind it have
+const STEEP = [256, 256, 220, 190, 166, 146, 130, 118, 108]; // and how much it has itself where the line runs down so many rows from one column to the next
+const SMEAR = [256, 160, 120, 100, 86, 76, 69, 63], MOVE = [5, 6, 0, 3, 3, 0]; // turned by hand, a light is drawn along the way it has just come: what it has left over so many rows more than one, and how many steps of that way
 const RIGHT = [0, 0, 0, 34, 34, 38, 104, 104, 110, 206, 206, 210, 255, 255, 255], WRONG = [0, 0, 0, 14, 4, 84, 44, 22, 214, 112, 116, 255, 232, 238, 255]; // light that lands where the sum says, and light that does not
 const LOW = [-256, 0, -256, 0], HIGH = [256, 1536, 512, 256], FAST = [6, 12, 6, 2];
 const { imul, abs, min } = Math;
@@ -22,7 +35,7 @@ const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const pick = (stops, at, bits) => { const i = min(stops.length - 2, at >> bits); return stops[i] + (((stops[i + 1] - stops[i]) * (at - (i << bits))) >> bits); };
 const wave = (s, a) => { const i = (a >> 8) & 255, z = s.sine[i]; return z + (((s.sine[(i + 1) & 255] - z) * (a & 255)) >> 8); }; // 16384 for one
 export function setup(params) {
-  const ints = (n) => new Int32Array(n), s = params.st = { lit: new Uint8Array(W * H), ink: new Uint8Array(768), sine: ints(256), k: ints(4), want: ints(4), now: ints(5), old: ints(5), bend: ints(W), bent: ints(W), first: 1, us: 0, n: 0, sub: 0, base: 0, ask: 0, tie: 0, goal: 0, hold: 0 };
+  const ints = (n) => new Int32Array(n), s = params.st = { lit: new Uint8Array(W * H), ink: new Uint8Array(768), sine: ints(256), k: ints(4), want: ints(4), now: ints(6), old: ints(6), bend: ints(W), bent: ints(W), first: 1, us: 0, n: 0, sub: 0, base: 0, ask: 0, tie: 0, goal: 0, hold: 0 };
   let x = 268435456, y = 0;
   for (let i = 0; i < 256; i++) { // a turn in 256 steps, by turning the last step on
     s.sine[i] = (y + 8192) >> 14;
@@ -35,13 +48,13 @@ export function setup(params) {
   }
   s.n = Math.floor(Math.random() * 4294967296) >>> 16, s.base = Math.floor(Math.random() * 4294967296) >>> 17;
 }
-// What the knobs make of the sum: how far it goes on a beat, how far one line is turned from the next, how steep the cuts are, how far a lost carry sets a light back, 64 rows for the highest place and 32 for the next, and the line itself
+// What the knobs make of the sum: how far it goes on a beat, how far one line is turned from the next, how steep the cuts are, how far a lost carry sets a light back, 64 rows for the highest place and 32 for the next, how long a line stays, and the line itself
 function lay(s) {
   const { k, now, old, bend, bent } = s, turn = (s.tie * s.tie * (768 - 2 * s.tie)) >> 16, lean = pick(SLOPE, k[2] + 256, 8), high = pick(WAVE, k[3], 5), round = pick(TURN, k[3], 5) * 4;
   old.set(now), bent.set(bend);
-  now[0] = pick(STRIDE, k[1], 9), now[1] = pick(FAN, k[1], 9), now[2] = pick(CUT, k[0] + 256, 8);
+  now[5] = pick(LIFE, k[2] + 256, 8), now[0] = (pick(STRIDE, k[1], 9) * pick(SPACE, k[2] + 256, 8)) >> 8, now[1] = pick(FAN, k[1], 9), now[2] = pick(CUT, k[0] + 256, 8);
   for (let m = 0; m < 2; m++) { const q = clip(k[0] + 256 - m * 256, 0, 256); now[3 + m] = (q + (((256 - 2 * q) * turn) >> 8)) * (64 >> m); }
-  for (let x = 0; x < W; x++) bend[x] = lean * (x - 28) + ((high * (16384 - wave(s, 16384 + (52 - x) * round))) >> 14);
+  for (let x = 0; x < W; x++) bend[x] = lean * (x - 28) + ((high * (16384 - wave(s, 16384 + (40 - x) * round))) >> 14);
 }
 function step(s) {
   for (let i = 0; i < 4; i++) { const d = s.want[i] - s.k[i]; s.k[i] += clip(((d / 8) | 0) || Math.sign(d), -FAST[i], FAST[i]); }
@@ -62,19 +75,21 @@ export function update(dt, input, params) {
   while (s.us >= STEP) s.us -= STEP, step(s);
 }
 export function draw(display, params) {
-  const s = params.st, { lit, ink, now, old, bend, bent } = s, [stride, fan, cut] = now, go = now.map((v, i) => abs(v - old[i]) * 5);
+  const s = params.st, { lit, ink, now, old, bend, bent } = s, [stride, fan, cut] = now, go = now.map((v, i) => abs(v - old[i]) * MOVE[i]);
   const off = [0, now[4], now[3], now[3] + now[4]].map((v) => (v + 128) >> 8), slide = [0, go[4], go[3], go[3] + go[4]];
   lit.fill(0);
   for (let j = REST[4] - 1; j >= 0; j--) { // every line that may still be lit, the oldest first
-    const n = (s.n - j) & 16777215, rest = REST[n & 1 ? 0 : n & 2 ? 1 : n & 4 ? 2 : n & 8 ? 3 : 4] * BEAT, age = j * BEAT + s.sub;
+    const n = (s.n - j) & 16777215, rest = REST[n & 1 ? 0 : n & 2 ? 1 : n & 4 ? 2 : n & 8 ? 3 : 4] * BEAT * now[5] >> 8, age = j * BEAT + s.sub;
     if (age >= rest) continue;
     const u = 256 - ((age * 256 / rest) | 0), v = ((u * (384 - (u >> 1)) * FULL) >> 16) + (age < HEAD ? ((HEAD - age) * FRESH / HEAD) | 0 : 0);
     if (!v) continue;
-    const tip = cut + ((wave(s, imul(n, 96)) * TIP) >> 14), turned = (wave(s, imul(n, 1810)) * fan) >> 14, lead = ((wave(s, imul(n, 128)) * SWING) >> 14) + imul(n, 21), b = (s.base - imul(j, stride) - lead) >> 8, late = imul(j, go[0]), top = 20 + (imul(n, 8) >> 8);
-    for (let x = 0; x < W; x++) {
+    const tip = cut + ((wave(s, imul(n, 96)) * TIP) >> 14), turned = (wave(s, imul(n, 1810)) * fan) >> 14, lead = ((wave(s, imul(n, 128)) * SWING) >> 14) + imul(n, 21);
+    const b = (s.base - imul(j, stride) - lead) >> 8, late = imul(j, go[0]), top = 20 + (imul(n, 8) >> 8);
+    for (let x = 0, was = (2 * bend[0] - bend[1] - 29 * turned + lead) >> 8; x < W; x++) {
       const e = x - 28, line = turned * e + bend[x] + lead, a = (line - tip * e) >> 8, sum = ((a & 79) + (b & 79)) ^ ((a ^ b) & 48), lost = (((a & b) | ((a | b) & ~sum)) >> 4) & 3; // added with nothing handed on out of two of the places, and which of them had something to hand on
-      const back = off[lost], far = min(7, (late + abs(bend[x] - bent[x]) * 5 + abs(e) * go[1] + slide[lost]) >> 8), y = (line >> 8) + b - back + top, w = (v * SMEAR[far]) >> 8, tint = back ? 128 : 0; // turned by hand, a light is drawn along the way it has just come
-      for (let i = 0; i < far + 4; i++) { const l = i > far ? (w * GLOW[i - far]) >> 8 : w, p = ((y - i) & 127) * W + x; if (l > (lit[p] & 127)) lit[p] = l | tint; }
+      const back = off[lost], far = min(7, (late + abs(bend[x] - bent[x]) * 4 + abs(e) * go[1] + slide[lost]) >> 8), at = line >> 8, tall = clip(abs(at - was), 1, 8), y = at + b - back + top + (at < was ? tall - 1 : 0), rows = far + tall, w = (((v * SMEAR[far]) >> 8) * STEEP[tall]) >> 8, tint = back ? 128 : 0;
+      was = at;
+      for (let i = 0; i < rows + 3; i++) { const l = i < rows ? w : (w * GLOW[i - rows]) >> 8, p = ((y - i) & 127) * W + x; if (l > (lit[p] & 127)) lit[p] = l | tint; }
     }
   }
   for (let i = 0; i < W * H; i++) { const c = lit[i] * 3; display.setPixel(i & 63, i >> 6, ink[c], ink[c + 1], ink[c + 2]); }
