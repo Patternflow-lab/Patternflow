@@ -143,6 +143,19 @@ function span(s, i, j, k) { // the same for the first few rays, all of them at o
   }
   span(s, i, (i + j) >> 1, k), span(s, (i + j) >> 1, j, k);
 }
+function bump(s) { // they are hard and do not lie over one another
+  const { x, y, vx, vy, r } = s;
+  for (let i = 1; i < N; i++) for (let j = 0; j < i; j++) {
+    const dx = (x[j] - x[i]) >> 8, dy = (y[j] - y[i]) >> 8, R = r[i] + r[j] >> 4;
+    if (abs(dx) >= R || abs(dy) >= R || dx * dx + dy * dy >= R * R) continue;
+    const d = max(1, root(dx * dx + dy * dy)), nx = (dx * 16384 / d) | 0, ny = (dy * 16384 / d) | 0, v = (((vx[i] - vx[j]) >> 8) * nx + ((vy[i] - vy[j]) >> 8) * ny) >> 14, a = GIRTH[i] >> 4, b = GIRTH[j] >> 4, all = a * a + b * b;
+    const push = R - d; // apart, the small one further
+    x[i] -= ((push * b / (a + b)) | 0) * (nx >> 6), y[i] -= ((push * b / (a + b)) | 0) * (ny >> 6), x[j] += ((push * a / (a + b)) | 0) * (nx >> 6), y[j] += ((push * a / (a + b)) | 0) * (ny >> 6);
+    if (v <= 0) continue;
+    const to = (v * 9 / 5) | 0, p = (to * b / all * b) | 0, q = (to * a / all * a) | 0;
+    vx[i] -= (p * nx) >> 6, vy[i] -= (p * ny) >> 6, vx[j] += (q * nx) >> 6, vy[j] += (q * ny) >> 6;
+  }
+}
 export function setup(params) {
   const ints = (n) => new Int32Array(n), path = () => ({ n: 0, hop: Array.from({ length: HOPS }, () => ({ x: 0, y: 0, X: 0, Y: 0, a: 0, t: 0, id: -1, hit: -1, gen: 0, wall: 0 })) });
   const s = params.st = { x: ints(N), y: ints(N), vx: ints(N), vy: ints(N), fx: ints(N), fy: ints(N), r: ints(N), spin: ints(N), sine: ints(4096), arc: ints(1025), ink: ints(1024), one: ints(W * H), two: ints(W * H), k: ints(4), path: Array.from({ length: RAYS + 1 + DEEP }, path), tick: 0, big: 256, walls: 0, wide: 1792, open: 0, cut: 0, aim: 0, was: 0, lx: 0, ly: 0, since: 0, clear: 0, tubes: 0, dice: Math.floor(Math.random() * 4294967296) | 1 };
@@ -155,7 +168,9 @@ export function setup(params) {
     const I = i < 256 ? i : 256 + (i - 256) * 15, r2 = root(I * 65536), lit = clip(((r2 * 11 + root(r2 * 16384) * 5) * 88 / 16384 | 0) - 100, 0, 1279), j = lit >> 8, f = lit & 255, ramp = z ? NEXT : FIRST; // between the root and the root of the root
     for (let c = 0; c < 3; c++) s.ink[z * 512 + i] = s.ink[z * 512 + i] * 256 + ((ramp[j][c] * (256 - f) + ramp[j + 1][c] * f) >> 8);
   }
-  for (let i = 0; i < N; i++) s.x[i] = (8 + roll(s, 48)) * ONE, s.y[i] = ((10 + i * 5 % 7 * 16 + roll(s, 8)) * ONE), s.spin[i] = roll(s, TURN), s.r[i] = GIRTH[i];
+  for (let i = 0; i < N; i++) s.x[i] = (8 + roll(s, 48)) * ONE, s.y[i] = ((10 + i * 5 % 7 * 16 + roll(s, 8)) * ONE), s.spin[i] = roll(s, TURN), s.r[i] = girth(s, i);
+  for (let i = 0; i < 40; i++) bump(s);
+  s.vx.fill(0), s.vy.fill(0);
   strike(s), s.since = 2500; // and again two seconds in
 }
 export function update(dt, input, params) {
@@ -191,16 +206,7 @@ export function update(dt, input, params) {
       if (x[i] < -edge && vx[i] < 0 || x[i] > W * ONE + edge && vx[i] > 0) vx[i] = -vx[i] >> 1;
       if (y[i] < -edge && vy[i] < 0 || y[i] > H * ONE + edge && vy[i] > 0) vy[i] = -vy[i] >> 1;
     }
-    for (let i = 1; i < N; i++) for (let j = 0; j < i; j++) {
-      const dx = (x[j] - x[i]) >> 8, dy = (y[j] - y[i]) >> 8, R = r[i] + r[j] >> 4;
-      if (abs(dx) >= R || abs(dy) >= R || dx * dx + dy * dy >= R * R) continue;
-      const d = max(1, root(dx * dx + dy * dy)), nx = (dx * 16384 / d) | 0, ny = (dy * 16384 / d) | 0, v = (((vx[i] - vx[j]) >> 8) * nx + ((vy[i] - vy[j]) >> 8) * ny) >> 14, a = GIRTH[i] >> 4, b = GIRTH[j] >> 4, all = a * a + b * b;
-      const push = R - d; // apart, the small one further
-      x[i] -= ((push * b / (a + b)) | 0) * (nx >> 6), y[i] -= ((push * b / (a + b)) | 0) * (ny >> 6), x[j] += ((push * a / (a + b)) | 0) * (nx >> 6), y[j] += ((push * a / (a + b)) | 0) * (ny >> 6);
-      if (v <= 0) continue;
-      const to = (v * 9 / 5) | 0, p = (to * b / all * b) | 0, q = (to * a / all * a) | 0;
-      vx[i] -= (p * nx) >> 6, vy[i] -= (p * ny) >> 6, vx[j] += (q * nx) >> 6, vy[j] += (q * ny) >> 6;
-    }
+    bump(s);
   }
   if (s.clear > 160 && s.since > 800 || s.since > 4500) strike(s);
 }
