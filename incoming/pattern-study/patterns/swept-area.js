@@ -15,23 +15,26 @@
 // Knob 1: draft
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
-const W = 64, H = 128, N = W * H, RODS = 9, ENDS = 3 * RODS + 1, KEPT = 9, TICK = 16667; // nine rods, the most points a line can have, how many swings are remembered, and sixty steps a second for the knobs
-const SLOT = 620000, SCORE = [1, 0, 1, 1, 0, 1, 1, 0], SWING = 450, OVER = 900; // the beat: eight places of so many millionths of a second, the ones with a swing in them, and how many thousandths a swing takes, and the one a tap asks for
+const W = 64, H = 128, N = W * H, RODS = 9, ENDS = 3 * RODS + 1, KEPT = 40, TICK = 16667; // nine rods, the most points a line can have, how many stretches of time are remembered, and sixty steps a second for the knobs
+const SLOT = 620000, SCORE = [1, 0, 1, 1, 0, 1, 1, 0], SWING = 450, OVER = 900, HAND = 120000; // the beat: eight places of so many millionths of a second, the ones with a swing in them, how many thousandths a swing takes, and the one a tap asks for, and how long the hand moves the line before what it went over is put down
 const EASE = [0, 58, 117, 178, 242, 307, 375, 445, 518, 594, 674, 757, 845, 938, 1037, 1142, 1256, 1380, 1516, 1668, 1842, 2048, 2307, 2676, 4096]; // when a swing has done each twenty-fourth of its way, 4096 for all of its time, fast at first and slow at the end
-const BEND = [1820, 5461, 10194, 13300, 16384], LONG = [256, 256, 256, 290, 330], BRIEF = [256, 256, 256, 200, 140], BEYOND = 38400; // K1's, how far a joint is bent, 65536 to a turn, how long the line is, and for how much less a swing is seen where there is a lot of it, of 256, and how far the two ends run on out of the panel, 256 to an LED
-const LENS = [[216, 66, 26, 11, 6, 3, 1, 1, 0], [120, 50, 54, 28, 34, 14, 14, 7, 9], [45, 25, 41, 31, 50, 29, 40, 25, 43], [45, 25, 41, 31, 50, 29, 40, 25, 43], [45, 25, 41, 31, 50, 29, 40, 25, 43]], ROUND = [0, 0, 0, 110, 190], CURL = [256, 256, 256, 320, 430], BUSY = [256, 256, 256, 190, 100], SHUT = 16800; // K2's, how many LEDs long each rod is, how much of a rod goes into its corners, and how much farther a joint is bent for that, of 256
-const LIFE = [1600, 2900, 4600, 4900, 5200], HOLD = [256, 290, 360, 560, 1000]; // K3's, how many thousandths of a second a swing is seen for
-const DRIFT = [0, 0, 0, 4200, 8800], TOWARD = [-229, -115], DEEP = [520, 220, 44, 0, 0], AWAY = [164, 138, 230, 200, 240]; // K4's, how far what a swing left has gone in 1024 thousandths of a second, 256 to an LED, which way, across and down, 256 for all of it, and how fast it goes back into the panel, 256 for as deep in that time as makes it half as large
-const REST = 60, THREAD = 8, DWELL = 24576, NEAR = 90, FAINT = 2048, MOST = 13000, EVEN = [5200, -3600], BLINK = 20, BLUR = 70000, BARE = 44; // how much light is one, how much of it a pose the line has rested in gets, how much a sheet gets for the time it took, how slow is as slow as it matters, and the least and the most a sheet can get
-const INK = [[0, 0, 0, 44, 4, 36, 190, 20, 110, 255, 140, 180, 255, 245, 245], [0, 0, 0, 34, 18, 0, 205, 120, 8, 255, 212, 96, 255, 250, 225]], CORE = [255, 250, 240]; // the two lights, one for each way a rod turns, from none to the most, and the line itself
-const LOW = [-256, 0, -256, -256], HIGH = [256, 1024, 256, 256], FAST = [6, 12, 6, 5], SHY = [112, 30, 0, 36], LEAST = 245;
+const BEND = [1820, 5461, 10194, 13300, 16384], LONG = [256, 256, 256, 290, 330], BRIEF = [256, 256, 256, 190, 124], BEYOND = 38400; // K1's, how far a joint is bent, 65536 to a turn, how long the line is, and for how much less a swing is seen where there is a lot of it, of 256, and how far the two ends run on out of the panel, 256 to an LED
+const LENS = [[216, 66, 26, 11, 6, 3, 1, 1, 0], [120, 50, 54, 28, 34, 14, 14, 7, 9], [45, 25, 41, 31, 50, 29, 40, 25, 43], [45, 25, 41, 31, 50, 29, 40, 25, 43], [45, 25, 41, 31, 50, 29, 40, 25, 43]], ROUND = [0, 0, 0, 110, 190], CURL = [256, 256, 256, 320, 430], BUSY = [256, 256, 256, 190, 96], SHUT = 16800; // K2's, how many LEDs long each rod is, how much of a rod goes into its corners, how much farther a joint is bent for that, of 256, for how much less a swing is seen, and as far as a joint is ever bent
+const LIFE = [1900, 2900, 4600, 4900, 5200], HOLD = [256, 290, 360, 520, 760]; // K3's, how many thousandths of a second a swing is seen for, and how long it keeps its light before it fades, 256 for not at all
+const DRIFT = [0, 0, 0, 5600, 14000], TOWARD = [-229, -115], ASIDE = [0, 0, 0, 3400, 7000], DEEP = [900, 300, 44, 0, 0], AWAY = [150, 150, 230, 180, 145]; // K4's, how far what was left has gone in 1024 thousandths of a second, 256 to an LED, which way, across and down, 256 for all of it, how far the line stands off the middle to make room for that, how fast it goes back into the panel, 256 for as deep in that time as makes it half as large, and for how much less it is seen
+const REST = 60, THREAD = 8, DWELL = 24576, NEAR = 90, FAINT = 2048, MOST = 12000, EVEN = [5200, -3600]; // how much light a pose the line has rested in gets, and one it went through, how much a sheet gets for the time it took, how slow is as slow as it matters, the least and the most a sheet can get, and how much closer the two are where K1 or K4 is far from the middle
+const BLINK = 20, BLUR = 70000, BARE = 44, HOT = 300, COOL = 150, THICK = 90, EDGE = 150; // the line: how many thousandths back it is seen to be quick by, how much light that leaves it, and at least, how white it is by the joint that turned, how much of that it loses as it rests, from how white it is two LEDs thick, and how bright it is where it is not white
+const INK = [[0, 0, 0, 44, 4, 36, 190, 20, 110, 255, 140, 180, 255, 245, 245], [0, 0, 0, 34, 18, 0, 205, 120, 8, 255, 212, 96, 255, 250, 225]], CORE = [255, 250, 240]; // the two lights, one for each way a rod turns, from none to the most, and the line where it is white
+const LOW = [-256, 0, -256, -256], HIGH = [256, 1024, 256, 256], FAST = [6, 12, 6, 5];
 const { min, max, abs } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const pick = (stops, at, bits) => { const i = min(stops.length - 2, at >> bits); return stops[i] + (((stops[i + 1] - stops[i]) * (at - (i << bits))) >> bits); };
 const wave = (s, a) => { const i = (a >> 8) & 255, z = s.sine[i]; return z + (((s.sine[(i + 1) & 255] - z) * (a & 255)) >> 8); }; // 16384 for one
 const dice = (s) => (s.seed = (Math.imul(s.seed, 1664525) + 1013904223) >>> 0) >>> 16;
+const TIME = ["from", "to", "rot", "back", "hue", "a0", "a1", "b0", "b1", "age", "lasts"]; // what is remembered of a stretch of time: the joints before and after, how the first rod lay and how far it turned, which way each rod turned, K1 and K2 before and after, how long ago it began, and how long a swing takes, or 0 for the time between two of them
 export function setup(params) {
-  const ints = (n) => new Int32Array(n), s = params.st = { lit: [new Uint8Array(N), new Uint8Array(N)], ink: [new Uint8Array(768), new Uint8Array(768)], sine: ints(256), rod: ints(RODS), bend: 0, round: 0, drift: 0, deep: 0, x: [ints(ENDS), ints(ENDS)], y: [ints(ENDS), ints(ENDS)], glow: ints(ENDS), from: ints(KEPT), to: ints(KEPT), share: ints(KEPT), age: ints(KEPT), lasts: ints(KEPT), k: ints(4), want: ints(4), joints: 0, rot: 0, last: 0, before: 0, slot: 0, us: 0, tick: 0, loose: 0, wait: ints(2).fill(1000000), seen: 0, seed: 0, first: 1, ask: 0 };
+  const ints = (n) => new Int32Array(n), s = params.st = { lit: [new Uint8Array(N), new Uint8Array(N)], ink: [new Uint8Array(768), new Uint8Array(768)], sine: ints(256), rod: ints(RODS), bend: 0, round: 0, drift: 0, deep: 0, aside: 0, x: [ints(ENDS), ints(ENDS)], y: [ints(ENDS), ints(ENDS)], glow: ints(ENDS), heat: ints(ENDS), k: ints(4), want: ints(4), joints: 0, rot: 0, hue: 0, pin: -1, since: 0, last: 0, before: 0, slot: 0, us: 0, tick: 0, moved: 0, wait: ints(2).fill(1000000), seen: 0, seed: 0, first: 1, ask: 0 };
+  for (const name of TIME) s["r_" + name] = ints(KEPT);
   let x = 268435456, y = 0;
   for (let i = 0; i < 256; i++) { // a turn in 256 steps, by turning the last step on
     s.sine[i] = (y + 8192) >> 14;
@@ -45,17 +48,16 @@ export function setup(params) {
   }
   s.seed = Math.floor(Math.random() * 4294967296) >>> 0;
   s.joints = dice(s) & 510, s.rot = dice(s); // every joint is bent one way or the other
-  for (let i = 0; i < KEPT; i++) s.age[i] = 99000000;
+  s.r_age.fill(99000000);
 }
-// How the rods lie for these knobs
-function shape(s, bend, rods, long) {
-  s.bend = min(SHUT, (bend * pick(CURL, rods, 8)) >> 8), s.round = pick(ROUND, rods, 8);
-  const i = min(3, rods >> 8), f = rods - (i << 8);
+// How the rods lie for these two knobs
+function lie(s, bend, rods) {
+  const i = min(3, rods >> 8), f = rods - (i << 8), long = pick(LONG, bend + 256, 7);
+  s.bend = min(SHUT, (pick(BEND, bend + 256, 7) * pick(CURL, rods, 8)) >> 8), s.round = pick(ROUND, rods, 8);
   for (let r = 0; r < RODS; r++) s.rod[r] = ((LENS[i][r] * (256 - f) + LENS[i + 1][r] * f) * long) >> 8;
 }
-const shaped = (s) => shape(s, pick(BEND, s.k[0] + 256, 7), s.k[1], pick(LONG, s.k[0] + 256, 7));
-// The line `e` of 4096 of the way from the one set of joints to the other, with its middle in the middle of the panel. It gives back how many points it has
-function pose(s, from, to, rot, e, w, ago) {
+// The line `e` of 4096 of the way from the one set of joints to the other, `ago` thousandths of a second ago, with its middle in the middle of the panel
+function pose(s, from, to, rot, e, w, ago, parts) {
   const { rod, bend, round } = s, X = s.x[w], Y = s.y[w];
   let n = 1, x = 0, y = 0, h = rot, mx = 0, my = 0, all = 0, t = 0;
   X[0] = 0, Y[0] = 0;
@@ -68,74 +70,81 @@ function pose(s, from, to, rot, e, w, ago) {
     let next = 0;
     if (r < RODS - 1) { const a = ((from >> (r + 1)) & 1) * 2 - 1, b = ((to >> (r + 1)) & 1) * 2 - 1; next = ((a * 4096 + (b - a) * e) * bend) >> 12; }
     h += t;
-    if (!round) go(rod[r], h);
+    if (parts === 1) go(rod[r], h);
     else { const f = (rod[r] * round) >> 9; go(f, h - (t >> 2)), go(rod[r] - 2 * f, h), go(f, h + (next >> 2)); }
     t = next;
   }
   mx = ((mx / all) | 0) * 4, my = ((my / all) | 0) * 4;
-  const gone = (s.drift * ago) >> 10, near = (65536 / (256 + ((s.deep * ago) >> 10))) | 0, cx = W * 128 + ((gone * TOWARD[0]) >> 8), cy = H * 128 + ((gone * TOWARD[1]) >> 8); // since then it has gone this far, across or back
+  const gone = ((s.drift * ago) >> 10) - s.aside, near = (65536 / (256 + ((s.deep * ago) >> 10))) | 0, cx = W * 128 + ((gone * TOWARD[0]) >> 8), cy = H * 128 + ((gone * TOWARD[1]) >> 8); // since then it has gone this far, across or back
   X[0] -= (wave(s, rot + 16384) * BEYOND) >> 14, Y[0] -= (wave(s, rot) * BEYOND) >> 14, X[n - 1] += (wave(s, h + 16384) * BEYOND) >> 14, Y[n - 1] += (wave(s, h) * BEYOND) >> 14; // the two ends run on out of the panel
   for (let i = 0; i < n; i++) X[i] = cx + (((X[i] - mx) * near) >> 8), Y[i] = cy + (((Y[i] - my) * near) >> 8);
-  return n;
 }
 const count = (v) => { let n = 0; for (; v; v >>= 1) n += v & 1; return n; };
-const spun = (from, to) => 2 * (count(to & ~from) - count(from & ~to)); // how far a swing turns the far end against the near one, in bends
+// A stretch of time begins, and the one before it is over
+function begin(s, to, back, age, lasts) {
+  for (const name of TIME) s["r_" + name].copyWithin(1, 0, KEPT - 1);
+  s.r_from[0] = s.joints, s.r_to[0] = to, s.r_rot[0] = s.rot, s.r_back[0] = back, s.r_hue[0] = s.hue, s.r_a0[0] = s.r_b0[0] = s.k[0], s.r_a1[0] = s.r_b1[0] = s.k[1], s.r_age[0] = age, s.r_lasts[0] = lasts;
+  s.joints = to, s.rot = (s.rot - back) & 65535, s.moved = 0, s.seen = 0;
+}
 // A swing begins: the joints go to `to`, and the two sides of the line share the turn so that its ends come to stand over one another
 function swing(s, to, age, lasts) {
-  const { from, share } = s, bend = s.bend, D = spun(s.joints, to);
-  shape(s, BEND[2], 512, 256); // whatever the knobs say, the choice is made for the line as it opens
+  const D = 2 * (count(to & ~s.joints) - count(s.joints & ~to)); // how far the far end turns against the near one, in bends
+  lie(s, 0, 512); // whatever the knobs say, the choice is made for the line as it opens
   let best = 128, cost = 1 << 30;
   for (let z = 40; z <= 216; z += 16) {
-    const n = pose(s, to, to, s.rot - ((D * s.bend * z) >> 8), 0, 0, 0), dx = abs(s.x[0][n - 1] - s.x[0][0]), dy = abs(s.y[0][n - 1] - s.y[0][0]), c = ((abs(2 * dx - dy) * 256) / (dx + dy + 1) | 0) + (abs(z - 128) >> 1);
+    pose(s, to, to, s.rot - ((D * s.bend * z) >> 8), 0, 0, 0, 1);
+    const dx = abs(s.x[0][RODS] - s.x[0][0]), dy = abs(s.y[0][RODS] - s.y[0][0]), c = ((abs(2 * dx - dy) * 256) / (dx + dy + 1) | 0) + (abs(z - 128) >> 1);
     if (c < cost) cost = c, best = z;
   }
-  shaped(s);
-  for (let i = KEPT - 1; i; i--) from[i] = from[i - 1], s.to[i] = s.to[i - 1], share[i] = share[i - 1], s.age[i] = s.age[i - 1], s.lasts[i] = s.lasts[i - 1];
-  from[0] = s.joints, s.to[0] = to, share[0] = best, s.age[0] = age, s.lasts[0] = lasts, s.seen = 0;
-  s.joints = to, s.rot = (s.rot - ((D * bend * best) >> 8)) & 65535;
+  lie(s, s.k[0], s.k[1]), s.hue = 0;
+  for (let r = 0, v = 0; r < RODS; r++) { if (r) v += ((to >> r) & 1) - ((s.joints >> r) & 1); if (512 * v > D * best) s.hue |= 1 << r; }
+  const turned = s.joints ^ to;
+  s.pin = turned & (turned - 1) ? -1 : 31 - Math.clz32(turned), s.since = age;
+  begin(s, to, (D * s.bend * best) >> 8, age, lasts);
 }
 function beat(s, age) {
-  shape(s, BEND[2], 512, 256), pose(s, s.joints, s.joints, s.rot, 0, 0, 0);
+  lie(s, 0, 512), pose(s, s.joints, s.joints, s.rot, 0, 0, 0, 1);
   let j = 0, near = 1 << 30;
-  for (let i = 0; i < 3; i++) { // of three joints, the one nearest the middle, and never one of the last two
+  for (let i = 0; i < 4; i++) { // of four joints, the one nearest the middle, and never one of the last two
     let t = 1 + ((dice(s) * (RODS - 1)) >> 16);
     while (t === s.last || t === s.before) t = 1 + (t % (RODS - 1));
     let off = abs(s.x[0][t] - W * 128) + abs(s.y[0][t] - H * 128);
     for (let v = s.joints ^ (1 << t), r = 2, run = 1; r < RODS; r++) run = ((v >> r) & 1) === ((v >> (r - 1)) & 1) ? run + 1 : 1, off += run > 3 ? 40000 : 0; // and not one that would close the line into a ring
     if (off < near) near = off, j = t;
   }
-  shaped(s);
   s.before = s.last, s.last = j;
   swing(s, s.joints ^ (1 << j), age, SWING);
+}
+// So much time goes by
+function pass(s, us) {
+  const { k } = s;
+  for (let i = 0; i < KEPT; i++) s.r_age[i] = min(99000000, s.r_age[i] + us);
+  s.since = min(99000000, s.since + us), s.r_b0[0] = k[0], s.r_b1[0] = k[1];
+  if (s.r_lasts[0]) { if (s.r_age[0] >= s.r_lasts[0] * 1000) begin(s, s.joints, 0, s.r_age[0] - s.r_lasts[0] * 1000, 0); }
+  else if (s.r_a0[0] !== k[0] || s.r_a1[0] !== k[1]) { s.moved += us; if (s.moved >= HAND) begin(s, s.joints, 0, 0, 0); }
 }
 export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, { k, want } = s, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   for (let i = 0; i < 4; i++) { want[i] = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]); if (s.first) k[i] = want[i]; }
   if (s.first) { // the last few beats have already been
-    s.first = 0, shaped(s);
-    for (let t = 9; t >= 0; t--) { for (let i = 0; i < KEPT; i++) s.age[i] += 900000; beat(s, 0); }
-    for (let i = 0; i < KEPT; i++) s.age[i] += 300000;
+    s.first = 0;
+    for (let t = 0; t < 8; t++) beat(s, 0), pass(s, 450000), pass(s, 450000);
     s.slot = 1, s.us = 420000;
   }
   const us = clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   s.tick += us;
-  while (s.tick >= TICK) {
-    s.tick -= TICK;
-    let hand = 0;
-    for (let i = 0; i < 4; i++) { const d = want[i] - k[i], go = clip(((d / 6) | 0) || Math.sign(d), -FAST[i], FAST[i]); k[i] += go, hand += abs(go) * SHY[i]; }
-    s.loose += (min(LEAST, hand) * 16 - s.loose) >> (min(LEAST, hand) * 16 > s.loose ? 3 : 5); // while a hand turns a knob that moves all of them, what the swings left steps back and the line stands out
-  }
-  shaped(s), s.drift = pick(DRIFT, k[3] + 256, 7), s.deep = pick(DEEP, k[3] + 256, 7);
-  for (let i = 0; i < KEPT; i++) s.age[i] = min(99000000, s.age[i] + us);
+  while (s.tick >= TICK) { s.tick -= TICK; for (let i = 0; i < 4; i++) { const d = want[i] - k[i]; k[i] += clip(((d / 6) | 0) || Math.sign(d), -FAST[i], FAST[i]); } }
+  s.drift = pick(DRIFT, k[3] + 256, 7), s.deep = pick(DEEP, k[3] + 256, 7), s.aside = pick(ASIDE, k[3] + 256, 7);
+  pass(s, us);
   for (let l = 0; l < 2; l++) s.wait[l] = min(1000000, s.wait[l] + us);
   if (input && input.btnPressed && input.btnPressed[0]) s.ask = 1;
   s.us += us;
   if (s.us >= SLOT) {
     s.us -= SLOT, s.slot = (s.slot + 1) & 7;
-    if (SCORE[s.slot] && !s.ask && s.age[0] >= s.lasts[0] * 1000) beat(s, s.us);
+    if (SCORE[s.slot] && !s.ask && !s.r_lasts[0]) beat(s, s.us);
   }
-  if (s.ask && s.age[0] >= s.lasts[0] * 1000) s.ask = 0, swing(s, s.joints ^ 510, 0, OVER);
+  if (s.ask && !s.r_lasts[0]) s.ask = 0, swing(s, s.joints ^ 510, 0, OVER);
 }
 // Where the edge between two points crosses the middle of a row, the same whichever end it is told from
 function cross(x0, y0, x1, y1, at) {
@@ -163,73 +172,96 @@ function sheet(lit, i0, i1) {
     }
   }
 }
-// One rod as a wire, a light in every column of it or in every row, so bright at the one end and so bright at the other
-function wire(x0, y0, x1, y1, v0, v1, put) {
+// One rod as a wire, a light in every column of it or in every row, and how far along it that is, of 256
+function wire(x0, y0, x1, y1, put) {
   const dx = x1 - x0, dy = y1 - y0;
   if (abs(dx) >= abs(dy)) {
     if (!dx) return;
-    const m = ((dy * 4096) / dx) | 0, g = (((v1 - v0) * 65536) / dx) | 0, a = max(0, (min(x0, x1) + 127) >> 8), b = min(W - 1, (max(x0, x1) - 129) >> 8);
-    for (let x = a; x <= b; x++) { const t = x * 256 + 128 - x0; put(x, (y0 + ((m * t) >> 12)) >> 8, v0 + ((g * (t >> 4)) >> 12), 0); }
+    const m = ((dy * 4096) / dx) | 0, g = (1048576 / dx) | 0, a = max(0, (min(x0, x1) + 127) >> 8), b = min(W - 1, (max(x0, x1) - 129) >> 8);
+    for (let x = a; x <= b; x++) { const t = x * 256 + 128 - x0; put(x, (y0 + ((m * t) >> 12)) >> 8, (g * t) >> 12, 0); }
   } else {
-    const m = ((dx * 4096) / dy) | 0, g = (((v1 - v0) * 65536) / dy) | 0, a = max(0, (min(y0, y1) + 127) >> 8), b = min(H - 1, (max(y0, y1) - 129) >> 8);
-    for (let y = a; y <= b; y++) { const t = y * 256 + 128 - y0; put((x0 + ((m * t) >> 12)) >> 8, y, v0 + ((g * (t >> 4)) >> 12), 1); }
+    const m = ((dx * 4096) / dy) | 0, g = (1048576 / dy) | 0, a = max(0, (min(y0, y1) + 127) >> 8), b = min(H - 1, (max(y0, y1) - 129) >> 8);
+    for (let y = a; y <= b; y++) { const t = y * 256 + 128 - y0; put((x0 + ((m * t) >> 12)) >> 8, y, (g * t) >> 12, 1); }
   }
 }
 // How far a swing is so many thousandths of a second after it began, 4096 for all the way
 function along(ms, lasts) { const m = 4096 - ((clip(ms, 0, lasts) * 4096 / lasts) | 0); return 4096 - ((((m * m) >> 12) * m) >> 12); }
 export function draw(display, params) {
-  const s = params.st, { lit, k, x, y, glow, ink, bend } = s, life = (pick(LIFE, k[2] + 256, 7) * min(pick(BRIEF, k[0] + 256, 7), pick(BUSY, k[1], 8), pick(AWAY, k[3] + 256, 7))) >> 8, parts = s.round ? 3 : 1, hold = pick(HOLD, k[2] + 256, 7), even = min(256, abs(k[3]) + max(0, k[0])), faint = FAINT + ((EVEN[0] * even) >> 8), most = MOST + ((EVEN[1] * even) >> 8), ribs = (THREAD * (256 - even)) >> 4;
-  const turn = s.wait[1] > s.wait[0] ? 1 : 0, fresh = s.wait[1 - turn] > 90000 || s.drift > 2500 || s.deep > 100 ? 3 : 1 << turn; // the two lights are drawn afresh by turns, and the one whose turn it is not only gets what is new
+  const s = params.st, { lit, k, x, y, glow, heat, ink } = s, life = (pick(LIFE, k[2] + 256, 7) * min(pick(BRIEF, k[0] + 256, 7), pick(BUSY, k[1], 8), pick(AWAY, k[3] + 256, 7))) >> 8;
+  const hold = pick(HOLD, k[2] + 256, 7), even = min(256, abs(k[3]) + max(0, k[0])), faint = FAINT + ((EVEN[0] * even) >> 8), most = MOST + ((EVEN[1] * even) >> 8), ribs = (THREAD * max(0, 256 - 3 * even)) >> 4, rests = REST * (256 - abs(k[3]));
+  const turn = s.wait[1] > s.wait[0] ? 1 : 0, fresh = s.wait[1 - turn] > 90000 || s.drift > 3800 || s.deep > 170 ? 3 : 1 << turn; // the two lights are drawn afresh by turns, and the one whose turn it is not only gets what is new
   for (let l = 0; l < 2; l++) if ((fresh >> l) & 1) lit[l].fill(0), s.wait[l] = 0;
-  for (let i = 0, rot = s.rot, next = 0; i < KEPT; i++) { // from the last swing back, each from how the line lay before it
-    const D = spun(s.from[i], s.to[i]), age = (s.age[i] / 1000) | 0, lasts = s.lasts[i], back = (D * bend * s.share[i]) >> 8, start = rot + back;
-    rot = start;
+  for (let i = 0, next = 0; i < KEPT; i++) { // from the last stretch of time back
+    const from = s.r_from[i], to = s.r_to[i], rot = s.r_rot[i], back = s.r_back[i], hue = s.r_hue[i], a0 = s.r_a0[i], a1 = s.r_a1[i], d0 = s.r_b0[i] - a0, d1 = s.r_b1[i] - a1, age = (s.r_age[i] / 1000) | 0, lasts = s.r_lasts[i];
     if (age >= life) break;
-    const fade = min(256, ((((life - age) * 256) / life | 0) * hold) >> 8), w = (((fade * (fade + 96)) / 352 | 0) * (4096 - s.loose)) >> 12, over = lasts === OVER ? 1 : 2;
-    const done = along(i ? lasts : age, lasts), n = 1 + RODS * parts;
-    const side = (q) => { const p = (q / parts) | 0; let v = 0; for (let r = 1; r <= p; r++) v += ((s.to[i] >> r) & 1) - ((s.from[i] >> r) & 1); return 512 * v > D * s.share[i] ? 1 : 0; };
-    const wires = (v, q, which) => { if (v) for (let p = 0; p < n - 1; p++) { const l = side(p), to = lit[l]; if ((which >> l) & 1) wire(x[q][p], y[q][p], x[q][p + 1], y[q][p + 1], 0, 0, (c, r) => { if (c >= 0 && r >= 0 && c < W && r < H) to[r * W + c] = min(255, to[r * W + c] + v); }); } };
+    const fade = min(256, ((((life - age) * 256) / life | 0) * hold) >> 8), w = (fade * (fade + 96)) / 352 | 0, parts = max(a1, a1 + d1) > 512 ? 3 : 1, n = 1 + RODS * parts;
+    const wires = (v, q, which) => { if (v) for (let p = 0; p < n - 1; p++) { const l = (hue >> ((p / parts) | 0)) & 1, to = lit[l]; if ((which >> l) & 1) wire(x[q][p], y[q][p], x[q][p + 1], y[q][p + 1], (c, r) => { if (c >= 0 && r >= 0 && c < W && r < H) to[r * W + c] = min(255, to[r * W + c] + v); }); } };
     const between = (took, a, b, which) => { // the ground between two poses, for the time it took
       for (let p = 0; p < n; p++) {
         const dx = abs(x[b][p] - x[a][p]), dy = abs(y[b][p] - y[a][p]);
         glow[p] = (clip((DWELL * took / (max(dx, dy) + ((min(dx, dy) * 3) >> 3) + NEAR)) | 0, faint, most) * w) >> 8;
       }
       for (let p = 0; p < n - 1; p++) {
-        const l = side(p);
+        const l = (hue >> ((p / parts) | 0)) & 1;
         if (!((which >> l) & 1)) continue;
         qx[0] = x[a][p], qy[0] = y[a][p], qx[1] = x[a][p + 1], qy[1] = y[a][p + 1], qx[2] = x[b][p + 1], qy[2] = y[b][p + 1], qx[3] = x[b][p], qy[3] = y[b][p];
         sheet(lit[l], glow[p], glow[p + 1]);
       }
     };
-    const go = (was, ago, which) => { // the swing from there on, and it gives back which of the two the last pose is in
+    if (!lasts) { // between two swings the line lies still, and only the hand moves it, but what it left goes on
+      const rest = age - next, hand = d0 || d1;
+      if (rest > 0 && (hand || s.drift || s.deep)) {
+        lie(s, a0, a1), pose(s, to, to, rot, 0, 0, age, parts);
+        if (hand) wires((ribs * w) >> 12, 0, fresh), lie(s, a0 + d0, a1 + d1);
+        pose(s, to, to, rot, 0, 1, next, parts), between(((hand ? min(rest, 240) : rest) * 4096 / SWING) | 0, 0, 1, fresh);
+      }
+      next = age;
+      continue;
+    }
+    next = age;
+    const done = along(i ? lasts : age, lasts), over = lasts === OVER ? 1 : 2;
+    const at = (e, b, ago) => { if (d0 || d1) { const f = done ? (e * 4096 / done) | 0 : 0; lie(s, a0 + ((d0 * f) >> 12), a1 + ((d1 * f) >> 12)); } pose(s, from, to, rot - ((back * e) >> 12), e, b, ago, parts); };
+    const go = (was, ago, which) => { // the swing from there on
       let a = 0;
-      pose(s, s.from[i], s.to[i], start - ((back * was) >> 12), was, 0, ago);
-      if (!was) wires((REST * w) >> 8, 0, which);
+      at(was, 0, ago);
+      if (!was) wires((rests * w) >> 16, 0, which);
       for (let q = over; q <= 24; q += over) {
-        const from = ((q - over) * 4096 / 24) | 0, whole = (q * 4096 / 24) | 0, e = min(done, whole), f = max(from, was), b = 1 - a, all = EASE[q] - EASE[q - over];
+        const start = ((q - over) * 4096 / 24) | 0, whole = (q * 4096 / 24) | 0, e = min(done, whole), f = max(start, was), b = 1 - a, all = EASE[q] - EASE[q - over];
         if (whole <= was) continue;
         if (e <= f) break;
-        pose(s, s.from[i], s.to[i], start - ((back * e) >> 12), e, b, max(0, age - (((EASE[q - over] + ((all * (e - from) / (whole - from)) | 0)) * lasts) >> 12)));
-        between((all * (e - f) / (whole - from)) | 0, a, b, which);
+        at(e, b, max(0, age - (((EASE[q - over] + ((all * (e - start) / (whole - start)) | 0)) * lasts) >> 12)));
+        between((all * (e - f) / (whole - start)) | 0, a, b, which);
         if (e === whole && q < 24) wires((ribs * w) >> 12, b, which);
         a = b;
       }
-      return a;
     };
-    const a = go(0, age, fresh), rest = age - lasts - next; // and then it lay still until the next one, and what it left went on
-    if ((s.drift || s.deep) && rest > 0) pose(s, s.to[i], s.to[i], start - back, 0, 1 - a, next), between(((rest * 4096) / 450) | 0, a, 1 - a, fresh);
+    lie(s, a0, a1), go(0, age, fresh);
     if (!i && fresh !== 3) go(along(s.seen, lasts), age - s.seen, 3 - fresh);
-    next = age;
   }
   for (let r = 0, p = 0; r < H; r++) for (let c = 0; c < W; c++, p++) {
     const a = lit[0][p] * 3, b = lit[1][p] * 3;
     display.setPixel(c, r, min(255, ink[0][a] + ink[1][b]), min(255, ink[0][a + 1] + ink[1][b + 1]), min(255, ink[0][a + 2] + ink[1][b + 2]));
   }
-  s.seen = (s.age[0] / 1000) | 0;
-  const now = (s.age[0] / 1000) | 0, back = (spun(s.from[0], s.to[0]) * bend * s.share[0]) >> 8, line = (e, q) => pose(s, s.from[0], s.to[0], s.rot + back - ((back * e) >> 12), e, q, 0);
-  const n = line(along(now, s.lasts[0]), 0), fast = now < s.lasts[0] + BLINK;
-  if (fast) line(along(now - BLINK, s.lasts[0]), 1);
-  for (let p = 0; p < n; p++) glow[p] = fast ? clip((BLUR / (abs(x[1][p] - x[0][p]) + abs(y[1][p] - y[0][p]) + 1)) | 0, BARE, 256) : 256; // a rod that is quick is a blur
-  const put = (c, r, v, down) => { for (let t = 0; t < 2; t++) { const X = down ? c - t : c, Y = down ? r : r - t; if (X >= 0 && Y >= 0 && X < W && Y < H) { const a = lit[0][Y * W + X] * 3, b = lit[1][Y * W + X] * 3, mix = (z) => { const u = min(255, ink[0][a + z] + ink[1][b + z]); return u + (((((CORE[z] * (z ? 128 + (v >> 1) : 256)) >> 8) - u) * v) >> 8); }; display.setPixel(X, Y, mix(0), mix(1), mix(2)); } } };
-  for (let p = 0; p < n - 1; p++) wire(x[0][p], y[0][p], x[0][p + 1], y[0][p + 1], glow[p], glow[p + 1], put);
+  // The line itself, white by the joint that turned, and thinner and in the colour of what it leaves farther off
+  const now = s.seen = (s.r_age[0] / 1000) | 0, quick = s.r_lasts[0], parts = k[1] > 512 ? 3 : 1, n = 1 + RODS * parts, line = (e, q) => pose(s, s.r_from[0], s.r_to[0], s.r_rot[0] - ((s.r_back[0] * e) >> 12), e, q, 0, parts);
+  lie(s, k[0], k[1]), line(quick ? along(now, quick) : 0, 0);
+  if (quick) line(along(now - BLINK, quick), 1);
+  const pin = s.pin * parts, cool = clip(((s.since / 1000 | 0) - SWING) >> 2, 0, COOL);
+  for (let p = 0; p < n; p++) {
+    const dx = pin < 0 ? 0 : abs(x[0][p] - x[0][pin]) >> 8, dy = pin < 0 ? 0 : abs(y[0][p] - y[0][pin]) >> 8;
+    glow[p] = quick ? clip((BLUR / (abs(x[1][p] - x[0][p]) + abs(y[1][p] - y[0][p]) + 1)) | 0, BARE, 256) : 256; // a rod that is quick is a blur
+    heat[p] = (clip(HOT - 3 * (max(dx, dy) + ((min(dx, dy) * 3) >> 3)) - cool, 0, 256) * glow[p]) >> 8;
+  }
+  for (let p = 0; p < n - 1; p++) {
+    const l = (s.hue >> ((p / parts) | 0)) & 1;
+    wire(x[0][p], y[0][p], x[0][p + 1], y[0][p + 1], (c, r, f, down) => {
+      const v = glow[p] + (((glow[p + 1] - glow[p]) * f) >> 8), hot = heat[p] + (((heat[p + 1] - heat[p]) * f) >> 8);
+      for (let t = 0; t < (hot > THICK ? 2 : 1); t++) {
+        const X = down ? c - t : c, Y = down ? r : r - t;
+        if (X < 0 || Y < 0 || X >= W || Y >= H) continue;
+        const a = lit[0][Y * W + X] * 3, b = lit[1][Y * W + X] * 3, mix = (z) => { const u = min(255, ink[0][a + z] + ink[1][b + z]), e = ink[l][EDGE * 3 + z], o = e + (((CORE[z] - e) * hot) >> 8); return u + (((max(u, o) - u) * v) >> 8); };
+        display.setPixel(X, Y, mix(0), mix(1), mix(2));
+      }
+    });
+  }
 }
