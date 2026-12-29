@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Folding Frequency
 // Family:  aliasing
-// Idea:    One wave lies across the panel and gets finer the farther it is from a point. Where a crest is wider than two LEDs the panel shows it as it is, in white. Past that the LEDs are too far apart to follow, and what they show is a wave that is not there, coarser and running its own way, in red. It has the same shape as the real one, down to the point in the middle, because the wave has slipped exactly one crest between two LEDs
+// Idea:    One wave lies across the panel and gets finer the farther it is from a point. Where a crest is wider than two LEDs the panel shows it as it is, in white. Past that the LEDs are too far apart to follow, and what they show is a wave that is not there, coarser and running its own way, in red. It has the same shape as the real one, down to the point in the middle, because the wave has slipped exactly one crest between two LEDs. A slow swell bends both and a fold of shade passes over them
 // Author:  patternflow-lab
 // Date:    2026-12-29
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -9,30 +9,30 @@
 // Round:   773
 // ===============================
 // @matrix 64x128
-// @knobs Fine=-2..2, Ways=0..3, Folds=-1..2, Walk=-1..1
+// @knobs Fine=-2..2, Ways=0..3, Swell=0..3, Turn=-1..1
 // Buttons: K1 tap takes the ghosts away for a second
 // Knob 1: how fine the wave is, from a few broad crests to one that is nearly all ghosts
-// Knob 2: how the wave lies, from rings through one straight bar to a crossing of four ways and then of six
-// Knob 3: how many folds of shade lie over it, from none to a dozen
-// Knob 4: a walk along the wave, from the real point to the first ghost of it
+// Knob 2: how the wave lies, from rings through long bars to a crossing of four ways and then of six
+// Knob 3: how far a slow swell pushes the wave aside, until its slopes are steep enough to have ghosts of their own
+// Knob 4: which way the wave lies, from ghosts above to ghosts at the right-hand side
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, STEP = 16667, FADE = 22; // sixty steps a second, and a turned knob comes in over this many
 const FINE = [5.6e6, 11.2e6, 22.4e6, 42e6, 72e6]; // K1's, how much finer the wave gets with every LED, 2^32 to a wave
 const RISE = [230, 256, 112, 30], FALL = [180, -8, -236, -40], THIRD = [0, 0, 26, 110]; // K2's, how the wave bends one way, the other way, and three ways, 256 for as much as K1 says
-const FOLD = [0.8e6, 1.8e6, 4.8e6, 10e6], DEEP = [0, 184, 224, 248]; // K3's, the same for the wave of shade, and how dark it gets, 256 for black
-const ACROSS = [10000, 0, -66000], DOWN = [-20000, 146000, 540000]; // K4's, where the point is from the middle of the panel, 4096 to an LED
-const SWAY = [96, 84, 60, 28, 13]; // how far it all wanders by itself, less where the wave is fine and by half at the ghost, or it would flicker
+const PUSH = [80, 480, 1060, 1664], ROLL = [36, 24, 17, 13]; // K3's, how many waves the swell pushes it, 256 to one, and how fast the swell rolls by
+const TURN = [-7000, 2900, 16384], ACROSS = [20000, 0, -130000], DOWN = [130000, 146000, 40000]; // K4's, the slant, 65536 to a round, and where the point is from the middle of the panel, 4096 to an LED
+const SWAY = [96, 84, 60, 28, 13]; // how far it all wanders by itself, less where the wave is fine, or it would flicker
 const TRUE = [0, 0, 0, 42, 42, 46, 152, 148, 142, 255, 250, 238], GHOST = [0, 0, 0, 74, 0, 8, 226, 16, 18, 255, 116, 100]; // from no light to all of it, for what is there and for what is not
-const PACE = [350, 16, 17, 10, 7, 100]; // how far the crests, the point across and up, the fineness, the slant and the shade go in a step, 65536 to a round
-const LOW = [-512, 0, -256, -256], HIGH = [512, 768, 512, 256];
+const PACE = [350, 16, 17, 10, 7, 100]; // how far the crests, the point across and up, the fineness, the slant and the shade go in a step, and the swell as ROLL says, 65536 to a round
+const LOW = [-512, 0, 0, -256], HIGH = [512, 768, 768, 256];
 const { imul, abs, min, max, floor } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const part = (v, k) => floor(v / k); // rounds down, where a shift would lose what is past 32 places
 const pick = (stops, at) => { const i = min(stops.length - 2, at >> 8); return stops[i] + part((stops[i + 1] - stops[i]) * (at - i * 256), 256); };
 const wave = (s, a) => { const i = (a >> 8) & 255, z = s.sine[i]; return z + (((s.sine[(i + 1) & 255] - z) * (a & 255)) >> 8); }; // 16384 for one
 export function setup(params) {
-  const ints = (n) => new Int32Array(n), s = params.st = { sine: ints(256), beat: ints(256), ink: new Uint8Array(17 * 128 * 3), old: ints(4), now: ints(4), want: ints(4), way: ints(6), mix: FADE, first: 1, us: 0, ask: 0, hold: 0, hush: 0 };
+  const ints = (n) => new Int32Array(n), s = params.st = { sine: ints(256), beat: ints(256), ink: new Uint8Array(17 * 128 * 3), old: ints(4), now: ints(4), want: ints(4), way: ints(7), mix: FADE, first: 1, us: 0, ask: 0, hold: 0, hush: 0 };
   let x = 268435456, y = 0;
   for (let i = 0; i < 256; i++) { // a turn in 256 steps, by turning the last step on
     s.sine[i] = (y + 8192) >> 14;
@@ -50,11 +50,11 @@ export function setup(params) {
       s.ink[(m * 128 + i) * 3 + z] = floor((a * (16 - m) + b * m) / (most * 16));
     }
   }
-  for (let i = 0; i < 6; i++) s.way[i] = floor(Math.random() * 4294967296) >>> 16;
+  for (let i = 0; i < 7; i++) s.way[i] = floor(Math.random() * 4294967296) >>> 16;
 }
 function step(s) {
   const slow = s.mix < FADE ? 2 : 0; // all of it goes slower while a knob is turned, or what the knob does on top would flicker
-  for (let i = 0; i < 6; i++) s.way[i] = (s.way[i] + (PACE[i] >> slow)) & 65535;
+  for (let i = 0; i < 7; i++) s.way[i] = (s.way[i] + ((i < 6 ? PACE[i] : pick(ROLL, s.now[2])) >> slow)) & 65535;
   if (s.mix < FADE) s.mix++;
   if (s.mix === FADE) {
     let far = 0;
@@ -81,45 +81,50 @@ function bend(s, fine, rise, fall, turn, to) {
 }
 /** Both waves for one setting of the knobs: what each row of LEDs needs to know of them. */
 function lay(s, k) {
-  const { way } = s, sway = (pick(SWAY, k[0] + 512) * (256 - (max(0, k[3]) >> 1))) >> 8, fine = part(pick(FINE, k[0] + 512) * (106496 + ((wave(s, way[3]) * sway) >> 6)), 106496), third = pick(THIRD, k[1]);
-  const turn = 2700 + ((wave(s, way[4]) * sway) >> 8), l = { deep: pick(DEEP, k[2] + 256), line: new Float64Array(8), done: -1 }, f = l.fold = { kc: 0, kn: 0 };
+  const { way } = s, sway = pick(SWAY, k[0] + 512), fine = part(pick(FINE, k[0] + 512) * (106496 + ((wave(s, way[3]) * sway) >> 6)), 106496), third = pick(THIRD, k[1]);
+  const turn = pick(TURN, k[3] + 256) + ((wave(s, way[4]) * sway) >> 8), l = { push: pick(PUSH, k[2]), line: new Float64Array(12), done: -1 }, f = l.fold = { kc: 0, kn: 0, push: 0 };
   bend(s, fine, pick(RISE, k[1]), pick(FALL, k[1]), turn, l);
   const deep = part(fine * third, 256 * 48);
   l.kc = part(deep * wave(s, turn * 3 + 16384), 16384), l.kn = part(deep * wave(s, turn * 3), 16384);
   l.x = pick(ACROSS, k[3] + 256) + ((wave(s, way[1]) * sway) >> 4), l.y = pick(DOWN, k[3] + 256) + ((wave(s, way[2]) * sway) >> 4);
-  bend(s, pick(FOLD, k[2] + 256), 180, -180, turn + 8192, f);
+  bend(s, 1.8e6, 180, -180, turn + 8192, f);
   f.x = l.x >> 1, f.y = l.y >> 1;
-  const o = new Float64Array(4);
-  row(l, 64, o, 0), l.at = floor(o[0] + o[1] * 32 + o[2] * 1024 + o[3] * 32768); // both are counted from the middle of the panel, so it is the rest that slides when the point does
+  const o = new Float64Array(6);
+  row(l, 64, o, 0), l.at = floor(o[0] + o[1] * 32 + o[2] * 1024 + o[3] * 32768) + wave(s, part(o[4] + o[5] * 32, 65536) + way[6]) * l.push * 1024; // both are counted from the middle of the panel, so it is the rest that slides when the point does
   row(f, 64, o, 0), f.at = floor(o[0] + o[1] * 32 + o[2] * 1024);
   return l;
 }
 /** One row of LEDs: the wave along it, as what to add up for the first, second and third power of the way across. */
 function row(l, j, out, o) {
-  const w = floor(4294967295 / (65536 + (j - 90) * 180)), E = part(-63 * w, 32) - l.x, v = part((j * 2 - 127) * w, 32) - l.y, vv = part(v * v, 4096), s2 = part(w * w, 65536);
+  const w = floor(4294967295 / (65536 + (j - 90) * 150)), E = part(-63 * w, 32) - l.x, v = part((j * 2 - 127) * w, 32) - l.y, vv = part(v * v, 4096), s2 = part(w * w, 65536);
   const F2 = l.a - part(3 * l.kn * v, 4096), F1 = part(l.b * v, 4096) - part(3 * l.kc * vv, 4096), F0 = part(part(l.d + part(l.kn * v, 4096), 256) * vv, 16);
-  const kE = part(l.kc * E, 4096);
+  const kE = part(l.kc * E, 4096), e = E + l.x, f = v + l.y;
   out[o + 3] = part(l.kc * part(s2 * w, 131072), 32768);
   out[o + 2] = part((3 * kE + F2) * s2, 65536);
   out[o + 1] = part(part(part((3 * kE + 2 * F2) * E, 4096) + F1, 256) * w, 256);
   out[o] = part(part(part((kE + F2) * E, 4096) + F1, 1024) * E, 4) + F0;
+  if (l.push) out[o + 4] = part(13255 * e + 9630 * f, 16384) * 21845, out[o + 5] = part(13255 * w * 21845, 262144); // the swell lies still under it all, 48 LEDs from crest to crest
 }
-const DOT = new Uint16Array(W * 2), SHADE = new Float64Array(4);
+const DOT = new Uint16Array(W * 2), SHADE = new Float64Array(6);
 /** The colour of every LED in row j. */
 function read(s, l, j, z) {
-  const { beat } = s, { deep } = l, keep = 256 - s.hush, near = (j & 1) * 4, next = 4 - near, L = l.line;
+  const { beat } = s, keep = 256 - s.hush, near = (j & 1) * 6, next = 6 - near, L = l.line;
   if (l.done !== j) row(l, j, L, near);
   row(l, j + 1, L, next), l.done = j + 1;
-  if (deep) row(l.fold, j, SHADE, 0);
+  row(l.fold, j, SHADE, 0);
   const p0 = (L[near] - l.at + s.way[0] * 65536) | 0, p1 = L[near + 1] | 0, p2 = L[near + 2] | 0, p3 = L[near + 3] | 0;
   const q0 = (SHADE[0] - l.fold.at + s.way[5] * 65536) | 0, q1 = SHADE[1] | 0, q2 = SHADE[2] | 0;
   const g0 = part(L[near + 1], 1048576), g1 = part(L[near + 2], 32768), g2 = part(L[near + 3] * 3, 4096); // how much of a wave goes by from one LED to the next, 4096 to a wave
   const h0 = part(L[next] - L[near], 1048576), h1 = part(L[next + 1] - L[near + 1], 65536), h2 = part(L[next + 2] - L[near + 2], 4096), h3 = part(L[next + 3] - L[near + 3], 256);
+  const t0 = L[near + 4] | 0, t1 = L[near + 5] | 0, up = l.push * 6434; // and how much of that is the swell's, which is steepest where it is halfway up
+  const k1 = part(up * L[near + 5], 2 ** 38), k2 = part(up * (L[next + 4] - L[near + 4] + (L[next + 5] - L[near + 5]) * 32), 2 ** 38);
+  const push = l.push * 1024;
   for (let x = 0; x < W; x++) {
-    const ph = (imul(imul(imul(p3, x) + p2, x) + p1, x) + p0) >>> 24, sh = (imul(imul(q2, x) + q1, x) + q0) >>> 24;
-    const gx = ((((g2 * x) >> 4) + g1) * x >> 4) + g0, gy = ((((((h3 * x) >> 4) + h2) * x >> 4) + h1) * x >> 4) + h0, g = max(abs(gx), abs(gy));
-    const m = clip((g - 1984) >> 3, 0, 16), c = m ? (m * keep + (16 - m) * 256) >> 4 : 256;
-    DOT[z + x] = m * 128 + min(127, ((60 * 256 + (beat[ph] - 60) * c) * (256 - ((sh * deep) >> 8))) >> 17);
+    const at = ((imul(t1, x) + t0) >>> 16) + s.way[6], n = wave(s, at + 16384);
+    const ph = (imul(imul(imul(p3, x) + p2, x) + p1, x) + p0 + imul(wave(s, at), push)) >>> 24, sh = (imul(imul(q2, x) + q1, x) + q0) >>> 24;
+    const gx = ((((g2 * x) >> 4) + g1) * x >> 4) + g0 + ((k1 * n) >> 14), gy = ((((((h3 * x) >> 4) + h2) * x >> 4) + h1) * x >> 4) + h0 + ((k2 * n) >> 14);
+    const g = max(abs(gx), abs(gy)), m = clip((g - 1984) >> 3, 0, 16), c = m ? (m * keep + (16 - m) * 256) >> 4 : 256;
+    DOT[z + x] = m * 128 + min(127, ((60 * 256 + (beat[ph] - 60) * c) * (256 - ((sh * 184) >> 8))) >> 17);
   }
 }
 export function draw(display, params) {
