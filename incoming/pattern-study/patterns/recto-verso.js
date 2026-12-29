@@ -12,7 +12,7 @@
 // @knobs Plates=0..1, Cut=0..4, Side=-1..1, Fold=0.06..1
 // Buttons: K2 tap hangs a new sheet in the frame it is pressed, cut in other places
 //
-// Knob 1: how many plates stand behind one another. It opens with one of either kind, seventy LEDs high, so their light lies over the sheet in broad fields. To the right they get lower and more of them come in from the edges, until rows of narrow plates cross each other and the bands are a weave of bright strips
+// Knob 1: how many of the first plate stand behind one another. It opens with one, nearly ninety LEDs high, and its light lies over the sheet in one broad field. To the right it gets lower and more of them come in from the edges, until there is a row of low plates forty LEDs apart and every band is crossed by parallel strips of light. The second plate stays as it is
 // Knob 2: how often the sheet is cut. All the way to the left it has a few cuts and the light is hardly broken. To the right a band of the other kind opens inside every band and grows, and then one more in each of those. It opens in the middle, at 2, where the first of them are fully grown
 // Knob 3: which side of the sheet there is more of. It opens in the middle, at 0, as it was cut. To the left the openings close until only slits are left in the paper. To the right the paper shrinks until only thin strips of it hang before the light behind
 // Knob 4: how the cuts run. It opens at 0.06, all the way to the left, where they are arcs round a point off the edge of the panel. To the right the arcs open until they are straight, halfway, and then they fold into a zigzag
@@ -20,7 +20,7 @@
 // Everything after this line is whole numbers, and firmware does the same sums. No knob has to wait, because the sheet is cut anew in the frame a knob moves.
 const W = 64, H = 128, ALL = W * H, REACH = 1664, FROM = 800; // the panel, how long the ruler is that the cuts are marked on, eight marks to an LED, and where on it the middle of the panel lies
 const TURN = [252921, -198233], SWING = [615214, 499006], ACROSS = [477000, 225577], DOWN = [198234, 293934], SLIDE = [389636, 485336]; // how far each plate gets round in a millisecond, 4294967296 to a turn: the line it cuts the sheet along, how it leans, where it is, and how much of it is in front
-const FULL = 17920, NARROW = 520, WIDE = [352, 736]; // how high a plate is when there is one of it, 256 to an LED, how often knob 1 halves that, 256 to once, and how far the second plate wanders from the middle, sixteen to an LED
+const FULL = 22400, HALVED = 720, WIDE = [352, 736]; // how high a plate is, 256 to an LED, how often knob 1 halves the first, 256 to once, and how far the second wanders from the middle, sixteen to an LED
 const FRONT = [[0, 0, 0], [84, 94, 110], [255, 255, 250]];
 const BACK = [[0, 0, 0], [196, 6, 112], [255, 104, 190]]; // the color of the paper and of an opening in the light of no plate, of one and of two
 const LOW = [0, 0, -256, 15], HIGH = [256, 1024, 256, 256]; // the ends of the four knobs, 256 to one
@@ -77,7 +77,7 @@ function rule(s, seed) { // marks the bands on the ruler: a band of one side ope
     split(a, m, q, level + 1, mix(h, 1)), split(m, m + w, 1 - q, level + 1, mix(h, 2)), split(m + w, b, q, level + 1, mix(h, 3));
   };
   for (let a = -(mix(seed, 94) % 640), i = 0, q = mix(seed, 95) & 1; a < REACH + 8; i++, q ^= 1) {
-    const w = 624 + (mix(seed, 100 + i) & 511);
+    const w = 624 + (mix(seed, 100 + i) & 255);
     split(a, a + w, q, 0, mix(seed, 300 + i)), a += w;
   }
   lay();
@@ -101,8 +101,8 @@ function cut(s, e) { // puts the ruler on the panel, across or down, and bends i
   }
 }
 export function draw(display, params) {
-  const s = params.st, { k, sin, ink, cell, way } = s, less = (k[0] * (NARROW * 2 - ((k[0] * NARROW) >> 8))) >> 8;
-  const per = div(83886080, (FULL * (512 - (less & 255))) >> ((less >> 8) + 9)), half = per * 8; // a sixteenth of an LED and half of one, 16777216 from a plate to the next of its kind, and a plate stands a bit less than a third of that high
+  const s = params.st, { k, sin, ink, cell, way } = s, less = (k[0] * (HALVED * 2 - ((k[0] * HALVED) >> 8))) >> 8;
+  const per = [div(83886080, (FULL * (512 - (less & 255))) >> ((less >> 8) + 9)), div(83886080, FULL)], half = per[0] * 8; // a sixteenth of an LED and half of one. There are 16777216 from a plate to the next of its kind, a bit more than three times its height
   const u = [0, 0], dx = [0, 0], dy = [0, 0], ends = new Int32Array(8);
   for (let i = 0; i < 2; i++) {
     const at = (j) => wave(sin, way[j * 2 + i] >>> 16), turn = way[i] >>> 16, nx = wave(sin, turn + 16384), ny = wave(sin, turn);
@@ -111,32 +111,32 @@ export function draw(display, params) {
       const long = 25600 + (((side ? -11000 : 11000) * at(4)) >> 14), over = (((side ? -long : long) * c) >> 14), up = (((long * h) >> 14) * 90) >> 8, n = (i * 2 + side) * 2;
       ends[n] = div((up + over) * 1024, 5), ends[n + 1] = div((up - over) * 1024, 5);
     }
-    dx[i] = (nx * per) >> 10, dy[i] = (ny * per) >> 10;
+    dx[i] = (nx * per[i]) >> 10, dy[i] = (ny * per[i]) >> 10;
     if (i) u[1] = -((((WIDE[0] * at(2)) >> 14) * dx[1] + ((WIDE[1] * at(3)) >> 14) * dy[1]) >> 4); // the second wanders about the middle
-    else { const p = (way[4] >>> 16) + 16384, go = 16384 - abs((p & 65535) - 32768); u[0] = -((((32 * abs(nx) + 64 * abs(ny)) >> 10) * ((go * 35) >> 5)) >> 14) * per; } // the first goes all the way across and off the panel
+    else { const p = (way[4] >>> 16) + 16384, go = 16384 - abs((p & 65535) - 32768); u[0] = -((((32 * abs(nx) + 64 * abs(ny)) >> 10) * ((go * 35) >> 5)) >> 14) * per[0]; } // the first goes all the way across and off the panel
     u[i] -= (63 * dx[i] + 127 * dy[i]) >> 1;
   }
   for (let e = 0; e < 2; e++) if (s.stale & (1 << e)) cut(s, e);
   s.stale = 0;
   let R = 0, G = 0, B = 0;
-  const till = (end, v) => clip(div((end - v) * 16, per) + 128, 0, 256); // how much of an LED lies before an edge, 256 for all of it
-  const lit = (n, far) => {
-    const a = ((far + 8388608) & 16777215) - 8388608;
-    if (a < -half) return till(ends[n + 1], -a);
-    if (a >= half) return till(ends[n], a);
-    const f = div((a + half) * 16, per);
-    return (till(ends[n], 0) * f + till(ends[n + 1], 0) * (256 - f)) >> 8;
+  const till = (end, v, p) => clip(div((end - v) * 16, p) + 128, 0, 256); // how much of an LED lies before an edge, 256 for all of it
+  const lit = (n, far, p) => {
+    const a = ((far + 8388608) & 16777215) - 8388608, h = p * 8;
+    if (a < -h) return till(ends[n + 1], -a, p);
+    if (a >= h) return till(ends[n], a, p);
+    const f = div((a + h) * 16, p);
+    return (till(ends[n], 0, p) * f + till(ends[n + 1], 0, p) * (256 - f)) >> 8;
   };
   const tone = (part, a, b, all) => { // the front where it is paper, the back where it is open, and both on the cut between them
     for (let side = 0; side < 2; side++) {
       const open = (part * 293) >> 3, much = ((side ? open : 256 - open) * all) >> 8;
       if (!much) continue;
-      const n = (side * 257 + ((lit(side * 2, a) + lit(side * 2 + 4, b)) >> 1)) * 3;
+      const n = (side * 257 + ((lit(side * 2, a, per[0]) + lit(side * 2 + 4, b, per[1])) >> 1)) * 3;
       R += ink[n] * much, G += ink[n + 1] * much, B += ink[n + 2] * much;
     }
   };
   for (let y = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, o++) { // the sheet past the line of the first plate is cut one way, and the sheet before it the other
-    const a = u[0] + y * dy[0] + x * dx[0], b = u[1] + y * dy[1] + x * dx[1], on = a < -half ? 0 : a < half ? div((a + half) * 16, per) : 256;
+    const a = u[0] + y * dy[0] + x * dx[0], b = u[1] + y * dy[1] + x * dx[1], on = a < -half ? 0 : a < half ? div((a + half) * 16, per[0]) : 256;
     R = G = B = 0;
     if (on) tone(cell[o] & 7, max(a, half), b, on);
     if (on < 256) tone(cell[o] >> 3, min(a, -half - 1), b, 256 - on);

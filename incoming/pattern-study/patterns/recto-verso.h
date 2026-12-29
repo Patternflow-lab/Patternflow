@@ -9,7 +9,7 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, ALL = W_ * H_, REACH = 1664, FROM = 800;  // the panel, how long the ruler is that the cuts are marked on, eight marks to an LED, and where on it the middle of the panel lies
 constexpr int32_t PACE[5][2] = {{252921, -198233}, {615214, 499006}, {477000, 225577}, {198234, 293934}, {389636, 485336}};  // how far each plate gets round in a millisecond, 4294967296 to a turn: the line it cuts the sheet along, how it leans, where it is, and how much of it is in front
-constexpr int32_t FULL = 17920, NARROW = 520, WIDE[2] = {352, 736};  // how high a plate is when there is one of it, 256 to an LED, how often knob 1 halves that, 256 to once, and how far the second plate wanders from the middle, sixteen to an LED
+constexpr int32_t FULL = 22400, HALVED = 720, WIDE[2] = {352, 736};  // how high a plate is, 256 to an LED, how often knob 1 halves the first, 256 to once, and how far the second wanders from the middle, sixteen to an LED
 constexpr uint8_t FRONT[3][3] = {{0, 0, 0}, {84, 94, 110}, {255, 255, 250}};
 constexpr uint8_t BACK[3][3] = {{0, 0, 0}, {196, 6, 112}, {255, 104, 190}};  // the color of the paper and of an opening in the light of no plate, of one and of two
 constexpr int32_t LOW_[4] = {0, 0, -256, 15}, HIGH_[4] = {256, 1024, 256, 256};  // the ends of the four knobs, 256 to one
@@ -102,7 +102,7 @@ static void rule(uint32_t seed) {  // marks the bands on the ruler: a band of on
   side_ = -1;
   int32_t a = -(int32_t)(mix(seed, 94) % 640), q = mix(seed, 95) & 1;
   for (uint32_t i = 0; a < REACH + 8; i++, q ^= 1) {
-    const int32_t w = 624 + (int32_t)(mix(seed, 100 + i) & 511);
+    const int32_t w = 624 + (int32_t)(mix(seed, 100 + i) & 255);
     split(a, a + w, q, 0, mix(seed, 300 + i)), a += w;
   }
   lay();
@@ -134,19 +134,19 @@ static void cut(int32_t e) {  // puts the ruler on the panel, across or down, an
   }
 }
 
-static int32_t per_, half_, ends_[8], red_, green_, blue_;
-static inline int32_t till(int32_t end, int32_t v) {  // how much of an LED lies before an edge, 256 for all of it
+static int32_t per_[2], ends_[8], red_, green_, blue_;
+static inline int32_t till(int32_t end, int32_t v, int32_t p) {  // how much of an LED lies before an edge, 256 for all of it
   const int32_t left = end - v;
-  return left >= half_ ? 256 : left <= -half_ ? 0 : left * 16 / per_ + 128;
+  return left >= p * 8 ? 256 : left <= p * -8 ? 0 : left * 16 / p + 128;
 }
-static inline int32_t lit(int32_t n, int32_t far) {
-  const int32_t a = ((far + 8388608) & 16777215) - 8388608;
-  if (a < -half_) return till(ends_[n + 1], -a);
-  if (a >= half_) return till(ends_[n], a);
-  const int32_t f = (a + half_) * 16 / per_;
-  return (till(ends_[n], 0) * f + till(ends_[n + 1], 0) * (256 - f)) >> 8;
+static inline int32_t lit(int32_t n, int32_t far, int32_t p) {
+  const int32_t a = ((far + 8388608) & 16777215) - 8388608, h = p * 8;
+  if (a < -h) return till(ends_[n + 1], -a, p);
+  if (a >= h) return till(ends_[n], a, p);
+  const int32_t f = (a + h) * 16 / p;
+  return (till(ends_[n], 0, p) * f + till(ends_[n + 1], 0, p) * (256 - f)) >> 8;
 }
-static inline const uint8_t* shade(int32_t side, int32_t a, int32_t b) { return ink_[side][(lit(side * 2, a) + lit(side * 2 + 4, b)) >> 1]; }
+static inline const uint8_t* shade(int32_t side, int32_t a, int32_t b) { return ink_[side][(lit(side * 2, a, per_[0]) + lit(side * 2 + 4, b, per_[1])) >> 1]; }
 static void tone(int32_t part, int32_t a, int32_t b, int32_t all) {  // the front where it is paper, the back where it is open, and both on the cut between them
   const int32_t open = (part * 293) >> 3;
   for (int32_t side = 0; side < 2; side++) {
@@ -160,9 +160,9 @@ static void tone(int32_t part, int32_t a, int32_t b, int32_t all) {  // the fron
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!cell_) return;
-  const int32_t less = (k_[0] * (NARROW * 2 - ((k_[0] * NARROW) >> 8))) >> 8;
-  const int32_t per = 83886080 / ((FULL * (512 - (less & 255))) >> ((less >> 8) + 9)), half = per * 8;  // a sixteenth of an LED and half of one, 16777216 from a plate to the next of its kind, and a plate stands a bit less than a third of that high
-  per_ = per, half_ = half;
+  const int32_t less = (k_[0] * (HALVED * 2 - ((k_[0] * HALVED) >> 8))) >> 8;
+  per_[0] = 83886080 / ((FULL * (512 - (less & 255))) >> ((less >> 8) + 9)), per_[1] = 83886080 / FULL;  // a sixteenth of an LED. There are 16777216 from a plate to the next of its kind, a bit more than three times its height
+  const int32_t half = per_[0] * 8;
   int32_t u[2], dx[2], dy[2];
   for (int32_t i = 0; i < 2; i++) {
     int32_t at[5];
@@ -173,12 +173,12 @@ void draw() {
       const int32_t reach = 25600 + (((side ? -11000 : 11000) * at[4]) >> 14), over = ((side ? -reach : reach) * c) >> 14, up = (((reach * h) >> 14) * 90) >> 8, n = (i * 2 + side) * 2;
       ends_[n] = (up + over) * 1024 / 5, ends_[n + 1] = (up - over) * 1024 / 5;
     }
-    dx[i] = (nx * per) >> 10, dy[i] = (ny * per) >> 10;
+    dx[i] = (nx * per_[i]) >> 10, dy[i] = (ny * per_[i]) >> 10;
     if (i) {
       u[1] = -((((WIDE[0] * at[2]) >> 14) * dx[1] + ((WIDE[1] * at[3]) >> 14) * dy[1]) >> 4);  // the second wanders about the middle
     } else {
       const int32_t go = 16384 - size(((int32_t)((way_[2][0] >> 16) + 16384) & 65535) - 32768);
-      u[0] = -((((32 * size(nx) + 64 * size(ny)) >> 10) * ((go * 35) >> 5)) >> 14) * per;  // the first goes all the way across and off the panel
+      u[0] = -((((32 * size(nx) + 64 * size(ny)) >> 10) * ((go * 35) >> 5)) >> 14) * per_[0];  // the first goes all the way across and off the panel
     }
     u[i] -= (63 * dx[i] + 127 * dy[i]) >> 1;
   }
@@ -189,7 +189,7 @@ void draw() {
   for (int32_t y = 0; y < H_; y++) {
     int32_t a = u[0] + y * dy[0], b = u[1] + y * dy[1];
     for (int32_t x = 0; x < W_; x++, a += dx[0], b += dx[1]) {  // the sheet past the line of the first plate is cut one way, and the sheet before it the other
-      const int32_t c = *cell++, on = a < -half ? 0 : a < half ? (a + half) * 16 / per : 256, part = on ? c & 7 : c >> 3;
+      const int32_t c = *cell++, on = a < -half ? 0 : a < half ? (a + half) * 16 / per_[0] : 256, part = on ? c & 7 : c >> 3;
       if (!(on & 255) && (part == 0 || part == 7)) {  // nearly every LED lies wholly in one band
         const uint8_t* const v = shade(part ? 1 : 0, on ? most(a, half) : least(a, -half - 1), b);
         PFCanvas::setPixel(x, y, v[0], v[1], v[2]);
