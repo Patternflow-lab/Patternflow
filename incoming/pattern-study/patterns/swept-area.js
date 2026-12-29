@@ -12,10 +12,10 @@
 // @knobs Bend=-1..2, Rods=0..4, Stay=-3..1, Near=-1..1
 // Buttons: K1 tap turns every joint over to its other side at once, a slower and wider swing than the beat makes
 //
-// Knob 1: how far each joint is bent. All the way down that is ten degrees, so the line is almost straight, every swing is a narrow one and the sheets lie on top of one another in a slim ribbon with dark on both sides. In the middle, where it opens, it is fifty six. All the way up it is a right angle and the line is longer, and the swings lay big square cornered planes across each other to the edges of the panel
-// Knob 2: how the length is shared out between the rods. All the way down the first rod has most of it, so two long beams cross and the swings open like fans. By the middle, where it opens, the nine rods are all of a size. From there the corners grow round and the joints bend farther, until all the way up there is no straight piece left and the line curls into loops
-// Knob 3: how long the ground stays lit. All the way down it begins to fade at once and is gone in under two seconds, so the line is nearly alone on black. In the middle, where it opens, it takes a little over four seconds. All the way up it is not much longer, but it keeps its full light for three quarters of that and then goes, so the sheets of four or five swings are there together and the panel is full
-// Knob 4: how near the line is. In the middle, where it opens, three or four rods reach from the top of the panel to the bottom. All the way down the whole line is seen from far off, folded up small in the middle, and its two ends run out of the panel and sweep it in wide fans. All the way up it is so near that one bend fills the panel and a sheet is a wall of light. What was left behind comes nearer and goes farther along with it. A knob that is turned very fast is followed at a slower pace, and the ground behind the line dims until the line has caught up
+// Knob 1: how far each joint is bent. All the way down that is ten degrees, so the line is almost straight, every swing is a narrow one and the sheets lie on top of one another in a slim ribbon with dark on both sides. It opens a third of the way up, at fifty six. All the way up it is a right angle and the line is longer, and the swings lay big square cornered planes across each other to the edges of the panel
+// Knob 2: how the length is shared out between the rods. All the way down the two rods in the middle have most of it, so two long beams meet at one corner and the swings open like fans. By the middle, where it opens, the nine rods are all of a size. From there the corners grow round and the joints bend farther, until all the way up there is no straight piece left and the line curls into loops
+// Knob 3: how long the ground stays lit. All the way down it begins to fade at once and is gone in a second and a half, so the line is nearly alone on black. It opens three quarters of the way up, where that takes four seconds. All the way up it is not much longer, but it keeps its full light for three quarters of that and then goes, so the sheets of four or five swings are there together and the panel is full
+// Knob 4: how near the line is. In the middle, where it opens, three or four rods reach from the top of the panel to the bottom. All the way down the whole line is seen from far off, folded up small in the middle, and its two ends run out of the panel and sweep it in wide fans. All the way up it is so near that one bend fills the panel and a sheet is a wall of light. What was left behind is laid down again for the knobs as they stand now, so a hand on any of the four moves all of it. While Knob 1 or Knob 3 is turned the empty places of the beat have a swing in them too. A knob that is turned very fast is followed at a slower pace, and the ground behind the line dims until the line has caught up
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, N = W * H, RODS = 9, ENDS = 3 * RODS + 1, KEPT = 20, TICK = 16667; // nine rods, the most points a line can have, how many stretches of time are remembered, and sixty steps a second for the knobs
@@ -25,7 +25,7 @@ const BEND = [1820, 10194, 13600, 16384], LONG = [256, 256, 290, 330], BRIEF = [
 const LENS = [[1, 3, 8, 20, 150, 140, 18, 7, 2], [12, 13, 22, 26, 88, 74, 25, 16, 20], [45, 25, 41, 31, 50, 29, 40, 25, 43], [45, 25, 41, 31, 50, 29, 40, 25, 43], [45, 25, 41, 31, 50, 29, 40, 25, 43]], ROUND = [0, 0, 0, 110, 190], CURL = [256, 256, 256, 320, 430], BUSY = [230, 230, 230, 190, 124], SHUT = 16800; // K2's, how many LEDs long each rod is, how much of a rod goes into its corners, how much farther a joint is bent for that, of 256, for how much less a swing is seen, and as far as a joint is ever bent
 const LIFE = [1600, 2300, 3300, 4600, 5200], HOLD = [256, 270, 300, 360, 1100]; // K3's, how many thousandths of a second a swing is seen for, and how long it keeps its light before it fades, 256 for not at all
 const SCALE = [84, 160, 256, 370, 580], DEEP = 44; // K4's, how near the line is, 256 for as it opens, and how fast what was left goes back into the panel, 256 for as deep in 1024 thousandths of a second as makes it half as large
-const REST = 40, THREAD = 8, DWELL = 24576, NEAR = 90, FAINT = 2048, MOST = 12000, EVEN = [5200, -3600], RUSH = 220; // how much light a pose the line has rested in gets, and one it went through, how much a sheet gets for the time it took, how slow is as slow as it matters, the least and the most a sheet can get, how much closer the two are where K1 is far up, and how much a swing dims while a knob is far from where the hand has put it, of 256
+const REST = 40, THREAD = 8, PLEAT = 80, DWELL = 24576, NEAR = 90, FAINT = 2048, MOST = 12000, EVEN = [5200, -3600], RUSH = 220; // how much light a pose the line has rested in gets, and one it went through, how much lighter and darker its sheets are by turns, how much a sheet gets for the time it took, how slow is as slow as it matters, the least and the most a sheet can get, how much closer the two are where K1 is far up, and how much a swing dims while a knob is far from where the hand has put it, of 256
 const BLINK = 20, BLUR = 70000, BARE = 44, HOT = 320, FALL = 1536, COOL = 150, THICK = 90, EDGE = 120, LOST = 50; // the line: how many thousandths back it is seen to be quick by, how much light that leaves it, and at least, how white it is by the joint that turned, how much of that it loses for an LED away, 256 for one, how much as it rests, from how white it is two LEDs thick or three, how bright it is where it is not white, and how much of it is seen there, of 256
 const INK = [[0, 0, 0, 44, 4, 36, 190, 20, 110, 255, 140, 180, 255, 245, 245], [0, 0, 0, 34, 18, 0, 205, 120, 8, 255, 212, 96, 255, 250, 225]], CORE = [255, 250, 240]; // the two lights, one for each way a rod turns, from none to the most, and the line where it is white
 const LOW = [-256, 0, -768, -256], HIGH = [512, 1024, 256, 256], FAST = [7, 8, 8, 3];
@@ -201,11 +201,11 @@ export function draw(display, params) {
     const from = s.r_from[i], to = s.r_to[i], rot = s.r_rot[i], back = s.r_back[i], hue = s.r_hue[i], age = (s.r_age[i] / 1000) | 0, lasts = s.r_lasts[i];
     if (age >= life) break;
     const fade = min(256, ((((life - age) * 256) / life | 0) * hold) >> 8), w = ((fade * (fade + 96)) / 352 | 0) * (256 - s.rush) >> 8;
-    const wires = (v, q, which) => { if (v) for (let p = 0; p < n - 1; p++) { const l = (hue >> ((p / parts) | 0)) & 1, to = lit[l]; if ((which >> l) & 1) wire(x[q][p], y[q][p], x[q][p + 1], y[q][p + 1], (c, r) => { if (c >= 0 && r >= 0 && c < W && r < H) to[r * W + c] = min(255, to[r * W + c] + v); }); } };
-    const dwell = (DWELL * s.scale) >> 8, between = (took, a, b, which) => { // the ground between two poses, for the time it took
+    const fold = (ribs * PLEAT) >> 8, wires = (v, q, which) => { if (v) for (let p = 0; p < n - 1; p++) { const l = (hue >> ((p / parts) | 0)) & 1, to = lit[l]; if ((which >> l) & 1) wire(x[q][p], y[q][p], x[q][p + 1], y[q][p + 1], (c, r) => { if (c >= 0 && r >= 0 && c < W && r < H) to[r * W + c] = min(255, to[r * W + c] + v); }); } };
+    const dwell = (DWELL * s.scale) >> 8, between = (took, a, b, which, pleat) => { // the ground between two poses, for the time it took
       for (let p = 0; p < n; p++) {
         const dx = abs(x[b][p] - x[a][p]), dy = abs(y[b][p] - y[a][p]);
-        glow[p] = (clip((dwell * took / (max(dx, dy) + ((min(dx, dy) * 3) >> 3) + NEAR)) | 0, faint, most) * w) >> 8;
+        glow[p] = (clip((dwell * took / (max(dx, dy) + ((min(dx, dy) * 3) >> 3) + NEAR)) | 0, faint, most) * ((w * (256 + pleat)) >> 8)) >> 8;
       }
       for (let p = 0; p < n - 1; p++) {
         const l = (hue >> ((p / parts) | 0)) & 1;
@@ -215,7 +215,7 @@ export function draw(display, params) {
       }
     };
     if (!lasts) { // between two swings the line lies still, but what it left goes back
-      if (age > next) pose(s, to, to, rot, 0, 0, age, parts), pose(s, to, to, rot, 0, 1, next, parts), between(((age - next) * 4096 / SWING) | 0, 0, 1, fresh);
+      if (age > next) pose(s, to, to, rot, 0, 0, age, parts), pose(s, to, to, rot, 0, 1, next, parts), between(((age - next) * 4096 / SWING) | 0, 0, 1, fresh, 0);
       next = age;
       continue;
     }
@@ -231,7 +231,7 @@ export function draw(display, params) {
         if (whole <= was) continue;
         if (e <= f) break;
         at(e, b, max(0, age - (((EASE[q - over] + ((all * (e - start) / (whole - start)) | 0)) * lasts) >> 12)));
-        between((all * (e - f) / (whole - start)) | 0, a, b, which);
+        between((all * (e - f) / (whole - start)) | 0, a, b, which, (q / over) & 1 ? fold : -fold);
         if (e === whole && q < 24) wires((ribs * w) >> 12, b, which);
         a = b;
       }
