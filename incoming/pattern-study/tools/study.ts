@@ -21,7 +21,9 @@
  * A pattern passes when the Lab reads all four knobs and the frame from its
  * code, the frame is the panel standing up (64 wide, 128 tall), it runs eight seconds in the Lab engine without throwing (and three more
  * with every knob at its minimum, then at its maximum), it lights the panel,
- * it moves, and each knob on its own changes the picture. Its code may not
+ * it moves, and each knob on its own changes the picture between the second and
+ * the third second. From round SPARSE_FROM on one that is nearly dark is asked
+ * for less of all three. Its code may not
  * name the network, the page, a clock or code built from text (OFF_LIMITS),
  * its family is one families.json names, shelf.json names it at most once
  * and names no pattern that is not there, and a file from round three on
@@ -182,6 +184,25 @@ try {
 
 /** The first round whose one plain knob may be K1. knobs.ts still says otherwise: a word changed there measures every pattern again (measured.ts). */
 const ANY_SEAT_FROM = 768;
+/**
+ * The first round whose pattern may leave the panel nearly dark. runs.ts wants
+ * 3% of it lit on the average, and a knob to change 0.012 of all the light there
+ * could be, so a few LEDs, or one thing that happens now and then, could not be
+ * handed in at all. From here on a pattern under 3% is held to those two and to
+ * the motion floor in proportion to the light it has. The three numbers are
+ * those of runs.ts, which stays as it is for the reason above.
+ */
+const SPARSE_FROM = 783;
+const [LIT, MOVES, TURNS] = [0.03, 0.004, 0.012];
+function sparse(problem: string, measured: Measured): boolean {
+  const lit = measured.measures?.coverage ?? 0;
+  if (lit <= 0 || lit >= LIT) return false;
+  if (problem.startsWith("lights ")) return true;
+  if (problem.startsWith("hardly moves")) return measured.measures!.motion >= (MOVES * lit) / LIT;
+  const [, twin, seat] = problem.match(/^(twin: )?K([1-4]) .* barely changes /) ?? [];
+  const turned = twin ? measured.twin?.response : measured.knobResponse;
+  return Boolean(seat && turned && turned[Number(seat) - 1] >= (TURNS * lit) / LIT);
+}
 
 export type Result = {
   pattern: Pattern;
@@ -243,7 +264,8 @@ function fileProblems(pattern: Pattern): string[] {
  * order the study has always printed them, file, runs, knob rules, twin.
  */
 function resultOf(pattern: Pattern, measured: Measured, kept: boolean): Result {
-  const problems = [...fileProblems(pattern), ...measured.problems];
+  const stands = (p: string) => roundOf(pattern.code) < SPARSE_FROM || !sparse(p, measured);
+  const problems = [...fileProblems(pattern), ...measured.problems.filter(stands)];
   if (measured.measures && roundOf(pattern.code) >= KNOB_RULES_FROM) {
     const readings: KnobReading[] = pattern.knobs.map((knob, i) => ({ name: knob.name, kind: kindOf(knob.name), shape: measured.knobShape[i] }));
     const seatOnly = `K1 ${readings[0].name} is a `;
@@ -253,7 +275,7 @@ function resultOf(pattern: Pattern, measured: Measured, kept: boolean): Result {
       problems.push(`K${i + 1} ${k.name} moves the form ${k.shape.toFixed(3)}, under ${SHAPE_FLOOR}: it recolours the picture, so it is a colour knob and is named one, or it changes what is drawn`);
     });
   }
-  problems.push(...measured.twinProblems);
+  problems.push(...measured.twinProblems.filter(stands));
   const { measures, thirds, knobResponse, knobShape, twin, ms } = measured;
   return { pattern, problems, measures, thirds, knobResponse, knobShape, twin, ms, measured, kept };
 }
