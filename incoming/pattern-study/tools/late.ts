@@ -31,9 +31,10 @@
  *
  * `hurry` is for the other side of it: how much of the panel goes bright and
  * dark more than three times in a second (flash.ts) when the hand takes one
- * second from end to end, not the four that work.ts holds a piece to. Where it
- * is high, one turn runs many edges over the same LED. Change what the knob
- * multiplies, not how fast it follows. Under the knobs comes everything in
+ * second from end to end, not the four that work.ts holds a piece to. No piece
+ * is held to this one, but over 12% it would miss the bar. Where it is high, one
+ * turn runs many edges over the same LED. Change what the knob multiplies, not
+ * how fast it follows. Under the knobs comes everything in
  * flash.ts that the piece fails, still, at its ends, tapped or turning, so that a
  * sketch can be held to it before it has a slug.
  *
