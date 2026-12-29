@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Commensurate Angles
 // Family:  halvings
-// Idea:    A hundred and twenty-eight straight threads, each with the same faint light. They are one bundle cut in half seven times, and at some of the cuts the two halves turn against each other, all by the same angle. While that angle is on its way they cross everywhere and the panel is a dark weave that swings. Then it comes to an exact thirty, forty-five or ninety degrees, and in that frame sixteen or thirty-two of them lie on one line, one on top of another, and the line burns. Nothing is ever lit or put out. A line is only as bright as the number of threads on it. They lie still for a third of a second, lean out of it slowly, go faster and faster and stop dead in the next place. Every third time all of them end up in a handful of lines and the rest of the panel is black
+// Idea:    A hundred and twenty-eight straight threads, each with the same faint light. They are one bundle cut in half seven times, and at some of the cuts the two halves turn against each other, all by the same angle. While that angle is on its way they cross everywhere and the panel is a dark weave that swings. Then it comes to an exact thirty, forty-five or ninety degrees, and in that frame, at most of the stops, sixteen or thirty-two of them lie on one line, one on top of another, and the line burns. Nothing is ever lit or put out. A line is only as bright as the number of threads on it. They lie still for a third of a second, lean out of it slowly, go faster and faster and stop dead in the next place. Every third time all of them end up in four to eight lines and the rest of the panel is black
 // Author:  patternflow-lab
 // Date:    2026-12-30
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -12,14 +12,14 @@
 // @knobs Bow=0..1, Horizon=0..2, Dashes=0..1, Planes=0.06..1
 // Buttons: K4 tap puts all the threads in their next place in the frame it is pressed, wherever they were on the way
 //
-// Knob 1: how far every half is turned past its angle, a full step at the first cut and half as much at each one after it. It opens with none, and the threads are straight and square to each other. Turned up, the threads of a bundle spread like a hand of straight lines round a bend, no two lie on each other any more, and where they pass closest they draw bright curves, then loops round black holes
+// Knob 1: how far every half is turned past its angle, a full step at the first cut and half as much at each one after it. It opens with none, and every bundle is a row of parallel threads. Turned up, the threads of a bundle fan out. No two of them lie on each other any more, and where they pass closest they draw bright curves, then loops round black holes
 // Knob 2: how far away the point is where parallel lines meet. All the way to the right it is endlessly far, every thread is straight, and that is where it opens. To the left it comes in from below on the left until it stands just off the panel's edge. Every thread bends into a circle through it, and a line that burned is an arc that burns. The angles they cross at stay what they were
 // Knob 3: how much of every thread is cut away. It opens with none. To the right a gap opens at every sixteenth LED and grows, at the same distance from the middle of the panel on all of them, until the threads are short dashes in rows and the weave is a field of sparks
 // Knob 4: how many of the cuts turn. It opens with all of them. To the right the finest one stops turning first, then the next, so threads that lie side by side stay so, two, four, eight and at last sixteen abreast, and in the end the weave is a few wide sheets of light, brighter where one lies over another
 //
 // Everything after this line is whole numbers, and firmware does the same sums. No knob has to wait, because every frame is drawn anew from the angles.
 const W = 64, H = 128, WIDE = 66, CUTS = 7, MANY = 128, HALF = 14336, FIRST = 8704, ONE = 64; // the buffer with an LED to spare on either side, how often the bundle is halved and how many threads that makes, half of a thread's length and half of the first cut, 256 to an LED, and the light of one thread in an LED
-const PERIOD = 4096; // knob 3 cuts a thread every sixteen LEDs
+const PERIOD = 4096, ZERO = 1048576; // knob 3 cuts a thread every sixteen LEDs, and where along it the count starts
 const SIDE = [-575, -643]; // which way the point lies where knob 2 has all the threads meet, and how near it comes, seventy-six LEDs from the middle of the panel
 const HOLD = 300, MOVE = 2100, BEAT = HOLD + MOVE; // how long the threads lie still and how long they take to the next place, in ms
 const MESH = [ // the angle all halves turn by, in degrees, which of the seven cuts turn and which way, how the whole lies, 48 to a turn, and how far its middle is from the panel's, in LEDs
@@ -80,7 +80,7 @@ export function draw(display, params) {
   const on = (i, e) => from[i] + (((to[i] - from[i]) * e) >> 12);
   const bow = k[0] * 36, flat = k[3] - 15, near = 512 - k[1];
   x[0] = on(8, go), y[0] = on(9, go), a[0] = from[7] + ((s.swing * go) >> 12);
-  for (let i = 0, n = 1; i < CUTS; i++, n *= 2) { // every bundle becomes two, side by side, and they turn against each other
+  for (let i = 0, n = 1; i < CUTS; i++, n *= 2) { // every bundle becomes two that lie side by side and turn against each other
     const far = FIRST >> i, turn = ((on(i, i < 3 ? go : late) * (i < 3 ? 256 : clip(706 - i * 75 - flat * 2, 0, 256))) >> 8) + (bow >> i);
     for (let j = 0; j < n; j++) {
       const p = -(far * wave(sin, a[j])) >> 14, q = (far * wave(sin, a[j] + 16384)) >> 14;
@@ -88,15 +88,14 @@ export function draw(display, params) {
     }
   }
   light.fill(0);
-  const cutUp = k[2] > 0, dash = 384 + (((256 - k[2]) * (256 - k[2]) * 13) >> 9), each = div((ONE - ((near * 12) >> 9) + ((((flat * k[1] * 3) >> 12) * dash) >> 11)) * (6144 + dash * 5), dash * 8); // half of what is left of every sixteen LEDs, and the light of one thread, which grows a little as there is less of it, and gives a little up where knob 2 crowds the threads
-  const lay = (x0, y0, l0, x1, y1, l1) => { // a straight piece is one LED for every line it crosses, or for every column if it lies flatter than that, shared between two. l is how far along the thread it is
-    if (max(x0, x1) < -256 || min(x0, x1) > W * 256 + 256 || max(y0, y1) < -256 || min(y0, y1) > H * 256 + 256) return;
+  const cutUp = k[2] > 0, dash = 384 + (((256 - k[2]) * (256 - k[2]) * 13) >> 9), each = div((ONE - ((near * 12) >> 9) + ((((flat * flat * k[1]) >> 19) * dash) >> 11)) * (6144 + dash * 5), dash * 8); // half of what is left of every sixteen LEDs, and the light of one thread, which grows a little as there is less of it, and gives a little up where knob 2 crowds the threads
+  const lay = (x0, y0, l0, x1, y1, l1, bend) => { // a piece is one LED for every line it crosses, or for every column if it lies flatter than that, shared between two. l is how far along the thread it is, and bend is how far it turns in one LED, 32768 to a radian
     const up = abs(y1 - y0) >= abs(x1 - x0), run = up ? y1 - y0 : x1 - x0;
     if (!run) return;
-    const lean = div((up ? x1 - x0 : y1 - y0) * 16384, run), pace = div((l1 - l0) * 256, run), full = each + ((((each * ((lean * lean) >> 14)) >> 7) * 53) >> 14);
-    const long = run > 0 ? (up ? y0 : x0) : up ? y1 : x1, side = run > 0 ? (up ? x0 : y0) : up ? x1 : y1, first = max(0, (long + 127) >> 8), last = min(up ? H - 1 : W - 1, (long + abs(run) - 129) >> 8), start = first * 256 + 128 - long, wide = up ? W : H;
-    let f = (side - 128) * 256 + ((start * lean) >> 6), l = (run > 0 ? l0 : l1) + ((start * pace) >> 8);
-    for (let i = first; i <= last; i++, f += lean * 4, l += pace) {
+    const lean = div((up ? x1 - x0 : y1 - y0) * 16384, run), pace = div((l1 - l0) * 256, run), e = (lean * lean) >> 14, full = each + ((((each * e) >> 7) * 53) >> 14), turn = (up === run > 0 ? -1 : 1) * bend, sag = turn + ((turn * (((e * 3) >> 1) + ((((e * e) >> 14) * 85) >> 8))) >> 14); // e is the slant squared, and between its ends the piece sags by as much as the circle it is part of
+    const long = run > 0 ? (up ? y0 : x0) : up ? y1 : x1, side = run > 0 ? (up ? x0 : y0) : up ? x1 : y1, first = max(0, (long + 127) >> 8), last = min(up ? H - 1 : W - 1, (long + abs(run) - 129) >> 8), start = first * 256 + 128 - long, span = abs(run), wide = up ? W : H;
+    let f = (side - 128) * 256 + ((start * lean) >> 6) + ((((start * (start - span)) >> 8) * sag) >> 8), d = lean * 4 + (((start * 2 + 256 - span) * sag) >> 8), l = (run > 0 ? l0 : l1) + ((start * pace) >> 8);
+    for (let i = first; i <= last; i++, f += d, d += sag * 2, l += pace) {
       const g = f >> 16, h = (f >> 11) & 31;
       if (g < -1 || g >= wide) continue;
       const lit = cutUp ? (full * clip(dash + 128 - abs((l & (PERIOD - 1)) - 2048), 0, 256)) >> 8 : full, here = (lit * (32 - h)) >> 5, next = (lit * h) >> 5;
@@ -106,15 +105,22 @@ export function draw(display, params) {
   };
   const reach = HALF + near * 84, sx = (SIDE[0] * near) >> 9, sy = (SIDE[1] * near) >> 9; // the nearer the point, the longer the threads, so that the circles all but close
   for (let j = 0; j < MANY; j++) {
-    const c = wave(sin, a[j] + 16384), z = wave(sin, a[j]), up = abs(z) >= abs(c), way = (up ? z : c) < 0 ? -1 : 1, foot = 1048576 + (((x[j] - 8192) * c + (y[j] - 16384) * z) >> 14) * way; // the dashes are counted from where a thread passes closest to the middle of the panel, so that threads side by side are cut side by side
-    if (!near) { const p = (reach * c) >> 14, q = (reach * z) >> 14; lay(x[j] - p, y[j] - q, foot - reach * way, x[j] + p, y[j] + q, foot + reach * way); continue; }
+    const g = wave(sin, a[j] + 16384), h = wave(sin, a[j]), way = (abs(h) >= abs(g) ? h : g) < 0 ? -1 : 1, c = g * way, z = h * way, x0 = x[j] - 8192, y0 = y[j] - 16384, mid = (x0 * c + y0 * z) >> 14; // mid is how far its middle is from where it passes closest to the middle of the panel. The dashes and the corners are counted from there, so that threads on one line have them in one place
+    if (!near) { const p = (reach * c) >> 14, q = (reach * z) >> 14; lay(x[j] - p, y[j] - q, ZERO + mid - reach, x[j] + p, y[j] + q, ZERO + mid + reach, 0); continue; }
+    const fx = x0 - ((mid * c) >> 14), fy = y0 - ((mid * z) >> 14), bend = (((sx * (fy >> 2) + sy * (fx >> 2)) >> 10) * ((sx * c - sy * z) >> 14) - (4096 + ((sx * (fx >> 2) - sy * (fy >> 2)) >> 10)) * ((sx * z + sy * c) >> 14)) >> 12, arc = abs(bend) > 1200 ? 3 : abs(bend) > 600 ? 4 : 6; // the circle's bend, and how long a piece of it may be, four LEDs to one
     let px = 0, py = 0, pm = 0, pt = 0, seen = 0; // the last corner: where it is times m, m, how far along the thread, and which sides of the panel it is off, 16 for all of them
-    for (let t = -reach; ; ) { // a bent one is short straight pieces: every place w on it goes to w / (1 + s w), as complex numbers do it, which leaves the middle of the panel where it is and makes circles of lines
-      const X = (x[j] - 8192 + ((t * c) >> 14)) >> 2, Y = (y[j] - 16384 + ((t * z) >> 14)) >> 2, u = 4096 + ((sx * X - sy * Y) >> 10), v = (sx * Y + sy * X) >> 10, m = (u * u + v * v) >> 12;
-      const p = X * u + Y * v, q = Y * u - X * v, off = m < 819 ? 16 : (p < -2112 * m ? 1 : 0) | (p > 2112 * m ? 2 : 0) | (q < -4160 * m ? 4 : 0) | (q > 4160 * m ? 8 : 0); // what comes too close to the place that goes to infinity is off the panel
-      if (pm && !(off & 16) && !(off & seen)) lay(8192 + div(px, pm) * 4, 16384 + div(py, pm) * 4, foot + pt * way, 8192 + div(p, m) * 4, 16384 + div(q, m) * 4, foot + t * way);
-      if (t >= reach) break;
-      px = p, py = q, pm = off & 16 ? 0 : m, seen = off, pt = t, t = min(reach, t + max(1024, m >> 1));
+    for (let next = -reach - 24576, t = next; ; ) { // a bent thread is laid piece by piece: every place w on it goes to w / (1 + s w), as complex numbers do it, which leaves the middle of the panel where it is and makes circles of lines
+      const X = (fx + ((t * c) >> 14)) >> 2, Y = (fy + ((t * z) >> 14)) >> 2, u = 4096 + ((sx * X - sy * Y) >> 10), v = (sx * Y + sy * X) >> 10, m = (u * u + v * v) >> 12, p = X * u + Y * v, q = Y * u - X * v;
+      if (t >= mid - reach) {
+        const off = m < 819 ? 16 : (p < -2176 * m ? 1 : 0) | (p > 2176 * m ? 2 : 0) | (q < -4224 * m ? 4 : 0) | (q > 4224 * m ? 8 : 0); // what comes too close to the place that goes to infinity is off the panel
+        if (pm && !(off & 16) && !(off & seen)) lay(8192 + div(px, pm) * 4, 16384 + div(py, pm) * 4, ZERO + pt, 8192 + div(p, m) * 4, 16384 + div(q, m) * 4, ZERO + t, bend);
+        px = p, py = q, pm = off & 16 ? 0 : m, seen = off, pt = t;
+      }
+      if (t >= mid + reach) break;
+      const was = t;
+      if (t === next) next += max(m < 400 ? 2048 : 1024, (m * (m > 8192 ? 2 : m > 4096 ? min(4, arc) : arc)) >> 2, (abs(p) - 2176 * m) >> 12, (abs(q) - 4224 * m) >> 12); // eight LEDs further along the circle, up to twenty-four on a wide one, or a quarter of the way to the panel if that is more
+      t = min(next, mid + reach);
+      if (was < mid - reach && t > mid - reach) t = mid - reach; // and its two ends
     }
   }
   for (let v = 0; v < H; v++) for (let i = 0; i < W; i++) { const o = min(255, light[v * WIDE + i + 1] >> 3) * 3; display.setPixel(i, v, glow[o], glow[o + 1], glow[o + 2]); }
