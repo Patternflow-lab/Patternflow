@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Nearest Pair
 // Family:  nearestpair
-// Idea:    There is nothing here but twenty-two white dots, all alike. The two that lie nearest one another are put in a box. The box now counts as one of them, and again the two nearest are put in a box, eighteen times over. No box is drawn. It is strung with threads one LED thick, violet ones from side to side when it is wider than it is tall and gold ones from top to bottom when it is taller, white where the light comes in and dark at the far end. A small box is strung close and a large one wide. Three pushes go round among the dots. A dot that has one flies straight on and pulls the boxes it is in along with it, comes back off the edge, and when it strikes another it stops dead and the other flies on. In that same frame every box these two were in comes apart, and what is left loose is put in boxes again.
+// Idea:    There is nothing here but twenty-two white dots. The two that lie nearest one another are put in a box. The box now counts as one of them, and again the two nearest are put in a box, eighteen times over. No box is drawn. It is strung with threads one LED thick, violet ones from side to side when it is wider than it is tall and gold ones from top to bottom when it is taller, white where the light comes in and dark at the far end. A small box is strung close and a large one wide. Three of the dots have a push, and those three are the large ones. A dot with a push flies straight on and pulls the boxes it is in along with it, comes back off the edge, and when it strikes another it stops dead and the other flies on. In that same frame every box these two were in comes apart, and what is left loose is put in boxes again.
 // Author:  patternflow-lab
 // Date:    2026-12-29
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -10,18 +10,18 @@
 // ===============================
 // @matrix 64x128
 // @knobs Ruler=-1..1, Join=0..3, Fill=-1..1, Tilt=0.1..1
-// Buttons: K1 tap throws every dot straight out to the edge at once, and the next one throws them all back in
+// Buttons: K1 tap throws every dot straight out to the edge at once, and the next one throws them all back across. A tap while they are in the air goes off once they have landed
 //
 // Knob 1: lying or standing. It opens in the middle, where the threads run both ways. To the left, dots on one level count as near and the panel is wide violet bands, and to the right dots above one another do and it is tall gold ones
-// Knob 2: how many boxes there are. All the way to the left there are five small ones among the dots. To the right there is one more and then one more, each round what is nearest by then. It opens at eighteen, two thirds of the way, and all the way to the right it is twenty-one and everything is in one
+// Knob 2: how many boxes there are. All the way to the left there are eight small ones and most of the panel is black. To the right there is one more and then one more, each round what is nearest by then. It opens at eighteen, two thirds of the way, and all the way to the right it is twenty-one and everything is in one
 // Knob 3: how full a box is. To the left every other thread goes out, and then every other one of those, until there are a few on black. To the right the threads get thicker until they touch, and all the way to the right every box is one plane of light
-// Knob 4: how the threads lie. It opens all the way to the left, where they are straight. To the right they lean over, the violet ones one way and the gold ones the other, and all the way to the right they meet at right angles on the slant
+// Knob 4: how the boxes stand. It opens all the way to the left, where they are upright. To the right they tip over, threads and all, and as they do other dots come to be the nearest, until all the way to the right every box stands on a corner
 //
 // Everything after this line is whole numbers, and firmware does the same sums. A knob is read as it stands in every frame and nothing follows it.
 const W = 64, H = 128, N = 22, MOST = 2 * N - 1, PUSHES = 3, ALL = (1 << N) - 1; // the dots, the most boxes there can be with the dots counted, how many pushes there are, and every dot, a bit for each
 const SLICE = 4000, REST = 42; // how often a dot can move on by one LED, in millionths of a second, and how many of those the boxes hold before a strike can take them apart again
 const VX = [61, 104, 150], VY = [97, 83, 47], LED = 250; // how fast a dot with each push goes, LEDs a second, across and down, and what one LED comes to when that is added up once a slice
-const RULE = [6, 150, 256, 430, 1024], JOIN = [5, 15, 18, 21]; // K1's, what one LED across counts, 256 for one, and the same read backwards for one down, and K2's, how many boxes there are
+const RULE = [6, 150, 256, 430, 1024], JOIN = [8, 14, 18, 21]; // K1's, what one LED across counts, 256 for one, and the same read backwards for one down, and K2's, how many boxes there are
 const VIOLET = [0, 0, 0, 40, 0, 110, 110, 10, 255, 190, 110, 255, 245, 225, 255], GOLD = [0, 0, 0, 78, 44, 0, 226, 132, 0, 255, 196, 60, 255, 246, 205]; // from no light to all of it
 const LOW = [-256, 0, -256, 26], HIGH = [256, 768, 256, 256]; // the ends of the four knobs, 256 to one
 const { min, max, abs, sign } = Math;
@@ -31,7 +31,7 @@ const roll = (s, n) => { s.dice ^= s.dice << 13, s.dice ^= s.dice >>> 17, s.dice
 const met = (s, i, x, y, n) => { for (let j = 0; j < n; j++) if (j !== i && abs(x - s.x[j]) < 3 && abs(y - s.y[j]) < 3) return j; return -1; }; // the dot that is there already
 const edge = (x, y) => x < 1 || y < 1 || x > W - 2 || y > H - 2;
 export function setup(params) {
-  const ints = (n) => new Int32Array(n), s = params.st = { x: ints(N), y: ints(N), thrown: ints(N), who: ints(PUSHES), vx: ints(PUSHES), vy: ints(PUSHES), ax: ints(PUSHES), ay: ints(PUSHES), k: ints(4), box: ints(MOST * 4), live: ints(N), pair: ints(MOST * 2), to: ints(MOST), has: ints(MOST), made: N, cut: ALL, rest: 0, turn: 0, hold: 0, want: 0, lean: 0, still: 0, across: 0, down: 0, loose: 0, ink: ints(512), on: new Uint8Array(W * H), tick: 0, out: 0, dice: Math.floor(Math.random() * 4294967296) | 1 };
+  const ints = (n) => new Int32Array(n), s = params.st = { x: ints(N), y: ints(N), thrown: ints(N), who: ints(PUSHES), vx: ints(PUSHES), vy: ints(PUSHES), ax: ints(PUSHES), ay: ints(PUSHES), k: ints(4), box: ints(MOST * 4), live: ints(N), pair: ints(MOST * 2), to: ints(MOST), has: ints(MOST), made: N, cut: ALL, rest: 0, turn: 0, hold: 0, want: 0, lean: 0, still: 0, across: 0, down: 0, loose: 0, ink: ints(512), on: new Uint8Array(W * H), flat: ints(MOST), ask: 0, hush: 0, tick: 0, out: 0, dice: Math.floor(Math.random() * 4294967296) | 1 };
   for (let i = 0; i < 512; i++) {
     const of = i < 256 ? VIOLET : GOLD, j = ((i & 255) >> 6) * 3, f = i & 63;
     for (let z = 0; z < 3; z++) s.ink[i] = s.ink[i] * 256 + ((of[j + z] * (64 - f) + of[j + 3 + z] * f) >> 6);
@@ -58,24 +58,27 @@ export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, { x, y, thrown } = s, kv = (input && input.knobValues) || [0, 2, 0, 0.1];
   for (let i = 0; i < 4; i++) s.k[i] = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]);
-  if (input && input.btnPressed && input.btnPressed[0]) {
-    s.out = s.out ? 0 : 1;
+  if (input && input.btnPressed && input.btnPressed[0]) s.ask = 1;
+  if (s.ask && !s.hush && !thrown.some((q) => q)) { // a tap made while the dots are in the air goes off once they have landed
+    s.ask = 0, s.out = s.out ? 0 : 1;
     for (let i = 0; i < N; i++) {
       const u = 2 * x[i] - W + 1, v = 2 * y[i] - H + 1, way = 2 * abs(u) > abs(v) ? (u > 0 ? 1 : 3) : v > 0 ? 2 : 4; // the edge it is nearest to
       thrown[i] = s.out ? way : ((way + 1) & 3) + 1;
     }
   }
-  const across = pick(RULE, (s.k[0] + 256) * 2), down = pick(RULE, (256 - s.k[0]) * 2), loose = N - pick(JOIN, s.k[1]);
+  const lie = s.k[0] < 0 ? -(((s.k[0] * (s.k[0] * 3 - 256)) / 1280) | 0) : s.k[0], across = pick(RULE, (lie + 256) * 2), down = pick(RULE, (256 - lie) * 2), loose = N - pick(JOIN, s.k[1]); // to the left K1 bites a little later, so that every part of its turn does as much
   if (across !== s.across || loose !== s.loose) s.across = across, s.down = down, s.loose = loose, s.turn = 1;
-  s.want = (((s.k[3] - 26) * 256) / 230) | 0; // how far the threads are to lean, 256 for 45 degrees
+  const tip = (((s.k[3] - 26) * 256) / 230) | 0;
+  s.want = tip - ((tip * (256 - tip) * 88) >> 16); // how far the boxes are to tip over, 256 for 45 degrees, in even steps of the angle
   s.tick += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   for (; s.tick >= SLICE; s.tick -= SLICE) {
     if (s.rest) s.rest--;
     if (s.hold) s.hold--;
     if (s.still) s.still--;
+    if (s.hush) s.hush--;
     for (let i = 0; i < N; i++) if (thrown[i]) {
       const w = thrown[i], u = x[i] + (w === 1 ? 1 : w === 3 ? -1 : 0), v = y[i] + (w === 2 ? 1 : w === 4 ? -1 : 0);
-      if (edge(u, v) || met(s, i, u, v, N) >= 0) { thrown[i] = 0; if (!thrown.some((q) => q)) s.cut = ALL, s.rest = 0; } else x[i] = u, y[i] = v;
+      if (edge(u, v) || met(s, i, u, v, N) >= 0) { thrown[i] = 0; if (!thrown.some((q) => q)) s.cut = ALL, s.rest = 0, s.hush = 2 * REST + max(0, s.k[2]); } else x[i] = u, y[i] = v;
     }
     for (let m = 0; m < PUSHES; m++) {
       if ((s.ax[m] += abs(s.vx[m])) >= LED) s.ax[m] -= LED, push(s, m, sign(s.vx[m]), 0);
@@ -85,53 +88,65 @@ export function update(dt, input, params) {
 }
 const span = (s, n, a, b) => { const { box } = s; for (let z = 0; z < 4; z++) box[n * 4 + z] = (z & 1 ? max : min)(box[a * 4 + z], box[b * 4 + z]); }; // the box round two others
 const join = (s) => { // the boxes that came apart are gone, and of what is left the two nearest go into one box, until there are as many as K2 says
-  const { box, live, pair, has, to, across, down } = s, last = s.made, whole = min(256, abs(s.k[0]) * 2); // near is how much lies between two, and towards the ends of K1 also how far it is round both
+  const { box, live, pair, has, flat, to, across, down } = s, last = s.made; // near is how much lies between two and how far it is round both
   let left = 0, held = 0; // how many lie loose, and the dots that are in a box already, from the last one made back
   s.made = N;
   for (let i = N; i < last; i++) if (!(has[i] & s.cut)) { // a box none of them is in stays as it is
     const n = to[i] = s.made++, a = pair[i * 2], b = pair[i * 2 + 1];
-    pair[n * 2] = a < N ? a : to[a], pair[n * 2 + 1] = b < N ? b : to[b], has[n] = has[i], span(s, n, pair[n * 2], pair[n * 2 + 1]);
+    pair[n * 2] = a < N ? a : to[a], pair[n * 2 + 1] = b < N ? b : to[b], has[n] = has[i], flat[n] = flat[i], span(s, n, pair[n * 2], pair[n * 2 + 1]);
   }
   for (let i = s.made - 1; i >= 0; i--) if (!(held & has[i])) live[left++] = i, held |= has[i];
   s.rest = REST + (max(0, s.k[2]) >> (s.cut === ALL ? 0 : 2)), s.cut = 0, s.turn = 0; // the fuller a box, the longer it holds
   for (; left > s.loose; left--) {
     let best = 1 << 30, one = 0, two = 0;
     for (let i = 1; i < left; i++) for (let j = 0, p = live[i] * 4; j < i; j++) {
-      const q = live[j] * 4, x = max(box[p], box[q]) - min(box[p + 1], box[q + 1]) - 1, y = max(box[p + 2], box[q + 2]) - min(box[p + 3], box[q + 3]) - 1;
+      const q = live[j] * 4, x = max(box[p], box[q]) - min(box[p + 1], box[q + 1]), y = max(box[p + 2], box[q + 2]) - min(box[p + 3], box[q + 3]);
       const w = max(box[p + 1], box[q + 1]) - min(box[p], box[q]), h = max(box[p + 3], box[q + 3]) - min(box[p + 2], box[q + 2]);
-      const far = across * (max(0, x) * 256 + w * whole) + down * (max(0, y) * 256 + h * whole);
+      const far = across * (max(0, x) + w) + down * (max(0, y) + h);
       if (far < best) best = far, one = i, two = j;
     }
     const n = s.made++, a = pair[n * 2] = live[one], b = pair[n * 2 + 1] = live[two];
-    has[n] = has[a] | has[b], span(s, n, a, b), live[two] = n, live[one] = live[left - 1];
+    has[n] = has[a] | has[b], span(s, n, a, b), flat[n] = box[n * 4 + 1] - box[n * 4] >= box[n * 4 + 3] - box[n * 4 + 2] ? 1 : 0, live[two] = n, live[one] = live[left - 1];
   }
 };
+const under = (a, b) => (a >= 0 ? (a / b) | 0 : -(((b - 1 - a) / b) | 0)); // divided and rounded down
 export function draw(display, params) {
-  const s = params.st, { box, on, k, ink } = s, air = s.thrown.some((q) => q); // whether a tap still has a dot in the air
-  for (let i = 0, o = 0; i < N; i++, o += 4) box[o] = s.x[i] - 1, box[o + 1] = s.x[i] + 1, box[o + 2] = s.y[i] - 1, box[o + 3] = s.y[i] + 1; // a box is its left, right, top and bottom
+  const s = params.st, { box, on, k, ink, flat } = s, air = s.thrown.some((q) => q); // whether a tap still has a dot in the air
+  if (s.want !== s.lean && !s.still) s.lean = s.want, s.still = REST;
+  let long = 256;
+  while (long * long < 65536 + s.lean * s.lean) long++;
+  const a = (65536 / long) | 0, b = ((s.lean * 256) / long) | 0; // the frame the boxes stand in is turned: this much of one LED across goes across in it, and this much goes down
+  for (let i = 0, o = 0; i < N; i++, o += 4) { // a box is its left, right, top and bottom in that frame, in eighths of an LED
+    const x = s.x[i] - 32, y = s.y[i] - 64, u = (x * a - y * b) >> 5, v = (y * a + x * b) >> 5;
+    box[o] = u - 12, box[o + 1] = u + 12, box[o + 2] = v - 12, box[o + 3] = v + 12;
+  }
   if (s.turn && !s.hold) s.hold = REST, s.cut = ALL, s.rest = 0;
   if (s.cut && !s.rest && (s.turn || !air)) join(s);
   else for (let i = N; i < s.made; i++) span(s, i, s.pair[i * 2], s.pair[i * 2 + 1]); // the boxes there are go along with what is in them
-  if (s.want !== s.lean && !s.still) s.lean = s.want, s.still = REST;
   on.fill(255);
-  for (let i = s.made - 1, held = 0; i >= 0; i--) { // a box is always made after the ones inside it, so the last goes on first
-    const o = i * 4;
-    if (air && i >= N && held & s.has[i]) continue; // and until the dots land, only the outermost ones are strung
+  for (let i = s.made - 1, held = 0; i >= N; i--) { // a box is always made after the ones inside it, so the last goes on first
+    if (air && held & s.has[i]) continue; // and until the dots land, only the outermost ones are strung
     held |= s.has[i];
-    for (let y = box[o + 2]; y <= box[o + 3]; y++) on.fill(i, y * W + box[o], y * W + box[o + 1] + 1);
+    const o = i * 4, l = box[o] * 32, r = box[o + 1] * 32 + 31, t = box[o + 2] * 32, m = box[o + 3] * 32 + 31;
+    const top = max(0, 64 + under(t * a - r * b, 65536)), low = min(H - 1, 65 + under(m * a - l * b, 65536));
+    for (let y = top; y <= low; y++) {
+      const v = y - 64;
+      let from = max(-32, -under(-l - v * b, a)), to = min(31, under(r + v * b, a));
+      if (b) from = max(from, -under(v * a - t, b)), to = min(to, under(m - v * a, b));
+      else if (v * a < t || v * a > m) continue;
+      if (from <= to) on.fill(i, y * W + from + 32, y * W + to + 33);
+    }
   }
-  const few = max(0, -k[2]) * 3, out = few & 255, more = max(0, k[2]), full = 1024 - ((more * 3) >> 1);
-  let long = 256;
-  while (long * long < 65536 + s.lean * s.lean) long++;
-  const a = ((s.lean * 256) / long) | 0, b = (65536 / long) | 0; // how far it is from thread to thread for one LED across and one down, 256 to an LED
+  for (let i = 0; i < N; i++) for (let big = s.thrown[i] || s.who.includes(i) ? 1 : 0, y = s.y[i] - big; y <= s.y[i] + big; y++) on.fill(254, y * W + s.x[i] - big, y * W + s.x[i] + big + 1); // a dot is one LED, and one that flies is three by three
+  const few = max(0, -k[2]) * 3, out = few & 255, more = max(0, k[2]), full = 1024 - more;
   for (let y = 0, at = 0; y < H; y++) for (let x = 0; x < W; x++, at++) {
-    const i = on[at], u = x - 32, v = y - 64;
-    let c = i < N ? 0xffffff : 0;
-    if (i >= N && i < 255) {
-      const o = i * 4, w = box[o + 1] - box[o] + 1, h = box[o + 3] - box[o + 2] + 1, wide = w >= h, area = w * h;
-      const apart = area < 724 ? 1 : area < 4096 ? 2 : 3, gap = 8 + apart + (few >> 8), p = wide ? u * a + v * b : u * b - v * a, m = p & ((1 << gap) - 1), edge = 256 + (more << apart) - m; // a thread every two, four or eight LEDs
+    const i = on[at], u = (x - 32) * a - (y - 64) * b, v = (y - 64) * a + (x - 32) * b;
+    let c = i === 254 ? 0xffffff : 0;
+    if (i < 254) {
+      const o = i * 4, w = box[o + 1] - box[o] + 1, h = box[o + 3] - box[o + 2] + 1, wide = flat[i], area = (w * h) >> 6;
+      const apart = area < 724 && s.lean < 80 ? 1 : area < 4096 ? 2 : 3, gap = 8 + apart + (few >> 8), p = wide ? v : u, m = p & ((1 << gap) - 1), edge = 256 + (more << apart) - m; // a thread every two, four or eight LEDs, and never every two on the slant
       if (m < 256 || edge > 0) {
-        let lit = ((255 - (((wide ? (x - box[o]) * 176 / w : (y - box[o + 2]) * 176 / h)) | 0)) * full) >> 10; // the light comes in from the left or from the top, and over a whole plane it is spread thinner
+        let lit = ((255 - (((wide ? ((u >> 5) - box[o]) * 176 / w : ((v >> 5) - box[o + 2]) * 176 / h)) | 0)) * full) >> 10; // the light comes in from the left or from the top, and over a whole plane it is spread thinner
         if (m >= 256 && edge < 256) lit = (lit * edge) >> 8; // the thread gets thicker bit by bit
         if ((p >> gap) & 1) lit = (lit * (256 - out)) >> 8; // every other one is on its way out
         c = ink[(wide ? 0 : 256) + lit];
