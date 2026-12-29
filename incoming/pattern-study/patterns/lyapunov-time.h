@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Lyapunov Time
 // Author:  patternflow-lab
-// Lineage: original, pattern round 783, sheet 785
+// Lineage: original, pattern round 783, sheet 785; two motions that start all but alike part at a rate that A. M. Lyapunov put a number to (1892), and his time is how long it is until nothing can be said of the one from the other. The bodies are hard rods on a ring, the gas that can be worked out on paper, and L. Boltzmann's molecular chaos (1872) is what is left of them after enough meetings. Sheet 762, Reversibility, played one such crowd backwards, and here that is only how the next lot is set out
 // Twin:    incoming/pattern-study/patterns/lyapunov-time.js (the JavaScript is the source of truth)
 //
 // The device's copy of Lyapunov Time, in the form Pattern Lab's C++ export
@@ -9,11 +9,13 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Every frame plays each of the 128 runs again from when they were alike,
-// which is some 2000 meetings. A meeting takes five 32-bit divisions, or ten
-// where a gap is about to close. Then an LED takes one look in a table.
+// Cost. Every frame plays each of the 128 lines again from when they were alike,
+// which is some 1000 meetings, and 2700 at the most. Before a meeting each of the five gaps takes a
+// 32-bit division, and a second one where it may be the next to close. After
+// that a line is three spans of light, and an LED in one takes a multiplication
+// and a look in a table.
 //
-// Only the knobs are floats, and libm is never called. The statics are under 4 KB.
+// Only the knobs are floats, and libm is never called. The statics are under 5 KB.
 
 #pragma once
 #include <Arduino.h>
@@ -31,7 +33,7 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = 5, ONE = 1 << 20, RING = 1 << 14, SPEED = 400, HAIR = 600, MOST = 160, AHEAD = 650000, WIDE = 1300000, SHUT = 380000, REST = 420000, SOON = 1800000, TERM = 4000000, TORN = 5;
+constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = 5, ONE = 1 << 20, RING = 1 << 14, SPEED = 280, HAIR = 900, MOST = 160, AHEAD = 400000, WIDE = 1000000, SHUT = 380000, REST = 420000, SOON = 2000000, TERM = 4000000, TORN = 4;
 constexpr int32_t MASS[N_] = {10, 1, 13, 1, 9}, ALL = 34;  // three heavy ones and two light ones between them
 constexpr int32_t INKS[2][5][3] = {{{0, 0, 0}, {50, 50, 66}, {132, 132, 152}, {214, 212, 220}, {255, 253, 250}}, {{0, 0, 0}, {70, 0, 28}, {206, 14, 60}, {255, 120, 96}, {255, 240, 220}}};  // ahead of the picked one, and behind it
 constexpr int32_t LOW_[4] = {-256, 0, 0, 15}, HIGH_[4] = {256, 512, 256, 256};  // the ends of the four knobs, 256 to one
@@ -41,7 +43,7 @@ float reachK = 0.0f, runsK = 2.0f, crowdK = 0.0f, leanK = 0.06f;  // where the L
 
 static int32_t x_[N_], v_[N_], x0_[N_], v0_[N_], hair_[N_], k_[4], wall_[3], lead_[3];
 static int16_t gap_[H_][3], shown_[H_][3];
-static int32_t base_, from_, since_, last_, shut_, tall_, lean_, span_, deep_, torn_;
+static int32_t base_, from_, since_, last_, shut_, lean_, span_, deep_, torn_;
 static uint32_t ink[512], dice;
 static uint8_t line_[W_ * 3];
 
@@ -81,13 +83,15 @@ static void run(int32_t c, int32_t left) {  // the whole of one run from when th
     v_[a] = both - v_[a], v_[who] = both - v_[who];
   }
 }
-static int32_t row(int32_t y) {  // which run is seen there: as there are fewer of them each takes up more lines
-  return clip(64 + ((under((y - 64) * 256, tall_) * tall_ + (tall_ >> 1)) >> 8), 0, H_ - 1);
+static inline int32_t mid(int32_t y, int32_t h) { return y / h * h * 256 + h * 128; }  // the middle of the block a line is in, 256 to a line
+static int32_t row(int32_t y) {  // which run is seen there: blocks of 32 lines come apart into 16, 8, 4 and then into single ones, and the halves of one start out alike
+  const int32_t n = least(3, k_[1] >> 7), f = k_[1] * 4 - n * 512;
+  return (mid(y, 32 >> n) * (512 - f) + mid(y, n < 3 ? 16 >> n : 1) * f) >> 9;
 }
-static inline int32_t kin(int32_t y) { return ((y - from_) * deep_) >> 2; }  // how unlike the picked one that run is, 256 to a line
+static inline int32_t kin(int32_t at) { return ((at - from_) * deep_) >> 10; }  // how unlike the picked one that run is, 256 to a line
 static void pick(int32_t ago) {  // one run is picked, and what the others are ahead of it or behind it is what is seen from there on
-  const int32_t y = row(24 + roll(80));
-  run(kin(y), since_ >> 4);
+  const int32_t y = 24 + roll(80), at = row(y);
+  run(kin(at), since_ >> 4);
   int32_t e = 0, on = 0;
   for (int32_t i = 0; i < N_; i++) on += MASS[i] * v_[i];
   on /= ALL;
@@ -96,21 +100,19 @@ static void pick(int32_t ago) {  // one run is picked, and what the others are a
   const int32_t pace = most(1, root((uint32_t)(e / ALL)));
   for (int32_t i = 0; i < N_; i++) x0_[i] = x_[i], v0_[i] = -(int32_t)((int64_t)v_[i] * SPEED / pace);
   run(0, ago >> 4);  // it is played backwards for a while, and the others are to have been like it since then
-  const int32_t turns = under(x_[0], ONE) * ONE;
-  for (int32_t i = 0; i < N_; i++) {
-    x0_[i] = x_[i] - turns, v0_[i] = -v_[i], hair_[i] = 128 + roll(129);
-    if (!roll(2)) hair_[i] = -hair_[i];
-  }
+  const int32_t turns = under(x_[0], ONE) * ONE, odd = roll(2) * 4, way = roll(2) ? 1 : -1;
+  for (int32_t i = 0; i < N_; i++) x0_[i] = x_[i] - turns, v0_[i] = -v_[i], hair_[i] = i == odd ? (128 + roll(129)) * way : (160 + roll(161)) * -way;  // one of the heavy ones is pushed the other way, or all of the light would lie to one side
   for (int32_t i = 0; i < 3; i++) {
     const int32_t it = shown_[y][i];
     for (int32_t u = 0; u < H_; u++) gap_[u][i] = (int16_t)clip(shown_[u][i] - it, -RING, RING);
   }
-  from_ = y, since_ = ago, shut_ = 0;
+  from_ = at, since_ = ago, shut_ = 0;
 }
 
 void setup() {
   dice = esp_random() | 1u;
-  from_ = 64, since_ = 0, tall_ = 256, lean_ = 0, span_ = 104, deep_ = 1024, torn_ = 0;
+  k_[0] = 0, k_[1] = 512, k_[2] = 0, k_[3] = 15;
+  from_ = 16384, since_ = 0, lean_ = 0, span_ = 104, deep_ = 1024, torn_ = 0;
   for (int32_t i = 0; i < 3; i++) wall_[i] = 0, lead_[i] = 0;
   for (int32_t y = 0; y < H_; y++) for (int32_t i = 0; i < 3; i++) gap_[y][i] = 0, shown_[y][i] = 0;
   for (int32_t z = 0; z < 2; z++) for (int32_t i = 0; i < 256; i++) {
@@ -132,9 +134,7 @@ void update(float dt, const InputFrame& input) {
     PFParams::apply(input, i, knob[i], FROM[i], TO[i], (TO[i] - FROM[i]) / 48.0f);
     k_[i] = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), LOW_[i], HIGH_[i]);
   }
-  const int32_t few = 512 - k_[1];
-  tall_ = 256 + ((few * 31 + ((few * few) >> 9) * 93) >> 3), lean_ = k_[3] - 15;
-  span_ = 26624 / (256 + ((k_[2] * 527) >> 8)), deep_ = 1024 + k_[2] * 2;  // how many LEDs the ring takes up, and as it is seen from further off so are the runs
+  lean_ = k_[3] - 15, span_ = 26624 / (256 + ((((k_[2] * (768 - k_[2])) >> 9) * 527) >> 8)), deep_ = 1024 + k_[2] * 2;  // how many LEDs the ring takes up, and as it is seen from further off so are the runs
   const int32_t us = clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   since_ += us, last_ = least(last_ + us, REST), shut_ = least(shut_ + us, REST);
   const bool hit = input.btnPressed[1];
@@ -153,16 +153,17 @@ void draw() {
   for (int32_t y = 0, last = -1; y < H_; y++) {
     const int32_t at = row(y), off = base_ + (((y - 64) * deep_) >> 10) * lean_;  // and how far that line is pushed over, 16384 to the ring
     if (at != last) {
-      run(kin(at), since_ >> 4), last = at;
+      run(kin(at), since_ >> 4);
       for (int32_t i = 0; i < 3; i++) {
         const int32_t apart = clip((x_[i * 2] >> 6) - wall_[i], -RING, RING), step = apart - lead_[i];
-        if (y && (step < 0 ? -step : step) > (320 * tall_) >> 8) torn_++;  // lines next to each other no longer agree
+        if (y && (step < 0 ? -step : step) > (320 * most(256, at - last)) >> 8) torn_++;  // lines next to each other no longer agree
         lead_[i] = apart;
       }
+      last = at;
     }
     memset(line_, 0, sizeof(line_));
     for (int32_t i = 0; i < 3; i++) {  // light goes from where the picked one has it to where this one has it, and the two light ones are not shown
-      const int32_t it = lead_[i] + (((gap_[at][i] - lead_[i]) * shut) >> 8), wide = it < 0 ? -it : it;
+      const int32_t it = lead_[i] + (((gap_[y][i] - lead_[i]) * shut) >> 8), wide = it < 0 ? -it : it;
       shown_[y][i] = (int16_t)it;
       const bool ahead = it > 0;
       const int32_t far = least(all - 256, (((wide * reach) >> 8) * span_) >> 6), tail = k_[0] < 0 ? most(384, (far * thin) >> 8) : most(256, far);
