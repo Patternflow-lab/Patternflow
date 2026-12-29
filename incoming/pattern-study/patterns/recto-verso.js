@@ -12,7 +12,7 @@
 // @knobs Plates=0..1, Cut=0..4, Side=-1..1, Fold=0.06..1
 // Buttons: K2 tap hangs a new sheet in the frame it is pressed, cut in other places
 //
-// Knob 1: how many of the first plate stand behind one another. It opens with one, nearly ninety LEDs high, and its light lies over the sheet in one broad field. To the right it gets lower and more of them come in from the edges, until there is a row of low plates forty LEDs apart and every band is crossed by parallel strips of light. The second plate gets low and is gone by the middle. A third kind comes in instead, halfway between the first and leaning the other way, so all the strips lie side by side
+// Knob 1: how many of the first plate stand behind one another. It opens with one, nearly ninety LEDs high, and its light lies over the sheet in one broad field. To the right it gets lower and more of them come in from the edges, until there is a row of low plates fifty LEDs apart and every band is crossed by parallel strips of light. The second plate gets low and is gone by the middle. A third kind comes in instead, halfway between the first and leaning the other way, so all the strips lie side by side
 // Knob 2: how often the sheet is cut. All the way to the left it has a few cuts and the light is hardly broken. To the right a band of the other kind opens inside every band and grows, and then one more in each of those. It opens in the middle, at 2, where the first of them are fully grown
 // Knob 3: which side of the sheet there is more of. It opens in the middle, at 0, as it was cut. To the left the openings close until only slits are left in the paper. To the right the paper shrinks until only thin strips of it hang before the light behind
 // Knob 4: how the cuts run. It opens at 0.06, all the way to the left, where they are arcs round a point off the edge of the panel. To the right the arcs open until they are straight, a little before the middle, and then they fold into a steep zigzag
@@ -20,7 +20,7 @@
 // Everything after this line is whole numbers, and firmware does the same sums. No knob has to wait, because the sheet is cut anew in the frame a knob moves.
 const W = 64, H = 128, ALL = W * H, REACH = 1664, FROM = 800; // the panel, how long the ruler is that the cuts are marked on, eight marks to an LED, and where on it the middle of the panel lies
 const TURN = [252921, -198233], SWING = [615214, 499006], ACROSS = [477000, 225577], DOWN = [198234, 293934], SLIDE = [389636, 485336]; // how far each plate gets round in a millisecond, 4294967296 to a turn: the line it cuts the sheet along, how it leans, where it is, and how much of it is in front
-const FULL = 22400, HALVED = 720, WIDE = [352, 736]; // how high a plate is, 256 to an LED, how often knob 1 halves the first, 256 to once, and how far the second wanders from the middle, sixteen to an LED
+const FULL = 22400, HALVED = 640, WIDE = [352, 736]; // how high a plate is, 256 to an LED, how often knob 1 halves the first, 256 to once, and how far the second wanders from the middle, sixteen to an LED
 const FRONT = [[0, 0, 0], [84, 94, 110], [255, 255, 250]];
 const BACK = [[0, 0, 0], [196, 6, 112], [255, 104, 190]]; // the color of the paper and of an opening in the light of no plate, of one and of two
 const LOW = [0, 0, -256, 15], HIGH = [256, 1024, 256, 256]; // the ends of the four knobs, 256 to one

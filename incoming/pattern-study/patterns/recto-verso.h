@@ -1,3 +1,22 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Pattern: Recto Verso
+// Author:  patternflow-lab
+// Lineage: original, pattern round 786, sheet 788. R. Bunsen held a sheet with a spot of grease between two lamps (1843). The spot is dark on the bright side of the paper and bright on the dark side. From memory
+// Twin:    incoming/pattern-study/patterns/recto-verso.js (the JavaScript is the source of truth)
+//
+// The device's copy of Recto Verso, in the form Pattern Lab's C++ export
+// writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
+// Paste it into Pattern Lab's To hardware and Apply, or build it with
+// firmware/toolchain/port_preset.py and build_module.py into a .pfm.
+//
+// Cost. The bands are worked out when a knob from 2 to 4 moves, when a new
+// sheet is hung and when the first plate turns round off the panel. That is a
+// ruler of 1664 marks and three divisions for every fourth LED. In every other
+// frame an LED takes a look at which band it is in and one comparison for each
+// kind of plate. It divides only where an edge runs through it.
+#include "src/core_encoders.h"
+#include "src/core_canvas.h"
+#include "src/core_params.h"
 #include "src/core_math.h"
 
 namespace RectoVerso {
@@ -9,7 +28,7 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, ALL = W_ * H_, REACH = 1664, FROM = 800;  // the panel, how long the ruler is that the cuts are marked on, eight marks to an LED, and where on it the middle of the panel lies
 constexpr int32_t PACE[5][2] = {{252921, -198233}, {615214, 499006}, {477000, 225577}, {198234, 293934}, {389636, 485336}};  // how far each plate gets round in a millisecond, 4294967296 to a turn: the line it cuts the sheet along, how it leans, where it is, and how much of it is in front
-constexpr int32_t FULL = 22400, HALVED = 720, WIDE[2] = {352, 736};  // how high a plate is, 256 to an LED, how often knob 1 halves the first, 256 to once, and how far the second wanders from the middle, sixteen to an LED
+constexpr int32_t FULL = 22400, HALVED = 640, WIDE[2] = {352, 736};  // how high a plate is, 256 to an LED, how often knob 1 halves the first, 256 to once, and how far the second wanders from the middle, sixteen to an LED
 constexpr uint8_t FRONT[3][3] = {{0, 0, 0}, {84, 94, 110}, {255, 255, 250}};
 constexpr uint8_t BACK[3][3] = {{0, 0, 0}, {196, 6, 112}, {255, 104, 190}};  // the color of the paper and of an opening in the light of no plate, of one and of two
 constexpr int32_t LOW_[4] = {0, 0, -256, 15}, HIGH_[4] = {256, 1024, 256, 256};  // the ends of the four knobs, 256 to one
