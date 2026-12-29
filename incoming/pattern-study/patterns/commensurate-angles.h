@@ -10,10 +10,12 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Seven rounds of doubling make the 128 threads, 127 looks in a sine
-// table and as many in its cosine. A thread takes three divisions, and after
-// that every line it crosses is two additions, two products and two LEDs in a
-// buffer of its own, at most 113 lines to a thread. The color comes out of a
-// table once for every LED.
+// table and as many in its cosine. A straight thread takes two divisions, and
+// after that every line it crosses is two additions, two products and two LEDs
+// in a buffer of its own. Knob 2 bends every thread into a circle of some
+// forty short pieces, with two divisions for a corner and two for a piece, and
+// a piece that lies off the panel is dropped before its own. The color comes
+// out of a table once for every LED.
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"
@@ -21,14 +23,14 @@
 
 namespace CommensurateAngles {
 const char* NAME = "Commensurate Angles";
-const char* const KNOB_LABELS[4] = {"Bow", "Spread", "Dashes", "Planes"};
+const char* const KNOB_LABELS[4] = {"Bow", "Horizon", "Dashes", "Planes"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, WIDE = 66, CUTS = 7, MANY = 128, HALF_ = 14336, FIRST_ = 8704, ONE = 64;  // the buffer with an LED to spare on either side, how often the bundle is halved and how many threads that makes, half of a thread's length and half of the first cut, 256 to an LED, and the light of one thread in an LED
 constexpr int32_t PERIOD = 4096;  // knob 3 cuts a thread every sixteen LEDs
-constexpr int32_t NEAR_[CUTS] = {448, 128, 128, 96, 96, 96, 96};  // how much is left of the way apart when knob 2 is all the way to the left, 512 to all of it, cut by cut
+constexpr int32_t SIDE_X = -575, SIDE_Y = -643;  // which way the point lies where knob 2 has all the threads meet, and how near it comes, seventy-six LEDs from the middle of the panel
 constexpr int32_t HOLD = 300, MOVE = 2100, BEAT = HOLD + MOVE;  // how long the threads lie still and how long they take to the next place, in ms
 
 struct Place {  // the angle all halves turn by, in degrees, which of the seven cuts turn and which way, how the whole lies, 48 to a turn, and how far its middle is from the panel's, in LEDs
@@ -51,7 +53,7 @@ constexpr int32_t GLOW[7][4] = {{0, 0, 0, 0}, {64, 0, 46, 58}, {160, 0, 74, 92},
 constexpr int32_t LOW_[4] = {0, 0, 0, 15}, HIGH_[4] = {256, 512, 256, 256};  // the ends of the four knobs, 256 to one
 constexpr float FROM[4] = {0.0f, 0.0f, 0.0f, 0.06f}, TO[4] = {1.0f, 2.0f, 1.0f, 1.0f};  // and as the knobs have them
 
-float bowK = 0.0f, spreadK = 2.0f, dashesK = 0.0f, planesK = 0.06f;  // where the Lab opens them
+float bowK = 0.0f, horizonK = 2.0f, dashesK = 0.0f, planesK = 0.06f;  // where the Lab opens them
 
 static int16_t sin_[1025];
 static uint8_t glow_[256][3];
@@ -104,7 +106,7 @@ void setup() {
 }
 
 void update(float dt, const InputFrame& input) {
-  float* const knob[4] = {&bowK, &spreadK, &dashesK, &planesK};
+  float* const knob[4] = {&bowK, &horizonK, &dashesK, &planesK};
   for (int i = 0; i < 4; i++) {
     PFParams::apply(input, i, knob[i], FROM[i], TO[i], (TO[i] - FROM[i]) / 48.0f);
     k_[i] = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), LOW_[i], HIGH_[i]);
@@ -119,42 +121,70 @@ void update(float dt, const InputFrame& input) {
 static inline int32_t way(int32_t i, int32_t e) { return from_[i] + (((to_[i] - from_[i]) * e) >> 12); }
 static inline void add(uint16_t& at, int32_t v) { at = (uint16_t)least(65535, at + v); }
 
+static bool cut_;
+static int32_t dash_, each_;
+
+// A straight piece is one LED for every line it crosses, or for every column if it lies flatter than that, shared between two. l is how far along the thread it is.
+static void lay(int32_t x0, int32_t y0, int32_t l0, int32_t x1, int32_t y1, int32_t l1) {
+  if (most(x0, x1) < -256 || least(x0, x1) > W_ * 256 + 256 || most(y0, y1) < -256 || least(y0, y1) > H_ * 256 + 256) return;
+  const bool up = size(y1 - y0) >= size(x1 - x0);
+  const int32_t run = up ? y1 - y0 : x1 - x0;
+  if (!run) return;
+  const bool on = run > 0;
+  const int32_t along = on ? (up ? y0 : x0) : up ? y1 : x1, side = on ? (up ? x0 : y0) : up ? x1 : y1, wide = up ? W_ : H_;
+  const int32_t first = most(0, (along + 127) >> 8), last = least(up ? H_ - 1 : W_ - 1, (along + size(run) - 129) >> 8), start = first * 256 + 128 - along;
+  if (last < first) return;
+  const int32_t lean = (up ? x1 - x0 : y1 - y0) * 16384 / run, pace = cut_ ? (l1 - l0) * 256 / run : 0, full = each_ + ((((each_ * ((lean * lean) >> 14)) >> 7) * 53) >> 14);
+  int32_t f = (side - 128) * 256 + ((start * lean) >> 6), l = (on ? l0 : l1) + ((start * pace) >> 8);
+  for (int32_t i = first; i <= last; i++, f += lean * 4, l += pace) {
+    const int32_t g = f >> 16, h = (f >> 11) & 31;
+    if (g < -1 || g >= wide) continue;
+    const int32_t lit = cut_ ? (full * clip(dash_ + 128 - size((l & (PERIOD - 1)) - 2048), 0, 256)) >> 8 : full, here = (lit * (32 - h)) >> 5, next = (lit * h) >> 5;
+    if (up) {
+      uint16_t* const o = light_ + i * WIDE + g + 1;
+      add(o[0], here), add(o[1], next);
+    } else {
+      uint16_t* const o = light_ + g * WIDE + i + 1;
+      if (g >= 0) add(o[0], here);
+      if (g < H_ - 1) add(o[WIDE], next);
+    }
+  }
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!light_) return;
   const int32_t u = t_ < HOLD ? 0 : (t_ - HOLD) * 4096 / MOVE, go = (((u * u) >> 12) * u) >> 12;  // slow to leave and faster all the way, until they stop dead
   const int32_t w = most(0, (u * 3 - 4096) >> 1), late = (((w * w) >> 12) * w) >> 12;  // the four finer cuts set out a third of the way later and get there in the same frame, so a line that burns swings whole for a while before it comes apart
-  const int32_t bow = k_[0] * 36, flat = k_[3] - 15, apart = most(k_[1], flat), push = (flat * apart * 3) >> 12;
+  const int32_t bow = k_[0] * 36, flat = k_[3] - 15, near = 512 - k_[1];
   x_[0] = way(8, go), y_[0] = way(9, go), a_[0] = from_[7] + ((swing_ * go) >> 12);
   for (int32_t i = 0, n = 1; i < CUTS; i++, n *= 2) {  // every bundle becomes two, side by side, and they turn against each other
-    const int32_t far = ((FIRST_ >> i) * (NEAR_[i] + (((512 - NEAR_[i]) * apart) >> 9))) >> 9, turn = ((way(i, i < 3 ? go : late) * (i < 3 ? 256 : clip(496 - i * 40 - flat * 2, 0, 256))) >> 8) + (bow >> i);
+    const int32_t far = FIRST_ >> i, turn = ((way(i, i < 3 ? go : late) * (i < 3 ? 256 : clip(706 - i * 75 - flat * 2, 0, 256))) >> 8) + (bow >> i);
     for (int32_t j = 0; j < n; j++) {
       const int32_t p = -(far * wave(a_[j])) >> 14, q = (far * wave(a_[j] + 16384)) >> 14;
       x_[j + n] = x_[j] + p, y_[j + n] = y_[j] + q, a_[j + n] = a_[j] + turn, x_[j] -= p, y_[j] -= q, a_[j] -= turn;
     }
   }
   memset(light_, 0, WIDE * H_ * sizeof(uint16_t));
-  const bool cutUp = k_[2] > 0;
-  const int32_t dash = 384 + (((256 - k_[2]) * (256 - k_[2]) * 13) >> 9), each = (ONE + ((push * dash) >> 11)) * (6144 + dash * 5) / (dash * 8);  // half of what is left of every sixteen LEDs, and the light of one thread, which grows a little as there is less of it
-  for (int32_t j = 0; j < MANY; j++) {  // a thread is one LED for every line it crosses, or for every column if it lies flatter than that, shared between two
-    const int32_t c = wave(a_[j] + 16384), z = wave(a_[j]);
-    const bool up = size(z) >= size(c);
-    const int32_t m = up ? z : c, thick = size(m), lean = (up ? c : z) * 16384 / m, along = up ? y_[j] : x_[j], side = up ? x_[j] : y_[j], reach = (HALF_ * thick) >> 14;
-    const int32_t first = most(0, (along - reach + 127) >> 8), last = least(up ? H_ - 1 : W_ - 1, (along + reach - 128) >> 8), full = each * 16384 / thick, pace = 4194304 / thick, start = first * 256 + 128 - along, wide = up ? W_ : H_;
-    if (last < first) continue;
-    int32_t f = (side - 128) * 256 + ((start * lean) >> 6), l = 1048576 + ((((x_[j] - 8192) * c + (y_[j] - 16384) * z) >> 14) * (m < 0 ? -1 : 1)) + ((start * pace) >> 8);  // how far along it is from where it passes closest to the middle of the panel, so that threads side by side are cut side by side
-    for (int32_t i = first; i <= last; i++, f += lean * 4, l += pace) {
-      const int32_t g = f >> 16, h = (f >> 11) & 31;
-      if (g < -1 || g >= wide) continue;
-      const int32_t lit = cutUp ? (full * clip(dash + 128 - size((l & (PERIOD - 1)) - 2048), 0, 256)) >> 8 : full, near = (lit * (32 - h)) >> 5, next = (lit * h) >> 5;
-      if (up) {
-        uint16_t* const o = light_ + i * WIDE + g + 1;
-        add(o[0], near), add(o[1], next);
-      } else {
-        uint16_t* const o = light_ + g * WIDE + i + 1;
-        if (g >= 0) add(o[0], near);
-        if (g < H_ - 1) add(o[WIDE], next);
-      }
+  cut_ = k_[2] > 0;
+  dash_ = 384 + (((256 - k_[2]) * (256 - k_[2]) * 13) >> 9);  // half of what is left of every sixteen LEDs
+  each_ = (ONE - ((near * 12) >> 9) + ((((flat * k_[1] * 3) >> 12) * dash_) >> 11)) * (6144 + dash_ * 5) / (dash_ * 8);  // the light of one thread, which grows a little as there is less of it, and gives a little up where knob 2 crowds the threads
+  const int32_t reach = HALF_ + near * 84, sx = (SIDE_X * near) >> 9, sy = (SIDE_Y * near) >> 9;  // the nearer the point, the longer the threads, so that the circles all but close
+  for (int32_t j = 0; j < MANY; j++) {
+    const int32_t c = wave(a_[j] + 16384), z = wave(a_[j]), x = x_[j] - 8192, y = y_[j] - 16384;
+    const int32_t to = (size(z) >= size(c) ? z : c) < 0 ? -1 : 1, foot = 1048576 + ((x * c + y * z) >> 14) * to;  // the dashes are counted from where a thread passes closest to the middle of the panel, so that threads side by side are cut side by side
+    if (!near) {
+      const int32_t p = (reach * c) >> 14, q = (reach * z) >> 14;
+      lay(x_[j] - p, y_[j] - q, foot - reach * to, x_[j] + p, y_[j] + q, foot + reach * to);
+      continue;
+    }
+    int32_t px = 0, py = 0, pm = 0, pt = 0, seen = 0;  // the last corner: where it is times m, m, how far along the thread, and which sides of the panel it is off, 16 for all of them
+    for (int32_t t = -reach;;) {  // a bent one is short straight pieces: every place w on it goes to w / (1 + s w), as complex numbers do it, which leaves the middle of the panel where it is and makes circles of lines
+      const int32_t X = (x + ((t * c) >> 14)) >> 2, Y = (y + ((t * z) >> 14)) >> 2, u = 4096 + ((sx * X - sy * Y) >> 10), v = (sx * Y + sy * X) >> 10, m = (u * u + v * v) >> 12;
+      const int32_t p = X * u + Y * v, q = Y * u - X * v, off = m < 819 ? 16 : (p < -2112 * m ? 1 : 0) | (p > 2112 * m ? 2 : 0) | (q < -4160 * m ? 4 : 0) | (q > 4160 * m ? 8 : 0);  // what comes too close to the place that goes to infinity is off the panel
+      if (pm && !(off & 16) && !(off & seen)) lay(8192 + px / pm * 4, 16384 + py / pm * 4, foot + pt * to, 8192 + p / m * 4, 16384 + q / m * 4, foot + t * to);
+      if (t >= reach) break;
+      px = p, py = q, pm = off & 16 ? 0 : m, seen = off, pt = t, t = least(reach, t + most(1024, m >> 1));
     }
   }
   for (int32_t v = 0; v < H_; v++) {
