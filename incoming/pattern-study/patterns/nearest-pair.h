@@ -44,7 +44,7 @@ constexpr float FROM[4] = {-1.0f, 0.0f, -1.0f, 0.1f}, TO[4] = {1.0f, 3.0f, 1.0f,
 
 float weftK = 0.0f, dotsK = 2.0f, fillK = 0.0f, tiltK = 0.1f;  // where the Lab opens them
 
-static int32_t x_[N], y_[N], thrown[N], who[PUSHES], vx[PUSHES], vy[PUSHES], ax[PUSHES], ay[PUSHES], k_[4], box[MOST * 4], live[N], pair[MOST * 2], to_[MOST], has[MOST];
+static int32_t x_[N], y_[N], thrown[N], who[PUSHES], vx[PUSHES], vy[PUSHES], ax[PUSHES], ay[PUSHES], k_[4], box[MOST * 4], live[N], pair[MOST * 2], to_[MOST], mid[MOST], has[MOST];
 static int32_t made, cut, rest_, turn_, hold, dots, loose, tick_, out_, want, lean, still, burst, hush;
 static uint32_t ink[512], dice;
 static uint8_t on_[W_ * H_];
@@ -109,7 +109,7 @@ void update(float dt, const InputFrame& input) {
     k_[i] = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), LOW_[i], HIGH_[i]);
   }
   if (input.btnPressed[0]) {
-    out_ = out_ ? 0 : 1, burst = 1;
+    out_ = out_ ? 0 : 1, burst = 1, hush = 3 * REST;  // half a second in which nothing is tied again, so that quick taps do not make the boxes blink
     for (int32_t i = 0; i < dots; i++) {
       const int32_t u = 2 * x_[i] - W_ + 1, v = 2 * y_[i] - H_ + 1, way = thrown[i] ? ((thrown[i] + 1) & 3) + 1 : 2 * size(u) > size(v) ? (u > 0 ? 1 : 3) : v > 0 ? 2 : 4;  // the edge it is nearest to, and one still in the air turns round
       thrown[i] = out_ || thrown[i] ? way : ((way + 1) & 3) + 1;
@@ -155,7 +155,7 @@ static void join() {  // the boxes that came apart are gone, and of what is left
   made = N;
   for (int32_t i = N; i < last; i++) if (!(has[i] & cut)) {  // a box none of them is in stays as it is
     const int32_t n = to_[i] = made++, a = pair[i * 2], b = pair[i * 2 + 1];
-    pair[n * 2] = a < N ? a : to_[a], pair[n * 2 + 1] = b < N ? b : to_[b], has[n] = has[i], span(n, pair[n * 2], pair[n * 2 + 1]);
+    pair[n * 2] = a < N ? a : to_[a], pair[n * 2 + 1] = b < N ? b : to_[b], has[n] = has[i], mid[n] = mid[i], span(n, pair[n * 2], pair[n * 2 + 1]);
   }
   for (int32_t i = made - 1; i >= 0; i--) if (!(held & has[i]) && (i >= N || i < dots)) live[left++] = i, held |= has[i];
   rest_ = REST + (most(0, k_[2]) >> (cut == ALL ? 0 : 2)), cut = 0, turn_ = 0;  // the fuller a box, the longer it holds
@@ -172,7 +172,7 @@ static void join() {  // the boxes that came apart are gone, and of what is left
       }
     }
     const int32_t n = made++, a = pair[n * 2] = live[one], b = pair[n * 2 + 1] = live[two];
-    has[n] = has[a] | has[b], span(n, a, b), live[two] = n, live[one] = live[left - 1];
+    has[n] = has[a] | has[b], span(n, a, b), mid[n] = (box[n * 4] + box[n * 4 + 1] + 1) >> 1, live[two] = n, live[one] = live[left - 1];
   }
 }
 
@@ -181,7 +181,8 @@ static inline int32_t under(int32_t a, int32_t b) { return a >= 0 ? a / b : -((b
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const bool fly = flung();
-  if (want != lean && !still) lean = want, still = REST;
+  const bool tipped = want != lean && !still;
+  if (tipped) lean = want, still = REST;
   int32_t len = 256, held = 0;
   while (len * len < 65536 + lean * lean) len++;
   const int32_t a = 65536 / len, b = (lean * 256) / len;  // the frame the boxes stand in is turned: this much of one LED across goes across in it, and this much goes down
@@ -193,10 +194,11 @@ void draw() {
   if (turn_ && !hold) hold = REST, cut = ALL, rest_ = 0;
   if (cut && !rest_ && (turn_ || (!fly && !(burst && hush)))) {
     join();
-    if (!fly && burst) burst = 0, hush = 2 * REST;  // and what a tap pulled apart is tied again once every dot has landed
+    if (!fly) burst = 0;  // and what a tap pulled apart is tied again once every dot has landed
   } else for (int32_t i = N; i < made; i++) span(i, pair[i * 2], pair[i * 2 + 1]);  // the boxes there are go along with what is in them
+  if (tipped) for (int32_t i = N; i < made; i++) mid[i] = (box[i * 4] + box[i * 4 + 1] + 1) >> 1;
   const int32_t spare = most(0, -k_[2]), few = (spare * (128 + spare)) / 192, out = few & 255, more = burst ? 0 : most(0, k_[2]), full = 1024 - more, fall = 176 - ((more * 60) >> 8);  // over a whole plane the light is spread thinner and falls less from one end to the other
-  const int32_t lies = 256 + k_[0];  // how much of every box K1 has lying, 512 for all of it
+  const int32_t lies = 256 + k_[0];  // how much of every box K1 has lying, 512 for all of it. Half way is the middle the box had when it was tied, and stays there while a dot pulls at its edges
   struct Strung { int32_t left, line, across, top, down, edge, gap; };
   static Strung strung[MOST];
   memset(on_, 255, sizeof on_);
@@ -206,7 +208,7 @@ void draw() {
     const int32_t* const o = box + i * 4;
     const int32_t w = o[1] - o[0] + 1, h = o[3] - o[2] + 1, area = (w * h) >> 6;
     const int32_t apart = burst || area >= 4096 ? 3 : area < 724 && lean < 80 ? 1 : 2;  // a thread every two, four or eight LEDs, never every two on the slant, and every eight after a tap
-    const int32_t line = o[0] + ((w * lies) >> 9);
+    const int32_t half = least(o[1] + 1, most(o[0], mid[i])), line = lies < 256 ? o[0] + (((half - o[0]) * lies) >> 8) : half + (((o[1] + 1 - half) * (lies - 256)) >> 8);
     strung[i] = {o[0], line, most(1, line - o[0]), o[2], h, 256 + (more << apart), 8 + apart + (few >> 8)};
     const int32_t l = o[0] * 32, r = o[1] * 32 + 31, t = o[2] * 32, m = o[3] * 32 + 31;
     const int32_t top = most(0, 64 + under(t * a - r * b, 65536)), low = least(H_ - 1, 65 + under(m * a - l * b, 65536));
