@@ -19,7 +19,7 @@ const TURN = [347, -426, 282, 177], WANDER = [125, 157, 190, 223], CLIMB = [98, 
 const SPAN = [0, 30000, 56000, 90000], WAYS = [1200, 4096, 7500, 13000], LAP = [256, 500, 760, 1024], MOST = 22;
 const ROUND = [39, 36, 9], FULL = [0, 256, 1240], LESS = [-250, 110, 1230]; // K4
 const INK = [0, 0, 0, 18, 20, 30, 96, 100, 112, 232, 230, 224, 255, 255, 250];
-const LOW = [-256, 256, 0, -256], HIGH = [512, 1024, 768, 256], FAST = [8, 8, 10, 6];
+const LOW = [-256, 256, 0, -256], HIGH = [512, 1024, 768, 256], FAST = [5, 4, 6, 4];
 const { min, max, abs } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const pick = (stops, at) => { const i = min(stops.length - 2, at >> 8); return stops[i] + (((stops[i + 1] - stops[i]) * (at - (i << 8))) >> 8); };
@@ -53,7 +53,7 @@ export function update(dt, input, params) {
   while (s.tick >= TICK) {
     s.tick -= TICK;
     for (let i = 0; i < 4; i++) { const d = want[i] - k[i]; k[i] += clip(((d / 6) | 0) || Math.sign(d), -FAST[i], FAST[i]); }
-    if (s.whip) { const d = min(240, (s.whip >> 5) + 1); s.whip = max(0, s.whip - d); s.axis = (s.axis + d * 32768) | 0; for (let b = 0; b < 4; b++) s.turn[b] = (s.turn[b] + (TURN[b] < 0 ? -d : d) * 65536) | 0; }
+    if (s.whip) { const d = min(200, (s.whip >> 5) + 1); s.whip = max(0, s.whip - d); s.axis = (s.axis + d * 32768) | 0; for (let b = 0; b < 4; b++) s.turn[b] = (s.turn[b] + (TURN[b] < 0 ? -d : d) * 65536) | 0; }
   }
   for (let b = 0; b < 4; b++) s.turn[b] = (s.turn[b] + TURN[b] * us) | 0, s.wander[b] = (s.wander[b] + WANDER[b] * us) | 0, s.climb[b] = (s.climb[b] + CLIMB[b] * us) | 0;
   s.scan = (s.scan + SCAN * us) | 0, s.axis = (s.axis + AXIS * us) | 0;

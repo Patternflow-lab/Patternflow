@@ -23,7 +23,7 @@ constexpr int32_t TURN[4] = {347, -426, 282, 177}, WANDER[4] = {125, 157, 190, 2
 constexpr int32_t SPAN[4] = {0, 30000, 56000, 90000}, WAYS[4] = {1200, 4096, 7500, 13000}, LAP[4] = {256, 500, 760, 1024}, MOST = 22;
 constexpr int32_t ROUND_[3] = {39, 36, 9}, FULL_[3] = {0, 256, 1240}, LESS[3] = {-250, 110, 1230};
 constexpr int32_t INK[15] = {0, 0, 0, 18, 20, 30, 96, 100, 112, 232, 230, 224, 255, 255, 250};
-constexpr int32_t LOW_[4] = {-256, 256, 0, -256}, HIGH_[4] = {512, 1024, 768, 256}, FAST[4] = {8, 8, 10, 6};
+constexpr int32_t LOW_[4] = {-256, 256, 0, -256}, HIGH_[4] = {512, 1024, 768, 256}, FAST[4] = {5, 4, 6, 4};
 
 float spanK = 0.0f, waysK = 2.0f, lapK = 0.0f, grainK = 0.06f;  // where the Lab opens them
 
@@ -85,7 +85,7 @@ void update(float dt, const InputFrame& input) {
     tick_ -= TICK;
     for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d / 6; k_[i] += clip(e ? e : d > 0 ? 1 : d < 0 ? -1 : 0, -FAST[i], FAST[i]); }
     if (whip_) {
-      const int32_t d = least(240, (whip_ >> 5) + 1);
+      const int32_t d = least(200, (whip_ >> 5) + 1);
       whip_ = most(0, whip_ - d), axis_ += (uint32_t)(d * 32768);
       for (int32_t b = 0; b < 4; b++) turn_[b] += (uint32_t)((TURN[b] < 0 ? -d : d) * 65536);
     }
