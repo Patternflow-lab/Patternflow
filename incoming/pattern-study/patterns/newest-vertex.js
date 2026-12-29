@@ -12,7 +12,7 @@
 // @knobs Crack=-1..1, Reach=0..4, Cut=-1..1, Face=-1..1
 // Knob 1: the crack itself, from a knot at the far left, through a ring that opens past the panel and a single line, to a net of them at the far right
 // Knob 2: how far off the crack a triangle still gets cut, from a handful of planes to hundreds of splinters
-// Knob 3: how it is cut. At the far left the crack heals and it is everything else that is cut, into neat rows. Then the cuts fall off the middle, and at the far right the pieces are drawn out into shards
+// Knob 3: where it is cut, from neat rows at the far left, where the crack heals and everything else is cut, through cuts a little off the middle, to pieces drawn out into shards at the far right
 // Knob 4: what a triangle is made of, from its three sides alone, wires that thicken until it is full, to stripes that crowd closer
 // Buttons: K1 tap sends a crack out to either side of the one that is there, and the panel is cut up and closes again behind them
 //
