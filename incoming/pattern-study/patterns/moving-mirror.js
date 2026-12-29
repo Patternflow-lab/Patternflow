@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Hang=-1..1, Swing=0..6, Glass=-1..1, Slow=-1..2
 // Buttons: K1 tap brings the mirror to a stop and sends it swinging the other way about, and the light has to fall into step again
-// Knob 1: where the mirror hangs, from close by the left wall to past the right one, where a single room is left
+// Knob 1: where the mirror hangs, from past the left wall, where the light is quick to turn and weaves a net of five beams, to past the right one, where a single beam has all the room
 // Knob 2: how hard the mirror swings, from hardly at all, a still weave, to so hard that the light is swept into bundles of fine ribbons
 // Knob 3: the glass in front of the rooms, from one that slows the light in the middle and rounds the beams into cells to one so thick that every beam sags into a bow
 // Knob 4: how slow the light is, from quick zigzags lying down to ribbons that stand nearly upright
@@ -20,7 +20,7 @@
 const W = 64, H = 128, STEP = 33333, TURN = 1048576, PLACES = 512; // thirty steps a second, two swings of the mirror, and how many places of them are worked out
 const KEPT = 130, HASTE = 400, EVEN = 1066, WAKE = 200; // what a trip costs the light, 256 for half of it, the most it costs while a hand is moving the mirror, how much light there is on the whole, and how much of its waves a trip leaves as they were, 256 for all
 const BLUR = 40, THIN = 220, HURRY = 2200; // how far a wave may be moved in a step before it is blurred, 1024 to one, how sharp it has to be to be drawn whole, and how far the picture may carry it in a step, 65536 to one
-const HANG = [4096, 8192, 10752, 14336, 19200], KEEP = [5460, 8192, 10752, 14080, 17920], ROAM = 1500; // K1's stops, how far from the left wall the mirror hangs, 256 to an LED, how wide a room its swing keeps time with, and how far it drifts
+const HANG = [-2816, 0, 4096, 7424, 10752, 12544, 14336, 16768, 19200], KEEP = [3840, 4096, 6144, 7424, 10752, 12416, 14080, 16000, 17920], ROAM = 1500; // K1's stops, how far from the left wall the mirror hangs, 256 to an LED, how wide a room its swing keeps time with, and how far it drifts
 const PUSH = [1200, 5400, 6200, 7000, 8000, 9400, 11000], LONG = [24576, 14336, 11776, 10240, 8704, 6656, 4096], WIDE = [0, 0, 0, 3000, 6000, 9400, 12800], OCTAVE = 11000; // K2's, how fast it swings, 16384 for the light itself, how long the light's own wave is, 256 to an LED, how much of the swing is the one half as fast, 16384 for all of it, and how much of it comes by itself
 const ARCH = [400, 170, 60, 40, 30, 0, 0, 0, -280], RIPPLE = [0, 130, 50, 30, 0], SAG = [0, 0, 0, 0, 0, 480, 700, 920, 1150], BREATH = 70; // K3's, how much slower the light is in the middle of the panel and in two places, 256 for as much as lets it stand still, how much later the middle is than the sides, 1024 for as long as light takes across two thirds of the panel, and how much of the first comes and goes by itself
 const SLOW = [115, 180, 256, 360, 530, 820, 1300], RUN = [126, 158, 184, 200, 212, 224, 236], ROUND = [1130, 744]; // K4's, how many rows down the light takes to go so far across, 256 for one to one, how far the picture goes in a step, 256 to a row, and how fast the two slow turns go that everything drifts by, 1048576 to a turn
@@ -59,8 +59,8 @@ const apart = (a) => abs(((a + 32768) & 65535) - 32768); // how far round a wave
 const between = (t, y) => { const z = y >> 11, v = t[z]; return v + (((t[(z + 1) & 511] - v) * (y & 2047)) >> 11); };
 function lay(s) { // the light in the two rooms a step on, from what it was a trip before and where the mirror was when it met it
   const { k, sine, sway, haste, go, gain, next, raw, lamp, edge } = s;
-  const c = pick(HANG, k[0] + 256, 7) + ((((sine[(s.slow[1] >> 11) & 511] * ROAM) >> 14) * (256 - abs(k[0]))) >> 8);
-  const per = pick(KEEP, k[0] + 256, 7) * 2, turn = s.turn = (134217728 / per) | 0; // how far light gets in a swing, 256 to an LED, and how much of two swings an LED is
+  const c = pick(HANG, k[0] + 256, 6) + ((((sine[(s.slow[1] >> 11) & 511] * ROAM) >> 14) * (256 - abs(k[0]))) >> 8);
+  const per = pick(KEEP, k[0] + 256, 6) * 2, turn = s.turn = (134217728 / per) | 0; // how far light gets in a swing, 256 to an LED, and how much of two swings an LED is
   const hard = pick(PUSH, k[1], 8), push = ((hard + ((sine[(s.slow[0] >> 11) & 511] * (hard >> 2)) >> 14)) * s.flip) >> 8, far = (push * 10430) >> 10; // how fast it swings at most, and how far, in turns
   const wide = max(pick(WIDE, k[1], 8), (sine[((s.slow[0] + s.slow[1]) >> 12) & 511] * OCTAVE) >> 14), lean = (s.slow[1] >> 10) & 511;
   for (let i = 0; i < PLACES; i++) { // where the mirror is over two swings, and how fast, 16384 for the most it may
@@ -97,18 +97,19 @@ function lay(s) { // the light in the two rooms a step on, from what it was a tr
         }
         raw[j] = min(2047, i >> 3), edge[j] = fine(((long * 5) / (r + 1)) | 0), next[j] = (((h >> 4) * many) >> 8) & 65535;
       }
-      let run = 0, last = edge[511];
+      const h = max(1, half), g = (h + 1) >> 1;
+      let run = 0;
       for (let j = -half; j < half; j++) run += raw[j & 511];
-      for (let j = 0; j < PLACES; j++) { // as wide as an LED, so that a thin beam stays whole, and turned by hand the waves run faster than an eye can follow and are drawn the more blurred the faster they are
-        run += raw[(j + half) & 511], lamp[j] = (run / (2 * half + 1)) | 0, run -= raw[(j - half) & 511];
+      for (let j = 0; j < PLACES; j++) run += raw[(j + half) & 511], lamp[j] = (run / (2 * half + 1)) | 0, run -= raw[(j - half) & 511]; // as wide as an LED, so that a thin beam stays whole
+      for (let j = 0; j < PLACES; j++) { // turned by hand the waves run faster than an eye can follow and are drawn the more blurred the faster they are
         const v = next[j], d = (apart(v - phase[j] - moved) + apart(next[(j + slip) & 511] - v) + drift) >> 6, o = pace[j], z = pace[j] = min(255, o + ((d - o) >> (d > o ? 1 : 3)) + (d > o ? 1 : 0));
-        const e = edge[j], w = min(e, last, edge[(j + 1) & 511]);
-        phase[j] = v, last = e, edge[j] = z > BLUR ? ((min(w, 48) * BLUR) / z) | 0 : w;
+        const w = min(edge[j], edge[(j - g) & 511], edge[(j + g) & 511], edge[(j - h) & 511], edge[(j + h) & 511]);
+        phase[j] = v, raw[j] = z > BLUR ? ((min(w, 48) * BLUR) / z) | 0 : w;
       }
       const t = s.at - ((BACK[side] * turn) >> 8), u = s.wave - ((BACK[side] * grain) >> 8) - (side ? back : 0) - 16384;
       for (let j = 0; j < LINE; j++) { // how bright it is, by when it would cross the middle
         const a = ((t + ((j * turn) >> 1)) >> 11) & 511, v = 16384 - apart(u + ((j * grain) >> 1) + phase[a]);
-        line[j] = (clip(16 + ((v * edge[a]) >> 14), 0, 32) * lamp[a]) >> 6;
+        line[j] = (clip(16 + ((v * raw[a]) >> 14), 0, 32) * lamp[a]) >> 6;
       }
     }
   }

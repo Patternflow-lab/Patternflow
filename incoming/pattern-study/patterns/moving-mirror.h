@@ -37,7 +37,7 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, STEP = 33333, TURN = 1048576, PLACES = 512;  // thirty steps a second, two swings of the mirror, and how many places of them are worked out
 constexpr int32_t KEPT = 130, HASTE = 400, EVEN = 1066, WAKE = 200;  // what a trip costs the light, 256 for half of it, the most it costs while a hand is moving the mirror, how much light there is on the whole, and how much of its waves a trip leaves as they were, 256 for all
 constexpr int32_t BLUR = 40, THIN = 220, HURRY = 2200;  // how far a wave may be moved in a step before it is blurred, 1024 to one, how sharp it has to be to be drawn whole, and how far the picture may carry it in a step, 65536 to one
-constexpr int32_t HANG[5] = {4096, 8192, 10752, 14336, 19200}, KEEP[5] = {5460, 8192, 10752, 14080, 17920}, ROAM = 1500;  // K1's stops, how far from the left wall the mirror hangs, 256 to an LED, how wide a room its swing keeps time with, and how far it drifts
+constexpr int32_t HANG[9] = {-2816, 0, 4096, 7424, 10752, 12544, 14336, 16768, 19200}, KEEP[9] = {3840, 4096, 6144, 7424, 10752, 12416, 14080, 16000, 17920}, ROAM = 1500;  // K1's stops, how far from the left wall the mirror hangs, 256 to an LED, how wide a room its swing keeps time with, and how far it drifts
 constexpr int32_t PUSH[7] = {1200, 5400, 6200, 7000, 8000, 9400, 11000}, LONG[7] = {24576, 14336, 11776, 10240, 8704, 6656, 4096}, WIDE[7] = {0, 0, 0, 3000, 6000, 9400, 12800}, OCTAVE = 11000;  // K2's, how fast it swings, 16384 for the light itself, how long the light's own wave is, 256 to an LED, how much of the swing is the one half as fast, 16384 for all of it, and how much of it comes by itself
 constexpr int32_t ARCH[9] = {400, 170, 60, 40, 30, 0, 0, 0, -280}, RIPPLE[5] = {0, 130, 50, 30, 0}, SAG[9] = {0, 0, 0, 0, 0, 480, 700, 920, 1150}, BREATH = 70;  // K3's, how much slower the light is in the middle of the panel and in two places, 256 for as much as lets it stand still, how much later the middle is than the sides, 1024 for as long as light takes across two thirds of the panel, and how much of the first comes and goes by itself
 constexpr int32_t SLOW[7] = {115, 180, 256, 360, 530, 820, 1300}, RUN[7] = {126, 158, 184, 200, 212, 224, 236}, ROUND[2] = {1130, 744};  // K4's, how many rows down the light takes to go so far across, 256 for one to one, how far the picture goes in a step, 256 to a row, and how fast the two slow turns go that everything drifts by, 1048576 to a turn
@@ -104,8 +104,8 @@ template <typename T> static inline int32_t between(const T* t, int32_t y) { con
 
 // The light in the two rooms a step on, from what it was a trip before and where the mirror was when it met it
 static void lay() {
-  const int32_t c = pick(HANG, k_[0] + 256, 7) + ((((sine[(slow_[1] >> 11) & 511] * ROAM) >> 14) * (256 - size(k_[0]))) >> 8);
-  const int32_t per = pick(KEEP, k_[0] + 256, 7) * 2, turn = turn_ = 134217728 / per;  // how far light gets in a swing, 256 to an LED, and how much of two swings an LED is
+  const int32_t c = pick(HANG, k_[0] + 256, 6) + ((((sine[(slow_[1] >> 11) & 511] * ROAM) >> 14) * (256 - size(k_[0]))) >> 8);
+  const int32_t per = pick(KEEP, k_[0] + 256, 6) * 2, turn = turn_ = 134217728 / per;  // how far light gets in a swing, 256 to an LED, and how much of two swings an LED is
   const int32_t hard = pick(PUSH, k_[1], 8), push = ((hard + ((sine[(slow_[0] >> 11) & 511] * (hard >> 2)) >> 14)) * flip) >> 8, far = (push * 10430) >> 10;  // how fast it swings at most, and how far, in turns
   const int32_t wide = most(pick(WIDE, k_[1], 8), (sine[((slow_[0] + slow_[1]) >> 12) & 511] * OCTAVE) >> 14), lean = (slow_[1] >> 10) & 511;
   for (int32_t i = 0; i < PLACES; i++) {  // where the mirror is over two swings, and how fast, 16384 for the most it may
@@ -142,18 +142,19 @@ static void lay() {
         }
         raw[j] = (uint16_t)least(2047, i >> 3), edge[j] = (uint16_t)fine(wave * 5 / (r + 1)), next_[j] = (uint16_t)(((h >> 4) * many) >> 8);
       }
-      int32_t run = 0, last = edge[511];
+      const int32_t h = most(1, half), g = (h + 1) >> 1;
+      int32_t run = 0;
       for (int32_t j = -half; j < half; j++) run += raw[j & 511];
-      for (int32_t j = 0; j < PLACES; j++) {  // as wide as an LED, so that a thin beam stays whole, and turned by hand the waves run faster than an eye can follow and are drawn the more blurred the faster they are
-        run += raw[(j + half) & 511], lamp[j] = (uint16_t)(run / (2 * half + 1)), run -= raw[(j - half) & 511];
+      for (int32_t j = 0; j < PLACES; j++) run += raw[(j + half) & 511], lamp[j] = (uint16_t)(run / (2 * half + 1)), run -= raw[(j - half) & 511];  // as wide as an LED, so that a thin beam stays whole
+      for (int32_t j = 0; j < PLACES; j++) {  // turned by hand the waves run faster than an eye can follow and are drawn the more blurred the faster they are
         const int32_t v = next_[j], d = (apart(v - phase[to][j] - moved) + apart(next_[(j + slip) & 511] - v) + drift) >> 6, o = pace[to][j], z = least(255, o + ((d - o) >> (d > o ? 1 : 3)) + (d > o ? 1 : 0));
-        const int32_t e = edge[j], w = least(e, least(last, edge[(j + 1) & 511]));
-        phase[to][j] = (uint16_t)v, pace[to][j] = (uint8_t)z, last = e, edge[j] = (uint16_t)(z > BLUR ? least(w, 48) * BLUR / z : w);
+        const int32_t w = least(edge[j], least(least(edge[(j - g) & 511], edge[(j + g) & 511]), least(edge[(j - h) & 511], edge[(j + h) & 511])));
+        phase[to][j] = (uint16_t)v, pace[to][j] = (uint8_t)z, raw[j] = (uint16_t)(z > BLUR ? least(w, 48) * BLUR / z : w);
       }
       const int32_t t = at_ - ((BACK[side] * turn) >> 8), u = wave_ - ((BACK[side] * grain) >> 8) - (side ? back : 0) - 16384;
       for (int32_t j = 0; j < LINE; j++) {  // how bright it is, by when it would cross the middle
         const int32_t a = ((t + ((j * turn) >> 1)) >> 11) & 511, v = 16384 - apart(u + ((j * grain) >> 1) + phase[to][a]);
-        line[to][j] = (uint16_t)((clip(16 + ((v * edge[a]) >> 14), 0, 32) * lamp[a]) >> 6);
+        line[to][j] = (uint16_t)((clip(16 + ((v * raw[a]) >> 14), 0, 32) * lamp[a]) >> 6);
       }
     }
   }
