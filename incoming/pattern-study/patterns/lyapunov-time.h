@@ -10,7 +10,7 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Every frame plays each of the 128 lines again from when they were alike,
-// which is some 900 meetings, and 3000 at the most with the knobs turned up.
+// which is some 800 meetings, 1000 with the knobs turned up, and 2700 at the most.
 // Before a meeting each of the five gaps takes a 32-bit division, and a second
 // one where it may be the next to close. After that a line is three spans of
 // light, and an LED in one takes a multiplication and a look in a table.
