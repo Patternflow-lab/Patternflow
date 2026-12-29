@@ -36,22 +36,22 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = W_ * H_, DIAG = W_ + H_ - 1, STEP = 16667, FULL_ = 120, PAD = 8, PRE = 48;  // sixty steps a second, how far a light can be on or off, and how many steps are run before the first frame
+constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = W_ * H_, DIAG = W_ + H_ - 1, HW = W_ >> 1, HH = H_ >> 1, HD = HW + HH - 1, STEP = 16667, FULL_ = 120, PAD = 8, PRE = 48, SPAN = 190;  // sixty steps a second, how far a light can be on or off, how many steps are run before the first frame, and how far the fall is kept either side of the middle
 constexpr int32_t RATE = 90, SPIN = 100, BREATH = 300;  // how far a light goes in a step toward what it is told, of 2048 for all the way, and how far the fall turns in a step and how far it breathes, 65536 to a turn
 constexpr int32_t LAYS[3] = {-256, 0, 256};  // K1's stops, bars one way, dots, bars the other
 constexpr int32_t SWELL[6] = {0, 650, 1500, 5000, 2600, 2600}, FOLD[6] = {50, 50, 50, 50, 150, 300}, HEAVE[6] = {900, 480, 340, 160, 160, 160};  // K2's, how far the fall goes from the middle to either side, 1024 for as much as one well of the screen, how many turns of it lie across 64 LEDs, of 256, and how far all of it rises and sinks
-constexpr int32_t PITCH[5] = {1536, 2048, 2560, 3072, 4096}, NEAR_ = 44, WIDE_ = 75;  // K3's, how many LEDs the screen takes to come round, 256 to an LED, and the two reaches of a light's hearing, of 256 of those: the near one across and down, the wide one along the diagonals
-constexpr int32_t HEAR[5] = {0, 260, 520, 760, 900}, GRID[5] = {1000, 800, 610, 330, 40};  // K4's, how much a light makes of what it hears and how deep the wells of the screen are
+constexpr int32_t PITCH[5] = {2048, 2560, 3072, 3584, 4096}, WIDE_ = 60;  // K3's, how many LEDs the screen takes to come round, 256 to an LED, and how far along the diagonals a light hears, of 512 of those
+constexpr int32_t HEAR[5] = {0, 231, 462, 676, 800}, GRID[5] = {1000, 800, 610, 330, 40};  // K4's, how much a light makes of what it hears and how deep the wells of the screen are
 constexpr int32_t INK[15] = {190, 252, 255, 80, 232, 255, 0, 165, 255, 0, 100, 220, 0, 65, 175};  // the colour of a light, from where the least is asked to where the most is
-constexpr int32_t LOW_[4] = {-256, 0, -256, -512}, HIGH_[4] = {256, 1280, 768, 512}, FAST[4] = {10, 16, 10, 12};
+constexpr int32_t LOW_[4] = {-256, 0, 0, -512}, HIGH_[4] = {256, 1280, 1024, 512}, FAST[4] = {10, 16, 10, 12};
 
 float layK = 0.0f, fallK = 2.0f, pitchK = 0.0f, hearK = 0.06f;  // where the Lab opens them
 
-static int8_t u_[N_], ha[N_], hi[N_], near_[H_];
-static uint8_t ink[96][3];
-static int32_t sine[256], lev[16], ln[H_ + 2 * PAD], px[DIAG], py[DIAG], k_[4], now_[5];
+static int8_t u_[N_], lo[HW * HH];
+static uint8_t tint[N_], shade[96 * 16 * 3], tt[2 * SPAN + 1];
+static int32_t sine[256], ln[HH + 2 * PAD], raw[HW], rows[3 * W_], px[DIAG], py[DIAG], ax[W_], by_[H_], ft[2 * SPAN + 1], k_[4];
 static int32_t us_ = 0, turn_ = 0, breath_ = 0, side_ = 256, goal_ = 256;
-static bool first = true, ask = false;
+static bool first = true, ask = false, odd = false;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
 static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -71,55 +71,70 @@ void setup() {
     const int64_t u = (x * 16772163 - y * 411733) >> 24;
     y = (y * 16772163 + x * 411733) >> 24, x = u;
   }
-  for (int32_t t = 0; t < 96; t++) {  // the colour by how much is asked
+  for (int32_t t = 0; t < 96; t++) {  // the colour by how much is asked, and how much of it shows by how far the light is on
     const int32_t at = t * 1024 / 95, j = at >> 8 < 3 ? at >> 8 : 3, f = at - (j << 8);
-    for (int32_t z = 0; z < 3; z++) ink[t][z] = (uint8_t)((INK[j * 3 + z] * (256 - f) + INK[j * 3 + 3 + z] * f) >> 8);
+    for (int32_t v = 0; v < 16; v++) for (int32_t z = 0; z < 3; z++) shade[(t * 16 + v) * 3 + z] = (uint8_t)((((INK[j * 3 + z] * (256 - f) + INK[j * 3 + 3 + z] * f) >> 8) * (v * (30 - v) * 256 / 225)) >> 8);
   }
-  for (int32_t v = 0; v < 16; v++) lev[v] = v * (30 - v) * 256 / 225;  // and how much of it shows by how far the light is on
   for (int32_t i = 0; i < 4; i++) k_[i] = 0;
-  for (int32_t i = 0; i < 5; i++) now_[i] = 0;
-  us_ = 0, breath_ = 0, side_ = 256, goal_ = 256, first = true, ask = false;
+  memset(tint, 0, sizeof tint);
+  memset(lo, 0, sizeof lo);
+  us_ = 0, breath_ = 0, side_ = 256, goal_ = 256, first = true, ask = false, odd = false;
   uint32_t r = esp_random();
   for (int32_t p = 0; p < N_; p++) r = r * 1664525u + 1013904223u, u_[p] = (int8_t)((int32_t)(r >> 24) - 128);  // every light starts somewhere of its own
   turn_ = (int32_t)(esp_random() >> 16);  // and the fall starts turned any way
 }
 
-// The mean along one line of `len` LEDs of `src`, over `r` 256ths of a step to either side, with the ends mirrored
-static void box(const int8_t* src, int32_t at, int32_t stride, int32_t len, int32_t r, int8_t* dst, int32_t to, int32_t by) {
+// The mean along one diagonal of `len` places of the coarse copy, over `r` 256ths of a step to either side, with the ends mirrored
+static void box(int32_t at, int32_t stride, int32_t len, int32_t r) {
   const int32_t n = r >> 8, f = r & 255, den = 256 * (2 * n + 1) + 2 * f, rec = (16777216 + (den >> 1)) / den;
-  for (int32_t j = 0, p = at; j < len; j++, p += stride) ln[PAD + j] = src[p];
+  for (int32_t j = 0, p = at; j < len; j++, p += stride) ln[PAD + j] = lo[p];
   for (int32_t j = 1; j <= n + 1; j++) ln[PAD - j] = ln[PAD + (j < len ? j : len) - 1], ln[PAD + len - 1 + j] = ln[PAD + (len > j ? len - j : 0)];
   int32_t sum = 0;
   for (int32_t d = -n; d <= n; d++) sum += ln[PAD + d];
-  for (int32_t j = 0; j < len; j++, to += by) {
-    dst[to] = (int8_t)(((sum + (((ln[PAD + j - n - 1] + ln[PAD + j + n + 1]) * f) >> 8)) * rec + 32768) >> 16);
+  for (int32_t j = 0; j < len; j++, at += stride) {
+    lo[at] = (int8_t)(((sum + (((ln[PAD + j - n - 1] + ln[PAD + j + n + 1]) * f) >> 8)) * rec + 32768) >> 16);
     sum += ln[PAD + j + n + 1] - ln[PAD + j - n];
   }
 }
-// How much light is asked for at an LED, 1024 for as much as one well of the screen holds back
-static inline int32_t fall(int32_t x, int32_t y) {
-  return now_[0] + ((wave(((((2 * x - 63) * now_[2] + (2 * y - 127) * now_[3]) >> 9) * now_[4]) >> 4) * now_[1]) >> 14);
+// One row of the panel, every light added to the one on its left and the one on its right
+static void three(int32_t y, int32_t to) {
+  const int8_t* const v = u_ + y * W_;
+  int32_t* const o = rows + to;
+  o[0] = 2 * v[0] + v[1], o[W_ - 1] = v[W_ - 2] + 2 * v[W_ - 1];
+  for (int32_t x = 1; x < W_ - 1; x++) o[x] = v[x - 1] + v[x] + v[x + 1];
 }
 static void step(const int32_t* want) {
   for (int32_t i = 0; i < 4; i++) { const int32_t d = want[i] - k_[i], e = d / 8; k_[i] += clip(e ? e : d > 0 ? 1 : d < 0 ? -1 : 0, -FAST[i], FAST[i]); }
   if (ask) { ask = false; if (side_ == goal_) goal_ = -goal_; }
   if (side_ != goal_) side_ += side_ < goal_ ? 8 : -8;
   turn_ = (turn_ + SPIN) & 65535, breath_ = (breath_ + BREATH) & 65535;
-  const int32_t lay = pick(LAYS, k_[0] + 256, 8), L = pick(PITCH, k_[2] + 256, 8), hear = pick(HEAR, k_[3] + 512, 8), grid = pick(GRID, k_[3] + 512, 8);
-  const int32_t up = lay < 0 ? 256 + lay : 256, down = lay > 0 ? 256 - lay : 256, K = 16777216 / L, ra = (L * NEAR_) >> 8, ri = (L * WIDE_) >> 8;
+  const int32_t lay = pick(LAYS, k_[0] + 256, 8), L = pick(PITCH, k_[2], 8), hear = pick(HEAR, k_[3] + 512, 8), grid = pick(GRID, k_[3] + 512, 8);
+  const int32_t up = lay < 0 ? 256 + lay : 256, down = lay > 0 ? 256 - lay : 256, K = 16777216 / L, reach = (L * WIDE_) >> 9;
   for (int32_t i = 0; i < DIAG; i++) px[i] = -((((wave(16384 + (i - 96) * K) * grid) >> 14) * up) >> 8), py[i] = -((((wave(16384 + (i - 95) * K) * grid) >> 14) * down) >> 8);  // the wells of the screen, along one diagonal and along the other
-  now_[0] = (((wave(breath_) * pick(HEAVE, k_[1], 8)) >> 14) * side_) >> 8, now_[1] = (pick(SWELL, k_[1], 8) * side_) >> 8, now_[2] = wave(turn_ + 16384), now_[3] = wave(turn_), now_[4] = pick(FOLD, k_[1], 8);
-  if (hear) {
-    for (int32_t y = 0; y < H_; y++) box(u_, y * W_, 1, W_, ra, ha, y * W_, 1);  // the near reach across, and it goes down further on
-    for (int32_t c = 0; c < DIAG; c++) { const int32_t x = c < H_ ? 0 : c - H_ + 1, at = (c - x) * W_ + x; box(u_, at, 1 - W_, (c < W_ ? c : W_ - 1) - x + 1, ri, hi, at, 1 - W_); }  // the wide reach up one diagonal
-    for (int32_t c = 0; c < DIAG; c++) { const int32_t x = c < H_ ? 0 : c - H_ + 1, y = c < H_ ? H_ - 1 - c : 0, at = y * W_ + x; box(hi, at, W_ + 1, least(W_ - x, H_ - y), ri, hi, at, W_ + 1); }  // and down the other
-  }
-  for (int32_t x = 0; x < W_; x++) {
-    if (hear) box(ha, x, W_, H_, ra, near_, 0, 1);
-    for (int32_t y = 0, p = x; y < H_; y++, p += W_) {  // what is heard, what is asked, and the screen
-      const int32_t d = (hear ? ((near_[y] - hi[p]) * hear) >> 5 : 0) + fall(x, y) + px[x + y] + py[x - y + 127];
-      u_[p] = (int8_t)clip(u_[p] + d * RATE / 2048, -FULL_, FULL_);
+  const int32_t all = (((wave(breath_) * pick(HEAVE, k_[1], 8)) >> 14) * side_) >> 8, swell = (pick(SWELL, k_[1], 8) * side_) >> 8, fold = pick(FOLD, k_[1], 8), cs = wave(turn_ + 16384), sn = wave(turn_);
+  for (int32_t x = 0; x < W_; x++) ax[x] = (2 * x - 63) * cs;
+  for (int32_t y = 0; y < H_; y++) by_[y] = (2 * y - 127) * sn + (SPAN << 14);
+  for (int32_t i = 0; i <= 2 * SPAN; i++) ft[i] = all + ((wave((i - SPAN) * 2 * fold) * swell) >> 14), tt[i] = (uint8_t)clip((ft[i] + 1536) >> 5, 0, 95);  // how much light is asked for along the fall, 1024 for as much as one well holds back, and the colour that goes with it
+  odd = !odd;
+  if (hear && odd) {  // the wide reach, on a copy with a quarter of the lights, and every other step is often enough for it
+    for (int32_t y = 0; y < HH; y++) {
+      const int8_t* v = u_ + y * 2 * W_;
+      for (int32_t x = 0; x < HW; x++, v += 2) raw[x] = v[0] + v[1] + v[W_] + v[W_ + 1];
+      for (int32_t x = 0; x < HW; x++) lo[y * HW + x] = (int8_t)((raw[x ? x - 1 : 0] + 2 * raw[x] + raw[x < HW - 1 ? x + 1 : HW - 1] + 8) >> 4);
     }
+    for (int32_t c = 0; c < HD; c++) { const int32_t x = c < HH ? 0 : c - HH + 1; box((c - x) * HW + x, 1 - HW, (c < HW ? c : HW - 1) - x + 1, reach); }  // up one diagonal
+    for (int32_t c = 0; c < HD; c++) { const int32_t x = c < HH ? 0 : c - HH + 1, y = c < HH ? HH - 1 - c : 0; box(y * HW + x, HW + 1, least(HW - x, HH - y), reach); }  // and down the other
+  }
+  three(0, 0);
+  for (int32_t y = 0, p = 0, a = 0, c = 0; y < H_; y++) {  // the near reach is the eight round a light and itself, as they stood before this step
+    const int32_t b = y < H_ - 1 ? (a == c ? W_ : 3 * W_ - a - c) : c, e = by_[y];
+    const int8_t* const q = lo + (y >> 1) * HW;
+    if (y < H_ - 1) three(y + 1, b);
+    for (int32_t x = 0; x < W_; x++, p++) {
+      const int32_t i = (ax[x] + e) >> 14, d = (hear ? ((rows[a + x] + rows[c + x] + rows[b + x] - 9 * q[x >> 1]) * hear) >> 8 : 0) + ft[i] + px[x + y] + py[x - y + 127];
+      u_[p] = (int8_t)clip(u_[p] + ((d * RATE + 1024) >> 11), -FULL_, FULL_), tint[p] = tt[i];
+    }
+    a = c, c = b;
   }
 }
 
@@ -141,9 +156,8 @@ void update(float dt, const InputFrame& input) {
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   for (int32_t y = 0, p = 0; y < H_; y++) for (int32_t x = 0; x < W_; x++, p++) {
-    const uint8_t* const c = ink[clip((fall(x, y) + 1536) >> 5, 0, 95)];
-    const int32_t v = lev[clip((u_[p] + FULL_) >> 4, 0, 15)];
-    PFCanvas::setPixel(x, y, (uint8_t)((c[0] * v) >> 8), (uint8_t)((c[1] * v) >> 8), (uint8_t)((c[2] * v) >> 8));
+    const uint8_t* const c = shade + (tint[p] * 16 + ((u_[p] + FULL_) >> 4)) * 3;
+    PFCanvas::setPixel(x, y, c[0], c[1], c[2]);
   }
   PFCanvas::present();
 }

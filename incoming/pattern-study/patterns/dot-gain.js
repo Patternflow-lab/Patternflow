@@ -10,79 +10,92 @@
 // Card:    maze-break
 // ===============================
 // @matrix 64x128
-// @knobs Lay=-1..1, Fall=0..5, Pitch=-1..3, Hear=-2..2
+// @knobs Lay=-1..1, Fall=0..5, Pitch=0..4, Hear=-2..2
 // Buttons: K1 tap turns the fall over in a second, so that the thin side is the thick one
 //
 // Knob 1: which way the screen lies. All the way down it is ruled in bars that run down to the right, in the middle it is dots that may join either way, and all the way up the bars run down to the left
 // Knob 2: how steeply the light falls across the panel. All the way down it does not fall at all and the whole panel breathes from dots to a field at once, at the opening one side is thin and the other thick, a turn further the two are cut apart with a narrow run of dots between them, and all the way up the fall folds over into bands
-// Knob 3: how far it is from one dot to the next. All the way down that is three LEDs across and three down, at the opening four, and all the way up eight
+// Knob 3: how far it is from one dot to the next. All the way down, where it opens, that is four LEDs across and four down, and all the way up it is eight and the dots are the size of a fingertip
 // Knob 4: how much a light makes of its neighbours. All the way down it hears nothing and the screen is clean diamonds that grow until their corners touch, at the opening the dots hear enough to join into bars, and all the way up they have forgotten the screen and wander as one maze
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
-const W = 64, H = 128, N = W * H, DIAG = W + H - 1, STEP = 16667, FULL = 120, PAD = 8, PRE = 48; // sixty steps a second, how far a light can be on or off, and how many steps are run before the first frame
+const W = 64, H = 128, N = W * H, DIAG = W + H - 1, HW = W >> 1, HH = H >> 1, HD = HW + HH - 1, STEP = 16667, FULL = 120, PAD = 8, PRE = 48, SPAN = 190; // sixty steps a second, how far a light can be on or off, how many steps are run before the first frame, and how far the fall is kept either side of the middle
 const RATE = 90, SPIN = 100, BREATH = 300; // how far a light goes in a step toward what it is told, of 2048 for all the way, and how far the fall turns in a step and how far it breathes, 65536 to a turn
 const LAYS = [-256, 0, 256]; // K1's stops, bars one way, dots, bars the other
 const SWELL = [0, 650, 1500, 5000, 2600, 2600], FOLD = [50, 50, 50, 50, 150, 300], HEAVE = [900, 480, 340, 160, 160, 160]; // K2's, how far the fall goes from the middle to either side, 1024 for as much as one well of the screen, how many turns of it lie across 64 LEDs, of 256, and how far all of it rises and sinks
-const PITCH = [1536, 2048, 2560, 3072, 4096], NEAR = 44, WIDE = 75; // K3's, how many LEDs the screen takes to come round, 256 to an LED, and the two reaches of a light's hearing, of 256 of those: the near one across and down, the wide one along the diagonals
-const HEAR = [0, 260, 520, 760, 900], GRID = [1000, 800, 610, 330, 40]; // K4's, how much a light makes of what it hears and how deep the wells of the screen are
+const PITCH = [2048, 2560, 3072, 3584, 4096], WIDE = 60; // K3's, how many LEDs the screen takes to come round, 256 to an LED, and how far along the diagonals a light hears, of 512 of those
+const HEAR = [0, 231, 462, 676, 800], GRID = [1000, 800, 610, 330, 40]; // K4's, how much a light makes of what it hears and how deep the wells of the screen are
 const INK = [190, 252, 255, 80, 232, 255, 0, 165, 255, 0, 100, 220, 0, 65, 175]; // the colour of a light, from where the least is asked to where the most is
-const LOW = [-256, 0, -256, -512], HIGH = [256, 1280, 768, 512], FAST = [10, 16, 10, 12];
+const LOW = [-256, 0, 0, -512], HIGH = [256, 1280, 1024, 512], FAST = [10, 16, 10, 12];
 const { min } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const pick = (stops, at, bits) => { const i = min(stops.length - 2, at >> bits); return stops[i] + (((stops[i + 1] - stops[i]) * (at - (i << bits))) >> bits); };
 const wave = (s, a) => { const i = (a >> 8) & 255, z = s.sine[i]; return z + (((s.sine[(i + 1) & 255] - z) * (a & 255)) >> 8); }; // 16384 for one
 export function setup(params) {
-  const ints = (n) => new Int32Array(n), bytes = (n) => new Int8Array(n), s = params.st = { u: bytes(N), ha: bytes(N), hi: bytes(N), near: bytes(H), ink: new Uint8Array(96 * 3), sine: ints(256), lev: ints(16), ln: ints(H + 2 * PAD), px: ints(DIAG), py: ints(DIAG), k: ints(4), want: ints(4), now: ints(5), first: 1, us: 0, turn: 0, breath: 0, side: 256, goal: 256, ask: 0 };
+  const ints = (n) => new Int32Array(n), s = params.st = { u: new Int8Array(N), lo: new Int8Array(HW * HH), tint: new Uint8Array(N), shade: new Uint8Array(96 * 16 * 3), sine: ints(256), ln: ints(HH + 2 * PAD), raw: ints(HW), rows: ints(3 * W), px: ints(DIAG), py: ints(DIAG), ax: ints(W), by: ints(H), ft: ints(2 * SPAN + 1), tt: new Uint8Array(2 * SPAN + 1), k: ints(4), want: ints(4), first: 1, odd: 0, us: 0, turn: 0, breath: 0, side: 256, goal: 256, ask: 0 };
   let x = 268435456, y = 0;
   for (let i = 0; i < 256; i++) { // a turn in 256 steps, by turning the last step on
     s.sine[i] = (y + 8192) >> 14;
     const u = Math.floor((x * 16772163 - y * 411733) / 16777216);
     y = Math.floor((y * 16772163 + x * 411733) / 16777216), x = u;
   }
-  for (let t = 0; t < 96; t++) { // the colour by how much is asked
+  for (let t = 0; t < 96; t++) { // the colour by how much is asked, and how much of it shows by how far the light is on
     const at = ((t * 1024) / 95) | 0, j = min(3, at >> 8), f = at - (j << 8);
-    for (let z = 0; z < 3; z++) s.ink[t * 3 + z] = (INK[j * 3 + z] * (256 - f) + INK[j * 3 + 3 + z] * f) >> 8;
+    for (let v = 0; v < 16; v++) for (let z = 0; z < 3; z++) s.shade[(t * 16 + v) * 3 + z] = (((INK[j * 3 + z] * (256 - f) + INK[j * 3 + 3 + z] * f) >> 8) * (((v * (30 - v) * 256) / 225) | 0)) >> 8;
   }
-  for (let v = 0; v < 16; v++) s.lev[v] = ((v * (30 - v) * 256) / 225) | 0; // and how much of it shows by how far the light is on
   let r = Math.floor(Math.random() * 4294967296) >>> 0;
   for (let p = 0; p < N; p++) r = (Math.imul(r, 1664525) + 1013904223) >>> 0, s.u[p] = (r >>> 24) - 128; // every light starts somewhere of its own
   s.turn = Math.floor(Math.random() * 4294967296) >>> 16; // and the fall starts turned any way
 }
-// The mean along one line of `len` LEDs of `src`, over `r` 256ths of a step to either side, with the ends mirrored
-function box(s, src, at, stride, len, r, dst, to, by) {
-  const { ln } = s, n = r >> 8, f = r & 255, den = 256 * (2 * n + 1) + 2 * f, rec = ((16777216 + (den >> 1)) / den) | 0;
-  for (let j = 0, p = at; j < len; j++, p += stride) ln[PAD + j] = src[p];
+// The mean along one diagonal of `len` places of the coarse copy, over `r` 256ths of a step to either side, with the ends mirrored
+function box(s, at, stride, len, r) {
+  const { ln, lo } = s, n = r >> 8, f = r & 255, den = 256 * (2 * n + 1) + 2 * f, rec = ((16777216 + (den >> 1)) / den) | 0;
+  for (let j = 0, p = at; j < len; j++, p += stride) ln[PAD + j] = lo[p];
   for (let j = 1; j <= n + 1; j++) ln[PAD - j] = ln[PAD + (j < len ? j : len) - 1], ln[PAD + len - 1 + j] = ln[PAD + (len > j ? len - j : 0)];
   let sum = 0;
   for (let d = -n; d <= n; d++) sum += ln[PAD + d];
-  for (let j = 0; j < len; j++, to += by) {
-    dst[to] = ((sum + (((ln[PAD + j - n - 1] + ln[PAD + j + n + 1]) * f) >> 8)) * rec + 32768) >> 16;
+  for (let j = 0; j < len; j++, at += stride) {
+    lo[at] = ((sum + (((ln[PAD + j - n - 1] + ln[PAD + j + n + 1]) * f) >> 8)) * rec + 32768) >> 16;
     sum += ln[PAD + j + n + 1] - ln[PAD + j - n];
   }
 }
-// How much light is asked for at an LED, 1024 for as much as one well of the screen holds back
-const fall = (s, x, y) => s.now[0] + ((wave(s, ((((2 * x - 63) * s.now[2] + (2 * y - 127) * s.now[3]) >> 9) * s.now[4]) >> 4) * s.now[1]) >> 14);
+// One row of the panel, every light added to the one on its left and the one on its right
+function three(s, y, to) {
+  const { u, rows } = s, at = y * W;
+  rows[to] = 2 * u[at] + u[at + 1], rows[to + W - 1] = u[at + W - 2] + 2 * u[at + W - 1];
+  for (let x = 1; x < W - 1; x++) rows[to + x] = u[at + x - 1] + u[at + x] + u[at + x + 1];
+}
 function step(s) {
-  const { u, ha, hi, near, px, py, k, now } = s;
+  const { u, lo, tint, raw, rows, px, py, ax, by, ft, tt, k } = s;
   for (let i = 0; i < 4; i++) { const d = s.want[i] - k[i]; k[i] += clip(((d / 8) | 0) || Math.sign(d), -FAST[i], FAST[i]); }
   if (s.ask) { s.ask = 0; if (s.side === s.goal) s.goal = -s.goal; }
   if (s.side !== s.goal) s.side += s.side < s.goal ? 8 : -8;
   s.turn = (s.turn + SPIN) & 65535, s.breath = (s.breath + BREATH) & 65535;
-  const lay = pick(LAYS, k[0] + 256, 8), L = pick(PITCH, k[2] + 256, 8), hear = pick(HEAR, k[3] + 512, 8), grid = pick(GRID, k[3] + 512, 8);
-  const up = lay < 0 ? 256 + lay : 256, down = lay > 0 ? 256 - lay : 256, K = (16777216 / L) | 0, ra = (L * NEAR) >> 8, ri = (L * WIDE) >> 8;
+  const lay = pick(LAYS, k[0] + 256, 8), L = pick(PITCH, k[2], 8), hear = pick(HEAR, k[3] + 512, 8), grid = pick(GRID, k[3] + 512, 8);
+  const up = lay < 0 ? 256 + lay : 256, down = lay > 0 ? 256 - lay : 256, K = (16777216 / L) | 0, reach = (L * WIDE) >> 9;
   for (let i = 0; i < DIAG; i++) px[i] = -((((wave(s, 16384 + (i - 96) * K) * grid) >> 14) * up) >> 8), py[i] = -((((wave(s, 16384 + (i - 95) * K) * grid) >> 14) * down) >> 8); // the wells of the screen, along one diagonal and along the other
-  now[0] = (((wave(s, s.breath) * pick(HEAVE, k[1], 8)) >> 14) * s.side) >> 8, now[1] = (pick(SWELL, k[1], 8) * s.side) >> 8, now[2] = wave(s, s.turn + 16384), now[3] = wave(s, s.turn), now[4] = pick(FOLD, k[1], 8);
-  if (hear) {
-    for (let y = 0; y < H; y++) box(s, u, y * W, 1, W, ra, ha, y * W, 1); // the near reach across, and it goes down further on
-    for (let c = 0; c < DIAG; c++) { const x = c < H ? 0 : c - H + 1, at = (c - x) * W + x; box(s, u, at, 1 - W, (c < W ? c : W - 1) - x + 1, ri, hi, at, 1 - W); } // the wide reach up one diagonal
-    for (let c = 0; c < DIAG; c++) { const x = c < H ? 0 : c - H + 1, y = c < H ? H - 1 - c : 0, at = y * W + x; box(s, hi, at, W + 1, min(W - x, H - y), ri, hi, at, W + 1); } // and down the other
-  }
-  for (let x = 0; x < W; x++) {
-    if (hear) box(s, ha, x, W, H, ra, near, 0, 1);
-    for (let y = 0, p = x; y < H; y++, p += W) { // what is heard, what is asked, and the screen
-      const d = (hear ? ((near[y] - hi[p]) * hear) >> 5 : 0) + fall(s, x, y) + px[x + y] + py[x - y + 127];
-      u[p] = clip(u[p] + (((d * RATE) / 2048) | 0), -FULL, FULL);
+  const all = (((wave(s, s.breath) * pick(HEAVE, k[1], 8)) >> 14) * s.side) >> 8, swell = (pick(SWELL, k[1], 8) * s.side) >> 8, fold = pick(FOLD, k[1], 8), cs = wave(s, s.turn + 16384), sn = wave(s, s.turn);
+  for (let x = 0; x < W; x++) ax[x] = (2 * x - 63) * cs;
+  for (let y = 0; y < H; y++) by[y] = (2 * y - 127) * sn + (SPAN << 14);
+  for (let i = 0; i <= 2 * SPAN; i++) ft[i] = all + ((wave(s, (i - SPAN) * 2 * fold) * swell) >> 14), tt[i] = clip((ft[i] + 1536) >> 5, 0, 95); // how much light is asked for along the fall, 1024 for as much as one well holds back, and the colour that goes with it
+  s.odd ^= 1;
+  if (hear && s.odd) { // the wide reach, on a copy with a quarter of the lights, and every other step is often enough for it
+    for (let y = 0; y < HH; y++) {
+      for (let x = 0, p = y * 2 * W; x < HW; x++, p += 2) raw[x] = u[p] + u[p + 1] + u[p + W] + u[p + W + 1];
+      for (let x = 0; x < HW; x++) lo[y * HW + x] = (raw[x ? x - 1 : 0] + 2 * raw[x] + raw[x < HW - 1 ? x + 1 : HW - 1] + 8) >> 4;
     }
+    for (let c = 0; c < HD; c++) { const x = c < HH ? 0 : c - HH + 1; box(s, (c - x) * HW + x, 1 - HW, (c < HW ? c : HW - 1) - x + 1, reach); } // up one diagonal
+    for (let c = 0; c < HD; c++) { const x = c < HH ? 0 : c - HH + 1, y = c < HH ? HH - 1 - c : 0; box(s, y * HW + x, HW + 1, min(HW - x, HH - y), reach); } // and down the other
+  }
+  three(s, 0, 0);
+  for (let y = 0, p = 0, a = 0, c = 0; y < H; y++) { // the near reach is the eight round a light and itself, as they stood before this step
+    const b = y < H - 1 ? (a === c ? W : 3 * W - a - c) : c, q = (y >> 1) * HW, e = by[y];
+    if (y < H - 1) three(s, y + 1, b);
+    for (let x = 0; x < W; x++, p++) {
+      const i = (ax[x] + e) >> 14, d = (hear ? ((rows[a + x] + rows[c + x] + rows[b + x] - 9 * lo[q + (x >> 1)]) * hear) >> 8 : 0) + ft[i] + px[x + y] + py[x - y + 127];
+      u[p] = clip(u[p] + ((d * RATE + 1024) >> 11), -FULL, FULL), tint[p] = tt[i];
+    }
+    a = c, c = b;
   }
 }
 export function update(dt, input, params) {
@@ -95,9 +108,9 @@ export function update(dt, input, params) {
   while (s.us >= STEP) s.us -= STEP, step(s);
 }
 export function draw(display, params) {
-  const s = params.st, { u, ink, lev } = s;
+  const { u, tint, shade } = params.st;
   for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p++) {
-    const c = clip((fall(s, x, y) + 1536) >> 5, 0, 95) * 3, v = lev[clip((u[p] + FULL) >> 4, 0, 15)];
-    display.setPixel(x, y, (ink[c] * v) >> 8, (ink[c + 1] * v) >> 8, (ink[c + 2] * v) >> 8);
+    const c = (tint[p] * 16 + ((u[p] + FULL) >> 4)) * 3;
+    display.setPixel(x, y, shade[c], shade[c + 1], shade[c + 2]);
   }
 }
