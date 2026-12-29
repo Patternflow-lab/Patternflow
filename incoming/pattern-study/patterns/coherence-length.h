@@ -16,7 +16,7 @@
 // takes one sum and three looks into a table for each lamp. The second and the
 // third pair of lights are only worked out while K3 is up.
 //
-// Only the knobs are floats, and libm is never called. The statics are 26 KB.
+// Only the knobs are floats, and libm is never called. The statics are 29 KB.
 
 #pragma once
 #include <Arduino.h>
@@ -34,10 +34,10 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, WAVES = 24, COLS = 17, ROWS = 33, SEEN = 7, SPAN = 194, PAST = 1164;
+constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, WAVES = 24, COLS = 17, ROWS = 33, SEEN = 7, SPAN = 194, PAST = 1164;  // the last two are how many places one pair of lights has in the table of ways, the columns and then the rows, and where the ways of a moment ago begin in it
 constexpr int32_t ANGLE[5] = {1000, 2300, 3900, 5400, 6700}, WIDE[7] = {22, 185, 230, 322, 414, 495, 610}, TALL[7] = {10, 80, 100, 198, 297, 410, 540}, ROUGH[7] = {80, 240, 256, 256, 256, 256, 256}, PLAIN[7] = {4600, 2700, 2300, 2150, 2000, 1900, 1700}, WEAVE[3] = {0, 160, 256};  // K1's, how far a wave moves on for half an LED, 65536 to a wave, K2's, how large the lit part of each hole is, the one way and the other, how much of the light the glass scatters and how much goes straight on, and K3's, how bright the third hole is, of 256
 constexpr int32_t DOWN_[5] = {560, 260, 0, 280, 540}, OVER[5] = {-560, -260, 0, 280, 540}, RIM[5] = {0, 0, 0, 5000, 7000}, CX[5] = {10, 0, -30, -50, -50};  // K4's, how much farther one light goes than the other for a half LED squared, down the panel and across it, how far out from the middle of the rings the two are equally long, and where that middle is, in half LEDs from that of the panel
-constexpr int32_t REACH = 1800, STREAK = 3100, STEP = 16270, WAY = 11500, APART = 13000, SWAY = 1500, SWING = 1200, STRAY = 12288, KNOCK = 23000, CY = 40, EXPO = 300;  // in how many hundredths of a wave the lines are down to a third, how the grain lies, how fine it is, how the lines lie, how far those of the third light lie from them, how far each of the two sways, 65536 to a turn, how far the seam goes to and fro, how far a tap turns the lines, how high up the middle of the rings is, and how long the picture is exposed
+constexpr int32_t REACH = 1800, STREAK = 3100, STEP = 16270, WAY = 11500, APART = 13000, SWAY = 1500, SWING = 1200, STRAY = 12288, KNOCK = 23000, CY = 40, EXPO = 300;  // after how many 256ths of a wave the lines are down to a third, how the grain lies, how fine it is, how the lines lie, how far those of the third light lie from them, how far each of the two sways, 65536 to a turn, how far the seam goes to and fro, how far a tap turns the lines, how high up the middle of the rings is, and how long the picture is exposed
 constexpr int32_t FLOW = 2100, DRIFT[4] = {150, 211, 97, 173};  // how fast the lines run through the seam and how fast each of the four sways, 4294967296 to a turn and for a millionth of a second
 constexpr int32_t ONE[27] = {0, 0, 0, 10, 2, 0, 33, 9, 0, 69, 23, 0, 112, 43, 0, 163, 69, 0, 212, 96, 0, 236, 118, 18, 236, 122, 26};  // the one lamp, from nothing to all of it
 constexpr int32_t TWO[27] = {0, 0, 0, 0, 2, 10, 0, 10, 33, 0, 25, 69, 0, 47, 112, 0, 74, 163, 0, 104, 208, 14, 132, 229, 19, 133, 229};  // and the other, whose waves are four fifths as long
