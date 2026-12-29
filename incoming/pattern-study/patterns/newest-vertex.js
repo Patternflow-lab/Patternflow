@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Newest Vertex
 // Family:  newestvertex
-// Idea:    Two triangles bigger than the panel. Where a crack that is never drawn comes near one, it is cut in two from its newest corner, and the halves are cut again, until along the crack they are four LEDs each. When the crack has gone by they close up again. Nothing travels: a triangle stays where it is until it is cut. Each face has the light it is turned to, and it is hotter the nearer the crack is
+// Idea:    Two triangles bigger than the panel. Where a crack that is never drawn comes near one, it is cut in two from its newest corner, and the halves are cut again, until along the crack they are a few LEDs each. When the crack has gone by they close up again. Nothing travels: a triangle stays where it is until it is cut. The faces are olive and gold, as bright as they happen to be turned to the lamp, and the nearer the crack the more violet they are, until right in it they are nearly white
 // Author:  patternflow-lab
 // Date:    2026-12-29
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -10,24 +10,24 @@
 // ===============================
 // @matrix 64x128
 // @knobs Crack=-1..1, Reach=0..4, Cut=-1..1, Face=-1..1
-// Knob 1: Crack. The crack itself: one point at the far left, then a ring that opens, then a line, and four lines at the far right.
-// Knob 2: Reach. How far off the crack a triangle still gets cut. A handful of planes at the far left, hundreds of small ones at the far right.
-// Knob 3: Cut. In the middle every cut goes through the middle of a side. To the left the crack heals, and it is everything else that is cut. To the right each cut falls farther off the middle, until the pieces are splinters.
-// Knob 4: Face. What a triangle is made of: only its three sides at the far left, wires that thicken until it is full in the middle, then stripes that crowd closer.
+// Knob 1: the crack itself, from a knot at the far left, through a ring that opens past the panel and a single line, to a net of them at the far right
+// Knob 2: how far off the crack a triangle still gets cut, from a handful of planes to hundreds of splinters
+// Knob 3: how it is cut. At the far left the crack heals and it is everything else that is cut, into neat rows. Then the cuts fall off the middle, and at the far right the pieces are drawn out into shards
+// Knob 4: what a triangle is made of, from its three sides alone, wires that thicken until it is full, to stripes that crowd closer
 // Buttons: K1 tap sends a crack out to either side of the one that is there, and the panel is cut up and closes again behind them
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, STEP = 16667, ONE = 64, SIDE = 16384, BAND = 16, SHARE = 14000, LOOK = 900, FEW = 4;
 const AT = [40, 72], SMALL = 40000, HEAL = 600, WHOLE = 2600, DUSK = 1400, LONG = 1800, RISE = 240, CORE = 120, THIN = 40;
 const ROUND = [0, 1000, 2200, 3400, 4900, 5600, 6400, 7400, 8600], AWAY = [0, 0, 0, 1400, 4900, 5600, 6400, 7400, 8600], APART = [7600, 5200, 4200, 3500, 2900], ACROSS = [9000, 5200, 3000];
-const REACH = [50, 115, 180, 330, 640], THICK = [5600, 15000, 30000, 54000, 100000], RULE = [36, 58, 96, 160, 256];
+const REACH = [40, 84, 180, 360, 720], THICK = [5600, 12000, 20000, 33000, 100000], RULE = [36, 58, 96, 160, 256];
 const START = [10400, 20800, 9600, 52000], PACE = [71, 85, 40, 52], ROAM = [1300, 2700], SWING = 26, SKEW = 72, LEAN = 20, WALK = 64, GONE = 1048576;
 const LOW = [-256, 0, -256, -256], HIGH = [256, 1024, 256, 256], FAST = [12, 24, 12, 12];
 const FADE = [0, 32, 60, 84, 106, 125, 141, 155, 168, 179, 189, 197, 204, 211, 217, 221, 226];
 const INK = [
-  0, 4, 30, 0, 56, 210, 70, 170, 255, 190, 232, 255, 250, 254, 255,
-  6, 0, 16, 40, 10, 76, 110, 36, 100, 196, 84, 74, 246, 160, 90,
-  24, 4, 0, 104, 26, 0, 206, 82, 2, 252, 140, 20, 255, 184, 70];
+  20, 0, 50, 120, 30, 220, 200, 120, 255, 238, 206, 255, 254, 250, 255,
+  6, 4, 24, 40, 22, 70, 100, 62, 96, 170, 120, 84, 224, 180, 104,
+  4, 14, 10, 18, 52, 26, 66, 112, 36, 154, 162, 44, 222, 200, 88];
 const { abs, min, max } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const pick = (t, at, bits) => { const i = min(t.length - 2, at >> bits); return t[i] + (((t[i + 1] - t[i]) * (at - (i << bits))) >> bits); };
@@ -63,7 +63,7 @@ export function draw(display, params) {
   const ox = AT[0] * ONE + 2048 + ((ROAM[0] * wave(s, t[0])) >> 14), oy = AT[1] * ONE + 4096 + ((ROAM[1] * wave(s, t[1])) >> 14);
   const hx = ox - ((away * ux) >> 14), hy = oy - ((away * uy) >> 14), lx = wave(s, t[3] + 16384), ly = wave(s, t[3]);
   const heal = max(0, -k[2]), skew = heal ? LEAN - ((heal * LEAN) >> 8) : LEAN + ((k[2] * (SKEW - LEAN)) >> 8), small = SMALL + heal * HEAL, core = (CORE * (256 - heal)) >> 8;
-  const wire = max(0, -k[3]), thick = wire ? pick(THICK, 256 - wire, 6) : 0, hatch = ((max(0, k[3] - 16) * 16) / 15) | 0, deepest = min(256, hatch * 3), rule = pick(RULE, hatch, 6);
+  const wire = max(0, -k[3]), thick = wire ? pick(THICK, 256 - wire, 6) : 0, hatch = ((max(0, k[3] - 16) * 16) / 15) | 0, deepest = min(256, hatch * 5), rule = pick(RULE, hatch, 6);
   let slow = 0, spent = 0;
   const near = (x, y) => { // how far a place is from the nearest crack
     let r = far(x - hx, y - hy) - bend;

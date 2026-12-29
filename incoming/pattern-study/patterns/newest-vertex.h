@@ -56,7 +56,7 @@ constexpr int32_t AT[2] = {40, 72}, SMALL = 40000, HEAL = 600, WHOLE = 2600, DUS
 // an LED, and above it how close together the stripes are, 256 for two LEDs.
 constexpr int32_t ROUND[9] = {0, 1000, 2200, 3400, 4900, 5600, 6400, 7400, 8600}, AWAY[9] = {0, 0, 0, 1400, 4900, 5600, 6400, 7400, 8600};
 constexpr int32_t APART[5] = {7600, 5200, 4200, 3500, 2900}, ACROSS[3] = {9000, 5200, 3000};
-constexpr int32_t REACH[5] = {50, 115, 180, 330, 640}, THICK[5] = {5600, 15000, 30000, 54000, 100000}, RULE[5] = {36, 58, 96, 160, 256};
+constexpr int32_t REACH[5] = {40, 84, 180, 360, 720}, THICK[5] = {5600, 12000, 20000, 33000, 100000}, RULE[5] = {36, 58, 96, 160, 256};
 // Where the slow turns begin, 65536 to a turn, and how far they go in a step.
 // How far the crack wanders from the middle of the panel, how far K1 turns it
 // as well, how far off the middle K3 cuts at the most and where it opens, how fast the two a tap sends out go,
@@ -65,9 +65,9 @@ constexpr int32_t START[4] = {10400, 20800, 9600, 52000}, PACE[4] = {71, 85, 40,
 constexpr int32_t LOW_[4] = {-256, 0, -256, -256}, HIGH_[4] = {256, 1024, 256, 256}, FAST[4] = {12, 24, 12, 12};  // the knobs' ends, 256 to one, and the most each goes in a step
 constexpr int32_t FADE[17] = {0, 32, 60, 84, 106, 125, 141, 155, 168, 179, 189, 197, 204, 211, 217, 221, 226};  // how much of the way an LED goes to its new light in so many steps, 256 for all of it
 constexpr int32_t INK[45] = {
-  0, 4, 30, 0, 56, 210, 70, 170, 255, 190, 232, 255, 250, 254, 255,  // in the crack, from no light to all of it
-  6, 0, 16, 40, 10, 76, 110, 36, 100, 196, 84, 74, 246, 160, 90,  // near it
-  24, 4, 0, 104, 26, 0, 206, 82, 2, 252, 140, 20, 255, 184, 70};  // and far from it
+  20, 0, 50, 120, 30, 220, 200, 120, 255, 238, 206, 255, 254, 250, 255,  // in the crack, from no light to all of it
+  6, 4, 24, 40, 22, 70, 100, 62, 96, 170, 120, 84, 224, 180, 104,  // near it
+  4, 14, 10, 18, 52, 26, 66, 112, 36, 154, 162, 44, 222, 200, 88};  // and far from it
 
 float crackK = 0.0f, reachK = 2.0f, cutK = 0.0f, faceK = 0.06f;  // where the Lab opens them
 
@@ -221,7 +221,7 @@ void draw() {
   ox = AT[0] * ONE + 2048 + ((ROAM[0] * wave(turns[0])) >> 14), oy = AT[1] * ONE + 4096 + ((ROAM[1] * wave(turns[1])) >> 14);
   ux = wave(turn + 16384), uy = wave(turn), hx = ox - ((away * ux) >> 14), hy = oy - ((away * uy) >> 14), lx = wave(turns[3] + 16384), ly = wave(turns[3]);
   heal = most(0, -k_[2]), skew = heal ? LEAN - ((heal * LEAN) >> 8) : LEAN + ((k_[2] * (SKEW - LEAN)) >> 8), small_ = SMALL + heal * HEAL, core = (CORE * (256 - heal)) >> 8;
-  wire = most(0, -k_[3]), thick = wire ? pick(THICK, 256 - wire, 6) : 0, hatch = most(0, k_[3] - 16) * 16 / 15, deepest = least(256, hatch * 3), rule = pick(RULE, hatch, 6);
+  wire = most(0, -k_[3]), thick = wire ? pick(THICK, 256 - wire, 6) : 0, hatch = most(0, k_[3] - 16) * 16 / 15, deepest = least(256, hatch * 5), rule = pick(RULE, hatch, 6);
   for (int32_t n = 0, all = 0; n < 8 && (!n || first_ || all + cost[band] <= SHARE); n++) {  // as many bands of the panel as a frame has time for
     const int32_t b = band, top = b * BAND;
     slow = first_ ? 256 : FADE[least(16, (now_ - seen[b]) & 65535)], spent = LOOK;
