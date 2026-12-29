@@ -10,7 +10,8 @@
  * On 29 December the creator said everything was damped too hard to make it
  * change smoothly. In fourteen of the fifteen newest patterns the knobs walked
  * towards the hand, most of them a sixth or an eighth of the way in a step and
- * under a ceiling besides, and 54 of the 60 knobs took a second or more. The
+ * under a ceiling besides. 54 of the 60 knobs took a second or more, and the
+ * middle one of them leapt a quarter of the way at once. The
  * creator's 48 presets take a knob as it stands. Only the paddle of the brick
  * game has a pace. The ceilings were put there against flashing, and they did
  * little for it: with the walk taken out of the fourteen, thirteen still pass
@@ -23,23 +24,31 @@
  * is a knob after which the picture never comes to that one, such as a pace,
  * and there it is how far it has got from the old picture instead.
  *
+ * `at once` is how much of the way the picture leaps in the first tenth of a
+ * second, and it is the one to read for a hand that is damped. A piece that
+ * remembers where it has been can take seconds to be the one it would have been,
+ * or never be, and still answer the hand in the frame it moves.
+ *
  * `hurry` is for the other side of it: how much of the panel goes bright and
  * dark more than three times in a second (flash.ts) when the hand takes one
  * second from end to end, not the four that work.ts holds a piece to. Where it
  * is high, one turn runs many edges over the same LED. Change what the knob
- * multiplies, not how fast it follows. Under the knobs come the turns that do
- * miss what work.ts holds a piece to, so that a sketch can be asked too.
+ * multiplies, not how fast it follows. Under the knobs comes everything in
+ * flash.ts that the piece fails, still, at its ends, tapped or turning, so that a
+ * sketch can be held to it before it has a slug.
  *
  * A tap is read against the same seconds without it: how long until it has done
  * half of the most it does.
  *
  * To look up. Nothing here stops a pattern, and one that is slow because what it
- * moves is heavy may well read 2.0.
+ * moves is heavy may well read 2.0. So does one whose knob changes when the next
+ * thing happens, with nothing in it that lags. Settling the times and places
+ * first and letting the knob change what becomes of them brings that to 0.0.
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { flashing, turningProblems } from "./flash";
+import { flashing, flashProblems, turningProblems } from "./flash";
 import { run, type Pattern } from "./lab";
 import { expand, loadAny } from "./presets";
 
@@ -80,7 +89,8 @@ function film(pattern: Pattern, k: number, before: number, after: number, presse
   return out;
 }
 
-type Late = { half: number; most: number; paced: boolean };
+type Late = { once: number; half: number; most: number; paced: boolean };
+const ONCE = FPS / 10;
 /** Seconds after the throw until the picture is there, given the runs that had the knob at either end all along. Null when the throw changes nothing. */
 function late(thrown: Float32Array[], old: Float32Array[], there: Float32Array[]): Late | null {
   const after = Array.from({ length: ALL - FROM }, (_, i) => FROM + i);
@@ -90,16 +100,17 @@ function late(thrown: Float32Array[], old: Float32Array[], there: Float32Array[]
   const left = after.map((i, n) => apart(thrown[i], there[i]) / (mean(between.slice(Math.max(0, n - FPS / 2), n + FPS / 2)) || 1));
   const floor = mean(left.slice(-FPS));
   const nothing = Math.max(least(old), least(there), 1e-6);
+  const gone = after.map((i) => apart(thrown[i], old[i]));
+  const once = (all: number) => Math.min(1, Math.max(...gone.slice(0, ONCE)) / all);
   if (wide >= nothing && floor < 0.5) {
     const until = (share: number) => (left.findLastIndex((v) => v > floor + (1 - floor) * (1 - share)) + 1) / FPS;
-    return { half: until(0.5), most: until(0.9), paced: false };
+    return { once: once(mean(between.slice(0, ONCE)) || wide), half: until(0.5), most: until(0.9), paced: false };
   }
   // A pace, or a knob the pattern reads as steps turned rather than as where it stands.
-  const gone = after.map((i) => apart(thrown[i], old[i]));
   const far = mean(gone.slice(-FPS));
   if (far < nothing) return null;
   const until = (share: number) => Math.max(0, gone.findIndex((v) => v >= far * share)) / FPS;
-  return { half: until(0.5), most: until(0.9), paced: true };
+  return { once: once(far), half: until(0.5), most: until(0.9), paced: true };
 }
 
 /** A line for each knob, and one for each tap the header gives. */
@@ -112,7 +123,8 @@ export function lateness(pattern: Pattern): string[] {
       hand[k] = min + (max - min) * (Math.min(1, Math.max(0, t - 1.5)) - Math.min(1, Math.max(0, t - 3)));
     }).share;
     const slow = ways.sort((a, b) => b.most - a.most)[0];
-    const says = slow ? `half ${slow.half.toFixed(1)}  most ${slow.most.toFixed(1)}${slow.paced ? " ~" : "  "}` : "changes nothing      ";
+    const once = `${Math.round(100 * Math.min(...ways.map((v) => v.once)))}%`.padEnd(4);
+    const says = slow ? `at once ${once}  half ${slow.half.toFixed(1)}  most ${slow.most.toFixed(1)}${slow.paced ? " ~" : "  "}` : "changes nothing                    ";
     return `K${k + 1} ${name.padEnd(12)}${says}   hurry ${Math.round(hurry * 100)}%`;
   });
   const buttons = pattern.code.match(/^\/\/[ \t]*Buttons:[ \t]*(.+)$/m)?.[1];
@@ -124,7 +136,7 @@ export function lateness(pattern: Pattern): string[] {
     const does = pressed.slice(FROM).map((f, i) => apart(f, still[FROM + i]));
     const most = Math.max(...does);
     const until = (share: number) => (does.findIndex((v) => v >= most * share) / FPS).toFixed(1);
-    lines.push(most < Math.max(least(still), 1e-6) ? `K${k + 1} tap         changes next to nothing` : `K${k + 1} tap         half ${until(0.5)}  most ${until(0.9)}`);
+    lines.push(most < Math.max(least(still), 1e-6) ? `K${k + 1} tap         changes next to nothing` : `K${k + 1} tap         at once ${`${Math.round((100 * Math.max(...does.slice(0, ONCE + 1))) / most)}%`.padEnd(4)}  half ${until(0.5)}  most ${until(0.9)}`);
   }
   return lines;
 }
@@ -138,6 +150,6 @@ if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
   for (const name of expand(names)) {
     console.log(name);
     const pattern = loadAny(name);
-    for (const line of [...lateness(pattern), ...turningProblems(pattern)]) console.log(`  ${line}`);
+    for (const line of [...lateness(pattern), ...flashProblems(pattern), ...turningProblems(pattern)]) console.log(`  ${line}`);
   }
 }
