@@ -17,10 +17,15 @@
  * had pointed that way. A card names a phenomenon now, something light or
  * numbers do, and never a thing.
  *
+ * On 29 December the creator said it all changed too smoothly and asked for more
+ * kinds of attempt. A card says how the piece uses its time and how much of the
+ * panel is lit as well, and seventeen came in that are nearly empty, wait for one
+ * thing to happen, go a step at a time, or change their own rule.
+ *
  * A card is out while one of the ten newest patterns has its technique or its
  * layout, and a smooth curve on black is out while one of the ten is another.
  * Of the cards left, the ones used least go first, and among those the one least
- * like the last three patterns in force, ground and hit. The round's number
+ * like the last three patterns in force, ground, hit, time and light. The round's number
  * settles what is still even, so a round gets the same card on every machine.
  *
  * A pattern made from a card says so on a "// Card:" line. For the last ten
@@ -33,7 +38,7 @@ import { fileURLToPath } from "node:url";
 
 import { hash, listPatterns, PATTERNS, roundOf, STUDY } from "./lab";
 
-type Start = { tech: string; layout: string; force: string; ground: string; hit: string; /** A smooth curve on black. */ curve?: boolean };
+type Start = { tech: string; layout: string; force: string; ground: string; hit: string; /** How it uses its time. */ time?: string; /** How much of the panel is lit. */ fill?: string; /** A smooth curve on black. */ curve?: boolean };
 type Card = Start & { id: string; see: string; /** What a rough sketch of it showed. */ tip?: string };
 type Past = Start & { id?: string };
 
@@ -41,6 +46,9 @@ const BACK = 10;
 const FORCES = ["세게", "보통", "고요"];
 const GROUNDS = ["밝은", "색", "검은"];
 const HITS = ["크기", "깊이", "속도", "터짐", "변형"];
+/** It flows, goes a step at a time, is cut from one state to the next, strikes and springs back, holds and then lets go, swings past, or stays. */
+const TIMES = ["흐름", "걸음", "끊김", "튐", "참음", "관성", "멈춤"];
+const FILLS = ["빈", "반", "꽉"];
 
 const { before, cards } = JSON.parse(fs.readFileSync(path.join(STUDY, "tools/cards.json"), "utf8")) as { before: (Start & { round: number })[]; cards: Card[] };
 
@@ -50,7 +58,7 @@ function next(left: Card[], past: Past[], round: number): Card {
     const near = past.slice(-back);
     const open = left.filter((c) => !near.some((p) => p.tech === c.tech || p.layout === c.layout || (p.curve && c.curve)));
     const used = (c: Card) => past.filter((p) => p.id === c.id).length;
-    const alike = (c: Card) => past.slice(-3).reduce((sum, p) => sum + Number(p.force === c.force) + Number(p.ground === c.ground) + Number(p.hit === c.hit), 0);
+    const alike = (c: Card) => past.slice(-3).reduce((sum, p) => sum + (["force", "ground", "hit", "time", "fill"] as const).filter((of) => p[of] === c[of]).length, 0);
     const [first] = open.map((c) => ({ c, by: [used(c), alike(c), hash(`${round} ${c.id}`)] })).sort((a, b) => a.by[0] - b.by[0] || a.by[1] - b.by[1] || a.by[2] - b.by[2]);
     if (first) return first.c;
   }
@@ -79,7 +87,7 @@ export function deckProblems(): string[] {
   };
   twice((c) => c.id);
   twice((c) => `${c.tech}, ${c.layout}`);
-  for (const c of cards) if (!c.see || !FORCES.includes(c.force) || !GROUNDS.includes(c.ground) || !HITS.includes(c.hit)) problems.push(`${c.id}: force is one of ${FORCES.join(" ")}, ground of ${GROUNDS.join(" ")}, hit of ${HITS.join(" ")}, and see says what is seen`);
+  for (const c of cards) if (!c.see || !FORCES.includes(c.force) || !GROUNDS.includes(c.ground) || !HITS.includes(c.hit) || !TIMES.includes(c.time ?? "") || !FILLS.includes(c.fill ?? "")) problems.push(`${c.id}: force is one of ${FORCES.join(" ")}, ground of ${GROUNDS.join(" ")}, hit of ${HITS.join(" ")}, time of ${TIMES.join(" ")}, fill of ${FILLS.join(" ")}, and see says what is seen`);
   const curves = cards.filter((c) => c.curve).length;
   if (curves * 10 > cards.length) problems.push(`${curves} of ${cards.length} cards are a smooth curve on black, one in ten at most`);
   return problems;
@@ -99,6 +107,7 @@ function check() {
   const share = (is: (s: Start) => boolean) => `${Math.round((100 * dealt.filter(is).length) / dealt.length)}%`;
   console.log(`${cards.length} cards, ${new Set(cards.map((c) => c.tech)).size} techniques, ${new Set(cards.map((c) => c.layout)).size} layouts`);
   console.log(`400 rounds: each card ${Math.min(...times)} to ${Math.max(...times)} times, bright ground ${share((s) => s.ground === "밝은")}, coloured ${share((s) => s.ground === "색")}, black ${share((s) => s.ground === "검은")}, a smooth curve on black ${share((s) => Boolean(s.curve))}`);
+  console.log(`time: ${TIMES.map((t) => `${t} ${share((s) => s.time === t)}`).join(", ")}. lit: ${FILLS.map((f) => `${f} ${share((s) => s.fill === f)}`).join(", ")}`);
   for (const p of problems) console.log(`FAIL ${p}`);
   if (problems.length) process.exit(1);
 }
@@ -120,7 +129,7 @@ if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
       c = next(left, past, round);
     }
     console.log(`${c.id}: ${c.see}`);
-    console.log(`  기법 ${c.tech} · 구도 ${c.layout} · 세기 ${c.force} · 바탕 ${c.ground} · 한 방 ${c.hit}`);
+    console.log(`  기법 ${c.tech} · 구도 ${c.layout} · 세기 ${c.force} · 바탕 ${c.ground} · 한 방 ${c.hit} · 시간 ${c.time} · 켜진 넓이 ${c.fill}`);
     if (c.tip) console.log(`  ${c.tip}`);
     console.log(`  이 카드로 만들면 패턴 머리에 "// Card:    ${c.id}" 를 적어요`);
   }
