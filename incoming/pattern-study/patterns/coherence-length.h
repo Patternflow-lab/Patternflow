@@ -35,7 +35,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667, WAVES = 24, COLS = 17, ROWS = 33, SEEN = 7, SPAN = 194, PAST = 1164;
-constexpr int32_t ANGLE[5] = {1000, 2300, 3900, 5400, 6700}, WIDE[7] = {22, 150, 230, 322, 414, 495, 610}, TALL[7] = {10, 66, 100, 198, 297, 410, 540}, ROUGH[7] = {80, 200, 256, 256, 256, 256, 256}, PLAIN[7] = {3900, 2900, 2300, 2150, 2000, 1900, 1700}, WEAVE[3] = {0, 160, 256};  // K1's, how far a wave moves on for half an LED, 65536 to a wave, K2's, how large the lit part of each hole is, the one way and the other, how much of the light the glass scatters and how much goes straight on, and K3's, how bright the third hole is, of 256
+constexpr int32_t ANGLE[5] = {1000, 2300, 3900, 5400, 6700}, WIDE[7] = {22, 185, 230, 322, 414, 495, 610}, TALL[7] = {10, 80, 100, 198, 297, 410, 540}, ROUGH[7] = {80, 240, 256, 256, 256, 256, 256}, PLAIN[7] = {4600, 2700, 2300, 2150, 2000, 1900, 1700}, WEAVE[3] = {0, 160, 256};  // K1's, how far a wave moves on for half an LED, 65536 to a wave, K2's, how large the lit part of each hole is, the one way and the other, how much of the light the glass scatters and how much goes straight on, and K3's, how bright the third hole is, of 256
 constexpr int32_t DOWN_[5] = {560, 260, 0, 280, 540}, OVER[5] = {-560, -260, 0, 280, 540}, RIM[5] = {0, 0, 0, 5000, 7000}, CX[5] = {10, 0, -30, -50, -50};  // K4's, how much farther one light goes than the other for a half LED squared, down the panel and across it, how far out from the middle of the rings the two are equally long, and where that middle is, in half LEDs from that of the panel
 constexpr int32_t REACH = 1800, STREAK = 3100, STEP = 16270, WAY = 11500, APART = 13000, SWAY = 1500, SWING = 1200, STRAY = 12288, KNOCK = 23000, CY = 40, EXPO = 300;  // in how many hundredths of a wave the lines are down to a third, how the grain lies, how fine it is, how the lines lie, how far those of the third light lie from them, how far each of the two sways, 65536 to a turn, how far the seam goes to and fro, how far a tap turns the lines, how high up the middle of the rings is, and how long the picture is exposed
 constexpr int32_t FLOW = 2100, DRIFT[4] = {150, 211, 97, 173};  // how fast the lines run through the seam and how fast each of the four sways, 4294967296 to a turn and for a millionth of a second
@@ -82,7 +82,7 @@ void setup() {
   for (int32_t i = 0; i < 320; i++) swing[i] = (int16_t)(sine[i & 255] >> 3);  // the same an eighth as large, and a quarter of a turn longer for the cosine
   for (int32_t i = 0; i < 256; i++) both[i] = swing[i + 64] * 65536 + swing[i];  // and the two of them side by side, to be added up at once
   for (int32_t i = 0; i < 1024; i++) {  // a lamp gets brighter in three steps, and its red, green and blue lie side by side in one number
-    const int32_t v = (least(i, 120) * 160 / 3 + 89 * ease(i, 90, 150) + 77 * ease(i, 225, 300) + 64 * ease(i, 480, 1000)) >> 8, f = v & 31;
+    const int32_t v = (least(i, 120) * 160 / 3 + 89 * ease(i, 90, 150) + 77 * ease(i, 300, 390) + 64 * ease(i, 480, 1000)) >> 8, f = v & 31;
     uint32_t one = 0, two = 0;
     for (int32_t j = (v >> 5) * 3, z = 0; z < 3; z++, j++) one = one * 1024 + (uint32_t)((ONE[j] * (32 - f) + ONE[j + 3] * f) >> 5), two = two * 1024 + (uint32_t)((TWO[j] * (32 - f) + TWO[j + 3] * f) >> 5);
     ink[0][i] = one, ink[1][i] = two;
@@ -118,7 +118,7 @@ void update(float dt, const InputFrame& input) {
       const int32_t d = want[i] - k_[i], e = d / 6;
       behind = most(behind, size(d)), k_[i] += clip(e ? e : sign(d), -FAST[i], FAST[i]), slow_[i] += (k_[i] * 256 - slow_[i]) >> 3;
     }
-    const int32_t to = knocked ? 16384 : clip((behind - LAG) * 160, 0, 12000);
+    const int32_t to = knocked ? 16384 : clip((behind - LAG) * 160, 0, 15000);
     melt_ += clip(to - melt_, -260, 560);
     if (knocked && melt_ >= 16384) knocked = false, turn_ = (turn_ + KNOCK) & 65535;
   }

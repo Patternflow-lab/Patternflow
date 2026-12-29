@@ -19,7 +19,7 @@
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, TICK = 16667, WAVES = 24, COLS = 17, ROWS = 33, SEEN = 7, SPAN = 194, PAST = 1164;
-const ANGLE = [1000, 2300, 3900, 5400, 6700], WIDE = [22, 150, 230, 322, 414, 495, 610], TALL = [10, 66, 100, 198, 297, 410, 540], ROUGH = [80, 200, 256, 256, 256, 256, 256], PLAIN = [3900, 2900, 2300, 2150, 2000, 1900, 1700], WEAVE = [0, 160, 256]; // K1's, how far a wave moves on for half an LED, 65536 to a wave, K2's, how large the lit part of each hole is, the one way and the other, how much of the light the glass scatters and how much goes straight on, and K3's, how bright the third hole is, of 256
+const ANGLE = [1000, 2300, 3900, 5400, 6700], WIDE = [22, 185, 230, 322, 414, 495, 610], TALL = [10, 80, 100, 198, 297, 410, 540], ROUGH = [80, 240, 256, 256, 256, 256, 256], PLAIN = [4600, 2700, 2300, 2150, 2000, 1900, 1700], WEAVE = [0, 160, 256]; // K1's, how far a wave moves on for half an LED, 65536 to a wave, K2's, how large the lit part of each hole is, the one way and the other, how much of the light the glass scatters and how much goes straight on, and K3's, how bright the third hole is, of 256
 const DOWN = [560, 260, 0, 280, 540], OVER = [-560, -260, 0, 280, 540], RIM = [0, 0, 0, 5000, 7000], CX = [10, 0, -30, -50, -50]; // K4's, how much farther one light goes than the other for a half LED squared, down the panel and across it, how far out from the middle of the rings the two are equally long, and where that middle is, in half LEDs from that of the panel
 const REACH = 1800, STREAK = 3100, STEP = 16270, WAY = 11500, APART = 13000, SWAY = 1500, SWING = 1200, STRAY = 12288, KNOCK = 23000, CY = 40, EXPO = 300; // in how many hundredths of a wave the lines are down to a third, how the grain lies, how fine it is, how the lines lie, how far those of the third light lie from them, how far each of the two sways, 65536 to a turn, how far the seam goes to and fro, how far a tap turns the lines, how high up the middle of the rings is, and how long the picture is exposed
 const FLOW = 2100, DRIFT = [150, 211, 97, 173]; // how fast the lines run through the seam and how fast each of the four sways, 4294967296 to a turn and for a millionth of a second
@@ -42,7 +42,7 @@ export function setup(params) {
   for (let i = 0, g = 16777216, r = 16775538; i < 256; i++) s.bell[i] = (g + 32768) >> 16, g = Math.floor((g * r) / 16777216), r = Math.floor((r * 16773861) / 16777216); // 256 in the middle and a third of that at 100
   for (let i = 0; i < 320; i++) s.swing[i] = s.sine[i & 255] >> 3; // the same an eighth as large, and a quarter of a turn longer for the cosine
   for (let i = 0; i < 1024; i++) { // a lamp gets brighter in three steps, and its red, green and blue lie side by side in one number
-    const v = (((min(i, 120) * 160 / 3) | 0) + 89 * ease(i, 90, 150) + 77 * ease(i, 225, 300) + 64 * ease(i, 480, 1000)) >> 8, f = v & 31;
+    const v = (((min(i, 120) * 160 / 3) | 0) + 89 * ease(i, 90, 150) + 77 * ease(i, 300, 390) + 64 * ease(i, 480, 1000)) >> 8, f = v & 31;
     for (let z = 0; z < 3; z++) {
       const j = (v >> 5) * 3 + z;
       s.ink[i] = s.ink[i] * 1024 + ((ONE[j] * (32 - f) + ONE[j + 3] * f) >> 5);
@@ -73,7 +73,7 @@ export function update(dt, input, params) {
     s.tick -= TICK;
     let behind = 0;
     for (let i = 0; i < 4; i++) { const d = want[i] - k[i]; behind = max(behind, abs(d)), k[i] += clip(((d / 6) | 0) || Math.sign(d), -FAST[i], FAST[i]), slow[i] += (k[i] * 256 - slow[i]) >> 3; }
-    const to = s.down ? 16384 : clip((behind - LAG) * 160, 0, 12000);
+    const to = s.down ? 16384 : clip((behind - LAG) * 160, 0, 15000);
     s.melt += clip(to - s.melt, -260, 560);
     if (s.down && s.melt >= 16384) s.down = 0, s.turn = (s.turn + KNOCK) & 65535;
   }
