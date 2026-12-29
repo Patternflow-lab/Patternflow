@@ -9,13 +9,14 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. A wave is a whole number that comes round to nothing at 2^32, so a crest
-// is an overflow and nothing has to be taken off it. A row needs about seventy
-// multiplications in 64 bits for the wave and the shade together, and an LED
-// after that is twenty in 32 bits and four looks into a table: the swell and how
-// steep it is there, the wave on top of it, how fine that is each way, the shade
-// and the colour. Only while a knob turns are there two pictures to work out,
-// the one it leaves and the one it goes to.
+// Cost. A setting of the knobs takes about eighty multiplications in 64 bits, once
+// a frame, and after that all of it fits in 32. Every other LED takes about
+// twenty of those: how far round it is wrung, the wave there and the swell on
+// top of it. The one between takes one, for the wave is smooth until it is cut
+// into crests. How fine it is costs nothing more, since that is how far this LED
+// is from the one to its left and the one above.
+// Only while a knob turns are there two pictures to work out, the one it leaves
+// and the one it goes to.
 //
 // Only the knobs are floats, and libm is never called. Tables are 7 KB.
 
@@ -30,33 +31,33 @@
 
 namespace FoldingFrequency {
 const char* NAME = "Folding Frequency";
-const char* const KNOB_LABELS[4] = {"Fine", "Ways", "Swell", "Posts"};
+const char* const KNOB_LABELS[4] = {"Fine", "Ways", "Swell", "Whirl"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t STEP = 16667, FADE_ = 22;  // sixty steps a second, and a turned knob comes in over this many
 constexpr int32_t FINE[5] = {5600000, 12000000, 25000000, 44000000, 68000000};  // K1's, how much finer the wave gets with every LED, 2^32 to a wave
-constexpr int32_t RISE_[4] = {230, 256, 112, 30}, FALL[4] = {180, -8, -236, -40}, THIRD[4] = {0, 0, 26, 110};  // K2's, how the wave bends one way, the other way, and three ways, 256 for as much as K1 says
-constexpr int32_t PUSH[4] = {80, 480, 1140, 2048}, CALM[4] = {256, 200, 130, 60}, ROLL[4] = {36, 24, 18, 15};  // K3's, how many waves the swell pushes it, 256 to one, how much of the wave's own bend is left, and how fast the swell rolls by
-constexpr int32_t SX = 3393024, SY = 39444288;  // the swell, 64 LEDs from crest to crest and lying at a slant: how much of it goes by in a sixteenth of an LED across, and in one down
-constexpr int32_t POST[5] = {0, 20, 32, 54, 64};  // K4's, where one post ends and the next begins
-constexpr int32_t SWAY[5] = {96, 84, 60, 28, 13}, EASE[4] = {256, 256, 256, 150};  // how far it all wanders by itself, less where the wave is fine or bends six ways, or it would flicker
+constexpr int32_t RISE_[5] = {-210, -30, 112, 71, 30}, FALL[5] = {-190, -236, -236, -138, -40}, THIRD[5] = {0, 0, -26, -88, -150}, DOWN[5] = {170000, 170000, 170000, 89000, 8000};  // K2's, how the wave bends one way, the other way, and three ways, 256 for as much as K1 says, and how far down its point is, 4096 to an LED
+constexpr int32_t PUSH[4] = {80, 760, 1400, 2048}, CALM[4] = {256, 190, 120, 60}, ROLL[4] = {36, 24, 18, 15};  // K3's, how many waves the swell pushes it, 256 to one, how much of the wave's own bend is left, and how fast the swell rolls by
+constexpr int32_t SX = 414, SY = 301;  // the swell, 64 LEDs from crest to crest and lying at a slant: how much of it goes by in half an LED across and down, 65536 to one
+constexpr int32_t WRING = 52429, LOOSE = 77;  // K4's, how far round the panel is wrung where it is wrung the most, 65536 to a round, and how much the wave slackens with it, 256 for all
+constexpr int32_t SWAY[5] = {96, 84, 60, 28, 13}, EASE[5] = {256, 256, 256, 200, 150};  // how far it all wanders by itself, less where the wave is fine or bends six ways, or it would flicker
 constexpr int32_t TRUTH[12] = {0, 0, 0, 42, 42, 46, 152, 148, 142, 255, 250, 238}, GHOST[12] = {0, 0, 0, 74, 0, 8, 226, 16, 18, 255, 116, 100};  // from no light to all of it, for what is there and for what is not
 constexpr int32_t PACE[6] = {350, 22, 24, 13, 8, 100};  // how far the crests, the point across and up, the fineness, the slant and the shade go in a step, and the swell as ROLL says, 65536 to a round
-constexpr int32_t LOW_[4] = {-512, 0, 0, 0}, HIGH_[4] = {512, 768, 768, 256};
+constexpr int32_t LOW_[4] = {-512, 0, 0, 0}, HIGH_[4] = {512, 1024, 768, 256};
 
-float fineK = 0.0f, waysK = 2.0f, swellK = 0.0f, postsK = 0.06f;  // where the Lab opens them
+float fineK = 0.0f, waysK = 2.0f, swellK = 0.0f, whirlK = 0.06f;  // where the Lab opens them
 
-struct Bend { int64_t a, b, d, kc, kn; int32_t x, y; };  // what goes with x times x, x times y and y times y, then the third powers, and where its point is
 struct Sheet {  // both waves for one setting of the knobs
-  Bend wave, fold;
-  int64_t line[2][3], kc3;  // this row and the next, and the third power, which is the same in every row
-  int32_t push, thin, k1, k2, at, shadeAt, done;
-  int16_t post[FRAME_W];
+  int32_t u, v, uu, uv, vv, c, n;  // the wave, by how far across and down: once, twice and, the last two, three times
+  int32_t xx, xy, yy, x, y;  // the shade
+  int32_t push, way, rows[2][FRAME_W + 5];  // the wave in this row and the one before, 65536 to one
+  int16_t cs[380], sn[380];  // how far round each LED is wrung, by how far it is from the middle
 };
 static int16_t sine[257];
 static uint8_t beat[256];
+static int32_t wrung[380];
 static uint8_t ink[17 * 128][3];
 static uint16_t dots[2][FRAME_W];  // the colour of every LED in the row, for either sheet
 static Sheet sheet[2];
@@ -92,6 +93,7 @@ void setup() {
     }
   }
   us_ = 0, mix_ = FADE_, hold_ = 0, hush_ = 0, first = true, ask = false;
+  for (int32_t i = 0; i < 380; i++) wrung[i] = (int32_t)((int64_t)WRING * i * 64 / (i * 64 + 3600));  // by how far off the middle, half of it 30 LEDs out
   for (int32_t i = 0; i < 7; i++) way_[i] = (int32_t)(esp_random() >> 16);
 }
 
@@ -110,7 +112,7 @@ static void step(const int32_t* want) {
 }
 
 void update(float dt, const InputFrame& input) {
-  float* const knob[4] = {&fineK, &waysK, &swellK, &postsK};
+  float* const knob[4] = {&fineK, &waysK, &swellK, &whirlK};
   int32_t want[4];
   for (int i = 0; i < 4; i++) {
     const float low = LOW_[i] / 256.0f, high = HIGH_[i] / 256.0f;
@@ -124,62 +126,46 @@ void update(float dt, const InputFrame& input) {
   while (us_ >= STEP) us_ -= STEP, step(want);
 }
 
-// A wave that bends so much along the slant and so much across it
-static void bend(Bend& to, int64_t fine, int32_t rise, int32_t fall, int32_t turn) {
+// A wave that bends so much along the slant and so much across it: what goes with x times x, x times y and y times y
+static void bend(int64_t* to, int64_t fine, int32_t rise, int32_t fall, int32_t turn) {
   const int32_t c = wave(turn + 16384), n = wave(turn), cc = (c * c) >> 14, cn = (c * n) >> 14, nn = (n * n) >> 14;
-  to.a = (fine * ((rise * cc + fall * nn) >> 8)) >> 14, to.b = (fine * (((rise - fall) * 2 * cn) >> 8)) >> 14, to.d = (fine * ((rise * nn + fall * cc) >> 8)) >> 14;
+  to[0] = (fine * ((rise * cc + fall * nn) >> 8)) >> 14, to[1] = (fine * (((rise - fall) * 2 * cn) >> 8)) >> 14, to[2] = (fine * ((rise * nn + fall * cc) >> 8)) >> 14;
 }
 
-// One row of LEDs: the wave along it, as what to add up for the first and second power of the way across, 16 to an LED. The third is the same in every row
-static void row(const Bend& l, int32_t j, int64_t* out) {
-  const int64_t E = -129024 - l.x, v = j * 4096 - 260096 - l.y, vv = (v * v) >> 12, kE = (l.kc * E) >> 12;
-  const int64_t F2 = l.a - ((3 * l.kn * v) >> 12), F1 = ((l.b * v) >> 12) - ((3 * l.kc * vv) >> 12), F0 = (((l.d + ((l.kn * v) >> 12)) >> 8) * vv) >> 4;
-  out[2] = (3 * kE + F2) >> 8;
-  out[1] = ((((3 * kE + 2 * F2) * E) >> 12) + F1) >> 4;
-  out[0] = (((((((kE + F2) * E) >> 12) + F1) >> 10) * E) >> 2) + F0;
-}
-
-// Both waves for one setting of the knobs: what each row of LEDs needs to know of them
+// Both waves for one setting of the knobs, worked out from where the panel is wrung: six LEDs above its middle. There they stand still, and the rest slides when the point does
 static void lay(Sheet& l, const int32_t* k) {
-  const int32_t sway = (pick(SWAY, 3, k[0] + 512) * pick(EASE, 2, k[1])) >> 8, turn = 2900 + ((wave(way_[4]) * sway) >> 8);
-  const int64_t fine = (int64_t)pick(FINE, 3, k[0] + 512) * pick(CALM, 2, k[2]) * (106496 + ((wave(way_[3]) * sway) >> 6)) / 27262976, deep = fine * pick(THIRD, 2, k[1]) / (256 * 48);
-  bend(l.wave, fine, pick(RISE_, 2, k[1]), pick(FALL, 2, k[1]), turn);
-  l.wave.kc = (deep * wave(turn * 3 + 16384)) >> 14, l.wave.kn = (deep * wave(turn * 3)) >> 14;
-  l.wave.x = (wave(way_[1]) * sway) >> 4, l.wave.y = 146000 + ((wave(way_[2]) * sway) >> 4);  // the point is so far from the middle of the panel, 4096 to an LED
-  bend(l.fold, 1800000, 180, -180, turn + 8192);
-  l.fold.kc = l.fold.kn = 0, l.fold.x = l.wave.x >> 1, l.fold.y = l.wave.y >> 1;
-  const int32_t push = pick(PUSH, 2, k[2]), cut = clip(k[3] - 15, 0, 241);
-  l.push = push * 1024, l.thin = 256 - ((cut * (23838 - 33 * cut)) >> 14), l.kc3 = l.wave.kc >> 12;
-  int64_t o[3];
-  row(l.wave, 64, o), l.at = (int32_t)(o[0] + (o[1] + (o[2] + l.kc3 * 512) * 512) * 512 + (int64_t)wave((int32_t)(((int64_t)SX * 512 + (int64_t)SY * 64) >> 16) + way_[6]) * l.push);  // both are counted from the middle of the panel, so it is the rest that slides when the point does
-  row(l.fold, 64, o), l.shadeAt = (int32_t)(o[0] + (o[1] + o[2] * 512) * 512);
-  l.k1 = (push * 5205) >> 12, l.k2 = (push * 3782) >> 12;  // how steep the swell is halfway up, 4096 to a wave, across and down
-  for (int32_t x = 0, p = 0; x < FRAME_W; x++) {  // where the wave is read for each column: at the column itself, or as K4 goes up ever nearer the middle of the post it stands in
-    if (x == POST[p + 1]) p++;
-    const int32_t mid = (POST[p] + POST[p + 1] - 1) * 8;
-    l.post[x] = (int16_t)(mid + (((x * 16 - mid) * l.thin) >> 8));
-  }
-  l.done = -1;
+  const int32_t sway = (pick(SWAY, 3, k[0] + 512) * pick(EASE, 3, k[1])) >> 8, calm = (pick(CALM, 2, k[2]) * (65536 - LOOSE * k[3])) >> 15, turn = 2900 + ((wave(way_[4]) * sway) >> 8);
+  const int64_t fine = (int64_t)pick(FINE, 3, k[0] + 512) * calm * (106496 + ((wave(way_[3]) * sway) >> 6)) / 54525952;
+  const int64_t p = (wave(way_[1]) * sway) >> 4, q = pick(DOWN, 3, k[1]) + ((wave(way_[2]) * sway) >> 4), far = (p * p - q * q) >> 12, both = (p * q) >> 12;  // the point, 4096 to an LED
+  int64_t w[3], f[3];
+  bend(w, fine, pick(RISE_, 3, k[1]), pick(FALL, 3, k[1]), turn), bend(f, 1800000, 180, -180, turn + 8192);
+  const int64_t deep = (fine * pick(THIRD, 3, k[1])) >> 8, d3 = deep >= 0 ? deep / 48 : -((47 - deep) / 48), c = (d3 * wave(turn * 3 + 16384)) >> 14, n = (d3 * wave(turn * 3)) >> 14;
+  l.u = (int32_t)((((-2 * w[0] * p - w[1] * q) >> 12) + ((3 * (c * far + 2 * n * both)) >> 12)) >> 16), l.v = (int32_t)((((-w[1] * p - 2 * w[2] * q) >> 12) + ((3 * (n * far - 2 * c * both)) >> 12)) >> 16);
+  l.uu = (int32_t)((w[0] - ((3 * (c * p + n * q)) >> 12)) >> 10), l.uv = (int32_t)((w[1] + ((6 * (c * q - n * p)) >> 12)) >> 10), l.vv = (int32_t)((w[2] + ((3 * (c * p + n * q)) >> 12)) >> 10);
+  l.c = (int32_t)(c >> 4), l.n = (int32_t)(n >> 4);
+  l.xx = (int32_t)(f[0] >> 2), l.xy = (int32_t)(f[1] >> 2), l.yy = (int32_t)(f[2] >> 2), l.x = (int32_t)((-2 * f[0] * p - f[1] * q) >> 14), l.y = (int32_t)((-f[1] * p - 2 * f[2] * q) >> 14);
+  l.push = pick(PUSH, 2, k[2]), l.way = way_[0] - ((wave(way_[6]) * l.push) >> 6);
+  for (int32_t i = 0; i < 380; i++) { const int32_t at = (wrung[i] * k[3]) >> 8; l.cs[i] = (int16_t)wave(at + 16384), l.sn[i] = (int16_t)wave(at); }
 }
 
-// The colour of every LED in row j
+// The colour of every LED in row j. Row -1 is only for row 0 to be measured against
 static void read(Sheet& l, int32_t j, uint16_t* dot) {
-  const int32_t keep = 256 - hush_, push = l.push, thin = l.thin, k1 = l.k1, k2 = l.k2;
-  int64_t *L = l.line[j & 1], *N = l.line[~j & 1], q[3];
-  if (l.done != j) row(l.wave, j, L);
-  row(l.wave, j + 1, N), l.done = j + 1;
-  row(l.fold, j, q);
-  const int32_t p0 = plus((int32_t)(L[0] - l.at), times(way_[0], 65536)), p1 = (int32_t)L[1], p2 = (int32_t)L[2], p3 = (int32_t)l.kc3;
-  const int32_t q0 = plus((int32_t)(q[0] - l.shadeAt), times(way_[5], 65536)), q1 = (int32_t)q[1], q2 = (int32_t)q[2], t0 = times(SY, j);
-  // How much of a wave goes by from one LED to the next, 4096 to a wave
-  const int32_t g0 = p1 >> 16, g1 = p2 >> 7, g2 = p3 * 3;
-  const int32_t h0 = (int32_t)((N[0] - L[0]) >> 20), h1 = (int32_t)((N[1] - L[1]) >> 12), h2 = (int32_t)((N[2] - L[2]) >> 4);
-  for (int32_t i = 0; i < FRAME_W; i++) {
-    const int32_t x = l.post[i], a = i * 16, at = (int32_t)((uint32_t)plus(times(SX, x), t0) >> 16) + way_[6], n = wave(at + 16384);
-    const uint32_t ph = (uint32_t)plus(plus(times(plus(times(plus(times(p3, x), p2), x), p1), x), p0), times(wave(at), push)) >> 24, sh = (uint32_t)plus(times(plus(times(q2, a), q1), a), q0) >> 24;
-    const int32_t gx = (((((((g2 * x) >> 8) + g1) * x) >> 8) + g0 + ((k1 * n) >> 14)) * thin) >> 8, gy = (((((h2 * x) >> 8) + h1) * x) >> 8) + h0 + ((k2 * n) >> 14);
-    const int32_t ax = size(gx), ay = size(gy), m = clip(((ax > ay ? ax : ay) - 1984) >> 3, 0, 16), c = m ? (m * keep + (16 - m) * 256) >> 4 : 256;
-    dot[i] = (uint16_t)(m * 128 + least(127, ((60 * 256 + (beat[ph] - 60) * c) * (256 - ((int32_t)(sh * 184) >> 8))) >> 17));
+  const int32_t keep = 256 - hush_, Y = j * 2 - 115, YY = Y * Y, u0 = l.u, v0 = l.v, uu = l.uu, uv = l.uv, vv = l.vv, c = l.c, n = l.n, push = l.push, way = l.way, roll = SY * Y + way_[6];
+  int32_t *here = l.rows[j & 1], *last = l.rows[~j & 1];
+  for (int32_t i = 0; i < 69; i += 2) {  // the wave in every other column, from three to the left of the panel to two past it
+    const int32_t X = i * 2 - 69, rr = X * X + YY, k = rr >> 6, r = rr & 63, C = l.cs[k] + (((l.cs[k + 1] - l.cs[k]) * r) >> 6), N = l.sn[k] + (((l.sn[k + 1] - l.sn[k]) * r) >> 6);
+    const int32_t u = (C * X - N * Y) >> 9, v = (N * X + C * Y) >> 9;  // where this LED is once the panel is wrung, 64 to an LED
+    const int32_t g = u0 + (((uu + ((c * u + 3 * n * v) >> 12)) * u + (uv - ((3 * c * v) >> 12)) * v) >> 12), h = v0 + (((vv - ((n * v) >> 12)) * v) >> 12);
+    here[i] = ((g * u + h * v) >> 6) + ((wave(SX * X + roll) * push) >> 6);  // 65536 to a wave, and all of them counted
+  }
+  const int32_t q0 = plus(times(plus(times(l.yy, Y), l.y), Y), times(way_[5], 65536)), q1 = plus(times(l.xy, Y), l.x), q2 = l.xx;
+  here += 3, last += 3;
+  for (int32_t x = 0; x < FRAME_W; x++) {
+    if (!(x & 1)) here[x] = (9 * (here[x - 1] + here[x + 1]) - here[x - 3] - here[x + 3]) >> 4;  // the columns between lie on a curve through the four nearest
+    if (j < 0) continue;
+    const int32_t X = x * 2 - 63, at = here[x], a = size(at - here[x - 1]), b = size(at - last[x]), m = clip(((a > b ? a : b) - 31744) >> 7, 0, 16);  // more than half a wave from one LED to the next is more than they can show
+    const int32_t sh = (int32_t)((uint32_t)plus(times(plus(times(q2, X), q1), X), q0) >> 24), k = m ? (m * keep + (16 - m) * 256) >> 4 : 256;
+    dot[x] = (uint16_t)(m * 128 + least(127, ((60 * 256 + (beat[((at + way) >> 8) & 255] - 60) * k) * (256 - ((sh * 184) >> 8))) >> 17));
   }
 }
 
@@ -188,6 +174,8 @@ void draw() {
   const bool two = mix_ < FADE_;
   lay(sheet[0], two ? old_ : now_);
   if (two) lay(sheet[1], now_);
+  read(sheet[0], -1, dots[0]);
+  if (two) read(sheet[1], -1, dots[1]);
   for (int32_t y = 0; y < FRAME_H; y++) {
     read(sheet[0], y, dots[0]);
     if (!two) {
