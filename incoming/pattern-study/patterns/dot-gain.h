@@ -40,12 +40,12 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = W_ * H_, DIAG = W_ + H_ - 1, HW = W_ >> 1, HH = H_ >> 1, HD = HW + HH - 1, STEP = 16667, FULL_ = 120, PAD = 8, PRE = 48, SPAN = 190, LOOSE = 16;  // sixty steps a second, how far a light can be on or off, how many steps are run before the first frame, how far the fall is kept either side of the middle, and for how many steps the lights let go of one another after the screen has moved under them
 constexpr int32_t RATE = 90, SPIN = 100, BREATH = 300;  // how far a light goes in a step toward what it is told, of 2048 for all the way, and how far the fall turns in a step and how far it breathes, 65536 to a turn
-constexpr int32_t SPREAD = 166, LEAN = 40;  // K1's, how much of its closeness a ruling has lost by the far corner, of 256, and how much deeper one ruling is than the other, which changes over as the fall turns
-constexpr int32_t SWELL[5] = {1500, 1500, 1500, 1650, 1800}, FOLD[5] = {230, 150, 50, 200, 360}, HEAVE[5] = {340, 340, 340, 200, 160}, LIN[5] = {150, 200, 256, 256, 256}, ROUND[5] = {256, 140, 0, 0, 0};  // K2's, how far the fall goes from the middle to either side, 1024 for as much as one well of the screen, how many turns of it lie across 64 LEDs, of 256, how far all of it rises and sinks, and how much of the fall is a slope and how much is round, of 256
-constexpr int32_t PITCH[5] = {2048, 2560, 3072, 3584, 4096}, WIDE_ = 60;  // K3's, how many LEDs the screen takes to come round, 256 to an LED, and how far along the diagonals a light hears, of 512 of those
-constexpr int32_t HEAR[5] = {0, 380, 462, 650, 800}, GRID[5] = {1400, 750, 610, 330, 0}, ROUGH[5] = {0, 0, 0, 380, 900}, DRIFT = 5, CROSS = 7;  // K4's, how much a light makes of what it hears, how deep the wells of the screen are, how deep the grain that takes their place, and how far the two sheets of the grain slide in a step, 256 for two LEDs
+constexpr int32_t CROSSED[5] = {0, 90, 128, 166, 256}, SPREAD[5] = {0, 110, 154, 177, 192}, LEAN = 40;  // K1's, how deep the second ruling is from all the way down to the middle, of 256, how much of its closeness a ruling has lost by the far corner from the middle to all the way up, of 256, and how much deeper one ruling is than the other, which changes over as the fall turns
+constexpr int32_t SWELL[5] = {1500, 1650, 1800, 1650, 1500}, FOLD[5] = {50, 200, 330, 300, 230}, HEAVE[5] = {340, 200, 160, 250, 340}, LIN[5] = {256, 256, 256, 200, 150}, ROUND[5] = {0, 0, 60, 160, 256};  // K2's, how far the fall goes from the middle to either side, 1024 for as much as one well of the screen, how many turns of it lie across 64 LEDs, of 256, how far all of it rises and sinks, and how much of the fall is a slope and how much is round, of 256
+constexpr int32_t PITCH[5] = {2048, 2816, 3840, 5120, 7168}, WIDE_ = 60;  // K3's, how many LEDs the screen takes to come round, 256 to an LED, and how far along the diagonals a light hears, of 512 of those
+constexpr int32_t HEAR[9] = {0, 150, 260, 360, 462, 420, 400, 600, 560}, GRID[9] = {1400, 1100, 900, 740, 610, 480, 280, 0, 0}, ROUGH[9] = {0, 0, 0, 0, 0, 420, 750, 900, 1100}, DRIFT = 5, CROSS = 7;  // K4's, how much a light makes of what it hears, how deep the wells of the screen are, how deep the grain that takes their place, and how far the two sheets of the grain slide in a step, 256 for two LEDs
 constexpr int32_t INK[15] = {190, 252, 255, 80, 232, 255, 0, 165, 255, 0, 100, 220, 0, 65, 175};  // the colour of a light, from where the least is asked to where the most is
-constexpr int32_t LOW_[4] = {-256, 0, 0, -512}, HIGH_[4] = {256, 1024, 1024, 512}, FAST[4] = {10, 16, 10, 12};
+constexpr int32_t LOW_[4] = {-256, 512, 0, -512}, HIGH_[4] = {256, 1536, 1024, 512}, FAST[4] = {10, 16, 10, 12};
 
 float layK = 0.0f, fallK = 2.0f, pitchK = 0.0f, hearK = 0.06f;  // where the Lab opens them
 
@@ -130,14 +130,14 @@ static void step(const int32_t* want) {
   if (ask) { ask = false; if (side_ == goal_) goal_ = -goal_; }
   if (side_ != goal_) side_ += side_ < goal_ ? 8 : -8;
   turn_ = (turn_ + SPIN) & 65535, breath_ = (breath_ + BREATH) & 65535, drift = (drift + DRIFT) & (256 * HH - 1), cross = (cross + CROSS) & (256 * HW - 1);
-  const int32_t lay = k_[0], L = pick(PITCH, k_[2], 8), heard = pick(HEAR, k_[3] + 512, 8), deep = pick(GRID, k_[3] + 512, 8), rough = pick(ROUGH, k_[3] + 512, 8);
+  const int32_t lay = k_[0], L = pick(PITCH, k_[2], 8), heard = pick(HEAR, k_[3] + 512, 7), deep = pick(GRID, k_[3] + 512, 7), rough = pick(ROUGH, k_[3] + 512, 7);
   const int32_t hold = least(256, (deep * 107) >> 8), hear = heard - ((((heard * loose) >> 4) * hold) >> 8), grid = deep + ((deep * loose * 77) >> 10);  // while the screen moves under them the lights let go, and the screen bites harder
-  const int32_t lean = (wave(2 * turn_) * LEAN) >> 14, up = ((lay < 0 ? 256 - ((lay * lay) >> 8) : 256) * (256 - lean)) >> 8, down = 256 + lean, K = 16777216 / L, wide = lay > 0 ? (((K * lay) >> 8) * SPREAD) >> 8 : 0, reach = (L * WIDE_) >> 9;
+  const int32_t lean = (((wave(2 * turn_) * LEAN) >> 14) * ((least(heard, 462) * 142) >> 8)) >> 8, up = ((lay < 0 ? pick(CROSSED, lay + 256, 6) : 256) * (256 - lean)) >> 8, down = 256 + lean, K = 16777216 / L, wide = lay > 0 ? (K * pick(SPREAD, lay, 6)) >> 8 : 0, reach = (L * WIDE_) >> 9;
   for (int32_t i = 0; i < DIAG; i++) {  // the wells of the screen, ruled along one diagonal and along the other, and K1 past the middle spreads both rulings toward the bottom of the panel
     const int32_t j = DIAG - 1 - i;
     px[i] = -((((wave(16384 + (i - 96) * K - (i * i - 9216) * wide / 380) * grid) >> 14) * up) >> 8), py[i] = -((((wave(16384 + (i - 95) * K + (j * j - 9025) * wide / 380) * grid) >> 14) * down) >> 8);
   }
-  const int32_t all = (((wave(breath_) * pick(HEAVE, k_[1], 8)) >> 14) * side_) >> 8, swell = (pick(SWELL, k_[1], 8) * side_) >> 8, fold = pick(FOLD, k_[1], 8), lin = pick(LIN, k_[1], 8), round = pick(ROUND, k_[1], 8), bowl = (round * 155) >> 8, cs = wave(turn_ + 16384), sn = wave(turn_);
+  const int32_t all = (((wave(breath_) * pick(HEAVE, k_[1] - 512, 8)) >> 14) * side_) >> 8, swell = (pick(SWELL, k_[1] - 512, 8) * side_) >> 8, fold = pick(FOLD, k_[1] - 512, 8), lin = pick(LIN, k_[1] - 512, 8), round = pick(ROUND, k_[1] - 512, 8), bowl = (round * 155) >> 8, cs = wave(turn_ + 16384), sn = wave(turn_);
   for (int32_t x = 0; x < W_; x++) ax[x] = (((2 * x - 63) * cs) >> 8) * lin + (2 * x - 63) * (2 * x - 63) * bowl;  // the fall is a slope that turns, and K2 below the opening bends it round a middle
   for (int32_t y = 0; y < H_; y++) by_[y] = (((2 * y - 127) * sn) >> 8) * lin + (2 * y - 127) * (2 * y - 127) * bowl + (SPAN << 14) - round * 6080;
   for (int32_t i = 0; i <= 2 * SPAN; i++) ft[i] = all + ((wave((i - SPAN) * 2 * fold) * swell) >> 14), tt[i] = (uint8_t)clip((ft[i] + 1536) / 48, 0, 63);  // how much light is asked for along the fall, 1024 for as much as one well holds back, and the colour that goes with it

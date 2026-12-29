@@ -10,7 +10,7 @@
 // Card:    maze-break
 // ===============================
 // @matrix 64x128
-// @knobs Lay=-1..1, Fall=0..4, Pitch=0..4, Hear=-2..2
+// @knobs Lay=-1..1, Fall=2..6, Pitch=0..4, Hear=-2..2
 // Buttons: K1 tap turns the fall over in a second, so that the thin side is the thick one
 //
 // Knob 1: how the screen is ruled. All the way down it is one ruling, and the light lies in bars that run down to the right, thick where a lot is asked and thin where little is. In the middle, where it opens, a second ruling crosses the first and the light is dots. All the way up both rulings spread toward the bottom of the panel, so the dots at the top are as small as before and the ones at the bottom are three times as far apart, and at the sides they are drawn out long
@@ -21,12 +21,12 @@
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, N = W * H, DIAG = W + H - 1, HW = W >> 1, HH = H >> 1, HD = HW + HH - 1, STEP = 16667, FULL = 120, PAD = 8, PRE = 48, SPAN = 190, LOOSE = 16; // sixty steps a second, how far a light can be on or off, how many steps are run before the first frame, how far the fall is kept either side of the middle, and for how many steps the lights let go of one another after the screen has moved under them
 const RATE = 90, SPIN = 100, BREATH = 300; // how far a light goes in a step toward what it is told, of 2048 for all the way, and how far the fall turns in a step and how far it breathes, 65536 to a turn
-const SPREAD = 166, LEAN = 40; // K1's, how much of its closeness a ruling has lost by the far corner, of 256, and how much deeper one ruling is than the other, which changes over as the fall turns
-const SWELL = [1500, 1500, 1500, 1650, 1800], FOLD = [230, 150, 50, 200, 360], HEAVE = [340, 340, 340, 200, 160], LIN = [150, 200, 256, 256, 256], ROUND = [256, 140, 0, 0, 0]; // K2's, how far the fall goes from the middle to either side, 1024 for as much as one well of the screen, how many turns of it lie across 64 LEDs, of 256, how far all of it rises and sinks, and how much of the fall is a slope and how much is round, of 256
-const PITCH = [2048, 2560, 3072, 3584, 4096], WIDE = 60; // K3's, how many LEDs the screen takes to come round, 256 to an LED, and how far along the diagonals a light hears, of 512 of those
-const HEAR = [0, 380, 462, 650, 800], GRID = [1400, 750, 610, 330, 0], ROUGH = [0, 0, 0, 380, 900], DRIFT = 5, CROSS = 7; // K4's, how much a light makes of what it hears, how deep the wells of the screen are, how deep the grain that takes their place, and how far the two sheets of the grain slide in a step, 256 for two LEDs
+const CROSSED = [0, 90, 128, 166, 256], SPREAD = [0, 110, 154, 177, 192], LEAN = 40; // K1's, how deep the second ruling is from all the way down to the middle, of 256, how much of its closeness a ruling has lost by the far corner from the middle to all the way up, of 256, and how much deeper one ruling is than the other, which changes over as the fall turns
+const SWELL = [1500, 1650, 1800, 1650, 1500], FOLD = [50, 200, 330, 300, 230], HEAVE = [340, 200, 160, 250, 340], LIN = [256, 256, 256, 200, 150], ROUND = [0, 0, 60, 160, 256]; // K2's, how far the fall goes from the middle to either side, 1024 for as much as one well of the screen, how many turns of it lie across 64 LEDs, of 256, how far all of it rises and sinks, and how much of the fall is a slope and how much is round, of 256
+const PITCH = [2048, 2816, 3840, 5120, 7168], WIDE = 60; // K3's, how many LEDs the screen takes to come round, 256 to an LED, and how far along the diagonals a light hears, of 512 of those
+const HEAR = [0, 150, 260, 360, 462, 420, 400, 600, 560], GRID = [1400, 1100, 900, 740, 610, 480, 280, 0, 0], ROUGH = [0, 0, 0, 0, 0, 420, 750, 900, 1100], DRIFT = 5, CROSS = 7; // K4's, how much a light makes of what it hears, how deep the wells of the screen are, how deep the grain that takes their place, and how far the two sheets of the grain slide in a step, 256 for two LEDs
 const INK = [190, 252, 255, 80, 232, 255, 0, 165, 255, 0, 100, 220, 0, 65, 175]; // the colour of a light, from where the least is asked to where the most is
-const LOW = [-256, 0, 0, -512], HIGH = [256, 1024, 1024, 512], FAST = [10, 16, 10, 12];
+const LOW = [-256, 512, 0, -512], HIGH = [256, 1536, 1024, 512], FAST = [10, 16, 10, 12];
 const { min } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const pick = (stops, at, bits) => { const i = min(stops.length - 2, at >> bits); return stops[i] + (((stops[i + 1] - stops[i]) * (at - (i << bits))) >> bits); };
@@ -92,14 +92,14 @@ function step(s) {
   if (s.ask) { s.ask = 0; if (s.side === s.goal) s.goal = -s.goal; }
   if (s.side !== s.goal) s.side += s.side < s.goal ? 8 : -8;
   s.turn = (s.turn + SPIN) & 65535, s.breath = (s.breath + BREATH) & 65535, s.drift = (s.drift + DRIFT) & (256 * HH - 1), s.cross = (s.cross + CROSS) & (256 * HW - 1);
-  const lay = k[0], L = pick(PITCH, k[2], 8), heard = pick(HEAR, k[3] + 512, 8), deep = pick(GRID, k[3] + 512, 8), rough = pick(ROUGH, k[3] + 512, 8);
+  const lay = k[0], L = pick(PITCH, k[2], 8), heard = pick(HEAR, k[3] + 512, 7), deep = pick(GRID, k[3] + 512, 7), rough = pick(ROUGH, k[3] + 512, 7);
   const hold = min(256, (deep * 107) >> 8), hear = heard - ((((heard * s.loose) >> 4) * hold) >> 8), grid = deep + ((deep * s.loose * 77) >> 10); // while the screen moves under them the lights let go, and the screen bites harder
-  const lean = (wave(s, 2 * s.turn) * LEAN) >> 14, up = ((lay < 0 ? 256 - ((lay * lay) >> 8) : 256) * (256 - lean)) >> 8, down = 256 + lean, K = (16777216 / L) | 0, wide = lay > 0 ? (((K * lay) >> 8) * SPREAD) >> 8 : 0, reach = (L * WIDE) >> 9;
+  const lean = (((wave(s, 2 * s.turn) * LEAN) >> 14) * ((min(heard, 462) * 142) >> 8)) >> 8, up = ((lay < 0 ? pick(CROSSED, lay + 256, 6) : 256) * (256 - lean)) >> 8, down = 256 + lean, K = (16777216 / L) | 0, wide = lay > 0 ? (K * pick(SPREAD, lay, 6)) >> 8 : 0, reach = (L * WIDE) >> 9;
   for (let i = 0; i < DIAG; i++) { // the wells of the screen, ruled along one diagonal and along the other, and K1 past the middle spreads both rulings toward the bottom of the panel
     const j = DIAG - 1 - i;
     px[i] = -((((wave(s, 16384 + (i - 96) * K - (((i * i - 9216) * wide) / 380 | 0)) * grid) >> 14) * up) >> 8), py[i] = -((((wave(s, 16384 + (i - 95) * K + (((j * j - 9025) * wide) / 380 | 0)) * grid) >> 14) * down) >> 8);
   }
-  const all = (((wave(s, s.breath) * pick(HEAVE, k[1], 8)) >> 14) * s.side) >> 8, swell = (pick(SWELL, k[1], 8) * s.side) >> 8, fold = pick(FOLD, k[1], 8), lin = pick(LIN, k[1], 8), round = pick(ROUND, k[1], 8), bowl = (round * 155) >> 8, cs = wave(s, s.turn + 16384), sn = wave(s, s.turn);
+  const all = (((wave(s, s.breath) * pick(HEAVE, k[1] - 512, 8)) >> 14) * s.side) >> 8, swell = (pick(SWELL, k[1] - 512, 8) * s.side) >> 8, fold = pick(FOLD, k[1] - 512, 8), lin = pick(LIN, k[1] - 512, 8), round = pick(ROUND, k[1] - 512, 8), bowl = (round * 155) >> 8, cs = wave(s, s.turn + 16384), sn = wave(s, s.turn);
   for (let x = 0; x < W; x++) ax[x] = (((2 * x - 63) * cs) >> 8) * lin + (2 * x - 63) * (2 * x - 63) * bowl; // the fall is a slope that turns, and K2 below the opening bends it round a middle
   for (let y = 0; y < H; y++) by[y] = (((2 * y - 127) * sn) >> 8) * lin + (2 * y - 127) * (2 * y - 127) * bowl + (SPAN << 14) - round * 6080;
   for (let i = 0; i <= 2 * SPAN; i++) ft[i] = all + ((wave(s, (i - SPAN) * 2 * fold) * swell) >> 14), tt[i] = clip(((ft[i] + 1536) / 48) | 0, 0, 63); // how much light is asked for along the fall, 1024 for as much as one well holds back, and the colour that goes with it
