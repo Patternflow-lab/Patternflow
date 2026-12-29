@@ -9,30 +9,30 @@
 // Round:   772
 // ===============================
 // @matrix 64x128
-// @knobs Split=-3..2, Relief=0..6, Bend=-1..2, Warp=0..1
+// @knobs Focus=-2..2, Relief=0..6, Bend=-1..2, Warp=0..1
 // Buttons: K1 tap brings every lamp to a point
-// Knob 1: which of the two foci is the nearer, and by how much. In the middle there is one focus and the lamps are points and spots
+// Knob 1: how far off the lens is set. At one end nearly the whole wall is at the first focus and lies in rose files, at the other nearly all of it is at the second and lies in gold rows
 // Knob 2: how many places the panel is in and out of focus in, from the whole of it at once to small patches
 // Knob 3: how the lamps stand, from upright files and level rows to parabolas round one point in the panel
 // Knob 4: how far the glass is out of true. It pushes the lamps sideways until their files run in rings
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, NX = 33, STEP = 16667; // sixty steps a second. The sums are done at every second LED
-const APART = [-520, -300, -60, 200, 380, 520], DEEP = [900, 740, 600, 620, 760, 900]; // K1's stops, how far the two foci are from the middle, 1024 for a lamp blurred as wide as the way to the next, and how far the focus drifts either way
+const SET = [-400, -215, 0, 230, 440], APART = [240, 220, 200, 220, 250], DEEP = [350, 500, 620, 540, 420]; // K1's stops, where the lens is set, 1024 for a lamp blurred as wide as the way to the next, how far the two foci are from the middle of it, and how far it drifts either way
 const FINE = [30, 120, 256, 390, 520, 640, 740]; // K2's, how close the swells of it lie, 256 for how it opens
 const TURN = 20, NEAR = 19200; // K3's, how far round the lamps go for one step of it, 65536 to a turn, and how far off the point they bend round is a quarter of the way up, 64 to an LED
 const ACROSS = 4934, ALONG = 11983, WARP = 1000; // one over the way from a lamp to the next in its row, 13.3 LEDs, and in its file, 5.5 of them, and how far K4 pushes them
 const DIM = 620, CLEAR = 130, GAIN = 70; // how fast light goes down away from a focus and from where, and how bright it all is
 const WARM = [0, 0, 0, 50, 34, 0, 196, 140, 0, 250, 222, 90, 255, 252, 226], COLD = [0, 0, 0, 72, 0, 30, 236, 24, 96, 255, 130, 160, 255, 242, 242]; // the lamps the lens is set behind and before, gold and rose, from no light to all of it
-const LOW = [-768, 0, -256, 0], HIGH = [512, 1536, 512, 256], FAST = [6, 12, 6, 2]; // the ends of the knobs, 256 to one, and how far each may go in a step
+const LOW = [-512, 0, -256, 0], HIGH = [512, 1536, 512, 256], FAST = [6, 12, 6, 2]; // the ends of the knobs, 256 to one, and how far each may go in a step
 const { imul, abs, min, max, floor, sqrt } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const pick = (stops, at, bits) => { const i = min(stops.length - 2, at >> bits); return stops[i] + (((stops[i + 1] - stops[i]) * (at - (i << bits))) >> bits); };
 const wave = (s, a) => { const i = (a >> 8) & 255, z = s.sine[i]; return z + (((s.sine[(i + 1) & 255] - z) * (a & 255)) >> 8); }; // 16384 for one
 const root = (n) => floor(sqrt(n));
-const thin = (a, b) => min(127, ((max(a, b) + ((min(a, b) * 3) >> 3)) * 80) >> 17);
+const thin = (a, b) => min(95, ((max(a, b) + ((min(a, b) * 3) >> 3)) * 80) >> 17);
 export function setup(params) {
-  const ints = (n) => new Int32Array(n), s = params.st = { sine: ints(256), comb: new Uint16Array(128 * 65), ink: new Uint8Array(17 * 128 * 3), k: ints(4), want: ints(4), node: ints(2 * NX * 4), look: ints(512 * 4), way: ints(5), first: 1, us: 0, tie: 0, ask: 0, hold: 0 };
+  const ints = (n) => new Int32Array(n), s = params.st = { sine: ints(256), comb: new Uint16Array(96 * 65), ink: new Uint8Array(17 * 128 * 3), k: ints(4), want: ints(4), node: ints(2 * NX * 4), look: ints(256 * 4), swell: ints(2 * 17 * 3), way: ints(5), first: 1, us: 0, tie: 0, ask: 0, hold: 0 };
   let x = 268435456, y = 0;
   for (let i = 0; i < 256; i++) { // a turn in 256 steps, by turning the last step on
     s.sine[i] = (y + 8192) >> 14;
@@ -42,7 +42,7 @@ export function setup(params) {
   const bell = ints(1025); // the light of one lamp from its middle out, 65536 there, 256 steps to its width
   let g = 67108864, r = 67107840;
   for (let i = 0; i < 1025; i++) { bell[i] = floor(g / 1024), g = floor((g * r) / 67108864), r = floor((r * 67106816) / 67108864); }
-  for (let w = 0; w < 128; w++) for (let p = 0; p < 65; p++) { // a row of lamps, each blurred w of 128 as wide as the way to the next, and p of 128 of that way from one of them
+  for (let w = 0; w < 96; w++) for (let p = 0; p < 65; p++) { // a row of lamps, each blurred w of 128 as wide as the way to the next, and p of 128 of that way from one of them. Past 96 there is nothing of them left to see
     const wide = max(3, w) * 2;
     let sum = 0;
     for (let k = -3; k < 4; k++) { const d = floor((abs(p * 2 + k * 256) * 256) / wide); if (d < 1025) sum += bell[d]; }
@@ -75,16 +75,27 @@ export function update(dt, input, params) {
   while (s.us >= STEP) s.us -= STEP, step(s);
 }
 export function draw(display, params) {
-  const s = params.st, { k, comb, ink, look, way, node } = s, near = 256 - s.tie;
-  const apart = (pick(APART, k[0] + 768, 8) * near) >> 8, deep = (pick(DEEP, k[0] + 768, 8) * near) >> 8, fine = pick(FINE, k[1], 8);
-  for (let i = 0; i < 512; i++) { // for a lamp so far from the middle of the two foci: how wide it is across and along, how bright, and which light it has
-    const f = (i - 256) * 8, far = abs(apart), off = max(0, abs(abs(f) - far) - CLEAR);
-    look[i * 4] = min(127, abs(f + apart) >> 3), look[i * 4 + 1] = min(127, abs(f - apart) >> 3), look[i * 4 + 2] = floor((DIM * DIM * 256) / (DIM * DIM + off * off)), look[i * 4 + 3] = clip(8 + (f >> 4), 0, 16) * 128;
+  const s = params.st, { k, comb, ink, look, way, node, swell } = s, near = 256 - s.tie;
+  const apart = (pick(APART, k[0] + 512, 8) * near) >> 8, deep = (pick(DEEP, k[0] + 512, 8) * near) >> 8, set = (pick(SET, k[0] + 512, 8) * near) >> 8, fine = pick(FINE, k[1], 8);
+  for (let i = 0; i < 256; i++) { // for a lamp so far from the middle of the two foci: how wide it is across and along, how bright, and which light it has
+    const f = (i - 128) * 16, off = max(0, abs(abs(f) - apart) - CLEAR);
+    look[i * 4] = min(95, abs(f + apart) >> 3), look[i * 4 + 1] = min(95, abs(f - apart) >> 3), look[i * 4 + 2] = floor((DIM * DIM * 256) / (DIM * DIM + off * off)) * GAIN, look[i * 4 + 3] = clip(8 + (f >> 4), 0, 16) * 128;
   }
   // The lamps stand in rows and files. Bent, the files are parabolas round one point and the rows the parabolas that cross them, and that point comes in from far off
   const bend = k[2] + 256, turn = bend * TURN, cs = wave(s, turn + 16384), sn = wave(s, turn), D = bend > 64 ? floor((NEAR * 64) / bend) : NEAR, part = min(64, bend);
   const warp = (k[3] * WARP) >> 8;
+  const swells = (j) => { // how far the glass pushes a lamp in its row and in its file, and how far out of focus it is there, at every fourth LED
+    for (let i = 0, n = (j & 1) * 51; i < 17; i++, n += 3) {
+      const x = i * 4 - 32, y = j * 4 - 64, e = x * 610 + y * 402 + way[3], f = y * 655 - x * 430 + way[4], g = y * 250 + x * 905 - way[3];
+      swell[n] = ((wave(s, e) * 5 + wave(s, f) * 5 + wave(s, g) * 2) >> 9) * warp;
+      swell[n + 1] = ((wave(s, f + 21000) * 5 - wave(s, e + 21000) * 5 + wave(s, g + 21000) * 2) >> 9) * warp;
+      const a = wave(s, (imul(x * 424 + y * 326, fine) >> 8) + way[0]), b = wave(s, (imul(y * 241 - x * 551, fine) >> 8) + way[1]), c = wave(s, (imul(x * 170 - y * 554, fine) >> 8) + way[2]);
+      swell[n + 2] = ((((a * 10 + b * 7 + c * 5) >> 4) * deep) >> 14) + set;
+    }
+  };
   const row = (j) => {
+    if (j & 1 || !j) swells((j + 1) >> 1);
+    const near = ((j >> 1) & 1) * 51, next = (((j + 1) >> 1) & 1) * 51;
     for (let i = 0, n = (j & 1) * NX * 4; i < NX; i++, n += 4) {
       const x = i * 2 - 32, y = j * 2 - 64, X = (x * cs + y * sn) >> 8, Y = (y * cs - x * sn) >> 8, A = X + D, R = max(8, root(A * A + Y * Y));
       let u, v;
@@ -94,12 +105,11 @@ export function draw(display, params) {
       const loose = part < 64 ? 1024 : min(1024, u); // the lamps are held where the bent files close behind the point, or the two sides would not meet
       u -= 2 * D;
       if (part < 64) u = X + (((u - X) * part) >> 6), v = Y + (((v - Y) * part) >> 6);
-      const e = x * 610 + y * 402 + way[3], f = y * 655 - x * 430 + way[4], g = y * 250 + x * 905 - way[3];
-      node[n] = ((u * ACROSS) >> 6) + ((wave(s, e) * 5 + wave(s, f) * 5 + wave(s, g) * 2) >> 9) * warp;
-      node[n + 1] = ((v * ALONG) >> 6) + ((((wave(s, f + 21000) * 5 - wave(s, e + 21000) * 5 + wave(s, g + 21000) * 2) >> 9) * warp * loose) >> 10);
+      const o = (i >> 1) * 3, p = ((i + 1) >> 1) * 3, a = near + o, b = near + p, c = next + o, d = next + p;
+      node[n] = ((u * ACROSS) >> 6) + ((swell[a] + swell[b] + swell[c] + swell[d]) >> 2);
+      node[n + 1] = ((v * ALONG) >> 6) + ((((swell[a + 1] + swell[b + 1] + swell[c + 1] + swell[d + 1]) >> 2) * loose) >> 10);
       node[n + 2] = A;
-      const a = wave(s, (imul(x * 424 + y * 326, fine) >> 8) + way[0]), b = wave(s, (imul(y * 241 - x * 551, fine) >> 8) + way[1]), c = wave(s, (imul(x * 170 - y * 554, fine) >> 8) + way[2]);
-      node[n + 3] = (((a * 10 + b * 7 + c * 5) >> 4) * deep) >> 14;
+      node[n + 3] = (swell[a + 2] + swell[b + 2] + swell[c + 2] + swell[d + 2]) >> 2;
     }
   };
   row(0);
@@ -113,8 +123,8 @@ export function draw(display, params) {
       const wu = thin(abs(b - a), abs(c - a)), wv = thin(abs(f - e), abs(g - e)); // a lamp is drawn 0.6 of an LED wide at the least
       for (let t = 0; t < 4; t++) {
         const U = (t === 0 ? a : t === 1 ? (a + b) >> 1 : t === 2 ? (a + c) >> 1 : (a + b + c + d) >> 2) & 65535, V = (t === 0 ? e : t === 1 ? (e + f) >> 1 : t === 2 ? (e + g) >> 1 : (e + f + g + h) >> 2) & 65535, Z = t === 0 ? zn : t === 1 ? (zn + zo) >> 1 : t === 2 ? (zn + zp) >> 1 : (zn + zo + zp + zq) >> 2;
-        const l = clip((Z >> 3) + 256, 0, 511) * 4, across = comb[max(wu, look[l]) * 65 + ((U > 32768 ? 65536 - U : U) >> 9)], along = comb[max(wv, look[l + 1]) * 65 + ((V > 32768 ? 65536 - V : V) >> 9)];
-        const at = (look[l + 3] + min(127, (((across * along) >> 8) * look[l + 2] >> 8) * GAIN >> 9)) * 3;
+        const l = clip((Z >> 4) + 128, 0, 255) * 4, across = comb[max(wu, look[l]) * 65 + ((U > 32768 ? 65536 - U : U) >> 9)], along = comb[max(wv, look[l + 1]) * 65 + ((V > 32768 ? 65536 - V : V) >> 9)];
+        const at = (look[l + 3] + min(127, ((across * along) >> 8) * look[l + 2] >> 17)) * 3;
         display.setPixel(i * 2 + (t & 1), j * 2 + (t >> 1), ink[at], ink[at + 1], ink[at + 2]);
       }
     }
