@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Lyapunov Time
 // Family:  hardrods
-// Idea:    The same thing happens 128 times over, once on every line of LEDs. Five bodies run round a ring and knock into each other and nothing is lost. One line has been picked, and every other line started out a hair away from it, the further off the more. The bodies are not drawn. What is lit is only what does not agree: from where the picked line has a body now to where this line has it, in red where it lags behind and in ash and white where it is ahead. So what is alike is black, and out of the picked line two fans open, up and down. They grow until lines that lie next to each other no longer agree either and the edge tears. Then another line is picked, and in that one frame all of the panel is measured against it and turns over. It falls shut in a third of a second and starts to open again.
+// Idea:    The same thing happens 128 times over, once on every line of LEDs. Five bodies run round a ring and knock into each other and nothing is lost. One line has been picked, and every other line started out a hair away from it, the further off the more. The bodies are not drawn. What is lit is only what does not agree: from where the picked line has a body now to where this line has it, in red where it lags behind and in ash and white where it is ahead. So what is alike is black, and out of the picked line two fans open, up and down. They grow until lines that lie next to each other no longer agree either and the edge breaks. Then another line is picked, and in that one frame all of the panel is measured against it and turns over. It falls shut in a third of a second and starts to open again.
 // Author:  patternflow-lab
 // Date:    2026-12-30
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -14,11 +14,11 @@
 //
 // Knob 1: how far the light reaches from the picked line's body. All the way to the left there is only an LED and a half of it, out at the tip, and the panel is black with thin bent lines on it. It opens where the light goes just as far as the two are apart. To the right it is thrown past that, up to three times as far, until the fans lie over each other as large flat fields
 // Knob 2: how many of the 128 are run. All the way to the left there are four, each thirty-two lines tall, and the picture is made of blocks. To the right each block comes apart into four steps that drift away from each other, half way there are sixteen steps, and then those come apart in turn. It opens all the way to the right, where every line has its own and the edges are straight
-// Knob 3: how much of the ring is seen. It opens where the ring is 104 LEDs round, more than the panel is wide, so one or two of the three heavy bodies are in it. To the right it is seen from further off until it is 34 LEDs round and six fans stand side by side, slim ones
+// Knob 3: how much of the ring is seen. It opens where the ring is 104 LEDs round, more than the panel is wide, so one or two of the three heavy bodies are in it. To the right it is seen from further off until it is 28 LEDs round and seven fans stand side by side, slim ones
 // Knob 4: how far each line is pushed over against the one above it. It opens all the way to the left, where the picked line's bodies stand as upright edges. All the way to the right they lie over at more than an LED a line and the fans are splinters across the panel
 //
 // Everything after this line is whole numbers, and firmware does the same sums. Every frame plays every line again from when they were all alike, so no knob has to wait. Only what the lines were apart when the last one was picked is kept, for as long as it takes to fall shut.
-const W = 64, H = 128, N = 5, ONE = 1 << 20, RING = 1 << 14, SPEED = 240, HAIR = 900, MOST = 160, AHEAD = 400000, WIDE = 1000000, SHUT = 380000, REST = 420000, SOON = 1400000, TERM = 4000000, TORN = 1;
+const W = 64, H = 128, N = 5, ONE = 1 << 20, RING = 1 << 14, SPEED = 240, HAIR = 900, MOST = 160, AHEAD = 400000, WIDE = 1000000, SHUT = 380000, REST = 420000, SOON = 1400000, TERM = 2600000, TORN = 1;
 const MASS = [10, 1, 13, 1, 9], ALL = 34; // three heavy ones and two light ones between them
 const LOW = [-256, 0, 0, 15], HIGH = [256, 512, 256, 256]; // the ends of the four knobs, 256 to one
 const INKS = [[[0, 0, 0], [50, 50, 66], [132, 132, 152], [214, 212, 220], [255, 253, 250]], [[0, 0, 0], [70, 0, 28], [206, 14, 60], [255, 120, 96], [255, 240, 220]]]; // ahead of the picked one, and behind it
@@ -82,7 +82,7 @@ export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, { k } = s, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   for (let i = 0; i < 4; i++) k[i] = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]);
-  s.lean = ((k[3] - 15) * (738 - k[3]) / 482) | 0, s.span = (26624 / (256 + ((k[2] * (768 - k[2]) >> 9) * 695 >> 8))) | 0, s.deep = 1024 + k[2] * 2; // how many LEDs the ring takes up, and as it is seen from further off so are the runs
+  s.lean = ((k[3] - 15) * (1220 - k[3]) / 964) | 0, s.span = (26624 / (256 + ((k[2] * (1280 - k[2]) >> 10) * 695 >> 8))) | 0, s.deep = 1024 + k[2] * 2; // how many LEDs the ring takes up, and as it is seen from further off so are the runs
   const us = clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   s.since += us, s.last = min(s.last + us, REST), s.shut = min(s.shut + us, REST);
   const hit = input && input.btnPressed && input.btnPressed[1];
@@ -114,7 +114,8 @@ export function draw(display, params) {
         const hi = lo + tail, from = it > 0 ? hi - far : lo + far;
         for (let u = max(0, lo >> 8), end = min(W, (hi + 255) >> 8), o = u * 3; u < end; u++, o += 3) {
           const p = min(hi, u * 256 + 256) - max(lo, u * 256), tone = ink[side + min(255, ((abs(u * 256 + 128 - from) * dim >> 8) + wide * 5) >> 8)]; // the further apart the brighter
-          line[o] += ((tone >> 16) - line[o]) * p >> 8, line[o + 1] += (((tone >> 8) & 255) - line[o + 1]) * p >> 8, line[o + 2] += ((tone & 255) - line[o + 2]) * p >> 8;
+          if (p > 255) line[o] = tone >> 16, line[o + 1] = (tone >> 8) & 255, line[o + 2] = tone & 255; // most LEDs are covered whole
+          else line[o] += ((tone >> 16) - line[o]) * p >> 8, line[o + 1] += (((tone >> 8) & 255) - line[o + 1]) * p >> 8, line[o + 2] += ((tone & 255) - line[o + 2]) * p >> 8;
         }
       }
     }

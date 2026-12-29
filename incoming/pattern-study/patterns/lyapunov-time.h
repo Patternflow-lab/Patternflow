@@ -15,7 +15,7 @@
 // one where it may be the next to close. After that a line is three spans of
 // light, and an LED in one takes a multiplication and a look in a table.
 //
-// Only the knobs are floats, and libm is never called. The statics are under 5 KB.
+// Only the knobs are floats, and libm is never called. The statics are 5.2 KB.
 
 #pragma once
 #include <Arduino.h>
@@ -33,7 +33,7 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = 5, ONE = 1 << 20, RING = 1 << 14, SPEED = 240, HAIR = 900, MOST = 160, AHEAD = 400000, WIDE = 1000000, SHUT = 380000, REST = 420000, SOON = 1400000, TERM = 4000000, TORN = 1;
+constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = 5, ONE = 1 << 20, RING = 1 << 14, SPEED = 240, HAIR = 900, MOST = 160, AHEAD = 400000, WIDE = 1000000, SHUT = 380000, REST = 420000, SOON = 1400000, TERM = 2600000, TORN = 1;
 constexpr int32_t MASS[N_] = {10, 1, 13, 1, 9}, ALL = 34;  // three heavy ones and two light ones between them
 constexpr int32_t INKS[2][5][3] = {{{0, 0, 0}, {50, 50, 66}, {132, 132, 152}, {214, 212, 220}, {255, 253, 250}}, {{0, 0, 0}, {70, 0, 28}, {206, 14, 60}, {255, 120, 96}, {255, 240, 220}}};  // ahead of the picked one, and behind it
 constexpr int32_t LOW_[4] = {-256, 0, 0, 15}, HIGH_[4] = {256, 512, 256, 256};  // the ends of the four knobs, 256 to one
@@ -139,7 +139,7 @@ void update(float dt, const InputFrame& input) {
     PFParams::apply(input, i, knob[i], FROM[i], TO[i], (TO[i] - FROM[i]) / 48.0f);
     k_[i] = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), LOW_[i], HIGH_[i]);
   }
-  lean_ = (k_[3] - 15) * (738 - k_[3]) / 482, span_ = 26624 / (256 + ((((k_[2] * (768 - k_[2])) >> 9) * 695) >> 8)), deep_ = 1024 + k_[2] * 2;  // how many LEDs the ring takes up, and as it is seen from further off so are the runs
+  lean_ = (k_[3] - 15) * (1220 - k_[3]) / 964, span_ = 26624 / (256 + ((((k_[2] * (1280 - k_[2])) >> 10) * 695) >> 8)), deep_ = 1024 + k_[2] * 2;  // how many LEDs the ring takes up, and as it is seen from further off so are the runs
   const int32_t us = clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   since_ += us, last_ = least(last_ + us, REST), shut_ = least(shut_ + us, REST);
   const bool hit = input.btnPressed[1];
@@ -179,7 +179,8 @@ void draw() {
           const int32_t p = least(hi, u * 256 + 256) - most(lo, u * 256), way = u * 256 + 128 - from;
           const uint32_t ton = tone[least(255, ((((way < 0 ? -way : way) * dim) >> 8) + wide * 5) >> 8)];  // the further apart the brighter
           uint8_t* const o = line_ + u * 3;
-          o[0] += (((int32_t)(ton >> 16) - o[0]) * p) >> 8, o[1] += (((int32_t)((ton >> 8) & 255) - o[1]) * p) >> 8, o[2] += (((int32_t)(ton & 255) - o[2]) * p) >> 8;
+          if (p > 255) o[0] = (uint8_t)(ton >> 16), o[1] = (uint8_t)(ton >> 8), o[2] = (uint8_t)ton;  // most LEDs are covered whole
+          else o[0] += (((int32_t)(ton >> 16) - o[0]) * p) >> 8, o[1] += (((int32_t)((ton >> 8) & 255) - o[1]) * p) >> 8, o[2] += (((int32_t)(ton & 255) - o[2]) * p) >> 8;
         }
       }
     }
