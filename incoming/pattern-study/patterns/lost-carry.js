@@ -12,9 +12,9 @@ const W = 64, H = 128, STEP = 16667; // sixty steps a second
 const BEAT = 6, REST = [24, 36, 52, 80, 128]; // steps to a beat, and how many beats a line stays lit: every other one, every fourth, eighth and sixteenth, and one in sixteen
 const SLOPE = [-230, 154, 420, 800], FAN = [0, 24, 170, 290, 400], WAVE = [0, 11000, 11000, 7600, 5200], TURN = [150, 190, 260, 400, 560]; // K3's stops, 256 for one row down to a column across. K2's, how far one line is turned from the next. K4's, how high the line is bent, 256 to a row, and how much of a turn that takes from one column to the next, 65536 for a whole one, over 4
 const CUT = 420, TIP = 110, SLAT = 160, SWING = 30000; // how steep the cuts lie, how far that sways, how much steeper they get with K1, and how far their ends lean one way and the other
-const FULL = 100, FRESH = 27, HEAD = 12; // how bright a line is of 127, how much brighter one just struck is, and for how many steps
-const GLOW = [256, 96, 70, 46]; // how bright the rows behind a line are
-const SMEAR = [256, 187, 155, 136, 123, 113, 106, 99]; // how bright a light is that is drawn over so many rows more than one
+const FULL = 112, FRESH = 15, HEAD = 12; // how bright a line is of 127, how much brighter one just struck is, and for how many steps
+const GLOW = [256, 150, 96, 56]; // how bright the rows behind a line are
+const SMEAR = [256, 160, 120, 100, 86, 76, 69, 63]; // how bright a light is that is drawn over so many rows more than one
 const RIGHT = [0, 0, 0, 34, 34, 38, 104, 104, 110, 206, 206, 210, 255, 255, 255], WRONG = [0, 0, 0, 14, 4, 84, 44, 22, 214, 112, 116, 255, 232, 238, 255]; // light that lands where the sum says, and light that does not
 const LOW = [-256, 0, -256, 0], HIGH = [256, 2048, 512, 256], FAST = [6, 16, 6, 2];
 const { imul, abs, min, max } = Math;
@@ -62,18 +62,18 @@ export function update(dt, input, params) {
   while (s.us >= STEP) s.us -= STEP, step(s);
 }
 export function draw(display, params) {
-  const s = params.st, { lit, ink, now, old, bend, bent } = s, [stride, fan, cut] = now, go = now.map((v, i) => abs(v - old[i]) * 4);
+  const s = params.st, { lit, ink, now, old, bend, bent } = s, [stride, fan, cut] = now, go = now.map((v, i) => abs(v - old[i]) * 5);
   const off = [0, now[4], now[3], now[3] + now[4]].map((v) => (v + 128) >> 8), slide = [0, go[4], go[3], go[3] + go[4]];
   lit.fill(0);
   for (let j = REST[4] - 1; j >= 0; j--) { // every line that may still be lit, the oldest first
     const n = (s.n - j) & 16777215, rest = REST[n & 1 ? 0 : n & 2 ? 1 : n & 4 ? 2 : n & 8 ? 3 : 4] * BEAT, age = j * BEAT + s.sub;
     if (age >= rest) continue;
-    const u = 256 - ((age * 256 / rest) | 0), v = ((u * (192 + (u >> 2)) * FULL) >> 16) + (age < HEAD ? ((HEAD - age) * FRESH / HEAD) | 0 : 0);
+    const u = 256 - ((age * 256 / rest) | 0), v = ((u * (384 - (u >> 1)) * FULL) >> 16) + (age < HEAD ? ((HEAD - age) * FRESH / HEAD) | 0 : 0);
     if (!v) continue;
     const tip = cut + ((wave(s, imul(n, 96)) * TIP) >> 14), turned = (wave(s, imul(n, 1810)) * fan) >> 14, slope = turned - tip, lead = ((wave(s, imul(n, 128)) * SWING) >> 14) + imul(n, 21), b = (s.base - imul(j, stride) - lead) >> 8, late = imul(j, go[0]), top = 20 + (imul(n, 8) >> 8);
     for (let x = 0; x < W; x++) {
       const a = (slope * (x - 28) + bend[x] + lead) >> 8, sum = ((a & 79) + (b & 79)) ^ ((a ^ b) & 48), lost = (((a & b) | ((a | b) & ~sum)) >> 4) & 3; // added with nothing handed on out of two of the places, and which of them had something to hand on
-      const back = off[lost], far = min(7, (late + abs(bend[x] - bent[x]) * 4 + abs(x - 28) * go[1] + slide[lost]) >> 8), y = a + b - back + top + ((tip * (x - 28)) >> 8), w = (v * SMEAR[far]) >> 8, tint = back ? 128 : 0; // turned by hand, a light is drawn along the way it has just come
+      const back = off[lost], far = min(7, (late + abs(bend[x] - bent[x]) * 5 + abs(x - 28) * go[1] + slide[lost]) >> 8), y = a + b - back + top + ((tip * (x - 28)) >> 8), w = (v * SMEAR[far]) >> 8, tint = back ? 128 : 0; // turned by hand, a light is drawn along the way it has just come
       for (let i = 0; i < far + 4; i++) { const l = i > far ? (w * GLOW[i - far]) >> 8 : w, p = ((y - i) & 127) * W + x; if (l > (lit[p] & 127)) lit[p] = l | tint; }
     }
   }
