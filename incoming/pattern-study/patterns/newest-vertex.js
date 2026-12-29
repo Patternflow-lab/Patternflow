@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Newest Vertex
 // Family:  newestvertex
-// Idea:    Two triangles bigger than the panel. Where a crack that is never drawn comes near one, it is cut in two from its newest corner, and the halves are cut again, until along the crack they are a few LEDs each. When the crack has gone by they close up again. Nothing travels: a triangle stays where it is until it is cut. The faces are olive and gold, as bright as they happen to be turned to the lamp, and the nearer the crack the more violet they are, until right in it they are nearly white
+// Idea:    Two triangles bigger than the panel. Where a crack that is never drawn comes near one, it is cut in two from its newest corner, and the halves are cut again, until along the crack they are a dozen LEDs each. When the crack has gone by they close up again. Nothing travels: a triangle stays where it is until it is cut. The faces are olive and gold, as bright as they happen to be turned to the lamp, and the nearer the crack the more violet they are, until right in it they are nearly white
 // Author:  patternflow-lab
 // Date:    2026-12-29
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -103,7 +103,7 @@ export function draw(display, params) {
     const way = deep & 1 ? 1 : -1, x0 = AT[0] * ONE + 32, y0 = AT[1] * ONE + 32;
     const side = (x, y, dx, dy) => { const inv = (16777216 / max(1, max(abs(dx), abs(dy)))) | 0, qx = (-dy * way * inv) >> 12, qy = (dx * way * inv) >> 12; return [(((x0 - x) * qx) >> 6) + (((y0 - y) * qy) >> 6), qx, qy]; }; // how far the panel's first LED is from a side, 4096 to an LED, and how much farther the next one across and down is
     const [c0, qx, qy] = side(ax, ay, ex, ey), tall = max(THIN, ((bx - ax) * qx + (by - ay) * qy) >> 12);
-    const calm = min(256, 64 + ((size * 3) >> 4)), face = 128 + (((((-ey * lx + ex * ly) >> 14) * way * calm >> 1) / size) | 0), haze = ((g << 8) / (g + DUSK)) | 0, base = 24 + ((face * face * 250) >> 16) + ((max(0, 64 - haze) * core) >> 6); // how squarely the lamp falls on it, less so where it is small, and brighter right in the crack
+    const calm = min(256, 64 + ((size * 3) >> 4)), face = 128 + (((((-ey * lx + ex * ly) >> 14) * way * calm >> 1) / size) | 0), haze = ((g << 8) / (g + DUSK)) | 0, base = 24 + min(80, max(0, size - 5000) >> 5) + ((face * face * 250) >> 16) + ((max(0, 64 - haze) * core) >> 6); // how squarely the lamp falls on it, less so where it is small, never quite dark where it is most of the panel, and brighter right in the crack
     const rise = ((base * RISE * 16) / tall) | 0, nx = (qx * rise) >> 6, ny = (qy * rise) >> 6, n0 = base * LONG + (((c0 >> 4) * rise) >> 2); // light along the long side, and how much more there is an LED nearer to the newest corner
     const lines = tall > 200 ? deepest : 0, d1 = wire ? side(bx, by, ax - bx, ay - by) : 0, d2 = wire ? side(cx, cy, bx - cx, by - cy) : 0;
     for (let i = 0; i < rows; i++) {

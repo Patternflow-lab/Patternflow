@@ -195,7 +195,7 @@ static void cut(int32_t ax, int32_t ay, int32_t bx, int32_t by, int32_t cx, int3
   const int32_t way = deep & 1 ? 1 : -1;
   const Side s = side(ax, ay, ex, ey, way);
   const int32_t tall = most(THIN, ((bx - ax) * s.x + (by - ay) * s.y) >> 12);
-  const int32_t calm = least(256, 64 + ((size * 3) >> 4)), haze = (g << 8) / (g + DUSK), face = 128 + ((((-ey * lx + ex * ly) >> 14) * way * calm) >> 1) / size, base = 24 + ((face * face * 250) >> 16) + ((most(0, 64 - haze) * core) >> 6);  // how squarely the lamp falls on it, less so where it is small, and brighter right in the crack
+  const int32_t calm = least(256, 64 + ((size * 3) >> 4)), haze = (g << 8) / (g + DUSK), face = 128 + ((((-ey * lx + ex * ly) >> 14) * way * calm) >> 1) / size, base = 24 + least(80, most(0, size - 5000) >> 5) + ((face * face * 250) >> 16) + ((most(0, 64 - haze) * core) >> 6);  // how squarely the lamp falls on it, less so where it is small, never quite dark where it is most of the panel, and brighter right in the crack
   const int32_t rise = base * RISE * 16 / tall, nx = (s.x * rise) >> 6, ny = (s.y * rise) >> 6, n0 = base * LONG + (((s.c >> 4) * rise) >> 2);  // light along the long side, and how much more there is an LED nearer to the newest corner
   const int32_t lines = tall > 200 ? deepest : 0;
   Side d1 = {0, 0, 0}, d2 = d1;
