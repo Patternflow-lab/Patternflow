@@ -152,8 +152,8 @@ function bump(s) { // they are hard and do not lie over one another
     const push = R - d; // apart, the small one further
     x[i] -= ((push * b / (a + b)) | 0) * (nx >> 6), y[i] -= ((push * b / (a + b)) | 0) * (ny >> 6), x[j] += ((push * a / (a + b)) | 0) * (nx >> 6), y[j] += ((push * a / (a + b)) | 0) * (ny >> 6);
     if (v <= 0) continue;
-    const to = (v * 9 / 5) | 0, p = (to * b / all * b) | 0, q = (to * a / all * a) | 0;
-    vx[i] -= (p * nx) >> 6, vy[i] -= (p * ny) >> 6, vx[j] += (q * nx) >> 6, vy[j] += (q * ny) >> 6;
+    const to = (v * 9 / 5) | 0, p = Math.trunc(to * b * b / all), q = Math.trunc(to * a * a / all);
+    vx[i] -= p * (nx >> 6), vy[i] -= p * (ny >> 6), vx[j] += q * (nx >> 6), vy[j] += q * (ny >> 6);
   }
 }
 export function setup(params) {
