@@ -43,7 +43,7 @@ constexpr int32_t TURN = 20, NEAR_ = 19200;  // K3's, how far round the lamps go
 constexpr int32_t ACROSS = 4934, ALONG = 11983, WARP = 1000;  // one over the way from a lamp to the next in its row, 13.3 LEDs, and in its file, 5.5 of them, and how far K4 pushes them
 constexpr int32_t DIM = 620, CLEAR_ = 130, GAIN = 70;  // how fast light goes down away from a focus and from where, and how bright it all is
 constexpr int32_t WARM[15] = {0, 0, 0, 50, 34, 0, 196, 140, 0, 250, 222, 90, 255, 252, 226}, COLD[15] = {0, 0, 0, 72, 0, 30, 236, 24, 96, 255, 130, 160, 255, 242, 242};  // the lamps the lens is set behind and before, gold and rose, from no light to all of it
-constexpr int32_t LOW_[4] = {-512, 0, -256, 0}, HIGH_[4] = {512, 1536, 512, 256}, FAST_[4] = {6, 12, 6, 2};  // the ends of the knobs, 256 to one, and how far each may go in a step
+constexpr int32_t LOW_[4] = {-512, 0, -256, 0}, HIGH_[4] = {512, 1536, 512, 256}, FAST_[4] = {6, 12, 4, 1};  // the ends of the knobs, 256 to one, and how far each may go in a step
 
 float focusK = 0.0f, reliefK = 2.0f, bendK = 0.0f, warpK = 0.06f;  // where the Lab opens them
 

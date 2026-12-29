@@ -24,7 +24,7 @@ const TURN = 20, NEAR = 19200; // K3's, how far round the lamps go for one step 
 const ACROSS = 4934, ALONG = 11983, WARP = 1000; // one over the way from a lamp to the next in its row, 13.3 LEDs, and in its file, 5.5 of them, and how far K4 pushes them
 const DIM = 620, CLEAR = 130, GAIN = 70; // how fast light goes down away from a focus and from where, and how bright it all is
 const WARM = [0, 0, 0, 50, 34, 0, 196, 140, 0, 250, 222, 90, 255, 252, 226], COLD = [0, 0, 0, 72, 0, 30, 236, 24, 96, 255, 130, 160, 255, 242, 242]; // the lamps the lens is set behind and before, gold and rose, from no light to all of it
-const LOW = [-512, 0, -256, 0], HIGH = [512, 1536, 512, 256], FAST = [6, 12, 6, 2]; // the ends of the knobs, 256 to one, and how far each may go in a step
+const LOW = [-512, 0, -256, 0], HIGH = [512, 1536, 512, 256], FAST = [6, 12, 4, 1]; // the ends of the knobs, 256 to one, and how far each may go in a step. The two that move the lamps go slower, or a quick hand would sweep fine lines over the panel until it flickers
 const { imul, abs, min, max, floor, sqrt } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const pick = (stops, at, bits) => { const i = min(stops.length - 2, at >> bits); return stops[i] + (((stops[i + 1] - stops[i]) * (at - (i << bits))) >> bits); };
