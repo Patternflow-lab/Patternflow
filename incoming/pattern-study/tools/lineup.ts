@@ -17,17 +17,21 @@
  *
  *   npx tsx ../incoming/pattern-study/tools/lineup.ts --turns <out.png> <what> <what> …
  *
+ *   npx tsx ../incoming/pattern-study/tools/lineup.ts --time <out.png> <what> <what> …
+ *
  * <what> is a slug in patterns/, a path to a .js file anywhere, or the id of a
  * preset the creator made (pattern-0628), and any of them may carry its own
- * second: saturn-eclipse@20. The word presets is all 48 of those. A file is
- * given the seed its name makes, so two files of one name in two folders start
- * alike.
+ * second: saturn-eclipse@20. The word presets is all 48 of those, and the word
+ * recent the 24 newest patterns. A file is given the seed its name makes, so
+ * two files of one name in two folders start alike.
  *
  * --blind writes one picture of each in the order given, named only by letter:
  * A.png, how it moves. The upper row is its first second and a half, a fifth of
- * a second apart, and the lower row the sixteen after, two seconds apart. Until
+ * a second apart, the middle one the sixteen after, two seconds apart, and the
+ * lower one the half second round the largest change in its first twenty. Until
  * 27 December an eye was given stills eight seconds apart, and pieces that
- * hardly moved did well. Nothing in the folder says which letter is which; this
+ * hardly moved did well. The third row came on 29 December: a piece that waits
+ * and then breaks looked like one that only waits. Nothing in the folder says which letter is which; this
  * prints it, so keep that to yourself. --presets picks by the names it is given,
  * so another set of patterns meets another handful.
  *
@@ -44,13 +48,21 @@
  * each knob all the way down and all the way up at three seconds. It shows
  * whether something happens by itself, whether each knob is seen to turn, and
  * whether either end of one is a mess.
+ *
+ * --time shows how a piece uses its time, which no still can. Each is one frame
+ * and beside it ten seconds of its middle column, top to bottom as it hangs and
+ * from left to right as it goes by. Something that drifts leaves slanted lines,
+ * something that steps leaves stairs, a jump or a hit is an upright edge, and
+ * what holds still is level. On 29 December most of the 24 newest drew long
+ * slanted lines, and four of them had an upright edge.
  */
 import fs from "node:fs";
 import path from "node:path";
 
-import { hash, loadPattern, loadPatternFile, run, type Pattern } from "./lab";
+import { hash, run, type Pattern } from "./lab";
+import { difference } from "./measure";
 import { blit, column, image, leds, png, row, type Frame, type Image } from "./pictures";
-import { loadPreset, PRESETS } from "./presets";
+import { expand, loadAny, PRESETS } from "./presets";
 
 const FPS = 30;
 const fail = (message: string): never => {
@@ -58,10 +70,10 @@ const fail = (message: string): never => {
   process.exit(1);
 };
 const args = process.argv.slice(2);
-const mode = ["--blind", "--knobs", "--turns"].includes(args[0]) ? args.shift() : "";
-const numbers: Record<string, number> = { "--at": 6, "--cols": 8, "--pitch": mode === "--turns" ? 2 : 3, "--press": -1, "--presets": 0 };
-/** Presets --presets leaves out: a flower, a game, a sea and fireflies, which are pictures of things, and four that stills cannot show, three nearly black as they open and one that is a single flat colour at a time. */
-const ASIDE = ["pattern-0512", "pattern-0712-2", "pattern-0712", "pattern-0713", "pattern-0519-1", "pattern-0527", "pattern-0719", "pattern-0614-2"];
+const mode = ["--blind", "--knobs", "--turns", "--time"].includes(args[0]) ? args.shift() : "";
+const numbers: Record<string, number> = { "--at": 6, "--cols": mode === "--time" ? 6 : 8, "--pitch": mode === "--turns" || mode === "--time" ? 2 : 3, "--press": -1, "--presets": 0 };
+/** Presets --presets leaves out: a flower, a game, a sea and fireflies, which are pictures of things, one that is black until a knob is turned and one that is a single flat colour at a time. */
+const ASIDE = ["pattern-0512", "pattern-0712-2", "pattern-0712", "pattern-0713", "pattern-0519-1", "pattern-0614-2"];
 /**
  * Knobs of the presets that end in another world, for --knobs to set a new one
  * beside. Picked by eye from all 48 on 29 December: a cloud that becomes a mesh,
@@ -81,16 +93,15 @@ for (let i = 0; i < args.length; i++) {
   }
 }
 const [out, ...names] = plain;
-if (!out || !names.length) fail("usage: lineup.ts <out.png> <what> … [--at s] [--cols n] [--pitch px] [--press s]   or   lineup.ts --blind <folder> <what> … [--presets n]   or   lineup.ts --knobs <folder> <what> … [--presets n]   or   lineup.ts --turns <out.png> <what> …");
+if (!out || !names.length) fail("usage: lineup.ts <out.png> <what> … [--at s] [--cols n] [--pitch px] [--press s]   or   lineup.ts --blind <folder> <what> … [--presets n]   or   lineup.ts --knobs <folder> <what> … [--presets n]   or   lineup.ts --turns <out.png> <what> …   or   lineup.ts --time <out.png> <what> …");
 
-const load = (name: string): Pattern => (name.endsWith(".js") ? loadPatternFile(path.resolve(name), path.basename(name, ".js")) : PRESETS.includes(name) ? loadPreset(name) : loadPattern(name));
 const mixed = (list: string[], key: string) => [...list].sort((a, b) => hash(`${key} ${a}`) - hash(`${key} ${b}`));
-const asked = names.flatMap((name) => (name === "presets" ? PRESETS : [name]));
+const asked = expand(names);
 const key = names.join(" ");
 const guests = mixed(PRESETS.filter((id) => !ASIDE.includes(id) && !asked.includes(id)), key).slice(0, numbers["--presets"]);
 const pieces = (guests.length ? mixed([...asked, ...guests], `${key} letters`) : asked).map((name) => {
   const [what, second] = name.split("@");
-  return { name, pattern: load(what), at: second === undefined ? numbers["--at"] : Number(second) };
+  return { name, pattern: loadAny(what), at: second === undefined ? numbers["--at"] : Number(second) };
 });
 
 /** The frames nearest these seconds, from one run. `turn` moves the knobs while it lasts: run() reads the array it was given afresh each frame. */
@@ -110,6 +121,23 @@ function shots(pattern: Pattern, seconds: number[], knobs = pattern.start, turn?
   });
   if (result.error) fail(`${pattern.file} throws: ${result.error.split("\n")[0]}`);
   return wanted.map((w) => got.get(w) ?? fail(`${pattern.file} has no frame ${w}`));
+}
+/** Eight moments round the largest change from one frame to the next, once the first second is over. */
+function largest(pattern: Pattern): number[] {
+  let last: Frame | null = null;
+  let most = { by: -1, n: FPS };
+  let n = 0;
+  run(pattern, {
+    knobs: pattern.start,
+    seconds: 20,
+    onFrame: ({ rgb }) => {
+      n++;
+      const by = last && n > FPS ? difference(rgb, last) : -1;
+      if (by > most.by) most = { by, n };
+      last = rgb;
+    },
+  });
+  return [-4, -2, -1, 0, 1, 2, 5, 10].map((d) => (most.n + d) / FPS);
 }
 const GAP = 10;
 const GREY = 34;
@@ -134,12 +162,26 @@ if (mode === "--turns") {
   const img = tiled(rows, 1);
   fs.writeFileSync(out, png(img));
   console.log(`${out} ${img.w}x${img.h}: ${names.join(", ")}`);
+} else if (mode === "--time") {
+  const [FROM, LASTS, EACH] = [2, 10, 4]; // from the second second on, a column of LEDs for every fourth frame
+  const images = pieces.map(({ pattern, at }) => {
+    const { width: w, height: h } = pattern.matrix;
+    const columns = Math.round((LASTS * FPS) / EACH);
+    const went = new Uint8Array(columns * h * 3);
+    shots(pattern, Array.from({ length: columns }, (_, i) => FROM + (i * EACH) / FPS)).forEach((f, i) => {
+      for (let y = 0; y < h; y++) went.set(f.subarray((y * w + (w >> 1)) * 3, (y * w + (w >> 1)) * 3 + 3), (y * columns + i) * 3);
+    });
+    return row([...draw(pattern, [at], numbers["--pitch"]), leds(went, columns, numbers["--pitch"])], 3, 110);
+  });
+  const img = tiled(images, numbers["--cols"]);
+  fs.writeFileSync(out, png(img));
+  console.log(`${out} ${img.w}x${img.h}: ${pieces.map(({ name }) => name).join(", ")}`);
 } else if (mode === "--blind") {
   fs.mkdirSync(out, { recursive: true });
   pieces.forEach(({ pattern }, i) => {
     const letter = String.fromCharCode(65 + i);
     const eight = (from: number, apart: number) => Array.from({ length: 8 }, (_, k) => from + k * apart);
-    fs.writeFileSync(path.join(out, `${letter}.png`), png(tiled(draw(pattern, [...eight(0.1, 0.2), ...eight(3, 2)], 3), 8)));
+    fs.writeFileSync(path.join(out, `${letter}.png`), png(tiled(draw(pattern, [...eight(0.1, 0.2), ...eight(3, 2), ...largest(pattern)], 3), 8)));
   });
   console.log(`${pieces.length} pictures in ${out}`);
   console.log(pieces.map(({ name }, i) => `${String.fromCharCode(65 + i)} ${name}`).join("\n"));
@@ -150,7 +192,7 @@ if (mode === "--turns") {
   fs.mkdirSync(out, { recursive: true });
   all.forEach((which, i) => {
     const [name, k] = [which.slice(2), Number(which[0]) - 1];
-    const pattern = load(name);
+    const pattern = loadAny(name);
     const { min, max } = pattern.knobs[k];
     const [FROM, LASTS] = [3, 4];
     const eight = (lasts: number) => Array.from({ length: 8 }, (_, j) => FROM + (lasts * j) / 7);

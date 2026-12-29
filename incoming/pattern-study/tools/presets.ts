@@ -11,7 +11,7 @@ import path from "node:path";
 
 import { livePresets } from "@/lib/presets";
 
-import { loadPatternFile, type Pattern } from "./lab";
+import { listPatterns, loadPattern, loadPatternFile, PATTERNS, roundOf, type Pattern } from "./lab";
 
 const made = livePresets.filter((p) => p.author === "Seunghun LEE");
 
@@ -31,3 +31,17 @@ export function loadPreset(id: string): Pattern {
     fs.rmSync(folder, { recursive: true });
   }
 }
+
+/** The newest patterns of the study, newest first. */
+export const recent = (count: number): string[] =>
+  listPatterns()
+    .map((slug) => ({ slug, round: roundOf(fs.readFileSync(path.join(PATTERNS, `${slug}.js`), "utf8")) }))
+    .sort((a, b) => b.round - a.round || (a.slug < b.slug ? -1 : 1))
+    .slice(0, count)
+    .map(({ slug }) => slug);
+
+/** What a command line names: a slug in patterns/, a path to a .js file anywhere, or the id of a preset. A file is given the seed its name makes. */
+export const loadAny = (name: string): Pattern => (name.endsWith(".js") ? loadPatternFile(path.resolve(name), path.basename(name, ".js")) : PRESETS.includes(name) ? loadPreset(name) : loadPattern(name));
+
+/** The word presets is all 48 of those, and the word recent the 24 newest patterns. */
+export const expand = (names: string[]) => names.flatMap((name) => (name === "presets" ? PRESETS : name === "recent" ? recent(24) : [name]));

@@ -10,6 +10,7 @@
  *           (flash.ts): at the opening, with the knobs at their ends, after a
  *           tap, and while each knob is turned from end to end.
  *   alive   900 seconds at the opening, and the last eight still lit and moving.
+ *           A piece that opens nearly dark is held to a third of its own light.
  *   twin    thirty seconds frame for frame against the JavaScript at the
  *           opening and with every knob at 0, 1/2 and 1 of its range: how
  *           many LEDs differ, and the block gap study.ts compares (twin.ts).
@@ -23,9 +24,9 @@
  *           libm calls and allocations after setup() at each.
  *
  * And it prints readings to look up, which nothing is held to: what each knob
- * does in a word (hand.ts), how much is lit and how fast it moves, how clear the
- * colours are (colour.ts), what a tap changes, and recur, how near the picture
- * comes to one it has shown before. They were bars until 27 December, and the
+ * does in a word (hand.ts), how late the picture comes after it (late.ts), how
+ * much is lit and how fast it moves, how clear the colours are (colour.ts), what
+ * a tap changes, and recur, how near the picture comes to one it has shown before. They were bars until 27 December, and the
  * rounds drew to the bars (ROUND.md).
  *
  * Nothing is written.
@@ -36,6 +37,7 @@ import { colourOf } from "./colour";
 import { flashProblems, turningProblems } from "./flash";
 import { measureHands } from "./hand";
 import { loadPattern, run, type Frame } from "./lab";
+import { lateness } from "./late";
 import { difference, measure } from "./measure";
 import { buildTwin, libmPerFrame, ORIGIN, ORIGIN_BOARD_MS, runGap, runTwin } from "./twin";
 
@@ -111,6 +113,8 @@ console.log(`work ${slug} · ${pattern.title}${quick ? " · quick" : ""}`);
   measureHands(pattern).forEach((k, i) =>
     console.log(`  K${i + 1} ${pattern.knobs[i].name.padEnd(10)} does ${k.does ?? "nothing one way"} ${k.by.toFixed(2)}, its ends ${k.far.toFixed(2)} apart from across a room, steps ${k.steps.map((v) => v.toFixed(2)).join(" ")}`),
   );
+  console.log("  late         seconds after a knob is thrown over in one frame, and what a one second turn makes flicker");
+  for (const line of lateness(pattern)) console.log(`    ${line}`);
   for (const k of taps) {
     const pressed = frames(pattern.start, 8, [[3, k]]);
     const apart = pressed.map((f, i) => difference(f.rgb, open[i].rgb));
@@ -169,7 +173,9 @@ function watch(knobs: number[], seconds: number) {
   console.log(`  recur        ${open.recur.toFixed(2)} (0 is a loop, 0.7 never comes near itself)`);
   if (!quick) {
     const end = measure(open.tail, w, h, FPS);
-    console.log(`alive          after 900 s lit ${end.coverage.toFixed(3)} motion ${end.motion.toFixed(3)} (0.03, 0.004) ${mark(end.coverage >= 0.03 && end.motion >= 0.004)}`);
+    const start = measure(frames(pattern.start, 8), w, h, FPS);
+    const [lit, moving] = [Math.min(0.03, start.coverage / 3), Math.min(0.004, start.motion / 3)];
+    console.log(`alive          after 900 s lit ${end.coverage.toFixed(3)} motion ${end.motion.toFixed(3)} (${lit.toFixed(3)}, ${moving.toFixed(4)}) ${mark(end.coverage > 0 && end.motion > 0 && end.coverage >= lit && end.motion >= moving)}`);
   }
 }
 
