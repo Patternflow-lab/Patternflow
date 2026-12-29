@@ -18,14 +18,14 @@
 // Knob 4: how near the line is. In the middle, where it opens, three or four rods reach from the top of the panel to the bottom. All the way down the whole line is seen from far off, folded up small in the middle, and its two ends run out of the panel and sweep it in wide fans. All the way up it is so near that one bend fills the panel and a sheet is a wall of light. What was left behind comes nearer and goes farther along with it. A knob that is turned very fast is followed at a slower pace, and the ground behind the line dims until the line has caught up
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
-const W = 64, H = 128, N = W * H, RODS = 9, ENDS = 3 * RODS + 1, KEPT = 40, TICK = 16667; // nine rods, the most points a line can have, how many stretches of time are remembered, and sixty steps a second for the knobs
-const SLOT = 620000, SCORE = [1, 0, 1, 1, 0, 1, 1, 0], SWING = 450, OVER = 900, HAND = 120000; // the beat: eight places of so many millionths of a second, the ones with a swing in them, how many thousandths a swing takes, and the one a tap asks for, and how long the hand moves the line before what it went over is put down
+const W = 64, H = 128, N = W * H, RODS = 9, ENDS = 3 * RODS + 1, KEPT = 20, TICK = 16667; // nine rods, the most points a line can have, how many stretches of time are remembered, and sixty steps a second for the knobs
+const SLOT = 620000, SCORE = [1, 0, 1, 1, 0, 1, 1, 0], SWING = 450, OVER = 900; // the beat: eight places of so many millionths of a second, the ones with a swing in them, and how many thousandths a swing takes, and the one a tap asks for
 const EASE = [0, 58, 117, 178, 242, 307, 375, 445, 518, 594, 674, 757, 845, 938, 1037, 1142, 1256, 1380, 1516, 1668, 1842, 2048, 2307, 2676, 4096]; // when a swing has done each twenty-fourth of its way, 4096 for all of its time, fast at first and slow at the end
 const BEND = [1820, 10194, 13600, 16384], LONG = [256, 256, 290, 330], BRIEF = [230, 230, 200, 160], BEYOND = 38400; // K1's, how far a joint is bent, 65536 to a turn, how long the line is, and for how much less a swing is seen where there is a lot of it, of 256, and how far the two ends run on out of the panel, 256 to an LED
-const LENS = [[216, 66, 26, 11, 6, 3, 1, 1, 0], [120, 50, 54, 28, 34, 14, 14, 7, 9], [45, 25, 41, 31, 50, 29, 40, 25, 43], [45, 25, 41, 31, 50, 29, 40, 25, 43], [45, 25, 41, 31, 50, 29, 40, 25, 43]], ROUND = [0, 0, 0, 110, 190], CURL = [256, 256, 256, 320, 430], BUSY = [230, 230, 230, 190, 124], SHUT = 16800; // K2's, how many LEDs long each rod is, how much of a rod goes into its corners, how much farther a joint is bent for that, of 256, for how much less a swing is seen, and as far as a joint is ever bent
+const LENS = [[1, 3, 8, 20, 150, 140, 18, 7, 2], [12, 13, 22, 26, 88, 74, 25, 16, 20], [45, 25, 41, 31, 50, 29, 40, 25, 43], [45, 25, 41, 31, 50, 29, 40, 25, 43], [45, 25, 41, 31, 50, 29, 40, 25, 43]], ROUND = [0, 0, 0, 110, 190], CURL = [256, 256, 256, 320, 430], BUSY = [230, 230, 230, 190, 124], SHUT = 16800; // K2's, how many LEDs long each rod is, how much of a rod goes into its corners, how much farther a joint is bent for that, of 256, for how much less a swing is seen, and as far as a joint is ever bent
 const LIFE = [1600, 2300, 3300, 4600, 5200], HOLD = [256, 270, 300, 360, 1100]; // K3's, how many thousandths of a second a swing is seen for, and how long it keeps its light before it fades, 256 for not at all
 const SCALE = [84, 160, 256, 370, 580], DEEP = 44; // K4's, how near the line is, 256 for as it opens, and how fast what was left goes back into the panel, 256 for as deep in 1024 thousandths of a second as makes it half as large
-const REST = 40, THREAD = 8, DWELL = 24576, NEAR = 90, FAINT = 2048, MOST = 12000, EVEN = [5200, -3600], THIN = 150, RUSH = 220; // how much light a pose the line has rested in gets, and one it went through, how much a sheet gets for the time it took, how slow is as slow as it matters, the least and the most a sheet can get, how much closer the two are where K1 is far up, and how much a swing dims while K2 is turned and while a knob is far from where the hand has put it, of 256
+const REST = 40, THREAD = 8, DWELL = 24576, NEAR = 90, FAINT = 2048, MOST = 12000, EVEN = [5200, -3600], RUSH = 220; // how much light a pose the line has rested in gets, and one it went through, how much a sheet gets for the time it took, how slow is as slow as it matters, the least and the most a sheet can get, how much closer the two are where K1 is far up, and how much a swing dims while a knob is far from where the hand has put it, of 256
 const BLINK = 20, BLUR = 70000, BARE = 44, HOT = 320, FALL = 1536, COOL = 150, THICK = 90, EDGE = 120, LOST = 50; // the line: how many thousandths back it is seen to be quick by, how much light that leaves it, and at least, how white it is by the joint that turned, how much of that it loses for an LED away, 256 for one, how much as it rests, from how white it is two LEDs thick or three, how bright it is where it is not white, and how much of it is seen there, of 256
 const INK = [[0, 0, 0, 44, 4, 36, 190, 20, 110, 255, 140, 180, 255, 245, 245], [0, 0, 0, 34, 18, 0, 205, 120, 8, 255, 212, 96, 255, 250, 225]], CORE = [255, 250, 240]; // the two lights, one for each way a rod turns, from none to the most, and the line where it is white
 const LOW = [-256, 0, -768, -256], HIGH = [512, 1024, 256, 256], FAST = [7, 8, 8, 3];
@@ -34,9 +34,9 @@ const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const pick = (stops, at, bits) => { const i = min(stops.length - 2, at >> bits); return stops[i] + (((stops[i + 1] - stops[i]) * (at - (i << bits))) >> bits); };
 const wave = (s, a) => { const i = (a >> 8) & 255, z = s.sine[i]; return z + (((s.sine[(i + 1) & 255] - z) * (a & 255)) >> 8); }; // 16384 for one
 const dice = (s) => (s.seed = (Math.imul(s.seed, 1664525) + 1013904223) >>> 0) >>> 16;
-const TIME = ["from", "to", "rot", "back", "hue", "a0", "a1", "b0", "b1", "age", "lasts"]; // what is remembered of a stretch of time: the joints before and after, how the first rod lay and how far it turned, which way each rod turned, K1 and K2 before and after, how long ago it began, and how long a swing takes, or 0 for the time between two of them
+const TIME = ["from", "to", "rot", "back", "hue", "age", "lasts"]; // what is remembered of a stretch of time: the joints before and after, how the first rod lay and how far it turned, which way each rod turned, how long ago it began, and how long a swing takes, or 0 for the time between two of them
 export function setup(params) {
-  const ints = (n) => new Int32Array(n), s = params.st = { lit: [new Uint8Array(N), new Uint8Array(N)], ink: [new Uint8Array(768), new Uint8Array(768)], sine: ints(256), rod: ints(RODS), bend: 0, round: 0, scale: 256, x: [ints(ENDS), ints(ENDS)], y: [ints(ENDS), ints(ENDS)], glow: ints(ENDS), heat: ints(ENDS), k: ints(4), want: ints(4), joints: 0, rot: 0, hue: 0, pin: -1, since: 0, last: 0, before: 0, slot: 0, us: 0, tick: 0, moved: 0, wait: ints(2).fill(1000000), seen: 0, seed: 0, first: 1, ask: 0, calm: 0, rush: 0 };
+  const ints = (n) => new Int32Array(n), s = params.st = { lit: [new Uint8Array(N), new Uint8Array(N)], ink: [new Uint8Array(768), new Uint8Array(768)], sine: ints(256), rod: ints(RODS), bend: 0, round: 0, scale: 256, x: [ints(ENDS), ints(ENDS)], y: [ints(ENDS), ints(ENDS)], glow: ints(ENDS), heat: ints(ENDS), k: ints(4), want: ints(4), joints: 0, rot: 0, hue: 0, pin: -1, since: 0, last: 0, before: 0, slot: 0, us: 0, tick: 0, wait: ints(2).fill(1000000), seen: 0, seed: 0, first: 1, ask: 0, calm: 0, rush: 0 };
   for (const name of TIME) s["r_" + name] = ints(KEPT);
   let x = 268435456, y = 0;
   for (let i = 0; i < 256; i++) { // a turn in 256 steps, by turning the last step on
@@ -86,19 +86,21 @@ const count = (v) => { let n = 0; for (; v; v >>= 1) n += v & 1; return n; };
 // A stretch of time begins, and the one before it is over
 function begin(s, to, back, age, lasts) {
   for (const name of TIME) s["r_" + name].copyWithin(1, 0, KEPT - 1);
-  s.r_from[0] = s.joints, s.r_to[0] = to, s.r_rot[0] = s.rot, s.r_back[0] = back, s.r_hue[0] = s.hue, s.r_a0[0] = s.r_b0[0] = s.k[0], s.r_a1[0] = s.r_b1[0] = s.k[1], s.r_age[0] = age, s.r_lasts[0] = lasts;
-  s.joints = to, s.rot = (s.rot - back) & 65535, s.moved = 0, s.seen = 0;
+  s.r_from[0] = s.joints, s.r_to[0] = to, s.r_rot[0] = s.rot, s.r_back[0] = back, s.r_hue[0] = s.hue, s.r_age[0] = age, s.r_lasts[0] = lasts;
+  s.joints = to, s.rot = (s.rot - back) & 65535, s.seen = 0;
+}
+// How far the line is from standing up, a little to one side
+function lean(s, joints, rot) {
+  pose(s, joints, joints, rot, 0, 0, 0, 1);
+  const dx = abs(s.x[0][RODS] - s.x[0][0]), dy = abs(s.y[0][RODS] - s.y[0][0]);
+  return ((abs(2 * dx - dy) * 256) / (dx + dy + 1)) | 0;
 }
 // A swing begins: the joints go to `to`, and the two sides of the line share the turn so that its ends come to stand over one another
 function swing(s, to, age, lasts) {
   const D = 2 * (count(to & ~s.joints) - count(s.joints & ~to)); // how far the far end turns against the near one, in bends
-  s.scale = 256, lie(s, 0, 512); // whatever the knobs say, the choice is made for the line as it opens
+  s.scale = 256, lie(s, s.k[0], 512);
   let best = 128, cost = 1 << 30;
-  for (let z = 40; z <= 216; z += 16) {
-    pose(s, to, to, s.rot - ((D * s.bend * z) >> 8), 0, 0, 0, 1);
-    const dx = abs(s.x[0][RODS] - s.x[0][0]), dy = abs(s.y[0][RODS] - s.y[0][0]), c = ((abs(2 * dx - dy) * 256) / (dx + dy + 1) | 0) + (abs(z - 128) >> 1);
-    if (c < cost) cost = c, best = z;
-  }
+  for (let z = 40; z <= 216; z += 16) { const c = lean(s, to, s.rot - ((D * s.bend * z) >> 8)) + (abs(z - 128) >> 1); if (c < cost) cost = c, best = z; }
   s.scale = pick(SCALE, s.k[3] + 256, 7), lie(s, s.k[0], s.k[1]), s.hue = 0;
   for (let r = 0, v = 0; r < RODS; r++) { if (r) v += ((to >> r) & 1) - ((s.joints >> r) & 1); if (512 * v > D * best) s.hue |= 1 << r; }
   const turned = s.joints ^ to;
@@ -112,7 +114,7 @@ function beat(s, age) {
     let t = 1 + ((dice(s) * (RODS - 1)) >> 16);
     while (t === s.last || t === s.before) t = 1 + (t % (RODS - 1));
     let off = abs(s.x[0][t] - W * 128) + abs(s.y[0][t] - H * 128);
-    for (let v = s.joints ^ (1 << t), r = 2, run = 1; r < RODS; r++) run = ((v >> r) & 1) === ((v >> (r - 1)) & 1) ? run + 1 : 1, off += run > 3 ? 40000 : 0; // and not one that would close the line into a ring
+    for (let v = s.joints ^ (1 << t), r = 2, run = 1; r < RODS; r++) run = ((v >> r) & 1) === ((v >> (r - 1)) & 1) ? run + 1 : 1, off += run > 2 ? 40000 : 0; // and not one that would close the line into a ring
     if (off < near) near = off, j = t;
   }
   s.before = s.last, s.last = j;
@@ -120,18 +122,17 @@ function beat(s, age) {
 }
 // So much time goes by
 function pass(s, us) {
-  const { k } = s;
   for (let i = 0; i < KEPT; i++) s.r_age[i] = min(99000000, s.r_age[i] + us);
-  s.since = min(99000000, s.since + us), s.r_b0[0] = k[0], s.r_b1[0] = k[1];
-  if (s.r_lasts[0]) { if (s.r_age[0] >= s.r_lasts[0] * 1000) begin(s, s.joints, 0, s.r_age[0] - s.r_lasts[0] * 1000, 0); }
-  else if (s.r_a0[0] !== k[0] || s.r_a1[0] !== k[1]) { s.moved += us; if (s.moved >= HAND) begin(s, s.joints, 0, 0, 0); }
+  s.since = min(99000000, s.since + us);
+  if (s.r_lasts[0] && s.r_age[0] >= s.r_lasts[0] * 1000) begin(s, s.joints, 0, s.r_age[0] - s.r_lasts[0] * 1000, 0);
 }
 export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, { k, want } = s, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   for (let i = 0; i < 4; i++) { want[i] = clip(Math.floor(kv[i] * 256 + 0.5), LOW[i], HIGH[i]); if (s.first) k[i] = want[i]; }
   if (s.first) { // the last few beats have already been
-    s.first = 0;
+    s.first = 0, lie(s, k[0], 512);
+    for (let i = 0, cost = 1 << 30, from = s.rot; i < 32; i++) { const c = lean(s, s.joints, from + i * 2048); if (c < cost) cost = c, s.rot = (from + i * 2048) & 65535; }
     for (let t = 0; t < 8; t++) beat(s, 0), pass(s, 450000), pass(s, 450000);
     s.slot = 1, s.us = 420000;
   }
@@ -145,7 +146,7 @@ export function update(dt, input, params) {
   s.us += us;
   if (s.us >= SLOT) {
     s.us -= SLOT, s.slot = (s.slot + 1) & 7;
-    if ((SCORE[s.slot] || k.some((v, i) => v !== want[i])) && !s.ask && !s.r_lasts[0]) beat(s, s.us); // and in the empty places too while a knob is turned
+    if ((SCORE[s.slot] || k[0] !== want[0] || k[2] !== want[2]) && !s.ask && !s.r_lasts[0]) beat(s, s.us); // and in the empty places too while K1 or K3 is turned, so that the hand has something to see
   }
   if (s.ask && !s.r_lasts[0]) s.ask = 0, swing(s, s.joints ^ 510, 0, OVER);
 }
@@ -193,11 +194,13 @@ export function draw(display, params) {
   const s = params.st, { lit, k, x, y, glow, heat, ink } = s, life = (pick(LIFE, k[2] + 768, 8) * min(pick(BRIEF, k[0] + 256, 8), pick(BUSY, k[1], 8))) >> 8;
   const hold = pick(HOLD, k[2] + 768, 8), even = max(0, k[0]) >> 1, faint = FAINT + ((EVEN[0] * even) >> 8), most = MOST + ((EVEN[1] * even) >> 8), ribs = (((THREAD * max(0, 256 - 3 * even) * (256 - s.calm)) >> 12) * min(256, 128 + (k[1] >> 2))) >> 8;
   const turn = s.wait[1] > s.wait[0] ? 1 : 0, fresh = s.wait[1 - turn] > 90000 ? 3 : 1 << turn; // the two lights are drawn afresh by turns, and the one whose turn it is not only gets what is new
+  const parts = k[1] > 512 ? 3 : 1, n = 1 + RODS * parts;
+  lie(s, k[0], k[1]); // what was left follows the knobs, as the line does
   for (let l = 0; l < 2; l++) if ((fresh >> l) & 1) lit[l].fill(0), s.wait[l] = 0;
   for (let i = 0, next = 0; i < KEPT; i++) { // from the last stretch of time back
-    const from = s.r_from[i], to = s.r_to[i], rot = s.r_rot[i], back = s.r_back[i], hue = s.r_hue[i], a0 = s.r_a0[i], a1 = s.r_a1[i], d0 = s.r_b0[i] - a0, d1 = s.r_b1[i] - a1, age = (s.r_age[i] / 1000) | 0, lasts = s.r_lasts[i];
+    const from = s.r_from[i], to = s.r_to[i], rot = s.r_rot[i], back = s.r_back[i], hue = s.r_hue[i], age = (s.r_age[i] / 1000) | 0, lasts = s.r_lasts[i];
     if (age >= life) break;
-    const fade = min(256, ((((life - age) * 256) / life | 0) * hold) >> 8), w = ((fade * (fade + 96)) / 352 | 0) * (256 - max(s.rush, min(THIN, abs(d1)))) >> 8, parts = max(a1, a1 + d1) > 512 ? 3 : 1, n = 1 + RODS * parts;
+    const fade = min(256, ((((life - age) * 256) / life | 0) * hold) >> 8), w = ((fade * (fade + 96)) / 352 | 0) * (256 - s.rush) >> 8;
     const wires = (v, q, which) => { if (v) for (let p = 0; p < n - 1; p++) { const l = (hue >> ((p / parts) | 0)) & 1, to = lit[l]; if ((which >> l) & 1) wire(x[q][p], y[q][p], x[q][p + 1], y[q][p + 1], (c, r) => { if (c >= 0 && r >= 0 && c < W && r < H) to[r * W + c] = min(255, to[r * W + c] + v); }); } };
     const dwell = (DWELL * s.scale) >> 8, between = (took, a, b, which) => { // the ground between two poses, for the time it took
       for (let p = 0; p < n; p++) {
@@ -211,19 +214,14 @@ export function draw(display, params) {
         sheet(lit[l], glow[p], glow[p + 1]);
       }
     };
-    if (!lasts) { // between two swings the line lies still, and only the hand moves it, but what it left goes on
-      const rest = age - next, hand = d0 || d1;
-      if (rest > 0) {
-        lie(s, a0, a1), pose(s, to, to, rot, 0, 0, age, parts);
-        if (hand) wires((ribs * w) >> 12, 0, fresh), lie(s, a0 + d0, a1 + d1);
-        pose(s, to, to, rot, 0, 1, next, parts), between(((hand ? min(rest, d1 ? 60 : 240) : rest) * 4096 / SWING) | 0, 0, 1, fresh);
-      }
+    if (!lasts) { // between two swings the line lies still, but what it left goes back
+      if (age > next) pose(s, to, to, rot, 0, 0, age, parts), pose(s, to, to, rot, 0, 1, next, parts), between(((age - next) * 4096 / SWING) | 0, 0, 1, fresh);
       next = age;
       continue;
     }
     next = age;
     const done = along(i ? lasts : age, lasts), over = lasts === OVER ? 1 : 2;
-    const at = (e, b, ago) => { if (d0 || d1) { const f = done ? (e * 4096 / done) | 0 : 0; lie(s, a0 + ((d0 * f) >> 12), a1 + ((d1 * f) >> 12)); } pose(s, from, to, rot - ((back * e) >> 12), e, b, ago, parts); };
+    const at = (e, b, ago) => pose(s, from, to, rot - ((back * e) >> 12), e, b, ago, parts);
     const go = (was, ago, which) => { // the swing from there on
       let a = 0;
       at(was, 0, ago);
@@ -238,7 +236,7 @@ export function draw(display, params) {
         a = b;
       }
     };
-    lie(s, a0, a1), go(0, age, fresh);
+    go(0, age, fresh);
     if (!i && fresh !== 3) go(along(s.seen, lasts), age - s.seen, 3 - fresh);
   }
   for (let r = 0, p = 0; r < H; r++) for (let c = 0; c < W; c++, p++) {
@@ -246,8 +244,8 @@ export function draw(display, params) {
     display.setPixel(c, r, min(255, ink[0][a] + ink[1][b]), min(255, ink[0][a + 1] + ink[1][b + 1]), min(255, ink[0][a + 2] + ink[1][b + 2]));
   }
   // The line itself, white by the joint that turned, and thinner and in the colour of what it leaves farther off
-  const now = s.seen = (s.r_age[0] / 1000) | 0, quick = s.r_lasts[0], parts = k[1] > 512 ? 3 : 1, n = 1 + RODS * parts, line = (e, q) => pose(s, s.r_from[0], s.r_to[0], s.r_rot[0] - ((s.r_back[0] * e) >> 12), e, q, 0, parts);
-  lie(s, k[0], k[1]), line(quick ? along(now, quick) : 0, 0);
+  const now = s.seen = (s.r_age[0] / 1000) | 0, quick = s.r_lasts[0], line = (e, q) => pose(s, s.r_from[0], s.r_to[0], s.r_rot[0] - ((s.r_back[0] * e) >> 12), e, q, 0, parts);
+  line(quick ? along(now, quick) : 0, 0);
   if (quick) line(along(now - BLINK, quick), 1);
   const wide = s.scale > 400 ? 3 : 2, pin = s.pin * parts, cool = clip(((s.since / 1000 | 0) - SWING) >> 2, 0, COOL);
   for (let p = 0; p < n; p++) {
