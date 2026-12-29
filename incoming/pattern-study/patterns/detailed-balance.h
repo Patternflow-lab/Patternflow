@@ -9,7 +9,11 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// COSTS
+// Cost. A step comes thirty times a second. It lays the ground at 2145 places,
+// goes over the panel seven times offering trades, and moves what is shown of
+// every light. Whether two lights trade is a coin toss no branch can guess, so
+// the trades have no branch, and the pairs of a row are laid side by side
+// first. That is estimated at 11 ms on the board, from the time a PC takes.
 //
 // Only the knobs are floats, and libm is never called. The lights are 8 KB, what
 // is shown of them 16 KB, the ground 4 KB and the tables 3 KB.
@@ -32,10 +36,10 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, N_ = FRAME_W * FRAME_H;
 constexpr int32_t STEP = 33333, COLD = 25;  // thirty steps a second, and how far uphill a light goes for every thirty-second of e that it is less likely to
-constexpr int32_t LOW_[4] = {-256, 0, -256, 0}, HIGH_[4] = {512, 1536, 512, 256};
+constexpr int32_t LOW_[4] = {-256, 256, -256, 0}, HIGH_[4] = {512, 1792, 512, 256};
 constexpr int32_t SWING[4] = {0, 40, 64, 92}, WIND[4] = {330, 330, 430, 700};  // K1's, how many half LEDs to each side, and how much of a swing goes by in two rows, 65536 to one
-constexpr int32_t FOLD[7] = {500, 1000, 1700, 2500, 3500, 4600, 5800}, TALL[7] = {6000, 5000, 4300, 3800, 3300, 3000, 2800};  // K2's, how often the ground folds and how high it stands
-constexpr int32_t WIDE[4] = {1500, 256, 110, 44};  // K3's, how much wider every strip is than the one before it, 32 to an LED
+constexpr int32_t FOLD[7] = {300, 1700, 2700, 3500, 4300, 5100, 5800}, TALL[7] = {6000, 4300, 3700, 3400, 3200, 3000, 2800};  // K2's, how often the ground folds and how high it stands
+constexpr int32_t WIDE[7] = {1500, 440, 256, 175, 125, 94, 72}, LOOSE[4] = {256, 256, 300, 400};  // K3's, how much wider every strip is than the one before it, 32 to an LED, and what K1 stretches that by, 256 to one, for a curl wants wide strips
 constexpr int32_t GOLD[15] = {0, 0, 0, 14, 5, 0, 132, 62, 6, 246, 176, 66, 255, 244, 212}, BLUE[15] = {0, 0, 0, 2, 2, 22, 14, 22, 160, 76, 108, 252, 206, 220, 255};  // from a light of middling weight, which is black, to the heaviest and the lightest
 
 float bendK = 0.0f, foldsK = 2.0f, stripsK = 0.0f, cellsK = 0.06f;  // where the Lab opens them
@@ -83,8 +87,8 @@ void setup() {
 
 // The ground, at every other LED. Heavy lights go to where it is high in this table, which is downhill. The pit is for the dark ones
 static void lay() {
-  const int32_t c = wave(turn_ + 16384), n = wave(turn_), fold = pick(FOLD, 5, now_[1]), tall = pick(TALL, 5, now_[1]), px = wave(sway_) >> 10, py = wave(sway_ * 3 + 9000) >> 9;
-  const int32_t swing = pick(SWING, 2, now_[0] + 256), wind = pick(WIND, 2, now_[0] + 256), wide = pick(WIDE, 2, now_[2] + 256);
+  const int32_t c = wave(turn_ + 16384), n = wave(turn_), fold = pick(FOLD, 5, now_[1] - 256), tall = pick(TALL, 5, now_[1] - 256), px = wave(sway_) >> 10, py = wave(sway_ * 3 + 9000) >> 9;
+  const int32_t swing = pick(SWING, 2, now_[0] + 256), wind = pick(WIND, 2, now_[0] + 256), wide = (pick(WIDE, 5, (now_[2] + 256) * 2) * pick(LOOSE, 2, now_[0] + 256)) >> 8;
   for (int32_t i = 0, n = 0, end = wide; i < 94; i++) {  // the narrowest strip has its middle here, and to both sides of it they get wider
     while (i * 32 >= end) end += wide * (++n + 1);
     strip[66 + i] = (uint8_t)(n & 1);

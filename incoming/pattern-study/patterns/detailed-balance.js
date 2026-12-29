@@ -1,6 +1,6 @@
 // ===== Patternflow pattern =====
 // Title:   Detailed Balance
-// Family:  exchange
+// Family:  kawasaki
 // Idea:    The panel holds the same 8192 lights for as long as it runs, thirty-two of each of 256 weights, from a pale blue that weighs nothing through black to a pale gold that weighs the most. None is ever lit or put out. All a light can do is change places with another in its row or its column, up to eleven LEDs away: always when that takes the heavier one downhill, and now and then when it does not. The ground under them is one folded sheet cut into strips, every other strip half a fold out of step, so gold stands against blue wherever a strip ends. It sways, a second pull draws the dark lights together into one wide band that never stops climbing, and the lights are always on their way to where they ought to be
 // Author:  patternflow-lab
 // Date:    2026-12-29
@@ -9,7 +9,7 @@
 // Round:   774
 // ===============================
 // @matrix 64x128
-// @knobs Bend=-1..2, Folds=0..6, Strips=-1..2, Cells=0..1
+// @knobs Bend=-1..2, Folds=1..7, Strips=-1..2, Cells=0..1
 // Buttons: K1 tap makes the two colours change places, and every light has to cross
 // Knob 1: how far the ground is swung from side to side, from strips that stand straight to one long curl
 // Knob 2: how often the ground folds, from strips of one colour to arcs a few LEDs apart
@@ -18,10 +18,10 @@
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, N = W * H, STEP = 33333, COLD = 25; // thirty steps a second, and how far uphill a light goes for every thirty-second of e that it is less likely to
-const LOW = [-256, 0, -256, 0], HIGH = [512, 1536, 512, 256];
+const LOW = [-256, 256, -256, 0], HIGH = [512, 1792, 512, 256];
 const SWING = [0, 40, 64, 92], WIND = [330, 330, 430, 700]; // K1's, how many half LEDs to each side, and how much of a swing goes by in two rows, 65536 to one
-const FOLD = [500, 1000, 1700, 2500, 3500, 4600, 5800], TALL = [6000, 5000, 4300, 3800, 3300, 3000, 2800]; // K2's, how often the ground folds and how high it stands
-const WIDE = [1500, 256, 110, 44]; // K3's, how much wider every strip is than the one before it, 32 to an LED
+const FOLD = [300, 1700, 2700, 3500, 4300, 5100, 5800], TALL = [6000, 4300, 3700, 3400, 3200, 3000, 2800]; // K2's, how often the ground folds and how high it stands
+const WIDE = [1500, 440, 256, 175, 125, 94, 72], LOOSE = [256, 256, 300, 400]; // K3's, how much wider every strip is than the one before it, 32 to an LED, and what K1 stretches that by, 256 to one, for a curl wants wide strips
 const GOLD = [0, 0, 0, 14, 5, 0, 132, 62, 6, 246, 176, 66, 255, 244, 212], BLUE = [0, 0, 0, 2, 2, 22, 14, 22, 160, 76, 108, 252, 206, 220, 255]; // from a light of middling weight, which is black, to the heaviest and the lightest
 const { floor, min, max, imul, abs } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -53,8 +53,8 @@ export function setup(params) {
 }
 /** The ground, at every other LED. Heavy lights go to where it is high in this table, which is downhill. The pit is for the dark ones. */
 function lay(s) {
-  const { k, hill, pit, strip } = s, c = wave(s, s.turn + 16384), n = wave(s, s.turn), fold = pick(FOLD, k[1]), tall = pick(TALL, k[1]), px = wave(s, s.sway) >> 10, py = wave(s, s.sway * 3 + 9000) >> 9;
-  const swing = pick(SWING, k[0] + 256), wind = pick(WIND, k[0] + 256), wide = pick(WIDE, k[2] + 256);
+  const { k, hill, pit, strip } = s, c = wave(s, s.turn + 16384), n = wave(s, s.turn), fold = pick(FOLD, k[1] - 256), tall = pick(TALL, k[1] - 256), px = wave(s, s.sway) >> 10, py = wave(s, s.sway * 3 + 9000) >> 9;
+  const swing = pick(SWING, k[0] + 256), wind = pick(WIND, k[0] + 256), wide = (pick(WIDE, (k[2] + 256) * 2) * pick(LOOSE, k[0] + 256)) >> 8;
   for (let i = 0, n = 0, end = wide; i < 94; i++) { // the narrowest strip has its middle here, and to both sides of it they get wider
     while (i * 32 >= end) end += wide * (++n + 1);
     strip[66 + i] = n & 1; if (i < 66) strip[65 - i] = n & 1;
