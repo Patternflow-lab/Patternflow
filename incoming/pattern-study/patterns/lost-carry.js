@@ -70,10 +70,10 @@ export function draw(display, params) {
     if (age >= rest) continue;
     const u = 256 - ((age * 256 / rest) | 0), v = ((u * (384 - (u >> 1)) * FULL) >> 16) + (age < HEAD ? ((HEAD - age) * FRESH / HEAD) | 0 : 0);
     if (!v) continue;
-    const tip = cut + ((wave(s, imul(n, 96)) * TIP) >> 14), turned = (wave(s, imul(n, 1810)) * fan) >> 14, slope = turned - tip, lead = ((wave(s, imul(n, 128)) * SWING) >> 14) + imul(n, 21), b = (s.base - imul(j, stride) - lead) >> 8, late = imul(j, go[0]), top = 20 + (imul(n, 8) >> 8);
+    const tip = cut + ((wave(s, imul(n, 96)) * TIP) >> 14), turned = (wave(s, imul(n, 1810)) * fan) >> 14, lead = ((wave(s, imul(n, 128)) * SWING) >> 14) + imul(n, 21), b = (s.base - imul(j, stride) - lead) >> 8, late = imul(j, go[0]), top = 20 + (imul(n, 8) >> 8);
     for (let x = 0; x < W; x++) {
-      const a = (slope * (x - 28) + bend[x] + lead) >> 8, sum = ((a & 79) + (b & 79)) ^ ((a ^ b) & 48), lost = (((a & b) | ((a | b) & ~sum)) >> 4) & 3; // added with nothing handed on out of two of the places, and which of them had something to hand on
-      const back = off[lost], run = late + abs(bend[x] - bent[x]) * 5 + abs(x - 28) * go[1] + slide[lost], far = min(7, run >> 8), y = a + b - back + top + ((tip * (x - 28)) >> 8), w = (v * SMEAR[min(7, (run + abs(x - 28) * go[2] * 3) >> 8)]) >> 8, tint = back ? 128 : 0; // turned by hand, a light is drawn along the way it has just come
+      const e = x - 28, line = turned * e + bend[x] + lead, a = (line - tip * e) >> 8, sum = ((a & 79) + (b & 79)) ^ ((a ^ b) & 48), lost = (((a & b) | ((a | b) & ~sum)) >> 4) & 3; // added with nothing handed on out of two of the places, and which of them had something to hand on
+      const back = off[lost], far = min(7, (late + abs(bend[x] - bent[x]) * 5 + abs(e) * go[1] + slide[lost]) >> 8), y = (line >> 8) + b - back + top, w = (v * SMEAR[far]) >> 8, tint = back ? 128 : 0; // turned by hand, a light is drawn along the way it has just come
       for (let i = 0; i < far + 4; i++) { const l = i > far ? (w * GLOW[i - far]) >> 8 : w, p = ((y - i) & 127) * W + x; if (l > (lit[p] & 127)) lit[p] = l | tint; }
     }
   }

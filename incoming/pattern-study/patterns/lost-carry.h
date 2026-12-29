@@ -130,10 +130,10 @@ void draw() {
     if (age >= rest) continue;
     const int32_t u = 256 - age * 256 / rest, v = ((u * (384 - (u >> 1)) * FULL_) >> 16) + (age < HEAD ? (HEAD - age) * FRESH / HEAD : 0);
     if (!v) continue;
-    const int32_t tip = cut + ((wave(times(n, 96)) * TIP) >> 14), turned = (wave(times(n, 1810)) * fan) >> 14, slope = turned - tip, lead = ((wave(times(n, 128)) * SWING) >> 14) + n * 21, b = (base_ - j * stride - lead) >> 8, late = j * go[0], top = 20 + ((n * 8) >> 8);
+    const int32_t tip = cut + ((wave(times(n, 96)) * TIP) >> 14), turned = (wave(times(n, 1810)) * fan) >> 14, lead = ((wave(times(n, 128)) * SWING) >> 14) + n * 21, b = (base_ - j * stride - lead) >> 8, late = j * go[0], top = 20 + ((n * 8) >> 8);
     for (int32_t x = 0; x < W_; x++) {
-      const int32_t a = (slope * (x - 28) + bend[x] + lead) >> 8, sum = ((a & 79) + (b & 79)) ^ ((a ^ b) & 48), lost = (((a & b) | ((a | b) & ~sum)) >> 4) & 3;  // added with nothing handed on out of two of the places, and which of them had something to hand on
-      const int32_t back = off[lost], run = late + size(bend[x] - bent[x]) * 5 + size(x - 28) * go[1] + slide[lost], far = least(run >> 8, 7), y = a + b - back + top + ((tip * (x - 28)) >> 8), w = (v * SMEAR[least((run + size(x - 28) * go[2] * 3) >> 8, 7)]) >> 8, tint = back ? 128 : 0;  // turned by hand, a light is drawn along the way it has just come
+      const int32_t e = x - 28, line = turned * e + bend[x] + lead, a = (line - tip * e) >> 8, sum = ((a & 79) + (b & 79)) ^ ((a ^ b) & 48), lost = (((a & b) | ((a | b) & ~sum)) >> 4) & 3;  // added with nothing handed on out of two of the places, and which of them had something to hand on
+      const int32_t back = off[lost], far = least((late + size(bend[x] - bent[x]) * 5 + size(e) * go[1] + slide[lost]) >> 8, 7), y = (line >> 8) + b - back + top, w = (v * SMEAR[far]) >> 8, tint = back ? 128 : 0;  // turned by hand, a light is drawn along the way it has just come
       for (int32_t i = 0; i < far + 4; i++) {
         const int32_t l = i > far ? (w * GLOW[i - far]) >> 8 : w;
         uint8_t* const p = &lit[((y - i) & 127) * W_ + x];
