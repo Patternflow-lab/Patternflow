@@ -9,22 +9,22 @@
 // Round:   781
 // ===============================
 // @matrix 64x128
-// @knobs Bend=-1..2, Lens=1..4, Turn=0..2, Source=-1..1
+// @knobs Bend=-1..2, Lens=1..4, Turn=0..2, Source=-0.25..1
 // Buttons: K1 tap makes every pane lean the other way, in about two seconds, or three with K1 all the way up, and halfway there the cuts are gone and the teeth stand straight
 //
 // Knob 1: how far the teeth lean from one edge of a pane to the other. All the way down they do not lean at all, so there are no panes and straight blades stand from the top of the panel to the bottom. It opens a third of the way up, at 66 degrees, where they are arches cut off at each pane. On the way up the panes get wider and the teeth narrower, and all the way up they lean 187 degrees, so that they come round and lie as great coils one inside the other
 // Knob 2: how strong the lens is. All the way down it is hollow and bends the other way, the panes hardly show, and long blades sweep down and across the panel. It opens a third of the way up. From there the teeth lie down and crowd together toward the bottom, and all the way up they cut the fan into a dozen arched tiers
 // Knob 3: which way the fan runs. All the way down, where it opens, its blades come down the panel. On the way up they lie over to the side, and all the way up they lie flat and cut the panel into a few wide tiers
-// Knob 4: where the fan comes from. In the middle, where it opens, that is a little above the panel. All the way down it is far off, and two or three great bows fill the panel. All the way up it is in the middle of the panel, what comes down from it also goes up, and the blades break there into sharp corners one inside the other
+// Knob 4: where the fan comes from. It opens a quarter of the way up, where that is a little above the panel. All the way down it is far off, and two or three great bows fill the panel. All the way up it is in the middle of the panel, what comes down from it also goes up, and the blades break there into sharp corners one inside the other
 //
 // Everything after this line is whole numbers, and firmware does the same sums.
 const W = 64, H = 128, TICK = 16667;
-const BEND = [0, 6000, 13500, 17000], LENS = [-40, 34, 92, 160], EASE = [60, 256, 158, 60], THIN = [48, 256, 80, 24], PANES = [2240, 2240, 1150, 900], BARS = [660, 660, 1040, 1200], OVER = [400, 400, 280, 210], TURN = [31500, 42500, 49152], SOURCE = [-640, -260, -176, -85, 0]; // K1's, the lean at the edge of a pane, 65536 to a turn, K2's, how strong the lens is, 1048576 for a tooth to a half LED squared, how much of the lean is left at each of those and how much of the lens as K1 goes up, of 256, how close the panes are then, how close the teeth, and how fast a tap turns them over, K3's, the way the fan is laid out, 65536 to a turn, and K4's, where it comes from, in half LEDs from the middle of the panel
+const BEND = [0, 6000, 13500, 17000], LENS = [-40, 34, 92, 160], EASE = [60, 256, 158, 60], THIN = [48, 256, 80, 24], PANES = [2240, 2240, 1150, 900], BARS = [660, 660, 1040, 1200], OVER = [400, 400, 280, 210], TURN = [31500, 42500, 49152], SOURCE = [-640, -290, -176, -154, -132, -110, -88, -66, -44, -22, 0]; // K1's, the lean at the edge of a pane, 65536 to a turn, K2's, how strong the lens is, 1048576 for a tooth to a half LED squared, how much of the lean is left at each of those and how much of the lens as K1 goes up, of 256, how close the panes are then, how close the teeth, and how fast a tap turns them over, K3's, the way the fan is laid out, 65536 to a turn, and K4's, where it comes from, in half LEDs from the middle of the panel
 const RAYS = 125000, NEAR = 461, DOWN = 11000, SLANT = 18774, SWAY = 2600, ROCK = 1500, ASIDE = 50, ABOVE = 150, FAR = -15000; // how close the blades of the fan are, how near the eye is to where they come from, how much closer they get on the way there, how the panes lie, how far that sways and how far the fan does, 65536 to a turn, where the middle of the lens is, in half LEDs from that of the panel, and what is taken off so that it turns about the lower half
 const PANE = 470, BAR = 640, RAY = 400, TILT = 61, SWING = 83; // how fast each of them goes, 4294967296 to a turn and for a millionth of a second
 const RED = [0, 0, 0, 10, 1, 1, 29, 2, 2, 60, 5, 4, 128, 14, 7, 196, 36, 24, 242, 86, 64, 252, 178, 160, 255, 248, 240]; // from level to a whole tooth apart, for the one plate
 const STEEL = [0, 0, 0, 3, 4, 5, 8, 10, 14, 18, 23, 30, 45, 56, 66, 92, 108, 118, 156, 172, 178, 224, 232, 228, 255, 255, 250]; // and for the other
-const LOW = [-256, 256, 0, -256], HIGH = [512, 1024, 512, 256], FAST = [6, 6, 5, 4], LAG = 60, RUSH = 150; // the ends of the four knobs, 256 to one, how fast each follows the hand, how far one can lie behind it before the light goes down, and by how much, of 256
+const LOW = [-256, 256, 0, -64], HIGH = [512, 1024, 512, 256], FAST = [6, 6, 5, 3], LAG = 60, RUSH = 150; // the ends of the four knobs, 256 to one, how fast each follows the hand, how far one can lie behind it before the light goes down, and by how much, of 256
 const { min, max, abs } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const pick = (stops, at) => { const i = min(stops.length - 2, at >> 8); return stops[i] + (((stops[i + 1] - stops[i]) * (at - (i << 8))) >> 8); };
@@ -70,7 +70,7 @@ export function update(dt, input, params) {
 }
 export function draw(display, params) {
   const s = params.st, { k, ink, row } = s;
-  const bend = (((pick(BEND, k[0] + 256) * pick(EASE, k[1] - 256)) >> 8) * s.lean) >> 14, turn = pick(TURN, k[2]) + ((wave(s, s.swing >> 16) * ROCK) >> 14), from = pick(SOURCE, (k[3] + 256) * 2);
+  const bend = (((pick(BEND, k[0] + 256) * pick(EASE, k[1] - 256)) >> 8) * s.lean) >> 14, turn = pick(TURN, k[2]) + ((wave(s, s.swing >> 16) * ROCK) >> 14), from = pick(SOURCE, (k[3] + 64) * 8);
   const panes = pick(PANES, k[0] + 256), slant = SLANT + ((wave(s, s.tilt >> 16) * SWAY) >> 14), qx = wave(s, slant + 16384) * panes, qy = wave(s, slant) * panes; // how far through a pane it is from one half LED to the next, 4294967296 for all of it
   const edge = (abs(qx) + abs(qy)) >> 16, ray = s.ray >> 8, gain = 256 - ((s.rush * RUSH) >> 14);
   const rx = ((wave(s, turn + 16384) * RAYS) >> 5) * 8, ry = wave(s, turn) * DOWN;

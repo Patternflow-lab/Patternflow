@@ -34,12 +34,12 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W_ = FRAME_W, H_ = FRAME_H, TICK = 16667;
-constexpr int32_t BEND[4] = {0, 6000, 13500, 17000}, LENS[4] = {-40, 34, 92, 160}, EASE[4] = {60, 256, 158, 60}, THIN[4] = {48, 256, 80, 24}, PANES[4] = {2240, 2240, 1150, 900}, BARS[4] = {660, 660, 1040, 1200}, OVER[4] = {400, 400, 280, 210}, TURN[3] = {31500, 42500, 49152}, SOURCE[5] = {-640, -260, -176, -85, 0};  // K1's, the lean at the edge of a pane, 65536 to a turn, K2's, how strong the lens is, 1048576 for a tooth to a half LED squared, how much of the lean is left at each of those and how much of the lens as K1 goes up, of 256, how close the panes are then, how close the teeth, and how fast a tap turns them over, K3's, the way the fan is laid out, 65536 to a turn, and K4's, where it comes from, in half LEDs from the middle of the panel
+constexpr int32_t BEND[4] = {0, 6000, 13500, 17000}, LENS[4] = {-40, 34, 92, 160}, EASE[4] = {60, 256, 158, 60}, THIN[4] = {48, 256, 80, 24}, PANES[4] = {2240, 2240, 1150, 900}, BARS[4] = {660, 660, 1040, 1200}, OVER[4] = {400, 400, 280, 210}, TURN[3] = {31500, 42500, 49152}, SOURCE[11] = {-640, -290, -176, -154, -132, -110, -88, -66, -44, -22, 0};  // K1's, the lean at the edge of a pane, 65536 to a turn, K2's, how strong the lens is, 1048576 for a tooth to a half LED squared, how much of the lean is left at each of those and how much of the lens as K1 goes up, of 256, how close the panes are then, how close the teeth, and how fast a tap turns them over, K3's, the way the fan is laid out, 65536 to a turn, and K4's, where it comes from, in half LEDs from the middle of the panel
 constexpr int32_t RAYS = 125000, NEAR_ = 461, DOWN_ = 11000, SLANT = 18774, SWAY = 2600, ROCK = 1500, ASIDE = 50, ABOVE = 150, FAR_ = -15000;  // how close the blades of the fan are, how near the eye is to where they come from, how much closer they get on the way there, how the panes lie, how far that sways and how far the fan does, 65536 to a turn, where the middle of the lens is, in half LEDs from that of the panel, and what is taken off so that it turns about the lower half
 constexpr int32_t PANE = 470, BAR = 640, RAY = 400, TILT = 61, SWING = 83;  // how fast each of them goes, 4294967296 to a turn and for a millionth of a second
 constexpr int32_t RED_[27] = {0, 0, 0, 10, 1, 1, 29, 2, 2, 60, 5, 4, 128, 14, 7, 196, 36, 24, 242, 86, 64, 252, 178, 160, 255, 248, 240};  // from level to a whole tooth apart, for the one plate
 constexpr int32_t STEEL[27] = {0, 0, 0, 3, 4, 5, 8, 10, 14, 18, 23, 30, 45, 56, 66, 92, 108, 118, 156, 172, 178, 224, 232, 228, 255, 255, 250};  // and for the other
-constexpr int32_t LOW_[4] = {-256, 256, 0, -256}, HIGH_[4] = {512, 1024, 512, 256}, FAST[4] = {6, 6, 5, 4}, LAG = 60, RUSH = 150;  // the ends of the four knobs, 256 to one, how fast each follows the hand, how far one can lie behind it before the light goes down, and by how much, of 256
+constexpr int32_t LOW_[4] = {-256, 256, 0, -64}, HIGH_[4] = {512, 1024, 512, 256}, FAST[4] = {6, 6, 5, 3}, LAG = 60, RUSH = 150;  // the ends of the four knobs, 256 to one, how fast each follows the hand, how far one can lie behind it before the light goes down, and by how much, of 256
 
 float bendK = 0.0f, lensK = 2.0f, turnK = 0.0f, sourceK = 0.06f;  // where the Lab opens them
 
@@ -116,7 +116,7 @@ void update(float dt, const InputFrame& input) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t bend = (((pick(BEND, k_[0] + 256) * pick(EASE, k_[1] - 256)) >> 8) * lean_) >> 14, turn = pick(TURN, k_[2]) + ((wave((int32_t)swing_ >> 16) * ROCK) >> 14), from = pick(SOURCE, (k_[3] + 256) * 2);
+  const int32_t bend = (((pick(BEND, k_[0] + 256) * pick(EASE, k_[1] - 256)) >> 8) * lean_) >> 14, turn = pick(TURN, k_[2]) + ((wave((int32_t)swing_ >> 16) * ROCK) >> 14), from = pick(SOURCE, (k_[3] + 64) * 8);
   const int32_t panes = pick(PANES, k_[0] + 256), slant = SLANT + ((wave((int32_t)tilt_ >> 16) * SWAY) >> 14), qx = wave(slant + 16384) * panes, qy = wave(slant) * panes;  // how far through a pane it is from one half LED to the next, 4294967296 for all of it
   const int32_t edge = (size(qx) + size(qy)) >> 16, ray = (int32_t)ray_ >> 8;
   const int32_t rx = ((wave(turn + 16384) * RAYS) >> 5) * 8, ry = wave(turn) * DOWN_;
