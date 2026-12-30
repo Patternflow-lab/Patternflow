@@ -36,7 +36,7 @@ const div = (a, b) => Math.trunc(a / b);
 const mix = (h, v) => { h = Math.imul(h ^ v, 2654435761), h ^= h >>> 15, h = Math.imul(h, 1274126177); return (h ^ (h >>> 13)) >>> 0; };
 const LOW = [-1, 0, 0, 0.06], TOP = [1, 4, 1, 1]; // where the four knobs end
 const GLIDE = 41; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
-const N = 40, DEEP = 24; // how many strips either side of the still spot, and how many sharings back and ahead they are worked out from
+const N = 40, DEEP = 24, MOST = 200; // how many strips either side of the still spot, how many sharings back and ahead they are worked out from, and how many pairs there is room for in a frame
 const STILL = [27, 50], PULL = [1670, 3740]; // the spot that stands still, and the way out from it, 4096 to one
 const SIZE = [29, 22]; // how long along the pull and across it the piece on the still spot is when its turn begins, LEDs, with the knobs at the opening
 const HELD = [1450000, 1500000]; // how much sooner K1 down has a pair turn, and how much later K1 up, 1048576 to twice as long
@@ -46,6 +46,7 @@ const TURNS = 2048; // how much of the time between two turnings a turning takes
 const LEAN = 1360, WIDER = 5200; // how far K3 leans, half a turn being 4096, and how much it makes up for how thin that leaves them
 const SLOPE = [3277, 2458]; // which way a piece gets brighter
 const DARK = 60, HOT = 212; // which pieces are dark and which are of the other colour, 256 to all of them
+const ROOTS = [46341, 38968, 35734, 34219, 33485, 33124, 32946, 32857]; // the square root of two, the root of that, and so on, 32768 to one
 const INK = [ // how a piece heats up, 255 to all it has
   [[0, 0, 0, 0], [24, 8, 3, 30], [84, 66, 38, 160], [156, 166, 134, 250], [255, 250, 242, 255]],
   [[0, 0, 0, 0], [24, 34, 2, 10], [84, 180, 26, 34], [156, 255, 88, 66], [255, 255, 212, 190]],
@@ -63,7 +64,11 @@ export function setup(params) {
     const c = INK[o][a], e = INK[o][a + 1];
     for (let z = 1; z < 4; z++) s.tone[256 * o + v] |= (c[z] + div((e[z] - c[z]) * (v - c[0]), e[0] - c[0])) << (8 * z - 8);
   }
-  for (let i = 0; i <= 256; i++) s.twice[i] = Math.floor(16384 * Math.pow(2, i / 256) + 0.5);
+  for (let i = 0; i <= 256; i++) { // 2 to the i 256ths, 16384 to one
+    let v = i < 256 ? 268435456 : 536870912;
+    for (let z = 0; z < 8; z++) if ((i >> (7 - z)) & 1) v = Math.imul(v >>> 13, ROOTS[z]) >>> 2;
+    s.twice[i] = (v + 8192) >>> 14;
+  }
   strips(s);
   for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) s.kind[at(i, j)] = fresh(s, i, j);
 }
@@ -77,7 +82,7 @@ function fresh(s, i, j) { // what a piece that comes in is made of. A great slab
   return c < DARK && s.nu[i + N] + s.nv[j + N] > 2 ? c + DARK : c;
 }
 
-function root(v) { let r = 0; for (let b = 32768; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b; return r; }
+function root(v) { let r = 0; for (let b = 16384; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b; return r; }
 
 const sine = (t) => { const p = (t * (4096 - t)) >> 12; return div(65536 * p, 20480 - 4 * p); }; // of half a turn, 4096 to one
 
@@ -87,7 +92,7 @@ function octaves(v) { // how often v doubles until it is 4096, 65536 to once
   let x = v * 8, r = 0;
   while (x < 32768) x *= 2, r += 65536;
   for (let b = 32768; b; b >>= 1) { x = Math.floor((x * x) / 32768); if (x >= 65536) x >>= 1, r -= b; }
-  return r - 0;
+  return r;
 }
 
 function twofold(s, e) { // 2 to the e, e 65536 to one and the answer 4096
@@ -190,7 +195,7 @@ export function update(dt, input, params) {
 }
 
 function lay(s) { // where the strips lie, 4096 to an LED
-  const m = twofold(s, s.e >> 4), n = div(16777216, m), big = 4096 + (((4096 - s.sn) * WIDER) >> 12), u = (((SIZE[0] * m) >> 6) * big) >> 6, v = (((SIZE[1] * n) >> 6) * big) >> 6;
+  const m = twofold(s, s.e >> 4), n = div(268435456, m), big = 4096 + (((4096 - s.sn) * WIDER) >> 12), u = (((SIZE[0] * m) >> 4) * big) >> 8, v = (((SIZE[1] * n) >> 5) * big) >> 11;
   s.u[N] = -Math.floor((s.xc * u) / 65536), s.v[N] = -Math.floor((s.yc * v) / 65536);
   const wide = (size, k) => min(4096000, Math.floor((size * s.pow[DEEP + clip(k, -DEEP, DEEP)]) / 4096));
   for (let i = N; i < 2 * N; i++) s.u[i + 1] = s.u[i] + wide(u, s.nu[i]), s.v[i + 1] = s.v[i] + wide(v, s.nv[i]);
@@ -203,8 +208,8 @@ function pare(s, long, other) { // how much comes off each end of what is so lon
 }
 
 function pairUp(s, i, j) { // the pair in strip i whose first is 2j across, and how far it has turned. 64 to an LED from here on
-  const c = s.pair[s.n] || (s.pair[s.n] = { u: 0, v: 0, w: 0, h: 0, ea: 0, eb: 0, ec: 0, lo: [0, 0], span: [0, 0], cg: [0, 0], from: [0, 0], ink: [0, 0], cu: [0, 0], cv: [0, 0], cp: [0, 0] });
-  s.had[i * (N + 2) + j] = ++s.n;
+  const c = s.pair[s.n] || (s.pair[s.n] = { u: 0, v: 0, w: 0, h: 0, ea: 0, eb: 0, ec: 0, lo: [0, 0], span: [0, 0], rise: [0, 0], from: [0, 0], ink: [0, 0], cu: [0, 0], cv: [0, 0], cp: [0, 0], mu: [0, 0], mv: [0, 0] }); // where it lies, how big it is, and how far a spot is from the cut. For each of the two: where it is darkest, how far on it is brightest, how fast it gets there, how bright it is at the least, in which colour, what is pared off its sides, its ends and the cut, and how far in from the sides and the ends an LED lies wholly in it
+  s.had[i * (N + 2) + j] = s.n + 1, s.n = min(MOST - 1, s.n + 1);
   const q = 2 * j - s.c0, r = mix(mix(s.seed ^ 77, s.level), i * 256 + j), at0 = ((r & 4095) * (4096 - TURNS)) >> 12; // when it begins to turn
   const u0 = s.u[i], v0 = s.v[max(0, q)], w = max(1, (s.u[i + 1] - u0) >> 6), h = max(1, (s.v[min(2 * N, q + 2)] - v0) >> 6), way = s.way[i];
   const turned = soft(clip(div((s.tau - at0) * 4096, TURNS), 0, 4096)), small = s.f > 2048, f = small ? 4096 - s.f : s.f;
@@ -218,10 +223,10 @@ function pairUp(s, i, j) { // the pair in strip i whose first is 2j across, and 
   if (way) px = 4096 - px, qx = 4096 - qx;
   px = (px * w) >> 12, qx = (qx * w) >> 12, py = (py * h) >> 12, qy = (qy * h) >> 12;
   // how far a spot is from the cut, below nothing on the side of the first
-  let du = qx - px, dv = qy - py, z = 0;
-  while ((max(mag(du), mag(dv)) >> z) > 8191) z++;
-  du >>= z, dv >>= z;
-  const len = max(1, root(du * du + dv * dv + 2 * ((du * dv) >> 12) * s.cs));
+  let du = qx - px, dv = qy - py;
+  while (max(mag(du), mag(dv)) > 8191) du >>= 1, dv >>= 1;
+  for (let z = 0; z < 12 && max(mag(du), mag(dv)) < 4096; z++) du *= 2, dv *= 2;
+  const len = max(1, root(max(0, du * du + dv * dv + ((((du * dv) >> 8) * s.cs) >> 3))));
   let ea = div(-dv * s.sn, len), eb = div(du * s.sn, len), ec = -((ea * px + eb * py) >> 12);
   const cx = way ? w : 0; // the corner that is always the first one's
   if (((ea * cx) >> 12) + ec > 0) ea = -ea, eb = -eb, ec = -ec;
@@ -237,24 +242,24 @@ function pairUp(s, i, j) { // the pair in strip i whose first is 2j across, and 
   const heat = t < at0 ? 190 + div((most - 190) * t, at0) : t < end ? most - (((most - low) * soft(div((t - at0) * 4096, TURNS))) >> 12) : low + div((190 - low) * (t - end), max(1, 4096 - end));
   const reach = 4096 + div((mag(ea) + mag(eb)) * 4096, s.sn), round = (min(w, h) * s.sn) >> 13;
   for (let n = 0; n < 2; n++) {
-    const p = s.kind[i * 2 * N + clip(q + n, 0, 2 * N - 1)], own = 161 + (mix(p, 9) & 95), deep = mag(((ea * (n ? w - cx : cx) + eb * (n ? h : 0)) >> 12) + ec), slim = min(round, Math.floor((deep * 4096) / reach)); // the widest circle that goes in it
+    const p = s.kind[i * 2 * N + clip(q + n, 0, 2 * N - 1)], own = 161 + (mix(p, 9) & 95), deep = mag(((ea * (n ? w - cx : cx) + eb * (n ? h : 0)) >> 12) + ec), slim = min(round, div(deep * 4096, reach)); // the widest circle that goes in it
     const warm = (heat * own) >> 8, all = ((warm + (((255 - warm) * s.thin) >> 13)) * clip((slim - 7 - ((27 * s.thin) >> 12)) * 6, 0, 256)) >> 8, dark = p < DARK ? 4096 - s.thin : 0; // what is thinner than an LED goes out
     const base = (((40 + ((136 * s.thin) >> 12)) * (4096 - dark) + 4 * dark) >> 12), more = (((214 - ((136 * s.thin) >> 12)) * (4096 - dark) + 18 * dark) >> 12);
-    c.lo[n] = lo[n], c.span[n] = max(16, hi[n] - lo[n]), c.from[n] = (base * all) >> 8, c.cg[n] = Math.floor((more * all * 65536) / c.span[n]);
+    c.lo[n] = lo[n], c.span[n] = max(16, hi[n] - lo[n]), c.from[n] = (base * all) >> 8, c.rise[n] = div(more * all * 256, c.span[n]);
     c.ink[n] = p >= HOT ? 256 : 0;
     // what is pared off its sides, off its two ends less, so that it is a stroke in the end. While it turns the corner it lies in is kept
     const part = n ? 4096 - s.f : s.f, a0 = pare(s, w, (h * part) >> 12), b0 = pare(s, (h * part) >> 12, w), a1 = pare(s, (w * part) >> 12, h), b1 = pare(s, h, (w * part) >> 12);
     let cu = a0 + (((a1 - a0) * turned) >> 12), cv = b0 + (((b1 - b0) * turned) >> 12), cp = b0 + (((a1 - b0) * turned) >> 12);
-    const all3 = div(mag(ea) * cu + mag(eb) * cv, s.sn) + cp, room = max(0, deep - 48);
+    const all3 = div(mag(ea) * cu + mag(eb) * cv, s.sn) + cp, room = clip(deep - 48, 0, 65535);
     if (all3 > room) cu = div(cu * room, all3), cv = div(cv * room, all3), cp = div(cp * room, all3);
-    c.cu[n] = cu, c.cv[n] = cv, c.cp[n] = cp;
+    c.cu[n] = cu, c.cv[n] = cv, c.cp[n] = cp, c.mu[n] = div((cu + 32) * 4096 + s.sn - 1, s.sn), c.mv[n] = div((cv + 32) * 4096 + s.sn - 1, s.sn);
   }
   return c;
 }
 
 function light(s, c, x, y, n) { // how bright the piece is there, and in which colour
   const g = clip(((SLOPE[0] * x + SLOPE[1] * y) >> 12) - c.lo[n], 0, c.span[n]);
-  return s.tone[c.ink[n] + min(255, c.from[n] + ((g * (c.cg[n] >> 8)) >> 16))];
+  return s.tone[c.ink[n] + min(255, c.from[n] + ((g * c.rise[n]) >> 16))];
 }
 
 export function draw(display, params) {
@@ -265,30 +270,37 @@ export function draw(display, params) {
   const ux = div(-e2y * 4096, sn), uy = div(e2x * 4096, sn), vx = div(PULL[1] * 4096, sn), vy = div(-PULL[0] * 4096, sn);
   const get = (i, j) => { const n = s.had[i * (N + 2) + j]; return n ? s.pair[n - 1] : pairUp(s, i, j); };
   const edge = (d) => clip(d + 32, 0, 64);
+  let q = N;
   for (let y = 0; y < H; y++) {
-    let u = -STILL[0] * ux + (y - STILL[1]) * uy, v = -STILL[0] * vx + (y - STILL[1]) * vy, i = N, q = N;
+    let u = -STILL[0] * ux + (y - STILL[1]) * uy, v = -STILL[0] * vx + (y - STILL[1]) * vy, i = N, j = 0, u0 = 0, u1 = 0, v1 = 0, c = null;
     for (let x = 0; x < W; x++, u += ux, v += vx) {
-      while (i < 2 * N - 1 && s.u[i + 1] <= u) i++;
-      while (i > 0 && s.u[i] > u) i--;
-      while (q < 2 * N - 1 && s.v[q + 1] <= v) q++;
-      while (q > 0 && s.v[q] > v) q--;
-      const j = (q + s.c0) >> 1, c = get(i, j), a = (u - c.u) >> 6, b = (v - c.v) >> 6;
-      const e = ((c.ea * a + c.eb * b) >> 12) + c.ec, n = e > 0 ? 1 : 0, far = mag(e);
-      const l = (a * sn) >> 12, r = ((c.w - a) * sn) >> 12, o = (b * sn) >> 12, k = ((c.h - b) * sn) >> 12, su = min(l, r), sv = min(o, k), side = min(su, sv), d = min(side, far);
-      const mine = edge(min(min(su - c.cu[n], sv - c.cv[n]), far - c.cp[n]));
-      let t = mine ? light(s, c, a, b, n) : 0;
-      if (d < 32 || mine < 64) {
-        let R = (t & 255) * mine, G = ((t >> 8) & 255) * mine, B = ((t >> 16) & 255) * mine;
+      if (!c || u < u0 || u >= u1 || v >= v1) { // on to the next pair
+        while (i < 2 * N - 1 && s.u[i + 1] <= u) i++;
+        while (i > 0 && s.u[i] > u) i--;
+        while (q < 2 * N - 1 && s.v[q + 1] <= v) q++;
+        while (q > 0 && s.v[q] > v) q--;
+        j = (q + s.c0) >> 1, c = get(i, j);
+        const to = 2 * j - s.c0 + 2;
+        u0 = i ? s.u[i] : -Infinity, u1 = i < 2 * N - 1 ? s.u[i + 1] : Infinity, v1 = to < 2 * N ? s.v[to] : Infinity;
+      }
+      const a = (u - c.u) >> 6, b = (v - c.v) >> 6, e = ((c.ea * a + c.eb * b) >> 12) + c.ec, n = e > 0 ? 1 : 0, far = mag(e);
+      let t = 0;
+      if (a >= c.mu[n] && a <= c.w - c.mu[n] && b >= c.mv[n] && b <= c.h - c.mv[n] && far >= c.cp[n] + 32) t = light(s, c, a, b, n);
+      else {
+        const r = c.w - a, k = c.h - b, su = (min(a, r) * sn) >> 12, sv = (min(b, k) * sn) >> 12, side = min(su, sv), d = min(side, far);
+        const mine = edge(min(min(su - c.cu[n], sv - c.cv[n]), far - c.cp[n]));
+        if (mine) t = light(s, c, a, b, n);
+        let two = (t & 0xff00ff) * mine, one = ((t >> 8) & 255) * mine; // red and blue at once
         if (d < 32) { // the LED lies half in the next piece
-          let p = c, f = a, h = b, m = 1 - n;
+          let p = c, f = a, g = b, m = 1 - n;
           if (side < far) {
-            p = side === l ? get(max(0, i - 1), j) : side === r ? get(min(2 * N - 1, i + 1), j) : side === o ? get(i, max(0, j - 1)) : get(i, min(N, j + 1));
-            f = (u - p.u) >> 6, h = (v - p.v) >> 6, m = ((p.ea * f + p.eb * h) >> 12) + p.ec > 0 ? 1 : 0;
+            p = su < sv ? (a < r ? get(max(0, i - 1), j) : get(min(2 * N - 1, i + 1), j)) : b < k ? get(i, max(0, j - 1)) : get(i, min(N, j + 1));
+            f = (u - p.u) >> 6, g = (v - p.v) >> 6, m = ((p.ea * f + p.eb * g) >> 12) + p.ec > 0 ? 1 : 0;
           }
           const its = edge(-d - (side >= far ? p.cp : su < sv ? p.cu : p.cv)[m]);
-          if (its) { const w = light(s, p, f, h, m); R += (w & 255) * its, G += ((w >> 8) & 255) * its, B += ((w >> 16) & 255) * its; }
+          if (its) { const w = light(s, p, f, g, m); two += (w & 0xff00ff) * its, one += ((w >> 8) & 255) * its; }
         }
-        t = (R >> 6) | ((G >> 6) << 8) | ((B >> 6) << 16);
+        t = ((two >>> 6) & 0xff00ff) | ((one >> 6) << 8);
       }
       display.setPixel(x, y, t & 255, (t >> 8) & 255, (t >> 16) & 255);
     }
