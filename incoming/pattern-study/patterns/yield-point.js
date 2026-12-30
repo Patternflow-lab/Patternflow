@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Yield Point
 // Family:  yield
-// Idea:    A slab carries a steady load and holds. Nothing on the panel moves but the light, which gets stronger and stronger. Then one small spot gives way. What it carried is thrown on everything round it, and the whole panel is drawn anew in one frame. Ahead of the spot and behind it the slab is pulled, and that is one color. On both sides it is pressed, and that is the other. Where nothing changed it is black. All of these wedges come to a point in the spot that gave. One to four more give way in a line from it, a step apart, and then the slab holds again
+// Idea:    A slab carries a steady load and holds. Nothing on the panel moves but the light, which gets stronger and stronger. Then one small spot gives way. What it carried is thrown on everything round it, and the whole panel is drawn anew in one frame. Ahead of the spot and behind it the slab is pulled, and that is one color. On both sides it is pressed, and that is the other. It is white hot at the spot, deep farther out, and black where nothing changed. All of these wedges come to a point in the spot that gave. One to four more give way in a line from it, a step apart, and then the slab holds again
 // Author:  patternflow-lab
 // Date:    2026-12-30
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -14,7 +14,7 @@
 //
 // Knob 1: how much farther a spot reaches along the grain of the slab than across it. It opens in the middle, at 0, with long wedges. To the left they get shorter and rounder, until a spot reaches as far to every side. To the right they get long and thin, until the panel is covered in blades that run from edge to edge
 // Knob 2: how far a spot is felt. It opens all the way to the right, at 2, where every wedge runs on until it meets another. To the left the wedges draw back to the spots they come from and black comes in between, until there are only a few sparks on a dark panel
-// Knob 3: how many wedges a spot throws out. All the way to the left, where it opens, there is a pair of each color. To the right each wedge splits, and there are four of each in the middle and six at the end, all to the same point
+// Knob 3: how many wedges a spot throws out. All the way to the left, where it opens, there is a pair of each color. To the right each wedge splits, and there are four of each in the middle and six at the end. The small spots fade on the way, until the last strong one throws its rays over the whole panel
 // Knob 4: how the grain lies. It opens at 0.06, all the way to the left, where it runs steeply down the panel. To the right all of it leans over, and at the end it lies flat across the panel
 //
 // Everything after this line is whole numbers, and firmware does the same sums. No knob has to wait. The spots keep their places, and what they do to the slab is worked out anew in the frame a knob moves.
@@ -33,10 +33,10 @@ const power = (e) => { // two to the power e, 4096 to one either way
 };
 
 export function setup(params) {
-  const s = params.st = { k: Int32Array.of(0, 512, 0, 15), sin: new Int32Array(1025), ink: new Uint8Array(2 * 512 * 3), kernel: new Int16Array(16384), sum: new Int16Array(ALL), x: new Int32Array(SLIPS), y: new Int32Array(SLIPS), a: new Int32Array(SLIPS), dice: 0, count: 0, part: 0, wait: 900, more: 0, way: 1, on: 1, hit: 0, load: 1400, stale: 3 };
+  const s = params.st = { k: Int32Array.of(0, 512, 0, 15), sin: new Int32Array(1025), ink: new Uint8Array(2 * 1024 * 3), kernel: new Int16Array(16384), sum: new Int16Array(ALL), x: new Int32Array(SLIPS), y: new Int32Array(SLIPS), a: new Int32Array(SLIPS), dice: 0, count: 0, part: 0, wait: 900, more: 0, way: 1, on: 1, hit: 0, load: 1400, stale: 3 };
   for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[1024 - i] = -v; }
   [PULLED, PRESSED].forEach((list, side) => {
-    for (let i = 0; i < 512; i++) { const u = min(1023, div(i * i * 1060, i * i + 34000)), j = u >> 8; for (let z = 0; z < 3; z++) s.ink[(side * 512 + i) * 3 + z] = list[j][z] + (((list[j + 1][z] - list[j][z]) * (u & 255)) >> 8); }
+    for (let i = 0; i < 1024; i++) { const u = min(1023, div(i * i * 1127, i * i + 106850)), j = u >> 8; for (let z = 0; z < 3; z++) s.ink[(side * 1024 + i) * 3 + z] = list[j][z] + (((list[j + 1][z] - list[j][z]) * (u & 255)) >> 8); }
   });
   s.dice = Math.floor(Math.random() * 4294967296) >>> 0;
   for (let i = 0; i < SLIPS; i++) slip(s, !(i % 3));
@@ -82,9 +82,9 @@ export function update(dt, input, params) {
 }
 function spread(s) { // what one slip does to every place round it
   const { kernel, sin, k } = s;
-  const e = 3246 + ((k[0] * (k[0] < 0 ? 3400 : 4096 - k[2] * 10)) >> 8), wide = power(-e), long = power(e); // half the log of how much farther it reaches along the grain than across
+  const e = 3246 - k[2] * 4 + ((k[0] * (k[0] < 0 ? 2800 - k[2] * 4 : 4096 - k[2] * 6)) >> 8), wide = power(-e), long = power(e); // half the log of how much farther it reaches along the grain than across
   const th = 11300 - div((k[3] - 15) * 11300, 241), c = wave(sin, th + 16384), q = wave(sin, th);
-  const near = 512 - k[1], fall = 700 + ((near * 3600) >> 9), pivot = 65536 - ((near * 15000) >> 9); // half the power it falls off with, 4096 to one, and how far out it is one
+  const near = 512 - k[1], fall = 1300 - k[2] * 3 + ((near * 2300) >> 9), pivot = 69000 + k[2] * 150 - ((near * 15000) >> 9); // half the power it falls off with, 4096 to one, and how far out it is one
   const blunt = max(wide, long) >> 4, core = 60 + ((blunt * blunt * 60) >> 16);
   const arms = k[2] * 2, part = arms & 255, two = arms < 256 ? 256 - part : 0, four = arms < 256 ? part : arms < 512 ? 256 - part : 0, six = arms < 256 ? 0 : arms < 512 ? part : 256;
   const pw = new Int32Array(1024);
@@ -97,12 +97,12 @@ function spread(s) { // what one slip does to every place round it
     kernel[o] = clip((g * pw[z * 32 + ((m - 16384) >> 9)]) >> 12, -32767, 32767);
   }
 }
-function gather(s) { // lays the slips over one another, and each counts for half of the one after it
-  const { sum, kernel, x, y, a } = s, row = new Int32Array(W);
+function gather(s) { // lays the slips over one another
+  const { sum, kernel, x, y, a } = s, row = new Int32Array(W), weak = (s.k[2] * 160) >> 8; // the more wedges, the less the weak ones count, or there would be nothing but splinters
   for (let j = 0, o = 0; j < H; j++) {
     row.fill(0);
     for (let i = 0; i < SLIPS; i++) {
-      const f = a[i], d = j - y[i];
+      const f = a[i] - clip(a[i], -weak, weak), d = j - y[i];
       if (d >= 0) for (let n = 0, p = d * 128 + 64 - x[i]; n < W; n++, p++) row[n] += f * kernel[p] >> 8;
       else for (let n = 0, p = (-1 - d) * 128 + 63 + x[i]; n < W; n++, p--) row[n] += f * kernel[p] >> 8;
     }
@@ -116,7 +116,7 @@ export function draw(display, params) {
   s.stale = 0;
   const gain = 280 + ((min(s.load, 3000) * 100) >> 11) + (max(0, s.hit - s.load) >> 1); // bright for a third of a second when it gives, and then more and more light until the next
   for (let y = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, o++) {
-    const v = (sum[o] * gain) >> 11, i = v < 0 ? (512 + min(511, -v)) * 3 : min(511, v) * 3;
+    const v = (sum[o] * gain) >> 11, i = v < 0 ? (1024 + min(1023, -v)) * 3 : min(1023, v) * 3;
     display.setPixel(x, y, ink[i], ink[i + 1], ink[i + 2]);
   }
 }
