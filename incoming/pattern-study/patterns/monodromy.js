@@ -32,7 +32,7 @@ const HELD = [[17, 20, 17, 1], [47, 66, 20, -1], [18, 106, 18, 1]]; // the tears
 const THROW = 8000, OWN = 4000, GATHER = 60, FADE = 300, REST = 350; // how far a tap throws a point along its way, 65536 to a round, and how far one goes by itself, how long the throw takes to gather, how long to die away, and how soon after a tap the next one counts
 const GLIDE = 41; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 const COUNT = [72, 150, 256, 280, 300]; // how many lines leave a point, at each whole turn of K2, 32 to one
-const MIDDLE = 5200; // what the sum of the distances comes to in the middle of the panel, more or less. More lines or fewer open out from there
+const MIDDLE = 6800; // what the sum of the distances comes to in the middle of the panel, more or less. More lines or fewer open out from there
 const COIL = 12; // how far the edge winds round a point, with K1 all the way up. At 16 there would be an edge to every line
 const EDGE = 48, GLOW = 150; // how soft the side of a line is, 256 to a line, and how bright the thinnest is, of 255
 const ROWS = [[46, 28, 18], [0, 34, 60]], LINES = [[0, 30, 56], [80, 25, 17]]; // the comb, to the side and up and down, with K4 at its low end, in the middle and at its high end: how much of a turn from one LED to the next, 4096 to one, and how much of a line, 1024 to one. It turns the long way round and never gets so loose that the edge has a flat place to leap over
@@ -53,7 +53,7 @@ export function setup(params) {
   for (let i = 0; i < 256; i++) { const b = i & 127, w = (b * (128 - b)) >> 2; s.wave[i] = i < 128 ? w : -w; } // round once in 256, from -1024 to 1024
   for (let i = 0; i <= OVER; i++) { const n = min(i, 1024); s.angle[i] = arc(n), s.near[i] = ((log(1048576 + n * n) - 81920) * 904) >> 13; }
   for (let i = 1; i <= FAR; i++) s.share[i] = div(1 << 22, i);
-  for (let i = 0; i <= FAR; i++) s.far[i] = (log(max(i, 6)) * 904) >> 12; // eight lines leave a point, so 904 for each time it is twice as far, 1024 to a line
+  for (let i = 0; i <= FAR; i++) s.far[i] = (log(max(i, 24)) * 904) >> 12; // eight lines leave a point, so 904 for each time it is twice as far, 1024 to a line. Within three LEDs of it they would be finer than an LED, and stop
   for (let i = 0; i < 6; i++) s.way[i] = deal(s, 65536) << 8;
   s.turn = deal(s, 4096) << 10;
   place(s, 0);

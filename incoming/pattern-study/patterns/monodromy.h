@@ -42,7 +42,7 @@ constexpr int32_t HELD[3][4] = {{17, 20, 17, 1}, {47, 66, 20, -1}, {18, 106, 18,
 constexpr int32_t THROW = 8000, OWN = 4000, GATHER = 60, FADE = 300, REST = 350;  // how far a tap throws a point along its way, 65536 to a round, and how far one goes by itself, how long the throw takes to gather, how long to die away, and how soon after a tap the next one counts
 constexpr int32_t GLIDE = 41;  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 constexpr int32_t COUNT[5] = {72, 150, 256, 280, 300};  // how many lines leave a point, at each whole turn of K2, 32 to one
-constexpr int32_t MIDDLE = 5200;  // what the sum of the distances comes to in the middle of the panel, more or less. More lines or fewer open out from there
+constexpr int32_t MIDDLE = 6800;  // what the sum of the distances comes to in the middle of the panel, more or less. More lines or fewer open out from there
 constexpr int32_t COIL = 12;  // how far the edge winds round a point, with K1 all the way up. At 16 there would be an edge to every line
 constexpr int32_t EDGE = 48, GLOW = 150;  // how soft the side of a line is, 256 to a line, and how bright the thinnest is, of 255
 constexpr int32_t ROWS[2][3] = {{46, 28, 18}, {0, 34, 60}}, LINES[2][3] = {{0, 30, 56}, {80, 25, 17}};  // the comb, to the side and up and down, with K4 at its low end, in the middle and at its high end: how much of a turn from one LED to the next, 4096 to one, and how much of a line, 1024 to one. It turns the long way round and never gets so loose that the edge has a flat place to leap over
@@ -135,7 +135,7 @@ void setup() {
   }
   share_[0] = 0;
   for (int32_t i = 1; i <= FAR; i++) share_[i] = (1 << 22) / i;
-  for (int32_t i = 0; i <= FAR; i++) far_[i] = (int16_t)((log2_(most(i, 6)) * 904) >> 12);  // eight lines leave a point, so 904 for each time it is twice as far, 1024 to a line
+  for (int32_t i = 0; i <= FAR; i++) far_[i] = (int16_t)((log2_(most(i, 24)) * 904) >> 12);  // eight lines leave a point, so 904 for each time it is twice as far, 1024 to a line. Within three LEDs of it they would be finer than an LED, and stop
   for (int32_t i = 0; i < 4; i++) k_[i] = 0;
   for (int32_t i = 0; i < 3; i++) toss_[i] = fly_[i] = 0;
   on_ = 0;
