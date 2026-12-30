@@ -105,7 +105,7 @@ export function update(dt, input, params) {
   for (const w of s.tear) w.left = max(0, w.left - t);
   if (s.wait <= 0) { s.wait = 1400 + deal(s, 2300); if (++s.n % 3) s.speed += (deal(s, 2) ? 1 : -1) * (KICK + deal(s, MORE)); else tear(s, 17); }
   if (input && input.btnPressed && input.btnPressed[2] && s.rest > 350) s.rest = 0, tear(s, 26);
-  s.turn = (s.turn + (DRIFT + s.speed) * t) & 4194303, s.speed -= div(s.speed * t, 1024 / 4 * STOP / 13);
+  s.turn = (s.turn + div((DRIFT + s.speed) * t * 256, s.falls)) & 4194303, s.speed -= div(s.speed * t, 1024 / 4 * STOP / 13);
   place(s, t);
 }
 
@@ -114,14 +114,14 @@ export function draw(display, params) {
   const s = params.st, { px, py, sign, many, angle, share, mesh, key, size, across, along, top, up, down, stray, falls, show } = s, turn = s.turn >> 10, held = 256 - stray;
   size.fill(0);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    let a = turn + across[x] + along[y];
+    let a = turn;
     for (let i = 0; i < many; i++) { // once round is 4096
       const u = 8 * x - px[i], v = 8 * y - py[i], p = u < 0 ? -u : u, q = v < 0 ? -v : v;
       let b = p > q ? angle[(q * share[p]) >> 12] : q ? 1024 - angle[(p * share[q]) >> 12] : 0;
       if (u < 0) b = 2048 - b;
       a += (v < 0) === (sign[i] > 0) ? -b : b;
     }
-    a = ((a & 4095) * falls >> 8) & 4095;
+    a = (((a & 4095) * falls >> 8) + across[x] + along[y]) & 4095;
     const c = a < top ? (a * up) >> 12 : ((4096 - a) * down) >> 12, z = (min(4095, c) * held + mesh[(y & 7) << 3 | x & 7] * stray) >> 12;
     key[y * W + x] = z, size[z]++;
   }

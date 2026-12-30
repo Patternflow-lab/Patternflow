@@ -149,7 +149,7 @@ void update(float dt, const InputFrame& input) {
     } else tear(17);
   }
   if (input.btnPressed[2] && rest_ > 350) rest_ = 0, tear(26);
-  turn_ = (turn_ + (DRIFT + speed_) * t) & 4194303, speed_ -= speed_ * t / 256;
+  turn_ = (turn_ + (DRIFT + speed_) * t * 256 / falls_) & 4194303, speed_ -= speed_ * t / 256;
   place(t);
 }
 
@@ -181,11 +181,11 @@ void draw() {
   int32_t sum[W], lift[8];
   uint8_t* key = key_;
   for (int32_t y = 0; y < H; y++, key += W) {
-    for (int32_t x = 0, a = (turn_ >> 10) + along_[y]; x < W; x++) sum[x] = a + across_[x];
+    for (int32_t x = 0; x < W; x++) sum[x] = turn_ >> 10;
     for (int32_t i = 0; i < many_; i++) round(sum, px_[i], 8 * y - py_[i], sign_[i]);
     for (int32_t x = 0; x < 8; x++) lift[x] = mesh_[(y & 7) << 3 | x] * stray_;
     for (int32_t x = 0; x < W; x++) {
-      const int32_t a = ((sum[x] & 4095) * falls >> 8) & 4095, c = a < top ? (a * up) >> 12 : ((4096 - a) * down) >> 12, z = (least(4095, c) * held + lift[x & 7]) >> 12;
+      const int32_t a = (((sum[x] & 4095) * falls >> 8) + across_[x] + along_[y]) & 4095, c = a < top ? (a * up) >> 12 : ((4096 - a) * down) >> 12, z = (least(4095, c) * held + lift[x & 7]) >> 12;
       key[x] = (uint8_t)z, size_[z]++;
     }
   }
