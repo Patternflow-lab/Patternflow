@@ -79,7 +79,7 @@ function film(pattern: Pattern, seconds: number, knobs: number[], presses: [numb
 }
 
 /** For each frame, how much farther it is from the one before than its neighbours are from theirs. */
-function jumps(frames: Float32Array[]): number[] {
+export function jumps(frames: Float32Array[]): number[] {
   const step = frames.map((f, i) => (i ? apart(f, frames[i - 1]) : 0));
   return step.map((v, i) => (i < 6 || i > step.length - 6 ? 0 : Math.max(0, v - Math.max(middle(step.slice(i - 5, i)), middle(step.slice(i + 1, i + 6))))));
 }

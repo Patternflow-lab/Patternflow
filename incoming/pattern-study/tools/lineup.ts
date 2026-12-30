@@ -58,7 +58,9 @@
  * moves on leaves slanted or bent lines, and a cut is an upright edge through
  * everything. Over them runs the hand, a white mark in the frame of each click or
  * of the tap: 24 clicks, seven and a half a second, half of the knob's range. The
- * picture is late if it goes on changing for long after the last mark.
+ * picture is late if it goes on changing for long after the last mark. Under
+ * everything is the middle column of the same five seconds with no hand on it,
+ * so that an eye can tell what the hand did from what goes by on its own.
  *
  * --turns gives each piece a row: its first six seconds a second apart, then
  * each knob all the way down and all the way up at three seconds. It shows
@@ -78,11 +80,11 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { hash, run, type Pattern } from "./lab";
-import { tapsOf } from "./late";
+import { coarse, tapsOf } from "./late";
 import { difference } from "./measure";
 import { blit, column, image, leds, panel, png, row, set, type Frame, type Image } from "./pictures";
 import { expand, loadAny, PRESETS } from "./presets";
-import { alone, clicked, clicks, CLICKS } from "./smooth";
+import { alone, clicked, clicks, CLICKS, jumps } from "./smooth";
 
 const FPS = 30;
 const fail = (message: string): never => {
@@ -256,14 +258,19 @@ if (mode === "--turns") {
         const done = Math.round(t * FPS); // frames drawn, so the next one is number `done` from 0
         knobs[m - 1] = clicked(pattern, m - 1, from + hand.filter((f) => f <= done).length);
       };
-      round = hand[at - from - 1];
     } else {
       round = first + 24;
       hand.push(round);
     }
-    const frames = shots(pattern, Array.from({ length: first + ACROSS }, (_, n) => (n + 1) / FPS), knobs, turn, m < 5 ? [] : [[(round + 1) / FPS, m - 5]]);
+    const every = Array.from({ length: first + ACROSS }, (_, n) => (n + 1) / FPS);
+    const untouched = m ? shots(pattern, every, [...knobs]) : [];
+    const frames = shots(pattern, every, knobs, turn, m < 5 ? [] : [[(round + 1) / FPS, m - 5]]);
+    if (m > 0 && m < 5) {
+      const jumped = jumps(frames.map((f) => coarse(f, w, h))).map((v, n) => (n < first ? 0 : v));
+      round = jumped.indexOf(Math.max(...jumped));
+    }
     const near = Math.max(0, Math.min(frames.length - 16, round - 5));
-    const strip = (many: number, led: (n: number) => number) => {
+    const strip = (many: number, led: (n: number) => number, frames: Frame[]) => {
       const img = image(ACROSS * WIDE, many * LINES);
       for (let f = 0; f < ACROSS; f++) for (let n = 0; n < many; n++) {
         const o = led(n) * 3;
@@ -274,7 +281,10 @@ if (mode === "--turns") {
     };
     const bar = image(ACROSS * WIDE, BAR, 20);
     for (const f of hand) for (let u = 0; u < WIDE - 2; u++) for (let v = 0; v < BAR; v++) set(bar, (f - first) * WIDE + u, v, 255, 255, 255);
-    const long = column([bar, strip(h, (n) => n * w + (w >> 1)), strip(w, (n) => (h >> 1) * w + n)], 4, 110);
+    const [down, across] = [(n: number) => n * w + (w >> 1), (n: number) => (h >> 1) * w + n];
+    const strips = [bar, strip(h, down, frames), strip(w, across, frames)];
+    if (m) strips.push(image(ACROSS * WIDE, BAR, 20), strip(h, down, untouched));
+    const long = column(strips, 4, 110);
     fs.writeFileSync(path.join(out, `${String(i + 1).padStart(2, "0")}.png`), png(column([tiled(frames.slice(near, near + 16).map((f) => leds(f, w, 2)), 8), tiled([long], 1)], 6, 110)));
   });
   console.log(`${all.length} pictures in ${out}`);
