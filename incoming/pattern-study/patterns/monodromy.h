@@ -38,7 +38,7 @@ constexpr int32_t HOME[3][5] = {{22, 36, 18, 28, 1}, {42, 92, 18, 28, 1}, {78, 6
 constexpr int32_t PACE[3][2] = {{83, 67}, {59, 73}, {61, 47}};  // how fast, 65536 to a round for each 1024th of a second
 constexpr int32_t DRIFT = 210, KICK = 1700, MORE = 1100, EASE = 400, STOP = 1050;  // how fast the lines thicken and break off, 4096 to a turn, what a swing adds, how long it takes to gather and how long to die away
 constexpr int32_t SLIP = 90;  // how fast the lines go sideways, 1024 to the next one, in a second
-constexpr int32_t BORN = 8192, SLIT = 4;  // how far up K3 a tear counts in full, 65536 to one, and how far it is already open when it begins to. A whole turn inside fewer LEDs would come out as loose dots
+constexpr int32_t SLIT = 4, BORN = 14563;  // a tear begins this many LEDs wide and only grows stronger, or a whole turn inside fewer would come out as loose dots. From BORN on, 65536 to all the way up K3, it counts in full and opens. The lines feel the one times the other, so every step of the knob does as much as the last
 constexpr int32_t HELD[3][4] = {{17, 20, 17, 1}, {47, 66, 20, -1}, {18, 106, 18, 1}};  // the tears K3 pulls open: where, how far, and how fast each turns
 constexpr int32_t THROW = 8000, OWN = 4000, GATHER = 60, FADE = 300, REST = 350;  // how far a tap throws a point along its way, 65536 to a round, and how far one goes by itself, how long the throw takes to gather, how long to die away, and how soon after a tap the next one counts
 constexpr int32_t GLIDE = 41;  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
@@ -107,7 +107,7 @@ static void place(int32_t t) {  // where the points are, 64 to an LED, or what m
     px_[i] = 64 * h[0] + ((h[2] * swing(way_[2 * i] >> 8)) >> 4), py_[i] = 64 * h[1] + ((h[3] * swing(way_[2 * i + 1] >> 8)) >> 4), sign_[i] = h[4];
   }
   many_ = 3, spin_ = (spin_ + t) & 65535;
-  if (k_[2] > 0) for (const auto& h : HELD) pair(64 * h[0], 64 * h[1], 64 * SLIT + (((h[2] - SLIT) * k_[2]) >> 10), spin_ * h[3]);
+  if (k_[2] > 0) for (const auto& h : HELD) pair(64 * h[0], 64 * h[1], most(64 * SLIT, (h[2] * k_[2]) >> 10), spin_ * h[3]);
 }
 
 static int32_t mag(int32_t v) { return v < 0 ? -v : v; }
