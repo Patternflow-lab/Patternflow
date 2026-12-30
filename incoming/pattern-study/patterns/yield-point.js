@@ -9,11 +9,11 @@
 // Round:   789
 // ===============================
 // @matrix 64x128
-// @knobs Stretch=-1..1, Unwind=0..2, Arms=0..1, Turn=0.06..1
+// @knobs Share=-1..1, Unwind=0..2, Arms=0..1, Turn=0.06..1
 // Buttons: K3 tap makes the next spot give way in the frame it is pressed
 //
-// Knob 1: how much farther a spot reaches along the grain of the slab than across it. It opens in the middle, at 0, with long wedges. To the left they get shorter and wider, until a spot reaches almost as far to every side. To the right they get long and thin, until the panel is covered in blades that run from edge to edge
-// Knob 2: how far the wedges are unwound. It opens all the way to the right, at 2, where they are straight. To the left they wind round the spot they come from, more and more with the distance, until every blade is a long hook and they run into one another like smoke
+// Knob 1: how many spots share the load. It opens in the middle, at 0, where the last few still show. To the left the older ones fade and then the followers, until the last strong one is alone and four wide wedges hold the whole panel. To the right all twelve carry the same, each in longer and thinner blades, until the panel is cut into slanted shards
+// Knob 2: how far the wedges are unwound. It opens all the way to the right, at 2, where they are straight. To the left they bend round the spot they come from, more and more with the distance, until there is no straight edge left and they lie over one another in long folds
 // Knob 3: how many wedges a spot throws out. All the way to the left, where it opens, there is a pair of each color. To the right each wedge splits, and there are four of each in the middle and six at the end, gathered along the grain. The small spots fade on the way, until the last strong one throws its rays over the whole panel
 // Knob 4: how the grain lies. It opens at 0.06, all the way to the left, where it runs steeply down to the right. To the right all of it leans over, lies flat across the panel two thirds of the way, and at the end it climbs to the right
 //
@@ -33,7 +33,7 @@ const power = (e) => { // two to the power e, 4096 to one either way
 };
 
 export function setup(params) {
-  const s = params.st = { k: Int32Array.of(0, 512, 0, 15), sin: new Int32Array(1025), ink: new Uint8Array(2 * 1024 * 3), kernel: new Int16Array(16384), over: new Int32Array(1024), arm: new Int32Array(1027), pw: new Int32Array(1024), cw: new Int32Array(1024), sw: new Int32Array(1024), sum: new Int16Array(ALL), x: new Int32Array(SLIPS), y: new Int32Array(SLIPS), a: new Int32Array(SLIPS), dice: 0, count: 0, part: 0, wait: 900, more: 0, way: 1, on: 1, hit: 0, load: 1400, stale: 1 };
+  const s = params.st = { k: Int32Array.of(0, 512, 0, 15), sin: new Int32Array(1025), ink: new Uint8Array(2 * 1024 * 3), kernel: new Int16Array(16384), over: new Int32Array(1024), arm: new Int32Array(1027), pw: new Int32Array(1024), cw: new Int32Array(1024), sw: new Int32Array(1024), sum: new Int16Array(ALL), x: new Int32Array(SLIPS), y: new Int32Array(SLIPS), a: new Int32Array(SLIPS), after: new Int32Array(SLIPS), first: new Int32Array(SLIPS), dice: 0, count: 0, part: 0, wait: 900, more: 0, way: 1, on: 1, hit: 0, load: 1400, stale: 1 };
   for (let i = 0; i <= 256; i++) { const x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14; s.sin[i] = s.sin[512 - i] = v, s.sin[512 + i] = s.sin[1024 - i] = -v; }
   [PULLED, PRESSED].forEach((list, side) => {
     for (let i = 0; i < 1024; i++) { const u = min(1023, div(i * i * 1127, i * i + 106850)), j = u >> 8; for (let z = 0; z < 3; z++) s.ink[(side * 1024 + i) * 3 + z] = list[j][z] + (((list[j + 1][z] - list[j][z]) * (u & 255)) >> 8); }
@@ -59,8 +59,8 @@ function slip(s, big) { // a first slip comes at the one of six places farthest 
     by = clip(s.y[0] + s.on * far, 3, 124), bx = s.x[0] + s.on * (far >> 1) + ((g >>> 8) % 9) - 4;
     if (bx < 2 || bx > 61) bx = clip(s.x[0] - s.on * 14, 4, 59);
   }
-  for (let i = SLIPS - 1; i; i--) s.x[i] = s.x[i - 1], s.y[i] = s.y[i - 1], s.a[i] = big ? (s.a[i - 1] * 108) >> 8 : s.a[i - 1];
-  s.x[0] = bx, s.y[0] = by, s.a[0] = (big ? 400 + (g & 127) : 120 + (g & 63)) * s.way;
+  for (let i = SLIPS - 1; i; i--) s.x[i] = s.x[i - 1], s.y[i] = s.y[i - 1], s.a[i] = s.a[i - 1], s.after[i] = s.after[i - 1] + (big ? 1 : 0), s.first[i] = s.first[i - 1];
+  s.x[0] = bx, s.y[0] = by, s.after[0] = 0, s.first[0] = big ? 1 : 0, s.a[0] = (big ? 400 + (g & 127) : 120 + (g & 63)) * s.way;
   s.stale = 1;
 }
 export function update(dt, input, params) {
@@ -81,16 +81,20 @@ export function update(dt, input, params) {
     s.wait = --s.more ? 110 + ((s.dice >>> 8) & 63) : 1000 + ((s.dice >>> 8) % 1700);
   }
 }
-function force(s, i) { // the more wedges, the less the weak slips count, or there would be nothing but splinters. The oldest can not be seen at all
-  const weak = (s.k[2] * 160) >> 8, f = s.a[i] - clip(s.a[i], -weak, weak);
-  return f > -6 && f < 6 ? 0 : f;
+function force(s, i) { // how hard one of the slips still pulls and presses, by how the load is shared
+  const c = s.k[0], keep = c < 0 ? (108 * (256 + c)) >> 8 : 108 + ((c * 132) >> 8);
+  let f = (s.a[i] * (s.first[i] ? 256 - ((c * (c < 0 ? 80 : 190)) >> 8) : min(256, 256 + c))) >> 8;
+  for (let n = s.after[i]; n; n--) f = (f * keep) >> 8;
+  const weak = max((s.k[2] * 160) >> 8, ((512 - s.k[1]) * 80) >> 9); // the more wedges and the more they wind, the less the weak ones count, or there would be nothing but splinters
+  f -= clip(f, -weak, weak);
+  return f > -6 && f < 6 ? 0 : f; // and what is left of the oldest can not be seen
 }
 function spread(s) { // what one slip does to the places round it, as far as any of them has to reach
   const { kernel, sin, k, over, arm, pw, cw, sw } = s;
-  const e = 3246 + k[2] * 3 + ((k[0] * (k[0] < 0 ? 1500 : 4096 - k[2] * 13)) >> 8), wide = power(-e), long = power(e); // half the log of how much farther it reaches along the grain than across
+  const e = 3246 + k[2] * 3 + max(0, k[0]) * 12, wide = power(-e), long = power(e); // half the log of how much farther it reaches along the grain than across
   const th = 11300 - div((k[3] - 15) * 16400, 241), c = wave(sin, th + 16384), q = wave(sin, th);
   const uc = (c * wide) >> 12, uq = (q * wide) >> 12, vc = (c * long) >> 12, vq = (q * long) >> 12;
-  const fall = 1300 - k[2] * 3, pivot = 69000 + k[2] * 150, wound = div((512 - k[1]) * (512 - k[2]), 512); // half the power it falls off with, 4096 to one, how far out it is one, and how much it winds
+  const fall = 1300 - k[2] * 3 + (k[0] < 0 ? k[0] : k[0] * 4), pivot = 69000 + k[2] * 150 + (512 - k[1]) * 14, wound = div((512 - k[1]) * (512 - k[2]), 512); // half the power it falls off with, 4096 to one, how far out it is one, and how much it winds
   const blunt = max(wide, long) >> 4, core = 60 + ((blunt * blunt * 60) >> 16);
   const arms = k[2] * 2, part = arms & 255, two = arms < 256 ? 256 - part : 0, four = arms < 256 ? part : arms < 512 ? 256 - part : 0, six = arms < 256 ? 0 : arms < 512 ? part : 256;
   for (let i = 0; i < 1027; i++) { // from the cosine of twice the angle, that of four times and six times
@@ -98,7 +102,7 @@ function spread(s) { // what one slip does to the places round it, as far as any
     arm[i] = (t * two + (t2 * 2 - 4096) * four + ((t * (t2 * 4 - 12288)) >> 12) * six) >> 8;
   }
   for (let i = 160; i < 800; i++) { // 32 to a doubling of the square of the distance, as far as it goes on the panel
-    const g = ((448 - max(i, 320)) * 240 * wound) >> 9;
+    const g = ((448 - max(i, 384)) * 200 * wound) >> 9;
     pw[i] = min(32767, power(((pivot - i * 128) * fall) >> 12)), cw[i] = wave(sin, g + 16384) >> 4, sw[i] = wave(sin, g) >> 4;
   }
   let rows = 0, from = 63;
