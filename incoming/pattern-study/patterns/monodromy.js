@@ -13,7 +13,7 @@
 // Buttons: K3 tap tears the lines open
 //
 // Knob 1: winds the hard edge up. It leaves a point straight where the Lab opens it, and further up it goes round the point first and crosses the rest of the panel as one twisted band after another, with the lines cut to triangles between them
-// Knob 2: how many lines there are, from two or three that fill the panel to a dozen round every point
+// Knob 2: how many lines there are, from two or three that fill the panel to eight round every point where the Lab opens it. Further up, every other line comes round out of step with the ones beside it, up to half a turn, so the one hard edge comes apart and the lines break off by turns
 // Knob 3: pulls the lines open in three more places. In each, two points come out of one, turning opposite ways, and the lines bend round both
 // Knob 4: combs it. At the low end, near where the Lab opens it, the edges stand upright and the lines lie across them like rungs. In the middle there is hardly any comb and the lines open out from the points in a few broad sweeps. At the high end the edges lie flat and the lines stand between them
 // Tap K3 and the light begins to tear in that same frame. Two points come out of one place and an edge grows between them, and the lines stay where they are and break off along it. A few seconds later the points draw together again and the edge is gone. It also happens by itself now and then, more slowly
@@ -42,7 +42,7 @@ const INK = [[0, 31, 10, 14], [50, 69, 25, 31], [110, 111, 71, 66], [170, 132, 1
 export function setup(params) {
   const s = params.st = {
     k: Int32Array.of(0, 512, 0, 15), now: new Int32Array(4), to: new Int32Array(4).fill(999999), left: new Int32Array(4), seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, turn: 0, slide: 0, speed: 0, push: 0, wait: 1500, n: 0, rest: 999, last: 0, spin: 0,
-    way: new Int32Array(6), px: new Int32Array(MOST), py: new Int32Array(MOST), sign: new Int32Array(MOST), many: 3, firm: 3, count: 256, coil: 0, rx: 0, ry: 0, lx: 0, ly: 0,
+    way: new Int32Array(6), px: new Int32Array(MOST), py: new Int32Array(MOST), sign: new Int32Array(MOST), many: 3, firm: 3, count: 256, coil: 0, odd: 0, rx: 0, ry: 0, lx: 0, ly: 0,
     tear: Array.from({ length: TEARS }, () => ({ x: 0, y: 0, a: 0, r: 0, age: 0, slow: 1, left: 0, held: 0, shut: 0 })),
     rows: Array.from({ length: 6 }, () => new Int32Array(W / 2 + 1)), key: new Uint8Array(N), line: new Uint8Array(N), size: new Int32Array(256), wide: new Int16Array(256), glow: new Int16Array(256), tone: new Uint32Array(256),
     angle: new Int16Array(1025), near: new Int16Array(1025), far: new Int16Array(FAR + 1), share: new Int32Array(FAR + 1), wave: new Int16Array(256),
@@ -74,7 +74,7 @@ function log(v) { // how many times two goes into it, 4096 to one
 
 function tune(s) { // what the knobs stand for
   const { k } = s, at = min(3, k[1] >> 8), low = max(0, 128 - k[3]), high = max(0, k[3] - 128), over = (z) => 16 * z[1] + div(16 * (z[0] - z[1]) * low, 128) - div(16 * z[1] * high, 128), along = (z) => div(16 * z[2] * high, 128);
-  s.coil = COIL * k[0], s.count = COUNT[at] + (((COUNT[at + 1] - COUNT[at]) * (k[1] - 256 * at)) >> 8);
+  s.coil = COIL * k[0], s.odd = 4 * max(0, k[1] - 512), s.count = COUNT[at] + (((COUNT[at + 1] - COUNT[at]) * (k[1] - 256 * at)) >> 8);
   s.rx = over(ROWS), s.ry = along(ROWS), s.lx = along(LINES), s.ly = -over(LINES); // which way it is combed
 }
 
@@ -137,7 +137,7 @@ export function update(dt, input, params) {
   if (input && input.btnPressed && input.btnPressed[2] && s.rest > REST) s.rest = 0, tear(s, 22, 1400);
   const push = div(s.push * t, EASE);
   s.push -= push, s.speed += push - div(s.speed * t, STOP);
-  s.turn = (s.turn + (DRIFT + s.speed) * t) & 4194303, s.slide = (s.slide + SLIP * t) & 1048575;
+  s.turn = (s.turn + (DRIFT + s.speed) * t) & 4194303, s.slide = (s.slide + SLIP * t) & 2097151;
   place(s, t);
 }
 
@@ -159,10 +159,10 @@ function measure(s, y, round, out) { // how far round the points each LED in a r
 }
 
 function fill(s, y, round, out) { // a row of LEDs, and the ones between
-  const { key, line, size } = s;
+  const { key, line, size, odd } = s;
   for (let x = 0, p = y * W; x < W; x++, p++) {
     const j = x >> 1, a = x & 1 ? (round[j] + round[j + 1]) >> 1 : round[j], b = x & 1 ? (out[j] + out[j + 1]) >> 1 : out[j];
-    key[p] = a >> 4, line[p] = b >> 2, size[key[p]]++;
+    key[p] = (a + (b & 1024 ? odd : 0)) >> 4, line[p] = b >> 2, size[key[p]]++;
   }
 }
 

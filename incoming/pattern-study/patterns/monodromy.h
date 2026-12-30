@@ -56,7 +56,7 @@ struct Tear { int32_t x, y, a, r, age, slow, left, held, shut; };
 static Tear tear_[TEARS];
 static uint8_t key_[N], line_[N];
 static uint32_t tone_[256], seed_;
-static int32_t share_[FAR + 1], k_[4], now_[4], to_[4], left_[4], way_[6], px_[MOST], py_[MOST], sign_[MOST], many_, firm_, part_, turn_, slide_, speed_, push_, wait_, n_, rest_, last_, spin_, count_, coil_, rx_, ry_, lx_, ly_;
+static int32_t share_[FAR + 1], k_[4], now_[4], to_[4], left_[4], way_[6], px_[MOST], py_[MOST], sign_[MOST], many_, firm_, part_, turn_, slide_, speed_, push_, wait_, n_, rest_, last_, spin_, count_, coil_, odd_, rx_, ry_, lx_, ly_;
 static int16_t angle_[1025], near_[1025], far_[FAR + 1], wave_[256];
 
 static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -92,7 +92,7 @@ static int32_t along(const int32_t* z, int32_t high) { return 16 * z[2] * high /
 
 static void tune() {  // what the knobs stand for
   const int32_t at = least(3, k_[1] >> 8), low = most(0, 128 - k_[3]), high = most(0, k_[3] - 128);
-  coil_ = COIL * k_[0], count_ = COUNT[at] + (((COUNT[at + 1] - COUNT[at]) * (k_[1] - 256 * at)) >> 8);
+  coil_ = COIL * k_[0], odd_ = 4 * most(0, k_[1] - 512), count_ = COUNT[at] + (((COUNT[at + 1] - COUNT[at]) * (k_[1] - 256 * at)) >> 8);
   rx_ = over(ROWS, low, high), ry_ = along(ROWS, high), lx_ = along(LINES, high), ly_ = -over(LINES, low, high);  // which way it is combed
 }
 
@@ -191,7 +191,7 @@ void update(float dt, const InputFrame& input) {
   if (input.btnPressed[2] && rest_ > REST) rest_ = 0, tear(22, 1400);
   const int32_t push = push_ * t / EASE;
   push_ -= push, speed_ += push - speed_ * t / STOP;
-  turn_ = (turn_ + (DRIFT + speed_) * t) & 4194303, slide_ = (slide_ + SLIP * t) & 1048575;
+  turn_ = (turn_ + (DRIFT + speed_) * t) & 4194303, slide_ = (slide_ + SLIP * t) & 2097151;
   place(t);
 }
 
@@ -238,9 +238,10 @@ static void measure(int32_t y, int32_t* sum, int32_t* out) {
 static void fill(int32_t y, const int32_t* sum, const int32_t* out, int32_t* size) {  // a row of LEDs, and the ones between
   uint8_t *key = key_ + y * W, *line = line_ + y * W;
   for (int32_t j = 0; j < W / 2; j++) {
-    const uint8_t a = (uint8_t)(sum[j] >> 4), b = (uint8_t)((sum[j] + sum[j + 1]) >> 5);
+    const int32_t l = out[j], m = (out[j] + out[j + 1]) >> 1;
+    const uint8_t a = (uint8_t)((sum[j] + ((l >> 10) & 1) * odd_) >> 4), b = (uint8_t)((((sum[j] + sum[j + 1]) >> 1) + ((m >> 10) & 1) * odd_) >> 4);
     *key++ = a, *key++ = b, size[a]++, size[b]++;
-    *line++ = (uint8_t)(out[j] >> 2), *line++ = (uint8_t)((out[j] + out[j + 1]) >> 3);
+    *line++ = (uint8_t)(l >> 2), *line++ = (uint8_t)(m >> 2);
   }
 }
 
