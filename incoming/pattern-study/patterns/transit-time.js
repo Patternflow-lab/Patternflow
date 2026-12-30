@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Transit Time
 // Family:  bunching
-// Idea:    Grains of light are thrown up along a slant from under the panel, thirty-two a second in every column, and fall back. They do not touch one another. Some are only thrown harder than others, and the hard throws come in turns, so the ones behind catch up with the ones in front. Where that happens they crowd onto the same LEDs and burn, blue to white on the way up and red to yellow on the way down, and where they have run apart there is dust and black
+// Idea:    Grains of light are thrown up along a slant from under the panel, thirty-two a second in every column, and fall back. They do not touch one another. Some are only thrown harder than others, and the hard throws come in turns, so the ones behind catch up with the ones in front. Where that happens they crowd onto the same LEDs and burn, blue to white on the way up and rose to gold on the way down, and where they have run apart the light goes out
 // Author:  patternflow-lab
 // Date:    2026-12-30
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -12,9 +12,9 @@
 // @knobs Grains=-1..1, Throw=0..4, Uneven=-1..1, Pleats=-1..1
 // Buttons: K3 tap turns time round in the frame it is pressed
 //
-// Knob 1: how many grains are thrown. It opens at 0, thirty-two a second in a column. To the left they thin out to a few points in the dark. To the right each one grows until it touches the next, and the folds are solid light
-// Knob 2: how hard they are thrown. It opens at 2, where the hardest leave by the top and come back. To the left they hardly get off the ground and lie glowing at the foot of a black panel, and to the right most shoot through it in blue streaks and few return
-// Knob 3: how uneven the throws are. It opens at 0. To the left they are nearly all alike, nobody catches up with anybody, and one broad sheet stands on the panel with its top edge in sight. To the right some go out of sight and some only just get up, and the folds sit low with dust over them
+// Knob 1: how many grains are thrown. It opens at 0, thirty-two a second in a column. To the left they thin out to a few threads in the dark, each one the grains thrown at one moment. To the right each one stands for more and more, and the folds are broad and solid light
+// Knob 2: how hard they are thrown. It opens at 2, where the hardest leave by the top and come back. To the left they hardly get off the ground and lie glowing at the foot of a black panel, and to the right most go by in long blue sheets and few return
+// Knob 3: how uneven the throws are. It opens at 0. To the left they are nearly all alike, nobody catches up with anybody, and one broad sheet stands on the panel with its top edge in sight. To the right some go out of sight and some only just get up, and the folds are long and steep with black over them
 // Knob 4: how much the throws differ from one side of the panel to the other. It opens at 0.06. To the left every column throws alike and what they make lies in level bands. To the right it is gathered into narrow slanting pleats
 //
 // Everything after this line is whole numbers, and firmware does the same sums. No grain is remembered. Every frame asks how long ago a grain was thrown and how hard, and so where it is and where it is going. It asks that of one in eight, and the rest go on the curve from each of those to the next.
@@ -38,9 +38,8 @@ export function setup(params) {
     s.wave[i] = i & 512 ? -h : h; // a sine, 16384 to one
   }
   for (let i = 0; i < 1024; i++) {
-    let v = s.wave[i];
-    for (let r = 0; r < 1; r++) v = (v * (24576 - ((v * v) >> 15))) >> 14; // hard and soft throws last longer than the change from one to the other
-    s.beat[i] = clip(v, -16384, 16384);
+    const v = s.wave[i];
+    s.beat[i] = clip((v * (24576 - ((v * v) >> 15))) >> 14, -16384, 16384); // hard and soft throws last longer than the change from one to the other
   }
   s.beat[1024] = s.beat[0];
   for (let i = 0; i < 256; i++) s.odds[i] = 102 + (((mix(s.dice, i + 1) & 255) * 154) >> 8); // no two swings of the throw are as wide
@@ -132,8 +131,12 @@ export function draw(display, params) {
       }
     }
   }
-  for (let y = 0, i = W; y < H; y++) for (let x = 0; x < W; x++, i++) {
-    const c = pair[max(up[i], (max(up[i - W], up[i + W]) * more) >> 8) * 32 + max(down[i], (max(down[i - W], down[i + W]) * more) >> 8)];
-    display.setPixel(x, y, c & 255, (c >> 8) & 255, c >> 16);
+  for (let y = 0, i = W; y < H; y++) {
+    const g = H - 1 - y, over = lean[g + 1] - lean[g] - W, under = W - (g ? lean[g] - lean[g - 1] : 0); // the LEDs above and below in the same column
+    for (let x = 0; x < W; x++, i++) {
+      const a = x + over + W < W ? i + over : i, b = x + under >= W ? i + under : i;
+      const c = pair[max(up[i], (max(up[a], up[b]) * more) >> 8) * 32 + max(down[i], (max(down[a], down[b]) * more) >> 8)];
+      display.setPixel(x, y, c & 255, (c >> 8) & 255, c >> 16);
+    }
   }
 }

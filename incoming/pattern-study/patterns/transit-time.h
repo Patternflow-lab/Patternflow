@@ -15,11 +15,12 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. No grain is remembered, so there is nothing to step. Some fifteen
+// Cost. No grain is remembered, so there is nothing to step. Some twelve
 // thousand of them are on the panel at once, and working each one out took a
 // frame of 43 ms. So one in eight is worked out, with where it is going, and
 // the seven after it are put on the cubic from there to the next with three
-// additions each. Between two that are both off the panel nothing is done.
+// additions each. That comes to 11 ms at the slowest settings tried. Between
+// two that are both off the panel nothing is done.
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"
@@ -73,9 +74,8 @@ void setup() {
     wave_[i] = (int16_t)(i & 512 ? -h : h);  // a sine, 16384 to one
   }
   for (int32_t i = 0; i < 1024; i++) {
-    int32_t v = wave_[i];
-    for (int32_t r = 0; r < 1; r++) v = (v * (24576 - ((v * v) >> 15))) >> 14;  // hard and soft throws last longer than the change from one to the other
-    beat_[i] = (int16_t)clip(v, -16384, 16384);
+    const int32_t v = wave_[i];
+    beat_[i] = (int16_t)clip((v * (24576 - ((v * v) >> 15))) >> 14, -16384, 16384);  // hard and soft throws last longer than the change from one to the other
   }
   beat_[1024] = beat_[0];
   for (int32_t i = 0; i < 256; i++) odds_[i] = (int16_t)(102 + (((int32_t)(mix(dice_, (uint32_t)i + 1u) & 255u) * 154) >> 8));  // no two swings of the throw are as wide
@@ -205,9 +205,12 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   for (int32_t y = 0; y < H; y++) {
     const uint8_t *const u = up_ + W + y * W, *const d = down_ + W + y * W;
+    const int32_t g = H - 1 - y, over = lean_[g + 1] - lean_[g] - W, under = W - (g ? lean_[g] - lean_[g - 1] : 0);  // the LEDs above and below in the same column
     uint8_t a[W], b[W];
-    for (int32_t x = 0; x < W; x++) a[x] = u[x - W] > u[x + W] ? u[x - W] : u[x + W];
-    for (int32_t x = 0; x < W; x++) b[x] = d[x - W] > d[x + W] ? d[x - W] : d[x + W];
+    for (int32_t x = 0; x < W; x++) a[x] = u[x + over] > u[x + under] ? u[x + over] : u[x + under];
+    for (int32_t x = 0; x < W; x++) b[x] = d[x + over] > d[x + under] ? d[x + over] : d[x + under];
+    if (over > -W) a[W - 1] = u[W - 1 + under], b[W - 1] = d[W - 1 + under];  // the other one is off the panel
+    if (under < W) a[0] = u[over], b[0] = d[over];
     if (more < 256) {
       const uint16_t by = (uint16_t)more;
       for (int32_t x = 0; x < W; x++) a[x] = (uint8_t)((uint16_t)(a[x] * by) >> 8);
