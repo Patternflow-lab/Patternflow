@@ -13,7 +13,7 @@
 // Buttons: K4 tap makes a patch of LEDs miss a beat
 //
 // Knob 1: melts it. At one end the rule is pushed hard, every LED wanders a little on each beat and the threads fray. At the other it is pushed less and leans more, a whole column long, and the pieces run together into tall soft bars
-// Knob 2: how far off it is looked at. Close up, a few threads fill the panel. From far off the numbers go round and join at the edges, so it comes back again and again like a printed cloth
+// Knob 2: how far off it is looked at. Close up, a few threads fill the panel. From far off the numbers go round and join at the edges, so it comes back again and again like a printed cloth, and each width hangs half a length lower than the one beside it
 // Knob 3: bends the rows and columns themselves, from straight to folded over
 // Knob 4: strips that keep their own time. In the middle the beat runs down the whole panel in one line. To one side strips of rows fall out of step, one after another as the knob turns, and to the other side strips of columns do
 // Tap K4 and a patch in the colour there is more of goes over to the other one in that same frame, and stays out of step from then on. The next one lands across from it. One beat can only be missed once, so a second tap inside the same beat does nothing. Smaller patches do it by themselves every few beats
@@ -70,7 +70,8 @@ function tune(s) { // what the knobs stand for
   const size = min(256, s.scale); // from far off the folds stay as deep as they are, or K2 and K3 together would send too many threads over one LED
   for (let i = 0; i < W; i++) {
     const lean = -((k[2] * (SWAY * wave(i + 9, 64) + RIPPLE * wave(i + 40, 32)) + 32768) >> 16);
-    s.col[i] = (32 + (((i - 32) * s.scale) >> 8)) & 63, s.drop[i] = LEAN + lean, s.fall[i] = (lean * size) >> 8, s.side[i] = k[3] > 0 && t > s.when[H + i] ? s.clock[H + i] : 0;
+    s.col[i] = 32 + (((i - 32) * s.scale) >> 8), s.drop[i] = LEAN + lean, s.fall[i] = ((lean * size) >> 8) + (s.col[i] & 64), // the next width over hangs half a length lower
+    s.side[i] = k[3] > 0 && t > s.when[H + i] ? s.clock[H + i] : 0;
   }
   for (let i = 0; i < H; i++) s.row[i] = 64 + (((i - 64) * s.scale) >> 8), s.late[i] = k[3] < 0 && t > s.when[i] ? s.clock[i] : 0;
   for (let i = 0; i < DEEP; i++) s.down[i] = (SWEEP * i) >> 7, s.push[i] = (-((k[2] * SWING * wave((i + 96) & 127, 128) + 32768) >> 16) * size) >> 8;
@@ -107,7 +108,7 @@ function miss(s, big) { // a patch takes one beat more than the rest
   const more = 2 * high > N, off = Math.abs(2 * high - N) >> 6;
   for (let i = 0; i < 8; i++) { x = 32 + (((deal(s, W) - 32) * seen) >> 8), q = big ? (s.spot + 48 + deal(s, 33)) & 127 : deal(s, H), y = 64 + (((q - 64) * seen) >> 8); if ((base[y * W + x] > 63) === more) break; }
   if (big) s.spot = q;
-  let w = big ? 29 + 2 * deal(s, 8) : 13 + 2 * deal(s, 9) + (off >> 2), h = big ? 53 + 2 * deal(s, 16) : 21 + 2 * deal(s, 16) + (off >> 1);
+  let w = big ? 25 + 2 * deal(s, 6) : 13 + 2 * deal(s, 9) + (off >> 2), h = big ? 45 + 2 * deal(s, 12) : 21 + 2 * deal(s, 16) + (off >> 1);
   if (!big && deal(s, 256) < s.k[0]) { if (deal(s, 2)) w = W; else h = H; } // the more it has melted, the more often a patch goes right across
   for (const of of [base, s.cur, s.last]) for (let q = 0; q < h; q++) for (let c = 0; c < w; c++) {
     const p = ((y + q - (h >> 1)) & 127) * W + ((x + c - (w >> 1)) & 63), v = rule[min(127, of[p] + kick) + 128];
@@ -125,7 +126,7 @@ export function update(dt, input, params) {
   const t = div(s.part, 15625); // 1024 to a second, however long the frames are
   s.part -= t * 15625, s.beat += t, s.rest = min(999, s.rest + t);
   if (input && input.btnPressed && input.btnPressed[3] && s.rest > 400 && !s.spent) s.rest = 0, s.spent = true, miss(s, true);
-  if (s.half && s.beat >= BEAT / 2) { s.half = false; if (--s.wait <= 0) s.wait = 1 + deal(s, 4), miss(s, false); }
+  if (s.half && s.beat >= BEAT / 2) { s.half = false; if (--s.wait <= 0 && !s.spent) s.wait = 1 + deal(s, 4), miss(s, false); }
   if (s.beat >= BEAT) { // a beat that falls in with a turn of K1 leaves the rest of it for the next frame
     const old = s.last;
     s.beat -= BEAT, s.half = true, s.spent = false, s.owed = moved & 2, step(s, s.base, s.base), s.last = s.cur, s.cur = old, step(s, s.last, s.cur);

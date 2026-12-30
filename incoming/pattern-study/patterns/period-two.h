@@ -82,7 +82,7 @@ static void tune() {  // what the knobs stand for
   const int32_t size = least(256, scale_);  // from far off the folds stay as deep as they are, or K2 and K3 together would send too many threads over one LED
   for (int32_t i = 0; i < W; i++) {
     const int32_t lean = -((k_[2] * (SWAY * wave(i + 9, 64) + RIPPLE * wave(i + 40, 32)) + 32768) >> 16);
-    col_[i] = (int16_t)((32 + (((i - 32) * scale_) >> 8)) & 63), drop_[i] = (int16_t)(LEAN + lean), fall_[i] = (int16_t)((lean * size) >> 8);
+    col_[i] = (int16_t)(32 + (((i - 32) * scale_) >> 8)), drop_[i] = (int16_t)(LEAN + lean), fall_[i] = (int16_t)(((lean * size) >> 8) + (col_[i] & 64));  // the next width over hangs half a length lower
     side_[i] = k_[3] > 0 && t > when_[H + i] ? clock_[H + i] : (int16_t)0;
   }
   for (int32_t i = 0; i < H; i++) row_[i] = (int16_t)(64 + (((i - 64) * scale_) >> 8)), late_[i] = k_[3] < 0 && t > when_[i] ? clock_[i] : (int16_t)0;
@@ -129,7 +129,7 @@ static void miss(bool big) {  // a patch takes one beat more than the rest
   }
   if (big) spot_ = q;
   int32_t w, h;
-  if (big) w = 29 + 2 * deal(8), h = 53 + 2 * deal(16);
+  if (big) w = 25 + 2 * deal(6), h = 45 + 2 * deal(12);
   else w = 13 + 2 * deal(9) + (off >> 2), h = 21 + 2 * deal(16) + (off >> 1);
   if (!big && deal(256) < k_[0]) {  // the more it has melted, the more often a patch goes right across
     if (deal(2)) w = W;
@@ -183,7 +183,7 @@ void update(float dt, const InputFrame& input) {
   if (input.btnPressed[3] && rest_ > 400 && !spent_) rest_ = 0, spent_ = true, miss(true);  // one beat can only be missed once
   if (half_ && beat_ >= BEAT / 2) {
     half_ = false;
-    if (--wait_ <= 0) wait_ = 1 + deal(4), miss(false);
+    if (--wait_ <= 0 && !spent_) wait_ = 1 + deal(4), miss(false);
   }
   if (beat_ >= BEAT) {  // a beat that falls in with a turn of K1 leaves the rest of it for the next frame
     int8_t* const old = last_;
