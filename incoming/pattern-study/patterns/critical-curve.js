@@ -41,7 +41,7 @@ const PULL = [1300, 820, 480]; // how hard each pulls on the others, LEDs cubed 
 const MASS = [820, 520, 300], CORE = 8; // how much each bends the light, and how wide it is itself, LEDs squared
 const NEAR = 160, HOLD = [9000, 3200]; // how close two get before the pull gives way, LEDs squared, and what draws them back to the middle, 65536 to an LED a second squared for each LED away
 const KEEP = 250; // how fast they go all told, the squares of their speeds added up
-const START = [[-13, -26, 5, 8], [15, 24, -5, -7], [-3, 46, 7, -5]]; // where they are when it opens, from the middle, and where they are going, LEDs and LEDs a second
+const START = [[-13, -26, 5, 8], [15, 24, -5, -7], [-3, 46, 7, -5]]; // where they set out, in LEDs from the middle, and how fast they go then, LEDs a second
 const KICK = 54, PUSH = 20; // LEDs a second a tap gives them on the way they are going, and how many steps it takes to
 const PITCH = 18, CELL = 16384; // LEDs from one lamp to the next, and the same in parts
 const TURN = [3664, 1832], ALONG = [2546, 3208]; // how the rows of lamps lie, and which way K3 draws them out: cosine and sine, 4096 to one

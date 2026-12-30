@@ -38,7 +38,7 @@ constexpr int32_t PULL[3] = {1300, 820, 480};  // how hard each pulls on the oth
 constexpr int32_t MASS[3] = {820, 520, 300}, CORE = 8;  // how much each bends the light, and how wide it is itself, LEDs squared
 constexpr int32_t NEAR = 160, HOLD[2] = {9000, 3200};  // how close two get before the pull gives way, LEDs squared, and what draws them back to the middle, 65536 to an LED a second squared for each LED away
 constexpr int32_t KEEP = 250;  // how fast they go all told, the squares of their speeds added up
-constexpr int32_t START[3][4] = {{-13, -26, 5, 8}, {15, 24, -5, -7}, {-3, 46, 7, -5}};  // where they are when it opens, from the middle, and where they are going, LEDs and LEDs a second
+constexpr int32_t START[3][4] = {{-13, -26, 5, 8}, {15, 24, -5, -7}, {-3, 46, 7, -5}};  // where they set out, in LEDs from the middle, and how fast they go then, LEDs a second
 constexpr int32_t KICK = 54, PUSH = 20;  // LEDs a second a tap gives them on the way they are going, and how many steps it takes to
 constexpr int32_t PITCH = 18, CELL = 16384;  // LEDs from one lamp to the next, and the same in parts
 constexpr int32_t TURN[2] = {3664, 1832}, ALONG[2] = {2546, 3208};  // how the rows of lamps lie, and which way K3 draws them out: cosine and sine, 4096 to one
