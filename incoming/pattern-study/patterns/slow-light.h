@@ -38,8 +38,8 @@ constexpr int32_t RATE = 768;  // how many bands go by in a second, 1024 to one
 constexpr int32_t GAIN = 576;  // how bright a band is where it runs free, 64 to one
 constexpr int32_t PLACE = 42, PUSH = 2048, LEAN = 77, SWAY = 15;  // where the line crosses the middle row, how far to the right K1 pushes it at the top, 256 to an LED, how far it leans, 256 to an LED for each row, and how much more and less in time
 constexpr int32_t WIDE[2] = {7680, 2560}, FOLD[2] = {6180, 3337};  // how far to either side the line bends with K2 half way up, 256 to an LED, and how much more at the top. And how much of a round it bends from a row to the next, 1048576 to one, and what each turn past the middle adds. It folds about row 76 and not the middle one, so K2 shows in the middle from its first step
-constexpr int32_t CORNERS[6] = {-8, 18, 42, 66, 100, 138}, ZIG = 5120;  // the rows where K3 folds the bands, and how far apart in time that sets two corners at the top, 1024 to a band. No row is set back, or the knob would push it against the way the light goes
-constexpr int32_t TILT[2] = {5120, 4864}, AXIS = 100;  // how much each row comes ahead of the one above at the bottom of K4, 65536 to a band, and what K4 takes off. And the row it turns about. That is low down, or the bands at the foot would run one way while the knob pushes them the other, and shake
+constexpr int32_t CORNERS[6] = {-8, 18, 42, 66, 100, 138}, PEAKS[6] = {0, 448, 0, 1024, 0, 1024}, ZIG = 4480;  // the rows where K3 folds the bands, how far each fold comes on, 1024 to all of it, and how far that is at the top, 1024 to a band. No row is set back, or the knob would push it against the way the light goes. And the first fold is a shallow one, as K4 pushes hardest up there
+constexpr int32_t TILT[2] = {5120, 4864}, AXIS = 92;  // how much each row comes ahead of the one above at the bottom of K4, 65536 to a band, and what K4 takes off. And the row it turns about. That is low down, or the bands at the foot would run one way while the knob pushes them the other, and shake
 constexpr int32_t POUR = 310, START = 310;  // how long one piece takes to get away when the light is let go, and how long the first of it
 constexpr int32_t HEAL = 28521267;  // over SLOW, how much of what is gone comes back in each 1024th of a second. A little slower than new light comes in, or it would run backwards past the line
 constexpr int32_t DEEP = 29491, HAND = 60, CORE = 5, OLD = 24576;  // how much is let go, 32768 to all of it, how many rows to either side a tap reaches, how many of them go in the frame of the tap, and how long until all is as it was
@@ -169,9 +169,9 @@ void setup() {
     sum_[i + 1] = sum_[i] + ((much_[i] * long_[i]) >> 8);
   }
   for (int32_t y = 0; y < H; y++) flat_[y] = 80 + deal(21);  // how bright a row pours, no two quite alike
-  for (int32_t i = 0; i < 5; i++) for (int32_t y = most(0, CORNERS[i]), n = CORNERS[i + 1] - CORNERS[i]; y < least(H, CORNERS[i + 1]); y++) {  // from 0 to 1024 and back
-    const int32_t f = 1024 * (y - CORNERS[i]) / n;
-    corner_[y] = i & 1 ? 1024 - f : f, turn_[y] = (i & 1 ? -1024 : 1024) / n;
+  for (int32_t i = 0; i < 5; i++) for (int32_t y = most(0, CORNERS[i]), n = CORNERS[i + 1] - CORNERS[i]; y < least(H, CORNERS[i + 1]); y++) {
+    const int32_t d = PEAKS[i + 1] - PEAKS[i];
+    corner_[y] = PEAKS[i] + d * (y - CORNERS[i]) / n, turn_[y] = d / n;
   }
   base_ = (uint32_t)deal(4096) << 20;
   tune();
@@ -213,7 +213,7 @@ void draw() {
     int32_t old = 0;
     if (busy) was[0] = pour(y, held);
     if (busy && age >= 1024) gone(was[0], age - 1024), busy = gone_ > 0;
-    const int32_t base = (int32_t)(base_ >> 4) + 4194304 + ((5 * held) >> 3) - ((307 * (((held >> 6) * (line - place_)) >> 8)) >> 8) + ((zig_ * corner_[y]) >> 6) + tilt_ * (y - AXIS);
+    const int32_t base = (int32_t)(base_ >> 4) + 4194304 + (held >> 1) - ((307 * (((held >> 6) * (line - place_)) >> 8)) >> 8) + ((zig_ * corner_[y]) >> 6) + tilt_ * (y - AXIS);
     const int32_t soft = least(mag(tilt_ + ((zig_ * turn_[y]) >> 6)), 24576) >> 1, flat = flat_[y];  // how far a band comes on in half a row. Its sides are that soft, or they would go up and down in whole rows
     int32_t at[W + 1], glow[W + 1], wipe[W + 1], side = line;  // which band passes between one LED and the next, how hard it pours there and how much of the bands that wipes out
     if (busy) gone(was[0], age), side = line - 16384 + (root((uint32_t)root((uint32_t)(32768 - gone_) * 32768u) * 32768u) >> 1);  // so far the light still waits. From there on it runs
