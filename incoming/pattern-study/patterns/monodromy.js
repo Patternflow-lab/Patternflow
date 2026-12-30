@@ -15,8 +15,8 @@
 // Knob 1: winds the hard edge up. It leaves a point straight where the Lab opens it, and further up it goes round the point first and crosses the rest of the panel as one twisted band after another, with the lines cut to triangles between them
 // Knob 2: how many lines there are, from two or three that fill the panel to eight round every point where the Lab opens it. Further up, every other line comes round out of step with the ones beside it, up to half a turn, so the one hard edge comes apart and the lines break off by turns
 // Knob 3: pulls the lines open in three more places. In each, two points come out of one, turning opposite ways, and the lines bend round both
-// Knob 4: combs it. At the low end, near where the Lab opens it, the edges stand upright and the lines lie across them like rungs. In the middle there is hardly any comb and the lines open out from the points in a few broad sweeps. At the high end the edges lie flat and the lines stand between them
-// Tap K3 and the light begins to tear in that same frame. Two points come out of one place and an edge grows between them, and the lines stay where they are and break off along it. A few seconds later the points draw together again and the edge is gone. It also happens by itself now and then, more slowly
+// Knob 4: combs it. At the low end, near where the Lab opens it, the edges stand upright and the lines lie across them like rungs. Further up the comb turns, the edges go over on their side and cross the panel at a slant, and at the high end they lie nearly flat with the lines standing between them
+// Tap K3 and the light begins to tear in that same frame. Two points come out of one place and an edge grows between them, across half of the panel in half a second. It bends the light close by and leaves the edges further off alone. A few seconds later the points draw together again and the edge is gone. It also happens by itself now and then, more slowly
 const W = 64, H = 128, N = W * H;
 const { max, min } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);

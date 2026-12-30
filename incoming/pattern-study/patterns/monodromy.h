@@ -13,11 +13,12 @@
 //
 // Cost. An LED needs its angle round every point and how far off it is. Three
 // points are always there, K3 brings six more, and taps bring up to eight that
-// only need the angle. Along a row neither jumps, but
-// by a whole turn, so one LED in four is worked out and the rest lie between. Then the LEDs are counted by how far round they came out
-// and painted by that count. There is no division in the loop over the points
-// and nothing is kept from one frame to the next. How far round and which line
-// are a byte each, and with the tables the statics come to 30 KB.
+// only need the angle. Along a row neither jumps, but by a whole turn, so one
+// LED in four is worked out and the rest lie between. Then the LEDs are counted
+// by how far round they came out and painted by that count. There is no division
+// in the loop over the points and nothing is kept from one frame to the next.
+// How far round and which line are a byte each, and with the tables the statics
+// come to 31 KB.
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"
