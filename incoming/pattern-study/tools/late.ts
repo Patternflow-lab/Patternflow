@@ -18,6 +18,12 @@
  * the turning check in flash.ts, and a knob thrown in one frame changes the
  * picture once, which is no flash at all.
  *
+ * Read it with smooth.ts. Taking the walk out was half of what was meant: the
+ * day after, the creator asked for no jerks either. The few lines in ROUND.md
+ * that carry a knob from one click to the next read 80% to 100% at once here,
+ * half in 0.1 and most in 0.2. A knob that needs a second is damped again, unless
+ * what it moves is heavy.
+ *
  * For each knob, the seconds until the picture is half of the way to the one it
  * would have been with the knob at that end from the start, and nine tenths of
  * it, the slower of the two ways. 0.0 is a picture that comes with the hand. A ~
