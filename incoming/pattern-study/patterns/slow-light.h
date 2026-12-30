@@ -25,7 +25,7 @@
 
 namespace SlowLight {
 const char* NAME = "Slow Light";
-const char* const KNOB_LABELS[4] = {"Slow", "Bend", "Zigzag", "Meet"};
+const char* const KNOB_LABELS[4] = {"Slow", "Bend", "Zigzag", "Cross"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
@@ -40,7 +40,7 @@ constexpr int32_t PLACE = 42, PUSH = 2048, LEAN = 77, SWAY = 15;  // where the l
 constexpr int32_t WIDE[2] = {7680, 2560}, FOLD[2] = {6180, 3337};  // how far to either side the line bends with K2 half way up, 256 to an LED, and how much more at the top. And how much of a round it bends from a row to the next, 1048576 to one, and what each turn past the middle adds. It folds about row 76 and not the middle one, so K2 shows in the middle from its first step
 constexpr int32_t CORNERS[6] = {-8, 18, 42, 66, 100, 138}, PEAKS[6] = {0, 768, 0, 1024, 0, 1024}, ZIG = 4096;  // the rows where K3 folds the bands, how far each fold comes on, 1024 to all of it, and how far that is at the top, 1024 to a band. No row is set back, or the knob would push it against the way the light goes. The first fold is a shallower one and comes on last, so there is something new right up to the end of the knob
 constexpr int32_t TILT = 4568;  // how much each row comes ahead of the one above, 65536 to a band
-constexpr int32_t EDGE = 16640, OTHER = 19660800, SHARE = 6;  // where the light from the right ends while K4 is down, 256 to an LED, how many bands further on it is, 65536 to one, and how many wait in it for each eight on the left. K4 opens at 0.06, and it comes in from there on
+constexpr int32_t CUT[2] = {3277, 25}, GAP = 15000, SOFT = 4096, SLIDE = 28;  // where the light is cut across: how much further along each row is, 65536 to a cut, and how much each band, 1024 to a cut. How far half a cut is open at the top of K4, 65536 to the next one, how soft its sides are, and how far the cuts slide down along with the knob, 16 to a cut
 constexpr int32_t POUR = 310, START = 310;  // how long one piece takes to get away when the light is let go, and how long the first of it
 constexpr int32_t HEAL = 28521267;  // over SLOW, how much of what is gone comes back in each 1024th of a second. A little slower than new light comes in, or it would run backwards past the line
 constexpr int32_t DEEP = 29491, HAND = 60, CORE = 5, OLD = 24576;  // how much is let go, 32768 to all of it, how many rows to either side a tap reaches, how many of them go in the frame of the tap, and how long until all is as it was
@@ -54,12 +54,14 @@ constexpr int32_t INK[3][5][4] = {
   {{0, 0, 0, 0}, {64, 8, 44, 40}, {128, 16, 124, 104}, {192, 160, 240, 208}, {255, 255, 255, 255}},
 };  // the first colour, the one the two go through where they meet, and the second: where each stands from dark to light, and the colour. Mixed straight, pink and green come out grey
 
-float slowK = 0.0f, bendK = 2.0f, zigzagK = 0.0f, meetK = 0.06f;  // where the Lab opens them
+float slowK = 0.0f, bendK = 2.0f, zigzagK = 0.0f, crossK = 0.06f;  // where the Lab opens them
 
 static uint32_t tone_[3072], seed_, clock_, base_;
-static int32_t sum_[1025], k_[4], on_, part_, wait_, rest_, tap_, own_, place_, slow_, gain_, wide_, fold_, zig_, high_, meet_, heal_, gone_, glow_, wipe_;
+static int32_t k_[4], on_, part_, wait_, rest_, tap_, own_, place_, slow_, gain_, wide_, fold_, zig_, high_, gap_, slide_, heal_, gone_, glow_, wipe_;
 static int32_t row_[TAPS + OWN], far_[TAPS + OWN], pace_[TAPS + OWN], time_[TAPS + OWN];
-static uint16_t much_[1024], long_[1024];
+static uint16_t born_[1024];
+struct Band { int32_t sum; uint16_t much, length; };  // what an LED asks of a band lies together
+static Band band_[1025];
 static int16_t wave_[257], corner_[H], turn_[H], flat_[H], age_[3 * H], from_[3 * H], to_[3 * H];
 static uint8_t kind_[1024];
 
@@ -97,7 +99,10 @@ static void tune() {  // what the knobs stand for, each read as finely as it mov
   slow_ = a < 0 ? SLOW[0] + (((SLOW[1] - SLOW[0]) * ease(4096 + a)) >> 12) : SLOW[1] + (((SLOW[2] - SLOW[1]) * soon(a)) >> 12);
   gain_ = GAIN + ((GAIN * ((((c * c) >> 12) * (12288 - 2 * c)) >> 12)) >> 12);
   wide_ = ((WIDE[0] * soon(half)) >> 12) + ((WIDE[1] * past) >> 13), fold_ = FOLD[0] + ((FOLD[1] * past) >> 12);
-  zig_ = (ZIG * soon(soon(k_[2] >> 4))) >> 10, high_ = (ZIG * (((k_[2] >> 4) * (k_[2] >> 4)) >> 12)) >> 10, meet_ = soon(soon(least(4096, (most((k_[3] >> 4) - 246, 0) * 4360) >> 12))), heal_ = HEAL / slow_;
+  zig_ = (ZIG * soon(soon(k_[2] >> 4))) >> 10, high_ = (ZIG * (((k_[2] >> 4) * (k_[2] >> 4)) >> 12)) >> 10, heal_ = HEAL / slow_;
+  const int32_t over = least(4096, (most((k_[3] >> 4) - 246, 0) * 4360) >> 12), shut = ease(over);  // K4 opens at 0.06, and it sets off from there
+  gap_ = ((GAP * soon(soon(over))) >> 12) - SOFT, slide_ = SLIDE * over;
+  for (int32_t i = 0; i < 1024; i++) band_[i].length = (uint16_t)(born_[i] + (((65535 - born_[i]) * shut) >> 12)), band_[i + 1].sum = band_[i].sum + ((band_[i].much * band_[i].length) >> 8);  // how long a band is as the dark after it closes, and all the light up to there
 }
 
 struct Pour { int32_t to, much, till, step, hard; };  // one time a row gave way: how much was gone in the end, how much of it went then, how long that took, and how hard it can pour
@@ -165,12 +170,11 @@ void setup() {
     tone_[1024 * j + i] = 0;
     for (int32_t z = 1; z < 4; z++) tone_[1024 * j + i] |= (uint32_t)(c[z] + (e[z] - c[z]) * (v - c[0]) / (e[0] - c[0])) << (8 * z - 8);
   }
-  sum_[0] = 0;
+  band_[0].sum = 0;
   for (int32_t i = 0; i < 1024; i++) {  // how bright a band is, 256 to full, how long, 65536 to the next, and its colour. And all the light up to there
-    much_[i] = deal(100) < 8 ? 0 : 128 + deal(129);
-    long_[i] = 19661 + deal(26214);
+    band_[i].much = deal(100) < 8 ? 0 : 128 + deal(129);
+    born_[i] = (uint16_t)(19661 + deal(26214));
     kind_[i] = deal(100) < SECOND ? 1 : 0;
-    sum_[i + 1] = sum_[i] + ((much_[i] * long_[i]) >> 8);
   }
   for (int32_t y = 0; y < H; y++) flat_[y] = 80 + deal(21);  // how bright a row pours, no two quite alike
   for (int32_t i = 0; i < 5; i++) for (int32_t y = most(0, CORNERS[i]), n = CORNERS[i + 1] - CORNERS[i]; y < least(H, CORNERS[i + 1]); y++) {
@@ -182,7 +186,7 @@ void setup() {
 }
 
 void update(float dt, const InputFrame& input) {
-  float* const knob[4] = {&slowK, &bendK, &zigzagK, &meetK};
+  float* const knob[4] = {&slowK, &bendK, &zigzagK, &crossK};
   part_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000) * 16;
   const int32_t t = part_ / 15625;  // 1024 to a second, however long the frames are
   part_ -= t * 15625, clock_ += t, rest_ = least(999, rest_ + t), wait_ -= t;
@@ -206,7 +210,7 @@ void update(float dt, const InputFrame& input) {
 }
 
 void draw() {
-  const int32_t all = sum_[1024], gain = gain_, one = go(104) + 15065, two = 20478 - go(137);  // how the two bends of the line slide along it
+  const int32_t all = band_[1024].sum, gain = gain_, one = go(104) + 15065, two = 20478 - go(137);  // how the two bends of the line slide along it
   const int32_t mid = place_ + ((768 * swing(go(85))) >> 14), sway = (SWAY * swing(go(72) + 10430)) >> 4;
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   PFCanvas::clear();
@@ -218,64 +222,54 @@ void draw() {
     int32_t old = 0;
     if (busy) was[0] = pour(y, held);
     if (busy && age >= 1024) gone(was[0], age - 1024), busy = gone_ > 0;
-    const int32_t zig = y < CORNERS[2] ? high_ : zig_, now = (int32_t)(base_ >> 4) + 4194304, lean = TILT * u + ((zig * corner_[y]) >> 6), ride = (307 * (((held >> 6) * (line - place_)) >> 8)) >> 8;  // how far on a band is, how much further in this row, and how much it goes along with the line
-    const int32_t soft = least(mag(TILT + ((zig * turn_[y]) >> 6)), 24576) >> 1, flat = flat_[y];  // how far a band comes on in half a row. Its sides are that soft, or they would go up and down in whole rows
-    const int32_t stop = EDGE - ((((EDGE - line) >> 6) * meet_) >> 6), seam = clip(stop >> 8, 0, W);  // where the light from the right ends, and in which LED that is
-    const uint32_t part = stop > 0 ? stop & 255 : 0;  // how much of that one is still the left's
+    const int32_t zig = y < CORNERS[2] ? high_ : zig_, base = (int32_t)(base_ >> 4) + 4194304 + ((5 * held) >> 3) - ((307 * (((held >> 6) * (line - place_)) >> 8)) >> 8) + ((zig * corner_[y]) >> 6) + TILT * u;
+    const int32_t soft = least(mag(TILT + ((zig * turn_[y]) >> 6)), 24576) >> 1, flat = flat_[y], across = y * CUT[0] - slide_;  // how far a band comes on in half a row. Its sides are that soft, or they would go up and down in whole rows
     int32_t at[W + 1], glow[W + 1], wipe[W + 1], edge = line;  // which band passes between one LED and the next, how hard it pours there and how much of the bands that wipes out
-    uint32_t c = 0, shared = 0;
-    if (busy) gone(was[0], age), edge = line - 16384 + (root((uint32_t)root((uint32_t)(32768 - gone_) * 32768u) * 32768u) >> 1);  // so far the light still waits. From there on it runs
-    for (int32_t right = 0; right <= (seam < W ? 1 : 0); right++) {  // the light from the left, and then the light from the right. That one is worked out from the right inwards, as if it came from the left to the same line
-      const int32_t from = right ? line + stop - 256 * W : 0, many = right ? W - seam : least(W, seam + 1), much = right ? (SHARE * held) >> 3 : held;
-      const int32_t begin = right ? now + OTHER - lean + ((5 * held) >> 3) + ride : now + lean + ((5 * held) >> 3) - ride;
-      if (!busy) {
-        for (int32_t x = 0, a = line - from, b = begin - ((from * RATE) >> 8); x <= many; x++, a -= 256, b -= RATE) {
-          const int32_t r = 32768 - 2 * clip(a, 0, 16384), r2 = (r * r) >> 15;
-          at[x] = b - least(much, ((much >> 4) * ((r2 * r2) >> 15)) >> 11);
-        }
-      } else for (int32_t x = 0, a = line - from, b = begin - ((from * RATE) >> 8); x <= many; x++, a -= 256, b -= RATE) {  // past the line it is as it was when it set off. Before it the ones in front go first
-        const int32_t r = 32768 - 2 * clip(a, 0, 16384), r2 = (r * r) >> 15, late = (line - a - edge) >> 4, since = late > 0 ? late : ((edge - line + a) * BACK) >> 8;
+    if (busy) {
+      gone(was[0], age), edge = line - 16384 + (root((uint32_t)root((uint32_t)(32768 - gone_) * 32768u) * 32768u) >> 1);  // so far the light still waits. From there on it runs
+      for (int32_t x = 0, a = line, b = base; x <= W; x++, a -= 256, b -= RATE) {  // past the line it is as it was when it set off. Before it the ones in front go first
+        const int32_t r = 32768 - 2 * clip(a, 0, 16384), r2 = (r * r) >> 15, late = (256 * x - edge) >> 4, since = late > 0 ? late : ((edge - 256 * x) * BACK) >> 8;
         int32_t i = 0;
         while (i < 2 && age_[i * H + y] < since) if (++i > old) old = i, was[i] = pour(i * H + y, held);
         gone(was[i], most(0, age_[i * H + y] - since)), glow[x] = glow_, wipe[x] = wipe_;
-        at[x] = b - least(much - (((much >> 5) * gone_) >> 10), ((much >> 4) * ((r2 * r2) >> 15)) >> 11);
+        at[x] = b - least(held - (((held >> 5) * gone_) >> 10), ((held >> 4) * ((r2 * r2) >> 15)) >> 11);
       }
-      const int32_t start = at[0] + soft;
-      int32_t n = (start >> 16) & 1023, high = sum_[n] + ((much_[n] * least(start & 65535, long_[n])) >> 8);
-      for (int32_t x = 1; x <= many; x++) {
-        const int32_t to = at[x] - soft, by = at[x] + soft, i = (to >> 16) & 1023, light = sum_[i] + ((much_[i] * least(to & 65535, long_[i])) >> 8), in = high - light + (n < i ? all : 0);
-        const bool pours = busy && glow[x];
-        c = 0;
-        if (in > 0 || pours) {
-          const int32_t d = clip(at[x - 1] - at[x], 1, 262144);
-          int32_t e = (clip(in, 0, 262144) * (4096 * d / (d + 2 * soft))) >> 12, both = 256 * kind_[n], power = gain;
-          if (in > 0 && kind_[i] != kind_[n]) {  // two bands meet in this LED
-            const int32_t s = least(256, 256 * (sum_[i + 1] - light) / in);
-            both = kind_[i] ? s : 256 - s;
-          }
-          if (pours) {
-            const bool out = from + 256 * x - edge >= 16;
-            const int32_t g = out ? wipe[x] : (218 * glow[x]) >> 8;  // where it waits the bands still show through
-            e += ((((d * flat) >> 8) - e) * g) >> 8, both += ((256 - both) * g) >> 8, power += (((gain * (out ? 768 : 205)) >> 8) * glow[x]) >> 8;
-          }
-          if (e > 0) {
-            const int32_t v = (e * power) >> 13;
-            const uint32_t* const tone = tone_ + least(1023, least(v, 448 + (v >> 3)));
-            if (!(both & 127)) c = tone[8 * both];  // one colour by itself
-            else {
-              const int32_t half = both < 128 ? 0 : 1024;
-              c = blend(tone[half], tone[half + 1024], 2 * both - (half >> 2));
-            }
-            PFCanvas::setPixel(right ? W - x : x - 1, y, (uint8_t)c, (uint8_t)(c >> 8), (uint8_t)(c >> 16));  // the dark ones are clear already
-          }
+    } else {
+      const int32_t past = clip((line + 255) >> 8, 0, W + 1);  // from there on it runs free again
+      int32_t b = base;
+      for (int32_t x = 0, a = line; x < past; x++, a -= 256, b -= RATE) {
+        const int32_t r = 32768 - 2 * least(a, 16384), r2 = (r * r) >> 15;
+        at[x] = b - least(held, ((held >> 4) * ((r2 * r2) >> 15)) >> 11);
+      }
+      b -= held & -16;
+      for (int32_t x = past; x <= W; x++, b -= RATE) at[x] = b;
+    }
+    const int32_t start = at[0] + soft;
+    int32_t n = (start >> 16) & 1023, high = band_[n].sum + ((band_[n].much * least(start & 65535, band_[n].length)) >> 8);
+    for (int32_t x = 1; x <= W; x++) {
+      const int32_t to = at[x] - soft, by = at[x] + soft, i = (to >> 16) & 1023, light = band_[i].sum + ((band_[i].much * least(to & 65535, band_[i].length)) >> 8), in = high - light + (n < i ? all : 0);
+      const bool pours = busy && glow[x];
+      if (in > 0 || pours) {
+        const int32_t d = clip(at[x - 1] - at[x], 1, 262144);
+        int32_t e = (((clip(in, 0, 262144) * (4096 * d / (d + 2 * soft))) >> 12) * clip((mag(((across - (at[x] >> 6) * CUT[1]) & 65535) - 32768) - gap_) >> 4, 0, 256)) >> 8, both = 256 * kind_[n], power = gain;
+        if (in > 0 && kind_[i] != kind_[n]) {  // two bands meet in this LED
+          const int32_t s = least(256, 256 * (band_[i + 1].sum - light) / in);
+          both = kind_[i] ? s : 256 - s;
         }
-        n = (by >> 16) & 1023, high = sum_[n] + ((much_[n] * least(by & 65535, long_[n])) >> 8);
+        if (pours) {
+          const bool out = 256 * x - edge >= 16;
+          const int32_t g = out ? wipe[x] : (218 * glow[x]) >> 8;  // where it waits the bands still show through
+          e += ((((d * flat) >> 8) - e) * g) >> 8, both += ((256 - both) * g) >> 8, power += (((gain * (out ? 768 : 205)) >> 8) * glow[x]) >> 8;
+        }
+        if (e > 0) {
+          const int32_t v = (e * power) >> 13;
+          const uint32_t* const tone = tone_ + least(1023, least(v, 448 + (v >> 3)));
+          const int32_t half = both < 128 ? 0 : 1024;
+          const uint32_t c = both & 127 ? blend(tone[half], tone[half + 1024], 2 * both - (half >> 2)) : tone[8 * both];
+          PFCanvas::setPixel(x - 1, y, (uint8_t)c, (uint8_t)(c >> 8), (uint8_t)(c >> 16));  // the dark ones are clear already
+        }
       }
-      if (right) {  // both sides end in the same LED
-        c = blend(c, shared, part);
-        PFCanvas::setPixel(seam, y, (uint8_t)c, (uint8_t)(c >> 8), (uint8_t)(c >> 16));
-      }
-      shared = c;
+      n = (by >> 16) & 1023, high = band_[n].sum + ((band_[n].much * least(by & 65535, band_[n].length)) >> 8);
     }
   }
   PFCanvas::present();
