@@ -131,16 +131,16 @@ static int32_t force(int32_t i) {  // how hard one of the slips still pulls and 
   const int32_t c = k_[0], keep = c < 0 ? (108 * (256 + c)) >> 8 : 108 + ((c * 132) >> 8);
   int32_t f = (a_[i] * (first_[i] ? 256 - ((c * (c < 0 ? 80 : 190)) >> 8) : least(256, 256 + c))) >> 8;
   for (int32_t n = after_[i]; n; n--) f = (f * keep) >> 8;
-  const int32_t weak = most((k_[2] * 160) >> 8, ((512 - k_[1]) * 80) >> 9);  // the more wedges and the more they wind, the less the weak ones count, or there would be nothing but splinters
+  const int32_t weak = most((k_[2] * 160) >> 8, ((512 - k_[1]) * 110) >> 9);  // the more wedges and the more they wind, the less the weak ones count, or there would be nothing but splinters
   f -= clip(f, -weak, weak);
   return f > -6 && f < 6 ? 0 : f;  // and what is left of the oldest can not be seen
 }
 
 static void spread() {  // what one slip does to the places round it, as far as any of them has to reach
-  const int32_t e = 3246 + k_[2] * 3 + most(0, k_[0]) * 12, wide = power(-e), along = power(e);  // half the log of how much farther it reaches along the grain than across
+  const int32_t e = 3246 + least(3072, k_[2] * 10 + ((k_[3] - 15) * 2500) / 241 + most(0, k_[0]) * 12), wide = power(-e), along = power(e);  // half the log of how much farther it reaches along the grain than across
   const int32_t th = 11300 - (k_[3] - 15) * 16400 / 241, c = wave(th + 16384), q = wave(th);
   const int32_t uc = (c * wide) >> 12, uq = (q * wide) >> 12, vc = (c * along) >> 12, vq = (q * along) >> 12;
-  const int32_t fall = 1300 - k_[2] * 3 + (k_[0] < 0 ? k_[0] : k_[0] * 4), pivot = 69000 + k_[2] * 150 + (512 - k_[1]) * 14, wound = (512 - k_[1]) * (512 - k_[2]) / 512;  // half the power it falls off with, 4096 to one, how far out it is one, and how much it winds
+  const int32_t fall = 1300 - k_[2] * 3 + (k_[0] < 0 ? k_[0] : k_[0] * 4), pivot = 69000 + k_[2] * 150 + (512 - k_[1]) * 30, wound = (512 - k_[1]) * (512 - k_[2]) / 512;  // half the power it falls off with, 4096 to one, how far out it is one, and how much it winds
   const int32_t blunt = most(wide, along) >> 4, core = 60 + ((blunt * blunt * 60) >> 16);
   const int32_t arms = k_[2] * 2, part = arms & 255;
   const int32_t two = arms < 256 ? 256 - part : 0, four = arms < 256 ? part : arms < 512 ? 256 - part : 0, six = arms < 256 ? 0 : arms < 512 ? part : 256;
@@ -149,7 +149,7 @@ static void spread() {  // what one slip does to the places round it, as far as 
     arm_[i] = (int16_t)((t * two + (t2 * 2 - 4096) * four + ((t * (t2 * 4 - 12288)) >> 12) * six) >> 8);
   }
   for (int32_t i = 160; i < 800; i++) {  // 32 to a doubling of the square of the distance, as far as it goes on the panel
-    const int32_t g = ((448 - most(i, 384)) * 200 * wound) >> 9;
+    const int32_t g = ((448 - most(i, 384)) * 320 * wound) >> 9;
     power_[i] = (int16_t)least(32767, power(((pivot - i * 128) * fall) >> 12)), cw_[i] = (int16_t)(wave(g + 16384) >> 4), sw_[i] = (int16_t)(wave(g) >> 4);
   }
   int32_t rows = 0, from = 63;
