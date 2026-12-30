@@ -12,12 +12,13 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. How long the light takes to every LED is worked out once for each set of
-// walls, and again in every frame K1, K2 or K3 is turned. It runs down the panel and
-// up again until nothing gets shorter, and a row is only looked at where the one
-// before it has something sooner for it. How the way along the row and
-// the way down the column come together is read from a table of 128. A frame nobody touches is one look
-// into that table and one into the colours for each LED. The table takes 16 KB
-// and the light before this one 8 KB. With the rest that comes to 26 KB.
+// walls, and again in every frame K1, K2 or K3 is turned. The rows are taken away
+// from the light and back again until nothing gets shorter, and a row is only
+// looked at where the one before it has something sooner for it. How the way along
+// the row and the way down the column come together is read from a table of 128. A
+// frame nobody touches is one look into the ways and one into the colours for each
+// LED. The ways take 16 KB and the light before this one 8 KB. With the rest that
+// comes to 26 KB.
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"
@@ -32,17 +33,17 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W = FRAME_W, H = FRAME_H, N = W * H, FAR = 65534, WALL = 65535;  // the panel, a place light has not got to, and a wall
 constexpr int32_t MANY = 3;  // how many lights follow the first from the same place
-constexpr int32_t LATE[3] = {4400, 7600, 9600}, STILL[3] = {900, 2100, 3400};  // how much later the other three places are with the knob down, and with it all the way up
+constexpr int32_t PLACES = 7;  // how many more places light can leave from
 constexpr int32_t LOW_[4] = {0, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256};  // the ends of the four knobs, 256 to one
 constexpr float FROM_[4] = {0.0f, 0.0f, -1.0f, 0.0f}, TO_[4] = {1.0f, 4.0f, 1.0f, 1.0f};  // and as the knobs have them
-constexpr uint8_t INK[6][3] = {{0, 0, 0}, {0, 30, 66}, {0, 104, 150}, {112, 26, 112}, {255, 96, 84}, {255, 236, 210}};  // from an LED gone cold to one the light has just got to
+constexpr uint8_t INK[6][3] = {{0, 0, 0}, {0, 22, 50}, {0, 60, 110}, {20, 92, 156}, {156, 172, 210}, {255, 216, 150}};  // from an LED gone cold to one the light has just got to
 
 float placesK = 0.0f, wallsK = 2.0f, leanK = 0.0f, echoK = 0.06f;  // where the Lab opens them
 
 static uint16_t way_[N];
 static uint8_t old_[N], both_[129], low_[2 * H], high_[2 * H];
 static uint32_t tone_[256], seed_;
-static int32_t wall_[30], more_[3], k_[4], did_[3], part_, run_, cold_, rest_, from_, last_, gap_, cool_, lean_, walls_;
+static int32_t wall_[24], more_[PLACES], k_[4], did_[3], part_, run_, cold_, rest_, from_, last_, gap_, cool_, lean_, walls_;
 
 static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
 static inline int32_t most(int32_t a, int32_t b) { return a > b ? a : b; }
@@ -67,41 +68,33 @@ static void stand() {  // new walls, and a new light on its way
   walls_ = 0, run_ = 640 * 256, cold_ = 0, did_[0] = 999;
   lean_ = deal(129) - 64;
   const int32_t f = from_, at = f < W ? f : f >= N - W ? 255 - (f & 63) : f & 63 ? 64 + (f >> 6) : 383 - (f >> 6);  // how far round the rim it is, 384 to a turn
-  more_[0] = rim((at + 192 + deal(49) + 360) % 384);
-  more_[1] = rim((at + 96 + deal(49) + 360) % 384);
-  more_[2] = rim((at + 288 + deal(49) + 360) % 384);
+  for (int32_t i = 0; i < PLACES; i++) more_[i] = rim((at + 48 * (((i + 1) * 5) & 7) + deal(25) + 372) % 384);  // round it in eight, and one after another they come far from the last
   const int32_t kind = deal(3);
   const int32_t side = f < N / 2 ? 1 : 0, r = (f & 63) < 32 ? 1 : 0, sign = side ? 1 : -1;
-  if (kind == 0) {  // a shelf that leaves a slit at one side, and one that comes from the side
+  if (kind == 0) {  // a shelf that leaves a slit at the side away from the light, and one past it with a way round each end
     const int32_t y = 36 + deal(18);
     const int32_t x = 3 + deal(4);
-    const int32_t z = 82 + deal(18);
-    const int32_t near = side ? y : H - 1 - y, far = side ? z : H - 1 - z;
-    const int32_t to = r ? -1 : 1;
-    const int32_t len = 36 + deal(8);
-    put(r ? W - 1 - x : x, near, to, 0, len, 64);
-    const int32_t more = 26 + deal(16);
-    put(r ? W - 1 : 0, far, to, 0, more, 50);
-    const int32_t stem = r ? 18 + deal(12) : 34 + deal(12);
-    put(stem, near - sign, 0, -sign, 0, 27);
-  } else if (kind == 1) {  // one that comes down or goes up most of the way, and a shelf from the side past its end
+    const int32_t z = 74 + deal(14);
+    const int32_t near = side ? y : H - 1 - y, far = side ? z : H - 1 - z, to = r ? -1 : 1;
+    put(r ? W - 1 - x : x, near, to, 0, 36 + deal(8), 64);
+    put(r ? W - 1 : 0, far, to, 0, 0, 34);
+    put(r ? 0 : W - 1, far + 24 * sign, -to, 0, 0, 40);
+  } else if (kind == 1) {  // one that comes from the end the light is at and goes most of the way, and a shelf on either side of it
     const int32_t x = 22 + deal(20);
-    const int32_t len = 60 + deal(44);
+    const int32_t len = 60 + deal(24);
     const int32_t y = 20 + deal(20);
-    const int32_t more = 12 + deal(10);
-    const int32_t from = x > 31 ? W - 1 : 0, to = x > 31 ? -1 : 1;
-    put(x, side ? 0 : H - 1, 0, sign, len, 112);
-    put(from, side ? H - 1 - y : y, to, 0, more, more);
-    put(x + 17 * to, side ? H - 1 : 0, 0, -sign, 0, 112);
-  } else {  // one that stands free, with a shelf from its head to the side
+    put(x, side ? 0 : H - 1, 0, sign, len, 88);
+    put(r ? W - 1 : 0, side ? y : H - 1 - y, r ? -1 : 1, 0, 0, r ? W - 11 - x : x - 10);
+    put(r ? 0 : W - 1, side ? 40 + y : H - 41 - y, r ? 1 : -1, 0, 0, r ? x - 10 : W - 11 - x);
+  } else {  // a corner that shuts the light out on its own side, and it has to go down past the other end of it
     const int32_t x = 20 + deal(24);
-    const int32_t y = 34 + deal(20);
+    const int32_t y = 30 + deal(20);
     const int32_t len = 30 + deal(24);
-    put(x, y, 0, 1, len, len);
-    put(x, y, -sign, 0, 50, 50);
-    put(x, y + len, sign, 0, 0, (side ? W - 1 - x : x) - 9);
-    put(side ? W - 1 : 0, y >> 1, -sign, 0, 0, 52);
-    put(side ? 0 : W - 1, (y + len + H) >> 1, sign, 0, 0, 52);
+    const int32_t near = side ? y : H - 1 - y, to = r ? -1 : 1, room = r ? W - 1 - x : x;
+    put(x, near, 0, sign, len, len);
+    put(x, near, to, 0, 50, 50);
+    put(x, near + len * sign, -to, 0, 0, room - 11);
+    put(r ? 0 : W - 1, near + (len + 22) * sign, -to, 0, 0, 40);
   }
 }
 
@@ -125,6 +118,7 @@ static bool along(int32_t y, bool down, int32_t a, int32_t b) {  // to the right
   const int32_t go = down ? 1 : -1, z = y - go, i = z + (down ? 0 : H), from = low_[i], to = high_[i];
   if (from > to) return false;
   low_[i] = W, high_[i] = 0;
+  const uint8_t* const both = both_ + a;
   uint16_t* const row = way_ + y * W;
   const uint16_t* const near = way_ + z * W;
   const uint16_t* const after = y + go >= 0 && y + go < H ? row + go * W : row;
@@ -135,7 +129,7 @@ static bool along(int32_t y, bool down, int32_t a, int32_t b) {  // to the right
     if (n >= v) {
       if (u + a < v && v < WALL) got = true, u += a;
     } else if (v < WALL) {
-      const int32_t d = u - n, w = d <= -a ? u + a : u >= v || d >= b ? n + b : n + both_[d + a];
+      const int32_t d = u - n, w = d <= -a ? u + a : u >= v || d >= b ? n + b : n + both[d];
       if (w < v) got = true, u = w;
     }
     if (got) row[x] = (uint16_t)u, first = least(first, x), end = x;
@@ -147,7 +141,7 @@ static bool along(int32_t y, bool down, int32_t a, int32_t b) {  // to the right
     const int32_t v = row[x], n = near[x];
     got = false;
     if (u < v && v < WALL) {
-      const int32_t d = u - n, w = n >= v || d <= -a ? u + a : d >= b ? n + b : n + both_[d + a];
+      const int32_t d = u - n, w = n >= v || d <= -a ? u + a : d >= b ? n + b : n + both[d];
       if (w < v) got = true, u = w;
     }
     if (got) row[x] = (uint16_t)u, first = least(first, x), end = most(end, x);
@@ -157,8 +151,9 @@ static bool along(int32_t y, bool down, int32_t a, int32_t b) {  // to the right
   }
   if (first == W) return false;
   tell(i + go, first, end);  // what this row has for the one after it, and on the way back for the one before it, and what the one after it has for this one
-  if (back < W) tell(y + (down ? H : 0), back, last);
-  if (own < W) tell(y + go + (down ? H : 0), own, far);
+  back = most(back, first), last = least(last, end), own = most(own, first - 1), far = least(far, end + 1);
+  if (back <= last) tell(y + (down ? H : 0), back, last);
+  if (own <= far) tell(y + go + (down ? H : 0), own, far);
   return true;
 }
 
@@ -172,26 +167,27 @@ static void reach() {  // how long the light takes to every LED, 64 to an LED on
   for (int32_t i = 0; i < 2 * H; i++) low_[i] = W, high_[i] = 0;
   build(true);
   way_[from_] = 1;
-  if (k_[0]) for (int32_t i = 0; i < 3; i++) if (way_[more_[i]] == FAR) way_[more_[i]] = (uint16_t)(STILL[i] + ((LATE[i] * (256 - k_[0])) >> 8));
-  for (int32_t i = 0; i < 4; i++) {  // each goes along its own row first
-    const int32_t p = i < 3 ? more_[i] : from_, y = p >> 6;
+  if (k_[0]) for (int32_t i = 0; i < PLACES; i++) if (way_[more_[i]] == FAR) way_[more_[i]] = (uint16_t)(1 + (((3000 + 1700 * i) * (256 - k_[0])) >> 8));  // the further up the knob the sooner each of them leaves, and at the end they all leave at once
+  for (int32_t i = 0; i <= PLACES; i++) {  // each goes along its own row first
+    const int32_t p = i < PLACES ? more_[i] : from_, y = p >> 6;
     if (way_[p] >= FAR) continue;
     for (int32_t z = p - 1, v = way_[p] + a; z >= y * W && way_[z] < WALL && way_[z] > v; z--, v += a) way_[z] = (uint16_t)v;
     for (int32_t z = p + 1, v = way_[p] + a; z < y * W + W && way_[z] < WALL && way_[z] > v; z++, v += a) way_[z] = (uint16_t)v;
     tell(y, 0, W - 1), tell(y + H, 0, W - 1);
   }
   bool more = true;
-  for (int32_t round = 0; more || round < 2; round++) {  // down the panel and up again until nothing gets any shorter
+  for (int32_t round = from_ < N / 2 ? 0 : 1, n = 0; more || n < 2; round++, n++) {  // away from the light and back again until nothing gets any shorter
     more = false;
     for (int32_t y = 1; y < H; y++) more = along(round & 1 ? H - 1 - y : y, !(round & 1), a, b) || more;
   }
   build(false);
-  last_ = 0;
-  for (int32_t p = W + 1; p < N - W - 1; p++) {
-    const int32_t v = way_[p];
-    if ((v < way_[p - 1] && v < way_[p + 1]) || (v < way_[p - W] && v < way_[p + W])) way_[p] = (uint16_t)most(v, most(least(way_[p - 1], way_[p + 1]), least(way_[p - W], way_[p + W])) - 6);  // the one row and the one column that get there straight are a little ahead of all the rest
+  int32_t far = 0, side = way_[W], v = way_[W + 1];
+  for (int32_t p = 0; p <= W; p++) far = most(far, most(way_[p], way_[N - 1 - p]));
+  for (int32_t p = W + 1; p < N - W - 1; p++) {  // the one row and the one column that get there straight are a little ahead of all the rest
+    const int32_t next = way_[p + 1], m = most(least(side, next), least(way_[p - W], way_[p + W])) - 6;
+    side = v, v = most(v, m), way_[p] = (uint16_t)v, far = most(far, v), v = next;
   }
-  for (int32_t p = 0; p < N; p++) if (way_[p] < FAR) last_ = most(last_, way_[p]);
+  last_ = far;
 }
 
 static inline int32_t age(int32_t p) {  // 0 where the light has just got to, 255 where it is cold. Ahead of the front the light before this one is still going out
@@ -237,7 +233,7 @@ void update(float dt, const InputFrame& input) {
   }
   part_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000) * 16;
   const int32_t t = part_ / 15625;  // 1024 to a second
-  part_ -= t * 15625, cold_ += t, rest_ = least(999, rest_ + t), run_ += t * (1600 - ((k_[3] * 7) >> 1));
+  part_ -= t * 15625, cold_ += t, rest_ = least(999, rest_ + t), run_ += t * least(1600 - ((k_[3] * 7) >> 1), most(320, last_ / 6));  // 100 LEDs a second, and no light is across in less than a second and a half
   pace();
   const bool tap = input.btnPressed[2] && rest_ > 410;  // a finger that drums is heard five times in two seconds
   if (tap || (cold_ > 1300 && (run_ >> 8) > last_)) next();

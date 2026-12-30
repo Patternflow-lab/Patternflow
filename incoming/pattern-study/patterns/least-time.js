@@ -12,7 +12,7 @@
 // @knobs Places=0..1, Walls=0..4, Lean=-1..1, Echo=0..1
 // Buttons: K3 tap sends the next light at once
 //
-// Knob 1: how many places light leaves from. One, and a single front crosses the panel. Then another across from it, and another, until it closes in from all round the rim and the fronts run into each other
+// Knob 1: how many places light leaves from. One, and a bright front spreads into the dark. More and more of them round the rim, until light comes in from all of it at once and it is the dark that shrinks
 // Knob 2: how far the walls reach. None at one end, and the light crosses the panel in one piece. A maze at the other
 // Knob 3: which way the light runs easily, across the panel or up and down it
 // Knob 4: how soon more light follows from the same place. One front with a long glow behind it, or one front after another
@@ -23,14 +23,14 @@ const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const mix = (h, v) => { h = imul(h ^ v, 2654435761), h ^= h >>> 15, h = imul(h, 1274126177); return (h ^ (h >>> 13)) >>> 0; };
 const MANY = 3; // how many lights follow the first from the same place
-const LATE = [4400, 7600, 9600], STILL = [900, 2100, 3400]; // how much later the other three places are with the knob down, and with it all the way up
+const PLACES = 7; // how many more places light can leave from
 const LOW = [0, 0, -256, 0], HIGH = [256, 1024, 256, 256]; // the ends of the four knobs, 256 to one
-const INK = [[0, 0, 0], [0, 30, 66], [0, 104, 150], [112, 26, 112], [255, 96, 84], [255, 236, 210]]; // from an LED gone cold to one the light has just got to
+const INK = [[0, 0, 0], [0, 22, 50], [0, 60, 110], [20, 92, 156], [156, 172, 210], [255, 216, 150]]; // from an LED gone cold to one the light has just got to
 
 export function setup(params) {
   const s = params.st = {
     k: Int32Array.of(0, 512, 0, 15), did: new Int32Array(3), seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, run: 0, cold: 0, rest: 999, from: 0, last: 0, lean: 0, gap: FAR, cool: 116,
-    walls: 0, wall: new Int32Array(30), low: new Uint8Array(2 * H), high: new Uint8Array(2 * H), more: new Int32Array(3), way: new Uint16Array(N), both: new Uint8Array(129), old: new Uint8Array(N).fill(255), tone: new Uint32Array(256),
+    walls: 0, wall: new Int32Array(24), low: new Uint8Array(2 * H), high: new Uint8Array(2 * H), more: new Int32Array(PLACES), way: new Uint16Array(N), both: new Uint8Array(129), old: new Uint8Array(N).fill(255), tone: new Uint32Array(256),
   };
   for (let i = 0; i < 256; i++) {
     const v = 256 - i, u = i < 4 ? 1279 : min(1279, (((v * v) >> 8) * (115 + ((141 * v) >> 8)) * 5) >> 8), a = u >> 8;
@@ -49,20 +49,20 @@ const rim = (e) => (e < 64 ? e : e < 192 ? (e - 64) * W + W - 1 : e < 256 ? N - 
 function stand(s) { // new walls, and a new light on its way
   s.walls = 0, s.run = 640 * 256, s.cold = 0, s.did[0] = 999, s.lean = deal(s, 129) - 64;
   const f = s.from, at = f < W ? f : f >= N - W ? 255 - (f & 63) : f & 63 ? 64 + (f >> 6) : 383 - (f >> 6); // how far round the rim it is, 384 to a turn
-  for (let i = 0; i < 3; i++) s.more[i] = rim((at + [192, 96, 288][i] + deal(s, 49) + 360) % 384);
+  for (let i = 0; i < PLACES; i++) s.more[i] = rim((at + 48 * (((i + 1) * 5) & 7) + deal(s, 25) + 372) % 384); // round it in eight, and one after another they come far from the last
   const kind = deal(s, 3), side = f < N / 2 ? 1 : 0, r = (f & 63) < 32 ? 1 : 0, sign = side ? 1 : -1;
-  if (kind === 0) { // a shelf that leaves a slit at one side, and one that comes from the side
-    const y = 36 + deal(s, 18), x = 3 + deal(s, 4), z = 82 + deal(s, 18), near = side ? y : H - 1 - y, far = side ? z : H - 1 - z, to = r ? -1 : 1;
-    put(s, r ? W - 1 - x : x, near, to, 0, 36 + deal(s, 8), 64), put(s, r ? W - 1 : 0, far, to, 0, 26 + deal(s, 16), 50);
-    put(s, r ? 18 + deal(s, 12) : 34 + deal(s, 12), near - sign, 0, -sign, 0, 27);
-  } else if (kind === 1) { // one that comes down or goes up most of the way, and a shelf from the side past its end
-    const x = 22 + deal(s, 20), long = 60 + deal(s, 44), y = 20 + deal(s, 20), more = 12 + deal(s, 10), far = x > 31 ? 1 : 0, from = far ? W - 1 : 0, to = far ? -1 : 1;
-    put(s, x, side ? 0 : H - 1, 0, sign, long, 112), put(s, from, side ? H - 1 - y : y, to, 0, more, more);
-    put(s, x + 17 * to, side ? H - 1 : 0, 0, -sign, 0, 112);
-  } else { // one that stands free, with a shelf from its head to the side
-    const x = 20 + deal(s, 24), y = 34 + deal(s, 20), long = 30 + deal(s, 24);
-    put(s, x, y, 0, 1, long, long), put(s, x, y, -sign, 0, 50, 50), put(s, x, y + long, sign, 0, 0, (side ? W - 1 - x : x) - 9);
-    put(s, side ? W - 1 : 0, y >> 1, -sign, 0, 0, 52), put(s, side ? 0 : W - 1, (y + long + H) >> 1, sign, 0, 0, 52);
+  if (kind === 0) { // a shelf that leaves a slit at the side away from the light, and one past it with a way round each end
+    const y = 36 + deal(s, 18), x = 3 + deal(s, 4), z = 74 + deal(s, 14), near = side ? y : H - 1 - y, far = side ? z : H - 1 - z, to = r ? -1 : 1;
+    put(s, r ? W - 1 - x : x, near, to, 0, 36 + deal(s, 8), 64), put(s, r ? W - 1 : 0, far, to, 0, 0, 34);
+    put(s, r ? 0 : W - 1, far + 24 * sign, -to, 0, 0, 40);
+  } else if (kind === 1) { // one that comes from the end the light is at and goes most of the way, and a shelf on either side of it
+    const x = 22 + deal(s, 20), long = 60 + deal(s, 24), y = 20 + deal(s, 20);
+    put(s, x, side ? 0 : H - 1, 0, sign, long, 88), put(s, r ? W - 1 : 0, side ? y : H - 1 - y, r ? -1 : 1, 0, 0, r ? W - 11 - x : x - 10);
+    put(s, r ? 0 : W - 1, side ? 40 + y : H - 41 - y, r ? 1 : -1, 0, 0, r ? x - 10 : W - 11 - x);
+  } else { // a corner that shuts the light out on its own side, and it has to go down past the other end of it
+    const x = 20 + deal(s, 24), y = 30 + deal(s, 20), long = 30 + deal(s, 24), near = side ? y : H - 1 - y, to = r ? -1 : 1, room = r ? W - 1 - x : x;
+    put(s, x, near, 0, sign, long, long), put(s, x, near, to, 0, 50, 50), put(s, x, near + long * sign, -to, 0, 0, room - 11);
+    put(s, r ? 0 : W - 1, near + (long + 22) * sign, -to, 0, 0, 40);
   }
 }
 
@@ -105,26 +105,30 @@ function reach(s) { // how long the light takes to every LED, 64 to an LED on th
     }
     if (first === W) return false;
     tell(i + go, first, end); // what this row has for the one after it, and on the way back for the one before it, and what the one after it has for this one
-    if (back < W) tell(y + (down ? H : 0), back, last);
-    if (own < W) tell(y + go + (down ? H : 0), own, most);
+    back = max(back, first), last = min(last, end), own = max(own, first - 1), most = min(most, end + 1);
+    if (back <= last) tell(y + (down ? H : 0), back, last);
+    if (own <= most) tell(y + go + (down ? H : 0), own, most);
     return true;
   };
   way.fill(FAR), low.fill(W), high.fill(0), build(s, true), way[s.from] = 1;
-  if (k[0]) for (let i = 0; i < 3; i++) if (way[s.more[i]] === FAR) way[s.more[i]] = STILL[i] + ((LATE[i] * (256 - k[0])) >> 8);
-  for (let i = 0; i < 4; i++) { // each goes along its own row first
-    const p = i < 3 ? s.more[i] : s.from, y = p >> 6;
+  if (k[0]) for (let i = 0; i < PLACES; i++) if (way[s.more[i]] === FAR) way[s.more[i]] = 1 + (((3000 + 1700 * i) * (256 - k[0])) >> 8); // the further up the knob the sooner each of them leaves, and at the end they all leave at once
+  for (let i = 0; i <= PLACES; i++) { // each goes along its own row first
+    const p = i < PLACES ? s.more[i] : s.from, y = p >> 6;
     if (way[p] >= FAR) continue;
     for (let z = p - 1, v = way[p] + a; z >= y * W && way[z] < WALL && way[z] > v; z--, v += a) way[z] = v;
     for (let z = p + 1, v = way[p] + a; z < y * W + W && way[z] < WALL && way[z] > v; z++, v += a) way[z] = v;
     tell(y, 0, W - 1), tell(y + H, 0, W - 1);
   }
-  for (let round = 0, more = true; more || round < 2; round++) { // down the panel and up again until nothing gets any shorter
+  for (let round = s.from < N / 2 ? 0 : 1, n = 0, more = true; more || n < 2; round++, n++) { // away from the light and back again until nothing gets any shorter
     more = false;
     for (let y = 1; y < H; y++) more = row(round & 1 ? H - 1 - y : y, !(round & 1)) || more;
   }
   build(s, false), s.last = 0;
-  for (let p = W + 1; p < N - W - 1; p++) if (way[p] < min(way[p - 1], way[p + 1]) || way[p] < min(way[p - W], way[p + W])) way[p] = max(way[p], min(way[p - 1], way[p + 1]) - 6, min(way[p - W], way[p + W]) - 6); // the one row and the one column that get there straight are a little ahead of all the rest
-  for (let p = 0; p < N; p++) if (way[p] < FAR) s.last = max(s.last, way[p]);
+  for (let p = 0; p <= W; p++) s.last = max(s.last, way[p], way[N - 1 - p]);
+  for (let p = W + 1, side = way[W]; p < N - W - 1; p++) { // the one row and the one column that get there straight are a little ahead of all the rest
+    const v = way[p];
+    way[p] = max(v, min(side, way[p + 1]) - 6, min(way[p - W], way[p + W]) - 6), s.last = max(s.last, way[p]), side = v;
+  }
 }
 
 function age(s, p) { // 0 where the light has just got to, 255 where it is cold. Ahead of the front the light before this one is still going out
@@ -153,7 +157,7 @@ export function update(dt, input, params) {
   for (let i = 0; i < 4; i++) k[i] = clip(Math.floor(knobs[i] * 256 + 0.5), LOW[i], HIGH[i]);
   s.part += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000) * 16;
   const t = div(s.part, 15625); // 1024 to a second
-  s.part -= t * 15625, s.cold += t, s.rest = min(999, s.rest + t), s.run += t * (1600 - ((k[3] * 7) >> 1)), pace(s);
+  s.part -= t * 15625, s.cold += t, s.rest = min(999, s.rest + t), s.run += t * min(1600 - ((k[3] * 7) >> 1), max(320, div(s.last, 6))), pace(s); // 100 LEDs a second, and no light is across in less than a second and a half
   const tap = input && input.btnPressed && input.btnPressed[2] && s.rest > 410; // a finger that drums is heard five times in two seconds
   if (tap || (s.cold > 1300 && (s.run >> 8) > s.last)) next(s);
   if (did[0] !== k[0] || did[1] !== k[1] || did[2] !== k[2]) did[0] = k[0], did[1] = k[1], did[2] = k[2], reach(s);
