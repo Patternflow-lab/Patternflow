@@ -52,10 +52,10 @@ constexpr int32_t THREAD = 230, DENSE = 6000;  // half of how wide a sheet is wi
 constexpr int32_t OPEN = 9860, TURNS = 2000, CURL[2] = {24000, 41536}, TUBE = 5632, CLOSE = 7000;  // how far the sheets have got with K2 half way up, 16384 to a ring, and from where on they turn to face the eye. How far round they are bent before that, 65536 to a ring, and what the turning adds. Half of how long the rings are, 256 to an LED, and how much denser, 4096 to as much again
 constexpr int32_t FLAT = 27200, SPRING = 12544, STIFF = 2253, WHIP = 100;  // how fast a sheet turns when that has pulled it flat, how hard it springs back when it is bent, how soon that dies down, and how far a push bends it
 constexpr int32_t LEAN = 2920, PITCH = 9900, NOD = 147, DRIFT[2] = {1280, 1536};  // how far a sheet leans and nods by itself, 65536 to a round, how far a push makes it nod, and how far it drifts across and down, 256 to an LED
-constexpr int32_t KICK = 1735615, RUN[2] = {7, 2}, HARD[2] = {16, 40};  // how hard a push turns a sheet, how long it takes over an LED, 1024 to a second, from one end of the panel to the other and out from the middle, and how much of it comes by itself and by hand
+constexpr int32_t KICK = 1735615, RUN[2] = {7, 2}, HARD[2] = {16, 32};  // how hard a push turns a sheet, how long it takes over an LED, 1024 to a second, from one end of the panel to the other and out from the middle, and how much of it comes by itself and by hand
 constexpr int32_t EACH[2] = {5600, 3000}, REST = 330, HOLD = 3000;  // how long it is from one push to the next, how soon after a tap the next one counts, and how long after it the sheets are left alone, 1024 to a second
 constexpr int32_t ROW[5] = {700, 2600, 4700, 12516, 5200}, STEP = 6656, NEARER = 512, FAR = 4096, LENGTH = 21504, WIDTH = 5632, THICK = 5000;  // in step: how the sheets lean, how much more and less in time, how far they nod, how far they are turned and how much further each one is than the one above it, 65536 to a round. How far down each one hangs and how much deeper, 256 to an LED, how deep the middle one is, how long and how wide they are, and how much denser
-constexpr int32_t SLANT = 400, BACK = 922;  // the light behind comes up from the lower right: so much further with every LED across and twice that with every LED down, 65536 from none of it to all of it, and how bright it is, 1023 to white
+constexpr int32_t SLANT = 250, BACK = 922;  // the light behind comes up from the lower right: so much further with every LED across and twice that with every LED down, 65536 from none of it to all of it, and how bright it is, 1023 to white
 constexpr int32_t INK[7][4] = {{0, 0, 0, 0}, {92, 0, 16, 52}, {266, 0, 74, 118}, {470, 0, 178, 156}, {675, 96, 246, 204}, {840, 224, 255, 240}, {1023, 255, 255, 255}};  // where each stands from dark to light, and the colour
 constexpr int32_t EDGES = 400, LIKE = 24;  // how many sides of strips there can be at a time, and how much less than that two strips next to each other differ to count as one
 
@@ -97,7 +97,7 @@ static inline int32_t ease(int32_t x) { return (((x * x) >> 12) * (12288 - 2 * x
 static inline int32_t toward(int32_t a, int32_t b, int32_t w) { return a + mul(b - a, w, 12); }  // so much of the way from the one to the other, 4096 to all of it
 
 static void tune() {  // what the knobs stand for
-  const int32_t a = k_[0] >> 4, u = 4096 - a, o = k_[1] >> 4, b = o < 8192 ? (OPEN * o) >> 13 : OPEN + (((16384 - OPEN) * (o - 8192)) >> 13), half = least(b, 8192) >> 1, past = most(b - TURNS, 0) * 4096 / (16384 - TURNS), c = k_[2] >> 4;
+  const int32_t a = k_[0] >> 4, u = 4096 - a, o = k_[1] >> 4, b = o < 8192 ? (OPEN * ((o * (24576 - o)) >> 14)) >> 13 : OPEN + (((16384 - OPEN) * (o - 8192)) >> 13), half = least(b, 8192) >> 1, past = most(b - TURNS, 0) * 4096 / (16384 - TURNS), c = k_[2] >> 4;
   big_ = 4096 + most(0, -a), thin_ = a > 0 ? 4096 - ((((u * u) >> 12) * u) >> 12) : 0;
   gas_ = GAS + ((GAS * least(a, 0)) >> 14), more_ = a > 0 ? (DENSE * ((a * a) >> 12)) >> 12 : 0;
   roll_ = (ease(past) + past) >> 1, first_ = 4096 - mul(4096 - past, 4096 - past, 12), curl_ = ((CURL[0] * ((half * (8192 - half)) >> 12)) >> 12) + ((CURL[1] * first_) >> 12);
@@ -153,8 +153,8 @@ void update(float dt, const InputFrame& input) {
   }
   on_ = 1;
   if (moved) tune();
-  if (wait_ <= 0) wait_ = EACH[0] + deal(EACH[1]), push(deal(2), HARD[0] * (12288 - big_) >> 13);
-  if (input.btnPressed[1] && rest_ > REST) push(2, HARD[1] * rest_ * (12288 - big_) / 8183808), rest_ = 0, wait_ = most(wait_, HOLD);
+  if (wait_ <= 0) wait_ = EACH[0] + deal(EACH[1]), push(deal(2), HARD[0] * (10240 - big_) / 6144);
+  if (input.btnPressed[1] && rest_ > REST) push(2, HARD[1] * rest_ * (10240 - big_) / 6137856), rest_ = 0, wait_ = most(wait_, HOLD);
   for (int32_t i = 0; i < N; i++) {
     const int32_t* const c = SHEET[i];
     const int32_t g = c[8] * c[8], other = i & 1 ? 1 : -1;

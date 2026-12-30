@@ -54,10 +54,10 @@ const THREAD = 230, DENSE = 6000; // half of how wide a sheet is with K1 at the 
 const OPEN = 9860, TURNS = 2000, CURL = [24000, 41536], TUBE = 5632, CLOSE = 7000; // how far the sheets have got with K2 half way up, 16384 to a ring, and from where on they turn to face the eye. How far round they are bent before that, 65536 to a ring, and what the turning adds. Half of how long the rings are, 256 to an LED, and how much denser, 4096 to as much again
 const FLAT = 27200, SPRING = 12544, STIFF = 2253, WHIP = 100; // how fast a sheet turns when that has pulled it flat, how hard it springs back when it is bent, how soon that dies down, and how far a push bends it
 const LEAN = 2920, PITCH = 9900, NOD = 147, DRIFT = [1280, 1536]; // how far a sheet leans and nods by itself, 65536 to a round, how far a push makes it nod, and how far it drifts across and down, 256 to an LED
-const KICK = 1735615, RUN = [7, 2], HARD = [16, 40]; // how hard a push turns a sheet, how long it takes over an LED, 1024 to a second, from one end of the panel to the other and out from the middle, and how much of it comes by itself and by hand
+const KICK = 1735615, RUN = [7, 2], HARD = [16, 32]; // how hard a push turns a sheet, how long it takes over an LED, 1024 to a second, from one end of the panel to the other and out from the middle, and how much of it comes by itself and by hand
 const EACH = [5600, 3000], REST = 330, HOLD = 3000; // how long it is from one push to the next, how soon after a tap the next one counts, and how long after it the sheets are left alone, 1024 to a second
 const ROW = [700, 2600, 4700, 12516, 5200], STEP = 6656, NEARER = 512, FAR = 4096, LENGTH = 21504, WIDTH = 5632, THICK = 5000; // in step: how the sheets lean, how much more and less in time, how far they nod, how far they are turned and how much further each one is than the one above it, 65536 to a round. How far down each one hangs and how much deeper, 256 to an LED, how deep the middle one is, how long and how wide they are, and how much denser
-const SLANT = 400, BACK = 922; // the light behind comes up from the lower right: so much further with every LED across and twice that with every LED down, 65536 from none of it to all of it, and how bright it is, 1023 to white
+const SLANT = 250, BACK = 922; // the light behind comes up from the lower right: so much further with every LED across and twice that with every LED down, 65536 from none of it to all of it, and how bright it is, 1023 to white
 const INK = [[0, 0, 0, 0], [92, 0, 16, 52], [266, 0, 74, 118], [470, 0, 178, 156], [675, 96, 246, 204], [840, 224, 255, 240], [1023, 255, 255, 255]]; // where each stands from dark to light, and the colour
 const EDGES = 400, LIKE = 24; // how many sides of strips there can be at a time, and how much less than that two strips next to each other differ to count as one
 
@@ -92,7 +92,7 @@ const ease = (x) => (((x * x) >> 12) * (12288 - 2 * x)) >> 12; // from 0 to 4096
 const toward = (a, b, w) => a + mul(b - a, w, 12); // so much of the way from the one to the other, 4096 to all of it
 
 function tune(s) { // what the knobs stand for
-  const a = s.k[0] >> 4, u = 4096 - a, o = s.k[1] >> 4, b = o < 8192 ? (OPEN * o) >> 13 : OPEN + (((16384 - OPEN) * (o - 8192)) >> 13), half = min(b, 8192) >> 1, past = div(max(b - TURNS, 0) * 4096, 16384 - TURNS), c = s.k[2] >> 4;
+  const a = s.k[0] >> 4, u = 4096 - a, o = s.k[1] >> 4, b = o < 8192 ? (OPEN * ((o * (24576 - o)) >> 14)) >> 13 : OPEN + (((16384 - OPEN) * (o - 8192)) >> 13), half = min(b, 8192) >> 1, past = div(max(b - TURNS, 0) * 4096, 16384 - TURNS), c = s.k[2] >> 4;
   s.big = 4096 + max(0, -a), s.thin = a > 0 ? 4096 - ((((u * u) >> 12) * u) >> 12) : 0;
   s.gas = GAS + ((GAS * min(a, 0)) >> 14), s.more = a > 0 ? (DENSE * ((a * a) >> 12)) >> 12 : 0;
   s.roll = (ease(past) + past) >> 1, s.first = 4096 - mul(4096 - past, 4096 - past, 12), s.curl = ((CURL[0] * ((half * (8192 - half)) >> 12)) >> 12) + ((CURL[1] * s.first) >> 12);
@@ -121,8 +121,8 @@ export function update(dt, input, params) {
   }
   s.on = 1;
   if (moved) tune(s);
-  if (s.wait <= 0) s.wait = EACH[0] + deal(s, EACH[1]), push(s, deal(s, 2), HARD[0] * (12288 - s.big) >> 13);
-  if (input && input.btnPressed && input.btnPressed[1] && s.rest > REST) push(s, 2, div(HARD[1] * s.rest * (12288 - s.big), 8183808)), s.rest = 0, s.wait = max(s.wait, HOLD);
+  if (s.wait <= 0) s.wait = EACH[0] + deal(s, EACH[1]), push(s, deal(s, 2), div(HARD[0] * (10240 - s.big), 6144));
+  if (input && input.btnPressed && input.btnPressed[1] && s.rest > REST) push(s, 2, div(HARD[1] * s.rest * (10240 - s.big), 6137856)), s.rest = 0, s.wait = max(s.wait, HOLD);
   for (let i = 0; i < N; i++) {
     const c = SHEET[i], g = c[8] * c[8], other = i & 1 ? 1 : -1;
     let kick = 0;
