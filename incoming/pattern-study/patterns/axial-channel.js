@@ -18,7 +18,7 @@
 // Knob 4: how far the straight lines are bent. It opens at 0.06, all the way to the left, where they are straight. To the right every line bows round a point on the longer side of the panel. The posts near that point swell and part to both sides of it, and those on the other side draw together, but rows that crossed at an angle still cross at that angle
 //
 // Everything after this line is whole numbers, and firmware does the same sums. No light is drawn anywhere. For each quarter of an LED along the two ways the posts stand in, sixteen bits say which walls have a post there. Both together, and the lowest bit that is left is the first wall in the way.
-const W = 64, H = 128, DEEP = 16, SPAN = 1280, MID = 640; // the panel, the walls, and room for a line across it at any slant, bent or not
+const W = 64, H = 128, DEEP = 16, SPAN = 1536, MID = 768; // the panel, the walls, and room for a line across it at any slant, bent or not
 const { min, max, imul, clz32 } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
@@ -29,13 +29,11 @@ const FACE = [[14849, 6924, -12911, 10087], [15396, -5604, 10963, 12176], [8192,
 const LEGS = [[5, 2, 1], [4, 1, 2], [5, 1, 3], [6, 2, 3], [4, 2, 3], [5, 3, 1], [4, 2, 1], [6, 1, 3]]; // from one post to another: how many walls deep, how many posts over each way. None of them runs into a post before the last
 const LEAN = [[66, 247], [-66, 247], [128, 222], [-128, 222]]; // which way the point lies that the lines bend round, 256 to one
 
-const thickness = (k) => 380 + ((k * (k < 0 ? 240 : 310)) >> 8); // of a post, 1024 to the next one
-
 export function setup(params) {
   const s = params.st = {
     k: Int32Array.of(0, 512, 0, 15), mu: new Int32Array(SPAN), mv: new Int32Array(SPAN),
     fall: new Int32Array(1024), far: new Int32Array(DEEP + 1), glow: new Int32Array(1024), ink: new Uint8Array(1025 * 3),
-    dice: Math.floor(Math.random() * 4294967296) >>> 0, leg: 0, face: 0, lean: 0, p: 58982, part: 0, rest: 0,
+    dice: Math.floor(Math.random() * 4294967296) >>> 0, leg: 0, face: 0, lean: 0, p: 58982, part: 0, rest: 0, still: 0,
   };
   for (let i = 0, e = 65535; i < 1024; i++) s.fall[i] = 65535 - e, e = (e * 64520) >>> 16; // the light there is, 64 steps to where two thirds of it are
   for (let i = 0; i <= 1024; i++) {
@@ -55,16 +53,20 @@ function turn(s) { // another way through: how the rows lie, where it leads and 
 export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, knobs = (input && input.knobValues) || [0, 2, 0, 0.06];
-  for (let i = 0; i < 4; i++) s.k[i] = clip(Math.floor(knobs[i] * 256 + 0.5), LOW[i], HIGH[i]);
+  for (let i = 0; i < 4; i++) {
+    const v = clip(Math.floor(knobs[i] * 256 + 0.5), LOW[i], HIGH[i]);
+    if (v !== s.k[i]) s.k[i] = v, s.still = 0;
+  }
   s.part += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   const ms = div(s.part, 1000);
-  s.part -= ms * 1000, s.p += ms * 72, s.rest = max(0, s.rest - ms); // a little over a wall a second, 65536 to a wall
+  s.part -= ms * 1000, s.p += ms * 60, s.rest = max(0, s.rest - ms), s.still = min(1000, s.still + ms); // a little under a wall a second, 65536 to a wall. And how long the knobs have been left alone
   const tap = input && input.btnPressed && input.btnPressed[3] && !s.rest;
   if (tap) s.rest = 170; // pressed again sooner it does nothing, so it can not be made to flash
-  if (tap || (s.n << 16) - s.p < 27360) s.p = 6554, turn(s); // the post ahead is 56 LEDs wide by then, where the first knob opens
+  const leg = s.n << 16, left = leg - s.p % leg; // as far as the post ahead, which is 56 LEDs wide at 27360 where the first knob opens
+  if (tap || (left < 27360 && (s.still > 400 || s.p > 2 * leg))) s.p = 6554, turn(s); // while a hand is on a knob it goes on straight through, three times as far at most, so that nothing but the hand changes the picture
 }
 
-function look(s, m, step, width, lo, hi) { // which walls have a post there, for every quarter of an LED from lo to hi. Gives back how much of it the nearest one takes, 256 to all
+function look(s, m, step, width, lo, hi) { // which walls have a post there, for every quarter of an LED from lo to hi
   const base = s.p >> 16, into = (s.p & 65535) >> 4, open = width * 4194304;
   for (let i = lo; i <= hi; i++) m[i] = 0;
   for (let k = 0; k < DEEP; k++) {
@@ -72,15 +74,12 @@ function look(s, m, step, width, lo, hi) { // which walls have a post there, for
     let p = (imul(step, base + k + 1) + imul(width, 2097152) + imul(lo - MID, grow)) | 0; // where in its row, all 32 bits from one post to the next. Straight ahead that never changes
     for (let i = lo; i <= hi; i++, p = (p + grow) | 0) if ((p >>> 0) < open) m[i] |= bit;
   }
-  let near = 0;
-  for (let i = lo; i <= hi; i++) near += m[i] & 1;
-  return div(near * 256, hi - lo + 1);
 }
 
 export function draw(display, params) {
   const s = params.st, { k, mu, mv, fall, far, glow, ink, ax, ay } = s, [ca, sa, cb, sb] = FACE[s.face];
-  const wide = thickness(k[0]), high = min(1024, wide + (((1024 - wide) * k[2] * 9) >> 11));
-  const bend = div((k[3] - 15) * 182, 241), qx = (bend * LEAN[s.lean][0]) >> 8, qy = ((ay < 256 ? -bend : bend) * LEAN[s.lean][1]) >> 8; // 182 puts the point 45 LEDs away
+  const thick = 380 + ((k[0] * (k[0] < 0 ? 240 : 270)) >> 8), high = thick + (((1024 - thick) * k[2]) >> 8), wide = max(150 + ((k[2] * 60) >> 8), thick - ((thick * k[2] * 90) >> 16)); // of a post, 1024 to the next one. Drawn out one way it gets thinner the other, but never so thin that there is nothing left but flicker
+  const lean = div((k[3] - 15) * 256, 241), bend = (((lean * (320 - (lean >> 2))) >> 8) * 200) >> 8, qx = (bend * LEAN[s.lean][0]) >> 8, qy = ((ay < 256 ? -bend : bend) * LEAN[s.lean][1]) >> 8; // 200 puts the point 41 LEDs away
   // The way the panel is bent is z less z squared times q, with z from where the way leads. It keeps every angle, and at the point it stands still. This is how far along the two ways the posts stand in that is, 2 to the 20 to a quarter of an LED
   const pu = (qx * ca + qy * sa) >> 10, qu = (qx * sa - qy * ca) >> 10, pv = (qx * cb + qy * sb) >> 10, qv = (qx * sb - qy * cb) >> 10;
   const along = (a, b, c, d, p, q) => ((a * c + b * d) * 64 - imul(a * a - b * b, p) - imul(2 * a * b, q)) | 0;
@@ -91,12 +90,15 @@ export function draw(display, params) {
   };
   for (let i = 0; i <= 256; i += 4) rim(i, 0), rim(i, 512);
   for (let i = 0; i <= 512; i += 4) rim(0, i), rim(256, i);
-  const nu = look(s, mu, imul(div(s.dx * 65536, s.n), 65536), wide, max(0, u0 + MID - 4), min(SPAN - 1, u1 + MID + 4));
-  const nv = look(s, mv, imul(div(s.dy * 65536, s.n), 65536), high, max(0, v0 + MID - 4), min(SPAN - 1, v1 + MID + 4));
-  const past = nu * nv > 46000 ? -2 : -1; // a board that would cover seven tenths of the panel is already behind the eye
-  const gap = 1024 - ((wide * high) >> 10), open = (gap * gap) >> 10; // how much of two walls in a row is open. The less, the nearer the light comes
-  const reach = 300 + ((((k[1] * k[1] * 1426) >> 18) * open) >> 10), lit = 660 + div(((k[1] * k[1]) >> 9) * k[1], 51); // how far to two thirds of the light, and how far to where it stands, 256 to a wall
-  const thin = (max(0, k[1] - 512) * min(1024, (open * 1379) >> 10)) >> 9, spread = 3200 + max(0, 512 - k[1]) * 20;
+  look(s, mu, imul(div(s.dx * 65536, s.n), 65536), wide, max(0, u0 + MID - 4), min(SPAN - 1, u1 + MID + 4));
+  look(s, mv, imul(div(s.dy * 65536, s.n), 65536), high, max(0, v0 + MID - 4), min(SPAN - 1, v1 + MID + 4));
+  const base = (s.p >> 16) + 1, ahead = (base << 16) - s.p; // the wall at the eye, and how far it is
+  let over = 0;
+  for (let y = 16; y < 512; y += 32) for (let x = 16; x < 256; x += 32) over += mu[(along(x - ax, y - ay, ca, sa, pu, qu) >> 20) + MID] & mv[(along(x - ax, y - ay, cb, sb, pv, qv) >> 20) + MID] & 1;
+  const past = over > 76 || (base % s.n === 0 && ahead < 27360) ? -2 : -1; // it is already behind the eye when it would cover three fifths of the panel, or when it is the one right ahead and nobody let the way turn
+  const gap = 1024 - ((wide * high) >> 10), open = (((gap * gap) >> 10) * gap) >> 10; // how much of three walls in a row is open. The less, the nearer the light comes
+  const reach = 300 + ((((k[1] * k[1] * 1654) >> 18) * open) >> 10), lit = 660 + div(((k[1] * k[1]) >> 9) * k[1], 51); // how far to two thirds of the light, and how far to where it stands, 256 to a wall
+  const thin = (max(0, k[1] - 512) * min(1024, (open * 1599) >> 10)) >> 9, near = max(0, 512 - k[1]), spread = 3200 + ((near * near) >> 9) * 18; // and the nearer it stands, the wider it lights
   const into = (s.p & 65535) >> 8, all = fall[min(1023, div(min(lit, (DEEP + 1) << 8) * 64, reach))] >> 2;
   for (let i = 0; i <= DEEP; i++) { // the light on each wall, 1024 to all of it
     const z = ((i + 1) << 8) - into, q = z > lit ? div(lit * 1024, z) : 1024;
