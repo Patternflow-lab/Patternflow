@@ -36,16 +36,16 @@ const div = (a, b) => Math.trunc(a / b);
 const mix = (h, v) => { h = Math.imul(h ^ v, 2654435761), h ^= h >>> 15, h = Math.imul(h, 1274126177); return (h ^ (h >>> 13)) >>> 0; };
 const LOW = [-1, 0, 0, 0.06], TOP = [1, 4, 1, 1]; // where the four knobs end
 const GLIDE = 41; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
-const N = 32, DEEP = 24; // how many strips either side of the still spot, and how many sharings back and ahead they are worked out from
+const N = 40, DEEP = 24; // how many strips either side of the still spot, and how many sharings back and ahead they are worked out from
 const STILL = [27, 50], PULL = [1670, 3740]; // the spot that stands still, and the way out from it, 4096 to one
 const SIZE = [29, 22]; // how long along the pull and across it the piece on the still spot is when its turn begins, LEDs, with the knobs at the opening
-const HELD = [1400000, 1500000], TAME = [1900, 1300]; // how much sooner K1 down has a pair turn, and how much later K1 up, 1048576 to twice as long. How much less far K1 and the upper half of K2 go with K3 up and with K4 up, 4096 to not at all, or the pieces get so fine that they flicker by
-const EVEN = [2048, 340, 880]; // what the larger of a pair gets with K2 down, and what K2 adds half way up and all the way, 4096 to all of it
-const RATE = [150, 560], TUG = 1300, EASE = [1700, 2100, 1300, 900]; // how fast the sheet is drawn, 1048576 to twice as long, in a 1024th of a second: always, and in the middle of a turning besides. And by a tap. How much slower with K1 down, with K1 up, with K3 up and with K4 up, 4096 to standing still
+const HELD = [1450000, 1500000]; // how much sooner K1 down has a pair turn, and how much later K1 up, 1048576 to twice as long
+const EVEN = [2048, 340, 1200]; // what the larger of a pair gets with K2 down, and what K2 adds half way up and all the way, 4096 to all of it
+const RATE = [180, 660], TUG = 1600, EASE = [1500, 1400, 1000, 700]; // how fast the sheet is drawn, 1048576 to twice as long, in a 1024th of a second: always, and in the middle of a turning besides. And by a tap. How much slower with K1 down, with K1 up, with K3 up and with K4 up, 4096 to standing still
 const TURNS = 2048; // how much of the time between two turnings a turning takes, 4096 to all of it
-const LEAN = 1180, WIDER = 6800; // how far K3 leans, half a turn being 4096, and how much it makes up for how thin that leaves them
+const LEAN = 1360, WIDER = 5200; // how far K3 leans, half a turn being 4096, and how much it makes up for how thin that leaves them
 const SLOPE = [3277, 2458]; // which way a piece gets brighter
-const DARK = 74, HOT = 212; // which pieces are dark and which are of the other colour, 256 to all of them
+const DARK = 60, HOT = 212; // which pieces are dark and which are of the other colour, 256 to all of them
 const INK = [ // how a piece heats up, 255 to all it has
   [[0, 0, 0, 0], [24, 8, 3, 30], [84, 66, 38, 160], [156, 166, 134, 250], [255, 250, 242, 255]],
   [[0, 0, 0, 0], [24, 34, 2, 10], [84, 180, 26, 34], [156, 255, 88, 66], [255, 255, 212, 190]],
@@ -69,7 +69,8 @@ export function setup(params) {
 }
 
 const at = (i, j) => (i + N) * 2 * N + j + N;
-const coin = (s, m, w) => (mix(mix(s.seed, m), w) >>> 9) & 1; // 1: which half across the still spot is in, 2: which half along, 3: whether the first of a pair is the larger
+const coin = (s, m, w) => (mix(mix(s.seed, m), w) >>> 9) & 1; // 1: which half across the still spot is in, 2: which half along
+const first = (s, m) => coin(s, m, 1) ^ coin(s, m >> 1, 3) ^ (m & 1); // whether the first of a pair is the larger. Out of every two turnings the still spot is in the larger once, or all there is to see soon lies in a few strips
 const turnway = (s, i, m) => (i ? (mix(mix(s.seed, 4 * m + 3), i + 4096) >>> 7) & 1 : coin(s, m, 2) ^ coin(s, m, 1)); // which way round the pairs of a strip turn
 function fresh(s, i, j) { // what a piece that comes in is made of. A great slab is never dark
   const h = mix(mix(s.seed, s.level + 77777), at(i, j)), c = h & 255;
@@ -101,8 +102,8 @@ function strips(s) { // which strips are how often the larger half of a pair, co
   for (let i = -N; i < N; i++) {
     let nu = 0, nv = 0, p = i + a, q = a, x = i + c, y = c;
     for (let n = 0; n < DEEP && (p !== q || x !== y); n++) {
-      if (p !== q) { const m = k - 1 - n, o = coin(s, m, 3) ^ turnway(s, (p >> 1) - (q >> 1), m), w = coin(s, m, 3) ^ turnway(s, 0, m); nu += ((p & 1) ^ o) - ((q & 1) ^ w); }
-      if (x !== y) { const o = coin(s, k + n, 3); nv += ((x & 1) ^ o) - ((y & 1) ^ o); }
+      if (p !== q) { const m = k - 1 - n, o = first(s, m) ^ turnway(s, (p >> 1) - (q >> 1), m), w = first(s, m) ^ turnway(s, 0, m); nu += ((p & 1) ^ o) - ((q & 1) ^ w); }
+      if (x !== y) { const o = first(s, k + n); nv += ((x & 1) ^ o) - ((y & 1) ^ o); }
       p >>= 1, q >>= 1, x >>= 1, y >>= 1;
     }
     s.nu[i + N] = nu, s.nv[i + N] = nv, s.way[i + N] = turnway(s, i, k);
@@ -112,9 +113,9 @@ function strips(s) { // which strips are how often the larger half of a pair, co
 }
 
 function share(s) { // where in its strips the still spot lies, 65536 to all of one, and how much longer the sheet gets until the next turning
-  const k = s.level, less = 4096 - s.more, part = (m) => (coin(s, m, 3) ? s.more : less); // what the first of a pair gets
+  const k = s.level, less = 4096 - s.more, part = (m) => (first(s, m) ? s.more : less); // what the first of a pair gets
   s.f = part(k);
-  s.l = s.long[s.c0 ^ coin(s, k, 3)]; // the still spot is in the larger half or in the smaller one
+  s.l = s.long[s.c0 ^ first(s, k)]; // the still spot is in the larger half or in the smaller one
   let x = 32768, y = 32768;
   for (let n = DEEP - 1; n >= 0; n--) {
     const f = turnway(s, 0, k + n) ? 4096 - part(k + n) : part(k + n), g = part(k - 1 - n);
@@ -126,9 +127,8 @@ function share(s) { // where in its strips the still spot lies, 65536 to all of 
 
 function tune(s) {
   const a = s.k[0] >> 4, b = s.k[1] >> 5, c = s.k[2] >> 4, d = max(0, div(((s.k[3] >> 4) - 246) * 4096, 3850)); // 4096 to one, and b 8192
-  const tame = 4096 - ((TAME[0] * c + TAME[1] * d) >> 12);
-  s.hold = (((HELD[a < 0 ? 0 : 1] >> 12) * tame) >> 12) * a, s.ease = ((4096 - ((EASE[a < 0 ? 0 : 1] * mag(a)) >> 12)) * (4096 - ((EASE[2] * c + EASE[3] * d) >> 12))) >> 12;
-  const more = EVEN[0] + (b < 4096 ? (EVEN[1] * b) >> 12 : EVEN[1] + (((((EVEN[2] - EVEN[1]) * (b - 4096)) >> 12) * tame) >> 12));
+  s.hold = (HELD[a < 0 ? 0 : 1] >> 12) * a, s.ease = ((4096 - ((EASE[a < 0 ? 0 : 1] * mag(a)) >> 12)) * (4096 - ((EASE[2] * c + EASE[3] * d) >> 12))) >> 12;
+  const more = EVEN[0] + (b < 4096 ? (EVEN[1] * b) >> 12 : EVEN[1] + (((EVEN[2] - EVEN[1]) * (b - 4096)) >> 12));
   if (more !== s.more || !s.on) {
     s.more = more, s.long[0] = octaves(4096 - more), s.long[1] = octaves(more);
     const g = div(more * 4096, 4096 - more), l = div((4096 - more) * 4096, more);
