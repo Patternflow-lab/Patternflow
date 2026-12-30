@@ -158,7 +158,7 @@ void update(float dt, const InputFrame& input) {
     for (int32_t i = 0; i < N; i++) cx += x_[i] / N, cy += y_[i] / N;
     for (int32_t i = 0; i < N; i++) {
       const int32_t dx = (x_[i] - cx) >> 12, dy = (y_[i] - cy) >> 12, r = root((uint32_t)(dx * dx + dy * dy)) + 16;
-      vx_[i] = clip(vx_[i] + dx * 65536 * KICK[0] / r, -FAST, FAST), vy_[i] = clip(vy_[i] + dy * 65536 * KICK[1] / r, -FAST, FAST);
+      vx_[i] = clip(vx_[i] + dx * 4096 * KICK[0] / r * 16, -FAST, FAST), vy_[i] = clip(vy_[i] + dy * 4096 * KICK[1] / r * 16, -FAST, FAST);
     }
   }
   for (left_ += t; left_ >= STEP; left_ -= STEP) step();

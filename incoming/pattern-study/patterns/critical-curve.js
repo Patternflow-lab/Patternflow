@@ -128,7 +128,7 @@ export function update(dt, input, params) {
     s.rest = 0;
     let cx = 0, cy = 0;
     for (let i = 0; i < N; i++) cx += div(s.x[i], N), cy += div(s.y[i], N);
-    for (let i = 0; i < N; i++) { const dx = (s.x[i] - cx) >> 12, dy = (s.y[i] - cy) >> 12, r = root((dx * dx + dy * dy)) + 16; s.vx[i] = clip(s.vx[i] + div(dx * 65536 * KICK[0], r), -FAST, FAST), s.vy[i] = clip(s.vy[i] + div(dy * 65536 * KICK[1], r), -FAST, FAST); }
+    for (let i = 0; i < N; i++) { const dx = (s.x[i] - cx) >> 12, dy = (s.y[i] - cy) >> 12, r = root((dx * dx + dy * dy)) + 16; s.vx[i] = clip(s.vx[i] + div(dx * 4096 * KICK[0], r) * 16, -FAST, FAST), s.vy[i] = clip(s.vy[i] + div(dy * 4096 * KICK[1], r) * 16, -FAST, FAST); }
   }
   for (s.left += t; s.left >= STEP; s.left -= STEP) step(s);
 }
