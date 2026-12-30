@@ -13,11 +13,12 @@
 //
 // Cost. An LED needs its angle round every point and how far off it is. Three
 // points are always there and K3 brings six more. Along a row neither jumps, but
-// by a whole turn, so one LED in four is worked out and the rest lie between. Then the LEDs are counted
-// by how far round they came out and painted by that count. There is no division
-// in the loop over the points and nothing is kept from one frame to the next.
-// How far round and which line are a byte each, and with the tables the statics
-// come to 31 KB.
+// by a whole turn, so one LED in four is worked out and the rest lie between.
+// Then those are counted by how far round they came out, and every LED is painted
+// by its place in that count. There is no division in the loop over the points
+// and nothing is kept from one frame to the next. How far round and which line
+// take two bytes each at one LED in four, and with the tables the statics come
+// to 23 KB.
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"
@@ -30,7 +31,7 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W = FRAME_W, H = FRAME_H, N = W * H;
+constexpr int32_t W = FRAME_W, H = FRAME_H, ROW = W / 2 + 1;  // every other LED will do, in every other row
 constexpr float TOP[4] = {1.0f, 4.0f, 1.0f, 1.0f};  // where the four knobs end
 constexpr int32_t FAR = 1248, OVER = 1152;  // the furthest an LED is from a point, 8 to an LED, and how far a slope can come out over 1024 right by a point
 constexpr int32_t HOME[3][5] = {{22, 36, 18, 28, 1}, {42, 92, 18, 28, 1}, {78, 62, 14, 50, -1}};  // the three points: where each has its middle, how far it goes to the side and up and down, and which way the lines thicken round it
@@ -50,7 +51,7 @@ constexpr int32_t INK[6][4] = {{0, 31, 10, 14}, {50, 69, 25, 31}, {110, 111, 71,
 
 float coilK = 0.0f, linesK = 2.0f, tearK = 0.0f, combK = 0.06f;  // where the Lab opens them
 
-static uint8_t key_[N], line_[N];
+static int16_t turns_[H / 2 + 1][ROW], lines_[H / 2 + 1][ROW];
 static uint32_t tone_[256], seed_;
 static int32_t share_[FAR + 1], k_[4], on_, way_[6], toss_[3], fly_[3], px_[MOST], py_[MOST], sign_[MOST], many_, part_, turn_, slide_, speed_, push_, wait_, n_, rest_, last_, spin_, count_, coil_, odd_, rx_, ry_, lx_, ly_;
 static int16_t angle_[OVER + 1], near_[OVER + 1], far_[FAR + 1], wave_[256];
@@ -108,11 +109,11 @@ static void place(int32_t t) {  // where the points are, 64 to an LED, or what m
   if (k_[2] > 0) for (const auto& h : HELD) pair(64 * h[0], 64 * h[1], (h[2] * k_[2]) >> 10, spin_ * h[3]);
 }
 
-static int32_t size_(int32_t v) { return v < 0 ? -v : v; }
+static int32_t mag(int32_t v) { return v < 0 ? -v : v; }
 static void toss(int32_t far) {  // throws the point that has the most way before it, and not the one thrown last
   int32_t best = 0, top = -1;
   for (int32_t i = 0; i < 3; i++) if (i != last_) {
-    const int32_t m = size_(swing((way_[2 * i] >> 8) + 16384) * HOME[i][2]) + size_(swing((way_[2 * i + 1] >> 8) + 16384) * HOME[i][3]);
+    const int32_t m = mag(swing((way_[2 * i] >> 8) + 16384) * HOME[i][2]) + mag(swing((way_[2 * i + 1] >> 8) + 16384) * HOME[i][3]);
     if (m > top) top = m, best = i;
   }
   last_ = best, toss_[best] = most(toss_[best], 256 * far / FADE - fly_[best]);  // one still on its way is only brought up to speed
@@ -172,10 +173,9 @@ void update(float dt, const InputFrame& input) {
   place(t);
 }
 
-constexpr int32_t EVERY = W / 2 + 1;  // every other LED will do
 static void wind(int32_t* sum, int32_t* out, int32_t px, int32_t v, int32_t sign) {  // adds to a row of LEDs how far round a point each is, 4096 to a turn, and how far out, 1024 to a line
   const int32_t q = v < 0 ? -v : v, way = (v < 0) == (sign > 0) ? -1 : 1;
-  const int32_t a = clip((px - q + 127) >> 7, 0, EVERY), b = clip((px + 127) >> 7, a, EVERY), c = clip(((px + q) >> 7) + 1, b, EVERY);  // to the left more than up or down, and to the right again
+  const int32_t a = clip((px - q + 127) >> 7, 0, ROW), b = clip((px + 127) >> 7, a, ROW), c = clip(((px + q) >> 7) + 1, b, ROW);  // to the left more than up or down, and to the right again
   int32_t x = 0;
   for (int32_t z = px >> 3, f = px & 7; x < a; x++, z -= 16) {
     const int32_t n = (q * (share_[z] + (((share_[z + 1] - share_[z]) * f) >> 3))) >> 15;
@@ -194,59 +194,55 @@ static void wind(int32_t* sum, int32_t* out, int32_t px, int32_t v, int32_t sign
       out[x] += sign * (l + near_[t >> 15]);
     }
   }
-  for (int32_t p = 128 * x - px, z = p >> 3, f = p & 7; x < EVERY; x++, z += 16) {
+  for (int32_t p = 128 * x - px, z = p >> 3, f = p & 7; x < ROW; x++, z += 16) {
     const int32_t n = (q * (share_[z] + (((share_[z + 1] - share_[z]) * f) >> 3))) >> 15;
     sum[x] += way * angle_[n];
     out[x] += sign * (far_[z] + (((far_[z + 1] - far_[z]) * f) >> 3) + near_[n]);
   }
 }
 
-static void measure(int32_t y, int32_t* sum, int32_t* out) {
-  const int32_t h = y - 64;
-  for (int32_t j = 0; j < EVERY; j++) sum[j] = 0, out[j] = -MIDDLE;
+static void measure(int32_t r) {  // every row of those we need
+  const int32_t y = 2 * r, h = y - 64;
+  int32_t sum[ROW], out[ROW];
+  for (int32_t j = 0; j < ROW; j++) sum[j] = 0, out[j] = -MIDDLE;
   for (int32_t i = 0; i < 3; i++) wind(sum, out, px_[i], 64 * y - py_[i], sign_[i]);
-  for (int32_t j = 0, w = -32; j < EVERY; j++, w += 2) sum[j] += (turn_ >> 10) + ((w * rx_ + h * ry_) >> 4) + ((out[j] * coil_) >> 14);  // the edge winds round the three points and not round what K3 opens
+  for (int32_t j = 0, w = -32; j < ROW; j++, w += 2) sum[j] += (turn_ >> 10) + ((w * rx_ + h * ry_) >> 4) + ((out[j] * coil_) >> 14);  // the edge winds round the three points and not round what K3 opens
   for (int32_t i = 3; i < many_; i += 2) {
-    int32_t one[EVERY] = {0};
+    int32_t one[ROW] = {0};
     for (int32_t z = i; z < i + 2; z++) wind(one, out, px_[z], 64 * y - py_[z], sign_[z]);
-    for (int32_t j = 0; j < EVERY; j++) {  // how wide a tear looks from here, half a turn right on it. Squared, so a tear is felt close by and does not shove the edges across the panel
+    for (int32_t j = 0; j < ROW; j++) {  // how wide a tear looks from here, half a turn right on it. Squared, so a tear is felt close by and does not shove the edges across the panel
       const int32_t d = ((one[j] + 2048) & 4095) - 2048;
       sum[j] += (d * (d < 0 ? -d : d)) >> 11;
     }
   }
-  for (int32_t j = 0, w = -32; j < EVERY; j++, w += 2) out[j] = (slide_ >> 10) + (((out[j] + ((w * lx_ + h * ly_) >> 4)) * count_) >> 12);
+  for (int32_t j = 0, w = -32; j < ROW; j++, w += 2) turns_[r][j] = (int16_t)(sum[j] & 4095), lines_[r][j] = (int16_t)((slide_ >> 10) + (((out[j] + ((w * lx_ + h * ly_) >> 4)) * count_) >> 12));
 }
 
-static void fill(int32_t y, const int32_t* sum, const int32_t* out, int32_t* size) {  // a row of LEDs, and the ones between
-  uint8_t *key = key_ + y * W, *line = line_ + y * W;
-  for (int32_t j = 0; j < W / 2; j++) {
-    const int32_t l = out[j], m = (out[j] + out[j + 1]) >> 1;
-    const uint8_t a = (uint8_t)((sum[j] + ((l >> 10) & 1) * odd_) >> 4), b = (uint8_t)((sum[j] + ((((sum[j + 1] - sum[j] + 2048) & 4095) - 2048) >> 1) + ((m >> 10) & 1) * odd_) >> 4);
-    *key++ = a, *key++ = b, size[a]++, size[b]++;
-    *line++ = (uint8_t)(l >> 2), *line++ = (uint8_t)(m >> 2);
-  }
-}
+static inline int32_t halfway(int32_t a, int32_t b) { return a + ((((b - a + 2048) & 4095) - 2048) >> 1); }  // a whole turn more or less is the same
 
 void draw() {
-  int32_t rows[6][EVERY], size[256] = {0}, wide[256], glow[256];
-  int32_t *a = rows[0], *b = rows[1], *c = rows[2], *d = rows[3], *e = rows[4], *f = rows[5];
-  measure(0, a, b);
-  for (int32_t y = 0; y < H; y += 2) {
-    measure(y + 2, c, d);
-    for (int32_t j = 0; j < EVERY; j++) e[j] = a[j] + ((((c[j] - a[j] + 2048) & 4095) - 2048) >> 1), f[j] = (b[j] + d[j]) >> 1;  // a whole turn more or less is the same
-    fill(y, a, b, size), fill(y + 1, e, f, size);
-    int32_t *g = a, *h = b;
-    a = c, b = d, c = g, d = h;
-  }
-  for (int32_t i = 0, n = 0; i < 256; i++) {  // a line is as thick as its place among all 8192, so however the points lie half is lit
-    const int32_t c = (2 * n + size[i]) >> 4;
-    wide[i] = (c * (256 + EDGE)) >> 10, glow[i] = GLOW + (((255 - GLOW) * c) >> 10), n += size[i];
-  }
+  int32_t size[256] = {0}, low[256];
+  for (int32_t r = 0; r <= H / 2; r++) measure(r);
+  for (int32_t r = 0; r < H / 2; r++) for (int32_t j = 0; j < W / 2; j++) size[((turns_[r][j] + ((lines_[r][j] >> 10) & 1) * odd_) & 4095) >> 4]++;
+  for (int32_t i = 0, n = 0; i < 256; i++) low[i] = 16 * n, n += size[i];
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  for (int32_t y = 0, p = 0; y < H; y++) for (int32_t x = 0; x < W; x++, p++) {
-    const int32_t i = key_[p], l = line_[p], w = wide[i] - (l < 128 ? 255 - 2 * l : 2 * l - 256);
-    const uint32_t c = tone_[w <= 0 ? 0 : w >= EDGE ? glow[i] : w * glow[i] / EDGE];
-    PFCanvas::setPixel(x, y, (uint8_t)c, (uint8_t)(c >> 8), (uint8_t)(c >> 16));
+  for (int32_t y = 0; y < H; y++) {
+    const int32_t r = y >> 1, s = r + (y & 1);
+    int32_t turn[ROW], line[ROW], t[W], l[W];
+    for (int32_t j = 0; j < ROW; j++) turn[j] = halfway(turns_[r][j], turns_[s][j]), line[j] = (lines_[r][j] + lines_[s][j]) >> 1;
+    for (int32_t j = 0; j < W / 2; j++) t[2 * j] = turn[j], l[2 * j] = line[j];  // the ones between lie between
+    for (int32_t j = 0; j < W / 2; j++) t[2 * j + 1] = halfway(turn[j], turn[j + 1]), l[2 * j + 1] = (line[j] + line[j + 1]) >> 1;
+    for (int32_t x = 0; x < W; x++) t[x] = (t[x] + ((l[x] >> 10) & 1) * odd_) & 4095, l[x] = 4 * mag(2 * (l[x] & 1023) - 1023);
+    for (int32_t x = 0; x < W; x++) {
+      const int32_t i = t[x] >> 4, rank = low[i] + size[i] * (t[x] & 15);  // a line is as thick as its place among them all, so however the points lie half is lit. Read between two counts, or a wide place would change in steps
+      const int32_t w = ((rank * (256 + EDGE)) >> 11) - l[x];
+      uint32_t e = tone_[0];
+      if (w > 0) {
+        const int32_t glow = GLOW + (((255 - GLOW) * rank) >> 15);
+        e = tone_[w >= 16 * EDGE ? glow : w * glow / (16 * EDGE)];
+      }
+      PFCanvas::setPixel(x, y, (uint8_t)e, (uint8_t)(e >> 8), (uint8_t)(e >> 16));
+    }
   }
   PFCanvas::present();
 }

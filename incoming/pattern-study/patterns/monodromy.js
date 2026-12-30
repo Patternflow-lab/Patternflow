@@ -17,7 +17,7 @@
 // Knob 3: pulls the lines open in three more places. In each, two points come out of one, turning opposite ways, and the lines bend round both
 // Knob 4: combs it. At the low end, near where the Lab opens it, the edges stand upright and the lines lie across them like rungs. Further up the comb turns, the edges go over on their side and cross the panel at a slant, and at the high end they lie nearly flat with the lines standing between them
 // Tap K3 and one of the three points is thrown along its way, the one with the most room before it, and never the same one twice running. Every line on the panel bends after it from that same frame on, and the edge that hangs on it is dragged along. It slows down by itself in a second or two and never leaves the panel. Now and then one is thrown a little way without a tap
-const W = 64, H = 128, N = W * H;
+const W = 64, H = 128, ROW = W / 2 + 1; // every other LED will do, in every other row
 const { max, min } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
@@ -43,7 +43,7 @@ export function setup(params) {
   const s = params.st = {
     k: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, turn: 0, slide: 0, speed: 0, push: 0, wait: 1500, n: 0, rest: 999, last: 9, spin: 0, toss: new Int32Array(3), fly: new Int32Array(3),
     way: new Int32Array(6), px: new Int32Array(MOST), py: new Int32Array(MOST), sign: new Int32Array(MOST), many: 3, count: 256, coil: 0, odd: 0, rx: 0, ry: 0, lx: 0, ly: 0,
-    rows: Array.from({ length: 6 }, () => new Int32Array(W / 2 + 1)), key: new Uint8Array(N), line: new Uint8Array(N), size: new Int32Array(256), wide: new Int16Array(256), glow: new Int16Array(256), tone: new Uint32Array(256),
+    turns: new Int16Array(ROW * (H / 2 + 1)), lines: new Int16Array(ROW * (H / 2 + 1)), size: new Int32Array(256), low: new Int32Array(256), tone: new Uint32Array(256),
     angle: new Int16Array(OVER + 1), near: new Int16Array(OVER + 1), far: new Int16Array(FAR + 1), share: new Int32Array(FAR + 1), wave: new Int16Array(256),
   };
   for (let i = 0, a = 0; i < 256; i++) {
@@ -126,8 +126,8 @@ export function update(dt, input, params) {
   place(s, t);
 }
 
-function measure(s, y, round, out) { // how far round the points each LED in a row is, 4096 to a turn, and how far out, 1024 to a line. Every other one will do
-  const { px, py, sign, many, angle, near, far, share, rx, ry, lx, ly, coil, count } = s, h = y - 64;
+function measure(s, y, at) { // how far round the points each LED in a row is, 4096 to a turn, and how far out, 1024 to a line
+  const { turns, lines, px, py, sign, many, angle, near, far, share, rx, ry, lx, ly, coil, count } = s, h = y - 64;
   for (let j = 0, x = 0; x <= W; j++, x += 2) {
     const w = x - 32;
     let a = (s.turn >> 10) + ((w * rx + h * ry) >> 4), b = -MIDDLE;
@@ -143,36 +143,24 @@ function measure(s, y, round, out) { // how far round the points each LED in a r
       b += sign[i] > 0 ? l : -l;
       if (i === 2) a += (b * coil) >> 14; // the edge winds round the three points and not round what K3 opens
     }
-    round[j] = a, out[j] = (s.slide >> 10) + (((b + ((w * lx + h * ly) >> 4)) * count) >> 12);
+    turns[at + j] = a & 4095, lines[at + j] = (s.slide >> 10) + (((b + ((w * lx + h * ly) >> 4)) * count) >> 12);
   }
 }
 
-function fill(s, y, round, out) { // a row of LEDs, and the ones between
-  const { key, line, size, odd } = s;
-  for (let x = 0, p = y * W; x < W; x++, p++) {
-    const j = x >> 1, a = x & 1 ? round[j] + ((((round[j + 1] - round[j] + 2048) & 4095) - 2048) >> 1) : round[j], b = x & 1 ? (out[j] + out[j + 1]) >> 1 : out[j];
-    key[p] = (a + (b & 1024 ? odd : 0)) >> 4, line[p] = b >> 2, size[key[p]]++;
-  }
-}
+const halfway = (a, b) => a + ((((b - a + 2048) & 4095) - 2048) >> 1); // a whole turn more or less is the same
 
 export function draw(display, params) {
   if (!params.st) setup(params);
-  const s = params.st, { rows, key, line, size, wide, glow, tone } = s;
+  const s = params.st, { turns, lines, size, low, tone, odd } = s;
+  for (let y = 0; y <= H; y += 2) measure(s, y, (y >> 1) * ROW);
   size.fill(0);
-  let [a, b, c, d, e, f] = rows;
-  measure(s, 0, a, b);
-  for (let y = 0; y < H; y += 2) {
-    measure(s, y + 2, c, d);
-    for (let j = 0; j <= W / 2; j++) e[j] = a[j] + (((((c[j] - a[j] + 2048) & 4095) - 2048)) >> 1), f[j] = (b[j] + d[j]) >> 1; // a whole turn more or less is the same
-    fill(s, y, a, b), fill(s, y + 1, e, f);
-    [a, b, c, d] = [c, d, a, b];
-  }
-  for (let i = 0, n = 0; i < 256; i++) { // a line is as thick as its place among all 8192, so however the points lie half is lit
-    const c = (2 * n + size[i]) >> 4;
-    wide[i] = (c * (256 + EDGE)) >> 10, glow[i] = GLOW + (((255 - GLOW) * c) >> 10), n += size[i];
-  }
-  for (let p = 0; p < N; p++) {
-    const i = key[p], l = line[p], w = wide[i] - (l < 128 ? 255 - 2 * l : 2 * l - 256), c = tone[w <= 0 ? 0 : w >= EDGE ? glow[i] : div(w * glow[i], EDGE)];
-    display.setPixel(p % W, p >> 6, c & 255, (c >> 8) & 255, (c >> 16) & 255);
+  for (let y = 0, p = 0; y < H / 2; y++, p++) for (let j = 0; j < W / 2; j++, p++) size[((turns[p] + (lines[p] & 1024 ? odd : 0)) & 4095) >> 4]++;
+  for (let i = 0, n = 0; i < 256; i++) low[i] = 16 * n, n += size[i];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const p = (y >> 1) * ROW + (x >> 1), z = p + (x & 1), v = y & 1 ? ROW : 0; // the ones between lie between
+    const a = halfway(turns[p], turns[p + v]), b = (lines[p] + lines[p + v]) >> 1, c = x & 1 ? halfway(a, halfway(turns[z], turns[z + v])) : a, d = x & 1 ? (b + ((lines[z] + lines[z + v]) >> 1)) >> 1 : b;
+    const t = (c + (d & 1024 ? odd : 0)) & 4095, l = d & 1023, rank = low[t >> 4] + size[t >> 4] * (t & 15); // a line is as thick as its place among them all, so however the points lie half is lit. Read between two counts, or a wide place would change in steps
+    const w = ((rank * (256 + EDGE)) >> 11) - 4 * (l < 512 ? 1023 - 2 * l : 2 * l - 1023), glow = GLOW + (((255 - GLOW) * rank) >> 15), e = tone[w <= 0 ? 0 : w >= 16 * EDGE ? glow : div(w * glow, 16 * EDGE)];
+    display.setPixel(x, y, e & 255, (e >> 8) & 255, (e >> 16) & 255);
   }
 }
