@@ -14,7 +14,7 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. What one spot does to the places round it is worked out once, for 128
-// by 128 places with a division each, when a knob moves and never otherwise.
+// by 128 places with no division, when a knob moves and never otherwise.
 // The twelve spots are laid over one another when one more gives way or a knob
 // moves. In every other frame an LED is one multiplication and one look at the
 // colors.
@@ -25,7 +25,7 @@
 
 namespace YieldPoint {
 const char* NAME = "Yield Point";
-const char* const KNOB_LABELS[4] = {"Stretch", "Far", "Arms", "Turn"};
+const char* const KNOB_LABELS[4] = {"Stretch", "Unwind", "Arms", "Turn"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
@@ -36,14 +36,16 @@ constexpr uint8_t PRESSED[5][3] = {{0, 0, 0}, {0, 26, 6}, {70, 138, 0}, {206, 23
 constexpr int32_t LOW_[4] = {-256, 0, 0, 15}, HIGH_[4] = {256, 512, 256, 256};  // the ends of the four knobs, 256 to one
 constexpr float FROM_[4] = {-1.0f, 0.0f, 0.0f, 0.06f}, TO_[4] = {1.0f, 2.0f, 1.0f, 1.0f};  // and as the knobs have them
 
-float stretchK = 0.0f, farK = 2.0f, armsK = 0.0f, turnK = 0.06f;  // where the Lab opens them
+float stretchK = 0.0f, unwindK = 2.0f, armsK = 0.0f, turnK = 0.06f;  // where the Lab opens them
 
 static int16_t sin_[1025];
 static uint8_t ink_[2048][3];
 static int16_t* kernel_ = nullptr;  // what one slip does, for 128 by 128 places round it. The other half is the same turned over
 static int16_t* sum_ = nullptr;     // all of them together, for every LED
-static int32_t x_[SLIPS], y_[SLIPS], a_[SLIPS], k_[4], power_[1024];
-static int32_t part_, wait_, more_, way_, on_, hit_, load_, stale_;
+static int32_t x_[SLIPS], y_[SLIPS], a_[SLIPS], k_[4];
+static int16_t over_[1024], arm_[1027], power_[1024], cw_[1024], sw_[1024];
+static int32_t part_, wait_, more_, way_, on_, hit_, load_;
+static bool stale_;
 static uint32_t dice_, count_;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -82,14 +84,14 @@ static void slip(bool big) {  // a first slip comes at the one of six places far
   }
   for (int32_t i = SLIPS - 1; i; i--) x_[i] = x_[i - 1], y_[i] = y_[i - 1], a_[i] = big ? (a_[i - 1] * 108) >> 8 : a_[i - 1];
   x_[0] = bx, y_[0] = by, a_[0] = (int32_t)(big ? 400 + (g & 127) : 120 + (g & 63)) * way_;
-  stale_ |= 1;
+  stale_ = true;
 }
 
 void setup() {
   if (!kernel_) kernel_ = (int16_t*)PFMem::alloc(16384 * sizeof(int16_t));
   if (!sum_) sum_ = (int16_t*)PFMem::alloc(ALL * sizeof(int16_t));
   k_[0] = 0, k_[1] = 512, k_[2] = 0, k_[3] = 15;
-  count_ = 0, part_ = 0, wait_ = 900, more_ = 0, way_ = 1, on_ = 1, hit_ = 0, load_ = 1400, stale_ = 3;
+  count_ = 0, part_ = 0, wait_ = 900, more_ = 0, way_ = 1, on_ = 1, hit_ = 0, load_ = 1400, stale_ = true;
   for (int32_t i = 0; i < SLIPS; i++) x_[i] = y_[i] = a_[i] = 0;
   for (int32_t i = 0; i <= 256; i++) {
     const int32_t x = i << 6, y = (x * x) >> 14, v = (x * (25736 - ((y * (10584 - ((y * (1306 - ((y * 77) >> 14))) >> 14))) >> 14))) >> 14;
@@ -102,16 +104,17 @@ void setup() {
       for (int32_t z = 0; z < 3; z++) ink_[side * 1024 + i][z] = (uint8_t)(list[j][z] + (((list[j + 1][z] - list[j][z]) * (u & 255)) >> 8));
     }
   }
+  for (int32_t i = 0; i < 1024; i++) over_[i] = (int16_t)(16777216 / (16384 + i * 16));  // one over
   dice_ = esp_random();
   for (int32_t i = 0; i < SLIPS; i++) slip(i % 3 == 0);
 }
 
 void update(float dt, const InputFrame& input) {
-  float* const knob[4] = {&stretchK, &farK, &armsK, &turnK};
+  float* const knob[4] = {&stretchK, &unwindK, &armsK, &turnK};
   for (int i = 0; i < 4; i++) {
     PFParams::apply(input, i, knob[i], FROM_[i], TO_[i], (TO_[i] - FROM_[i]) / 48.0f);
     const int32_t v = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), LOW_[i], HIGH_[i]);
-    if (v != k_[i]) k_[i] = v, stale_ = 3;
+    if (v != k_[i]) k_[i] = v, stale_ = true;
   }
   part_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   const int32_t ms = part_ / 1000;
@@ -124,52 +127,67 @@ void update(float dt, const InputFrame& input) {
   wait_ = --more_ ? 110 + (int32_t)((dice_ >> 8) & 63) : 1000 + (int32_t)((dice_ >> 8) % 1700);
 }
 
-static void spread() {  // what one slip does to every place round it
-  const int32_t e = 3246 - k_[2] * 4 + ((k_[0] * (k_[0] < 0 ? 2800 - k_[2] * 4 : 4096 - k_[2] * 6)) >> 8), wide = power(-e), along = power(e);  // half the log of how much farther it reaches along the grain than across
-  const int32_t th = 11300 - (k_[3] - 15) * 11300 / 241, c = wave(th + 16384), q = wave(th);
-  const int32_t near = 512 - k_[1], fall = 1300 - k_[2] * 3 + ((near * 2300) >> 9), pivot = 69000 + k_[2] * 150 - ((near * 15000) >> 9);  // half the power it falls off with, 4096 to one, and how far out it is one
+static inline int32_t force(int32_t i) {  // the more wedges, the less the weak slips count, or there would be nothing but splinters. The oldest can not be seen at all
+  const int32_t weak = (k_[2] * 160) >> 8, f = a_[i] - clip(a_[i], -weak, weak);
+  return f > -6 && f < 6 ? 0 : f;
+}
+
+static void spread() {  // what one slip does to the places round it, as far as any of them has to reach
+  const int32_t e = 3246 + k_[2] * 3 + ((k_[0] * (k_[0] < 0 ? 1500 : 4096 - k_[2] * 13)) >> 8), wide = power(-e), along = power(e);  // half the log of how much farther it reaches along the grain than across
+  const int32_t th = 11300 - (k_[3] - 15) * 16400 / 241, c = wave(th + 16384), q = wave(th);
+  const int32_t uc = (c * wide) >> 12, uq = (q * wide) >> 12, vc = (c * along) >> 12, vq = (q * along) >> 12;
+  const int32_t fall = 1300 - k_[2] * 3, pivot = 69000 + k_[2] * 150, wound = (512 - k_[1]) * (512 - k_[2]) / 512;  // half the power it falls off with, 4096 to one, how far out it is one, and how much it winds
   const int32_t blunt = most(wide, along) >> 4, core = 60 + ((blunt * blunt * 60) >> 16);
   const int32_t arms = k_[2] * 2, part = arms & 255;
   const int32_t two = arms < 256 ? 256 - part : 0, four = arms < 256 ? part : arms < 512 ? 256 - part : 0, six = arms < 256 ? 0 : arms < 512 ? part : 256;
-  for (int32_t i = 0; i < 1024; i++) power_[i] = least(32767, power(((pivot - i * 128) * fall) >> 12));  // 32 to a doubling
-  int16_t* out = kernel_;
-  for (int32_t y = 0; y < 128; y++)
-    for (int32_t x = -64; x < 64; x++) {
-      const int32_t dx = x * 2 + 1, dy = y * 2 + 1, u = (((dx * c + dy * q) >> 12) * wide) >> 12, v = (((dy * c - dx * q) >> 12) * along) >> 12;  // eight to an LED
-      const int32_t a = u * u, b = v * v, r = a + b + core, z = 31 - __builtin_clz((uint32_t)r);
-      const int32_t m = z > 14 ? r >> (z - 14) : r << (14 - z), d = z > 14 ? (a - b) >> (z - 14) : (a - b) * (1 << (14 - z));
-      const int32_t t = d * 4096 / m, t2 = (t * t) >> 12;  // the cosine of twice the angle, and from it that of four times and six times
-      const int32_t g = (t * two + (t2 * 2 - 4096) * four + ((t * (t2 * 4 - 12288)) >> 12) * six) >> 8;
-      *out++ = (int16_t)clip((g * power_[z * 32 + ((m - 16384) >> 9)]) >> 12, -32767, 32767);
+  for (int32_t i = 0; i < 1027; i++) {  // from the cosine of twice the angle, that of four times and six times
+    const int32_t t = clip((i - 513) * 8, -4096, 4096), t2 = (t * t) >> 12;
+    arm_[i] = (int16_t)((t * two + (t2 * 2 - 4096) * four + ((t * (t2 * 4 - 12288)) >> 12) * six) >> 8);
+  }
+  for (int32_t i = 160; i < 800; i++) {  // 32 to a doubling of the square of the distance, as far as it goes on the panel
+    const int32_t g = ((448 - most(i, 320)) * 240 * wound) >> 9;
+    power_[i] = (int16_t)least(32767, power(((pivot - i * 128) * fall) >> 12)), cw_[i] = (int16_t)(wave(g + 16384) >> 4), sw_[i] = (int16_t)(wave(g) >> 4);
+  }
+  int32_t rows = 0, from = 63;
+  for (int32_t i = 0; i < SLIPS; i++)
+    if (force(i)) rows = most(rows, most(y_[i], H_ - y_[i])), from = least(from, least(x_[i], 64 - x_[i]));
+  for (int32_t y = 0; y < rows; y++) {
+    int32_t u = (y * 2 + 1) * uq + (from * 2 - 127) * uc, v = (y * 2 + 1) * vc - (from * 2 - 127) * vq;
+    int16_t* out = kernel_ + y * 128 + from;
+    for (int32_t x = from; x < 128 - from; x++, u += uc * 2, v -= vq * 2) {
+      const int32_t f = u >> 12, g = v >> 12, a = f * f, b = g * g, r = a + b + core, z = 31 - __builtin_clz((uint32_t)r), m = (r << (24 - z)) - 16777216, i = z * 32 + (m >> 19);  // eight to an LED
+      const int32_t d = z < 16 ? ((a - b) * cw_[i] - f * g * 2 * sw_[i]) >> (z - 4) : (((a - b) >> 4) * cw_[i] - ((f * g) >> 3) * sw_[i]) >> (z - 8);  // the wedges, wound as far as they are at this distance
+      *out++ = (int16_t)((arm_[513 + ((d * over_[m >> 14]) >> 15)] * power_[i]) >> 12);
     }
+  }
 }
 
 static void gather() {  // lays the slips over one another
-  const int32_t weak = (k_[2] * 160) >> 8;  // the more wedges, the less the weak ones count, or there would be nothing but splinters
-  int32_t row[W_];
+  int32_t row[W_], f_[SLIPS];
+  for (int32_t i = 0; i < SLIPS; i++) f_[i] = force(i);
   int16_t* out = sum_;
   for (int32_t j = 0; j < H_; j++) {
     memset(row, 0, sizeof(row));
     for (int32_t i = 0; i < SLIPS; i++) {
-      const int32_t f = a_[i] - clip(a_[i], -weak, weak), d = j - y_[i];
+      const int32_t f = f_[i], d = j - y_[i];
+      if (!f) continue;
       if (d >= 0) {
         const int16_t* p = kernel_ + d * 128 + 64 - x_[i];
-        for (int32_t n = 0; n < W_; n++) row[n] += (f * *p++) >> 8;
+        for (int32_t n = 0; n < W_; n++) row[n] += f * *p++;
       } else {
         const int16_t* p = kernel_ + (-1 - d) * 128 + 63 + x_[i];
-        for (int32_t n = 0; n < W_; n++) row[n] += (f * *p--) >> 8;
+        for (int32_t n = 0; n < W_; n++) row[n] += f * *p--;
       }
     }
-    for (int32_t n = 0; n < W_; n++) *out++ = (int16_t)clip(row[n] >> 2, -32767, 32767);
+    for (int32_t n = 0; n < W_; n++) *out++ = (int16_t)clip(row[n] >> 10, -32767, 32767);
   }
 }
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!kernel_ || !sum_) return;
-  if (stale_ & 2) spread();
-  if (stale_) gather();
-  stale_ = 0;
+  if (stale_) spread(), gather();
+  stale_ = false;
   const int32_t gain = 280 + ((least(load_, 3000) * 100) >> 11) + (most(0, hit_ - load_) >> 1);  // bright for a third of a second when it gives, and then more and more light until the next
   const int16_t* in = sum_;
   for (int32_t y = 0; y < H_; y++)
