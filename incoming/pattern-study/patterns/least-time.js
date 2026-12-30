@@ -22,7 +22,7 @@ const { max, min, imul } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const mix = (h, v) => { h = imul(h ^ v, 2654435761), h ^= h >>> 15, h = imul(h, 1274126177); return (h ^ (h >>> 13)) >>> 0; };
-const MANY = 4; // how many lights follow the first from the same place
+const MANY = 3; // how many lights follow the first from the same place
 const LATE = [4400, 7600, 9600], STILL = [900, 2100, 3400]; // how much later the other three places are with the knob down, and with it all the way up
 const LOW = [0, 0, -256, 0], HIGH = [256, 1024, 256, 256]; // the ends of the four knobs, 256 to one
 const INK = [[0, 0, 0], [0, 30, 66], [0, 104, 150], [112, 26, 112], [255, 96, 84], [255, 236, 210]]; // from an LED gone cold to one the light has just got to
@@ -50,9 +50,9 @@ function stand(s) { // new walls, and a new light on its way
   s.walls = 0, s.run = 640 * 256, s.cold = 0, s.did[0] = 999, s.lean = deal(s, 129) - 64;
   const f = s.from, at = f < W ? f : f >= N - W ? 255 - (f & 63) : f & 63 ? 64 + (f >> 6) : 383 - (f >> 6); // how far round the rim it is, 384 to a turn
   for (let i = 0; i < 3; i++) s.more[i] = rim((at + [192, 96, 288][i] + deal(s, 49) + 360) % 384);
-  const kind = deal(s, 3), side = deal(s, 2), sign = side ? 1 : -1;
+  const kind = deal(s, 3), side = f < N / 2 ? 1 : 0, r = (f & 63) < 32 ? 1 : 0, sign = side ? 1 : -1;
   if (kind === 0) { // a shelf that leaves a slit at one side, and one that comes from the side
-    const y = 36 + deal(s, 18), x = 3 + deal(s, 4), z = 82 + deal(s, 18), near = side ? y : H - 1 - y, far = side ? z : H - 1 - z, r = deal(s, 2), to = r ? -1 : 1;
+    const y = 36 + deal(s, 18), x = 3 + deal(s, 4), z = 82 + deal(s, 18), near = side ? y : H - 1 - y, far = side ? z : H - 1 - z, to = r ? -1 : 1;
     put(s, r ? W - 1 - x : x, near, to, 0, 36 + deal(s, 8), 64), put(s, r ? W - 1 : 0, far, to, 0, 26 + deal(s, 16), 50);
     put(s, r ? 18 + deal(s, 12) : 34 + deal(s, 12), near - sign, 0, -sign, 0, 27);
   } else if (kind === 1) { // one that comes down or goes up most of the way, and a shelf from the side past its end
@@ -72,7 +72,7 @@ function build(s, up) { // the walls go up before the ways are worked out, and c
     const beside = wall[q + 3] ? 1 : W, n = ((wall[q + 4] * grow) >> 9) + (((wall[q + 5] - wall[q + 4]) * shut) >> 9);
     for (let i = 0; i < n; i++) {
       const x = wall[q] + wall[q + 2] * i, y = wall[q + 1] + wall[q + 3] * i, p = y * W + x;
-      if (x < 1 && beside === 1 || x >= W || y < 1 || y >= H - 1 || x < 0) continue;
+      if (x < 0 || x >= W || y < 0 || y >= H) break;
       if (up) way[p] = WALL;
       else if (way[p] === WALL) way[p] = way[p - beside] < WALL ? way[p - beside] : way[p + beside] < WALL ? way[p + beside] : way[p - W - 1]; // a wall is as thin as nothing, and its LEDs go with the ones on one side of it
     }
@@ -123,6 +123,7 @@ function reach(s) { // how long the light takes to every LED, 64 to an LED on th
     for (let y = 1; y < H; y++) more = row(round & 1 ? H - 1 - y : y, !(round & 1)) || more;
   }
   build(s, false), s.last = 0;
+  for (let p = W + 1; p < N - W - 1; p++) if (way[p] < min(way[p - 1], way[p + 1]) || way[p] < min(way[p - W], way[p + W])) way[p] = max(way[p], min(way[p - 1], way[p + 1]) - 6, min(way[p - W], way[p + W]) - 6); // the one row and the one column that get there straight are a little ahead of all the rest
   for (let p = 0; p < N; p++) if (way[p] < FAR) s.last = max(s.last, way[p]);
 }
 
@@ -133,7 +134,7 @@ function age(s, p) { // 0 where the light has just got to, 255 where it is cold.
 
 function pace(s) { // how far apart the lights are that follow one another, 64 to an LED, and how fast one goes cold
   const k = s.k[3];
-  s.gap = k < 8 ? FAR : div(460800, (3 * k - ((k * k) >> 8)) >> 1), s.cool = div(1044480, min(9000, s.gap));
+  s.gap = k < 8 ? FAR : div(588800, (3 * k - ((k * k) >> 8)) >> 1), s.cool = div(1044480, min(9000, s.gap));
 }
 
 function next(s) { // the light leaves again, from the last place it got to on the rim
@@ -153,8 +154,8 @@ export function update(dt, input, params) {
   s.part += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000) * 16;
   const t = div(s.part, 15625); // 1024 to a second
   s.part -= t * 15625, s.cold += t, s.rest = min(999, s.rest + t), s.run += t * (1600 - ((k[3] * 7) >> 1)), pace(s);
-  const tap = input && input.btnPressed && input.btnPressed[2] && s.rest > 350; // a finger that drums is heard less than three times a second
-  if (tap || (s.cold > 900 && (s.run >> 8) > s.last)) next(s);
+  const tap = input && input.btnPressed && input.btnPressed[2] && s.rest > 410; // a finger that drums is heard five times in two seconds
+  if (tap || (s.cold > 1300 && (s.run >> 8) > s.last)) next(s);
   if (did[0] !== k[0] || did[1] !== k[1] || did[2] !== k[2]) did[0] = k[0], did[1] = k[1], did[2] = k[2], reach(s);
   if (tap) s.rest = 0, s.run = min(2000, max(640, s.last >> 2)) * 256; // and the light a tap sends is up to 31 LEDs out in that same frame
 }
