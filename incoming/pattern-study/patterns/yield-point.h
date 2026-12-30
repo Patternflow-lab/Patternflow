@@ -25,7 +25,7 @@
 
 namespace YieldPoint {
 const char* NAME = "Yield Point";
-const char* const KNOB_LABELS[4] = {"Share", "Unwind", "Arms", "Turn"};
+const char* const KNOB_LABELS[4] = {"Share", "Unbend", "Arms", "Turn"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
@@ -36,7 +36,7 @@ constexpr uint8_t PRESSED[5][3] = {{0, 0, 0}, {0, 26, 6}, {70, 138, 0}, {206, 23
 constexpr int32_t LOW_[4] = {-256, 0, 0, 15}, HIGH_[4] = {256, 512, 256, 256};  // the ends of the four knobs, 256 to one
 constexpr float FROM_[4] = {-1.0f, 0.0f, 0.0f, 0.06f}, TO_[4] = {1.0f, 2.0f, 1.0f, 1.0f};  // and as the knobs have them
 
-float shareK = 0.0f, unwindK = 2.0f, armsK = 0.0f, turnK = 0.06f;  // where the Lab opens them
+float shareK = 0.0f, unbendK = 2.0f, armsK = 0.0f, turnK = 0.06f;  // where the Lab opens them
 
 static int16_t sin_[1025];
 static uint8_t ink_[2048][3];
@@ -110,7 +110,7 @@ void setup() {
 }
 
 void update(float dt, const InputFrame& input) {
-  float* const knob[4] = {&shareK, &unwindK, &armsK, &turnK};
+  float* const knob[4] = {&shareK, &unbendK, &armsK, &turnK};
   for (int i = 0; i < 4; i++) {
     PFParams::apply(input, i, knob[i], FROM_[i], TO_[i], (TO_[i] - FROM_[i]) / 48.0f);
     const int32_t v = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), LOW_[i], HIGH_[i]);
@@ -127,20 +127,22 @@ void update(float dt, const InputFrame& input) {
   wait_ = --more_ ? 110 + (int32_t)((dice_ >> 8) & 63) : 1000 + (int32_t)((dice_ >> 8) % 1700);
 }
 
+static inline int32_t turned() { return ((512 - k_[1]) * (2048 + k_[1])) >> 11; }  // how far the second knob has bent the wedges, 512 at most
+
 static int32_t force(int32_t i) {  // how hard one of the slips still pulls and presses, by how the load is shared
-  const int32_t c = k_[0], keep = c < 0 ? (108 * (256 + c)) >> 8 : 108 + ((c * 132) >> 8);
-  int32_t f = (a_[i] * (first_[i] ? 256 - ((c * (c < 0 ? 80 : 190)) >> 8) : least(256, 256 + c))) >> 8;
+  const int32_t c = k_[0], back = ((256 + c) * (512 - c)) >> 9, keep = c < 0 ? (108 * back) >> 8 : 108 + ((c * 132) >> 8);
+  int32_t f = (a_[i] * (first_[i] ? 256 - ((c * (c < 0 ? 80 : 190)) >> 8) : least(256, back))) >> 8;
   for (int32_t n = after_[i]; n; n--) f = (f * keep) >> 8;
-  const int32_t weak = most((k_[2] * 160) >> 8, ((512 - k_[1]) * 110) >> 9);  // the more wedges and the more they wind, the less the weak ones count, or there would be nothing but splinters
+  const int32_t weak = most((k_[2] * 160) >> 8, (turned() * 190) >> 9);  // the more wedges and the more they bend, the less the weak ones count, or there would be nothing but splinters
   f -= clip(f, -weak, weak);
   return f > -6 && f < 6 ? 0 : f;  // and what is left of the oldest can not be seen
 }
 
 static void spread() {  // what one slip does to the places round it, as far as any of them has to reach
-  const int32_t e = 3246 + least(3072, k_[2] * 10 + ((k_[3] - 15) * 2500) / 241 + most(0, k_[0]) * 12), wide = power(-e), along = power(e);  // half the log of how much farther it reaches along the grain than across
+  const int32_t bent = turned(), e = 3246 - ((bent * 1500) >> 9) + least(3072, k_[2] * 10 + ((k_[3] - 15) * 2500) / 241 + most(0, k_[0]) * 12), wide = power(-e), along = power(e);  // half the log of how much farther it reaches along the grain than across
   const int32_t th = 11300 - (k_[3] - 15) * 16400 / 241, c = wave(th + 16384), q = wave(th);
   const int32_t uc = (c * wide) >> 12, uq = (q * wide) >> 12, vc = (c * along) >> 12, vq = (q * along) >> 12;
-  const int32_t fall = 1300 - k_[2] * 3 + (k_[0] < 0 ? k_[0] : k_[0] * 4), pivot = 69000 + k_[2] * 150 + (512 - k_[1]) * 30, wound = (512 - k_[1]) * (512 - k_[2]) / 512;  // half the power it falls off with, 4096 to one, how far out it is one, and how much it winds
+  const int32_t fall = 1300 - k_[2] * 3 + (k_[0] < 0 ? k_[0] : k_[0] * 4), pivot = 69000 + k_[2] * 150 + bent * 40, wound = bent * (512 - k_[2]) / 512;  // half the power it falls off with, 4096 to one, how far out it is one, and how much it winds
   const int32_t blunt = most(wide, along) >> 4, core = 60 + ((blunt * blunt * 60) >> 16);
   const int32_t arms = k_[2] * 2, part = arms & 255;
   const int32_t two = arms < 256 ? 256 - part : 0, four = arms < 256 ? part : arms < 512 ? 256 - part : 0, six = arms < 256 ? 0 : arms < 512 ? part : 256;
@@ -149,7 +151,7 @@ static void spread() {  // what one slip does to the places round it, as far as 
     arm_[i] = (int16_t)((t * two + (t2 * 2 - 4096) * four + ((t * (t2 * 4 - 12288)) >> 12) * six) >> 8);
   }
   for (int32_t i = 160; i < 800; i++) {  // 32 to a doubling of the square of the distance, as far as it goes on the panel
-    const int32_t g = ((448 - most(i, 384)) * 320 * wound) >> 9;
+    const int32_t g = ((448 - most(i, 224)) * -140 * wound) >> 9;
     power_[i] = (int16_t)least(32767, power(((pivot - i * 128) * fall) >> 12)), cw_[i] = (int16_t)(wave(g + 16384) >> 4), sw_[i] = (int16_t)(wave(g) >> 4);
   }
   int32_t rows = 0, from = 63;
