@@ -18,13 +18,13 @@
 // Round:   799
 // ===============================
 // @matrix 64x128
-// @knobs Slow=-1..1, Bend=0..4, Zigzag=0..1, Cross=0..1
+// @knobs Slow=-1..1, Bend=0..4, Zigzag=0..1, Cross=0.06..1
 // Buttons: K4 tap lets the light go
 //
 // Knob 1: Slow. How slow the light gets. Down here it goes almost straight across, up there it all but stops and stacks up against the line
 // Knob 2: Bend. How far the line bends. Down here it is straight, up there it folds from one side of the panel to the other
 // Knob 3: Zigzag. How sharply the bands are folded. Down here they run smooth, up there they double back again and again
-// Knob 4: Cross. Which way the dark runs between the bands. Down here it runs along them, up there it has closed and cuts across them instead. Half way both are open and the light comes in pieces
+// Knob 4: Cross. Which way the dark runs between the bands. Down here it runs along them, up there it has closed and cuts across them instead, and the light is as bright far from the line as next to it. Half way both are open and the light comes in pieces
 //
 const W = 64, H = 128;
 const { max, min } = Math;
@@ -32,7 +32,7 @@ const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mag = (v) => (v < 0 ? -v : v);
 const div = (a, b) => Math.trunc(a / b);
 const mix = (h, v) => { h = Math.imul(h ^ v, 2654435761), h ^= h >>> 15, h = Math.imul(h, 1274126177); return (h ^ (h >>> 13)) >>> 0; };
-const LOW = [-1, 0, 0, 0], TOP = [1, 4, 1, 1]; // where the four knobs end
+const LOW = [-1, 0, 0, 0.06], TOP = [1, 4, 1, 1]; // where the four knobs end
 const GLIDE = 41; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 const SLOW = [768, 6144, 11008]; // how long the light takes over an LED right at the line, with K1 at its low end, in the middle and at its high end, 256 to a 64th of a second. Far from the line it takes one 64th
 const RATE = 768; // how many bands go by in a second, 1024 to one
@@ -41,7 +41,7 @@ const PLACE = 42, PUSH = 2048, LEAN = 77, SWAY = 15; // where the line crosses t
 const WIDE = [7680, 2560], FOLD = [6180, 3337]; // how far to either side the line bends with K2 half way up, 256 to an LED, and how much more at the top. And how much of a round it bends from a row to the next, 1048576 to one, and what each turn past the middle adds. It folds about row 76 and not the middle one, so K2 shows in the middle from its first step
 const CORNERS = [-8, 18, 42, 66, 100, 138], PEAKS = [0, 768, 0, 1024, 0, 1024], ZIG = 4096; // the rows where K3 folds the bands, how far each fold comes on, 1024 to all of it, and how far that is at the top, 1024 to a band. No row is set back, or the knob would push it against the way the light goes. The first fold is a shallower one and comes on last, so there is something new right up to the end of the knob
 const TILT = 4568; // how much each row comes ahead of the one above, 65536 to a band
-const CUT = [3277, 25], GAP = 18000, SOFT = 4096, SLIDE = 28; // where the light is cut across: how much further along each row is, 65536 to a cut, and how much each band, 1024 to a cut. How far half a cut is open at the top of K4, 65536 to the next one, how soft its sides are, and how far the cuts slide down along with the knob, 16 to a cut
+const CUT = [3277, 25], GAP = [6000, 8000], SOFT = 4096, SLIDE = 40; // where the light is cut across: how much further along each row is, 65536 to a cut, and how much each band, 1024 to a cut. How far half a cut opens as K4 goes up, 65536 to the next one, some of it all the way and the rest mostly at first. How soft its sides are, and how far the cuts slide down along with the knob, 16 to a cut
 const EVEN = 3800, LEVEL = 4500; // how much alike the light is at the top of K4 wherever it is, 4096 to all of it, and how bright that is, as many bands as go by in an LED, 65536 to one. Down there it is bright only where it is slow
 const POUR = 310, START = 310; // how long one piece takes to get away when the light is let go, and how long the first of it
 const HEAL = 28521267; // over SLOW, how much of what is gone comes back in each 1024th of a second. A little slower than new light comes in, or it would run backwards past the line
@@ -93,10 +93,10 @@ function tune(s) { // what the knobs stand for, each read as finely as it moves
   s.slow = a < 0 ? SLOW[0] + (((SLOW[1] - SLOW[0]) * ease(4096 + a)) >> 12) : SLOW[1] + (((SLOW[2] - SLOW[1]) * soon(a)) >> 12);
   s.gain = GAIN + ((GAIN * ((((c * c) >> 12) * (12288 - 2 * c)) >> 12)) >> 12);
   s.wide = ((WIDE[0] * soon(half)) >> 12) + ((WIDE[1] * past) >> 13), s.fold = FOLD[0] + ((FOLD[1] * past) >> 12);
-  const over = min(4096, (max((s.k[3] >> 4) - 246, 0) * 4360) >> 12), shut = ease(over), fold = (ZIG * (8192 - over)) >> 13; // K4 opens at 0.06, and it sets off from there. With it all the way up K3 folds half as far, or the four of them turned at once would flash
+  const over = min(4096, (max((s.k[3] >> 4) - 246, 0) * 4360) >> 12), fold = (ZIG * (8192 - over)) >> 13; // K4 ends at 0.06 and opens there. With it all the way up K3 folds half as far, or the four of them turned at once would flash
   s.zig = (fold * soon(soon(s.k[2] >> 4))) >> 10, s.high = (fold * (((s.k[2] >> 4) * (s.k[2] >> 4)) >> 12)) >> 10, s.heal = div(HEAL, s.slow);
-  s.gap = ((GAP * soon(soon(soon(over)))) >> 12) - SOFT, s.slide = SLIDE * over, s.even = (EVEN * soon(over)) >> 12, s.level = div(LEVEL * GAIN, s.gain);
-  for (let i = 0; i < 1024; i++) s.long[i] = s.born[i] + (((65535 - s.born[i]) * shut) >> 12), s.sum[i + 1] = s.sum[i] + ((s.much[i] * s.long[i]) >> 8); // and all the light up to there
+  s.gap = ((GAP[0] * over + GAP[1] * soon(soon(soon(over)))) >> 12) - max(SOFT - 48 * over, 0), s.slide = SLIDE * soon(over), s.even = (EVEN * soon(over)) >> 12, s.level = div(LEVEL * GAIN, s.gain);
+  for (let i = 0; i < 1024; i++) s.long[i] = s.born[i] + (((65535 - s.born[i]) * over) >> 12), s.sum[i + 1] = s.sum[i] + ((s.much[i] * s.long[i]) >> 8); // and all the light up to there
 }
 
 const left = { gone: 0, glow: 0, wipe: 0 };

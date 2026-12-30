@@ -31,7 +31,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W = FRAME_W, H = FRAME_H;
-constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, 0.0f}, TOP_[4] = {1.0f, 4.0f, 1.0f, 1.0f};  // where the four knobs end
+constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, 0.06f}, TOP_[4] = {1.0f, 4.0f, 1.0f, 1.0f};  // where the four knobs end
 constexpr int32_t GLIDE = 41;  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 constexpr int32_t SLOW[3] = {768, 6144, 11008};  // how long the light takes over an LED right at the line, with K1 at its low end, in the middle and at its high end, 256 to a 64th of a second. Far from the line it takes one 64th
 constexpr int32_t RATE = 768;  // how many bands go by in a second, 1024 to one
@@ -40,7 +40,7 @@ constexpr int32_t PLACE = 42, PUSH = 2048, LEAN = 77, SWAY = 15;  // where the l
 constexpr int32_t WIDE[2] = {7680, 2560}, FOLD[2] = {6180, 3337};  // how far to either side the line bends with K2 half way up, 256 to an LED, and how much more at the top. And how much of a round it bends from a row to the next, 1048576 to one, and what each turn past the middle adds. It folds about row 76 and not the middle one, so K2 shows in the middle from its first step
 constexpr int32_t CORNERS[6] = {-8, 18, 42, 66, 100, 138}, PEAKS[6] = {0, 768, 0, 1024, 0, 1024}, ZIG = 4096;  // the rows where K3 folds the bands, how far each fold comes on, 1024 to all of it, and how far that is at the top, 1024 to a band. No row is set back, or the knob would push it against the way the light goes. The first fold is a shallower one and comes on last, so there is something new right up to the end of the knob
 constexpr int32_t TILT = 4568;  // how much each row comes ahead of the one above, 65536 to a band
-constexpr int32_t CUT[2] = {3277, 25}, GAP = 18000, SOFT = 4096, SLIDE = 28;  // where the light is cut across: how much further along each row is, 65536 to a cut, and how much each band, 1024 to a cut. How far half a cut is open at the top of K4, 65536 to the next one, how soft its sides are, and how far the cuts slide down along with the knob, 16 to a cut
+constexpr int32_t CUT[2] = {3277, 25}, GAP[2] = {6000, 8000}, SOFT = 4096, SLIDE = 40;  // where the light is cut across: how much further along each row is, 65536 to a cut, and how much each band, 1024 to a cut. How far half a cut opens as K4 goes up, 65536 to the next one, some of it all the way and the rest mostly at first. How soft its sides are, and how far the cuts slide down along with the knob, 16 to a cut
 constexpr int32_t EVEN = 3800, LEVEL = 4500;  // how much alike the light is at the top of K4 wherever it is, 4096 to all of it, and how bright that is, as many bands as go by in an LED, 65536 to one. Down there it is bright only where it is slow
 constexpr int32_t POUR = 310, START = 310;  // how long one piece takes to get away when the light is let go, and how long the first of it
 constexpr int32_t HEAL = 28521267;  // over SLOW, how much of what is gone comes back in each 1024th of a second. A little slower than new light comes in, or it would run backwards past the line
@@ -100,10 +100,10 @@ static void tune() {  // what the knobs stand for, each read as finely as it mov
   slow_ = a < 0 ? SLOW[0] + (((SLOW[1] - SLOW[0]) * ease(4096 + a)) >> 12) : SLOW[1] + (((SLOW[2] - SLOW[1]) * soon(a)) >> 12);
   gain_ = GAIN + ((GAIN * ((((c * c) >> 12) * (12288 - 2 * c)) >> 12)) >> 12);
   wide_ = ((WIDE[0] * soon(half)) >> 12) + ((WIDE[1] * past) >> 13), fold_ = FOLD[0] + ((FOLD[1] * past) >> 12);
-  const int32_t over = least(4096, (most((k_[3] >> 4) - 246, 0) * 4360) >> 12), shut = ease(over), fold = (ZIG * (8192 - over)) >> 13;  // K4 opens at 0.06, and it sets off from there. With it all the way up K3 folds half as far, or the four of them turned at once would flash
+  const int32_t over = least(4096, (most((k_[3] >> 4) - 246, 0) * 4360) >> 12), fold = (ZIG * (8192 - over)) >> 13;  // K4 ends at 0.06 and opens there. With it all the way up K3 folds half as far, or the four of them turned at once would flash
   zig_ = (fold * soon(soon(k_[2] >> 4))) >> 10, high_ = (fold * (((k_[2] >> 4) * (k_[2] >> 4)) >> 12)) >> 10, heal_ = HEAL / slow_;
-  gap_ = ((GAP * soon(soon(soon(over)))) >> 12) - SOFT, slide_ = SLIDE * over, even_ = (EVEN * soon(over)) >> 12, level_ = LEVEL * GAIN / gain_;
-  for (int32_t i = 0; i < 1024; i++) band_[i].length = (uint16_t)(born_[i] + (((65535 - born_[i]) * shut) >> 12)), band_[i + 1].sum = band_[i].sum + ((band_[i].much * band_[i].length) >> 8);  // how long a band is as the dark after it closes, and all the light up to there
+  gap_ = ((GAP[0] * over + GAP[1] * soon(soon(soon(over)))) >> 12) - most(SOFT - 48 * over, 0), slide_ = SLIDE * soon(over), even_ = (EVEN * soon(over)) >> 12, level_ = LEVEL * GAIN / gain_;
+  for (int32_t i = 0; i < 1024; i++) band_[i].length = (uint16_t)(born_[i] + (((65535 - born_[i]) * over) >> 12)), band_[i + 1].sum = band_[i].sum + ((band_[i].much * band_[i].length) >> 8);  // how long a band is as the dark after it closes, and all the light up to there
 }
 
 struct Pour { int32_t to, much, till, step, hard; };  // one time a row gave way: how much was gone in the end, how much of it went then, how long that took, and how hard it can pour
