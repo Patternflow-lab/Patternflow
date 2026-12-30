@@ -178,7 +178,7 @@ static void reach() {  // how long the light takes to every LED, 64 to an LED on
   int32_t far = 0, side = way_[W], v = way_[W + 1];
   for (int32_t p = 0; p <= W; p++) far = most(far, most(way_[p], way_[N - 1 - p]));
   for (int32_t p = W + 1; p < N - W - 1; p++) {  // the one row and the one column that get there straight are a little ahead of all the rest
-    const int32_t next = way_[p + 1], m = most(least(side, next), least(way_[p - W], way_[p + W])) - 6;
+    const int32_t next = way_[p + 1], m = most(least(side, next), least(way_[p - W], way_[p + W]));
     side = v, v = most(v, m), way_[p] = (uint16_t)v, far = most(far, v), v = next;
   }
   last_ = far;
@@ -189,9 +189,9 @@ static inline int32_t age(int32_t p) {  // 0 where the light has just got to, 25
   return e < 0 ? least(255, old_[p] + (cold_ >> 3)) : least(255, ((e - least(MANY, e / gap_) * gap_) * cool_) >> 12);
 }
 
-static void pace() {  // how far apart the lights are that follow one another, 64 to an LED, and how fast one goes cold
+static void pace() {  // how far apart the lights are that follow one another, 64 to an LED, and how fast one goes cold. Where the way is long half of it still glows
   const int32_t k = k_[3];
-  gap_ = k < 8 ? FAR : 588800 / ((3 * k - ((k * k) >> 8)) >> 1), cool_ = 1044480 / least(9000, gap_);
+  gap_ = k < 8 ? FAR : 588800 / ((3 * k - ((k * k) >> 8)) >> 1), cool_ = 1044480 / least(most(9000, last_ >> 1), gap_);
 }
 
 static void next() {  // the light leaves again, from the last place it got to on the rim

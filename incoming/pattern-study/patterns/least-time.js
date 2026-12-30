@@ -126,7 +126,7 @@ function reach(s) { // how long the light takes to every LED, 64 to an LED on th
   for (let p = 0; p <= W; p++) s.last = max(s.last, way[p], way[N - 1 - p]);
   for (let p = W + 1, side = way[W]; p < N - W - 1; p++) { // the one row and the one column that get there straight are a little ahead of all the rest
     const v = way[p];
-    way[p] = max(v, min(side, way[p + 1]) - 6, min(way[p - W], way[p + W]) - 6), s.last = max(s.last, way[p]), side = v;
+    way[p] = max(v, min(side, way[p + 1]), min(way[p - W], way[p + W])), s.last = max(s.last, way[p]), side = v;
   }
 }
 
@@ -135,9 +135,9 @@ function age(s, p) { // 0 where the light has just got to, 255 where it is cold.
   return e < 0 ? min(255, s.old[p] + (s.cold >> 3)) : min(255, ((e - min(MANY, div(e, s.gap)) * s.gap) * s.cool) >> 12);
 }
 
-function pace(s) { // how far apart the lights are that follow one another, 64 to an LED, and how fast one goes cold
+function pace(s) { // how far apart the lights are that follow one another, 64 to an LED, and how fast one goes cold. Where the way is long half of it still glows
   const k = s.k[3];
-  s.gap = k < 8 ? FAR : div(588800, (3 * k - ((k * k) >> 8)) >> 1), s.cool = div(1044480, min(9000, s.gap));
+  s.gap = k < 8 ? FAR : div(588800, (3 * k - ((k * k) >> 8)) >> 1), s.cool = div(1044480, min(max(9000, s.last >> 1), s.gap));
 }
 
 function next(s) { // the light leaves again, from the last place it got to on the rim
