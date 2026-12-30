@@ -17,10 +17,14 @@
  * had pointed that way. A card names a phenomenon now, something light or
  * numbers do, and never a thing.
  *
- * On 29 December the creator said it all changed too smoothly and asked for more
- * kinds of attempt. A card says how the piece uses its time and how much of the
- * panel is lit as well, and seventeen came in that are nearly empty, wait for one
- * thing to happen, go a step at a time, or change their own rule.
+ * On 29 December the creator said the knobs were damped too hard and asked for
+ * more kinds of attempt. A card says how the piece uses its time and how much of
+ * the panel is lit as well, and seventeen came in that are nearly empty, wait for
+ * one thing to happen, or change their own rule.
+ *
+ * On 30 December the creator asked for no more jerks. 28 of the 68 cards had
+ * asked for steps, cuts or strikes. A card's time is now one of seven ways to keep
+ * moving, and the cards that broke from one picture to the next go there instead.
  *
  * A card is out while one of the ten newest patterns has its technique or its
  * layout, and a smooth curve on black is out while one of the ten is another.
@@ -46,8 +50,8 @@ const BACK = 10;
 const FORCES = ["세게", "보통", "고요"];
 const GROUNDS = ["밝은", "색", "검은"];
 const HITS = ["크기", "깊이", "속도", "터짐", "변형"];
-/** It flows, goes a step at a time, is cut from one state to the next, strikes and springs back, holds and then lets go, swings past, or stays. */
-const TIMES = ["흐름", "걸음", "끊김", "튐", "참음", "관성", "멈춤"];
+/** It goes by at an even pace, swells and ebbs, gathers speed and spends it, swings past and comes back, spreads from one place, has every part at a pace of its own, or hardly stirs. */
+const TIMES = ["흐름", "밀물", "몰림", "관성", "번짐", "어긋남", "머묾"];
 const FILLS = ["빈", "반", "꽉"];
 
 const { before, cards } = JSON.parse(fs.readFileSync(path.join(STUDY, "tools/cards.json"), "utf8")) as { before: (Start & { round: number })[]; cards: Card[] };
