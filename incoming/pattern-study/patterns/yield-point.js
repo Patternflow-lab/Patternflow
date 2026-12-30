@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Yield Point
 // Family:  yield
-// Idea:    A slab carries a steady load and holds. Nothing on the panel moves but the light, which gets stronger and stronger. Then one small spot gives way. What it carried is thrown on everything round it, and the whole panel is drawn anew in one frame. Ahead of the spot and behind it the slab is pulled, and that is one color. On both sides it is pressed, and that is the other. It is white hot at the spot, deep farther out, and black where nothing changed. All of these wedges come to a point in the spot that gave. Up to three more give way in a line from it, a step apart, and then the slab holds again
+// Idea:    A slab carries a steady load and holds. Nothing on the panel moves but the light, which gets stronger and stronger. Then one small spot gives way. What it carried is thrown on everything round it, and the whole panel is drawn anew in one frame. Ahead of the spot and behind it the slab is pulled, and that is one color. On both sides it is pressed, and that is the other. The next spot often gives the other way round. It is white hot at the spot and deep farther out. Where nothing changed it is black. All of these wedges come to a point in the spot that gave. Up to three more give way in a line from it, a step apart, and then the slab holds again
 // Author:  patternflow-lab
 // Date:    2026-12-30
 // SPDX-License-Identifier: CC-BY-SA-4.0
