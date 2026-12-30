@@ -18,6 +18,12 @@
  * the turning check in flash.ts, and a knob thrown in one frame changes the
  * picture once, which is no flash at all.
  *
+ * Read it with smooth.ts. Taking the walk out was half of what was meant: the
+ * day after, the creator asked for no jerks either. The few lines in ROUND.md
+ * that carry a knob from one click to the next read 80% to 100% at once here,
+ * half in 0.1 and most in 0.2. A knob that needs a second is damped again, unless
+ * what it moves is heavy.
+ *
  * For each knob, the seconds until the picture is half of the way to the one it
  * would have been with the knob at that end from the start, and nine tenths of
  * it, the slower of the two ways. 0.0 is a picture that comes with the hand. A ~
@@ -60,13 +66,13 @@ const FROM = AT * FPS;
 const ALL = (AT + LASTS) * FPS;
 
 /** The light in every 4 by 4 LEDs, so that a line one LED over is not another picture. */
-function coarse(rgb: Uint8Array, w: number, h: number): Float32Array {
+export function coarse(rgb: Uint8Array, w: number, h: number): Float32Array {
   const across = Math.ceil(w / 4);
   const v = new Float32Array(across * Math.ceil(h / 4) * 3);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 3; c++) v[((y >> 2) * across + (x >> 2)) * 3 + c] += rgb[(y * w + x) * 3 + c];
   return v;
 }
-const apart = (a: Float32Array, b: Float32Array) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length / (16 * 255);
+export const apart = (a: Float32Array, b: Float32Array) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length / (16 * 255);
 const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
 /** How far apart is as good as nothing, and less for a piece that is nearly dark. */
 const least = (film: Float32Array[]) => Math.min(0.004, mean(film.slice(FROM).map((f) => f.reduce((a, b) => a + b, 0) / f.length / (16 * 255))) / 10);
@@ -114,6 +120,14 @@ function late(thrown: Float32Array[], old: Float32Array[], there: Float32Array[]
   return { once: once(far), half: until(0.5), most: until(0.9), paced: true };
 }
 
+/** The knobs the header gives a tap, counted from 0. A line that names none, "any button", is K1. */
+export function tapsOf(pattern: Pattern): number[] {
+  const buttons = pattern.code.match(/^\/\/[ \t]*Buttons:[ \t]*(.+)$/m)?.[1];
+  if (!buttons) return [];
+  const named = [...new Set([...buttons.matchAll(/\bK([1-4])(?= (?:tap|press))/g)].map((m) => Number(m[1]) - 1))];
+  return named.length ? named : [0];
+}
+
 /** A line for each knob, and one for each tap the header gives. */
 export function lateness(pattern: Pattern): string[] {
   const lines = pattern.knobs.map(({ name, min, max }, k) => {
@@ -128,11 +142,10 @@ export function lateness(pattern: Pattern): string[] {
     const says = slow ? `at once ${once}  half ${slow.half.toFixed(1)}  most ${slow.most.toFixed(1)}${slow.paced ? " ~" : "  "}` : "changes nothing                    ";
     return `K${k + 1} ${name.padEnd(12)}${says}   hurry ${Math.round(hurry * 100)}%`;
   });
-  const buttons = pattern.code.match(/^\/\/[ \t]*Buttons:[ \t]*(.+)$/m)?.[1];
-  if (!buttons) return lines;
-  const named = [...new Set([...buttons.matchAll(/\bK([1-4])(?= (?:tap|press))/g)].map((m) => Number(m[1]) - 1))];
+  const taps = tapsOf(pattern);
+  if (!taps.length) return lines;
   const still = film(pattern, 0, pattern.start[0], pattern.start[0]);
-  for (const k of named.length ? named : [0]) {
+  for (const k of taps) {
     const pressed = film(pattern, 0, pattern.start[0], pattern.start[0], [[AT + 1 / FPS, k]]);
     const does = pressed.slice(FROM).map((f, i) => apart(f, still[FROM + i]));
     const most = Math.max(...does);
