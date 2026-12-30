@@ -23,10 +23,10 @@ const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const mix = (h, v) => { h = Math.imul(h ^ v, 2654435761), h ^= h >>> 15, h = Math.imul(h, 1274126177); return (h ^ (h >>> 13)) >>> 0; };
 const LOW = [0, 0, 0, 0], HIGH = [256, 1024, 256, 256]; // the ends of the four knobs, 256 to one
-const FAR = 1215; // the furthest an LED is from a point, 8 to an LED
+const FAR = 1248, OVER = 1152; // the furthest an LED is from a point, 8 to an LED, and how far a slope can come out over 1024 right by a point
 const HOME = [[22, 36, 18, 28, 1], [42, 92, 18, 28, 1], [78, 62, 14, 50, -1]]; // the three points: where each has its middle, how far it goes to the side and up and down, and which way the lines thicken round it
 const PACE = [[83, 67], [59, 73], [61, 47]]; // how fast, 65536 to a round for each 1024th of a second
-const DRIFT = 210, KICK = 2000, MORE = 1400, EASE = 400, STOP = 900; // how fast the lines thicken and break off, 4096 to a turn, what a swing adds, how long it takes to gather and how long to die away
+const DRIFT = 210, KICK = 1700, MORE = 1100, EASE = 400, STOP = 1050; // how fast the lines thicken and break off, 4096 to a turn, what a swing adds, how long it takes to gather and how long to die away
 const SLIP = 90; // how fast the lines go sideways, 1024 to the next one, in a second
 const HELD = [[17, 20, 17, 1], [47, 66, 20, -1], [18, 106, 18, 1]]; // the tears K3 pulls open: where, how far, and how fast each turns
 const TEARS = 4, OPEN = 5600, REST = 350, SHUT = 680; // how many tears a tap can have open, how long one is, how soon after a tap the next one counts, and how long a tear sent away takes to close
@@ -35,7 +35,7 @@ const COUNT = [72, 150, 256, 280, 300]; // how many lines leave a point, at each
 const MIDDLE = 5200; // what the sum of the distances comes to in the middle of the panel, more or less. More lines or fewer open out from there
 const COIL = 12; // how far the edge winds round a point, with K1 all the way up. At 16 there would be an edge to every line
 const EDGE = 48, GLOW = 150; // how soft the side of a line is, 256 to a line, and how bright the thinnest is, of 255
-const ROWS = [46, 24, 60], LINES = [80, 30, 56]; // how much of a turn there is from one LED to the next, 4096 to one, and how much of a line across it, 1024 to one, with K4 at its low end, in the middle and at its high end
+const ROWS = [[46, 28, 18], [0, 34, 60]], LINES = [[0, 30, 56], [80, 25, 17]]; // the comb, to the side and up and down, with K4 at its low end, in the middle and at its high end: how much of a turn from one LED to the next, 4096 to one, and how much of a line, 1024 to one. It turns the long way round and never gets so loose that the edge has a flat place to leap over
 const MOST = 9 + 2 * TEARS; // and how many points there can be
 const INK = [[0, 31, 10, 14], [50, 69, 25, 31], [110, 111, 71, 66], [170, 132, 149, 154], [220, 183, 218, 223], [255, 247, 254, 254]]; // where each colour stands from dark to light, and the colour
 
@@ -45,14 +45,14 @@ export function setup(params) {
     way: new Int32Array(6), px: new Int32Array(MOST), py: new Int32Array(MOST), sign: new Int32Array(MOST), many: 3, firm: 3, count: 256, coil: 0, odd: 0, rx: 0, ry: 0, lx: 0, ly: 0,
     tear: Array.from({ length: TEARS }, () => ({ x: 0, y: 0, a: 0, r: 0, age: 0, slow: 1, left: 0, held: 0, shut: 0 })),
     rows: Array.from({ length: 6 }, () => new Int32Array(W / 2 + 1)), key: new Uint8Array(N), line: new Uint8Array(N), size: new Int32Array(256), wide: new Int16Array(256), glow: new Int16Array(256), tone: new Uint32Array(256),
-    angle: new Int16Array(1025), near: new Int16Array(1025), far: new Int16Array(FAR + 1), share: new Int32Array(FAR + 1), wave: new Int16Array(256),
+    angle: new Int16Array(OVER + 1), near: new Int16Array(OVER + 1), far: new Int16Array(FAR + 1), share: new Int32Array(FAR + 1), wave: new Int16Array(256),
   };
   for (let i = 0, a = 0; i < 256; i++) {
     while (i > INK[a + 1][0]) a++;
     for (let z = 1; z < 4; z++) s.tone[i] |= (INK[a][z] + div((INK[a + 1][z] - INK[a][z]) * (i - INK[a][0]), INK[a + 1][0] - INK[a][0])) << (8 * z - 8);
   }
   for (let i = 0; i < 256; i++) { const b = i & 127, w = (b * (128 - b)) >> 2; s.wave[i] = i < 128 ? w : -w; } // round once in 256, from -1024 to 1024
-  for (let i = 0; i <= 1024; i++) s.angle[i] = arc(i), s.near[i] = ((log(1048576 + i * i) - 81920) * 904) >> 13;
+  for (let i = 0; i <= OVER; i++) { const n = min(i, 1024); s.angle[i] = arc(n), s.near[i] = ((log(1048576 + n * n) - 81920) * 904) >> 13; }
   for (let i = 1; i <= FAR; i++) s.share[i] = div(1 << 22, i);
   for (let i = 0; i <= FAR; i++) s.far[i] = (log(max(i, 6)) * 904) >> 12; // eight lines leave a point, so 904 for each time it is twice as far, 1024 to a line
   for (let i = 0; i < 6; i++) s.way[i] = deal(s, 65536) << 8;
@@ -73,26 +73,26 @@ function log(v) { // how many times two goes into it, 4096 to one
 }
 
 function tune(s) { // what the knobs stand for
-  const { k } = s, at = min(3, k[1] >> 8), low = max(0, 128 - k[3]), high = max(0, k[3] - 128), over = (z) => 16 * z[1] + div(16 * (z[0] - z[1]) * low, 128) - div(16 * z[1] * high, 128), along = (z) => div(16 * z[2] * high, 128);
+  const { k } = s, at = min(3, k[1] >> 8), low = max(0, 128 - k[3]), high = max(0, k[3] - 128), comb = (z) => 16 * z[1] + div(16 * ((z[0] - z[1]) * low + (z[2] - z[1]) * high), 128);
   s.coil = COIL * k[0], s.odd = 4 * max(0, k[1] - 512), s.count = COUNT[at] + (((COUNT[at + 1] - COUNT[at]) * (k[1] - 256 * at)) >> 8);
-  s.rx = over(ROWS), s.ry = along(ROWS), s.lx = along(LINES), s.ly = -over(LINES); // which way it is combed
+  s.rx = comb(ROWS[0]), s.ry = comb(ROWS[1]), s.lx = comb(LINES[0]), s.ly = -comb(LINES[1]); // which way it is combed
 }
 
 const swing = (s, a) => { const i = (a >> 8) & 255; return s.wave[i] + (((s.wave[(i + 1) & 255] - s.wave[i]) * (a & 255)) >> 8); };
 
 function pair(s, x, y, r, a) { // two points as far from x, y as r, 64 to an LED, one turning each way
-  const c = (r * swing(s, a + 16384)) >> 13, d = (r * swing(s, a)) >> 13;
+  const c = (r * swing(s, a + 16384)) >> 10, d = (r * swing(s, a)) >> 10;
   for (let i = 1; i > -2; i -= 2) s.px[s.many] = x + i * c, s.py[s.many] = y + i * d, s.sign[s.many++] = i;
 }
 
-function place(s, t) { // where the points are
+function place(s, t) { // where the points are, 64 to an LED, or what moves slowly would go in steps
   for (let i = 0; i < 3; i++) {
     const h = HOME[i];
     for (let z = 0; z < 2; z++) s.way[2 * i + z] = (s.way[2 * i + z] + t * PACE[i][z]) & 0xffffff;
-    s.px[i] = 8 * h[0] + ((h[2] * swing(s, s.way[2 * i] >> 8)) >> 7), s.py[i] = 8 * h[1] + ((h[3] * swing(s, s.way[2 * i + 1] >> 8)) >> 7), s.sign[i] = h[4];
+    s.px[i] = 64 * h[0] + ((h[2] * swing(s, s.way[2 * i] >> 8)) >> 4), s.py[i] = 64 * h[1] + ((h[3] * swing(s, s.way[2 * i + 1] >> 8)) >> 4), s.sign[i] = h[4];
   }
   s.many = 3, s.spin = (s.spin + t) & 65535;
-  if (s.k[2] > 0) for (const h of HELD) pair(s, 8 * h[0], 8 * h[1], (h[2] * s.k[2]) >> 2, s.spin * h[3]);
+  if (s.k[2] > 0) for (const h of HELD) pair(s, 64 * h[0], 64 * h[1], (h[2] * s.k[2]) >> 2, s.spin * h[3]);
   s.firm = s.many;
   for (const w of s.tear) if (w.left > 0) { // it opens from nothing and closes to nothing
     const g = div(512 * max(0, w.slow - w.age), w.slow), u = min(1024, w.left >> 1), z = (u * u * (3072 - 2 * u)) >> 20;
@@ -109,7 +109,7 @@ function tear(s, r, slow) { // the next one opens across from the last. Two stay
   if (!w) return;
   if (open > 1) old.shut = 1;
   s.last = (s.last + 52 + deal(s, 25)) & 127;
-  w.x = 8 * (14 + deal(s, 37)), w.y = 8 * (12 + div(s.last * 104, 128)), w.a = deal(s, 65536), w.r = 64 * (r + deal(s, 9)), w.age = 0, w.slow = slow, w.left = OPEN, w.held = SHUT, w.shut = 0;
+  w.x = 64 * (14 + deal(s, 37)), w.y = 64 * (12 + div(s.last * 104, 128)), w.a = deal(s, 65536), w.r = 64 * (r + deal(s, 9)), w.age = 0, w.slow = slow, w.left = OPEN, w.held = SHUT, w.shut = 0;
 }
 
 export function update(dt, input, params) {
@@ -133,24 +133,27 @@ export function update(dt, input, params) {
     if (w.left > 0) busy++;
   }
   if (s.wait <= 0) { s.wait = 1400 + deal(s, 2300); if (++s.n % 3) s.push += (deal(s, 2) ? 1 : -1) * (KICK + deal(s, MORE)); else if (busy < 2) tear(s, 17, 2000); }
-  if (input && input.btnPressed && input.btnPressed[2] && s.rest > REST) s.rest = 0, tear(s, 22, 1400);
+  if (input && input.btnPressed && input.btnPressed[2] && s.rest > REST) s.rest = 0, tear(s, 30, 600);
   const push = div(s.push * t, EASE);
   s.push -= push, s.speed += push - div(s.speed * t, STOP);
   s.turn = (s.turn + (DRIFT + s.speed) * t) & 4194303, s.slide = (s.slide + SLIP * t) & 2097151;
   place(s, t);
 }
 
-function measure(s, y, round, out) { // how far round the points each LED in a row is, 4096 to a turn, and how far out, 1024 to a line. Every other one will do, as neither jumps
+function measure(s, y, round, out) { // how far round the points each LED in a row is, 4096 to a turn, and how far out, 1024 to a line. Every other one will do
   const { px, py, sign, many, firm, angle, near, far, share, rx, ry, lx, ly, coil, count } = s, h = y - 64;
   for (let j = 0, x = 0; x <= W; j++, x += 2) {
     const w = x - 32;
     let a = (s.turn >> 10) + ((w * rx + h * ry) >> 4), b = -MIDDLE;
-    for (let i = 0; i < many; i++) {
-      const u = 8 * x - px[i], v = 8 * y - py[i], p = u < 0 ? -u : u, q = v < 0 ? -v : v, n = p > q ? (q * share[p]) >> 12 : (p * share[q]) >> 12;
+    for (let i = 0, one = 0; i < many; i++) {
+      const u = 64 * x - px[i], v = 64 * y - py[i], p = u < 0 ? -u : u, q = v < 0 ? -v : v, g = max(p, q), f = g & 7, z = g >> 3, n = (min(p, q) * (share[z] + (((share[z + 1] - share[z]) * f) >> 3))) >> 15;
       let c = p > q ? angle[n] : q ? 1024 - angle[n] : 0;
       if (u < 0) c = 2048 - c;
-      a += (v < 0) === (sign[i] > 0) ? -c : c;
-      if (i < firm) { const l = far[max(p, q)] + near[n]; b += sign[i] > 0 ? l : -l; } // a tear breaks the lines off where they are and does not push them
+      if ((v < 0) === (sign[i] > 0)) c = -c;
+      if (i < 3) a += c;
+      else if (i & 1) one = c;
+      else { const d = ((one + c + 2048) & 4095) - 2048; a += (d * (d < 0 ? -d : d)) >> 11; } // how wide a tear looks from here, half a turn right on it. Squared, so a tear is felt close by and does not shove the edges across the panel
+      if (i < firm) { const l = far[z] + (((far[z + 1] - far[z]) * f) >> 3) + near[n]; b += sign[i] > 0 ? l : -l; } // a tear breaks the lines off where they are and does not push them
       if (i === 2) a += (b * coil) >> 10; // the edge winds round the three points and not round what K3 opens
     }
     round[j] = a, out[j] = (s.slide >> 10) + (((b + ((w * lx + h * ly) >> 4)) * count) >> 8);
@@ -160,7 +163,7 @@ function measure(s, y, round, out) { // how far round the points each LED in a r
 function fill(s, y, round, out) { // a row of LEDs, and the ones between
   const { key, line, size, odd } = s;
   for (let x = 0, p = y * W; x < W; x++, p++) {
-    const j = x >> 1, a = x & 1 ? (round[j] + round[j + 1]) >> 1 : round[j], b = x & 1 ? (out[j] + out[j + 1]) >> 1 : out[j];
+    const j = x >> 1, a = x & 1 ? round[j] + ((((round[j + 1] - round[j] + 2048) & 4095) - 2048) >> 1) : round[j], b = x & 1 ? (out[j] + out[j + 1]) >> 1 : out[j];
     key[p] = (a + (b & 1024 ? odd : 0)) >> 4, line[p] = b >> 2, size[key[p]]++;
   }
 }
