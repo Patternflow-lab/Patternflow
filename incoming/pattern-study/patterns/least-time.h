@@ -44,7 +44,7 @@ float placesK = 0.0f, wallsK = 2.0f, leanK = 0.0f, echoK = 0.06f;  // where the 
 static uint16_t way_[N];
 static uint8_t old_[N], both_[129], low_[2 * H], high_[2 * H];
 static uint32_t tone_[256], seed_;
-static int32_t wall_[24], more_[PLACES], k_[4], did_[3], part_, run_, cold_, rest_, from_, last_, gap_, cool_, lean_, walls_;
+static int32_t wall_[36], more_[PLACES], k_[4], did_[3], part_, run_, cold_, rest_, from_, last_, gap_, cool_, lean_, walls_;
 
 static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
 static inline int32_t most(int32_t a, int32_t b) { return a > b ? a : b; }
@@ -58,9 +58,9 @@ static int32_t deal(int32_t n) {  // chance, from 0 to n - 1
   return (int32_t)((((seed_ >> 8) & 65535) * (uint32_t)n) >> 16);
 }
 
-static void put(int32_t x, int32_t y, int32_t dx, int32_t dy, int32_t len, int32_t longer) {  // where a wall starts, which way it goes, and how long it is with the knob at half and at the end
+static void put(int32_t x, int32_t y, int32_t dx, int32_t dy, int32_t half, int32_t end) {  // where a wall starts, which way it goes, and how long it is with the knob at half and at the end
   int32_t* const w = wall_ + 6 * walls_++;
-  w[0] = x, w[1] = y, w[2] = dx, w[3] = dy, w[4] = len, w[5] = longer;
+  w[0] = x, w[1] = y, w[2] = dx, w[3] = dy, w[4] = half, w[5] = end;
 }
 
 static int32_t rim(int32_t e) { return e < 64 ? e : e < 192 ? (e - 64) * W + W - 1 : e < 256 ? N - 1 - (e - 192) : (383 - e) * W; }
@@ -71,39 +71,31 @@ static void stand() {  // new walls, and a new light on its way
   const int32_t f = from_, at = f < W ? f : f >= N - W ? 255 - (f & 63) : f & 63 ? 64 + (f >> 6) : 383 - (f >> 6);  // how far round the rim it is, 384 to a turn
   for (int32_t i = 0; i < PLACES; i++) more_[i] = rim((at + 64 * ROUND[i] + deal(33) + 368) % 384);
   const int32_t kind = deal(3);
-  const int32_t side = f < N / 2 ? 1 : 0, r = (f & 63) < 32 ? 1 : 0, sign = side ? 1 : -1;
-  if (kind == 0) {  // a shelf that leaves a slit at the side away from the light, and one past it with a way round each end
+  const bool side = f < N / 2, r = (f & 63) < 32;
+  const int32_t sign = side ? 1 : -1;
+  if (kind == 0) {  // a shelf that leaves a slit at the side away from the light, and a long way round the other end of it
     const int32_t y = 36 + deal(18);
     const int32_t x = 3 + deal(4);
-    const int32_t z = 74 + deal(14);
-    const int32_t near = side ? y : H - 1 - y, far = side ? z : H - 1 - z, to = r ? -1 : 1;
-    put(r ? W - 1 - x : x, near, to, 0, 36 + deal(8), 64);
-    put(r ? W - 1 : 0, far, to, 0, 0, 34);
-    put(r ? 0 : W - 1, far + 24 * sign, -to, 0, 0, 40);
-  } else if (kind == 1) {  // one that comes from the end the light is at and goes most of the way, and a shelf on either side of it
+    put(r ? W - 1 - x : x, side ? y : H - 1 - y, r ? -1 : 1, 0, 36 + deal(8), 0);
+  } else if (kind == 1) {  // one that comes from the end the light is at and goes most of the way
     const int32_t x = 22 + deal(20);
-    const int32_t len = 60 + deal(24);
-    const int32_t y = 20 + deal(20);
-    put(x, side ? 0 : H - 1, 0, sign, len, 88);
-    put(r ? W - 1 : 0, side ? y : H - 1 - y, r ? -1 : 1, 0, 0, r ? W - 11 - x : x - 10);
-    put(r ? 0 : W - 1, side ? 40 + y : H - 41 - y, r ? 1 : -1, 0, 0, r ? x - 10 : W - 11 - x);
+    put(x, side ? 0 : H - 1, 0, sign, 60 + deal(24), 0);
   } else {  // a corner that shuts the light out on its own side, and it has to go down past the other end of it
     const int32_t x = 20 + deal(24);
     const int32_t y = 30 + deal(20);
-    const int32_t len = 30 + deal(24);
-    const int32_t near = side ? y : H - 1 - y, to = r ? -1 : 1, room = r ? W - 1 - x : x;
-    put(x, near, 0, sign, len, len);
-    put(x, near, to, 0, 50, 50);
-    put(x, near + len * sign, -to, 0, 0, room - 11);
-    put(r ? 0 : W - 1, near + (len + 22) * sign, -to, 0, 0, 40);
+    const int32_t near = side ? y : H - 1 - y;
+    put(x, near, 0, sign, 30 + deal(24), 0);
+    put(x, near, r ? -1 : 1, 0, 50, 0);
   }
+  int32_t x = 12 + deal(6);
+  for (bool top = deal(2); x < W - 8; x += 13 + deal(7), top = !top) put(x, top ? 0 : H - 1, 0, top ? 1 : -1, 0, 100 + deal(16));  // and four or so that stand side by side and leave a way round at the bottom and at the top in turn
 }
 
 static void build(bool up) {  // the walls go up before the ways are worked out, and come down after
-  const int32_t open = least(512, k_[1]), shut = most(0, k_[1] - 512);
+  const int32_t shut = most(0, k_[1] - 512), open = least(k_[1], most(0, 512 - 2 * shut));  // the walls of the first half are gone by three quarters, so that they and the ones that come cannot shut the light in between them
   for (int32_t q = 0; q < 6 * walls_; q += 6) {
     const int32_t* const w = wall_ + q;
-    const int32_t beside = w[3] ? 1 : W, n = ((w[4] * open) >> 9) + (((w[5] - w[4]) * shut) >> 9);
+    const int32_t beside = w[3] ? 1 : W, n = (w[4] * open + w[5] * shut) >> 9;
     for (int32_t i = 0; i < n; i++) {
       const int32_t x = w[0] + w[2] * i, y = w[1] + w[3] * i, p = y * W + x;
       if (x < 0 || x >= W || y < 0 || y >= H) break;
@@ -172,9 +164,10 @@ static void reach() {  // how long the light takes to every LED, 64 to an LED on
   for (int32_t i = 0; i <= PLACES; i++) {  // each goes along its own row first
     const int32_t p = i < PLACES ? more_[i] : from_, y = p >> 6;
     if (way_[p] >= FAR) continue;
-    for (int32_t z = p - 1, v = way_[p] + a; z >= y * W && way_[z] < WALL && way_[z] > v; z--, v += a) way_[z] = (uint16_t)v;
-    for (int32_t z = p + 1, v = way_[p] + a; z < y * W + W && way_[z] < WALL && way_[z] > v; z++, v += a) way_[z] = (uint16_t)v;
-    tell(y, 0, W - 1), tell(y + H, 0, W - 1);
+    int32_t from = p, to = p;
+    for (int32_t v = way_[p] + a; from > y * W && way_[from - 1] < WALL && way_[from - 1] > v; v += a) way_[--from] = (uint16_t)v;
+    for (int32_t v = way_[p] + a; to < y * W + W - 1 && way_[to + 1] < WALL && way_[to + 1] > v; v += a) way_[++to] = (uint16_t)v;
+    tell(y, from & 63, to & 63), tell(y + H, from & 63, to & 63);
   }
   bool more = true;
   for (int32_t round = from_ < N / 2 ? 0 : 1, n = 0; more || n < 2; round++, n++) {  // away from the light and back again until nothing gets any shorter
