@@ -18,7 +18,7 @@
 // Knob 4: which way down is, from the foot of the panel round to its side
 // Tap K2 and the floor is struck in that same frame. The pieces have weight. What K2 and K3 do to the light starts in that same frame too, and the pieces take part of a second to come after
 const W = 64, H = 128, MOST = 10, S = 5, ONE = 1 << 20, TALL = 100; // the panel, the most pieces, the places along a crack where its sides can touch, an LED, and how tall the block is
-const { max, min, imul } = Math;
+const { max, min, imul, fround } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const mix = (h, v) => { h = imul(h ^ v, 2654435761), h ^= h >>> 15, h = imul(h, 1274126177); return (h ^ (h >>> 13)) >>> 0; };
@@ -35,8 +35,8 @@ export function setup(params) {
     load: new Int32Array((MOST + 1) * S), lit: new Int32Array((MOST + 1) * (H + 1)), mid: new Int32Array(MOST * 33), thin: new Int32Array(MOST * 33), hot: new Int32Array(MOST * 33), top: new Int32Array(MOST * (H + 1)), low: new Int32Array(MOST * (H + 1)), from: new Int32Array(MOST), inv: new Int32Array(MOST), bump: new Int32Array(129), tone: new Uint32Array(1024), sin: 0, cos: 4096, sine: new Int32Array(129), cosine: new Int32Array(129),
   };
   for (let i = 0; i <= 128; i++) { // round to the upright in 128, spaced so that the cracks go over the corners of the panel at one pace
-    const a = 2 * i, b = 128 - i, c = 4096 / Math.sqrt(a * a + b * b);
-    s.sine[i] = Math.floor(a * c + 0.5), s.cosine[i] = Math.floor(b * c + 0.5);
+    const a = 2 * i, b = 128 - i, c = fround(4096 / fround(Math.sqrt(a * a + b * b))); // in the panel's own precision
+    s.sine[i] = Math.floor(fround(fround(a * c) + 0.5)), s.cosine[i] = Math.floor(fround(fround(b * c) + 0.5));
     s.bump[i] = div(102400, 400 + i * i) - 6; // 250 in the middle of a beam and nothing at its edge
   }
   for (let i = 0; i < 1024; i++) {
@@ -104,10 +104,10 @@ function crack(s, n) { // which of the cracks go through. A crack more leaves ev
 }
 
 function strike(s) { // the floor jumps at whatever lies on it, more at one side than at the other
-  const side = deal(s, 257), hard = (HARD + deal(s, HARD >> 1)) >> 8;
+  const calm = s.k[1] < 200, side = deal(s, 257), hard = (HARD + deal(s, HARD >> 1)) >> (calm ? 9 : 8);
   s.stroke = 60, s.floor.fill(0);
   s.floor[2] = hard * (150 + side), s.floor[3] = hard * (406 - side);
-  if (s.k[1] < 200) for (let i = 0; i < 2 * s.n; i++) s.go[i] += deal(s, HARD) - (HARD >> 1); // with next to no pull few of them lie on it, and the air takes the blow to the rest
+  if (calm) for (let i = 0; i < 2 * s.n; i++) s.go[i] += (deal(s, HARD) - (HARD >> 1)) >> 1; // with next to no pull few of them lie on it, and the air takes the blow to the rest
 }
 
 function step(s, pull) { // one part in 1500 of a second

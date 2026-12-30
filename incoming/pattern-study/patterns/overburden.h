@@ -104,10 +104,11 @@ static void crack(int32_t n) {  // which of the cracks go through. A crack more 
 }
 
 static void strike() {  // the floor jumps at whatever lies on it, more at one side than at the other
-  const int32_t side = deal(257), hard = (HARD + deal(HARD >> 1)) >> 8;
+  const bool calm = k_[1] < 200;
+  const int32_t side = deal(257), hard = (HARD + deal(HARD >> 1)) >> (calm ? 9 : 8);
   stroke_ = 60, floor_[0] = floor_[1] = 0;
   floor_[2] = hard * (150 + side), floor_[3] = hard * (406 - side);
-  if (k_[1] < 200) for (int32_t i = 0; i < 2 * n_; i++) go_[i] += deal(HARD) - (HARD >> 1);  // with next to no pull few of them lie on it, and the air takes the blow to the rest
+  if (calm) for (int32_t i = 0; i < 2 * n_; i++) go_[i] += (deal(HARD) - (HARD >> 1)) >> 1;  // with next to no pull few of them lie on it, and the air takes the blow to the rest
 }
 
 static void step(int32_t pull) {  // one part in 1500 of a second
@@ -191,7 +192,7 @@ static void spread(int32_t t) {  // from the 5 places to every LED across
   }
 }
 
-static inline uint32_t glow(int32_t j, int32_t o, int32_t q, int32_t up) {  // the light in piece j, up there and q across
+static inline __attribute__((always_inline)) uint32_t glow(int32_t j, int32_t o, int32_t q, int32_t up) {  // the light in piece j, up there and q across
   const int32_t u = clip(((up - from_[j]) * inv_[j]) >> 8, 0, 255), m = 33 * j + (u >> 3), d = q - mid_[m], z = ((d < 0 ? -d : d) * thin_[m]) >> 8;
   return tone_[least((lit_[o] + (((lit_[o + R] - lit_[o]) * u) >> 8) + ((hot_[m] * bump_[z]) >> 3)) >> 4, 1023)];
 }
@@ -297,8 +298,12 @@ void draw() {
       int32_t o = i * R + q;
       if (dc) while (i > 0 && over < top_[o - R]) i--, o -= R;
       while (i < n && over >= top_[o]) i++, o += R;
+      if (i == n) {
+        PFCanvas::setPixel(flat ? x : W - 1 - b, H - 1 - (flat ? b : y), 0, 0, 0);
+        continue;
+      }
       uint32_t col = 0;
-      if (i < n && up - low_[o] >= half && top_[o] - led - up >= half) col = glow(i, o, q, up);  // most of them lie well inside a piece
+      if (i < n && up - low_[o] >= led - half && top_[o] - led - up >= led - half) col = glow(i, o, q, up);  // most of them lie well inside a piece
       else {
         int32_t cov = 0;
         for (int32_t j = i; j < n && j < i + 2 && cov < led; j++, o += R) {
