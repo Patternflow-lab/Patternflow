@@ -19,12 +19,12 @@
 // Round:   791
 // ===============================
 // @matrix 64x128
-// @knobs Crease=0..1, Force=0..4, Panes=-1..1, Gap=-1..1
+// @knobs Crease=0..1, Force=0..4, Ribbon=0..1, Gap=-1..1
 // Buttons: K2 tap kicks it in the frame it is pressed
 //
-// Crease: how a kick bends the sheet. On the left along a parabola, on the right along one straight line
+// Crease: how a kick bends the sheet. On the left along a curve, on the right along one straight line
 // Force:  how hard it is kicked, from hardly at all to where only the middle is left
-// Panes:  how large the panes of the sheet are
+// Ribbon: how far the gaps that run one way have closed. On the right they are gone and the panes are long ribbons
 // Gap:    how much dark there is between them, from a hair to most of it
 
 const W = 64, H = 128, NX = 33, NY = 65, HELD = 6, FAR = 87040; // the panel, a point at every other LED, the kicks it is bent by, and 340 LEDs, 256 to one
@@ -32,7 +32,7 @@ const { max, min, imul, clz32 } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const mix = (h, v) => { h = imul(h ^ v, 2654435761), h ^= h >>> 15, h = imul(h, 1274126177); return (h ^ (h >>> 13)) >>> 0; };
-const LOW = [0, 0, -256, -256], HIGH = [256, 1024, 256, 256]; // the ends of the four knobs, 256 to one
+const LOW = [0, 0, 0, -256], HIGH = [256, 1024, 256, 256]; // the ends of the four knobs, 256 to one
 const GLOW = [[0, 0, 0], [0, 0, 96], [60, 20, 255], [230, 60, 255], [255, 226, 255]]; // from pulled apart to not at all
 const TURNS = [10600, 14200, 18400, 22800, 25200]; // how far round it is from one kick to the next, 65536 to a circle
 
@@ -69,7 +69,7 @@ export function update(dt, input, params) {
   const ms = div(s.part, 1000);
   s.part -= ms * 1000, s.age += ms, s.rest = max(0, s.rest - ms);
   const tap = input && input.btnPressed && input.btnPressed[1] && !s.rest;
-  if (tap) s.rest = 170; // pressed again sooner it does nothing, so it can not be made to flash
+  if (tap) s.rest = 240; // pressed again sooner it does nothing, so it can not be made to flash
   if (tap || s.age >= s.wait) kick(s);
 }
 
@@ -78,12 +78,12 @@ const doublings = (q) => { const l = 31 - clz32(q | 1); return l * 64 + (l > 6 ?
 export function draw(display, params) {
   const s = params.st, { k, px, py, lit, haze, over, wave, ink, at, hit } = s;
   const sine = (a) => { a &= 65535; const i = a >> 6; return wave[i] + (((wave[i + 1] - wave[i]) * (a & 63)) >> 6); };
-  const hard = k[1] < 512 ? 40 + ((k[1] * 27) >> 6) : 256 + (((k[1] - 512) * 56) >> 8), square = (357 * hard) >> 8, line = (2500 * (hard > 256 ? 256 + ((hard - 256) >> 2) : hard)) >> 8, soft = 256 - k[0];
+  const hard = k[1] < 512 ? 40 + ((k[1] * 27) >> 6) : 256 + (((k[1] - 512) * 56) >> 8), square = (357 * hard) >> 8, line = (2500 * (hard > 256 ? 256 + ((hard - 256) >> 2) : hard)) >> 8, soft = 256 - k[0], sharp = (k[0] * (512 - k[0])) >> 8;
   const gone = (min(256, div(s.age * 256, s.wait)) * 160) >> 8; // the oldest kick is let go while the newest waits, five eighths of it. The rest goes when the next one comes
   const co = [], si = [], bend = [], fold = [], push = [];
   for (let i = 0; i < HELD; i++) {
     const w = (hit[i] * (i === HELD - 1 ? 256 - gone : 256)) >> 8;
-    co[i] = sine(at[i] + 16384), si[i] = sine(at[i]), bend[i] = (((square * w) >> 8) * soft) >> 8, fold[i] = (((line * w) >> 8) * k[0]) >> 8, push[i] = (7040 * w) >> 8;
+    co[i] = sine(at[i] + 16384), si[i] = sine(at[i]), bend[i] = (((square * w) >> 8) * soft) >> 8, fold[i] = (((line * w) >> 8) * sharp) >> 8, push[i] = (7040 * w) >> 8;
   }
   for (let y = 0, j = 0; y < NY; y++) for (let x = 0; x < NX; x++, j++) { // where every point was before the kicks, the last one taken back first
     let X = x * 512 - 4096, Y = y * 512 - 21504, stays = 1;
@@ -102,18 +102,19 @@ export function draw(display, params) {
     const q = max(0, doublings((max(last, next) + max(over[x], below)) >> 1) - 512);
     last = next, over[x] = below, haze[j] = q, lit[j] = lit[j] ? clip(1024 - ((q * 759) >> 8), 0, 1024) : 0;
   }
-  const scale = 2048 + k[2] * (k[2] < 0 ? 4 : 9), wide = 45875 - k[3] * (k[3] < 0 ? 69 : 60), lo = (65536 - wide) >> 1, mean = ((wide >> 8) * (wide >> 8)) >> 6; // 65536 to a pane and the gap after it
-  const melt = 1838 - 2 * doublings(scale); // from there on a pane is about as fine as the LEDs, and melts into the gap round it
+  const wide = 45875 - k[3] * (k[3] < 0 ? 69 : 60), across = wide + (((65536 - wide) * k[2]) >> 8), more = 2048 + k[2] * 6; // of 65536 to a pane and the gap after it. One of the two gaps closes, and there are more of the other
+  const lo = (65536 - wide) >> 1, on = (65536 - across) >> 1, mean = ((across >> 8) * (wide >> 8)) >> 6;
+  const melt = 1838 - 2 * doublings(more); // from there on a pane is about as fine as the LEDs, and melts into the gap round it
   for (let y = 0; y < NY - 1; y++) for (let x = 0; x < NX - 1; x++) { // two by two LEDs between four points
     const j = y * NX + x, m = j + NX, l0 = lit[j], l1 = lit[j + 1], l2 = lit[m], l3 = lit[m + 1];
     if (!(l0 | l1 | l2 | l3)) { for (let i = 0; i < 4; i++) display.setPixel(2 * x + (i & 1), 2 * y + (i >> 1), 0, 0, 0); continue; }
     const fine = clip((((haze[j] + haze[j + 1] + haze[m] + haze[m + 1]) >> 2) - melt) * 2, 0, 256);
-    const u0 = (px[j] * scale) >> 8, u1 = (px[j + 1] * scale) >> 8, u2 = (px[m] * scale) >> 8, u3 = (px[m + 1] * scale) >> 8, v0 = (py[j] * scale) >> 8, v1 = (py[j + 1] * scale) >> 8, v2 = (py[m] * scale) >> 8, v3 = (py[m + 1] * scale) >> 8;
+    const u0 = px[j] * 8, u1 = px[j + 1] * 8, u2 = px[m] * 8, u3 = px[m + 1] * 8, v0 = (py[j] * more) >> 8, v1 = (py[j + 1] * more) >> 8, v2 = (py[m] * more) >> 8, v3 = (py[m + 1] * more) >> 8;
     for (let r = 0; r < 2; r++) {
       let n0 = 0, n1 = 0;
       if (fine < 256) for (let q = 0; q < 2; q++) { // four looks for every LED
         const g = 4 * r + 2 * q + 1, ua = u0 * (8 - g) + u2 * g, va = v0 * (8 - g) + v2 * g, ub = u1 * (8 - g) + u3 * g - ua, vb = v1 * (8 - g) + v3 * g - va;
-        for (let f = 1; f < 8; f += 2) if ((((8 * ua + ub * f) >> 6) - lo & 65535) < wide && (((8 * va + vb * f) >> 6) - lo & 65535) < wide) f < 4 ? n0 += 256 : n1 += 256;
+        for (let f = 1; f < 8; f += 2) if ((((8 * ua + ub * f) >> 6) - on & 65535) < across && (((8 * va + vb * f) >> 6) - lo & 65535) < wide) f < 4 ? n0 += 256 : n1 += 256;
       }
       n0 += ((mean - n0) * fine) >> 8, n1 += ((mean - n1) * fine) >> 8;
       const g = 1 + 2 * r, la = l0 * (4 - g) + l2 * g, lb = l1 * (4 - g) + l3 * g, o = ((la * 3 + lb) >> 4) * 3, p = ((la + lb * 3) >> 4) * 3;

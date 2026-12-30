@@ -27,19 +27,19 @@
 
 namespace DynamicAperture {
 const char* NAME = "Dynamic Aperture";
-const char* const KNOB_LABELS[4] = {"Crease", "Force", "Panes", "Gap"};
+const char* const KNOB_LABELS[4] = {"Crease", "Force", "Ribbon", "Gap"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t NX = 33, NY = 65, HELD = 6, FAR_ = 87040;  // a point at every other LED, the kicks it is bent by, and 340 LEDs, 256 to one
-constexpr int32_t LOW_[4] = {0, 0, -256, -256}, HIGH_[4] = {256, 1024, 256, 256};  // the ends of the four knobs, 256 to one
-constexpr float FROM_[4] = {0.0f, 0.0f, -1.0f, -1.0f}, TO_[4] = {1.0f, 4.0f, 1.0f, 1.0f};  // and as the knobs have them
+constexpr int32_t LOW_[4] = {0, 0, 0, -256}, HIGH_[4] = {256, 1024, 256, 256};  // the ends of the four knobs, 256 to one
+constexpr float FROM_[4] = {0.0f, 0.0f, 0.0f, -1.0f}, TO_[4] = {1.0f, 4.0f, 1.0f, 1.0f};  // and as the knobs have them
 constexpr uint8_t GLOW[5][3] = {{0, 0, 0}, {0, 0, 96}, {60, 20, 255}, {230, 60, 255}, {255, 226, 255}};  // from pulled apart to not at all
 constexpr int16_t LIT[4] = {0, 256, 256, 512};  // of an LED, by two of its four looks
 constexpr uint16_t TURNS[5] = {10600, 14200, 18400, 22800, 25200};  // how far round it is from one kick to the next, 65536 to a circle
 
-float creaseK = 0.0f, forceK = 2.0f, panesK = 0.0f, gapK = 0.06f;  // where the Lab opens them
+float creaseK = 0.0f, forceK = 2.0f, ribbonK = 0.0f, gapK = 0.06f;  // where the Lab opens them
 
 static uint8_t ink_[1025][3];
 static int16_t wave_[1025], lit_[2][NX], haze_[2][NX];
@@ -81,7 +81,7 @@ void setup() {
 }
 
 void update(float dt, const InputFrame& input) {
-  float* const knob[4] = {&creaseK, &forceK, &panesK, &gapK};
+  float* const knob[4] = {&creaseK, &forceK, &ribbonK, &gapK};
   for (int i = 0; i < 4; i++) {
     PFParams::apply(input, i, knob[i], FROM_[i], TO_[i], (TO_[i] - FROM_[i]) / 48.0f);
     const int32_t v = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), LOW_[i], HIGH_[i]);
@@ -92,7 +92,7 @@ void update(float dt, const InputFrame& input) {
   const int32_t ms = part_ / 1000;
   part_ -= ms * 1000, age_ += ms, rest_ = most(0, rest_ - ms);
   const bool tap = input.btnPressed[1] && !rest_;
-  if (tap) rest_ = 170;  // pressed again sooner it does nothing, so it can not be made to flash
+  if (tap) rest_ = 240;  // pressed again sooner it does nothing, so it can not be made to flash
   if (tap || age_ >= wait_) kick();
 }
 
@@ -122,8 +122,8 @@ static inline int32_t where(int32_t a, int32_t b, int32_t c, int32_t d, int32_t 
   if ((lo >> 16) != (hi >> 16)) return 2;
   return (hi & 65535) < wide ? 1 : (lo & 65535) >= wide ? 0 : 2;
 }
-static inline uint32_t looks(int32_t a, int32_t b, int32_t c, int32_t d, uint32_t open) {  // which of sixteen looks between the four points are in a pane, the first one in the highest bit
-  const uint32_t down = (uint32_t)(c - a) * 16384u, across = (uint32_t)(b - a) * 16384u, twist = (uint32_t)(d - c - b + a) * 2048u;
+static inline uint32_t looks(int32_t a, int32_t b, int32_t c, int32_t d, int32_t wide) {  // which of sixteen looks between the four points are in a pane, the first one in the highest bit
+  const uint32_t open = (uint32_t)wide << 16, down = (uint32_t)(c - a) * 16384u, across = (uint32_t)(b - a) * 16384u, twist = (uint32_t)(d - c - b + a) * 2048u;
   uint32_t m = 0, row = (uint32_t)a * 65536u + (uint32_t)(c + b - 2 * a) * 8192u + (uint32_t)(d - c - b + a) * 1024u, step = across + twist;
   for (int32_t g = 0; g < 4; g++, row += down + twist, step += 2 * twist) {
     uint32_t u = row;
@@ -133,11 +133,11 @@ static inline uint32_t looks(int32_t a, int32_t b, int32_t c, int32_t d, uint32_
 }
 
 void draw() {
-  const int32_t hard = k_[1] < 512 ? 40 + ((k_[1] * 27) >> 6) : 256 + (((k_[1] - 512) * 56) >> 8), square = (357 * hard) >> 8, line = (2500 * (hard > 256 ? 256 + ((hard - 256) >> 2) : hard)) >> 8, soft = 256 - k_[0];
+  const int32_t hard = k_[1] < 512 ? 40 + ((k_[1] * 27) >> 6) : 256 + (((k_[1] - 512) * 56) >> 8), square = (357 * hard) >> 8, line = (2500 * (hard > 256 ? 256 + ((hard - 256) >> 2) : hard)) >> 8, soft = 256 - k_[0], sharp = (k_[0] * (512 - k_[0])) >> 8;
   const int32_t gone = (least(256, age_ * 256 / wait_) * 160) >> 8;  // the oldest kick is let go while the newest waits, five eighths of it. The rest goes when the next one comes
   for (int32_t i = kept_ ? HELD - 1 : 0; i < HELD; i++) {
     const int32_t w = (hit_[i] * (i == HELD - 1 ? 256 - gone : 256)) >> 8;
-    co_[i] = sine(at_[i] + 16384), si_[i] = sine(at_[i]), bend_[i] = (((square * w) >> 8) * soft) >> 8, fold_[i] = (((line * w) >> 8) * k_[0]) >> 8, push_[i] = (7040 * w) >> 8;
+    co_[i] = sine(at_[i] + 16384), si_[i] = sine(at_[i]), bend_[i] = (((square * w) >> 8) * soft) >> 8, fold_[i] = (((line * w) >> 8) * sharp) >> 8, push_[i] = (7040 * w) >> 8;
   }
   if (!kept_) for (int32_t y = 0, j = 0; y < NY; y++) for (int32_t x = 0; x < NX; x++, j++) {  // where every point was before all the kicks but the oldest, the last one taken back first
     int32_t X = x * 512 - 4096, Y = y * 512 - 21504, i = 0;
@@ -145,9 +145,9 @@ void draw() {
     mx_[j] = X, my_[j] = Y, in_[j] = i == HELD - 1;
   }
   kept_ = true;
-  const int32_t scale = 2048 + k_[2] * (k_[2] < 0 ? 4 : 9), wide = 45875 - k_[3] * (k_[3] < 0 ? 69 : 60), lo = (65536 - wide) >> 1, mean = ((wide >> 8) * (wide >> 8)) >> 6;  // 65536 to a pane and the gap after it
-  const uint32_t open = (uint32_t)wide << 16;
-  const int32_t melt = 1838 - 2 * doublings(scale);  // from there on a pane is about as fine as the LEDs, and melts into the gap round it
+  const int32_t wide = 45875 - k_[3] * (k_[3] < 0 ? 69 : 60), across = wide + (((65536 - wide) * k_[2]) >> 8), more = 2048 + k_[2] * 6;  // of 65536 to a pane and the gap after it. One of the two gaps closes, and there are more of the other
+  const int32_t lo = (65536 - wide) >> 1, on = (65536 - across) >> 1, mean = ((across >> 8) * (wide >> 8)) >> 6;
+  const int32_t melt = 1838 - 2 * doublings(more);  // from there on a pane is about as fine as the LEDs, and melts into the gap round it
   for (int32_t x = 0; x < NX; x++) over_[x] = 0;
   uint8_t stays[3][NX];
   PFCanvas::setFrame(FRAME_W, FRAME_H);
@@ -181,11 +181,11 @@ void draw() {
       if (l0 | l1 | l2 | l3) {
         fine = clip((((hb[x] + hb[x + 1] + hc[x] + hc[x + 1]) >> 2) - melt) * 2, 0, 256);
         if (fine < 256) {
-          const int32_t u0 = ((pb[x] * scale) >> 8) - lo, u1 = ((pb[x + 1] * scale) >> 8) - lo, u2 = ((pc[x] * scale) >> 8) - lo, u3 = ((pc[x + 1] * scale) >> 8) - lo, us = where(u0, u1, u2, u3, wide);
-          if (us) m = us == 1 ? 65535u : looks(u0, u1, u2, u3, open);
+          const int32_t u0 = pb[x] * 8 - on, u1 = pb[x + 1] * 8 - on, u2 = pc[x] * 8 - on, u3 = pc[x + 1] * 8 - on, us = across > 65535 ? 1 : where(u0, u1, u2, u3, across);
+          if (us) m = us == 1 ? 65535u : looks(u0, u1, u2, u3, across);
           if (m) {
-            const int32_t v0 = ((qb[x] * scale) >> 8) - lo, v1 = ((qb[x + 1] * scale) >> 8) - lo, v2 = ((qc[x] * scale) >> 8) - lo, v3 = ((qc[x + 1] * scale) >> 8) - lo, vs = where(v0, v1, v2, v3, wide);
-            if (vs != 1) m = vs ? m & looks(v0, v1, v2, v3, open) : 0;
+            const int32_t v0 = ((qb[x] * more) >> 8) - lo, v1 = ((qb[x + 1] * more) >> 8) - lo, v2 = ((qc[x] * more) >> 8) - lo, v3 = ((qc[x + 1] * more) >> 8) - lo, vs = where(v0, v1, v2, v3, wide);
+            if (vs != 1) m = vs ? m & looks(v0, v1, v2, v3, wide) : 0;
           }
         }
       }
