@@ -112,12 +112,14 @@ export function draw(display, params) {
       A += (((u * m) >> 12) * rings(div(PITCH * q.age, w))) >> 14, B += (((v * m) >> 12) * rings(div(PITCH * q.age, h))) >> 14, C += (((z * m) >> 12) * rings(div(PITCH * 16 * q.age, both))) >> 14;
       alive += (g * power(two, -((div(PITCH * q.age, max(w, h)) * 103) >> 16))) >> 14;
     }
-    A = clip((A * (256 + lean)) >> 8, -24576, 24576), B = clip((B * (256 - lean)) >> 8, -24576, 24576), C = clip(C, -12288, 12288);
-    let fine = 0; // three pitches that go through nothing at once leave the room dark, but not its silent line. So that one is looked for up to 32 times finer
-    while (fine < 5 && max(abs(A), abs(B), abs(C)) << fine < 8192) fine++;
-    const ax = div(((A * mx) >> 8) * (4 << fine), w), ay = div(((B * my) >> 8) * (4 << fine), h), az = (div(((abs(C) * mx) >> 8) * (4 << fine), w) + div(((abs(C) * my) >> 8) * (4 << fine), h)) >> 1;
-    const steep = max(1, (max(root(ax * ax + ay * ay), az) * 201) >> 6), near = div(262144, steep); // how fast it gets louder away from the silent line, and so how many LEDs off that is
-    const weak = (faint[min(64, (2 * max(abs(A), abs(B)) + alive) >> 10)] * thread) >> 8;
+    A = clip((A * (256 + lean)) >> 8, -24576, 24576), B = clip((B * (256 - lean)) >> 8, -24576, 24576);
+    const loud = max(abs(A), abs(B));
+    C = clip(C, -((loud * 7) >> 3), (loud * 7) >> 3); // louder than both the others it would lay a cross in the room in place of one line
+    let fine = 0; // pitches that go through nothing at once leave the room dark, but not its silent line. So that one is looked for up to 32 times finer
+    while (fine < 5 && loud << fine < 8192) fine++;
+    const ax = div(((A * mx) >> 8) * (4 << fine), w), ay = div(((B * my) >> 8) * (4 << fine), h);
+    const steep = max(1, (root(ax * ax + ay * ay) * 201) >> 6), near = div(262144, steep); // how fast it gets louder away from the silent line, and so how many LEDs off that is
+    const weak = (faint[min(64, (2 * loud + alive) >> 10)] * thread) >> 8;
     for (let i = 0; i < w; i++) cx[i] = sine(16384 + div(((2 * i + 1) * mx) << 6, w));
     for (let j = 0; j < h; j++) {
       const cy = sine(16384 + div(((2 * j + 1) * my) << 6, h)), p = A + ((C * cy) >> 14), o = B * cy;

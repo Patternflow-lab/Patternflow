@@ -175,12 +175,14 @@ void draw() {
       A += (((u * m) >> 12) * rings(PITCH * q.age / w)) >> 14, B += (((v * m) >> 12) * rings(PITCH * q.age / h)) >> 14, C += (((z * m) >> 12) * rings(PITCH * 16 * q.age / both)) >> 14;
       alive += (g * power(-((PITCH * q.age / most(w, h) * 103) >> 16))) >> 14;
     }
-    A = clip((A * (256 + lean)) >> 8, -24576, 24576), B = clip((B * (256 - lean)) >> 8, -24576, 24576), C = clip(C, -12288, 12288);
-    int32_t fine = 0;  // three pitches that go through nothing at once leave the room dark, but not its silent line. So that one is looked for up to 32 times finer
-    while (fine < 5 && most(most(size(A), size(B)), size(C)) << fine < 8192) fine++;
-    const int32_t ax = ((A * mx) >> 8) * (4 << fine) / w, ay = ((B * my) >> 8) * (4 << fine) / h, az = (((size(C) * mx) >> 8) * (4 << fine) / w + ((size(C) * my) >> 8) * (4 << fine) / h) >> 1;
-    const int32_t steep = most(1, (most(root(ax * ax + ay * ay), az) * 201) >> 6), near = 262144 / steep;  // how fast it gets louder away from the silent line, and so how many LEDs off that is
-    const int32_t weak = (faint_[least(64, (2 * most(size(A), size(B)) + alive) >> 10)] * thread) >> 8;
+    A = clip((A * (256 + lean)) >> 8, -24576, 24576), B = clip((B * (256 - lean)) >> 8, -24576, 24576);
+    const int32_t loud = most(size(A), size(B));
+    C = clip(C, -((loud * 7) >> 3), (loud * 7) >> 3);  // louder than both the others it would lay a cross in the room in place of one line
+    int32_t fine = 0;  // pitches that go through nothing at once leave the room dark, but not its silent line. So that one is looked for up to 32 times finer
+    while (fine < 5 && loud << fine < 8192) fine++;
+    const int32_t ax = ((A * mx) >> 8) * (4 << fine) / w, ay = ((B * my) >> 8) * (4 << fine) / h;
+    const int32_t steep = most(1, (root(ax * ax + ay * ay) * 201) >> 6), near = 262144 / steep;  // how fast it gets louder away from the silent line, and so how many LEDs off that is
+    const int32_t weak = (faint_[least(64, (2 * loud + alive) >> 10)] * thread) >> 8;
     for (int32_t i = 0; i < w; i++) cx_[i] = sine(16384 + (((2 * i + 1) * mx) << 6) / w);
     for (int32_t j = 0; j < h; j++) {
       const int32_t cy = sine(16384 + (((2 * j + 1) * my) << 6) / h), p = A + ((C * cy) >> 14), o = B * cy;
