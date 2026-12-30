@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Yield Point
 // Family:  yield
-// Idea:    A slab carries a steady load and holds. Nothing on the panel moves but the light, which gets stronger and stronger. Then one small spot gives way. What it carried is thrown on everything round it, and the whole panel is drawn anew in one frame. Ahead of the spot and behind it the slab is pulled, and that is one color. On both sides it is pressed, and that is the other. It is white hot at the spot, deep farther out, and black where nothing changed. All of these wedges come to a point in the spot that gave. One to four more give way in a line from it, a step apart, and then the slab holds again
+// Idea:    A slab carries a steady load and holds. Nothing on the panel moves but the light, which gets stronger and stronger. Then one small spot gives way. What it carried is thrown on everything round it, and the whole panel is drawn anew in one frame. Ahead of the spot and behind it the slab is pulled, and that is one color. On both sides it is pressed, and that is the other. It is white hot at the spot, deep farther out, and black where nothing changed. All of these wedges come to a point in the spot that gave. Up to three more give way in a line from it, a step apart, and then the slab holds again
 // Author:  patternflow-lab
 // Date:    2026-12-30
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -88,13 +88,13 @@ function force(s, i) { // how hard one of the slips still pulls and presses, by 
   for (let n = s.after[i]; n; n--) f = (f * keep) >> 8;
   const weak = max((s.k[2] * 60) >> 8, max((turned(s.k) * 220) >> 9, (s.k[3] * 30) >> 8)); // the more wedges and the more they bend and lean, the less the weak ones count, or there would be nothing but splinters
   f -= clip(f, -weak, weak);
-  f = clip(f + ((f * ((s.k[2] * s.k[2]) >> 8)) >> 7), -527, 527); // and the more wedges, the closer the weak ones come to the strong
+  f = clip(f + ((f * ((s.k[2] * s.k[2] * (256 - max(0, c))) >> 16)) >> 7), -527, 527); // and the more wedges, the closer the weak ones come to the strong, unless they are even already
   return f > -6 && f < 6 ? 0 : f; // and what is left of the oldest can not be seen
 }
 function spread(s) { // what one slip does to the places round it, as far as any of them has to reach
   const { kernel, sin, k, over, arm, pw, cw, sw } = s;
   const bent = turned(k), tilt = k[3] - 15, late = (k[2] * k[2]) >> 8, e = 3246 - ((bent * 2100) >> 9) + min(3072, late * 10 + div(tilt * 2800, 241) + max(0, k[0]) * 12), wide = power(-e), long = power(e); // half the log of how much farther it reaches along the grain than across
-  const th = 11300 + div(tilt * 12800, 241), c = wave(sin, th + 16384), q = wave(sin, th);
+  const th = 11300 + div(tilt * (12800 - late * 18), 241), c = wave(sin, th + 16384), q = wave(sin, th); // the thinner the rays, the less they turn, or they would sweep over an LED too often
   const uc = (c * wide) >> 12, uq = (q * wide) >> 12, vc = (c * long) >> 12, vq = (q * long) >> 12;
   const fall = 1300 - div(tilt * 600, 241) - k[2] * 3 + (k[0] < 0 ? k[0] : k[0] * 4), pivot = 69000 + tilt * 80 + k[2] * 170 + bent * 50, wound = div(bent * (512 - k[2]), 512); // half the power it falls off with, 4096 to one, how far out it is one, and how much it winds
   const blunt = max(wide, long) >> 4, core = 60 + ((blunt * blunt * 60) >> 16);

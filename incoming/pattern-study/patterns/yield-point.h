@@ -135,13 +135,13 @@ static int32_t force(int32_t i) {  // how hard one of the slips still pulls and 
   for (int32_t n = after_[i]; n; n--) f = (f * keep) >> 8;
   const int32_t weak = most((k_[2] * 60) >> 8, most((turned() * 220) >> 9, (k_[3] * 30) >> 8));  // the more wedges and the more they bend and lean, the less the weak ones count, or there would be nothing but splinters
   f -= clip(f, -weak, weak);
-  f = clip(f + ((f * ((k_[2] * k_[2]) >> 8)) >> 7), -527, 527);  // and the more wedges, the closer the weak ones come to the strong
+  f = clip(f + ((f * ((k_[2] * k_[2] * (256 - most(0, c))) >> 16)) >> 7), -527, 527);  // and the more wedges, the closer the weak ones come to the strong, unless they are even already
   return f > -6 && f < 6 ? 0 : f;  // and what is left of the oldest can not be seen
 }
 
 static void spread() {  // what one slip does to the places round it, as far as any of them has to reach
   const int32_t bent = turned(), tilt = k_[3] - 15, late = (k_[2] * k_[2]) >> 8, e = 3246 - ((bent * 2100) >> 9) + least(3072, late * 10 + (tilt * 2800) / 241 + most(0, k_[0]) * 12), wide = power(-e), along = power(e);  // half the log of how much farther it reaches along the grain than across
-  const int32_t th = 11300 + tilt * 12800 / 241, c = wave(th + 16384), q = wave(th);
+  const int32_t th = 11300 + tilt * (12800 - late * 18) / 241, c = wave(th + 16384), q = wave(th);  // the thinner the rays, the less they turn, or they would sweep over an LED too often
   const int32_t uc = (c * wide) >> 12, uq = (q * wide) >> 12, vc = (c * along) >> 12, vq = (q * along) >> 12;
   const int32_t fall = 1300 - tilt * 600 / 241 - k_[2] * 3 + (k_[0] < 0 ? k_[0] : k_[0] * 4), pivot = 69000 + tilt * 80 + k_[2] * 170 + bent * 50, wound = bent * (512 - k_[2]) / 512;  // half the power it falls off with, 4096 to one, how far out it is one, and how much it winds
   const int32_t blunt = most(wide, along) >> 4, core = 60 + ((blunt * blunt * 60) >> 16);
