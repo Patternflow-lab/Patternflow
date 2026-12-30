@@ -86,7 +86,7 @@ function force(s, i) { // how hard one of the slips still pulls and presses, by 
   const c = s.k[0], back = ((256 + c) * (512 - c)) >> 9, keep = c < 0 ? (108 * back) >> 8 : 108 + ((c * 132) >> 8);
   let f = (s.a[i] * (s.first[i] ? 256 - ((c * (c < 0 ? 80 : 190)) >> 8) : min(256, back))) >> 8;
   for (let n = s.after[i]; n; n--) f = (f * keep) >> 8;
-  const weak = max((s.k[2] * 60) >> 8, max((turned(s.k) * 220) >> 9, (s.k[3] * 30) >> 8)); // the more wedges and the more they bend and lean, the less the weak ones count, or there would be nothing but splinters
+  const weak = (max((s.k[2] * 60) >> 8, (turned(s.k) * 220) >> 9, (s.k[3] * 30) >> 8) * (256 - ((max(0, c) * 190) >> 8))) >> 8; // the more wedges and the more they bend and lean, the less the weak ones count, or there would be nothing but splinters. Where all of them share the load they are all weak, and then it takes less off
   f -= clip(f, -weak, weak);
   f = clip(f + ((f * ((s.k[2] * s.k[2] * (256 - max(0, c))) >> 16)) >> 7), -527, 527); // and the more wedges, the closer the weak ones come to the strong, unless they are even already
   return f > -6 && f < 6 ? 0 : f; // and what is left of the oldest can not be seen
@@ -96,7 +96,7 @@ function spread(s) { // what one slip does to the places round it, as far as any
   const bent = turned(k), tilt = k[3] - 15, late = (k[2] * k[2]) >> 8, e = 3246 - ((bent * 2100) >> 9) + min(3072, late * 10 + div(tilt * 2800, 241) + max(0, k[0]) * 12), wide = power(-e), long = power(e); // half the log of how much farther it reaches along the grain than across
   const th = 11300 + div(tilt * (12800 - late * 18), 241), c = wave(sin, th + 16384), q = wave(sin, th); // the thinner the rays, the less they turn, or they would sweep over an LED too often
   const uc = (c * wide) >> 12, uq = (q * wide) >> 12, vc = (c * long) >> 12, vq = (q * long) >> 12;
-  const fall = 1300 - div(tilt * 600, 241) - k[2] * 3 + (k[0] < 0 ? k[0] : k[0] * 4), pivot = 69000 + tilt * 80 + k[2] * 170 + bent * 50, wound = div(bent * (512 - k[2]), 512); // half the power it falls off with, 4096 to one, how far out it is one, and how much it winds
+  const fall = max(530, 1300 - div(tilt * 600, 241) - k[2] * 3 + min(0, k[0])) + max(0, k[0]) * 4, pivot = 69000 + ((max(tilt * 80, k[2] * 170, bent * 50) * (512 - max(0, k[0]))) >> 9), wound = div(bent * (512 - k[2] - div(k[2] * tilt, 482)), 512); // half the power it falls off with, 4096 to one, how far out it is one, and how much it winds. With several knobs up only the largest of them counts, or the panel would go white, or dark when it stops falling off
   const blunt = max(wide, long) >> 4, core = 60 + ((blunt * blunt * 60) >> 16);
   const arms = k[2] * 2, part = arms & 255, two = arms < 256 ? 256 - part : 0, four = arms < 256 ? part : arms < 512 ? 256 - part : 0, six = arms < 256 ? 0 : arms < 512 ? part : 256;
   for (let i = 0; i < 1027; i++) { // from the cosine of twice the angle, that of four times and six times
