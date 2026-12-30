@@ -15,7 +15,7 @@
 // Knob 1: how many spots share the load. It opens in the middle, at 0, where the last few still show. To the left the older ones fade and then the followers, until the last strong one is alone and four wide wedges hold the whole panel. To the right all twelve carry the same, each in longer and thinner blades, until the panel is cut into slanted shards
 // Knob 2: how far the wedges are unbent. It opens all the way to the right, at 2, where they are straight. To the left they bend on their way out, more with every doubling of the distance, and the small spots fade, until the last strong one rolls over the whole panel like a single wave
 // Knob 3: how many wedges a spot throws out. All the way to the left, where it opens, there is a pair of each color. To the right each wedge splits, and there are four of each in the middle and six at the end, gathered along the grain. The small spots fade on the way, until the last strong one throws its rays over the whole panel
-// Knob 4: how the grain lies. It opens at 0.06, all the way to the left, where it runs steeply down to the right. To the right all of it leans over and draws out, lies flat across the panel two thirds of the way, and at the end it climbs to the right in long thin blades
+// Knob 4: how the grain lies, and whether a spot pulls along it or slides along it. It opens at 0.06, all the way to the left, where the grain runs steeply down to the right and every wedge is a single color. To the right the grain stands up, is upright two fifths of the way and leans over to the other side, and a cut opens along the middle of the wedges, until each is a long blade with blue on one side of a thin black line and lime on the other
 //
 // Everything after this line is whole numbers, and firmware does the same sums. No knob has to wait. The spots keep their places, and what they do to the slab is worked out anew in the frame a knob moves.
 const W = 64, H = 128, ALL = W * H, SLIPS = 12; // the panel, and how many slips it remembers
@@ -86,16 +86,16 @@ function force(s, i) { // how hard one of the slips still pulls and presses, by 
   const c = s.k[0], back = ((256 + c) * (512 - c)) >> 9, keep = c < 0 ? (108 * back) >> 8 : 108 + ((c * 132) >> 8);
   let f = (s.a[i] * (s.first[i] ? 256 - ((c * (c < 0 ? 80 : 190)) >> 8) : min(256, back))) >> 8;
   for (let n = s.after[i]; n; n--) f = (f * keep) >> 8;
-  const weak = max((s.k[2] * 160) >> 8, (turned(s.k) * 220) >> 9); // the more wedges and the more they bend, the less the weak ones count, or there would be nothing but splinters
+  const weak = max((s.k[2] * 160) >> 8, max((turned(s.k) * 220) >> 9, (s.k[3] * 30) >> 8)); // the more wedges and the more they bend and lean, the less the weak ones count, or there would be nothing but splinters
   f -= clip(f, -weak, weak);
   return f > -6 && f < 6 ? 0 : f; // and what is left of the oldest can not be seen
 }
 function spread(s) { // what one slip does to the places round it, as far as any of them has to reach
   const { kernel, sin, k, over, arm, pw, cw, sw } = s;
-  const bent = turned(k), e = 3246 - ((bent * 2100) >> 9) + min(3072, k[2] * 10 + div((k[3] - 15) * 2500, 241) + max(0, k[0]) * 12), wide = power(-e), long = power(e); // half the log of how much farther it reaches along the grain than across
-  const th = 11300 - div((k[3] - 15) * 16400, 241), c = wave(sin, th + 16384), q = wave(sin, th);
+  const bent = turned(k), tilt = k[3] - 15, e = 3246 - ((bent * 2100) >> 9) + min(3072, k[2] * 10 + div(tilt * 2800, 241) + max(0, k[0]) * 12), wide = power(-e), long = power(e); // half the log of how much farther it reaches along the grain than across
+  const th = 11300 + div(tilt * 12800, 241), c = wave(sin, th + 16384), q = wave(sin, th);
   const uc = (c * wide) >> 12, uq = (q * wide) >> 12, vc = (c * long) >> 12, vq = (q * long) >> 12;
-  const fall = 1300 - k[2] * 3 + (k[0] < 0 ? k[0] : k[0] * 4), pivot = 69000 + k[2] * 150 + bent * 50, wound = div(bent * (512 - k[2]), 512); // half the power it falls off with, 4096 to one, how far out it is one, and how much it winds
+  const fall = 1300 - div(tilt * 600, 241) - k[2] * 3 + (k[0] < 0 ? k[0] : k[0] * 4), pivot = 69000 + tilt * 80 + k[2] * 150 + bent * 50, wound = div(bent * (512 - k[2]), 512); // half the power it falls off with, 4096 to one, how far out it is one, and how much it winds
   const blunt = max(wide, long) >> 4, core = 60 + ((blunt * blunt * 60) >> 16);
   const arms = k[2] * 2, part = arms & 255, two = arms < 256 ? 256 - part : 0, four = arms < 256 ? part : arms < 512 ? 256 - part : 0, six = arms < 256 ? 0 : arms < 512 ? part : 256;
   for (let i = 0; i < 1027; i++) { // from the cosine of twice the angle, that of four times and six times
@@ -103,7 +103,7 @@ function spread(s) { // what one slip does to the places round it, as far as any
     arm[i] = (t * two + (t2 * 2 - 4096) * four + ((t * (t2 * 4 - 12288)) >> 12) * six) >> 8;
   }
   for (let i = 160; i < 800; i++) { // 32 to a doubling of the square of the distance, as far as it goes on the panel
-    const g = ((i - 256) * 300 * wound) >> 9;
+    const g = (((i - 256) * 300 * wound) >> 9) + div(tilt * 16384, 241);
     pw[i] = min(32767, power(((pivot - i * 128) * fall) >> 12)), cw[i] = wave(sin, g + 16384) >> 4, sw[i] = wave(sin, g) >> 4;
   }
   let rows = 0, from = 63;
