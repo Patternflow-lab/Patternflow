@@ -90,7 +90,7 @@ void setup() {
   for (int32_t i = 0; i <= 2048; i++) sq_[i] = (uint16_t)root(i * 524288);  // a square root, 512 to one going in and 16384 to one coming out
   for (int32_t i = 0; i <= 256; i++) near_[i] = (uint16_t)(524288 / most(32, i));  // how much larger it is drawn the farther it is from the lamp
   for (int32_t a = 0; a < 64; a++) for (int32_t b = 0; b < 26; b++) aim_[a * 26 + b] = (uint8_t)(16 + (2 * a - 63) * 16 / (size(2 * a - 63) + 2 * b + 1));  // how steeply light goes across a rod, out of how far it goes along the side and away from it
-  for (int32_t a = 0; a < 32; a++) for (int32_t b = 0; b < 32; b++) {  // light comes in at a side this steeply and at this place: which side it meets next, where on it, and how far that was, 64 to a side
+  for (int32_t a = 0; a < 32; a++) for (int32_t b = 0; b < 32; b++) {  // light comes in at a side this steeply and at this place: which side it meets next, and where on it at what distance, 64 to a side
     const int32_t kt = 2 * a - 31, kn = 32 - size(kt), at = (2 * b - 31) * 64;
     int32_t best = 1 << 20, side = 3;
     for (int32_t j = 1; j < 6; j++) {

@@ -44,7 +44,7 @@ export function setup(params) {
   for (let i = 0; i <= 2048; i++) s.sq[i] = root(i * 524288); // a square root, 512 to one going in and 16384 to one coming out
   for (let i = 0; i <= 256; i++) s.near[i] = div(524288, max(32, i)); // how much larger it is drawn the farther it is from the lamp
   for (let a = 0; a < 64; a++) for (let b = 0; b < 26; b++) s.aim[a * 26 + b] = 16 + div((2 * a - 63) * 16, abs(2 * a - 63) + 2 * b + 1); // how steeply light goes across a rod, out of how far it goes along the side and away from it
-  for (let a = 0; a < 32; a++) for (let b = 0; b < 32; b++) { // light comes in at a side this steeply and at this place: which side it meets next, where on it, and how far that was, 64 to a side
+  for (let a = 0; a < 32; a++) for (let b = 0; b < 32; b++) { // light comes in at a side this steeply and at this place: which side it meets next, and where on it at what distance, 64 to a side
     const kt = 2 * a - 31, kn = 32 - abs(kt), at = (2 * b - 31) * 64;
     let best = 1 << 20, side = 3;
     for (let j = 1; j < 6; j++) { const v = kt * SIN[j] - kn * COS[j]; if (v > 0) { const d = div(3547 * 4096 - 3547 * COS[j] - at * SIN[j], v); if (d < best) best = d, side = j; } }
