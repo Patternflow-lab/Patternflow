@@ -29,7 +29,7 @@ const HOME = [[22, 36, 18, 28, 1], [42, 92, 18, 28, 1], [78, 62, 14, 50, -1]]; /
 const PACE = [[83, 67], [59, 73], [61, 47]]; // how fast, 65536 to a round for each 1024th of a second
 const DRIFT = 210, KICK = 1700, MORE = 1100, EASE = 400, STOP = 1050; // how fast the lines thicken and break off, 4096 to a turn, what a swing adds, how long it takes to gather and how long to die away
 const SLIP = 90; // how fast the lines go sideways, 1024 to the next one, in a second
-const BORN = 12288; // how far up K3 a tear counts in full, 65536 to one. While it is smaller than a few LEDs a whole turn would come out as loose dots
+const BORN = 8192, SLIT = 4; // how far up K3 a tear counts in full, 65536 to one, and how far it is already open when it begins to. A whole turn inside fewer LEDs would come out as loose dots
 const HELD = [[17, 20, 17, 1], [47, 66, 20, -1], [18, 106, 18, 1]]; // the tears K3 pulls open: where, how far, and how fast each turns
 const THROW = 8000, OWN = 4000, GATHER = 60, FADE = 300, REST = 350; // how far a tap throws a point along its way, 65536 to a round, and how far one goes by itself, how long the throw takes to gather, how long to die away, and how soon after a tap the next one counts
 const GLIDE = 41; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
@@ -95,7 +95,7 @@ function place(s, t) { // where the points are, 64 to an LED, or what moves slow
     s.px[i] = 64 * h[0] + ((h[2] * swing(s, s.way[2 * i] >> 8)) >> 4), s.py[i] = 64 * h[1] + ((h[3] * swing(s, s.way[2 * i + 1] >> 8)) >> 4), s.sign[i] = h[4];
   }
   s.many = 3, s.spin = (s.spin + t) & 65535;
-  if (s.k[2] > 0) for (const h of HELD) pair(s, 64 * h[0], 64 * h[1], (h[2] * s.k[2]) >> 10, s.spin * h[3]);
+  if (s.k[2] > 0) for (const h of HELD) pair(s, 64 * h[0], 64 * h[1], 64 * SLIT + (((h[2] - SLIT) * s.k[2]) >> 10), s.spin * h[3]);
 }
 
 function toss(s, far) { // throws the point that has the most way before it, and not the one thrown last
