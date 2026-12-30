@@ -30,7 +30,7 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W = FRAME_W, H = FRAME_H, SHEAVES = 224, LONG = 28, SHORT = 4;  // the panel, how many rods are asked in a frame, and how many frames make one picture while nothing is touched and while a knob turns
+constexpr int32_t W = FRAME_W, H = FRAME_H, SHEAVES = 224, LONG = 28, SHORT = 4;  // the panel, how many rods are asked in a frame, and how many frames make one picture while nothing is touched and right after a jump
 constexpr int32_t LIGHT = 255, SCALE = 54, ASIDE = 18, L = 90;  // light of one rod, how large it is all drawn, and how long a rod is, 64 to a side
 constexpr int32_t LOW_[4] = {-256, 0, 0, 0}, HIGH_[4] = {256, 512, 256, 256};  // the ends of the four knobs, 256 to one
 constexpr float FROM_[4] = {-1.0f, 0.0f, 0.0f, 0.0f}, TO_[4] = {1.0f, 2.0f, 1.0f, 1.0f};  // and as the knobs have them
@@ -122,7 +122,11 @@ void update(float dt, const InputFrame& input) {
   for (int32_t i = 0; i < 4; i++) {
     PFParams::apply(input, i, knob[i], FROM_[i], TO_[i], (TO_[i] - FROM_[i]) / 48.0f);
     const int32_t v = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), LOW_[i], HIGH_[i]);
-    if (v != k_[i]) k_[i] = v, kept_ = least(kept_, SHORT), hold_ = 7;
+    if (v == k_[i]) continue;
+    // A slow hand keeps enough light to see by, a quick one lets go of all of it.
+    const int32_t dv = v - k_[i], far = (dv < 0 ? -dv : dv) * 64 / (HIGH_[i] - LOW_[i]), some = 12 - 2 * far;
+    k_[i] = v, kept_ = least(kept_, some > SHORT ? some : SHORT);
+    if (far > 3) hold_ = 7;
   }
   part_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000) * 16;
   const int32_t t = part_ / 15625;  // 1024 to a second

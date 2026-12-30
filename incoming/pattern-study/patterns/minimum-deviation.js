@@ -17,7 +17,7 @@
 // Knob 3: whether a rod may turn about itself. Held with one side down they fold the blade
 // Knob 4: how far apart the glass bends the colours. One white blade parts into eight
 // Tap K1 and a gust takes the rods. They swing, and come to rest leaning another way
-const W = 64, H = 128, SHEAVES = 224, LONG = 28, SHORT = 4; // the panel, how many rods are asked in a frame, and how many frames make one picture while nothing is touched and while a knob turns
+const W = 64, H = 128, SHEAVES = 224, LONG = 28, SHORT = 4; // the panel, how many rods are asked in a frame, and how many frames make one picture while nothing is touched and right after a jump
 const LIGHT = 255, SCALE = 54, ASIDE = 18; // light of one rod, and how large it is all drawn
 const { max, min, abs, imul } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -66,7 +66,10 @@ function gust(s) { // the rods all swing over to one side and lie another way wh
 export function update(dt, input, params) {
   if (!params.st) setup(params);
   const s = params.st, knobs = (input && input.knobValues) || [0, 2, 0, 0.06];
-  for (let i = 0; i < 4; i++) { const v = clip(Math.floor(knobs[i] * 256 + 0.5), LOW[i], HIGH[i]); if (v !== s.k[i]) s.k[i] = v, s.kept = min(s.kept, SHORT), s.hold = 7; }
+  for (let i = 0; i < 4; i++) { const v = clip(Math.floor(knobs[i] * 256 + 0.5), LOW[i], HIGH[i]); if (v === s.k[i]) continue;
+    const far = div(abs(v - s.k[i]) * 64, HIGH[i] - LOW[i]); // a slow hand keeps enough light to see by, a quick one lets go of all of it
+    s.k[i] = v, s.kept = min(s.kept, max(SHORT, 12 - 2 * far)), s.hold = far > 3 ? 7 : s.hold;
+  }
   s.part += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000) * 16;
   const t = div(s.part, 15625); // 1024 to a second
   s.part -= t * 15625, s.since += t, s.turn -= s.way * (t >> 1), s.round = (s.round + t) & 262143;
