@@ -30,7 +30,7 @@ const DRIFT = 210, KICK = 2000, MORE = 1400, EASE = 400, STOP = 900; // how fast
 const SLIP = 90; // how fast the lines go sideways, 1024 to the next one, in a second
 const HELD = [[17, 20, 17, 1], [47, 66, 20, -1], [18, 106, 18, 1]]; // the tears K3 pulls open: where, how far, and how fast each turns
 const TEARS = 4, OPEN = 5600, REST = 350, SHUT = 680; // how many tears a tap can have open, how long one is, how soon after a tap the next one counts, and how long a tear sent away takes to close
-const GLIDE = 200; // how long the picture takes from one step of a knob to the next, 1024 to a second. It sets off in the frame the knob moves
+const GLIDE = 41; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 const COUNT = [72, 150, 256, 280, 300]; // how many lines leave a point, at each whole turn of K2, 32 to one
 const MIDDLE = 5200; // what the sum of the distances comes to in the middle of the panel, more or less. More lines or fewer open out from there
 const COIL = 12; // how far the edge winds round a point, with K1 all the way up. At 16 there would be an edge to every line
@@ -41,7 +41,7 @@ const INK = [[0, 31, 10, 14], [50, 69, 25, 31], [110, 111, 71, 66], [170, 132, 1
 
 export function setup(params) {
   const s = params.st = {
-    k: Int32Array.of(0, 512, 0, 15), now: new Int32Array(4), to: new Int32Array(4).fill(999999), left: new Int32Array(4), seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, turn: 0, slide: 0, speed: 0, push: 0, wait: 1500, n: 0, rest: 999, last: 0, spin: 0,
+    k: Int32Array.of(0, 512, 0, 15), now: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, turn: 0, slide: 0, speed: 0, push: 0, wait: 1500, n: 0, rest: 999, last: 0, spin: 0,
     way: new Int32Array(6), px: new Int32Array(MOST), py: new Int32Array(MOST), sign: new Int32Array(MOST), many: 3, firm: 3, count: 256, coil: 0, odd: 0, rx: 0, ry: 0, lx: 0, ly: 0,
     tear: Array.from({ length: TEARS }, () => ({ x: 0, y: 0, a: 0, r: 0, age: 0, slow: 1, left: 0, held: 0, shut: 0 })),
     rows: Array.from({ length: 6 }, () => new Int32Array(W / 2 + 1)), key: new Uint8Array(N), line: new Uint8Array(N), size: new Int32Array(256), wide: new Int16Array(256), glow: new Int16Array(256), tone: new Uint32Array(256),
@@ -114,18 +114,17 @@ function tear(s, r, slow) { // the next one opens across from the last. Two stay
 
 export function update(dt, input, params) {
   if (!params.st) setup(params);
-  const s = params.st, { k, now, to, left } = s, knobs = (input && input.knobValues) || [0, 2, 0, 0.06];
+  const s = params.st, { k, now } = s, knobs = (input && input.knobValues) || [0, 2, 0, 0.06];
   s.part += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000) * 16;
   const t = div(s.part, 15625); // 1024 to a second, however long the frames are
   s.part -= t * 15625, s.rest = min(999, s.rest + t), s.wait -= t;
-  let moved = false;
+  let moved = !s.on;
   for (let i = 0; i < 4; i++) {
-    const v = 16 * clip(Math.floor(knobs[i] * 256 + 0.5), LOW[i], HIGH[i]);
-    if (to[i] === 999999) now[i] = v, moved = true; // as the knobs stand when it starts
-    if (v !== to[i]) to[i] = v, left[i] = GLIDE;
-    if (now[i] !== v) { const u = min(t, left[i]); now[i] += div((v - now[i]) * u, left[i]), left[i] -= u, moved = true; }
-    k[i] = now[i] >> 4;
+    const to = 256 * clip(Math.floor(knobs[i] * 256 + 0.5), LOW[i], HIGH[i]), d = to - now[i];
+    if (d) now[i] = !s.on || (d > -128 && d < 128) ? to : now[i] + div(d * t, t + GLIDE), moved = true; // as the knobs stand when it starts
+    k[i] = now[i] >> 8;
   }
+  s.on = 1;
   if (moved) tune(s);
   let busy = 0;
   for (const w of s.tear) if (w.left > 0) {

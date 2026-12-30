@@ -41,7 +41,7 @@ constexpr int32_t DRIFT = 210, KICK = 2000, MORE = 1400, EASE = 400, STOP = 900;
 constexpr int32_t SLIP = 90;  // how fast the lines go sideways, 1024 to the next one, in a second
 constexpr int32_t HELD[3][4] = {{17, 20, 17, 1}, {47, 66, 20, -1}, {18, 106, 18, 1}};  // the tears K3 pulls open: where, how far, and how fast each turns
 constexpr int32_t TEARS = 4, OPEN = 5600, REST = 350, SHUT = 680;  // how many tears a tap can have open, how long one is, how soon after a tap the next one counts, and how long a tear sent away takes to close
-constexpr int32_t GLIDE = 200;  // how long the picture takes from one step of a knob to the next, 1024 to a second. It sets off in the frame the knob moves
+constexpr int32_t GLIDE = 41;  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 constexpr int32_t COUNT[5] = {72, 150, 256, 280, 300};  // how many lines leave a point, at each whole turn of K2, 32 to one
 constexpr int32_t MIDDLE = 5200;  // what the sum of the distances comes to in the middle of the panel, more or less. More lines or fewer open out from there
 constexpr int32_t COIL = 12;  // how far the edge winds round a point, with K1 all the way up. At 16 there would be an edge to every line
@@ -56,7 +56,7 @@ struct Tear { int32_t x, y, a, r, age, slow, left, held, shut; };
 static Tear tear_[TEARS];
 static uint8_t key_[N], line_[N];
 static uint32_t tone_[256], seed_;
-static int32_t share_[FAR + 1], k_[4], now_[4], to_[4], left_[4], way_[6], px_[MOST], py_[MOST], sign_[MOST], many_, firm_, part_, turn_, slide_, speed_, push_, wait_, n_, rest_, last_, spin_, count_, coil_, odd_, rx_, ry_, lx_, ly_;
+static int32_t share_[FAR + 1], k_[4], now_[4], on_, way_[6], px_[MOST], py_[MOST], sign_[MOST], many_, firm_, part_, turn_, slide_, speed_, push_, wait_, n_, rest_, last_, spin_, count_, coil_, odd_, rx_, ry_, lx_, ly_;
 static int16_t angle_[1025], near_[1025], far_[FAR + 1], wave_[256];
 
 static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -148,7 +148,7 @@ void setup() {
   for (int32_t i = 1; i <= FAR; i++) share_[i] = (1 << 22) / i;
   for (int32_t i = 0; i <= FAR; i++) far_[i] = (int16_t)((log2_(most(i, 6)) * 904) >> 12);  // eight lines leave a point, so 904 for each time it is twice as far, 1024 to a line
   k_[0] = 0, k_[1] = 512, k_[2] = 0, k_[3] = 15;
-  for (int32_t i = 0; i < 4; i++) now_[i] = left_[i] = 0, to_[i] = 999999;
+  on_ = 0;
   seed_ = esp_random(), part_ = 0, speed_ = 0, push_ = 0, wait_ = 1500, n_ = 0, rest_ = 999, last_ = 0, slide_ = 0, spin_ = 0;
   for (Tear& w : tear_) w = {0, 0, 0, 0, 0, 1, 0, 0, 0};
   for (int32_t i = 0; i < 6; i++) way_[i] = deal(65536) << 8;
@@ -162,18 +162,14 @@ void update(float dt, const InputFrame& input) {
   part_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000) * 16;
   const int32_t t = part_ / 15625;  // 1024 to a second, however long the frames are
   part_ -= t * 15625, rest_ = least(999, rest_ + t), wait_ -= t;
-  bool moved = false;
+  bool moved = !on_;
   for (int32_t i = 0; i < 4; i++) {
     PFParams::apply(input, i, knob[i], FROM_[i], TO_[i], (TO_[i] - FROM_[i]) / 48.0f);
-    const int32_t v = 16 * clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), LOW_[i], HIGH_[i]);
-    if (to_[i] == 999999) now_[i] = v, moved = true;  // as the knobs stand when it starts
-    if (v != to_[i]) to_[i] = v, left_[i] = GLIDE;
-    if (now_[i] != v) {
-      const int32_t u = least(t, left_[i]);
-      now_[i] += (v - now_[i]) * u / left_[i], left_[i] -= u, moved = true;
-    }
-    k_[i] = now_[i] >> 4;
+    const int32_t to = 256 * clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), LOW_[i], HIGH_[i]), d = to - now_[i];
+    if (d) now_[i] = !on_ || (d > -128 && d < 128) ? to : now_[i] + d * t / (t + GLIDE), moved = true;  // as the knobs stand when it starts
+    k_[i] = now_[i] >> 8;
   }
+  on_ = 1;
   if (moved) tune();
   int32_t busy = 0;
   for (Tear& w : tear_) if (w.left > 0) {
