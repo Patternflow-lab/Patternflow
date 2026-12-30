@@ -1,26 +1,26 @@
 // ===== Patternflow pattern =====
 // Title:   Eigentone
 // Family:  eigentone
-// Idea:    Walls cut the panel into rooms, and somebody knocks. Every room near the knock sounds at a pitch of its own, set by nothing but its size, so a small one swings four times while a large one swings once. The light is where a room is loud, orange while the air presses and ice while it draws, and it is loudest against the walls. A room is never lit all through. A black line where it stays silent lies across every one and swings round at that room's pace. All the rooms start together in the frame of the knock, fall out of step within the second, and the small ones die away first. After a few knocks the walls stand somewhere else.
+// Idea:    Walls cut the panel into rooms, and somebody knocks. Every room near the knock sounds at a pitch of its own, set by nothing but its size, so a small one swings four times while a large one swings once. Half a room presses while the other half draws, one half is orange and the other ice, and at each swing they change over. Between them runs a line where the room makes no sound at all, and that line is the brightest thing on the panel. It turns and bends as the three pitches of its room drift apart. All the rooms start together in the frame of the knock, are out of step within the second, and the small ones die away first. After a few knocks the walls stand somewhere else.
 // Author:  patternflow-lab
 // Date:    2026-12-30
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 791, sheet 793. Rayleigh worked out how a box of air sounds in The Theory of Sound (1877-78): a wall can not be moved, so the pressure is greatest there, and the pitches go by one over the length of the sides. Builders of studios call such a pitch an eigentone. From memory. Here a room has three of them, and time is slowed several hundred times
+// Lineage: original, pattern round 791, sheet 793. Rayleigh worked out how a box of air sounds in The Theory of Sound (1877-78): a wall can not be moved, so the pressure is greatest there, and the pitches go by one over the length of the sides. Builders of studios call such a pitch an eigentone. From memory. Here a room has three of them, one across it, one along it and one both ways, and time is slowed several hundred times
 // Round:   793
 // ===============================
 // @matrix 64x128
-// @knobs Loud=-1..1, Waves=0..4, Lie=-1..1, Walls=-1..1
+// @knobs Fill=-1..1, Waves=0..4, Lie=-1..1, Walls=-1..1
 // Buttons: K4 tap puts the walls somewhere else and knocks on all of them at once
 //
-// Knob 1: how loud a place has to be to have light. It opens at 0, where everything has as much light as it is loud. To the left the light goes over to the places that make no sound, until there is nothing on the panel but a thin bright line across every room. To the right only the loudest corners burn.
-// Knob 2: how unlike the rooms are in size. It opens at 2. At the left end they are all alike, and all that were knocked on together swing together. At the right end one is as large as it gets and the rest are slits beside it.
+// Knob 1: how far the light fills a room. It opens at 0, where the faces are deep and the silent line stands bright between them. To the left the faces go dark, until there is nothing on the panel but a thin line across every room. To the right the faces come up to full light and close over the line.
+// Knob 2: how many waves a room holds. It opens at 2, with one silent line to a room. At the left end the whole room presses at once and then draws at once, a flat block of one colour. At the right end two or three lines go each way and make a lattice.
 // Knob 3: how the rooms lie. It opens at 0, some upright and some on their side. At the left end they all stand, from the top of the panel to the bottom, and at the right end they all lie across it.
-// Knob 4: how many walls there are. It opens at 0.06 with ten to fifteen rooms. At the left end there are none and the whole panel is one room, and at the right end there are about fifty.
+// Knob 4: how many walls there are. It opens at 0.06 with four to eight rooms. At the left end there are none and the whole panel is one room, and at the right end there are about twenty.
 //
 // Everything after this line is whole numbers, and firmware does the same sums. Nothing is carried from one frame to the next but the last six knocks. Every frame puts up the walls again from the knobs, asks of every room how long ago each knock was, and so how far round its swing is.
-const W = 64, H = 128, HITS = 6, MOST = 96; // the panel, how many knocks are still heard, and the most rooms
-const FACE = 150, UNLIKE = 110;
-const PITCH = 440; // how fast a room one LED wide would swing, 65536 to a turn and 1024 to a second
+const W = 64, H = 128, HITS = 6, MOST = 40; // the panel, how many knocks are still heard, and the most rooms
+const FACE = 150; // light on the loudest part of a face at the opening, 256 to all of it
+const PITCH = 400; // how fast a room one LED wide would swing, 65536 to a turn and 1024 to a second
 const { max, min, abs, imul } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
@@ -74,14 +74,13 @@ export function update(dt, input, params) {
 
 function wall(s, rule, x, y, w, h, id) { // cuts a room in two, and those again, until they are small enough
   const q = mix(s.seed, id), a = q & 255, b = (q >>> 8) & 255, c = q >>> 24;
-  const flat = div((845 * rule.lie - (a - 128) * 179) * 1, 256 - ((141 * abs(rule.lie)) >> 8)), across = w << 14 > h * power(s.two, flat) ? 1 : 0, side = across ? w : h;
-  if (id >= 128 || side < 14 || w * h * (256 + ((((b - 128) * 230) >> 8) * min(256, 256 + rule.unlike) >> 8)) * 64 < rule.area) {
+  const flat = (520 * rule.lie - (a - 128) * 512) >> 8, across = flat <= 256 && (flat < -256 || w << 14 > h * power(s.two, flat)), side = across ? w : h; // it is cut across its longer side, unless the knob and its own lot say otherwise
+  if (id >= 128 || side < 20 || w * h * (256 + (((b - 128) * 230) >> 8)) * 64 < rule.area) {
     if (s.rooms < MOST) { const r = s.room[s.rooms++]; r.x = x, r.y = y, r.w = w, r.h = h; }
     return;
   }
-  let off = 205 + ((655 * c) >> 8);
-  off = rule.unlike < 0 ? (off * (256 + rule.unlike)) >> 8 : off + ((rule.unlike * 819) >> 8);
-  const cut = clip((side * (2048 + ((q >>> 16) & 1 ? off : -off)) + 2048) >> 12, 7, side - 7);
+  const off = 556 + ((655 * c) >> 8); // how far from the middle, 4096 to a side
+  const cut = clip((side * (2048 + ((q >>> 16) & 1 ? off : -off)) + 2048) >> 12, 10, side - 10);
   if (across) wall(s, rule, x, y, cut, h, id * 2), wall(s, rule, x + cut, y, w - cut, h, id * 2 + 1);
   else wall(s, rule, x, y, w, cut, id * 2), wall(s, rule, x, y + cut, w, h - cut, id * 2 + 1);
 }
@@ -97,7 +96,7 @@ export function draw(display, params) {
   }
   const v4 = k[3], much = v4 < 0 ? 660 + ((v4 * 660) >> 8) : 660 + ((v4 * 470) >> 8);
   s.rooms = 0;
-  wall(s, { lie: k[2], unlike: UNLIKE, area: power(two, 3328 + 150 - much) }, 0, 0, W, H, 1);
+  wall(s, { lie: k[2], area: power(two, 3478 - much) }, 0, 0, W, H, 1);
   for (let n = 0; n < s.rooms; n++) {
     const r = s.room[n], { x, y, w, h } = r;
     const both = div((w * h) << 8, root((w * w + h * h) << 8)); // sixteen times the length that goes with the third pitch
