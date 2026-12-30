@@ -41,7 +41,8 @@ const PLACE = 42, PUSH = 2048, LEAN = 77, SWAY = 15; // where the line crosses t
 const WIDE = [7680, 2560], FOLD = [6180, 3337]; // how far to either side the line bends with K2 half way up, 256 to an LED, and how much more at the top. And how much of a round it bends from a row to the next, 1048576 to one, and what each turn past the middle adds. It folds about row 76 and not the middle one, so K2 shows in the middle from its first step
 const CORNERS = [-8, 18, 42, 66, 100, 138], PEAKS = [0, 768, 0, 1024, 0, 1024], ZIG = 4096; // the rows where K3 folds the bands, how far each fold comes on, 1024 to all of it, and how far that is at the top, 1024 to a band. No row is set back, or the knob would push it against the way the light goes. The first fold is a shallower one and comes on last, so there is something new right up to the end of the knob
 const TILT = 4568; // how much each row comes ahead of the one above, 65536 to a band
-const CUT = [3277, 25], GAP = 15000, SOFT = 4096, SLIDE = 28; // where the light is cut across: how much further along each row is, 65536 to a cut, and how much each band, 1024 to a cut. How far half a cut is open at the top of K4, 65536 to the next one, how soft its sides are, and how far the cuts slide down along with the knob, 16 to a cut
+const CUT = [3277, 25], GAP = 18000, SOFT = 4096, SLIDE = 28; // where the light is cut across: how much further along each row is, 65536 to a cut, and how much each band, 1024 to a cut. How far half a cut is open at the top of K4, 65536 to the next one, how soft its sides are, and how far the cuts slide down along with the knob, 16 to a cut
+const EVEN = 3800, LEVEL = 4500; // how much alike the light is at the top of K4 wherever it is, 4096 to all of it, and how bright that is, as many bands as go by in an LED, 65536 to one. Down there it is bright only where it is slow
 const POUR = 310, START = 310; // how long one piece takes to get away when the light is let go, and how long the first of it
 const HEAL = 28521267; // over SLOW, how much of what is gone comes back in each 1024th of a second. A little slower than new light comes in, or it would run backwards past the line
 const DEEP = 29491, HAND = 60, CORE = 5, OLD = 24576; // how much is let go, 32768 to all of it, how many rows to either side a tap reaches, how many of them go in the frame of the tap, and how long until all is as it was
@@ -58,7 +59,7 @@ const INK = [
 export function setup(params) {
   const s = params.st = {
     k: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, clock: 51200, base: 0, wait: 1200, rest: 999, tap: 0, own: 0,
-    place: 0, slow: 0, gain: 0, wide: 0, fold: 0, zig: 0, high: 0, gap: 0, slide: 0, heal: 0,
+    place: 0, slow: 0, gain: 0, wide: 0, fold: 0, zig: 0, high: 0, gap: 0, slide: 0, even: 0, level: 0, heal: 0,
     wave: new Int16Array(257), tone: new Uint32Array(3072), sum: new Int32Array(1025), much: new Int32Array(1024), long: new Int32Array(1024), born: new Int32Array(1024), kind: new Uint8Array(1024),
     corner: new Int32Array(H), turn: new Int32Array(H), flat: new Int32Array(H),
     age: new Int32Array(3 * H).fill(OLD), from: new Int32Array(3 * H), to: new Int32Array(3 * H),
@@ -92,9 +93,9 @@ function tune(s) { // what the knobs stand for, each read as finely as it moves
   s.slow = a < 0 ? SLOW[0] + (((SLOW[1] - SLOW[0]) * ease(4096 + a)) >> 12) : SLOW[1] + (((SLOW[2] - SLOW[1]) * soon(a)) >> 12);
   s.gain = GAIN + ((GAIN * ((((c * c) >> 12) * (12288 - 2 * c)) >> 12)) >> 12);
   s.wide = ((WIDE[0] * soon(half)) >> 12) + ((WIDE[1] * past) >> 13), s.fold = FOLD[0] + ((FOLD[1] * past) >> 12);
-  s.zig = (ZIG * soon(soon(s.k[2] >> 4))) >> 10, s.high = (ZIG * (((s.k[2] >> 4) * (s.k[2] >> 4)) >> 12)) >> 10, s.heal = div(HEAL, s.slow);
-  const over = min(4096, (max((s.k[3] >> 4) - 246, 0) * 4360) >> 12), shut = ease(over); // K4 opens at 0.06, and it sets off from there
-  s.gap = ((GAP * soon(soon(over))) >> 12) - SOFT, s.slide = SLIDE * over;
+  const over = min(4096, (max((s.k[3] >> 4) - 246, 0) * 4360) >> 12), shut = ease(over), fold = (ZIG * (8192 - over)) >> 13; // K4 opens at 0.06, and it sets off from there. With it all the way up K3 folds half as far, or the four of them turned at once would flash
+  s.zig = (fold * soon(soon(s.k[2] >> 4))) >> 10, s.high = (fold * (((s.k[2] >> 4) * (s.k[2] >> 4)) >> 12)) >> 10, s.heal = div(HEAL, s.slow);
+  s.gap = ((GAP * soon(soon(soon(over)))) >> 12) - SOFT, s.slide = SLIDE * over, s.even = (EVEN * soon(over)) >> 12, s.level = div(LEVEL * GAIN, s.gain);
   for (let i = 0; i < 1024; i++) s.long[i] = s.born[i] + (((65535 - s.born[i]) * shut) >> 12), s.sum[i + 1] = s.sum[i] + ((s.much[i] * s.long[i]) >> 8); // and all the light up to there
 }
 
@@ -184,7 +185,7 @@ export function draw(display, params) {
       const at = base - x * RATE - min(open, ((full >> 4) * ((r2 * r2) >> 15)) >> 11), to = at - soft, i = (to >> 16) & 1023, light = s.sum[i] + ((s.much[i] * min(to & 65535, s.long[i])) >> 8);
       if (x) {
         const d = clip(last - at, 1, 262144), come = high - light + (n < i ? all : 0), cut = (y * CUT[0] - (at >> 6) * CUT[1] - s.slide) & 65535;
-        let e = (((clip(come, 0, 262144) * div(4096 * d, d + 2 * soft)) >> 12) * clip((mag(cut - 32768) - s.gap) >> 4, 0, 256)) >> 8, mix = 256 * s.kind[n], gain = s.gain;
+        let e = (((clip(come, 0, 262144) * div(4096 * (d + (((s.level - d) * s.even) >> 12)), d + 2 * soft)) >> 12) * clip((mag(cut - 32768) - s.gap) >> 4, 0, 256)) >> 8, mix = 256 * s.kind[n], gain = s.gain;
         if (come > 0 && s.kind[i] !== s.kind[n]) { const m = min(256, div(256 * (s.sum[i + 1] - light), come)); mix = s.kind[i] ? m : 256 - m; } // two bands meet in this LED
         if (glow) {
           const g = late > 0 ? wipe : (218 * glow) >> 8; // where it waits the bands still show through
