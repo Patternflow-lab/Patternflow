@@ -91,7 +91,7 @@ static void tune() {
   const int32_t w = ROUND[0] + ((a * (ROUND[1] + ((ROUND[2] * a) >> 12))) >> 12), weight = b < 4096 ? HEAVY[0] + (((HEAVY[1] - HEAVY[0]) * b) >> 12) : HEAVY[1] + (((HEAVY[2] - HEAVY[1]) * (b - 4096)) >> 12);
   for (int32_t i = 0; i < N; i++) mass_[i] = (MASS[i] * weight) >> 12;
   sn_ = sine(w), cs_ = w < 2048 ? sine(w + 2048) : -sine(w - 2048);  // which way the light is bent
-  const int32_t wide = (16777216 / (4096 + ((2200 * o) >> 12)) * (4096 + (((4096 - b) * WIDE[b < 4096 ? 0 : 1]) >> 12))) >> 12, thin = 4096 - ((3890 * ((soon(c) + c) >> 1)) >> 12), one = CELL * 4 * wide / (PITCH * 4096);  // how close the lamps are, and how close along the line K3 draws, 4096 to one
+  const int32_t wide = (16777216 / (4096 + ((2200 * o) >> 12)) * (4096 + (((4096 - b) * WIDE[b < 4096 ? 0 : 1]) >> 12))) >> 12, thin = 4096 - ((3890 * ((c * (5939 - ((1843 * c) >> 12))) >> 12)) >> 12), one = CELL * 4 * wide / (PITCH * 4096);  // how close the lamps are, and how close along the line K3 draws, 4096 to one
   const int32_t cs = TURN[0], sn = TURN[1], p = ALONG[0], q = ALONG[1], lx = (p * thin) >> 12, ly = (q * thin) >> 12;  // from LEDs to along and across, and from there to the rows of lamps
   m_[0] = cell(lx * cs + q * sn, one), m_[1] = cell(ly * cs - p * sn, one), m_[2] = cell(lx * sn - q * cs, one), m_[3] = cell(ly * sn + p * cs, one);
   for (int32_t i = 0; i < 4; i += 2) m_[4 + i] = (cs_ * m_[i] + sn_ * m_[i + 1]) >> 12, m_[5 + i] = (cs_ * m_[i + 1] - sn_ * m_[i]) >> 12;  // and the same for the bending, turned the way K1 has it
@@ -228,7 +228,7 @@ void draw() {
       const int32_t turn = mag(q[2] - q[0] - a) + mag(q[3] - q[1] - b), many = mag(a) + mag(b) + mag(c) + mag(d);  // how much that itself changes in one LED
       const int32_t small = clip(most((many - FINE[0]) >> FINE[1], (turn - FINE[2]) >> FINE[3]), 0, 256);
       if (small == 256) continue;
-      const int32_t det = (a >> 2) * (d >> 2) - (b >> 2) * (c >> 2), z = (((e * most(1024 - ((rim * at) >> 10), 1024 - rim)) >> 8) * (glow_[(least(all, mag(det)) * less) >> 20] + dim)) >> 10;  // below nothing it is seen mirrored
+      const int32_t det = (a * d - b * c) >> 4, z = (((e * most(1024 - ((rim * at) >> 10), 1024 - rim)) >> 8) * (glow_[(least(all, mag(det)) * less) >> 20] + dim)) >> 10;  // below nothing it is seen mirrored
       const uint32_t t = tone_[least(1024, (z * (256 - small)) >> 8) + (det < 0 ? 1025 : 0)];
       PFCanvas::setPixel(x, y, (uint8_t)t, (uint8_t)(t >> 8), (uint8_t)(t >> 16));
     }

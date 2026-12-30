@@ -88,7 +88,7 @@ function tune(s) {
   const w = ROUND[0] + ((a * (ROUND[1] + ((ROUND[2] * a) >> 12))) >> 12), weight = b < 4096 ? HEAVY[0] + (((HEAVY[1] - HEAVY[0]) * b) >> 12) : HEAVY[1] + (((HEAVY[2] - HEAVY[1]) * (b - 4096)) >> 12);
   for (let i = 0; i < N; i++) s.mass[i] = (MASS[i] * weight) >> 12;
   s.sn = sine(w), s.cs = w < 2048 ? sine(w + 2048) : -sine(w - 2048); // which way the light is bent
-  const wide = s.wide = (div(16777216, 4096 + ((2200 * o) >> 12)) * (4096 + (((4096 - b) * WIDE[b < 4096 ? 0 : 1]) >> 12))) >> 12, thin = 4096 - ((3890 * ((soon(c) + c) >> 1)) >> 12), one = div(CELL * 4 * wide, PITCH * 4096); // how close the lamps are, and how close along the line K3 draws, 4096 to one
+  const wide = s.wide = (div(16777216, 4096 + ((2200 * o) >> 12)) * (4096 + (((4096 - b) * WIDE[b < 4096 ? 0 : 1]) >> 12))) >> 12, thin = 4096 - ((3890 * ((c * (5939 - ((1843 * c) >> 12))) >> 12)) >> 12), one = div(CELL * 4 * wide, PITCH * 4096); // how close the lamps are, and how close along the line K3 draws, 4096 to one
   const [cs, sn] = TURN, [p, q] = ALONG, lx = (p * thin) >> 12, ly = (q * thin) >> 12, f = (h) => ((h >> 12) * one) >> 12; // from LEDs to along and across, and from there to the rows of lamps
   s.m[0] = f(lx * cs + q * sn), s.m[1] = f(ly * cs - p * sn), s.m[2] = f(lx * sn - q * cs), s.m[3] = f(ly * sn + p * cs);
   for (let i = 0; i < 4; i += 2) s.m[4 + i] = (s.cs * s.m[i] + s.sn * s.m[i + 1]) >> 12, s.m[5 + i] = (s.cs * s.m[i + 1] - s.sn * s.m[i]) >> 12; // and the same for the bending, turned the way K1 has it
@@ -182,7 +182,7 @@ export function draw(display, params) {
         const turn = mag(now[i + 2] - now[i] - a) + mag(now[i + 3] - now[i + 1] - b), many = mag(a) + mag(b) + mag(c) + mag(d); // how much that itself changes in one LED
         const small = clip(max((many - FINE[0]) >> FINE[1], (turn - FINE[2]) >> FINE[3]), 0, 256), o = s.over[min(1023, g >> 3)];
         const e = max(0, clip((((1024 - at) * o) >> 14) + 128, 0, 256) - ((clip((((s.hole - at) * o * 3) >> 16) + 128, 0, 256) * s.cut) >> 8));
-        const det = (a >> 2) * (d >> 2) - (b >> 2) * (c >> 2), z = (((e * max(1024 - ((s.rim * at) >> 10), 1024 - s.rim)) >> 8) * (s.glow[(min(256 * s.area, mag(det)) * s.less) >> 20] + s.dim)) >> 10; // below nothing it is seen mirrored
+        const det = (a * d - b * c) >> 4, z = (((e * max(1024 - ((s.rim * at) >> 10), 1024 - s.rim)) >> 8) * (s.glow[(min(256 * s.area, mag(det)) * s.less) >> 20] + s.dim)) >> 10; // below nothing it is seen mirrored
         if (e > 12) t = s.tone[min(1024, (z * (256 - small)) >> 8) + (det < 0 ? 1025 : 0)]; // any darker and the panel would not show it
       }
       display.setPixel(x, y, t & 255, (t >> 8) & 255, (t >> 16) & 255);
