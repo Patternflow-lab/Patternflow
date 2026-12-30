@@ -79,11 +79,11 @@ const many = (k) => (k < 0 ? 1024 + ((7168 * (256 + k) * (256 + k)) >> 16) : 819
 export function draw(display, params) {
   const s = params.st, { k, wave, beat, odds, swing, pair, glow, burnt, first, past, at, lean, from, until, up, down } = s;
   const sine = (a) => { a &= 65535; const i = a >> 6; return wave[i] + (((wave[i + 1] - wave[i]) * (a & 63)) >> 6); };
-  const every = div(16777216, many(k[0])), m = every > 10240 ? 0 : every > 5120 ? 1 : every > 2560 ? 2 : 3, each = 1 << m, block = every << m; // from one grain to the next, 65536 to a second, and how many go between two that are worked out
+  const every = div(16777216, many(k[0])), m = every > 11264 ? 0 : every > 5632 ? 1 : every > 2816 ? 2 : 3, each = 1 << m, block = every << m; // from one grain to the next, 65536 to a second, and how many go between two that are worked out
   const now = ((s.step & ((16777216 << m) - 1)) >> (8 + m)) * block >> 16; // how long ago the last one was thrown that is worked out
   const hard = 1728 + ((min(k[1], 512) * 784 + max(0, k[1] - 512) * 560) >> 8), wide = (hard * (72 + ((k[2] * (k[2] < 0 ? 64 : 84)) >> 8))) >> 8;
   const more = 256 + min(0, k[0]), burn = div(65536, 280 + ((max(0, k[0]) * 3) >> 1)); // how much of its light a grain gives to the LED above it and the one below, and past the middle it stands for up to two and a half
-  const apart = 256 + more * 8; // from how far apart they are joined, 64 to an LED. That is only near the left end
+  const apart = more * 9; // from how far apart they are joined, 64 to an LED. At the left end that is all of them
   const pleat = (1669 * (256 + min(k[3], (k[3] * 205) >> 8))) >> 8, phase = s.phase >>> 8, sway = s.sway >>> 16, back = s.way < 0 ? 1 : 0;
   for (let i = 0; i < 256; i++) {
     const g = (i * burn) >> 8;
@@ -114,19 +114,19 @@ export function draw(display, params) {
       if (max(A, B) < lo - 4096 || min(A, B) > hi + 4096) continue;
       const C = off.d[x], D = on.d[x], two = 6 * (B - A) - 2 * C - D, three = C + D - 4 * (B - A); // a curve from the one to the other
       let h = A << (3 * m + 1), d = (C << (2 * m)) + (two << m) + three, dd = (two << (m + 1)) + 6 * three;
-      const ddd = 6 * three, one = 11 + 3 * m, half = abs(dd + (ddd << m >> 1)) >> 1, sa = off.s[x], va = off.v[x], sd = on.s[x] - sa, vd = on.v[x] - va, folds = (C ^ D) < 0 || max(abs(C), abs(D)) >> (m + 5) >= apart, tip = (off.h[x + 1] - A + on.h[x + 1] - B) >> 1; // how far up the next column has it
-      const n = min(16, abs(tip) >> 10), thin = div(768, 2 + max(1, n)); // the steeper a fold the thinner its light
+      const ddd = 6 * three, one = 11 + 3 * m, half = abs(dd + (ddd << m >> 1)) >> 1, sa = off.s[x], va = off.v[x], sd = on.s[x] - sa, vd = on.v[x] - va, folds = (C ^ D) < 0 || max(abs(C), abs(D)) >> (m + 5) >= apart, tip = off.h[x + 1] - A, turn = on.h[x + 1] - B - tip; // how far up the next column has the first, and how much more the last
       for (let i = 0; i < each; i++, h += d, d += dd, dd += ddd) {
         const y = h >> one;
         if (h < lo << (3 * m + 1) || h >= hi << (3 * m + 1)) continue;
         const falls = sa * each + sd * i < 0 ? 1 : 0;
         if (falls && va * each + vd * i > LOST * each) continue;
-        const from = abs(d), gap = clip((from - half) >> (one - 6), 0, 255), l = burnt[gap], to = falls ^ back ? down : up; // how far to the next, 64 to an LED. Where a fold is sharp it turns between two grains, and the nearer one still burns
-        const c = !folds ? l : l > 8 ? 8 + (((l - 8) * thin) >> 8) : from > half && from >> (one - 6) < apart ? l : max(2, (l * thin) >> 8);
+        const bend = folds ? abs(dd - (ddd >> 1)) >> 1 : half, from = abs(d), gap = clip((from - bend) >> (one - 6), 0, 255), l = burnt[gap], to = falls ^ back ? down : up; // how far to the next, 64 to an LED. Where a fold is sharp it turns between two grains, and the nearer one still burns
+        const rise = folds ? tip + ((turn * i) >> m) : 0, thin = div(786432, 2048 + max(1024, abs(rise))); // the steeper a fold the thinner its light
+        const c = !folds ? l : l > 8 ? 8 + (((l - 8) * thin) >> 8) : from > bend && from >> (one - 6) < apart ? l : max(2, (l * thin) >> 8);
         if (c > to[at[y] + x]) to[at[y] + x] = c; // of those going one way the most crowded is seen
-        if (folds && (from <= half || from >> (one - 6) >= apart)) for (let q = 1; q <= n; q++) { // where a sheet turns, and where the grains are far apart, each is joined to the one next to it
-          const z = tip < 0 ? y - q : y + q;
-          if (z >= lo >> 10 && z < hi >> 10 && c > to[at[z] + x]) to[at[z] + x] = c;
+        if (folds && (from <= bend || from >> (one - 6) >= apart)) { // where a sheet turns, and where the grains are far apart, each is joined to the one next to it
+          const e = clip(((h >> (3 * m + 1)) + rise) >> 10, y - 16, y + 16);
+          for (let z = min(y, e + 1); z < max(e, y + 1); z++) if (z >= lo >> 10 && z < hi >> 10 && c > to[at[z] + x]) to[at[z] + x] = c;
         }
       }
     }

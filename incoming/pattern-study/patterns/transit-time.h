@@ -119,12 +119,11 @@ static inline int32_t sine(int32_t a) {
 static inline int32_t slant(int32_t pleat, int32_t a) { return (pleat * sine(a)) >> 14; }  // how much later in its swing the throw is from one column to the next
 static inline int32_t high(int32_t v, int32_t a) { return a <= 0 ? 0 : clip((a * (v - ((PULL * a) >> 11))) >> 16, 0, H); }  // LEDs up, for a speed and a time, 1024 to a second
 
-template <int32_t m, bool all, bool same, bool folds> static inline void put(int32_t x, int32_t h, int32_t d, int32_t dd, int32_t ddd, int32_t half, int32_t tip, int32_t sa, int32_t sd, int32_t va, int32_t vd, uint8_t* rise, uint8_t* fall, int32_t apart) {
+template <int32_t m, bool all, bool same, bool folds> static inline void put(int32_t x, int32_t h, int32_t d, int32_t dd, int32_t ddd, int32_t half, int32_t tip, int32_t turn, int32_t sa, int32_t sd, int32_t va, int32_t vd, uint8_t* rise, uint8_t* fall, int32_t apart) {
   constexpr int32_t each = 1 << m, one = 11 + 3 * m;
   const int32_t low = first_[x] * (2 << (3 * m));
   const uint32_t span = (uint32_t)(past_[x] - first_[x]) << (3 * m + 1);
   uint8_t* const only = (sa < 0 ? fall : rise) + x;
-  const int32_t n = folds ? least(16, (tip < 0 ? -tip : tip) >> 10) : 0, thin = folds ? 768 / (2 + most(1, n)) : 256;  // the steeper a fold the thinner its light
   for (int32_t i = 0; i < each; i++, h += d, d += dd, dd += ddd) {
     if (!all && (uint32_t)(h - low) >= span) continue;
     uint8_t* to = only;
@@ -133,16 +132,22 @@ template <int32_t m, bool all, bool same, bool folds> static inline void put(int
       if (falls && va * each + vd * i > LOST * each) continue;
       to = (falls ? fall : rise) + x;
     }
-    const int32_t from = d < 0 ? -d : d, gap = clip((from - half) >> (one - 6), 0, 255), l = burnt_[gap], y = h >> one;  // how far to the next, 64 to an LED. Where a fold is sharp it turns between two grains, and the nearer one still burns
-    const bool near = from >> (one - 6) < apart;
-    const uint8_t c = (uint8_t)(!folds ? l : l > 8 ? 8 + (((l - 8) * thin) >> 8) : from > half && near ? l : most(2, (l * thin) >> 8));
+    const int32_t mid = dd - (ddd >> 1), bend = folds ? (mid < 0 ? -mid : mid) >> 1 : half, from = d < 0 ? -d : d;
+    const int32_t gap = clip((from - bend) >> (one - 6), 0, 255), l = burnt_[gap], y = h >> one;  // how far to the next, 64 to an LED. Where a fold is sharp it turns between two grains, and the nearer one still burns
     uint8_t& q = to[at_[y]];
-    q = c > q ? c : q;  // of those going one way the most crowded is seen
-    if (!folds || (from > half && near)) continue;
+    const bool alone = from > bend && from >> (one - 6) < apart;
+    if (!folds || (alone && l <= 8)) {
+      q = (uint8_t)(l > q ? l : q);  // of those going one way the most crowded is seen
+      continue;
+    }
+    const int32_t up = tip + ((turn * i) >> m), thin = 786432 / (2048 + most(1024, up < 0 ? -up : up));  // the steeper a fold the thinner its light
+    const uint8_t c = (uint8_t)(l > 8 ? 8 + (((l - 8) * thin) >> 8) : most(2, (l * thin) >> 8));
+    q = c > q ? c : q;
+    if (alone) continue;
     // Where a sheet turns, and where the grains are far apart, each is joined to
     // the one next to it.
-    const int32_t a = most(first_[x] >> 10, tip < 0 ? y - n : y + 1), b = least((past_[x] >> 10) - 1, tip < 0 ? y - 1 : y + n);
-    for (int32_t z = a; z <= b; z++) if (c > to[at_[z]]) to[at_[z]] = c;
+    const int32_t e = clip(((h >> (3 * m + 1)) + up) >> 10, y - 16, y + 16), a = most(first_[x] >> 10, least(y, e + 1)), b = least(past_[x] >> 10, most(e, y + 1));
+    for (int32_t z = a; z < b; z++) if (c > to[at_[z]]) to[at_[z]] = c;
   }
 }
 template <int32_t m> static void between(int32_t from, int32_t until, const int32_t* h1, const int32_t* h2, const int32_t* d1, const int32_t* d2, const int16_t* v1, const int16_t* v2, const int16_t* s1, const int16_t* s2, uint8_t* rise, uint8_t* fall, int32_t apart) {
@@ -152,24 +157,24 @@ template <int32_t m> static void between(int32_t from, int32_t until, const int3
     const int32_t C = d1[x], D = d2[x], two = 6 * (B - A) - 2 * C - D, three = C + D - 4 * (B - A);  // a curve from the one to the other
     const int32_t h = A * (2 << (3 * m)), d = C * (1 << (2 * m)) + two * (1 << m) + three, dd = two * (2 << m) + 6 * three, ddd = 6 * three, mid = dd + (ddd * (1 << m) >> 1), half = (mid < 0 ? -mid : mid) >> 1;
     const int32_t way = ((C < 0 ? -C : C) + (D < 0 ? -D : D) + 7) >> 3;  // it does not go farther than this past the higher or the lower of the two
-    const int32_t tip = (h1[x + 1] - A + h2[x + 1] - B) >> 1;  // how far up the next column has it
+    const int32_t tip = h1[x + 1] - A, turn = h2[x + 1] - B - tip;  // how far up the next column has the first, and how much more the last
     const int32_t sa = s1[x], sb = s2[x], va = v1[x], vb = v2[x];
     const bool mixed = (sa ^ sb) < 0 || (sa < 0 && (va > LOST) != (vb > LOST));
     if (!mixed && sa < 0 && va > LOST) continue;
-    if ((C ^ D) < 0 || most(C < 0 ? -C : C, D < 0 ? -D : D) >> (m + 5) >= apart) put<m, false, false, true>(x, h, d, dd, ddd, half, tip, sa, sb - sa, va, vb - va, rise, fall, apart);
-    else if (mixed) put<m, false, false, false>(x, h, d, dd, ddd, half, tip, sa, sb - sa, va, vb - va, rise, fall, apart);
-    else if (a - way >= lo && b + way < hi) put<m, true, true, false>(x, h, d, dd, ddd, half, tip, sa, 0, 0, 0, rise, fall, apart);
-    else put<m, false, true, false>(x, h, d, dd, ddd, half, tip, sa, 0, 0, 0, rise, fall, apart);
+    if ((C ^ D) < 0 || most(C < 0 ? -C : C, D < 0 ? -D : D) >> (m + 5) >= apart) put<m, false, false, true>(x, h, d, dd, ddd, half, tip, turn, sa, sb - sa, va, vb - va, rise, fall, apart);
+    else if (mixed) put<m, false, false, false>(x, h, d, dd, ddd, half, tip, turn, sa, sb - sa, va, vb - va, rise, fall, apart);
+    else if (a - way >= lo && b + way < hi) put<m, true, true, false>(x, h, d, dd, ddd, half, tip, turn, sa, 0, 0, 0, rise, fall, apart);
+    else put<m, false, true, false>(x, h, d, dd, ddd, half, tip, turn, sa, 0, 0, 0, rise, fall, apart);
   }
 }
 
 void draw() {
-  const int32_t every = 16777216 / many(k_[0]), m = every > 10240 ? 0 : every > 5120 ? 1 : every > 2560 ? 2 : 3, block = every << m;  // from one grain to the next, 65536 to a second, and how many go between two that are worked out
+  const int32_t every = 16777216 / many(k_[0]), m = every > 11264 ? 0 : every > 5632 ? 1 : every > 2816 ? 2 : 3, block = every << m;  // from one grain to the next, 65536 to a second, and how many go between two that are worked out
   const int32_t now = (int32_t)(((uint32_t)((step_ & ((16777216 << m) - 1)) >> (8 + m)) * (uint32_t)block) >> 16);  // how long ago the last one was thrown that is worked out
   const int32_t hard = 1728 + ((least(k_[1], 512) * 784 + most(0, k_[1] - 512) * 560) >> 8), wide = (hard * (72 + ((k_[2] * (k_[2] < 0 ? 64 : 84)) >> 8))) >> 8;
   const int32_t more = 256 + least(0, k_[0]), burn = 65536 / (280 + ((most(0, k_[0]) * 3) >> 1));  // how much of its light a grain gives to the LED above it and the one below, and past the middle it stands for up to two and a half
   const int32_t pleat = (1669 * (256 + least(k_[3], (k_[3] * 205) >> 8))) >> 8, phase = (int32_t)(phase_ >> 8), sway = (int32_t)(sway_ >> 16);
-  const int32_t apart = 256 + more * 8;  // from how far apart they are joined, 64 to an LED. That is only near the left end
+  const int32_t apart = more * 9;  // from how far apart they are joined, 64 to an LED. At the left end that is all of them
   uint8_t* const rise = way_ < 0 ? down_ : up_, *const fall = way_ < 0 ? up_ : down_;
   for (int32_t i = 0; i < 256; i++) {
     const int32_t g = (i * burn) >> 8;
