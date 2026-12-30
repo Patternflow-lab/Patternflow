@@ -36,12 +36,12 @@ constexpr int32_t GLIDE = 41;  // the picture goes from one step of a knob to th
 constexpr int32_t SLOW[3] = {768, 6144, 11008};  // how long the light takes over an LED right at the line, with K1 at its low end, in the middle and at its high end, 256 to a 64th of a second. Far from the line it takes one 64th
 constexpr int32_t RATE = 768;  // how many bands go by in a second, 1024 to one
 constexpr int32_t GAIN = 576;  // how bright a band is where it runs free, 64 to one
-constexpr int32_t PLACE = 42, PUSH = 5120, LEAN = 77, SWAY = 15, RIDE = 410;  // where the line crosses the middle row, how far to the right K1 pushes it at the top, 256 to an LED, how far it leans, 256 to an LED for each row, how much more and less in time, and how far out the bands follow its bends, 1024 to all the way
+constexpr int32_t PLACE = 42, PUSH = 5120, LEAN = 77, SWAY = 15, RIDE = 410, LOOSE = 256;  // where the line crosses the middle row, how far to the right K1 pushes it at the top, 256 to an LED, how far it leans, 256 to an LED for each row, how much more and less in time, and how far out the bands follow its bends, 1024 to all the way and so much less with K1 up
 constexpr int32_t WIDE[2] = {8704, 5120}, FOLD[3] = {3108, 3072, 4096};  // how far to either side the line bends with K2 half way up, 256 to an LED, and how much more at the top. And how much of a round it bends from a row to the next with K2 all the way down, 1048576 to one, what the way to the middle adds and what each turn past it. It folds about row 76 and not the middle one, so K2 shows in the middle from its first step
-constexpr int32_t CORNERS[6] = {-8, 18, 42, 66, 100, 138}, PEAKS[6] = {0, 768, 0, 1024, 0, 1024}, ZIG = 7168;  // the rows where K3 folds the bands, how far each fold comes on, 1024 to all of it, and how far that is at the top, 1024 to a band. No row is set back, or the knob would push it against the way the light goes. The first fold is a shallower one
-constexpr int32_t TILT = 4568;  // how much each row comes ahead of the one above, 65536 to a band
+constexpr int32_t CORNERS[6] = {-8, 18, 42, 66, 100, 138}, PEAKS[6] = {0, 768, 0, 1024, 0, 1024}, ZIG = 6656;  // the rows where K3 folds the bands, how far each fold comes on, 1024 to all of it, and how far that is at the top, 1024 to a band. No row is set back, or the knob would push it against the way the light goes. The first fold is a shallower one
+constexpr int32_t TILT = 4568, BLUR = 10240;  // how much each row comes ahead of the one above, 65536 to a band, and how far the side of a band goes at the least
 constexpr int32_t CUT[2] = {4096, 16}, GAP[2] = {6000, 8000}, SOFT = 4096, SLIDE = 36;  // where the light is cut across: how much further along each row is, 65536 to a cut, and how much each band, 1024 to a cut. How far half a cut opens as K4 goes up, 65536 to the next one, some of it all the way and the rest mostly at first. How soft its sides are, and how far the cuts slide down along with the knob, 16 to a cut
-constexpr int32_t EVEN = 3800, LEVEL = 4500;  // how much alike the light is at the top of K4 wherever it is, 4096 to all of it, and how bright that is, as many bands as go by in an LED, 65536 to one. Down there it is bright only where it is slow
+constexpr int32_t EVEN = 3800, LEVEL = 4000;  // how much alike the light is at the top of K4 wherever it is, 4096 to all of it, and how bright that is, as many bands as go by in an LED, 65536 to one. Down there it is bright only where it is slow
 constexpr int32_t POUR = 310, START = 310;  // how long one piece takes to get away when the light is let go, and how long the first of it
 constexpr int32_t HEAL = 28521267;  // over SLOW, how much of what is gone comes back in each 1024th of a second. A little slower than new light comes in, or it would run backwards past the line
 constexpr int32_t DEEP = 29491, HAND = 48, CORE = 5, OLD = 24576;  // how much is let go, 32768 to all of it, how many rows to either side a tap reaches, how many of them go in the frame of the tap, and how long until all is as it was
@@ -58,7 +58,7 @@ constexpr int32_t INK[3][5][4] = {
 float slowK = 0.0f, bendK = 2.0f, zigzagK = 0.0f, crossK = 0.06f;  // where the Lab opens them
 
 static uint32_t tone_[3072], seed_, clock_, base_;
-static int32_t k_[4], on_, part_, wait_, rest_, tap_, own_, place_, slow_, gain_, wide_, fold_, turn_, zig_, high_, gap_, slide_, even_, level_, heal_, gone_, glow_, wipe_;
+static int32_t k_[4], on_, part_, wait_, rest_, tap_, own_, place_, slow_, gain_, wide_, fold_, turn_, ride_, zig_, high_, gap_, slide_, even_, level_, heal_, gone_, glow_, wipe_;
 static int32_t row_[TAPS + OWN], far_[TAPS + OWN], pace_[TAPS + OWN], time_[TAPS + OWN];
 static uint16_t born_[1024];
 struct Band { int32_t sum; uint16_t much, length; };  // what an LED asks of a band lies together
@@ -99,7 +99,7 @@ static void tune() {  // what the knobs stand for, each read as finely as it mov
   place_ = 256 * PLACE + ((PUSH * (a < 0 ? a : soon(a))) >> 12);
   slow_ = a < 0 ? SLOW[0] + (((SLOW[1] - SLOW[0]) * ease(4096 + a)) >> 12) : SLOW[1] + (((SLOW[2] - SLOW[1]) * soon(a)) >> 12);
   gain_ = GAIN + ((GAIN * ((((c * c) >> 12) * (12288 - 2 * c)) >> 12)) >> 12);
-  wide_ = ((WIDE[0] * half) >> 12) + ((WIDE[1] * past) >> 13), fold_ = FOLD[0] + ((FOLD[1] * half + FOLD[2] * past) >> 12), turn_ = 2 * b - 16384;  // and the bends move up a little as they grow, or some rows would stay where they are
+  wide_ = ((WIDE[0] * half) >> 12) + ((WIDE[1] * past) >> 13), fold_ = FOLD[0] + ((FOLD[1] * half + FOLD[2] * past) >> 12), turn_ = 2 * b - 16384, ride_ = RIDE - ((LOOSE * most(a, 0)) >> 12);  // and the bends move up a little as they grow, or some rows would stay where they are
   const int32_t over = least(4096, (most((k_[3] >> 4) - 246, 0) * 4360) >> 12), fold = (ZIG * (8192 - least(4096, over + most(a, 0)))) >> 13;  // K4 ends at 0.06 and opens there. With it or K1 all the way up K3 folds half as far, or the four of them turned at once would flash
   zig_ = (fold * ((soon(k_[2] >> 4) + (k_[2] >> 4)) >> 1)) >> 10, high_ = (fold * (k_[2] >> 4)) >> 10, heal_ = HEAL / slow_;
   gap_ = ((GAP[0] * over + GAP[1] * soon(soon(soon(over)))) >> 12) - most(SOFT - 24 * over, 0), slide_ = SLIDE * soon(over), even_ = (EVEN * soon(over)) >> 12, level_ = LEVEL * GAIN / gain_;
@@ -224,7 +224,7 @@ void draw() {
     int32_t old = 0;
     if (busy) was[0] = pour(y, held);
     if (busy && age >= 1024) gone(was[0], age - 1024), busy = gone_ > 0;
-    const int32_t zig = y < CORNERS[2] ? high_ : zig_, base = (int32_t)(base_ >> 4) + 4194304 + ((5 * held) >> 3) - (((((held >> 6) * (line - place_)) >> 8) * RIDE) >> 8) + ((zig * corner_[y]) >> 6) + TILT * u;
+    const int32_t zig = y < CORNERS[2] ? high_ : zig_, base = (int32_t)(base_ >> 4) + 4194304 + ((5 * held) >> 3) - (((((held >> 6) * (line - place_)) >> 8) * ride_) >> 8) + ((zig * corner_[y]) >> 6) + TILT * u;
     const int32_t flat = flat_[y], across = y * CUT[0] - slide_;
     int32_t at[W + 1], glow[W + 1], wipe[W + 1], edge = line;  // which band passes between one LED and the next, how hard it pours there and how much of the bands that wipes out
     if (busy) {
@@ -246,13 +246,13 @@ void draw() {
       b -= held & -16;
       for (int32_t x = past; x <= W; x++, b -= RATE) at[x] = b;
     }
-    int32_t soft = least(y ? mag(at[0] - above[0]) : TILT, 16384) >> 1;  // how far a band has come on in half a row, looked up at every fourth LED. Its sides are that soft, or they would go up and down in whole rows
+    int32_t soft = clip(y ? mag(at[0] - above[0]) : TILT, BLUR, 16384) >> 1;  // how far a band has come on in half a row, looked up at every fourth LED. Its sides are that soft, or they would go up and down in whole rows. And never harder than BLUR, or where a band lies flat many rows would go on at once
     above[0] = at[0];
     const int32_t start = at[0] + soft;
     int32_t n = (start >> 16) & 1023, high = band_[n].sum + ((band_[n].much * least(start & 65535, band_[n].length)) >> 8);
     for (int32_t x = 1; x <= W; x++) {
       const int32_t before = soft;
-      if (!(x & 3)) soft = least(y ? mag(at[x] - above[x >> 2]) : TILT, 16384) >> 1, above[x >> 2] = at[x];
+      if (!(x & 3)) soft = clip(y ? mag(at[x] - above[x >> 2]) : TILT, BLUR, 16384) >> 1, above[x >> 2] = at[x];
       const int32_t to = at[x] - soft, by = at[x] + soft, i = (to >> 16) & 1023, light = band_[i].sum + ((band_[i].much * least(to & 65535, band_[i].length)) >> 8), in = high - light + (n < i ? all : 0);
       const bool pours = busy && glow[x];
       if (in > 0 || pours) {
