@@ -1,40 +1,31 @@
 // ===== Patternflow pattern =====
 // Title:   Dynamic Aperture
-// Family:  accelerator
-// Idea:    A beam on its way round an accelerator, hit once a turn. Each hit
-//          jumps it in one frame, and where it is pulled too far it goes dark.
-//          The first knob folds the bends into corners.
+// Family:  sextupole
+// Idea:    A sheet cut into square panes is struck about once a second. Each strike bends all of it in one frame. Where it is still whole it shines, and the farther it is pulled the deeper the colour, violet, then blue, then black, so nothing has an outline. Between strikes the oldest bend is slowly let go
 // Author:  patternflow-lab
-// Lineage: original, pattern round 789, sheet 791. A ring that stores a beam
-//          has sextupole magnets in it, whose push grows with the square of how
-//          far out a particle flies. Near the middle the beam goes round for
-//          hours, and past a certain edge the same magnets throw it out. The
-//          edge is called the dynamic aperture, and Michel Henon worked out the
-//          same map in 1969, for stars. Kept here are the last six kicks,
-//          taken back one by one from every LED to an even sheet cut into
-//          panes. Real beams are measured through a plate of holes like that.
-//          From memory
 // Date:    2026-12-30
 // SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: original, pattern round 789, sheet 791. A ring that stores a beam has sextupole magnets in it, whose push grows with the square of how far out a particle flies. Near the middle the beam goes round for hours, and past a certain edge the same magnets throw it out. That edge is the dynamic aperture. Michel Henon, who came to it from the orbits of stars, worked out the same map in 1969. Kept here are the last six strikes, taken back one by one from every LED to a flat sheet. From memory
 // Round:   791
 // ===============================
 // @matrix 64x128
 // @knobs Crease=0..1, Force=0..4, Ribbon=0..1, Gap=-1..1
-// Buttons: K2 tap kicks it in the frame it is pressed
+// Buttons: K2 tap strikes in the frame it is pressed
 //
-// Crease: how a kick bends the sheet. On the left along a curve, on the right along one straight line
-// Force:  how hard it is kicked, from hardly at all to where only the middle is left
-// Ribbon: how far the gaps that run one way have closed. On the right they are gone and the panes are long ribbons
-// Gap:    how much dark there is between them, from a hair to most of it
-
-const W = 64, H = 128, NX = 33, NY = 65, HELD = 6, FAR = 87040; // the panel, a point at every other LED, the kicks it is bent by, and 340 LEDs, 256 to one
+// Knob 1: whether a strike bends or folds. It opens at 0, all the way to the left, where the sheet bends along a curve and the panes go soft. To the right it folds along a straight line, first on top of the curve and then instead of it, until only corners are left and the panes lie in zigzags over the whole panel
+// Knob 2: how hard it is struck. It opens at 2. To the left the sheet gets flatter until it is an even net that hardly gives. To the right it is torn away from the middle, and what is left hangs in the dark
+// Knob 3: how far the panes have joined up into ribbons. It opens at 0, all the way to the left, as a net. To the right the gaps that run one way get thinner and fill with light, blue, violet and pink like the rest, until they are gone and long ribbons run through every bend
+// Knob 4: how much dark there is between the panes. It opens at 0.06, near the middle, a little under a third of the way from one pane to the next. To the left the gaps go down to thin wire, and to the right they grow until the panes are loose chips
+//
+// Everything after this line is whole numbers, and firmware does the same sums. The strikes are worked backwards. Every other LED asks where on the flat sheet it came from, and the LEDs between ask whether that is a pane or a gap.
+const W = 64, H = 128, NX = 33, NY = 65, HELD = 6, FAR = 87040; // the panel, a point at every other LED, the strikes it is bent by, and 340 LEDs, 256 to one
 const { max, min, imul, clz32 } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const mix = (h, v) => { h = imul(h ^ v, 2654435761), h ^= h >>> 15, h = imul(h, 1274126177); return (h ^ (h >>> 13)) >>> 0; };
 const LOW = [0, 0, 0, -256], HIGH = [256, 1024, 256, 256]; // the ends of the four knobs, 256 to one
-const GLOW = [[0, 0, 0], [0, 0, 96], [60, 20, 255], [230, 60, 255], [255, 226, 255]]; // from pulled apart to not at all
-const TURNS = [10600, 14200, 18400, 22800, 25200]; // how far round it is from one kick to the next, 65536 to a circle
+const GLOW = [[0, 0, 0], [0, 0, 96], [40, 24, 255], [176, 96, 255], [255, 232, 240]]; // from pulled apart to not at all
+const TURNS = [10600, 14200, 18400, 22800, 25200]; // how far round it is from one strike to the next, 65536 to a circle
 
 export function setup(params) {
   const s = params.st = {
@@ -49,11 +40,11 @@ export function setup(params) {
     for (let z = 0; z < 3; z++) s.ink[i * 3 + z] = GLOW[j][z] + (((GLOW[j + 1][z] - GLOW[j][z]) * g) >> 10);
   }
   s.at[0] = s.dice & 65535;
-  for (let i = 0; i < HELD; i++) s.age = 700, kick(s);
+  for (let i = 0; i < HELD; i++) s.age = 700, strike(s);
   s.age = 300;
 }
 
-function kick(s) { // the longer it waited, the harder it comes. A tap soon after another is a light one
+function strike(s) { // the longer it waited, the harder it comes. A tap soon after another is a light one
   for (let i = HELD - 1; i > 0; i--) s.hit[i] = s.hit[i - 1], s.at[i] = s.at[i - 1];
   const h = mix(s.dice, ++s.n);
   if (--s.left < 0) s.left = 5 + ((h >>> 8) & 3), s.turn = TURNS[(h >>> 12) % 5];
@@ -70,7 +61,7 @@ export function update(dt, input, params) {
   s.part -= ms * 1000, s.age += ms, s.rest = max(0, s.rest - ms);
   const tap = input && input.btnPressed && input.btnPressed[1] && !s.rest;
   if (tap) s.rest = 240; // pressed again sooner it does nothing, so it can not be made to flash
-  if (tap || s.age >= s.wait) kick(s);
+  if (tap || s.age >= s.wait) strike(s);
 }
 
 const doublings = (q) => { const l = 31 - clz32(q | 1); return l * 64 + (l > 6 ? (q >> (l - 6)) & 63 : (q << (6 - l)) & 63); }; // 64 to one
@@ -78,14 +69,14 @@ const doublings = (q) => { const l = 31 - clz32(q | 1); return l * 64 + (l > 6 ?
 export function draw(display, params) {
   const s = params.st, { k, px, py, lit, haze, over, wave, ink, at, hit } = s;
   const sine = (a) => { a &= 65535; const i = a >> 6; return wave[i] + (((wave[i + 1] - wave[i]) * (a & 63)) >> 6); };
-  const hard = k[1] < 512 ? 64 + ((k[1] * 24) >> 6) : 256 + (((k[1] - 512) * 56) >> 8), square = (357 * hard) >> 8, line = (2500 * (hard > 256 ? 256 + ((hard - 256) >> 2) : hard)) >> 8, soft = ((256 - k[0]) * (512 - k[0])) >> 9, sharp = 256 - soft;
-  const gone = (min(256, div(s.age * 256, s.wait)) * 160) >> 8; // the oldest kick is let go while the newest waits, five eighths of it. The rest goes when the next one comes
+  const hard = k[1] < 512 ? 64 + ((k[1] * 24) >> 6) : 256 + (((k[1] - 512) * 56) >> 8), square = (357 * hard) >> 8, line = (2500 * (hard > 256 ? 256 + ((hard - 256) >> 2) : hard)) >> 8, soft = 256 - k[0], sharp = min(256, 3 * k[0]);
+  const gone = (min(256, div(s.age * 256, s.wait)) * 160) >> 8; // the oldest strike is let go while the newest waits, five eighths of it. The rest goes when the next one comes
   const co = [], si = [], bend = [], fold = [], push = [];
   for (let i = 0; i < HELD; i++) {
     const w = (hit[i] * (i === HELD - 1 ? 256 - gone : 256)) >> 8;
     co[i] = sine(at[i] + 16384), si[i] = sine(at[i]), bend[i] = (((square * w) >> 8) * soft) >> 8, fold[i] = (((line * w) >> 8) * sharp) >> 8, push[i] = ((4992 + hard * 8) * w) >> 8;
   }
-  for (let y = 0, j = 0; y < NY; y++) for (let x = 0; x < NX; x++, j++) { // where every point was before the kicks, the last one taken back first
+  for (let y = 0, j = 0; y < NY; y++) for (let x = 0; x < NX; x++, j++) { // where every point was before the strikes, the last one taken back first
     let X = x * 512 - 4096, Y = y * 512 - 21504, stays = 1;
     for (let i = 0; i < HELD; i++) {
       const a = (co[i] * X + si[i] * Y) >> 14, b = a >> 3; // how far out it flies, along the way the magnet pushes by
@@ -97,7 +88,7 @@ export function draw(display, params) {
   }
   const apart = (a, b) => { const u = (px[b] - px[a]) >> 5, v = (py[b] - py[a]) >> 5; return u * u + v * v; }; // 256 when they are as far apart as at first
   over.fill(0);
-  for (let y = 0, j = 0; y < NY; y++) for (let x = 0, last = 0; x < NX; x++, j++) { // how far the sheet is pulled apart there. The farther, the darker, black at 5.4 doublings
+  for (let y = 0, j = 0; y < NY; y++) for (let x = 0, last = 0; x < NX; x++, j++) { // how far the sheet is pulled apart there. The farther, the darker, and black at six and a half times
     const next = x < NX - 1 ? apart(j, j + 1) : 0, below = y < NY - 1 ? apart(j, j + NX) : 0;
     const q = max(0, doublings((max(last, next) + max(over[x], below)) >> 1) - 512);
     last = next, over[x] = below, haze[j] = q, lit[j] = lit[j] ? clip(1024 - ((q * 759) >> 8), 0, 1024) : 0;

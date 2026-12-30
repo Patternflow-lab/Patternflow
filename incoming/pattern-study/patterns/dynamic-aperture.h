@@ -4,9 +4,9 @@
 // Lineage: original, pattern round 789, sheet 791. A ring that stores a beam
 //          has sextupole magnets in it, whose push grows with the square of how
 //          far out a particle flies. Near the middle the beam goes round for
-//          hours, and past a certain edge the same magnets throw it out. The
-//          edge is called the dynamic aperture, and Michel Henon worked out the
-//          same map in 1969, for stars. From memory
+//          hours, and past a certain edge the same magnets throw it out. That
+//          edge is the dynamic aperture. Michel Henon, who came to it from the
+//          orbits of stars, worked out the same map in 1969. From memory
 // Twin:    incoming/pattern-study/patterns/dynamic-aperture.js (the JavaScript is the source of truth)
 //
 // The device's copy of Dynamic Aperture, in the form Pattern Lab's C++ export
@@ -14,12 +14,11 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. The kicks are taken back for a point at every other LED, 2145 of them.
-// Until the next kick or a turn of the first two knobs only the oldest one
-// changes, so what the other five make is kept. Between four points everything
-// runs straight. Four points in one pane or in one gap have only that between
-// them, and only where an edge runs through is anything looked at, four times
-// to an LED.
+// Cost. The strikes are taken back for a point at every other LED, 2145 of
+// them. Until the next strike or a turn of the first two knobs only the oldest
+// one changes, so what the other five make is kept. Four points in one pane, or
+// in one gap, have nothing else between them. Only where an edge runs through
+// is it looked at, four times to an LED.
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"
@@ -32,12 +31,12 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t NX = 33, NY = 65, HELD = 6, FAR_ = 87040;  // a point at every other LED, the kicks it is bent by, and 340 LEDs, 256 to one
+constexpr int32_t NX = 33, NY = 65, HELD = 6, FAR_ = 87040;  // a point at every other LED, the strikes it is bent by, and 340 LEDs, 256 to one
 constexpr int32_t LOW_[4] = {0, 0, 0, -256}, HIGH_[4] = {256, 1024, 256, 256};  // the ends of the four knobs, 256 to one
 constexpr float FROM_[4] = {0.0f, 0.0f, 0.0f, -1.0f}, TO_[4] = {1.0f, 4.0f, 1.0f, 1.0f};  // and as the knobs have them
-constexpr uint8_t GLOW[5][3] = {{0, 0, 0}, {0, 0, 96}, {60, 20, 255}, {230, 60, 255}, {255, 226, 255}};  // from pulled apart to not at all
+constexpr uint8_t GLOW[5][3] = {{0, 0, 0}, {0, 0, 96}, {40, 24, 255}, {176, 96, 255}, {255, 232, 240}};  // from pulled apart to not at all
 constexpr int16_t LIT[4] = {0, 256, 256, 512};  // of an LED, by two of its four looks
-constexpr uint16_t TURNS[5] = {10600, 14200, 18400, 22800, 25200};  // how far round it is from one kick to the next, 65536 to a circle
+constexpr uint16_t TURNS[5] = {10600, 14200, 18400, 22800, 25200};  // how far round it is from one strike to the next, 65536 to a circle
 
 float creaseK = 0.0f, forceK = 2.0f, ribbonK = 0.0f, gapK = 0.06f;  // where the Lab opens them
 
@@ -57,7 +56,7 @@ static inline uint32_t mix(uint32_t h, uint32_t v) {
   return h ^ (h >> 13);
 }
 
-static void kick() {  // the longer it waited, the harder it comes. A tap soon after another is a light one
+static void strike() {  // the longer it waited, the harder it comes. A tap soon after another is a light one
   for (int32_t i = HELD - 1; i > 0; i--) hit_[i] = hit_[i - 1], at_[i] = at_[i - 1];
   const uint32_t h = mix(dice_, ++n_);
   if (--left_ < 0) left_ = 5 + ((h >> 8) & 3), turn_ = TURNS[(h >> 12) % 5];
@@ -76,7 +75,7 @@ void setup() {
   }
   for (int32_t i = 0; i < HELD; i++) at_[i] = 0, hit_[i] = 0;
   at_[0] = (int32_t)(dice_ & 65535);
-  for (int32_t i = 0; i < HELD; i++) age_ = 700, kick();
+  for (int32_t i = 0; i < HELD; i++) age_ = 700, strike();
   age_ = 300;
 }
 
@@ -93,7 +92,7 @@ void update(float dt, const InputFrame& input) {
   part_ -= ms * 1000, age_ += ms, rest_ = most(0, rest_ - ms);
   const bool tap = input.btnPressed[1] && !rest_;
   if (tap) rest_ = 240;  // pressed again sooner it does nothing, so it can not be made to flash
-  if (tap || age_ >= wait_) kick();
+  if (tap || age_ >= wait_) strike();
 }
 
 static inline int32_t doublings(int32_t q) {  // 64 to one
@@ -109,7 +108,7 @@ static inline int32_t apart(int32_t ax, int32_t ay, int32_t bx, int32_t by) {  /
   const int32_t u = (bx - ax) >> 5, v = (by - ay) >> 5;
   return u * u + v * v;
 }
-static inline bool back(int32_t i, int32_t& X, int32_t& Y) {  // one kick taken back. Whether it is still on the sheet
+static inline bool back(int32_t i, int32_t& X, int32_t& Y) {  // one strike taken back. Whether it is still on the sheet
   const int32_t a = (co_[i] * X + si_[i] * Y) >> 14, b = a >> 3;  // how far out it flies, along the way the magnet pushes by
   const int32_t v = clip(((((b * b) >> 8) * bend_[i]) >> 9) + ((((a < 0 ? -a : a) >> 2) * fold_[i]) >> 10) - push_[i], -120000, 120000);
   X += (si_[i] * v) >> 14, Y -= (co_[i] * v) >> 14;
@@ -133,13 +132,13 @@ static inline uint32_t looks(int32_t a, int32_t b, int32_t c, int32_t d, int32_t
 }
 
 void draw() {
-  const int32_t hard = k_[1] < 512 ? 64 + ((k_[1] * 24) >> 6) : 256 + (((k_[1] - 512) * 56) >> 8), square = (357 * hard) >> 8, line = (2500 * (hard > 256 ? 256 + ((hard - 256) >> 2) : hard)) >> 8, soft = ((256 - k_[0]) * (512 - k_[0])) >> 9, sharp = 256 - soft;
-  const int32_t gone = (least(256, age_ * 256 / wait_) * 160) >> 8;  // the oldest kick is let go while the newest waits, five eighths of it. The rest goes when the next one comes
+  const int32_t hard = k_[1] < 512 ? 64 + ((k_[1] * 24) >> 6) : 256 + (((k_[1] - 512) * 56) >> 8), square = (357 * hard) >> 8, line = (2500 * (hard > 256 ? 256 + ((hard - 256) >> 2) : hard)) >> 8, soft = 256 - k_[0], sharp = least(256, 3 * k_[0]);
+  const int32_t gone = (least(256, age_ * 256 / wait_) * 160) >> 8;  // the oldest strike is let go while the newest waits, five eighths of it. The rest goes when the next one comes
   for (int32_t i = kept_ ? HELD - 1 : 0; i < HELD; i++) {
     const int32_t w = (hit_[i] * (i == HELD - 1 ? 256 - gone : 256)) >> 8;
     co_[i] = sine(at_[i] + 16384), si_[i] = sine(at_[i]), bend_[i] = (((square * w) >> 8) * soft) >> 8, fold_[i] = (((line * w) >> 8) * sharp) >> 8, push_[i] = ((4992 + hard * 8) * w) >> 8;
   }
-  if (!kept_) for (int32_t y = 0, j = 0; y < NY; y++) for (int32_t x = 0; x < NX; x++, j++) {  // where every point was before all the kicks but the oldest, the last one taken back first
+  if (!kept_) for (int32_t y = 0, j = 0; y < NY; y++) for (int32_t x = 0; x < NX; x++, j++) {  // where every point was before all the strikes but the oldest, the last one taken back first
     int32_t X = x * 512 - 4096, Y = y * 512 - 21504, i = 0;
     while (i < HELD - 1 && back(i, X, Y)) i++;
     mx_[j] = X, my_[j] = Y, in_[j] = i == HELD - 1;
@@ -154,7 +153,7 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   for (int32_t y = -1; y < NY; y++) {
     const int32_t c = (y + 3) % 3, d = (y + 4) % 3;
-    if (y < NY - 1) {  // the row below, before the oldest kick as well
+    if (y < NY - 1) {  // the row below, before the oldest strike as well
       const int32_t* const mx = mx_ + (y + 1) * NX, *const my = my_ + (y + 1) * NX;
       const uint8_t* const in = in_ + (y + 1) * NX;
       for (int32_t x = 0; x < NX; x++) {
@@ -166,7 +165,7 @@ void draw() {
     if (y < 0) continue;
     const int32_t *const pc = px_[c], *const qc = py_[c], *const pd = px_[d], *const qd = py_[d];
     int16_t *const lc = lit_[y & 1], *const hc = haze_[y & 1];
-    for (int32_t x = 0, last = 0; x < NX; x++) {  // how far the sheet is pulled apart there. The farther, the darker, black at 5.4 doublings
+    for (int32_t x = 0, last = 0; x < NX; x++) {  // how far the sheet is pulled apart there. The farther, the darker, and black at six and a half times
       const int32_t next = x < NX - 1 ? apart(pc[x], qc[x], pc[x + 1], qc[x + 1]) : 0, below = y < NY - 1 ? apart(pc[x], qc[x], pd[x], qd[x]) : 0;
       const int32_t q = most(0, doublings((most(last, next) + most(over_[x], below)) >> 1) - 512);
       last = next, over_[x] = below, hc[x] = (int16_t)q, lc[x] = stays[c][x] ? (int16_t)clip(1024 - ((q * 759) >> 8), 0, 1024) : 0;
