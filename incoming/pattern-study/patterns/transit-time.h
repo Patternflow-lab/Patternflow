@@ -32,7 +32,7 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W = FRAME_W, H = FRAME_H, LEFT_ = 78, COLS = LEFT_ + W, ROWS_ = 72;  // the panel, and the columns to the left of it that lean into it
+constexpr int32_t W = FRAME_W, H = FRAME_H, LEFT_ = 76, COLS = LEFT_ + W, ROWS_ = 72;  // the panel, and the columns to the left of it that lean into it
 constexpr int32_t PULL = 832, LOST = 3840;  // LEDs a second a second, and the speed past which a grain does not come back. Speeds are 64 to one
 constexpr int32_t LOW_[4] = {-256, 0, -256, -256}, HIGH_[4] = {256, 1024, 256, 256};  // the ends of the four knobs, 256 to one
 constexpr float FROM_[4] = {-1.0f, 0.0f, -1.0f, -1.0f}, TO_[4] = {1.0f, 4.0f, 1.0f, 1.0f};  // and as the knobs have them
@@ -43,7 +43,7 @@ float grainsK = 0.0f, throwK = 2.0f, unevenK = 0.0f, pleatsK = 0.06f;  // where 
 static uint8_t up_[W * H + 2 * W], down_[W * H + 2 * W], glow_[64], burnt_[256], grow_[32], lean_[H + 1];
 static uint32_t pair_[1024];
 static int16_t wave_[1025], beat_[1025], odds_[256], swing_[256], at_[H], from_[ROWS_], until_[ROWS_], v_[2][COLS], s_[2][COLS];
-static int32_t late_[COLS], ago_[COLS], bit_[COLS], first_[COLS], past_[COLS], h_[2][COLS], d_[2][COLS];
+static int32_t first_[COLS], past_[COLS], h_[2][COLS], d_[2][COLS];
 static int32_t k_[4], part_, step_, way_, rest_;
 static uint32_t dice_, phase_, sway_;
 
@@ -85,8 +85,7 @@ void setup() {
     for (int32_t z = 0; z < 3; z++) pair_[a * 32 + b] |= (uint32_t)((ink(INK[0], a, z) * w + ink(INK[1], b, z) * (256 - w)) >> 8) << (8 * z);
   }
   for (int32_t g = 0; g < 64; g++) glow_[g] = (uint8_t)(g < 42 ? 8 + (42 - g) * 23 / 42 : 8);  // by how far it is to the next grain, 64 to an LED. Two thirds of an LED apart they still leave holes, so only closer ones burn
-  for (int32_t x = 0; x < COLS; x++) late_[x] = (x * 40503 + 9973) & 65535;  // no two columns next to each other throw at once
-  for (int32_t y = 0; y <= H; y++) lean_[y] = (uint8_t)((y * 154) >> 8);  // LEDs to the right for LEDs up
+  for (int32_t y = 0; y <= H; y++) lean_[y] = (uint8_t)((least(y, H - 1) * 154) >> 8);  // LEDs to the right for LEDs up
   for (int32_t y = 0; y < H; y++) at_[y] = (int16_t)((H - y) * W - LEFT_ + lean_[y]);
   for (int32_t x = 0; x < COLS; x++) {  // from where to where a column is on the panel, 1024 to an LED
     int32_t a = 0, b = H;
@@ -120,7 +119,7 @@ static inline int32_t sine(int32_t a) {
 static inline int32_t slant(int32_t pleat, int32_t a) { return (pleat * sine(a)) >> 14; }  // how much later in its swing the throw is from one column to the next
 static inline int32_t high(int32_t v, int32_t a) { return a <= 0 ? 0 : clip((a * (v - ((PULL * a) >> 11))) >> 16, 0, H); }  // LEDs up, for a speed and a time, 1024 to a second
 
-template <int32_t m, bool all, bool same> static inline void put(int32_t x, int32_t h, int32_t d, int32_t dd, int32_t ddd, int32_t sa, int32_t sd, int32_t va, int32_t vd, uint8_t* rise, uint8_t* fall) {
+template <int32_t m, bool all, bool same> static inline void put(int32_t x, int32_t h, int32_t d, int32_t dd, int32_t ddd, int32_t half, int32_t sa, int32_t sd, int32_t va, int32_t vd, uint8_t* rise, uint8_t* fall) {
   constexpr int32_t each = 1 << m, one = 11 + 3 * m;
   const int32_t low = first_[x] * (2 << (3 * m));
   const uint32_t span = (uint32_t)(past_[x] - first_[x]) << (3 * m + 1);
@@ -133,7 +132,7 @@ template <int32_t m, bool all, bool same> static inline void put(int32_t x, int3
       if (falls && va * each + vd * i > LOST * each) continue;
       to = (falls ? fall : rise) + x;
     }
-    const uint8_t c = burnt_[least(255, (d < 0 ? -d : d) >> (one - 6))];  // how far to the next, 64 to an LED
+    const uint8_t c = burnt_[clip(((d < 0 ? -d : d) - half) >> (one - 6), 0, 255)];  // how far to the next, 64 to an LED. Where a fold is sharp it turns between two grains, and the nearer one still burns
     uint8_t& q = to[at_[h >> one]];
     q = c > q ? c : q;  // of those going one way the most crowded is seen
   }
@@ -143,30 +142,29 @@ template <int32_t m> static void between(int32_t from, int32_t until, const int3
     const int32_t A = h1[x], B = h2[x], lo = first_[x], hi = past_[x], a = least(A, B), b = most(A, B);
     if (b < lo - 4096 || a > hi + 4096) continue;
     const int32_t C = d1[x], D = d2[x], two = 6 * (B - A) - 2 * C - D, three = C + D - 4 * (B - A);  // a curve from the one to the other
-    const int32_t h = A * (2 << (3 * m)), d = C * (1 << (2 * m)) + two * (1 << m) + three, dd = two * (2 << m) + 6 * three, ddd = 6 * three;
+    const int32_t h = A * (2 << (3 * m)), d = C * (1 << (2 * m)) + two * (1 << m) + three, dd = two * (2 << m) + 6 * three, ddd = 6 * three, mid = dd + (ddd * (1 << m) >> 1), half = (mid < 0 ? -mid : mid) >> 1;
     const int32_t way = ((C < 0 ? -C : C) + (D < 0 ? -D : D) + 7) >> 3;  // it does not go farther than this past the higher or the lower of the two
     const int32_t sa = s1[x], sb = s2[x], va = v1[x], vb = v2[x];
-    if ((sa ^ sb) < 0 || (sa < 0 && (va > LOST) != (vb > LOST))) put<m, false, false>(x, h, d, dd, ddd, sa, sb - sa, va, vb - va, rise, fall);
+    if ((sa ^ sb) < 0 || (sa < 0 && (va > LOST) != (vb > LOST))) put<m, false, false>(x, h, d, dd, ddd, half, sa, sb - sa, va, vb - va, rise, fall);
     else if (sa < 0 && va > LOST) continue;
-    else if (a - way >= lo && b + way < hi) put<m, true, true>(x, h, d, dd, ddd, sa, 0, 0, 0, rise, fall);
-    else put<m, false, true>(x, h, d, dd, ddd, sa, 0, 0, 0, rise, fall);
+    else if (a - way >= lo && b + way < hi) put<m, true, true>(x, h, d, dd, ddd, half, sa, 0, 0, 0, rise, fall);
+    else put<m, false, true>(x, h, d, dd, ddd, half, sa, 0, 0, 0, rise, fall);
   }
 }
 
 void draw() {
   const int32_t every = 16777216 / many(k_[0]), m = every > 9216 ? 0 : every > 4608 ? 1 : every > 2304 ? 2 : 3, block = every << m;  // from one grain to the next, 65536 to a second, and how many go between two that are worked out
   const int32_t now = (int32_t)(((uint32_t)((step_ & ((16777216 << m) - 1)) >> (8 + m)) * (uint32_t)block) >> 16);  // how long ago the last one was thrown that is worked out
-  const int32_t hard = 1728 + ((least(k_[1], 512) * 784 + most(0, k_[1] - 512) * 560) >> 8), wide = (hard * (72 + ((k_[2] * (k_[2] < 0 ? 64 : 109)) >> 8))) >> 8;
-  const int32_t more = most(0, k_[0]), burn = 65536 / (256 + ((more * 3) >> 1));  // past the middle a grain stands for up to two and a half
-  const int32_t pleat = ((1669 * (256 + k_[3])) >> 8) + (k_[3] > 0 ? (k_[3] * k_[3] * 1200) >> 16 : 0), phase = (int32_t)(phase_ >> 8), sway = (int32_t)(sway_ >> 16);
+  const int32_t hard = 1728 + ((least(k_[1], 512) * 784 + most(0, k_[1] - 512) * 560) >> 8), wide = (hard * (72 + ((k_[2] * (k_[2] < 0 ? 64 : 84)) >> 8))) >> 8;
+  const int32_t more = most(0, 160 + ((k_[0] * (k_[0] < 0 ? 160 : 96)) >> 8)), burn = 65536 / (280 + ((most(0, k_[0]) * 3) >> 1));  // how much of its light a grain gives to the LED above it and the one below, and past the middle it stands for up to two and a half
+  const int32_t pleat = (1669 * (256 + least(k_[3], (k_[3] * 205) >> 8))) >> 8, phase = (int32_t)(phase_ >> 8), sway = (int32_t)(sway_ >> 16);
   uint8_t* const rise = way_ < 0 ? down_ : up_, *const fall = way_ < 0 ? up_ : down_;
   for (int32_t i = 0; i < 256; i++) swing_[i] = (int16_t)((wide * odds_[i]) >> 8), burnt_[i] = glow_[least(63, (i * burn) >> 8)];
-  for (int32_t i = 0; i < 32; i++) grow_[i] = (uint8_t)((i * more) >> 8);  // and spreads to the LED above it and the one below
-  for (int32_t x = 0; x < COLS; x++) ago_[x] = (int32_t)(((uint32_t)late_[x] * (uint32_t)every) >> 16), bit_[x] = late_[x] >> (2 + m);
+  for (int32_t i = 0; i < 32; i++) grow_[i] = (uint8_t)((i * more) >> 8);
   memset(up_, 0, sizeof up_), memset(down_, 0, sizeof down_);
-  const int32_t fast = hard + wide, slow = hard - wide, end = 2048 * least(fast, LOST) / PULL + (every >> 6), rows = least(ROWS_ - 2, ((end << 6) - now) / block + 2);
+  const int32_t fast = hard + wide, slow = hard - wide, end = 2048 * least(fast, LOST) / PULL, rows = least(ROWS_ - 2, ((end << 6) - now) / block + 2);
   for (int32_t r = 0; r < rows; r++) {  // the columns in which any thrown between two of the rows can be seen
-    const int32_t a0 = (now + (r - 1) * block - every) >> 6, a1 = (now + r * block) >> 6, foot = least(high(slow, a0), high(slow, a1));
+    const int32_t a0 = (now + (r - 1) * block) >> 6, a1 = (now + r * block) >> 6, foot = least(high(slow, a0), high(slow, a1));
     from_[r + 1] = (int16_t)(LEFT_ - lean_[least(H, most(high(fast, a0), high(fast, a1)) + 2)]), until_[r + 1] = (int16_t)(foot >= H ? 0 : COLS - lean_[foot]);
   }
   from_[0] = from_[rows + 1] = COLS, until_[0] = until_[rows + 1] = 0;
@@ -175,11 +173,11 @@ void draw() {
     const int32_t old = now + (r - 1) * block, after = slant(pleat, sway - (((old + block) * 2800) >> 16)), a = least(from_[r], from_[r + 1]), b = most(until_[r], until_[r + 1]);
     int32_t *const h2 = h_[r & 1], *const d2 = d_[r & 1], *const h1 = h_[(r + 1) & 1], *const d1 = d_[(r + 1) & 1];
     int16_t *const v2 = v_[r & 1], *const s2 = s_[r & 1], *const v1 = v_[(r + 1) & 1], *const s1 = s_[(r + 1) & 1];
-    const int32_t turns = (after - young) >> 1, far = block >> 6;
+    const int32_t turns = (after - young) >> 1, far = block >> 6, g = old >> 6, pull = PULL * g;
     int32_t base = phase - ((old * 41) >> 8) + tilt * (a - LEFT_ + 6), goes = turns * (a - LEFT_ + 6) - ((block * 41) >> 8);
     for (int32_t x = a; x < b; x++, base += tilt, goes += turns) {
-      const int32_t p = base - ((goes * bit_[x]) >> 14), g = (old - ago_[x]) >> 6, w = swing_[(p >> 16) & 255], i = (p >> 6) & 1023;
-      const int32_t v = hard + ((w * beat_[i]) >> 14), pull = PULL * g, has = v - (pull >> 10);
+      const int32_t p = base, w = swing_[(p >> 16) & 255], i = (p >> 6) & 1023;
+      const int32_t v = hard + ((w * beat_[i]) >> 14), has = v - (pull >> 10);
       const int32_t dv = (w * (((beat_[i + 1] - beat_[i]) * goes) >> 6)) >> 14;  // how much harder the ones a row before it were thrown
       h2[x] = (g * (v - (pull >> 11))) >> 6, d2[x] = (has * far + g * dv) >> 5, v2[x] = (int16_t)v, s2[x] = (int16_t)has;  // height, 1024 to an LED, and twice how it changes in a row, the speed it was thrown with and the speed it has
     }

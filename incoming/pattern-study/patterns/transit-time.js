@@ -18,7 +18,7 @@
 // Knob 4: how much the throws differ from one side of the panel to the other. It opens at 0.06. To the left every column throws alike and what they make lies in level bands. To the right it is gathered into narrow slanting pleats
 //
 // Everything after this line is whole numbers, and firmware does the same sums. No grain is remembered. Every frame asks how long ago a grain was thrown and how hard, and so where it is and where it is going. It asks that of one in eight, and the rest go on the curve from each of those to the next.
-const W = 64, H = 128, LEFT = 78, COLS = LEFT + W, ROWS = 72; // the panel, and the columns to the left of it that lean into it
+const W = 64, H = 128, LEFT = 76, COLS = LEFT + W, ROWS = 72; // the panel, and the columns to the left of it that lean into it
 const PULL = 832, LOST = 3840; // LEDs a second a second, and the speed past which a grain does not come back. Speeds are 64 to one
 const { max, min, abs, imul } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -30,7 +30,7 @@ const RISE = [[44, 12, 156], [104, 90, 236], [186, 180, 250], [250, 248, 255]], 
 export function setup(params) {
   const s = params.st = {
     k: Int32Array.of(0, 512, 0, 15), wave: new Int32Array(1025), beat: new Int32Array(1025), odds: new Int32Array(256), swing: new Int32Array(256), pair: new Uint32Array(1024), glow: new Uint8Array(64), burnt: new Uint8Array(256), grow: new Uint8Array(32),
-    late: new Int32Array(COLS), ago: new Int32Array(COLS), bit: new Int32Array(COLS), first: new Int32Array(COLS), past: new Int32Array(COLS), at: new Int32Array(H), lean: new Int32Array(H + 1), from: new Int32Array(ROWS), until: new Int32Array(ROWS), row: [0, 1].map(() => ({ h: new Int32Array(COLS), d: new Int32Array(COLS), v: new Int32Array(COLS), s: new Int32Array(COLS) })), up: new Uint8Array(W * H + 2 * W), down: new Uint8Array(W * H + 2 * W),
+    first: new Int32Array(COLS), past: new Int32Array(COLS), at: new Int32Array(H), lean: new Int32Array(H + 1), from: new Int32Array(ROWS), until: new Int32Array(ROWS), row: [0, 1].map(() => ({ h: new Int32Array(COLS), d: new Int32Array(COLS), v: new Int32Array(COLS), s: new Int32Array(COLS) })), up: new Uint8Array(W * H + 2 * W), down: new Uint8Array(W * H + 2 * W),
     dice: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, phase: 0, sway: 0, step: 0, way: 1, rest: 0,
   };
   for (let i = 0; i <= 1024; i++) {
@@ -51,8 +51,7 @@ export function setup(params) {
     s.pair[a * 32 + b] |= ((ink(RISE, a, z) * w + ink(FALL, b, z) * (256 - w)) >> 8) << (8 * z);
   }
   for (let g = 0; g < 64; g++) s.glow[g] = g < 42 ? 8 + div((42 - g) * 23, 42) : 8; // by how far it is to the next grain, 64 to an LED. Two thirds of an LED apart they still leave holes, so only closer ones burn
-  for (let x = 0; x < COLS; x++) s.late[x] = (imul(x, 40503) + 9973) & 65535; // no two columns next to each other throw at once
-  for (let y = 0; y <= H; y++) s.lean[y] = (y * 154) >> 8; // LEDs to the right for LEDs up
+  for (let y = 0; y <= H; y++) s.lean[y] = (min(y, H - 1) * 154) >> 8; // LEDs to the right for LEDs up
   for (let y = 0; y < H; y++) s.at[y] = (H - y) * W - LEFT + s.lean[y];
   for (let x = 0; x < COLS; x++) { // from where to where a column is on the panel, 1024 to an LED
     let a = 0, b = H;
@@ -79,32 +78,31 @@ export function update(dt, input, params) {
 const many = (k) => (k < 0 ? 1024 + ((7168 * (256 + k) * (256 + k)) >> 16) : 8192); // grains a second in a column, 256 to one
 
 export function draw(display, params) {
-  const s = params.st, { k, wave, beat, odds, swing, pair, glow, burnt, grow, late, ago, bit, first, past, at, lean, from, until, up, down } = s;
+  const s = params.st, { k, wave, beat, odds, swing, pair, glow, burnt, grow, first, past, at, lean, from, until, up, down } = s;
   const sine = (a) => { a &= 65535; const i = a >> 6; return wave[i] + (((wave[i + 1] - wave[i]) * (a & 63)) >> 6); };
   const every = div(16777216, many(k[0])), m = every > 9216 ? 0 : every > 4608 ? 1 : every > 2304 ? 2 : 3, each = 1 << m, block = every << m; // from one grain to the next, 65536 to a second, and how many go between two that are worked out
   const now = ((s.step & ((16777216 << m) - 1)) >> (8 + m)) * block >> 16; // how long ago the last one was thrown that is worked out
-  const hard = 1728 + ((min(k[1], 512) * 784 + max(0, k[1] - 512) * 560) >> 8), wide = (hard * (72 + ((k[2] * (k[2] < 0 ? 64 : 109)) >> 8))) >> 8;
-  const more = max(0, k[0]), burn = div(65536, 256 + ((more * 3) >> 1)); // past the middle a grain stands for up to two and a half
-  const pleat = ((1669 * (256 + k[3])) >> 8) + (k[3] > 0 ? (k[3] * k[3] * 1200) >> 16 : 0), phase = s.phase >>> 8, sway = s.sway >>> 16, back = s.way < 0 ? 1 : 0;
+  const hard = 1728 + ((min(k[1], 512) * 784 + max(0, k[1] - 512) * 560) >> 8), wide = (hard * (72 + ((k[2] * (k[2] < 0 ? 64 : 84)) >> 8))) >> 8;
+  const more = max(0, 160 + ((k[0] * (k[0] < 0 ? 160 : 96)) >> 8)), burn = div(65536, 280 + ((max(0, k[0]) * 3) >> 1)); // how much of its light a grain gives to the LED above it and the one below, and past the middle it stands for up to two and a half
+  const pleat = (1669 * (256 + min(k[3], (k[3] * 205) >> 8))) >> 8, phase = s.phase >>> 8, sway = s.sway >>> 16, back = s.way < 0 ? 1 : 0;
   for (let i = 0; i < 256; i++) swing[i] = (wide * odds[i]) >> 8, burnt[i] = glow[min(63, (i * burn) >> 8)];
-  for (let i = 0; i < 32; i++) grow[i] = (i * more) >> 8; // and spreads to the LED above it and the one below
-  for (let x = 0; x < COLS; x++) ago[x] = (late[x] * every) >> 16, bit[x] = late[x] >> (2 + m);
+  for (let i = 0; i < 32; i++) grow[i] = (i * more) >> 8;
   up.fill(0), down.fill(0);
-  const fast = hard + wide, slow = hard - wide, end = div(2048 * min(fast, LOST), PULL) + (every >> 6), rows = min(ROWS - 2, div((end << 6) - now, block) + 2);
+  const fast = hard + wide, slow = hard - wide, end = div(2048 * min(fast, LOST), PULL), rows = min(ROWS - 2, div((end << 6) - now, block) + 2);
   const high = (v, a) => (a <= 0 ? 0 : clip((a * (v - ((PULL * a) >> 11))) >> 16, 0, H)); // LEDs up, for a speed and a time, 1024 to a second
   for (let r = 0; r < rows; r++) { // the columns in which any thrown between two of the rows can be seen
-    const a0 = (now + (r - 1) * block - every) >> 6, a1 = (now + r * block) >> 6, foot = min(high(slow, a0), high(slow, a1));
+    const a0 = (now + (r - 1) * block) >> 6, a1 = (now + r * block) >> 6, foot = min(high(slow, a0), high(slow, a1));
     from[r + 1] = LEFT - lean[min(H, max(high(fast, a0), high(fast, a1)) + 2)], until[r + 1] = foot >= H ? 0 : COLS - lean[foot];
   }
   from[0] = from[rows + 1] = COLS, until[0] = until[rows + 1] = 0;
   const slant = (old) => (pleat * sine(sway - ((old * 2800) >> 16))) >> 14; // how much later in its swing the throw is from one column to the next
   let tilt = slant(now - block), young = slant(now - 2 * block);
   for (let r = 0; r <= rows; r++) { // row r holds the grains thrown at one time, now - block for the first. Then the ones between it and the row before can be put in
-    const old = now + (r - 1) * block, after = slant(old + block), a = min(from[r], from[r + 1]), b = max(until[r], until[r + 1]), on = s.row[r & 1], off = s.row[(r + 1) & 1];
+    const old = now + (r - 1) * block, after = slant(old + block), a = min(from[r], from[r + 1]), b = max(until[r], until[r + 1]), g = old >> 6, pull = PULL * g, on = s.row[r & 1], off = s.row[(r + 1) & 1];
     const base = phase - ((old * 41) >> 8), turns = (after - young) >> 1, far = block >> 6;
     for (let x = a; x < b; x++) {
-      const u = x - LEFT + 6, goes = turns * u - ((block * 41) >> 8), p = base + tilt * u - ((goes * bit[x]) >> 14), g = (old - ago[x]) >> 6, w = swing[(p >> 16) & 255], i = (p >> 6) & 1023;
-      const v = hard + ((w * beat[i]) >> 14), pull = PULL * g, has = v - (pull >> 10);
+      const u = x - LEFT + 6, goes = turns * u - ((block * 41) >> 8), p = base + tilt * u, w = swing[(p >> 16) & 255], i = (p >> 6) & 1023;
+      const v = hard + ((w * beat[i]) >> 14), has = v - (pull >> 10);
       const dv = (w * (((beat[i + 1] - beat[i]) * goes) >> 6)) >> 14; // how much harder the ones a row before it were thrown
       on.h[x] = (g * (v - (pull >> 11))) >> 6, on.d[x] = (has * far + g * dv) >> 5, on.v[x] = v, on.s[x] = has; // height, 1024 to an LED, and twice how it changes in a row, the speed it was thrown with and the speed it has
     }
@@ -114,13 +112,13 @@ export function draw(display, params) {
       if (max(A, B) < lo - 4096 || min(A, B) > hi + 4096) continue;
       const C = off.d[x], D = on.d[x], two = 6 * (B - A) - 2 * C - D, three = C + D - 4 * (B - A); // a curve from the one to the other
       let h = A << (3 * m + 1), d = (C << (2 * m)) + (two << m) + three, dd = (two << (m + 1)) + 6 * three;
-      const ddd = 6 * three, one = 11 + 3 * m, sa = off.s[x], va = off.v[x], sd = on.s[x] - sa, vd = on.v[x] - va;
+      const ddd = 6 * three, one = 11 + 3 * m, half = abs(dd + (ddd << m >> 1)) >> 1, sa = off.s[x], va = off.v[x], sd = on.s[x] - sa, vd = on.v[x] - va;
       for (let i = 0; i < each; i++, h += d, d += dd, dd += ddd) {
         const y = h >> one;
         if (h < lo << (3 * m + 1) || h >= hi << (3 * m + 1)) continue;
         const falls = sa * each + sd * i < 0 ? 1 : 0;
         if (falls && va * each + vd * i > LOST * each) continue;
-        const gap = min(255, abs(d) >> (one - 6)), c = burnt[gap], to = falls ^ back ? down : up; // to the next, 64 to an LED
+        const c = burnt[clip((abs(d) - half) >> (one - 6), 0, 255)], to = falls ^ back ? down : up; // how far to the next, 64 to an LED. Where a fold is sharp it turns between two grains, and the nearer one still burns
         if (c > to[at[y] + x]) to[at[y] + x] = c; // of those going one way the most crowded is seen
       }
     }
