@@ -1,13 +1,32 @@
 // ===== Patternflow pattern =====
 // Title:   Critical Curve
 // Family:  critical-curve
-// Idea:    x
+// Idea:    A field of small lamps, all alike and evenly spaced, hangs far
+//          behind three heavy things that can not be seen. They bend the
+//          light on its way, so a lamp does not show where it is. It is drawn
+//          out into an arc round the thing in front of it, and shows up a
+//          second time on the other side. Round each heavy thing runs a line
+//          where the drawing out has no end, and there the light burns white.
+//          Outside that line the lamps are blue. Inside it they are seen
+//          mirrored, and those are magenta. The three pull on one another, and
+//          the lines run together and come apart as they pass.
+//          (Gravitational lensing, with every LED asking where its light set
+//          out from. The line is called the critical curve, and on it a lamp
+//          and its mirror image meet and go out together. From memory)
+// Author:  patternflow-lab
+// Date:    2026-12-31
 // SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: original, pattern round 799, sheet 801
 // Round:   801
 // ===============================
 // @matrix 64x128
-// @knobs Twist=0..1, Weight=0..4, Stretch=0..1, Hollow=0.06..1
-// Buttons: K1 tap throws them apart
+// @knobs Twist=0..1, Weight=0..4, Stretch=0..1, Open=0.06..1
+// Buttons: K1 tap throws the three apart
+//
+// Knob 1: Twist. Which way the light is bent. Down here it is straight in, and the lamps lie in rings round each heavy thing. Half way they lean into whirls, up there they stand out from it as rays. The white line stays where it is all the while
+// Knob 2: Weight. How heavy the three are. Down here they are three small rings in an even field of lamps, up there almost the whole panel lies inside the line and is seen mirrored
+// Knob 3: Stretch. How far the lamps are drawn out where they hang. Down here they are round, up there each row has run together into one band, and the bands wind into the heavy things
+// Knob 4: Open. How far the lamps open. Down here they are solid, then a hole comes up in each, and up there they are wide hoops that touch, and the picture is a net of thin wire
 //
 const W = 64, H = 128;
 const { max, min } = Math;
@@ -16,24 +35,30 @@ const mag = (v) => (v < 0 ? -v : v);
 const div = (a, b) => Math.trunc(a / b);
 const mix = (h, v) => { h = Math.imul(h ^ v, 2654435761), h ^= h >>> 15, h = Math.imul(h, 1274126177); return (h ^ (h >>> 13)) >>> 0; };
 const LOW = [0, 0, 0, 0.06], TOP = [1, 4, 1, 1]; // where the four knobs end
-const GLIDE = 41;
+const GLIDE = 41; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 const N = 3, STEP = 8; // the heavy things, and how long a step of their way is, 1024 to a second
 const PULL = [1300, 820, 480]; // how hard each pulls on the others, LEDs cubed to a second squared
-const MASS = [820, 520, 300], CORE = [6400, 4600, 2900]; // how much each bends the light, LEDs squared, and how wide it is itself, 256 to an LED squared
+const MASS = [820, 520, 300], CORE = 8; // how much each bends the light, and how wide it is itself, LEDs squared
 const NEAR = 160, HOLD = [9000, 3200]; // how close two get before the pull gives way, LEDs squared, and what draws them back to the middle, 65536 to an LED a second squared for each LED away
-const KEEP = 250; // how fast they go all told
+const KEEP = 250; // how fast they go all told, the squares of their speeds added up
+const START = [[-13, -26, 5, 8], [15, 24, -5, -7], [-3, 46, 7, -5]]; // where they are when it opens, from the middle, and where they are going, LEDs and LEDs a second
+const KICK = [9, 14], FAST = 24 * 65536; // LEDs a second a tap gives them, and the most they get from it
 const PITCH = 11, CELL = 16384; // LEDs from one lamp to the next, and the same in parts
 const TURN = [3664, 1832], ALONG = [2546, 3208]; // how the rows of lamps lie, and which way K3 draws them out: cosine and sine, 4096 to one
 const DRIFT = [1100, 420]; // how fast the lamps go by, CELL to the next one, a second
-const LIT = [170, 1400], SOFT = 300, RIM = 800, DIM = 260; // how bright a lamp is where it looks smallest and where it looks largest, 1024 to all it has, how soft its side is at the least, and how much darker its rim is than its middle
-const FINE = [8000, 6], HAZE = 90; // from where on lamps are too small to tell apart, parts of a cell to an LED over all, and how bright they are together
-const INK = [[[0, 0, 0, 0], [52, 120, 10, 30], [120, 235, 50, 30], [190, 255, 150, 70], [255, 255, 240, 205]], [[0, 0, 0, 0], [52, 0, 40, 130], [120, 0, 120, 235], [190, 90, 210, 255], [255, 255, 246, 220]]];
+const ROUND = 2731, HEAVY = [1200, 4096, 6696]; // how far round K1 takes the bending, half a turn being 4096. How heavy the three are with K2 down, half way and up, 4096 to one
+const LIT = [220, 1400], DIM = 260, SOFT = 300, RIM = 800; // how bright a lamp is where it looks smallest and where it looks largest, 1024 to all it has, and what K2 adds. How soft its side is at the least, and how much darker its rim is than its middle
+const FINE = [8000, 6]; // from where on lamps are too small to tell apart, parts of a cell to an LED over all, and how fast they go out from there
+const INK = [ // how a lamp heats up, 255 to all it has: seen the right way round, and mirrored
+  [[0, 0, 0, 0], [52, 0, 18, 140], [120, 10, 62, 240], [190, 90, 190, 255], [255, 255, 240, 205]],
+  [[0, 0, 0, 0], [52, 90, 0, 85], [120, 185, 0, 150], [190, 255, 120, 100], [255, 255, 246, 220]],
+];
 
 export function setup(params) {
   const s = params.st = {
     k: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, left: 0, rest: 999,
     x: new Int32Array(N), y: new Int32Array(N), vx: new Int32Array(N), vy: new Int32Array(N), // 65536 to an LED
-    mass: new Int32Array(N), ts: 0, tc: 4096, dim: 0, m: new Int32Array(4), inv: 0, area: 1, haze: 0, hole: 0, rim: 0, gu: 0, gv: 0,
+    mass: new Int32Array(N), sn: 0, cs: 4096, m: new Int32Array(4), inv: 0, area: 1, dim: 0, hole: 0, rim: 0, gu: 0, gv: 0,
     tone: new Uint32Array(2050), glow: new Int16Array(257), up: new Int32Array(2 * (W + 1)), now: new Int32Array(2 * (W + 1)),
   };
   for (let o = 0; o < 2; o++) for (let i = 0, a = 0; i <= 1024; i++) {
@@ -43,8 +68,8 @@ export function setup(params) {
     for (let z = 1; z < 4; z++) s.tone[1025 * o + i] |= (c[z] + div((e[z] - c[z]) * (v - c[0]), e[0] - c[0])) << (8 * z - 8);
   }
   for (let i = 0; i <= 256; i++) s.glow[i] = LIT[0] + div((LIT[1] - LIT[0]) * 2304, 2304 + i * i); // how bright a lamp is by how much smaller it looks, 64 to as large as it is
-  const flip = deal(s, 2) ? 1 : -1, A = [[-13, -26, 5, 8], [15, 24, -5, -7], [-3, 46, 7, -5]];
-  for (let i = 0; i < N; i++) s.x[i] = (32 * 65536) + flip * (A[i][0] * 65536 + (deal(s, 8) - 4) * 65536), s.y[i] = (64 * 65536) + (A[i][1] + deal(s, 9) - 4) * 65536, s.vx[i] = flip * A[i][2] * 65536, s.vy[i] = A[i][3] * 65536;
+  const flip = deal(s, 2) ? 1 : -1;
+  for (let i = 0; i < N; i++) s.x[i] = (32 + flip * (START[i][0] + deal(s, 8) - 4)) * 65536, s.y[i] = (64 + START[i][1] + deal(s, 9) - 4) * 65536, s.vx[i] = flip * START[i][2] * 65536, s.vy[i] = START[i][3] * 65536;
   s.gu = deal(s, 16384), s.gv = deal(s, 16384);
 }
 
@@ -52,25 +77,19 @@ const deal = (s, n) => { s.seed = mix(s.seed, 5); return Math.floor((((s.seed >>
 
 function root(v) { let r = 0; for (let b = 32768; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b; return r; }
 
-const POW = (x) => { // two to the power of x, 4096 to one, from -8 to 8 and out 4096 to one
-  const i = x >> 12, f = x & 4095, v = 4096 + ((f * (2840 + ((f * (987 + ((f * 268) >> 12))) >> 12))) >> 12);
-  return i < 0 ? v >> -i : v << i;
-};
-
 const sine = (t) => { const p = (t * (4096 - t)) >> 12; return div(65536 * p, 20480 - 4 * p); }; // of half a turn, 4096 to one
 
 function tune(s) {
-  const a = s.k[0] >> 4, b = s.k[1] >> 4, c = s.k[2] >> 4, d = max(0, div((s.k[3] >> 4) * 4096 - 246 * 4096, 3850)); // 4096 to one
-  const weight = b < 8192 ? 1200 + ((2896 * (b >> 1)) >> 12) : 4096 + ((4900 * ((b - 8192) >> 1)) >> 12);
+  const a = s.k[0] >> 4, b = s.k[1] >> 5, c = s.k[2] >> 4, d = max(0, div((s.k[3] >> 4) * 4096 - 246 * 4096, 3850)); // 4096 to one, and b 8192
+  const w = (a * ROUND) >> 12, weight = b < 4096 ? HEAVY[0] + (((HEAVY[1] - HEAVY[0]) * b) >> 12) : HEAVY[1] + (((HEAVY[2] - HEAVY[1]) * (b - 4096)) >> 12);
   for (let i = 0; i < N; i++) s.mass[i] = (MASS[i] * weight) >> 12;
-  s.ts = sine(a), s.tc = a < 2048 ? sine(a + 2048) : -sine(a - 2048), s.dim = (DIM * max(0, b - 8192)) >> 13; // which way the light is bent, from straight in to straight out by way of round, and how much brighter the small ones are the heavier they are
-  const thin = POW(-((c * 20480) >> 12)), one = div(CELL * 4, PITCH); // how much is left of the way across along the lines K3 draws. 4 for Q10 in, Q0 out with 12 bits
-  const [cs, sn] = TURN, [p, q] = ALONG; // along and across, then turned to the rows
-  const lx = (p * thin) >> 12, ly = (q * thin) >> 12;
-  const f = (h) => (h * one) >> 12; // parts of a cell to an LED, then
-  s.m[0] = f((lx * cs + q * sn) >> 12), s.m[1] = f((ly * cs - p * sn) >> 12), s.m[2] = f((lx * sn - q * cs) >> 12), s.m[3] = f((ly * sn + p * cs) >> 12);
-  const r = 4424 + ((900 * c) >> 12) + (((3768 - ((900 * c) >> 12)) * d) >> 12); // how large a lamp is, CELL to the next one
-  s.inv = div(1073741824, (r * r) >> 6), s.area = max(1, (2165 * thin) >> 12), s.haze = 0, s.hole = -400 + ((960 * d) >> 12), s.rim = RIM - ((620 * d) >> 12);
+  s.sn = sine(w), s.cs = w < 2048 ? sine(w + 2048) : -sine(w - 2048); // which way the light is bent
+  const wide = 4096 - ((2100 * d) >> 12), thin = 4096 - ((3890 * c) >> 12), one = div(CELL * 4 * wide, PITCH * 4096); // how close the lamps are, and how close along the line K3 draws, 4096 to one
+  const [cs, sn] = TURN, [p, q] = ALONG, lx = (p * thin) >> 12, ly = (q * thin) >> 12, f = (h) => ((h >> 12) * one) >> 12; // from LEDs to along and across, and from there to the rows of lamps
+  s.m[0] = f(lx * cs + q * sn), s.m[1] = f(ly * cs - p * sn), s.m[2] = f(lx * sn - q * cs), s.m[3] = f(ly * sn + p * cs);
+  const long = (900 * c) >> 12, r = 4424 + long + (((3768 - long) * d) >> 12); // how large a lamp is, CELL to the next one
+  s.inv = div(1073741824, (r * r) >> 6), s.hole = -400 + ((1140 * d) >> 12), s.rim = RIM - ((620 * d) >> 12);
+  s.area = max(1, (((2165 * thin) >> 12) * ((wide * wide) >> 12)) >> 12), s.dim = (DIM * max(0, b - 4096)) >> 12; // how much of a cell an LED has where nothing is bent, 64 to it
 }
 
 function step(s) {
@@ -106,13 +125,13 @@ export function update(dt, input, params) {
     s.rest = 0;
     let cx = 0, cy = 0;
     for (let i = 0; i < N; i++) cx += div(s.x[i], N), cy += div(s.y[i], N);
-    for (let i = 0; i < N; i++) { const dx = (s.x[i] - cx) >> 12, dy = (s.y[i] - cy) >> 12, r = root((dx * dx + dy * dy)) + 16; s.vx[i] += div(dx * 65536 * 12, r) , s.vy[i] += div(dy * 65536 * 18, r); }
+    for (let i = 0; i < N; i++) { const dx = (s.x[i] - cx) >> 12, dy = (s.y[i] - cy) >> 12, r = root((dx * dx + dy * dy)) + 16; s.vx[i] = clip(s.vx[i] + div(dx * 65536 * KICK[0], r), -FAST, FAST), s.vy[i] = clip(s.vy[i] + div(dy * 65536 * KICK[1], r), -FAST, FAST); }
   }
   for (s.left += t; s.left >= STEP; s.left -= STEP) step(s);
 }
 
 export function draw(display, params) {
-  const s = params.st, [m0, m1, m2, m3] = s.m, { tc, ts } = s, bx = [0, 0, 0], by = [0, 0, 0], ww = [0, 0, 0];
+  const s = params.st, [m0, m1, m2, m3] = s.m, { cs, sn } = s, bx = [0, 0, 0], by = [0, 0, 0], ww = [0, 0, 0];
   for (let i = 0; i < N; i++) bx[i] = (s.x[i] + (s.vx[i] >> 10) * s.left) >> 9, by[i] = (s.y[i] + (s.vy[i] >> 10) * s.left) >> 9; // 128 to an LED
   const gu = (s.gu >> 10) + 8192, gv = (s.gv >> 10) + 8192;
   let up = s.up, now = s.now;
@@ -120,12 +139,12 @@ export function draw(display, params) {
     for (let x = 0; x <= W; x++) {
       let u = 0, v = 0;
       for (let i = 0; i < N; i++) {
-        const dx = 128 * x - bx[i], dy = 128 * y - by[i], w = div(s.mass[i] << 19, (dx * dx + dy * dy + (CORE[i] << 6)) >> 8); // 8192 to one
+        const dx = 128 * x - bx[i], dy = 128 * y - by[i], w = div(s.mass[i] << 19, (dx * dx + dy * dy + CORE * 16384) >> 8); // 8192 to one
         u += dx * w, v += dy * w;
       }
       u >>= 10, v >>= 10;
-      const p = (x - 32) * 1024 - ((u * tc - v * ts) >> 12), q = (y - 64) * 1024 - ((v * tc + u * ts) >> 12);
-      now[2 * x] = (p * m0 + q * m1) >> 12, now[2 * x + 1] = (p * m2 + q * m3) >> 12;
+      const p = (x - 32) * 512 - ((u * cs - v * sn) >> 13), q = (y - 64) * 512 - ((v * cs + u * sn) >> 13); // where the light set out, 512 to an LED
+      now[2 * x] = (p * m0 + q * m1) >> 11, now[2 * x + 1] = (p * m2 + q * m3) >> 11;
     }
     if (y) for (let x = 0; x < W; x++) {
       const i = 2 * x, u = up[i], v = up[i + 1], a = clip(up[i + 2] - u, -32767, 32767), b = clip(up[i + 3] - v, -32767, 32767), c = clip(now[i] - u, -32767, 32767), d = clip(now[i + 1] - v, -32767, 32767);
@@ -135,8 +154,7 @@ export function draw(display, params) {
       const det = (a >> 2) * (d >> 2) - (b >> 2) * (c >> 2);
       let z = 0;
       if (e > 0) z = (((e * max(1024 - ((s.rim * far) >> 10), 1024 - s.rim)) >> 8) * (s.glow[min(256, div(mag(det), s.area))] + s.dim)) >> 10;
-      z = min(1024, z + (((s.haze - z) * small) >> 8));
-      const k = s.tone[z + (det < 0 ? 1025 : 0)];
+      const k = s.tone[min(1024, (z * (256 - small)) >> 8) + (det < 0 ? 1025 : 0)];
       display.setPixel(x, y - 1, k & 255, (k >> 8) & 255, (k >> 16) & 255);
     }
     const o = up; up = now, now = o;
