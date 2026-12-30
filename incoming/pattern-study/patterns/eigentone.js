@@ -102,7 +102,7 @@ export function draw(display, params) {
     const r = s.room[n], { x, y, w, h } = r;
     const both = div((w * h) << 8, root((w * w + h * h) << 8)); // sixteen times the length that goes with the third pitch
     const mx = min(waves, div(w << 8, 11)), my = min(waves, div(h << 8, 11)); // half waves in it one way and the other. No two silent lines are nearer than eleven LEDs
-    let A = 0, B = 0, C = 0;
+    let A = 0, B = 0, C = 0, alive = 0;
     for (const q of s.hit) {
       const dx = max(0, abs(2 * (q.x - x) - w) - w), dy = max(0, abs(2 * (q.y - y) - h) - h), far = div((dx * dx + dy * dy) * 92, q.reach * q.reach);
       if (!q.hard || far > 1500) continue;
@@ -110,17 +110,21 @@ export function draw(display, params) {
       const m = div(g * 4506, max(9830, abs(u) + abs(v) + abs(z)));
       const rings = (p) => (sine(16384 + p) * power(two, -((p * 103) >> 16))) >> 14; // how far round it is, and how much has died away
       A += (((u * m) >> 12) * rings(div(PITCH * q.age, w))) >> 14, B += (((v * m) >> 12) * rings(div(PITCH * q.age, h))) >> 14, C += (((z * m) >> 12) * rings(div(PITCH * 16 * q.age, both))) >> 14;
+      alive += (g * power(two, -((div(PITCH * q.age, max(w, h)) * 103) >> 16))) >> 14;
     }
     A = clip((A * (256 + lean)) >> 8, -24576, 24576), B = clip((B * (256 - lean)) >> 8, -24576, 24576), C = clip(C, -12288, 12288);
-    const ax = div(((A * mx) >> 8) * 4, w), ay = div(((B * my) >> 8) * 4, h), steep = max(1, (root(ax * ax + ay * ay) * 201) >> 6), near = div(262144, steep); // how fast it gets louder away from the silent line, and so how many LEDs off that is
-    const weak = (faint[min(64, max(abs(A), abs(B)) >> 8)] * thread) >> 8;
+    let fine = 0; // three pitches that go through nothing at once leave the room dark, but not its silent line. So that one is looked for up to 32 times finer
+    while (fine < 5 && max(abs(A), abs(B), abs(C)) << fine < 8192) fine++;
+    const ax = div(((A * mx) >> 8) * (4 << fine), w), ay = div(((B * my) >> 8) * (4 << fine), h), az = (div(((abs(C) * mx) >> 8) * (4 << fine), w) + div(((abs(C) * my) >> 8) * (4 << fine), h)) >> 1;
+    const steep = max(1, (max(root(ax * ax + ay * ay), az) * 201) >> 6), near = div(262144, steep); // how fast it gets louder away from the silent line, and so how many LEDs off that is
+    const weak = (faint[min(64, (2 * max(abs(A), abs(B)) + alive) >> 10)] * thread) >> 8;
     for (let i = 0; i < w; i++) cx[i] = sine(16384 + div(((2 * i + 1) * mx) << 6, w));
     for (let j = 0; j < h; j++) {
       const cy = sine(16384 + div(((2 * j + 1) * my) << 6, h)), p = A + ((C * cy) >> 14), o = B * cy;
       for (let i = 0; i < w; i++) {
-        const v = cx[i] * p + o, a = min(1024, abs(v) >> 18);
-        let l = tone[a];
-        if (thread) l = max(l, (line[min(127, (a * near) >> 8)] * weak) >> 14);
+        const v = cx[i] * p + o, a = abs(v);
+        let l = tone[min(1024, a >> 18)];
+        if (thread) l = max(l, (line[min(127, (min(1024, a >> (18 - fine)) * near) >> 8)] * weak) >> 14);
         const c = s.ink[v < 0 ? 1 : 0][l];
         display.setPixel(x + i, y + j, c & 255, (c >> 8) & 255, c >> 16);
       }

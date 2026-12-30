@@ -13,10 +13,10 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. A room asks its six knocks once a frame, and that is where all the
-// divisions are. An LED then takes one multiplication for the pressure, one for
-// how far it is from the silent line, and three tables. No picture is kept. The
-// tables come to 11 KB.
+// Cost. A room asks its six knocks once a frame. Those, its rows and its columns
+// are where all the divisions are. An LED then takes one multiplication for the
+// pressure, one for how far it is from the silent line, and three tables. No
+// picture is kept. The tables come to 10 KB.
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"
@@ -166,24 +166,28 @@ void draw() {
     const int32_t x = room_[n].x, y = room_[n].y, w = room_[n].w, h = room_[n].h;
     const int32_t both = ((w * h) << 8) / root((w * w + h * h) << 8);  // sixteen times the length that goes with the third pitch
     const int32_t mx = least(waves, (w << 8) / 11), my = least(waves, (h << 8) / 11);  // half waves in it one way and the other. No two silent lines are nearer than eleven LEDs
-    int32_t A = 0, B = 0, C = 0;
+    int32_t A = 0, B = 0, C = 0, alive = 0;
     for (const Hit& q : hit_) {
       const int32_t dx = most(0, size(2 * (q.x - x) - w) - w), dy = most(0, size(2 * (q.y - y) - h) - h), far = (dx * dx + dy * dy) * 92 / (q.reach * q.reach);
       if (!q.hard || far > 1500) continue;
       const int32_t g = (q.hard * power(-far)) >> 8, u = sine(16384 + ((clip(q.x - x, 0, w) * mx) << 7) / w), v = sine(16384 + ((clip(q.y - y, 0, h) * my) << 7) / h), z = (((u * v) >> 14) * 90) >> 8;
       const int32_t m = g * 4506 / most(9830, size(u) + size(v) + size(z));
       A += (((u * m) >> 12) * rings(PITCH * q.age / w)) >> 14, B += (((v * m) >> 12) * rings(PITCH * q.age / h)) >> 14, C += (((z * m) >> 12) * rings(PITCH * 16 * q.age / both)) >> 14;
+      alive += (g * power(-((PITCH * q.age / most(w, h) * 103) >> 16))) >> 14;
     }
     A = clip((A * (256 + lean)) >> 8, -24576, 24576), B = clip((B * (256 - lean)) >> 8, -24576, 24576), C = clip(C, -12288, 12288);
-    const int32_t ax = ((A * mx) >> 8) * 4 / w, ay = ((B * my) >> 8) * 4 / h, steep = most(1, (root(ax * ax + ay * ay) * 201) >> 6), near = 262144 / steep;  // how fast it gets louder away from the silent line, and so how many LEDs off that is
-    const int32_t weak = (faint_[least(64, most(size(A), size(B)) >> 8)] * thread) >> 8;
+    int32_t fine = 0;  // three pitches that go through nothing at once leave the room dark, but not its silent line. So that one is looked for up to 32 times finer
+    while (fine < 5 && most(most(size(A), size(B)), size(C)) << fine < 8192) fine++;
+    const int32_t ax = ((A * mx) >> 8) * (4 << fine) / w, ay = ((B * my) >> 8) * (4 << fine) / h, az = (((size(C) * mx) >> 8) * (4 << fine) / w + ((size(C) * my) >> 8) * (4 << fine) / h) >> 1;
+    const int32_t steep = most(1, (most(root(ax * ax + ay * ay), az) * 201) >> 6), near = 262144 / steep;  // how fast it gets louder away from the silent line, and so how many LEDs off that is
+    const int32_t weak = (faint_[least(64, (2 * most(size(A), size(B)) + alive) >> 10)] * thread) >> 8;
     for (int32_t i = 0; i < w; i++) cx_[i] = sine(16384 + (((2 * i + 1) * mx) << 6) / w);
     for (int32_t j = 0; j < h; j++) {
       const int32_t cy = sine(16384 + (((2 * j + 1) * my) << 6) / h), p = A + ((C * cy) >> 14), o = B * cy;
       for (int32_t i = 0; i < w; i++) {
-        const int32_t v = cx_[i] * p + o, a = least(1024, size(v) >> 18);
-        int32_t l = tone_[a];
-        if (thread) l = most(l, (line_[least(127, (a * near) >> 8)] * weak) >> 14);
+        const int32_t v = cx_[i] * p + o, a = size(v);
+        int32_t l = tone_[least(1024, a >> 18)];
+        if (thread) l = most(l, (line_[least(127, (least(1024, a >> (18 - fine)) * near) >> 8)] * weak) >> 14);
         const uint32_t c = ink_[v < 0 ? 1 : 0][l];
         PFCanvas::setPixel(x + i, y + j, (uint8_t)c, (uint8_t)(c >> 8), (uint8_t)(c >> 16));
       }
