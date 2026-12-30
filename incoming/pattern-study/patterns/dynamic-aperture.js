@@ -10,7 +10,7 @@
 //          far out a particle flies. Near the middle the beam goes round for
 //          hours, and past a certain edge the same magnets throw it out. The
 //          edge is called the dynamic aperture, and Michel Henon worked out the
-//          same map in 1969, for stars. Kept here are the last eight kicks,
+//          same map in 1969, for stars. Kept here are the last six kicks,
 //          taken back one by one from every LED to an even sheet cut into
 //          panes. Real beams are measured through a plate of holes like that.
 //          From memory
@@ -27,7 +27,7 @@
 // Panes:  how large the panes of the sheet are
 // Gap:    how much dark there is between them, from a hair to most of it
 
-const W = 64, H = 128, NX = 33, NY = 65, HELD = 8, FAR = 87040; // the panel, a point at every other LED, the kicks it is bent by, and 340 LEDs, 256 to one
+const W = 64, H = 128, NX = 33, NY = 65, HELD = 6, FAR = 87040; // the panel, a point at every other LED, the kicks it is bent by, and 340 LEDs, 256 to one
 const { max, min, imul, clz32 } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
@@ -43,7 +43,8 @@ export function setup(params) {
     dice: Math.floor(Math.random() * 4294967296) >>> 0, n: 0, turn: 0, left: 0, age: 0, wait: 0, part: 0, rest: 0,
   };
   for (let i = 0; i <= 1024; i++) {
-    s.wave[i] = Math.floor(Math.sin((i * Math.PI) / 512) * 16384 + 0.5);
+    const z = 64 * (i & 256 ? 256 - (i & 255) : i & 255), zz = (z * z) >> 14, h = (z * (25736 - ((zz * (10558 - ((zz * 1206) >> 14))) >> 14))) >> 14;
+    s.wave[i] = i & 512 ? -h : h; // a sine, 16384 to one
     const u = i * 4, j = min(3, u >> 10), g = u - (j << 10);
     for (let z = 0; z < 3; z++) s.ink[i * 3 + z] = GLOW[j][z] + (((GLOW[j + 1][z] - GLOW[j][z]) * g) >> 10);
   }
@@ -94,7 +95,7 @@ export function draw(display, params) {
     }
     px[j] = X, py[j] = Y, lit[j] = stays;
   }
-  const apart = (a, b) => { const u = clip((px[b] - px[a]) >> 5, -8000, 8000), v = clip((py[b] - py[a]) >> 5, -8000, 8000); return u * u + v * v; }; // 256 when they are as far apart as at first
+  const apart = (a, b) => { const u = (px[b] - px[a]) >> 5, v = (py[b] - py[a]) >> 5; return u * u + v * v; }; // 256 when they are as far apart as at first
   over.fill(0);
   for (let y = 0, j = 0; y < NY; y++) for (let x = 0, last = 0; x < NX; x++, j++) { // how far the sheet is pulled apart there. The farther, the darker, black at 5.4 doublings
     const next = x < NX - 1 ? apart(j, j + 1) : 0, below = y < NY - 1 ? apart(j, j + NX) : 0;
