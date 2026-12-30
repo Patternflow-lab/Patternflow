@@ -13,8 +13,9 @@
 //
 // Cost. How long the light takes to every LED is worked out once for each set of
 // walls, and again in every frame K1, K2 or K3 is turned. It runs down the panel and
-// up again until nothing gets shorter, and a row is only looked at when the one
-// before it has changed since the last time. A frame nobody touches is one look
+// up again until nothing gets shorter, and a row is only looked at where the one
+// before it has something sooner for it. How the way along the row and
+// the way down the column come together is read from a table of 128. A frame nobody touches is one look
 // into that table and one into the colours for each LED. The table takes 16 KB
 // and the light before this one 8 KB. With the rest that comes to 26 KB.
 #include "src/core_encoders.h"
@@ -34,14 +35,14 @@ constexpr int32_t MANY = 4;  // how many lights follow the first from the same p
 constexpr int32_t LATE[3] = {4400, 7600, 9600}, STILL[3] = {900, 2100, 3400};  // how much later the other three places are with the knob down, and with it all the way up
 constexpr int32_t LOW_[4] = {0, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256};  // the ends of the four knobs, 256 to one
 constexpr float FROM_[4] = {0.0f, 0.0f, -1.0f, 0.0f}, TO_[4] = {1.0f, 4.0f, 1.0f, 1.0f};  // and as the knobs have them
-constexpr uint8_t INK[6][3] = {{0, 0, 0}, {0, 46, 74}, {0, 100, 120}, {30, 140, 160}, {255, 120, 104}, {255, 240, 222}};  // from an LED gone cold to one the light has just got to
+constexpr uint8_t INK[6][3] = {{0, 0, 0}, {0, 30, 66}, {0, 104, 150}, {112, 26, 112}, {255, 96, 84}, {255, 236, 210}};  // from an LED gone cold to one the light has just got to
 
 float placesK = 0.0f, wallsK = 2.0f, leanK = 0.0f, echoK = 0.06f;  // where the Lab opens them
 
 static uint16_t way_[N];
-static uint8_t old_[N];
+static uint8_t old_[N], both_[129], low_[2 * H], high_[2 * H];
 static uint32_t tone_[256], seed_;
-static int32_t wall_[30], when_[H], more_[3], k_[4], did_[3], part_, run_, cold_, rest_, from_, last_, gap_, cool_, slant_, lean_, walls_;
+static int32_t wall_[30], more_[3], k_[4], did_[3], part_, run_, cold_, rest_, from_, last_, gap_, cool_, lean_, walls_;
 
 static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
 static inline int32_t most(int32_t a, int32_t b) { return a > b ? a : b; }
@@ -64,7 +65,6 @@ static int32_t rim(int32_t e) { return e < 64 ? e : e < 192 ? (e - 64) * W + W -
 
 static void stand() {  // new walls, and a new light on its way
   walls_ = 0, run_ = 640 * 256, cold_ = 0, did_[0] = 999;
-  slant_ = deal(129) - 40;
   lean_ = deal(129) - 64;
   const int32_t f = from_, at = f < W ? f : f >= N - W ? 255 - (f & 63) : f & 63 ? 64 + (f >> 6) : 383 - (f >> 6);  // how far round the rim it is, 384 to a turn
   more_[0] = rim((at + 192 + deal(49) + 360) % 384);
@@ -119,47 +119,71 @@ static void build(bool up) {  // the walls go up before the ways are worked out,
   }
 }
 
-static void along(uint16_t* row, int32_t a) {  // to the right and back, and a row has all it can have from itself
-  for (int32_t x = 0, u = WALL; x < W; x++) {
-    const int32_t v = row[x];
-    if (u + a < v && v < WALL) row[x] = (uint16_t)(u += a);
+static void tell(int32_t i, int32_t x, int32_t end) { low_[i] = (uint8_t)least(low_[i], x), high_[i] = (uint8_t)most(high_[i], end); }
+
+static bool along(int32_t y, bool down, int32_t a, int32_t b) {  // to the right and back, from the first LED the row before has something for to the last
+  const int32_t go = down ? 1 : -1, z = y - go, i = z + (down ? 0 : H), from = low_[i], to = high_[i];
+  if (from > to) return false;
+  low_[i] = W, high_[i] = 0;
+  uint16_t* const row = way_ + y * W;
+  const uint16_t* const near = way_ + z * W;
+  const uint16_t* const after = y + go >= 0 && y + go < H ? row + go * W : row;
+  int32_t first = W, end = 0, x = from, back = W, last = 0, own = W, far = 0, u = x ? row[x - 1] : WALL;
+  for (bool got = true; x < W && (got || x <= to); x++) {  // u is the one beside it and n the one in the row before, and one no sooner than this LED has nothing for it
+    const int32_t v = row[x], n = near[x];
+    got = false;
+    if (n >= v) {
+      if (u + a < v && v < WALL) got = true, u += a;
+    } else if (v < WALL) {
+      const int32_t d = u - n, w = d <= -a ? u + a : u >= v || d >= b ? n + b : n + both_[d + a];
+      if (w < v) got = true, u = w;
+    }
+    if (got) row[x] = (uint16_t)u, first = least(first, x), end = x;
     else u = v;
   }
-  for (int32_t x = W - 1, u = WALL; x >= 0; x--) {
-    const int32_t v = row[x];
-    if (u + a < v && v < WALL) row[x] = (uint16_t)(u += a);
+  x--;
+  u = x < W - 1 ? row[x + 1] : WALL;
+  for (bool got = true; x >= 0 && (got || x >= from - 1); x--) {
+    const int32_t v = row[x], n = near[x];
+    got = false;
+    if (u < v && v < WALL) {
+      const int32_t d = u - n, w = n >= v || d <= -a ? u + a : d >= b ? n + b : n + both_[d + a];
+      if (w < v) got = true, u = w;
+    }
+    if (got) row[x] = (uint16_t)u, first = least(first, x), end = most(end, x);
     else u = v;
+    if (u < n) back = x, last = most(last, x);
+    if (after[x] < u) own = x, far = most(far, x);
   }
+  if (first == W) return false;
+  tell(i + go, first, end);  // what this row has for the one after it, and on the way back for the one before it, and what the one after it has for this one
+  if (back < W) tell(y + (down ? H : 0), back, last);
+  if (own < W) tell(y + go + (down ? H : 0), own, far);
+  return true;
 }
 
-static void reach() {  // how long the light takes to every LED. A step goes to one of the eight round it, 64 to a step along a row or a column on the average
-  const int32_t g = clip(k_[2] + lean_, -256, 256), h = slant_;
-  const int32_t a = 64 + ((g * 44) >> 8), b = 64 - ((g * 44) >> 8), c = most(most(a, b), ((h < 0 ? 90 + ((-h * 38) >> 8) : 90 - ((h * 26) >> 8)) * (a + b)) >> 7);
+static void reach() {  // how long the light takes to every LED, 64 to an LED on the average. What comes along the row and what comes down the column make one round front between them
+  const int32_t g = (clip(k_[2] + lean_, -256, 256) * 44) >> 8, a = 64 + g, b = 64 - g;
+  for (int32_t d = 1 - a, t = 1; d < b; d++) {  // how long after the one in the column, when the one in the row is d behind it
+    while ((t - d) * b * (t - d) * b + t * a * t * a < a * b * a * b) t++;
+    both_[d + a] = (uint8_t)t;
+  }
   for (int32_t p = 0; p < N; p++) way_[p] = FAR;
-  for (int32_t y = 0; y < H; y++) when_[y] = -9;
+  for (int32_t i = 0; i < 2 * H; i++) low_[i] = W, high_[i] = 0;
   build(true);
   way_[from_] = 1;
   if (k_[0]) for (int32_t i = 0; i < 3; i++) if (way_[more_[i]] == FAR) way_[more_[i]] = (uint16_t)(STILL[i] + ((LATE[i] * (256 - k_[0])) >> 8));
-  for (int32_t i = 0; i < 4; i++) {
-    const int32_t y = (i < 3 ? more_[i] : from_) >> 6;
-    along(way_ + y * W, a), when_[y] = 0;
+  for (int32_t i = 0; i < 4; i++) {  // each goes along its own row first
+    const int32_t p = i < 3 ? more_[i] : from_, y = p >> 6;
+    if (way_[p] >= FAR) continue;
+    for (int32_t z = p - 1, v = way_[p] + a; z >= y * W && way_[z] < WALL && way_[z] > v; z--, v += a) way_[z] = (uint16_t)v;
+    for (int32_t z = p + 1, v = way_[p] + a; z < y * W + W && way_[z] < WALL && way_[z] > v; z++, v += a) way_[z] = (uint16_t)v;
+    tell(y, 0, W - 1), tell(y + H, 0, W - 1);
   }
   bool more = true;
   for (int32_t round = 0; more || round < 2; round++) {  // down the panel and up again until nothing gets any shorter
     more = false;
-    for (int32_t i = 1; i < H; i++) {
-      const int32_t y = round & 1 ? H - 1 - i : i, n = round & 1 ? y + 1 : y - 1;
-      if (when_[n] < round - 1) continue;  // the row before it is as it was the last time
-      uint16_t* const row = way_ + y * W;
-      const uint16_t* const near = way_ + n * W;
-      bool got = false;
-      for (int32_t x = 0, left = WALL, here = near[0]; x < W; x++) {
-        const int32_t right = x < W - 1 ? near[x + 1] : WALL, u = least(here + b, least(left, right) + c), v = row[x];
-        if (u < v && v < WALL) row[x] = (uint16_t)u, got = true;
-        left = here, here = right;
-      }
-      if (got) along(row, a), when_[y] = round, more = true;
-    }
+    for (int32_t y = 1; y < H; y++) more = along(round & 1 ? H - 1 - y : y, !(round & 1), a, b) || more;
   }
   build(false);
   last_ = 0;
@@ -188,9 +212,9 @@ static void next() {  // the light leaves again, from the last place it got to o
 
 void setup() {
   for (int32_t i = 0; i < 256; i++) {
-    const int32_t v = 256 - i, u = i < 10 ? 1279 : least(1279, (((v * v) >> 8) * (115 + ((141 * v) >> 8)) * 5) >> 8), a = u >> 8, f = a == 3 ? ((u >> 7) & 1) * 255 : u & 255;  // teal turns to coral in one go, with no grey between
+    const int32_t v = 256 - i, u = i < 4 ? 1279 : least(1279, (((v * v) >> 8) * (115 + ((141 * v) >> 8)) * 5) >> 8), a = u >> 8;
     tone_[i] = 0;
-    for (int32_t z = 0; z < 3; z++) tone_[i] |= (uint32_t)(INK[a][z] + (((INK[a + 1][z] - INK[a][z]) * f) >> 8)) << (8 * z);
+    for (int32_t z = 0; z < 3; z++) tone_[i] |= (uint32_t)(INK[a][z] + (((INK[a + 1][z] - INK[a][z]) * (u & 255)) >> 8)) << (8 * z);
   }
   for (int32_t p = 0; p < N; p++) old_[p] = 255;
   k_[0] = 0, k_[1] = 512, k_[2] = 0, k_[3] = 15;

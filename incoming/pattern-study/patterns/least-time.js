@@ -25,16 +25,16 @@ const mix = (h, v) => { h = imul(h ^ v, 2654435761), h ^= h >>> 15, h = imul(h, 
 const MANY = 4; // how many lights follow the first from the same place
 const LATE = [4400, 7600, 9600], STILL = [900, 2100, 3400]; // how much later the other three places are with the knob down, and with it all the way up
 const LOW = [0, 0, -256, 0], HIGH = [256, 1024, 256, 256]; // the ends of the four knobs, 256 to one
-const INK = [[0, 0, 0], [0, 46, 74], [0, 100, 120], [30, 140, 160], [255, 120, 104], [255, 240, 222]]; // from an LED gone cold to one the light has just got to
+const INK = [[0, 0, 0], [0, 30, 66], [0, 104, 150], [112, 26, 112], [255, 96, 84], [255, 236, 210]]; // from an LED gone cold to one the light has just got to
 
 export function setup(params) {
   const s = params.st = {
-    k: Int32Array.of(0, 512, 0, 15), did: new Int32Array(3), seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, run: 0, cold: 0, rest: 999, from: 0, last: 0, slant: 0, lean: 0, gap: FAR, cool: 116,
-    walls: 0, wall: new Int32Array(30), when: new Int32Array(H), more: new Int32Array(3), way: new Uint16Array(N), old: new Uint8Array(N).fill(255), tone: new Uint32Array(256),
+    k: Int32Array.of(0, 512, 0, 15), did: new Int32Array(3), seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, run: 0, cold: 0, rest: 999, from: 0, last: 0, lean: 0, gap: FAR, cool: 116,
+    walls: 0, wall: new Int32Array(30), low: new Uint8Array(2 * H), high: new Uint8Array(2 * H), more: new Int32Array(3), way: new Uint16Array(N), both: new Uint8Array(129), old: new Uint8Array(N).fill(255), tone: new Uint32Array(256),
   };
   for (let i = 0; i < 256; i++) {
-    const v = 256 - i, u = i < 10 ? 1279 : min(1279, (((v * v) >> 8) * (115 + ((141 * v) >> 8)) * 5) >> 8), a = u >> 8, f = a === 3 ? ((u >> 7) & 1) * 255 : u & 255; // teal turns to coral in one go, with no grey between
-    for (let z = 0; z < 3; z++) s.tone[i] |= (INK[a][z] + (((INK[a + 1][z] - INK[a][z]) * f) >> 8)) << (8 * z);
+    const v = 256 - i, u = i < 4 ? 1279 : min(1279, (((v * v) >> 8) * (115 + ((141 * v) >> 8)) * 5) >> 8), a = u >> 8;
+    for (let z = 0; z < 3; z++) s.tone[i] |= (INK[a][z] + (((INK[a + 1][z] - INK[a][z]) * (u & 255)) >> 8)) << (8 * z);
   }
   s.from = deal(s, W) + (deal(s, 2) ? N - W : 0);
   stand(s), reach(s);
@@ -47,7 +47,7 @@ function put(s, x, y, dx, dy, long, longer) { s.wall.set([x, y, dx, dy, long, lo
 const rim = (e) => (e < 64 ? e : e < 192 ? (e - 64) * W + W - 1 : e < 256 ? N - 1 - (e - 192) : (383 - e) * W);
 
 function stand(s) { // new walls, and a new light on its way
-  s.walls = 0, s.run = 640 * 256, s.cold = 0, s.did[0] = 999, s.slant = deal(s, 129) - 40, s.lean = deal(s, 129) - 64;
+  s.walls = 0, s.run = 640 * 256, s.cold = 0, s.did[0] = 999, s.lean = deal(s, 129) - 64;
   const f = s.from, at = f < W ? f : f >= N - W ? 255 - (f & 63) : f & 63 ? 64 + (f >> 6) : 383 - (f >> 6); // how far round the rim it is, 384 to a turn
   for (let i = 0; i < 3; i++) s.more[i] = rim((at + [192, 96, 288][i] + deal(s, 49) + 360) % 384);
   const kind = deal(s, 3), side = deal(s, 2), sign = side ? 1 : -1;
@@ -79,28 +79,48 @@ function build(s, up) { // the walls go up before the ways are worked out, and c
   }
 }
 
-function reach(s) { // how long the light takes to every LED. A step goes to one of the eight round it, 64 to a step along a row or a column on the average
-  const { way, when, k } = s, g = clip(k[2] + s.lean, -256, 256), h = s.slant;
-  const a = 64 + ((g * 44) >> 8), b = 64 - ((g * 44) >> 8), c = max(max(a, b), ((h < 0 ? 90 + ((-h * 38) >> 8) : 90 - ((h * 26) >> 8)) * (a + b)) >> 7);
-  const along = (o) => { // to the right and back, and a row has all it can have from itself
-    for (let x = 1; x < W; x++) if (way[o + x] < WALL && way[o + x - 1] + a < way[o + x]) way[o + x] = way[o + x - 1] + a;
-    for (let x = W - 2; x >= 0; x--) if (way[o + x] < WALL && way[o + x + 1] + a < way[o + x]) way[o + x] = way[o + x + 1] + a;
+function reach(s) { // how long the light takes to every LED, 64 to an LED on the average. What comes along the row and what comes down the column make one round front between them
+  const { way, low, high, both, k } = s, g = (clip(k[2] + s.lean, -256, 256) * 44) >> 8, a = 64 + g, b = 64 - g;
+  for (let d = 1 - a, t = 1; d < b; d++) { while (imul((t - d) * b, (t - d) * b) + imul(t * a, t * a) < imul(a * b, a * b)) t++; both[d + a] = t; } // how long after the one in the column, when the one in the row is d behind it
+  const tell = (i, x, end) => { low[i] = min(low[i], x), high[i] = max(high[i], end); };
+  const row = (y, down) => { // to the right and back, from the first LED the row before has something for to the last
+    const go = down ? 1 : -1, z = y - go, i = z + (down ? 0 : H), o = y * W, q = z * W, after = y + go >= 0 && y + go < H ? q + 2 * go * W : o, from = low[i], to = high[i];
+    if (from > to) return false;
+    low[i] = W, high[i] = 0;
+    let first = W, end = 0, x = from, back = W, last = 0, own = W, most = 0;
+    for (let u = x ? way[o + x - 1] : WALL, got = true; x < W && (got || x <= to); x++) { // u is the one beside it and n the one in the row before, and one no sooner than this LED has nothing for it
+      const v = way[o + x], n = way[q + x], d = u - n, w = n >= v || d <= -a ? u + a : u >= v || d >= b ? n + b : n + both[d + a];
+      got = w < v && v < WALL;
+      if (got) way[o + x] = u = w, first = min(first, x), end = x;
+      else u = v;
+    }
+    x--;
+    for (let u = x < W - 1 ? way[o + x + 1] : WALL, got = true; x >= 0 && (got || x >= from - 1); x--) {
+      const v = way[o + x], n = way[q + x], d = u - n, w = n >= v || d <= -a ? u + a : u >= v || d >= b ? n + b : n + both[d + a];
+      got = w < v && v < WALL;
+      if (got) way[o + x] = u = w, first = min(first, x), end = max(end, x);
+      else u = v;
+      if (u < n) back = x, last = max(last, x);
+      if (way[after + x] < u) own = x, most = max(most, x);
+    }
+    if (first === W) return false;
+    tell(i + go, first, end); // what this row has for the one after it, and on the way back for the one before it, and what the one after it has for this one
+    if (back < W) tell(y + (down ? H : 0), back, last);
+    if (own < W) tell(y + go + (down ? H : 0), own, most);
+    return true;
   };
-  way.fill(FAR), when.fill(-9), build(s, true), way[s.from] = 1;
+  way.fill(FAR), low.fill(W), high.fill(0), build(s, true), way[s.from] = 1;
   if (k[0]) for (let i = 0; i < 3; i++) if (way[s.more[i]] === FAR) way[s.more[i]] = STILL[i] + ((LATE[i] * (256 - k[0])) >> 8);
-  for (let i = 0; i < 4; i++) { const p = i < 3 ? s.more[i] : s.from; along(p & ~63), when[p >> 6] = 0; }
+  for (let i = 0; i < 4; i++) { // each goes along its own row first
+    const p = i < 3 ? s.more[i] : s.from, y = p >> 6;
+    if (way[p] >= FAR) continue;
+    for (let z = p - 1, v = way[p] + a; z >= y * W && way[z] < WALL && way[z] > v; z--, v += a) way[z] = v;
+    for (let z = p + 1, v = way[p] + a; z < y * W + W && way[z] < WALL && way[z] > v; z++, v += a) way[z] = v;
+    tell(y, 0, W - 1), tell(y + H, 0, W - 1);
+  }
   for (let round = 0, more = true; more || round < 2; round++) { // down the panel and up again until nothing gets any shorter
     more = false;
-    for (let i = 1; i < H; i++) {
-      const y = round & 1 ? H - 1 - i : i, o = y * W, q = round & 1 ? o + W : o - W;
-      if (when[q >> 6] < round - 1) continue; // the row before it is as it was the last time
-      let got = false;
-      for (let x = 0; x < W; x++) {
-        const u = min(way[q + x] + b, (x > 0 ? way[q + x - 1] : WALL) + c, (x < W - 1 ? way[q + x + 1] : WALL) + c), v = way[o + x];
-        if (u < v && v < WALL) way[o + x] = u, got = true;
-      }
-      if (got) along(o), when[y] = round, more = true;
-    }
+    for (let y = 1; y < H; y++) more = row(round & 1 ? H - 1 - y : y, !(round & 1)) || more;
   }
   build(s, false), s.last = 0;
   for (let p = 0; p < N; p++) if (way[p] < FAR) s.last = max(s.last, way[p]);
