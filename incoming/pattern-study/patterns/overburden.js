@@ -10,13 +10,13 @@
 // ===============================
 // @matrix 64x128
 // @knobs Cracks=-1..1, Pull=0..4, Grit=-1..1, Lie=0..1
-// Buttons: K2 tap strikes the floor
+// Buttons: K2 tap strikes the floor, or the ceiling
 //
 // Knob 1: how far the block is cracked. All in one piece at one end, four cracks through it half way, and seven at the other end
-// Knob 2: how hard the pieces are pulled down. At one end nothing weighs anything and they hang in the dark, and at the other they are pressed together until the cracks are hairlines
+// Knob 2: which way the pieces are pulled, and how hard. At one end all of them lie against the ceiling. From there they let go one after another, the lowest first, until all lie on the floor, half way, and then more and more is laid on top until the cracks are hairlines
 // Knob 3: the grit. At one end of the knob there is none, the cracks shut tight and the light is even. From there it gets into one crack after another until all have it, half way, and then it rolls to the same side in one after another, coarser and harder, until the block leans over and the weight goes straight down
 // Knob 4: which way down is, from the foot of the panel round to its side
-// Tap K2 and the floor is struck in that same frame. The pieces have weight. What K2 and K3 do to the light starts in that same frame too, and the pieces take part of a second to come after
+// Tap K2 and the floor is struck in that same frame, or the ceiling when more of them lie there. The pieces have weight. What K2 and K3 do to the light starts in that same frame too, and the pieces take part of a second to come after
 const W = 64, H = 128, MOST = 10, S = 5, ONE = 1 << 20, TALL = 100; // the panel, the most pieces, the places along a crack where its sides can touch, an LED, and how tall the block is
 const { max, min, imul, fround } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -28,10 +28,10 @@ const INK = [[5, 60, 88], [0, 98, 104], [18, 140, 96], [122, 200, 96], [232, 232
 
 export function setup(params) {
   const s = params.st = {
-    k: Int32Array.of(0, 512, 0, 15), seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, rest: 0, wait: 1700, lies: 1, n: 0, stroke: 0, floor: new Int32Array(4),
+    k: Int32Array.of(0, 512, 0, 15), seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, rest: 0, calm: 0, wait: 1700, lies: 1, n: 0, stroke: 0, plate: new Int32Array(8),
     line: new Int32Array((MOST + 1) * (H + 1)), rank: new Int32Array(MOST + 1), spot: new Int32Array(MOST), grit: new Int32Array(MOST), full: new Int32Array(MOST), // of every crack, whether it goes through yet or not. The first is the floor and the last the top
     id: new Int32Array(MOST + 1), light: new Int32Array(MOST), film: new Int32Array(MOST + 1), at: new Int32Array(2 * MOST), go: new Int32Array(2 * MOST), push: new Int32Array(2 * MOST + 2), // of every piece, counted up from the floor
-    place: new Int32Array(MOST), wide: new Int32Array(MOST), bolt: new Int32Array(MOST + 1), held: new Uint8Array(MOST + 1), off: new Uint8Array(MOST),
+    place: new Int32Array(MOST), pull: new Int32Array(MOST), wide: new Int32Array(MOST), bolt: new Int32Array(MOST + 1), held: new Uint8Array(MOST + 1), off: new Uint8Array(MOST),
     load: new Int32Array((MOST + 1) * S), lit: new Int32Array((MOST + 1) * (H + 1)), mid: new Int32Array(MOST * 33), thin: new Int32Array(MOST * 33), hot: new Int32Array(MOST * 33), top: new Int32Array(MOST * (H + 1)), low: new Int32Array(MOST * (H + 1)), from: new Int32Array(MOST), inv: new Int32Array(MOST), bump: new Int32Array(129), tone: new Uint32Array(1024), sin: 0, cos: 4096, sine: new Int32Array(129), cosine: new Int32Array(129),
   };
   for (let i = 0; i <= 128; i++) { // round to the upright in 128, spaced so that the cracks go over the corners of the panel at one pace
@@ -103,24 +103,23 @@ function crack(s, n) { // which of the cracks go through. A crack more leaves ev
   }
 }
 
-function strike(s) { // the floor jumps at whatever lies on it, more at one side than at the other
-  const calm = s.k[1] < 200, side = deal(s, 257), hard = (HARD + deal(s, HARD >> 1)) >> (calm ? 9 : 8);
-  s.stroke = 60, s.floor.fill(0);
-  s.floor[2] = hard * (150 + side), s.floor[3] = hard * (406 - side);
-  if (calm) for (let i = 0; i < 2 * s.n; i++) s.go[i] += (deal(s, HARD) - (HARD >> 1)) >> 1; // with next to no pull few of them lie on it, and the air takes the blow to the rest
+function strike(s) { // the floor jumps at whatever lies on it, more at one side than at the other, or the ceiling does when more of them lie there
+  const { plate } = s, o = s.k[1] < 240 ? 4 : 0, side = deal(s, 257), hard = (HARD + deal(s, HARD >> 1)) >> (s.lies ? 8 : 9); // half as hard while some are on their way
+  s.stroke = 60, s.calm = 0, plate.fill(0);
+  plate[o + 2] = (o ? -hard : hard) * (150 + side), plate[o + 3] = (o ? -hard : hard) * (406 - side);
 }
 
-function step(s, pull) { // one part in 1500 of a second
-  const { at, go, push, wide, place, bolt, load, held, off, light, film, floor } = s, n = s.n, room = (H - TALL) * ONE, free = min(64, 4 + (pull >> 4));
-  if (s.stroke && !--s.stroke) floor.fill(0);
-  floor[0] += floor[2] >> 4, floor[1] += floor[3] >> 4;
+function step(s) { // one part in 1500 of a second
+  const { at, go, push, pull, wide, place, bolt, load, held, off, light, film, plate } = s, n = s.n, room = (H - TALL) * ONE;
+  if (s.stroke && !--s.stroke) plate.fill(0);
+  for (let i = 0; i < 6; i += i & 1 ? 3 : 1) plate[i] += plate[i + 2] >> 4;
   push.fill(0), held.fill(0);
   for (let i = 0; i <= n; i++) { // every crack, and the floor and the ceiling too
     const last = i === n, a = 2 * i, open = i && !last ? wide[i] : 0;
-    const la = i ? at[a - 2] : floor[0], ra = i ? at[a - 1] : floor[1], lb = last ? room : at[a], rb = last ? room : at[a + 1], l = lb - la, r = rb - ra;
+    const la = i ? at[a - 2] : plate[0], ra = i ? at[a - 1] : plate[1], lb = last ? room + plate[4] : at[a], rb = last ? room + plate[5] : at[a + 1], l = lb - la, r = rb - ra;
     let all = 0, turn = 0;
     if (l < NEAR + open || r < NEAR + open) {
-      const wl = (last ? 0 : go[a]) - (i ? go[a - 2] : floor[2]), wr = (last ? 0 : go[a + 1]) - (i ? go[a - 1] : floor[3]), dg = (r - l) >> 3, dw = (wr - wl) >> 3;
+      const wl = (last ? plate[6] : go[a]) - (i ? go[a - 2] : plate[2]), wr = (last ? plate[7] : go[a + 1]) - (i ? go[a - 1] : plate[3]), dg = (r - l) >> 3, dw = (wr - wl) >> 3;
       for (let j = 0, g = l, w = wl; j <= 8; j += 2, g += 2 * dg, w += 2 * dw) if (g < NEAR) { // the sides push back where they are pressed together, and the air has to be driven out first
         const q = 64 - (max(g, 0) >> 17), f = (max(0, -g) >> 6) - (((w >> 7) * ((q * q * film[i]) >> 9)) >> 5);
         if (f > 0) all += f, turn += f * j, load[i * S + (j >> 1)] += f;
@@ -139,20 +138,22 @@ function step(s, pull) { // one part in 1500 of a second
     if (i) push[a - 2] -= all, push[a - 1] -= turn;
     held[i] = 1;
   }
-  for (let i = 0, on = 1; i < n; i++) { if (!held[i]) on = 0; held[i] = on; } // which of them lie on the floor, one on the other
   for (let i = 0; i < n; i++) {
     const a = 2 * i, x = push[a], y = push[a + 1];
-    go[a] += (((4 * x - 2 * y) >> 6) * light[i] >> 4) - pull - (((go[a] >> 9) * free) >> 6), go[a + 1] += (((4 * y - 2 * x) >> 6) * light[i] >> 4) - pull - (((go[a + 1] >> 9) * free) >> 6);
+    go[a] += (((4 * x - 2 * y) >> 6) * light[i] >> 4) - pull[i] - (go[a] >> 9), go[a + 1] += (((4 * y - 2 * x) >> 6) * light[i] >> 4) - pull[i] - (go[a + 1] >> 9);
     at[a] += go[a] >> 4, at[a + 1] += go[a + 1] >> 4;
   }
 }
 
-function pack(s) { // the grit as the third knob has it, a fifth of the way later in every next crack
-  const k = s.k[2], give = min(1024, 1536 - s.k[1]);
-  for (let i = 1; i < s.n; i++) {
-    const c = s.id[i], r = s.rank[c], turn = r < 5 ? r * 51 : r * 51 - 230;
-    s.place[i] = k > turn ? 7 : s.spot[c], s.wide[i] = (((s.grit[c] >> 8) * (k > 0 ? 256 + (k >> 1) : clip((k + 256 - turn) * 5, 0, 256))) >> 10) * give;
+function pack(s) { // which way every piece is pulled, and the grit as the third knob has it, a quarter of the way later in every next crack
+  const { k, n } = s, far = k[1] - 512, hard = 512 + (max(far, -far) >> 1), give = 1024 - max(0, far);
+  for (let i = 0; i < n; i++) s.pull[i] = (k[1] > (s.id[i] + s.id[i + 1]) * 24 ? hard : -hard) * 1118 >> 9;
+  if (far > 0) s.pull[n - 1] += (far * clip(s.calm - 900, 0, 1024) * 3 >> 9) * 1118 >> 9; // what is laid on top bears down slowly once they have been struck
+  for (let i = 1; i < n; i++) {
+    const c = s.id[i], r = s.rank[c], turn = r < 5 ? r * 64 - 64 : r * 51 - 230;
+    s.place[i] = k[2] > turn ? 7 : s.spot[c], s.wide[i] = (((s.grit[c] >> 8) * (k[2] > 0 ? 256 + (k[2] >> 1) : clip((k[2] + 256 - turn) * 4, 0, 256))) >> 10) * give;
   }
+  return hard;
 }
 
 export function update(dt, input, params) {
@@ -165,23 +166,25 @@ export function update(dt, input, params) {
   }
   s.part += clip(Math.floor(dt * 1000000 + 0.5), 0, 50000) * 3;
   const t = div(s.part, 2000); // 1500 to a second
-  s.part -= t * 2000, s.wait -= t, s.rest = min(9999, s.rest + t);
+  s.part -= t * 2000, s.wait -= t, s.rest = min(9999, s.rest + t), s.calm = min(9999, s.calm + t);
   if (hand) { // nothing strikes by itself while a hand turns a knob, and the turning stirs up what was crushed
     s.wait = max(s.wait, 900);
     for (let c = 1; c < MOST; c++) s.grit[c] += (s.full[c] - s.grit[c]) >> 3;
   }
-  crack(s, 5 + ((k[0] * (k[0] < 0 ? 4 : 3) + 128) >> 8)), pack(s);
+  crack(s, 5 + ((k[0] * (k[0] < 0 ? 4 : 3) + 128) >> 8));
+  const hard = pack(s);
   const tap = input && input.btnPressed && input.btnPressed[1] && s.rest > 1000;
-  if (tap || s.wait <= 0) strike(s), s.wait = k[1] < 200 ? 1200 + deal(s, 1000) : 2000 + deal(s, 2600), s.rest = tap ? 0 : 600;
+  if (tap || s.wait <= 0) strike(s), s.wait = 2000 + deal(s, 2600), s.rest = tap ? 0 : 600;
   s.load.fill(0), s.bolt.fill(0);
-  for (let i = 0; i < t; i++) step(s, (k[1] * 1118) >> 9);
-  if (t) {
-    const lies = s.held[s.n - 1];
-    if (lies && !s.lies && k[1] > 99) s.wait = max(s.wait, 1000); // the last of them has only just come down
+  for (let i = 0; i < t; i++) step(s);
+  if (t) { // whether all of them are at rest
+    let lies = 1;
+    for (let i = 0; i < s.n; i++) if (!s.held[s.pull[i] > 0 ? i : i + 1]) lies = 0;
+    if (lies && !s.lies) s.wait = max(s.wait, 1000); // the last of them has only just come to rest
     s.lies = lies;
   }
   for (let i = 1; i < s.n; i++) if (s.held[i]) { // the weight crushes the grit
-    const c = s.id[i]; s.grit[c] -= div((s.grit[c] >> 10) * t * ((k[1] * (256 - max(0, k[2]))) >> 8), WEAR);
+    const c = s.id[i]; s.grit[c] -= div((s.grit[c] >> 10) * t * ((hard * (256 - max(0, k[2]))) >> 8), WEAR);
   }
   spread(s, max(1, t));
   const q = clip(div((k[3] - 24) * 128, 232), 0, 128); // a little of the knob goes by before it starts
