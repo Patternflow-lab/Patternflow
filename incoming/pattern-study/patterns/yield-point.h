@@ -133,22 +133,24 @@ static int32_t force(int32_t i) {  // how hard one of the slips still pulls and 
   const int32_t c = k_[0], back = ((256 + c) * (512 - c)) >> 9, keep = c < 0 ? (108 * back) >> 8 : 108 + ((c * 132) >> 8);
   int32_t f = (a_[i] * (first_[i] ? 256 - ((c * (c < 0 ? 80 : 190)) >> 8) : least(256, back))) >> 8;
   for (int32_t n = after_[i]; n; n--) f = (f * keep) >> 8;
-  const int32_t weak = most((k_[2] * 160) >> 8, most((turned() * 220) >> 9, (k_[3] * 30) >> 8));  // the more wedges and the more they bend and lean, the less the weak ones count, or there would be nothing but splinters
+  const int32_t weak = most((k_[2] * 60) >> 8, most((turned() * 220) >> 9, (k_[3] * 30) >> 8));  // the more wedges and the more they bend and lean, the less the weak ones count, or there would be nothing but splinters
   f -= clip(f, -weak, weak);
+  f = clip(f + ((f * ((k_[2] * k_[2]) >> 8)) >> 7), -527, 527);  // and the more wedges, the closer the weak ones come to the strong
   return f > -6 && f < 6 ? 0 : f;  // and what is left of the oldest can not be seen
 }
 
 static void spread() {  // what one slip does to the places round it, as far as any of them has to reach
-  const int32_t bent = turned(), tilt = k_[3] - 15, e = 3246 - ((bent * 2100) >> 9) + least(3072, k_[2] * 10 + (tilt * 2800) / 241 + most(0, k_[0]) * 12), wide = power(-e), along = power(e);  // half the log of how much farther it reaches along the grain than across
+  const int32_t bent = turned(), tilt = k_[3] - 15, late = (k_[2] * k_[2]) >> 8, e = 3246 - ((bent * 2100) >> 9) + least(3072, late * 10 + (tilt * 2800) / 241 + most(0, k_[0]) * 12), wide = power(-e), along = power(e);  // half the log of how much farther it reaches along the grain than across
   const int32_t th = 11300 + tilt * 12800 / 241, c = wave(th + 16384), q = wave(th);
   const int32_t uc = (c * wide) >> 12, uq = (q * wide) >> 12, vc = (c * along) >> 12, vq = (q * along) >> 12;
-  const int32_t fall = 1300 - tilt * 600 / 241 - k_[2] * 3 + (k_[0] < 0 ? k_[0] : k_[0] * 4), pivot = 69000 + tilt * 80 + k_[2] * 150 + bent * 50, wound = bent * (512 - k_[2]) / 512;  // half the power it falls off with, 4096 to one, how far out it is one, and how much it winds
+  const int32_t fall = 1300 - tilt * 600 / 241 - k_[2] * 3 + (k_[0] < 0 ? k_[0] : k_[0] * 4), pivot = 69000 + tilt * 80 + k_[2] * 170 + bent * 50, wound = bent * (512 - k_[2]) / 512;  // half the power it falls off with, 4096 to one, how far out it is one, and how much it winds
   const int32_t blunt = most(wide, along) >> 4, core = 60 + ((blunt * blunt * 60) >> 16);
   const int32_t arms = k_[2] * 2, part = arms & 255;
   const int32_t two = arms < 256 ? 256 - part : 0, four = arms < 256 ? part : arms < 512 ? 256 - part : 0, six = arms < 256 ? 0 : arms < 512 ? part : 256;
   for (int32_t i = 0; i < 1027; i++) {  // from the cosine of twice the angle, that of four times and six times
     const int32_t t = clip((i - 513) * 8, -4096, 4096), t2 = (t * t) >> 12;
-    arm_[i] = (int16_t)((t * two + (t2 * 2 - 4096) * four + ((t * (t2 * 4 - 12288)) >> 12) * six) >> 8);
+    const int32_t w = 4096 - (((4096 - t) * late) >> 9);  // what lies across the grain goes dark
+    arm_[i] = (int16_t)((((t * two + (t2 * 2 - 4096) * four + ((t * (t2 * 4 - 12288)) >> 12) * six) >> 8) * ((w * w) >> 12)) >> 12);
   }
   for (int32_t i = 160; i < 800; i++) {  // 32 to a doubling of the square of the distance, as far as it goes on the panel
     const int32_t g = (((i - 256) * 300 * wound) >> 9) + tilt * 16384 / 241;
