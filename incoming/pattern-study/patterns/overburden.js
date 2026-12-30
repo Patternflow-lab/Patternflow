@@ -23,15 +23,15 @@ const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const mix = (h, v) => { h = imul(h ^ v, 2654435761), h ^= h >>> 15, h = imul(h, 1274126177); return (h ^ (h >>> 13)) >>> 0; };
 const LOW = [-256, -1024, -256, 0], HIGH = [256, 1024, 256, 256]; // the ends of the four knobs, 256 to one
-const HARD = 1300000, KK = 7, DD = 8;
+const HARD = 1900000, KK = 8, DD = 8, AIR = 36;
 const THICK = [4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 11, 13, 14]; // how thick the slabs are, in LEDs. Together they come to two short of the panel
-const INK = [[0, 34, 40], [0, 78, 74], [18, 140, 96], [122, 200, 96], [232, 232, 130], [255, 246, 214]]; // from a slab that carries nothing to one that carries all it can
+const INK = [[5, 52, 80], [0, 98, 104], [18, 140, 96], [122, 200, 96], [232, 232, 130], [255, 246, 214]]; // from a slab that carries nothing to one that carries all it can
 
 export function setup(params) {
   const s = params.st = {
     k: Int32Array.of(0, 512, 0, 15), seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, rest: 0, wait: 900, n: 8, stroke: 0, floor: new Int32Array(4),
-    at: new Int32Array(2 * MOST + 2), go: new Int32Array(2 * MOST + 2), push: new Int32Array(2 * MOST + 2), held: new Uint8Array(MOST + 1), off: new Uint8Array(MOST + 1), thick: Int32Array.from(THICK), foot: new Int32Array(MOST + 1), light: new Int32Array(MOST),
-    mid: new Int32Array(MOST), bend: new Int32Array(S), load: new Int32Array((MOST + 1) * S), lit: new Int32Array((MOST + 1) * (H + 1)), tone: new Uint32Array(1024), sin: 0, cos: 4096, sine: new Int32Array(65),
+    at: new Int32Array(2 * MOST + 2), go: new Int32Array(2 * MOST + 2), push: new Int32Array(2 * MOST + 2), held: new Uint8Array(MOST + 1), gap: new Int32Array(MOST + 1), off: new Uint8Array(MOST + 1), thick: Int32Array.from(THICK), foot: new Int32Array(MOST + 1), light: new Int32Array(MOST),
+    mid: new Int32Array(MOST), bend: new Int32Array(S), load: new Int32Array((MOST + 1) * S), lit: new Int32Array((MOST + 1) * (H + 1)), tone: new Uint32Array(1024), low: new Int32Array(MOST), tilt: new Int32Array(MOST), tall: new Int32Array(MOST), part8: new Int32Array(MOST), sin: 0, cos: 4096, sine: new Int32Array(65),
   };
   for (let i = 0; i <= 64; i++) s.sine[i] = Math.floor(Math.sin((i * Math.PI) / 128) * 4096 + 0.5);
   for (let i = 0; i < 1024; i++) {
@@ -57,6 +57,7 @@ function strike(s) { // the floor, or with the pull the other way the ceiling, j
   const side = deal(s, 257), hard = (HARD + deal(s, HARD >> 1)) >> 8, up = s.k[1] >= 0;
   s.stroke = 60, s.floor.fill(0);
   s.floor[2] = hard * (up ? 1 : -1) * (150 + side), s.floor[3] = hard * (up ? 1 : -1) * (406 - side);
+  if (max(s.k[1], -s.k[1]) < 200) for (let i = 0; i < 2 * s.n; i++) s.go[i] += deal(s, HARD) - (HARD >> 1); // with next to no pull few of them lie on it, and the air takes the blow to the rest
 }
 
 function pile(s, n) { // slabs are put on at the top. When it is the ceiling they lie against, the others make way
@@ -65,6 +66,7 @@ function pile(s, n) { // slabs are put on at the top. When it is the ceiling the
     const more = s.n < n, i = more ? s.n : s.n - 1, d = (thick[i] << 20) * (more ? -1 : 1);
     if (!down) for (let j = 0; j < 2 * i; j++) at[j] += d;
     if (more) for (let z = 0; z < 2; z++) at[2 * i + z] = i ? at[2 * i - 2 + z] : 0, go[2 * i + z] = i ? go[2 * i - 2 + z] : 0;
+    if (more) s.mid[i] = i ? s.mid[i - 1] : 0;
     s.n += more ? 1 : -1;
   }
   const room = (H - foot[n]) * ONE;
@@ -72,13 +74,14 @@ function pile(s, n) { // slabs are put on at the top. When it is the ceiling the
 }
 
 function step(s, pull) { // one part in 1500 of a second
-  const { at, go, push, bend, load, held, off, light, mid, floor } = s, n = s.n, room = (H - s.foot[n]) * ONE, up = s.k[1] >= 0;
+  const { at, go, push, bend, load, held, off, light, mid, floor, gap } = s, n = s.n, room = (H - s.foot[n]) * ONE, up = s.k[1] >= 0;
   if (s.stroke && !--s.stroke) floor.fill(0);
   floor[0] += floor[2] >> 4, floor[1] += floor[3] >> 4;
   push.fill(0), held.fill(0);
   for (let i = 0; i <= n; i++) { // every place where two of them could touch, the floor and the ceiling too
     const last = i === n, a = 2 * i;
     const la = i ? at[a - 2] : up ? floor[0] : 0, ra = i ? at[a - 1] : up ? floor[1] : 0, lb = last ? room + (up ? 0 : floor[0]) : at[a], rb = last ? room + (up ? 0 : floor[1]) : at[a + 1], l = lb - la, r = rb - ra;
+    gap[i] = max(0, max(l, r)) >> 20;
     if (l > 0 && r > 0) {
       if (l > 2 * ONE && r > 2 * ONE && !last && !off[i]) off[i] = 1, weigh(s, i); // one that has been in the air comes down on another part of itself
       continue;
@@ -93,12 +96,14 @@ function step(s, pull) { // one part in 1500 of a second
     }
     if (!all) continue;
     turn >>= 4, all -= turn;
-    if (!last) push[a] += all, push[a + 1] += turn, held[i] = 1, off[i] = 0;
-    if (i) push[a - 2] -= all, push[a - 1] -= turn, held[i - 1] = 1;
+    if (!last) push[a] += all, push[a + 1] += turn, off[i] = 0;
+    if (i) push[a - 2] -= all, push[a - 1] -= turn;
+    held[i] = 1;
   }
+  for (let i = 0, on = 1; i < n; i++) { const j = up ? i : n - i; if (!held[j]) on = 0; held[j] = on; } // which of them stand on the floor, one on the other
   for (let i = 0; i < n; i++) {
-    const a = 2 * i, x = push[a], y = push[a + 1], drag = held[i] ? 8 : 12, m = held[i] ? (pull * mid[i]) >> 8 : 0;
-    go[a] += (((4 * x - 2 * y) >> 4) * light[i] >> 2) - pull - m - (go[a] >> drag), go[a + 1] += (((4 * y - 2 * x) >> 4) * light[i] >> 2) - pull + m - (go[a + 1] >> drag);
+    const a = 2 * i, x = push[a], y = push[a + 1], j = up ? i : i + 1, on = held[j], drag = on && !s.stroke ? 1 + div(AIR, 1 + gap[j]) : 1, m = on ? (pull * mid[i]) >> 8 : 0;
+    go[a] += (((4 * x - 2 * y) >> 4) * light[i] >> 2) - pull - m - imul(go[a] >> 9, drag), go[a + 1] += (((4 * y - 2 * x) >> 4) * light[i] >> 2) - pull + m - imul(go[a + 1] >> 9, drag);
     at[a] += go[a] >> 4, at[a + 1] += go[a + 1] >> 4;
   }
 }
@@ -116,7 +121,7 @@ export function update(dt, input, params) {
   const t = div(s.part, 2000); // 1500 to a second
   s.part -= t * 2000, s.wait -= t, s.rest = min(9999, s.rest + t);
   pile(s, 8 + ((k[0] * (k[0] < 0 ? 6 : 8) + 128) >> 8)), bow(s);
-  const tap = input && input.btnPressed && input.btnPressed[1] && s.rest > 600;
+  const tap = input && input.btnPressed && input.btnPressed[1] && s.rest > 850;
   if (tap || s.wait <= 0) strike(s), s.wait = 3300 + deal(s, 5400), s.rest = 0;
   s.load.fill(0);
   for (let i = 0; i < t; i++) step(s, (k[1] * 1118) >> 9);
@@ -139,24 +144,28 @@ function spread(s, t) { // from the 17 places to every LED across
 
 export function draw(display, params) {
   if (!params.st) setup(params);
-  const s = params.st, { at, lit, tone, sin, cos, n, foot } = s;
+  const s = params.st, { at, lit, tone, sin, cos, n, foot, thick, low, tilt, tall, part8 } = s;
   const flat = cos >= sin, far = (H * cos + W * sin) >> 12, wide = (W * cos + H * sin) >> 12; // how far it is from the floor to the ceiling, and across, in LEDs
+  const led = div(32768, far), half = led >> 1, whole = div(65536, led); // an LED, with 1 << 15 from the floor to the ceiling
+  for (let i = 0; i < n; i++) low[i] = foot[i] * 256 + (at[2 * i] >> 12), tilt[i] = (at[2 * i + 1] - at[2 * i]) >> 7, tall[i] = thick[i] * 256 - led, part8[i] = div(65536, tall[i]);
   const A = flat ? W : H, B = flat ? H : W;
+  const hx = -div(sin * 2048, far), hy = div(cos * 2048, far), cx = div(cos * 2048, wide), cy = div(sin * 2048, wide); // how much higher and further across the next LED is, to the right and up. The one has 8 bits more than low has, the other 16 more than an LED
   for (let a = 0; a < A; a++) {
-    for (let b = 0; b < B; b++) {
-      const x = flat ? a : W - 1 - b, y = flat ? b : H - 1 - a; // x from the left and y from the foot
-      const h = div((((W - 1 - x) * 2 + 1) * sin + (2 * y + 1) * cos) * 4, far), c = min(H, div(((2 * x + 1) * cos + (2 * y + 1) * sin) >> 6, wide)); // both run from nothing to all the way over the panel, the one in 1 << 15 and the other in 128
-      const px = div(32768, far), half = px >> 1; // an LED
+    let x = flat ? a : W - 1, y = flat ? 0 : H - 1 - a, h = (W - 1 - x) * -hx + y * hy + ((hy - hx) >> 1), c = x * cx + y * cy + ((cx + cy) >> 1);
+    const dh = flat ? hy : -hx, dc = flat ? cy : -cx;
+    for (let b = 0, i = 0; b < B; b++, h += dh, c += dc) {
+      const q = min(H, c >> 16), up = h >> 8;
+      while (i > 0 && up - half < low[i - 1] + ((tilt[i - 1] * q) >> 12) + tall[i - 1]) i--;
+      while (i < n && up - half >= low[i] + ((tilt[i] * q) >> 12) + tall[i]) i++;
       let col = 0, cov = 0;
-      for (let i = 0; i < n; i++) {
-        const lo = foot[i] * 256 + ((at[2 * i] + ((at[2 * i + 1] - at[2 * i]) >> 7) * c) >> 12), hi = lo + s.thick[i] * 256 - px;
-        if (h + half <= lo) break;
-        if (h - half >= hi) continue;
-        const v = min(px, min(h + half - lo, hi - h + half)), e = clip(h - lo, 0, hi - lo), u = lit[i * (H + 1) + c], f = u + div((lit[(i + 1) * (H + 1) + c] - u) * (e >> 2), (hi - lo) >> 2);
-        if (v > cov) cov = v, col = tone[min(1023, max(0, f) >> 3)];
+      for (let j = i; j < n && j < i + 2; j++) {
+        const e = up - low[j] - ((tilt[j] * q) >> 12), v = min(led, min(e, tall[j] - e) + half);
+        if (v <= cov) continue;
+        const o = j * (H + 1) + q, u = lit[o], f = u + (((lit[o + H + 1] - u) * ((clip(e, 0, tall[j]) * part8[j]) >> 10)) >> 6);
+        cov = v, col = tone[clip(f >> 3, 0, 1023)];
       }
-      const m = div(cov * 256, px);
-      display.setPixel(x, H - 1 - y, ((col & 255) * m) >> 8, (((col >> 8) & 255) * m) >> 8, (((col >> 16) & 255) * m) >> 8);
+      if (cov < led) { const m = cov * whole; col = (((col & 0xff00ff) * (m >> 8)) >>> 8 & 0xff00ff) | (((col & 0xff00) * (m >> 8)) >>> 8 & 0xff00); }
+      display.setPixel(flat ? x : W - 1 - b, H - 1 - (flat ? b : y), col & 255, (col >> 8) & 255, (col >> 16) & 255);
     }
   }
 }
