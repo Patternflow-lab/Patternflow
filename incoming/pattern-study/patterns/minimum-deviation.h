@@ -13,7 +13,7 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Eight rods share one way of lying and one colour, so most of the turning
-// is worked out 224 times a frame. A ray is then only ever thrown at a side that
+// is worked out 192 times a frame. A ray is then only ever thrown at a side that
 // faces the lamp, which spares the board a guess it would get wrong half of the
 // time. It finds the side it meets next in a table, and there is no division on
 // its way. The light of the last 28 frames is kept in 16 KB, four LEDs to a word.
@@ -30,7 +30,7 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W = FRAME_W, H = FRAME_H, SHEAVES = 224, LONG = 28, SHORT = 4;  // the panel, how many rods are asked in a frame, and how many frames make one picture while nothing is touched and right after a jump
+constexpr int32_t W = FRAME_W, H = FRAME_H, SHEAVES = 192, LONG = 28, SHORT = 4;  // the panel, how many rods are asked in a frame, and how many frames make one picture while nothing is touched and right after a jump
 constexpr int32_t LIGHT = 255, SCALE = 54, ASIDE = 18, L = 90;  // light of one rod, how large it is all drawn, and how long a rod is, 64 to a side
 constexpr int32_t LOW_[4] = {-256, 0, 0, 0}, HIGH_[4] = {256, 512, 256, 256};  // the ends of the four knobs, 256 to one
 constexpr float FROM_[4] = {-1.0f, 0.0f, 0.0f, 0.0f}, TO_[4] = {1.0f, 2.0f, 1.0f, 1.0f};  // and as the knobs have them
@@ -104,7 +104,7 @@ void setup() {
     hop_[a * 32 + b] = (uint16_t)(side | (clip((on + 2048) >> 7, 0, 31) << 3) | (least(255, (best * root((kt * kt + kn * kn) * 256)) >> 10) << 8));
   }
   for (int32_t i = 0; i < 256; i++) {
-    const int32_t v = 16384 - fall(i * 256, 4200), u[2] = {(v * v) >> 14, root(v * root(v << 14))};
+    const int32_t v = 16384 - fall(i * 256, 3600), u[2] = {(v * v) >> 14, root(v * root(v << 14))};
     for (int32_t q = 0; q < 2; q++) {
       tone_[q][i] = 0;
       for (int32_t z = 0; z < 3; z++) tone_[q][i] |= (uint32_t)least(INK[q][z], (INK[q][z] * u[q] + 8192) >> 14) << (8 * z);
@@ -162,7 +162,7 @@ void draw() {
     const uint32_t a = mix((uint32_t)(i + set_ * SHEAVES), 1);
     const int32_t hue = i & 7, m = glass_[hue], face = 8192 + (((i * 40503 + set_ * 5461 + (int32_t)(a & 255)) & 65535) * 3 >> 3), sp = sin_(face), cp = cos_(face);
     const bool glint = (i & 15) == 9;
-    uint8_t* const bin = (glint ? (i & 16) != 0 : (i >> 3) % 7 >= hue) ? red : blue;
+    uint8_t* const bin = (glint ? (i & 16) != 0 : ((i >> 3) + set_) % 7 >= hue) ? red : blue;
     const int32_t tau = lean + ((((int32_t)(a >> 24) + (int32_t)((a >> 16) & 255) - 255) * loose) >> 5), st = sin_(tau), ct = cos_(tau);
     const int32_t x0 = (-hc * cp) >> 14, y = (hc * sp) >> 14, x = (x0 * ct + hs * st) >> 14, z = (x0 * st - hs * ct) >> 14, far = size(z);  // the light as the rods have it
     const int32_t flat = most(256, sq_[(16384 - ((z * z) >> 14)) >> 5]), xh = clip(x * 16384 / flat, -16384, 16384), yh = clip(y * 16384 / flat, -16384, 16384);  // the part of it that goes across them, and which way

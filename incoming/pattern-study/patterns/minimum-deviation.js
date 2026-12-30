@@ -12,12 +12,12 @@
 // @knobs Lean=-1..1, Glass=0..2, Fold=0..1, Prism=0..1
 // Buttons: K1 tap sends a gust
 //
-// Knob 1: how the rods lean, from upright to nearly flat. The long blade of dust turns and draws together to a point
+// Knob 1: how the rods lean, from nearly flat to upright. The long blade of dust turns and draws together to a point
 // Knob 2: how hard the glass bends light. Weaker glass pulls the pieces in around the lamp, and others come into the panel after them
 // Knob 3: whether a rod may turn about itself. Held with one side down they fold the blade
 // Knob 4: how far apart the glass bends the colours. One white blade parts into eight
 // Tap K1 and a gust takes the rods. They swing, and come to rest leaning another way
-const W = 64, H = 128, SHEAVES = 224, LONG = 28, SHORT = 4; // the panel, how many rods are asked in a frame, and how many frames make one picture while nothing is touched and right after a jump
+const W = 64, H = 128, SHEAVES = 192, LONG = 28, SHORT = 4; // the panel, how many rods are asked in a frame, and how many frames make one picture while nothing is touched and right after a jump
 const LIGHT = 255, SCALE = 54, ASIDE = 18; // light of one rod, and how large it is all drawn
 const { max, min, abs, imul } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -52,7 +52,7 @@ export function setup(params) {
     const on = ((at + best * kt) * COS[side] - (3547 - best * kn) * SIN[side]) >> 12;
     s.hop[a * 32 + b] = side | (clip((on + 2048) >> 7, 0, 31) << 3) | (min(255, (best * root((kt * kt + kn * kn) * 256)) >> 10) << 8);
   }
-  for (let i = 0; i < 256; i++) { const v = 16384 - fall(i * 256, 4200), u = [(v * v) >> 14, root(v * root(v << 14))]; for (let q = 0; q < 2; q++) for (let z = 0; z < 3; z++) s.tone[q][i] |= min(INK[q][z], (INK[q][z] * u[q] + 8192) >> 14) << (8 * z); }
+  for (let i = 0; i < 256; i++) { const v = 16384 - fall(i * 256, 3600), u = [(v * v) >> 14, root(v * root(v << 14))]; for (let q = 0; q < 2; q++) for (let z = 0; z < 3; z++) s.tone[q][i] |= min(INK[q][z], (INK[q][z] * u[q] + 8192) >> 14) << (8 * z); }
   s.red = new Uint8Array(s.bins.buffer, 0, W * H), s.blue = new Uint8Array(s.bins.buffer, W * H), s.round = s.seed >>> 16;
   gust(s);
 }
@@ -96,7 +96,7 @@ export function draw(display, params) {
   if (s.hold) s.hold--; // until the light from before is gone
   else if (s.kept < min(LONG, 4 + (s.since >> 7))) s.kept++; // and while they swing it does not gather long enough to smear
   for (let i = 0; i < SHEAVES; i++) { // eight rods that lie the same way
-    const hue = i & 7, m = glass[hue], glint = (i & 15) === 9, bin = (glint ? i & 16 : (i >> 3) % 7 >= hue) ? red : blue, a = mix(i + s.set * SHEAVES, 1);
+    const hue = i & 7, m = glass[hue], glint = (i & 15) === 9, bin = (glint ? i & 16 : ((i >> 3) + s.set) % 7 >= hue) ? red : blue, a = mix(i + s.set * SHEAVES, 1);
     const face = 8192 + ((((imul(i, 40503) + s.set * 5461 + (a & 255)) & 65535) * 3) >> 3), sp = sin(face), cp = cos(face);
     const tau = lean + ((((a >>> 24) + ((a >>> 16) & 255) - 255) * loose) >> 5), st = sin(tau), ct = cos(tau);
     const x0 = (-hc * cp) >> 14, y = (hc * sp) >> 14, x = (x0 * ct + hs * st) >> 14, z = (x0 * st - hs * ct) >> 14, far = abs(z); // the light as the rods have it
