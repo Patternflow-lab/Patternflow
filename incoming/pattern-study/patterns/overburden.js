@@ -17,14 +17,14 @@
 // Knob 3: the foot every slab has at one end. At one end of the knob they are all on the same side and the pile stands open like a fan, half way there are none, and at the other end they take turns and it stands like a bellows
 // Knob 4: which way down is, from the foot of the panel round to its side, where the slabs stand upright
 // Tap K2 and the floor is struck in that same frame
-const W = 64, H = 128, MOST = 16, S = 9, ONE = 1 << 20; // the panel, the most slabs, the places across a slab where it can touch the next, and an LED
+const W = 64, H = 128, MOST = 14, S = 9, ONE = 1 << 20; // the panel, the most slabs, the places across a slab where it can touch the next, and an LED
 const { max, min, imul } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const mix = (h, v) => { h = imul(h ^ v, 2654435761), h ^= h >>> 15, h = imul(h, 1274126177); return (h ^ (h >>> 13)) >>> 0; };
 const LOW = [-256, -1024, -256, 0], HIGH = [256, 1024, 256, 256]; // the ends of the four knobs, 256 to one
 const HARD = 2200000, SOFT = 13, NEAR = 1 << 23; // how fast the floor jumps, and the 8 LEDs from which the air in between begins to bear
-const THICK = [4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 11, 13, 14]; // how thick the slabs are, in LEDs. Together they come to two short of the panel
+const THICK = [4, 4, 5, 5, 6, 7, 7, 8, 9, 9, 10, 11, 13, 14]; // how thick the slabs are, in LEDs. Together they leave an eighth of the panel
 const INK = [[5, 60, 88], [0, 98, 104], [18, 140, 96], [122, 200, 96], [232, 232, 130], [255, 246, 214]]; // from a slab that carries nothing to one that carries all it can
 
 export function setup(params) {
@@ -41,10 +41,10 @@ export function setup(params) {
     const u = min(1279, div(i * 1279 * 1123, 1023 * (i + 100))), a = u >> 8;
     for (let z = 0; z < 3; z++) s.tone[i] |= (INK[a][z] + (((INK[a + 1][z] - INK[a][z]) * (u & 255)) >> 8)) << (8 * z);
   }
-  for (let half = 0; half < 58 || half > 66;) {
+  for (let half = 0; half < 74 || half > 82;) {
     for (let i = MOST - 1; i > 0; i--) { const j = deal(s, i + 1), t = s.thick[i]; s.thick[i] = s.thick[j], s.thick[j] = t; }
     half = 0;
-    for (let i = 0; i < 8; i++) half += s.thick[i];
+    for (let i = 0; i < 10; i++) half += s.thick[i];
   }
   for (let i = 0; i < MOST; i++) s.foot[i + 1] = s.foot[i] + s.thick[i], s.light[i] = div(448, s.thick[i]);
   for (let i = 0; i < MOST; i++) weigh(s, i);
@@ -59,7 +59,7 @@ function weigh(s, i) { // which side of a slab is the heavy one, 256 for a weigh
 }
 
 function strike(s) { // the floor, or with the pull the other way the ceiling, jumps at whatever lies on it, more at one side than at the other
-  const side = deal(s, 257), hard = (min(16, 24 - s.n) * (HARD >> 4) + deal(s, HARD >> 1)) >> 8, up = s.k[1] >= 0;
+  const side = deal(s, 257), hard = (min(16, 26 - s.n) * (HARD >> 4) + deal(s, HARD >> 1)) >> 8, up = s.k[1] >= 0;
   s.stroke = 60, s.floor.fill(0);
   s.floor[2] = hard * (up ? 1 : -1) * (150 + side), s.floor[3] = hard * (up ? 1 : -1) * (406 - side);
   if (max(s.k[1], -s.k[1]) < 200) for (let i = 0; i < 2 * s.n; i++) s.go[i] += deal(s, HARD) - (HARD >> 1); // with next to no pull few of them lie on it, and the air takes the blow to the rest
@@ -139,9 +139,9 @@ export function update(dt, input, params) {
   const t = div(s.part, 2000); // 1500 to a second
   s.part -= t * 2000, s.wait -= t, s.rest = min(9999, s.rest + t);
   if (hand) s.wait = max(s.wait, 900); // nothing strikes by itself while a hand turns a knob
-  pile(s, 10 + ((k[0] * (k[0] < 0 ? 8 : 6) + 128) >> 8)), feet(s);
+  pile(s, 10 + ((k[0] * (k[0] < 0 ? 8 : 4) + 128) >> 8)), feet(s);
   const tap = input && input.btnPressed && input.btnPressed[1] && s.rest > 1000;
-  if (tap || s.wait <= 0) strike(s), s.wait = 2000 + deal(s, 2600), s.rest = 0;
+  if (tap || s.wait <= 0) strike(s), s.wait = 2000 + deal(s, 2600), s.rest = tap ? 0 : 600;
   s.load.fill(0);
   for (let i = 0; i < t; i++) step(s, (k[1] * 1118) >> 9);
   if (t) {
