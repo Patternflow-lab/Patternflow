@@ -9,12 +9,12 @@
 // Round:   797
 // ===============================
 // @matrix 64x128
-// @knobs Pile=-1..1, Pull=-4..4, Bow=-1..1, Lie=0..1
+// @knobs Pile=-1..1, Pull=-4..4, Feet=-1..1, Lie=0..1
 // Buttons: K2 tap strikes the floor
 //
 // Knob 1: how much is piled up. Two slabs at one end, and at the other the panel full of them, each one more weight on all those under it
 // Knob 2: which way they are pulled and how hard. Down to the floor, half way not at all, and at the other end up to the ceiling
-// Knob 3: how the slabs are bowed, by less than an LED. Resting on their two ends, nearly flat, and resting on one place in the middle, and the weight goes down that way
+// Knob 3: the foot every slab has at one end. At one end of the knob they are all on the same side and the pile stands open like a fan, half way there are none, and at the other end they take turns and it stands like a bellows
 // Knob 4: which way down is, from the foot of the panel round to its side, where the slabs stand upright
 // Tap K2 and the floor is struck in that same frame
 const W = 64, H = 128, MOST = 16, S = 17, ONE = 1 << 20; // the panel, the most slabs, the places across a slab where it can touch the next, and an LED
@@ -23,19 +23,19 @@ const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const mix = (h, v) => { h = imul(h ^ v, 2654435761), h ^= h >>> 15, h = imul(h, 1274126177); return (h ^ (h >>> 13)) >>> 0; };
 const LOW = [-256, -1024, -256, 0], HIGH = [256, 1024, 256, 256]; // the ends of the four knobs, 256 to one
-const HARD = 1900000, KK = 8, DD = 8, AIR = 36;
+const HARD = 2400000, KK = 8, DD = 8, FAR = 3, NEAR = 64 << 14 + FAR;
 const THICK = [4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 11, 13, 14]; // how thick the slabs are, in LEDs. Together they come to two short of the panel
-const INK = [[5, 52, 80], [0, 98, 104], [18, 140, 96], [122, 200, 96], [232, 232, 130], [255, 246, 214]]; // from a slab that carries nothing to one that carries all it can
+const INK = [[5, 60, 88], [0, 98, 104], [18, 140, 96], [122, 200, 96], [232, 232, 130], [255, 246, 214]]; // from a slab that carries nothing to one that carries all it can
 
 export function setup(params) {
   const s = params.st = {
-    k: Int32Array.of(0, 512, 0, 15), seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, rest: 0, wait: 900, n: 8, stroke: 0, floor: new Int32Array(4),
-    at: new Int32Array(2 * MOST + 2), go: new Int32Array(2 * MOST + 2), push: new Int32Array(2 * MOST + 2), held: new Uint8Array(MOST + 1), gap: new Int32Array(MOST + 1), off: new Uint8Array(MOST + 1), thick: Int32Array.from(THICK), foot: new Int32Array(MOST + 1), light: new Int32Array(MOST),
-    mid: new Int32Array(MOST), bend: new Int32Array(S), load: new Int32Array((MOST + 1) * S), lit: new Int32Array((MOST + 1) * (H + 1)), tone: new Uint32Array(1024), low: new Int32Array(MOST), tilt: new Int32Array(MOST), tall: new Int32Array(MOST), part8: new Int32Array(MOST), sin: 0, cos: 4096, sine: new Int32Array(65),
+    k: Int32Array.of(0, 512, 0, 15), seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, rest: 0, wait: 900, lies: 1, turn: 0, n: 8, stroke: 0, floor: new Int32Array(4),
+    at: new Int32Array(2 * MOST + 2), go: new Int32Array(2 * MOST + 2), push: new Int32Array(2 * MOST + 2), held: new Uint8Array(MOST + 1), off: new Uint8Array(MOST + 1), thick: Int32Array.from(THICK), foot: new Int32Array(MOST + 1), light: new Int32Array(MOST),
+    mid: new Int32Array(MOST), heavy: new Int32Array(MOST), high: 0, bend: new Int32Array(S), load: new Int32Array((MOST + 1) * S), lit: new Int32Array((MOST + 1) * (H + 1)), tone: new Uint32Array(1024), low: new Int32Array(MOST), tilt: new Int32Array(MOST), tall: new Int32Array(MOST), part8: new Int32Array(MOST), sin: 0, cos: 4096, sine: new Int32Array(65),
   };
   for (let i = 0; i <= 64; i++) s.sine[i] = Math.floor(Math.sin((i * Math.PI) / 128) * 4096 + 0.5);
   for (let i = 0; i < 1024; i++) {
-    const u = min(1279, div(i * 1279 * 1083, 1023 * (i + 60))), a = u >> 8;
+    const u = min(1279, div(i * 1279 * 1123, 1023 * (i + 100))), a = u >> 8;
     for (let z = 0; z < 3; z++) s.tone[i] |= (INK[a][z] + (((INK[a + 1][z] - INK[a][z]) * (u & 255)) >> 8)) << (8 * z);
   }
   for (let half = 0; half < 58 || half > 66;) {
@@ -50,7 +50,7 @@ export function setup(params) {
 const deal = (s, n) => { s.seed = mix(s.seed, 5); return (((s.seed >>> 8) & 65535) * n) >>> 16; }; // chance, from 0 to n - 1
 
 function weigh(s, i) { // which side of a slab is the heavy one, 256 for a weight that rests a sixth of the way over
-  s.mid[i] = clip(((i ? s.mid[i - 1] : deal(s, 2) * 1024 - 512) >> 1) + deal(s, 1025) - 512, -600, 600);
+  s.mid[i] = clip(((i ? s.mid[i - 1] : deal(s, 2) * 1024 - 512) >> 1) + deal(s, 1025) - 512, -440, 440);
 }
 
 function strike(s) { // the floor, or with the pull the other way the ceiling, jumps at whatever lies on it, more at one side than at the other
@@ -60,38 +60,44 @@ function strike(s) { // the floor, or with the pull the other way the ceiling, j
   if (max(s.k[1], -s.k[1]) < 200) for (let i = 0; i < 2 * s.n; i++) s.go[i] += deal(s, HARD) - (HARD >> 1); // with next to no pull few of them lie on it, and the air takes the blow to the rest
 }
 
-function pile(s, n) { // slabs are put on at the top. When it is the ceiling they lie against, the others make way
-  const { at, go, thick, foot } = s, down = s.k[1] >= 0, hands = s.n !== n;
+function pile(s, n) { // slabs come and go at the end that nothing presses on, the top one, or under the ceiling the lowest, so that no other has to make way
+  const { at, go, thick, mid, foot } = s, was = s.n;
   while (s.n !== n) {
-    const more = s.n < n, i = more ? s.n : s.n - 1, d = (thick[i] << 20) * (more ? -1 : 1);
-    if (!down) for (let j = 0; j < 2 * i; j++) at[j] += d;
-    if (more) for (let z = 0; z < 2; z++) at[2 * i + z] = i ? at[2 * i - 2 + z] : 0, go[2 * i + z] = i ? go[2 * i - 2 + z] : 0;
-    if (more) s.mid[i] = i ? s.mid[i - 1] : 0;
+    const more = s.n < n, i = more ? s.n : s.n - 1;
+    if (s.k[1] < 0) {
+      const d = thick[more ? i : 0], from = more ? i : 0, to = more ? 0 : i, by = more ? -1 : 1;
+      for (let j = from; j !== to; j += by) {
+        thick[j] = thick[j + by], mid[j] = mid[j + by];
+        for (let z = 0; z < 2; z++) at[2 * j + z] = at[2 * (j + by) + z] + d * by * ONE, go[2 * j + z] = go[2 * (j + by) + z];
+      }
+      thick[to] = d, s.turn ^= 1;
+      if (more) at[0] = at[2], at[1] = at[3], go[0] = go[2], go[1] = go[3], mid[0] = mid[1];
+    } else if (more) at[2 * i] = at[2 * i - 2], at[2 * i + 1] = at[2 * i - 1], go[2 * i] = go[2 * i - 2], go[2 * i + 1] = go[2 * i - 1], mid[i] = mid[i - 1];
     s.n += more ? 1 : -1;
   }
+  if (was !== n) for (let i = 0; i < MOST; i++) foot[i + 1] = foot[i] + thick[i], s.light[i] = div(448, thick[i]);
   const room = (H - foot[n]) * ONE;
-  for (let i = 0; i < 2 * n; i++) at[i] = clip(at[i], 0, room), go[i] >>= hands ? 1 : 0;
+  for (let i = 0; i < 2 * n; i++) at[i] = clip(at[i], 0, room);
 }
 
 function step(s, pull) { // one part in 1500 of a second
-  const { at, go, push, bend, load, held, off, light, mid, floor, gap } = s, n = s.n, room = (H - s.foot[n]) * ONE, up = s.k[1] >= 0, free = min(64, 4 + (max(pull, -pull) >> 4));
+  const { at, go, push, bend, load, held, off, light, heavy, floor } = s, n = s.n, room = (H - s.foot[n]) * ONE, up = s.k[1] >= 0, free = min(64, 4 + (max(pull, -pull) >> 4));
   if (s.stroke && !--s.stroke) floor.fill(0);
   floor[0] += floor[2] >> 4, floor[1] += floor[3] >> 4;
   push.fill(0), held.fill(0);
   for (let i = 0; i <= n; i++) { // every place where two of them could touch, the floor and the ceiling too
-    const last = i === n, a = 2 * i;
+    const last = i === n, a = 2 * i, high = i && !last ? s.high : 0, back = s.k[2] > 0 && !((i ^ s.turn) & 1) ? S - 1 : 0; // the foot is at the far end, or with back at the near one
     const la = i ? at[a - 2] : up ? floor[0] : 0, ra = i ? at[a - 1] : up ? floor[1] : 0, lb = last ? room + (up ? 0 : floor[0]) : at[a], rb = last ? room + (up ? 0 : floor[1]) : at[a + 1], l = lb - la, r = rb - ra;
-    gap[i] = max(0, max(l, r)) >> 20;
-    if (l > 0 && r > 0) {
-      if (l > 2 * ONE && r > 2 * ONE && !last && !off[i]) off[i] = 1, weigh(s, i); // one that has been in the air comes down on another part of itself
+    if (l > NEAR + high && r > NEAR + high) {
+      if (!last && !off[i]) off[i] = 1, weigh(s, i); // one that has been in the air comes down on another part of itself
       continue;
     }
     const wl = (last ? (up ? 0 : floor[2]) : go[a]) - (i ? go[a - 2] : up ? floor[2] : 0), wr = (last ? (up ? 0 : floor[3]) : go[a + 1]) - (i ? go[a - 1] : up ? floor[3] : 0), dg = (r - l) >> 4, dw = (wr - wl) >> 4;
     let g = l, w = wl, all = 0, turn = 0;
     for (let j = 0; j < S; j++, g += dg, w += dw) {
-      const d = last ? g : g + bend[j];
-      if (d >= 0) continue;
-      const f = (-d >> KK) - (w >> DD);
+      const d = high ? g + bend[back ? back - j : j] : g;
+      if (d >= NEAR) continue;
+      const q = 64 - (max(d, 0) >> 14 + FAR), f = (max(0, -d) >> KK) - (imul(w >> DD, q * q >> 6) >> 6);
       if (f > 0) all += f, turn += f * j, load[i * S + j] += f;
     }
     if (!all) continue;
@@ -102,15 +108,18 @@ function step(s, pull) { // one part in 1500 of a second
   }
   for (let i = 0, on = 1; i < n; i++) { const j = up ? i : n - i; if (!held[j]) on = 0; held[j] = on; } // which of them stand on the floor, one on the other
   for (let i = 0; i < n; i++) {
-    const a = 2 * i, x = push[a], y = push[a + 1], j = up ? i : i + 1, on = held[j], drag = on && !s.stroke ? free + div(AIR * free, 1 + gap[j]) : free, m = on ? (pull * mid[i]) >> 8 : 0;
-    go[a] += (((4 * x - 2 * y) >> 4) * light[i] >> 2) - pull - m - (imul(go[a] >> 9, drag) >> 6), go[a + 1] += (((4 * y - 2 * x) >> 4) * light[i] >> 2) - pull + m - (imul(go[a + 1] >> 9, drag) >> 6);
+    const a = 2 * i, x = push[a], y = push[a + 1], on = held[up ? i : i + 1], m = on ? (pull * heavy[i]) >> 8 : 0;
+    go[a] += (((4 * x - 2 * y) >> 4) * light[i] >> 2) - pull - m - (imul(go[a] >> 9, free) >> 6), go[a + 1] += (((4 * y - 2 * x) >> 4) * light[i] >> 2) - pull + m - (imul(go[a + 1] >> 9, free) >> 6);
     at[a] += go[a] >> 4, at[a + 1] += go[a + 1] >> 4;
   }
 }
 
-function bow(s) {
-  const k = s.k[2], q = 256 + ((max(k, 0) * 540) >> 8), hump = k < 0 ? 0 : ((((((q * q) >> 8) * q) >> 8) * 1500) >> 8) - 1500, ends = -min(k, 0) * 70;
-  for (let j = 0; j < S; j++) s.bend[j] = (j - 8) * (j - 8) * hump + (64 - (j - 8) * (j - 8)) * ends;
+function feet(s) { // how high the foot is that a slab has at one end. Together they take up most of the room that is left
+  const k = s.k[2], much = max(k, -k), high = (min(12 * ONE, imul(div((H - s.foot[s.n]) << 12, s.n), 205)) >> 8) * much;
+  s.high = high;
+  for (let j = 0; j < 3; j++) s.bend[S - 1 - j] = -((high >> 4) * (S - 1 - j));
+  for (let i = 1; i < s.n; i++) s.heavy[i] = (s.mid[i] * (256 - much) + ((k > 0 ? (i ^ s.turn) & 1 : 1) ? 440 : -440) * much) >> 8;
+  s.heavy[0] = s.mid[0];
 }
 
 export function update(dt, input, params) {
@@ -120,11 +129,16 @@ export function update(dt, input, params) {
   s.part += clip(Math.floor(dt * 1000000 + 0.5), 0, 50000) * 3;
   const t = div(s.part, 2000); // 1500 to a second
   s.part -= t * 2000, s.wait -= t, s.rest = min(9999, s.rest + t);
-  pile(s, 8 + ((k[0] * (k[0] < 0 ? 6 : 8) + 128) >> 8)), bow(s);
+  pile(s, 8 + ((k[0] * (k[0] < 0 ? 6 : 8) + 128) >> 8)), feet(s);
   const tap = input && input.btnPressed && input.btnPressed[1] && s.rest > 850;
-  if (tap || s.wait <= 0) strike(s), s.wait = 3300 + deal(s, 5400), s.rest = 0;
+  if (tap || s.wait <= 0) strike(s), s.wait = 2700 + deal(s, 4200), s.rest = 0;
   s.load.fill(0);
   for (let i = 0; i < t; i++) step(s, (k[1] * 1118) >> 9);
+  if (t) {
+    const lies = s.held[k[1] >= 0 ? s.n - 1 : 1];
+    if (lies && !s.lies && max(k[1], -k[1]) > 99) s.wait = max(s.wait, 1000); // the last of them has only just come down
+    s.lies = lies;
+  }
   spread(s, max(1, t));
   const q = clip(div((k[3] - 24) * 64, 232), 0, 64); // 64 to a quarter turn, and a little of the knob goes by before it starts
   s.sin = s.sine[q], s.cos = s.sine[64 - q];
