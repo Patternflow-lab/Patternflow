@@ -36,10 +36,10 @@ constexpr int32_t GLIDE = 41;  // the picture goes from one step of a knob to th
 constexpr int32_t SLOW[3] = {768, 6144, 11008};  // how long the light takes over an LED right at the line, with K1 at its low end, in the middle and at its high end, 256 to a 64th of a second. Far from the line it takes one 64th
 constexpr int32_t RATE = 768;  // how many bands go by in a second, 1024 to one
 constexpr int32_t GAIN = 576;  // how bright a band is where it runs free, 64 to one
-constexpr int32_t PLACE = 42, PUSH = 2048, LEAN = 77, SWAY = 15;  // where the line crosses the middle row, how far to the right K1 pushes it at the top, 256 to an LED, how far it leans, 256 to an LED for each row, and how much more and less in time
+constexpr int32_t PLACE = 42, PUSH = 2048, LEAN[2] = {1232, 2464}, SWAY = 15;  // where the line crosses the middle row, how far to the right K1 pushes it at the top, 256 to an LED, how far it leans at the bottom of K4 and how much of that K4 takes off, so that it ends up leaning as far the other way, 4096 to an LED for each row, and how much more and less it leans in time, 256 to an LED
 constexpr int32_t WIDE[2] = {7680, 2560}, FOLD[2] = {6180, 3337};  // how far to either side the line bends with K2 half way up, 256 to an LED, and how much more at the top. And how much of a round it bends from a row to the next, 1048576 to one, and what each turn past the middle adds. It folds about row 76 and not the middle one, so K2 shows in the middle from its first step
 constexpr int32_t CORNERS[6] = {-8, 18, 42, 66, 100, 138}, PEAKS[6] = {0, 768, 0, 1024, 0, 1024}, ZIG = 4096;  // the rows where K3 folds the bands, how far each fold comes on, 1024 to all of it, and how far that is at the top, 1024 to a band. No row is set back, or the knob would push it against the way the light goes. And the first fold is a shallower one that comes on last, as K4 pushes hardest up there
-constexpr int32_t TILT[2] = {5120, 4096}, AXIS = 80;  // how much each row comes ahead of the one above at the bottom of K4, 65536 to a band, and what K4 takes off. And the row it turns about. That is below the middle, as the bands at the foot run one way while the knob pushes them the other, and would shake if it pushed them far
+constexpr int32_t TILT[2] = {5120, 4608}, AXIS = 80;  // how much each row comes ahead of the one above at the bottom of K4, 65536 to a band, and what K4 takes off. And the row it turns about. That is below the middle, as the bands at the foot run one way while the knob pushes them the other, and would shake if it pushed them far
 constexpr int32_t POUR = 310, START = 310;  // how long one piece takes to get away when the light is let go, and how long the first of it
 constexpr int32_t HEAL = 28521267;  // over SLOW, how much of what is gone comes back in each 1024th of a second. A little slower than new light comes in, or it would run backwards past the line
 constexpr int32_t DEEP = 29491, HAND = 60, CORE = 5, OLD = 24576;  // how much is let go, 32768 to all of it, how many rows to either side a tap reaches, how many of them go in the frame of the tap, and how long until all is as it was
@@ -56,7 +56,7 @@ constexpr int32_t INK[3][5][4] = {
 float slowK = 0.0f, bendK = 2.0f, zigzagK = 0.0f, standK = 0.06f;  // where the Lab opens them
 
 static uint32_t tone_[3072], seed_, clock_, base_;
-static int32_t sum_[1025], k_[4], on_, part_, wait_, rest_, tap_, own_, place_, slow_, gain_, wide_, fold_, zig_, high_, tilt_, heal_, gone_, glow_, wipe_;
+static int32_t sum_[1025], k_[4], on_, part_, wait_, rest_, tap_, own_, place_, slow_, gain_, wide_, fold_, zig_, high_, tilt_, lean_, heal_, gone_, glow_, wipe_;
 static int32_t row_[TAPS + OWN], far_[TAPS + OWN], pace_[TAPS + OWN], time_[TAPS + OWN];
 static uint16_t much_[1024], long_[1024];
 static int16_t wave_[257], corner_[H], turn_[H], flat_[H], age_[3 * H], from_[3 * H], to_[3 * H];
@@ -93,7 +93,7 @@ static void tune() {  // what the knobs stand for, each read as finely as it mov
   slow_ = a < 0 ? SLOW[0] + (((SLOW[1] - SLOW[0]) * ease(4096 + a)) >> 12) : SLOW[1] + (((SLOW[2] - SLOW[1]) * soon(a)) >> 12);
   gain_ = GAIN + ((GAIN * ((((c * c) >> 12) * (12288 - 2 * c)) >> 12)) >> 12);
   wide_ = ((WIDE[0] * soon(half)) >> 12) + ((WIDE[1] * past) >> 13), fold_ = FOLD[0] + ((FOLD[1] * past) >> 12);
-  zig_ = (ZIG * soon(soon(k_[2] >> 4))) >> 10, high_ = (ZIG * (((k_[2] >> 4) * (k_[2] >> 4)) >> 12)) >> 10, tilt_ = TILT[0] - ((TILT[1] * soon(soon(k_[3] >> 4))) >> 12), heal_ = HEAL / slow_;
+  zig_ = (ZIG * soon(soon(k_[2] >> 4))) >> 10, high_ = (ZIG * (((k_[2] >> 4) * (k_[2] >> 4)) >> 12)) >> 10, tilt_ = TILT[0] - ((TILT[1] * soon(soon(k_[3] >> 4))) >> 12), lean_ = LEAN[0] - ((LEAN[1] * soon(k_[3] >> 4)) >> 12), heal_ = HEAL / slow_;
 }
 
 struct Pour { int32_t to, much, till, step, hard; };  // one time a row gave way: how much was gone in the end, how much of it went then, how long that took, and how hard it can pour
@@ -207,7 +207,7 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   for (int32_t y = 0; y < H; y++) {
     const int32_t u = y - 64, f = ((y - 76) * fold_) >> 4, bend = (11469 * swing(f + one) + 4915 * swing(((555 * f) >> 8) + two)) >> 14;
-    const int32_t line = mid + u * LEAN + ((u * sway) >> 10) + ((wide_ * bend) >> 14), held = hold(y), age = age_[y];  // 256 to an LED
+    const int32_t line = mid + ((u * lean_) >> 4) + ((u * sway) >> 10) + ((wide_ * bend) >> 14), held = hold(y), age = age_[y];  // 256 to an LED
     bool busy = age < OLD;
     Pour was[3];
     int32_t old = 0;
