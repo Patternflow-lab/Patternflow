@@ -57,7 +57,7 @@ constexpr int32_t EACH[2] = {5600, 3000}, REST = 330, HOLD = 3000;  // how long 
 constexpr int32_t ROW[5] = {700, 2600, 4700, 12516, 5200}, STEP = 6656, NEARER = 512, FAR = 4096, LENGTH = 21504, WIDTH = 5632, THICK = 5000;  // in step: how the sheets lean, how much more and less in time, how far they nod, how far they are turned and how much further each one is than the one above it, 65536 to a round. How far down each one hangs and how much deeper, 256 to an LED, how deep the middle one is, how long and how wide they are, and how much denser
 constexpr int32_t SLANT = 400, BACK = 922;  // the light behind comes up from the lower right: so much further with every LED across and twice that with every LED down, 65536 from none of it to all of it, and how bright it is, 1023 to white
 constexpr int32_t INK[7][4] = {{0, 0, 0, 0}, {92, 0, 16, 52}, {266, 0, 74, 118}, {470, 0, 178, 156}, {675, 96, 246, 204}, {840, 224, 255, 240}, {1023, 255, 255, 255}};  // where each stands from dark to light, and the colour
-constexpr int32_t EDGES = 400, LIKE = 10;  // how many sides of strips there can be at a time, and how much less than that two strips next to each other differ to count as one
+constexpr int32_t EDGES = 400, LIKE = 24;  // how many sides of strips there can be at a time, and how much less than that two strips next to each other differ to count as one
 
 float thinK = 0.0f, curlK = 2.0f, backK = 0.0f, accordK = 0.06f;  // where the Lab opens them
 
