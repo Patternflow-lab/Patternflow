@@ -26,14 +26,14 @@
 
 namespace Monodromy {
 const char* NAME = "Monodromy";
-const char* const KNOB_LABELS[4] = {"Saddle", "Lines", "Tear", "Comb"};
+const char* const KNOB_LABELS[4] = {"Coil", "Lines", "Tear", "Comb"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W = FRAME_W, H = FRAME_H, N = W * H;
-constexpr int32_t LOW_[4] = {0, 0, 0, -256}, HIGH_[4] = {256, 1024, 256, 256};  // the ends of the four knobs, 256 to one
-constexpr float FROM_[4] = {0.0f, 0.0f, 0.0f, -1.0f}, TO_[4] = {1.0f, 4.0f, 1.0f, 1.0f};  // and as the knobs have them
+constexpr int32_t LOW_[4] = {0, 0, 0, 0}, HIGH_[4] = {256, 1024, 256, 256};  // the ends of the four knobs, 256 to one
+constexpr float FROM_[4] = {0.0f, 0.0f, 0.0f, 0.0f}, TO_[4] = {1.0f, 4.0f, 1.0f, 1.0f};  // and as the knobs have them
 constexpr int32_t FAR = 1215;  // the furthest an LED is from a point, 8 to an LED
 constexpr int32_t HOME[3][5] = {{22, 36, 18, 28, 1}, {42, 92, 18, 28, 1}, {78, 62, 14, 50, -1}};  // the three points: where each has its middle, how far it goes to the side and up and down, and which way the lines thicken round it
 constexpr int32_t PACE[3][2] = {{83, 67}, {59, 73}, {61, 47}};  // how fast, 65536 to a round for each 1024th of a second
@@ -42,20 +42,21 @@ constexpr int32_t SLIP = 90;  // how fast the lines go sideways, 1024 to the nex
 constexpr int32_t HELD[3][4] = {{17, 20, 17, 1}, {47, 66, 20, -1}, {18, 106, 18, 1}};  // the tears K3 pulls open: where, how far, and how fast each turns
 constexpr int32_t TEARS = 4, OPEN = 5600, REST = 350, SHUT = 680;  // how many tears a tap can have open, how long one is, how soon after a tap the next one counts, and how long a tear sent away takes to close
 constexpr int32_t GLIDE = 200;  // how long the picture takes from one step of a knob to the next, 1024 to a second. It sets off in the frame the knob moves
-constexpr int32_t COUNT[5] = {72, 150, 256, 300, 340};  // how many lines leave a point, at each whole turn of K2, 32 to one
+constexpr int32_t COUNT[5] = {72, 150, 256, 280, 300};  // how many lines leave a point, at each whole turn of K2, 32 to one
 constexpr int32_t MIDDLE = 5200;  // what the sum of the distances comes to in the middle of the panel, more or less. More lines or fewer open out from there
+constexpr int32_t COIL = 12;  // how far the edge winds round a point, with K1 all the way up. At 16 there would be an edge to every line
 constexpr int32_t EDGE = 48, GLOW = 150;  // how soft the side of a line is, 256 to a line, and how bright the thinnest is, of 255
-constexpr int32_t ROWS[3] = {70, 33, 76}, LINES[3] = {86, 36, 90};  // how much of a turn there is from one LED to the next, 4096 to one, and how much of a line across it, 1024 to one, with K4 at its low end, where the Lab opens it and at its high end
+constexpr int32_t ROWS[3] = {46, 24, 60}, LINES[3] = {80, 30, 56};  // how much of a turn there is from one LED to the next, 4096 to one, and how much of a line across it, 1024 to one, with K4 at its low end, in the middle and at its high end
 constexpr int32_t MOST = 9 + 2 * TEARS;  // and how many points there can be
 constexpr int32_t INK[6][4] = {{0, 31, 10, 14}, {50, 69, 25, 31}, {110, 111, 71, 66}, {170, 132, 149, 154}, {220, 183, 218, 223}, {255, 247, 254, 254}};  // where each colour stands from dark to light, and the colour
 
-float saddleK = 0.0f, linesK = 2.0f, tearK = 0.0f, combK = 0.06f;  // where the Lab opens them
+float coilK = 0.0f, linesK = 2.0f, tearK = 0.0f, combK = 0.06f;  // where the Lab opens them
 
 struct Tear { int32_t x, y, a, r, age, slow, left, held, shut; };
 static Tear tear_[TEARS];
 static uint8_t key_[N], line_[N];
 static uint32_t tone_[256], seed_;
-static int32_t share_[FAR + 1], k_[4], now_[4], to_[4], left_[4], way_[6], px_[MOST], py_[MOST], sign_[MOST], many_, firm_, part_, turn_, slide_, speed_, push_, wait_, n_, rest_, last_, spin_, count_, bend_, rx_, ry_, lx_, ly_;
+static int32_t share_[FAR + 1], k_[4], now_[4], to_[4], left_[4], way_[6], px_[MOST], py_[MOST], sign_[MOST], many_, firm_, part_, turn_, slide_, speed_, push_, wait_, n_, rest_, last_, spin_, count_, coil_, rx_, ry_, lx_, ly_;
 static int16_t angle_[1025], near_[1025], far_[FAR + 1], wave_[256];
 
 static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -86,12 +87,12 @@ static int32_t log2_(uint32_t v) {  // how many times two goes into it, 4096 to 
   return r;
 }
 
-static int32_t over(const int32_t* z, int32_t low, int32_t high) { return 16 * z[1] + 16 * (z[0] - z[1]) * low / 271 - 16 * z[1] * high / 241; }
-static int32_t along(const int32_t* z, int32_t high) { return 16 * z[2] * high / 241; }
+static int32_t over(const int32_t* z, int32_t low, int32_t high) { return 16 * z[1] + 16 * (z[0] - z[1]) * low / 128 - 16 * z[1] * high / 128; }
+static int32_t along(const int32_t* z, int32_t high) { return 16 * z[2] * high / 128; }
 
 static void tune() {  // what the knobs stand for
-  const int32_t at = least(3, k_[1] >> 8), low = most(0, 15 - k_[3]), high = most(0, k_[3] - 15);
-  bend_ = k_[0], count_ = COUNT[at] + (((COUNT[at + 1] - COUNT[at]) * (k_[1] - 256 * at)) >> 8);
+  const int32_t at = least(3, k_[1] >> 8), low = most(0, 128 - k_[3]), high = most(0, k_[3] - 128);
+  coil_ = COIL * k_[0], count_ = COUNT[at] + (((COUNT[at + 1] - COUNT[at]) * (k_[1] - 256 * at)) >> 8);
   rx_ = over(ROWS, low, high), ry_ = along(ROWS, high), lx_ = along(LINES, high), ly_ = -over(LINES, low, high);  // which way it is combed
 }
 
@@ -157,7 +158,7 @@ void setup() {
 }
 
 void update(float dt, const InputFrame& input) {
-  float* const knob[4] = {&saddleK, &linesK, &tearK, &combK};
+  float* const knob[4] = {&coilK, &linesK, &tearK, &combK};
   part_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000) * 16;
   const int32_t t = part_ / 15625;  // 1024 to a second, however long the frames are
   part_ -= t * 15625, rest_ = least(999, rest_ + t), wait_ -= t;
@@ -226,10 +227,12 @@ static void wind(int32_t* sum, int32_t* out, int32_t px, int32_t v, int32_t sign
 
 static void measure(int32_t y, int32_t* sum, int32_t* out) {
   const int32_t h = y - 64;
-  for (int32_t j = 0, w = -32; j < EVERY; j++, w += 2) sum[j] = (turn_ >> 10) + ((w * rx_ + h * ry_) >> 4) + ((w * h * bend_ * 5) >> 10), out[j] = ((w * lx_ + h * ly_) >> 4) + (((w * w - h * h) * bend_ * 5) >> 10) - MIDDLE;
-  for (int32_t i = 0; i < firm_; i++) wind<true>(sum, out, px_[i], 8 * y - py_[i], sign_[i]);
+  for (int32_t j = 0; j < EVERY; j++) sum[j] = 0, out[j] = -MIDDLE;
+  for (int32_t i = 0; i < 3; i++) wind<true>(sum, out, px_[i], 8 * y - py_[i], sign_[i]);
+  for (int32_t j = 0, w = -32; j < EVERY; j++, w += 2) sum[j] += (turn_ >> 10) + ((w * rx_ + h * ry_) >> 4) + ((out[j] * coil_) >> 10);  // the edge winds round the three points and not round what K3 opens
+  for (int32_t i = 3; i < firm_; i++) wind<true>(sum, out, px_[i], 8 * y - py_[i], sign_[i]);
   for (int32_t i = firm_; i < many_; i++) wind<false>(sum, out, px_[i], 8 * y - py_[i], sign_[i]);  // a tear breaks the lines off where they are and does not push them
-  for (int32_t j = 0; j < EVERY; j++) out[j] = (slide_ >> 10) + ((out[j] * count_) >> 8);
+  for (int32_t j = 0, w = -32; j < EVERY; j++, w += 2) out[j] = (slide_ >> 10) + (((out[j] + ((w * lx_ + h * ly_) >> 4)) * count_) >> 8);
 }
 
 static void fill(int32_t y, const int32_t* sum, const int32_t* out, int32_t* size) {  // a row of LEDs, and the ones between
