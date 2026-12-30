@@ -78,12 +78,12 @@ const doublings = (q) => { const l = 31 - clz32(q | 1); return l * 64 + (l > 6 ?
 export function draw(display, params) {
   const s = params.st, { k, px, py, lit, haze, over, wave, ink, at, hit } = s;
   const sine = (a) => { a &= 65535; const i = a >> 6; return wave[i] + (((wave[i + 1] - wave[i]) * (a & 63)) >> 6); };
-  const hard = k[1] < 512 ? 40 + ((k[1] * 27) >> 6) : 256 + (((k[1] - 512) * 56) >> 8), square = (357 * hard) >> 8, line = (2500 * (hard > 256 ? 256 + ((hard - 256) >> 2) : hard)) >> 8, soft = 256 - k[0], sharp = (k[0] * (512 - k[0])) >> 8;
+  const hard = k[1] < 512 ? 64 + ((k[1] * 24) >> 6) : 256 + (((k[1] - 512) * 56) >> 8), square = (357 * hard) >> 8, line = (2500 * (hard > 256 ? 256 + ((hard - 256) >> 2) : hard)) >> 8, soft = ((256 - k[0]) * (512 - k[0])) >> 9, sharp = 256 - soft;
   const gone = (min(256, div(s.age * 256, s.wait)) * 160) >> 8; // the oldest kick is let go while the newest waits, five eighths of it. The rest goes when the next one comes
   const co = [], si = [], bend = [], fold = [], push = [];
   for (let i = 0; i < HELD; i++) {
     const w = (hit[i] * (i === HELD - 1 ? 256 - gone : 256)) >> 8;
-    co[i] = sine(at[i] + 16384), si[i] = sine(at[i]), bend[i] = (((square * w) >> 8) * soft) >> 8, fold[i] = (((line * w) >> 8) * sharp) >> 8, push[i] = (7040 * w) >> 8;
+    co[i] = sine(at[i] + 16384), si[i] = sine(at[i]), bend[i] = (((square * w) >> 8) * soft) >> 8, fold[i] = (((line * w) >> 8) * sharp) >> 8, push[i] = ((4992 + hard * 8) * w) >> 8;
   }
   for (let y = 0, j = 0; y < NY; y++) for (let x = 0; x < NX; x++, j++) { // where every point was before the kicks, the last one taken back first
     let X = x * 512 - 4096, Y = y * 512 - 21504, stays = 1;
@@ -102,24 +102,28 @@ export function draw(display, params) {
     const q = max(0, doublings((max(last, next) + max(over[x], below)) >> 1) - 512);
     last = next, over[x] = below, haze[j] = q, lit[j] = lit[j] ? clip(1024 - ((q * 759) >> 8), 0, 1024) : 0;
   }
-  const wide = 45875 - k[3] * (k[3] < 0 ? 69 : 60), across = wide + (((65536 - wide) * k[2]) >> 8), more = 2048 + k[2] * 6; // of 65536 to a pane and the gap after it. One of the two gaps closes, and there are more of the other
-  const lo = (65536 - wide) >> 1, on = (65536 - across) >> 1, mean = ((across >> 8) * (wide >> 8)) >> 6;
+  const wide = 45875 - k[3] * 60, lo = (65536 - wide) >> 1, more = 2048 + k[2] * 6; // of 65536 to a pane and the gap after it
+  const across = wide + (((65536 - wide) * k[2]) >> 9), on = (65536 - across) >> 1; // the gaps that run the other way get half as wide, and fill with light
+  const mean = ((wide >> 8) * (across >> 8)) >> 6, rest = ((wide >> 8) * (256 - (across >> 8))) >> 6;
   const melt = 1838 - 2 * doublings(more); // from there on a pane is about as fine as the LEDs, and melts into the gap round it
+  const shine = (x, y, o, n, p, g) => display.setPixel(x, y, (ink[o] * n + ink[p] * g) >> 10, (ink[o + 1] * n + ink[p + 1] * g) >> 10, (ink[o + 2] * n + ink[p + 2] * g) >> 10);
   for (let y = 0; y < NY - 1; y++) for (let x = 0; x < NX - 1; x++) { // two by two LEDs between four points
     const j = y * NX + x, m = j + NX, l0 = lit[j], l1 = lit[j + 1], l2 = lit[m], l3 = lit[m + 1];
     if (!(l0 | l1 | l2 | l3)) { for (let i = 0; i < 4; i++) display.setPixel(2 * x + (i & 1), 2 * y + (i >> 1), 0, 0, 0); continue; }
     const fine = clip((((haze[j] + haze[j + 1] + haze[m] + haze[m + 1]) >> 2) - melt) * 2, 0, 256);
     const u0 = px[j] * 8, u1 = px[j + 1] * 8, u2 = px[m] * 8, u3 = px[m + 1] * 8, v0 = (py[j] * more) >> 8, v1 = (py[j + 1] * more) >> 8, v2 = (py[m] * more) >> 8, v3 = (py[m + 1] * more) >> 8;
     for (let r = 0; r < 2; r++) {
-      let n0 = 0, n1 = 0;
+      let n0 = 0, n1 = 0, g0 = 0, g1 = 0; // how much of two LEDs is pane, and how much is a gap that fills
       if (fine < 256) for (let q = 0; q < 2; q++) { // four looks for every LED
         const g = 4 * r + 2 * q + 1, ua = u0 * (8 - g) + u2 * g, va = v0 * (8 - g) + v2 * g, ub = u1 * (8 - g) + u3 * g - ua, vb = v1 * (8 - g) + v3 * g - va;
-        for (let f = 1; f < 8; f += 2) if ((((8 * ua + ub * f) >> 6) - on & 65535) < across && (((8 * va + vb * f) >> 6) - lo & 65535) < wide) f < 4 ? n0 += 256 : n1 += 256;
+        for (let f = 1; f < 8; f += 2) if ((((8 * va + vb * f) >> 6) - lo & 65535) < wide) {
+          if ((((8 * ua + ub * f) >> 6) - on & 65535) < across) f < 4 ? n0 += 256 : n1 += 256;
+          else f < 4 ? g0 += 256 : g1 += 256;
+        }
       }
-      n0 += ((mean - n0) * fine) >> 8, n1 += ((mean - n1) * fine) >> 8;
-      const g = 1 + 2 * r, la = l0 * (4 - g) + l2 * g, lb = l1 * (4 - g) + l3 * g, o = ((la * 3 + lb) >> 4) * 3, p = ((la + lb * 3) >> 4) * 3;
-      display.setPixel(2 * x, 2 * y + r, (ink[o] * n0) >> 10, (ink[o + 1] * n0) >> 10, (ink[o + 2] * n0) >> 10);
-      display.setPixel(2 * x + 1, 2 * y + r, (ink[p] * n1) >> 10, (ink[p + 1] * n1) >> 10, (ink[p + 2] * n1) >> 10);
+      n0 += ((mean - n0) * fine) >> 8, n1 += ((mean - n1) * fine) >> 8, g0 += ((rest - g0) * fine) >> 8, g1 += ((rest - g1) * fine) >> 8;
+      const g = 1 + 2 * r, la = l0 * (4 - g) + l2 * g, lb = l1 * (4 - g) + l3 * g, o = (la * 3 + lb) >> 4, p = (la + lb * 3) >> 4;
+      shine(2 * x, 2 * y + r, o * 3, n0, ((o * k[2]) >> 8) * 3, g0), shine(2 * x + 1, 2 * y + r, p * 3, n1, ((p * k[2]) >> 8) * 3, g1);
     }
   }
 }

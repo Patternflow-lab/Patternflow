@@ -133,11 +133,11 @@ static inline uint32_t looks(int32_t a, int32_t b, int32_t c, int32_t d, int32_t
 }
 
 void draw() {
-  const int32_t hard = k_[1] < 512 ? 40 + ((k_[1] * 27) >> 6) : 256 + (((k_[1] - 512) * 56) >> 8), square = (357 * hard) >> 8, line = (2500 * (hard > 256 ? 256 + ((hard - 256) >> 2) : hard)) >> 8, soft = 256 - k_[0], sharp = (k_[0] * (512 - k_[0])) >> 8;
+  const int32_t hard = k_[1] < 512 ? 64 + ((k_[1] * 24) >> 6) : 256 + (((k_[1] - 512) * 56) >> 8), square = (357 * hard) >> 8, line = (2500 * (hard > 256 ? 256 + ((hard - 256) >> 2) : hard)) >> 8, soft = ((256 - k_[0]) * (512 - k_[0])) >> 9, sharp = 256 - soft;
   const int32_t gone = (least(256, age_ * 256 / wait_) * 160) >> 8;  // the oldest kick is let go while the newest waits, five eighths of it. The rest goes when the next one comes
   for (int32_t i = kept_ ? HELD - 1 : 0; i < HELD; i++) {
     const int32_t w = (hit_[i] * (i == HELD - 1 ? 256 - gone : 256)) >> 8;
-    co_[i] = sine(at_[i] + 16384), si_[i] = sine(at_[i]), bend_[i] = (((square * w) >> 8) * soft) >> 8, fold_[i] = (((line * w) >> 8) * sharp) >> 8, push_[i] = (7040 * w) >> 8;
+    co_[i] = sine(at_[i] + 16384), si_[i] = sine(at_[i]), bend_[i] = (((square * w) >> 8) * soft) >> 8, fold_[i] = (((line * w) >> 8) * sharp) >> 8, push_[i] = ((4992 + hard * 8) * w) >> 8;
   }
   if (!kept_) for (int32_t y = 0, j = 0; y < NY; y++) for (int32_t x = 0; x < NX; x++, j++) {  // where every point was before all the kicks but the oldest, the last one taken back first
     int32_t X = x * 512 - 4096, Y = y * 512 - 21504, i = 0;
@@ -145,8 +145,9 @@ void draw() {
     mx_[j] = X, my_[j] = Y, in_[j] = i == HELD - 1;
   }
   kept_ = true;
-  const int32_t wide = 45875 - k_[3] * (k_[3] < 0 ? 69 : 60), across = wide + (((65536 - wide) * k_[2]) >> 8), more = 2048 + k_[2] * 6;  // of 65536 to a pane and the gap after it. One of the two gaps closes, and there are more of the other
-  const int32_t lo = (65536 - wide) >> 1, on = (65536 - across) >> 1, mean = ((across >> 8) * (wide >> 8)) >> 6;
+  const int32_t wide = 45875 - k_[3] * 60, lo = (65536 - wide) >> 1, more = 2048 + k_[2] * 6;  // of 65536 to a pane and the gap after it
+  const int32_t across = wide + (((65536 - wide) * k_[2]) >> 9), on = (65536 - across) >> 1, glow = k_[2];  // the gaps that run the other way get half as wide, and fill with light
+  const int32_t mean = ((wide >> 8) * (across >> 8)) >> 6, rest = glow ? ((wide >> 8) * (256 - (across >> 8))) >> 6 : 0;
   const int32_t melt = 1838 - 2 * doublings(more);  // from there on a pane is about as fine as the LEDs, and melts into the gap round it
   for (int32_t x = 0; x < NX; x++) over_[x] = 0;
   uint8_t stays[3][NX];
@@ -177,29 +178,38 @@ void draw() {
     for (int32_t x = 0; x < NX - 1; x++) {  // two by two LEDs between four points
       const int32_t l0 = lb[x], l1 = lb[x + 1], l2 = lc[x], l3 = lc[x + 1];
       int32_t fine = 0;
-      uint32_t m = 0;  // four looks for every LED
+      uint32_t m = 0, w = 0;  // four looks for every LED, for the panes and for the gaps that fill
       if (l0 | l1 | l2 | l3) {
         fine = clip((((hb[x] + hb[x + 1] + hc[x] + hc[x + 1]) >> 2) - melt) * 2, 0, 256);
         if (fine < 256) {
-          const int32_t u0 = pb[x] * 8 - on, u1 = pb[x + 1] * 8 - on, u2 = pc[x] * 8 - on, u3 = pc[x + 1] * 8 - on, us = across > 65535 ? 1 : where(u0, u1, u2, u3, across);
-          if (us) m = us == 1 ? 65535u : looks(u0, u1, u2, u3, across);
-          if (m) {
+          const int32_t u0 = pb[x] * 8 - on, u1 = pb[x + 1] * 8 - on, u2 = pc[x] * 8 - on, u3 = pc[x + 1] * 8 - on, us = where(u0, u1, u2, u3, across);
+          const uint32_t mu = us == 1 ? 65535u : us ? looks(u0, u1, u2, u3, across) : 0;
+          if (mu || glow) {
             const int32_t v0 = ((qb[x] * more) >> 8) - lo, v1 = ((qb[x + 1] * more) >> 8) - lo, v2 = ((qc[x] * more) >> 8) - lo, v3 = ((qc[x + 1] * more) >> 8) - lo, vs = where(v0, v1, v2, v3, wide);
-            if (vs != 1) m = vs ? m & looks(v0, v1, v2, v3, wide) : 0;
+            const uint32_t mv = vs == 1 ? 65535u : vs ? looks(v0, v1, v2, v3, wide) : 0;
+            m = mu & mv, w = glow ? mv & ~mu : 0;
           }
         }
       }
-      if (!m && !fine) {  // nothing but gap, or black
+      if (!(m | w) && !fine) {  // nothing but gap, or black
         PFCanvas::setPixel(2 * x, top, 0, 0, 0), PFCanvas::setPixel(2 * x + 1, top, 0, 0, 0), PFCanvas::setPixel(2 * x, top + 1, 0, 0, 0), PFCanvas::setPixel(2 * x + 1, top + 1, 0, 0, 0);
         continue;
       }
-      for (int32_t r = 0; r < 2; r++, m <<= 8) {
+      for (int32_t r = 0; r < 2; r++, m <<= 8, w <<= 8) {
         int32_t n0 = LIT[(m >> 14) & 3] + LIT[(m >> 10) & 3], n1 = LIT[(m >> 12) & 3] + LIT[(m >> 8) & 3];
         n0 += ((mean - n0) * fine) >> 8, n1 += ((mean - n1) * fine) >> 8;
-        const int32_t g = 1 + 2 * r, le = l0 * (4 - g) + l2 * g, ri = l1 * (4 - g) + l3 * g;
-        const uint8_t *const o = ink_[(le * 3 + ri) >> 4], *const p = ink_[(le + ri * 3) >> 4];
-        PFCanvas::setPixel(2 * x, top + r, (uint8_t)((o[0] * n0) >> 10), (uint8_t)((o[1] * n0) >> 10), (uint8_t)((o[2] * n0) >> 10));
-        PFCanvas::setPixel(2 * x + 1, top + r, (uint8_t)((p[0] * n1) >> 10), (uint8_t)((p[1] * n1) >> 10), (uint8_t)((p[2] * n1) >> 10));
+        const int32_t g = 1 + 2 * r, le = l0 * (4 - g) + l2 * g, ri = l1 * (4 - g) + l3 * g, o = (le * 3 + ri) >> 4, p = (le + ri * 3) >> 4;
+        const uint8_t *const a = ink_[o], *const e = ink_[p];
+        if (!(w | (uint32_t)(glow * fine))) {
+          PFCanvas::setPixel(2 * x, top + r, (uint8_t)((a[0] * n0) >> 10), (uint8_t)((a[1] * n0) >> 10), (uint8_t)((a[2] * n0) >> 10));
+          PFCanvas::setPixel(2 * x + 1, top + r, (uint8_t)((e[0] * n1) >> 10), (uint8_t)((e[1] * n1) >> 10), (uint8_t)((e[2] * n1) >> 10));
+          continue;
+        }
+        int32_t g0 = LIT[(w >> 14) & 3] + LIT[(w >> 10) & 3], g1 = LIT[(w >> 12) & 3] + LIT[(w >> 8) & 3];
+        g0 += ((rest - g0) * fine) >> 8, g1 += ((rest - g1) * fine) >> 8;
+        const uint8_t *const i = ink_[(o * glow) >> 8], *const j = ink_[(p * glow) >> 8];
+        PFCanvas::setPixel(2 * x, top + r, (uint8_t)((a[0] * n0 + i[0] * g0) >> 10), (uint8_t)((a[1] * n0 + i[1] * g0) >> 10), (uint8_t)((a[2] * n0 + i[2] * g0) >> 10));
+        PFCanvas::setPixel(2 * x + 1, top + r, (uint8_t)((e[0] * n1 + j[0] * g1) >> 10), (uint8_t)((e[1] * n1 + j[1] * g1) >> 10), (uint8_t)((e[2] * n1 + j[2] * g1) >> 10));
       }
     }
   }
