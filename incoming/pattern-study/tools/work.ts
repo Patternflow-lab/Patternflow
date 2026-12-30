@@ -24,10 +24,11 @@
  *           libm calls and allocations after setup() at each.
  *
  * And it prints readings to look up, which nothing is held to: what each knob
- * does in a word (hand.ts), how late the picture comes after it (late.ts), how
- * much is lit and how fast it moves, how clear the colours are (colour.ts), what
- * a tap changes, and recur, how near the picture comes to one it has shown before. They were bars until 27 December, and the
- * rounds drew to the bars (ROUND.md).
+ * does in a word (hand.ts), how far the picture jumps in one frame (smooth.ts)
+ * and how late it comes after a knob (late.ts), how much is lit and how fast it
+ * moves, how clear the colours are (colour.ts), what a tap changes, and recur, how
+ * near the picture comes to one it has shown before. They were bars until 27
+ * December, and the rounds drew to the bars (ROUND.md).
  *
  * Nothing is written.
  */
@@ -39,6 +40,7 @@ import { measureHands } from "./hand";
 import { loadPattern, run, type Frame } from "./lab";
 import { lateness } from "./late";
 import { difference, measure } from "./measure";
+import { smoothness } from "./smooth";
 import { buildTwin, libmPerFrame, ORIGIN, ORIGIN_BOARD_MS, runGap, runTwin } from "./twin";
 
 /** What a piece is held to. */
@@ -113,6 +115,8 @@ console.log(`work ${slug} · ${pattern.title}${quick ? " · quick" : ""}`);
   measureHands(pattern).forEach((k, i) =>
     console.log(`  K${i + 1} ${pattern.knobs[i].name.padEnd(10)} does ${k.does ?? "nothing one way"} ${k.by.toFixed(2)}, its ends ${k.far.toFixed(2)} apart from across a room, steps ${k.steps.map((v) => v.toFixed(2)).join(" ")}`),
   );
+  console.log("  smooth       how far it jumps in a single frame. 100% is another picture");
+  for (const line of smoothness(pattern)) console.log(`    ${line}`);
   console.log("  late         seconds after a knob is thrown over in one frame, and what a one second turn makes flicker");
   for (const line of lateness(pattern)) console.log(`    ${line}`);
   for (const k of taps) {
