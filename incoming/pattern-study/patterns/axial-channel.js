@@ -13,7 +13,7 @@
 // Buttons: K4 tap turns to the next way through in the frame it is pressed
 //
 // Knob 1: how thick the posts are. It opens in the middle, at 0, where they leave three fifths of the way free. To the left they shrink to a sixth and the light gets in nearly everywhere, until lines of dark points run out of every star. To the right they grow to two thirds, and what is left is slits between wide slabs
-// Knob 2: where the light stands. It opens at 2, just behind the last wall. To the left it comes in among the posts, wall by wall, until it stands between the second and the third. There the posts are lit and the open lines are black, the same picture inside out. To the right it goes far back, and only the lines that are open all the way burn, thin on black
+// Knob 2: where the light stands. It opens at 2, a little way behind the last wall. To the left it comes in among the posts, wall by wall, until it stands between the second and the third. There the posts are lit and the open lines are black, the same picture inside out. To the right it goes far back, and only the lines that are open all the way burn, thin on black
 // Knob 3: how far the posts are drawn out along one of their two ways. All the way to the left, where it opens, they are as long as they are wide. To the right they get longer and thinner until they join end to end, and what stands in the way is bars, all lying one way, with long blades of light between them
 // Knob 4: how far the straight lines are bent. It opens at 0.06, all the way to the left, where they are straight. To the right they bow, and a point where nothing is straight any more comes in from the longer side of the panel. All the way to the right it stands beside the way itself. There a wide window has opened, and every line goes round it in an arc
 //
@@ -99,7 +99,7 @@ export function draw(display, params) {
   if (over > 60 || (base % s.n === 0 && ahead < 27360)) s.gone = base; // it is already behind the eye when it would cover half of the panel, or when it is the one right ahead and nobody let the way turn. Once behind, it stays there
   const past = s.gone === base ? -2 : -1;
   const gap = 1024 - ((wide * high) >> 10), open = (((gap * gap) >> 10) * gap) >> 10; // how much of three walls in a row is open. The less, the nearer the light comes
-  const lets = min(open, (((open * open) >> 10) * 1599) >> 10), reach = min(300 + ((((k[1] * k[1] * 1654) >> 18) * lets) >> 10), 7000 - ((6100 * slim) >> 8)); // how far to two thirds of the light
+  const lets = min(open, (((open * open) >> 10) * 1599) >> 10), reach = 300 + ((((k[1] * k[1] * 1654) >> 18) * lets) >> 10); // how far to two thirds of the light
   const lit = 660 + div(((k[1] * k[1]) >> 9) * k[1], 51); // how far to where it stands, 256 to a wall
   const thin = (max(0, k[1] - 512) * min(1024, (open * 1599) >> 10)) >> 9, near = max(0, 512 - k[1]), spread = 3200 + ((near * near) >> 9) * 18; // and the nearer it stands, the wider it lights
   const into = (s.p & 65535) >> 8, all = fall[min(1023, div(min(lit, (DEEP + 1) << 8) * 64, reach))] >> 2;
@@ -107,6 +107,7 @@ export function draw(display, params) {
     const z = ((i + 1) << 8) - into, q = z > lit ? div(lit * 1024, z) : 1024;
     far[i] = min(1024, div((fall[min(1023, div(z * 64, reach))] >> 2) * ((q * q) >> 10), all));
   }
+  for (let i = 3; i < DEEP; i++) far[i] += ((far[DEEP] - far[i]) * min(1024, (slim * (i - 2)) >> 1)) >> 10; // thin posts far off are smaller than an LED, and what is smaller than an LED goes over into the light behind it
   for (let i = 0; i < 1024; i++) glow[i] = div(spread * 1024, spread + i * 16); // brightest where the way leads
   for (let y = 0; y < H; y++) {
     const a = 2 - ax, b = 4 * y + 2 - ay;

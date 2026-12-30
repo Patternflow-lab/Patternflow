@@ -124,7 +124,7 @@ void draw() {
   if (over > 60 || (base % n_ == 0 && ahead < 27360)) gone_ = base;  // it is already behind the eye when it would cover half of the panel, or when it is the one right ahead and nobody let the way turn. Once behind, it stays there
   const uint32_t past = gone_ == base ? 65534u : 65535u;
   const int32_t gap = 1024 - ((wide * high) >> 10), open = (((gap * gap) >> 10) * gap) >> 10;  // how much of three walls in a row is open. The less, the nearer the light comes
-  const int32_t lets = least(open, (((open * open) >> 10) * 1599) >> 10), reach = least(300 + ((((k_[1] * k_[1] * 1654) >> 18) * lets) >> 10), 7000 - ((6100 * slim) >> 8));  // how far to two thirds of the light
+  const int32_t lets = least(open, (((open * open) >> 10) * 1599) >> 10), reach = 300 + ((((k_[1] * k_[1] * 1654) >> 18) * lets) >> 10);  // how far to two thirds of the light
   const int32_t lit = 660 + ((k_[1] * k_[1]) >> 9) * k_[1] / 51;  // how far to where it stands, 256 to a wall
   const int32_t thin = (most(0, k_[1] - 512) * least(1024, (open * 1599) >> 10)) >> 9, near = most(0, 512 - k_[1]), spread = 3200 + ((near * near) >> 9) * 18;  // and the nearer it stands, the wider it lights
   const int32_t into = (p_ & 65535) >> 8, all = fall_[least(1023, least(lit, (DEEP + 1) << 8) * 64 / reach)] >> 2;
@@ -133,6 +133,7 @@ void draw() {
     const int32_t z = ((i + 1) << 8) - into, q = z > lit ? lit * 1024 / z : 1024;
     far[i] = least(1024, (fall_[least(1023, z * 64 / reach)] >> 2) * ((q * q) >> 10) / all);
   }
+  for (int32_t i = 3; i < DEEP; i++) far[i] += ((far[DEEP] - far[i]) * least(1024, (slim * (i - 2)) >> 1)) >> 10;  // thin posts far off are smaller than an LED, and what is smaller than an LED goes over into the light behind it
   static uint16_t glow[1024];
   for (int32_t i = 0; i < 1024; i++) glow[i] = (uint16_t)(spread * 1024 / (spread + i * 16));  // brightest where the way leads
   PFCanvas::setFrame(FRAME_W, FRAME_H);
