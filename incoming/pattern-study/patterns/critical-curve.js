@@ -48,7 +48,7 @@ const TURN = [3664, 1832], ALONG = [2546, 3208]; // how the rows of lamps lie, a
 const DRIFT = [1100, 420]; // how fast the lamps go by, CELL to the next one, a second
 const ROUND = 2731, HEAVY = [1200, 4096, 6696]; // how far round K1 takes the bending, half a turn being 4096. How heavy the three are with K2 down, half way and up, 4096 to one
 const LIT = [220, 1400], DIM = 260, SOFT = 300, RIM = 800; // how bright a lamp is where it looks smallest and where it looks largest, 1024 to all it has, and what K2 adds. How soft its side is at the least, and how much darker its rim is than its middle
-const FINE = [8000, 6]; // from where on lamps are too small to tell apart, parts of a cell to an LED over all, and how fast they go out from there
+const FINE = [8000, 6, 700, 2]; // from where on lamps are too small to tell apart, parts of a cell to an LED over all, and how fast they go out from there. The same for the sparks between two of the three, which would be gone in a few frames
 const INK = [ // how a lamp heats up, 255 to all it has: seen the right way round, and mirrored
   [[0, 0, 0, 0], [52, 0, 18, 140], [120, 10, 62, 240], [190, 90, 190, 255], [255, 255, 240, 205]],
   [[0, 0, 0, 0], [52, 90, 0, 85], [120, 185, 0, 150], [190, 255, 120, 100], [255, 255, 246, 220]],
@@ -89,7 +89,7 @@ function tune(s) {
   s.m[0] = f(lx * cs + q * sn), s.m[1] = f(ly * cs - p * sn), s.m[2] = f(lx * sn - q * cs), s.m[3] = f(ly * sn + p * cs);
   const long = (900 * c) >> 12, r = 4424 + long + (((3768 - long) * d) >> 12); // how large a lamp is, CELL to the next one
   s.inv = div(1073741824, (r * r) >> 6), s.hole = -400 + ((1140 * d) >> 12), s.rim = RIM - ((620 * d) >> 12);
-  s.area = max(1, (((2165 * thin) >> 12) * ((wide * wide) >> 12)) >> 12), s.dim = (DIM * max(0, b - 4096)) >> 12; // how much of a cell an LED has where nothing is bent, 64 to it
+  s.area = max(1, (((2165 * thin) >> 12) * ((wide * wide) >> 12)) >> 12), s.dim = (DIM * ((max(0, b - 4096) * (4096 - ((2458 * d) >> 12))) >> 12)) >> 12; // how much of a cell an LED has where nothing is bent, 64 to it
 }
 
 function step(s) {
@@ -150,7 +150,9 @@ export function draw(display, params) {
       const i = 2 * x, u = up[i], v = up[i + 1], a = clip(up[i + 2] - u, -32767, 32767), b = clip(up[i + 3] - v, -32767, 32767), c = clip(now[i] - u, -32767, 32767), d = clip(now[i + 1] - v, -32767, 32767);
       const du = ((u + gu) & 16383) - 8192, dv = ((v + gv) & 16383) - 8192, far = (((du * du + dv * dv) >> 8) * s.inv) >> 18; // 1024 at the rim of the lamp
       const gx = mag(a * du + b * dv), gy = mag(c * du + d * dv), g = max(SOFT, (min(600000, (max(gx, gy) + ((3 * min(gx, gy)) >> 3)) >> 8) * s.inv) >> 17); // how much that changes in one LED
-      const e = clip(div((1024 - far) * 256, g) + 128, 0, 256) - (s.hole > -400 ? clip(div((s.hole - far) * 256, g) + 128, 0, 256) : 0), small = clip((mag(a) + mag(b) + mag(c) + mag(d) - FINE[0]) >> FINE[1], 0, 256);
+      const e = clip(div((1024 - far) * 256, g) + 128, 0, 256) - (s.hole > -400 ? clip(div((s.hole - far) * 256, g) + 128, 0, 256) : 0);
+      const turn = mag(now[i + 2] - now[i] - a) + mag(now[i + 3] - now[i + 1] - b); // how much that itself changes in one LED
+      const small = clip(max((mag(a) + mag(b) + mag(c) + mag(d) - FINE[0]) >> FINE[1], (turn - FINE[2]) >> FINE[3]), 0, 256);
       const det = (a >> 2) * (d >> 2) - (b >> 2) * (c >> 2);
       let z = 0;
       if (e > 0) z = (((e * max(1024 - ((s.rim * far) >> 10), 1024 - s.rim)) >> 8) * (s.glow[min(256, div(mag(det), s.area))] + s.dim)) >> 10;
