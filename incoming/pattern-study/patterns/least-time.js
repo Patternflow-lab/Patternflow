@@ -23,7 +23,7 @@ const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const mix = (h, v) => { h = imul(h ^ v, 2654435761), h ^= h >>> 15, h = imul(h, 1274126177); return (h ^ (h >>> 13)) >>> 0; };
 const MANY = 3; // how many lights follow the first from the same place
-const PLACES = 7; // how many more places light can leave from
+const PLACES = 5, ROUND = [3, 1, 5, 2, 4]; // how many more places light can leave from, and how many sixths of the way round the rim each one is
 const LOW = [0, 0, -256, 0], HIGH = [256, 1024, 256, 256]; // the ends of the four knobs, 256 to one
 const INK = [[0, 0, 0], [0, 22, 50], [0, 60, 110], [20, 92, 156], [156, 172, 210], [255, 216, 150]]; // from an LED gone cold to one the light has just got to
 
@@ -49,7 +49,7 @@ const rim = (e) => (e < 64 ? e : e < 192 ? (e - 64) * W + W - 1 : e < 256 ? N - 
 function stand(s) { // new walls, and a new light on its way
   s.walls = 0, s.run = 640 * 256, s.cold = 0, s.did[0] = 999, s.lean = deal(s, 129) - 64;
   const f = s.from, at = f < W ? f : f >= N - W ? 255 - (f & 63) : f & 63 ? 64 + (f >> 6) : 383 - (f >> 6); // how far round the rim it is, 384 to a turn
-  for (let i = 0; i < PLACES; i++) s.more[i] = rim((at + 48 * (((i + 1) * 5) & 7) + deal(s, 25) + 372) % 384); // round it in eight, and one after another they come far from the last
+  for (let i = 0; i < PLACES; i++) s.more[i] = rim((at + 64 * ROUND[i] + deal(s, 33) + 368) % 384);
   const kind = deal(s, 3), side = f < N / 2 ? 1 : 0, r = (f & 63) < 32 ? 1 : 0, sign = side ? 1 : -1;
   if (kind === 0) { // a shelf that leaves a slit at the side away from the light, and one past it with a way round each end
     const y = 36 + deal(s, 18), x = 3 + deal(s, 4), z = 74 + deal(s, 14), near = side ? y : H - 1 - y, far = side ? z : H - 1 - z, to = r ? -1 : 1;
@@ -67,9 +67,9 @@ function stand(s) { // new walls, and a new light on its way
 }
 
 function build(s, up) { // the walls go up before the ways are worked out, and come down after
-  const { way, wall, k } = s, open = min(512, k[1]), grow = open * 2 - ((open * open) >> 9), shut = max(0, k[1] - 512);
+  const { way, wall, k } = s, open = min(512, k[1]), shut = max(0, k[1] - 512);
   for (let q = 0; q < 6 * s.walls; q += 6) {
-    const beside = wall[q + 3] ? 1 : W, n = ((wall[q + 4] * grow) >> 9) + (((wall[q + 5] - wall[q + 4]) * shut) >> 9);
+    const beside = wall[q + 3] ? 1 : W, n = ((wall[q + 4] * open) >> 9) + (((wall[q + 5] - wall[q + 4]) * shut) >> 9);
     for (let i = 0; i < n; i++) {
       const x = wall[q] + wall[q + 2] * i, y = wall[q + 1] + wall[q + 3] * i, p = y * W + x;
       if (x < 0 || x >= W || y < 0 || y >= H) break;
@@ -111,7 +111,7 @@ function reach(s) { // how long the light takes to every LED, 64 to an LED on th
     return true;
   };
   way.fill(FAR), low.fill(W), high.fill(0), build(s, true), way[s.from] = 1;
-  if (k[0]) for (let i = 0; i < PLACES; i++) if (way[s.more[i]] === FAR) way[s.more[i]] = 1 + (((3000 + 1700 * i) * (256 - k[0])) >> 8); // the further up the knob the sooner each of them leaves, and at the end they all leave at once
+  if (k[0]) for (let i = 0; i < PLACES; i++) if (way[s.more[i]] === FAR) way[s.more[i]] = 1 + 600 * i + (((3000 + 1700 * i) * (256 - k[0])) >> 8); // the further up the knob the sooner each of them leaves, and at the end there are 9 LEDs of way between one and the next
   for (let i = 0; i <= PLACES; i++) { // each goes along its own row first
     const p = i < PLACES ? s.more[i] : s.from, y = p >> 6;
     if (way[p] >= FAR) continue;

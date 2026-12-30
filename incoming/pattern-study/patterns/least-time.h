@@ -33,7 +33,8 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W = FRAME_W, H = FRAME_H, N = W * H, FAR = 65534, WALL = 65535;  // the panel, a place light has not got to, and a wall
 constexpr int32_t MANY = 3;  // how many lights follow the first from the same place
-constexpr int32_t PLACES = 7;  // how many more places light can leave from
+constexpr int32_t PLACES = 5;  // how many more places light can leave from
+constexpr int32_t ROUND[PLACES] = {3, 1, 5, 2, 4};  // and how many sixths of the way round the rim each one is
 constexpr int32_t LOW_[4] = {0, 0, -256, 0}, HIGH_[4] = {256, 1024, 256, 256};  // the ends of the four knobs, 256 to one
 constexpr float FROM_[4] = {0.0f, 0.0f, -1.0f, 0.0f}, TO_[4] = {1.0f, 4.0f, 1.0f, 1.0f};  // and as the knobs have them
 constexpr uint8_t INK[6][3] = {{0, 0, 0}, {0, 22, 50}, {0, 60, 110}, {20, 92, 156}, {156, 172, 210}, {255, 216, 150}};  // from an LED gone cold to one the light has just got to
@@ -68,7 +69,7 @@ static void stand() {  // new walls, and a new light on its way
   walls_ = 0, run_ = 640 * 256, cold_ = 0, did_[0] = 999;
   lean_ = deal(129) - 64;
   const int32_t f = from_, at = f < W ? f : f >= N - W ? 255 - (f & 63) : f & 63 ? 64 + (f >> 6) : 383 - (f >> 6);  // how far round the rim it is, 384 to a turn
-  for (int32_t i = 0; i < PLACES; i++) more_[i] = rim((at + 48 * (((i + 1) * 5) & 7) + deal(25) + 372) % 384);  // round it in eight, and one after another they come far from the last
+  for (int32_t i = 0; i < PLACES; i++) more_[i] = rim((at + 64 * ROUND[i] + deal(33) + 368) % 384);
   const int32_t kind = deal(3);
   const int32_t side = f < N / 2 ? 1 : 0, r = (f & 63) < 32 ? 1 : 0, sign = side ? 1 : -1;
   if (kind == 0) {  // a shelf that leaves a slit at the side away from the light, and one past it with a way round each end
@@ -99,10 +100,10 @@ static void stand() {  // new walls, and a new light on its way
 }
 
 static void build(bool up) {  // the walls go up before the ways are worked out, and come down after
-  const int32_t open = least(512, k_[1]), grow = open * 2 - ((open * open) >> 9), shut = most(0, k_[1] - 512);
+  const int32_t open = least(512, k_[1]), shut = most(0, k_[1] - 512);
   for (int32_t q = 0; q < 6 * walls_; q += 6) {
     const int32_t* const w = wall_ + q;
-    const int32_t beside = w[3] ? 1 : W, n = ((w[4] * grow) >> 9) + (((w[5] - w[4]) * shut) >> 9);
+    const int32_t beside = w[3] ? 1 : W, n = ((w[4] * open) >> 9) + (((w[5] - w[4]) * shut) >> 9);
     for (int32_t i = 0; i < n; i++) {
       const int32_t x = w[0] + w[2] * i, y = w[1] + w[3] * i, p = y * W + x;
       if (x < 0 || x >= W || y < 0 || y >= H) break;
@@ -167,7 +168,7 @@ static void reach() {  // how long the light takes to every LED, 64 to an LED on
   for (int32_t i = 0; i < 2 * H; i++) low_[i] = W, high_[i] = 0;
   build(true);
   way_[from_] = 1;
-  if (k_[0]) for (int32_t i = 0; i < PLACES; i++) if (way_[more_[i]] == FAR) way_[more_[i]] = (uint16_t)(1 + (((3000 + 1700 * i) * (256 - k_[0])) >> 8));  // the further up the knob the sooner each of them leaves, and at the end they all leave at once
+  if (k_[0]) for (int32_t i = 0; i < PLACES; i++) if (way_[more_[i]] == FAR) way_[more_[i]] = (uint16_t)(1 + 600 * i + (((3000 + 1700 * i) * (256 - k_[0])) >> 8));  // the further up the knob the sooner each of them leaves, and at the end there are 9 LEDs of way between one and the next
   for (int32_t i = 0; i <= PLACES; i++) {  // each goes along its own row first
     const int32_t p = i < PLACES ? more_[i] : from_, y = p >> 6;
     if (way_[p] >= FAR) continue;
