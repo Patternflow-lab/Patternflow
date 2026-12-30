@@ -153,7 +153,7 @@ static void spread() {  // what one slip does to the places round it, as far as 
     arm_[i] = (int16_t)((((t * two + (t2 * 2 - 4096) * four + ((t * (t2 * 4 - 12288)) >> 12) * six) >> 8) * ((w * w) >> 12)) >> 12);
   }
   for (int32_t i = 160; i < 800; i++) {  // 32 to a doubling of the square of the distance, as far as it goes on the panel
-    const int32_t g = (((i - 256) * 300 * wound) >> 9) + tilt * 16384 / 241;
+    const int32_t g = (((i - 256) * 300 * wound) >> 9) + tilt * (16384 - k_[2] * 32) / 241;  // how much each color is pushed over into the next, less where there are more wedges to push
     power_[i] = (int16_t)least(32767, power(((pivot - i * 128) * fall) >> 12)), cw_[i] = (int16_t)(wave(g + 16384) >> 4), sw_[i] = (int16_t)(wave(g) >> 4);
   }
   int32_t rows = 0, from = 63;

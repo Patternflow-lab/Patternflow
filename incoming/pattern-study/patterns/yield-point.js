@@ -105,7 +105,7 @@ function spread(s) { // what one slip does to the places round it, as far as any
     arm[i] = (((t * two + (t2 * 2 - 4096) * four + ((t * (t2 * 4 - 12288)) >> 12) * six) >> 8) * ((w * w) >> 12)) >> 12;
   }
   for (let i = 160; i < 800; i++) { // 32 to a doubling of the square of the distance, as far as it goes on the panel
-    const g = (((i - 256) * 300 * wound) >> 9) + div(tilt * 16384, 241);
+    const g = (((i - 256) * 300 * wound) >> 9) + div(tilt * (16384 - k[2] * 32), 241); // how much each color is pushed over into the next, less where there are more wedges to push
     pw[i] = min(32767, power(((pivot - i * 128) * fall) >> 12)), cw[i] = wave(sin, g + 16384) >> 4, sw[i] = wave(sin, g) >> 4;
   }
   let rows = 0, from = 63;
