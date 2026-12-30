@@ -135,7 +135,7 @@ static void wall(int32_t x, int32_t y, int32_t w, int32_t h, uint32_t id) {  // 
   const int32_t flat = (520 * lie - (a - 128) * 512) >> 8;
   const bool across = flat <= 256 && (flat < -256 || w << 14 > h * power(flat));  // it is cut across its longer side, unless the knob and its own lot say otherwise
   const int32_t side = across ? w : h;
-  if (id >= 128 || side < 20 || w * h * (256 + (((b - 128) * 230) >> 8)) * 64 < area_) {
+  if (id >= 128 || side < 20 || w * h * (70 + ((b * b * 460) >> 16)) * 64 < area_) {
     if (rooms_ < MOST) room_[rooms_++] = {x, y, w, h};
     return;
   }
@@ -151,10 +151,14 @@ void draw() {
   const int32_t waves = k_[1] < 512 ? k_[1] >> 1 : 256 + (((k_[1] - 512) * 3) >> 2), thread = (least(256, 256 - k_[0]) * least(256, waves * 2)) >> 8;
   if (toned_ != k_[0]) {
     toned_ = k_[0];
-    const int32_t face = k_[0] < 0 ? (FACE * (256 + k_[0]) * (256 + k_[0])) >> 16 : FACE + (((256 - FACE) * k_[0]) >> 8);
-    for (int32_t i = 0; i <= 1024; i++) tone_[i] = (int16_t)((i * face) >> 9);  // how much light for how loud, 512 for all of it
+    const int32_t deep = (FACE * least(256, 256 + k_[0])) >> 8, full = most(0, k_[0]);
+    for (int32_t i = 0; i <= 1024; i++) {  // how much light for how loud, 512 for all of it
+      const int32_t l = (i * deep) >> 9;
+      tone_[i] = (int16_t)(l + (((((root(i << 8) * 7) >> 3) - l) * full) >> 8));
+    }
   }
-  const int32_t v4 = k_[3], much = v4 < 0 ? 660 + ((v4 * 660) >> 8) : 660 + ((v4 * 470) >> 8);
+  const int32_t lean = (k_[2] * 190) >> 8;  // how much more is heard of the pitch across a room than of the one along it
+  const int32_t v4 = k_[3], much = v4 < 0 ? 660 + ((v4 * 660) >> 8) : 660 + ((v4 * 340) >> 8);
   rooms_ = 0, area_ = power(3478 - much);
   wall(0, 0, W, H, 1);
   PFCanvas::setFrame(FRAME_W, FRAME_H);
@@ -170,7 +174,7 @@ void draw() {
       const int32_t m = g * 4506 / most(9830, size(u) + size(v) + size(z));
       A += (((u * m) >> 12) * rings(PITCH * q.age / w)) >> 14, B += (((v * m) >> 12) * rings(PITCH * q.age / h)) >> 14, C += (((z * m) >> 12) * rings(PITCH * 16 * q.age / both)) >> 14;
     }
-    A = clip(A, -24576, 24576), B = clip(B, -24576, 24576), C = clip(C, -12288, 12288);
+    A = clip((A * (256 + lean)) >> 8, -24576, 24576), B = clip((B * (256 - lean)) >> 8, -24576, 24576), C = clip(C, -12288, 12288);
     const int32_t ax = ((A * mx) >> 8) * 4 / w, ay = ((B * my) >> 8) * 4 / h, steep = most(1, (root(ax * ax + ay * ay) * 201) >> 6), near = 262144 / steep;  // how fast it gets louder away from the silent line, and so how many LEDs off that is
     const int32_t weak = (faint_[least(64, most(size(A), size(B)) >> 8)] * thread) >> 8;
     for (int32_t i = 0; i < w; i++) cx_[i] = sine(16384 + (((2 * i + 1) * mx) << 6) / w);
