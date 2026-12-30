@@ -20,6 +20,7 @@
 const W = 64, H = 128, ROW = W / 2 + 1; // every other LED will do, in every other row
 const { max, min } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
+const mag = (v) => (v < 0 ? -v : v);
 const div = (a, b) => Math.trunc(a / b);
 const mix = (h, v) => { h = Math.imul(h ^ v, 2654435761), h ^= h >>> 15, h = Math.imul(h, 1274126177); return (h ^ (h >>> 13)) >>> 0; };
 const TOP = [1, 4, 1, 1]; // where the four knobs end
@@ -28,12 +29,13 @@ const HOME = [[22, 36, 18, 28, 1], [42, 92, 18, 28, 1], [78, 62, 14, 50, -1]]; /
 const PACE = [[83, 67], [59, 73], [61, 47]]; // how fast, 65536 to a round for each 1024th of a second
 const DRIFT = 210, KICK = 1700, MORE = 1100, EASE = 400, STOP = 1050; // how fast the lines thicken and break off, 4096 to a turn, what a swing adds, how long it takes to gather and how long to die away
 const SLIP = 90; // how fast the lines go sideways, 1024 to the next one, in a second
+const BORN = 12288; // how far up K3 a tear counts in full, 65536 to one. While it is smaller than a few LEDs a whole turn would come out as loose dots
 const HELD = [[17, 20, 17, 1], [47, 66, 20, -1], [18, 106, 18, 1]]; // the tears K3 pulls open: where, how far, and how fast each turns
 const THROW = 8000, OWN = 4000, GATHER = 60, FADE = 300, REST = 350; // how far a tap throws a point along its way, 65536 to a round, and how far one goes by itself, how long the throw takes to gather, how long to die away, and how soon after a tap the next one counts
 const GLIDE = 41; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 const COUNT = [72, 150, 256, 280, 300]; // how many lines leave a point, at each whole turn of K2, 32 to one
 const MIDDLE = 6800; // what the sum of the distances comes to in the middle of the panel, more or less. More lines or fewer open out from there
-const COIL = 12; // how far the edge winds round a point, with K1 all the way up. At 16 there would be an edge to every line
+const COIL = 12, LEAN = 800; // how far the edge winds round a point, with K1 all the way up. At 16 there would be an edge to every line. And how far off that middle it winds from, or the middle of the panel would stand still
 const EDGE = 48, GLOW = 150; // how soft the side of a line is, 256 to a line, and how bright the thinnest is, of 255
 const ROWS = [[46, 28, 18], [0, 34, 60]], LINES = [[0, 30, 56], [80, 25, 17]]; // the comb, to the side and up and down, with K4 at its low end, in the middle and at its high end: how much of a turn from one LED to the next, 4096 to one, and how much of a line, 1024 to one. It turns the long way round and never gets so loose that the edge has a flat place to leap over
 const MOST = 9; // and how many points there can be
@@ -42,7 +44,7 @@ const INK = [[0, 31, 10, 14], [50, 69, 25, 31], [110, 111, 71, 66], [170, 132, 1
 export function setup(params) {
   const s = params.st = {
     k: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, turn: 0, slide: 0, speed: 0, push: 0, wait: 1500, n: 0, rest: 999, last: 9, spin: 0, toss: new Int32Array(3), fly: new Int32Array(3),
-    way: new Int32Array(6), px: new Int32Array(MOST), py: new Int32Array(MOST), sign: new Int32Array(MOST), many: 3, count: 256, coil: 0, odd: 0, rx: 0, ry: 0, lx: 0, ly: 0,
+    way: new Int32Array(6), px: new Int32Array(MOST), py: new Int32Array(MOST), sign: new Int32Array(MOST), many: 3, count: 256, coil: 0, odd: 0, open: 0, rx: 0, ry: 0, lx: 0, ly: 0,
     turns: new Int16Array(ROW * (H / 2 + 1)), lines: new Int16Array(ROW * (H / 2 + 1)), size: new Int32Array(256), low: new Int32Array(256), tone: new Uint32Array(256),
     angle: new Int16Array(OVER + 1), near: new Int16Array(OVER + 1), far: new Int16Array(FAR + 1), share: new Int32Array(FAR + 1), wave: new Int16Array(256),
   };
@@ -73,7 +75,7 @@ function log(v) { // how many times two goes into it, 4096 to one
 
 function tune(s) { // what the knobs stand for, each read as finely as it moves
   const { k } = s, at = min(3, k[1] >> 16), low = max(0, 2048 - (k[3] >> 4)), high = max(0, (k[3] >> 4) - 2048), comb = (z) => 16 * z[1] + div((z[0] - z[1]) * low + (z[2] - z[1]) * high, 128);
-  s.coil = (COIL * k[0]) >> 4, s.odd = max(0, k[1] - 131072) >> 6, s.count = 16 * COUNT[at] + (((COUNT[at + 1] - COUNT[at]) * (k[1] - 65536 * at)) >> 12);
+  s.coil = (COIL * k[0]) >> 4, s.odd = max(0, k[1] - 131072) >> 6, s.open = min(1024, div(k[2] << 10, BORN)), s.count = 16 * COUNT[at] + (((COUNT[at + 1] - COUNT[at]) * (k[1] - 65536 * at)) >> 12);
   s.rx = comb(ROWS[0]), s.ry = comb(ROWS[1]), s.lx = comb(LINES[0]), s.ly = -comb(LINES[1]); // which way it is combed
 }
 
@@ -127,21 +129,20 @@ export function update(dt, input, params) {
 }
 
 function measure(s, y, at) { // how far round the points each LED in a row is, 4096 to a turn, and how far out, 1024 to a line
-  const { turns, lines, px, py, sign, many, angle, near, far, share, rx, ry, lx, ly, coil, count } = s, h = y - 64;
+  const { turns, lines, px, py, sign, many, angle, near, far, share, rx, ry, lx, ly, coil, count, open } = s, h = y - 64;
   for (let j = 0, x = 0; x <= W; j++, x += 2) {
     const w = x - 32;
     let a = (s.turn >> 10) + ((w * rx + h * ry) >> 4), b = -MIDDLE;
-    for (let i = 0, one = 0; i < many; i++) {
+    for (let i = 0, one = 0, off = 0; i < many; i++) {
       const u = 64 * x - px[i], v = 64 * y - py[i], p = u < 0 ? -u : u, q = v < 0 ? -v : v, g = max(p, q), f = g & 7, z = g >> 3, n = (min(p, q) * (share[z] + (((share[z + 1] - share[z]) * f) >> 3))) >> 15;
       let c = p > q ? angle[n] : q ? 1024 - angle[n] : 0;
       if (u < 0) c = 2048 - c;
       if ((v < 0) === (sign[i] > 0)) c = -c;
-      if (i < 3) a += c;
-      else if (i & 1) one = c;
-      else { const d = ((one + c + 2048) & 4095) - 2048; a += (d * (d < 0 ? -d : d)) >> 11; } // how wide a tear looks from here, half a turn right on it. Squared, so a tear is felt close by and does not shove the edges across the panel
-      const l = far[z] + (((far[z + 1] - far[z]) * f) >> 3) + near[n];
-      b += sign[i] > 0 ? l : -l;
-      if (i === 2) a += (b * coil) >> 14; // the edge winds round the three points and not round what K3 opens
+      const l = far[z] + (((far[z + 1] - far[z]) * f) >> 3) + near[n], o = sign[i] > 0 ? l : -l;
+      if (i < 3) a += c, b += o;
+      else if (i & 1) one = c, off = o;
+      else { const d = ((one + c + 2048) & 4095) - 2048; a += (((d * mag(d)) >> 11) * open) >> 10, b += ((off + o) * open) >> 10; } // how wide a tear looks from here, half a turn right on it. Squared, so a tear is felt close by and does not shove the edges across the panel
+      if (i === 2) a += ((b + LEAN) * coil) >> 14; // the edge winds round the three points and not round what K3 opens
     }
     turns[at + j] = a & 4095, lines[at + j] = (s.slide >> 10) + (((b + ((w * lx + h * ly) >> 4)) * count) >> 12);
   }
@@ -151,16 +152,17 @@ const halfway = (a, b) => a + ((((b - a + 2048) & 4095) - 2048) >> 1); // a whol
 
 export function draw(display, params) {
   if (!params.st) setup(params);
-  const s = params.st, { turns, lines, size, low, tone, odd } = s;
+  const s = params.st, { turns, lines, size, low, share, tone, odd } = s;
   for (let y = 0; y <= H; y += 2) measure(s, y, (y >> 1) * ROW);
   size.fill(0);
   for (let y = 0, p = 0; y < H / 2; y++, p++) for (let j = 0; j < W / 2; j++, p++) size[((turns[p] + (lines[p] & 1024 ? odd : 0)) & 4095) >> 4]++;
   for (let i = 0, n = 0; i < 256; i++) low[i] = 16 * n, n += size[i];
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const p = (y >> 1) * ROW + (x >> 1), z = p + (x & 1), v = y & 1 ? ROW : 0; // the ones between lie between
-    const a = halfway(turns[p], turns[p + v]), b = (lines[p] + lines[p + v]) >> 1, c = x & 1 ? halfway(a, halfway(turns[z], turns[z + v])) : a, d = x & 1 ? (b + ((lines[z] + lines[z + v]) >> 1)) >> 1 : b;
+    const p = (y >> 1) * ROW + (x >> 1), v = y & 1 ? ROW : 0; // the ones between lie between
+    const a = halfway(turns[p], turns[p + v]), b = (lines[p] + lines[p + v]) >> 1, next = (lines[p + 1] + lines[p + v + 1]) >> 1, c = x & 1 ? halfway(a, halfway(turns[p + 1], turns[p + v + 1])) : a, d = x & 1 ? (b + next) >> 1 : b;
     const t = (c + (d & 1024 ? odd : 0)) & 4095, l = d & 1023, rank = low[t >> 4] + size[t >> 4] * (t & 15); // a line is as thick as its place among them all, so however the points lie half is lit. Read between two counts, or a wide place would change in steps
-    const w = ((rank * (256 + EDGE)) >> 11) - 4 * (l < 512 ? 1023 - 2 * l : 2 * l - 1023), glow = GLOW + (((255 - GLOW) * rank) >> 15), e = tone[w <= 0 ? 0 : w >= 16 * EDGE ? glow : div(w * glow, 16 * EDGE)];
+    const side = clip((3 * max(mag(next - b), mag(lines[p + ROW] - lines[p]))) >> 2, 2 * EDGE, FAR); // where the lines crowd together their sides are an LED soft, or a gap finer than one would come out as dots
+    const w = clip(((rank * (256 + EDGE)) >> 11) - 4 * (l < 512 ? 1023 - 2 * l : 2 * l - 1023) + 4 * side - 8 * EDGE, 0, 8 * side), glow = GLOW + (((255 - GLOW) * rank) >> 15), e = tone[(((w * glow) >> 8) * share[side]) >> 17];
     display.setPixel(x, y, e & 255, (e >> 8) & 255, (e >> 16) & 255);
   }
 }

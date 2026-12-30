@@ -38,12 +38,13 @@ constexpr int32_t HOME[3][5] = {{22, 36, 18, 28, 1}, {42, 92, 18, 28, 1}, {78, 6
 constexpr int32_t PACE[3][2] = {{83, 67}, {59, 73}, {61, 47}};  // how fast, 65536 to a round for each 1024th of a second
 constexpr int32_t DRIFT = 210, KICK = 1700, MORE = 1100, EASE = 400, STOP = 1050;  // how fast the lines thicken and break off, 4096 to a turn, what a swing adds, how long it takes to gather and how long to die away
 constexpr int32_t SLIP = 90;  // how fast the lines go sideways, 1024 to the next one, in a second
+constexpr int32_t BORN = 12288;  // how far up K3 a tear counts in full, 65536 to one. While it is smaller than a few LEDs a whole turn would come out as loose dots
 constexpr int32_t HELD[3][4] = {{17, 20, 17, 1}, {47, 66, 20, -1}, {18, 106, 18, 1}};  // the tears K3 pulls open: where, how far, and how fast each turns
 constexpr int32_t THROW = 8000, OWN = 4000, GATHER = 60, FADE = 300, REST = 350;  // how far a tap throws a point along its way, 65536 to a round, and how far one goes by itself, how long the throw takes to gather, how long to die away, and how soon after a tap the next one counts
 constexpr int32_t GLIDE = 41;  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 constexpr int32_t COUNT[5] = {72, 150, 256, 280, 300};  // how many lines leave a point, at each whole turn of K2, 32 to one
 constexpr int32_t MIDDLE = 6800;  // what the sum of the distances comes to in the middle of the panel, more or less. More lines or fewer open out from there
-constexpr int32_t COIL = 12;  // how far the edge winds round a point, with K1 all the way up. At 16 there would be an edge to every line
+constexpr int32_t COIL = 12, LEAN = 800;  // how far the edge winds round a point, with K1 all the way up. At 16 there would be an edge to every line. And how far off that middle it winds from, or the middle of the panel would stand still
 constexpr int32_t EDGE = 48, GLOW = 150;  // how soft the side of a line is, 256 to a line, and how bright the thinnest is, of 255
 constexpr int32_t ROWS[2][3] = {{46, 28, 18}, {0, 34, 60}}, LINES[2][3] = {{0, 30, 56}, {80, 25, 17}};  // the comb, to the side and up and down, with K4 at its low end, in the middle and at its high end: how much of a turn from one LED to the next, 4096 to one, and how much of a line, 1024 to one. It turns the long way round and never gets so loose that the edge has a flat place to leap over
 constexpr int32_t MOST = 9;  // and how many points there can be
@@ -53,7 +54,7 @@ float coilK = 0.0f, linesK = 2.0f, tearK = 0.0f, combK = 0.06f;  // where the La
 
 static int16_t turns_[H / 2 + 1][ROW], lines_[H / 2 + 1][ROW];
 static uint32_t tone_[256], seed_;
-static int32_t share_[FAR + 1], k_[4], on_, way_[6], toss_[3], fly_[3], px_[MOST], py_[MOST], sign_[MOST], many_, part_, turn_, slide_, speed_, push_, wait_, n_, rest_, last_, spin_, count_, coil_, odd_, rx_, ry_, lx_, ly_;
+static int32_t share_[FAR + 1], k_[4], on_, way_[6], toss_[3], fly_[3], px_[MOST], py_[MOST], sign_[MOST], many_, part_, turn_, slide_, speed_, push_, wait_, n_, rest_, last_, spin_, count_, coil_, odd_, open_, rx_, ry_, lx_, ly_;
 static int16_t angle_[OVER + 1], near_[OVER + 1], far_[FAR + 1], wave_[256];
 
 static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -88,7 +89,7 @@ static int32_t comb(const int32_t* z, int32_t low, int32_t high) { return 16 * z
 
 static void tune() {  // what the knobs stand for, each read as finely as it moves
   const int32_t at = least(3, k_[1] >> 16), low = most(0, 2048 - (k_[3] >> 4)), high = most(0, (k_[3] >> 4) - 2048);
-  coil_ = (COIL * k_[0]) >> 4, odd_ = most(0, k_[1] - 131072) >> 6, count_ = 16 * COUNT[at] + (((COUNT[at + 1] - COUNT[at]) * (k_[1] - 65536 * at)) >> 12);
+  coil_ = (COIL * k_[0]) >> 4, odd_ = most(0, k_[1] - 131072) >> 6, open_ = least(1024, (k_[2] << 10) / BORN), count_ = 16 * COUNT[at] + (((COUNT[at + 1] - COUNT[at]) * (k_[1] - 65536 * at)) >> 12);
   rx_ = comb(ROWS[0], low, high), ry_ = comb(ROWS[1], low, high), lx_ = comb(LINES[0], low, high), ly_ = -comb(LINES[1], low, high);  // which way it is combed
 }
 
@@ -206,14 +207,17 @@ static void measure(int32_t r) {  // every row of those we need
   int32_t sum[ROW], out[ROW];
   for (int32_t j = 0; j < ROW; j++) sum[j] = 0, out[j] = -MIDDLE;
   for (int32_t i = 0; i < 3; i++) wind(sum, out, px_[i], 64 * y - py_[i], sign_[i]);
-  for (int32_t j = 0, w = -32; j < ROW; j++, w += 2) sum[j] += (turn_ >> 10) + ((w * rx_ + h * ry_) >> 4) + ((out[j] * coil_) >> 14);  // the edge winds round the three points and not round what K3 opens
+  for (int32_t j = 0, w = -32; j < ROW; j++, w += 2) sum[j] += (turn_ >> 10) + ((w * rx_ + h * ry_) >> 4) + (((out[j] + LEAN) * coil_) >> 14);  // the edge winds round the three points and not round what K3 opens
   for (int32_t i = 3; i < many_; i += 2) {
-    int32_t one[ROW] = {0};
-    for (int32_t z = i; z < i + 2; z++) wind(one, out, px_[z], 64 * y - py_[z], sign_[z]);
+    int32_t one[ROW] = {0}, off[ROW];
+    const bool all = open_ == 1024;  // a tear that counts in full needs no weighing
+    if (!all) for (int32_t j = 0; j < ROW; j++) off[j] = 0;
+    for (int32_t z = i; z < i + 2; z++) wind(one, all ? out : off, px_[z], 64 * y - py_[z], sign_[z]);
     for (int32_t j = 0; j < ROW; j++) {  // how wide a tear looks from here, half a turn right on it. Squared, so a tear is felt close by and does not shove the edges across the panel
       const int32_t d = ((one[j] + 2048) & 4095) - 2048;
-      sum[j] += (d * (d < 0 ? -d : d)) >> 11;
+      sum[j] += (((d * mag(d)) >> 11) * open_) >> 10;
     }
+    if (!all) for (int32_t j = 0; j < ROW; j++) out[j] += (off[j] * open_) >> 10;
   }
   for (int32_t j = 0, w = -32; j < ROW; j++, w += 2) turns_[r][j] = (int16_t)(sum[j] & 4095), lines_[r][j] = (int16_t)((slide_ >> 10) + (((out[j] + ((w * lx_ + h * ly_) >> 4)) * count_) >> 12));
 }
@@ -228,19 +232,16 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   for (int32_t y = 0; y < H; y++) {
     const int32_t r = y >> 1, s = r + (y & 1);
-    int32_t turn[ROW], line[ROW], t[W], l[W];
+    int32_t turn[ROW], line[ROW], soft[W / 2], t[W], l[W];
     for (int32_t j = 0; j < ROW; j++) turn[j] = halfway(turns_[r][j], turns_[s][j]), line[j] = (lines_[r][j] + lines_[s][j]) >> 1;
+    for (int32_t j = 0; j < W / 2; j++) soft[j] = clip((3 * most(mag(line[j + 1] - line[j]), mag(lines_[r + 1][j] - lines_[r][j]))) >> 2, 2 * EDGE, FAR);  // where the lines crowd together their sides are an LED soft, or a gap finer than one would come out as dots
     for (int32_t j = 0; j < W / 2; j++) t[2 * j] = turn[j], l[2 * j] = line[j];  // the ones between lie between
     for (int32_t j = 0; j < W / 2; j++) t[2 * j + 1] = halfway(turn[j], turn[j + 1]), l[2 * j + 1] = (line[j] + line[j + 1]) >> 1;
     for (int32_t x = 0; x < W; x++) t[x] = (t[x] + ((l[x] >> 10) & 1) * odd_) & 4095, l[x] = 4 * mag(2 * (l[x] & 1023) - 1023);
     for (int32_t x = 0; x < W; x++) {
       const int32_t i = t[x] >> 4, rank = low[i] + size[i] * (t[x] & 15);  // a line is as thick as its place among them all, so however the points lie half is lit. Read between two counts, or a wide place would change in steps
-      const int32_t w = ((rank * (256 + EDGE)) >> 11) - l[x];
-      uint32_t e = tone_[0];
-      if (w > 0) {
-        const int32_t glow = GLOW + (((255 - GLOW) * rank) >> 15);
-        e = tone_[w >= 16 * EDGE ? glow : w * glow / (16 * EDGE)];
-      }
+      const int32_t side = soft[x >> 1], w = clip(((rank * (256 + EDGE)) >> 11) - l[x] + 4 * side - 8 * EDGE, 0, 8 * side), glow = GLOW + (((255 - GLOW) * rank) >> 15);
+      const uint32_t e = tone_[(((w * glow) >> 8) * share_[side]) >> 17];
       PFCanvas::setPixel(x, y, (uint8_t)e, (uint8_t)(e >> 8), (uint8_t)(e >> 16));
     }
   }
