@@ -1,0 +1,261 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Pattern: Slow Light
+// Author:  patternflow-lab
+// Lineage: original, pattern round 797, sheet 799. Hau, Harris, Dutton and
+//          Behroozi slowed light to 17 metres per second in an ultracold atomic
+//          gas (Nature 397, 1999). From memory
+// Twin:    incoming/pattern-study/patterns/slow-light.js (the JavaScript is the source of truth)
+//
+// The device's copy of Slow Light, in the form Pattern Lab's C++ export writes:
+// one namespace with NAME, KNOB_LABELS, setup(), update() and draw(). Paste it
+// into Pattern Lab's To hardware and Apply, or build it with
+// firmware/toolchain/port_preset.py and build_module.py into a .pfm.
+//
+// Cost. Light that has set off is never followed. Which band is passing an LED
+// at this moment comes straight out of how long light takes to get there, and
+// what lies between the two sides of an LED is read from a sum of all the
+// bands made once. So an LED costs the same however many bands crowd into it.
+// A row keeps only when it last gave way, three times back, and an LED behind
+// the line reads that as it was when its light set off. The tables come to
+// 23 KB.
+#include "src/core_encoders.h"
+#include "src/core_canvas.h"
+#include "src/core_params.h"
+#include "src/core_math.h"
+
+namespace SlowLight {
+const char* NAME = "Slow Light";
+const char* const KNOB_LABELS[4] = {"Slow", "Bend", "Zigzag", "Stand"};
+constexpr bool ABSOLUTE_READY = true;
+constexpr int FRAME_W = 64;
+constexpr int FRAME_H = 128;
+
+constexpr int32_t W = FRAME_W, H = FRAME_H;
+constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, 0.0f}, TOP_[4] = {1.0f, 4.0f, 1.0f, 1.0f};  // where the four knobs end
+constexpr int32_t GLIDE = 41;  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
+constexpr int32_t SLOW[3] = {768, 6144, 11776};  // how long the light takes over an LED right at the line, with K1 at its low end, in the middle and at its high end, 256 to a 64th of a second. Far from the line it takes one 64th
+constexpr int32_t RATE = 768;  // how many bands go by in a second, 1024 to one
+constexpr int32_t GAIN = 576;  // how bright a band is where it runs free, 64 to one
+constexpr int32_t PLACE = 42, LEAN = 77, SWAY = 15;  // where the line crosses the middle row, how far it leans, 256 to an LED for each row, and how much more and less in time
+constexpr int32_t WIDE[2] = {5120, 3072}, FOLD[2] = {6180, 3337};  // how far to either side the line bends with K2 half way up, 256 to an LED, and how much more at the top. And how much of a round it bends from a row to the next, 1048576 to one, and what each turn past the middle adds
+constexpr int32_t CORNERS[6] = {-8, 18, 44, 76, 102, 138}, ZIG = 5120;  // the rows where K3 folds the bands, and how far apart in time that sets two corners at the top, 1024 to a band
+constexpr int32_t TILT[2] = {5120, 5120};  // how much each row comes ahead of the one above at the bottom of K4, 65536 to a band, and what K4 takes off
+constexpr int32_t POUR = 310, START = 310;  // how long one piece takes to get away when the light is let go, and how long the first of it
+constexpr int32_t HEAL = 28521267;  // over SLOW, how much of what is gone comes back in each 1024th of a second. A little slower than new light comes in, or it would run backwards past the line
+constexpr int32_t DEEP = 29491, HAND = 60, CORE = 5, OLD = 24576;  // how much is let go, 32768 to all of it, how many rows to either side a tap reaches, how many of them go in the frame of the tap, and how long until all is as it was
+constexpr int32_t REST = 330, AGAIN = 512;  // how soon after a tap the next one counts, and after how long a row lets go again
+constexpr int32_t TAPS = 4, OWN = 2;  // how many times the line can be giving way at once, by hand and by itself
+constexpr int32_t SECOND = 35;  // of a hundred bands, how many have the second colour. What pours out has it too
+constexpr int32_t INK[3][5][4] = {
+  {{0, 0, 0, 0}, {64, 48, 8, 44}, {128, 160, 28, 112}, {192, 255, 152, 192}, {255, 255, 255, 255}},
+  {{0, 0, 0, 0}, {64, 22, 22, 72}, {128, 52, 64, 184}, {192, 156, 180, 255}, {255, 255, 255, 255}},
+  {{0, 0, 0, 0}, {64, 8, 44, 40}, {128, 16, 124, 104}, {192, 160, 240, 208}, {255, 255, 255, 255}},
+};  // the first colour, the one the two go through where they meet, and the second: where each stands from dark to light, and the colour. Mixed straight, pink and green come out grey
+
+float slowK = 0.0f, bendK = 2.0f, zigzagK = 0.0f, standK = 0.06f;  // where the Lab opens them
+
+static uint32_t tone_[3072], seed_, clock_, base_;
+static int32_t sum_[1025], k_[4], on_, part_, wait_, rest_, tap_, own_, slow_, gain_, wide_, fold_, zig_, tilt_, heal_, gone_, glow_;
+static int32_t row_[TAPS + OWN], far_[TAPS + OWN], pace_[TAPS + OWN], time_[TAPS + OWN];
+static uint16_t much_[1024], long_[1024];
+static int16_t wave_[257], corner_[H], turn_[H], flat_[H], late_[H], age_[3 * H], from_[3 * H], to_[3 * H];
+static uint8_t kind_[1024];
+
+static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
+static inline int32_t most(int32_t a, int32_t b) { return a > b ? a : b; }
+static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
+static inline int32_t mag(int32_t v) { return v < 0 ? -v : v; }
+static inline uint32_t mix(uint32_t h, uint32_t v) {
+  h = (h ^ v) * 2654435761u, h ^= h >> 15, h *= 1274126177u;
+  return h ^ (h >> 13);
+}
+static int32_t deal(int32_t n) {  // chance, from 0 to n - 1
+  seed_ = mix(seed_, 5);
+  return (int32_t)((((seed_ >> 8) & 65535) * (uint32_t)n) >> 16);
+}
+static int32_t root(uint32_t v) {
+  uint32_t r = 0;
+  for (uint32_t b = 32768; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b;
+  return (int32_t)r;
+}
+static int32_t swing(int32_t a) {  // 65536 to a round
+  const int32_t i = (a >> 8) & 255;
+  return wave_[i] + (((wave_[i + 1] - wave_[i]) * (a & 255)) >> 8);
+}
+static int32_t go(uint32_t c) { return (int32_t)((clock_ * c) >> 6); }
+static int32_t ease(int32_t x) { return (x * (2458 + ((1638 * x) >> 12))) >> 12; }  // a little slower at first
+
+static void tune() {  // what the knobs stand for, each read as finely as it moves
+  const int32_t a = k_[0] >> 4, b = k_[1] >> 4, c = most(-a, 0), half = least(b, 8192) >> 1, past = most(b - 8192, 0);
+  slow_ = a < 0 ? SLOW[0] + (((SLOW[1] - SLOW[0]) * ease(4096 + a)) >> 12) : SLOW[1] + (((SLOW[2] - SLOW[1]) * a) >> 12);
+  gain_ = GAIN + ((GAIN * ((((c * c) >> 12) * (12288 - 2 * c)) >> 12)) >> 12);
+  wide_ = ((((WIDE[0] * half) >> 12) * (6144 - (half >> 1))) >> 12) + ((WIDE[1] * past) >> 13), fold_ = FOLD[0] + ((FOLD[1] * past) >> 12);
+  zig_ = (ZIG * (k_[2] >> 4)) >> 10, tilt_ = TILT[0] - ((TILT[1] * (k_[3] >> 4)) >> 12), heal_ = HEAL / slow_;
+}
+
+struct Pour { int32_t to, much, till, step, hard; };  // one time a row gave way: how much was gone in the end, how much of it went then, how long that took, and how hard it can pour
+static Pour pour(int32_t i, int32_t full) {
+  const int32_t d = to_[i] - from_[i], p = (d * (full >> 5)) >> 14, till = START + ((p * POUR) >> 12);
+  return {to_[i], d, till, 2097152 / till, least(4096, 2 * p / 3)};
+}
+static inline void gone(const Pour& c, int32_t age) {  // how much of what a row held is gone, 32768 to all of it, and how hard it pours, 256 at the most, so long after it was let go
+  if (age < c.till) {
+    const int32_t w = 32768 - ((age * c.step) >> 6), s = (19661 * w) >> 15;
+    gone_ = most(1, c.to - ((c.much * ((w * (13107 + s)) >> 15)) >> 15));  // never quite nothing, or a row that has just been let go would be taken for one that is whole again
+    glow_ = (((least(256, 4 * age) * ((w * (52429 - s)) >> 15)) >> 15) * c.hard) >> 12;
+  } else gone_ = most(0, c.to - (((age - c.till) * heal_) >> 10)), glow_ = 0;
+}
+
+static int32_t hold(int32_t y) { return (((slow_ * (3277 + ((819 * swing(y * 474 - go(85) + 10430)) >> 14))) >> 12) * RATE) >> 4; }  // how many bands wait in a row in all, 65536 to one
+
+static void give(int32_t row, int32_t far, int32_t pace, int32_t slot) { row_[slot] = row, far_[slot] = far, pace_[slot] = pace, time_[slot] = 0; }
+
+static int32_t full(int32_t from, int32_t many) {  // of eight rows, the one where most still waits
+  int32_t best = 0, low = 65536;
+  for (int32_t i = 0; i < 8; i++) {
+    const int32_t y = from + deal(many);
+    gone(pour(y, hold(y)), age_[y]);
+    if (gone_ < low) low = gone_, best = y;
+  }
+  return best;
+}
+
+static void spread(int32_t t) {  // the line gives way at one row first and then to either side, some rows sooner than others
+  for (int32_t z = 0; z < TAPS + OWN; z++) {
+    const int32_t was = time_[z], now = time_[z] = least(OLD, was + t);
+    if (was >= 2048) continue;
+    for (int32_t y = most(0, row_[z] - far_[z] + 1), e = least(H, row_[z] + far_[z]); y < e; y++) {
+      const int32_t d = mag(y - row_[z]), o = most(0, d - (z < TAPS ? CORE : 0)), at = 1024 * o / pace_[z] + late_[y] * least(o, 10) / 10, since = now - at;
+      if (since <= 0 || since > t || age_[y] < AGAIN) continue;
+      const int32_t q = 4096 - 4096 * d / far_[z], to = (DEEP * ((((q * q) >> 12) * (12288 - 2 * q)) >> 12)) >> 12;
+      gone(pour(y, hold(y)), age_[y] - since);
+      if (to - gone_ < 1024) continue;  // next to nothing left there to let go
+      for (int32_t i = 2; i; i--) {
+        const int32_t a = i * H + y, b = a - H;
+        age_[a] = age_[b], from_[a] = from_[b], to_[a] = to_[b];
+      }
+      age_[y] = (int16_t)since, from_[y] = (int16_t)gone_, to_[y] = (int16_t)to;
+    }
+  }
+}
+
+void setup() {
+  seed_ = esp_random();
+  for (int32_t i = 0; i < 4; i++) k_[i] = 0;
+  on_ = 0, part_ = 0, clock_ = 51200, wait_ = 1200, rest_ = 999, tap_ = 0, own_ = 0;
+  for (int32_t i = 0; i < 3 * H; i++) age_[i] = OLD, from_[i] = to_[i] = 0;
+  for (int32_t z = 0; z < TAPS + OWN; z++) row_[z] = far_[z] = pace_[z] = 0, time_[z] = OLD;
+  for (int32_t i = 0; i <= 256; i++) {  // round once in 256, from -16384 to 16384
+    const int32_t b = i & 127, w = b * (128 - b), v = w * 65536 / (20480 - w);
+    wave_[i] = (int16_t)(i & 128 ? -v : v);
+  }
+  for (int32_t j = 0; j < 3; j++) for (int32_t i = 0, a = 0; i < 1024; i++) {
+    const int32_t x = i < 512 ? i : 512 + 8 * (i - 512), q = 512 + x + ((x * x) >> 10) + ((x * x) >> 9) * x / 3072, y = 65535 - 33553920 / q, v = least(255, (root(y) * (57344 + (y >> 3))) >> 16);  // the brighter it is the less more light adds, and it never comes to all white
+    while (v > INK[j][a + 1][0]) a++;
+    const int32_t* const c = INK[j][a];
+    const int32_t* const e = INK[j][a + 1];
+    tone_[1024 * j + i] = 0;
+    for (int32_t z = 1; z < 4; z++) tone_[1024 * j + i] |= (uint32_t)(c[z] + (e[z] - c[z]) * (v - c[0]) / (e[0] - c[0])) << (8 * z - 8);
+  }
+  sum_[0] = 0;
+  for (int32_t i = 0; i < 1024; i++) {  // how bright a band is, 256 to full, how long, 65536 to the next, and its colour. And all the light up to there
+    much_[i] = deal(100) < 8 ? 0 : 128 + deal(129);
+    long_[i] = 19661 + deal(26214);
+    kind_[i] = deal(100) < SECOND ? 1 : 0;
+    sum_[i + 1] = sum_[i] + ((much_[i] * long_[i]) >> 8);
+  }
+  for (int32_t y = 0; y < H; y++) flat_[y] = 72 + deal(36), late_[y] = deal(48);  // what sets a row apart from the next: how bright it pours and how late it lets go
+  for (int32_t i = 0; i < 5; i++) for (int32_t y = most(0, CORNERS[i]), n = CORNERS[i + 1] - CORNERS[i]; y < least(H, CORNERS[i + 1]); y++) {  // from -512 to 512 and back
+    const int32_t f = 1024 * (y - CORNERS[i]) / n - 512;
+    corner_[y] = i & 1 ? -f : f, turn_[y] = (i & 1 ? -1024 : 1024) / n;
+  }
+  base_ = (uint32_t)deal(4096) << 20;
+  tune();
+}
+
+void update(float dt, const InputFrame& input) {
+  float* const knob[4] = {&slowK, &bendK, &zigzagK, &standK};
+  part_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000) * 16;
+  const int32_t t = part_ / 15625;  // 1024 to a second, however long the frames are
+  part_ -= t * 15625, clock_ += t, rest_ = least(999, rest_ + t), wait_ -= t;
+  bool moved = !on_;
+  for (int32_t i = 0; i < 4; i++) {
+    PFParams::apply(input, i, knob[i], LOW_[i], TOP_[i], (TOP_[i] - LOW_[i]) / 48.0f);
+    const int32_t to = PFMath::ifloor((*knob[i] < LOW_[i] ? LOW_[i] : *knob[i] > TOP_[i] ? TOP_[i] : *knob[i]) * 65536.0f + 0.5f), d = to - k_[i];
+    if (d) k_[i] = !on_ || mag(d) < 128 ? to : k_[i] + d * t / (t + GLIDE), moved = true;  // as the knobs stand when it starts
+  }
+  on_ = 1;
+  if (moved) tune();
+  base_ += RATE * t;
+  for (int32_t i = 0; i < 3 * H; i++) age_[i] = (int16_t)least(OLD, age_[i] + t);
+  if (wait_ <= 0) {
+    wait_ = 3072 + deal(2560);
+    const int32_t y = full(10, 108), far = 20 + deal(17);
+    give(y, far, 45, TAPS + own_), own_ = (own_ + 1) % OWN;
+  }
+  if (input.btnPressed[3] && rest_ > REST) rest_ = 0, wait_ = most(wait_, 2560), give(full(44, 40), HAND, 200, tap_), tap_ = (tap_ + 1) % TAPS;
+  spread(most(t, 1));
+}
+
+void draw() {
+  const int32_t all = sum_[1024], gain = gain_, one = go(104) + 10430, two = 10430 - go(137);  // how the two bends of the line slide along it
+  const int32_t mid = 256 * PLACE + ((768 * swing(go(85))) >> 14), sway = (SWAY * swing(go(72) + 10430)) >> 4;
+  PFCanvas::setFrame(FRAME_W, FRAME_H);
+  for (int32_t y = 0; y < H; y++) {
+    const int32_t u = y - 64, f = (u * fold_) >> 4, bend = (11469 * swing(f + one) + 4915 * swing(((555 * f) >> 8) + two)) >> 14;
+    const int32_t line = mid + u * LEAN + ((u * sway) >> 10) + ((wide_ * bend) >> 14), held = hold(y), age = age_[y];  // 256 to an LED
+    bool busy = age < OLD;
+    Pour was[3];
+    int32_t old = 0;
+    if (busy) was[0] = pour(y, held);
+    if (busy && age >= 1024) gone(was[0], age - 1024), busy = gone_ > 0;
+    const int32_t base = (int32_t)(base_ >> 4) + 4194304 + (held >> 1) - ((307 * (((held >> 6) * (line - 256 * PLACE)) >> 8)) >> 8) + ((zig_ * corner_[y]) >> 6) + tilt_ * u;
+    const int32_t soft = least(mag(tilt_ + ((zig_ * turn_[y]) >> 6)), 24576) >> 1, flat = flat_[y];  // how far a band comes on in half a row. Its sides are that soft, or they would go up and down in whole rows
+    int32_t at[W + 1], glow[W + 1], side = line;  // which band passes between one LED and the next, and how hard it pours there
+    if (busy) gone(was[0], age), side = line - 16384 + (root((uint32_t)root((uint32_t)(32768 - gone_) * 32768u) * 32768u) >> 1);  // so far the light still waits. From there on it runs
+    const int32_t stay = busy ? held - (((held >> 5) * gone_) >> 10) : held, pours = busy ? glow_ : 0;
+    for (int32_t x = 0, q = line, b = base; x <= W; x++, q -= 256, b -= RATE) {
+      const int32_t r = 2 * (16384 - clip(q, 0, 16384)), r2 = (r * r) >> 15;
+      int32_t open = stay;
+      glow[x] = pours;
+      if (busy && 256 * x - side >= 16) {  // it is as it was when it set off
+        const int32_t late = (256 * x - side) >> 4;
+        while (old < 2 && age_[old * H + y] < late) old++, was[old] = pour(old * H + y, held);
+        gone(was[old], most(0, age_[old * H + y] - late)), open = held - (((held >> 5) * gone_) >> 10), glow[x] = glow_;
+      }
+      at[x] = b - least(open, ((held >> 4) * ((r2 * r2) >> 15)) >> 11);
+    }
+    const int32_t start = at[0] + soft;
+    int32_t n = (start >> 16) & 1023, high = sum_[n] + ((much_[n] * least(start & 65535, long_[n])) >> 8);
+    for (int32_t x = 1; x <= W; x++) {
+      const int32_t to = at[x] - soft, by = at[x] + soft, i = (to >> 16) & 1023, m = much_[i], l = long_[i], light = sum_[i] + ((m * least(to & 65535, l)) >> 8);
+      const int32_t d = least(at[x - 1] - at[x], 262144), in = high - light + (n < i ? all : 0);
+      int32_t e = d <= 0 || in <= 0 ? 0 : (least(in, 262144) * (4096 * d / (d + 2 * soft))) >> 12, both = 256 * kind_[n], power = gain;
+      if (kind_[i] != kind_[n]) {  // two bands meet in this LED
+        const int32_t s = in <= 0 ? 0 : least(256, 256 * (sum_[i + 1] - light) / in);
+        both = kind_[i] ? s : 256 - s;
+      }
+      if (glow[x]) {
+        const bool out = 256 * x - side >= 16;
+        const int32_t g = out ? glow[x] : (218 * glow[x]) >> 8;  // where it waits the bands still show through
+        e += ((((d * flat) >> 8) - e) * g) >> 8, both += ((256 - both) * g) >> 8, power += (((gain * (out ? 768 : 205)) >> 8) * glow[x]) >> 8;
+      }
+      uint32_t c = 0;
+      if (e > 0) {
+        const int32_t v = (e * power) >> 13;
+        const uint32_t* const tone = tone_ + least(1023, v < 512 ? v : 512 + ((v - 512) >> 3));
+        if (!(both & 127)) c = tone[8 * both];  // one colour by itself
+        else {
+          const int32_t half = both < 128 ? 0 : 1024;
+          const uint32_t w = 2 * both - (half >> 2), p = tone[half], q = tone[half + 1024];
+          c = ((((p & 0xff00ff) * (256 - w) + (q & 0xff00ff) * w) >> 8) & 0xff00ff) | ((((p & 0xff00) * (256 - w) + (q & 0xff00) * w) >> 8) & 0xff00);
+        }
+      }
+      PFCanvas::setPixel(x - 1, y, (uint8_t)c, (uint8_t)(c >> 8), (uint8_t)(c >> 16));
+      n = (by >> 16) & 1023;
+      high = n == i ? sum_[i] + ((m * least(by & 65535, l)) >> 8) : sum_[n] + ((much_[n] * least(by & 65535, long_[n])) >> 8);
+    }
+  }
+  PFCanvas::present();
+}
+}  // namespace SlowLight

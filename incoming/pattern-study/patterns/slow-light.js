@@ -40,37 +40,38 @@ const GAIN = 576; // how bright a band is where it runs free, 64 to one
 const PLACE = 42, LEAN = 77, SWAY = 15; // where the line crosses the middle row, how far it leans, 256 to an LED for each row, and how much more and less in time
 const WIDE = [5120, 3072], FOLD = [6180, 3337]; // how far to either side the line bends with K2 half way up, 256 to an LED, and how much more at the top. And how much of a round it bends from a row to the next, 1048576 to one, and what each turn past the middle adds
 const CORNERS = [-8, 18, 44, 76, 102, 138], ZIG = 5120; // the rows where K3 folds the bands, and how far apart in time that sets two corners at the top, 1024 to a band
-const TILT = [6144, 6656]; // how much each row comes ahead of the one above at the bottom of K4, 65536 to a band, and what K4 takes off
-const POUR = 394, START = 358; // how long one piece takes to get away when the light is let go, and how long the first of it
+const TILT = [5120, 5120]; // how much each row comes ahead of the one above at the bottom of K4, 65536 to a band, and what K4 takes off
+const POUR = 310, START = 310; // how long one piece takes to get away when the light is let go, and how long the first of it
 const HEAL = 28521267; // over SLOW, how much of what is gone comes back in each 1024th of a second. A little slower than new light comes in, or it would run backwards past the line
-const DEEP = 29491, HAND = 60, OLD = 24576; // how much is let go, 32768 to all of it, how many rows to either side a tap reaches, and how long until all is as it was
+const DEEP = 29491, HAND = 60, CORE = 5, OLD = 24576; // how much is let go, 32768 to all of it, how many rows to either side a tap reaches, how many of them go in the frame of the tap, and how long until all is as it was
 const REST = 330, AGAIN = 512; // how soon after a tap the next one counts, and after how long a row lets go again
 const TAPS = 4, OWN = 2; // how many times the line can be giving way at once, by hand and by itself
 const SECOND = 35; // of a hundred bands, how many have the second colour. What pours out has it too
 const INK = [
   [[0, 0, 0, 0], [64, 48, 8, 44], [128, 160, 28, 112], [192, 255, 152, 192], [255, 255, 255, 255]],
+  [[0, 0, 0, 0], [64, 22, 22, 72], [128, 52, 64, 184], [192, 156, 180, 255], [255, 255, 255, 255]],
   [[0, 0, 0, 0], [64, 8, 44, 40], [128, 16, 124, 104], [192, 160, 240, 208], [255, 255, 255, 255]],
-]; // the first and the second: where each colour stands from dark to light, and the colour
+]; // the first colour, the one the two go through where they meet, and the second: where each stands from dark to light, and the colour. Mixed straight, pink and green come out grey
 
 export function setup(params) {
   const s = params.st = {
     k: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, clock: 51200, base: 0, wait: 1200, rest: 999, tap: 0, own: 0,
     slow: 0, gain: 0, wide: 0, fold: 0, zig: 0, tilt: 0, heal: 0,
-    wave: new Int16Array(257), tone: new Uint32Array(2048), sum: new Int32Array(1025), much: new Int32Array(1024), long: new Int32Array(1024), kind: new Uint8Array(1024),
-    corner: new Int32Array(H), flat: new Int32Array(H), late: new Int32Array(H),
+    wave: new Int16Array(257), tone: new Uint32Array(3072), sum: new Int32Array(1025), much: new Int32Array(1024), long: new Int32Array(1024), kind: new Uint8Array(1024),
+    corner: new Int32Array(H), turn: new Int32Array(H), flat: new Int32Array(H), late: new Int32Array(H),
     age: new Int32Array(3 * H).fill(OLD), from: new Int32Array(3 * H), to: new Int32Array(3 * H),
     row: new Int32Array(TAPS + OWN), far: new Int32Array(TAPS + OWN), pace: new Int32Array(TAPS + OWN), time: new Int32Array(TAPS + OWN).fill(OLD),
   };
   for (let i = 0; i <= 256; i++) { const b = i & 127, w = b * (128 - b), v = div(w * 65536, 20480 - w); s.wave[i] = i & 128 ? -v : v; } // round once in 256, from -16384 to 16384
-  for (let j = 0; j < 2; j++) for (let i = 0, a = 0; i < 1024; i++) {
+  for (let j = 0; j < 3; j++) for (let i = 0, a = 0; i < 1024; i++) {
     const x = i < 512 ? i : 512 + 8 * (i - 512), q = 512 + x + ((x * x) >> 10) + div(((x * x) >> 9) * x, 3072), y = 65535 - div(33553920, q), v = min(255, (root(y) * (57344 + (y >> 3))) >> 16); // the brighter it is the less more light adds, and it never comes to all white
     while (v > INK[j][a + 1][0]) a++;
     const c = INK[j][a], e = INK[j][a + 1];
     for (let z = 1; z < 4; z++) s.tone[1024 * j + i] |= (c[z] + div((e[z] - c[z]) * (v - c[0]), e[0] - c[0])) << (8 * z - 8);
   }
   for (let i = 0; i < 1024; i++) s.much[i] = deal(s, 100) < 8 ? 0 : 128 + deal(s, 129), s.long[i] = 19661 + deal(s, 26214), s.kind[i] = deal(s, 100) < SECOND ? 1 : 0, s.sum[i + 1] = s.sum[i] + ((s.much[i] * s.long[i]) >> 8); // how bright a band is, 256 to full, how long, 65536 to the next, and its colour. And all the light up to there
-  for (let y = 0; y < H; y++) s.flat[y] = 45 + deal(s, 90), s.late[y] = deal(s, 307); // what sets a row apart from the next: when it comes, how bright it pours and how late it lets go
-  for (let i = 0; i + 1 < CORNERS.length; i++) for (let y = max(0, CORNERS[i]); y < min(H, CORNERS[i + 1]); y++) { const f = div(1024 * (y - CORNERS[i]), CORNERS[i + 1] - CORNERS[i]) - 512; s.corner[y] = i & 1 ? -f : f; } // from -512 to 512 and back
+  for (let y = 0; y < H; y++) s.flat[y] = 72 + deal(s, 36), s.late[y] = deal(s, 48); // what sets a row apart from the next: when it comes, how bright it pours and how late it lets go
+  for (let i = 0; i + 1 < CORNERS.length; i++) for (let y = max(0, CORNERS[i]); y < min(H, CORNERS[i + 1]); y++) { const f = div(1024 * (y - CORNERS[i]), CORNERS[i + 1] - CORNERS[i]) - 512; s.corner[y] = i & 1 ? -f : f, s.turn[y] = div(i & 1 ? -1024 : 1024, CORNERS[i + 1] - CORNERS[i]); } // from -512 to 512 and back
   s.base = deal(s, 4096) << 20;
 }
 
@@ -95,8 +96,8 @@ function gone(s, i, age, full) { // how much of what a row held is gone, 32768 t
   const to = s.to[i], d = to - s.from[i], p = (d * (full >> 5)) >> 14, till = START + ((p * POUR) >> 12);
   if (age < till) {
     const w = 32768 - ((age * div(2097152, till)) >> 6);
-    left.gone = to - ((d * ((w * (13107 + ((19661 * w) >> 15))) >> 15)) >> 15);
-    left.glow = (((min(256, (5 * age) >> 1) * ((w * (52429 - ((19661 * w) >> 15))) >> 15)) >> 15) * min(4096, div(2 * p, 3))) >> 12;
+    left.gone = max(1, to - ((d * ((w * (13107 + ((19661 * w) >> 15))) >> 15)) >> 15)); // never quite nothing, or a row that has just been let go would be taken for one that is whole again
+    left.glow = (((min(256, 4 * age) * ((w * (52429 - ((19661 * w) >> 15))) >> 15)) >> 15) * min(4096, div(2 * p, 3))) >> 12;
   } else left.gone = max(0, to - (((age - till) * s.heal) >> 10)), left.glow = 0;
 }
 
@@ -119,7 +120,7 @@ function spread(s, t) { // the line gives way at one row first and then to eithe
     const was = s.time[z], now = s.time[z] = min(OLD, was + t);
     if (was >= 2048) continue;
     for (let y = max(0, s.row[z] - s.far[z] + 1), e = min(H, s.row[z] + s.far[z]); y < e; y++) {
-      const d = mag(y - s.row[z]), at = div(1024 * d, s.pace[z]) + div(s.late[y] * min(d, 10), 10), since = now - at;
+      const d = mag(y - s.row[z]), o = max(0, d - (z < TAPS ? CORE : 0)), at = div(1024 * o, s.pace[z]) + div(s.late[y] * min(o, 10), 10), since = now - at;
       if (since <= 0 || since > t || s.age[y] < AGAIN) continue;
       const q = 4096 - div(4096 * d, s.far[z]), to = (DEEP * ((((q * q) >> 12) * (12288 - 2 * q)) >> 12)) >> 12;
       gone(s, y, s.age[y] - since, hold(s, y));
@@ -161,7 +162,7 @@ export function draw(display, params) {
     const line = mid + u * LEAN + ((u * sway) >> 10) + ((s.wide * bend) >> 14), full = hold(s, y), age = s.age[y]; // 256 to an LED
     let busy = age < OLD;
     if (busy && age >= 1024) gone(s, y, age - 1024, full), busy = left.gone > 0;
-    const base = (s.base >>> 4) + 4194304 + (full >> 1) - ((307 * (((full >> 6) * (line - 256 * PLACE)) >> 8)) >> 8) + ((s.zig * s.corner[y]) >> 6) + s.tilt * u;
+    const base = (s.base >>> 4) + 4194304 + (full >> 1) - ((307 * (((full >> 6) * (line - 256 * PLACE)) >> 8)) >> 8) + ((s.zig * s.corner[y]) >> 6) + s.tilt * u, soft = min(mag(s.tilt + ((s.zig * s.turn[y]) >> 6)), 24576) >> 1; // how far a band comes on in half a row. Its sides are that soft, or they would go up and down in whole rows
     let last = 0, high = 0, n = 0, open = full, glow = 0, edge = line;
     if (busy) gone(s, y, age, full), open = full - (((full >> 5) * left.gone) >> 10), glow = left.glow, edge = line - 16384 + (root(root((32768 - left.gone) * 32768) * 32768) >> 1); // so far the light still waits. From there on it runs
     for (let x = 0; x <= W; x++) {
@@ -171,20 +172,21 @@ export function draw(display, params) {
         while (i < 2 * H && s.age[i] < late) i += H;
         gone(s, i, max(0, s.age[i] - late), full), open = full - (((full >> 5) * left.gone) >> 10), glow = left.glow;
       }
-      const at = base - x * RATE - min(open, ((full >> 4) * ((r2 * r2) >> 15)) >> 11), i = (at >> 16) & 1023, light = s.sum[i] + ((s.much[i] * min(at & 65535, s.long[i])) >> 8);
+      const at = base - x * RATE - min(open, ((full >> 4) * ((r2 * r2) >> 15)) >> 11), to = at - soft, i = (to >> 16) & 1023, light = s.sum[i] + ((s.much[i] * min(to & 65535, s.long[i])) >> 8);
       if (x) {
-        const d = last - at;
-        let e = d <= 0 ? 0 : high - light + (n < i ? all : 0), mix = 256 * s.kind[n], gain = s.gain;
-        if (s.kind[i] !== s.kind[n]) { const m = e > 0 ? min(256, div(256 * (s.sum[i + 1] - light), e)) : 0; mix = s.kind[i] ? m : 256 - m; } // two bands meet in this LED
+        const d = min(last - at, 262144);
+        let e = d <= 0 ? 0 : (min(high - light + (n < i ? all : 0), 262144) * div(4096 * d, d + 2 * soft)) >> 12, mix = 256 * s.kind[n], gain = s.gain;
+        if (s.kind[i] !== s.kind[n]) { const a = high - light + (n < i ? all : 0), m = a > 0 ? min(256, div(256 * (s.sum[i + 1] - light), a)) : 0; mix = s.kind[i] ? m : 256 - m; } // two bands meet in this LED
         if (glow) {
           const g = late > 0 ? glow : (218 * glow) >> 8; // where it waits the bands still show through
           e += ((((d * s.flat[y]) >> 8) - e) * g) >> 8, mix += ((256 - mix) * g) >> 8, gain += (gain * (late > 0 ? 768 : 205) >> 8) * glow >> 8;
         }
-        const v = (max(e, 0) * gain) >> 13, z = min(1023, v < 512 ? v : 512 + ((v - 512) >> 3)), a = s.tone[z], b = s.tone[1024 + z];
-        const blend = (h) => { const c = (a >> h) & 255; return c + (((((b >> h) & 255) - c) * mix) >> 8); };
+        const v = (max(e, 0) * gain) >> 13, z = min(1023, v < 512 ? v : 512 + ((v - 512) >> 3)), half = mix < 128 ? 0 : 1024, a = s.tone[half + z], b = s.tone[half + 1024 + z];
+        const blend = (h) => { const c = (a >> h) & 255; return c + (((((b >> h) & 255) - c) * (2 * mix - (half >> 2))) >> 8); };
         display.setPixel(x - 1, y, blend(0), blend(8), blend(16));
       }
-      last = at, high = light, n = i;
+      const by = at + soft;
+      last = at, n = (by >> 16) & 1023, high = s.sum[n] + ((s.much[n] * min(by & 65535, s.long[n])) >> 8);
     }
   }
 }
