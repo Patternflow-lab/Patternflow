@@ -13,10 +13,11 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. A beat of the rule is one look into a table for each LED, two running
-// sums and two products. A frame nobody touches does none of that and a beat does
-// it twice. A frame with K1 or K2 turning does it five times. The numbers are
-// bytes. Three sets of them, 24 KB, are statics, and the fourth lies in PSRAM and
-// is read once for a beat or a turned knob. With the tables the statics come to 30 KB.
+// sums and three products. A frame nobody touches does none of that, a beat does it
+// twice and a frame with K1 turning three times. The other knobs only change
+// which number an LED shows, and that is read from tables. The numbers are bytes.
+// Three sets of them, 24 KB, are statics, and the fourth lies in PSRAM and is read
+// once for a beat or a turn of K1. With the tables the statics come to 29 KB.
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"
@@ -25,7 +26,7 @@
 
 namespace PeriodTwo {
 const char* NAME = "Period Two";
-const char* const KNOB_LABELS[4] = {"Melt", "Reach", "Bend", "Clocks"};
+const char* const KNOB_LABELS[4] = {"Melt", "Zoom", "Bend", "Clocks"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
@@ -36,18 +37,21 @@ constexpr float FROM_[4] = {0.0f, 0.0f, 0.0f, -1.0f}, TO_[4] = {1.0f, 4.0f, 1.0f
 constexpr int32_t BEAT = 896;  // 1024 to a second
 constexpr int32_t HARD = 3830, MILD = 3600;  // the a of the rule at either end of K1, 2048 to one
 constexpr int32_t LOOSE = 120, TIGHT = 190;  // and how much of an LED's number comes from the others there, of 256
-constexpr int32_t ALONG[9] = {28, 26, 24, 20, 16, 21, 27, 34, 42}, DOWN[9] = {5, 7, 10, 16, 24, 31, 40, 51, 63};  // how many LEDs it listens to either way along the row and down the column, for each half turn of K2
-constexpr int32_t SWAY = 18, RIPPLE = 5, SWING = 20, LEAN = 32;  // how far K3 moves a column, and in the finer wave, and a row, and more than any column goes
+constexpr int32_t ALONG = 16, DOWN = 24;  // how many LEDs it listens to either way along the row and down the column
+constexpr int32_t SCALE[9] = {72, 96, 130, 182, 256, 330, 420, 530, 660};  // how far apart two LEDs next to each other look, for each half turn of K2, 256 to one
+constexpr int32_t SWAY = 18, RIPPLE = 5, SWING = 20, LEAN = 32;  // how far K3 moves a column, and in the finer wave, and a row, and more than any of them goes
+constexpr int32_t DEEP = H + 2 * LEAN, WIDE = W + 2 * LEAN;  // the panel and what K3 can bring in from beyond it
 constexpr int32_t SWEEP = 192, STILL = 24;  // how long the beat takes to run down the panel, 256 to a beat, and how far K4 turns from the middle before the first strip parts
-constexpr int32_t AHEAD = 5;  // beats the panel is ahead of the numbers that are kept
-constexpr int32_t INK[6][4] = {{0, 14, 46, 49}, {100, 31, 105, 93}, {150, 92, 148, 123}, {185, 215, 125, 109}, {230, 230, 175, 152}, {255, 245, 226, 209}};  // where each colour stands from low to high, and the colour
+constexpr int32_t AHEAD = 3;  // beats the panel is ahead of the numbers that are kept
+constexpr int32_t INK[6][4] = {{0, 14, 46, 49}, {100, 31, 105, 93}, {150, 92, 148, 123}, {166, 215, 125, 109}, {230, 230, 175, 152}, {255, 245, 226, 209}};  // where each colour stands from low to high, and the colour
 
-float meltK = 0.0f, reachK = 2.0f, bendK = 0.0f, clocksK = 0.06f;  // where the Lab opens them
+float meltK = 0.0f, zoomK = 2.0f, bendK = 0.0f, clocksK = 0.06f;  // where the Lab opens them
 
 static int8_t one_[N], two_[N], next_[N], rule_[256];
 static int8_t *base_ = nullptr, *cur_ = one_, *last_ = two_;
 static uint32_t tone_[256], seed_;
-static int32_t sum_[W], drop_[W], push_[H], late_[H + 2 * LEAN], clock_[H + W], when_[H + W], weft_[H], warp_[W], k_[4], did_[4], part_, beat_, wait_, rest_, pull_, near_, far_;
+static int16_t clock_[H + W], when_[H + W], drop_[W], push_[DEEP], row_[DEEP], down_[DEEP], col_[WIDE], side_[WIDE];
+static int32_t sum_[W], k_[4], did_[4], part_, beat_, wait_, owed_, rest_, pull_, near_, far_, scale_;
 static bool half_;
 
 static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -67,22 +71,28 @@ static int32_t wave(int32_t i, int32_t n) {  // round once in n, from -256 to 25
 }
 
 static void tune() {  // what the knobs stand for
-  const int32_t a = HARD - ((k_[0] * (HARD - MILD)) >> 8), at = least(7, k_[1] >> 7), t = k_[3] < 0 ? -k_[3] : k_[3];
+  const int32_t a = HARD - ((k_[0] * (HARD - MILD)) >> 8), z = ((k_[1] * 5) >> 8) * 256 / 5, at = least(7, z >> 7), t = k_[3] < 0 ? -k_[3] : k_[3];  // K2 goes in 20 steps. Without them a fine thread turned over in every frame of the way
   pull_ = LOOSE + ((k_[0] * (TIGHT - LOOSE)) >> 8);
   for (int32_t i = 0; i < 256; i++) {
     const int32_t x = i - 128;
     rule_[i] = (int8_t)most(-127, 127 - ((a * x * x / 127) >> 11));
   }
-  near_ = ALONG[at] + (((ALONG[at + 1] - ALONG[at]) * (k_[1] - 128 * at) + 64) >> 7), far_ = DOWN[at] + (((DOWN[at + 1] - DOWN[at]) * (k_[1] - 128 * at) + 64) >> 7);
-  near_ = most(3, near_ - ((3 * near_ * k_[0]) >> 10)), far_ += ((63 - far_) * k_[0]) >> 8;
-  for (int32_t i = 0; i < W; i++) drop_[i] = (k_[2] * (SWAY * wave(i + 9, 64) + RIPPLE * wave(i + 40, 32)) + 32768) >> 16;
-  for (int32_t i = 0; i < H; i++) push_[i] = (k_[2] * SWING * wave(i, 128) + 32768) >> 16;
-  for (int32_t i = 0; i < H; i++) weft_[i] = k_[3] < 0 && t > when_[i] ? clock_[i] : 0;
-  for (int32_t i = 0; i < W; i++) warp_[i] = k_[3] > 0 && t > when_[H + i] ? clock_[H + i] : 0;
+  near_ = ALONG - ((3 * ALONG * k_[0]) >> 10), far_ = DOWN + (((63 - DOWN) * k_[0]) >> 8);
+  scale_ = SCALE[at] + (((SCALE[at + 1] - SCALE[at]) * (z - 128 * at) + 64) >> 7);
+  for (int32_t i = 0; i < W; i++) drop_[i] = (int16_t)(LEAN - ((k_[2] * (SWAY * wave(i + 9, 64) + RIPPLE * wave(i + 40, 32)) + 32768) >> 16));
+  for (int32_t i = 0; i < DEEP; i++) {  // for a row of the panel, which row of numbers it shows, how late that is and how far it is pushed
+    const int32_t v = (64 + (((i - LEAN - 64) * scale_) >> 8)) & 127;
+    row_[i] = (int16_t)(v * W), down_[i] = (int16_t)(((SWEEP * i) >> 7) + (k_[3] < 0 && t > when_[v] ? clock_[v] : 0));
+    push_[i] = (int16_t)(LEAN - ((k_[2] * SWING * wave((i + 96) & 127, 128) + 32768) >> 16));
+  }
+  for (int32_t i = 0; i < WIDE; i++) {  // and the same for a column
+    const int32_t u = (32 + (((i - LEAN - 32) * scale_) >> 8)) & 63;
+    col_[i] = (int16_t)u, side_[i] = k_[3] > 0 && t > when_[H + u] ? clock_[H + u] : (int16_t)0;
+  }
 }
 
 static void step(const int8_t* from, int8_t* to) {  // one beat of the rule for every LED. The sums run along the row and down the columns, so a long stretch costs what a short one does
-  const int32_t near = near_, far = far_, pull = pull_, row = 65536 / (2 * near + 1), col = 65536 / (2 * far + 1);
+  const int32_t near = near_, far = far_, own = (256 - pull_) << 8, row = (pull_ << 7) / (2 * near + 1), col = (pull_ << 7) / (2 * far + 1);  // what each counts for, 65536 in all
   for (int32_t p = 0; p < N; p++) next_[p] = rule_[from[p] + 128];
   for (int32_t c = 0; c < W; c++) sum_[c] = 0;
   for (int32_t q = -far; q < far; q++) {
@@ -95,9 +105,9 @@ static void step(const int8_t* from, int8_t* to) {  // one beat of the rule for 
     int32_t u = 0;
     for (int32_t c = -near; c < near; c++) u += r[c & 63];
     for (int32_t c = 0; c < W; c++) {
-      const int32_t v = sum_[c] + into[c], t = r[c] * 256;
+      const int32_t v = sum_[c] + into[c];
       u += r[(c + near) & 63];
-      d[c] = (int8_t)((t + ((pull * (((u * row + v * col) >> 9) - t)) >> 8) + 128) >> 8);
+      d[c] = (int8_t)((r[c] * own + u * row + v * col + 32768) >> 16);
       sum_[c] = v - out[c], u -= r[(c - near) & 63];
     }
   }
@@ -110,13 +120,13 @@ static void ahead() {  // the last two beats again from the numbers kept, so tha
 }
 
 static void miss(bool big) {  // a patch takes one beat more than the rest
-  const int32_t soft = big ? 0 : pull_, kick = (k_[0] * 48) >> 8;
+  const int32_t soft = big ? 0 : pull_, kick = (k_[0] * 48) >> 8, seen = least(256, scale_);
   int32_t high = 0, x = 0, y = 0;
   for (int32_t p = 0; p < N; p++) high += base_[p] > 63;
   const bool more = 2 * high > N;
   const int32_t off = (more ? 2 * high - N : N - 2 * high) >> 6;
   for (int32_t i = 0; i < 8; i++) {
-    x = deal(W), y = deal(H);
+    x = 32 + (((deal(W) - 32) * seen) >> 8), y = 64 + (((deal(H) - 64) * seen) >> 8);
     if ((base_[y * W + x] > 63) == more) break;
   }
   int32_t w, h;
@@ -144,12 +154,12 @@ void setup() {
   }
   k_[0] = 0, k_[1] = 512, k_[2] = 0, k_[3] = 15;
   for (int32_t i = 0; i < 4; i++) did_[i] = 999999;
-  seed_ = esp_random(), part_ = 0, beat_ = 0, wait_ = 3, rest_ = 999, half_ = false, cur_ = one_, last_ = two_;
+  seed_ = esp_random(), part_ = 0, beat_ = 0, wait_ = 3, owed_ = 0, rest_ = 999, half_ = false, cur_ = one_, last_ = two_;
   for (int32_t p = 0; p < N; p++) base_[p] = (int8_t)(deal(255) - 127);
-  for (int32_t i = 0; i < H + 2 * LEAN; i++) late_[i] = (SWEEP * i) >> 7;
   for (int32_t i = 0, to = 0, n = 0, own = 0; i < H + W; i++) {  // rows and then columns, a few to a strip. Every other strip is a beat behind, give or take
     if (i == H || i >= to) to = i + (i < H ? 5 + deal(11) : 4 + deal(7)), n++, own = (n & 1) * 256 + deal(103);
-    clock_[i] = own, when_[i] = STILL + ((((n * 159) & 255) * 13) >> 4);
+    const int32_t q = (n * 159) & 255;
+    clock_[i] = (int16_t)own, when_[i] = (int16_t)(STILL + ((q * (q + 256) * 13) >> 13));
   }
   tune();
   for (int32_t i = 0; i < 24; i++) step(base_, base_);
@@ -160,12 +170,12 @@ void setup() {
 
 void update(float dt, const InputFrame& input) {
   if (!base_) return;
-  float* const knob[4] = {&meltK, &reachK, &bendK, &clocksK};
+  float* const knob[4] = {&meltK, &zoomK, &bendK, &clocksK};
   int32_t moved = 0;  // 1 for what only draw() reads, 2 for the rule
   for (int32_t i = 0; i < 4; i++) {
     PFParams::apply(input, i, knob[i], FROM_[i], TO_[i], (TO_[i] - FROM_[i]) / 48.0f);
     k_[i] = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), LOW_[i], HIGH_[i]);
-    if (k_[i] != did_[i]) did_[i] = k_[i], moved |= i > 1 ? 1 : 2;
+    if (k_[i] != did_[i]) did_[i] = k_[i], moved |= i ? 1 : 2;
   }
   if (moved) tune();
   part_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000) * 16;
@@ -176,13 +186,10 @@ void update(float dt, const InputFrame& input) {
     half_ = false;
     if (--wait_ <= 0) wait_ = 1 + deal(4), miss(false);
   }
-  const bool on = beat_ >= BEAT;
-  if (on) beat_ -= BEAT, half_ = true, step(base_, base_);
-  if (moved & 2) ahead();
-  else if (on) {
+  if (beat_ >= BEAT) {  // a beat that falls in with a turn of K1 leaves the rest of it for the next frame
     int8_t* const old = last_;
-    last_ = cur_, cur_ = old, step(last_, cur_);
-  }
+    beat_ -= BEAT, half_ = true, owed_ = moved & 2, step(base_, base_), last_ = cur_, cur_ = old, step(last_, cur_);
+  } else if ((moved | owed_) & 2) owed_ = 0, ahead();
 }
 
 void draw() {
@@ -190,8 +197,8 @@ void draw() {
   const int32_t now = 255 - beat_ * 256 / BEAT;
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   for (int32_t y = 0; y < H; y++) for (int32_t x = 0; x < W; x++) {
-    const int32_t down = y - drop_[x], v = down & 127, u = (x - push_[v]) & 63;
-    const uint32_t c = tone_[((late_[down + LEAN] + weft_[v] + warp_[u] + now) & 256 ? last_ : cur_)[v * W + u] + 128];
+    const int32_t j = y + drop_[x], i = x + push_[j];
+    const uint32_t c = tone_[((down_[j] + side_[i] + now) & 256 ? last_ : cur_)[row_[j] + col_[i]] + 128];
     PFCanvas::setPixel(x, y, (uint8_t)c, (uint8_t)(c >> 8), (uint8_t)(c >> 16));
   }
   PFCanvas::present();
