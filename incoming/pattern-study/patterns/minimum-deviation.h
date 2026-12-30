@@ -165,7 +165,7 @@ void draw() {
     uint8_t* const bin = (glint ? (i & 16) != 0 : (i >> 3) % 7 >= hue) ? red : blue;
     const int32_t tau = lean + ((((int32_t)(a >> 24) + (int32_t)((a >> 16) & 255) - 255) * loose) >> 5), st = sin_(tau), ct = cos_(tau);
     const int32_t x0 = (-hc * cp) >> 14, y = (hc * sp) >> 14, x = (x0 * ct + hs * st) >> 14, z = (x0 * st - hs * ct) >> 14, far = size(z);  // the light as the rods have it
-    const int32_t flat = most(256, sq_[(16384 - ((z * z) >> 14)) >> 5]), xh = x * 16384 / flat, yh = y * 16384 / flat;  // the part of it that goes across them, and which way
+    const int32_t flat = most(256, sq_[(16384 - ((z * z) >> 14)) >> 5]), xh = clip(x * 16384 / flat, -16384, 16384), yh = clip(y * 16384 / flat, -16384, 16384);  // the part of it that goes across them, and which way
     const int32_t u0 = (cp * hs) >> 14, u1 = (ct * u0 + st * hc) >> 14, u2 = (-sp * hs) >> 14, u3 = (st * u0 - ct * hc) >> 14, v1 = (ct * sp) >> 14, v3 = (st * sp) >> 14;
     const int32_t ax = (u1 * s0 + v1 * c0) >> 14, ay = (u2 * s0 + cp * c0) >> 14, az = (u3 * s0 + v3 * c0) >> 14, bx = (u1 * c0 - v1 * s0) >> 14, by = (u2 * c0 - cp * s0) >> 14, bz = (u3 * c0 - v3 * s0) >> 14;
     const int32_t a1 = -(ax * xh + ay * yh) >> 14, a2 = (ax * yh - ay * xh) >> 14, b1 = -(bx * xh + by * yh) >> 14, b2 = (bx * yh - by * xh) >> 14;  // the panel as that has it
