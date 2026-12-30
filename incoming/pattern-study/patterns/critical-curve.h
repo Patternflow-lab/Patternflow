@@ -39,22 +39,22 @@ constexpr int32_t MASS[3] = {820, 520, 300}, CORE = 8;  // how much each bends t
 constexpr int32_t NEAR = 160, HOLD[2] = {9000, 3200};  // how close two get before the pull gives way, LEDs squared, and what draws them back to the middle, 65536 to an LED a second squared for each LED away
 constexpr int32_t KEEP = 250;  // how fast they go all told, the squares of their speeds added up
 constexpr int32_t START[3][4] = {{-13, -26, 5, 8}, {15, 24, -5, -7}, {-3, 46, 7, -5}};  // where they are when it opens, from the middle, and where they are going, LEDs and LEDs a second
-constexpr int32_t KICK[2] = {18, 24}, FAST = 30 * 65536;  // LEDs a second a tap gives them, and the most they get from it
-constexpr int32_t PITCH = 13, CELL = 16384;  // LEDs from one lamp to the next, and the same in parts
+constexpr int32_t KICK[2] = {38, 52}, PUSH = 16;  // LEDs a second a tap gives them, and how many steps it takes to
+constexpr int32_t PITCH = 18, CELL = 16384;  // LEDs from one lamp to the next, and the same in parts
 constexpr int32_t TURN[2] = {3664, 1832}, ALONG[2] = {2546, 3208};  // how the rows of lamps lie, and which way K3 draws them out: cosine and sine, 4096 to one
 constexpr int32_t DRIFT[2] = {4600, 1500};  // how fast the lamps go by, CELL to the next one, a second
-constexpr int32_t ROUND[2] = {1250, 1050}, HEAVY[3] = {1300, 4096, 5800};  // how far round from straight in the light is bent with K1 half way, and how much further either way it goes, half a turn being 4096. How heavy the three are with K2 down, half way and up, 4096 to one
-constexpr int32_t LIT[2] = {360, 1300}, DIM = 160, SOFT = 300, RIM = 800, HOLE = -160;  // how bright a lamp is where it looks smallest and where it looks largest, 1024 to all it has, and what K2 adds. How soft its side is at the least, and how much darker its rim is than its middle
+constexpr int32_t ROUND[3] = {1800, 1560, 260}, HEAVY[3] = {1300, 3500, 5400};  // how far round from straight in the light is bent with K1 half way, how much further a full turn of K1 takes it, and how much bigger its steps get on the way up, half a turn being 4096. How heavy the three are with K2 down, half way and up, 4096 to one
+constexpr int32_t LIT[2] = {400, 1300}, DIM = 160, SOFT = 300, RIM = 800, HOLE = -160;  // how bright a lamp is where it looks smallest and where it looks largest, 1024 to all it has, and what K2 adds. How soft its side is at the least, and how much darker its rim is than its middle
 constexpr int32_t FINE[4] = {5500, 5, 450, 2};  // from where on lamps are too small to tell apart, parts of a cell to an LED over all, and how fast they go out from there. The same for the sparks between two of the three, which would be gone in a few frames
 constexpr int32_t INK[2][5][4] = {  // how a lamp heats up, 255 to all it has: seen the right way round, and mirrored
   {{0, 0, 0, 0}, {52, 0, 18, 140}, {120, 10, 62, 240}, {190, 90, 190, 255}, {255, 255, 240, 205}},
-  {{0, 0, 0, 0}, {52, 90, 0, 85}, {120, 185, 0, 150}, {190, 255, 120, 100}, {255, 255, 246, 220}},
+  {{0, 0, 0, 0}, {52, 70, 48, 0}, {120, 160, 110, 10}, {190, 250, 172, 76}, {255, 255, 246, 220}},
 };
 
 float twistK = 0.0f, weightK = 2.0f, stretchK = 0.0f, openK = 0.06f;  // where the Lab opens them
 
 static uint32_t tone_[2050], seed_, gu_, gv_;
-static int32_t k_[4], on_, part_, left_, rest_;
+static int32_t k_[4], on_, part_, left_, rest_, push_, px_[N], py_[N];
 static int32_t x_[N], y_[N], vx_[N], vy_[N], mass_[N];  // 65536 to an LED
 static int32_t m_[4], sn_, cs_, inv_, area_, less_, dim_, hole_, rim_;
 static int16_t glow_[257];
@@ -87,7 +87,7 @@ static inline int32_t cell(int32_t h, int32_t one) { return ((h >> 12) * one) >>
 
 static void tune() {
   const int32_t a = k_[0] >> 4, b = k_[1] >> 5, c = k_[2] >> 4, o = most(0, ((k_[3] >> 4) * 4096 - 246 * 4096) / 3850), d = soon(o);  // 4096 to one, and b 8192
-  const int32_t w = ROUND[0] + ((a * ROUND[1]) >> 12), weight = b < 4096 ? HEAVY[0] + (((HEAVY[1] - HEAVY[0]) * b) >> 12) : HEAVY[1] + (((HEAVY[2] - HEAVY[1]) * (b - 4096)) >> 12);
+  const int32_t w = ROUND[0] + ((a * (ROUND[1] + ((ROUND[2] * a) >> 12))) >> 12), weight = b < 4096 ? HEAVY[0] + (((HEAVY[1] - HEAVY[0]) * b) >> 12) : HEAVY[1] + (((HEAVY[2] - HEAVY[1]) * (b - 4096)) >> 12);
   for (int32_t i = 0; i < N; i++) mass_[i] = (MASS[i] * weight) >> 12;
   sn_ = sine(w), cs_ = w < 2048 ? sine(w + 2048) : -sine(w - 2048);  // which way the light is bent
   const int32_t wide = 4096 - ((2100 * o) >> 12), thin = 4096 - ((3890 * ((soon(c) + c) >> 1)) >> 12), one = CELL * 4 * wide / (PITCH * 4096);  // how close the lamps are, and how close along the line K3 draws, 4096 to one
@@ -95,12 +95,13 @@ static void tune() {
   m_[0] = cell(lx * cs + q * sn, one), m_[1] = cell(ly * cs - p * sn, one), m_[2] = cell(lx * sn - q * cs, one), m_[3] = cell(ly * sn + p * cs, one);
   const int32_t drawn = (900 * c) >> 12, r = 4424 + drawn + (((3768 - drawn) * d) >> 12);  // how large a lamp is, CELL to the next one
   inv_ = 1073741824 / ((r * r) >> 6), hole_ = HOLE + ((900 * d) >> 12), rim_ = RIM - ((620 * d) >> 12);
-  area_ = most(1, (((1550 * thin) >> 12) * ((wide * wide) >> 12)) >> 12), less_ = 1048576 / area_, dim_ = (DIM * ((most(0, b - 4096) * (4096 - ((2458 * d) >> 12))) >> 12)) >> 12;  // how much of a cell an LED has where nothing is bent, 64 to it
+  area_ = most(1, (((808 * thin) >> 12) * ((wide * wide) >> 12)) >> 12), less_ = 1048576 / area_, dim_ = (DIM * ((most(0, b - 4096) * (4096 - ((2458 * d) >> 12))) >> 12)) >> 12;  // how much of a cell an LED has where nothing is bent, 64 to it
 }
 
 static void step() {
   int32_t all = 0;
   for (int32_t i = 0; i < N; i++) {
+    if (push_) vx_[i] += px_[i], vy_[i] += py_[i];
     int32_t ax = (((32 << 4) - (x_[i] >> 12)) * HOLD[0]) >> 4, ay = (((64 << 4) - (y_[i] >> 12)) * HOLD[1]) >> 4;
     for (int32_t j = 0; j < N; j++) if (j != i) {
       const int32_t dx = (x_[j] - x_[i]) >> 12, dy = (y_[j] - y_[i]) >> 12, r2 = ((dx * dx + dy * dy) >> 8) + NEAR, f = PULL[j] * 65536 / r2, r = root((uint32_t)r2 << 8);
@@ -110,13 +111,14 @@ static void step() {
     const int32_t vx = vx_[i] >> 12, vy = vy_[i] >> 12;
     all += (vx * vx + vy * vy) >> 8;
   }
-  const int32_t slow = clip(KEEP - all - 12 * most(0, all - 600), -8192, 256);  // they lose and gain a little so they never stop and never fly off, and what a tap gave them is soon gone
+  const int32_t slow = clip(KEEP - all - (push_ ? 0 : 30) * most(0, all - (rest_ < 700 ? 200 : 600)), -24576, 256);  // they lose and gain a little so they never stop and never fly off, and what a tap gave them is soon gone
   for (int32_t i = 0; i < N; i++) vx_[i] += ((vx_[i] >> 10) * slow) >> 9, vy_[i] += ((vy_[i] >> 10) * slow) >> 9, x_[i] += vx_[i] >> 7, y_[i] += vy_[i] >> 7;
+  if (push_) push_--;
 }
 
 void setup() {
   seed_ = esp_random();
-  on_ = part_ = left_ = 0, rest_ = 999;
+  on_ = part_ = left_ = push_ = 0, rest_ = 999;
   for (int32_t i = 0; i < 4; i++) k_[i] = 0;
   for (int32_t o = 0; o < 2; o++) for (int32_t i = 0, a = 0; i <= 1024; i++) {
     const int32_t v = least(255, i >> 2);
@@ -157,9 +159,10 @@ void update(float dt, const InputFrame& input) {
     int32_t cx = 0, cy = 0;
     for (int32_t i = 0; i < N; i++) cx += x_[i] / N, cy += y_[i] / N;
     for (int32_t i = 0; i < N; i++) {
-      const int32_t dx = (x_[i] - cx) >> 12, dy = (y_[i] - cy) >> 12, r = root((uint32_t)(dx * dx + dy * dy)) + 16;
-      vx_[i] = clip(vx_[i] + dx * 4096 * KICK[0] / r * 16, -FAST, FAST), vy_[i] = clip(vy_[i] + dy * 4096 * KICK[1] / r * 16, -FAST, FAST);
+      const int32_t dx = (x_[i] - cx) >> 12, dy = (y_[i] - cy) >> 12, r = (root((uint32_t)(dx * dx + dy * dy)) + 16) * PUSH;
+      px_[i] = dx * 4096 * KICK[0] / r * 16, py_[i] = dy * 4096 * KICK[1] / r * 16;
     }
+    push_ = PUSH;
   }
   for (left_ += t; left_ >= STEP; left_ -= STEP) step();
 }
