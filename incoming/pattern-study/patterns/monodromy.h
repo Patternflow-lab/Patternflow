@@ -35,8 +35,9 @@ constexpr float FROM_[4] = {0.0f, 0.0f, 0.0f, -1.0f}, TO_[4] = {1.0f, 4.0f, 1.0f
 constexpr int32_t FAR_ = 2047;  // the furthest an LED is from a point, 8 to an LED
 constexpr int32_t HOME[3][5] = {{22, 36, 18, 28, 1}, {42, 92, 18, 28, 1}, {78, 62, 14, 50, -1}};  // the three points: where each has its middle, how far it goes to the side and up and down, and which way the light climbs round it
 constexpr int32_t PACE[3][2] = {{83, 67}, {59, 73}, {61, 47}};  // how fast, 65536 to a round for each 1024th of a second
-constexpr int32_t DRIFT = 210, KICK = 7000, MORE = 5000, STOP = 13;  // how fast the edges go round, 4096 to a turn, what a swing adds, and how it dies away
-constexpr int32_t TEARS = 2, OPEN = 5600;  // how many tears there can be, and how long one is open
+constexpr int32_t DRIFT = 210, KICK = 2800, MORE = 2000, EASE = 256, STOP = 640;  // how fast the edges go round, 4096 to a turn, what a swing adds, how long it takes to gather and how long to die away
+constexpr int32_t TEARS = 4, OPEN = 5600, REST = 350, SHUT = 680;  // how many tears there can be, how long one is open, how soon after a tap the next one counts, and how long a tear sent away takes to close
+constexpr int32_t GLIDE = 150;  // how long the picture takes from one step of a knob to the next, 1024 to a second. It sets off in the frame the knob moves
 constexpr int32_t DARK[5] = {3800, 1500, 330, 130, 44};  // how much more often an LED is dark than light, at each whole turn of K2, 256 to one
 constexpr int32_t LOOSE[5] = {30, 72, 108, 100, 90};  // and how far the mesh lifts or lowers an LED, of 256
 constexpr int32_t FIRST = 144, FLAT = 330, UP = 460, TILT = 24;  // how much of a turn, 4096 to one, an LED adds to the one above it when it is combed flat, to the one beside it when it is combed upright, and the other way in both. FIRST is how far it is combed where K4 stands at nothing
@@ -44,12 +45,12 @@ constexpr int32_t INK[6][4] = {{0, 25, 15, 9}, {50, 63, 39, 22}, {110, 116, 68, 
 
 float fallK = 0.0f, shareK = 2.0f, splitK = 0.0f, combK = 0.06f;  // where the Lab opens them
 
-struct Tear { int32_t x, y, a, r, left; };
+struct Tear { int32_t x, y, a, r, age, slow, left, held, shut; };
 constexpr int32_t MOST = 3 + 2 * TEARS;
 static Tear tear_[TEARS];
 static uint8_t key_[N], curve_[1025];
 static uint32_t tone_[256], show_[256], seed_;
-static int32_t share_[FAR_ + 1], size_[256], k_[4], did_[4], way_[6], px_[MOST], py_[MOST], sign_[MOST], many_, part_, turn_, speed_, wait_, n_, rest_, last_, at_, up_, down_, top_, stray_, falls_, mesh_[64];
+static int32_t share_[FAR_ + 1], size_[256], k_[4], now_[4], to_[4], left_[4], way_[6], px_[MOST], py_[MOST], sign_[MOST], many_, part_, turn_, speed_, push_, wait_, n_, rest_, last_, up_, down_, top_, stray_, falls_, mesh_[64];
 static int16_t angle_[1025], wave_[256], across_[W], along_[H];
 
 static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -89,16 +90,28 @@ static void place(int32_t t) {  // where the points are
     px_[i] = 8 * h[0] + ((h[2] * swing(way_[2 * i] >> 8)) >> 7), py_[i] = 8 * h[1] + ((h[3] * swing(way_[2 * i + 1] >> 8)) >> 7), sign_[i] = h[4];
   }
   many_ = 3;
-  for (const Tear& w : tear_) if (w.left > 0) {
-    const int32_t u = 1024 * (OPEN - w.left) / OPEN, r = (w.r * (1024 - ((u * u * 3) >> 12))) >> 10, a = w.a + u * 8, c = (r * swing(a + 16384)) >> 7, d = (r * swing(a)) >> 7;
-    for (int32_t z = 1; z > -2; z -= 2) px_[many_] = w.x + z * c, py_[many_] = w.y + z * d, sign_[many_++] = z;
+  for (const Tear& w : tear_) if (w.left > 0) {  // it opens from nothing and closes to nothing
+    const int32_t g = 512 * most(0, w.slow - w.age) / w.slow, u = least(1024, w.left >> 1), z = (u * u * (3072 - 2 * u)) >> 20;
+    const int32_t r = (((w.r * (1024 - ((g * g) >> 8))) >> 10) * (z * w.held / SHUT)) >> 10, a = w.a + ((w.age * 3) >> 1), c = (r * swing(a + 16384)) >> 13, d = (r * swing(a)) >> 13;
+    for (int32_t i = 1; i > -2; i -= 2) px_[many_] = w.x + i * c, py_[many_] = w.y + i * d, sign_[many_++] = i;
   }
 }
 
-static void tear(int32_t r) {  // the next one opens across from the last
-  Tear& w = tear_[at_];
-  at_ = (at_ + 1) % TEARS, last_ = (last_ + 52 + deal(25)) & 127;
-  w.x = 8 * (14 + deal(37)), w.y = 8 * (12 + last_ * 104 / 128), w.a = deal(65536), w.r = r + deal(9), w.left = OPEN;
+static void tear(int32_t r, int32_t slow) {  // the next one opens across from the last. Two stay open, and a third sends the oldest away
+  Tear *w = nullptr, *old = nullptr;
+  int32_t open = 0;
+  for (Tear& o : tear_) {
+    if (o.left <= 0) {
+      if (!w) w = &o;
+    } else if (!o.shut) {
+      open++;
+      if (!old || o.age > old->age) old = &o;
+    }
+  }
+  if (!w) return;
+  if (open > 1) old->shut = 1;
+  last_ = (last_ + 52 + deal(25)) & 127;
+  w->x = 8 * (14 + deal(37)), w->y = 8 * (12 + last_ * 104 / 128), w->a = deal(65536), w->r = 64 * (r + deal(9)), w->age = 0, w->slow = slow, w->left = OPEN, w->held = SHUT, w->shut = 0;
 }
 
 void setup() {
@@ -119,9 +132,9 @@ void setup() {
     mesh_[i] = 64 * ((z & 1) << 5 | (y & 1) << 4 | (z & 2) << 2 | (y & 2) << 1 | (z & 4) >> 1 | y >> 2) + 32;
   }
   k_[0] = 0, k_[1] = 512, k_[2] = 0, k_[3] = 15;
-  for (int32_t i = 0; i < 4; i++) did_[i] = 999999;
-  seed_ = esp_random(), part_ = 0, speed_ = 0, wait_ = 1500, n_ = 0, rest_ = 999, last_ = 0, at_ = 0;
-  for (Tear& w : tear_) w = {0, 0, 0, 0, 0};
+  for (int32_t i = 0; i < 4; i++) now_[i] = left_[i] = 0, to_[i] = 999999;
+  seed_ = esp_random(), part_ = 0, speed_ = 0, push_ = 0, wait_ = 1500, n_ = 0, rest_ = 999, last_ = 0;
+  for (Tear& w : tear_) w = {0, 0, 0, 0, 0, 1, 0, 0, 0};
   for (int32_t i = 0; i < 6; i++) way_[i] = deal(65536) << 8;
   turn_ = deal(4096) << 10;
   place(0);
@@ -130,26 +143,39 @@ void setup() {
 
 void update(float dt, const InputFrame& input) {
   float* const knob[4] = {&fallK, &shareK, &splitK, &combK};
-  bool moved = false;
-  for (int32_t i = 0; i < 4; i++) {
-    PFParams::apply(input, i, knob[i], FROM_[i], TO_[i], (TO_[i] - FROM_[i]) / 48.0f);
-    k_[i] = clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), LOW_[i], HIGH_[i]);
-    if (k_[i] != did_[i]) did_[i] = k_[i], moved = true;
-  }
-  if (moved) tune();
   part_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000) * 16;
   const int32_t t = part_ / 15625;  // 1024 to a second, however long the frames are
   part_ -= t * 15625, rest_ = least(999, rest_ + t), wait_ -= t;
-  for (Tear& w : tear_) w.left = most(0, w.left - t);
+  bool moved = false;
+  for (int32_t i = 0; i < 4; i++) {
+    PFParams::apply(input, i, knob[i], FROM_[i], TO_[i], (TO_[i] - FROM_[i]) / 48.0f);
+    const int32_t v = 16 * clip(PFMath::ifloor(*knob[i] * 256.0f + 0.5f), LOW_[i], HIGH_[i]);
+    if (to_[i] == 999999) now_[i] = v, moved = true;  // as the knobs stand when it starts
+    if (v != to_[i]) to_[i] = v, left_[i] = GLIDE;
+    if (now_[i] != v) {
+      const int32_t u = least(t, left_[i]);
+      now_[i] += (v - now_[i]) * u / left_[i], left_[i] -= u, moved = true;
+    }
+    k_[i] = now_[i] >> 4;
+  }
+  if (moved) tune();
+  int32_t busy = 0;
+  for (Tear& w : tear_) if (w.left > 0) {
+    w.age += t, w.left -= t;
+    if (w.shut && (w.held -= t) <= 0) w.left = 0;
+    if (w.left > 0) busy++;
+  }
   if (wait_ <= 0) {
     wait_ = 1400 + deal(2300);
     if (++n_ % 3) {
       const int32_t way = deal(2) ? 1 : -1;
-      speed_ += way * (KICK + deal(MORE));
-    } else tear(17);
+      push_ += way * (KICK + deal(MORE));
+    } else if (busy < 2) tear(17, 2000);
   }
-  if (input.btnPressed[2] && rest_ > 350) rest_ = 0, tear(26);
-  turn_ = (turn_ + (DRIFT + speed_) * t * 256 / falls_) & 4194303, speed_ -= speed_ * t / 256;
+  if (input.btnPressed[2] && rest_ > REST) rest_ = 0, tear(26, 700 + 2 * (falls_ - 256));
+  const int32_t push = push_ * t / EASE;
+  push_ -= push, speed_ += push - speed_ * t / STOP;
+  turn_ = (turn_ + (DRIFT + speed_) * t * 256 / falls_) & 4194303;
   place(t);
 }
 

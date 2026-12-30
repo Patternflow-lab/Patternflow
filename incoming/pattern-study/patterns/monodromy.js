@@ -16,7 +16,7 @@
 // Knob 2: how much of the panel is lit, from a thin blade along each edge to a flood with only a slit of the floor left in it
 // Knob 3: splits the fall. One edge from a point becomes two, then three, then four, spread round it like a fan, and the light climbs between each and the next
 // Knob 4: combs the light. The Lab opens it combed a little flat. Up, there is more and more of it, in wide steps one above the other. Down, the comb lets go until there are only the three points, and then the light stands upright
-// Tap K3 and the light tears in that same frame: two new points, one turning each way, with an edge between them. They drift together again and the tear closes. It also happens by itself now and then
+// Tap K3 and the light begins to tear in that same frame. Two new points come out of one place, one turning each way, and an edge grows between them. A few seconds later they draw together again and the edge is gone. It also happens by itself now and then, more slowly
 const W = 64, H = 128, N = W * H;
 const { max, min } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -26,8 +26,9 @@ const LOW = [0, 0, 0, -256], HIGH = [256, 1024, 256, 256]; // the ends of the fo
 const FAR = 2047; // the furthest an LED is from a point, 8 to an LED
 const HOME = [[22, 36, 18, 28, 1], [42, 92, 18, 28, 1], [78, 62, 14, 50, -1]]; // the three points: where each has its middle, how far it goes to the side and up and down, and which way the light climbs round it
 const PACE = [[83, 67], [59, 73], [61, 47]]; // how fast, 65536 to a round for each 1024th of a second
-const DRIFT = 210, KICK = 7000, MORE = 5000, STOP = 13; // how fast the edges go round, 4096 to a turn, what a swing adds, and how it dies away
-const TEARS = 2, OPEN = 5600; // how many tears there can be, and how long one is open
+const DRIFT = 210, KICK = 2800, MORE = 2000, EASE = 256, STOP = 640; // how fast the edges go round, 4096 to a turn, what a swing adds, how long it takes to gather and how long to die away
+const TEARS = 4, OPEN = 5600, REST = 350, SHUT = 680; // how many tears there can be, how long one is open, how soon after a tap the next one counts, and how long a tear sent away takes to close
+const GLIDE = 150; // how long the picture takes from one step of a knob to the next, 1024 to a second. It sets off in the frame the knob moves
 const DARK = [3800, 1500, 330, 130, 44]; // how much more often an LED is dark than light, at each whole turn of K2, 256 to one
 const LOOSE = [30, 72, 108, 100, 90]; // and how far the mesh lifts or lowers an LED, of 256
 const FIRST = 144, FLAT = 330, UP = 460, TILT = 24; // how much of a turn, 4096 to one, an LED adds to the one above it when it is combed flat, to the one beside it when it is combed upright, and the other way in both. FIRST is how far it is combed where K4 stands at nothing
@@ -35,9 +36,9 @@ const INK = [[0, 25, 15, 9], [50, 63, 39, 22], [110, 116, 68, 56], [170, 184, 10
 
 export function setup(params) {
   const s = params.st = {
-    k: Int32Array.of(0, 512, 0, 15), did: new Int32Array(4).fill(999999), seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, turn: 0, speed: 0, wait: 1500, n: 0, rest: 999, last: 0, at: 0,
+    k: Int32Array.of(0, 512, 0, 15), now: new Int32Array(4), to: new Int32Array(4).fill(999999), left: new Int32Array(4), seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, turn: 0, speed: 0, push: 0, wait: 1500, n: 0, rest: 999, last: 0,
     way: new Int32Array(6), px: new Int32Array(3 + 2 * TEARS), py: new Int32Array(3 + 2 * TEARS), sign: new Int32Array(3 + 2 * TEARS), many: 3, up: 0, down: 0, top: 4096, stray: 0, falls: 256,
-    tear: Array.from({ length: TEARS }, () => ({ x: 0, y: 0, a: 0, r: 0, left: 0 })),
+    tear: Array.from({ length: TEARS }, () => ({ x: 0, y: 0, a: 0, r: 0, age: 0, slow: 1, left: 0, held: 0, shut: 0 })),
     mesh: new Int32Array(64), key: new Uint8Array(N), size: new Int32Array(256), curve: new Uint8Array(1025), tone: new Uint32Array(256), show: new Uint32Array(256),
     angle: new Int16Array(1025), share: new Int32Array(FAR + 1), wave: new Int16Array(256), across: new Int32Array(W), along: new Int32Array(H),
   };
@@ -81,31 +82,51 @@ function place(s, t) { // where the points are
     s.px[i] = 8 * h[0] + ((h[2] * swing(s, s.way[2 * i] >> 8)) >> 7), s.py[i] = 8 * h[1] + ((h[3] * swing(s, s.way[2 * i + 1] >> 8)) >> 7), s.sign[i] = h[4];
   }
   s.many = 3;
-  for (const w of s.tear) if (w.left > 0) {
-    const u = div(1024 * (OPEN - w.left), OPEN), r = (w.r * (1024 - (u * u * 3 >> 12))) >> 10, a = w.a + u * 8, c = (r * swing(s, a + 16384)) >> 7, d = (r * swing(s, a)) >> 7;
-    for (let z = 1; z > -2; z -= 2) s.px[s.many] = w.x + z * c, s.py[s.many] = w.y + z * d, s.sign[s.many++] = z;
+  for (const w of s.tear) if (w.left > 0) { // it opens from nothing and closes to nothing
+    const g = div(512 * max(0, w.slow - w.age), w.slow), u = min(1024, w.left >> 1), z = (u * u * (3072 - 2 * u)) >> 20;
+    const r = (((w.r * (1024 - (g * g >> 8))) >> 10) * div(z * w.held, SHUT)) >> 10, a = w.a + (w.age * 3 >> 1), c = (r * swing(s, a + 16384)) >> 13, d = (r * swing(s, a)) >> 13;
+    for (let i = 1; i > -2; i -= 2) s.px[s.many] = w.x + i * c, s.py[s.many] = w.y + i * d, s.sign[s.many++] = i;
   }
 }
 
-function tear(s, r) { // the next one opens across from the last
-  const w = s.tear[s.at];
-  s.at = (s.at + 1) % TEARS, s.last = (s.last + 52 + deal(s, 25)) & 127;
-  w.x = 8 * (14 + deal(s, 37)), w.y = 8 * (12 + div(s.last * 104, 128)), w.a = deal(s, 65536), w.r = r + deal(s, 9), w.left = OPEN;
+function tear(s, r, slow) { // the next one opens across from the last. Two stay open, and a third sends the oldest away
+  let w = null, old = null, open = 0;
+  for (const o of s.tear) {
+    if (o.left <= 0) w = w || o;
+    else if (!o.shut) { open++; if (!old || o.age > old.age) old = o; }
+  }
+  if (!w) return;
+  if (open > 1) old.shut = 1;
+  s.last = (s.last + 52 + deal(s, 25)) & 127;
+  w.x = 8 * (14 + deal(s, 37)), w.y = 8 * (12 + div(s.last * 104, 128)), w.a = deal(s, 65536), w.r = 64 * (r + deal(s, 9)), w.age = 0, w.slow = slow, w.left = OPEN, w.held = SHUT, w.shut = 0;
 }
 
 export function update(dt, input, params) {
   if (!params.st) setup(params);
-  const s = params.st, { k, did } = s, knobs = (input && input.knobValues) || [0, 2, 0, 0.06];
-  let moved = false;
-  for (let i = 0; i < 4; i++) { k[i] = clip(Math.floor(knobs[i] * 256 + 0.5), LOW[i], HIGH[i]); if (k[i] !== did[i]) did[i] = k[i], moved = true; }
-  if (moved) tune(s);
+  const s = params.st, { k, now, to, left } = s, knobs = (input && input.knobValues) || [0, 2, 0, 0.06];
   s.part += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000) * 16;
   const t = div(s.part, 15625); // 1024 to a second, however long the frames are
   s.part -= t * 15625, s.rest = min(999, s.rest + t), s.wait -= t;
-  for (const w of s.tear) w.left = max(0, w.left - t);
-  if (s.wait <= 0) { s.wait = 1400 + deal(s, 2300); if (++s.n % 3) s.speed += (deal(s, 2) ? 1 : -1) * (KICK + deal(s, MORE)); else tear(s, 17); }
-  if (input && input.btnPressed && input.btnPressed[2] && s.rest > 350) s.rest = 0, tear(s, 26);
-  s.turn = (s.turn + div((DRIFT + s.speed) * t * 256, s.falls)) & 4194303, s.speed -= div(s.speed * t, 1024 / 4 * STOP / 13);
+  let moved = false;
+  for (let i = 0; i < 4; i++) {
+    const v = 16 * clip(Math.floor(knobs[i] * 256 + 0.5), LOW[i], HIGH[i]);
+    if (to[i] === 999999) now[i] = v, moved = true; // as the knobs stand when it starts
+    if (v !== to[i]) to[i] = v, left[i] = GLIDE;
+    if (now[i] !== v) { const u = min(t, left[i]); now[i] += div((v - now[i]) * u, left[i]), left[i] -= u, moved = true; }
+    k[i] = now[i] >> 4;
+  }
+  if (moved) tune(s);
+  let busy = 0;
+  for (const w of s.tear) if (w.left > 0) {
+    w.age += t, w.left -= t;
+    if (w.shut && (w.held -= t) <= 0) w.left = 0;
+    if (w.left > 0) busy++;
+  }
+  if (s.wait <= 0) { s.wait = 1400 + deal(s, 2300); if (++s.n % 3) s.push += (deal(s, 2) ? 1 : -1) * (KICK + deal(s, MORE)); else if (busy < 2) tear(s, 17, 2000); }
+  if (input && input.btnPressed && input.btnPressed[2] && s.rest > REST) s.rest = 0, tear(s, 26, 700 + 2 * (s.falls - 256));
+  const push = div(s.push * t, EASE);
+  s.push -= push, s.speed += push - div(s.speed * t, STOP);
+  s.turn = (s.turn + div((DRIFT + s.speed) * t * 256, s.falls)) & 4194303;
   place(s, t);
 }
 
