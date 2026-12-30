@@ -54,7 +54,7 @@ const THREAD = 230, DENSE = 6000; // half of how wide a sheet is with K1 at the 
 const OPEN = 9860, TURNS = 2000, CURL = [24000, 41536], TUBE = 5632, CLOSE = 7000; // how far the sheets have got with K2 half way up, 16384 to a ring, and from where on they turn to face the eye. How far round they are bent before that, 65536 to a ring, and what the turning adds. Half of how long the rings are, 256 to an LED, and how much denser, 4096 to as much again
 const FLAT = 27200, SPRING = 12544, STIFF = 2253, WHIP = 100; // how fast a sheet turns when that has pulled it flat, how hard it springs back when it is bent, how soon that dies down, and how far a push bends it
 const LEAN = 2920, PITCH = 9900, NOD = 147, DRIFT = [1280, 1536]; // how far a sheet leans and nods by itself, 65536 to a round, how far a push makes it nod, and how far it drifts across and down, 256 to an LED
-const KICK = 1735615, RUN = [7, 2], HARD = [16, 32]; // how hard a push turns a sheet, how long it takes over an LED, 1024 to a second, from one end of the panel to the other and out from the middle, and how much of it comes by itself and by hand
+const KICK = 1735615, RUN = [7, 1], HARD = [16, 32]; // how hard a push turns a sheet, how long it takes over an LED, 1024 to a second, from one end of the panel to the other and out from the middle, and how much of it comes by itself and by hand
 const EACH = [5600, 3000], REST = 330, HOLD = 3000; // how long it is from one push to the next, how soon after a tap the next one counts, and how long after it the sheets are left alone, 1024 to a second
 const ROW = [700, 2600, 4700, 12516, 5200], STEP = 6656, NEARER = 512, FAR = 4096, LENGTH = 21504, WIDTH = 5632, THICK = 5000; // in step: how the sheets lean, how much more and less in time, how far they nod, how far they are turned and how much further each one is than the one above it, 65536 to a round. How far down each one hangs and how much deeper, 256 to an LED, how deep the middle one is, how long and how wide they are, and how much denser
 const SLANT = 250, BACK = 922; // the light behind comes up from the lower right: so much further with every LED across and twice that with every LED down, 65536 from none of it to all of it, and how bright it is, 1023 to white
@@ -107,7 +107,7 @@ function tune(s) { // what the knobs stand for
 }
 
 function push(s, way, hard) { const z = s.turn; s.age[z] = 0, s.way[z] = way, s.sign[z] = deal(s, 2) ? hard : -hard, s.turn = (z + 1) & 3; }
-const share = (q) => (q <= 0 ? 0 : q >= 4096 ? 4096 : q < 2048 ? (q * q) >> 11 : 4096 - (((4096 - q) * (4096 - q)) >> 11)); // how much of a push has come, from 0 to 4096
+const share = (q) => (q <= 0 ? 0 : q >= 4096 ? 4096 : 4096 - (((4096 - q) * (4096 - q)) >> 12)); // how much of a push has come, from 0 to 4096
 
 export function update(dt, input, params) {
   const s = params.st, v = (input && input.knobValues) || [];
@@ -175,6 +175,8 @@ function slant(nx, ny, nz, x, y, z) { // how squarely a strip is seen, 4096 from
   return min(4096, div(mag(mul(nx * x + ny * y + nz * z, 1, 14)) * 1024, max(far, 1)));
 }
 
+const turned = (ax, ay, bx, by, cx, cy) => (bx - ax) * (cy - ay) < (by - ay) * (cx - ax); // which way round three corners go
+const twisted = (ax, ay, bx, by, cx, cy, dx, dy) => turned(ax, ay, bx, by, cx, cy) !== turned(ax, ay, cx, cy, dx, dy) && turned(ax, ay, bx, by, dx, dy) !== turned(bx, by, cx, cy, dx, dy); // two of its sides cross
 function build(s) {
   const go = (c, i) => swing(s, (Math.imul(s.clock, c) >>> 6) + s.at[i]), A = s.step, B = s.roll;
   s.edges = 0, s.head.fill(-1);
@@ -214,7 +216,7 @@ function build(s) {
       L[l] -= mul(gx, f0, 14), L[l + 1] -= mul(gy, f0, 14), R[l] += mul(gx, f1, 14), R[l + 1] += mul(gy, f1, 14);
       fat[j] = div((mag(gx) + mag(gy)) * 3584, max(a, 1));
     }
-    const most = max(1, min(M, div(5461 * M, max(mag(cur), 1)))); // as many strips as lie nearly flat together
+    const most = clip(max(div(5461 * M, max(mag(cur), 1)), div(4096, max(one, 1))), 1, M); // as many strips as lie nearly flat together, or as fit in an LED
     let pa = 0, px = 0, py = 0, run = 0, lost = 0, seen = 0;
     for (let j = 0; j <= M; j++) {
       let thin = false;
@@ -224,16 +226,21 @@ function build(s) {
         const add = (fat[j] + fat[j + 1]) >> 1, c0 = min(4096, slant(mx, my, mz, X - ex, Y - ey, Z - ez) + add), c1 = min(4096, slant(mx, my, mz, X + ex, Y + ey, Z + ez) + add), cm = (c0 + c1) >> 1;
         const t0 = min(MOST, div(gas * 4096, max(c0, THIN))), t1 = min(MOST, div(gas * 4096, max(c1, THIN)));
         const l = 2 * j, x0 = (L[l] + L[l + 2]) >> 1, y0 = (L[l + 1] + L[l + 3]) >> 1, x1 = (R[l] + R[l + 2]) >> 1, y1 = (R[l + 1] + R[l + 3]) >> 1, dx = x1 - x0, dy = y1 - y0;
-        const len = mul(dx, dx, 8) + mul(dy, dy, 8) + 16384;
-        const side = (R[l + 2] - L[l]) * (L[l + 3] - R[l + 1]) - (R[l + 3] - L[l + 1]) * (L[l + 2] - R[l]) < 0 ? -1 : 1;
-        let ax = side * div((t1 - t0) * dx, len), ay = side * div((t1 - t0) * dy, len), am = side * ((t0 + t1) >> 1) - mul(ax, ((x0 + x1) >> 1) - 128, 8) - mul(ay, ((y0 + y1) >> 1) - 128, 8);
-        const off = (x, y) => mag(am - pa + mul(ax - px, clip(x, 0, 256 * W) - 128, 8) + mul(ay - py, clip(y, 0, 256 * H) - 128, 8));
-        if (j && off(L[l], L[l + 1]) < LIKE && off(R[l], R[l + 1]) < LIKE) am = pa, ax = px, ay = py; // no one sees where the one strip ends and the next begins
-        else edge(s, L[l], L[l + 1], R[l], R[l + 1], pa - am, px - ax, py - ay);
-        edge(s, L[l], L[l + 1], L[l + 2], L[l + 3], am, ax, ay);
-        edge(s, R[l + 2], R[l + 3], R[l], R[l + 1], am, ax, ay);
-        pa = am, px = ax, py = ay;
-        if (cm < THIN) thin = true, run++, lost += mul(mul(gas, one, 12), div((THIN - cm) * 4096, THIN), 12), seen += mul(one, cm, 12);
+        if (twisted(L[l], L[l + 1], L[l + 2], L[l + 3], R[l + 2], R[l + 3], R[l], R[l + 1])) { // one end is seen from the front and the other from behind. All it holds goes into the line below
+          if (j) edge(s, L[l], L[l + 1], R[l], R[l + 1], pa, px, py);
+          pa = px = py = 0, thin = true, run++, lost += mul(gas, one, 12);
+        } else {
+          const len = mul(dx, dx, 8) + mul(dy, dy, 8) + 16384;
+          const side = (R[l + 2] - L[l]) * (L[l + 3] - R[l + 1]) - (R[l + 3] - L[l + 1]) * (L[l + 2] - R[l]) < 0 ? -1 : 1;
+          let ax = side * div((t1 - t0) * dx, len), ay = side * div((t1 - t0) * dy, len), am = side * ((t0 + t1) >> 1) - mul(ax, ((x0 + x1) >> 1) - 128, 8) - mul(ay, ((y0 + y1) >> 1) - 128, 8);
+          const off = (x, y) => mag(am - pa + mul(ax - px, clip(x, 0, 256 * W) - 128, 8) + mul(ay - py, clip(y, 0, 256 * H) - 128, 8));
+          if (j && off(L[l], L[l + 1]) < LIKE && off(R[l], R[l + 1]) < LIKE) am = pa, ax = px, ay = py; // no one sees where the one strip ends and the next begins
+          else edge(s, L[l], L[l + 1], R[l], R[l + 1], pa - am, px - ax, py - ay);
+          edge(s, L[l], L[l + 1], L[l + 2], L[l + 3], am, ax, ay);
+          edge(s, R[l + 2], R[l + 3], R[l], R[l + 1], am, ax, ay);
+          pa = am, px = ax, py = ay;
+          if (cm < THIN) thin = true, run++, lost += mul(mul(gas, one, 12), div((THIN - cm) * 4096, THIN), 12), seen += mul(one, cm, 12);
+        }
       } else edge(s, L[2 * M], L[2 * M + 1], R[2 * M], R[2 * M + 1], pa, px, py);
       if (run && (!thin || run >= most)) { // strips next to each other that are seen edge on. What they hold goes into one line
         const e = thin ? j + 1 : j, b0 = e - run, m = e - 1 - (run >> 1);
@@ -241,8 +248,9 @@ function build(s) {
         const o = (bx[e] - bx[b0]) * mx + (by[e] - by[b0]) * my < 0 ? -DEEP : DEEP, hx = mul(mx, o, 14), hy = mul(my, o, 14), hz = mul(mz, o, 14);
         cast(P, 0, bx[b0] - hx - ex, by[b0] - hy - ey, bz[b0] - hz - ez), cast(P, 2, bx[e] + hx - ex, by[e] + hy - ey, bz[e] + hz - ez);
         cast(P, 4, bx[e] + hx + ex, by[e] + hy + ey, bz[e] + hz + ez), cast(P, 6, bx[b0] - hx + ex, by[b0] - hy + ey, bz[b0] - hz + ez);
+        if (twisted(...P)) for (let i = 4; i < 6; i++) { const z = P[i]; P[i] = P[i + 2], P[i + 2] = z; }
         const g = min(MOST, div(lost * 4096, seen + 4096)), t = (P[4] - P[0]) * (P[3] - P[7]) - (P[5] - P[1]) * (P[2] - P[6]) < 0 ? -g : g;
-        for (let u = 0; u < 8; u += 2) edge(s, P[u], P[u + 1], P[(u + 2) & 7], P[(u + 3) & 7], t, 0, 0);
+        for (let i = 0; i < 8; i += 2) edge(s, P[i], P[i + 1], P[(i + 2) & 7], P[(i + 3) & 7], t, 0, 0);
         run = lost = seen = 0;
       }
     }

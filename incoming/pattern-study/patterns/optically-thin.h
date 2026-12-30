@@ -52,7 +52,7 @@ constexpr int32_t THREAD = 230, DENSE = 6000;  // half of how wide a sheet is wi
 constexpr int32_t OPEN = 9860, TURNS = 2000, CURL[2] = {24000, 41536}, TUBE = 5632, CLOSE = 7000;  // how far the sheets have got with K2 half way up, 16384 to a ring, and from where on they turn to face the eye. How far round they are bent before that, 65536 to a ring, and what the turning adds. Half of how long the rings are, 256 to an LED, and how much denser, 4096 to as much again
 constexpr int32_t FLAT = 27200, SPRING = 12544, STIFF = 2253, WHIP = 100;  // how fast a sheet turns when that has pulled it flat, how hard it springs back when it is bent, how soon that dies down, and how far a push bends it
 constexpr int32_t LEAN = 2920, PITCH = 9900, NOD = 147, DRIFT[2] = {1280, 1536};  // how far a sheet leans and nods by itself, 65536 to a round, how far a push makes it nod, and how far it drifts across and down, 256 to an LED
-constexpr int32_t KICK = 1735615, RUN[2] = {7, 2}, HARD[2] = {16, 32};  // how hard a push turns a sheet, how long it takes over an LED, 1024 to a second, from one end of the panel to the other and out from the middle, and how much of it comes by itself and by hand
+constexpr int32_t KICK = 1735615, RUN[2] = {7, 1}, HARD[2] = {16, 32};  // how hard a push turns a sheet, how long it takes over an LED, 1024 to a second, from one end of the panel to the other and out from the middle, and how much of it comes by itself and by hand
 constexpr int32_t EACH[2] = {5600, 3000}, REST = 330, HOLD = 3000;  // how long it is from one push to the next, how soon after a tap the next one counts, and how long after it the sheets are left alone, 1024 to a second
 constexpr int32_t ROW[5] = {700, 2600, 4700, 12516, 5200}, STEP = 6656, NEARER = 512, FAR = 4096, LENGTH = 21504, WIDTH = 5632, THICK = 5000;  // in step: how the sheets lean, how much more and less in time, how far they nod, how far they are turned and how much further each one is than the one above it, 65536 to a round. How far down each one hangs and how much deeper, 256 to an LED, how deep the middle one is, how long and how wide they are, and how much denser
 constexpr int32_t SLANT = 250, BACK = 922;  // the light behind comes up from the lower right: so much further with every LED across and twice that with every LED down, 65536 from none of it to all of it, and how bright it is, 1023 to white
@@ -116,7 +116,7 @@ static void push(int32_t way, int32_t hard) {
   age_[z] = 0, way_[z] = way, sign_[z] = deal(2) ? hard : -hard, turn_ = (z + 1) & 3;
 }
 static int32_t share(int32_t q) {  // how much of a push has come, from 0 to 4096
-  return q <= 0 ? 0 : q >= 4096 ? 4096 : q < 2048 ? (q * q) >> 11 : 4096 - (((4096 - q) * (4096 - q)) >> 11);
+  return q <= 0 ? 0 : q >= 4096 ? 4096 : 4096 - (((4096 - q) * (4096 - q)) >> 12);
 }
 
 void setup() {
@@ -212,6 +212,14 @@ static int32_t slant(int32_t nx, int32_t ny, int32_t nz, int32_t x, int32_t y, i
   return least(4096, mag((int32_t)(((int64_t)nx * x + (int64_t)ny * y + (int64_t)nz * z) >> 14)) * 1024 / most(far, 1));
 }
 
+static bool turned(int32_t ax, int32_t ay, int32_t bx, int32_t by, int32_t cx, int32_t cy) {  // which way round three corners go
+  return (int64_t)(bx - ax) * (cy - ay) < (int64_t)(by - ay) * (cx - ax);
+}
+
+static bool twisted(int32_t ax, int32_t ay, int32_t bx, int32_t by, int32_t cx, int32_t cy, int32_t dx, int32_t dy) {  // two of its sides cross
+  return turned(ax, ay, bx, by, cx, cy) != turned(ax, ay, cx, cy, dx, dy) && turned(ax, ay, bx, by, dx, dy) != turned(bx, by, cx, cy, dx, dy);
+}
+
 static void build() {
   const int32_t A = step_, B = roll_, G = first_, sway = 4096 - mul(B, 3000, 12);
   sides_ = 0;
@@ -254,7 +262,7 @@ static void build() {
       L[l] -= mul(gx, f0, 14), L[l + 1] -= mul(gy, f0, 14), R[l] += mul(gx, f1, 14), R[l + 1] += mul(gy, f1, 14);
       fat[j] = (mag(gx) + mag(gy)) * 3584 / most(a, 1);
     }
-    const int32_t flat = most(1, least(M, 5461 * M / most(mag(cur), 1)));  // as many strips as lie nearly flat together
+    const int32_t flat = clip(most(5461 * M / most(mag(cur), 1), 4096 / most(one, 1)), 1, M);  // as many strips as lie nearly flat together, or as fit in an LED
     int32_t pa = 0, px = 0, py = 0, run = 0, lost = 0, seen = 0;
     for (int32_t j = 0; j <= M; j++) {
       bool thin = false;
@@ -266,16 +274,21 @@ static void build() {
         const int32_t* const l = L + 2 * j;
         const int32_t* const e = R + 2 * j;
         const int32_t x0 = (l[0] + l[2]) >> 1, y0 = (l[1] + l[3]) >> 1, x1 = (e[0] + e[2]) >> 1, y1 = (e[1] + e[3]) >> 1, dx = x1 - x0, dy = y1 - y0;
-        const int32_t len = mul(dx, dx, 8) + mul(dy, dy, 8) + 16384;
-        const int32_t side = (int64_t)(e[2] - l[0]) * (l[3] - e[1]) - (int64_t)(e[3] - l[1]) * (l[2] - e[0]) < 0 ? -1 : 1;
-        int32_t ax = side * over((int64_t)(t1 - t0) * dx, len), ay = side * over((int64_t)(t1 - t0) * dy, len), am = side * ((t0 + t1) >> 1) - mul(ax, ((x0 + x1) >> 1) - 128, 8) - mul(ay, ((y0 + y1) >> 1) - 128, 8);
-        const auto off = [&](const int32_t* c) { return mag(am - pa + mul(ax - px, clip(c[0], 0, 256 * W) - 128, 8) + mul(ay - py, clip(c[1], 0, 256 * H) - 128, 8)); };
-        if (j && off(l) < LIKE && off(e) < LIKE) am = pa, ax = px, ay = py;  // no one sees where the one strip ends and the next begins
-        else edge(l[0], l[1], e[0], e[1], pa - am, px - ax, py - ay);
-        edge(l[0], l[1], l[2], l[3], am, ax, ay);
-        edge(e[2], e[3], e[0], e[1], am, ax, ay);
-        pa = am, px = ax, py = ay;
-        if (cm < THIN) thin = true, run++, lost += mul(mul(gas, one, 12), (THIN - cm) * 4096 / THIN, 12), seen += mul(one, cm, 12);
+        if (twisted(l[0], l[1], l[2], l[3], e[2], e[3], e[0], e[1])) {  // one end is seen from the front and the other from behind. All it holds goes into the line below
+          if (j) edge(l[0], l[1], e[0], e[1], pa, px, py);
+          pa = px = py = 0, thin = true, run++, lost += mul(gas, one, 12);
+        } else {
+          const int32_t len = mul(dx, dx, 8) + mul(dy, dy, 8) + 16384;
+          const int32_t side = (int64_t)(e[2] - l[0]) * (l[3] - e[1]) - (int64_t)(e[3] - l[1]) * (l[2] - e[0]) < 0 ? -1 : 1;
+          int32_t ax = side * over((int64_t)(t1 - t0) * dx, len), ay = side * over((int64_t)(t1 - t0) * dy, len), am = side * ((t0 + t1) >> 1) - mul(ax, ((x0 + x1) >> 1) - 128, 8) - mul(ay, ((y0 + y1) >> 1) - 128, 8);
+          const auto off = [&](const int32_t* c) { return mag(am - pa + mul(ax - px, clip(c[0], 0, 256 * W) - 128, 8) + mul(ay - py, clip(c[1], 0, 256 * H) - 128, 8)); };
+          if (j && off(l) < LIKE && off(e) < LIKE) am = pa, ax = px, ay = py;  // no one sees where the one strip ends and the next begins
+          else edge(l[0], l[1], e[0], e[1], pa - am, px - ax, py - ay);
+          edge(l[0], l[1], l[2], l[3], am, ax, ay);
+          edge(e[2], e[3], e[0], e[1], am, ax, ay);
+          pa = am, px = ax, py = ay;
+          if (cm < THIN) thin = true, run++, lost += mul(mul(gas, one, 12), (THIN - cm) * 4096 / THIN, 12), seen += mul(one, cm, 12);
+        }
       } else edge(L[2 * M], L[2 * M + 1], R[2 * M], R[2 * M + 1], pa, px, py);
       if (run && (!thin || run >= flat)) {  // strips next to each other that are seen edge on. What they hold goes into one line
         const int32_t e = thin ? j + 1 : j, s = e - run, m = e - 1 - (run >> 1);
@@ -283,8 +296,10 @@ static void build() {
         const int32_t o = (int64_t)(bx[e] - bx[s]) * mx + (int64_t)(by[e] - by[s]) * my < 0 ? -DEEP : DEEP, hx = mul(mx, o, 14), hy = mul(my, o, 14), hz = mul(mz, o, 14);
         cast(P, bx[s] - hx - ex, by[s] - hy - ey, bz[s] - hz - ez), cast(P + 2, bx[e] + hx - ex, by[e] + hy - ey, bz[e] + hz - ez);
         cast(P + 4, bx[e] + hx + ex, by[e] + hy + ey, bz[e] + hz + ez), cast(P + 6, bx[s] - hx + ex, by[s] - hy + ey, bz[s] - hz + ez);
+        if (twisted(P[0], P[1], P[2], P[3], P[4], P[5], P[6], P[7]))
+          for (int32_t i = 4; i < 6; i++) { const int32_t z = P[i]; P[i] = P[i + 2], P[i + 2] = z; }
         const int32_t d = least(MOST, over((int64_t)lost * 4096, seen + 4096)), t = (int64_t)(P[4] - P[0]) * (P[3] - P[7]) - (int64_t)(P[5] - P[1]) * (P[2] - P[6]) < 0 ? -d : d;
-        for (int32_t u = 0; u < 8; u += 2) edge(P[u], P[u + 1], P[(u + 2) & 7], P[(u + 3) & 7], t, 0, 0);
+        for (int32_t i = 0; i < 8; i += 2) edge(P[i], P[i + 1], P[(i + 2) & 7], P[(i + 3) & 7], t, 0, 0);
         run = lost = seen = 0;
       }
     }
