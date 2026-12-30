@@ -46,7 +46,7 @@ constexpr int32_t RING[N][6] = { // rolled up: where the middle is, half the wid
   {16, 49, 14, 70, 13106, 10007},
   {3, 5, 96, 376, -21220, -15995},
 };
-constexpr int32_t EYE = 15360, NEAR[2] = {3584, 4608};  // how far in front of the panel the eye is, 256 to an LED, how near to it a thing can come and from how far before that it is held back
+constexpr int32_t EYE = 15360, NEAR[2] = {5120, 5120};  // how far in front of the panel the eye is, 256 to an LED, how near to it a thing can come and from how far before that it is held back
 constexpr int32_t HOT = 928, GAS = 180, THIN = 410, MOST = 10240, DEEP = 128;  // how bright it is where no light gets by, 1023 to white. How much of a sheet there is to look through from the front, 4096 to one that lets a third of the light by. How far round it goes before it counts as edge on, 4096 to one seen from the front, how much there is to look through at the most, and half of how thick a sheet is then, 256 to an LED
 constexpr int32_t THREAD = 230, DENSE = 6000;  // half of how wide a sheet is with K1 at the top, 256 to an LED, and how much more there is of it to look through
 constexpr int32_t OPEN = 9860, TURNS = 2000, CURL[2] = {24000, 41536}, TUBE = 5632, CLOSE = 7000;  // how far the sheets have got with K2 half way up, 16384 to a ring, and from where on they turn to face the eye. How far round they are bent before that, 65536 to a ring, and what the turning adds. Half of how long the rings are, 256 to an LED, and how much denser, 4096 to as much again
@@ -97,7 +97,7 @@ static inline int32_t ease(int32_t x) { return (((x * x) >> 12) * (12288 - 2 * x
 static inline int32_t toward(int32_t a, int32_t b, int32_t w) { return a + mul(b - a, w, 12); }  // so much of the way from the one to the other, 4096 to all of it
 
 static void tune() {  // what the knobs stand for
-  const int32_t a = k_[0] >> 4, u = 4096 - a, o = k_[1] >> 4, b = o < 8192 ? (OPEN * ((o * (24576 - o)) >> 14)) >> 13 : OPEN + (((16384 - OPEN) * (o - 8192)) >> 13), half = least(b, 8192) >> 1, past = most(b - TURNS, 0) * 4096 / (16384 - TURNS), c = k_[2] >> 4;
+  const int32_t a = k_[0] >> 4, u = 4096 - a, o = k_[1] >> 4, b = o < 8192 ? (OPEN * ((o * (57344 - 3 * o)) >> 15)) >> 13 : OPEN + (((16384 - OPEN) * (o - 8192)) >> 13), half = least(b, 8192) >> 1, past = most(b - TURNS, 0) * 4096 / (16384 - TURNS), c = k_[2] >> 4;
   big_ = 4096 + most(0, -a), thin_ = a > 0 ? 4096 - ((((u * u) >> 12) * u) >> 12) : 0;
   gas_ = GAS + ((GAS * least(a, 0)) >> 14), more_ = a > 0 ? (DENSE * ((a * a) >> 12)) >> 12 : 0;
   roll_ = (ease(past) + past) >> 1, first_ = 4096 - mul(4096 - past, 4096 - past, 12), curl_ = ((CURL[0] * ((half * (8192 - half)) >> 12)) >> 12) + ((CURL[1] * first_) >> 12);
@@ -195,9 +195,11 @@ static void edge(int32_t px, int32_t py, int32_t qx, int32_t qy, int32_t a, int3
   side_[i] = {px * 256 + mul(go, top - py, 8), go, 8388608 / most(1, mag(go) >> 8), a + ay * row, (uint16_t)top, (uint16_t)end, (int16_t)ax, (int16_t)ay, head_[row]}, head_[row] = (int16_t)i;
 }
 
-static inline int32_t front(int32_t z) {  // how far in front of the eye. Nothing comes nearer than 14 LEDs, or a sheet would go by the eye and turn over in a single frame
+static inline int32_t front(int32_t z) { return most(NEAR[0], z + EYE); }  // how far in front of the eye
+
+static int32_t back(int32_t z) {  // how far a sheet is held back whose nearest corner is there. If one came by the eye it would turn over in a single frame
   const int32_t d = NEAR[0] + NEAR[1] - EYE - z;
-  return d > 0 ? NEAR[0] + NEAR[1] * NEAR[1] / (NEAR[1] + d) : z + EYE;
+  return d > 0 ? NEAR[0] + NEAR[1] * NEAR[1] / (NEAR[1] + d) - z - EYE : 0;
 }
 
 static int32_t cast(int32_t* p, int32_t x, int32_t y, int32_t z) {  // where the eye sees a point, 256 to an LED
@@ -218,6 +220,14 @@ static bool turned(int32_t ax, int32_t ay, int32_t bx, int32_t by, int32_t cx, i
 
 static bool twisted(int32_t ax, int32_t ay, int32_t bx, int32_t by, int32_t cx, int32_t cy, int32_t dx, int32_t dy) {  // two of its sides cross
   return turned(ax, ay, bx, by, cx, cy) != turned(ax, ay, cx, cy, dx, dy) && turned(ax, ay, bx, by, dx, dy) != turned(bx, by, cx, cy, dx, dy);
+}
+
+static void four(int32_t* q, int32_t a, int32_t ax, int32_t ay) {  // all that lies between four corners. A sheet that is all but edge on can come out with two of its sides crossed, and then the corners go in another order
+  const auto swap = [&](int32_t i) { for (int32_t j = i; j < i + 2; j++) { const int32_t z = q[j]; q[j] = q[j + 2], q[j + 2] = z; } };
+  const auto crossed = [&] { return twisted(q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7]); };
+  if (crossed()) { swap(4); if (crossed()) swap(2); }
+  const int32_t out = (int64_t)(q[4] - q[0]) * (q[3] - q[7]) - (int64_t)(q[5] - q[1]) * (q[2] - q[6]) < 0 ? -1 : 1;
+  for (int32_t i = 0; i < 8; i += 2) edge(q[i], q[i + 1], q[(i + 2) & 7], q[(i + 3) & 7], out * a, out * ax, out * ay);
 }
 
 static void build() {
@@ -253,9 +263,15 @@ static void build() {
       cq[j] = swing(t + 16384), sq[j] = swing(t), v[j + 1] = v[j] + mul(one, cq[j], 14), w[j + 1] = w[j] + mul(one, sq[j], 14), all += w[j + 1];
     }
     const int32_t mid = v[M] >> 1, low = all / (M + 1);
+    int32_t near = 1 << 24;
     for (int32_t j = 0; j <= M; j++) {
-      const int32_t p = v[j] - mid, o = w[j] - low, l = 2 * j;
-      bx[j] = x + mul(vx, p, 18) + mul(nx, o, 18), by[j] = y + mul(vy, p, 18) + mul(ny, o, 18), bz[j] = z + mul(vz, p, 18) + mul(nz, o, 18);
+      const int32_t p = v[j] - mid, o = w[j] - low;
+      bx[j] = x + mul(vx, p, 18) + mul(nx, o, 18), by[j] = y + mul(vy, p, 18) + mul(ny, o, 18), bz[j] = z + mul(vz, p, 18) + mul(nz, o, 18), near = least(near, bz[j]);
+    }
+    near = back(near - mag(ez));
+    for (int32_t j = 0; j <= M; j++) {
+      const int32_t l = 2 * j;
+      bz[j] += near;
       const int32_t f0 = cast(L + l, bx[j] - ex, by[j] - ey, bz[j] - ez), f1 = cast(R + l, bx[j] + ex, by[j] + ey, bz[j] + ez);
       const int32_t t = cur * (2 * j - M) / (2 * M), ct = swing(t + 16384), st = swing(t), mx = (nx * ct - vx * st) >> 14, my = (ny * ct - vy * st) >> 14;  // a sheet has its thickness, and where it is seen along that it is no thinner than an LED
       const int32_t e = clip(mul(R[l] - L[l], mx, 12) + mul(R[l + 1] - L[l + 1], my, 12), -256, 256) >> 1, gx = (mx * e) >> 14, gy = (my * e) >> 14;
@@ -274,11 +290,21 @@ static void build() {
         const int32_t* const l = L + 2 * j;
         const int32_t* const e = R + 2 * j;
         const int32_t x0 = (l[0] + l[2]) >> 1, y0 = (l[1] + l[3]) >> 1, x1 = (e[0] + e[2]) >> 1, y1 = (e[1] + e[3]) >> 1, dx = x1 - x0, dy = y1 - y0;
-        if (twisted(l[0], l[1], l[2], l[3], e[2], e[3], e[0], e[1])) {  // one end is seen from the front and the other from behind. All it holds goes into the line below
+        const int32_t len = mul(dx, dx, 8) + mul(dy, dy, 8) + 16384;
+        if (twisted(l[0], l[1], l[2], l[3], e[2], e[3], e[0], e[1])) {  // it shares no side with the next
           if (j) edge(l[0], l[1], e[0], e[1], pa, px, py);
-          pa = px = py = 0, thin = true, run++, lost += mul(gas, one, 12);
+          pa = px = py = 0;
+          const auto wide = [&](const int32_t* c) {
+            const int64_t z = (int64_t)dx * (c[3] - c[1]) - (int64_t)dy * (c[2] - c[0]);
+            return (z < 0 ? -z : z) >= (int64_t)256 * most(mag(dx), mag(dy));
+          };
+          if (!wide(l) && !wide(e)) thin = true, run++, lost += mul(gas, one, 12);  // it is seen narrower than an LED, and all it holds goes into the line below
+          else {
+            const int32_t ax = over((int64_t)(t1 - t0) * dx, len), ay = over((int64_t)(t1 - t0) * dy, len);
+            for (int32_t u = 0; u < 4; u++) P[u] = l[u], P[4 + u] = e[u ^ 2];
+            four(P, ((t0 + t1) >> 1) - mul(ax, ((x0 + x1) >> 1) - 128, 8) - mul(ay, ((y0 + y1) >> 1) - 128, 8), ax, ay);
+          }
         } else {
-          const int32_t len = mul(dx, dx, 8) + mul(dy, dy, 8) + 16384;
           const int32_t side = (int64_t)(e[2] - l[0]) * (l[3] - e[1]) - (int64_t)(e[3] - l[1]) * (l[2] - e[0]) < 0 ? -1 : 1;
           int32_t ax = side * over((int64_t)(t1 - t0) * dx, len), ay = side * over((int64_t)(t1 - t0) * dy, len), am = side * ((t0 + t1) >> 1) - mul(ax, ((x0 + x1) >> 1) - 128, 8) - mul(ay, ((y0 + y1) >> 1) - 128, 8);
           const auto off = [&](const int32_t* c) { return mag(am - pa + mul(ax - px, clip(c[0], 0, 256 * W) - 128, 8) + mul(ay - py, clip(c[1], 0, 256 * H) - 128, 8)); };
@@ -287,8 +313,8 @@ static void build() {
           edge(l[0], l[1], l[2], l[3], am, ax, ay);
           edge(e[2], e[3], e[0], e[1], am, ax, ay);
           pa = am, px = ax, py = ay;
-          if (cm < THIN) thin = true, run++, lost += mul(mul(gas, one, 12), (THIN - cm) * 4096 / THIN, 12), seen += mul(one, cm, 12);
         }
+        if (cm < THIN && !thin) thin = true, run++, lost += mul(mul(gas, one, 12), (THIN - cm) * 4096 / THIN, 12), seen += mul(one, cm, 12);
       } else edge(L[2 * M], L[2 * M + 1], R[2 * M], R[2 * M + 1], pa, px, py);
       if (run && (!thin || run >= flat)) {  // strips next to each other that are seen edge on. What they hold goes into one line
         const int32_t e = thin ? j + 1 : j, s = e - run, m = e - 1 - (run >> 1);
@@ -296,10 +322,7 @@ static void build() {
         const int32_t o = (int64_t)(bx[e] - bx[s]) * mx + (int64_t)(by[e] - by[s]) * my < 0 ? -DEEP : DEEP, hx = mul(mx, o, 14), hy = mul(my, o, 14), hz = mul(mz, o, 14);
         cast(P, bx[s] - hx - ex, by[s] - hy - ey, bz[s] - hz - ez), cast(P + 2, bx[e] + hx - ex, by[e] + hy - ey, bz[e] + hz - ez);
         cast(P + 4, bx[e] + hx + ex, by[e] + hy + ey, bz[e] + hz + ez), cast(P + 6, bx[s] - hx + ex, by[s] - hy + ey, bz[s] - hz + ez);
-        if (twisted(P[0], P[1], P[2], P[3], P[4], P[5], P[6], P[7]))
-          for (int32_t i = 4; i < 6; i++) { const int32_t z = P[i]; P[i] = P[i + 2], P[i + 2] = z; }
-        const int32_t d = least(MOST, over((int64_t)lost * 4096, seen + 4096)), t = (int64_t)(P[4] - P[0]) * (P[3] - P[7]) - (int64_t)(P[5] - P[1]) * (P[2] - P[6]) < 0 ? -d : d;
-        for (int32_t i = 0; i < 8; i += 2) edge(P[i], P[i + 1], P[(i + 2) & 7], P[(i + 3) & 7], t, 0, 0);
+        four(P, least(MOST, over((int64_t)lost * 4096, seen + 4096)), 0, 0);
         run = lost = seen = 0;
       }
     }

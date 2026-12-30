@@ -48,7 +48,7 @@ const RING = [ // rolled up: where the middle is, half the width of what is roll
   [16, 49, 14, 70, 13106, 10007],
   [3, 5, 96, 376, -21220, -15995],
 ];
-const EYE = 15360, NEAR = [3584, 4608]; // how far in front of the panel the eye is, 256 to an LED, how near to it a thing can come and from how far before that it is held back
+const EYE = 15360, NEAR = [5120, 5120]; // how far in front of the panel the eye is, 256 to an LED, how near to it a thing can come and from how far before that it is held back
 const HOT = 928, GAS = 180, THIN = 410, MOST = 10240, DEEP = 128; // how bright it is where no light gets by, 1023 to white. How much of a sheet there is to look through from the front, 4096 to one that lets a third of the light by. How far round it goes before it counts as edge on, 4096 to one seen from the front, how much there is to look through at the most, and half of how thick a sheet is then, 256 to an LED
 const THREAD = 230, DENSE = 6000; // half of how wide a sheet is with K1 at the top, 256 to an LED, and how much more there is of it to look through
 const OPEN = 9860, TURNS = 2000, CURL = [24000, 41536], TUBE = 5632, CLOSE = 7000; // how far the sheets have got with K2 half way up, 16384 to a ring, and from where on they turn to face the eye. How far round they are bent before that, 65536 to a ring, and what the turning adds. Half of how long the rings are, 256 to an LED, and how much denser, 4096 to as much again
@@ -92,7 +92,7 @@ const ease = (x) => (((x * x) >> 12) * (12288 - 2 * x)) >> 12; // from 0 to 4096
 const toward = (a, b, w) => a + mul(b - a, w, 12); // so much of the way from the one to the other, 4096 to all of it
 
 function tune(s) { // what the knobs stand for
-  const a = s.k[0] >> 4, u = 4096 - a, o = s.k[1] >> 4, b = o < 8192 ? (OPEN * ((o * (24576 - o)) >> 14)) >> 13 : OPEN + (((16384 - OPEN) * (o - 8192)) >> 13), half = min(b, 8192) >> 1, past = div(max(b - TURNS, 0) * 4096, 16384 - TURNS), c = s.k[2] >> 4;
+  const a = s.k[0] >> 4, u = 4096 - a, o = s.k[1] >> 4, b = o < 8192 ? (OPEN * ((o * (57344 - 3 * o)) >> 15)) >> 13 : OPEN + (((16384 - OPEN) * (o - 8192)) >> 13), half = min(b, 8192) >> 1, past = div(max(b - TURNS, 0) * 4096, 16384 - TURNS), c = s.k[2] >> 4;
   s.big = 4096 + max(0, -a), s.thin = a > 0 ? 4096 - ((((u * u) >> 12) * u) >> 12) : 0;
   s.gas = GAS + ((GAS * min(a, 0)) >> 14), s.more = a > 0 ? (DENSE * ((a * a) >> 12)) >> 12 : 0;
   s.roll = (ease(past) + past) >> 1, s.first = 4096 - mul(4096 - past, 4096 - past, 12), s.curl = ((CURL[0] * ((half * (8192 - half)) >> 12)) >> 12) + ((CURL[1] * s.first) >> 12);
@@ -158,9 +158,10 @@ function edge(s, px, py, qx, qy, a, ax, ay) { // from p to q. What lies to the r
   s.x[i] = px * 256 + mul(go, top - py, 8), s.go[i] = go, s.w[i] = div(8388608, max(1, mag(go) >> 8)), s.top[i] = top, s.end[i] = end, s.a[i] = a + ay * row, s.ax[i] = ax, s.ay[i] = ay, s.next[i] = s.head[row], s.head[row] = i;
 }
 
-function front(z) { // how far in front of the eye. Nothing comes nearer than 14 LEDs, or a sheet would go by the eye and turn over in a single frame
+const front = (z) => max(NEAR[0], z + EYE); // how far in front of the eye
+function back(z) { // how far a sheet is held back whose nearest corner is there. If one came by the eye it would turn over in a single frame
   const d = NEAR[0] + NEAR[1] - EYE - z;
-  return d > 0 ? NEAR[0] + div(NEAR[1] * NEAR[1], NEAR[1] + d) : z + EYE;
+  return d > 0 ? NEAR[0] + div(NEAR[1] * NEAR[1], NEAR[1] + d) - z - EYE : 0;
 }
 
 function cast(p, i, x, y, z) { // where the eye sees a point, 256 to an LED
@@ -177,6 +178,12 @@ function slant(nx, ny, nz, x, y, z) { // how squarely a strip is seen, 4096 from
 
 const turned = (ax, ay, bx, by, cx, cy) => (bx - ax) * (cy - ay) < (by - ay) * (cx - ax); // which way round three corners go
 const twisted = (ax, ay, bx, by, cx, cy, dx, dy) => turned(ax, ay, bx, by, cx, cy) !== turned(ax, ay, cx, cy, dx, dy) && turned(ax, ay, bx, by, dx, dy) !== turned(bx, by, cx, cy, dx, dy); // two of its sides cross
+function four(s, q, a, ax, ay) { // all that lies between four corners. A sheet that is all but edge on can come out with two of its sides crossed, and then the corners go in another order
+  const swap = (i) => { for (let j = i; j < i + 2; j++) { const z = q[j]; q[j] = q[j + 2], q[j + 2] = z; } };
+  if (twisted(...q)) { swap(4); if (twisted(...q)) swap(2); }
+  const out = (q[4] - q[0]) * (q[3] - q[7]) - (q[5] - q[1]) * (q[2] - q[6]) < 0 ? -1 : 1;
+  for (let i = 0; i < 8; i += 2) edge(s, q[i], q[i + 1], q[(i + 2) & 7], q[(i + 3) & 7], out * a, out * ax, out * ay);
+}
 function build(s) {
   const go = (c, i) => swing(s, (Math.imul(s.clock, c) >>> 6) + s.at[i]), A = s.step, B = s.roll;
   s.edges = 0, s.head.fill(-1);
@@ -207,9 +214,14 @@ function build(s) {
       cq[j] = swing(s, t + 16384), sq[j] = swing(s, t), v[j + 1] = v[j] + mul(one, cq[j], 14), w[j + 1] = w[j] + mul(one, sq[j], 14), all += w[j + 1];
     }
     const mid = v[M] >> 1, low = div(all, M + 1);
+    let near = 1 << 24;
     for (let j = 0; j <= M; j++) {
       const p = v[j] - mid, o = w[j] - low;
-      bx[j] = x + mul(vx, p, 18) + mul(nx, o, 18), by[j] = y + mul(vy, p, 18) + mul(ny, o, 18), bz[j] = z + mul(vz, p, 18) + mul(nz, o, 18);
+      bx[j] = x + mul(vx, p, 18) + mul(nx, o, 18), by[j] = y + mul(vy, p, 18) + mul(ny, o, 18), bz[j] = z + mul(vz, p, 18) + mul(nz, o, 18), near = min(near, bz[j]);
+    }
+    near = back(near - mag(ez));
+    for (let j = 0; j <= M; j++) {
+      bz[j] += near;
       const l = 2 * j, f0 = cast(L, l, bx[j] - ex, by[j] - ey, bz[j] - ez), f1 = cast(R, l, bx[j] + ex, by[j] + ey, bz[j] + ez);
       const t = div(cur * (2 * j - M), 2 * M), ct = swing(s, t + 16384), st = swing(s, t), mx = (nx * ct - vx * st) >> 14, my = (ny * ct - vy * st) >> 14; // a sheet has its thickness, and where it is seen along that it is no thinner than an LED
       const e = clip(mul(R[l] - L[l], mx, 12) + mul(R[l + 1] - L[l + 1], my, 12), -256, 256) >> 1, gx = mul(mx * e, 1, 14), gy = mul(my * e, 1, 14);
@@ -226,11 +238,18 @@ function build(s) {
         const add = (fat[j] + fat[j + 1]) >> 1, c0 = min(4096, slant(mx, my, mz, X - ex, Y - ey, Z - ez) + add), c1 = min(4096, slant(mx, my, mz, X + ex, Y + ey, Z + ez) + add), cm = (c0 + c1) >> 1;
         const t0 = min(MOST, div(gas * 4096, max(c0, THIN))), t1 = min(MOST, div(gas * 4096, max(c1, THIN)));
         const l = 2 * j, x0 = (L[l] + L[l + 2]) >> 1, y0 = (L[l + 1] + L[l + 3]) >> 1, x1 = (R[l] + R[l + 2]) >> 1, y1 = (R[l + 1] + R[l + 3]) >> 1, dx = x1 - x0, dy = y1 - y0;
-        if (twisted(L[l], L[l + 1], L[l + 2], L[l + 3], R[l + 2], R[l + 3], R[l], R[l + 1])) { // one end is seen from the front and the other from behind. All it holds goes into the line below
+        const len = mul(dx, dx, 8) + mul(dy, dy, 8) + 16384;
+        if (twisted(L[l], L[l + 1], L[l + 2], L[l + 3], R[l + 2], R[l + 3], R[l], R[l + 1])) { // it shares no side with the next
           if (j) edge(s, L[l], L[l + 1], R[l], R[l + 1], pa, px, py);
-          pa = px = py = 0, thin = true, run++, lost += mul(gas, one, 12);
+          pa = px = py = 0;
+          const wide = (E) => mag(dx * (E[l + 3] - E[l + 1]) - dy * (E[l + 2] - E[l])) >= 256 * max(mag(dx), mag(dy));
+          if (!wide(L) && !wide(R)) thin = true, run++, lost += mul(gas, one, 12); // it is seen narrower than an LED, and all it holds goes into the line below
+          else {
+            const ax = div((t1 - t0) * dx, len), ay = div((t1 - t0) * dy, len);
+            for (let u = 0; u < 4; u++) P[u] = L[l + u], P[4 + u] = R[l + (u ^ 2)];
+            four(s, P, ((t0 + t1) >> 1) - mul(ax, ((x0 + x1) >> 1) - 128, 8) - mul(ay, ((y0 + y1) >> 1) - 128, 8), ax, ay);
+          }
         } else {
-          const len = mul(dx, dx, 8) + mul(dy, dy, 8) + 16384;
           const side = (R[l + 2] - L[l]) * (L[l + 3] - R[l + 1]) - (R[l + 3] - L[l + 1]) * (L[l + 2] - R[l]) < 0 ? -1 : 1;
           let ax = side * div((t1 - t0) * dx, len), ay = side * div((t1 - t0) * dy, len), am = side * ((t0 + t1) >> 1) - mul(ax, ((x0 + x1) >> 1) - 128, 8) - mul(ay, ((y0 + y1) >> 1) - 128, 8);
           const off = (x, y) => mag(am - pa + mul(ax - px, clip(x, 0, 256 * W) - 128, 8) + mul(ay - py, clip(y, 0, 256 * H) - 128, 8));
@@ -239,8 +258,8 @@ function build(s) {
           edge(s, L[l], L[l + 1], L[l + 2], L[l + 3], am, ax, ay);
           edge(s, R[l + 2], R[l + 3], R[l], R[l + 1], am, ax, ay);
           pa = am, px = ax, py = ay;
-          if (cm < THIN) thin = true, run++, lost += mul(mul(gas, one, 12), div((THIN - cm) * 4096, THIN), 12), seen += mul(one, cm, 12);
         }
+        if (cm < THIN && !thin) thin = true, run++, lost += mul(mul(gas, one, 12), div((THIN - cm) * 4096, THIN), 12), seen += mul(one, cm, 12);
       } else edge(s, L[2 * M], L[2 * M + 1], R[2 * M], R[2 * M + 1], pa, px, py);
       if (run && (!thin || run >= most)) { // strips next to each other that are seen edge on. What they hold goes into one line
         const e = thin ? j + 1 : j, b0 = e - run, m = e - 1 - (run >> 1);
@@ -248,9 +267,7 @@ function build(s) {
         const o = (bx[e] - bx[b0]) * mx + (by[e] - by[b0]) * my < 0 ? -DEEP : DEEP, hx = mul(mx, o, 14), hy = mul(my, o, 14), hz = mul(mz, o, 14);
         cast(P, 0, bx[b0] - hx - ex, by[b0] - hy - ey, bz[b0] - hz - ez), cast(P, 2, bx[e] + hx - ex, by[e] + hy - ey, bz[e] + hz - ez);
         cast(P, 4, bx[e] + hx + ex, by[e] + hy + ey, bz[e] + hz + ez), cast(P, 6, bx[b0] - hx + ex, by[b0] - hy + ey, bz[b0] - hz + ez);
-        if (twisted(...P)) for (let i = 4; i < 6; i++) { const z = P[i]; P[i] = P[i + 2], P[i + 2] = z; }
-        const g = min(MOST, div(lost * 4096, seen + 4096)), t = (P[4] - P[0]) * (P[3] - P[7]) - (P[5] - P[1]) * (P[2] - P[6]) < 0 ? -g : g;
-        for (let i = 0; i < 8; i += 2) edge(s, P[i], P[i + 1], P[(i + 2) & 7], P[(i + 3) & 7], t, 0, 0);
+        four(s, P, min(MOST, div(lost * 4096, seen + 4096)), 0, 0);
         run = lost = seen = 0;
       }
     }
