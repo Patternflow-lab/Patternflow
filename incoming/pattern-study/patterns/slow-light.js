@@ -171,7 +171,7 @@ export function draw(display, params) {
     const line = mid + u * LEAN + ((u * sway) >> 10) + ((s.wide * bend) >> 14), full = hold(s, y), age = s.age[y]; // 256 to an LED
     let busy = age < OLD;
     if (busy && age >= 1024) gone(s, y, age - 1024, full), busy = left.gone > 0;
-    const zig = y < CORNERS[2] ? s.high : s.zig, base = (s.base >>> 4) + 4194304 + ((5 * full) >> 3) - ((307 * (((full >> 6) * (line - s.place)) >> 8)) >> 8) + ((zig * s.corner[y]) >> 6) + TILT * u;
+    const zig = y < CORNERS[2] ? s.high : s.zig, base = (s.base >>> 4) + 4194304 + ((5 * full) >> 3) - ((((full >> 6) * (line - s.place)) >> 8) * 2) + ((zig * s.corner[y]) >> 6) + TILT * u;
     let soft = 0, before = 0, last = 0, high = 0, n = 0, open = full, glow = 0, wipe = 0, edge = line;
     if (busy) gone(s, y, age, full), open = full - (((full >> 5) * left.gone) >> 10), glow = left.glow, wipe = left.wipe, edge = line - 16384 + (root(root((32768 - left.gone) * 32768) * 32768) >> 1); // so far the light still waits. From there on it runs
     for (let x = 0; x <= W; x++) {
@@ -183,12 +183,12 @@ export function draw(display, params) {
         gone(s, i, max(0, s.age[i] - since), full), open = full - (((full >> 5) * left.gone) >> 10), glow = left.glow, wipe = left.wipe;
       }
       const at = base - x * RATE - min(open, ((full >> 4) * ((r2 * r2) >> 15)) >> 11);
-      if (!(x & 3)) soft = min(y ? mag(at - s.above[x >> 2]) : TILT, 24576) >> 1, s.above[x >> 2] = at; // how far a band has come on in half a row, looked up at every fourth LED. Its sides are that soft, or they would go up and down in whole rows
+      if (!(x & 3)) soft = min(y ? mag(at - s.above[x >> 2]) : TILT, 16384) >> 1, s.above[x >> 2] = at; // how far a band has come on in half a row, looked up at every fourth LED. Its sides are that soft, or they would go up and down in whole rows
       const to = at - soft, i = (to >> 16) & 1023, light = s.sum[i] + ((s.much[i] * min(to & 65535, s.long[i])) >> 8);
       if (x) {
         const d = clip(last - at, 1, 262144), come = high - light + (n < i ? all : 0), cut = (y * CUT[0] - (at >> 6) * CUT[1] - s.slide) & 65535;
         let e = (((clip(come, 0, 262144) * div(4096 * (d + (((s.level - d) * s.even) >> 12)), d + soft + before)) >> 12) * clip((mag(cut - 32768) - s.gap) >> 4, 0, 256)) >> 8, mix = 256 * s.kind[n], gain = s.gain;
-        if (come > 0 && s.kind[i] !== s.kind[n]) { const m = min(256, div(256 * (s.sum[i + 1] - light), come)); mix = s.kind[i] ? m : 256 - m; } // two bands meet in this LED
+        if (e > 0 && s.kind[i] !== s.kind[n]) { const m = min(256, div(256 * (s.sum[i + 1] - light), come)); mix = s.kind[i] ? m : 256 - m; } // two bands meet in this LED
         if (glow) {
           const g = late > 0 ? wipe : (218 * glow) >> 8; // where it waits the bands still show through
           e += ((((d * s.flat[y]) >> 8) - e) * g) >> 8, mix += ((256 - mix) * g) >> 8, gain += (gain * (late > 0 ? 768 : 205) >> 8) * glow >> 8;

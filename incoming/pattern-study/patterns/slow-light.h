@@ -211,7 +211,7 @@ void update(float dt, const InputFrame& input) {
 }
 
 void draw() {
-  const int32_t all = band_[1024].sum, gain = gain_, even = even_, level = level_, one = go(104) + 15065, two = 20478 - go(137);  // how the two bends of the line slide along it
+  const int32_t all = band_[1024].sum, gain = gain_, gap = gap_, even = even_, level = level_, one = go(104) + 15065, two = 20478 - go(137);  // how the two bends of the line slide along it
   const int32_t mid = place_ + ((768 * swing(go(85))) >> 14), sway = (SWAY * swing(go(72) + 10430)) >> 4;
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   PFCanvas::clear();
@@ -224,7 +224,7 @@ void draw() {
     int32_t old = 0;
     if (busy) was[0] = pour(y, held);
     if (busy && age >= 1024) gone(was[0], age - 1024), busy = gone_ > 0;
-    const int32_t zig = y < CORNERS[2] ? high_ : zig_, base = (int32_t)(base_ >> 4) + 4194304 + ((5 * held) >> 3) - ((307 * (((held >> 6) * (line - place_)) >> 8)) >> 8) + ((zig * corner_[y]) >> 6) + TILT * u;
+    const int32_t zig = y < CORNERS[2] ? high_ : zig_, base = (int32_t)(base_ >> 4) + 4194304 + ((5 * held) >> 3) - ((((held >> 6) * (line - place_)) >> 8) * 2) + ((zig * corner_[y]) >> 6) + TILT * u;
     const int32_t flat = flat_[y], across = y * CUT[0] - slide_;
     int32_t at[W + 1], glow[W + 1], wipe[W + 1], edge = line;  // which band passes between one LED and the next, how hard it pours there and how much of the bands that wipes out
     if (busy) {
@@ -246,19 +246,20 @@ void draw() {
       b -= held & -16;
       for (int32_t x = past; x <= W; x++, b -= RATE) at[x] = b;
     }
-    int32_t soft = least(y ? mag(at[0] - above[0]) : TILT, 24576) >> 1;  // how far a band has come on in half a row, looked up at every fourth LED. Its sides are that soft, or they would go up and down in whole rows
+    int32_t soft = least(y ? mag(at[0] - above[0]) : TILT, 16384) >> 1;  // how far a band has come on in half a row, looked up at every fourth LED. Its sides are that soft, or they would go up and down in whole rows
     above[0] = at[0];
     const int32_t start = at[0] + soft;
     int32_t n = (start >> 16) & 1023, high = band_[n].sum + ((band_[n].much * least(start & 65535, band_[n].length)) >> 8);
     for (int32_t x = 1; x <= W; x++) {
       const int32_t before = soft;
-      if (!(x & 3)) soft = least(y ? mag(at[x] - above[x >> 2]) : TILT, 24576) >> 1, above[x >> 2] = at[x];
+      if (!(x & 3)) soft = least(y ? mag(at[x] - above[x >> 2]) : TILT, 16384) >> 1, above[x >> 2] = at[x];
       const int32_t to = at[x] - soft, by = at[x] + soft, i = (to >> 16) & 1023, light = band_[i].sum + ((band_[i].much * least(to & 65535, band_[i].length)) >> 8), in = high - light + (n < i ? all : 0);
       const bool pours = busy && glow[x];
       if (in > 0 || pours) {
         const int32_t d = clip(at[x - 1] - at[x], 1, 262144);
-        int32_t e = (((clip(in, 0, 262144) * (4096 * (d + (((level - d) * even) >> 12)) / (d + soft + before))) >> 12) * clip((mag(((across - (at[x] >> 6) * CUT[1]) & 65535) - 32768) - gap_) >> 4, 0, 256)) >> 8, both = 256 * kind_[n], power = gain;
-        if (in > 0 && kind_[i] != kind_[n]) {  // two bands meet in this LED
+        const int32_t keep = gap > -SOFT ? clip((mag(((across - (at[x] >> 6) * CUT[1]) & 65535) - 32768) - gap) >> 4, 0, 256) : 256;  // how much the cuts leave of it
+        int32_t e = !keep ? 0 : (((clip(in, 0, 262144) * (4096 * (d + (((level - d) * even) >> 12)) / (d + soft + before))) >> 12) * keep) >> 8, both = 256 * kind_[n], power = gain;
+        if (e > 0 && kind_[i] != kind_[n]) {  // two bands meet in this LED
           const int32_t s = least(256, 256 * (band_[i + 1].sum - light) / in);
           both = kind_[i] ? s : 256 - s;
         }
