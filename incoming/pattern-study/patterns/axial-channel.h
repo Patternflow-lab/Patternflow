@@ -14,8 +14,9 @@
 //
 // Cost. Sixteen walls are walked twice in a frame, along two lines of a few
 // hundred quarter LEDs each. After that a look is an AND of two sixteen bit
-// words and the lowest bit of it, four looks to an LED, and one division for
-// how far the LED is from where the way leads.
+// words and the lowest bit of it, four looks to an LED, with the bend carried
+// along by adding. How bright it is by how far off the way leads is read from
+// a table made once a frame.
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"
@@ -40,7 +41,7 @@ float postsK = 0.0f, lightK = 2.0f, joinK = 0.0f, bendK = 0.06f;  // where the L
 
 static uint8_t ink_[1025][3];
 static uint16_t fall_[1024], mu_[SPAN], mv_[SPAN];
-static int32_t k_[4], n_, dx_, dy_, ax_, ay_, p_, part_, rest_, still_;
+static int32_t k_[4], n_, dx_, dy_, ax_, ay_, p_, part_, rest_, still_, gone_;
 static uint32_t dice_, leg_, face_, lean_;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -56,12 +57,12 @@ static void turn() {  // another way through: how the rows lie, where it leads a
   const int8_t* const leg = LEGS[h & 7];
   n_ = leg[0], dx_ = h & 256 ? leg[1] : -leg[1], dy_ = h & 512 ? leg[2] : -leg[2];
   face_ = (face_ + 1 + ((h >> 12) % 7)) & 7;
-  lean_ = h >> 30, ax_ = 56 + (int32_t)((((h >> 16) & 31) * 144) >> 5), ay_ = 112 + (int32_t)((((h >> 21) & 31) * 288) >> 5);  // quarters of an LED
+  gone_ = 0, lean_ = h >> 30, ax_ = 56 + (int32_t)((((h >> 16) & 31) * 144) >> 5), ay_ = 112 + (int32_t)((((h >> 21) & 31) * 288) >> 5);  // quarters of an LED
 }
 
 void setup() {
   k_[0] = 0, k_[1] = 512, k_[2] = 0, k_[3] = 15;
-  dice_ = esp_random(), leg_ = 0, face_ = 0, lean_ = 0, p_ = 58982, part_ = 0, rest_ = 0, still_ = 0;
+  dice_ = esp_random(), leg_ = 0, face_ = 0, lean_ = 0, p_ = 58982, part_ = 0, rest_ = 0, still_ = 0, gone_ = 0;
   uint32_t e = 65535;
   for (int32_t i = 0; i < 1024; i++) fall_[i] = (uint16_t)(65535 - e), e = (e * 64520u) >> 16;  // the light there is, 64 steps to where two thirds of it are
   for (int32_t i = 0; i <= 1024; i++) {
@@ -102,11 +103,12 @@ static inline int32_t along(int32_t a, int32_t b, int32_t c, int32_t d, int32_t 
 }
 
 void draw() {
-  const int32_t ca = FACE[face_][0], sa = FACE[face_][1], cb = FACE[face_][2], sb = FACE[face_][3];
-  const int32_t thick = 380 + ((k_[0] * (k_[0] < 0 ? 240 : 270)) >> 8), high = thick + (((1024 - thick) * k_[2]) >> 8), wide = most(150 + ((k_[2] * 60) >> 8), thick - ((thick * k_[2] * 90) >> 16));  // of a post, 1024 to the next one. Drawn out one way it gets thinner the other, but never so thin that there is nothing left but flicker
-  const int32_t lean = (k_[3] - 15) * 256 / 241, bend = (((lean * (320 - (lean >> 2))) >> 8) * 200) >> 8, qx = (bend * LEAN[lean_][0]) >> 8, qy = ((ay_ < 256 ? -bend : bend) * LEAN[lean_][1]) >> 8;  // 200 puts the point 41 LEDs away
-  // The way the panel is bent is z less z squared times q, with z from where the way leads. It keeps every angle, and at the point it stands still. This is how far along the two ways the posts stand in that is, 2 to the 20 to a quarter of an LED
-  const int32_t pu = (qx * ca + qy * sa) >> 10, qu = (qx * sa - qy * ca) >> 10, pv = (qx * cb + qy * sb) >> 10, qv = (qx * sb - qy * cb) >> 10;
+  const int32_t cu = FACE[face_][0], su = FACE[face_][1], cv = FACE[face_][2], sv = FACE[face_][3], slim = most(0, -k_[0]);
+  const int32_t thick = 380 + ((k_[0] * (k_[0] < 0 ? 200 : 270)) >> 8), high = thick + (((1024 - thick) * k_[2]) >> 8), wide = most(150 + ((k_[2] * 60) >> 8), thick - ((thick * k_[2] * 90) >> 16));  // of a post, 1024 to the next one. Drawn out one way it gets thinner the other, but never so thin that there is nothing left but flicker
+  // The way the panel is bent is z less z squared, with z from where the way leads. The more of the one is taken away and the more of the other put in, the nearer the point comes where it stands still, 11 LEDs away at the most. It keeps every angle. Thin posts are bent less, or they would flicker as they are swept along
+  const int32_t lean = ((k_[3] - 15) * 256 / 241 * (256 - ((slim * 60) >> 8))) >> 8, bend = (lean * 160) >> 8, flat = 256 - ((lean * 200) >> 8), qx = (bend * LEAN[lean_][0]) >> 8, qy = ((ay_ < 256 ? -bend : bend) * LEAN[lean_][1]) >> 8;
+  const int32_t ca = (cu * flat) >> 8, sa = (su * flat) >> 8, cb = (cv * flat) >> 8, sb = (sv * flat) >> 8;
+  const int32_t pu = (qx * cu + qy * su) >> 10, qu = (qx * su - qy * cu) >> 10, pv = (qx * cv + qy * sv) >> 10, qv = (qx * sv - qy * cv) >> 10;  // how far along the two ways the posts stand in that is, 2 to the 20 to a quarter of an LED
   int32_t u0 = SPAN, u1 = -SPAN, v0 = SPAN, v1 = -SPAN;  // it goes farthest somewhere on the rim of the panel
   const auto rim = [&](int32_t X, int32_t Y) {
     const int32_t u = along(X - ax_, Y - ay_, ca, sa, pu, qu) >> 20, v = along(X - ax_, Y - ay_, cb, sb, pv, qv) >> 20;
@@ -119,9 +121,11 @@ void draw() {
   const int32_t base = (p_ >> 16) + 1, ahead = (base << 16) - p_;  // the wall at the eye, and how far it is
   int32_t over = 0;
   for (int32_t y = 16; y < 512; y += 32) for (int32_t x = 16; x < 256; x += 32) over += mu_[(along(x - ax_, y - ay_, ca, sa, pu, qu) >> 20) + MID] & mv_[(along(x - ax_, y - ay_, cb, sb, pv, qv) >> 20) + MID] & 1;
-  const uint32_t past = over > 76 || (base % n_ == 0 && ahead < 27360) ? 65534u : 65535u;  // it is already behind the eye when it would cover three fifths of the panel, or when it is the one right ahead and nobody let the way turn
+  if (over > 60 || (base % n_ == 0 && ahead < 27360)) gone_ = base;  // it is already behind the eye when it would cover half of the panel, or when it is the one right ahead and nobody let the way turn. Once behind, it stays there
+  const uint32_t past = gone_ == base ? 65534u : 65535u;
   const int32_t gap = 1024 - ((wide * high) >> 10), open = (((gap * gap) >> 10) * gap) >> 10;  // how much of three walls in a row is open. The less, the nearer the light comes
-  const int32_t reach = 300 + ((((k_[1] * k_[1] * 1654) >> 18) * open) >> 10), lit = 660 + ((k_[1] * k_[1]) >> 9) * k_[1] / 51;  // how far to two thirds of the light, and how far to where it stands, 256 to a wall
+  const int32_t lets = least(open, (((open * open) >> 10) * 1599) >> 10), reach = least(300 + ((((k_[1] * k_[1] * 1654) >> 18) * lets) >> 10), 7000 - ((6100 * slim) >> 8));  // how far to two thirds of the light
+  const int32_t lit = 660 + ((k_[1] * k_[1]) >> 9) * k_[1] / 51;  // how far to where it stands, 256 to a wall
   const int32_t thin = (most(0, k_[1] - 512) * least(1024, (open * 1599) >> 10)) >> 9, near = most(0, 512 - k_[1]), spread = 3200 + ((near * near) >> 9) * 18;  // and the nearer it stands, the wider it lights
   const int32_t into = (p_ & 65535) >> 8, all = fall_[least(1023, least(lit, (DEEP + 1) << 8) * 64 / reach)] >> 2;
   int32_t far[DEEP + 1];
