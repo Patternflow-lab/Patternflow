@@ -12,13 +12,13 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. An LED needs its angle round every point and how far off it is. Three
-// points are always there, K3 brings six more and taps up to six, which only need
-// the angle. One point is three reads and a product at each LED, or less, because
-// a row is gone through in the stretches where the sum stays the same. Then the
-// LEDs are counted by how far round they came out and painted by that count, once
-// more over the panel. There is no division in the loop and nothing is kept from
-// one frame to the next. How far round and which line are a byte each, and with
-// the tables the statics come to 30 KB.
+// points are always there, K3 brings six more, and taps bring up to eight that
+// only need the angle. Neither the angle nor the distance jumps along a row, so
+// one LED in four is worked out and the rest lie between, a whole turn more or
+// less being the same. Then the LEDs are counted by how far round they came out
+// and painted by that count. There is no division in the loop over the points
+// and nothing is kept from one frame to the next. How far round and which line
+// are a byte each, and with the tables the statics come to 30 KB.
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"
@@ -26,7 +26,7 @@
 
 namespace Monodromy {
 const char* NAME = "Monodromy";
-const char* const KNOB_LABELS[4] = {"Fall", "Share", "Tear", "Comb"};
+const char* const KNOB_LABELS[4] = {"Saddle", "Lines", "Tear", "Comb"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
@@ -37,24 +37,25 @@ constexpr float FROM_[4] = {0.0f, 0.0f, 0.0f, -1.0f}, TO_[4] = {1.0f, 4.0f, 1.0f
 constexpr int32_t FAR = 1215;  // the furthest an LED is from a point, 8 to an LED
 constexpr int32_t HOME[3][5] = {{22, 36, 18, 28, 1}, {42, 92, 18, 28, 1}, {78, 62, 14, 50, -1}};  // the three points: where each has its middle, how far it goes to the side and up and down, and which way the lines thicken round it
 constexpr int32_t PACE[3][2] = {{83, 67}, {59, 73}, {61, 47}};  // how fast, 65536 to a round for each 1024th of a second
-constexpr int32_t DRIFT = 210, KICK = 2800, MORE = 2000, EASE = 256, STOP = 640;  // how fast the lines thicken and break off, 4096 to a turn, what a swing adds, how long it takes to gather and how long to die away
+constexpr int32_t DRIFT = 210, KICK = 2000, MORE = 1400, EASE = 400, STOP = 900;  // how fast the lines thicken and break off, 4096 to a turn, what a swing adds, how long it takes to gather and how long to die away
 constexpr int32_t SLIP = 90;  // how fast the lines go sideways, 1024 to the next one, in a second
 constexpr int32_t HELD[3][4] = {{17, 20, 17, 1}, {47, 66, 20, -1}, {18, 106, 18, 1}};  // the tears K3 pulls open: where, how far, and how fast each turns
-constexpr int32_t TEARS = 3, OPEN = 5600, REST = 350, SHUT = 340;  // how many tears a tap can have open, how long one is, how soon after a tap the next one counts, and how long a tear sent away takes to close
-constexpr int32_t GLIDE = 150;  // how long the picture takes from one step of a knob to the next, 1024 to a second. It sets off in the frame the knob moves
-constexpr int32_t DARK[5] = {1000, 520, 256, 110, 40};  // how much thinner than half the lines are, at each whole turn of K2, 256 to one
+constexpr int32_t TEARS = 4, OPEN = 5600, REST = 350, SHUT = 680;  // how many tears a tap can have open, how long one is, how soon after a tap the next one counts, and how long a tear sent away takes to close
+constexpr int32_t GLIDE = 200;  // how long the picture takes from one step of a knob to the next, 1024 to a second. It sets off in the frame the knob moves
+constexpr int32_t COUNT[5] = {72, 150, 256, 300, 340};  // how many lines leave a point, at each whole turn of K2, 32 to one
+constexpr int32_t MIDDLE = 5200;  // what the sum of the distances comes to in the middle of the panel, more or less. More lines or fewer open out from there
 constexpr int32_t EDGE = 48, GLOW = 150;  // how soft the side of a line is, 256 to a line, and how bright the thinnest is, of 255
-constexpr int32_t ROWS[3] = {30, 48, 88}, LINES[3] = {30, 88, 112};  // how much of a turn there is from one LED to the next, 4096 to one, and how much of a line across it, 1024 to one, with K4 at its low end, where the Lab opens it and at its high end
+constexpr int32_t ROWS[3] = {70, 33, 76}, LINES[3] = {86, 36, 90};  // how much of a turn there is from one LED to the next, 4096 to one, and how much of a line across it, 1024 to one, with K4 at its low end, where the Lab opens it and at its high end
 constexpr int32_t MOST = 9 + 2 * TEARS;  // and how many points there can be
 constexpr int32_t INK[6][4] = {{0, 31, 10, 14}, {50, 69, 25, 31}, {110, 111, 71, 66}, {170, 132, 149, 154}, {220, 183, 218, 223}, {255, 247, 254, 254}};  // where each colour stands from dark to light, and the colour
 
-float fallK = 0.0f, shareK = 2.0f, tearK = 0.0f, combK = 0.06f;  // where the Lab opens them
+float saddleK = 0.0f, linesK = 2.0f, tearK = 0.0f, combK = 0.06f;  // where the Lab opens them
 
 struct Tear { int32_t x, y, a, r, age, slow, left, held, shut; };
 static Tear tear_[TEARS];
 static uint8_t key_[N], line_[N];
 static uint32_t tone_[256], seed_;
-static int32_t share_[FAR + 1], k_[4], now_[4], to_[4], left_[4], way_[6], px_[MOST], py_[MOST], sign_[MOST], many_, firm_, part_, turn_, slide_, speed_, push_, wait_, n_, rest_, last_, spin_, dark_, top_, up_, down_, rx_, ry_, lx_, ly_;
+static int32_t share_[FAR + 1], k_[4], now_[4], to_[4], left_[4], way_[6], px_[MOST], py_[MOST], sign_[MOST], many_, firm_, part_, turn_, slide_, speed_, push_, wait_, n_, rest_, last_, spin_, count_, bend_, rx_, ry_, lx_, ly_;
 static int16_t angle_[1025], near_[1025], far_[FAR + 1], wave_[256];
 
 static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -85,14 +86,13 @@ static int32_t log2_(uint32_t v) {  // how many times two goes into it, 4096 to 
   return r;
 }
 
-static int32_t along(const int32_t* z, int32_t low, int32_t high) { return 16 * z[1] + 16 * (z[0] - z[1]) * low / 271 + 16 * (z[2] - z[1]) * high / 241; }
+static int32_t over(const int32_t* z, int32_t low, int32_t high) { return 16 * z[1] + 16 * (z[0] - z[1]) * low / 271 - 16 * z[1] * high / 241; }
+static int32_t along(const int32_t* z, int32_t high) { return 16 * z[2] * high / 241; }
 
 static void tune() {  // what the knobs stand for
   const int32_t at = least(3, k_[1] >> 8), low = most(0, 15 - k_[3]), high = most(0, k_[3] - 15);
-  top_ = 4096 - 8 * k_[0], up_ = (1 << 24) / top_, down_ = top_ < 4096 ? (1 << 24) / (4096 - top_) : 0;
-  dark_ = DARK[at] + (((DARK[at + 1] - DARK[at]) * (k_[1] - 256 * at)) >> 8);
-  const int32_t g = low * 16384 / 271 + 700, c = swing(g + 16384), d = swing(g), rows = along(ROWS, low, high), lines = along(LINES, low, high);
-  rx_ = (rows * d) >> 10, ry_ = (rows * c) >> 10, lx_ = (lines * c) >> 10, ly_ = -((lines * d) >> 10);  // which way it is combed
+  bend_ = k_[0], count_ = COUNT[at] + (((COUNT[at + 1] - COUNT[at]) * (k_[1] - 256 * at)) >> 8);
+  rx_ = over(ROWS, low, high), ry_ = along(ROWS, high), lx_ = along(LINES, high), ly_ = -over(LINES, low, high);  // which way it is combed
 }
 
 static void pair(int32_t x, int32_t y, int32_t r, int32_t a) {  // two points as far from x, y as r, 64 to an LED, one turning each way
@@ -157,7 +157,7 @@ void setup() {
 }
 
 void update(float dt, const InputFrame& input) {
-  float* const knob[4] = {&fallK, &shareK, &tearK, &combK};
+  float* const knob[4] = {&saddleK, &linesK, &tearK, &combK};
   part_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000) * 16;
   const int32_t t = part_ / 15625;  // 1024 to a second, however long the frames are
   part_ -= t * 15625, rest_ = least(999, rest_ + t), wait_ -= t;
@@ -187,7 +187,7 @@ void update(float dt, const InputFrame& input) {
       push_ += way * (KICK + deal(MORE));
     } else if (busy < 2) tear(17, 2000);
   }
-  if (input.btnPressed[2] && rest_ > REST) rest_ = 0, tear(26, 700);
+  if (input.btnPressed[2] && rest_ > REST) rest_ = 0, tear(22, 1400);
   const int32_t push = push_ * t / EASE;
   push_ -= push, speed_ += push - speed_ * t / STOP;
   turn_ = (turn_ + (DRIFT + speed_) * t) & 4194303, slide_ = (slide_ + SLIP * t) & 1048575;
@@ -225,9 +225,11 @@ static void wind(int32_t* sum, int32_t* out, int32_t px, int32_t v, int32_t sign
 }
 
 static void measure(int32_t y, int32_t* sum, int32_t* out) {
-  for (int32_t j = 0, a = (y - 64) * ry_ - 32 * rx_, b = (y - 64) * ly_ - 32 * lx_; j < EVERY; j++, a += 2 * rx_, b += 2 * lx_) sum[j] = (turn_ >> 10) + (a >> 4), out[j] = (slide_ >> 10) + (b >> 4);
+  const int32_t h = y - 64;
+  for (int32_t j = 0, w = -32; j < EVERY; j++, w += 2) sum[j] = (turn_ >> 10) + ((w * rx_ + h * ry_) >> 4) + ((w * h * bend_ * 5) >> 10), out[j] = ((w * lx_ + h * ly_) >> 4) + (((w * w - h * h) * bend_ * 5) >> 10) - MIDDLE;
   for (int32_t i = 0; i < firm_; i++) wind<true>(sum, out, px_[i], 8 * y - py_[i], sign_[i]);
   for (int32_t i = firm_; i < many_; i++) wind<false>(sum, out, px_[i], 8 * y - py_[i], sign_[i]);  // a tear breaks the lines off where they are and does not push them
+  for (int32_t j = 0; j < EVERY; j++) out[j] = (slide_ >> 10) + ((out[j] * count_) >> 8);
 }
 
 static void fill(int32_t y, const int32_t* sum, const int32_t* out, int32_t* size) {  // a row of LEDs, and the ones between
@@ -239,10 +241,8 @@ static void fill(int32_t y, const int32_t* sum, const int32_t* out, int32_t* siz
   }
 }
 
-static int32_t fold(int32_t i) { return least(4095, (16 * i < top_ ? 16 * i * up_ : (4096 - 16 * i) * down_) >> 12) >> 4; }
-
 void draw() {
-  int32_t rows[6][EVERY], size[256] = {0}, rank[256] = {0}, wide[256], glow[256];
+  int32_t rows[6][EVERY], size[256] = {0}, wide[256], glow[256];
   int32_t *a = rows[0], *b = rows[1], *c = rows[2], *d = rows[3], *e = rows[4], *f = rows[5];
   measure(0, a, b);
   for (int32_t y = 0; y < H; y += 2) {
@@ -252,14 +252,9 @@ void draw() {
     int32_t *g = a, *h = b;
     a = c, b = d, c = g, d = h;
   }
-  for (int32_t i = 0; i < 256; i++) rank[fold(i)] += size[i];
-  for (int32_t i = 0, n = 0; i < 256; i++) {
-    const int32_t m = rank[i];
-    rank[i] = (2 * n + m) >> 4, n += m;
-  }
-  for (int32_t i = 0; i < 256; i++) {  // a line is as thick as its place among all 8192, so however the points lie as much is lit
-    const int32_t r = rank[fold(i)], w = 1024 * r / (r + ((dark_ * (1024 - r)) >> 8) + 1);
-    wide[i] = (w * (256 + EDGE)) >> 10, glow[i] = GLOW + (((255 - GLOW) * w) >> 10);
+  for (int32_t i = 0, n = 0; i < 256; i++) {  // a line is as thick as its place among all 8192, so however the points lie half is lit
+    const int32_t c = (2 * n + size[i]) >> 4;
+    wide[i] = (c * (256 + EDGE)) >> 10, glow[i] = GLOW + (((255 - GLOW) * c) >> 10), n += size[i];
   }
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   for (int32_t y = 0, p = 0; y < H; y++) for (int32_t x = 0; x < W; x++, p++) {

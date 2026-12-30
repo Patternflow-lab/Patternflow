@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Monodromy
 // Family:  monodromy
-// Idea:    Go once round any of three points on the panel and every line you cross is a little thicker than the last, from a hair to so thick that it closes up with the next. But you are back where you started, so somewhere on the way round the light has to break off all at once, and that is the hard edge. It runs from point to point or off the panel. The lines come out of the same sum. How thick they are is the angle round the points, and where they run is the distance to them, so they meet the edge squarely and wind round each point. However the points lie, as much of the panel is lit
+// Idea:    Go once round any of three points on the panel and every line you cross is a little thicker than the last, from a hair to so thick that it closes up with the next. But you are back where you started, so somewhere on the way round the light has to break off all at once, and that is the hard edge. It runs from point to point or off the panel. The lines come out of the same sum. How thick they are is the angle round the points, and where they run is the distance to them, so they meet the edge squarely and wind in round each point. However the points lie, half of the panel is lit
 // Author:  patternflow-lab
 // Date:    2026-12-30
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -9,13 +9,13 @@
 // Round:   798
 // ===============================
 // @matrix 64x128
-// @knobs Fall=0..1, Share=0..4, Tear=0..1, Comb=-1..1
+// @knobs Saddle=0..1, Lines=0..4, Tear=0..1, Comb=-1..1
 // Buttons: K3 tap tears the lines open
 //
-// Knob 1: how a line thins again. Turned down, it breaks off all at once at the edge. Turned up, it thins as slowly as it thickened and no edge is left, only lines that swell and fade
-// Knob 2: how much of the panel is lit, from fine lines with a thin bright rim along each edge to a flood with only slits in it
+// Knob 1: bends all of it round a saddle in the middle of the panel, until the lines sweep out to the corners and the edges run between them
+// Knob 2: how many lines there are, from two or three that fill the panel to a dozen round every point
 // Knob 3: pulls the lines open in three more places. In each, two points come out of one, turning opposite ways, and the lines bend round both
-// Knob 4: combs the light. The Lab opens it lying flat, a step or two on the whole panel. Up, there are more steps one above the other. Down, it turns until the edges stand upright and the lines run across them, few and broad
+// Knob 4: combs it. Where the Lab opens it there is hardly any comb, only the points. Turned down, the edges stand upright and the lines lie across them like rungs. Turned up, the edges lie flat and the lines stand between them
 // Tap K3 and the light begins to tear in that same frame. Two points come out of one place and an edge grows between them, and the lines stay where they are and break off along it. A few seconds later the points draw together again and the edge is gone. It also happens by itself now and then, more slowly
 const W = 64, H = 128, N = W * H;
 const { max, min } = Math;
@@ -26,23 +26,24 @@ const LOW = [0, 0, 0, -256], HIGH = [256, 1024, 256, 256]; // the ends of the fo
 const FAR = 1215; // the furthest an LED is from a point, 8 to an LED
 const HOME = [[22, 36, 18, 28, 1], [42, 92, 18, 28, 1], [78, 62, 14, 50, -1]]; // the three points: where each has its middle, how far it goes to the side and up and down, and which way the lines thicken round it
 const PACE = [[83, 67], [59, 73], [61, 47]]; // how fast, 65536 to a round for each 1024th of a second
-const DRIFT = 210, KICK = 2800, MORE = 2000, EASE = 256, STOP = 640; // how fast the lines thicken and break off, 4096 to a turn, what a swing adds, how long it takes to gather and how long to die away
+const DRIFT = 210, KICK = 2000, MORE = 1400, EASE = 400, STOP = 900; // how fast the lines thicken and break off, 4096 to a turn, what a swing adds, how long it takes to gather and how long to die away
 const SLIP = 90; // how fast the lines go sideways, 1024 to the next one, in a second
 const HELD = [[17, 20, 17, 1], [47, 66, 20, -1], [18, 106, 18, 1]]; // the tears K3 pulls open: where, how far, and how fast each turns
-const TEARS = 3, OPEN = 5600, REST = 350, SHUT = 340; // how many tears a tap can have open, how long one is, how soon after a tap the next one counts, and how long a tear sent away takes to close
-const GLIDE = 150; // how long the picture takes from one step of a knob to the next, 1024 to a second. It sets off in the frame the knob moves
-const DARK = [1000, 520, 256, 110, 40]; // how much thinner than half the lines are, at each whole turn of K2, 256 to one
+const TEARS = 4, OPEN = 5600, REST = 350, SHUT = 680; // how many tears a tap can have open, how long one is, how soon after a tap the next one counts, and how long a tear sent away takes to close
+const GLIDE = 200; // how long the picture takes from one step of a knob to the next, 1024 to a second. It sets off in the frame the knob moves
+const COUNT = [72, 150, 256, 300, 340]; // how many lines leave a point, at each whole turn of K2, 32 to one
+const MIDDLE = 5200; // what the sum of the distances comes to in the middle of the panel, more or less. More lines or fewer open out from there
 const EDGE = 48, GLOW = 150; // how soft the side of a line is, 256 to a line, and how bright the thinnest is, of 255
-const ROWS = [30, 48, 88], LINES = [30, 88, 112]; // how much of a turn there is from one LED to the next, 4096 to one, and how much of a line across it, 1024 to one, with K4 at its low end, where the Lab opens it and at its high end
+const ROWS = [70, 33, 76], LINES = [86, 36, 90]; // how much of a turn there is from one LED to the next, 4096 to one, and how much of a line across it, 1024 to one, with K4 at its low end, where the Lab opens it and at its high end
 const MOST = 9 + 2 * TEARS; // and how many points there can be
 const INK = [[0, 31, 10, 14], [50, 69, 25, 31], [110, 111, 71, 66], [170, 132, 149, 154], [220, 183, 218, 223], [255, 247, 254, 254]]; // where each colour stands from dark to light, and the colour
 
 export function setup(params) {
   const s = params.st = {
     k: Int32Array.of(0, 512, 0, 15), now: new Int32Array(4), to: new Int32Array(4).fill(999999), left: new Int32Array(4), seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, turn: 0, slide: 0, speed: 0, push: 0, wait: 1500, n: 0, rest: 999, last: 0, spin: 0,
-    way: new Int32Array(6), px: new Int32Array(MOST), py: new Int32Array(MOST), sign: new Int32Array(MOST), many: 3, firm: 3, dark: 0, top: 4096, up: 0, down: 0, rx: 0, ry: 0, lx: 0, ly: 0,
+    way: new Int32Array(6), px: new Int32Array(MOST), py: new Int32Array(MOST), sign: new Int32Array(MOST), many: 3, firm: 3, count: 256, bend: 0, rx: 0, ry: 0, lx: 0, ly: 0,
     tear: Array.from({ length: TEARS }, () => ({ x: 0, y: 0, a: 0, r: 0, age: 0, slow: 1, left: 0, held: 0, shut: 0 })),
-    rows: Array.from({ length: 6 }, () => new Int32Array(W / 2 + 1)), key: new Uint8Array(N), line: new Uint8Array(N), size: new Int32Array(256), rank: new Int32Array(256), wide: new Int16Array(256), glow: new Int16Array(256), tone: new Uint32Array(256),
+    rows: Array.from({ length: 6 }, () => new Int32Array(W / 2 + 1)), key: new Uint8Array(N), line: new Uint8Array(N), size: new Int32Array(256), wide: new Int16Array(256), glow: new Int16Array(256), tone: new Uint32Array(256),
     angle: new Int16Array(1025), near: new Int16Array(1025), far: new Int16Array(FAR + 1), share: new Int32Array(FAR + 1), wave: new Int16Array(256),
   };
   for (let i = 0, a = 0; i < 256; i++) {
@@ -71,11 +72,9 @@ function log(v) { // how many times two goes into it, 4096 to one
 }
 
 function tune(s) { // what the knobs stand for
-  const { k } = s, at = min(3, k[1] >> 8), low = max(0, 15 - k[3]), high = max(0, k[3] - 15);
-  s.top = 4096 - 8 * k[0], s.up = div(1 << 24, s.top), s.down = s.top < 4096 ? div(1 << 24, 4096 - s.top) : 0;
-  s.dark = DARK[at] + (((DARK[at + 1] - DARK[at]) * (k[1] - 256 * at)) >> 8);
-  const g = div(low * 16384, 271) + 700, c = swing(s, g + 16384), d = swing(s, g), long = (z) => 16 * z[1] + div(16 * (z[0] - z[1]) * low, 271) + div(16 * (z[2] - z[1]) * high, 241);
-  s.rx = (long(ROWS) * d) >> 10, s.ry = (long(ROWS) * c) >> 10, s.lx = (long(LINES) * c) >> 10, s.ly = -((long(LINES) * d) >> 10); // which way it is combed
+  const { k } = s, at = min(3, k[1] >> 8), low = max(0, 15 - k[3]), high = max(0, k[3] - 15), over = (z) => 16 * z[1] + div(16 * (z[0] - z[1]) * low, 271) - div(16 * z[1] * high, 241), along = (z) => div(16 * z[2] * high, 241);
+  s.bend = k[0], s.count = COUNT[at] + (((COUNT[at + 1] - COUNT[at]) * (k[1] - 256 * at)) >> 8);
+  s.rx = over(ROWS), s.ry = along(ROWS), s.lx = along(LINES), s.ly = -over(LINES); // which way it is combed
 }
 
 const swing = (s, a) => { const i = (a >> 8) & 255; return s.wave[i] + (((s.wave[(i + 1) & 255] - s.wave[i]) * (a & 255)) >> 8); };
@@ -134,7 +133,7 @@ export function update(dt, input, params) {
     if (w.left > 0) busy++;
   }
   if (s.wait <= 0) { s.wait = 1400 + deal(s, 2300); if (++s.n % 3) s.push += (deal(s, 2) ? 1 : -1) * (KICK + deal(s, MORE)); else if (busy < 2) tear(s, 17, 2000); }
-  if (input && input.btnPressed && input.btnPressed[2] && s.rest > REST) s.rest = 0, tear(s, 26, 700);
+  if (input && input.btnPressed && input.btnPressed[2] && s.rest > REST) s.rest = 0, tear(s, 22, 1400);
   const push = div(s.push * t, EASE);
   s.push -= push, s.speed += push - div(s.speed * t, STOP);
   s.turn = (s.turn + (DRIFT + s.speed) * t) & 4194303, s.slide = (s.slide + SLIP * t) & 1048575;
@@ -142,9 +141,10 @@ export function update(dt, input, params) {
 }
 
 function measure(s, y, round, out) { // how far round the points each LED in a row is, 4096 to a turn, and how far out, 1024 to a line. Every other one will do, as neither jumps
-  const { px, py, sign, many, firm, angle, near, far, share, rx, ry, lx, ly } = s;
+  const { px, py, sign, many, firm, angle, near, far, share, rx, ry, lx, ly, bend, count } = s, h = y - 64;
   for (let j = 0, x = 0; x <= W; j++, x += 2) {
-    let a = (s.turn >> 10) + (((x - 32) * rx + (y - 64) * ry) >> 4), b = (s.slide >> 10) + (((x - 32) * lx + (y - 64) * ly) >> 4);
+    const w = x - 32;
+    let a = (s.turn >> 10) + ((w * rx + h * ry) >> 4) + ((w * h * bend * 5) >> 10), b = ((w * lx + h * ly) >> 4) + (((w * w - h * h) * bend * 5) >> 10) - MIDDLE;
     for (let i = 0; i < many; i++) {
       const u = 8 * x - px[i], v = 8 * y - py[i], p = u < 0 ? -u : u, q = v < 0 ? -v : v, n = p > q ? (q * share[p]) >> 12 : (p * share[q]) >> 12;
       let c = p > q ? angle[n] : q ? 1024 - angle[n] : 0;
@@ -152,7 +152,7 @@ function measure(s, y, round, out) { // how far round the points each LED in a r
       a += (v < 0) === (sign[i] > 0) ? -c : c;
       if (i < firm) { const l = far[max(p, q)] + near[n]; b += sign[i] > 0 ? l : -l; } // a tear breaks the lines off where they are and does not push them
     }
-    round[j] = a, out[j] = b;
+    round[j] = a, out[j] = (s.slide >> 10) + ((b * count) >> 8);
   }
 }
 
@@ -166,8 +166,8 @@ function fill(s, y, round, out) { // a row of LEDs, and the ones between
 
 export function draw(display, params) {
   if (!params.st) setup(params);
-  const s = params.st, { rows, key, line, size, rank, dark, wide, glow, tone, top, up, down } = s;
-  size.fill(0), rank.fill(0);
+  const s = params.st, { rows, key, line, size, wide, glow, tone } = s;
+  size.fill(0);
   let [a, b, c, d, e, f] = rows;
   measure(s, 0, a, b);
   for (let y = 0; y < H; y += 2) {
@@ -176,12 +176,9 @@ export function draw(display, params) {
     fill(s, y, a, b), fill(s, y + 1, e, f);
     [a, b, c, d] = [c, d, a, b];
   }
-  const fold = (i) => min(4095, (16 * i < top ? 16 * i * up : (4096 - 16 * i) * down) >> 12) >> 4;
-  for (let i = 0; i < 256; i++) rank[fold(i)] += size[i];
-  for (let i = 0, n = 0; i < 256; i++) { const m = rank[i]; rank[i] = (2 * n + m) >> 4, n += m; }
-  for (let i = 0; i < 256; i++) { // a line is as thick as its place among all 8192, so however the points lie as much is lit
-    const a = rank[fold(i)], c = div(1024 * a, a + ((dark * (1024 - a)) >> 8) + 1);
-    wide[i] = (c * (256 + EDGE)) >> 10, glow[i] = GLOW + (((255 - GLOW) * c) >> 10);
+  for (let i = 0, n = 0; i < 256; i++) { // a line is as thick as its place among all 8192, so however the points lie half is lit
+    const c = (2 * n + size[i]) >> 4;
+    wide[i] = (c * (256 + EDGE)) >> 10, glow[i] = GLOW + (((255 - GLOW) * c) >> 10), n += size[i];
   }
   for (let p = 0; p < N; p++) {
     const i = key[p], l = line[p], w = wide[i] - (l < 128 ? 255 - 2 * l : 2 * l - 256), c = tone[w <= 0 ? 0 : w >= EDGE ? glow[i] : div(w * glow[i], EDGE)];
