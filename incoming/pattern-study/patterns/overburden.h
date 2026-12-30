@@ -15,9 +15,11 @@
 // Cost. The pieces take 1500 steps a second whatever the frame rate, and in a
 // step every crack is looked at in 5 places. With the floor and the ceiling that
 // is 6 cracks where the knobs open and 9 at most, or some 1,100 looks a frame at
-// 60 a second, and a tenth of the time. The rest is the drawing. An LED lies in
-// the same piece as its neighbour or in the next one, and adds two numbers, the
-// even light and the beam. The statics come to 21 KB.
+// 60 a second, and a tenth of the time. The rest is the drawing. It goes along
+// the cracks and not across them, so that an LED mostly lies in the piece the
+// one before it lay in, and its light is two numbers added, the even light and
+// the beam. The statics come to 30 KB, 12 of them for what every piece is like
+// at every LED across.
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"
@@ -308,7 +310,7 @@ void update(float dt, const InputFrame& input) {
 
 // Every line of LEDs is drawn in up to three stretches: this block, the crack
 // between it and the next one, and the next one. FLAT goes up the columns and
-// not along the rows, so that a line runs with the weight as nearly as it can.
+// not along the rows, once the cracks run nearer to that.
 enum { THIS, SEAM, NEXT };
 struct Line { int32_t led, x, y, b, i, h, c; };
 

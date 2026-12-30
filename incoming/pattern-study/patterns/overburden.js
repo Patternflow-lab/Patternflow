@@ -13,10 +13,10 @@
 // Buttons: K2 tap strikes the floor, or the ceiling
 //
 // Knob 1: how far the block is cracked. All in one piece at one end, four cracks through it half way, and seven at the other end
-// Knob 2: which way the pieces are pulled, and how hard. At one end all of them lie against the ceiling. From there they let go one after another, the lowest first, until all lie on the floor, half way, and then more and more is laid on top until the cracks are hairlines
-// Knob 3: the grit. At one end of the knob there is none, the cracks shut tight and the light is even. From there it gets into one crack after another until all have it, half way, and then it rolls to the same side in one after another, coarser and harder, until the block leans over and the weight goes straight down
-// Knob 4: which way down is, from the foot of the panel round to its side. As the block lies down the one next to it comes in along a crack of its own, pulled the other way
-// Tap K2 and the floor is struck in that same frame, or the ceiling when more of them lie there. The pieces have weight. What K2 and K3 do to the light starts in that same frame too, and the pieces take part of a second to come after
+// Knob 2: which way the pieces are pulled, and how hard. At one end all of them hang from the ceiling, and their light is violet. From there they let go one after another, the lowest first, and turn green, until all lie on the floor, half way, and then more and more is laid on top until the cracks are hairlines
+// Knob 3: the grit. At one end of the knob there is none, the cracks shut tight and the light is even. From there it gets into one crack after another until every crack has some, half way. Past that it rolls to one side, coarser and harder, until the block leans over and the weight goes straight down
+// Knob 4: which way down is, from the foot of the panel round to its side. As the block lies down the one next to it comes in along a crack of its own, violet because it is pulled the other way
+// Tap K2 and the floor is struck in that same frame, or the ceiling when more of them hang there. A tap that comes right after a blow waits for it to pass, a third of a second at most, and two taps are a second apart. The pieces have weight. What K2 and K3 do to the light starts in that same frame too, and the pieces take part of a second to come after
 const W = 64, H = 128, MOST = 10, S = 5, ONE = 1 << 20, TALL = 100; // the panel, the most pieces, the places along a crack where its sides can touch, an LED, and how tall the block is
 const { max, min, imul, fround } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
