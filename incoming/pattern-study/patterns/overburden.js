@@ -54,14 +54,14 @@ function weigh(s, i) { // which side of a slab is the heavy one, 256 for a weigh
 }
 
 function strike(s) { // the floor, or with the pull the other way the ceiling, jumps at whatever lies on it, more at one side than at the other
-  const side = deal(s, 257), hard = (HARD + deal(s, HARD >> 1)) >> 8, up = s.k[1] >= 0;
+  const side = deal(s, 257), hard = (min(16, 24 - s.n) * (HARD >> 4) + deal(s, HARD >> 1)) >> 8, up = s.k[1] >= 0;
   s.stroke = 60, s.floor.fill(0);
   s.floor[2] = hard * (up ? 1 : -1) * (150 + side), s.floor[3] = hard * (up ? 1 : -1) * (406 - side);
   if (max(s.k[1], -s.k[1]) < 200) for (let i = 0; i < 2 * s.n; i++) s.go[i] += deal(s, HARD) - (HARD >> 1); // with next to no pull few of them lie on it, and the air takes the blow to the rest
 }
 
 function pile(s, n) { // slabs are put on at the top. When it is the ceiling they lie against, the others make way
-  const { at, go, thick, foot } = s, down = s.k[1] >= 0;
+  const { at, go, thick, foot } = s, down = s.k[1] >= 0, hands = s.n !== n;
   while (s.n !== n) {
     const more = s.n < n, i = more ? s.n : s.n - 1, d = (thick[i] << 20) * (more ? -1 : 1);
     if (!down) for (let j = 0; j < 2 * i; j++) at[j] += d;
@@ -70,11 +70,11 @@ function pile(s, n) { // slabs are put on at the top. When it is the ceiling the
     s.n += more ? 1 : -1;
   }
   const room = (H - foot[n]) * ONE;
-  for (let i = 0; i < 2 * n; i++) at[i] = clip(at[i], -ONE, room + ONE);
+  for (let i = 0; i < 2 * n; i++) at[i] = clip(at[i], 0, room), go[i] >>= hands ? 1 : 0;
 }
 
 function step(s, pull) { // one part in 1500 of a second
-  const { at, go, push, bend, load, held, off, light, mid, floor, gap } = s, n = s.n, room = (H - s.foot[n]) * ONE, up = s.k[1] >= 0;
+  const { at, go, push, bend, load, held, off, light, mid, floor, gap } = s, n = s.n, room = (H - s.foot[n]) * ONE, up = s.k[1] >= 0, free = min(64, 4 + (max(pull, -pull) >> 4));
   if (s.stroke && !--s.stroke) floor.fill(0);
   floor[0] += floor[2] >> 4, floor[1] += floor[3] >> 4;
   push.fill(0), held.fill(0);
@@ -102,8 +102,8 @@ function step(s, pull) { // one part in 1500 of a second
   }
   for (let i = 0, on = 1; i < n; i++) { const j = up ? i : n - i; if (!held[j]) on = 0; held[j] = on; } // which of them stand on the floor, one on the other
   for (let i = 0; i < n; i++) {
-    const a = 2 * i, x = push[a], y = push[a + 1], j = up ? i : i + 1, on = held[j], drag = on && !s.stroke ? 1 + div(AIR, 1 + gap[j]) : 1, m = on ? (pull * mid[i]) >> 8 : 0;
-    go[a] += (((4 * x - 2 * y) >> 4) * light[i] >> 2) - pull - m - imul(go[a] >> 9, drag), go[a + 1] += (((4 * y - 2 * x) >> 4) * light[i] >> 2) - pull + m - imul(go[a + 1] >> 9, drag);
+    const a = 2 * i, x = push[a], y = push[a + 1], j = up ? i : i + 1, on = held[j], drag = on && !s.stroke ? free + div(AIR * free, 1 + gap[j]) : free, m = on ? (pull * mid[i]) >> 8 : 0;
+    go[a] += (((4 * x - 2 * y) >> 4) * light[i] >> 2) - pull - m - (imul(go[a] >> 9, drag) >> 6), go[a + 1] += (((4 * y - 2 * x) >> 4) * light[i] >> 2) - pull + m - (imul(go[a + 1] >> 9, drag) >> 6);
     at[a] += go[a] >> 4, at[a + 1] += go[a + 1] >> 4;
   }
 }
