@@ -39,7 +39,7 @@ constexpr int32_t PACE[3][2] = {{83, 67}, {59, 73}, {61, 47}};  // how fast, 655
 constexpr int32_t DRIFT = 210, KICK = 1700, MORE = 1100, EASE = 400, STOP = 1050;  // how fast the lines thicken and break off, 4096 to a turn, what a swing adds, how long it takes to gather and how long to die away
 constexpr int32_t SLIP = 90;  // how fast the lines go sideways, 1024 to the next one, in a second
 constexpr int32_t HELD[3][4] = {{17, 20, 17, 1}, {47, 66, 20, -1}, {18, 106, 18, 1}};  // the tears K3 pulls open: where, how far, and how fast each turns
-constexpr int32_t THROW = 11000, OWN = 7000, GATHER = 70, FADE = 650, REST = 350;  // how far a tap throws a point along its way, 65536 to a round, and how far one goes by itself, how long the throw takes to gather, how long to die away, and how soon after a tap the next one counts
+constexpr int32_t THROW = 8000, OWN = 4000, GATHER = 60, FADE = 300, REST = 350;  // how far a tap throws a point along its way, 65536 to a round, and how far one goes by itself, how long the throw takes to gather, how long to die away, and how soon after a tap the next one counts
 constexpr int32_t GLIDE = 41;  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 constexpr int32_t COUNT[5] = {72, 150, 256, 280, 300};  // how many lines leave a point, at each whole turn of K2, 32 to one
 constexpr int32_t MIDDLE = 5200;  // what the sum of the distances comes to in the middle of the panel, more or less. More lines or fewer open out from there

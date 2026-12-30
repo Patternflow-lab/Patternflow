@@ -16,7 +16,7 @@
 // Knob 2: how many lines there are, from two or three that fill the panel to eight round every point where the Lab opens it. Further up, every other line comes round out of step with the ones beside it, up to half a turn, so the one hard edge comes apart and the lines break off by turns
 // Knob 3: pulls the lines open in three more places. In each, two points come out of one, turning opposite ways, and the lines bend round both
 // Knob 4: combs it. At the low end, near where the Lab opens it, the edges stand upright and the lines lie across them like rungs. Further up the comb turns, the edges go over on their side and cross the panel at a slant, and at the high end they lie nearly flat with the lines standing between them
-// Tap K3 and one of the three points is thrown along its way, the one with the most room before it, and never the same one twice running. Every line on the panel bends after it from that same frame on, and the edge that hangs on it is dragged along. It slows down by itself in a second or two and never leaves the panel. Now and then one is thrown a little way without a tap
+// Tap K3 and one of the three points is thrown along its way, the one with the most room before it, and never the same one twice running. Every line on the panel bends after it from that same frame on, and the edge that hangs on it is dragged along. It has slowed down again within a second and never leaves the panel. Now and then one is thrown a little way without a tap
 const W = 64, H = 128, ROW = W / 2 + 1; // every other LED will do, in every other row
 const { max, min } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -29,7 +29,7 @@ const PACE = [[83, 67], [59, 73], [61, 47]]; // how fast, 65536 to a round for e
 const DRIFT = 210, KICK = 1700, MORE = 1100, EASE = 400, STOP = 1050; // how fast the lines thicken and break off, 4096 to a turn, what a swing adds, how long it takes to gather and how long to die away
 const SLIP = 90; // how fast the lines go sideways, 1024 to the next one, in a second
 const HELD = [[17, 20, 17, 1], [47, 66, 20, -1], [18, 106, 18, 1]]; // the tears K3 pulls open: where, how far, and how fast each turns
-const THROW = 11000, OWN = 7000, GATHER = 70, FADE = 650, REST = 350; // how far a tap throws a point along its way, 65536 to a round, and how far one goes by itself, how long the throw takes to gather, how long to die away, and how soon after a tap the next one counts
+const THROW = 8000, OWN = 4000, GATHER = 60, FADE = 300, REST = 350; // how far a tap throws a point along its way, 65536 to a round, and how far one goes by itself, how long the throw takes to gather, how long to die away, and how soon after a tap the next one counts
 const GLIDE = 41; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 const COUNT = [72, 150, 256, 280, 300]; // how many lines leave a point, at each whole turn of K2, 32 to one
 const MIDDLE = 5200; // what the sum of the distances comes to in the middle of the panel, more or less. More lines or fewer open out from there
