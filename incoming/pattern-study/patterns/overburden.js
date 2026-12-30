@@ -17,7 +17,7 @@
 // Knob 3: the grit. At one end of the knob there is none, the cracks shut tight and the light is even. From there it gets into one crack after another until all have it, half way, and then it rolls to the same side in one after another, coarser and harder, until the block leans over and the weight goes straight down
 // Knob 4: which way down is, from the foot of the panel round to its side
 // Tap K2 and the floor is struck in that same frame. The pieces have weight. What K2 and K3 do to the light starts in that same frame too, and the pieces take part of a second to come after
-const W = 64, H = 128, MOST = 10, S = 9, ONE = 1 << 20, TALL = 100; // the panel, the most pieces, the places along a crack where its sides can touch, an LED, and how tall the block is
+const W = 64, H = 128, MOST = 10, S = 5, ONE = 1 << 20, TALL = 100; // the panel, the most pieces, the places along a crack where its sides can touch, an LED, and how tall the block is
 const { max, min, imul } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
@@ -32,7 +32,7 @@ export function setup(params) {
     line: new Int32Array((MOST + 1) * (H + 1)), rank: new Int32Array(MOST + 1), spot: new Int32Array(MOST), grit: new Int32Array(MOST), full: new Int32Array(MOST), // of every crack, whether it goes through yet or not. The first is the floor and the last the top
     id: new Int32Array(MOST + 1), light: new Int32Array(MOST), film: new Int32Array(MOST + 1), at: new Int32Array(2 * MOST), go: new Int32Array(2 * MOST), push: new Int32Array(2 * MOST + 2), // of every piece, counted up from the floor
     place: new Int32Array(MOST), wide: new Int32Array(MOST), bolt: new Int32Array(MOST + 1), held: new Uint8Array(MOST + 1), off: new Uint8Array(MOST),
-    load: new Int32Array((MOST + 1) * S), lit: new Int32Array((MOST + 1) * (H + 1)), mid: new Int32Array(MOST * 33), thin: new Int32Array(MOST * 33), hot: new Int32Array(MOST * 33), bump: new Int32Array(129), tone: new Uint32Array(1024), sin: 0, cos: 4096, sine: new Int32Array(129), cosine: new Int32Array(129),
+    load: new Int32Array((MOST + 1) * S), lit: new Int32Array((MOST + 1) * (H + 1)), mid: new Int32Array(MOST * 33), thin: new Int32Array(MOST * 33), hot: new Int32Array(MOST * 33), top: new Int32Array(MOST * (H + 1)), low: new Int32Array(MOST * (H + 1)), from: new Int32Array(MOST), inv: new Int32Array(MOST), bump: new Int32Array(129), tone: new Uint32Array(1024), sin: 0, cos: 4096, sine: new Int32Array(129), cosine: new Int32Array(129),
   };
   for (let i = 0; i <= 128; i++) { // round to the upright in 128, spaced so that the cracks go over the corners of the panel at one pace
     const a = 2 * i, b = 128 - i, c = 4096 / Math.sqrt(a * a + b * b);
@@ -44,10 +44,10 @@ export function setup(params) {
     for (let z = 0; z < 3; z++) s.tone[i] |= (INK[a][z] + (((INK[a + 1][z] - INK[a][z]) * (u & 255)) >> 8)) << (8 * z);
   }
   const { line, rank } = s, R = H + 1; // four cracks go right through the block, and five finer ones lie between them
-  for (let i = 0; i < R; i++) line[MOST * R + i] = TALL * 256;
-  for (let i = 1; i < 5; i++) crease(s, 2 * i, (side) => 5120 * i + side * (256 + deal(s, 1537)));
+  for (let i = 0; i < R; i++) line[MOST * R + i] = TALL * 128;
+  for (let i = 1; i < 5; i++) crease(s, 2 * i, 2560 * i, 160, 700);
   for (let i = 1; i < MOST; i += 2) {
-    crease(s, i, (side) => 128 + side * deal(s, 40));
+    crease(s, i, 128, 10, 40);
     for (let q = 0; q < R; q++) { const a = line[(i - 1) * R + q]; line[i * R + q] = a + (((line[(i + 1) * R + q] - a) * line[i * R + q]) >> 8); }
   }
   for (let i = 1; i < 5; i++) rank[2 * i] = i; // in what order they open, the four first
@@ -61,17 +61,20 @@ export function setup(params) {
 
 const deal = (s, n) => { s.seed = mix(s.seed, 5); return (((s.seed >>> 8) & 65535) * n) >>> 16; }; // chance, from 0 to n - 1
 
-function crease(s, i, high) { // a crack is a line with a few bends in it, one up and the next down
-  let side = deal(s, 2) * 2 - 1, x = 0, a = high(side);
-  for (let j = 1; j < 5; j++) {
-    side = -side;
-    const y = j < 4 ? 32 * j - 10 + deal(s, 21) : H, b = high(side);
-    for (let q = x; q <= y; q++) s.line[i * (H + 1) + q] = a + div((b - a) * (q - x), y - x);
+function crease(s, i, mid, low, more) { // a crack runs nearly straight for a while and then steps up or down
+  const { line } = s, o = i * (H + 1);
+  let side = deal(s, 2) * 2 - 1, x = 0, a = mid + side * (low + deal(s, more));
+  for (let j = 0; j < 7; j++) {
+    const step = j & 1, y = min(H, x + (step ? 6 + deal(s, 9) : 14 + deal(s, 40)));
+    if (step) side = -side;
+    const b = mid + side * (low + deal(s, more));
+    for (let q = x; q <= y; q++) line[o + q] = a + div((b - a) * (q - x), max(1, y - x));
     x = y, a = b;
   }
+  for (; x < H; x++) line[o + x + 1] = a;
 }
 
-function fill(s, i) { // the grit in a crack rolls to another of the 9 places
+function fill(s, i) { // the grit in a crack rolls to another place along it
   s.spot[i] = 1 + deal(s, 3) + 4 * deal(s, 2), s.grit[i] = s.full[i] = (3 + deal(s, 8)) * ONE;
 }
 
@@ -85,7 +88,7 @@ function crack(s, n) { // which of the cracks go through. A crack more leaves ev
   s.n = n;
   for (let j = 0, i = 0; j < MOST; j++) {
     if (!j || rank[j] < n) id[i++] = j;
-    if (was && rank[j] >= was) s.grit[j] = 0;
+    if (was && rank[j] >= was) s.grit[j] >>= 2; // there is not much in it yet
   }
   id[n] = MOST;
   for (let i = 0; i <= n; i++) film[i] = max(8, 4 * min(i ? id[i] - id[i - 1] : MOST, i < n ? id[i + 1] - id[i] : MOST)); // a thicker one drives out more air
@@ -118,12 +121,12 @@ function step(s, pull) { // one part in 1500 of a second
     let all = 0, turn = 0;
     if (l < NEAR + open || r < NEAR + open) {
       const wl = (last ? 0 : go[a]) - (i ? go[a - 2] : floor[2]), wr = (last ? 0 : go[a + 1]) - (i ? go[a - 1] : floor[3]), dg = (r - l) >> 3, dw = (wr - wl) >> 3;
-      for (let j = 0, g = l, w = wl; j < S; j++, g += dg, w += dw) if (g < NEAR) { // the sides push back where they are pressed together, and the air has to be driven out first
-        const q = 64 - (max(g, 0) >> 17), f = (max(0, -g) >> 7) - (((w >> 7) * ((q * q * film[i]) >> 9)) >> 6);
-        if (f > 0) all += f, turn += f * j, load[i * S + j] += f;
+      for (let j = 0, g = l, w = wl; j <= 8; j += 2, g += 2 * dg, w += 2 * dw) if (g < NEAR) { // the sides push back where they are pressed together, and the air has to be driven out first
+        const q = 64 - (max(g, 0) >> 17), f = (max(0, -g) >> 6) - (((w >> 7) * ((q * q * film[i]) >> 9)) >> 5);
+        if (f > 0) all += f, turn += f * j, load[i * S + (j >> 1)] += f;
       }
       if (open) { // the grit gives, more the more lies on it
-        const j = place[i], p = open - l - dg * j, f = (p >> 8) - ((wl + dw * j) >> 7);
+        const j = place[i], p = open - l - dg * j, f = (p >> 9) - ((wl + dw * j) >> 7);
         if (p > 0 && f > 0) all += f, turn += f * j, bolt[i] += f;
       }
     }
@@ -145,10 +148,10 @@ function step(s, pull) { // one part in 1500 of a second
 }
 
 function pack(s) { // the grit as the third knob has it, a fifth of the way later in every next crack
-  const k = s.k[2];
+  const k = s.k[2], give = min(1024, 1536 - s.k[1]);
   for (let i = 1; i < s.n; i++) {
     const c = s.id[i], r = s.rank[c], turn = r < 5 ? r * 51 : r * 51 - 230;
-    s.place[i] = k > turn ? 7 : s.spot[c], s.wide[i] = (s.grit[c] >> 8) * (k > 0 ? 256 + (k >> 1) : clip((k + 256 - turn) * 5, 0, 256));
+    s.place[i] = k > turn ? 7 : s.spot[c], s.wide[i] = (((s.grit[c] >> 8) * (k > 0 ? 256 + (k >> 1) : clip((k + 256 - turn) * 5, 0, 256))) >> 10) * give;
   }
 }
 
@@ -169,7 +172,7 @@ export function update(dt, input, params) {
   }
   crack(s, 5 + ((k[0] * (k[0] < 0 ? 4 : 3) + 128) >> 8)), pack(s);
   const tap = input && input.btnPressed && input.btnPressed[1] && s.rest > 1000;
-  if (tap || s.wait <= 0) strike(s), s.wait = 2000 + deal(s, 2600), s.rest = tap ? 0 : 600;
+  if (tap || s.wait <= 0) strike(s), s.wait = k[1] < 200 ? 1200 + deal(s, 1000) : 2000 + deal(s, 2600), s.rest = tap ? 0 : 600;
   s.load.fill(0), s.bolt.fill(0);
   for (let i = 0; i < t; i++) step(s, (k[1] * 1118) >> 9);
   if (t) {
@@ -185,45 +188,44 @@ export function update(dt, input, params) {
   s.sin = s.sine[q], s.cos = s.cosine[q];
 }
 
-function spread(s, t) { // from the 9 places to every LED across
-  const { load, lit, bolt, place, n } = s;
+function spread(s, t) { // from the 5 places to every LED across
+  const { at, line, id, load, lit, bolt, place, top, low, from, inv, n } = s, R = H + 1;
   for (let i = 0; i <= n; i++) {
-    const o = i * S, p = i * (H + 1);
-    for (let j = 0; j < S; j++) lit[p + 16 * j] = div(load[o + max(0, j - 1)] + 6 * load[o + j] + load[o + min(S - 1, j + 1)], 16 * t);
-    for (let j = 0; j < H; j += 16) for (let m = 1, u = lit[p + j], v = lit[p + j + 16] - u; m < 16; m++) lit[p + j + m] = u + ((v * m) >> 4);
+    const o = i * S, p = i * R;
+    for (let j = 0; j < H; j += 32) for (let m = 0, u = min(32767, div(load[o + (j >> 5)], 2 * t)), v = min(32767, div(load[o + (j >> 5) + 1], 2 * t)) - u; m <= 32; m++) lit[p + j + m] = u + ((v * m) >> 5);
   }
   for (let i = 0; i < n; i++) { // the light of the grit goes through a piece as a beam, from where it lies under it to where it lies on top of it
     const a = i ? div(bolt[i], t) : 0, b = i + 1 < n ? div(bolt[i + 1], t) : 0, x = a > 0 ? place[i] * 16 : i + 1 < n ? place[i + 1] * 16 : 64, y = b > 0 ? place[i + 1] * 16 : x, v = a > 0 ? 24 : 96, w = b > 0 ? 24 : 96;
     for (let j = 0; j <= 32; j++) {
       const o = 33 * i + j, wd = v + (((w - v) * j) >> 5) + ((j * (32 - j)) >> 4);
-      s.mid[o] = x + (((y - x) * j) >> 5), s.thin[o] = div(32768, wd), s.hot[o] = div((a + (((b - a) * j) >> 5)), wd);
+      s.mid[o] = x + (((y - x) * j) >> 5), s.thin[o] = div(32768, wd), s.hot[o] = min(4095, div(a + (((b - a) * j) >> 5), wd));
     }
+    const p = i * R, lo = id[i] * R, hi = id[i + 1] * R, h = at[2 * i] >> 13, tilt = (at[2 * i + 1] - at[2 * i]) >> 8;
+    for (let q = 0; q <= H; q++) { const g = h + ((tilt * q) >> 12); low[p + q] = line[lo + q] + g, top[p + q] = line[hi + q] + g; }
+    from[i] = low[p + x], inv[i] = div(65536, max(256, top[p + y] - low[p + x]));
   }
 }
 
 export function draw(display, params) {
   if (!params.st) setup(params);
-  const s = params.st, { at, lit, tone, sin, cos, n, id, line, mid, thin, hot, bump } = s, R = H + 1;
+  const s = params.st, { lit, tone, sin, cos, n, mid, thin, hot, bump, top, low, from, inv } = s, R = H + 1;
   const flat = cos >= sin, far = (H * cos + W * sin) >> 12, wide = (W * cos + H * sin) >> 12; // how far it is from the floor to the ceiling, and across, in LEDs
-  const led = div(32768, far), half = led >> 1, whole = div(65536, led); // an LED, with 1 << 15 from the floor to the ceiling
+  const led = div(16384, far), half = led >> 1, whole = div(65536, led); // an LED, with 1 << 14 from the floor to the ceiling
   const A = flat ? W : H, B = flat ? H : W;
-  const hx = -div(sin * 2048, far), hy = div(cos * 2048, far), cx = div(cos * 2048, wide), cy = div(sin * 2048, wide); // how much higher and further across the next LED is, to the right and up. The one has 8 bits more than a height has, the other 16 more than one of the 128 parts across
-  // How high the lower side of a piece is there, or the upper one
-  const side = (i, z, q) => line[id[i + z] * R + q] + (at[2 * i] >> 12) + ((((at[2 * i + 1] - at[2 * i]) >> 7) * q) >> 12);
+  const hx = -div(sin * 2048, far), hy = div(cos * 2048, far), cx = div(cos * 2048, wide), cy = div(sin * 2048, wide); // how much higher and further across the next LED is, to the right and up. The one has 9 bits more than a height has, the other 16 more than one of the 128 parts across
   for (let a = 0; a < A; a++) {
     let x = flat ? a : W - 1, y = flat ? 0 : H - 1 - a, h = (W - 1 - x) * -hx + y * hy + ((hy - hx) >> 1), c = x * cx + y * cy + ((cx + cy) >> 1);
     const dh = flat ? hy : -hx, dc = flat ? cy : -cx;
     for (let b = 0, i = 0; b < B; b++, h += dh, c += dc) {
-      const q = min(H, c >> 16), up = h >> 8;
-      while (i > 0 && up - half < side(i - 1, 1, q) - led) i--;
-      while (i < n && up - half >= side(i, 1, q) - led) i++;
+      const q = min(H, c >> 16), up = h >> 9;
+      while (i > 0 && up + half < top[(i - 1) * R + q]) i--;
+      while (i < n && up + half >= top[i * R + q]) i++;
       let col = 0, cov = 0;
-      for (let j = i; j < n && j < i + 2; j++) {
-        const lo = side(j, 0, q), e = up - lo, tall = side(j, 1, q) - lo - led, v = min(led, min(e, tall - e) + half);
+      for (let j = i, o = i * R + q; j < n && j < i + 2 && cov < led; j++, o += R) {
+        const v = min(led, min(up - low[o], top[o] - led - up) + half);
         if (v <= cov) continue;
-        const u = div(clip(e, 0, tall) * 256, max(1, tall)), o = j * R + q, m = 33 * j + (u >> 3), d = max(q - mid[m], mid[m] - q);
+        const u = clip(((up - from[j]) * inv[j]) >> 8, 0, 255), m = 33 * j + (u >> 3), d = q - mid[m], z = (max(d, -d) * thin[m]) >> 8;
         let f = lit[o] + (((lit[o + R] - lit[o]) * u) >> 8);
-        const z = (d * thin[m]) >> 8;
         if (z < 128) f += (hot[m] * bump[z]) >> 3;
         cov = v, col = tone[clip(f >> 4, 0, 1023)];
       }
