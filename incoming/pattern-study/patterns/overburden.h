@@ -39,8 +39,10 @@ constexpr int32_t INK[6][3] = {{5, 60, 88}, {0, 98, 104}, {18, 140, 96}, {122, 2
 float cracksK = 0.0f, pullK = 2.0f, gritK = 0.0f, lieK = 0.06f;  // where the Lab opens them
 
 static uint32_t seed_, tone_[1024];
-static int32_t k_[4], part_, rest_, calm_, wait_, n_, stroke_, sin_, cos_, plate_[8], sine_[129], cosine_[129];
-static int16_t line_[(MOST + 1) * R], top_[MOST * R], low_[MOST * R], lit_[(MOST + 1) * R], mid_[MOST * 33], thin_[MOST * 33], hot_[MOST * 33], bump_[683];
+static int32_t k_[4], part_, rest_, calm_, wait_, n_, stroke_, sin_, cos_, hx_, hy_, plate_[8], seam_[R], sine_[129], cosine_[129];
+static int16_t line_[(MOST + 1) * R], top_[MOST * R], low_[MOST * R], lit_[(MOST + 1) * R], bump_[683];
+static struct { int16_t mid, thin, hot; } beam_[MOST * 33];  // where the beam in a piece runs at every 33rd of its height, how narrow it is and how bright
+static int32_t first_, final_;  // how far the crack to the next block goes to the one side and to the other
 static int32_t rank_[MOST + 1], spot_[MOST], grit_[MOST], full_[MOST];  // of every crack, whether it goes through yet or not. The first is the floor and the last the top
 static int32_t id_[MOST + 1], light_[MOST], film_[MOST + 1], at_[2 * MOST], go_[2 * MOST], push_[2 * MOST + 2], place_[MOST], pull_[MOST], wide_[MOST], bolt_[MOST + 1];  // of every piece, counted up from the floor
 static int32_t load_[(MOST + 1) * S], from_[MOST], inv_[MOST];
@@ -178,7 +180,7 @@ static void spread(int32_t t) {  // from the 5 places to every LED across
     const int32_t a = i ? bolt_[i] / t : 0, b = last ? 0 : bolt_[i + 1] / t, x = a > 0 ? place_[i] * 16 : last ? 64 : place_[i + 1] * 16, y = b > 0 ? place_[i + 1] * 16 : x, v = a > 0 ? 24 : 96, w = b > 0 ? 24 : 96;
     for (int32_t j = 0; j <= 32; j++) {
       const int32_t o = 33 * i + j, wd = v + (((w - v) * j) >> 5) + ((j * (32 - j)) >> 4);
-      mid_[o] = (int16_t)(x + (((y - x) * j) >> 5)), thin_[o] = (int16_t)(32768 / wd), hot_[o] = (int16_t)least(4095, (a + (((b - a) * j) >> 5)) / wd);
+      beam_[o] = {(int16_t)(x + (((y - x) * j) >> 5)), (int16_t)(32768 / wd), (int16_t)least(4095, (a + (((b - a) * j) >> 5)) / wd)};
     }
     const int16_t* const lo = line_ + id_[i] * R;
     const int16_t* const hi = line_ + id_[i + 1] * R;
@@ -194,12 +196,14 @@ static void spread(int32_t t) {  // from the 5 places to every LED across
 }
 
 static inline __attribute__((always_inline)) uint32_t glow(int32_t j, int32_t o, int32_t q, int32_t up) {  // the light in piece j, up there and q across
-  const int32_t u = clip(((up - from_[j]) * inv_[j]) >> 8, 0, 255), m = 33 * j + (u >> 3), d = q - mid_[m], z = ((d < 0 ? -d : d) * thin_[m]) >> 8;
-  return tone_[least((lit_[o] + (((lit_[o + R] - lit_[o]) * u) >> 8) + ((hot_[m] * bump_[z]) >> 3)) >> 4, 1023)];
+  const int32_t u = clip(((up - from_[j]) * inv_[j]) >> 8, 0, 255);
+  const auto& m = beam_[33 * j + (u >> 3)];
+  const int32_t d = q - m.mid, z = ((d < 0 ? -d : d) * m.thin) >> 8;
+  return tone_[least((lit_[o] + (((lit_[o + R] - lit_[o]) * u) >> 8) + ((m.hot * bump_[z]) >> 3)) >> 4, 1023)];
 }
 
 static void lie() {
-  const int32_t q = clip((k_[3] - 24) * 128 / 232, 0, 128);  // a little of the knob goes by before it starts
+  const int32_t q = clip((k_[3] - 16) * 128 / 240, 0, 128);  // it starts where the knob opens
   sin_ = sine_[q], cos_ = cosine_[q];
 }
 
@@ -223,6 +227,9 @@ void setup() {
   for (int32_t i = 0; i <= MOST; i++) held_[i] = false, bolt_[i] = 0, rank_[i] = 0;
   for (int32_t i = 0; i < MOST; i++) off_[i] = false, place_[i] = pull_[i] = wide_[i] = 0;
   for (int32_t i = 0; i < R; i++) line_[i] = 0, line_[MOST * R + i] = TALL * 128;  // four cracks go right through the block, and five finer ones lie between them
+  crease(0, 0, 300, 700);  // the crack between this block and the next one along
+  first_ = final_ = 0;
+  for (int32_t i = 0; i < R; i++) seam_[i] = line_[i] * 1024, line_[i] = 0, first_ = least(first_, seam_[i]), final_ = most(final_, seam_[i]);
   for (int32_t i = 1; i < 5; i++) crease(2 * i, 2560 * i, 160, 700);
   for (int32_t i = 1; i < MOST; i += 2) {
     crease(i, 128, 10, 40);
@@ -284,44 +291,59 @@ void update(float dt, const InputFrame& input) {
   spread(most(1, t)), lie();
 }
 
-void draw() {
-  const int32_t n = n_;
-  const bool flat = cos_ >= sin_;
-  const int32_t far = (H * cos_ + W * sin_) >> 12, wide = (W * cos_ + H * sin_) >> 12;  // how far it is from the floor to the ceiling, and across, in LEDs
-  const int32_t led = 16384 / far, half = led >> 1, whole = 65536 / led;  // an LED, with 1 << 14 from the floor to the ceiling
-  const int32_t A = flat ? W : H, B = flat ? H : W;
-  const int32_t hx = -(sin_ * 2048 / far), hy = cos_ * 2048 / far, cx = cos_ * 2048 / wide, cy = sin_ * 2048 / wide;  // how much higher and further across the next LED is, to the right and up. The one has 9 bits more than a height has, the other 16 more than one of the 128 parts across
-  const int32_t dh = flat ? hy : -hx, dc = flat ? cy : -cx;
-  PFCanvas::setFrame(FRAME_W, FRAME_H);
+// FLAT goes up the columns and not along the rows, so that a line runs with the
+// weight as nearly as it can. TURNED is any way the block lies but upright.
+template <bool FLAT, bool TURNED>
+static void paint(int32_t led) {
+  const int32_t n = n_, half = led >> 1, whole = 65536 / led;
+  const int32_t A = FLAT ? W : H, B = FLAT ? H : W;
+  const int32_t hx = hx_, hy = hy_, cx = cos_ * 32, cy = sin_ * 32;
+  const int32_t dh = FLAT ? hy : -hx, dc = FLAT ? cy : -cx;
+  const int32_t base = (128 << 16) + cos_ * 448, near = 160 << 10, clear = least(128 << 16, base + first_ - near), past = base + final_ + near;  // where the next block starts. It is clear of the panel while this one stands upright
   for (int32_t a = 0; a < A; a++) {
-    const int32_t x = flat ? a : W - 1, y = flat ? 0 : H - 1 - a;
+    const int32_t x = FLAT ? a : W - 1, y = FLAT ? 0 : H - 1 - a;
     int32_t h = (W - 1 - x) * -hx + y * hy + ((hy - hx) >> 1), c = x * cx + y * cy + ((cx + cy) >> 1);
     for (int32_t b = 0, i = 0; b < B; b++, h += dh, c += dc) {
-      const int32_t q = least(H, c >> 16), up = h >> 9, over = up + half;
-      int32_t o = i * R + q;
-      if (dc) while (i > 0 && over < top_[o - R]) i--, o -= R;
-      while (i < n && over >= top_[o]) i++, o += R;
-      if (i == n) {
-        PFCanvas::setPixel(flat ? x : W - 1 - b, H - 1 - (flat ? b : y), 0, 0, 0);
-        continue;
+      int32_t q = c >> 16, up = h >> 9, e = 0;
+      bool seam = false;
+      if (TURNED && c >= clear) {
+        const int32_t d = c - base;
+        if (c < past) e = d - seam_[h >> 16], seam = (uint32_t)(e + near) < 2u * near;
+        if (e >= 0) q = most(0, d >> 16), up = 16384 - led - up;  // the next block hangs from where this one lies
+        q = least(q, H);
       }
+      int32_t o = i * R + q;
       uint32_t col = 0;
-      if (i < n && up - low_[o] >= led - half && top_[o] - led - up >= led - half) col = glow(i, o, q, up);  // most of them lie well inside a piece
+      if (i < n && !seam && up - low_[o] >= led - half && top_[o] - led - up >= led - half) col = glow(i, o, q, up);  // most of them lie well inside the piece the last one lay in
       else {
-        int32_t cov = least(led, least(up - low_[o], top_[o] - led - up) + half), j = i;
+        const int32_t over = up + half;
+        while (i > 0 && over < top_[o - R]) i--, o -= R;
+        while (i < n && over >= top_[o]) i++, o += R;
+        int32_t cov = 0, j = i;
+        if (i < n) cov = least(led, least(up - low_[o], top_[o] - led - up) + half);
         if (cov < led && i + 1 < n) {
           const int32_t v = least(led, least(up - low_[o + R], top_[o + R] - led - up) + half);
           if (v > most(0, cov)) cov = v, j++, o += R;
         }
+        if (seam) cov = least(cov, ((most(e, -e) >> 10) - 96) * led >> 6);  // the crack between the two
         if (cov > 0) {
           const uint32_t m = (uint32_t)(cov * whole) >> 8;
           col = glow(j, o, q, up);
           if (cov < led) col = (((col & 0xff00ff) * m) >> 8 & 0xff00ff) | (((col & 0xff00) * m) >> 8 & 0xff00);
         }
       }
-      PFCanvas::setPixel(flat ? x : W - 1 - b, H - 1 - (flat ? b : y), (uint8_t)col, (uint8_t)(col >> 8), (uint8_t)(col >> 16));
+      PFCanvas::setPixel(FLAT ? x : W - 1 - b, FLAT ? H - 1 - b : H - 1 - y, (uint8_t)col, (uint8_t)(col >> 8), (uint8_t)(col >> 16));
     }
   }
+}
+
+void draw() {
+  const int32_t far = (H * cos_ + W * sin_) >> 12, led = 16384 / far;  // how far it is from the floor to the ceiling, in LEDs, and an LED with 1 << 14 from the one to the other
+  hx_ = -(sin_ * 2048 / far), hy_ = cos_ * 2048 / far;  // how much higher the next LED is, to the right and up, with 9 bits more than a height has
+  PFCanvas::setFrame(FRAME_W, FRAME_H);
+  if (!sin_) paint<true, false>(led);
+  else if (cos_ >= sin_) paint<true, true>(led);
+  else paint<false, true>(led);
   PFCanvas::present();
 }
 }  // namespace Overburden
