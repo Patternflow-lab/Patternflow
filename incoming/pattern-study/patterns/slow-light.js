@@ -38,7 +38,7 @@ const SLOW = [768, 6144, 11008]; // how long the light takes over an LED right a
 const RATE = 768; // how many bands go by in a second, 1024 to one
 const GAIN = 576; // how bright a band is where it runs free, 64 to one
 const PLACE = 42, PUSH = 5120, LEAN = 77, SWAY = 15, RIDE = 410, LOOSE = 256; // where the line crosses the middle row, how far to the right K1 pushes it at the top, 256 to an LED, how far it leans, 256 to an LED for each row, how much more and less in time, and how far out the bands follow its bends, 1024 to all the way and so much less with K1 up
-const WIDE = [8704, 5120], FOLD = [3108, 3072, 4096]; // how far to either side the line bends with K2 half way up, 256 to an LED, and how much more at the top. And how much of a round it bends from a row to the next with K2 all the way down, 1048576 to one, what the way to the middle adds and what each turn past it. It folds about row 76 and not the middle one, so K2 shows in the middle from its first step
+const WIDE = [8704, 5120], FOLD = [2084, 4096, 3072]; // how far to either side the line bends with K2 half way up, 256 to an LED, and how much more at the top. And how much of a round it bends from a row to the next with K2 all the way down, 1048576 to one, what the way to the middle adds and what each turn past it. It folds about row 76 and not the middle one, so K2 shows in the middle from its first step
 const CORNERS = [-8, 18, 42, 66, 100, 138], PEAKS = [0, 768, 0, 1024, 0, 1024], ZIG = 6656; // the rows where K3 folds the bands, how far each fold comes on, 1024 to all of it, and how far that is at the top, 1024 to a band. No row is set back, or the knob would push it against the way the light goes. The first fold is a shallower one
 const TILT = 4568, BLUR = 10240; // how much each row comes ahead of the one above, 65536 to a band, and how far the side of a band goes at the least
 const CUT = [4096, 16], GAP = [6000, 8000], SOFT = 4096, SLIDE = 36; // where the light is cut across: how much further along each row is, 65536 to a cut, and how much each band, 1024 to a cut. How far half a cut opens as K4 goes up, 65536 to the next one, some of it all the way and the rest mostly at first. How soft its sides are, and how far the cuts slide down along with the knob, 16 to a cut
@@ -88,11 +88,11 @@ const ease = (x) => (x * (2458 + ((1638 * x) >> 12))) >> 12; // from 0 to 4096, 
 const soon = (x) => (x * (6144 - (x >> 1))) >> 12; // and quicker at first
 
 function tune(s) { // what the knobs stand for, each read as finely as it moves
-  const a = s.k[0] >> 4, b = s.k[1] >> 4, c = max(-a, 0), half = min(b, 8192) >> 1, past = 2 * soon(max(b - 8192, 0) >> 1);
+  const a = s.k[0] >> 4, b = s.k[1] >> 4, c = max(-a, 0), half = min(b, 8192) >> 1, past = max(b - 8192, 0);
   s.place = 256 * PLACE + ((PUSH * (a < 0 ? a : soon(a))) >> 12);
   s.slow = a < 0 ? SLOW[0] + (((SLOW[1] - SLOW[0]) * ease(4096 + a)) >> 12) : SLOW[1] + (((SLOW[2] - SLOW[1]) * soon(a)) >> 12);
   s.gain = GAIN + ((GAIN * ((((c * c) >> 12) * (12288 - 2 * c)) >> 12)) >> 12);
-  s.wide = ((WIDE[0] * half) >> 12) + ((WIDE[1] * past) >> 13), s.fold = FOLD[0] + ((FOLD[1] * half + FOLD[2] * past) >> 12), s.turn = 2 * b - 16384, s.ride = RIDE - ((LOOSE * max(a, 0)) >> 12); // and the bends move up a little as they grow, or some rows would stay where they are
+  s.wide = ((WIDE[0] * soon(soon(half))) >> 12) + ((WIDE[1] * past) >> 13), s.fold = FOLD[0] + ((FOLD[1] * half + FOLD[2] * past) >> 12), s.turn = 2 * b - 16384, s.ride = RIDE - ((LOOSE * max(a, 0)) >> 12); // and the bends move up a little as they grow, or some rows would stay where they are
   const over = min(4096, (max((s.k[3] >> 4) - 246, 0) * 4360) >> 12), fold = (ZIG * (8192 - min(4096, over + max(a, 0)))) >> 13; // K4 ends at 0.06 and opens there. With it or K1 all the way up K3 folds half as far, or the four of them turned at once would flash
   s.zig = (fold * ((soon(s.k[2] >> 4) + (s.k[2] >> 4)) >> 1)) >> 10, s.high = (fold * (s.k[2] >> 4)) >> 10, s.heal = div(HEAL, s.slow);
   s.gap = ((GAP[0] * over + GAP[1] * soon(soon(soon(over)))) >> 12) - max(SOFT - 24 * over, 0), s.slide = SLIDE * soon(over), s.even = (EVEN * soon(over)) >> 12, s.level = div(LEVEL * GAIN, s.gain);

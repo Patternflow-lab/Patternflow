@@ -37,7 +37,7 @@ constexpr int32_t SLOW[3] = {768, 6144, 11008};  // how long the light takes ove
 constexpr int32_t RATE = 768;  // how many bands go by in a second, 1024 to one
 constexpr int32_t GAIN = 576;  // how bright a band is where it runs free, 64 to one
 constexpr int32_t PLACE = 42, PUSH = 5120, LEAN = 77, SWAY = 15, RIDE = 410, LOOSE = 256;  // where the line crosses the middle row, how far to the right K1 pushes it at the top, 256 to an LED, how far it leans, 256 to an LED for each row, how much more and less in time, and how far out the bands follow its bends, 1024 to all the way and so much less with K1 up
-constexpr int32_t WIDE[2] = {8704, 5120}, FOLD[3] = {3108, 3072, 4096};  // how far to either side the line bends with K2 half way up, 256 to an LED, and how much more at the top. And how much of a round it bends from a row to the next with K2 all the way down, 1048576 to one, what the way to the middle adds and what each turn past it. It folds about row 76 and not the middle one, so K2 shows in the middle from its first step
+constexpr int32_t WIDE[2] = {8704, 5120}, FOLD[3] = {2084, 4096, 3072};  // how far to either side the line bends with K2 half way up, 256 to an LED, and how much more at the top. And how much of a round it bends from a row to the next with K2 all the way down, 1048576 to one, what the way to the middle adds and what each turn past it. It folds about row 76 and not the middle one, so K2 shows in the middle from its first step
 constexpr int32_t CORNERS[6] = {-8, 18, 42, 66, 100, 138}, PEAKS[6] = {0, 768, 0, 1024, 0, 1024}, ZIG = 6656;  // the rows where K3 folds the bands, how far each fold comes on, 1024 to all of it, and how far that is at the top, 1024 to a band. No row is set back, or the knob would push it against the way the light goes. The first fold is a shallower one
 constexpr int32_t TILT = 4568, BLUR = 10240;  // how much each row comes ahead of the one above, 65536 to a band, and how far the side of a band goes at the least
 constexpr int32_t CUT[2] = {4096, 16}, GAP[2] = {6000, 8000}, SOFT = 4096, SLIDE = 36;  // where the light is cut across: how much further along each row is, 65536 to a cut, and how much each band, 1024 to a cut. How far half a cut opens as K4 goes up, 65536 to the next one, some of it all the way and the rest mostly at first. How soft its sides are, and how far the cuts slide down along with the knob, 16 to a cut
@@ -95,11 +95,11 @@ static int32_t ease(int32_t x) { return (x * (2458 + ((1638 * x) >> 12))) >> 12;
 static int32_t soon(int32_t x) { return (x * (6144 - (x >> 1))) >> 12; }  // and quicker at first
 
 static void tune() {  // what the knobs stand for, each read as finely as it moves
-  const int32_t a = k_[0] >> 4, b = k_[1] >> 4, c = most(-a, 0), half = least(b, 8192) >> 1, past = 2 * soon(most(b - 8192, 0) >> 1);
+  const int32_t a = k_[0] >> 4, b = k_[1] >> 4, c = most(-a, 0), half = least(b, 8192) >> 1, past = most(b - 8192, 0);
   place_ = 256 * PLACE + ((PUSH * (a < 0 ? a : soon(a))) >> 12);
   slow_ = a < 0 ? SLOW[0] + (((SLOW[1] - SLOW[0]) * ease(4096 + a)) >> 12) : SLOW[1] + (((SLOW[2] - SLOW[1]) * soon(a)) >> 12);
   gain_ = GAIN + ((GAIN * ((((c * c) >> 12) * (12288 - 2 * c)) >> 12)) >> 12);
-  wide_ = ((WIDE[0] * half) >> 12) + ((WIDE[1] * past) >> 13), fold_ = FOLD[0] + ((FOLD[1] * half + FOLD[2] * past) >> 12), turn_ = 2 * b - 16384, ride_ = RIDE - ((LOOSE * most(a, 0)) >> 12);  // and the bends move up a little as they grow, or some rows would stay where they are
+  wide_ = ((WIDE[0] * soon(soon(half))) >> 12) + ((WIDE[1] * past) >> 13), fold_ = FOLD[0] + ((FOLD[1] * half + FOLD[2] * past) >> 12), turn_ = 2 * b - 16384, ride_ = RIDE - ((LOOSE * most(a, 0)) >> 12);  // and the bends move up a little as they grow, or some rows would stay where they are
   const int32_t over = least(4096, (most((k_[3] >> 4) - 246, 0) * 4360) >> 12), fold = (ZIG * (8192 - least(4096, over + most(a, 0)))) >> 13;  // K4 ends at 0.06 and opens there. With it or K1 all the way up K3 folds half as far, or the four of them turned at once would flash
   zig_ = (fold * ((soon(k_[2] >> 4) + (k_[2] >> 4)) >> 1)) >> 10, high_ = (fold * (k_[2] >> 4)) >> 10, heal_ = HEAL / slow_;
   gap_ = ((GAP[0] * over + GAP[1] * soon(soon(soon(over)))) >> 12) - most(SOFT - 24 * over, 0), slide_ = SLIDE * soon(over), even_ = (EVEN * soon(over)) >> 12, level_ = LEVEL * GAIN / gain_;
