@@ -2,13 +2,14 @@
 // Title:   Instant Centre
 // Family:  instant-centre
 // Idea:    Flat plates lie on one another and swing about on springs. Nothing
-//          is lit but the rubbing: an LED shows how fast the topmost plate there
+//          is lit but the rubbing. An LED shows how fast the topmost plate there
 //          slides over the one beneath it, orange where it slides one way and
-//          violet where it slides the other. Two plates that turn against each
-//          other always have one place where they do not slide at all, and there
-//          it is dark. When both turn alike for a moment that place is off to
-//          infinity, and it comes back from the other side. A plate presses
-//          hardest along its edge, so the edges glow first.
+//          violet where it slides the other. Two plates that turn unlike each
+//          other always have one place where they do not slide at all, and a
+//          dark band runs through it. When both turn alike for a moment that
+//          place is off at infinity, both are one colour from edge to edge, and
+//          the band comes back in from the other side. A plate presses hardest
+//          along its edge, so the edges glow first.
 //          (The instant centre of two moving bodies, and the pressure under a
 //          flat punch. Both from memory)
 // Author:  patternflow-lab
@@ -19,12 +20,12 @@
 // ===============================
 // @matrix 64x128
 // @knobs Fan=-1..1, Plates=0..4, Round=0..1, Slots=0.06..1
-// Buttons: K1 tap knocks the top plate, and the knock goes down through the rest
+// Buttons: K1 tap knocks the top plate round, and each one under it the other way
 //
-// Knob 1: Fan. How far the plates are fanned out and how far they turn
-// Knob 2: Plates. How many plates there are
-// Knob 3: Round. How far the edges are bent
-// Knob 4: Slots. How wide the slots in the plates are
+// Knob 1: Fan. How far the plates are fanned out. Down here all the edges run alike, no plate can turn, and each is one slanting band of one colour that swells and goes dark. The first click tilts them against each other. On the way up they fan out round their middles, dark bands come in between the colours, and up there they lie every way at once and turn as they slide. A tap knocks the top plate round and the ones under it the other way by turns, and the bands sweep across all of them
+// Knob 2: Plates. How many plates there are. Down here there are two, and one long edge cuts the panel into two great faces. On the way up plate after plate slides in from beyond the panel and lies on top. Up there seven cut one another into splinters
+// Knob 3: Round. How far the edges are bent. Down here they are straight. On the way up they bow, and up there every plate is a disc as wide as the panel, and what is left of one behind the next is a crescent
+// Knob 4: Slots. How wide the slots in the plates are. Down here there are none. On the way up they open in every plate at once and show what slides below. Up there only bars are left, and they lie across one another like a loose weave
 //
 const W = 64, H = 128;
 const { max, min } = Math;
@@ -43,18 +44,19 @@ const ASIDE = [0, 4, -6, 6, -4, 8, -8]; // how far to the side, LEDs
 const PULL = [230, 333, 179, 282, 205, 358, 256], TURN = [104, 80, 118, 92, 130, 98, 86]; // how hard the springs pull each back across the panel, 256 to one, and how hard they turn it back
 const ARM = 352, TIE = 90, TWIST = 199; // how far from its middle each is tied to the next, 16 to an LED, how hard, 256 to one, and how far that turns it
 const HEAT = 158900; // how much each moves at a time, all together. The springs hand it from one to another
-const PUSH = 750, LAST = 26, LAG = 9; // how hard a knock is, how many steps it lasts and how many go by before the next plate has it
-const still = { u: 0, vy: 0, w: 0 };
+const PUSH = 9500, LAST = 32, LAG = 9; // how hard a knock is, how many steps it lasts and how many go by before the next plate down has it
+const DRAG = [26, 70]; // how much slower they go for every plate past the fourth and with the slots open, 256 to not at all
+const GAP = 768; // from one slot to the next, 16 to an LED
 const ALONG = 39; // how much of a slide along the edge counts, 256 to all of one across it
 const INK = [[[0, 0, 0], [40, 8, 96], [130, 60, 230], [236, 220, 255]], [[0, 0, 0], [96, 16, 0], [250, 120, 16], [255, 242, 200]]];
 
 export function setup(params) {
   const s = params.st = {
-    k: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, left: 0, hit: 999, many: 4, load: 256,
+    k: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, left: 0, hit: 999, way: 0, many: 4, pace: 256,
     x: new Int32Array(N), y: new Int32Array(N), q: new Int32Array(N), vx: new Int32Array(N), vy: new Int32Array(N), w: new Int32Array(N),
     fx: new Int32Array(N), fy: new Int32Array(N), fq: new Int32Array(N),
     tone: [new Uint32Array(1024), new Uint32Array(1024)], rim: new Int32Array(2048), row: Array.from({ length: N }, () => new Int16Array(W)),
-    plate: Array.from({ length: N }, () => ({ c: 0, s: 0, a: 0, da: 0, x: 0, y: 0, vx: 0, vy: 0, w: 0, u: 0, far: 0 })),
+    plate: Array.from({ length: N + 1 }, () => ({ c: 0, s: 0, da: 0, x: 0, y: 0, vx: 0, vy: 0, w: 0, u: 0, far: 0 })),
   };
   for (let i = 0; i < 1024; i++) {
     const m = min(3071, div(i * i * 860, div(i * i, 4) + 14 * i + 4000)), j = m >> 10, f = m & 1023; // slow slides are nearly dark and the light runs up to the palest only slowly
@@ -94,13 +96,12 @@ function step(s) { // each is held by springs of its own and by one to the next 
     const a = vx[i] >> 8, b = vy[i] >> 8, c = div(w[i], 2300);
     if (i < s.many) all += a * a + b * b + c * c;
   }
-  if (s.hit < 999) { // a knock sends every plate on the way it is going
+  if (s.hit < 999) { // a knock turns each plate against the ones over and under it, and the next knock turns them back
     const t = ++s.hit;
-    if (all < (heat >> 14) * s.load * s.load) for (let i = 0; i < N; i++) {
+    if (all < (heat >> 14) * s.pace * s.pace) for (let i = 0; i < N; i++) {
       const at = t - max(0, s.many - 1 - i) * LAG;
       if (at <= 0 || at > LAST) continue;
-      const f = (PUSH * sine(div(at * 32768, LAST + 1))) >> 14;
-      vx[i] += ((vx[i] >> 4) * f) >> 10, vy[i] += ((vy[i] >> 4) * f) >> 10, w[i] += ((w[i] >> 5) * f) >> 9;
+      w[i] += (i + s.way & 1 ? 4 : -4) * ((PUSH * sine(div(at * 32768, LAST + 1))) >> 14);
     }
   }
   const some = div((max(-3 * heat, heat - all) >> 4) * 77 >> 4, heat >> 8); // they lose what is over and gain what is missing
@@ -122,23 +123,23 @@ export function update(dt, input, params) {
     if (d) s.k[i] = !s.on || mag(d) < 128 ? to : s.k[i] + div(d * t, t + GLIDE);
   }
   s.on = 1;
-  if (input && input.btnPressed && input.btnPressed[0]) s.hit = 0;
-  const n = plates(s.k[1]), load = s.load = 256 - ((max(0, n - 16384) * 26) >> 12) - ((min(20480, s.k[3] - 3932) * 14) >> 12); // the more of them and the wider the slots, the slower they go and the harder they press
-  for (s.left += t * load; s.left >= STEP * 256; s.left -= STEP * 256) step(s);
+  if (input && input.btnPressed && input.btnPressed[0]) s.hit = 0, s.way ^= 1;
+  const n = plates(s.k[1]), pace = s.pace = 256 - ((max(0, n - 16384) * DRAG[0]) >> 12) - ((min(16384, s.k[3] - 3932) * DRAG[1]) >> 14); // the more of them there are and the more is cut away, the harder they rub
+  for (s.left += t * pace; s.left >= STEP * 256; s.left -= STEP * 256) step(s);
 }
 
 export function draw(display, params) {
   const s = params.st, { k, tone, rim, row, plate } = s;
   const fan = k[0] + 65536, swing = div(wide(fan, 262144 - fan, 16), 3), n = plates(k[1]);
   const flat = 65536 - k[2], bend = ((65536 - wide(wide(flat, flat, 16), flat, 16)) * 2700) >> 16, cut = k[3] - 3932; // half of how sharply the edges are bent
-  const slot = (cut * 225) >> 16, shut = max(0, 1024 - ((cut * 26) >> 6)); // half of how wide the slots are, 16 to an LED, and how far from opening
+  const slot = (cut * 225) >> 16, shut = max(0, 1024 - ((cut * 26) >> 6)); // half of how wide the slots are, 16 to an LED, and in the first click how far from opening
   const many = s.many = min(N, (n + 4095) >> 12);
   for (let i = 0; i < many; i++) {
     const z = plate[i], turn = TILT + wide(ANG[i], fan, 16) + wide(s.q[i], swing, 16), late = max(0, i * 4096 - n + 4096) >> 4, far = (late * late * 5) >> 3; // the last one comes in from beyond the panel
-    z.a = (turn >> 6) & 65535, z.c = sine((z.a + 16384) & 65535) >> 2, z.s = sine(z.a) >> 2;
+    z.c = sine(((turn >> 6) + 16384) & 65535) >> 2, z.s = sine((turn >> 6) & 65535) >> 2;
     z.x = (32 + ASIDE[i]) * 256 + (s.x[i] >> 4), z.y = div((i * 4096 - 492) * 32768, n) + (s.y[i] >> 4);
     z.w = (wide(s.w[i], swing, 16) * 201) >> 15, z.vx = (s.vx[i] >> 4) + ((z.w * z.y) >> 12), z.vy = (s.vy[i] >> 4) - ((z.w * z.x) >> 12), z.da = z.c * 64;
-    z.x += (far * z.c) >> 12, z.y += (far * z.s) >> 12, z.far = (far >> 4) + 6240;
+    z.x += (far * z.c) >> 12, z.y += (far * z.s) >> 12, z.far = (far >> 4) + GAP * 8 + 96;
   }
   for (let y = 0; y < H; y++) {
     plate[0].u = plate[0].vx - ((plate[0].w * y) >> 4);
@@ -149,7 +150,7 @@ export function draw(display, params) {
       if (bend) e -= wide(to, bend, 8), d -= bend + ((u * bend) >> 7);
       for (let x = 0; x < W; x++, a += z.da, e += d, d -= 2 * bend) {
         let near = e >> 14;
-        if (cut) near = min(near, mag(((a >> 14) + z.far) % 768 - 384) - slot + shut);
+        if (cut) near = min(near, mag(((a >> 14) + z.far) % GAP - GAP / 2) - slot + shut);
         line[x] = clip(near, -8, 2047);
       }
     }
@@ -164,7 +165,7 @@ export function draw(display, params) {
         for (let j = i - 1; part > 0; j--) { // and what is under it. Under the last there is the panel, which lies still
           const o = j > 0 ? row[j][x] : 2047;
           if (o <= -8) continue;
-          const low = j < 0 ? still : plate[j], f = o >= 8 ? part : (part * (o + 8)) >> 4;
+          const low = plate[j < 0 ? N : j], f = o >= 8 ? part : (part * (o + 8)) >> 4;
           part -= f;
           const dx = vx - low.u, dy = vy - low.vy - ((low.w * x) >> 4); // how fast it slides over that, 256 to an LED a second
           const over = (dx * z.c + dy * z.s) >> 12, along = mag((((dy * z.c - dx * z.s) >> 12) * ALONG) >> 8), fast = mag(over);
