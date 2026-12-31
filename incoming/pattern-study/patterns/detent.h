@@ -44,12 +44,12 @@ constexpr int32_t LAST[2] = {48, 40}, HARD[3] = {8000, 10000, 1000};  // how man
 constexpr int32_t WAIT_[2] = {130, 175};  // how many steps from one push to the next, and how many more there may be
 constexpr int32_t LAMP[4] = {5200, 8600, 26, 3};  // how much further round the light comes from by half an LED across, by half an LED down and by both, and how quickly that sways, 65536 to there and back
 constexpr int32_t AIM = 900000;  // which way a square in the middle of the panel faces when it takes all of the light
-constexpr int32_t INK[4][3] = {{8, 2, 6}, {110, 14, 24}, {246, 116, 40}, {255, 240, 208}};
+constexpr int32_t INK[4][3] = {{40, 6, 16}, {110, 14, 24}, {246, 116, 40}, {255, 240, 208}};
 constexpr int32_t AX = 3547, AY = 2048;  // the rows of squares lie aslant, so far down for so far across, 4096 to one
 constexpr int32_t COLS = 10, ROWS = 12;  // the squares that reach the panel, 16 LEDs from one to the next
-constexpr int32_t MARK = 1640000, SINK = 1640;  // how much further round K2 turns the light on the line, 4194304 to a turn, and how much of a square K3 takes away, 2048 to all
+constexpr int32_t MARK = 1480000, SINK = 1640;  // how much further round K2 turns the light on the line, 4194304 to a turn, and how much of a square K3 takes away, 2048 to all
 constexpr int32_t FAN = 1099020, PIVOT = 7;  // how much further round K4 stands each row, and the row that stays
-constexpr int32_t FIRST[3] = {111411, 131072, 81920};  // how much K1, K3 and K4 do at first, 65536 to its share
+constexpr int32_t FIRST[3] = {91750, 98304, 81920};  // how much K1, K3 and K4 do at first, 65536 to its share
 
 float narrowK = 0.0f, lineK = 2.0f, sinkK = 0.0f, staggerK = 0.06f;  // where the Lab opens them
 
@@ -179,7 +179,8 @@ static int32_t place(int32_t x, int32_t y) {  // how far round it is there, betw
 static int32_t ease(int32_t k, int32_t i) { return wide(k, FIRST[i] - wide(FIRST[i] - 65536, k, 16), 16); }
 
 void draw() {
-  const int32_t thin = twice(-wide(ease(k_[0], 0), 222822, 16)), broad = (k_[1] - 131072) >> 4, deep = wide(least(16384, broad * 8), MARK, 14);
+  const int32_t thin = twice(-wide(ease(k_[0], 0), 222822, 16)), up = (k_[1] - 131072) >> 4;
+  const int32_t broad = (up * (5734 + ((21300 * up) >> 15))) >> 14, deep = wide(least(16384, up * 8), MARK, 14);
   const int32_t sink = wide(ease(k_[2], 1), SINK, 16), aside = wide(ease(k_[3] - 3932, 2), FAN, 16);
   for (int32_t i = 0; i < 512; i++) mark_[i] = broad ? most(0, ((16384 + sine_[(i * 2 + 256) & 1023]) >> 1) - 16384 + broad) * (deep >> 7) / broad * 128 : 0;  // a line through the middle of every square, and how broad it is
   const int32_t lx = (LAMP[0] * sine_[clock_ >> 6]) >> 14, ly = LAMP[1], lm = (LAMP[2] * sine_[((clock_ * 3) >> 7) & 1023]) >> 14;

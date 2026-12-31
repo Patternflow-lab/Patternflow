@@ -44,12 +44,12 @@ const LAST = [48, 40], HARD = [8000, 10000, 1000]; // how many steps it takes an
 const WAIT = [130, 175]; // how many steps from one push to the next, and how many more there may be
 const LAMP = [5200, 8600, 26, 3]; // how much further round the light comes from by half an LED across, by half an LED down and by both, and how quickly that sways, 65536 to there and back
 const AIM = 900000; // which way a square in the middle of the panel faces when it takes all of the light
-const INK = [[8, 2, 6], [110, 14, 24], [246, 116, 40], [255, 240, 208]];
+const INK = [[40, 6, 16], [110, 14, 24], [246, 116, 40], [255, 240, 208]];
 const AX = 3547, AY = 2048; // the rows of squares lie aslant, so far down for so far across, 4096 to one
 const COLS = 10, ROWS = 12; // the squares that reach the panel, 16 LEDs from one to the next
-const MARK = 1640000, SINK = 1640; // how much further round K2 turns the light on the line, 4194304 to a turn, and how much of a square K3 takes away, 2048 to all
+const MARK = 1480000, SINK = 1640; // how much further round K2 turns the light on the line, 4194304 to a turn, and how much of a square K3 takes away, 2048 to all
 const FAN = 1099020, PIVOT = 7; // how much further round K4 stands each row, and the row that stays
-const FIRST = [111411, 131072, 81920]; // how much K1, K3 and K4 do at first, 65536 to its share
+const FIRST = [91750, 98304, 81920]; // how much K1, K3 and K4 do at first, 65536 to its share
 
 export function setup(params) {
   const s = params.st = {
@@ -146,7 +146,7 @@ const ease = (k, i) => wide(k, FIRST[i] - wide(FIRST[i] - 65536, k, 16), 16);
 
 export function draw(display, params) {
   const s = params.st, { k, tone, mark, row, square } = s;
-  const thin = twice(-wide(ease(k[0], 0), 222822, 16)), broad = (k[1] - 131072) >> 4, deep = wide(min(16384, broad * 8), MARK, 14), sink = wide(ease(k[2], 1), SINK, 16), aside = wide(ease(k[3] - 3932, 2), FAN, 16);
+  const thin = twice(-wide(ease(k[0], 0), 222822, 16)), up = (k[1] - 131072) >> 4, broad = up && ((up * (5734 + ((21300 * up) >> 15))) >> 14), deep = wide(min(16384, up * 8), MARK, 14), sink = wide(ease(k[2], 1), SINK, 16), aside = wide(ease(k[3] - 3932, 2), FAN, 16);
   for (let i = 0; i < 512; i++) mark[i] = broad && div(max(0, ((16384 + s.sine[(i * 2 + 256) & 1023]) >> 1) - 16384 + broad) * (deep >> 7), broad) * 128; // a line through the middle of every square, and how broad it is
   const lx = (LAMP[0] * s.sine[s.clock >> 6]) >> 14, ly = LAMP[1], lm = (LAMP[2] * s.sine[(s.clock * 3 >> 7) & 1023]) >> 14;
   for (const z of square) {
