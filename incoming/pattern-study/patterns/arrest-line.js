@@ -28,13 +28,13 @@ const LOW = [0, 0, 0, 0.06], TOP = [1, 4, 1, 1]; // where the four knobs end
 const GLIDE = 41; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 const STEP = 8333; // microseconds
 const NX = 17, NY = 33, NN = NX * NY; // where the seams run is worked out at every fourth LED
-const PULL = 77, THICK = 374, SINK = 52; // how hard an LED pulls the next one along, 1024 to all, how much of the swing is lost in a step, 65536 to all, and how hard it is drawn back to level
-const LONG = [4681, 3745], PUSH = [229, 137], BEAT = [1282, 1026]; // the two swells that keep it moving: how far round they are from one LED to the next and from one step to the next, 65536 to a turn, and how hard they push
+const PULL = 64, THICK = 640, OUT = 16384, SINK = 52; // how hard an LED pulls the next one along, 1024 to all, how much of the swing is lost in a step, 65536 to all, and how hard it is drawn back to level
+const LONG = [4681, 3745], PUSH = [330, 40], BEAT = [1161, 932]; // the two swells that keep it moving: how far round they are from one LED to the next and from one step to the next, 65536 to a turn, and how hard they push
 const PACE = 1223, GRIP = 180, EVEN = 19, HOME = 65; // how far the seams go in a step where it is calm, 1048576 from one to the next, how much of that is lost where it is rough, 256 to all, and how they are kept in line
 const COUNT = [1229, 3277], HOLD = [34078, 15073, 4260]; // how many seams there are down the panel, 1024 to one, and half of how much of the way between two of them is loose with K2 down, where it opens and up, 65536 to all
 const BEND = [2304, 11264], NODES = 8; // how far a seam reaches up and down, 256 to an LED, with K3 down and how much further up there
 const KNOCKS = 4, RING = 10, SPAN = [192, 80]; // how fast a ring goes out, how wide it is and how wide its edge, 16 to an LED
-const COLD = [[6, 10, 26], [70, 84, 110], [180, 190, 205], [255, 252, 244]], HOT = [[0, 0, 0], [90, 8, 10], [255, 50, 20], [255, 200, 120]];
+const COLD = [[26, 8, 40], [120, 70, 120], [235, 175, 180], [255, 246, 236]], HOT = [[0, 0, 0], [0, 10, 90], [20, 60, 255], [90, 130, 255]];
 const LAMP = [845, 1306]; // which way the light falls, 1024 to one
 
 export function setup(params) {
@@ -101,7 +101,7 @@ function map(s, n) { // where the seams are now, and what lies between them, at 
     const g = s.sway[i], a = sine((g[0] + (Math.imul(t, g[1]) >>> 12)) & 65535), b = sine((g[2] + (Math.imul(t, g[3]) >>> 12)) & 65535);
     bend[i] = (i & 1 ? own : -own) + ((a * drift) >> 14) + ((b * 2949) >> 14);
   }
-  const step = 3855 + ((1187 * (k3 >> 4)) >> 12), off = (Math.imul(t, 191) >>> 0) & 524287, tilt = 1024 + ((slow(s, 15310) * 1229) >> 14); // how far along it every LED is, 65536 from one bend to the next
+  const step = 3855 - ((900 * (k3 >> 4)) >> 12), off = (Math.imul(t, 191) >>> 0) & 524287, tilt = 1024 + ((slow(s, 15310) * 1229) >> 14); // how far along it every LED is, 65536 from one bend to the next
   for (let j = 0, q = 0; j < NY; j++) for (let i = 0; i < NX; i++, q++) {
     const x = i * 4, y = j * 4 - 64, c = (((x * 20 + y * 9) * step) >> 2) / 5, at = Math.floor(c) + off + 2097152, e = (at >> 16) & 7, f = (at & 65535) >> 4, g = (((f * f) >> 12) * (12288 - 2 * f)) >> 12;
     const up = bend[e] + (((bend[(e + 1) & 7] - bend[e]) * g) >> 12);
@@ -111,8 +111,8 @@ function map(s, n) { // where the seams are now, and what lies between them, at 
     const a = mag(seam[i < NX - 1 ? q + 1 : q] - seam[i ? q - 1 : q]), b = mag(seam[j < NY - 1 ? q + NX : q] - seam[j ? q - NX : q]);
     edge[q] = div(2097152, max(1600, max(a, b) + ((min(a, b) * 3) >> 3)));
   }
-  reach(s.far[0], 512 + ((slow(s, 46280) * 1600) >> 14), 1024 + ((sine(((Math.imul(t, 32040) >>> 12) + 10430) & 65535) * 1920) >> 14));
-  reach(s.far[1], 512 + ((sine(((Math.imul(t, 24920) >>> 12) + 4096) & 65535) * 1760) >> 14), 1024 + ((sine(((Math.imul(t, 21360) >>> 12) + 32768) & 65535) * 2400) >> 14));
+  reach(s.far[0], 512 + ((slow(s, 18500) * 1600) >> 14), 1024 + ((sine(((Math.imul(t, 13000) >>> 12) + 10430) & 65535) * 1920) >> 14));
+  reach(s.far[1], 512 + ((sine(((Math.imul(t, 10700) >>> 12) + 4096) & 65535) * 1760) >> 14), 1024 + ((sine(((Math.imul(t, 9000) >>> 12) + 32768) & 65535) * 2400) >> 14));
   s.loose.fill(0);
   for (const g of s.ring) if (g.r < 3200) {
     for (let q = 0; q < NN; q++) s.loose[q] = max(s.loose[q], clip(div((SPAN[0] - mag(g.d[q] - g.r)) * 256, SPAN[1]), 0, 256));
@@ -147,7 +147,8 @@ function move(s, n) { // every LED is pulled along by the four beside it, but fo
     for (let y = 0, q = 0; y < H; y++) for (let x = 0; x < W; x++, q++) {
       if (!m[q]) { v[q] = 0; continue; }
       const c = g(q), pull = (x ? g(q - 1) : c) + (x < W - 1 ? g(q + 1) : c) + (y ? g(q - W) : c) + (y < H - 1 ? g(q + W) : c) - 4 * c;
-      const z = v[q] - ((v[q] * THICK) >> 16) + ((pull * PULL) >> 10) - ((u[q] * SINK) >> 14) + hard[(a[q] - t0) & 255] + more[(b[q] - t1) & 255];
+      const thick = x && x < W - 1 && y && y < H - 1 ? THICK : OUT; // what runs up to the rim of the panel leaves it
+      const z = v[q] - ((v[q] * thick) >> 16) + ((pull * PULL) >> 10) - ((u[q] * SINK) >> 14) + hard[(a[q] - t0) & 255] + more[(b[q] - t1) & 255];
       v[q] = (clip(z, -32000, 32000) * m[q]) >> 8;
     }
     for (let q = 0; q < W * H; q++) u[q] = clip(u[q] + ((v[q] + 4) >> 3), -30000, 30000);
@@ -178,15 +179,15 @@ export function update(dt, input, params) {
 
 export function draw(display, params) {
   const s = params.st, { u, m, age, cold, hot, soft, lie } = s, low = s.k[0] >> 4; // 4096 with the light all the way down
-  const gain = 4096 + ((low * 6827) >> 12), swing = 164 + ((low * 384) >> 12), base = 102 - ((low * 215) >> 12), glow = 282 - ((low * 282) >> 12), dim = 154 + ((low * 77) >> 12);
-  for (let i = 0; i < 512; i++) lie[i] = (soft[clip((((i - 256) * 2 * gain) >> 12) + 512, 0, 1023)] * swing) >> 10; // a slope, and what the light makes of it
+  const gain = 4096 + ((low * 6827) >> 12), swing = 164 + ((low * 660) >> 12), base = 102 - ((low * 462) >> 12), glow = 282 - ((low * 282) >> 12), dim = 260 + ((low * 420) >> 12);
+  for (let i = 0; i < 512; i++) lie[i] = (soft[clip((((i - 256) * gain) >> 13) + 512, 0, 1023)] * swing) >> 10; // a slope, and what the light makes of it
   for (let y = 0, q = 0; y < H; y++) for (let x = 0; x < W; x++, q++) {
     const over = (u[x < W - 1 ? q + 1 : q] - u[x ? q - 1 : q]) * LAMP[0], down = (u[y < H - 1 ? q + W : q] - u[y ? q - W : q]) * LAMP[1];
     const l = clip(((over - down) >> 15) + 256, 0, 511), f = m[q], g = age[q];
     let c = 0;
     if (f < 256) c = cold[clip(base + ((((g * g) >> 8) * glow) >> 8) + lie[l], 0, 512)];
     if (f) {
-      const h = hot[clip(((soft[l * 2] - 0) * 3 >> 2) - dim, 0, 512)];
+      const h = hot[clip(((soft[clip((u[q] >> 7) + 512, 0, 1023)] * 400) >> 8) - dim, 0, 512)];
       c = f === 256 ? h : (((c & 1023) * (256 - f) + (h & 1023) * f) >> 8) + ((((c >> 10) & 1023) * (256 - f) + ((h >> 10) & 1023) * f) >> 8) * 1024 + (((c >> 20) * (256 - f) + (h >> 20) * f) >> 8) * 1048576;
     }
     display.setPixel(x, y, c & 1023, (c >> 10) & 1023, c >>> 20);
