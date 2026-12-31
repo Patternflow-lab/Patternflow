@@ -25,7 +25,7 @@
 // Knob 1: Field. How strong the field is. Down here the mirrors all lean and the whole panel is cloth. On the way up smooth mirror comes in from the edges and eats into it, and up there broad bands of light and dark slide over nearly all of the panel
 // Knob 2: Tube. How broad the two lamps are. Down here they are thin tubes, the cloth goes out but for a sprinkle of points and the smooth mirror holds one bright line. On the way up they fill, and up there it is day and all that is left dark is a seam
 // Knob 3: Agree. How far the mirrors agree which way to lean. Down here each goes its own way. On the way up they come round to one another, the points gather, and up there the cloth has run together into broad folds with a trace of the weave left in them
-// Knob 4: Far. How far off the lamps are, and so how many times over the mirrors show them. Down here there is one, larger than the panel, and it is a slow dusk. On the way up they go off and shrink, and up there they stand close together and stripe everything
+// Knob 4: Far. How far off the lamps are, and so how many times over the mirrors show them. Down here there is one, larger than the panel, and the cloth is a grain in its light. On the way up they go off and shrink, and up there they stand close together and stripe everything
 //
 const W = 64, H = 128;
 const { max, min } = Math;

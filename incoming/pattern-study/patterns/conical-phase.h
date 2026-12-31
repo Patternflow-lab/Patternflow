@@ -14,7 +14,8 @@
 // along a row, five products to an LED. Which way a mirror leans is one 32 bit
 // number that has the same step added from each LED to the next, and its top
 // ten bits look up the cosine. How bright and which colour is one more look.
-// Nothing is divided and no root is drawn after setup(). The tables take 16 KB.
+// draw() divides nothing and takes no root. A knob that moves makes a table over,
+// and that and a tap are where the few divisions are. The tables take 16 KB.
 
 #pragma once
 #include <Arduino.h>
