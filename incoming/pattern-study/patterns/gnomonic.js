@@ -21,7 +21,7 @@
 // ===============================
 // @matrix 64x128
 // @knobs Near=-1..1, Cut=0..4, Lean=0..1, Open=-1..1
-// Buttons: K2 tap twists the tube in the middle, and the twist runs out to both ends
+// Buttons: K2 tap throws the whole tube back the way it came, and it goes on from there
 //
 // Knob 1: Near. How near the wall the lamp is. Down here it is far off, and a few broad bars of light lie almost straight across the panel. The nearer it comes the more of the tube the wall catches, and up there everything has drawn together round one spot and flies out from it in long blades
 // Knob 2: Cut. How the tube is cut. Down here every slot runs the whole length of it, and a straight slot throws a straight ray. On the way up they break into short slots that lie round it, and up there each is a ring with one gap in it and the wall is all curves
@@ -46,13 +46,13 @@ const HANG = [[5632, 1792, 1369], [18432, 2816, 997]]; // where in front of the 
 const ROLL = [4380, 900, 4800]; // which way across the wall the tube lies, how far it is pulled round by its own twist, and how far K3 swings it
 const TURN = 35036, TIE = 47, LOSS = 600; // the end that is driven, 67108864 to a turn in a step, how stiff the tube is to a twist, 1024 to all of it at once, and how much of it dies away, 65536 to all
 const GRIP = 801000, SLACK = 80100, RUN = 171, CATCH = 50050; // how much twist the brake holds, how much is left when it runs freely, how quickly it runs, 1024 to all of that in a step, and how slow it must be to be caught again
-const KNOCK = [215000, 60]; // how quickly a tap turns the middle of the tube, 67108864 to a turn in a step, and for how many steps it does. However often it is tapped it goes no quicker
+const KNOCK = [-205000, 20]; // how quickly a tap throws the tube round, 67108864 to a turn in a step, and how much of that it loses in every step, 1024 to all. However often it is tapped it goes no quicker
 const STEP = 8; // 1024 to a second
 const INK = [[0, 0, 0, 0], [13, 0, 26, 24], [61, 16, 110, 50], [122, 170, 200, 10], [180, 255, 236, 90], [238, 255, 253, 236], [255, 255, 255, 246]]; // the light, from none to all of it
 
 export function setup(params) {
   const s = params.st = {
-    k: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, left: 0, time: 0, rest: 999, push: 0, slip: 0, far: 0,
+    k: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, left: 0, time: 0, rest: 999, slip: 0, spin: 0, back: 0,
     q: new Int32Array(KNOTS), v: new Int32Array(KNOTS), pull: 0,
     hyp: new Int32Array(2049), atan: new Int32Array(2049), low: new Int32Array(2049), high: new Int32Array(2049), fall: new Int32Array(2048), soft: new Int32Array(2048), tone: new Uint32Array(257),
     long: new Int32Array(ROWS * CELLS), broad: new Int32Array(ROWS), ring: new Int32Array(ROWS), start: new Int32Array(ROWS), hl: new Int32Array(ROWS * CELLS), ht: new Int32Array(ROWS), off: new Int32Array(ROWS), row: [0, 1, 2].map(() => [0, 1, 2, 3, 4].map(() => new Int32Array(W + 1))),
@@ -105,7 +105,7 @@ function tune(s) { // how the slots are cut, as K2 stands, and how far they are 
   for (let i = 0; i < ROWS; i++) {
     const t = q < 4096 ? q : q - 4096, h = q < 4096 ? blend(512, s.broad[i], t) : blend(s.broad[i], s.ring[i], t);
     s.ht[i] = k > 0 && h > OPEN[1] ? h : blend(h, OPEN[k < 0 ? 0 : 1], mag(k));
-    s.off[i] = (s.start[i] * clip(q - 512, 0, 3584)) >> 12; // they come apart first and then slide off round the tube
+    s.off[i] = (s.start[i] * max(0, q - 512)) >> 12; // they come apart first and then slide off round the tube
     for (let j = i * CELLS; j < (i + 1) * CELLS; j++) {
       const l = q < 4096 ? blend(400, s.long[j], t) : blend(s.long[j], (j + 2 * i) % CELLS ? 2150 : 1200, t); // and at the top a ring has one gap left in it
       s.hl[j] = k > 0 && l < OPEN[2] ? blend(l, OPEN[2], k) : l;
@@ -115,7 +115,6 @@ function tune(s) { // how the slots are cut, as K2 stands, and how far they are 
 
 function step(s) { // one end of the tube is driven and the other is held by a brake that slips
   const q = s.q, v = s.v, E = KNOTS - 1;
-  if (s.push) { s.push--; for (let i = -4; i <= 4; i++) { const to = div(KNOCK[0] * (25 - i * i), 25), at = E / 2 + i; if (v[at] < to) v[at] += (to - v[at]) >> 2; } }
   let was = q[0];
   for (let i = 1; i < E; i++) { const now = q[i]; v[i] += ((((was - now) | 0) + ((q[i + 1] - now) | 0)) * TIE) >> 10, v[i] -= ((v[i] - TURN) * LOSS) >> 16, was = now; }
   const pull = (q[E - 1] - q[E]) | 0;
@@ -124,6 +123,7 @@ function step(s) { // one end of the tube is driven and the other is held by a b
   if (!s.slip) v[E] = 0;
   v[0] = TURN;
   for (let i = 0; i <= E; i++) q[i] = (q[i] + v[i]) | 0;
+  s.back = (s.back + s.spin) | 0, s.spin -= (s.spin * KNOCK[1]) >> 10;
   s.pull += (((pull >> 4) - s.pull) * 20) >> 10;
 }
 
@@ -139,7 +139,7 @@ export function update(dt, input, params) {
   }
   s.on = 1;
   if (moved) tune(s);
-  if (input && input.btnPressed && input.btnPressed[1] && s.rest > 350) s.rest = 0, s.push = KNOCK[1];
+  if (input && input.btnPressed && input.btnPressed[1] && s.rest > 350) s.rest = 0, s.spin = KNOCK[0];
   for (s.left += t; s.left >= STEP; s.left -= STEP) step(s);
 }
 
@@ -149,7 +149,7 @@ export function draw(display, params) {
   const [fx, fy] = HANG.map(([at, by, how], i) => at + ((by * sine((wide(s.time, how, 10) + 16384 * i) & 65535)) >> 14));
   const roll = ROLL[0] + ((ROLL[1] * s.pull) >> 15) + ((ROLL[2] * b) >> 12), lean = LEAN[0] + ((LEAN[1] * ((3 * b + ((b * b) >> 12)) >> 2)) >> 12); // slowly at first, since the end of the tube comes from far away
   const cr = sine(roll + 16384), sr = sine(roll), cl = sine(lean + 16384), sl = sine(lean);
-  for (let i = 0; i < KNOTS; i++) s.turn[i] = ((s.q[i] + ((s.v[i] * s.left) >> 3)) >> 10);
+  for (let i = 0; i < KNOTS; i++) s.turn[i] = (s.q[i] + s.back + (((s.v[i] + s.spin) * s.left) >> 3)) >> 10;
   for (let i = 0; i < KNOTS; i++) { // how much further round the next one is, and where the tube is twisted a slot lies aslant and is thinner for it
     s.more[i] = ((s.turn[min(KNOTS - 1, i + 1)] - s.turn[i]) << 16) >> 16;
     const d = clip(s.more[i] + s.more[max(0, i - 1)], -16000, 16000), e = (d * 164) >> 10; // 512 to as much round as along

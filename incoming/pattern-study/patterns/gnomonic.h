@@ -47,7 +47,7 @@ constexpr int32_t HANG[2][3] = {{5632, 1792, 1369}, {18432, 2816, 997}};  // whe
 constexpr int32_t ROLL[3] = {4380, 900, 4800};  // which way across the wall the tube lies, how far it is pulled round by its own twist, and how far K3 swings it
 constexpr int32_t TURN = 35036, TIE = 47, LOSS = 600;  // the end that is driven, 67108864 to a turn in a step, how stiff the tube is to a twist, 1024 to all of it at once, and how much of it dies away, 65536 to all
 constexpr int32_t GRIP = 801000, SLACK = 80100, RUN = 171, CATCH_ = 50050;  // how much twist the brake holds, how much is left when it runs freely, how quickly it runs, 1024 to all of that in a step, and how slow it must be to be caught again
-constexpr int32_t KNOCK[2] = {215000, 60};  // how quickly a tap turns the middle of the tube, 67108864 to a turn in a step, and for how many steps it does. However often it is tapped it goes no quicker
+constexpr int32_t KNOCK[2] = {-205000, 20};  // how quickly a tap throws the tube round, 67108864 to a turn in a step, and how much of that it loses in every step, 1024 to all. However often it is tapped it goes no quicker
 constexpr int32_t STEP = 8;  // 1024 to a second
 constexpr int32_t CUT[3] = {317, 113, 36};  // half how much of its ring a slot takes up along the tube, 1024 to all
 constexpr int32_t INK[7][4] = {{0, 0, 0, 0}, {13, 0, 26, 24}, {61, 16, 110, 50}, {122, 170, 200, 10}, {180, 255, 236, 90}, {238, 255, 253, 236}, {255, 255, 255, 246}};  // the light, from none to all of it
@@ -55,7 +55,7 @@ constexpr int32_t INK[7][4] = {{0, 0, 0, 0}, {13, 0, 26, 24}, {61, 16, 110, 50},
 float nearK = 0.0f, cutK = 2.0f, leanK = 0.0f, openK = 0.06f;  // where the Lab opens them
 
 static uint32_t tone_[257], seed_;
-static int32_t k_[4], on_, part_, left_, time_, rest_, push_, slip_, pull_;
+static int32_t k_[4], on_, part_, left_, time_, rest_, slip_, pull_, spin_, back_;
 static int32_t q_[KNOTS], v_[KNOTS], turn_[KNOTS], more_[KNOTS], thin_[KNOTS];
 static int32_t long_[ROWS * CELLS], broad_[ROWS], ring_[ROWS], start_[ROWS], hl_[ROWS * CELLS], ht_[ROWS], off_[ROWS];
 static uint16_t hyp_[2049], atan_[2049], low_[2049], high_[2049], fall_[2048];
@@ -96,7 +96,7 @@ static void tune() {  // how the slots are cut, as K2 stands, and how far they a
   for (int32_t i = 0; i < ROWS; i++) {
     const int32_t t = q < 4096 ? q : q - 4096, h = q < 4096 ? blend(512, broad_[i], t) : blend(broad_[i], ring_[i], t);
     ht_[i] = k > 0 && h > OPEN[1] ? h : blend(h, OPEN[k < 0 ? 0 : 1], mag(k));
-    off_[i] = (start_[i] * clip(q - 512, 0, 3584)) >> 12;  // they come apart first and then slide off round the tube
+    off_[i] = (start_[i] * most(0, q - 512)) >> 12;  // they come apart first and then slide off round the tube
     for (int32_t j = i * CELLS; j < (i + 1) * CELLS; j++) {
       const int32_t l = q < 4096 ? blend(400, long_[j], t) : blend(long_[j], (j + 2 * i) % CELLS ? 2150 : 1200, t);  // and at the top a ring has one gap left in it
       hl_[j] = k > 0 && l < OPEN[2] ? blend(l, OPEN[2], k) : l;
@@ -106,13 +106,6 @@ static void tune() {  // how the slots are cut, as K2 stands, and how far they a
 
 static void step() {  // one end of the tube is driven and the other is held by a brake that slips
   constexpr int32_t E = KNOTS - 1;
-  if (push_) {
-    push_--;
-    for (int32_t i = -4; i <= 4; i++) {
-      const int32_t to = KNOCK[0] * (25 - i * i) / 25, at = E / 2 + i;
-      if (v_[at] < to) v_[at] += (to - v_[at]) >> 2;
-    }
-  }
   int32_t was = q_[0];
   for (int32_t i = 1; i < E; i++) {
     const int32_t now = q_[i];
@@ -127,12 +120,13 @@ static void step() {  // one end of the tube is driven and the other is held by 
   if (!slip_) v_[E] = 0;
   v_[0] = TURN;
   for (int32_t i = 0; i <= E; i++) q_[i] = add(q_[i], v_[i]);
+  back_ = add(back_, spin_), spin_ -= (spin_ * KNOCK[1]) >> 10;
   pull_ += (((pull >> 4) - pull_) * 20) >> 10;
 }
 
 void setup() {
   seed_ = esp_random();
-  on_ = part_ = left_ = push_ = slip_ = pull_ = 0, rest_ = 999;
+  on_ = part_ = left_ = slip_ = pull_ = spin_ = back_ = 0, rest_ = 999;
   for (int32_t i = 0; i < 4; i++) k_[i] = 0;
   for (int32_t i = 0, a = 0; i <= 256; i++) {
     const int32_t v = least(255, i);
@@ -185,7 +179,7 @@ void update(float dt, const InputFrame& input) {
   }
   on_ = 1;
   if (moved) tune();
-  if (input.btnPressed[1] && rest_ > 350) rest_ = 0, push_ = KNOCK[1];
+  if (input.btnPressed[1] && rest_ > 350) rest_ = 0, spin_ = KNOCK[0];
   for (left_ += t; left_ >= STEP; left_ -= STEP) step();
 }
 
@@ -196,7 +190,7 @@ void draw() {
   for (int32_t i = 0; i < 2; i++) hang[i] = HANG[i][0] + ((HANG[i][1] * sine((int32_t)((((int64_t)time_ * HANG[i][2]) >> 10) + 16384 * i) & 65535)) >> 14);
   const int32_t roll = ROLL[0] + ((ROLL[1] * pull_) >> 15) + ((ROLL[2] * b) >> 12), lean = LEAN[0] + ((LEAN[1] * ((3 * b + ((b * b) >> 12)) >> 2)) >> 12);  // slowly at first, since the end of the tube comes from far away
   const int32_t cr = sine(roll + 16384), sr = sine(roll), cl = sine(lean + 16384), sl = sine(lean);
-  for (int32_t i = 0; i < KNOTS; i++) turn_[i] = add(q_[i], (v_[i] * left_) >> 3) >> 10;
+  for (int32_t i = 0; i < KNOTS; i++) turn_[i] = add(add(q_[i], back_), ((v_[i] + spin_) * left_) >> 3) >> 10;
   for (int32_t i = 0; i < KNOTS; i++) {  // how much further round the next one is, and where the tube is twisted a slot lies aslant and is thinner for it
     more_[i] = (int16_t)(turn_[least(KNOTS - 1, i + 1)] - turn_[i]);
     const int32_t d = clip(more_[i] + more_[most(0, i - 1)], -16000, 16000), e = (d * 164) >> 10;  // 512 to as much round as along
