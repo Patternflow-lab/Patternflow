@@ -10,12 +10,14 @@
 // Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. How far each LED lies inside each plate is an addition along the row,
-// for at most six plates. An LED is then worked out once, for the topmost
-// plate there and the one beneath it, and twice or a little more on the LED
-// or two along an edge. The plates themselves are seven bodies on springs, a
-// hundred and twenty-eight steps to a second. What it keeps is static, 18 KB,
-// most of it two tables of light and one of how hard an edge presses.
+// Cost. A row is laid plate by plate, from where a plate begins to where it
+// ends, and a slot is stepped over in one go. How far in an LED lies is an
+// addition along the row. Then the row is lit in runs in which the same plate
+// lies on the same one, and there the speed of the slide is an addition too.
+// Only an LED that an edge goes through is worked out from the start, two or
+// three times over. The plates themselves are six bodies on springs, a hundred
+// and twenty-eight steps to a second. What it keeps is static, 14 KB, most of
+// it two tables of light and one of how hard an edge presses.
 
 #pragma once
 #include <Arduino.h>
@@ -37,30 +39,31 @@ constexpr int32_t W = FRAME_W, H = FRAME_H;
 constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, 0.06f}, TOP_[4] = {1.0f, 4.0f, 1.0f, 1.0f};  // where the four knobs end
 constexpr int32_t GLIDE = 41;  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 constexpr int32_t STEP = 8;  // 1024 to a second
-constexpr int32_t N = 7;  // the plates, the first of them under all the others and as large as the panel
+constexpr int32_t N = 6;  // the plates, the first of them under all the others and as large as the panel
 constexpr int32_t TILT = 834000;  // which way an edge faces with K1 down, 4194304 to a turn
-constexpr int32_t ANG[7] = {0, -1250000, 480000, 1400000, -300000, 860000, -800000};  // how far round from there each plate hangs
-constexpr int32_t ASIDE[7] = {0, 4, -6, 6, -4, 8, -8};  // how far to the side, LEDs
-constexpr int32_t PULL[7] = {230, 333, 179, 282, 205, 358, 256}, TURN[7] = {104, 80, 118, 92, 130, 98, 86};  // how hard the springs pull each back across the panel, 256 to one, and how hard they turn it back
+constexpr int32_t ANG[6] = {0, -1250000, 480000, 1400000, -300000, 860000};  // how far round from there each plate hangs
+constexpr int32_t ASIDE[6] = {0, 4, -6, 6, -4, 8}, MEET = 200;  // how far to the side, LEDs, and how much of the way they come together with K1 up, 256 to all
+constexpr int32_t PULL[6] = {230, 333, 179, 282, 205, 358}, TURN[6] = {104, 80, 118, 92, 130, 98};  // how hard the springs pull each back across the panel, 256 to one, and how hard they turn it back
 constexpr int32_t ARM = 352, TIE = 90, TWIST = 199;  // how far from its middle each is tied to the next, 16 to an LED, how hard, 256 to one, and how far that turns it
 constexpr int32_t HEAT = 158900;  // how much each moves at a time, all together. The springs hand it from one to another
-constexpr int32_t PUSH = 9500, LAST = 32, LAG = 9;  // how hard a knock is, how many steps it lasts and how many go by before the next plate down has it
-constexpr int32_t DRAG[2] = {26, 70};  // how much slower they go for every plate past the fourth and with the slots open, 256 to not at all
+constexpr int32_t PUSH = 8000, LAST = 38, LAG = 9;  // how hard a knock is, how many steps it lasts and how many go by before the next plate down has it
+constexpr int32_t DRAG[2] = {44, 78};  // how much slower they go for every plate past the fourth and with the slots open, 256 to not at all
 constexpr int32_t GAP = 768;  // from one slot to the next, 16 to an LED
-constexpr int32_t ALONG = 39;  // how much of a slide along the edge counts, 256 to all of one across it
+constexpr int32_t ALONG = 28;  // how much of a slide along the edge counts, 256 to all of one across it
 constexpr int32_t INK[2][4][3] = {{{0, 0, 0}, {40, 8, 96}, {130, 60, 230}, {236, 220, 255}}, {{0, 0, 0}, {96, 16, 0}, {250, 120, 16}, {255, 242, 200}}};
 
 float fanK = 0.0f, platesK = 2.0f, roundK = 0.0f, slotsK = 0.06f;  // where the Lab opens them
 
 struct Plate {
-  int32_t c, s, da, x, y, vx, vy, w, u, far;  // which way its edge faces, 4096 to one, where its middle is, 256 to an LED, and how fast it goes
+  int32_t c, s, x, y, vx, vy, w, u, far;  // which way its edge faces, 4096 to one, where its middle is, 256 to an LED, and how fast it goes
 };
 static Plate plate_[N + 1];
 static uint32_t tone_[2][1024];
-static int16_t rim_[2048], row_[N][W];
+static int16_t rim_[2048], row_[N][W];  // how hard a plate presses, and how far in from the edge of each every LED of a row is
+static uint16_t key_[W];  // which of them there are at every LED of a row, and above that which have an edge there
 static int32_t x_[N], y_[N], q_[N], vx_[N], vy_[N], w_[N], fx_[N], fy_[N], fq_[N];
 static uint32_t seed_;
-static int32_t k_[4], on_, part_, left_, hit_, way_, many_, pace_;
+static int32_t k_[4], on_, part_, left_, hit_, way_, hard_, many_, pace_;
 
 static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
 static inline int32_t most(int32_t a, int32_t b) { return a > b ? a : b; }
@@ -100,10 +103,10 @@ static void step() {  // each is held by springs of its own and by one to the ne
   }
   if (hit_ < 999) {  // a knock turns each plate against the ones over and under it, and the next knock turns them back
     const int32_t t = ++hit_;
-    if (all < (heat >> 14) * pace_ * pace_) for (int32_t i = 0; i < N; i++) {
+    if (all < ((heat * 3) >> 16) * pace_ * pace_) for (int32_t i = 0; i < N; i++) {
       const int32_t at = t - most(0, many_ - 1 - i) * LAG;
       if (at <= 0 || at > LAST) continue;
-      w_[i] += ((i + way_) & 1 ? 4 : -4) * ((PUSH * sine(at * 32768 / (LAST + 1))) >> 14);
+      w_[i] += ((i + way_) & 1 ? pace_ : -pace_) * ((hard_ * sine(at * 32768 / (LAST + 1))) >> 20);
     }
   }
   const int32_t some = (((most(-3 * heat, heat - all) >> 4) * 77) >> 4) / (heat >> 8);  // they lose what is over and gain what is missing
@@ -113,18 +116,19 @@ static void step() {  // each is held by springs of its own and by one to the ne
   }
 }
 
-static inline int32_t plates(int32_t k) { return k < 131072 ? 8192 + (k >> 4) : 16384 + (((k - 131072) * 3) >> 5); }  // how many there are, 4096 to one
+static inline int32_t plates(int32_t k) { return k < 131072 ? 8192 + (k >> 4) : 16384 + ((k - 131072) >> 4); }  // how many there are, 4096 to one
 
 void setup() {
   seed_ = esp_random();
-  on_ = part_ = left_ = way_ = 0, hit_ = 999, many_ = 4, pace_ = 256;
+  on_ = part_ = left_ = way_ = hard_ = 0, hit_ = 999, many_ = 4, pace_ = 256;
   k_[0] = k_[1] = k_[2] = k_[3] = 0;
+  for (int32_t x = 0; x < W; x++) row_[0][x] = 2047;
   memset(plate_, 0, sizeof(plate_)), memset(x_, 0, sizeof(x_)), memset(y_, 0, sizeof(y_)), memset(q_, 0, sizeof(q_));
   for (int32_t i = 0; i < 1024; i++) {
     const int32_t m = least(3071, i * i * 860 / (i * i / 4 + 14 * i + 4000)), j = m >> 10, f = m & 1023;  // slow slides are nearly dark and the light runs up to the palest only slowly
     for (int32_t z = 0; z < 2; z++) {
       tone_[z][i] = 0;
-      for (int32_t t = 0; t < 3; t++) tone_[z][i] |= (uint32_t)(INK[z][j][t] + (((INK[z][j + 1][t] - INK[z][j][t]) * f) >> 10)) << (10 * t);
+      for (int32_t t = 0; t < 3; t++) tone_[z][i] |= (uint32_t)(INK[z][j][t] + (((INK[z][j + 1][t] - INK[z][j][t]) * f) >> 10)) << (8 * t);
     }
   }
   for (int32_t i = 0; i < 2048; i++) {  // how hard a plate presses, so far in from its edge, 16 to an LED, and 256 to as hard as in the middle of a large one
@@ -147,74 +151,120 @@ void update(float dt, const InputFrame& input) {
     if (d) k_[i] = !on_ || mag(d) < 128 ? to : k_[i] + d * t / (t + GLIDE);
   }
   on_ = 1;
-  if (input.btnPressed[0]) hit_ = 0, way_ ^= 1;
+  if (input.btnPressed[0]) hard_ = (PUSH * least(256, hit_ * 2)) >> 8, hit_ = 0, way_ ^= 1;  // one that comes within a second of the last is softer
   const int32_t n = plates(k_[1]);
   pace_ = 256 - ((most(0, n - 16384) * DRAG[0]) >> 12) - ((least(16384, k_[3] - 3932) * DRAG[1]) >> 14);  // the more of them there are and the more is cut away, the harder they rub
   for (left_ += t * pace_; left_ >= STEP * 256; left_ -= STEP * 256) step();
 }
 
 static void lie(int32_t n) {  // where each plate is and how fast it goes
-  const int32_t fan = k_[0] + 65536, swing = wide(fan, 262144 - fan, 16) / 3;
+  const int32_t fan = k_[0] + 65536, swing = wide(fan, 262144 - fan, 16) / 3, apart = 256 - ((most(0, k_[0]) * MEET) >> 16);
   for (int32_t i = 0; i < many_; i++) {
     Plate& z = plate_[i];
-    const int32_t turn = TILT + wide(ANG[i], fan, 16) + wide(q_[i], swing, 16), late = most(0, i * 4096 - n + 4096) >> 4, far = (late * late * 5) >> 3;  // the last one comes in from beyond the panel
-    z.c = sine(((turn >> 6) + 16384) & 65535) >> 2, z.s = sine((turn >> 6) & 65535) >> 2;
-    z.x = (32 + ASIDE[i]) * 256 + (x_[i] >> 4), z.y = (i * 4096 - 492) * 32768 / n + (y_[i] >> 4);
-    z.w = (wide(w_[i], swing, 16) * 201) >> 15, z.vx = (vx_[i] >> 4) + ((z.w * z.y) >> 12), z.vy = (vy_[i] >> 4) - ((z.w * z.x) >> 12), z.da = z.c * 64;
+    const int32_t turn = (TILT + wide(ANG[i], fan, 16) + wide(q_[i], swing, 16)) >> 6;
+    z.c = sine((turn + 16384) & 65535) >> 2, z.s = sine(turn & 65535) >> 2, z.w = (wide(w_[i], swing, 16) * 201) >> 15;
+    z.x = (32 + ASIDE[i]) * 256 + (x_[i] >> 4), z.y = (i * 4096 - 492) * 32768 / n + (y_[i] >> 4), z.vx = vx_[i] >> 4, z.vy = vy_[i] >> 4;
+  }
+  const int32_t x = plate_[1].x, y = plate_[1].y, vx = plate_[1].vx, vy = plate_[1].vy;  // where they all come to with K1 up
+  for (int32_t i = 0; i < many_; i++) {
+    Plate& z = plate_[i];
+    const int32_t late = most(0, i * 4096 - n + 4096);
+    z.x = x + (((z.x - x) * apart) >> 8), z.y = y + (((z.y - y) * apart) >> 8);
+    z.vx = vx + (((z.vx - vx) * apart) >> 8) + ((z.w * z.y) >> 12), z.vy = vy + (((z.vy - vy) * apart) >> 8) - ((z.w * z.x) >> 12);
+    const int32_t far = late ? (((most(-z.x * z.c, (W * 256 - z.x) * z.c) >> 12) + (most(-z.y * z.s, (H * 256 - z.y) * z.s) >> 12)) * late) >> 12 : 0;  // the last one comes in over the corner it faces
     z.x += (far * z.c) >> 12, z.y += (far * z.s) >> 12, z.far = (far >> 4) + GAP * 8 + 96;
   }
 }
 
-static uint32_t light(int32_t x) {  // one LED of the row
-  int32_t r = 0, g = 0, b = 0, rest = 256;
-  for (int32_t i = many_ - 1; rest > 0; i--) {  // the topmost plate there is, and at its edge what shows beside it
-    const int32_t near = i ? row_[i][x] : 2047;
-    if (near <= -8) continue;
+static uint32_t cross(uint32_t p, uint32_t q, uint32_t m) {  // of two colours, 256 to all of the first
+  const uint32_t o = 256 - m;
+  return ((((p & 0xff00ff) * m + (q & 0xff00ff) * o) >> 8) & 0xff00ff) | ((((p & 0xff00) * m + (q & 0xff00) * o) >> 8) & 0xff00);
+}
+static inline uint32_t shade(int32_t a, int32_t b, int32_t near) {  // the light of a slide that goes so fast across the edge and so fast along it, so far in from it
+  const int32_t over = a >> 12, fast = mag(over), along = mag(b) >> 12;
+  const int32_t l = least(1023, ((fast + along) * rim_[near]) >> 14);
+  return fast >= 1024 ? tone_[over > 0 ? 1 : 0][l] : cross(tone_[1][l], tone_[0][l], (uint32_t)(128 + (over >> 3)));
+}
+static inline int32_t top(uint32_t of) { return of ? 31 - __builtin_clz(of) : N; }  // the topmost of these plates, or the panel, which lies still
+static uint32_t edge(int32_t x) {  // an LED that an edge goes through. It has a share of what is on either side
+  const uint32_t half = key_[x] >> 8;
+  uint32_t on = key_[x] & 255, rb = 0, g = 0;
+  for (int32_t rest = 256; rest > 0;) {
+    const int32_t i = top(on), near = row_[i][x];
     const Plate& z = plate_[i];
-    const int32_t vx = z.u, vy = z.vy + ((z.w * x) >> 4), press = rim_[most(0, near)];
-    int32_t part = near >= 8 ? rest : (rest * (near + 8)) >> 4;
-    rest -= part;
-    for (int32_t j = i - 1; part > 0; j--) {  // and what is under it. Under the last there is the panel, which lies still
-      const int32_t o = j > 0 ? row_[j][x] : 2047;
-      if (o <= -8) continue;
-      const Plate& low = plate_[j < 0 ? N : j];
-      const int32_t f = o >= 8 ? part : (part * (o + 8)) >> 4;
-      part -= f;
-      const int32_t dx = vx - low.u, dy = vy - low.vy - ((low.w * x) >> 4);  // how fast it slides over that, 256 to an LED a second
-      const int32_t over = (dx * z.c + dy * z.s) >> 12, along = mag((((dy * z.c - dx * z.s) >> 12) * ALONG) >> 8), fast = mag(over);
-      const int32_t slide = least(65535, most(most(fast, along), ((fast * 7) >> 3) + (along >> 1))), l = least(1023, (slide * press) >> 14), m = clip(128 + (over >> 3), 0, 256) * f, n = 256 * f - m;
-      const int32_t p = (int32_t)tone_[1][l], q = (int32_t)tone_[0][l];
-      r += (p & 1023) * m + (q & 1023) * n, g += ((p >> 10) & 1023) * m + ((q >> 10) & 1023) * n, b += (p >> 20) * m + (q >> 20) * n;
+    int32_t part = (half >> i) & 1 ? (rest * (near + 8)) >> 4 : rest;
+    rest -= part, on ^= 1u << i;
+    for (uint32_t under = on; part > 0;) {
+      const int32_t j = top(under);
+      const Plate& o = plate_[j];
+      const int32_t f = (half >> j) & 1 ? (part * (row_[j][x] + 8)) >> 4 : part;
+      part -= f, under &= ~(1u << j);
+      const int32_t dx = z.u - o.u, dy = z.vy - o.vy, dw = z.w - o.w;
+      const uint32_t v = shade(dx * z.c + dy * z.s + ((dw * z.s) >> 4) * x, ((dy * z.c - dx * z.s) >> 8) * ALONG + ((dw * z.c) >> 12) * ALONG * x, most(0, near));
+      rb += (v & 0xff00ff) * (uint32_t)f, g += (v & 0xff00) * (uint32_t)f;
     }
   }
-  return (uint32_t)((r >> 16) | (g >> 16) << 8 | (b >> 16) << 16);
+  return ((rb >> 8) & 0xff00ff) | ((g >> 8) & 0xff00);
 }
+static inline void lay(int32_t i, int32_t x, int32_t near) {
+  if (near > -8) row_[i][x] = (int16_t)least(near, 2047), key_[x] = (uint16_t)(key_[x] | (near < 8 ? 257 : 1) << i);
+}
+static inline void put(int32_t x, int32_t y, uint32_t v) { PFCanvas::setPixel(x, y, (uint8_t)v, (uint8_t)(v >> 8), (uint8_t)(v >> 16)); }
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t n = plates(k_[1]);
   const int32_t flat = 65536 - k_[2], bend = ((65536 - wide(wide(flat, flat, 16), flat, 16)) * 2700) >> 16, cut = k_[3] - 3932;  // half of how sharply the edges are bent
-  const int32_t slot = (cut * 225) >> 16, shut = most(0, 1024 - ((cut * 26) >> 6));  // half of how wide the slots are, 16 to an LED, and in the first click how far from opening
+  const int32_t slot = ((cut * 225) >> 16) - most(0, 1024 - ((cut * 26) >> 6));  // half of how wide the slots are, 16 to an LED, and in the first click how far from opening
+  const int32_t bar = GAP / 2 - slot, from = -least(bar + 7, GAP / 2 - 1) * 16384, till = least(bar + 8, GAP / 2 + 1) << 14;  // half of how wide what is left between them is, and from where to where it goes
+  constexpr int32_t OUT = -7 * 16384, ROUND = GAP << 14;
   many_ = least(N, (n + 4095) >> 12);
   lie(n);
   for (int32_t y = 0; y < H; y++) {
+    for (int32_t x = 0; x < W; x++) key_[x] = 1;
     plate_[0].u = plate_[0].vx - ((plate_[0].w * y) >> 4);
     for (int32_t i = 1; i < many_; i++) {  // how far in from the edge of each plate every LED of the row is, 16 to an LED
       Plate& z = plate_[i];
-      int16_t* const line = row_[i];
-      const int32_t u = -z.x, v = y * 256 - z.y, to = (u >> 4) * (u >> 4) + (v >> 4) * (v >> 4);
+      const int32_t u = -z.x, v = y * 256 - z.y, da = z.c * 64;
       z.u = z.vx - ((z.w * y) >> 4);
-      int32_t a = (u * z.c + v * z.s) >> 2, d = z.da, e = a;
-      if (bend) e -= wide(to, bend, 8), d -= bend + ((u * bend) >> 7);
-      for (int32_t x = 0; x < W; x++, a += z.da, e += d, d -= 2 * bend) {
-        int32_t near = e >> 14;
-        if (cut) near = least(near, mag(((a >> 14) + z.far) % GAP - GAP / 2) - slot + shut);
-        line[x] = (int16_t)clip(near, -8, 2047);
+      int32_t a = (u * z.c + v * z.s) >> 2, x = 0, to = W;
+      if (da <= 0 && a < OUT) continue;
+      if (a < OUT) x = (OUT - a + da - 1) / da;  // from where to where it can be there at all
+      else if (da < 0) to = least(W, (a - OUT) / -da + 1);
+      if (x >= to) continue;
+      int32_t e = a, d = da;
+      if (bend) e -= wide((u >> 4) * (u >> 4) + (v >> 4) * (v >> 4), bend, 8), d -= bend + ((u * bend) >> 7);
+      a += da * x, e += d * x - bend * x * (x - 1), d -= 2 * bend * x;
+      if (!cut) {
+        for (; x < to; x++, e += d, d -= 2 * bend) lay(i, x, e >> 14);
+        continue;
+      }
+      int32_t t = ((((a >> 14) + z.far) % GAP) << 14) | (a & 16383);  // how far it is from the middle of a bar
+      if (t >= (da < 0 ? till : from + ROUND)) t -= ROUND;
+      while (x < to) {
+        const int32_t in = t < from || t >= till ? 0 : da > 0 ? (till - t + da - 1) / da : da < 0 ? (t - from) / -da + 1 : W;
+        for (const int32_t end = least(to, x + in); x < end; x++, t += da, e += d, d -= 2 * bend) lay(i, x, least(e >> 14, bar - mag(t >> 14)));
+        if (x >= to || !da) break;
+        t += da > 0 ? -ROUND : ROUND;
+        const int32_t on = da > 0 ? (t < from ? (from - t + da - 1) / da : 0) : t >= till ? (t - till) / -da + 1 : 0;  // and over the slot in one go
+        if (on >= to - x) break;
+        x += on, t += da * on, e += d * on - bend * on * (on - 1), d -= 2 * bend * on;
       }
     }
-    for (int32_t x = 0; x < W; x++) {
-      const uint32_t v = light(x);
-      PFCanvas::setPixel(x, y, (uint8_t)v, (uint8_t)(v >> 8), (uint8_t)(v >> 16));
+    for (int32_t x = 0; x < W;) {  // the topmost plate there is and the one beneath it, or the panel, which lies still
+      const uint32_t on = key_[x];
+      const int32_t i = top(on & 255), j = top((on & 255) ^ (1u << i));
+      if ((on >> 8) & ((1u << i) | (1u << j))) {
+        put(x, y, edge(x)), x++;
+        continue;
+      }
+      const Plate &z = plate_[i], &o = plate_[j];
+      const int16_t* const line = row_[i];
+      const int32_t dx = z.u - o.u, dy = z.vy - o.vy, dw = z.w - o.w;  // how fast it slides over that, 256 to an LED a second
+      const int32_t da = (dw * z.s) >> 4, db = ((dw * z.c) >> 12) * ALONG;
+      int32_t a = dx * z.c + dy * z.s + da * x, b = ((dy * z.c - dx * z.s) >> 8) * ALONG + db * x;
+      do put(x, y, shade(a, b, line[x])), a += da, b += db;
+      while (++x < W && key_[x] == on);
     }
   }
   PFCanvas::present();

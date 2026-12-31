@@ -37,30 +37,30 @@ const mix = (h, v) => { h = Math.imul(h ^ v, 2654435761), h ^= h >>> 15, h = Mat
 const LOW = [-1, 0, 0, 0.06], TOP = [1, 4, 1, 1]; // where the four knobs end
 const GLIDE = 41; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 const STEP = 8; // 1024 to a second
-const N = 7; // the plates, the first of them under all the others and as large as the panel
+const N = 6; // the plates, the first of them under all the others and as large as the panel
 const TILT = 834000; // which way an edge faces with K1 down, 4194304 to a turn
-const ANG = [0, -1250000, 480000, 1400000, -300000, 860000, -800000]; // how far round from there each plate hangs
-const ASIDE = [0, 4, -6, 6, -4, 8, -8]; // how far to the side, LEDs
-const PULL = [230, 333, 179, 282, 205, 358, 256], TURN = [104, 80, 118, 92, 130, 98, 86]; // how hard the springs pull each back across the panel, 256 to one, and how hard they turn it back
+const ANG = [0, -1250000, 480000, 1400000, -300000, 860000]; // how far round from there each plate hangs
+const ASIDE = [0, 4, -6, 6, -4, 8], MEET = 200; // how far to the side, LEDs, and how much of the way they come together with K1 up, 256 to all
+const PULL = [230, 333, 179, 282, 205, 358], TURN = [104, 80, 118, 92, 130, 98]; // how hard the springs pull each back across the panel, 256 to one, and how hard they turn it back
 const ARM = 352, TIE = 90, TWIST = 199; // how far from its middle each is tied to the next, 16 to an LED, how hard, 256 to one, and how far that turns it
 const HEAT = 158900; // how much each moves at a time, all together. The springs hand it from one to another
-const PUSH = 9500, LAST = 32, LAG = 9; // how hard a knock is, how many steps it lasts and how many go by before the next plate down has it
-const DRAG = [26, 70]; // how much slower they go for every plate past the fourth and with the slots open, 256 to not at all
+const PUSH = 8000, LAST = 38, LAG = 9; // how hard a knock is, how many steps it lasts and how many go by before the next plate down has it
+const DRAG = [44, 78]; // how much slower they go for every plate past the fourth and with the slots open, 256 to not at all
 const GAP = 768; // from one slot to the next, 16 to an LED
-const ALONG = 39; // how much of a slide along the edge counts, 256 to all of one across it
+const ALONG = 28; // how much of a slide along the edge counts, 256 to all of one across it
 const INK = [[[0, 0, 0], [40, 8, 96], [130, 60, 230], [236, 220, 255]], [[0, 0, 0], [96, 16, 0], [250, 120, 16], [255, 242, 200]]];
 
 export function setup(params) {
   const s = params.st = {
-    k: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, left: 0, hit: 999, way: 0, many: 4, pace: 256,
+    k: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, left: 0, hit: 999, way: 0, hard: 0, many: 4, pace: 256,
     x: new Int32Array(N), y: new Int32Array(N), q: new Int32Array(N), vx: new Int32Array(N), vy: new Int32Array(N), w: new Int32Array(N),
     fx: new Int32Array(N), fy: new Int32Array(N), fq: new Int32Array(N),
-    tone: [new Uint32Array(1024), new Uint32Array(1024)], rim: new Int32Array(2048), row: Array.from({ length: N }, () => new Int16Array(W)),
-    plate: Array.from({ length: N + 1 }, () => ({ c: 0, s: 0, da: 0, x: 0, y: 0, vx: 0, vy: 0, w: 0, u: 0, far: 0 })),
+    tone: [new Uint32Array(1024), new Uint32Array(1024)], rim: new Int32Array(2048), row: Array.from({ length: N }, () => new Int16Array(W).fill(2047)), key: new Int32Array(W),
+    plate: Array.from({ length: N + 1 }, () => ({ c: 0, s: 0, x: 0, y: 0, vx: 0, vy: 0, w: 0, u: 0, far: 0 })),
   };
   for (let i = 0; i < 1024; i++) {
     const m = min(3071, div(i * i * 860, div(i * i, 4) + 14 * i + 4000)), j = m >> 10, f = m & 1023; // slow slides are nearly dark and the light runs up to the palest only slowly
-    for (let z = 0; z < 2; z++) for (let t = 0; t < 3; t++) s.tone[z][i] += (INK[z][j][t] + (((INK[z][j + 1][t] - INK[z][j][t]) * f) >> 10)) * 2 ** (10 * t);
+    for (let z = 0; z < 2; z++) for (let t = 0; t < 3; t++) s.tone[z][i] += (INK[z][j][t] + (((INK[z][j + 1][t] - INK[z][j][t]) * f) >> 10)) * 256 ** t;
   }
   for (let i = 0; i < 2048; i++) { // how hard a plate presses, so far in from its edge, 16 to an LED, and 256 to as hard as in the middle of a large one
     let r = 0;
@@ -98,10 +98,10 @@ function step(s) { // each is held by springs of its own and by one to the next 
   }
   if (s.hit < 999) { // a knock turns each plate against the ones over and under it, and the next knock turns them back
     const t = ++s.hit;
-    if (all < (heat >> 14) * s.pace * s.pace) for (let i = 0; i < N; i++) {
+    if (all < ((heat * 3) >> 16) * s.pace * s.pace) for (let i = 0; i < N; i++) {
       const at = t - max(0, s.many - 1 - i) * LAG;
       if (at <= 0 || at > LAST) continue;
-      w[i] += (i + s.way & 1 ? 4 : -4) * ((PUSH * sine(div(at * 32768, LAST + 1))) >> 14);
+      w[i] += (i + s.way & 1 ? s.pace : -s.pace) * ((s.hard * sine(div(at * 32768, LAST + 1))) >> 20);
     }
   }
   const some = div((max(-3 * heat, heat - all) >> 4) * 77 >> 4, heat >> 8); // they lose what is over and gain what is missing
@@ -111,7 +111,7 @@ function step(s) { // each is held by springs of its own and by one to the next 
   }
 }
 
-const plates = (k) => k < 131072 ? 8192 + (k >> 4) : 16384 + (((k - 131072) * 3) >> 5); // how many there are, 4096 to one
+const plates = (k) => k < 131072 ? 8192 + (k >> 4) : 16384 + ((k - 131072) >> 4); // how many there are, 4096 to one
 
 export function update(dt, input, params) {
   const s = params.st, v = (input && input.knobValues) || [];
@@ -123,57 +123,86 @@ export function update(dt, input, params) {
     if (d) s.k[i] = !s.on || mag(d) < 128 ? to : s.k[i] + div(d * t, t + GLIDE);
   }
   s.on = 1;
-  if (input && input.btnPressed && input.btnPressed[0]) s.hit = 0, s.way ^= 1;
+  if (input && input.btnPressed && input.btnPressed[0]) s.hard = (PUSH * min(256, s.hit * 2)) >> 8, s.hit = 0, s.way ^= 1; // one that comes within a second of the last is softer
   const n = plates(s.k[1]), pace = s.pace = 256 - ((max(0, n - 16384) * DRAG[0]) >> 12) - ((min(16384, s.k[3] - 3932) * DRAG[1]) >> 14); // the more of them there are and the more is cut away, the harder they rub
   for (s.left += t * pace; s.left >= STEP * 256; s.left -= STEP * 256) step(s);
 }
 
-export function draw(display, params) {
-  const s = params.st, { k, tone, rim, row, plate } = s;
-  const fan = k[0] + 65536, swing = div(wide(fan, 262144 - fan, 16), 3), n = plates(k[1]);
-  const flat = 65536 - k[2], bend = ((65536 - wide(wide(flat, flat, 16), flat, 16)) * 2700) >> 16, cut = k[3] - 3932; // half of how sharply the edges are bent
-  const slot = (cut * 225) >> 16, shut = max(0, 1024 - ((cut * 26) >> 6)); // half of how wide the slots are, 16 to an LED, and in the first click how far from opening
-  const many = s.many = min(N, (n + 4095) >> 12);
-  for (let i = 0; i < many; i++) {
-    const z = plate[i], turn = TILT + wide(ANG[i], fan, 16) + wide(s.q[i], swing, 16), late = max(0, i * 4096 - n + 4096) >> 4, far = (late * late * 5) >> 3; // the last one comes in from beyond the panel
-    z.c = sine(((turn >> 6) + 16384) & 65535) >> 2, z.s = sine((turn >> 6) & 65535) >> 2;
-    z.x = (32 + ASIDE[i]) * 256 + (s.x[i] >> 4), z.y = div((i * 4096 - 492) * 32768, n) + (s.y[i] >> 4);
-    z.w = (wide(s.w[i], swing, 16) * 201) >> 15, z.vx = (s.vx[i] >> 4) + ((z.w * z.y) >> 12), z.vy = (s.vy[i] >> 4) - ((z.w * z.x) >> 12), z.da = z.c * 64;
+function lie(s, n) { // where each plate is and how fast it goes
+  const { plate } = s, fan = s.k[0] + 65536, swing = div(wide(fan, 262144 - fan, 16), 3), apart = 256 - ((max(0, s.k[0]) * MEET) >> 16);
+  for (let i = 0; i < s.many; i++) {
+    const z = plate[i], turn = (TILT + wide(ANG[i], fan, 16) + wide(s.q[i], swing, 16)) >> 6;
+    z.c = sine((turn + 16384) & 65535) >> 2, z.s = sine(turn & 65535) >> 2, z.w = (wide(s.w[i], swing, 16) * 201) >> 15;
+    z.x = (32 + ASIDE[i]) * 256 + (s.x[i] >> 4), z.y = div((i * 4096 - 492) * 32768, n) + (s.y[i] >> 4), z.vx = s.vx[i] >> 4, z.vy = s.vy[i] >> 4;
+  }
+  const { x, y, vx, vy } = plate[1]; // where they all come to with K1 up
+  for (let i = 0; i < s.many; i++) {
+    const z = plate[i], late = max(0, i * 4096 - n + 4096);
+    z.x = x + (((z.x - x) * apart) >> 8), z.y = y + (((z.y - y) * apart) >> 8);
+    z.vx = vx + (((z.vx - vx) * apart) >> 8) + ((z.w * z.y) >> 12), z.vy = vy + (((z.vy - vy) * apart) >> 8) - ((z.w * z.x) >> 12);
+    const far = late && (((max(-z.x * z.c, (W * 256 - z.x) * z.c) >> 12) + (max(-z.y * z.s, (H * 256 - z.y) * z.s) >> 12)) * late) >> 12; // the last one comes in over the corner it faces
     z.x += (far * z.c) >> 12, z.y += (far * z.s) >> 12, z.far = (far >> 4) + GAP * 8 + 96;
   }
+}
+
+const cross = (p, q, m) => { // of two colours, 256 to all of the first
+  const o = 256 - m;
+  return ((((p & 0xff00ff) * m + (q & 0xff00ff) * o) >>> 8) & 0xff00ff) | ((((p & 0xff00) * m + (q & 0xff00) * o) >>> 8) & 0xff00);
+};
+function shade(s, a, b, near) { // the light of a slide that goes so fast across the edge and so fast along it, so far in from it
+  const over = a >> 12, fast = mag(over), along = mag(b) >> 12;
+  const l = min(1023, ((fast + along) * s.rim[near]) >> 14);
+  return fast >= 1024 ? s.tone[over > 0 ? 1 : 0][l] : cross(s.tone[1][l], s.tone[0][l], 128 + (over >> 3));
+}
+function edge(s, x) { // an LED that an edge goes through. It has a share of what is on either side
+  const { plate, row, key } = s, on = key[x];
+  let rb = 0, g = 0, rest = 256;
+  for (let i = N - 1; rest > 0; i--) {
+    if (!((on >> i) & 1)) continue;
+    const z = plate[i], near = row[i][x];
+    let part = (on >> (8 + i)) & 1 ? (rest * (near + 8)) >> 4 : rest;
+    rest -= part;
+    for (let j = i - 1; part > 0; j--) {
+      if (j >= 0 && !((on >> j) & 1)) continue;
+      const o = plate[j < 0 ? N : j], f = j >= 0 && (on >> (8 + j)) & 1 ? (part * (row[j][x] + 8)) >> 4 : part;
+      part -= f;
+      const dx = z.u - o.u, dy = z.vy - o.vy, dw = z.w - o.w;
+      const v = shade(s, dx * z.c + dy * z.s + ((dw * z.s) >> 4) * x, ((dy * z.c - dx * z.s) >> 8) * ALONG + ((dw * z.c) >> 12) * ALONG * x, max(0, near));
+      rb += (v & 0xff00ff) * f, g += (v & 0xff00) * f;
+    }
+  }
+  return ((rb >>> 8) & 0xff00ff) | ((g >>> 8) & 0xff00);
+}
+
+export function draw(display, params) {
+  const s = params.st, { k, row, plate, key } = s, n = plates(k[1]);
+  const flat = 65536 - k[2], bend = ((65536 - wide(wide(flat, flat, 16), flat, 16)) * 2700) >> 16, cut = k[3] - 3932; // half of how sharply the edges are bent
+  const slot = (cut * 225) >> 16, shut = max(0, 1024 - ((cut * 26) >> 6)); // half of how wide the slots are, 16 to an LED, and in the first click how far from opening
+  s.many = min(N, (n + 4095) >> 12);
+  lie(s, n);
+  const put = (x, y, v) => display.setPixel(x, y, v & 255, (v >> 8) & 255, (v >> 16) & 255);
   for (let y = 0; y < H; y++) {
-    plate[0].u = plate[0].vx - ((plate[0].w * y) >> 4);
-    for (let i = 1; i < many; i++) { // how far in from the edge of each plate every LED of the row is, 16 to an LED
-      const z = plate[i], line = row[i], u = -z.x, v = y * 256 - z.y, to = (u >> 4) * (u >> 4) + (v >> 4) * (v >> 4);
+    key.fill(1), plate[0].u = plate[0].vx - ((plate[0].w * y) >> 4);
+    for (let i = 1; i < s.many; i++) { // how far in from the edge of each plate every LED of the row is, 16 to an LED
+      const z = plate[i], line = row[i], u = -z.x, v = y * 256 - z.y, da = z.c * 64;
       z.u = z.vx - ((z.w * y) >> 4);
-      let a = (u * z.c + v * z.s) >> 2, d = z.da, e = a;
-      if (bend) e -= wide(to, bend, 8), d -= bend + ((u * bend) >> 7);
-      for (let x = 0; x < W; x++, a += z.da, e += d, d -= 2 * bend) {
+      let a = (u * z.c + v * z.s) >> 2;
+      if (max(a, a + da * (W - 1)) >> 14 <= -8) continue;
+      let e = a, d = da;
+      if (bend) e -= wide((u >> 4) * (u >> 4) + (v >> 4) * (v >> 4), bend, 8), d -= bend + ((u * bend) >> 7);
+      for (let x = 0; x < W; x++, a += da, e += d, d -= 2 * bend) {
         let near = e >> 14;
         if (cut) near = min(near, mag(((a >> 14) + z.far) % GAP - GAP / 2) - slot + shut);
-        line[x] = clip(near, -8, 2047);
+        if (near > -8) line[x] = min(near, 2047), key[x] |= near < 8 ? 257 << i : 1 << i;
       }
     }
-    for (let x = 0; x < W; x++) {
-      let r = 0, g = 0, b = 0, rest = 256;
-      for (let i = many - 1; rest > 0; i--) { // the topmost plate there is, and at its edge what shows beside it
-        const near = i ? row[i][x] : 2047;
-        if (near <= -8) continue;
-        const z = plate[i], vx = z.u, vy = z.vy + ((z.w * x) >> 4), press = rim[max(0, near)];
-        let part = near >= 8 ? rest : (rest * (near + 8)) >> 4;
-        rest -= part;
-        for (let j = i - 1; part > 0; j--) { // and what is under it. Under the last there is the panel, which lies still
-          const o = j > 0 ? row[j][x] : 2047;
-          if (o <= -8) continue;
-          const low = plate[j < 0 ? N : j], f = o >= 8 ? part : (part * (o + 8)) >> 4;
-          part -= f;
-          const dx = vx - low.u, dy = vy - low.vy - ((low.w * x) >> 4); // how fast it slides over that, 256 to an LED a second
-          const over = (dx * z.c + dy * z.s) >> 12, along = mag((((dy * z.c - dx * z.s) >> 12) * ALONG) >> 8), fast = mag(over);
-          const slide = min(65535, max(max(fast, along), ((fast * 7) >> 3) + (along >> 1))), l = min(1023, (slide * press) >> 14), m = clip(128 + (over >> 3), 0, 256) * f, p = tone[1][l], q = tone[0][l], n = 256 * f - m;
-          r += (p & 1023) * m + (q & 1023) * n, g += ((p >> 10) & 1023) * m + ((q >> 10) & 1023) * n, b += (p >> 20) * m + (q >> 20) * n;
-        }
-      }
-      display.setPixel(x, y, r >> 16, g >> 16, b >> 16);
+    for (let x = 0; x < W;) { // the topmost plate there is and the one beneath it, or the panel, which lies still
+      const on = key[x], i = 31 - Math.clz32(on & 255), under = (on & 255) ^ (1 << i), j = under ? 31 - Math.clz32(under) : N;
+      if ((on >> 8) & ((1 << i) | (1 << j))) { put(x, y, edge(s, x)), x++; continue; }
+      const z = plate[i], o = plate[j], line = row[i], dx = z.u - o.u, dy = z.vy - o.vy, dw = z.w - o.w; // how fast it slides over that, 256 to an LED a second
+      const da = (dw * z.s) >> 4, db = ((dw * z.c) >> 12) * ALONG;
+      let a = dx * z.c + dy * z.s + da * x, b = ((dy * z.c - dx * z.s) >> 8) * ALONG + db * x;
+      do put(x, y, shade(s, a, b, line[x])), a += da, b += db; while (++x < W && key[x] === on);
     }
   }
 }
