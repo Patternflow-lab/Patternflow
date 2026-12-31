@@ -11,12 +11,14 @@
 // Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. All in whole numbers. The lines are run out once a frame over a panel
-// of bytes that says who was where first, an LED at a time. Then the light goes
-// over the panel twice, down and back up, and what is a wall takes all of it.
-// That is most of the work and it is the same whatever the knobs do. What is
-// read over and over is static, 30 KB, and what was shown last lies in 8 KB
-// from PFMem in setup().
+// Cost. All in whole numbers. The lines run out once a frame over a panel of
+// bytes that says who is where first, an LED at a time. That and drawing them
+// is what K1 makes longer. Then the light goes over the panel twice, down and
+// back up, and a wall takes all of it. What a row gets from the row before it is
+// worked out eight LEDs at a time where the compiler can, and so is how far an
+// LED may go in one frame. These two are more than half of the work and they are
+// the same whatever the knobs do. What is read over and over is static, 30 KB.
+// The rows of the lines, whose each LED is and what was shown last lie in 57 KB from PFMem in setup().
 
 #pragma once
 #include <Arduino.h>
@@ -62,9 +64,11 @@ float linesK = 0.0f, reachK = 2.0f, squareK = 0.0f, combK = 0.06f;  // where the
 struct Row {  // an LED where a line lies, and what those beside it get
   int16_t at, step, far, near, on;
   uint16_t part;
-  uint8_t ok;
+  uint8_t ok, who;  // what of it is on the panel, and whose it is
+  int16_t edge;  // where the line itself lies in this row, 64 to an LED
 };
 static uint8_t* seen_ = nullptr;  // what was shown last
+static uint8_t* own_ = nullptr;  // whose wall it is
 static Row* rows_ = nullptr;
 static uint8_t wall_[W * H];
 static int16_t light_[W * H];
@@ -74,8 +78,8 @@ static uint32_t seed_;
 static int32_t k_[4], on_, part_, clock_, push_, hit_, power_, long_, many_, less_, since_, count_;
 static int32_t cx_[N], cy_[N], fast_[N], from_[N], rx_[N], ry_[N], px_[N], py_[N];  // where each is and how it wanders and swings
 static int32_t lit_[N], here_[N], steep_[N], row_[N], at_[N], by_[N], inc_[N], off_[N], way_[N];
-static int32_t th_[N], x_[N], y_[N], w_[N], u_[N], ww_[N], uu_[N];  // how it lay a step ago, how fast it turns and how fast its middle goes
-static int32_t len_[2 * N], run_[2 * N], seal_[2 * N], stop_[2 * N], was_[2 * N], top_[2 * N], d_[2 * N], n_[2 * N], live_[2 * N], free_[2 * N];
+static int32_t th_[N], x_[N], y_[N], c_[N], s_[N], w_[N], u_[N], ww_[N], uu_[N];  // how it lay a step ago, how fast it turns and how fast its middle goes
+static int32_t len_[2 * N], run_[2 * N], seal_[2 * N], shine_[2 * N], stop_[2 * N], was_[2 * N], top_[2 * N], d_[2 * N], n_[2 * N], live_[2 * N], free_[2 * N];
 static int32_t who_[LOOSE], a_[LOOSE], e_[LOOSE], v_[LOOSE], shut_[LOOSE];
 
 static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -121,7 +125,7 @@ static void place(int32_t t) {  // where every line lies now, and how fast it go
       ww_[i] += (clip(e / t, -60000, 60000) - ww_[i]) * t / (t + SENSE), uu_[i] += (((c * Y - n * X) >> 12) * 16 / t - uu_[i]) * t / (t + SENSE);
       w_[i] += (ww_[i] - w_[i]) * t / (t + SENSE), u_[i] += (uu_[i] - u_[i]) * t / (t + SENSE);  // twice over, or a click would light a whole line in one frame
     }
-    th_[i] = th, x_[i] = x, y_[i] = y;
+    th_[i] = th, x_[i] = x, y_[i] = y, c_[i] = c, s_[i] = n;
   }
 }
 
@@ -174,7 +178,8 @@ static void step(int32_t t) {
       }
     }
     len_[a] = to, free_[a] = stop_[a] ? 0 : least(4096, free_[a] + t);
-    seal_[a] += ((free_[a] < 90 ? 4096 : 0) - seal_[a]) * t / (t + (free_[a] < 90 ? 60 : OPEN_UP));
+    const int32_t full = free_[a] < 90 ? 4096 : 0;
+    seal_[a] += (full - seal_[a]) * t / (t + (full ? 60 : OPEN_UP)), shine_[a] += (full - shine_[a]) * t / (t + OPEN_UP);  // it stops the light at once and gives its own bit by bit
   }
   for (int32_t j = 0; j < LOOSE; j++) if (a_[j] < e_[j]) {
     v_[j] = least(SLIP * 256, v_[j] + ((500 * t) >> 2)), a_[j] += ((v_[j] >> 4) * t) >> 6, shut_[j] -= shut_[j] * t / (t + OPEN_UP);
@@ -193,6 +198,7 @@ static void step(int32_t t) {
 
 void setup() {
   if (!seen_) seen_ = (uint8_t*)PFMem::alloc(W * H);
+  if (!own_) own_ = (uint8_t*)PFMem::alloc(W * H);
   if (!rows_) rows_ = (Row*)PFMem::alloc(ROWS * sizeof(Row));
   if (!seen_ || !rows_) return;
   memset(seen_, 0, W * H);
@@ -234,7 +240,7 @@ void update(float dt, const InputFrame& input) {
   if (t) step(t);
 }
 
-static void trace(int32_t a, int32_t from, int32_t to, int32_t shut, int32_t l0) {  // the rows of an arm that lie from here to there, or of a piece of it: how much light they stop, and how much the LEDs beside them get
+static void trace(int32_t a, int32_t from, int32_t to, int32_t shut, int32_t on, int32_t l0) {  // the rows of an arm that lie from here to there, or of a piece of it: how much light they stop, and how much the LEDs beside them get
   const int32_t i = a >> 1, steep = steep_[i], near = steep ? W : 1, side = steep ? 1 : W, wide = steep ? W : H, high = steep ? H : W, way = a & 1 ? -way_[i] : way_[i], by = way * by_[i];
   const int32_t inc = inc_[i], spin = ((a & 1 ? -w_[i] : w_[i]) * 1608) >> 8, cut = (least(256, 92672 / (256 + (mag(by_[i]) >> 6))) * less_) >> 8, tip = len_[a], plus = steep ? way_[i] : -way_[i], u0 = u_[i];
   const bool loose = from > 0;
@@ -248,13 +254,13 @@ static void trace(int32_t a, int32_t from, int32_t to, int32_t shut, int32_t l0)
     const int32_t go = u0 + ((spin * (d >> 4)) >> 12), up = go > 0 ? plus : -plus, u = up > 0 ? f : 256 - f;  // its bright side is the one it leaves, and how far in the edge is
     const int32_t A = up > 0 ? x : x + 1, B = A + up, C = B + up, D = A - up, o = y * near + A * side, q = up * side;  // the LED the edge is in on its dark side, the one on its bright side, and what lies beside them
     const bool past = d > to && m > 0;  // the LED where it runs into the other. What lies beside it may be beyond that one
-    const int32_t is = least(4096, shut + ((most(0, loose ? d - from : tip - d) * SOFT) >> 8)), c = least(255, is >> 4), l = past ? 0 : (((l0 * glow_[least(159, mag(go) >> 4)]) >> 12) * is) >> 12;
+    const int32_t soft = (most(0, loose ? d - from : tip - d) * SOFT) >> 8, is = least(4096, on + soft), c = least(255, (shut + soft) >> 4), l = past ? 0 : (((l0 * glow_[least(159, mag(go) >> 4)]) >> 12) * is) >> 12;
     int32_t ok = 0;
-    if (A >= 0 && A < wide) { ok = 1; if (wall_[o] < c) wall_[o] = (uint8_t)c; }
-    if (B >= 0 && B < wide) { ok |= 2; if (wall_[o + q] < c) wall_[o + q] = (uint8_t)c; }
-    if (!past) ok |= (C >= 0 && C < wide ? 4 : 0) | (D >= 0 && D < wide ? 8 : 0) | (C + up >= 0 && C + up < wide ? 16 : 0) | (C + 2 * up >= 0 && C + 2 * up < wide ? 32 : 0);
+    if (A >= 0 && A < wide) { ok = 1; if (wall_[o] < c) wall_[o] = (uint8_t)c, own_[o] = (uint8_t)i; }
+    if (B >= 0 && B < wide) { ok |= 2; if (wall_[o + q] < c) wall_[o + q] = (uint8_t)c, own_[o + q] = (uint8_t)i; }
+    if (!past) ok |= (C >= 0 && C < wide ? 4 : 0) | (D >= 0 && D < wide ? 8 : 0);
     const int32_t part = least(256, ((256 - u) * 3) >> 1);
-    r->at = (int16_t)o, r->step = (int16_t)q, r->ok = (uint8_t)ok, r->part = (uint16_t)(256 - part), r->on = (int16_t)((l * part) >> 8);
+    r->at = (int16_t)o, r->step = (int16_t)q, r->ok = (uint8_t)ok, r->part = (uint16_t)(256 - part), r->on = (int16_t)((l * part) >> 8), r->who = (uint8_t)i, r->edge = (int16_t)(at >> 8);
     r->far = (int16_t)most(0, l - (((512 - u) * cut) >> 8)), r->near = (int16_t)most(0, most((l * least(256, (u * 3) >> 1)) >> 8, l - (((256 - u) * cut) >> 8)));
     r++;
   }
@@ -288,15 +294,22 @@ static void flood() {  // the light goes on from LED to LED and gets less, down 
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (seen_ && rows_) {
+  if (seen_ && own_ && rows_) {
     const int32_t r = k_[1], j = least(7, r >> 15);
     less_ = 1048576 / (REACH[j] + (((REACH[j + 1] - REACH[j]) * ((r - j * 32768) >> 3)) >> 12)), count_ = 0;
     memset(wall_, 0, sizeof(wall_)), memset(light_, 0, sizeof(light_));
-    for (int32_t a = 0; a < 2 * N; a++) if (here_[a >> 1]) trace(a, 0, len_[a], seal_[a], (lit_[a >> 1] * here_[a >> 1]) >> 12);
-    for (int32_t z = 0; z < LOOSE; z++) if (a_[z] < e_[z]) trace(who_[z], most(1, a_[z]), e_[z], shut_[z], (((lit_[who_[z] >> 1] * here_[who_[z] >> 1]) >> 12) * least(FADE, e_[z] - a_[z])) >> 13);
+    for (int32_t a = 0; a < 2 * N; a++) if (here_[a >> 1]) trace(a, 0, len_[a], seal_[a], shine_[a], (lit_[a >> 1] * here_[a >> 1]) >> 12);
+    for (int32_t z = 0; z < LOOSE; z++) if (a_[z] < e_[z]) trace(who_[z], most(1, a_[z]), e_[z], shut_[z], shut_[z], (((lit_[who_[z] >> 1] * here_[who_[z] >> 1]) >> 12) * least(FADE, e_[z] - a_[z])) >> 13);
     Row* const end = rows_ + count_;
-    for (Row* r = rows_; r < end; r++) if (r->ok & 4) {  // where its light sets out. The nearer another line lies on that side, the less there is
-      const int32_t up = r->step, o = r->at + 2 * up, open = wall_[o] > 60 ? 80 : r->ok & 16 && wall_[o + up] > 60 ? 140 : r->ok & 32 && wall_[o + 2 * up] > 60 ? 200 : 256;
+    for (Row* r = rows_; r < end; r++) if (r->ok & 4) {  // where its light sets out
+      const int32_t up = r->step, o = r->at + 2 * up, i = r->who, x = o & 63, y = o >> 6, X = steep_[i] ? r->edge : x * 64, Y = steep_[i] ? y * 64 : r->edge;
+      int32_t open = 256;
+      for (int32_t z = least(3, steep_[i] ? (up > 0 ? W - 1 - x : x) : up > 0 ? H - 1 - y : y), stop = r->ok & 2 ? -1 : 0, p = o + z * up; z >= stop; z--, p -= up) {  // the nearer another line lies on that side, the less there is, if the two are almost alike
+        const int32_t n = own_[p];
+        if (wall_[p] < 60 || n == i) continue;
+        const int32_t lean = mag(s_[i] * c_[n] - c_[i] * s_[n]) >> 14, off = mag(c_[n] * (Y - (y_[n] >> 8)) - s_[n] * (X - (x_[n] >> 8))) >> 14;
+        open = least(open, clip(most(((off * inc_[i]) >> 8) - 64, (lean - 5700) >> 4), 0, 256));
+      }
       r->far = (int16_t)((r->far * open) >> 8), r->near = (int16_t)((r->near * open) >> 8), r->on = (int16_t)((r->on * open) >> 8);
       if (!wall_[o] && light_[o] < r->far) light_[o] = r->far;
     }
@@ -314,10 +327,10 @@ void draw() {
     for (int32_t y = 0; y < H; y++) {
       const int16_t* const o = light_ + y * W;
       int16_t row[W];
-      if (y < 2 || y > H - 3) memcpy(row, o, sizeof(row));
-      else for (int32_t x = 0; x < W; x++) {  // a dark place up to three LEDs wide between brighter ones gets three quarters of the darker side, and one LED with three brighter ones round it all of the darkest
-        const int32_t a = o[x - 1], b = o[x + 1], c = o[x - W], d = o[x + W], v = most(least(most(a, o[x - 2]), most(b, o[x + 2])), least(most(c, o[x - 2 * W]), most(d, o[x + 2 * W])));
-        row[x] = (int16_t)most(most(o[x], (v * 3) >> 2), least(most(least(a, b), least(c, d)), least(most(a, b), most(c, d))));
+      if (y < 1 || y > H - 2) memcpy(row, o, sizeof(row));
+      else for (int32_t x = 0; x < W; x++) {  // one LED with three brighter ones round it gets as much as the darkest of the three
+        const int32_t a = o[x - 1], b = o[x + 1], c = o[x - W], d = o[x + W];
+        row[x] = (int16_t)most(o[x], least(most(least(a, b), least(c, d)), least(most(a, b), most(c, d))));
       }
       const uint8_t* const wall = wall_ + y * W;
       uint8_t* const seen = seen_ + y * W;
