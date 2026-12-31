@@ -176,7 +176,7 @@ function edge(s, x) { // an LED that an edge goes through. It has a share of wha
 
 export function draw(display, params) {
   const s = params.st, { k, row, plate, key } = s, n = plates(k[1]);
-  const flat = 65536 - k[2], bend = ((65536 - wide(wide(flat, flat, 16), flat, 16)) * 2700) >> 16, cut = k[3] - 3932; // half of how sharply the edges are bent
+  const flat = 65536 - k[2], bend = ((65536 - wide(flat, flat, 16)) * 3300) >> 16, cut = k[3] - 3932; // half of how sharply the edges are bent
   const slot = (cut * 225) >> 16, shut = max(0, 1024 - ((cut * 26) >> 6)); // half of how wide the slots are, 16 to an LED, and in the first click how far from opening
   s.many = min(N, (n + 4095) >> 12);
   lie(s, n);

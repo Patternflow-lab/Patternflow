@@ -214,7 +214,7 @@ static inline void put(int32_t x, int32_t y, uint32_t v) { PFCanvas::setPixel(x,
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t n = plates(k_[1]);
-  const int32_t flat = 65536 - k_[2], bend = ((65536 - wide(wide(flat, flat, 16), flat, 16)) * 2700) >> 16, cut = k_[3] - 3932;  // half of how sharply the edges are bent
+  const int32_t flat = 65536 - k_[2], bend = ((65536 - wide(flat, flat, 16)) * 3300) >> 16, cut = k_[3] - 3932;  // half of how sharply the edges are bent
   const int32_t slot = ((cut * 225) >> 16) - most(0, 1024 - ((cut * 26) >> 6));  // half of how wide the slots are, 16 to an LED, and in the first click how far from opening
   const int32_t bar = GAP / 2 - slot, from = -least(bar + 7, GAP / 2 - 1) * 16384, till = least(bar + 8, GAP / 2 + 1) << 14;  // half of how wide what is left between them is, and from where to where it goes
   constexpr int32_t OUT = -7 * 16384, ROUND = GAP << 14;
