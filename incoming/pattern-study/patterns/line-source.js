@@ -186,6 +186,10 @@ function shade(s, to, cx, cy, hx, hy, ux, uy, big, half, long) { // what one lam
     }
     for (let i = from | 1; i < till; i += 2) p[i] = (p[i - 1] + p[i + 1]) >> 1, q[i] = (q[i - 1] + q[i + 1]) >> 1; // every second line is halfway between its neighbours
   }
+  for (let i = from; i < till; i++) { // rounding must not carry the hole past the rim: less than nothing hidden would come out black
+    const p = E[0][i], q = E[1][i];
+    E[2][i] = clip(E[2][i], q, p), E[3][i] = clip(E[3][i], q, p);
+  }
   const far = hi + S > 0 && lo - S < U, near = up + S > 0 && dn - S < U; // which of its two sides comes near the panel
   if (!far && !near) return;
   const [p, q, m, n] = E, a0 = -((63 * sx) >> 1) - ((127 * sy) >> 1), b0 = MID * 65536 - ((63 * mx) >> 1) - ((127 * my) >> 1), least = from * 65536, most = till * 65536;

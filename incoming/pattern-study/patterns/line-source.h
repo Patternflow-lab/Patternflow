@@ -217,6 +217,10 @@ static void shade(uint8_t* to, int32_t cx, int32_t cy, int32_t hx, int32_t hy, i
     }
     for (int32_t i = from | 1; i < till; i += 2) p[i] = (int16_t)((p[i - 1] + p[i + 1]) >> 1), q[i] = (int16_t)((q[i - 1] + q[i + 1]) >> 1);  // every second line is halfway between its neighbours
   }
+  for (int32_t i = from; i < till; i++) {  // rounding must not carry the hole past the rim: less than nothing hidden would come out black
+    const int32_t p = edge_[0][i], q = edge_[1][i];
+    edge_[2][i] = (int16_t)clip(edge_[2][i], q, p), edge_[3][i] = (int16_t)clip(edge_[3][i], q, p);
+  }
   const bool far = hi + S > 0 && lo - S < U, near = up + S > 0 && dn - S < U;  // which of its two sides comes near the panel
   if (!far && !near) return;
   const uint8_t* const C = hid_ + EDGE;
