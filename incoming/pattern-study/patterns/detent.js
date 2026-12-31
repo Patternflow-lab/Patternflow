@@ -137,7 +137,7 @@ export function draw(display, params) {
   const s = params.st, { k, cos, sin, face, tone } = s;
   const pitch = div(1073741824, 131072 + k[1]); // from one square to the next, 256 to an LED. K2 is how many more than two go across
   const quart = pitch >> 2, hl = (pitch >> 1) + 128, hw = ((pitch * twice(-wide(k[0], 222822, 16))) >> 15) + 128;
-  const far = wide(k[2], 131072 - k[2], 16), aside = wide(k[3] - 3932, 1115511, 16); // K3 does most at first, and K4 opens at the bottom
+  const far = wide(k[2], 98304 - (k[2] >> 1), 16), aside = wide(k[3] - 3932, 1115511, 16); // K3 does most at first, and K4 opens at the bottom
   const ct = sine(16384 + TILT) >> 2, st = sine(TILT) >> 2; // 4096 to one
   const i0 = -div((32 * ct + 64 * st) >> 4, pitch) - 2, j0 = -div((64 * ct + 32 * st) >> 4, pitch) - 2, cols = min(COLS, -2 * i0), rows = min(ROWS, -2 * j0);
   const sway = s.sine[s.clock >> 6], lx = (LAMP[0] * sway) >> 14, ly = LAMP[1], lm = (LAMP[2] * s.sine[(s.clock * 3 >> 7) & 1023]) >> 14;
@@ -149,7 +149,7 @@ export function draw(display, params) {
       x += wide(far, ((h & 255) - 128) * 90, 16), y += wide(far, (((h >>> 8) & 255) - 128) * 180, 16);
     }
     const o = place(s, x - quart, y - quart), z = j * COLS + i; // a square goes by what is under all of it, read at four places, so a large one is heavy
-    const turn = (o + (((place(s, x + quart, y - quart) - o) | 0) >> 2) + (((place(s, x - quart, y + quart) - o) | 0) >> 2) + (((place(s, x + quart, y + quart) - o) | 0) >> 2) - REST + Math.imul(aside, j + j0)) | 0;
+    const turn = (o + (((place(s, x + quart, y - quart) - o) | 0) >> 2) + (((place(s, x - quart, y + quart) - o) | 0) >> 2) + (((place(s, x + quart, y + quart) - o) | 0) >> 2) - REST - Math.imul(aside, j + j0)) | 0;
     cos[z] = sine(((turn >> 6) + 16384) & 65535) >> 2, sin[z] = sine((turn >> 6) & 65535) >> 2, face[z] = turn;
   }
   for (let y = 0; y < H; y++) {
