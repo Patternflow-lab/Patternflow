@@ -1,11 +1,34 @@
 // ===== Patternflow pattern =====
 // Title:   Line Source
 // Family:  line-source
+// Idea:    Two long lamps hang in front of a white wall, one the colour of
+//          apricot and one deep blue. Between them and the wall hang four
+//          boards that are never seen. All there is to see is their shadows.
+//          Where both lamps reach the wall it is white. Where a board stands
+//          in the way of one, the colour of the other is left, and where it
+//          stands in the way of both the wall is black. A lamp that is a line
+//          does not throw one kind of shadow. An edge that lies along the lamp
+//          comes out as sharp as a cut, and one that lies across it melts over
+//          half the panel. The boards and the two lamps hang on one twisted
+//          cord and turn against each other, so an edge draws together, stands
+//          sharp for a moment and melts again.
+//          (The penumbra of a line source, half as wide as the lamp is long
+//          times how far off the wall the board hangs times how much of the
+//          lamp lies across the edge. From memory)
+// Author:  patternflow-lab
+// Date:    2026-12-31
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: original, pattern round 803, sheet 805
 // Round:   805
 // ===============================
 // @matrix 64x128
 // @knobs Tube=-1..1, Broad=0..4, Order=0..1, Lift=-1..1
-// Buttons: K1 tap knocks the two tubes round, one each way
+// Buttons: K1 tap knocks the two lamps apart, and they swing back
+//
+// Knob 1: Tube. How long the lamps are. Down here they are two points, and every shadow is cut with a knife. Up there they are far longer than the panel, the shadows melt into one another, and an edge is sharp only while a lamp lies along it
+// Knob 2: Broad. How broad the boards are. Down here they are laths, and the wall is white with thin coloured lines on it. Up there they nearly close, and the light comes through the gaps that are left
+// Knob 3: Order. How the boards hang. Down here each has a way of its own and they cross, up there all four lie the same way, side by side, and the panel is stripes
+// Knob 4: Lift. How far off the wall the boards hang. Down here they lie on it, both lamps throw the same shadow and the picture is black on white. The further they come away, the further the two shadows part, and all of it turns to colour
 //
 const W = 64, H = 128;
 const { max, min } = Math;
@@ -16,28 +39,26 @@ const wide = (a, b, k) => Math.floor((a * b) / 2 ** k); // a product too large f
 const mix = (h, v) => { h = Math.imul(h ^ v, 2654435761), h ^= h >>> 15, h = Math.imul(h, 1274126177); return (h ^ (h >>> 13)) >>> 0; };
 const LOW = [-1, 0, 0, -1], TOP = [1, 4, 1, 1];
 const GLIDE = 41;
-const N = 8, STEP = 8;
+const N = 4, STEP = 8;
 const BOARD = [ // dir (degrees), a point on it x y, half width, how far off the wall (256), slot, half width in order
-  [-28, 0, -14, 1920, 128, -1, 1280], [62, 12, 22, 1408, 333, 3, 900], [12, 0, 38, 300, 36, 5, 400], [80, -17, 0, 330, 51, 1, 700],
-  [-60, 6, 12, 640, 205, -3, 1100], [-8, 0, -44, 360, 90, -5, 380], [38, -6, 48, 410, 154, 7, 1000], [-74, 20, -24, 768, 256, -7, 800],
+  [-26, 7, 13, 2560, 120, -1, 1500], [66, -46, 20, 6144, 320, 3, 1100], [-62, -11, -6, 760, 235, 1, 640], [8, 6, -46, 1000, 60, -3, 1000],
 ];
-const LEAN = 62, GAP = 2176;
-const LONG = [80, 3840, 5000], SPLIT = 270;
-const LIFT = 160;
-const THIN = 320, FULL = [2500, 1980];
+const LEAN = 62, GAP = 2700;
+const LONG = [80, 3840, 10000];
+const LIFT = 340;
+const THIN = 400, FULL = [3000, 2350];
 const HANG = [[-15, 7], [15, -7]];
-const BULBS = 3;
 const TURN = [6144, 14000], TWIST = [34, 80, 120, 50], SWING = [1130, 760, 910, 640];
-const KEEP = [1800, 170], KNOCK = [110000, 60000];
+const KEEP = [2200, 240], KNOCK = [48000, 620000, 3200, 380];
 const SHARP = 140;
 const INK = [
-  [[0, 0, 0, 0], [90, 4, 26, 105], [180, 50, 140, 228], [255, 128, 214, 255]],
-  [[0, 0, 0, 0], [90, 62, 3, 26], [180, 132, 30, 14], [255, 176, 66, 14]],
+  [[0, 0, 0, 0], [90, 84, 14, 40], [180, 214, 88, 52], [255, 255, 196, 132]],
+  [[0, 0, 0, 0], [90, 10, 12, 96], [180, 30, 52, 190], [255, 62, 96, 240]],
 ];
 
 export function setup(params) {
   const s = params.st = {
-    k: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, left: 0, rest: 999, push: 0,
+    k: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, left: 0, rest: 999, push: 0, apart: 0, fly: 0,
     a: new Int32Array(N), d: new Int32Array(N), lean: 0, q: new Int32Array(3), w: new Int32Array(3), x: new Int32Array(4), v: new Int32Array(4),
     nx: new Int32Array(N), ny: new Int32Array(N), off: new Int32Array(N), half: new Int32Array(N), far: new Int32Array(N), sway: new Int32Array(N), dir: new Int32Array(N), long: 0,
     sum: new Int32Array(1025), tone: new Uint32Array(2050), lit: [new Int32Array(W), new Int32Array(W)],
@@ -48,6 +69,10 @@ export function setup(params) {
     const c = INK[o][a], e = INK[o][a + 1];
     for (let z = 1; z < 4; z++) s.tone[1025 * o + i] |= (c[z] + div((e[z] - c[z]) * (v - c[0]), e[0] - c[0])) << (10 * z - 10);
   }
+  let all = 0; // how much of a lamp is hidden, by how far along it a board's edge has come. It dims towards its ends
+  for (let i = 0; i < 1024; i++) s.sum[i] = all, all += 1024 - ((768 * (((i - 512) * (i - 512)) >> 8)) >> 10);
+  s.sum[1024] = all;
+  for (let i = 0; i <= 1024; i++) s.sum[i] = div(s.sum[i] * 1024, all);
   const fx = deal(s, 2), fy = deal(s, 2), flip = (a) => { if (fx) a = 32768 - a; if (fy) a = -a; return a; };
   s.lean = flip(div(LEAN * 65536, 360));
   for (let i = 0; i < N; i++) {
@@ -71,21 +96,17 @@ function tune(s) {
   s.long = a < 0 ? LONG[0] + (((LONG[1] - LONG[0]) * ((u * (1638 + ((2458 * u) >> 12))) >> 12)) >> 12) : LONG[1] + ((LONG[2] * ((up * (1024 + ((3072 * up) >> 12))) >> 12)) >> 12);
   const lift = c < 0 ? (dn * (1638 + ((2458 * dn) >> 12))) >> 12 : 4096 + ((LIFT * c) >> 8);
   for (let i = 0; i < N; i++) {
-    const t = s.lean + ((s.a[i] * (4096 - o)) >> 12), w = BOARD[i][3] + (((BOARD[i][6] - BOARD[i][3]) * o) >> 12), full = FULL[0] + (((FULL[1] - FULL[0]) * o) >> 12), g = (BOARD[i][4] * lift) >> 12;
-    s.dir[i] = t, s.far[i] = g, s.sway[i] = (BOARD[i][4] * min(4096, lift)) >> 12;
+    const t = s.lean + ((s.a[i] * (4096 - o)) >> 12), w = BOARD[i][3] + (((BOARD[i][6] - BOARD[i][3]) * o) >> 12), full = max(FULL[0] + (((FULL[1] - FULL[0]) * o) >> 12), w + 2300), g = (BOARD[i][4] * lift) >> 12;
+    s.dir[i] = t, s.far[i] = g, s.sway[i] = (BOARD[i][4] * (c < 0 ? lift : 4096 + ((lift - 4096) >> 3))) >> 12;
     s.off[i] = (s.d[i] * (4096 - o) + BOARD[i][5] * GAP * o) >> 12;
     const h = b < 2048 ? THIN + (((w - THIN) * ((b * (1024 + ((3072 * b) >> 11))) >> 12)) >> 11) : w + (((full - w) * (b - 2048)) >> 11);
     s.half[i] = h + ((((h * g) >> 10) * min(2048, 4096 - b)) >> 11);
   }
-  const gap = 512 - ((SPLIT * up) >> 12);
-  let all = 0;
-  for (let i = 0; i < 1024; i++) { const z = i - 512, f = mag(div(((i * BULBS) & 1023) * 1023, 1023) - 511); s.sum[i] = all; if (f < gap || !up) all += 1024 - ((768 * ((z * z) >> 8)) >> 10); }
-  s.sum[1024] = all;
-  for (let i = 0; i <= 1024; i++) s.sum[i] = div(s.sum[i] * 1024, all);
 }
 
 function step(s) {
-  if (s.push) s.push--, s.w[1] += KNOCK[0], s.w[2] -= KNOCK[0], s.v[0] -= KNOCK[1], s.v[2] += KNOCK[1];
+  if (s.push) s.push--, s.w[1] += KNOCK[0], s.w[2] -= KNOCK[0], s.fly += KNOCK[1];
+  s.fly -= ((s.apart >> 6) * KNOCK[2] + (s.fly >> 6) * KNOCK[3]) >> 7, s.apart += s.fly >> 7; // knocked apart, they come back at once
   const a = s.q[0] >> 10, b = s.q[1] >> 10, c = s.q[2] >> 10, hold = (b - a) * TWIST[1], tie = (c - b) * TWIST[2]; // how hard each cord is wound
   s.w[0] += ((hold >> 3) - a * TWIST[0]) >> 7; // the boards are eight times as heavy to turn as a tube
   s.w[1] += (tie - hold) >> 7, s.w[2] -= (tie + c * TWIST[3]) >> 7;
@@ -112,15 +133,16 @@ export function update(dt, input, params) {
   }
   s.on = 1;
   if (moved) tune(s);
-  if (input && input.btnPressed && input.btnPressed[0] && s.rest > 500) s.rest = 0, s.push = 16;
+  if (input && input.btnPressed && input.btnPressed[0] && s.rest > 500) s.rest = 0, s.push = 18;
   for (s.left += t; s.left >= STEP; s.left -= STEP) step(s);
 }
 
 export function draw(display, params) {
-  const s = params.st, C = s.sum, M = 1048576, job = [], round = (s.q[0] + (s.w[0] >> 10) * s.left) >> 8;
+  const s = params.st, C = s.sum, M = 1048576, job = [], away = (s.apart + (s.fly >> 10) * s.left) >> 8, round = (s.q[0] + (s.w[0] >> 10) * s.left) >> 8;
   for (let i = 0; i < N; i++) s.nx[i] = sine(s.dir[i] + round + 16384), s.ny[i] = sine(s.dir[i] + round);
+  const ax = (away * sine(s.lean + round + 24576)) >> 14, ay = (away * sine(s.lean + round + 8192)) >> 14;
   for (let k = 0; k < 2; k++) {
-    const turn = ((s.q[k + 1] + (s.w[k + 1] >> 10) * s.left) >> 8) + TURN[k] - round, cx = (s.x[2 * k] + (s.v[2 * k] >> 10) * s.left) >> 8, cy = (s.x[2 * k + 1] + (s.v[2 * k + 1] >> 10) * s.left) >> 8;
+    const turn = ((s.q[k + 1] + (s.w[k + 1] >> 10) * s.left) >> 8) + TURN[k] - round, cx = ((s.x[2 * k] + (s.v[2 * k] >> 10) * s.left) >> 8) + (k ? ax : -ax), cy = ((s.x[2 * k + 1] + (s.v[2 * k + 1] >> 10) * s.left) >> 8) + (k ? ay : -ay);
     for (let i = 0; i < N; i++) {
       const g = s.far[i], nx = s.nx[i], ny = s.ny[i], along = mag(sine(turn - s.dir[i] + 16384)); // how much of the tube's length lies across the board
       const blur = max(SHARP, wide(g * s.long, along, 22)), r = div(134217728, blur), sx = -wide(nx, r, 14), sy = -wide(ny, r, 14);
