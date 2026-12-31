@@ -18,6 +18,11 @@
 // lamp it sees, how far that lamp is drawn out there, and whether it is seen
 // mirrored. So a frame costs much the same wherever the knobs stand, and five
 // rows of corners are all it keeps.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"

@@ -15,6 +15,11 @@
 // How wide a line is, how dark it gets near a point and which count is nearer
 // are worked out once for four LEDs. That leaves products and looks in a table
 // for an LED that is lit, and one that no light reaches is done before that.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"

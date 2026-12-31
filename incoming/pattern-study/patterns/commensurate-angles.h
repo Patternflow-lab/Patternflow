@@ -16,6 +16,11 @@
 // every thread. That takes some two dozen corners, without a division, and
 // seven pieces that touch the panel, with four more divisions each. The color
 // comes out of a table once for every LED.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"

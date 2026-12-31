@@ -17,6 +17,11 @@
 // words and the lowest bit of it, four looks to an LED, with the bend carried
 // along by adding. How bright it is by how far off the way leads is read from
 // a table made once a frame.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"

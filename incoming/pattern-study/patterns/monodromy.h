@@ -19,6 +19,11 @@
 // and nothing is kept from one frame to the next. How far round and which line
 // take two bytes each at one LED in four, and with the tables the statics come
 // to 23 KB.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"

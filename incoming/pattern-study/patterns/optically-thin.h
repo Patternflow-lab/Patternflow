@@ -17,6 +17,11 @@
 // each other that look alike share a side less. How much of the light behind
 // gets by and the colour come from tables made in setup(). The tables and the
 // sides come to 22 KB.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"

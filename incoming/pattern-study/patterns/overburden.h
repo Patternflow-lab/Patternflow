@@ -20,6 +20,11 @@
 // one before it lay in, and its light is two numbers added, the even light and
 // the beam. The statics come to 30 KB, 12 of them for what every piece is like
 // at every LED across.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"
