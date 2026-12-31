@@ -20,7 +20,7 @@ const div = (a, b) => Math.trunc(a / b);
 const mix = (h, v) => { h = Math.imul(h ^ v, 2654435761), h ^= h >>> 15, h = Math.imul(h, 1274126177); return (h ^ (h >>> 13)) >>> 0; };
 const LOW = [-1, 0, 0, 0.06], TOP = [1, 4, 1, 1]; // where the four knobs end
 const GLIDE = 41; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
-const N = 28, FEW = 768, SOME = 2432, ALL = 1792; // the lines there are, and how many are out with K1 down, halfway and up, 256 to one
+const N = 28, FEW = 768, SOME = 2304, ALL = 1408; // the lines there are, and how many are out with K1 down, halfway and up, 256 to one
 const LONG = 170 * 256; // as far as an arm goes if nothing stops it, 256 to an LED
 const WALK = 120 * 256, PACE = 190 * 256, GAIN = 520, BACK = 220, SLIP = 200; // how fast an arm runs out at first and at most, how soon it gets there, how fast one that is not wanted draws in and how fast what was cut off runs away, LEDs a second
 const LEAD = 5 * 256; // a line that is already through a place keeps it until another is this much nearer
@@ -31,11 +31,12 @@ const SENSE = 120, BURN = 150; // how soon the light follows how fast it goes an
 const CLOSE = 4700, OPEN = 3492; // how far apart the middles of the lines are with K1 down, and how much farther halfway, 8192 to where they were dealt
 const TILT = 3100, ROCK = 8000; // how far the whole panel leans to and fro, and how far the lines turn together with K4 up, 65536 to a turn
 const SWAYX = 10, SWAYY = 12, SLIDE = 12; // how far the middle of a line wanders, and how far it slides with K3 up, LEDs
-const REACH = [410, 1400, 2560, 4200, 6600, 9600, 13500, 19000, 28000]; // how far light gets before all of it is gone, at nine places of K2, 256 to an LED
+const REACH = [410, 1400, 2560, 4200, 6600, 11000, 16000, 21500, 28000]; // how far light gets before all of it is gone, at nine places of K2, 256 to an LED
 const SHOVE = 2200, CALM = 170, REST = 1200; // how much faster everything goes after a tap, 256 to as fast again, how soon that is over, and how soon the next can be as strong
+const OPEN_UP = 240; // how soon an end that was shut gets thin
 const LOOSE = 12, FADE = 8192; // how many cut pieces there may be at once. One gets darker once it is shorter than this
 const ROWS = 2600; // rows of lines there can be on the panel at once
-const FILL = 300; // how fast an LED may get brighter or darker, so that a dark place that is opened takes a tenth of a second or two to fill
+const FILL = 200; // how fast an LED may get brighter or darker, so that a dark place that is opened takes a tenth of a second or two to fill
 const INK = [[0, 0, 0], [0, 30, 44], [0, 96, 120], [60, 180, 190], [255, 210, 150], [255, 252, 240]];
 
 export function setup(params) {
@@ -86,7 +87,7 @@ function place(s, t) { // where every line lies now, and how fast it goes
   const k = s.k[0] + 65536, out = CLOSE + (((k >> 5) * OPEN) >> 11) - q; // how far apart their middles are
   const dir = 16384 + ((sine(turn(s, 40000)) * ((TILT * (4096 - q)) >> 12)) >> 14) + ((sine(turn(s, 210000)) * ((ROCK * (4096 - free)) >> 12)) >> 14);
   for (let i = 0; i < N; i++) {
-    const slide = q * SLIDE, x = W * 8192 + (s.cx[i] * 2 - W) * out + sine(turn(s, s.rx[i]) + s.px[i]) * SWAYX + ((sine(turn(s, s.rx[i] * 2) + s.py[i]) * (slide >> 4)) >> 8), y = H * 8192 + (s.cy[i] * 2 - H) * out + sine(turn(s, s.ry[i]) + s.py[i]) * SWAYY + ((sine(turn(s, s.ry[i] * 2) + s.px[i]) * (slide >> 3)) >> 8);
+    const slide = q * SLIDE, x = clip(W * 8192 + (s.cx[i] * 2 - W) * out + sine(turn(s, s.rx[i]) + s.px[i]) * SWAYX + ((sine(turn(s, s.rx[i] * 2) + s.py[i]) * (slide >> 4)) >> 8), 16384, (W - 2) * 16384), y = clip(H * 8192 + (s.cy[i] * 2 - H) * out + sine(turn(s, s.ry[i]) + s.py[i]) * SWAYY + ((sine(turn(s, s.ry[i] * 2) + s.px[i]) * (slide >> 3)) >> 8), 16384, (H - 2) * 16384);
     const swing = (sine(turn(s, s.fast[i]) + s.from[i]) * (4096 - q)) >> 12, th = dir + ((((i & 1) * 16384 + swing) * free) >> 12);
     const c = sine(th + 16384), n = sine(th), steep = mag(n) >= mag(c) ? 1 : 0, major = steep ? n : c, minor = steep ? c : n, z = steep ? y : x;
     s.steep[i] = steep, s.way[i] = major > 0 ? 1 : -1, s.by[i] = div(minor * 16384, major), s.inc[i] = div(4194304, mag(major));
@@ -150,10 +151,10 @@ function step(s, t) {
       }
     }
     len[a] = to, free[a] = stop[a] ? 0 : min(4096, free[a] + t);
-    seal[a] += div(((free[a] < 90 ? 4096 : 0) - seal[a]) * t, t + 120);
+    seal[a] += div(((free[a] < 90 ? 4096 : 0) - seal[a]) * t, t + (free[a] < 90 ? 60 : OPEN_UP));
   }
   for (let j = 0; j < LOOSE; j++) if (s.a[j] < s.e[j]) {
-    s.v[j] = min(SLIP * 256, s.v[j] + ((500 * t) >> 2)), s.a[j] += ((s.v[j] >> 4) * t) >> 6, s.shut[j] -= div(s.shut[j] * t, t + 120);
+    s.v[j] = min(SLIP * 256, s.v[j] + ((500 * t) >> 2)), s.a[j] += ((s.v[j] >> 4) * t) >> 6, s.shut[j] -= div(s.shut[j] * t, t + OPEN_UP);
     if (s.a[j] >= s.e[j]) s.a[j] = s.e[j] = 0;
   }
   let all = 0, long = 0;
@@ -193,11 +194,11 @@ function trace(s, a, from, to, shut, l0) { // the rows of an arm that lie from h
     const go = s.u[i] + ((spin * (d >> 4)) >> 12), up = go > 0 ? plus : -plus, u = up > 0 ? f : 256 - f; // its bright side is the one it leaves, and how far in the edge is
     const A = up > 0 ? x : x + 1, B = A + up, C = B + up, D = A - up, o = y * near + A * side; // the LED the edge is in on its dark side, the one on its bright side, and what lies beside them
     const past = d > to && m > 0; // the LED where it runs into the other. What lies beside it may be beyond that one
-    const is = min(4096, shut + ((max(0, loose ? d - from : tip - d) * SOFT) >> 8)), c = min(255, is >> 4), l = (((l0 * s.glow[min(159, mag(go) >> 4)]) >> 12) * is) >> 12;
+    const is = min(4096, shut + ((max(0, loose ? d - from : tip - d) * SOFT) >> 8)), c = min(255, is >> 4), l = past ? 0 : (((l0 * s.glow[min(159, mag(go) >> 4)]) >> 12) * is) >> 12;
     if (A >= 0 && A < wide && wall[o] < c) wall[o] = c;
     if (B >= 0 && B < wide && wall[o + up * side] < c) wall[o + up * side] = c;
     const j = s.rowsn++ * 7;
-    rows[j] = o, rows[j + 1] = up * side, rows[j + 2] = (A >= 0 && A < wide ? 1 : 0) | (B >= 0 && B < wide ? 2 : 0) | (!past && C >= 0 && C < wide ? 4 : 0) | (!past && D >= 0 && D < wide ? 8 : 0);
+    rows[j] = o, rows[j + 1] = up * side, rows[j + 2] = (A >= 0 && A < wide ? 1 : 0) | (B >= 0 && B < wide ? 2 : 0) | (!past && C >= 0 && C < wide ? 4 : 0) | (!past && D >= 0 && D < wide ? 8 : 0) | (!past && C + up >= 0 && C + up < wide ? 16 : 0) | (!past && C + 2 * up >= 0 && C + 2 * up < wide ? 32 : 0);
     rows[j + 3] = max(0, l - (((512 - u) * cut) >> 8)), rows[j + 4] = max(0, max((l * min(256, (u * 3) >> 1)) >> 8, l - (((256 - u) * cut) >> 8)));
     const part = min(256, ((256 - u) * 3) >> 1);
     rows[j + 5] = (l * part) >> 8, rows[j + 6] = 256 - part;
@@ -210,8 +211,9 @@ export function draw(display, params) {
   for (let a = 0; a < 2 * N; a++) if (s.here[a >> 1]) trace(s, a, 0, s.len[a], s.seal[a], (s.lit[a >> 1] * s.here[a >> 1]) >> 12);
   for (let z = 0; z < LOOSE; z++) if (s.a[z] < s.e[z]) trace(s, s.who[z], max(1, s.a[z]), s.e[z], s.shut[z], (((s.lit[s.who[z] >> 1] * s.here[s.who[z] >> 1]) >> 12) * min(FADE, s.e[z] - s.a[z])) >> 13);
   const all = s.rowsn * 7;
-  for (let j = 0; j < all; j += 7) if (rows[j + 2] & 4) { // where its light sets out
-    const o = rows[j] + 2 * rows[j + 1];
+  for (let j = 0; j < all; j += 7) if (rows[j + 2] & 4) { // where its light sets out. The nearer another line lies on that side, the less there is
+    const up = rows[j + 1], o = rows[j] + 2 * up, open = wall[o] > 60 ? 80 : rows[j + 2] & 16 && wall[o + up] > 60 ? 140 : rows[j + 2] & 32 && wall[o + 2 * up] > 60 ? 200 : 256;
+    for (let z = 3; z < 6; z++) rows[j + z] = (rows[j + z] * open) >> 8;
     if (!wall[o] && light[o] < rows[j + 3]) light[o] = rows[j + 3];
   }
   for (let y = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, o++) { // it goes on from LED to LED and gets less, down the panel and back up
@@ -232,14 +234,16 @@ export function draw(display, params) {
     const o = rows[j], next = rows[j + 2] & 8 ? light[o - rows[j + 1]] : 0;
     light[o] = max(light[o], max(rows[j + 5] + ((next * rows[j + 6]) >> 8), (next * 3) >> 2));
   }
-  for (let y = 1, o = W; y < H - 1; y++, o += W) for (let x = 1; x < W - 1; x++) if (wall[o + x]) { // where lines meet, an LED with three brighter ones round it takes after the darkest of the three
-    const a = light[o + x - 1], b = light[o + x + 1], c = light[o + x - W], d = light[o + x + W];
-    light[o + x] = max(light[o + x], min(max(min(a, b), min(c, d)), min(max(a, b), max(c, d))));
-  }
   const most = min(255, (s.since * FILL) >> 8);
   s.since = 0;
   for (let y = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, o++) {
-    const to = light[o] >> 4, v = ink[seen[o] = wall[o] > 60 ? to : clip(to, seen[o] - most, seen[o] + most)];
+    let to = light[o];
+    if (y > 1 && y < H - 2) { // a dark place up to three LEDs wide between brighter ones gets three quarters of the darker side, and one LED with three brighter ones round it all of the darkest
+      const a = light[o - 1], b = light[o + 1], c = light[o - W], d = light[o + W], v = max(min(max(a, light[o - 2]), max(b, light[o + 2])), min(max(c, light[o - 2 * W]), max(d, light[o + 2 * W])));
+      to = max(max(to, (v * 3) >> 2), min(max(min(a, b), min(c, d)), min(max(a, b), max(c, d))));
+    }
+    to >>= 4;
+    const v = ink[seen[o] = wall[o] > 60 ? to : clip(to, seen[o] - most, seen[o] + most)];
     display.setPixel(x, y, v & 255, (v >> 8) & 255, v >> 16);
   }
 }
