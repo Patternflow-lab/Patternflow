@@ -65,7 +65,7 @@ struct Cut {  // a piece that waits to be cut, or with no length, one that is do
 static Piece it_[MOST];
 static Cut wait_[2 * 64 + 2];
 static int32_t k_[4], on_, part_, frac_, rest_, keep_, cool_, gain_, far_, small_, jag_, near_, fill_, gone_, front_, wake_, tap_;
-static uint32_t id_[CHAIN], tone_[257], row_[W], was_[W];
+static uint32_t id_[CHAIN], tone_[257], row_[W], was_[W], up_[W];
 static int32_t way_[CHAIN], size_, old_, seam_, fed_, lit_[2], n_;
 static int16_t log_[1025], in_[DEEP], how_[DEEP];
 
@@ -140,7 +140,7 @@ void update(float dt, const InputFrame& input) {
   rest_ = least(9999, rest_ + ms);
   if (rest_ > 1000 && input.btnPressed[2]) rest_ = 0;  // tapped any faster it would flicker
   const int32_t r = least(rest_, FALL);
-  tap_ = r < FALL ? least(least(256, 16 + ((3 * r) >> 1)), (FALL - r) >> 1) : 0, front_ = 3200 - r, wake_ = 48 + (r >> 3);  // all but the smallest light up at once, and the largest go dark again first
+  tap_ = r < FALL ? least(least(256, 16 + ((3 * r) >> 1)), (FALL - r) >> 1) : 0, front_ = 2900 - r, wake_ = 48 + (r >> 3);  // all but the smallest light up at once, and the largest go dark again first
   // it goes by so many cuts a second and not by so much closer, so where the way in is a short part the panel sinks faster
   const int32_t one = 2560 - doubled(2 * part(UP)), two = 2560 - doubled(2 * part(UP + 1)), gone = clip(doubled(size_ >> 6) - doubled(FULL >> 6), 0, one);
   frac_ += (((one + (two - one) * gone / one + 256) * PACE) >> 9) * ms;
@@ -207,9 +207,9 @@ static inline void span(int32_t x0, int32_t x1, uint32_t t, int32_t c) {  // lig
   else for (const uint32_t up = (uint32_t)(c * (512 - c)) >> 8, down = (uint32_t)(c * c) >> 8; x < to; x++) row_[x] = over(row_[x], t, b > lit(row_[x]) ? up : down);
   if (x1 & 255) touch(x, t, b, ((x1 & 255) * c) >> 8);
 }
-static void settle(int32_t lo, int32_t hi, int32_t c) {  // so much of the row over what it was
+static void settle(const uint32_t* o, const uint32_t* t, int32_t lo, int32_t hi, int32_t c) {  // so much of one row over another
   const uint32_t up = (uint32_t)(c * (512 - c)) >> 8, down = (uint32_t)(c * c) >> 8;
-  for (int32_t x = lo; x < hi; x++) if (row_[x] != was_[x]) row_[x] = over(was_[x], row_[x], lit(row_[x]) > lit(was_[x]) ? up : down);
+  for (int32_t x = lo; x < hi; x++) row_[x] = o[x] == t[x] ? o[x] : over(o[x], t[x], lit(t[x]) > lit(o[x]) ? up : down);
 }
 
 void draw() {
@@ -246,18 +246,21 @@ void draw() {
       if (x0 >> 8 >= from && a1 + ((x1 & 255) != 0) <= to) how_[i] = -mag(how_[i]);
       else if (how_[i] >= 256 && a0 < a1 && (from >= to || (a0 <= to && a1 >= from))) from = least(from, a0), to = most(to, a1);
     }
-    int32_t g = 0, from = 0, to = 0, lo = 0, hi = 0;  // pieces with an edge in common go on together, or what is behind the first would show through it
+    int32_t g = 0, above = 0, from = 0, to = 0, till = 0, lo = W, hi = 0;  // a piece that has only part of this row, and all that was cut from it, go on together. What it leaves of the row can belong to the piece below it, and that one is painted by itself and the two are mixed, or what is behind them would show between
     for (int32_t i = 0; i < n; i++) {
       const int32_t c = mag(how_[i]);
       const Piece& p = it_[in_[i]];
-      const int32_t x0 = most(0, p.left), x1 = least(W * 256, p.right);
-      if (g && (c != g || p.all < 256 || (p.from != from && p.to != to))) settle(lo, hi, g), g = 0;
-      if (!g && c < 256 && p.all == 256) g = c, from = p.from, to = p.to, lo = W, hi = 0, memcpy(was_, row_, sizeof(row_));
+      if (g && (in_[i] >= till || c >= 256 || p.from < from - 16 || p.to > to + 16)) {  // with K4 up a small one can stand out from what it was cut from
+        if (!above && in_[i] >= till && p.from == to && p.all == 256 && c + g == 256) memcpy(up_, row_, sizeof(row_)), memcpy(row_, was_, sizeof(row_)), above = g, g = c, from = to, to = p.to, till = p.next;
+        else settle(above ? row_ : was_, above ? up_ : row_, lo, hi, above ? above : g), g = above = 0;
+      }
+      if (!g && c < 256 && p.all == 256) g = c, from = p.from, to = p.to, till = p.next, lo = W, hi = 0, memcpy(was_, row_, sizeof(row_));
       if (how_[i] < 0) continue;
+      const int32_t x0 = most(0, p.left), x1 = least(W * 256, p.right), e = !g ? c : c >= g ? 256 : c * 256 / g;
       if (g) lo = least(lo, x0 >> 8), hi = most(hi, (x1 + 255) >> 8);
-      span(most(x0, p.at & -256), x1, tone_[p.b], g ? 256 : c), span(x0, least(W * 256, p.at), tone_[p.a], g ? 256 : c);  // the LED the seam is in is filled from both sides
+      span(most(x0, p.at & -256), x1, tone_[p.b], e), span(x0, least(W * 256, p.at), tone_[p.a], e);  // the LED the seam is in is filled from both sides
     }
-    if (g) settle(lo, hi, g);
+    if (g) settle(above ? row_ : was_, above ? up_ : row_, lo, hi, above ? above : g);
     for (int32_t x = 0; x < W; x++) {
       const uint32_t t = row_[x];
       if (!t) continue;

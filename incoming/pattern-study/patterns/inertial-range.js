@@ -20,11 +20,11 @@
 // ===============================
 // @matrix 64x128
 // @knobs Grain=-1..1, Reach=0..4, Meander=0..1, Sliver=0.06..1
-// Buttons: K3 tap lets light in at the large plates, and it is handed down from size to size until it runs out in the seam
+// Buttons: K3 tap lets light into all but the smallest plates at once, and it is handed down from size to size until it runs out in the seam
 //
 // Knob 1: Grain. Which sizes hold the light. Down here the largest do and the seam is black, up there the smallest do and only the seam burns
 // Knob 2: Reach. How far a piece reaches for its length. Down here they are tall boxes one inside the other, up there long bars that run to both sides
-// Knob 3: Meander. How far the seam winds. Down here it is one straight line with everything reaching out from it, up there it swings from side to side and each piece keeps to its own stretch of it
+// Knob 3: Meander. How far the seam winds. Down here it is one straight line with everything reaching out from it, up there it swings from side to side, each piece draws in to its own stretch of it and the largest go dark
 // Knob 4: Sliver. How much of its own height a piece fills. Down here all of it, up there a line one LED thin
 //
 const W = 64, H = 128;
@@ -75,7 +75,7 @@ export function setup(params) {
   const ints = (n) => new Int32Array(n);
   const s = params.st = {
     k: ints(4), on: 0, part: 0, frac: 0, rest: 9999, keep: 0, cool: 0, gain: 0, far: 0, small: 0, jag: 0, near: 0, fill: 256, gone: 0, front: 0, wake: 0, tap: 0,
-    id: new Uint32Array(CHAIN), way: ints(CHAIN), size: FULL, old: 256, seam: MID, fed: 0, lit: ints(2), tone: new Uint32Array(257), log: ints(1025), row: ints(3 * W), was: ints(3 * W),
+    id: new Uint32Array(CHAIN), way: ints(CHAIN), size: FULL, old: 256, seam: MID, fed: 0, lit: ints(2), tone: new Uint32Array(257), log: ints(1025), row: ints(3 * W), was: ints(3 * W), up: ints(3 * W),
     n: 0, top: ints(MOST), end: ints(MOST), from: ints(MOST), to: ints(MOST), at: ints(MOST), left: ints(MOST), right: ints(MOST), all: ints(MOST), a: ints(MOST), b: ints(MOST), next: ints(MOST),
   };
   for (let i = 0, a = 0; i <= 256; i++) {
@@ -110,7 +110,7 @@ export function update(dt, input, params) {
   s.small = SMALL + ((s.far * s.far) >> 12) + ((max(0, s.keep) * s.far) >> 8) + (((256 - e) * (384 - e)) >> 8) * ((s.far >> 6) + (s.far >> 8)), s.gone = max((s.near * 17) >> 4, 256 - ((s.fill * e) >> 8)); // the further they reach and the thinner they are, the fewer reach that far
   s.rest = min(9999, s.rest + ms);
   if (s.rest > 1000 && input && input.btnPressed && input.btnPressed[2]) s.rest = 0; // tapped any faster it would flicker
-  s.tap = s.rest < FALL ? min(256, 16 + ((3 * s.rest) >> 1), (FALL - s.rest) >> 1) : 0, s.front = 3200 - min(s.rest, FALL), s.wake = 48 + (min(s.rest, FALL) >> 3); // all but the smallest light up at once, and the largest go dark again first
+  s.tap = s.rest < FALL ? min(256, 16 + ((3 * s.rest) >> 1), (FALL - s.rest) >> 1) : 0, s.front = 2900 - min(s.rest, FALL), s.wake = 48 + (min(s.rest, FALL) >> 3); // all but the smallest light up at once, and the largest go dark again first
   // it goes by so many cuts a second and not by so much closer, so where the way in is a short part the panel sinks faster
   const one = 2560 - doubled(s, 2 * part(s, UP)), two = 2560 - doubled(s, 2 * part(s, UP + 1)), gone = clip(doubled(s, s.size >> 6) - doubled(s, FULL >> 6), 0, one);
   s.frac += (((one + div((two - one) * gone, one) + 256) * PACE) >> 9) * ms;
@@ -163,17 +163,22 @@ export function draw(display, params) {
   for (let j = 0; j < H; j++) {
     const a = 256 * j, b = a + 256;
     row.fill(0);
-    let g = 0, from = 0, to = 0; // pieces with an edge in common go on together, or what is behind the first would show through it
+    let g = 0, over = 0, from = 0, to = 0, till = 0; // a piece that has only part of this row, and all that was cut from it, go on together. What it leaves of the row can belong to the piece below it, and that one is painted by itself and the two are mixed, or what is behind them would show between
+    const close = () => { if (over) settle(row, s.up, row, over); else if (g) settle(s.was, row, row, g); g = over = 0; };
     for (let i = 0; i < s.n;) { // every piece in this row, the larger ones first
       const c = ((min(b, s.to[i]) - max(a, s.from[i])) * s.all[i]) >> 8;
       if (c > 0) {
-        if (g && (c !== g || s.all[i] < 256 || (s.from[i] !== from && s.to[i] !== to))) settle(row, s.was, g), g = 0;
-        if (!g && c < 256 && s.all[i] === 256) g = c, from = s.from[i], to = s.to[i], s.was.set(row);
-        span(row, max(0, s.left[i], s.at[i] & -256), min(W * 256, s.right[i]), s.tone[s.b[i]], g ? 256 : c), span(row, max(0, s.left[i]), min(W * 256, s.at[i]), s.tone[s.a[i]], g ? 256 : c); // the LED the seam is in is filled from both sides
+        if (g && (i >= till || c >= 256 || s.from[i] < from - 16 || s.to[i] > to + 16)) { // with K4 up a small one can stand out from what it was cut from
+          if (!over && i >= till && s.from[i] === to && s.all[i] === 256 && c + g === 256) s.up.set(row), row.set(s.was), over = g, g = c, from = to, to = s.to[i], till = s.next[i];
+          else close();
+        }
+        if (!g && c < 256 && s.all[i] === 256) g = c, from = s.from[i], to = s.to[i], till = s.next[i], s.was.set(row);
+        const e = !g ? c : c >= g ? 256 : div(c * 256, g);
+        span(row, max(0, s.left[i], s.at[i] & -256), min(W * 256, s.right[i]), s.tone[s.b[i]], e), span(row, max(0, s.left[i]), min(W * 256, s.at[i]), s.tone[s.a[i]], e); // the LED the seam is in is filled from both sides
       }
       for (i++; i < s.n && (s.top[i] >= b || s.end[i] <= a);) i = s.next[i];
     }
-    if (g) settle(row, s.was, g);
+    close();
     for (let x = 0; x < W; x++) {
       if (x < seam) ll += row[3 * x]; else lr += row[3 * x];
       display.setPixel(x, j, row[3 * x], row[3 * x + 1], row[3 * x + 2]);
@@ -186,8 +191,8 @@ function mix(o, t, z, r, g, b, e) { // so much of a light over what is there. Ha
   const c = (r + g > o[z] + o[z + 1] ? e * (512 - e) : e * e) >> 8;
   t[z] = o[z] + (((r - o[z]) * c) >> 8), t[z + 1] = o[z + 1] + (((g - o[z + 1]) * c) >> 8), t[z + 2] = o[z + 2] + (((b - o[z + 2]) * c) >> 8);
 }
-function settle(row, was, e) { // so much of the row over what it was
-  for (let z = 0; z < 3 * W; z += 3) mix(was, row, z, row[z], row[z + 1], row[z + 2], e);
+function settle(o, t, to, e) { // so much of one row over another
+  for (let z = 0; z < 3 * W; z += 3) mix(o, to, z, t[z], t[z + 1], t[z + 2], e);
 }
 function span(row, x0, x1, t, c) { // light from x0 to x1 over what is there, 256 to an LED
   for (let x = x0 >> 8; x * 256 < x1; x++) mix(row, row, 3 * x, t & 255, (t >> 8) & 255, (t >> 16) & 255, ((min(x1, x * 256 + 256) - max(x0, x * 256)) * c) >> 8);
