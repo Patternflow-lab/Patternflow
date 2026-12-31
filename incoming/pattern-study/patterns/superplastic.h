@@ -56,7 +56,7 @@ constexpr int32_t INK[2][5][4] = {  // how a piece heats up, 255 to all it has
 struct Pair {  // two pieces side by side in a strip along the pull. 64 to an LED
   int32_t u, v, w, h, ea, eb, ec;  // where it lies, how big it is, and how far a spot is from the cut
   int32_t lo[2], span[2], rise[2], cu[2], cv[2], cp[2], u0[2], u1[2], v0[2], v1[2];  // for each of the two: where it is darkest, how far on it is brightest, how fast it gets there, what is pared off its sides, its ends and the cut, and between where and where an LED lies wholly in it
-  int16_t from[2], ink[2], flare[2];  // how bright it is at the least, in which colour, and how bright the cut burns on it
+  int16_t from[2], ink[2], flare[2];  // how bright it is at the least and in which colour, how bright the cut burns on it
 };
 
 float holdK = 0.0f, slabK = 2.0f, slantK = 0.0f, pareK = 0.06f;  // where the Lab opens them
