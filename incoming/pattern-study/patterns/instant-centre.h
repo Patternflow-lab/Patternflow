@@ -48,6 +48,7 @@ constexpr int32_t ARM = 352, TIE = 90, TWIST = 199;  // how far from its middle 
 constexpr int32_t HEAT = 158900;  // how much each moves at a time, all together. The springs hand it from one to another
 constexpr int32_t PUSH = 8000, LAST = 38, LAG = 9;  // how hard a knock is, how many steps it lasts and how many go by before the next plate down has it
 constexpr int32_t DRAG[2] = {44, 86};  // how much slower they go for every plate past the fourth and with the slots open, 256 to not at all
+constexpr int32_t WEIGHT = 25;  // the plates are heavy. A hand on the first two knobs gets them going over this long, 1024 to a second, and not in one jerk
 constexpr int32_t GAP = 768;  // from one slot to the next, 16 to an LED
 constexpr int32_t ALONG = 28;  // how much of a slide along the edge counts, 256 to all of one across it
 constexpr int32_t INK[2][4][3] = {{{0, 0, 0}, {40, 8, 96}, {130, 60, 230}, {236, 220, 255}}, {{0, 0, 0}, {96, 16, 0}, {250, 120, 16}, {255, 242, 200}}};
@@ -63,7 +64,7 @@ static int16_t rim_[2048], row_[N][W];  // how hard a plate presses, and how far
 static uint16_t key_[W];  // which of them there are at every LED of a row, and above that which have an edge there
 static int32_t x_[N], y_[N], q_[N], vx_[N], vy_[N], w_[N], fx_[N], fy_[N], fq_[N];
 static uint32_t seed_;
-static int32_t k_[4], on_, part_, left_, hit_, way_, hard_, many_, pace_;
+static int32_t k_[4], at_[2], on_, part_, left_, hit_, way_, hard_, many_, pace_;
 
 static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
 static inline int32_t most(int32_t a, int32_t b) { return a > b ? a : b; }
@@ -121,7 +122,7 @@ static inline int32_t plates(int32_t k) { return k < 131072 ? 8192 + (k >> 4) : 
 void setup() {
   seed_ = esp_random();
   on_ = part_ = left_ = way_ = hard_ = 0, hit_ = 999, many_ = 4, pace_ = 256;
-  k_[0] = k_[1] = k_[2] = k_[3] = 0;
+  k_[0] = k_[1] = k_[2] = k_[3] = at_[0] = at_[1] = 0;
   for (int32_t x = 0; x < W; x++) row_[0][x] = 2047;
   memset(plate_, 0, sizeof(plate_)), memset(x_, 0, sizeof(x_)), memset(y_, 0, sizeof(y_)), memset(q_, 0, sizeof(q_));
   for (int32_t i = 0; i < 1024; i++) {
@@ -150,15 +151,19 @@ void update(float dt, const InputFrame& input) {
     const int32_t to = PFMath::ifloor((*knob[i] < LOW_[i] ? LOW_[i] : *knob[i] > TOP_[i] ? TOP_[i] : *knob[i]) * 65536.0f + 0.5f), d = to - k_[i];
     if (d) k_[i] = !on_ || mag(d) < 128 ? to : k_[i] + d * t / (t + GLIDE);
   }
+  for (int i = 0; i < 2; i++) {
+    const int32_t d = k_[i] - at_[i];
+    if (d) at_[i] = !on_ || mag(d) < 128 ? k_[i] : at_[i] + d * t / (t + WEIGHT);
+  }
   on_ = 1;
   if (input.btnPressed[0]) hard_ = (PUSH * least(256, hit_ * 2)) >> 8, hit_ = 0, way_ ^= 1;  // one that comes within a second of the last is softer
-  const int32_t n = plates(k_[1]);
+  const int32_t n = plates(at_[1]);
   pace_ = 256 - ((most(0, n - 16384) * DRAG[0]) >> 12) - ((least(16384, k_[3] - 3932) * DRAG[1]) >> 14);  // the more of them there are and the more is cut away, the harder they rub
   for (left_ += t * pace_; left_ >= STEP * 256; left_ -= STEP * 256) step();
 }
 
 static void lie(int32_t n) {  // where each plate is and how fast it goes
-  const int32_t fan = k_[0] + 65536, swing = wide(fan, 262144 - fan, 16) / 3, apart = 256 - ((most(0, k_[0]) * MEET) >> 16);
+  const int32_t fan = at_[0] + 65536, swing = wide(fan, 262144 - fan, 16) / 3, apart = 256 - ((most(0, at_[0]) * MEET) >> 16);
   for (int32_t i = 0; i < many_; i++) {
     Plate& z = plate_[i];
     const int32_t turn = (TILT + wide(ANG[i], fan, 16) + wide(q_[i], swing, 16)) >> 6;
@@ -213,9 +218,10 @@ static inline void put(int32_t x, int32_t y, uint32_t v) { PFCanvas::setPixel(x,
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t n = plates(k_[1]);
+  const int32_t n = plates(at_[1]);
   const int32_t flat = 65536 - k_[2], bend = ((65536 - wide(flat, flat, 16)) * 3300) >> 16, cut = k_[3] - 3932;  // half of how sharply the edges are bent
-  const int32_t slot = ((cut * 225) >> 16) - most(0, 1024 - ((cut * 26) >> 6));  // half of how wide the slots are, 16 to an LED, and in the first click how far from opening
+  const int32_t left = most(0, 1024 - cut), shut = (((left * left) >> 10) * left) >> 10;  // how far they are from opening. They open within the first click
+  const int32_t slot = ((cut * 225) >> 16) + ((1024 - left) >> 7) - shut;  // half of how wide the slots are, 16 to an LED
   const int32_t bar = GAP / 2 - slot, from = -least(bar + 7, GAP / 2 - 1) * 16384, till = least(bar + 8, GAP / 2 + 1) << 14;  // half of how wide what is left between them is, and from where to where it goes
   constexpr int32_t OUT = -7 * 16384, ROUND = GAP << 14;
   many_ = least(N, (n + 4095) >> 12);

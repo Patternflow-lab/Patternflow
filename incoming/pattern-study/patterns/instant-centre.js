@@ -44,6 +44,7 @@ const ASIDE = [0, 4, -6, 6, -4, 8], MEET = 200; // how far to the side, LEDs, an
 const PULL = [230, 333, 179, 282, 205, 358], TURN = [104, 80, 118, 92, 130, 98]; // how hard the springs pull each back across the panel, 256 to one, and how hard they turn it back
 const ARM = 352, TIE = 90, TWIST = 199; // how far from its middle each is tied to the next, 16 to an LED, how hard, 256 to one, and how far that turns it
 const HEAT = 158900; // how much each moves at a time, all together. The springs hand it from one to another
+const WEIGHT = 25; // the plates are heavy. A hand on the first two knobs gets them going over this long, 1024 to a second, and not in one jerk
 const PUSH = 8000, LAST = 38, LAG = 9; // how hard a knock is, how many steps it lasts and how many go by before the next plate down has it
 const DRAG = [44, 86]; // how much slower they go for every plate past the fourth and with the slots open, 256 to not at all
 const GAP = 768; // from one slot to the next, 16 to an LED
@@ -52,7 +53,7 @@ const INK = [[[0, 0, 0], [40, 8, 96], [130, 60, 230], [236, 220, 255]], [[0, 0, 
 
 export function setup(params) {
   const s = params.st = {
-    k: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, left: 0, hit: 999, way: 0, hard: 0, many: 4, pace: 256,
+    k: new Int32Array(4), at: new Int32Array(2), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, left: 0, hit: 999, way: 0, hard: 0, many: 4, pace: 256,
     x: new Int32Array(N), y: new Int32Array(N), q: new Int32Array(N), vx: new Int32Array(N), vy: new Int32Array(N), w: new Int32Array(N),
     fx: new Int32Array(N), fy: new Int32Array(N), fq: new Int32Array(N),
     tone: [new Uint32Array(1024), new Uint32Array(1024)], rim: new Int32Array(2048), row: Array.from({ length: N }, () => new Int16Array(W).fill(2047)), key: new Int32Array(W),
@@ -122,14 +123,18 @@ export function update(dt, input, params) {
     const to = Math.floor(clip(v[i] ?? [0, 2, 0, 0.06][i], LOW[i], TOP[i]) * 65536 + 0.5), d = to - s.k[i];
     if (d) s.k[i] = !s.on || mag(d) < 128 ? to : s.k[i] + div(d * t, t + GLIDE);
   }
+  for (let i = 0; i < 2; i++) {
+    const d = s.k[i] - s.at[i];
+    if (d) s.at[i] = !s.on || mag(d) < 128 ? s.k[i] : s.at[i] + div(d * t, t + WEIGHT);
+  }
   s.on = 1;
   if (input && input.btnPressed && input.btnPressed[0]) s.hard = (PUSH * min(256, s.hit * 2)) >> 8, s.hit = 0, s.way ^= 1; // one that comes within a second of the last is softer
-  const n = plates(s.k[1]), pace = s.pace = 256 - ((max(0, n - 16384) * DRAG[0]) >> 12) - ((min(16384, s.k[3] - 3932) * DRAG[1]) >> 14); // the more of them there are and the more is cut away, the harder they rub
+  const n = plates(s.at[1]), pace = s.pace = 256 - ((max(0, n - 16384) * DRAG[0]) >> 12) - ((min(16384, s.k[3] - 3932) * DRAG[1]) >> 14); // the more of them there are and the more is cut away, the harder they rub
   for (s.left += t * pace; s.left >= STEP * 256; s.left -= STEP * 256) step(s);
 }
 
 function lie(s, n) { // where each plate is and how fast it goes
-  const { plate } = s, fan = s.k[0] + 65536, swing = div(wide(fan, 262144 - fan, 16), 3), apart = 256 - ((max(0, s.k[0]) * MEET) >> 16);
+  const { plate } = s, fan = s.at[0] + 65536, swing = div(wide(fan, 262144 - fan, 16), 3), apart = 256 - ((max(0, s.at[0]) * MEET) >> 16);
   for (let i = 0; i < s.many; i++) {
     const z = plate[i], turn = (TILT + wide(ANG[i], fan, 16) + wide(s.q[i], swing, 16)) >> 6;
     z.c = sine((turn + 16384) & 65535) >> 2, z.s = sine(turn & 65535) >> 2, z.w = (wide(s.w[i], swing, 16) * 201) >> 15;
@@ -175,9 +180,10 @@ function edge(s, x) { // an LED that an edge goes through. It has a share of wha
 }
 
 export function draw(display, params) {
-  const s = params.st, { k, row, plate, key } = s, n = plates(k[1]);
+  const s = params.st, { k, row, plate, key } = s, n = plates(s.at[1]);
   const flat = 65536 - k[2], bend = ((65536 - wide(flat, flat, 16)) * 3300) >> 16, cut = k[3] - 3932; // half of how sharply the edges are bent
-  const slot = (cut * 225) >> 16, shut = max(0, 1024 - ((cut * 26) >> 6)); // half of how wide the slots are, 16 to an LED, and in the first click how far from opening
+  const left = max(0, 1024 - cut), shut = (((left * left) >> 10) * left) >> 10; // how far they are from opening. They open within the first click
+  const slot = ((cut * 225) >> 16) + ((1024 - left) >> 7); // half of how wide the slots are, 16 to an LED
   s.many = min(N, (n + 4095) >> 12);
   lie(s, n);
   const put = (x, y, v) => display.setPixel(x, y, v & 255, (v >> 8) & 255, (v >> 16) & 255);
