@@ -41,12 +41,12 @@ constexpr int32_t WALK = 7400000;  // how much further round they all go in a st
 constexpr uint32_t SWEEP = 4194304u;  // and how much further round again the field takes them, once round where it is as strong as closes the cones
 constexpr int32_t LEAN = 27648;  // how far a mirror leans where there is no field, 65536 from one lamp to the next of its kind
 constexpr int32_t TILT[3] = {6920602, 235930, 1376};  // how far the field leans the whole sheet, in the middle, by an LED, and by an LED times an LED
-constexpr int32_t HOLD[2] = {2950, 2870};  // how strong the field is in the middle, 4096 to what closes the cones, and how much K1 adds
+constexpr int32_t HOLD[3] = {2950, 2050, 2560};  // how strong the field is in the middle, 4096 to what closes the cones, and how much K1 takes away and adds
 constexpr int32_t PULL[2] = {26214, 275};  // how much stronger it is by an LED and by an LED times an LED, 4194304 to what closes the cones
 constexpr int32_t NEAR_ = 2662;  // K4 has the lamps nearer or further off by as much as this, 4096 to where they open
 constexpr int32_t AIM = 10240;  // what stays where it is when they come nearer
-constexpr int32_t DRIVE[2] = {18931, -1262}, TIE[2] = {11359, 6310}, DRAG = 253;  // what turns the two magnets, how hard they turn each other, and how much of it is lost, 65536 to all
-constexpr int32_t FLICK[2] = {37580964, 112};  // how quickly a tap would turn the one that is not driven if it came at once, 4294967296 to a turn in a step, and how much of the push goes into it in a step and of the turning is lost, 1024 to all
+constexpr int32_t DRIVE[2] = {18931, -1262}, TIE[2] = {8300, 6310}, DRAG = 253;  // what turns the two magnets, how hard they turn each other, and how much of it is lost, 65536 to all
+constexpr int32_t FLICK[2] = {32883343, 112};  // how quickly a tap would turn the one that is not driven if it came at once, 4294967296 to a turn in a step, and how much of the push goes into it in a step and of the turning is lost, 1024 to all
 constexpr int32_t AGREE = 58;  // how nearly all the mirrors lean one way with K3 up, 64 to every one
 // the two lamps, 65536 from one to the next of its kind: where each hangs, how broad it is and how far its light falls off with K2 down, in the middle and up
 constexpr int32_t LAMP[2][7] = {{18022, 0, 3300, 2458, 12288, 12288, 4915}, {-13517, 0, 2300, 1229, 8602, 9830, 4915}};
@@ -138,8 +138,11 @@ void update(float dt, const InputFrame& input) {
   }
   on_ = 1;
   if (moved) tune();
-  if (aside) for (int32_t i = 0; i < 1024; i++) side_[i] = (511 - i) * k_[2] * AGREE;  // every mirror goes the shorter way round to where they all agree
-  if (input.btnPressed[3] && rest_ > 350) rest_ = 0, push_ = FLICK[0];
+  if (aside) for (int32_t i = 0, k = wide(k_[2], 114688 - ((3 * k_[2]) >> 2), 16); i < 1024; i++) side_[i] = (511 - i) * k * AGREE;  // every mirror goes the shorter way round to where they all agree
+  if (input.btnPressed[3] && rest_ > 350) {  // the way it is going, and less far the more lamps there are
+    const int32_t far = wide(FLICK[0], least(4096, 16777216 / (4096 + (((k_[3] >> 4) * NEAR_) >> 12))), 12);
+    rest_ = 0, push_ = v_[1] < 0 ? -far : far;
+  }
   for (left_ += t; left_ >= STEP; left_ -= STEP) step();
 }
 
@@ -149,7 +152,7 @@ void draw() {
   const int32_t ca = sine(ta + 16384), sa = sine(ta), cb = sine(tb + 16384), sb = sine(tb);
   const int32_t f0 = wide(TILT[0], by, 12), f1 = wide(TILT[1], by, 12), f2 = wide(TILT[2], by, 12), amp = wide(LEAN, by, 12), aim = AIM - ((AIM * by) >> 12);
   const int32_t fx = wide(f1, ca, 14), fy = wide(f1, sa, 14), fd = wide(f2, cb, 14), fm = wide(f2, sb, 13), mid = wide(f0, cb, 14);
-  const int32_t hold = (HOLD[0] + ((HOLD[1] * (k_[0] >> 4)) >> 12)) * 1024, hx = wide(PULL[0], cb, 14), hy = wide(PULL[0], sb, 14), hd = wide(PULL[1], ca, 14), hm = wide(PULL[1], sa, 13);
+  const int32_t hold = (HOLD[0] + ((HOLD[k_[0] < 0 ? 1 : 2] * (k_[0] >> 4)) >> 12)) * 1024, hx = wide(PULL[0], cb, 14), hy = wide(PULL[0], sb, 14), hd = wide(PULL[1], ca, 14), hm = wide(PULL[1], sa, 13);
   const uint32_t walk = (uint32_t)walk_ + (uint32_t)((WALK * left_) >> 3) - (uint32_t)(hold >> 12) * SWEEP;
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   PFCanvas::clear();

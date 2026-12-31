@@ -27,13 +27,13 @@ const WALK = 7400000; // how much further round they all go in a step
 const SWEEP = 4194304; // and how much further round again the field takes them, once round where it is as strong as closes the cones
 const LEAN = 27648; // how far a mirror leans where there is no field, 65536 from one lamp to the next of its kind
 const TILT = [6920602, 235930, 1376]; // how far the field leans the whole sheet, in the middle, by an LED, and by an LED times an LED
-const HOLD = [2950, 2870]; // how strong the field is in the middle, 4096 to what closes the cones, and how much K1 adds
+const HOLD = [2950, 2050, 2560]; // how strong the field is in the middle, 4096 to what closes the cones, and how much K1 takes away and adds
 const PULL = [26214, 275]; // how much stronger it is by an LED and by an LED times an LED, 4194304 to what closes the cones
 const NEAR = 2662; // K4 has the lamps nearer or further off by as much as this, 4096 to where they open
 const AIM = 10240; // what stays where it is when they come nearer
 const AGREE = 58; // how nearly all the mirrors lean one way with K3 up, 64 to every one
-const DRIVE = [18931, -1262], TIE = [11359, 6310], DRAG = 253; // what turns the two magnets, how hard they turn each other, and how much of it is lost, 65536 to all
-const FLICK = [37580964, 112]; // how quickly a tap would turn the one that is not driven if it came at once, 4294967296 to a turn in a step, and how much of the push goes into it in a step and of the turning is lost, 1024 to all
+const DRIVE = [18931, -1262], TIE = [8300, 6310], DRAG = 253; // what turns the two magnets, how hard they turn each other, and how much of it is lost, 65536 to all
+const FLICK = [32883343, 112]; // how quickly a tap would turn the one that is not driven if it came at once, 4294967296 to a turn in a step, and how much of the push goes into it in a step and of the turning is lost, 1024 to all
 // the two lamps, 65536 from one to the next of its kind: where each hangs, how broad it is and how far its light falls off with K2 down, in the middle and up
 const LAMP = [[18022, 0, 3300, 2458, 12288, 12288, 4915], [-13517, 0, 2300, 1229, 8602, 9830, 4915]];
 const INK = [[[0, 4, 4, 7], [90, 88, 80, 71], [170, 200, 187, 167], [256, 255, 250, 238]], [[0, 4, 4, 7], [90, 15, 25, 64], [200, 40, 66, 170], [256, 40, 66, 170]]];
@@ -98,8 +98,11 @@ export function update(dt, input, params) {
   }
   s.on = 1;
   if (moved) tune(s);
-  if (aside) for (let i = 0; i < 1024; i++) s.side[i] = (511 - i) * s.k[2] * AGREE; // every mirror goes the shorter way round to where they all agree
-  if (input && input.btnPressed && input.btnPressed[3] && s.rest > 350) s.rest = 0, s.push = FLICK[0];
+  if (aside) for (let i = 0, k = wide(s.k[2], 114688 - ((3 * s.k[2]) >> 2), 16); i < 1024; i++) s.side[i] = (511 - i) * k * AGREE; // every mirror goes the shorter way round to where they all agree
+  if (input && input.btnPressed && input.btnPressed[3] && s.rest > 350) { // the way it is going, and less far the more lamps there are
+    const far = wide(FLICK[0], min(4096, div(16777216, 4096 + (((s.k[3] >> 4) * NEAR) >> 12))), 12);
+    s.rest = 0, s.push = s.v[1] < 0 ? -far : far;
+  }
   for (s.left += t; s.left >= STEP; s.left -= STEP) step(s);
 }
 
@@ -109,7 +112,7 @@ export function draw(display, params) {
   const ca = sine((ta + 16384) & 65535), sa = sine(ta), cb = sine((tb + 16384) & 65535), sb = sine(tb);
   const [f0, f1, f2] = TILT.map((v) => wide(v, by, 12)), amp = wide(LEAN, by, 12), aim = AIM - ((AIM * by) >> 12);
   const fx = wide(f1, ca, 14), fy = wide(f1, sa, 14), fd = wide(f2, cb, 14), fm = wide(f2, sb, 13);
-  const hold = (HOLD[0] + ((HOLD[1] * (s.k[0] >> 4)) >> 12)) * 1024, hx = wide(PULL[0], cb, 14), hy = wide(PULL[0], sb, 14), hd = wide(PULL[1], ca, 14), hm = wide(PULL[1], sa, 13);
+  const hold = (HOLD[0] + ((HOLD[s.k[0] < 0 ? 1 : 2] * (s.k[0] >> 4)) >> 12)) * 1024, hx = wide(PULL[0], cb, 14), hy = wide(PULL[0], sb, 14), hd = wide(PULL[1], ca, 14), hm = wide(PULL[1], sa, 13);
   const [stepX, stepY] = NEXT, { side } = s;
   const mid = wide(f0, cb, 14), walk = (go - Math.imul(hold >> 12, SWEEP)) | 0;
   for (let y = 0; y < H; y++) {
