@@ -7,10 +7,10 @@
 //          sides and out at the two ends. The pieces the sheet is made of are
 //          drawn long and lit up as they are, two of them always side by
 //          side. When a pair has had enough, the cut between them swings round
-//          a quarter turn. It burns nearly white while it swings and lights both of
-//          them. Then the two that lay one on the other stand next to each
-//          other, as short as they were. No piece is ever cut or grows or
-//          shrinks. They only change places.
+//          a quarter turn. It burns nearly white while it swings and lights
+//          both of them. Then the two that lay one on the other stand next to
+//          each other, as short as they were. No piece is ever cut or grows
+//          or shrinks. They only change places.
 //          (Superplastic flow, the way some fine-grained metals can be drawn to ten times
 //          their length: the grains change neighbours and do not stretch. Ashby
 //          and Verrall drew it in 1973 with four grains. From memory)
@@ -36,7 +36,7 @@ const mag = (v) => (v < 0 ? -v : v);
 const div = (a, b) => Math.trunc(a / b);
 const mix = (h, v) => { h = Math.imul(h ^ v, 2654435761), h ^= h >>> 15, h = Math.imul(h, 1274126177); return (h ^ (h >>> 13)) >>> 0; };
 const LOW = [-1, 0, 0, 0.06], TOP = [1, 4, 1, 1]; // where the four knobs end
-const GLIDE = [64, 41, 41, 41]; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, a little longer for K1, 1024 to a second
+const GLIDE = [64, 64, 41, 41]; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, a little longer for K1 and K2, which haul the whole sheet, 1024 to a second
 const N = 40, DEEP = 24, MOST = 150; // how many strips either side of the still spot, how many sharings back and ahead they are worked out from, and how many pairs there is room for in a frame
 const STILL = [27, 50], ASIDE = [[-4, -20], [20, 42]], PULL = [1670, 3740]; // the spot that stands still with the knobs at the opening, how far K2 up and K3 up take it from there, and the way out from it, 4096 to one
 const SIZE = [40, 30], GROW = [3400, 7400]; // how long along the pull and across it the piece on the still spot is when its turn begins, LEDs, with the knobs at the opening. And what K2 down and K2 up make of that, 4096 to the same
@@ -181,8 +181,8 @@ export function update(dt, input, params) {
   if (moved) tune(s);
   if (!s.on) s.e = s.hold + (s.l << 2);
   s.on = 1;
-  if (input && input.btnPressed && input.btnPressed[2] && s.rest > 700) s.rest = 0;
-  s.push = (((TUG >> 12) * (8192 - s.thin)) >> 13) * soft(s.rest < 210 ? div(s.rest * 4096, 210) : max(0, div((700 - s.rest) * 4096, 490))); // a tap draws it long in a few frames, and it goes back within the second
+  if (input && input.btnPressed && input.btnPressed[2] && s.rest > 600) s.rest = 0;
+  s.push = (((TUG >> 12) * (8192 - s.thin)) >> 13) * soft(s.rest < 210 ? div(s.rest * 4096, 210) : max(0, div((600 - s.rest) * 4096, 390))); // a tap draws it long in a few frames, and it goes back within the second
   s.e += (((RATE[0] + ((RATE[1] * ((s.tau * (4096 - s.tau)) >> 10)) >> 12)) * s.ease) >> 12) * t; // the sheet gives most while the pairs are turning
   for (let g = 0; g < 9 && s.e - s.hold >= s.l << 4; g++) ahead(s);
   s.tau = clip(div(((s.e - s.hold) >> 4) * 4096, s.l), 0, 4096);
@@ -237,7 +237,7 @@ function pairUp(s, i, j) { // the pair in strip i whose first is 2j across, and 
   const half = at0 + (TURNS >> 1), burn = soft(t < half ? div(t * 4096, half) : div((4096 - t) * 4096, 4096 - half)), reach = 4096 + div((mag(ea) + mag(eb)) * 4096, s.sn), round = (min(w, h) * s.sn) >> 13;
   for (let n = 0; n < 2; n++) {
     const p = s.kind[i * 2 * N + clip(q + n, 0, 2 * N - 1)], own = 161 + (mix(p, 9) & 95), deep = mag(((ea * (n ? w - cx : cx) + eb * (n ? h : 0)) >> 12) + ec), slim = min(round, div(deep * 4096, reach)); // the widest circle that goes in it
-    const warm = (heat * own) >> 8, all = ((warm + (((255 - warm) * s.thin) >> 13)) * max(256 - (min(4096, s.thin * 8) >> 4), clip((slim - 7 - ((38 * s.thin) >> 12)) * 6, 0, 256))) >> 8, dark = p < DARK ? 4096 - s.thin : 0; // what is thinner than an LED goes out once there is dark round it
+    const warm = (heat * own) >> 8, all = ((((warm + (((255 - warm) * s.thin) >> 13)) * max(256 - (min(4096, s.thin * 8) >> 4), clip((slim - 7 - ((38 * s.thin) >> 12)) * 6, 0, 256))) >> 8) * (8192 - ((burn * s.thin) >> 12))) >> 13, dark = p < DARK ? 4096 - s.thin : 0; // what is thinner than an LED goes out once there is dark round it, and there a stroke is half as bright in the middle of its turn
     const base = (((34 + ((142 * s.thin) >> 12)) * (4096 - dark) + 4 * dark) >> 12), more = (((162 - ((124 * s.thin) >> 12)) * (4096 - dark) + 18 * dark) >> 12);
     c.lo[n] = lo[n], c.span[n] = max(16, hi[n] - lo[n]), c.from[n] = (base * all) >> 8, c.rise[n] = div(more * all * 256, c.span[n]);
     c.ink[n] = p >= HOT ? 256 : 0, c.flare[n] = (((((FLARE * burn) >> 12) * all) >> 8) * (4096 - ((s.thin * 3) >> 2))) >> 12;

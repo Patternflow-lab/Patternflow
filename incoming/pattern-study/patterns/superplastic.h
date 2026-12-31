@@ -35,7 +35,7 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W = FRAME_W, H = FRAME_H;
 constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, 0.06f}, TOP_[4] = {1.0f, 4.0f, 1.0f, 1.0f};  // where the four knobs end
-constexpr int32_t GLIDE[4] = {64, 41, 41, 41};  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, a little longer for K1, 1024 to a second
+constexpr int32_t GLIDE[4] = {64, 64, 41, 41};  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, a little longer for K1 and K2, which haul the whole sheet, 1024 to a second
 constexpr int32_t N = 40, DEEP = 24, MOST = 150;  // how many strips either side of the still spot, how many sharings back and ahead they are worked out from, and how many pairs there is room for in a frame
 constexpr int32_t STILL[2] = {27, 50}, ASIDE[2][2] = {{-4, -20}, {20, 42}}, PULL[2] = {1670, 3740};  // the spot that stands still with the knobs at the opening, how far K2 up and K3 up take it from there, and the way out from it, 4096 to one
 constexpr int32_t SIZE[2] = {40, 30}, GROW[2] = {3400, 7400};  // how long along the pull and across it the piece on the still spot is when its turn begins, LEDs, with the knobs at the opening. And what K2 down and K2 up make of that, 4096 to the same
@@ -231,8 +231,8 @@ void update(float dt, const InputFrame& input) {
   if (moved) tune();
   if (!on_) e_ = hold_ + l_ * 4;
   on_ = 1;
-  if (input.btnPressed[2] && rest_ > 700) rest_ = 0;
-  push_ = (((TUG >> 12) * (8192 - thin_)) >> 13) * soft(rest_ < 210 ? rest_ * 4096 / 210 : most(0, (700 - rest_) * 4096 / 490));  // a tap draws it long in a few frames, and it goes back within the second
+  if (input.btnPressed[2] && rest_ > 600) rest_ = 0;
+  push_ = (((TUG >> 12) * (8192 - thin_)) >> 13) * soft(rest_ < 210 ? rest_ * 4096 / 210 : most(0, (600 - rest_) * 4096 / 390));  // a tap draws it long in a few frames, and it goes back within the second
   e_ += (((RATE[0] + ((RATE[1] * ((tau_ * (4096 - tau_)) >> 10)) >> 12)) * ease_) >> 12) * t;  // the sheet gives most while the pairs are turning
   for (int32_t g = 0; g < 9 && e_ - hold_ >= l_ * 16; g++) ahead();
   tau_ = clip(((e_ - hold_) >> 4) * 4096 / l_, 0, 4096);
@@ -298,7 +298,7 @@ static const Pair& pairUp(int32_t i, int32_t j) {  // the pair in strip i whose 
   const int32_t halfway = at0 + (TURNS >> 1), burn = soft(t < halfway ? t * 4096 / halfway : (4096 - t) * 4096 / (4096 - halfway)), reach = 4096 + (mag(ea) + mag(eb)) * 4096 / sn_, round = (least(w, h) * sn_) >> 13;
   for (int32_t n = 0; n < 2; n++) {
     const int32_t p = kind_[i * 2 * N + clip(q + n, 0, 2 * N - 1)], own = 161 + (int32_t)(mix((uint32_t)p, 9u) & 95u), deep = mag(((ea * (n ? w - cx : cx) + eb * (n ? h : 0)) >> 12) + ec), slim = least(round, deep * 4096 / reach);  // the widest circle that goes in it
-    const int32_t warm = (heat * own) >> 8, all = ((warm + (((255 - warm) * thin_) >> 13)) * most(256 - (least(4096, thin_ * 8) >> 4), clip((slim - 7 - ((38 * thin_) >> 12)) * 6, 0, 256))) >> 8, dark = p < DARK ? 4096 - thin_ : 0;  // what is thinner than an LED goes out once there is dark round it
+    const int32_t warm = (heat * own) >> 8, all = ((((warm + (((255 - warm) * thin_) >> 13)) * most(256 - (least(4096, thin_ * 8) >> 4), clip((slim - 7 - ((38 * thin_) >> 12)) * 6, 0, 256))) >> 8) * (8192 - ((burn * thin_) >> 12))) >> 13, dark = p < DARK ? 4096 - thin_ : 0;  // what is thinner than an LED goes out once there is dark round it, and there a stroke is half as bright in the middle of its turn
     const int32_t base = (((34 + ((142 * thin_) >> 12)) * (4096 - dark) + 4 * dark) >> 12), more = (((162 - ((124 * thin_) >> 12)) * (4096 - dark) + 18 * dark) >> 12);
     c.lo[n] = lo[n], c.span[n] = most(16, hi[n] - lo[n]), c.from[n] = (int16_t)((base * all) >> 8), c.rise[n] = more * all * 256 / c.span[n];
     c.ink[n] = p >= HOT ? 256 : 0, c.flare[n] = (int16_t)(((((FLARE * burn) >> 12) * all >> 8) * (4096 - ((thin_ * 3) >> 2))) >> 12);
