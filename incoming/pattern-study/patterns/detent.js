@@ -47,10 +47,10 @@ const AIM = 900000; // which way a square in the middle of the panel faces when 
 const INK = [[40, 6, 16], [110, 14, 24], [246, 116, 40], [255, 240, 208]];
 const AX = 3547, AY = 2048; // the rows of squares lie aslant, so far down for so far across, 4096 to one
 const COLS = 10, ROWS = 12; // the squares that reach the panel, 16 LEDs from one to the next
-const MARK = 1180000, SINK = 1460; // how much further round K2 turns the light on the line, 4194304 to a turn, and how much of a sunk square K3 takes away, 2048 to all
+const MARK = 1240000, SINK = 1460; // how much further round K2 turns the light on the line, 4194304 to a turn, and how much of a sunk square K3 takes away, 2048 to all
 const FAN = 1099020, PIVOT = 7; // how much further round K4 stands each row, and the row that stays
 const CRACK = [2048, 180], THREAD = 1536; // how far K1 and K3 crack the sheet open in their first three clicks, 16384 and 2048 to a whole square, and how broad K1 leaves it
-const SWING = [3300000, 4194304], ROLL = 1536; // how far the light swings on a square as K1 tips it on its edge and as K3 sinks it, 4194304 to a turn, and how far the line of K2 rolls across it, 1024 to a square
+const SWING = [3300000, 4194304], ROLL = 768, BROAD = 180; // how far the light swings on a square as K1 tips it on its edge and as K3 sinks it, 4194304 to a turn, and how far the line of K2 rolls across it and half of how broad it gets, 512 to a square
 const FIRST = 81920; // how much K4 does at first, 65536 to its share
 
 export function setup(params) {
@@ -145,8 +145,8 @@ export function draw(display, params) {
   const slit = (min(4096, k[0]) * CRACK[0]) >> 12, hair = (min(4096, k[2]) * CRACK[1]) >> 12, up = (k[1] - 131072) >> 4, fan = k[3] - 3932;
   const thin = 16384 - slit - wide(k[0], 16384 - CRACK[0] - THREAD, 16), sink = wide(k[2], SINK, 16), aside = wide(wide(fan, FIRST - wide(FIRST - 65536, fan, 16), 16), FAN, 16);
   const tip = wide(k[0], SWING[0], 16), dip = wide(k[2], SWING[1], 16);
-  const broad = (up * (8192 + (up >> 1))) >> 14, full = 4096 + ((((up * up) >> 14) * 2500) >> 14), deep = wide(min(16384, up * 16), MARK, 14) >> 7;
-  for (let i = 0; i < 512; i++) mark[i] = broad && (min(4096, (div(max(0, ((16384 + s.sine[(i * 2 + 768 + ((up * ROLL) >> 14)) & 1023]) >> 1) - 16384 + broad) * 4096, broad) * full) >> 12) * deep) >> 5; // a line along every square, how broad it is and how far it has rolled in from the edge
+  const half = (up * BROAD) >> 14, soft = 16 + (half >> 2), slope = div(65536, 2 * soft), roll = (up * ROLL) >> 14, deep = wide(min(16384, up * 16), MARK, 14) >> 7;
+  for (let i = 0; i < 512; i++) mark[i] = (clip(((half + soft - mag(((i + roll) & 511) - 256)) * slope) >> 4, 0, 4096) * deep) >> 5; // a line along every square, how broad it is and how far it has rolled in from the edge
   const lx = (LAMP[0] * s.sine[s.clock >> 6]) >> 14, ly = LAMP[1], lm = (LAMP[2] * s.sine[(s.clock * 3 >> 7) & 1023]) >> 14;
   for (const z of square) {
     const x = z.x + 8192, y = z.y + 16384, o = place(s, x - 1024, y - 1024); // a square goes by what is under all of it, read at four places
