@@ -9,10 +9,10 @@
 // Round:   809
 // ===============================
 // @matrix 64x128
-// @knobs Rake=0..1, Hold=0..4, Reach=0..1, Seams=0.06..1
+// @knobs Tilt=0..1, Hold=0..4, Reach=0..1, Seams=0.06..1
 // Buttons: K2 tap knocks a ring of it loose
 //
-// Knob 1: Rake.
+// Knob 1: Tilt.
 // Knob 2: Hold.
 // Knob 3: Reach.
 // Knob 4: Seams.
@@ -34,7 +34,9 @@ const PACE = 1223, GRIP = 180, EVEN = 19, HOME = 65; // how far the seams go in 
 const COUNT = [1229, 3277], HOLD = [34078, 15073, 4260]; // how many seams there are down the panel, 1024 to one, and half of how much of the way between two of them is loose with K2 down, where it opens and up, 65536 to all
 const BEND = [2304, 11264], NODES = 8; // how far a seam reaches up and down, 256 to an LED, with K3 down and how much further up there
 const KNOCKS = 4, RING = 10, SPAN = [192, 80]; // how fast a ring goes out, how wide it is and how wide its edge, 16 to an LED
-const COLD = [[26, 8, 40], [120, 70, 120], [235, 175, 180], [255, 246, 236]], HOT = [[0, 0, 0], [0, 10, 90], [20, 60, 255], [90, 130, 255]];
+const COLD = [[26, 8, 40], [120, 70, 120], [235, 175, 180], [255, 246, 236]], HOT = [[0, 0, 0], [0, 14, 100], [24, 60, 255], [150, 200, 255]];
+const TILT = 2867; // how far the sheet leans back, 4096 to lying flat
+const CREST = [180, 60, 110]; // how much light a crest takes from how high it is and from how it slopes, and how much of it stays dark
 const LAMP = [845, 1306]; // which way the light falls, 1024 to one
 
 export function setup(params) {
@@ -44,10 +46,11 @@ export function setup(params) {
     a: new Uint8Array(W * H), b: new Uint8Array(W * H), d: new Int32Array(NN), was: new Int32Array(NN),
     seam: new Int32Array(NN), edge: new Int32Array(NN), far: [new Int32Array(NN), new Int32Array(NN)], loose: new Int32Array(NN),
     ring: [], next: 0, sway: [], bend: new Int32Array(NODES), beat: [0, 0], live: 0,
-    push: [new Int16Array(256), new Int16Array(256)], soft: new Int16Array(1024), cold: new Uint32Array(513), hot: new Uint32Array(513), lie: new Int32Array(512),
+    push: [new Int16Array(256), new Int16Array(256)], soft: new Int16Array(1024), cold: new Uint32Array(513), hot: new Uint32Array(513), lie: new Int32Array(512), row: [new Uint32Array(W), new Uint32Array(W)],
   };
   for (let i = 0; i < 256; i++) for (let j = 0; j < 2; j++) s.push[j][i] = (sine(i * 256) * PUSH[j]) >> 14;
   for (let i = 0; i < 1024; i++) { const l = (i - 512) * 16, q = root(1048576 + l * l, 1024 + mag(l)); s.soft[i] = div(l * 1024, q); } // a slope, 1024 to one, and how much light it takes, short of 1024
+  for (let i = 0; i < 512; i++) s.lie[i] = (s.soft[(i >> 1) + 384] * 164) >> 10;
   for (let i = 0; i <= 512; i++) s.cold[i] = tone(COLD, i), s.hot[i] = tone(HOT, i);
   for (let i = 0; i < NODES; i++) s.sway.push([deal(s, 65536), 1420 + deal(s, 1700), deal(s, 65536), 620 + deal(s, 560)]);
   for (let i = 0; i < KNOCKS; i++) s.ring.push({ r: 99999, d: new Int32Array(NN) });
@@ -177,19 +180,28 @@ export function update(dt, input, params) {
   map(s, n), move(s, n);
 }
 
+const lay = (c, h, f) => (((c & 1023) * (256 - f) + (h & 1023) * f) >> 8) + ((((c >> 10) & 1023) * (256 - f) + ((h >> 10) & 1023) * f) >> 8) * 1024 + (((c >> 20) * (256 - f) + (h >> 20) * f) >> 8) * 1048576;
+
+function shade(s, y, out) { // a row of the sheet: how the light falls on what is held, and the crests of what is not
+  const { u, m, age, cold, hot, soft, lie } = s, up = y ? -W : 0, down = y < H - 1 ? W : 0;
+  for (let x = 0, q = y * W; x < W; x++, q++) {
+    const f = m[q], g = age[q], l = ((u[x < W - 1 ? q + 1 : q] - u[x ? q - 1 : q]) * LAMP[0] - (u[q + down] - u[q + up]) * LAMP[1]) >> 15;
+    const h = f ? hot[clip(((soft[clip((u[q] >> 7) + 512, 0, 1023)] * CREST[0] + soft[clip((l >> 1) + 512, 0, 1023)] * CREST[1]) >> 8) - CREST[2], 0, 512)] : 0;
+    out[x] = f === 256 ? h : lay(cold[clip(102 + ((((g * g) >> 8) * 282) >> 8) + lie[clip(l + 256, 0, 511)], 0, 512)], h, f);
+  }
+}
+
 export function draw(display, params) {
-  const s = params.st, { u, m, age, cold, hot, soft, lie } = s, low = s.k[0] >> 4; // 4096 with the light all the way down
-  const gain = 4096 + ((low * 6827) >> 12), swing = 164 + ((low * 660) >> 12), base = 102 - ((low * 462) >> 12), glow = 282 - ((low * 282) >> 12), dim = 260 + ((low * 420) >> 12);
-  for (let i = 0; i < 512; i++) lie[i] = (soft[clip((((i - 256) * gain) >> 13) + 512, 0, 1023)] * swing) >> 10; // a slope, and what the light makes of it
-  for (let y = 0, q = 0; y < H; y++) for (let x = 0; x < W; x++, q++) {
-    const over = (u[x < W - 1 ? q + 1 : q] - u[x ? q - 1 : q]) * LAMP[0], down = (u[y < H - 1 ? q + W : q] - u[y ? q - W : q]) * LAMP[1];
-    const l = clip(((over - down) >> 15) + 256, 0, 511), f = m[q], g = age[q];
-    let c = 0;
-    if (f < 256) c = cold[clip(base + ((((g * g) >> 8) * glow) >> 8) + lie[l], 0, 512)];
-    if (f) {
-      const h = hot[clip(((soft[clip((u[q] >> 7) + 512, 0, 1023)] * 400) >> 8) - dim, 0, 512)];
-      c = f === 256 ? h : (((c & 1023) * (256 - f) + (h & 1023) * f) >> 8) + ((((c >> 10) & 1023) * (256 - f) + ((h >> 10) & 1023) * f) >> 8) * 1024 + (((c >> 20) * (256 - f) + (h >> 20) * f) >> 8) * 1048576;
+  const s = params.st, row = s.row, rest = 65536 - s.k[0], q = wide(65536 - wide(rest, rest, 16), TILT, 16), near = 4096 - q;
+  const have = [-1, -1];
+  for (let y = 0; y < H; y++) {
+    const t = 127 - y, size = div(near * 520192, 520192 - t * q), at = 520192 - t * size, j = at >> 12, w = (at >> 4) & 255; // which row of the sheet is seen there, and how much of an LED of it an LED shows, 4096 to one
+    for (let i = 0; i < 2; i++) { const z = min(H - 1, j + i); if (have[z & 1] !== z) shade(s, z, row[z & 1]), have[z & 1] = z; }
+    const one = row[j & 1], two = row[min(H - 1, j + 1) & 1];
+    for (let x = 0, p = 129024 - ((63 * size) >> 1); x < W; x++, p += size) {
+      const i = p >> 12, f = (p >> 4) & 255, n = min(W - 1, i + 1);
+      const a = f ? lay(one[i], one[n], f) : one[i], c = w ? lay(a, f ? lay(two[i], two[n], f) : two[i], w) : a;
+      display.setPixel(x, y, c & 1023, (c >> 10) & 1023, c >>> 20);
     }
-    display.setPixel(x, y, c & 1023, (c >> 10) & 1023, c >>> 20);
   }
 }
