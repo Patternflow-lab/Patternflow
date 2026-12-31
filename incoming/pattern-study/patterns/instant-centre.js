@@ -49,13 +49,13 @@ const PUSH = 8000, LAST = 38, LAG = 9; // how hard a knock is, how many steps it
 const DRAG = [44, 86]; // how much slower they go for every plate past the fourth and with the slots open, 256 to not at all
 const DIP = 52; // how fast an edge draws back when it begins to bend, LEDs. It gets a seventh of that far and comes back as it closes
 const GAP = 896; // from one slot to the next, 16 to an LED
-const TORN = 5300; // from here on the slots go through from end to end
+const TORN = 2400, RIP = 85; // how far from the middle of a plate a slot goes when it is through from end to end, 16 to an LED, and how fast it sets out. A tear runs by itself and the farther it is the faster
 const ALONG = 28; // how much of a slide along the edge counts, 256 to all of one across it
 const INK = [[[0, 0, 0], [40, 8, 96], [130, 60, 230], [236, 220, 255]], [[0, 0, 0], [96, 16, 0], [250, 120, 16], [255, 242, 200]]];
 
 export function setup(params) {
   const s = params.st = {
-    k: new Int32Array(4), at: new Int32Array(2), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, left: 0, hit: 999, way: 0, hard: 0, many: 4, pace: 256,
+    k: new Int32Array(4), at: new Int32Array(2), rip: 0, on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, left: 0, hit: 999, way: 0, hard: 0, many: 4, pace: 256,
     x: new Int32Array(N), y: new Int32Array(N), q: new Int32Array(N), vx: new Int32Array(N), vy: new Int32Array(N), w: new Int32Array(N),
     fx: new Int32Array(N), fy: new Int32Array(N), fq: new Int32Array(N),
     tone: [new Uint32Array(1024), new Uint32Array(1024)], rim: new Int32Array(2048), row: Array.from({ length: N }, () => new Int16Array(W).fill(2047)), key: new Int32Array(W),
@@ -129,6 +129,8 @@ export function update(dt, input, params) {
     const d = s.k[i] - s.at[i];
     if (d) s.at[i] = !s.on || mag(d) < 128 ? s.k[i] : s.at[i] + div(d * t, t + WEIGHT);
   }
+  const open = Math.floor(clip(v[3] ?? 0.06, LOW[3], TOP[3]) * 65536 + 0.5) > 3932, run = ((RIP + (s.rip >> 3) + ((s.k[3] - 3932) >> 7)) * t) >> 5;
+  s.rip = !s.on ? (open ? TORN : 0) : open ? min(TORN, s.rip + run) : max(0, s.rip - run);
   s.on = 1;
   if (input && input.btnPressed && input.btnPressed[0]) s.hard = (PUSH * min(256, s.hit * 2)) >> 8, s.hit = 0, s.way ^= 1; // one that comes within a second of the last is softer
   const n = plates(s.at[1]), pace = s.pace = 256 - ((max(0, n - 16384) * DRAG[0]) >> 12) - ((min(16384, s.k[3] - 3932) * DRAG[1]) >> 14); // the more of them there are and the more is cut away, the harder they rub
@@ -185,9 +187,9 @@ function edge(s, x) { // an LED that an edge goes through. It has a share of wha
 const torn = (past, slot) => max(past, past >> 2, -slot); // how far off a slot is that has torn so far. Before its tip it is as wide as it will be, and it runs to a point
 
 export function draw(display, params) {
-  const s = params.st, { k, row, plate, key } = s, n = plates(s.at[1]);
+  const s = params.st, { k, row, plate, key, rip } = s, n = plates(s.at[1]);
   const flat = 65536 - k[2], bend = ((65536 - wide(flat, flat, 16)) * 3300) >> 16, cut = k[3] - 3932; // half of how sharply the edges are bent
-  const slot = ((cut * 262) >> 16) + min(9, cut >> 7), tip = (cut >> 1) - 240; // half of how wide the slots are, and how far from the middle of a plate they have torn, 16 to an LED
+  const slot = ((cut * 262) >> 16) + min(9, cut >> 7), tip = rip - 64; // half of how wide the slots are, and how far from the middle of a plate they have torn, 16 to an LED
   s.many = min(N, (n + 4095) >> 12);
   lie(s, n);
   const put = (x, y, v) => display.setPixel(x, y, v & 255, (v >> 8) & 255, (v >> 16) & 255);
@@ -203,7 +205,7 @@ export function draw(display, params) {
       if (bend) e -= wide((u >> 4) * (u >> 4) + (v >> 4) * (v >> 4), bend, 8), d -= bend + ((u * bend) >> 7);
       for (let x = 0; x < W; x++, a += da, e += d, d -= 2 * bend) {
         let near = e >> 14;
-        if (cut) near = min(near, mag(((a >> 14) + z.far) % GAP - GAP / 2) + (cut < TORN ? torn(mag((b - z.s * 64 * x) >> 14) - tip, slot) : -slot));
+        if (rip) near = min(near, mag(((a >> 14) + z.far) % GAP - GAP / 2) + (rip < TORN ? torn(mag((b - z.s * 64 * x) >> 14) - tip, slot) : -slot));
         if (near > -8) line[x] = min(near, 2047), key[x] |= near < 8 ? 257 << i : 1 << i;
       }
     }
