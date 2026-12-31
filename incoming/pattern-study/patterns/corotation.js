@@ -18,12 +18,12 @@
 // Round:   803
 // ===============================
 // @matrix 64x128
-// @knobs Wind=-1..1, Heft=0..4, Crowd=0..1, Sparse=0.06..1
+// @knobs Stray=-1..1, Heft=0..4, Split=0..1, Sparse=0.06..1
 // Buttons: K2 tap pushes the two sheets apart at one spot, and the push runs off along the gap both ways
 //
-// Knob 1: Wind. How often a strand swings on its way. Down here once, in one wide bend that all but closes the gap, up there so often and so tightly that the crests stand in a narrow fan
+// Knob 1: Stray. How far the strands go each their own way. Down here they swing in step and each sheet heaves from side to side as one, up there no two keep time and they cross in a fan
 // Knob 2: Heft. How heavy the unseen thing is. At nothing there is no gap and the two sheets run edge to edge, up there it holds them wide apart and throws them far
-// Knob 3: Crowd. How close behind one another such things come. Down here one is on the panel at a time, up there they come in a row and both edges are teeth
+// Knob 3: Split. How many gaps there are. Down here there is the one, up there each sheet has come apart into four and every one of them waves by itself
 // Knob 4: Sparse. How little of the light there is. Down here both sheets glow from end to end, up there it has drawn together into a few long tongues with nothing between them
 //
 const W = 64, H = 128;
@@ -32,18 +32,21 @@ const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mag = (v) => (v < 0 ? -v : v);
 const div = (a, b) => Math.trunc(a / b);
 const LOW = [-1, 0, 0, 0.06], TOP = [1, 4, 1, 1]; // where the four knobs end
-const N = 141, APART = 128; // how many strands a sheet is laid out with, and how far apart they lie, 256 to an LED. The light lies between one and the next
-const WIDE = [7, 9]; // how many strands a patch is wide, and how many more it may be
-const GRAINS = 1024; // how many grains there are to a strand before it starts over
+const N = 54, FINE = 20; // how many strands a sheet is laid out with, and how many of them lie an LED apart. The rest lie two apart. The light lies between one and the next
+const CUT = [[0, 8, 19, 28, N], [0, 12, 22, 31, N]]; // at which strands a sheet comes apart
+const SHIFT = [0, 74, 31, 118], ROOM = [1000, 700]; // how many LEDs further on the unseen thing in each of those gaps is, and how wide they get, 256 to an LED, and how much more with K2 up
+const WIDE = [3, 8]; // how many strands a patch is wide at the least, and how many more it may be
+const SHADE = 160; // how much darker a patch is on the side away from the gap, 256 to all of it
+const GRAINS = 1024; // how many patches there are to a strand before it starts over
 const TURN = 160, WAVE = 2048; // a swing is so many entries of the table, and it holds so many
-const RATE = 96; // how many grains go by in a thousandth of a second, 65536 to one. The same everywhere, for where the sheet is faster the grains are longer
-const LONG = 180, STILL = 6; // how long a grain is, 256 to an LED for each LED it is away from the gap, and how many LEDs are added to that
-const BREATH = 11, DEEP = 90; // how fast the pull comes and goes, 65536 to a turn in a thousandth of a second, and how much of it, 256 to all
+const RATE = 78; // how many patches go by in a thousandth of a second, 65536 to one. The same everywhere, for where the sheet is faster they are longer
+const LONG = 170, STILL = 15; // how long a patch is, 256 to an LED for each LED it is away from the gap, and how many LEDs are added to that
+const BREATH = 11, DEEP = 90, LATE = 1500; // how fast the pull comes and goes, 65536 to a turn in a thousandth of a second, how much of it, 256 to all, and how much earlier that was an LED further on
 const BEGIN = 14; // how many LEDs it takes until a strand feels all of the pull
-const FAR = 170, NEAR = 34; // how many LEDs lie between two unseen things with K3 down and with K3 up
+const FAR = 170, NEAR = 120; // how many LEDs lie between two unseen things in one gap with K3 down and with K3 up
 const GO = [620, 440]; // how fast the unseen thing goes up the panel, 65536 to an LED in a thousandth of a second, and how much of that comes and goes
 const LEAN = [70, 80], ASIDE = 7; // how the gap leans, 256 to an LED sideways for each LED down, how far that sways, and how many LEDs the whole of it goes to either side
-const FARTHER = 1800; // the slower a strand swings the farther it swings, 4096 to all of it
+const STEP = 730, HEAVE = 1700; // how far on in the table all of them get in an LED with K1 down, 256 to an entry, and how much farther they swing there, 4096 to twice as far
 const PUSH = 2400, RUN = 45, BUMP = 22, RISE = 200, LAST = 1300; // how far a tap pushes the edges, 256 to an LED, how many LEDs a second that runs, how many LEDs it is long either way, in how many thousandths of a second it swells and after how many it is over
 const INK = [ // what the two sheets look like from dark to where they crowd, 1024 to all of it
   [[0, 0, 0, 0], [240, 0, 20, 40], [450, 0, 112, 100], [640, 50, 206, 140], [800, 176, 250, 180], [900, 242, 255, 226], [1024, 254, 255, 250]],
@@ -53,22 +56,24 @@ const INK = [ // what the two sheets look like from dark to where they crowd, 10
 const half = (t) => { const p = (t * (4096 - t)) >> 12; return div(65536 * p, 20480 - 4 * p); }; // a sine over half a turn, 4096 to one
 const sine = (t) => { const u = t & 8191; return u < 4096 ? half(u) : -half(u - 4096); }; // 8192 to a turn
 
+const spot = (i) => (i < FINE ? i : 2 * i - FINE); // how many LEDs a strand is away from the edge of its sheet
 const soft = (f) => (f * f * (768 - 2 * f)) >> 16; // from 0 to 256, slow at both ends
+const sooner = (o) => (o * (8192 - ((o * (5734 - ((1638 * o) >> 12))) >> 12))) >> 12; // from 0 to 4096, twice as quick at first, so that the first step of a knob shows
 const root = (v) => { let r = 0; for (let b = 1024; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b; return r; };
 
 export function setup(params) {
-  const dice = () => Math.floor(Math.random() * 4294967296) >>> 0;
+  const dice = () => Math.floor(Math.random() * 4294967296) >>> 0, two = (n) => [new Int32Array(n), new Int32Array(n)];
   const s = params.st = {
     k: new Int32Array(4), on: 0, part: 0, run: 0, breath: 0, sway: 0, my: 0, p: FAR * 256, y: [0, 0], age: [9999, 9999],
     grain: new Uint8Array(GRAINS + 1), wave: new Int16Array(WAVE + 1), swell: new Int16Array(256), tone: [new Uint32Array(1024), new Uint32Array(1024)], look: new Int32Array(256),
-    off: [new Int32Array(N), new Int32Array(N)], too: [new Int32Array(N), new Int32Array(N)], of: [new Int32Array(N), new Int32Array(N)], step: new Int32Array(N), late: new Int32Array(N), hold: new Int32Array(N), give: new Int32Array(N),
-    a: new Int32Array(N), pull: new Int32Array(N), wind: new Int32Array(N), near: new Int32Array(N), sum: [new Int32Array(W + 1), new Int32Array(W + 1)],
+    off: two(N), shade: two(N), step: new Int32Array(N), hold: new Int32Array(N + 1), give: new Int32Array(N),
+    a: two(N), pull: two(N), wind: two(N), near: two(N + 1), open: new Int32Array(5), sum: two(W + 8),
   };
   for (let i = 0; i < GRAINS; i++) s.grain[i] = dice() >>> 24;
   s.grain[GRAINS] = s.grain[0];
-  for (let o = 0; o < 2; o++) for (let i = 0, from = 0, to = 0, here = 0, next = dice() >>> 6; i < N; i++) { // the light on a sheet lies in patches. Every so many strands have their own, and those between have some of both
-    if (i === to) from = to, to += WIDE[0] + (i >> 4) + (dice() >>> 24) % WIDE[1], here = next, next = dice() >>> 6;
-    s.off[o][i] = here, s.too[o][i] = next, s.of[o][i] = soft(div((i - from) * 256, to - from));
+  for (let o = 0; o < 2; o++) for (let i = 0, from = 0, to = 0, here = 0; i < N; i++) { // the light on a sheet lies in patches, one behind the other like slates. Every so many strands have their own
+    if (i === to) from = to, to += WIDE[0] + (dice() >>> 24) % WIDE[1], here = dice() >>> 6;
+    s.off[o][i] = here, s.shade[o][i] = 256 - div((i - from) * SHADE, to - from);
   }
   for (let i = 0, f = 268435456; i <= WAVE; i++) { // a swing that dies away
     s.wave[i] = (((sine(div((i % TURN) * 8192, TURN)) * (f >> 16)) >> 12) * min(256, WAVE - i)) >> 8;
@@ -76,10 +81,9 @@ export function setup(params) {
   }
   for (let i = 0; i < 256; i++) s.swell[i] = 256 + ((sine(i * 32) * DEEP) >> 12);
   for (let i = 0, f = 268435456, g = 268435456; i < N; i++) {
-    const far = i * APART + (APART >> 1) + STILL * 256, long = (far * LONG) >> 8; // 256 to an LED
-    s.step[i] = div(16777216, long), s.late[i] = div(BREATH * 65536, (RATE * long) >> 8);
+    s.step[i] = div(16777216, ((spot(i) + STILL) * 256 * LONG) >> 8);
     s.hold[i] = f >> 16, s.give[i] = g >> 16; // how much the pull and a push are felt so far out, 4096 to all of it
-    f -= div(f, 76), g -= div(g, 36);
+    for (let n = spot(i); n < spot(i + 1); n++) f -= div(f, 38), g -= div(g, 18);
   }
   for (let o = 0; o < 2; o++) for (let i = 0, f = 1073741824, c = 0; i < 1024; i++) { // 128 to a sheet as it lies undisturbed
     const v = root((1024 - (f >> 20)) * 1024); // the root, so that a line that falls half on one LED and half on the next looks as bright as on one
@@ -92,18 +96,31 @@ export function setup(params) {
 }
 
 function tune(s) {
-  const a = s.k[0] >> 4, b = s.k[1] >> 5, c = s.k[2] >> 4, d = clip(div(((s.k[3] >> 4) - 246) * 4096, 3850), 0, 4096); // 4096 to one, and b 8192
-  const w = 6400 + ((4700 * a) >> 12) + ((((1000 * a) >> 12) * a) >> 12), wind = (w * w) >> 12; // 4096 to one
-  const gap = ((1728 - ((192 * b) >> 12)) * b) >> 12, hit = (((2500 * b) >> 12) * (4096 - ((FARTHER * a) >> 12))) >> 12; // 256 to an LED
-  const p = 3338 - ((1846 * c) >> 12);
+  const a = s.k[0] >> 4, b = s.k[1] >> 5, c = sooner(s.k[2] >> 4), d = sooner(clip(div(((s.k[3] >> 4) - 246) * 4096, 3850), 0, 4096)); // 4096 to one, and b 8192
+  const up = max(0, a), down = max(0, -a);
+  const w = 6400 + ((5700 * up) >> 12), wind = (w * w) >> 12; // 4096 to one
+  const gap = ((1728 - ((192 * b) >> 12)) * b) >> 12, hit = (((2500 * b) >> 12) * (4096 + ((HEAVE * down) >> 12))) >> 12; // 256 to an LED
+  const p = 3338 - ((div(3338 * (FAR - NEAR), FAR * 2) * c) >> 12), room = ROOM[0] + ((ROOM[1] * b) >> 13);
   s.p = (p * p) >> 8; // 256 to an LED
-  for (let i = 0; i < N; i++) {
-    s.a[i] = gap + i * APART, s.pull[i] = (hit * s.hold[i]) >> 12;
-    s.wind[i] = div(wind * 408, s.a[i] + 256); // how far on in the table a strand gets in an LED, 256 to an entry
-    s.near[i] = s.a[i] - ((s.pull[i] * 350) >> 8) - 256;
+  for (let g = 1; g < 4; g++) s.open[g] = clip(((c * 3) >> 1) - (g - 1) * 1024, 0, 4096); // how far each of the other gaps is open, the nearest first
+  for (let o = 0; o < 2; o++) {
+    for (let g = 0, at = gap; g < 4; g++) {
+      const from = CUT[o][g], much = g ? s.open[g] : 0;
+      at += (room * much) >> 12;
+      for (let i = from; i < CUT[o][g + 1]; i++) {
+        const far = gap + spot(i) * 256, own = 768 + (spot(i) - spot(from)) * 256; // how far it is from the first gap and from its own
+        s.a[o][i] = at + spot(i) * 256;
+        let pull = (hit * (s.hold[i] + (((4096 - s.hold[i]) * down) >> 12))) >> 12, turn = div(wind * 408, far + 256);
+        pull += (((((room * 5) >> 3) * s.hold[i - from] >> 12) - pull) * much) >> 12;
+        turn += ((div(wind * 408, own + 256) - turn) * much) >> 12;
+        s.pull[o][i] = pull, s.wind[o][i] = turn + (((STEP - turn) * down) >> 12); // how far on in the table a strand gets in an LED, 256 to an entry
+      }
+    }
+    s.near[o][N] = 1 << 30;
+    for (let i = N - 1; i >= 0; i--) s.near[o][i] = min(s.near[o][i + 1], s.a[o][i] - ((s.pull[o][i] * 350) >> 8) - 256);
   }
-  for (let i = 0; i < 256; i++) { // how bright a grain is, 128 to a sheet as it lies undisturbed
-    const whole = 22 + div(i * i, 330), few = max(0, i - 146) * 6;
+  for (let i = 0; i < 256; i++) { // how bright a patch is, 128 to a sheet as it lies undisturbed
+    const whole = 20 + div(i * i, 250), few = max(0, i - 146) * 6;
     s.look[i] = whole + (((few - whole) * d) >> 12);
   }
 }
@@ -135,10 +152,8 @@ export function update(dt, input, params) {
   }
 }
 
-const patch = (grain, u) => { const g = (u >> 16) & (GRAINS - 1); return grain[g] + (((grain[g + 1] - grain[g]) * soft((u >> 8) & 255)) >> 8); };
-
 export function draw(display, params) {
-  const s = params.st, { a, pull, wind, near, give, step, late, grain, wave, swell, look } = s;
+  const s = params.st, { give, step, grain, wave, swell, look, open } = s;
   const lean = LEAN[0] + ((LEAN[1] * sine((s.sway >> 2) + 1100)) >> 12), mid = 32 * 256 + ((ASIDE * 256 * sine(s.sway >> 2)) >> 12), my = 64 * 64 + (s.my >> 10), p = s.p >> 2;
   const calm = 2048 + div(2048 * p, FAR * 64); // where they come close behind one another each pulls less
   for (let y = 0; y < H; y++) {
@@ -149,42 +164,44 @@ export function draw(display, params) {
       if (u < r) { const q = 4096 - div(((u * u) >> 6) * 4096, r * BUMP), e = t < RISE ? soft(div(t * 256, RISE)) << 4 : div((LAST - t) * 4096, LAST - RISE); push += (((PUSH * ((q * q) >> 12)) >> 12) * e) >> 12; }
     }
     for (let o = 0; o < 2; o++) { // the sheet on the left runs down, the one on the right up
-      const sum = s.sum[o], off = s.off[o], too = s.too[o], of = s.of[o], run = o ? s.run : -s.run, room = o ? W * 256 - x0 : x0 + 256;
+      const sum = s.sum[o], a = s.a[o], pull = s.pull[o], wind = s.wind[o], near = s.near[o], off = s.off[o], shade = s.shade[o], cut = CUT[o], run = o ? s.run : -s.run, room = o ? W * 256 - x0 : x0 + 256;
       sum.fill(0);
-      let d = (o ? my - y * 64 : y * 64 - my) % p; // how far back it passed the last of them, 64 to an LED
-      if (d < 0) d += p;
-      const force = ((((4096 - div(d * 4096, p)) * calm) >> 12) * soft(min(256, div(d * 256, BEGIN * 64)))) >> 8;
       let last = 0;
-      for (let i = 0; i < N; i++) {
-        let v = a[i] + ((push * give[i]) >> 12);
-        const h = (d * wind[i]) >> 6, e = h >> 8;
-        if (e < WAVE) {
-          const w = wave[e] + (((wave[e + 1] - wave[e]) * (h & 255)) >> 8), b = swell[((s.breath - ((d * late[i]) >> 6)) >> 8) & 255];
-          v -= ((((((pull[i] * force) >> 12) * b) >> 8) * w) >> 12);
-        }
-        const x = o ? x0 + v : x0 - v, lo = min(x, last), wide = mag(x - last);
-        last = x;
-        if (!i) continue;
-        if (near[i - 1] > room) break; // no strand from here on comes back onto the panel
-        if (lo + wide < -256 || lo >= W * 256) continue;
-        const u = y * step[i] + run, g = patch(grain, off[i] + u), l = look[g + (((patch(grain, too[i] + u) - g) * of[i]) >> 8)];
-        if (wide <= 256) { // the light between two strands falls on an LED or two
-          for (let j = 0, c = lo + (wide >> 2); j < 2; j++, c += wide >> 1) { // in two halves, or the LEDs show between the strands
-            const k = c >> 8, f = c & 255;
-            if (k >= 0 && k < W) sum[k] += (l * (256 - f)) >> 1;
-            if (k >= -1 && k < W) sum[k + 1] += (l * f) >> 1;
+      for (let g = 0; g < 4 && near[cut[g]] <= room; g++) {
+        let d = ((o ? my - y * 64 : y * 64 - my) + ((SHIFT[g] * open[g]) >> 6)) % p; // how far back it passed the last of them, 64 to an LED
+        if (d < 0) d += p;
+        const force = ((((((4096 - div(d * 4096, p)) * calm) >> 12) * soft(min(256, div(d * 256, BEGIN * 64)))) >> 8) * swell[((s.breath - ((d * LATE) >> 6)) >> 8) & 255]) >> 8;
+        for (let i = cut[g], gone = false; i < cut[g + 1]; i++) {
+          let v = a[i] + ((push * give[i]) >> 12);
+          const h = (d * wind[i]) >> 6, e = h >> 8, much = (pull[i] * force) >> 12;
+          if (e < WAVE) v -= (much * (wave[e] + (((wave[e + 1] - wave[e]) * (h & 255)) >> 8))) >> 12;
+          const x = o ? x0 + v : x0 - v, lo = min(x, last), wide = mag(x - last);
+          last = x;
+          if (gone) break; // no strand from here on comes back onto the panel
+          gone = a[i] - much > room + 256;
+          if (!i || lo + wide < -256 || lo >= W * 256) continue;
+          const u = off[i] + y * step[i] + run, n = (u >> 16) & (GRAINS - 1);
+          let l = look[((grain[n] + (((grain[n + 1] - grain[n]) * ((u >> 8) & 255)) >> 8)) * shade[i]) >> 8];
+          if (i >= FINE) l *= 2;
+          if (i === cut[g]) l = (l * (4096 - open[g])) >> 12; // across a gap that opens there is less and less
+          if (wide <= 512) { // the light between two strands goes in two halves, and each falls on an LED or two. There is room for three more LEDs at either end of a line
+            const c = lo + (wide >> 2), t = c + (wide >> 1), j = (c >> 8) + 3, k = (t >> 8) + 3, f = l * (c & 255), h = l * (t & 255);
+            sum[j] += l * 256 - f, sum[j + 1] += f, sum[k] += l * 256 - h, sum[k + 1] += h;
+          } else { // they are drawn apart, and it is spread so much thinner
+            const from = max(0, lo + 128), to = min(W * 256, lo + wide + 128), thin = div(l * 131072, wide);
+            for (let k = from >> 8, at = from; at < to; k++) { const end = min(to, (k + 1) * 256); sum[k + 3] += (thin * (end - at)) >> 8, at = end; }
           }
-        } else { // they are drawn apart, and it is spread so much thinner
-          const from = max(0, lo + 128), to = min(W * 256, lo + wide + 128), thin = div(l * 65536, wide);
-          for (let k = from >> 8, at = from; at < to; k++) { const end = min(to, (k + 1) * 256); sum[k] += (thin * (end - at)) >> 8, at = end; }
         }
       }
     }
     const [m, n] = s.sum;
     for (let x = 0; x < W; x++) {
-      const l = m[x], r = n[x], t = s.tone[0][min(1023, (l + r) >> 9)], q = s.tone[1][min(1023, (l + r) >> 9)];
-      let c = !r ? t : q;
-      if (l && r) { const f = div(r >> 4, ((l + r) >> 12) || 1), g = min(256, f); c = (((((t & 0xff00ff) * (256 - g) + (q & 0xff00ff) * g) >>> 8) & 0xff00ff) | ((((t >> 8) & 255) * (256 - g) + ((q >> 8) & 255) * g) & 0xff00)) >>> 0; }
+      const l = m[x + 3], r = n[x + 3], at = min(1023, (l + r) >> 9);
+      let c = s.tone[r ? 1 : 0][at];
+      if (l && r) { // where the two lie over each other each has its share
+        const t = s.tone[0][at], g = min(256, div(r >> 4, max(1, (l + r) >> 12)));
+        c = ((((t & 0xff00ff) * (256 - g) + (c & 0xff00ff) * g) >>> 8) & 0xff00ff) | ((((t >> 8) & 255) * (256 - g) + ((c >> 8) & 255) * g) & 0xff00);
+      }
       display.setPixel(x, y, c & 255, (c >> 8) & 255, (c >> 16) & 255);
     }
   }
