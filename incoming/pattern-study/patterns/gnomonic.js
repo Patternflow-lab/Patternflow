@@ -9,7 +9,9 @@
 //          comes out bent, small and white where the lamp is nearest and
 //          larger and dimmer the further out it lands. One end of the tube is
 //          turned all the time and the other is held by a brake. It winds up,
-//          the brake slips, and the turn it was owed runs back along it.
+//          the brake slips, and the turn it was owed runs back along it. The
+//          wall can be pleated like a folding screen, and then the light breaks
+//          at every crease.
 //          (A point source through a slotted shell onto a plane, which is the
 //          gnomonic projection of the slots, and the torsional wave of a tube
 //          that sticks and slips. From memory)
@@ -20,13 +22,13 @@
 // Round:   806
 // ===============================
 // @matrix 64x128
-// @knobs Near=-1..1, Cut=0..4, Lean=0..1, Wind=0..1
-// Buttons: K4 tap twists the tube in the middle, and the twist runs out to both ends
+// @knobs Near=-1..1, Cut=0..4, Lean=0..1, Fold=0..1
+// Buttons: K2 tap twists the tube in the middle, and the twist runs out to both ends
 //
 // Knob 1: Near. How near the wall the lamp is. Down here it is far off, and a few broad bars of light lie almost straight across the panel. The nearer it comes the more of the tube the wall catches, and up there everything has drawn together round one spot and flies out from it in long blades
 // Knob 2: Cut. How the tube is cut. Down here every slot runs the whole length of it, and a straight slot throws a straight ray. On the way up they break into short slots that lie round it, and up there each is a whole ring and the wall is all curves
-// Knob 3: Lean. How far the tube leans to the wall. Down here it hangs along it and the curves open outwards. On the way up its end swings into view, and up there the curves close round it
-// Knob 4: Wind. How far the tube is wound. Down here it hangs as it was cut. On the way up the slots are dragged aslant, and up there they wrap round it as threads round a screw
+// Knob 3: Lean. How far the tube leans to the wall. Down here it hangs along it and the curves open outwards. On the way up it swings round and points its end at the wall, and up there every curve closes round that end
+// Knob 4: Fold. How deep the wall is folded. Down here it is flat. On the way up it is pleated like a folding screen, and up there every line of light breaks at every crease and the whole wall goes in zigzags
 //
 const W = 64, H = 128;
 const { max, min } = Math;
@@ -40,13 +42,13 @@ const GLIDE = 41; // the picture goes from one step of a knob to the next. It se
 const ROWS = 18, CELLS = 5, KNOTS = 2 * ROWS + 1; // rings of slots from one end of the tube to the other, slots round a ring, and the places along it whose turn is known
 const FAR = 6656, OFF = 11264, CLOSE = 486; // how far the lamp is from the wall, 256 to an LED, how much K1 adds to that on the way down, and by how much it is divided on the way up, 256 to once
 const LEAST = 5120; // the light does not gather closer than this, 256 to an LED
-const LEAN = [2086, 9900]; // how far the tube leans, 65536 to a turn, and how much K3 adds
-const WIND = 5321; // how far it is wound from one place to the next with K4 up, 65536 to a turn
+const LEAN = [2086, 7000]; // how far the tube leans, 65536 to a turn, and how much K3 adds
+const FOLD = [2900, 28000, 400]; // which way across the wall its pleats go, 65536 to a turn, how many of them there are to an LED, 262144 to one, and how far forward a crease comes with K4 up, 1024 to as far as the lamp is
 const HANG = [[5632, 1792, 1369], [18432, 2816, 997]]; // where in front of the wall the lamp hangs, how far it sways, 256 to an LED, and how quickly, 65536 to a turn in a second
-const ROLL = [4380, 900]; // which way across the wall the tube lies, and how far it is pulled round by its own twist
+const ROLL = [4380, 900, 12000]; // which way across the wall the tube lies, how far it is pulled round by its own twist, and how far K3 swings it
 const TURN = 35036, TIE = 47, LOSS = 205; // the end that is driven, 67108864 to a turn in a step, how stiff the tube is to a twist, 1024 to all of it at once, and how much of it dies away, 65536 to all
 const GRIP = 801000, SLACK = 80100, RUN = 171, CATCH = 50050; // how much twist the brake holds, how much is left when it runs freely, how quickly it runs, 1024 to all of that in a step, and how slow it must be to be caught again
-const KNOCK = [90000, 22]; // what a tap adds to the turning of the middle in a step, and for how many steps
+const KNOCK = [46000, 26]; // what a tap adds to the turning of the middle in a step, and for how many steps
 const STEP = 8; // 1024 to a second
 const INK = [[0, 0, 0, 0], [13, 0, 26, 24], [61, 16, 110, 50], [122, 170, 200, 10], [180, 255, 236, 90], [238, 255, 253, 236], [255, 255, 255, 246]]; // the light, from none to all of it
 
@@ -56,7 +58,7 @@ export function setup(params) {
     q: new Int32Array(KNOTS), v: new Int32Array(KNOTS), pull: 0,
     hyp: new Int32Array(2049), atan: new Int32Array(2049), low: new Int32Array(2049), high: new Int32Array(2049), fall: new Int32Array(2048), soft: new Int32Array(2048), tone: new Uint32Array(257),
     long: new Int32Array(ROWS * CELLS), broad: new Int32Array(ROWS), ring: new Int32Array(ROWS), start: new Int32Array(ROWS), hl: new Int32Array(ROWS * CELLS), ht: new Int32Array(ROWS), off: new Int32Array(ROWS),
-    turn: new Int32Array(KNOTS + 1), thin: new Int32Array(KNOTS + 1), out: new Int32Array(W),
+    turn: new Int32Array(KNOTS + 1), thin: new Int32Array(KNOTS + 1),
   };
   for (let i = 0, a = 0; i <= 256; i++) {
     while (a < INK.length - 2 && min(255, i) > INK[a + 1][0]) a++;
@@ -136,44 +138,46 @@ export function update(dt, input, params) {
   }
   s.on = 1;
   if (moved) tune(s);
-  if (input && input.btnPressed && input.btnPressed[3] && s.rest > 350) s.rest = 0, s.push = KNOCK[1];
+  if (input && input.btnPressed && input.btnPressed[1] && s.rest > 350) s.rest = 0, s.push = KNOCK[1];
   for (s.left += t; s.left >= STEP; s.left -= STEP) step(s);
 }
 
 export function draw(display, params) {
-  const s = params.st, a = s.k[0] >> 4, wind = ((s.k[3] >> 4) * WIND) >> 12;
+  const s = params.st, a = s.k[0] >> 4;
   const D = a < 0 ? FAR + ((OFF * -a) >> 12) : div(FAR * 256, 256 + ((CLOSE * a) >> 12)), R = max(D, LEAST);
   const [fx, fy] = HANG.map(([at, by, how], i) => at + ((by * sine((wide(s.time, how, 10) + 16384 * i) & 65535)) >> 14));
-  const roll = ROLL[0] + ((ROLL[1] * s.pull) >> 15), lean = LEAN[0] + ((LEAN[1] * (s.k[2] >> 4)) >> 12);
+  const roll = ROLL[0] + ((ROLL[1] * s.pull) >> 15) + ((ROLL[2] * (s.k[2] >> 4)) >> 12), lean = LEAN[0] + ((LEAN[1] * (s.k[2] >> 4)) >> 12);
   const cr = sine(roll + 16384), sr = sine(roll), cl = sine(lean + 16384), sl = sine(lean);
-  for (let i = 0; i < KNOTS; i++) s.turn[i] = ((s.q[i] + ((s.v[i] * s.left) >> 3)) >> 10) + wind * (i - ROWS);
+  for (let i = 0; i < KNOTS; i++) s.turn[i] = ((s.q[i] + ((s.v[i] * s.left) >> 3)) >> 10);
   for (let i = 0; i < KNOTS; i++) { // where the tube is twisted a slot lies aslant, and is thinner for it
     const d = clip(((s.turn[min(KNOTS - 1, i + 1)] - s.turn[max(0, i - 1)]) << 16) >> 16, -16000, 16000), e = (d * 164) >> 10; // 512 to as much round as along
     s.thin[i] = div(131072, root(262144 + e * e));
   }
   s.turn[KNOTS] = s.turn[KNOTS - 1], s.thin[KNOTS] = s.thin[KNOTS - 1];
   // in the tube's own three ways: across it, along it and from it to the wall. Each is so much more for one LED across, 65536 to an LED
-  const per = div(1073741824, (R * R) >> 8), xx = cr * 4, ax = -((sr * cl) >> 12), zx = (sr * sl) >> 12;
-  for (let x = 0; x < W; x++) { const d = 256 * x - fx; s.out[x] = wide(d * d, per, 26); }
-  const { hyp, atan, low, high, fall, soft, turn, thin, hl, ht, off, tone, out } = s;
+  const nx = (sine(FOLD[0] + 16384) * FOLD[1]) >> 14, ny = (sine(FOLD[0]) * FOLD[1]) >> 14, deep = (((D * FOLD[2]) >> 10) * (s.k[3] >> 4)) >> 12;
+  const tilt = (x, y, z) => { const up = (y * cr - x * sr) >> 14; return [(x * cr + y * sr) >> 12, (up * cl + z * sl) >> 12, (z * cl - up * sl) >> 12]; }; // 65536 to one, from 16384
+  const flat = tilt(16384, 0, 0), per = div(268435456, (R * R) >> 8), foot = (((D * D) >> 14) * per) >> 16;
+  const { hyp, atan, low, high, fall, soft, turn, thin, hl, ht, off, tone } = s;
   for (let y = 0; y < H; y++) {
-    const dx = -fx, dy = 256 * y - fy, up = (dy * cr - dx * sr) >> 14, down = wide(dy * dy, per, 26);
+    const dx = -fx, dy = 256 * y - fy, up = (dy * cr - dx * sr) >> 14;
     let X = (dx * cr + dy * sr) >> 6, A = (up * cl + D * sl) >> 6, Z = (D * cl - up * sl) >> 6;
-    for (let x = 0; x < W; x++, X += xx, A += ax, Z += zx) {
-      const px = mag(X) >> 10, pz = mag(Z) >> 10, pa = mag(A) >> 10, big = max(px, pz, 1), k = div(min(px, pz) << 11, big), r = (big * hyp[k]) >> 14;
+    let e = ny * (y - 64) - nx * 32; // which leaf of the wall this is, and how far across it, 262144 to one
+    for (let x = 0; x < W; x++, X += flat[0], A += flat[1], Z += flat[2], e += nx) {
+      const m = (e >> 6) & 8191, over = ((m < 4096 ? m : 8192 - m) * deep) >> 12, qa = A - ((over * sl) >> 6), qz = Z - ((over * cl) >> 6); // 256 to an LED, and out of the wall
+      const px = mag(X) >> 10, pz = mag(qz) >> 10, pa = mag(qa) >> 10, big = max(px, pz, 1), k = div(min(px, pz) << 11, big), r = (big * hyp[k]) >> 14;
       let c = 0;
-      const along = pa < r ? low[div(pa << 11, r)] : high[div(r << 11, max(1, pa))], w = 9216 + (A < 0 ? -along : along);
+      const along = pa < r ? low[div(pa << 11, r)] : high[div(r << 11, max(1, pa))], w = 9216 + (qa < 0 ? -along : along);
       if (w >= 512 && w < 17920) {
-        const j = w >> 10, near = min(2047, (out[x] + down) >> 6), n = w >> 9, f = w & 511, g = (r * soft[near]) >> 6;
+        const j = w >> 10, near = clip((((r * r + pa * pa) >> 10) * per >> 16) - foot, 0, 2047), n = w >> 9, f = w & 511, g = (r * soft[near]) >> 6;
         const t = (((ht[j] - mag((w & 1023) - 512)) * g) >> 6) * 77 >> 10;
         if (t > -128) {
           let u = px <= pz ? atan[k] : 16384 - atan[k];
-          if (Z < 0) u = 32768 - u;
+          if (qz < 0) u = 32768 - u;
           if (X < 0) u = -u;
           u = (u + turn[n] + (((turn[n + 1] - turn[n]) * f) >> 9) + off[j]) & 65535;
-          const cell = u * CELLS, i = cell >> 16, e = ((((hl[j * CELLS + i] - mag(((cell & 65535) >> 4) - 2048)) * g) >> 6) * thin[n]) >> 8;
-          const o = (e * 80) >> 10;
-          if (o > -128) c = tone[(((min(256, t + 128) * min(256, o + 128)) >> 8) * fall[near]) >> 8];
+          const cell = u * CELLS, i = cell >> 16, o = ((((((hl[j * CELLS + i] - mag(((cell & 65535) >> 4) - 2048)) * g) >> 6) * thin[n]) >> 8) * 80) >> 10;
+          if (o > -128) c = tone[(((((min(256, t + 128) * min(256, o + 128)) >> 8) * min(256, (ht[j] * g) >> 10)) >> 8) * fall[near]) >> 8];
         }
       }
       display.setPixel(x, y, c & 255, (c >> 8) & 255, c >> 16);
