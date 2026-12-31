@@ -43,7 +43,7 @@ const FAR = [120, 262], SMALL = 640; // how far a piece reaches for its length w
 const JAG = 2800, SIDE = 5 * 256, NEAR = 240; // how far the seam is pushed over where a piece is cut with K3 up, 256 to 3 LEDs and a half at most, how close to the side of the panel it can come, and how much a piece keeps to its own stretch of it then, 256 to all
 const FED = 92, FEED = 240, SLOW = 900; // how much light the panel gives, how hard it is fed when it gives less, and how slowly
 const PUSH = 18, LAG = 300; // how far the brighter side shoves the seam over, and how heavy the seam is
-const FALL = 1500, HOT = 100, SWELL = 120; // how long the light of a tap takes to get to the seam, how much brighter it makes a piece on its way, and how much further that piece reaches
+const FALL = 1500, HOT = 76, SWELL = 40; // how long the light of a tap takes to get to the seam, how much brighter it makes a piece on its way, and how much further that piece reaches
 const INK = [[0, 0, 0, 0], [40, 14, 0, 36], [96, 74, 0, 78], [150, 206, 22, 82], [204, 255, 136, 78], [256, 255, 246, 220]];
 
 const bits = (id, at) => (id >>> at) & 255; // eight of the bits a piece was dealt. All there is to know about it is in them
