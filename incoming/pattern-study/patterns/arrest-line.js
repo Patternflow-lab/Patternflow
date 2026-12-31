@@ -30,12 +30,14 @@ const STEP = 8333; // microseconds
 const NX = 17, NY = 33, NN = NX * NY; // where the seams run is worked out at every fourth LED
 const PULL = 64, THICK = 640, OUT = 16384, SINK = 52; // how hard an LED pulls the next one along, 1024 to all, how much of the swing is lost in a step, 65536 to all, and how hard it is drawn back to level
 const LONG = [4681, 3745], PUSH = [330, 40], BEAT = [1161, 932]; // the two swells that keep it moving: how far round they are from one LED to the next and from one step to the next, 65536 to a turn, and how hard they push
+const ROUND = [12400, -8900], AWAY = [1360, 1840]; // how fast the places they come from go round, 268435456 to a turn in a step, and how far off they are, 16 to an LED
 const PACE = 1223, GRIP = 180, EVEN = 19, HOME = 65; // how far the seams go in a step where it is calm, 1048576 from one to the next, how much of that is lost where it is rough, 256 to all, and how they are kept in line
 const COUNT = [1229, 3277], HOLD = [34078, 15073, 4260]; // how many seams there are down the panel, 1024 to one, and half of how much of the way between two of them is loose with K2 down, where it opens and up, 65536 to all
 const BEND = [2304, 11264], NODES = 8; // how far a seam reaches up and down, 256 to an LED, with K3 down and how much further up there
-const KNOCKS = 4, RING = 10, SPAN = [192, 80]; // how fast a ring goes out, how wide it is and how wide its edge, 16 to an LED
+const LAST = 14, HARD = 2600, BROAD = 8; // how many steps a knock takes, how hard it is and how broad
+const KNOCKS = 4, RING = 5, SPAN = [176, 80]; // how fast a ring goes out, how wide it is and how wide its edge, 16 to an LED
 const COLD = [[26, 8, 40], [120, 70, 120], [235, 175, 180], [255, 246, 236]], HOT = [[0, 0, 0], [0, 14, 100], [24, 60, 255], [150, 200, 255]];
-const TILT = 2867; // how far the sheet leans back, 4096 to lying flat
+const TILT = 2867, NEAR = 36; // how far the sheet leans back, 4096 to lying flat, and how much of its foot goes by under the eye
 const CREST = [180, 60, 110]; // how much light a crest takes from how high it is and from how it slopes, and how much of it stays dark
 const LAMP = [845, 1306]; // which way the light falls, 1024 to one
 
@@ -45,7 +47,7 @@ export function setup(params) {
     u: new Int16Array(W * H), v: new Int16Array(W * H), m: new Int16Array(W * H), age: new Uint8Array(W * H),
     a: new Uint8Array(W * H), b: new Uint8Array(W * H), d: new Int32Array(NN), was: new Int32Array(NN),
     seam: new Int32Array(NN), edge: new Int32Array(NN), far: [new Int32Array(NN), new Int32Array(NN)], loose: new Int32Array(NN),
-    ring: [], next: 0, sway: [], bend: new Int32Array(NODES), beat: [0, 0], live: 0,
+    ring: [], next: 0, sway: [], bend: new Int32Array(NODES), beat: [0, 0], from: [0, 0], live: 0, hit: 0, hx: 0, hy: 0, bump: new Int16Array(BROAD * BROAD),
     push: [new Int16Array(256), new Int16Array(256)], soft: new Int16Array(1024), cold: new Uint32Array(513), hot: new Uint32Array(513), lie: new Int32Array(512), row: [new Uint32Array(W), new Uint32Array(W)],
   };
   for (let i = 0; i < 256; i++) for (let j = 0; j < 2; j++) s.push[j][i] = (sine(i * 256) * PUSH[j]) >> 14;
@@ -54,7 +56,8 @@ export function setup(params) {
   for (let i = 0; i <= 512; i++) s.cold[i] = tone(COLD, i), s.hot[i] = tone(HOT, i);
   for (let i = 0; i < NODES; i++) s.sway.push([deal(s, 65536), 1420 + deal(s, 1700), deal(s, 65536), 620 + deal(s, 560)]);
   for (let i = 0; i < KNOCKS; i++) s.ring.push({ r: 99999, d: new Int32Array(NN) });
-  s.clock = deal(s, 65536) * 16;
+  s.from[0] = deal(s, 65536), s.from[1] = deal(s, 65536), s.clock = deal(s, 65536) * 16;
+  for (let i = 0; i < BROAD * BROAD; i++) s.bump[i] = div((BROAD * BROAD - i) * (BROAD * BROAD - i) * HARD, BROAD ** 4);
   const k = [0, 131072, 0, 3932];
   for (let i = 0; i < 4; i++) s.k[i] = k[i];
   for (let i = 0; i < 260; i++) map(s, 4), move(s, 4);
@@ -114,8 +117,10 @@ function map(s, n) { // where the seams are now, and what lies between them, at 
     const a = mag(seam[i < NX - 1 ? q + 1 : q] - seam[i ? q - 1 : q]), b = mag(seam[j < NY - 1 ? q + NX : q] - seam[j ? q - NX : q]);
     edge[q] = div(2097152, max(1600, max(a, b) + ((min(a, b) * 3) >> 3)));
   }
-  reach(s.far[0], 512 + ((slow(s, 18500) * 1600) >> 14), 1024 + ((sine(((Math.imul(t, 13000) >>> 12) + 10430) & 65535) * 1920) >> 14));
-  reach(s.far[1], 512 + ((sine(((Math.imul(t, 10700) >>> 12) + 4096) & 65535) * 1760) >> 14), 1024 + ((sine(((Math.imul(t, 9000) >>> 12) + 32768) & 65535) * 2400) >> 14));
+  for (let i = 0; i < 2; i++) { // the two swells come from places that go round outside the panel
+    const w = (s.from[i] + (Math.imul(t, ROUND[i]) >>> 12)) & 65535;
+    reach(s.far[i], 512 + ((sine((w + 16384) & 65535) * AWAY[0]) >> 14), 1024 + ((sine(w) * AWAY[1]) >> 14));
+  }
   s.loose.fill(0);
   for (const g of s.ring) if (g.r < 3200) {
     for (let q = 0; q < NN; q++) s.loose[q] = max(s.loose[q], clip(div((SPAN[0] - mag(g.d[q] - g.r)) * 256, SPAN[1]), 0, 256));
@@ -146,12 +151,15 @@ function move(s, n) { // every LED is pulled along by the four beside it, but fo
   for (; n > 0; n--) {
     beat[0] = (beat[0] + BEAT[0]) & 65535, beat[1] = (beat[1] + BEAT[1]) & 65535, s.clock = (s.clock + 1) | 0;
     const t0 = beat[0] >> 8, t1 = beat[1] >> 8, hard = push[0], more = push[1];
+    const far = s.hit ? BROAD * BROAD : 0, now = s.hit * (LAST + 1 - s.hit) * 4; // a knock comes on and goes off again
+    if (s.hit) s.hit--;
     const g = (q) => u[q] * 8 + v[q] + (v[q] >> 2);
     for (let y = 0, q = 0; y < H; y++) for (let x = 0; x < W; x++, q++) {
       if (!m[q]) { v[q] = 0; continue; }
       const c = g(q), pull = (x ? g(q - 1) : c) + (x < W - 1 ? g(q + 1) : c) + (y ? g(q - W) : c) + (y < H - 1 ? g(q + W) : c) - 4 * c;
       const thick = x && x < W - 1 && y && y < H - 1 ? THICK : OUT; // what runs up to the rim of the panel leaves it
-      const z = v[q] - ((v[q] * thick) >> 16) + ((pull * PULL) >> 10) - ((u[q] * SINK) >> 14) + hard[(a[q] - t0) & 255] + more[(b[q] - t1) & 255];
+      const w = (x - s.hx) * (x - s.hx) + (y - s.hy) * (y - s.hy), hit = w < far ? (s.bump[w] * now) >> 8 : 0;
+      const z = hit + v[q] - ((v[q] * thick) >> 16) + ((pull * PULL) >> 10) - ((u[q] * SINK) >> 14) + hard[(a[q] - t0) & 255] + more[(b[q] - t1) & 255];
       v[q] = (clip(z, -32000, 32000) * m[q]) >> 8;
     }
     for (let q = 0; q < W * H; q++) u[q] = clip(u[q] + ((v[q] + 4) >> 3), -30000, 30000);
@@ -170,9 +178,10 @@ export function update(dt, input, params) {
   s.on = 1;
   if (input && input.btnPressed && input.btnPressed[1]) {
     const g = s.ring[s.next];
-    s.next = (s.next + 1) % KNOCKS, g.r = 0;
-    const x = 192 + deal(s, 640), y = 384 + deal(s, 1280);
-    reach(g.d, x, y);
+    let x = 0, y = 0;
+    for (let i = 0; i < 12; i++) if (x = 12 + deal(s, 40), y = 24 + deal(s, 80), !s.m[y * W + x]) break; // somewhere that is held
+    s.next = (s.next + 1) % KNOCKS, g.r = 0, s.hit = LAST, s.hx = x, s.hy = y;
+    reach(g.d, x * 16, y * 16);
   }
   s.left += us;
   const n = div(s.left, STEP);
@@ -192,10 +201,10 @@ function shade(s, y, out) { // a row of the sheet: how the light falls on what i
 }
 
 export function draw(display, params) {
-  const s = params.st, row = s.row, rest = 65536 - s.k[0], q = wide(65536 - wide(rest, rest, 16), TILT, 16), near = 4096 - q;
+  const s = params.st, row = s.row, rest = 65536 - s.k[0], q = wide(65536 - wide(rest, rest, 16), TILT, 16), near = 4096 - q, lift = q * NEAR, whole = 4096 - div(lift, 127);
   const have = [-1, -1];
   for (let y = 0; y < H; y++) {
-    const t = 127 - y, size = div(near * 520192, 520192 - t * q), at = 520192 - t * size, j = at >> 12, w = (at >> 4) & 255; // which row of the sheet is seen there, and how much of an LED of it an LED shows, 4096 to one
+    const t = 127 - y, size = div(near * 520192, 520192 - t * q), at = 520192 - lift - wide(t * size, whole, 12), j = at >> 12, w = (at >> 4) & 255; // which row of the sheet is seen there, and how much of an LED of it an LED shows, 4096 to one
     for (let i = 0; i < 2; i++) { const z = min(H - 1, j + i); if (have[z & 1] !== z) shade(s, z, row[z & 1]), have[z & 1] = z; }
     const one = row[j & 1], two = row[min(H - 1, j + 1) & 1];
     for (let x = 0, p = 129024 - ((63 * size) >> 1); x < W; x++, p += size) {
