@@ -22,8 +22,8 @@
 // @knobs Fan=-1..1, Plates=0..4, Round=0..1, Slots=0.06..1
 // Buttons: K1 tap knocks the top plate round, and each one under it the other way
 //
-// Knob 1: Fan. How far the plates are fanned out. Down here all the edges run alike, no plate can turn, and each is one slanting band of one colour that swells and goes dark. The first click tilts them against each other. On the way up they fan out round their middles, dark bands come in between the colours, and up there they lie every way at once and turn as they slide. A tap knocks the top plate round and the ones under it the other way by turns, and the bands sweep across all of them
-// Knob 2: Plates. How many plates there are. Down here there are two, and one long edge cuts the panel into two great faces. On the way up plate after plate slides in from beyond the panel and lies on top. Up there seven cut one another into splinters
+// Knob 1: Fan. How far the plates are fanned out. Down here all the edges run alike, no plate can turn, and each is one slanting band of one colour that swells and goes dark. The first click tilts them against each other. On the way up they fan out round their middles and dark bands come in between the colours. Past the middle the edges draw together, and up there they spread from one place that roams, like shafts of light. A tap knocks the top plate round and the ones under it the other way by turns, and the bands sweep across all of them
+// Knob 2: Plates. How many plates there are. Down here there are two, and one long edge cuts the panel into two great faces. On the way up plate after plate slides in from beyond the panel and lies on top. Up there six cut one another into slivers
 // Knob 3: Round. How far the edges are bent. Down here they are straight. On the way up they bow, and up there every plate is a disc as wide as the panel, and what is left of one behind the next is a crescent
 // Knob 4: Slots. How wide the slots in the plates are. Down here there are none. On the way up they open in every plate at once and show what slides below. Up there only bars are left, and they lie across one another like a loose weave
 //

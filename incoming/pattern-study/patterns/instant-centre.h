@@ -194,18 +194,21 @@ static inline int32_t top(uint32_t of) { return of ? 31 - __builtin_clz(of) : N;
 static uint32_t edge(int32_t x) {  // an LED that an edge goes through. It has a share of what is on either side
   const uint32_t half = key_[x] >> 8;
   uint32_t on = key_[x] & 255, rb = 0, g = 0;
+  const auto rub = [x](int32_t i, int32_t j) {
+    const Plate &z = plate_[i], &o = plate_[j];
+    const int32_t dx = z.u - o.u, dy = z.vy - o.vy, dw = z.w - o.w;
+    return shade(dx * z.c + dy * z.s + ((dw * z.s) >> 4) * x, ((dy * z.c - dx * z.s) >> 8) * ALONG + ((dw * z.c) >> 12) * ALONG * x, most(0, row_[i][x]));
+  };
   for (int32_t rest = 256; rest > 0;) {
-    const int32_t i = top(on), near = row_[i][x];
-    const Plate& z = plate_[i];
-    int32_t part = (half >> i) & 1 ? (rest * (near + 8)) >> 4 : rest;
+    const int32_t i = top(on);
+    int32_t part = (half >> i) & 1 ? (rest * (row_[i][x] + 8)) >> 4 : rest;
     rest -= part, on ^= 1u << i;
     for (uint32_t under = on; part > 0;) {
       const int32_t j = top(under);
-      const Plate& o = plate_[j];
       const int32_t f = (half >> j) & 1 ? (part * (row_[j][x] + 8)) >> 4 : part;
       part -= f, under &= ~(1u << j);
-      const int32_t dx = z.u - o.u, dy = z.vy - o.vy, dw = z.w - o.w;
-      const uint32_t v = shade(dx * z.c + dy * z.s + ((dw * z.s) >> 4) * x, ((dy * z.c - dx * z.s) >> 8) * ALONG + ((dw * z.c) >> 12) * ALONG * x, most(0, near));
+      if (!f) continue;
+      const uint32_t v = rub(i, j);
       rb += (v & 0xff00ff) * (uint32_t)f, g += (v & 0xff00) * (uint32_t)f;
     }
   }
