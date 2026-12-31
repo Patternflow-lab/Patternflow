@@ -9,9 +9,7 @@
 //          comes out bent, small and white where the lamp is nearest and
 //          larger and dimmer the further out it lands. One end of the tube is
 //          turned all the time and the other is held by a brake. It winds up,
-//          the brake slips, and the turn it was owed runs back along it. The
-//          wall can be pleated like a folding screen, and then the light breaks
-//          at every crease.
+//          the brake slips, and the turn it was owed runs back along it.
 //          (A point source through a slotted shell onto a plane, which is the
 //          gnomonic projection of the slots, and the torsional wave of a tube
 //          that sticks and slips. From memory)
@@ -22,13 +20,13 @@
 // Round:   806
 // ===============================
 // @matrix 64x128
-// @knobs Near=-1..1, Cut=0..4, Lean=0..1, Fold=0..1
+// @knobs Near=-1..1, Cut=0..4, Lean=0..1, Open=-1..1
 // Buttons: K2 tap twists the tube in the middle, and the twist runs out to both ends
 //
 // Knob 1: Near. How near the wall the lamp is. Down here it is far off, and a few broad bars of light lie almost straight across the panel. The nearer it comes the more of the tube the wall catches, and up there everything has drawn together round one spot and flies out from it in long blades
 // Knob 2: Cut. How the tube is cut. Down here every slot runs the whole length of it, and a straight slot throws a straight ray. On the way up they break into short slots that lie round it, and up there each is a ring with one gap in it and the wall is all curves
 // Knob 3: Lean. How far the tube leans to the wall. Down here it hangs along it and the curves open outwards. On the way up it swings round and points its end at the wall, and up there every curve closes round that end
-// Knob 4: Fold. How deep the wall is folded. Down here it is flat. On the way up it is pleated like a folding screen, and up there every line of light breaks at every crease and the whole wall goes in zigzags
+// Knob 4: Open. How far the slots are open. Down here each is no wider than a hair. On the way up they widen, and up there the whole wall is light and all that is left of the tube is thin black lines across it
 //
 const W = 64, H = 128;
 const { max, min } = Math;
@@ -37,16 +35,16 @@ const mag = (v) => (v < 0 ? -v : v);
 const div = (a, b) => Math.trunc(a / b);
 const wide = (a, b, k) => Math.floor((a * b) / 2 ** k); // a product too large for 32 bits, and down again
 const mix = (h, v) => { h = Math.imul(h ^ v, 2654435761), h ^= h >>> 15, h = Math.imul(h, 1274126177); return (h ^ (h >>> 13)) >>> 0; };
-const LOW = [-1, 0, 0, 0], TOP = [1, 4, 1, 1]; // where the four knobs end
+const LOW = [-1, 0, 0, -1], TOP = [1, 4, 1, 1]; // where the four knobs end
 const GLIDE = 41; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 const ROWS = 18, CELLS = 5, KNOTS = 2 * ROWS + 1; // rings of slots from one end of the tube to the other, slots round a ring, and the places along it whose turn is known
 const FAR = 6656, OFF = 11264, CLOSE = 486; // how far the lamp is from the wall, 256 to an LED, how much K1 adds to that on the way down, and by how much it is divided on the way up, 256 to once
 const LEAST = 5120; // the light does not gather closer than this, 256 to an LED
-const LEAN = [2086, 7000]; // how far the tube leans, 65536 to a turn, and how much K3 adds
-const FOLD = [2900, 28000, 400]; // which way across the wall its pleats go, 65536 to a turn, how many of them there are to an LED, 262144 to one, and how far forward a crease comes with K4 up, 1024 to as far as the lamp is
+const LEAN = [2086, 8300]; // how far the tube leans, 65536 to a turn, and how much K3 adds
+const OPEN = [80, 470, 1920]; // how broad every slot is with K4 down and with it up, like CUT, and how long it is there, 2048 to all the way to the next
 const HANG = [[5632, 1792, 1369], [18432, 2816, 997]]; // where in front of the wall the lamp hangs, how far it sways, 256 to an LED, and how quickly, 65536 to a turn in a second
-const ROLL = [4380, 900, 12000]; // which way across the wall the tube lies, how far it is pulled round by its own twist, and how far K3 swings it
-const TURN = 35036, TIE = 47, LOSS = 205; // the end that is driven, 67108864 to a turn in a step, how stiff the tube is to a twist, 1024 to all of it at once, and how much of it dies away, 65536 to all
+const ROLL = [4380, 900, 6000]; // which way across the wall the tube lies, how far it is pulled round by its own twist, and how far K3 swings it
+const TURN = 35036, TIE = 47, LOSS = 330; // the end that is driven, 67108864 to a turn in a step, how stiff the tube is to a twist, 1024 to all of it at once, and how much of it dies away, 65536 to all
 const GRIP = 801000, SLACK = 80100, RUN = 171, CATCH = 50050; // how much twist the brake holds, how much is left when it runs freely, how quickly it runs, 1024 to all of that in a step, and how slow it must be to be caught again
 const KNOCK = [285000, 64]; // how quickly a tap turns the middle of the tube, 67108864 to a turn in a step, and for how many steps it does. However often it is tapped it goes no quicker
 const STEP = 8; // 1024 to a second
@@ -57,8 +55,8 @@ export function setup(params) {
     k: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, left: 0, time: 0, rest: 999, push: 0, slip: 0, far: 0,
     q: new Int32Array(KNOTS), v: new Int32Array(KNOTS), pull: 0,
     hyp: new Int32Array(2049), atan: new Int32Array(2049), low: new Int32Array(2049), high: new Int32Array(2049), fall: new Int32Array(2048), soft: new Int32Array(2048), tone: new Uint32Array(257),
-    long: new Int32Array(ROWS * CELLS), broad: new Int32Array(ROWS), ring: new Int32Array(ROWS), start: new Int32Array(ROWS), hl: new Int32Array(ROWS * CELLS), ht: new Int32Array(ROWS), off: new Int32Array(ROWS),
-    turn: new Int32Array(KNOTS + 1), thin: new Int32Array(KNOTS + 1),
+    long: new Int32Array(ROWS * CELLS), broad: new Int32Array(ROWS), ring: new Int32Array(ROWS), start: new Int32Array(ROWS), hl: new Int32Array(ROWS * CELLS), ht: new Int32Array(ROWS), off: new Int32Array(ROWS), row: [0, 1, 2].map(() => [0, 1, 2, 3, 4].map(() => new Int32Array(W + 1))),
+    turn: new Int32Array(KNOTS), more: new Int32Array(KNOTS), thin: new Int32Array(KNOTS),
   };
   for (let i = 0, a = 0; i <= 256; i++) {
     while (a < INK.length - 2 && min(255, i) > INK[a + 1][0]) a++;
@@ -102,13 +100,16 @@ function sine(t) { // 65536 to a turn, 16384 to one
 }
 const blend = (a, b, t) => a + (((b - a) * t) >> 12);
 
-function tune(s) { // how the slots are cut, as K2 stands
-  const q = s.k[1] >> 5; // 8192 at the top, and 4096 where it opens
+function tune(s) { // how the slots are cut, as K2 stands, and how far they are open, as K4 does
+  const q = s.k[1] >> 5, k = s.k[3] >> 4; // 8192 at the top, and 4096 where it opens
   for (let i = 0; i < ROWS; i++) {
-    const t = q < 4096 ? q : q - 4096;
-    s.ht[i] = q < 4096 ? blend(1100, s.broad[i], min(4096, t * 2 - ((t * t) >> 12))) : blend(s.broad[i], s.ring[i], t);
-    s.off[i] = (s.start[i] * min(4096, 2 * q)) >> 12;
-    for (let j = i * CELLS; j < (i + 1) * CELLS; j++) s.hl[j] = q < 4096 ? blend(400, s.long[j], t) : blend(s.long[j], (j + 2 * i) % CELLS ? 2900 : 1700, t); // and at the top a ring has one gap left in it
+    const t = q < 4096 ? q : q - 4096, h = q < 4096 ? blend(512, s.broad[i], t) : blend(s.broad[i], s.ring[i], t);
+    s.ht[i] = k > 0 && h > OPEN[1] ? h : blend(h, OPEN[k < 0 ? 0 : 1], mag(k));
+    s.off[i] = (s.start[i] * clip(q - 512, 0, 3584)) >> 12; // they come apart first and then slide off round the tube
+    for (let j = i * CELLS; j < (i + 1) * CELLS; j++) {
+      const l = q < 4096 ? blend(400, s.long[j], t) : blend(s.long[j], (j + 2 * i) % CELLS ? 2150 : 1200, t); // and at the top a ring has one gap left in it
+      s.hl[j] = k > 0 && l < OPEN[2] ? blend(l, OPEN[2], k) : l;
+    }
   }
 }
 
@@ -149,35 +150,47 @@ export function draw(display, params) {
   const roll = ROLL[0] + ((ROLL[1] * s.pull) >> 15) + ((ROLL[2] * (s.k[2] >> 4)) >> 12), lean = LEAN[0] + ((LEAN[1] * (s.k[2] >> 4)) >> 12);
   const cr = sine(roll + 16384), sr = sine(roll), cl = sine(lean + 16384), sl = sine(lean);
   for (let i = 0; i < KNOTS; i++) s.turn[i] = ((s.q[i] + ((s.v[i] * s.left) >> 3)) >> 10);
-  for (let i = 0; i < KNOTS; i++) { // where the tube is twisted a slot lies aslant, and is thinner for it
-    const d = clip(((s.turn[min(KNOTS - 1, i + 1)] - s.turn[max(0, i - 1)]) << 16) >> 16, -16000, 16000), e = (d * 164) >> 10; // 512 to as much round as along
+  for (let i = 0; i < KNOTS; i++) { // how much further round the next one is, and where the tube is twisted a slot lies aslant and is thinner for it
+    s.more[i] = ((s.turn[min(KNOTS - 1, i + 1)] - s.turn[i]) << 16) >> 16;
+    const d = clip(s.more[i] + s.more[max(0, i - 1)], -16000, 16000), e = (d * 164) >> 10; // 512 to as much round as along
     s.thin[i] = div(131072, root(262144 + e * e));
   }
-  s.turn[KNOTS] = s.turn[KNOTS - 1], s.thin[KNOTS] = s.thin[KNOTS - 1];
-  // in the tube's own three ways: across it, along it and from it to the wall. Each is so much more for one LED across, 65536 to an LED
-  const nx = (sine(FOLD[0] + 16384) * FOLD[1]) >> 14, ny = (sine(FOLD[0]) * FOLD[1]) >> 14, deep = (((D * FOLD[2]) >> 10) * (s.k[3] >> 4)) >> 12;
-  const tilt = (x, y, z) => { const up = (y * cr - x * sr) >> 14; return [(x * cr + y * sr) >> 12, (up * cl + z * sl) >> 12, (z * cl - up * sl) >> 12]; }; // 65536 to one, from 16384
-  const flat = tilt(16384, 0, 0), per = div(268435456, (R * R) >> 8), foot = (((D * D) >> 14) * per) >> 16;
-  const { hyp, atan, low, high, fall, soft, turn, thin, hl, ht, off, tone } = s;
-  for (let y = 0; y < H; y++) {
-    const dx = -fx, dy = 256 * y - fy, up = (dy * cr - dx * sr) >> 14;
+  const per = div(268435456, (R * R) >> 8), foot = (((D * D) >> 14) * per) >> 16;
+  // in the tube's own three ways, across it, along it and from it to the wall, 65536 to an LED, and how much more of each two LEDs across are
+  const side = -sr, ax = cr * 8, aa = (side * cl) >> 11, az = (-side * sl) >> 11;
+  const { hyp, atan, low, high, fall, soft, turn, more, thin, hl, ht, off, tone } = s;
+  const ask = (to, y) => { // where the ray to every second LED of a row goes through the tube. What lies between is halfway between
+    const dx = -fx, dy = 256 * y - fy, up = (dy * cr - dx * sr) >> 14, [tw, tu, tt, to_, tf] = to;
     let X = (dx * cr + dy * sr) >> 6, A = (up * cl + D * sl) >> 6, Z = (D * cl - up * sl) >> 6;
-    let e = ny * (y - 64) - nx * 32; // which leaf of the wall this is, and how far across it, 262144 to one
-    for (let x = 0; x < W; x++, X += flat[0], A += flat[1], Z += flat[2], e += nx) {
-      const m = (e >> 6) & 8191, over = ((m < 4096 ? m : 8192 - m) * deep) >> 12, qa = A - ((over * sl) >> 6), qz = Z - ((over * cl) >> 6); // 256 to an LED, and out of the wall
-      const px = mag(X) >> 10, pz = mag(qz) >> 10, pa = mag(qa) >> 10, big = max(px, pz, 1), k = div(min(px, pz) << 11, big), r = (big * hyp[k]) >> 14;
+    for (let x = 0; x <= W; x += 2, X += ax, A += aa, Z += az) {
+      const px = mag(X) >> 10, pz = mag(Z) >> 10, pa = mag(A) >> 10, big = max(px, pz, 1), k = div(min(px, pz) << 11, big), r = (big * hyp[k]) >> 14;
+      const along = pa < r ? low[div(pa << 11, r)] : high[div(r << 11, max(1, pa))], w = clip(9216 + (A < 0 ? -along : along), 0, 18431), n = w >> 9;
+      const near = clip((((r * r + pa * pa) >> 10) * per >> 16) - foot, 0, 2047), g = (r * soft[near]) >> 6;
+      let u = px <= pz ? atan[k] : 16384 - atan[k];
+      if (Z < 0) u = 32768 - u;
+      if (X < 0) u = -u;
+      tw[x] = w, tu[x] = u + turn[n] + ((more[n] * (w & 511)) >> 9), tt[x] = (g * 77) >> 10, to_[x] = (g * thin[n] * 80) >> 18, tf[x] = fall[near];
+    }
+    for (let x = 1; x < W; x += 2) half(to, x, to, x - 1, to, x + 1);
+  };
+  const half = (to, x, a, i, b, j) => { to[0][x] = (a[0][i] + b[0][j]) >> 1, to[1][x] = a[1][i] + (((b[1][j] - a[1][i]) << 16) >> 17), to[2][x] = (a[2][i] + b[2][j]) >> 1, to[3][x] = (a[3][i] + b[3][j]) >> 1, to[4][x] = (a[4][i] + b[4][j]) >> 1; };
+  let [one, two, mid] = s.row;
+  ask(two, 0);
+  for (let y = 0; y < H; y++) {
+    let now = two;
+    if (y & 1) {
+      [one, two] = [two, one], ask(two, y + 1), now = mid;
+      for (let x = 0; x < W; x++) half(mid, x, one, x, two, x);
+    }
+    for (let x = 0; x < W; x++) {
+      const w = now[0][x], j = w >> 10, gt = now[2][x], go = now[3][x];
       let c = 0;
-      const along = pa < r ? low[div(pa << 11, r)] : high[div(r << 11, max(1, pa))], w = 9216 + (qa < 0 ? -along : along);
-      if (w >= 512 && w < 17920) {
-        const j = w >> 10, near = clip((((r * r + pa * pa) >> 10) * per >> 16) - foot, 0, 2047), n = w >> 9, f = w & 511, g = (r * soft[near]) >> 6;
-        const t = (((ht[j] - mag((w & 1023) - 512)) * g) >> 6) * 77 >> 10;
-        if (t > -128) {
-          let u = px <= pz ? atan[k] : 16384 - atan[k];
-          if (qz < 0) u = 32768 - u;
-          if (X < 0) u = -u;
-          u = (u + turn[n] + (((turn[n + 1] - turn[n]) * f) >> 9) + off[j]) & 65535;
-          const cell = u * CELLS, i = cell >> 16, o = ((((((hl[j * CELLS + i] - mag(((cell & 65535) >> 4) - 2048)) * g) >> 6) * thin[n]) >> 8) * 80) >> 10;
-          if (o > -128) c = tone[(((((min(256, t + 128) * min(256, o + 128)) >> 8) * min(256, (ht[j] * g) >> 10)) >> 8) * fall[near]) >> 8];
+      if (w >= 512 && w < 17920) { // how much of the LED lies in the slot, 256 to all of it. A gap or a slot narrower than an LED is never darker or brighter than it is broad
+        const t = max(min(256, (((ht[j] - mag((w & 1023) - 512)) * gt) >> 6) + 128), 256 - (((512 - ht[j]) * gt) >> 5));
+        if (t > 0) {
+          const cell = ((now[1][x] + off[j]) & 65535) * CELLS, l = hl[j * CELLS + (cell >> 16)];
+          const o = max(min(256, (((l - mag(((cell & 65535) >> 4) - 2048)) * go) >> 6) + 128), 256 - ((max(0, 2048 - l) * go) >> 5));
+          if (o > 0) c = tone[(((((t * o) >> 8) * min(256, (ht[j] * gt) >> 6)) >> 8) * now[4][x]) >> 8];
         }
       }
       display.setPixel(x, y, c & 255, (c >> 8) & 255, c >> 16);
