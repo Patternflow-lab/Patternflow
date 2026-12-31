@@ -134,13 +134,13 @@ void update(float dt, const InputFrame& input) {
   on_ = 1;
   const int32_t up = ((k_[1] >> 8) * FAR_[1]) >> 8, w = up & 255, c = 256 - (k_[2] >> 8), e = clip((65536 - k_[3]) / 240, 0, 256);  // both turn quicker at first
   keep_ = k_[0] >> 8, cool_ = COOL + ((keep_ * LEAN) >> 8), gain_ = GAIN + most(0, COOL - mag(cool_));  // where neither the large nor the small hold more, chance has to tell them apart
-  jag_ = ((65536 - c * c) * JAG) >> 16, near_ = ((65536 - c * c) * NEAR) >> 16, fill_ = (e * e) >> 8, gone_ = most(near_, 256 - ((fill_ * e) >> 8));
+  jag_ = ((65536 - c * c) * JAG) >> 16, near_ = ((65536 - c * c) * NEAR) >> 16, fill_ = (e * e) >> 8, gone_ = most((near_ * 17) >> 4, 256 - ((fill_ * e) >> 8));
   far_ = ((FAR_[0] * (256 + w + ((w * (w - 256)) >> 10))) >> 8) << (up >> 8);
   small_ = SMALL + ((far_ * far_) >> 12) + ((most(0, keep_) * far_) >> 8) + (((256 - e) * (384 - e)) >> 8) * ((far_ >> 6) + (far_ >> 8));  // the further they reach and the thinner they are, the fewer reach that far
   rest_ = least(9999, rest_ + ms);
   if (rest_ > 1000 && input.btnPressed[2]) rest_ = 0;  // tapped any faster it would flicker
   const int32_t r = least(rest_, FALL);
-  tap_ = r < FALL ? least(least(256, 12 + 2 * r), (FALL - r) >> 1) : 0, front_ = 3200 - r, wake_ = 48 + (r >> 3);  // all but the smallest light up at once, and the largest go dark again first
+  tap_ = r < FALL ? least(least(256, 16 + ((3 * r) >> 1)), (FALL - r) >> 1) : 0, front_ = 3200 - r, wake_ = 48 + (r >> 3);  // all but the smallest light up at once, and the largest go dark again first
   // it goes by so many cuts a second and not by so much closer, so where the way in is a short part the panel sinks faster
   const int32_t one = 2560 - doubled(2 * part(UP)), two = 2560 - doubled(2 * part(UP + 1)), gone = clip(doubled(size_ >> 6) - doubled(FULL >> 6), 0, one);
   frac_ += (((one + (two - one) * gone / one + 256) * PACE) >> 9) * ms;
@@ -230,19 +230,20 @@ void draw() {
   PFCanvas::clear();
   for (int32_t j = 0; j < H; j++) {
     const int32_t a = 256 * j, b = a + 256;
+    bool dark = true;  // nothing in it gives light yet
     for (int32_t x = 0; x < W; x++) row_[x] = 0;
     int32_t n = 0;
     for (int32_t i = 0; i < n_;) {  // every piece in this row, the larger ones first
       const Piece& p = it_[i];
       const int32_t c = ((least(b, p.to) - most(a, p.from)) * p.all) >> 8;
-      if (c >= 256 && p.left <= 0 && p.right >= W * 256) n = 0;  // it hides all that came before
-      if (c > 0 && p.left < W * 256 && p.right > 0 && n < DEEP) in_[n] = (int16_t)i, how_[n++] = (int16_t)c;
+      if (c >= 256 && p.left <= 0 && p.right >= W * 256) n = 0, dark = true;  // it hides all that came before
+      if (c > 0 && p.left < W * 256 && p.right > 0 && n < DEEP) dark = dark && !tone_[p.a] && !tone_[p.b], in_[n] = (int16_t)i, how_[n++] = (int16_t)(dark ? -c : c);  // black over black need not be painted
       for (i++; i < n_ && (it_[i].top >= b || it_[i].end <= a);) i = it_[i].next;
     }
     for (int32_t i = n - 1, from = W, to = 0; i >= 0; i--) {  // from the front, what is hidden by those before it
       const Piece& p = it_[in_[i]];
       const int32_t x0 = most(0, p.left), x1 = least(W * 256, p.right), a0 = (x0 + 255) >> 8, a1 = x1 >> 8;
-      if (x0 >> 8 >= from && a1 + ((x1 & 255) != 0) <= to) how_[i] = -how_[i];
+      if (x0 >> 8 >= from && a1 + ((x1 & 255) != 0) <= to) how_[i] = -mag(how_[i]);
       else if (how_[i] >= 256 && a0 < a1 && (from >= to || (a0 <= to && a1 >= from))) from = least(from, a0), to = most(to, a1);
     }
     int32_t g = 0, from = 0, to = 0, lo = 0, hi = 0;  // pieces with an edge in common go on together, or what is behind the first would show through it

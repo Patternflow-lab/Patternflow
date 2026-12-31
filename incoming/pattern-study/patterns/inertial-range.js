@@ -107,10 +107,10 @@ export function update(dt, input, params) {
   const c = 256 - (k[2] >> 8), e = clip(div(65536 - k[3], 240), 0, 256); // both turn quicker at first
   s.jag = ((65536 - c * c) * JAG) >> 16, s.near = ((65536 - c * c) * NEAR) >> 16, s.fill = (e * e) >> 8;
   s.far = ((FAR[0] * (256 + w + ((w * (w - 256)) >> 10))) >> 8) << (up >> 8);
-  s.small = SMALL + ((s.far * s.far) >> 12) + ((max(0, s.keep) * s.far) >> 8) + (((256 - e) * (384 - e)) >> 8) * ((s.far >> 6) + (s.far >> 8)), s.gone = max(s.near, 256 - ((s.fill * e) >> 8)); // the further they reach and the thinner they are, the fewer reach that far
+  s.small = SMALL + ((s.far * s.far) >> 12) + ((max(0, s.keep) * s.far) >> 8) + (((256 - e) * (384 - e)) >> 8) * ((s.far >> 6) + (s.far >> 8)), s.gone = max((s.near * 17) >> 4, 256 - ((s.fill * e) >> 8)); // the further they reach and the thinner they are, the fewer reach that far
   s.rest = min(9999, s.rest + ms);
   if (s.rest > 1000 && input && input.btnPressed && input.btnPressed[2]) s.rest = 0; // tapped any faster it would flicker
-  s.tap = s.rest < FALL ? min(256, 12 + 2 * s.rest, (FALL - s.rest) >> 1) : 0, s.front = 3200 - min(s.rest, FALL), s.wake = 48 + (min(s.rest, FALL) >> 3); // all but the smallest light up at once, and the largest go dark again first
+  s.tap = s.rest < FALL ? min(256, 16 + ((3 * s.rest) >> 1), (FALL - s.rest) >> 1) : 0, s.front = 3200 - min(s.rest, FALL), s.wake = 48 + (min(s.rest, FALL) >> 3); // all but the smallest light up at once, and the largest go dark again first
   // it goes by so many cuts a second and not by so much closer, so where the way in is a short part the panel sinks faster
   const one = 2560 - doubled(s, 2 * part(s, UP)), two = 2560 - doubled(s, 2 * part(s, UP + 1)), gone = clip(doubled(s, s.size >> 6) - doubled(s, FULL >> 6), 0, one);
   s.frac += (((one + div((two - one) * gone, one) + 256) * PACE) >> 9) * ms;
