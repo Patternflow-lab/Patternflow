@@ -36,16 +36,16 @@ const div = (a, b) => Math.trunc(a / b);
 const mix = (h, v) => { h = Math.imul(h ^ v, 2654435761), h ^= h >>> 15, h = Math.imul(h, 1274126177); return (h ^ (h >>> 13)) >>> 0; };
 const LOW = [-1, 0, 0, 0.06], TOP = [1, 4, 1, 1]; // where the four knobs end
 const GLIDE = 41; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
-const N = 40, DEEP = 24, MOST = 200; // how many strips either side of the still spot, how many sharings back and ahead they are worked out from, and how many pairs there is room for in a frame
-const STILL = [27, 50], PULL = [1670, 3740]; // the spot that stands still, and the way out from it, 4096 to one
-const SIZE = [29, 22]; // how long along the pull and across it the piece on the still spot is when its turn begins, LEDs, with the knobs at the opening
+const N = 40, DEEP = 24, MOST = 150; // how many strips either side of the still spot, how many sharings back and ahead they are worked out from, and how many pairs there is room for in a frame
+const STILL = [[27, 50], [46, 84]], PULL = [1670, 3740]; // the spot that stands still with K3 down and with K3 up, and the way out from it, 4096 to one
+const SIZE = [40, 30], GROW = [2700, 5600]; // how long along the pull and across it the piece on the still spot is when its turn begins, LEDs, with the knobs at the opening. And what K2 down and K2 up make of that, 4096 to the same
 const HELD = [1450000, 1500000]; // how much sooner K1 down has a pair turn, and how much later K1 up, 1048576 to twice as long
 const EVEN = [2048, 600, 1240]; // what the larger of a pair gets with K2 down, and what K2 adds half way up and all the way, 4096 to all of it
-const RATE = [300, 480], TUG = 2600, EASE = [1500, 1400, 1000, 700]; // how fast the sheet is drawn, 1048576 to twice as long, in a 1024th of a second: always, and in the middle of a turning besides. And by a tap. How much slower with K1 down, with K1 up, with K3 up and with K4 up, 4096 to standing still
+const RATE = [300, 480], TUG = 2200, EASE = [1500, 1400, 1000, 1200]; // how fast the sheet is drawn, 1048576 to twice as long, in a 1024th of a second: always, and in the middle of a turning besides. And by a tap. How much slower with K1 down, with K1 up, with K3 up and with K4 up, 4096 to standing still. While K1 turns the sheet waits, or it would undo every step of it
 const TURNS = 2048; // how much of the time between two turnings a turning takes, 4096 to all of it
 const LEAN = 1360, WIDER = 5200, SPIN = 420; // how far K3 leans, half a turn being 4096, how much it makes up for how thin that leaves them, and how far it turns the way out as well
 const SLOPE = [3277, 2458]; // which way a piece gets brighter
-const FLARE = 180, REACH = 8; // how bright the cut burns while it swings, 255 to all it has, and how many LEDs away half of it is left
+const FLARE = 215, REACH = 10; // how bright the cut burns while it swings, 255 to all it has, and how many LEDs away half of it is left
 const DARK = 70, HOT = 212; // which pieces are dark and which are of the other colour, 256 to all of them
 const ROOTS = [46341, 38968, 35734, 34219, 33485, 33124, 32946, 32857]; // the square root of two, the root of that, and so on, 32768 to one
 const INK = [ // how a piece heats up, 255 to all it has
@@ -56,7 +56,7 @@ const INK = [ // how a piece heats up, 255 to all it has
 export function setup(params) {
   const s = params.st = {
     k: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, rest: 999, tug: 0, push: 0,
-    level: 64, e: 0, ease: 4096, tau: 0, hold: 0, more: 2048, gain: 4096, long: [65536, 65536], f: 2048, c0: 0, l: 65536, xc: 0, yc: 0, sn: 4096, cs: 0, ox: 0, oy: 0, thin: 0,
+    level: 64, e: 0, ease: 4096, tau: 0, hold: 0, more: 2048, gain: 4096, long: [65536, 65536], f: 2048, c0: 0, l: 65536, xc: 0, yc: 0, sn: 4096, cs: 0, ox: 0, oy: 0, x: 0, y: 0, grow: 4096, wait: 0, thin: 0,
     nu: new Int8Array(2 * N), nv: new Int8Array(2 * N), way: new Uint8Array(2 * N), u: new Int32Array(2 * N + 1), v: new Int32Array(2 * N + 1), pow: new Int32Array(2 * DEEP + 1),
     kind: new Uint8Array(4 * N * N), next: new Uint8Array(4 * N * N), tone: new Uint32Array(512), twice: new Int32Array(257), glow: new Int32Array(256), pair: [], had: new Int32Array(2 * N * (N + 2)), n: 0,
   };
@@ -133,7 +133,7 @@ function share(s) { // where in its strips the still spot lies, 65536 to all of 
 }
 
 function tune(s) {
-  const a = s.k[0] >> 4, b = s.k[1] >> 5, c = s.k[2] >> 4, d = max(0, div(((s.k[3] >> 4) - 246) * 4096, 3850)); // 4096 to one, and b 8192
+  const a = s.k[0] >> 4, b = s.k[1] >> 5, c = s.k[2] >> 4, o = max(0, div(((s.k[3] >> 4) - 246) * 4096, 3850)), d = (o * (6144 - (o >> 1))) >> 12; // 4096 to one, and b 8192. K4 opens quicker at first
   s.hold = (HELD[a < 0 ? 0 : 1] >> 12) * a, s.ease = ((4096 - ((EASE[a < 0 ? 0 : 1] * mag(a)) >> 12)) * (4096 - ((EASE[2] * c + EASE[3] * d) >> 12))) >> 12;
   const more = EVEN[0] + (b < 4096 ? (EVEN[1] * b) >> 12 : EVEN[1] + (((EVEN[2] - EVEN[1]) * (b - 4096)) >> 12));
   if (more !== s.more || !s.on) {
@@ -147,6 +147,8 @@ function tune(s) {
   s.sn = sine(w), s.cs = sine(w + 2048 > 4096 ? 0 : w + 2048), s.thin = d;
   const z = (SPIN * c) >> 12, p = sine(2048 - z), q = sine(z);
   s.ox = (PULL[0] * p - PULL[1] * q) >> 12, s.oy = (PULL[1] * p + PULL[0] * q) >> 12;
+  s.x = STILL[0][0] * 4096 + (STILL[1][0] - STILL[0][0]) * c, s.y = STILL[0][1] * 4096 + (STILL[1][1] - STILL[0][1]) * c;
+  s.grow = b < 4096 ? GROW[0] + (((4096 - GROW[0]) * b) >> 12) : 4096 + (((GROW[1] - 4096) * (b - 4096)) >> 12);
 }
 
 function ahead(s) { // the pairs have all turned: two across have become two along
@@ -179,17 +181,18 @@ export function update(dt, input, params) {
   s.part += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000) * 16;
   const t = div(s.part, 15625); // 1024 to a second, however long the frames are
   s.part -= t * 15625, s.rest = min(999, s.rest + t);
-  let moved = !s.on;
+  let moved = !s.on, turned = false;
   for (let i = 0; i < 4; i++) {
     const to = Math.floor(clip(v[i] ?? [0, 2, 0, 0.06][i], LOW[i], TOP[i]) * 65536 + 0.5), d = to - s.k[i];
-    if (d) s.k[i] = !s.on || mag(d) < 128 ? to : s.k[i] + div(d * t, t + GLIDE), moved = true; // as the knobs stand when it starts
+    if (d) s.k[i] = !s.on || mag(d) < 128 ? to : s.k[i] + div(d * t, t + GLIDE), moved = true, turned = turned || i === 0; // as the knobs stand when it starts
   }
   if (moved) tune(s);
   if (!s.on) s.e = s.hold + (s.l << 2);
   s.on = 1;
   if (input && input.btnPressed && input.btnPressed[2] && s.rest > 700) s.rest = 0, s.tug = TUG * 16;
-  s.push += div((s.tug - s.push) * t, t + 12), s.tug -= div(s.tug * t, t + 260); // a tap takes hold in a few frames and is gone in half a second
-  s.e += ((RATE[0] + ((RATE[1] * ((s.tau * (4096 - s.tau)) >> 10)) >> 12) + (s.push >> 4)) * s.ease * t) >> 12; // the sheet gives most while the pairs are turning
+  s.push += div((s.tug - s.push) * t, t + 20), s.tug -= div(s.tug * t, t + 260); // a tap takes hold in a few frames and is gone in half a second
+  s.wait += turned ? div((4096 - s.wait) * t, t + 20) : -div(s.wait * t, t + 150);
+  s.e += (((RATE[0] + ((RATE[1] * ((s.tau * (4096 - s.tau)) >> 10)) >> 12) + (s.push >> 4)) * s.ease) >> 12) * (((4096 - s.wait) * t) >> 4) >> 8; // the sheet gives most while the pairs are turning
   for (let g = 0; g < 9; g++) {
     if (s.e - s.hold >= s.l << 4) ahead(s);
     else if (s.e < s.hold) back(s);
@@ -199,7 +202,7 @@ export function update(dt, input, params) {
 }
 
 function lay(s) { // where the strips lie, 4096 to an LED
-  const m = twofold(s, s.e >> 4), n = div(268435456, m), big = 4096 + (((4096 - s.sn) * WIDER) >> 12), u = (((SIZE[0] * m) >> 4) * big) >> 8, v = (((SIZE[1] * n) >> 5) * big) >> 11;
+  const m = twofold(s, s.e >> 4), n = div(268435456, m), big = ((4096 + (((4096 - s.sn) * WIDER) >> 12)) * s.grow) >> 12, u = (((SIZE[0] * m) >> 4) * big) >> 8, v = (((SIZE[1] * n) >> 5) * big) >> 11;
   s.u[N] = -Math.floor((s.xc * u) / 65536), s.v[N] = -Math.floor((s.yc * v) / 65536);
   const wide = (size, k) => min(4096000, Math.floor((size * s.pow[DEEP + clip(k, -DEEP, DEEP)]) / 4096));
   for (let i = N; i < 2 * N; i++) s.u[i + 1] = s.u[i] + wide(u, s.nu[i]), s.v[i + 1] = s.v[i] + wide(v, s.nv[i]);
@@ -248,7 +251,7 @@ function pairUp(s, i, j) { // the pair in strip i whose first is 2j across, and 
   for (let n = 0; n < 2; n++) {
     const p = s.kind[i * 2 * N + clip(q + n, 0, 2 * N - 1)], own = 161 + (mix(p, 9) & 95), deep = mag(((ea * (n ? w - cx : cx) + eb * (n ? h : 0)) >> 12) + ec), slim = min(round, div(deep * 4096, reach)); // the widest circle that goes in it
     const warm = (heat * own) >> 8, all = ((warm + (((255 - warm) * s.thin) >> 13)) * clip((slim - 7 - ((27 * s.thin) >> 12)) * 6, 0, 256)) >> 8, dark = p < DARK ? 4096 - s.thin : 0; // what is thinner than an LED goes out
-    const base = (((40 + ((136 * s.thin) >> 12)) * (4096 - dark) + 4 * dark) >> 12), more = (((184 - ((106 * s.thin) >> 12)) * (4096 - dark) + 18 * dark) >> 12);
+    const base = (((30 + ((146 * s.thin) >> 12)) * (4096 - dark) + 4 * dark) >> 12), more = (((142 - ((64 * s.thin) >> 12)) * (4096 - dark) + 18 * dark) >> 12);
     c.lo[n] = lo[n], c.span[n] = max(16, hi[n] - lo[n]), c.from[n] = (base * all) >> 8, c.rise[n] = div(more * all * 256, c.span[n]);
     c.ink[n] = p >= HOT ? 256 : 0, c.flare[n] = (((FLARE * burn) >> 12) * all) >> 8;
     // what is pared off its sides, off its two ends less, so that it is a stroke in the end. While it turns the corner it lies in is kept
@@ -276,10 +279,11 @@ export function draw(display, params) {
   const ux = div(-e2y * 4096, sn), uy = div(e2x * 4096, sn), vx = div(oy * 4096, sn), vy = div(-ox * 4096, sn);
   const get = (i, j) => { const n = s.had[i * (N + 2) + j]; return n ? s.pair[n - 1] : pairUp(s, i, j); };
   const edge = (d) => clip(d + 32, 0, 64);
+  const x8 = s.x >> 6, y8 = s.y >> 6, u00 = (x8 * ux + y8 * uy) >> 6, v00 = (x8 * vx + y8 * vy) >> 6; // where the first LED lies
   const dg = (SLOPE[0] * ux + SLOPE[1] * vx) >> 6;
   let q = N;
   for (let y = 0; y < H; y++) {
-    let u = -STILL[0] * ux + (y - STILL[1]) * uy, v = -STILL[0] * vx + (y - STILL[1]) * vy, i = N, j = 0, u0 = 0, u1 = 0, v1 = 0, far = 0, up = 0, de = 0, c = null;
+    let u = y * uy - u00, v = y * vy - v00, i = N, j = 0, u0 = 0, u1 = 0, v1 = 0, far = 0, up = 0, de = 0, c = null;
     for (let x = 0; x < W; x++, u += ux, v += vx, far += de, up += dg) { // from one LED to the next how far it is from the cut and how bright it is there only go up by so much
       if (!c || u < u0 || u >= u1 || v >= v1) { // on to the next pair
         while (i < 2 * N - 1 && s.u[i + 1] <= u) i++;
