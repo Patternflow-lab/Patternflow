@@ -12,13 +12,13 @@
 // Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. All in whole numbers. Once a frame every other LED is asked which cuts
-// it lies inside of, and that gives the pieces, never more than a few dozen.
-// They are what the springs move. The height of the wall goes along the rows and
-// down the columns of those same LEDs and back, which is how far the blue gets.
-// Then each LED takes its height from its piece, and the ones a cut runs through
-// take it from two. The cuts are followed along a row with additions alone.
-// K3 is what makes this longer. Everything is static, 24 KB.
+// Cost. All in whole numbers. Once a frame every cut is met with every other line
+// of LEDs, one root each, and that gives the pieces. They are what the springs
+// move. The height of the wall goes along the rows and down the columns at every
+// other LED and back, which is how far the blue gets. Then each LED takes its
+// height from its piece with one addition, and the ones a cut or the edge of a
+// slat runs through are lit twice. K4 makes that longer, and K3 adds to the cuts.
+// Everything is static, 23 KB.
 
 #pragma once
 #include <Arduino.h>
@@ -41,16 +41,17 @@ constexpr float LOW_[4] = {-1.0f, 0.0f, -1.0f, 0.06f}, TOP_[4] = {1.0f, 4.0f, 1.
 constexpr int32_t GLIDE = 41;  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 constexpr int32_t STEP = 8;  // 1024 to a second
 constexpr int32_t M = 6, IDS = 64;  // the cuts, and what can come of them. A piece is known by which cuts it lies inside of
-constexpr int32_t AX[M] = {18, 46, 32, 40, 14, 50}, AY[M] = {38, 84, 62, 16, 106, 50};  // a place each cut always runs through, LEDs, and it strays from there
+constexpr int32_t AX[M] = {18, 46, 32, 40, 14, 50}, AY[M] = {38, 84, 62, 16, 106, 50};  // a place each cut is meant to run through, LEDs, and it strays from there
 constexpr int32_t FACE[M] = {0, 10000, -8400, 5000, -15400, 17300};  // which way it faces there, 65536 to a turn, and never against another, or two would close like an eye
 constexpr int32_t WIDE[M] = {420, 250, 200, 330, 180, 150};  // how wide it is beside the others, 256 to one
+constexpr int32_t DEEP[M] = {3200, 1024, 800, 640, 576, 640}, HOLD = 1597440;  // how far each may reach in from the edge it comes from, 16 to an LED, before the rest of the way counts a quarter, and how far along it the place lies where it is held, 60 LEDs on one of the usual width
 constexpr int32_t STRAY[4] = {22, 33, 27, 10};  // how fast they lean, stray across, stray down, and all go round together, 4194304 to a turn
 constexpr int32_t PASS[3][3] = {{6000, 40, 5250}, {7700, 36, 4650}, {9300, 44, 4900}};  // how long each of the three behind the wall takes from side to side, 1024 to a second, how broad it is, LEDs, and how far out it leans on a piece, 4096 to one
-constexpr int32_t AMP[3] = {60, 200, 104}, GAIN[3] = {2700, -3900, 1800}, SOFT[3] = {2900, -4100, 1700};  // how far the pieces come out, how strong the blue is and how near it stays, with the first knob from all the way down
-constexpr int32_t AJAR = 9000, MORE = 170;  // how far every other piece stands out when nothing leans on it, 65536 to one, and how much more with the upper half of the first knob
+constexpr int32_t AMP[3] = {40, 250, 40}, GAIN[3] = {3700, -7000, 3900}, SOFT[3] = {2900, -4100, 1700};  // how far the pieces come out, how strong the blue is and how near it stays, with the first knob from all the way down
+constexpr int32_t AJAR = 9000, LESS = 40, MORE = 380;  // how far every other piece stands out when nothing leans on it, 65536 to one, and how much less or more with the first knob down and up from there
 constexpr int32_t FOLD = 450, FOLDS = 10590, RISE = 230, LIFT = 9;  // how many slats a piece is folded into when the fourth knob begins, 65536 to one in every LED, how often that doubles on the way up, 4096 to once, how much higher the far side of a slat stands, 256 to one, and how far all of them come out
 constexpr int32_t STIFF = 60, DAMP = 9;  // how its spring pulls a piece back, and what slows it
-constexpr int32_t RUNS = 150, RIM = 480, HARD = 6500, REST = 20, GONE = 1366;  // how fast a knock runs out, LEDs a second, how broad it is, 16 to an LED, how hard, how soon the next is as hard again, 4096 to one, and when it is off the panel
+constexpr int32_t RUNS = 150, RIM = 480, FROM = 110, HARD = 6500, REST = 20, GONE = 1366;  // how fast a knock runs out, LEDs a second, how broad it is, 16 to an LED, how long it seems to have run when it begins, 1024 to a second, how hard, how soon the next is as hard again, 4096 to one, and when it is off the panel
 constexpr int32_t WALL[4][3] = {{5, 2, 6}, {46, 6, 22}, {246, 142, 16}, {255, 250, 218}}, BACK[4][3] = {{0, 0, 14}, {0, 16, 140}, {26, 92, 255}, {190, 230, 255}};
 
 float pushK = 0.0f, bendK = 2.0f, cutsK = 0.0f, pleatK = 0.06f;  // where the Lab opens them
@@ -99,16 +100,16 @@ static void pass(int32_t i) {  // the next way past behind the wall, through som
 }
 
 static void cut() {  // where the cuts run
-  const int32_t d = k_[2], bow = 1400 + ((k_[1] * 4300 - most(0, k_[1] - 131072) * 1300) >> 16), big = 16000000 / bow;  // how wide, 16 to an LED: 714 LEDs, 100 and 62
+  const int32_t d = k_[2], bow = 1400 + ((k_[1] * 4300 - most(0, k_[1] - 131072) * 700) >> 16), big = 16000000 / bow;  // how wide, 16 to an LED: 714 LEDs, 100 and 58
   const int32_t n = 11500 + ((d * (d < 0 ? 8900 : 13076)) >> 16);  // how many beside the first, 4096 to one
   many_ = least(M, ((n + 4095) >> 12) + 1);
   for (int32_t i = 0; i < many_; i++) {
     const int32_t q = (stray_[3] >> 6) + FACE[i] + ((sine((stray_[0] >> 6) + i * 10430) * 4400) >> 14), nx = cosine(q), ny = sine(q), r = (big * WIDE[i]) >> 8;
     const int32_t ax = ax_[i] + ((144 * sine((stray_[1] >> 6) + i * 20860)) >> 14), ay = ay_[i] + ((224 * sine((stray_[2] >> 6) + i * 13560)) >> 14);
     const int32_t out = i ? most(0, (i + 1) * 4096 - n) >> 1 : 0;  // the last two of them are on their way in from beyond the edge
-    // it is held where it crosses the edges, so the rounder it is the farther its middle comes out
-    const int32_t off = r - (bow - 10000) * 1900 / (WIDE[i] * 256) + (out ? (((((nx > 0 ? ax : ax - W * 16) * nx + (ny > 0 ? ay : ay - H * 16) * ny) >> 14) + 40) * out) >> 12 : 0);
-    cx_[i] = ax - ((nx * off) >> 14), cy_[i] = ay - ((ny * off) >> 14), cr_[i] = r, per_[i] = 8388608 / r;
+    const int32_t deep = ((nx > 0 ? ax : ax - W * 16) * nx + (ny > 0 ? ay : ay - H * 16) * ny) >> 14, over = most(0, deep - DEEP[i]) >> 2, reach = least(deep, DEEP[i]) + over;
+    const int32_t usual = (1600 * WIDE[i]) >> 8, far = usual + deep - reach + (((reach + 40) * out) >> 12), t = q + HOLD / WIDE[i] * (i & 1 ? -1 : 1);  // it is held at one end, and from there it curls up and the other end swings
+    cx_[i] = ax + ((cosine(t) * (usual - r) - nx * far) >> 14), cy_[i] = ay + ((sine(t) * (usual - r) - ny * far) >> 14), cr_[i] = r, per_[i] = 8388608 / r;
   }
 }
 
@@ -199,7 +200,7 @@ static uint32_t tone(const int32_t c[4][3], int32_t u) {
 void setup() {
   seed_ = esp_random();
   on_ = part_ = left_ = many_ = 0, rest_ = 4096, hit_[0] = hit_[1] = 9999, hard_[0] = hard_[1] = 0;
-  go_[0] = 600, go_[1] = 3600, go_[2] = 5500;
+  go_[0] = 1976, go_[1] = 573, go_[2] = 8625;
   memset(k_, 0, sizeof(k_)), memset(live_, 0, sizeof(live_)), memset(p_, 0, sizeof(p_)), memset(v_, 0, sizeof(v_)), memset(ajar_, 0, sizeof(ajar_)), memset(n_, 0, sizeof(n_)), memset(mx_, 0, sizeof(mx_)), memset(my_, 0, sizeof(my_));
   memset(bx_, 0, sizeof(bx_)), memset(by_, 0, sizeof(by_)), memset(lean_, 0, sizeof(lean_));
   for (int32_t i = 0; i < 256; i++) wall_[i] = tone(WALL, i * 12);
@@ -225,7 +226,7 @@ void update(float dt, const InputFrame& input) {
     if (d) k_[i] = !on_ || mag(d) < 128 ? to : k_[i] + d * t / (t + GLIDE);
   }
   on_ = 1;
-  if (input.btnPressed[1]) { const int32_t i = hit_[0] < hit_[1] ? 1 : 0; hit_[i] = 0, hard_[i] = (rest_ * HARD) >> 12, rest_ = 0; }
+  if (input.btnPressed[1]) { const int32_t i = hit_[0] < hit_[1] ? 1 : 0; hit_[i] = FROM, hard_[i] = (rest_ * HARD) >> 12, rest_ = 0; }
   cut(), sort();
   for (left_ += t; left_ >= STEP; left_ -= STEP) step();
 }
@@ -291,7 +292,7 @@ static void along(int32_t i, int32_t x, int32_t q, int32_t step) {  // the LEDs 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t t = most(0, k_[3] - 3932) * 64 / 963, fold = (FOLD * power((t * FOLDS) >> 12)) >> 12, all = (stray_[3] >> 6) + 9000, g = (k_[0] + 65536) >> 9, gg = (g * g) >> 8;  // 256 at the top
-  const int32_t gain = GAIN[0] + ((g * GAIN[1]) >> 8) + ((gg * GAIN[2]) >> 8), amp = AMP[0] + ((g * AMP[1]) >> 8) + ((gg * AMP[2]) >> 8), ajar = AJAR + most(0, g - 112) * MORE;
+  const int32_t gain = GAIN[0] + ((g * GAIN[1]) >> 8) + ((gg * GAIN[2]) >> 8), amp = AMP[0] + ((g * AMP[1]) >> 8) + ((gg * AMP[2]) >> 8), ajar = AJAR + (g - 112) * (g < 112 ? LESS : MORE);
   rise_ = (RISE * least(4096, t * 5)) >> 12;
   for (int32_t i = 0; i < 2; i++) fx_[i] = (cosine(all + i * 16384) * fold) >> 14, fy_[i] = (sine(all + i * 16384) * fold) >> 14, one_[i] = mag(fx_[i]) + mag(fy_[i]), turn_[i] = 16777216 / one_[i];  // every other piece is folded across the rest
   for (int32_t i = 0; i < IDS; i++) {  // where every piece stands: at the corner of the panel, and how much farther out with every LED across and down
@@ -303,10 +304,10 @@ void draw() {
   around(SOFT[0] + ((g * SOFT[1]) >> 8) + ((gg * SOFT[2]) >> 8));
   for (int32_t y = 0; y < H; y++) {
     const int32_t* const f0 = far_ + ((y >> 1) + BY) * LW;
-    const int32_t* const f1 = y == 0 || y == H - 1 ? f0 : y & 1 ? f0 + LW : f0 - LW;
+    const int32_t* const f1 = y & 1 ? f0 + LW : f0 - LW;
     int32_t all[W];
-    for (int32_t x = 0, was = (f0[0] * 3 + f1[0]) >> 2, now = was; x < LW; x++) {
-      const int32_t next = x < LW - 1 ? (f0[x + 1] * 3 + f1[x + 1]) >> 2 : now;
+    for (int32_t x = 0, now = (f0[0] * 3 + f1[0]) >> 2, was = 2 * now - ((f0[1] * 3 + f1[1]) >> 2); x < LW; x++) {
+      const int32_t next = x < LW - 1 ? (f0[x + 1] * 3 + f1[x + 1]) >> 2 : 2 * now - was;
       all[2 * x] = (now * 3 + was) >> 2, all[2 * x + 1] = (now * 3 + next) >> 2, was = now, now = next;
     }
     memset(mark_, 0, sizeof(mark_)), memset(edge_, 0, sizeof(edge_));

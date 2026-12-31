@@ -23,7 +23,7 @@
 // Buttons: K2 tap knocks
 //
 // Knob 1: Push. How far the pieces come out. Down here the wall is nearly shut and there is a thin blue wire along every cut. On the way up the pieces lift and lean, and up there they stand cream in the light and the blue runs over whole neighbours
-// Knob 2: Bend. How round the cuts are. Down here they are straight and the pieces are shards. On the way up they bow, and up there they are arcs that swing right round
+// Knob 2: Bend. How round the cuts are. Down here they are straight and the pieces are shards. Each is held at one end, so on the way up it curls and its other end swings across the panel, and up there they are arcs
 // Knob 3: Cuts. How many there are. Down here one cut runs the length of the panel and the light sweeps over two great plates. On the way up one after another comes in from beyond the edge, and up there six cross one another
 // Knob 4: Pleat. How finely the pieces are folded. Down here each is one flat plate. On the way up slats come in from the edges, every piece folded across its neighbours, and each slat throws its blue on the next. Up there the panel is all bars
 //
@@ -37,23 +37,24 @@ const LOW = [-1, 0, -1, 0.06], TOP = [1, 4, 1, 1]; // where the four knobs end
 const GLIDE = 41; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 const STEP = 8; // 1024 to a second
 const M = 6, IDS = 64; // the cuts, and what can come of them. A piece is known by which cuts it lies inside of
-const AX = [18, 46, 32, 40, 14, 50], AY = [38, 84, 62, 16, 106, 50]; // a place each cut always runs through, LEDs, and it strays from there
+const AX = [18, 46, 32, 40, 14, 50], AY = [38, 84, 62, 16, 106, 50]; // a place each cut is meant to run through, LEDs, and it strays from there
 const FACE = [0, 10000, -8400, 5000, -15400, 17300]; // which way it faces there, 65536 to a turn, and never against another, or two would close like an eye
 const WIDE = [420, 250, 200, 330, 180, 150]; // how wide it is beside the others, 256 to one
+const DEEP = [3200, 1024, 800, 640, 576, 640], HOLD = 1597440; // how far each may reach in from the edge it comes from, 16 to an LED, before the rest of the way counts a quarter, and how far along it the place lies where it is held, 60 LEDs on one of the usual width
 const STRAY = [22, 33, 27, 10]; // how fast they lean, stray across, stray down, and all go round together, 4194304 to a turn
 const PASS = [[6000, 40, 5250], [7700, 36, 4650], [9300, 44, 4900]]; // how long each of the three behind the wall takes from side to side, 1024 to a second, how broad it is, LEDs, and how far out it leans on a piece, 4096 to one
-const AMP = [60, 200, 104], GAIN = [2700, -3900, 1800], SOFT = [2900, -4100, 1700]; // how far the pieces come out, how strong the blue is and how near it stays, with the first knob from all the way down
-const AJAR = 9000, MORE = 170; // how far every other piece stands out when nothing leans on it, 65536 to one, and how much more with the upper half of the first knob
+const AMP = [40, 250, 40], GAIN = [3700, -7000, 3900], SOFT = [2900, -4100, 1700]; // how far the pieces come out, how strong the blue is and how near it stays, with the first knob from all the way down
+const AJAR = 9000, LESS = 40, MORE = 380; // how far every other piece stands out when nothing leans on it, 65536 to one, and how much less or more with the first knob down and up from there
 const FOLD = 450, FOLDS = 10590, RISE = 230, LIFT = 9; // how many slats a piece is folded into when the fourth knob begins, 65536 to one in every LED, how often that doubles on the way up, 4096 to once, how much higher the far side of a slat stands, 256 to one, and how far all of them come out
 const STIFF = 60, DAMP = 9; // how its spring pulls a piece back, and what slows it
-const RUNS = 150, RIM = 480, HARD = 6500, REST = 20; // how fast a knock runs out, LEDs a second, how broad it is, 16 to an LED, how hard, and how soon the next is as hard again, 4096 to one
+const RUNS = 150, RIM = 480, FROM = 110, HARD = 6500, REST = 20; // how fast a knock runs out, LEDs a second, how broad it is, 16 to an LED, how long it seems to have run when it begins, 1024 to a second, how hard, and how soon the next is as hard again, 4096 to one
 const WALL = [[5, 2, 6], [46, 6, 22], [246, 142, 16], [255, 250, 218]], BACK = [[0, 0, 14], [0, 16, 140], [26, 92, 255], [190, 230, 255]];
 
 export function setup(params) {
   const s = params.st = {
     k: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, left: 0, rest: 4096, many: 0, hit: new Int32Array([9999, 9999]), hard: new Int32Array(2),
     stray: new Int32Array(4), ax: new Int32Array(M), ay: new Int32Array(M), cx: new Int32Array(M), cy: new Int32Array(M), cr: new Int32Array(M), per: new Int32Array(M),
-    go: new Int32Array([600, 3600, 5500]), way: [new Int32Array(4), new Int32Array(4), new Int32Array(4)], bx: new Int32Array(3), by: new Int32Array(3), lean: new Int32Array(3),
+    go: new Int32Array([1976, 573, 8625]), way: [new Int32Array(4), new Int32Array(4), new Int32Array(4)], bx: new Int32Array(3), by: new Int32Array(3), lean: new Int32Array(3),
     n: new Int32Array(IDS), mx: new Int32Array(IDS), my: new Int32Array(IDS), sx: new Int32Array(IDS), sy: new Int32Array(IDS), to: new Int32Array(IDS), live: new Uint8Array(IDS), ajar: new Int32Array(IDS), p: [0, 0, 0].map(() => new Int32Array(IDS)), v: [0, 0, 0].map(() => new Int32Array(IDS)),
     z: new Int32Array(IDS), a: new Int32Array(IDS), b: new Int32Array(IDS), tip: new Int32Array(IDS), fx: new Int32Array(2), fy: new Int32Array(2), one: new Int32Array(2), turn: new Int32Array(2), rise: 0, of: new Uint8Array(LW * LH), far: new Int32Array(LW * (LH + 2 * BY)), row: new Int32Array(LW + 2 * BY),
     wall: new Uint32Array(256), back: new Uint32Array(1024), fr: new Int32Array(LW + 2), half: new Int32Array(M).fill(1), mark: new Uint8Array(W + 1), edge: new Uint8Array(W), much: new Int32Array(W), from: 0, till: 0,
@@ -92,16 +93,16 @@ function pass(s, i) { // the next way past behind the wall, through somewhere ne
 
 function cut(s) { // where the cuts run
   const { k, stray } = s, d = k[2];
-  const bow = 1400 + ((k[1] * 4300 - max(0, k[1] - 131072) * 1300) >> 16), big = div(16000000, bow); // how wide, 16 to an LED: 714 LEDs, 100 and 54
+  const bow = 1400 + ((k[1] * 4300 - max(0, k[1] - 131072) * 700) >> 16), big = div(16000000, bow); // how wide, 16 to an LED: 714 LEDs, 100 and 58
   const n = 11500 + ((d * (d < 0 ? 8900 : 13076)) >> 16); // how many beside the first, 4096 to one
   s.many = min(M, ((n + 4095) >> 12) + 1);
   for (let i = 0; i < s.many; i++) {
     const q = (stray[3] >> 6) + FACE[i] + ((sine((stray[0] >> 6) + i * 10430) * 4400) >> 14), nx = cosine(q), ny = sine(q), r = (big * WIDE[i]) >> 8;
     const ax = s.ax[i] + ((144 * sine((stray[1] >> 6) + i * 20860)) >> 14), ay = s.ay[i] + ((224 * sine((stray[2] >> 6) + i * 13560)) >> 14);
     const out = i ? max(0, (i + 1) * 4096 - n) >> 1 : 0; // the last two of them are on their way in from beyond the edge
-    // it is held where it crosses the edges, so the rounder it is the farther its middle comes out
-    const far = r - div((bow - 10000) * 1900, WIDE[i] * 256) + (out && (((((nx > 0 ? ax : ax - W * 16) * nx + (ny > 0 ? ay : ay - H * 16) * ny) >> 14) + 40) * out) >> 12);
-    s.cx[i] = ax - ((nx * far) >> 14), s.cy[i] = ay - ((ny * far) >> 14), s.cr[i] = r, s.per[i] = div(8388608, r);
+    const deep = ((nx > 0 ? ax : ax - W * 16) * nx + (ny > 0 ? ay : ay - H * 16) * ny) >> 14, over = max(0, deep - DEEP[i]) >> 2, reach = min(deep, DEEP[i]) + over;
+    const usual = (1600 * WIDE[i]) >> 8, far = usual + deep - reach + (((reach + 40) * out) >> 12), h = q + div(HOLD, WIDE[i]) * (i & 1 ? -1 : 1); // it is held at one end, and from there it curls up and the other end swings
+    s.cx[i] = ax + ((cosine(h) * (usual - r) - nx * far) >> 14), s.cy[i] = ay + ((sine(h) * (usual - r) - ny * far) >> 14), s.cr[i] = r, s.per[i] = div(8388608, r);
   }
 }
 
@@ -185,7 +186,7 @@ export function update(dt, input, params) {
     if (d) s.k[i] = !s.on || mag(d) < 128 ? to : s.k[i] + div(d * t, t + GLIDE);
   }
   s.on = 1;
-  if (input && input.btnPressed && input.btnPressed[1]) { const i = s.hit[0] < s.hit[1] ? 1 : 0; s.hit[i] = 0, s.hard[i] = (s.rest * HARD) >> 12, s.rest = 0; }
+  if (input && input.btnPressed && input.btnPressed[1]) { const i = s.hit[0] < s.hit[1] ? 1 : 0; s.hit[i] = FROM, s.hard[i] = (s.rest * HARD) >> 12, s.rest = 0; }
   cut(s), sort(s);
   for (s.left += t; s.left >= STEP; s.left -= STEP) step(s);
 }
@@ -220,7 +221,7 @@ const cross = (p, q, m) => { // of two colours, 256 to all of the first
 export function draw(display, params) {
   const s = params.st, { k, n, mx, my, p, z, a, b, tip, far, fr, mark, edge, much } = s;
   const t = div(max(0, k[3] - 3932) * 64, 963), rise = s.rise = (RISE * min(4096, t * 5)) >> 12, fold = (FOLD * power((t * FOLDS) >> 12)) >> 12, all = (s.stray[3] >> 6) + 9000, g = (k[0] + 65536) >> 9, gg = (g * g) >> 8; // 256 at the top
-  const with1 = (c) => c[0] + ((g * c[1]) >> 8) + ((gg * c[2]) >> 8), gain = with1(GAIN), amp = with1(AMP), ajar = AJAR + max(0, g - 112) * MORE;
+  const with1 = (c) => c[0] + ((g * c[1]) >> 8) + ((gg * c[2]) >> 8), gain = with1(GAIN), amp = with1(AMP), ajar = AJAR + (g - 112) * (g < 112 ? LESS : MORE);
   for (let i = 0; i < 2; i++) s.fx[i] = (cosine(all + i * 16384) * fold) >> 14, s.fy[i] = (sine(all + i * 16384) * fold) >> 14, s.one[i] = mag(s.fx[i]) + mag(s.fy[i]), s.turn[i] = div(16777216, s.one[i]); // every other piece is folded across the rest
   for (let i = 0; i < IDS; i++) { // where every piece stands: at the corner of the panel, and how much farther out with every LED across and down
     if (!n[i]) continue;
@@ -249,9 +250,9 @@ export function draw(display, params) {
     }
   };
   for (y = 0; y < H; y++) {
-    const j = ((y >> 1) + BY) * LW, o = y === 0 || y === H - 1 ? j : y & 1 ? j + LW : j - LW;
+    const j = ((y >> 1) + BY) * LW, o = y & 1 ? j + LW : j - LW;
     for (let x = 0; x < LW; x++) fr[x + 1] = (far[j + x] * 3 + far[o + x]) >> 2;
-    fr[0] = fr[1], fr[LW + 1] = fr[LW];
+    fr[0] = 2 * fr[1] - fr[2], fr[LW + 1] = 2 * fr[LW] - fr[LW - 1];
     mark.fill(0), edge.fill(0);
     for (let i = 0; i < s.many; i++) {
       const q = crossed(s, i, y * 16, 0, 4, W);
