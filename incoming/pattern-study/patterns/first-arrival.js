@@ -51,7 +51,7 @@ const SHOVE = 2200, CALM = 170, REST = 1200; // how much faster everything goes 
 const OPEN_UP = 240; // how soon an end that was shut gets thin
 const LOOSE = 12, FADE = 8192; // how many cut pieces there may be at once. One gets darker once it is shorter than this
 const ROWS = 2600; // rows of lines there can be on the panel at once
-const FILL = 100; // how fast an LED may get brighter or darker, so that a dark place that is opened takes a tenth of a second or two to fill, and longer the farther light gets. Only a line that comes by makes it dark at once
+const FILL = 130, SOAK = 4; // how fast an LED may get brighter or darker, so that a dark place that is opened takes a tenth of a second or two to fill, and longer the farther light gets. What it gets in a frame is also no more than a share of what it lacks, or faint light comes up as a disc with a hard edge. Only a line that comes by makes it dark at once
 const INK = [[0, 0, 0], [0, 30, 44], [0, 96, 120], [60, 180, 190], [255, 210, 150], [255, 252, 240]];
 
 export function setup(params) {
@@ -257,7 +257,7 @@ export function draw(display, params) {
     const o = rows[j], next = rows[j + 2] & 8 ? light[o - rows[j + 1]] : 0;
     light[o] = max(light[o], max(rows[j + 5] + ((next * rows[j + 6]) >> 8), (next * 3) >> 2));
   }
-  const most = min(255, (s.since * (FILL + min(110, less))) >> 8);
+  const most = min(255, (s.since * (FILL + min(110, less))) >> 8), soft = min(256, s.since * SOAK);
   s.since = 0;
   for (let y = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, o++) {
     let to = light[o];
@@ -266,7 +266,7 @@ export function draw(display, params) {
       to = max(to, min(max(min(a, b), min(c, d)), min(max(a, b), max(c, d))));
     }
     to >>= 4;
-    const v = ink[seen[o] = clip(to, wall[o] > 60 ? 0 : seen[o] - most, seen[o] + most)];
+    const v = ink[seen[o] = clip(to, wall[o] > 60 ? 0 : seen[o] - most, seen[o] + min(most, 1 + (((to - seen[o]) * soft) >> 8)))];
     display.setPixel(x, y, v & 255, (v >> 8) & 255, v >> 16);
   }
 }

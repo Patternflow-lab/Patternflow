@@ -56,7 +56,7 @@ constexpr int32_t SHOVE = 2200, CALM = 170, REST = 1200;  // how much faster eve
 constexpr int32_t OPEN_UP = 240;  // how soon an end that was shut gets thin
 constexpr int32_t LOOSE = 12, FADE = 8192;  // how many cut pieces there may be at once. One gets darker once it is shorter than this
 constexpr int32_t ROWS = 2600;  // rows of lines there can be on the panel at once
-constexpr int32_t FILL = 100;  // how fast an LED may get brighter or darker, so that a dark place that is opened takes a tenth of a second or two to fill, and longer the farther light gets. Only a line that comes by makes it dark at once
+constexpr int32_t FILL = 130, SOAK = 4;  // how fast an LED may get brighter or darker, so that a dark place that is opened takes a tenth of a second or two to fill, and longer the farther light gets. What it gets in a frame is also no more than a share of what it lacks, or faint light comes up as a disc with a hard edge. Only a line that comes by makes it dark at once
 constexpr int32_t INK[6][3] = {{0, 0, 0}, {0, 30, 44}, {0, 96, 120}, {60, 180, 190}, {255, 210, 150}, {255, 252, 240}};
 
 float linesK = 0.0f, reachK = 2.0f, squareK = 0.0f, combK = 0.06f;  // where the Lab opens them
@@ -322,7 +322,7 @@ void draw() {
       const int32_t o = r->at, next = r->ok & 8 ? light_[o - r->step] : 0;
       light_[o] = (int16_t)most(light_[o], most(r->on + ((next * r->part) >> 8), (next * 3) >> 2));
     }
-    const int32_t by = least(255, (since_ * (FILL + least(110, less_))) >> 8);
+    const int32_t by = least(255, (since_ * (FILL + least(110, less_))) >> 8), soft = least(256, since_ * SOAK);
     since_ = 0;
     for (int32_t y = 0; y < H; y++) {
       const int16_t* const o = light_ + y * W;
@@ -336,7 +336,7 @@ void draw() {
       uint8_t* const seen = seen_ + y * W;
       for (int32_t x = 0; x < W; x++) {
         const int32_t to = row[x] >> 4, was = seen[x], low = wall[x] > 60 ? 0 : was - by;
-        row[x] = (int16_t)clip(to, low, was + by);
+        row[x] = (int16_t)clip(to, low, was + least(by, 1 + (((to - was) * soft) >> 8)));
       }
       for (int32_t x = 0; x < W; x++) {
         const uint32_t v = ink_[row[x]];
