@@ -39,7 +39,7 @@ const WALL = 700; // how hard the walls push back
 const STEP = 138; // the longest step they take, 4096 to a second
 const KEPT = 8, EVERY = 1100; // how many of the places it has been are kept of each, and how long there is from one to the next
 const REACH = 1600, CELLS = 232; // how far off two of them feel each other, 256 to an LED, and the cells they are sorted into
-const WIRES = 20, TAUT = 4, GIVE = 2800; // how many wires they are threaded on with K3 up, how hard they are held there, and how much of what would push them off goes, 4096 to all
+const WIRES = 20, TAUT = 6, GIVE = 2800; // how many wires they are threaded on with K3 up, how hard they are held there, and how much of what would push them off goes, 4096 to all
 const HARD = 1075, EASE = 400, FAST = [11264, 28160]; // how hard they push each other off, how soon they come to rest and the fastest they may go, 256 to an LED a second, by themselves and just after a hand
 const WARM = 8, BLUNT = 77; // how soon their light follows, and how much of it comes from the blades
 const BIG = 2, SMALL = 9, M = BIG + SMALL; // the two long blades and the short ones that take their place with K4 up
@@ -48,10 +48,10 @@ const LONG = [1600, 1400], TAPER = 200, FLEX = [67000, 56000], BEND = 500; // ha
 const SHORT = 160, SLIM = 3100, PASS = 88000, SWAY = 5; // half the length of a short one, how thick it is, 4096 to as thick as a long one, how fast they go, down the middle and up on both sides, and how far they go across
 const SEAT = [[2240, 0], [747, 4096], [3733, 1365], [2240, 5461], [747, 1365], [3733, 6826], [2240, 2731], [747, 6826], [3733, 4096]]; // where each of them starts from, 64 to an LED
 const HOLE = [-256, 160, 520], SOFT = 576, PUSH = 250; // how thick they are with K2 down, a quarter of the way up and how much more for each quarter after that, and how far beyond that they are felt and how hard
-const PULL = 420, FAR = [4096, 2048]; // how hard they draw the dots in with K2 down, and how far off the hand is felt, 64 to an LED, from a long one and from a short one
+const GROW = 2150, DRAWS = 18, PULL = 420, FAR = [4096, 2048]; // how hard they draw the dots in with K2 down, and how far off the hand is felt, 64 to an LED, from a long one and from a short one
 const WHIRL = 2000, ROUND = [2560, 1300], SHUT = 3600, TWIST = 1800; // how hard they drag the dots round with K1 up, how far off, how much of the hole that closes, 4096 to all, and how far they take them round while it turns
-const SHOVE = 448, RISE = 1400, SWELL = 600, FALL = 4000; // how far a tap pushes, how long it takes to and how long that takes to go
-const OPEN = [1720, 800], DASH = 140; // how much of its way each is drawn with, 4096 to a second, and how much more with K1 up. With K3 up each is a level dash instead, so far to each side, 64 to an LED
+const SHOVE = 390, RISE = 2300, SWELL = 1700, FALL = 4000; // how far a tap pushes, how long it takes to and how long that takes to go
+const OPEN = [1720, 800], DASH = [210, 90]; // how much of its way each is drawn with, 4096 to a second, and how much more with K1 up. With K3 up each is a level dash instead, so far to each side, 64 to an LED
 const CALM = 36; // the light of one that nothing presses, 256 to all
 const ACROSS = BW + 8; // a row of what is drawn, which has room for the strokes at the walls
 const INK = [[0, 0, 0], [0, 60, 42], [16, 144, 100], [150, 232, 190], [255, 255, 246]];
@@ -63,7 +63,7 @@ export function setup(params) {
     x: many(), y: many(), vx: many(), vy: many(), l: many(), hx: new Int16Array(N * KEPT), hy: new Int16Array(N * KEPT), // where each is, 4096 to an LED, how fast it goes, how hard it is pressed, and where it was
     who: new Int16Array(N), px: many(), py: many(), ax: many(), ay: many(), p: many(), first: new Int16Array(CELLS), // the same in the order of the cells they are in
     f: new Int16Array(1024), roots: new Int16Array(1024), ink: new Uint32Array(256), kern: new Int16Array(256), b: new Uint8Array(ACROSS * H),
-    fast: 0, sum: 0, pull: 0, stir: 0, tick: 0, beat: new Int32Array(64), wave: new Int32Array(64), jolt: new Int32Array(64),
+    fast: 0, sum: 0, pull: 0, rows: 0, stir: 0, tick: 0, beat: new Int32Array(64), wave: new Int32Array(64), jolt: new Int32Array(64),
     at: Array.from({ length: M }, () => new Int32Array(5)), thick: blades(), grow: blades(), half: blades(), whole: blades(), draw: blades(), spin: blades(), // where each blade is, how it lies and bends, how thick, how much thicker than a step ago, how long, how much of it there is, 4096 to all, and how hard it draws them in and drags them round
   };
   for (let i = 0; i < 1024; i++) for (let b = 512; b; b >>= 1) if ((s.roots[i] + b) * (s.roots[i] + b) <= i * 1024) s.roots[i] += b;
@@ -76,7 +76,7 @@ export function setup(params) {
     s.x[i] = (((i * 49472 + deal(s, 3000)) & 65535) * BW) >> 4, s.y[i] = (((i * 37345 + deal(s, 3000)) & 65535) * BH) >> 4;
     for (let z = i * KEPT; z < (i + 1) * KEPT; z++) s.hx[z] = s.x[i] >> 6, s.hy[z] = s.y[i] >> 6;
   }
-  s.clock = deal(s, 32768) * 65536, s.tick = s.clock >> 5, s.k[1] = 131072, s.k[3] = 3932;
+  s.clock = deal(s, 32768) * 65536, s.tick = s.clock >> 6, s.k[1] = 131072;
   for (let i = 0; i < 90; i++) move(s, STEP); // they have found their places before anyone looks
 }
 
@@ -93,7 +93,8 @@ function root(s, n) { // by its leading bits, so a little less where n is large
   const up = (23 - Math.clz32(n)) >> 1;
   return (s.roots[n >> (2 * up)] << up) >> 5;
 }
-const soon = (s, k) => ((k >> 4) + 7 * root(s, (k >> 4) * 4096)) >> 3; // a knob that does much of what it does in its first clicks, 4096 to all
+const soon = (s, k) => (3 * root(s, (k >> 4) * 4096) + 4096 - root(s, (4096 - (k >> 4)) * 4096)) >> 2; // a knob that does much of what it does in its first clicks and in its last, 4096 to all
+const reach = (s, i, k) => (i === 1 ? k : i === 2 ? (soon(s, k) + soon(s, soon(s, k) << 4)) << 3 : soon(s, i ? min(65536, div(max(0, k - 3932) * 512, 481)) : k) << 4); // where each knob is in the picture, 65536 to all, and K2 to one
 function tone(i) {
   const j = min(3, i >> 6), f = i * 4 - j * 256;
   let all = 0;
@@ -125,16 +126,16 @@ function press(s) { // how hard they push one another
 }
 
 function move(s, h) {
-  const k2 = s.k[1], stir = soon(s, s.k[0]), rows = soon(s, s.k[2]), many = soon(s, max(0, s.k[3] - 3932));
+  const k2 = s.k[1], stir = s.k[0] >> 4, rows = s.k[2] >> 4, many = s.k[3] >> 4;
   press(s);
   s.clock = (s.clock + h) & 0x7fffffff, s.up += div(((s.tap < RISE ? 4096 : 0) - s.up) * h, (s.tap < RISE ? SWELL : FALL) + h), s.tap = min(RISE, s.tap + h);
-  const less = max(0, 65536 - k2) >> 8, pull = (less * (256 + less)) >> 9, draws = pull - s.pull, twist = (s.k[0] >> 4) - s.stir;
+  const less = max(0, 65536 - k2) >> 8, pull = div(less * (128 + less), 384), draws = pull - s.pull, thread = div(max(0, rows - s.rows) * 4096, 4608 - s.rows), twist = ((3 * stir + ((stir * stir) >> 12)) >> 2) - s.stir;
   const hole = div((k2 < 65536 ? HOLE[0] + (((HOLE[1] - HOLE[0]) * (k2 >> 4)) >> 12) : HOLE[1] + ((((k2 - 65536) >> 4) * HOLE[2]) >> 12)) * (4096 - ((stir * SHUT) >> 12)), 4096);
-  const { wave, jolt, beat, thick, grow, half, whole, draw, spin } = s, tick = s.clock >> 5, more = tick - s.tick, last = beat[s.tick & 63];
+  const { wave, jolt, beat, thick, grow, half, whole, draw, spin } = s, tick = s.clock >> 6, more = tick - s.tick, last = beat[s.tick & 63];
   for (let i = 1; i <= more; i++) beat[(s.tick + i) & 63] = last + div((s.up - last) * i, more);
   let felt = draws | twist;
   const shove = (SHOVE * (512 - pull)) >> 9; // half of it where they are drawn in
-  for (let i = 0; i < 64; i++) { // how far a tap has pushed what lies so many LEDs off. It goes out by an LED 128 times a second
+  for (let i = 0; i < 64; i++) { // how far a tap has pushed what lies so many LEDs off. It goes out by an LED 64 times a second
     const to = (((beat[(tick - i) & 63] * shove) >> 12) * (64 - i)) >> 6;
     jolt[i] = to - wave[i], wave[i] = to, felt |= jolt[i];
   }
@@ -151,7 +152,7 @@ function move(s, h) {
     draw[e] = (PULL * ((pull * all) >> 12)) >> 8, spin[e] = div((stir * WHIRL) >> 4, ROUND[i < 0 ? 0 : 1]) * (z * 2 - 1);
   }
   const sum = k2 + s.k[0] + s.k[2] + s.k[3];
-  s.fast = sum !== s.sum || s.tap < RISE ? FAST[1] : max(FAST[0], s.fast - h * 8), s.sum = sum, s.pull = pull, s.stir += twist, s.tick = tick, s.since += h;
+  s.fast = sum !== s.sum || s.tap < RISE ? FAST[1] : max(FAST[0], s.fast - h * 8), s.sum = sum, s.pull = pull, s.rows = rows, s.stir += twist, s.tick = tick, s.since += h;
   const keep = s.since >= EVERY;
   if (keep) s.since -= EVERY, s.now = (s.now + 1) & (KEPT - 1);
   const { x, y, vx, vy, l, px, py, ax, ay, p, who, fast } = s;
@@ -173,13 +174,16 @@ function move(s, h) {
       if (stir) round = (max(0, ROUND[z] - r) * spin[e]) >> 8;
       fx += (nx * out - ny * round) >> 10, fy += (ny * out + nx * round) >> 10;
       if (felt) { // what the hand does is felt at once, and less the farther off
-        const off = max(0, r - max(0, thick[e])), far = ((div(grow[e] * 1536, 1536 + off) + ((jolt[min(63, off >> 6)] * whole[e]) >> 12) - ((draws * min(r, 1536)) >> 10)) * left) >> (12 - z);
+        const off = max(0, r - max(0, thick[e])), far = ((div(grow[e] * GROW, 1536 + off) + ((jolt[min(63, off >> 6)] * whole[e]) >> 12) - ((draws * DRAWS * min(r, 1536)) >> 12)) * left) >> (12 - z);
         const about = ((max(0, ROUND[z] - r) * ((((twist * whole[e]) >> 12) * TWIST) >> 12)) >> 11) * (e & 1 ? 1 : -1);
         jx += (nx * far - ny * about) >> 4, jy += (ny * far + nx * about) >> 4;
       }
     }
     fx += X < 256 ? ((256 - X) * WALL) >> 6 : X > (BW - 1) * 256 ? (((BW - 1) * 256 - X) * WALL) >> 6 : 0;
-    if (rows) fy = ((fy * (4096 - ((rows * GIVE) >> 12))) >> 12) + (((div((((Y * WIRES) >> 15) * 2 + 1) * BH * 128, WIRES) - Y) * TAUT * rows) >> 12), jy = (jy * (4096 - rows)) >> 12;
+    if (rows) { // the nearest wire, and all the way there while K3 goes up
+      const wire = div((((Y * WIRES) >> 15) * 2 + 1) * BH * 128, WIRES) - Y;
+      fy = ((fy * (4096 - ((rows * GIVE) >> 12))) >> 12) + ((wire * TAUT * rows) >> 12), jy = ((jy * (4096 - rows)) >> 12) + ((wire * thread) >> 8);
+    }
     const kx = vx[i] + ((fx * h + 32) >> 6), ky = vy[i] + ((fy * h + 32) >> 6);
     vx[i] = clip(kx - ((((kx * h) >> 6) * EASE + 2048) >> 12), -fast, fast), vy[i] = clip(ky - ((((ky * h) >> 6) * EASE + 2048) >> 12), -fast, fast);
     x[i] = clip(x[i] + jx + ((vx[i] * h + 128) >> 8), 0, BW * 4096 - 1), y[i] = (y[i] + jy + ((vy[i] * h + 128) >> 8)) & (BH * 4096 - 1);
@@ -194,7 +198,7 @@ export function update(dt, input, params) {
   const t = div(s.part, 15625); // 1024 to a second
   s.part -= t * 15625;
   for (let i = 0; i < 4; i++) {
-    const to = Math.floor(clip(v[i] ?? [0, 2, 0, 0.06][i], LOW[i], TOP[i]) * 65536 + 0.5), d = to - s.k[i];
+    const to = reach(s, i, Math.floor(clip(v[i] ?? [0, 2, 0, 0.06][i], LOW[i], TOP[i]) * 65536 + 0.5)), d = to - s.k[i];
     if (d) s.k[i] = !s.on || mag(d) < 128 ? to : s.k[i] + div(d * t, t + GLIDE);
   }
   s.on = 1;
@@ -206,8 +210,8 @@ export function update(dt, input, params) {
 }
 
 export function draw(display, params) { // each with the way it has come
-  const s = params.st, { b, ink, kern, hx, hy, l, x, y } = s, rows = soon(s, s.k[2]);
-  const open = ((OPEN[0] + ((OPEN[1] * (s.k[0] >> 4)) >> 12)) * (4096 - rows)) >> 12, dash = (DASH * rows) >> 12; // how long a stroke is and how long a dash
+  const s = params.st, { b, ink, kern, hx, hy, l, x, y } = s, rows = s.k[2] >> 4;
+  const open = ((OPEN[0] + ((OPEN[1] * s.stir) >> 12)) * (4096 - rows)) >> 12, dash = (DASH[0] * root(s, rows * 4096) + DASH[1] * ((rows * rows) >> 12)) >> 12; // how long a stroke is and how long a dash
   b.fill(0);
   const spot = (X, Y, v) => { // where a stroke starts, turns and ends
     const c = X >> 6, j = Y >> 6, e = kern[c * 64 - X + 128], g = kern[c * 64 + 64 - X + 128];
@@ -224,7 +228,10 @@ export function draw(display, params) { // each with the way it has come
     if (v <= 0) continue;
     let X = x[i] >> 6, Y = y[i] >> 6, left = open, len = s.since;
     spot(X, Y, v);
-    if (dash) level(X - dash, X + dash, Y, 0, X, v);
+    if (dash) for (let c = max(-4, (X - dash + 63) >> 6), end = min(BW + 4, (X + dash + 63) >> 6), j = Y >> 6, by = div(65536, dash * dash); c < end; c++) { // which fades toward both ends
+      const m = c * 64 - X, u = v - ((((m * m * by) >> 8) * v) >> 8);
+      for (let n = 0; n < 2; n++) { const o = ((j + n) & (H - 1)) * ACROSS + c + 4; b[o] = max(b[o], (u * kern[(j + n) * 64 - Y + 128]) >> 8); }
+    }
     for (let z = 0; left > 0; z++) { // back along the way it came
       const q = i * KEPT + ((s.now - z) & (KEPT - 1));
       let dx = hx[q] - X, dy = ((hy[q] - Y + H * 32) & (H * 64 - 1)) - H * 32;
