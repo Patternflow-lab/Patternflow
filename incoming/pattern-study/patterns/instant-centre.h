@@ -50,7 +50,7 @@ constexpr int32_t PUSH = 8000, LAST = 38, LAG = 9;  // how hard a knock is, how 
 constexpr int32_t DRAG[2] = {44, 86};  // how much slower they go for every plate past the fourth and with the slots open, 256 to not at all
 constexpr int32_t WEIGHT = 25;  // the plates are heavy. A hand on the first two knobs gets them going over this long, 1024 to a second, and not in one jerk
 constexpr int32_t DIP = 52;  // how fast an edge draws back when it begins to bend, LEDs. It gets a seventh of that far and comes back as it closes
-constexpr int32_t GAP = 768;  // from one slot to the next, 16 to an LED
+constexpr int32_t GAP = 896;  // from one slot to the next, 16 to an LED
 constexpr int32_t ALONG = 28;  // how much of a slide along the edge counts, 256 to all of one across it
 constexpr int32_t INK[2][4][3] = {{{0, 0, 0}, {40, 8, 96}, {130, 60, 230}, {236, 220, 255}}, {{0, 0, 0}, {96, 16, 0}, {250, 120, 16}, {255, 242, 200}}};
 
@@ -164,7 +164,7 @@ void update(float dt, const InputFrame& input) {
 }
 
 static void lie(int32_t n) {  // where each plate is and how fast it goes
-  const int32_t fan = at_[0] + 65536, swing = wide(fan, 262144 - fan, 16) / 3, apart = 256 - ((most(0, at_[0]) * MEET) >> 16);
+  const int32_t fan = 65536 + at_[0] - (most(0, at_[0]) >> 2), swing = wide(fan, 196608 - fan, 16) / 2, apart = 256 - ((most(0, at_[0]) * MEET) >> 16);
   for (int32_t i = 0; i < many_; i++) {
     Plate& z = plate_[i];
     const int32_t turn = (TILT + wide(ANG[i], fan, 16) + wide(q_[i], swing, 16)) >> 6;
@@ -226,7 +226,7 @@ void draw() {
   const int32_t n = plates(at_[1]);
   const int32_t flat = 65536 - k_[2], bend = ((65536 - wide(flat, flat, 16)) * 3300) >> 16, cut = k_[3] - 3932;  // half of how sharply the edges are bent
   const int32_t left = most(0, 1200 - cut), shut = (left * left) >> 11;  // how far they are from opening. They open within the first click
-  const int32_t slot = ((cut * 225) >> 16) + ((1200 - left) >> 7) - shut;  // half of how wide the slots are, 16 to an LED
+  const int32_t slot = ((cut * 262) >> 16) + ((1200 - left) >> 7) - shut;  // half of how wide the slots are, 16 to an LED
   const int32_t bar = GAP / 2 - slot, from = -least(bar + 7, GAP / 2 - 1) * 16384, till = least(bar + 8, GAP / 2 + 1) << 14;  // half of how wide what is left between them is, and from where to where it goes
   constexpr int32_t OUT = -7 * 16384, ROUND = GAP << 14;
   many_ = least(N, (n + 4095) >> 12);
