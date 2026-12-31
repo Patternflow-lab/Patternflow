@@ -36,15 +36,15 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W = FRAME_W, H = FRAME_H;
 constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, 0.06f}, TOP_[4] = {1.0f, 4.0f, 1.0f, 1.0f};  // where the four knobs end
-constexpr int32_t GLIDE = 41;  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
+constexpr int32_t GLIDE = 41, STIFF = 50;  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second. The lamps are stiff and bend a little after K4
 constexpr int32_t N = 4, CELL = 4, NX = W / CELL + 1, NY = H / CELL;  // how many lamps, and how far apart the LEDs are at which a lamp is worked out. Between those it runs on straight
-constexpr int32_t BEAT = 1900, LAG = 3400, LEAN = 12900, STEEP = 1300;  // how fast the lamps rock, 16384 to there and back in a second, how far each is behind the one before and how far they lean, 65536 to a turn, and how deep a lamp that leans halfway goes, 2048 to as deep as long
-constexpr int32_t FLIP = 18000, REST = 180, RISE = 30, TIRE[3] = {256, 60, 2200};  // how fast a tap takes them over to the other side, 16777216 to there and back in 1024 to a second, how soon it comes to rest there, how soon it is at speed, and how tired a tap leaves them, 256 to all, how much slower that makes the next one, and how long they need to rest
+constexpr int32_t BEAT = 1900, LAG = 3400, LEAN = 11600, STEEP = 1870;  // how fast the lamps rock, 16384 to there and back in a second, how far each is behind the one before and how far they lean, 65536 to a turn, and how deep a lamp that leans halfway goes, 2048 to as deep as long
+constexpr int32_t FLIP = 16000, REST = 160, RISE = 30, TIRE[3] = {256, 60, 2200};  // how fast a tap takes them over to the other side, 16777216 to there and back in 1024 to a second, how soon it comes to rest there, how soon it is at speed, and how tired a tap leaves them, 256 to all, how much slower that makes the next one, and how long they need to rest
 constexpr int32_t PLACE[2] = {8, 48}, DEPTH = 5, DRIFT = 14, TURN = 9000, WANDER[2] = {300, 220};  // how far from the left a lamp hangs, LEDs, from and over how many, how far before or behind the middle depth, how far it drifts, how far it turns in the plane of the panel to either side, 65536 to all round, and how fast, at least and how much more at most, 16384 to there and back in a second
 constexpr int32_t BOW[2] = {120, 260}, ROUND[4] = {20, 44, 26, 36};  // how far a lamp is bent with K4 down, 131072 to one LED round, and how large round it is with K4 up, LEDs
-constexpr int32_t FAR = 44, WIDE[3] = {60, 760, -35};  // how far K1 sets the lens to either side, LEDs, and how fast a lamp widens out of focus, 4096 to an LED for each LED: with K2 down, and what each quarter of the way adds, and adds again
+constexpr int32_t FAR = 44, WIDE[4] = {60, 1250, -280, 490}, SOFT = 1400, GLOW = 110;  // how far K1 sets the lens to either side, LEDs, how fast a lamp widens out of focus, 4096 to an LED for each LED: with K2 down, what each quarter of the way adds and adds again, and what each in the upper half adds again, and up there how much wider a lamp is where it is sharp, 256 to an LED to each side, and how much more light comes in, 256 to as much again
 constexpr int32_t NEAR = 1024, BROAD = 1280, WIDEST = 856;  // how many steps the tables for a lamp's round have, how wide a lamp is at least, 256 to an LED, for its light to run straight over four LEDs, and where it is too pale to see, 16 to an LED
-constexpr int32_t THIN = 192, LIGHT = 1500, MOST = 1280, TOE = 290, SIDE = 380;  // how wide a lamp is where it is sharp, 256 to an LED to each side, how bright it is two LEDs wide, the brightest and what is taken off so that the palest go dark, 1024 to one, and how wide it is when it has all its colour
+constexpr int32_t THIN = 192, LIGHT = 1500, MOST = 1280, TOE = 290, SIDE = 380, TURNS = 3;  // how wide a lamp is where it is sharp, 256 to an LED to each side, how bright it is two LEDs wide, the brightest and what is taken off so that the palest go dark, 1024 to one, and how far out of focus it has all its colour, 256 to an LED, and how much further when it is wider where it is sharp, 16 to as much
 constexpr int32_t SLATS = 5, SHUT = 176, LIFT = 1200, EVEN = 1100, PART = 26, CLOSE = 1, CALM = 160;  // how many threads a lamp falls into, how much of the way between them is dark with K3 up, 256 to all, how much brighter that makes them, 256 to as bright again, and how bright any of them gets then, how far that throws the two rims of a lamp apart where it is sharp, 1 to half an LED to each side, how much less it widens out of focus, 4 to all, and how long it takes the threads to blur when K4 swings them past, and to come back, 1024 to a second
 constexpr int32_t BANDS = 42, LEFT = 1, RIGHT = 2, PALE = 4, EDGE = 16, FRONT = 32, BEHIND = 64, DARK = 128;  // how many widths the table for the threads has, and what there is to know about a lamp at one LED: all of it to one side, too pale to see (twice that behind), an edge of it near, in front or behind, and between two threads
 
@@ -53,13 +53,13 @@ float focusK = 0.0f, openK = 2.0f, slatsK = 0.0f, hoopK = 0.06f;  // where the L
 static int32_t left_[N], top_[N], z_[N], a_[N], bow_[N], hoop_[N], p_[N], rate_[N];  // each lamp: where it hangs, how deep, which way it runs, how it is bent, and how far it has wandered, 16777216 to there and back
 static int32_t x_[N], y_[N], c_[N], q_[N], bend_[N], deep_[N];
 static int32_t d_[2 * N * NX], w_[2 * N * NX], at_[2 * N * NX], light_[2 * N * NX], gauge_[BANDS], m_[W * CELL], g_[W * CELL];
-static int16_t wide_[2 * N * NX], band_[WIDEST + 1];
+static int16_t wide_[2 * N * NX], hue_[2 * N * NX], band_[WIDEST + 1];
 static uint8_t kind_[2 * N * NX];
 static int16_t half_[2 * NEAR + 2], over_[2 * NEAR + 2], share_[WIDEST + 1], pale_[WIDEST + 1], rim_[256], dome_[257];
 static uint8_t tone_[2048], gate_[BANDS * 128];
 static uint32_t seed_;
 static int32_t k_[4], on_, part_, shut_;
-static int32_t beat_, flip_, fast_, pace_, tired_, swing_;  // how far the lamps are on their way there and back, 16777216 to all of it, how much of that a tap still has to do, how fast it may and does, and how tired they are of taps, 65536 to all, and how fast K4 swings them
+static int32_t beat_, flip_, fast_, pace_, tired_, swing_, curl_;  // how far the lamps are on their way there and back, 16777216 to all of it, how much of that a tap still has to do, how fast it may and does, and how tired they are of taps, 65536 to all, how fast K4 swings them, and how far they have bent after it
 
 static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
 static inline int32_t most(int32_t a, int32_t b) { return a > b ? a : b; }
@@ -95,7 +95,7 @@ static int32_t reach(int32_t i, int32_t v) {  // where each knob is on its way, 
 void setup() {
   seed_ = esp_random();
   k_[0] = k_[1] = 32768, k_[2] = k_[3] = 0;
-  on_ = part_ = flip_ = fast_ = pace_ = tired_ = swing_ = 0, shut_ = -1;
+  on_ = part_ = flip_ = fast_ = pace_ = tired_ = swing_ = curl_ = 0, shut_ = -1;
   for (int32_t i = 0; i < 2 * NEAR + 2; i++) {  // twice over: near the lamp in small steps, and far from it in steps sixteen times as long
     const int32_t far = i > NEAR, r = root((far ? i - NEAR - 1 : i) * 65536) * (far ? 4 : 1);  // 4096 to as far as the lamp
     half_[i] = (int16_t)(16777216 / (4096 + r)), over_[i] = (int16_t)(16777216 / most(r, 820));  // one over one and that, and one over that
@@ -134,8 +134,10 @@ void update(float dt, const InputFrame& input) {
     const int32_t to = reach(i, PFMath::ifloor((*knob[i] < LOW_[i] ? LOW_[i] : *knob[i] > TOP_[i] ? TOP_[i] : *knob[i]) * 65536.0f + 0.5f)), d = to - k_[i];
     if (d) k_[i] = !on_ || mag(d) < 128 ? to : k_[i] + d * t / (t + GLIDE);
   }
-  on_ = 1;
   if (t) swing_ += (least(16320, mag(k_[3] - was) * 1024 / t) - swing_) * t / (t + CALM);
+  const int32_t to = ((k_[3] >> 2) * (5734 - ((k_[3] * 1638) >> 16))) >> 10;
+  curl_ = on_ ? curl_ + (to - curl_) * t / (t + STIFF) : to;
+  on_ = 1;
   tired_ -= tired_ * t / (t + TIRE[2]);
   if (input.btnPressed[1]) flip_ = 8388608, fast_ = FLIP - (tired_ >> 8) * TIRE[1], tired_ = least(65536, tired_ + TIRE[0] * 256);
   pace_ += (least(fast_, flip_ / (t + REST)) - pace_) * t / (t + RISE);
@@ -145,7 +147,7 @@ void update(float dt, const InputFrame& input) {
 }
 
 static inline int32_t thread(int32_t n) { return mag(((n + 128) & 255) - 128) * 2; }  // how far from the middle of the nearest thread, 256 to halfway to the next
-static void nodes(int32_t j, int32_t to, int32_t open, int32_t set, int32_t k2, int32_t lit, int32_t top, int32_t thin) {  // each lamp at the LEDs of one row of the lattice: how far off it is, 256 to an LED, how wide, less than nothing in front, and if it reaches there, where in its threads that is and how much light falls there
+static void nodes(int32_t j, int32_t to, int32_t open, int32_t set, int32_t k2, int32_t lit, int32_t top, int32_t thin, int32_t side, int32_t turn) {  // each lamp at the LEDs of one row of the lattice: how far off it is, 256 to an LED, how wide, less than nothing in front, and if it reaches there, where in its threads that is and how much light falls there
   for (int32_t l = 0, o = to; l < N; l++) {
     const int32_t c = c_[l], q = q_[l], k = bend_[l], y = j * CELL * 16 - y_[l], z = z_[l] - set, deep = deep_[l];
     for (int32_t i = 0; i < NX; i++, o++) {
@@ -159,17 +161,21 @@ static void nodes(int32_t j, int32_t to, int32_t open, int32_t set, int32_t k2, 
       }
       const int32_t f = least(WIDEST, b >> 4), edge = b < BROAD || b - a < (k2 ? front ? 256 : most(256, (b * (1024 - k2)) >> 13) : front ? BROAD : b >> 3);
       wide_[o] = (int16_t)f, at_[o] = (((dn * share_[f]) >> 12) * SLATS) >> 1;  // 256 from one thread to the next
-      if (!edge) light_[o] = least(top * 16, (pale_[f] * lit * (front ? rim_[least(255, (b - a + 128) >> 4)] : dome_[least(256, (a * share_[f]) >> 12)])) >> 12) + 8;  // and a little, so that rounding never takes it under nothing
-      kind_[o] = (uint8_t)((front ? FRONT : BEHIND) | (pale_[f] ? 0 : front ? PALE : PALE * 2) | (edge ? EDGE : 0) | (k2 && b >= BROAD && !gate_[band_[f] + ((at_[o] >> 1) & 127)] ? DARK : 0));
+      const int32_t h = wn <= -side ? 0 : wn >= side ? 512 : 256 + ((wn * turn) >> 10);
+      if (!edge) {  // and a little, so that rounding never takes it under nothing
+        const int32_t near = h < 512 ? rim_[least(255, (b - a + 128) >> 4)] : 0, away = h ? dome_[least(256, (a * share_[f]) >> 12)] : 0;
+        hue_[o] = (int16_t)h, light_[o] = least(top * 16, (pale_[f] * lit * (h ? h < 512 ? (near * (512 - h) + away * h) >> 9 : away : near)) >> 12) + 8;
+      }
+      kind_[o] = (uint8_t)((h < 512 ? FRONT : 0) | (h ? BEHIND : 0) | (pale_[f] ? 0 : front ? PALE : PALE * 2) | (edge ? EDGE : 0) | (k2 && b >= BROAD && !gate_[band_[f] + ((at_[o] >> 1) & 127)] ? DARK : 0));
     }
   }
 }
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t k0 = k_[0] >> 4, k1 = k_[1] >> 4, k3 = ((k_[3] >> 4) * (6554 - ((k_[3] * 2458) >> 16))) >> 12;
+  const int32_t k0 = k_[0] >> 4, k1 = k_[1] >> 4, k3 = curl_ >> 4;
   const int32_t k2 = ((k_[2] >> 8) * (384 - (k_[2] >> 9))) >> 8;  // the first clicks shut the most
-  const int32_t open = ((WIDE[0] + ((k1 * WIDE[1]) >> 10) + ((((k1 * k1) >> 10) * WIDE[2]) >> 10)) * (1024 - k2 * CLOSE)) >> 10, set = ((k0 - 2048) * (2867 + ((mag(k0 - 2048) * 1229) >> 11)) >> 12) * FAR >> 3, lit = 256 + ((k2 * LIFT) >> 8), top = MOST * 2 - ((k2 * (MOST * 2 - EVEN)) >> 8), thin = THIN + ((k2 * PART) >> 1), blur = swing_ >> 6;  // what light the slats leave is brighter
+  const int32_t more = most(0, k1 - 2048), open = ((WIDE[0] + ((k1 * WIDE[1]) >> 10) + ((((k1 * k1) >> 10) * WIDE[2]) >> 10) + ((((more * more) >> 10) * WIDE[3]) >> 10)) * (1024 - k2 * CLOSE)) >> 10, set = ((k0 - 2048) * (2867 + ((mag(k0 - 2048) * 1229) >> 11)) >> 12) * FAR >> 3, lit = 256 + ((k2 * LIFT) >> 8) + ((more * GLOW) >> 11), top = MOST * 2 - ((k2 * (MOST * 2 - EVEN)) >> 8), thin = THIN + ((k2 * PART) >> 1) + ((more * SOFT) >> 11), side = SIDE + (((thin - THIN) * TURNS) >> 4), turn = 262144 / side, blur = swing_ >> 6;  // what light the slats leave is brighter
   if (k2 * 1024 + blur != shut_) {  // how much light each place across a thread lets by, a row for each width
     const int32_t cut = 256 - ((k2 * SHUT) >> 8), slack = 128 + most(0, 128 - k2 * 5) + blur;  // how much of the way from the middle of a thread to the next gap is lit, 256 to all
     for (int32_t i = 0; i < BANDS * 128; i++) gate_[i] = (uint8_t)clip((((cut - thread((i & 127) * 2)) * gauge_[i >> 7]) >> 8) + slack, blur, 255);
@@ -180,10 +186,10 @@ void draw() {
     x_[l] = left_[l] + ((sine((p * 2) & 65535) * DRIFT) >> 10), y_[l] = top_[l] + ((sine((p + 16384) & 65535) * DRIFT) >> 10);
     c_[l] = sine((a + 16384) & 65535), q_[l] = sine(a & 65535), deep_[l] = sine(lean & 65535) * STEEP / sine((lean + 16384) & 65535), bend_[l] = bow_[l] + (((hoop_[l] - bow_[l]) * k3) >> 12);
   }
-  nodes(0, 0, open, set, k2, lit, top, thin);
+  nodes(0, 0, open, set, k2, lit, top, thin, side, turn);
   for (int32_t j = 0; j < NY; j++) {
     const int32_t up = (j & 1) * N * NX, down = N * NX - up;
-    nodes(j + 1, down, open, set, k2, lit, top, thin);
+    nodes(j + 1, down, open, set, k2, lit, top, thin, side, turn);
     memset(m_, 0, sizeof(m_)), memset(g_, 0, sizeof(g_));
     for (int32_t l = 0; l < N; l++) {
       for (int32_t left = 0, o = up + l * NX, n = down + l * NX; left < W; left += CELL, o++, n++) {  // four LEDs by four at once
@@ -193,14 +199,22 @@ void draw() {
           const int32_t t0 = at_[o], t1 = at_[o + 1], t2 = at_[n], t3 = at_[n + 1];
           if (all & DARK && ((t0 ^ t1) | (t0 ^ t2) | (t0 ^ t3)) >> 8 == 0) continue;  // all of it lies between two threads
           if (!(any & EDGE)) {  // it is wide here and no edge of it is near
-            int32_t* const on = any & FRONT ? m_ : g_;
-            const int32_t p0 = light_[o], p1 = light_[o + 1], p2 = (light_[n] - p0) >> 2, p3 = (light_[n + 1] - p1) >> 2, row = band_[(wide_[o] + wide_[n + 1]) >> 1];
+            const int32_t p0 = light_[o], p1 = light_[o + 1], p2 = (light_[n] - p0) >> 2, p3 = (light_[n + 1] - p1) >> 2, row = band_[(wide_[o] + wide_[n + 1]) >> 1], h0 = hue_[o], h1 = hue_[o + 1], h2 = (hue_[n] - h0) >> 2, h3 = (hue_[n + 1] - h1) >> 2;
             for (int32_t f = 0, x = left; f < CELL; f++, x += W) {
               const int32_t p = p0 + p2 * f, by = (p1 + p3 * f - p) >> 2, t = t0 * 4 + (t2 - t0) * f, dt = (t1 * 4 + (t3 - t1) * f - t) >> 2;
-              if (k2) {
-                on[x] += (p * gate_[row + ((t >> 3) & 127)]) >> 12, on[x + 1] += ((p + by) * gate_[row + (((t + dt) >> 3) & 127)]) >> 12;
-                on[x + 2] += ((p + 2 * by) * gate_[row + (((t + 2 * dt) >> 3) & 127)]) >> 12, on[x + 3] += ((p + 3 * by) * gate_[row + (((t + 3 * dt) >> 3) & 127)]) >> 12;
-              } else on[x] += p >> 4, on[x + 1] += (p + by) >> 4, on[x + 2] += (p + 2 * by) >> 4, on[x + 3] += (p + 3 * by) >> 4;
+              if (any & FRONT && any & BEHIND) {  // and its colour turns over
+                const int32_t h = h0 + h2 * f, dh = (h1 + h3 * f - h) >> 2;
+                for (int32_t e = 0; e < CELL; e++) {
+                  const int32_t q = k2 ? ((p + e * by) * gate_[row + (((t + e * dt) >> 3) & 127)]) >> 8 : p + e * by, he = most(0, h + e * dh);  // rounding must not take it under nothing
+                  m_[x + e] += (q * least(256, 512 - he)) >> 12, g_[x + e] += (q * least(256, he)) >> 12;
+                }
+              } else {
+                int32_t* const on = any & FRONT ? m_ : g_;
+                if (k2) {
+                  on[x] += (p * gate_[row + ((t >> 3) & 127)]) >> 12, on[x + 1] += ((p + by) * gate_[row + (((t + dt) >> 3) & 127)]) >> 12;
+                  on[x + 2] += ((p + 2 * by) * gate_[row + (((t + 2 * dt) >> 3) & 127)]) >> 12, on[x + 3] += ((p + 3 * by) * gate_[row + (((t + 3 * dt) >> 3) & 127)]) >> 12;
+                } else on[x] += p >> 4, on[x + 1] += (p + by) >> 4, on[x + 2] += (p + 2 * by) >> 4, on[x + 3] += (p + 3 * by) >> 4;
+              }
             }
             continue;
           }
@@ -214,15 +228,12 @@ void draw() {
             if (e <= 0) continue;
             const int32_t at = least(WIDEST, b >> 4), over = (a * share_[at]) >> 12;
             int32_t i = pale_[at] * lit;
-            i = least(top, ((i >> 4) * (w < 0 ? rim_[least(255, e >> 4)] : dome_[least(256, over)])) >> 12);
+            const int32_t h = w <= -4 * side ? -256 : w >= 4 * side ? 256 : (w * turn) >> 12, away = (dome_[least(256, over)] * least(256, e)) >> 8, near = rim_[least(255, e >> 4)];
+            i = least(top, ((i >> 4) * (h <= -256 ? near : h >= 256 ? away : (near * (256 - h) + away * (256 + h)) >> 9)) >> 12);
             if (k2) i = (i * gate_[band_[at] + (((over * SLATS) >> 2) & 127)]) >> 8;
-            if (w >= 0) i = (i * least(256, e)) >> 8;
-            if (w <= -4 * SIDE) m_[x] += i;
-            else if (w >= 4 * SIDE) g_[x] += i;
-            else {
-              const int32_t h = (w * 43) >> 8, both = 256 - mag(h);
-              m_[x] += (i * (h < 0 ? 256 : both)) >> 8, g_[x] += (i * (h > 0 ? 256 : both)) >> 8;
-            }
+            const int32_t both = 256 - mag(h);
+            if (h < 256) m_[x] += (i * (h < 0 ? 256 : both)) >> 8;
+            if (h > -256) g_[x] += (i * (h > 0 ? 256 : both)) >> 8;
           }
         }
       }
