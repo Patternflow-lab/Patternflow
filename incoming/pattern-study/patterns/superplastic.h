@@ -34,14 +34,14 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W = FRAME_W, H = FRAME_H;
 constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, 0.06f}, TOP_[4] = {1.0f, 4.0f, 1.0f, 1.0f};  // where the four knobs end
-constexpr int32_t GLIDE = 41;  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
+constexpr int32_t GLIDE[4] = {64, 41, 41, 41};  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, a little longer for K1, 1024 to a second
 constexpr int32_t N = 40, DEEP = 24, MOST = 150;  // how many strips either side of the still spot, how many sharings back and ahead they are worked out from, and how many pairs there is room for in a frame
 constexpr int32_t STILL[2][2] = {{27, 50}, {46, 84}}, PULL[2] = {1670, 3740};  // the spot that stands still with K3 down and with K3 up, and the way out from it, 4096 to one
 constexpr int32_t SIZE[2] = {40, 30}, GROW[2] = {2700, 5600};  // how long along the pull and across it the piece on the still spot is when its turn begins, LEDs, with the knobs at the opening. And what K2 down and K2 up make of that, 4096 to the same
-constexpr int32_t HELD[2] = {1450000, 1500000};  // how much sooner K1 down has a pair turn, and how much later K1 up, 1048576 to twice as long
-constexpr int32_t EVEN[3] = {2048, 600, 1240};  // what the larger of a pair gets with K2 down, and what K2 adds half way up and all the way, 4096 to all of it
-constexpr int32_t RATE[2] = {300, 480}, TUG = 2200, EASE[4] = {1500, 1400, 1000, 1200};  // how fast the sheet is drawn, 1048576 to twice as long, in a 1024th of a second: always, and in the middle of a turning besides. And by a tap. How much slower with K1 down, with K1 up, with K3 up and with K4 up, 4096 to standing still. While K1 turns the sheet waits, or it would undo every step of it
-constexpr int32_t TURNS = 2048;  // how much of the time between two turnings a turning takes, 4096 to all of it
+constexpr int32_t HELD[2] = {1300000, 1350000};  // how much sooner K1 down has a pair turn, and how much later K1 up, 1048576 to twice as long
+constexpr int32_t EVEN[3] = {2048, 600, 1160};  // what the larger of a pair gets with K2 down, and what K2 adds half way up and all the way, 4096 to all of it
+constexpr int32_t RATE[2] = {340, 180}, TUG = 1300, EASE[4] = {1500, 1400, 1000, 1200};  // how fast the sheet is drawn, 1048576 to twice as long, in a 1024th of a second: always, and in the middle of a turning besides. And by a tap. How much slower with K1 down, with K1 up, with K3 up and with K4 up, 4096 to standing still. While K1 turns the sheet goes on at half of that, or it would undo what the hand does
+constexpr int32_t TURNS = 2700;  // how much of the time between two turnings a turning takes, 4096 to all of it
 constexpr int32_t LEAN = 1360, WIDER = 5200, SPIN = 420;  // how far K3 leans, half a turn being 4096, how much it makes up for how thin that leaves them, and how far it turns the way out as well
 constexpr int32_t SLOPE[2] = {3277, 2458};  // which way a piece gets brighter
 constexpr int32_t FLARE = 215, REACH = 10;  // how bright the cut burns while it swings, 255 to all it has, and how many LEDs away half of it is left
@@ -234,15 +234,15 @@ void update(float dt, const InputFrame& input) {
   for (int32_t i = 0; i < 4; i++) {
     PFParams::apply(input, i, knob[i], LOW_[i], TOP_[i], (TOP_[i] - LOW_[i]) / 48.0f);
     const int32_t to = PFMath::ifloor((*knob[i] < LOW_[i] ? LOW_[i] : *knob[i] > TOP_[i] ? TOP_[i] : *knob[i]) * 65536.0f + 0.5f), d = to - k_[i];
-    if (d) k_[i] = !on_ || mag(d) < 128 ? to : k_[i] + d * t / (t + GLIDE), moved = true, turned = turned || i == 0;  // as the knobs stand when it starts
+    if (d) k_[i] = !on_ || mag(d) < 128 ? to : k_[i] + d * t / (t + GLIDE[i]), moved = true, turned = turned || i == 0;  // as the knobs stand when it starts
   }
   if (moved) tune();
   if (!on_) e_ = hold_ + l_ * 4;
   on_ = 1;
   if (input.btnPressed[2] && rest_ > 700) rest_ = 0, tug_ = TUG * 16;
-  push_ += (tug_ - push_) * t / (t + 20), tug_ -= tug_ * t / (t + 260);  // a tap takes hold in a few frames and is gone in half a second
+  push_ += (tug_ - push_) * t / (t + 60), tug_ -= tug_ * t / (t + 260);  // a tap takes hold in a few frames and is gone in half a second
   wait_ += turned ? (4096 - wait_) * t / (t + 20) : -(wait_ * t / (t + 150));
-  e_ += (((RATE[0] + ((RATE[1] * ((tau_ * (4096 - tau_)) >> 10)) >> 12) + (push_ >> 4)) * ease_) >> 12) * (((4096 - wait_) * t) >> 4) >> 8;  // the sheet gives most while the pairs are turning
+  e_ += (((RATE[0] + ((RATE[1] * ((tau_ * (4096 - tau_)) >> 10)) >> 12) + (push_ >> 4)) * ease_) >> 12) * ((4096 - (wait_ >> 1)) * t >> 4) >> 8;  // the sheet gives most while the pairs are turning
   for (int32_t g = 0; g < 9; g++) {
     if (e_ - hold_ >= l_ * 16) ahead();
     else if (e_ < hold_) back();
@@ -312,7 +312,7 @@ static const Pair& pairUp(int32_t i, int32_t j) {  // the pair in strip i whose 
   for (int32_t n = 0; n < 2; n++) {
     const int32_t p = kind_[i * 2 * N + clip(q + n, 0, 2 * N - 1)], own = 161 + (int32_t)(mix((uint32_t)p, 9u) & 95u), deep = mag(((ea * (n ? w - cx : cx) + eb * (n ? h : 0)) >> 12) + ec), slim = least(round, deep * 4096 / reach);  // the widest circle that goes in it
     const int32_t warm = (heat * own) >> 8, all = ((warm + (((255 - warm) * thin_) >> 13)) * clip((slim - 7 - ((27 * thin_) >> 12)) * 6, 0, 256)) >> 8, dark = p < DARK ? 4096 - thin_ : 0;  // what is thinner than an LED goes out
-    const int32_t base = (((30 + ((146 * thin_) >> 12)) * (4096 - dark) + 4 * dark) >> 12), more = (((142 - ((64 * thin_) >> 12)) * (4096 - dark) + 18 * dark) >> 12);
+    const int32_t base = (((34 + ((142 * thin_) >> 12)) * (4096 - dark) + 4 * dark) >> 12), more = (((162 - ((84 * thin_) >> 12)) * (4096 - dark) + 18 * dark) >> 12);
     c.lo[n] = lo[n], c.span[n] = most(16, hi[n] - lo[n]), c.from[n] = (int16_t)((base * all) >> 8), c.rise[n] = more * all * 256 / c.span[n];
     c.ink[n] = p >= HOT ? 256 : 0, c.flare[n] = (int16_t)((((FLARE * burn) >> 12) * all) >> 8);
     // what is pared off its sides, off its two ends less, so that it is a stroke in the end. While it turns the corner it lies in is kept

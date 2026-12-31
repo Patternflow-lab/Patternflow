@@ -35,14 +35,14 @@ const mag = (v) => (v < 0 ? -v : v);
 const div = (a, b) => Math.trunc(a / b);
 const mix = (h, v) => { h = Math.imul(h ^ v, 2654435761), h ^= h >>> 15, h = Math.imul(h, 1274126177); return (h ^ (h >>> 13)) >>> 0; };
 const LOW = [-1, 0, 0, 0.06], TOP = [1, 4, 1, 1]; // where the four knobs end
-const GLIDE = 41; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
+const GLIDE = [64, 41, 41, 41]; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, a little longer for K1, 1024 to a second
 const N = 40, DEEP = 24, MOST = 150; // how many strips either side of the still spot, how many sharings back and ahead they are worked out from, and how many pairs there is room for in a frame
 const STILL = [[27, 50], [46, 84]], PULL = [1670, 3740]; // the spot that stands still with K3 down and with K3 up, and the way out from it, 4096 to one
 const SIZE = [40, 30], GROW = [2700, 5600]; // how long along the pull and across it the piece on the still spot is when its turn begins, LEDs, with the knobs at the opening. And what K2 down and K2 up make of that, 4096 to the same
-const HELD = [1450000, 1500000]; // how much sooner K1 down has a pair turn, and how much later K1 up, 1048576 to twice as long
-const EVEN = [2048, 600, 1240]; // what the larger of a pair gets with K2 down, and what K2 adds half way up and all the way, 4096 to all of it
-const RATE = [300, 480], TUG = 2200, EASE = [1500, 1400, 1000, 1200]; // how fast the sheet is drawn, 1048576 to twice as long, in a 1024th of a second: always, and in the middle of a turning besides. And by a tap. How much slower with K1 down, with K1 up, with K3 up and with K4 up, 4096 to standing still. While K1 turns the sheet waits, or it would undo every step of it
-const TURNS = 2048; // how much of the time between two turnings a turning takes, 4096 to all of it
+const HELD = [1300000, 1350000]; // how much sooner K1 down has a pair turn, and how much later K1 up, 1048576 to twice as long
+const EVEN = [2048, 600, 1160]; // what the larger of a pair gets with K2 down, and what K2 adds half way up and all the way, 4096 to all of it
+const RATE = [340, 180], TUG = 1300, EASE = [1500, 1400, 1000, 1200]; // how fast the sheet is drawn, 1048576 to twice as long, in a 1024th of a second: always, and in the middle of a turning besides. And by a tap. How much slower with K1 down, with K1 up, with K3 up and with K4 up, 4096 to standing still. While K1 turns the sheet goes on at half of that, or it would undo what the hand does
+const TURNS = 2700; // how much of the time between two turnings a turning takes, 4096 to all of it
 const LEAN = 1360, WIDER = 5200, SPIN = 420; // how far K3 leans, half a turn being 4096, how much it makes up for how thin that leaves them, and how far it turns the way out as well
 const SLOPE = [3277, 2458]; // which way a piece gets brighter
 const FLARE = 215, REACH = 10; // how bright the cut burns while it swings, 255 to all it has, and how many LEDs away half of it is left
@@ -184,15 +184,15 @@ export function update(dt, input, params) {
   let moved = !s.on, turned = false;
   for (let i = 0; i < 4; i++) {
     const to = Math.floor(clip(v[i] ?? [0, 2, 0, 0.06][i], LOW[i], TOP[i]) * 65536 + 0.5), d = to - s.k[i];
-    if (d) s.k[i] = !s.on || mag(d) < 128 ? to : s.k[i] + div(d * t, t + GLIDE), moved = true, turned = turned || i === 0; // as the knobs stand when it starts
+    if (d) s.k[i] = !s.on || mag(d) < 128 ? to : s.k[i] + div(d * t, t + GLIDE[i]), moved = true, turned = turned || i === 0; // as the knobs stand when it starts
   }
   if (moved) tune(s);
   if (!s.on) s.e = s.hold + (s.l << 2);
   s.on = 1;
   if (input && input.btnPressed && input.btnPressed[2] && s.rest > 700) s.rest = 0, s.tug = TUG * 16;
-  s.push += div((s.tug - s.push) * t, t + 20), s.tug -= div(s.tug * t, t + 260); // a tap takes hold in a few frames and is gone in half a second
+  s.push += div((s.tug - s.push) * t, t + 60), s.tug -= div(s.tug * t, t + 260); // a tap takes hold in a few frames and is gone in half a second
   s.wait += turned ? div((4096 - s.wait) * t, t + 20) : -div(s.wait * t, t + 150);
-  s.e += (((RATE[0] + ((RATE[1] * ((s.tau * (4096 - s.tau)) >> 10)) >> 12) + (s.push >> 4)) * s.ease) >> 12) * (((4096 - s.wait) * t) >> 4) >> 8; // the sheet gives most while the pairs are turning
+  s.e += (((RATE[0] + ((RATE[1] * ((s.tau * (4096 - s.tau)) >> 10)) >> 12) + (s.push >> 4)) * s.ease) >> 12) * ((4096 - (s.wait >> 1)) * t >> 4) >> 8; // the sheet gives most while the pairs are turning
   for (let g = 0; g < 9; g++) {
     if (s.e - s.hold >= s.l << 4) ahead(s);
     else if (s.e < s.hold) back(s);
@@ -251,7 +251,7 @@ function pairUp(s, i, j) { // the pair in strip i whose first is 2j across, and 
   for (let n = 0; n < 2; n++) {
     const p = s.kind[i * 2 * N + clip(q + n, 0, 2 * N - 1)], own = 161 + (mix(p, 9) & 95), deep = mag(((ea * (n ? w - cx : cx) + eb * (n ? h : 0)) >> 12) + ec), slim = min(round, div(deep * 4096, reach)); // the widest circle that goes in it
     const warm = (heat * own) >> 8, all = ((warm + (((255 - warm) * s.thin) >> 13)) * clip((slim - 7 - ((27 * s.thin) >> 12)) * 6, 0, 256)) >> 8, dark = p < DARK ? 4096 - s.thin : 0; // what is thinner than an LED goes out
-    const base = (((30 + ((146 * s.thin) >> 12)) * (4096 - dark) + 4 * dark) >> 12), more = (((142 - ((64 * s.thin) >> 12)) * (4096 - dark) + 18 * dark) >> 12);
+    const base = (((34 + ((142 * s.thin) >> 12)) * (4096 - dark) + 4 * dark) >> 12), more = (((162 - ((84 * s.thin) >> 12)) * (4096 - dark) + 18 * dark) >> 12);
     c.lo[n] = lo[n], c.span[n] = max(16, hi[n] - lo[n]), c.from[n] = (base * all) >> 8, c.rise[n] = div(more * all * 256, c.span[n]);
     c.ink[n] = p >= HOT ? 256 : 0, c.flare[n] = (((FLARE * burn) >> 12) * all) >> 8;
     // what is pared off its sides, off its two ends less, so that it is a stroke in the end. While it turns the corner it lies in is kept
