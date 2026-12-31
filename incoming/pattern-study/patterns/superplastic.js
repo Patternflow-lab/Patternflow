@@ -38,13 +38,13 @@ const mix = (h, v) => { h = Math.imul(h ^ v, 2654435761), h ^= h >>> 15, h = Mat
 const LOW = [-1, 0, 0, 0.06], TOP = [1, 4, 1, 1]; // where the four knobs end
 const GLIDE = [64, 41, 41, 41]; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, a little longer for K1, 1024 to a second
 const N = 40, DEEP = 24, MOST = 150; // how many strips either side of the still spot, how many sharings back and ahead they are worked out from, and how many pairs there is room for in a frame
-const STILL = [27, 50], ASIDE = [[-4, -20], [19, 34]], PULL = [1670, 3740]; // the spot that stands still with the knobs at the opening, how far K2 up and K3 up take it from there, and the way out from it, 4096 to one
-const SIZE = [40, 30], GROW = [3200, 7400]; // how long along the pull and across it the piece on the still spot is when its turn begins, LEDs, with the knobs at the opening. And what K2 down and K2 up make of that, 4096 to the same
-const HELD = [1150000, 950000]; // how much sooner K1 down has a pair turn, and how much later K1 up, 1048576 to twice as long
+const STILL = [27, 50], ASIDE = [[-4, -20], [20, 42]], PULL = [1670, 3740]; // the spot that stands still with the knobs at the opening, how far K2 up and K3 up take it from there, and the way out from it, 4096 to one
+const SIZE = [40, 30], GROW = [3400, 7400]; // how long along the pull and across it the piece on the still spot is when its turn begins, LEDs, with the knobs at the opening. And what K2 down and K2 up make of that, 4096 to the same
+const HELD = [1050000, 950000]; // how much sooner K1 down has a pair turn, and how much later K1 up, 1048576 to twice as long
 const EVEN = [2048, 760, 1300]; // what the larger of a pair gets with K2 down, and what K2 adds half way up and all the way, 4096 to all of it
-const RATE = [360, 80], TUG = 320000, EASE = [600, 1400, 1000, 1200]; // how fast the sheet is drawn, 1048576 to twice as long, in a 1024th of a second: always, and in the middle of a turning besides. How far a tap pulls it, 1048576 to twice as long. How much slower with K1 down, with K1 up, with K3 up and with K4 up, 4096 to standing still.
+const RATE = [360, 80], TUG = 320000, EASE = [600, 1400, 1000, 2200]; // how fast the sheet is drawn, 1048576 to twice as long, in a 1024th of a second: always, and in the middle of a turning besides. How far a tap pulls it, 1048576 to twice as long, and half as far with K4 up. How much slower with K1 down, with K1 up, with K3 up and with K4 up, 4096 to standing still.
 const TURNS = 3200; // how much of the time between two turnings a turning takes, 4096 to all of it
-const LEAN = 1360, WIDER = 5200, SPIN = 420; // how far K3 leans, half a turn being 4096, how much it makes up for how thin that leaves them, and how far it turns the way out as well
+const LEAN = 1360, WIDER = 5200, SPIN = 560, CALM = 1600; // how far K3 leans, half a turn being 4096, how much it makes up for how thin that leaves them, how far it turns the way out as well, and how much of that and of the way it takes the still spot is left with K2 down, 4096 to all of it
 const SLOPE = [3277, 2458]; // which way a piece gets brighter
 const FLARE = 200, REACH = 10; // how bright the cut burns while it swings, 255 to all it has, and how many LEDs away half of it is left
 const DARK = 70, HOT = 212; // which pieces are dark and which are of the other colour, 256 to all of them
@@ -138,7 +138,7 @@ const sooner = (o) => (o * (8192 - ((o * (5734 - ((1638 * o) >> 12))) >> 12))) >
 function tune(s) {
   const hold = s.hold, l = s.l;
   const a = s.k[0] >> 4, b = s.k[1] >> 5, c = sooner(s.k[2] >> 4), d = sooner(max(0, div(((s.k[3] >> 4) - 246) * 4096, 3850))); // 4096 to one, and b 8192
-  s.hold = (HELD[a < 0 ? 0 : 1] >> 12) * a, s.ease = ((4096 - ((EASE[a < 0 ? 0 : 1] * mag(a)) >> 12)) * (4096 - ((EASE[2] * c + EASE[3] * d) >> 12))) >> 12;
+  s.hold = (HELD[a < 0 ? 0 : 1] >> 12) * a, s.ease = ((4096 - ((EASE[a < 0 ? 0 : 1] * mag(a)) >> 12)) * (((4096 - ((EASE[2] * c) >> 12)) * (4096 - ((EASE[3] * d) >> 12))) >> 12)) >> 12;
   const more = EVEN[0] + (b < 4096 ? (EVEN[1] * b) >> 12 : EVEN[1] + (((EVEN[2] - EVEN[1]) * (b - 4096)) >> 12));
   if (more !== s.more || !s.on) {
     s.more = more, s.long[0] = octaves(4096 - more), s.long[1] = octaves(more);
@@ -149,10 +149,10 @@ function tune(s) {
   }
   const w = 2048 - ((LEAN * c) >> 12);
   s.sn = sine(w), s.cs = sine(w + 2048 > 4096 ? 0 : w + 2048), s.thin = d;
-  const z = (SPIN * c) >> 12, p = sine(2048 - z), q = sine(z);
+  const r = (c * (CALM + (((4096 - CALM) * min(4096, b)) >> 12))) >> 12, z = (SPIN * r) >> 12, p = sine(2048 - z), q = sine(z);
   if (s.on) s.e += s.hold - hold + div(((s.e - hold) >> 4) * (s.l - l), l) * 16; // K1 pulls the sheet itself, and neither K1 nor K2 makes a pair turn sooner or back
   s.ox = (PULL[0] * p - PULL[1] * q) >> 12, s.oy = (PULL[1] * p + PULL[0] * q) >> 12;
-  s.x = STILL[0] * 4096 + ASIDE[0][0] * (b - 4096) + ASIDE[1][0] * c, s.y = STILL[1] * 4096 + ASIDE[0][1] * (b - 4096) + ASIDE[1][1] * c;
+  s.x = STILL[0] * 4096 + ASIDE[0][0] * (b - 4096) + ASIDE[1][0] * r, s.y = STILL[1] * 4096 + ASIDE[0][1] * (b - 4096) + ASIDE[1][1] * r;
   s.grow = b < 4096 ? GROW[0] + (((4096 - GROW[0]) * b) >> 12) : 4096 + (((GROW[1] - 4096) * (b - 4096)) >> 12);
 }
 
@@ -182,7 +182,7 @@ export function update(dt, input, params) {
   if (!s.on) s.e = s.hold + (s.l << 2);
   s.on = 1;
   if (input && input.btnPressed && input.btnPressed[2] && s.rest > 700) s.rest = 0;
-  s.push = (TUG >> 12) * soft(s.rest < 210 ? div(s.rest * 4096, 210) : max(0, div((700 - s.rest) * 4096, 490))); // a tap draws it long in a few frames, and it goes back within the second
+  s.push = (((TUG >> 12) * (8192 - s.thin)) >> 13) * soft(s.rest < 210 ? div(s.rest * 4096, 210) : max(0, div((700 - s.rest) * 4096, 490))); // a tap draws it long in a few frames, and it goes back within the second
   s.e += (((RATE[0] + ((RATE[1] * ((s.tau * (4096 - s.tau)) >> 10)) >> 12)) * s.ease) >> 12) * t; // the sheet gives most while the pairs are turning
   for (let g = 0; g < 9 && s.e - s.hold >= s.l << 4; g++) ahead(s);
   s.tau = clip(div(((s.e - s.hold) >> 4) * 4096, s.l), 0, 4096);

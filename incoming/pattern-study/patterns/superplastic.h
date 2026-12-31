@@ -37,13 +37,13 @@ constexpr int32_t W = FRAME_W, H = FRAME_H;
 constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, 0.06f}, TOP_[4] = {1.0f, 4.0f, 1.0f, 1.0f};  // where the four knobs end
 constexpr int32_t GLIDE[4] = {64, 41, 41, 41};  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, a little longer for K1, 1024 to a second
 constexpr int32_t N = 40, DEEP = 24, MOST = 150;  // how many strips either side of the still spot, how many sharings back and ahead they are worked out from, and how many pairs there is room for in a frame
-constexpr int32_t STILL[2] = {27, 50}, ASIDE[2][2] = {{-4, -20}, {19, 34}}, PULL[2] = {1670, 3740};  // the spot that stands still with the knobs at the opening, how far K2 up and K3 up take it from there, and the way out from it, 4096 to one
-constexpr int32_t SIZE[2] = {40, 30}, GROW[2] = {3200, 7400};  // how long along the pull and across it the piece on the still spot is when its turn begins, LEDs, with the knobs at the opening. And what K2 down and K2 up make of that, 4096 to the same
-constexpr int32_t HELD[2] = {1150000, 950000};  // how much sooner K1 down has a pair turn, and how much later K1 up, 1048576 to twice as long
+constexpr int32_t STILL[2] = {27, 50}, ASIDE[2][2] = {{-4, -20}, {20, 42}}, PULL[2] = {1670, 3740};  // the spot that stands still with the knobs at the opening, how far K2 up and K3 up take it from there, and the way out from it, 4096 to one
+constexpr int32_t SIZE[2] = {40, 30}, GROW[2] = {3400, 7400};  // how long along the pull and across it the piece on the still spot is when its turn begins, LEDs, with the knobs at the opening. And what K2 down and K2 up make of that, 4096 to the same
+constexpr int32_t HELD[2] = {1050000, 950000};  // how much sooner K1 down has a pair turn, and how much later K1 up, 1048576 to twice as long
 constexpr int32_t EVEN[3] = {2048, 760, 1300};  // what the larger of a pair gets with K2 down, and what K2 adds half way up and all the way, 4096 to all of it
-constexpr int32_t RATE[2] = {360, 80}, TUG = 320000, EASE[4] = {600, 1400, 1000, 1200};  // how fast the sheet is drawn, 1048576 to twice as long, in a 1024th of a second: always, and in the middle of a turning besides. How far a tap pulls it, 1048576 to twice as long. How much slower with K1 down, with K1 up, with K3 up and with K4 up, 4096 to standing still.
+constexpr int32_t RATE[2] = {360, 80}, TUG = 320000, EASE[4] = {600, 1400, 1000, 2200};  // how fast the sheet is drawn, 1048576 to twice as long, in a 1024th of a second: always, and in the middle of a turning besides. How far a tap pulls it, 1048576 to twice as long, and half as far with K4 up. How much slower with K1 down, with K1 up, with K3 up and with K4 up, 4096 to standing still.
 constexpr int32_t TURNS = 3200;  // how much of the time between two turnings a turning takes, 4096 to all of it
-constexpr int32_t LEAN = 1360, WIDER = 5200, SPIN = 420;  // how far K3 leans, half a turn being 4096, how much it makes up for how thin that leaves them, and how far it turns the way out as well
+constexpr int32_t LEAN = 1360, WIDER = 5200, SPIN = 560, CALM = 1600;  // how far K3 leans, half a turn being 4096, how much it makes up for how thin that leaves them, how far it turns the way out as well, and how much of that and of the way it takes the still spot is left with K2 down, 4096 to all of it
 constexpr int32_t SLOPE[2] = {3277, 2458};  // which way a piece gets brighter
 constexpr int32_t FLARE = 200, REACH = 10;  // how bright the cut burns while it swings, 255 to all it has, and how many LEDs away half of it is left
 constexpr int32_t DARK = 70, HOT = 212;  // which pieces are dark and which are of the other colour, 256 to all of them
@@ -156,7 +156,7 @@ static int32_t sooner(int32_t o) { return (o * (8192 - ((o * (5734 - ((1638 * o)
 static void tune() {
   const int32_t hold = hold_, l = l_;
   const int32_t a = k_[0] >> 4, b = k_[1] >> 5, c = sooner(k_[2] >> 4), d = sooner(most(0, ((k_[3] >> 4) - 246) * 4096 / 3850));  // 4096 to one, and b 8192
-  hold_ = (HELD[a < 0 ? 0 : 1] >> 12) * a, ease_ = ((4096 - ((EASE[a < 0 ? 0 : 1] * mag(a)) >> 12)) * (4096 - ((EASE[2] * c + EASE[3] * d) >> 12))) >> 12;
+  hold_ = (HELD[a < 0 ? 0 : 1] >> 12) * a, ease_ = ((4096 - ((EASE[a < 0 ? 0 : 1] * mag(a)) >> 12)) * (((4096 - ((EASE[2] * c) >> 12)) * (4096 - ((EASE[3] * d) >> 12))) >> 12)) >> 12;
   const int32_t more = EVEN[0] + (b < 4096 ? (EVEN[1] * b) >> 12 : EVEN[1] + (((EVEN[2] - EVEN[1]) * (b - 4096)) >> 12));
   if (more != more_ || !on_) {
     more_ = more, long_[0] = octaves(4096 - more), long_[1] = octaves(more);
@@ -170,10 +170,10 @@ static void tune() {
   }
   const int32_t w = 2048 - ((LEAN * c) >> 12);
   sn_ = sine(w), cs_ = sine(w + 2048 > 4096 ? 0 : w + 2048), thin_ = d;
-  const int32_t z = (SPIN * c) >> 12, p = sine(2048 - z), q = sine(z);
+  const int32_t r = (c * (CALM + (((4096 - CALM) * least(4096, b)) >> 12))) >> 12, z = (SPIN * r) >> 12, p = sine(2048 - z), q = sine(z);
   if (on_) e_ += hold_ - hold + (int32_t)((int64_t)((e_ - hold) >> 4) * (l_ - l) / l) * 16;  // K1 pulls the sheet itself, and neither K1 nor K2 makes a pair turn sooner or back
   ox_ = (PULL[0] * p - PULL[1] * q) >> 12, oy_ = (PULL[1] * p + PULL[0] * q) >> 12;
-  x_ = STILL[0] * 4096 + ASIDE[0][0] * (b - 4096) + ASIDE[1][0] * c, y_ = STILL[1] * 4096 + ASIDE[0][1] * (b - 4096) + ASIDE[1][1] * c;
+  x_ = STILL[0] * 4096 + ASIDE[0][0] * (b - 4096) + ASIDE[1][0] * r, y_ = STILL[1] * 4096 + ASIDE[0][1] * (b - 4096) + ASIDE[1][1] * r;
   grow_ = b < 4096 ? GROW[0] + (((4096 - GROW[0]) * b) >> 12) : 4096 + (((GROW[1] - 4096) * (b - 4096)) >> 12);
 }
 
@@ -232,7 +232,7 @@ void update(float dt, const InputFrame& input) {
   if (!on_) e_ = hold_ + l_ * 4;
   on_ = 1;
   if (input.btnPressed[2] && rest_ > 700) rest_ = 0;
-  push_ = (TUG >> 12) * soft(rest_ < 210 ? rest_ * 4096 / 210 : most(0, (700 - rest_) * 4096 / 490));  // a tap draws it long in a few frames, and it goes back within the second
+  push_ = (((TUG >> 12) * (8192 - thin_)) >> 13) * soft(rest_ < 210 ? rest_ * 4096 / 210 : most(0, (700 - rest_) * 4096 / 490));  // a tap draws it long in a few frames, and it goes back within the second
   e_ += (((RATE[0] + ((RATE[1] * ((tau_ * (4096 - tau_)) >> 10)) >> 12)) * ease_) >> 12) * t;  // the sheet gives most while the pairs are turning
   for (int32_t g = 0; g < 9 && e_ - hold_ >= l_ * 16; g++) ahead();
   tau_ = clip(((e_ - hold_) >> 4) * 4096 / l_, 0, 4096);
