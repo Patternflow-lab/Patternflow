@@ -50,6 +50,7 @@ constexpr int32_t COLS = 10, ROWS = 12;  // the squares that reach the panel, 16
 constexpr int32_t MARK = 1180000, SINK = 1460;  // how much further round K2 turns the light on the line, 4194304 to a turn, and how much of a sunk square K3 takes away, 2048 to all
 constexpr int32_t FAN = 1099020, PIVOT = 7;  // how much further round K4 stands each row, and the row that stays
 constexpr int32_t CRACK[2] = {2048, 180}, THREAD = 1536;  // how far K1 and K3 crack the sheet open in their first three clicks, 16384 and 2048 to a whole square, and how broad K1 leaves it
+constexpr int32_t SWING[2] = {3300000, 4194304}, ROLL = 1536;  // how far the light swings on a square as K1 tips it on its edge and as K3 sinks it, 4194304 to a turn, and how far the line of K2 rolls across it, 1024 to a square
 constexpr int32_t FIRST = 81920;  // how much K4 does at first, 65536 to its share
 
 float narrowK = 0.0f, lineK = 2.0f, sinkK = 0.0f, staggerK = 0.06f;  // where the Lab opens them
@@ -176,15 +177,16 @@ static int32_t place(int32_t x, int32_t y) {  // how far round it is there, betw
 void draw() {
   const int32_t slit = (least(4096, k_[0]) * CRACK[0]) >> 12, hair = (least(4096, k_[2]) * CRACK[1]) >> 12, up = (k_[1] - 131072) >> 4, fan = k_[3] - 3932;
   const int32_t thin = 16384 - slit - wide(k_[0], 16384 - CRACK[0] - THREAD, 16), sink = wide(k_[2], SINK, 16), aside = wide(wide(fan, FIRST - wide(FIRST - 65536, fan, 16), 16), FAN, 16);
-  const int32_t broad = (up * (5734 + ((21300 * up) >> 15))) >> 14, full = 4096 + ((((up * up) >> 14) * 2500) >> 14), deep = wide(least(16384, up * 16), MARK, 14) >> 7;
-  for (int32_t i = 0; i < 512; i++) mark_[i] = broad ? (least(4096, (most(0, ((16384 + sine_[(i * 2 + 256) & 1023]) >> 1) - 16384 + broad) * 4096 / broad * full) >> 12) * deep) >> 5 : 0;  // a line through the middle of every square, and how broad it is
+  const int32_t tip = wide(k_[0], SWING[0], 16), dip = wide(k_[2], SWING[1], 16);
+  const int32_t broad = (up * (8192 + (up >> 1))) >> 14, full = 4096 + ((((up * up) >> 14) * 2500) >> 14), deep = wide(least(16384, up * 16), MARK, 14) >> 7;
+  for (int32_t i = 0; i < 512; i++) mark_[i] = broad ? (least(4096, (most(0, ((16384 + sine_[(i * 2 + 768 + ((up * ROLL) >> 14)) & 1023]) >> 1) - 16384 + broad) * 4096 / broad * full) >> 12) * deep) >> 5 : 0;  // a line along every square, how broad it is and how far it has rolled in from the edge
   const int32_t lx = (LAMP[0] * sine_[clock_ >> 6]) >> 14, ly = LAMP[1], lm = (LAMP[2] * sine_[((clock_ * 3) >> 7) & 1023]) >> 14;
   for (Square& z : square_) {
     const int32_t x = z.x + 8192, y = z.y + 16384, o = place(x - 1024, y - 1024);  // a square goes by what is under all of it, read at four places
     const int32_t more = (sub(place(x + 1024, y - 1024), o) >> 2) + (sub(place(x - 1024, y + 1024), o) >> 2) + (sub(place(x + 1024, y + 1024), o) >> 2);
     const int32_t turn = add(o, more - REST - aside * (z.j - PIVOT));
-    const int32_t c = sine(((turn >> 6) + 16384) & 65535) >> 2, b = sine((turn >> 6) & 65535) >> 2, back = (b * b) >> 12, size = 2048 - hair - ((sink * ((back * (8192 - back)) >> 12)) >> 12);
-    z.face = turn, z.c = c, z.b = b, z.l = size + 128, z.h = ((size * thin) >> 14) + 128, z.da = 2 * (AX * c - AY * b), z.dw = -2 * (AY * c + AX * b);
+    const int32_t c = sine(((turn >> 6) + 16384) & 65535) >> 2, b = sine((turn >> 6) & 65535) >> 2, q = (b * b) >> 12, back = (q * (8192 - q)) >> 12, size = 2048 - hair - ((sink * back) >> 12);
+    z.face = add(turn, tip + wide(dip, 2048 + (back >> 1), 12)), z.c = c, z.b = b, z.l = size + 128, z.h = ((size * thin) >> 14) + 128, z.da = 2 * (AX * c - AY * b), z.dw = -2 * (AY * c + AX * b);
     z.ia = 1.0f / (float)(z.da ? z.da : 1), z.iw = 1.0f / (float)(z.dw ? z.dw : 1);
     z.ra = (float)(z.l * 131072) * (z.ia < 0.0f ? -z.ia : z.ia), z.rw = (float)(z.h * 131072) * (z.iw < 0.0f ? -z.iw : z.iw);
   }

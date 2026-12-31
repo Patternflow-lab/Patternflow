@@ -21,9 +21,9 @@
 // @knobs Narrow=0..1, Line=2..6, Sink=0..1, Stagger=0.06..1
 // Buttons: K3 tap pushes a square past its catch
 //
-// Knob 1: Narrow. How narrow each square is. Down here they fill their places and the sheet is shut. The first click cracks it open along the rows. On the way up the squares draw in to slabs with the dark between them, and up there each is a thread, and the threads join end to end into long lines that break and turn where a front goes by
-// Knob 2: Line. How broad the line through the middle of every square is. Down here there is none. The first click draws it thin, and the lines join right across the sheet. On the way up they broaden, and up there most of the sheet is line, and it runs the other way wherever a front has been
-// Knob 3: Sink. How far back every second catch lets a square sink. Down here none does. The first click cracks the sheet into its squares. On the way up half of them draw in, and up there they are points in the dark, until the next front brings them up
+// Knob 1: Narrow. How far each square is tipped up on its edge. Down here they lie flat, fill their places and the sheet is shut. The first click cracks it open along the rows. On the way up they narrow to slabs with the dark between them, and the light swings across them as it does on a mirror that is tipped. Up there each is a thread, and the threads join end to end into long lines that break and turn where a front goes by
+// Knob 2: Line. How broad a line lies along every square. Down here there is none. The first click draws it thin at the edge, and the lines join right across the sheet. On the way up they roll across the squares and broaden, and up there most of the sheet is line, and it runs the other way wherever a front has been
+// Knob 3: Sink. How far back every second catch lets a square sink. Down here none does. The first click cracks the sheet into its squares. On the way up half of them draw in and take another light than the rest, and up there they are points in the dark, until the next front brings them up
 // Knob 4: Stagger. How much further round every row stands than the one above. Down here they all stand alike. On the way up the rows fan out and the sheet comes open, and up there each is a quarter turn on from the last, the sheet is shut again and the light lies across it in bars
 //
 const W = 64, H = 128;
@@ -50,6 +50,7 @@ const COLS = 10, ROWS = 12; // the squares that reach the panel, 16 LEDs from on
 const MARK = 1180000, SINK = 1460; // how much further round K2 turns the light on the line, 4194304 to a turn, and how much of a sunk square K3 takes away, 2048 to all
 const FAN = 1099020, PIVOT = 7; // how much further round K4 stands each row, and the row that stays
 const CRACK = [2048, 180], THREAD = 1536; // how far K1 and K3 crack the sheet open in their first three clicks, 16384 and 2048 to a whole square, and how broad K1 leaves it
+const SWING = [3300000, 4194304], ROLL = 1536; // how far the light swings on a square as K1 tips it on its edge and as K3 sinks it, 4194304 to a turn, and how far the line of K2 rolls across it, 1024 to a square
 const FIRST = 81920; // how much K4 does at first, 65536 to its share
 
 export function setup(params) {
@@ -143,14 +144,15 @@ export function draw(display, params) {
   const s = params.st, { k, tone, mark, row, square } = s;
   const slit = (min(4096, k[0]) * CRACK[0]) >> 12, hair = (min(4096, k[2]) * CRACK[1]) >> 12, up = (k[1] - 131072) >> 4, fan = k[3] - 3932;
   const thin = 16384 - slit - wide(k[0], 16384 - CRACK[0] - THREAD, 16), sink = wide(k[2], SINK, 16), aside = wide(wide(fan, FIRST - wide(FIRST - 65536, fan, 16), 16), FAN, 16);
-  const broad = (up * (5734 + ((21300 * up) >> 15))) >> 14, full = 4096 + ((((up * up) >> 14) * 2500) >> 14), deep = wide(min(16384, up * 16), MARK, 14) >> 7;
-  for (let i = 0; i < 512; i++) mark[i] = broad && (min(4096, (div(max(0, ((16384 + s.sine[(i * 2 + 256) & 1023]) >> 1) - 16384 + broad) * 4096, broad) * full) >> 12) * deep) >> 5; // a line through the middle of every square, and how broad it is
+  const tip = wide(k[0], SWING[0], 16), dip = wide(k[2], SWING[1], 16);
+  const broad = (up * (8192 + (up >> 1))) >> 14, full = 4096 + ((((up * up) >> 14) * 2500) >> 14), deep = wide(min(16384, up * 16), MARK, 14) >> 7;
+  for (let i = 0; i < 512; i++) mark[i] = broad && (min(4096, (div(max(0, ((16384 + s.sine[(i * 2 + 768 + ((up * ROLL) >> 14)) & 1023]) >> 1) - 16384 + broad) * 4096, broad) * full) >> 12) * deep) >> 5; // a line along every square, how broad it is and how far it has rolled in from the edge
   const lx = (LAMP[0] * s.sine[s.clock >> 6]) >> 14, ly = LAMP[1], lm = (LAMP[2] * s.sine[(s.clock * 3 >> 7) & 1023]) >> 14;
   for (const z of square) {
     const x = z.x + 8192, y = z.y + 16384, o = place(s, x - 1024, y - 1024); // a square goes by what is under all of it, read at four places
     const turn = (o + (((place(s, x + 1024, y - 1024) - o) | 0) >> 2) + (((place(s, x - 1024, y + 1024) - o) | 0) >> 2) + (((place(s, x + 1024, y + 1024) - o) | 0) >> 2) - REST - Math.imul(aside, z.j - PIVOT)) | 0;
-    const c = sine(((turn >> 6) + 16384) & 65535) >> 2, b = sine((turn >> 6) & 65535) >> 2, back = (b * b) >> 12, size = 2048 - hair - ((sink * ((back * (8192 - back)) >> 12)) >> 12);
-    z.face = turn, z.c = c, z.b = b, z.l = size + 128, z.h = ((size * thin) >> 14) + 128, z.da = 2 * (AX * c - AY * b), z.dw = -2 * (AY * c + AX * b); // how far along it and across it the next LED is
+    const c = sine(((turn >> 6) + 16384) & 65535) >> 2, b = sine((turn >> 6) & 65535) >> 2, q = (b * b) >> 12, back = (q * (8192 - q)) >> 12, size = 2048 - hair - ((sink * back) >> 12);
+    z.face = (turn + tip + wide(dip, 2048 + (back >> 1), 12)) | 0, z.c = c, z.b = b, z.l = size + 128, z.h = ((size * thin) >> 14) + 128, z.da = 2 * (AX * c - AY * b), z.dw = -2 * (AY * c + AX * b); // how far along it and across it the next LED is
   }
   for (let y = 0, first = 0; y < H; y++) {
     const dusk = 2 * y - 127, more = 2 * (lx + lm * dusk), left = -AIM - ly * dusk - 63 * (lx + lm * dusk);
