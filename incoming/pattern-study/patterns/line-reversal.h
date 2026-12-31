@@ -37,9 +37,9 @@ constexpr float LOW_[4] = {-1.0f, 0.0f, -1.0f, 0.06f}, TOP_[4] = {1.0f, 4.0f, 1.
 constexpr int32_t GLIDE = 41;  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 constexpr int32_t N = 96, OUT = 16;  // how many cells of gas lie along the slit, one to an LED, and how many of them are off the panel on each side
 constexpr int32_t STEP = 10;  // the longest step it takes, 1024 to a second
-constexpr int32_t BOLD = 12, MANY = 29;  // so many of the lines are the strong ones, and how many there are. The rest are drawn thinner
-constexpr int16_t LINES[MANY][4] = {  // each line: where it lies, LEDs from the top, how far the field moves it, 256 to one, how much light it takes, 256 to one, and where on the way of K2 it comes out, 4096 to all. The eighth waits under the panel and the eleventh above it
-  {112, -256, 560, -900}, {112, 220, 480, -900}, {46, -330, 420, -900}, {46, 260, 380, -900}, {74, 0, 330, 100}, {74, -380, 400, 350}, {74, 310, 400, 450}, {146, -120, 400, 600}, {28, -200, 230, 900}, {28, 210, 230, 1050}, {-16, 100, 330, 1200}, {17, -90, 190, 1500},
+constexpr int32_t BOLD = 15, MANY = 32;  // so many of the lines are the strong ones, and how many there are. The rest are drawn thinner
+constexpr int16_t LINES[MANY][4] = {  // each line: where it lies, LEDs from the top, how far the field moves it, 256 to one, how much light it takes, 256 to one, and where on the way of K2 it comes out, 4096 to all. Some wait above the panel and under it until K4 brings them in
+  {112, -256, 560, -900}, {112, 220, 480, -900}, {46, -330, 420, -900}, {46, 260, 380, -900}, {74, 0, 330, 100}, {74, -380, 400, 350}, {74, 310, 400, 450}, {146, -120, 400, 600}, {28, -200, 230, 900}, {28, 210, 230, 1050}, {-16, 100, 330, 1200}, {-40, -120, 400, 700}, {-62, 60, 420, 300}, {172, 90, 420, 500}, {17, -90, 190, 1500},
   {8, 30, 280, 2050}, {57, -30, 340, 2050}, {93, 40, 320, 2090}, {124, 50, 340, 2190}, {81, -50, 280, 2290}, {36, 20, 300, 2390}, {99, 30, 380, 2490}, {66, 45, 260, 2590}, {22, -20, 300, 2690},
   {87, 25, 340, 2790}, {52, -30, 260, 2890}, {118, -45, 280, 2990}, {3, -25, 260, 3090}, {105, 35, 300, 3190}, {40, 25, 280, 3290}, {62, 30, 280, 3390}, {132, 20, 320, 3490},
 };
@@ -49,8 +49,8 @@ constexpr int32_t HOLD = 90, STILL = 9, LET = 13, REST = 15000;  // how hard a k
 constexpr int32_t SPLIT[3] = {44, 690, 230}, SLOW = 400;  // how far the lines open, 16 to an LED: with K1 down, how much more with it up, and how much of that is lost again on the way. And how much time they lose with it up, 1024 to all
 constexpr int32_t KICK = 190000, SPAN = 34, TAPS = 14, PUSH = 210, TIRE = 2;  // how fast a tap opens them, how narrow, how far, LEDs, how long it takes to, 1024 to a second, and how much less it does where they are open already
 constexpr int32_t BLOW = 1792, OVER = 5, SMEAR = 4, GUST = 6;  // how fast a gust goes along the slit, 256 to an LED a second, how much faster its crest goes, how it smears, and how far it moves the lines, LEDs
-constexpr int32_t SPIN[2] = {3, 44}, RUSH = 2400, ROLL = 600, HUB = 14, ROAM = 7;  // how far the far ends of the gas would shift the lines with K4 down and up, LEDs, how much more of that comes in the first clicks, 4096 to twice as much, how far from the middle of the gas that takes, 16 to an LED, where that middle is and how far it wanders
-constexpr int32_t HOME = 38, LEAN = 31, ENDS[2] = {72, -16}, BLUR = 38;  // where the lamp ends, how much that edge leans, 256 to one, where it goes with K3 down and up, and how soft it is, 16 to an LED
+constexpr int32_t SPIN[2] = {3, 66}, RUSH = 900, ROLL = 600, HUB = 14, ROAM = 7, WASH = 3200, SHUT = 2700;  // how far the far ends of the gas would shift the lines with K4 down and up, LEDs, how much more of that comes in the first clicks, 4096 to twice as much, how far from the middle of the gas that takes, 16 to an LED, where that middle is and how far it wanders, how much of the weak lines that washes out, and how much of what opens the others it shuts, 4096 to all
+constexpr int32_t HOME = 38, LEAN = 31, ENDS[2] = {73, -12}, BLUR = 16;  // where the lamp ends, how much that edge leans, 256 to one, where it goes with K3 down and up, and how soft it is, 16 to an LED
 constexpr int32_t THIN = 150, THICK[2] = {380, 170}, FINE = 440, RISE[2] = {500, 200};  // how thick a line is, 256 to an LED: with K2 down, how much more on the way and how much of that it loses, and how much thinner the weak ones are, 256 to as thick. And how much of K2 a strong one and a weak one take to come out, 4096 to all
 constexpr int32_t LAMP[3] = {255, 250, 236}, CUT[3] = {320, 100, 85}, GLOW[3] = {255, 236, 216}, LIT[3] = {190, 42, 20};  // the lamp, how much of its red, green and blue the gas takes, 100 to one, and what the gas gives by itself
 
@@ -199,7 +199,8 @@ static void shapes(int32_t k) {  // how a line falls off to both sides, 16 to an
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (shaped_ != k_[1] >> 4) shapes(k_[1] >> 4);
-  const int32_t k0 = k_[0] >> 4, k2 = k_[2] >> 3, split = SPLIT[0] + ((k0 * (SPLIT[1] - ((k0 * SPLIT[2]) >> 12))) >> 12), k3 = k_[3] >> 4, spin = SPIN[0] * 64 + (((SPIN[1] - SPIN[0]) * ((k3 * (4096 + RUSH - ((k3 * RUSH) >> 12))) >> 12)) >> 6), hub = (OUT + HUB) * 256 + ((sine(turn(5200)) * ROAM) >> 6);
+  const int32_t k0 = k_[0] >> 4, k2 = k_[2] >> 3, k3 = k_[3] >> 4, wide = SPLIT[0] + ((k0 * (SPLIT[1] - ((k0 * SPLIT[2]) >> 12))) >> 12), split = (wide * (4096 - ((k3 * SHUT) >> 12))) >> 12, wash = 4096 - ((k3 * WASH) >> 12);
+  const int32_t spin = SPIN[0] * 64 + (((SPIN[1] - SPIN[0]) * ((k3 * (4096 + RUSH - ((k3 * RUSH) >> 12))) >> 12)) >> 6), hub = (OUT + HUB) * 256 + ((sine(turn(5200)) * ROAM) >> 6);
   const int32_t home = edge_ >> 8, low = ENDS[0] * 256, top = ENDS[1] * 256, at = k2 < 4096 ? low + (((home - low) * k2) >> 12) : home + (((top - home) * (k2 - 4096)) >> 12);
   for (int32_t c = OUT - 1; c <= OUT + W; c++) {  // how far the lines are open there and how far they have all gone, 256 to an LED
     const int32_t o = c * 256 - hub, i = mag(o), j = i >> 4, y = ((curve_[j] + (((curve_[j + 1] - curve_[j]) * (i & 15)) >> 4)) * spin) >> 10;
@@ -209,7 +210,7 @@ void draw() {
     const int32_t c = x + OUT;
     memset(tau_, 0, sizeof(tau_));  // how much gas the light meets there, 96 to where a little more than a third is left
     for (int32_t l = 0; l < MANY; l++) {
-      const int32_t q = much_[l], moves = LINES[l][1];
+      const int32_t q = l < BOLD ? much_[l] : (much_[l] * wash) >> 12, moves = LINES[l][1];
       if (!q) continue;
       const int32_t y = LINES[l][0] * 16 + ((((open_[c] * moves) >> 8) + all_[c]) >> 4), i = least(320, mag((((open_[c + 1] - open_[c - 1]) * moves) >> 8) + all_[c + 1] - all_[c - 1]) >> 4), by = l < BOLD ? flat_[i] : (flat_[i] * FINE) >> 8;  // 16 to an LED, and how steep it is there, so that it stays as thick
       const int32_t r = least(640, far_ * 4096 / by), z = least(H - 1, (y + r) >> 4);
