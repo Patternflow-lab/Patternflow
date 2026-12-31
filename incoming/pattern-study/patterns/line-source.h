@@ -14,10 +14,10 @@
 // Cost. No ray is followed. Along any line that runs with a lamp, a hoop hides
 // it between two places, and where those are depends only on how far across the
 // line lies. So for each of the six shadows they are written down once a frame,
-// an eighth of an LED apart, and an LED only looks up its line and then how much
-// of the lamp is left. A hoop's far side is mostly off the panel, and then it is
-// not asked about. The products that go past 32 bits are all in what is written
-// down once a frame. The light of the two lamps takes 32 KB and the lines 9.
+// a quarter of an LED apart, and an LED only looks up its line and then how much
+// of the lamp is left. A row is asked about where it crosses the hoop and not in
+// its hole. The products that go past 32 bits are all in what is written down
+// once a frame. The light of the two lamps takes 16 KB and the lines 5.
 
 #pragma once
 #include <Arduino.h>
@@ -44,9 +44,10 @@ constexpr int32_t CLOSED[N][3] = {{-22, 38, 1700}, {28, 42, 1500}, {42, 42, 1300
 constexpr int32_t FLAT = 1000;  // how large they are with K3 down, so large that they are straight
 constexpr int32_t LONG[3] = {150, 3900, 7000};  // half how long a lamp is with K1 down and half way, 256 to an LED on the wall behind a hoop as far off as can be, and how much K1 adds from there
 constexpr int32_t PULL[2] = {12500, 12500};  // how far its middle goes along it on the way, since a lamp is drawn out of one of its ends
-constexpr int32_t LIFT = 470;  // how much further off the wall K4 takes them from where it opens, 256 to as far again
-constexpr int32_t THIN = 420, FULL = 1900;  // half how broad a band is with K2 down, and how much K2 adds to it on the way up
+constexpr int32_t LIFT = 950;  // how much further off the wall K4 takes them from where it opens, 256 to as far again
+constexpr int32_t THIN = 420, FULL = 2000;  // half how broad a band is with K2 down, and how much K2 adds to it on the way up
 constexpr int32_t OUT = 180;  // and how much of that goes to the side away from the middle of the panel, 256 to all of it
+constexpr int32_t ROLL = 4500;  // and how far the hoops turn on the way there, 65536 to a turn, so that the gaps between them are never the same
 constexpr int32_t SKEW[N] = {420, -430, 400};  // how far the hole of each lies to one side, 256 to half its breadth, so that the band swells and runs out to a point. At 512 it would be shut there
 constexpr int32_t HANG[2][2] = {{-16, 9}, {16, -9}};  // where the two lamps hang, in LEDs from the middle
 constexpr int32_t TURN[2] = {6144, 14000}, TWIST[4] = {34, 80, 120, 50}, KEEP[2] = {3000, 340};  // which way the lamps lie to begin with, 65536 to a turn. How stiff the cord is above the hoops, down to the first lamp, on to the second and below it. How much goes on in the turning and in the swinging
@@ -62,7 +63,7 @@ float tubeK = 0.0f, broadK = 2.0f, bendK = 0.0f, liftK = 0.06f;  // where the La
 static uint32_t tone_[512], seed_;
 static int32_t k_[4], on_, part_, left_, rest_, push_, apart_, fly_;
 static int32_t a_[N], d_[N], q_[3], w_[3], x_[4], v_[4];  // 67108864 to a turn, and 65536 to an LED
-static int32_t off_[N], big_[N], half_[N], far_[N], near_[N], sway_[N], long_, pull_, fine_;
+static int32_t off_[N], big_[N], half_[N], far_[N], near_[N], sway_[N], long_, pull_, roll_, fine_;
 static int16_t edge_[4][SPAN];
 static uint16_t arch_[1026];
 static uint8_t sum_[257], hid_[2 * EDGE + 257], lit_[2][W * H];
@@ -92,12 +93,14 @@ static int32_t sine(int32_t t) {  // 65536 to a turn, 16384 to one
   return t & 32768 ? -r : r;
 }
 
+static inline int32_t rush(int32_t v) { return (v * (4096 + v)) >> 13; }  // from 0 to 4096, and three times as fast at the end as at the start
+
 static void tune() {  // what the four knobs come to
   const int32_t a = k_[0] >> 4, b = k_[1] >> 6, o = k_[2] >> 4, c = k_[3] >> 4;  // -4096..4096, 0..4096, and both others like the first
   const int32_t u = a + 4096, up = most(0, a), dn = c + 4096, on = most(0, c), shut = most(0, o), more = most(0, b - 2048);  // each sets off at once from where it opens
   long_ = a < 0 ? LONG[0] + (((LONG[1] - LONG[0]) * u) >> 12) : LONG[1] + ((LONG[2] * up) >> 12);
-  pull_ = a;
-  const int32_t lift = c < 0 ? dn : 4096 + ((LIFT * on) >> 8);
+  pull_ = a, roll_ = (more * ROLL) >> 11;
+  const int32_t lift = c < 0 ? dn : 4096 + ((LIFT * rush(on)) >> 8);
   for (int32_t i = 0; i < N; i++) {
     const int32_t* const e = HOOP[i];
     const int32_t* const z = CLOSED[i];
@@ -266,7 +269,7 @@ static void shade(uint8_t* to, int32_t cx, int32_t cy, int32_t hx, int32_t hy, i
 }
 
 void draw() {
-  const int32_t away = (apart_ + (fly_ >> 10) * left_) >> 8, round = (q_[0] + (w_[0] >> 10) * left_) >> 8;
+  const int32_t away = (apart_ + (fly_ >> 10) * left_) >> 8, round = ((q_[0] + (w_[0] >> 10) * left_) >> 8) - roll_;
   for (int32_t k = 0; k < 2; k++) {
     const int32_t turn = ((q_[k + 1] + (w_[k + 1] >> 10) * left_) >> 8) + TURN[k], ux = sine(turn + 16384), uy = sine(turn);
     const int32_t lx = ((x_[2 * k] + (v_[2 * k] >> 10) * left_) >> 8) + ((away * HANG[k][0]) >> 4), ly = ((x_[2 * k + 1] + (v_[2 * k + 1] >> 10) * left_) >> 8) + ((away * HANG[k][1]) >> 4);
