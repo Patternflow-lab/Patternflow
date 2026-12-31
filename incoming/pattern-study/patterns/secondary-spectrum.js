@@ -148,7 +148,7 @@ function nodes(s, j, to, open, set, k2) { // each lamp at the LEDs of one row of
       }
       const f = min(WIDEST, b >> 4), edge = b < BROAD || b - a < (k2 ? front ? 256 : max(256, (b * (1024 - k2)) >> 13) : front ? BROAD : b >> 3);
       wide[o] = f, at[o] = (((dn * share[f]) >> 12) * SLATS) >> 1; // 256 from one thread to the next
-      if (!edge) light[o] = (pale[f] * lit * (front ? rim[min(255, (b - a + 128) >> 4)] : dome[(a * share[f]) >> 12])) >> 12;
+      if (!edge) light[o] = ((pale[f] * lit * (front ? rim[min(255, (b - a + 128) >> 4)] : dome[min(256, (a * share[f]) >> 12)])) >> 12) + 8; // and a little, so that rounding never takes it under nothing
       kind[o] = (front ? FRONT : BEHIND) | (pale[f] ? 0 : front ? PALE : PALE * 2) | (edge ? EDGE : 0) | (k2 && b >= BROAD && !gate[band[f] + ((at[o] >> 1) & 127)] ? DARK : 0);
     }
   }

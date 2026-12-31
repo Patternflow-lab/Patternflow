@@ -167,7 +167,7 @@ static void nodes(int32_t j, int32_t to, int32_t open, int32_t set, int32_t k2) 
       }
       const int32_t f = least(WIDEST, b >> 4), edge = b < BROAD || b - a < (k2 ? front ? 256 : most(256, (b * (1024 - k2)) >> 13) : front ? BROAD : b >> 3);
       wide_[o] = (int16_t)f, at_[o] = (((dn * share_[f]) >> 12) * SLATS) >> 1;  // 256 from one thread to the next
-      if (!edge) light_[o] = (pale_[f] * lit * (front ? rim_[least(255, (b - a + 128) >> 4)] : dome_[(a * share_[f]) >> 12])) >> 12;
+      if (!edge) light_[o] = ((pale_[f] * lit * (front ? rim_[least(255, (b - a + 128) >> 4)] : dome_[least(256, (a * share_[f]) >> 12)])) >> 12) + 8;  // and a little, so that rounding never takes it under nothing
       kind_[o] = (uint8_t)((front ? FRONT : BEHIND) | (pale_[f] ? 0 : front ? PALE : PALE * 2) | (edge ? EDGE : 0) | (k2 && b >= BROAD && !gate_[band_[f] + ((at_[o] >> 1) & 127)] ? DARK : 0));
     }
   }
