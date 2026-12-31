@@ -18,11 +18,11 @@
 // Round:   808
 // ===============================
 // @matrix 64x128
-// @knobs Narrow=0..1, Ribs=2..6, Sink=0..1, Stagger=0.06..1
+// @knobs Narrow=0..1, Line=2..6, Sink=0..1, Stagger=0.06..1
 // Buttons: K3 tap pushes a square past its catch
 //
 // Knob 1: Narrow. How narrow each square is. Down here they fill their places and the sheet is shut. On the way up they draw in to slabs with the dark between them, and up there each is a thread, and the threads join end to end into long lines that break and turn where a front goes by
-// Knob 2: Ribs. How deep every square is ribbed. Down here they are flat. On the way up the ribs rise and catch the light, and up there the sheet is drawn in lines, and the lines run the other way wherever a front has been
+// Knob 2: Line. How broad the line through the middle of every square is. Down here there is none. The first click draws it thin, and the lines join right across the sheet. On the way up they broaden, and up there half of the sheet is line, and it runs the other way wherever a front has been
 // Knob 3: Sink. How far back every second catch lets a square sink. Down here none does. On the way up half of the sheet draws in to small squares, and up there it is points in the dark, until the next front brings it up shut
 // Knob 4: Stagger. How much further round every row stands than the one above. Down here they all stand alike. On the way up the rows fan out and the sheet comes open, and up there each is a quarter turn on from the last, the sheet is shut again and the light lies across it in bars
 //
@@ -40,22 +40,23 @@ const NX = 20, NY = 36; // how far round the squares are is worked out at every 
 const TIE = 6, CATCH = 896, LEAN = 330, DRAG = 1800; // how hard one place pulls the next round, 256 to all, how hard the catches hold, what leans on every square all the time, and how much of the turning is lost in a step, 65536 to all
 const REST = 62946; // how far the leaning has a square stand off its catch
 const PUSH = 13000, REACH = 48; // what a push comes to and how far it reaches, in places squared
-const LAST = [48, 40], HARD = [8000, 10000, 1400]; // how many steps it takes and how hard it is, 16384 to that, one that comes by itself and one from a tap. The third is a tap right after another, which only shakes the squares in their catches
+const LAST = [48, 40], HARD = [8000, 10000, 1000]; // how many steps it takes and how hard it is, 16384 to that, one that comes by itself and one from a tap. The third is a tap right after another, which only shakes the squares in their catches
 const WAIT = [130, 175]; // how many steps from one push to the next, and how many more there may be
 const LAMP = [5200, 8600, 26, 3]; // how much further round the light comes from by half an LED across, by half an LED down and by both, and how quickly that sways, 65536 to there and back
 const AIM = 900000; // which way a square in the middle of the panel faces when it takes all of the light
 const INK = [[8, 2, 6], [110, 14, 24], [246, 116, 40], [255, 240, 208]];
 const AX = 3547, AY = 2048; // the rows of squares lie aslant, so far down for so far across, 4096 to one
 const COLS = 10, ROWS = 12; // the squares that reach the panel, 16 LEDs from one to the next
-const RIB = 1000000, SINK = 1640; // how deep K2 cuts the ribs, 4194304 to a turn of the light, and how much of a square K3 takes away, 2048 to all
-const FAN = [1673266, 593000], PIVOT = 8; // how much further round K4 stands each row, most at first, and the row that stays
+const MARK = 1640000, SINK = 1640; // how much further round K2 turns the light on the line, 4194304 to a turn, and how much of a square K3 takes away, 2048 to all
+const FAN = 1099020, PIVOT = 7; // how much further round K4 stands each row, and the row that stays
+const FIRST = [111411, 131072, 81920]; // how much K1, K3 and K4 do at first, 65536 to its share
 
 export function setup(params) {
   const s = params.st = {
     k: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, left: 0, rest: 9999, clock: 0,
     a: new Int32Array(NX * NY), v: new Int32Array(NX * NY), due: 1, push: [[0, 0, 0, 0], [0, 0, 0, 0]], bump: new Int16Array(REACH),
     sine: new Int16Array(1024), tone: new Uint32Array(1024),
-    square: [], row: new Uint32Array(W), rib: new Int32Array(512),
+    square: [], row: new Uint32Array(W), mark: new Int32Array(512),
   };
   for (let i = 0; i < 1024; i++) s.sine[i] = sine(i * 64);
   for (let i = 0; i < REACH; i++) s.bump[i] = div((REACH - i) * (REACH - i) * PUSH, REACH * REACH);
@@ -141,17 +142,17 @@ function place(s, x, y) { // how far round it is there, between the four places 
   return (o + over + (((under - over) * w) >> 8)) | 0;
 }
 
+const ease = (k, i) => wide(k, FIRST[i] - wide(FIRST[i] - 65536, k, 16), 16);
+
 export function draw(display, params) {
-  const s = params.st, { k, tone, rib, row, square } = s;
-  const k2 = (k[1] - 131072) >> 2, k4 = k[3] - 3932;
-  const thin = twice(-wide(k[0], 222822, 16)), sink = wide(k[2], SINK, 16), aside = wide(k4, FAN[0] - wide(k4, FAN[1], 16), 16);
-  const deep = wide(wide(k2, 114688 - ((3 * k2) >> 2), 16), RIB, 16); // most at first
-  for (let i = 0; i < 512; i++) rib[i] = wide(deep, s.sine[i * 2], 14);
+  const s = params.st, { k, tone, mark, row, square } = s;
+  const thin = twice(-wide(ease(k[0], 0), 222822, 16)), broad = (k[1] - 131072) >> 4, deep = wide(min(16384, broad * 8), MARK, 14), sink = wide(ease(k[2], 1), SINK, 16), aside = wide(ease(k[3] - 3932, 2), FAN, 16);
+  for (let i = 0; i < 512; i++) mark[i] = broad && div(max(0, ((16384 + s.sine[(i * 2 + 256) & 1023]) >> 1) - 16384 + broad) * (deep >> 7), broad) * 128; // a line through the middle of every square, and how broad it is
   const lx = (LAMP[0] * s.sine[s.clock >> 6]) >> 14, ly = LAMP[1], lm = (LAMP[2] * s.sine[(s.clock * 3 >> 7) & 1023]) >> 14;
   for (const z of square) {
     const x = z.x + 8192, y = z.y + 16384, o = place(s, x - 1024, y - 1024); // a square goes by what is under all of it, read at four places
     const turn = (o + (((place(s, x + 1024, y - 1024) - o) | 0) >> 2) + (((place(s, x - 1024, y + 1024) - o) | 0) >> 2) + (((place(s, x + 1024, y + 1024) - o) | 0) >> 2) - REST - Math.imul(aside, z.j - PIVOT)) | 0;
-    const c = sine(((turn >> 6) + 16384) & 65535) >> 2, b = sine((turn >> 6) & 65535) >> 2, size = 2048 - ((sink * ((b * b) >> 12)) >> 12);
+    const c = sine(((turn >> 6) + 16384) & 65535) >> 2, b = sine((turn >> 6) & 65535) >> 2, back = (b * b) >> 12, size = 2048 - ((sink * ((back * (8192 - back)) >> 12)) >> 12);
     z.face = turn, z.c = c, z.b = b, z.l = size + 128, z.h = ((size * thin) >> 14) + 128, z.da = 2 * (AX * c - AY * b), z.dw = -2 * (AY * c + AX * b); // how far along it and across it the next LED is
   }
   for (let y = 0, first = 0; y < H; y++) {
@@ -166,7 +167,7 @@ export function draw(display, params) {
       for (let x = x0; x <= x1; x++, a += z.da, w += z.dw, light = (light + more) | 0) {
         const d = min(256, z.l - mag(a >> 17)), e = min(256, z.h - mag(w >> 17));
         if (d <= 0 || e <= 0) continue;
-        const f = (d * e) >> 8, c = tone[((light + rib[(a >> 20) & 511]) >> 12) & 1023]; // how much of the LED it covers, and what the light on it is
+        const f = (d * e) >> 8, c = tone[((light + mark[(a >> 20) & 511]) >> 12) & 1023]; // how much of the LED it covers, and what the light on it is
         row[x] += f === 256 ? c : (((c & 1023) * f) >> 8) + ((((c >> 10) & 1023) * f) >> 8) * 1024 + (((c >> 20) * f) >> 8) * 1048576;
       }
     }

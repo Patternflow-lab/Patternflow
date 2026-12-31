@@ -11,10 +11,10 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. How far round the squares are is 720 numbers, moved on 125 times in a
-// second. draw() works out where each square stands, 572 of them at the most,
-// and then every LED asks the square it is in and the three nearest whether it
-// is under them, four products for each. It divides twice in a row of LEDs. The
-// tables take 23 KB.
+// second. draw() works out how 120 squares stand, two divisions for each. Then
+// it goes down the panel, and in every row of LEDs a square is asked only about
+// the stretch it can lie on, so no LED is asked about a square that is nowhere
+// near it. The tables take 23 KB.
 
 #pragma once
 #include <Arduino.h>
@@ -27,7 +27,7 @@
 
 namespace Detent {
 const char* NAME = "Detent";
-const char* const KNOB_LABELS[4] = {"Narrow", "Ribs", "Sink", "Stagger"};
+const char* const KNOB_LABELS[4] = {"Narrow", "Line", "Sink", "Stagger"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
@@ -40,17 +40,18 @@ constexpr int32_t NX = 20, NY = 36;  // how far round the squares are is worked 
 constexpr int32_t TIE = 6, CATCH = 896, LEAN = 330, DRAG = 1800;  // how hard one place pulls the next round, 256 to all, how hard the catches hold, what leans on every square all the time, and how much of the turning is lost in a step, 65536 to all
 constexpr int32_t REST = 62946;  // how far the leaning has a square stand off its catch
 constexpr int32_t PUSH = 13000, REACH = 48;  // what a push comes to and how far it reaches, in places squared
-constexpr int32_t LAST[2] = {48, 40}, HARD[3] = {8000, 10000, 1400};  // how many steps it takes and how hard it is, 16384 to that, one that comes by itself and one from a tap. The third is a tap right after another, which only shakes the squares in their catches
+constexpr int32_t LAST[2] = {48, 40}, HARD[3] = {8000, 10000, 1000};  // how many steps it takes and how hard it is, 16384 to that, one that comes by itself and one from a tap. The third is a tap right after another, which only shakes the squares in their catches
 constexpr int32_t WAIT_[2] = {130, 175};  // how many steps from one push to the next, and how many more there may be
 constexpr int32_t LAMP[4] = {5200, 8600, 26, 3};  // how much further round the light comes from by half an LED across, by half an LED down and by both, and how quickly that sways, 65536 to there and back
 constexpr int32_t AIM = 900000;  // which way a square in the middle of the panel faces when it takes all of the light
 constexpr int32_t INK[4][3] = {{8, 2, 6}, {110, 14, 24}, {246, 116, 40}, {255, 240, 208}};
 constexpr int32_t AX = 3547, AY = 2048;  // the rows of squares lie aslant, so far down for so far across, 4096 to one
 constexpr int32_t COLS = 10, ROWS = 12;  // the squares that reach the panel, 16 LEDs from one to the next
-constexpr int32_t RIB = 1000000, SINK = 1640;  // how deep K2 cuts the ribs, 4194304 to a turn of the light, and how much of a square K3 takes away, 2048 to all
-constexpr int32_t FAN[2] = {1673266, 593000}, PIVOT = 8;  // how much further round K4 stands each row, most at first, and the row that stays
+constexpr int32_t MARK = 1640000, SINK = 1640;  // how much further round K2 turns the light on the line, 4194304 to a turn, and how much of a square K3 takes away, 2048 to all
+constexpr int32_t FAN = 1099020, PIVOT = 7;  // how much further round K4 stands each row, and the row that stays
+constexpr int32_t FIRST[3] = {111411, 131072, 81920};  // how much K1, K3 and K4 do at first, 65536 to its share
 
-float narrowK = 0.0f, ribsK = 2.0f, sinkK = 0.0f, staggerK = 0.06f;  // where the Lab opens them
+float narrowK = 0.0f, lineK = 2.0f, sinkK = 0.0f, staggerK = 0.06f;  // where the Lab opens them
 
 struct Square {
   int32_t x, y, j, m, u, v;         // where it is, from the middle of the panel and 256 to an LED, its row, and the LED above or below the middle of it
@@ -59,7 +60,7 @@ struct Square {
 };
 static Square square_[COLS * ROWS];
 static uint32_t seed_, tone_[1024], row_[W];
-static int32_t k_[4], on_, part_, left_, rest_, clock_, due_, push_[2][4], a_[NX * NY], v_[NX * NY], rib_[512];
+static int32_t k_[4], on_, part_, left_, rest_, clock_, due_, push_[2][4], a_[NX * NY], v_[NX * NY], mark_[512];
 static int16_t bump_[REACH], sine_[1024];
 
 static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -143,7 +144,7 @@ void setup() {
 }
 
 void update(float dt, const InputFrame& input) {
-  float* const knob[4] = {&narrowK, &ribsK, &sinkK, &staggerK};
+  float* const knob[4] = {&narrowK, &lineK, &sinkK, &staggerK};
   part_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000) * 16;
   const int32_t t = part_ / 15625;  // 1024 to a second, however long the frames are
   part_ -= t * 15625, rest_ = least(9999, rest_ + t);
@@ -175,17 +176,18 @@ static int32_t place(int32_t x, int32_t y) {  // how far round it is there, betw
   return add(o, over + (((low - over) * w) >> 8));
 }
 
+static int32_t ease(int32_t k, int32_t i) { return wide(k, FIRST[i] - wide(FIRST[i] - 65536, k, 16), 16); }
+
 void draw() {
-  const int32_t k2 = (k_[1] - 131072) >> 2, k4 = k_[3] - 3932;
-  const int32_t thin = twice(-wide(k_[0], 222822, 16)), sink = wide(k_[2], SINK, 16), aside = wide(k4, FAN[0] - wide(k4, FAN[1], 16), 16);
-  const int32_t deep = wide(wide(k2, 114688 - ((3 * k2) >> 2), 16), RIB, 16);  // most at first
-  for (int32_t i = 0; i < 512; i++) rib_[i] = wide(deep, sine_[i * 2], 14);
+  const int32_t thin = twice(-wide(ease(k_[0], 0), 222822, 16)), broad = (k_[1] - 131072) >> 4, deep = wide(least(16384, broad * 8), MARK, 14);
+  const int32_t sink = wide(ease(k_[2], 1), SINK, 16), aside = wide(ease(k_[3] - 3932, 2), FAN, 16);
+  for (int32_t i = 0; i < 512; i++) mark_[i] = broad ? most(0, ((16384 + sine_[(i * 2 + 256) & 1023]) >> 1) - 16384 + broad) * (deep >> 7) / broad * 128 : 0;  // a line through the middle of every square, and how broad it is
   const int32_t lx = (LAMP[0] * sine_[clock_ >> 6]) >> 14, ly = LAMP[1], lm = (LAMP[2] * sine_[((clock_ * 3) >> 7) & 1023]) >> 14;
   for (Square& z : square_) {
     const int32_t x = z.x + 8192, y = z.y + 16384, o = place(x - 1024, y - 1024);  // a square goes by what is under all of it, read at four places
     const int32_t more = (sub(place(x + 1024, y - 1024), o) >> 2) + (sub(place(x - 1024, y + 1024), o) >> 2) + (sub(place(x + 1024, y + 1024), o) >> 2);
     const int32_t turn = add(o, more - REST - aside * (z.j - PIVOT));
-    const int32_t c = sine(((turn >> 6) + 16384) & 65535) >> 2, b = sine((turn >> 6) & 65535) >> 2, size = 2048 - ((sink * ((b * b) >> 12)) >> 12);
+    const int32_t c = sine(((turn >> 6) + 16384) & 65535) >> 2, b = sine((turn >> 6) & 65535) >> 2, back = (b * b) >> 12, size = 2048 - ((sink * ((back * (8192 - back)) >> 12)) >> 12);
     z.face = turn, z.c = c, z.b = b, z.l = size + 128, z.h = ((size * thin) >> 14) + 128, z.da = 2 * (AX * c - AY * b), z.dw = -2 * (AY * c + AX * b);
     z.ia = 1.0f / (float)(z.da ? z.da : 1), z.iw = 1.0f / (float)(z.dw ? z.dw : 1);
     z.ra = (float)(z.l * 131072) * (z.ia < 0.0f ? -z.ia : z.ia), z.rw = (float)(z.h * 131072) * (z.iw < 0.0f ? -z.iw : z.iw);
@@ -207,7 +209,7 @@ void draw() {
       uint32_t light = (uint32_t)z.face + (uint32_t)(left + more * x0);
       for (int32_t x = x0; x <= x1; x++, a += da, w += dw, light += (uint32_t)more) {
         const int32_t d = l - mag(a >> 17), e = h - mag(w >> 17);
-        const uint32_t c = tone_[((light + (uint32_t)rib_[(a >> 20) & 511]) >> 12) & 1023];  // what the light on it is
+        const uint32_t c = tone_[((light + (uint32_t)mark_[(a >> 20) & 511]) >> 12) & 1023];  // what the light on it is
         if (least(d, e) >= 256) {
           row_[x] += c;
         } else if (least(d, e) > 0) {
