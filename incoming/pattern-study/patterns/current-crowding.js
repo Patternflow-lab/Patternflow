@@ -42,10 +42,10 @@ const LIE = 11786, STRAY = 3760, SWING = 4000, TIDE = 2700; // which way the cut
 const SHORT = [112, 96, 432], BAND = 20; // how far a cut runs to each side of where it starts, 16 to an LED: at least, what chance adds and what luck adds, and how far down the panel from its own place it may start, LEDs
 const SLOW = 80, FAST = 736, MOST = 1760, BRAKE = 100; // how fast an end runs, 16 to an LED: when no light is held up, what the light adds, and at most, in a second, and how soon it stops, 1024 to a second
 const HOLD = [1300, 3000], WAIT = [100, 2400], FIRST = [500, 1500, 60, 2300, 1000, 1900], ZIP = 700; // how long a cut stays, at least and what chance adds, how long until the next, at least and what bad luck adds, and until each of the first, 1024 to a second, and how fast it zips shut, LEDs in a second, 16 to one
-const SEAM = [376, 154], RANK = [200, 544, 320]; // the place of each cut end to end: how far from one to the next and how long to each side. And side by side: how far apart, how long and how far every other one is shifted, 16 to an LED
+const SEAM = [376, 154], RANK = [200, 544, 320], DRAWN = 400; // the place of each cut end to end: how far from one to the next and how long to each side. And side by side: how far apart, how long and how far every other one is shifted, 16 to an LED, and how much shorter they are halfway there, 1024 to all
 const THIN = 5, EDGE = 154, NEAR = [128, 96]; // half the width of a hairline, 16 to an LED, how far past its edge a cut still darkens, 256 to an LED, and how far from a cut every LED is worked out, along it and across, 16 to an LED
-const YANK = 150, PULL = 2450, SPRING = 80, REST = 11, GAPE = 130, SHARE = 60; // how long a tap pulls, 1024 to a second, how hard, how hard it is pulled back and how soon it is at rest, how long a cut takes to gape when more light meets it, and how long the light takes to find its way round, 1024 to a second
-const STEPS = 1280, ONE = 768, PITCH = 78; // how many steps of light the tables have, 64 to twice as much, which of them the light in a whole plate is, and how close the threads lie, 256 to three and a quarter LEDs
+const YANK = 150, PULL = 1900, SPRING = 80, REST = 11, GAPE = 130, SHARE = 60; // how long a tap pulls, 1024 to a second, how hard, how hard it is pulled back and how soon it is at rest, how long a cut takes to gape when more light meets it, and how long the light takes to find its way round, 1024 to a second
+const STEPS = 1280, ONE = 768, PITCH = 78, DENSE = 2112; // how many steps of light the tables have, 64 to twice as much, which of them the light in a whole plate is, how close the threads lie, 256 to three and a quarter LEDs, and from where on they run together because they are closer than the LEDs
 const COLOURS = [[0, 0, 0], [20, 0, 90], [90, 40, 220], [215, 170, 255], [255, 245, 250], [255, 190, 60]]; // what a fifth more of the light each time looks like
 
 let sr = 0, si = 0, gr = 0, gi = 0; // what bend() found
@@ -57,7 +57,7 @@ export function setup(params) {
     hx: cuts(), hy: cuts(), dev: cuts(), l0: cuts(), l1: cuts(), g0: cuts(), g1: cuts(), shut: cuts(), hold: cuts(), wait: cuts(), side: cuts(), zip: cuts(), // each cut: where it starts, how it lies, how far it may run each way and how far it has, 65536 to all of it, whether it is on its way shut, and how long it stays
     x: cuts(), y: cuts(), c: cuts(), q: cuts(), e0: cuts(), e1: cuts(), m: cuts(), a: cuts(), b: cuts(), f: cuts(), full: cuts(), met: cuts(), pn: cuts(), pt: cuts(), e: cuts(), o: cuts(), ka: cuts(), kb: cuts(), ia: cuts(), ib: cuts(), // and in this frame: its place, its ends, its middle, half its length and width, where its light bends round, how much of a cut it is yet, how much light meets it across and along, 1024 to one, and what that does to the plate
     vx: nodes(), vy: nodes(), v: nodes(),
-    roots: new Int32Array(194), dome: new Int32Array(65), light: new Int32Array(STEPS), comb: new Int32Array(STEPS), thread: new Int32Array(256), lit: -1, combed: -1,
+    roots: new Int32Array(194), dome: new Int32Array(65), light: new Int32Array(STEPS), thread: new Int32Array(256), lit: -1, combed: -1,
     red: new Uint8Array(1024), green: new Uint8Array(1024), blue: new Uint8Array(1024),
   };
   for (let i = 0; i < 194; i++) s.roots[i] = slow((i + 64) * 4194304) * 2; // 65536 to the root of 4294967296
@@ -136,15 +136,15 @@ export function update(dt, input, params) {
   }
   if (!s.tap && mag(s.off) < 1100 && mag(s.push) < 4000) s.off = s.push = 0;
   s.tide = (s.tide + TIDE * 256 * t / 1024) & 16777215;
-  const rank = (s.k[0] - 32768) >> 5, rk = mag(rank), cut = clip((s.k[1] >> 6) + (s.off >> 6), 0, 1200), carry = s.k[3] >> 6; // 1024 to all
-  const cc = (cut * cut) >> 10, long = 307 + cut + ((cc * 768) >> 10), wide = 15 + ((cut * 20) >> 10) + ((((cc * cut) >> 10) * 174) >> 10), lay = rank < 0 ? min(1147, 461 + ((long * 563) >> 10)) : long;
-  const lc = sine(LIE + 16384), lq = sine(LIE);
+  const rank = (s.k[0] - 32768) >> 5, rk = mag(rank), cut = clip((s.k[1] >> 6) + (s.off >> 6), 0, 1200), carry = ((s.k[3] >> 6) * (1946 - (((s.k[3] >> 6) * 922) >> 10))) >> 10; // 1024 to all
+  const cc = (cut * cut) >> 10, long = 307 + cut + ((cc * 768) >> 10), wide = 15 + (cut >> 4) + ((max(0, cut - 512) * 330) >> 10), lay = rank < 0 ? min(1147, 461 + ((long * 563) >> 10)) : long;
+  const lc = sine(LIE + 16384), lq = sine(LIE), slim = 1024 - ((((rk * (1024 - rk)) >> 10) * DRAWN) >> 8); // they draw in while they pass one another
   for (let i = 0; i < N; i++) {
     const th = (LIE + ((s.dev[i] * (1024 - rk)) >> 10)) & 65535, c = sine((th + 16384) & 65535), q = sine(th);
     const n = 2 * i + 1 - N; // which of the places in line is its own, in halves from the middle
     const px = W * 8 + (rank < 0 ? (n * SEAM[0] * lc) >> 15 : (-n * RANK[0] * lq + (i & 1 ? 2 : -2) * RANK[2] * lc) >> 15), py = H * 8 + (rank < 0 ? (n * SEAM[0] * lq) >> 15 : (n * RANK[0] * lc + (i & 1 ? 2 : -2) * RANK[2] * lq) >> 15);
     s.c[i] = c, s.q[i] = q, s.x[i] = s.hx[i] + (((px - s.hx[i]) * rk) >> 10), s.y[i] = s.hy[i] + (((py - s.hy[i]) * rk) >> 10);
-    const own = ((rank < 0 ? SEAM[1] : RANK[1]) * lay) >> 10, m0 = (s.l0[i] * long) >> 10, m1 = (s.l1[i] * long) >> 10, t0 = m0 + (((own - m0) * rk) >> 10), t1 = m1 + (((own - m1) * rk) >> 10);
+    const own = ((rank < 0 ? SEAM[1] : RANK[1]) * lay) >> 10, m0 = (s.l0[i] * long) >> 10, m1 = (s.l1[i] * long) >> 10, t0 = ((m0 + (((own - m0) * rk) >> 10)) * slim) >> 10, t1 = ((m1 + (((own - m1) * rk) >> 10)) * slim) >> 10;
     if (s.wait[i] > 0) s.wait[i] -= t;
     else if (!s.shut[i]) {
       const held = (((s.pn[i] * s.pn[i]) >> 10) * (1024 - carry) + ((s.pt[i] * s.pt[i]) >> 10) * carry) >> 10; // how much light it holds up
@@ -177,11 +177,11 @@ export function update(dt, input, params) {
       if (l === i || !s.full[l]) continue;
       for (let h = -1; h < 2; h++) {
         const u = s.m[i] + ((h * s.a[i] * 5) >> 3), dx = s.x[i] + ((u * c) >> 14) - s.x[l], dy = s.y[i] + ((u * q) >> 14) - s.y[l];
-        const n = ((dx * s.c[l] + dy * s.q[l]) >> 14) - s.m[l], w = (dy * s.c[l] - dx * s.q[l]) >> 14;
-        if (mag(n) < s.a[l] && mag(w) < s.b[l]) continue; // that place lies in the other cut
+        const n = ((dx * s.c[l] + dy * s.q[l]) >> 14) - s.m[l], w = (dy * s.c[l] - dx * s.q[l]) >> 14, off = min(64, max(mag(n) - s.a[l], mag(w) - s.b[l])); // where one slides over another what it does fades, so that nothing leaps
+        if (off <= 0) continue;
         bend(s.roots, n, w, s.f[l]);
         const e = s.e[l], o = s.o[l], r = clip(gr, -2000, 2000), m = clip(gi, -2000, 2000);
-        vx += (r * e + m * o) >> 10, vy += (r * o - m * e) >> 10;
+        vx += (((r * e + m * o) >> 10) * off) >> 6, vy += (((r * o - m * e) >> 10) * off) >> 6;
       }
     }
     const by = s.on ? div(t * 256, t + SHARE) : 256;
@@ -213,9 +213,9 @@ function lattice(s, j, to) { // what each cut does to the light at one row of th
 }
 
 export function draw(display, params) {
-  const s = params.st, { roots, light, comb, thread, dome, red, green, blue, jx, jy, carry } = s, k2 = s.k[2] >> 6;
+  const s = params.st, { roots, light, thread, dome, red, green, blue, jx, jy, carry } = s, k2 = s.k[2] >> 6;
   if (carry !== s.lit) { // how bright each step of light is, 1023 to the most. The more the cuts carry, the darker the plate
-    const uu = (carry * carry) >> 10, fall = ((uu * (365 - ((uu * 173) >> 10))) >> 10) - 21, by = 166 + (carry >> 3);
+    const fall = ((carry * 213) >> 10) - 21, by = 166 + (carry >> 3);
     for (let i = 0; i < STEPS; i++) {
       const y = fall - (((i - ONE) * by) >> 8), f = y & 63, p = 1024 + ((f * (43024 + f * 352)) >> 12), n = y >> 6; // 1024 to one
       light[i] = n > 9 ? 0 : div(1047552, 1024 + (n < 0 ? p >> min(20, -n) : p << n));
@@ -223,12 +223,11 @@ export function draw(display, params) {
     s.lit = carry;
   }
   if (k2 !== s.combed) {
-    const deep = min(1024, (k2 * 1331) >> 10);
+    const deep = (k2 * (2253 - ((k2 * 1229) >> 10))) >> 10; // the first clicks do the most
     for (let i = 0; i < 256; i++) {
       const c = (sine((i * 256 + 16384) & 65535) + 16384) >> 5, n = (c * c) >> 10; // 1024 in the middle of a thread
       thread[i] = 1024 + (((100 + ((n * 1331) >> 10) - 1024) * deep) >> 10);
     }
-    for (let i = 0; i < STEPS; i++) comb[i] = clip(256 - (i - ONE - 160) * 2, 40, 256); // where the light is so dense that the threads are closer than the LEDs they run together
     s.combed = k2;
   }
   const near = new Int32Array(N), xs = new Int32Array(N), ys = new Int32Array(N);
@@ -272,9 +271,10 @@ export function draw(display, params) {
           }
           let b = 0;
           if (hole < 256) {
+            if (count) vx = clip(vx, -20000, 20000), vy = clip(vy, -20000, 20000);
             const d = max(256, vx * vx + vy * vy), z = 31 - Math.clz32(d), at = min(STEPS - 1, (z - 8) * 64 + ((d >> (z - 6)) & 63));
             b = light[at];
-            if (k2) b = (b * (1024 + (((thread[((v * PITCH) >> 8) & 255] - 1024) * comb[at]) >> 8))) >> 10;
+            if (k2) b = (b * (1024 + (((thread[((v * PITCH) >> 8) & 255] - 1024) * clip(DENSE - at * 2, 40, 256)) >> 8))) >> 10;
           }
           if (hole) b = (b * (256 - hole) + min(1023, wire) * hole) >> 8;
           b = min(1023, b);
