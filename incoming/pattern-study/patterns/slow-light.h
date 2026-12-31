@@ -18,6 +18,11 @@
 // A row keeps only when it last gave way, three times back, and an LED behind
 // the line reads that as it was when its light set off. The tables come to
 // 23 KB.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"

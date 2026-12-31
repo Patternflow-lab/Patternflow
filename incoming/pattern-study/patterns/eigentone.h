@@ -17,6 +17,11 @@
 // are where all the divisions are. An LED then takes one multiplication for the
 // pressure, one for how far it is from the silent line, and three tables. No
 // picture is kept. The tables come to 10 KB.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"

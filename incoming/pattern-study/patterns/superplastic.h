@@ -20,6 +20,11 @@
 // next piece too. From one LED to the next in a pair both only go up by so
 // much, so nothing is multiplied there. About once in three seconds all pairs have turned, and what the
 // pieces are made of is written over into the new order.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"

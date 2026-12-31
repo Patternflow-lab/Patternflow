@@ -14,6 +14,11 @@
 // ruler of 1664 marks and three divisions for every fourth LED. In every other
 // frame an LED takes a look at which band it is in and one comparison for each
 // kind of plate. It divides only where an edge runs through it.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"

@@ -19,6 +19,11 @@
 // one changes, so what the other five make is kept. Four points in one pane, or
 // in one gap, have nothing else between them. Only where an edge runs through
 // is it looked at, four times to an LED.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"

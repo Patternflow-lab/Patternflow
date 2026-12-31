@@ -18,6 +18,11 @@
 // The twelve spots are laid over one another when one more gives way or a knob
 // moves. In every other frame an LED is one multiplication and one look at the
 // colors.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"

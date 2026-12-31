@@ -19,6 +19,11 @@
 // frame nobody touches is one look into the ways and one into the colours for each
 // LED. The ways take 16 KB and the light before this one 8 KB. With the rest that
 // comes to 26 KB.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"

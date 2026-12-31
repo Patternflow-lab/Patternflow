@@ -18,6 +18,11 @@
 // time. It finds the side it meets next in a table, and there is no division on
 // its way. The light of the last 28 frames is kept in 16 KB, four LEDs to a word.
 // With the tables that comes to 31 KB.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"

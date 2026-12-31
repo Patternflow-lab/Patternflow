@@ -21,6 +21,11 @@
 // the seven after it are put on the cubic from there to the next with three
 // additions each. That comes to 11 ms at the slowest settings tried. Between
 // two that are both off the panel nothing is done.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"

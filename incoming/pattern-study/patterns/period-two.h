@@ -18,6 +18,11 @@
 // which number an LED shows, and that is read from tables. The numbers are bytes.
 // Three sets of them, 24 KB, are statics, and the fourth lies in PSRAM and is read
 // once for a beat or a turn of K1. With the tables the statics come to 29 KB.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
 #include "src/core_params.h"
