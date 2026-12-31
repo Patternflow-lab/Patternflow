@@ -51,12 +51,12 @@ constexpr int32_t SENSE = 120, BURN = 150;  // how soon the light follows how fa
 constexpr int32_t CLOSE = 4700, OPEN = 3492;  // how far apart the middles of the lines are with K1 down, and how much farther halfway, 8192 to where they were dealt
 constexpr int32_t TILT = 3100, ROCK = 8000;  // how far the whole panel leans to and fro, and how far the lines turn together with K4 up, 65536 to a turn
 constexpr int32_t SWAYX = 10, SWAYY = 12, SLIDE = 12;  // how far the middle of a line wanders, and how far it slides with K3 up, LEDs
-constexpr int32_t REACH[9] = {410, 1400, 2560, 4200, 6600, 11000, 16000, 21500, 28000};  // how far light gets before all of it is gone, at nine places of K2, 256 to an LED
+constexpr int32_t REACH[9] = {410, 1400, 2560, 4200, 6600, 12600, 19000, 24500, 30000};  // how far light gets before all of it is gone, at nine places of K2, 256 to an LED
 constexpr int32_t SHOVE = 2200, CALM = 170, REST = 1200;  // how much faster everything goes after a tap, 256 to as fast again, how soon that is over, and how soon the next can be as strong
 constexpr int32_t OPEN_UP = 240;  // how soon an end that was shut gets thin
 constexpr int32_t LOOSE = 12, FADE = 8192;  // how many cut pieces there may be at once. One gets darker once it is shorter than this
 constexpr int32_t ROWS = 2600;  // rows of lines there can be on the panel at once
-constexpr int32_t FILL = 100;  // how fast an LED may get brighter or darker, so that a dark place that is opened takes a tenth of a second or two to fill, and longer the farther light gets
+constexpr int32_t FILL = 200;  // how fast an LED may get brighter or darker, so that a dark place that is opened takes a tenth of a second or two to fill, and longer the farther light gets. Only a line that comes by makes it dark at once
 constexpr int32_t INK[6][3] = {{0, 0, 0}, {0, 30, 44}, {0, 96, 120}, {60, 180, 190}, {255, 210, 150}, {255, 252, 240}};
 
 float linesK = 0.0f, reachK = 2.0f, squareK = 0.0f, combK = 0.06f;  // where the Lab opens them
@@ -335,8 +335,8 @@ void draw() {
       const uint8_t* const wall = wall_ + y * W;
       uint8_t* const seen = seen_ + y * W;
       for (int32_t x = 0; x < W; x++) {
-        const int32_t to = row[x] >> 4, was = seen[x], is = clip(to, was - by, was + by);
-        row[x] = (int16_t)(wall[x] > 60 ? to : is);
+        const int32_t to = row[x] >> 4, was = seen[x], low = wall[x] > 60 ? 0 : was - by;
+        row[x] = (int16_t)clip(to, low, was + by);
       }
       for (int32_t x = 0; x < W; x++) {
         const uint32_t v = ink_[row[x]];

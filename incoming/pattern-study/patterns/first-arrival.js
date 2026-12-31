@@ -46,12 +46,12 @@ const SENSE = 120, BURN = 150; // how soon the light follows how fast it goes an
 const CLOSE = 4700, OPEN = 3492; // how far apart the middles of the lines are with K1 down, and how much farther halfway, 8192 to where they were dealt
 const TILT = 3100, ROCK = 8000; // how far the whole panel leans to and fro, and how far the lines turn together with K4 up, 65536 to a turn
 const SWAYX = 10, SWAYY = 12, SLIDE = 12; // how far the middle of a line wanders, and how far it slides with K3 up, LEDs
-const REACH = [410, 1400, 2560, 4200, 6600, 11000, 16000, 21500, 28000]; // how far light gets before all of it is gone, at nine places of K2, 256 to an LED
+const REACH = [410, 1400, 2560, 4200, 6600, 12600, 19000, 24500, 30000]; // how far light gets before all of it is gone, at nine places of K2, 256 to an LED
 const SHOVE = 2200, CALM = 170, REST = 1200; // how much faster everything goes after a tap, 256 to as fast again, how soon that is over, and how soon the next can be as strong
 const OPEN_UP = 240; // how soon an end that was shut gets thin
 const LOOSE = 12, FADE = 8192; // how many cut pieces there may be at once. One gets darker once it is shorter than this
 const ROWS = 2600; // rows of lines there can be on the panel at once
-const FILL = 100; // how fast an LED may get brighter or darker, so that a dark place that is opened takes a tenth of a second or two to fill, and longer the farther light gets
+const FILL = 200; // how fast an LED may get brighter or darker, so that a dark place that is opened takes a tenth of a second or two to fill, and longer the farther light gets. Only a line that comes by makes it dark at once
 const INK = [[0, 0, 0], [0, 30, 44], [0, 96, 120], [60, 180, 190], [255, 210, 150], [255, 252, 240]];
 
 export function setup(params) {
@@ -266,7 +266,7 @@ export function draw(display, params) {
       to = max(to, min(max(min(a, b), min(c, d)), min(max(a, b), max(c, d))));
     }
     to >>= 4;
-    const v = ink[seen[o] = wall[o] > 60 ? to : clip(to, seen[o] - most, seen[o] + most)];
+    const v = ink[seen[o] = clip(to, wall[o] > 60 ? 0 : seen[o] - most, seen[o] + most)];
     display.setPixel(x, y, v & 255, (v >> 8) & 255, v >> 16);
   }
 }
