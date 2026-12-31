@@ -39,7 +39,8 @@
  * knob may be K1 too. Kept off K1 it went to K4 on every pattern from round
  * 749 to 767, so roles.ts shows a round the seats now and this check leaves
  * them alone. And its device twin: patterns/<slug>.h is there, compiles as a
- * module, draws what the JavaScript draws and fits the board (twin.ts).
+ * module, draws what the JavaScript draws and fits the board (twin.ts). Every
+ * .h, whatever its round, is one the site takes when it is pasted (header.ts).
  *
  * From round FLASH_FROM on (flash.ts) a pattern may not flash in a way that can
  * bring on a seizure. Nothing here judges taste. From round 704 to 728 this
@@ -73,6 +74,7 @@ import { isStockPanelFrame, parseMatrixAnnotation } from "@/lib/pattern/matrix";
 import { parseRampAnnotation } from "@/lib/pattern/ramp";
 
 import { deckProblems } from "./draw";
+import { headerProblems } from "./header";
 import { kindOf, KNOB_RULES_FROM, patternKnobProblems, plainOf, roundKnobProblems, SHAPE_FLOOR, type KnobReading } from "./knobs";
 import { AXES, emptyCells } from "./map";
 import { FAMILIES_FILE, listPatterns, loadFamilies, loadPattern, PATTERNS, roundOf, STUDY, type Family, type Pattern } from "./lab";
@@ -255,7 +257,9 @@ function fileProblems(pattern: Pattern): string[] {
   pattern.knobs.forEach((knob, i) => {
     if (!(pattern.start[i] >= knob.min && pattern.start[i] <= knob.max)) problems.push(`K${i + 1} starts outside its range`);
   });
-  if (roundOf(code) >= KNOB_RULES_FROM && !twinFile(slug))
+  const hFile = twinFile(slug);
+  if (hFile) problems.push(...headerProblems(fs.readFileSync(hFile, "utf8")).map((p) => `patterns/${slug}.h: ${p}`));
+  else if (roundOf(code) >= KNOB_RULES_FROM)
     problems.push(`no patterns/${slug}.h: from round ${KNOB_RULES_FROM} a pattern brings its device twin`);
   return problems;
 }
