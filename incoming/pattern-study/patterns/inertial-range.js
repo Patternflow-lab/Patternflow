@@ -34,7 +34,7 @@ const mag = (v) => (v < 0 ? -v : v);
 const div = (a, b) => Math.trunc(a / b);
 const LOW = [-1, 0, 0, 0.06], TOP = [1, 4, 1, 1]; // where the four knobs end
 const MOST = 400, CHAIN = 30, UP = 10; // how many pieces there is room for, how many cuts of the way in are known, and which of them takes up the panel
-const FULL = 260 * 256, LEAST = 256, LARGE = 1048576; // how long that one is at least, 256 to an LED, how long a piece has to be to be seen, and from what length on it is all the same what it was cut from
+const FULL = 260 * 256, LEAST = 232, LARGE = 1048576; // how long that one is at least, 256 to an LED, how long a piece has to be to be seen, and from what length on it is all the same what it was cut from
 const EYE = 58 * 256, MID = 22 * 256; // the height the panel sinks in at, and where the seam stands when both sides are as bright
 const PACE = 22; // how fast it sinks, 65536 to twice as close in a millisecond where the cuts are even
 const SHARE = 218, HOLD = 205; // how much of the light one part can take from the other, and how much of what it had from before it keeps, 256 to all
@@ -105,7 +105,7 @@ export function update(dt, input, params) {
   const up = ((k[1] >> 8) * FAR[1]) >> 8, w = up & 255;
   s.keep = k[0] >> 8, s.cool = COOL + ((s.keep * LEAN) >> 8), s.gain = GAIN + max(0, COOL - mag(s.cool)); // where neither the large nor the small hold more, chance has to tell them apart
   const c = 256 - (k[2] >> 8), e = clip(div(65536 - k[3], 240), 0, 256); // both turn quicker at first
-  s.jag = ((65536 - c * c) * JAG) >> 16, s.near = ((65536 - c * c) * NEAR) >> 16, s.fill = (e * e) >> 8;
+  s.jag = ((65536 - c * c) * JAG) >> 16, s.near = ((256 - c) * NEAR) >> 8, s.fill = (e * e) >> 8;
   s.far = ((FAR[0] * (256 + w + ((w * (w - 256)) >> 10))) >> 8) << (up >> 8);
   s.small = SMALL + ((s.far * s.far) >> 12) + ((max(0, s.keep) * s.far) >> 8) + (((256 - e) * (384 - e)) >> 8) * ((s.far >> 6) + (s.far >> 8)), s.gone = max((s.near * 17) >> 4, 256 - ((s.fill * e) >> 8)); // the further they reach and the thinner they are, the fewer reach that far
   s.rest = min(9999, s.rest + ms);
@@ -138,7 +138,7 @@ function lay(s, id, y, z, x0, x1, dl, dr) { // a piece z long from y down, and w
   const m = y + (z >> 1), half = max(128, ((z >> 1) * s.fill) >> 8);
   const h = min(65536, (((min(z, 262144) >> 4) * s.far) >> 8) * 16), less = ((z < 65536 ? div(z * 256, z + s.small) : 256) * (256 + ((hot * SWELL) >> 8))) >> 8, reach = (h * less) >> 8, own = (mag(x1 - x0) >> 1) + 512;
   const b = EVEN + (s.fed >> 8) - (((o - 3072) * s.cool) >> 8) + ((hot * HOT) >> 8);
-  s.top[i] = y, s.end[i] = y + z + s.fill, s.from[i] = m - half, s.to[i] = max(m + half, m + (((z - (z >> 1)) * s.fill) >> 8)) + s.fill, s.all[i] = min(256, (z - LEAST) >> 1); // the smallest are not all there yet
+  s.top[i] = y, s.end[i] = y + z, s.from[i] = m - half, s.to[i] = max(m + half, m + (((z - (z >> 1)) * s.fill) >> 8)), s.all[i] = min(256, ((z - LEAST) * 328) >> 8); // the smallest are not all there yet
   s.at[i] = at, s.left[i] = at - ((((reach * (150 + bits(id, 4))) >> 8) * (256 - s.near) + own * s.near) >> 8), s.right[i] = at + ((((reach * (150 + bits(id, 12))) >> 8) * (256 - s.near) + own * s.near) >> 8);
   const dim = z < 8192 ? 256 : (max(0, 256 - (max(0, z - 262144) >> 10)) * (256 - ((s.gone * min(256, (z - 8192) >> 6)) >> 8))) >> 8; // the very largest have gone dark, and with K3 or K4 up the large ones go too
   s.a[i] = (clip(b + ((dl * s.gain) >> 8), 0, 256) * dim) >> 8, s.b[i] = (clip(b + ((dr * s.gain) >> 8), 0, 256) * dim) >> 8;

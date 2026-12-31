@@ -40,7 +40,7 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W = FRAME_W, H = FRAME_H;
 constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, 0.06f}, TOP_[4] = {1.0f, 4.0f, 1.0f, 1.0f};  // where the four knobs end
 constexpr int32_t MOST = 400, DEEP = 64, CHAIN = 30, UP = 10;  // how many pieces there is room for, and in one row, how many cuts of the way in are known, and which of them takes up the panel
-constexpr int32_t FULL = 260 * 256, LEAST = 256, LARGE = 1048576;  // how long that one is at least, 256 to an LED, how long a piece has to be to be seen, and from what length on it is all the same what it was cut from
+constexpr int32_t FULL = 260 * 256, LEAST = 232, LARGE = 1048576;  // how long that one is at least, 256 to an LED, how long a piece has to be to be seen, and from what length on it is all the same what it was cut from
 constexpr int32_t EYE = 58 * 256, MID = 22 * 256;  // the height the panel sinks in at, and where the seam stands when both sides are as bright
 constexpr int32_t PACE = 22;  // how fast it sinks, 65536 to twice as close in a millisecond where the cuts are even
 constexpr int32_t SHARE = 218, HOLD = 205;  // how much of the light one part can take from the other, and how much of what it had from before it keeps, 256 to all
@@ -134,7 +134,7 @@ void update(float dt, const InputFrame& input) {
   on_ = 1;
   const int32_t up = ((k_[1] >> 8) * FAR_[1]) >> 8, w = up & 255, c = 256 - (k_[2] >> 8), e = clip((65536 - k_[3]) / 240, 0, 256);  // both turn quicker at first
   keep_ = k_[0] >> 8, cool_ = COOL + ((keep_ * LEAN) >> 8), gain_ = GAIN + most(0, COOL - mag(cool_));  // where neither the large nor the small hold more, chance has to tell them apart
-  jag_ = ((65536 - c * c) * JAG) >> 16, near_ = ((65536 - c * c) * NEAR) >> 16, fill_ = (e * e) >> 8, gone_ = most((near_ * 17) >> 4, 256 - ((fill_ * e) >> 8));
+  jag_ = ((65536 - c * c) * JAG) >> 16, near_ = ((256 - c) * NEAR) >> 8, fill_ = (e * e) >> 8, gone_ = most((near_ * 17) >> 4, 256 - ((fill_ * e) >> 8));
   far_ = ((FAR_[0] * (256 + w + ((w * (w - 256)) >> 10))) >> 8) << (up >> 8);
   small_ = SMALL + ((far_ * far_) >> 12) + ((most(0, keep_) * far_) >> 8) + (((256 - e) * (384 - e)) >> 8) * ((far_ >> 6) + (far_ >> 8));  // the further they reach and the thinner they are, the fewer reach that far
   rest_ = least(9999, rest_ + ms);
@@ -177,8 +177,8 @@ static void lay(uint32_t id, int32_t y, int32_t z, int32_t x, int32_t dl, int32_
     const int32_t b = EVEN + (fed_ >> 8) - (((o - 3072) * cool_) >> 8) + ((hot * HOT) >> 8);
     wait_[n++] = {0, n_, 0, 0, 0, 0, 0};
     Piece& p = it_[n_++];
-    p.top = c.y, p.end = c.y + c.z + fill_, p.from = m - half, p.to = most(m + half, m + (((c.z - (c.z >> 1)) * fill_) >> 8)) + fill_;
-    p.all = (int16_t)least(256, (c.z - LEAST) >> 1);  // the smallest are not all there yet
+    p.top = c.y, p.end = c.y + c.z, p.from = m - half, p.to = most(m + half, m + (((c.z - (c.z >> 1)) * fill_) >> 8));
+    p.all = (int16_t)least(256, ((c.z - LEAST) * 328) >> 8);  // the smallest are not all there yet
     p.at = at, p.left = at - ((((reach * (150 + bits(c.id, 4))) >> 8) * (256 - near_) + own * near_) >> 8), p.right = at + ((((reach * (150 + bits(c.id, 12))) >> 8) * (256 - near_) + own * near_) >> 8);
     const int32_t dim = c.z < 8192 ? 256 : (most(0, 256 - (most(0, c.z - 262144) >> 10)) * (256 - ((gone_ * least(256, (c.z - 8192) >> 6)) >> 8))) >> 8;  // the very largest have gone dark, and with K3 or K4 up the large ones go too
     p.a = (int16_t)((clip(b + ((c.dl * gain_) >> 8), 0, 256) * dim) >> 8), p.b = (int16_t)((clip(b + ((c.dr * gain_) >> 8), 0, 256) * dim) >> 8);
