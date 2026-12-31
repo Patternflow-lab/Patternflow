@@ -25,8 +25,8 @@
 // @knobs Tube=-1..1, Broad=0..4, Bend=-1..1, Lift=-1..1
 // Buttons: K1 tap knocks the two lamps apart, and they swing back
 //
-// Knob 1: Tube. How long the lamps are. Down here they are two points, and every shadow is cut with a knife. Up there they are longer than the panel, the shadows melt into one another, and an edge is sharp only where it runs along a lamp
-// Knob 2: Broad. How broad the hoops are. Down here they are thin wires, and the wall is white with a few coloured threads on it. Up there they nearly close, and light is left only where all three let it by
+// Knob 1: Tube. How long the lamps are. Down here they are two points, and every shadow is cut with a knife. On the way up each is drawn out of one of its ends, so the shadows slide as they melt, and up there an edge is sharp only where it runs along a lamp
+// Knob 2: Broad. How broad the hoops are. Down here they are thin wires, and the wall is white with a few coloured threads on it. Up there each is half as broad as the panel, and the wall is black but for the corners that light still gets round
 // Knob 3: Bend. How far the hoops are bent. Down here they are so large that they are straight, and cross as beams. As it opens they are wide arcs, and up there they have closed into rings that lie across one another
 // Knob 4: Lift. How far off the wall the hoops hang. Down here they lie on it, both lamps throw the same shadow and the picture is black on white. The further they come away, the further the two shadows part, and all of it turns to colour
 //
@@ -43,21 +43,22 @@ const N = 3, STEP = 8; // the hoops, and how long a step of the turning is, 1024
 const HOOP = [ // where each lies as it opens: which way from the middle in degrees, how many LEDs off its band is there, how large it is round, half how broad its band is, 256 to an LED, and how far off the wall it hangs, 256 to where the lamps hang twice as far
   [175, 14, 62, 2816, 150], [-18, 20, 70, 2560, 256], [80, 34, 62, 1536, 90],
 ];
-const CLOSED = [[-14, 30, 1500], [2, 34, 1700], [10, 26, 1200]]; // and with K3 up: how far off, how large, and how broad
+const CLOSED = [[-32, 36, 1700], [30, 40, 1500], [44, 40, 1300]]; // and with K3 up: how far off, how large, and how broad
 const FLAT = 1000; // how large they are with K3 down, so large that they are straight
-const LONG = [150, 3900, 12000]; // half how long a lamp is with K1 down and half way, 256 to an LED on the wall behind a hoop as far off as can be, and how much K1 adds from there
-const PULL = [7000, 7000]; // how far its middle goes along it on the way, since a lamp is drawn out of one of its ends
+const LONG = [150, 3900, 7000]; // half how long a lamp is with K1 down and half way, 256 to an LED on the wall behind a hoop as far off as can be, and how much K1 adds from there
+const PULL = [9000, 9000]; // how far its middle goes along it on the way, since a lamp is drawn out of one of its ends
 const LIFT = 470; // how much further off the wall K4 takes them from where it opens, 256 to as far again
-const THIN = 420, FULL = 1700; // half how broad a band is with K2 down, and how much K2 adds to it on the way up
+const THIN = 420, FULL = 1900; // half how broad a band is with K2 down, and how much K2 adds to it on the way up
+const OUT = 180; // and how much of that goes to the side away from the middle of the panel, 256 to all of it
 const SKEW = [420, -430, 400]; // how far the hole of each lies to one side, 256 to half its breadth, so that the band swells and runs out to a point. At 512 it would be shut there
 const HANG = [[-16, 9], [16, -9]]; // where the two lamps hang, in LEDs from the middle
 const TURN = [6144, 14000], TWIST = [34, 80, 120, 50], KEEP = [3000, 340]; // which way the lamps lie to begin with, 65536 to a turn. How stiff the cord is above the hoops, down to the first lamp, on to the second and below it. How much goes on in the turning and in the swinging
 const SWING = [1130, 760, 910, 640]; // how quickly each lamp swings from side to side and up and down
-const KNOCK = [36000, 400000, 2600, 380, 26]; // what a tap adds in a step to how fast the lamps turn and to how fast they part, how hard they are drawn back, how soon it dies down, and how many steps the tap lasts
+const KNOCK = [27000, 270000, 2600, 380, 32]; // what a tap adds in a step to how fast the lamps turn and to how fast they part, how hard they are drawn back, how soon it dies down, and how many steps the tap lasts
 const SHARP = 140; // half the least an edge is soft, 256 to an LED, so that it moves on from one LED to the next without a jump
 const INK = [ // how the light of each lamp comes up from nothing, 255 to all of it
-  [[0, 0, 0, 0], [90, 118, 10, 62], [180, 240, 84, 64], [255, 255, 196, 132]],
-  [[0, 0, 0, 0], [90, 16, 10, 118], [180, 32, 56, 214], [255, 62, 104, 250]],
+  [[0, 0, 0, 0], [40, 0, 0, 0], [110, 220, 36, 52], [255, 255, 196, 132]],
+  [[0, 0, 0, 0], [40, 0, 0, 0], [110, 26, 30, 190], [255, 62, 104, 250]],
 ];
 const MID = 296, SPAN = 592; // quarters of an LED across the panel from corner to corner, whichever way a lamp lies
 const EDGE = 2048; // room on either side of the table of how much is hidden, so that an LED can ask far past either end of a lamp
@@ -105,16 +106,17 @@ function sine(t) { // 65536 to a turn, 16384 to one
 function tune(s) { // what the four knobs come to
   const a = s.k[0] >> 4, b = s.k[1] >> 6, o = s.k[2] >> 4, c = s.k[3] >> 4; // -4096..4096, 0..4096, and both others like the first
   const u = a + 4096, up = max(0, a), dn = c + 4096, on = max(0, c), shut = max(0, o), more = max(0, b - 2048); // each sets off at once from where it opens
-  s.long = a < 0 ? LONG[0] + (((LONG[1] - LONG[0]) * u) >> 12) : LONG[1] + ((LONG[2] * ((up * (6144 - ((2048 * up) >> 12))) >> 12)) >> 12);
+  s.long = a < 0 ? LONG[0] + (((LONG[1] - LONG[0]) * u) >> 12) : LONG[1] + ((LONG[2] * up) >> 12);
   s.pull = a;
-  const lift = c < 0 ? (dn * (1638 + ((2458 * dn) >> 12))) >> 12 : 4096 + ((LIFT * on) >> 8);
+  const lift = c < 0 ? dn : 4096 + ((LIFT * on) >> 8);
   for (let i = 0; i < N; i++) {
     const e = HOOP[i], z = CLOSED[i], g = (e[4] * lift) >> 12, bent = div(4194304, e[2]), to = div(4194304, o < 0 ? FLAT : z[1]); // how much it bends, 4194304 to a hoop an LED large
     const w = e[3] + (((z[2] - e[3]) * shut) >> 12);
     s.far[i] = g, s.near[i] = (e[4] * (c < 0 ? lift : 4096 + ((lift - 4096) >> 2))) >> 12, s.sway[i] = (e[4] * (c < 0 ? lift : 4096 + ((lift - 4096) >> 3))) >> 12;
     s.big[i] = div(1073741824, bent + (((to - bent) * mag(o)) >> 12)); // 256 to an LED
     s.off[i] = e[1] * 256 + (((z[0] - e[1]) * shut) >> 4) + s.d[i];
-    s.half[i] = b < 2048 ? THIN + (((w - THIN) * ((b * (1024 + ((3072 * b) >> 11))) >> 12)) >> 11) : w + ((FULL * ((more * (6144 - more)) >> 12)) >> 11);
+    s.half[i] = b < 2048 ? THIN + (((w - THIN) * b) >> 11) : w + ((FULL * more) >> 11);
+    s.off[i] += ((s.half[i] - w) * OUT) >> 8;
   }
 }
 
