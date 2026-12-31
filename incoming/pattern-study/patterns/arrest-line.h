@@ -10,11 +10,12 @@
 // Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. The wave goes on 120 times in a second, at every LED that is loose, in
-// whole numbers. Where the seams run and how far off the two swells are is
-// worked out once a frame at 561 places and drawn out between them. How high
-// the LEDs stand takes 16 KB, and the rest of what is kept for every LED, 57 KB,
-// comes from PFMem in setup().
+// Cost. The wave goes on in whole numbers at every LED that is loose, in steps
+// of a sixtieth of a second or a little under, two of them to a frame at 30
+// frames a second. Where the seams run and how hard the two swells push is
+// worked out at 561 places and drawn out between them, and a row that is held
+// all the way across is passed over. How high the LEDs stand takes 16 KB, and
+// the rest of what is kept, 80 KB, comes from PFMem in setup().
 
 #pragma once
 #include <Arduino.h>
@@ -42,8 +43,8 @@ constexpr int32_t THICK = 5, OUT = 2, SINK = 13;  // how much of the swing is lo
 constexpr int32_t LONG[2] = {4681, 3745}, PUSH[2] = {660, 80}, BEAT[2] = {18, 15};  // the two swells that keep it moving: how far round they are from one LED to the next and how hard they push, and how fast they go round, 65536 to a turn
 constexpr int32_t ROUND[2] = {3100, -2225}, AWAY[2] = {1360, 1840};  // how fast the places they come from go round and how far off they are, 16 to an LED
 constexpr int32_t PACE = 1100, GRIP = 60, EVEN = 19, HOME = 65;  // how far the seams go in a 120th of a second where it is calm, 1048576 from one to the next, how much of that is lost where it is rough, 256 to all, and how they are kept in line
-constexpr int32_t COUNT[3] = {1229, 2700, 1600}, HOLD[3] = {34078, 15073, 4260};  // how many seams there are in the length of the panel, 1024 to one, how many more with K4 up and, 4096 to as many again, with K1 up, and half of how much of the way between two of them is loose with K2 down, where it opens and up, 65536 to all
-constexpr int32_t BEND[2] = {2304, 11264}, NODES = 8, SLIDE = -4;  // how far a seam reaches up and down, 256 to an LED, with K3 down and how much further up there, and how far that carries its folds along it, 4 to one
+constexpr int32_t COUNT[3] = {1229, 2700, 800}, HOLD[3] = {34078, 15073, 4260};  // how many seams there are in the length of the panel, 1024 to one, how many more with K4 up and, 4096 to as many again, with K1 up, and half of how much of the way between two of them is loose with K2 down, where it opens and up, 65536 to all
+constexpr int32_t BEND[2] = {2304, 11264}, NODES = 8, SLIDE = 6;  // how far a seam reaches up and down, 256 to an LED, with K3 down and how much further up there, and how far that carries its folds along it, 4 to one
 constexpr int32_t LAST = 896, HARD = 1600, BROAD = 8;  // how long a knock takes, how hard it is and how broad
 constexpr int32_t KNOCKS = 4, SPLIT[2] = {2304, 7936}, GAP[2] = {6, 15000}, OVER = 14080;  // how long a split takes to open and to close again, how wide it gets and when it is over right across the panel
 constexpr int32_t COLD[4][3] = {{26, 8, 40}, {120, 70, 120}, {235, 175, 180}, {255, 246, 236}}, HOT[4][3] = {{0, 0, 0}, {0, 14, 100}, {24, 60, 255}, {150, 200, 255}};
@@ -184,7 +185,7 @@ static void map_(int32_t n) {  // where the seams are now, and what lies between
   }
   const int32_t step = 3855 - ((900 * (k3 >> 4)) >> 12), off = (int32_t)(((uint32_t)clock_ * 3u + (uint32_t)(SLIDE * (k3 >> 2))) & 524287u), tilt = 1024 + ((sine(turn(3828) & 65535) * 1229) >> 14);  // how far along it every LED is, 65536 from one bend to the next
   for (int32_t j = 0, q = 0; j < NY; j++) for (int32_t i = 0; i < NX; i++, q++) {
-    const int32_t x = i * 4 - 32, y = j * 4 - 64, on = (x * co + y * si) >> 6, over = (y * co - x * si) >> 6;  // along a seam and across it, 256 to an LED
+    const int32_t x = i * 4 - 8, y = j * 4 - 64, on = (x * co + y * si) >> 6, over = (y * co - x * si) >> 6;  // along a seam and across it, 256 to an LED
     const int32_t at = (on * 20 + over * 9) * step / 5120 + off + 2097152, e = (at >> 16) & 7, f = (at & 65535) >> 4, g = (((f * f) >> 12) * (12288 - 2 * f)) >> 12;
     const int32_t up = bend_[e] + (((bend_[(e + 1) & 7] - bend_[e]) * g) >> 12);
     seam[q] = ((count * (over + ((deep * up) >> 14) + ((on * tilt) >> 12))) >> 9) - (d[q] >> 4);

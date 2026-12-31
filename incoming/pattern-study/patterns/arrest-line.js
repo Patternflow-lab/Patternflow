@@ -21,8 +21,8 @@
 // @knobs Turn=0..1, Hold=0..4, Reach=0..1, Seams=0.06..1
 // Buttons: K2 tap splits what is held
 //
-// Knob 1: Turn. Which way the seams run. Down here they lie across the panel and move down it. On the way up they lean over about its middle, and up there they stand upright and move from right to left, and the ridges between them stand on end with them
-// Knob 2: Hold. How much of the wave is held. Down here nothing is, and it runs over the whole panel. From the first click a strip of it sets and broadens, in the middle there is as much of the one as of the other, and up there only a crack is left for it to run in. A tap splits what is held along its length, and it sets again within two seconds
+// Knob 1: Turn. Which way the seams run. Down here they lie across the panel and move down it. On the way up they lean over about a place by its left edge, and up there they stand upright, a little closer together, and move from right to left, and the ridges between them stand on end with them
+// Knob 2: Hold. How much of the wave is held. Down here nothing is, and it runs over the whole panel. From the first click a strip of it sets and broadens, in the middle there is as much of the one as of the other, and up there only a crack is left for it to run in. A tap splits what is held along its length, from a hairline to a gap in a third of a second, and a second later it has set again
 // Knob 3: Reach. How far the seams reach up and down. Down here they are nearly level. On the way up they fold deeper, and up there what is held stands in tall slanting blades from one end of the panel to the other
 // Knob 4: Seams. How many seams there are. Down here there is about one in the length of the panel. On the way up they crowd together, and up there four of them leave narrow strips, with only spots of the wave between
 //
@@ -41,8 +41,8 @@ const THICK = 5, OUT = 2, SINK = 13; // how much of the swing is lost in a sixti
 const LONG = [4681, 3745], PUSH = [660, 80], BEAT = [18, 15]; // the two swells that keep it moving: how far round they are from one LED to the next and how hard they push, and how fast they go round, 65536 to a turn
 const ROUND = [3100, -2225], AWAY = [1360, 1840]; // how fast the places they come from go round and how far off they are, 16 to an LED
 const PACE = 1100, GRIP = 60, EVEN = 19, HOME = 65; // how far the seams go in a 120th of a second where it is calm, 1048576 from one to the next, how much of that is lost where it is rough, 256 to all, and how they are kept in line
-const COUNT = [1229, 2700, 1600], HOLD = [34078, 15073, 4260]; // how many seams there are in the length of the panel, 1024 to one, how many more with K4 up and, 4096 to as many again, with K1 up, and half of how much of the way between two of them is loose with K2 down, where it opens and up, 65536 to all
-const BEND = [2304, 11264], NODES = 8, SLIDE = -4; // how far a seam reaches up and down, 256 to an LED, with K3 down and how much further up there, and how far that carries its folds along it, 4 to one
+const COUNT = [1229, 2700, 800], HOLD = [34078, 15073, 4260]; // how many seams there are in the length of the panel, 1024 to one, how many more with K4 up and, 4096 to as many again, with K1 up, and half of how much of the way between two of them is loose with K2 down, where it opens and up, 65536 to all
+const BEND = [2304, 11264], NODES = 8, SLIDE = 6; // how far a seam reaches up and down, 256 to an LED, with K3 down and how much further up there, and how far that carries its folds along it, 4 to one
 const LAST = 896, HARD = 1600, BROAD = 8; // how long a knock takes, how hard it is and how broad
 const KNOCKS = 4, SPLIT = [2304, 7936], GAP = [6, 15000], OVER = 14080; // how long a split takes to open and to close again, how wide it gets and when it is over right across the panel
 const COLD = [[26, 8, 40], [120, 70, 120], [235, 175, 180], [255, 246, 236]], HOT = [[0, 0, 0], [0, 14, 100], [24, 60, 255], [150, 200, 255]];
@@ -121,7 +121,7 @@ function map(s, n) { // where the seams are now, and what lies between them, at 
   }
   const step = 3855 - ((900 * (k3 >> 4)) >> 12), off = ((Math.imul(s.clock, 3) + SLIDE * (k3 >> 2)) & 524287), tilt = 1024 + ((sine(turn(s, 3828)) * 1229) >> 14); // how far along it every LED is, 65536 from one bend to the next
   for (let j = 0, q = 0; j < NY; j++) for (let i = 0; i < NX; i++, q++) {
-    const x = i * 4 - 32, y = j * 4 - 64, on = (x * co + y * si) >> 6, over = (y * co - x * si) >> 6; // along a seam and across it, 256 to an LED
+    const x = i * 4 - 8, y = j * 4 - 64, on = (x * co + y * si) >> 6, over = (y * co - x * si) >> 6; // along a seam and across it, 256 to an LED
     const at = div((on * 20 + over * 9) * step, 5120) + off + 2097152, e = (at >> 16) & 7, f = (at & 65535) >> 4, g = (((f * f) >> 12) * (12288 - 2 * f)) >> 12;
     const up = bend[e] + (((bend[(e + 1) & 7] - bend[e]) * g) >> 12);
     seam[q] = ((count * (over + ((deep * up) >> 14) + ((on * tilt) >> 12))) >> 9) - (d[q] >> 4);
