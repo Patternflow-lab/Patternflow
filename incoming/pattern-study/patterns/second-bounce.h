@@ -51,7 +51,7 @@ constexpr int32_t AMP[3] = {40, 250, 40}, GAIN[3] = {3700, -7000, 3900}, SOFT[3]
 constexpr int32_t AJAR = 9000, LESS = 40, MORE = 380;  // how far every other piece stands out when nothing leans on it, 65536 to one, and how much less or more with the first knob down and up from there
 constexpr int32_t FOLD = 450, FOLDS = 10590, RISE = 230, LIFT = 9;  // how many slats a piece is folded into when the fourth knob begins, 65536 to one in every LED, how often that doubles on the way up, 4096 to once, how much higher the far side of a slat stands, 256 to one, and how far all of them come out
 constexpr int32_t STIFF = 60, DAMP = 9;  // how its spring pulls a piece back, and what slows it
-constexpr int32_t RUNS = 150, RIM = 480, FROM = 110, HARD = 6500, REST = 20, GONE = 1366;  // how fast a knock runs out, LEDs a second, how broad it is, 16 to an LED, how long it seems to have run when it begins, 1024 to a second, how hard, how soon the next is as hard again, 4096 to one, and when it is off the panel
+constexpr int32_t RUNS = 150, RIM = 480, FROM = 110, HARD = 8000, REST = 20, GONE = 1366;  // how fast a knock runs out, LEDs a second, how broad it is, 16 to an LED, how long it seems to have run when it begins, 1024 to a second, how hard, how soon the next is as hard again, 4096 to one, and when it is off the panel
 constexpr int32_t WALL[4][3] = {{5, 2, 6}, {46, 6, 22}, {246, 142, 16}, {255, 250, 218}}, BACK[4][3] = {{0, 0, 14}, {0, 16, 140}, {26, 92, 255}, {190, 230, 255}};
 
 float pushK = 0.0f, bendK = 2.0f, cutsK = 0.0f, pleatK = 0.06f;  // where the Lab opens them
@@ -82,7 +82,7 @@ static int32_t sine(int32_t t) {  // 65536 to a turn, 16384 to one
   return t & 32768 ? -r : r;
 }
 static inline int32_t cosine(int32_t t) { return sine(t + 16384); }
-static inline int32_t root(int32_t v, int32_t s) {  // the whole part of it, from a guess, and it comes down on it from above
+static inline int32_t root(int32_t v, int32_t s) {  // the whole part of it. It begins with a guess and comes down on it from above
   s = (s + v / s) >> 1;
   for (int32_t o = s * s - v; o > 0; o = s * s - v) s = o > 4 * s ? (s + v / s) >> 1 : s - 1;
   return s;

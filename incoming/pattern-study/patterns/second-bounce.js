@@ -47,7 +47,7 @@ const AMP = [40, 250, 40], GAIN = [3700, -7000, 3900], SOFT = [2900, -4100, 1700
 const AJAR = 9000, LESS = 40, MORE = 380; // how far every other piece stands out when nothing leans on it, 65536 to one, and how much less or more with the first knob down and up from there
 const FOLD = 450, FOLDS = 10590, RISE = 230, LIFT = 9; // how many slats a piece is folded into when the fourth knob begins, 65536 to one in every LED, how often that doubles on the way up, 4096 to once, how much higher the far side of a slat stands, 256 to one, and how far all of them come out
 const STIFF = 60, DAMP = 9; // how its spring pulls a piece back, and what slows it
-const RUNS = 150, RIM = 480, FROM = 110, HARD = 6500, REST = 20; // how fast a knock runs out, LEDs a second, how broad it is, 16 to an LED, how long it seems to have run when it begins, 1024 to a second, how hard, and how soon the next is as hard again, 4096 to one
+const RUNS = 150, RIM = 480, FROM = 110, HARD = 8000, REST = 20; // how fast a knock runs out, LEDs a second, how broad it is, 16 to an LED, how long it seems to have run when it begins, 1024 to a second, how hard, and how soon the next is as hard again, 4096 to one
 const WALL = [[5, 2, 6], [46, 6, 22], [246, 142, 16], [255, 250, 218]], BACK = [[0, 0, 14], [0, 16, 140], [26, 92, 255], [190, 230, 255]];
 
 export function setup(params) {
@@ -80,7 +80,7 @@ function sine(t) { // 65536 to a turn, 16384 to one
 const cosine = (t) => sine(t + 16384);
 const power = (v) => { const f = v & 4095; return (4096 + ((f * (2689 + ((f * 1407) >> 12))) >> 12)) << (v >> 12); }; // 2 to so many, 4096 to one
 
-function root(v, s) { // the whole part of it, from a guess, and it comes down on it from above
+function root(v, s) { // the whole part of it. It begins with a guess and comes down on it from above
   s = (s + div(v, s)) >> 1;
   for (let o = s * s - v; o > 0; o = s * s - v) s = o > 4 * s ? (s + div(v, s)) >> 1 : s - 1;
   return s;
