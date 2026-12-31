@@ -36,26 +36,25 @@ const mix = (h, v) => { h = Math.imul(h ^ v, 2654435761), h ^= h >>> 15, h = Mat
 const LOW = [-1, 0, 0, 0.06], TOP = [1, 4, 1, 1]; // where the four knobs end
 const GLIDE = 41; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 const STEP = 8; // 1024 to a second
-const N = 9; // the plates, the first of them under all the others and as large as the panel
+const N = 7; // the plates, the first of them under all the others and as large as the panel
 const TILT = 834000; // which way an edge faces with K1 down, 4194304 to a turn
-const ANG = [0, -1668900, 500700, -2336400, -200300, 1735600, 667500, 2403100, -467300]; // how far round from there each plate hangs
-const ASIDE = [0, 4, -6, 6, -4, 8, -8, 3, -3]; // how far to the side, LEDs
-const PULL = [230, 333, 179, 282, 205, 358, 256, 192, 307], TURN = [104, 80, 118, 92, 130, 98, 86, 124, 96]; // how hard the springs pull each back across the panel, 256 to one, and how hard they turn it back
+const ANG = [0, -1250000, 480000, 1400000, -300000, 860000, -800000]; // how far round from there each plate hangs
+const ASIDE = [0, 4, -6, 6, -4, 8, -8]; // how far to the side, LEDs
+const PULL = [230, 333, 179, 282, 205, 358, 256], TURN = [104, 80, 118, 92, 130, 98, 86]; // how hard the springs pull each back across the panel, 256 to one, and how hard they turn it back
 const ARM = 352, TIE = 90, TWIST = 199; // how far from its middle each is tied to the next, 16 to an LED, how hard, 256 to one, and how far that turns it
 const HEAT = 158900; // how much each moves at a time, all together. The springs hand it from one to another
-const PUSH = 750, LAST = 26, LAG = 9, MOST = 4; // how hard a knock is, how many steps it lasts and how many go by before the next plate has it, and how much of it they can hold
+const PUSH = 750, LAST = 26, LAG = 9; // how hard a knock is, how many steps it lasts and how many go by before the next plate has it
 const still = { u: 0, vy: 0, w: 0 };
-const SLOW = [20, 50];
 const ALONG = 39; // how much of a slide along the edge counts, 256 to all of one across it
 const INK = [[[0, 0, 0], [40, 8, 96], [130, 60, 230], [236, 220, 255]], [[0, 0, 0], [96, 16, 0], [250, 120, 16], [255, 242, 200]]];
 
 export function setup(params) {
   const s = params.st = {
-    k: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, left: 0, hit: 999, many: 4,
+    k: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, left: 0, hit: 999, many: 4, load: 256,
     x: new Int32Array(N), y: new Int32Array(N), q: new Int32Array(N), vx: new Int32Array(N), vy: new Int32Array(N), w: new Int32Array(N),
     fx: new Int32Array(N), fy: new Int32Array(N), fq: new Int32Array(N),
     tone: [new Uint32Array(1024), new Uint32Array(1024)], rim: new Int32Array(2048), row: Array.from({ length: N }, () => new Int16Array(W)),
-    plate: Array.from({ length: N }, () => ({ c: 0, s: 0, a: 0, da: 0, x: 0, y: 0, vx: 0, vy: 0, w: 0, u: 0 })),
+    plate: Array.from({ length: N }, () => ({ c: 0, s: 0, a: 0, da: 0, x: 0, y: 0, vx: 0, vy: 0, w: 0, u: 0, far: 0 })),
   };
   for (let i = 0; i < 1024; i++) {
     const m = min(3071, div(i * i * 860, div(i * i, 4) + 14 * i + 4000)), j = m >> 10, f = m & 1023; // slow slides are nearly dark and the light runs up to the palest only slowly
@@ -97,7 +96,7 @@ function step(s) { // each is held by springs of its own and by one to the next 
   }
   if (s.hit < 999) { // a knock sends every plate on the way it is going
     const t = ++s.hit;
-    if (all < heat * MOST) for (let i = 0; i < N; i++) {
+    if (all < (heat >> 14) * s.load * s.load) for (let i = 0; i < N; i++) {
       const at = t - max(0, s.many - 1 - i) * LAG;
       if (at <= 0 || at > LAST) continue;
       const f = (PUSH * sine(div(at * 32768, LAST + 1))) >> 14;
@@ -111,7 +110,7 @@ function step(s) { // each is held by springs of its own and by one to the next 
   }
 }
 
-const plates = (k) => k < 131072 ? 8192 + (k >> 4) : 16384 + (((k - 131072) * 5) >> 5); // how many there are, 4096 to one
+const plates = (k) => k < 131072 ? 8192 + (k >> 4) : 16384 + (((k - 131072) * 3) >> 5); // how many there are, 4096 to one
 
 export function update(dt, input, params) {
   const s = params.st, v = (input && input.knobValues) || [];
@@ -124,21 +123,22 @@ export function update(dt, input, params) {
   }
   s.on = 1;
   if (input && input.btnPressed && input.btnPressed[0]) s.hit = 0;
-  const n = plates(s.k[1]), load = 256 - ((max(0, n - 16384) * SLOW[0]) >> 12) - (((s.k[3] - 3932) * SLOW[1]) >> 16); // the more of them and the wider the slots, the slower they go and the harder they press
+  const n = plates(s.k[1]), load = s.load = 256 - ((max(0, n - 16384) * 26) >> 12) - ((min(20480, s.k[3] - 3932) * 14) >> 12); // the more of them and the wider the slots, the slower they go and the harder they press
   for (s.left += t * load; s.left >= STEP * 256; s.left -= STEP * 256) step(s);
 }
 
 export function draw(display, params) {
   const s = params.st, { k, tone, rim, row, plate } = s;
-  const fan = k[0] + 65536, n = plates(k[1]);
-  const flat = 65536 - k[2], bend = ((65536 - wide(wide(flat, flat, 16), flat, 16)) * 5461) >> 16, cut = k[3] - 3932; // half of how sharply the edges are bent
-  const slot = (cut * 160) >> 16, shut = max(0, 1024 - ((cut * 26) >> 6)); // half of how wide the slots are, 16 to an LED, and how far from opening
+  const fan = k[0] + 65536, swing = div(wide(fan, 262144 - fan, 16), 3), n = plates(k[1]);
+  const flat = 65536 - k[2], bend = ((65536 - wide(wide(flat, flat, 16), flat, 16)) * 2700) >> 16, cut = k[3] - 3932; // half of how sharply the edges are bent
+  const slot = (cut * 225) >> 16, shut = max(0, 1024 - ((cut * 26) >> 6)); // half of how wide the slots are, 16 to an LED, and how far from opening
   const many = s.many = min(N, (n + 4095) >> 12);
   for (let i = 0; i < many; i++) {
-    const z = plate[i], turn = TILT + wide(ANG[i] + s.q[i], fan, 16), late = max(0, i * 4096 - n + 4096) >> 4, far = (late * late * 5) >> 3; // the last one comes in from beyond the panel
+    const z = plate[i], turn = TILT + wide(ANG[i], fan, 16) + wide(s.q[i], swing, 16), late = max(0, i * 4096 - n + 4096) >> 4, far = (late * late * 5) >> 3; // the last one comes in from beyond the panel
     z.a = (turn >> 6) & 65535, z.c = sine((z.a + 16384) & 65535) >> 2, z.s = sine(z.a) >> 2;
-    z.x = (32 + ASIDE[i]) * 256 + (s.x[i] >> 4) + ((far * z.c) >> 12), z.y = div((i * 4096 - 492) * 32768, n) + (s.y[i] >> 4) + ((far * z.s) >> 12);
-    z.w = (wide(s.w[i], fan, 16) * 201) >> 15, z.vx = (s.vx[i] >> 4) + ((z.w * z.y) >> 12), z.vy = (s.vy[i] >> 4) - ((z.w * z.x) >> 12), z.da = z.c * 64;
+    z.x = (32 + ASIDE[i]) * 256 + (s.x[i] >> 4), z.y = div((i * 4096 - 492) * 32768, n) + (s.y[i] >> 4);
+    z.w = (wide(s.w[i], swing, 16) * 201) >> 15, z.vx = (s.vx[i] >> 4) + ((z.w * z.y) >> 12), z.vy = (s.vy[i] >> 4) - ((z.w * z.x) >> 12), z.da = z.c * 64;
+    z.x += (far * z.c) >> 12, z.y += (far * z.s) >> 12, z.far = (far >> 4) + 6240;
   }
   for (let y = 0; y < H; y++) {
     plate[0].u = plate[0].vx - ((plate[0].w * y) >> 4);
@@ -149,7 +149,7 @@ export function draw(display, params) {
       if (bend) e -= wide(to, bend, 8), d -= bend + ((u * bend) >> 7);
       for (let x = 0; x < W; x++, a += z.da, e += d, d -= 2 * bend) {
         let near = e >> 14;
-        if (cut) near = min(near, mag((((a >> 14) + 128) & 511) - 256) - slot + shut);
+        if (cut) near = min(near, mag(((a >> 14) + z.far) % 768 - 384) - slot + shut);
         line[x] = clip(near, -8, 2047);
       }
     }
