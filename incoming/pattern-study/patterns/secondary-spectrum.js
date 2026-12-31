@@ -25,7 +25,7 @@
 // @knobs Focus=-1..1, Open=0..4, Slats=0..1, Hoop=0.06..1
 // Buttons: K2 tap knocks the lens. The white knots shoot along the lamps, the fans swell and shrink, and it swings back to where Focus has it
 //
-// Knob 1: Focus. How far off the lens is set. Down here every lamp lies behind that and the panel is broad green light. On the way up white knots run in along the lamps with magenta behind them, and up there every lamp is in front and the panel is hollow magenta with hard rims. Toward either end the lamps draw in and lie across one another in the middle
+// Knob 1: Focus. How far off the lens is set. Down here every lamp lies behind that and the panel is broad green light. On the way up white knots run in along the lamps with magenta behind them, and up there every lamp is in front and hollows out until only its bright magenta outline is left. Toward either end the lamps draw in and lie across one another in the middle
 // Knob 2: Open. How wide the lens is open. Down here it is a pinhole, and the four lamps are thin threads that hardly widen as they rock. From the first click they fan out, and the knots run in to where Focus puts them. In the upper half even the knots go soft and wide, and up there four broad bands meet in pale light and none of them falls shut
 // Knob 3: Slats. How far a row of slats in the lens is shut. Down here there are none and the light is whole. The first clicks comb every fan into five threads. On the way up the slats throw those apart, the white knots come undone and two of the five go out, until each lamp is three bright strings and all four are laced wide over the panel
 // Knob 4: Hoop. How far the lamps are bent round. Down here they are all but straight beams across the panel. From the first click they swing round and curl, and up there they are closed hoops, sharp in two places each
@@ -43,7 +43,7 @@ const BEAT = 1900, LAG = 3400, LEAN = 11600, STEEP = 1870; // how fast the lamps
 const KNOCK = 175, SHOVE = 1000, SPRING = 66, REST = 5; // how long a tap pushes the lens, 1024 to a second, how hard, LEDs a second in one second, how hard it is pulled back and how soon it is at rest
 const PLACE = [8, 48], DEPTH = 5, DRIFT = 14, TURN = 9000, WANDER = [300, 220]; // how far from the left a lamp hangs, LEDs, from and over how many, how far before or behind the middle depth, how far it drifts, how far it turns in the plane of the panel to either side, 65536 to all round, and how fast, at least and how much more at most, 16384 to there and back in a second
 const BOW = [120, 260], ROUND = [18, 30, 22, 26], ARM = 56; // how far a lamp is bent with K4 down, 131072 to one LED round, how large round it is with K4 up, LEDs, and how far from where it hangs it is held while it bends, LEDs. That runs in to nothing on the way up
-const FAR = 44, WIDE = [140, 1210, -280, 490], SOFT = 2600, GLOW = 160, SLIP = 26, DRAW = 1900; // how far K1 sets the lens to either side, LEDs, how fast a lamp widens out of focus, 4096 to an LED for each LED: with K2 down, what each quarter of the way adds and adds again, and what each in the upper half adds again, and up there how much wider a lamp is where it is sharp, 256 to an LED to each side, and how much more light comes in, 256 to as much again, and at last how far in front of its place a pinhole is set, LEDs. That runs in to nothing by the middle of K2, and how far K1 draws the lamps in at either end, 4096 to all the way
+const FAR = 44, WIDE = [140, 1210, -280, 490], SOFT = 2600, GLOW = 160, SLIP = 26, DRAW = 1900, EMPTY = 84, RIM = 480; // how far K1 sets the lens to either side, LEDs, how fast a lamp widens out of focus, 4096 to an LED for each LED: with K2 down, what each quarter of the way adds and adds again, and what each in the upper half adds again, and up there how much wider a lamp is where it is sharp, 256 to an LED to each side, and how much more light comes in, 256 to as much again, and at last how far in front of its place a pinhole is set, LEDs. That runs in to nothing by the middle of K2, and how far K1 draws the lamps in at either end, 4096 to all the way, and with K1 up how much of the light inside a lamp in front goes out and how much its rim gains
 const NEAR = 1024, BROAD = 1280, WIDEST = 856; // how many steps the tables for a lamp's round have, how wide a lamp is at least, 256 to an LED, for its light to run straight over four LEDs, and where it is too pale to see, 16 to an LED
 const THIN = 192, LIGHT = 1500, MOST = 1280, TOE = 290, SIDE = 380, TURNS = 2, TINGE = 6; // how wide a lamp is where it is sharp, 256 to an LED to each side, how bright it is two LEDs wide, the brightest and what is taken off so that the palest go dark, 1024 to one, and how far out of focus it has all its colour, 256 to an LED, and how much further when it is wider where it is sharp, 16 to as much, and how much of that the slats add, 1 to a sixteenth of an LED with K3 up
 const SLATS = 5, SHUT = 176, LIFT = 3000, EVEN = 1700, PART = 64, CLOSE = 2, CALM = 160, FEW = 240; // how many threads a lamp falls into, how much of the way between them is dark with K3 up, 256 to all, how much brighter that makes them, 256 to as bright again, and how bright any of them gets then, how far that throws the two rims of a lamp apart where it is sharp, 1 to half an LED to each side, how much less it widens out of focus, 4 to all, and how long it takes the threads to blur when K4 swings them past, and to come back, 1024 to a second, and how far K3 is on its way when the second and the fourth thread have gone out, 256 to all
@@ -58,7 +58,7 @@ export function setup(params) {
     x: lamps(), y: lamps(), c: lamps(), q: lamps(), bend: lamps(), deep: lamps(), arm: lamps(), lift: lamps(),
     d: row(), w: row(), wide: row(), at: row(), red: row(), green: row(), kind: row(), m: line(), g: line(),
     half: new Int32Array(2 * NEAR + 2), over: new Int32Array(2 * NEAR + 2), share: new Int32Array(WIDEST + 1), pale: new Int32Array(WIDEST + 1),
-    rim: new Int32Array(256), dome: new Int32Array(257), tone: new Uint8Array(2048), gate: new Uint8Array(BANDS * 128), gauge: new Int32Array(BANDS), band: new Int32Array(WIDEST + 1), shut: -1,
+    rim: new Int32Array(256), dome: new Int32Array(257), tone: new Uint8Array(2048), gate: new Uint8Array(BANDS * 128), gauge: new Int32Array(BANDS), band: new Int32Array(WIDEST + 1), shut: -1, bare: 0,
   };
   for (let i = 0; i < 2 * NEAR + 2; i++) { // twice over: near the lamp in small steps, and far from it in steps sixteen times as long
     const far = i > NEAR, r = root((far ? i - NEAR - 1 : i) * 65536) * (far ? 4 : 1); // 4096 to as far as the lamp
@@ -165,6 +165,11 @@ export function draw(display, params) {
       gate[i] = max(blur, (i + 32) & 64 ? (g * keep) >> 8 : g); // the second and the fourth thread go out
     }
     s.shut = k2 * 1024 + blur;
+  }
+  const bare = max(0, k0 - 2048) >> 3; // the farther in front, the more of the light goes to the rim, 256 to all
+  if (bare !== s.bare) {
+    for (let i = 0; i < 256; i++) rim[i] = (min(256, i * 16) * (90 - ((bare * EMPTY) >> 8) + (((420 + ((bare * RIM) >> 8)) * fade(max(0, i - 8) * 128)) >> 16))) >> 8;
+    s.bare = bare;
   }
   const size = 4096 - ((mag(k0 - 2048) * DRAW) >> 11); // off the middle of K1 the lamps draw in to the middle of the panel
   for (let l = 0; l < N; l++) {

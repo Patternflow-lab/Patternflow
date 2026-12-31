@@ -42,7 +42,7 @@ constexpr int32_t BEAT = 1900, LAG = 3400, LEAN = 11600, STEEP = 1870;  // how f
 constexpr int32_t KNOCK = 175, SHOVE = 1000, SPRING = 66, REST = 5;  // how long a tap pushes the lens, 1024 to a second, how hard, LEDs a second in one second, how hard it is pulled back and how soon it is at rest
 constexpr int32_t PLACE[2] = {8, 48}, DEPTH = 5, DRIFT = 14, TURN = 9000, WANDER[2] = {300, 220};  // how far from the left a lamp hangs, LEDs, from and over how many, how far before or behind the middle depth, how far it drifts, how far it turns in the plane of the panel to either side, 65536 to all round, and how fast, at least and how much more at most, 16384 to there and back in a second
 constexpr int32_t BOW[2] = {120, 260}, ROUND[4] = {18, 30, 22, 26}, ARM = 56;  // how far a lamp is bent with K4 down, 131072 to one LED round, how large round it is with K4 up, LEDs, and how far from where it hangs it is held while it bends, LEDs. That runs in to nothing on the way up
-constexpr int32_t FAR = 44, WIDE[4] = {140, 1210, -280, 490}, SOFT = 2600, GLOW = 160, SLIP = 26, DRAW = 1900;  // how far K1 sets the lens to either side, LEDs, how fast a lamp widens out of focus, 4096 to an LED for each LED: with K2 down, what each quarter of the way adds and adds again, and what each in the upper half adds again, and up there how much wider a lamp is where it is sharp, 256 to an LED to each side, and how much more light comes in, 256 to as much again, and at last how far in front of its place a pinhole is set, LEDs. That runs in to nothing by the middle of K2, and how far K1 draws the lamps in at either end, 4096 to all the way
+constexpr int32_t FAR = 44, WIDE[4] = {140, 1210, -280, 490}, SOFT = 2600, GLOW = 160, SLIP = 26, DRAW = 1900, EMPTY = 84, RIM = 480;  // how far K1 sets the lens to either side, LEDs, how fast a lamp widens out of focus, 4096 to an LED for each LED: with K2 down, what each quarter of the way adds and adds again, and what each in the upper half adds again, and up there how much wider a lamp is where it is sharp, 256 to an LED to each side, and how much more light comes in, 256 to as much again, and at last how far in front of its place a pinhole is set, LEDs. That runs in to nothing by the middle of K2, and how far K1 draws the lamps in at either end, 4096 to all the way, and with K1 up how much of the light inside a lamp in front goes out and how much its rim gains
 constexpr int32_t NEAR = 1024, BROAD = 1280, WIDEST = 856;  // how many steps the tables for a lamp's round have, how wide a lamp is at least, 256 to an LED, for its light to run straight over four LEDs, and where it is too pale to see, 16 to an LED
 constexpr int32_t THIN = 192, LIGHT = 1500, MOST = 1280, TOE = 290, SIDE = 380, TURNS = 2, TINGE = 6;  // how wide a lamp is where it is sharp, 256 to an LED to each side, how bright it is two LEDs wide, the brightest and what is taken off so that the palest go dark, 1024 to one, and how far out of focus it has all its colour, 256 to an LED, and how much further when it is wider where it is sharp, 16 to as much, and how much of that the slats add, 1 to a sixteenth of an LED with K3 up
 constexpr int32_t SLATS = 5, SHUT = 176, LIFT = 3000, EVEN = 1700, PART = 64, CLOSE = 2, CALM = 160, FEW = 240;  // how many threads a lamp falls into, how much of the way between them is dark with K3 up, 256 to all, how much brighter that makes them, 256 to as bright again, and how bright any of them gets then, how far that throws the two rims of a lamp apart where it is sharp, 1 to half an LED to each side, how much less it widens out of focus, 4 to all, and how long it takes the threads to blur when K4 swings them past, and to come back, 1024 to a second, and how far K3 is on its way when the second and the fourth thread have gone out, 256 to all
@@ -58,7 +58,7 @@ static uint8_t kind_[2 * N * NX];
 static int16_t half_[2 * NEAR + 2], over_[2 * NEAR + 2], share_[WIDEST + 1], pale_[WIDEST + 1], rim_[256], dome_[257];
 static uint8_t tone_[2048], gate_[BANDS * 128];
 static uint32_t seed_;
-static int32_t k_[4], on_, part_, shut_;
+static int32_t k_[4], on_, part_, shut_, bare_;
 static int32_t beat_, tap_, way_, off_, push_, swing_, curl_;  // how far the lamps are on their way there and back, 16777216 to all of it, how long a tap still pushes the lens, which way, how far the lens is from where K1 set it, 65536 to an LED, and how fast that goes, and how fast K4 swings the lamps and how far they have bent after it
 
 static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -95,7 +95,7 @@ static int32_t reach(int32_t i, int32_t v) {  // where each knob is on its way, 
 void setup() {
   seed_ = esp_random();
   k_[0] = k_[1] = 32768, k_[2] = k_[3] = 0;
-  on_ = part_ = tap_ = off_ = push_ = swing_ = curl_ = 0, way_ = 1, shut_ = -1;
+  on_ = part_ = tap_ = off_ = push_ = swing_ = curl_ = 0, way_ = 1, bare_ = 0, shut_ = -1;
   for (int32_t i = 0; i < 2 * NEAR + 2; i++) {  // twice over: near the lamp in small steps, and far from it in steps sixteen times as long
     const int32_t far = i > NEAR, r = root((far ? i - NEAR - 1 : i) * 65536) * (far ? 4 : 1);  // 4096 to as far as the lamp
     half_[i] = (int16_t)(16777216 / (4096 + r)), over_[i] = (int16_t)(16777216 / most(r, 820));  // one over one and that, and one over that
@@ -189,6 +189,11 @@ void draw() {
       gate_[i] = most(blur, (i + 32) & 64 ? (g * keep) >> 8 : g);  // the second and the fourth thread go out
     }
     shut_ = k2 * 1024 + blur;
+  }
+  const int32_t bare = most(0, k0 - 2048) >> 3;  // the farther in front, the more of the light goes to the rim, 256 to all
+  if (bare != bare_) {
+    for (int32_t i = 0; i < 256; i++) rim_[i] = (least(256, i * 16) * (90 - ((bare * EMPTY) >> 8) + (((420 + ((bare * RIM) >> 8)) * fade(most(0, i - 8) * 128)) >> 16))) >> 8;
+    bare_ = bare;
   }
   const int32_t size = 4096 - ((mag(k0 - 2048) * DRAW) >> 11);  // off the middle of K1 the lamps draw in to the middle of the panel
   for (int32_t l = 0; l < N; l++) {
