@@ -17,7 +17,8 @@
 // they cross in is worked out the first time an LED of it comes up, with one
 // or two square roots, and kept for the frame. An LED then asks how far it is
 // from the cut and from the sides, and only one that lies on a side asks the
-// next piece too. About once a second all pairs have turned, and what the
+// next piece too. From one LED to the next in a pair both only go up by so
+// much, so nothing is multiplied there. About once in three seconds all pairs have turned, and what the
 // pieces are made of is written over into the new order.
 #include "src/core_encoders.h"
 #include "src/core_canvas.h"
@@ -27,7 +28,7 @@
 
 namespace Superplastic {
 const char* NAME = "Superplastic";
-const char* const KNOB_LABELS[4] = {"Hold", "Share", "Slant", "Pare"};
+const char* const KNOB_LABELS[4] = {"Hold", "Slab", "Slant", "Pare"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
@@ -37,10 +38,10 @@ constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, 0.06f}, TOP_[4] = {1.0f, 4.0f, 1.0
 constexpr int32_t GLIDE[4] = {64, 41, 41, 41};  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, a little longer for K1, 1024 to a second
 constexpr int32_t N = 40, DEEP = 24, MOST = 150;  // how many strips either side of the still spot, how many sharings back and ahead they are worked out from, and how many pairs there is room for in a frame
 constexpr int32_t STILL[2][2] = {{27, 50}, {46, 84}}, PULL[2] = {1670, 3740};  // the spot that stands still with K3 down and with K3 up, and the way out from it, 4096 to one
-constexpr int32_t SIZE[2] = {40, 30}, GROW[2] = {2700, 5600};  // how long along the pull and across it the piece on the still spot is when its turn begins, LEDs, with the knobs at the opening. And what K2 down and K2 up make of that, 4096 to the same
-constexpr int32_t HELD[2] = {1300000, 1350000};  // how much sooner K1 down has a pair turn, and how much later K1 up, 1048576 to twice as long
+constexpr int32_t SIZE[2] = {40, 30}, GROW[2] = {3000, 6600};  // how long along the pull and across it the piece on the still spot is when its turn begins, LEDs, with the knobs at the opening. And what K2 down and K2 up make of that, 4096 to the same
+constexpr int32_t HELD[2] = {950000, 1250000};  // how much sooner K1 down has a pair turn, and how much later K1 up, 1048576 to twice as long
 constexpr int32_t EVEN[3] = {2048, 600, 1160};  // what the larger of a pair gets with K2 down, and what K2 adds half way up and all the way, 4096 to all of it
-constexpr int32_t RATE[2] = {340, 180}, TUG = 1300, EASE[4] = {1500, 1400, 1000, 1200};  // how fast the sheet is drawn, 1048576 to twice as long, in a 1024th of a second: always, and in the middle of a turning besides. And by a tap. How much slower with K1 down, with K1 up, with K3 up and with K4 up, 4096 to standing still. While K1 turns the sheet goes on at half of that, or it would undo what the hand does
+constexpr int32_t RATE[2] = {340, 180}, TUG = 900, EASE[4] = {1500, 1400, 1000, 1200};  // how fast the sheet is drawn, 1048576 to twice as long, in a 1024th of a second: always, and in the middle of a turning besides. And by a tap. How much slower with K1 down, with K1 up, with K3 up and with K4 up, 4096 to standing still.
 constexpr int32_t TURNS = 2700;  // how much of the time between two turnings a turning takes, 4096 to all of it
 constexpr int32_t LEAN = 1360, WIDER = 5200, SPIN = 420;  // how far K3 leans, half a turn being 4096, how much it makes up for how thin that leaves them, and how far it turns the way out as well
 constexpr int32_t SLOPE[2] = {3277, 2458};  // which way a piece gets brighter
@@ -58,11 +59,11 @@ struct Pair {  // two pieces side by side in a strip along the pull. 64 to an LE
   int16_t from[2], ink[2], flare[2];  // how bright it is at the least, in which colour, and how bright the cut burns on it
 };
 
-float holdK = 0.0f, shareK = 2.0f, slantK = 0.0f, pareK = 0.06f;  // where the Lab opens them
+float holdK = 0.0f, slabK = 2.0f, slantK = 0.0f, pareK = 0.06f;  // where the Lab opens them
 
 static uint32_t tone_[512], seed_;
 static int32_t k_[4], on_, part_, rest_, tug_, push_;
-static int32_t level_, e_, ease_, tau_, hold_, more_, long_[2], f_, c0_, l_, xc_, yc_, sn_, cs_, ox_, oy_, x_, y_, grow_, wait_, thin_, n_;
+static int32_t level_, e_, ease_, tau_, hold_, more_, long_[2], f_, c0_, l_, xc_, yc_, sn_, cs_, ox_, oy_, x_, y_, grow_, pull_, thin_, n_;
 static int8_t nu_[2 * N], nv_[2 * N];
 static uint8_t way_[2 * N], had_[2 * N * (N + 2)];
 static int32_t u_[2 * N + 1], v_[2 * N + 1], pow_[2 * DEEP + 1];
@@ -150,8 +151,11 @@ static void strips() {  // which strips are how often the larger half of a pair,
   share();
 }
 
+static int32_t sooner(int32_t o) { return (o * (8192 - ((o * (5734 - ((1638 * o) >> 12))) >> 12))) >> 12; }  // from 0 to 4096, twice as quick at first, so that the first step of a knob shows
+
 static void tune() {
-  const int32_t a = k_[0] >> 4, b = k_[1] >> 5, c = k_[2] >> 4, o = most(0, ((k_[3] >> 4) - 246) * 4096 / 3850), d = (o * (6144 - (o >> 1))) >> 12;  // 4096 to one, and b 8192. K4 opens quicker at first
+  const int32_t hold = hold_, l = l_;
+  const int32_t a = k_[0] >> 4, b = k_[1] >> 5, c = sooner(k_[2] >> 4), d = sooner(most(0, ((k_[3] >> 4) - 246) * 4096 / 3850));  // 4096 to one, and b 8192
   hold_ = (HELD[a < 0 ? 0 : 1] >> 12) * a, ease_ = ((4096 - ((EASE[a < 0 ? 0 : 1] * mag(a)) >> 12)) * (4096 - ((EASE[2] * c + EASE[3] * d) >> 12))) >> 12;
   const int32_t more = EVEN[0] + (b < 4096 ? (EVEN[1] * b) >> 12 : EVEN[1] + (((EVEN[2] - EVEN[1]) * (b - 4096)) >> 12));
   if (more != more_ || !on_) {
@@ -167,6 +171,7 @@ static void tune() {
   const int32_t w = 2048 - ((LEAN * c) >> 12);
   sn_ = sine(w), cs_ = sine(w + 2048 > 4096 ? 0 : w + 2048), thin_ = d;
   const int32_t z = (SPIN * c) >> 12, p = sine(2048 - z), q = sine(z);
+  if (on_) pull_ = hold_ - hold, e_ += pull_ + (int32_t)((int64_t)((e_ - hold) >> 4) * (l_ - l) / l) * 16;  // K1 pulls the sheet itself, and neither K1 nor K2 makes a pair turn sooner or back
   ox_ = (PULL[0] * p - PULL[1] * q) >> 12, oy_ = (PULL[1] * p + PULL[0] * q) >> 12;
   x_ = STILL[0][0] * 4096 + (STILL[1][0] - STILL[0][0]) * c, y_ = STILL[0][1] * 4096 + (STILL[1][1] - STILL[0][1]) * c;
   grow_ = b < 4096 ? GROW[0] + (((4096 - GROW[0]) * b) >> 12) : 4096 + (((GROW[1] - 4096) * (b - 4096)) >> 12);
@@ -186,24 +191,11 @@ static void ahead() {  // the pairs have all turned: two across have become two 
   kind_ = next_, next_ = o;
 }
 
-static void back() {  // and the other way, when K1 lets them turn later
-  level_--;
-  strips();
-  e_ += l_ * 16;
-  const int32_t a = coin(level_, 2), c = c0_;
-  for (int32_t i = -N; i < N; i++) for (int32_t j = -N; j < N; j++) {
-    const int32_t p = 2 * i + (((j + c) & 1) ^ way_[i + N]) - a;
-    next_[at(i, j)] = p >= -N && p < N ? kind_[at(p, (j + c) >> 1)] : fresh(i, j);
-  }
-  uint8_t* const o = kind_;
-  kind_ = next_, next_ = o;
-}
-
 void setup() {
   if (!kind_) kind_ = (uint8_t*)PFMem::alloc(4 * N * N);
   if (!next_) next_ = (uint8_t*)PFMem::alloc(4 * N * N);
   seed_ = esp_random();
-  on_ = part_ = tug_ = push_ = e_ = tau_ = hold_ = c0_ = xc_ = yc_ = cs_ = ox_ = oy_ = x_ = y_ = wait_ = thin_ = n_ = 0, rest_ = 999;
+  on_ = part_ = tug_ = push_ = e_ = tau_ = hold_ = c0_ = xc_ = yc_ = cs_ = ox_ = oy_ = x_ = y_ = pull_ = thin_ = n_ = 0, rest_ = 999;
   level_ = 64, ease_ = 4096, more_ = f_ = 2048, long_[0] = long_[1] = l_ = 65536, sn_ = grow_ = 4096;
   for (int32_t i = 0; i < 4; i++) k_[i] = 0;
   for (int32_t o = 0; o < 2; o++) for (int32_t v = 0, a = 0; v < 256; v++) {
@@ -226,28 +218,24 @@ void setup() {
 
 void update(float dt, const InputFrame& input) {
   if (!kind_ || !next_) return;
-  float* const knob[4] = {&holdK, &shareK, &slantK, &pareK};
+  float* const knob[4] = {&holdK, &slabK, &slantK, &pareK};
   part_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000) * 16;
   const int32_t t = part_ / 15625;  // 1024 to a second, however long the frames are
   part_ -= t * 15625, rest_ = least(999, rest_ + t);
-  bool moved = !on_, turned = false;
+  bool moved = !on_;
   for (int32_t i = 0; i < 4; i++) {
     PFParams::apply(input, i, knob[i], LOW_[i], TOP_[i], (TOP_[i] - LOW_[i]) / 48.0f);
     const int32_t to = PFMath::ifloor((*knob[i] < LOW_[i] ? LOW_[i] : *knob[i] > TOP_[i] ? TOP_[i] : *knob[i]) * 65536.0f + 0.5f), d = to - k_[i];
-    if (d) k_[i] = !on_ || mag(d) < 128 ? to : k_[i] + d * t / (t + GLIDE[i]), moved = true, turned = turned || i == 0;  // as the knobs stand when it starts
+    if (d) k_[i] = !on_ || mag(d) < 128 ? to : k_[i] + d * t / (t + GLIDE[i]), moved = true;  // as the knobs stand when it starts
   }
+  pull_ = 0;
   if (moved) tune();
   if (!on_) e_ = hold_ + l_ * 4;
   on_ = 1;
   if (input.btnPressed[2] && rest_ > 700) rest_ = 0, tug_ = TUG * 16;
-  push_ += (tug_ - push_) * t / (t + 60), tug_ -= tug_ * t / (t + 260);  // a tap takes hold in a few frames and is gone in half a second
-  wait_ += turned ? (4096 - wait_) * t / (t + 20) : -(wait_ * t / (t + 150));
-  e_ += (((RATE[0] + ((RATE[1] * ((tau_ * (4096 - tau_)) >> 10)) >> 12) + (push_ >> 4)) * ease_) >> 12) * ((4096 - (wait_ >> 1)) * t >> 4) >> 8;  // the sheet gives most while the pairs are turning
-  for (int32_t g = 0; g < 9; g++) {
-    if (e_ - hold_ >= l_ * 16) ahead();
-    else if (e_ < hold_) back();
-    else break;
-  }
+  push_ += (tug_ - push_) * t / (t + 60), tug_ -= tug_ * t / (t + 420);  // a tap takes hold in a few frames and is gone in half a second
+  e_ += most(0, (((RATE[0] + ((RATE[1] * ((tau_ * (4096 - tau_)) >> 10)) >> 12) + (push_ >> 4)) * ease_) >> 12) * t - most(0, pull_));  // the sheet gives most while the pairs are turning, and what the hand pulls it need not do itself
+  for (int32_t g = 0; g < 9 && e_ - hold_ >= l_ * 16; g++) ahead();
   tau_ = clip(((e_ - hold_) >> 4) * 4096 / l_, 0, 4096);
 }
 

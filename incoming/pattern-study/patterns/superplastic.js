@@ -7,9 +7,10 @@
 //          sides and out at the two ends. The pieces the sheet is made of are
 //          drawn long and lit up as they are, two of them always side by
 //          side. When a pair has had enough, the cut between them swings round
-//          a quarter turn, the two that lay one on the other stand next to
-//          each other, and they are as short as they were. No piece is ever
-//          cut or grows or shrinks. They only change places.
+//          a quarter turn. It burns white while it swings and lights both of
+//          them. Then the two that lay one on the other stand next to each
+//          other, as short as they were. No piece is ever cut or grows or
+//          shrinks. They only change places.
 //          (Superplastic flow, the way some fine-grained metals can be drawn to ten times
 //          their length: the grains change neighbours and do not stretch. Ashby
 //          and Verrall drew it in 1973 with four grains. From memory)
@@ -20,12 +21,12 @@
 // Round:   802
 // ===============================
 // @matrix 64x128
-// @knobs Hold=-1..1, Share=0..4, Slant=0..1, Pare=0.06..1
+// @knobs Hold=-1..1, Slab=0..4, Slant=0..1, Pare=0.06..1
 // Buttons: K3 tap gives the sheet one hard pull
 //
-// Knob 1: Hold. How long a pair holds out before it turns. Down here it turns early and the pieces lie across the pull as slats, half way they are short and stout, up there they are drawn out along it into long bands
-// Knob 2: Share. How unevenly a pair shares what it has. Down here every piece is the same size, up there a few great slabs stand between slivers
-// Knob 3: Slant. How far the line everything comes in along leans over to the one it goes out along. Down here they are square to each other, up there every piece is a sharp shard
+// Knob 1: Hold. How long a pair holds out before it turns. The knob pulls the sheet itself. Down here the pieces lie across the pull as slats, half way they are short and stout, up there they are drawn out along it into long bands
+// Knob 2: Slab. How great the larger of a pair is. Down here all pieces are alike and small, up there a few great slabs stand between slivers
+// Knob 3: Slant. How far the line everything comes in along leans over to the one it goes out along. The whole sheet swings round a little with it. Down here the pieces are square, up there every one is a sharp shard
 // Knob 4: Pare. How much is pared off all round. Down here the pieces touch and fill the panel, up there each is one bright stroke in the dark
 //
 const W = 64, H = 128;
@@ -38,10 +39,10 @@ const LOW = [-1, 0, 0, 0.06], TOP = [1, 4, 1, 1]; // where the four knobs end
 const GLIDE = [64, 41, 41, 41]; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, a little longer for K1, 1024 to a second
 const N = 40, DEEP = 24, MOST = 150; // how many strips either side of the still spot, how many sharings back and ahead they are worked out from, and how many pairs there is room for in a frame
 const STILL = [[27, 50], [46, 84]], PULL = [1670, 3740]; // the spot that stands still with K3 down and with K3 up, and the way out from it, 4096 to one
-const SIZE = [40, 30], GROW = [2700, 5600]; // how long along the pull and across it the piece on the still spot is when its turn begins, LEDs, with the knobs at the opening. And what K2 down and K2 up make of that, 4096 to the same
-const HELD = [1300000, 1350000]; // how much sooner K1 down has a pair turn, and how much later K1 up, 1048576 to twice as long
+const SIZE = [40, 30], GROW = [3000, 6600]; // how long along the pull and across it the piece on the still spot is when its turn begins, LEDs, with the knobs at the opening. And what K2 down and K2 up make of that, 4096 to the same
+const HELD = [950000, 1250000]; // how much sooner K1 down has a pair turn, and how much later K1 up, 1048576 to twice as long
 const EVEN = [2048, 600, 1160]; // what the larger of a pair gets with K2 down, and what K2 adds half way up and all the way, 4096 to all of it
-const RATE = [340, 180], TUG = 1300, EASE = [1500, 1400, 1000, 1200]; // how fast the sheet is drawn, 1048576 to twice as long, in a 1024th of a second: always, and in the middle of a turning besides. And by a tap. How much slower with K1 down, with K1 up, with K3 up and with K4 up, 4096 to standing still. While K1 turns the sheet goes on at half of that, or it would undo what the hand does
+const RATE = [340, 180], TUG = 900, EASE = [1500, 1400, 1000, 1200]; // how fast the sheet is drawn, 1048576 to twice as long, in a 1024th of a second: always, and in the middle of a turning besides. And by a tap. How much slower with K1 down, with K1 up, with K3 up and with K4 up, 4096 to standing still.
 const TURNS = 2700; // how much of the time between two turnings a turning takes, 4096 to all of it
 const LEAN = 1360, WIDER = 5200, SPIN = 420; // how far K3 leans, half a turn being 4096, how much it makes up for how thin that leaves them, and how far it turns the way out as well
 const SLOPE = [3277, 2458]; // which way a piece gets brighter
@@ -56,7 +57,7 @@ const INK = [ // how a piece heats up, 255 to all it has
 export function setup(params) {
   const s = params.st = {
     k: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, rest: 999, tug: 0, push: 0,
-    level: 64, e: 0, ease: 4096, tau: 0, hold: 0, more: 2048, gain: 4096, long: [65536, 65536], f: 2048, c0: 0, l: 65536, xc: 0, yc: 0, sn: 4096, cs: 0, ox: 0, oy: 0, x: 0, y: 0, grow: 4096, wait: 0, thin: 0,
+    level: 64, e: 0, ease: 4096, tau: 0, hold: 0, more: 2048, gain: 4096, long: [65536, 65536], f: 2048, c0: 0, l: 65536, xc: 0, yc: 0, sn: 4096, cs: 0, ox: 0, oy: 0, x: 0, y: 0, grow: 4096, pull: 0, thin: 0,
     nu: new Int8Array(2 * N), nv: new Int8Array(2 * N), way: new Uint8Array(2 * N), u: new Int32Array(2 * N + 1), v: new Int32Array(2 * N + 1), pow: new Int32Array(2 * DEEP + 1),
     kind: new Uint8Array(4 * N * N), next: new Uint8Array(4 * N * N), tone: new Uint32Array(512), twice: new Int32Array(257), glow: new Int32Array(256), pair: [], had: new Int32Array(2 * N * (N + 2)), n: 0,
   };
@@ -132,8 +133,11 @@ function share(s) { // where in its strips the still spot lies, 65536 to all of 
   s.xc = x, s.yc = y;
 }
 
+const sooner = (o) => (o * (8192 - ((o * (5734 - ((1638 * o) >> 12))) >> 12))) >> 12; // from 0 to 4096, twice as quick at first, so that the first step of a knob shows
+
 function tune(s) {
-  const a = s.k[0] >> 4, b = s.k[1] >> 5, c = s.k[2] >> 4, o = max(0, div(((s.k[3] >> 4) - 246) * 4096, 3850)), d = (o * (6144 - (o >> 1))) >> 12; // 4096 to one, and b 8192. K4 opens quicker at first
+  const hold = s.hold, l = s.l;
+  const a = s.k[0] >> 4, b = s.k[1] >> 5, c = sooner(s.k[2] >> 4), d = sooner(max(0, div(((s.k[3] >> 4) - 246) * 4096, 3850))); // 4096 to one, and b 8192
   s.hold = (HELD[a < 0 ? 0 : 1] >> 12) * a, s.ease = ((4096 - ((EASE[a < 0 ? 0 : 1] * mag(a)) >> 12)) * (4096 - ((EASE[2] * c + EASE[3] * d) >> 12))) >> 12;
   const more = EVEN[0] + (b < 4096 ? (EVEN[1] * b) >> 12 : EVEN[1] + (((EVEN[2] - EVEN[1]) * (b - 4096)) >> 12));
   if (more !== s.more || !s.on) {
@@ -146,6 +150,7 @@ function tune(s) {
   const w = 2048 - ((LEAN * c) >> 12);
   s.sn = sine(w), s.cs = sine(w + 2048 > 4096 ? 0 : w + 2048), s.thin = d;
   const z = (SPIN * c) >> 12, p = sine(2048 - z), q = sine(z);
+  if (s.on) s.pull = s.hold - hold, s.e += s.pull + div(((s.e - hold) >> 4) * (s.l - l), l) * 16; // K1 pulls the sheet itself, and neither K1 nor K2 makes a pair turn sooner or back
   s.ox = (PULL[0] * p - PULL[1] * q) >> 12, s.oy = (PULL[1] * p + PULL[0] * q) >> 12;
   s.x = STILL[0][0] * 4096 + (STILL[1][0] - STILL[0][0]) * c, s.y = STILL[0][1] * 4096 + (STILL[1][1] - STILL[0][1]) * c;
   s.grow = b < 4096 ? GROW[0] + (((4096 - GROW[0]) * b) >> 12) : 4096 + (((GROW[1] - 4096) * (b - 4096)) >> 12);
@@ -163,41 +168,24 @@ function ahead(s) { // the pairs have all turned: two across have become two alo
   s.kind = n, s.next = o;
 }
 
-function back(s) { // and the other way, when K1 lets them turn later
-  const o = s.kind, n = s.next;
-  s.level--;
-  strips(s);
-  s.e += s.l << 4;
-  const a = coin(s, s.level, 2), c = s.c0;
-  for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
-    const p = 2 * i + (((j + c) & 1) ^ s.way[i + N]) - a;
-    n[at(i, j)] = p >= -N && p < N ? o[at(p, (j + c) >> 1)] : fresh(s, i, j);
-  }
-  s.kind = n, s.next = o;
-}
-
 export function update(dt, input, params) {
   const s = params.st, v = (input && input.knobValues) || [];
   s.part += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000) * 16;
   const t = div(s.part, 15625); // 1024 to a second, however long the frames are
   s.part -= t * 15625, s.rest = min(999, s.rest + t);
-  let moved = !s.on, turned = false;
+  let moved = !s.on;
   for (let i = 0; i < 4; i++) {
     const to = Math.floor(clip(v[i] ?? [0, 2, 0, 0.06][i], LOW[i], TOP[i]) * 65536 + 0.5), d = to - s.k[i];
-    if (d) s.k[i] = !s.on || mag(d) < 128 ? to : s.k[i] + div(d * t, t + GLIDE[i]), moved = true, turned = turned || i === 0; // as the knobs stand when it starts
+    if (d) s.k[i] = !s.on || mag(d) < 128 ? to : s.k[i] + div(d * t, t + GLIDE[i]), moved = true; // as the knobs stand when it starts
   }
+  s.pull = 0;
   if (moved) tune(s);
   if (!s.on) s.e = s.hold + (s.l << 2);
   s.on = 1;
   if (input && input.btnPressed && input.btnPressed[2] && s.rest > 700) s.rest = 0, s.tug = TUG * 16;
-  s.push += div((s.tug - s.push) * t, t + 60), s.tug -= div(s.tug * t, t + 260); // a tap takes hold in a few frames and is gone in half a second
-  s.wait += turned ? div((4096 - s.wait) * t, t + 20) : -div(s.wait * t, t + 150);
-  s.e += (((RATE[0] + ((RATE[1] * ((s.tau * (4096 - s.tau)) >> 10)) >> 12) + (s.push >> 4)) * s.ease) >> 12) * ((4096 - (s.wait >> 1)) * t >> 4) >> 8; // the sheet gives most while the pairs are turning
-  for (let g = 0; g < 9; g++) {
-    if (s.e - s.hold >= s.l << 4) ahead(s);
-    else if (s.e < s.hold) back(s);
-    else break;
-  }
+  s.push += div((s.tug - s.push) * t, t + 60), s.tug -= div(s.tug * t, t + 420); // a tap takes hold in a few frames and is gone in half a second
+  s.e += max(0, (((RATE[0] + ((RATE[1] * ((s.tau * (4096 - s.tau)) >> 10)) >> 12) + (s.push >> 4)) * s.ease) >> 12) * t - max(0, s.pull)); // the sheet gives most while the pairs are turning, and what the hand pulls it need not do itself
+  for (let g = 0; g < 9 && s.e - s.hold >= s.l << 4; g++) ahead(s);
   s.tau = clip(div(((s.e - s.hold) >> 4) * 4096, s.l), 0, 4096);
 }
 
