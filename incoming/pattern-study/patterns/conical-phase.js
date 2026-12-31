@@ -1,0 +1,125 @@
+// ===== Patternflow pattern =====
+// Title:   Conical Phase
+// Family:  conical-phase
+// Idea:    TODO
+// Author:  patternflow-lab
+// Date:    2026-12-31
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: original, pattern round 805, sheet 807
+// Round:   807
+// ===============================
+// @matrix 64x128
+// @knobs Field=-1..1, Tube=0..4, Turn=0..1, Far=-1..1
+// Buttons: K3 tap flicks the magnet that is not driven
+//
+const W = 64, H = 128;
+const { max, min } = Math;
+const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
+const mag = (v) => (v < 0 ? -v : v);
+const div = (a, b) => Math.trunc(a / b);
+const wide = (a, b, k) => Math.floor((a * b) / 2 ** k); // a product too large for 32 bits, and down again
+const mix = (h, v) => { h = Math.imul(h ^ v, 2654435761), h ^= h >>> 15, h = Math.imul(h, 1274126177); return (h ^ (h >>> 13)) >>> 0; };
+const LOW = [-1, 0, 0, -1], TOP = [1, 4, 1, 1]; // where the four knobs end
+const GLIDE = 41; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
+const STEP = 8; // 1024 to a second
+const NEXT = [3242174893, 2447445414], LOCK = [193798680, 129534955]; // how much further round every mirror leans than the one on its left and the one above it, 4294967296 to a turn, and how much K3 adds. That is four fifths and three fifths of a turn with K3 up
+const WALK = 4272000; // how much further round they all go in a step
+const LEAN = 36864; // how far a mirror leans where there is no field, 65536 from one lamp to the next of its kind
+const TILT = [9227469, 314573, 1835]; // how far the field leans the whole sheet, in the middle, by an LED, and by an LED times an LED
+const HOLD = [2950, 2870]; // how strong the field is in the middle, 4096 to what closes the cones, and how much K1 adds
+const PULL = [26214, 275]; // how much stronger it is by an LED and by an LED times an LED, 4194304 to what closes the cones
+const NEAR = [13189, 10035]; // K4 has the lamps up to 1.9 times as far off, or 0.42 times
+const AIM = 10240; // what stays where it is when they come nearer
+const DRIVE = [18931, -1262], TIE = [11359, 6310], DRAG = 253; // what turns the two magnets, how hard they turn each other, and how much of it is lost, 65536 to all
+const FLICK = [22000000, 24]; // how quickly a tap spins the one that is not driven, and how much of that it loses in every step, 1024 to all
+// the two lamps, 65536 from one to the next of its kind: where each hangs, how broad it is and how far its light falls off with K2 down, in the middle and up
+const LAMP = [[18022, 0, 3300, 2458, 12288, 14746, 2458], [-13517, 0, 2300, 1229, 8602, 12288, 2458]];
+const INK = [[[0, 3, 4, 8], [90, 66, 80, 92], [170, 150, 180, 200], [256, 255, 255, 255]], [[0, 3, 4, 8], [90, 6, 18, 84], [200, 16, 60, 255], [256, 16, 60, 255]]];
+
+export function setup(params) {
+  const s = params.st = {
+    k: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, left: 0, rest: 999,
+    a: new Int32Array(2), v: new Int32Array(2), spin: 0, walk: 0,
+    cos: new Int16Array(1024), lean: new Int16Array(1025), tone: new Uint32Array(2048),
+  };
+  for (let i = 0; i < 1024; i++) s.cos[i] = sine(i * 64 + 16384);
+  for (let i = 0; i <= 1024; i++) s.lean[i] = root(268435456 - i * i * 256);
+  for (let i = 0; i < 2; i++) s.a[i] = deal(s, 65536) * 65536;
+  for (let i = 1500 + deal(s, 1000); i > 0; i--) step(s);
+}
+
+const deal = (s, n) => { s.seed = mix(s.seed, 5); return Math.floor((((s.seed >>> 8) & 65535) * n) / 65536); };
+function root(v) { let r = 0; for (let b = 32768; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b; return r; }
+function sine(t) { // 65536 to a turn, 16384 to one
+  let x = t & 16383;
+  if (t & 16384) x = 16384 - x;
+  const q = (x * x) >> 14, r = (x * (25733 - ((q * (10538 - ((q * 1189) >> 14))) >> 14))) >> 14;
+  return t & 32768 ? -r : r;
+}
+
+function tune(s) { // the light of the two lamps, by how far a mirror leans
+  const q = s.k[1] >> 5, i = q < 4096 ? 1 : 3, t = q < 4096 ? q : q - 4096;
+  const [one, two] = LAMP.map((l) => [l[0], l[i] + (((l[i + 2] - l[i]) * t) >> 12), l[i + 1] + (((l[i + 3] - l[i + 1]) * t) >> 12)]);
+  for (let n = 0; n < 2048; n++) {
+    let best = 0, ink = INK[0];
+    for (const [at, core, soft] of [one, two]) {
+      const d = mag(((n * 32 - at) << 16) >> 16), v = clip(256 - div((d - core) * 256, soft), 0, 256);
+      if (v > best) best = v, ink = at === one[0] ? INK[0] : INK[1];
+    }
+    let j = 0;
+    while (j < 2 && best > ink[j + 1][0]) j++;
+    const c = ink[j], e = ink[j + 1];
+    let all = 0;
+    for (let z = 1; z < 4; z++) all |= (c[z] + div((e[z] - c[z]) * (best - c[0]), e[0] - c[0])) << (8 * z - 8);
+    s.tone[n] = all;
+  }
+}
+
+function step(s) { // two magnets that turn in each other's field, one of them driven
+  const { a, v } = s, p = sine(((a[0] + a[1]) >> 16) & 65535), m = sine(((a[0] - a[1]) >> 16) & 65535);
+  v[0] += DRIVE[0] - ((TIE[0] * p) >> 14) - ((TIE[1] * m) >> 14) - wide(v[0], DRAG, 16);
+  v[1] += DRIVE[1] - ((TIE[0] * p) >> 14) + ((TIE[1] * m) >> 14) - wide(v[1], DRAG, 16);
+  a[0] = (a[0] + v[0]) | 0, a[1] = (a[1] + v[1] + s.spin) | 0;
+  s.spin -= wide(s.spin, FLICK[1], 10), s.walk = (s.walk + WALK) | 0;
+}
+
+export function update(dt, input, params) {
+  const s = params.st, v = (input && input.knobValues) || [];
+  s.part += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000) * 16;
+  const t = div(s.part, 15625);
+  s.part -= t * 15625, s.rest = min(999, s.rest + t);
+  let moved = !s.on;
+  for (let i = 0; i < 4; i++) {
+    const to = Math.floor(clip(v[i] ?? [0, 2, 0, 0.06][i], LOW[i], TOP[i]) * 65536 + 0.5), d = to - s.k[i];
+    if (d) s.k[i] = !s.on || mag(d) < 128 ? to : s.k[i] + div(d * t, t + GLIDE), moved = moved || i === 1;
+  }
+  s.on = 1;
+  if (moved) tune(s);
+  if (input && input.btnPressed && input.btnPressed[2] && s.rest > 350) s.rest = 0, s.spin = FLICK[0];
+  for (s.left += t; s.left >= STEP; s.left -= STEP) step(s);
+}
+
+export function draw(display, params) {
+  const s = params.st, { cos, lean, tone } = s, far = s.k[3] >> 4, c = NEAR[far < 0 ? 1 : 0];
+  const by = div((c + far) * 4096, c - far); // how far off the lamps are, 4096 to where they open
+  const [ta, tb] = [0, 1].map((i) => ((s.a[i] + (((s.v[i] + (i ? s.spin : 0)) * s.left) >> 3)) >> 16) & 65535), walk = (s.walk + ((WALK * s.left) >> 3)) | 0;
+  const ca = sine((ta + 16384) & 65535), sa = sine(ta), cb = sine((tb + 16384) & 65535), sb = sine(tb);
+  const [f0, f1, f2] = TILT.map((v) => wide(v, by, 12)), amp = wide(LEAN, by, 12), aim = AIM - ((AIM * by) >> 12);
+  const fc = f0 * cb, fx = wide(f1, ca, 14), fy = wide(f1, sa, 14), fd = wide(f2, cb, 14), fm = wide(f2, sb, 13);
+  const hold = (HOLD[0] + ((HOLD[1] * (s.k[0] >> 4)) >> 12)) * 1024, hx = wide(PULL[0], cb, 14), hy = wide(PULL[0], sb, 14), hd = wide(PULL[1], ca, 14), hm = wide(PULL[1], sa, 13);
+  const stepX = (NEXT[0] + wide(LOCK[0], s.k[2], 16)) | 0, stepY = (NEXT[1] + wide(LOCK[1], s.k[2], 16)) | 0;
+  const mid = wide(f0, cb, 14);
+  for (let y = 0; y < H; y++) {
+    const q = 2 * y - 127;
+    // across a row both are a square and no more, in half LEDs from the middle
+    const a0 = mid - fy * q - fd * q * q, a1 = fx + fm * q, b0 = hold + hy * q - hd * q * q, b1 = hx + hm * q;
+    let turn = (Math.imul(stepY, y - 64) + Math.imul(stepX, -32) + walk) | 0;
+    for (let x = 0, p = -63; x < W; x++, p += 2, turn = (turn + stepX) | 0) {
+      const h = (b0 + p * (b1 + p * hd)) >> 12;
+      let at = ((a0 + p * (a1 + p * fd)) >> 10) + aim;
+      if (h < 1024) at += (((lean[h < 0 ? 0 : h] * cos[turn >>> 22]) >> 14) * amp) >> 14;
+      const c = tone[(at & 65535) >> 5];
+      display.setPixel(x, y, c & 255, (c >> 8) & 255, c >> 16);
+    }
+  }
+}
