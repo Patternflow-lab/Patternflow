@@ -47,7 +47,7 @@ constexpr int32_t PULL[6] = {230, 333, 179, 282, 205, 358}, TURN[6] = {104, 80, 
 constexpr int32_t ARM = 352, TIE = 90, TWIST = 199;  // how far from its middle each is tied to the next, 16 to an LED, how hard, 256 to one, and how far that turns it
 constexpr int32_t HEAT = 158900;  // how much each moves at a time, all together. The springs hand it from one to another
 constexpr int32_t PUSH = 8000, LAST = 38, LAG = 9;  // how hard a knock is, how many steps it lasts and how many go by before the next plate down has it
-constexpr int32_t DRAG[2] = {44, 78};  // how much slower they go for every plate past the fourth and with the slots open, 256 to not at all
+constexpr int32_t DRAG[2] = {44, 86};  // how much slower they go for every plate past the fourth and with the slots open, 256 to not at all
 constexpr int32_t GAP = 768;  // from one slot to the next, 16 to an LED
 constexpr int32_t ALONG = 28;  // how much of a slide along the edge counts, 256 to all of one across it
 constexpr int32_t INK[2][4][3] = {{{0, 0, 0}, {40, 8, 96}, {130, 60, 230}, {236, 220, 255}}, {{0, 0, 0}, {96, 16, 0}, {250, 120, 16}, {255, 242, 200}}};
@@ -125,7 +125,7 @@ void setup() {
   for (int32_t x = 0; x < W; x++) row_[0][x] = 2047;
   memset(plate_, 0, sizeof(plate_)), memset(x_, 0, sizeof(x_)), memset(y_, 0, sizeof(y_)), memset(q_, 0, sizeof(q_));
   for (int32_t i = 0; i < 1024; i++) {
-    const int32_t m = least(3071, i * i * 860 / (i * i / 4 + 14 * i + 4000)), j = m >> 10, f = m & 1023;  // slow slides are nearly dark and the light runs up to the palest only slowly
+    const int32_t m = least(3071, i * i * 800 / (i * i / 4 + 20 * i + 4000)), j = m >> 10, f = m & 1023;  // slow slides are nearly dark and the light runs up to the palest only slowly
     for (int32_t z = 0; z < 2; z++) {
       tone_[z][i] = 0;
       for (int32_t t = 0; t < 3; t++) tone_[z][i] |= (uint32_t)(INK[z][j][t] + (((INK[z][j + 1][t] - INK[z][j][t]) * f) >> 10)) << (8 * t);

@@ -45,7 +45,7 @@ const PULL = [230, 333, 179, 282, 205, 358], TURN = [104, 80, 118, 92, 130, 98];
 const ARM = 352, TIE = 90, TWIST = 199; // how far from its middle each is tied to the next, 16 to an LED, how hard, 256 to one, and how far that turns it
 const HEAT = 158900; // how much each moves at a time, all together. The springs hand it from one to another
 const PUSH = 8000, LAST = 38, LAG = 9; // how hard a knock is, how many steps it lasts and how many go by before the next plate down has it
-const DRAG = [44, 78]; // how much slower they go for every plate past the fourth and with the slots open, 256 to not at all
+const DRAG = [44, 86]; // how much slower they go for every plate past the fourth and with the slots open, 256 to not at all
 const GAP = 768; // from one slot to the next, 16 to an LED
 const ALONG = 28; // how much of a slide along the edge counts, 256 to all of one across it
 const INK = [[[0, 0, 0], [40, 8, 96], [130, 60, 230], [236, 220, 255]], [[0, 0, 0], [96, 16, 0], [250, 120, 16], [255, 242, 200]]];
@@ -59,7 +59,7 @@ export function setup(params) {
     plate: Array.from({ length: N + 1 }, () => ({ c: 0, s: 0, x: 0, y: 0, vx: 0, vy: 0, w: 0, u: 0, far: 0 })),
   };
   for (let i = 0; i < 1024; i++) {
-    const m = min(3071, div(i * i * 860, div(i * i, 4) + 14 * i + 4000)), j = m >> 10, f = m & 1023; // slow slides are nearly dark and the light runs up to the palest only slowly
+    const m = min(3071, div(i * i * 800, div(i * i, 4) + 20 * i + 4000)), j = m >> 10, f = m & 1023; // slow slides are nearly dark and the light runs up to the palest only slowly
     for (let z = 0; z < 2; z++) for (let t = 0; t < 3; t++) s.tone[z][i] += (INK[z][j][t] + (((INK[z][j + 1][t] - INK[z][j][t]) * f) >> 10)) * 256 ** t;
   }
   for (let i = 0; i < 2048; i++) { // how hard a plate presses, so far in from its edge, 16 to an LED, and 256 to as hard as in the middle of a large one
