@@ -45,7 +45,7 @@ constexpr int32_t RATE[2] = {360, 80}, TUG = 320000, EASE[4] = {600, 1400, 1000,
 constexpr int32_t TURNS = 3200;  // how much of the time between two turnings a turning takes, 4096 to all of it
 constexpr int32_t LEAN = 1360, WIDER = 5200, SPIN = 560, CALM = 1600;  // how far K3 leans, half a turn being 4096, how much it makes up for how thin that leaves them, how far it turns the way out as well, and how much of that and of the way it takes the still spot is left with K2 down, 4096 to all of it
 constexpr int32_t SLOPE[2] = {3277, 2458};  // which way a piece gets brighter
-constexpr int32_t FLARE = 200, REACH = 10;  // how bright the cut burns while it swings, 255 to all it has, and how many LEDs away half of it is left
+constexpr int32_t FLARE = 255, REACH = 10;  // how much of what the pieces lack the cut makes up while it swings, 255 to all of it and a quarter of that with K4 up, and how many LEDs away half of it is left
 constexpr int32_t DARK = 70, HOT = 212;  // which pieces are dark and which are of the other colour, 256 to all of them
 constexpr uint32_t ROOTS[8] = {46341, 38968, 35734, 34219, 33485, 33124, 32946, 32857};  // the square root of two, the root of that, and so on, 32768 to one
 constexpr int32_t INK[2][5][4] = {  // how a piece heats up, 255 to all it has
@@ -298,10 +298,10 @@ static const Pair& pairUp(int32_t i, int32_t j) {  // the pair in strip i whose 
   const int32_t halfway = at0 + (TURNS >> 1), burn = soft(t < halfway ? t * 4096 / halfway : (4096 - t) * 4096 / (4096 - halfway)), reach = 4096 + (mag(ea) + mag(eb)) * 4096 / sn_, round = (least(w, h) * sn_) >> 13;
   for (int32_t n = 0; n < 2; n++) {
     const int32_t p = kind_[i * 2 * N + clip(q + n, 0, 2 * N - 1)], own = 161 + (int32_t)(mix((uint32_t)p, 9u) & 95u), deep = mag(((ea * (n ? w - cx : cx) + eb * (n ? h : 0)) >> 12) + ec), slim = least(round, deep * 4096 / reach);  // the widest circle that goes in it
-    const int32_t warm = (heat * own) >> 8, all = ((warm + (((255 - warm) * thin_) >> 13)) * clip((slim - 7 - ((38 * thin_) >> 12)) * 6, 0, 256)) >> 8, dark = p < DARK ? 4096 - thin_ : 0;  // what is thinner than an LED goes out
-    const int32_t base = (((34 + ((142 * thin_) >> 12)) * (4096 - dark) + 4 * dark) >> 12), more = (((162 - ((84 * thin_) >> 12)) * (4096 - dark) + 18 * dark) >> 12);
+    const int32_t warm = (heat * own) >> 8, all = ((warm + (((255 - warm) * thin_) >> 13)) * most(256 - (least(4096, thin_ * 8) >> 4), clip((slim - 7 - ((38 * thin_) >> 12)) * 6, 0, 256))) >> 8, dark = p < DARK ? 4096 - thin_ : 0;  // what is thinner than an LED goes out once there is dark round it
+    const int32_t base = (((34 + ((142 * thin_) >> 12)) * (4096 - dark) + 4 * dark) >> 12), more = (((162 - ((124 * thin_) >> 12)) * (4096 - dark) + 18 * dark) >> 12);
     c.lo[n] = lo[n], c.span[n] = most(16, hi[n] - lo[n]), c.from[n] = (int16_t)((base * all) >> 8), c.rise[n] = more * all * 256 / c.span[n];
-    c.ink[n] = p >= HOT ? 256 : 0, c.flare[n] = (int16_t)((((FLARE * burn) >> 12) * all) >> 8);
+    c.ink[n] = p >= HOT ? 256 : 0, c.flare[n] = (int16_t)(((((FLARE * burn) >> 12) * all >> 8) * (4096 - ((thin_ * 3) >> 2))) >> 12);
     // what is pared off its sides, off its two ends less, so that it is a stroke in the end. While it turns the corner it lies in is kept
     const int32_t own_ = n ? 4096 - f_ : f_, hs = (h * own_) >> 12, ws = (w * own_) >> 12, a0 = pare(w, hs), b0 = pare(hs, w), a1 = pare(ws, h), b1 = pare(h, ws);
     int32_t cu = a0 + (((a1 - a0) * turned) >> 12), cv = b0 + (((b1 - b0) * turned) >> 12), cp = b0 + (((a1 - b0) * turned) >> 12);
@@ -319,8 +319,8 @@ static inline const Pair& get(int32_t i, int32_t j) {
   return n ? pair_[n - 1] : pairUp(i, j);
 }
 static inline uint32_t light(const Pair& c, int32_t up, int32_t n, int32_t far) {  // how bright the piece is there, and in which colour
-  const int32_t g = clip(up - c.lo[n], 0, c.span[n]);
-  return tone_[c.ink[n] + least(255, c.from[n] + ((g * c.rise[n]) >> 16) + ((c.flare[n] * glow_[least(255, far >> 4)]) >> 8))];
+  const int32_t v = least(255, c.from[n] + ((clip(up - c.lo[n], 0, c.span[n]) * c.rise[n]) >> 16));
+  return tone_[c.ink[n] + v + (((255 - v) * ((c.flare[n] * glow_[least(255, far >> 4)]) >> 8)) >> 8)];  // the cut fills up what is missing, so its two sides come out alike and no edge sweeps by as a wall
 }
 static inline int32_t edge(int32_t d) { return clip(d + 32, 0, 64); }
 
