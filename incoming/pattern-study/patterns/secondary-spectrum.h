@@ -10,11 +10,13 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. How far an LED is from a lamp and how wide the lamp is there takes a
-// root and two divisions, so that is worked out at every fourth LED both ways
-// and runs on straight between. Four LEDs that a lamp does not reach are passed
-// over at once. The rest take one division each and a few looks in tables.
-// All of it is static, 7 KB.
+// Cost. How far a lamp is from an LED and how wide it is there would take a
+// root and two divisions. Tables made in setup() hold those, and even so only
+// every fourth LED both ways is worked out, with the light on it. A square of
+// four LEDs by four that a lamp does not reach, or that lies between two of its
+// threads, is passed over at once. Where the lamp is wide its light runs
+// straight across the square, and only near an edge or a knot is each LED
+// worked out. All of it is static, 28 KB.
 
 #pragma once
 #include <Arduino.h>
@@ -43,7 +45,7 @@ constexpr int32_t BOW[2] = {500, 900}, ROUND[6] = {20, 44, 26, 36, 58, 22};  // 
 constexpr int32_t FAR = 44, WIDE[3] = {210, 290, 36};  // how far K1 sets the lens to either side, LEDs, and how fast a lamp widens out of focus, 4096 to an LED for each LED: with K2 down, and what each quarter of the way adds, and adds again
 constexpr int32_t NEAR = 1024, BROAD = 1280, WIDEST = 856;  // how many steps the tables for a lamp's round have, how wide a lamp is at least, 256 to an LED, for its light to run straight over four LEDs, and where it is too pale to see, 16 to an LED
 constexpr int32_t THIN = 192, LIGHT = 2662, MOST = 1280, TOE = 50, SIDE = 380;  // how wide a lamp is where it is sharp, 256 to an LED to each side, how bright it is one LED wide, the brightest and what is taken off so that the palest go dark, 1024 to one, and how wide it is when it has all its colour
-constexpr int32_t SLATS = 5, SHUT = 208, LIFT = 180;  // how many threads a lamp falls into, how much of the way between them is dark with K3 up, 256 to all, and how much brighter that makes them
+constexpr int32_t SLATS = 4, SHUT = 208, LIFT = 180;  // how many threads a lamp falls into, one of them down its middle and two on its rims, where only what is in front has light, how much of the way between them is dark with K3 up, 256 to all, and how much brighter that makes them
 constexpr int32_t BANDS = 42, LEFT = 1, RIGHT = 2, PALE = 4, EDGE = 16, FRONT = 32, BEHIND = 64, DARK = 128;  // how many widths the table for the threads has, and what there is to know about a lamp at one LED: all of it to one side, too pale to see (twice that behind), an edge of it near, in front or behind, and between two threads
 constexpr int32_t KNOCK = 175, SHOVE = 1000, SPRING = 66, REST = 5;  // how long a tap pushes the lens, 1024 to a second, how hard, LEDs a second in one second, how hard it is pulled back and how soon it is at rest
 
@@ -106,12 +108,12 @@ void setup() {
   shut_ = -1, on_ = part_ = slot_ = tap_ = off_ = push_ = 0, way_ = 1;
   for (int32_t i = 0; i < 2 * NEAR + 2; i++) {  // twice over: near the lamp in small steps, and far from it in steps sixteen times as long
     const int32_t far = i > NEAR, r = root((far ? i - NEAR - 1 : i) * 65536) * (far ? 4 : 1);  // 4096 to as far as the lamp
-    half_[i] = (int16_t)(16777216 / (4096 + r)), over_[i] = (int16_t)(16777216 / most(r, 820));
+    half_[i] = (int16_t)(16777216 / (4096 + r)), over_[i] = (int16_t)(16777216 / most(r, 820));  // one over one and that, and one over that
   }
-  for (int32_t i = 0; i <= WIDEST; i++) share_[i] = (int16_t)(1048576 / most(THIN, i * 16 + 8)), pale_[i] = (int16_t)most(0, least(MOST, LIGHT * 256 / most(THIN, i * 16 + 8)) - TOE);
-  for (int32_t i = 0; i < 256; i++) rim_[i] = (int16_t)((least(256, i * 16) * (90 + ((420 * fade(most(0, i - 8) * 128)) >> 16))) >> 8);
-  for (int32_t i = 0; i <= 256; i++) dome_[i] = (int16_t)((root((65536 - i * i) * 4096) * 358) >> 14);
-  for (int32_t i = 0; i < 2048; i++) tone_[i] = (uint8_t)((255 * (65536 - fade(i * 12)) + 32768) >> 16);
+  for (int32_t i = 0; i <= WIDEST; i++) share_[i] = (int16_t)(1048576 / most(THIN, i * 16 + 8)), pale_[i] = (int16_t)most(0, least(MOST, LIGHT * 256 / most(THIN, i * 16 + 8)) - TOE);  // how much further across it an LED is, and how bright it is, for each width
+  for (int32_t i = 0; i < 256; i++) rim_[i] = (int16_t)((least(256, i * 16) * (90 + ((420 * fade(most(0, i - 8) * 128)) >> 16))) >> 8);  // the light across a lamp in front, from its edge in
+  for (int32_t i = 0; i <= 256; i++) dome_[i] = (int16_t)((root((65536 - i * i) * 4096) * 358) >> 14);  // and across one behind, from its middle out
+  for (int32_t i = 0; i < 2048; i++) tone_[i] = (uint8_t)((255 * (65536 - fade(i * 12)) + 32768) >> 16);  // what an LED makes of its light, so that more of it nears the brightest and does not run into it
   for (int32_t i = 0, n = 0, from = 38; i <= WIDEST; i++) {  // every band is a tenth wider than the one before
     const int32_t w = (most(THIN, i * 16 + 8) * 205) >> 10;
     if (w * 10 > from * 11) from = w, n++;
@@ -236,7 +238,7 @@ void draw() {
       }
     }
     for (int32_t y = j * CELL, i = 0; i < W * CELL; y++)
-      for (int32_t x = 0; x < W; x++, i++) PFCanvas::setPixel(x, y, tone_[least(2047, m_[i] >> 1)], tone_[least(2047, (g_[i] * 29) >> 6)], tone_[least(2047, (m_[i] * 17 + g_[i] * 19) >> 6)]);
+      for (int32_t x = 0; x < W; x++, i++) PFCanvas::setPixel(x, y, tone_[least(2047, m_[i] >> 1)], tone_[least(2047, (g_[i] * 29) >> 6)], tone_[least(2047, (m_[i] * 21 + g_[i] * 19) >> 6)]);
   }
   PFCanvas::present();
 }

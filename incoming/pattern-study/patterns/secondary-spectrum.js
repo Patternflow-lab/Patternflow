@@ -27,7 +27,7 @@
 //
 // Knob 1: Focus. How far off the lens is set. Down here every lamp lies behind that and the panel is broad green light. On the way up white knots run in along the lamps with magenta behind them, and up there every lamp is in front and the panel is hollow magenta with hard rims
 // Knob 2: Open. How wide the lens is open. Down here it is a pinhole, and all six lamps are thin and bright from end to end. On the way up they fan out from the knots, and up there each is a veil across half the panel and only the knots are sharp
-// Knob 3: Slats. How far a row of slats in the lens is shut. Down here there are none. On the way up dark gaps open along every lamp, and up there each is five threads that meet in its knot and cross there
+// Knob 3: Slats. How far a row of slats in the lens is shut. Down here there are none. On the way up dark gaps open along every lamp, and up there each is a few threads that meet in its knot and cross there
 // Knob 4: Hoop. How far the lamps are bent round. Down here they are long bows that cross the panel. On the way up they curl, and up there they are closed hoops, sharp in two places each
 //
 const W = 64, H = 128;
@@ -46,7 +46,7 @@ const BOW = [500, 900], ROUND = [20, 44, 26, 36, 58, 22]; // how far a lamp is b
 const FAR = 44, WIDE = [210, 290, 36]; // how far K1 sets the lens to either side, LEDs, and how fast a lamp widens out of focus, 4096 to an LED for each LED: with K2 down, and what each quarter of the way adds, and adds again
 const NEAR = 1024, BROAD = 1280, WIDEST = 856; // how many steps the tables for a lamp's round have, how wide a lamp is at least, 256 to an LED, for its light to run straight over four LEDs, and where it is too pale to see, 16 to an LED
 const THIN = 192, LIGHT = 2662, MOST = 1280, TOE = 50, SIDE = 380; // how wide a lamp is where it is sharp, 256 to an LED to each side, how bright it is one LED wide, the brightest and what is taken off so that the palest go dark, 1024 to one, and how wide it is when it has all its colour
-const SLATS = 5, SHUT = 208, LIFT = 180; // how many threads a lamp falls into, how much of the way between them is dark with K3 up, 256 to all, and how much brighter that makes them
+const SLATS = 4, SHUT = 208, LIFT = 180; // how many threads a lamp falls into, one of them down its middle and two on its rims, where only what is in front has light, how much of the way between them is dark with K3 up, 256 to all, and how much brighter that makes them
 const BANDS = 42, LEFT = 1, RIGHT = 2, PALE = 4, EDGE = 16, FRONT = 32, BEHIND = 64, DARK = 128; // how many widths the table for the threads has, and what there is to know about a lamp at one LED: all of it to one side, too pale to see (twice that behind), an edge of it near, in front or behind, and between two threads
 const KNOCK = 175, SHOVE = 1000, SPRING = 66, REST = 5; // how long a tap pushes the lens, 1024 to a second, how hard, LEDs a second in one second, how hard it is pulled back and how soon it is at rest
 
@@ -63,12 +63,12 @@ export function setup(params) {
   };
   for (let i = 0; i < 2 * NEAR + 2; i++) { // twice over: near the lamp in small steps, and far from it in steps sixteen times as long
     const far = i > NEAR, r = root((far ? i - NEAR - 1 : i) * 65536) * (far ? 4 : 1); // 4096 to as far as the lamp
-    s.half[i] = div(16777216, 4096 + r), s.over[i] = div(16777216, max(r, 820));
+    s.half[i] = div(16777216, 4096 + r), s.over[i] = div(16777216, max(r, 820)); // one over one and that, and one over that
   }
-  for (let i = 0; i <= WIDEST; i++) s.share[i] = div(1048576, max(THIN, i * 16 + 8)), s.pale[i] = max(0, min(MOST, div(LIGHT * 256, max(THIN, i * 16 + 8))) - TOE);
-  for (let i = 0; i < 256; i++) s.rim[i] = (min(256, i * 16) * (90 + ((420 * fade(max(0, i - 8) * 128)) >> 16))) >> 8;
-  for (let i = 0; i <= 256; i++) s.dome[i] = (root((65536 - i * i) * 4096) * 358) >> 14;
-  for (let i = 0; i < 2048; i++) s.tone[i] = (255 * (65536 - fade(i * 12)) + 32768) >> 16;
+  for (let i = 0; i <= WIDEST; i++) s.share[i] = div(1048576, max(THIN, i * 16 + 8)), s.pale[i] = max(0, min(MOST, div(LIGHT * 256, max(THIN, i * 16 + 8))) - TOE); // how much further across it an LED is, and how bright it is, for each width
+  for (let i = 0; i < 256; i++) s.rim[i] = (min(256, i * 16) * (90 + ((420 * fade(max(0, i - 8) * 128)) >> 16))) >> 8; // the light across a lamp in front, from its edge in
+  for (let i = 0; i <= 256; i++) s.dome[i] = (root((65536 - i * i) * 4096) * 358) >> 14; // and across one behind, from its middle out
+  for (let i = 0; i < 2048; i++) s.tone[i] = (255 * (65536 - fade(i * 12)) + 32768) >> 16; // what an LED makes of its light, so that more of it nears the brightest and does not run into it
   for (let i = 0, n = 0, from = 38; i <= WIDEST; i++) { // every band is a tenth wider than the one before
     const w = (max(THIN, i * 16 + 8) * 205) >> 10;
     if (w * 10 > from * 11) from = w, n++;
@@ -215,6 +215,6 @@ export function draw(display, params) {
       }
     }
     for (let y = j * CELL, i = 0; i < W * CELL; y++)
-      for (let x = 0; x < W; x++, i++) display.setPixel(x, y, tone[min(2047, m[i] >> 1)], tone[min(2047, (g[i] * 29) >> 6)], tone[min(2047, (m[i] * 17 + g[i] * 19) >> 6)]);
+      for (let x = 0; x < W; x++, i++) display.setPixel(x, y, tone[min(2047, m[i] >> 1)], tone[min(2047, (g[i] * 29) >> 6)], tone[min(2047, (m[i] * 21 + g[i] * 19) >> 6)]);
   }
 }
