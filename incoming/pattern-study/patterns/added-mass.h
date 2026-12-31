@@ -39,7 +39,7 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W = FRAME_W, H = FRAME_H;
 constexpr float LOW_[4] = {0.0f, 0.0f, 0.0f, 0.06f}, TOP_[4] = {1.0f, 4.0f, 1.0f, 1.0f};  // where the four knobs end
 constexpr int32_t GLIDE = 41;  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
-constexpr int32_t N = 464, RIM = 3, BW = W + 2 * RIM, BH = H;  // how many dots there are, and the box they are in, which reaches a little past the panel on both sides and ends there in walls. What leaves it at the top comes in at the bottom
+constexpr int32_t N = 456, RIM = 3, BW = W + 2 * RIM, BH = H;  // how many dots there are, and the box they are in, which reaches a little past the panel on both sides and ends there in walls. What leaves it at the top comes in at the bottom
 constexpr int32_t WALL = 700;  // how hard the walls push back
 constexpr int32_t STEP = 138;  // the longest step they take, 4096 to a second
 constexpr int32_t KEPT = 8, EVERY = 1100;  // how many of the places it has been are kept of each, and how long there is from one to the next
@@ -53,10 +53,11 @@ constexpr int32_t LONG[2] = {1600, 1400}, TAPER = 200, FLEX[2] = {67000, 56000},
 constexpr int32_t SHORT = 160, SLIM = 3100, PASS = 88000, SWAY = 5;  // half the length of a short one, how thick it is, 4096 to as thick as a long one, how fast they go, down the middle and up on both sides, and how far they go across
 constexpr int32_t SEAT[9][2] = {{2240, 0}, {747, 4096}, {3733, 1365}, {2240, 5461}, {747, 1365}, {3733, 6826}, {2240, 2731}, {747, 6826}, {3733, 4096}};  // where each of them starts from, 64 to an LED
 constexpr int32_t HOLE[3] = {-256, 160, 520}, SOFT = 576, PUSH = 250;  // how thick they are with K2 down, a quarter of the way up and how much more for each quarter after that, and how far beyond that they are felt and how hard
-constexpr int32_t GROW = 2150, DRAWS = 18, PULL = 420, FAR[2] = {4096, 2048};  // how hard they draw the dots in with K2 down, and how far off the hand is felt, 64 to an LED, from a long one and from a short one
+constexpr int32_t GROW = 2150, DRAWS = 18, PULL = 405, FAR[2] = {4096, 2048};  // how hard they draw the dots in with K2 down, and how far off the hand is felt, 64 to an LED, from a long one and from a short one
 constexpr int32_t WHIRL = 2000, ROUND[2] = {2560, 1300}, SHUT = 3600, TWIST = 1800;  // how hard they drag the dots round with K1 up, how far off, how much of the hole that closes, 4096 to all, and how far they take them round while it turns
-constexpr int32_t SHOVE = 390, RISE = 2300, SWELL = 1700, FALL = 4000;  // how far a tap pushes, how long it takes to and how long that takes to go
-constexpr int32_t OPEN[2] = {1720, 800}, DASH[2] = {210, 90};  // how much of its way each is drawn with, 4096 to a second, and how much more with K1 up. With K3 up each is a level dash instead, so far to each side, 64 to an LED
+constexpr int32_t MOVE = 128, THROW = 90;  // how much of what the hand does is in the place of a dot at once, and how much is in its speed, 256 to all
+constexpr int32_t SHOVE = 420, RISE = 1900, SWELL = 1200, FALL = 4000;  // how far a tap pushes, how long it takes to and how long that takes to go
+constexpr int32_t OPEN[2] = {1720, 800}, DASH[2] = {250, 70};  // how much of its way each is drawn with, 4096 to a second, and how much more with K1 up. With K3 up each is a level dash instead, so far to each side, 64 to an LED
 constexpr int32_t CALM = 36;  // the light of one that nothing presses, 256 to all
 constexpr int32_t ACROSS = BW + 8;  // a row of what is drawn, which has room for the strokes at the walls
 constexpr int32_t INK[5][3] = {{0, 0, 0}, {0, 60, 42}, {16, 144, 100}, {150, 232, 190}, {255, 255, 246}};
@@ -207,9 +208,10 @@ static void move(int32_t h) {
       const int32_t wire = (((Y * WIRES) >> 15) * 2 + 1) * BH * 128 / WIRES - Y;
       fy = ((fy * (4096 - ((rows * GIVE) >> 12))) >> 12) + ((wire * TAUT * rows) >> 12), jy = ((jy * (4096 - rows)) >> 12) + ((wire * thread) >> 8);
     }
-    const int32_t kx = s.vx[i] + ((fx * h + 32) >> 6), ky = s.vy[i] + ((fy * h + 32) >> 6);
+    jx = clip(jx, -65536, 65536), jy = clip(jy, -65536, 65536);
+    const int32_t kx = s.vx[i] + ((fx * h + 32) >> 6) + ((jx * THROW) >> 8), ky = s.vy[i] + ((fy * h + 32) >> 6) + ((jy * THROW) >> 8);
     const int32_t vx = clip(kx - ((((kx * h) >> 6) * EASE + 2048) >> 12), -fast_, fast_), vy = clip(ky - ((((ky * h) >> 6) * EASE + 2048) >> 12), -fast_, fast_);
-    const int32_t x = clip(s.x[i] + jx + ((vx * h + 128) >> 8), 0, BW * 4096 - 1), y = (s.y[i] + jy + ((vy * h + 128) >> 8)) & (BH * 4096 - 1);
+    const int32_t x = clip(s.x[i] + ((jx * MOVE) >> 8) + ((vx * h + 128) >> 8), 0, BW * 4096 - 1), y = (s.y[i] + ((jy * MOVE) >> 8) + ((vy * h + 128) >> 8)) & (BH * 4096 - 1);
     s.vx[i] = vx, s.vy[i] = vy, s.x[i] = x, s.y[i] = y;
     s.l[i] += ((u - s.l[i]) * h * WARM) >> 12;
     if (keep) s.hx[i * KEPT + now_] = (int16_t)(clip(x - ((vx * since_) >> 8), 0, BW * 4096 - 1) >> 6), s.hy[i * KEPT + now_] = (int16_t)(((y - ((vy * since_) >> 8)) & (BH * 4096 - 1)) >> 6);
@@ -285,13 +287,13 @@ static inline void level(int32_t from, int32_t to, int32_t Y, int32_t by, int32_
 
 static void strokes(const Kept& s) {  // each with the way it has come
   const int32_t rows = k_[2] >> 4;
-  const int32_t open = ((OPEN[0] + ((OPEN[1] * stir_) >> 12)) * (4096 - rows)) >> 12, dash = (DASH[0] * root(rows * 4096) + DASH[1] * ((rows * rows) >> 12)) >> 12;  // how long a stroke is and how long a dash
+  const int32_t open = ((OPEN[0] + ((OPEN[1] * stir_) >> 12)) * (4096 - rows)) >> 12, even = (DASH[0] * root(rows * 4096) + DASH[1] * ((rows * rows) >> 12)) >> 12;  // how long a stroke is and how long a dash
   for (int32_t i = 0; i < N; i++) {  // the harder it is pressed the brighter
     const int32_t u = clip(s.l[i] >> 4, 0, 2048), v = least(255, ((CALM * least(1024, s.l[i])) >> 10) + u * u * 150 / (u * u + 5000) + u / 7);
     if (v <= 0) continue;
     int32_t X = s.x[i] >> 6, Y = s.y[i] >> 6, left = open, len = since_;
     spot(X, Y, v);
-    if (dash) for (int32_t c = most(-4, (X - dash + 63) >> 6), end = least(BW + 4, (X + dash + 63) >> 6), j = Y >> 6, by = 65536 / (dash * dash); c < end; c++) {  // which fades toward both ends
+    if (rows) for (int32_t off = mag(((Y * WIRES / (H * 64)) * 2 + 1) * H * 32 / WIRES - Y), dash = (even * ((i & 7) + 4) * most(0, 205 - ((off * 5) >> 2))) >> 11, c = most(-4, (X - dash + 63) >> 6), end = least(BW + 4, (X + dash + 63) >> 6), j = Y >> 6, by = 65536 / most(1, dash * dash); c < end; c++) {  // which fades toward both ends
       const int32_t m = c * 64 - X, u = v - ((((m * m * by) >> 8) * v) >> 8);
       for (int32_t n = 0; n < 2; n++) light(b_ + ((j + n) & (H - 1)) * ACROSS + c + 4, (u * kern_[(j + n) * 64 - Y + 128]) >> 8);
     }
