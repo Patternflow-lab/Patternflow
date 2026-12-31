@@ -19,12 +19,12 @@
 // Round:   804
 // ===============================
 // @matrix 64x128
-// @knobs Grain=-1..1, Reach=0..4, Loose=0..1, Sliver=0.06..1
+// @knobs Grain=-1..1, Reach=0..4, Meander=0..1, Sliver=0.06..1
 // Buttons: K3 tap lets light in at the large plates, and it is handed down from size to size until it runs out in the seam
 //
 // Knob 1: Grain. Which sizes hold the light. Down here the largest do and the seam is black, up there the smallest do and only the seam burns
 // Knob 2: Reach. How far a piece reaches for its length. Down here they are tall boxes one inside the other, up there long bars that run to both sides
-// Knob 3: Loose. How far each piece has come off the one it was cut from. Down here they all hang on one straight seam, a little way up it runs in steps from side to side, up there it is in pieces all over the panel and the large ones stand upright
+// Knob 3: Meander. How far the seam winds. Down here it is one straight line, up there it swings from one side of the panel to the other and everything that hangs on it goes along
 // Knob 4: Sliver. How much of its own height a piece fills. Down here all of it, up there a line one LED thin
 //
 const W = 64, H = 128;
@@ -40,10 +40,10 @@ const PACE = 22; // how fast it sinks, 65536 to twice as close in a millisecond 
 const SHARE = 218, HOLD = 205; // how much of the light one part can take from the other, and how much of what it had from before it keeps, 256 to all
 const EVEN = 118, GAIN = 52, COOL = 24, LEAN = 56; // how bright a piece is that got no more than its length, what twice the light adds, what twice the length takes away, and what K1 does to that, 256 to all it has
 const FAR = [120, 262], SMALL = 640; // how far a piece reaches for its length with K2 down, 256 to as far as it is long, how much K2 adds, 256 to sixteen times, and below what length it reaches less than that
-const JAG = 520, SIDE = 5 * 256, NARROW = 11 * 256; // how far a piece stands off the one it was cut from with K3 up, how close to the side of the panel it can come, and how far it can still reach then
+const JAG = 3600, SIDE = 5 * 256; // how far the seam is pushed over where a piece is cut with K3 up, 256 to 3 LEDs and a half at most, and how close to the side of the panel it can come
 const FED = 92, FEED = 240, SLOW = 900; // how much light the panel gives, how hard it is fed when it gives less, and how slowly
 const PUSH = 18, LAG = 300; // how far the brighter side shoves the seam over, and how heavy the seam is
-const FALL = 1400, HOT = 90, SWELL = 120; // how long the light of a tap takes to get to the seam, how much brighter it makes a piece on its way, and how much further that piece reaches
+const FALL = 1500, HOT = 100, SWELL = 120; // how long the light of a tap takes to get to the seam, how much brighter it makes a piece on its way, and how much further that piece reaches
 const INK = [[0, 0, 0, 0], [40, 14, 0, 36], [96, 74, 0, 78], [150, 206, 22, 82], [204, 255, 136, 78], [256, 255, 246, 220]];
 
 const bits = (id, at) => (id >>> at) & 255; // eight of the bits a piece was dealt. All there is to know about it is in them
@@ -74,7 +74,7 @@ function doubled(s, v) { // how many times 1 is doubled to get there, 256 to onc
 export function setup(params) {
   const ints = (n) => new Int32Array(n);
   const s = params.st = {
-    k: ints(4), on: 0, part: 0, frac: 0, rest: 9999, keep: 0, cool: 0, gain: 0, far: 0, small: 0, jag: 0, fill: 256, gone: 0, wide: 0, front: 0, tap: 0,
+    k: ints(4), on: 0, part: 0, frac: 0, rest: 9999, keep: 0, cool: 0, gain: 0, far: 0, small: 0, jag: 0, fill: 256, gone: 0, front: 0, wake: 0, tap: 0,
     id: new Uint32Array(CHAIN), way: ints(CHAIN), size: FULL, old: 256, seam: MID, fed: 0, lit: ints(2), tone: new Uint32Array(257), log: ints(1025), row: ints(3 * W),
     n: 0, top: ints(MOST), end: ints(MOST), from: ints(MOST), to: ints(MOST), at: ints(MOST), left: ints(MOST), right: ints(MOST), all: ints(MOST), a: ints(MOST), b: ints(MOST), next: ints(MOST),
   };
@@ -105,13 +105,12 @@ export function update(dt, input, params) {
   const up = ((k[1] >> 8) * FAR[1]) >> 8, w = up & 255;
   s.keep = k[0] >> 8, s.cool = COOL + ((s.keep * LEAN) >> 8), s.gain = GAIN + max(0, COOL - mag(s.cool)); // where neither the large nor the small hold more, chance has to tell them apart
   const c = 256 - (k[2] >> 8), e = clip(div(65536 - k[3], 240), 0, 256); // both turn quicker at first
-  s.jag = ((65536 - c * c) * JAG) >> 16, s.wide = NARROW + (((((c * c) >> 8) * ((c * c) >> 8)) >> 8) * (256 - (NARROW >> 8))), s.fill = (((e * e) >> 8) * (e + 256)) >> 9;
+  s.jag = ((65536 - c * c) * JAG) >> 16, s.fill = (e * e) >> 8;
   s.far = ((FAR[0] * (256 + w + ((w * (w - 256)) >> 10))) >> 8) << (up >> 8);
-  s.small = SMALL + ((s.far * s.far) >> 12) + ((max(0, s.keep) * s.far) >> 8) + (((256 - e) * (384 - e)) >> 8) * ((s.far >> 6) + (s.far >> 8)), s.gone = 256 - e; // the further they reach and the thinner they are, the fewer reach that far
-  // the smaller a piece, the sooner it has handed the light on, so it falls faster and faster
+  s.small = SMALL + ((s.far * s.far) >> 12) + ((max(0, s.keep) * s.far) >> 8) + (((256 - e) * (384 - e)) >> 8) * ((s.far >> 6) + (s.far >> 8)), s.gone = 256 - ((s.fill * e) >> 8); // the further they reach and the thinner they are, the fewer reach that far
   s.rest = min(9999, s.rest + ms);
   if (s.rest > 1000 && input && input.btnPressed && input.btnPressed[2]) s.rest = 0; // tapped any faster it would flicker
-  s.tap = s.rest < FALL ? min(256, 100 + 3 * s.rest) : 0, s.front = 3420 - div(min(s.rest, FALL) * (768 + ((min(s.rest, FALL) * 123) >> 8)), 1000);
+  s.tap = s.rest < FALL ? min(256, 32 + 2 * s.rest, (FALL - s.rest) >> 1) : 0, s.front = 3200 - min(s.rest, FALL), s.wake = 48 + (min(s.rest, FALL) >> 3); // all but the smallest light up at once, and the largest go dark again first
   // it goes by so many cuts a second and not by so much closer, so where the way in is a short part the panel sinks faster
   const one = 2560 - doubled(s, 2 * part(s, UP)), two = 2560 - doubled(s, 2 * part(s, UP + 1)), gone = clip(doubled(s, s.size >> 6) - doubled(s, FULL >> 6), 0, one);
   s.frac += (((one + div((two - one) * gone, one) + 256) * PACE) >> 9) * ms;
@@ -132,20 +131,21 @@ function share(s, id, q, r, d, side) { // what light a part has for its length, 
   return ((d * HOLD) >> 8) + doubled(s, max(60, r ? 1024 - div(over * 1024, 512 - q) : 1024 + div(over * 1024, q))) - 2560;
 }
 
-function lay(s, id, y, z, x, dl, dr) { // a piece z long from y down, and what it is cut into
+function lay(s, id, y, z, x0, x1, dl, dr) { // a piece z long from y down, and what it is cut into
   if (y + z <= 0 || y >= H * 256 || z < LEAST || s.n >= MOST) return;
-  const i = s.n++, o = doubled(s, z), u = o - s.front, hot = (s.tap * (u < 0 ? max(0, 256 + u) : max(0, 256 - (u >> 1)))) >> 8, l = min(z, LARGE) >> 6;
-  const f = bits(id, 20) - 128, g = x + ((div((((f < 0 ? f - 96 : f + 96) * div(l * l, l + 40)) >> 3) * s.jag, 64 + ((l * l) >> 8)) * (16384 - l)) >> 14); // the small ones keep close together
-  const at = g < SIDE ? 2 * SIDE - g : g > W * 256 - SIDE ? 2 * (W * 256 - SIDE) - g : g; // and what would go off the panel is folded back
-  const m = y + (z >> 1), half = max(128, (((z >> 1) - 128) * s.fill) >> 8);
-  const h = min(s.wide, (((min(z, 262144) >> 4) * s.far) >> 8) * 16), less = ((z < 65536 ? div(z * 256, z + s.small) : 256) * (256 + ((hot * SWELL) >> 8))) >> 8, reach = (h * less) >> 8;
+  const i = s.n++, o = doubled(s, z), u = o - s.front, hot = (s.tap * (u < 0 ? max(0, 256 + u) : max(0, 256 - ((u * s.wake) >> 8)))) >> 8, l = min(z, LARGE) >> 6;
+  const at = (x0 + x1) >> 1;
+  const m = y + (z >> 1), half = max(128, ((z >> 1) * s.fill) >> 8);
+  const h = min(65536, (((min(z, 262144) >> 4) * s.far) >> 8) * 16), less = ((z < 65536 ? div(z * 256, z + s.small) : 256) * (256 + ((hot * SWELL) >> 8))) >> 8, reach = (h * less) >> 8;
   const b = EVEN + (s.fed >> 8) - (((o - 3072) * s.cool) >> 8) + ((hot * HOT) >> 8);
-  s.top[i] = y, s.end[i] = y + z, s.from[i] = m - half, s.to[i] = m + half, s.all[i] = z < 8192 ? min(256, div((z - LEAST) * 256, 200)) : (max(0, 256 - (max(0, z - 262144) >> 10)) * (256 - ((s.gone * min(256, (z - 8192) >> 6)) >> 8))) >> 8; // the smallest are not all there yet, and the very largest are not there any more. With K4 up the large ones go too
+  s.top[i] = y, s.end[i] = y + z, s.from[i] = m - half, s.to[i] = m + half + s.fill, s.all[i] = z < 8192 ? min(256, div((z - LEAST) * 256, 200)) : (max(0, 256 - (max(0, z - 262144) >> 10)) * (256 - ((s.gone * min(256, (z - 8192) >> 6)) >> 8))) >> 8; // the smallest are not all there yet, and the very largest are not there any more. With K4 up the large ones go too
   s.at[i] = at, s.left[i] = at - ((reach * (150 + bits(id, 4))) >> 8), s.right[i] = at + ((reach * (150 + bits(id, 12))) >> 8);
   s.a[i] = clip(b + ((dl * s.gain) >> 8), 0, 256), s.b[i] = clip(b + ((dr * s.gain) >> 8), 0, 256);
-  const q = cut(id), p = times(z, q);
-  lay(s, born(id, 0), y, p, at, share(s, id, q, 0, dl, 0), share(s, id, q, 0, dr, 1));
-  lay(s, born(id, 1), y + p, z - p, at, share(s, id, q, 1, dl, 0), share(s, id, q, 1, dr, 1));
+  const q = cut(id), p = times(z, q), f = bits(id, 20) - 128;
+  const g = x0 + (((x1 - x0) * q) >> 9) + ((((div((f < 0 ? f - 96 : f + 96) * l, 32 + (l >> 2)) * s.jag) >> 8) * (16384 - l)) >> 14); // the seam is bent where the piece is cut
+  const x = g < SIDE ? 2 * SIDE - g : g > W * 256 - SIDE ? 2 * (W * 256 - SIDE) - g : g; // and what would go off the panel is folded back
+  lay(s, born(id, 0), y, p, x0, x, share(s, id, q, 0, dl, 0), share(s, id, q, 0, dr, 1));
+  lay(s, born(id, 1), y + p, z - p, x, x1, share(s, id, q, 1, dl, 0), share(s, id, q, 1, dr, 1));
   s.next[i] = s.n; // the first one that is not part of it
 }
 
@@ -158,7 +158,7 @@ export function draw(display, params) {
     dl = (share(s, s.id[i], q, s.way[i], dl, 0) * all) >> 8, dr = (share(s, s.id[i], q, s.way[i], dr, 1) * all) >> 8;
   }
   for (let i = top, l = z; i < CHAIN; i++) { const p = times(l, cut(s.id[i])); if (s.way[i]) y -= p, l -= p; else l = p; }
-  s.n = 0, lay(s, s.id[top], y, z, s.seam, dl, dr);
+  s.n = 0, lay(s, s.id[top], y, z, s.seam, s.seam, dl, dr);
   for (let j = 0; j < H; j++) {
     const a = 256 * j, b = a + 256;
     row.fill(0);

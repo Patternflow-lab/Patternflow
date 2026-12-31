@@ -32,7 +32,7 @@
 
 namespace InertialRange {
 const char* NAME = "Inertial Range";
-const char* const KNOB_LABELS[4] = {"Grain", "Reach", "Loose", "Sliver"};
+const char* const KNOB_LABELS[4] = {"Grain", "Reach", "Meander", "Sliver"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
@@ -46,13 +46,13 @@ constexpr int32_t PACE = 22;  // how fast it sinks, 65536 to twice as close in a
 constexpr int32_t SHARE = 218, HOLD = 205;  // how much of the light one part can take from the other, and how much of what it had from before it keeps, 256 to all
 constexpr int32_t EVEN = 118, GAIN = 52, COOL = 24, LEAN = 56;  // how bright a piece is that got no more than its length, what twice the light adds, what twice the length takes away, and what K1 does to that, 256 to all it has
 constexpr int32_t FAR_[2] = {120, 262}, SMALL = 640;  // how far a piece reaches for its length with K2 down, 256 to as far as it is long, how much K2 adds, 256 to sixteen times, and below what length it reaches less than that
-constexpr int32_t JAG = 520, SIDE = 5 * 256, NARROW = 11 * 256;  // how far a piece stands off the one it was cut from with K3 up, how close to the side of the panel it can come, and how far it can still reach then
+constexpr int32_t JAG = 3600, SIDE = 5 * 256;  // how far the seam is pushed over where a piece is cut with K3 up, 256 to 3 LEDs and a half at most, and how close to the side of the panel it can come
 constexpr int32_t FED = 92, FEED = 240, SLOW = 900;  // how much light the panel gives, how hard it is fed when it gives less, and how slowly
 constexpr int32_t PUSH = 18, LAG = 300;  // how far the brighter side shoves the seam over, and how heavy the seam is
-constexpr int32_t FALL = 1400, HOT = 90, SWELL = 120;  // how long the light of a tap takes to get to the seam, how much brighter it makes a piece on its way, and how much further that piece reaches
+constexpr int32_t FALL = 1500, HOT = 100, SWELL = 120;  // how long the light of a tap takes to get to the seam, how much brighter it makes a piece on its way, and how much further that piece reaches
 constexpr int32_t INK[6][4] = {{0, 0, 0, 0}, {40, 14, 0, 36}, {96, 74, 0, 78}, {150, 206, 22, 82}, {204, 255, 136, 78}, {256, 255, 246, 220}};
 
-float grainK = 0.0f, reachK = 2.0f, looseK = 0.0f, sliverK = 0.06f;  // where the Lab opens them
+float grainK = 0.0f, reachK = 2.0f, meanderK = 0.0f, sliverK = 0.06f;  // where the Lab opens them
 
 struct Piece {
   int32_t top, end, from, to, at, left, right;  // where it lies, what of that it fills, where it stands and how far it reaches, 256 to an LED
@@ -60,11 +60,11 @@ struct Piece {
 };
 struct Cut {  // a piece that waits to be cut, or with no length, one that is done
   uint32_t id;
-  int32_t y, z, x, dl, dr;
+  int32_t y, z, x0, x1, dl, dr;
 };
 static Piece it_[MOST];
 static Cut wait_[2 * 64 + 2];
-static int32_t k_[4], on_, part_, frac_, rest_, keep_, cool_, gain_, far_, small_, jag_, fill_, gone_, wide_, front_, tap_;
+static int32_t k_[4], on_, part_, frac_, rest_, keep_, cool_, gain_, far_, small_, jag_, fill_, gone_, front_, wake_, tap_;
 static uint32_t id_[CHAIN], tone_[257], row_[W];
 static int32_t way_[CHAIN], size_, old_, seam_, fed_, lit_[2], n_;
 static int16_t log_[1025], in_[DEEP], how_[DEEP];
@@ -98,8 +98,8 @@ static inline int32_t doubled(int32_t v) {  // how many times 1 is doubled to ge
 }
 
 void setup() {
-  on_ = part_ = frac_ = keep_ = cool_ = gain_ = far_ = small_ = jag_ = front_ = tap_ = fed_ = n_ = 0;
-  rest_ = 9999, fill_ = 256, gone_ = wide_ = 0, size_ = FULL, old_ = 256, seam_ = MID, lit_[0] = lit_[1] = 0;
+  on_ = part_ = frac_ = keep_ = cool_ = gain_ = far_ = small_ = jag_ = front_ = wake_ = tap_ = fed_ = n_ = 0;
+  rest_ = 9999, fill_ = 256, gone_ = 0, size_ = FULL, old_ = 256, seam_ = MID, lit_[0] = lit_[1] = 0;
   for (int32_t i = 0; i < 4; i++) k_[i] = 0;
   for (int32_t i = 0, a = 0; i <= 256; i++) {
     while (i > INK[a + 1][0]) a++;
@@ -122,7 +122,7 @@ void setup() {
 }
 
 void update(float dt, const InputFrame& input) {
-  float* const knob[4] = {&grainK, &reachK, &looseK, &sliverK};
+  float* const knob[4] = {&grainK, &reachK, &meanderK, &sliverK};
   part_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   const int32_t ms = part_ / 1000;
   part_ -= ms * 1000;
@@ -134,15 +134,13 @@ void update(float dt, const InputFrame& input) {
   on_ = 1;
   const int32_t up = ((k_[1] >> 8) * FAR_[1]) >> 8, w = up & 255, c = 256 - (k_[2] >> 8), e = clip((65536 - k_[3]) / 240, 0, 256);  // both turn quicker at first
   keep_ = k_[0] >> 8, cool_ = COOL + ((keep_ * LEAN) >> 8), gain_ = GAIN + most(0, COOL - mag(cool_));  // where neither the large nor the small hold more, chance has to tell them apart
-  jag_ = ((65536 - c * c) * JAG) >> 16, wide_ = NARROW + (((((c * c) >> 8) * ((c * c) >> 8)) >> 8) * (256 - (NARROW >> 8)));
-  fill_ = (((e * e) >> 8) * (e + 256)) >> 9, gone_ = 256 - e;
+  jag_ = ((65536 - c * c) * JAG) >> 16, fill_ = (e * e) >> 8, gone_ = 256 - ((fill_ * e) >> 8);
   far_ = ((FAR_[0] * (256 + w + ((w * (w - 256)) >> 10))) >> 8) << (up >> 8);
-  small_ = SMALL + ((far_ * far_) >> 12) + ((most(0, keep_) * far_) >> 8) + ((gone_ * (384 - e)) >> 8) * ((far_ >> 6) + (far_ >> 8));  // the further they reach and the thinner they are, the fewer reach that far
-  // the smaller a piece, the sooner it has handed the light on, so it falls faster and faster
+  small_ = SMALL + ((far_ * far_) >> 12) + ((most(0, keep_) * far_) >> 8) + (((256 - e) * (384 - e)) >> 8) * ((far_ >> 6) + (far_ >> 8));  // the further they reach and the thinner they are, the fewer reach that far
   rest_ = least(9999, rest_ + ms);
   if (rest_ > 1000 && input.btnPressed[2]) rest_ = 0;  // tapped any faster it would flicker
   const int32_t r = least(rest_, FALL);
-  tap_ = rest_ < FALL ? least(256, 100 + 3 * rest_) : 0, front_ = 3420 - r * (768 + ((r * 123) >> 8)) / 1000;
+  tap_ = r < FALL ? least(least(256, 32 + 2 * r), (FALL - r) >> 1) : 0, front_ = 3200 - r, wake_ = 48 + (r >> 3);  // all but the smallest light up at once, and the largest go dark again first
   // it goes by so many cuts a second and not by so much closer, so where the way in is a short part the panel sinks faster
   const int32_t one = 2560 - doubled(2 * part(UP)), two = 2560 - doubled(2 * part(UP + 1)), gone = clip(doubled(size_ >> 6) - doubled(FULL >> 6), 0, one);
   frac_ += (((one + (two - one) * gone / one + 256) * PACE) >> 9) * ms;
@@ -166,26 +164,27 @@ static int32_t share(uint32_t id, int32_t q, int32_t r, int32_t d, int32_t side)
 static void lay(uint32_t id, int32_t y, int32_t z, int32_t x, int32_t dl, int32_t dr) {  // a piece z long from y down, and what it is cut into
   int32_t n = 0;
   n_ = 0;
-  wait_[n++] = {id, y, z, x, dl, dr};
+  wait_[n++] = {id, y, z, x, x, dl, dr};
   while (n) {
     const Cut c = wait_[--n];
     if (!c.z) { it_[c.y].next = (int16_t)n_; continue; }
     if (c.y + c.z <= 0 || c.y >= H * 256 || c.z < LEAST || n_ >= MOST || n + 3 > (int32_t)(sizeof(wait_) / sizeof(wait_[0]))) continue;
-    const int32_t o = doubled(c.z), u = o - front_, hot = (tap_ * (u < 0 ? most(0, 256 + u) : most(0, 256 - (u >> 1)))) >> 8, l = least(c.z, LARGE) >> 6;
-    const int32_t f = bits(c.id, 20) - 128, g = c.x + ((((((f < 0 ? f - 96 : f + 96) * (l * l / (l + 40))) >> 3) * jag_ / (64 + ((l * l) >> 8))) * (16384 - l)) >> 14);  // the small ones keep close together
-    const int32_t at = g < SIDE ? 2 * SIDE - g : g > W * 256 - SIDE ? 2 * (W * 256 - SIDE) - g : g;  // and what would go off the panel is folded back
-    const int32_t m = c.y + (c.z >> 1), half = most(128, (((c.z >> 1) - 128) * fill_) >> 8);
-    const int32_t h = least(wide_, (((least(c.z, 262144) >> 4) * far_) >> 8) * 16), less = ((c.z < 65536 ? c.z * 256 / (c.z + small_) : 256) * (256 + ((hot * SWELL) >> 8))) >> 8, reach = (h * less) >> 8;
+    const int32_t o = doubled(c.z), u = o - front_, hot = (tap_ * (u < 0 ? most(0, 256 + u) : most(0, 256 - ((u * wake_) >> 8)))) >> 8, l = least(c.z, LARGE) >> 6;
+    const int32_t at = (c.x0 + c.x1) >> 1;
+    const int32_t m = c.y + (c.z >> 1), half = most(128, ((c.z >> 1) * fill_) >> 8);
+    const int32_t h = least(65536, (((least(c.z, 262144) >> 4) * far_) >> 8) * 16), less = ((c.z < 65536 ? c.z * 256 / (c.z + small_) : 256) * (256 + ((hot * SWELL) >> 8))) >> 8, reach = (h * less) >> 8;
     const int32_t b = EVEN + (fed_ >> 8) - (((o - 3072) * cool_) >> 8) + ((hot * HOT) >> 8);
-    wait_[n++] = {0, n_, 0, 0, 0, 0};
+    wait_[n++] = {0, n_, 0, 0, 0, 0, 0};
     Piece& p = it_[n_++];
-    p.top = c.y, p.end = c.y + c.z, p.from = m - half, p.to = m + half;
+    p.top = c.y, p.end = c.y + c.z, p.from = m - half, p.to = m + half + fill_;
     p.all = (int16_t)(c.z < 8192 ? least(256, (c.z - LEAST) * 256 / 200) : (most(0, 256 - (most(0, c.z - 262144) >> 10)) * (256 - ((gone_ * least(256, (c.z - 8192) >> 6)) >> 8))) >> 8);  // the smallest are not all there yet, and the very largest are not there any more. With K4 up the large ones go too
     p.at = at, p.left = at - ((reach * (150 + bits(c.id, 4))) >> 8), p.right = at + ((reach * (150 + bits(c.id, 12))) >> 8);
     p.a = (int16_t)clip(b + ((c.dl * gain_) >> 8), 0, 256), p.b = (int16_t)clip(b + ((c.dr * gain_) >> 8), 0, 256);
-    const int32_t q = cut(c.id), first = times(c.z, q);
-    wait_[n++] = {born(c.id, 1), c.y + first, c.z - first, at, share(c.id, q, 1, c.dl, 0), share(c.id, q, 1, c.dr, 1)};
-    wait_[n++] = {born(c.id, 0), c.y, first, at, share(c.id, q, 0, c.dl, 0), share(c.id, q, 0, c.dr, 1)};
+    const int32_t q = cut(c.id), first = times(c.z, q), f = bits(c.id, 20) - 128;
+    const int32_t g = c.x0 + (((c.x1 - c.x0) * q) >> 9) + (((((f < 0 ? f - 96 : f + 96) * l / (32 + (l >> 2)) * jag_) >> 8) * (16384 - l)) >> 14);  // the seam is bent where the piece is cut
+    const int32_t x = g < SIDE ? 2 * SIDE - g : g > W * 256 - SIDE ? 2 * (W * 256 - SIDE) - g : g;  // and what would go off the panel is folded back
+    wait_[n++] = {born(c.id, 1), c.y + first, c.z - first, x, c.x1, share(c.id, q, 1, c.dl, 0), share(c.id, q, 1, c.dr, 1)};
+    wait_[n++] = {born(c.id, 0), c.y, first, c.x0, x, share(c.id, q, 0, c.dl, 0), share(c.id, q, 0, c.dr, 1)};
   }
 }
 
