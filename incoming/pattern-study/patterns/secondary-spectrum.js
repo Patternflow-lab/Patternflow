@@ -27,7 +27,7 @@
 //
 // Knob 1: Focus. How far off the lens is set. Down here every lamp lies behind that and the panel is broad green light. On the way up white knots run in along the lamps with magenta behind them, and up there every lamp is in front and the panel is hollow magenta with hard rims
 // Knob 2: Open. How wide the lens is open. Down here it is a pinhole, and all four lamps are white hairs that hardly change as they rock. From the first click they fan out from the knots, and up there four pairs of fans fill the panel
-// Knob 3: Slats. How far a row of slats in the lens is shut. Down here there are none and the light is whole. The first clicks comb it into fine lines, and on the way up those part and get fewer, until each fan is a few bright threads strung from its knot
+// Knob 3: Slats. How far a row of slats in the lens is shut. Down here there are none and the light is whole. The first clicks comb every fan into five threads, and on the way up the slats throw those apart, the white knots come undone and the four lamps are four harps strung across one another
 // Knob 4: Hoop. How far the lamps are bent round. Down here they are all but straight beams across the panel. On the way up they curl, and up there they are closed hoops, sharp in two places each
 //
 const W = 64, H = 128;
@@ -40,13 +40,13 @@ const LOW = [-1, 0, 0, 0.06], TOP = [1, 4, 1, 1]; // where the four knobs end
 const GLIDE = 41; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 const N = 4, CELL = 4, NX = W / CELL + 1, NY = H / CELL; // how many lamps, and how far apart the LEDs are at which a lamp is worked out. Between those it runs on straight
 const BEAT = 1900, LAG = 3400, LEAN = 12900, STEEP = 1300; // how fast the lamps rock, 16384 to there and back in a second, how far each is behind the one before and how far they lean, 65536 to a turn, and how deep a lamp that leans halfway goes, 2048 to as deep as long
-const FLIP = 12500, REST = 90, RISE = 70, TIRE = [150, 38, 1100]; // how fast a tap takes them over to the other side, 16777216 to there and back in 1024 to a second, how soon it comes to rest there, how soon it is at speed, and how tired a tap leaves them, 256 to all, how much slower that makes the next one, and how long they need to rest
+const FLIP = 18000, REST = 180, RISE = 30, TIRE = [256, 60, 2200]; // how fast a tap takes them over to the other side, 16777216 to there and back in 1024 to a second, how soon it comes to rest there, how soon it is at speed, and how tired a tap leaves them, 256 to all, how much slower that makes the next one, and how long they need to rest
 const PLACE = [8, 48], DEPTH = 5, DRIFT = 14, TURN = 9000, WANDER = [300, 220]; // how far from the left a lamp hangs, LEDs, from and over how many, how far before or behind the middle depth, how far it drifts, how far it turns in the plane of the panel to either side, 65536 to all round, and how fast, at least and how much more at most, 16384 to there and back in a second
 const BOW = [120, 260], ROUND = [20, 44, 26, 36]; // how far a lamp is bent with K4 down, 131072 to one LED round, and how large round it is with K4 up, LEDs
 const FAR = 44, WIDE = [60, 760, -35]; // how far K1 sets the lens to either side, LEDs, and how fast a lamp widens out of focus, 4096 to an LED for each LED: with K2 down, and what each quarter of the way adds, and adds again
 const NEAR = 1024, BROAD = 1280, WIDEST = 856; // how many steps the tables for a lamp's round have, how wide a lamp is at least, 256 to an LED, for its light to run straight over four LEDs, and where it is too pale to see, 16 to an LED
 const THIN = 192, LIGHT = 1500, MOST = 1280, TOE = 290, SIDE = 380; // how wide a lamp is where it is sharp, 256 to an LED to each side, how bright it is two LEDs wide, the brightest and what is taken off so that the palest go dark, 1024 to one, and how wide it is when it has all its colour
-const SLATS = [2560, 1024], SHUT = 208, LIFT = 180, CALM = 160; // how many threads a lamp falls into with K3 just up and all the way up, 256 to one, one of them down its middle and at the end two on its rims, where only what is in front has light, how much of the way between them is dark with K3 up, 256 to all, how much brighter that makes them, and how long it takes the threads to blur when K4 swings them past, and to come back, 1024 to a second
+const SLATS = 5, SHUT = 176, LIFT = 1200, EVEN = 1100, PART = 26, CLOSE = 1, CALM = 160; // how many threads a lamp falls into, how much of the way between them is dark with K3 up, 256 to all, how much brighter that makes them, 256 to as bright again, and how bright any of them gets then, how far that throws the two rims of a lamp apart where it is sharp, 1 to half an LED to each side, how much less it widens out of focus, 4 to all, and how long it takes the threads to blur when K4 swings them past, and to come back, 1024 to a second
 const BANDS = 42, LEFT = 1, RIGHT = 2, PALE = 4, EDGE = 16, FRONT = 32, BEHIND = 64, DARK = 128; // how many widths the table for the threads has, and what there is to know about a lamp at one LED: all of it to one side, too pale to see (twice that behind), an edge of it near, in front or behind, and between two threads
 
 export function setup(params) {
@@ -121,34 +121,34 @@ export function update(dt, input, params) {
 }
 
 const thread = (n) => mag(((n + 128) & 255) - 128) * 2; // how far from the middle of the nearest thread, 256 to halfway to the next
-function nodes(s, j, to, open, set, k2, lit, many) { // each lamp at the LEDs of one row of the lattice: how far off it is, 256 to an LED, how wide, less than nothing in front, and if it reaches there, where in its threads that is and how much light falls there
+function nodes(s, j, to, open, set, k2, lit, top, thin) { // each lamp at the LEDs of one row of the lattice: how far off it is, 256 to an LED, how wide, less than nothing in front, and if it reaches there, where in its threads that is and how much light falls there
   const { half, over, share, pale, rim, dome, band, gate, d, w, wide, at, light, kind } = s;
   for (let l = 0, o = to; l < N; l++) {
     const c = s.c[l], q = s.q[l], k = s.bend[l], y = j * CELL * 16 - s.y[l], z = s.z[l] - set, deep = s.deep[l];
     for (let i = 0; i < NX; i++, o++) {
       const x = i * CELL * 16 - s.x[l], u = (x * c + y * q) >> 10, v = (y * c - x * q) >> 10, n = ((((x * x + y * y) >> 6) * k) >> 11) - 2 * v;
       const r = max(0, 4194304 + (((n >> 2) * k) >> 1)), e = r < 16777216 ? (r + 8192) >> 14 : NEAR + 1 + ((r + 131072) >> 18); // how far from the middle of its round, times itself, 4194304 to as far as the lamp
-      const dn = (n * half[e]) >> 12, wn = ((z + ((((u * over[e]) >> 12) * deep) >> 11)) * open) >> 12, a = mag(dn), b = THIN + mag(wn), front = wn < 0;
+      const dn = (n * half[e]) >> 12, wn = ((z + ((((u * over[e]) >> 12) * deep) >> 11)) * open) >> 12, a = mag(dn), b = thin + mag(wn), front = wn < 0;
       d[o] = dn, w[o] = wn;
       if (a > b + 128) {
         kind[o] = (front ? FRONT : BEHIND) | (dn < 0 ? LEFT : RIGHT) | EDGE;
         continue;
       }
       const f = min(WIDEST, b >> 4), edge = b < BROAD || b - a < (k2 ? front ? 256 : max(256, (b * (1024 - k2)) >> 13) : front ? BROAD : b >> 3);
-      wide[o] = f, at[o] = (((dn * share[f]) >> 12) * many) >> 9; // 256 from one thread to the next
-      if (!edge) light[o] = ((pale[f] * lit * (front ? rim[min(255, (b - a + 128) >> 4)] : dome[min(256, (a * share[f]) >> 12)])) >> 12) + 8; // and a little, so that rounding never takes it under nothing
+      wide[o] = f, at[o] = (((dn * share[f]) >> 12) * SLATS) >> 1; // 256 from one thread to the next
+      if (!edge) light[o] = min(top * 16, (pale[f] * lit * (front ? rim[min(255, (b - a + 128) >> 4)] : dome[min(256, (a * share[f]) >> 12)])) >> 12) + 8; // and a little, so that rounding never takes it under nothing
       kind[o] = (front ? FRONT : BEHIND) | (pale[f] ? 0 : front ? PALE : PALE * 2) | (edge ? EDGE : 0) | (k2 && b >= BROAD && !gate[band[f] + ((at[o] >> 1) & 127)] ? DARK : 0);
     }
   }
 }
 
 export function draw(display, params) {
-  const s = params.st, { m, g, share, pale, rim, dome, tone, band, gate, d, w, wide, at, light, kind } = s, k0 = s.k[0] >> 4, k1 = s.k[1] >> 4, k3 = s.k[3] >> 4;
-  const k2 = ((s.k[2] >> 8) * (384 - (s.k[2] >> 9))) >> 8, many = SLATS[0] + (((SLATS[1] - SLATS[0]) * k2) >> 8); // the first clicks shut the most, and then the threads part
-  const open = ((WIDE[0] + ((k1 * WIDE[1]) >> 10) + ((((k1 * k1) >> 10) * WIDE[2]) >> 10)) * (1024 - k2)) >> 10, set = ((k0 - 2048) * (2867 + ((mag(k0 - 2048) * 1229) >> 11)) >> 12) * FAR >> 3, lit = 256 + ((k2 * LIFT) >> 8), blur = s.swing >> 6; // what light the slats leave is brighter
+  const s = params.st, { m, g, share, pale, rim, dome, tone, band, gate, d, w, wide, at, light, kind } = s, k0 = s.k[0] >> 4, k1 = s.k[1] >> 4, k3 = ((s.k[3] >> 4) * (6554 - ((s.k[3] * 2458) >> 16))) >> 12;
+  const k2 = ((s.k[2] >> 8) * (384 - (s.k[2] >> 9))) >> 8; // the first clicks shut the most
+  const open = ((WIDE[0] + ((k1 * WIDE[1]) >> 10) + ((((k1 * k1) >> 10) * WIDE[2]) >> 10)) * (1024 - k2 * CLOSE)) >> 10, set = ((k0 - 2048) * (2867 + ((mag(k0 - 2048) * 1229) >> 11)) >> 12) * FAR >> 3, lit = 256 + ((k2 * LIFT) >> 8), top = MOST * 2 - ((k2 * (MOST * 2 - EVEN)) >> 8), thin = THIN + ((k2 * PART) >> 1), blur = s.swing >> 6; // what light the slats leave is brighter
   if (k2 * 1024 + blur !== s.shut) { // how much light each place across a thread lets by, a row for each width
     const cut = 256 - ((k2 * SHUT) >> 8), slack = 128 + max(0, 128 - k2 * 5) + blur; // how much of the way from the middle of a thread to the next gap is lit, 256 to all
-    for (let i = 0; i < BANDS * 128; i++) gate[i] = clip((((cut - thread((i & 127) * 2)) * div(s.gauge[i >> 7] * 1280, many)) >> 8) + slack, blur, 255);
+    for (let i = 0; i < BANDS * 128; i++) gate[i] = clip((((cut - thread((i & 127) * 2)) * s.gauge[i >> 7]) >> 8) + slack, blur, 255);
     s.shut = k2 * 1024 + blur;
   }
   for (let l = 0; l < N; l++) {
@@ -156,10 +156,10 @@ export function draw(display, params) {
     s.x[l] = s.left[l] + ((sine((p * 2) & 65535) * DRIFT) >> 10), s.y[l] = s.top[l] + ((sine((p + 16384) & 65535) * DRIFT) >> 10);
     s.c[l] = sine((a + 16384) & 65535), s.q[l] = sine(a & 65535), s.deep[l] = div(sine(lean & 65535) * STEEP, sine((lean + 16384) & 65535)), s.bend[l] = s.bow[l] + (((s.hoop[l] - s.bow[l]) * k3) >> 12);
   }
-  nodes(s, 0, 0, open, set, k2, lit, many);
+  nodes(s, 0, 0, open, set, k2, lit, top, thin);
   for (let j = 0; j < NY; j++) {
     const up = (j & 1) * N * NX, down = N * NX - up;
-    nodes(s, j + 1, down, open, set, k2, lit, many);
+    nodes(s, j + 1, down, open, set, k2, lit, top, thin);
     m.fill(0), g.fill(0);
     for (let l = 0; l < N; l++) {
       for (let left = 0, o = up + l * NX, n = down + l * NX; left < W; left += CELL, o++, n++) { // four LEDs by four at once
@@ -185,12 +185,13 @@ export function draw(display, params) {
           let d = da * 4 + dc * f, w = wa * 4 + wc * f; // 1024 to an LED from here
           const dd = (db * 4 + de * f - d) >> 2, dw = (wb * 4 + we * f - w) >> 2;
           for (let x = f * W + left, n = CELL; n; n--, x++, d += dd, w += dw) {
-            const a = mag(d) >> 2, b = THIN + (mag(w) >> 2), e = b - a + 128;
+            const a = mag(d) >> 2, b = thin + (mag(w) >> 2), e = b - a + 128;
             if (e <= 0) continue;
             const at = min(WIDEST, b >> 4), over = (a * share[at]) >> 12;
-            let i = (pale[at] * lit) >> 8;
-            if (k2) i = (i * gate[band[at] + (((over * many) >> 10) & 127)]) >> 8;
-            i = w < 0 ? (i * rim[min(255, e >> 4)]) >> 8 : (((i * dome[min(256, over)]) >> 8) * min(256, e)) >> 8;
+            let i = pale[at] * lit;
+            i = min(top, ((i >> 4) * (w < 0 ? rim[min(255, e >> 4)] : dome[min(256, over)])) >> 12);
+            if (k2) i = (i * gate[band[at] + (((over * SLATS) >> 2) & 127)]) >> 8;
+            if (w >= 0) i = (i * min(256, e)) >> 8;
             if (w <= -4 * SIDE) m[x] += i;
             else if (w >= 4 * SIDE) g[x] += i;
             else {
