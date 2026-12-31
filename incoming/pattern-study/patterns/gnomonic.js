@@ -38,15 +38,15 @@ const mix = (h, v) => { h = Math.imul(h ^ v, 2654435761), h ^= h >>> 15, h = Mat
 const LOW = [-1, 0, 0, -1], TOP = [1, 4, 1, 1]; // where the four knobs end
 const GLIDE = 41; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 const ROWS = 18, CELLS = 5, KNOTS = 2 * ROWS + 1; // rings of slots from one end of the tube to the other, slots round a ring, and the places along it whose turn is known
-const FAR = 6656, OFF = 11264, CLOSE = 486; // how far the lamp is from the wall, 256 to an LED, how much K1 adds to that on the way down, and by how much it is divided on the way up, 256 to once
+const FAR = 6656, SPAN = 8400; // how far the lamp is from the wall, 256 to an LED. K1 takes it out to nearly three times that and in to a third of it, by as large a part with every click
 const LEAST = 5120; // the light does not gather closer than this, 256 to an LED
-const LEAN = [2086, 8300]; // how far the tube leans, 65536 to a turn, and how much K3 adds
+const LEAN = [2086, 9400]; // how far the tube leans, 65536 to a turn, and how much K3 adds
 const OPEN = [80, 470, 1920]; // how broad every slot is with K4 down and with it up, like CUT, and how long it is there, 2048 to all the way to the next
 const HANG = [[5632, 1792, 1369], [18432, 2816, 997]]; // where in front of the wall the lamp hangs, how far it sways, 256 to an LED, and how quickly, 65536 to a turn in a second
 const ROLL = [4380, 900, 6000]; // which way across the wall the tube lies, how far it is pulled round by its own twist, and how far K3 swings it
-const TURN = 35036, TIE = 47, LOSS = 330; // the end that is driven, 67108864 to a turn in a step, how stiff the tube is to a twist, 1024 to all of it at once, and how much of it dies away, 65536 to all
+const TURN = 35036, TIE = 47, LOSS = 600; // the end that is driven, 67108864 to a turn in a step, how stiff the tube is to a twist, 1024 to all of it at once, and how much of it dies away, 65536 to all
 const GRIP = 801000, SLACK = 80100, RUN = 171, CATCH = 50050; // how much twist the brake holds, how much is left when it runs freely, how quickly it runs, 1024 to all of that in a step, and how slow it must be to be caught again
-const KNOCK = [285000, 64]; // how quickly a tap turns the middle of the tube, 67108864 to a turn in a step, and for how many steps it does. However often it is tapped it goes no quicker
+const KNOCK = [215000, 60]; // how quickly a tap turns the middle of the tube, 67108864 to a turn in a step, and for how many steps it does. However often it is tapped it goes no quicker
 const STEP = 8; // 1024 to a second
 const INK = [[0, 0, 0, 0], [13, 0, 26, 24], [61, 16, 110, 50], [122, 170, 200, 10], [180, 255, 236, 90], [238, 255, 253, 236], [255, 255, 255, 246]]; // the light, from none to all of it
 
@@ -144,10 +144,10 @@ export function update(dt, input, params) {
 }
 
 export function draw(display, params) {
-  const s = params.st, a = s.k[0] >> 4;
-  const D = a < 0 ? FAR + ((OFF * -a) >> 12) : div(FAR * 256, 256 + ((CLOSE * a) >> 12)), R = max(D, LEAST);
+  const s = params.st, a = s.k[0] >> 4, b = s.k[2] >> 4;
+  const D = div(FAR * (SPAN - a), SPAN + a), R = max(D, LEAST);
   const [fx, fy] = HANG.map(([at, by, how], i) => at + ((by * sine((wide(s.time, how, 10) + 16384 * i) & 65535)) >> 14));
-  const roll = ROLL[0] + ((ROLL[1] * s.pull) >> 15) + ((ROLL[2] * (s.k[2] >> 4)) >> 12), lean = LEAN[0] + ((LEAN[1] * (s.k[2] >> 4)) >> 12);
+  const roll = ROLL[0] + ((ROLL[1] * s.pull) >> 15) + ((ROLL[2] * b) >> 12), lean = LEAN[0] + ((LEAN[1] * ((b + ((b * b) >> 12)) >> 1)) >> 12); // slowly at first, since the end of the tube comes from far away
   const cr = sine(roll + 16384), sr = sine(roll), cl = sine(lean + 16384), sl = sine(lean);
   for (let i = 0; i < KNOTS; i++) s.turn[i] = ((s.q[i] + ((s.v[i] * s.left) >> 3)) >> 10);
   for (let i = 0; i < KNOTS; i++) { // how much further round the next one is, and where the tube is twisted a slot lies aslant and is thinner for it
@@ -185,12 +185,12 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) {
       const w = now[0][x], j = w >> 10, gt = now[2][x], go = now[3][x];
       let c = 0;
-      if (w >= 512 && w < 17920) { // how much of the LED lies in the slot, 256 to all of it. A gap or a slot narrower than an LED is never darker or brighter than it is broad
-        const t = max(min(256, (((ht[j] - mag((w & 1023) - 512)) * gt) >> 6) + 128), 256 - (((512 - ht[j]) * gt) >> 5));
+      if (w >= 512 && w < 17920) { // how much of the LED lies in the slot, 256 to all of it. A slot narrower than two LEDs is dimmer for it, and a gap narrower than one is less dark
+        const t = max(min(256, (((ht[j] - mag((w & 1023) - 512)) * gt) >> 6) + 128, (ht[j] * gt) >> 6), 256 - (((512 - ht[j]) * gt) >> 5));
         if (t > 0) {
           const cell = ((now[1][x] + off[j]) & 65535) * CELLS, l = hl[j * CELLS + (cell >> 16)];
-          const o = max(min(256, (((l - mag(((cell & 65535) >> 4) - 2048)) * go) >> 6) + 128), 256 - ((max(0, 2048 - l) * go) >> 5));
-          if (o > 0) c = tone[(((((t * o) >> 8) * min(256, (ht[j] * gt) >> 6)) >> 8) * now[4][x]) >> 8];
+          const o = max(min(256, (((l - mag(((cell & 65535) >> 4) - 2048)) * go) >> 6) + 128, (l * go) >> 6), 256 - ((max(0, 2048 - l) * go) >> 5));
+          if (o > 0) c = tone[(((t * o) >> 8) * now[4][x]) >> 8];
         }
       }
       display.setPixel(x, y, c & 255, (c >> 8) & 255, c >> 16);

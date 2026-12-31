@@ -39,15 +39,15 @@ constexpr int32_t W = FRAME_W, H = FRAME_H;
 constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, -1.0f}, TOP_[4] = {1.0f, 4.0f, 1.0f, 1.0f};  // where the four knobs end
 constexpr int32_t GLIDE = 41;  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 constexpr int32_t ROWS = 18, CELLS = 5, KNOTS = 2 * ROWS + 1;  // rings of slots from one end of the tube to the other, slots round a ring, and the places along it whose turn is known
-constexpr int32_t FAR_ = 6656, OFF_ = 11264, CLOSE_ = 486;  // how far the lamp is from the wall, 256 to an LED, how much K1 adds to that on the way down, and by how much it is divided on the way up, 256 to once
+constexpr int32_t FAR_ = 6656, SPAN = 8400;  // how far the lamp is from the wall, 256 to an LED. K1 takes it out to nearly three times that and in to a third of it, by as large a part with every click
 constexpr int32_t LEAST = 5120;  // the light does not gather closer than this, 256 to an LED
-constexpr int32_t LEAN[2] = {2086, 8300};  // how far the tube leans, 65536 to a turn, and how much K3 adds
+constexpr int32_t LEAN[2] = {2086, 9400};  // how far the tube leans, 65536 to a turn, and how much K3 adds
 constexpr int32_t OPEN[3] = {80, 470, 1920};  // how broad every slot is with K4 down and with it up, like CUT, and how long it is there, 2048 to all the way to the next
 constexpr int32_t HANG[2][3] = {{5632, 1792, 1369}, {18432, 2816, 997}};  // where in front of the wall the lamp hangs, how far it sways, 256 to an LED, and how quickly, 65536 to a turn in a second
 constexpr int32_t ROLL[3] = {4380, 900, 6000};  // which way across the wall the tube lies, how far it is pulled round by its own twist, and how far K3 swings it
-constexpr int32_t TURN = 35036, TIE = 47, LOSS = 330;  // the end that is driven, 67108864 to a turn in a step, how stiff the tube is to a twist, 1024 to all of it at once, and how much of it dies away, 65536 to all
+constexpr int32_t TURN = 35036, TIE = 47, LOSS = 600;  // the end that is driven, 67108864 to a turn in a step, how stiff the tube is to a twist, 1024 to all of it at once, and how much of it dies away, 65536 to all
 constexpr int32_t GRIP = 801000, SLACK = 80100, RUN = 171, CATCH_ = 50050;  // how much twist the brake holds, how much is left when it runs freely, how quickly it runs, 1024 to all of that in a step, and how slow it must be to be caught again
-constexpr int32_t KNOCK[2] = {285000, 64};  // how quickly a tap turns the middle of the tube, 67108864 to a turn in a step, and for how many steps it does. However often it is tapped it goes no quicker
+constexpr int32_t KNOCK[2] = {215000, 60};  // how quickly a tap turns the middle of the tube, 67108864 to a turn in a step, and for how many steps it does. However often it is tapped it goes no quicker
 constexpr int32_t STEP = 8;  // 1024 to a second
 constexpr int32_t CUT[3] = {317, 113, 36};  // half how much of its ring a slot takes up along the tube, 1024 to all
 constexpr int32_t INK[7][4] = {{0, 0, 0, 0}, {13, 0, 26, 24}, {61, 16, 110, 50}, {122, 170, 200, 10}, {180, 255, 236, 90}, {238, 255, 253, 236}, {255, 255, 255, 246}};  // the light, from none to all of it
@@ -190,11 +190,11 @@ void update(float dt, const InputFrame& input) {
 }
 
 void draw() {
-  const int32_t a = k_[0] >> 4;
-  const int32_t D = a < 0 ? FAR_ + ((OFF_ * -a) >> 12) : FAR_ * 256 / (256 + ((CLOSE_ * a) >> 12)), R = most(D, LEAST);
+  const int32_t a = k_[0] >> 4, b = k_[2] >> 4;
+  const int32_t D = FAR_ * (SPAN - a) / (SPAN + a), R = most(D, LEAST);
   int32_t hang[2];
   for (int32_t i = 0; i < 2; i++) hang[i] = HANG[i][0] + ((HANG[i][1] * sine((int32_t)((((int64_t)time_ * HANG[i][2]) >> 10) + 16384 * i) & 65535)) >> 14);
-  const int32_t roll = ROLL[0] + ((ROLL[1] * pull_) >> 15) + ((ROLL[2] * (k_[2] >> 4)) >> 12), lean = LEAN[0] + ((LEAN[1] * (k_[2] >> 4)) >> 12);
+  const int32_t roll = ROLL[0] + ((ROLL[1] * pull_) >> 15) + ((ROLL[2] * b) >> 12), lean = LEAN[0] + ((LEAN[1] * ((b + ((b * b) >> 12)) >> 1)) >> 12);  // slowly at first, since the end of the tube comes from far away
   const int32_t cr = sine(roll + 16384), sr = sine(roll), cl = sine(lean + 16384), sl = sine(lean);
   for (int32_t i = 0; i < KNOTS; i++) turn_[i] = add(q_[i], (v_[i] * left_) >> 3) >> 10;
   for (int32_t i = 0; i < KNOTS; i++) {  // how much further round the next one is, and where the tube is twisted a slot lies aslant and is thinner for it
@@ -236,13 +236,13 @@ void draw() {
     for (int32_t x = 0; x < W; x++) {
       const int32_t w = now->w[x];
       if (w < 512 || w >= 17920) continue;
-      const int32_t j = w >> 10, h = ht_[j], gt = now->t[x], go = now->o[x];  // how much of the LED lies in the slot, 256 to all of it. A gap or a slot narrower than an LED is never darker or brighter than it is broad
-      const int32_t t = most(least(256, (((h - mag((w & 1023) - 512)) * gt) >> 6) + 128), 256 - (((512 - h) * gt) >> 5));
+      const int32_t j = w >> 10, h = ht_[j], gt = now->t[x], go = now->o[x];  // how much of the LED lies in the slot, 256 to all of it. A slot narrower than two LEDs is dimmer for it, and a gap narrower than one is less dark
+      const int32_t t = most(least(least(256, (h * gt) >> 6), (((h - mag((w & 1023) - 512)) * gt) >> 6) + 128), 256 - (((512 - h) * gt) >> 5));
       if (t <= 0) continue;
       const int32_t cell = ((now->u[x] + off_[j]) & 65535) * CELLS, l = hl_[j * CELLS + (cell >> 16)];
-      const int32_t o = most(least(256, (((l - mag(((cell & 65535) >> 4) - 2048)) * go) >> 6) + 128), 256 - ((most(0, 2048 - l) * go) >> 5));
+      const int32_t o = most(least(least(256, (l * go) >> 6), (((l - mag(((cell & 65535) >> 4) - 2048)) * go) >> 6) + 128), 256 - ((most(0, 2048 - l) * go) >> 5));
       if (o <= 0) continue;
-      const uint32_t c = tone_[(((((t * o) >> 8) * least(256, (h * gt) >> 6)) >> 8) * now->f[x]) >> 8];
+      const uint32_t c = tone_[(((t * o) >> 8) * now->f[x]) >> 8];
       if (c) PFCanvas::setPixel(x, y, (uint8_t)c, (uint8_t)(c >> 8), (uint8_t)(c >> 16));
     }
   }
