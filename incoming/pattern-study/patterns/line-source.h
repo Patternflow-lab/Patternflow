@@ -40,14 +40,14 @@ constexpr float LOW_[4] = {-1.0f, 0.0f, -1.0f, -1.0f}, TOP_[4] = {1.0f, 4.0f, 1.
 constexpr int32_t GLIDE = 41;  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 constexpr int32_t N = 3, STEP = 8;  // the hoops, and how long a step of the turning is, 1024 to a second
 constexpr int32_t HOOP[N][5] = {{175, 14, 62, 2816, 150}, {-18, 20, 70, 2560, 256}, {80, 34, 62, 1536, 90}};  // where each lies as it opens: which way from the middle in degrees, how many LEDs off its band is there, how large it is round, half how broad its band is, 256 to an LED, and how far off the wall it hangs, 256 to where the lamps hang twice as far
-constexpr int32_t CLOSED[N][3] = {{-22, 38, 1700}, {28, 42, 1500}, {42, 42, 1300}};  // and with K3 up: how far off, how large, and how broad
+constexpr int32_t CLOSED[N][3] = {{-22, 38, 1700}, {28, 42, 1500}, {42, 42, 1300}};  // and with K3 up: how far off and how large, and then half how broad
 constexpr int32_t FLAT = 1000;  // how large they are with K3 down, so large that they are straight
 constexpr int32_t LONG[3] = {150, 3900, 7000};  // half how long a lamp is with K1 down and half way, 256 to an LED on the wall behind a hoop as far off as can be, and how much K1 adds from there
 constexpr int32_t PULL[2] = {12500, 12500};  // how far its middle goes along it on the way, since a lamp is drawn out of one of its ends
 constexpr int32_t SLIDE = 1200;  // and how much further than that at the top, 4096 to as far again
 constexpr int32_t LIFT = 760;  // how much further off the wall K4 takes them from where it opens, 256 to as far again
 constexpr int32_t THIN = 420, FULL = 2000;  // half how broad a band is at the least, and how much K2 adds to it on the way up
-constexpr int32_t WIRE[2] = {77, 200};  // with K2 down it is this much of the lamp's half shadow, and at most this much of what it opens as, 256 to all, so that a long lamp never melts a wire away
+constexpr int32_t WIRE[3] = {77, 200, 1400};  // with K2 down it is this much of the lamp's half shadow, and at most this much of what it opens as, 256 to all, and the lamps are drawn in to this much of their length, 4096 to all, so that they never melt a wire away
 constexpr int32_t OUT = 180;  // and how much of that goes to the side away from the middle of the panel, 256 to all of it
 constexpr int32_t ROLL = 4500;  // and how far the hoops turn on the way there, 65536 to a turn, so that the gaps between them are never the same
 constexpr int32_t SKEW[N] = {420, -430, 400};  // how far the hole of each lies to one side, 256 to half its breadth, so that the band swells and runs out to a point. At 512 it would be shut there
@@ -65,7 +65,7 @@ float tubeK = 0.0f, broadK = 2.0f, bendK = 0.0f, liftK = 0.06f;  // where the La
 static uint32_t tone_[512], seed_;
 static int32_t k_[4], on_, part_, left_, rest_, push_, apart_, fly_;
 static int32_t a_[N], d_[N], q_[3], w_[3], x_[4], v_[4];  // 67108864 to a turn, and 65536 to an LED
-static int32_t off_[N], big_[N], half_[N], far_[N], near_[N], sway_[N], long_, pull_, roll_, fine_;
+static int32_t off_[N], big_[N], half_[N], far_[N], near_[N], long_, pull_, roll_, fine_;
 static int16_t edge_[4][SPAN];
 static uint16_t arch_[1026];
 static uint8_t sum_[257], hid_[2 * EDGE + 257], lit_[2][W * H];
@@ -101,6 +101,7 @@ static void tune() {  // what the four knobs come to
   const int32_t a = k_[0] >> 4, b = k_[1] >> 6, o = k_[2] >> 4, c = k_[3] >> 4;  // -4096..4096, 0..4096, and both others like the first
   const int32_t u = a + 4096, up = most(0, a), dn = c + 4096, on = most(0, c), shut = most(0, o), more = most(0, b - 2048);  // each sets off at once from where it opens
   long_ = a < 0 ? LONG[0] + (((LONG[1] - LONG[0]) * u) >> 12) : LONG[1] + ((LONG[2] * up) >> 12);
+  if (b < 2048) long_ = (long_ * (WIRE[2] + (((4096 - WIRE[2]) * b) >> 11))) >> 12;
   pull_ = a + ((((up * up) >> 12) * SLIDE) >> 12), roll_ = (more * ROLL) >> 11;
   const int32_t lift = c < 0 ? dn : 4096 + ((LIFT * rush(on)) >> 8);
   for (int32_t i = 0; i < N; i++) {
@@ -108,7 +109,7 @@ static void tune() {  // what the four knobs come to
     const int32_t* const z = CLOSED[i];
     const int32_t bent = 4194304 / e[2], to = 4194304 / (o < 0 ? FLAT : z[1]);  // how much it bends, 4194304 to a hoop an LED large
     const int32_t w = e[3] + (((z[2] - e[3]) * shut) >> 12);
-    far_[i] = (e[4] * lift) >> 12, near_[i] = (e[4] * (c < 0 ? lift : 4096 + ((lift - 4096) >> 2))) >> 12, sway_[i] = (e[4] * (c < 0 ? lift : 4096 + ((lift - 4096) >> 3))) >> 12;
+    far_[i] = (e[4] * lift) >> 12, near_[i] = (e[4] * (c < 0 ? lift : 4096 + ((lift - 4096) >> 3))) >> 12;
     big_[i] = 1073741824 / (bent + (((to - bent) * mag(o)) >> 12));  // 256 to an LED
     off_[i] = e[1] * 256 + (((z[0] - e[1]) * shut) >> 4) + d_[i];
     const int32_t thin = least((w * WIRE[1]) >> 8, most(THIN, (((near_[i] * long_) >> 8) * WIRE[0]) >> 8));
@@ -284,7 +285,7 @@ void draw() {
     for (int32_t i = 0; i < N; i++) {
       const int32_t g = far_[i], a = a_[i] + round, D = off_[i] + big_[i], fx = sine(a + 16384), fy = sine(a), skew = (half_[i] * SKEW[i]) >> 8;
       const int32_t drawn = (near_[i] * ((PULL[k] * pull_) >> 12)) >> 8;
-      const int32_t cx = wide(fx, D, 14) + wide(ux, drawn, 14) - g * HANG[k][0] - ((sway_[i] * lx) >> 8), cy = wide(fy, D, 14) + wide(uy, drawn, 14) - g * HANG[k][1] - ((sway_[i] * ly) >> 8);  // where the middle of its shadow lies
+      const int32_t cx = wide(fx, D, 14) + wide(ux, drawn, 14) - g * HANG[k][0] - ((near_[i] * lx) >> 8), cy = wide(fy, D, 14) + wide(uy, drawn, 14) - g * HANG[k][1] - ((near_[i] * ly) >> 8);  // where the middle of its shadow lies
       shade(lit_[k], cx, cy, cx - ((fy * skew) >> 14), cy + ((fx * skew) >> 14), ux, uy, big_[i], half_[i], most(SHARP, (near_[i] * long_) >> 8));
     }
   }
