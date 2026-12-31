@@ -41,10 +41,10 @@ constexpr int32_t GLIDE = 41;  // the picture goes from one step of a knob to th
 constexpr int32_t ROWS = 18, CELLS = 5, KNOTS = 2 * ROWS + 1;  // rings of slots from one end of the tube to the other, slots round a ring, and the places along it whose turn is known
 constexpr int32_t FAR_ = 6656, SPAN = 8400;  // how far the lamp is from the wall, 256 to an LED. K1 takes it out to nearly three times that and in to a third of it, by as large a part with every click
 constexpr int32_t LEAST = 5120;  // the light does not gather closer than this, 256 to an LED
-constexpr int32_t LEAN[2] = {2086, 9400};  // how far the tube leans, 65536 to a turn, and how much K3 adds
+constexpr int32_t LEAN[2] = {2086, 8800};  // how far the tube leans, 65536 to a turn, and how much K3 adds
 constexpr int32_t OPEN[3] = {80, 470, 1920};  // how broad every slot is with K4 down and with it up, like CUT, and how long it is there, 2048 to all the way to the next
 constexpr int32_t HANG[2][3] = {{5632, 1792, 1369}, {18432, 2816, 997}};  // where in front of the wall the lamp hangs, how far it sways, 256 to an LED, and how quickly, 65536 to a turn in a second
-constexpr int32_t ROLL[3] = {4380, 900, 6000};  // which way across the wall the tube lies, how far it is pulled round by its own twist, and how far K3 swings it
+constexpr int32_t ROLL[3] = {4380, 900, 4800};  // which way across the wall the tube lies, how far it is pulled round by its own twist, and how far K3 swings it
 constexpr int32_t TURN = 35036, TIE = 47, LOSS = 600;  // the end that is driven, 67108864 to a turn in a step, how stiff the tube is to a twist, 1024 to all of it at once, and how much of it dies away, 65536 to all
 constexpr int32_t GRIP = 801000, SLACK = 80100, RUN = 171, CATCH_ = 50050;  // how much twist the brake holds, how much is left when it runs freely, how quickly it runs, 1024 to all of that in a step, and how slow it must be to be caught again
 constexpr int32_t KNOCK[2] = {215000, 60};  // how quickly a tap turns the middle of the tube, 67108864 to a turn in a step, and for how many steps it does. However often it is tapped it goes no quicker
@@ -194,7 +194,7 @@ void draw() {
   const int32_t D = FAR_ * (SPAN - a) / (SPAN + a), R = most(D, LEAST);
   int32_t hang[2];
   for (int32_t i = 0; i < 2; i++) hang[i] = HANG[i][0] + ((HANG[i][1] * sine((int32_t)((((int64_t)time_ * HANG[i][2]) >> 10) + 16384 * i) & 65535)) >> 14);
-  const int32_t roll = ROLL[0] + ((ROLL[1] * pull_) >> 15) + ((ROLL[2] * b) >> 12), lean = LEAN[0] + ((LEAN[1] * ((b + ((b * b) >> 12)) >> 1)) >> 12);  // slowly at first, since the end of the tube comes from far away
+  const int32_t roll = ROLL[0] + ((ROLL[1] * pull_) >> 15) + ((ROLL[2] * b) >> 12), lean = LEAN[0] + ((LEAN[1] * ((3 * b + ((b * b) >> 12)) >> 2)) >> 12);  // slowly at first, since the end of the tube comes from far away
   const int32_t cr = sine(roll + 16384), sr = sine(roll), cl = sine(lean + 16384), sl = sine(lean);
   for (int32_t i = 0; i < KNOTS; i++) turn_[i] = add(q_[i], (v_[i] * left_) >> 3) >> 10;
   for (int32_t i = 0; i < KNOTS; i++) {  // how much further round the next one is, and where the tube is twisted a slot lies aslant and is thinner for it

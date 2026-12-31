@@ -40,10 +40,10 @@ const GLIDE = 41; // the picture goes from one step of a knob to the next. It se
 const ROWS = 18, CELLS = 5, KNOTS = 2 * ROWS + 1; // rings of slots from one end of the tube to the other, slots round a ring, and the places along it whose turn is known
 const FAR = 6656, SPAN = 8400; // how far the lamp is from the wall, 256 to an LED. K1 takes it out to nearly three times that and in to a third of it, by as large a part with every click
 const LEAST = 5120; // the light does not gather closer than this, 256 to an LED
-const LEAN = [2086, 9400]; // how far the tube leans, 65536 to a turn, and how much K3 adds
+const LEAN = [2086, 8800]; // how far the tube leans, 65536 to a turn, and how much K3 adds
 const OPEN = [80, 470, 1920]; // how broad every slot is with K4 down and with it up, like CUT, and how long it is there, 2048 to all the way to the next
 const HANG = [[5632, 1792, 1369], [18432, 2816, 997]]; // where in front of the wall the lamp hangs, how far it sways, 256 to an LED, and how quickly, 65536 to a turn in a second
-const ROLL = [4380, 900, 6000]; // which way across the wall the tube lies, how far it is pulled round by its own twist, and how far K3 swings it
+const ROLL = [4380, 900, 4800]; // which way across the wall the tube lies, how far it is pulled round by its own twist, and how far K3 swings it
 const TURN = 35036, TIE = 47, LOSS = 600; // the end that is driven, 67108864 to a turn in a step, how stiff the tube is to a twist, 1024 to all of it at once, and how much of it dies away, 65536 to all
 const GRIP = 801000, SLACK = 80100, RUN = 171, CATCH = 50050; // how much twist the brake holds, how much is left when it runs freely, how quickly it runs, 1024 to all of that in a step, and how slow it must be to be caught again
 const KNOCK = [215000, 60]; // how quickly a tap turns the middle of the tube, 67108864 to a turn in a step, and for how many steps it does. However often it is tapped it goes no quicker
@@ -147,7 +147,7 @@ export function draw(display, params) {
   const s = params.st, a = s.k[0] >> 4, b = s.k[2] >> 4;
   const D = div(FAR * (SPAN - a), SPAN + a), R = max(D, LEAST);
   const [fx, fy] = HANG.map(([at, by, how], i) => at + ((by * sine((wide(s.time, how, 10) + 16384 * i) & 65535)) >> 14));
-  const roll = ROLL[0] + ((ROLL[1] * s.pull) >> 15) + ((ROLL[2] * b) >> 12), lean = LEAN[0] + ((LEAN[1] * ((b + ((b * b) >> 12)) >> 1)) >> 12); // slowly at first, since the end of the tube comes from far away
+  const roll = ROLL[0] + ((ROLL[1] * s.pull) >> 15) + ((ROLL[2] * b) >> 12), lean = LEAN[0] + ((LEAN[1] * ((3 * b + ((b * b) >> 12)) >> 2)) >> 12); // slowly at first, since the end of the tube comes from far away
   const cr = sine(roll + 16384), sr = sine(roll), cl = sine(lean + 16384), sl = sine(lean);
   for (let i = 0; i < KNOTS; i++) s.turn[i] = ((s.q[i] + ((s.v[i] * s.left) >> 3)) >> 10);
   for (let i = 0; i < KNOTS; i++) { // how much further round the next one is, and where the tube is twisted a slot lies aslant and is thinner for it
