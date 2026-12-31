@@ -6,6 +6,8 @@
  *
  * It holds a piece to what the room and the board need, and exits 1 on a miss:
  *
+ *   header  the site takes patterns/<slug>.h when it is pasted into Pattern Lab
+ *           (header.ts).
  *   flash   nothing in it flashes in a way that can bring on a seizure
  *           (flash.ts): at the opening, with the knobs at their ends, after a
  *           tap, and while each knob is turned from end to end.
@@ -37,6 +39,7 @@ import fs from "node:fs";
 import { colourOf } from "./colour";
 import { flashProblems, turningProblems } from "./flash";
 import { measureHands } from "./hand";
+import { headerProblems } from "./header";
 import { loadPattern, run, type Frame } from "./lab";
 import { lateness } from "./late";
 import { difference, measure } from "./measure";
@@ -96,6 +99,14 @@ function frames(knobs: number[], seconds: number, presses: [number, number][] = 
 }
 
 console.log(`work ${slug} · ${pattern.title}${quick ? " · quick" : ""}`);
+
+// Without a .h yet, the twin below is the one that says so.
+const hFile = pattern.file.replace(/\.js$/, ".h");
+if (fs.existsSync(hFile)) {
+  const wrong = headerProblems(fs.readFileSync(hFile, "utf8"));
+  for (const p of wrong) console.log(`  ${p}`);
+  console.log(`header         ${mark(!wrong.length)}`);
+}
 
 {
   const wrong = [...flashProblems(pattern), ...turningProblems(pattern)];
@@ -184,7 +195,6 @@ function watch(knobs: number[], seconds: number) {
 }
 
 // The twin, frame for frame, and what it costs.
-const hFile = pattern.file.replace(/\.js$/, ".h");
 const build = fs.existsSync(hFile) ? buildTwin(hFile, slug) : { exe: null, problems: [`no patterns/${slug}.h`], warnings: [], staticBytes: 0 };
 if (!build.exe) {
   console.log("twin");
