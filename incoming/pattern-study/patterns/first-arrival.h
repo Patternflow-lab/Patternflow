@@ -54,7 +54,7 @@ constexpr int32_t SHOVE = 2200, CALM = 170, REST = 1200;  // how much faster eve
 constexpr int32_t OPEN_UP = 240;  // how soon an end that was shut gets thin
 constexpr int32_t LOOSE = 12, FADE = 8192;  // how many cut pieces there may be at once. One gets darker once it is shorter than this
 constexpr int32_t ROWS = 2600;  // rows of lines there can be on the panel at once
-constexpr int32_t FILL = 200;  // how fast an LED may get brighter or darker, so that a dark place that is opened takes a tenth of a second or two to fill
+constexpr int32_t FILL = 100;  // how fast an LED may get brighter or darker, so that a dark place that is opened takes a tenth of a second or two to fill, and longer the farther light gets
 constexpr int32_t INK[6][3] = {{0, 0, 0}, {0, 30, 44}, {0, 96, 120}, {60, 180, 190}, {255, 210, 150}, {255, 252, 240}};
 
 float linesK = 0.0f, reachK = 2.0f, squareK = 0.0f, combK = 0.06f;  // where the Lab opens them
@@ -229,7 +229,7 @@ void update(float dt, const InputFrame& input) {
     if (d) k_[i] = !on_ || mag(d) < 128 ? to : k_[i] + d * t / (t + GLIDE);
   }
   on_ = 1;
-  if (input.btnPressed[3]) hit_ = most(hit_, ((SHOVE - many_ / 5 - (k_[2] >> 9) - (most(0, k_[3] - 3932) >> 7)) * power_) >> 12), power_ = (power_ * 3) >> 3;  // all at once the first time, and less while it has not come to rest
+  if (input.btnPressed[3]) hit_ = most(hit_, ((SHOVE - many_ / 5 - (k_[1] >> 10) - (k_[2] >> 9) - (most(0, k_[3] - 3932) >> 7)) * power_) >> 12), power_ = (power_ * 3) >> 3;  // all at once the first time, and less while it has not come to rest
   since_ = least(1 << 20, since_ + t);
   if (t) step(t);
 }
@@ -309,7 +309,7 @@ void draw() {
       const int32_t o = r->at, next = r->ok & 8 ? light_[o - r->step] : 0;
       light_[o] = (int16_t)most(light_[o], most(r->on + ((next * r->part) >> 8), (next * 3) >> 2));
     }
-    const int32_t by = least(255, (since_ * FILL) >> 8);
+    const int32_t by = least(255, (since_ * (FILL + least(110, less_))) >> 8);
     since_ = 0;
     for (int32_t y = 0; y < H; y++) {
       const int16_t* const o = light_ + y * W;

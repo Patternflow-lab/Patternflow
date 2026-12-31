@@ -36,7 +36,7 @@ const SHOVE = 2200, CALM = 170, REST = 1200; // how much faster everything goes 
 const OPEN_UP = 240; // how soon an end that was shut gets thin
 const LOOSE = 12, FADE = 8192; // how many cut pieces there may be at once. One gets darker once it is shorter than this
 const ROWS = 2600; // rows of lines there can be on the panel at once
-const FILL = 200; // how fast an LED may get brighter or darker, so that a dark place that is opened takes a tenth of a second or two to fill
+const FILL = 100; // how fast an LED may get brighter or darker, so that a dark place that is opened takes a tenth of a second or two to fill, and longer the farther light gets
 const INK = [[0, 0, 0], [0, 30, 44], [0, 96, 120], [60, 180, 190], [255, 210, 150], [255, 252, 240]];
 
 export function setup(params) {
@@ -178,7 +178,7 @@ export function update(dt, input, params) {
     if (d) s.k[i] = !s.on || mag(d) < 128 ? to : s.k[i] + div(d * t, t + GLIDE);
   }
   s.on = 1;
-  if (input && input.btnPressed && input.btnPressed[3]) s.hit = max(s.hit, ((SHOVE - div(s.many, 5) - (s.k[2] >> 9) - (max(0, s.k[3] - 3932) >> 7)) * s.power) >> 12), s.power = (s.power * 3) >> 3; // all at once the first time, and less while it has not come to rest
+  if (input && input.btnPressed && input.btnPressed[3]) s.hit = max(s.hit, ((SHOVE - div(s.many, 5) - (s.k[1] >> 10) - (s.k[2] >> 9) - (max(0, s.k[3] - 3932) >> 7)) * s.power) >> 12), s.power = (s.power * 3) >> 3; // all at once the first time, and less while it has not come to rest
   s.since = min(1 << 20, s.since + t);
   if (t) step(s, t);
 }
@@ -234,7 +234,7 @@ export function draw(display, params) {
     const o = rows[j], next = rows[j + 2] & 8 ? light[o - rows[j + 1]] : 0;
     light[o] = max(light[o], max(rows[j + 5] + ((next * rows[j + 6]) >> 8), (next * 3) >> 2));
   }
-  const most = min(255, (s.since * FILL) >> 8);
+  const most = min(255, (s.since * (FILL + min(110, less))) >> 8);
   s.since = 0;
   for (let y = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, o++) {
     let to = light[o];
