@@ -51,7 +51,7 @@ constexpr int32_t DRAG[2] = {44, 86};  // how much slower they go for every plat
 constexpr int32_t WEIGHT = 25;  // the plates are heavy. A hand on the first two knobs gets them going over this long, 1024 to a second, and not in one jerk
 constexpr int32_t DIP = 52;  // how fast an edge draws back when it begins to bend, LEDs. It gets a seventh of that far and comes back as it closes
 constexpr int32_t GAP = 896;  // from one slot to the next, 16 to an LED
-constexpr int32_t TORN = 2300;  // from here on the slots go through from end to end
+constexpr int32_t TORN = 5300;  // from here on the slots go through from end to end
 constexpr int32_t ALONG = 28;  // how much of a slide along the edge counts, 256 to all of one across it
 constexpr int32_t INK[2][4][3] = {{{0, 0, 0}, {40, 8, 96}, {130, 60, 230}, {236, 220, 255}}, {{0, 0, 0}, {96, 16, 0}, {250, 120, 16}, {255, 242, 200}}};
 
@@ -226,7 +226,7 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t n = plates(at_[1]);
   const int32_t flat = 65536 - k_[2], bend = ((65536 - wide(flat, flat, 16)) * 3300) >> 16, cut = k_[3] - 3932;  // half of how sharply the edges are bent
-  const int32_t slot = ((cut * 262) >> 16) + least(9, cut >> 7), tip = (least(cut, TORN) * least(cut, TORN)) >> 11;  // half of how wide the slots are, and how far from the middle of a plate they have torn, 16 to an LED
+  const int32_t slot = ((cut * 262) >> 16) + least(9, cut >> 7), tip = (cut >> 1) - 240;  // half of how wide the slots are, and how far from the middle of a plate they have torn, 16 to an LED
   const int32_t bar = GAP / 2 - slot, from = -least(bar + 7, GAP / 2 - 1) * 16384, till = least(bar + 8, GAP / 2 + 1) << 14;  // half of how wide what is left between them is, and from where to where it goes
   constexpr int32_t OUT = -7 * 16384, ROUND = GAP << 14;
   many_ = least(N, (n + 4095) >> 12);
@@ -258,7 +258,7 @@ void draw() {
       }
       int32_t t = ((((a >> 14) + z.far) % GAP) << 14) | (a & 16383);  // how far it is from the middle of a bar
       if (t >= (da < 0 ? till : from + ROUND)) t -= ROUND;
-      if (cut < TORN) {  // the first two clicks. A slot starts in the middle of its plate and runs out both ways
+      if (cut < TORN) {  // the first clicks. A slot starts as a glow in the middle of its plate, tears open there and runs out both ways
         int32_t b = ((v * z.c - u * z.s) >> 2) - z.s * 64 * x;  // how far along the edge
         if (t >= ROUND / 2) t -= ROUND;
         else if (t < -ROUND / 2) t += ROUND;

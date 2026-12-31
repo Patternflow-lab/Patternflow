@@ -49,7 +49,7 @@ const PUSH = 8000, LAST = 38, LAG = 9; // how hard a knock is, how many steps it
 const DRAG = [44, 86]; // how much slower they go for every plate past the fourth and with the slots open, 256 to not at all
 const DIP = 52; // how fast an edge draws back when it begins to bend, LEDs. It gets a seventh of that far and comes back as it closes
 const GAP = 896; // from one slot to the next, 16 to an LED
-const TORN = 2300; // from here on the slots go through from end to end
+const TORN = 5300; // from here on the slots go through from end to end
 const ALONG = 28; // how much of a slide along the edge counts, 256 to all of one across it
 const INK = [[[0, 0, 0], [40, 8, 96], [130, 60, 230], [236, 220, 255]], [[0, 0, 0], [96, 16, 0], [250, 120, 16], [255, 242, 200]]];
 
@@ -187,7 +187,7 @@ const torn = (past, slot) => max(past, past >> 2, -slot); // how far off a slot 
 export function draw(display, params) {
   const s = params.st, { k, row, plate, key } = s, n = plates(s.at[1]);
   const flat = 65536 - k[2], bend = ((65536 - wide(flat, flat, 16)) * 3300) >> 16, cut = k[3] - 3932; // half of how sharply the edges are bent
-  const slot = ((cut * 262) >> 16) + min(9, cut >> 7), tip = (min(cut, TORN) * min(cut, TORN)) >> 11; // half of how wide the slots are, and how far from the middle of a plate they have torn, 16 to an LED
+  const slot = ((cut * 262) >> 16) + min(9, cut >> 7), tip = (cut >> 1) - 240; // half of how wide the slots are, and how far from the middle of a plate they have torn, 16 to an LED
   s.many = min(N, (n + 4095) >> 12);
   lie(s, n);
   const put = (x, y, v) => display.setPixel(x, y, v & 255, (v >> 8) & 255, (v >> 16) & 255);
