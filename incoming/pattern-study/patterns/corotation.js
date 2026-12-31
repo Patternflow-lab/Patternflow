@@ -22,7 +22,7 @@
 // Buttons: K2 tap pushes the two sheets apart at one spot, and the push runs off along the gap both ways
 //
 // Knob 1: Stray. How far the strands go each their own way. Down here they keep in step and the whole panel winds from side to side as one, up there no two of them lean alike and they cross in fans
-// Knob 2: Heft. How heavy the unseen thing is. At nothing there is no gap and the two sheets run edge to edge, up there it holds them half the panel apart and throws them far into it
+// Knob 2: Heft. How heavy the unseen thing is. At nothing there is no gap and the two sheets run edge to edge, up there it holds them half the panel apart and bends both of them right out to the corners
 // Knob 3: Split. How many gaps there are. Down here there is the one, up there each sheet has come apart into four and every one of them waves by itself
 // Knob 4: Sparse. How little of the light there is. Down here both sheets glow from end to end, up there it has drawn together into a few long tongues with nothing between them
 //
@@ -34,9 +34,10 @@ const div = (a, b) => Math.trunc(a / b);
 const LOW = [-1, 0, 0, 0.06], TOP = [1, 4, 1, 1]; // where the four knobs end
 const N = 53, FINE = 14, WIDER = 27; // how many strands a sheet is laid out with, and from which on they lie two LEDs apart and three. Before that it is one. The light lies between one and the next
 const CUT = [[0, 8, 17, 25, N], [0, 12, 19, 28, N]]; // at which strands a sheet comes apart
-const SHIFT = [0, 74, 31, 118], ROOM = [1000, 700]; // how many LEDs further on the unseen thing in each of those gaps is, and how wide they get, 256 to an LED, and how much more with K2 up
-const WIDE = [[5, 7], [3, 4]]; // how many strands a patch is wide at the least, and how many more it may be, where they lie close and further out
+const SHIFT = [0, 74, 31, 118], ROOM = [1000, 700]; // how many LEDs further on the unseen thing in each of those gaps is, and how wide they get, 256 to an LED, and how much more with K2 up, and half of that again with K3 up
+const WIDE = [[5, 7], [2, 3]]; // how many strands a patch is wide at the least, and how many more it may be, where they lie close and further out
 const SHADE = 110; // how much darker a patch is on the side away from the gap, 256 to all of it
+const DIP = 16; // how much darker all of it gets on the way with K4, so that the dark goes out first, 128 to a sheet as it lies undisturbed
 const GRAINS = 1024; // how many patches there are to a strand before it starts over
 const TURN = 160, WAVE = 2048; // a swing is so many entries of the table, and it holds so many
 const RATE = 78; // how many patches go by in a thousandth of a second, 65536 to one. The same everywhere, for where the sheet is faster they are longer
@@ -59,7 +60,7 @@ const sine = (t) => { const u = t & 8191; return u < 4096 ? half(u) : -half(u - 
 
 const spot = (i) => (i < FINE ? i : i < WIDER ? 2 * i - FINE : 3 * i - FINE - WIDER); // how many LEDs a strand is away from the edge of its sheet
 const soft = (f) => (f * f * (768 - 2 * f)) >> 16; // from 0 to 256, slow at both ends
-const sooner = (o) => (o * (8192 - ((o * (5734 - ((1638 * o) >> 12))) >> 12))) >> 12; // from 0 to 4096, twice as quick at first, so that the first step of a knob shows
+const sooner = (o) => (o * (6144 - (o >> 1))) >> 12; // from 0 to 4096, half as quick again at first, so that the first step of a knob shows
 const root = (v) => { let r = 0; for (let b = 1024; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b; return r; };
 
 export function setup(params) {
@@ -99,14 +100,15 @@ export function setup(params) {
 
 function tune(s) {
   const a = s.k[0] >> 4, b = s.k[1] >> 5, c = sooner(s.k[2] >> 4), d = sooner(clip(div(((s.k[3] >> 4) - 246) * 4096, 3850), 0, 4096)); // 4096 to one, and b 8192
-  const up = sooner(max(0, a)), down = sooner(max(0, -a));
+  const up = max(0, a), down = max(0, -a);
   const wind = 10000; // 4096 to one
-  const gap = ((1745 + ((303 * b) >> 12)) * b) >> 12, hit = (((2500 * b) >> 12) * (4096 + ((HEAVE * down) >> 12))) >> 12; // 256 to an LED
+  const reach = down + (((4096 - down) * max(0, b - 4096)) >> 13); // the heavier the unseen thing, the deeper into the sheet it is felt
+  const gap = ((1495 + ((553 * b) >> 12)) * b) >> 12, hit = ((((1000 + ((1500 * b) >> 12)) * b) >> 12) * (4096 + ((HEAVE * down) >> 12))) >> 12; // 256 to an LED
   s.bend = (BEND * 256 * down) >> 12;
   const fan = FAN - ((FAN * c) >> 13); // the more pieces, the less they cross
-  const p = 3338 - ((div(3338 * (FAR - NEAR), FAR * 2) * c) >> 12), room = ROOM[0] + ((ROOM[1] * b) >> 13);
+  const p = 3338 - ((div(3338 * (FAR - NEAR), FAR * 2) * c) >> 12), room = ROOM[0] + ((ROOM[1] * (b + c)) >> 13);
   s.p = (p * p) >> 8; // 256 to an LED
-  for (let g = 1; g < 4; g++) s.open[g] = clip(((c * 3) >> 1) - (g - 1) * 1024, 0, 4096); // how far each of the other gaps is open, the nearest first
+  for (let g = 1; g < 4; g++) s.open[g] = clip(((c * 7) >> 2) - (g - 1) * 1536, 0, 4096); // how far each of the other gaps is open, the nearest first
   for (let o = 0; o < 2; o++) {
     for (let g = 0, at = gap; g < 4; g++) {
       const from = CUT[o][g], much = g ? s.open[g] : 0;
@@ -114,7 +116,7 @@ function tune(s) {
       for (let i = from; i < CUT[o][g + 1]; i++) {
         const far = gap + spot(i) * 256, own = 768 + (spot(i) - spot(from)) * 256; // how far it is from the first gap and from its own
         s.a[o][i] = at + spot(i) * 256;
-        let pull = (hit * (s.hold[i] + (((4096 - s.hold[i]) * down) >> 12))) >> 12, turn = div(wind * 408, far + 256);
+        let pull = (hit * (s.hold[i] + (((4096 - s.hold[i]) * reach) >> 12))) >> 12, turn = div(wind * 408, far + 256);
         pull += (((((room * 5) >> 3) * s.hold[i - from] >> 12) - pull) * much) >> 12;
         turn += ((div(wind * 408, own + 256) - turn) * much) >> 12;
         s.pull[o][i] = pull, s.wind[o][i] = turn + (((STEP - turn) * down) >> 12); // how far on in the table a strand gets in an LED, 256 to an entry
@@ -130,7 +132,7 @@ function tune(s) {
   }
   for (let i = 0; i < 256; i++) { // how bright a patch is, 128 to a sheet as it lies undisturbed
     const whole = 16 + div(div(i * i, 16) * i, 4900), few = max(0, i - 146) * 6;
-    s.look[i] = whole + (((few - whole) * d) >> 12);
+    s.look[i] = max(0, whole + (((few - whole) * d - DIP * ((d * (4096 - d)) >> 10)) >> 12));
   }
 }
 

@@ -13,10 +13,13 @@
 // Cost. A line of LEDs is drawn at a time. For each strand that can reach the
 // panel it looks up how far the strand has swung and how bright it is there,
 // and spreads the light between it and the one before over the LEDs that lie
-// between them. The strands lie an LED apart, so that is hardly more work than
-// there are LEDs. What the swing looks like, what the pull does to a strand and
-// what the light turns into are tables, and the ones that hang on a knob are
-// only written while it moves.
+// between them. Close to the gap the strands lie an LED apart, further out two
+// and then three. Where two are drawn far apart only the first and the last of
+// those LEDs are written down, and one pass along the line fills in the rest.
+// Two that lie off the panel on the same side are not looked up at all. What
+// the swing looks like, what the pull does to a strand and what the light turns
+// into are tables, and the ones that hang on a knob are only written while it
+// moves.
 
 #pragma once
 #include <Arduino.h>
@@ -38,9 +41,10 @@ constexpr int32_t W = FRAME_W, H = FRAME_H;
 constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, 0.06f}, TOP_[4] = {1.0f, 4.0f, 1.0f, 1.0f};  // where the four knobs end
 constexpr int32_t N = 53, FINE = 14, WIDER = 27;  // how many strands a sheet is laid out with, and from which on they lie two LEDs apart and three. Before that it is one. The light lies between one and the next
 constexpr int32_t CUT[2][5] = {{0, 8, 17, 25, N}, {0, 12, 19, 28, N}};  // at which strands a sheet comes apart
-constexpr int32_t SHIFT[4] = {0, 74, 31, 118}, ROOM[2] = {1000, 700};  // how many LEDs further on the unseen thing in each of those gaps is, and how wide they get, 256 to an LED, and how much more with K2 up
-constexpr int32_t WIDE[2][2] = {{5, 7}, {3, 4}};  // how many strands a patch is wide at the least, and how many more it may be, where they lie close and further out
+constexpr int32_t SHIFT[4] = {0, 74, 31, 118}, ROOM[2] = {1000, 700};  // how many LEDs further on the unseen thing in each of those gaps is, and how wide they get, 256 to an LED, and how much more with K2 up, and half of that again with K3 up
+constexpr int32_t WIDE[2][2] = {{5, 7}, {2, 3}};  // how many strands a patch is wide at the least, and how many more it may be, where they lie close and further out
 constexpr int32_t SHADE = 110;  // how much darker a patch is on the side away from the gap, 256 to all of it
+constexpr int32_t DIP = 16;  // how much darker all of it gets on the way with K4, so that the dark goes out first, 128 to a sheet as it lies undisturbed
 constexpr int32_t GRAINS = 1024;  // how many patches there are to a strand before it starts over
 constexpr int32_t TURN = 160, WAVE = 2048;  // a swing is so many entries of the table, and it holds so many
 constexpr int32_t RATE = 78;  // how many patches go by in a thousandth of a second, 65536 to one. The same everywhere, for where the sheet is faster they are longer
@@ -81,7 +85,7 @@ static inline int32_t sine(int32_t t) {  // 8192 to a turn
 }
 static inline int32_t spot(int32_t i) { return i < FINE ? i : i < WIDER ? 2 * i - FINE : 3 * i - FINE - WIDER; }  // how many LEDs a strand is away from the edge of its sheet
 static inline int32_t soft(int32_t f) { return (f * f * (768 - 2 * f)) >> 16; }  // from 0 to 256, slow at both ends
-static inline int32_t sooner(int32_t o) { return (o * (8192 - ((o * (5734 - ((1638 * o) >> 12))) >> 12))) >> 12; }  // from 0 to 4096, twice as quick at first, so that the first step of a knob shows
+static inline int32_t sooner(int32_t o) { return (o * (6144 - (o >> 1))) >> 12; }  // from 0 to 4096, half as quick again at first, so that the first step of a knob shows
 static int32_t root(int32_t v) {
   int32_t r = 0;
   for (int32_t b = 1024; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b;
@@ -123,14 +127,15 @@ void setup() {
 
 static void tune() {
   const int32_t a = k_[0] >> 4, b = k_[1] >> 5, c = sooner(k_[2] >> 4), d = sooner(clip(((k_[3] >> 4) - 246) * 4096 / 3850, 0, 4096));  // 4096 to one, and b 8192
-  const int32_t up = sooner(most(0, a)), down = sooner(most(0, -a));
+  const int32_t up = most(0, a), down = most(0, -a);
   constexpr int32_t wind = 10000;  // 4096 to one
-  const int32_t gap = ((1745 + ((303 * b) >> 12)) * b) >> 12, hit = (((2500 * b) >> 12) * (4096 + ((HEAVE * down) >> 12))) >> 12;  // 256 to an LED
+  const int32_t reach = down + (((4096 - down) * most(0, b - 4096)) >> 13);  // the heavier the unseen thing, the deeper into the sheet it is felt
+  const int32_t gap = ((1495 + ((553 * b) >> 12)) * b) >> 12, hit = ((((1000 + ((1500 * b) >> 12)) * b) >> 12) * (4096 + ((HEAVE * down) >> 12))) >> 12;  // 256 to an LED
   bend_ = (BEND * 256 * down) >> 12;
   const int32_t fan = FAN - ((FAN * c) >> 13);  // the more pieces, the less they cross
-  const int32_t p = 3338 - ((3338 * (FAR_ - NEAR_) / (FAR_ * 2) * c) >> 12), room = ROOM[0] + ((ROOM[1] * b) >> 13);
+  const int32_t p = 3338 - ((3338 * (FAR_ - NEAR_) / (FAR_ * 2) * c) >> 12), room = ROOM[0] + ((ROOM[1] * (b + c)) >> 13);
   p_ = (p * p) >> 8;  // 256 to an LED
-  for (int32_t g = 1; g < 4; g++) open_[g] = clip(((c * 3) >> 1) - (g - 1) * 1024, 0, 4096);  // how far each of the other gaps is open, the nearest first
+  for (int32_t g = 1; g < 4; g++) open_[g] = clip(((c * 7) >> 2) - (g - 1) * 1536, 0, 4096);  // how far each of the other gaps is open, the nearest first
   for (int32_t o = 0; o < 2; o++) {
     for (int32_t g = 0, at = gap; g < 4; g++) {
       const int32_t from = CUT[o][g], much = g ? open_[g] : 0;
@@ -138,7 +143,7 @@ static void tune() {
       for (int32_t i = from; i < CUT[o][g + 1]; i++) {
         const int32_t far = gap + spot(i) * 256, own = 768 + (spot(i) - spot(from)) * 256;  // how far it is from the first gap and from its own
         a_[o][i] = at + spot(i) * 256;
-        int32_t pull = (hit * (hold_[i] + (((4096 - hold_[i]) * down) >> 12))) >> 12, turn = wind * 408 / (far + 256);
+        int32_t pull = (hit * (hold_[i] + (((4096 - hold_[i]) * reach) >> 12))) >> 12, turn = wind * 408 / (far + 256);
         pull += ((((((room * 5) >> 3) * hold_[i - from]) >> 12) - pull) * much) >> 12;
         turn += ((wind * 408 / (own + 256) - turn) * much) >> 12;
         pull_[o][i] = pull, wind_[o][i] = turn + (((STEP - turn) * down) >> 12);  // how far on in the table a strand gets in an LED, 256 to an entry
@@ -154,7 +159,7 @@ static void tune() {
   }
   for (int32_t i = 0; i < 256; i++) {  // how bright a patch is, 128 to a sheet as it lies undisturbed
     const int32_t whole = 16 + i * i / 16 * i / 4900, few = most(0, i - 146) * 6;
-    look_[i] = (int16_t)(whole + (((few - whole) * d) >> 12));
+    look_[i] = (int16_t)most(0, whole + (((few - whole) * d - DIP * ((d * (4096 - d)) >> 10)) >> 12));
   }
 }
 
