@@ -47,6 +47,7 @@ const HEAT = 158900; // how much each moves at a time, all together. The springs
 const WEIGHT = 25; // the plates are heavy. A hand on the first two knobs gets them going over this long, 1024 to a second, and not in one jerk
 const PUSH = 8000, LAST = 38, LAG = 9; // how hard a knock is, how many steps it lasts and how many go by before the next plate down has it
 const DRAG = [44, 86]; // how much slower they go for every plate past the fourth and with the slots open, 256 to not at all
+const DIP = 52; // how fast an edge draws back when it begins to bend, LEDs. It gets a seventh of that far and comes back as it closes
 const GAP = 768; // from one slot to the next, 16 to an LED
 const ALONG = 28; // how much of a slide along the edge counts, 256 to all of one across it
 const INK = [[[0, 0, 0], [40, 8, 96], [130, 60, 230], [236, 220, 255]], [[0, 0, 0], [96, 16, 0], [250, 120, 16], [255, 242, 200]]];
@@ -140,13 +141,14 @@ function lie(s, n) { // where each plate is and how fast it goes
     z.c = sine((turn + 16384) & 65535) >> 2, z.s = sine(turn & 65535) >> 2, z.w = (wide(s.w[i], swing, 16) * 201) >> 15;
     z.x = (32 + ASIDE[i]) * 256 + (s.x[i] >> 4), z.y = div((i * 4096 - 492) * 32768, n) + (s.y[i] >> 4), z.vx = s.vx[i] >> 4, z.vy = s.vy[i] >> 4;
   }
+  const dip = (wide(wide(s.k[2], 65536 - s.k[2], 16), 65536 - s.k[2], 16) * DIP) >> 8;
   const { x, y, vx, vy } = plate[1]; // where they all come to with K1 up
   for (let i = 0; i < s.many; i++) {
     const z = plate[i], late = max(0, i * 4096 - n + 4096);
     z.x = x + (((z.x - x) * apart) >> 8), z.y = y + (((z.y - y) * apart) >> 8);
     z.vx = vx + (((z.vx - vx) * apart) >> 8) + ((z.w * z.y) >> 12), z.vy = vy + (((z.vy - vy) * apart) >> 8) - ((z.w * z.x) >> 12);
     const far = late && (((max(-z.x * z.c, (W * 256 - z.x) * z.c) >> 12) + (max(-z.y * z.s, (H * 256 - z.y) * z.s) >> 12)) * late) >> 12; // the last one comes in over the corner it faces
-    z.x += (far * z.c) >> 12, z.y += (far * z.s) >> 12, z.far = (far >> 4) + GAP * 8 + 96;
+    z.x += ((far + dip) * z.c) >> 12, z.y += ((far + dip) * z.s) >> 12, z.far = (far >> 4) + GAP * 8 + 96;
   }
 }
 
@@ -182,8 +184,8 @@ function edge(s, x) { // an LED that an edge goes through. It has a share of wha
 export function draw(display, params) {
   const s = params.st, { k, row, plate, key } = s, n = plates(s.at[1]);
   const flat = 65536 - k[2], bend = ((65536 - wide(flat, flat, 16)) * 3300) >> 16, cut = k[3] - 3932; // half of how sharply the edges are bent
-  const left = max(0, 1024 - cut), shut = (((left * left) >> 10) * left) >> 10; // how far they are from opening. They open within the first click
-  const slot = ((cut * 225) >> 16) + ((1024 - left) >> 7); // half of how wide the slots are, 16 to an LED
+  const left = max(0, 1200 - cut), shut = (left * left) >> 11; // how far they are from opening. They open within the first click
+  const slot = ((cut * 225) >> 16) + ((1200 - left) >> 7); // half of how wide the slots are, 16 to an LED
   s.many = min(N, (n + 4095) >> 12);
   lie(s, n);
   const put = (x, y, v) => display.setPixel(x, y, v & 255, (v >> 8) & 255, (v >> 16) & 255);

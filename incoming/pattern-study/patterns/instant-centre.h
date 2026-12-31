@@ -49,6 +49,7 @@ constexpr int32_t HEAT = 158900;  // how much each moves at a time, all together
 constexpr int32_t PUSH = 8000, LAST = 38, LAG = 9;  // how hard a knock is, how many steps it lasts and how many go by before the next plate down has it
 constexpr int32_t DRAG[2] = {44, 86};  // how much slower they go for every plate past the fourth and with the slots open, 256 to not at all
 constexpr int32_t WEIGHT = 25;  // the plates are heavy. A hand on the first two knobs gets them going over this long, 1024 to a second, and not in one jerk
+constexpr int32_t DIP = 52;  // how fast an edge draws back when it begins to bend, LEDs. It gets a seventh of that far and comes back as it closes
 constexpr int32_t GAP = 768;  // from one slot to the next, 16 to an LED
 constexpr int32_t ALONG = 28;  // how much of a slide along the edge counts, 256 to all of one across it
 constexpr int32_t INK[2][4][3] = {{{0, 0, 0}, {40, 8, 96}, {130, 60, 230}, {236, 220, 255}}, {{0, 0, 0}, {96, 16, 0}, {250, 120, 16}, {255, 242, 200}}};
@@ -171,13 +172,14 @@ static void lie(int32_t n) {  // where each plate is and how fast it goes
     z.x = (32 + ASIDE[i]) * 256 + (x_[i] >> 4), z.y = (i * 4096 - 492) * 32768 / n + (y_[i] >> 4), z.vx = vx_[i] >> 4, z.vy = vy_[i] >> 4;
   }
   const int32_t x = plate_[1].x, y = plate_[1].y, vx = plate_[1].vx, vy = plate_[1].vy;  // where they all come to with K1 up
+  const int32_t dip = (wide(wide(k_[2], 65536 - k_[2], 16), 65536 - k_[2], 16) * DIP) >> 8;
   for (int32_t i = 0; i < many_; i++) {
     Plate& z = plate_[i];
     const int32_t late = most(0, i * 4096 - n + 4096);
     z.x = x + (((z.x - x) * apart) >> 8), z.y = y + (((z.y - y) * apart) >> 8);
     z.vx = vx + (((z.vx - vx) * apart) >> 8) + ((z.w * z.y) >> 12), z.vy = vy + (((z.vy - vy) * apart) >> 8) - ((z.w * z.x) >> 12);
     const int32_t far = late ? (((most(-z.x * z.c, (W * 256 - z.x) * z.c) >> 12) + (most(-z.y * z.s, (H * 256 - z.y) * z.s) >> 12)) * late) >> 12 : 0;  // the last one comes in over the corner it faces
-    z.x += (far * z.c) >> 12, z.y += (far * z.s) >> 12, z.far = (far >> 4) + GAP * 8 + 96;
+    z.x += ((far + dip) * z.c) >> 12, z.y += ((far + dip) * z.s) >> 12, z.far = (far >> 4) + GAP * 8 + 96;
   }
 }
 
@@ -223,8 +225,8 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t n = plates(at_[1]);
   const int32_t flat = 65536 - k_[2], bend = ((65536 - wide(flat, flat, 16)) * 3300) >> 16, cut = k_[3] - 3932;  // half of how sharply the edges are bent
-  const int32_t left = most(0, 1024 - cut), shut = (((left * left) >> 10) * left) >> 10;  // how far they are from opening. They open within the first click
-  const int32_t slot = ((cut * 225) >> 16) + ((1024 - left) >> 7) - shut;  // half of how wide the slots are, 16 to an LED
+  const int32_t left = most(0, 1200 - cut), shut = (left * left) >> 11;  // how far they are from opening. They open within the first click
+  const int32_t slot = ((cut * 225) >> 16) + ((1200 - left) >> 7) - shut;  // half of how wide the slots are, 16 to an LED
   const int32_t bar = GAP / 2 - slot, from = -least(bar + 7, GAP / 2 - 1) * 16384, till = least(bar + 8, GAP / 2 + 1) << 14;  // half of how wide what is left between them is, and from where to where it goes
   constexpr int32_t OUT = -7 * 16384, ROUND = GAP << 14;
   many_ = least(N, (n + 4095) >> 12);
