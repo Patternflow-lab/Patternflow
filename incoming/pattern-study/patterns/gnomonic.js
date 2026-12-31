@@ -26,7 +26,7 @@
 // Buttons: K2 tap twists the tube in the middle, and the twist runs out to both ends
 //
 // Knob 1: Near. How near the wall the lamp is. Down here it is far off, and a few broad bars of light lie almost straight across the panel. The nearer it comes the more of the tube the wall catches, and up there everything has drawn together round one spot and flies out from it in long blades
-// Knob 2: Cut. How the tube is cut. Down here every slot runs the whole length of it, and a straight slot throws a straight ray. On the way up they break into short slots that lie round it, and up there each is a whole ring and the wall is all curves
+// Knob 2: Cut. How the tube is cut. Down here every slot runs the whole length of it, and a straight slot throws a straight ray. On the way up they break into short slots that lie round it, and up there each is a ring with one gap in it and the wall is all curves
 // Knob 3: Lean. How far the tube leans to the wall. Down here it hangs along it and the curves open outwards. On the way up it swings round and points its end at the wall, and up there every curve closes round that end
 // Knob 4: Fold. How deep the wall is folded. Down here it is flat. On the way up it is pleated like a folding screen, and up there every line of light breaks at every crease and the whole wall goes in zigzags
 //
@@ -48,7 +48,7 @@ const HANG = [[5632, 1792, 1369], [18432, 2816, 997]]; // where in front of the 
 const ROLL = [4380, 900, 12000]; // which way across the wall the tube lies, how far it is pulled round by its own twist, and how far K3 swings it
 const TURN = 35036, TIE = 47, LOSS = 205; // the end that is driven, 67108864 to a turn in a step, how stiff the tube is to a twist, 1024 to all of it at once, and how much of it dies away, 65536 to all
 const GRIP = 801000, SLACK = 80100, RUN = 171, CATCH = 50050; // how much twist the brake holds, how much is left when it runs freely, how quickly it runs, 1024 to all of that in a step, and how slow it must be to be caught again
-const KNOCK = [46000, 26]; // what a tap adds to the turning of the middle in a step, and for how many steps
+const KNOCK = [285000, 64]; // how quickly a tap turns the middle of the tube, 67108864 to a turn in a step, and for how many steps it does. However often it is tapped it goes no quicker
 const STEP = 8; // 1024 to a second
 const INK = [[0, 0, 0, 0], [13, 0, 26, 24], [61, 16, 110, 50], [122, 170, 200, 10], [180, 255, 236, 90], [238, 255, 253, 236], [255, 255, 255, 246]]; // the light, from none to all of it
 
@@ -83,7 +83,7 @@ export function setup(params) {
     s.broad[i] = CUT[a], s.broad[i + 1] = CUT[b], s.broad[i + 2] = CUT[3 - a - b];
   }
   for (let i = 0; i < ROWS; i++) {
-    s.ring[i] = 62 + deal(s, 200), s.start[i] = deal(s, 13107);
+    s.ring[i] = 62 + deal(s, 200), s.start[i] = deal(s, 13107) - 6553;
     for (let j = 0; j < CELLS; j++) s.long[i * CELLS + j] = 860 + deal(s, 1000);
   }
   s.time = deal(s, 65536) * 16;
@@ -108,13 +108,13 @@ function tune(s) { // how the slots are cut, as K2 stands
     const t = q < 4096 ? q : q - 4096;
     s.ht[i] = q < 4096 ? blend(1100, s.broad[i], min(4096, t * 2 - ((t * t) >> 12))) : blend(s.broad[i], s.ring[i], t);
     s.off[i] = (s.start[i] * min(4096, 2 * q)) >> 12;
-    for (let j = i * CELLS; j < (i + 1) * CELLS; j++) s.hl[j] = q < 4096 ? blend(400, s.long[j], t) : blend(s.long[j], 2900, t);
+    for (let j = i * CELLS; j < (i + 1) * CELLS; j++) s.hl[j] = q < 4096 ? blend(400, s.long[j], t) : blend(s.long[j], (j + 2 * i) % CELLS ? 2900 : 1700, t); // and at the top a ring has one gap left in it
   }
 }
 
 function step(s) { // one end of the tube is driven and the other is held by a brake that slips
   const q = s.q, v = s.v, E = KNOTS - 1;
-  if (s.push) { s.push--; for (let i = -4; i <= 4; i++) v[E / 2 + i] += div(KNOCK[0] * (25 - i * i), 25); }
+  if (s.push) { s.push--; for (let i = -4; i <= 4; i++) { const to = div(KNOCK[0] * (25 - i * i), 25), at = E / 2 + i; if (v[at] < to) v[at] += (to - v[at]) >> 2; } }
   let was = q[0];
   for (let i = 1; i < E; i++) { const now = q[i]; v[i] += ((((was - now) | 0) + ((q[i + 1] - now) | 0)) * TIE) >> 10, v[i] -= ((v[i] - TURN) * LOSS) >> 16, was = now; }
   const pull = (q[E - 1] - q[E]) | 0;
