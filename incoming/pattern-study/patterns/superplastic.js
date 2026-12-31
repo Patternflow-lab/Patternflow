@@ -39,10 +39,10 @@ const LOW = [-1, 0, 0, 0.06], TOP = [1, 4, 1, 1]; // where the four knobs end
 const GLIDE = [64, 41, 41, 41]; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, a little longer for K1, 1024 to a second
 const N = 40, DEEP = 24, MOST = 150; // how many strips either side of the still spot, how many sharings back and ahead they are worked out from, and how many pairs there is room for in a frame
 const STILL = [[27, 50], [46, 84]], PULL = [1670, 3740]; // the spot that stands still with K3 down and with K3 up, and the way out from it, 4096 to one
-const SIZE = [40, 30], GROW = [3000, 6600]; // how long along the pull and across it the piece on the still spot is when its turn begins, LEDs, with the knobs at the opening. And what K2 down and K2 up make of that, 4096 to the same
-const HELD = [950000, 1250000]; // how much sooner K1 down has a pair turn, and how much later K1 up, 1048576 to twice as long
-const EVEN = [2048, 600, 1160]; // what the larger of a pair gets with K2 down, and what K2 adds half way up and all the way, 4096 to all of it
-const RATE = [340, 180], TUG = 900, EASE = [1500, 1400, 1000, 1200]; // how fast the sheet is drawn, 1048576 to twice as long, in a 1024th of a second: always, and in the middle of a turning besides. And by a tap. How much slower with K1 down, with K1 up, with K3 up and with K4 up, 4096 to standing still.
+const SIZE = [40, 30], GROW = [2900, 7400]; // how long along the pull and across it the piece on the still spot is when its turn begins, LEDs, with the knobs at the opening. And what K2 down and K2 up make of that, 4096 to the same
+const HELD = [900000, 1200000]; // how much sooner K1 down has a pair turn, and how much later K1 up, 1048576 to twice as long
+const EVEN = [2048, 760, 1300]; // what the larger of a pair gets with K2 down, and what K2 adds half way up and all the way, 4096 to all of it
+const RATE = [340, 180], TUG = 700, EASE = [1500, 1400, 1000, 1200]; // how fast the sheet is drawn, 1048576 to twice as long, in a 1024th of a second: always, and in the middle of a turning besides. And by a tap. How much slower with K1 down, with K1 up, with K3 up and with K4 up, 4096 to standing still.
 const TURNS = 2700; // how much of the time between two turnings a turning takes, 4096 to all of it
 const LEAN = 1360, WIDER = 5200, SPIN = 420; // how far K3 leans, half a turn being 4096, how much it makes up for how thin that leaves them, and how far it turns the way out as well
 const SLOPE = [3277, 2458]; // which way a piece gets brighter
@@ -183,8 +183,8 @@ export function update(dt, input, params) {
   if (!s.on) s.e = s.hold + (s.l << 2);
   s.on = 1;
   if (input && input.btnPressed && input.btnPressed[2] && s.rest > 700) s.rest = 0, s.tug = TUG * 16;
-  s.push += div((s.tug - s.push) * t, t + 60), s.tug -= div(s.tug * t, t + 420); // a tap takes hold in a few frames and is gone in half a second
-  s.e += max(0, (((RATE[0] + ((RATE[1] * ((s.tau * (4096 - s.tau)) >> 10)) >> 12) + (s.push >> 4)) * s.ease) >> 12) * t - max(0, s.pull)); // the sheet gives most while the pairs are turning, and what the hand pulls it need not do itself
+  s.push += div((s.tug - s.push) * t, t + 90), s.tug -= div(s.tug * t, t + 600); // a tap takes hold in a few frames and has gone by the end of the next second
+  s.e += max(0, (((RATE[0] + ((RATE[1] * ((s.tau * (4096 - s.tau)) >> 10)) >> 12) + (s.push >> 4)) * s.ease) >> 12) * t - div(max(0, s.pull), 3)); // the sheet gives most while the pairs are turning, and it does a little less by itself while the hand pulls
   for (let g = 0; g < 9 && s.e - s.hold >= s.l << 4; g++) ahead(s);
   s.tau = clip(div(((s.e - s.hold) >> 4) * 4096, s.l), 0, 4096);
 }

@@ -38,10 +38,10 @@ constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, 0.06f}, TOP_[4] = {1.0f, 4.0f, 1.0
 constexpr int32_t GLIDE[4] = {64, 41, 41, 41};  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, a little longer for K1, 1024 to a second
 constexpr int32_t N = 40, DEEP = 24, MOST = 150;  // how many strips either side of the still spot, how many sharings back and ahead they are worked out from, and how many pairs there is room for in a frame
 constexpr int32_t STILL[2][2] = {{27, 50}, {46, 84}}, PULL[2] = {1670, 3740};  // the spot that stands still with K3 down and with K3 up, and the way out from it, 4096 to one
-constexpr int32_t SIZE[2] = {40, 30}, GROW[2] = {3000, 6600};  // how long along the pull and across it the piece on the still spot is when its turn begins, LEDs, with the knobs at the opening. And what K2 down and K2 up make of that, 4096 to the same
-constexpr int32_t HELD[2] = {950000, 1250000};  // how much sooner K1 down has a pair turn, and how much later K1 up, 1048576 to twice as long
-constexpr int32_t EVEN[3] = {2048, 600, 1160};  // what the larger of a pair gets with K2 down, and what K2 adds half way up and all the way, 4096 to all of it
-constexpr int32_t RATE[2] = {340, 180}, TUG = 900, EASE[4] = {1500, 1400, 1000, 1200};  // how fast the sheet is drawn, 1048576 to twice as long, in a 1024th of a second: always, and in the middle of a turning besides. And by a tap. How much slower with K1 down, with K1 up, with K3 up and with K4 up, 4096 to standing still.
+constexpr int32_t SIZE[2] = {40, 30}, GROW[2] = {2900, 7400};  // how long along the pull and across it the piece on the still spot is when its turn begins, LEDs, with the knobs at the opening. And what K2 down and K2 up make of that, 4096 to the same
+constexpr int32_t HELD[2] = {900000, 1200000};  // how much sooner K1 down has a pair turn, and how much later K1 up, 1048576 to twice as long
+constexpr int32_t EVEN[3] = {2048, 760, 1300};  // what the larger of a pair gets with K2 down, and what K2 adds half way up and all the way, 4096 to all of it
+constexpr int32_t RATE[2] = {340, 180}, TUG = 700, EASE[4] = {1500, 1400, 1000, 1200};  // how fast the sheet is drawn, 1048576 to twice as long, in a 1024th of a second: always, and in the middle of a turning besides. And by a tap. How much slower with K1 down, with K1 up, with K3 up and with K4 up, 4096 to standing still.
 constexpr int32_t TURNS = 2700;  // how much of the time between two turnings a turning takes, 4096 to all of it
 constexpr int32_t LEAN = 1360, WIDER = 5200, SPIN = 420;  // how far K3 leans, half a turn being 4096, how much it makes up for how thin that leaves them, and how far it turns the way out as well
 constexpr int32_t SLOPE[2] = {3277, 2458};  // which way a piece gets brighter
@@ -233,8 +233,8 @@ void update(float dt, const InputFrame& input) {
   if (!on_) e_ = hold_ + l_ * 4;
   on_ = 1;
   if (input.btnPressed[2] && rest_ > 700) rest_ = 0, tug_ = TUG * 16;
-  push_ += (tug_ - push_) * t / (t + 60), tug_ -= tug_ * t / (t + 420);  // a tap takes hold in a few frames and is gone in half a second
-  e_ += most(0, (((RATE[0] + ((RATE[1] * ((tau_ * (4096 - tau_)) >> 10)) >> 12) + (push_ >> 4)) * ease_) >> 12) * t - most(0, pull_));  // the sheet gives most while the pairs are turning, and what the hand pulls it need not do itself
+  push_ += (tug_ - push_) * t / (t + 90), tug_ -= tug_ * t / (t + 600);  // a tap takes hold in a few frames and has gone by the end of the next second
+  e_ += most(0, (((RATE[0] + ((RATE[1] * ((tau_ * (4096 - tau_)) >> 10)) >> 12) + (push_ >> 4)) * ease_) >> 12) * t - most(0, pull_) / 3);  // the sheet gives most while the pairs are turning, and it does a little less by itself while the hand pulls
   for (int32_t g = 0; g < 9 && e_ - hold_ >= l_ * 16; g++) ahead();
   tau_ = clip(((e_ - hold_) >> 4) * 4096 / l_, 0, 4096);
 }
