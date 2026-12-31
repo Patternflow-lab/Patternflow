@@ -75,7 +75,7 @@ export function setup(params) {
   const ints = (n) => new Int32Array(n);
   const s = params.st = {
     k: ints(4), on: 0, part: 0, frac: 0, rest: 9999, keep: 0, cool: 0, gain: 0, far: 0, small: 0, jag: 0, near: 0, fill: 256, gone: 0, front: 0, wake: 0, tap: 0,
-    id: new Uint32Array(CHAIN), way: ints(CHAIN), size: FULL, old: 256, seam: MID, fed: 0, lit: ints(2), tone: new Uint32Array(257), log: ints(1025), row: ints(3 * W),
+    id: new Uint32Array(CHAIN), way: ints(CHAIN), size: FULL, old: 256, seam: MID, fed: 0, lit: ints(2), tone: new Uint32Array(257), log: ints(1025), row: ints(3 * W), was: ints(3 * W),
     n: 0, top: ints(MOST), end: ints(MOST), from: ints(MOST), to: ints(MOST), at: ints(MOST), left: ints(MOST), right: ints(MOST), all: ints(MOST), a: ints(MOST), b: ints(MOST), next: ints(MOST),
   };
   for (let i = 0, a = 0; i <= 256; i++) {
@@ -138,7 +138,7 @@ function lay(s, id, y, z, x0, x1, dl, dr) { // a piece z long from y down, and w
   const m = y + (z >> 1), half = max(128, ((z >> 1) * s.fill) >> 8);
   const h = min(65536, (((min(z, 262144) >> 4) * s.far) >> 8) * 16), less = ((z < 65536 ? div(z * 256, z + s.small) : 256) * (256 + ((hot * SWELL) >> 8))) >> 8, reach = (h * less) >> 8, own = (mag(x1 - x0) >> 1) + 512;
   const b = EVEN + (s.fed >> 8) - (((o - 3072) * s.cool) >> 8) + ((hot * HOT) >> 8);
-  s.top[i] = y, s.end[i] = y + z + s.fill, s.from[i] = m - half, s.to[i] = m + half + s.fill, s.all[i] = min(256, (z - LEAST) >> 1); // the smallest are not all there yet
+  s.top[i] = y, s.end[i] = y + z + s.fill, s.from[i] = m - half, s.to[i] = max(m + half, m + (((z - (z >> 1)) * s.fill) >> 8)) + s.fill, s.all[i] = min(256, (z - LEAST) >> 1); // the smallest are not all there yet
   s.at[i] = at, s.left[i] = at - ((((reach * (150 + bits(id, 4))) >> 8) * (256 - s.near) + own * s.near) >> 8), s.right[i] = at + ((((reach * (150 + bits(id, 12))) >> 8) * (256 - s.near) + own * s.near) >> 8);
   const dim = z < 8192 ? 256 : (max(0, 256 - (max(0, z - 262144) >> 10)) * (256 - ((s.gone * min(256, (z - 8192) >> 6)) >> 8))) >> 8; // the very largest have gone dark, and with K3 or K4 up the large ones go too
   s.a[i] = (clip(b + ((dl * s.gain) >> 8), 0, 256) * dim) >> 8, s.b[i] = (clip(b + ((dr * s.gain) >> 8), 0, 256) * dim) >> 8;
@@ -163,11 +163,17 @@ export function draw(display, params) {
   for (let j = 0; j < H; j++) {
     const a = 256 * j, b = a + 256;
     row.fill(0);
+    let g = 0, from = 0, to = 0; // pieces with an edge in common go on together, or what is behind the first would show through it
     for (let i = 0; i < s.n;) { // every piece in this row, the larger ones first
       const c = ((min(b, s.to[i]) - max(a, s.from[i])) * s.all[i]) >> 8;
-      if (c > 0) span(row, max(0, s.left[i], s.at[i] & -256), min(W * 256, s.right[i]), s.tone[s.b[i]], c), span(row, max(0, s.left[i]), min(W * 256, s.at[i]), s.tone[s.a[i]], c); // the LED the seam is in is filled from both sides
+      if (c > 0) {
+        if (g && (c !== g || s.all[i] < 256 || (s.from[i] !== from && s.to[i] !== to))) settle(row, s.was, g), g = 0;
+        if (!g && c < 256 && s.all[i] === 256) g = c, from = s.from[i], to = s.to[i], s.was.set(row);
+        span(row, max(0, s.left[i], s.at[i] & -256), min(W * 256, s.right[i]), s.tone[s.b[i]], g ? 256 : c), span(row, max(0, s.left[i]), min(W * 256, s.at[i]), s.tone[s.a[i]], g ? 256 : c); // the LED the seam is in is filled from both sides
+      }
       for (i++; i < s.n && (s.top[i] >= b || s.end[i] <= a);) i = s.next[i];
     }
+    if (g) settle(row, s.was, g);
     for (let x = 0; x < W; x++) {
       if (x < seam) ll += row[3 * x]; else lr += row[3 * x];
       display.setPixel(x, j, row[3 * x], row[3 * x + 1], row[3 * x + 2]);
@@ -176,10 +182,13 @@ export function draw(display, params) {
   s.lit[0] = div(ll, seam * H), s.lit[1] = div(lr, (W - seam) * H);
 }
 
+function mix(o, t, z, r, g, b, e) { // so much of a light over what is there. Half of it looks like three quarters, so a line between two LEDs is as bright as one on them
+  const c = (r + g > o[z] + o[z + 1] ? e * (512 - e) : e * e) >> 8;
+  t[z] = o[z] + (((r - o[z]) * c) >> 8), t[z + 1] = o[z + 1] + (((g - o[z + 1]) * c) >> 8), t[z + 2] = o[z + 2] + (((b - o[z + 2]) * c) >> 8);
+}
+function settle(row, was, e) { // so much of the row over what it was
+  for (let z = 0; z < 3 * W; z += 3) mix(was, row, z, row[z], row[z + 1], row[z + 2], e);
+}
 function span(row, x0, x1, t, c) { // light from x0 to x1 over what is there, 256 to an LED
-  for (let x = x0 >> 8; x * 256 < x1; x++) {
-    const o = 3 * x, e = ((min(x1, x * 256 + 256) - max(x0, x * 256)) * c) >> 8;
-    const g = ((t & 255) + ((t >> 8) & 255) > row[o] + row[o + 1] ? e * (512 - e) : e * e) >> 8; // half the light looks like three quarters of it, so a line between two LEDs is as bright as one on them
-    for (let z = 0; z < 3; z++) row[o + z] += ((((t >> (8 * z)) & 255) - row[o + z]) * g) >> 8;
-  }
+  for (let x = x0 >> 8; x * 256 < x1; x++) mix(row, row, 3 * x, t & 255, (t >> 8) & 255, (t >> 16) & 255, ((min(x1, x * 256 + 256) - max(x0, x * 256)) * c) >> 8);
 }

@@ -65,7 +65,7 @@ struct Cut {  // a piece that waits to be cut, or with no length, one that is do
 static Piece it_[MOST];
 static Cut wait_[2 * 64 + 2];
 static int32_t k_[4], on_, part_, frac_, rest_, keep_, cool_, gain_, far_, small_, jag_, near_, fill_, gone_, front_, wake_, tap_;
-static uint32_t id_[CHAIN], tone_[257], row_[W];
+static uint32_t id_[CHAIN], tone_[257], row_[W], was_[W];
 static int32_t way_[CHAIN], size_, old_, seam_, fed_, lit_[2], n_;
 static int16_t log_[1025], in_[DEEP], how_[DEEP];
 
@@ -177,7 +177,7 @@ static void lay(uint32_t id, int32_t y, int32_t z, int32_t x, int32_t dl, int32_
     const int32_t b = EVEN + (fed_ >> 8) - (((o - 3072) * cool_) >> 8) + ((hot * HOT) >> 8);
     wait_[n++] = {0, n_, 0, 0, 0, 0, 0};
     Piece& p = it_[n_++];
-    p.top = c.y, p.end = c.y + c.z + fill_, p.from = m - half, p.to = m + half + fill_;
+    p.top = c.y, p.end = c.y + c.z + fill_, p.from = m - half, p.to = most(m + half, m + (((c.z - (c.z >> 1)) * fill_) >> 8)) + fill_;
     p.all = (int16_t)least(256, (c.z - LEAST) >> 1);  // the smallest are not all there yet
     p.at = at, p.left = at - ((((reach * (150 + bits(c.id, 4))) >> 8) * (256 - near_) + own * near_) >> 8), p.right = at + ((((reach * (150 + bits(c.id, 12))) >> 8) * (256 - near_) + own * near_) >> 8);
     const int32_t dim = c.z < 8192 ? 256 : (most(0, 256 - (most(0, c.z - 262144) >> 10)) * (256 - ((gone_ * least(256, (c.z - 8192) >> 6)) >> 8))) >> 8;  // the very largest have gone dark, and with K3 or K4 up the large ones go too
@@ -206,6 +206,10 @@ static inline void span(int32_t x0, int32_t x1, uint32_t t, int32_t c) {  // lig
   if (c >= 256) for (; x < to; x++) row_[x] = t;
   else for (const uint32_t up = (uint32_t)(c * (512 - c)) >> 8, down = (uint32_t)(c * c) >> 8; x < to; x++) row_[x] = over(row_[x], t, b > lit(row_[x]) ? up : down);
   if (x1 & 255) touch(x, t, b, ((x1 & 255) * c) >> 8);
+}
+static void settle(int32_t lo, int32_t hi, int32_t c) {  // so much of the row over what it was
+  const uint32_t up = (uint32_t)(c * (512 - c)) >> 8, down = (uint32_t)(c * c) >> 8;
+  for (int32_t x = lo; x < hi; x++) if (row_[x] != was_[x]) row_[x] = over(was_[x], row_[x], lit(row_[x]) > lit(was_[x]) ? up : down);
 }
 
 void draw() {
@@ -238,14 +242,21 @@ void draw() {
     for (int32_t i = n - 1, from = W, to = 0; i >= 0; i--) {  // from the front, what is hidden by those before it
       const Piece& p = it_[in_[i]];
       const int32_t x0 = most(0, p.left), x1 = least(W * 256, p.right), a0 = (x0 + 255) >> 8, a1 = x1 >> 8;
-      if (x0 >> 8 >= from && a1 + ((x1 & 255) != 0) <= to) how_[i] = 0;
+      if (x0 >> 8 >= from && a1 + ((x1 & 255) != 0) <= to) how_[i] = -how_[i];
       else if (how_[i] >= 256 && a0 < a1 && (from >= to || (a0 <= to && a1 >= from))) from = least(from, a0), to = most(to, a1);
     }
+    int32_t g = 0, from = 0, to = 0, lo = 0, hi = 0;  // pieces with an edge in common go on together, or what is behind the first would show through it
     for (int32_t i = 0; i < n; i++) {
-      if (!how_[i]) continue;
+      const int32_t c = mag(how_[i]);
       const Piece& p = it_[in_[i]];
-      span(most(most(0, p.left), p.at & -256), least(W * 256, p.right), tone_[p.b], how_[i]), span(most(0, p.left), least(W * 256, p.at), tone_[p.a], how_[i]);  // the LED the seam is in is filled from both sides
+      const int32_t x0 = most(0, p.left), x1 = least(W * 256, p.right);
+      if (g && (c != g || p.all < 256 || (p.from != from && p.to != to))) settle(lo, hi, g), g = 0;
+      if (!g && c < 256 && p.all == 256) g = c, from = p.from, to = p.to, lo = W, hi = 0, memcpy(was_, row_, sizeof(row_));
+      if (how_[i] < 0) continue;
+      if (g) lo = least(lo, x0 >> 8), hi = most(hi, (x1 + 255) >> 8);
+      span(most(x0, p.at & -256), x1, tone_[p.b], g ? 256 : c), span(x0, least(W * 256, p.at), tone_[p.a], g ? 256 : c);  // the LED the seam is in is filled from both sides
     }
+    if (g) settle(lo, hi, g);
     for (int32_t x = 0; x < W; x++) {
       const uint32_t t = row_[x];
       if (!t) continue;
