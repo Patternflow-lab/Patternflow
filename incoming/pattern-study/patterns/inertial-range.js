@@ -36,7 +36,7 @@ const LOW = [-1, 0, 0, 0.06], TOP = [1, 4, 1, 1]; // where the four knobs end
 const MOST = 400, CHAIN = 30, UP = 10; // how many pieces there is room for, how many cuts of the way in are known, and which of them takes up the panel
 const FULL = 260 * 256, LEAST = 180, LARGE = 1048576; // how long that one is at least, 256 to an LED, how long a piece has to be to be seen, and from what length on it is all the same what it was cut from
 const EYE = 58 * 256, MID = 22 * 256; // the height the panel sinks in at, and where the seam stands when both sides are as bright
-const PACE = 26; // how fast it sinks, 65536 to twice as close in a millisecond where the cuts are even
+const PACE = 22; // how fast it sinks, 65536 to twice as close in a millisecond where the cuts are even
 const SHARE = 218, HOLD = 205; // how much of the light one part can take from the other, and how much of what it had from before it keeps, 256 to all
 const EVEN = 118, GAIN = 52, COOL = 24, LEAN = 56; // how bright a piece is that got no more than its length, what twice the light adds, what twice the length takes away, and what K1 does to that, 256 to all it has
 const FAR = [120, 262], SMALL = 640; // how far a piece reaches for its length with K2 down, 256 to as far as it is long, how much K2 adds, 256 to sixteen times, and below what length it reaches less than that
