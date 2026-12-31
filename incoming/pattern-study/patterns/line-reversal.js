@@ -24,9 +24,9 @@
 // @knobs Split=-1..1, Gas=0..4, Lamp=-1..1, Spin=0.06..1
 // Buttons: K1 tap opens every line from the middle out
 //
-// Knob 1: Split. How strong the field is. Down here every line is whole and lies nearly level. On the way up each opens into lenses, and up there they reach far over their neighbours and the panel is a net that swells and shuts. The wider they open the more time they take
+// Knob 1: Split. How strong the field is. Down here every line is whole and lies nearly level. On the way up each opens into lenses, and up there they reach far over their neighbours and part of the field never lets go, so the panel is a net that swells and never quite shuts. The wider they open the more time they take
 // Knob 2: Gas. How much gas the light goes through. Down here there is a breath of it, and only two lines are left, hairs on an empty panel that open and shut. On the way up they thicken and weaker ones come out one after another, and up there the whole panel is ruled with fine lines behind the strong ones
-// Knob 3: Lamp. How much of the gas has the lamp behind it. Down here all of it, and every line is dark on ivory. On the way up the edge of the lamp comes in from the right, and up there the lamp is gone and the same lines burn on black
+// Knob 3: Lamp. How much of the gas has the lamp behind it. Down here all of it, and every line is dark on ivory. On the way up the edge of the lamp comes in from the right, and up there the lamp is gone and the same lines burn on black. The lamp has weight and runs on between the clicks
 // Knob 4: Spin. How fast the gas turns. Down here it hardly does and the lines run level. On the way up the end that comes toward us rises and the other sinks, more lines come in from above, and what was open closes. Up there no knot is left, and the lines pour down across the panel side by side
 //
 const W = 64, H = 128;
