@@ -37,15 +37,15 @@ constexpr int32_t W = FRAME_W, H = FRAME_H;
 constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, 0.06f}, TOP_[4] = {1.0f, 4.0f, 1.0f, 1.0f};  // where the four knobs end
 constexpr int32_t GLIDE[4] = {64, 41, 41, 41};  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, a little longer for K1, 1024 to a second
 constexpr int32_t N = 40, DEEP = 24, MOST = 150;  // how many strips either side of the still spot, how many sharings back and ahead they are worked out from, and how many pairs there is room for in a frame
-constexpr int32_t STILL[2][2] = {{27, 50}, {46, 84}}, PULL[2] = {1670, 3740};  // the spot that stands still with K3 down and with K3 up, and the way out from it, 4096 to one
-constexpr int32_t SIZE[2] = {40, 30}, GROW[2] = {2900, 7400};  // how long along the pull and across it the piece on the still spot is when its turn begins, LEDs, with the knobs at the opening. And what K2 down and K2 up make of that, 4096 to the same
-constexpr int32_t HELD[2] = {900000, 1200000};  // how much sooner K1 down has a pair turn, and how much later K1 up, 1048576 to twice as long
+constexpr int32_t STILL[2] = {27, 50}, ASIDE[2][2] = {{-4, -20}, {19, 34}}, PULL[2] = {1670, 3740};  // the spot that stands still with the knobs at the opening, how far K2 up and K3 up take it from there, and the way out from it, 4096 to one
+constexpr int32_t SIZE[2] = {40, 30}, GROW[2] = {3200, 7400};  // how long along the pull and across it the piece on the still spot is when its turn begins, LEDs, with the knobs at the opening. And what K2 down and K2 up make of that, 4096 to the same
+constexpr int32_t HELD[2] = {1150000, 950000};  // how much sooner K1 down has a pair turn, and how much later K1 up, 1048576 to twice as long
 constexpr int32_t EVEN[3] = {2048, 760, 1300};  // what the larger of a pair gets with K2 down, and what K2 adds half way up and all the way, 4096 to all of it
-constexpr int32_t RATE[2] = {340, 180}, TUG = 700, EASE[4] = {1500, 1400, 1000, 1200};  // how fast the sheet is drawn, 1048576 to twice as long, in a 1024th of a second: always, and in the middle of a turning besides. And by a tap. How much slower with K1 down, with K1 up, with K3 up and with K4 up, 4096 to standing still.
-constexpr int32_t TURNS = 2700;  // how much of the time between two turnings a turning takes, 4096 to all of it
+constexpr int32_t RATE[2] = {360, 80}, TUG = 320000, EASE[4] = {600, 1400, 1000, 1200};  // how fast the sheet is drawn, 1048576 to twice as long, in a 1024th of a second: always, and in the middle of a turning besides. How far a tap pulls it, 1048576 to twice as long. How much slower with K1 down, with K1 up, with K3 up and with K4 up, 4096 to standing still.
+constexpr int32_t TURNS = 3200;  // how much of the time between two turnings a turning takes, 4096 to all of it
 constexpr int32_t LEAN = 1360, WIDER = 5200, SPIN = 420;  // how far K3 leans, half a turn being 4096, how much it makes up for how thin that leaves them, and how far it turns the way out as well
 constexpr int32_t SLOPE[2] = {3277, 2458};  // which way a piece gets brighter
-constexpr int32_t FLARE = 215, REACH = 10;  // how bright the cut burns while it swings, 255 to all it has, and how many LEDs away half of it is left
+constexpr int32_t FLARE = 200, REACH = 10;  // how bright the cut burns while it swings, 255 to all it has, and how many LEDs away half of it is left
 constexpr int32_t DARK = 70, HOT = 212;  // which pieces are dark and which are of the other colour, 256 to all of them
 constexpr uint32_t ROOTS[8] = {46341, 38968, 35734, 34219, 33485, 33124, 32946, 32857};  // the square root of two, the root of that, and so on, 32768 to one
 constexpr int32_t INK[2][5][4] = {  // how a piece heats up, 255 to all it has
@@ -62,8 +62,8 @@ struct Pair {  // two pieces side by side in a strip along the pull. 64 to an LE
 float holdK = 0.0f, slabK = 2.0f, slantK = 0.0f, pareK = 0.06f;  // where the Lab opens them
 
 static uint32_t tone_[512], seed_;
-static int32_t k_[4], on_, part_, rest_, tug_, push_;
-static int32_t level_, e_, ease_, tau_, hold_, more_, long_[2], f_, c0_, l_, xc_, yc_, sn_, cs_, ox_, oy_, x_, y_, grow_, pull_, thin_, n_;
+static int32_t k_[4], on_, part_, rest_, push_;
+static int32_t level_, e_, ease_, tau_, hold_, more_, long_[2], f_, c0_, l_, xc_, yc_, sn_, cs_, ox_, oy_, x_, y_, grow_, thin_, n_;
 static int8_t nu_[2 * N], nv_[2 * N];
 static uint8_t way_[2 * N], had_[2 * N * (N + 2)];
 static int32_t u_[2 * N + 1], v_[2 * N + 1], pow_[2 * DEEP + 1];
@@ -171,9 +171,9 @@ static void tune() {
   const int32_t w = 2048 - ((LEAN * c) >> 12);
   sn_ = sine(w), cs_ = sine(w + 2048 > 4096 ? 0 : w + 2048), thin_ = d;
   const int32_t z = (SPIN * c) >> 12, p = sine(2048 - z), q = sine(z);
-  if (on_) pull_ = hold_ - hold, e_ += pull_ + (int32_t)((int64_t)((e_ - hold) >> 4) * (l_ - l) / l) * 16;  // K1 pulls the sheet itself, and neither K1 nor K2 makes a pair turn sooner or back
+  if (on_) e_ += hold_ - hold + (int32_t)((int64_t)((e_ - hold) >> 4) * (l_ - l) / l) * 16;  // K1 pulls the sheet itself, and neither K1 nor K2 makes a pair turn sooner or back
   ox_ = (PULL[0] * p - PULL[1] * q) >> 12, oy_ = (PULL[1] * p + PULL[0] * q) >> 12;
-  x_ = STILL[0][0] * 4096 + (STILL[1][0] - STILL[0][0]) * c, y_ = STILL[0][1] * 4096 + (STILL[1][1] - STILL[0][1]) * c;
+  x_ = STILL[0] * 4096 + ASIDE[0][0] * (b - 4096) + ASIDE[1][0] * c, y_ = STILL[1] * 4096 + ASIDE[0][1] * (b - 4096) + ASIDE[1][1] * c;
   grow_ = b < 4096 ? GROW[0] + (((4096 - GROW[0]) * b) >> 12) : 4096 + (((GROW[1] - 4096) * (b - 4096)) >> 12);
 }
 
@@ -195,7 +195,7 @@ void setup() {
   if (!kind_) kind_ = (uint8_t*)PFMem::alloc(4 * N * N);
   if (!next_) next_ = (uint8_t*)PFMem::alloc(4 * N * N);
   seed_ = esp_random();
-  on_ = part_ = tug_ = push_ = e_ = tau_ = hold_ = c0_ = xc_ = yc_ = cs_ = ox_ = oy_ = x_ = y_ = pull_ = thin_ = n_ = 0, rest_ = 999;
+  on_ = part_ = push_ = e_ = tau_ = hold_ = c0_ = xc_ = yc_ = cs_ = ox_ = oy_ = x_ = y_ = thin_ = n_ = 0, rest_ = 999;
   level_ = 64, ease_ = 4096, more_ = f_ = 2048, long_[0] = long_[1] = l_ = 65536, sn_ = grow_ = 4096;
   for (int32_t i = 0; i < 4; i++) k_[i] = 0;
   for (int32_t o = 0; o < 2; o++) for (int32_t v = 0, a = 0; v < 256; v++) {
@@ -228,13 +228,12 @@ void update(float dt, const InputFrame& input) {
     const int32_t to = PFMath::ifloor((*knob[i] < LOW_[i] ? LOW_[i] : *knob[i] > TOP_[i] ? TOP_[i] : *knob[i]) * 65536.0f + 0.5f), d = to - k_[i];
     if (d) k_[i] = !on_ || mag(d) < 128 ? to : k_[i] + d * t / (t + GLIDE[i]), moved = true;  // as the knobs stand when it starts
   }
-  pull_ = 0;
   if (moved) tune();
   if (!on_) e_ = hold_ + l_ * 4;
   on_ = 1;
-  if (input.btnPressed[2] && rest_ > 700) rest_ = 0, tug_ = TUG * 16;
-  push_ += (tug_ - push_) * t / (t + 90), tug_ -= tug_ * t / (t + 600);  // a tap takes hold in a few frames and has gone by the end of the next second
-  e_ += most(0, (((RATE[0] + ((RATE[1] * ((tau_ * (4096 - tau_)) >> 10)) >> 12) + (push_ >> 4)) * ease_) >> 12) * t - most(0, pull_) / 3);  // the sheet gives most while the pairs are turning, and it does a little less by itself while the hand pulls
+  if (input.btnPressed[2] && rest_ > 700) rest_ = 0;
+  push_ = (TUG >> 12) * soft(rest_ < 210 ? rest_ * 4096 / 210 : most(0, (700 - rest_) * 4096 / 490));  // a tap draws it long in a few frames, and it goes back within the second
+  e_ += (((RATE[0] + ((RATE[1] * ((tau_ * (4096 - tau_)) >> 10)) >> 12)) * ease_) >> 12) * t;  // the sheet gives most while the pairs are turning
   for (int32_t g = 0; g < 9 && e_ - hold_ >= l_ * 16; g++) ahead();
   tau_ = clip(((e_ - hold_) >> 4) * 4096 / l_, 0, 4096);
 }
@@ -244,7 +243,7 @@ static int32_t wide(int32_t size, int32_t k) {
   return v < 4096000 ? (int32_t)v : 4096000;
 }
 static void lay() {  // where the strips lie, 4096 to an LED
-  const int32_t m = twofold(e_ >> 4), n = 268435456 / m, big = ((4096 + (((4096 - sn_) * WIDER) >> 12)) * grow_) >> 12, u = (((SIZE[0] * m) >> 4) * big) >> 8, v = (((SIZE[1] * n) >> 5) * big) >> 11;
+  const int32_t m = twofold((e_ + push_) >> 4), n = 268435456 / m, big = ((4096 + (((4096 - sn_) * WIDER) >> 12)) * grow_) >> 12, u = (((SIZE[0] * m) >> 4) * big) >> 8, v = (((SIZE[1] * n) >> 5) * big) >> 11;
   u_[N] = -(int32_t)(((int64_t)xc_ * u) >> 16), v_[N] = -(int32_t)(((int64_t)yc_ * v) >> 16);
   for (int32_t i = N; i < 2 * N; i++) u_[i + 1] = u_[i] + wide(u, nu_[i]), v_[i + 1] = v_[i] + wide(v, nv_[i]);
   for (int32_t i = N; i > 0; i--) u_[i - 1] = u_[i] - wide(u, nu_[i - 1]), v_[i - 1] = v_[i] - wide(v, nv_[i - 1]);
@@ -299,7 +298,7 @@ static const Pair& pairUp(int32_t i, int32_t j) {  // the pair in strip i whose 
   const int32_t halfway = at0 + (TURNS >> 1), burn = soft(t < halfway ? t * 4096 / halfway : (4096 - t) * 4096 / (4096 - halfway)), reach = 4096 + (mag(ea) + mag(eb)) * 4096 / sn_, round = (least(w, h) * sn_) >> 13;
   for (int32_t n = 0; n < 2; n++) {
     const int32_t p = kind_[i * 2 * N + clip(q + n, 0, 2 * N - 1)], own = 161 + (int32_t)(mix((uint32_t)p, 9u) & 95u), deep = mag(((ea * (n ? w - cx : cx) + eb * (n ? h : 0)) >> 12) + ec), slim = least(round, deep * 4096 / reach);  // the widest circle that goes in it
-    const int32_t warm = (heat * own) >> 8, all = ((warm + (((255 - warm) * thin_) >> 13)) * clip((slim - 7 - ((27 * thin_) >> 12)) * 6, 0, 256)) >> 8, dark = p < DARK ? 4096 - thin_ : 0;  // what is thinner than an LED goes out
+    const int32_t warm = (heat * own) >> 8, all = ((warm + (((255 - warm) * thin_) >> 13)) * clip((slim - 7 - ((38 * thin_) >> 12)) * 6, 0, 256)) >> 8, dark = p < DARK ? 4096 - thin_ : 0;  // what is thinner than an LED goes out
     const int32_t base = (((34 + ((142 * thin_) >> 12)) * (4096 - dark) + 4 * dark) >> 12), more = (((162 - ((84 * thin_) >> 12)) * (4096 - dark) + 18 * dark) >> 12);
     c.lo[n] = lo[n], c.span[n] = most(16, hi[n] - lo[n]), c.from[n] = (int16_t)((base * all) >> 8), c.rise[n] = more * all * 256 / c.span[n];
     c.ink[n] = p >= HOT ? 256 : 0, c.flare[n] = (int16_t)((((FLARE * burn) >> 12) * all) >> 8);
