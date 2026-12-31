@@ -40,13 +40,13 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W = FRAME_W, H = FRAME_H;
 constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, 0.06f}, TOP_[4] = {1.0f, 4.0f, 1.0f, 1.0f};  // where the four knobs end
 constexpr int32_t MOST = 400, DEEP = 64, CHAIN = 30, UP = 10;  // how many pieces there is room for, and in one row, how many cuts of the way in are known, and which of them takes up the panel
-constexpr int32_t FULL = 260 * 256, LEAST = 180, LARGE = 1048576;  // how long that one is at least, 256 to an LED, how long a piece has to be to be seen, and from what length on it is all the same what it was cut from
+constexpr int32_t FULL = 260 * 256, LEAST = 256, LARGE = 1048576;  // how long that one is at least, 256 to an LED, how long a piece has to be to be seen, and from what length on it is all the same what it was cut from
 constexpr int32_t EYE = 58 * 256, MID = 22 * 256;  // the height the panel sinks in at, and where the seam stands when both sides are as bright
 constexpr int32_t PACE = 22;  // how fast it sinks, 65536 to twice as close in a millisecond where the cuts are even
 constexpr int32_t SHARE = 218, HOLD = 205;  // how much of the light one part can take from the other, and how much of what it had from before it keeps, 256 to all
 constexpr int32_t EVEN = 118, GAIN = 52, COOL = 24, LEAN = 56;  // how bright a piece is that got no more than its length, what twice the light adds, what twice the length takes away, and what K1 does to that, 256 to all it has
 constexpr int32_t FAR_[2] = {120, 262}, SMALL = 640;  // how far a piece reaches for its length with K2 down, 256 to as far as it is long, how much K2 adds, 256 to sixteen times, and below what length it reaches less than that
-constexpr int32_t JAG = 3600, SIDE = 5 * 256;  // how far the seam is pushed over where a piece is cut with K3 up, 256 to 3 LEDs and a half at most, and how close to the side of the panel it can come
+constexpr int32_t JAG = 2800, SIDE = 5 * 256, NEAR = 240;  // how far the seam is pushed over where a piece is cut with K3 up, 256 to 3 LEDs and a half at most, how close to the side of the panel it can come, and how much a piece keeps to its own stretch of it then, 256 to all
 constexpr int32_t FED = 92, FEED = 240, SLOW = 900;  // how much light the panel gives, how hard it is fed when it gives less, and how slowly
 constexpr int32_t PUSH = 18, LAG = 300;  // how far the brighter side shoves the seam over, and how heavy the seam is
 constexpr int32_t FALL = 1500, HOT = 100, SWELL = 120;  // how long the light of a tap takes to get to the seam, how much brighter it makes a piece on its way, and how much further that piece reaches
@@ -64,7 +64,7 @@ struct Cut {  // a piece that waits to be cut, or with no length, one that is do
 };
 static Piece it_[MOST];
 static Cut wait_[2 * 64 + 2];
-static int32_t k_[4], on_, part_, frac_, rest_, keep_, cool_, gain_, far_, small_, jag_, fill_, gone_, front_, wake_, tap_;
+static int32_t k_[4], on_, part_, frac_, rest_, keep_, cool_, gain_, far_, small_, jag_, near_, fill_, gone_, front_, wake_, tap_;
 static uint32_t id_[CHAIN], tone_[257], row_[W];
 static int32_t way_[CHAIN], size_, old_, seam_, fed_, lit_[2], n_;
 static int16_t log_[1025], in_[DEEP], how_[DEEP];
@@ -98,7 +98,7 @@ static inline int32_t doubled(int32_t v) {  // how many times 1 is doubled to ge
 }
 
 void setup() {
-  on_ = part_ = frac_ = keep_ = cool_ = gain_ = far_ = small_ = jag_ = front_ = wake_ = tap_ = fed_ = n_ = 0;
+  on_ = part_ = frac_ = keep_ = cool_ = gain_ = far_ = small_ = jag_ = near_ = front_ = wake_ = tap_ = fed_ = n_ = 0;
   rest_ = 9999, fill_ = 256, gone_ = 0, size_ = FULL, old_ = 256, seam_ = MID, lit_[0] = lit_[1] = 0;
   for (int32_t i = 0; i < 4; i++) k_[i] = 0;
   for (int32_t i = 0, a = 0; i <= 256; i++) {
@@ -134,13 +134,13 @@ void update(float dt, const InputFrame& input) {
   on_ = 1;
   const int32_t up = ((k_[1] >> 8) * FAR_[1]) >> 8, w = up & 255, c = 256 - (k_[2] >> 8), e = clip((65536 - k_[3]) / 240, 0, 256);  // both turn quicker at first
   keep_ = k_[0] >> 8, cool_ = COOL + ((keep_ * LEAN) >> 8), gain_ = GAIN + most(0, COOL - mag(cool_));  // where neither the large nor the small hold more, chance has to tell them apart
-  jag_ = ((65536 - c * c) * JAG) >> 16, fill_ = (e * e) >> 8, gone_ = 256 - ((fill_ * e) >> 8);
+  jag_ = ((65536 - c * c) * JAG) >> 16, near_ = ((65536 - c * c) * NEAR) >> 16, fill_ = (e * e) >> 8, gone_ = most(near_, 256 - ((fill_ * e) >> 8));
   far_ = ((FAR_[0] * (256 + w + ((w * (w - 256)) >> 10))) >> 8) << (up >> 8);
   small_ = SMALL + ((far_ * far_) >> 12) + ((most(0, keep_) * far_) >> 8) + (((256 - e) * (384 - e)) >> 8) * ((far_ >> 6) + (far_ >> 8));  // the further they reach and the thinner they are, the fewer reach that far
   rest_ = least(9999, rest_ + ms);
   if (rest_ > 1000 && input.btnPressed[2]) rest_ = 0;  // tapped any faster it would flicker
   const int32_t r = least(rest_, FALL);
-  tap_ = r < FALL ? least(least(256, 32 + 2 * r), (FALL - r) >> 1) : 0, front_ = 3200 - r, wake_ = 48 + (r >> 3);  // all but the smallest light up at once, and the largest go dark again first
+  tap_ = r < FALL ? least(least(256, 12 + 2 * r), (FALL - r) >> 1) : 0, front_ = 3200 - r, wake_ = 48 + (r >> 3);  // all but the smallest light up at once, and the largest go dark again first
   // it goes by so many cuts a second and not by so much closer, so where the way in is a short part the panel sinks faster
   const int32_t one = 2560 - doubled(2 * part(UP)), two = 2560 - doubled(2 * part(UP + 1)), gone = clip(doubled(size_ >> 6) - doubled(FULL >> 6), 0, one);
   frac_ += (((one + (two - one) * gone / one + 256) * PACE) >> 9) * ms;
@@ -161,6 +161,7 @@ static int32_t share(uint32_t id, int32_t q, int32_t r, int32_t d, int32_t side)
   return ((d * HOLD) >> 8) + doubled(most(60, r ? 1024 - over * 1024 / (512 - q) : 1024 + over * 1024 / q)) - 2560;
 }
 
+static inline bool seen(int32_t y, int32_t z) { return y + z > 0 && y < H * 256 && z >= LEAST; }  // whether a piece is on the panel and long enough
 static void lay(uint32_t id, int32_t y, int32_t z, int32_t x, int32_t dl, int32_t dr) {  // a piece z long from y down, and what it is cut into
   int32_t n = 0;
   n_ = 0;
@@ -168,38 +169,43 @@ static void lay(uint32_t id, int32_t y, int32_t z, int32_t x, int32_t dl, int32_
   while (n) {
     const Cut c = wait_[--n];
     if (!c.z) { it_[c.y].next = (int16_t)n_; continue; }
-    if (c.y + c.z <= 0 || c.y >= H * 256 || c.z < LEAST || n_ >= MOST || n + 3 > (int32_t)(sizeof(wait_) / sizeof(wait_[0]))) continue;
+    if (n_ >= MOST || n + 3 > (int32_t)(sizeof(wait_) / sizeof(wait_[0]))) continue;
     const int32_t o = doubled(c.z), u = o - front_, hot = (tap_ * (u < 0 ? most(0, 256 + u) : most(0, 256 - ((u * wake_) >> 8)))) >> 8, l = least(c.z, LARGE) >> 6;
     const int32_t at = (c.x0 + c.x1) >> 1;
     const int32_t m = c.y + (c.z >> 1), half = most(128, ((c.z >> 1) * fill_) >> 8);
-    const int32_t h = least(65536, (((least(c.z, 262144) >> 4) * far_) >> 8) * 16), less = ((c.z < 65536 ? c.z * 256 / (c.z + small_) : 256) * (256 + ((hot * SWELL) >> 8))) >> 8, reach = (h * less) >> 8;
+    const int32_t h = least(65536, (((least(c.z, 262144) >> 4) * far_) >> 8) * 16), less = ((c.z < 65536 ? c.z * 256 / (c.z + small_) : 256) * (256 + ((hot * SWELL) >> 8))) >> 8, reach = (h * less) >> 8, own = (mag(c.x1 - c.x0) >> 1) + 512;
     const int32_t b = EVEN + (fed_ >> 8) - (((o - 3072) * cool_) >> 8) + ((hot * HOT) >> 8);
     wait_[n++] = {0, n_, 0, 0, 0, 0, 0};
     Piece& p = it_[n_++];
-    p.top = c.y, p.end = c.y + c.z, p.from = m - half, p.to = m + half + fill_;
-    p.all = (int16_t)(c.z < 8192 ? least(256, (c.z - LEAST) * 256 / 200) : (most(0, 256 - (most(0, c.z - 262144) >> 10)) * (256 - ((gone_ * least(256, (c.z - 8192) >> 6)) >> 8))) >> 8);  // the smallest are not all there yet, and the very largest are not there any more. With K4 up the large ones go too
-    p.at = at, p.left = at - ((reach * (150 + bits(c.id, 4))) >> 8), p.right = at + ((reach * (150 + bits(c.id, 12))) >> 8);
-    p.a = (int16_t)clip(b + ((c.dl * gain_) >> 8), 0, 256), p.b = (int16_t)clip(b + ((c.dr * gain_) >> 8), 0, 256);
+    p.top = c.y, p.end = c.y + c.z + fill_, p.from = m - half, p.to = m + half + fill_;
+    p.all = (int16_t)least(256, (c.z - LEAST) >> 1);  // the smallest are not all there yet
+    p.at = at, p.left = at - ((((reach * (150 + bits(c.id, 4))) >> 8) * (256 - near_) + own * near_) >> 8), p.right = at + ((((reach * (150 + bits(c.id, 12))) >> 8) * (256 - near_) + own * near_) >> 8);
+    const int32_t dim = c.z < 8192 ? 256 : (most(0, 256 - (most(0, c.z - 262144) >> 10)) * (256 - ((gone_ * least(256, (c.z - 8192) >> 6)) >> 8))) >> 8;  // the very largest have gone dark, and with K3 or K4 up the large ones go too
+    p.a = (int16_t)((clip(b + ((c.dl * gain_) >> 8), 0, 256) * dim) >> 8), p.b = (int16_t)((clip(b + ((c.dr * gain_) >> 8), 0, 256) * dim) >> 8);
     const int32_t q = cut(c.id), first = times(c.z, q), f = bits(c.id, 20) - 128;
     const int32_t g = c.x0 + (((c.x1 - c.x0) * q) >> 9) + (((((f < 0 ? f - 96 : f + 96) * l / (32 + (l >> 2)) * jag_) >> 8) * (16384 - l)) >> 14);  // the seam is bent where the piece is cut
     const int32_t x = g < SIDE ? 2 * SIDE - g : g > W * 256 - SIDE ? 2 * (W * 256 - SIDE) - g : g;  // and what would go off the panel is folded back
-    wait_[n++] = {born(c.id, 1), c.y + first, c.z - first, x, c.x1, share(c.id, q, 1, c.dl, 0), share(c.id, q, 1, c.dr, 1)};
-    wait_[n++] = {born(c.id, 0), c.y, first, c.x0, x, share(c.id, q, 0, c.dl, 0), share(c.id, q, 0, c.dr, 1)};
+    if (seen(c.y + first, c.z - first)) wait_[n++] = {born(c.id, 1), c.y + first, c.z - first, x, c.x1, share(c.id, q, 1, c.dl, 0), share(c.id, q, 1, c.dr, 1)};
+    if (seen(c.y, first)) wait_[n++] = {born(c.id, 0), c.y, first, c.x0, x, share(c.id, q, 0, c.dl, 0), share(c.id, q, 0, c.dr, 1)};
   }
 }
 
+static inline int32_t lit(uint32_t t) { return (int32_t)((t & 255) + ((t >> 8) & 255)); }  // which of two tones is the brighter
 static inline uint32_t over(uint32_t o, uint32_t t, uint32_t e) {  // so much of t over what is there
   return ((((o & 0xff00ff) * (256 - e) + (t & 0xff00ff) * e) >> 8) & 0xff00ff) | ((((o & 0xff00) * (256 - e) + (t & 0xff00) * e) >> 8) & 0xff00);
 }
-static void span(int32_t x0, int32_t x1, uint32_t t, int32_t c) {  // light from x0 to x1 over what is there, 256 to an LED
+static inline void touch(int32_t x, uint32_t t, int32_t b, int32_t c) {  // an LED the light covers only in part. Half the light looks like three quarters of it, so a line between two LEDs is as bright as one on them
+  row_[x] = over(row_[x], t, (uint32_t)(b > lit(row_[x]) ? c * (512 - c) : c * c) >> 8);
+}
+static inline void span(int32_t x0, int32_t x1, uint32_t t, int32_t c) {  // light from x0 to x1 over what is there, 256 to an LED
   if (x0 >= x1) return;
+  const int32_t to = x1 >> 8, b = lit(t);
   int32_t x = x0 >> 8;
-  const int32_t to = x1 >> 8;
-  if (x == to) { row_[x] = over(row_[x], t, (uint32_t)((x1 - x0) * c) >> 8); return; }
-  if (x0 & 255) row_[x] = over(row_[x], t, (uint32_t)((x * 256 + 256 - x0) * c) >> 8), x++;
+  if (x == to) return touch(x, t, b, ((x1 - x0) * c) >> 8);
+  if (x0 & 255) touch(x, t, b, ((256 - (x0 & 255)) * c) >> 8), x++;
   if (c >= 256) for (; x < to; x++) row_[x] = t;
-  else for (; x < to; x++) row_[x] = over(row_[x], t, (uint32_t)c);
-  if (x1 & 255) row_[x] = over(row_[x], t, (uint32_t)((x1 & 255) * c) >> 8);
+  else for (const uint32_t up = (uint32_t)(c * (512 - c)) >> 8, down = (uint32_t)(c * c) >> 8; x < to; x++) row_[x] = over(row_[x], t, b > lit(row_[x]) ? up : down);
+  if (x1 & 255) touch(x, t, b, ((x1 & 255) * c) >> 8);
 }
 
 void draw() {
@@ -229,7 +235,14 @@ void draw() {
       if (c > 0 && p.left < W * 256 && p.right > 0 && n < DEEP) in_[n] = (int16_t)i, how_[n++] = (int16_t)c;
       for (i++; i < n_ && (it_[i].top >= b || it_[i].end <= a);) i = it_[i].next;
     }
+    for (int32_t i = n - 1, from = W, to = 0; i >= 0; i--) {  // from the front, what is hidden by those before it
+      const Piece& p = it_[in_[i]];
+      const int32_t x0 = most(0, p.left), x1 = least(W * 256, p.right), a0 = (x0 + 255) >> 8, a1 = x1 >> 8;
+      if (x0 >> 8 >= from && a1 + ((x1 & 255) != 0) <= to) how_[i] = 0;
+      else if (how_[i] >= 256 && a0 < a1 && (from >= to || (a0 <= to && a1 >= from))) from = least(from, a0), to = most(to, a1);
+    }
     for (int32_t i = 0; i < n; i++) {
+      if (!how_[i]) continue;
       const Piece& p = it_[in_[i]];
       span(most(most(0, p.left), p.at & -256), least(W * 256, p.right), tone_[p.b], how_[i]), span(most(0, p.left), least(W * 256, p.at), tone_[p.a], how_[i]);  // the LED the seam is in is filled from both sides
     }
