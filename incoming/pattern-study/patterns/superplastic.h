@@ -39,12 +39,13 @@ constexpr int32_t N = 40, DEEP = 24, MOST = 200;  // how many strips either side
 constexpr int32_t STILL[2] = {27, 50}, PULL[2] = {1670, 3740};  // the spot that stands still, and the way out from it, 4096 to one
 constexpr int32_t SIZE[2] = {29, 22};  // how long along the pull and across it the piece on the still spot is when its turn begins, LEDs, with the knobs at the opening
 constexpr int32_t HELD[2] = {1450000, 1500000};  // how much sooner K1 down has a pair turn, and how much later K1 up, 1048576 to twice as long
-constexpr int32_t EVEN[3] = {2048, 340, 1200};  // what the larger of a pair gets with K2 down, and what K2 adds half way up and all the way, 4096 to all of it
-constexpr int32_t RATE[2] = {180, 660}, TUG = 1600, EASE[4] = {1500, 1400, 1000, 700};  // how fast the sheet is drawn, 1048576 to twice as long, in a 1024th of a second: always, and in the middle of a turning besides. And by a tap. How much slower with K1 down, with K1 up, with K3 up and with K4 up, 4096 to standing still
+constexpr int32_t EVEN[3] = {2048, 600, 1240};  // what the larger of a pair gets with K2 down, and what K2 adds half way up and all the way, 4096 to all of it
+constexpr int32_t RATE[2] = {300, 480}, TUG = 2600, EASE[4] = {1500, 1400, 1000, 700};  // how fast the sheet is drawn, 1048576 to twice as long, in a 1024th of a second: always, and in the middle of a turning besides. And by a tap. How much slower with K1 down, with K1 up, with K3 up and with K4 up, 4096 to standing still
 constexpr int32_t TURNS = 2048;  // how much of the time between two turnings a turning takes, 4096 to all of it
-constexpr int32_t LEAN = 1360, WIDER = 5200;  // how far K3 leans, half a turn being 4096, and how much it makes up for how thin that leaves them
+constexpr int32_t LEAN = 1360, WIDER = 5200, SPIN = 420;  // how far K3 leans, half a turn being 4096, how much it makes up for how thin that leaves them, and how far it turns the way out as well
 constexpr int32_t SLOPE[2] = {3277, 2458};  // which way a piece gets brighter
-constexpr int32_t DARK = 60, HOT = 212;  // which pieces are dark and which are of the other colour, 256 to all of them
+constexpr int32_t FLARE = 180, REACH = 8;  // how bright the cut burns while it swings, 255 to all it has, and how many LEDs away half of it is left
+constexpr int32_t DARK = 70, HOT = 212;  // which pieces are dark and which are of the other colour, 256 to all of them
 constexpr uint32_t ROOTS[8] = {46341, 38968, 35734, 34219, 33485, 33124, 32946, 32857};  // the square root of two, the root of that, and so on, 32768 to one
 constexpr int32_t INK[2][5][4] = {  // how a piece heats up, 255 to all it has
   {{0, 0, 0, 0}, {24, 8, 3, 30}, {84, 66, 38, 160}, {156, 166, 134, 250}, {255, 250, 242, 255}},
@@ -53,19 +54,19 @@ constexpr int32_t INK[2][5][4] = {  // how a piece heats up, 255 to all it has
 
 struct Pair {  // two pieces side by side in a strip along the pull. 64 to an LED
   int32_t u, v, w, h, ea, eb, ec;  // where it lies, how big it is, and how far a spot is from the cut
-  int32_t lo[2], span[2], rise[2], cu[2], cv[2], cp[2], mu[2], mv[2];  // for each of the two: where it is darkest, how far on it is brightest, how fast it gets there, what is pared off its sides, its ends and the cut, and how far in from the sides and the ends an LED lies wholly in it
-  int16_t from[2], ink[2];
+  int32_t lo[2], span[2], rise[2], cu[2], cv[2], cp[2], u0[2], u1[2], v0[2], v1[2];  // for each of the two: where it is darkest, how far on it is brightest, how fast it gets there, what is pared off its sides, its ends and the cut, and between where and where an LED lies wholly in it
+  int16_t from[2], ink[2], flare[2];  // how bright it is at the least, in which colour, and how bright the cut burns on it
 };
 
 float holdK = 0.0f, shareK = 2.0f, slantK = 0.0f, pareK = 0.06f;  // where the Lab opens them
 
 static uint32_t tone_[512], seed_;
 static int32_t k_[4], on_, part_, rest_, tug_, push_;
-static int32_t level_, e_, ease_, tau_, hold_, more_, long_[2], f_, c0_, l_, xc_, yc_, sn_, cs_, thin_, n_;
+static int32_t level_, e_, ease_, tau_, hold_, more_, long_[2], f_, c0_, l_, xc_, yc_, sn_, cs_, ox_, oy_, thin_, n_;
 static int8_t nu_[2 * N], nv_[2 * N];
 static uint8_t way_[2 * N], had_[2 * N * (N + 2)];
 static int32_t u_[2 * N + 1], v_[2 * N + 1], pow_[2 * DEEP + 1];
-static uint16_t twice_[257];
+static uint16_t twice_[257], glow_[256];
 static uint8_t* kind_ = nullptr;
 static uint8_t* next_ = nullptr;
 static Pair pair_[MOST];
@@ -84,7 +85,7 @@ static int32_t first(int32_t m) { return coin(m, 1) ^ coin(m >> 1, 3) ^ (m & 1);
 static int32_t turnway(int32_t i, int32_t m) { return i ? (int32_t)((mix(mix(seed_, (uint32_t)(4 * m + 3)), (uint32_t)(i + 4096)) >> 7) & 1u) : coin(m, 2) ^ coin(m, 1); }  // which way round the pairs of a strip turn
 static uint8_t fresh(int32_t i, int32_t j) {  // what a piece that comes in is made of. A great slab is never dark
   const int32_t c = (int32_t)(mix(mix(seed_, (uint32_t)(level_ + 77777)), (uint32_t)at(i, j)) & 255u);
-  return (uint8_t)(c < DARK && nu_[i + N] + nv_[j + N] > 2 ? c + DARK : c);
+  return (uint8_t)(c < DARK && nu_[i + N] + nv_[j + N] > 0 ? c + DARK : c);
 }
 
 static int32_t root(uint32_t v) {
@@ -165,6 +166,8 @@ static void tune() {
   }
   const int32_t w = 2048 - ((LEAN * c) >> 12);
   sn_ = sine(w), cs_ = sine(w + 2048 > 4096 ? 0 : w + 2048), thin_ = d;
+  const int32_t z = (SPIN * c) >> 12, p = sine(2048 - z), q = sine(z);
+  ox_ = (PULL[0] * p - PULL[1] * q) >> 12, oy_ = (PULL[1] * p + PULL[0] * q) >> 12;
 }
 
 static void ahead() {  // the pairs have all turned: two across have become two along
@@ -213,6 +216,7 @@ void setup() {
     for (uint32_t z = 0; z < 8; z++) if ((i >> (7 - z)) & 1u) v = ((v >> 13) * ROOTS[z]) >> 2;
     twice_[i] = (uint16_t)((v + 8192) >> 14);
   }
+  for (int32_t i = 0; i < 256; i++) glow_[i] = (uint16_t)(65536 * REACH * REACH / (256 * REACH * REACH + 16 * i * i));
   if (!kind_ || !next_) return;
   strips();
   for (int32_t i = -N; i < N; i++) for (int32_t j = -N; j < N; j++) kind_[at(i, j)] = fresh(i, j);
@@ -234,7 +238,7 @@ void update(float dt, const InputFrame& input) {
   if (!on_) e_ = hold_ + l_ * 4;
   on_ = 1;
   if (input.btnPressed[2] && rest_ > 700) rest_ = 0, tug_ = TUG * 16;
-  push_ += (tug_ - push_) * t / (t + 40), tug_ -= tug_ * t / (t + 260);  // a tap takes hold in a few frames and is gone in half a second
+  push_ += (tug_ - push_) * t / (t + 12), tug_ -= tug_ * t / (t + 260);  // a tap takes hold in a few frames and is gone in half a second
   e_ += ((RATE[0] + ((RATE[1] * ((tau_ * (4096 - tau_)) >> 10)) >> 12) + (push_ >> 4)) * ease_ * t) >> 12;  // the sheet gives most while the pairs are turning
   for (int32_t g = 0; g < 9; g++) {
     if (e_ - hold_ >= l_ * 16) ahead();
@@ -256,8 +260,8 @@ static void lay() {  // where the strips lie, 4096 to an LED
 }
 
 static int32_t pare(int32_t along, int32_t other) {  // how much comes off each end of what is so long one way and so long the other
-  const int32_t half = (least(along, 65536) * sn_) >> 13, much = clip(2048 + (other - along) * 3072 / most(1, least(along, other)), 500, 4096);  // all but a line across, an eighth along
-  return most(0, half - 46) * ((much * thin_) >> 12) >> 12;
+  const int32_t half = (least(along, 65536) * sn_) >> 13, much = clip(2048 + (other - along) * 9000 / most(1, least(along, other)), 500, 4096);  // all but a line across, an eighth along
+  return most(0, half - 60) * ((much * thin_) >> 12) >> 12;
 }
 
 static inline int32_t slope(int32_t x, int32_t y) { return (SLOPE[0] * x + SLOPE[1] * y) >> 12; }
@@ -298,22 +302,24 @@ static const Pair& pairUp(int32_t i, int32_t j) {  // the pair in strip i whose 
     if (e <= 32) lo[0] = least(lo[0], k), hi[0] = most(hi[0], k);
     if (e >= -32) lo[1] = least(lo[1], k), hi[1] = most(hi[1], k);
   }
-  // it heats up until it turns, and what it had is spent on the turning
+  // it heats up until it turns, and what it had is spent on the turning. The cut burns brightest half way round
   const int32_t end = at0 + TURNS, t = tau_, top = 190 + 66 * at0 / (4096 - TURNS), low = 190 - 46 * (4096 - end) / (4096 - TURNS);
   const int32_t heat = t < at0 ? 190 + (top - 190) * t / at0 : t < end ? top - (((top - low) * soft((t - at0) * 4096 / TURNS)) >> 12) : low + (190 - low) * (t - end) / most(1, 4096 - end);
-  const int32_t reach = 4096 + (mag(ea) + mag(eb)) * 4096 / sn_, round = (least(w, h) * sn_) >> 13;
+  const int32_t halfway = at0 + (TURNS >> 1), burn = soft(t < halfway ? t * 4096 / halfway : (4096 - t) * 4096 / (4096 - halfway)), reach = 4096 + (mag(ea) + mag(eb)) * 4096 / sn_, round = (least(w, h) * sn_) >> 13;
   for (int32_t n = 0; n < 2; n++) {
     const int32_t p = kind_[i * 2 * N + clip(q + n, 0, 2 * N - 1)], own = 161 + (int32_t)(mix((uint32_t)p, 9u) & 95u), deep = mag(((ea * (n ? w - cx : cx) + eb * (n ? h : 0)) >> 12) + ec), slim = least(round, deep * 4096 / reach);  // the widest circle that goes in it
     const int32_t warm = (heat * own) >> 8, all = ((warm + (((255 - warm) * thin_) >> 13)) * clip((slim - 7 - ((27 * thin_) >> 12)) * 6, 0, 256)) >> 8, dark = p < DARK ? 4096 - thin_ : 0;  // what is thinner than an LED goes out
-    const int32_t base = (((40 + ((136 * thin_) >> 12)) * (4096 - dark) + 4 * dark) >> 12), more = (((214 - ((136 * thin_) >> 12)) * (4096 - dark) + 18 * dark) >> 12);
+    const int32_t base = (((40 + ((136 * thin_) >> 12)) * (4096 - dark) + 4 * dark) >> 12), more = (((184 - ((106 * thin_) >> 12)) * (4096 - dark) + 18 * dark) >> 12);
     c.lo[n] = lo[n], c.span[n] = most(16, hi[n] - lo[n]), c.from[n] = (int16_t)((base * all) >> 8), c.rise[n] = more * all * 256 / c.span[n];
-    c.ink[n] = p >= HOT ? 256 : 0;
+    c.ink[n] = p >= HOT ? 256 : 0, c.flare[n] = (int16_t)((((FLARE * burn) >> 12) * all) >> 8);
     // what is pared off its sides, off its two ends less, so that it is a stroke in the end. While it turns the corner it lies in is kept
     const int32_t own_ = n ? 4096 - f_ : f_, hs = (h * own_) >> 12, ws = (w * own_) >> 12, a0 = pare(w, hs), b0 = pare(hs, w), a1 = pare(ws, h), b1 = pare(h, ws);
     int32_t cu = a0 + (((a1 - a0) * turned) >> 12), cv = b0 + (((b1 - b0) * turned) >> 12), cp = b0 + (((a1 - b0) * turned) >> 12);
     const int32_t off = (mag(ea) * cu + mag(eb) * cv) / sn_ + cp, room = clip(deep - 48, 0, 65535);
     if (off > room) cu = cu * room / off, cv = cv * room / off, cp = cp * room / off;
-    c.cu[n] = cu, c.cv[n] = cv, c.cp[n] = cp, c.mu[n] = ((cu + 32) * 4096 + sn_ - 1) / sn_, c.mv[n] = ((cv + 32) * 4096 + sn_ - 1) / sn_;
+    c.cu[n] = cu, c.cv[n] = cv, c.cp[n] = cp;
+    const int32_t mu = ((cu + 32) * 4096 + sn_ - 1) / sn_, mv = ((cv + 32) * 4096 + sn_ - 1) / sn_;
+    c.u0[n] = u0 + mu * 64, c.u1[n] = u0 + (w - mu) * 64 + 63, c.v0[n] = v0 + mv * 64, c.v1[n] = v0 + (h - mv) * 64 + 63;
   }
   return c;
 }
@@ -322,9 +328,9 @@ static inline const Pair& get(int32_t i, int32_t j) {
   const int32_t n = had_[i * (N + 2) + j];
   return n ? pair_[n - 1] : pairUp(i, j);
 }
-static inline uint32_t light(const Pair& c, int32_t x, int32_t y, int32_t n) {  // how bright the piece is there, and in which colour
-  const int32_t g = clip(slope(x, y) - c.lo[n], 0, c.span[n]);
-  return tone_[c.ink[n] + least(255, c.from[n] + ((g * c.rise[n]) >> 16))];
+static inline uint32_t light(const Pair& c, int32_t up, int32_t n, int32_t far) {  // how bright the piece is there, and in which colour
+  const int32_t g = clip(up - c.lo[n], 0, c.span[n]);
+  return tone_[c.ink[n] + least(255, c.from[n] + ((g * c.rise[n]) >> 16) + ((c.flare[n] * glow_[least(255, far >> 4)]) >> 8))];
 }
 static inline int32_t edge(int32_t d) { return clip(d + 32, 0, 64); }
 
@@ -336,42 +342,45 @@ void draw() {
   lay();
   for (int32_t i = 0; i < 2 * N * (N + 2); i++) had_[i] = 0;
   n_ = 0;
-  const int32_t e2x = (PULL[0] * cs + PULL[1] * sn) >> 12, e2y = (PULL[1] * cs - PULL[0] * sn) >> 12;  // the way in
-  const int32_t ux = -e2y * 4096 / sn, uy = e2x * 4096 / sn, vx = PULL[1] * 4096 / sn, vy = -PULL[0] * 4096 / sn;
+  const int32_t ox = ox_, oy = oy_, e2x = (ox * cs + oy * sn) >> 12, e2y = (oy * cs - ox * sn) >> 12;  // the way in
+  const int32_t ux = -e2y * 4096 / sn, uy = e2x * 4096 / sn, vx = oy * 4096 / sn, vy = -ox * 4096 / sn;
+  const int32_t dg = (SLOPE[0] * ux + SLOPE[1] * vx) >> 6;
   int32_t q = N;
   for (int32_t y = 0; y < H; y++) {
-    int32_t u = -STILL[0] * ux + (y - STILL[1]) * uy, v = -STILL[0] * vx + (y - STILL[1]) * vy, i = N, j = 0, u0 = 0, u1 = 0, v1 = 0;
+    int32_t u = -STILL[0] * ux + (y - STILL[1]) * uy, v = -STILL[0] * vx + (y - STILL[1]) * vy, i = N, j = 0, u0 = 0, u1 = 0, v1 = 0, far = 0, up = 0, de = 0;
     const Pair* now = nullptr;
-    for (int32_t x = 0; x < W; x++, u += ux, v += vx) {
+    for (int32_t x = 0; x < W; x++, u += ux, v += vx, far += de, up += dg) {  // from one LED to the next how far it is from the cut and how bright it is there only go up by so much
       if (!now || u < u0 || u >= u1 || v >= v1) {  // on to the next pair
         while (i < 2 * N - 1 && u_[i + 1] <= u) i++;
         while (i > 0 && u_[i] > u) i--;
         while (q < 2 * N - 1 && v_[q + 1] <= v) q++;
         while (q > 0 && v_[q] > v) q--;
         j = (q + c0) >> 1, now = &get(i, j);
-        const int32_t to = 2 * j - c0 + 2;
+        const int32_t to = 2 * j - c0 + 2, a = (u - now->u) >> 6, b = (v - now->v) >> 6;
         u0 = i ? u_[i] : INT32_MIN, u1 = i < 2 * N - 1 ? u_[i + 1] : INT32_MAX, v1 = to < 2 * N ? v_[to] : INT32_MAX;
+        far = now->ea * a + now->eb * b + now->ec * 4096, up = SLOPE[0] * a + SLOPE[1] * b, de = (now->ea * ux + now->eb * vx) >> 6;
       }
       const Pair& c = *now;
-      const int32_t a = (u - c.u) >> 6, b = (v - c.v) >> 6, e = ((c.ea * a + c.eb * b) >> 12) + c.ec, n = e > 0 ? 1 : 0, far = mag(e);
+      const int32_t n = far > 0 ? 1 : 0, e = mag(far) >> 12;
       uint32_t t;
-      if (a >= c.mu[n] && a <= c.w - c.mu[n] && b >= c.mv[n] && b <= c.h - c.mv[n] && far >= c.cp[n] + 32) t = light(c, a, b, n);
+      if (u >= c.u0[n] && u <= c.u1[n] && v >= c.v0[n] && v <= c.v1[n] && e - 32 >= c.cp[n]) t = light(c, up >> 12, n, e);
       else {
-        const int32_t r = c.w - a, k = c.h - b, su = (least(a, r) * sn) >> 12, sv = (least(b, k) * sn) >> 12, side = least(su, sv), d = least(side, far);
-        const int32_t mine = edge(least(least(su - c.cu[n], sv - c.cv[n]), far - c.cp[n]));
+        const int32_t a = (u - c.u) >> 6, b = (v - c.v) >> 6, r = c.w - a, k = c.h - b, su = (least(a, r) * sn) >> 12, sv = (least(b, k) * sn) >> 12, side = least(su, sv), d = least(side, e);
+        const int32_t mine = edge(least(least(su - c.cu[n], sv - c.cv[n]), e - c.cp[n]));
         if (!mine && d >= 32) continue;  // in between
-        t = mine ? light(c, a, b, n) : 0;
+        t = mine ? light(c, up >> 12, n, e) : 0;
         uint32_t two = (t & 0xff00ffu) * (uint32_t)mine, one = ((t >> 8) & 255u) * (uint32_t)mine;  // red and blue at once
         if (d < 32) {  // the LED lies half in the next piece
           const Pair* p = &c;
-          int32_t f = a, g = b, m = 1 - n;
-          if (side < far) {
+          int32_t g = up >> 12, m = 1 - n, z = e;
+          if (side < e) {
             p = su < sv ? (a < r ? &get(most(0, i - 1), j) : &get(least(2 * N - 1, i + 1), j)) : b < k ? &get(i, most(0, j - 1)) : &get(i, least(N, j + 1));
-            f = (u - p->u) >> 6, g = (v - p->v) >> 6, m = ((p->ea * f + p->eb * g) >> 12) + p->ec > 0 ? 1 : 0;
+            const int32_t f = (u - p->u) >> 6, l = (v - p->v) >> 6;
+            z = ((p->ea * f + p->eb * l) >> 12) + p->ec, m = z > 0 ? 1 : 0, z = mag(z), g = slope(f, l);
           }
-          const int32_t its = edge(-d - (side >= far ? p->cp[m] : su < sv ? p->cu[m] : p->cv[m]));
+          const int32_t its = edge(-d - (side >= e ? p->cp[m] : su < sv ? p->cu[m] : p->cv[m]));
           if (its) {
-            const uint32_t w = light(*p, f, g, m);
+            const uint32_t w = light(*p, g, m, z);
             two += (w & 0xff00ffu) * (uint32_t)its, one += ((w >> 8) & 255u) * (uint32_t)its;
           }
         }
