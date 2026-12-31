@@ -29,16 +29,17 @@ const BASE = 1000, SHARE = 1250; // the light of a line, 4096 to all: a little t
 const TILT = 3100; // how far the whole panel leans to and fro, 65536 to a turn
 const REACH = [2560, 1180, 580, 290, 152, 92, 56, 34, 20]; // how much of its light is gone an LED farther off, at nine places of K2
 const SWAYX = 10, SWAYY = 12; // how far the middle of a line wanders, LEDs
-const SHOVE = 2300, CALM = 330; // how much faster everything goes after a tap, 256 to as fast again, and how soon that is over
+const SHOVE = 1500, CALM = 440; // how much faster everything goes after a tap, 256 to as fast again, and how soon that is over
 const FADE = 8192; // a cut piece gets darker once it is shorter than this
 const FILL = 480;
+const BURN = 150;
 const LOOSE = 12; // how many cut pieces there may be at once
 const INK = [[0, 0, 0], [0, 30, 44], [0, 96, 120], [60, 180, 190], [255, 210, 150], [255, 252, 240]];
 
 export function setup(params) {
   const lines = () => new Int32Array(N), arms = () => new Int32Array(2 * N), parts = () => new Int32Array(LOOSE);
   const s = params.st = {
-    k: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, clock: 0, push: 0,
+    k: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, clock: 0, push: 0, long: 20000,
     cx: lines(), cy: lines(), fast: lines(), from: lines(), rx: lines(), ry: lines(), px: lines(), py: lines(), // where each is and how it wanders and swings
     lit: lines(), here: lines(), steep: lines(), row: lines(), at: lines(), by: lines(), inc: lines(), off: lines(), plus: lines(), way: lines(),
     len: arms(), run: arms(), seal: arms(), hot: arms(), stop: arms(), was: arms(), top: arms(), d: arms(), n: arms(), live: arms(), free: arms(),
@@ -147,12 +148,12 @@ function step(s, t) {
   }
   let all = 0, long = 0;
   for (let i = 0; i < N; i++) all += s.here[i], long += ((len[2 * i] + len[2 * i + 1] + 2560) >> 8) * s.here[i];
-  long = div(long, max(1, all >> 8)); // as long as they are on average
+  s.long += div((div(long, max(1, all >> 8)) - s.long) * t, t + 200); // as long as they are on average
   for (let i = 0; i < N; i++) {
     const on = i * 256 < s.many || len[2 * i] + len[2 * i + 1] > 512, d = (on ? 4096 : 0) - s.here[i];
     s.here[i] += mag(d) < 64 ? d : div(d * t, t + 120);
-    const to = min(4095, BASE + div(SHARE * long, len[2 * i] + len[2 * i + 1] + 2560));
-    s.lit[i] += div((to - s.lit[i]) * t, t + 110);
+    const to = min(4095, BASE + div(SHARE * s.long, len[2 * i] + len[2 * i + 1] + 2560));
+    s.lit[i] = s.here[i] < 64 ? BASE : s.lit[i] + div((to - s.lit[i]) * t, t + BURN);
   }
 }
 
@@ -166,7 +167,7 @@ export function update(dt, input, params) {
     if (d) s.k[i] = !s.on || i === 1 || mag(d) < 128 ? to : s.k[i] + div(d * t, t + GLIDE);
   }
   s.on = 1;
-  if (input && input.btnPressed && input.btnPressed[3]) s.push = min(2 * SHOVE, s.push + SHOVE);
+  if (input && input.btnPressed && input.btnPressed[3]) s.push = SHOVE - div(s.many, 8);
   s.since += t;
   if (t) step(s, t);
 }
@@ -190,7 +191,7 @@ function trace(s, a, from, to, pass, less, l0) { // the rows of an arm that lie 
       continue;
     }
     let l = l0;
-    if (!loose && s.hot[a] && tip - d < WARM) l = min(4095, l + ((((s.hot[a] * (WARM - max(0, tip - d))) >> 12) * 2048) >> 12) * 1);
+    if (!loose && s.hot[a] && tip - d < WARM) l = min(4095, l + ((((s.hot[a] * (WARM - max(0, tip - d))) >> 12) * min(2048, s.less * 4)) >> 12));
     if (pass === 1) { // where its light sets out
       if (!past && C >= 0 && C < wide && !wall[o + C * side]) light[o + C * side] = max(light[o + C * side], l - ((((512 - u) * cut) >> 8) * s.less >> 8));
       continue;
