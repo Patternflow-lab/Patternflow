@@ -40,11 +40,11 @@ const GLIDE = 41; // the picture goes from one step of a knob to the next. It se
 const N = 6, CELL = 4, NX = W / CELL + 1, NY = H / CELL; // how many cuts, and how far apart the LEDs are at which the light is worked out. Between those it runs on straight, except beside a cut
 const LIE = 11786, STRAY = 3760, SWING = 4000, TIDE = 2700; // which way the cuts lie, 65536 to all round, how far apart two may lie, how far the light swings to either side of straight across them, and how fast, 65536 to there and back in a second
 const SHORT = [112, 96, 432], BAND = 20; // how far a cut runs to each side of where it starts, 16 to an LED: at least, what chance adds and what luck adds, and how far down the panel from its own place it may start, LEDs
-const SLOW = 80, FAST = 736, MOST = 1760; // how fast an end runs, 16 to an LED: when no light is held up, what the light adds, and at most, in a second
-const HOLD = [1300, 3000], WAIT = 1000, ZIP = 700; // how long a cut stays, at least and what chance adds, and how long at most until the next, 1024 to a second, and how fast it zips shut, LEDs in a second, 16 to one
+const SLOW = 80, FAST = 736, MOST = 1760, BRAKE = 100; // how fast an end runs, 16 to an LED: when no light is held up, what the light adds, and at most, in a second, and how soon it stops, 1024 to a second
+const HOLD = [1300, 3000], WAIT = [100, 2400], FIRST = [500, 1500, 60, 2300, 1000, 1900], ZIP = 700; // how long a cut stays, at least and what chance adds, how long until the next, at least and what bad luck adds, and until each of the first, 1024 to a second, and how fast it zips shut, LEDs in a second, 16 to one
 const SEAM = [376, 154], RANK = [200, 544, 320]; // the place of each cut end to end: how far from one to the next and how long to each side. And side by side: how far apart, how long and how far every other one is shifted, 16 to an LED
 const THIN = 5, EDGE = 154, NEAR = [128, 96]; // half the width of a hairline, 16 to an LED, how far past its edge a cut still darkens, 256 to an LED, and how far from a cut every LED is worked out, along it and across, 16 to an LED
-const YANK = 150, PULL = 5600, SPRING = 90, REST = 9; // how long a tap pulls, 1024 to a second, how hard, how hard it is pulled back and how soon it is at rest
+const YANK = 150, PULL = 2450, SPRING = 80, REST = 11, GAPE = 130, SHARE = 60; // how long a tap pulls, 1024 to a second, how hard, how hard it is pulled back and how soon it is at rest, how long a cut takes to gape when more light meets it, and how long the light takes to find its way round, 1024 to a second
 const STEPS = 1280, ONE = 768, PITCH = 78; // how many steps of light the tables have, 64 to twice as much, which of them the light in a whole plate is, and how close the threads lie, 256 to three and a quarter LEDs
 const COLOURS = [[0, 0, 0], [20, 0, 90], [90, 40, 220], [215, 170, 255], [255, 245, 250], [255, 190, 60]]; // what a fifth more of the light each time looks like
 
@@ -55,7 +55,7 @@ export function setup(params) {
   const s = params.st = {
     k: Int32Array.of(32768, 32768, 0, 0), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, tide: 0, tap: 0, way: 1, off: 0, push: 0, jx: 0, jy: 0, carry: 0,
     hx: cuts(), hy: cuts(), dev: cuts(), l0: cuts(), l1: cuts(), g0: cuts(), g1: cuts(), shut: cuts(), hold: cuts(), wait: cuts(), side: cuts(), zip: cuts(), // each cut: where it starts, how it lies, how far it may run each way and how far it has, 65536 to all of it, whether it is on its way shut, and how long it stays
-    x: cuts(), y: cuts(), c: cuts(), q: cuts(), e0: cuts(), e1: cuts(), m: cuts(), a: cuts(), b: cuts(), f: cuts(), full: cuts(), pn: cuts(), pt: cuts(), e: cuts(), o: cuts(), ka: cuts(), kb: cuts(), ia: cuts(), ib: cuts(), // and in this frame: its place, its ends, its middle, half its length and width, where its light bends round, how much of a cut it is yet, how much light meets it across and along, 1024 to one, and what that does to the plate
+    x: cuts(), y: cuts(), c: cuts(), q: cuts(), e0: cuts(), e1: cuts(), m: cuts(), a: cuts(), b: cuts(), f: cuts(), full: cuts(), met: cuts(), pn: cuts(), pt: cuts(), e: cuts(), o: cuts(), ka: cuts(), kb: cuts(), ia: cuts(), ib: cuts(), // and in this frame: its place, its ends, its middle, half its length and width, where its light bends round, how much of a cut it is yet, how much light meets it across and along, 1024 to one, and what that does to the plate
     vx: nodes(), vy: nodes(), v: nodes(),
     roots: new Int32Array(194), dome: new Int32Array(65), light: new Int32Array(STEPS), comb: new Int32Array(STEPS), thread: new Int32Array(256), lit: -1, combed: -1,
     red: new Uint8Array(1024), green: new Uint8Array(1024), blue: new Uint8Array(1024),
@@ -69,7 +69,7 @@ export function setup(params) {
   s.tide = deal(s, 65536) * 256;
   for (let i = 0; i < N; i++) {
     start(s, i);
-    s.wait[i] = 0, s.g0[i] = s.g1[i] = (i & 1) * 40000 + deal(s, 20000), s.hold[i] = 900 + i * 700; // some have run already when it opens
+    s.wait[i] = FIRST[i]; // the plate is whole when it opens
   }
 }
 const deal = (s, n) => { s.seed = mix(s.seed, 5); return Math.floor((((s.seed >>> 8) & 65535) * n) / 65536); }; // chance, from 0 to n - 1
@@ -97,11 +97,11 @@ function start(s, i) { // a new cut, as far from the others as chance finds
     for (let l = 0; l < N; l++) if (l !== i && s.l0[l]) far = min(far, gap(s, l, x, y));
     if (far > best) best = far, s.hx[i] = x, s.hy[i] = y;
   }
-  const luck = deal(s, 256), run = SHORT[0] + ((luck * luck * SHORT[2]) >> 16);
+  const luck = deal(s, 256), late = deal(s, 256), run = SHORT[0] + ((luck * luck * SHORT[2]) >> 16);
   s.x[i] = s.hx[i], s.y[i] = s.hy[i];
   s.dev[i] = deal(s, STRAY) - (STRAY >> 1), s.l0[i] = run + deal(s, SHORT[1]), s.l1[i] = run + deal(s, SHORT[1]);
-  s.g0[i] = s.g1[i] = s.shut[i] = s.zip[i] = 0, s.hold[i] = HOLD[0] + deal(s, HOLD[1]), s.wait[i] = deal(s, WAIT), s.side[i] = deal(s, 2);
-  s.pn[i] = s.pt[i] = 300;
+  s.g0[i] = s.g1[i] = s.shut[i] = s.zip[i] = 0, s.hold[i] = HOLD[0] + deal(s, HOLD[1]), s.wait[i] = WAIT[0] + ((late * late * WAIT[1]) >> 16), s.side[i] = deal(s, 2);
+  s.pn[i] = s.pt[i] = 300, s.met[i] = 8000;
 }
 function gap(s, l, x, y) { // how far a place is from cut l, near enough, 16 to an LED
   const dx = x - s.x[l], dy = y - s.y[l], u = max(0, mag(((dx * s.c[l] + dy * s.q[l]) >> 14) - s.m[l]) - s.a[l]), v = max(0, mag((dy * s.c[l] - dx * s.q[l]) >> 14) - s.b[l]);
@@ -132,8 +132,9 @@ export function update(dt, input, params) {
     n -= h;
     if (s.tap > 0) s.push += s.way * PULL * h;
     s.tap = max(0, s.tap - h);
-    s.push -= ((s.off >> 6) * SPRING + (s.push >> 6) * REST * 16) * h >> 4, s.off += (s.push * h) >> 10;
+    s.push -= ((s.off >> 10) * SPRING + (s.push >> 10) * REST) * h, s.off += (s.push >> 10) * h;
   }
+  if (!s.tap && mag(s.off) < 1100 && mag(s.push) < 4000) s.off = s.push = 0;
   s.tide = (s.tide + TIDE * 256 * t / 1024) & 16777215;
   const rank = (s.k[0] - 32768) >> 5, rk = mag(rank), cut = clip((s.k[1] >> 6) + (s.off >> 6), 0, 1200), carry = s.k[3] >> 6; // 1024 to all
   const cc = (cut * cut) >> 10, long = 307 + cut + ((cc * 768) >> 10), wide = 15 + ((cut * 20) >> 10) + ((((cc * cut) >> 10) * 174) >> 10), lay = rank < 0 ? min(1147, 461 + ((long * 563) >> 10)) : long;
@@ -148,7 +149,8 @@ export function update(dt, input, params) {
     else if (!s.shut[i]) {
       const held = (((s.pn[i] * s.pn[i]) >> 10) * (1024 - carry) + ((s.pt[i] * s.pt[i]) >> 10) * carry) >> 10; // how much light it holds up
       const run = min(MOST, SLOW + ((((held * FAST) >> 10) * root(s.roots, (s.a[i] + 8) * 6554)) >> 10)) * t; // 16384 to an LED
-      s.g0[i] = min(65536, s.g0[i] + div(div(run * free(s, i, s.e0[i] - 32), 256) * 64, t0)), s.g1[i] = min(65536, s.g1[i] + div(div(run * free(s, i, s.e1[i] + 32), 256) * 64, t1));
+      const r0 = 65536 - s.g0[i], r1 = 65536 - s.g1[i]; // and it slows down over the last of its way
+      s.g0[i] += min(min(r0, 24 + div(r0 * t, t + BRAKE)), div(((run * free(s, i, s.e0[i] - 32)) >> 8) * 64, t0)), s.g1[i] += min(min(r1, 24 + div(r1 * t, t + BRAKE)), div(((run * free(s, i, s.e1[i] + 32)) >> 8) * 64, t1));
       s.hold[i] -= s.g0[i] + s.g1[i] > 124000 ? t : (t + 2) >> 2;
       if (s.hold[i] < 0) s.shut[i] = 1;
     } else {
@@ -156,11 +158,12 @@ export function update(dt, input, params) {
       const by = div(((ZIP * s.zip[i]) >> 10) * t * 64, s.side[i] ? t0 : t1);
       if (s.side[i]) s.g0[i] -= by;
       else s.g1[i] -= by;
-      if (s.g0[i] + s.g1[i] <= 1300) start(s, i);
     }
-    const e0 = -((t0 * (s.g0[i] >> 2)) >> 14), e1 = max(e0, (t1 * (s.g1[i] >> 2)) >> 14), met = max(410, min(1740, mag(s.pn[i]) + mag(s.pt[i]) * carry / 1024 | 0));
+    const e0 = -((t0 * (s.g0[i] >> 2)) >> 14), e1 = max(e0, (t1 * (s.g1[i] >> 2)) >> 14), across = mag(s.pn[i]), along = mag(s.pt[i]), more = max(across, along) + ((min(across, along) * 3) >> 3), to = clip(more, 500, 1740);
+    s.met[i] += div((to * 16 - s.met[i]) * t, t + GAPE);
     s.e0[i] = e0, s.e1[i] = e1, s.m[i] = (e0 + e1) >> 1;
-    const a = s.a[i] = max(11, (e1 - e0) >> 1), b = s.b[i] = min((a * 5) >> 3, THIN + ((((a * wide) >> 10) * met) >> 10));
+    if (s.shut[i] && e1 - e0 < 4) start(s, i), s.e0[i] = s.e1[i] = s.m[i] = 0;
+    const a = s.a[i] = max(11, (e1 - e0) >> 1), b = s.b[i] = min((a * 5) >> 3, THIN + ((((a * wide) >> 10) * s.met[i]) >> 14));
     s.f[i] = a * a - b * b, s.full[i] = min(1024, (e1 - e0) * 21), s.ia[i] = div(1048576, a), s.ib[i] = div(1048576, b);
     const k = (div(a * 1024, a - b) * s.full[i]) >> 10;
     s.ka[i] = (k * carry) >> 10, s.kb[i] = (k * (1024 - carry)) >> 10;
@@ -174,12 +177,14 @@ export function update(dt, input, params) {
       if (l === i || !s.full[l]) continue;
       for (let h = -1; h < 2; h++) {
         const u = s.m[i] + ((h * s.a[i] * 5) >> 3), dx = s.x[i] + ((u * c) >> 14) - s.x[l], dy = s.y[i] + ((u * q) >> 14) - s.y[l];
-        bend(s.roots, ((dx * s.c[l] + dy * s.q[l]) >> 14) - s.m[l], (dy * s.c[l] - dx * s.q[l]) >> 14, s.f[l]);
+        const n = ((dx * s.c[l] + dy * s.q[l]) >> 14) - s.m[l], w = (dy * s.c[l] - dx * s.q[l]) >> 14;
+        if (mag(n) < s.a[l] && mag(w) < s.b[l]) continue; // that place lies in the other cut
+        bend(s.roots, n, w, s.f[l]);
         const e = s.e[l], o = s.o[l], r = clip(gr, -2000, 2000), m = clip(gi, -2000, 2000);
         vx += (r * e + m * o) >> 10, vy += (r * o - m * e) >> 10;
       }
     }
-    const by = s.on ? t * 256 / (t + 40) | 0 : 256;
+    const by = s.on ? div(t * 256, t + SHARE) : 256;
     s.pn[i] += ((clip(div((vy * c - vx * q) >> 14, 3), -2250, 2250) - s.pn[i]) * by) >> 8, s.pt[i] += ((clip(div((vx * c + vy * q) >> 14, 3), -2250, 2250) - s.pt[i]) * by) >> 8;
   }
   for (let i = 0; i < N; i++) {
