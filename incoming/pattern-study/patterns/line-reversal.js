@@ -48,11 +48,13 @@ const LINES = [ // each line: where it lies, LEDs from the top, how far the fiel
 const WAVE = 196, DAMP = 700, BACK = 500; // how fast an opening runs along the slit, in LEDs a second times itself, how soon it dies and how hard a line pulls itself together, 1024 to one
 const KNOTS = 2, WIDE = 7, APART = 22, RATE = [9500, 9000]; // where the field gathers, half the width of a knot at least, how far the two stay apart, LEDs, and how soon one is full, 65536 to a second
 const HOLD = 90, STILL = 9, LET = 13, REST = 15000; // how hard a knot holds the lines, how much it calms them, how hard it shoves the lamp when it lets go, LEDs a second, and how long until the next one starts, 65536 to a second
-const SPLIT = [44, 690, 230], SLOW = 400; // how far the lines open, 16 to an LED: with K1 down, how much more with it up, and how much of that is lost again on the way. And how much time they lose with it up, 1024 to all
+const SPLIT = [44, 700, 160], FULL = 2, SLOW = 400; // how far the lines open, 16 to an LED: with K1 down, how much more with it up, and how much of that is lost again on the way. With K1 up a line that is open far already opens less, by half at so many times as far as a knot does. And how much time they lose with it up, 1024 to all
+const STAND = [2300, 1250, 2130, 5200, 3900]; // the part of the field that never lets go: how far it opens the lines with K1 up, 4096 to as far as a knot does, how close together its two waves lie, 65536 LEDs to a turn, and how fast they run, one each way
 const KICK = 190000, SPAN = 34, TAPS = 14, PUSH = 210, TIRE = 2; // how fast a tap opens them, how narrow, how far, LEDs, how long it takes to, 1024 to a second, and how much less it does where they are open already
 const BLOW = 1792, OVER = 5, SMEAR = 4, GUST = 6; // how fast a gust goes along the slit, 256 to an LED a second, how much faster its crest goes, how it smears, and how far it moves the lines, LEDs
 const SPIN = [3, 66], RUSH = 900, ROLL = 600, HUB = 14, ROAM = 7, WASH = 3200, SHUT = 2700; // how far the far ends of the gas would shift the lines with K4 down and up, LEDs, how much more of that comes in the first clicks, 4096 to twice as much, how far from the middle of the gas that takes, 16 to an LED, where that middle is and how far it wanders, how much of the weak lines that washes out, and how much of what opens the others it shuts, 4096 to all
 const HOME = 38, LEAN = 31, ENDS = [73, -12], BLUR = 16; // where the lamp ends, how much that edge leans, 256 to one, where it goes with K3 down and up, and how soft it is, 16 to an LED
+const HEAVY = [400, 40]; // the lamp has weight, and the hand on K3 pushes it: how hard, and how soon it is at rest, so that it runs through the clicks and does not stop at each
 const THIN = 150, THICK = [380, 170], FINE = 440, RISE = [500, 200]; // how thick a line is, 256 to an LED: with K2 down, how much more on the way and how much of that it loses, and how much thinner the weak ones are, 256 to as thick. And how much of K2 a strong one and a weak one take to come out, 4096 to all
 const LAMP = [255, 250, 236], CUT = [320, 100, 85], GLOW = [255, 236, 216], LIT = [190, 42, 20]; // the lamp, how much of its red, green and blue the gas takes, 100 to one, and what the gas gives by itself
 
@@ -62,7 +64,7 @@ export function setup(params) {
     k: Int32Array.of(32768, 32768, 32768, 0), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, rest: 0, clock: 0, tap: 0,
     b: cells(), v: cells(), u: cells(), uv: cells(), d: cells(), e: cells(), // how far the lines are open in each cell and how fast that grows, 65536 to one, the same from a tap, and the wind
     x: new Int32Array(KNOTS), wide: new Int32Array(KNOTS), grow: new Int32Array(KNOTS), rate: new Int32Array(KNOTS), way: new Int32Array(KNOTS), held: new Int32Array(KNOTS), // the knots
-    edge: HOME * 65536, push: 0, // where the lamp ends, 65536 to an LED, and how fast that moves
+    edge: HOME * 65536, push: 0, at: 0, haul: 0, // where the lamp ends, 65536 to an LED, and how fast that moves, by itself and then with the hand on it
     open: cells(), all: cells(), shaped: -1, far: 0, much: new Int32Array(LINES.length),
     bell: falls(), body: falls(), flat: new Int32Array(321), curve: new Int32Array(1025), side: new Int32Array(256),
     tau: new Int32Array(H), cut: new Uint8Array(1536), lit: new Uint8Array(1536),
@@ -142,6 +144,7 @@ export function update(dt, input, params) {
     const to = reach(i, Math.floor(clip(v[i] ?? [0, 2, 0, 0.06][i], LOW[i], TOP[i]) * 65536 + 0.5)), d = to - s.k[i];
     if (d) s.k[i] = !s.on || mag(d) < 128 ? to : s.k[i] + div(d * t, t + GLIDE);
   }
+  const still = s.on;
   s.on = 1;
   if (input && input.btnPressed && input.btnPressed[0]) s.tap = PUSH;
   const wide = s.k[0] >> 6;
@@ -149,6 +152,9 @@ export function update(dt, input, params) {
   let n = s.rest >> 10;
   s.rest &= 1023;
   for (let i = div(n + STEP - 1, STEP); i > 0; i--) { const h = div(n, i); n -= h, step(s, h); }
+  const k = s.k[2] >> 3, home = s.edge >> 8, low = ENDS[0] * 256, top = ENDS[1] * 256, to = (k < 4096 ? low + (((home - low) * k) >> 12) : home + (((top - home) * (k - 4096)) >> 12)) * 256;
+  if (!still) s.at = to;
+  for (let i = div(t + STEP - 1, STEP), m = t; i > 0; i--) { const h = div(m, i); m -= h, s.haul += ((to - s.at) >> 10) * h * HEAVY[0] - (s.haul >> 10) * h * HEAVY[1], s.at += (s.haul >> 10) * h; }
 }
 
 function shapes(s, k) { // how a line falls off to both sides, 16 to an LED, and how much of each there is, by K2, 4096 to all
@@ -162,14 +168,14 @@ function shapes(s, k) { // how a line falls off to both sides, 16 to an LED, and
 }
 
 export function draw(display, params) {
-  const s = params.st, { b, u, d, body, much, tau, cut, lit, side, curve, flat, open, all } = s, k0 = s.k[0] >> 4, k2 = s.k[2] >> 3;
+  const s = params.st, { b, u, d, body, much, tau, cut, lit, side, curve, flat, open, all } = s, k0 = s.k[0] >> 4, at = s.at >> 8;
   if (s.shaped !== s.k[1] >> 4) shapes(s, s.k[1] >> 4);
   const k3 = s.k[3] >> 4, wide = SPLIT[0] + ((k0 * (SPLIT[1] - ((k0 * SPLIT[2]) >> 12))) >> 12), split = (wide * (4096 - ((k3 * SHUT) >> 12))) >> 12, wash = 4096 - ((k3 * WASH) >> 12);
   const spin = SPIN[0] * 64 + (((SPIN[1] - SPIN[0]) * ((k3 * (4096 + RUSH - ((k3 * RUSH) >> 12))) >> 12)) >> 6), hub = (OUT + HUB) * 256 + ((sine(turn(s, 5200)) * ROAM) >> 6);
-  const home = s.edge >> 8, low = ENDS[0] * 256, top = ENDS[1] * 256, at = k2 < 4096 ? low + (((home - low) * k2) >> 12) : home + (((top - home) * (k2 - 4096)) >> 12);
+  const stand = (((k0 * k0) >> 12) * STAND[0]) >> 12, one = turn(s, STAND[3]), two = turn(s, STAND[4]);
   for (let c = OUT - 1; c <= OUT + W; c++) { // how far the lines are open there and how far they have all gone, 256 to an LED
-    const o = c * 256 - hub, i = mag(o), j = i >> 4, y = ((curve[j] + (((curve[j + 1] - curve[j]) * (i & 15)) >> 4)) * spin) >> 10;
-    open[c] = (((b[c] >> 4) * split) >> 8) + (((u[c] >> 4) * TAPS) >> 4), all[c] = ((d[c] * GUST) >> 8) + (o < 0 ? -y : y);
+    const w = (b[c] >> 4) + ((((sine((c * STAND[1] + one) & 65535) + sine((c * STAND[2] - two) & 65535)) >> 3) * stand) >> 12), o = c * 256 - hub, i = mag(o), j = i >> 4, y = ((curve[j] + (((curve[j + 1] - curve[j]) * (i & 15)) >> 4)) * spin) >> 10;
+    open[c] = ((div(w * 4096, 4096 + div((mag(w) * k0) >> 12, FULL)) * split) >> 8) + (((u[c] >> 4) * TAPS) >> 4), all[c] = ((d[c] * GUST) >> 8) + (o < 0 ? -y : y);
   }
   for (let x = 0; x < W; x++) {
     const c = x + OUT;

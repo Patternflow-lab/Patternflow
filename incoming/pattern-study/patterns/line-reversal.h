@@ -46,11 +46,13 @@ constexpr int16_t LINES[MANY][4] = {  // each line: where it lies, LEDs from the
 constexpr int32_t WAVE = 196, DAMP = 700, BACK = 500;  // how fast an opening runs along the slit, in LEDs a second times itself, how soon it dies and how hard a line pulls itself together, 1024 to one
 constexpr int32_t KNOTS = 2, WIDE = 7, APART = 22, RATE[2] = {9500, 9000};  // where the field gathers, half the width of a knot at least, how far the two stay apart, LEDs, and how soon one is full, 65536 to a second
 constexpr int32_t HOLD = 90, STILL = 9, LET = 13, REST = 15000;  // how hard a knot holds the lines, how much it calms them, how hard it shoves the lamp when it lets go, LEDs a second, and how long until the next one starts, 65536 to a second
-constexpr int32_t SPLIT[3] = {44, 690, 230}, SLOW = 400;  // how far the lines open, 16 to an LED: with K1 down, how much more with it up, and how much of that is lost again on the way. And how much time they lose with it up, 1024 to all
+constexpr int32_t SPLIT[3] = {44, 700, 160}, FULL = 2, SLOW = 400;  // how far the lines open, 16 to an LED: with K1 down, how much more with it up, and how much of that is lost again on the way. With K1 up a line that is open far already opens less, by half at so many times as far as a knot does. And how much time they lose with it up, 1024 to all
+constexpr int32_t STAND[5] = {2300, 1250, 2130, 5200, 3900};  // the part of the field that never lets go: how far it opens the lines with K1 up, 4096 to as far as a knot does, how close together its two waves lie, 65536 LEDs to a turn, and how fast they run, one each way
 constexpr int32_t KICK = 190000, SPAN = 34, TAPS = 14, PUSH = 210, TIRE = 2;  // how fast a tap opens them, how narrow, how far, LEDs, how long it takes to, 1024 to a second, and how much less it does where they are open already
 constexpr int32_t BLOW = 1792, OVER = 5, SMEAR = 4, GUST = 6;  // how fast a gust goes along the slit, 256 to an LED a second, how much faster its crest goes, how it smears, and how far it moves the lines, LEDs
 constexpr int32_t SPIN[2] = {3, 66}, RUSH = 900, ROLL = 600, HUB = 14, ROAM = 7, WASH = 3200, SHUT = 2700;  // how far the far ends of the gas would shift the lines with K4 down and up, LEDs, how much more of that comes in the first clicks, 4096 to twice as much, how far from the middle of the gas that takes, 16 to an LED, where that middle is and how far it wanders, how much of the weak lines that washes out, and how much of what opens the others it shuts, 4096 to all
 constexpr int32_t HOME = 38, LEAN = 31, ENDS[2] = {73, -12}, BLUR = 16;  // where the lamp ends, how much that edge leans, 256 to one, where it goes with K3 down and up, and how soft it is, 16 to an LED
+constexpr int32_t HEAVY[2] = {400, 40};  // the lamp has weight, and the hand on K3 pushes it: how hard, and how soon it is at rest, so that it runs through the clicks and does not stop at each
 constexpr int32_t THIN = 150, THICK[2] = {380, 170}, FINE = 440, RISE[2] = {500, 200};  // how thick a line is, 256 to an LED: with K2 down, how much more on the way and how much of that it loses, and how much thinner the weak ones are, 256 to as thick. And how much of K2 a strong one and a weak one take to come out, 4096 to all
 constexpr int32_t LAMP[3] = {255, 250, 236}, CUT[3] = {320, 100, 85}, GLOW[3] = {255, 236, 216}, LIT[3] = {190, 42, 20};  // the lamp, how much of its red, green and blue the gas takes, 100 to one, and what the gas gives by itself
 
@@ -62,7 +64,7 @@ static int32_t open_[N], all_[N], much_[MANY], tau_[H];
 static int16_t bell_[1024], body_[1024], flat_[321], curve_[1025], side_[256];
 static uint8_t cut_[1536], lit_[1536];
 static uint32_t seed_;
-static int32_t k_[4], on_, part_, rest_, clock_, tap_, edge_, push_, shaped_, far_;  // where the lamp ends, 65536 to an LED, and how fast that moves
+static int32_t k_[4], on_, part_, rest_, clock_, tap_, edge_, push_, at_, haul_, shaped_, far_;  // where the lamp ends, 65536 to an LED, and how fast that moves, by itself and then with the hand on it
 
 static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
 static inline int32_t most(int32_t a, int32_t b) { return a > b ? a : b; }
@@ -144,7 +146,7 @@ static void step(int32_t h) {
 void setup() {
   seed_ = esp_random();
   k_[0] = k_[1] = k_[2] = 32768, k_[3] = 0;
-  on_ = part_ = rest_ = tap_ = push_ = far_ = 0, edge_ = HOME * 65536, shaped_ = -1;
+  on_ = part_ = rest_ = tap_ = push_ = at_ = haul_ = far_ = 0, edge_ = HOME * 65536, shaped_ = -1;
   for (int32_t i = 0; i < N; i++) b_[i] = v_[i] = u_[i] = uv_[i] = d_[i] = e_[i] = open_[i] = all_[i] = 0;
   for (int32_t i = 0; i < 1024; i++) bell_[i] = (int16_t)(fade((i * i) >> 4) >> 4);
   for (int32_t i = 0; i <= 320; i++) flat_[i] = (int16_t)(1048576 / root(65536 + 64 * i * i));
@@ -174,6 +176,7 @@ void update(float dt, const InputFrame& input) {
     const int32_t to = reach(i, PFMath::ifloor((*knob[i] < LOW_[i] ? LOW_[i] : *knob[i] > TOP_[i] ? TOP_[i] : *knob[i]) * 65536.0f + 0.5f)), d = to - k_[i];
     if (d) k_[i] = !on_ || mag(d) < 128 ? to : k_[i] + d * t / (t + GLIDE);
   }
+  const int32_t still = on_;
   on_ = 1;
   if (input.btnPressed[0]) tap_ = PUSH;
   const int32_t wide = k_[0] >> 6;
@@ -183,6 +186,12 @@ void update(float dt, const InputFrame& input) {
   for (int32_t i = (n + STEP - 1) / STEP; i > 0; i--) {
     const int32_t h = n / i;
     n -= h, step(h);
+  }
+  const int32_t k = k_[2] >> 3, home = edge_ >> 8, low = ENDS[0] * 256, top = ENDS[1] * 256, to = (k < 4096 ? low + (((home - low) * k) >> 12) : home + (((top - home) * (k - 4096)) >> 12)) * 256;
+  if (!still) at_ = to;
+  for (int32_t i = (t + STEP - 1) / STEP, m = t; i > 0; i--) {
+    const int32_t h = m / i;
+    m -= h, haul_ += ((to - at_) >> 10) * h * HEAVY[0] - (haul_ >> 10) * h * HEAVY[1], at_ += (haul_ >> 10) * h;
   }
 }
 
@@ -199,12 +208,12 @@ static void shapes(int32_t k) {  // how a line falls off to both sides, 16 to an
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (shaped_ != k_[1] >> 4) shapes(k_[1] >> 4);
-  const int32_t k0 = k_[0] >> 4, k2 = k_[2] >> 3, k3 = k_[3] >> 4, wide = SPLIT[0] + ((k0 * (SPLIT[1] - ((k0 * SPLIT[2]) >> 12))) >> 12), split = (wide * (4096 - ((k3 * SHUT) >> 12))) >> 12, wash = 4096 - ((k3 * WASH) >> 12);
+  const int32_t k0 = k_[0] >> 4, at = at_ >> 8, k3 = k_[3] >> 4, wide = SPLIT[0] + ((k0 * (SPLIT[1] - ((k0 * SPLIT[2]) >> 12))) >> 12), split = (wide * (4096 - ((k3 * SHUT) >> 12))) >> 12, wash = 4096 - ((k3 * WASH) >> 12);
   const int32_t spin = SPIN[0] * 64 + (((SPIN[1] - SPIN[0]) * ((k3 * (4096 + RUSH - ((k3 * RUSH) >> 12))) >> 12)) >> 6), hub = (OUT + HUB) * 256 + ((sine(turn(5200)) * ROAM) >> 6);
-  const int32_t home = edge_ >> 8, low = ENDS[0] * 256, top = ENDS[1] * 256, at = k2 < 4096 ? low + (((home - low) * k2) >> 12) : home + (((top - home) * (k2 - 4096)) >> 12);
+  const int32_t stand = (((k0 * k0) >> 12) * STAND[0]) >> 12, one = turn(STAND[3]), two = turn(STAND[4]);
   for (int32_t c = OUT - 1; c <= OUT + W; c++) {  // how far the lines are open there and how far they have all gone, 256 to an LED
-    const int32_t o = c * 256 - hub, i = mag(o), j = i >> 4, y = ((curve_[j] + (((curve_[j + 1] - curve_[j]) * (i & 15)) >> 4)) * spin) >> 10;
-    open_[c] = (((b_[c] >> 4) * split) >> 8) + (((u_[c] >> 4) * TAPS) >> 4), all_[c] = ((d_[c] * GUST) >> 8) + (o < 0 ? -y : y);
+    const int32_t w = (b_[c] >> 4) + ((((sine((c * STAND[1] + one) & 65535) + sine((c * STAND[2] - two) & 65535)) >> 3) * stand) >> 12), o = c * 256 - hub, i = mag(o), j = i >> 4, y = ((curve_[j] + (((curve_[j + 1] - curve_[j]) * (i & 15)) >> 4)) * spin) >> 10;
+    open_[c] = ((w * 4096 / (4096 + ((mag(w) * k0) >> 12) / FULL) * split) >> 8) + (((u_[c] >> 4) * TAPS) >> 4), all_[c] = ((d_[c] * GUST) >> 8) + (o < 0 ? -y : y);
   }
   for (int32_t x = 0; x < W; x++) {
     const int32_t c = x + OUT;
