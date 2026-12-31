@@ -44,8 +44,10 @@ constexpr int32_t CLOSED[N][3] = {{-22, 38, 1700}, {28, 42, 1500}, {42, 42, 1300
 constexpr int32_t FLAT = 1000;  // how large they are with K3 down, so large that they are straight
 constexpr int32_t LONG[3] = {150, 3900, 7000};  // half how long a lamp is with K1 down and half way, 256 to an LED on the wall behind a hoop as far off as can be, and how much K1 adds from there
 constexpr int32_t PULL[2] = {12500, 12500};  // how far its middle goes along it on the way, since a lamp is drawn out of one of its ends
-constexpr int32_t LIFT = 950;  // how much further off the wall K4 takes them from where it opens, 256 to as far again
-constexpr int32_t THIN = 420, FULL = 2000;  // half how broad a band is with K2 down, and how much K2 adds to it on the way up
+constexpr int32_t SLIDE = 1200;  // and how much further than that at the top, 4096 to as far again
+constexpr int32_t LIFT = 760;  // how much further off the wall K4 takes them from where it opens, 256 to as far again
+constexpr int32_t THIN = 420, FULL = 2000;  // half how broad a band is at the least, and how much K2 adds to it on the way up
+constexpr int32_t WIRE[2] = {77, 200};  // with K2 down it is this much of the lamp's half shadow, and at most this much of what it opens as, 256 to all, so that a long lamp never melts a wire away
 constexpr int32_t OUT = 180;  // and how much of that goes to the side away from the middle of the panel, 256 to all of it
 constexpr int32_t ROLL = 4500;  // and how far the hoops turn on the way there, 65536 to a turn, so that the gaps between them are never the same
 constexpr int32_t SKEW[N] = {420, -430, 400};  // how far the hole of each lies to one side, 256 to half its breadth, so that the band swells and runs out to a point. At 512 it would be shut there
@@ -99,7 +101,7 @@ static void tune() {  // what the four knobs come to
   const int32_t a = k_[0] >> 4, b = k_[1] >> 6, o = k_[2] >> 4, c = k_[3] >> 4;  // -4096..4096, 0..4096, and both others like the first
   const int32_t u = a + 4096, up = most(0, a), dn = c + 4096, on = most(0, c), shut = most(0, o), more = most(0, b - 2048);  // each sets off at once from where it opens
   long_ = a < 0 ? LONG[0] + (((LONG[1] - LONG[0]) * u) >> 12) : LONG[1] + ((LONG[2] * up) >> 12);
-  pull_ = a, roll_ = (more * ROLL) >> 11;
+  pull_ = a + ((((up * up) >> 12) * SLIDE) >> 12), roll_ = (more * ROLL) >> 11;
   const int32_t lift = c < 0 ? dn : 4096 + ((LIFT * rush(on)) >> 8);
   for (int32_t i = 0; i < N; i++) {
     const int32_t* const e = HOOP[i];
@@ -109,7 +111,8 @@ static void tune() {  // what the four knobs come to
     far_[i] = (e[4] * lift) >> 12, near_[i] = (e[4] * (c < 0 ? lift : 4096 + ((lift - 4096) >> 2))) >> 12, sway_[i] = (e[4] * (c < 0 ? lift : 4096 + ((lift - 4096) >> 3))) >> 12;
     big_[i] = 1073741824 / (bent + (((to - bent) * mag(o)) >> 12));  // 256 to an LED
     off_[i] = e[1] * 256 + (((z[0] - e[1]) * shut) >> 4) + d_[i];
-    half_[i] = b < 2048 ? THIN + (((w - THIN) * b) >> 11) : w + ((FULL * more) >> 11);
+    const int32_t thin = least((w * WIRE[1]) >> 8, most(THIN, (((near_[i] * long_) >> 8) * WIRE[0]) >> 8));
+    half_[i] = b < 2048 ? thin + (((w - thin) * b) >> 11) : w + ((FULL * more) >> 11);
     off_[i] += ((half_[i] - w) * OUT) >> 8;
   }
 }
