@@ -1,7 +1,17 @@
 // ===== Patternflow pattern =====
 // Title:   Conical Phase
 // Family:  conical-phase
-// Idea:    TODO
+// Idea:    Every LED is a mirror the size of itself, and every mirror leans the
+//          same amount. What differs is which way. Each is turned three
+//          quarters of a turn and a little more from the one on its left, so no
+//          two neighbours show you the same light, and out of single points a
+//          cloth comes that nobody wove. Two magnets turn off the edge of the
+//          panel. Where their field is strong the lean closes, the mirrors
+//          stand up together and the cloth melts into one smooth mirror with a
+//          lamp in it. The field also bends which way each one leans, and that
+//          is what the threads follow.
+//          (The cone every spin of a helimagnet leans on, and the field that
+//          closes it, seen as mirrors under two lamps. From memory)
 // Author:  patternflow-lab
 // Date:    2026-12-31
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -10,7 +20,12 @@
 // ===============================
 // @matrix 64x128
 // @knobs Field=-1..1, Tube=0..4, Agree=0..1, Far=-1..1
-// Buttons: K4 tap flicks the magnet that is not driven
+// Buttons: K4 tap sends one of the two magnets on, the way it is going
+//
+// Knob 1: Field. How strong the field is. Down here the mirrors all lean and the whole panel is cloth. On the way up smooth mirror comes in from the edges and eats into it, and up there broad bands of light and dark slide over nearly all of the panel
+// Knob 2: Tube. How broad the two lamps are. Down here they are thin tubes, the cloth goes out but for a sprinkle of points and the smooth mirror holds one bright line. On the way up they fill, and up there it is day and all that is left dark is a seam
+// Knob 3: Agree. How far the mirrors agree which way to lean. Down here each goes its own way. On the way up they come round to one another, the points gather, and up there the cloth has run together into broad folds with a trace of the weave left in them
+// Knob 4: Far. How far off the lamps are, and so how many times over the mirrors show them. Down here there is one, larger than the panel, and it is a slow dusk. On the way up they go off and shrink, and up there they stand close together and stripe everything
 //
 const W = 64, H = 128;
 const { max, min } = Math;
