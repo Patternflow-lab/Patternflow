@@ -20,7 +20,7 @@
 // ===============================
 // @matrix 64x128
 // @knobs Field=-1..1, Tube=0..4, Agree=0..1, Far=-1..1
-// Buttons: K4 tap sends one of the two magnets on, the way it is going
+// Buttons: K4 tap sends the two magnets on, each the way it is going
 //
 // Knob 1: Field. How strong the field is. Down here the mirrors all lean and the whole panel is cloth. On the way up smooth mirror comes in from the edges and eats into it, and up there broad bands of light and dark slide over nearly all of the panel
 // Knob 2: Tube. How broad the two lamps are. Down here they are thin tubes, the cloth goes out but for a sprinkle of points and the smooth mirror holds one bright line. On the way up they fill, and up there it is day and all that is left dark is a seam
@@ -45,10 +45,10 @@ const TILT = [6920602, 235930, 1376]; // how far the field leans the whole sheet
 const HOLD = [2950, 2050, 2560]; // how strong the field is in the middle, 4096 to what closes the cones, and how much K1 takes away and adds
 const PULL = [26214, 275]; // how much stronger it is by an LED and by an LED times an LED, 4194304 to what closes the cones
 const NEAR = 2662; // K4 has the lamps nearer or further off by as much as this, 4096 to where they open
-const AIM = 10240; // what stays where it is when they come nearer
+const AIM = 32768; // what stays where it is when they do. It is off to one side, so that everything slides
 const AGREE = 58; // how nearly all the mirrors lean one way with K3 up, 64 to every one
 const DRIVE = [18931, -1262], TIE = [8300, 6310], DRAG = 253; // what turns the two magnets, how hard they turn each other, and how much of it is lost, 65536 to all
-const FLICK = [32883343, 112]; // how quickly a tap would turn the one that is not driven if it came at once, 4294967296 to a turn in a step, and how much of the push goes into it in a step and of the turning is lost, 1024 to all
+const FLICK = [22649242, 72]; // how quickly a tap would turn the two on if it came at once, 4294967296 to a turn in a step, and how much of the push goes into it in a step and of the turning is lost, 1024 to all
 // the two lamps, 65536 from one to the next of its kind: where each hangs, how broad it is and how far its light falls off with K2 down, in the middle and up
 const LAMP = [[18022, 0, 3300, 2458, 12288, 12288, 4915], [-13517, 0, 2300, 1229, 8602, 9830, 4915]];
 const INK = [[[0, 4, 4, 7], [90, 88, 80, 71], [170, 200, 187, 167], [256, 255, 250, 238]], [[0, 4, 4, 7], [90, 15, 25, 64], [200, 40, 66, 170], [256, 40, 66, 170]]];
@@ -75,7 +75,7 @@ function sine(t) { // 65536 to a turn, 16384 to one
 }
 
 function tune(s) { // the light of the two lamps, by how far a mirror leans
-  const q = s.k[1] >> 5, i = q < 4096 ? 1 : 3, t = q < 4096 ? q : q - 4096;
+  const q = s.k[1] >> 5, i = q < 4096 ? 1 : 3, h = q < 4096 ? q : q - 4096, t = (h * (12288 - h)) >> 13; // most at first
   const [one, two] = LAMP.map((l) => [l[0], l[i] + (((l[i + 2] - l[i]) * t) >> 12), l[i + 1] + (((l[i + 3] - l[i + 1]) * t) >> 12)]);
   for (let n = 0; n < 2048; n++) {
     let best = 0, ink = INK[0];
@@ -113,9 +113,9 @@ export function update(dt, input, params) {
   }
   s.on = 1;
   if (moved) tune(s);
-  if (aside) for (let i = 0, k = wide(s.k[2], 114688 - ((3 * s.k[2]) >> 2), 16); i < 1024; i++) s.side[i] = (511 - i) * k * AGREE; // every mirror goes the shorter way round to where they all agree
-  if (input && input.btnPressed && input.btnPressed[3] && s.rest > 350) { // the way it is going, and less far the more lamps there are
-    const far = wide(FLICK[0], min(4096, div(16777216, 4096 + (((s.k[3] >> 4) * NEAR) >> 12))), 12);
+  if (aside) for (let i = 0, k = wide(s.k[2], 114688 - ((3 * s.k[2]) >> 2), 16); i < 1024; i++) s.side[i] = Math.imul(1023 - i, k * AGREE); // every mirror goes on round, all the same way, to where they agree
+  if (input && input.btnPressed && input.btnPressed[3] && s.rest > 350) { // both the way they are going, and less far the thinner the lamps are and the more of them there are
+    const less = min(3440 + (s.k[1] >> 6), 4096, div(16777216, 4096 + (((s.k[3] >> 4) * NEAR) >> 12))), far = wide(FLICK[0], (((less * less) >> 12) * less) >> 12, 12);
     s.rest = 0, s.push = s.v[1] < 0 ? -far : far;
   }
   for (s.left += t; s.left >= STEP; s.left -= STEP) step(s);
@@ -123,7 +123,7 @@ export function update(dt, input, params) {
 
 export function draw(display, params) {
   const s = params.st, { cos, lean, tone } = s, by = 4096 + (((s.k[3] >> 4) * NEAR) >> 12); // how far off the lamps are, 4096 to where they open
-  const [ta, tb] = [0, 1].map((i) => ((s.a[i] + (i ? s.off : 0) + (((s.v[i] + (i ? s.spin : 0)) * s.left) >> 3)) >> 16) & 65535), go = (s.walk + ((WALK * s.left) >> 3)) | 0;
+  const [ta, tb] = [-1, 1].map((w, i) => ((s.a[i] + w * s.off + (((s.v[i] + w * s.spin) * s.left) >> 3)) >> 16) & 65535), go = (s.walk + ((WALK * s.left) >> 3)) | 0;
   const ca = sine((ta + 16384) & 65535), sa = sine(ta), cb = sine((tb + 16384) & 65535), sb = sine(tb);
   const [f0, f1, f2] = TILT.map((v) => wide(v, by, 12)), amp = wide(LEAN, by, 12), aim = AIM - ((AIM * by) >> 12);
   const fx = wide(f1, ca, 14), fy = wide(f1, sa, 14), fd = wide(f2, cb, 14), fm = wide(f2, sb, 13);

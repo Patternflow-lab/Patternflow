@@ -44,9 +44,9 @@ constexpr int32_t TILT[3] = {6920602, 235930, 1376};  // how far the field leans
 constexpr int32_t HOLD[3] = {2950, 2050, 2560};  // how strong the field is in the middle, 4096 to what closes the cones, and how much K1 takes away and adds
 constexpr int32_t PULL[2] = {26214, 275};  // how much stronger it is by an LED and by an LED times an LED, 4194304 to what closes the cones
 constexpr int32_t NEAR_ = 2662;  // K4 has the lamps nearer or further off by as much as this, 4096 to where they open
-constexpr int32_t AIM = 10240;  // what stays where it is when they come nearer
+constexpr int32_t AIM = 32768;  // what stays where it is when they do. It is off to one side, so that everything slides
 constexpr int32_t DRIVE[2] = {18931, -1262}, TIE[2] = {8300, 6310}, DRAG = 253;  // what turns the two magnets, how hard they turn each other, and how much of it is lost, 65536 to all
-constexpr int32_t FLICK[2] = {32883343, 112};  // how quickly a tap would turn the one that is not driven if it came at once, 4294967296 to a turn in a step, and how much of the push goes into it in a step and of the turning is lost, 1024 to all
+constexpr int32_t FLICK[2] = {22649242, 72};  // how quickly a tap would turn the two on if it came at once, 4294967296 to a turn in a step, and how much of the push goes into it in a step and of the turning is lost, 1024 to all
 constexpr int32_t AGREE = 58;  // how nearly all the mirrors lean one way with K3 up, 64 to every one
 // the two lamps, 65536 from one to the next of its kind: where each hangs, how broad it is and how far its light falls off with K2 down, in the middle and up
 constexpr int32_t LAMP[2][7] = {{18022, 0, 3300, 2458, 12288, 12288, 4915}, {-13517, 0, 2300, 1229, 8602, 9830, 4915}};
@@ -85,7 +85,7 @@ static int32_t sine(int32_t t) {  // 65536 to a turn, 16384 to one
 }
 
 static void tune() {  // the light of the two lamps, by how far a mirror leans
-  const int32_t q = k_[1] >> 5, i = q < 4096 ? 1 : 3, t = q < 4096 ? q : q - 4096;
+  const int32_t q = k_[1] >> 5, i = q < 4096 ? 1 : 3, h = q < 4096 ? q : q - 4096, t = (h * (12288 - h)) >> 13;  // most at first
   int32_t core[2], soft[2];
   for (int32_t z = 0; z < 2; z++) {
     const int32_t* const l = LAMP[z];
@@ -138,9 +138,9 @@ void update(float dt, const InputFrame& input) {
   }
   on_ = 1;
   if (moved) tune();
-  if (aside) for (int32_t i = 0, k = wide(k_[2], 114688 - ((3 * k_[2]) >> 2), 16); i < 1024; i++) side_[i] = (511 - i) * k * AGREE;  // every mirror goes the shorter way round to where they all agree
-  if (input.btnPressed[3] && rest_ > 350) {  // the way it is going, and less far the more lamps there are
-    const int32_t far = wide(FLICK[0], least(4096, 16777216 / (4096 + (((k_[3] >> 4) * NEAR_) >> 12))), 12);
+  if (aside) for (int32_t i = 0, k = wide(k_[2], 114688 - ((3 * k_[2]) >> 2), 16); i < 1024; i++) side_[i] = (int32_t)((uint32_t)(1023 - i) * (uint32_t)(k * AGREE));  // every mirror goes on round, all the same way, to where they agree
+  if (input.btnPressed[3] && rest_ > 350) {  // both the way they are going, and less far the thinner the lamps are and the more of them there are
+    const int32_t less = least(least(3440 + (k_[1] >> 6), 4096), 16777216 / (4096 + (((k_[3] >> 4) * NEAR_) >> 12))), far = wide(FLICK[0], (((less * less) >> 12) * less) >> 12, 12);
     rest_ = 0, push_ = v_[1] < 0 ? -far : far;
   }
   for (left_ += t; left_ >= STEP; left_ -= STEP) step();
@@ -148,7 +148,7 @@ void update(float dt, const InputFrame& input) {
 
 void draw() {
   const int32_t by = 4096 + (((k_[3] >> 4) * NEAR_) >> 12);  // how far off the lamps are, 4096 to where they open
-  const int32_t ta = (add(a_[0], (v_[0] * left_) >> 3) >> 16) & 65535, tb = (add(add(a_[1], off_), ((v_[1] + spin_) * left_) >> 3) >> 16) & 65535;
+  const int32_t ta = (add(sub(a_[0], off_), ((v_[0] - spin_) * left_) >> 3) >> 16) & 65535, tb = (add(add(a_[1], off_), ((v_[1] + spin_) * left_) >> 3) >> 16) & 65535;
   const int32_t ca = sine(ta + 16384), sa = sine(ta), cb = sine(tb + 16384), sb = sine(tb);
   const int32_t f0 = wide(TILT[0], by, 12), f1 = wide(TILT[1], by, 12), f2 = wide(TILT[2], by, 12), amp = wide(LEAN, by, 12), aim = AIM - ((AIM * by) >> 12);
   const int32_t fx = wide(f1, ca, 14), fy = wide(f1, sa, 14), fd = wide(f2, cb, 14), fm = wide(f2, sb, 13), mid = wide(f0, cb, 14);
