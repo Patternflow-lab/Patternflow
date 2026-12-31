@@ -6,9 +6,9 @@
 //          swings on to the next one, and on the way it pulls at its
 //          neighbours, so they go over too. What crosses the panel is a line of
 //          turning corners. Behind it and in front of it the squares lie edge to
-//          edge and are one sheet again. No square ever leaves its place. A lamp
-//          stands off to one side, and which way a square faces is how much of
-//          the light it takes.
+//          edge and are one sheet again. No square ever leaves its place. Which
+//          way a square faces, and where it is on the panel, is how much of the
+//          light it takes.
 //          (A transition wave in a lattice of parts that each have several
 //          places to rest. From memory)
 // Author:  patternflow-lab
@@ -18,13 +18,13 @@
 // Round:   808
 // ===============================
 // @matrix 64x128
-// @knobs Narrow=0..1, Many=0..8, Scatter=0..1, Stagger=0.06..1
+// @knobs Narrow=0..1, Ribs=2..6, Sink=0..1, Stagger=0.06..1
 // Buttons: K3 tap pushes a square past its catch
 //
-// Knob 1: Narrow. How narrow each square is. Down here they fill their places and lie edge to edge. On the way up they draw in to slabs with the dark between them, and up there each is a thread, and the threads lie in long lines or stand in them
-// Knob 2: Many. How many squares there are. Down here eight fill the panel and you watch each one swing. On the way up they shrink, and up there they are a fine grain and only the light is seen to move
-// Knob 3: Scatter. How far the squares go over out of line. Down here they go one after another, in a front. On the way up each goes when it likes, and up there the front is gone and squares go over all across the panel
-// Knob 4: Stagger. How much further round every row stands than the one above. Down here they all stand alike. On the way up the rows fan out and the sheet opens, and up there each is a quarter turn on from the last, the sheet is shut again and lies in bars
+// Knob 1: Narrow. How narrow each square is. Down here they fill their places and the sheet is shut. On the way up they draw in to slabs with the dark between them, and up there each is a thread, and the threads join end to end into long lines that break and turn where a front goes by
+// Knob 2: Ribs. How deep every square is ribbed. Down here they are flat. On the way up the ribs rise and catch the light, and up there the sheet is drawn in lines, and the lines run the other way wherever a front has been
+// Knob 3: Sink. How far back every second catch lets a square sink. Down here none does. On the way up half of the sheet draws in to small squares, and up there it is points in the dark, until the next front brings it up shut
+// Knob 4: Stagger. How much further round every row stands than the one above. Down here they all stand alike. On the way up the rows fan out and the sheet comes open, and up there each is a quarter turn on from the last, the sheet is shut again and the light lies across it in bars
 //
 const W = 64, H = 128;
 const { max, min } = Math;
@@ -33,35 +33,43 @@ const mag = (v) => (v < 0 ? -v : v);
 const div = (a, b) => Math.trunc(a / b);
 const wide = (a, b, k) => Math.floor((a * b) / 2 ** k); // a product too large for 32 bits, and down again
 const mix = (h, v) => { h = Math.imul(h ^ v, 2654435761), h ^= h >>> 15, h = Math.imul(h, 1274126177); return (h ^ (h >>> 13)) >>> 0; };
-const LOW = [0, 0, 0, 0.06], TOP = [1, 8, 1, 1]; // where the four knobs end
+const LOW = [0, 2, 0, 0.06], TOP = [1, 6, 1, 1]; // where the four knobs end
 const GLIDE = 41; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 const STEP = 8; // 1024 to a second
 const NX = 20, NY = 36; // how far round the squares are is worked out at every fourth LED and two places past each edge, 4194304 to a turn
 const TIE = 6, CATCH = 896, LEAN = 330, DRAG = 1800; // how hard one place pulls the next round, 256 to all, how hard the catches hold, what leans on every square all the time, and how much of the turning is lost in a step, 65536 to all
 const REST = 62946; // how far the leaning has a square stand off its catch
-const PUSH = 13000, REACH = 24; // what a push comes to and how far it reaches, in places squared
-const LAST = [48, 24], HARD = [17000, 25000, 4500]; // how many steps it takes and how hard it is, 16384 to that, one that comes by itself and one from a tap. The third is a tap right after another, which only shakes the squares in their catches
+const PUSH = 13000, REACH = 48; // what a push comes to and how far it reaches, in places squared
+const LAST = [48, 40], HARD = [8000, 10000, 1400]; // how many steps it takes and how hard it is, 16384 to that, one that comes by itself and one from a tap. The third is a tap right after another, which only shakes the squares in their catches
 const WAIT = [130, 175]; // how many steps from one push to the next, and how many more there may be
 const LAMP = [5200, 8600, 26, 3]; // how much further round the light comes from by half an LED across, by half an LED down and by both, and how quickly that sways, 65536 to there and back
-const AIM = 900000; // which way a square faces when it takes all of the light in the middle of the panel
+const AIM = 900000; // which way a square in the middle of the panel faces when it takes all of the light
 const INK = [[8, 2, 6], [110, 14, 24], [246, 116, 40], [255, 240, 208]];
-const TILT = 5461; // how far the rows of squares lie aslant, 65536 to a turn
-const COLS = 27, ROWS = 31; // as many squares as there can be
+const AX = 3547, AY = 2048; // the rows of squares lie aslant, so far down for so far across, 4096 to one
+const COLS = 10, ROWS = 12; // the squares that reach the panel, 16 LEDs from one to the next
+const RIB = 1000000, SINK = 1640; // how deep K2 cuts the ribs, 4194304 to a turn of the light, and how much of a square K3 takes away, 2048 to all
+const FAN = [1673266, 593000], PIVOT = 8; // how much further round K4 stands each row, most at first, and the row that stays
 
 export function setup(params) {
   const s = params.st = {
     k: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, left: 0, rest: 9999, clock: 0,
     a: new Int32Array(NX * NY), v: new Int32Array(NX * NY), due: 1, push: [[0, 0, 0, 0], [0, 0, 0, 0]], bump: new Int16Array(REACH),
     sine: new Int16Array(1024), tone: new Uint32Array(1024),
-    cos: new Int16Array(COLS * ROWS), sin: new Int16Array(COLS * ROWS), face: new Int32Array(COLS * ROWS), col: new Uint8Array(W), off: new Int16Array(W),
+    square: [], row: new Uint32Array(W), rib: new Int32Array(512),
   };
   for (let i = 0; i < 1024; i++) s.sine[i] = sine(i * 64);
-  for (let i = 0; i < REACH; i++) s.bump[i] = div((REACH - i) * (REACH - i) * (REACH - i) * PUSH, REACH * REACH * REACH);
+  for (let i = 0; i < REACH; i++) s.bump[i] = div((REACH - i) * (REACH - i) * PUSH, REACH * REACH);
   for (let i = 0; i < 1024; i++) {
     const m = ((16384 + sine((i * 64 + 16384) & 65535)) * 3) >> 5, j = min(2, m >> 10), f = m - j * 1024;
     let all = 0;
-    for (let z = 0; z < 3; z++) all |= (INK[j][z] + (((INK[j + 1][z] - INK[j][z]) * f) >> 10)) << (8 * z);
+    for (let z = 0; z < 3; z++) all |= (INK[j][z] + (((INK[j + 1][z] - INK[j][z]) * f) >> 10)) << (10 * z);
     s.tone[i] = all;
+  }
+  for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) { // where every square is, from the middle of the panel and 256 to an LED, the highest first
+    const p = (2 * i + 1 - COLS) * 2048, q = (2 * j + 1 - ROWS) * 2048, x = (p * AX - q * AY) >> 12, y = (p * AY + q * AX) >> 12, m = (x >> 8) + 32;
+    let n = s.square.length;
+    while (n > 0 && s.square[n - 1].y > y) n--;
+    s.square.splice(n, 0, { x, y, j, m, u: (2 * m - 63) * AX - p * 32, v: (63 - 2 * m) * AY - q * 32, face: 0, c: 0, b: 0, l: 0, h: 0, da: 0, dw: 0 });
   }
   for (let i = 1500 + deal(s, 1000); i > 0; i--) step(s);
 }
@@ -95,9 +103,9 @@ function step(s) { // every place is pulled round by the four beside it, held by
     v[q] += ((pull * TIE) >> 8) - ((CATCH * wave[(c >> 10) & 1023]) >> 14) + LEAN - ((v[q] * DRAG) >> 16);
   }
   for (let i = 0; i < 2; i++) if (s.push[i][2] > 0) {
-    const p = s.push[i], now = wide(wave[div(p[2] * 512, LAST[i] + 1)], p[3], 14);
+    const p = s.push[i], now = i ? div(p[3] * p[2], LAST[1]) : wide(wave[div(p[2] * 512, LAST[i] + 1)], p[3], 14);
     p[2]--;
-    for (let y = max(0, p[1] - 4); y <= min(NY - 1, p[1] + 4); y++) for (let x = max(0, p[0] - 4); x <= min(NX - 1, p[0] + 4); x++) {
+    for (let y = max(0, p[1] - 6); y <= min(NY - 1, p[1] + 6); y++) for (let x = max(0, p[0] - 6); x <= min(NX - 1, p[0] + 6); x++) {
       const d = (x - p[0]) * (x - p[0]) + (y - p[1]) * (y - p[1]);
       if (d < REACH) v[y * NX + x] += (s.bump[d] * now) >> 14;
     }
@@ -117,7 +125,7 @@ export function update(dt, input, params) {
   }
   s.on = 1;
   if (input && input.btnPressed && input.btnPressed[2] && !s.push[1][2]) {
-    const full = s.rest > 900;
+    const full = s.rest > 1200;
     if (full) s.rest = 0;
     s.push[1] = [5 + deal(s, NX - 10), 9 + deal(s, NY - 18), LAST[1], full ? HARD[1] : HARD[2]];
   }
@@ -134,40 +142,34 @@ function place(s, x, y) { // how far round it is there, between the four places 
 }
 
 export function draw(display, params) {
-  const s = params.st, { k, cos, sin, face, tone } = s;
-  const pitch = div(1073741824, 131072 + k[1]); // from one square to the next, 256 to an LED. K2 is how many more than two go across
-  const quart = pitch >> 2, hl = (pitch >> 1) + 128, hw = ((pitch * twice(-wide(k[0], 222822, 16))) >> 15) + 128;
-  const far = wide(k[2], 98304 - (k[2] >> 1), 16), aside = wide(k[3] - 3932, 1115511, 16); // K3 does most at first, and K4 opens at the bottom
-  const ct = sine(16384 + TILT) >> 2, st = sine(TILT) >> 2; // 4096 to one
-  const i0 = -div((32 * ct + 64 * st) >> 4, pitch) - 2, j0 = -div((64 * ct + 32 * st) >> 4, pitch) - 2, cols = min(COLS, -2 * i0), rows = min(ROWS, -2 * j0);
-  const sway = s.sine[s.clock >> 6], lx = (LAMP[0] * sway) >> 14, ly = LAMP[1], lm = (LAMP[2] * s.sine[(s.clock * 3 >> 7) & 1023]) >> 14;
-  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
-    const p = ((2 * (i + i0) + 1) * pitch) >> 1, q = ((2 * (j + j0) + 1) * pitch) >> 1;
-    let x = ((p * ct - q * st) >> 12) + 8192, y = ((p * st + q * ct) >> 12) + 16384;
-    if (far) {
-      const h = mix(mix(9, i + i0 + 64), j + j0 + 64);
-      x += wide(far, ((h & 255) - 128) * 90, 16), y += wide(far, (((h >>> 8) & 255) - 128) * 180, 16);
-    }
-    const o = place(s, x - quart, y - quart), z = j * COLS + i; // a square goes by what is under all of it, read at four places, so a large one is heavy
-    const turn = (o + (((place(s, x + quart, y - quart) - o) | 0) >> 2) + (((place(s, x - quart, y + quart) - o) | 0) >> 2) + (((place(s, x + quart, y + quart) - o) | 0) >> 2) - REST - Math.imul(aside, j + j0)) | 0;
-    cos[z] = sine(((turn >> 6) + 16384) & 65535) >> 2, sin[z] = sine((turn >> 6) & 65535) >> 2, face[z] = turn;
+  const s = params.st, { k, tone, rib, row, square } = s;
+  const k2 = (k[1] - 131072) >> 2, k4 = k[3] - 3932;
+  const thin = twice(-wide(k[0], 222822, 16)), sink = wide(k[2], SINK, 16), aside = wide(k4, FAN[0] - wide(k4, FAN[1], 16), 16);
+  const deep = wide(wide(k2, 114688 - ((3 * k2) >> 2), 16), RIB, 16); // most at first
+  for (let i = 0; i < 512; i++) rib[i] = wide(deep, s.sine[i * 2], 14);
+  const lx = (LAMP[0] * s.sine[s.clock >> 6]) >> 14, ly = LAMP[1], lm = (LAMP[2] * s.sine[(s.clock * 3 >> 7) & 1023]) >> 14;
+  for (const z of square) {
+    const x = z.x + 8192, y = z.y + 16384, o = place(s, x - 1024, y - 1024); // a square goes by what is under all of it, read at four places
+    const turn = (o + (((place(s, x + 1024, y - 1024) - o) | 0) >> 2) + (((place(s, x - 1024, y + 1024) - o) | 0) >> 2) + (((place(s, x + 1024, y + 1024) - o) | 0) >> 2) - REST - Math.imul(aside, z.j - PIVOT)) | 0;
+    const c = sine(((turn >> 6) + 16384) & 65535) >> 2, b = sine((turn >> 6) & 65535) >> 2, size = 2048 - ((sink * ((b * b) >> 12)) >> 12);
+    z.face = turn, z.c = c, z.b = b, z.l = size + 128, z.h = ((size * thin) >> 14) + 128, z.da = 2 * (AX * c - AY * b), z.dw = -2 * (AY * c + AX * b); // how far along it and across it the next LED is
   }
-  for (let y = 0; y < H; y++) {
-    const dusk = 2 * y - 127, more = 2 * (lx + lm * dusk), p0 = (-63 * ct + dusk * st) >> 5, q0 = (63 * st + dusk * ct) >> 5;
-    for (let x = 0, light = -AIM - ly * dusk - 63 * (lx + lm * dusk); x < W; x++, light += more) {
-      const p = p0 + ((x * ct) >> 4), q = q0 - ((x * st) >> 4), i = Math.floor(p / pitch), j = Math.floor(q / pitch); // along a row of squares and down a column
-      const dx = p - i * pitch - (pitch >> 1), dy = q - j * pitch - (pitch >> 1), bx = dx < 0 ? -1 : 1, by = dy < 0 ? -1 : 1, z = (j - j0) * COLS + i - i0;
-      let rb = 0, g = 0;
-      for (let n = 0; n < 4; n++) { // the square it is in and the three nearest beside that
-        const q = z + (n & 1 ? bx : 0) + (n & 2 ? by * COLS : 0), px = n & 1 ? dx - bx * pitch : dx, py = n & 2 ? dy - by * pitch : dy;
-        const d = hl - mag((px * cos[q] + py * sin[q]) >> 12);
-        if (d <= 0) continue;
-        const e = hw - mag((py * cos[q] - px * sin[q]) >> 12);
-        if (e <= 0) continue;
-        const f = d >= 256 ? min(e, 256) : (d * min(e, 256)) >> 8, c = tone[((face[q] + light) >> 12) & 1023];
-        rb += (((c & 16711935) * f) >>> 8) & 16711935, g += ((c >> 8) & 255) * f >> 8;
+  for (let y = 0, first = 0; y < H; y++) {
+    const dusk = 2 * y - 127, more = 2 * (lx + lm * dusk), left = -AIM - ly * dusk - 63 * (lx + lm * dusk);
+    row.fill(0);
+    while (first < square.length && square[first].y < dusk * 128 - 3104) first++; // no square reaches further than this
+    for (let n = first; n < square.length && square[n].y <= dusk * 128 + 3104; n++) {
+      const z = square[n], u = z.u + dusk * AY, v = z.v + dusk * AX, a0 = u * z.c + v * z.b, w0 = v * z.c - u * z.b;
+      const pa = z.m - a0 / (z.da || 1), ra = mag((z.l * 131072) / (z.da || 1)), pw = z.m - w0 / (z.dw || 1), rw = mag((z.h * 131072) / (z.dw || 1)); // the stretch of the row that it may lie on
+      const x0 = max(0, Math.floor(max(pa - ra, pw - rw))), x1 = min(W - 1, Math.floor(min(pa + ra, pw + rw)) + 1);
+      let a = a0 + z.da * (x0 - z.m), w = w0 + z.dw * (x0 - z.m), light = (z.face + left + more * x0) | 0;
+      for (let x = x0; x <= x1; x++, a += z.da, w += z.dw, light = (light + more) | 0) {
+        const d = min(256, z.l - mag(a >> 17)), e = min(256, z.h - mag(w >> 17));
+        if (d <= 0 || e <= 0) continue;
+        const f = (d * e) >> 8, c = tone[((light + rib[(a >> 20) & 511]) >> 12) & 1023]; // how much of the LED it covers, and what the light on it is
+        row[x] += f === 256 ? c : (((c & 1023) * f) >> 8) + ((((c >> 10) & 1023) * f) >> 8) * 1024 + (((c >> 20) * f) >> 8) * 1048576;
       }
-      display.setPixel(x, y, min(255, rb & 65535), min(255, g), min(255, rb >> 16));
     }
+    for (let x = 0; x < W; x++) display.setPixel(x, y, min(255, row[x] & 1023), min(255, (row[x] >> 10) & 1023), min(255, row[x] >>> 20));
   }
 }
