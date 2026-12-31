@@ -40,10 +40,10 @@ constexpr float LOW_[4] = {-1.0f, 0.0f, -1.0f, -1.0f}, TOP_[4] = {1.0f, 4.0f, 1.
 constexpr int32_t GLIDE = 41;  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 constexpr int32_t N = 3, STEP = 8;  // the hoops, and how long a step of the turning is, 1024 to a second
 constexpr int32_t HOOP[N][5] = {{175, 14, 62, 2816, 150}, {-18, 20, 70, 2560, 256}, {80, 34, 62, 1536, 90}};  // where each lies as it opens: which way from the middle in degrees, how many LEDs off its band is there, how large it is round, half how broad its band is, 256 to an LED, and how far off the wall it hangs, 256 to where the lamps hang twice as far
-constexpr int32_t CLOSED[N][3] = {{-32, 36, 1700}, {30, 40, 1500}, {44, 40, 1300}};  // and with K3 up: how far off, how large, and how broad
+constexpr int32_t CLOSED[N][3] = {{-22, 38, 1700}, {28, 42, 1500}, {42, 42, 1300}};  // and with K3 up: how far off, how large, and how broad
 constexpr int32_t FLAT = 1000;  // how large they are with K3 down, so large that they are straight
 constexpr int32_t LONG[3] = {150, 3900, 7000};  // half how long a lamp is with K1 down and half way, 256 to an LED on the wall behind a hoop as far off as can be, and how much K1 adds from there
-constexpr int32_t PULL[2] = {9000, 9000};  // how far its middle goes along it on the way, since a lamp is drawn out of one of its ends
+constexpr int32_t PULL[2] = {12500, 12500};  // how far its middle goes along it on the way, since a lamp is drawn out of one of its ends
 constexpr int32_t LIFT = 470;  // how much further off the wall K4 takes them from where it opens, 256 to as far again
 constexpr int32_t THIN = 420, FULL = 1900;  // half how broad a band is with K2 down, and how much K2 adds to it on the way up
 constexpr int32_t OUT = 180;  // and how much of that goes to the side away from the middle of the panel, 256 to all of it
@@ -233,33 +233,35 @@ static void shade(uint8_t* to, int32_t cx, int32_t cy, int32_t hx, int32_t hy, i
       *o = (uint8_t)((*o * (256 - h - (h >> 7)) + 128) >> 8);
     }
   };
-  int32_t from_ = 0, till_ = 0, open = 0, shut = 0;  // where in the last row the shadow lay, and the hole in it. The next row is looked for from there
+  // A row is only asked about where it crosses the hoop, with half a lamp and two LEDs to spare: inside the outer rim but not well inside the inner. In sixteenths of an LED, and looked for from where the last row found it
+  const auto sq = [](int32_t v) { return v * v; };
+  const int32_t rim = sq((big + half + length + 512) >> 4), well = big - half - length - 512, eye = well > 0 ? sq(well >> 4) : -1;
+  int32_t from_ = 0, till_ = 0, open = 0, shut = 0;
   for (int32_t y = 0; y < H; y++, to += W) {
-    const int32_t a = a0 + y * sy, b = b0 + y * my;
+    const int32_t a = a0 + y * sy, b = b0 + y * my, out = rim - sq(16 * y - 1016 - (cy >> 4)), in = eye - sq(16 * y - 1016 - (hy >> 4));
     int32_t x = 0, end = W;
     if (mx > 0) x = b < first ? (first - b + mx - 1) / mx : 0, end = b < last ? least(W, (last - b + mx - 1) / mx) : 0;
     else if (mx < 0) x = b >= last ? (b - last) / -mx + 1 : 0, end = b >= first ? least(W, (b - first) / -mx + 1) : 0;
     else if (b < first || b >= last) end = 0;
-    if (x >= end) continue;
-    const auto some = [=](int32_t x) { const int32_t i = (b + x * mx) >> 16, c = (a + x * sx) >> 16; return edge_[0][i] - c > -2 && edge_[1][i] - c < U + 2; };
-    const auto none = [=](int32_t x) { const int32_t i = (b + x * mx) >> 16, c = (a + x * sx) >> 16; return edge_[2][i] - c >= U + 2 && edge_[3][i] - c <= -2; };
-    if (till_ <= from_) from_ = x, till_ = end;
-    from_ = clip(from_, x, end - 1), till_ = clip(till_, x + 1, end);
-    while (from_ > x && some(from_ - 1)) from_--;
-    while (from_ < end && !some(from_)) from_++;
-    if (from_ == end) { till_ = from_; continue; }
-    till_ = most(till_, from_ + 1);
-    while (till_ < end && some(till_)) till_++;
-    while (!some(till_ - 1)) till_--;
-    if (shut <= open || open >= till_ || shut <= from_) open = (from_ + till_) >> 1, shut = open + 1;
-    open = most(open, from_), shut = least(shut, till_);
-    while (open < shut && !none(open)) open++;
-    if (open < shut) {
-      while (open > from_ && none(open - 1)) open--;
-      while (shut < till_ && none(shut)) shut++;
-      while (!none(shut - 1)) shut--;
-      run(to, b, a, from_, open), run(to, b, a, shut, till_);
-    } else run(to, b, a, from_, till_);
+    if (x >= end || out < 0) continue;
+    const auto some = [=](int32_t x) { return sq(16 * x - 504 - (cx >> 4)) <= out; };
+    const auto none = [=](int32_t x) { return sq(16 * x - 504 - (hx >> 4)) <= in; };
+    const auto find = [=](int32_t& l, int32_t& r, int32_t x, int32_t end, const auto& is) {  // the one stretch of the row that is
+      const int32_t was = l = clip(l, x, end);
+      while (l > x && is(l - 1)) l--;
+      while (l < end && !is(l)) l++;
+      if (l == end) for (l = x; l < was && !is(l); l++) {}
+      if (l == end || !is(l)) { l = r = x; return; }
+      r = clip(r, l + 1, end);
+      while (r < end && is(r)) r++;
+      while (!is(r - 1)) r--;
+    };
+    find(from_, till_, x, end, some);
+    if (from_ == till_) continue;
+    if (in < 0) open = shut = till_;
+    else find(open, shut, from_, till_, none);
+    if (open == shut) run(to, b, a, from_, till_);
+    else run(to, b, a, from_, open), run(to, b, a, shut, till_);
   }
 }
 

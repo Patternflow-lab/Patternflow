@@ -26,8 +26,8 @@
 // Buttons: K1 tap knocks the two lamps apart, and they swing back
 //
 // Knob 1: Tube. How long the lamps are. Down here they are two points, and every shadow is cut with a knife. On the way up each is drawn out of one of its ends, so the shadows slide as they melt, and up there an edge is sharp only where it runs along a lamp
-// Knob 2: Broad. How broad the hoops are. Down here they are thin wires, and the wall is white with a few coloured threads on it. Up there each is half as broad as the panel, and the wall is black but for the corners that light still gets round
-// Knob 3: Bend. How far the hoops are bent. Down here they are so large that they are straight, and cross as beams. As it opens they are wide arcs, and up there they have closed into rings that lie across one another
+// Knob 2: Broad. How broad the hoops are. Down here they are thin wires, and the wall is white with a few coloured threads on it. Up there each is half as broad as the panel, and blue, scarlet and apricot are left in the gaps between black
+// Knob 3: Bend. How far the hoops are bent. Down here they are so large that they are straight, and cross as beams. As it opens they are wide arcs, and up there one has closed into a ring round the middle and the other two have drawn back to the corners
 // Knob 4: Lift. How far off the wall the hoops hang. Down here they lie on it, both lamps throw the same shadow and the picture is black on white. The further they come away, the further the two shadows part, and all of it turns to colour
 //
 const W = 64, H = 128;
@@ -43,10 +43,10 @@ const N = 3, STEP = 8; // the hoops, and how long a step of the turning is, 1024
 const HOOP = [ // where each lies as it opens: which way from the middle in degrees, how many LEDs off its band is there, how large it is round, half how broad its band is, 256 to an LED, and how far off the wall it hangs, 256 to where the lamps hang twice as far
   [175, 14, 62, 2816, 150], [-18, 20, 70, 2560, 256], [80, 34, 62, 1536, 90],
 ];
-const CLOSED = [[-32, 36, 1700], [30, 40, 1500], [44, 40, 1300]]; // and with K3 up: how far off, how large, and how broad
+const CLOSED = [[-22, 38, 1700], [28, 42, 1500], [42, 42, 1300]]; // and with K3 up: how far off, how large, and how broad
 const FLAT = 1000; // how large they are with K3 down, so large that they are straight
 const LONG = [150, 3900, 7000]; // half how long a lamp is with K1 down and half way, 256 to an LED on the wall behind a hoop as far off as can be, and how much K1 adds from there
-const PULL = [9000, 9000]; // how far its middle goes along it on the way, since a lamp is drawn out of one of its ends
+const PULL = [12500, 12500]; // how far its middle goes along it on the way, since a lamp is drawn out of one of its ends
 const LIFT = 470; // how much further off the wall K4 takes them from where it opens, 256 to as far again
 const THIN = 420, FULL = 1900; // half how broad a band is with K2 down, and how much K2 adds to it on the way up
 const OUT = 180; // and how much of that goes to the side away from the middle of the panel, 256 to all of it
