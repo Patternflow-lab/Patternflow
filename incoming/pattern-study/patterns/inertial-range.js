@@ -1,7 +1,17 @@
 // ===== Patternflow pattern =====
 // Title:   Inertial Range
 // Family:  inertialrange
-// Idea:    WIP
+// Idea:    A length of light is cut in two, never in the middle, and the
+//          light is not shared out as the length is. Each part is cut again,
+//          and again, down to a single LED. They all hang on one upright seam
+//          and each reaches out from it as far as it is long, so the smallest
+//          are sparks along the seam and the largest are plates that run off
+//          the panel. The panel sinks into the seam and never gets there: a
+//          spark grows into a plate and leaves, and there are always more.
+//          (How the stirring in a rough flow is handed down from large eddies
+//          to small ones, unevenly each time. The sizes in between, where it
+//          looks the same however close you go, are called the inertial range.
+//          From memory)
 // Author:  patternflow-lab
 // Date:    2026-12-31
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -10,12 +20,12 @@
 // ===============================
 // @matrix 64x128
 // @knobs Grain=-1..1, Reach=0..4, Jag=0..1, Sliver=0.06..1
-// Buttons: K3 tap sinks the panel into the seam all at once
+// Buttons: K3 tap lets light in at the large plates, and it is handed down from size to size until it runs out in the seam
 //
-// Knob 1: Keep.
-// Knob 2: Reach.
-// Knob 3: Stray.
-// Knob 4: Thin.
+// Knob 1: Grain. Which sizes hold the light. Down here the largest do and the seam is black, up there the smallest do and only the seam burns
+// Knob 2: Reach. How far a piece reaches for its length. Down here they are tall boxes one inside the other, up there long bars that run to both sides
+// Knob 3: Jag. How far each piece stands off the one it was cut from. Down here they all hang on one straight seam, up there the seam has come apart into steps from side to side
+// Knob 4: Sliver. How much of its own height a piece fills. Down here all of it, up there a line one LED thin
 //
 const W = 64, H = 128;
 const { max, min, imul } = Math;
@@ -23,164 +33,150 @@ const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mag = (v) => (v < 0 ? -v : v);
 const div = (a, b) => Math.trunc(a / b);
 const LOW = [-1, 0, 0, 0.06], TOP = [1, 4, 1, 1]; // where the four knobs end
-const NODES = 640, CHAIN = 20, UP = 10; // how many pieces are kept at most, how many cuts along the way in, and which of them fills the panel
-const FULL = 260 * 256; // how long that one is at the least, 256 to an LED
-const EYE = 58 * 256, MID = 30 * 256; // the height all of it grows out of, and where the seam stands with as much light on one side as on the other
-const PACE = 26; // how fast the panel sinks in, 65536 to a doubling in a thousandth of a second for a cut in halves
-const SHARE = 218, HOLD = 205; // how much of its light a piece can lose to the other in a cut, and how much of what its forebears had it still has, 256 to all
-const EVEN = 118, GAIN = 52, COOL = 24, LEAN = 56; // how bright a piece is that has only its share, what a doubling of that adds, and what it loses each time it has grown to twice the length, 256 to all of it
-const FAR = [150, 236], SMALL = 640; // how far a piece reaches for its length with K2 down, 256 to as far as it is long, how many doublings K2 adds, 256 to two, and below what length it reaches less
-const STRAY = 420, SOFT = 8; // how far a piece stands off the seam with K3 up, 256 to its length, and how soon that stops growing with it
-const FED = 92, FEED = 30, SLOW = 900; // how much light the panel is meant to give, how hard it is fed when it gives less, and how slowly
-const PUSH = 26, LAG = 300; // how far the seam gives way to the brighter side, and how heavy it is
-const FALL = 1300, HOT = 90, SWELL = 120; // how long the light of a tap is on its way down to the smallest, how much brighter the pieces it is in are, and how much further they reach
+const MOST = 400, CHAIN = 30, UP = 10; // how many pieces there is room for, how many cuts of the way in are known, and which of them takes up the panel
+const FULL = 260 * 256, LEAST = 180, LARGE = 1048576; // how long that one is at least, 256 to an LED, how long a piece has to be to be seen, and from what length on it is all the same what it was cut from
+const EYE = 58 * 256, MID = 23 * 256; // the height the panel sinks in at, and where the seam stands when both sides are as bright
+const PACE = 26; // how fast it sinks, 65536 to twice as close in a millisecond where the cuts are even
+const SHARE = 218, HOLD = 205; // how much of the light one part can take from the other, and how much of what it had from before it keeps, 256 to all
+const EVEN = 118, GAIN = 52, COOL = 24, LEAN = 56; // how bright a piece is that got no more than its length, what twice the light adds, what twice the length takes away, and what K1 does to that, 256 to all it has
+const FAR = [120, 262], SMALL = 640; // how far a piece reaches for its length with K2 down, 256 to as far as it is long, how much K2 adds, 256 to eight times, and below what length it reaches less than that
+const JAG = 560; // how far a piece stands off the one it was cut from with K3 up
+const FED = 92, FEED = 240, SLOW = 900; // how much light the panel gives, how hard it is fed when it gives less, and how slowly
+const PUSH = 26, LAG = 300; // how far the brighter side shoves the seam over, and how heavy the seam is
+const FALL = 1400, HOT = 90, SWELL = 120; // how long the light of a tap takes to get to the seam, how much brighter it makes a piece on its way, and how much further that piece reaches
 const INK = [[0, 0, 0, 0], [40, 14, 0, 36], [96, 74, 0, 78], [150, 206, 22, 82], [204, 255, 136, 78], [256, 255, 246, 220]];
 
-const mix = (id, r) => { let h = imul(id ^ (r ? 2654435769 : 2135587861), 2246822507); h ^= h >>> 15, h = imul(h, 3266489909); return (h ^ (h >>> 13)) >>> 0; };
-const bits = (id, at) => (id >>> at) & 255;
-
-function cut(id) { // where a piece is cut, 512 to its length. Never in the middle
+const bits = (id, at) => (id >>> at) & 255; // eight of the bits a piece was dealt. All there is to know about it is in them
+function born(id, r) { // the piece above the cut, or the one below it
+  let h = imul(id ^ (r ? 2654435769 : 2135587861), 2246822507);
+  h ^= h >>> 15, h = imul(h, 3266489909);
+  return (h ^ (h >>> 13)) >>> 0;
+}
+function cut(id) { // where it is cut, 512 to its length
   const q = 104 + ((bits(id, 0) * 305) >> 8);
-  return mag(q - 256) < 34 ? (q < 256 ? 222 : 290) : q;
+  return mag(q - 256) >= 34 ? q : q < 256 ? 222 : 290;
+}
+const times = (z, q) => (z >> 9) * q + (((z & 511) * q) >> 9); // so much of a length
+
+function follow(s, i) { // the next cut of the way in. It never keeps to one side three times running, so the panel never sinks in at the end of a piece
+  const w = ((s.id[i] = born(s.id[i - 1], s.way[i - 1])) >>> 7) & 1;
+  s.way[i] = i > 1 && s.way[i - 1] === w && s.way[i - 2] === w ? 1 - w : w;
+}
+const part = (s, i) => (s.way[i] ? 512 - cut(s.id[i]) : cut(s.id[i])); // how much of a piece the next one of the way in is
+
+function doubled(s, v) { // how many times 1 is doubled to get there, 256 to once
+  let o = 2560;
+  while (v >= 2048) v >>= 1, o += 256;
+  while (v < 1024) v <<= 1, o -= 256;
+  return o + s.log[v - 1024];
 }
 
 export function setup(params) {
+  const ints = (n) => new Int32Array(n);
   const s = params.st = {
-    k: new Int32Array(4), on: 0, part: 0, id: new Uint32Array(CHAIN), way: new Int32Array(CHAIN), size: FULL, frac: 0, seam: MID, rest: 9999, light: new Int32Array(2), n: 0, tone: new Uint32Array(257), log: new Int32Array(1025),
-    y: new Int32Array(NODES), z: new Int32Array(NODES), x: new Int32Array(NODES), l: new Int32Array(NODES), r: new Int32Array(NODES), a: new Int32Array(NODES), c: new Uint32Array(NODES), d: new Uint32Array(NODES), next: new Int32Array(NODES), top: new Int32Array(NODES), end: new Int32Array(NODES), row: new Int32Array(3 * W),
-    fed: 0, old: 256, small: 0, cool: 0, front: 0, tap: 0, keep: 0, far: 0, stray: 0, thin: 0,
+    k: ints(4), on: 0, part: 0, frac: 0, rest: 9999, keep: 0, cool: 0, gain: 0, far: 0, small: 0, jag: 0, fill: 256, front: 0, tap: 0,
+    id: new Uint32Array(CHAIN), way: ints(CHAIN), size: FULL, old: 256, seam: MID, fed: 0, lit: ints(2), tone: new Uint32Array(257), log: ints(1025), row: ints(3 * W),
+    n: 0, top: ints(MOST), end: ints(MOST), from: ints(MOST), to: ints(MOST), at: ints(MOST), left: ints(MOST), right: ints(MOST), all: ints(MOST), a: ints(MOST), b: ints(MOST), next: ints(MOST),
   };
   for (let i = 0, a = 0; i <= 256; i++) {
     while (i > INK[a + 1][0]) a++;
     const c = INK[a], e = INK[a + 1];
     for (let z = 1; z < 4; z++) s.tone[i] |= (c[z] + div((e[z] - c[z]) * (i - c[0]), e[0] - c[0])) << (8 * z - 8);
   }
-  for (let i = 0; i <= 1024; i++) { // how many doublings from 1024 to 2048, 256 to one
+  for (let i = 0; i <= 1024; i++) { // the part of a doubling from 1024 to 2048
     let v = (1024 + i) << 5, o = 0;
     for (let b = 128; b; b >>= 1) { v = (v * v) >>> 15; if (v >= 65536) v >>= 1, o += b; }
     s.log[i] = i === 1024 ? 256 : o;
   }
-  s.id[0] = Math.floor(Math.random() * 4294967296);
-  s.way[0] = 0, s.way[1] = 1;
+  s.id[0] = Math.floor(Math.random() * 4294967296), s.way[1] = 1;
   for (let i = 1; i < CHAIN; i++) follow(s, i);
 }
 
-function follow(s, i) { // the next cut along the way in. It never keeps to one side three times running, so it stays clear of the ends
-  s.id[i] = mix(s.id[i - 1], s.way[i - 1]);
-  const w = (s.id[i] >>> 7) & 1;
-  s.way[i] = i > 1 && s.way[i - 1] === w && s.way[i - 2] === w ? 1 - w : w;
-}
-
-const part = (s, i) => (s.way[i] ? 512 - cut(s.id[i]) : cut(s.id[i])); // how much of a piece the next one along the way in is
-
-function doublings(s, v) { // of 1, 256 to one
-  let o = 0;
-  while (v >= 2048) v >>= 1, o += 256;
-  while (v < 1024) v <<= 1, o -= 256;
-  return o + 2560 + s.log[v - 1024];
-}
-
-function warmth(s, id, q, r, d, side) { // what light a piece has for its length after the cut, 256 to a doubling
-  const u = bits(id, side ? 8 : 16) - 128, e = u < 0 ? -(115 + ((-u * 141) >> 7)) : 115 + ((u * 141) >> 7), small = q < 256 ? 256 : -256;
-  const to = (e * (256 - ((mag(s.keep) * 184) >> 8)) + (s.keep < 0 ? small : -small) * ((mag(s.keep) * 184) >> 8)) >> 8;
-  const t = (to * SHARE) >> 8, over = t > 0 ? (t * (512 - q)) >> 8 : (t * q) >> 8; // 512 to all the light there is
-  const has = max(60, r ? 1024 - div(over * 1024, 512 - q) : 1024 + div(over * 1024, q));
-  return ((d * HOLD) >> 8) + doublings(s, has) - 2560;
-}
-
-function aside(s, id, z) { // how far a piece stands off the one it was cut from
-  const l = min(z, 131072) >> 6;
-  return div((((bits(id, 20) - 128) * l) >> 3) * s.stray, 64 + ((l * l) >> SOFT));
-}
-
-function lay(s, id, y, z, x, dl, dr) { // a piece z long from y down, and what it is cut into
-  if (y + z <= 0 || y >= H * 256 || z < 180 || s.n >= NODES) return;
-  const i = s.n++, o = doublings(s, z), u = o - s.front, hot = s.tap ? (s.tap * (u < 0 ? max(0, 256 + u) : max(0, 256 - (u >> 1)))) >> 8 : 0;
-  const b = EVEN + (s.fed >> 8) - (((o - 3072) * s.cool) >> 8) + ((hot * HOT) >> 8);
-  const at = x + aside(s, id, z), half = max(128, (((z >> 1) - 128) * (256 - s.thin)) >> 8), m = y + (z >> 1);
-  const h = min(65536, (((min(z, 262144) >> 4) * s.far) >> 8) * 16), less = ((z < 65536 ? div(z * 256, z + s.small) : 256) * (256 + ((hot * SWELL) >> 8))) >> 8;
-  s.top[i] = y, s.end[i] = y + z;
-  s.y[i] = m - half, s.z[i] = m + half, s.x[i] = at, s.a[i] = clip(div((z - 180) * 256, 200), 0, 256);
-  s.l[i] = at - (((h * less) >> 8) * (150 + bits(id, 4)) >> 8), s.r[i] = at + (((h * less) >> 8) * (150 + bits(id, 12)) >> 8);
-  s.c[i] = s.tone[clip(b + ((dl * GAIN) >> 8), 0, 256)], s.d[i] = s.tone[clip(b + ((dr * GAIN) >> 8), 0, 256)];
-  const q = cut(id), p = (z >> 9) * q + (((z & 511) * q) >> 9);
-  lay(s, mix(id, 0), y, p, at, warmth(s, id, q, 0, dl, 0), warmth(s, id, q, 0, dr, 1));
-  lay(s, mix(id, 1), y + p, z - p, at, warmth(s, id, q, 1, dl, 0), warmth(s, id, q, 1, dr, 1));
-  s.next[i] = s.n;
-}
-
 export function update(dt, input, params) {
-  const s = params.st, v = (input && input.knobValues) || [];
+  const s = params.st, v = (input && input.knobValues) || [], k = s.k;
   s.part += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000);
   const ms = div(s.part, 1000);
-  s.part -= ms * 1000, s.rest = min(9999, s.rest + ms);
+  s.part -= ms * 1000;
   for (let i = 0; i < 4; i++) {
-    const to = Math.floor(clip(v[i] ?? [0, 2, 0, 0.06][i], LOW[i], TOP[i]) * 65536 + 0.5), d = to - s.k[i];
-    s.k[i] = !s.on || mag(d) < 128 ? to : s.k[i] + div(d * ms, ms + 40);
+    const to = Math.floor(clip(v[i] ?? [0, 2, 0, 0.06][i], LOW[i], TOP[i]) * 65536 + 0.5), d = to - k[i];
+    k[i] = !s.on || mag(d) < 128 ? to : k[i] + div(d * ms, ms + 40);
   }
   s.on = 1;
-  s.keep = s.k[0] >> 8, s.cool = COOL + ((s.keep * LEAN) >> 8), s.stray = ((s.k[2] >> 8) * STRAY) >> 8, s.thin = clip(div((s.k[3] >> 4) - 246, 15), 0, 256);
-  const up = (s.k[1] >> 8) * FAR[1] >> 8, w = up & 255; // K2, 256 to a doubling
-  // a piece twice as small takes a third off the time the light is in it, so it falls faster and faster
-  const left = FALL - s.rest;
-  s.tap = left > 0 ? min(256, s.rest * 2 + 120) : 0, s.front = left > 0 ? 3420 + (((doublings(s, left) - doublings(s, FALL)) * 3) >> 1) : 0;
-  s.far = (FAR[0] * (256 + w + ((w * (w - 256)) >> 10)) >> 8) << (up >> 8), s.small = SMALL + ((s.far * s.far) >> 11) + s.thin * ((s.far >> 6) + (s.far >> 8));
-  if (input && input.btnPressed && input.btnPressed[2]) s.rest = 0;
-  // it sinks in by so many cuts a second, so an uneven cut goes by faster than an even one
-  const one = 2560 - doublings(s, part(s, UP) * 2), two = 2560 - doublings(s, part(s, UP + 1) * 2);
-  const gone = clip(doublings(s, s.size >> 6) - doublings(s, FULL >> 6), 0, one), rate = one + div((two - one) * gone, one);
-  s.frac += (((rate + 256) * PACE) >> 9) * ms; // 65536 to a doubling
-  const grow = s.frac >> 2; s.frac &= 3;
-  s.size += ((s.size >> 8) * ((grow * 177) >> 8)) >> 6; // 16384 to a doubling, and a doubling is ln 2
-  while (((s.size >> 9) * part(s, UP)) >= FULL) {
-    s.size = (s.size >> 9) * part(s, UP) + (((s.size & 511) * part(s, UP)) >> 9);
+  const up = ((k[1] >> 8) * FAR[1]) >> 8, w = up & 255;
+  s.keep = k[0] >> 8, s.cool = COOL + ((s.keep * LEAN) >> 8), s.gain = GAIN + max(0, COOL - mag(s.cool)); // where neither the large nor the small hold more, chance has to tell them apart
+  const c = 256 - (k[2] >> 8), e = clip(div(65536 - k[3], 240), 0, 256); // both turn quicker at first
+  s.jag = ((65536 - c * c) * JAG) >> 16, s.fill = (((e * e) >> 8) * (e + 256)) >> 9;
+  s.far = ((FAR[0] * (256 + w + ((w * (w - 256)) >> 10))) >> 8) << (up >> 8);
+  s.small = SMALL + ((s.far * s.far) >> 11) + (256 - e) * ((s.far >> 6) + (s.far >> 8)); // the further they reach and the thinner they are, the fewer reach that far
+  // the smaller a piece, the sooner it has handed the light on, so it falls faster and faster
+  s.rest = min(9999, s.rest + ms);
+  if (s.rest > 600 && input && input.btnPressed && input.btnPressed[2]) s.rest = 0; // tapped any faster it would flicker
+  s.tap = s.rest < FALL ? min(256, 100 + 3 * s.rest) : 0, s.front = 3420 - div(min(s.rest, FALL) * (768 + ((min(s.rest, FALL) * 123) >> 8)), 1000);
+  // it goes by so many cuts a second and not by so much closer, so where the way in is a short part the panel sinks faster
+  const one = 2560 - doubled(s, 2 * part(s, UP)), two = 2560 - doubled(s, 2 * part(s, UP + 1)), gone = clip(doubled(s, s.size >> 6) - doubled(s, FULL >> 6), 0, one);
+  s.frac += (((one + div((two - one) * gone, one) + 256) * PACE) >> 9) * ms;
+  s.size += ((s.size >> 8) * (((s.frac >> 2) * 177) >> 8)) >> 6, s.frac &= 3; // twice as close is the natural logarithm of 2, and that is 177 in 256
+  while ((s.size >> 9) * part(s, UP) >= FULL) {
+    s.size = times(s.size, part(s, UP));
     for (let i = 1; i < CHAIN; i++) s.id[i - 1] = s.id[i], s.way[i - 1] = s.way[i];
     follow(s, CHAIN - 1);
   }
-  s.old = 256 - clip(div((doublings(s, s.size >> 6) - doublings(s, FULL >> 6)) * 256, 2560 - doublings(s, part(s, UP) * 2)), 0, 256);
-  const fed = clip(2 * FED - s.light[0] - s.light[1], -200, 200) * FEED * 8; // as much light goes in as leaves
-  if (!s.tap) s.fed += div((fed - s.fed) * ms, ms + SLOW);
-  const push = clip(s.light[0] - s.light[1], -400, 400) * PUSH; // the brighter side shoves the seam over
-  s.seam += div((MID + push - s.seam) * ms, ms + LAG);
+  s.old = 256 - clip(div((doubled(s, s.size >> 6) - doubled(s, FULL >> 6)) * 256, 2560 - doubled(s, 2 * part(s, UP))), 0, 256);
+  if (!s.tap) s.fed += div((clip(2 * FED - s.lit[0] - s.lit[1], -200, 200) * FEED - s.fed) * ms, ms + SLOW); // as much light goes in as leaves
+  s.seam += div((MID + clip(s.lit[0] - s.lit[1], -400, 400) * PUSH - s.seam) * ms, ms + LAG);
+}
+
+function share(s, id, q, r, d, side) { // what light a part has for its length, 256 to a doubling, when what it was cut from had d. Each side of the seam is dealt its own
+  const u = bits(id, side ? 8 : 16) - 128, e = u < 0 ? -(115 + ((-u * 141) >> 7)) : 115 + ((u * 141) >> 7), one = (mag(s.keep) * 184) >> 8; // for chance, and for K1
+  const t = (((e * (256 - one) + (q < 256 === s.keep < 0 ? one : -one) * 256) >> 8) * SHARE) >> 8, over = (t * (t > 0 ? 512 - q : q)) >> 8;
+  return ((d * HOLD) >> 8) + doubled(s, max(60, r ? 1024 - div(over * 1024, 512 - q) : 1024 + div(over * 1024, q))) - 2560;
+}
+
+function lay(s, id, y, z, x, dl, dr) { // a piece z long from y down, and what it is cut into
+  if (y + z <= 0 || y >= H * 256 || z < LEAST || s.n >= MOST) return;
+  const i = s.n++, o = doubled(s, z), u = o - s.front, hot = (s.tap * (u < 0 ? max(0, 256 + u) : max(0, 256 - (u >> 1)))) >> 8, l = min(z, LARGE) >> 6;
+  const at = x + ((div((((bits(id, 20) - 128) * div(l * l, l + 40)) >> 3) * s.jag, 64 + ((l * l) >> 8)) * (16384 - l)) >> 14); // the small ones keep close together
+  const m = y + (z >> 1), half = max(128, (((z >> 1) - 128) * s.fill) >> 8);
+  const h = min(65536, (((min(z, 262144) >> 4) * s.far) >> 8) * 16), less = ((z < 65536 ? div(z * 256, z + s.small) : 256) * (256 + ((hot * SWELL) >> 8))) >> 8, reach = (h * less) >> 8;
+  const b = EVEN + (s.fed >> 8) - (((o - 3072) * s.cool) >> 8) + ((hot * HOT) >> 8);
+  s.top[i] = y, s.end[i] = y + z, s.from[i] = m - half, s.to[i] = m + half, s.all[i] = min(256, div((z - LEAST) * 256, 200));
+  s.at[i] = at, s.left[i] = at - ((reach * (150 + bits(id, 4))) >> 8), s.right[i] = at + ((reach * (150 + bits(id, 12))) >> 8);
+  s.a[i] = clip(b + ((dl * s.gain) >> 8), 0, 256), s.b[i] = clip(b + ((dr * s.gain) >> 8), 0, 256);
+  const q = cut(id), p = times(z, q);
+  lay(s, born(id, 0), y, p, at, share(s, id, q, 0, dl, 0), share(s, id, q, 0, dr, 1));
+  lay(s, born(id, 1), y + p, z - p, at, share(s, id, q, 1, dl, 0), share(s, id, q, 1, dr, 1));
+  s.next[i] = s.n; // the first one that is not part of it
 }
 
 export function draw(display, params) {
-  const s = params.st;
-  let z = s.size, top = UP, dl = 0, dr = 0, y = 0;
-  while (top > 6 && z < 1048576) top--, z = div(z * 512, part(s, top)); // the longest it need start from
-  for (let i = 0; i < top; i++) { // what light has come down to it, the oldest cut forgotten little by little
-    const q = cut(s.id[i]), w = s.way[i], a = warmth(s, s.id[i], q, w, dl, 0);
-    dr = warmth(s, s.id[i], q, w, dr, 1), dl = a;
-    if (!i) dl = (dl * s.old) >> 8, dr = (dr * s.old) >> 8;
+  const s = params.st, row = s.row, seam = clip(s.seam >> 8, 1, W - 1);
+  let top = UP, z = s.size, y = EYE, dl = 0, dr = 0, ll = 0, lr = 0;
+  while (z < LARGE) top--, z = div(z * 512, part(s, top)); // back out to the piece everything on the panel was cut from
+  for (let i = 0; i < top; i++) { // what light has come down to that one. The oldest cut is forgotten little by little
+    const q = cut(s.id[i]), all = i ? 256 : s.old;
+    dl = (share(s, s.id[i], q, s.way[i], dl, 0) * all) >> 8, dr = (share(s, s.id[i], q, s.way[i], dr, 1) * all) >> 8;
   }
-  for (let i = top, l = z; i < CHAIN; i++) { const p = (l >> 9) * cut(s.id[i]) + (((l & 511) * cut(s.id[i])) >> 9); if (s.way[i]) y += p, l -= p; else l = p; }
-  s.n = 0;
-  lay(s, s.id[top], EYE - y, z, s.seam, dl, dr);
-  const row = s.row;
-  let ll = 0, lr = 0, nl = 0, nr = 0;
+  for (let i = top, l = z; i < CHAIN; i++) { const p = times(l, cut(s.id[i])); if (s.way[i]) y -= p, l -= p; else l = p; }
+  s.n = 0, lay(s, s.id[top], y, z, s.seam, dl, dr);
   for (let j = 0; j < H; j++) {
+    const a = 256 * j, b = a + 256;
     row.fill(0);
-    const a = j * 256, b = a + 256;
-    for (let i = 0; i < s.n;) {
-      const t = max(a, s.y[i]), u = min(b, s.z[i]);
-      if (u > t) { const c = ((u - t) * s.a[i]) >> 8; span(row, s.l[i], s.x[i], s.c[i], c), span(row, s.x[i], s.r[i], s.d[i], c); }
-      for (i++; i < s.n && (s.top[i] >= b || s.end[i] <= a); i = s.next[i]);
+    for (let i = 0; i < s.n;) { // every piece in this row, the larger ones first
+      const c = ((min(b, s.to[i]) - max(a, s.from[i])) * s.all[i]) >> 8;
+      if (c > 0) span(row, max(0, s.left[i]), min(W * 256, s.at[i]), s.tone[s.a[i]], c), span(row, max(0, s.at[i]), min(W * 256, s.right[i]), s.tone[s.b[i]], c);
+      for (i++; i < s.n && (s.top[i] >= b || s.end[i] <= a);) i = s.next[i];
     }
-    const at = clip(s.seam >> 8, 1, W - 1);
     for (let x = 0; x < W; x++) {
-      const r = row[3 * x], g = row[3 * x + 1], e = row[3 * x + 2], v = r;
-      if (x < at) ll += v, nl++; else lr += v, nr++;
-      display.setPixel(x, j, r, g, e);
+      if (x < seam) ll += row[3 * x]; else lr += row[3 * x];
+      display.setPixel(x, j, row[3 * x], row[3 * x + 1], row[3 * x + 2]);
     }
   }
-  s.light[0] = div(ll, nl), s.light[1] = div(lr, nr);
+  s.lit[0] = div(ll, seam * H), s.lit[1] = div(lr, (W - seam) * H);
 }
 
-function span(row, x0, x1, t, c) { // light from x0 to x1, 256 to an LED, over what is there
-  x0 = max(0, x0), x1 = min(W * 256, x1);
-  const r = t & 255, g = (t >> 8) & 255, b = (t >> 16) & 255;
+function span(row, x0, x1, t, c) { // light from x0 to x1 over what is there, 256 to an LED
   for (let x = x0 >> 8; x * 256 < x1; x++) {
-    const w = min(x1, x * 256 + 256) - max(x0, x * 256), e = (w * c) >> 8, i = 3 * x;
-    row[i] += ((r - row[i]) * e) >> 8, row[i + 1] += ((g - row[i + 1]) * e) >> 8, row[i + 2] += ((b - row[i + 2]) * e) >> 8;
+    const e = ((min(x1, x * 256 + 256) - max(x0, x * 256)) * c) >> 8;
+    for (let z = 0; z < 3; z++) row[3 * x + z] += ((((t >> (8 * z)) & 255) - row[3 * x + z]) * e) >> 8;
   }
 }
