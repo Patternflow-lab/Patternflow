@@ -46,6 +46,7 @@ const HOOP = [ // where each lies as it opens: which way from the middle in degr
 const CLOSED = [[-14, 30, 1500], [2, 34, 1700], [10, 26, 1200]]; // and with K3 up: how far off, how large, and how broad
 const FLAT = 1000; // how large they are with K3 down, so large that they are straight
 const LONG = [150, 3900, 12000]; // half how long a lamp is with K1 down and half way, 256 to an LED on the wall behind a hoop as far off as can be, and how much K1 adds from there
+const PULL = [7000, 7000]; // how far its middle goes along it on the way, since a lamp is drawn out of one of its ends
 const LIFT = 470; // how much further off the wall K4 takes them from where it opens, 256 to as far again
 const THIN = 420, FULL = 1700; // half how broad a band is with K2 down, and how much K2 adds to it on the way up
 const SKEW = [420, -430, 400]; // how far the hole of each lies to one side, 256 to half its breadth, so that the band swells and runs out to a point. At 512 it would be shut there
@@ -65,7 +66,7 @@ export function setup(params) {
   const s = params.st = {
     k: new Int32Array(4), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, left: 0, rest: 999, push: 0, apart: 0, fly: 0,
     a: new Int32Array(N), d: new Int32Array(N), q: new Int32Array(3), w: new Int32Array(3), x: new Int32Array(4), v: new Int32Array(4),
-    off: new Int32Array(N), big: new Int32Array(N), half: new Int32Array(N), far: new Int32Array(N), sway: new Int32Array(N), near: new Int32Array(N), long: 0,
+    off: new Int32Array(N), big: new Int32Array(N), half: new Int32Array(N), far: new Int32Array(N), sway: new Int32Array(N), near: new Int32Array(N), long: 0, pull: 0,
     sum: new Int32Array(257), hid: new Int32Array(2 * EDGE + 257), fine: -1, arch: new Int32Array(1026), tone: new Uint32Array(512), edge: [0, 1, 2, 3].map(() => new Int32Array(SPAN)), lit: [new Int32Array(W * H), new Int32Array(W * H)],
   };
   for (let o = 0; o < 2; o++) for (let i = 0, a = 0; i < 256; i++) {
@@ -105,6 +106,7 @@ function tune(s) { // what the four knobs come to
   const a = s.k[0] >> 4, b = s.k[1] >> 6, o = s.k[2] >> 4, c = s.k[3] >> 4; // -4096..4096, 0..4096, and both others like the first
   const u = a + 4096, up = max(0, a), dn = c + 4096, on = max(0, c), shut = max(0, o), more = max(0, b - 2048); // each sets off at once from where it opens
   s.long = a < 0 ? LONG[0] + (((LONG[1] - LONG[0]) * u) >> 12) : LONG[1] + ((LONG[2] * ((up * (6144 - ((2048 * up) >> 12))) >> 12)) >> 12);
+  s.pull = a;
   const lift = c < 0 ? (dn * (1638 + ((2458 * dn) >> 12))) >> 12 : 4096 + ((LIFT * on) >> 8);
   for (let i = 0; i < N; i++) {
     const e = HOOP[i], z = CLOSED[i], g = (e[4] * lift) >> 12, bent = div(4194304, e[2]), to = div(4194304, o < 0 ? FLAT : z[1]); // how much it bends, 4194304 to a hoop an LED large
@@ -206,7 +208,8 @@ export function draw(display, params) {
     s.lit[k].fill(255);
     for (let i = 0; i < N; i++) {
       const g = s.far[i], a = s.a[i] + round, D = s.off[i] + s.big[i], fx = sine(a + 16384), fy = sine(a), skew = (s.half[i] * SKEW[i]) >> 8;
-      const cx = wide(fx, D, 14) - g * HANG[k][0] - ((s.sway[i] * lx) >> 8), cy = wide(fy, D, 14) - g * HANG[k][1] - ((s.sway[i] * ly) >> 8); // where the middle of its shadow lies
+      const drawn = (s.near[i] * ((PULL[k] * s.pull) >> 12)) >> 8;
+      const cx = wide(fx, D, 14) + wide(ux, drawn, 14) - g * HANG[k][0] - ((s.sway[i] * lx) >> 8), cy = wide(fy, D, 14) + wide(uy, drawn, 14) - g * HANG[k][1] - ((s.sway[i] * ly) >> 8); // where the middle of its shadow lies
       shade(s, s.lit[k], cx, cy, cx - ((fy * skew) >> 14), cy + ((fx * skew) >> 14), ux, uy, s.big[i], s.half[i], max(SHARP, (s.near[i] * s.long) >> 8));
     }
   }
