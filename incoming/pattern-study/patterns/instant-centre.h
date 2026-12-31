@@ -51,6 +51,7 @@ constexpr int32_t DRAG[2] = {44, 86};  // how much slower they go for every plat
 constexpr int32_t WEIGHT = 25;  // the plates are heavy. A hand on the first two knobs gets them going over this long, 1024 to a second, and not in one jerk
 constexpr int32_t DIP = 52;  // how fast an edge draws back when it begins to bend, LEDs. It gets a seventh of that far and comes back as it closes
 constexpr int32_t GAP = 896;  // from one slot to the next, 16 to an LED
+constexpr int32_t TORN = 2300;  // from here on the slots go through from end to end
 constexpr int32_t ALONG = 28;  // how much of a slide along the edge counts, 256 to all of one across it
 constexpr int32_t INK[2][4][3] = {{{0, 0, 0}, {40, 8, 96}, {130, 60, 230}, {236, 220, 255}}, {{0, 0, 0}, {96, 16, 0}, {250, 120, 16}, {255, 242, 200}}};
 
@@ -225,8 +226,7 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t n = plates(at_[1]);
   const int32_t flat = 65536 - k_[2], bend = ((65536 - wide(flat, flat, 16)) * 3300) >> 16, cut = k_[3] - 3932;  // half of how sharply the edges are bent
-  const int32_t left = most(0, 1200 - cut), shut = (left * left) >> 11;  // how far they are from opening. They open within the first click
-  const int32_t slot = ((cut * 262) >> 16) + ((1200 - left) >> 7) - shut;  // half of how wide the slots are, 16 to an LED
+  const int32_t slot = ((cut * 262) >> 16) + least(9, cut >> 7), tip = (least(cut, TORN) * least(cut, TORN)) >> 11;  // half of how wide the slots are, and how far from the middle of a plate they have torn, 16 to an LED
   const int32_t bar = GAP / 2 - slot, from = -least(bar + 7, GAP / 2 - 1) * 16384, till = least(bar + 8, GAP / 2 + 1) << 14;  // half of how wide what is left between them is, and from where to where it goes
   constexpr int32_t OUT = -7 * 16384, ROUND = GAP << 14;
   many_ = least(N, (n + 4095) >> 12);
@@ -246,15 +246,42 @@ void draw() {
       int32_t e = a, d = da;
       if (bend) e -= wide((u >> 4) * (u >> 4) + (v >> 4) * (v >> 4), bend, 8), d -= bend + ((u * bend) >> 7);
       a += da * x, e += d * x - bend * x * (x - 1), d -= 2 * bend * x;
+      if (bend) {  // a round one ends before that
+        for (; x < to && e < OUT; x++) a += da, e += d, d -= 2 * bend;
+        const int32_t n = to - 1 - x;
+        for (int32_t f = e + d * n - bend * n * (n - 1), back = d - 2 * bend * (n - 1); to > x && f < OUT; to--) f -= back, back += 2 * bend;
+        if (x >= to) continue;
+      }
       if (!cut) {
         for (; x < to; x++, e += d, d -= 2 * bend) lay(i, x, e >> 14);
         continue;
       }
       int32_t t = ((((a >> 14) + z.far) % GAP) << 14) | (a & 16383);  // how far it is from the middle of a bar
       if (t >= (da < 0 ? till : from + ROUND)) t -= ROUND;
+      if (cut < TORN) {  // the first two clicks. A slot starts in the middle of its plate and runs out both ways
+        int32_t b = ((v * z.c - u * z.s) >> 2) - z.s * 64 * x;  // how far along the edge
+        if (t >= ROUND / 2) t -= ROUND;
+        else if (t < -ROUND / 2) t += ROUND;
+        const int32_t back = da > 0 ? -ROUND : ROUND, db = z.s * 64;
+        for (; x < to; x++, b -= db, e += d, d -= 2 * bend) {
+          const int32_t past = mag(b >> 14) - tip;
+          lay(i, x, least(e >> 14, GAP / 2 - mag(t >> 14) + most(most(past, past >> 2), -slot)));
+          t += da;
+          if (mag(t) >= ROUND / 2) t += back;
+        }
+        continue;
+      }
       while (x < to) {
         const int32_t in = t < from || t >= till ? 0 : da > 0 ? (till - t + da - 1) / da : da < 0 ? (t - from) / -da + 1 : W;
-        for (const int32_t end = least(to, x + in); x < end; x++, t += da, e += d, d -= 2 * bend) lay(i, x, least(e >> 14, bar - mag(t >> 14)));
+        const int32_t end = least(to, x + in), n = end - x;
+        if (least(e, e + d * (n - 1) - bend * (n - 1) * (n - 2)) >= bar << 14) {  // so far in from the edge that only the slots count
+          e += d * n - bend * n * (n - 1), d -= 2 * bend * n;
+          for (; x < end; x++, t += da) {
+            const int32_t near = bar - mag(t >> 14);
+            row_[i][x] = (int16_t)near, key_[x] = (uint16_t)(key_[x] | (near < 8 ? 257 : 1) << i);
+          }
+        }
+        for (; x < end; x++, t += da, e += d, d -= 2 * bend) lay(i, x, least(e >> 14, bar - mag(t >> 14)));
         if (x >= to || !da) break;
         t += da > 0 ? -ROUND : ROUND;
         const int32_t on = da > 0 ? (t < from ? (from - t + da - 1) / da : 0) : t >= till ? (t - till) / -da + 1 : 0;  // and over the slot in one go
