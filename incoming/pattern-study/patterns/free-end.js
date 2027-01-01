@@ -24,12 +24,12 @@
 // Round:   823
 // ===============================
 // @matrix 64x128
-// @knobs Late=-1..1, Size=0..4, Cut=0..1, Turn=0..1
+// @knobs Late=-1..1, Size=0..4, Fold=0..1, Turn=0..1
 // Buttons: K3 tap is a blow by hand. In the frame it is pressed every joint jumps open a little, and a broad band of light runs up and another down from above the middle block and out over the ends. One soon after it is much weaker
 //
 // Knob 1: Late. How much later one side hears of a blow than the other. At the bottom the whole width hears it at once, and the panel is straight bands with a slight slope. It opens in the middle, where the fronts slant and bend. On the way up they get steeper, and the place that hears first moves in from the left edge, until the fronts stand up as peaks
 // Knob 2: Size. How big the blocks are. Down here all fifteen are small and the light in them is splinters. It opens in the middle. Up here one block and its two joints fill the panel, and a facet is as wide as a hand
-// Knob 3: Cut. It opens at the bottom, where the fronts run smoothly from edge to edge. On the way up the panel is cut into three upright strips that slide past one another, and what is in a strip comes to hear at more nearly the same moment, until they are three towers with straighter fronts, each showing its own part of the stack
+// Knob 3: Fold. It opens at the bottom, where the panel is flat and the fronts run from edge to edge in one bend. On the way up it is folded along two upright creases, and between them the blocks and the light in them go down and up again, until every joint and every front is a deep V
 // Knob 4: Turn. How far the stack is laid over. It opens near the bottom, where the blocks lie on one another. Every click turns all of it two degrees more, and at the top they stand side by side, the light runs across the panel and the fronts hang down it
 //
 const W = 64, H = 128, WAY = 128, HIST = 32; // the blocks are worked out at so many places across them, two to an LED while the stack stands upright, and the last so many steps are kept, for the places that hear late
@@ -52,10 +52,10 @@ const WAIT = [2, 4], LONG = [3, 2]; // how many steps from one blow to the next,
 const LATE = [0, 720, 1800, 2300, 2500], LATEST = 4600; // how much later the far edge hears of it, for K1 at the bottom, a quarter of the way up and so on, 256 to a step, and no later than this
 const FIRST = [0, 0, 0, 7000, 11776]; // how far from the left edge it is heard first, 256 to an LED
 const TILT = [-280, 190, 410, 720, 960]; // and how far the whole stack leans, 1024 to an LED down for an LED across
-const SIZE = [540, 840, 1300, 1900, 2600]; // how big the blocks are, K2, 1024 to one
-const EDGE = [0, 34, 86, 128], SLIP = [44, -40, 52], CUT = [0, 260, 440, 560, 640]; // where the three strips of K3 begin, how many LEDs each slides along the stack, and how far the places in one have gone to its middle, 1024 to all the way
+const SIZE = [640, 880, 1300, 1900, 2600]; // how big the blocks are, K2, 1024 to one
+const EDGE = [0, 44, 100, 128], LIFT = [-30, 28, -30, 0]; // the panel is folded at these places with K3, and this is how many LEDs each of them goes down the stack at the top, with straight slopes between
 const UPRIGHT = 7864; // where K4 opens. The stack stands upright there, and at the top it lies on its side
-const KNOCK = 120000, KICK = 80, LOAD = 40, DRAG = 8; // a tap pushes the joints open so hard for so long, 1024 to a second, and the load pushes them shut
+const KNOCK = 60000, KICK = 160, LOAD = 40, DRAG = 8; // a tap pushes the joints open so hard for so long, 1024 to a second, and the load pushes them shut
 const TAPS = 3, RUN = 20, BAND = 4600, GONE = 2000; // as many taps at once, how far the light of one goes in a 1024th of a second, 256 to an LED, how broad it gets, and when it is out
 const HOT = [[0, 10, 18, 30], [410, 6, 44, 70], [1400, 20, 104, 130], [2400, 96, 196, 196], [3800, 222, 246, 226], [5200, 255, 255, 250], [6000, 255, 255, 255]]; // how hard it is squeezed, and its ink
 const COLD = [[0, 10, 18, 30], [700, 80, 14, 8], [2200, 232, 66, 10], [4000, 255, 140, 40], [6000, 255, 220, 160]]; // and how hard it is pulled
@@ -66,7 +66,7 @@ export function setup(params) {
     now: 0, wait: 2, blow: 0, where: 4, side: 0, // the last step, how many until the next blow, how many it still lasts, its joint, and whether it hits the block above or the one below
     down: new Int32Array(HIST * M), up: new Int32Array(HIST * M), gap: new Int32Array(HIST * N), // what runs down and what runs up in every piece of a block, and how far each joint is open, for the last steps
     hits: new Int32Array(TAPS).fill(9999), much: new Int32Array(TAPS), last: 0, hard: HARD * 2, push: 0, jolt: 0, fast: 0,
-    ink: new Uint32Array(1024), late: new Int32Array(WAY), from: new Int32Array(WAY), ends: new Int32Array(WAY * N * 2), high: new Int32Array(N), over: new Int32Array(N), sn: 0, cs: 0,
+    ink: new Uint32Array(1024), late: new Int32Array(WAY), from: new Int32Array(WAY), bend: new Int32Array(WAY), lean: new Int32Array(WAY), ends: new Int32Array(WAY * N * 2), high: new Int32Array(N), over: new Int32Array(N), sn: 0, cs: 0,
   };
   for (let i = 0; i < 1024; i++) s.ink[i] = tone((i - 512) * 16);
   for (let i = 0; i < M; i++) s.down[i] = s.up[i] = REST >> 1;
@@ -97,7 +97,7 @@ function tone(v) { // the ink for so much push, or for so much pull below 0
 function step(s) { // everything in the blocks goes one piece on
   const { down, up, gap } = s, a = s.now & 31, b = (s.now + 1) & 31, A = a * M, B = b * M, half = REST >> 1;
   if (s.blow > 0) s.blow--;
-  else if (--s.wait < 0) s.wait = WAIT[0] + deal(s, WAIT[1]), s.blow = LONG[0] + deal(s, LONG[1]), s.where = 4 + ((s.where - 3 + deal(s, 4)) % 5), s.side = s.where < MID ? 1 : 0; // never where it was, always on the panel, and towards the middle of it
+  else if (--s.wait < 0) s.wait = WAIT[0] + deal(s, WAIT[1]), s.blow = LONG[0] + deal(s, LONG[1]), s.where = 4 + ((s.where - 3 + deal(s, 4)) % 5), s.side = s.where < MID ? 1 : 0; // never where it was, always on the panel, and towards the middle of it. The same blow falls five joints farther down, which is below the panel until the blocks are small
   for (let k = 0, i = 0; k < N; k++) {
     const e = i + BAR[k][0] - 1;
     for (let j = i; j < e; j++) down[B + j + 1] = down[A + j], up[B + j] = up[A + j + 1];
@@ -105,7 +105,7 @@ function step(s) { // everything in the blocks goes one piece on
     if (k === N - 1) up[B + e] = REST - down[A + e];
     else {
       const p = BAR[k][2], q = BAR[k + 1][2], x = down[A + e], y = up[A + e + 1], both = div(2 * (q * x + p * y), p + q); // what comes to the joint from above and from below, and how hard the two press on one another if they touch
-      const blow = s.blow && s.where === k, was = gap[a * N + k];
+      const blow = s.blow && (s.where === k || s.where + 5 === k), was = gap[a * N + k];
       let above = both, below = both, open = 0;
       if (blow || was > 0 || both < PULL) above = blow && !s.side ? HARD : 0, below = blow && s.side ? HARD : 0, open = clip(was + (((div(16 * (below - 2 * y), q) + div(16 * (above - 2 * x), p)) * OPEN) >> 10), 0, WIDE); // they do not touch, so an end feels the blow or nothing, and both ends move
       gap[b * N + k] = open, up[B + e] = above - x, down[B + e + 1] = below - y;
@@ -128,7 +128,7 @@ export function update(dt, input, params) {
     s.k[i] += !s.on || t >= s.left[i] ? d : div(d * t, s.left[i]), s.left[i] -= t;
   }
   s.on = 1;
-  if (input && input.btnPressed && input.btnPressed[2]) s.push = KICK, s.last = (s.last + 1) % TAPS, s.hits[s.last] = 0, s.much[s.last] = s.hard >> 1, s.hard >>= 3;
+  if (input && input.btnPressed && input.btnPressed[2]) s.push = KICK, s.last = (s.last + 1) % TAPS, s.hits[s.last] = 0, s.much[s.last] = s.hard >> 1, s.hard >>= 5;
   for (let i = 0; i < TAPS; i++) s.hits[i] = min(9999, s.hits[i] + t);
   s.hard = min(HARD * 2, s.hard + t);
   for (let n = t; n > 0; n -= 16) { // a 64th of a second at a time, so that it is the same at every frame rate
@@ -139,20 +139,25 @@ export function update(dt, input, params) {
   }
   s.time += t * PACE;
   while (s.time >= 4096) s.time -= 4096, step(s);
-  const size = five(SIZE, s.k[1]), late = min(LATEST, div(five(LATE, s.k[0]) * 1300, size)), first = five(FIRST, s.k[0]), cut = five(CUT, s.k[2]); // smaller blocks hear later in steps, so that a front slants as much in them as in big ones
+  const size = five(SIZE, s.k[1]), late = min(LATEST, div(five(LATE, s.k[0]) * 1300, size)), first = five(FIRST, s.k[0]); // smaller blocks hear later in steps, so that a front slants as much in them as in big ones
   const tilt = five(TILT, s.k[0]), now = (s.now - 1) * 256 + (s.time >> 4);
   const turn = ((s.k[3] - UPRIGHT) * 17) >> 7, slip = s.k[2] >> 7, lift = div(s.jolt * min(size, 1300), 1300); // small blocks are not thrown as far by a tap
   s.sn = sine(turn), s.cs = sine(turn + 16384);
   for (let k = 0; k < N; k++) s.high[k] = (BAR[k][1] * size) >> 6, s.over[k] = div(16777216, s.high[k]); // how tall a piece of it is, 256 to an LED
   for (let i = 0, n = 0; i < WAY; i++) {
     if (i >= EDGE[n + 1]) n++;
-    const at = i * 128 + ((((EDGE[n] + EDGE[n + 1]) * 64 - i * 128) * cut) >> 10), z = abs(at - first), after = div(late * ((((z * z) >> 8) * 41 + z * 1024) >> 8), 227000); // later and later the farther it is, so the fronts bend
-    const T = now - after, w = T & 255, G = ((T >> 8) & 31) * N, Q = (((T >> 8) + 1) & 31) * N, from = TOP + (((i * 128 - 4096) * tilt) >> 10) + ((SLIP[n] * slip) >> 2), e = i * N * 2;
+    const fold = ((LIFT[n] * 256 + div((LIFT[n + 1] - LIFT[n]) * 256 * (i - EDGE[n]), EDGE[n + 1] - EDGE[n])) * slip) >> 10; // how far down the fold takes it here
+    const z = abs(i * 128 - first), after = max(0, div(late * ((((z * z) >> 8) * 41 + z * 1024) >> 8), 227000) + ((fold * 20) >> 8)); // later and later the farther it is, so the fronts bend
+    const T = now - after, w = T & 255, G = ((T >> 8) & 31) * N, Q = (((T >> 8) + 1) & 31) * N, from = TOP + (((i * 128 - 4096) * tilt) >> 10) + fold, e = i * N * 2;
     s.late[i] = after, s.from[i] = from;
     const space = (k) => lift + 4 * (s.gap[G + k] + (((s.gap[Q + k] - s.gap[G + k]) * w) >> 8)); // how wide the joint below a block is here
     let y = from;
     for (let k = MID - 1; k >= 0; k--) y -= space(k) + s.high[k] * BAR[k][0];
     for (let k = 0; k < N; k++) s.ends[e + k * 2] = y, y += s.high[k] * BAR[k][0], s.ends[e + k * 2 + 1] = y, y += k < N - 1 ? space(k) : 0;
+  }
+  for (let i = 0; i < WAY; i++) {
+    const a = max(0, i - 1), b = min(WAY - 1, i + 1);
+    s.bend[i] = s.late[b] - s.late[a], s.lean[i] = s.from[b] - s.from[a]; // how much later and lower it gets from the place before to the place after
   }
 }
 
@@ -162,21 +167,22 @@ export function draw(display, params) {
   for (let y = 0; y < H; y++) {
     const Y = y * 256 + 128 - H * 128;
     for (let x = 0; x < W; x++) {
-      const X = x * 256 + 128 - W * 128, v0 = (Y * cs - X * sn) >> 14, i = clip(((((X * cs + Y * sn) >> 14) * wide) >> 16) + 64, 0, WAY - 1), e = i * N * 2; // how far along the stack, and which place across it
+      const X = x * 256 + 128 - W * 128, q = ((((X * cs + Y * sn) >> 14) * wide) >> 8) + 16384, i = (q + 120) >> 8, side = q - i * 256, e = i * N * 2; // the place across the stack it is nearest to, and how far beside that, 256 to the next
+      const v0 = ((Y * cs - X * sn) >> 14) - ((s.lean[i] * side) >> 9), beside = (s.bend[i] * side) >> 9; // how far along the stack, and how much later it hears than the place itself
       while (k < N - 1 && ends[e + k * 2 + 2] < v0 + 128) k++;
       while (k > 0 && ends[e + k * 2] >= v0 + 128) k--;
       let R = 0, V = 0, L = 0;
       for (let b = k; b >= 0 && ends[e + b * 2 + 1] > v0 - 128; b--) {
         const top = ends[e + b * 2], end = ends[e + b * 2 + 1], c = min(v0 + 128, end) - max(v0 - 128, top);
         if (c <= 0) continue;
-        const T = now - s.late[i], u = T & 255, h = high[b], z = clip(((v0 - top) * over[b]) >> 16, 0, BAR[b][0] * 256 - 1), m = PLACE[b] + (z >> 8), f = z & 255; // which piece of it, and how far down that
+        const T = now - s.late[i], u = (T & 255) - beside, h = high[b], z = clip(((v0 - top) * over[b]) >> 16, 0, BAR[b][0] * 256 - 1), m = PLACE[b] + (z >> 8), f = z & 255; // which piece of it, and how far down that
         const A = ((T >> 8) & 31) * M + m, B = (((T >> 8) + 1) & 31) * M + m, p = down[B], q = up[B];
         let v = p + q + (((down[A] - p) * clip((((f - u) * h) >> 8) + 128, 0, 256)) >> 8) + (((up[A] - q) * clip((((256 - f - u) * h) >> 8) + 128, 0, 256)) >> 8); // in front of a front is what was there the step before
         for (let j = 0; j < TAPS; j++) {
           const g = s.hits[j] - (s.late[i] >> 3);
           if (g <= 0 || g >= GONE) continue;
           const d = g * RUN - abs(v0 - s.from[i]);
-          v += (((s.much[j] * (GONE - g)) >> 11) * min(clip(d + 128, 0, 256), clip(min(g * RUN, BAND) - d + 128, 0, 256))) >> 8;
+          v += (((((s.much[j] * (GONE - g)) >> 11) * min(g * 2, 256)) >> 8) * min(clip(d + 128, 0, 256), clip(min(g * RUN, BAND) - d + 128, 0, 256))) >> 8;
         }
         const o = ink[clip((v >> 4) + 512, 0, 1023)];
         R += (o & 255) * c, V += ((o >> 8) & 255) * c, L += (o >> 16) * c;

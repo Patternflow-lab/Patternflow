@@ -15,7 +15,7 @@
 // ends at 128 places across the stack. An LED then looks up how far along the
 // stack it is, which takes one step or none from the LED beside it, and reads
 // two pieces of light going down and two going up. An LED in an open joint
-// costs next to nothing. The tables are static, 29 KB, and nothing is asked of
+// costs next to nothing. The tables are static, 30 KB, and nothing is asked of
 // PFMem. None of the knobs costs much more at one end than at the other.
 
 #pragma once
@@ -29,7 +29,7 @@
 
 namespace FreeEnd {
 const char* NAME = "Free End";
-const char* const KNOB_LABELS[4] = {"Late", "Size", "Cut", "Turn"};
+const char* const KNOB_LABELS[4] = {"Late", "Size", "Fold", "Turn"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
@@ -52,18 +52,18 @@ constexpr int32_t WAIT[2] = {2, 4}, LONG[2] = {3, 2};  // how many steps from on
 constexpr int32_t LATE[5] = {0, 720, 1800, 2300, 2500}, LATEST = 4600;  // how much later the far edge hears of it, for K1 at the bottom, a quarter of the way up and so on, 256 to a step, and no later than this
 constexpr int32_t FIRST[5] = {0, 0, 0, 7000, 11776};  // how far from the left edge it is heard first, 256 to an LED
 constexpr int32_t TILT[5] = {-280, 190, 410, 720, 960};  // and how far the whole stack leans, 1024 to an LED down for an LED across
-constexpr int32_t SIZE[5] = {540, 840, 1300, 1900, 2600};  // how big the blocks are, K2, 1024 to one
-constexpr int32_t EDGE[4] = {0, 34, 86, 128}, SLIP[3] = {44, -40, 52}, CUT[5] = {0, 260, 440, 560, 640};  // where the three strips of K3 begin, how many LEDs each slides along the stack, and how far the places in one have gone to its middle, 1024 to all the way
+constexpr int32_t SIZE[5] = {640, 880, 1300, 1900, 2600};  // how big the blocks are, K2, 1024 to one
+constexpr int32_t EDGE[4] = {0, 44, 100, 128}, LIFT[4] = {-30, 28, -30, 0};  // the panel is folded at these places with K3, and this is how many LEDs each of them goes down the stack at the top, with straight slopes between
 constexpr int32_t UPRIGHT = 7864;  // where K4 opens. The stack stands upright there, and at the top it lies on its side
-constexpr int32_t KNOCK = 120000, KICK = 80, LOAD = 40, DRAG = 8;  // a tap pushes the joints open so hard for so long, 1024 to a second, and the load pushes them shut
+constexpr int32_t KNOCK = 60000, KICK = 160, LOAD = 40, DRAG = 8;  // a tap pushes the joints open so hard for so long, 1024 to a second, and the load pushes them shut
 constexpr int32_t TAPS = 3, RUN = 20, BAND = 4600, GONE = 2000;  // as many taps at once, how far the light of one goes in a 1024th of a second, 256 to an LED, how broad it gets, and when it is out
 constexpr int32_t HOT[7][4] = {{0, 10, 18, 30}, {410, 6, 44, 70}, {1400, 20, 104, 130}, {2400, 96, 196, 196}, {3800, 222, 246, 226}, {5200, 255, 255, 250}, {6000, 255, 255, 255}};  // how hard it is squeezed, and its ink
 constexpr int32_t COLD[5][4] = {{0, 10, 18, 30}, {700, 80, 14, 8}, {2200, 232, 66, 10}, {4000, 255, 140, 40}, {6000, 255, 220, 160}};  // and how hard it is pulled
 
-float lateK = 0.0f, sizeK = 2.0f, cutK = 0.0f, turnK = 0.06f;  // where the Lab opens them
+float lateK = 0.0f, sizeK = 2.0f, foldK = 0.0f, turnK = 0.06f;  // where the Lab opens them
 
 struct Light { int16_t down, up; };
-struct Spot { int32_t late, from, part; const Light *was, *is; int32_t ends[N][2]; };  // one place across the stack. How late it hears, where the middle block begins there, how far it is from one step to the next, the two steps, and where every block begins and ends
+struct Spot { int32_t late, from, bend, lean, part; const Light *was, *is; int32_t ends[N][2]; };  // one place across the stack. How late it hears, where the middle block begins there, how much later and lower it gets from the place before to the place after, how far it is from one step to the next, the two steps, and where every block begins and ends
 static Light light_[HIST][M];  // what runs down and what runs up in every piece of a block, and how far each joint is open, for the last steps
 static int16_t gap_[HIST][N];
 static Spot spot_[WAY];
@@ -111,7 +111,7 @@ static void step() {  // everything in the blocks goes one piece on
   if (blow_ > 0) blow_--;
   else if (--wait_ < 0) {
     wait_ = WAIT[0] + deal(WAIT[1]), blow_ = LONG[0] + deal(LONG[1]);
-    where_ = 4 + ((where_ - 3 + deal(4)) % 5), side_ = where_ < MID ? 1 : 0;  // never where it was, always on the panel, and towards the middle of it
+    where_ = 4 + ((where_ - 3 + deal(4)) % 5), side_ = where_ < MID ? 1 : 0;  // never where it was, always on the panel, and towards the middle of it. The same blow falls five joints farther down, which is below the panel until the blocks are small
   }
   for (int32_t k = 0, i = 0; k < N; k++) {
     const int32_t e = i + BAR[k][0] - 1;
@@ -121,7 +121,7 @@ static void step() {  // everything in the blocks goes one piece on
     else {
       const int32_t p = BAR[k][2], q = BAR[k + 1][2], x = is[e].down, y = is[e + 1].up, both = 2 * (q * x + p * y) / (p + q);  // what comes to the joint from above and from below, and how hard the two press on one another if they touch
       const int32_t was = gap_[a][k];
-      const bool blow = blow_ && where_ == k;
+      const bool blow = blow_ && (where_ == k || where_ + 5 == k);
       int32_t above = both, below = both, open = 0;
       if (blow || was > 0 || both < PULL) above = blow && !side_ ? HARD : 0, below = blow && side_ ? HARD : 0, open = clip(was + (((16 * (below - 2 * y) / q + 16 * (above - 2 * x) / p) * OPEN) >> 10), 0, WIDE);  // they do not touch, so an end feels the blow or nothing, and both ends move
       gap_[b][k] = (int16_t)open, next[e].up = (int16_t)(above - x), next[e + 1].down = (int16_t)(below - y);
@@ -146,7 +146,7 @@ void setup() {
 }
 
 void update(float dt, const InputFrame& input) {
-  float* const knob[4] = {&lateK, &sizeK, &cutK, &turnK};
+  float* const knob[4] = {&lateK, &sizeK, &foldK, &turnK};
   part_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000) * 16;
   const int32_t t = part_ / 15625;  // 1024 to a second
   part_ -= t * 15625;
@@ -159,7 +159,7 @@ void update(float dt, const InputFrame& input) {
     k_[i] += !on_ || t >= left_[i] ? d : d * t / left_[i], left_[i] -= t;
   }
   on_ = 1;
-  if (input.btnPressed[2]) push_ = KICK, last_ = (last_ + 1) % TAPS, hits_[last_] = 0, much_[last_] = hard_ >> 1, hard_ >>= 3;
+  if (input.btnPressed[2]) push_ = KICK, last_ = (last_ + 1) % TAPS, hits_[last_] = 0, much_[last_] = hard_ >> 1, hard_ >>= 5;
   for (int32_t i = 0; i < TAPS; i++) hits_[i] = least(9999, hits_[i] + t);
   hard_ = least(HARD * 2, hard_ + t);
   for (int32_t n = t; n > 0; n -= 16) {  // a 64th of a second at a time, so that it is the same at every frame rate
@@ -170,7 +170,7 @@ void update(float dt, const InputFrame& input) {
   }
   time_ += t * PACE;
   while (time_ >= 4096) time_ -= 4096, step();
-  const int32_t size = five(SIZE, k_[1]), late = least(LATEST, five(LATE, k_[0]) * 1300 / size), first = five(FIRST, k_[0]), cut = five(CUT, k_[2]);  // smaller blocks hear later in steps, so that a front slants as much in them as in big ones
+  const int32_t size = five(SIZE, k_[1]), late = least(LATEST, five(LATE, k_[0]) * 1300 / size), first = five(FIRST, k_[0]);  // smaller blocks hear later in steps, so that a front slants as much in them as in big ones
   const int32_t tilt = five(TILT, k_[0]), now = (now_ - 1) * 256 + (time_ >> 4);
   const int32_t turn = ((k_[3] - UPRIGHT) * 17) >> 7, slip = k_[2] >> 7, lift = jolt_ * least(size, 1300) / 1300;  // small blocks are not thrown as far by a tap
   sn_ = sine(turn), cs_ = sine(turn + 16384);
@@ -179,8 +179,9 @@ void update(float dt, const InputFrame& input) {
   for (int32_t i = 0, n = 0; i < WAY; i++) {
     if (i >= EDGE[n + 1]) n++;
     Spot& s = spot_[i];
-    const int32_t at = i * 128 + ((((EDGE[n] + EDGE[n + 1]) * 64 - i * 128) * cut) >> 10), z = mag(at - first), after = late * ((((z * z) >> 8) * 41 + z * 1024) >> 8) / 227000;  // later and later the farther it is, so the fronts bend
-    const int32_t T = now - after, w = T & 255, a = (T >> 8) & 31, b = (a + 1) & 31, from = TOP + (((i * 128 - 4096) * tilt) >> 10) + ((SLIP[n] * slip) >> 2);
+    const int32_t fold = ((LIFT[n] * 256 + (LIFT[n + 1] - LIFT[n]) * 256 * (i - EDGE[n]) / (EDGE[n + 1] - EDGE[n])) * slip) >> 10;  // how far down the fold takes it here
+    const int32_t z = mag(i * 128 - first), after = most(0, late * ((((z * z) >> 8) * 41 + z * 1024) >> 8) / 227000 + ((fold * 20) >> 8));  // later and later the farther it is, so the fronts bend
+    const int32_t T = now - after, w = T & 255, a = (T >> 8) & 31, b = (a + 1) & 31, from = TOP + (((i * 128 - 4096) * tilt) >> 10) + fold;
     const int16_t *const g = gap_[a], *const q = gap_[b];
     s.late = after, s.from = from, s.part = w, s.was = light_[a], s.is = light_[b];
     int32_t k = MID, y = from;
@@ -195,17 +196,21 @@ void update(float dt, const InputFrame& input) {
     }
     while (k < N) s.ends[k][0] = s.ends[k][1] = FAR * 4, k++;
   }
+  for (int32_t i = 0; i < WAY; i++) {
+    const Spot &a = spot_[most(0, i - 1)], &b = spot_[least(WAY - 1, i + 1)];
+    spot_[i].bend = b.late - a.late, spot_[i].lean = b.from - a.from;
+  }
 }
 
-static inline uint32_t lit(const Spot& s, int32_t v0, int32_t b, bool taps) {  // the ink at a place in block b
-  const int32_t h = high_[b], z = clip(((v0 - s.ends[b][0]) * over_[b]) >> 16, 0, BAR[b][0] * 256 - 1), m = PLACE[b] + (z >> 8), at = (z & 255) - s.part;  // which piece of it, and how far down that
+static inline uint32_t lit(const Spot& s, int32_t v0, int32_t part, int32_t b, bool taps) {  // the ink at a place in block b
+  const int32_t h = high_[b], z = clip(((v0 - s.ends[b][0]) * over_[b]) >> 16, 0, BAR[b][0] * 256 - 1), m = PLACE[b] + (z >> 8), at = (z & 255) - part;  // which piece of it, and how far down that
   const Light &was = s.was[m], &is = s.is[m];
-  int32_t v = is.down + is.up + (((was.down - is.down) * clip(((at * h) >> 8) + 128, 0, 256)) >> 8) + (((was.up - is.up) * clip((((256 - (z & 255) - s.part) * h) >> 8) + 128, 0, 256)) >> 8);  // in front of a front is what was there the step before
+  int32_t v = is.down + is.up + (((was.down - is.down) * clip(((at * h) >> 8) + 128, 0, 256)) >> 8) + (((was.up - is.up) * clip((((256 - (z & 255) - part) * h) >> 8) + 128, 0, 256)) >> 8);  // in front of a front is what was there the step before
   for (int32_t j = 0; taps && j < TAPS; j++) {
     const int32_t g = hits_[j] - (s.late >> 3);
     if (g <= 0 || g >= GONE) continue;
     const int32_t d = g * RUN - mag(v0 - s.from);
-    v += (((much_[j] * (GONE - g)) >> 11) * least(clip(d + 128, 0, 256), clip(least(g * RUN, BAND) - d + 128, 0, 256))) >> 8;
+    v += (((((much_[j] * (GONE - g)) >> 11) * least(g * 2, 256)) >> 8) * least(clip(d + 128, 0, 256), clip(least(g * RUN, BAND) - d + 128, 0, 256))) >> 8;
   }
   return ink_[clip((v >> 4) + 512, 0, 1023)];
 }
@@ -219,20 +224,21 @@ void draw() {
     const int32_t Y = y * 256 + 128 - H * 128;
     int32_t along = Y * cs - (128 - W * 128) * sn, across = (128 - W * 128) * cs + Y * sn;
     for (int32_t x = 0; x < W; x++, along -= 256 * sn, across += 256 * cs) {
-      const int32_t v0 = along >> 14;  // how far along the stack, and which place across it
-      const Spot& s = spot_[clip((((across >> 14) * wide) >> 16) + 64, 0, WAY - 1)];
-      while (k < N - 1 && s.ends[k + 1][0] < v0 + 128) k++;
-      while (k > 0 && s.ends[k][0] >= v0 + 128) k--;
-      if (s.ends[k][0] <= v0 - 128 && s.ends[k][1] >= v0 + 128) {  // all of the LED is in one block, as nearly all of them are
-        const uint32_t o = lit(s, v0, k, taps);
+      const int32_t q = (((across >> 14) * wide) >> 8) + 16384, i = (q + 120) >> 8, side = q - i * 256;  // the place across the stack it is nearest to, and how far beside that, 256 to the next
+      const Spot& s = spot_[i];
+      const int32_t v0 = (along >> 14) - ((s.lean * side) >> 9), part = s.part - ((s.bend * side) >> 9);  // how far along the stack, and how far from one step to the next
+      if (s.ends[k][0] <= v0 - 128 && s.ends[k][1] >= v0 + 128) {  // all of the LED is in the block the one beside it was in, as nearly all of them are
+        const uint32_t o = lit(s, v0, part, k, taps);
         PFCanvas::setPixel(x, y, (uint8_t)o, (uint8_t)(o >> 8), (uint8_t)(o >> 16));
         continue;
       }
+      while (k < N - 1 && s.ends[k + 1][0] < v0 + 128) k++;
+      while (k > 0 && s.ends[k][0] >= v0 + 128) k--;
       int32_t R = 0, V = 0, L = 0;
       for (int32_t b = k; b >= 0 && s.ends[b][1] > v0 - 128; b--) {
         const int32_t c = least(v0 + 128, s.ends[b][1]) - most(v0 - 128, s.ends[b][0]);
         if (c <= 0) continue;
-        const uint32_t o = lit(s, v0, b, taps);
+        const uint32_t o = lit(s, v0, part, b, taps);
         R += (int32_t)(o & 255) * c, V += (int32_t)((o >> 8) & 255) * c, L += (int32_t)(o >> 16) * c;
       }
       PFCanvas::setPixel(x, y, (uint8_t)least(255, R >> 8), (uint8_t)least(255, V >> 8), (uint8_t)least(255, L >> 8));
