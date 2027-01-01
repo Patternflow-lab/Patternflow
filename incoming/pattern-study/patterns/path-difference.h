@@ -39,14 +39,15 @@ constexpr int32_t W = FRAME_W, H = FRAME_H, N = 4, LED = 256, SLOW = 1024;  // l
 constexpr float LOW_[4] = {0.0f, 0.0f, -1.0f, 0.0f}, SPAN[4] = {131072.0f, 32768.0f, 65536.0f, 131072.0f};  // where the four knobs start, and what takes each from there to 131072
 constexpr int32_t GLIDE = 116;  // the picture goes from one click of a knob to the next. It sets off in the frame the knob moves and gets there in this long, 1024 to a second, at one speed all the way, so a hand that goes on turning meets no steps
 constexpr int32_t OPENS = 3300;  // how long a sheet takes to open, and to close, 1024 to a second
-constexpr int32_t NEXT[2] = {5400, 2600};  // how long until the next one closes, and up to how much longer. They go in turn, so three are always there
+constexpr int32_t NEXT[2] = {5400, 2600};  // how long until the next one closes, and up to how much longer. They go in turn, so there are always three at least
 constexpr int32_t TURN[4] = {0, 2, 1, 3};  // in this order
-constexpr int32_t PLACE[4][2] = {{24, 20}, {30, 98}, {14, 100}, {34, 52}};  // where the middle of each lies, in LEDs
-constexpr int32_t STRAY[2] = {10, 14};  // and how far from there, either way, half of this
-constexpr int32_t SIDE[4][2] = {{17, 66}, {12, 50}, {9, 74}, {15, 44}}, MORE[4][2] = {{6, 10}, {5, 14}, {5, 10}, {6, 12}};  // from the middle of each to its sides, across it and along it: a broad one and a narrow one that stand, and two that lie. And up to how much more
-constexpr int32_t TILT[2] = {1600, 4200}, SPIN[2] = {260, 420};  // how far each is turned from upright or from flat, one way or the other, and how fast it turns, 65536 to a turn and to a second
+constexpr int32_t PLACE[4][2] = {{-16, 4}, {-28, 4}, {18, 20}, {27, -4}};  // where the middle of each lies, across it and along it from the middle of the panel, in LEDs
+constexpr int32_t STRAY[2] = {6, 14};  // and how far from there, either way, half of this
+constexpr int32_t SIDE[4][2] = {{14, 80}, {10, 56}, {7, 74}, {12, 52}}, MORE[4][2] = {{9, 10}, {8, 10}, {7, 10}, {9, 10}};  // from the middle of each to its sides, across it and along it: a broad one that stands, one that lies, a narrow one that stands and another that lies. And up to how much more
+constexpr int32_t TILT = 700;  // how far each is turned from the other of its two, 65536 to a turn. The two that stand lean nearly alike, and so do the two that lie, so that no more than two sheets meet
+constexpr int32_t ROCK[2] = {4600, 3900}, BEAT[2] = {930, 690};  // and the two together rock from side to side, so far and so fast
 constexpr int32_t ACROSS = 880, ALONG = 576;  // the places across a sheet and along it that are kept, four to an LED, enough for the panel from corner to corner and for the bow
-constexpr int32_t DRIFT[2] = {90, 130};  // how fast they go, 256 to an LED and a second
+constexpr int32_t DRIFT[2] = {60, 130};  // how fast they go, across and along, 256 to an LED and a second
 constexpr int32_t FINE[2] = {440, 320};  // how broad the threads in them are, 256 to an LED
 constexpr int32_t LEAN[2] = {500, 900};  // how far a sheet leans to one side at least, and up to how much more, 1024 to one. Two that lie across one another have lines between them in both their ways at once
 constexpr int32_t SWAY = 52;  // and how fast that goes on changing
@@ -57,7 +58,7 @@ constexpr int32_t BOW[5] = {0, 190, 400, 640, 900};  // how far the sheets bow, 
 constexpr int32_t FAR[5] = {1024, 2900, 4900, 6900, 9000};  // how many times broader the threads are, K1, 1024 to one
 constexpr int32_t SHIFT[5] = {0, 1100, 1700, 2000, 2200};  // how far the sheets have gone toward the middle then, 4096 to all the way
 constexpr int32_t SHINE[5] = {4096, 4100, 4200, 4400, 4700};  // and how much more light there is, 4096 to one
-constexpr int32_t SHORT[5] = {72, 420, 1024, 1024, 1024}, LONG[5] = {1600, 1300, 1024, 1024, 1024};  // how far apart the sides of an opening are that came apart last, and the other two, K2, 1024 to one
+constexpr int32_t SHORT[5] = {72, 420, 1024, 1024, 1024}, LONG[5] = {1600, 1300, 1024, 1024, 1024};  // how wide an opening is, and how long, K2, 1024 to one
 constexpr int32_t WHOLE = 76, FILL[5] = {0, 0, 0, 2000, 4096};  // and how much of the way they have gone to this far from the middle then, in LEDs, which is past the panel, 4096 to all of it
 constexpr int32_t GAIN[5] = {6200, 5000, 4096, 3600, 3000};  // and how much light goes through then
 constexpr int32_t KEEP[2][5] = {{1024, 920, 840, 770, 700}, {1024, 1024, 900, 580, 360}};  // how close the lines are then, for K1 and for K2, 1024 to one. They widen with the sheets, and the bow goes with them
@@ -65,14 +66,14 @@ constexpr int32_t PUSH[4] = {110000, 90000, 50000, 60000};  // how much of a wav
 constexpr int32_t LIT = 3000;  // and how far from its middle it is brightest, one way or the other, 4096 to its side
 constexpr int32_t FALL = 1300;  // how much darker it is as far from there as its side is from its middle, 4096 to black
 constexpr int32_t RUSH = 24;  // and no faster than this, 65536 to a wave, 1024 to a second, so that four hands at once do not make them race
-constexpr int32_t FRONTS = 3, RUN = 80, FRONT = 20, KICK = 1700;  // as many taps at once, how many LEDs a front goes in a second, how broad it is, and how much light it carries, 4096 to what is there
+constexpr int32_t FRONTS = 3, RUN = 100, GONE = 120, FRONT = 30, KICK = 900;  // as many taps at once, how many LEDs a front goes in a second and how far before it has left the panel, how broad it is, and how much light it carries, 4096 to what is there
 constexpr int32_t REACH = 512, SOFT = 256;  // how far in from a side the threads are kept, 64 to one of their breadth, and how far before an LED is too big to show them
 constexpr double BLUR = 3.0;  // the lamp is no point, so they are down to a third this far in
 constexpr int32_t INK[7][3] = {{0, 0, 0}, {22, 0, 44}, {66, 10, 120}, {60, 84, 200}, {90, 196, 230}, {196, 240, 240}, {244, 252, 255}};  // from no light to all of it
 
 float farK = 0.0f, wideK = 2.0f, linesK = 0.0f, bowK = 0.06f;  // where the Lab opens them
 
-struct Sheet { int32_t age, shut, x, y, w, h, vx, vy, fine, lean, sway, way, rate, lit, turn, spin; };  // how old, and how long since it began to close, where it is, from there to its sides, how fast it goes, its threads, its lean and how that changes, its way and how that changes, where it is brightest, and how it is turned and how fast it turns
+struct Sheet { int32_t age, shut, x, y, w, h, vx, vy, fine, lean, sway, way, rate, lit, turn, side; };  // how old, and how long since it began to close, where it is, across and along, from there to its sides, how fast it goes, its threads, its lean and how that changes, its way and how that changes, where it is brightest, how it is turned and to which side it bows
 struct Wave { int16_t re, im; };
 struct Turn { int32_t cs, sn, u, v, mid, bow, most; };  // which way it is turned, where its places begin, its middle, and how far it bows, to which side and at most
 struct Front { int32_t x, y, out, back, one, all; };
@@ -82,7 +83,7 @@ static Wave across_[N][ACROSS];
 static int16_t along_[N][ALONG], wave_[320];
 static int16_t cos_[REACH + 2], sin_[REACH + 2], soft_[SOFT + 1];
 static uint32_t ink_[1024];
-static int32_t k_[4], to_[4], left_[4], hits_[FRONTS], at_[FRONTS][2], on_, part_, wait_, next_, side_;
+static int32_t k_[4], to_[4], left_[4], hits_[FRONTS], at_[FRONTS][2], on_, part_, wait_, next_, side_, rock_[2];
 static uint32_t seed_;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -127,16 +128,15 @@ static void sheet(int32_t i) {  // a new one in the place of the old
   Sheet& g = g_[i];
   const int32_t odd = i & 1 ? 1 : -1;
   g.age = g.shut = 0;
-  g.x = ((side_ & 1 ? W - 1 - PLACE[i][0] : PLACE[i][0]) * LED + deal(STRAY[0] * LED) - (STRAY[0] * LED) / 2) * SLOW;
-  g.y = ((side_ & 2 ? H - 1 - PLACE[i][1] : PLACE[i][1]) * LED + deal(STRAY[1] * LED) - (STRAY[1] * LED) / 2) * SLOW;
+  g.x = ((side_ & (1 + (i & 1)) ? -PLACE[i][0] : PLACE[i][0]) * LED + deal(STRAY[0] * LED) - (STRAY[0] * LED) / 2) * SLOW;
+  g.y = ((side_ & (2 - (i & 1)) ? -PLACE[i][1] : PLACE[i][1]) * LED + deal(STRAY[1] * LED) - (STRAY[1] * LED) / 2) * SLOW;
   g.w = SIDE[i][0] * LED + deal(MORE[i][0] * LED), g.h = SIDE[i][1] * LED + deal(MORE[i][1] * LED);
   g.vx = deal(DRIFT[0] * 2) - DRIFT[0], g.vy = deal(DRIFT[1] * 2) - DRIFT[1];
   g.fine = FINE[0] + deal(FINE[1]);
   g.lean = (deal(2) * 2 - 1) * SLOW, g.lean *= LEAN[0] + deal(LEAN[1]), g.sway = deal(SWAY * 2) - SWAY;
   g.way = deal(65536) * SLOW, g.rate = odd * (RATE[0] + deal(RATE[1]));
   g.lit = deal(LIT * 2) - LIT;
-  g.turn = (odd * (TILT[0] + deal(TILT[1])) + (i & 1) * 16384) * SLOW;
-  g.spin = deal(2) * 2 - 1, g.spin *= SPIN[0] + deal(SPIN[1]);
+  g.turn = deal(TILT * 2) - TILT + (i & 1) * 16384, g.side = deal(2) * 2 - 1;
 }
 
 static void side(int16_t* o, int32_t n, int32_t start, int32_t c, int32_t from, int32_t r, int32_t fine, int32_t lean, int32_t ring, int32_t way, int32_t lit, int32_t gain) {  // the light of one sheet across it or along it. All of it is this across times this along
@@ -189,6 +189,7 @@ void setup() {
   for (int32_t h = 0; h < FRONTS; h++) hits_[h] = 0;
   seed_ = esp_random();
   side_ = deal(4);
+  for (int32_t i = 0; i < 2; i++) rock_[i] = deal(65536) * SLOW;
   for (int32_t i = 0; i < N; i++) sheet(i), g_[i].age = OPENS;
 }
 void update(float dt, const InputFrame& input) {
@@ -209,7 +210,10 @@ void update(float dt, const InputFrame& input) {
   }
   on_ = 1;
   push = clip(push, -RUSH * t, RUSH * t);
-  for (int32_t h = 0; h < FRONTS; h++) if (hits_[h] && (hits_[h] += t) * RUN > (H + FRONT) * 1024) hits_[h] = 0;
+  for (int32_t h = 0; h < FRONTS; h++) if (hits_[h] && (hits_[h] += t) * RUN > GONE * 1024) {  // what it did is there to stay
+    hits_[h] = 0;
+    for (int32_t i = 1; i < N; i += 2) g_[i].way = (g_[i].way + 32768 * SLOW) & 0x3ffffff;
+  }
   if (input.btnPressed[0]) {
     int32_t h = 0;
     while (h < FRONTS - 1 && hits_[h]) h++;
@@ -219,32 +223,33 @@ void update(float dt, const InputFrame& input) {
     }
   }
   if ((wait_ -= t) <= 0) {
-    if (!next_) side_ ^= 1 + deal(3);  // the other way round, upside down or both, and the four follow one by one
     g_[TURN[next_]].shut = 1, next_ = (next_ + 1) & 3, wait_ += NEXT[0] + deal(NEXT[1]);
   }
+  for (int32_t i = 0; i < 2; i++) rock_[i] = (rock_[i] + BEAT[i] * t) & 0x3ffffff;
   for (int32_t i = 0; i < N; i++) {
     Sheet& g = g_[i];
     g.age = least(OPENS, g.age + t);
     if (g.shut && (g.shut += t) > OPENS) sheet(i);
-    g.turn = (g.turn + g.spin * t) & 0x3ffffff, g.x += g.vx * t, g.y += g.vy * t, g.lean += g.sway * t;
+    g.x += g.vx * t, g.y += g.vy * t, g.lean += g.sway * t;
     g.way = (g.way + g.rate * t + (i & 1 ? push : -push) * SLOW) & 0x3ffffff;
   }
   const int32_t far = five(FAR, k_[0]), shift = five(SHIFT, k_[0]), narrow = five(SHORT, k_[1]), length = five(LONG, k_[1]), fill = five(FILL, k_[1]), keep = (five(KEEP[0], k_[0]) * five(KEEP[1], k_[1])) >> 10, lines = (five(LINES, k_[2]) * keep) >> 10, bow = (five(BOW, k_[3]) * keep) >> 10;
   const int32_t gain = (((five(SHINE, k_[0]) * five(GAIN, k_[1])) >> 12) * 2896) >> 12;  // times the root of a half
   for (int32_t i = 0; i < N; i++) {
     const Sheet& g = g_[i];
-    const int32_t a = most(0, g.age - g.shut) * 4096 / OPENS, open = (((a * a) >> 12) * (12288 - 2 * a)) >> 12, odd = g.spin > 0 ? 1 : -1;
+    const int32_t a = most(0, g.age - g.shut) * 4096 / OPENS, open = (((a * a) >> 12) * (12288 - 2 * a)) >> 12, odd = g.side, turn = g.turn + ((sine(rock_[i & 1] >> 10) * ROCK[i & 1]) >> 14);
     const int32_t x = g.x >> 10, y = g.y >> 10, fine = (g.fine * far) >> 10;
     int32_t w = (g.w * narrow) >> 10, h = (g.h * length) >> 10;
     w += ((WHOLE * LED - w) * fill) >> 12, h += ((WHOLE * LED - h) * fill) >> 12, w = (w * open) >> 12;
     // Across and along the way it is turned. A place on the panel is so far along the one and so far along the other, 16384 to an LED
-    const int32_t sn = sine(g.turn >> 10), cs = sine((g.turn >> 10) + 16384), s4 = sn >> 2, c4 = cs >> 2, v0 = least(0, -sn * (W - 1)) + least(0, cs * (H - 1));
-    const int32_t ex = x + (((W * LED / 2 - LED / 2 - x) * shift) >> 12), ey = y + (((H * LED / 2 - LED / 2 - y) * shift) >> 12), wide = mag(cs) * (W - 1) + mag(sn) * (H - 1), tall = mag(sn) * (W - 1) + mag(cs) * (H - 1), mid = ((ey * c4 - ex * s4) >> 12) * 64 - v0;
+    const int32_t sn = sine(turn), cs = sine(turn + 16384), v0 = least(0, -sn * (W - 1)) + least(0, cs * (H - 1));
+    const int32_t wide = mag(cs) * (W - 1) + mag(sn) * (H - 1), tall = mag(sn) * (W - 1) + mag(cs) * (H - 1), cx = ((W - 1) * cs + (H - 1) * sn) >> 7, cy = ((H - 1) * cs - (W - 1) * sn) >> 7;  // and the middle of the panel
+    const int32_t ex = cx + ((x * (4096 - shift)) >> 12), ey = cy + ((y * (4096 - shift)) >> 12), mid = ey * 64 - v0;
     const int32_t furthest = least(bent(most(mid, tall - mid), bow), (ACROSS - 4) * 4096 - wide);  // a place on the panel is moved aside so far and no further
     const int32_t u0 = least(0, cs * (W - 1)) + least(0, sn * (H - 1)) - (odd < 0 ? furthest : 0);
     turn_[i] = {cs, sn, u0, v0, mid, bow * odd, furthest};
-    side(&across_[i][0].re, ((wide + furthest) >> 12) + 1, u0 >> 6, (ex * c4 + ey * s4) >> 12, (x * c4 + y * s4) >> 12, w, fine, (lines * (g.lean >> 10)) >> 10, RING * odd, g.way >> 10, g.lit, gain);
-    side(along_[i], (tall >> 12) + 1, v0 >> 6, (ey * c4 - ex * s4) >> 12, 0, h, fine, 0, 0, 0, 0, 0);
+    side(&across_[i][0].re, ((wide + furthest) >> 12) + 1, u0 >> 6, ex, cx + x, w, fine, (lines * (g.lean >> 10)) >> 10, RING * odd, g.way >> 10, g.lit, gain);
+    side(along_[i], (tall >> 12) + 1, v0 >> 6, ey, 0, h, fine, 0, 0, 0, 0, 0);
   }
 }
 void draw() {
@@ -254,7 +259,7 @@ void draw() {
   for (int32_t h = 0; h < FRONTS; h++) {
     if (!hits_[h]) continue;
     const int32_t far = (hits_[h] * RUN) >> 6, near = most(0, far - FRONT * 16), out = (far * far) >> 8, back = (near * near) >> 8;  // from its front to its back, squared
-    fronts[many++] = {at_[h][0], at_[h][1], out, back, 1048576 / (out - back + 1), least(4096, far * 13)};
+    fronts[many++] = {at_[h][0], at_[h][1], out, back, 1048576 / (out - back + 1), least(4096, far * 18)};
   }
   for (int32_t y = 0; y < H; y++) {
     int32_t row[4][W];  // the light of this row, of the two that stand and of the two that lie
@@ -281,12 +286,16 @@ void draw() {
     }
     for (int32_t x = 0; x < W; x++) {
       int32_t p = row[0][x] >> 12, q = row[1][x] >> 12, r = row[2][x] >> 12, m = row[3][x] >> 12;
-      for (int32_t h = 0; h < many; h++) {  // while a front passes, the light of these two comes a whole wave later, and is where it was when it has gone
+      for (int32_t h = 0; h < many; h++) {  // where a front passes, the light of the two that lie comes half a wave later. So what was bright goes black and what was black goes bright
         const Front& s = fronts[h];
         const int32_t l = (x - s.x) * (x - s.x) + (y - s.y) * (y - s.y);
-        if (l >= s.out || l <= s.back) continue;
+        if (l >= s.out) continue;
+        if (l <= s.back) {
+          r = -r, m = -m;
+          continue;
+        }
         const int32_t z = ((((s.out - l) * s.one) >> 8) * s.all) >> 12, f = (((z * z) >> 12) * (12288 - 2 * z)) >> 12, more = 4096 + ((((f * (4096 - f)) >> 10) * KICK) >> 12);
-        const int32_t sn = sine(f * 16) >> 2, cs = sine(f * 16 + 16384) >> 2, k = clip(r, -30000, 30000), i = clip(m, -30000, 30000);
+        const int32_t sn = sine(f * 8) >> 2, cs = sine(f * 8 + 16384) >> 2, k = clip(r, -30000, 30000), i = clip(m, -30000, 30000);
         r = (((k * cs - i * sn) >> 12) * more) >> 12, m = (((k * sn + i * cs) >> 12) * more) >> 12;
         p = (clip(p, -60000, 60000) * more) >> 12, q = (clip(q, -60000, 60000) * more) >> 12;
       }
