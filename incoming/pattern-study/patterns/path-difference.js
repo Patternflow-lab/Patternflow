@@ -26,7 +26,7 @@
 // Buttons: K1 tap shakes the light. From the frame it is pressed a round front runs out from near the middle, and where it has passed the bright lines are black and the black ones bright. They stay so until the next tap
 //
 // Knob 1: Far. How far the light has come from the openings. It opens at the bottom, where the sheets have hard sides. On the way up the threads in them grow broad, the sides go, and the four run together into slow glowing pools
-// Knob 2: Wide. How wide the openings are. Down here they are slits, and there are four lines in the dark with a spark where they cross. It opens in the middle. Up here every sheet fills the panel and all four lie over one another everywhere
+// Knob 2: Wide. How wide the openings are. Down here they are slits, and there are four lines in the dark with a spark where they cross. It opens in the middle. Up here the sheets are broader than the panel is, and all four lie over one another
 // Knob 3: Lean. How far the sheets lean against one another. Down here they do not, and the whole of a crossing goes bright and black at once. It opens in the middle with two or three broad lines in each. On the way up they turn toward each other and the lines grow finer and more, until the sheets lie long and slanting on one another with thin lines all the way down
 // Knob 4: Bow. How far the light is bent on its way. It opens near the bottom, where the sheets are all but straight. On the way up they bow, each to its own side, and the lines in them bow along, until they sweep over the panel in great arcs
 //
@@ -36,7 +36,7 @@ const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mag = (v) => (v < 0 ? -v : v);
 const div = (a, b) => Math.trunc(a / b);
 const LOW = [0, 0, -1, 0], SPAN = [131072, 32768, 65536, 131072]; // where the four knobs start, and what takes each from there to 131072
-const GLIDE = 116; // the picture goes from one click of a knob to the next. It sets off in the frame the knob moves and gets there in this long, 1024 to a second, at one speed all the way, so a hand that goes on turning meets no steps
+const GLIDE = 136; // the picture goes from one click of a knob to the next. It sets off in the frame the knob moves and gets there in this long, 1024 to a second, at one speed all the way, so a hand that goes on turning meets no steps
 const OPENS = 3300, FIRST = [1700, 900, 1300, 500]; // how long a sheet takes to open, and to close, 1024 to a second, and how far each has come when it is switched on
 const NEXT = [5400, 2600]; // how long until the next one closes, and up to how much longer. They go in turn, so there are always three at least
 const TURN = [0, 2, 1, 3]; // in this order
@@ -60,16 +60,16 @@ const FAR = [1024, 2900, 4900, 6900, 9000]; // how many times broader the thread
 const SHIFT = [0, 1100, 1700, 2000, 2200]; // how far the sheets have gone toward the middle then, 4096 to all the way
 const SHINE = [4096, 4100, 4200, 4400, 4700]; // and how much more light there is, 4096 to one
 const SHORT = [72, 420, 1024, 1024, 1024], LONG = [1600, 1300, 1024, 1024, 1024]; // how wide an opening is, and how long, K2, 1024 to one
-const WHOLE = 76, FILL = [0, 0, 0, 2048, 4096]; // and how much of the way they have gone to this far from the middle then, in LEDs, which is past the panel, 4096 to all of it. Half of that is squared, so they set off at half the pace and gather it
+const WHOLE = [46, 76], FILL = [0, 0, 0, 2048, 4096]; // and how much of the way they have gone to this far from the middle then, across and along, in LEDs, 4096 to all of it. Along it is past the panel, and across it leaves some dark beside them. Half of that is squared, so they set off at half the pace and gather it
 const GAIN = [6200, 5000, 4096, 3600, 3000]; // and how much light goes through then
-const KEEP = [[1024, 920, 840, 770, 700], [1024, 1024, 900, 580, 360]]; // how close the lines are then, for K1 and for K2, 1024 to one. They widen with the sheets, and the bow goes with them
+const KEEP = [[1024, 920, 840, 770, 700], [1024, 1024, 900, 740, 560]]; // how close the lines are then, for K1 and for K2, 1024 to one. They widen with the sheets, and the bow goes with them
 const PUSH = [110000, 90000, 50000, 60000]; // how much of a wave each way gets longer while a knob is turned over its range. So every line sets off in the frame it is turned
 const LIT = 3000; // and how far from its middle it is brightest, one way or the other, 4096 to its side
 const FALL = 1300; // how much darker it is as far from there as its side is from its middle, 4096 to black
 const RUSH = 24; // and no faster than this, 65536 to a wave, 1024 to a second, so that four hands at once do not make them race
 const FRONTS = 4, RUN = 90, GONE = 136, FRONT = 46, KICK = 900; // as many taps at once, how many LEDs a front goes in a second and how far before it has left the panel, how broad it is, and how much light it carries, 4096 to what is there
 const REACH = 512, SOFT = 256; // how far in from a side the threads are kept, 64 to one of their breadth, and how far before an LED is too big to show them
-const BLUR = 1.5; // the lamp is no point, so they are down to a third this far in
+const BLUR = 96; // the lamp is no point, so they are down to a third this far in, 64 to one of their breadth
 const INK = [[0, 0, 0], [22, 0, 44], [66, 10, 120], [60, 84, 200], [90, 196, 230], [196, 240, 240], [244, 252, 255]]; // from no light to all of it
 
 export function setup(params) {
@@ -80,24 +80,22 @@ export function setup(params) {
     c: new Int16Array(REACH + 2), s: new Int16Array(REACH + 2), soft: new Int16Array(SOFT + 1), wave: new Int16Array(320), ink: new Uint32Array(1024),
     x: Array.from({ length: N }, () => new Int16Array(ACROSS * 2)), y: Array.from({ length: N }, () => new Int16Array(ALONG)), way: new Int32Array(N * 7), row: Array.from({ length: 4 }, () => new Int32Array(W)),
   };
-  for (let i = 0; i < REACH; i++) { // the light beside a straight edge, without the half of it that is there anyway
-    const u = i / 64, f = (1 + 0.926 * u) / (2 + 1.792 * u + 3.104 * u * u), g = 1 / (2 + 4.142 * u + 3.492 * u * u + 6.67 * u * u * u), a = sine(4 * i * i), b = sine(4 * i * i + 16384);
-    const k = fades((u * u) / (BLUR * BLUR));
-    s.c[i] = Math.floor((f * a - g * b) * k + 0.5), s.s[i] = Math.floor((-f * b - g * a) * k + 0.5);
+  for (let i = 0; i < REACH; i++) { // the light beside a straight edge, without the half of it that is there anyway. Two fractions in how far in it is, 65536 to one
+    const f = Math.floor(((4096000 + 59264 * i) * 65536) / (8192000 + 114688 * i + 3104 * i * i)), g = Math.floor((262144000 * 65536) / (524288000 + 16965632 * i + 223488 * i * i + 6670 * i * i * i));
+    const a = sine(4 * i * i), b = sine(4 * i * i + 16384), k = fades(div(2048 * i * i, BLUR * BLUR));
+    s.c[i] = ((((f * a - g * b) >> 15) * k) + 32768) >> 16, s.s[i] = ((((-f * b - g * a) >> 15) * k) + 32768) >> 16;
   }
-  for (let i = 0; i < SOFT; i++) {
-    const u = i / 64;
-    s.soft[i] = Math.floor(fades(u * u * 0.55) * 16384 + 0.5);
-  }
+  for (let i = 0; i < SOFT; i++) s.soft[i] = fades(div(11 * i * i, 40)) >> 1;
   for (let i = 0; i < 320; i++) s.wave[i] = sine(i * 256);
   for (let i = 0; i < 1024; i++) s.ink[i] = tone(i * 2);
   s.side = deal(s, 4);
   for (let i = 0; i < 2; i++) s.rock[i] = deal(s, 65536) * SLOW;
   for (let i = 0; i < N; i++) sheet(s, i), s.g[i][0] = FIRST[i];
 }
-function fades(x) { // e to the minus x, near enough
-  let v = max(0, 1 - x / 16);
-  return v *= v, v *= v, v *= v, v * v;
+function fades(x) { // e to the minus x, near enough. 2048 is one going in, and 32768 coming out
+  let v = max(0, 32768 - x);
+  for (let i = 0; i < 4; i++) v = (v * v) >> 15;
+  return v;
 }
 function deal(s, n) { // chance, from 0 to n - 1
   let h = Math.imul(s.seed ^ 5, 2654435761);
@@ -208,7 +206,7 @@ export function update(dt, input, params) {
     const g = s.g[i], a = div((g[0] - g[1] > 0 ? g[0] - g[1] : 0) * 4096, OPENS), open = (((a * a) >> 12) * (12288 - 2 * a)) >> 12, odd = g[15], turn = g[14] + (i & 1 ? -cross : cross) + ((((sine(s.rock[i & 1] >> 10) * ROCK[i & 1]) >> 14) * calm) >> 10);
     const x = g[2] >> 10, y = g[3] >> 10, fine = (g[8] * far) >> 10;
     let w = (g[4] * short) >> 10, h = (g[5] * long) >> 10;
-    w += ((WHOLE * LED - w) * fill) >> 12, h += ((WHOLE * LED - h) * fill) >> 12, w = (w * open) >> 12;
+    w += ((WHOLE[0] * LED - w) * fill) >> 12, h += ((WHOLE[1] * LED - h) * fill) >> 12, w = (w * open) >> 12;
     // Across and along the way it is turned. A place on the panel is so far along the one and so far along the other, 16384 to an LED
     const sn = sine(turn), cs = sine(turn + 16384), v0 = min(0, -sn * (W - 1)) + min(0, cs * (H - 1));
     const wide = mag(cs) * (W - 1) + mag(sn) * (H - 1), tall = mag(sn) * (W - 1) + mag(cs) * (H - 1), cx = ((W - 1) * cs + (H - 1) * sn) >> 7, cy = ((H - 1) * cs - (W - 1) * sn) >> 7; // and the middle of the panel
