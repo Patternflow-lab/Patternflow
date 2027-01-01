@@ -41,7 +41,7 @@ constexpr int32_t PULL = 1250, SPRING = 5, FORCE = 800, STIR = 131;  // the weig
 constexpr int32_t LEAN = 8600, WAVER = 4600, SLOW = 2900;  // which way the light hangs, how far that goes to either side, 65536 to a turn, and how slowly
 constexpr int32_t SLIDE = 900;  // how far the light goes up and down as the weight bounces, 4096 to all of it
 constexpr int32_t PX = 30, PY = 58, LONG = 124;  // the point it turns about, and how many LEDs there are from black to white
-constexpr int32_t LAG = 9200, FAN = 1300, APART = -480, SLIP = -400;  // how late a slice is for the one before, 256 to a beat, how much less it bends with K1 in the middle, 4096 to all, how far it is pushed from it with K1 up, 4096 to all from black to white, and how far K1 lets all of them down on the way to the middle
+constexpr int32_t LAG = 9200, FAN = 1300, APART = -480, SLIP = 1000;  // how late a slice is for the one before, 256 to a beat, how much less it bends with K1 in the middle, 4096 to all, how far it is pushed from it with K1 up, 4096 to all from black to white, and how far all of them are down with K1 down
 constexpr int32_t TWIST[2] = {13000, -18000}, ROLL = 27;  // how far a row 64 LEDs from that point is turned, with K4 down and with it up, 65536 to a turn, and how late the last row is for the first, 32 to as much of a beat as that, 256 to one
 constexpr int32_t WHOLE = -9500;  // how far the light turns as a whole with K4 up, 65536 to a turn
 constexpr int32_t SHOVE = 250, RISE = 600, FALL = 2200;  // how far taps push each part from the one before, 4096 to all from black to white, and how long it takes to and how soon that goes, 1024 to a second
