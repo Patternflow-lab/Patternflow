@@ -25,10 +25,10 @@
 // ===============================
 // @matrix 64x128
 // @knobs Late=-1..1, Size=0..4, Fold=0..1, Turn=0..1
-// Buttons: K3 tap is a blow by hand. From the frame it is pressed the open joints are thrown wider for a moment, and a broad band of light grows out of the middle block and runs up and down from there and out over the ends. One soon after it is much weaker
+// Buttons: K3 tap is a blow by hand. From the frame it is pressed the open joints are thrown wider for a moment, and a glow grows out of the middle block and runs up and down from there and out over the ends. It makes what it passes brighter, blue to ice and red to amber. One soon after it is much weaker
 //
 // Knob 1: Late. How much later one side hears of a blow than the other. At the bottom the whole width hears it at once, and the panel is straight bands with a slight slope. It opens in the middle, where the fronts slant and bend. On the way up they get steeper, and the place that hears first moves in from the left edge, until the fronts stand up as peaks
-// Knob 2: Size. How big the blocks are. Down here all fifteen are small and lie close, they climb to the right, and the light fills the panel with splinters. It opens in the middle, where they slope down to the right. Up here one block and its two joints fill the panel, and a facet is as wide as a hand
+// Knob 2: Size. How big the blocks are. Down here all fifteen are small and lie close, they climb to the right, and the light lies along them in long thin bands. It opens in the middle, where they slope down to the right. Up here one block and its two joints fill the panel, and a facet is as wide as a hand
 // Knob 3: Fold. It opens at the bottom, where the panel is flat and the fronts run from edge to edge in one bend. On the way up it is folded along an upright crease near the middle, which goes down while both edges come up, until at halfway every joint and every front is one deep V. From there on its right arm breaks as well, and at the top the panel is folded three times and everything in it zigzags
 // Knob 4: Turn. How far the stack is laid over. It opens near the bottom, where the blocks lie on one another. Every click turns all of it two degrees more and lets it slide a little along itself, and at the top they stand side by side, the light runs across the panel and the fronts hang down it
 //
@@ -52,11 +52,11 @@ const WAIT = [2, 4], LONG = [3, 2]; // how many steps from one blow to the next,
 const LATE = [0, 720, 1800, 2300, 2500], LATEST = 4600; // how much later the far edge hears of it, for K1 at the bottom, a quarter of the way up and so on, 256 to a step, and no later than this
 const FIRST = [0, 0, 0, 7000, 11776]; // how far from the left edge it is heard first, 256 to an LED
 const TILT = [-280, 190, 410, 720, 960]; // and how far the whole stack leans, 1024 to an LED down for an LED across
-const SIZE = [760, 960, 1300, 1900, 2600], ROOM = [70, 150, 256, 300, 340], CLIMB = [-1000, -480, 0, 200, 400]; // how big the blocks are, K2, 1024 to one, how wide the open joints between them, 256 to one, and how much more the stack leans. Small blocks lie close and climb the other way
-const EDGE = [0, 56, 104, 128], FOLD = [[0, -3584, -6656, -4096, -2048], [0, 5120, 9216, 11520, 13824], [0, -768, -1024, -2048, -3072], [0, -3584, -6656, -1536, 4608]]; // the panel is folded at these places with K3, and this is how far each of them goes down the stack, 256 to an LED, for five places of the knob, with straight slopes between. Halfway it is one crease, and from there on the right arm breaks as well
+const SIZE = [760, 960, 1300, 1900, 2600], ROOM = [70, 150, 256, 300, 340], CLIMB = [-1000, -480, 0, 200, 400], HEAR = [440, 750, 1024, 700, 512]; // how big the blocks are, K2, 1024 to one, how wide the open joints between them, 256 to one, how much more the stack leans, and how much of Late they hear, 1024 to all of it. Small blocks lie close, climb the other way and hear nearly at once, so that the light lies along them in long bands
+const EDGE = [0, 56, 104, 128], FOLD = [[0, -3584, -6144, -3584, -1024], [0, 5120, 8192, 9984, 11776], [0, -768, -1024, -2048, -3072], [0, -3584, -6144, -1280, 4096]]; // the panel is folded at these places with K3, and this is how far each of them goes down the stack, 256 to an LED, for five places of the knob, with straight slopes between. Halfway it is one crease, and from there on the right arm breaks as well
 const UPRIGHT = 7864; // where K4 opens. The stack stands upright there, and at the top it lies on its side
 const KNOCK = 60000, KICK = 160, LOAD = 40, DRAG = 8; // a tap throws the joints that are open wider, so hard for so long, 1024 to a second, and the load pushes them shut
-const TAPS = 3, RUN = 32, BAND = 5120, GONE = 1000; // as many taps at once, how far the light of one goes in a 1024th of a second, 256 to an LED, how broad it gets, and when it is out
+const TAPS = 3, RUN = 32, BAND = 6400, GONE = 1000; // as many taps at once, how far the light of one goes in a 1024th of a second, 256 to an LED, how broad it gets, and when it is out
 const HOT = [[0, 10, 18, 30], [410, 6, 44, 70], [1400, 20, 104, 130], [2400, 96, 196, 196], [3800, 222, 246, 226], [5200, 255, 255, 250], [6000, 255, 255, 255]]; // how hard it is squeezed, and its ink
 const COLD = [[0, 10, 18, 30], [700, 80, 14, 8], [2200, 232, 66, 10], [4000, 255, 140, 40], [6000, 255, 220, 160]]; // and how hard it is pulled
 
@@ -139,7 +139,7 @@ export function update(dt, input, params) {
   }
   s.time += t * PACE;
   while (s.time >= 4096) s.time -= 4096, step(s);
-  const size = five(SIZE, s.k[1]), late = min(LATEST, div(five(LATE, s.k[0]) * 1300, size)), first = five(FIRST, s.k[0]); // smaller blocks hear later in steps, so that a front slants as much in them as in big ones
+  const size = five(SIZE, s.k[1]), late = min(LATEST, (five(LATE, s.k[0]) * five(HEAR, s.k[1])) >> 10), first = five(FIRST, s.k[0]);
   const tilt = five(TILT, s.k[0]) + five(CLIMB, s.k[1]), now = (s.now - 1) * 256 + (s.time >> 4);
   const turn = ((s.k[3] - UPRIGHT) * 17) >> 7, lift = FOLD.map((v) => five(v, s.k[2])), room = five(ROOM, s.k[1]), wider = 1024 + s.jolt;
   s.sn = sine(turn), s.cs = sine(turn + 16384);
@@ -179,12 +179,14 @@ export function draw(display, params) {
         const T = now - s.late[i], u = (T & 255) - beside, h = high[b], z = clip(((v0 - top) * over[b]) >> 16, 0, BAR[b][0] * 256 - 1), m = PLACE[b] + (z >> 8), f = z & 255; // which piece of it, and how far down that
         const A = ((T >> 8) & 31) * M + m, B = (((T >> 8) + 1) & 31) * M + m, p = down[B], q = up[B];
         let v = p + q + (((down[A] - p) * clip((((f - u) * h) >> 8) + 128, 0, 256)) >> 8) + (((up[A] - q) * clip((((256 - f - u) * h) >> 8) + 128, 0, 256)) >> 8); // in front of a front is what was there the step before
+        let more = 256;
         for (let j = 0; j < TAPS; j++) {
           const g = s.hits[j] - (s.late[i] >> 4);
           if (g <= 0 || g >= GONE) continue;
           const d = g * RUN - abs(v0 - s.from[i] - mid);
-          v += (((s.much[j] * (GONE - g) * 9) >> 14) * clip(min(d, BAND - d), 0, 256)) >> 8; // it grows out of a line there, and opens when it is as broad as it gets
+          more += (((s.much[j] * (GONE - g)) >> 12) * clip(min(d, BAND - d) >> 3, 0, 256)) >> 8; // the light of a tap is no light of its own. It makes what it passes so much brighter, and red turns amber. It grows out of a line there, and opens when it is as broad as it gets
         }
+        v = (v * more) >> 8;
         const o = ink[clip((v >> 4) + 512, 0, 1023)];
         R += (o & 255) * c, V += ((o >> 8) & 255) * c, L += (o >> 16) * c;
       }
