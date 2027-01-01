@@ -6,7 +6,7 @@
 //          where they meet they do not stop: each goes on between the teeth of
 //          the other. They draw each other while they fill with charge, and
 //          their own stiffness holds them off. Past a point it cannot. In one
-//          place the edges leap across the dark, lock, and burn white. That
+//          place the edges leap across the dark and lock, burning white. That
 //          runs up and down the seam from there, two bright ends going apart,
 //          and behind them it has used up what it had. The light goes down to
 //          almost nothing, the two let go, and the dark between them opens

@@ -12,7 +12,7 @@
 //
 // Cost. Two sides of 128 rows, moved 256 times a second, so four or five times
 // a frame, with one division to a row. Then one look for every LED, and a tooth
-// that does not reach an LED costs it a subtraction. Everything is static, 9 KB.
+// that does not reach an LED costs it a subtraction. Everything is static, 9.8 KB.
 
 #pragma once
 #include <Arduino.h>
