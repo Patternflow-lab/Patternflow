@@ -41,15 +41,16 @@ constexpr int32_t ONE = 256;  // a grain, from its head to its foot
 constexpr int32_t PULL = 6720, FAST = 4352;  // how hard they are pulled and how fast they fall at most, 64 to an LED a second
 constexpr int32_t SLAB[3] = {26, 6, 5}, LETS = 60;  // how many grains come off at once, by how many that goes up and down and how slowly, and how long it is from one slab to the next for every grain in it, 1024 to a second
 constexpr int32_t SWEEP = 1024;  // how much later the next lane lets go, 65536 to the time between two slabs
-constexpr int32_t SHOCK = 6;  // how long the heat takes to go from one grain of a slab to the next when it lands, 512 to a second
+constexpr int32_t SHOCK = 6;  // how long the heat takes to go from one grain of a slab to the next when it lands, 512 to a second. Each waits up to an eighth of a second more by itself
 constexpr int32_t HOLDS = 4, WIDE[2] = {26, 6}, LASTS[2] = {2600, 1600}, REST[2] = {2400, 1500}, TILT[2] = {-240, 160};  // the holds nobody sees: how many at most, half of how many lanes each takes, how long one lasts, how long it is to the next, and how far it goes down from one lane to the next, 256 to an LED
 constexpr int32_t MANY[3] = {18, 54, 108};  // how many grains a lane has with K4 down, in the middle and up
-constexpr int32_t APART = 22, SLIDE = 26;  // how far a lane slides along itself with K2 down, in LEDs, and how far all of them do
+constexpr int32_t AGE = 48;  // when many are to come at once, how much older each is than the next, 1024 to a second
+constexpr int32_t APART = 22, SLIDE = 12;  // how far a lane slides along itself with K2 down, in LEDs, and how far all of them do
 constexpr int32_t TRAIL[3] = {0, 70, 900};  // how long the veil is that a falling grain draws after it with K1 down, in the middle and up, as the time it would take to fall that far, 1024 to a second
 constexpr int32_t STAYS[3] = {112, 672, 2688};  // how long what has landed stays hot with K1 down, in the middle and up, as the time it takes to lose a fortieth of its heat, 16384 to a second
 constexpr int32_t SPLIT = 5;  // how often a lane slides with the one before it, in eighths
-constexpr int32_t PUSH[2] = {12, -12};  // how far all of it goes along the lanes while K1 and K4 go from the middle to an end, in LEDs
-constexpr int32_t LEAN[2] = {9000, -8400}, OVER = 4000, BEND = 36, STIFF = 230;  // how far the lanes lean with K3 down and up, how much further K1 takes them, and how they bend, 16384 to an LED for every one further down, and how much less of that K3 does with K2 down, 256 to all
+constexpr int32_t PUSH[2] = {12, -5};  // how far all of it goes along the lanes while K1 and K4 go from the middle to an end, in LEDs
+constexpr int32_t LEAN[2] = {9000, -8400}, OVER = 4000, STAND = -6000, BEND = 36, STIFF = 230;  // how far the lanes lean with K3 down and up, how much further K1 takes them and how far K2 down stands them up, and how they bend, 16384 to an LED for every one further down, and how much less of that K3 does with K2 down, 256 to all
 constexpr int32_t CLOSE = 36000, EYE[2] = {28, 70};  // how much of the panel K3 leaves when it is up, 65536 to all, and the place it goes to
 constexpr int32_t OWN[2] = {226, 56};  // no two of them cool alike: how fast the slowest does, and how much faster the fastest, 256 to that
 constexpr int32_t KNOCK[3] = {1, 160, 72};  // how wide the ring is when the knob is hit, how fast it goes and where it ends, in LEDs
@@ -66,8 +67,8 @@ static Grains* keep_ = nullptr;
 static Hold hold_[HOLDS];
 static uint8_t b_[W * H];
 static uint32_t ink_[256], seed_;
-static int32_t n_[W], own_[W], off_[W], ease_[256];  // of every lane how many there are in it
-static int32_t k_[4], on_, part_, next_, clock_, beat_, cold_, ring_, rx_, ry_;
+static int32_t n_[W], fed_[W], own_[W], off_[W], ease_[256];  // of every lane how many there are in it, and where the last one came or went
+static int32_t k_[4], to_, on_, part_, next_, clock_, beat_, cold_, ring_, rx_, ry_, mx_, my_;
 
 static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
 static inline int32_t most(int32_t a, int32_t b) { return a > b ? a : b; }
@@ -96,25 +97,33 @@ static uint32_t tone(int32_t i, int32_t cold) {  // the lower half is what falls
 
 template <typename V> static inline void shift(V* v, int32_t to, int32_t from, int32_t end) { memmove(v + to, v + from, (end - from) * sizeof(V)); }
 
-static void load(Grains& s, int32_t x, int32_t want) {  // grains come to the head that has the most room above it, or go from there
-  const int32_t o = x * N;
+static void load(Grains& s, int32_t x, int32_t want, int32_t goal) {  // grains come to a head with room above it, or go from there, and it is the one nearest to where the lane before has just done so
+  const int32_t o = x * N, near = fed_[(x + W - 1) & (W - 1)];
   for (int32_t tries = 0; n_[x] != want && tries < 12; tries++) {
     const int32_t n = n_[x];
-    int32_t b = 0, best = 0;
+    int32_t b = 0, best = -ALL;
     for (int32_t i = 0; i < n; i++) {
-      const int32_t room = (n > 1 ? (s.y[o + i] - s.y[o + (i ? i - 1 : n - 1)]) & (ALL - 1) : ALL) + (s.a[o + i] < 0 ? 0 : ALL);  // rather something that lies
-      if (room > best && (room & (ALL - 1)) > 2 * ONE) best = room, b = i;
+      const int32_t room = n > 1 ? (s.y[o + i] - s.y[o + (i ? i - 1 : n - 1)]) & (ALL - 1) : ALL;
+      if (room <= 2 * ONE) continue;
+      const int32_t good = 2 * least(room, 24 * ONE) + (s.a[o + i] < 0 ? 0 : ALL) - mag(((s.y[o + i] - near + ALL / 2) & (ALL - 1)) - ALL / 2);  // rather something that lies
+      if (good > best) best = good, b = i;
     }
-    if (!best) return;
+    if (best == -ALL) return;
     const int32_t i = o + b;
+    fed_[x] = s.y[i];
     if (n < want) {
       shift(s.y, i + 1, i, o + n), shift(s.a, i + 1, i, o + n), shift(s.q, i + 1, i, o + n), shift(s.g, i + 1, i, o + n);
-      s.y[i] = (int16_t)((s.y[i + 1] - ONE) & (ALL - 1)), s.a[i] = (int16_t)least(0, s.a[i + 1]), s.q[i] = s.a[i] < 0 ? 1 : 0, s.g[i] = (uint8_t)deal(256), n_[x]++;
+      s.y[i] = (int16_t)((s.y[i + 1] - ONE) & (ALL - 1)), s.a[i] = (int16_t)(s.a[i + 1] < 0 ? s.a[i + 1] : most(0, goal - n - 1) * AGE), s.q[i] = s.a[i] < 0 ? 1 : 0, s.g[i] = (uint8_t)deal(256), n_[x]++;
     } else {
       shift(s.y, i, i + 1, o + n), shift(s.a, i, i + 1, o + n), shift(s.q, i, i + 1, o + n), shift(s.g, i, i + 1, o + n);
       n_[x]--;
     }
   }
+}
+
+static int32_t heaped(int32_t k4) {  // how many grains K4 wants in a lane, 64 to one
+  const int32_t few = k4 >> 4;
+  return k4 < 65536 ? MANY[0] * 64 + (((MANY[1] - MANY[0]) * ((few * (6144 - (few >> 1))) >> 12)) >> 6) : MANY[1] * 64 + (((MANY[2] - MANY[1]) * ((k4 - 65536) >> 4)) >> 6);
 }
 
 static void step(Grains& s, int32_t t) {
@@ -127,11 +136,11 @@ static void step(Grains& s, int32_t t) {
     next_ = REST[0] + deal(REST[1]);
     h.x = deal(W), h.y = deal(ALL), h.wide = WIDE[0] + deal(WIDE[1] + 1), h.lean = TILT[0] + deal(TILT[1]), h.left = LASTS[0] + deal(LASTS[1]);
   }
-  const int32_t k4 = k_[3], few = k4 >> 4, many = k4 < 65536 ? MANY[0] * 64 + (((MANY[1] - MANY[0]) * ((few * (6144 - (few >> 1))) >> 12)) >> 6) : MANY[1] * 64 + (((MANY[2] - MANY[1]) * ((k4 - 65536) >> 4)) >> 6);
+  const int32_t many = heaped(k_[3]), goal = heaped(to_);
   const int32_t was = ring_, now = was ? was + KNOCK[1] * 16 * t / 64 : 0;  // 256 to an LED
   for (int32_t x = 0; x < W; x++) {
     const int32_t want = (many + ((x * 37) & 63)) >> 6, o = x * N;
-    if (n_[x] != want) load(s, x, want);
+    if (n_[x] != want) load(s, x, want, (goal + ((x * 37) & 63)) >> 6);
     const int32_t n = n_[x];
     const bool lets = ((beat_ + x * SWEEP) & 65535) < beat;
     int32_t at[HOLDS], holds = 0;
@@ -177,7 +186,7 @@ static void step(Grains& s, int32_t t) {
           if (to <= d) d = to, stop = true;
         }
         s.y[e] = (int16_t)((y + d) & (ALL - 1));
-        if (stop) s.a[e] = 0, s.q[e] = (uint8_t)least(255, most(0, slab - s.q[e]) * SHOCK);
+        if (stop) s.a[e] = 0, s.q[e] = (uint8_t)least(255, most(0, slab - s.q[e]) * SHOCK + (s.g[e] >> 2));
         else s.a[e] = (int16_t)-most(1, v);
       }
     }
@@ -185,29 +194,44 @@ static void step(Grains& s, int32_t t) {
   ring_ = now > KNOCK[2] * 256 ? 0 : now;
 }
 
-void setup() {
-  if (!keep_) keep_ = (Grains*)PFMem::alloc(sizeof(Grains));
-  if (!keep_) return;
-  Grains& s = *keep_;
-  seed_ = esp_random();
-  on_ = part_ = next_ = clock_ = beat_ = ring_ = rx_ = ry_ = 0, cold_ = 256;
-  k_[0] = 65536, k_[1] = 131072, k_[2] = 0, k_[3] = 69468;
-  memset(hold_, 0, sizeof(hold_)), memset(s.q, 0, sizeof(s.q));
-  for (int32_t i = 0, e = 4096 << 8; i < 256; i++) ease_[i] = e >> 8, e -= e * 3 / 128;
-  for (int32_t i = 0; i < 256; i++) ink_[i] = tone(i, 256);
-  for (int32_t x = 0; x < W; x++) own_[x] = x && deal(8) < SPLIT ? own_[x - 1] : deal(2 * APART + 1) - APART;
+static void begin(Grains& s) {  // three masses, and then it runs for a while before anyone looks
+  const int32_t many = heaped(k_[3]);
   int32_t at[3], lean[3];
   at[0] = deal(ALL);
   for (int32_t m = 0; m < 3; m++) lean[m] = TILT[0] + deal(TILT[1]);
   at[1] = at[0] + 9000 + deal(4000), at[2] = at[1] + 9000 + deal(4000);
-  for (int32_t x = 0; x < W; x++) {  // three masses, and then it runs for a while before anyone looks
-    const int32_t n = n_[x] = MANY[1];
+  for (int32_t x = 0; x < W; x++) {
+    const int32_t n = n_[x] = (many + ((x * 37) & 63)) >> 6;
     for (int32_t i = 0; i < n; i++) {
       const int32_t m = i * 3 / n, up = (m + 1) * n / 3 - 1 - i, o = x * N + i;
       s.y[o] = (int16_t)((at[m] + (x - 32) * lean[m] - up * ONE) & (ALL - 1)), s.a[o] = (int16_t)deal(2000), s.g[o] = (uint8_t)deal(256);
     }
   }
   for (int32_t i = 0; i < 160; i++) step(s, 48);
+}
+
+static void knock(const Grains& s) {  // from a grain near the middle of the panel
+  rx_ = (mx_ + deal(24) + W - 12) & (W - 1);
+  const int32_t to = my_ + deal(40 * ONE) - 20 * ONE;
+  int32_t best = ALL;
+  for (int32_t i = rx_ * N; i < rx_ * N + n_[rx_]; i++) {
+    const int32_t d = mag(((s.y[i] - to + ALL / 2) & (ALL - 1)) - ALL / 2);
+    if (d < best) best = d, ry_ = s.y[i];
+  }
+  ring_ = KNOCK[0] * 256;
+}
+
+void setup() {
+  if (!keep_) keep_ = (Grains*)PFMem::alloc(sizeof(Grains));
+  if (!keep_) return;
+  Grains& s = *keep_;
+  seed_ = esp_random();
+  to_ = on_ = part_ = next_ = clock_ = beat_ = ring_ = rx_ = ry_ = mx_ = my_ = 0, cold_ = 256;
+  k_[0] = 65536, k_[1] = 131072, k_[2] = 0, k_[3] = 69468;
+  memset(hold_, 0, sizeof(hold_)), memset(n_, 0, sizeof(n_)), memset(fed_, 0, sizeof(fed_)), memset(s.q, 0, sizeof(s.q));
+  for (int32_t i = 0, e = 4096 << 8; i < 256; i++) ease_[i] = e >> 8, e -= e * 3 / 128;
+  for (int32_t i = 0; i < 256; i++) ink_[i] = tone(i, 256);
+  for (int32_t x = 0; x < W; x++) own_[x] = x && deal(8) < SPLIT ? own_[x - 1] : deal(2 * APART + 1) - APART;
 }
 
 void update(float dt, const InputFrame& input) {
@@ -219,14 +243,16 @@ void update(float dt, const InputFrame& input) {
   for (int32_t i = 0; i < 4; i++) {
     PFParams::apply(input, i, knob[i], LOW_[i], TOP_[i], (TOP_[i] - LOW_[i]) / 48.0f);
     const int32_t to = PFMath::ifloor(((*knob[i] < LOW_[i] ? LOW_[i] : *knob[i] > TOP_[i] ? TOP_[i] : *knob[i]) - LOW_[i]) * 65536.0f + 0.5f), d = to - k_[i];
+    if (i == 3) to_ = to;
     if (d) k_[i] = !on_ || mag(d) < 128 ? to : k_[i] + d * t / (t + GLIDE);
   }
-  if (input.btnPressed[2]) ring_ = KNOCK[0] * 256, rx_ = deal(W), ry_ = keep_->y[rx_ * N + deal(n_[rx_])];  // it starts on a grain
+  if (!on_) begin(*keep_);
+  on_ = 1;
+  if (input.btnPressed[2]) knock(*keep_);
   for (int32_t n = (t + 19) / 20, left = t; n > 0; n--) {
     const int32_t d = left / n;
     left -= d, step(*keep_, d);
   }
-  on_ = 1;
 }
 
 static void fill(const Grains& s) {  // every lane as it stands, before it is slid and leant
@@ -256,7 +282,7 @@ void draw() {
   if (keep_) {
     fill(*keep_);
     const int32_t k2 = (131072 - k_[1]) >> 5, k3 = k_[2] >> 4, loose = (k2 * (1434 + ((k2 * 2662) >> 12))) >> 12, close = 65536 - (((65536 - CLOSE) * k3) >> 12);
-    const int32_t lean = LEAN[0] + (((LEAN[1] - LEAN[0]) * ((k3 * (4096 - ((loose * STIFF) >> 8))) >> 12)) >> 12) + (((k_[0] - 65536) * OVER) >> 16);
+    const int32_t lean = LEAN[0] + (((LEAN[1] - LEAN[0]) * ((k3 * (4096 - ((loose * STIFF) >> 8))) >> 12)) >> 12) + (((k_[0] - 65536) * OVER) >> 16) + ((k2 * STAND) >> 12);
     const int32_t push = ((k_[0] - 65536) * PUSH[0] + (k_[3] - 65536) * PUSH[1]) >> 8;
     int32_t across[W];
     for (int32_t x = 0; x < W; x++) across[x] = (((2 * (x - EYE[0]) + 1) * close) >> 9) + EYE[0] * 256, off_[x] = ((own_[x] * loose + SLIDE * k2) >> 4) + push + mag(x - 32) * 7 - 112;  // the lanes do not all go on to the next LED at once
@@ -264,7 +290,9 @@ void draw() {
       const int32_t far = ((2 * (y - EYE[1]) + 1) * close) >> 9, at = far + EYE[1] * 256, bow = (at >> 4) - 640, lies = (lean * far + BEND * bow * bow) >> 14;  // 256 to an LED
       for (int32_t x = 0; x < W; x++) {
         const int32_t l = ((across[x] - lies) >> 8) & (W - 1);
-        const uint32_t v = ink_[b_[l * H + (((at + off_[l]) >> 8) & (H - 1))]];
+        const int32_t r = at + off_[l];
+        const uint32_t v = ink_[b_[l * H + ((r >> 8) & (H - 1))]];
+        if (x == 32 && y == 64) mx_ = l, my_ = r & (ALL - 1);
         PFCanvas::setPixel(x, y, (uint8_t)v, (uint8_t)(v >> 8), (uint8_t)(v >> 16));
       }
     }
