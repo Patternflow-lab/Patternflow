@@ -133,10 +133,10 @@ export function update(dt, input, params) {
   if (input && input.btnPressed && input.btnPressed[1]) s.far += (4096 - s.far) >> 1;
   s.far -= div(s.far * t + (s.far ? FALL : 0), t + FALL);
   s.held = min(s.far, s.held + div(4096 * t, RISE));
-  const k1 = (s.k[0] - 65536) >> 4, k2 = s.k[1] >> 5, k3 = s.k[2] >> 4, k = s.k[3] >> 4, k4 = k + ((((k * (4096 - k)) >> 12) * (2048 - k)) >> 12), sq = (k2 * k2) >> 12, up = 4096 - k3, fan = min(4096, k1 + 4096), less = max(0, 4096 - k3 * 8); // 4096 to all
+  const k1 = (s.k[0] - 65536) >> 4, k2 = s.k[1] >> 5, k3 = s.k[2] >> 4, k = s.k[3] >> 4, k4 = k + ((((k * (4096 - k)) >> 12) * (2048 - k)) >> 12), sq = (k2 * k2) >> 12, up = 4096 - k3, fan = min(4096, k1 + 4096), less = max(0, 4096 - k3 * 2); // 4096 to all
   s.lag = (LAG * ((fan * (2867 + ((fan * 1229) >> 12))) >> 12)) >> 12, s.shove = (SHOVE * s.held + APART * max(0, k1)) >> 12, s.fan = (FAN * ((fan * fan) >> 12)) >> 12, s.whole = (WHOLE * k4) >> 12, s.slip = (SLIP[0] * min(0, k1) + SLIP[1] * max(0, k1)) >> 12;
   s.twist = TWIST[0] + (((TWIST[1] - TWIST[0]) * k4) >> 12), s.roll = (mag(s.twist) * ROLL) >> 5;
-  s.over = 4096 + ((SPILL * ((k3 * (5734 - ((k3 * 1638) >> 12))) >> 12)) >> 12), s.brim = (((less * less) >> 12) * BRIM) >> 12, s.falls = FALLS[1] + ((((up * up) >> 12) * (FALLS[0] - FALLS[1])) >> 12);
+  s.over = 4096 + ((SPILL * k3) >> 12), s.brim = (less * BRIM) >> 12, s.falls = FALLS[1] + ((((up * up) >> 12) * (FALLS[0] - FALLS[1])) >> 12);
   const is = k3 * 8192 + k2;
   if (is !== s.was) s.was = is, cut(s, 256 + (((k2 + ((sq * sq) >> 12)) * 5) >> 5)); // the faster the finer the pieces are
   s.left += us * 64;

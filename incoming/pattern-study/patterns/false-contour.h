@@ -145,10 +145,10 @@ void update(float dt, const InputFrame& input) {
   far_ -= (far_ * t + (far_ ? FALL : 0)) / (t + FALL);
   held_ = least(far_, held_ + 4096 * t / RISE);
   const int32_t k1 = (k_[0] - 65536) >> 4, k2 = k_[1] >> 5, k3 = k_[2] >> 4, k = k_[3] >> 4, k4 = k + ((((k * (4096 - k)) >> 12) * (2048 - k)) >> 12);  // 4096 to all
-  const int32_t sq = (k2 * k2) >> 12, up = 4096 - k3, fan = least(4096, k1 + 4096), less = most(0, 4096 - k3 * 8);
+  const int32_t sq = (k2 * k2) >> 12, up = 4096 - k3, fan = least(4096, k1 + 4096), less = most(0, 4096 - k3 * 2);
   lag_ = (LAG * ((fan * (2867 + ((fan * 1229) >> 12))) >> 12)) >> 12, shove_ = (SHOVE * held_ + APART * most(0, k1)) >> 12, fan_ = (FAN * ((fan * fan) >> 12)) >> 12, whole_ = (WHOLE * k4) >> 12, slip_ = (SLIP[0] * least(0, k1) + SLIP[1] * most(0, k1)) >> 12;
   twist_ = TWIST[0] + (((TWIST[1] - TWIST[0]) * k4) >> 12), roll_ = (mag(twist_) * ROLL) >> 5;
-  over_ = 4096 + ((SPILL * ((k3 * (5734 - ((k3 * 1638) >> 12))) >> 12)) >> 12), brim_ = (((less * less) >> 12) * BRIM) >> 12, falls_ = FALLS[1] + ((((up * up) >> 12) * (FALLS[0] - FALLS[1])) >> 12);
+  over_ = 4096 + ((SPILL * k3) >> 12), brim_ = (less * BRIM) >> 12, falls_ = FALLS[1] + ((((up * up) >> 12) * (FALLS[0] - FALLS[1])) >> 12);
   const int32_t is = k3 * 8192 + k2;
   if (is != was_) was_ = is, cut(256 + (((k2 + ((sq * sq) >> 12)) * 5) >> 5));  // the faster the finer the pieces are
   left_ += us * 64;
