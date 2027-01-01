@@ -40,13 +40,14 @@ const LOW = [-1, 0, 0, 0.06], SPAN = [65536 / 3, 16384, 65536, 69719]; // where 
 const GLIDE = 136; // the picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves
 const ROCK = 1233618, SWING = 155345, TURN = 59919, WALK = 73430, CLIMB = 86784; // what goes by in a 1024th of a second, 2^32 to a round: a ring rocks once in 3.4 seconds, the way it goes round comes back in 27, the lamps go round in 70, and the middles wander in 57 and 48
 const LATE = 169623, LATER = 21360; // how late the rim is at the end of K1, 65536 to a round of the rocking and of the swing
+const KEEP = 8192; // how much of that stays at the bottom of K1 when K3 has drawn the scratches straight. Without it every LED would light at once
 const RINGS = 1024; // the rings of the plate, four to an LED
 const ACROSS = 35, DOWN = 67;
 const MIDDLE = [[9, 22], [56, 66], [6, 110]], ONE = [40, 56]; // where the plate is ground round, and where K4 takes the three
 
-const ROCKS = 6554, AWAY = 1311, APART = 3277; // how far a ring rocks, how far off the lamps stand, and how far each is from the line between them, 16384 to one
-const LEAN = [16290, 13721]; // the way the scratches lie when K3 has opened them, 16384 to one. It is 1.3 of them long
-const HITS = 12, HIT = 3940, FRONT = 2913, OVER = 512, GLOW = 1024, CALM = 700; // a tap: how many at once, how long one lasts, how long it takes from ring to ring, 1024 of them to a tick, how long a ring takes to turn over and how long it glows, 1024 to a second
+const ROCKS = 6554, AWAY = 1311, ASIDE = 1800, APART = 3277; // how far a ring rocks, how far off the lamps stand, and how far each is from the line between them, 16384 to one
+const LEAN = [10278, 8652]; // the way the scratches lie when K3 has drawn them straight, 16384 to one, and how much of the lay it is by then
+const HITS = 12, HIT = 3950, FRONT = 2913, OVER = 700, GLOW = 1024, CALM = 700; // a tap: how many at once, how long one lasts, how long it takes from ring to ring, 1024 of them to a tick, how long a ring takes to turn over and how long it glows, 1024 to a second
 const SKY = [[0, 0, 0], [5, 8, 51], [33, 56, 214], [26, 115, 255], [89, 199, 255]], SILVER = [[0, 0, 0], [5, 8, 23], [71, 79, 107], [214, 217, 224], [255, 255, 247]]; // the light of the two lamps, from none to all of it
 
 export function setup(params) {
@@ -55,9 +56,9 @@ export function setup(params) {
     seed: Math.floor(Math.random() * 4294967296) >>> 0, rock: 0, swing: 0, turn: 0, walk: 0, climb: 0,
     age: new Int32Array(HITS).fill(HIT), hard: new Int32Array(HITS), next: 0, calm: CALM, over: 0,
     far: new Uint16Array(769), blend: new Uint16Array(2304), tan: new Uint16Array(257), loose: new Uint16Array(257), side: new Uint16Array(512), // the root of a number from a quarter to one, how much nearer two middles are together, 32 to an LED of how much farther off the one is, and the angle a slope belongs to
-    thin: new Uint32Array(416), bright: new Uint16Array(416), bell: new Uint16Array(256), sky: new Uint32Array(448), silver: new Uint32Array(448), // red, green and blue in one number, ten bits each
+    thin: new Uint32Array(416), bright: new Uint16Array(416), bell: new Uint16Array(256), cast: new Uint16Array(256), lit: new Uint16Array(416), sky: new Uint32Array(448), silver: new Uint32Array(448), // red, green and blue in one number, ten bits each
     way: new Uint16Array(RINGS * 2), wide: new Uint16Array(RINGS * 2), glow: new Uint16Array(RINGS), level: new Int16Array(DOWN * ACROSS), // level: how far up the plate a place lies, 64 to an LED, at every other LED and one beyond the edges
-    mx: new Int32Array(3), my: new Int32Array(3), ox: 0, oy: 0, lift: 0, hit: new Int32Array(HITS), glows: new Int32Array(HITS),
+    mx: new Int32Array(3), my: new Int32Array(3), ox: 0, oy: 0, own: 0, lift: 0, hit: new Int32Array(HITS), glows: new Int32Array(HITS),
     at: [new Int32Array(33), new Int32Array(33)], ways: [new Int32Array(33), new Int32Array(33)], lost: [new Int32Array(33), new Int32Array(33)],
   };
   s.rock = deal(s, 65536) * 65536, s.turn = deal(s, 65536) * 65536, s.walk = deal(s, 65536) * 65536, s.climb = deal(s, 65536) * 65536;
@@ -74,11 +75,11 @@ export function setup(params) {
   for (let i = 0; i < 512; i++) s.side[i] = sine(i * 64 + 32);
   for (let i = 0; i <= 256; i++) { // where the scratches cross they lie every way, and the light spreads over them
     const n = 16384 - root(i * 1048576);
-    s.loose[i] = (((n * n) >> 14) * 39322) >> 14;
+    s.loose[i] = (((n * n) >> 14) * 9830) >> 14;
   }
   for (let i = 0; i < 416; i++) { // how far the light is spread, 32 steps to a doubling: what to multiply by for it, and how bright that leaves it
     const v = ((65 + 2 * (i & 31)) * (1 << (i >> 5))) >> 1;
-    s.thin[i] = div(189792256, root(v * 16384)), s.bright[i] = 1475 + ((2621 * min(4096, div(41607168, v + 3932))) >> 12);
+    s.thin[i] = div(94896128, root(v * 16384)), s.bright[i] = 1475 + ((2621 * min(4096, div(10401792, v + 983))) >> 12);
   }
   for (let i = 0; i < 448; i++) {
     const h = min(i, 255), a = h >> 6, f = (h & 63) * 2;
@@ -126,13 +127,16 @@ export function update(dt, input, params) {
     s.mx[i] = MIDDLE[i][0] * 256 + (((ONE[0] - MIDDLE[i][0]) * k4) >> 6) + ((sine((s.walk >>> 16) + i * 10430 & 65535) * 5) >> 6);
     s.my[i] = MIDDLE[i][1] * 256 + (((ONE[1] - MIDDLE[i][1]) * k4) >> 6) + ((sine((s.climb >>> 16) + i * 20861 & 65535) * 8) >> 6);
   }
-  s.ox = (LEAN[0] * k3) >> 14, s.oy = (LEAN[1] * k3) >> 14, s.lift = ((3379 * k4) >> 14) + ((14643 * k3) >> 14);
-  // K2 hones the scratches: how far off a scratch still takes the light, squared, 2^20 to one. It halves more than five times over
-  const h = (k2 * 23183) >> 12, f = (h & 65535) >> 1, blunt = ((13421 * (32768 - ((f * 22007) >> 15) + ((((f * f) >> 15) * 5623) >> 15))) >> 12) >> (h >> 16);
+  s.ox = (LEAN[0] * k3) >> 14, s.oy = (LEAN[1] * k3) >> 14, s.own = 16384 - ((13435 * k3) >> 14), s.lift = (3379 * k4) >> 14;
+  // K2 draws the light together: from two sheets that fill the plate edge to edge, over broad arms, to wires that stand evenly round every middle
+  const full = max(0, 16384 - (k2 >> 1)), cut = max(0, (k2 >> 1) - 16384), keep = 16384 - cut;
+  const blunt = 1300 + ((13799 * ((keep * keep) >> 14)) >> 14) + ((40000 * full) >> 14), flat = (72 * full) >> 14, steep = 256 + ((420 * full) >> 14), part = (-5200 * cut) >> 14;
+  for (let i = 0; i < 255; i++) s.cast[i] = s.bell[min(255, (max(0, i - flat) * steep) >> 8)];
+  for (let i = 0; i < 416; i++) s.lit[i] = s.bright[i] + (((3000 - s.bright[i]) * full) >> 14);
   // a tap. One that comes soon after another turns the winding over as well, but it does not glow
   if (input && input.btnPressed && input.btnPressed[1]) {
     if (s.age[s.next] < HIT && s.hard[s.next] > 16383) s.over ^= 1;
-    s.age[s.next] = 0, s.hard[s.next] = s.calm < CALM ? s.calm * 12 : 16384, s.calm = 0, s.next = (s.next + 1) % HITS;
+    s.age[s.next] = 80, s.hard[s.next] = s.calm < CALM ? s.calm * 12 : 16384, s.calm = 0, s.next = (s.next + 1) % HITS;
   }
   s.calm = min(CALM, s.calm + t);
   let n = 0;
@@ -143,27 +147,28 @@ export function update(dt, input, params) {
     else if (s.hard[i] > 16383) s.over ^= 1;
   }
   // every ring rocks on its own, the farther out the later. A lamp shines where the scratches lie across the way from the ring to it
-  const k = k1 >> 2, late = (k * (24576 - (k >> 1))) >> 14, lag = ((LATE >> 4) * late) >> 10, lag2 = (LATER * late) >> 14, still = 2048 - ((1229 * k3) >> 14); // K1 winds the plate about a ring halfway out, which stays as it is
+  const k = k1 >> 2, bent = (k * (24576 - (k >> 1))) >> 14, late = bent + ((((KEEP * (16384 - bent)) >> 14) * ((k3 * (32768 - k3)) >> 14)) >> 14), lag = ((LATE >> 4) * late) >> 10, lag2 = (LATER * late) >> 14, still = 2048 + ((740 * k3) >> 14); // K1 winds the plate about a ring halfway out, which stays as it is
   const turn = s.turn >>> 16, way = [0, 0], wide = [0, 0];
   let glow = 256;
   for (let i = 0, e = 16777216; i <= RINGS; i += 4) { // one to an LED, and three between it and the last
-    const off = still - (e >> 12), a = (s.rock >>> 16) - ((off * lag) >> 12), b = (s.swing >>> 16) - ((off * lag2) >> 12);
+    const off = (((4096 - (e >> 12)) * (16384 - k3) + ((i * 10486) >> 10) * k3) >> 14) - still, a = (s.rock >>> 16) - ((off * lag) >> 12), b = (s.swing >>> 16) - ((off * lag2) >> 12);
     e = Math.floor(e * 64605 / 65536);
     let o = s.over << 15, g = 256;
     for (let j = 0; j < n; j++) {
       const q = s.hit[j] - ((i * FRONT) >> 10);
       if (q <= 0) continue;
-      if (s.glows[j] > 16383) o += q < OVER ? soft(q << 5) * 2 : 32768;
-      else if (q < OVER) o += (soft(16384 - abs((q << 6) - 16384)) * s.glows[j]) >> 14;
+      if (s.glows[j] > 16383) o += q < OVER ? soft((q * 5991) >> 8) * 2 : 32768;
+      else if (q < OVER) o += (soft(16384 - abs(((q * 5991) >> 7) - 16384)) * s.glows[j]) >> 14;
       if (q >= GLOW) continue;
       const z = 16384 - ((max(0, q - 102) * 18196) >> 10), zz = (z * z) >> 14;
       g += (((((min(16384, q * 160) * ((zz * zz) >> 14)) >> 14) * s.glows[j]) >> 14) * 154) >> 14;
     }
     const w = (clip(cosine(b) * 3, -16384, 16384) * cosine(o)) >> 14;
-    const x = AWAY - ((((ROCKS * w) >> 14) * sine(a)) >> 14), y = (ROCKS * cosine(a)) >> 14;
+    const x = AWAY + ((ASIDE * (16384 - ((w * w) >> 14))) >> 14) - ((((ROCKS * w) >> 14) * sine(a)) >> 14), y = (ROCKS * cosine(a)) >> 14;
     for (let l = 0; l < 2; l++) {
-      const u = (l ? -APART : APART) - y, to = angle(s.tan, x, u) + turn, far = min(65535, div(blunt << 10, max(1, (x * x + u * u) >> 14))) + 32;
-      if (i) for (let j = 0, by = half(to - way[l]); j < 4; j++) s.way[(i - 4 + j) * 2 + l] = way[l] + ((by * j) >> 2), s.wide[(i - 4 + j) * 2 + l] = min(65535, wide[l] + (((far - wide[l]) * j) >> 2));
+      const u = (l ? -APART : APART) - y, to = angle(s.tan, x, u) + turn + (l ? -part : part), by = i ? half(to - way[l]) : 0;
+      const far = min(65535, div(blunt << 8, max(1, (x * x + u * u) >> 14)) + 32 + (((by >> 3) * (by >> 3)) >> 10)); // where the ring next to it leans another way the light spreads as well
+      if (i) for (let j = 0; j < 4; j++) s.way[(i - 4 + j) * 2 + l] = way[l] + ((by * j) >> 2), s.wide[(i - 4 + j) * 2 + l] = wide[l] + (((far - wide[l]) * j) >> 2);
       way[l] = to, wide[l] = far;
     }
     if (i) for (let j = 0; j < 4; j++) s.glow[i - 4 + j] = glow + (((g - glow) * j) >> 2);
@@ -186,13 +191,13 @@ function away(far, x, yy) { // how far off a middle is, 256 to an LED
 const both = (blend, a, b) => min(a, b) - blend[min(2303, abs(a - b) >> 3)]; // the nearer of two, and nearer still where they are as near as one another, so that the one runs into the other
 
 export function draw(display, params) {
-  const s = params.st, { far, blend, thin, bright, bell, side, way, wide, glow, sky, silver } = s;
+  const s = params.st, { far, blend, thin, lit, cast, side, way, wide, glow, sky, silver } = s;
   // the three middles run into one another, and the level goes up from all of them
   const xa = -512 - s.mx[0], xb = -512 - s.mx[1], xc = -512 - s.mx[2];
   for (let j = 0, p = 0; j < DOWN; j++) {
     const y = j * 2 - 2, a = y * 256 - s.my[0], b = y * 256 - s.my[1], c = y * 256 - s.my[2], ya = a * a | 1, yb = b * b | 1, yc = c * c | 1;
-    const up = s.lift + ((s.ox * -34 + s.oy * (y - 64)) >> 6);
-    for (let i = 0; i < ACROSS; i++) s.level[p++] = (both(blend, both(blend, away(far, xa + i * 512, ya), away(far, xb + i * 512, yb)), away(far, xc + i * 512, yc)) + up + ((s.ox * i) >> 5)) >> 2;
+    const up = (s.ox * 46 + s.oy * (y - 20)) >> 6; // 80 and 44 more, so that it starts at nothing in the corner
+    for (let i = 0; i < ACROSS; i++) s.level[p++] = ((((both(blend, both(blend, away(far, xa + i * 512, ya), away(far, xb + i * 512, yb)), away(far, xc + i * 512, yc)) + s.lift) * s.own) >> 14) + up + ((s.ox * i) >> 5)) >> 2;
   }
   across(s, 0, 0);
   for (let y = 0; y < H; y++) {
@@ -204,7 +209,7 @@ export function draw(display, params) {
       let R = 0, G = 0, B = 0;
       for (let l = 0; l < 2; l++) { // what one lamp throws back from a ring, by how far its scratches lie from across
         const v = loose + wide[n * 2 + l], h = 26 - Math.clz32(v), j = (h << 5) + (v >> h) - 32, b = min(255, (side[((way[n * 2 + l] - t) >> 6) & 511] * thin[j]) >>> 20);
-        const ink = (l ? silver : sky)[(((bell[b] * bright[j]) >> 12) * glow[n]) >> 12];
+        const ink = (l ? silver : sky)[(((cast[b] * lit[j]) >> 12) * glow[n]) >> 12];
         R += ink >>> 20, G += (ink >> 10) & 1023, B += ink & 1023;
       }
       display.setPixel(x, y, min(255, R), min(255, G), min(255, B));
