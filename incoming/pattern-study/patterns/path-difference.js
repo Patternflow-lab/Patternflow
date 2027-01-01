@@ -37,25 +37,27 @@ const GLIDE = 41; // the picture goes from one step of a knob to the next. It se
 const OPENS = 3300; // how long a sheet takes to open, and to close, 1024 to a second
 const NEXT = [5400, 2600]; // how long until the next one closes, and up to how much longer. They go in turn, so three are always there
 const TURN = [0, 2, 1, 3]; // in this order
-const PLACE = [[18, 19], [45, 50], [26, 81], [39, 111]]; // where they lie, left and right by turns and each over the next
-const STRAY = [10, 6]; // and how far from there, either way, half of this
-const SIDE = [[22, 7], [23, 7]]; // from the middle of a sheet to its sides, across and up, and up to how much more
+const PLACE = [[[42, 38], [22, 90]], [[30, 28], [34, 100]], [[16, 74], [48, 54]], [[44, 88], [20, 40]]]; // where the middle of each may lie, in LEDs, one place or the other
+const STRAY = [8, 12]; // and how far from there, either way, half of this
+const SIDE = [[25, 36], [31, 16], [14, 42], [20, 25]], MORE = [[8, 12], [6, 8], [6, 12], [6, 8]]; // from the middle of each to its sides, across and up: a broad one, one that lies, one that stands and a small one. And up to how much more
 const DRIFT = [90, 130]; // how fast they go, 256 to an LED and a second
 const FINE = [520, 460]; // how broad the threads in them are, 256 to an LED
 const LEAN = [[1300, 200], [-1300, 0], [-1000, -500], [100, 800]]; // the ways a sheet may lean, 1024 to one. Two that lean alike have one broad line between them, two that do not have many thin ones
 const SWAY = [260, 52]; // how much that differs from one to the next, and how fast it goes on changing
 const RATE = [12500, 6000]; // how fast the way of each gets longer or shorter, 65536 to a wave and to a second
 const LINES = [0, 1300, 2700, 4200, 6400]; // how much of a wave there is to an LED with a lean of one, for K3 down, a quarter of the way up and so on
-const RINGS = [4, 58, 108, 150, 184]; // and how much more to every LED from the middle, K4
-const FAR = [1024, 1900, 3300, 5000, 7400]; // how many times broader the threads are, K1, 1024 to one
-const SHIFT = [0, 420, 820, 1300, 1700]; // how far the sheets have gone toward the middle then, 4096 to all the way
-const SHINE = [4096, 4300, 4700, 5100, 5600]; // and how much more light there is, 4096 to one
-const SHORT = [72, 420, 1024, 1800, 3100], LONG = [1600, 1300, 1024, 1800, 3100]; // how far apart the sides of an opening are that came apart last, and the other two, K2, 1024 to one
+const RINGS = [4, 32, 66, 106, 150]; // and how much more to every LED from the middle, K4
+const CALM = 32; // how far from the middle a line stands still while K4 is turned, in LEDs. Those within go one way and those without the other
+const FAR = [1024, 1680, 2750, 4500, 7400]; // how many times broader the threads are, K1, 1024 to one
+const SHIFT = [0, 400, 800, 1250, 1700]; // how far the sheets have gone toward the middle then, 4096 to all the way
+const SHINE = [4096, 4100, 4200, 4400, 4700]; // and how much more light there is, 4096 to one
+const SHORT = [72, 420, 1024, 1024, 1024], LONG = [1600, 1300, 1024, 1024, 1024]; // how far apart the sides of an opening are that came apart last, and the other two, K2, 1024 to one
+const WHOLE = 76, FILL = [0, 0, 0, 2000, 4096]; // and how much of the way they have gone to this far from the middle then, in LEDs, which is past the panel, 4096 to all of it
 const GAIN = [6200, 5000, 4096, 3600, 3000]; // and how much light goes through then
-const KEEP = [[1024, 980, 900, 800, 700], [1024, 1024, 900, 600, 360]]; // how close the lines are then, for K1 and for K2, 1024 to one. They widen with the sheets
+const KEEP = [[1024, 980, 900, 800, 700], [1024, 1024, 900, 580, 360]]; // how close the lines are then, for K1 and for K2, 1024 to one. They widen with the sheets
 const PUSH = [-50000, 60000, 40000, 45000]; // how much of a wave each way gets longer while a knob is turned over its range. So every line sets off in the frame it is turned
-const LIT = 4000; // and how far from its middle it is brightest, mostly toward the others, 4096 to its side
-const FALL = 1900; // how much darker it is as far from there as its side is from its middle, 4096 to black
+const LIT = 3000; // and how far from its middle it is brightest, one way or the other, 4096 to its side
+const FALL = 1500; // how much darker it is as far from there as its side is from its middle, 4096 to black
 const RUSH = 6; // and no faster than this, 65536 to a wave, 1024 to a second, so that four hands at once do not make them race
 const FRONTS = 3, RUN = 80, FRONT = 20, KICK = 1700; // as many taps at once, how many LEDs a front goes in a second, how broad it is, and how much light it carries, 4096 to what is there
 const REACH = 512, SOFT = 256; // how far in from a side the threads are kept, 64 to one of their breadth, and how far before an LED is too big to show them
@@ -102,33 +104,29 @@ function five(v, k) { // what a knob says, between five places
   const i = min(3, k >> 15);
   return v[i] + (((v[i + 1] - v[i]) * ((k - i * 32768) >> 3)) >> 12);
 }
-function early(k) { // the first clicks up from the bottom count for more
-  const g = k >> 5;
-  return (g * (8192 - g)) >> 7;
-}
 function tone(i) { // 256 is one sheet by itself
-  const f = div(i * 6 * 2830, (i + 782) * 8), j = min(5, f >> 8), g = min(256, f - j * 256);
+  const f = div(i * 1800, i + 640), j = min(5, f >> 8), g = min(256, f - j * 256);
   let all = 0;
   for (let c = 0; c < 3; c++) all |= (INK[j][c] + (((INK[j + 1][c] - INK[j][c]) * g) >> 8)) << (8 * c);
   return all;
 }
 
 function sheet(s, i) { // a new one in the place of the old
-  const g = s.g[i], odd = i & 1 ? 1 : -1;
+  const g = s.g[i], odd = i & 1 ? 1 : -1, place = PLACE[i][deal(s, 2)];
   g[0] = g[1] = 0;
-  g[2] = (PLACE[i][0] * LED + deal(s, STRAY[0] * LED) - (STRAY[0] * LED) / 2) * SLOW;
-  g[3] = (PLACE[i][1] * LED + deal(s, STRAY[1] * LED) - (STRAY[1] * LED) / 2) * SLOW;
-  g[4] = SIDE[0][0] * LED + deal(s, SIDE[0][1] * LED), g[5] = SIDE[1][0] * LED + deal(s, SIDE[1][1] * LED);
-  g[6] = -odd * (20 + deal(s, DRIFT[0])), g[7] = deal(s, DRIFT[1] * 2) - DRIFT[1];
+  g[2] = (place[0] * LED + deal(s, STRAY[0] * LED) - (STRAY[0] * LED) / 2) * SLOW;
+  g[3] = (place[1] * LED + deal(s, STRAY[1] * LED) - (STRAY[1] * LED) / 2) * SLOW;
+  g[4] = SIDE[i][0] * LED + deal(s, MORE[i][0] * LED), g[5] = SIDE[i][1] * LED + deal(s, MORE[i][1] * LED);
+  g[6] = deal(s, DRIFT[0] * 2) - DRIFT[0], g[7] = deal(s, DRIFT[1] * 2) - DRIFT[1];
   g[8] = FINE[0] + deal(s, FINE[1]);
   const lean = LEAN[deal(s, 4)];
   g[9] = (lean[0] + deal(s, SWAY[0] * 2) - SWAY[0]) * SLOW, g[10] = (lean[1] + deal(s, SWAY[0] * 2) - SWAY[0]) * SLOW;
   g[11] = deal(s, SWAY[1] * 2) - SWAY[1], g[12] = deal(s, SWAY[1] * 2) - SWAY[1];
   g[13] = deal(s, 65536) * SLOW, g[14] = odd * (RATE[0] + deal(s, RATE[1]));
-  g[15] = -odd * (deal(s, LIT) - 800);
+  g[15] = deal(s, LIT * 2) - LIT;
 }
 
-function side(s, o, n, c, from, r, fine, lean, rings, way, lit, gain) { // the light of one sheet along one side of the panel. All of it is this across times this down
+function side(s, o, n, c, from, r, fine, lean, rings, calm, way, lit, gain) { // the light of one sheet along one side of the panel. All of it is this across times this down
   const one = div(4194304, fine), two = (one * one) >> 14, over = div(1048576, r + 1536);
   for (let i = 0; i < n; i++) {
     const x = i * LED - c;
@@ -144,7 +142,7 @@ function side(s, o, n, c, from, r, fine, lean, rings, way, lit, gain) { // the l
       else re += p, im += q;
     }
     const z = i * LED - from, near = z >> 4, dark = clip(((x * over) >> 8) - lit, -6144, 6144);
-    const t = way + ((lean * z) >> 8) + ((rings * near * near) >> 8), e = (gain * max(1000, 4300 - (((dark * dark) >> 12) * FALL >> 12))) >> 12;
+    const t = way + ((lean * z) >> 8) + ((rings * (near * near - calm)) >> 8), e = (gain * max(1000, 4300 - (((dark * dark) >> 12) * FALL >> 12))) >> 12;
     const sn = sine(t), cs = sine(t + 16384);
     o[i * 2] = (((re * cs - im * sn) >> 14) * e) >> 14, o[i * 2 + 1] = (((re * sn + im * cs) >> 14) * e) >> 14;
   }
@@ -169,7 +167,10 @@ export function update(dt, input, params) {
   if (input && input.btnPressed && input.btnPressed[0]) {
     let h = 0;
     while (h < FRONTS - 1 && s.hits[h]) h++;
-    if (!s.hits[h]) s.hits[h] = 90 + t, s.at[h * 2] = 24 + deal(s, 16), s.at[h * 2 + 1] = 48 + deal(s, 32);
+    if (!s.hits[h]) { // its chance is its own, so that the sheets to come are those that would have come
+      const seed = s.seed;
+      s.seed = (seed ^ s.g[0][13]) >>> 0, s.hits[h] = 90 + t, s.at[h * 2] = 24 + deal(s, 16), s.at[h * 2 + 1] = 48 + deal(s, 32), s.seed = seed;
+    }
   }
   if ((s.wait -= t) <= 0) s.g[TURN[s.turn]][1] = 1, s.turn = (s.turn + 1) & 3, s.wait += NEXT[0] + deal(s, NEXT[1]);
   for (let i = 0; i < N; i++) {
@@ -179,14 +180,17 @@ export function update(dt, input, params) {
     g[2] += g[6] * t, g[3] += g[7] * t, g[9] += g[11] * t, g[10] += g[12] * t;
     g[13] = (g[13] + g[14] * t + (i & 1 ? push : -push) * SLOW) & 0x3ffffff;
   }
-  const [k1, k2, k3, k4] = s.k, one = early(k1), far = five(FAR, one), shift = five(SHIFT, one), short = five(SHORT, k2), long = five(LONG, k2), keep = (five(KEEP[0], one) * five(KEEP[1], k2)) >> 10, lines = (five(LINES, k3) * keep) >> 10, rings = (((five(RINGS, k4) * keep) >> 10) * keep) >> 10;
-  const gain = (((five(SHINE, one) * five(GAIN, k2)) >> 12) * HALF) >> 12;
+  const [k1, k2, k3, k4] = s.k, far = five(FAR, k1), shift = five(SHIFT, k1), short = five(SHORT, k2), long = five(LONG, k2), fill = five(FILL, k2), keep = (five(KEEP[0], k1) * five(KEEP[1], k2)) >> 10, lines = (five(LINES, k3) * keep) >> 10, rings = (((five(RINGS, k4) * keep) >> 10) * keep) >> 10;
+  const gain = (((five(SHINE, k1) * five(GAIN, k2)) >> 12) * HALF) >> 12;
   for (let i = 0; i < N; i++) {
     const g = s.g[i], a = div((g[0] - g[1] > 0 ? g[0] - g[1] : 0) * 4096, OPENS), open = (((a * a) >> 12) * (12288 - 2 * a)) >> 12, odd = i & 1 ? 1 : -1;
     const x = g[2] >> 10, y = g[3] >> 10, fine = (g[8] * far) >> 10;
-    const w = i & 1 ? (g[4] * long) >> 10 : (((g[4] * short) >> 10) * open) >> 12, h = i & 1 ? (((g[5] * short) >> 10) * open) >> 12 : (g[5] * long) >> 10; // those on the left open and close like a door, those on the right like a blind
-    side(s, s.x[i], W, x + (((31.5 * LED - x) * shift) >> 12), x, w, fine, (lines * (g[9] >> 10)) >> 10, rings * odd, g[13] >> 10, g[15], gain);
-    side(s, s.y[i], H, y + (((63.5 * LED - y) * shift) >> 12), y, h, fine, (lines * (g[10] >> 10)) >> 10, rings * odd, 0, 0, HALF);
+    let w = (g[4] * (i & 1 ? long : short)) >> 10, h = (g[5] * (i & 1 ? short : long)) >> 10;
+    w += ((WHOLE * LED - w) * fill) >> 12, h += ((WHOLE * LED - h) * fill) >> 12;
+    if (i & 1) h = (h * open) >> 12; // these open and close like a blind, and the others like a door
+    else w = (w * open) >> 12;
+    side(s, s.x[i], W, x + (((31.5 * LED - x) * shift) >> 12), x, w, fine, (lines * (g[9] >> 10)) >> 10, rings * odd, CALM * CALM * 256, g[13] >> 10, g[15], gain);
+    side(s, s.y[i], H, y + (((63.5 * LED - y) * shift) >> 12), y, h, fine, (lines * (g[10] >> 10)) >> 10, rings * odd, 0, 0, 0, HALF);
   }
 }
 
