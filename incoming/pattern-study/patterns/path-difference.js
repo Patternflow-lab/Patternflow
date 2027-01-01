@@ -60,7 +60,7 @@ const FAR = [1024, 2900, 4900, 6900, 9000]; // how many times broader the thread
 const SHIFT = [0, 1100, 1700, 2000, 2200]; // how far the sheets have gone toward the middle then, 4096 to all the way
 const SHINE = [4096, 4100, 4200, 4400, 4700]; // and how much more light there is, 4096 to one
 const SHORT = [72, 420, 1024, 1024, 1024], LONG = [1600, 1300, 1024, 1024, 1024]; // how wide an opening is, and how long, K2, 1024 to one
-const WHOLE = 76, FILL = [0, 0, 0, 2048, 4096]; // and how much of the way they have gone to this far from the middle then, in LEDs, which is past the panel, 4096 to all of it. That is squared, so they set off slowly
+const WHOLE = 76, FILL = [0, 0, 0, 2048, 4096]; // and how much of the way they have gone to this far from the middle then, in LEDs, which is past the panel, 4096 to all of it. Half of that is squared, so they set off at half the pace and gather it
 const GAIN = [6200, 5000, 4096, 3600, 3000]; // and how much light goes through then
 const KEEP = [[1024, 920, 840, 770, 700], [1024, 1024, 900, 580, 360]]; // how close the lines are then, for K1 and for K2, 1024 to one. They widen with the sheets, and the bow goes with them
 const PUSH = [110000, 90000, 50000, 60000]; // how much of a wave each way gets longer while a knob is turned over its range. So every line sets off in the frame it is turned
@@ -202,7 +202,7 @@ export function update(dt, input, params) {
     g[2] += g[6] * t, g[3] += g[7] * t, g[9] += g[10] * t;
     g[11] = (g[11] + g[12] * t + (i & 1 ? push : -push) * SLOW) & 0x3ffffff;
   }
-  const [k1, k2, k3, k4] = s.k, far = five(FAR, k1), shift = five(SHIFT, k1), short = five(SHORT, k2), long = five(LONG, k2), half = five(FILL, k2), fill = (half * half) >> 12, keep = (five(KEEP[0], k1) * five(KEEP[1], k2)) >> 10, lines = (five(LINES, k3) * keep) >> 10, bow = (five(BOW, k4) * keep) >> 10, cross = five(CROSS, k3), calm = five(CALM, k3);
+  const [k1, k2, k3, k4] = s.k, far = five(FAR, k1), shift = five(SHIFT, k1), short = five(SHORT, k2), long = five(LONG, k2), half = five(FILL, k2), fill = (half + ((half * half) >> 12)) >> 1, keep = (five(KEEP[0], k1) * five(KEEP[1], k2)) >> 10, lines = (five(LINES, k3) * keep) >> 10, bow = (five(BOW, k4) * keep) >> 10, cross = five(CROSS, k3), calm = five(CALM, k3);
   const gain = (((five(SHINE, k1) * five(GAIN, k2)) >> 12) * 2896) >> 12; // times the root of a half
   for (let i = 0; i < N; i++) {
     const g = s.g[i], a = div((g[0] - g[1] > 0 ? g[0] - g[1] : 0) * 4096, OPENS), open = (((a * a) >> 12) * (12288 - 2 * a)) >> 12, odd = g[15], turn = g[14] + (i & 1 ? -cross : cross) + ((((sine(s.rock[i & 1] >> 10) * ROCK[i & 1]) >> 14) * calm) >> 10);
