@@ -35,7 +35,7 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W = FRAME_W, H = FRAME_H;
 constexpr int32_t NX = 16, NY = 32, NODES = NX * NY, SX = NX * 2, SY = NY * 2, CELLS = SX * SY, ONE = 4096;  // the posts, across and down, and four cells round each. Whatever leaves on one side comes in on the other. 4096 to a cell
 constexpr float LOW_[4] = {-1.0f, 0.0f, -1.0f, -1.0f}, SPAN[4] = {65536.0f, 32768.0f, 65536.0f, 32768.0f};  // where the four knobs start, and what takes each from there to 131072
-constexpr int32_t SOFT = 41;  // how long the picture takes to be halfway after a knob, 1024 to a second. It sets off in the frame the knob moves
+constexpr int32_t GLIDE = 136;  // how long the picture takes from one click of a knob to the next, 1024 to a second. It sets off in the frame the knob moves and goes at one speed all the way, so a hand that goes on turning meets no steps
 constexpr int32_t HEADS = 12;  // as many lights
 constexpr int32_t MIX = 14000, TIES = 4000, MOST = 180;  // how often a post is asked to let go of its rail before the first frame, then in a second, and in one frame at most
 constexpr int32_t LONG = 10;  // how many cells stay lit behind a light with K3 down. It is twice as many at every seventh of the way up
@@ -43,11 +43,12 @@ constexpr int32_t ACROSS[5] = {620, 800, 1000, 1140, 1255}, DOWN[5] = {1255, 114
 constexpr int32_t UPRIGHT[5] = {-26000, -5000, 1000, 18000, 28000}, ZONES = 15360, DRIFT = 1100;  // how much rather a post takes a rail up or down than one to the side then, how much of that hangs on where it is, and how fast that drifts
 constexpr int32_t BEND[5] = {0, 5800, 11000, 15200, 18600}, SLACK = 2600;  // 2^20 over how many LEDs off the middle the point is that the panel is bent round, K1. From SLACK down it stays there, and the bend is laid over the straight panel by less and less
 constexpr int32_t BIG[5] = {4096, 4000, 3900, 3700, 3500};  // and how much of a cell an LED is then, 4096 to one
+constexpr int32_t ROLL[5] = {0, 2400, 4000, 5000, 5700};  // and how far the line has gone round the point then, 256 to an LED, so that every place moves from the first click on
 constexpr int32_t LEAN[2] = {3850, 1401};  // which way the point lies, a twentieth of a turn up from the left, 4096 to one
 constexpr int32_t WIDE[5] = {5300, 3960, 2700, 1600, 800};  // how broad the line is, K4, 4096 to its place. Past that the seam goes too
-constexpr int32_t PACE = 88, PULL = 7, SLOW = 26, FAST = 380, LAZY = 460, CALM = 1500;  // how fast the lights go, 4 to a cell and a second, how much the weight of the lit line does to that, the slowest and the fastest, how long they take to get there, and how long they hurry after K2
-constexpr int32_t KICK = 150, FRONTS = 3, AGAIN = 720;  // what a tap adds to that, how many taps there is room for, and how soon one more only adds speed, 1024 to a second
-constexpr int32_t RUN = 520, GONE = 640, RISE = 80, FALL = 130, SHOWS = 620;  // how many cells a second its light runs, how far it gets, how many cells it takes to come and to go, and how far behind a light it can still bring the line back
+constexpr int32_t PACE = 88, PULL = 7, SLOW = 26, FAST = 320, LAZY = 460, CALM = 1500, RUSH = 200;  // how fast the lights go, 4 to a cell and a second, how much the weight of the lit line does to that, the slowest and the fastest, how long they take to get there, how long they hurry after K2, and how much faster they can go while K3 is turned up
+constexpr int32_t KICK = 80, FRONTS = 3, AGAIN = 720;  // what a tap adds to that, how many taps there is room for, and how soon one more only adds speed, 1024 to a second
+constexpr int32_t RUN = 300, GONE = 330, RISE = 50, FALL = 110, SHOWS = 620;  // how many cells a second its light runs, how far it gets, how many cells it takes to come and to go, and how far behind a light it can still bring the line back
 constexpr int32_t INK[5][3] = {{0, 0, 0}, {66, 0, 22}, {214, 14, 22}, {255, 112, 48}, {255, 238, 204}};  // from dark to where a light is
 
 float bendK = 0.0f, standK = 2.0f, longK = 0.0f, thinK = 0.06f;  // where the Lab opens them
@@ -55,7 +56,7 @@ float bendK = 0.0f, standK = 2.0f, longK = 0.0f, thinK = 0.06f;  // where the La
 static int16_t up_[NODES], glow_[CELLS], head_[HEADS], front_[HEADS], gap_[HEADS];  // the post each one hangs on, the light of the taps, where the lights are, the cells they are just coming into, and how far those are behind the next light
 static uint16_t cell_[CELLS];  // which way the line comes into a cell, two bits, which way it goes out, two more, how many cells behind a light it is, eleven, and whether a light is in it
 static uint8_t ways_[NODES];
-static int32_t k_[4], was_[2], on_, part_, pos_, pace_, pull_, owed_, drift_, lean_, calm_, size_[2], hits_[FRONTS], at_[FRONTS], busy_;
+static int32_t k_[4], to_[4], left_[4], was_[2], on_, part_, pos_, pace_, pull_, owed_, drift_, lean_, calm_, lit_, size_[2], hits_[FRONTS], at_[FRONTS], busy_;
 static int32_t ln_[1025], arc_[513], one_[130], x_[153], y_[153];
 static uint32_t ink_[1024], seed_;
 
@@ -175,7 +176,8 @@ void setup() {
   for (int32_t i = 0, v = 0; i <= 512; i++) arc_[i] = (v + 128) >> 8, v += (int32_t)((1LL << 41) / (1048576 + (2 * i + 1) * (2 * i + 1)));
   for (int32_t i = 0; i < 130; i++) one_[i] = 1048576 / (i * 64 + 32);
   for (int32_t i = 0; i < 1024; i++) ink_[i] = tone(i);
-  k_[0] = k_[1] = k_[2] = k_[3] = on_ = part_ = pos_ = pull_ = owed_ = lean_ = calm_ = busy_ = 0, pace_ = PACE, size_[0] = size_[1] = 1000;
+  k_[0] = k_[1] = k_[2] = k_[3] = on_ = part_ = pos_ = pull_ = owed_ = lean_ = calm_ = lit_ = busy_ = 0, pace_ = PACE, size_[0] = size_[1] = 1000;
+  for (int32_t i = 0; i < 4; i++) to_[i] = left_[i] = 0;
   for (int32_t h = 0; h < FRONTS; h++) hits_[h] = at_[h] = 0;
   memset(cell_, 0, sizeof(cell_)), memset(ways_, 0, sizeof(ways_)), memset(glow_, 0, sizeof(glow_));
   seed_ = esp_random();
@@ -193,13 +195,14 @@ void update(float dt, const InputFrame& input) {
     const float top = LOW_[i] + 131072.0f / SPAN[i];
     PFParams::apply(input, i, knob[i], LOW_[i], top, 131072.0f / SPAN[i] / 48.0f);
     const int32_t to = clip(PFMath::ifloor((*knob[i] - LOW_[i]) * SPAN[i] + 0.5f), 0, 131072), d = to - k_[i];
-    k_[i] = !on_ || mag(d) < 256 ? to : k_[i] + d * t / (t + SOFT);
+    if (to != to_[i]) to_[i] = to, left_[i] = GLIDE;
+    k_[i] += !on_ || t >= left_[i] ? d : d * t / left_[i], left_[i] = most(0, left_[i] - t);
   }
   const int32_t k1 = k_[0], k2 = k_[1], lit = behind(k_[2]);
   const bool same = on_ && k1 == was_[0] && k2 == was_[1];
   was_[0] = k1, was_[1] = k2;
   lean_ = five(UPRIGHT, k2);
-  if (!on_) begin(), walk(lit), calm_ = k2;
+  if (!on_) begin(), walk(lit), calm_ = k2, lit_ = lit;
   on_ = 1;
   int32_t busy = 0;
   for (int32_t h = 0; h < FRONTS; h++) if (hits_[h]) {
@@ -213,7 +216,7 @@ void update(float dt, const InputFrame& input) {
     if (!young && !hits_[h]) {  // its chance is its own, so that the line to come is the one that would have come
       const uint32_t seed = seed_;
       const int32_t y = 26 + deal(12), x = 13 + deal(6);
-      hits_[h] = 60 + t, at_[h] = y * SX + x, seed_ = seed, busy = 1;
+      hits_[h] = 70 + t, at_[h] = y * SX + x, seed_ = seed, busy = 1;
     }
     pace_ = least(FAST, pace_ + KICK);
   }
@@ -223,7 +226,7 @@ void update(float dt, const InputFrame& input) {
   }
   calm_ += (k2 - calm_) * t / (t + CALM);  // while the second knob is ahead of the line, the lights run and lay it anew
   pace_ += (clip(PACE + ((pull_ * PULL) >> 4) + (mag(k2 - calm_) >> 7), SLOW, FAST) - pace_) * t / (t + LAZY);
-  pos_ += pace_ * t;
+  pos_ += pace_ * t + clip((lit - lit_) * ONE, 0, RUSH * t), lit_ = lit;  // while the third knob goes up a light lasts longer because it runs ahead, as far as it can
   for (; pos_ >= ONE; pos_ -= ONE) for (int32_t h = 0; h < HEADS; h++) head_[h] = (int16_t)next(head_[h], (cell_[head_[h]] >> 2) & 3);
   drift_ = (drift_ + t * DRIFT) & 0x3ffffff;
   walk(lit);
@@ -231,7 +234,7 @@ void update(float dt, const InputFrame& input) {
   if (busy) shine();
   if (same) return;
   // Where the panel lies over the cells, every eight LEDs, whenever one of the two knobs that say so has moved. The bend is the logarithm of how far it is from the point and the angle round it, so squares stay squares
-  const int32_t big = five(BIG, k1), wide = (five(ACROSS, k2) * big) >> 12, tall = (five(DOWN, k2) * big) >> 12, bend = five(BEND, k1), mix = least(4096, bend * 4096 / SLACK), r = 268435456 / most(bend, SLACK);  // 256 to an LED
+  const int32_t big = five(BIG, k1), wide = (five(ACROSS, k2) * big) >> 12, tall = (five(DOWN, k2) * big) >> 12, bend = five(BEND, k1), roll = five(ROLL, k1), mix = least(4096, bend * 4096 / SLACK), r = 268435456 / most(bend, SLACK);  // 256 to an LED
   size_[0] = wide, size_[1] = tall;
   const int32_t home = log_((r >> 2) * (r >> 2));
   for (int32_t j = 0, i = 0; j < 17; j++) for (int32_t l = 0; l < 9; l++, i++) {
@@ -241,6 +244,7 @@ void update(float dt, const InputFrame& input) {
       const int32_t g = most(1, r + p), m = (int32_t)(((int64_t)r * (log_(most(1, (g >> 2) * (g >> 2) + (q >> 2) * (q >> 2))) - home)) >> 23), n = (int32_t)(((int64_t)r * arc(q, g)) >> 22);
       p += ((m - p) * mix) >> 12, q += ((n - q) * mix) >> 12;
     }
+    q += roll;
     x_[i] = ((((p * LEAN[0] - q * LEAN[1]) >> 12) * wide) >> 8) + 16 * ONE, y_[i] = ((((p * LEAN[1] + q * LEAN[0]) >> 12) * tall) >> 8) + 32 * ONE;
   }
 }
