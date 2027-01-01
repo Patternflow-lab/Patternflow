@@ -24,7 +24,7 @@
 // ===============================
 // @matrix 64x128
 // @knobs Low=-1..1, Long=0..4, Rank=0..1, Bars=0.06..1
-// Buttons: K1 tap knocks the two lamps apart. From the frame it is pressed the one is pushed on the way it goes and the other against it, every shadow sweeps wide, and it dies down within two seconds while they swing on in the time they had
+// Buttons: K1 tap strikes the beam. From the frame it is pressed both lamps drop, every shadow shoots out from the foot of its wall, and in nine tenths of a second the beam has sprung back. Where K1 has them low already it throws them up instead, and the shadows jump back to their walls
 //
 // Knob 1: Low. How low the lamps hang. At the bottom they are far up, and a shadow is a narrow strip along the foot of its wall on a white floor. It opens in the middle. On the way up they come down to just over the walls and every shadow reaches further, until they run off the panel, lie over one another and turn a third of it black, and the walls in there are lines of light
 // Knob 2: Long. How long the walls are. Down here they are ten pins, each with two thin needles of shadow, and the floor is nearly empty. It opens in the middle. Up here the longest would reach across the panel, and the floor is cut into broad fields of mint, wine and black with little white between them
@@ -39,6 +39,7 @@ const LOW = [-1, 0, 0, 0.06], SPAN = [32768, 16384, 65536, 69719]; // where the 
 const GLIDE = 136; // the picture goes from one click of a knob to the next. It sets off in the frame the knob moves and gets there in this long, 1024 to a second, at one speed all the way, so a hand that goes on turning meets no steps
 const SIZE = [256, 140, 384, 102, 230, 486, 128, 282, 90, 358]; // half of how long a wall is, 256 to an LED before K2
 const SWING = [2880, 2100, 350], REACH = [38, 50]; // how fast the lamps swing across, how fast down, and how fast the swing goes over from one to the other, 2^24 to a turn, in a 1024th of a second. And how far they swing, in LEDs
+const SPRING = 922; // how long the beam gives after a tap, 1024 to a second
 const HOME = [[17, 36], [47, 92]]; // where each lamp hangs when it hangs still
 const LAMP = 2176, NEAR = 154; // how broad a lamp is, and how soft an edge is at the foot of a wall, 256 to an LED
 const FAR = [737, 3359, 6200], TALL = 461; // how far a shadow reaches from the foot of a wall with K1 down, in the middle and up, for as far as the lamp is, 4096 to one, and how tall a wall is, 1024 to one
@@ -48,8 +49,8 @@ const INK = [[150, 240, 200], [115, 15, 78]]; // the two lights. Together they a
 export function setup(params) {
   const s = params.st = {
     k: new Int32Array(4), to: new Int32Array(4), left: new Int32Array(4), on: 0, part: 0,
-    // ph is the swing across, the swing down, whose turn it is, and the slow sway of the walls. u and v are how far a tap has the lamps apart and how fast
-    seed: Math.floor(Math.random() * 4294967296) >>> 0, ph: new Int32Array(4), u: [0, 0], v: [0, 0],
+    // ph is the swing across, the swing down, whose turn it is, and the slow sway of the walls. give is how far a tap has the beam down, 4096 to all the way, from where it was struck, for how long, and whether the lamps go up instead
+    seed: Math.floor(Math.random() * 4294967296) >>> 0, ph: new Int32Array(4), give: 0, from: 0, hit: SPRING, up: 0,
     // lit is how much of each lamp an LED of the floor gets, 255 to all of it
     wall: [], lamp: [[0, 0], [0, 0]], lit: [new Uint8Array(W * H), new Uint8Array(W * H)],
     fall: new Int32Array(194), soft: new Int32Array(257), ga: new Int32Array(W), gb: new Int32Array(W),
@@ -96,27 +97,21 @@ export function update(dt, input, params) {
   for (let i = 0; i < 3; i++) s.ph[i] = (s.ph[i] + SWING[i] * t) & 0xffffff;
   s.ph[3] = (s.ph[3] + 90 * t) & 0xffffff; // three minutes
   const a = s.ph[0] >> 8, b = s.ph[1] >> 8, e = s.ph[2] >> 8, slow = s.ph[3] >> 8;
-  if (input && input.btnPressed && input.btnPressed[0]) {
-    const x = sine((a + 16384) & 65535) * sine((e + 16384) & 65535) < 0 ? -1 : 1, y = sine((b + 16384) & 65535) * sine((e + 16384) & 65535) < 0 ? -1 : 1;
-    s.v[0] += x * 13000, s.v[1] += y * 17500;
-  }
-  for (let n = t; n > 0; n -= 8) { // a 128th of a second at a time
-    const h = min(8, n);
-    for (let i = 0; i < 2; i++) {
-      s.v[i] = clip(s.v[i] - (((s.u[i] * 6 + s.v[i] * 4) * h) >> 10), -40000, 40000);
-      s.u[i] += (s.v[i] * h) >> 10;
-    }
-  }
-  for (let i = 0; i < 2; i++) if (abs(s.v[i]) < 130 && abs(s.u[i]) < 130) s.u[i] = s.v[i] = 0;
   // the lamp that swings wide hands it over to the other, and they are a quarter of a swing apart, as two that hang from one beam are
   const ga = sine((e + 16384) & 65535), gb = sine(e);
   for (let i = 0; i < 2; i++) {
     const p = i ? b : a, r = REACH[i] * 256;
-    s.lamp[0][i] = HOME[0][i] * 256 + ((((ga * sine(p)) >> 14) * r) >> 14) + s.u[i];
-    s.lamp[1][i] = HOME[1][i] * 256 + ((((gb * sine((p + 16384) & 65535)) >> 14) * r) >> 14) - s.u[i];
+    s.lamp[0][i] = HOME[0][i] * 256 + ((((ga * sine(p)) >> 14) * r) >> 14);
+    s.lamp[1][i] = HOME[1][i] * 256 + ((((gb * sine((p + 16384) & 65535)) >> 14) * r) >> 14);
   }
   const k1 = s.k[0] - 32768, k2 = s.k[1] >> 4, k3 = soon(s.k[2] >> 4, 1), face = soon(s.k[2] >> 4, 0), k4 = s.k[3] >> 4; // 4096 to all
-  s.z = TALL + div(TALL * 4096, k1 < 0 ? FAR[1] + (((FAR[1] - FAR[0]) * (k1 >> 3)) >> 12) : FAR[1] + (((FAR[2] - FAR[1]) * (k1 >> 3)) >> 12)); // how high the lamps hang, 1024 to one
+  let low = FAR[1] + (((FAR[k1 < 0 ? 1 : 2] - FAR[k1 < 0 ? 0 : 1]) * (k1 >> 3)) >> 12);
+  if (input && input.btnPressed && input.btnPressed[0]) s.from = s.give, s.hit = 0, s.up = low > 4800 ? 1 : 0;
+  s.hit = min(SPRING, s.hit + t);
+  const x = div(s.hit * 4096, SPRING), r = ((4096 - x) * (4096 - x)) >> 12, y = (x * r) >> 12; // down at once, back slower, and no way left at the end
+  s.give = min(4096, ((s.from * ((r * (4096 + 2 * x)) >> 12)) >> 12) + ((y * 13824) >> 12) + ((x * y) >> 9));
+  low += s.up ? -((((low * 9) >> 4) * s.give) >> 12) : ((min(FAR[2], (low * 27) >> 4) - low) * s.give) >> 12;
+  s.z = TALL + div(TALL * 4096, low); // how high the lamps hang, 1024 to one
   s.bar = 256 - min(k4 >> 3, 40) - ((k4 * 158) >> 12), s.cell = 180 + (((4096 - k4) * 306) >> 12); // every wall is cut in the middle at once, and the cuts come closer and closer together
   if (s.bar !== s.was) s.was = s.bar, comb(s);
   const long = 128 + ((k2 * 3686) >> 12) + ((((k2 * k2) >> 12) * 300) >> 12); // 256 to one
