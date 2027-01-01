@@ -40,32 +40,32 @@ constexpr int32_t W = FRAME_W, H = FRAME_H;
 constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, 0.06f}; constexpr float SPAN[4] = {32768.0f, 16384.0f, 65536.0f, 69719.0f};
 // The picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves.
 constexpr int32_t GLIDE = 136;
-// How much closer the points stand from one LED to the next, 2^24 to all of it, and what K1 makes of it at its three stops, 16384 to one.
+// How much closer the points stand from one LED to the next, 2^24 to all of it, and what K1 makes of it, 16384 to one: from so much, so much more, and less again by so much of its square.
 constexpr int32_t PULL = 452985, STEEP[3] = {3277, 42598, 32768};
 // It pulls that much harder across the panel, which is half as broad as it is high, that much harder and softer as the tray breathes, and that much harder at the end of K3, 16384 to one. And never more than this.
-constexpr int32_t ASIDE = 14746, BREATH = 1966, HEAVY = 2458, ACROSS = 2013000, MOST = 1510000;
-// How much closer they all stand for K1, for its upper half once more, and for K3, 2048 to twice as close.
+constexpr int32_t ASIDE = 11469, BREATH = 1966, HEAVY = 2458, ACROSS = 2013000, MOST = 1510000;
+// How much closer they all stand for K1, for its square, and for K3, 2048 to twice as close.
 constexpr int32_t CROWD[3] = {42, 42, 16};
 // How fast the tray turns to where it is to be tipped, 2^32 to a round in a 1024th of a second, and how soon it has that speed, 2^20 to at once. And how high up the tray the ridge comes to stand each time, from so low to 65536 times so much higher, and how fast it goes there, 2^24 to twice as close.
-constexpr int32_t CRUISE = 112000, GRIP = 3072, LEVEL[2] = {-9437184, 320}, CLIMB = 2000;
+constexpr int32_t CRUISE = 136000, GRIP = 3072, LEVEL[2] = {-9437184, 320}, CLIMB = 2000;
 // The tray turns on by itself once in 90 seconds and breathes once in 12, 2^32 to a round in a 1024th of a second.
 constexpr int32_t DRIFT = 46729, HEAVE = 353793;
 // How long until it tips again, at least and up to so much more, and how far round, 65536 to a turn.
-constexpr int32_t STAY[2] = {5800, 1800}, HOP[2] = {10923, 5461};
+constexpr int32_t STAY[2] = {5000, 1700}, HOP[2] = {10923, 5461};
 // How fast the rows run along themselves and across, 2^22 to a point in a 1024th of a second, and how far K1 rolls them.
 constexpr int32_t ALONG[2] = {492, 170}, ROLL[2] = {96, 33};
 // A tap: how long before the next counts in full, how far round the tray tips, how fast it sets off, how much hotter the wave is, 512 to the whole scale, how fast it runs, 256 to an LED in a 1024th of a second, how far ahead it starts, and how soon another may follow.
 constexpr int32_t CALM = 1434, SHOVE = 5215, FLING = 450000, WARM = 102, FRONT = 58, AHEAD = 3072, AGAIN = 1024;
-// What K2 does at its three stops: from one point to the next where the tray pulls nothing, and from the middle of a point to its edge, 256 to an LED.
-constexpr int32_t ROOM[3] = {1500, 60555, 73662}, GRAIN[3] = {198, 45351, 149816}, GROWN = 374;
+// From one point to the next where the tray pulls nothing, and from the middle of a point to its edge, 256 to an LED, with K2 down. And how often K2 doubles them by itself and by its square, 65536 to once. And the edge as it opens.
+constexpr int32_t ROOM[3] = {1405, 85197, 49152}, GRAIN[3] = {185, 72090, 121242}, GROWN = 374;
 // How close the points stand is counted in steps, 128 to twice as close, from so few and so many of them. With two heaps each is counted up to so many.
 constexpr int32_t LEAST = -448, MANY = 1280, LAST = 832;
 // Points that pass an LED more often than three times a second run together into a sheet of light: from so much to so much of what the rows go in a second, 256 to all of it, and from so close to so close where they hardly move, 256 to an LED. And how soon they do, and how soon they are points again.
-constexpr int32_t BLUR[2] = {20, 96}, STILL[2] = {640, 1178}, SOON[2] = {200, 300};
+constexpr int32_t BLUR[2] = {28, 66}, STILL[2] = {640, 1178}, SOON[2] = {200, 200};
 // Where on the panel it is measured how fast they go.
 constexpr int32_t PROBE_X[4] = {3, 22, 41, 60}, PROBE_Y[5] = {6, 35, 64, 92, 121};
 // The holes in the sheet are of full size where the points stand so close and gone where they stand so far apart, and by how much they are hotter than the light around them, 512 to the whole scale.
-constexpr int32_t HOLE[3] = {420, 1000, 1808}, DEEP = 113;
+constexpr int32_t HOLE[3] = {500, 760, 4033}, DEEP = 113;
 // From a loner to the bottom of the heap.
 constexpr int32_t INK[8][3] = {{70, 40, 210}, {140, 70, 245}, {215, 150, 255}, {255, 238, 245}, {255, 232, 170}, {255, 165, 20}, {205, 118, 10}, {62, 30, 6}}; constexpr int32_t DARK[3] = {4, 4, 10};
 
@@ -219,13 +219,15 @@ static int32_t follow(int32_t t) {  // how fast the rows go over the panel, 256 
   return fresh_ || !t ? 0 : least(best, 8192) * 1024 / t;
 }
 static void melt() {
-  const int32_t f = fast_, a = most(STILL[0], (f * 7) >> 8), b = most(STILL[1], (f * 17) >> 8), c = (f * BLUR[0]) >> 8, d = most(c + 64, (f * BLUR[1]) >> 8), all = 1048576 / (b - a), per = 1048576 / (d - c);
-  for (int32_t i = 0; i < MANY; i++) {
+  const int32_t f = most(fast_, 1706), a = most(STILL[0], (f * 7) >> 8), b = most(STILL[1], (f * 17) >> 8), c = (f * BLUR[0]) >> 8, d = most(c + 64, (f * BLUR[1]) >> 8), all = 1048576 / (b - a), per = 1048576 / (d - c);
+  for (int32_t i = MANY - 2; i >= 0; i -= 2) {
     const int32_t room = room_[i], hot = hot_[i], still = 256 - apart(room, a, b, all), quick = 256 - apart(room, c, d, per);  // a dim point is no flash, and it stays. The paler it is the less of it is left
     const int32_t sheet = least(255, most(still, (quick * least(256, hot * 2)) >> 8));
     sheet_[i] = (uint8_t)sheet, tone_[i] = (int16_t)most(0, hot - (((255 - glow_[i]) * sheet) >> 8));  // thin light is no dull white, it is the violet before
-    const int32_t open = (((still * clip((hot - 200) * 2, 0, 256)) >> 8) * (256 - apart(room, HOLE[0], HOLE[1], HOLE[2]))) >> 8;  // the holes come out of the white little by little
+    const int32_t open = (((still * clip(((hot - 190) * 3) >> 1, 0, 256)) >> 8) * (256 - apart(room, HOLE[0], HOLE[1], HOLE[2]))) >> 8;  // the holes come out of the white little by little
     hole_[i] = (uint8_t)((((DEEP * open) >> 8) * (16 + ((apart(room * 8, c, d, per) * 240) >> 8))) >> 8);  // and while they are fast they are faint
+    const int32_t n = i < MANY - 2 ? i + 2 : i;
+    sheet_[i + 1] = (uint8_t)((sheet_[i] + sheet_[n]) >> 1), tone_[i + 1] = (int16_t)((tone_[i] + tone_[n]) >> 1), hole_[i + 1] = (uint8_t)((hole_[i] + hole_[n]) >> 1);
   }
 }
 
@@ -265,7 +267,7 @@ void update(float dt, const InputFrame& input) {
   rise_ += (clip((high_ - level_) >> 10, -CLIMB, CLIMB) - rise_) * t / (t + 300), level_ += rise_ * t;
   const int32_t gx = cosine((int32_t)(at_ >> 16)), gy = sine((int32_t)(at_ >> 16));
   hx_ = gx >> 6, hy_ = gy >> 6;  // the wave runs up the tray
-  const int32_t across = least(16384, (gx * gx) >> 14), up = k1 >> 1, twice = (up * up) >> 15, steep = STEEP[0] + ((STEEP[1] * (up >> 1)) >> 14) - ((STEEP[2] * (twice >> 1)) >> 14);  // no knob has a corner on its way, or the rows would rush off there
+  const int32_t across = least(16384, (gx * gx) >> 14), up = k1 >> 1, twice = (up * up) >> 15, steep = STEEP[0] + ((STEEP[1] * (up >> 1)) >> 14) - ((STEEP[2] * (twice >> 1)) >> 14);  // no knob has a corner on its way, or the rows would run off all at once there
   const int32_t more = (((((16384 + ((((across * across) >> 14) * ASIDE) >> 14)) * (16384 + ((sine((int32_t)(air_ >> 16)) * BREATH) >> 14))) >> 14) * (16384 + (((k3 >> 2) * HEAVY) >> 14))) >> 14);
   const int32_t pull = ((((PULL >> 4) * steep) >> 14) * more) >> 10;
   const int32_t kr = clip(-(((pull >> 6) * gx) >> 8), -ACROSS, ACROSS), ki = clip(((pull >> 6) * gy) >> 8, -MOST, MOST);
@@ -276,8 +278,8 @@ void update(float dt, const InputFrame& input) {
   }
   run({-ki, kr}, H / 2, 63, -1, true), run({ki, -kr}, H / 2, 64, 1, true);
   du_ = (int32_t)((uint32_t)along_ + by(k1, ROLL[0])), dq_ = (int32_t)((uint32_t)across_ + by(k1, ROLL[1]));
-  split_ = ((two((k3 * 3) >> 1) - 16384) * 2240) >> 13;  // K3 sends the rows of the second heap in at one speed: a little at first, where it comes upon the loners, and most at the end
-  link_ = k4 < 2621 ? k4 * 3 : least(65536, 7864 + (((k4 - 2621) * 3755) >> 12));  // and K4 does most in its first clicks
+  split_ = (two(k3) - 16384) >> 1;  // K3 sends the second heap in a little at first, where it comes upon the loners, and most at the end
+  link_ = k4 < 2621 ? k4 * 3 : 7864 + (((k4 - 2621) * 3221) >> 12);  // and K4 does most in its first clicks
   const int32_t crowd = (k1 * CROWD[0] + twice * 2 * CROWD[1] + k3 * CROWD[2]) >> 5;
   const bool anew = crowd != seen1_ || k2 != seen2_ || k4 != seen4_;
   if (anew) seen1_ = crowd, seen2_ = k2, seen4_ = k4, grade(two(-crowd), k2, link_ >> 2);
@@ -297,7 +299,7 @@ void update(float dt, const InputFrame& input) {
   }
   const int32_t fast = follow(t);
   fast_ += (fast - fast_) * t / (t + (fast > fast_ ? SOON[0] : SOON[1])), fresh_ = false;
-  const int32_t v = most(fast_, 4300) >> 6;
+  const int32_t v = most(fast_, 1706) >> 6;  // slower than that nothing runs together that does not anyway
   if (anew || v != seenv_) seenv_ = v, melt();
 }
 
@@ -305,7 +307,7 @@ void draw() {
   static int16_t step[W + 1];
   static uint32_t along[W], across[W];
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t reach = link_ >> 5, split = split_, mix = (split * (16384 - split)) >> 13, sr = sr_, hx = hx_;
+  const int32_t reach = link_ >> 5, stretch = (link_ * 5) >> 8, thin = (1475 - (link_ >> 7)) * (1475 - (link_ >> 7)), split = split_, mix = (split * (16384 - split)) >> 13, sr = sr_, hx = hx_;
   const uint32_t wi = (uint32_t)wi_;
   const bool warm = since_ < 2600;
   for (int32_t y = 0; y < H; y++) {
@@ -344,8 +346,8 @@ void draw() {
       if (flat) v += ((glow_[i] - v) * flat) >> 8;
       int32_t h = tone_[i];
       if (hole_[i]) {  // every eighth of them, as a hole
-        const int32_t g = (int32_t)(q >> 13) + 2048, e = (mag((g & 4095) - 2048) * 3547) >> 12, o = mag((int32_t)(((u >> 13) - ((uint32_t)(g >> 12) << 11) + 2048u) & 4095u) - 2048);
-        h += (hole_[i] * clip(((((2175625 - o * o - e * e) >> 8) * room_[i] * 11) >> 16) + 128, 0, 256)) >> 8;
+        const int32_t g = (int32_t)(q >> 13) + 2048, e = (mag((g & 4095) - 2048) * 3547) >> 12, o = most(0, mag((int32_t)(((u >> 13) - ((uint32_t)(g >> 12) << 11) + 2048u) & 4095u) - 2048) - stretch);
+        h += (hole_[i] * clip(((((thin - o * o - e * e) >> 8) * room_[i] * 11) >> 16) + 128, 0, 256)) >> 8;
       }
       if (warm && la > 0) h += (wave_[least(511, la >> 8)] * clip(WARM + 150 - hot_[i], 0, WARM)) >> 8;
       const uint8_t* const c = ink_[least(511, h)];
