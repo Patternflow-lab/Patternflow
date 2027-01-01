@@ -1,0 +1,265 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Pattern: Kinematic Wave
+// Author:  patternflow-lab
+// Lineage: original, pattern round 816, sheet 818. Grains that only fall, in
+//          masses that climb, as in floods and traffic. From memory
+// Twin:    incoming/pattern-study/patterns/kinematic-wave.js (the JavaScript is the source of truth)
+//
+// The device's copy of Kinematic Wave, in the form Pattern Lab's C++ export writes: one
+// namespace with NAME, KNOB_LABELS, setup(), update() and draw(). Paste it into
+// Pattern Lab's To hardware and Apply, or build it with
+// firmware/toolchain/port_preset.py and build_module.py into a .pfm.
+//
+// Cost. Sixty-four lanes of fifty-four grains, a hundred and eight with K4 up,
+// each held once a frame against the one below it in its own lane and nothing
+// else. They lie in the order they stand in, so nothing is sorted or searched.
+// A veil stops at the first thing it meets that is as bright. Then one look
+// into the lanes for every LED. The grains are 42 KB from PFMem in setup(),
+// and the lanes as drawn and the tables are static, 12 KB.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
+#include "src/core_encoders.h"
+#include "src/core_canvas.h"
+#include "src/core_params.h"
+#include "src/core_math.h"
+#include "src/core_mem.h"
+
+namespace KinematicWave {
+const char* NAME = "Kinematic Wave";
+const char* const KNOB_LABELS[4] = {"Lean", "Gather", "Near", "Load"};
+constexpr bool ABSOLUTE_READY = true;
+constexpr int FRAME_W = 64;
+constexpr int FRAME_H = 128;
+
+constexpr int32_t W = FRAME_W, H = FRAME_H, N = 112, ALL = 32768;  // how many lanes there are, how long each is, how many grains it has room for, and its length, 256 to an LED. What leaves it at the foot comes in at the head
+constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, -1.0f}, TOP_[4] = {1.0f, 2.0f, 1.0f, 1.0f};  // where the four knobs end
+constexpr int32_t GLIDE = 41;  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
+constexpr int32_t ONE = 256;  // a grain, from its head to its foot
+constexpr int32_t PULL = 6720, FAST = 4352;  // how hard they are pulled and how fast they fall at most, 64 to an LED a second
+constexpr int32_t SLAB[3] = {12, 4, 5}, LETS = 80;  // how many grains come off at once, by how many that goes up and down and how slowly, and how long it is from one slab to the next for every grain in it, 1024 to a second
+constexpr int32_t SWEEP = 1024;  // how much later the next lane lets go, 65536 to the time between two slabs
+constexpr int32_t SHOCK = 8;  // how long the heat takes to go from one grain of a slab to the next when it lands
+constexpr int32_t HOLDS = 4, WIDE[2] = {20, 12}, LASTS[2] = {1800, 1600}, REST[2] = {1800, 1500}, TILT[2] = {-300, 240};  // the holds nobody sees: how many at most, half of how many lanes each takes, how long one lasts, how long it is to the next, and how far it goes down from one lane to the next, 256 to an LED
+constexpr int32_t MANY[3] = {20, 54, 108};  // how many grains a lane has with K4 down, in the middle and up
+constexpr int32_t APART = 22, SLIDE = 10;  // how far a lane slides along itself with K2 down, in LEDs, and how far all of them do
+constexpr int32_t TRAIL[3] = {0, 96, 480};  // how long the veil is that a falling grain draws after it with K1 down, in the middle and up, as the time it would take to fall that far, 1024 to a second
+constexpr int32_t LEAN[3] = {3000, 8500, 14000}, BEND = 36, STAYS = 64;  // how far the lanes lean with K1 down, in the middle and up, and how they bend, 16384 to an LED for every one further down, and the row they lean about
+constexpr int32_t CLOSE = 28672, EYE[2] = {27, 70};  // how much of the panel K3 leaves when it is up, 65536 to all, and the place it goes to
+constexpr int32_t COOLS = 1560;  // how fast they cool, 65536 to a step of the table in a 1024th of a second
+constexpr int32_t OWN[2] = {166, 180};  // no two of them cool alike: how fast the slowest does, and how much faster the fastest, 256 to that
+constexpr int32_t KNOCK[3] = {12, 200, 60};  // how wide the ring is when the knob is hit, how fast it goes and where it ends, in LEDs
+constexpr int32_t INK[5][3] = {{30, 0, 32}, {112, 16, 76}, {228, 76, 96}, {255, 168, 138}, {255, 232, 206}}, FALL[3] = {0, 84, 96};  // a grain that lies, from cold to hot, and one that falls
+
+float leanK = 0.0f, gatherK = 2.0f, nearK = 0.0f, loadK = 0.06f;  // where the Lab opens them
+
+struct Hold { int32_t x, y, wide, lean, left; };
+struct Grains {  // of every grain where it is, how long it has lain, or less than nothing if it falls, and then how fast, how many of its slab are still above it, or how long until the heat reaches it, and its own light
+  int16_t y[W * N], a[W * N];
+  uint8_t q[W * N], g[W * N];
+};
+static Grains* keep_ = nullptr;
+static Hold hold_[HOLDS];
+static uint8_t b_[W * H];
+static uint32_t ink_[256], seed_;
+static int32_t n_[W], own_[W], off_[W], lie_[H], ease_[256];  // of every lane how many there are in it
+static int32_t k_[4], on_, part_, next_, clock_, beat_, ring_, rx_, ry_;
+
+static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
+static inline int32_t most(int32_t a, int32_t b) { return a > b ? a : b; }
+static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
+static inline int32_t mag(int32_t v) { return v < 0 ? -v : v; }
+static int32_t deal(int32_t n) {  // chance, from 0 to n - 1
+  uint32_t h = (seed_ ^ 5) * 2654435761u;
+  h ^= h >> 15, h *= 1274126177u, h ^= h >> 13, seed_ = h;
+  return (int32_t)((((h >> 8) & 65535) * (uint32_t)n) >> 16);
+}
+static int32_t sine(int32_t t) {  // 65536 to a turn, 16384 to one
+  int32_t x = t & 16383;
+  if (t & 16384) x = 16384 - x;
+  const int32_t q = (x * x) >> 14, r = (x * (25733 - ((q * (10538 - ((q * 1189) >> 14))) >> 14))) >> 14;
+  return t & 32768 ? -r : r;
+}
+static int32_t way(const int32_t (&v)[3], int32_t k) {  // what a knob says, between what it says down, in the middle and up
+  return k < 65536 ? v[0] + (((v[1] - v[0]) * (k >> 4)) >> 12) : v[1] + (((v[2] - v[1]) * ((k - 65536) >> 4)) >> 12);
+}
+static uint32_t tone(int32_t i) {  // the lower half is what falls, and the upper what lies
+  const int32_t f = i & 127, j = least(3, f >> 5), g = (f - j * 32) * 8 + (f >> 5 > 3 ? 8 : 0);
+  uint32_t all = 0;
+  for (int32_t z = 0; z < 3; z++) all |= (uint32_t)(i < 128 ? FALL[z] * f / 127 : INK[j][z] + (((INK[j + 1][z] - INK[j][z]) * g) >> 8)) << (8 * z);
+  return all;
+}
+
+template <typename V> static inline void shift(V* v, int32_t to, int32_t from, int32_t end) { memmove(v + to, v + from, (end - from) * sizeof(V)); }
+
+static void load(Grains& s, int32_t x, int32_t want) {  // grains come to the head that has the most room above it, or go from there
+  const int32_t o = x * N;
+  for (int32_t tries = 0; n_[x] != want && tries < 12; tries++) {
+    const int32_t n = n_[x];
+    int32_t b = 0, best = 0;
+    for (int32_t i = 0; i < n; i++) {
+      const int32_t room = (n > 1 ? (s.y[o + i] - s.y[o + (i ? i - 1 : n - 1)]) & (ALL - 1) : ALL) + (s.a[o + i] < 0 ? 0 : ALL);  // rather something that lies
+      if (room > best && (room & (ALL - 1)) > 2 * ONE) best = room, b = i;
+    }
+    if (!best) return;
+    const int32_t i = o + b;
+    if (n < want) {
+      shift(s.y, i + 1, i, o + n), shift(s.a, i + 1, i, o + n), shift(s.q, i + 1, i, o + n), shift(s.g, i + 1, i, o + n);
+      s.y[i] = (int16_t)((s.y[i + 1] - ONE) & (ALL - 1)), s.a[i] = (int16_t)least(0, s.a[i + 1]), s.q[i] = s.a[i] < 0 ? 1 : 0, s.g[i] = (uint8_t)deal(256), n_[x]++;
+    } else {
+      shift(s.y, i, i + 1, o + n), shift(s.a, i, i + 1, o + n), shift(s.q, i, i + 1, o + n), shift(s.g, i, i + 1, o + n);
+      n_[x]--;
+    }
+  }
+}
+
+static void step(Grains& s, int32_t t) {
+  clock_ = (clock_ + t) & 0x3fffffff, next_ -= t;
+  const int32_t slab = SLAB[0] + ((SLAB[1] * sine((int32_t)(((uint32_t)clock_ * (uint32_t)SLAB[2]) & 65535)) + 8192) >> 14), beat = 65536 * t / (LETS * slab);
+  beat_ = (beat_ + beat) & 65535;
+  for (Hold& h : hold_) {
+    h.left = most(0, h.left - t);
+    if (h.left || next_ > 0) continue;
+    next_ = REST[0] + deal(REST[1]);
+    h.x = deal(W), h.y = deal(ALL), h.wide = WIDE[0] + deal(WIDE[1] + 1), h.lean = TILT[0] + deal(TILT[1]), h.left = LASTS[0] + deal(LASTS[1]);
+  }
+  const int32_t k4 = k_[3], many = k4 < 65536 ? MANY[0] * 64 + (((MANY[1] - MANY[0]) * (k4 >> 4)) >> 6) : MANY[1] * 64 + (((MANY[2] - MANY[1]) * ((k4 - 65536) >> 4)) >> 6);
+  const int32_t was = ring_, now = was ? was + KNOCK[1] * 16 * t / 64 : 0, r0 = was <= KNOCK[0] * 256 ? -1 : (was >> 4) * (was >> 4), r1 = (now >> 4) * (now >> 4);  // 256 to an LED, and squared 256
+  for (int32_t x = 0; x < W; x++) {
+    const int32_t want = (many + ((x * 37) & 63)) >> 6, o = x * N;
+    if (n_[x] != want) load(s, x, want);
+    const int32_t n = n_[x];
+    const bool lets = ((beat_ + x * SWEEP) & 65535) < beat;
+    int32_t at[HOLDS], holds = 0;
+    for (const Hold& h : hold_) {
+      const int32_t d = ((x - h.x + 32) & 63) - 32;
+      if (h.left && mag(d) < h.wide) at[holds++] = (h.y + d * h.lean) & (ALL - 1);
+    }
+    const int32_t rx = ((x - rx_ + 32) & 63) - 32, rr = rx * rx * 256;
+    for (int32_t i = n - 1; i >= 0; i--) {  // from the foot up, so that each knows what the one below it has done
+      const int32_t e = o + i, j = i + 1 < n ? e + 1 : o, y = s.y[e], a = s.a[e], gap = n > 1 ? (s.y[j] - y) & (ALL - 1) : ALL;
+      if (a >= 0) {
+        if (s.q[e]) s.q[e] = (uint8_t)most(0, s.q[e] - t);
+        else s.a[e] = (int16_t)least(32000, a + t);
+        int32_t goes = 0;
+        bool hit = false;
+        if (now) {
+          const int32_t ry = (((y - ry_ + ALL / 2) & (ALL - 1)) - ALL / 2) >> 4, d = rr + ry * ry;
+          hit = d > r0 && d <= r1;
+          if (hit) s.a[e] = 0;
+        }
+        if (gap < ONE + 8) continue;
+        const bool after = s.a[j] < 0 && s.q[j] > 1;
+        if (after && s.a[j] > -1440 && gap < 3 * ONE) goes = s.q[j] - 1;
+        else if (lets || hit) goes = hit ? 24 : slab;
+        if (!goes) continue;
+        bool held = false;
+        if (!hit) for (int32_t h = 0; h < holds; h++) if (((at[h] - y) & (ALL - 1)) < ONE) held = true;
+        if (held) continue;
+        if (s.a[j] < 0 && goes == s.q[j] - 1) s.y[e] = (int16_t)((s.y[j] - ONE) & (ALL - 1)), s.a[e] = s.a[j];
+        else s.a[e] = -48;
+        s.q[e] = (uint8_t)goes;
+      } else {
+        int32_t v = least(FAST, -a + ((PULL * t) >> 10)), d = (v * t) >> 8;
+        bool stop = false;
+        const int32_t room = gap - ONE;
+        if (d >= room) {
+          d = most(0, room);
+          if (s.a[j] >= 0) stop = true;
+          else v = least(v, -s.a[j]);
+        }
+        for (int32_t h = 0; h < holds; h++) {
+          const int32_t to = (at[h] - y) & (ALL - 1);
+          if (to <= d) d = to, stop = true;
+        }
+        s.y[e] = (int16_t)((y + d) & (ALL - 1));
+        if (stop) s.a[e] = 0, s.q[e] = (uint8_t)least(200, most(0, slab - s.q[e]) * SHOCK);
+        else s.a[e] = (int16_t)-most(1, v);
+      }
+    }
+  }
+  ring_ = now > KNOCK[2] * 256 ? 0 : now;
+}
+
+void setup() {
+  if (!keep_) keep_ = (Grains*)PFMem::alloc(sizeof(Grains));
+  if (!keep_) return;
+  Grains& s = *keep_;
+  seed_ = esp_random();
+  on_ = part_ = next_ = clock_ = beat_ = ring_ = rx_ = ry_ = 0;
+  k_[0] = 65536, k_[1] = 131072, k_[2] = 0, k_[3] = 69468;
+  memset(hold_, 0, sizeof(hold_)), memset(s.q, 0, sizeof(s.q));
+  for (int32_t i = 0, e = 4096 << 8; i < 256; i++) ease_[i] = e >> 8, e -= e * 3 / 128;
+  for (int32_t i = 0; i < 256; i++) ink_[i] = tone(i);
+  for (int32_t x = 0; x < W; x++) own_[x] = deal(2 * APART + 1) - APART;
+  int32_t at[3], lean[3];
+  at[0] = deal(ALL);
+  for (int32_t m = 0; m < 3; m++) lean[m] = TILT[0] + deal(TILT[1]);
+  at[1] = at[0] + 9000 + deal(4000), at[2] = at[1] + 9000 + deal(4000);
+  for (int32_t x = 0; x < W; x++) {  // three masses, and then it runs for a while before anyone looks
+    const int32_t n = n_[x] = MANY[1];
+    for (int32_t i = 0; i < n; i++) {
+      const int32_t m = i * 3 / n, up = (m + 1) * n / 3 - 1 - i, o = x * N + i;
+      s.y[o] = (int16_t)((at[m] + (x - 32) * lean[m] - up * ONE) & (ALL - 1)), s.a[o] = (int16_t)deal(2000), s.g[o] = (uint8_t)deal(256);
+    }
+  }
+  for (int32_t i = 0; i < 160; i++) step(s, 48);
+}
+
+void update(float dt, const InputFrame& input) {
+  if (!keep_) return;
+  float* const knob[4] = {&leanK, &gatherK, &nearK, &loadK};
+  part_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000) * 16;
+  const int32_t t = part_ / 15625;  // 1024 to a second
+  part_ -= t * 15625;
+  for (int32_t i = 0; i < 4; i++) {
+    PFParams::apply(input, i, knob[i], LOW_[i], TOP_[i], (TOP_[i] - LOW_[i]) / 48.0f);
+    const int32_t to = PFMath::ifloor(((*knob[i] < LOW_[i] ? LOW_[i] : *knob[i] > TOP_[i] ? TOP_[i] : *knob[i]) - LOW_[i]) * 65536.0f + 0.5f), d = to - k_[i];
+    if (d) k_[i] = !on_ || mag(d) < 128 ? to : k_[i] + d * t / (t + GLIDE);
+  }
+  if (input.btnPressed[2]) ring_ = KNOCK[0] * 256, rx_ = deal(W), ry_ = (44 + deal(40)) * 256;
+  if (t) step(*keep_, t);
+  on_ = 1;
+}
+
+static void fill(const Grains& s) {  // every lane as it stands, before it is slid and leant
+  const int32_t trail = way(TRAIL, k_[0]);
+  memset(b_, 0, sizeof(b_));
+  for (int32_t x = 0; x < W; x++) {
+    uint8_t* const to = b_ + x * H;
+    for (int32_t i = x * N, end = i + n_[x]; i < end; i++) {
+      const int32_t y = s.y[i] >> 8, a = s.a[i];
+      if (a < 0 || s.q[i]) {  // it leaves a veil behind it as it falls
+        const int32_t far = a < 0 ? (-a * trail) >> 16 : 0;
+        for (int32_t z = 0; z <= far; z++) {
+          uint8_t& p = to[(y - z) & (H - 1)];
+          const int32_t l = 127 - 127 * z / (far + 1);
+          if (z && p >= l) break;
+          p = (uint8_t)l;
+        }
+      } else to[y] = (uint8_t)(134 + ((ease_[least(255, (((a * COOLS) >> 16) * (OWN[0] + ((OWN[1] * s.g[i]) >> 8))) >> 8)] * 121) >> 12));
+    }
+  }
+}
+
+void draw() {
+  PFCanvas::setFrame(FRAME_W, FRAME_H);
+  if (keep_) {
+    fill(*keep_);
+    const int32_t loose = (131072 - k_[1]) >> 5, close = 65536 - (((65536 - CLOSE) * (k_[2] >> 4)) >> 12), lean = way(LEAN, k_[0]);
+    for (int32_t y = 0; y < H; y++) lie_[y] = (lean * (y - STAYS) + BEND * (y - 40) * (y - 40)) >> 14;
+    for (int32_t x = 0; x < W; x++) off_[x] = ((own_[x] + SLIDE) * loose + 2048) >> 12;
+    for (int32_t y = 0; y < H; y++) {
+      const int32_t cy = (((2 * (y - EYE[1]) + 1) * close) >> 17) + EYE[1], lies = lie_[cy];
+      for (int32_t x = 0; x < W; x++) {
+        const int32_t l = ((((2 * (x - EYE[0]) + 1) * close) >> 17) + EYE[0] - lies) & (W - 1);
+        const uint32_t v = ink_[b_[l * H + ((cy + off_[l]) & (H - 1))]];
+        PFCanvas::setPixel(x, y, (uint8_t)v, (uint8_t)(v >> 8), (uint8_t)(v >> 16));
+      }
+    }
+  }
+  PFCanvas::present();
+}
+}  // namespace KinematicWave

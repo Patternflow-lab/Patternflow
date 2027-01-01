@@ -44,7 +44,7 @@ const SHOCK = 8; // how long the heat takes to go from one grain of a slab to th
 const HOLDS = 4, WIDE = [20, 12], LASTS = [1800, 1600], REST = [1800, 1500], TILT = [-300, 240]; // the holds nobody sees: how many at most, half of how many lanes each takes, how long one lasts, how long it is to the next, and how far it goes down from one lane to the next, 256 to an LED
 const MANY = [20, 54, 108]; // how many grains a lane has with K4 down, in the middle and up
 const APART = 22, SLIDE = 10; // how far a lane slides along itself with K2 down, in LEDs, and how far all of them do
-const TRAIL = [0, 96, 480]; // how long the veil is that a falling grain draws after it with K1 down, in the middle and up, 65536 to the LEDs it falls in a 256th of a second
+const TRAIL = [0, 96, 480]; // how long the veil is that a falling grain draws after it with K1 down, in the middle and up, as the time it would take to fall that far, 1024 to a second
 const LEAN = [3000, 8500, 14000], BEND = 36, STAYS = 64; // how far the lanes lean with K1 down, in the middle and up, and how they bend, 16384 to an LED for every one further down, and the row they lean about
 const CLOSE = 28672, EYE = [27, 70]; // how much of the panel K3 leaves when it is up, 65536 to all, and the place it goes to
 const COOLS = 1560; // how fast they cool, 65536 to a step of the table in a 1024th of a second
