@@ -14,8 +14,8 @@
 // is an addition and a look at a table for each of the four parts, and nothing
 // is multiplied there. What is worked out for a row is where each part of the
 // light was by then, from two beats that are kept. The table of what a part
-// gives at every step from black to white is made again only while K2 or K3
-// turns. All of it is static, 9 KB.
+// gives at every step, past black and past white as well, is made again only
+// while K2 or K3 turns. All of it is static, 20 KB.
 
 #pragma once
 #include <Arduino.h>
@@ -40,11 +40,11 @@ constexpr int32_t N = 6, PARTS = 4, BEATS = 512, STEPS = 1024;  // how many slic
 constexpr int32_t PULL = 1250, SPRING = 5, FORCE = 800, STIR = 131;  // the weight: how hard it is pulled down, how stiff the spring is beside that, how much it always has in it, and how hard it is rocked, 4096 to one
 constexpr int32_t LEAN = 8600, WAVER = 4600, SLOW = 2900;  // which way the light hangs, how far that goes to either side, 65536 to a turn, and how slowly
 constexpr int32_t SLIDE = 900;  // how far the light goes up and down as the weight bounces, 4096 to all of it
-constexpr int32_t PX = 30, PY = 58, LONG = 150;  // the point it turns about, and how many LEDs there are from black to white
-constexpr int32_t LAG = 9200, GAP = 16000;  // how late a slice is for the one before, 256 to a beat, and how far K1 sends the half ahead of all the rest on the way up
-constexpr int32_t TWIST[2] = {13000, -16000}, ROLL = 27;  // how far a row 64 LEDs from that point is turned with K4 down and with it up, 65536 to a turn, and how late the last row is for the first, 32 to as much of a beat as that, 256 to one
+constexpr int32_t PX = 30, PY[2] = {58, 62}, LONG = 150;  // the point it turns about, with K4 down and with it up, and how many LEDs there are from black to white
+constexpr int32_t LAG = 9200, GAP = 6000, FAN = 2800;  // how late a slice is for the one before, 256 to a beat, how far K1 sends the half ahead of all the rest on the way up, and how much less each part bends than the one before, 4096 to all
+constexpr int32_t TWIST[2] = {13000, -26000}, ROLL = 27;  // how far a row 64 LEDs from that point is turned, with K4 down and with it up, 65536 to a turn, and how late the last row is for the first, 32 to as much of a beat as that, 256 to one
 constexpr int32_t SHOVE = 250, RISE = 600, FALL = 2200;  // how far taps push each part from the one before, 4096 to all from black to white, and how long it takes to and how soon that goes, 1024 to a second
-constexpr int32_t SPILL = 4200, BRIM = 240;  // how far K3 turns the light up, 4096 to as much again, and how many steps past its end it stays white with K3 down
+constexpr int32_t SPILL = 4200, BRIM = 240, FALLS[2] = {220, 56};  // how far K3 turns the light up, 4096 to as much again, how many steps past its end it stays white with K3 down, and within how many it is back at black after that, at first and with K3 up
 constexpr uint8_t INK[6][3] = {{4, 0, 3}, {50, 12, 32}, {110, 46, 72}, {132, 178, 206}, {186, 216, 234}, {252, 254, 255}};  // what a fifth more of the light each time looks like
 
 float lagK = 0.0f, slicesK = 2.0f, spillK = 0.0f, rowsK = 0.06f;  // where the Lab opens them
@@ -52,8 +52,8 @@ float lagK = 0.0f, slicesK = 2.0f, spillK = 0.0f, rowsK = 0.06f;  // where the L
 static int32_t k_[4], set_, part_, left_, far_, held_;
 static int32_t x_, y_, u_, v_, c_, n_;  // where the weight is, how fast it goes, 65536 to one, how long it has, and the last beat that is kept
 static int16_t hc_[BEATS], hs_[BEATS], ho_[BEATS];  // at every beat, which way the light got brighter, 16384 to one, and how far up it was
-static uint8_t t_[PARTS * STEPS], row_[W];
-static int32_t was_, lag_, gap_, shove_, roll_, twist_, over_, brim_;
+static uint8_t t_[PARTS * STEPS], wide_[PARTS * 3 * STEPS], row_[W];
+static int32_t was_, lag_, gap_, fan_, shove_, roll_, twist_, py_, over_, brim_, falls_;
 static uint32_t ink_[256];
 
 static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -94,7 +94,6 @@ static void beat() {  // the weight goes on, 64 times a second. It swings and bo
 
 static void cut(int32_t slices) {  // how much light every part gives at every step from black to white
   const int32_t soft = most(1, over_ * 14400 / (4096 * LONG));  // one LED, 16 to a step
-  const bool open = brim_ > 0;
   memset(t_, 0, sizeof(t_));
   for (int32_t b = 0; b < N; b++) {
     int32_t k = most(1, b);
@@ -102,10 +101,21 @@ static void cut(int32_t slices) {  // how much light every part gives at every s
     const int32_t light = 255 * (64 - (32 >> b)) / 63 - 255 * (64 - (64 >> b)) / 63, h = 8192 >> k, g = b ? (h * clip(slices - k * 256, 0, 256)) >> 8 : 0, from = 2 * h - g, to = 2 * h + g;
     uint8_t* const o = t_ + least(b, PARTS - 1) * STEPS;
     for (int32_t i = 0; i < STEPS; i++) {  // on both sides of every place where that one comes on, a piece so wide turns over
-      const int32_t p = i * 16 + 8, q = p & (4 * h - 1), low = open && p < from ? -65536 : -q, high = open && p >= 16384 - 4 * h + to ? 65536 : 4 * h - q;
+      const int32_t p = i * 16 + 8, q = p & (4 * h - 1), low = p < from ? -65536 : -q, high = p >= 16384 - 4 * h + to ? 65536 : 4 * h - q;
       const int32_t d = q < from ? most(q - from, low) : q < 2 * h ? least(q - from, 2 * h - q) : q < to ? most(2 * h - q, q - to) : least(q - to, high);  // how far it is from the next edge
       o[i] = (uint8_t)(o[i] + ((light * clip(128 + d * 256 / soft, 0, 256) + 128) >> 8));
     }
+  }
+  for (int32_t i = 0; i < 3 * STEPS; i++) {  // and past both ends, where it falls back in a few steps and starts again
+    const int32_t q = i - STEPS, out = (q < 0 ? -1 - q : q - STEPS) - brim_, m = most(0, out) % (falls_ + STEPS);
+    int32_t at = q, lit = 256;
+    if (q < 0 || q >= STEPS) {
+      at = STEPS - 1;
+      if (out < 0) at = q < 0 ? 0 : STEPS - 1;
+      else if (m < falls_) lit = (falls_ - m) * 256 / falls_, lit = q < 0 ? 256 - lit : lit;
+      else at = q < 0 ? STEPS - 1 - m + falls_ : m - falls_;
+    }
+    for (int32_t b = 0; b < PARTS; b++) wide_[b * 3 * STEPS + i] = (uint8_t)((t_[b * STEPS + at] * lit) >> 8);
   }
 }
 
@@ -133,11 +143,12 @@ void update(float dt, const InputFrame& input) {
   if (input.btnPressed[1]) far_ += (4096 - far_) >> 1;
   far_ -= (far_ * t + (far_ ? FALL : 0)) / (t + FALL);
   held_ = least(far_, held_ + 4096 * t / RISE);
-  const int32_t k1 = (k_[0] - 65536) >> 4, k2 = k_[1] >> 5, k3 = k_[2] >> 4, k4 = k_[3] >> 4, sq = (k2 * k2) >> 12, less = most(0, 4096 - k3 * 4);  // 4096 to all
-  lag_ = k1 < 0 ? LAG - ((LAG * ((k1 * (((k1 * 1638) >> 12) - 2458)) >> 12)) >> 12) : LAG, shove_ = (SHOVE * held_) >> 12, gap_ = (GAP * most(0, k1)) >> 12;
-  twist_ = TWIST[0] + (((TWIST[1] - TWIST[0]) * k4) >> 12), roll_ = (mag(twist_) * ROLL) >> 5;
-  over_ = 4096 + ((SPILL * ((k3 * (2458 + ((k3 * 1638) >> 12))) >> 12)) >> 12), brim_ = (((less * less) >> 12) * BRIM) >> 12;
-  const int32_t is = over_ * 8192 + k2 * 2 + (brim_ ? 1 : 0);
+  const int32_t k1 = (k_[0] - 65536) >> 4, k2 = k_[1] >> 5, k3 = k_[2] >> 4, k = k_[3] >> 4, k4 = k + ((((k * (4096 - k)) >> 12) * (2048 - k)) >> 12);  // 4096 to all
+  const int32_t sq = (k2 * k2) >> 12, up = 4096 - k3, fan = most(0, k1 + 2048) * 2 / 3, less = most(0, 4096 - k3 * 4);
+  lag_ = k1 < 0 ? LAG - ((LAG * ((k1 * (((k1 * 1638) >> 12) - 2458)) >> 12)) >> 12) : LAG, shove_ = (SHOVE * held_) >> 12, gap_ = (GAP * most(0, k1)) >> 12, fan_ = (FAN * ((fan * fan) >> 12)) >> 12;
+  twist_ = TWIST[0] + (((TWIST[1] - TWIST[0]) * k4) >> 12), py_ = PY[0] + (((PY[1] - PY[0]) * k4) >> 12), roll_ = (mag(twist_) * ROLL) >> 5;
+  over_ = 4096 + ((SPILL * ((k3 * (2458 + ((k3 * 1638) >> 12))) >> 12)) >> 12), brim_ = (((less * less) >> 12) * BRIM) >> 12, falls_ = FALLS[1] + ((((up * up) >> 12) * (FALLS[0] - FALLS[1])) >> 12);
+  const int32_t is = k3 * 8192 + k2;
   if (is != was_) was_ = is, cut(256 + (((k2 + ((sq * sq) >> 12)) * 5) >> 5));  // the faster the finer the pieces are
   left_ += us * 64;
   while (left_ >= 1000000) left_ -= 1000000, beat();
@@ -147,22 +158,18 @@ void update(float dt, const InputFrame& input) {
 void draw() {  // every part where the light was when its turn came
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t now = n_ * 256 + left_ / 3907 - 256, by = 262144 / LONG * (over_ >> 2) / 1024;  // 1024 to a step, and over an LED 4096 times as much
-  const int32_t over = over_, brim = brim_;
+  const int32_t over = over_;
   for (int32_t y = 0; y < H; y++) {
-    const int32_t a = (twist_ * (y - PY) * (y - PY)) >> 12, ca = sine((a + 16384) & 65535), sa = sine(a & 65535);
+    const int32_t turn = ((y - py_) * (y - py_) * twist_) >> 12;
     memset(row_, 0, sizeof(row_));
     for (int32_t b = 0; b < PARTS; b++) {
+      const int32_t a = (turn * (4096 - b * fan_)) >> 12, ca = sine((a + 16384) & 65535), sa = sine(a & 65535);
       const int32_t z = now - b * lag_ - (b ? gap_ : 0) - ((roll_ * y) >> 7), i = (z >> 8) & (BEATS - 1), j = (i + 1) & (BEATS - 1), g = z & 255;
       const int32_t u = hc_[i] + (((hc_[j] - hc_[i]) * g) >> 8), v = hs_[i] + (((hs_[j] - hs_[i]) * g) >> 8), o = ho_[i] + (((ho_[j] - ho_[i]) * g) >> 8) + b * shove_;
       const int32_t step = (((u * ca - v * sa) >> 14) * by) >> 12, down = (((v * ca + u * sa) >> 14) * by) >> 12;
-      const uint8_t* const t = t_ + b * STEPS;
-      int32_t f = over * 128 + ((o * over) >> 4) + down * (y - PY) - step * PX;
-      for (int32_t x = 0; x < W; x++, f += step) {
-        int32_t q = f >> 10;
-        if (q < 0) q = q + brim >= 0 ? 0 : (q + brim) & (STEPS - 1);
-        else if (q >= STEPS) q = q - brim < STEPS ? STEPS - 1 : (q - brim) & (STEPS - 1);
-        row_[x] = (uint8_t)(row_[x] + t[q]);
-      }
+      const uint8_t* const t = wide_ + (b * 3 + 1) * STEPS;
+      int32_t f = over * 128 + ((o * over) >> 4) + down * (y - py_) - step * PX;
+      for (int32_t x = 0; x < W; x++, f += step) row_[x] = (uint8_t)(row_[x] + t[clip(f >> 10, -STEPS, 2 * STEPS - 1)]);
     }
     for (int32_t x = 0; x < W; x++) {
       const uint32_t v = ink_[row_[x]];
