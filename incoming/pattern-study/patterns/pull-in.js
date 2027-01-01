@@ -1,0 +1,240 @@
+// ===== Patternflow pattern =====
+// Title:   Pull-In
+// Family:  pull-in
+// Idea:    Violet light stands in from the left and lives on the even rows of
+//          LEDs. Green stands in from the right and lives on the odd ones. So
+//          where they meet they do not stop: each goes on between the teeth of
+//          the other. They draw each other while they fill with charge, and
+//          their own stiffness holds them off. Past a point it cannot. In one
+//          place the edges leap across the dark, lock, and burn white. That
+//          runs up and down the seam from there, two bright ends going apart,
+//          and behind them it has used up what it had. The light goes down to
+//          almost nothing, the two let go, and the dark between them opens
+//          again while they fill.
+//          (Two charged plates on springs hold apart until they have come about
+//          a third of the way, and then nothing holds them. Whoever makes very
+//          small switches calls it pull-in. From memory)
+// Author:  patternflow-lab
+// Date:    2027-01-01
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: original, pattern round 817, sheet 819
+// Round:   819
+// ===============================
+// @matrix 64x128
+// @knobs Near=0..1, Loose=0..4, Folds=0..1, Charge=-1..1
+// Buttons: K4 tap strikes. In the frame it is pressed the two sides set off toward each other near the middle, and where they meet it burns and runs out from there
+//
+// Knob 1: Near. How near the two sides hang. It opens at the bottom, with the dark wide open between them and one long leap every few seconds. On the way up they come in from both edges until each stands far inside the other, and then there is no dark to cross and what runs is bars of light, up and down through the weave
+// Knob 2: Loose. How much every row goes its own way. Down here each side is one straight sheet, and it goes over nearly all at once. It opens in the middle, where the edges wind. Up here the rows come loose and stand out like hair
+// Knob 3: Folds. How deep the seam is folded. It opens with none. On the way up the two edges grow long points that stand in each other's bays, and the fire has to go round every one of them
+// Knob 4: Charge. How far back from its tip a tooth is lit. Down here only the tips are, two dotted lines in the dark. On the way up the light goes back to the edge of the panel, and up there both sides are solid
+//
+const W = 64, H = 128, ALL = 65536; // lengths go 1024 to an LED, so this is the width of the panel
+const { max, min } = Math;
+const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
+const mag = (v) => (v < 0 ? -v : v);
+const div = (a, b) => Math.trunc(a / b);
+const LOW = [0, 0, 0, -1], SPAN = [131072, 32768, 131072, 65536]; // where the four knobs start, and what takes each from there to 131072
+const GLIDE = 41; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
+const NEAR = [14848, 36864, 54272]; // where each side hangs with K1 down, in the middle and up
+const FULL = [116000, 65000, 61000]; // and how much charge it takes then, 65536 to one
+const WIND = [13312, 6144]; // how far the seam winds
+const BOW = 6144; // and how far the two lean toward one another, in turns along it
+const BENT = [0, 4096, 6144]; // how much of that there is with K2 down, in the middle and up, 4096 to all
+const PHASE = [[313, 2399], [866, -3860], [595, -3234]]; // of each of these three bends: how much of a turn to a row and to a second, 65536 to a turn
+const FOLD = [[20480, 2490, 2900], [9216, 4170, -2300]]; // the folds K3 puts in it: how far they go, and the same two
+const WIDE = 1800; // and how close together they are with K3 down, 4096 to what they are with it up
+const LATE = 9000; // how much later the right side takes them, so that the gap is not the same all along
+const START = 290; // how full they are when it is switched on, 320 to all, and one less for every row from where they will touch first
+const SPRING = 14; // what brings a row back to where it hangs
+const TIE = [8000, 1300]; // how hard the rows of a side hold on to one another with K2 down and from its middle up
+const STIFF = [102, 45]; // the left is stiffer, 64 to that
+const DRAG = 333; // what slows them
+const SQUEEZE = 12000; // and how much more when they close on one another, as the air between two plates does
+const TOP = 150000; // nothing goes faster than this, 256 times 1024 to an LED in a step
+const PULL = [3000, 10900]; // how hard each side is drawn by one of charge where the two touch
+const REACH = 64; // how far apart that is down to a quarter, sixteen to an LED
+const FEED = 34; // how fast they fill, 16384 to all of it in a step
+const EBB = [800, 2100, 80]; // and how unevenly along the seam: how much of a turn to a row and to a second, and how much, 128 to all
+const DRAIN = 176; // how fast a fire uses it up
+const STRIKE = 62000; // the charge at which a row burns by itself
+const OWN = 11; // how much less it takes when it burns already
+const NEXT = 6; // and when its neighbour does
+const WARM = 1500; // if that one burns at least this much, 4096 to all
+const TOUCH = 1000; // what a row burns at in the step the two touch
+const CATCH = 8; // how fast a fire comes, 256 to all at once
+const COOL = 6; // and how fast it goes
+const SPARK = [50, 110]; // where the two stand deep in each other one row goes by itself every so many steps, and up to so many more
+const HIT = 72; // how many steps a strike lasts. It reaches one more row every other step
+const FIRST = 8; // and this many in the first
+const HITS = [90, 240]; // how hard it drives each side
+const STRAY = [0, 1300, 7500]; // how far the teeth stand out of line with K2 down, in the middle and up
+const STIR = 6554; // how fast they change places, 65536 to a turn a second
+const BACK = [8, 27, 90, 290, 930]; // how far behind the tip the light has gone down to a third with K4 down, a quarter of the way up and so on, four to an LED
+const SIT = [[0, 900, 1900, 1500, 1100], [9000, 4600, 1700, 1400, 1100]]; // how bright that light is at the tip, and how bright the short glow on top of it, 1024 to one of the steps in INK
+const BASE = [0, 140, 500, 1100, 1900]; // what is there without any charge
+const BURN = [1000, 3000, 5400, 5200, 4800]; // what a fire puts on top of it where the two stand between each other
+const INTO = [6, 512]; // a fire starts at the tip of a tooth and goes in along it: how far at full, 4096 to one, and how much of that an LED takes
+const SHADE = [0, 2600]; // how much of its light each side loses there, 4096 to all. The green loses more, or the two would mix to grey
+const LEAST = [500, 600, 700, 2300, 3200]; // what a tip shows when its charge is all gone, 4096 to what it shows when it is full
+const EVERY = 40503; // from one row to the next, 65536 to a turn: with this no two rows near one another stand out alike, and they are spread evenly
+const INK = [[[0, 0, 0], [46, 6, 70], [136, 40, 214], [208, 136, 255], [250, 240, 255]], [[0, 0, 0], [24, 42, 0], [112, 154, 0], [208, 236, 70], [252, 255, 226]]]; // violet and green, from dark to what burns
+
+export function setup(params) {
+  const rows = () => new Int32Array(H);
+  const s = params.st = {
+    k: new Int32Array(4), on: 0, part: 0, left: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0,
+    a: [rows(), rows()], v: [rows(), rows()], rest: [rows(), rows()], // the two sides: where each row of them ends, how fast it goes, and where it would hang
+    q: rows(), f: rows(), gap: rows().fill(ALL), feed: rows(), b: rows(), // of each row the charge, how hard it burns, how far apart the two are, and how fast it fills
+    ph: new Int32Array(6), own: 0, near: 0, bent: 0, fold: 0, tie: 0, full: 0, hit: 0, at: 0, wait: 200,
+    sit: new Int32Array(261), was: -1, ink: [new Uint32Array(256), new Uint32Array(256)],
+  };
+  for (let i = 0; i < 6; i++) s.ph[i] = deal(s, 65536) << 10;
+  s.own = deal(s, 65536) << 10;
+  s.at = 52 + deal(s, 24), s.ph[2] = ((16384 - PHASE[2][0] * s.at) & 65535) << 10; // they lean nearest to one another there
+  for (let z = 0; z < 2; z++) for (let i = 0; i < 256; i++) s.ink[z][i] = tone(z, i);
+}
+function deal(s, n) { // chance, from 0 to n - 1
+  let h = Math.imul(s.seed ^ 5, 2654435761);
+  h ^= h >>> 15, h = Math.imul(h, 1274126177), h ^= h >>> 13, s.seed = h >>> 0;
+  return Math.floor((((s.seed >>> 8) & 65535) * n) / 65536);
+}
+function sine(t) { // 65536 to a turn, 16384 to one
+  let x = t & 16383;
+  if (t & 16384) x = 16384 - x;
+  const q = (x * x) >> 14, r = (x * (25733 - ((q * (10538 - ((q * 1189) >> 14))) >> 14))) >> 14;
+  return t & 32768 ? -r : r;
+}
+function way(v, k) { // what a knob says, between what it says down, in the middle and up
+  return k < 65536 ? v[0] + (((v[1] - v[0]) * (k >> 4)) >> 12) : v[1] + (((v[2] - v[1]) * ((k - 65536) >> 4)) >> 12);
+}
+function early(k) { // the first clicks up from the bottom count for more
+  const g = k >> 5;
+  return (g * (12288 - g)) >> 8;
+}
+function soon(k) { // the first clicks away from the middle count for more
+  const g = (k - 65536) >> 4;
+  return 65536 + ((g * (12288 - mag(g))) >> 9);
+}
+function five(v, k) { // the same with five places
+  const i = min(3, k >> 15);
+  return v[i] + (((v[i + 1] - v[i]) * ((k - i * 32768) >> 3)) >> 12);
+}
+function tone(z, i) {
+  const f = i * 4, j = min(3, div(f, 255)), g = f - j * 255;
+  let all = 0;
+  for (let c = 0; c < 3; c++) all |= (INK[z][j][c] + div((INK[z][j + 1][c] - INK[z][j][c]) * g, 255)) << (8 * c);
+  return all;
+}
+
+function hang(s, first) { // where the two would hang if nothing pulled. A knob that moves that takes them along
+  const bent = way(BENT, soon(s.k[1])), even = max(0, 4096 - bent), near = way(NEAR, early(s.k[0])) + ((even * 3) >> 1), fold = early(s.k[2]) >> 5, tight = WIDE + (((4096 - WIDE) * s.k[2]) >> 17), far = near - s.near;
+  for (let y = 0; y < H; y++) {
+    const [p, q, r] = PHASE.map((w, i) => sine((s.ph[i] >> 10) + w[0] * y));
+    const wind = (WIND[0] * p + WIND[1] * q) >> 14, bow = (BOW * r) >> 14;
+    s.feed[y] = FEED + ((FEED * EBB[2] * sine((s.ph[3] >> 10) + EBB[0] * y)) >> 21);
+    for (let z = 0; z < 2; z++) {
+      let crease = 0;
+      for (let i = 0; i < 2; i++) crease += (FOLD[i][0] * sine((s.ph[4 + i] >> 10) + ((FOLD[i][1] * (y - 64) * tight) >> 12) - z * LATE)) >> 14;
+      if (z) crease = -crease;
+      const lean = bow + (z ? -wind : wind), to = near + ((lean * bent) >> 12) + ((crease * fold) >> 12);
+      s.a[z][y] = clip(first ? to : s.a[z][y] + far + ((lean * (bent - s.bent)) >> 12) + ((crease * (fold - s.fold)) >> 12), 0, ALL);
+      s.rest[z][y] = to;
+    }
+  }
+  s.near = near, s.bent = bent, s.fold = fold, s.tie = TIE[1] + (((TIE[0] - TIE[1]) * even) >> 12);
+  s.full = way(FULL, early(s.k[0])) + even * 4;
+}
+
+function step(s) { // 256 to a second
+  const { q, f, gap } = s, hurt = s.hit ? FIRST + ((HIT - s.hit) >> 1) : 0; // a strike spreads from where it starts
+  for (let y = 0; y < H; y++) {
+    const g = ALL - s.a[0][y] - s.a[1][y];
+    if (g <= 0 && gap[y] > 0 && q[y] > 20000) f[y] = max(f[y], TOUCH);
+    gap[y] = g;
+  }
+  for (let z = 0; z < 2; z++) {
+    const at = s.a[z], v = s.v[z], rest = s.rest[z], tie = (s.tie * STIFF[z]) >> 6;
+    let up = at[0] - rest[0];
+    for (let y = 0; y < H; y++) {
+      const off = at[y] - rest[y], down = y < H - 1 ? at[y + 1] - rest[y + 1] : off, c = q[y] >> 4, far = div(4096 * REACH, REACH + (max(0, gap[y]) >> 6));
+      const slow = DRAG + (v[y] > 0 ? (SQUEEZE * far) >> 12 : 0);
+      let go = ((((((c * c) >> 12) * ((far * far) >> 12)) >> 12) * PULL[z]) >> 12) + ((-off * SPRING) >> 8) + ((((up + down - 2 * off) >> 3) * tie) >> 5) - (((v[y] >> 4) * slow) >> 12);
+      const d = mag(y - s.at);
+      if (d < hurt) go += (hurt - d) * HITS[z];
+      v[y] = clip(v[y] + go, -TOP, TOP);
+      up = off;
+      const to = at[y] + (v[y] >> 8);
+      at[y] = clip(to, 0, ALL);
+      if (at[y] !== to) v[y] = 0;
+    }
+  }
+  if (!--s.wait) {
+    const y = deal(s, H);
+    s.wait = SPARK[0] + deal(s, SPARK[1]);
+    if (gap[y] < -8192 && q[y] > 45000) f[y] = max(f[y], 1600);
+  }
+  let above = 0;
+  for (let y = 0; y < H; y++) {
+    const had = f[y], heat = max(above, y < H - 1 ? f[y + 1] : 0), to = gap[y] < 0 && q[y] + max(had * OWN, heat > WARM ? heat * NEXT : 0) > STRIKE ? 4096 : 0, d = mag(y - s.at);
+    above = had;
+    f[y] = had + (((to - had) * (to ? CATCH : COOL)) >> 8);
+    if (d < hurt) q[y] += max(0, ((112000 - d * 1000 - q[y]) * (hurt - d)) >> 9);
+    q[y] += ((s.full - q[y]) * s.feed[y] - ((q[y] * (f[y] >> 2)) >> 10) * DRAIN) >> 14;
+  }
+  if (s.hit) s.hit--;
+}
+
+function turn(s, t) {
+  for (let i = 0; i < 3; i++) s.ph[i] = (s.ph[i] + PHASE[i][1] * t) & 0x3ffffff;
+  s.ph[3] = (s.ph[3] + EBB[1] * t) & 0x3ffffff;
+  for (let i = 0; i < 2; i++) s.ph[4 + i] = (s.ph[4 + i] + FOLD[i][2] * t) & 0x3ffffff;
+  s.own = (s.own + STIR * t) & 0x3ffffff;
+}
+
+export function update(dt, input, params) {
+  const s = params.st, v = (input && input.knobValues) || [];
+  s.part += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000) * 16;
+  const t = div(s.part, 15625); // 1024 to a second
+  s.part -= t * 15625;
+  for (let i = 0; i < 4; i++) {
+    const to = clip(Math.floor(((v[i] ?? [0, 2, 0, 0.06][i]) - LOW[i]) * SPAN[i] + 0.5), 0, 131072), d = to - s.k[i];
+    if (d) s.k[i] = !s.on || mag(d) < 128 ? to : s.k[i] + div(d * t, t + GLIDE);
+  }
+  if (!s.on) {
+    hang(s, true);
+    for (let y = 0; y < H; y++) s.q[y] = div((s.full >> 6) * (START - mag(y - s.at)), 5);
+  }
+  s.on = 1;
+  if (input && input.btnPressed && input.btnPressed[3]) s.hit = HIT, s.at = 44 + deal(s, 40);
+  turn(s, t), hang(s, false);
+  s.left += t;
+  while (s.left >= 4) s.left -= 4, step(s);
+}
+
+export function draw(display, params) {
+  const s = params.st, { q, f, sit, ink, b } = s, k4 = s.k[3];
+  if (k4 !== s.was) {
+    s.was = k4;
+    const back = five(BACK, k4);
+    for (let i = 0, e = five(SIT[0], k4) * 256, p = five(SIT[1], k4) * 256; i < 261; i++) sit[i] = (e + p) >> 8, e -= div(e, back), p -= div(p, 10);
+  }
+  const base = five(BASE, k4), least = five(LEAST, k4), burns = five(BURN, k4), stray = way(STRAY, soon(s.k[1]));
+  for (let y = 0; y < H; y++) { // how long each tooth is. Most keep close to the edge they stand in and a few go far
+    const own = 2 * sine((s.own >> 10) + y * EVERY);
+    b[y] = clip(s.a[y & 1][y] + (((stray >> 2) * ((own * mag(own)) >> 15)) >> 11), 0, ALL);
+  }
+  for (let y = 0; y < H; y++) {
+    const z = y & 1, long = b[y], meets = max(y ? b[y - 1] : 0, y < H - 1 ? b[y + 1] : 0), has = min(4480, div(q[y] * 17, s.full >> 8)), tip = least + (((4096 - least) * has) >> 12), into = ((f[y] * f[y]) >> 12) * INTO[0], hot = (((has * has) >> 12) * burns) >> 12;
+    for (let x = 0; x < W; x++) {
+      const at = z ? W - 1 - x : x, left = long - at * 1024, c = min(1024, left);
+      if (c <= 0) {
+        display.setPixel(x, y, 0, 0, 0);
+        continue;
+      }
+      const by = clip(meets - (W - 1 - at) * 1024, 0, 1024), glow = base + ((tip * sit[min(260, left >> 8)]) >> 12);
+      const v = ink[z][min(255, (((glow * (4096 - ((SHADE[z] * by) >> 10))) >> 12) + ((((clip(into - ((left * INTO[1]) >> 10), 0, 4096) * hot) >> 12) * by) >> 10)) >> 4)];
+      display.setPixel(x, y, ((v & 255) * c) >> 10, (((v >> 8) & 255) * c) >> 10, (((v >> 16) & 255) * c) >> 10);
+    }
+  }
+}
