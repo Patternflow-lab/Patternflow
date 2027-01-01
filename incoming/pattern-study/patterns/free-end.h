@@ -46,10 +46,10 @@ constexpr int32_t MID = 6, TOP = -26 * 256;  // MID is the block that stays wher
 constexpr int32_t FAR = 19000;  // a place on the panel is never farther than this from the middle of it, whichever way the stack lies
 constexpr int32_t PLACE[N] = {0, 3, 5, 8, 10, 13, 17, 19, 22, 25, 27, 31, 33, 36, 39};  // where the pieces of each begin
 constexpr int32_t PACE = 11;  // steps in four seconds. In every step one front on its way down passes an LED and one on its way up, so the seventh comes three whole steps after the first, and that is more than a second
-constexpr int32_t HARD = 4700, REST = 620, KEEP = 232;  // how hard a blow is, how hard the load on both ends, and how much of what is not the load is left after a step, 256 to all of it
+constexpr int32_t HARD = 4700, REST = 620, KEEP = 228;  // how hard a blow is, how hard the load on both ends, and how much of what is not the load is left after a step, 256 to all of it
 constexpr int32_t PULL = -80, OPEN = 53, WIDE = 64 * 44;  // a joint that is pulled harder than this comes open, this is how fast it does, and it is never wider than this, 64 to an LED before the size
-constexpr int32_t WAIT[2] = {2, 4}, LONG[2] = {2, 3};  // how many steps from one blow to the next, and up to how many more, and the same for how long it lasts
-constexpr int32_t LATE[5] = {0, 720, 1800, 2700, 3200}, LATEST = 7500;  // how much later the far edge hears of it, for K1 at the bottom, a quarter of the way up and so on, 256 to a step, and no later than this
+constexpr int32_t WAIT[2] = {2, 4}, LONG[2] = {3, 2};  // how many steps from one blow to the next, and up to how many more, and the same for how long it lasts
+constexpr int32_t LATE[5] = {0, 720, 1800, 2300, 2500}, LATEST = 4600;  // how much later the far edge hears of it, for K1 at the bottom, a quarter of the way up and so on, 256 to a step, and no later than this
 constexpr int32_t FIRST[5] = {0, 0, 0, 7000, 11776};  // how far from the left edge it is heard first, 256 to an LED
 constexpr int32_t TILT[5] = {-280, 190, 410, 720, 960};  // and how far the whole stack leans, 1024 to an LED down for an LED across
 constexpr int32_t SIZE[5] = {540, 840, 1300, 1900, 2600};  // how big the blocks are, K2, 1024 to one
@@ -111,7 +111,7 @@ static void step() {  // everything in the blocks goes one piece on
   if (blow_ > 0) blow_--;
   else if (--wait_ < 0) {
     wait_ = WAIT[0] + deal(WAIT[1]), blow_ = LONG[0] + deal(LONG[1]);
-    where_ = 4 + ((where_ - 3 + deal(3)) % 4), side_ = where_ < MID ? 1 : 0;  // never where it was, always on the panel, and towards the middle of it
+    where_ = 4 + ((where_ - 3 + deal(4)) % 5), side_ = where_ < MID ? 1 : 0;  // never where it was, always on the panel, and towards the middle of it
   }
   for (int32_t k = 0, i = 0; k < N; k++) {
     const int32_t e = i + BAR[k][0] - 1;
@@ -134,7 +134,7 @@ static void step() {  // everything in the blocks goes one piece on
 
 void setup() {
   seed_ = esp_random();
-  on_ = part_ = time_ = now_ = blow_ = side_ = last_ = push_ = jolt_ = fast_ = 0, wait_ = 2, where_ = 4, hard_ = HARD;
+  on_ = part_ = time_ = now_ = blow_ = side_ = last_ = push_ = jolt_ = fast_ = 0, wait_ = 2, where_ = 4, hard_ = HARD * 2;
   for (int32_t i = 0; i < 4; i++) k_[i] = to_[i] = left_[i] = 0;
   for (int32_t i = 0; i < TAPS; i++) hits_[i] = 9999, much_[i] = 0;
   for (int32_t i = 0; i < 1024; i++) ink_[i] = tone((i - 512) * 16);
@@ -159,9 +159,9 @@ void update(float dt, const InputFrame& input) {
     k_[i] += !on_ || t >= left_[i] ? d : d * t / left_[i], left_[i] -= t;
   }
   on_ = 1;
-  if (input.btnPressed[2]) push_ = KICK, last_ = (last_ + 1) % TAPS, hits_[last_] = 0, much_[last_] = hard_, hard_ >>= 2;
+  if (input.btnPressed[2]) push_ = KICK, last_ = (last_ + 1) % TAPS, hits_[last_] = 0, much_[last_] = hard_ >> 1, hard_ >>= 3;
   for (int32_t i = 0; i < TAPS; i++) hits_[i] = least(9999, hits_[i] + t);
-  hard_ = least(HARD, hard_ + t);
+  hard_ = least(HARD * 2, hard_ + t);
   for (int32_t n = t; n > 0; n -= 16) {  // a 64th of a second at a time, so that it is the same at every frame rate
     const int32_t h = least(16, n), e = least(h, push_);
     fast_ = clip(fast_ + ((e * KNOCK - (jolt_ * LOAD + fast_ * DRAG) * h) >> 10), -16000, 16000), push_ -= e;
@@ -172,7 +172,7 @@ void update(float dt, const InputFrame& input) {
   while (time_ >= 4096) time_ -= 4096, step();
   const int32_t size = five(SIZE, k_[1]), late = least(LATEST, five(LATE, k_[0]) * 1300 / size), first = five(FIRST, k_[0]), cut = five(CUT, k_[2]);  // smaller blocks hear later in steps, so that a front slants as much in them as in big ones
   const int32_t tilt = five(TILT, k_[0]), now = (now_ - 1) * 256 + (time_ >> 4);
-  const int32_t turn = ((k_[3] - UPRIGHT) * 17) >> 7, slip = k_[2] >> 7;
+  const int32_t turn = ((k_[3] - UPRIGHT) * 17) >> 7, slip = k_[2] >> 7, lift = jolt_ * least(size, 1300) / 1300;  // small blocks are not thrown as far by a tap
   sn_ = sine(turn), cs_ = sine(turn + 16384);
   int32_t tall[N];
   for (int32_t k = 0; k < N; k++) high_[k] = (BAR[k][1] * size) >> 6, over_[k] = 16777216 / high_[k], tall[k] = high_[k] * BAR[k][0];  // how tall a piece of it is, 256 to an LED
@@ -185,13 +185,13 @@ void update(float dt, const InputFrame& input) {
     s.late = after, s.from = from, s.part = w, s.was = light_[a], s.is = light_[b];
     int32_t k = MID, y = from;
     while (k > 0 && y > -FAR) {  // the blocks above, as far as the panel goes. Those beyond it are put out of the way
-      k--, y -= jolt_ + 4 * (g[k] + (((q[k] - g[k]) * w) >> 8));  // how wide the joint below a block is here
+      k--, y -= lift + 4 * (g[k] + (((q[k] - g[k]) * w) >> 8));  // how wide the joint below a block is here
       s.ends[k][1] = y, y -= tall[k], s.ends[k][0] = y;
     }
     while (k > 0) k--, s.ends[k][0] = s.ends[k][1] = -FAR * 4;
     for (k = MID, y = from; k < N && y <= FAR; k++) {
       s.ends[k][0] = y, y += tall[k], s.ends[k][1] = y;
-      if (k < N - 1) y += jolt_ + 4 * (g[k] + (((q[k] - g[k]) * w) >> 8));
+      if (k < N - 1) y += lift + 4 * (g[k] + (((q[k] - g[k]) * w) >> 8));
     }
     while (k < N) s.ends[k][0] = s.ends[k][1] = FAR * 4, k++;
   }
