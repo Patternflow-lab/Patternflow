@@ -12,7 +12,7 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Ten walls and two lamps are twenty shadows. A frame first works out the
-// lines each of them lies between, in floats, and only goes through the rows
+// lines each of them lies between, in floats. It only goes through the rows
 // and the LEDs inside. Where a solid wall takes all of a lamp they are set to
 // nothing at once. At the soft edge, and behind bars, an LED looks back at the
 // wall, which is a few multiplications and two or three tables and no
@@ -41,7 +41,7 @@ constexpr int32_t W = FRAME_W, H = FRAME_H, N = 10;
 constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, 0.06f}, SPAN[4] = {32768.0f, 16384.0f, 65536.0f, 69719.0f};  // where the four knobs start, and what takes each from there to 65536
 constexpr int32_t GLIDE = 136;  // the picture goes from one click of a knob to the next. It sets off in the frame the knob moves and gets there in this long, 1024 to a second, at one speed all the way, so a hand that goes on turning meets no steps
 constexpr int32_t SIZE[N] = {256, 140, 384, 102, 230, 486, 128, 282, 90, 358};  // half of how long a wall is, 256 to an LED before K2
-constexpr int32_t SWING[3] = {2880, 2100, 350}, REACH[2] = {38, 50};  // how fast the lamps swing across, how fast down, and how fast the swing goes over from one to the other, 2^24 to a turn, in a 1024th of a second. And how far they swing, in LEDs
+constexpr int32_t SWING[3] = {2880, 2100, 350}, REACH[2] = {38, 50};  // how fast the lamps swing, across and then down. The third is how fast the swing goes over from one to the other. 2^24 to a turn, in a 1024th of a second. And how far they swing, in LEDs
 constexpr int32_t SPRING = 717;  // how long the beam gives after a tap, 1024 to a second
 constexpr int32_t HOME[2][2] = {{17, 36}, {47, 92}};  // where each lamp hangs when it hangs still
 constexpr int32_t LAMP = 2176, NEAR = 154;  // how broad a lamp is, and how soft an edge is at the foot of a wall, 256 to an LED
@@ -64,7 +64,7 @@ static uint8_t comb_[LEVEL][64];  // how much of a wall there is at 64 places fr
 static int32_t was_;
 static int32_t k_[4], to_[4], left_[4], on_, part_;
 static int32_t ph_[4], lamp_[2][2];  // the swing across, the swing down, whose turn it is, and the slow sway of the walls. Where the lamps are
-static int32_t even_, give_, from_, hit_, up_;  // what a lamp gives however far off, 4096 to all of it. How far a tap has the beam down, 4096 to all the way, from where it was struck, for how long, and whether the lamps go up instead
+static int32_t even_, give_, from_, hit_, up_;  // what a lamp gives however far off, 4096 to all of it. How far a tap has the beam down, 4096 to all the way. Where it was struck and how long ago. Whether the lamps go up instead
 static int32_t z_, bar_, cell_;  // how high the lamps hang, how broad a bar is, 256 to a solid wall, and how far it is from one to the next
 static uint32_t seed_;
 

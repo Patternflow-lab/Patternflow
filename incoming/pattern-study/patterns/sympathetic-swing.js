@@ -38,7 +38,7 @@ const div = (a, b) => Math.trunc(a / b);
 const LOW = [-1, 0, 0, 0.06], SPAN = [32768, 16384, 65536, 69719]; // where the four knobs start, and what takes each from there to 65536
 const GLIDE = 136; // the picture goes from one click of a knob to the next. It sets off in the frame the knob moves and gets there in this long, 1024 to a second, at one speed all the way, so a hand that goes on turning meets no steps
 const SIZE = [256, 140, 384, 102, 230, 486, 128, 282, 90, 358]; // half of how long a wall is, 256 to an LED before K2
-const SWING = [2880, 2100, 350], REACH = [38, 50]; // how fast the lamps swing across, how fast down, and how fast the swing goes over from one to the other, 2^24 to a turn, in a 1024th of a second. And how far they swing, in LEDs
+const SWING = [2880, 2100, 350], REACH = [38, 50]; // how fast the lamps swing, across and then down. The third is how fast the swing goes over from one to the other. 2^24 to a turn, in a 1024th of a second. And how far they swing, in LEDs
 const SPRING = 717; // how long the beam gives after a tap, 1024 to a second
 const HOME = [[17, 36], [47, 92]]; // where each lamp hangs when it hangs still
 const LAMP = 2176, NEAR = 154; // how broad a lamp is, and how soft an edge is at the foot of a wall, 256 to an LED
@@ -49,7 +49,7 @@ const INK = [[150, 240, 200], [115, 15, 78]]; // the two lights. Together they a
 export function setup(params) {
   const s = params.st = {
     k: new Int32Array(4), to: new Int32Array(4), left: new Int32Array(4), on: 0, part: 0,
-    // ph is the swing across, the swing down, whose turn it is, and the slow sway of the walls. give is how far a tap has the beam down, 4096 to all the way, from where it was struck, for how long, and whether the lamps go up instead
+    // ph is the swing across, the swing down, whose turn it is, and the slow sway of the walls. give is how far a tap has the beam down, 4096 to all the way. from is where it was struck and hit how long ago. With up the lamps go up instead
     seed: Math.floor(Math.random() * 4294967296) >>> 0, ph: new Int32Array(4), give: 0, from: 0, hit: SPRING, up: 0,
     // lit is how much of each lamp an LED of the floor gets, 255 to all of it
     wall: [], lamp: [[0, 0], [0, 0]], lit: [new Uint8Array(W * H), new Uint8Array(W * H)],
