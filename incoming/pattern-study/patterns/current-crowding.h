@@ -19,7 +19,7 @@
 // how the light bows in it. A square a cut runs through takes the same light
 // turned about on the far side. Only in the few squares on the very end is the
 // light worked out at every LED. A square in the open part of a cut is filled
-// in one go. All of it is static, 30 KB.
+// in one go. All of it is static, 31 KB.
 
 #pragma once
 #include <Arduino.h>
@@ -343,7 +343,7 @@ static inline void across(int32_t a, int32_t b, int32_t c, int32_t d, int32_t bo
     to[0] += x >> 4, to[1] += (x + b + bow * 3) >> 4, to[2] += (x + b * 2 + bow * 4) >> 4, to[3] += (x + b * 3 + bow * 3) >> 4;
   }
 }
-static void holes(int32_t x0, int32_t y0, int32_t mo) {  // how much of each LED of a square lies in a cut, and how bright that carries
+static __attribute__((noinline)) void holes(int32_t x0, int32_t y0, int32_t mo) {  // how much of each LED of a square lies in a cut, and how bright that carries
   const bool carry = carry_;
       memset(hole_, 0, sizeof(hole_)), memset(wire_, 0, sizeof(wire_));
       for (int32_t l = 0; mo >> l; l++) {
@@ -352,7 +352,6 @@ static void holes(int32_t x0, int32_t y0, int32_t mo) {  // how much of each LED
         const int32_t u0 = x0 * 16 - s.x, w0 = y0 * 16 - s.y, far = s.b + 10, c = s.c * 16, q = s.q * 16;
         int32_t x = u0 * s.c + w0 * s.q - s.m * 16384, y = w0 * s.c - u0 * s.q;
         for (int32_t f = 0, o = 0; f < CELL; f++, x += q - c * CELL, y += c + q * CELL)
-#pragma GCC unroll 4
         for (int32_t h = 0; h < CELL; h++, o++, x += c, y -= q) {
           const int32_t w = y >> 14;
           if (mag(w) > far) continue;
@@ -363,7 +362,7 @@ static void holes(int32_t x0, int32_t y0, int32_t mo) {  // how much of each LED
         }
       }
 }
-template <bool V> static void special(int32_t i, int32_t j, int32_t up, int32_t down, int32_t mn, int32_t mo, int32_t ms, int32_t mb) {
+template <bool V> static __attribute__((noinline)) void special(int32_t i, int32_t j, int32_t up, int32_t down, int32_t mn, int32_t mo, int32_t ms, int32_t mb) {
   const int32_t x0 = i * CELL, y0 = j * CELL;
   if (mo) holes(x0, y0, mo);
   int32_t g[3][5];  // the four corners, and how far the light bows out between them
@@ -391,7 +390,6 @@ template <bool V> static void special(int32_t i, int32_t j, int32_t up, int32_t 
     for (int32_t k = 0; k < (V ? 3 : 2); k++) for (int32_t e = 0; e < 4; e++) g[k][e] -= own[k][e];
     if (mn >> l & 1) {
       for (int32_t f = 0, t = 0; f < CELL; f++, x += q - c * CELL, y += c + q * CELL)
-#pragma GCC unroll 4
       for (int32_t h = 0; h < CELL; h++, t++, x += c, y -= q) {
         if (mo && hole_[t] == 256) continue;
         int32_t gr, gi, sr, si;
@@ -421,7 +419,6 @@ template <bool V> static void special(int32_t i, int32_t j, int32_t up, int32_t 
       int32_t ax = t[0][0] + t[0][2] * f - t[0][4] * BOW[f], ay = t[1][0] + t[1][2] * f - t[1][4] * BOW[f], ap = 0, dp = 0;
       const int32_t dx = t[0][1] + t[0][3] * f, dy = t[1][1] + t[1][3] * f;
       if (V) ap = t[2][0] + t[2][2] * f - t[2][4] * BOW[f], dp = t[2][1] + t[2][3] * f;
-#pragma GCC unroll 4
       for (int32_t h = 0; h < CELL; h++, o++, x += c, y -= q, ax += dx, ay += dy, ap += dp) {
         const int32_t turn = (y ^ here) >> 31;  // -1 on the other side
         px_[o] += ((((ax + t[0][4] * BOW[h]) >> 4) + (ex & turn)) ^ turn) - turn, py_[o] += ((((ay + t[1][4] * BOW[h]) >> 4) + (ey & turn)) ^ turn) - turn;
@@ -433,7 +430,6 @@ template <bool V> static void special(int32_t i, int32_t j, int32_t up, int32_t 
   if (V) across(g[2][0], g[2][1], g[2][2], g[2][3], g[2][4], pv_), memset(ps_, 0, sizeof(ps_)), across(sharp_[up + i], sharp_[up + i + 1], sharp_[down + i], sharp_[down + i + 1], 0, ps_);
   if (!mo) {
     for (int32_t f = 0, e = 0; f < CELL; f++)
-#pragma GCC unroll 4
       for (int32_t h = 0, row = y0 + f; h < CELL; h++, e++) {
         const int32_t at = level(clip(px_[e], -20000, 20000), clip(py_[e], -20000, 20000));
         int32_t b = light_[at];
@@ -474,11 +470,9 @@ template <bool V> static void paint() {
           const int32_t c = s.c * 16, q = s.q * 16, ia = s.ia, by = s.glow;
           int32_t x = (x0 * 16 - s.x) * s.c + (y0 * 16 - s.y) * s.q - s.m * 16384;
           for (int32_t f = 0, o = 0; f < CELL; f++, x += q - c * CELL)
-#pragma GCC unroll 4
       for (int32_t h = 0; h < CELL; h++, o++, x += c) wire_[o] = most(wire_[o], (dome_[least(64, mag((x >> 14) * ia) >> 14)] * by) >> 18);
         }
         for (int32_t f = 0, o = 0; f < CELL; f++)
-#pragma GCC unroll 4
       for (int32_t h = 0, row = y0 + f; h < CELL; h++, o++) {
           const int32_t b = least(1023, wire_[o]);
           light(x0 + h, row, b);
@@ -526,21 +520,22 @@ template <bool V> static void paint() {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t k2 = k_[2] >> 6, carry = carry_;
-  if (carry != lit_ || k2 != combed_) {
-    const int32_t fall = ((carry * 213) >> 10) - 21, by = 166 + (carry >> 3), deep = (k2 * (2253 - ((k2 * 1229) >> 10))) >> 10;  // the first clicks do the most
+  const int32_t k2 = k_[2] >> 6, k3 = k_[3] >> 6, carry = carry_;
+  if (k3 != lit_ || k2 != combed_) {
+    const int32_t up = clip(((k3 - 400) * 1681) >> 10, 0, 1024), fall = ((carry * 213) >> 10) - 21 - ((up * 40) >> 10), by = 166 + (carry >> 3) + ((up * 530) >> 10), top = (1024 - ((up * 250) >> 10)) * 1023;  // from two fifths up the light wells out of the ends of the cuts
+    const int32_t deep = (k2 * (2253 - ((k2 * 1229) >> 10))) >> 10;  // the first clicks do the most
     const int32_t out = clip(((k2 - 400) * 1681) >> 10, 0, 1024), high = 1331 + ((out * 100) >> 10), low = 100 - ((out * 80) >> 10), mean = 1024 - low - ((high * (2048 - out) * 3) >> 14);  // and the upper ones put out every other thread where it is
     blur_ = 1024 - (out >> 1);
     for (int32_t i = 0; i < STEPS; i++) {  // how bright each step of light is, 1023 to the most. The more the cuts carry, the darker the plate
       const int32_t y = fall - (((i - ONE) * by) >> 8), f = y & 63, p = 1024 + ((f * (43024 + f * 352)) >> 12), n = y >> 6;  // 1024 to one
-      const int32_t b = n > 9 ? 0 : 1047552 / (1024 + (n < 0 ? p >> least(20, -n) : p << n));
+      const int32_t b = n > 9 ? 0 : top / (1024 + (n < 0 ? p >> least(20, -n) : p << n));
       comb_[i] = (int16_t)((b * clip(DENSE - i * 2, 40, 256)) >> 4), light_[i] = (int16_t)(b - ((((mean * deep) >> 10) * comb_[i]) >> 14));
     }
     for (int32_t i = 0; i < 512; i++) {  // and how much brighter or darker a thread is than that, from the middle of one to the next but one
       const int32_t c = (sine((i * 256 + 16384) & 65535) + 16384) >> 5, n = (c * c) >> 10;  // 1024 in the middle of a thread
       thread_[i] = (int16_t)((((n * (i > 127 && i < 384 ? (high * (1024 - out)) >> 10 : high)) >> 10) + low + mean - 1024) * deep >> 10);
     }
-    lit_ = carry, combed_ = k2;
+    lit_ = k3, combed_ = k2;
   }
   mark();
   if (k2) paint<true>();

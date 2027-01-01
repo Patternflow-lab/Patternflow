@@ -27,7 +27,7 @@
 // Knob 1: Rank. How the cuts fall in line. In the middle they lie where they happened. On the way down they file in end to end, down there they are one long seam down the panel, and the light squeezes through between every two. On the way up they step side by side, and up there they stand in a rank and the light has to wind in between them
 // Knob 2: Cut. How deep the plate is cut. Down here there are only nicks in a whole bright plate. On the way up they lengthen and gape, and up there the plate is mostly black openings with bright necks between them
 // Knob 3: Threads. How far the light is combed into threads. Down here it is one smooth glow. From the first click lines show in it that run the way the light runs, and by the middle they stand on black. They bend round every cut and bunch at its ends. From there on every other one goes out where it is, and up there a handful of threads hang wide apart
-// Knob 4: Carry. Whether a cut stops the light or carries it. Down here it is a black gap in a lit plate. On the way up the plate goes dark and the cuts fill with light. From a third up they run on as well, and up there they are long wires that burn white in the dark and draw all of it in
+// Knob 4: Carry. Whether a cut stops the light or carries it. Down here it is a black gap in a lit plate. On the way up the plate goes dark and the cuts fill with light. From a third up they run on as well and light wells out of their ends, and up there they are long wires that burn in the dark and reach for one another
 //
 const W = 64, H = 128;
 const { max, min } = Math;
@@ -361,21 +361,22 @@ function special(s, i, j, up, down, lines) { // a square near the end of a cut, 
 }
 
 export function draw(display, params) {
-  const s = params.st, { light, comb, thread, red, green, blue, carry, sx, sy, sv, px } = s, k2 = s.k[2] >> 6, lines = k2 > 0;
-  if (carry !== s.lit || k2 !== s.combed) {
-    const fall = ((carry * 213) >> 10) - 21, by = 166 + (carry >> 3), deep = (k2 * (2253 - ((k2 * 1229) >> 10))) >> 10; // the first clicks do the most
+  const s = params.st, { light, comb, thread, red, green, blue, carry, sx, sy, sv, px } = s, k2 = s.k[2] >> 6, k3 = s.k[3] >> 6, lines = k2 > 0;
+  if (k3 !== s.lit || k2 !== s.combed) {
+    const up = clip(((k3 - 400) * 1681) >> 10, 0, 1024), fall = ((carry * 213) >> 10) - 21 - ((up * 40) >> 10), by = 166 + (carry >> 3) + ((up * 530) >> 10), top = (1024 - ((up * 250) >> 10)) * 1023; // from two fifths up the light wells out of the ends of the cuts
+    const deep = (k2 * (2253 - ((k2 * 1229) >> 10))) >> 10; // the first clicks do the most
     const out = clip(((k2 - 400) * 1681) >> 10, 0, 1024), high = 1331 + ((out * 100) >> 10), low = 100 - ((out * 80) >> 10), mean = 1024 - low - ((high * (2048 - out) * 3) >> 14); // and the upper ones put out every other thread where it is
     s.blur = 1024 - (out >> 1);
     for (let i = 0; i < STEPS; i++) { // how bright each step of light is, 1023 to the most. The more the cuts carry, the darker the plate
       const y = fall - (((i - ONE) * by) >> 8), f = y & 63, p = 1024 + ((f * (43024 + f * 352)) >> 12), n = y >> 6; // 1024 to one
-      const b = n > 9 ? 0 : div(1047552, 1024 + (n < 0 ? p >> min(20, -n) : p << n));
+      const b = n > 9 ? 0 : div(top, 1024 + (n < 0 ? p >> min(20, -n) : p << n));
       comb[i] = (b * clip(DENSE - i * 2, 40, 256)) >> 4, light[i] = b - ((((mean * deep) >> 10) * comb[i]) >> 14);
     }
     for (let i = 0; i < 512; i++) { // and how much brighter or darker a thread is than that, from the middle of one to the next but one
       const c = (sine((i * 256 + 16384) & 65535) + 16384) >> 5, n = (c * c) >> 10; // 1024 in the middle of a thread
       thread[i] = ((((n * (i > 127 && i < 384 ? (high * (1024 - out)) >> 10 : high)) >> 10) + low + mean - 1024) * deep) >> 10;
     }
-    s.lit = carry, s.combed = k2;
+    s.lit = k3, s.combed = k2;
   }
   mark(s), lattice(s, -2, lines);
   for (let j = 0; j < NY; j++) {
