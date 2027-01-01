@@ -22,7 +22,7 @@
 // ===============================
 // @matrix 64x128
 // @knobs Linger=-1..1, Gather=0..2, Near=0..1, Load=-1..1
-// Buttons: K3 tap knocks. A white ring runs out from near the middle, what it passes burns again and every underside it reaches lets a slab go at once
+// Buttons: K3 tap knocks. A white ring runs out from near the middle, what it passes burns again, and a tenth of a second later the undersides begin to peel from there
 //
 // Knob 1: Linger. How long light lasts. Down here only what has just landed burns, and it is out again in half a second, so thin bright pieces climb through the dark and slabs drop past them. On the way up the masses fill in behind, and then everything that falls draws a teal veil down after it that closes most of the dark
 // Knob 2: Gather. How far the lanes the grains fall along stand together. Up here, where it opens, neighbours lie side by side and make masses and slabs. On the way down each bundle of lanes slides along itself by a length of its own and they all stand up, until it is in ribbons that hang nearly straight
@@ -51,8 +51,9 @@ const SPLIT = 5; // how often a lane slides with the one before it, in eighths
 const PUSH = [12, -5]; // how far all of it goes along the lanes while K1 and K4 go from the middle to an end, in LEDs
 const LEAN = [9000, -8400], OVER = 4000, STAND = -6000, BEND = 36, STIFF = 230; // how far the lanes lean with K3 down and up, how much further K1 takes them and how far K2 down stands them up, and how they bend, 16384 to an LED for every one further down, and how much less of that K3 does with K2 down, 256 to all
 const CLOSE = 36000, EYE = [28, 70]; // how much of the panel K3 leaves when it is up, 65536 to all, and the place it goes to
-const OWN = [226, 56]; // no two of them cool alike: how fast the slowest does, and how much faster the fastest, 256 to that
-const KNOCK = [1, 160, 72]; // how wide the ring is when the knob is hit, how fast it goes and where it ends, in LEDs
+const OWN = [238, 34]; // no two of them cool alike: how fast the slowest does, and how much faster the fastest, 256 to that
+const KNOCK = [1, 220, 72]; // how wide the ring is when the knob is hit, how fast it goes and where it ends, in LEDs
+const SOON = 4096; // how long after it the first of them goes, 65536 to the time between two slabs
 const INK = [[30, 0, 32], [112, 16, 76], [228, 76, 96], [255, 168, 138], [255, 232, 206]], FALL = [0, 84, 96]; // a grain that lies, from cold to hot, and one that falls
 
 export function setup(params) {
@@ -160,18 +161,17 @@ function step(s, t) {
       if (a[e] >= 0) {
         if (q[e]) q[e] = max(0, q[e] - ((t + 1) >> 1));
         else a[e] = min(32000, a[e] + t);
-        let goes = 0, hit = false;
+        let goes = 0;
         if (now) {
           const d = mag(((y[e] - s.ry + ALL / 2) & (ALL - 1)) - ALL / 2) + over;
-          hit = d >= was && d < now;
-          if (hit) a[e] = 0;
+          if (d >= was && d < now) a[e] = 0;
         }
         if (gap < ONE + 8) continue;
         if (a[j] < 0 && q[j] > 1 && a[j] > -1440 && gap < 3 * ONE) goes = q[j] - 1;
-        else if (lets || (hit && gap > 3 * ONE)) goes = slab;
+        else if (lets) goes = slab;
         if (!goes) continue;
         let held = false;
-        if (!hit) for (let h = 0; h < holds; h++) if (((at[h] - y[e]) & (ALL - 1)) < ONE) held = true;
+        for (let h = 0; h < holds; h++) if (((at[h] - y[e]) & (ALL - 1)) < ONE) held = true;
         if (held) continue;
         if (a[j] < 0 && goes === q[j] - 1) y[e] = (y[j] - ONE) & (ALL - 1), a[e] = a[j];
         else a[e] = -48;
@@ -204,7 +204,7 @@ function knock(s) { // from a grain near the middle of the panel
     const d = mag(((s.y[i] - to + ALL / 2) & (ALL - 1)) - ALL / 2);
     if (d < most) most = d, s.ry = s.y[i];
   }
-  s.ring = KNOCK[0] * 256;
+  s.ring = KNOCK[0] * 256, s.beat = (65536 - x * SWEEP - SOON) & 65535; // and the next slabs come off from there on
 }
 
 export function update(dt, input, params) {

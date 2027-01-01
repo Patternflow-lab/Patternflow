@@ -52,8 +52,9 @@ constexpr int32_t SPLIT = 5;  // how often a lane slides with the one before it,
 constexpr int32_t PUSH[2] = {12, -5};  // how far all of it goes along the lanes while K1 and K4 go from the middle to an end, in LEDs
 constexpr int32_t LEAN[2] = {9000, -8400}, OVER = 4000, STAND = -6000, BEND = 36, STIFF = 230;  // how far the lanes lean with K3 down and up, how much further K1 takes them and how far K2 down stands them up, and how they bend, 16384 to an LED for every one further down, and how much less of that K3 does with K2 down, 256 to all
 constexpr int32_t CLOSE = 36000, EYE[2] = {28, 70};  // how much of the panel K3 leaves when it is up, 65536 to all, and the place it goes to
-constexpr int32_t OWN[2] = {226, 56};  // no two of them cool alike: how fast the slowest does, and how much faster the fastest, 256 to that
-constexpr int32_t KNOCK[3] = {1, 160, 72};  // how wide the ring is when the knob is hit, how fast it goes and where it ends, in LEDs
+constexpr int32_t OWN[2] = {238, 34};  // no two of them cool alike: how fast the slowest does, and how much faster the fastest, 256 to that
+constexpr int32_t KNOCK[3] = {1, 220, 72};  // how wide the ring is when the knob is hit, how fast it goes and where it ends, in LEDs
+constexpr int32_t SOON = 4096;  // how long after it the first of them goes, 65536 to the time between two slabs
 constexpr int32_t INK[5][3] = {{30, 0, 32}, {112, 16, 76}, {228, 76, 96}, {255, 168, 138}, {255, 232, 206}}, FALL[3] = {0, 84, 96};  // a grain that lies, from cold to hot, and one that falls
 
 float lingerK = 0.0f, gatherK = 2.0f, nearK = 0.0f, loadK = 0.06f;  // where the Lab opens them
@@ -155,19 +156,17 @@ static void step(Grains& s, int32_t t) {
         if (s.q[e]) s.q[e] = (uint8_t)most(0, s.q[e] - ((t + 1) >> 1));
         else s.a[e] = (int16_t)least(32000, a + t);
         int32_t goes = 0;
-        bool hit = false;
         if (now) {
           const int32_t d = mag(((y - ry_ + ALL / 2) & (ALL - 1)) - ALL / 2) + over;
-          hit = d >= was && d < now;
-          if (hit) s.a[e] = 0;
+          if (d >= was && d < now) s.a[e] = 0;
         }
         if (gap < ONE + 8) continue;
         const bool after = s.a[j] < 0 && s.q[j] > 1;
         if (after && s.a[j] > -1440 && gap < 3 * ONE) goes = s.q[j] - 1;
-        else if (lets || (hit && gap > 3 * ONE)) goes = slab;
+        else if (lets) goes = slab;
         if (!goes) continue;
         bool held = false;
-        if (!hit) for (int32_t h = 0; h < holds; h++) if (((at[h] - y) & (ALL - 1)) < ONE) held = true;
+        for (int32_t h = 0; h < holds; h++) if (((at[h] - y) & (ALL - 1)) < ONE) held = true;
         if (held) continue;
         if (s.a[j] < 0 && goes == s.q[j] - 1) s.y[e] = (int16_t)((s.y[j] - ONE) & (ALL - 1)), s.a[e] = s.a[j];
         else s.a[e] = -48;
@@ -218,7 +217,7 @@ static void knock(const Grains& s) {  // from a grain near the middle of the pan
     const int32_t d = mag(((s.y[i] - to + ALL / 2) & (ALL - 1)) - ALL / 2);
     if (d < best) best = d, ry_ = s.y[i];
   }
-  ring_ = KNOCK[0] * 256;
+  ring_ = KNOCK[0] * 256, beat_ = (65536 - rx_ * SWEEP - SOON) & 65535;  // and the next slabs come off from there on
 }
 
 void setup() {
