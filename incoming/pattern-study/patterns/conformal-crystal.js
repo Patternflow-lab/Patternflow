@@ -37,7 +37,7 @@ const div = (a, b) => trunc(a / b);
 const LOW = [-1, 0, 0, 0.06], SPAN = [32768, 16384, 65536, 69719]; // where the four knobs start, and what takes each from there to 65536
 const GLIDE = 136; // the picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves
 const PULL = 452985, STEEP = [3277, 16384, 13107]; // how much closer the points stand from one LED to the next, 2^24 to all of it, and what K1 makes of it at its three stops, 16384 to one
-const ASIDE = 14746, BREATH = 1966, HEAVY = 2458, ACROSS = 2013000, MOST = 1510000, CROWD = [59, 50], DEEP = 113, SOON = [200, 240], HOLE = [410, 666, 4096]; // it pulls that much harder across the panel, which is half as broad as it is high, that much harder and softer as the tray breathes, and that much harder at the end of K3, 16384 to one. And never more than this
+const ASIDE = 14746, BREATH = 1966, HEAVY = 2458, ACROSS = 2013000, MOST = 1510000, CROWD = [59, 50], DEEP = 113, SOON = [200, 240], HOLE = [420, 1000, 1808]; // it pulls that much harder across the panel, which is half as broad as it is high, that much harder and softer as the tray breathes, and that much harder at the end of K3, 16384 to one. And never more than this
 const STIFF = 13867, DRAG = 25323; // how the tray goes to where it is tipped: 65536 to one
 const DRIFT = 46729, HEAVE = 353793; // the tray turns on by itself once in 90 seconds and breathes once in 12, 2^32 to a round in 1024ths of a second
 const STAY = [4900, 1700], HOP = [13038, 7823]; // how long until it tips again, at least and up to so much more, and how far round, 65536 to a turn
@@ -48,7 +48,7 @@ const COSA = 15833, SINA = 4212; // how the rows lie in the middle of the panel,
 const LEAST = -448, MANY = 1280; // how close the points stand is counted in steps, 128 to twice as close
 const LAST = 832;
 const BLUR = [28, 56], STILL = [640, 1178], PROBE = [[3, 22, 41, 60], [6, 35, 64, 92, 121]]; // points nearer to one another than the eye can follow run together into a sheet of light: from so much to so much of what the rows go in a second, 256 to all of it, and where they hardly move, 256 to an LED. And where on the panel that is measured
-const INK = [[70, 40, 210], [140, 70, 245], [215, 150, 255], [255, 238, 245], [255, 232, 170], [255, 165, 20], [190, 70, 0], [75, 15, 15]], DARK = [4, 4, 10]; // from a loner to the bottom of the heap
+const INK = [[70, 40, 210], [140, 70, 245], [215, 150, 255], [255, 238, 245], [255, 232, 170], [255, 165, 20], [205, 118, 10], [62, 30, 6]], DARK = [4, 4, 10]; // from a loner to the bottom of the heap
 
 export function setup(params) {
   const s = params.st = {
@@ -245,7 +245,7 @@ function melt(s) {
   const lo = max(STILL[0], (s.fast * BLUR[0]) >> 8), hi = max(STILL[1], (s.fast * BLUR[1]) >> 8), by = div(1048576, max(64, hi - lo));
   for (let i = 0; i < MANY; i++) {
     const room = s.room[i], sheet = 256 - apart(room, lo, hi, by);
-    s.sheet[i] = min(255, sheet), s.hole[i] = (((DEEP * sheet) >> 8) * min(apart(room * 8, lo, hi, by), 256 - apart(room, HOLE[0], HOLE[1], HOLE[2]))) >> 8; // the holes as well
+    s.sheet[i] = min(255, sheet), s.hole[i] = min(255, (sheet * min(apart(room * 8, lo, hi, by), 256 - apart(room, HOLE[0], HOLE[1], HOLE[2]))) >> 8); // the holes as well, and towards the ridge they shrink to nothing
   }
 }
 
@@ -269,9 +269,9 @@ export function draw(display, params) {
       let h = hot[i];
       if (hole[i]) { // every eighth of them, as a hole
         const g = q >> 13, e = (g & 4095) * 3547 >> 12, o = abs((((u >> 13) - ((g >> 12) << 11) + 2048) & 4095) - 2048), far = min(o * o + e * e, (2048 - o) * (2048 - o) + (3547 - e) * (3547 - e));
-        h += (hole[i] * clip((((1475 - (root(s, far) >> 6)) * room[i]) >> 10) + 128, 0, 256)) >> 8;
+        h += (DEEP * clip(((((1475 * hole[i]) >> 8) - (root(s, far) >> 6)) * room[i] >> 10) + 128, 0, 256)) >> 8;
       }
-      if (warm && la > 0) h += (wave[min(511, la >> 8)] * clip(WARM - ((hot[i] - 150) >> 0), 0, WARM)) >> 8;
+      if (warm && la > 0) h += (wave[min(511, la >> 8)] * clip(WARM + 150 - hot[i], 0, WARM)) >> 8;
       const t = ink[min(511, h)], p = (n, l) => n + (((l - n) * v) >> 8);
       display.setPixel(x, y, p(DARK[0], t >>> 16), p(DARK[1], (t >> 8) & 255), p(DARK[2], t & 255));
     }
