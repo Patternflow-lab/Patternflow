@@ -43,8 +43,10 @@ const ARM = 24, SIDE = 27, ENDS = 56, STIFF = 11, TWIST = 300; // where a bar me
 const DRAG = 333; // a bar loses so much of its speed in a 1024th of a second, 2^18 to all of it
 const CALM = 1434, FLING = [76, 104], SPIN = 4200000, LEAN = 24000, SOON = 56; // a tap: how long before the next counts in full, how fast it flings a bar across and down, how fast it turns it, how far the tray tips round, and how long the half of all that takes
 const DEEP = 1024; // the pressure of a bar is looked up by how far off it is, 8 to an LED
-const STAY = 1600, RUB = 800; // how long a mark stays at the top of K4, 1024 to a second, and how much longer one does that is made right after a tap
-const NEAR = [[150, 2111], [760, 760], [230, 230]]; // the three grounds of K2 are one stone seen from nearer or farther. How far it is on it from one LED to the next beside it and to the one below, 256 to an LED
+const STAY = 2400, EVERY = 600, RUB = 800; // how long a mark stays at the top of K4, 1024 to a second, and how much longer one does that is made right after a tap
+const NEAR = [[150, 2111], [520, 520], [256, 256]]; // the three grounds of K2 are one stone seen from nearer or farther. How far it is on it from one LED to the next beside it and to the one below, 256 to an LED
+const ROUGH = [60, 210, 256]; // and how far up and down it goes there, 256 to all the way
+const PIECES = 48;
 const GROUND = [240, 86, 40], MARK = [[14, 0, 12], [255, 244, 222]]; // the bare ground, and what the bar below and those above leave on it
 
 export function setup(params) {
@@ -53,7 +55,7 @@ export function setup(params) {
     sway: 0, lilt: 0, calm: CALM, lean: 0, pu: new Int32Array(BARS), pv: new Int32Array(BARS), ps: new Int32Array(BARS), // what is left to come of a tap
     x: new Int32Array(BARS), y: new Int32Array(BARS), turn: new Uint32Array(BARS), u: new Int32Array(BARS), v: new Int32Array(BARS), spin: new Int32Array(BARS), // where a bar is and how fast it goes, 65536 to an LED, and how it lies, 2^24 to a turn
     bell: new Int16Array(513), press: Array.from({ length: BARS }, () => new Int16Array(DEEP)), last: new Int32Array(BARS), from: new Int32Array(BARS), fine: new Int32Array(BARS), nx: new Int32Array(BARS), ny: new Int32Array(BARS), bow: new Int32Array(BARS), ox: new Int32Array(BARS), oy: new Int32Array(BARS),
-    stone: new Uint8Array(W * H), ground: new Uint8Array(W * H), seen: -1, mark: new Uint16Array(W * H).fill(65534), gone: 0, stay: 0, rub: 0, ink: new Uint32Array(130),
+    stone: new Uint8Array(W * H), ground: new Uint8Array(W * H), seen: -1, mark: new Uint16Array(W * H).fill(65534), gone: 0, stay: 0, rub: 0, beat: 0, print: 0, rough: 0, load: 0, echo: 0,  ink: new Uint32Array(130),
   };
   s.sway = deal(s, 65536) * 65536, s.lilt = deal(s, 65536) * 65536;
   for (let i = 0; i < BARS; i++) {
@@ -79,23 +81,34 @@ function sine(t) { // 65536 to a turn, 16384 to one
   return t & 32768 ? -r : r;
 }
 const cosine = (t) => sine(t + 16384);
-function level(from, to, n) { // the highest grain is 255 and the lowest 0, and there are as many of one height as of any other
-  const many = new Uint16Array(1024), lo = from.reduce((a, b) => min(a, b)), hi = from.reduce((a, b) => max(a, b)), wide = hi - lo + 1;
-  for (let i = 0; i < n; i++) many[div((from[i] - lo) * 1023, wide)]++;
-  for (let i = 0, sum = 0; i < 1024; i++) { const m = many[i]; many[i] = div((2 * sum + m) * 255, 2 * n), sum += m; }
-  for (let i = 0; i < n; i++) to[i] = many[div((from[i] - lo) * 1023, wide)];
-}
-function split(s) { // the ground is 48 pieces of broken stone, each a flat face that leans its own way. K2 says from how near it is seen
-  const N = 48, at = [], out = new Int32Array(W * H);
-  for (let i = 0; i < N; i++) { const a = deal(s, 65536), g = 1475 + deal(s, 820); at.push([deal(s, 1024), deal(s, 2048), (cosine(a) * g) >> 14, (sine(a) * g) >> 14, deal(s, 8192)]); } // 16 to an LED
-  const near = (x, y, f) => { let b = 1 << 30, k = 0, u = 0, v = 0; for (let i = 0; i < N; i++) { const dx = ((x - at[i][0] + 2560) & 1023) - 512, dy = ((y - at[i][1] + 5120) & 2047) - 1024, d = dx * dx + dy * dy; if (d < b) b = d, k = i, u = dx, v = dy; } f(k, u, v); };
-  for (let n = 0; n < 2; n++) {
-    const sum = at.map(() => [0, 0, 0]);
-    for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) near(x * 16, y * 16, (k, u, v) => { sum[k][0] += u, sum[k][1] += v, sum[k][2]++; });
-    for (let i = 0; i < N; i++) if (sum[i][2]) at[i][0] = (at[i][0] + div(sum[i][0], sum[i][2])) & 1023, at[i][1] = (at[i][1] + div(sum[i][1], sum[i][2])) & 2047;
+function near(s, x, y) { // the piece an LED is on, and how far it is from the middle of it, 16 to an LED. The stone has no edge: what goes out on one side comes in on the other
+  for (let i = 0, best = 1 << 30; i < PIECES; i++) {
+    const u = ((x - s.px[i] + 2560) & 1023) - 512, v = ((y - s.py[i] + 5120) & 2047) - 1024, d = u * u + v * v;
+    if (d < best) best = d, s.of = i, s.du = u, s.dv = v;
   }
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) near(x * 16, y * 16, (k, u, v) => { out[y * W + x] = at[k][4] + ((at[k][2] * u + at[k][3] * v) >> 4); });
-  level(out, s.stone, W * H);
+}
+function split(s) { // the stone is 48 pieces, each a flat face that leans its own way
+  const px = s.px = new Int32Array(PIECES), py = s.py = new Int32Array(PIECES), lx = new Int32Array(PIECES), ly = new Int32Array(PIECES), up = new Int32Array(PIECES), out = new Int16Array(W * H), many = new Uint16Array(1024);
+  for (let i = 0; i < PIECES; i++) {
+    const a = deal(s, 65536), g = 1475 + deal(s, 820);
+    px[i] = deal(s, 1024), py[i] = deal(s, 2048), up[i] = deal(s, 2048), lx[i] = (cosine(a) * g) >> 14, ly[i] = (sine(a) * g) >> 14;
+  }
+  for (let n = 0; n < 2; n++) { // each moves to the middle of what it has, and then they are more of a size
+    const su = new Int32Array(PIECES), sv = new Int32Array(PIECES), has = new Int32Array(PIECES);
+    for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) near(s, x * 16, y * 16), su[s.of] += s.du, sv[s.of] += s.dv, has[s.of]++;
+    for (let i = 0; i < PIECES; i++) if (has[i]) px[i] = (px[i] + div(su[i], has[i])) & 1023, py[i] = (py[i] + div(sv[i], has[i])) & 2047;
+  }
+  let lo = 32767, hi = -32768;
+  for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p++) {
+    near(s, x * 16, y * 16);
+    const v = clip(up[s.of] + ((lx[s.of] * s.du + ly[s.of] * s.dv) >> 6), -32768, 32767);
+    out[p] = v, lo = min(lo, v), hi = max(hi, v);
+  }
+  // the highest grain is 255 and the lowest 0, and there are as many of one height as of any other
+  const wide = hi - lo + 1;
+  for (let p = 0; p < W * H; p++) many[div((out[p] - lo) * 1023, wide)]++;
+  for (let i = 0, sum = 0; i < 1024; i++) { const m = many[i]; many[i] = div((2 * sum + m) * 255, 2 * W * H), sum += m; }
+  for (let p = 0; p < W * H; p++) s.stone[p] = many[div((out[p] - lo) * 1023, wide)];
 }
 
 export function update(dt, input, params) {
@@ -132,7 +145,7 @@ export function update(dt, input, params) {
       const a = s.turn[i] >>> 8, nx = cosine(a), ny = sine(a), f = (gx * nx + gy * ny) >> 14, g = (((gx * -ny + gy * nx) >> 14) * 90) >> 8;
       let fx = (f * nx - g * ny) >> 14, fy = (f * ny + g * nx) >> 14, w = 0;
       for (let e = -1; e < 2; e += 2) { // the sides of the tray throw an end back
-        const x = (s.x[i] >> 8) - ((e * ARM * ny) >> 6), y = (s.y[i] >> 8) + ((e * ARM * nx) >> 6), ox = clip(abs(x) - SIDE * 256, 0, 10240) * STIFF, oy = clip(abs(y) - ENDS * 256, 0, 10240) * STIFF;
+        const x = (s.x[i] >> 8) - ((e * ARM * ny) >> 6), y = (s.y[i] >> 8) + ((e * ARM * nx) >> 6), ox = clip(abs(x) - SIDE * 256, 0, 5120) * STIFF, oy = clip(abs(y) - ENDS * 256, 0, 5120) * STIFF;
         const px = x < 0 ? ox : -ox, py = y < 0 ? oy : -oy;
         fx += px, fy += py, w += e * ((px * nx + py * ny) >> 14);
       }
@@ -145,9 +158,12 @@ export function update(dt, input, params) {
   // how hard a bar presses, by how far off it is. K1 presses harder, and then it touches farther out as well
   const k1 = s.k[0] >> 1, k2 = s.k[1] >> 2, k3 = s.k[2] >> 2, k4 = s.k[3] >> 2;
   const low1 = (k1 * (24576 - (k1 >> 1))) >> 14, up1 = k1 - 16384; // K1 does most in its first clicks
-  const load = up1 < 0 ? 1229 + ((3359 * low1) >> 14) : 4588 + ((3686 * up1) >> 14), broad = ((up1 < 0 ? 2867 + ((1229 * low1) >> 14) : 4096 + ((4506 * up1) >> 14)) * (16384 - ((k3 * 2458) >> 14))) >> 14; // 4096 takes every grain, and 4096 is as broad as it opens
+  const rest = 16384 - k4, echo = 16384 - ((((rest * rest) >> 14) * rest) >> 14); // and so does K4
+  const load = up1 < 0 ? 2000 + ((2588 * low1) >> 14) : 4588 + ((3686 * up1) >> 14), broad = ((up1 < 0 ? 2200 + ((1896 * low1) >> 14) : 4096 + ((4506 * up1) >> 14)) * (16384 - ((k3 * 2458) >> 14))) >> 14; // 4096 takes every grain, and 4096 is as broad as it opens
   const bent = (k3 * (24576 - (k3 >> 1))) >> 14;
-  s.stay = (((STAY * k4) >> 14) * min(4096, (load * load) >> 12)) >> 12, s.gone = min(8191, s.gone + t);
+  s.load = load, s.echo = echo, s.stay = (STAY * echo) >> 14, s.gone = min(8191, s.gone + t), s.beat += t;
+  if (s.beat >= EVERY) s.beat %= EVERY, s.print = 1;
+  s.rough = k2 < 8192 ? ROUGH[0] + (((ROUGH[1] - ROUGH[0]) * k2) >> 13) : ROUGH[1] + (((ROUGH[2] - ROUGH[1]) * (k2 - 8192)) >> 13);
   for (let i = 0; i < BARS; i++) {
     const a = (s.turn[i] >>> 8) + ((bent * 10923) >> 14), nx = cosine(a), ny = sine(a), bow = div(bent * 4, ROUND[i]), out = (ROUND[i] * bent) >> 6; // bow: how far it bends in an LED, 65536 to one. out: the middle of a ring stays where the middle of the bar was
     s.nx[i] = nx, s.ny[i] = ny, s.bow[i] = bow, s.ox[i] = (s.x[i] >> 8) + ((nx * out) >> 14), s.oy[i] = (s.y[i] >> 8) + ((ny * out) >> 14);
@@ -162,14 +178,15 @@ export function update(dt, input, params) {
     for (let j = 0; j <= last; j++) {
       const want = (j << fine) + (1 << fine >> 1) - low;
       d += div((want - d - ((((d * bow) >> 12) * d) >> 13)) * 4096, max(512, 4096 + ((d * bow) >> 12)));
-      list[j] = (s.bell[min(512, (abs(d) * per) >> 16)] * load) >> 12;
+      const p = (s.bell[min(512, (abs(d) * per) >> 16)] * load) >> 12;
+      list[j] = max(0, p + (((p - load) * echo) >> 14)); // K4 leaves it its core, half as broad
     }
     s.last[i] = last;
   }
   if (k2 !== s.seen) s.seen = k2, lay(s, k2);
 }
 function lay(s, k2) { // the ground under each LED. Between two of the three it is some of one and some of the other, and then set out again so that there are as many of one height as of any other
-  const z = k2 < 8192 ? 0 : 1, f = max(1, (k2 - z * 8192) * 2 >> 6), g = 256 - f, less = min(f, g), more = max(f, g), even = new Uint8Array(256), { stone, ground } = s;
+  const z = k2 < 8192 ? 0 : 1, f = clip((k2 - z * 8192) >> 5, 1, 255), g = 256 - f, less = min(f, g), more = max(f, g), even = new Uint8Array(256), { stone, ground } = s;
   for (let i = 0; i < 256; i++) {
     const v = i < 128 ? i : 255 - i, w = v <= less ? div(v * v * 128, less * more) : div((v * 2 - less) * 128, more);
     even[i] = clip(i < 128 ? w : 255 - w, 0, 255);
@@ -185,9 +202,10 @@ function lay(s, k2) { // the ground under each LED. Between two of the three it 
 }
 
 export function draw(display, params) {
-  const s = params.st, { press, ground, mark, ink, gone, stay, rub } = s, [pa, pb, pc] = press, [sa, sb, sc] = s.fine, [la, lb, lc] = s.last, [wa, wb, wc] = s.bow;
+  const s = params.st, { press, ground, mark, ink, gone, stay, rub, rough } = s, [pa, pb, pc] = press, [sa, sb, sc] = s.fine, [la, lb, lc] = s.last, [wa, wb, wc] = s.bow;
   const f = new Int32Array(3), g = new Int32Array(3);
-  s.gone = 0;
+  const all = rub > 0, print = s.print && !all, less = (s.load * (16384 - s.echo)) >> 14, by = div(268435456, 16384 + s.echo); // after a tap a bar leaves all of itself behind and not only prints
+  s.gone = s.print = 0;
   for (let y = 0, o = 0; y < H; y++) {
     for (let i = 0; i < 3; i++) {
       const u = -8064 - s.ox[i], v = y * 256 - 16256 - s.oy[i], p = u >> 3, q = v >> 3;
@@ -195,16 +213,19 @@ export function draw(display, params) {
     }
     let [fa, fb, fc] = f, [ga, gb, gc] = g;
     for (let x = 0; x < W; x++, o++) {
-      const i = fa >> sa, j = fb >> sb, k = fc >> sc, h = ground[o] * 16 + 8;
-      const a = (j >= 0 && j <= lb ? pb[j] : 0) + (k >= 0 && k <= lc ? pc[k] : 0), c = min(i >= 0 && i <= la ? pa[i] : 0, 4740 - a);
-      const w = a + h - 4096, b = c - h, on = w > b ? 1 : 0, n = clip(((on ? w : b) * 7) >> 6, 0, 64); // what touches it now, and how well
-      let m = mark[o], of = m & 1, age = (m >> 1) + gone; // what touched it last, and how long ago
+      const i = fa >> sa, j = fb >> sb, k = fc >> sc, h = 2048 + (((ground[o] * 2 - 255) * rough) >> 5);
+      const p = i >= 0 && i <= la ? pa[i] : 0, q = j >= 0 && j <= lb ? pb[j] : 0, r = k >= 0 && k <= lc ? pc[k] : 0;
+      const a = q + r, c = min(p, 4740 - a * 2), w = a + h - 4096, b = c - h, on = w > b ? 1 : 0, n = clip(((on ? w : b) * 7) >> 6, 0, 64); // what touches it now, and how well. Near a white one the black one lets go
+      let m = mark[o], of = m & 1, age = min(32767, (m >> 1) + gone), fresh = all && n > 32; // what touched it last, and how long ago
+      if (fresh) of = on;
+      if (print) { // a bar prints with its core, as it is at the top of K4, so that K4 finds what was printed before it was turned
+        const d = max(0, ((q * 2 - less) * by) >> 14) + max(0, ((r * 2 - less) * by) >> 14), e = min(max(0, ((p * 2 - less) * by) >> 14), 4740 - d * 2), up = d + h - 4096, down = e - h;
+        if (max(up, down) > 292) fresh = true, of = up > down ? 1 : 0;
+      }
       const last = 2560 + (((of ? h : 4096 - h) * 3) >> 3); // some grains keep it for half as long again as others, so a mark crumbles away
-      if (n >= 32) of = on, age = RUB - ((rub * last) >> 12);
-      else if (age > 32767) age = 32767;
+      if (fresh) age = RUB - ((rub * last) >> 12);
       mark[o] = age * 2 + of;
-      const keep = clip((RUB + ((stay * last) >> 12) - age) >> 1, 0, 64);
-      const t = ink[n >= keep ? on * 65 + n : of * 65 + keep];
+      const keep = clip((RUB + ((stay * last) >> 12) - age) >> 1, 0, 64), t = ink[n >= keep ? on * 65 + n : of * 65 + keep];
       display.setPixel(x, y, t >>> 16, (t >> 8) & 255, t & 255);
       fa += ga, ga += wa, fb += gb, gb += wb, fc += gc, gc += wc;
     }
