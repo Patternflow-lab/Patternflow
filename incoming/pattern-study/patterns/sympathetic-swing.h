@@ -52,7 +52,7 @@ constexpr int32_t INK[2][3] = {{150, 240, 200}, {115, 15, 78}};  // the two ligh
 
 float lowK = 0.0f, longK = 2.0f, rankK = 0.0f, barsK = 0.06f;  // where the Lab opens them
 
-struct Wall { int32_t x, y, turn, by, sway, size, tall, fx, fy, c, s, l, h; };
+struct Wall { int32_t x, y, turn, by, size, tall, fx, fy, c, s, l, h; };
 static Wall wall_[N];
 static uint8_t lit_[2][W * H];  // how much of each lamp an LED of the floor gets, 255 to all of it
 struct Back { uint16_t near, broad, over; };
@@ -85,6 +85,8 @@ static int32_t sine(int32_t t) {  // 65536 to a turn, 16384 to one
   return t & 32768 ? -r : r;
 }
 
+static int32_t sway(int32_t slow, int32_t i) { return (sine(slow * (((i * 13 + 5) & 7) + 6) + i * 9000) * 5000) >> 14; }  // how far a wall has turned by itself
+
 void setup() {
   seed_ = esp_random();
   on_ = part_ = was_ = 0;
@@ -99,12 +101,13 @@ void setup() {
   for (int32_t i = 0; i < 256; i++) for (int32_t j = 0; j < 2; j++) ink_[j][i] = (uint32_t)((INK[j][0] * i) >> 8) | (uint32_t)((INK[j][1] * i) >> 8) << 10 | (uint32_t)((INK[j][2] * i) >> 8) << 20;
   const int32_t a = deal(65536), b = deal(65536), c = deal(65536), d = deal(65536), e = deal(N);
   for (int32_t i = 0; i < 4; i++) ph_[i] = deal(65536) * 256;
+  const int32_t mid = (((4 * 25034 + c) & 65535) >> 1) + sway(ph_[3] >> 8, 4), lean = (mid & 32767) < 16384 ? -2700 : 2700;  // in one line they all lean the way the wall in the middle does not, so K3 turns that one too
   for (int32_t i = 0; i < N; i++) {
-    const int32_t turn = ((i * 25034 + c) & 65535) >> 1, to = turn > 20000 ? 32768 : 0;
+    const int32_t turn = ((i * 25034 + c) & 65535) >> 1, to = turn - lean > 16384 ? 32768 : 0;
     Wall& w = wall_[i];
     w = Wall{};
     w.x = -1024 + ((((i * 49472 + a) & 65535) * 18432) >> 16), w.y = (2 * i + 1) * 16896 / N - 512 + (((((i * 40503 + b) & 65535) - 32768) * 2304) >> 16);
-    w.turn = turn, w.by = to + 2700 - turn, w.sway = ((i * 13 + 5) & 7) + 6, w.size = SIZE[(i + e) % N], w.tall = 720 + ((((i * 47972 + d) & 65535) * 600) >> 16);
+    w.turn = turn, w.by = to + lean - turn, w.size = SIZE[(i + e) % N], w.tall = 720 + ((((i * 47972 + d) & 65535) * 600) >> 16);
   }
 }
 
@@ -157,11 +160,11 @@ void update(float dt, const InputFrame& input) {
   const int32_t lengthen = 128 + ((k2 * 3686) >> 12) + ((((k2 * k2) >> 12) * 300) >> 12);  // 256 to one
   for (int32_t i = 0; i < N; i++) {
     Wall& w = wall_[i];
-    const int32_t c = 4096 - face;  // a wall turns first, and walks after
-    w.fx = w.x + (((32 * 256 - w.x) * walk) >> 12), w.fy = w.y + ((((2 * i + 1) * 16384 / N - w.y) * walk) >> 12);
-    const int32_t sway = (sine(slow * w.sway + i * 9000) * 5000) >> 14, turn = w.turn + ((w.by * face + sway * c) >> 12);
+    const int32_t c = 4096 - face;  // a wall turns and sinks first, and walks after
+    w.fx = w.x + (((32 * 256 - w.x) * walk) >> 12), w.fy = w.y + (((1900 + i * 3640 - w.y) * face) >> 12);
+    const int32_t turn = w.turn + ((w.by * face + sway(slow, i) * c) >> 12);
     w.c = sine(turn + 16384), w.s = sine(turn);
-    w.l = clip(((w.size + (((520 - w.size) * k3) >> 12)) * lengthen) >> 8, 24, 6200), w.h = (TALL * (w.tall + (((410 - w.tall) * k3) >> 12))) >> 10;
+    w.l = clip(((w.size + (((520 - w.size) * k3) >> 12)) * lengthen) >> 8, 24, 6200), w.h = (TALL * (w.tall + (((410 - w.tall) * face) >> 12))) >> 10;
   }
 }
 

@@ -26,7 +26,7 @@
 // @knobs Low=-1..1, Long=0..4, Rank=0..1, Bars=0.06..1
 // Buttons: K1 tap strikes the beam. From the frame it is pressed both lamps drop, every shadow shoots out from the foot of its wall, and in seven tenths of a second the beam has sprung back. Where K1 has them low already it throws them up instead, and the shadows jump back to their walls
 //
-// Knob 1: Low. How low the lamps hang. At the bottom they are far up, and a shadow is a narrow strip along the foot of its wall on a white floor. It opens in the middle. On the way up they come down to just over the walls and every shadow reaches further, until they run off the panel, lie over one another and turn a third of it black, and the walls in there are lines of light
+// Knob 1: Low. How low the lamps hang. At the bottom they are far up, the floor is lit evenly, and a shadow is a narrow strip along the foot of its wall. It opens in the middle. On the way up they come down to just over the walls, each in a smaller pool of its own light, and every shadow reaches further, until they run off the panel, lie over one another and turn a third of it black, and the walls in there are lines of light
 // Knob 2: Long. How long the walls are. Down here they are ten pins, each with two thin needles of shadow, and the floor is nearly empty. It opens in the middle. Up here the longest would reach across the panel, and the floor is cut into broad fields of mint, wine and black with little white between them
 // Knob 3: Rank. It opens at the bottom, where the walls stand about at every slant. On the way up each of them turns to face the same way and walks to its place in one line down the middle, and at the top they are the slats of a blind, all alike and the same way apart, with the shadows lying over one another down the panel
 // Knob 4: Bars. It opens at the bottom, where the walls are solid. The first click cuts every wall in the middle and a blade of light comes through. From there on the cuts get wider and lie closer and closer together, so more come in from both ends, and at the top a wall is a fence and its shadow a sheaf of single rays that spread from its foot and blur
@@ -62,12 +62,14 @@ export function setup(params) {
   for (let i = 0; i < 256; i++) for (let j = 0; j < 2; j++) s.ink[j][i] = ((INK[j][0] * i) >> 8) | ((INK[j][1] * i) >> 8) << 10 | ((INK[j][2] * i) >> 8) << 20;
   const a = deal(s, 65536), b = deal(s, 65536), c = deal(s, 65536), d = deal(s, 65536), e = deal(s, N);
   for (let i = 0; i < 4; i++) s.ph[i] = deal(s, 65536) * 256;
+  const mid = (((4 * 25034 + c) & 65535) >> 1) + sway(s.ph[3] >> 8, 4), lean = (mid & 32767) < 16384 ? -2700 : 2700; // in one line they all lean the way the wall in the middle does not, so K3 turns that one too
   for (let i = 0; i < N; i++) {
-    const turn = ((i * 25034 + c) & 65535) >> 1, to = turn > 20000 ? 32768 : 0;
+    const turn = ((i * 25034 + c) & 65535) >> 1, to = turn - lean > 16384 ? 32768 : 0;
     s.wall.push({ x: -1024 + ((((i * 49472 + a) & 65535) * 18432) >> 16), y: div((2 * i + 1) * 16896, N) - 512 + ((((i * 40503 + b) & 65535) - 32768) * 2304 >> 16),
-      turn, by: to + 2700 - turn, sway: ((i * 13 + 5) & 7) + 6, size: SIZE[(i + e) % N], tall: 720 + ((((i * 47972 + d) & 65535) * 600) >> 16), fx: 0, fy: 0, c: 0, s: 0, l: 0, h: 0 });
+      turn, by: to + lean - turn, size: SIZE[(i + e) % N], tall: 720 + ((((i * 47972 + d) & 65535) * 600) >> 16), fx: 0, fy: 0, c: 0, s: 0, l: 0, h: 0 });
   }
 }
+const sway = (slow, i) => (sine((slow * (((i * 13 + 5) & 7) + 6) + i * 9000) & 65535) * 5000) >> 14; // how far a wall has turned by itself
 function deal(s, n) { // chance, from 0 to n - 1
   let h = Math.imul(s.seed ^ 5, 2654435761) >>> 0;
   h = (h ^ (h >>> 15)) >>> 0, h = Math.imul(h, 1274126177) >>> 0, h = (h ^ (h >>> 13)) >>> 0, s.seed = h;
@@ -115,11 +117,11 @@ export function update(dt, input, params) {
   if (s.bar !== s.was) s.was = s.bar, comb(s);
   const long = 128 + ((k2 * 3686) >> 12) + ((((k2 * k2) >> 12) * 300) >> 12); // 256 to one
   for (let i = 0; i < N; i++) {
-    const w = s.wall[i], c = 4096 - face; // a wall turns first, and walks after
-    w.fx = w.x + (((32 * 256 - w.x) * walk) >> 12), w.fy = w.y + (((div((2 * i + 1) * 16384, N) - w.y) * walk) >> 12);
-    const sway = (sine((slow * w.sway + i * 9000) & 65535) * 5000) >> 14, turn = w.turn + ((w.by * face + sway * c) >> 12);
+    const w = s.wall[i], c = 4096 - face; // a wall turns and sinks first, and walks after
+    w.fx = w.x + (((32 * 256 - w.x) * walk) >> 12), w.fy = w.y + (((1900 + i * 3640 - w.y) * face) >> 12);
+    const turn = w.turn + ((w.by * face + sway(slow, i) * c) >> 12);
     w.c = sine((turn + 16384) & 65535), w.s = sine(turn & 65535);
-    w.l = clip(((w.size + (((520 - w.size) * k3) >> 12)) * long) >> 8, 24, 6200), w.h = (TALL * (w.tall + (((410 - w.tall) * k3) >> 12))) >> 10;
+    w.l = clip(((w.size + (((520 - w.size) * k3) >> 12)) * long) >> 8, 24, 6200), w.h = (TALL * (w.tall + (((410 - w.tall) * face) >> 12))) >> 10;
   }
 }
 
