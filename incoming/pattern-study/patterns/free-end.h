@@ -42,18 +42,18 @@ constexpr int32_t BAR[N][3] = {  // the blocks from the top down. How many steps
   {3, 132, 15}, {2, 168, 22}, {3, 144, 16}, {2, 116, 26}, {3, 160, 13},
   {4, 128, 19}, {2, 176, 11}, {3, 112, 22}, {3, 144, 16}, {2, 184, 24},
   {4, 136, 14}, {2, 120, 20}, {3, 152, 17}, {3, 136, 13}, {3, 160, 21}};
-constexpr int32_t MID = 6, TOP = -20 * 256;  // MID is the block that stays where it is, with its top this far from the middle of the panel, 256 to an LED. The others are moved by the joints between
+constexpr int32_t MID = 6, TOP = -26 * 256;  // MID is the block that stays where it is, with its top this far from the middle of the panel, 256 to an LED. The others are moved by the joints between
 constexpr int32_t FAR = 19000;  // a place on the panel is never farther than this from the middle of it, whichever way the stack lies
 constexpr int32_t PLACE[N] = {0, 3, 5, 8, 10, 13, 17, 19, 22, 25, 27, 31, 33, 36, 39};  // where the pieces of each begin
 constexpr int32_t PACE = 11;  // steps in four seconds. In every step one front on its way down passes an LED and one on its way up, so the seventh comes three whole steps after the first, and that is more than a second
-constexpr int32_t HARD = 4096, REST = 620, KEEP = 232;  // how hard a blow is, how hard the load on both ends, and how much of what is not the load is left after a step, 256 to all of it
+constexpr int32_t HARD = 4700, REST = 620, KEEP = 232;  // how hard a blow is, how hard the load on both ends, and how much of what is not the load is left after a step, 256 to all of it
 constexpr int32_t PULL = -80, OPEN = 53, WIDE = 64 * 44;  // a joint that is pulled harder than this comes open, this is how fast it does, and it is never wider than this, 64 to an LED before the size
-constexpr int32_t WAIT[2] = {4, 6}, LONG[2] = {2, 3};  // how many steps from one blow to the next, and up to how many more, and the same for how long it lasts
-constexpr int32_t LATE[5] = {0, 720, 1800, 2400, 3200}, LATEST = 7500;  // how much later the far edge hears of it, for K1 at the bottom, a quarter of the way up and so on, 256 to a step, and no later than this
-constexpr int32_t FIRST[5] = {0, 0, 0, 5120, 11776};  // how far from the left edge it is heard first, 256 to an LED
-constexpr int32_t TILT[5] = {-280, 190, 410, 560, 760};  // and how far the whole stack leans, 1024 to an LED down for an LED across
+constexpr int32_t WAIT[2] = {2, 4}, LONG[2] = {2, 3};  // how many steps from one blow to the next, and up to how many more, and the same for how long it lasts
+constexpr int32_t LATE[5] = {0, 720, 1800, 2700, 3200}, LATEST = 7500;  // how much later the far edge hears of it, for K1 at the bottom, a quarter of the way up and so on, 256 to a step, and no later than this
+constexpr int32_t FIRST[5] = {0, 0, 0, 7000, 11776};  // how far from the left edge it is heard first, 256 to an LED
+constexpr int32_t TILT[5] = {-280, 190, 410, 720, 960};  // and how far the whole stack leans, 1024 to an LED down for an LED across
 constexpr int32_t SIZE[5] = {540, 840, 1300, 1900, 2600};  // how big the blocks are, K2, 1024 to one
-constexpr int32_t EDGE[5] = {0, 22, 62, 102, 128}, SLIP[4] = {34, -26, 40, -30}, CUT[5] = {0, 440, 740, 920, 1024};  // where the four strips of K3 begin, how many LEDs each slides along the stack, and how far the places in one have gone to its middle, 1024 to all the way
+constexpr int32_t EDGE[4] = {0, 34, 86, 128}, SLIP[3] = {44, -40, 52}, CUT[5] = {0, 260, 440, 560, 640};  // where the three strips of K3 begin, how many LEDs each slides along the stack, and how far the places in one have gone to its middle, 1024 to all the way
 constexpr int32_t UPRIGHT = 7864;  // where K4 opens. The stack stands upright there, and at the top it lies on its side
 constexpr int32_t KNOCK = 120000, KICK = 80, LOAD = 40, DRAG = 8;  // a tap pushes the joints open so hard for so long, 1024 to a second, and the load pushes them shut
 constexpr int32_t TAPS = 3, RUN = 20, BAND = 4600, GONE = 2000;  // as many taps at once, how far the light of one goes in a 1024th of a second, 256 to an LED, how broad it gets, and when it is out
@@ -70,7 +70,7 @@ static Spot spot_[WAY];
 static int32_t high_[N], over_[N], sn_, cs_;
 static uint32_t ink_[1024];
 static int32_t k_[4], to_[4], left_[4], on_, part_, time_;
-static int32_t now_, wait_, blow_, where_;  // the last step, how many until the next blow, how many it still lasts, and its joint
+static int32_t now_, wait_, blow_, where_, side_;  // the last step, how many until the next blow, how many it still lasts, its joint, and whether it hits the block above or the one below
 static int32_t hits_[TAPS], much_[TAPS], last_, hard_, push_, jolt_, fast_;
 static uint32_t seed_;
 
@@ -111,7 +111,7 @@ static void step() {  // everything in the blocks goes one piece on
   if (blow_ > 0) blow_--;
   else if (--wait_ < 0) {
     wait_ = WAIT[0] + deal(WAIT[1]), blow_ = LONG[0] + deal(LONG[1]);
-    where_ = 4 + ((where_ - 3 + deal(4)) % 5);  // never where it was, and always on the panel
+    where_ = 4 + ((where_ - 3 + deal(3)) % 4), side_ = where_ < MID ? 1 : 0;  // never where it was, always on the panel, and towards the middle of it
   }
   for (int32_t k = 0, i = 0; k < N; k++) {
     const int32_t e = i + BAR[k][0] - 1;
@@ -120,10 +120,11 @@ static void step() {  // everything in the blocks goes one piece on
     if (k == N - 1) next[e].up = (int16_t)(REST - is[e].down);
     else {
       const int32_t p = BAR[k][2], q = BAR[k + 1][2], x = is[e].down, y = is[e + 1].up, both = 2 * (q * x + p * y) / (p + q);  // what comes to the joint from above and from below, and how hard the two press on one another if they touch
-      const int32_t blow = blow_ && where_ == k ? HARD : 0, was = gap_[a][k];
-      int32_t press = both, open = 0;
-      if (blow || was > 0 || both < PULL) press = blow, open = clip(was + (((16 * (blow - 2 * y) / q + 16 * (blow - 2 * x) / p) * OPEN) >> 10), 0, WIDE);  // they do not touch, so an end feels the blow or nothing, and both ends move
-      gap_[b][k] = (int16_t)open, next[e].up = (int16_t)(press - x), next[e + 1].down = (int16_t)(press - y);
+      const int32_t was = gap_[a][k];
+      const bool blow = blow_ && where_ == k;
+      int32_t above = both, below = both, open = 0;
+      if (blow || was > 0 || both < PULL) above = blow && !side_ ? HARD : 0, below = blow && side_ ? HARD : 0, open = clip(was + (((16 * (below - 2 * y) / q + 16 * (above - 2 * x) / p) * OPEN) >> 10), 0, WIDE);  // they do not touch, so an end feels the blow or nothing, and both ends move
+      gap_[b][k] = (int16_t)open, next[e].up = (int16_t)(above - x), next[e + 1].down = (int16_t)(below - y);
     }
     i = e + 1;
   }
@@ -133,7 +134,7 @@ static void step() {  // everything in the blocks goes one piece on
 
 void setup() {
   seed_ = esp_random();
-  on_ = part_ = time_ = now_ = blow_ = last_ = push_ = jolt_ = fast_ = 0, wait_ = 2, where_ = 4, hard_ = HARD;
+  on_ = part_ = time_ = now_ = blow_ = side_ = last_ = push_ = jolt_ = fast_ = 0, wait_ = 2, where_ = 4, hard_ = HARD;
   for (int32_t i = 0; i < 4; i++) k_[i] = to_[i] = left_[i] = 0;
   for (int32_t i = 0; i < TAPS; i++) hits_[i] = 9999, much_[i] = 0;
   for (int32_t i = 0; i < 1024; i++) ink_[i] = tone((i - 512) * 16);
@@ -179,7 +180,7 @@ void update(float dt, const InputFrame& input) {
     if (i >= EDGE[n + 1]) n++;
     Spot& s = spot_[i];
     const int32_t at = i * 128 + ((((EDGE[n] + EDGE[n + 1]) * 64 - i * 128) * cut) >> 10), z = mag(at - first), after = late * ((((z * z) >> 8) * 41 + z * 1024) >> 8) / 227000;  // later and later the farther it is, so the fronts bend
-    const int32_t T = now - after, w = T & 255, a = (T >> 8) & 31, b = (a + 1) & 31, from = TOP + (((at - W * 128) * tilt) >> 10) + ((SLIP[n] * slip) >> 2);
+    const int32_t T = now - after, w = T & 255, a = (T >> 8) & 31, b = (a + 1) & 31, from = TOP + (((i * 128 - 4096) * tilt) >> 10) + ((SLIP[n] * slip) >> 2);
     const int16_t *const g = gap_[a], *const q = gap_[b];
     s.late = after, s.from = from, s.part = w, s.was = light_[a], s.is = light_[b];
     int32_t k = MID, y = from;

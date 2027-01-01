@@ -2,8 +2,8 @@
 // Title:   Free End
 // Family:  free-end
 // Idea:    Fifteen blocks lie on one another down the panel. Nothing holds them
-//          together but a light load on both ends. Every second or two a blow
-//          goes off in one of the joints and throws the two blocks apart. The
+//          together but a light load on both ends. Every second or two a block
+//          gets a blow on its end and is thrown away from its neighbour. The
 //          light is the pressure that runs through them then, petrol where a
 //          block is hardly squeezed and ice white where it is squeezed hard.
 //          Where two blocks touch it goes over into the next, and some of it
@@ -29,7 +29,7 @@
 //
 // Knob 1: Late. How much later one side hears of a blow than the other. At the bottom the whole width hears it at once, and the panel is straight bands with a slight slope. It opens in the middle, where the fronts slant and bend. On the way up they get steeper, and the place that hears first moves in from the left edge, until the fronts stand up as peaks
 // Knob 2: Size. How big the blocks are. Down here all fifteen are small and the light in them is splinters. It opens in the middle. Up here one block and its two joints fill the panel, and a facet is as wide as a hand
-// Knob 3: Cut. It opens at the bottom, where the fronts run smoothly from edge to edge. On the way up the panel is cut into four upright strips that slide past one another, and everything in a strip comes to hear at the same moment, until they are four towers of square blocks, each with its own part of the stack
+// Knob 3: Cut. It opens at the bottom, where the fronts run smoothly from edge to edge. On the way up the panel is cut into three upright strips that slide past one another, and what is in a strip comes to hear at more nearly the same moment, until they are three towers with straighter fronts, each showing its own part of the stack
 // Knob 4: Turn. How far the stack is laid over. It opens near the bottom, where the blocks lie on one another. Every click turns all of it two degrees more, and at the top they stand side by side, the light runs across the panel and the fronts hang down it
 //
 const W = 64, H = 128, WAY = 128, HIST = 32; // the blocks are worked out at so many places across them, two to an LED while the stack stands upright, and the last so many steps are kept, for the places that hear late
@@ -43,17 +43,17 @@ const BAR = [ // the blocks from the top down. How many steps the light takes th
   [4, 128, 19], [2, 176, 11], [3, 112, 22], [3, 144, 16], [2, 184, 24],
   [4, 136, 14], [2, 120, 20], [3, 152, 17], [3, 136, 13], [3, 160, 21],
 ];
-const N = BAR.length, M = BAR.reduce((a, b) => a + b[0], 0), MID = 6, TOP = -20 * 256; // MID is the block that stays where it is, with its top this far from the middle of the panel, 256 to an LED. The others are moved by the joints between
+const N = BAR.length, M = BAR.reduce((a, b) => a + b[0], 0), MID = 6, TOP = -26 * 256; // MID is the block that stays where it is, with its top this far from the middle of the panel, 256 to an LED. The others are moved by the joints between
 const PLACE = BAR.map((_, k) => BAR.slice(0, k).reduce((a, b) => a + b[0], 0)); // where the pieces of each begin
 const PACE = 11; // steps in four seconds. In every step one front on its way down passes an LED and one on its way up, so the seventh comes three whole steps after the first, and that is more than a second
-const HARD = 4096, REST = 620, KEEP = 232; // how hard a blow is, how hard the load on both ends, and how much of what is not the load is left after a step, 256 to all of it
+const HARD = 4700, REST = 620, KEEP = 232; // how hard a blow is, how hard the load on both ends, and how much of what is not the load is left after a step, 256 to all of it
 const PULL = -80, OPEN = 53, WIDE = 64 * 44; // a joint that is pulled harder than this comes open, this is how fast it does, and it is never wider than this, 64 to an LED before the size
-const WAIT = [4, 6], LONG = [2, 3]; // how many steps from one blow to the next, and up to how many more, and the same for how long it lasts
-const LATE = [0, 720, 1800, 2400, 3200], LATEST = 7500; // how much later the far edge hears of it, for K1 at the bottom, a quarter of the way up and so on, 256 to a step, and no later than this
-const FIRST = [0, 0, 0, 5120, 11776]; // how far from the left edge it is heard first, 256 to an LED
-const TILT = [-280, 190, 410, 560, 760]; // and how far the whole stack leans, 1024 to an LED down for an LED across
+const WAIT = [2, 4], LONG = [2, 3]; // how many steps from one blow to the next, and up to how many more, and the same for how long it lasts
+const LATE = [0, 720, 1800, 2700, 3200], LATEST = 7500; // how much later the far edge hears of it, for K1 at the bottom, a quarter of the way up and so on, 256 to a step, and no later than this
+const FIRST = [0, 0, 0, 7000, 11776]; // how far from the left edge it is heard first, 256 to an LED
+const TILT = [-280, 190, 410, 720, 960]; // and how far the whole stack leans, 1024 to an LED down for an LED across
 const SIZE = [540, 840, 1300, 1900, 2600]; // how big the blocks are, K2, 1024 to one
-const EDGE = [0, 22, 62, 102, 128], SLIP = [34, -26, 40, -30], CUT = [0, 440, 740, 920, 1024]; // where the four strips of K3 begin, how many LEDs each slides along the stack, and how far the places in one have gone to its middle, 1024 to all the way
+const EDGE = [0, 34, 86, 128], SLIP = [44, -40, 52], CUT = [0, 260, 440, 560, 640]; // where the three strips of K3 begin, how many LEDs each slides along the stack, and how far the places in one have gone to its middle, 1024 to all the way
 const UPRIGHT = 7864; // where K4 opens. The stack stands upright there, and at the top it lies on its side
 const KNOCK = 120000, KICK = 80, LOAD = 40, DRAG = 8; // a tap pushes the joints open so hard for so long, 1024 to a second, and the load pushes them shut
 const TAPS = 3, RUN = 20, BAND = 4600, GONE = 2000; // as many taps at once, how far the light of one goes in a 1024th of a second, 256 to an LED, how broad it gets, and when it is out
@@ -63,7 +63,7 @@ const COLD = [[0, 10, 18, 30], [700, 80, 14, 8], [2200, 232, 66, 10], [4000, 255
 export function setup(params) {
   const s = params.st = {
     k: new Int32Array(4), to: new Int32Array(4), left: new Int32Array(4), on: 0, part: 0, time: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0,
-    now: 0, wait: 2, blow: 0, where: 4, // the last step, how many until the next blow, how many it still lasts, and its joint
+    now: 0, wait: 2, blow: 0, where: 4, side: 0, // the last step, how many until the next blow, how many it still lasts, its joint, and whether it hits the block above or the one below
     down: new Int32Array(HIST * M), up: new Int32Array(HIST * M), gap: new Int32Array(HIST * N), // what runs down and what runs up in every piece of a block, and how far each joint is open, for the last steps
     hits: new Int32Array(TAPS).fill(9999), much: new Int32Array(TAPS), last: 0, hard: HARD, push: 0, jolt: 0, fast: 0,
     ink: new Uint32Array(1024), late: new Int32Array(WAY), from: new Int32Array(WAY), ends: new Int32Array(WAY * N * 2), high: new Int32Array(N), over: new Int32Array(N), sn: 0, cs: 0,
@@ -97,7 +97,7 @@ function tone(v) { // the ink for so much push, or for so much pull below 0
 function step(s) { // everything in the blocks goes one piece on
   const { down, up, gap } = s, a = s.now & 31, b = (s.now + 1) & 31, A = a * M, B = b * M, half = REST >> 1;
   if (s.blow > 0) s.blow--;
-  else if (--s.wait < 0) s.wait = WAIT[0] + deal(s, WAIT[1]), s.blow = LONG[0] + deal(s, LONG[1]), s.where = 4 + ((s.where - 3 + deal(s, 4)) % 5); // never where it was, and always on the panel
+  else if (--s.wait < 0) s.wait = WAIT[0] + deal(s, WAIT[1]), s.blow = LONG[0] + deal(s, LONG[1]), s.where = 4 + ((s.where - 3 + deal(s, 3)) % 4), s.side = s.where < MID ? 1 : 0; // never where it was, always on the panel, and towards the middle of it
   for (let k = 0, i = 0; k < N; k++) {
     const e = i + BAR[k][0] - 1;
     for (let j = i; j < e; j++) down[B + j + 1] = down[A + j], up[B + j] = up[A + j + 1];
@@ -105,10 +105,10 @@ function step(s) { // everything in the blocks goes one piece on
     if (k === N - 1) up[B + e] = REST - down[A + e];
     else {
       const p = BAR[k][2], q = BAR[k + 1][2], x = down[A + e], y = up[A + e + 1], both = div(2 * (q * x + p * y), p + q); // what comes to the joint from above and from below, and how hard the two press on one another if they touch
-      const blow = s.blow && s.where === k ? HARD : 0, was = gap[a * N + k];
-      let press = both, open = 0;
-      if (blow || was > 0 || both < PULL) press = blow, open = clip(was + (((div(16 * (blow - 2 * y), q) + div(16 * (blow - 2 * x), p)) * OPEN) >> 10), 0, WIDE); // they do not touch, so an end feels the blow or nothing, and both ends move
-      gap[b * N + k] = open, up[B + e] = press - x, down[B + e + 1] = press - y;
+      const blow = s.blow && s.where === k, was = gap[a * N + k];
+      let above = both, below = both, open = 0;
+      if (blow || was > 0 || both < PULL) above = blow && !s.side ? HARD : 0, below = blow && s.side ? HARD : 0, open = clip(was + (((div(16 * (below - 2 * y), q) + div(16 * (above - 2 * x), p)) * OPEN) >> 10), 0, WIDE); // they do not touch, so an end feels the blow or nothing, and both ends move
+      gap[b * N + k] = open, up[B + e] = above - x, down[B + e + 1] = below - y;
     }
     i = e + 1;
   }
@@ -147,7 +147,7 @@ export function update(dt, input, params) {
   for (let i = 0, n = 0; i < WAY; i++) {
     if (i >= EDGE[n + 1]) n++;
     const at = i * 128 + ((((EDGE[n] + EDGE[n + 1]) * 64 - i * 128) * cut) >> 10), z = abs(at - first), after = div(late * ((((z * z) >> 8) * 41 + z * 1024) >> 8), 227000); // later and later the farther it is, so the fronts bend
-    const T = now - after, w = T & 255, G = ((T >> 8) & 31) * N, Q = (((T >> 8) + 1) & 31) * N, from = TOP + (((at - W * 128) * tilt) >> 10) + ((SLIP[n] * slip) >> 2), e = i * N * 2;
+    const T = now - after, w = T & 255, G = ((T >> 8) & 31) * N, Q = (((T >> 8) + 1) & 31) * N, from = TOP + (((i * 128 - 4096) * tilt) >> 10) + ((SLIP[n] * slip) >> 2), e = i * N * 2;
     s.late[i] = after, s.from[i] = from;
     const space = (k) => s.jolt + 4 * (s.gap[G + k] + (((s.gap[Q + k] - s.gap[G + k]) * w) >> 8)); // how wide the joint below a block is here
     let y = from;
