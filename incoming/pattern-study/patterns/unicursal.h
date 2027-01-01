@@ -10,11 +10,14 @@
 // Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. A frame walks the line of 2048 cells once or twice, and up to 180 of
-// the 512 posts are asked to take another rail. Where the panel lies over the
-// cells is worked out at 153 places, and the LEDs between go by adding. An LED
-// then reads how far its cell is behind a light and looks into the inks, and
-// where the line turns it takes one multiplication more. COSTLINE
+// Cost. A frame walks the line of 2048 cells once, and up to 180 of the 512
+// posts are asked to take another rail. Where the panel lies over the cells is
+// worked out at 153 places when the first or the second knob moves, and the
+// LEDs between go by adding. An LED then reads how far its cell is behind a
+// light and looks into the inks. Where the line turns and where the seam runs
+// it takes a few multiplications more, and a dark LED takes none. So Long is
+// the knob that costs more as it goes up. The tables and the line are static,
+// 22 KB, and nothing is asked of PFMem.
 
 #pragma once
 #include <Arduino.h>
