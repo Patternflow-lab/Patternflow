@@ -73,7 +73,7 @@ export function setup(params) {
   for (let q = 0; q < 8; q++) {
     const sheet = q < 4 ? first : 1 - first, at = q < 4 ? own[q] : other[q - 4], n = (sheet * 2 + (at >> 1)) * 2 + (at & 1), four = mix(s, 4);
     s.need[BASE[1] + n] = ORDER[q];
-    for (let i = 0; i < 4; i++) s.need[BASE[2] + ((n >> 1) * 2 + (four[i] >> 1)) * 4 + (n & 1) * 2 + (four[i] & 1)] = 28000 + q * 3600 + i * 1500;
+    for (let i = 0; i < 4; i++) s.need[BASE[2] + ((n >> 1) * 2 + (four[i] >> 1)) * 4 + (n & 1) * 2 + (four[i] & 1)] = 30000 + q * 2900 + i * 900;
   }
   for (let i = 0; i < 256; i++) for (let c = 0; c < 3; c++) {
     const a = INK[i >> 6][c], b = INK[((i >> 6) + 1) & 3][c];
@@ -128,7 +128,7 @@ export function update(dt, input, params) {
   // every piece rests, turns a quarter, rests and turns back. The turns run over the panel as a front
   const k3 = s.k[2] >> 2, fold = (((k3 * (24576 - (k3 >> 1))) >> 14) * FAR) >> 14;
   for (let i = 0; i < BASE[3]; i++) {
-    const w = clip(((s.k[0] - s.need[i]) * (i < 2 ? 60 : i < BASE[2] ? 91 : 150)) >> 6, 0, 16384);
+    const w = clip(((s.k[0] - s.need[i]) * (i < 2 ? 60 : i < BASE[2] ? 91 : 84)) >> 6, 0, 16384);
     s.cut[i] = (w * 6 + soft(w) * 10) >> 4; // the seam opens slowly
   }
   for (let i = 0; i < 2; i++) if (!s.cut[i] || (((s.big[i] >> 8) & 65535) * QUICK[0]) >> 10 < 65536) s.big[i] = (s.big[i] + BEAT * t) & 0x1ffffff; // a big sheet that is cut turns no more once it has come to rest
@@ -137,8 +137,8 @@ export function update(dt, input, params) {
     for (let j = 0, i = BASE[l]; j < 2 * n; j++) for (let x = 0; x < n; x++, i++) {
       const q = !l ? s.big[i] >> 8 : ((s.clock >> 8) + s.late[i] + ((((c * (x * z + (z >> 1) - 32) + d * (j * z + (z >> 1) - 64)) >> 6) * (l > 2 ? 1500 : 819)) >> 8)) & 262143;
       let u = soft(min(65536, ((q & 65535) * QUICK[l]) >> 10) >> 2);
-      if (l < 3) { if (((q >> 16) ^ s.half[i]) & 1) u = 16384 - u; }
-      else if (u += (q >> 16 & 1) << 14, q >> 17) u = 32768 - u; // a tile goes half round and back again, all of them the same way
+      if (((q >> 16) ^ (l < 3 ? s.half[i] : 0)) & 1) u = 16384 - u;
+      if (l > 2 && (q >> 16) & 2) u = -u; // a tile goes a quarter round and back, and then a quarter round the other way
       const w = l ? s.cut[BASE[l - 1] + (j >> 1) * (n >> 1) + (x >> 1)] : 16384;
       u = (u * w) >> 14, u = (u * (16384 - (l && l < 3 ? s.cut[i] : 0))) >> 14;
       s.open[i] = w, s.turn[i] = (j + x) & 1 || l > 2 ? u : -u;

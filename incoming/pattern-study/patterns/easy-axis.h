@@ -124,7 +124,7 @@ void setup() {
     const int32_t sheet = q < 4 ? first : 1 - first, at = q < 4 ? own[q] : other[q - 4], n = (sheet * 2 + (at >> 1)) * 2 + (at & 1);
     mix(four);
     need_[BASE[1] + n] = ORDER[q];
-    for (int32_t i = 0; i < 4; i++) need_[BASE[2] + ((n >> 1) * 2 + (four[i] >> 1)) * 4 + (n & 1) * 2 + (four[i] & 1)] = 28000 + q * 3600 + i * 1500;
+    for (int32_t i = 0; i < 4; i++) need_[BASE[2] + ((n >> 1) * 2 + (four[i] >> 1)) * 4 + (n & 1) * 2 + (four[i] & 1)] = 30000 + q * 2900 + i * 900;
   }
   for (int32_t i = 0; i < 256; i++) for (int32_t c = 0; c < 3; c++) {
     const int32_t a = INK[i >> 6][c], b = INK[((i >> 6) + 1) & 3][c];
@@ -160,7 +160,7 @@ void update(float dt, const InputFrame& input) {
   const int32_t k3 = k_[2] >> 2;
   fold_ = (((k3 * (24576 - (k3 >> 1))) >> 14) * FAR_) >> 14;
   for (int32_t i = 0; i < BASE[3]; i++) {
-    const int32_t w = clip(((k_[0] - need_[i]) * (i < 2 ? 60 : i < BASE[2] ? 91 : 150)) >> 6, 0, 16384);
+    const int32_t w = clip(((k_[0] - need_[i]) * (i < 2 ? 60 : i < BASE[2] ? 91 : 84)) >> 6, 0, 16384);
     cut_[i] = (w * 6 + soft(w) * 10) >> 4;  // the seam opens slowly
   }
   for (int32_t i = 0; i < 2; i++) if (!cut_[i] || (((big_[i] >> 8) & 65535) * QUICK[0]) >> 10 < 65536) big_[i] = (big_[i] + BEAT * t) & 0x1ffffff;  // a big sheet that is cut turns no more once it has come to rest
@@ -169,9 +169,8 @@ void update(float dt, const InputFrame& input) {
     for (int32_t j = 0, i = BASE[l]; j < 2 * n; j++) for (int32_t x = 0; x < n; x++, i++) {
       const int32_t q = !l ? big_[i] >> 8 : ((clock_ >> 8) + late_[i] + ((((c * (x * z + (z >> 1) - 32) + d * (j * z + (z >> 1) - 64)) >> 6) * (l > 2 ? 1500 : 819)) >> 8)) & 262143;
       int32_t u = soft(least(65536, ((q & 65535) * QUICK[l]) >> 10) >> 2);
-      if (l < 3) {
-        if (((q >> 16) ^ half_[i]) & 1) u = 16384 - u;
-      } else if (u += ((q >> 16) & 1) << 14, q >> 17) u = 32768 - u;  // a tile goes half round and back again, all of them the same way
+      if (((q >> 16) ^ (l < 3 ? half_[i] : 0)) & 1) u = 16384 - u;
+      if (l > 2 && ((q >> 16) & 2)) u = -u;  // a tile goes a quarter round and back, and then a quarter round the other way
       const int32_t w = l ? cut_[BASE[l - 1] + (j >> 1) * (n >> 1) + (x >> 1)] : 16384;
       u = (u * w) >> 14, u = (u * (16384 - (l && l < 3 ? cut_[i] : 0))) >> 14;
       open_[i] = w, turn_[i] = (j + x) & 1 || l > 2 ? u : -u;
