@@ -41,18 +41,18 @@ constexpr int32_t ONE = 256;  // a grain, from its head to its foot
 constexpr int32_t PULL = 6720, FAST = 4352;  // how hard they are pulled and how fast they fall at most, 64 to an LED a second
 constexpr int32_t SLAB[3] = {26, 6, 5}, LETS = 60;  // how many grains come off at once, by how many that goes up and down and how slowly, and how long it is from one slab to the next for every grain in it, 1024 to a second
 constexpr int32_t SWEEP = 1024;  // how much later the next lane lets go, 65536 to the time between two slabs
-constexpr int32_t SHOCK = 12;  // how long the heat takes to go from one grain of a slab to the next when it lands
+constexpr int32_t SHOCK = 6;  // how long the heat takes to go from one grain of a slab to the next when it lands, 512 to a second
 constexpr int32_t HOLDS = 4, WIDE[2] = {26, 6}, LASTS[2] = {2600, 1600}, REST[2] = {2400, 1500}, TILT[2] = {-240, 160};  // the holds nobody sees: how many at most, half of how many lanes each takes, how long one lasts, how long it is to the next, and how far it goes down from one lane to the next, 256 to an LED
 constexpr int32_t MANY[3] = {18, 54, 108};  // how many grains a lane has with K4 down, in the middle and up
-constexpr int32_t APART = 22, SLIDE = 16;  // how far a lane slides along itself with K2 down, in LEDs, and how far all of them do
-constexpr int32_t TRAIL[3] = {0, 70, 560};  // how long the veil is that a falling grain draws after it with K1 down, in the middle and up, as the time it would take to fall that far, 1024 to a second
-constexpr int32_t STAYS[3] = {192, 672, 1344};  // how long what has landed stays hot with K1 down, in the middle and up, as the time it takes to lose a fortieth of its heat, 16384 to a second
+constexpr int32_t APART = 22, SLIDE = 26;  // how far a lane slides along itself with K2 down, in LEDs, and how far all of them do
+constexpr int32_t TRAIL[3] = {0, 70, 900};  // how long the veil is that a falling grain draws after it with K1 down, in the middle and up, as the time it would take to fall that far, 1024 to a second
+constexpr int32_t STAYS[3] = {112, 672, 2688};  // how long what has landed stays hot with K1 down, in the middle and up, as the time it takes to lose a fortieth of its heat, 16384 to a second
 constexpr int32_t SPLIT = 5;  // how often a lane slides with the one before it, in eighths
 constexpr int32_t PUSH[2] = {12, -12};  // how far all of it goes along the lanes while K1 and K4 go from the middle to an end, in LEDs
-constexpr int32_t LEAN[2] = {9000, -9000}, BEND = 36, STIFF = 230;  // how far the lanes lean with K3 down and up, and how they bend, 16384 to an LED for every one further down, and how much less of that K3 does with K2 down, 256 to all
+constexpr int32_t LEAN[2] = {9000, -8400}, OVER = 4000, BEND = 36, STIFF = 230;  // how far the lanes lean with K3 down and up, how much further K1 takes them, and how they bend, 16384 to an LED for every one further down, and how much less of that K3 does with K2 down, 256 to all
 constexpr int32_t CLOSE = 36000, EYE[2] = {28, 70};  // how much of the panel K3 leaves when it is up, 65536 to all, and the place it goes to
-constexpr int32_t OWN[2] = {222, 66};  // no two of them cool alike: how fast the slowest does, and how much faster the fastest, 256 to that
-constexpr int32_t KNOCK[3] = {1, 150, 64};  // how wide the ring is when the knob is hit, how fast it goes and where it ends, in LEDs
+constexpr int32_t OWN[2] = {226, 56};  // no two of them cool alike: how fast the slowest does, and how much faster the fastest, 256 to that
+constexpr int32_t KNOCK[3] = {1, 160, 72};  // how wide the ring is when the knob is hit, how fast it goes and where it ends, in LEDs
 constexpr int32_t INK[5][3] = {{30, 0, 32}, {112, 16, 76}, {228, 76, 96}, {255, 168, 138}, {255, 232, 206}}, FALL[3] = {0, 84, 96};  // a grain that lies, from cold to hot, and one that falls
 
 float lingerK = 0.0f, gatherK = 2.0f, nearK = 0.0f, loadK = 0.06f;  // where the Lab opens them
@@ -128,7 +128,7 @@ static void step(Grains& s, int32_t t) {
     h.x = deal(W), h.y = deal(ALL), h.wide = WIDE[0] + deal(WIDE[1] + 1), h.lean = TILT[0] + deal(TILT[1]), h.left = LASTS[0] + deal(LASTS[1]);
   }
   const int32_t k4 = k_[3], few = k4 >> 4, many = k4 < 65536 ? MANY[0] * 64 + (((MANY[1] - MANY[0]) * ((few * (6144 - (few >> 1))) >> 12)) >> 6) : MANY[1] * 64 + (((MANY[2] - MANY[1]) * ((k4 - 65536) >> 4)) >> 6);
-  const int32_t was = ring_, now = was ? was + KNOCK[1] * 16 * t / 64 : 0, r0 = was <= KNOCK[0] * 256 ? -1 : (was >> 4) * (was >> 4), r1 = (now >> 4) * (now >> 4);  // 256 to an LED, and squared 256
+  const int32_t was = ring_, now = was ? was + KNOCK[1] * 16 * t / 64 : 0;  // 256 to an LED
   for (int32_t x = 0; x < W; x++) {
     const int32_t want = (many + ((x * 37) & 63)) >> 6, o = x * N;
     if (n_[x] != want) load(s, x, want);
@@ -139,17 +139,17 @@ static void step(Grains& s, int32_t t) {
       const int32_t d = ((x - h.x + 32) & 63) - 32;
       if (h.left && mag(d) < h.wide) at[holds++] = (h.y + d * h.lean) & (ALL - 1);
     }
-    const int32_t rx = ((x - rx_ + 32) & 63) - 32, rr = rx * rx * 256;
+    const int32_t over = mag(((x - rx_ + 32) & 63) - 32) * 384;
     for (int32_t i = n - 1; i >= 0; i--) {  // from the foot up, so that each knows what the one below it has done
       const int32_t e = o + i, j = i + 1 < n ? e + 1 : o, y = s.y[e], a = s.a[e], gap = n > 1 ? (s.y[j] - y) & (ALL - 1) : ALL;
       if (a >= 0) {
-        if (s.q[e]) s.q[e] = (uint8_t)most(0, s.q[e] - t);
+        if (s.q[e]) s.q[e] = (uint8_t)most(0, s.q[e] - ((t + 1) >> 1));
         else s.a[e] = (int16_t)least(32000, a + t);
         int32_t goes = 0;
         bool hit = false;
         if (now) {
-          const int32_t ry = (((y - ry_ + ALL / 2) & (ALL - 1)) - ALL / 2) >> 4, d = rr + ry * ry;
-          hit = d > r0 && d <= r1;
+          const int32_t d = mag(((y - ry_ + ALL / 2) & (ALL - 1)) - ALL / 2) + over;
+          hit = d >= was && d < now;
           if (hit) s.a[e] = 0;
         }
         if (gap < ONE + 8) continue;
@@ -177,7 +177,7 @@ static void step(Grains& s, int32_t t) {
           if (to <= d) d = to, stop = true;
         }
         s.y[e] = (int16_t)((y + d) & (ALL - 1));
-        if (stop) s.a[e] = 0, s.q[e] = (uint8_t)least(200, most(0, slab - s.q[e]) * SHOCK);
+        if (stop) s.a[e] = 0, s.q[e] = (uint8_t)least(255, most(0, slab - s.q[e]) * SHOCK);
         else s.a[e] = (int16_t)-most(1, v);
       }
     }
@@ -221,7 +221,7 @@ void update(float dt, const InputFrame& input) {
     const int32_t to = PFMath::ifloor(((*knob[i] < LOW_[i] ? LOW_[i] : *knob[i] > TOP_[i] ? TOP_[i] : *knob[i]) - LOW_[i]) * 65536.0f + 0.5f), d = to - k_[i];
     if (d) k_[i] = !on_ || mag(d) < 128 ? to : k_[i] + d * t / (t + GLIDE);
   }
-  if (input.btnPressed[2]) ring_ = KNOCK[0] * 256, rx_ = deal(W), ry_ = (44 + deal(40)) * 256;
+  if (input.btnPressed[2]) ring_ = KNOCK[0] * 256, rx_ = deal(W), ry_ = keep_->y[rx_ * N + deal(n_[rx_])];  // it starts on a grain
   for (int32_t n = (t + 19) / 20, left = t; n > 0; n--) {
     const int32_t d = left / n;
     left -= d, step(*keep_, d);
@@ -255,11 +255,11 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (keep_) {
     fill(*keep_);
-    const int32_t k2 = (131072 - k_[1]) >> 5, k3 = k_[2] >> 4, loose = (k2 * (2048 + (k2 >> 1))) >> 12, close = 65536 - (((65536 - CLOSE) * k3) >> 12);
-    const int32_t lean = LEAN[0] + (((LEAN[1] - LEAN[0]) * ((k3 * (4096 - ((loose * STIFF) >> 8))) >> 12)) >> 12);
+    const int32_t k2 = (131072 - k_[1]) >> 5, k3 = k_[2] >> 4, loose = (k2 * (1434 + ((k2 * 2662) >> 12))) >> 12, close = 65536 - (((65536 - CLOSE) * k3) >> 12);
+    const int32_t lean = LEAN[0] + (((LEAN[1] - LEAN[0]) * ((k3 * (4096 - ((loose * STIFF) >> 8))) >> 12)) >> 12) + (((k_[0] - 65536) * OVER) >> 16);
     const int32_t push = ((k_[0] - 65536) * PUSH[0] + (k_[3] - 65536) * PUSH[1]) >> 8;
     int32_t across[W];
-    for (int32_t x = 0; x < W; x++) across[x] = (((2 * (x - EYE[0]) + 1) * close) >> 9) + EYE[0] * 256, off_[x] = (((own_[x] + SLIDE) * loose) >> 4) + push + mag(x - 32) * 7 - 112;  // the lanes do not all go on to the next LED at once
+    for (int32_t x = 0; x < W; x++) across[x] = (((2 * (x - EYE[0]) + 1) * close) >> 9) + EYE[0] * 256, off_[x] = ((own_[x] * loose + SLIDE * k2) >> 4) + push + mag(x - 32) * 7 - 112;  // the lanes do not all go on to the next LED at once
     for (int32_t y = 0; y < H; y++) {
       const int32_t far = ((2 * (y - EYE[1]) + 1) * close) >> 9, at = far + EYE[1] * 256, bow = (at >> 4) - 640, lies = (lean * far + BEND * bow * bow) >> 14;  // 256 to an LED
       for (int32_t x = 0; x < W; x++) {

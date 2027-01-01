@@ -40,18 +40,18 @@ const ONE = 256; // a grain, from its head to its foot
 const PULL = 6720, FAST = 4352; // how hard they are pulled and how fast they fall at most, 64 to an LED a second
 const SLAB = [26, 6, 5], LETS = 60; // how many grains come off at once, by how many that goes up and down and how slowly, and how long it is from one slab to the next for every grain in it, 1024 to a second
 const SWEEP = 1024; // how much later the next lane lets go, 65536 to the time between two slabs
-const SHOCK = 12; // how long the heat takes to go from one grain of a slab to the next when it lands
+const SHOCK = 6; // how long the heat takes to go from one grain of a slab to the next when it lands, 512 to a second
 const HOLDS = 4, WIDE = [26, 6], LASTS = [2600, 1600], REST = [2400, 1500], TILT = [-240, 160]; // the holds nobody sees: how many at most, half of how many lanes each takes, how long one lasts, how long it is to the next, and how far it goes down from one lane to the next, 256 to an LED
 const MANY = [18, 54, 108]; // how many grains a lane has with K4 down, in the middle and up
-const APART = 22, SLIDE = 16; // how far a lane slides along itself with K2 down, in LEDs, and how far all of them do
-const TRAIL = [0, 70, 560]; // how long the veil is that a falling grain draws after it with K1 down, in the middle and up, as the time it would take to fall that far, 1024 to a second
-const STAYS = [192, 672, 1344]; // how long what has landed stays hot with K1 down, in the middle and up, as the time it takes to lose a fortieth of its heat, 16384 to a second
+const APART = 22, SLIDE = 26; // how far a lane slides along itself with K2 down, in LEDs, and how far all of them do
+const TRAIL = [0, 70, 900]; // how long the veil is that a falling grain draws after it with K1 down, in the middle and up, as the time it would take to fall that far, 1024 to a second
+const STAYS = [112, 672, 2688]; // how long what has landed stays hot with K1 down, in the middle and up, as the time it takes to lose a fortieth of its heat, 16384 to a second
 const SPLIT = 5; // how often a lane slides with the one before it, in eighths
 const PUSH = [12, -12]; // how far all of it goes along the lanes while K1 and K4 go from the middle to an end, in LEDs
-const LEAN = [9000, -9000], BEND = 36, STIFF = 230; // how far the lanes lean with K3 down and up, and how they bend, 16384 to an LED for every one further down, and how much less of that K3 does with K2 down, 256 to all
+const LEAN = [9000, -8400], OVER = 4000, BEND = 36, STIFF = 230; // how far the lanes lean with K3 down and up, how much further K1 takes them, and how they bend, 16384 to an LED for every one further down, and how much less of that K3 does with K2 down, 256 to all
 const CLOSE = 36000, EYE = [28, 70]; // how much of the panel K3 leaves when it is up, 65536 to all, and the place it goes to
-const OWN = [222, 66]; // no two of them cool alike: how fast the slowest does, and how much faster the fastest, 256 to that
-const KNOCK = [1, 150, 64]; // how wide the ring is when the knob is hit, how fast it goes and where it ends, in LEDs
+const OWN = [226, 56]; // no two of them cool alike: how fast the slowest does, and how much faster the fastest, 256 to that
+const KNOCK = [1, 160, 72]; // how wide the ring is when the knob is hit, how fast it goes and where it ends, in LEDs
 const INK = [[30, 0, 32], [112, 16, 76], [228, 76, 96], [255, 168, 138], [255, 232, 206]], FALL = [0, 84, 96]; // a grain that lies, from cold to hot, and one that falls
 
 export function setup(params) {
@@ -131,7 +131,7 @@ function step(s, t) {
     h.x = deal(s, W), h.y = deal(s, ALL), h.wide = WIDE[0] + deal(s, WIDE[1] + 1), h.lean = TILT[0] + deal(s, TILT[1]), h.left = LASTS[0] + deal(s, LASTS[1]);
   }
   const few = k4 >> 4, many = k4 < 65536 ? MANY[0] * 64 + (((MANY[1] - MANY[0]) * ((few * (6144 - (few >> 1))) >> 12)) >> 6) : MANY[1] * 64 + (((MANY[2] - MANY[1]) * ((k4 - 65536) >> 4)) >> 6);
-  const was = s.ring, now = s.ring ? s.ring + div(KNOCK[1] * 16 * t, 64) : 0, r0 = was <= KNOCK[0] * 256 ? -1 : (was >> 4) * (was >> 4), r1 = (now >> 4) * (now >> 4); // 256 to an LED, and squared 256
+  const was = s.ring, now = was ? was + div(KNOCK[1] * 16 * t, 64) : 0; // 256 to an LED
   const at = new Int32Array(HOLDS);
   for (let x = 0; x < W; x++) {
     const want = (many + ((x * 37) & 63)) >> 6, o = x * N;
@@ -142,16 +142,16 @@ function step(s, t) {
       const d = ((x - h.x + 32) & 63) - 32;
       if (h.left && mag(d) < h.wide) at[holds++] = (h.y + d * h.lean) & (ALL - 1);
     }
-    const rx = ((x - s.rx + 32) & 63) - 32, rr = rx * rx * 256;
+    const over = mag(((x - s.rx + 32) & 63) - 32) * 384;
     for (let i = n - 1; i >= 0; i--) { // from the foot up, so that each knows what the one below it has done
       const e = o + i, j = i + 1 < n ? e + 1 : o, gap = n > 1 ? (y[j] - y[e]) & (ALL - 1) : ALL;
       if (a[e] >= 0) {
-        if (q[e]) q[e] = max(0, q[e] - t);
+        if (q[e]) q[e] = max(0, q[e] - ((t + 1) >> 1));
         else a[e] = min(32000, a[e] + t);
         let goes = 0, hit = false;
         if (now) {
-          const ry = (((y[e] - s.ry + ALL / 2) & (ALL - 1)) - ALL / 2) >> 4, d = rr + ry * ry;
-          hit = d > r0 && d <= r1;
+          const d = mag(((y[e] - s.ry + ALL / 2) & (ALL - 1)) - ALL / 2) + over;
+          hit = d >= was && d < now;
           if (hit) a[e] = 0;
         }
         if (gap < ONE + 8) continue;
@@ -177,7 +177,7 @@ function step(s, t) {
           if (to <= d) d = to, stop = true;
         }
         y[e] = (y[e] + d) & (ALL - 1);
-        if (stop) a[e] = 0, q[e] = min(200, max(0, slab - q[e]) * SHOCK);
+        if (stop) a[e] = 0, q[e] = min(255, max(0, slab - q[e]) * SHOCK);
         else a[e] = -max(1, v);
       }
     }
@@ -194,7 +194,7 @@ export function update(dt, input, params) {
     const to = Math.floor((clip(v[i] ?? [0, 2, 0, 0.06][i], LOW[i], TOP[i]) - LOW[i]) * 65536 + 0.5), d = to - s.k[i];
     if (d) s.k[i] = !s.set || mag(d) < 128 ? to : s.k[i] + div(d * t, t + GLIDE);
   }
-  if (input && input.btnPressed && input.btnPressed[2]) s.ring = KNOCK[0] * 256, s.rx = deal(s, W), s.ry = (44 + deal(s, 40)) * 256;
+  if (input && input.btnPressed && input.btnPressed[2]) s.ring = KNOCK[0] * 256, s.rx = deal(s, W), s.ry = s.y[s.rx * N + deal(s, s.n[s.rx])]; // it starts on a grain
   for (let n = div(t + 19, 20), left = t; n > 0; n--) {
     const d = div(left, n);
     left -= d, step(s, d);
@@ -218,9 +218,9 @@ export function draw(display, params) {
       } else b[to + y] = 134 + ((ease[min(255, (((a[i] * cools) >> 16) * (OWN[0] + ((OWN[1] * g[i]) >> 8))) >> 8)] * 121) >> 12);
     }
   }
-  const loose = (k2 * (2048 + (k2 >> 1))) >> 12, near = 65536 - (((65536 - CLOSE) * k3) >> 12), lean = LEAN[0] + (((LEAN[1] - LEAN[0]) * ((k3 * (4096 - ((loose * STIFF) >> 8))) >> 12)) >> 12);
+  const loose = (k2 * (1434 + ((k2 * 2662) >> 12))) >> 12, near = 65536 - (((65536 - CLOSE) * k3) >> 12), lean = LEAN[0] + (((LEAN[1] - LEAN[0]) * ((k3 * (4096 - ((loose * STIFF) >> 8))) >> 12)) >> 12) + (((k1 - 65536) * OVER) >> 16);
   const push = ((k1 - 65536) * PUSH[0] + (s.k[3] - 65536) * PUSH[1]) >> 8;
-  for (let x = 0; x < W; x++) off[x] = (((own[x] + SLIDE) * loose) >> 4) + push + mag(x - 32) * 7 - 112; // the lanes do not all go on to the next LED at once
+  for (let x = 0; x < W; x++) off[x] = ((own[x] * loose + SLIDE * k2) >> 4) + push + mag(x - 32) * 7 - 112; // the lanes do not all go on to the next LED at once
   for (let y = 0; y < H; y++) {
     const far = ((2 * (y - EYE[1]) + 1) * near) >> 9, at = far + EYE[1] * 256, bow = (at >> 4) - 640, lies = (lean * far + BEND * bow * bow) >> 14; // 256 to an LED
     for (let x = 0; x < W; x++) {
