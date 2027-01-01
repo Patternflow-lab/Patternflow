@@ -18,11 +18,11 @@ const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
 const LOW = [-1, 0, 0, 0.06], SPAN = [32768, 16384, 65536, 69719]; // where the four knobs start, and what takes each from there to 65536
 const GLIDE = 136;
-const SIZE = [256, 140, 384, 102, 230, 486, 128, 282, 90, 358], CUTS = [5, 3, 7, 3, 4, 9, 3, 6, 3, 7];
-const SWING = [3151, 2308, 372], REACH = [38, 50]; // 2^24 to a turn, in a 1024th of a second
-const HOME = [[22, 40], [42, 88]];
-const LAMP = 1792, NEAR = 154; // how broad a lamp is, and how soft an edge is at the foot of a wall, 256 to an LED
-const HIGH = [2662, 1024, 635], TALL = 461; // how high the lamps hang with K1 down, in the middle and up, 1024 to one, and how tall a wall is
+const SIZE = [256, 140, 384, 102, 230, 486, 128, 282, 90, 358], CUTS = [4, 3, 5, 3, 4, 6, 3, 5, 3, 5];
+const SWING = [2880, 2100, 350], REACH = [38, 50]; // 2^24 to a turn, in a 1024th of a second
+const HOME = [[17, 36], [47, 92]];
+const LAMP = 2176, NEAR = 154; // how broad a lamp is, and how soft an edge is at the foot of a wall, 256 to an LED
+const FAR = [737, 3359, 7782], TALL = 461; // how far a shadow reaches from the foot of a wall with K1 down, in the middle and up, for as far as the lamp is, 4096 to one, and how tall a wall is, 1024 to one
 const INK = [[150, 240, 200], [115, 15, 70]];
 
 export function setup(params) {
@@ -30,11 +30,11 @@ export function setup(params) {
     k: new Int32Array(4), to: new Int32Array(4), left: new Int32Array(4), on: 0, part: 0,
     seed: Math.floor(Math.random() * 4294967296) >>> 0, ph: new Int32Array(4), u: [0, 0], v: [0, 0], taps: 0,
     wall: [], lamp: [[0, 0], [0, 0]], lit: [new Uint8Array(W * H), new Uint8Array(W * H)],
-    fall: new Int32Array(194), soft: new Int32Array(257), rec: new Int32Array(240), gx: new Int32Array(W), gy: new Int32Array(H), fa: new Int32Array(W),
+    fall: new Int32Array(194), soft: new Int32Array(257), rec: new Int32Array(320), gx: new Int32Array(W), gy: new Int32Array(H), fa: new Int32Array(W),
   };
   for (let i = 0, v = 32768; i < 194; i++) s.fall[i] = v >> 1, v = (v * 63570) >> 16;
   for (let i = 0; i <= 256; i++) s.soft[i] = (i * i * (768 - 2 * i)) >> 16;
-  for (let i = 0; i < 240; i++) s.rec[i] = div(524288, i * 8 + 4);
+  for (let i = 0; i < 320; i++) s.rec[i] = div(524288, i * 8 + 4);
   const a = deal(s, 65536), b = deal(s, 65536), c = deal(s, 65536), d = deal(s, 65536), e = deal(s, N);
   for (let i = 0; i < 4; i++) s.ph[i] = deal(s, 65536) * 256;
   for (let i = 0; i < N; i++) {
@@ -89,15 +89,15 @@ export function update(dt, input, params) {
     s.lamp[1][i] = HOME[1][i] * 256 + ((((gb * sine((p + 16384) & 65535)) >> 14) * r) >> 14) - s.u[i];
   }
   const k1 = s.k[0] - 32768, k2 = s.k[1] >> 4, k3 = s.k[2] >> 4, k4 = s.k[3] >> 4; // 4096 to all
-  s.z = k1 < 0 ? HIGH[1] + (((HIGH[0] - HIGH[1]) * (-k1 >> 3)) >> 12) : HIGH[1] + (((HIGH[2] - HIGH[1]) * (k1 >> 3)) >> 12);
+  s.z = TALL + div(TALL * 4096, k1 < 0 ? FAR[1] + (((FAR[1] - FAR[0]) * (k1 >> 3)) >> 12) : FAR[1] + (((FAR[2] - FAR[1]) * (k1 >> 3)) >> 12)); // how high the lamps hang, 1024 to one
   s.bar = 256 - ((k4 * 200) >> 12);
-  const long = 128 + ((k2 * 717) >> 12) + ((((k2 * k2) >> 12) * 7782) >> 12); // 256 to one
+  const long = 128 + ((k2 * 3686) >> 12) + ((((k2 * k2) >> 12) * 1230) >> 12); // 256 to one
   for (let i = 0; i < N; i++) {
     const w = s.wall[i], c = 4096 - k3;
     w.fx = w.x + (((32 * 256 - w.x) * k3) >> 12), w.fy = w.y + (((div((2 * i + 1) * 16384, N) - w.y) * k3) >> 12);
     const sway = (sine((slow * w.sway + i * 9000) & 65535) * 5000) >> 14, turn = w.turn + ((w.by * k3 + sway * c) >> 12);
     w.c = sine((turn + 16384) & 65535), w.s = sine(turn & 65535);
-    w.l = max(24, ((w.size + (((560 - w.size) * k3) >> 12)) * long) >> 8), w.h = (TALL * (w.tall + (((1024 - w.tall) * k3) >> 12))) >> 10;
+    w.l = max(24, ((w.size + (((560 - w.size) * k3) >> 12)) * long) >> 8), w.h = (TALL * (w.tall + (((700 - w.tall) * k3) >> 12))) >> 10;
   }
 }
 
@@ -109,7 +109,7 @@ function cast(s, lit, lx, ly) {
     let nx = -w.s, ny = w.c, D = ((lx - w.fx) * nx + (ly - w.fy) * ny) >> 14;
     if (D < 0) D = -D, nx = -nx, ny = -ny;
     if (D < 16) continue;
-    const L = w.l, sl = ((lx - w.fx) * w.c + (ly - w.fy) * w.s) >> 14, Q = min(65535, div(D * w.h, Z - w.h)), wq = 256 + ((Q * 22) >> 6), half = wq >> 1, rq = div(1 << 24, wq), M = div(w.cuts << 16, 2 * L);
+    const L = w.l, sl = ((lx - w.fx) * w.c + (ly - w.fy) * w.s) >> 14, Q = min(65535, div(D * w.h, Z - w.h)), wq = 256 + ((Q * 22) >> 6), half = wq >> 1, rq = div(1 << 24, wq), M = div(65536, 1536 + (L * 3 >> 3));
     // where it can be at all, a little more than that
     const dq = -nx / 64, eq = -ny / 64, ds = w.c / 64, es = w.s / 64, X0 = 128 - w.fx, Y0 = 128 - w.fy, q0 = -(X0 * nx + Y0 * ny) / 16384, s0 = (X0 * w.c + Y0 * w.s) / 16384;
     const A = sl - L - LAMP, B = sl + L + LAMP;
@@ -132,7 +132,7 @@ function cast(s, lit, lx, ly) {
         if (m <= -hw) continue;
         let a = m >= hw ? 256 : soft[clip(128 + ((m * rec[hw >> 3]) >> 12), 0, 256)];
         if (over < half) a = (a * soft[128 + ((over * rq) >> 17)]) >> 8;
-        if (bar < 256) { const p = ((at + L) * M) >> 8, b = max(1, (hw * M) >> 9); a = (a * min(256, div((I(p + b) - I(p - b)) << 8, 2 * b))) >> 8; }
+        if (bar < 256) { const p = ((at * M) >> 8) + 128, b = max(1, (hw * M) >> 9); a = (a * min(256, div((I(p + b) - I(p - b)) << 8, 2 * b))) >> 8; }
         a = (a * near) >> 8;
         lit[i] = (lit[i] * (256 - a)) >> 8;
       }
@@ -143,7 +143,7 @@ function stand(s) { // the walls themselves, from above
   const [la, lb] = s.lit, bar = s.bar, gap = (256 - bar) >> 1;
   const I = (v) => (v >> 8) * bar + clip((v & 255) - gap, 0, bar);
   for (const w of s.wall) {
-    const flat = abs(w.c) >= abs(w.s), M = div(w.cuts << 16, 2 * w.l), b = max(1, (128 * M) >> 9);
+    const flat = abs(w.c) >= abs(w.s), M = div(65536, 1536 + (w.l * 3 >> 3)), b = max(1, (128 * M) >> 9);
     const reach = (w.l * (flat ? abs(w.c) : abs(w.s))) >> 14, mid = flat ? w.fx : w.fy, end = flat ? W : H, wide = flat ? H : W;
     const slope = flat ? div(w.s << 12, w.c) : div(w.c << 12, w.s);
     for (let i = max(0, (mid - reach - 128) >> 8), z = min(end - 1, (mid + reach + 128) >> 8); i <= z; i++) {
@@ -153,7 +153,7 @@ function stand(s) { // the walls themselves, from above
         const X = flat ? on : j * 256 + 128 - w.fx, Y = flat ? j * 256 + 128 - w.fy : on;
         const d = abs((Y * w.c - X * w.s) >> 14), at = (X * w.c + Y * w.s) >> 14;
         let a = (clip(290 - d, 0, 256) * clip(w.l - abs(at) + 128, 0, 256)) >> 8;
-        if (bar < 256) { const p = ((at + w.l) * M) >> 8; a = (a * min(256, div((I(p + b) - I(p - b)) << 8, 2 * b))) >> 8; }
+        if (bar < 256) { const p = ((at * M) >> 8) + 128; a = (a * min(256, div((I(p + b) - I(p - b)) << 8, 2 * b))) >> 8; }
         const o = flat ? j * W + i : i * W + j;
         la[o] = (la[o] * (256 - a)) >> 8, lb[o] = (lb[o] * (256 - a)) >> 8;
       }
