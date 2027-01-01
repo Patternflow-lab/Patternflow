@@ -39,17 +39,17 @@ const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => trunc(a / b);
 const LOW = [-1, 0, 0, 0.06], SPAN = [32768, 16384, 65536, 69719]; // where the four knobs start, and what takes each from there to 65536
 const GLIDE = 136; // the picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves
-const PULL = 452985, STEEP = [3277, 16384, 13107]; // how much closer the points stand from one LED to the next, 2^24 to all of it, and what K1 makes of it at its three stops, 16384 to one
+const PULL = 452985, STEEP = [3277, 42598, 32768]; // how much closer the points stand from one LED to the next, 2^24 to all of it, and what K1 makes of it, 16384 to one: from so much, so much more, and less again by so much of its square
 const ASIDE = 14746, BREATH = 1966, HEAVY = 2458, ACROSS = 2013000, MOST = 1510000; // it pulls that much harder across the panel, which is half as broad as it is high, that much harder and softer as the tray breathes, and that much harder at the end of K3, 16384 to one. And never more than this
-const CROWD = [59, 50, 16]; // how much closer they all stand for K1, for its upper half once more, and for K3, 2048 to twice as close
-const CRUISE = 172000, GRIP = 3072, LEVEL = [-9437184, 320], CLIMB = 2700; // how fast the tray turns to where it is to be tipped, 2^32 to a round in a 1024th of a second, and how soon it has that speed, 2^20 to at once. And how high up the tray the ridge comes to stand each time, from so low to 65536 times so much higher, and how fast it goes there, 2^24 to twice as close
+const CROWD = [42, 42, 16]; // how much closer they all stand for K1, for its square, and for K3, 2048 to twice as close
+const CRUISE = 112000, GRIP = 3072, LEVEL = [-9437184, 320], CLIMB = 2000; // how fast the tray turns to where it is to be tipped, 2^32 to a round in a 1024th of a second, and how soon it has that speed, 2^20 to at once. And how high up the tray the ridge comes to stand each time, from so low to 65536 times so much higher, and how fast it goes there, 2^24 to twice as close
 const DRIFT = 46729, HEAVE = 353793; // the tray turns on by itself once in 90 seconds and breathes once in 12, 2^32 to a round in a 1024th of a second
-const STAY = [4900, 1700], HOP = [9830, 5461]; // how long until it tips again, at least and up to so much more, and how far round, 65536 to a turn
+const STAY = [5800, 1800], HOP = [10923, 5461]; // how long until it tips again, at least and up to so much more, and how far round, 65536 to a turn
 const ALONG = [492, 170], ROLL = [96, 33]; // how fast the rows run along themselves and across, 2^22 to a point in a 1024th of a second, and how far K1 rolls them
 const CALM = 1434, SHOVE = 5215, FLING = 450000, WARM = 102, FRONT = 58, AHEAD = 3072, AGAIN = 1024; // a tap: how long before the next counts in full, how far round the tray tips, how fast it sets off, how much hotter the wave is, 512 to the whole scale, how fast it runs, 256 to an LED in a 1024th of a second, how far ahead it starts, and how soon another may follow
-const ROOM = [1500, 2510, 6200], GRAIN = [215, 374, 1560]; // what K2 does at its three stops: from one point to the next where the tray pulls nothing, and from the middle of a point to its edge, 256 to an LED
+const ROOM = [1500, 60555, 73662], GRAIN = [198, 45351, 149816], GROWN = 374; // from one point to the next where the tray pulls nothing, and from the middle of a point to its edge, 256 to an LED, with K2 down. And how often K2 doubles them by itself and by its square, 65536 to once. And the edge as it opens
 const LEAST = -448, MANY = 1280, LAST = 832; // how close the points stand is counted in steps, 128 to twice as close, from so few and so many of them. With two heaps each is counted up to so many
-const BLUR = [28, 66], STILL = [640, 1178], SOON = [160, 200]; // points that pass an LED more often than three times a second run together into a sheet of light: from so much to so much of what the rows go in a second, 256 to all of it, and from so close to so close where they hardly move, 256 to an LED. And how soon they do, and how soon they are points again
+const BLUR = [20, 96], STILL = [640, 1178], SOON = [200, 300]; // points that pass an LED more often than three times a second run together into a sheet of light: from so much to so much of what the rows go in a second, 256 to all of it, and from so close to so close where they hardly move, 256 to an LED. And how soon they do, and how soon they are points again
 const PROBE = [[3, 22, 41, 60], [6, 35, 64, 92, 121]]; // where on the panel it is measured how fast they go
 const HOLE = [420, 1000, 1808], DEEP = 113; // the holes in the sheet are of full size where the points stand so close and gone where they stand so far apart, and by how much they are hotter than the light around them, 512 to the whole scale
 const INK = [[70, 40, 210], [140, 70, 245], [215, 150, 255], [255, 238, 245], [255, 232, 170], [255, 165, 20], [205, 118, 10], [62, 30, 6]], DARK = [4, 4, 10]; // from a loner to the bottom of the heap
@@ -155,7 +155,7 @@ export function update(dt, input, params) {
   s.rise += div((clip((s.high - s.level) >> 10, -CLIMB, CLIMB) - s.rise) * t, t + 300), s.level += s.rise * t;
   const gx = cosine(s.at >>> 16), gy = sine(s.at >>> 16);
   s.hx = gx >> 6, s.hy = gy >> 6; // the wave runs up the tray
-  const across = min(16384, (gx * gx) >> 14), up = k1 >> 1, steep = up < 16384 ? STEEP[0] + ((STEEP[1] - STEEP[0]) * up >> 14) : STEEP[1] + ((STEEP[2] - STEEP[1]) * (up - 16384) >> 14);
+  const across = min(16384, (gx * gx) >> 14), up = k1 >> 1, twice = (up * up) >> 15, steep = STEEP[0] + ((STEEP[1] * (up >> 1)) >> 14) - ((STEEP[2] * (twice >> 1)) >> 14); // no knob has a corner on its way, or the rows would rush off there
   const more = (((16384 + ((((across * across) >> 14) * ASIDE) >> 14)) * (16384 + ((sine(s.air >>> 16) * BREATH) >> 14)) >> 14) * (16384 + ((k3 >> 2) * HEAVY >> 14))) >> 14;
   const pull = (((PULL >> 4) * steep >> 14) * more) >> 10;
   const kr = clip(-(((pull >> 6) * gx) >> 8), -ACROSS, ACROSS), ki = clip(((pull >> 6) * gy) >> 8, -MOST, MOST);
@@ -171,7 +171,7 @@ export function update(dt, input, params) {
   s.du = (s.along + k1 * ROLL[0]) | 0, s.dq = (s.across + k1 * ROLL[1]) | 0;
   s.split = ((two(s, (k3 * 3) >> 1) - 16384) * 2240) >> 13; // K3 sends the rows of the second heap in at one speed: a little at first, where it comes upon the loners, and most at the end
   s.link = k4 < 2621 ? k4 * 3 : min(65536, 7864 + (((k4 - 2621) * 3755) >> 12)); // and K4 does most in its first clicks
-  const crowd = (k1 * CROWD[0] + max(0, k1 - 32768) * CROWD[1] + k3 * CROWD[2]) >> 5, anew = crowd !== s.seen1 || k2 !== s.seen2 || k4 !== s.seen4;
+  const crowd = (k1 * CROWD[0] + twice * 2 * CROWD[1] + k3 * CROWD[2]) >> 5, anew = crowd !== s.seen1 || k2 !== s.seen2 || k4 !== s.seen4;
   if (anew) s.seen1 = crowd, s.seen2 = k2, s.seen4 = k4, grade(s, two(s, -crowd), k2, s.link >> 2);
   const wide = max(64, (s.room0 * two(s, -s.level >> 8)) >> 14);
   // which way the rows go, and how many fit in an LED, 2^20 to one. The points of one row stand half a point on from those of the next
@@ -193,9 +193,8 @@ function part(s, i, w) { // w times 2 to the i 64ths, 65536 to one
   return h < 0 ? m >> -h : m << h;
 }
 function grade(s, tight, k2, link) { // what a point is like at each distance from the next
-  const up = k2 >> 1, z = up < 16384 ? 0 : 1, f = up - z * 16384, e = z ? f : (f * (32768 - f)) >> 14;
-  const room = ROOM[z] + (((ROOM[z + 1] - ROOM[z]) * f) >> 14), grain = GRAIN[z] + (((GRAIN[z + 1] - GRAIN[z]) * e) >> 14);
-  const full = (room * tight) >> 14, from = lg(s, full), small = lg(s, GRAIN[1]) - lg(s, grain), fat = (grain * two(s, div(lg(s, room) - lg(s, 1536), 5))) >> 14; // a point far from the rest is a little bigger
+  const up = k2 >> 4, twice = (up * up) >> 12, grow = ([from, once, more]) => (from * two(s, ((once * up) >> 12) + ((more * twice) >> 12))) >> 14, room = grow(ROOM), grain = grow(GRAIN);
+  const full = (room * tight) >> 14, from = lg(s, full), small = lg(s, GROWN) - lg(s, grain), fat = (grain * two(s, div(lg(s, room) - lg(s, 1536), 5))) >> 14; // a point far from the rest is a little bigger
   const cold = ((from + lg(s, room)) >> 1) - 532955 + (small > 0 ? (small * 282) >> 8 : (small * 154) >> 8); // where a big point is white a small one is still violet
   const even = (512 * (16384 + tight)) >> 15;
   s.room0 = full;
@@ -205,7 +204,7 @@ function grade(s, tight, k2, link) { // what a point is like at each distance fr
     const over = min(16384, (((q * q) >> 10) * 929 >> 8) + (((q * link) >> 14) * 2365 >> 8)); // how much of the panel the points cover there
     s.room[i] = sp, s.hot[i] = hot;
     const lim = min(2900, div((r + 128) * 4096, sp)), led = min(8192, div(1048576, sp)); // how far from its middle a point ends and how broad an LED is, 4096 to the way to the next point
-    s.lim[i] = lim, s.soft[i] = min(65535, div(536870912, max(1, (lim * lim) >> 1, (2 * lim - led) * led))); // and its edge takes one LED
+    s.lim[i] = lim, s.soft[i] = min(65535, div(536870912, max(1, (lim * lim * 3) >> 2, (2 * lim - led) * led))); // and its edge takes one LED
     const part = lg(s, max(1, over)) - 917504; // and how bright they are where they run together: near the ridge nearly as bright as a point, farther out as bright as they are on the whole
     s.glow[i] = min(255, two(s, div(part * (31 + ((apart(sp, STILL[0], STILL[1], 1949) * 84) >> 8)), 256)) >> 6);
     for (const list of [s.room, s.lim, s.soft, s.hot, s.glow]) list[i + 1] = (list[i] + list[i < MANY - 2 ? i + 2 : i]) >> 1; // the step between lies halfway
@@ -250,7 +249,7 @@ function melt(s) {
     const sheet = s.sheet[i] = min(255, max(still, (quick * min(256, hot * 2)) >> 8));
     s.tone[i] = max(0, hot - (((255 - s.glow[i]) * sheet) >> 8)); // thin light is no dull white, it is the violet before
     const open = ((still * clip((hot - 200) * 2, 0, 256)) >> 8) * (256 - apart(room, HOLE[0], HOLE[1], HOLE[2])) >> 8; // the holes come out of the white little by little
-    s.hole[i] = (((DEEP * open) >> 8) * (56 + ((apart(room * 8, c, d, per) * 200) >> 8))) >> 8; // and while they are fast they are faint
+    s.hole[i] = (((DEEP * open) >> 8) * (16 + ((apart(room * 8, c, d, per) * 240) >> 8))) >> 8; // and while they are fast they are faint
   }
 }
 
