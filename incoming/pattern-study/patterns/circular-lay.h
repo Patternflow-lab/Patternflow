@@ -25,7 +25,7 @@
 // ===============================
 // @matrix 64x128
 // @knobs Wind=-1..2, Hone=0..4, Open=0..1, Merge=0.06..1
-// Buttons: K2 tap pushes the rocking on. It sets off from the three middles in the frame it is pressed and runs out ring after ring, brighter as it goes by, so the arms wind up tight from the inside and let go outward. It is over the panel in two seconds, and every ring stays a quarter of a round ahead. Tapped again at once it pushes by as much less
+// Buttons: K2 tap sends every arm a quarter of a turn on round its middle, the way it is going. It sets off from the three middles in the frame it is pressed and runs outward, brighter as it goes by, so the arms bend and then catch up. A ring takes eight tenths of a second, the panel a little over one, and the arms go on from where they came to. Tapped again within 1.4 seconds it sends them by as much less, and less again with K2 or K3 up
 //
 // Knob 1: Wind. How much later the rim rocks than the middle. At the bottom the whole plate rocks as one and the light lies in straight wedges through each middle. It opens a third of the way up, with half a turn in each arm. Up here every arm goes round its middle more than once. The ring halfway out stays as it is while the knob is turned, and the rest winds about it. With K3 up it is how many bands lie over the panel
 // Knob 2: Hone. How true the scratches lie. Down here they lie so many ways that every arm is a flat sheet, and blue, silver and the white where the two overlap cover the plate. It opens halfway up, with arms as broad as a finger. Up here the light is drawn into wires, and the blue ones move away from the silver ones until they stand evenly round each middle
@@ -57,8 +57,8 @@ constexpr int32_t ACROSS = 35, DOWN = 67;
 constexpr int32_t MIDDLE[3][2] = {{9, 22}, {56, 66}, {6, 110}}, ONE[2] = {40, 56};  // where the plate is ground round, and where K4 takes the three
 constexpr int32_t ROCKS = 6554, AWAY = 1311, ASIDE = 1200, APART = 3277;  // how far a ring rocks, how far off the lamps stand, how much farther while it rocks flat, and how far each is from the line between them, 16384 to one
 constexpr int32_t LEAN[2] = {10278, 8652};  // the way the scratches lie when K3 has drawn them straight, 16384 to one, and how much of the lay it is by then
-constexpr int32_t HITS = 12, HIT = 4260, FRONT = 2700, BACK = 3200, OVER = 1000, GLOW = 1400, CALM = 1400, PUSH = 18000;  // a tap: how many at once, how long one lasts, how long the light takes to the last ring and how long the push takes, how long a ring is being pushed and how long it glows, how long before the next one counts in full, 1024 to a second, and how far it pushes, 65536 to a round of the rocking
-constexpr int32_t SKY[5][3] = {{0, 0, 0}, {5, 8, 51}, {33, 56, 214}, {26, 115, 255}, {89, 199, 255}}, SILVER[5][3] = {{0, 0, 0}, {5, 8, 23}, {71, 79, 107}, {214, 217, 224}, {255, 255, 247}};  // the light of the two lamps, from none to all of it
+constexpr int32_t HITS = 12, HIT = 2560, FRONT = 1600, OVER = 800, GLOW = 900, CALM = 1400, SWEEP = 16384;  // a tap: how many at once, how long one lasts, how long it takes to the last ring, how long a ring takes to come round, how long it glows, how long before the next tap counts in full, 1024 to a second, and how far the arms go round, 65536 to a turn
+constexpr int32_t SKY[5][3] = {{0, 0, 0}, {5, 8, 51}, {33, 56, 214}, {26, 115, 255}, {89, 199, 255}}, SILVER[5][3] = {{0, 0, 0}, {5, 8, 23}, {50, 64, 124}, {214, 217, 224}, {255, 255, 247}};  // the light of the two lamps, from none to all of it
 
 float windK = 0.0f, honeK = 2.0f, openK = 0.0f, mergeK = 0.06f;  // where the Lab opens them
 
@@ -131,7 +131,7 @@ void setup() {
   }
   for (int32_t i = 0; i < 416; i++) {  // how far the light is spread, 32 steps to a doubling: what to multiply by for it, and how bright that leaves it
     const int32_t v = ((65 + 2 * (i & 31)) * (1 << (i >> 5))) / 2;
-    thin_[i] = 94896128u / root((uint32_t)v << 14), bright_[i] = (uint16_t)(1475 + ((2621 * least(4096, 10401792 / (v + 983))) >> 12));
+    thin_[i] = 94896128u / root((uint32_t)v << 14), bright_[i] = (uint16_t)(850 + ((3246 * least(4096, 10401792 / (v + 983))) >> 12));
   }
   for (int32_t i = 0; i < 448; i++) {
     const int32_t h = least(i, 255), a = h >> 6, f = (h & 63) * 2;
@@ -166,10 +166,10 @@ void update(float dt, const InputFrame& input) {
   const int32_t blunt = 1300 + ((13799 * ((less * keep) >> 14)) >> 14) + ((40000 * full) >> 14), flat = (44 * full) >> 14, steep = 256 + ((320 * full) >> 14), part = (-4200 * cut) >> 14;
   for (int32_t i = 0; i < 255; i++) cast_[i] = bell_[least(255, (most(0, i - flat) * steep) >> 8)];
   for (int32_t i = 0; i < 416; i++) shine_[i] = (uint16_t)(bright_[i] + (((3000 - bright_[i]) * full) >> 14));
-  // a tap pushes the rocking on. One that comes soon after another pushes and glows by as much less, so quick taps do not flicker
+  // a tap sends the arms on round their middles, the way they are going. One that comes soon after another sends them and glows by as much less, so quick taps do not flicker
   if (input.btnPressed[1]) {
     if (age_[next_] < HIT) over_ += shove_[next_];
-    age_[next_] = 80, hard_[next_] = calm_ * 16384 / CALM, shove_[next_] = (hard_[next_] * ((PUSH * (16384 - ((cut * 12 + k3 * 5) >> 4))) >> 14)) >> 14, calm_ = 0, next_ = (next_ + 1) % HITS;
+    age_[next_] = 80, hard_[next_] = calm_ * 16384 / CALM, shove_[next_] = (hard_[next_] * (((cosine(swing_ >> 16) < 0 ? SWEEP : -SWEEP) * (16384 - ((cut * 12 + k3 * 5) >> 4))) >> 14)) >> 14, calm_ = 0, next_ = (next_ + 1) % HITS;
   }
   calm_ = least(CALM, calm_ + t);
   int32_t hit[HITS], glows[HITS], shoves[HITS], n = 0;
@@ -188,21 +188,21 @@ void update(float dt, const InputFrame& input) {
   for (int32_t i = 0; i <= RINGS; i += 4) {  // one to an LED, and three between it and the last
     const int32_t off = (((4096 - (int32_t)(e >> 12)) * (16384 - k3) + ((i * 8800) >> 10) * k3) >> 14) - still, a = (int32_t)(rock_ >> 16) - ((off * lag) >> 12), b = (int32_t)(swing_ >> 16) - ((off * lag2) >> 12);
     e = (uint32_t)(((uint64_t)e * 64605u) >> 16);
+    const int32_t thick = ((260000 >> 4) * (16384 - k3) >> 10) / ((i + 4) * (i + 4));  // close in an arm is thinner than an LED, and its light is spread over one
     int32_t o = over_, g = 256;
     for (int32_t j = 0; j < n; j++) {
       const int32_t q = hit[j] - ((i * FRONT) >> 10);
       if (q <= 0) continue;
-      const int32_t p = hit[j] - ((i * BACK) >> 10);
-      if (p > 0) o += ((p < OVER ? soft((p * 4194) >> 8) : 16384) * shoves[j]) >> 14;
+      o += q < OVER ? (soft((q * 5242) >> 8) * shoves[j]) >> 14 : shoves[j];
       if (q >= GLOW) continue;
-      const int32_t z = 16384 - ((most(0, q - 102) * 12926) >> 10), zz = (z * z) >> 14;
-      g += (((((least(16384, q * 160) * ((zz * zz) >> 14)) >> 14) * glows[j]) >> 14) * 120) >> 14;
+      const int32_t z = 16384 - ((most(0, q - 102) * 21025) >> 10), zz = (z * z) >> 14;
+      g += (((((least(16384, q * 160) * ((zz * zz) >> 14)) >> 14) * glows[j]) >> 14) * 90) >> 14;
     }
     const int32_t w = clip(cosine(b) * 3, -16384, 16384);
-    const int32_t x = AWAY + ((ASIDE * (16384 - ((w * w) >> 14))) >> 14) - ((((ROCKS * w) >> 14) * sine(a + o)) >> 14), y = (ROCKS * cosine(a + o)) >> 14;
+    const int32_t x = AWAY + ((ASIDE * (16384 - ((w * w) >> 14))) >> 14) - ((((ROCKS * w) >> 14) * sine(a)) >> 14), y = (ROCKS * cosine(a)) >> 14;
     for (int32_t l = 0; l < 2; l++) {
-      const int32_t u = (l ? -APART : APART) - y, to = angle(x, u) + turn + (l ? -part : part), by = i ? (int16_t)(to - way[l]) : 0;
-      const int32_t far = least(65535, (blunt << 8) / most(1, (x * x + u * u) >> 14) + 32 + (((by >> 3) * (by >> 3)) >> 10));  // where the ring next to it leans another way the light spreads as well
+      const int32_t u = (l ? -APART : APART) - y, to = angle(x, u) + turn + o + (l ? -part : part), by = i ? (int16_t)(to - way[l]) : 0;
+      const int32_t far = least(65535, (blunt << 8) / most(1, (x * x + u * u) >> 14) + 32 + thick + (((by >> 3) * (by >> 3)) >> 10));  // where the ring next to it leans another way the light spreads as well
       if (i) for (int32_t j = 0; j < 4; j++) way_[(i - 4 + j) * 2 + l] = (uint16_t)(way[l] + ((by * j) >> 2)), wide_[(i - 4 + j) * 2 + l] = (uint16_t)(wide[l] + (((far - wide[l]) * j) >> 2));
       way[l] = to, wide[l] = far;
     }
