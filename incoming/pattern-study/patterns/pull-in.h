@@ -33,14 +33,15 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W = FRAME_W, H = FRAME_H, ALL = 65536;  // lengths go 1024 to an LED, so this is the width of the panel
 constexpr float LOW_[4] = {0.0f, 0.0f, 0.0f, -1.0f}, SPAN[4] = {131072.0f, 32768.0f, 131072.0f, 65536.0f};  // where the four knobs start, and what takes each from there to 131072
 constexpr int32_t GLIDE = 41;  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
-constexpr int32_t NEAR[3] = {14848, 36864, 54272};  // where each side hangs with K1 down, in the middle and up
-constexpr int32_t FULL[3] = {116000, 65000, 61000};  // and how much charge it takes then, 65536 to one
+constexpr int32_t NEAR[3] = {14848, 31744, 44032};  // where each side hangs with K1 down, in the middle and up
+constexpr int32_t FULL[3] = {116000, 76000, 64000};  // and how much charge it takes then, 65536 to one
 constexpr int32_t WIND[2] = {13312, 6144};  // how far the seam winds
 constexpr int32_t BOW = 6144;  // and how far the two lean toward one another, in turns along it
 constexpr int32_t BENT[3] = {0, 4096, 6144};  // how much of that there is with K2 down, in the middle and up, 4096 to all
 constexpr int32_t PHASE[3][2] = {{313, 2399}, {866, -3860}, {595, -3234}};  // of each of these three bends: how much of a turn to a row and to a second, 65536 to a turn
 constexpr int32_t FOLD[2][3] = {{20480, 2490, 2900}, {9216, 4170, -2300}};  // the folds K3 puts in it: how far they go, and the same two
 constexpr int32_t WIDE = 1800;  // and how close together they are with K3 down, 4096 to what they are with it up
+constexpr int32_t SLID[3] = {-64, -72, 40};  // how many rows the whole seam slides along while K1, K2 or K3 is turned over its range
 constexpr int32_t LATE = 9000;  // how much later the right side takes them, so that the gap is not the same all along
 constexpr int32_t START = 290;  // how full they are when it is switched on, 320 to all, and one less for every row from where they will touch first
 constexpr int32_t SPRING = 14;  // what brings a row back to where it hangs
@@ -51,9 +52,9 @@ constexpr int32_t SQUEEZE = 12000;  // and how much more when they close on one 
 constexpr int32_t TOP = 150000;  // nothing goes faster than this, 256 times 1024 to an LED in a step
 constexpr int32_t PULL[2] = {3000, 10900};  // how hard each side is drawn by one of charge where the two touch
 constexpr int32_t REACH = 64;  // how far apart that is down to a quarter, sixteen to an LED
-constexpr int32_t FEED = 34;  // how fast they fill, 16384 to all of it in a step
+constexpr int32_t FEED[3] = {34, 36, 80};  // how fast they fill with K1 down, in the middle and up, 16384 to all of it in a step
 constexpr int32_t EBB[3] = {800, 2100, 80};  // and how unevenly along the seam: how much of a turn to a row and to a second, and how much, 128 to all
-constexpr int32_t DRAIN = 176;  // how fast a fire uses it up
+constexpr int32_t DRAIN[3] = {176, 176, 340};  // how fast a fire uses it up
 constexpr int32_t STRIKE = 62000;  // the charge at which a row burns by itself
 constexpr int32_t OWN = 11;  // how much less it takes when it burns already
 constexpr int32_t NEXT = 6;  // and when its neighbour does
@@ -61,28 +62,28 @@ constexpr int32_t WARM = 1500;  // if that one burns at least this much, 4096 to
 constexpr int32_t TOUCH = 1000;  // what a row burns at in the step the two touch
 constexpr int32_t CATCH = 8;  // how fast a fire comes, 256 to all at once
 constexpr int32_t COOL = 6;  // and how fast it goes
-constexpr int32_t SPARK[2] = {50, 110};  // where the two stand deep in each other one row goes by itself every so many steps, and up to so many more
-constexpr int32_t HIT = 72;  // how many steps a strike lasts. It reaches one more row every other step
+constexpr int32_t SPARK[2][3] = {{64, 48, 10}, {96, 64, 12}};  // where the two stand deep in each other one row goes by itself every so many steps, and up to so many more
+constexpr int32_t HIT = 36;  // how many steps a strike lasts. It reaches one more row every other step
 constexpr int32_t FIRST = 8;  // and this many in the first
 constexpr int32_t HITS[2] = {90, 240};  // how hard it drives each side
-constexpr int32_t STRAY[3] = {0, 1300, 7500};  // how far the teeth stand out of line with K2 down, in the middle and up
+constexpr int32_t STRAY[3] = {0, 1700, 7500};  // how far the teeth stand out of line with K2 down, in the middle and up
 constexpr int32_t STIR = 6554;  // how fast they change places, 65536 to a turn a second
 constexpr int32_t BACK[5] = {8, 27, 90, 290, 930};  // how far behind the tip the light has gone down to a third with K4 down, a quarter of the way up and so on, four to an LED
 constexpr int32_t SIT[2][5] = {{0, 900, 1900, 1500, 1100}, {9000, 4600, 1700, 1400, 1100}};  // how bright that light is at the tip, and how bright the short glow on top of it, 1024 to one of the steps in INK
 constexpr int32_t BASE[5] = {0, 140, 500, 1100, 1900};  // what is there without any charge
 constexpr int32_t BURN[5] = {1000, 3000, 5400, 5200, 4800};  // what a fire puts on top of it where the two stand between each other
-constexpr int32_t INTO[2] = {6, 512};  // a fire starts at the tip of a tooth and goes in along it: how far at full, 4096 to one, and how much of that an LED takes
+constexpr int32_t INTO[2] = {10, 900};  // a fire starts at the tip of a tooth and goes in along it, and when it goes out it goes out all along it: how far in at full, 4096 to one, and how much of that an LED takes
 constexpr int32_t SHADE[2] = {0, 2600};  // how much of its light each side loses there, 4096 to all. The green loses more, or the two would mix to grey
-constexpr int32_t LEAST[5] = {500, 600, 700, 2300, 3200};  // what a tip shows when its charge is all gone, 4096 to what it shows when it is full
+constexpr int32_t LEAST[5] = {400, 600, 1000, 2400, 3300};  // what a tip shows when its charge is all gone, 4096 to what it shows when it is full
 constexpr int32_t EVERY = 40503;  // from one row to the next, 65536 to a turn: with this no two rows near one another stand out alike, and they are spread evenly
 constexpr int32_t INK[2][5][3] = {{{0, 0, 0}, {46, 6, 70}, {136, 40, 214}, {208, 136, 255}, {250, 240, 255}}, {{0, 0, 0}, {24, 42, 0}, {112, 154, 0}, {208, 236, 70}, {252, 255, 226}}};  // violet and green, from dark to what burns
 
 float nearK = 0.0f, looseK = 2.0f, foldsK = 0.0f, chargeK = 0.06f;  // where the Lab opens them
 
 static int32_t a_[2][H], v_[2][H], rest_[2][H];  // the two sides: where each row of them ends, how fast it goes, 256 to that and 256 to a second, and where it would hang
-static int32_t q_[H], f_[H], gap_[H], feed_[H], b_[H], sit_[261];  // of each row the charge, 65536 to one, how hard it burns, 4096 to all, how far apart the two are, and how fast it fills
+static int32_t q_[H], f_[H], in_[H], gap_[H], feed_[H], b_[H], sit_[261];  // of each row the charge, 65536 to one, how hard it burns, 4096 to all, and how far in from the tip, how far apart the two are, and how fast it fills
 static int32_t k_[4], ph_[6];
-static int32_t on_, part_, left_, own_, near_, bent_, fold_, tie_, full_, hit_, at_, wait_, was_;
+static int32_t on_, part_, left_, own_, tie_, drain_, full_, hit_, at_, wait_, was_;
 static uint32_t ink_[2][256], seed_;
 
 static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -122,24 +123,26 @@ static uint32_t tone(int32_t z, int32_t i) {
   return all;
 }
 
-static void hang(bool first) {  // where the two would hang if nothing pulled. A knob that moves that takes them along
-  const int32_t bent = way(BENT, soon(k_[1])), even = most(0, 4096 - bent), near = way(NEAR, early(k_[0])) + ((even * 3) >> 1), fold = early(k_[2]) >> 5, tight = WIDE + (((4096 - WIDE) * k_[2]) >> 17), far = near - near_;
+static void hang(bool first) {  // where the two would hang if nothing pulled. When that moves it takes them along, so a knob has moved every row in the frame it is turned
+  const int32_t bent = way(BENT, soon(k_[1])), even = most(0, 4096 - bent), near = way(NEAR, k_[0]) + ((even * 3) >> 1), fold = early(k_[2]) >> 5, tight = WIDE + (((4096 - WIDE) * fold) >> 12), feed = way(FEED, k_[0]);
+  const int32_t slid = ((k_[0] >> 4) * SLID[0] + ((k_[1] - 65536) >> 4) * SLID[1] + fold * 2 * SLID[2]) >> 5;
+  drain_ = way(DRAIN, k_[0]);
   for (int32_t y = 0; y < H; y++) {
     int32_t s[3];
-    for (int32_t i = 0; i < 3; i++) s[i] = sine((ph_[i] >> 10) + PHASE[i][0] * y);
+    for (int32_t i = 0; i < 3; i++) s[i] = sine((ph_[i] >> 10) + PHASE[i][0] * y + ((PHASE[i][0] * slid) >> 8));
     const int32_t wind = (WIND[0] * s[0] + WIND[1] * s[1]) >> 14, bow = (BOW * s[2]) >> 14;
-    feed_[y] = FEED + ((FEED * EBB[2] * sine((ph_[3] >> 10) + EBB[0] * y)) >> 21);
+    feed_[y] = feed + ((feed * EBB[2] * sine((ph_[3] >> 10) + EBB[0] * y)) >> 21);
     for (int32_t z = 0; z < 2; z++) {
       int32_t crease = 0;
-      for (int32_t i = 0; i < 2; i++) crease += (FOLD[i][0] * sine((ph_[4 + i] >> 10) + ((FOLD[i][1] * (y - 64) * tight) >> 12) - z * LATE)) >> 14;
+      for (int32_t i = 0; i < 2; i++) crease += (FOLD[i][0] * sine((ph_[4 + i] >> 10) + ((FOLD[i][1] * (y - 64) * tight) >> 12) + ((FOLD[i][1] * slid) >> 8) - z * LATE)) >> 14;
       if (z) crease = -crease;
       const int32_t lean = bow + (z ? -wind : wind), to = near + ((lean * bent) >> 12) + ((crease * fold) >> 12);
-      a_[z][y] = clip(first ? to : a_[z][y] + far + ((lean * (bent - bent_)) >> 12) + ((crease * (fold - fold_)) >> 12), 0, ALL);
+      a_[z][y] = clip(first ? to : a_[z][y] + to - rest_[z][y], 0, ALL);
       rest_[z][y] = to;
     }
   }
-  near_ = near, bent_ = bent, fold_ = fold, tie_ = TIE[1] + (((TIE[0] - TIE[1]) * even) >> 12);
-  full_ = way(FULL, early(k_[0])) + even * 4;
+  tie_ = TIE[1] + (((TIE[0] - TIE[1]) * even) >> 12);
+  full_ = way(FULL, k_[0]) + even * 4;
 }
 
 static void step() {  // 256 to a second
@@ -168,16 +171,17 @@ static void step() {  // 256 to a second
   }
   if (!--wait_) {
     const int32_t y = deal(H);
-    wait_ = SPARK[0] + deal(SPARK[1]);
-    if (gap_[y] < -8192 && q_[y] > 45000) f_[y] = most(f_[y], 1600);
+    wait_ = way(SPARK[0], k_[0]) + deal(way(SPARK[1], k_[0]));
+    if (gap_[y] < -8192 && q_[y] > (full_ >> 2) * 3) f_[y] = most(f_[y], 1600);
   }
   int32_t above = 0;
   for (int32_t y = 0; y < H; y++) {
     const int32_t had = f_[y], heat = most(above, y < H - 1 ? f_[y + 1] : 0), to = gap_[y] < 0 && q_[y] + most(had * OWN, heat > WARM ? heat * NEXT : 0) > STRIKE ? 4096 : 0, d = mag(y - at_);
     above = had;
     f_[y] = had + (((to - had) * (to ? CATCH : COOL)) >> 8);
-    if (d < hurt) q_[y] += most(0, ((112000 - d * 1000 - q_[y]) * (hurt - d)) >> 9);
-    q_[y] += ((full_ - q_[y]) * feed_[y] - ((q_[y] * (f_[y] >> 2)) >> 10) * DRAIN) >> 14;
+    in_[y] = f_[y] < 64 ? 0 : most(in_[y], ((f_[y] * f_[y]) >> 12) * INTO[0]);
+    if (d < hurt) q_[y] += most(0, ((112000 - d * 1000 - q_[y]) * (hurt - d)) >> 8);
+    q_[y] += ((full_ - q_[y]) * feed_[y] - ((q_[y] * (f_[y] >> 2)) >> 10) * drain_) >> 14;
   }
   if (hit_) hit_--;
 }
@@ -191,8 +195,8 @@ static void turn(int32_t t) {
 
 void setup() {
   seed_ = esp_random();
-  on_ = part_ = left_ = near_ = bent_ = fold_ = tie_ = full_ = hit_ = 0, wait_ = 200, was_ = -1;
-  memset(k_, 0, sizeof(k_)), memset(v_, 0, sizeof(v_)), memset(f_, 0, sizeof(f_));
+  on_ = part_ = left_ = tie_ = drain_ = full_ = hit_ = 0, wait_ = 200, was_ = -1;
+  memset(k_, 0, sizeof(k_)), memset(v_, 0, sizeof(v_)), memset(f_, 0, sizeof(f_)), memset(in_, 0, sizeof(in_));
   for (int32_t i = 0; i < 6; i++) ph_[i] = deal(65536) << 10;
   own_ = deal(65536) << 10;
   for (int32_t y = 0; y < H; y++) gap_[y] = ALL;
@@ -236,7 +240,7 @@ void draw() {
   }
   for (int32_t y = 0; y < H; y++) {
     const int32_t z = y & 1, longs = b_[y], meets = most(y ? b_[y - 1] : 0, y < H - 1 ? b_[y + 1] : 0), has = least(4480, q_[y] * 17 / (full_ >> 8)), tip = dim + (((4096 - dim) * has) >> 12);
-    const int32_t into = ((f_[y] * f_[y]) >> 12) * INTO[0], hot = (((has * has) >> 12) * burns) >> 12;
+    const int32_t into = in_[y], hot = (((least(4096, (f_[y] * f_[y]) >> 11) * ((has * has) >> 12)) >> 12) * burns) >> 12;
     for (int32_t x = 0; x < W; x++) {
       const int32_t at = z ? W - 1 - x : x, left = longs - at * 1024, c = least(1024, left);
       if (c <= 0) {
