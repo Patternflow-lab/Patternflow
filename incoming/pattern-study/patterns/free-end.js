@@ -46,7 +46,7 @@ const BAR = [ // the blocks from the top down. How many steps the light takes th
 const N = BAR.length, M = BAR.reduce((a, b) => a + b[0], 0), MID = 6, TOP = -26 * 256; // MID is the block that stays where it is, with its top this far from the middle of the panel, 256 to an LED. The others are moved by the joints between
 const PLACE = BAR.map((_, k) => BAR.slice(0, k).reduce((a, b) => a + b[0], 0)); // where the pieces of each begin
 const PACE = 11; // steps in four seconds. In every step one front on its way down passes an LED and one on its way up, so the seventh comes three whole steps after the first, and that is more than a second
-const HARD = 4700, REST = 620, KEEP = 225; // how hard a blow is, how hard the load on both ends, and how much of what is not the load is left after a step, 256 to all of it
+const HARD = 4700, REST = 620, KEEP = 223; // how hard a blow is, how hard the load on both ends, and how much of what is not the load is left after a step, 256 to all of it
 const PULL = -80, OPEN = 53, WIDE = 64 * 44; // a joint that is pulled harder than this comes open, this is how fast it does, and it is never wider than this, 64 to an LED before the size
 const WAIT = [2, 4], LONG = [3, 2]; // how many steps from one blow to the next, and up to how many more, and the same for how long it lasts
 const LATE = [0, 720, 1800, 2300, 2500], LATEST = 4600; // how much later the far edge hears of it, for K1 at the bottom, a quarter of the way up and so on, 256 to a step, and no later than this
