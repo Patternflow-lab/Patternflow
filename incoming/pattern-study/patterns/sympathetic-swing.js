@@ -114,6 +114,7 @@ export function update(dt, input, params) {
   s.even = 2200 + (((FAR[1] - low) * 45) >> 8); // the lower a lamp the smaller the pool of light under it and the darker the floor further off
   s.z = TALL + div(TALL * 4096, low); // how high the lamps hang, 1024 to one
   s.bar = 256 - min(k4 >> 3, 40) - ((k4 * 158) >> 12), s.cell = 180 + (((4096 - k4) * 306) >> 12); // every wall is cut in the middle at once, and the cuts come closer and closer together
+  s.cell += (s.cell * max(0, k2 - 2048) * 5) >> 14; // walls that K2 stretches have their bars further apart
   if (s.bar !== s.was) s.was = s.bar, comb(s);
   const long = 128 + ((k2 * 3686) >> 12) + ((((k2 * k2) >> 12) * 300) >> 12); // 256 to one
   for (let i = 0; i < N; i++) {

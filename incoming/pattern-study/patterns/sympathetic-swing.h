@@ -156,6 +156,7 @@ void update(float dt, const InputFrame& input) {
   even_ = 2200 + (((FAR_[1] - low) * 45) >> 8);  // the lower a lamp the smaller the pool of light under it and the darker the floor further off
   z_ = TALL + TALL * 4096 / low;  // 1024 to one
   bar_ = 256 - least(k4 >> 3, 40) - ((k4 * 158) >> 12), cell_ = 180 + (((4096 - k4) * 306) >> 12);  // every wall is cut in the middle at once, and the cuts come closer and closer together
+  cell_ += (cell_ * most(0, k2 - 2048) * 5) >> 14;  // walls that K2 stretches have their bars further apart
   if (bar_ != was_) was_ = bar_, comb();
   const int32_t lengthen = 128 + ((k2 * 3686) >> 12) + ((((k2 * k2) >> 12) * 300) >> 12);  // 256 to one
   for (int32_t i = 0; i < N; i++) {
