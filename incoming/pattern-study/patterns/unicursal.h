@@ -57,7 +57,7 @@ constexpr int32_t INK[5][3] = {{0, 0, 0}, {66, 0, 22}, {214, 14, 22}, {255, 112,
 float bendK = 0.0f, standK = 2.0f, longK = 0.0f, thinK = 0.06f;  // where the Lab opens them
 
 static int16_t up_[NODES], glow_[CELLS], head_[HEADS], front_[HEADS], gap_[HEADS];  // the post each one hangs on, the light of the taps, where the lights are, the cells they are just coming into, and how far those are behind the next light
-static uint16_t cell_[CELLS];  // which way the line comes into a cell, two bits, which way it goes out, two more, how many cells behind a light it is, eleven, and whether a light is in it
+static uint16_t cell_[CELLS];  // two bits for the way the line comes into a cell and two for the way it goes out. Eleven say how many cells behind a light it is, and the top one is set while a light is in it
 static uint8_t ways_[NODES];
 static int32_t k_[4], to_[4], left_[4], was_[2], on_, part_, pos_, pace_, pull_, owed_, drift_, lean_, calm_, lit_, size_[2], hits_[FRONTS], at_[FRONTS], busy_;
 static int32_t ln_[1025], arc_[513], one_[130], x_[153], y_[153];
