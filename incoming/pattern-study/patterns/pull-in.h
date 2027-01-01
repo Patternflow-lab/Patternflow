@@ -54,7 +54,7 @@ constexpr int32_t SQUEEZE = 12000;  // and how much more when they close on one 
 constexpr int32_t TOP = 150000;  // nothing goes faster than this, 256 times 1024 to an LED in a step
 constexpr int32_t PULL[2] = {3000, 10900};  // how hard each side is drawn by one of charge where the two touch
 constexpr int32_t REACH = 64;  // how far apart that is down to a quarter, sixteen to an LED
-constexpr int32_t FEED[3] = {34, 36, 80};  // how fast they fill with K1 down, in the middle and up, 16384 to all of it in a step
+constexpr int32_t FEED[3] = {34, 36, 80};  // how fast they fill where nothing burns, with K1 down, in the middle and up, 16384 to all of it in a step
 constexpr int32_t EBB[3] = {800, 2100, 80};  // and how unevenly along the seam: how much of a turn to a row and to a second, and how much, 128 to all
 constexpr int32_t DRAIN[3] = {130, 150, 340};  // how fast a fire uses it up
 constexpr int32_t STRIKE = 62000;  // the charge at which a row burns by itself
@@ -64,7 +64,7 @@ constexpr int32_t WARM = 400;  // if that one burns at least this much, 4096 to 
 constexpr int32_t TOUCH = 1000;  // what a row burns at in the step the two touch
 constexpr int32_t ROOM = 24;  // if nothing burns within so many rows. So where a long stretch closes at once it still starts in one place and runs
 constexpr int32_t CATCH = 6;  // how fast a fire comes, 256 to all at once
-constexpr int32_t COOL = 8;  // and how fast it goes
+constexpr int32_t COOL = 5;  // and how fast it goes
 constexpr int32_t SPARK[2][3] = {{64, 48, 10}, {96, 64, 12}};  // where the two stand deep in each other one row goes by itself every so many steps, and up to so many more
 constexpr int32_t HIT = 140;  // how many steps a strike lasts. It goes out from where it starts, up and down
 constexpr int32_t EACH = 4;  // a row every so many
@@ -72,14 +72,14 @@ constexpr int32_t RING = 6;  // and it takes so many rows to either side with it
 constexpr int32_t HITS[2] = {500, 1250};  // how hard it drives each side
 constexpr int32_t STRAY[3] = {0, 1700, 7500};  // how far the teeth stand out of line with K2 down, in the middle and up
 constexpr int32_t STIR = 6554;  // how fast they change places, 65536 to a turn a second
-constexpr int32_t BACK[5] = {8, 38, 90, 230, 930};  // how far behind the tip the light has gone down to a third with K4 down, a quarter of the way up and so on, four to an LED
-constexpr int32_t SIT[2][5] = {{0, 2600, 2400, 1700, 1100}, {9000, 4200, 1600, 1500, 1100}};  // how bright that light is at the tip, and how bright the short glow on top of it, 1024 to one of the steps in INK
-constexpr int32_t BASE[5] = {0, 160, 400, 1000, 2000};  // what is there without any charge
+constexpr int32_t BACK[5] = {8, 20, 36, 170, 930};  // how far behind the tip the light has gone down to a third with K4 down, a quarter of the way up and so on, four to an LED
+constexpr int32_t SIT[2][5] = {{0, 2600, 2900, 1700, 1100}, {9000, 4200, 1900, 1500, 1100}};  // how bright that light is at the tip, and how bright the short glow on top of it, 1024 to one of the steps in INK
+constexpr int32_t BASE[5] = {0, 30, 70, 700, 2000};  // what is there without any charge
 constexpr int32_t BURN[5] = {1800, 6000, 11000, 10000, 8500};  // what a fire puts on top of it where the two stand between each other
-constexpr int32_t INTO[4] = {10, 900, 230, 150};  // a fire starts at the tip of a tooth and goes in along it, and when it goes out it goes out all along it: how far in at full, 4096 to one, how much of that an LED takes, and how much it gets in a step with K3 down and up
-constexpr int32_t CLOSE[2] = {40, 2400};  // when the two come near each other their tips light up before anything burns: how near that is down to half, 16 to an LED, and how much
-constexpr int32_t SHADE[2] = {0, 2600};  // how much of its light each side loses there, 4096 to all. The green loses more, or the two would mix to grey
-constexpr int32_t LEAST[5] = {400, 900, 1100, 2300, 3300};  // what a tip shows when its charge is all gone, 4096 to what it shows when it is full
+constexpr int32_t INTO[4] = {6, 500, 130, 85};  // a fire starts at the tip of a tooth and goes in along it, and when it goes out it goes out all along it: how far in at full, 4096 to one, how much of that an LED takes, and how much it gets in a step with K3 down and up
+constexpr int32_t CLOSE[2] = {128, 2200};  // when the two come near each other their tips light up before anything burns: how near that is down to half, 16 to an LED, and how much. Once they are past each other it goes down an eighth as fast, so it is still there when the fire comes
+constexpr int32_t SHADE[2] = {0, 2600};  // how much of its light each side loses between the other, 4096 to all, once it is thirty-two LEDs in. The green loses more, or the two would mix to grey
+constexpr int32_t LEAST[5] = {400, 800, 1000, 2300, 3300};  // what a tip shows when its charge is all gone, 4096 to what it shows when it is full
 constexpr int32_t EVERY = 40503;  // from one row to the next, 65536 to a turn: with this no two rows near one another stand out alike, and they are spread evenly
 constexpr int32_t INK[2][5][3] = {{{0, 0, 0}, {46, 6, 70}, {136, 40, 214}, {208, 136, 255}, {250, 240, 255}}, {{0, 0, 0}, {24, 42, 0}, {112, 154, 0}, {208, 236, 70}, {252, 255, 226}}};  // violet and green, from dark to what burns
 
@@ -275,14 +275,14 @@ void draw() {
   }
   for (int32_t y = 0; y < H; y++) {
     const int32_t z = y & 1, longs = b_[y], meets = most(y ? b_[y - 1] : 0, y < H - 1 ? b_[y + 1] : 0), n = y < H - 2 ? y + 2 : y, full = q_[y] + (((q_[n] - q_[y]) * part) >> 12), mine = (f_[y] * f_[y]) >> 12, fire = mine + (((((f_[n] * f_[n]) >> 12) - mine) * part) >> 12), into = in_[y] + (((in_[n] - in_[y]) * part) >> 12);
-    const int32_t has = least(4480, full * 17 / (full_ >> 8)), tip = dim + (((4096 - dim) * has) >> 12), glows = (CLOSE[1] * CLOSE[0] / (CLOSE[0] + (mag(gap_[y]) >> 6)) * tip) >> 12, hot = (((least(4096, fire) * ((has * has) >> 12)) >> 12) * burns) >> 12;
+    const int32_t has = least(4480, full * 17 / (full_ >> 8)), tip = dim + (((4096 - dim) * has) >> 12), glows = (CLOSE[1] * CLOSE[0] / (CLOSE[0] + (gap_[y] > 0 ? gap_[y] >> 6 : -gap_[y] >> 9)) * tip) >> 12, hot = (((least(4096, fire) * ((has * has) >> 12)) >> 12) * burns) >> 12, deep = clip(-gap_[y] >> 3, 0, 4096);
     for (int32_t x = 0; x < W; x++) {
       const int32_t at = z ? W - 1 - x : x, left = longs - at * 1024, c = least(1024, left);
       if (c <= 0) {
         PFCanvas::setPixel(x, y, 0, 0, 0);
         continue;
       }
-      const int32_t by = clip(meets - (W - 1 - at) * 1024, 0, 1024), glow = base + ((tip * sit_[least(260, left >> 8)]) >> 12) + most(0, glows - (left >> 2)), dark = (by * least(4096, left)) >> 12;
+      const int32_t by = clip(meets - (W - 1 - at) * 1024, 0, 1024), glow = base + ((tip * sit_[least(260, left >> 8)]) >> 12) + most(0, glows - (left >> 2)), dark = (((by * least(4096, left)) >> 12) * deep) >> 12;
       const uint32_t v = ink_[z][least(255, (((glow * (4096 - ((SHADE[z] * dark) >> 10))) >> 12) + ((((clip(into - ((left * INTO[1]) >> 10), 0, 4096) * hot) >> 12) * by) >> 10)) >> 4)];
       PFCanvas::setPixel(x, y, (uint8_t)(((v & 255) * c) >> 10), (uint8_t)((((v >> 8) & 255) * c) >> 10), (uint8_t)((((v >> 16) & 255) * c) >> 10));
     }

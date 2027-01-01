@@ -24,7 +24,7 @@
 // @knobs Near=0..1, Loose=0..4, Folds=0..1, Charge=-1..1
 // Buttons: K4 tap strikes. In the frame it is pressed the two sides set off toward each other near the middle, and where they meet it burns and runs out from there
 //
-// Knob 1: Near. How near the two sides hang. It opens at the bottom, with the dark wide open between them and one long leap every few seconds. On the way up they come in from both edges until each stands far inside the other, and then there is no dark to cross and what runs is bars of light, up and down through the weave
+// Knob 1: Near. How near the two sides hang. It opens at the bottom, with the dark wide open between them and one long leap every few seconds. On the way up they come in from both edges and go on past each other, until the tips of each stand near the far edge. Then there is nothing to leap across and what runs is bars of light, up and down through the weave
 // Knob 2: Loose. How much every row goes its own way. Down here each side is one straight sheet, and it goes over nearly all at once. It opens in the middle, where the edges wind. Up here the rows come loose and stand out like hair
 // Knob 3: Folds. How deep the seam is folded. It opens with none. On the way up the two edges grow long points that stand in each other's bays, and the fire has to go round every one of them
 // Knob 4: Charge. How far back from its tip a tooth is lit. Down here only the tips are, two dotted lines in the dark. On the way up the light goes back to the edge of the panel, and up there both sides are solid
@@ -57,7 +57,7 @@ const SQUEEZE = 12000; // and how much more when they close on one another, as t
 const TOP = 150000; // nothing goes faster than this, 256 times 1024 to an LED in a step
 const PULL = [3000, 10900]; // how hard each side is drawn by one of charge where the two touch
 const REACH = 64; // how far apart that is down to a quarter, sixteen to an LED
-const FEED = [34, 36, 80]; // how fast they fill with K1 down, in the middle and up, 16384 to all of it in a step
+const FEED = [34, 36, 80]; // how fast they fill where nothing burns, with K1 down, in the middle and up, 16384 to all of it in a step
 const EBB = [800, 2100, 80]; // and how unevenly along the seam: how much of a turn to a row and to a second, and how much, 128 to all
 const DRAIN = [130, 150, 340]; // how fast a fire uses it up
 const STRIKE = 62000; // the charge at which a row burns by itself
@@ -67,7 +67,7 @@ const WARM = 400; // if that one burns at least this much, 4096 to all
 const TOUCH = 1000; // what a row burns at in the step the two touch
 const ROOM = 24; // if nothing burns within so many rows. So where a long stretch closes at once it still starts in one place and runs
 const CATCH = 6; // how fast a fire comes, 256 to all at once
-const COOL = 8; // and how fast it goes
+const COOL = 5; // and how fast it goes
 const SPARK = [[64, 48, 10], [96, 64, 12]]; // where the two stand deep in each other one row goes by itself every so many steps, and up to so many more
 const HIT = 140; // how many steps a strike lasts. It goes out from where it starts, up and down
 const EACH = 4; // a row every so many
@@ -75,14 +75,14 @@ const RING = 6; // and it takes so many rows to either side with it
 const HITS = [500, 1250]; // how hard it drives each side
 const STRAY = [0, 1700, 7500]; // how far the teeth stand out of line with K2 down, in the middle and up
 const STIR = 6554; // how fast they change places, 65536 to a turn a second
-const BACK = [8, 38, 90, 230, 930]; // how far behind the tip the light has gone down to a third with K4 down, a quarter of the way up and so on, four to an LED
-const SIT = [[0, 2600, 2400, 1700, 1100], [9000, 4200, 1600, 1500, 1100]]; // how bright that light is at the tip, and how bright the short glow on top of it, 1024 to one of the steps in INK
-const BASE = [0, 160, 400, 1000, 2000]; // what is there without any charge
+const BACK = [8, 20, 36, 170, 930]; // how far behind the tip the light has gone down to a third with K4 down, a quarter of the way up and so on, four to an LED
+const SIT = [[0, 2600, 2900, 1700, 1100], [9000, 4200, 1900, 1500, 1100]]; // how bright that light is at the tip, and how bright the short glow on top of it, 1024 to one of the steps in INK
+const BASE = [0, 30, 70, 700, 2000]; // what is there without any charge
 const BURN = [1800, 6000, 11000, 10000, 8500]; // what a fire puts on top of it where the two stand between each other
-const INTO = [10, 900, 230, 150]; // a fire starts at the tip of a tooth and goes in along it, and when it goes out it goes out all along it: how far in at full, 4096 to one, how much of that an LED takes, and how much it gets in a step with K3 down and up
-const CLOSE = [40, 2400]; // when the two come near each other their tips light up before anything burns: how near that is down to half, 16 to an LED, and how much
-const SHADE = [0, 2600]; // how much of its light each side loses there, 4096 to all. The green loses more, or the two would mix to grey
-const LEAST = [400, 900, 1100, 2300, 3300]; // what a tip shows when its charge is all gone, 4096 to what it shows when it is full
+const INTO = [6, 500, 130, 85]; // a fire starts at the tip of a tooth and goes in along it, and when it goes out it goes out all along it: how far in at full, 4096 to one, how much of that an LED takes, and how much it gets in a step with K3 down and up
+const CLOSE = [128, 2200]; // when the two come near each other their tips light up before anything burns: how near that is down to half, 16 to an LED, and how much. Once they are past each other it goes down an eighth as fast, so it is still there when the fire comes
+const SHADE = [0, 2600]; // how much of its light each side loses between the other, 4096 to all, once it is thirty-two LEDs in. The green loses more, or the two would mix to grey
+const LEAST = [400, 800, 1000, 2300, 3300]; // what a tip shows when its charge is all gone, 4096 to what it shows when it is full
 const EVERY = 40503; // from one row to the next, 65536 to a turn: with this no two rows near one another stand out alike, and they are spread evenly
 const INK = [[[0, 0, 0], [46, 6, 70], [136, 40, 214], [208, 136, 255], [250, 240, 255]], [[0, 0, 0], [24, 42, 0], [112, 154, 0], [208, 236, 70], [252, 255, 226]]]; // violet and green, from dark to what burns
 
@@ -264,14 +264,14 @@ export function draw(display, params) {
   }
   for (let y = 0; y < H; y++) {
     const z = y & 1, long = b[y], meets = max(y ? b[y - 1] : 0, y < H - 1 ? b[y + 1] : 0), n = y < H - 2 ? y + 2 : y, full = q[y] + (((q[n] - q[y]) * part) >> 12), mine = (f[y] * f[y]) >> 12, fire = mine + (((((f[n] * f[n]) >> 12) - mine) * part) >> 12), into = s.in[y] + (((s.in[n] - s.in[y]) * part) >> 12);
-    const has = min(4480, div(full * 17, s.full >> 8)), tip = least + (((4096 - least) * has) >> 12), glows = (div(CLOSE[1] * CLOSE[0], CLOSE[0] + (mag(s.gap[y]) >> 6)) * tip) >> 12, hot = (((min(4096, fire) * ((has * has) >> 12)) >> 12) * burns) >> 12;
+    const has = min(4480, div(full * 17, s.full >> 8)), tip = least + (((4096 - least) * has) >> 12), glows = (div(CLOSE[1] * CLOSE[0], CLOSE[0] + (s.gap[y] > 0 ? s.gap[y] >> 6 : -s.gap[y] >> 9)) * tip) >> 12, hot = (((min(4096, fire) * ((has * has) >> 12)) >> 12) * burns) >> 12, deep = clip(-s.gap[y] >> 3, 0, 4096);
     for (let x = 0; x < W; x++) {
       const at = z ? W - 1 - x : x, left = long - at * 1024, c = min(1024, left);
       if (c <= 0) {
         display.setPixel(x, y, 0, 0, 0);
         continue;
       }
-      const by = clip(meets - (W - 1 - at) * 1024, 0, 1024), glow = base + ((tip * sit[min(260, left >> 8)]) >> 12) + max(0, glows - (left >> 2)), dark = (by * min(4096, left)) >> 12;
+      const by = clip(meets - (W - 1 - at) * 1024, 0, 1024), glow = base + ((tip * sit[min(260, left >> 8)]) >> 12) + max(0, glows - (left >> 2)), dark = (((by * min(4096, left)) >> 12) * deep) >> 12;
       const v = ink[z][min(255, (((glow * (4096 - ((SHADE[z] * dark) >> 10))) >> 12) + ((((clip(into - ((left * INTO[1]) >> 10), 0, 4096) * hot) >> 12) * by) >> 10)) >> 4)];
       display.setPixel(x, y, ((v & 255) * c) >> 10, (((v >> 8) & 255) * c) >> 10, (((v >> 16) & 255) * c) >> 10);
     }
