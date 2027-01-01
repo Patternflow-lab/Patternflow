@@ -46,7 +46,7 @@ constexpr int32_t MID = 6, TOP = -26 * 256;  // MID is the block that stays wher
 constexpr int32_t FAR = 19000;  // a place on the panel is never farther than this from the middle of it, whichever way the stack lies
 constexpr int32_t PLACE[N] = {0, 3, 5, 8, 10, 13, 17, 19, 22, 25, 27, 31, 33, 36, 39};  // where the pieces of each begin
 constexpr int32_t PACE = 11;  // steps in four seconds. In every step one front on its way down passes an LED and one on its way up, so the seventh comes three whole steps after the first, and that is more than a second
-constexpr int32_t HARD = 4700, REST = 620, KEEP = 223;  // how hard a blow is, how hard the load on both ends, and how much of what is not the load is left after a step, 256 to all of it
+constexpr int32_t HARD = 4700, REST = 620, KEEP = 225;  // how hard a blow is, how hard the load on both ends, and how much of what is not the load is left after a step, 256 to all of it
 constexpr int32_t PULL = -80, OPEN = 53, WIDE = 64 * 44;  // a joint that is pulled harder than this comes open, this is how fast it does, and it is never wider than this, 64 to an LED before the size
 constexpr int32_t WAIT[2] = {2, 4}, LONG[2] = {3, 2};  // how many steps from one blow to the next, and up to how many more, and the same for how long it lasts
 constexpr int32_t LATE[5] = {0, 720, 1800, 2300, 2500}, LATEST = 4600;  // how much later the far edge hears of it, for K1 at the bottom, a quarter of the way up and so on, 256 to a step, and no later than this
