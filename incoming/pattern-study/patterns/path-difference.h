@@ -38,16 +38,16 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W = FRAME_W, H = FRAME_H, N = 4, LED = 256, SLOW = 1024;  // lengths go 256 to an LED, and what drifts is kept 1024 times as fine, so that a second's worth of it is a second's worth of 1024ths
 constexpr float LOW_[4] = {0.0f, 0.0f, -1.0f, 0.0f}, SPAN[4] = {131072.0f, 32768.0f, 65536.0f, 131072.0f};  // where the four knobs start, and what takes each from there to 131072
 constexpr int32_t GLIDE = 116;  // the picture goes from one click of a knob to the next. It sets off in the frame the knob moves and gets there in this long, 1024 to a second, at one speed all the way, so a hand that goes on turning meets no steps
-constexpr int32_t OPENS = 3300;  // how long a sheet takes to open, and to close, 1024 to a second
+constexpr int32_t OPENS = 3300, FIRST[4] = {1700, 900, 1300, 500};  // how long a sheet takes to open, and to close, 1024 to a second, and how far each has come when it is switched on
 constexpr int32_t NEXT[2] = {5400, 2600};  // how long until the next one closes, and up to how much longer. They go in turn, so there are always three at least
 constexpr int32_t TURN[4] = {0, 2, 1, 3};  // in this order
-constexpr int32_t PLACE[4][2] = {{-16, 4}, {-28, 4}, {18, 20}, {27, -4}};  // where the middle of each lies, across it and along it from the middle of the panel, in LEDs
-constexpr int32_t STRAY[2] = {6, 14};  // and how far from there, either way, half of this
-constexpr int32_t SIDE[4][2] = {{14, 80}, {10, 56}, {7, 74}, {12, 52}}, MORE[4][2] = {{9, 10}, {8, 10}, {7, 10}, {9, 10}};  // from the middle of each to its sides, across it and along it: a broad one that stands, one that lies, a narrow one that stands and another that lies. And up to how much more
-constexpr int32_t TILT = 700;  // how far each is turned from the other of its two, 65536 to a turn. The two that stand lean nearly alike, and so do the two that lie, so that no more than two sheets meet
+constexpr int32_t PLACE[4][2] = {{-18, 4}, {-28, 4}, {20, 20}, {27, -4}};  // where the middle of each lies, across it and along it from the middle of the panel, in LEDs
+constexpr int32_t STRAY[2] = {4, 14};  // and how far from there, either way, half of this
+constexpr int32_t SIDE[4][2] = {{13, 80}, {10, 56}, {7, 74}, {12, 52}}, MORE[4][2] = {{7, 10}, {8, 10}, {5, 10}, {9, 10}};  // from the middle of each to its sides, across it and along it: a broad one that stands, one that lies, a narrow one that stands and another that lies. And up to how much more
+constexpr int32_t TILT = 300;  // how far each is turned from the other of its two, 65536 to a turn. The two that stand lean nearly alike, and so do the two that lie, so that they never touch and no more than two sheets meet
 constexpr int32_t ROCK[2] = {4600, 3900}, BEAT[2] = {930, 690};  // and the two together rock from side to side, so far and so fast
 constexpr int32_t ACROSS = 880, ALONG = 576;  // the places across a sheet and along it that are kept, four to an LED, enough for the panel from corner to corner and for the bow
-constexpr int32_t DRIFT[2] = {60, 130};  // how fast they go, across and along, 256 to an LED and a second
+constexpr int32_t DRIFT[2] = {18, 130};  // how fast they go, across and along, 256 to an LED and a second
 constexpr int32_t FINE[2] = {440, 320};  // how broad the threads in them are, 256 to an LED
 constexpr int32_t LEAN[2] = {500, 900};  // how far a sheet leans to one side at least, and up to how much more, 1024 to one. Two that lie across one another have lines between them in both their ways at once
 constexpr int32_t SWAY = 52;  // and how fast that goes on changing
@@ -184,13 +184,13 @@ void setup() {
   }
   for (int32_t i = 0; i < 320; i++) wave_[i] = sine(i * 256);
   for (int32_t i = 0; i < 1024; i++) ink_[i] = tone(i * 2);
-  k_[0] = k_[1] = k_[2] = k_[3] = on_ = part_ = next_ = 0, wait_ = 2600;
+  k_[0] = k_[1] = k_[2] = k_[3] = on_ = part_ = next_ = 0, wait_ = 5600;
   for (int32_t i = 0; i < 4; i++) to_[i] = left_[i] = 0;
   for (int32_t h = 0; h < FRONTS; h++) hits_[h] = 0;
   seed_ = esp_random();
   side_ = deal(4);
   for (int32_t i = 0; i < 2; i++) rock_[i] = deal(65536) * SLOW;
-  for (int32_t i = 0; i < N; i++) sheet(i), g_[i].age = OPENS;
+  for (int32_t i = 0; i < N; i++) sheet(i), g_[i].age = FIRST[i];
 }
 void update(float dt, const InputFrame& input) {
   float* const knob[4] = {&farK, &wideK, &linesK, &bowK};

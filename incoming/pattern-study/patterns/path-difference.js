@@ -37,16 +37,16 @@ const mag = (v) => (v < 0 ? -v : v);
 const div = (a, b) => Math.trunc(a / b);
 const LOW = [0, 0, -1, 0], SPAN = [131072, 32768, 65536, 131072]; // where the four knobs start, and what takes each from there to 131072
 const GLIDE = 116; // the picture goes from one click of a knob to the next. It sets off in the frame the knob moves and gets there in this long, 1024 to a second, at one speed all the way, so a hand that goes on turning meets no steps
-const OPENS = 3300; // how long a sheet takes to open, and to close, 1024 to a second
+const OPENS = 3300, FIRST = [1700, 900, 1300, 500]; // how long a sheet takes to open, and to close, 1024 to a second, and how far each has come when it is switched on
 const NEXT = [5400, 2600]; // how long until the next one closes, and up to how much longer. They go in turn, so there are always three at least
 const TURN = [0, 2, 1, 3]; // in this order
-const PLACE = [[-16, 4], [-28, 4], [18, 20], [27, -4]]; // where the middle of each lies, across it and along it from the middle of the panel, in LEDs
-const STRAY = [6, 14]; // and how far from there, either way, half of this
-const SIDE = [[14, 80], [10, 56], [7, 74], [12, 52]], MORE = [[9, 10], [8, 10], [7, 10], [9, 10]]; // from the middle of each to its sides, across it and along it: a broad one that stands, one that lies, a narrow one that stands and another that lies. And up to how much more
-const TILT = 700; // how far each is turned from the other of its two, 65536 to a turn. The two that stand lean nearly alike, and so do the two that lie, so that no more than two sheets meet
+const PLACE = [[-18, 4], [-28, 4], [20, 20], [27, -4]]; // where the middle of each lies, across it and along it from the middle of the panel, in LEDs
+const STRAY = [4, 14]; // and how far from there, either way, half of this
+const SIDE = [[13, 80], [10, 56], [7, 74], [12, 52]], MORE = [[7, 10], [8, 10], [5, 10], [9, 10]]; // from the middle of each to its sides, across it and along it: a broad one that stands, one that lies, a narrow one that stands and another that lies. And up to how much more
+const TILT = 300; // how far each is turned from the other of its two, 65536 to a turn. The two that stand lean nearly alike, and so do the two that lie, so that they never touch and no more than two sheets meet
 const ROCK = [4600, 3900], BEAT = [930, 690]; // and the two together rock from side to side, so far and so fast
 const ACROSS = 880, ALONG = 576; // the places across a sheet and along it that are kept, four to an LED, enough for the panel from corner to corner and for the bow
-const DRIFT = [60, 130]; // how fast they go, across and along, 256 to an LED and a second
+const DRIFT = [18, 130]; // how fast they go, across and along, 256 to an LED and a second
 const FINE = [440, 320]; // how broad the threads in them are, 256 to an LED
 const LEAN = [500, 900]; // how far a sheet leans to one side at least, and up to how much more, 1024 to one. Two that lie across one another have lines between them in both their ways at once
 const SWAY = 52; // and how fast that goes on changing
@@ -72,7 +72,7 @@ const INK = [[0, 0, 0], [22, 0, 44], [66, 10, 120], [60, 84, 200], [90, 196, 230
 
 export function setup(params) {
   const s = params.st = {
-    k: new Int32Array(4), to: new Int32Array(4), left: new Int32Array(4), rock: [0, 0], on: 0, part: 0, wait: 2600, turn: 0, side: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0,
+    k: new Int32Array(4), to: new Int32Array(4), left: new Int32Array(4), rock: [0, 0], on: 0, part: 0, wait: 5600, turn: 0, side: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0,
     g: Array.from({ length: N }, () => new Int32Array(16)), // of each sheet: how old, and how long since it began to close, where it is, across and along, from there to its sides, how fast it goes, its threads, its lean and how that changes, its way and how that changes, where it is brightest, how it is turned and to which side it bows
     hits: new Int32Array(FRONTS), at: new Int32Array(FRONTS * 2),
     c: new Int16Array(REACH + 2), s: new Int16Array(REACH + 2), soft: new Int16Array(SOFT + 1), wave: new Int16Array(320), ink: new Uint32Array(1024),
@@ -91,7 +91,7 @@ export function setup(params) {
   for (let i = 0; i < 1024; i++) s.ink[i] = tone(i * 2);
   s.side = deal(s, 4);
   for (let i = 0; i < 2; i++) s.rock[i] = deal(s, 65536) * SLOW;
-  for (let i = 0; i < N; i++) sheet(s, i), s.g[i][0] = OPENS;
+  for (let i = 0; i < N; i++) sheet(s, i), s.g[i][0] = FIRST[i];
 }
 function fades(x) { // e to the minus x, near enough
   let v = max(0, 1 - x / 16);
