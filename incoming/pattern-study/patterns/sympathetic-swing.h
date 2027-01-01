@@ -63,7 +63,7 @@ static uint8_t comb_[LEVEL][64];  // how much of a wall there is at 64 places fr
 static int32_t was_;
 static int32_t k_[4], to_[4], left_[4], on_, part_;
 static int32_t ph_[4], u_[2], v_[2], lamp_[2][2];  // the swing across, the swing down, whose turn it is, and the slow sway of the walls. How far a tap has the lamps apart and how fast. Where they are
-static int32_t z_, bar_;  // how high the lamps hang, and how broad a bar is, 256 to a solid wall
+static int32_t z_, bar_, cell_;  // how high the lamps hang, how broad a bar is, 256 to a solid wall, and how far it is from one to the next
 static uint32_t seed_;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -137,7 +137,7 @@ void update(float dt, const InputFrame& input) {
   const int32_t a = ph_[0] >> 8, b = ph_[1] >> 8, e = ph_[2] >> 8, slow = ph_[3] >> 8;
   if (input.btnPressed[0]) {
     const bool own = sine(e + 16384) < 0;
-    v_[0] += own != (sine(a + 16384) < 0) ? -16000 : 16000, v_[1] += own != (sine(b + 16384) < 0) ? -21000 : 21000;
+    v_[0] += own != (sine(a + 16384) < 0) ? -11000 : 11000, v_[1] += own != (sine(b + 16384) < 0) ? -15000 : 15000;
   }
   for (int32_t n = t; n > 0; n -= 8) {  // a 128th of a second at a time
     const int32_t h = least(8, n);
@@ -154,9 +154,9 @@ void update(float dt, const InputFrame& input) {
     lamp_[0][i] = HOME[0][i] * 256 + ((((ga * sine(p)) >> 14) * r) >> 14) + u_[i];
     lamp_[1][i] = HOME[1][i] * 256 + ((((gb * sine(p + 16384)) >> 14) * r) >> 14) - u_[i];
   }
-  const int32_t k1 = k_[0] - 32768, k2 = k_[1] >> 4, k3 = soon(k_[2] >> 4, 1), k4 = soon(k_[3] >> 4, 2);  // 4096 to all
+  const int32_t k1 = k_[0] - 32768, k2 = k_[1] >> 4, k3 = soon(k_[2] >> 4, 1), k4 = k_[3] >> 4;  // 4096 to all
   z_ = TALL + TALL * 4096 / (k1 < 0 ? FAR_[1] + (((FAR_[1] - FAR_[0]) * (k1 >> 3)) >> 12) : FAR_[1] + (((FAR_[2] - FAR_[1]) * (k1 >> 3)) >> 12));  // 1024 to one
-  bar_ = 256 - ((k4 * 212) >> 12);
+  bar_ = 256 - least(k4 >> 3, 40) - ((k4 * 158) >> 12), cell_ = 180 + (((4096 - k4) * 306) >> 12);  // every wall is cut in the middle at once, and the cuts come closer and closer together
   if (bar_ != was_) was_ = bar_, comb();
   const int32_t lengthen = 128 + ((k2 * 3686) >> 12) + ((((k2 * k2) >> 12) * 300) >> 12);  // 256 to one
   for (int32_t i = 0; i < N; i++) {
@@ -165,7 +165,7 @@ void update(float dt, const InputFrame& input) {
     w.fx = w.x + (((32 * 256 - w.x) * k3) >> 12), w.fy = w.y + ((((2 * i + 1) * 16384 / N - w.y) * k3) >> 12);
     const int32_t sway = (sine(slow * w.sway + i * 9000) * 5000) >> 14, turn = w.turn + ((w.by * k3 + sway * c) >> 12);
     w.c = sine(turn + 16384), w.s = sine(turn);
-    w.l = most(24, ((w.size + (((400 - w.size) * k3) >> 12)) * lengthen) >> 8), w.h = (TALL * (w.tall + (((380 - w.tall) * k3) >> 12))) >> 10;
+    w.l = clip(((w.size + (((520 - w.size) * k3) >> 12)) * lengthen) >> 8, 24, 6200), w.h = (TALL * (w.tall + (((410 - w.tall) * k3) >> 12))) >> 10;
   }
 }
 
@@ -177,7 +177,7 @@ static void cast(uint8_t* lit, int32_t lx, int32_t ly) {  // the shadows of one 
     if (D < 0) D = -D, nx = -nx, ny = -ny;
     if (D < 16) continue;
     const int32_t L = w.l, sl = ((lx - w.fx) * w.c + (ly - w.fy) * w.s) >> 14, Q = least(65535, D * w.h / (z_ - w.h)), wq = 256 + ((Q * 22) >> 6), half = wq >> 1, rq = (1 << 24) / wq;  // how far along the wall the lamp is, how far the shadow reaches, and how soft its end is
-    const int32_t M = 65536 / (1536 + ((L * 3) >> 3)), far = (STEP << 16) / D, off = sl * M + 32768, dq = -256 * nx, ds = 256 * w.c, dt = (int32_t)(((int64_t)-nx * far) >> 6);  // M is the bars to an LED, and a long wall has broader ones
+    const int32_t M = 1048576 / (((1536 + ((L * 3) >> 3)) * cell_) >> 8), far = (STEP << 16) / D, off = sl * M, dq = -256 * nx, ds = 256 * w.c, dt = (int32_t)(((int64_t)-nx * far) >> 6);  // M is the bars to an LED, and a long wall has broader ones
     // The LEDs a shadow lies on are between four straight lines, and between four more, closer in, no light of the lamp gets past the wall. The lines are taken a little wide, and what an LED gets is worked out in whole numbers below
     const int32_t X0 = 128 - w.fx, Y0 = 128 - w.fy;
     const float ex = nx * (-1.0f / 64.0f), ey = ny * (-1.0f / 64.0f), dx = w.c * (1.0f / 64.0f), dy = w.s * (1.0f / 64.0f), q0 = (X0 * nx + Y0 * ny) * (-1.0f / 16384.0f), s0 = (X0 * w.c + Y0 * w.s) * (1.0f / 16384.0f);
@@ -205,6 +205,9 @@ static void cast(uint8_t* lit, int32_t lx, int32_t ly) {  // the shadows of one 
     }
     for (int32_t j = 0; j < many[1]; j++) keep(0, side[1][j][0] + 2.0f, side[1][j][1]);
     if (top[0] > low[0]) continue;
+    const int32_t beside = mag(sl) - L, thin = beside > 0 ? least(Q, D * 2 * L / beside) : Q;  // how broad it is where the lamp is nearly in line with the wall
+    const bool brief = thin < 768;  // less than three LEDs of shadow fade away while the lamp goes over that line
+    if (brief) low[1] = -9.0f;
     const int32_t first = (int32_t)top[0], last = least(H - 1, (int32_t)low[0] + 1);
     for (int32_t y = first; y <= last; y++) {
       const auto reach = [&](int32_t i, float v) __attribute__((always_inline)) -> float {  // the innermost of the lines on one side, in this row
@@ -228,14 +231,14 @@ static void cast(uint8_t* lit, int32_t lx, int32_t ly) {  // the shadows of one 
       const auto rim = [&](int32_t n) __attribute__((always_inline)) {  // the LEDs that see some of the lamp
         if (n <= 0) return;
         const int32_t qa = q14 >> 14, qb = (q14 + dq * n) >> 14;
-        if (least(qa, qb) >= 128 && Q - most(qa, qb) >= half) {  // none of them is near the foot of the wall or the end of the shadow
+        if (!brief && least(qa, qb) >= 128 && Q - most(qa, qb) >= half) {  // none of them is near the foot of the wall or the end of the shadow
           int32_t t = qa * far, s = s14 - sl * 16384;
           q14 += dq * n, s14 += ds * n;
           for (; n > 0; n--, o++, t += dt, s += ds) {
             const Back& k = back_[t >> 16];
             const int32_t at = ((s >> 14) * k.near) >> 12;
             int32_t a = soft_[clip(128 + (((L - mag(sl + at)) * k.over) >> 12), 0, 256)];
-            if (!solid) a = (a * comb_[least(LEVEL - 1, (k.broad * M) >> 11)][((at * M + off) >> 10) & 63]) >> 8;
+            if (!solid) a = (a * comb_[least(LEVEL - 1, (k.broad * M) >> 15)][((at * M + off) >> 14) & 63]) >> 8;
             *o = (uint8_t)((*o * (256 - a)) >> 8);
           }
           return;
@@ -248,8 +251,9 @@ static void cast(uint8_t* lit, int32_t lx, int32_t ly) {  // the shadows of one 
           if (m <= -k.broad) continue;
           int32_t a = soft_[clip(128 + ((m * k.over) >> 12), 0, 256)];
           if (over < half) a = (a * soft_[128 + ((over * rq) >> 17)]) >> 8;
-          if (!solid) a = (a * comb_[least(LEVEL - 1, (k.broad * M) >> 11)][((at * M + off) >> 10) & 63]) >> 8;
+          if (!solid) a = (a * comb_[least(LEVEL - 1, (k.broad * M) >> 15)][((at * M + off) >> 14) & 63]) >> 8;
           if (q < 128) a = (a * (q + 128)) >> 8;
+          if (brief) a = a * thin / 768;
           *o = (uint8_t)((*o * (256 - a)) >> 8);
         }
       };
@@ -260,7 +264,7 @@ static void cast(uint8_t* lit, int32_t lx, int32_t ly) {  // the shadows of one 
         int32_t t = (q14 >> 14) * far, s = s14 - sl * 16384;
         for (uint8_t* const end = o + n; o < end; o++, t += dt, s += ds) {
           const Back& k = back_[t >> 16];
-          *o = (uint8_t)((*o * (256 - comb_[least(LEVEL - 1, (k.broad * M) >> 11)][((((s >> 14) * k.near >> 12) * M + off) >> 10) & 63])) >> 8);
+          *o = (uint8_t)((*o * (256 - comb_[least(LEVEL - 1, (k.broad * M) >> 15)][((((s >> 14) * k.near >> 12) * M + off) >> 14) & 63])) >> 8);
         }
       }
       q14 += dq * n, s14 += ds * n;
@@ -272,7 +276,7 @@ static void stand() {  // the walls themselves. Their upper edge gets all there 
   const bool solid = bar_ >= 256;
   for (const Wall& w : wall_) {
     const bool flat = mag(w.c) >= mag(w.s);
-    const int32_t M = 65536 / (1536 + ((w.l * 3) >> 3));
+    const int32_t M = 1048576 / (((1536 + ((w.l * 3) >> 3)) * cell_) >> 8);
     const int32_t reach = (w.l * (flat ? mag(w.c) : mag(w.s))) >> 14, mid = flat ? w.fx : w.fy, end = flat ? W : H, wide = flat ? H : W;
     const int32_t slope = flat ? w.s * 4096 / w.c : w.c * 4096 / w.s;
     for (int32_t i = most(0, (mid - reach - 128) >> 8), z = least(end - 1, (mid + reach + 128) >> 8); i <= z; i++) {
@@ -282,7 +286,7 @@ static void stand() {  // the walls themselves. Their upper edge gets all there 
         const int32_t X = flat ? on : j * 256 + 128 - w.fx, Y = flat ? j * 256 + 128 - w.fy : on;
         const int32_t d = mag((Y * w.c - X * w.s) >> 14), at = (X * w.c + Y * w.s) >> 14;
         int32_t a = (clip(290 - d, 0, 256) * clip(w.l - mag(at) + 128, 0, 256)) >> 8;
-        if (!solid) a = (a * comb_[M >> 4][((at * M + 32768) >> 10) & 63]) >> 8;
+        if (!solid) a = (a * comb_[M >> 8][((at * M) >> 14) & 63]) >> 8;
         const int32_t o = flat ? j * W + i : i * W + j;
         for (int32_t n = 0; n < 2; n++) lit_[n][o] = (uint8_t)(lit_[n][o] + (((255 - lit_[n][o]) * a) >> 8));
       }

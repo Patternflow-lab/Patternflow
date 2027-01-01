@@ -29,7 +29,7 @@
 // Knob 1: Low. How low the lamps hang. At the bottom they are far up, and a shadow is a narrow strip along the foot of its wall on a white floor. It opens in the middle. On the way up they come down to just over the walls and every shadow reaches further, until they run off the panel, lie over one another and turn a third of it black, and the walls in there are lines of light
 // Knob 2: Long. How long the walls are. Down here they are ten pins, each with two thin needles of shadow, and the floor is nearly empty. It opens in the middle. Up here the longest would reach across the panel, and the floor is cut into broad fields of mint, wine and black with little white between them
 // Knob 3: Rank. It opens at the bottom, where the walls stand about at every slant. On the way up each of them turns and walks to its place in one line down the middle, and at the top they are the slats of a blind, all alike and the same way apart, with the shadows lying over one another down the panel
-// Knob 4: Bars. It opens at the bottom, where the walls are solid. From the first click they open into upright bars, and the further up the thinner the bars, until the shadow of a wall is a sheaf of single rays that spread from its foot and blur
+// Knob 4: Bars. It opens at the bottom, where the walls are solid. The first click cuts every wall in the middle and a blade of light comes through. From there on the cuts get wider and lie closer and closer together, so more come in from both ends, and at the top a wall is a fence and its shadow a sheaf of single rays that spread from its foot and blur
 //
 const W = 64, H = 128, N = 10;
 const { max, min, abs } = Math;
@@ -98,7 +98,7 @@ export function update(dt, input, params) {
   const a = s.ph[0] >> 8, b = s.ph[1] >> 8, e = s.ph[2] >> 8, slow = s.ph[3] >> 8;
   if (input && input.btnPressed && input.btnPressed[0]) {
     const x = sine((a + 16384) & 65535) * sine((e + 16384) & 65535) < 0 ? -1 : 1, y = sine((b + 16384) & 65535) * sine((e + 16384) & 65535) < 0 ? -1 : 1;
-    s.v[0] += x * 16000, s.v[1] += y * 21000;
+    s.v[0] += x * 11000, s.v[1] += y * 15000;
   }
   for (let n = t; n > 0; n -= 8) { // a 128th of a second at a time
     const h = min(8, n);
@@ -115,9 +115,9 @@ export function update(dt, input, params) {
     s.lamp[0][i] = HOME[0][i] * 256 + ((((ga * sine(p)) >> 14) * r) >> 14) + s.u[i];
     s.lamp[1][i] = HOME[1][i] * 256 + ((((gb * sine((p + 16384) & 65535)) >> 14) * r) >> 14) - s.u[i];
   }
-  const k1 = s.k[0] - 32768, k2 = s.k[1] >> 4, k3 = soon(s.k[2] >> 4, 1), k4 = soon(s.k[3] >> 4, 2); // 4096 to all
+  const k1 = s.k[0] - 32768, k2 = s.k[1] >> 4, k3 = soon(s.k[2] >> 4, 1), k4 = s.k[3] >> 4; // 4096 to all
   s.z = TALL + div(TALL * 4096, k1 < 0 ? FAR[1] + (((FAR[1] - FAR[0]) * (k1 >> 3)) >> 12) : FAR[1] + (((FAR[2] - FAR[1]) * (k1 >> 3)) >> 12)); // how high the lamps hang, 1024 to one
-  s.bar = 256 - ((k4 * 212) >> 12);
+  s.bar = 256 - min(k4 >> 3, 40) - ((k4 * 158) >> 12), s.cell = 180 + (((4096 - k4) * 306) >> 12); // every wall is cut in the middle at once, and the cuts come closer and closer together
   if (s.bar !== s.was) s.was = s.bar, comb(s);
   const long = 128 + ((k2 * 3686) >> 12) + ((((k2 * k2) >> 12) * 300) >> 12); // 256 to one
   for (let i = 0; i < N; i++) {
@@ -125,7 +125,7 @@ export function update(dt, input, params) {
     w.fx = w.x + (((32 * 256 - w.x) * k3) >> 12), w.fy = w.y + (((div((2 * i + 1) * 16384, N) - w.y) * k3) >> 12);
     const sway = (sine((slow * w.sway + i * 9000) & 65535) * 5000) >> 14, turn = w.turn + ((w.by * k3 + sway * c) >> 12);
     w.c = sine((turn + 16384) & 65535), w.s = sine(turn & 65535);
-    w.l = max(24, ((w.size + (((400 - w.size) * k3) >> 12)) * long) >> 8), w.h = (TALL * (w.tall + (((380 - w.tall) * k3) >> 12))) >> 10;
+    w.l = clip(((w.size + (((520 - w.size) * k3) >> 12)) * long) >> 8, 24, 6200), w.h = (TALL * (w.tall + (((410 - w.tall) * k3) >> 12))) >> 10;
   }
 }
 
@@ -147,7 +147,7 @@ function cast(s, lit, lx, ly) { // the shadows of one lamp
     if (D < 0) D = -D, nx = -nx, ny = -ny;
     if (D < 16) continue;
     const L = w.l, sl = ((lx - w.fx) * w.c + (ly - w.fy) * w.s) >> 14, Q = min(65535, div(D * w.h, Z - w.h)), wq = 256 + ((Q * 22) >> 6), half = wq >> 1, rq = div(1 << 24, wq); // how far along the wall the lamp is, how far the shadow reaches, and how soft its end is
-    const M = div(65536, 1536 + ((L * 3) >> 3)), far = div(STEP << 16, D), off = sl * M + 32768, dq = -256 * nx, ds = 256 * w.c, dt = Math.floor((-nx * far) / 64); // M is the bars to an LED, and a long wall has broader ones
+    const M = div(1048576, ((1536 + ((L * 3) >> 3)) * s.cell) >> 8), far = div(STEP << 16, D), off = sl * M, dq = -256 * nx, ds = 256 * w.c, dt = Math.floor((-nx * far) / 64); // M is the bars to an LED, and a long wall has broader ones
     // The LEDs a shadow lies on are between four straight lines, and between four more, closer in, no light of the lamp gets past the wall. The lines are taken a little wide, and what an LED gets is worked out in whole numbers below
     const X0 = 128 - w.fx, Y0 = 128 - w.fy, ex = -nx / 64, ey = -ny / 64, dx = w.c / 64, dy = w.s / 64, q0 = -(X0 * nx + Y0 * ny) / 16384, s0 = (X0 * w.c + Y0 * w.s) / 16384;
     const A = (sl - L - LAMP) / D, B = (sl + L + LAMP) / D, wide = L + NEAR, a = (sl - L + LAMP) / D, b = (sl + L - LAMP) / D, tight = L - NEAR;
@@ -171,6 +171,8 @@ function cast(s, lit, lx, ly) { // the shadows of one lamp
     }
     for (const g of side[1]) keep(0, g[0] + 2, g[1]);
     if (top[0] > low[0]) continue;
+    const beside = abs(sl) - L, thin = beside > 0 ? min(Q, div(D * 2 * L, beside)) : Q, brief = thin < 768; // how broad it is where the lamp is nearly in line with the wall. Less than three LEDs of shadow fade away while the lamp goes over that line
+    if (brief) low[1] = -9;
     for (let y = Math.floor(top[0]), last = min(H - 1, Math.floor(low[0]) + 1); y <= last; y++) {
       const reach = (i, v) => side[i].reduce((u, e) => (i & 1 ? min : max)(u, e[0] + e[1] * y), v); // the innermost of the lines on one side, in this row
       const f = reach(0, 0), g = reach(1, W), all = y >= top[1] && y <= low[1], fi = all ? reach(2, 0) : W, gi = all ? reach(3, W) : 0;
@@ -184,13 +186,13 @@ function cast(s, lit, lx, ly) { // the shadows of one lamp
       const rim = (n) => { // the LEDs that see some of the lamp
         if (n <= 0) return;
         const qa = q14 >> 14, qb = (q14 + dq * n) >> 14;
-        if (min(qa, qb) >= 128 && Q - max(qa, qb) >= half) { // none of them is near the foot of the wall or the end of the shadow
+        if (!brief && min(qa, qb) >= 128 && Q - max(qa, qb) >= half) { // none of them is near the foot of the wall or the end of the shadow
           let t = qa * far, along = s14 - sl * 16384;
           q14 += dq * n, s14 += ds * n;
           for (; n > 0; n--, i++, t += dt, along += ds) {
             const k = t >> 16, at = ((along >> 14) * back[k]) >> 12;
             let a = soft[clip(128 + (((L - abs(sl + at)) * part[k]) >> 12), 0, 256)];
-            if (!solid) a = (a * comb[min(LEVEL - 1, (broad[k] * M) >> 11) * 64 + (((at * M + off) >> 10) & 63)]) >> 8;
+            if (!solid) a = (a * comb[min(LEVEL - 1, (broad[k] * M) >> 15) * 64 + (((at * M + off) >> 14) & 63)]) >> 8;
             lit[i] = (lit[i] * (256 - a)) >> 8;
           }
           return;
@@ -202,8 +204,9 @@ function cast(s, lit, lx, ly) { // the shadows of one lamp
           if (m <= -broad[k]) continue;
           let a = soft[clip(128 + ((m * part[k]) >> 12), 0, 256)];
           if (over < half) a = (a * soft[128 + ((over * rq) >> 17)]) >> 8;
-          if (!solid) a = (a * comb[min(LEVEL - 1, (broad[k] * M) >> 11) * 64 + (((at * M + off) >> 10) & 63)]) >> 8;
+          if (!solid) a = (a * comb[min(LEVEL - 1, (broad[k] * M) >> 15) * 64 + (((at * M + off) >> 14) & 63)]) >> 8;
           if (q < 128) a = (a * (q + 128)) >> 8;
+          if (brief) a = div(a * thin, 768);
           lit[i] = (lit[i] * (256 - a)) >> 8;
         }
       };
@@ -211,7 +214,7 @@ function cast(s, lit, lx, ly) { // the shadows of one lamp
       const n = out - into + 1;
       for (let j = 0, t = (q14 >> 14) * far, along = s14 - sl * 16384; j < n; j++, i++, t += dt, along += ds) {
         const k = t >> 16;
-        lit[i] = solid ? 0 : (lit[i] * (256 - comb[min(LEVEL - 1, (broad[k] * M) >> 11) * 64 + ((((((along >> 14) * back[k]) >> 12) * M + off) >> 10) & 63)])) >> 8;
+        lit[i] = solid ? 0 : (lit[i] * (256 - comb[min(LEVEL - 1, (broad[k] * M) >> 15) * 64 + ((((((along >> 14) * back[k]) >> 12) * M + off) >> 14) & 63)])) >> 8;
       }
       q14 += dq * n, s14 += ds * n;
       rim(to - out);
@@ -221,7 +224,7 @@ function cast(s, lit, lx, ly) { // the shadows of one lamp
 function stand(s) { // the walls themselves. Their upper edge gets all there is of both lamps, so it is a line of light wherever a shadow lies behind it
   const [la, lb] = s.lit, solid = s.bar >= 256;
   for (const w of s.wall) {
-    const flat = abs(w.c) >= abs(w.s), M = div(65536, 1536 + ((w.l * 3) >> 3));
+    const flat = abs(w.c) >= abs(w.s), M = div(1048576, ((1536 + ((w.l * 3) >> 3)) * s.cell) >> 8);
     const reach = (w.l * (flat ? abs(w.c) : abs(w.s))) >> 14, mid = flat ? w.fx : w.fy, end = flat ? W : H, wide = flat ? H : W;
     const slope = flat ? div(w.s << 12, w.c) : div(w.c << 12, w.s);
     for (let i = max(0, (mid - reach - 128) >> 8), z = min(end - 1, (mid + reach + 128) >> 8); i <= z; i++) {
@@ -231,7 +234,7 @@ function stand(s) { // the walls themselves. Their upper edge gets all there is 
         const X = flat ? on : j * 256 + 128 - w.fx, Y = flat ? j * 256 + 128 - w.fy : on;
         const d = abs((Y * w.c - X * w.s) >> 14), at = (X * w.c + Y * w.s) >> 14;
         let a = (clip(290 - d, 0, 256) * clip(w.l - abs(at) + 128, 0, 256)) >> 8;
-        if (!solid) a = (a * s.comb[(M >> 4) * 64 + (((at * M + 32768) >> 10) & 63)]) >> 8;
+        if (!solid) a = (a * s.comb[(M >> 8) * 64 + (((at * M) >> 14) & 63)]) >> 8;
         const o = flat ? j * W + i : i * W + j;
         la[o] += ((255 - la[o]) * a) >> 8, lb[o] += ((255 - lb[o]) * a) >> 8;
       }
