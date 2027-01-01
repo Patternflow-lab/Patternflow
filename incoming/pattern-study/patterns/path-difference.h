@@ -30,7 +30,7 @@
 
 namespace PathDifference {
 const char* NAME = "Path Difference";
-const char* const KNOB_LABELS[4] = {"Far", "Wide", "Lines", "Bow"};
+const char* const KNOB_LABELS[4] = {"Far", "Wide", "Lean", "Bow"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
@@ -53,6 +53,8 @@ constexpr int32_t LEAN[2] = {500, 900};  // how far a sheet leans to one side at
 constexpr int32_t SWAY = 52;  // and how fast that goes on changing
 constexpr int32_t RATE[2] = {15500, 8000};  // how fast the way of each gets longer or shorter, 65536 to a wave and to a second
 constexpr int32_t LINES[5] = {0, 1900, 2900, 4600, 7000};  // how much of a wave there is to an LED with a lean of one, for K3 down, a quarter of the way up and so on
+constexpr int32_t CROSS[5] = {-1500, -700, 0, 2600, 5200};  // how far the two that stand are turned one way and the two that lie the other, for K3, 65536 to a turn. The more they lean against one another the finer the lines
+constexpr int32_t CALM[5] = {1024, 1024, 1024, 640, 360};  // and how much of the rocking is left then, 1024 to all of it, so that they stay leaning
 constexpr int32_t RING = 16;  // and how much more to every LED from the middle, so that no line is quite straight
 constexpr int32_t BOW[5] = {0, 310, 540, 730, 900};  // how far the sheets bow, K4, 65536 to an LED aside for one LED along
 constexpr int32_t FAR[5] = {1024, 2900, 4900, 6900, 9000};  // how many times broader the threads are, K1, 1024 to one
@@ -233,11 +235,11 @@ void update(float dt, const InputFrame& input) {
     g.x += g.vx * t, g.y += g.vy * t, g.lean += g.sway * t;
     g.way = (g.way + g.rate * t + (i & 1 ? push : -push) * SLOW) & 0x3ffffff;
   }
-  const int32_t far = five(FAR, k_[0]), shift = five(SHIFT, k_[0]), narrow = five(SHORT, k_[1]), length = five(LONG, k_[1]), fill = five(FILL, k_[1]), keep = (five(KEEP[0], k_[0]) * five(KEEP[1], k_[1])) >> 10, lines = (five(LINES, k_[2]) * keep) >> 10, bow = (five(BOW, k_[3]) * keep) >> 10;
+  const int32_t far = five(FAR, k_[0]), shift = five(SHIFT, k_[0]), narrow = five(SHORT, k_[1]), length = five(LONG, k_[1]), fill = five(FILL, k_[1]), keep = (five(KEEP[0], k_[0]) * five(KEEP[1], k_[1])) >> 10, lines = (five(LINES, k_[2]) * keep) >> 10, bow = (five(BOW, k_[3]) * keep) >> 10, cross = five(CROSS, k_[2]), calm = five(CALM, k_[2]);
   const int32_t gain = (((five(SHINE, k_[0]) * five(GAIN, k_[1])) >> 12) * 2896) >> 12;  // times the root of a half
   for (int32_t i = 0; i < N; i++) {
     const Sheet& g = g_[i];
-    const int32_t a = most(0, g.age - g.shut) * 4096 / OPENS, open = (((a * a) >> 12) * (12288 - 2 * a)) >> 12, odd = g.side, turn = g.turn + ((sine(rock_[i & 1] >> 10) * ROCK[i & 1]) >> 14);
+    const int32_t a = most(0, g.age - g.shut) * 4096 / OPENS, open = (((a * a) >> 12) * (12288 - 2 * a)) >> 12, odd = g.side, turn = g.turn + (i & 1 ? -cross : cross) + ((((sine(rock_[i & 1] >> 10) * ROCK[i & 1]) >> 14) * calm) >> 10);
     const int32_t x = g.x >> 10, y = g.y >> 10, fine = (g.fine * far) >> 10;
     int32_t w = (g.w * narrow) >> 10, h = (g.h * length) >> 10;
     w += ((WHOLE * LED - w) * fill) >> 12, h += ((WHOLE * LED - h) * fill) >> 12, w = (w * open) >> 12;
@@ -286,7 +288,7 @@ void draw() {
     }
     for (int32_t x = 0; x < W; x++) {
       int32_t p = row[0][x] >> 12, q = row[1][x] >> 12, r = row[2][x] >> 12, m = row[3][x] >> 12;
-      for (int32_t h = 0; h < many; h++) {  // where a front passes, the light of the two that lie comes half a wave later. So what was bright goes black and what was black goes bright
+      for (int32_t h = 0; h < many; h++) {  // where a front passes, the light of the two that lie is turned by half a wave. So what was bright goes black and what was black goes bright. It is turned the way that leads through bright and never through black, or a place halfway between would go out for a moment and come on again
         const Front& s = fronts[h];
         const int32_t l = (x - s.x) * (x - s.x) + (y - s.y) * (y - s.y);
         if (l >= s.out) continue;
@@ -295,7 +297,9 @@ void draw() {
           continue;
         }
         const int32_t z = ((((s.out - l) * s.one) >> 8) * s.all) >> 12, f = (((z * z) >> 12) * (12288 - 2 * z)) >> 12, more = 4096 + ((((f * (4096 - f)) >> 10) * KICK) >> 12);
-        const int32_t sn = sine(f * 8) >> 2, cs = sine(f * 8 + 16384) >> 2, k = clip(r, -30000, 30000), i = clip(m, -30000, 30000);
+        const int32_t cs = sine(f * 8 + 16384) >> 2, k = clip(r, -30000, 30000), i = clip(m, -30000, 30000);
+        const bool ahead = (clip(p, -60000, 60000) >> 3) * (i >> 3) > (clip(q, -60000, 60000) >> 3) * (k >> 3);
+        const int32_t sn = ahead ? -(sine(f * 8) >> 2) : sine(f * 8) >> 2;
         r = (((k * cs - i * sn) >> 12) * more) >> 12, m = (((k * sn + i * cs) >> 12) * more) >> 12;
         p = (clip(p, -60000, 60000) * more) >> 12, q = (clip(q, -60000, 60000) * more) >> 12;
       }

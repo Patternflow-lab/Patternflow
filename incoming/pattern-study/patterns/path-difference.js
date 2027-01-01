@@ -22,12 +22,12 @@
 // Round:   821
 // ===============================
 // @matrix 64x128
-// @knobs Far=0..1, Wide=0..4, Lines=-1..1, Bow=0..1
+// @knobs Far=0..1, Wide=0..4, Lean=-1..1, Bow=0..1
 // Buttons: K1 tap shakes the light. From the frame it is pressed a round front runs out from near the middle, and where it has passed the bright lines are black and the black ones bright. They stay so until the next tap
 //
 // Knob 1: Far. How far the light has come from the openings. It opens at the bottom, where the sheets have hard sides. On the way up the threads in them grow broad, the sides go, and the four run together into slow glowing pools
 // Knob 2: Wide. How wide the openings are. Down here they are slits, and there are four lines in the dark with a spark where they cross. It opens in the middle. Up here every sheet fills the panel and all four lie over one another everywhere
-// Knob 3: Lines. How far the sheets lean against one another. Down here they do not, and the whole of a crossing goes bright and black at once. It opens in the middle with two or three broad lines in each. Up here there are a dozen thin ones
+// Knob 3: Lean. How far the sheets lean against one another. Down here they do not, and the whole of a crossing goes bright and black at once. It opens in the middle with two or three broad lines in each. On the way up they turn toward each other and the lines grow finer and more, until the sheets lie long and slanting on one another with thin lines all the way down
 // Knob 4: Bow. How far the light is bent on its way. It opens near the bottom, where the sheets are all but straight. On the way up they bow, each to its own side, and the lines in them bow along, until they sweep over the panel in great arcs
 //
 const W = 64, H = 128, N = 4, LED = 256, SLOW = 1024; // lengths go 256 to an LED, and what drifts is kept 1024 times as fine, so that a second's worth of it is a second's worth of 1024ths
@@ -52,6 +52,8 @@ const LEAN = [500, 900]; // how far a sheet leans to one side at least, and up t
 const SWAY = 52; // and how fast that goes on changing
 const RATE = [15500, 8000]; // how fast the way of each gets longer or shorter, 65536 to a wave and to a second
 const LINES = [0, 1900, 2900, 4600, 7000]; // how much of a wave there is to an LED with a lean of one, for K3 down, a quarter of the way up and so on
+const CROSS = [-1500, -700, 0, 2600, 5200]; // how far the two that stand are turned one way and the two that lie the other, for K3, 65536 to a turn. The more they lean against one another the finer the lines
+const CALM = [1024, 1024, 1024, 640, 360]; // and how much of the rocking is left then, 1024 to all of it, so that they stay leaning
 const RING = 16; // and how much more to every LED from the middle, so that no line is quite straight
 const BOW = [0, 310, 540, 730, 900]; // how far the sheets bow, K4, 65536 to an LED aside for one LED along
 const FAR = [1024, 2900, 4900, 6900, 9000]; // how many times broader the threads are, K1, 1024 to one
@@ -200,10 +202,10 @@ export function update(dt, input, params) {
     g[2] += g[6] * t, g[3] += g[7] * t, g[9] += g[10] * t;
     g[11] = (g[11] + g[12] * t + (i & 1 ? push : -push) * SLOW) & 0x3ffffff;
   }
-  const [k1, k2, k3, k4] = s.k, far = five(FAR, k1), shift = five(SHIFT, k1), short = five(SHORT, k2), long = five(LONG, k2), fill = five(FILL, k2), keep = (five(KEEP[0], k1) * five(KEEP[1], k2)) >> 10, lines = (five(LINES, k3) * keep) >> 10, bow = (five(BOW, k4) * keep) >> 10;
+  const [k1, k2, k3, k4] = s.k, far = five(FAR, k1), shift = five(SHIFT, k1), short = five(SHORT, k2), long = five(LONG, k2), fill = five(FILL, k2), keep = (five(KEEP[0], k1) * five(KEEP[1], k2)) >> 10, lines = (five(LINES, k3) * keep) >> 10, bow = (five(BOW, k4) * keep) >> 10, cross = five(CROSS, k3), calm = five(CALM, k3);
   const gain = (((five(SHINE, k1) * five(GAIN, k2)) >> 12) * 2896) >> 12; // times the root of a half
   for (let i = 0; i < N; i++) {
-    const g = s.g[i], a = div((g[0] - g[1] > 0 ? g[0] - g[1] : 0) * 4096, OPENS), open = (((a * a) >> 12) * (12288 - 2 * a)) >> 12, odd = g[15], turn = g[14] + ((sine(s.rock[i & 1] >> 10) * ROCK[i & 1]) >> 14);
+    const g = s.g[i], a = div((g[0] - g[1] > 0 ? g[0] - g[1] : 0) * 4096, OPENS), open = (((a * a) >> 12) * (12288 - 2 * a)) >> 12, odd = g[15], turn = g[14] + (i & 1 ? -cross : cross) + ((((sine(s.rock[i & 1] >> 10) * ROCK[i & 1]) >> 14) * calm) >> 10);
     const x = g[2] >> 10, y = g[3] >> 10, fine = (g[8] * far) >> 10;
     let w = (g[4] * short) >> 10, h = (g[5] * long) >> 10;
     w += ((WHOLE * LED - w) * fill) >> 12, h += ((WHOLE * LED - h) * fill) >> 12, w = (w * open) >> 12;
@@ -248,7 +250,7 @@ export function draw(display, params) {
     }
     for (let x = 0; x < W; x++) {
       let p = row[0][x] >> 12, q = row[1][x] >> 12, r = row[2][x] >> 12, m = row[3][x] >> 12;
-      for (const [cx, cy, out, back, one, all] of fronts) { // where a front passes, the light of the two that lie comes half a wave later. So what was bright goes black and what was black goes bright
+      for (const [cx, cy, out, back, one, all] of fronts) { // where a front passes, the light of the two that lie is turned by half a wave. So what was bright goes black and what was black goes bright. It is turned the way that leads through bright and never through black, or a place halfway between would go out for a moment and come on again
         const d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
         if (d >= out) continue;
         if (d <= back) {
@@ -256,7 +258,7 @@ export function draw(display, params) {
           continue;
         }
         const u = (((out - d) * one) >> 8) * all >> 12, f = (((u * u) >> 12) * (12288 - 2 * u)) >> 12, more = 4096 + (((f * (4096 - f)) >> 10) * KICK >> 12);
-        const sn = sine(f * 8) >> 2, cs = sine(f * 8 + 16384) >> 2, w = clip(r, -30000, 30000), v = clip(m, -30000, 30000);
+        const cs = sine(f * 8 + 16384) >> 2, w = clip(r, -30000, 30000), v = clip(m, -30000, 30000), ahead = (clip(p, -60000, 60000) >> 3) * (v >> 3) > (clip(q, -60000, 60000) >> 3) * (w >> 3), sn = ahead ? -(sine(f * 8) >> 2) : sine(f * 8) >> 2;
         r = (((w * cs - v * sn) >> 12) * more) >> 12, m = (((w * sn + v * cs) >> 12) * more) >> 12;
         p = (clip(p, -60000, 60000) * more) >> 12, q = (clip(q, -60000, 60000) * more) >> 12;
       }
