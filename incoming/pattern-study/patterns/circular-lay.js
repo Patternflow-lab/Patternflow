@@ -25,11 +25,11 @@
 // ===============================
 // @matrix 64x128
 // @knobs Wind=-1..2, Hone=0..4, Open=0..1, Merge=0.06..1
-// Buttons: K2 tap turns the winding over. It sets off from the three middles in the frame it is pressed, brighter where it goes by, and the arms behind it wind the other way. It is over the panel in a second and stays so until the next. Tapped again at once it only sends a ripple out
+// Buttons: K2 tap pushes the rocking on. It sets off from the three middles in the frame it is pressed and runs out ring after ring, brighter as it goes by, so the arms wind up tight from the inside and let go outward. It is over the panel in two seconds, and every ring stays a quarter of a round ahead. Tapped again at once it pushes by as much less
 //
-// Knob 1: Wind. How much later the rim rocks than the middle. At the bottom the whole plate rocks as one and the light lies in straight wedges through each middle. It opens a third of the way up, with half a turn in each arm. Up here every arm goes round its middle more than once. The ring halfway out stays as it is while the knob is turned, and the rest winds about it
-// Knob 2: Hone. How true the scratches lie. Down here they lie a little every way, and the light spreads into a deep haze that fills the plate. It opens halfway up, with arms as broad as a finger. Up here the light is drawn into wires, each as thin as one LED
-// Knob 3: Open. Whether the scratches close. Down here they are rings. On the way up they open into long lines that run across the panel and only bend round the middles, so the arms come off them and lie over the panel as bands
+// Knob 1: Wind. How much later the rim rocks than the middle. At the bottom the whole plate rocks as one and the light lies in straight wedges through each middle. It opens a third of the way up, with half a turn in each arm. Up here every arm goes round its middle more than once. The ring halfway out stays as it is while the knob is turned, and the rest winds about it. With K3 up it is how many bands lie over the panel
+// Knob 2: Hone. How true the scratches lie. Down here they lie so many ways that every arm is a flat sheet, and blue, silver and the white where the two overlap cover the plate. It opens halfway up, with arms as broad as a finger. Up here the light is drawn into wires, and the blue ones move away from the silver ones until they stand evenly round each middle
+// Knob 3: Open. Whether the scratches close. Down here they are rings. On the way up they straighten, and at the end they run slantwise over the whole panel and bend only a little where the middles were. The arms come off the middles and travel over the panel as bands
 // Knob 4: Merge. How far apart the three middles lie. Down here there are three. On the way up they come together, and at the end there is one in the middle of the panel with two arms that fill it
 
 const W = 64, H = 128;
@@ -45,20 +45,20 @@ const RINGS = 1024; // the rings of the plate, four to an LED
 const ACROSS = 35, DOWN = 67;
 const MIDDLE = [[9, 22], [56, 66], [6, 110]], ONE = [40, 56]; // where the plate is ground round, and where K4 takes the three
 
-const ROCKS = 6554, AWAY = 1311, ASIDE = 1200, APART = 3277; // how far a ring rocks, how far off the lamps stand, and how far each is from the line between them, 16384 to one
+const ROCKS = 6554, AWAY = 1311, ASIDE = 1200, APART = 3277; // how far a ring rocks, how far off the lamps stand, how much farther while it rocks flat, and how far each is from the line between them, 16384 to one
 const LEAN = [10278, 8652]; // the way the scratches lie when K3 has drawn them straight, 16384 to one, and how much of the lay it is by then
-const HITS = 12, HIT = 5760, FRONT = 2913, BACK = 4600, OVER = 1100, GLOW = 1024, CALM = 700; // a tap: how many at once, how long one lasts, how long it takes from ring to ring, 1024 of them to a tick, how long a ring takes to turn over and how long it glows, 1024 to a second
+const HITS = 12, HIT = 4260, FRONT = 2700, BACK = 3200, OVER = 1000, GLOW = 1400, CALM = 1400, PUSH = 18000; // a tap: how many at once, how long one lasts, how long the light takes to the last ring and how long the push takes, how long a ring is being pushed and how long it glows, how long before the next one counts in full, 1024 to a second, and how far it pushes, 65536 to a round of the rocking
 const SKY = [[0, 0, 0], [5, 8, 51], [33, 56, 214], [26, 115, 255], [89, 199, 255]], SILVER = [[0, 0, 0], [5, 8, 23], [71, 79, 107], [214, 217, 224], [255, 255, 247]]; // the light of the two lamps, from none to all of it
 
 export function setup(params) {
   const s = params.st = {
     k: new Int32Array(4), to: new Int32Array(4), left: new Int32Array(4), on: 0, part: 0,
     seed: Math.floor(Math.random() * 4294967296) >>> 0, rock: 0, swing: 0, turn: 0, walk: 0, climb: 0,
-    age: new Int32Array(HITS).fill(HIT), hard: new Int32Array(HITS), next: 0, calm: CALM, over: 0,
+    age: new Int32Array(HITS).fill(HIT), hard: new Int32Array(HITS), shove: new Int32Array(HITS), next: 0, calm: CALM, over: 0,
     far: new Uint16Array(769), blend: new Uint16Array(2304), tan: new Uint16Array(257), loose: new Uint16Array(257), side: new Uint16Array(512), // the root of a number from a quarter to one, how much nearer two middles are together, 32 to an LED of how much farther off the one is, and the angle a slope belongs to
     thin: new Uint32Array(416), bright: new Uint16Array(416), bell: new Uint16Array(256), cast: new Uint16Array(256), lit: new Uint16Array(416), sky: new Uint32Array(448), silver: new Uint32Array(448), // red, green and blue in one number, ten bits each
     way: new Uint16Array(RINGS * 2), wide: new Uint16Array(RINGS * 2), glow: new Uint16Array(RINGS), level: new Int16Array(DOWN * ACROSS), // level: how far up the plate a place lies, 64 to an LED, at every other LED and one beyond the edges
-    mx: new Int32Array(3), my: new Int32Array(3), ox: 0, oy: 0, own: 0, lift: 0, hit: new Int32Array(HITS), glows: new Int32Array(HITS),
+    mx: new Int32Array(3), my: new Int32Array(3), ox: 0, oy: 0, own: 0, lift: 0, hit: new Int32Array(HITS), glows: new Int32Array(HITS), shoves: new Int32Array(HITS),
     at: [new Int32Array(33), new Int32Array(33)], ways: [new Int32Array(33), new Int32Array(33)], lost: [new Int32Array(33), new Int32Array(33)],
   };
   s.rock = deal(s, 65536) * 65536, s.turn = deal(s, 65536) * 65536, s.walk = deal(s, 65536) * 65536, s.climb = deal(s, 65536) * 65536;
@@ -128,23 +128,23 @@ export function update(dt, input, params) {
     s.my[i] = MIDDLE[i][1] * 256 + (((ONE[1] - MIDDLE[i][1]) * k4) >> 6) + ((sine((s.climb >>> 16) + i * 20861 & 65535) * 8) >> 6);
   }
   s.ox = (LEAN[0] * k3) >> 14, s.oy = (LEAN[1] * k3) >> 14, s.own = 16384 - ((13435 * k3) >> 14), s.lift = (3379 * k4) >> 14;
-  // K2 draws the light together: from two sheets that fill the plate edge to edge, over broad arms, to wires that stand evenly round every middle
+  // K2 draws the light together: from two sheets that cover the plate, over broad arms, to wires that stand evenly round every middle
   const full = max(0, 16384 - (k2 >> 1)), cut = max(0, (k2 >> 1) - 16384), keep = 16384 - cut, less = (keep * keep) >> 14;
-  const blunt = 1300 + ((13799 * ((less * keep) >> 14)) >> 14) + ((40000 * full) >> 14), flat = (72 * full) >> 14, steep = 256 + ((420 * full) >> 14), part = (-4200 * cut) >> 14;
+  const blunt = 1300 + ((13799 * ((less * keep) >> 14)) >> 14) + ((40000 * full) >> 14), flat = (44 * full) >> 14, steep = 256 + ((320 * full) >> 14), part = (-4200 * cut) >> 14;
   for (let i = 0; i < 255; i++) s.cast[i] = s.bell[min(255, (max(0, i - flat) * steep) >> 8)];
   for (let i = 0; i < 416; i++) s.lit[i] = s.bright[i] + (((3000 - s.bright[i]) * full) >> 14);
-  // a tap. One that comes soon after another turns the winding over as well, but it does not glow
+  // a tap pushes the rocking on. One that comes soon after another pushes and glows by as much less, so quick taps do not flicker
   if (input && input.btnPressed && input.btnPressed[1]) {
-    if (s.age[s.next] < HIT && s.hard[s.next] > 16383) s.over ^= 1;
-    s.age[s.next] = 80, s.hard[s.next] = s.calm < CALM ? s.calm * 12 : 16384, s.calm = 0, s.next = (s.next + 1) % HITS;
+    if (s.age[s.next] < HIT) s.over += s.shove[s.next];
+    s.age[s.next] = 80, s.hard[s.next] = div(s.calm * 16384, CALM), s.shove[s.next] = (s.hard[s.next] * ((PUSH * (16384 - ((cut * 12 + k3 * 5) >> 4))) >> 14)) >> 14, s.calm = 0, s.next = (s.next + 1) % HITS;
   }
   s.calm = min(CALM, s.calm + t);
   let n = 0;
   for (let i = 0; i < HITS; i++) {
     if (s.age[i] >= HIT) continue;
     s.age[i] += t;
-    if (s.age[i] < HIT) s.hit[n] = s.age[i], s.glows[n++] = s.hard[i];
-    else if (s.hard[i] > 16383) s.over ^= 1;
+    if (s.age[i] < HIT) s.hit[n] = s.age[i], s.glows[n] = s.hard[i], s.shoves[n++] = s.shove[i];
+    else s.over = s.over + s.shove[i] & 65535;
   }
   // every ring rocks on its own, the farther out the later. A lamp shines where the scratches lie across the way from the ring to it
   const k = k1 >> 2, bent = (k * (24576 - (k >> 1))) >> 14, late = bent + ((((KEEP * (16384 - bent)) >> 14) * ((k3 * (32768 - k3)) >> 14)) >> 14), lag = ((LATE >> 4) * late) >> 10, lag2 = (LATER * late) >> 14, still = 2048 + ((240 * k3) >> 14); // K1 winds the plate about a ring halfway out, which stays as it is
@@ -153,20 +153,18 @@ export function update(dt, input, params) {
   for (let i = 0, e = 16777216; i <= RINGS; i += 4) { // one to an LED, and three between it and the last
     const off = (((4096 - (e >> 12)) * (16384 - k3) + ((i * 8800) >> 10) * k3) >> 14) - still, a = (s.rock >>> 16) - ((off * lag) >> 12), b = (s.swing >>> 16) - ((off * lag2) >> 12);
     e = Math.floor(e * 64605 / 65536);
-    let o = s.over << 15, g = 256;
+    let o = s.over, g = 256;
     for (let j = 0; j < n; j++) {
       const q = s.hit[j] - ((i * FRONT) >> 10);
       if (q <= 0) continue;
       const p = s.hit[j] - ((i * BACK) >> 10);
-      if (p <= 0);
-      else if (s.glows[j] > 16383) o += p < OVER ? soft((p * 3813) >> 8) * 2 : 32768;
-      else if (p < OVER) o += (soft(16384 - abs(((p * 3813) >> 7) - 16384)) * s.glows[j]) >> 14;
+      if (p > 0) o += ((p < OVER ? soft((p * 4194) >> 8) : 16384) * s.shoves[j]) >> 14;
       if (q >= GLOW) continue;
-      const z = 16384 - ((max(0, q - 102) * 18196) >> 10), zz = (z * z) >> 14;
-      g += (((((min(16384, q * 160) * ((zz * zz) >> 14)) >> 14) * s.glows[j]) >> 14) * 154) >> 14;
+      const z = 16384 - ((max(0, q - 102) * 12926) >> 10), zz = (z * z) >> 14;
+      g += (((((min(16384, q * 160) * ((zz * zz) >> 14)) >> 14) * s.glows[j]) >> 14) * 120) >> 14;
     }
-    const w = (clip(cosine(b) * 3, -16384, 16384) * cosine(o)) >> 14;
-    const x = AWAY + ((ASIDE * (16384 - ((w * w) >> 14))) >> 14) - ((((ROCKS * w) >> 14) * sine(a)) >> 14), y = (ROCKS * cosine(a)) >> 14;
+    const w = clip(cosine(b) * 3, -16384, 16384);
+    const x = AWAY + ((ASIDE * (16384 - ((w * w) >> 14))) >> 14) - ((((ROCKS * w) >> 14) * sine(a + o)) >> 14), y = (ROCKS * cosine(a + o)) >> 14;
     for (let l = 0; l < 2; l++) {
       const u = (l ? -APART : APART) - y, to = angle(s.tan, x, u) + turn + (l ? -part : part), by = i ? half(to - way[l]) : 0;
       const far = min(65535, div(blunt << 8, max(1, (x * x + u * u) >> 14)) + 32 + (((by >> 3) * (by >> 3)) >> 10)); // where the ring next to it leans another way the light spreads as well
