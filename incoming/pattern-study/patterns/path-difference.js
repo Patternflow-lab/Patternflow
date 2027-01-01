@@ -2,14 +2,16 @@
 // Title:   Path Difference
 // Family:  path-difference
 // Idea:    Four sheets of light from one lamp, each let through an opening with
-//          straight sides. By itself a sheet is deep blue, with fine threads
-//          along its edges. Where two lie over one another the light is not
-//          simply more. They have come different ways, so in one place their
-//          waves arrive in step and burn gold, four times as bright as one of
-//          them, and a little farther on they arrive half a wave apart and
-//          nothing is left. It is black there with two lights on it. One way
-//          keeps getting longer, so the gold and the black run through the
-//          overlap while the sheets hardly move.
+//          straight sides: a broad one, one that lies, one that stands and a
+//          small one. By itself a sheet is deep blue, with fine threads along
+//          its edges. Where two lie over one another the light is not simply
+//          more. They have come different ways, so in one place their waves
+//          arrive in step and burn coral, four times as bright as one of them,
+//          and a little farther on they arrive half a wave apart and nothing
+//          is left. It is black there with two lights on it. One way keeps
+//          getting longer, so the bright and the black run through the overlap
+//          while the sheets hardly move. Every few seconds one of them closes
+//          to a slit and opens somewhere else, and the lines are laid anew.
 //          (Two waves add before the eye squares them, so two equal lights make
 //          anything from none to four. From memory)
 // Author:  patternflow-lab
@@ -20,12 +22,12 @@
 // ===============================
 // @matrix 64x128
 // @knobs Far=0..1, Wide=0..4, Lines=-1..1, Rings=0..1
-// Buttons: K1 tap shakes the light. From the frame it is pressed a bright front runs out from the middle along every sheet, and the lines it passes move on by one
+// Buttons: K1 tap shakes the light. From the frame it is pressed a round front runs out from near the middle, and every line it passes moves on by one and lies where it lay
 //
 // Knob 1: Far. How far the light has come from the openings. It opens at the bottom, where the sheets have hard sides. On the way up the threads in them grow broad, the sides go, and the four run together into slow glowing pools
 // Knob 2: Wide. How wide the openings are. Down here they are slits, and there are four lines in the dark with a spark where they cross. It opens in the middle. Up here every sheet fills the panel and all four lie over one another everywhere
-// Knob 3: Lines. How far the sheets lean against one another. Down here they do not, and the whole of an overlap goes gold and black at once. It opens in the middle with two or three lines in each. Up here there are a dozen thin ones
-// Knob 4: Rings. How round the waves are. It opens near the bottom, where the lines are straight. On the way up they close into rings that are born or swallowed in the middle
+// Knob 3: Lines. How far the sheets lean against one another. Down here they do not, and the whole of an overlap goes bright and black at once. It opens in the middle with a few broad lines in each. Up here there are a dozen thin ones
+// Knob 4: Rings. How round the waves are. It opens near the bottom, where the lines are nearly straight. On the way up they bend, and close into rings round the middle of every sheet
 //
 const W = 64, H = 128, N = 4, LED = 256, SLOW = 1024; // lengths go 256 to an LED, and what drifts is kept 1024 times as fine, so that a second's worth of it is a second's worth of 1024ths
 const { max, min } = Math;
@@ -33,41 +35,41 @@ const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mag = (v) => (v < 0 ? -v : v);
 const div = (a, b) => Math.trunc(a / b);
 const LOW = [0, 0, -1, 0], SPAN = [131072, 32768, 65536, 131072]; // where the four knobs start, and what takes each from there to 131072
-const GLIDE = 41; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
+const GLIDE = 116; // the picture goes from one click of a knob to the next. It sets off in the frame the knob moves and gets there in this long, 1024 to a second, at one speed all the way, so a hand that goes on turning meets no steps
 const OPENS = 3300; // how long a sheet takes to open, and to close, 1024 to a second
 const NEXT = [5400, 2600]; // how long until the next one closes, and up to how much longer. They go in turn, so three are always there
 const TURN = [0, 2, 1, 3]; // in this order
 const PLACE = [[[42, 38], [22, 90]], [[30, 28], [34, 100]], [[16, 74], [48, 54]], [[44, 88], [20, 40]]]; // where the middle of each may lie, in LEDs, one place or the other
 const STRAY = [8, 12]; // and how far from there, either way, half of this
-const SIDE = [[25, 36], [31, 16], [14, 42], [20, 25]], MORE = [[8, 12], [6, 8], [6, 12], [6, 8]]; // from the middle of each to its sides, across and up: a broad one, one that lies, one that stands and a small one. And up to how much more
+const SIDE = [[22, 33], [28, 13], [10, 42], [15, 20]], MORE = [[6, 10], [6, 6], [4, 12], [5, 8]]; // from the middle of each to its sides, across and up: a broad one, one that lies, one that stands and a small one. And up to how much more
 const DRIFT = [90, 130]; // how fast they go, 256 to an LED and a second
-const FINE = [520, 460]; // how broad the threads in them are, 256 to an LED
+const FINE = [620, 460]; // how broad the threads in them are, 256 to an LED
 const LEAN = [[1300, 200], [-1300, 0], [-1000, -500], [100, 800]]; // the ways a sheet may lean, 1024 to one. Two that lean alike have one broad line between them, two that do not have many thin ones
 const SWAY = [260, 52]; // how much that differs from one to the next, and how fast it goes on changing
-const RATE = [12500, 6000]; // how fast the way of each gets longer or shorter, 65536 to a wave and to a second
+const RATE = [15500, 8000]; // how fast the way of each gets longer or shorter, 65536 to a wave and to a second
 const LINES = [0, 1300, 2700, 4200, 6400]; // how much of a wave there is to an LED with a lean of one, for K3 down, a quarter of the way up and so on
 const RINGS = [4, 32, 66, 106, 150]; // and how much more to every LED from the middle, K4
 const CALM = 32; // how far from the middle a line stands still while K4 is turned, in LEDs. Those within go one way and those without the other
-const FAR = [1024, 1680, 2750, 4500, 7400]; // how many times broader the threads are, K1, 1024 to one
-const SHIFT = [0, 400, 800, 1250, 1700]; // how far the sheets have gone toward the middle then, 4096 to all the way
+const FAR = [1024, 2050, 3500, 5300, 7400]; // how many times broader the threads are, K1, 1024 to one
+const SHIFT = [0, 800, 1250, 1550, 1800]; // how far the sheets have gone toward the middle then, 4096 to all the way
 const SHINE = [4096, 4100, 4200, 4400, 4700]; // and how much more light there is, 4096 to one
 const SHORT = [72, 420, 1024, 1024, 1024], LONG = [1600, 1300, 1024, 1024, 1024]; // how far apart the sides of an opening are that came apart last, and the other two, K2, 1024 to one
 const WHOLE = 76, FILL = [0, 0, 0, 2000, 4096]; // and how much of the way they have gone to this far from the middle then, in LEDs, which is past the panel, 4096 to all of it
 const GAIN = [6200, 5000, 4096, 3600, 3000]; // and how much light goes through then
-const KEEP = [[1024, 980, 900, 800, 700], [1024, 1024, 900, 580, 360]]; // how close the lines are then, for K1 and for K2, 1024 to one. They widen with the sheets
-const PUSH = [-50000, 60000, 40000, 45000]; // how much of a wave each way gets longer while a knob is turned over its range. So every line sets off in the frame it is turned
+const KEEP = [[1024, 920, 840, 770, 700], [1024, 1024, 900, 580, 360]]; // how close the lines are then, for K1 and for K2, 1024 to one. They widen with the sheets
+const PUSH = [-120000, 70000, 60000, 45000]; // how much of a wave each way gets longer while a knob is turned over its range. So every line sets off in the frame it is turned
 const LIT = 3000; // and how far from its middle it is brightest, one way or the other, 4096 to its side
-const FALL = 1500; // how much darker it is as far from there as its side is from its middle, 4096 to black
-const RUSH = 6; // and no faster than this, 65536 to a wave, 1024 to a second, so that four hands at once do not make them race
+const FALL = 900; // how much darker it is as far from there as its side is from its middle, 4096 to black
+const RUSH = 24; // and no faster than this, 65536 to a wave, 1024 to a second, so that four hands at once do not make them race
 const FRONTS = 3, RUN = 80, FRONT = 20, KICK = 1700; // as many taps at once, how many LEDs a front goes in a second, how broad it is, and how much light it carries, 4096 to what is there
 const REACH = 512, SOFT = 256; // how far in from a side the threads are kept, 64 to one of their breadth, and how far before an LED is too big to show them
-const BLUR = 4; // the lamp is no point, so they are down to a third this far in
+const BLUR = 2; // the lamp is no point, so they are down to a third this far in
 const HALF = 2896; // the root of a half, 4096 to one
-const INK = [[0, 0, 0], [4, 8, 52], [14, 42, 146], [110, 58, 156], [238, 128, 116], [255, 214, 188], [255, 250, 242]]; // from no light to all of it
+const INK = [[0, 0, 0], [0, 30, 22], [0, 98, 68], [84, 104, 132], [198, 140, 248], [236, 208, 255], [252, 246, 255]]; // from no light to all of it
 
 export function setup(params) {
   const s = params.st = {
-    k: new Int32Array(4), on: 0, part: 0, wait: 2600, turn: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0,
+    k: new Int32Array(4), to: new Int32Array(4), left: new Int32Array(4), on: 0, part: 0, wait: 2600, turn: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0,
     g: Array.from({ length: N }, () => new Int32Array(16)), // of each sheet: how old, and how long since it began to close, where it is, from there to its sides, how fast it goes, its threads, its lean and how that changes, its way and how that changes, and where it is brightest
     hits: new Int32Array(FRONTS), at: new Int32Array(FRONTS * 2),
     c: new Int16Array(REACH + 2), s: new Int16Array(REACH + 2), soft: new Int16Array(SOFT + 1), ink: new Uint32Array(2048),
@@ -156,9 +158,10 @@ export function update(dt, input, params) {
   let push = 0;
   for (let i = 0; i < 4; i++) {
     const to = clip(Math.floor(((v[i] ?? [0, 2, 0, 0.06][i]) - LOW[i]) * SPAN[i] + 0.5), 0, 131072), d = to - s.k[i];
+    if (to !== s.to[i]) s.to[i] = to, s.left[i] = GLIDE;
     if (!d) continue;
-    const went = !s.on || mag(d) < 128 ? d : div(d * t, t + GLIDE);
-    s.k[i] += went;
+    const went = !s.on || t >= s.left[i] ? d : div(d * t, s.left[i]);
+    s.k[i] += went, s.left[i] -= t;
     if (s.on) push += (went * (PUSH[i] >> 7)) >> 10;
   }
   s.on = 1;
