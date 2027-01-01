@@ -42,7 +42,7 @@ constexpr int32_t GLIDE = 136;  // the picture goes from one click of a knob to 
 constexpr int32_t SIZES = 4, BASE[4] = {0, 2, 10, 42}, PIECES = 170;  // sheets of 64 LEDs, of 32, of 16 and of 8, and where each size begins in the lists
 constexpr int32_t BEAT = 2341, DRIFT = 78;  // in a 1024th of a second, how far it is to the next turn of a sheet, 2^24 to all of it, and how far the way the turns go over the panel comes round, 2^24 to a circle
 constexpr int32_t QUICK[4] = {1320, 2000, 1500, 1150};  // the seven seconds from one turn to the next over how long a sheet of each size takes for it, 1024 to one. A sheet of 64 takes its time, and a tile is hardly ever at rest
-constexpr int32_t ORDER[8] = {5000, 23000, 28500, 32000, 35500, 39000, 42500, 46000};  // when the sheets of 32 LEDs fall apart
+constexpr int32_t ORDER[8] = {0, 22200, 24400, 26600, 28900, 31500, 34500, 37500};  // when the sheets of 32 LEDs fall apart
 constexpr int32_t STRAY[4] = {9000, 29000, 8000, 8000};  // how far off its time a piece may be, 65536 to a beat
 constexpr int32_t BACK = 11500, FAR_ = 17000;  // how far a piece tips back halfway through a turn, and how far K3 tips it. At 16384 the far edge of a sheet that turns comes to the horizon. K3 takes the middle back with it
 constexpr int32_t ASIDE = 12;  // how far beside the middle of a sheet of 64 LEDs the point is that its lines run to
@@ -55,6 +55,7 @@ constexpr int32_t PAIR[6] = {3, 5, 9, 6, 10, 12};  // two of the four pieces of 
 float cutK = 0.0f, bendK = 2.0f, tipK = 0.0f, twistK = 0.06f;  // where the Lab opens them
 
 static int32_t k_[4], to_[4], left_[4], fall_, on_, part_;
+static int32_t fine_ = 4096, wider_ = 4096;  // how near the lines are seen, and how much broader they are for it, 4096 to one
 static uint32_t seed_;
 static int32_t clock_, way_, big_[2], hits_[3], hard_[3], last_, calm_;
 static int32_t late_[PIECES], need_[PIECES];  // when a piece turns, and how far up K1 its sheet falls apart
@@ -127,7 +128,7 @@ void setup() {
     need_[BASE[1] + n] = ORDER[q];
     for (int32_t i = 0; i < 4; i++) {
       const int32_t p = BASE[2] + ((n >> 1) * 2 + (four[i] >> 1)) * 4 + (n & 1) * 2 + (four[i] & 1);
-      need_[p] = 28000 + q * 2600 + i * 450;
+      need_[p] = 23500 + q * 2050 + i * 350;
       if (q) half_[p] = 0;
     }
   }
@@ -165,9 +166,11 @@ void update(float dt, const InputFrame& input) {
   // every piece rests, turns a quarter, rests and turns back. The turns run over the panel as a front
   const int32_t k3 = k_[2] >> 2;
   fold_ = (((k3 * (24576 - (k3 >> 1))) >> 14) * FAR_) >> 14;
+  const int32_t low = clip(21845 - fall_, 0, 21845) * 3 >> 4;  // below where K1 opens the lines are seen from nearer, and at the bottom they are twice as broad and lie twice as far apart
+  fine_ = 4096 - ((low * (20480 - low)) >> 15), wider_ = 4096 * 4096 / fine_;
   for (int32_t i = 0; i < BASE[3]; i++) {
-    const int32_t w = clip(((fall_ - need_[i]) * (i < 2 ? 60 : 64)) >> 6, 0, 16384);
-    cut_[i] = (((w * (32768 - w)) >> 14) * 3 + soft(w) * 13) >> 4;  // the seam opens in the first click and the piece lies down gently
+    const int32_t w = clip(((fall_ - need_[i]) * (need_[i] ? 40 : 48)) >> 6, 0, 16384);
+    cut_[i] = (((w * (32768 - w)) >> 14) * 5 + soft(w) * 11) >> 4;  // the seam opens in the first click and the piece lies down gently
   }
   for (int32_t i = 0; i < 2; i++) if (!cut_[i] || (((big_[i] >> 8) & 65535) * QUICK[0]) >> 10 < 65536) big_[i] = (big_[i] + BEAT * t) & 0x1ffffff;  // a big sheet that is cut turns no more once it has come to rest
   for (int32_t l = 0; l < SIZES; l++) {
@@ -210,8 +213,9 @@ void update(float dt, const InputFrame& input) {
   if (ring_) for (int32_t i = 0; i < 160; i++) shade_[i] = (aside_[i] * 9000) >> 14, aside_[i] = aside_[i] * PUSH / (4 * most(i, 26));  // for a half LED away from the middle, 4096 to one
 }
 
-// One piece of 8 by 8 LEDs. What K2, K4 and the tilt ask for is settled before the loop, not in it
-template <int32_t BEND, bool TWIST, bool TILT> static __attribute__((noinline)) void paint(const int32_t (&m)[3][3], int32_t a, int32_t left, int32_t top) {
+// One piece of 8 by 8 LEDs. What K2, K4, the tilt and the low end of K1 ask for is settled before the loop, not in it
+template <int32_t BEND, bool TWIST, bool TILT, bool CLOSE> static __attribute__((noinline)) void paint(const int32_t (&m)[3][3], int32_t a, int32_t left, int32_t top) {
+  const int32_t fine = fine_, wider = wider_;
   const int32_t xa = m[0][0], xb = m[0][1], ya = m[1][0], yb = m[1][1], bend = bend_, wide = wide_, crook = crook_;
   const bool ring = ring_;
   for (int32_t y = 0; y < 8; y++) {
@@ -223,17 +227,20 @@ template <int32_t BEND, bool TWIST, bool TILT> static __attribute__((noinline)) 
     }
     const bool steep = TILT && mag(at[2][1] - at[2][0]) * 4 > least(at[2][0], at[2][1]);  // the row runs far back, so every LED divides by its own distance. If not the two ends do, and it goes straight between them
     if (TILT && !steep) for (int32_t n = 0; n < 2; n++) r = (1 << 25) / most(at[2][n], 1638), at[0][n] = (at[0][n] * r) >> 11, at[1][n] = (at[1][n] * r) >> 11;
+    const bool deep = TILT && (steep || least(at[2][0], at[2][1]) < 7937);  // part of the row is so far off that it is dim
     const int32_t dx = at[0][1] - at[0][0], dy = at[1][1] - at[1][0], dd = at[2][1] - at[2][0];
+    int32_t sharp = CLOSE ? (((at[2][0] + at[2][1]) >> 1) * wider) >> 16 : (at[2][0] + at[2][1]) >> 5;
     int32_t sx = at[0][0] * 8, sy = at[1][0] * 8, sd = at[2][0] * 8;
     for (int32_t px = left; px < left + 8; px++, sx += dx, sy += dy, sd += dd) {
-      int32_t way = a, X = sx >> 3, Y = sy >> 3, d = 16384, lit = 256;
-      if (TILT) {
-        d = sd >> 3, lit = least(((d - 1638) * 666) >> 14, 256);
+      int32_t way = a, X = sx >> 3, Y = sy >> 3, lit = 256;
+      if (deep) {
+        const int32_t d = sd >> 3;
+        lit = least(((d - 1638) * 666) >> 14, 256);
         if (lit <= 0) {
           PFCanvas::setPixel(px, py, 0, 0, 0);
           continue;
         }
-        if (steep) r = (1 << 25) / d, X = (X * r) >> 11, Y = (Y * r) >> 11;
+        if (steep) r = (1 << 25) / d, X = (X * r) >> 11, Y = (Y * r) >> 11, sharp = CLOSE ? (d * wider) >> 16 : d >> 4;
       }
       if (ring) {
         const int32_t gx = 2 * px - 63, gy = 2 * py - 127, i = far_[(mag(gy) >> 1) * 32 + (mag(gx) >> 1)], f = aside_[i], pu = -((gy * f) >> 8), pv = (gx * f) >> 8;
@@ -253,8 +260,8 @@ template <int32_t BEND, bool TWIST, bool TILT> static __attribute__((noinline)) 
         const int32_t mx = ((X + 4096) & 16383) - 8192;
         Y += (bend * mag(mx)) >> 12, g = wide, way += mx > 0 ? -crook : crook;
       }
-      const int32_t off = (mag((Y & 2047) - 1024) * g) >> 12;  // how far it is to the middle of the nearest line
-      const int32_t on = (clip((((THICK - off) * (d >> 4)) >> 10) + 128, 0, 256) * lit) >> 8;
+      const int32_t off = (mag(((CLOSE ? (Y * fine) >> 12 : Y) & 2047) - 1024) * g) >> 12;  // how far it is to the middle of the nearest line
+      const int32_t on = (clip((((THICK - off) * sharp) >> 10) + 128, 0, 256) * lit) >> 8;
       const uint8_t* ink = ink_[(way >> 7) & 255];
       PFCanvas::setPixel(px, py, (uint8_t)((ink[0] * on) >> 8), (uint8_t)((ink[1] * on) >> 8), (uint8_t)((ink[2] * on) >> 8));
     }
@@ -265,8 +272,10 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   wide_ = 4096 * 4096 / root(4096 * 4096 + bend_ * bend_), crook_ = (bend_ * (8192 + ((2848 * (4096 - bend_)) >> 12))) >> 12;
   typedef void (*Paint)(const int32_t (&)[3][3], int32_t, int32_t, int32_t);
-  static const Paint PAINT[3][2][2] = {{{paint<0, false, false>, paint<0, false, true>}, {paint<0, true, false>, paint<0, true, true>}}, {{paint<1, false, false>, paint<1, false, true>}, {paint<1, true, false>, paint<1, true, true>}}, {{paint<2, false, false>, paint<2, false, true>}, {paint<2, true, false>, paint<2, true, true>}}};
-  const Paint* const how = PAINT[!bend_ ? 0 : round_ ? 1 : 2][tw_ != 0];
+  static const Paint PAINT[2][3][2][2] = {
+    {{{paint<0, false, false, false>, paint<0, false, true, false>}, {paint<0, true, false, false>, paint<0, true, true, false>}}, {{paint<1, false, false, false>, paint<1, false, true, false>}, {paint<1, true, false, false>, paint<1, true, true, false>}}, {{paint<2, false, false, false>, paint<2, false, true, false>}, {paint<2, true, false, false>, paint<2, true, true, false>}}},
+    {{{paint<0, false, false, true>, paint<0, false, true, true>}, {paint<0, true, false, true>, paint<0, true, true, true>}}, {{paint<1, false, false, true>, paint<1, false, true, true>}, {paint<1, true, false, true>, paint<1, true, true, true>}}, {{paint<2, false, false, true>, paint<2, false, true, true>}, {paint<2, true, false, true>, paint<2, true, true, true>}}}};
+  const Paint* const how = PAINT[fine_ < 4096][!bend_ ? 0 : round_ ? 1 : 2][tw_ != 0];
   for (int32_t cj = 0; cj < 16; cj++) for (int32_t ci = 0; ci < 8; ci++) {
     // Where the lines of this piece come from. It is seen turned and tipped back in the sheet it was cut from, and that in the one before. m is across, down and the distance, for half an LED to the right, for half an LED down, and in the middle of the piece
     const int32_t id[4] = {cj >> 3, BASE[1] + (cj >> 2) * 2 + (ci >> 2), BASE[2] + (cj >> 1) * 4 + (ci >> 1), BASE[3] + cj * 8 + ci};

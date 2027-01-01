@@ -12,8 +12,8 @@
 //          edge between the two is gone. The turns go over the panel one after
 //          another. A line has its colour from the way it lies and from nothing
 //          else, as if the light came from one corner. Across it is coral and
-//          upright it is green, and on the way between it goes through cream on the
-//          side of the light and through blue in the shade.
+//          upright it is green, and on the way between it goes through cream
+//          on the side of the light and through blue in the shade.
 //          (A crystal of iron is magnetised most easily along its edges. Each
 //          part of it has chosen one of them, a field turns them part by part,
 //          and under polarised light each way has its own shade. From memory)
@@ -27,7 +27,7 @@
 // @knobs Cut=-1..2, Bend=0..4, Tip=0..1, Twist=0.06..1
 // Buttons: K4 tap sends a wave out from the middle of the panel. From the frame it is pressed it pushes the lines aside, round the middle, and it is past the corners in a second. They go back to where they were and take the colour of the way they lean while it goes by. Tapped again at once it sends a smaller one after it
 //
-// Knob 1: Cut. How small the sheets are cut. At the bottom there are two, each half of the panel. It opens a third of the way up, with one of them whole and the other in pieces. On the way up one sheet after another falls into four, until there are 128 tiles of 8 LEDs and each holds one short piece of line, like a field of compass needles. They are never quite at rest. The places where they turn are broad walls, and the walls roll over the panel
+// Knob 1: Cut. How small the sheets are cut. At the bottom there are two, each half of the panel, seen from so near that the lines are twice as broad. It opens a third of the way up, with one of them whole and the other in pieces. On the way up one sheet after another falls into four, until there are 128 tiles of 8 LEDs and each holds one short piece of line, like a field of compass needles. They are never quite at rest. The places where they turn are broad walls, and the walls roll over the panel
 // Knob 2: Bend. What a line does on its way through a sheet. Down here every sheet is rings round one point, near a corner of it. It opens in the middle, where the lines are straight. Up here they are folded into a zigzag, one leg in the light and one in the shade, like pleated cloth
 // Knob 3: Tip. How far the sheets lean back. Down here they lie flat when they rest. On the way up the lines of each run together at a point beside its middle, and up here its far edge lies over the horizon, so there is black behind a fan of rays that get as broad as they get near
 // Knob 4: Twist. How far the middle of a big sheet is wound round. Down here it is not. On the way up the lines curl into an S and then into a whirl of every colour, and the edge of the sheet stays where it is
@@ -40,7 +40,7 @@ const GLIDE = 136; // the picture goes from one click of a knob to the next. It 
 const SIZES = 4, BASE = [0, 2, 10, 42], PIECES = 170; // sheets of 64 LEDs, of 32, of 16 and of 8, and where each size begins in the lists
 const BEAT = 2341, DRIFT = 78; // in a 1024th of a second, how far it is to the next turn of a sheet, 2^24 to all of it, and how far the way the turns go over the panel comes round, 2^24 to a circle
 const QUICK = [1320, 2000, 1500, 1150]; // the seven seconds from one turn to the next over how long a sheet of each size takes for it, 1024 to one. A sheet of 64 takes its time, and a tile is hardly ever at rest
-const ORDER = [5000, 23000, 28500, 32000, 35500, 39000, 42500, 46000]; // when the sheets of 32 LEDs fall apart
+const ORDER = [0, 22200, 24400, 26600, 28900, 31500, 34500, 37500]; // when the sheets of 32 LEDs fall apart
 const STRAY = [9000, 29000, 8000, 8000]; // how far off its time a piece may be, 65536 to a beat
 const BACK = 11500, FAR = 17000; // how far a piece tips back halfway through a turn, and how far K3 tips it. At 16384 the far edge of a sheet that turns comes to the horizon. K3 takes the middle back with it
 const ASIDE = 12; // how far beside the middle of a sheet of 64 LEDs the point is that its lines run to
@@ -51,7 +51,8 @@ const INK = [[255, 165, 145], [255, 250, 235], [0, 145, 112], [28, 76, 165]]; //
 
 export function setup(params) {
   const s = params.st = {
-    k: new Int32Array(4), to: new Int32Array(4), left: new Int32Array(4), fall: 0, on: 0, part: 0,
+    k: new Int32Array(4), to: new Int32Array(4), left: new Int32Array(4), fall: 0, on: 0, part: 0, fine: 4096, wider: 4096, // fine and wider: how near the lines are seen, and how much broader they are for it, 4096 to one
+   
     seed: Math.floor(Math.random() * 4294967296) >>> 0, clock: 0, way: 0, big: [0, 0], hits: new Int32Array(3).fill(HIT), hard: new Int32Array(3), last: 0, calm: HIT,
     late: new Int32Array(PIECES), half: new Uint8Array(PIECES), need: new Int32Array(PIECES), // when a piece turns, whether it starts a quarter round, and how far up K1 its sheet falls apart
     turn: new Int32Array(PIECES), open: new Int32Array(PIECES), cut: new Int32Array(PIECES), tip: new Int32Array(PIECES), // where it is in its turn, how far it is a piece of its own, and how far back it tips
@@ -76,7 +77,7 @@ export function setup(params) {
     s.need[BASE[1] + n] = ORDER[q];
     for (let i = 0; i < 4; i++) {
       const p = BASE[2] + ((n >> 1) * 2 + (four[i] >> 1)) * 4 + (n & 1) * 2 + (four[i] & 1);
-      s.need[p] = 28000 + q * 2600 + i * 450;
+      s.need[p] = 23500 + q * 2050 + i * 350;
       if (q) s.half[p] = 0;
     }
   }
@@ -134,8 +135,8 @@ export function update(dt, input, params) {
   // every piece rests, turns a quarter, rests and turns back. The turns run over the panel as a front
   const k3 = s.k[2] >> 2, fold = (((k3 * (24576 - (k3 >> 1))) >> 14) * FAR) >> 14;
   for (let i = 0; i < BASE[3]; i++) {
-    const w = clip(((s.fall - s.need[i]) * (i < 2 ? 60 : 64)) >> 6, 0, 16384);
-    s.cut[i] = (((w * (32768 - w)) >> 14) * 3 + soft(w) * 13) >> 4; // the seam opens in the first click and the piece lies down gently
+    const w = clip(((s.fall - s.need[i]) * (s.need[i] ? 40 : 48)) >> 6, 0, 16384);
+    s.cut[i] = (((w * (32768 - w)) >> 14) * 5 + soft(w) * 11) >> 4; // the seam opens in the first click and the piece lies down gently
   }
   for (let i = 0; i < 2; i++) if (!s.cut[i] || (((s.big[i] >> 8) & 65535) * QUICK[0]) >> 10 < 65536) s.big[i] = (s.big[i] + BEAT * t) & 0x1ffffff; // a big sheet that is cut turns no more once it has come to rest
   for (let l = 0; l < SIZES; l++) {
@@ -151,6 +152,8 @@ export function update(dt, input, params) {
     }
   }
   s.fold = fold;
+  const low = clip(21845 - s.fall, 0, 21845) * 3 >> 4; // below where K1 opens the lines are seen from nearer, and at the bottom they are twice as broad and lie twice as far apart
+  s.fine = 4096 - ((low * (20480 - low)) >> 15), s.wider = div(4096 * 4096, s.fine);
   const k2 = s.k[1] - 32768, b = abs(k2) >> 3;
   s.round = k2 < 0, s.bend = (b * ((s.round ? 6144 : 5400) - (b >> 1))) >> 12;
   const k4 = s.k[3] >> 2, tw = (WHIRL * (k4 + ((k4 * (16384 - k4)) >> 14))) >> 14;
@@ -182,7 +185,7 @@ export function update(dt, input, params) {
 }
 
 export function draw(display, params) {
-  const s = params.st, { ink, bend, round, tw, swirl, wc, ws, near, lean, bow } = s;
+  const s = params.st, { ink, bend, round, tw, swirl, wc, ws, near, lean, bow, fine, wider } = s;
   const wide = div(4096 * 4096, root(4096 * 4096 + bend * bend)), crook = (bend * (8192 + ((2848 * (4096 - bend)) >> 12))) >> 12; // a folded line lies on a slope, so it is measured across it. crook is how far it turns at the fold
   const mul = (a, b) => Math.floor((a * b) / 16384);
   for (let cj = 0; cj < 16; cj++) for (let ci = 0; ci < 8; ci++) {
@@ -223,13 +226,13 @@ export function draw(display, params) {
         at[n] = (((xa * u + xb * v) >> 4) + xc) >> 6, at[n + 2] = (((ya * u + yb * v) >> 4) + yc) >> 6, at[n + 4] = ((da * u + db * v) >> 4) + dc;
       }
       const steep = abs(at[5] - at[4]) * 4 > min(at[4], at[5]); // the row runs far back, so every LED divides by its own distance. If not the two ends do, and it goes straight between them
-      let r = 2048;
+      let r = 2048, sharp = (((at[4] + at[5]) >> 1) * wider) >> 16;
       if (!flat && !steep) for (let n = 0; n < 2; n++) r = div(1 << 25, max(at[n + 4], 1638)), at[n] = (at[n] * r) >> 11, at[n + 2] = (at[n + 2] * r) >> 11;
       for (let x = 0; x < 8; x++) {
         const px = ci * 8 + x, d = (at[4] * 8 + (at[5] - at[4]) * x) >> 3, lit = min(((d - 1638) * 666) >> 14, 256);
         if (lit <= 0) { display.setPixel(px, py, 0, 0, 0); continue; }
         let way = a, X = (at[0] * 8 + (at[1] - at[0]) * x) >> 3, Y = (at[2] * 8 + (at[3] - at[2]) * x) >> 3, g = 4096;
-        if (!flat && steep) r = div(1 << 25, d), X = (X * r) >> 11, Y = (Y * r) >> 11;
+        if (!flat && steep) r = div(1 << 25, d), X = (X * r) >> 11, Y = (Y * r) >> 11, sharp = (d * wider) >> 16;
         if (s.ring) {
           const gx = 2 * px - 63, gy = 2 * py - 127, i = s.far[(abs(gy) >> 1) * 32 + (abs(gx) >> 1)], f = s.aside[i], pu = -((gy * f) >> 8), pv = (gx * f) >> 8;
           X += (((xa * pu + xb * pv) >> 10) * r) >> 11, Y += (((ya * pu + yb * pv) >> 10) * r) >> 11, way += s.shade[i];
@@ -246,8 +249,8 @@ export function draw(display, params) {
           const mx = ((X + 4096) & 16383) - 8192;
           Y += (bend * abs(mx)) >> 12, g = wide, way += mx > 0 ? -crook : crook;
         }
-        const off = (abs((Y & 2047) - 1024) * g) >> 12; // how far it is to the middle of the nearest line
-        const on = (clip((((THICK - off) * (d >> 4)) >> 10) + 128, 0, 256) * lit) >> 8, c = (way >> 7) & 255;
+        const off = (abs((((Y * fine) >> 12) & 2047) - 1024) * g) >> 12; // how far it is to the middle of the nearest line
+        const on = (clip((((THICK - off) * sharp) >> 10) + 128, 0, 256) * lit) >> 8, c = (way >> 7) & 255;
         display.setPixel(px, py, (ink[0][c] * on) >> 8, (ink[1][c] * on) >> 8, (ink[2][c] * on) >> 8);
       }
     }
