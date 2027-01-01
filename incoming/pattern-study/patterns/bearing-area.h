@@ -46,7 +46,7 @@ constexpr int32_t ARM = 24, SIDE = 27, ENDS = 56, STIFF = 11, TWIST = 300;  // w
 constexpr int32_t DRAG = 333;  // a bar loses so much of its speed in a 1024th of a second, 2^18 to all of it
 constexpr int32_t CALM = 1434, FLING[2] = {64, 88}, SPIN = 4200000, LEAN = 24000, SOON = 56;  // a tap: how long before the next counts in full, how fast it flings a bar across and down, how fast it turns it, how far the tray tips round, and how long the half of all that takes
 constexpr int32_t DEEP = 1024;  // the pressure of a bar is looked up by how far off it is, 8 to an LED
-constexpr int32_t STAY = 3800, EVERY = 600, RUB = 800, FRESH = 38;  // how long a print stays at the top of K4, 1024 to a second, how long it is from one to the next, how long what a bar leaves behind right after a tap stays, and how strong a mark is when it is new, 64 to all of it
+constexpr int32_t STAY = 2800, EVERY = 256, RUB = 800, FRESH = 56, SLIM = 65536;  // how long a print stays at the top of K4, 1024 to a second, how long it is from one to the next, how long what a bar leaves behind right after a tap stays, how strong a mark is when it is new, 64 to all of it, and how slim K4 makes a bar, 16384 to half
 constexpr int32_t NEAR_[3][2] = {{150, 2111}, {520, 520}, {256, 256}};  // the three grounds of K2 are one stone seen from nearer or farther. How far it is on it from one LED to the next beside it and to the one below, 256 to an LED
 constexpr int32_t ROUGH[3] = {60, 210, 256};  // and how far up and down it goes there, 256 to all the way
 constexpr int32_t PIECES = 48;
@@ -219,7 +219,7 @@ void update(float dt, const InputFrame& input) {
   const int32_t wider = k2 < 8192 ? 2458 + ((k2 * 1638) >> 13) : 4096 + ((k2 - 8192) >> 3), fewer = k2 < 8192 ? 4096 : 4096 - ((k2 - 8192) >> 4);  // on rough ground a bar touches farther out and not everywhere
   const int32_t load = (full * fewer) >> 12;
   const int32_t bent = (k3 * (24576 - (k3 >> 1))) >> 14;
-  const int32_t rest = 16384 - k4, echo = 16384 - ((rest * rest) >> 14);  // and so does K4
+  const int32_t rest = 16384 - k4, echo = ((16384 - ((rest * rest) >> 14)) * (SLIM >> 7)) >> 7;  // and so does K4
   load_ = load, echo_ = echo, stay_ = (STAY * k4) >> 14, gone_ = least(8191, gone_ + t), beat_ += t;
   if (beat_ >= EVERY) beat_ %= EVERY, print_ = true;
   rough_ = k2 < 8192 ? ROUGH[0] + (((ROUGH[1] - ROUGH[0]) * k2) >> 13) : ROUGH[1] + (((ROUGH[2] - ROUGH[1]) * (k2 - 8192)) >> 13);
@@ -239,7 +239,7 @@ void update(float dt, const InputFrame& input) {
       const int32_t want = (j << fine) + ((1 << fine) >> 1) - low;
       e += (want - e - ((((e * bow) >> 12) * e) >> 13)) * 4096 / most(512, 4096 + ((e * bow) >> 12));
       const int32_t p = (bell_[least(512, (mag(e) * per) >> 16)] * load) >> 12;
-      list[j] = (int16_t)most(0, p + (((p - load) * echo) >> 14));  // K4 leaves it its core, half as broad
+      list[j] = (int16_t)most(0, p + (((p - load) * echo) >> 14));  // K4 leaves it only its core
     }
     last_[i] = last;
   }
@@ -252,7 +252,7 @@ void draw() {
   const int16_t *const pa = press_[0], *const pb = press_[1], *const pc = press_[2];
   const int32_t sa = fine_[0], sb = fine_[1], sc = fine_[2], wa = bow_[0], wb = bow_[1], wc = bow_[2], gone = gone_, rub = rub_, stay = stay_ + RUB, fade = FRESH * 65536 / most(stay_, RUB), rough = rough_;  // a mark pales all the time it stays, so the bars stand out from what they left
   const bool all = rub > 0, print = print_ && !all;  // after a tap a bar leaves all of itself behind and not only prints
-  const int32_t less = (load_ * (16384 - echo_)) >> 14, by = 268435456 / (16384 + echo_);
+  const int32_t whole = (SLIM >> 14) + 1, less = (load_ * (SLIM - echo_)) >> 14, by = 268435456 / (16384 + echo_);
   const uint32_t la = last_[0], lb = last_[1], lc = last_[2];
   const uint8_t* ground = ground_;
   uint16_t* mark = mark_;
@@ -271,8 +271,8 @@ void draw() {
       int32_t of = *mark & 1, age = least(32767, (*mark >> 1) + gone);  // what touched it last, and how long ago
       bool fresh = all && n > 32;
       if (fresh) of = on;
-      if (print) {  // a bar prints with its core, as it is at the top of K4, so that K4 finds what was printed before it was turned
-        const int32_t d = most(0, ((q * 2 - less) * by) >> 14) + most(0, ((r * 2 - less) * by) >> 14), e = least(most(0, ((p * 2 - less) * by) >> 14), 4740 - d * 2), up = d + h - 4096, down = e - h;
+      if (print) {  // a bar prints as slim as it is at the top of K4, wherever K4 is, so that K4 finds what was printed before it was turned
+        const int32_t d = most(0, ((q * whole - less) * by) >> 14) + most(0, ((r * whole - less) * by) >> 14), e = least(most(0, ((p * whole - less) * by) >> 14), 4740 - d * 2), up = d + h - 4096, down = e - h;
         if (most(up, down) > 292) fresh = true, of = up > down ? 1 : 0;
       }
       if (fresh) age = RUB - rub;

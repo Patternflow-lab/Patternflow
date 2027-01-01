@@ -28,7 +28,7 @@
 // Knob 1: Load. How hard the bars press. Down here they touch only the highest grains and are three thin cracked lines on bare red. It opens halfway up. On the way to the top they sink in and broaden until white and black share the panel and hardly any red is left
 // Knob 2: Grain. How rough the ground is. Down here it is polished, and the bars are slim with clean edges and the finest of scratches across. It opens halfway up, where the edges are torn like a woodcut. On the way to the top the grains grow into broken stone as long as a finger, and a bar falls apart into loose pieces
 // Knob 3: Bend. How far the bars are bent. Down here they are straight. On the way up they bow and turn, and at the end each is a ring, the black one broader than the panel
-// Knob 4: Stay. How long a bar can still be seen where it was. Down here it is gone at once. Every 0.6 seconds each bar leaves a print, and on the way up the prints stay longer and the bars grow slimmer, until up here they stand in fans behind them, the older the paler. With K3 up they are rings in rings
+// Knob 4: Stay. How long a bar can still be seen where it was. Down here it is gone at once. Four times a second each bar leaves a print, a slim line, and on the way up the prints stay longer and the bars grow as slim, until up here they stand in fans behind them, line by line, the older the paler. With K3 up they are rings drawn out into tubes
 
 const W = 64, H = 128;
 const { max, min, abs } = Math;
@@ -43,7 +43,7 @@ const ARM = 24, SIDE = 27, ENDS = 56, STIFF = 11, TWIST = 300; // where a bar me
 const DRAG = 333; // a bar loses so much of its speed in a 1024th of a second, 2^18 to all of it
 const CALM = 1434, FLING = [64, 88], SPIN = 4200000, LEAN = 24000, SOON = 56; // a tap: how long before the next counts in full, how fast it flings a bar across and down, how fast it turns it, how far the tray tips round, and how long the half of all that takes
 const DEEP = 1024; // the pressure of a bar is looked up by how far off it is, 8 to an LED
-const STAY = 3800, EVERY = 600, RUB = 800, FRESH = 38; // how long a print stays at the top of K4, 1024 to a second, how long it is from one to the next, how long what a bar leaves behind right after a tap stays, and how strong a mark is when it is new, 64 to all of it
+const STAY = 2800, EVERY = 256, RUB = 800, FRESH = 56, SLIM = 65536; // how long a print stays at the top of K4, 1024 to a second, how long it is from one to the next, how long what a bar leaves behind right after a tap stays, how strong a mark is when it is new, 64 to all of it, and how slim K4 makes a bar, 16384 to half
 const NEAR = [[150, 2111], [520, 520], [256, 256]]; // the three grounds of K2 are one stone seen from nearer or farther. How far it is on it from one LED to the next beside it and to the one below, 256 to an LED
 const ROUGH = [60, 210, 256]; // and how far up and down it goes there, 256 to all the way
 const PIECES = 48;
@@ -158,7 +158,7 @@ export function update(dt, input, params) {
   // how hard a bar presses, by how far off it is. K1 presses harder, and then it touches farther out as well
   const k1 = s.k[0] >> 1, k2 = s.k[1] >> 2, k3 = s.k[2] >> 2, k4 = s.k[3] >> 2;
   const low1 = (k1 * (24576 - (k1 >> 1))) >> 14, up1 = k1 - 16384; // K1 does most in its first clicks
-  const rest = 16384 - k4, echo = 16384 - ((rest * rest) >> 14); // and so does K4
+  const rest = 16384 - k4, echo = ((16384 - ((rest * rest) >> 14)) * (SLIM >> 7)) >> 7; // and so does K4
   const full = up1 < 0 ? 2000 + ((2588 * low1) >> 14) : 4588 + ((3686 * up1) >> 14), broad = ((up1 < 0 ? 2200 + ((1896 * low1) >> 14) : 4096 + ((4506 * up1) >> 14)) * (16384 - ((k3 * 2458) >> 14))) >> 14; // 4096 takes every grain, and 4096 is as broad as it opens
   const wider = k2 < 8192 ? 2458 + ((k2 * 1638) >> 13) : 4096 + ((k2 - 8192) >> 3), fewer = k2 < 8192 ? 4096 : 4096 - ((k2 - 8192) >> 4); // on rough ground a bar touches farther out and not everywhere
   const load = (full * fewer) >> 12;
@@ -181,7 +181,7 @@ export function update(dt, input, params) {
       const want = (j << fine) + (1 << fine >> 1) - low;
       d += div((want - d - ((((d * bow) >> 12) * d) >> 13)) * 4096, max(512, 4096 + ((d * bow) >> 12)));
       const p = (s.bell[min(512, (abs(d) * per) >> 16)] * load) >> 12;
-      list[j] = max(0, p + (((p - load) * echo) >> 14)); // K4 leaves it its core, half as broad
+      list[j] = max(0, p + (((p - load) * echo) >> 14)); // K4 leaves it only its core
     }
     s.last[i] = last;
   }
@@ -206,7 +206,7 @@ function lay(s, k2) { // the ground under each LED. Between two of the three it 
 export function draw(display, params) {
   const s = params.st, { press, ground, mark, ink, gone, rub, rough } = s, [pa, pb, pc] = press, [sa, sb, sc] = s.fine, [la, lb, lc] = s.last, [wa, wb, wc] = s.bow;
   const f = new Int32Array(3), g = new Int32Array(3);
-  const all = rub > 0, print = s.print && !all, less = (s.load * (16384 - s.echo)) >> 14, by = div(268435456, 16384 + s.echo); // after a tap a bar leaves all of itself behind and not only prints
+  const all = rub > 0, print = s.print && !all, whole = (SLIM >> 14) + 1, less = (s.load * (SLIM - s.echo)) >> 14, by = div(268435456, 16384 + s.echo); // after a tap a bar leaves all of itself behind and not only prints
   const stay = s.stay + RUB, fade = div(FRESH * 65536, max(s.stay, RUB)); // a mark pales all the time it stays, so the bars stand out from what they left
   s.gone = s.print = 0;
   for (let y = 0, o = 0; y < H; y++) {
@@ -221,8 +221,8 @@ export function draw(display, params) {
       const a = q + r, c = min(p, 4740 - a * 2), w = a + h - 4096, b = c - h, on = w > b ? 1 : 0, n = clip(((on ? w : b) * 7) >> 6, 0, 64); // what touches it now, and how well. Near a white one the black one lets go
       let m = mark[o], of = m & 1, age = min(32767, (m >> 1) + gone), fresh = all && n > 32; // what touched it last, and how long ago
       if (fresh) of = on;
-      if (print) { // a bar prints with its core, as it is at the top of K4, so that K4 finds what was printed before it was turned
-        const d = max(0, ((q * 2 - less) * by) >> 14) + max(0, ((r * 2 - less) * by) >> 14), e = min(max(0, ((p * 2 - less) * by) >> 14), 4740 - d * 2), up = d + h - 4096, down = e - h;
+      if (print) { // a bar prints as slim as it is at the top of K4, wherever K4 is, so that K4 finds what was printed before it was turned
+        const d = max(0, ((q * whole - less) * by) >> 14) + max(0, ((r * whole - less) * by) >> 14), e = min(max(0, ((p * whole - less) * by) >> 14), 4740 - d * 2), up = d + h - 4096, down = e - h;
         if (max(up, down) > 292) fresh = true, of = up > down ? 1 : 0;
       }
       if (fresh) age = RUB - rub;
