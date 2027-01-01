@@ -41,13 +41,13 @@ constexpr int32_t GLIDE = 41;  // the picture goes from one step of a knob to th
 constexpr int32_t F = 5, T = 1024;  // how many waves there are, and how finely a turn of one is written down
 constexpr int32_t WAY[F][2] = {{3664, 1832}, {0, 4096}, {3664, -1832}, {2896, 2896}, {3974, -993}}, LONG[F] = {146, 326, 146, 115, 79};  // which way each of them runs, 4096 to one, and how far it carries a light when they first meet, 16 to an LED
 constexpr int32_t PACE[F] = {1500, 3700, 2400, 5200, 6100}, HOLD = 24000, SPEED = 3000;  // how hard each is drawn back, how hard the strength they share is held, and how fast they go
-constexpr int32_t DEEP[3] = {2600, 12000, 17000};  // how deep the folds are with K1 down, in the middle and up, 4096 where the lights first meet
+constexpr int32_t DEEP[3] = {3000, 12000, 17000};  // how deep the folds are with K1 down, in the middle and up, 4096 where the lights first meet
 constexpr int32_t TURN[2] = {2600, 13000}, FURTHER = 1300;  // how far the push is turned from the way the wave runs with K3 down and up, 65536 to a turn, and how much further it goes up there, 4096 to twice as far
 constexpr int32_t BEND[2] = {8, 6}, DRIFT[2] = {368, 496};  // the whole sheet sways by this much across and down, in LEDs, so no fold is ever straight, and how fast, 1048576 to a turn in a 64th of a second
 constexpr int32_t RING[4] = {24, 72, 16, 1500};  // how hard the ring pushes, how fast it runs and how wide it is, in LEDs, and how long it lasts, 1024 to a second
-constexpr int32_t FILL[5] = {256, 1300, 290, 110, 120};  // how soon an LED is full, 65536 over this to come two thirds of the way, 64 to a light: in all, for jade, for copper and for yellow, and how much has to lie there before the yellow begins
-constexpr int32_t FRONT[3] = {0, 138, 116}, BACK[3] = {255, 142, 0}, HOT[3] = {200, 255, 170};
-constexpr int32_t LAST = 60;  // how long an LED takes to follow, 1024 to a second
+constexpr int32_t FILL[5] = {256, 1300, 330, 110, 120};  // how soon an LED is full, 65536 over this to come two thirds of the way, 64 to a light: in all, for jade, for copper and for yellow, and how much has to lie there before the yellow begins
+constexpr int32_t FRONT[3] = {0, 126, 132}, BACK[3] = {255, 142, 0}, HOT[3] = {200, 255, 170};
+constexpr int32_t LAST = 60, TINT = 130;  // how long an LED takes to follow, and how long its colour does, 1024 to a second
 
 float depthK = 0.0f, foldsK = 2.0f, slideK = 0.0f, fewK = 0.06f;  // where the Lab opens them
 
@@ -58,7 +58,7 @@ struct Sheet {  // what every LED gathers from the even rows and from the odd, i
   uint8_t level[1024];
 };
 static Sheet* keep_ = nullptr;
-static int32_t far_[F][T], col_[W], row_[H];
+static int32_t far_[F][T], col_[W];
 static uint32_t sum_[3][W];
 static int16_t sin_[T], across_[T], down_[T];
 static int32_t p_[F * 2], v_[F * 2], g_[F], sway_[2], ring_[4], k_[4];
@@ -75,6 +75,9 @@ static int32_t sine(int32_t t) {  // 65536 to a turn, 16384 to one
   if (t & 16384) x = 16384 - x;
   const int32_t q = (x * x) >> 14, r = (x * (25733 - ((q * (10538 - ((q * 1189) >> 14))) >> 14))) >> 14;
   return t & 32768 ? -r : r;
+}
+static int32_t soon(int32_t v, int32_t by) {  // 0 to 4096, faster at first by that much, so that the first click of a knob is seen
+  return v + ((((v * (4096 - v)) >> 12) * by) >> 12);
 }
 static int32_t root(int32_t n) {
   int32_t r = 0;
@@ -95,16 +98,16 @@ static void beat() {
 // carry it is one addition and it comes in again at the other side by itself. This writes down for every wave what it adds to a light that stands at each
 // place along it. The lowest bit is set where the wave turns the sheet over, and after all of them it says which side is up.
 static void lay() {
-  const int32_t k2 = k_[1] >> 4, k3 = k_[2] >> 4, half = k_[0] >> 16 ? 1 : 0, deep = half ? DEEP[1] + (((DEEP[2] - DEEP[1]) * ((k_[0] - 65536) >> 4)) >> 12) : DEEP[0] + (((DEEP[1] - DEEP[0]) * (k_[0] >> 4)) >> 12);
+  const int32_t k1 = k_[0] >> 4, k2 = k_[1] >> 4, k3 = soon(k_[2] >> 4, 4096), deep = k1 < 4096 ? DEEP[0] + (((DEEP[1] - DEEP[0]) * soon(k1, 2458)) >> 12) : DEEP[1] + (((DEEP[2] - DEEP[1]) * (k1 - 4096)) >> 12);
   int32_t q[F * 2], all = 0;
   for (int32_t k = 0; k < F; k++) {
-    g_[k] = k ? clip(k2 - (k - 1) * 4096, 0, 4096) : 4096;
+    g_[k] = k ? soon(clip(k2 - (k - 1) * 4096, 0, 4096), 4096) : 4096;
     if (g_[k]) many_ = k + 1;
     for (int32_t i = 2 * k; i < 2 * k + 2; i++) q[i] = (p_[i] + (((v_[i] >> 6) * left_) >> 4)) >> 4, all += (((q[i] * q[i]) >> 12) * g_[k]) >> 12;
   }
   const int32_t sum = root(least(all, 524287) << 12), have = sum > 1900 ? sum : 1900, turn = TURN[0] + (((TURN[1] - TURN[0]) * k3) >> 12), ct = sine(turn + 16384) >> 2, st = sine(turn) >> 2;
   for (int32_t k = 0; k < F; k++) if (g_[k]) {
-    const int32_t far = (((deep * g_[k] / have * LONG[k]) >> 8) * (4096 + ((k3 * FURTHER) >> 12))) >> 12, back = -LONG[k] * 65536;
+    const int32_t far = (((deep * g_[k] / have * LONG[k]) >> 8) * (4096 + ((((k3 * k3) >> 12) * FURTHER) >> 12))) >> 12, back = -LONG[k] * 65536;
     const int32_t a = clip((clip(q[2 * k], -16384, 16384) * far) >> 12, -23000, 23000), b = clip((clip(q[2 * k + 1], -16384, 16384) * far) >> 12, -23000, 23000);
     const int32_t dx = (WAY[k][0] * ct - WAY[k][1] * st) >> 12, dy = (WAY[k][0] * st + WAY[k][1] * ct) >> 12;
     for (int32_t i = 0; i < T / 2; i++) {  // the other half of the turn is the same the other way
@@ -112,14 +115,13 @@ static void lay() {
       far_[k][i] = (int32_t)(((uint32_t)u << 16) + (uint32_t)v) | (d < back ? 1 : 0), far_[k][T / 2 + i] = (int32_t)(((uint32_t)-u << 16) - (uint32_t)v) | (d > -back ? 1 : 0);
     }
   }
-  const int32_t i0 = (sway_[0] + ((DRIFT[0] * left_) >> 4)) >> 10, i1 = (sway_[1] - ((DRIFT[1] * left_) >> 4)) >> 10, few = k_[3] >> 4;
+  const int32_t i0 = (sway_[0] + ((DRIFT[0] * left_) >> 4)) >> 10, i1 = (sway_[1] - ((DRIFT[1] * left_) >> 4)) >> 10, k4 = k_[3] >> 4, rope = soon(least(4096, k4 * 2), 4096), pair = soon(clip(k4 * 2 - 4096, 0, 4096), 4096);
   for (int32_t i = 0; i < T; i++) across_[i] = (int16_t)((sin_[(i + i0) & (T - 1)] * BEND[0]) >> 4), down_[i] = (int16_t)(((sin_[(i + i1) & (T - 1)] * BEND[1]) >> 6) * 2);
-  for (int32_t i = 0; i < W; i++) col_[i] = (int32_t)((uint32_t)(i * 256 + ((((i & 60) * 256 + 384 - i * 256) * few) >> 12)) << 18);
-  for (int32_t j = 0; j < H; j++) row_[j] = (j * 256 + ((((j & 124) * 256 + 384 - j * 256) * few) >> 12)) * 2;
+  for (int32_t i = 0; i < W; i++) col_[i] = (int32_t)((uint32_t)(i * 256 + ((((i & 60) * 256 + 384 - i * 256) * rope + (i & 4 ? -512 : 512) * pair) >> 12)) << 18);
 }
 // Where the light of LED i, j is now.
 static inline __attribute__((always_inline)) uint32_t land(const Sheet& s, int32_t i, int32_t j, int32_t many, int32_t any) {
-  uint32_t at = (uint32_t)col_[i] + (uint32_t)row_[j];
+  uint32_t at = (uint32_t)col_[i] + (uint32_t)j * 512;
   // how far along each wave it stands: one across and one down, one down, one across and one up, one across and two down, two across and one up
   at += (uint32_t)far_[0][(((at >> 16) + at) >> 6) & (T - 1)];
   if (many > 1) at += (uint32_t)far_[1][(at >> 6) & (T - 1)];
@@ -216,7 +218,7 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (keep_) {
     Sheet& s = *keep_;
-    const int32_t on = since_ * 256 / (since_ + LAST);
+    const int32_t on = since_ * 256 / (since_ + LAST), dye = since_ * 256 / (since_ + TINT);
     // One frame carries the lights of every other row and the next one the rest. Each half stays where it was for the frame between.
     for (int32_t half = since_ >> 20 ? 2 : 1; half; half--) {
       uint32_t* const lie = s.lie[turn_];
@@ -240,7 +242,7 @@ void draw() {
       for (int32_t x = 0; x < W; x++) {
         const uint32_t now = a[x] | b[x];
         const int32_t l = lit[x] + (((s.level[least(1023, (int32_t)((a[x] & 1048575) >> 2))] * 128 - lit[x]) * on) >> 8);
-        const int32_t m = gilt[x] + ((((was | now) >> 20 ? 32640 : 0) - gilt[x]) * on >> 8);  // copper wherever some of what lies here or next to it is face down
+        const int32_t m = gilt[x] + ((((was | now) >> 20 ? 32640 : 0) - gilt[x]) * dye >> 8);  // copper wherever some of what lies here or next to it is face down
         lit[x] = (uint16_t)l, gilt[x] = (uint16_t)m, was = now;
         const uint32_t c = s.ink[(m >> 11) * 256 + ((l + 64) >> 7)];
         PFCanvas::setPixel(x, y >> 6, (uint8_t)c, (uint8_t)(c >> 8), (uint8_t)(c >> 16));
