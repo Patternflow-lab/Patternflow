@@ -24,28 +24,28 @@ const div = (a, b) => Math.trunc(a / b);
 const LOW = [-1, 0, 0, 0], SPAN = [65536, 32768, 131072, 131072];
 const GLIDE = 136;
 const BAR = [ // from the top down. How many steps long, how tall a step is, 16 to an LED, how heavy, 16 to one, and which way it leans when it is loose, 64 to an LED for an LED
-  [3, 132, 15, 12], [2, 168, 22, -16], [3, 144, 16, 10], [2, 116, 26, 20], [3, 160, 13, -14], [4, 128, 19, 12], [2, 176, 11, -20],
-  [3, 112, 22, 16], [3, 144, 16, -8], [2, 184, 24, 20], [4, 136, 14, -14], [2, 120, 20, 12], [3, 152, 17, -8],
-  [3, 136, 13, 14], [3, 160, 21, -12],
+  [3, 132, 15, 28], [2, 168, 22, -35], [3, 144, 16, 24], [2, 116, 26, -42], [3, 160, 13, 32], [4, 128, 19, -38], [2, 176, 11, 35],
+  [3, 112, 22, -46], [3, 144, 16, 28], [2, 184, 24, -35], [4, 136, 14, 38], [2, 120, 20, -28], [3, 152, 17, 35],
+  [3, 136, 13, -32], [3, 160, 21, 28],
 ];
 const N = BAR.length, M = BAR.reduce((a, b) => a + b[0], 0), MID = 6; // MID is the one that stays where it is
 const REST = 620; // 4096 to a blow
 const KEEP = 240; // of 256
-const KNOCK = 150000;
+const KNOCK = 120000;
 const HARD = 4096, OPEN = 53; // 
 const WAIT = [4, 6], LONG = [2, 3];
 const LATE = [0, 720, 1800, 2400, 3200]; // 256 to a step
 const FIRST = [0, 0, 0, 5120, 11776]; // 256 to an LED
 const TILT = [-160, 96, 320, 480, 704]; // 1024 to an LED for an LED
-const EDGE = [0, 9, 25, 35, 52, 64], CUT = [0, 420, 700, 880, 1024];
-const SIZE = [560, 860, 1300, 1800, 2400];
-const HOT = [[0, 16, 14, 46], [410, 4, 34, 90], [1400, 0, 92, 190], [2400, 0, 190, 250], [3800, 170, 248, 246], [5200, 255, 255, 255], [6000, 255, 255, 255]];
-const COLD = [[0, 16, 14, 46], [700, 84, 0, 40], [2200, 214, 10, 44], [4000, 255, 60, 60], [6000, 255, 190, 150]];
+const EDGE = [0, 11, 31, 51, 64], CUT = [0, 560, 820, 950, 1024];
+const SIZE = [430, 760, 1300, 2050, 3100];
+const HOT = [[0, 10, 18, 30], [410, 6, 44, 70], [1400, 20, 104, 130], [2400, 96, 196, 196], [3800, 222, 246, 226], [5200, 255, 255, 250], [6000, 255, 255, 255]];
+const COLD = [[0, 10, 18, 30], [700, 80, 14, 8], [2200, 232, 66, 10], [4000, 255, 140, 40], [6000, 255, 220, 160]];
 
 export function setup(params) {
   const s = params.st = {
     k: new Int32Array(4), to: new Int32Array(4), left: new Int32Array(4), on: 0, part: 0, time: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0,
-    now: 0, wait: 2, blow: 0, end: 0, tap: 0, ring: 0, cool: 0, push: 0, jolt: 0, fast: 0,
+    now: 0, wait: 2, blow: 0, end: 0, hard: 4096, hits: new Int32Array(3).fill(9999), much: new Int32Array(3), last: 0, push: 0, jolt: 0, fast: 0,
     r: new Int32Array(HIST * M), l: new Int32Array(HIST * M), gap: new Int32Array(HIST * N), tone: new Uint32Array(1024), at: new Int32Array(W), high: new Int32Array(N), inv: new Int32Array(N), way: new Int32Array(2), late: new Int32Array(W),
   };
   for (let i = 0; i < 1024; i++) s.tone[i] = tone((i - 512) * 16);
@@ -80,9 +80,6 @@ function step(s) {
   const a = (s.now & 31), b = (s.now + 1) & 31, R = a * M, L = a * M, P = b * M, G = a * N, Q = b * N, { r, l, gap } = s;
   if (s.blow > 0) s.blow--;
   else if (--s.wait < 0) s.wait = WAIT[0] + deal(s, WAIT[1]), s.blow = LONG[0] + deal(s, LONG[1]), s.end = (s.end + 2 + deal(s, 4)) % 7;
-  if (s.ring > 0) s.ring--; // a tap goes on for two steps. Another one while it lasts makes it last, and one just after it waits two
-  else s.cool--;
-  if (s.tap && (s.ring || s.cool < 0)) s.ring = 2, s.cool = 2, s.tap = 0;
   for (let k = 0, i = 0; k < N; k++) {
     const e = i + BAR[k][0] - 1;
     for (let j = i; j < e; j++) r[P + j + 1] = r[R + j], l[P + j] = l[L + j + 1];
@@ -90,7 +87,7 @@ function step(s) {
     if (k === N - 1) l[P + e] = REST - r[R + e];
     else {
       const za = BAR[k][2], zb = BAR[k + 1][2], x = r[R + e], y = l[L + e + 1], t = div(2 * (zb * x + za * y), za + zb);
-      const hit = (s.blow && s.end + 3 === k) || (s.ring && k % 3 === 2) ? HARD : 0;
+      const hit = s.blow && s.end + 3 === k ? HARD : 0;
       if (hit || gap[G + k] > 0 || t < -80) gap[Q + k] = clip(gap[G + k] + (((div(16 * (hit - 2 * y), zb) + div(16 * (hit - 2 * x), za)) * OPEN) >> 10), 0, 64 * 44), l[P + e] = hit - x, r[P + e + 1] = hit - y;
       else gap[Q + k] = 0, l[P + e] = t - x, r[P + e + 1] = t - y;
     }
@@ -112,8 +109,10 @@ export function update(dt, input, params) {
     s.k[i] += !s.on || t >= s.left[i] ? d : div(d * t, s.left[i]), s.left[i] -= t;
   }
   s.on = 1;
-  if (input && input.btnPressed && input.btnPressed[2]) s.tap = 1, s.push = 80;
+  if (input && input.btnPressed && input.btnPressed[2]) s.push = 80, s.last = (s.last + 1) % 3, s.hits[s.last] = 0, s.much[s.last] = s.hard, s.hard >>= 2;
   s.time += t * 3;
+  for (let i = 0; i < 3; i++) s.hits[i] = min(9999, s.hits[i] + t);
+  s.hard = min(4096, s.hard + t);
   for (let n = t; n > 0; n -= 16) { // a tap knocks them all apart, and the load brings them back
     const h = min(16, n);
     s.fast = clip(s.fast + (((min(h, s.push) * KNOCK) - (s.jolt * 40 + s.fast * 8) * h) >> 10), -16000, 16000), s.push -= min(h, s.push);
@@ -121,7 +120,7 @@ export function update(dt, input, params) {
     if (s.jolt < 0) s.jolt = s.fast = 0;
   }
   while (s.time >= 1024) s.time -= 1024, step(s);
-  const [k1, k2, k3, k4] = s.k, size = five(SIZE, k2), late = five(LATE, k1), first = five(FIRST, k1);
+  const [k1, k2, k3, k4] = s.k, size = five(SIZE, k2), late = min(7600, div(five(LATE, k1) * 1300, size)), first = five(FIRST, k1);
   for (let k = 0; k < N; k++) s.high[k] = (BAR[k][1] * size) >> 6, s.inv[k] = div(16777216, s.high[k]); // 256 to an LED
   for (let i = 0, n = 0, cut = five(CUT, k3); i < W; i++) {
     if (i >= EDGE[n + 1]) n++;
@@ -134,17 +133,28 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   const s = params.st, { r, l, gap, tone, high, inv, way, late, at } = s, [tilt, loose] = way, now = (s.now - 1) * 256 + (s.time >> 2);
   for (let x = 0; x < W; x++) {
-    const T = now - late[x], n = (T >> 8), u = T & 255, a = (n & 31), b = (n + 1) & 31, X = at[x] - 8192;
-    const A = a * M, B = b * M, G = a * N, Q = b * N, line = new Int32Array(H * 3);
-    const space = (k) => { const g = gap[G + k] + (((gap[Q + k] - gap[G + k]) * u) >> 8); return s.jolt + g * 4 + ((g * loose) >> 9) + (((abs(BAR[k][3] - BAR[k + 1][3]) + 6) * loose) >> 3); };
+    const T = now - late[x], w = T & 255, X = at[x] - 8192, G = ((T >> 8) & 31) * N, Q = (((T >> 8) + 1) & 31) * N, line = new Int32Array(H * 3);
+    const space = (k) => { const g = gap[G + k] + (((gap[Q + k] - gap[G + k]) * w) >> 8); return s.jolt + g * 4 + ((g * loose) >> 8) + ((abs(BAR[k][3] - BAR[k + 1][3]) * loose) >> 4); };
+    const wave = [0, 0, 0, 0, 0, 0, 0, 0, 0]; // how far each tap has run here, how long it is, and how hard
+    let waves = 0;
+    for (let i = 0; i < 3; i++) {
+      const g = s.hits[i] - (late[x] >> 3);
+      if (g > 0 && g < 2000) wave[waves * 3] = g * 20, wave[waves * 3 + 1] = min(g * 20, 4600), wave[waves * 3 + 2] = (s.much[i] * (2000 - g)) >> 11, waves++;
+    }
+    const from = 44 * 256 + ((X * tilt) >> 10);
     let y = 44 * 256 + ((X * tilt) >> 10), i = 0; // the top of the one in the middle
     for (let k = MID - 1; k >= 0; k--) y -= space(k) + high[k] * BAR[k][0];
     for (let k = 0; k < N; k++) {
+      const own = now - late[x] - (k & 1 ? ((late[63 - x] - late[x]) * loose) >> 10 : 0), n = own >> 8, u = own & 255, A = (n & 31) * M, B = ((n + 1) & 31) * M;
       const h = high[k], top = y + ((X * BAR[k][3] * loose) >> 16), bot = top + h * BAR[k][0];
       for (let j = max(0, top >> 8), e = min(H, (bot + 255) >> 8); j < e; j++) {
         const c = min((j + 1) * 256, bot) - max(j * 256, top), z = clip(((j * 256 + 128 - top) * inv[k]) >> 16, 0, BAR[k][0] * 256 - 1), m = i + (z >> 8), f = z & 255;
         const p = ((f - u) * h) >> 8, q = ((256 - f - u) * h) >> 8, r0 = r[A + m], r1 = r[B + m], l0 = l[A + m], l1 = l[B + m];
-        const v = r1 + l1 + (((r0 - r1) * clip(p + 128, 0, 256)) >> 8) + (((l0 - l1) * clip(q + 128, 0, 256)) >> 8);
+        let v = r1 + l1 + (((r0 - r1) * clip(p + 128, 0, 256)) >> 8) + (((l0 - l1) * clip(q + 128, 0, 256)) >> 8);
+        for (let i = 0; i < waves * 3; i += 3) {
+          const d = wave[i] - abs(j * 256 + 128 - from);
+          v += (wave[i + 2] * min(clip(d + 128, 0, 256), clip(wave[i + 1] - d + 128, 0, 256))) >> 8;
+        }
         const o = tone[clip((v >> 4) + 512, 0, 1023)];
         line[j * 3] += (o & 255) * c, line[j * 3 + 1] += ((o >> 8) & 255) * c, line[j * 3 + 2] += ((o >> 16) & 255) * c;
       }
