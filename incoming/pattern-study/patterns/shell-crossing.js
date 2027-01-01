@@ -132,7 +132,8 @@ function lay(s) {
   }
   const i0 = (s.sway[0] + ((DRIFT[0] * s.left) >> 4)) >> 10, i1 = (s.sway[1] - ((DRIFT[1] * s.left) >> 4)) >> 10, k4 = s.k[3] >> 4, rope = soon(min(4096, k4 * 2), 2048), pair = clip((k4 * 3 - 4096) >> 1, 0, 4096), by = (k4 * MOVE[3]) >> 4, side = (k1 * MOVE[0]) >> 3, slip = ((s.k[2] >> 4) * MOVE[1] + k4 * MOVE[2]) >> 4;
   for (let i = 0; i < T; i++) s.across[i] = ((s.sin[(i + i0) & (T - 1)] * BEND[0]) >> 4) + side, s.down[i] = (((s.sin[(i + i1) & (T - 1)] * BEND[1]) >> 6) + slip) * 2;
-  for (let i = 0; i < W; i++) s.col[i] = (i * 256 + by + ((((i & 60) * 256 + 384 - i * 256) * rope + (i & 4 ? -512 : 512) * pair) >> 12)) * 262144 | 0;
+  // The columns of one thread stand an eighth of a row apart, so it stays whole where it is drawn out.
+  for (let i = 0; i < W; i++) s.col[i] = (i * 256 + by + ((((i & 60) * 256 + 384 - i * 256) * rope + (i & 4 ? -512 : 512) * pair) >> 12)) * 262144 + ((((i & 3) * 64 + (i & 4) * 8) * rope) >> 12) * 2 | 0;
 }
 // Writes down how far the rings push a light, for every distance from the middle. The lowest bit is set where it has been pushed past those in front of it.
 function rings(s, t, hit) {

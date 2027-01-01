@@ -118,7 +118,8 @@ static void lay() {
   }
   const int32_t i0 = (sway_[0] + ((DRIFT[0] * left_) >> 4)) >> 10, i1 = (sway_[1] - ((DRIFT[1] * left_) >> 4)) >> 10, k4 = k_[3] >> 4, rope = soon(least(4096, k4 * 2), 2048), pair = clip((k4 * 3 - 4096) >> 1, 0, 4096), by = (k4 * MOVE[3]) >> 4, side = (k1 * MOVE[0]) >> 3, slip = ((k_[2] >> 4) * MOVE[1] + k4 * MOVE[2]) >> 4;
   for (int32_t i = 0; i < T; i++) across_[i] = (int16_t)(((sin_[(i + i0) & (T - 1)] * BEND[0]) >> 4) + side), down_[i] = (int16_t)((((sin_[(i + i1) & (T - 1)] * BEND[1]) >> 6) + slip) * 2);
-  for (int32_t i = 0; i < W; i++) col_[i] = (int32_t)((uint32_t)(i * 256 + by + ((((i & 60) * 256 + 384 - i * 256) * rope + (i & 4 ? -512 : 512) * pair) >> 12)) << 18);
+  // The columns of one thread stand an eighth of a row apart, so it stays whole where it is drawn out.
+  for (int32_t i = 0; i < W; i++) col_[i] = (int32_t)((uint32_t)(i * 256 + by + ((((i & 60) * 256 + 384 - i * 256) * rope + (i & 4 ? -512 : 512) * pair) >> 12)) << 18) + ((((i & 3) * 64 + (i & 4) * 8) * rope) >> 12) * 2;
 }
 // Where the light of LED i, j is now.
 static inline __attribute__((always_inline)) uint32_t land(const Sheet& s, int32_t i, int32_t j, int32_t many, int32_t any) {
