@@ -54,7 +54,7 @@ constexpr int32_t SWAY = 52;  // and how fast that goes on changing
 constexpr int32_t RATE[2] = {15500, 8000};  // how fast the way of each gets longer or shorter, 65536 to a wave and to a second
 constexpr int32_t LINES[5] = {0, 1900, 2900, 4600, 7000};  // how much of a wave there is to an LED with a lean of one, for K3 down, a quarter of the way up and so on
 constexpr int32_t RING = 16;  // and how much more to every LED from the middle, so that no line is quite straight
-constexpr int32_t BOW[5] = {0, 190, 400, 640, 900};  // how far the sheets bow, K4, 65536 to an LED aside for one LED along
+constexpr int32_t BOW[5] = {0, 310, 540, 730, 900};  // how far the sheets bow, K4, 65536 to an LED aside for one LED along
 constexpr int32_t FAR[5] = {1024, 2900, 4900, 6900, 9000};  // how many times broader the threads are, K1, 1024 to one
 constexpr int32_t SHIFT[5] = {0, 1100, 1700, 2000, 2200};  // how far the sheets have gone toward the middle then, 4096 to all the way
 constexpr int32_t SHINE[5] = {4096, 4100, 4200, 4400, 4700};  // and how much more light there is, 4096 to one
@@ -66,9 +66,9 @@ constexpr int32_t PUSH[4] = {110000, 90000, 50000, 60000};  // how much of a wav
 constexpr int32_t LIT = 3000;  // and how far from its middle it is brightest, one way or the other, 4096 to its side
 constexpr int32_t FALL = 1300;  // how much darker it is as far from there as its side is from its middle, 4096 to black
 constexpr int32_t RUSH = 24;  // and no faster than this, 65536 to a wave, 1024 to a second, so that four hands at once do not make them race
-constexpr int32_t FRONTS = 3, RUN = 100, GONE = 120, FRONT = 30, KICK = 900;  // as many taps at once, how many LEDs a front goes in a second and how far before it has left the panel, how broad it is, and how much light it carries, 4096 to what is there
+constexpr int32_t FRONTS = 4, RUN = 90, GONE = 136, FRONT = 46, KICK = 900;  // as many taps at once, how many LEDs a front goes in a second and how far before it has left the panel, how broad it is, and how much light it carries, 4096 to what is there
 constexpr int32_t REACH = 512, SOFT = 256;  // how far in from a side the threads are kept, 64 to one of their breadth, and how far before an LED is too big to show them
-constexpr double BLUR = 3.0;  // the lamp is no point, so they are down to a third this far in
+constexpr double BLUR = 1.5;  // the lamp is no point, so they are down to a third this far in
 constexpr int32_t INK[7][3] = {{0, 0, 0}, {22, 0, 44}, {66, 10, 120}, {60, 84, 200}, {90, 196, 230}, {196, 240, 240}, {244, 252, 255}};  // from no light to all of it
 
 float farK = 0.0f, wideK = 2.0f, linesK = 0.0f, bowK = 0.06f;  // where the Lab opens them

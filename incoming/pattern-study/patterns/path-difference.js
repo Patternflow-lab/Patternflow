@@ -3,7 +3,7 @@
 // Family:  path-difference
 // Idea:    Four sheets of light from one lamp. Two stand, two lie across them,
 //          and each is let through an opening with straight sides. By itself a
-//          sheet is deep violet, with fine threads along its edges. Where two
+//          sheet is deep violet, a little brighter along its edges. Where two
 //          lie over one another the light is not simply more. They have come
 //          different ways, so in one place their waves arrive in step and burn
 //          ice blue, four times as bright as one of them, and a little farther
@@ -53,7 +53,7 @@ const SWAY = 52; // and how fast that goes on changing
 const RATE = [15500, 8000]; // how fast the way of each gets longer or shorter, 65536 to a wave and to a second
 const LINES = [0, 1900, 2900, 4600, 7000]; // how much of a wave there is to an LED with a lean of one, for K3 down, a quarter of the way up and so on
 const RING = 16; // and how much more to every LED from the middle, so that no line is quite straight
-const BOW = [0, 190, 400, 640, 900]; // how far the sheets bow, K4, 65536 to an LED aside for one LED along
+const BOW = [0, 310, 540, 730, 900]; // how far the sheets bow, K4, 65536 to an LED aside for one LED along
 const FAR = [1024, 2900, 4900, 6900, 9000]; // how many times broader the threads are, K1, 1024 to one
 const SHIFT = [0, 1100, 1700, 2000, 2200]; // how far the sheets have gone toward the middle then, 4096 to all the way
 const SHINE = [4096, 4100, 4200, 4400, 4700]; // and how much more light there is, 4096 to one
@@ -65,9 +65,9 @@ const PUSH = [110000, 90000, 50000, 60000]; // how much of a wave each way gets 
 const LIT = 3000; // and how far from its middle it is brightest, one way or the other, 4096 to its side
 const FALL = 1300; // how much darker it is as far from there as its side is from its middle, 4096 to black
 const RUSH = 24; // and no faster than this, 65536 to a wave, 1024 to a second, so that four hands at once do not make them race
-const FRONTS = 3, RUN = 100, GONE = 120, FRONT = 30, KICK = 900; // as many taps at once, how many LEDs a front goes in a second and how far before it has left the panel, how broad it is, and how much light it carries, 4096 to what is there
+const FRONTS = 4, RUN = 90, GONE = 136, FRONT = 46, KICK = 900; // as many taps at once, how many LEDs a front goes in a second and how far before it has left the panel, how broad it is, and how much light it carries, 4096 to what is there
 const REACH = 512, SOFT = 256; // how far in from a side the threads are kept, 64 to one of their breadth, and how far before an LED is too big to show them
-const BLUR = 3; // the lamp is no point, so they are down to a third this far in
+const BLUR = 1.5; // the lamp is no point, so they are down to a third this far in
 const INK = [[0, 0, 0], [22, 0, 44], [66, 10, 120], [60, 84, 200], [90, 196, 230], [196, 240, 240], [244, 252, 255]]; // from no light to all of it
 
 export function setup(params) {
