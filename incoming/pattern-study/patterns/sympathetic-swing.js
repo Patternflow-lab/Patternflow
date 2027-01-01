@@ -24,7 +24,7 @@
 // ===============================
 // @matrix 64x128
 // @knobs Low=-1..1, Long=0..4, Rank=0..1, Bars=0.06..1
-// Buttons: K1 tap strikes the beam. From the frame it is pressed both lamps drop, every shadow shoots out from the foot of its wall, and in nine tenths of a second the beam has sprung back. Where K1 has them low already it throws them up instead, and the shadows jump back to their walls
+// Buttons: K1 tap strikes the beam. From the frame it is pressed both lamps drop, every shadow shoots out from the foot of its wall, and in seven tenths of a second the beam has sprung back. Where K1 has them low already it throws them up instead, and the shadows jump back to their walls
 //
 // Knob 1: Low. How low the lamps hang. At the bottom they are far up, and a shadow is a narrow strip along the foot of its wall on a white floor. It opens in the middle. On the way up they come down to just over the walls and every shadow reaches further, until they run off the panel, lie over one another and turn a third of it black, and the walls in there are lines of light
 // Knob 2: Long. How long the walls are. Down here they are ten pins, each with two thin needles of shadow, and the floor is nearly empty. It opens in the middle. Up here the longest would reach across the panel, and the floor is cut into broad fields of mint, wine and black with little white between them
@@ -39,7 +39,7 @@ const LOW = [-1, 0, 0, 0.06], SPAN = [32768, 16384, 65536, 69719]; // where the 
 const GLIDE = 136; // the picture goes from one click of a knob to the next. It sets off in the frame the knob moves and gets there in this long, 1024 to a second, at one speed all the way, so a hand that goes on turning meets no steps
 const SIZE = [256, 140, 384, 102, 230, 486, 128, 282, 90, 358]; // half of how long a wall is, 256 to an LED before K2
 const SWING = [2880, 2100, 350], REACH = [38, 50]; // how fast the lamps swing across, how fast down, and how fast the swing goes over from one to the other, 2^24 to a turn, in a 1024th of a second. And how far they swing, in LEDs
-const SPRING = 922; // how long the beam gives after a tap, 1024 to a second
+const SPRING = 717; // how long the beam gives after a tap, 1024 to a second
 const HOME = [[17, 36], [47, 92]]; // where each lamp hangs when it hangs still
 const LAMP = 2176, NEAR = 154; // how broad a lamp is, and how soft an edge is at the foot of a wall, 256 to an LED
 const FAR = [737, 3359, 6200], TALL = 461; // how far a shadow reaches from the foot of a wall with K1 down, in the middle and up, for as far as the lamp is, 4096 to one, and how tall a wall is, 1024 to one
@@ -80,8 +80,6 @@ function sine(t) { // 65536 to a turn, 16384 to one
   return t & 32768 ? -r : r;
 }
 
-const soon = (k, n) => k + ((k * (4096 - k)) >> (12 + n)); // faster at the start of its way than at the end
-
 export function update(dt, input, params) {
   const s = params.st, v = (input && input.knobValues) || [];
   s.part += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000) * 16;
@@ -104,20 +102,21 @@ export function update(dt, input, params) {
     s.lamp[0][i] = HOME[0][i] * 256 + ((((ga * sine(p)) >> 14) * r) >> 14);
     s.lamp[1][i] = HOME[1][i] * 256 + ((((gb * sine((p + 16384) & 65535)) >> 14) * r) >> 14);
   }
-  const k1 = s.k[0] - 32768, k2 = s.k[1] >> 4, k3 = soon(s.k[2] >> 4, 1), face = soon(s.k[2] >> 4, 0), k4 = s.k[3] >> 4; // 4096 to all
+  const k1 = s.k[0] - 32768, k2 = s.k[1] >> 4, k3 = s.k[2] >> 4, walk = k3 + ((k3 * (4096 - k3) * 3) >> 14), face = 4096 - (((((4096 - k3) * (4096 - k3)) >> 12) * (4096 - k3)) >> 12), k4 = s.k[3] >> 4; // 4096 to all
   let low = FAR[1] + (((FAR[k1 < 0 ? 1 : 2] - FAR[k1 < 0 ? 0 : 1]) * (k1 >> 3)) >> 12);
   if (input && input.btnPressed && input.btnPressed[0]) s.from = s.give, s.hit = 0, s.up = low > 4800 ? 1 : 0;
   s.hit = min(SPRING, s.hit + t);
-  const x = div(s.hit * 4096, SPRING), r = ((4096 - x) * (4096 - x)) >> 12, y = (x * r) >> 12; // down at once, back slower, and no way left at the end
-  s.give = min(4096, ((s.from * ((r * (4096 + 2 * x)) >> 12)) >> 12) + ((y * 13824) >> 12) + ((x * y) >> 9));
-  low += s.up ? -((((low * 9) >> 4) * s.give) >> 12) : ((min(FAR[2], (low * 27) >> 4) - low) * s.give) >> 12;
+  const x = 4096 - div((s.hit - GLIDE) * 4096, SPRING - GLIDE); // down as fast as a knob goes, and softly back. Tapped again before that it stays down, so quick taps do not flicker
+  s.give = s.hit < GLIDE ? s.from + div((4096 - s.from) * s.hit, GLIDE) : (((x * x) >> 12) * (12288 - 2 * x)) >> 12;
+  low += s.up ? -((((low * 7) >> 4) * s.give) >> 12) : ((min(FAR[2], (low * 27) >> 4) - low) * s.give) >> 12;
+  s.even = 2200 + (((FAR[1] - low) * 45) >> 8); // the lower a lamp the smaller the pool of light under it and the darker the floor further off
   s.z = TALL + div(TALL * 4096, low); // how high the lamps hang, 1024 to one
   s.bar = 256 - min(k4 >> 3, 40) - ((k4 * 158) >> 12), s.cell = 180 + (((4096 - k4) * 306) >> 12); // every wall is cut in the middle at once, and the cuts come closer and closer together
   if (s.bar !== s.was) s.was = s.bar, comb(s);
   const long = 128 + ((k2 * 3686) >> 12) + ((((k2 * k2) >> 12) * 300) >> 12); // 256 to one
   for (let i = 0; i < N; i++) {
     const w = s.wall[i], c = 4096 - face; // a wall turns first, and walks after
-    w.fx = w.x + (((32 * 256 - w.x) * k3) >> 12), w.fy = w.y + (((div((2 * i + 1) * 16384, N) - w.y) * k3) >> 12);
+    w.fx = w.x + (((32 * 256 - w.x) * walk) >> 12), w.fy = w.y + (((div((2 * i + 1) * 16384, N) - w.y) * walk) >> 12);
     const sway = (sine((slow * w.sway + i * 9000) & 65535) * 5000) >> 14, turn = w.turn + ((w.by * face + sway * c) >> 12);
     w.c = sine((turn + 16384) & 65535), w.s = sine(turn & 65535);
     w.l = clip(((w.size + (((520 - w.size) * k3) >> 12)) * long) >> 8, 24, 6200), w.h = (TALL * (w.tall + (((410 - w.tall) * k3) >> 12))) >> 10;
@@ -242,13 +241,13 @@ function pool(s, v) { // how bright a lamp is so far off, 16384 right under it
 }
 
 export function draw(display, params) {
-  const s = params.st, { lamp, lit, ga, gb } = s, [A, B] = lit, [ia, ib] = s.ink;
+  const s = params.st, { lamp, lit, ga, gb, even } = s, pools = 4096 - even, [A, B] = lit, [ia, ib] = s.ink;
   cast(s, A, lamp[0][0], lamp[0][1]), cast(s, B, lamp[1][0], lamp[1][1]), stand(s);
   for (let x = 0; x < W; x++) ga[x] = pool(s, x * 256 + 128 - lamp[0][0]), gb[x] = pool(s, x * 256 + 128 - lamp[1][0]);
   for (let y = 0, i = 0; y < H; y++) {
-    const ya = (pool(s, y * 256 + 128 - lamp[0][1]) * 1896) >> 14, yb = (pool(s, y * 256 + 128 - lamp[1][1]) * 1896) >> 14;
+    const ya = (pool(s, y * 256 + 128 - lamp[0][1]) * pools) >> 14, yb = (pool(s, y * 256 + 128 - lamp[1][1]) * pools) >> 14;
     for (let x = 0; x < W; x++, i++) {
-      const c = ia[(A[i] * (2200 + ((ga[x] * ya) >> 14))) >> 12] + ib[(B[i] * (2200 + ((gb[x] * yb) >> 14))) >> 12];
+      const c = ia[(A[i] * (even + ((ga[x] * ya) >> 14))) >> 12] + ib[(B[i] * (even + ((gb[x] * yb) >> 14))) >> 12];
       display.setPixel(x, y, min(255, c & 1023), min(255, (c >> 10) & 1023), min(255, c >> 20));
     }
   }

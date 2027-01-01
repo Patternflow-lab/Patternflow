@@ -42,7 +42,7 @@ constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, 0.06f}, SPAN[4] = {32768.0f, 16384
 constexpr int32_t GLIDE = 136;  // the picture goes from one click of a knob to the next. It sets off in the frame the knob moves and gets there in this long, 1024 to a second, at one speed all the way, so a hand that goes on turning meets no steps
 constexpr int32_t SIZE[N] = {256, 140, 384, 102, 230, 486, 128, 282, 90, 358};  // half of how long a wall is, 256 to an LED before K2
 constexpr int32_t SWING[3] = {2880, 2100, 350}, REACH[2] = {38, 50};  // how fast the lamps swing across, how fast down, and how fast the swing goes over from one to the other, 2^24 to a turn, in a 1024th of a second. And how far they swing, in LEDs
-constexpr int32_t SPRING = 922;  // how long the beam gives after a tap, 1024 to a second
+constexpr int32_t SPRING = 717;  // how long the beam gives after a tap, 1024 to a second
 constexpr int32_t HOME[2][2] = {{17, 36}, {47, 92}};  // where each lamp hangs when it hangs still
 constexpr int32_t LAMP = 2176, NEAR = 154;  // how broad a lamp is, and how soft an edge is at the foot of a wall, 256 to an LED
 constexpr int32_t FAR_[3] = {737, 3359, 6200}, TALL = 461;  // how far a shadow reaches from the foot of a wall with K1 down, in the middle and up, for as far as the lamp is, 4096 to one, and how tall a wall is, 1024 to one
@@ -64,7 +64,7 @@ static uint8_t comb_[LEVEL][64];  // how much of a wall there is at 64 places fr
 static int32_t was_;
 static int32_t k_[4], to_[4], left_[4], on_, part_;
 static int32_t ph_[4], lamp_[2][2];  // the swing across, the swing down, whose turn it is, and the slow sway of the walls. Where the lamps are
-static int32_t give_, from_, hit_, up_;  // how far a tap has the beam down, 4096 to all the way, from where it was struck, for how long, and whether the lamps go up instead
+static int32_t even_, give_, from_, hit_, up_;  // what a lamp gives however far off, 4096 to all of it. How far a tap has the beam down, 4096 to all the way, from where it was struck, for how long, and whether the lamps go up instead
 static int32_t z_, bar_, cell_;  // how high the lamps hang, how broad a bar is, 256 to a solid wall, and how far it is from one to the next
 static uint32_t seed_;
 
@@ -84,7 +84,6 @@ static int32_t sine(int32_t t) {  // 65536 to a turn, 16384 to one
   const int32_t q = (x * x) >> 14, r = (x * (25733 - ((q * (10538 - ((q * 1189) >> 14))) >> 14))) >> 14;
   return t & 32768 ? -r : r;
 }
-static inline int32_t soon(int32_t k, int32_t n) { return k + ((k * (4096 - k)) >> (12 + n)); }  // faster at the start of its way than at the end
 
 void setup() {
   seed_ = esp_random();
@@ -144,13 +143,14 @@ void update(float dt, const InputFrame& input) {
     lamp_[0][i] = HOME[0][i] * 256 + ((((ga * sine(p)) >> 14) * r) >> 14);
     lamp_[1][i] = HOME[1][i] * 256 + ((((gb * sine(p + 16384)) >> 14) * r) >> 14);
   }
-  const int32_t k1 = k_[0] - 32768, k2 = k_[1] >> 4, k3 = soon(k_[2] >> 4, 1), face = soon(k_[2] >> 4, 0), k4 = k_[3] >> 4;  // 4096 to all
+  const int32_t k1 = k_[0] - 32768, k2 = k_[1] >> 4, k3 = k_[2] >> 4, walk = k3 + ((k3 * (4096 - k3) * 3) >> 14), face = 4096 - (((((4096 - k3) * (4096 - k3)) >> 12) * (4096 - k3)) >> 12), k4 = k_[3] >> 4;  // 4096 to all
   int32_t low = FAR_[1] + (((FAR_[k1 < 0 ? 1 : 2] - FAR_[k1 < 0 ? 0 : 1]) * (k1 >> 3)) >> 12);
   if (input.btnPressed[0]) from_ = give_, hit_ = 0, up_ = low > 4800;
   hit_ = least(SPRING, hit_ + t);
-  const int32_t x = hit_ * 4096 / SPRING, r = ((4096 - x) * (4096 - x)) >> 12, y = (x * r) >> 12;  // down at once, back slower, and no way left at the end
-  give_ = least(4096, ((from_ * ((r * (4096 + 2 * x)) >> 12)) >> 12) + ((y * 13824) >> 12) + ((x * y) >> 9));
-  low += up_ ? -((((low * 9) >> 4) * give_) >> 12) : ((least(FAR_[2], (low * 27) >> 4) - low) * give_) >> 12;
+  const int32_t x = 4096 - (hit_ - GLIDE) * 4096 / (SPRING - GLIDE);  // down as fast as a knob goes, and softly back. Tapped again before that it stays down, so quick taps do not flicker
+  give_ = hit_ < GLIDE ? from_ + (4096 - from_) * hit_ / GLIDE : (((x * x) >> 12) * (12288 - 2 * x)) >> 12;
+  low += up_ ? -((((low * 7) >> 4) * give_) >> 12) : ((least(FAR_[2], (low * 27) >> 4) - low) * give_) >> 12;
+  even_ = 2200 + (((FAR_[1] - low) * 45) >> 8);  // the lower a lamp the smaller the pool of light under it and the darker the floor further off
   z_ = TALL + TALL * 4096 / low;  // 1024 to one
   bar_ = 256 - least(k4 >> 3, 40) - ((k4 * 158) >> 12), cell_ = 180 + (((4096 - k4) * 306) >> 12);  // every wall is cut in the middle at once, and the cuts come closer and closer together
   if (bar_ != was_) was_ = bar_, comb();
@@ -158,7 +158,7 @@ void update(float dt, const InputFrame& input) {
   for (int32_t i = 0; i < N; i++) {
     Wall& w = wall_[i];
     const int32_t c = 4096 - face;  // a wall turns first, and walks after
-    w.fx = w.x + (((32 * 256 - w.x) * k3) >> 12), w.fy = w.y + ((((2 * i + 1) * 16384 / N - w.y) * k3) >> 12);
+    w.fx = w.x + (((32 * 256 - w.x) * walk) >> 12), w.fy = w.y + ((((2 * i + 1) * 16384 / N - w.y) * walk) >> 12);
     const int32_t sway = (sine(slow * w.sway + i * 9000) * 5000) >> 14, turn = w.turn + ((w.by * face + sway * c) >> 12);
     w.c = sine(turn + 16384), w.s = sine(turn);
     w.l = clip(((w.size + (((520 - w.size) * k3) >> 12)) * lengthen) >> 8, 24, 6200), w.h = (TALL * (w.tall + (((410 - w.tall) * k3) >> 12))) >> 10;
@@ -300,10 +300,11 @@ void draw() {
   stand();
   for (int32_t x = 0; x < W; x++) ga_[x] = pool(x * 256 + 128 - lamp_[0][0]), gb_[x] = pool(x * 256 + 128 - lamp_[1][0]);
   const uint8_t *A = lit_[0], *B = lit_[1];
+  const int32_t even = even_, pools = 4096 - even;
   for (int32_t y = 0; y < H; y++) {
-    const int32_t ya = (pool(y * 256 + 128 - lamp_[0][1]) * 1896) >> 14, yb = (pool(y * 256 + 128 - lamp_[1][1]) * 1896) >> 14;
+    const int32_t ya = (pool(y * 256 + 128 - lamp_[0][1]) * pools) >> 14, yb = (pool(y * 256 + 128 - lamp_[1][1]) * pools) >> 14;
     for (int32_t x = 0; x < W; x++, A++, B++) {
-      const uint32_t c = ink_[0][(*A * (2200 + ((ga_[x] * ya) >> 14))) >> 12] + ink_[1][(*B * (2200 + ((gb_[x] * yb) >> 14))) >> 12];
+      const uint32_t c = ink_[0][(*A * (even + ((ga_[x] * ya) >> 14))) >> 12] + ink_[1][(*B * (even + ((gb_[x] * yb) >> 14))) >> 12];
       if (c & 0x10040100u) PFCanvas::setPixel(x, y, (uint8_t)least(255, c & 1023), (uint8_t)least(255, (c >> 10) & 1023), (uint8_t)least(255, c >> 20));
       else PFCanvas::setPixel(x, y, (uint8_t)c, (uint8_t)(c >> 10), (uint8_t)(c >> 20));
     }
