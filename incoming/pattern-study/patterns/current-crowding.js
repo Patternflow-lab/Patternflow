@@ -61,7 +61,7 @@ export function setup(params) {
     x: cuts(), y: cuts(), c: cuts(), q: cuts(), e0: cuts(), e1: cuts(), m: cuts(), a: cuts(), b: cuts(), f: cuts(), foc: cuts(), core: cuts(), glow: cuts(), pa: cuts(), pb: cuts(), full: cuts(), met: cuts(), pn: cuts(), pt: cuts(), e: cuts(), o: cuts(), ka: cuts(), kb: cuts(), ia: cuts(), ib: cuts(), // and in this frame: its place, its ends, its middle, half its length and width, where its light bends round, how much of a cut it is yet, how much light meets it across and along, 1024 to one, and what that does to the plate
     vx: nodes(), vy: nodes(), v: nodes(), sx: rows(), sy: rows(), sv: rows(), // what each cut does to the light at a few rows of the lattice, and all of them together
     trail: new Int32Array((NY + 1) * NX), sharp: rows(), lag: 0, blur: 1024, combing: false, // where the threads were a moment ago, 16 to one, and how sharp they are, 256 to all
-    near: squares(), bent: squares(), split: squares(), over: squares(), deep: squares(), // which cuts end in a square, bow the light in it, run through it, darken it, and cover all of it, a bit for each
+    near: squares(), bent: squares(), split: squares(), over: squares(), deep: squares(), // what the cuts do to each square, a bit for each cut: it ends there or close by, it runs on through, it darkens some of the square or the whole
     px: leds(), py: leds(), pv: leds(), ps: leds(), hole: leds(), wire: leds(), // and the sixteen LEDs of one square
     roots: new Int32Array(226), back: new Int32Array(226), dome: new Int32Array(65), light: new Int32Array(STEPS), comb: new Int32Array(STEPS), thread: new Int32Array(512), lit: -1, combed: -1,
     red: new Uint8Array(1024), green: new Uint8Array(1024), blue: new Uint8Array(1024),

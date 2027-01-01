@@ -63,7 +63,7 @@ static int32_t vx_[ROWS * N * NX], vy_[ROWS * N * NX], v_[ROWS * N * NX];  // wh
 static int32_t sum_[3][ROWS * NX];  // and all of them together
 static int32_t trail_[(NY + 1) * NX], sharp_[ROWS * NX], lag_, blur_;  // where the threads were a moment ago, 16 to one, and how sharp they are, 256 to all
 static bool combing_;
-static uint8_t near_[NY * (NX - 1)], over_[NY * (NX - 1)], bent_[NY * (NX - 1)], split_[NY * (NX - 1)], deep_[NY * (NX - 1)];  // which cuts end in a square, darken it, bow the light in it, run through it, and cover all of it, a bit for each
+static uint8_t near_[NY * (NX - 1)], over_[NY * (NX - 1)], bent_[NY * (NX - 1)], split_[NY * (NX - 1)], deep_[NY * (NX - 1)];  // what the cuts do to each square, a bit for each cut: it ends there or close by, it runs on through, it darkens some of the square or the whole
 static int32_t roots_[226], back_[226];
 static int16_t dome_[65], light_[STEPS], comb_[STEPS], thread_[512];
 static uint8_t red_[1472], green_[1472], blue_[1472];  // from 8 under black to well over the brightest, so that a thread needs no stop at either end
