@@ -52,6 +52,7 @@ constexpr int32_t GLIDE = 136;  // the picture goes from one click of a knob to 
 constexpr uint32_t ROCK = 1233618, SWING = 155345, TURN = 59919, WALK = 73430, CLIMB = 86784;  // what goes by in a 1024th of a second, 2^32 to a round: a ring rocks once in 3.4 seconds, the way it goes round comes back in 27, the lamps go round in 70, and the middles wander in 57 and 48
 constexpr int32_t LATE = 169623, LATER = 21360;  // how late the rim is at the end of K1, 65536 to a round of the rocking and of the swing
 constexpr int32_t RINGS = 1024;  // the rings of the plate, four to an LED
+constexpr int32_t ACROSS = 35, DOWN = 67;
 constexpr int32_t MIDDLE[3][2] = {{9, 22}, {56, 66}, {6, 110}}, ONE[2] = {40, 56};  // where the plate is ground round, and where K4 takes the three
 constexpr int32_t ROCKS = 6554, AWAY = 1311, APART = 3277;  // how far a ring rocks, how far off the lamps stand, and how far each is from the line between them, 16384 to one
 constexpr int32_t LEAN[2] = {16290, 13721};  // the way the scratches lie when K3 has opened them, 16384 to one. It is 1.3 of them long
@@ -64,14 +65,15 @@ static int32_t k_[4], to_[4], left_[4], part_;
 static bool on_;
 static uint32_t seed_, rock_, swing_, turn_, walk_, climb_;
 static int32_t age_[HITS], hard_[HITS], next_, calm_, over_;
-static uint16_t far_[768], lean_[768], share_[768];  // the root of a number from a quarter to one, one over it, and how much is heard of a middle that lies farther off, eight to an LED
-static uint16_t all_[513], log_[513];
-static int32_t pin_[128];
+static uint16_t far_[768], share_[768];  // the root of a number from a quarter to one, and how much is heard of a middle that lies farther off, eight to an LED
+static uint16_t log_[513], tan_[257];    // how much lower the level lies for the shares together, and the angle a slope belongs to
+static uint16_t loose_[257], side_[512];
 static uint32_t thin_[416];
-static uint16_t bright_[416], bell_[512];
-static uint8_t sky_[1536], silver_[1536];
-static int16_t ring_[RINGS * 4];
-static uint16_t wide_[RINGS * 2], glow_[RINGS];
+static uint16_t bright_[416], bell_[256];
+static uint32_t sky_[448], silver_[448];  // red, green and blue in one number, ten bits each
+static uint16_t way_[RINGS * 2], wide_[RINGS * 2], glow_[RINGS];
+static int16_t level_[DOWN * ACROSS];  // how far up the plate a place lies, 64 to an LED, at every other LED and one beyond the edges
+static bool lit_;  // whether a tap is on the panel
 static int32_t mx_[3], my_[3], ox_, oy_, lift_;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -97,6 +99,12 @@ static inline int32_t sine(int32_t t) {  // 65536 to a turn, 16384 to one
   return t & 32768 ? -r : r;
 }
 static inline int32_t cosine(int32_t t) { return sine(t + 16384); }
+static inline int32_t angle(int32_t x, int32_t y) {  // the way something points, 65536 to a turn
+  const int32_t a = x < 0 ? -x : x, b = y < 0 ? -y : y;
+  int32_t t = a > b ? tan_[(b << 8) / a] : b ? 16384 - tan_[(a << 8) / b] : 0;
+  if (x < 0) t = 32768 - t;
+  return y < 0 ? -t : t;
+}
 
 void setup() {
   seed_ = esp_random();
@@ -105,24 +113,31 @@ void setup() {
   for (int32_t i = 0; i < HITS; i++) age_[i] = HIT, hard_[i] = 0;
   rock_ = (uint32_t)deal(65536) << 16, turn_ = (uint32_t)deal(65536) << 16, walk_ = (uint32_t)deal(65536) << 16, climb_ = (uint32_t)deal(65536) << 16;
   swing_ = (uint32_t)(deal(9000) - 4500) << 16, swing_ += (uint32_t)deal(2) << 31;
-  for (int32_t i = 0; i < 768; i++) far_[i] = (uint16_t)root((uint32_t)(513 + 2 * i) * 2097152u), lean_[i] = (uint16_t)(1073741824u / far_[i]);
+  for (int32_t i = 0; i < 768; i++) far_[i] = (uint16_t)root((uint32_t)(513 + 2 * i) * 2097152u);
   uint32_t e = 16777216u;
   for (int32_t i = 0; i < 768; i++) share_[i] = (uint16_t)(e >> 12), e = (uint32_t)(((uint64_t)e * 64857u) >> 16);
   e = 16777216u;
-  for (int32_t i = 0; i < 512; i++) bell_[i] = (uint16_t)(e >> 12), e = (uint32_t)(((uint64_t)e * 64520u) >> 16);
+  for (uint32_t i = 0, by = 16775168u; i < 256; i++) bell_[i] = (uint16_t)(e >> 12), e = (uint32_t)(((uint64_t)e * by) >> 24), by = (uint32_t)(((uint64_t)by * 16773121u) >> 24);
+  bell_[255] = 0;
   uint32_t sum = 0;
-  for (int32_t i = 0; i <= 512; i++) {  // what to divide by the three shares together, and how much lower the level lies for them
-    all_[i] = (uint16_t)(134217728 / (4096 + 16 * i)), log_[i] = (uint16_t)(sum >> 16);
-    sum += 3221225472u / (uint32_t)(4104 + 16 * i);
+  for (int32_t i = 0; i <= 512; i++) log_[i] = (uint16_t)(sum >> 16), sum += 3221225472u / (uint32_t)(4104 + 16 * i);
+  for (int32_t i = 0, a = 0; i <= 256; i++) {
+    while (a < 8192 && sine(a) * 256 < i * cosine(a)) a++;
+    tan_[i] = (uint16_t)a;
   }
-  for (int32_t i = 0; i < 128; i++) pin_[i] = least(131072, 2097152 / ((2 * i + 1) * (2 * i + 1)));
-  for (int32_t i = 0; i < 416; i++) {  // how far the light is spread, 32 steps to a doubling: what to divide by it, and how bright that leaves it
+  for (int32_t i = 0; i < 512; i++) side_[i] = (uint16_t)sine(i * 64 + 32);
+  for (int32_t i = 0; i <= 256; i++) {  // where the scratches cross they lie every way, and the light spreads over them
+    const int32_t n = 16384 - (int32_t)root((uint32_t)i << 20);
+    loose_[i] = (uint16_t)((((n * n) >> 14) * 39322) >> 14);
+  }
+  for (int32_t i = 0; i < 416; i++) {  // how far the light is spread, 32 steps to a doubling: what to multiply by for it, and how bright that leaves it
     const int32_t v = ((65 + 2 * (i & 31)) * (1 << (i >> 5))) / 2;
-    thin_[i] = (uint32_t)least(131071, 16777216 / v), bright_[i] = (uint16_t)(1475 + ((2621 * least(4096, 41607168 / (v + 3932))) >> 12));
+    thin_[i] = 189792256u / root((uint32_t)v << 14), bright_[i] = (uint16_t)(1475 + ((2621 * least(4096, 41607168 / (v + 3932))) >> 12));
   }
-  for (int32_t i = 0; i < 512; i++) for (int32_t c = 0; c < 3; c++) {
-    const int32_t a = i >> 7, f = i & 127;
-    sky_[i * 3 + c] = (uint8_t)(SKY[a][c] + (((SKY[a + 1][c] - SKY[a][c]) * f) >> 7)), silver_[i * 3 + c] = (uint8_t)(SILVER[a][c] + (((SILVER[a + 1][c] - SILVER[a][c]) * f) >> 7));
+  for (int32_t i = 0; i < 448; i++) {
+    const int32_t h = least(i, 255), a = h >> 6, f = (h & 63) * 2;
+    sky_[i] = silver_[i] = 0;
+    for (int32_t c = 0; c < 3; c++) sky_[i] = sky_[i] << 10 | (uint32_t)(SKY[a][c] + (((SKY[a + 1][c] - SKY[a][c]) * f) >> 7)), silver_[i] = silver_[i] << 10 | (uint32_t)(SILVER[a][c] + (((SILVER[a + 1][c] - SILVER[a][c]) * f) >> 7));
   }
 }
 
@@ -164,11 +179,13 @@ void update(float dt, const InputFrame& input) {
   }
   // every ring rocks on its own, the farther out the later. A lamp shines where the scratches lie across the way from the ring to it
   const int32_t late = (k1 * (24576 - (k1 >> 1))) >> 14, lag = ((LATE >> 4) * late) >> 10, lag2 = (LATER * late) >> 14, still = 2048 - ((1229 * k3) >> 14);  // K1 winds the plate about a ring halfway out, which stays as it is
-  const int32_t c = cosine((int32_t)(turn_ >> 16)), d = sine((int32_t)(turn_ >> 16));
+  const int32_t turn = (int32_t)(turn_ >> 16);
   uint32_t e = 16777216u;
-  for (int32_t i = 0; i < RINGS; i++) {
+  lit_ = n > 0;
+  int32_t way[2] = {0, 0}, wide[2] = {0, 0}, glow = 256;
+  for (int32_t i = 0; i <= RINGS; i += 4) {  // one to an LED, and three between it and the last
     const int32_t off = still - (int32_t)(e >> 12), a = (int32_t)(rock_ >> 16) - ((off * lag) >> 12), b = (int32_t)(swing_ >> 16) - ((off * lag2) >> 12);
-    e = (uint32_t)(((uint64_t)e * 65302u) >> 16);
+    e = (uint32_t)(((uint64_t)e * 64605u) >> 16);
     int32_t o = over_ << 15, g = 256;
     for (int32_t j = 0; j < n; j++) {
       const int32_t q = hit[j] - ((i * FRONT) >> 10);
@@ -181,50 +198,73 @@ void update(float dt, const InputFrame& input) {
     }
     const int32_t w = (clip(cosine(b) * 3, -16384, 16384) * cosine(o)) >> 14;
     const int32_t x = AWAY - ((((ROCKS * w) >> 14) * sine(a)) >> 14), y = (ROCKS * cosine(a)) >> 14;
-    glow_[i] = (uint16_t)g;
     for (int32_t l = 0; l < 2; l++) {
-      const int32_t u = (l ? -APART : APART) - y, m = (x * x + u * u) | 1, z = clz(m) >> 1, r = lean_[(((uint32_t)m << (2 * z)) >> 22) - 256];
-      ring_[i * 4 + l * 2] = (int16_t)((((x * c - u * d) >> 14) * r) >> (16 - z)), ring_[i * 4 + l * 2 + 1] = (int16_t)((((x * d + u * c) >> 14) * r) >> (16 - z));
-      wide_[i * 2 + l] = (uint16_t)least(65535, (blunt << 10) / most(1, m >> 14));
+      const int32_t u = (l ? -APART : APART) - y, to = angle(x, u) + turn, far = least(65535, (blunt << 10) / most(1, (x * x + u * u) >> 14)) + 32;
+      if (i) for (int32_t j = 0, by = (int16_t)(to - way[l]); j < 4; j++) way_[(i - 4 + j) * 2 + l] = (uint16_t)(way[l] + ((by * j) >> 2)), wide_[(i - 4 + j) * 2 + l] = (uint16_t)least(65535, wide[l] + (((far - wide[l]) * j) >> 2));
+      way[l] = to, wide[l] = far;
     }
+    if (i) for (int32_t j = 0; j < 4; j++) glow_[i - 4 + j] = (uint16_t)(glow + (((g - glow) * j) >> 2));
+    glow = g;
   }
 }
 
+static void across(int32_t j, int32_t* at, int32_t* to, int32_t* lost) {  // how far up the plate every other LED of a line lies, the way up from there, and how loose the scratches are
+  const int16_t* const r = level_ + (j + 1) * ACROSS + 1;
+  for (int32_t i = 0; i < 33; i++) {
+    const int32_t gx = r[i + 1] - r[i - 1], gy = r[i + ACROSS] - r[i - ACROSS];
+    at[i] = clip(r[i], 0, RINGS * 16 - 1), to[i] = angle(gx, gy), lost[i] = loose_[least(256, (gx * gx + gy * gy) >> 8)];
+  }
+}
+
+template <bool GLOW_> static inline __attribute__((always_inline)) uint32_t lamp(int32_t l, int32_t n, int32_t t, int32_t loose) {  // what one lamp throws back from a ring, by how far its scratches lie from across
+  const int32_t v = loose + wide_[n * 2 + l], h = 26 - clz(v), j = (h << 5) + (v >> h) - 32;
+  const uint32_t b = (side_[((way_[n * 2 + l] - t) >> 6) & 511] * thin_[j]) >> 20;
+  const uint32_t c = b < 255 ? b : 255;
+  return (l ? silver_ : sky_)[GLOW_ ? (((bell_[c] * bright_[j]) >> 12) * glow_[n]) >> 12 : (bell_[c] * bright_[j]) >> 16];
+}
+template <bool GLOW_> static inline __attribute__((always_inline)) void dot(int32_t x, int32_t y, int32_t n, int32_t t, int32_t loose) {
+  uint32_t ink = lamp<GLOW_>(0, n, t, loose) + lamp<GLOW_>(1, n, t, loose);
+  const uint32_t over = ink & 0x10040100u;
+  ink |= over - (over >> 8);
+  PFCanvas::setPixel(x, y, (uint8_t)(ink >> 20), (uint8_t)(ink >> 10), (uint8_t)ink);
+}
+template <bool GLOW_> static void line(int32_t y, const int32_t* at, const int32_t* to, const int32_t* lost) {
+  for (int32_t i = 0; i < 32; i++) {
+    const int32_t n = at[i], t = to[i], loose = lost[i];
+    dot<GLOW_>(i * 2, y, n >> 4, t, loose);
+    dot<GLOW_>(i * 2 + 1, y, (n + at[i + 1]) >> 5, t + ((int16_t)(to[i + 1] - t) >> 1), (loose + lost[i + 1]) >> 1);
+  }
+}
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  for (int32_t y = 0; y < FRAME_H; y++) for (int32_t x = 0; x < FRAME_W; x++) {
-    // how far it is to every middle, and the way there
-    int32_t r[3], vx[3], vy[3], low = 65535;
-    for (int32_t i = 0; i < 3; i++) {
-      const int32_t X = x * 256 - mx_[i], Y = y * 256 - my_[i], q = (X * X + Y * Y) | 1, z = clz(q) >> 1, j = (int32_t)(((uint32_t)q << (2 * z)) >> 22) - 256, v = lean_[j];
-      r[i] = far_[j] >> z, vx[i] = (X * v) >> (16 - z), vy[i] = (Y * v) >> (16 - z);
-      if (r[i] < low) low = r[i];
+  // the three middles run into one another, and the level goes up from all of them
+  for (int32_t j = 0; j < DOWN; j++) {
+    const int32_t y = j * 2 - 2;
+    int32_t up = lift_ + ((ox_ * -34 + oy_ * (y - 64)) >> 6);
+    int32_t yy[3];
+    for (int32_t i = 0; i < 3; i++) yy[i] = (y * 256 - my_[i]) * (y * 256 - my_[i]) | 1;
+    for (int32_t i = 0; i < ACROSS; i++) {
+      int32_t r[3], low = 65535, sum = 0;
+      for (int32_t k = 0; k < 3; k++) {
+        const int32_t X = i * 512 - 512 - mx_[k], q = X * X + yy[k], z = clz(q) >> 1;
+        r[k] = far_[(int32_t)(((uint32_t)q << (2 * z)) >> 22) - 256] >> z;
+        if (r[k] < low) low = r[k];
+      }
+      for (int32_t k = 0; k < 3; k++) {
+        const int32_t d = (r[k] - low) >> 5;
+        if (d < 768) sum += share_[d];
+      }
+      level_[j * ACROSS + i] = (int16_t)((low - log_[(sum - 4096) >> 4] + up + ((ox_ * i) >> 5)) >> 2);
     }
-    // the three run into one another, so the scratches turn from the one to the next
-    int32_t sum = 0, gx = 0, gy = 0;
-    for (int32_t i = 0; i < 3; i++) {
-      const int32_t j = (r[i] - low) >> 5;
-      if (j > 767) continue;
-      const int32_t w = share_[j];
-      sum += w, gx += w * vx[i], gy += w * vy[i];
-    }
-    const int32_t j = (sum - 4096) >> 4, part = all_[j];
-    gx = (((gx >> 12) * part) >> 15) + ox_, gy = (((gy >> 12) * part) >> 15) + oy_;
-    const int32_t q = (gx * gx + gy * gy) | 1, z = clz(q) >> 1, e = (int32_t)(((uint32_t)q << (2 * z)) >> 22) - 256, len = far_[e] >> z, v1 = lean_[e];
-    gx = (gx * v1) >> (16 - z), gy = (gy * v1) >> (16 - z);
-    const int32_t n = clip((low - log_[j] + lift_ + ((ox_ * (x - 32) + oy_ * (y - 64)) >> 6)) >> 6, 0, RINGS - 1);
-    // where they cross, and hard by a middle, they lie every way and the light spreads over them
-    int32_t loose = low < 8192 ? pin_[low >> 6] : 0;
-    if (len < 16384) loose += ((((16384 - len) * (16384 - len)) >> 14) * 39322) >> 14;
-    int32_t R = 0, G = 0, B = 0;
-    for (int32_t l = 0; l < 2; l++) {
-      const int32_t a = (gx * ring_[n * 4 + l * 2 + 1] - gy * ring_[n * 4 + l * 2]) >> 14, v = loose + wide_[n * 2 + l] + 32, o = 26 - clz(v), i = (o << 5) + ((v >> o) & 31);
-      const uint32_t b = ((uint32_t)((a * a) >> 14) * thin_[i]) >> 16;
-      if (b > 511) continue;
-      const uint8_t* const ink = (l ? silver_ : sky_) + least(511, (((bell_[b] * bright_[i]) >> 12) * glow_[n]) >> 11) * 3;
-      R += ink[0], G += ink[1], B += ink[2];
-    }
-    PFCanvas::setPixel(x, y, (uint8_t)least(255, R), (uint8_t)least(255, G), (uint8_t)least(255, B));
+  }
+  int32_t at[2][33], to[2][33], lost[2][33];
+  across(0, at[0], to[0], lost[0]);
+  for (int32_t y = 0; y < FRAME_H; y++) {
+    const int32_t o = (y >> 1) & 1, p = o ^ 1;
+    if (!(y & 1)) across((y >> 1) + 1, at[p], to[p], lost[p]);
+    else for (int32_t i = 0; i < 33; i++) at[o][i] = (at[o][i] + at[p][i]) >> 1, to[o][i] += (int16_t)(to[p][i] - to[o][i]) >> 1, lost[o][i] = (lost[o][i] + lost[p][i]) >> 1;
+    if (lit_) line<true>(y, at[o], to[o], lost[o]);
+    else line<false>(y, at[o], to[o], lost[o]);
   }
   PFCanvas::present();
 }
