@@ -23,9 +23,9 @@
 // ===============================
 // @matrix 64x128
 // @knobs Load=-1..1, Grain=0..4, Bend=0..1, Stay=0.06..1
-// Buttons: K4 tap knocks the tray. From the frame it is pressed every bar is flung the other way, turns as it goes and leaves a broad pale wake that fades within a second, and the tray stays tipped to where they went. Tapped again within 1.4 seconds it does so by as much less
+// Buttons: K4 tap knocks the tray. From the frame it is pressed every bar is flung the other way, turns as it goes and leaves a broad pale wake that is gone in a third of a second, and the tray stays tipped to where they went. Tapped again within 1.4 seconds it does so by as much less
 //
-// Knob 1: Load. How hard the bars press. Down here they touch only the highest grains and are three thin cracked lines on bare red. It opens halfway up. On the way to the top they sink in and broaden until white and black share the panel and hardly any red is left
+// Knob 1: Load. How hard the bars press. Down here they touch only the highest grains and are three thin lines, cracked as chalk is, on bare red. It opens halfway up. On the way to the top they sink in and broaden until white and black share the panel and hardly any red is left
 // Knob 2: Grain. How rough the ground is. Down here it is polished, and the bars are ruled lines with clean edges. It opens halfway up, where they are as broad as a finger and torn like a woodcut. On the way to the top the grains grow into broken stone as long as a finger, and a bar falls apart into loose pieces
 // Knob 3: Bend. How far the bars are bent. Down here they are straight. On the way up they bow and turn, and at the end each is a ring, the black one broader than the panel
 // Knob 4: Stay. How long a bar can still be seen where it was. Down here it is gone at once. Four times a second each bar leaves a print, a slim line, and on the way up the prints stay longer and the bars grow as slim, until up here they stand in fans behind them, line by line, the older the paler. With K3 up they are rings drawn out into tubes
@@ -43,7 +43,7 @@ const ARM = 24, SIDE = 27, ENDS = 56, STIFF = 11, TWIST = 240; // where a bar me
 const DRAG = 333; // a bar loses so much of its speed in a 1024th of a second, 2^18 to all of it
 const CALM = 1434, FLING = [64, 88], SPIN = 3000000, LEAN = 24000, SOON = 70; // a tap: how long before the next counts in full, how fast it flings a bar across and down, how fast it turns it, how far the tray tips round, and how long the half of all that takes
 const DEEP = 1024; // the pressure of a bar is looked up by how far off it is, 8 to an LED
-const STAY = 2200, SOONER = 600, EVERY = 256, RUB = 800, FRESH = 56, SLIM = 49152; // how long a print stays at the top of K4, 1024 to a second, how much of that the first eighth of K4 adds to it, how long it is from one to the next, how long what a bar leaves behind right after a tap stays, how strong a mark is when it is new, 64 to all of it, and how slim K4 makes a bar, 16384 to half
+const STAY = 2200, SOONER = 600, EVERY = 256, RUB = 320, FRESH = 56, SLIM = 49152; // how long a print stays at the top of K4, 1024 to a second, how much of that the first eighth of K4 adds to it, how long it is from one to the next, how long what a bar leaves behind right after a tap stays, how strong a mark is when it is new, 64 to all of it, and how slim K4 makes a bar, 16384 to half
 const NEAR = [[150, 2111], [520, 520], [256, 256]]; // the three grounds of K2 are one stone seen from nearer or farther. How far it is on it from one LED to the next beside it and to the one below, 256 to an LED
 const ROUGH = [60, 210, 256]; // and how far up and down it goes there, 256 to all the way
 const PIECES = 48;
@@ -159,7 +159,7 @@ export function update(dt, input, params) {
   const k1 = s.k[0] >> 1, k2 = s.k[1] >> 2, k3 = s.k[2] >> 2, k4 = s.k[3] >> 2;
   const low1 = (k1 * (24576 - (k1 >> 1))) >> 14, up1 = k1 - 16384; // K1 does most in its first clicks
   const rest = 16384 - k4, echo = ((16384 - ((rest * rest) >> 14)) * (SLIM >> 7)) >> 7; // and so does K4
-  const full = up1 < 0 ? 2000 + ((2588 * low1) >> 14) : 4588 + ((3686 * up1) >> 14), broad = ((up1 < 0 ? 2200 + ((1896 * low1) >> 14) : 4096 + ((4506 * up1) >> 14)) * (16384 - ((k3 * 2458) >> 14))) >> 14; // 4096 takes every grain, and 4096 is as broad as it opens
+  const full = up1 < 0 ? 3000 + ((1588 * low1) >> 14) : 4588 + ((3686 * up1) >> 14), broad = ((up1 < 0 ? 1400 + ((2696 * low1) >> 14) : 4096 + ((4506 * up1) >> 14)) * (16384 - ((k3 * 2458) >> 14))) >> 14; // 4096 takes every grain, and 4096 is as broad as it opens
   const wider = k2 < 8192 ? 1640 + ((k2 * 2456) >> 13) : 4096 + ((k2 - 8192) >> 3), fewer = k2 < 8192 ? 4096 : 4096 - ((k2 - 8192) >> 4); // on rough ground a bar touches farther out and not everywhere
   const load = (full * fewer) >> 12;
   const bent = (k3 * (24576 - (k3 >> 1))) >> 14;

@@ -46,7 +46,7 @@ constexpr int32_t ARM = 24, SIDE = 27, ENDS = 56, STIFF = 11, TWIST = 240;  // w
 constexpr int32_t DRAG = 333;  // a bar loses so much of its speed in a 1024th of a second, 2^18 to all of it
 constexpr int32_t CALM = 1434, FLING[2] = {64, 88}, SPIN = 3000000, LEAN = 24000, SOON = 70;  // a tap: how long before the next counts in full, how fast it flings a bar across and down, how fast it turns it, how far the tray tips round, and how long the half of all that takes
 constexpr int32_t DEEP = 1024;  // the pressure of a bar is looked up by how far off it is, 8 to an LED
-constexpr int32_t STAY = 2200, SOONER = 600, EVERY = 256, RUB = 800, FRESH = 56, SLIM = 49152;  // how long a print stays at the top of K4, 1024 to a second, how much of that the first eighth of K4 adds to it, how long it is from one to the next, how long what a bar leaves behind right after a tap stays, how strong a mark is when it is new, 64 to all of it, and how slim K4 makes a bar, 16384 to half
+constexpr int32_t STAY = 2200, SOONER = 600, EVERY = 256, RUB = 320, FRESH = 56, SLIM = 49152;  // how long a print stays at the top of K4, 1024 to a second, how much of that the first eighth of K4 adds to it, how long it is from one to the next, how long what a bar leaves behind right after a tap stays, how strong a mark is when it is new, 64 to all of it, and how slim K4 makes a bar, 16384 to half
 constexpr int32_t NEAR_[3][2] = {{150, 2111}, {520, 520}, {256, 256}};  // the three grounds of K2 are one stone seen from nearer or farther. How far it is on it from one LED to the next beside it and to the one below, 256 to an LED
 constexpr int32_t ROUGH[3] = {60, 210, 256};  // and how far up and down it goes there, 256 to all the way
 constexpr int32_t PIECES = 48;
@@ -214,8 +214,8 @@ void update(float dt, const InputFrame& input) {
   // how hard a bar presses, by how far off it is. K1 presses harder, and then it touches farther out as well
   const int32_t k1 = k_[0] >> 1, k2 = k_[1] >> 2, k3 = k_[2] >> 2, k4 = k_[3] >> 2;
   const int32_t low1 = (k1 * (24576 - (k1 >> 1))) >> 14, up1 = k1 - 16384;  // K1 does most in its first clicks
-  const int32_t full = up1 < 0 ? 2000 + ((2588 * low1) >> 14) : 4588 + ((3686 * up1) >> 14);  // 4096 takes every grain
-  const int32_t broad = ((up1 < 0 ? 2200 + ((1896 * low1) >> 14) : 4096 + ((4506 * up1) >> 14)) * (16384 - ((k3 * 2458) >> 14))) >> 14;  // 4096 is as broad as it opens
+  const int32_t full = up1 < 0 ? 3000 + ((1588 * low1) >> 14) : 4588 + ((3686 * up1) >> 14);  // 4096 takes every grain
+  const int32_t broad = ((up1 < 0 ? 1400 + ((2696 * low1) >> 14) : 4096 + ((4506 * up1) >> 14)) * (16384 - ((k3 * 2458) >> 14))) >> 14;  // 4096 is as broad as it opens
   const int32_t wider = k2 < 8192 ? 1640 + ((k2 * 2456) >> 13) : 4096 + ((k2 - 8192) >> 3), fewer = k2 < 8192 ? 4096 : 4096 - ((k2 - 8192) >> 4);  // on rough ground a bar touches farther out and not everywhere
   const int32_t load = (full * fewer) >> 12;
   const int32_t bent = (k3 * (24576 - (k3 >> 1))) >> 14;
