@@ -1,0 +1,207 @@
+// ===== Patternflow pattern =====
+// Title:   Unicursal
+// Round:   822
+// @matrix 64x128
+// @knobs Bend=0..1, Near=0..4, Long=-1..1, Thin=0..1
+// Buttons: K2 tap 
+//
+const W = 64, H = 128;
+const NX = 16, NY = 32, NODES = NX * NY, SX = NX * 2, SY = NY * 2, CELLS = SX * SY, ONE = 4096;
+const { max, min } = Math;
+const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
+const mag = (v) => (v < 0 ? -v : v);
+const div = (a, b) => Math.trunc(a / b);
+const LOW = [0, 0, -1, 0], SPAN = [131072, 32768, 65536, 131072];
+const SOFT = 41;
+const HEADS = 10;
+const TIES = 2000, MOST = 90, MIX = 14000;
+const LONG = [10, 40, 105, 260, 1400];
+const NEAR = [2048, 1440, 1000, 700, 455]; // 4096 over how many LEDs a cell is
+const BEND = [0, 2600, 5200, 9000, 17600]; // 2^20 over how far off the middle the rings lie, in LEDs
+const SLACK = 2600;
+const BIG = [4096, 3900, 3600, 3300, 2900];
+const WIDE = [4096, 3300, 2500, 1700, 800];
+const PACE = 88, PULL = 7, SLOW = 26, FAST = 290, LAZY = 460;
+const LEAN = [3850, 1401];
+const KICK = 150, FRONTS = 3, RUN = 110, GONE = 165, RISE = 6, FALL = 34, SHOWS = 620, AGAIN = 420;
+const INK = [[0, 0, 0], [0, 12, 70], [0, 60, 200], [90, 170, 255], [255, 240, 190]];
+
+export function setup(params) {
+  const s = params.st = {
+    k: new Int32Array(4), on: 0, part: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0,
+    up: new Int16Array(NODES), ways: new Uint8Array(NODES), dir: new Uint8Array(CELLS), far: new Uint16Array(CELLS), back: new Uint16Array(CELLS), is: new Uint8Array(CELLS), head: new Int16Array(HEADS),
+    pos: 0, pace: PACE, pull: 0, owed: 0, drift: 0, hits: new Int32Array(FRONTS), at: new Int32Array(FRONTS * 2),
+    ln: new Int32Array(1025), arc: new Int32Array(513), one: new Int32Array(130), ink: new Uint32Array(1024), x: new Int32Array(153), y: new Int32Array(153),
+  };
+  for (let i = 0, v = 0; i <= 1024; i++) s.ln[i] = (v + 128) >> 8, v += div(1073741824 * 2, 2048 + 2 * i + 1);
+  for (let i = 0, v = 0; i <= 512; i++) s.arc[i] = (v + 128) >> 8, v += div(1073741824 * 2048, 1048576 + (2 * i + 1) * (2 * i + 1));
+  for (let i = 0; i < 130; i++) s.one[i] = div(1048576, i * 64 + 32);
+  for (let i = 0; i < 1024; i++) s.ink[i] = tone(i);
+  s.drift = deal(s, 65536) * 1024;
+  for (let a = 0; a < NODES; a++) s.up[a] = a >= NX ? a - NX : a - 1;
+  for (let a = 1; a < NODES; a++) for (let d = 0; d < 4; d++) if (beside(a, d) === s.up[a]) s.ways[a] |= 1 << d, s.ways[s.up[a]] |= 1 << (d ^ 2);
+  for (let i = 0; i < MIX; i++) tie(s, -1);
+  for (let a = 0; a < NODES; a++) lay(s, a);
+  for (let h = 0, k = 0, n = 0; h < HEADS; h++) {
+    for (const to = div(h * CELLS, HEADS) + deal(s, 120); n < to; n++) k = next(k, s.dir[k] >> 2);
+    s.head[h] = k;
+  }
+  walk(s, LONG[2]);
+}
+function deal(s, n) { // chance, from 0 to n - 1
+  let h = Math.imul(s.seed ^ 5, 2654435761);
+  h ^= h >>> 15, h = Math.imul(h, 1274126177), h ^= h >>> 13, s.seed = h >>> 0;
+  return Math.floor((((s.seed >>> 8) & 65535) * n) / 65536);
+}
+function sine(t) { // 65536 to a turn, 16384 to one
+  let x = t & 16383;
+  if (t & 16384) x = 16384 - x;
+  const q = (x * x) >> 14, r = (x * (25733 - ((q * (10538 - ((q * 1189) >> 14))) >> 14))) >> 14;
+  return t & 32768 ? -r : r;
+}
+function five(v, k) { // what a knob says, between five places
+  const i = min(3, k >> 15);
+  return v[i] + (((v[i + 1] - v[i]) * ((k - i * 32768) >> 3)) >> 12);
+}
+function tone(i) {
+  const f = div(i * 3 + ((i * i * 2) >> 10), 5) + 1, j = min(3, f >> 8), g = min(256, f - j * 256);
+  let all = 0;
+  for (let c = 0; c < 3; c++) all |= (INK[j][c] + (((INK[j + 1][c] - INK[j][c]) * g) >> 8)) << (8 * c);
+  return all;
+}
+function beside(a, d) { // the post next to this one. 0 is right, 1 down, 2 left and 3 up
+  return d & 1 ? (a + (d === 1 ? NX : NODES - NX)) & (NODES - 1) : (a & ~(NX - 1)) | ((a + (d ? NX - 1 : 1)) & (NX - 1));
+}
+function next(k, d) { // the cell next to this one
+  return d & 1 ? (k + (d === 1 ? SX : CELLS - SX)) & (CELLS - 1) : (k & ~(SX - 1)) | ((k + (d ? SX - 1 : 1)) & (SX - 1));
+}
+function cell(a, q) { // the four cells round a post, clockwise from the upper left
+  return ((a >> 4) * 2 + (q >> 1)) * SX + (a & 15) * 2 + ((q ^ (q >> 1)) & 1);
+}
+function lay(s, a) { // which way the line comes into the four cells round this post, and which way it goes out. It keeps the post on its right, and follows a rail wherever there is one
+  for (let q = 0; q < 4; q++) {
+    const l = (q + 3) & 3;
+    s.dir[cell(a, q)] = ((s.ways[a] >> ((q + 2) & 3)) & 1 ? q : l) | (((s.ways[a] >> l) & 1 ? l : q) << 2);
+  }
+}
+function tie(s, dark) { // one post lets go of the rail it hangs on and takes another. The rails never close a ring and never leave a post out, so the line round them is always one
+  const a = deal(s, NODES), level = deal(s, 32768) - 16384 < ((sine(((a >> 4) << 11) + (s.drift >> 10)) * 14) >> 4), d = (level ? 0 : 1) | (deal(s, 2) << 1), b = beside(a, d), o = s.up[a];
+  if (o < 0 || (s.ways[a] >> d) & 1) return;
+  if (dark >= 0) for (let q = 0; q < 4; q++) if (s.far[cell(a, q)] < dark || s.far[cell(b, q)] < dark || s.far[cell(o, q)] < dark) return;
+  for (let p = b; p >= 0; p = s.up[p]) if (p === a) return;
+  let e = 0;
+  while (beside(a, e) !== o) e++;
+  s.ways[a] ^= (1 << e) | (1 << d), s.ways[o] ^= 1 << (e ^ 2), s.ways[b] ^= 1 << (d ^ 2), s.up[a] = b;
+  if (dark >= 0) lay(s, a), lay(s, b), lay(s, o);
+}
+function walk(s, long) { // once round the whole line, backward, to say how far every cell is behind a head
+  s.is.fill(0);
+  for (let h = 0; h < HEADS; h++) s.is[s.head[h]] = 1;
+  let n = 0, pull = 0;
+  for (let i = 0, k = s.head[0]; i < CELLS; i++) {
+    const d = s.dir[k], p = next(k, (d & 3) ^ 2);
+    s.far[k] = n;
+    if (n < long && d & 4) pull += d & 8 ? n - long : long - n;
+    n = s.is[p] ? 0 : n + 1;
+    s.back[k] = n, k = p;
+  }
+  s.pull = div(pull * 16, long);
+}
+function log(s, v) { // 4194304 to one
+  const e = 31 - Math.clz32(v), m = (v << (31 - e)) >>> 0, i = (m >>> 21) & 1023, f = (m >>> 9) & 4095;
+  return e * 2907270 + s.ln[i] + (((s.ln[i + 1] - s.ln[i]) * f) >> 12);
+}
+function arc(s, y, x) { // the angle, 4194304 to one. x is never below zero
+  const a = mag(y), turn = a > x, f = div(min(a, x) * 65536 * 8, max(a, x, 1)), i = f >> 10;
+  const v = s.arc[i] + (((s.arc[min(512, i + 1)] - s.arc[i]) * (f & 1023)) >> 10), r = turn ? 6588397 - v : v;
+  return y < 0 ? -r : r;
+}
+
+export function update(dt, input, params) {
+  const s = params.st, v = (input && input.knobValues) || [];
+  s.part += clip(Math.floor(dt * 1000000 + 0.5), 0, 100000) * 16;
+  const t = div(s.part, 15625); // 1024 to a second
+  s.part -= t * 15625;
+  for (let i = 0; i < 4; i++) {
+    const to = clip(Math.floor(((v[i] ?? [0, 2, 0, 0.06][i]) - LOW[i]) * SPAN[i] + 0.5), 0, 131072), d = to - s.k[i];
+    s.k[i] = !s.on || mag(d) < 256 ? to : s.k[i] + div(d * t, t + SOFT);
+  }
+  s.on = 1;
+  const [k1, k2, k3] = s.k, long = five(LONG, k3);
+  let busy = 0;
+  for (let h = 0; h < FRONTS; h++) if (s.hits[h]) (s.hits[h] += t) * RUN > GONE * 1024 ? (s.hits[h] = 0) : (busy = 1);
+  if (input && input.btnPressed && input.btnPressed[1]) {
+    let h = 0, young = 0;
+    for (let i = 0; i < FRONTS; i++) if (s.hits[i] && s.hits[i] < AGAIN) young = 1;
+    while (h < FRONTS - 1 && s.hits[h]) h++;
+    if (!young && !s.hits[h]) {
+      const seed = s.seed;
+      s.hits[h] = 50 + t, s.at[h * 2] = 20 + deal(s, 24), s.at[h * 2 + 1] = 44 + deal(s, 40), s.seed = seed, busy = 1;
+    }
+    s.pace = min(FAST, s.pace + KICK);
+  }
+  s.pace += div((clip(PACE + ((s.pull * PULL) >> 4), SLOW, FAST) - s.pace) * t, t + LAZY);
+  s.pos += s.pace * t;
+  for (; s.pos >= ONE; s.pos -= ONE) for (let h = 0; h < HEADS; h++) s.head[h] = next(s.head[h], s.dir[s.head[h]] >> 2);
+  s.drift = (s.drift + t * 1100) & 0x3ffffff;
+  if (!busy) {
+    s.owed = min(MOST * 1024, s.owed + t * TIES);
+    walk(s, long);
+    for (; s.owed >= 1024; s.owed -= 1024) tie(s, long + 6);
+  }
+  walk(s, long);
+  // where the panel lies over the cells, every eight LEDs
+  const near = (five(NEAR, k2) * five(BIG, k1)) >> 12, bend = five(BEND, k1), a = max(bend, SLACK), mix = min(4096, div(bend * 4096, SLACK)), r = div(268435456, a); // 256 to an LED
+  const home = log(s, (r >> 2) * (r >> 2));
+  for (let j = 0, i = 0; j < 17; j++) for (let l = 0; l < 9; l++, i++) {
+    const x = (l * 8 - 32) * 256 + 128, y = (j * 8 - 64) * 256 + 128;
+    let p = (x * LEAN[0] + y * LEAN[1]) >> 12, q = (y * LEAN[0] - x * LEAN[1]) >> 12;
+    if (mix) {
+      const g = max(1, r + p), m = Math.floor((r * (log(s, (g >> 2) * (g >> 2) + (q >> 2) * (q >> 2)) - home)) / 8388608), n = Math.floor((r * arc(s, q, g)) / 4194304);
+      p += ((m - p) * mix) >> 12, q += ((n - q) * mix) >> 12;
+    }
+    s.x[i] = ((((p * LEAN[0] - q * LEAN[1]) >> 12) * near) >> 8) + 16 * ONE, s.y[i] = ((((p * LEAN[1] + q * LEAN[0]) >> 12) * near) >> 8) + 32 * ONE;
+  }
+}
+
+export function draw(display, params) {
+  const { dir, far, back, one, ink, hits, at } = params.st, s = params.st, ph = s.pos, long = five(LONG, s.k[2]), inv = div(1023 * 256, long), whole = long * ONE;
+  const half = five(WIDE, s.k[3]) >> 1, full = half >= 2048, fronts = [], show = div(1023 * 256, SHOWS), all = SHOWS * ONE;
+  for (let h = 0; h < FRONTS; h++) {
+    if (!hits[h]) continue;
+    const f = (hits[h] * RUN) >> 6, a = max(0, f - RISE * 16), b = max(0, f - FALL * 16), out = (f * f) >> 8, mid = (a * a) >> 8, in_ = (b * b) >> 8;
+    fronts.push([at[h * 2], at[h * 2 + 1], out, mid, in_, div(1048576, out - mid + 1), div(1048576, mid - in_ + 1)]);
+  }
+  for (let y = 0; y < H; y++) {
+    const j = (y >> 3) * 9, f = y & 7;
+    for (let b = 0; b < 8; b++) {
+      const i = j + b, xl = s.x[i] * 8 + (s.x[i + 9] - s.x[i]) * f, xr = s.x[i + 1] * 8 + (s.x[i + 10] - s.x[i + 1]) * f, yl = s.y[i] * 8 + (s.y[i + 9] - s.y[i]) * f, yr = s.y[i + 1] * 8 + (s.y[i + 10] - s.y[i + 1]) * f;
+      let px = xl >> 3, py = yl >> 3;
+      const dx = (xr - xl) >> 6, dy = (yr - yl) >> 6, led = max(1, max(mag(dx), mag(dy))), edge = div(1048576, led), wide = max(half, (led * 5) >> 3);
+      for (let n = 0; n < 8; n++, px += dx, py += dy) {
+        const x = b * 8 + n, k = ((py >> 12) & 63) * SX + ((px >> 12) & 31), u = px & 4095, v = py & 4095, d = dir[k], di = d & 3, go = d >> 2;
+        const p = di & 1 ? (di & 2 ? 4095 - v : v) : di & 2 ? 4095 - u : u;
+        let c = p, side;
+        if (di === go) side = mag((di & 1 ? u : v) - 2048);
+        else {
+          const q = go & 1 ? (go & 2 ? v : 4095 - v) : go & 2 ? u : 4095 - u;
+          c = (p * one[(p + q) >> 6]) >> 8, side = mag(max(p, q) - 2048);
+        }
+        const z = c - ph, l = z >= 0 ? far[k] * ONE + 4095 - z : back[k] * ONE - z;
+        let w = l < whole ? 1023 - (((l >> 4) * inv) >> 16) : 0;
+        for (const [cx, cy, out, mid, in_, up, down] of fronts) {
+          const e = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+          if (e >= out || e <= in_ || l >= all) continue;
+          const g = e > mid ? ((out - e) * up) >> 8 : ((e - in_) * down) >> 8, r = 1023 - (((l >> 4) * show) >> 16);
+          if (r > w) w += ((r - w) * min(4096, g)) >> 12;
+        }
+        let o = ink[w];
+        if (!full && w) {
+          const m = clip((((wide - side) * edge) >> 12) + 128, 0, 256);
+          o = (((o & 255) * m) >> 8) | (((((o >> 8) & 255) * m) >> 8) << 8) | (((((o >> 16) & 255) * m) >> 8) << 16);
+        }
+        display.setPixel(x, y, o & 255, (o >> 8) & 255, (o >> 16) & 255);
+      }
+    }
+  }
+}
