@@ -43,7 +43,7 @@ const ARM = 24, SIDE = 27, ENDS = 56, STIFF = 11, TWIST = 300; // where a bar me
 const DRAG = 333; // a bar loses so much of its speed in a 1024th of a second, 2^18 to all of it
 const CALM = 1434, FLING = [76, 104], SPIN = 4200000, LEAN = 24000, SOON = 56; // a tap: how long before the next counts in full, how fast it flings a bar across and down, how fast it turns it, how far the tray tips round, and how long the half of all that takes
 const DEEP = 1024; // the pressure of a bar is looked up by how far off it is, 8 to an LED
-const STAY = 2400, EVERY = 600, RUB = 800; // how long a mark stays at the top of K4, 1024 to a second, and how much longer one does that is made right after a tap
+const STAY = 4200, EVERY = 600, RUB = 800, FRESH = 52; // how long a mark stays at the top of K4, 1024 to a second, and how much longer one does that is made right after a tap
 const NEAR = [[150, 2111], [520, 520], [256, 256]]; // the three grounds of K2 are one stone seen from nearer or farther. How far it is on it from one LED to the next beside it and to the one below, 256 to an LED
 const ROUGH = [60, 210, 256]; // and how far up and down it goes there, 256 to all the way
 const PIECES = 48;
@@ -158,17 +158,19 @@ export function update(dt, input, params) {
   // how hard a bar presses, by how far off it is. K1 presses harder, and then it touches farther out as well
   const k1 = s.k[0] >> 1, k2 = s.k[1] >> 2, k3 = s.k[2] >> 2, k4 = s.k[3] >> 2;
   const low1 = (k1 * (24576 - (k1 >> 1))) >> 14, up1 = k1 - 16384; // K1 does most in its first clicks
-  const rest = 16384 - k4, echo = 16384 - ((((rest * rest) >> 14) * rest) >> 14); // and so does K4
-  const load = up1 < 0 ? 2000 + ((2588 * low1) >> 14) : 4588 + ((3686 * up1) >> 14), broad = ((up1 < 0 ? 2200 + ((1896 * low1) >> 14) : 4096 + ((4506 * up1) >> 14)) * (16384 - ((k3 * 2458) >> 14))) >> 14; // 4096 takes every grain, and 4096 is as broad as it opens
+  const rest = 16384 - k4, echo = 16384 - ((rest * rest) >> 14); // and so does K4
+  const full = up1 < 0 ? 2000 + ((2588 * low1) >> 14) : 4588 + ((3686 * up1) >> 14), broad = ((up1 < 0 ? 2200 + ((1896 * low1) >> 14) : 4096 + ((4506 * up1) >> 14)) * (16384 - ((k3 * 2458) >> 14))) >> 14; // 4096 takes every grain, and 4096 is as broad as it opens
+  const wider = k2 < 8192 ? 3072 + (k2 >> 3) : 4096 + (((k2 - 8192) * 3) >> 4), fewer = k2 < 8192 ? 4096 : 4096 - (((k2 - 8192) * 13) >> 7); // on rough ground a bar touches farther out and not everywhere
+  const load = (full * fewer) >> 12;
   const bent = (k3 * (24576 - (k3 >> 1))) >> 14;
-  s.load = load, s.echo = echo, s.stay = (STAY * echo) >> 14, s.gone = min(8191, s.gone + t), s.beat += t;
+  s.load = load, s.echo = echo, s.stay = (STAY * k4) >> 14, s.gone = min(8191, s.gone + t), s.beat += t;
   if (s.beat >= EVERY) s.beat %= EVERY, s.print = 1;
   s.rough = k2 < 8192 ? ROUGH[0] + (((ROUGH[1] - ROUGH[0]) * k2) >> 13) : ROUGH[1] + (((ROUGH[2] - ROUGH[1]) * (k2 - 8192)) >> 13);
   for (let i = 0; i < BARS; i++) {
     const a = (s.turn[i] >>> 8) + ((bent * 10923) >> 14), nx = cosine(a), ny = sine(a), bow = div(bent * 4, ROUND[i]), out = (ROUND[i] * bent) >> 6; // bow: how far it bends in an LED, 65536 to one. out: the middle of a ring stays where the middle of the bar was
     s.nx[i] = nx, s.ny[i] = ny, s.bow[i] = bow, s.ox[i] = (s.x[i] >> 8) + ((nx * out) >> 14), s.oy[i] = (s.y[i] >> 8) + ((ny * out) >> 14);
     // An LED knows only the square of how far it is from the middle of a ring, less that of the ring. In the list this is turned into how far it is from the bar
-    const r = (WIDE[i] * broad) >> 4, reach = (r * 5530) >> 12, far = reach + ((((reach * bow) >> 12) * reach) >> 13), ring = bow ? div(16777216, bow) : 1 << 30; // 256 to an LED
+    const r = (((WIDE[i] * broad) >> 4) * wider) >> 12, reach = (r * 5530) >> 12, far = reach + ((((reach * bow) >> 12) * reach) >> 13), ring = bow ? div(16777216, bow) : 1 << 30; // 256 to an LED
     const low = reach < ring ? reach - ((((reach * bow) >> 12) * reach) >> 13) : ring >> 1, all = far + low;
     let fine = 5;
     while (all >> fine >= DEEP - 2) fine++;
@@ -202,9 +204,10 @@ function lay(s, k2) { // the ground under each LED. Between two of the three it 
 }
 
 export function draw(display, params) {
-  const s = params.st, { press, ground, mark, ink, gone, stay, rub, rough } = s, [pa, pb, pc] = press, [sa, sb, sc] = s.fine, [la, lb, lc] = s.last, [wa, wb, wc] = s.bow;
+  const s = params.st, { press, ground, mark, ink, gone, rub, rough } = s, [pa, pb, pc] = press, [sa, sb, sc] = s.fine, [la, lb, lc] = s.last, [wa, wb, wc] = s.bow;
   const f = new Int32Array(3), g = new Int32Array(3);
   const all = rub > 0, print = s.print && !all, less = (s.load * (16384 - s.echo)) >> 14, by = div(268435456, 16384 + s.echo); // after a tap a bar leaves all of itself behind and not only prints
+  const stay = s.stay + RUB, fade = div(FRESH * 65536, max(s.stay, RUB)); // a mark pales all the time it stays, so the bars stand out from what they left
   s.gone = s.print = 0;
   for (let y = 0, o = 0; y < H; y++) {
     for (let i = 0; i < 3; i++) {
@@ -222,10 +225,9 @@ export function draw(display, params) {
         const d = max(0, ((q * 2 - less) * by) >> 14) + max(0, ((r * 2 - less) * by) >> 14), e = min(max(0, ((p * 2 - less) * by) >> 14), 4740 - d * 2), up = d + h - 4096, down = e - h;
         if (max(up, down) > 292) fresh = true, of = up > down ? 1 : 0;
       }
-      const last = 2560 + (((of ? h : 4096 - h) * 3) >> 3); // some grains keep it for half as long again as others, so a mark crumbles away
-      if (fresh) age = RUB - ((rub * last) >> 12);
+      if (fresh) age = RUB - rub;
       mark[o] = age * 2 + of;
-      const keep = clip((RUB + ((stay * last) >> 12) - age) >> 1, 0, 64), t = ink[n >= keep ? on * 65 + n : of * 65 + keep];
+      const keep = clip(((stay - age) * fade) >> 16, 0, 64), t = ink[n >= keep ? on * 65 + n : of * 65 + keep];
       display.setPixel(x, y, t >>> 16, (t >> 8) & 255, t & 255);
       fa += ga, ga += wa, fb += gb, gb += wb, fc += gc, gc += wc;
     }

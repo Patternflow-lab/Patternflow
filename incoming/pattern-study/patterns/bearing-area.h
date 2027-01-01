@@ -46,8 +46,9 @@ constexpr int32_t ARM = 24, SIDE = 27, ENDS = 56, STIFF = 11, TWIST = 300;  // w
 constexpr int32_t DRAG = 333;  // a bar loses so much of its speed in a 1024th of a second, 2^18 to all of it
 constexpr int32_t CALM = 1434, FLING[2] = {76, 104}, SPIN = 4200000, LEAN = 24000, SOON = 56;  // a tap: how long before the next counts in full, how fast it flings a bar across and down, how fast it turns it, how far the tray tips round, and how long the half of all that takes
 constexpr int32_t DEEP = 1024;  // the pressure of a bar is looked up by how far off it is, 8 to an LED
-constexpr int32_t STAY = 1600, RUB = 800;  // how long a mark stays at the top of K4, 1024 to a second, and how much longer one does that is made right after a tap
-constexpr int32_t NEAR_[3][2] = {{150, 2111}, {520, 520}, {230, 230}};  // the three grounds of K2 are one stone seen from nearer or farther. How far it is on it from one LED to the next beside it and to the one below, 256 to an LED
+constexpr int32_t STAY = 4200, EVERY = 600, RUB = 800, FRESH = 52;  // how long a print stays at the top of K4, 1024 to a second, how long it is from one to the next, how long what a bar leaves behind right after a tap stays, and how strong a mark is when it is new, 64 to all of it
+constexpr int32_t NEAR_[3][2] = {{150, 2111}, {520, 520}, {256, 256}};  // the three grounds of K2 are one stone seen from nearer or farther. How far it is on it from one LED to the next beside it and to the one below, 256 to an LED
+constexpr int32_t ROUGH[3] = {60, 210, 256};  // and how far up and down it goes there, 256 to all the way
 constexpr int32_t PIECES = 48;
 constexpr int32_t GROUND[3] = {240, 86, 40}, MARK[2][3] = {{14, 0, 12}, {255, 244, 222}};  // the bare ground, and what the bar below and those above leave on it
 constexpr int32_t PLACE[3][2] = {{-8, -24}, {10, 30}, {0, 8}}, LIE[3] = {1335000, 6140000, 3204000};  // where the bars are when it is switched on and how they lie, each give or take
@@ -63,7 +64,8 @@ static int32_t last_[BARS], from_[BARS], fine_[BARS], nx_[BARS], ny_[BARS], bow_
 static uint8_t* stone_ = nullptr;
 static uint16_t* mark_ = nullptr;  // what touched an LED last, and how long ago
 static uint8_t ground_[W * H];
-static int32_t seen_, gone_, stay_, rub_;
+static int32_t seen_, gone_, stay_, rub_, beat_, rough_, load_, echo_;
+static bool print_;
 static uint8_t ink_[130][3];
 static int32_t px_[PIECES], py_[PIECES], of_, du_, dv_;
 
@@ -143,7 +145,7 @@ void setup() {
   seed_ = esp_random();
   if (!stone_) stone_ = (uint8_t*)PFMem::alloc(W * H);
   if (!mark_) mark_ = (uint16_t*)PFMem::alloc(W * H * 2);
-  on_ = part_ = lean_ = gone_ = stay_ = rub_ = 0, calm_ = CALM, seen_ = -1;
+  on_ = part_ = lean_ = gone_ = stay_ = rub_ = beat_ = rough_ = load_ = echo_ = 0, print_ = false, calm_ = CALM, seen_ = -1;
   for (int32_t i = 0; i < 4; i++) k_[i] = to_[i] = left_[i] = 0;
   sway_ = (uint32_t)deal(65536) << 16, lilt_ = (uint32_t)deal(65536) << 16;
   for (int32_t i = 0; i < BARS; i++) {
@@ -212,15 +214,20 @@ void update(float dt, const InputFrame& input) {
   // how hard a bar presses, by how far off it is. K1 presses harder, and then it touches farther out as well
   const int32_t k1 = k_[0] >> 1, k2 = k_[1] >> 2, k3 = k_[2] >> 2, k4 = k_[3] >> 2;
   const int32_t low1 = (k1 * (24576 - (k1 >> 1))) >> 14, up1 = k1 - 16384;  // K1 does most in its first clicks
-  const int32_t load = up1 < 0 ? 1229 + ((3359 * low1) >> 14) : 4588 + ((3686 * up1) >> 14);  // 4096 takes every grain
-  const int32_t broad = ((up1 < 0 ? 2867 + ((1229 * low1) >> 14) : 4096 + ((4506 * up1) >> 14)) * (16384 - ((k3 * 2458) >> 14))) >> 14;  // 4096 is as broad as it opens
+  const int32_t full = up1 < 0 ? 2000 + ((2588 * low1) >> 14) : 4588 + ((3686 * up1) >> 14);  // 4096 takes every grain
+  const int32_t broad = ((up1 < 0 ? 2200 + ((1896 * low1) >> 14) : 4096 + ((4506 * up1) >> 14)) * (16384 - ((k3 * 2458) >> 14))) >> 14;  // 4096 is as broad as it opens
+  const int32_t wider = k2 < 8192 ? 3072 + (k2 >> 3) : 4096 + (((k2 - 8192) * 3) >> 4), fewer = k2 < 8192 ? 4096 : 4096 - (((k2 - 8192) * 13) >> 7);  // on rough ground a bar touches farther out and not everywhere
+  const int32_t load = (full * fewer) >> 12;
   const int32_t bent = (k3 * (24576 - (k3 >> 1))) >> 14;
-  stay_ = (((STAY * k4) >> 14) * least(4096, (load * load) >> 12)) >> 12, gone_ = least(8191, gone_ + t);
+  const int32_t rest = 16384 - k4, echo = 16384 - ((rest * rest) >> 14);  // and so does K4
+  load_ = load, echo_ = echo, stay_ = (STAY * k4) >> 14, gone_ = least(8191, gone_ + t), beat_ += t;
+  if (beat_ >= EVERY) beat_ %= EVERY, print_ = true;
+  rough_ = k2 < 8192 ? ROUGH[0] + (((ROUGH[1] - ROUGH[0]) * k2) >> 13) : ROUGH[1] + (((ROUGH[2] - ROUGH[1]) * (k2 - 8192)) >> 13);
   for (int32_t i = 0; i < BARS; i++) {
     const int32_t a = (turn_[i] >> 8) + ((bent * 10923) >> 14), nx = cosine(a), ny = sine(a), bow = bent * 4 / ROUND_[i], out = (ROUND_[i] * bent) >> 6;  // bow: how far it bends in an LED, 65536 to one. out: the middle of a ring stays where the middle of the bar was
     nx_[i] = nx, ny_[i] = ny, bow_[i] = bow, ox_[i] = (x_[i] >> 8) + ((nx * out) >> 14), oy_[i] = (y_[i] >> 8) + ((ny * out) >> 14);
     // An LED knows only the square of how far it is from the middle of a ring, less that of the ring. In the list this is turned into how far it is from the bar
-    const int32_t r = (WIDE[i] * broad) >> 4, reach = (r * 5530) >> 12, far = reach + ((((reach * bow) >> 12) * reach) >> 13), ring = bow ? 16777216 / bow : 1 << 30;  // 256 to an LED
+    const int32_t r = (((WIDE[i] * broad) >> 4) * wider) >> 12, reach = (r * 5530) >> 12, far = reach + ((((reach * bow) >> 12) * reach) >> 13), ring = bow ? 16777216 / bow : 1 << 30;  // 256 to an LED
     const int32_t low = reach < ring ? reach - ((((reach * bow) >> 12) * reach) >> 13) : ring >> 1, all = far + low;
     int32_t fine = 5;
     while (all >> fine >= DEEP - 2) fine++;
@@ -231,7 +238,8 @@ void update(float dt, const InputFrame& input) {
     for (int32_t j = 0; j <= last; j++) {
       const int32_t want = (j << fine) + ((1 << fine) >> 1) - low;
       e += (want - e - ((((e * bow) >> 12) * e) >> 13)) * 4096 / most(512, 4096 + ((e * bow) >> 12));
-      list[j] = (int16_t)((bell_[least(512, (mag(e) * per) >> 16)] * load) >> 12);
+      const int32_t p = (bell_[least(512, (mag(e) * per) >> 16)] * load) >> 12;
+      list[j] = (int16_t)most(0, p + (((p - load) * echo) >> 14));  // K4 leaves it its core, half as broad
     }
     last_[i] = last;
   }
@@ -242,11 +250,13 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!stone_ || !mark_) return;
   const int16_t *const pa = press_[0], *const pb = press_[1], *const pc = press_[2];
-  const int32_t sa = fine_[0], sb = fine_[1], sc = fine_[2], wa = bow_[0], wb = bow_[1], wc = bow_[2], gone = gone_, stay = stay_, rub = rub_;
+  const int32_t sa = fine_[0], sb = fine_[1], sc = fine_[2], wa = bow_[0], wb = bow_[1], wc = bow_[2], gone = gone_, rub = rub_, stay = stay_ + RUB, fade = FRESH * 65536 / most(stay_, RUB), rough = rough_;  // a mark pales all the time it stays, so the bars stand out from what they left
+  const bool all = rub > 0, print = print_ && !all;  // after a tap a bar leaves all of itself behind and not only prints
+  const int32_t less = (load_ * (16384 - echo_)) >> 14, by = 268435456 / (16384 + echo_);
   const uint32_t la = last_[0], lb = last_[1], lc = last_[2];
   const uint8_t* ground = ground_;
   uint16_t* mark = mark_;
-  gone_ = 0;
+  gone_ = 0, print_ = false;
   for (int32_t y = 0; y < H; y++) {
     int32_t f[3], g[3];
     for (int32_t i = 0; i < 3; i++) {
@@ -256,14 +266,18 @@ void draw() {
     int32_t fa = f[0], fb = f[1], fc = f[2], ga = g[0], gb = g[1], gc = g[2];
     for (int32_t x = 0; x < W; x++, ground++, mark++) {
       const uint32_t i = fa >> sa, j = fb >> sb, k = fc >> sc;  // short of the list is past its end as well
-      const int32_t h = *ground * 16 + 8, a = (j <= lb ? pb[j] : 0) + (k <= lc ? pc[k] : 0), c = least(i <= la ? pa[i] : 0, 4740 - a * 2);  // near a white one the black one lets go
-      const int32_t w = a + h - 4096, b = c - h, on = w > b ? 1 : 0, n = clip(((on ? w : b) * 7) >> 6, 0, 64);  // what touches it now, and how well
-      int32_t of = *mark & 1, age = (*mark >> 1) + gone;  // what touched it last, and how long ago
-      const int32_t last = 2560 + (((of ? h : 4096 - h) * 3) >> 3);  // some grains keep it for half as long again as others, so a mark crumbles away
-      if (n >= 32) of = on, age = RUB - ((rub * last) >> 12);
-      else if (age > 32767) age = 32767;
+      const int32_t h = 2048 + (((*ground * 2 - 255) * rough) >> 5), p = i <= la ? pa[i] : 0, q = j <= lb ? pb[j] : 0, r = k <= lc ? pc[k] : 0;
+      const int32_t a = q + r, c = least(p, 4740 - a * 2), w = a + h - 4096, b = c - h, on = w > b ? 1 : 0, n = clip(((on ? w : b) * 7) >> 6, 0, 64);  // what touches it now, and how well. Near a white one the black one lets go
+      int32_t of = *mark & 1, age = least(32767, (*mark >> 1) + gone);  // what touched it last, and how long ago
+      bool fresh = all && n > 32;
+      if (fresh) of = on;
+      if (print) {  // a bar prints with its core, as it is at the top of K4, so that K4 finds what was printed before it was turned
+        const int32_t d = most(0, ((q * 2 - less) * by) >> 14) + most(0, ((r * 2 - less) * by) >> 14), e = least(most(0, ((p * 2 - less) * by) >> 14), 4740 - d * 2), up = d + h - 4096, down = e - h;
+        if (most(up, down) > 292) fresh = true, of = up > down ? 1 : 0;
+      }
+      if (fresh) age = RUB - rub;
       *mark = (uint16_t)(age * 2 + of);
-      const int32_t keep = clip((RUB + ((stay * last) >> 12) - age) >> 1, 0, 64);
+      const int32_t keep = clip(((stay - age) * fade) >> 16, 0, 64);
       const uint8_t* const t = ink_[n >= keep ? on * 65 + n : of * 65 + keep];
       PFCanvas::setPixel(x, y, t[0], t[1], t[2]);
       fa += ga, ga += wa, fb += gb, gb += wb, fc += gc, gc += wc;
