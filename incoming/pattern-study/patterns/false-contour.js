@@ -26,7 +26,7 @@
 // @knobs Lag=-1..1, Slices=0..2, Spill=0..1, Rows=0.06..1
 // Buttons: K2 tap pushes the slices apart, each a step further than the one before, and they slide home within a few seconds. More taps push them further
 //
-// Knob 1: Lag. How far the slices have come apart. Down here they are all on time and lie alike, and the light is smooth, with no seam. From the first click each is later than the one before and bends less. From the middle on they are pushed apart as well, and up there a broad white river runs along the S
+// Knob 1: Lag. How far the slices have come apart. Down here they are all on time and lie alike, and the light is smooth, with no seam. From the first click each is later than the one before and bends less. From the middle on they are pushed apart as well, and up there the dark side goes black and the slices lie along the S like the banks of a broad white river
 // Knob 2: Slices. How finely the light is sliced. Down here every slice is cut in half at the same place, so the panel is black and white with a few edges between. On the way up a black and a white piece grow from that place, then from every new one, each half as wide
 // Knob 3: Spill. How far the light runs over, past black as well as past white. Down here black and white lie in two far corners. From the first click the light is turned up about a place not far from black, so all of it moves, and what is past white falls back to black while what is past black comes back as white, so up there a second black and a second white close in from those corners
 // Knob 4: Rows. Which way the light lies. Down here it lies in an S from the lower left to the upper right. On the way up it turns as a whole while the S straightens, until the dark is at the bottom and the rows bend the other way
@@ -43,11 +43,11 @@ const PULL = 1250, SPRING = 5, FORCE = 800, STIR = 131; // the weight: how hard 
 const LEAN = 8600, WAVER = 4600, SLOW = 2900; // which way the light hangs, how far that goes to either side, 65536 to a turn, and how slowly
 const SLIDE = 900; // how far the light goes up and down as the weight bounces, 4096 to all of it
 const PX = 30, PY = 58, LONG = 124; // the point it turns about, and how many LEDs there are from black to white
-const LAG = 9200, FAN = 1200, APART = -260; // how late a slice is for the one before, 256 to a beat, how much less it bends with K1 in the middle, 4096 to all, and how far it is pushed from it with K1 up, 4096 to all from black to white
+const LAG = 9200, FAN = 1300, APART = -480; // how late a slice is for the one before, 256 to a beat, how much less it bends with K1 in the middle, 4096 to all, and how far it is pushed from it with K1 up, 4096 to all from black to white
 const TWIST = [13000, -20000], ROLL = 27; // how far a row 64 LEDs from that point is turned, with K4 down and with it up, 65536 to a turn, and how late the last row is for the first, 32 to as much of a beat as that, 256 to one
 const WHOLE = -11000; // how far the light turns as a whole with K4 up, 65536 to a turn
 const SHOVE = 250, RISE = 600, FALL = 2200; // how far taps push each part from the one before, 4096 to all from black to white, and how long it takes to and how soon that goes, 1024 to a second
-const SPILL = 3000, BRIM = 240, FALLS = [220, 110]; // how far K3 turns the light up, 4096 to as much again, how many steps past its ends it stays white or black with K3 down, and within how many it is back at the other after that, at first and with K3 up
+const SPILL = 2600, BRIM = 240, FALLS = [220, 110]; // how far K3 turns the light up, 4096 to as much again, how many steps past its ends it stays white or black with K3 down, and within how many it is back at the other after that, at first and with K3 up
 const INK = [[4, 0, 3], [50, 12, 32], [110, 46, 72], [132, 178, 206], [186, 216, 234], [252, 254, 255]]; // what a fifth more of the light each time looks like
 
 export function setup(params) {
@@ -134,7 +134,7 @@ export function update(dt, input, params) {
   s.far -= div(s.far * t + (s.far ? FALL : 0), t + FALL);
   s.held = min(s.far, s.held + div(4096 * t, RISE));
   const k1 = (s.k[0] - 65536) >> 4, k2 = s.k[1] >> 5, k3 = s.k[2] >> 4, k = s.k[3] >> 4, k4 = k + ((((k * (4096 - k)) >> 12) * (2048 - k)) >> 12), sq = (k2 * k2) >> 12, up = 4096 - k3, fan = min(4096, k1 + 4096), less = max(0, 4096 - k3 * 8); // 4096 to all
-  s.lag = (k1 < 0 ? LAG - ((LAG * ((k1 * (((k1 * 1638) >> 12) - 2458)) >> 12)) >> 12) : LAG), s.shove = (SHOVE * s.held + APART * max(0, k1)) >> 12, s.fan = (FAN * fan) >> 12, s.whole = (WHOLE * k4) >> 12;
+  s.lag = (LAG * ((fan * (2867 + ((fan * 1229) >> 12))) >> 12)) >> 12, s.shove = (SHOVE * s.held + APART * max(0, k1)) >> 12, s.fan = (FAN * ((fan * fan) >> 12)) >> 12, s.whole = (WHOLE * k4) >> 12;
   s.twist = TWIST[0] + (((TWIST[1] - TWIST[0]) * k4) >> 12), s.roll = (mag(s.twist) * ROLL) >> 5;
   s.over = 4096 + ((SPILL * ((k3 * (5734 - ((k3 * 1638) >> 12))) >> 12)) >> 12), s.brim = (((less * less) >> 12) * BRIM) >> 12, s.falls = FALLS[1] + ((((up * up) >> 12) * (FALLS[0] - FALLS[1])) >> 12);
   const is = k3 * 8192 + k2;
@@ -154,7 +154,7 @@ export function draw(display, params) { // every part where the light was when i
       const z = now - b * s.lag - ((s.roll * y) >> 7), i = (z >> 8) & (BEATS - 1), j = (i + 1) & (BEATS - 1), g = z & 255;
       const u = hc[i] + (((hc[j] - hc[i]) * g) >> 8), v = hs[i] + (((hs[j] - hs[i]) * g) >> 8), o = ho[i] + (((ho[j] - ho[i]) * g) >> 8) + b * s.shove;
       const step = (((u * ca - v * sa) >> 14) * by) >> 12, down = (((v * ca + u * sa) >> 14) * by) >> 12, at = (b * 3 + 1) * STEPS;
-      let f = STEPS * 300 + over * 53 + ((o * over) >> 4) + down * (y - PY) - step * PX;
+      let f = STEPS * 100 + over * 103 + ((o * over) >> 4) + down * (y - PY) - step * PX;
       for (let x = 0; x < W; x++, f += step) row[x] += wide[at + clip(f >> 10, -STEPS, 2 * STEPS - 1)];
     }
     for (let x = 0; x < W; x++) { const v = ink[row[x]]; display.setPixel(x, y, v & 255, (v >> 8) & 255, v >> 16); }

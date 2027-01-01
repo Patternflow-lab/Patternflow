@@ -41,11 +41,11 @@ constexpr int32_t PULL = 1250, SPRING = 5, FORCE = 800, STIR = 131;  // the weig
 constexpr int32_t LEAN = 8600, WAVER = 4600, SLOW = 2900;  // which way the light hangs, how far that goes to either side, 65536 to a turn, and how slowly
 constexpr int32_t SLIDE = 900;  // how far the light goes up and down as the weight bounces, 4096 to all of it
 constexpr int32_t PX = 30, PY = 58, LONG = 124;  // the point it turns about, and how many LEDs there are from black to white
-constexpr int32_t LAG = 9200, FAN = 1200, APART = -260;  // how late a slice is for the one before, 256 to a beat, how much less it bends with K1 in the middle, 4096 to all, and how far it is pushed from it with K1 up, 4096 to all from black to white
+constexpr int32_t LAG = 9200, FAN = 1300, APART = -480;  // how late a slice is for the one before, 256 to a beat, how much less it bends with K1 in the middle, 4096 to all, and how far it is pushed from it with K1 up, 4096 to all from black to white
 constexpr int32_t TWIST[2] = {13000, -20000}, ROLL = 27;  // how far a row 64 LEDs from that point is turned, with K4 down and with it up, 65536 to a turn, and how late the last row is for the first, 32 to as much of a beat as that, 256 to one
 constexpr int32_t WHOLE = -11000;  // how far the light turns as a whole with K4 up, 65536 to a turn
 constexpr int32_t SHOVE = 250, RISE = 600, FALL = 2200;  // how far taps push each part from the one before, 4096 to all from black to white, and how long it takes to and how soon that goes, 1024 to a second
-constexpr int32_t SPILL = 3000, BRIM = 240, FALLS[2] = {220, 110};  // how far K3 turns the light up, 4096 to as much again, how many steps past its ends it stays white or black with K3 down, and within how many it is back at the other after that, at first and with K3 up
+constexpr int32_t SPILL = 2600, BRIM = 240, FALLS[2] = {220, 110};  // how far K3 turns the light up, 4096 to as much again, how many steps past its ends it stays white or black with K3 down, and within how many it is back at the other after that, at first and with K3 up
 constexpr uint8_t INK[6][3] = {{4, 0, 3}, {50, 12, 32}, {110, 46, 72}, {132, 178, 206}, {186, 216, 234}, {252, 254, 255}};  // what a fifth more of the light each time looks like
 
 float lagK = 0.0f, slicesK = 2.0f, spillK = 0.0f, rowsK = 0.06f;  // where the Lab opens them
@@ -146,7 +146,7 @@ void update(float dt, const InputFrame& input) {
   held_ = least(far_, held_ + 4096 * t / RISE);
   const int32_t k1 = (k_[0] - 65536) >> 4, k2 = k_[1] >> 5, k3 = k_[2] >> 4, k = k_[3] >> 4, k4 = k + ((((k * (4096 - k)) >> 12) * (2048 - k)) >> 12);  // 4096 to all
   const int32_t sq = (k2 * k2) >> 12, up = 4096 - k3, fan = least(4096, k1 + 4096), less = most(0, 4096 - k3 * 8);
-  lag_ = k1 < 0 ? LAG - ((LAG * ((k1 * (((k1 * 1638) >> 12) - 2458)) >> 12)) >> 12) : LAG, shove_ = (SHOVE * held_ + APART * most(0, k1)) >> 12, fan_ = (FAN * fan) >> 12, whole_ = (WHOLE * k4) >> 12;
+  lag_ = (LAG * ((fan * (2867 + ((fan * 1229) >> 12))) >> 12)) >> 12, shove_ = (SHOVE * held_ + APART * most(0, k1)) >> 12, fan_ = (FAN * ((fan * fan) >> 12)) >> 12, whole_ = (WHOLE * k4) >> 12;
   twist_ = TWIST[0] + (((TWIST[1] - TWIST[0]) * k4) >> 12), roll_ = (mag(twist_) * ROLL) >> 5;
   over_ = 4096 + ((SPILL * ((k3 * (5734 - ((k3 * 1638) >> 12))) >> 12)) >> 12), brim_ = (((less * less) >> 12) * BRIM) >> 12, falls_ = FALLS[1] + ((((up * up) >> 12) * (FALLS[0] - FALLS[1])) >> 12);
   const int32_t is = k3 * 8192 + k2;
@@ -169,7 +169,7 @@ void draw() {  // every part where the light was when its turn came
       const int32_t u = hc_[i] + (((hc_[j] - hc_[i]) * g) >> 8), v = hs_[i] + (((hs_[j] - hs_[i]) * g) >> 8), o = ho_[i] + (((ho_[j] - ho_[i]) * g) >> 8) + b * shove_;
       const int32_t step = (((u * ca - v * sa) >> 14) * by) >> 12, down = (((v * ca + u * sa) >> 14) * by) >> 12;
       const uint8_t* const t = wide_ + (b * 3 + 1) * STEPS;
-      int32_t f = STEPS * 300 + over * 53 + ((o * over) >> 4) + down * (y - PY) - step * PX;
+      int32_t f = STEPS * 100 + over * 103 + ((o * over) >> 4) + down * (y - PY) - step * PX;
       for (int32_t x = 0; x < W; x++, f += step) row_[x] = (uint8_t)(row_[x] + t[clip(f >> 10, -STEPS, 2 * STEPS - 1)]);
     }
     for (int32_t x = 0; x < W; x++) {
