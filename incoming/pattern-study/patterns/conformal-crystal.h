@@ -1,0 +1,338 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Pattern: Conformal Crystal
+// Author:  patternflow-lab
+// Lineage: original, pattern round 826, sheet 828. Points that keep away from
+//          one another settle in a tilted tray, and their rows bend into
+//          arches. From memory
+// Twin:    incoming/pattern-study/patterns/conformal-crystal.js (the JavaScript is the source of truth)
+//
+// The device's copy of Conformal Crystal, in the form Pattern Lab's C++ export
+// writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
+// Paste it into Pattern Lab's To hardware and Apply, or build it with
+// firmware/toolchain/port_preset.py and build_module.py into a .pfm.
+//
+// Cost. Where an LED lies among the points is one list along the panel times one
+// list down it, four products of whole numbers, and eight while K3 is up. How
+// close the points stand there goes along a row by one addition, and lists of
+// 1280 steps turn that into their size, their colour and how far they have run
+// together. Those lists are made anew while a knob moves or the rows change their
+// speed. There are no floats in the drawing. 30 KB of statics, no PFMem.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
+#include "src/core_encoders.h"
+#include "src/core_canvas.h"
+#include "src/core_params.h"
+#include "src/core_math.h"
+
+namespace ConformalCrystal {
+const char* NAME = "Conformal Crystal";
+const char* const KNOB_LABELS[4] = {"Tilt", "Size", "Split", "Link"};
+constexpr bool ABSOLUTE_READY = true;
+constexpr int FRAME_W = 64;
+constexpr int FRAME_H = 128;
+
+constexpr int32_t W = FRAME_W, H = FRAME_H;
+// Where the four knobs start, and what takes each from there to 65536.
+constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, 0.06f}; constexpr float SPAN[4] = {32768.0f, 16384.0f, 65536.0f, 69719.0f};
+// The picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves.
+constexpr int32_t GLIDE = 136;
+// How much closer the points stand from one LED to the next, 2^24 to all of it, and what K1 makes of it at its three stops, 16384 to one.
+constexpr int32_t PULL = 452985, STEEP[3] = {3277, 16384, 13107};
+// It pulls that much harder across the panel, which is half as broad as it is high, that much harder and softer as the tray breathes, and that much harder at the end of K3, 16384 to one. And never more than this.
+constexpr int32_t ASIDE = 14746, BREATH = 1966, HEAVY = 2458, ACROSS = 2013000, MOST = 1510000;
+// How much closer they all stand for K1, for its upper half once more, and for K3, 2048 to twice as close.
+constexpr int32_t CROWD[3] = {59, 50, 16};
+// How fast the tray turns to where it is to be tipped, 2^32 to a round in a 1024th of a second, and how soon it has that speed, 2^20 to at once.
+constexpr int32_t CRUISE = 190000, GRIP = 3072;
+// The tray turns on by itself once in 90 seconds and breathes once in 12, 2^32 to a round in a 1024th of a second.
+constexpr int32_t DRIFT = 46729, HEAVE = 353793;
+// How long until it tips again, at least and up to so much more, and how far round, 65536 to a turn.
+constexpr int32_t STAY[2] = {4900, 1700}, HOP[2] = {9830, 5461};
+// How fast the rows run along themselves and across, 2^22 to a point in a 1024th of a second, and how far K1 rolls them.
+constexpr int32_t ALONG[2] = {492, 170}, ROLL[2] = {96, 33};
+// A tap: how long before the next counts in full, how far round the tray tips, how fast it sets off, how much hotter the wave is, 512 to the whole scale, how fast it runs, 256 to an LED in a 1024th of a second, how far ahead it starts, and how soon another may follow.
+constexpr int32_t CALM = 1434, SHOVE = 5215, FLING = 450000, WARM = 102, FRONT = 58, AHEAD = 3072, AGAIN = 1024;
+// What K2 does at its three stops: from one point to the next where the tray pulls nothing, and from the middle of a point to its edge, 256 to an LED.
+constexpr int32_t ROOM[3] = {1500, 2510, 6200}, GRAIN[3] = {215, 374, 1560};
+// How close the points stand is counted in steps, 128 to twice as close, from so few and so many of them. With two heaps each is counted up to so many.
+constexpr int32_t LEAST = -448, MANY = 1280, LAST = 832;
+// Points that pass an LED more often than three times a second run together into a sheet of light: from so much to so much of what the rows go in a second, 256 to all of it, and from so close to so close where they hardly move, 256 to an LED. And how soon they do, and how soon they are points again.
+constexpr int32_t BLUR[2] = {28, 66}, STILL[2] = {640, 1178}, SOON[2] = {160, 260};
+// Where on the panel it is measured how fast they go.
+constexpr int32_t PROBE_X[4] = {3, 22, 41, 60}, PROBE_Y[5] = {6, 35, 64, 92, 121};
+// The holes in the sheet are of full size where the points stand so close and gone where they stand so far apart, and by how much they are hotter than the light around them, 512 to the whole scale.
+constexpr int32_t HOLE[3] = {420, 1000, 1808}, DEEP = 113;
+// From a loner to the bottom of the heap.
+constexpr int32_t INK[8][3] = {{70, 40, 210}, {140, 70, 245}, {215, 150, 255}, {255, 238, 245}, {255, 232, 170}, {255, 165, 20}, {205, 118, 10}, {62, 30, 6}}; constexpr int32_t DARK[3] = {4, 4, 10};
+
+float tiltK = 0.0f, sizeK = 2.0f, splitK = 0.0f, linkK = 0.06f;  // where the Lab opens them
+
+struct Two { int32_t r, i; };  // a complex number
+struct Row { Two a, c, A, C; int32_t u, q; };
+
+static int32_t k_[4], to_[4], left_[4], on_, part_;
+static uint32_t seed_, want_, air_, at_, lie_;  // which way the tray is tipped and how the rows lie, 2^32 to a round
+static int32_t go_, next_, way_, along_, across_, calm_, since_;
+static int32_t two_[257], lg_[129], sum_[LAST * 2 + 1];
+static uint16_t root_[1024];
+static uint8_t wave_[512], ink_[512][3];
+static int16_t wheel_[256];
+static uint16_t room_[MANY], edge_[MANY], lim_[MANY];
+static int16_t hot_[MANY];
+static uint8_t sheet_[MANY], glow_[MANY], hole_[MANY];
+static int32_t tr_[W], ti_[W], er_[H], ei_[H], vr_[H], vi_[H], was_[40];
+static Two p_[4];
+static int32_t seen1_, seen2_, seen3_, seen4_, seenv_, fast_, split_, link_, room0_, du_, dq_, hx_, hy_, sr_, si_, wr_, wi_;
+static bool fresh_;
+
+static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
+static inline int32_t mag(int32_t v) { return v < 0 ? -v : v; }
+static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
+static inline int32_t most(int32_t a, int32_t b) { return a > b ? a : b; }
+static inline uint32_t by(int32_t a, int32_t b) { return (uint32_t)a * (uint32_t)b; }  // what does not fit is dropped: whole points have no say
+
+static int32_t deal(int32_t n) {  // chance, from 0 to n - 1
+  uint32_t h = (seed_ ^ 5u) * 2654435761u;
+  h ^= h >> 15, h *= 1274126177u, h ^= h >> 13, seed_ = h;
+  return (int32_t)((((h >> 8) & 65535u) * (uint32_t)n) >> 16);
+}
+static int32_t sine(int32_t t) {  // 65536 to a turn, 16384 to one
+  int32_t x = t & 16383;
+  if (t & 16384) x = 16384 - x;
+  const int32_t q = (x * x) >> 14, r = (x * (25733 - ((q * (10538 - ((q * 1189) >> 14))) >> 14))) >> 14;
+  return t & 32768 ? -r : r;
+}
+static inline int32_t cosine(int32_t t) { return sine(t + 16384); }
+static int32_t two(int32_t x) {  // 2 to the x 65536ths, 16384 to one
+  const int32_t i = x >> 16, f = (x >> 8) & 255, m = two_[f] + (((two_[f + 1] - two_[f]) * (x & 255)) >> 8);
+  return i > 0 ? m << (i - 1) : i < -30 ? 0 : m >> (1 - i);
+}
+static int32_t lg(int32_t n) {  // how often one has to be doubled to make n, 65536 to once
+  const int32_t b = 31 - __builtin_clz((uint32_t)n), m = b > 15 ? n >> (b - 15) : n << (15 - b), f = (m >> 8) & 127;
+  return b * 65536 + lg_[f] + (((lg_[f + 1] - lg_[f]) * (m & 255)) >> 8);
+}
+static inline int32_t root(int32_t n) {  // 64 times the square root
+  if (n < 1024) return root_[n];
+  const int32_t h = (23 - __builtin_clz((uint32_t)n)) & 30;
+  return (int32_t)root_[n >> h] << (h >> 1);
+}
+
+void setup() {
+  seed_ = esp_random();
+  for (int32_t i = 0; i < 4; i++) k_[i] = to_[i] = left_[i] = 0;
+  on_ = part_ = along_ = across_ = fast_ = split_ = link_ = room0_ = 0, calm_ = CALM, since_ = 8192, fresh_ = true;
+  seen1_ = seen2_ = seen3_ = seen4_ = seenv_ = -1;
+  for (int32_t i = 0; i < 40; i++) was_[i] = 0;
+  for (int32_t i = 0, e = 16777216; i <= 256; i++) two_[i] = e >> 9, e = (int32_t)(((int64_t)e * 16822703) >> 24);  // 2 to the i 256ths
+  for (int32_t i = 0; i <= 128; i++) {  // and how often a number has to be doubled
+    int64_t x = 16777216 + i * 131072;
+    int32_t r = 0;
+    for (int32_t b = 32768; b; b >>= 1) {
+      x = (x * x) >> 24;
+      if (x >= 33554432) x >>= 1, r += b;
+    }
+    lg_[i] = i < 128 ? r : 65536;
+  }
+  for (int32_t i = 0, r = 0; i < 1024; i++) {
+    while ((r + 1) * (r + 1) <= i * 4096) r++;
+    root_[i] = (uint16_t)r;
+  }
+  for (int32_t i = 0; i < 512; i++) wave_[i] = (uint8_t)(i < 60 ? i * 255 / 60 : (two(-(i - 60) * 1525) * 255) >> 14);
+  for (int32_t i = 0; i < 256; i++) wheel_[i] = (int16_t)cosine(i * 256);
+  for (int32_t i = 0; i < 512; i++) for (int32_t c = 0, j = (i * 7) >> 9, f = (i * 7) & 511; c < 3; c++) ink_[i][c] = (uint8_t)(INK[j][c] + (INK[j + 1][c] - INK[j][c]) * f / 512);
+  way_ = deal(2) ? 1 : -1, air_ = (uint32_t)deal(65536) << 16, along_ = (int32_t)((uint32_t)deal(65536) << 16), across_ = (int32_t)((uint32_t)deal(65536) << 16);
+  const int32_t a = 49890 + deal(7000) - 3500;  // it opens with the heap at the bottom, and already on its way
+  at_ = (uint32_t)a << 16, go_ = CRUISE * way_, lie_ = (2716u << 16) - (uint32_t)((a - 49152) * 32768);
+  want_ = (uint32_t)((a + 9400 * way_) & 65535) << 16, next_ = STAY[0] + deal(STAY[1]);
+}
+
+// Points at even distances all over the plane are laid out anew: where a point z of the panel looks them up is the integral of e^-kz, and k is the pull of the tray, as one number that has a direction.
+// Turned and stretched but never sheared, so three that were neighbours at equal angles still are. e^-kz is one list along the panel times one list down it, and so is its integral but for a sum.
+static Two turn(Two a, Two b, int32_t n) { return {(int32_t)(((int64_t)a.r * b.r - (int64_t)a.i * b.i) >> n), (int32_t)(((int64_t)a.r * b.i + (int64_t)a.i * b.r) >> n)}; }
+static Two series(Two k, int32_t from) {  // 1 - k / from (1 - k / (from + 1) (1 - ...)), four deep and 2^24 to one
+  Two a = {16777216, 0};
+  for (int32_t n = from + 3; n >= from; n--) {
+    const Two b = turn({k.r / n, k.i / n}, a, 24);
+    a = {16777216 - b.r, -b.i};
+  }
+  return a;
+}
+// from the middle out: e^-kz and (1 - e^-kz) / k at z = 0.5, 1.5, 2.5 and so on. Across the panel the second is enough. Down it z is turned by a quarter
+static void run(Two k, int32_t many, int32_t at, int32_t go, bool down) {
+  const Two h = {k.r >> 1, k.i >> 1}, f = series(k, 1), o = series(k, 2), e0 = series(h, 1), t0 = series(h, 2), step = {f.r >> 2, f.i >> 2}, on = {o.r >> 4, o.i >> 4};
+  Two e = {e0.r >> 4, e0.i >> 4}, t = {t0.r >> 9, t0.i >> 9};  // 2^20 and 2^16 to one
+  for (int32_t i = 0;; at += go) {
+    if (down) er_[at] = e.r, ei_[at] = e.i, vr_[at] = go < 0 ? -t.i : t.i, vi_[at] = go < 0 ? t.r : -t.r;
+    else tr_[at] = (go < 0 ? -t.r : t.r) >> 8, ti_[at] = (go < 0 ? -t.i : t.i) >> 8;
+    if (++i == many) return;
+    const Two d = turn(e, on, 24);
+    t.r += d.r, t.i += d.i, e = turn(e, step, 22);
+  }
+}
+static int32_t part(int32_t i, int32_t w) {  // w times 2 to the i 64ths, 65536 to one
+  const int32_t m = (two_[(i & 63) * 4] * w) >> 13, h = i >> 6;
+  return h < 0 ? m >> -h : m << h;
+}
+static inline int32_t apart(int32_t room, int32_t lo, int32_t hi, int32_t per) {  // from 0 where they run together to 256 where each stands by itself
+  const int32_t g = clip(((least(room, hi) - lo) * per) >> 12, 0, 256);
+  return (g * g * (768 - 2 * g)) >> 16;
+}
+static void grade(int32_t tight, int32_t k2, int32_t link) {  // what a point is like at each distance from the next
+  const int32_t up = k2 >> 1, z = up < 16384 ? 0 : 1, f = up - z * 16384, e = z ? f : (f * (32768 - f)) >> 14;
+  const int32_t room = ROOM[z] + (((ROOM[z + 1] - ROOM[z]) * f) >> 14), grain = GRAIN[z] + (((GRAIN[z + 1] - GRAIN[z]) * e) >> 14);
+  const int32_t full = (room * tight) >> 14, from = lg(full), small = lg(GRAIN[1]) - lg(grain), fat = (grain * two((lg(room) - lg(1536)) / 5)) >> 14;  // a point far from the rest is a little bigger
+  const int32_t cold = ((from + lg(room)) >> 1) - 532955 + (small > 0 ? (small * 282) >> 8 : (small * 154) >> 8);  // where a big point is white a small one is still violet
+  const int32_t even = (512 * (16384 + tight)) >> 15, top = (grain * 410) >> 8;
+  room0_ = full;
+  for (int32_t i = 0; i < MANY; i++) {
+    const int32_t far = -(i + LEAST) * 512, sp = clip((full * two(far)) >> 14, 1, 65535), r = least((fat * two(far / 5)) >> 14, top), q = least(8192, r * 4096 / sp);
+    const int32_t over = least(16384, ((((q * q) >> 10) * 929) >> 8) + ((((q * link) >> 14) * 2365) >> 8));  // how much of the panel the points cover there
+    room_[i] = (uint16_t)sp, edge_[i] = (uint16_t)(r + 128), lim_[i] = (uint16_t)least(2900, (r + 128) * 4096 / sp);
+    hot_[i] = (int16_t)clip(512 - ((((cold - (i + LEAST) * even) >> 6) * 8855) >> 16), 0, 511);
+    const int32_t dim = lg(most(1, over)) - 917504;  // and how bright they are where they run together: near the ridge nearly as bright as a point, farther out as bright as they are on the whole
+    glow_[i] = (uint8_t)least(255, two(dim * (31 + ((apart(sp, STILL[0], STILL[1], 1949) * 84) >> 8)) / 256) >> 6);
+  }
+}
+static Row row(int32_t y) {  // what is the same for a whole row of LEDs
+  const int32_t n = 127 - y;
+  const Two e = {er_[y], ei_[y]}, v = {vr_[y], vi_[y]}, E = {er_[n], ei_[n]}, V = {vr_[n], vi_[n]};
+  return {turn(p_[0], e, 26), turn(p_[1], e, 26), turn(p_[2], E, 26), turn(p_[3], E, 26),
+          (int32_t)((uint32_t)turn(p_[0], v, 14).r - (uint32_t)turn(p_[2], V, 14).r + (uint32_t)du_), (int32_t)((uint32_t)turn(p_[1], v, 14).i - (uint32_t)turn(p_[3], V, 14).i + (uint32_t)dq_)};
+}
+static inline int32_t near(int32_t x, int32_t y) { return (((127 - 2 * y) * si_ + 63 * sr_) >> 1) - x * sr_; }
+static inline uint32_t bend(int32_t x, int32_t y) { return by(2 * y - 127, wr_ >> 1) + by(63, wi_ >> 1) - by(x, wi_); }
+static inline int32_t both(int32_t i, uint32_t angle, int32_t mix) {  // how close they stand with two heaps is the length of what e^-kz and e^kz come to together
+  const int32_t m = most(1, sum_[clip(i, -LAST, LAST) + LAST] + ((wheel_[angle >> 24] * mix) >> 12)), h = 31 - __builtin_clz((uint32_t)m), f = (h > 7 ? m >> (h - 7) : m << (7 - h)) & 127;
+  return clip((h - 16) * 64 + (lg_[f] >> 10) - LEAST, 0, MANY - 1);
+}
+static int32_t follow(int32_t t) {  // how fast the rows go over the panel, 256 to an LED a second, where they go fastest
+  int32_t best = 0, j = 0;
+  for (int32_t y : PROBE_Y) {
+    const Row r = row(y);
+    for (int32_t x : PROBE_X) {
+      const int32_t i = split_ ? both(near(x, y) >> 16, bend(x, y), (split_ * (16384 - split_)) >> 13) : clip((near(x, y) >> 16) - LEAST, 0, MANY - 1);
+      uint32_t u = (uint32_t)r.u + by(r.a.r, tr_[x]) - by(r.a.i, ti_[x]), q = (uint32_t)r.q + by(r.c.i, tr_[x]) + by(r.c.r, ti_[x]);
+      if (split_) u = u - by(r.A.r, tr_[63 - x]) + by(r.A.i, ti_[63 - x]), q = q - by(r.C.i, tr_[63 - x]) - by(r.C.r, ti_[63 - x]);
+      const int32_t go = most(mag((int32_t)(u - (uint32_t)was_[j])) >> 8, mag((int32_t)(q - (uint32_t)was_[j + 1])) >> 8);  // 2^14 to a point
+      best = most(best, (((least(go, 65536) * least(room_[i], 8192)) >> 14) * clip(8192 - room_[i], 0, 4096)) >> 12);  // where the points stand far apart it does not matter how fast they are
+      was_[j++] = (int32_t)u, was_[j++] = (int32_t)q;
+    }
+  }
+  return fresh_ || !t ? 0 : least(best, 8192) * 1024 / t;
+}
+static void melt() {
+  const int32_t lo = most(STILL[0], (fast_ * BLUR[0]) >> 8), hi = most(STILL[1], (fast_ * BLUR[1]) >> 8), per = 1048576 / most(64, hi - lo);
+  for (int32_t i = 0; i < MANY; i++) {
+    const int32_t room = room_[i], sheet = 256 - apart(room, lo, hi, per);
+    sheet_[i] = (uint8_t)least(255, sheet);
+    hole_[i] = (uint8_t)least(255, (((sheet * clip((hot_[i] - 196) * 4, 0, 256)) >> 8) * least(apart(room * 12, lo, hi, per), 256 - apart(room, HOLE[0], HOLE[1], HOLE[2]))) >> 8);  // the holes as well, and towards the ridge they shrink to nothing
+  }
+}
+
+void update(float dt, const InputFrame& input) {
+  float* const knob[4] = {&tiltK, &sizeK, &splitK, &linkK};
+  part_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000) * 16;
+  const int32_t t = part_ / 15625;  // 1024 to a second
+  part_ -= t * 15625;
+  for (int32_t i = 0; i < 4; i++) {
+    const float top = LOW_[i] + 65536.0f / SPAN[i];
+    PFParams::apply(input, i, knob[i], LOW_[i], top, 65536.0f / SPAN[i] / 48.0f);
+    const int32_t to = clip(PFMath::ifloor((*knob[i] - LOW_[i]) * SPAN[i] + 0.5f), 0, 65536);
+    if (to != to_[i]) to_[i] = to, left_[i] = GLIDE;
+    if (to == k_[i]) continue;
+    k_[i] += !on_ || t >= left_[i] ? to - k_[i] : (to - k_[i]) * t / left_[i], left_[i] -= t;
+  }
+  on_ = 1;
+  const int32_t k1 = k_[0], k2 = k_[1], k3 = k_[2], k4 = k_[3];
+  calm_ = least(CALM, calm_ + t), since_ = least(8192, since_ + t), air_ += HEAVE * (uint32_t)t, next_ -= t;
+  along_ = (int32_t)((uint32_t)along_ + by(ALONG[0], t)), across_ = (int32_t)((uint32_t)across_ + by(ALONG[1], t));
+  if (next_ <= 0) {  // the tray tips to another side, three times in four back towards where it came from
+    if (deal(4)) way_ = -way_;
+    want_ += (uint32_t)((HOP[0] + deal(HOP[1])) * way_) << 16, next_ += STAY[0] + deal(STAY[1]);
+  }
+  if (input.btnPressed[2]) {
+    const int32_t c = calm_ * 16384 / CALM;
+    const int32_t ahead = clip((int32_t)(want_ - at_) >> 16, -16384, 16384) * way_;  // no farther than a quarter turn ahead, and no faster than that, however often it is tapped
+    want_ += (uint32_t)(((SHOVE * ((c * least(16384, 16384 - ahead)) >> 14)) >> 14) * way_) << 16, go_ += (((most(0, FLING - go_ * way_) >> 6) * c) >> 8) * way_, calm_ = 0;
+    if (since_ >= AGAIN) since_ = 0;
+  }
+  want_ += DRIFT * (uint32_t)t;
+  const int32_t steps = (t >> 4) + 1;
+  for (int32_t n = 0, gone = 0; n < steps; n++) {
+    const int32_t h = t * (n + 1) / steps - gone;
+    gone += h, go_ += ((clip((int32_t)(want_ - at_) >> 10, -CRUISE, CRUISE) - go_) >> 10) * ((GRIP * h) >> 10), at_ += (uint32_t)(go_ * h), lie_ -= (uint32_t)((go_ * h) >> 1);  // the rows turn half as far
+  }
+  const int32_t gx = cosine((int32_t)(at_ >> 16)), gy = sine((int32_t)(at_ >> 16));
+  hx_ = gx >> 6, hy_ = gy >> 6;  // the wave runs up the tray
+  const int32_t across = least(16384, (gx * gx) >> 14), up = k1 >> 1, steep = up < 16384 ? STEEP[0] + (((STEEP[1] - STEEP[0]) * up) >> 14) : STEEP[1] + (((STEEP[2] - STEEP[1]) * (up - 16384)) >> 14);
+  const int32_t more = (((((16384 + ((((across * across) >> 14) * ASIDE) >> 14)) * (16384 + ((sine((int32_t)(air_ >> 16)) * BREATH) >> 14))) >> 14) * (16384 + (((k3 >> 2) * HEAVY) >> 14))) >> 14);
+  const int32_t pull = ((((PULL >> 4) * steep) >> 14) * more) >> 10;
+  const int32_t kr = clip(-(((pull >> 6) * gx) >> 8), -ACROSS, ACROSS), ki = clip(((pull >> 6) * gy) >> 8, -MOST, MOST);
+  run({kr, ki}, W / 2, 32, 1, false), run({-kr, -ki}, W / 2, 31, -1, false);
+  run({-ki, kr}, H / 2, 63, -1, true), run({ki, -kr}, H / 2, 64, 1, true);
+  du_ = (int32_t)((uint32_t)along_ + by(k1, ROLL[0])), dq_ = (int32_t)((uint32_t)across_ + by(k1, ROLL[1]));
+  split_ = ((two(k3 * 3) - 16384) * 585) >> 13;  // K3 sends the rows of the second heap in at one speed: a little at first, where it comes upon the loners, and most at the end
+  link_ = k4 < 2621 ? k4 * 3 : least(65536, 7864 + (((k4 - 2621) * 3755) >> 12));  // and K4 does most in its first clicks
+  const int32_t crowd = (k1 * CROWD[0] + most(0, k1 - 32768) * CROWD[1] + k3 * CROWD[2]) >> 5;
+  const bool anew = crowd != seen1_ || k2 != seen2_ || k4 != seen4_;
+  if (anew) seen1_ = crowd, seen2_ = k2, seen4_ = k4, grade(two(-crowd), k2, link_ >> 2);
+  // which way the rows go, and how many fit in an LED, 2^20 to one. The points of one row stand half a point on from those of the next
+  const int32_t ar = cosine((int32_t)(lie_ >> 16)) * 16384 / room0_, ai = sine((int32_t)(lie_ >> 16)) * 16384 / room0_;
+  const int32_t lie[4] = {ar, ai, ((ar >> 2) * 1182) >> 8, ((ai >> 2) * 1182) >> 8}, one = 16384 - split_;
+  for (int32_t i = 0; i < 2; i++) {
+    const int32_t r = lie[i * 2], m = lie[i * 2 + 1];
+    p_[i] = {(int32_t)(((int64_t)r * one) >> 14), (int32_t)(((int64_t)m * one) >> 14)}, p_[i + 2] = {(int32_t)(((int64_t)r * split_) >> 14), (int32_t)(((int64_t)m * split_) >> 14)};
+  }
+  sr_ = ((kr >> 6) * 2955) >> 6, si_ = ((ki >> 6) * 2955) >> 6, wr_ = kr * 81 + (kr >> 1), wi_ = ki * 81 + (ki >> 1);  // how the closeness, 65536 to a step, and the angle, 2^32 to a turn, go from one LED to the next
+  if (split_ != seen3_) {
+    seen3_ = split_;
+    const int32_t a = (one * one) >> 14, b = (split_ * split_) >> 14;
+    if (split_) for (int32_t i = -LAST; i <= LAST; i++) sum_[i + LAST] = part(i, a) + part(-i, b);
+  }
+  const int32_t fast = follow(t);
+  fast_ += (fast - fast_) * t / (t + (fast > fast_ ? SOON[0] : SOON[1])), fresh_ = false;
+  const int32_t v = most(fast_, 4300) >> 6;
+  if (anew || v != seenv_) seenv_ = v, melt();
+}
+
+void draw() {
+  PFCanvas::setFrame(FRAME_W, FRAME_H);
+  const int32_t reach = link_ >> 5, split = split_, mix = (split * (16384 - split)) >> 13, sr = sr_, hx = hx_;
+  const uint32_t wi = (uint32_t)wi_;
+  const bool warm = since_ < 2600;
+  for (int32_t y = 0; y < H; y++) {
+    const Row r = row(y);
+    int32_t at = near(0, y), la = since_ * FRONT + AHEAD + (((127 - 2 * y) * hy_ - 63 * hx) >> 1);
+    uint32_t angle = bend(0, y);
+    for (int32_t x = 0; x < W; x++, at -= sr, angle -= wi, la += hx) {
+      const int32_t i = split ? both(at >> 16, angle, mix) : clip((at >> 16) - LEAST, 0, MANY - 1), flat = sheet_[i], hole = hole_[i];
+      int32_t v = 0, h = most(0, hot_[i] - (((255 - glow_[i]) * flat) >> 8));  // thin light is no dull white, it is the violet before
+      if (flat < 255 || hole) {
+        uint32_t u = (uint32_t)r.u + by(r.a.r, tr_[x]) - by(r.a.i, ti_[x]), q = (uint32_t)r.q + by(r.c.i, tr_[x]) + by(r.c.r, ti_[x]);
+        if (split) u = u - by(r.A.r, tr_[63 - x]) + by(r.A.i, ti_[63 - x]), q = q - by(r.C.i, tr_[63 - x]) - by(r.C.r, ti_[63 - x]);
+        if (flat < 255) {
+          const int32_t g = (int32_t)(q >> 10), e = ((g & 4095) * 3547) >> 12, o = mag((int32_t)(((u >> 10) - ((uint32_t)(g >> 12) << 11) + 2048u) & 4095u) - 2048), m = most(0, o - reach), n = most(0, 2048 - o - reach);
+          const int32_t far = least(m * m + e * e, n * n + (3547 - e) * (3547 - e)), lim = lim_[i];
+          if (far < lim * lim) v = clip(edge_[i] - ((root(far) * room_[i]) >> 18), 0, 256);
+        }
+        if (hole) {  // every eighth of them, as a hole
+          const int32_t g = (int32_t)(q >> 13), e = ((g & 4095) * 3547) >> 12, o = mag((int32_t)(((u >> 13) - ((uint32_t)(g >> 12) << 11) + 2048u) & 4095u) - 2048), far = least(o * o + e * e, (2048 - o) * (2048 - o) + (3547 - e) * (3547 - e));
+          h += (DEEP * clip((((((1475 * hole) >> 8) - (root(far) >> 6)) * room_[i]) >> 10) + 128, 0, 256)) >> 8;
+        }
+      }
+      if (flat) v += ((glow_[i] - v) * flat) >> 8;
+      if (!v) {
+        PFCanvas::setPixel(x, y, DARK[0], DARK[1], DARK[2]);
+        continue;
+      }
+      if (warm && la > 0) h += (wave_[least(511, la >> 8)] * clip(WARM + 150 - hot_[i], 0, WARM)) >> 8;
+      const uint8_t* const c = ink_[least(511, h)];
+      PFCanvas::setPixel(x, y, (uint8_t)(DARK[0] + (((c[0] - DARK[0]) * v) >> 8)), (uint8_t)(DARK[1] + (((c[1] - DARK[1]) * v) >> 8)), (uint8_t)(DARK[2] + (((c[2] - DARK[2]) * v) >> 8)));
+    }
+  }
+  PFCanvas::present();
+}
+}  // namespace ConformalCrystal
