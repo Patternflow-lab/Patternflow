@@ -53,7 +53,7 @@ constexpr int32_t DRIFT = 46729, HEAVE = 353793;
 // How long until it tips again, at least and up to so much more, and how far round, 65536 to a turn.
 constexpr int32_t STAY[2] = {5000, 1700}, HOP[2] = {10923, 5461};
 // How fast the rows run along themselves and across, 2^22 to a point in a 1024th of a second, and how far K1 rolls them.
-constexpr int32_t ALONG[2] = {492, 170}, ROLL[2] = {96, 33};
+constexpr int32_t ALONG[2] = {1600, 560}, ROLL[2] = {96, 33};
 // A tap: how long before the next counts in full, how far round the tray tips, how fast it sets off, how much hotter the wave is, 512 to the whole scale, how fast it runs, 256 to an LED in a 1024th of a second, how far ahead it starts, and how soon another may follow.
 constexpr int32_t CALM = 1434, SHOVE = 5215, FLING = 450000, WARM = 102, FRONT = 58, AHEAD = 3072, AGAIN = 1024;
 // From one point to the next where the tray pulls nothing, and from the middle of a point to its edge, 256 to an LED, with K2 down. And how often K2 doubles them by itself and by its square, 65536 to once. And the edge as it opens.
@@ -61,13 +61,13 @@ constexpr int32_t ROOM[3] = {1405, 85197, 49152}, GRAIN[3] = {185, 72090, 121242
 // How close the points stand is counted in steps, 128 to twice as close, from so few and so many of them. With two heaps each is counted up to so many.
 constexpr int32_t LEAST = -448, MANY = 1280, LAST = 832;
 // Points that pass an LED more often than three times a second run together into a sheet of light: from so much to so much of what the rows go in a second, 256 to all of it, and from so close to so close where they hardly move, 256 to an LED. And how soon they do, and how soon they are points again.
-constexpr int32_t BLUR[2] = {28, 66}, STILL[2] = {640, 1178}, SOON[2] = {200, 200};
+constexpr int32_t BLUR[2] = {22, 86}, STILL[2] = {640, 1178}, SOON = 100;
 // Where on the panel it is measured how fast they go.
 constexpr int32_t PROBE_X[4] = {3, 22, 41, 60}, PROBE_Y[5] = {6, 35, 64, 92, 121};
 // The holes in the sheet are of full size where the points stand so close and gone where they stand so far apart, and by how much they are hotter than the light around them, 512 to the whole scale.
 constexpr int32_t HOLE[3] = {500, 760, 4033}, DEEP = 113;
 // From a loner to the bottom of the heap.
-constexpr int32_t INK[8][3] = {{70, 40, 210}, {140, 70, 245}, {215, 150, 255}, {255, 238, 245}, {255, 232, 170}, {255, 165, 20}, {205, 118, 10}, {62, 30, 6}}; constexpr int32_t DARK[3] = {4, 4, 10};
+constexpr int32_t INK[8][3] = {{70, 40, 210}, {140, 70, 245}, {215, 150, 255}, {255, 238, 245}, {255, 232, 170}, {255, 165, 20}, {222, 128, 10}, {140, 78, 14}}; constexpr int32_t DARK[3] = {4, 4, 10};
 
 float tiltK = 0.0f, sizeK = 2.0f, splitK = 0.0f, linkK = 0.06f;  // where the Lab opens them
 
@@ -85,7 +85,7 @@ static int16_t hot_[MANY], tone_[MANY];
 static uint8_t sheet_[MANY], glow_[MANY], hole_[MANY];
 static int32_t tr_[W], ti_[W], er_[H], ei_[H], vr_[H], vi_[H], was_[40];
 static Two p_[4];
-static int32_t seen1_, seen2_, seen3_, seen4_, seenv_, fast_, split_, link_, room0_, du_, dq_, hx_, hy_, sr_, si_, wr_, wi_;
+static int32_t seen1_, seen2_, seen3_, seen4_, seenv_, fast_, brisk_, split_, link_, room0_, du_, dq_, hx_, hy_, sr_, si_, wr_, wi_;
 static bool fresh_;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -118,7 +118,7 @@ static int32_t lg(int32_t n) {  // how often one has to be doubled to make n, 65
 void setup() {
   seed_ = esp_random();
   for (int32_t i = 0; i < 4; i++) k_[i] = to_[i] = left_[i] = 0;
-  on_ = part_ = high_ = level_ = rise_ = fast_ = split_ = link_ = room0_ = 0, calm_ = CALM, since_ = 8192, fresh_ = true;
+  on_ = part_ = high_ = level_ = rise_ = fast_ = brisk_ = split_ = link_ = room0_ = 0, calm_ = CALM, since_ = 8192, fresh_ = true;
   seen1_ = seen2_ = seen3_ = seen4_ = seenv_ = -1;
   for (int32_t i = 0; i < 40; i++) was_[i] = 0;
   for (int32_t i = 0, e = 16777216; i <= 256; i++) two_[i] = e >> 9, e = (int32_t)(((int64_t)e * 16822703) >> 24);  // 2 to the i 256ths
@@ -298,7 +298,7 @@ void update(float dt, const InputFrame& input) {
     if (split_) for (int32_t i = -LAST; i <= LAST; i++) sum_[i + LAST] = part(i, a) + part(-i, b);
   }
   const int32_t fast = follow(t);
-  fast_ += (fast - fast_) * t / (t + (fast > fast_ ? SOON[0] : SOON[1])), fresh_ = false;
+  brisk_ += ((fast - brisk_) * t) / (t + SOON), fast_ += ((brisk_ - fast_) * t) / (t + SOON), fresh_ = false;  // twice through the same delay, so that it neither starts nor ends at once
   const int32_t v = most(fast_, 1706) >> 6;  // slower than that nothing runs together that does not anyway
   if (anew || v != seenv_) seenv_ = v, melt();
 }
