@@ -30,7 +30,7 @@
 // Knob 1: Wind. How much later the rim rocks than the middle. At the bottom the whole plate rocks as one and the light lies in straight wedges through each middle. It opens a third of the way up, with half a turn in each arm. Up here every arm goes round its middle more than once. The ring halfway out stays as it is while the knob is turned, and the rest winds about it. With K3 up it is how many bands lie over the panel
 // Knob 2: Hone. How true the scratches lie. Down here they lie so many ways that every arm is a flat sheet, and blue, silver and the white where the two overlap cover the plate. It opens halfway up, with arms as broad as a finger. Up here the light is drawn into wires, and the blue ones move away from the silver ones until they stand evenly round each middle
 // Knob 3: Open. Whether the scratches close. Down here they are rings. On the way up they straighten, and at the end they run slantwise over the whole panel and bend only a little where the middles were. The arms come off the middles and travel over the panel as bands
-// Knob 4: Merge. How far apart the three middles lie. Down here there are three. On the way up they come together, and at the end there is one in the middle of the panel with two arms that fill it
+// Knob 4: Merge. How far apart the three middles lie. Down here there are three. On the way up they come together, and at the end there is one in the middle of the panel with two blue arms and two silver ones that fill it
 #pragma once
 #include <Arduino.h>
 #include "config.h"
