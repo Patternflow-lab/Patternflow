@@ -41,15 +41,15 @@ const LOW = [-1, 0, -1, -1], SPAN = [65536, 32768, 65536, 32768]; // where the f
 const GLIDE = 136; // how long the picture takes from one click of a knob to the next, 1024 to a second. It sets off in the frame the knob moves and goes at one speed all the way, so a hand that goes on turning meets no steps
 const HEADS = 12; // as many lights
 const MIX = 14000, TIES = 4000, MOST = 180; // how often a post is asked to let go of its rail before the first frame, then in a second, and in one frame at most
-const LONG = 10; // how many cells stay lit behind a light with K3 down. It is twice as many at every seventh of the way up
+const LONG = 16; // how many cells stay lit behind a light with K3 down. It is twice as many at every sixth of the way up
 const ACROSS = [620, 800, 1000, 1140, 1255], DOWN = [1255, 1140, 1000, 800, 620]; // how much of a cell an LED is across and down in the middle of the panel, for K2 down, a quarter of the way up and so on
 const UPRIGHT = [-26000, -5000, 1000, 18000, 28000], ZONES = 15360, DRIFT = 1100; // how much rather a post takes a rail up or down than one to the side then, how much of that hangs on where it is, and how fast that drifts
 const BEND = [0, 5800, 11000, 15200, 18600], SLACK = 2600; // 2^20 over how many LEDs off the middle the point is that the panel is bent round, K1. From SLACK down it stays there, and the bend is laid over the straight panel by less and less
 const BIG = [4096, 4000, 3900, 3700, 3500]; // and how much of a cell an LED is then, 4096 to one
-const ROLL = [0, 2400, 4000, 5000, 5700]; // and how far the line has gone round the point then, 256 to an LED, so that every place moves from the first click on
+const ROLL = [0, 1900, 3100, 3800, 4200]; // and how far the line has gone round the point then, 256 to an LED, so that every place moves from the first click on
 const LEAN = [3850, 1401]; // which way the point lies, a twentieth of a turn up from the left, 4096 to one
 const WIDE = [5300, 3960, 2700, 1600, 800]; // how broad the line is, K4, 4096 to its place. Past that the seam goes too
-const PACE = 88, PULL = 7, SLOW = 26, FAST = 320, LAZY = 460, CALM = 1500, RUSH = 200; // how fast the lights go, 4 to a cell and a second, how much the weight of the lit line does to that, the slowest and the fastest, how long they take to get there, how long they hurry after K2, and how much faster they can go while K3 is turned up
+const PACE = 88, PULL = 7, SLOW = 26, FAST = 290, LAZY = 460, CALM = 1500, RUSH = 200; // how fast the lights go, 4 to a cell and a second, how much the weight of the lit line does to that, the slowest and the fastest, how long they take to get there, how long they hurry after K2, and how much faster they can go while K3 is turned up
 const KICK = 80, FRONTS = 3, AGAIN = 720; // what a tap adds to that, how many taps there is room for, and how soon one more only adds speed, 1024 to a second
 const RUN = 300, GONE = 330, RISE = 50, FALL = 110, SHOWS = 620; // how many cells a second its light runs, how far it gets, how many cells it takes to come and to go, and how far behind a light it can still bring the line back
 const INK = [[0, 0, 0], [66, 0, 22], [214, 14, 22], [255, 112, 48], [255, 238, 204]]; // from dark to where a light is
@@ -58,7 +58,7 @@ export function setup(params) {
   const s = params.st = {
     k: new Int32Array(4), to: new Int32Array(4), left: new Int32Array(4), on: 0, part: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0,
     up: new Int16Array(NODES), ways: new Uint8Array(NODES), dir: new Uint8Array(CELLS), back: new Uint16Array(CELLS), is: new Uint8Array(CELLS), head: new Int16Array(HEADS), front: new Int16Array(HEADS), gap: new Int16Array(HEADS),
-    pos: 0, pace: PACE, pull: 0, owed: 0, drift: 0, lean: 0, calm: 0, long: 0, size: [1000, 1000], hits: new Int32Array(FRONTS), at: new Int16Array(FRONTS), glow: new Int16Array(CELLS), busy: 0,
+    pos: 0, pace: PACE, pull: 0, owed: 0, drift: 0, lean: 0, calm: 0, far: 0, size: [1000, 1000], hits: new Int32Array(FRONTS), at: new Int16Array(FRONTS), glow: new Int16Array(CELLS), busy: 0,
     ln: new Int32Array(1025), arc: new Int32Array(513), one: new Int32Array(130), ink: new Uint32Array(1024), x: new Int32Array(153), y: new Int32Array(153),
   };
   for (let i = 0, v = 0; i <= 1024; i++) s.ln[i] = (v + 128) >> 8, v += div(1073741824 * 2, 2048 + 2 * i + 1);
@@ -92,9 +92,9 @@ function five(v, k) { // what a knob says, between five places
   const i = min(3, k >> 15);
   return v[i] + (((v[i + 1] - v[i]) * ((k - i * 32768) >> 3)) >> 12);
 }
-function behind(k) { // how many cells of light a head leaves, twice as many at every seventh of the knob
-  const e = k * 7, f = (e & 131071) >> 5;
-  return (((LONG * (4096 + ((f * (2689 + ((f * 1407) >> 12))) >> 12))) << (e >> 17)) + 2048) >> 12;
+function behind(k) { // how far the light lasts behind each of the twelve, 4096 to a cell
+  const e = k * 6, f = (e & 131071) >> 5;
+  return (LONG * (4096 + ((f * (2689 + ((f * 1407) >> 12))) >> 12))) << (e >> 17);
 }
 function tone(i) {
   const f = div(i * 3 + ((i * i * 2) >> 10), 5) + 1, j = min(3, f >> 8), g = min(256, f - j * 256);
@@ -174,9 +174,9 @@ export function update(dt, input, params) {
     if (to !== s.to[i]) s.to[i] = to, s.left[i] = GLIDE;
     s.k[i] += !s.on || t >= s.left[i] ? d : div(d * t, s.left[i]), s.left[i] = max(0, s.left[i] - t);
   }
-  const [k1, k2, k3] = s.k, long = behind(k3);
+  const [k1, k2, k3] = s.k, far = behind(k3), long = (far + 4095) >> 12;
   s.lean = five(UPRIGHT, k2);
-  if (!s.on) begin(s), walk(s, long), s.calm = k2, s.long = long;
+  if (!s.on) begin(s), walk(s, long), s.calm = k2, s.far = far;
   s.on = 1;
   let busy = 0;
   for (let h = 0; h < FRONTS; h++) if (s.hits[h]) (s.hits[h] += t) * RUN > GONE * 1024 ? (s.hits[h] = 0) : (busy = 1);
@@ -196,7 +196,7 @@ export function update(dt, input, params) {
   }
   s.calm += div((k2 - s.calm) * t, t + CALM); // while the second knob is ahead of the line, the light runs and lays it anew
   s.pace += div((clip(PACE + ((s.pull * PULL) >> 4) + (mag(k2 - s.calm) >> 7), SLOW, FAST) - s.pace) * t, t + LAZY);
-  s.pos += s.pace * t + clip((long - s.long) * ONE, 0, RUSH * t), s.long = long; // while the third knob goes up a light lasts longer because it runs ahead, as far as it can
+  s.pos += s.pace * t + clip(far - s.far, 0, RUSH * t), s.far = far; // while the third knob goes up a light lasts longer because it runs ahead, as far as it can
   for (; s.pos >= ONE; s.pos -= ONE) for (let h = 0; h < HEADS; h++) s.head[h] = next(s.head[h], s.dir[s.head[h]] >> 2);
   s.drift = (s.drift + t * DRIFT) & 0x3ffffff;
   walk(s, long);
@@ -219,7 +219,7 @@ export function update(dt, input, params) {
 }
 
 export function draw(display, params) {
-  const { dir, back, one, ink } = params.st, s = params.st, ph = s.pos, long = behind(s.k[2]), inv = div(1023 * 256, long), whole = long * ONE;
+  const { dir, back, one, ink } = params.st, s = params.st, ph = s.pos, whole = behind(s.k[2]), inv = div(1023 * 65536, whole >> 4);
   const half = five(WIDE, s.k[3]) >> 1, show = div(1023 * 256, SHOWS), all = SHOWS * ONE, glow = s.glow, busy = s.busy;
   for (let y = 0; y < H; y++) {
     const j = (y >> 3) * 9, f = y & 7;
