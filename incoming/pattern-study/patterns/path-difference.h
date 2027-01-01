@@ -61,7 +61,7 @@ constexpr int32_t FAR[5] = {1024, 2900, 4900, 6900, 9000};  // how many times br
 constexpr int32_t SHIFT[5] = {0, 1100, 1700, 2000, 2200};  // how far the sheets have gone toward the middle then, 4096 to all the way
 constexpr int32_t SHINE[5] = {4096, 4100, 4200, 4400, 4700};  // and how much more light there is, 4096 to one
 constexpr int32_t SHORT[5] = {72, 420, 1024, 1024, 1024}, LONG[5] = {1600, 1300, 1024, 1024, 1024};  // how wide an opening is, and how long, K2, 1024 to one
-constexpr int32_t WHOLE = 76, FILL[5] = {0, 0, 0, 2000, 4096};  // and how much of the way they have gone to this far from the middle then, in LEDs, which is past the panel, 4096 to all of it
+constexpr int32_t WHOLE = 76, FILL[5] = {0, 0, 0, 2048, 4096};  // and how much of the way they have gone to this far from the middle then, in LEDs, which is past the panel, 4096 to all of it. That is squared, so they set off slowly
 constexpr int32_t GAIN[5] = {6200, 5000, 4096, 3600, 3000};  // and how much light goes through then
 constexpr int32_t KEEP[2][5] = {{1024, 920, 840, 770, 700}, {1024, 1024, 900, 580, 360}};  // how close the lines are then, for K1 and for K2, 1024 to one. They widen with the sheets, and the bow goes with them
 constexpr int32_t PUSH[4] = {110000, 90000, 50000, 60000};  // how much of a wave each way gets longer while a knob is turned over its range. So every line sets off in the frame it is turned
@@ -235,7 +235,7 @@ void update(float dt, const InputFrame& input) {
     g.x += g.vx * t, g.y += g.vy * t, g.lean += g.sway * t;
     g.way = (g.way + g.rate * t + (i & 1 ? push : -push) * SLOW) & 0x3ffffff;
   }
-  const int32_t far = five(FAR, k_[0]), shift = five(SHIFT, k_[0]), narrow = five(SHORT, k_[1]), length = five(LONG, k_[1]), fill = five(FILL, k_[1]), keep = (five(KEEP[0], k_[0]) * five(KEEP[1], k_[1])) >> 10, lines = (five(LINES, k_[2]) * keep) >> 10, bow = (five(BOW, k_[3]) * keep) >> 10, cross = five(CROSS, k_[2]), calm = five(CALM, k_[2]);
+  const int32_t far = five(FAR, k_[0]), shift = five(SHIFT, k_[0]), narrow = five(SHORT, k_[1]), length = five(LONG, k_[1]), half = five(FILL, k_[1]), fill = (half * half) >> 12, keep = (five(KEEP[0], k_[0]) * five(KEEP[1], k_[1])) >> 10, lines = (five(LINES, k_[2]) * keep) >> 10, bow = (five(BOW, k_[3]) * keep) >> 10, cross = five(CROSS, k_[2]), calm = five(CALM, k_[2]);
   const int32_t gain = (((five(SHINE, k_[0]) * five(GAIN, k_[1])) >> 12) * 2896) >> 12;  // times the root of a half
   for (int32_t i = 0; i < N; i++) {
     const Sheet& g = g_[i];
