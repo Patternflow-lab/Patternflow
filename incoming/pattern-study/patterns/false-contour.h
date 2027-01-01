@@ -169,7 +169,7 @@ void draw() {  // every part where the light was when its turn came
       const int32_t u = hc_[i] + (((hc_[j] - hc_[i]) * g) >> 8), v = hs_[i] + (((hs_[j] - hs_[i]) * g) >> 8), o = ho_[i] + (((ho_[j] - ho_[i]) * g) >> 8) + b * shove_;
       const int32_t step = (((u * ca - v * sa) >> 14) * by) >> 12, down = (((v * ca + u * sa) >> 14) * by) >> 12;
       const uint8_t* const t = wide_ + (b * 3 + 1) * STEPS;
-      int32_t f = (STEPS << 9) + ((o * over) >> 4) + down * (y - PY) - step * PX;
+      int32_t f = STEPS * 300 + over * 53 + ((o * over) >> 4) + down * (y - PY) - step * PX;
       for (int32_t x = 0; x < W; x++, f += step) row_[x] = (uint8_t)(row_[x] + t[clip(f >> 10, -STEPS, 2 * STEPS - 1)]);
     }
     for (int32_t x = 0; x < W; x++) {

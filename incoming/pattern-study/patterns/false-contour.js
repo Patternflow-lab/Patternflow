@@ -28,7 +28,7 @@
 //
 // Knob 1: Lag. How far the slices have come apart. Down here they are all on time and lie alike, and the light is smooth, with no seam. From the first click each is later than the one before and bends less. From the middle on they are pushed apart as well, and up there a broad white river runs along the S
 // Knob 2: Slices. How finely the light is sliced. Down here every slice is cut in half at the same place, so the panel is black and white with a few edges between. On the way up a black and a white piece grow from that place, then from every new one, each half as wide
-// Knob 3: Spill. How far the light runs over, past black as well as past white. Down here black and white lie in two far corners. From the first click the light is turned up about its middle, and what is past white falls back to black while what is past black comes back as white, so up there a second black and a second white close in from those corners
+// Knob 3: Spill. How far the light runs over, past black as well as past white. Down here black and white lie in two far corners. From the first click the light is turned up about a place not far from black, so all of it moves, and what is past white falls back to black while what is past black comes back as white, so up there a second black and a second white close in from those corners
 // Knob 4: Rows. Which way the light lies. Down here it lies in an S from the lower left to the upper right. On the way up it turns as a whole while the S straightens, until the dark is at the bottom and the rows bend the other way
 //
 const W = 64, H = 128;
@@ -154,7 +154,7 @@ export function draw(display, params) { // every part where the light was when i
       const z = now - b * s.lag - ((s.roll * y) >> 7), i = (z >> 8) & (BEATS - 1), j = (i + 1) & (BEATS - 1), g = z & 255;
       const u = hc[i] + (((hc[j] - hc[i]) * g) >> 8), v = hs[i] + (((hs[j] - hs[i]) * g) >> 8), o = ho[i] + (((ho[j] - ho[i]) * g) >> 8) + b * s.shove;
       const step = (((u * ca - v * sa) >> 14) * by) >> 12, down = (((v * ca + u * sa) >> 14) * by) >> 12, at = (b * 3 + 1) * STEPS;
-      let f = (STEPS << 9) + ((o * over) >> 4) + down * (y - PY) - step * PX;
+      let f = STEPS * 300 + over * 53 + ((o * over) >> 4) + down * (y - PY) - step * PX;
       for (let x = 0; x < W; x++, f += step) row[x] += wide[at + clip(f >> 10, -STEPS, 2 * STEPS - 1)];
     }
     for (let x = 0; x < W; x++) { const v = ink[row[x]]; display.setPixel(x, y, v & 255, (v >> 8) & 255, v >> 16); }
