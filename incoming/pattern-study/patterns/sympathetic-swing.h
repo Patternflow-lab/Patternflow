@@ -137,12 +137,12 @@ void update(float dt, const InputFrame& input) {
   const int32_t a = ph_[0] >> 8, b = ph_[1] >> 8, e = ph_[2] >> 8, slow = ph_[3] >> 8;
   if (input.btnPressed[0]) {
     const bool own = sine(e + 16384) < 0;
-    v_[0] += own != (sine(a + 16384) < 0) ? -11000 : 11000, v_[1] += own != (sine(b + 16384) < 0) ? -15000 : 15000;
+    v_[0] += own != (sine(a + 16384) < 0) ? -13000 : 13000, v_[1] += own != (sine(b + 16384) < 0) ? -17500 : 17500;
   }
   for (int32_t n = t; n > 0; n -= 8) {  // a 128th of a second at a time
     const int32_t h = least(8, n);
     for (int32_t i = 0; i < 2; i++) {
-      v_[i] = clip(v_[i] - (((u_[i] * 3 + v_[i] * 2) * h) >> 10), -40000, 40000);
+      v_[i] = clip(v_[i] - (((u_[i] * 6 + v_[i] * 4) * h) >> 10), -40000, 40000);
       u_[i] += (v_[i] * h) >> 10;
     }
   }
@@ -154,16 +154,16 @@ void update(float dt, const InputFrame& input) {
     lamp_[0][i] = HOME[0][i] * 256 + ((((ga * sine(p)) >> 14) * r) >> 14) + u_[i];
     lamp_[1][i] = HOME[1][i] * 256 + ((((gb * sine(p + 16384)) >> 14) * r) >> 14) - u_[i];
   }
-  const int32_t k1 = k_[0] - 32768, k2 = k_[1] >> 4, k3 = soon(k_[2] >> 4, 1), k4 = k_[3] >> 4;  // 4096 to all
+  const int32_t k1 = k_[0] - 32768, k2 = k_[1] >> 4, k3 = soon(k_[2] >> 4, 1), face = soon(k_[2] >> 4, 0), k4 = k_[3] >> 4;  // 4096 to all
   z_ = TALL + TALL * 4096 / (k1 < 0 ? FAR_[1] + (((FAR_[1] - FAR_[0]) * (k1 >> 3)) >> 12) : FAR_[1] + (((FAR_[2] - FAR_[1]) * (k1 >> 3)) >> 12));  // 1024 to one
   bar_ = 256 - least(k4 >> 3, 40) - ((k4 * 158) >> 12), cell_ = 180 + (((4096 - k4) * 306) >> 12);  // every wall is cut in the middle at once, and the cuts come closer and closer together
   if (bar_ != was_) was_ = bar_, comb();
   const int32_t lengthen = 128 + ((k2 * 3686) >> 12) + ((((k2 * k2) >> 12) * 300) >> 12);  // 256 to one
   for (int32_t i = 0; i < N; i++) {
     Wall& w = wall_[i];
-    const int32_t c = 4096 - k3;
+    const int32_t c = 4096 - face;  // a wall turns first, and walks after
     w.fx = w.x + (((32 * 256 - w.x) * k3) >> 12), w.fy = w.y + ((((2 * i + 1) * 16384 / N - w.y) * k3) >> 12);
-    const int32_t sway = (sine(slow * w.sway + i * 9000) * 5000) >> 14, turn = w.turn + ((w.by * k3 + sway * c) >> 12);
+    const int32_t sway = (sine(slow * w.sway + i * 9000) * 5000) >> 14, turn = w.turn + ((w.by * face + sway * c) >> 12);
     w.c = sine(turn + 16384), w.s = sine(turn);
     w.l = clip(((w.size + (((520 - w.size) * k3) >> 12)) * lengthen) >> 8, 24, 6200), w.h = (TALL * (w.tall + (((410 - w.tall) * k3) >> 12))) >> 10;
   }

@@ -24,11 +24,11 @@
 // ===============================
 // @matrix 64x128
 // @knobs Low=-1..1, Long=0..4, Rank=0..1, Bars=0.06..1
-// Buttons: K1 tap knocks the two lamps apart. From the frame it is pressed the one is pushed on the way it goes and the other against it, every shadow sweeps wide, and it dies down within three seconds while they swing on in the time they had
+// Buttons: K1 tap knocks the two lamps apart. From the frame it is pressed the one is pushed on the way it goes and the other against it, every shadow sweeps wide, and it dies down within two seconds while they swing on in the time they had
 //
 // Knob 1: Low. How low the lamps hang. At the bottom they are far up, and a shadow is a narrow strip along the foot of its wall on a white floor. It opens in the middle. On the way up they come down to just over the walls and every shadow reaches further, until they run off the panel, lie over one another and turn a third of it black, and the walls in there are lines of light
 // Knob 2: Long. How long the walls are. Down here they are ten pins, each with two thin needles of shadow, and the floor is nearly empty. It opens in the middle. Up here the longest would reach across the panel, and the floor is cut into broad fields of mint, wine and black with little white between them
-// Knob 3: Rank. It opens at the bottom, where the walls stand about at every slant. On the way up each of them turns and walks to its place in one line down the middle, and at the top they are the slats of a blind, all alike and the same way apart, with the shadows lying over one another down the panel
+// Knob 3: Rank. It opens at the bottom, where the walls stand about at every slant. On the way up each of them turns to face the same way and walks to its place in one line down the middle, and at the top they are the slats of a blind, all alike and the same way apart, with the shadows lying over one another down the panel
 // Knob 4: Bars. It opens at the bottom, where the walls are solid. The first click cuts every wall in the middle and a blade of light comes through. From there on the cuts get wider and lie closer and closer together, so more come in from both ends, and at the top a wall is a fence and its shadow a sheaf of single rays that spread from its foot and blur
 //
 const W = 64, H = 128, N = 10;
@@ -98,12 +98,12 @@ export function update(dt, input, params) {
   const a = s.ph[0] >> 8, b = s.ph[1] >> 8, e = s.ph[2] >> 8, slow = s.ph[3] >> 8;
   if (input && input.btnPressed && input.btnPressed[0]) {
     const x = sine((a + 16384) & 65535) * sine((e + 16384) & 65535) < 0 ? -1 : 1, y = sine((b + 16384) & 65535) * sine((e + 16384) & 65535) < 0 ? -1 : 1;
-    s.v[0] += x * 11000, s.v[1] += y * 15000;
+    s.v[0] += x * 13000, s.v[1] += y * 17500;
   }
   for (let n = t; n > 0; n -= 8) { // a 128th of a second at a time
     const h = min(8, n);
     for (let i = 0; i < 2; i++) {
-      s.v[i] = clip(s.v[i] - (((s.u[i] * 3 + s.v[i] * 2) * h) >> 10), -40000, 40000);
+      s.v[i] = clip(s.v[i] - (((s.u[i] * 6 + s.v[i] * 4) * h) >> 10), -40000, 40000);
       s.u[i] += (s.v[i] * h) >> 10;
     }
   }
@@ -115,15 +115,15 @@ export function update(dt, input, params) {
     s.lamp[0][i] = HOME[0][i] * 256 + ((((ga * sine(p)) >> 14) * r) >> 14) + s.u[i];
     s.lamp[1][i] = HOME[1][i] * 256 + ((((gb * sine((p + 16384) & 65535)) >> 14) * r) >> 14) - s.u[i];
   }
-  const k1 = s.k[0] - 32768, k2 = s.k[1] >> 4, k3 = soon(s.k[2] >> 4, 1), k4 = s.k[3] >> 4; // 4096 to all
+  const k1 = s.k[0] - 32768, k2 = s.k[1] >> 4, k3 = soon(s.k[2] >> 4, 1), face = soon(s.k[2] >> 4, 0), k4 = s.k[3] >> 4; // 4096 to all
   s.z = TALL + div(TALL * 4096, k1 < 0 ? FAR[1] + (((FAR[1] - FAR[0]) * (k1 >> 3)) >> 12) : FAR[1] + (((FAR[2] - FAR[1]) * (k1 >> 3)) >> 12)); // how high the lamps hang, 1024 to one
   s.bar = 256 - min(k4 >> 3, 40) - ((k4 * 158) >> 12), s.cell = 180 + (((4096 - k4) * 306) >> 12); // every wall is cut in the middle at once, and the cuts come closer and closer together
   if (s.bar !== s.was) s.was = s.bar, comb(s);
   const long = 128 + ((k2 * 3686) >> 12) + ((((k2 * k2) >> 12) * 300) >> 12); // 256 to one
   for (let i = 0; i < N; i++) {
-    const w = s.wall[i], c = 4096 - k3;
+    const w = s.wall[i], c = 4096 - face; // a wall turns first, and walks after
     w.fx = w.x + (((32 * 256 - w.x) * k3) >> 12), w.fy = w.y + (((div((2 * i + 1) * 16384, N) - w.y) * k3) >> 12);
-    const sway = (sine((slow * w.sway + i * 9000) & 65535) * 5000) >> 14, turn = w.turn + ((w.by * k3 + sway * c) >> 12);
+    const sway = (sine((slow * w.sway + i * 9000) & 65535) * 5000) >> 14, turn = w.turn + ((w.by * face + sway * c) >> 12);
     w.c = sine((turn + 16384) & 65535), w.s = sine(turn & 65535);
     w.l = clip(((w.size + (((520 - w.size) * k3) >> 12)) * long) >> 8, 24, 6200), w.h = (TALL * (w.tall + (((410 - w.tall) * k3) >> 12))) >> 10;
   }
