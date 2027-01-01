@@ -37,30 +37,35 @@ const div = (a, b) => Math.trunc(a / b);
 const mix = (h, v) => { h = Math.imul(h ^ v, 2654435761), h ^= h >>> 15, h = Math.imul(h, 1274126177); return (h ^ (h >>> 13)) >>> 0; };
 const LOW = [-1, 0, 0, 0.06], TOP = [1, 4, 1, 1]; // where the four knobs end
 const GLIDE = 41; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
-const N = 6, CELL = 4, NX = W / CELL + 1, NY = H / CELL; // how many cuts, and how far apart the LEDs are at which the light is worked out. Between those it runs on straight, except beside a cut
+const N = 6, CELL = 4, NX = W / CELL + 1, NY = H / CELL, ROWS = 8; // how many cuts, how far apart the LEDs are at which the light is worked out, and how many rows of those are kept. Between them it runs on straight, except beside a cut
 const LIE = 11786, STRAY = 3760, SWING = 4000, TIDE = 2700; // which way the cuts lie, 65536 to all round, how far apart two may lie, how far the light swings to either side of straight across them, and how fast, 65536 to there and back in a second
 const SHORT = [112, 96, 432], BAND = 20; // how far a cut runs to each side of where it starts, 16 to an LED: at least, what chance adds and what luck adds, and how far down the panel from its own place it may start, LEDs
 const SLOW = 80, FAST = 736, MOST = 1760, BRAKE = 100; // how fast an end runs, 16 to an LED: when no light is held up, what the light adds, and at most, in a second, and how soon it stops, 1024 to a second
 const HOLD = [1300, 3000], WAIT = [100, 2400], FIRST = [500, 1500, 60, 2300, 1000, 1900], ZIP = 700; // how long a cut stays, at least and what chance adds, how long until the next, at least and what bad luck adds, and until each of the first, 1024 to a second, and how fast it zips shut, LEDs in a second, 16 to one
-const SEAM = [376, 154], RANK = [200, 544, 320], DRAWN = 400; // the place of each cut end to end: how far from one to the next and how long to each side. And side by side: how far apart, how long and how far every other one is shifted, 16 to an LED, and how much shorter they are halfway there, 1024 to all
-const THIN = 5, EDGE = 154, NEAR = [128, 96]; // half the width of a hairline, 16 to an LED, how far past its edge a cut still darkens, 256 to an LED, and how far from a cut every LED is worked out, along it and across, 16 to an LED
+const SEAM = [376, 154], RANK = [200, 512, 320], DRAWN = 400; // the place of each cut end to end: how far from one to the next and how long to each side. And side by side: how far apart, how long and how far every other one is shifted, 16 to an LED, and how much shorter they are halfway there, 1024 to all
+const THIN = 5, EDGE = 154; // half the width of a hairline, 16 to an LED, and how far past its edge a cut still darkens, 256 to an LED
+const TIP = 72, BENT = 128, REACH = 144; // how far from the end of a cut every LED is worked out, how far the light bows between four corners, and how far every corner is worked out, 16 to an LED
 const YANK = 150, PULL = 1900, SPRING = 80, REST = 11, GAPE = 130, SHARE = 60; // how long a tap pulls, 1024 to a second, how hard, how hard it is pulled back and how soon it is at rest, how long a cut takes to gape when more light meets it, and how long the light takes to find its way round, 1024 to a second
-const STEPS = 1280, ONE = 768, PITCH = 78, DENSE = 2112; // how many steps of light the tables have, 64 to twice as much, which of them the light in a whole plate is, how close the threads lie, 256 to three and a quarter LEDs, and from where on they run together because they are closer than the LEDs
+const STEPS = 1408, ONE = 768, PITCH = 78, DENSE = 2112; // how many steps of light the tables have, 64 to twice as much, which of them the light in a whole plate is, how close the threads lie, 256 to three and a quarter LEDs, and from where on they run together because they are closer than the LEDs
 const COLOURS = [[0, 0, 0], [20, 0, 90], [90, 40, 220], [215, 170, 255], [255, 245, 250], [255, 190, 60]]; // what a fifth more of the light each time looks like
+
+const BOW = [0, 3, 4, 3];
 
 let sr = 0, si = 0, gr = 0, gi = 0; // what bend() found
 
 export function setup(params) {
-  const cuts = () => new Int32Array(N), nodes = () => new Int32Array(2 * N * NX);
+  const cuts = () => new Int32Array(N), nodes = () => new Int32Array(ROWS * N * NX), rows = () => new Int32Array(ROWS * NX), squares = () => new Uint8Array(NY * (NX - 1)), leds = () => new Int32Array(CELL * CELL);
   const s = params.st = {
     k: Int32Array.of(32768, 32768, 0, 0), on: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0, part: 0, tide: 0, tap: 0, way: 1, off: 0, push: 0, jx: 0, jy: 0, carry: 0,
     hx: cuts(), hy: cuts(), dev: cuts(), l0: cuts(), l1: cuts(), g0: cuts(), g1: cuts(), shut: cuts(), hold: cuts(), wait: cuts(), side: cuts(), zip: cuts(), // each cut: where it starts, how it lies, how far it may run each way and how far it has, 65536 to all of it, whether it is on its way shut, and how long it stays
-    x: cuts(), y: cuts(), c: cuts(), q: cuts(), e0: cuts(), e1: cuts(), m: cuts(), a: cuts(), b: cuts(), f: cuts(), full: cuts(), met: cuts(), pn: cuts(), pt: cuts(), e: cuts(), o: cuts(), ka: cuts(), kb: cuts(), ia: cuts(), ib: cuts(), // and in this frame: its place, its ends, its middle, half its length and width, where its light bends round, how much of a cut it is yet, how much light meets it across and along, 1024 to one, and what that does to the plate
-    vx: nodes(), vy: nodes(), v: nodes(),
-    roots: new Int32Array(194), dome: new Int32Array(65), light: new Int32Array(STEPS), thread: new Int32Array(256), lit: -1, combed: -1,
+    x: cuts(), y: cuts(), c: cuts(), q: cuts(), e0: cuts(), e1: cuts(), m: cuts(), a: cuts(), b: cuts(), f: cuts(), foc: cuts(), core: cuts(), glow: cuts(), pa: cuts(), pb: cuts(), full: cuts(), met: cuts(), pn: cuts(), pt: cuts(), e: cuts(), o: cuts(), ka: cuts(), kb: cuts(), ia: cuts(), ib: cuts(), // and in this frame: its place, its ends, its middle, half its length and width, where its light bends round, how much of a cut it is yet, how much light meets it across and along, 1024 to one, and what that does to the plate
+    vx: nodes(), vy: nodes(), v: nodes(), sx: rows(), sy: rows(), sv: rows(), // what each cut does to the light at a few rows of the lattice, and all of them together
+    near: squares(), bent: squares(), split: squares(), over: squares(), deep: squares(), // which cuts end in a square, bow the light in it, run through it, darken it, and cover all of it, a bit for each
+    px: leds(), py: leds(), pv: leds(), hole: leds(), wire: leds(), // and the sixteen LEDs of one square
+    roots: new Int32Array(226), back: new Int32Array(226), dome: new Int32Array(65), light: new Int32Array(STEPS), comb: new Int32Array(STEPS), thread: new Int32Array(256), lit: -1, combed: -1,
     red: new Uint8Array(1024), green: new Uint8Array(1024), blue: new Uint8Array(1024),
   };
-  for (let i = 0; i < 194; i++) s.roots[i] = slow((i + 64) * 4194304) * 2; // 65536 to the root of 4294967296
+  for (let i = 0; i < 226; i++) s.roots[i] = slow((i + 32) * 8388608), s.back[i] = div(1073741824, s.roots[i]); // the root of every 8388608th number, and one over it
   for (let i = 0; i <= 64; i++) s.dome[i] = slow((4096 - i * i) * 16); // 256 to all
   for (let i = 0; i < 1024; i++) {
     const at = i * 5, n = min(4, at >> 10), f = at - n * 1024, [p, q] = [COLOURS[n], COLOURS[n + 1]];
@@ -86,8 +91,8 @@ function sine(t) { // 65536 to a turn, 16384 to one
 }
 function root(roots, n) { // of anything under 2147483648, by a table and straight on between its steps
   if (n <= 0) return 0;
-  const by = Math.clz32(n) & 30, m = (n << by) >>> 0, i = (m >>> 24) - 64;
-  return (roots[i] + (((roots[i + 1] - roots[i]) * ((m >>> 16) & 255)) >> 8)) >> (by >> 1);
+  const by = (Math.clz32(n) - 1) & 30, m = n << by, i = (m >> 23) - 32;
+  return (roots[i] + (((roots[i + 1] - roots[i]) * ((m >> 15) & 255)) >> 8)) >> (by >> 1);
 }
 function start(s, i) { // a new cut, as far from the others as chance finds
   let best = -1;
@@ -107,14 +112,17 @@ function gap(s, l, x, y) { // how far a place is from cut l, near enough, 16 to 
   const dx = x - s.x[l], dy = y - s.y[l], u = max(0, mag(((dx * s.c[l] + dy * s.q[l]) >> 14) - s.m[l]) - s.a[l]), v = max(0, mag((dy * s.c[l] - dx * s.q[l]) >> 14) - s.b[l]);
   return max(u, v) + ((min(u, v) * 3) >> 3);
 }
-function bend(roots, x, y, f) { // the flow round a cut of which the light bends round f, at x along it and y across, 16 to an LED: the root of z times z less f, 128 to an LED, less z, and z over that root, less one, 1024 to one
-  const ar = x * x - y * y - f, ai = mag(2 * x * y), ma = mag(ar), by = max(0, 17 - Math.clz32(ma | ai)), p = ma >> by, q = ai >> by, r = root(roots, p * p + q * q) << by;
-  const big = root(roots, ((r + ma) >> 1) << 6), small = big ? div(ai << 5, big) : 0;
+function bend(s, x, y, l) { // the flow round cut l, of which the light bends round f, at x along it and y across, 16 to an LED: the root of z times z less f, 128 to an LED, less z, and z over that root, less one, 1024 to one
+  const { roots, back } = s;
+  const ar = x * x - y * y - s.f[l], ai = mag(2 * x * y), ma = max(mag(ar), s.core[l]), z = Math.clz32(ma | ai), p = (ma << z) >>> 17, q = (ai << z) >>> 17;
+  const n = p * p + q * q, h = (n >> 23) - 32, t = (n >> 15) & 255, r0 = roots[h], b0 = back[h];
+  const r = ((r0 + (((roots[h + 1] - r0) * t) >> 8)) << 10) >> (z - 7), by = b0 + (((back[h + 1] - b0) * t) >> 8);
+  const n2 = (r + ma) << 5, z2 = (Math.clz32(n2) - 1) >> 1, m = n2 << (z2 * 2), h2 = (m >> 23) - 32, t2 = (m >> 15) & 255, r2 = roots[h2], b2 = back[h2];
+  const big = (r2 + (((roots[h2 + 1] - r2) * t2) >> 8)) >> z2, small = ((ai >> (10 - z2)) * (b2 + (((back[h2 + 1] - b2) * t2) >> 8))) >> 15;
   const u = ar < 0 ? small : big, v = ar < 0 ? big : small;
-  const a = x < 0 ? -u : u, b = y < 0 ? -v : v, c = x * 8 - a, d = y * 8 - b, m = c * a + d * b, n = d * a - c * b;
+  const a = x < 0 ? -u : u, b = y < 0 ? -v : v, c = x * 8 - a, d = y * 8 - b, k = 28 - z;
   sr = -c, si = -d;
-  if (r < 4096) gr = clip(div(m * 16, r + 14), -12000, 12000), gi = clip(div(n * 16, r + 14), -12000, 12000);
-  else gr = div(m, r >> 4), gi = div(n, r >> 4);
+  gr = (((c * a + d * b) >> k) * by) >> 15, gi = (((d * a - c * b) >> k) * by) >> 15;
 }
 
 export function update(dt, input, params) {
@@ -164,7 +172,7 @@ export function update(dt, input, params) {
     s.e0[i] = e0, s.e1[i] = e1, s.m[i] = (e0 + e1) >> 1;
     if (s.shut[i] && e1 - e0 < 4) start(s, i), s.e0[i] = s.e1[i] = s.m[i] = 0;
     const a = s.a[i] = max(11, (e1 - e0) >> 1), b = s.b[i] = min((a * 5) >> 3, THIN + ((((a * wide) >> 10) * s.met[i]) >> 14));
-    s.f[i] = a * a - b * b, s.full[i] = min(1024, (e1 - e0) * 21), s.ia[i] = div(1048576, a), s.ib[i] = div(1048576, b);
+    s.f[i] = a * a - b * b, s.foc[i] = root(s.roots, s.f[i]), s.core[i] = (s.f[i] >> 7) + 64, s.full[i] = min(1024, (e1 - e0) * 21), s.ia[i] = div(1048576, a), s.ib[i] = div(1048576, b);
     const k = (div(a * 1024, a - b) * s.full[i]) >> 10;
     s.ka[i] = (k * carry) >> 10, s.kb[i] = (k * (1024 - carry)) >> 10;
   }
@@ -179,7 +187,7 @@ export function update(dt, input, params) {
         const u = s.m[i] + ((h * s.a[i] * 5) >> 3), dx = s.x[i] + ((u * c) >> 14) - s.x[l], dy = s.y[i] + ((u * q) >> 14) - s.y[l];
         const n = ((dx * s.c[l] + dy * s.q[l]) >> 14) - s.m[l], w = (dy * s.c[l] - dx * s.q[l]) >> 14, off = min(64, max(mag(n) - s.a[l], mag(w) - s.b[l])); // where one slides over another what it does fades, so that nothing leaps
         if (off <= 0) continue;
-        bend(s.roots, n, w, s.f[l]);
+        bend(s, n, w, l);
         const e = s.e[l], o = s.o[l], r = clip(gr, -2000, 2000), m = clip(gi, -2000, 2000);
         vx += (((r * e + m * o) >> 10) * off) >> 6, vy += (((r * o - m * e) >> 10) * off) >> 6;
       }
@@ -188,7 +196,8 @@ export function update(dt, input, params) {
     s.pn[i] += ((clip(div((vy * c - vx * q) >> 14, 3), -2250, 2250) - s.pn[i]) * by) >> 8, s.pt[i] += ((clip(div((vx * c + vy * q) >> 14, 3), -2250, 2250) - s.pt[i]) * by) >> 8;
   }
   for (let i = 0; i < N; i++) {
-    const a = (s.pt[i] * s.ka[i]) >> 10, b = (s.pn[i] * s.kb[i]) >> 10;
+    const a = s.pa[i] = (s.pt[i] * s.ka[i]) >> 10, b = s.pb[i] = (s.pn[i] * s.kb[i]) >> 10;
+    s.glow[i] = min(1434, mag(s.pt[i])) * carry;
     s.e[i] = (a * s.c[i] - b * s.q[i]) >> 14, s.o[i] = (a * s.q[i] + b * s.c[i]) >> 14;
   }
   s.on = 1;
@@ -199,26 +208,152 @@ function free(s, i, u) { // how far an end may go on, 256 to at full speed. It s
   for (let l = 0; l < N; l++) if (l !== i && s.e1[l] - s.e0[l] > 24) far = min(far, gap(s, l, x, y));
   return clip((far - 40) * 5, 0, 256);
 }
-function lattice(s, j, to) { // what each cut does to the light at one row of the lattice
-  const { roots, vx, vy, v } = s;
-  for (let l = 0, o = to; l < N; l++) {
-    const c = s.c[l], q = s.q[l], e = s.e[l], w = s.o[l], a = (s.pt[l] * s.ka[l]) >> 10, b = (s.pn[l] * s.kb[l]) >> 10, dy = j * CELL * 16 - s.y[l], m = s.m[l], f = s.f[l];
-    for (let i = 0; i < NX; i++, o++) {
-      if (!s.full[l]) { vx[o] = vy[o] = v[o] = 0; continue; }
-      const dx = i * CELL * 16 - s.x[l];
-      bend(roots, ((dx * c + dy * q) >> 14) - m, (dy * c - dx * q) >> 14, f);
-      vx[o] = (gr * e + gi * w) >> 10, vy[o] = (gr * w - gi * e) >> 10, v[o] = (a * si - b * sr) >> 10;
+function lattice(s, j, lines) { // what each cut does to the light at rows j + 1 and j + 2 of the lattice, and all of them together. j is even
+  const { vx, vy, v, sx, sy, sv, jx, jy } = s;
+  for (let r = max(0, j + 1); r < j + 3; r++)
+    for (let i = 0, o = (r & (ROWS - 1)) * NX; i < NX; i++, o++) sx[o] = jx, sy[o] = jy, sv[o] = (jx * (r * CELL - 64) - jy * (i * CELL - 32)) >> 3;
+  for (let l = 0; l < N; l++) {
+    if (!s.full[l]) continue;
+    const c = s.c[l], q = s.q[l], e = s.e[l], w = s.o[l], pa = s.pa[l], pb = s.pb[l], inner = s.foc[l] - REACH, outer = s.foc[l] + REACH;
+    for (let kind = 0; kind < 5; kind++) { // every other one both ways first, then the ones in the middle of four of those, then the ones between two
+      const row = kind === 0 ? (j < 0 ? 0 : -1) : kind === 1 ? j + 4 : kind === 2 ? j + 3 : kind === 3 ? j + 2 : j + 1, odd = kind === 2 || kind === 3 ? 1 : 0;
+      if (row < 0 || row > NY) continue;
+      const at = (r) => ((r & (ROWS - 1)) * N + l) * NX, o = at(row), a = at(max(0, row - 1)), b = at(row + 1), dy = row * CELL * 16 - s.y[l], sc = c * CELL * 32, sq = q * CELL * 32;
+      const strip = ((64 * (kind === 2 ? mag(c) + mag(q) : max(mag(c), mag(q)))) >> 14) + 4, first = kind < 2 || (kind === 3 && (row === 0 || row === NY)) ? 99 : kind === 4 ? 1 : 0, last = kind === 4 ? NX - 1 : NX; // the ones at the edge have no four neighbours
+      let x = dy * q - s.x[l] * c - s.m[l] * 16384 + odd * (sc >> 1), y = dy * c + s.x[l] * q - odd * (sq >> 1);
+      for (let i = odd, p = o + odd; i < NX; i += 2, p += 2, x += sc, y -= sq) {
+        const au = mag(x >> 14), av = mag(y >> 14);
+        if (i >= first && i < last && (av >= REACH || au >= outer || (av >= strip && au <= inner))) { // far enough from its ends the light is what the four round about have between them
+          const [f, g, h, k] = kind === 2 ? [a + i - 1, a + i + 1, b + i - 1, b + i + 1] : [a + i, b + i, p - 1, p + 1];
+          vx[p] = (vx[f] + vx[g] + vx[h] + vx[k]) >> 2, vy[p] = (vy[f] + vy[g] + vy[h] + vy[k]) >> 2;
+          if (lines) v[p] = (v[f] + v[g] + v[h] + v[k]) >> 2;
+          continue;
+        }
+        bend(s, x >> 14, y >> 14, l);
+        vx[p] = (gr * e + gi * w) >> 10, vy[p] = (gr * w - gi * e) >> 10;
+        if (lines) v[p] = (pa * si - pb * sr) >> 10;
+      }
     }
+    for (let r = max(0, j + 1); r < j + 3; r++)
+      for (let i = 0, to = (r & (ROWS - 1)) * NX, o = to * N + l * NX; i < NX; i++, to++, o++) {
+        sx[to] += vx[o], sy[to] += vy[o];
+        if (lines) sv[to] += v[o];
+      }
+  }
+}
+function mark(s) { // which squares are so close to a cut that the light does not run straight across them, and which it darkens
+  const { near, bent, split, over, deep } = s;
+  near.fill(0), bent.fill(0), split.fill(0), over.fill(0), deep.fill(0);
+  for (let l = 0; l < N; l++) {
+    if (!s.full[l]) continue;
+    const c = s.c[l], q = s.q[l], a = s.a[l], b = s.b[l], la = a + BENT, lb = max(b + 45, BENT), px = s.x[l] + ((s.m[l] * c) >> 14), py = s.y[l] + ((s.m[l] * q) >> 14), ex = (la * mag(c) + lb * mag(q)) >> 14, ey = (la * mag(q) + lb * mag(c)) >> 14;
+    const i0 = clip((px - ex - 24) >> 6, 0, NX - 1), i1 = clip((px + ex + 40) >> 6, 0, NX - 1), j0 = clip((py - ey - 24) >> 6, 0, NY), j1 = clip((py + ey + 40) >> 6, 0, NY);
+    for (let j = j0; j < j1; j++) {
+      let u = (i0 * 64 + 24 - px) * c + (j * 64 + 24 - py) * q, w = (j * 64 + 24 - py) * c - (i0 * 64 + 24 - px) * q;
+      for (let i = i0; i < i1; i++, u += c * 64, w -= q * 64) {
+        const au = mag(u >> 14), aw = mag(w >> 14), tu = mag(au - s.foc[l]), far = aw < BENT && tu < BENT ? aw * aw + tu * tu : 99999, o = j * (NX - 1) + i;
+        if (far < TIP * TIP) near[o] |= 1 << l;
+        else {
+          if (aw < 46 && au < s.foc[l]) split[o] |= 1 << l;
+          if (far < BENT * BENT) bent[o] |= 1 << l;
+        }
+        if (au >= a + 45 || aw >= b + 45) continue;
+        const t = (((max(0, au - 34) * s.ia[l]) >> 10) * b) >> 10;
+        if (aw < root(s.roots, b * b + b * 20 - t * t) + 36) over[o] |= 1 << l;
+        let all = b > 40 && au < a && aw < b; // and whether its four corners lie in the open part, and so all of it
+        for (let n = 0; all && n < 4; n++) {
+          const right = n & 1 ? 24 : -24, below = n & 2 ? 24 : -24, cu = (u + right * c + below * q) >> 14, cw = (w + below * c - right * q) >> 14, e = (cu * s.ia[l]) >> 10, g = (cw * s.ib[l]) >> 10;
+          all = mag(cu) < a - 7 && (((1048576 - e * e - g * g) >> 10) * b) >> 7 > 264 - EDGE;
+        }
+        if (all) deep[o] |= 1 << l;
+      }
+    }
+  }
+}
+function level(vx, vy) { // how many steps of light that is
+  const d = vx * vx + vy * vy + 256, z = 31 - Math.clz32(d);
+  return (z << 6) + (d >> (z - 6)) - 576;
+}
+function across(a, b, c, d, bow, to) { // straight on between four corners, 16 to one, and bowed out between them
+  d = d - c - (b - a), c = (c - a) * 4, b = (b - a) * 4, a *= 16, bow *= 2;
+  for (let f = 0, o = 0; f < CELL; f++, a += c, b += d)
+    for (let h = 0; h < CELL; h++, o++) to[o] += (a + b * h + bow * (BOW[h] - BOW[f])) >> 4;
+}
+function special(s, i, j, up, down, lines) { // a square beside a cut: what is open of it, and the light in it, cut by cut
+  const { px, py, pv, hole, wire, vx, vy, v, sx, sy, sv, carry } = s, sq = j * (NX - 1) + i, near = s.near[sq], bent = s.bent[sq], split = s.split[sq], over = s.over[sq], a = up + i, b = down + i;
+  hole.fill(0), wire.fill(0), px.fill(0), py.fill(0), pv.fill(0);
+  for (let l = 0; over >> l; l++) {
+    if (!((over >> l) & 1)) continue;
+    const c = s.c[l] * 16, q = s.q[l] * 16, u0 = i * CELL * 16 - s.x[l], w0 = j * CELL * 16 - s.y[l];
+    let x = u0 * s.c[l] + w0 * s.q[l] - s.m[l] * 16384, y = w0 * s.c[l] - u0 * s.q[l];
+    for (let f = 0, o = 0; f < CELL; f++, x += q - c * CELL, y += c + q * CELL)
+      for (let h = 0; h < CELL; h++, o++, x += c, y -= q) {
+        const w = y >> 14;
+        if (mag(w) > s.b[l] + 10) continue;
+        const u = x >> 14, ua = (u * s.ia[l]) >> 10, ub = (w * s.ib[l]) >> 10, past = min((s.a[l] + 10 - mag(u)) * 16, ((((1048576 - ua * ua - ub * ub) >> 10) * s.b[l]) >> 7) + EDGE);
+        if (past <= 0) continue;
+        hole[o] = max(hole[o], (min(256, past) * s.full[l]) >> 10);
+        if (carry) wire[o] = max(wire[o], (s.dome[min(64, mag(ua) >> 4)] * s.glow[l]) >> 18);
+      }
+  }
+  const g = [[sx[a], sx[a + 1], sx[b], sx[b + 1], 0], [sy[a], sy[a + 1], sy[b], sy[b + 1], 0], [sv[a], sv[a + 1], sv[b], sv[b + 1], 0]]; // the four corners, and how far the light bows out between them
+  for (let l = 0, all = near | split | bent; all >> l; l++) {
+    if (!((all >> l) & 1)) continue;
+    const o = up * N + l * NX + i, n = down * N + l * NX + i, u = i * CELL * 16 - s.x[l], w = j * CELL * 16 - s.y[l], c = s.c[l] * 16, q = s.q[l] * 16, e = s.e[l], m = s.o[l], pa = s.pa[l], pb = s.pb[l], mid = [0, 0, 0];
+    let x = u * s.c[l] + w * s.q[l] - s.m[l] * 16384, y = w * s.c[l] - u * s.q[l];
+    if ((bent >> l) & 1) { // what it is halfway along the upper side
+      bend(s, (x + c * 2) >> 14, (y - q * 2) >> 14, l);
+      mid[0] = (gr * e + gi * m) >> 10, mid[1] = (gr * m - gi * e) >> 10, mid[2] = (pa * si - pb * sr) >> 10;
+      if (!((split >> l) & 1)) {
+        g[0][4] += mid[0] * 2 - vx[o] - vx[o + 1], g[1][4] += mid[1] * 2 - vy[o] - vy[o + 1], g[2][4] += mid[2] * 2 - v[o] - v[o + 1];
+        continue;
+      }
+    }
+    const own = [vx, vy, v].map((d) => [d[o], d[o + 1], d[n], d[n + 1]]);
+    for (let k = 0; k < 3; k++) for (let d = 0; d < 4; d++) g[k][d] -= own[k][d];
+    if ((near >> l) & 1) {
+      for (let f = 0, t = 0; f < CELL; f++, x += q - c * CELL, y += c + q * CELL)
+        for (let h = 0; h < CELL; h++, t++, x += c, y -= q) {
+          if (hole[t] === 256) continue;
+          bend(s, x >> 14, y >> 14, l);
+          px[t] += (gr * e + gi * m) >> 10, py[t] += (gr * m - gi * e) >> 10, pv[t] += (pa * si - pb * sr) >> 10;
+        }
+      continue;
+    }
+    // The cut runs through this square. On the side of the first corner the light runs straight on, and on the other side it is the same turned about.
+    const here = y, turned = (k, d, x, y) => -d - (k === 0 ? 2 * e : k === 1 ? 2 * m : (pa * (y >> 14) - pb * (x >> 14)) >> 6);
+    const t = own.map((d, k) => {
+      const [a0, a1, a2, a3, a4] = [0, 1, 2, 3, 4].map((h) => {
+        const right = h === 4 ? 2 : (h & 1) * 4, below = h === 4 ? 0 : (h >> 1) * 4, gx = x + right * c + below * q, gy = y + below * c - right * q, was = h === 4 ? mid[k] : d[h];
+        return gy < 0 !== here < 0 ? turned(k, was, gx, gy) : was;
+      });
+      return [a0 * 16, (a1 - a0) * 4, (a2 - a0) * 4, a3 - a2 - a1 + a0, (bent >> l) & 1 ? (a4 * 2 - a0 - a1) * 2 : 0];
+    });
+    for (let f = 0, o = 0; f < CELL; f++, x += q - c * CELL, y += c + q * CELL)
+      for (let h = 0; h < CELL; h++, o++, x += c, y -= q) {
+        const [dx, dy, dv] = t.map((d, k) => {
+          const was = (d[0] + d[1] * h + d[2] * f + d[3] * h * f + d[4] * (BOW[h] - BOW[f])) >> 4;
+          return y < 0 !== here < 0 ? turned(k, was, x, y) : was;
+        });
+        px[o] += dx, py[o] += dy, pv[o] += dv;
+      }
+  }
+  across(...g[0], px), across(...g[1], py), across(...g[2], pv);
+  for (let o = 0; o < CELL * CELL; o++) {
+    const at = level(clip(px[o], -20000, 20000), clip(py[o], -20000, 20000));
+    let b = s.light[at];
+    if (lines) b = min(1023, b + ((s.thread[((pv[o] * PITCH) >> 8) & 255] * s.comb[at]) >> 14));
+    px[o] = hole[o] ? (b * (256 - hole[o]) + min(1023, wire[o]) * hole[o]) >> 8 : b;
   }
 }
 
 export function draw(display, params) {
-  const s = params.st, { roots, light, thread, dome, red, green, blue, jx, jy, carry } = s, k2 = s.k[2] >> 6;
+  const s = params.st, { light, comb, thread, red, green, blue, carry, sx, sy, sv, px } = s, k2 = s.k[2] >> 6, lines = k2 > 0;
   if (carry !== s.lit) { // how bright each step of light is, 1023 to the most. The more the cuts carry, the darker the plate
     const fall = ((carry * 213) >> 10) - 21, by = 166 + (carry >> 3);
     for (let i = 0; i < STEPS; i++) {
       const y = fall - (((i - ONE) * by) >> 8), f = y & 63, p = 1024 + ((f * (43024 + f * 352)) >> 12), n = y >> 6; // 1024 to one
-      light[i] = n > 9 ? 0 : div(1047552, 1024 + (n < 0 ? p >> min(20, -n) : p << n));
+      light[i] = n > 9 ? 0 : div(1047552, 1024 + (n < 0 ? p >> min(20, -n) : p << n)), comb[i] = (light[i] * clip(DENSE - i * 2, 40, 256)) >> 4;
     }
     s.lit = carry;
   }
@@ -226,59 +361,39 @@ export function draw(display, params) {
     const deep = (k2 * (2253 - ((k2 * 1229) >> 10))) >> 10; // the first clicks do the most
     for (let i = 0; i < 256; i++) {
       const c = (sine((i * 256 + 16384) & 65535) + 16384) >> 5, n = (c * c) >> 10; // 1024 in the middle of a thread
-      thread[i] = 1024 + (((100 + ((n * 1331) >> 10) - 1024) * deep) >> 10);
+      thread[i] = ((100 + ((n * 1331) >> 10) - 1024) * deep) >> 10;
     }
     s.combed = k2;
   }
-  const near = new Int32Array(N), xs = new Int32Array(N), ys = new Int32Array(N);
-  lattice(s, 0, 0);
+  mark(s), lattice(s, -2, lines);
   for (let j = 0; j < NY; j++) {
-    const up = (j & 1) * N * NX, down = N * NX - up, cy = j * CELL * 16 + 24;
-    lattice(s, j + 1, down);
+    const up = (j & (ROWS - 1)) * NX, down = ((j + 1) & (ROWS - 1)) * NX;
+    if (!(j & 1)) lattice(s, j, lines);
     for (let i = 0; i < NX - 1; i++) {
-      let count = 0;
-      const cx = i * CELL * 16 + 24, v0 = (jx * (j * CELL - 64) - jy * (i * CELL - 32)) >> 3;
-      let xa = jx, xb = jx, xc = jx, xd = jx, ya = jy, yb = jy, yc = jy, yd = jy, pa = v0, pb = v0 - (jy >> 1), pc = v0 + (jx >> 1), pd = pb + (jx >> 1);
-      for (let l = 0, o = up + i, n = down + i; l < N; l++, o += NX, n += NX) {
-        if (!s.full[l]) continue;
-        const dx = cx - s.x[l], dy = cy - s.y[l], u = ((dx * s.c[l] + dy * s.q[l]) >> 14) - s.m[l], w = (dy * s.c[l] - dx * s.q[l]) >> 14;
-        if (mag(u) < s.a[l] + NEAR[0] && mag(w) < s.b[l] + NEAR[1]) { near[count++] = l; continue; }
-        xa += s.vx[o], xb += s.vx[o + 1], xc += s.vx[n], xd += s.vx[n + 1], ya += s.vy[o], yb += s.vy[o + 1], yc += s.vy[n], yd += s.vy[n + 1], pa += s.v[o], pb += s.v[o + 1], pc += s.v[n], pd += s.v[n + 1];
+      const sq = j * (NX - 1) + i, a = up + i, b = down + i, full = s.deep[sq], over = s.over[sq];
+      if (full && (!carry || full === over)) { // all of it lies in the open part of a cut
+        for (let f = 0; f < CELL; f++)
+          for (let h = 0; h < CELL; h++) {
+            let wire = 0;
+            if (carry) for (let l = 0; over >> l; l++) if ((over >> l) & 1) wire = max(wire, (s.dome[min(64, mag(((((i * CELL + h) * 16 - s.x[l]) * s.c[l] + ((j * CELL + f) * 16 - s.y[l]) * s.q[l] - s.m[l] * 16384) >> 14) * s.ia[l]) >> 14)] * s.glow[l]) >> 18);
+            wire = min(1023, wire);
+            display.setPixel(i * CELL + h, j * CELL + f, red[wire], green[wire], blue[wire]);
+          }
+        continue;
       }
-      for (let f = 0; f < CELL; f++) {
-        let x = xa * 4 + (xc - xa) * f, y = ya * 4 + (yc - ya) * f, p = pa * 4 + (pc - pa) * f;
-        const dx = (xb * 4 + (xd - xb) * f - x) >> 2, dy = (yb * 4 + (yd - yb) * f - y) >> 2, dp = (pb * 4 + (pd - pb) * f - p) >> 2, row = j * CELL + f;
-        for (let n = 0; n < count; n++) {
-          const l = near[n], u = i * CELL * 16 - s.x[l], w = row * 16 - s.y[l];
-          xs[n] = u * s.c[l] + w * s.q[l] - s.m[l] * 16384, ys[n] = w * s.c[l] - u * s.q[l];
-        }
-        for (let h = 0; h < CELL; h++, x += dx, y += dy, p += dp) {
-          let vx = x >> 2, vy = y >> 2, v = p >> 2, hole = 0, wire = 0;
-          for (let n = 0; n < count; n++) {
-            const l = near[n], u = xs[n] >> 14, w = ys[n] >> 14;
-            xs[n] += s.c[l] * 16, ys[n] -= s.q[l] * 16;
-            if (hole === 256) continue;
-            const ua = (u * s.ia[l]) >> 10, ub = (w * s.ib[l]) >> 10, past = ((((1048576 - ua * ua - ub * ub) >> 10) * s.b[l]) >> 7) + EDGE;
-            if (past > 0) {
-              const all = (min(256, past) * s.full[l]) >> 10;
-              if (all > hole) hole = all;
-              if (carry) wire = max(wire, (dome[min(64, mag(ua) >> 4)] * min(1434, mag(s.pt[l])) * carry) >> 18);
-              if (hole === 256) continue;
-            }
-            bend(roots, u, w, s.f[l]);
-            vx += (gr * s.e[l] + gi * s.o[l]) >> 10, vy += (gr * s.o[l] - gi * s.e[l]) >> 10;
-            v += (((s.pt[l] * s.ka[l]) >> 10) * si - ((s.pn[l] * s.kb[l]) >> 10) * sr) >> 10;
-          }
-          let b = 0;
-          if (hole < 256) {
-            if (count) vx = clip(vx, -20000, 20000), vy = clip(vy, -20000, 20000);
-            const d = max(256, vx * vx + vy * vy), z = 31 - Math.clz32(d), at = min(STEPS - 1, (z - 8) * 64 + ((d >> (z - 6)) & 63));
-            b = light[at];
-            if (k2) b = (b * (1024 + (((thread[((v * PITCH) >> 8) & 255] - 1024) * clip(DENSE - at * 2, 40, 256)) >> 8))) >> 10;
-          }
-          if (hole) b = (b * (256 - hole) + min(1023, wire) * hole) >> 8;
-          b = min(1023, b);
-          display.setPixel(i * CELL + h, row, red[b], green[b], blue[b]);
+      if (over | s.near[sq] | s.bent[sq] | s.split[sq]) {
+        special(s, i, j, up, down, lines);
+        for (let o = 0; o < CELL * CELL; o++) display.setPixel(i * CELL + (o & 3), j * CELL + (o >> 2), red[px[o]], green[px[o]], blue[px[o]]);
+        continue;
+      }
+      for (let f = 0; f < CELL; f++) { // and anywhere else how bright it is runs straight on from side to side
+        const side = (o) => level((sx[a + o] * 4 + (sx[b + o] - sx[a + o]) * f) >> 2, (sy[a + o] * 4 + (sy[b + o] - sy[a + o]) * f) >> 2), m = side(0), n = side(1);
+        const p0 = (sv[a] * 4 + (sv[b] - sv[a]) * f) * PITCH, dp = ((sv[a + 1] * 4 + (sv[b + 1] - sv[a + 1]) * f) * PITCH - p0) >> 2;
+        for (let h = 0; h < CELL; h++) {
+          let z = light[m] * 4 + (light[n] - light[m]) * h;
+          if (lines) z += (thread[((p0 + dp * h) >> 10) & 255] * (comb[m] * 4 + (comb[n] - comb[m]) * h)) >> 14;
+          z = min(1023, z >> 2);
+          display.setPixel(i * CELL + h, j * CELL + f, red[z], green[z], blue[z]);
         }
       }
     }
