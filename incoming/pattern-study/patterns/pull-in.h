@@ -33,15 +33,17 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W = FRAME_W, H = FRAME_H, ALL = 65536;  // lengths go 1024 to an LED, so this is the width of the panel
 constexpr float LOW_[4] = {0.0f, 0.0f, 0.0f, -1.0f}, SPAN[4] = {131072.0f, 32768.0f, 131072.0f, 65536.0f};  // where the four knobs start, and what takes each from there to 131072
 constexpr int32_t GLIDE = 41;  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
-constexpr int32_t NEAR[3] = {14848, 31744, 44032};  // where each side hangs with K1 down, in the middle and up
+constexpr int32_t NEAR[3] = {14848, 31744, 51200};  // where each side hangs with K1 down, in the middle and up
 constexpr int32_t FULL[3] = {116000, 76000, 64000};  // and how much charge it takes then, 65536 to one
 constexpr int32_t WIND[2] = {13312, 6144};  // how far the seam winds
 constexpr int32_t BOW = 6144;  // and how far the two lean toward one another, in turns along it
+constexpr int32_t EVEN[3] = {4096, 4096, 2700};  // how much of that is left with K1 down, in the middle and up, 4096 to all. Far inside each other they stand straighter, or they would run into the far edge
 constexpr int32_t BENT[3] = {0, 4096, 6144};  // how much of that there is with K2 down, in the middle and up, 4096 to all
 constexpr int32_t PHASE[3][2] = {{313, 2399}, {866, -3860}, {595, -3234}};  // of each of these three bends: how much of a turn to a row and to a second, 65536 to a turn
-constexpr int32_t FOLD[2][3] = {{20480, 2490, 2900}, {9216, 4170, -2300}};  // the folds K3 puts in it: how far they go, and the same two
+constexpr int32_t FOLD[2][3] = {{24576, 2490, 2900}, {6144, 4170, -2300}};  // the folds K3 puts in it: how far they go, and the same two
 constexpr int32_t WIDE = 1800;  // and how close together they are with K3 down, 4096 to what they are with it up
-constexpr int32_t SLID[3] = {-64, -72, 40};  // how many rows the whole seam slides along while K1, K2 or K3 is turned over its range
+constexpr int32_t SLID[4] = {-48, -48, 48, 48};  // how many rows the whole seam slides along while a knob is turned over its range, and all that goes on in it with it
+constexpr int32_t RUSH = 2560;  // and no more than this, 131072 to a row, 1024 to a second. So four hands at once do not make it race
 constexpr int32_t LATE = 9000;  // how much later the right side takes them, so that the gap is not the same all along
 constexpr int32_t START = 290;  // how full they are when it is switched on, 320 to all, and one less for every row from where they will touch first
 constexpr int32_t SPRING = 14;  // what brings a row back to where it hangs
@@ -58,23 +60,25 @@ constexpr int32_t DRAIN[3] = {176, 176, 340};  // how fast a fire uses it up
 constexpr int32_t STRIKE = 62000;  // the charge at which a row burns by itself
 constexpr int32_t OWN = 11;  // how much less it takes when it burns already
 constexpr int32_t NEXT = 6;  // and when its neighbour does
-constexpr int32_t WARM = 1500;  // if that one burns at least this much, 4096 to all
+constexpr int32_t WARM = 400;  // if that one burns at least this much, 4096 to all
 constexpr int32_t TOUCH = 1000;  // what a row burns at in the step the two touch
+constexpr int32_t ROOM = 24;  // if nothing burns within so many rows. So where a long stretch closes at once it still starts in one place and runs
 constexpr int32_t CATCH = 8;  // how fast a fire comes, 256 to all at once
-constexpr int32_t COOL = 6;  // and how fast it goes
+constexpr int32_t COOL = 8;  // and how fast it goes
 constexpr int32_t SPARK[2][3] = {{64, 48, 10}, {96, 64, 12}};  // where the two stand deep in each other one row goes by itself every so many steps, and up to so many more
-constexpr int32_t HIT = 36;  // how many steps a strike lasts. It reaches one more row every other step
-constexpr int32_t FIRST = 8;  // and this many in the first
-constexpr int32_t HITS[2] = {90, 240};  // how hard it drives each side
+constexpr int32_t HIT = 140;  // how many steps a strike lasts. It goes out from where it starts, up and down
+constexpr int32_t EACH = 4;  // a row every so many
+constexpr int32_t RING = 3;  // and it takes so many rows to either side with it
+constexpr int32_t HITS[2] = {2000, 5000};  // how hard it drives each side
 constexpr int32_t STRAY[3] = {0, 1700, 7500};  // how far the teeth stand out of line with K2 down, in the middle and up
 constexpr int32_t STIR = 6554;  // how fast they change places, 65536 to a turn a second
-constexpr int32_t BACK[5] = {8, 27, 90, 290, 930};  // how far behind the tip the light has gone down to a third with K4 down, a quarter of the way up and so on, four to an LED
-constexpr int32_t SIT[2][5] = {{0, 900, 1900, 1500, 1100}, {9000, 4600, 1700, 1400, 1100}};  // how bright that light is at the tip, and how bright the short glow on top of it, 1024 to one of the steps in INK
-constexpr int32_t BASE[5] = {0, 140, 500, 1100, 1900};  // what is there without any charge
+constexpr int32_t BACK[5] = {8, 38, 90, 230, 930};  // how far behind the tip the light has gone down to a third with K4 down, a quarter of the way up and so on, four to an LED
+constexpr int32_t SIT[2][5] = {{0, 1900, 2200, 1700, 1100}, {9000, 4200, 1600, 1500, 1100}};  // how bright that light is at the tip, and how bright the short glow on top of it, 1024 to one of the steps in INK
+constexpr int32_t BASE[5] = {0, 160, 400, 1000, 2000};  // what is there without any charge
 constexpr int32_t BURN[5] = {1000, 3000, 5400, 5200, 4800};  // what a fire puts on top of it where the two stand between each other
 constexpr int32_t INTO[2] = {10, 900};  // a fire starts at the tip of a tooth and goes in along it, and when it goes out it goes out all along it: how far in at full, 4096 to one, and how much of that an LED takes
 constexpr int32_t SHADE[2] = {0, 2600};  // how much of its light each side loses there, 4096 to all. The green loses more, or the two would mix to grey
-constexpr int32_t LEAST[5] = {400, 600, 1000, 2400, 3300};  // what a tip shows when its charge is all gone, 4096 to what it shows when it is full
+constexpr int32_t LEAST[5] = {400, 640, 1000, 2300, 3300};  // what a tip shows when its charge is all gone, 4096 to what it shows when it is full
 constexpr int32_t EVERY = 40503;  // from one row to the next, 65536 to a turn: with this no two rows near one another stand out alike, and they are spread evenly
 constexpr int32_t INK[2][5][3] = {{{0, 0, 0}, {46, 6, 70}, {136, 40, 214}, {208, 136, 255}, {250, 240, 255}}, {{0, 0, 0}, {24, 42, 0}, {112, 154, 0}, {208, 236, 70}, {252, 255, 226}}};  // violet and green, from dark to what burns
 
@@ -83,7 +87,7 @@ float nearK = 0.0f, looseK = 2.0f, foldsK = 0.0f, chargeK = 0.06f;  // where the
 static int32_t a_[2][H], v_[2][H], rest_[2][H];  // the two sides: where each row of them ends, how fast it goes, 256 to that and 256 to a second, and where it would hang
 static int32_t q_[H], f_[H], in_[H], gap_[H], feed_[H], b_[H], sit_[261];  // of each row the charge, 65536 to one, how hard it burns, 4096 to all, and how far in from the tip, how far apart the two are, and how fast it fills
 static int32_t k_[4], ph_[6];
-static int32_t on_, part_, left_, own_, tie_, drain_, full_, hit_, at_, wait_, was_;
+static int32_t on_, part_, left_, own_, slid_, tie_, drain_, full_, hit_, at_, wait_, was_;
 static uint32_t ink_[2][256], seed_;
 
 static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -123,20 +127,36 @@ static uint32_t tone(int32_t z, int32_t i) {
   return all;
 }
 
+static void slide(int32_t by) {  // the seam goes along, and every row hands what it is doing to the next. The folds go a quarter as far
+  for (int32_t i = 0; i < 3; i++) ph_[i] = (ph_[i] + ((PHASE[i][0] * by) >> 7)) & 0x3ffffff;
+  ph_[3] = (ph_[3] + ((EBB[0] * by) >> 7)) & 0x3ffffff;
+  for (int32_t i = 0; i < 2; i++) ph_[4 + i] = (ph_[4 + i] + ((FOLD[i][1] * by) >> 9)) & 0x3ffffff;
+  slid_ += by;
+  const int32_t n = slid_ >> 17;
+  if (!n) return;
+  slid_ -= n * 131072, at_ -= n;
+  for (int32_t z = 0; z < 2; z++) for (int32_t y = 0; y < H; y++) a_[z][y] -= rest_[z][y];
+  int32_t* const all[8] = {a_[0], a_[1], v_[0], v_[1], q_, f_, in_, gap_};
+  for (int32_t* const r : all) {
+    memcpy(b_, r, sizeof(b_));
+    for (int32_t y = 0; y < H; y++) r[y] = b_[H - 1 - mag(H - 1 - mag(y + n))];
+  }
+  for (int32_t z = 0; z < 2; z++) for (int32_t y = 0; y < H; y++) a_[z][y] += rest_[z][y];
+}
+
 static void hang(bool first) {  // where the two would hang if nothing pulled. When that moves it takes them along, so a knob has moved every row in the frame it is turned
-  const int32_t bent = way(BENT, soon(k_[1])), even = most(0, 4096 - bent), near = way(NEAR, k_[0]) + ((even * 3) >> 1), fold = early(k_[2]) >> 5, tight = WIDE + (((4096 - WIDE) * fold) >> 12), feed = way(FEED, k_[0]);
-  const int32_t slid = ((k_[0] >> 4) * SLID[0] + ((k_[1] - 65536) >> 4) * SLID[1] + fold * 2 * SLID[2]) >> 5;
+  const int32_t bent = way(BENT, soon(k_[1])), even = most(0, 4096 - bent), near = way(NEAR, k_[0]) + ((even * 3) >> 1), fold = early(k_[2]) >> 5, tight = WIDE + (((4096 - WIDE) * fold) >> 12), feed = way(FEED, k_[0]), leans = (bent * way(EVEN, k_[0])) >> 12;
   drain_ = way(DRAIN, k_[0]);
   for (int32_t y = 0; y < H; y++) {
     int32_t s[3];
-    for (int32_t i = 0; i < 3; i++) s[i] = sine((ph_[i] >> 10) + PHASE[i][0] * y + ((PHASE[i][0] * slid) >> 8));
+    for (int32_t i = 0; i < 3; i++) s[i] = sine((ph_[i] >> 10) + PHASE[i][0] * y);
     const int32_t wind = (WIND[0] * s[0] + WIND[1] * s[1]) >> 14, bow = (BOW * s[2]) >> 14;
     feed_[y] = feed + ((feed * EBB[2] * sine((ph_[3] >> 10) + EBB[0] * y)) >> 21);
     for (int32_t z = 0; z < 2; z++) {
       int32_t crease = 0;
-      for (int32_t i = 0; i < 2; i++) crease += (FOLD[i][0] * sine((ph_[4 + i] >> 10) + ((FOLD[i][1] * (y - 64) * tight) >> 12) + ((FOLD[i][1] * slid) >> 8) - z * LATE)) >> 14;
+      for (int32_t i = 0; i < 2; i++) crease += (FOLD[i][0] * sine((ph_[4 + i] >> 10) + ((FOLD[i][1] * (y - 64) * tight) >> 12) - z * LATE)) >> 14;
       if (z) crease = -crease;
-      const int32_t lean = bow + (z ? -wind : wind), to = near + ((lean * bent) >> 12) + ((crease * fold) >> 12);
+      const int32_t lean = bow + (z ? -wind : wind), to = near + ((lean * leans) >> 12) + ((crease * fold) >> 12);
       a_[z][y] = clip(first ? to : a_[z][y] + to - rest_[z][y], 0, ALL);
       rest_[z][y] = to;
     }
@@ -145,11 +165,16 @@ static void hang(bool first) {  // where the two would hang if nothing pulled. W
   full_ = way(FULL, k_[0]) + even * 4;
 }
 
+static bool alone(int32_t y) {  // nothing burns near here
+  for (int32_t i = most(0, y - ROOM); i <= least(H - 1, y + ROOM); i++) if (f_[i]) return false;
+  return true;
+}
+
 static void step() {  // 256 to a second
-  const int32_t hurt = hit_ ? FIRST + ((HIT - hit_) >> 1) : 0;  // a strike spreads from where it starts
+  const int32_t gone = hit_ ? (HIT - hit_) / EACH : -H;  // how far a strike has got
   for (int32_t y = 0; y < H; y++) {
     const int32_t g = ALL - a_[0][y] - a_[1][y];
-    if (g <= 0 && gap_[y] > 0 && q_[y] > 20000) f_[y] = most(f_[y], TOUCH);
+    if (g <= 0 && gap_[y] > 0 && q_[y] > 20000 && alone(y)) f_[y] = TOUCH;
     gap_[y] = g;
   }
   for (int32_t z = 0; z < 2; z++) {
@@ -159,9 +184,9 @@ static void step() {  // 256 to a second
     for (int32_t y = 0; y < H; y++) {
       const int32_t off = at[y] - rest[y], down = y < H - 1 ? at[y + 1] - rest[y + 1] : off, c = q_[y] >> 4, far = 4096 * REACH / (REACH + (most(0, gap_[y]) >> 6)), v = v_[z][y];
       const int32_t slow = DRAG + (v > 0 ? (SQUEEZE * far) >> 12 : 0);
-      const int32_t d = mag(y - at_);
+      const int32_t hurt = RING - mag(mag(y - at_) - gone);
       int32_t go = ((((((c * c) >> 12) * ((far * far) >> 12)) >> 12) * PULL[z]) >> 12) + ((-off * SPRING) >> 8) + ((((up + down - 2 * off) >> 3) * tie) >> 5) - (((v >> 4) * slow) >> 12);
-      if (d < hurt) go += (hurt - d) * HITS[z];
+      if (hurt > 0) go += hurt * HITS[z];
       v_[z][y] = clip(v + go, -TOP, TOP);
       up = off;
       const int32_t to = at[y] + (v_[z][y] >> 8);
@@ -172,16 +197,19 @@ static void step() {  // 256 to a second
   if (!--wait_) {
     const int32_t y = deal(H);
     wait_ = way(SPARK[0], k_[0]) + deal(way(SPARK[1], k_[0]));
-    if (gap_[y] < -8192 && q_[y] > (full_ >> 2) * 3) f_[y] = most(f_[y], 1600);
+    if (gap_[y] < -8192 && q_[y] > (full_ >> 2) * 3) f_[y] = most(f_[y], 600);
   }
   int32_t above = 0;
   for (int32_t y = 0; y < H; y++) {
-    const int32_t had = f_[y], heat = most(above, y < H - 1 ? f_[y + 1] : 0), to = gap_[y] < 0 && q_[y] + most(had * OWN, heat > WARM ? heat * NEXT : 0) > STRIKE ? 4096 : 0, d = mag(y - at_);
+    const int32_t had = f_[y], heat = most(above, y < H - 1 ? f_[y + 1] : 0), to = gap_[y] < 0 && (had || heat > WARM) && q_[y] + most(had * OWN, heat > WARM ? heat * NEXT : 0) > STRIKE ? 4096 : 0, hurt = RING - mag(mag(y - at_) - gone);
     above = had;
     f_[y] = had + (((to - had) * (to ? CATCH : COOL)) >> 8);
     in_[y] = f_[y] < 64 ? 0 : most(in_[y], ((f_[y] * f_[y]) >> 12) * INTO[0]);
-    if (d < hurt) q_[y] += most(0, ((112000 - d * 1000 - q_[y]) * (hurt - d)) >> 8);
-    q_[y] += ((full_ - q_[y]) * feed_[y] - ((q_[y] * (f_[y] >> 2)) >> 10) * drain_) >> 14;
+    if (hurt > 0) {
+      q_[y] += most(0, ((100000 - q_[y]) * hurt) >> 5);
+      if (gap_[y] < 0) f_[y] = most(f_[y], hurt * 300);
+    }
+    q_[y] += ((had > WARM ? 0 : (full_ - q_[y]) * feed_[y]) - ((q_[y] * (f_[y] >> 2)) >> 10) * drain_) >> 14;
   }
   if (hit_) hit_--;
 }
@@ -195,7 +223,7 @@ static void turn(int32_t t) {
 
 void setup() {
   seed_ = esp_random();
-  on_ = part_ = left_ = tie_ = drain_ = full_ = hit_ = 0, wait_ = 200, was_ = -1;
+  on_ = part_ = left_ = slid_ = tie_ = drain_ = full_ = hit_ = 0, wait_ = 200, was_ = -1;
   memset(k_, 0, sizeof(k_)), memset(v_, 0, sizeof(v_)), memset(f_, 0, sizeof(f_)), memset(in_, 0, sizeof(in_));
   for (int32_t i = 0; i < 6; i++) ph_[i] = deal(65536) << 10;
   own_ = deal(65536) << 10;
@@ -209,17 +237,21 @@ void update(float dt, const InputFrame& input) {
   part_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000) * 16;
   const int32_t t = part_ / 15625;  // 1024 to a second
   part_ -= t * 15625;
+  int32_t by = 0;
   for (int32_t i = 0; i < 4; i++) {
     PFParams::apply(input, i, knob[i], LOW_[i], LOW_[i] + 131072.0f / SPAN[i], 131072.0f / SPAN[i] / 48.0f);
     const int32_t to = clip(PFMath::ifloor((*knob[i] - LOW_[i]) * SPAN[i] + 0.5f), 0, 131072), d = to - k_[i];
-    if (d) k_[i] = !on_ || mag(d) < 128 ? to : k_[i] + d * t / (t + GLIDE);
+    if (!d) continue;
+    const int32_t went = !on_ || mag(d) < 128 ? d : d * t / (t + GLIDE);
+    k_[i] += went, by += went * SLID[i];
   }
   if (!on_) {
     hang(true);
     for (int32_t y = 0; y < H; y++) q_[y] = (full_ >> 6) * (START - mag(y - at_)) / 5;
   }
+  if (on_ && by) slide(clip(by, -RUSH * t, RUSH * t));
   on_ = 1;
-  if (input.btnPressed[3]) hit_ = HIT, at_ = 44 + deal(40);
+  if (input.btnPressed[3]) hit_ = HIT, at_ = 56 + deal(17);
   turn(t), hang(false);
   left_ += t;
   while (left_ >= 4) left_ -= 4, step();
@@ -233,22 +265,23 @@ void draw() {
     const int32_t back = five(BACK, k4);
     for (int32_t i = 0, e = five(SIT[0], k4) * 256, p = five(SIT[1], k4) * 256; i < 261; i++) sit_[i] = (e + p) >> 8, e -= e / back, p -= p / 10;
   }
-  const int32_t base = five(BASE, k4), dim = five(LEAST, k4), burns = five(BURN, k4), stray = way(STRAY, soon(k_[1]));
+  const int32_t base = five(BASE, k4), dim = five(LEAST, k4), burns = five(BURN, k4), stray = way(STRAY, soon(k_[1])), part = slid_ >> 5;  // and how far it has slid from one row to the next
   for (int32_t y = 0; y < H; y++) {  // how long each tooth is. Most keep close to the edge they stand in and a few go far
     const int32_t own = 2 * sine((own_ >> 10) + y * EVERY);
-    b_[y] = clip(a_[y & 1][y] + (((stray >> 2) * ((own * mag(own)) >> 15)) >> 11), 0, ALL);
+    const int32_t *const a = a_[y & 1], *const r = rest_[y & 1], n = least(H - 1, y + 1);
+    b_[y] = clip(a[y] + (((a[n] - r[n] - a[y] + r[y]) * part) >> 12) + (((stray >> 2) * ((own * mag(own)) >> 15)) >> 11), 0, ALL);
   }
   for (int32_t y = 0; y < H; y++) {
-    const int32_t z = y & 1, longs = b_[y], meets = most(y ? b_[y - 1] : 0, y < H - 1 ? b_[y + 1] : 0), has = least(4480, q_[y] * 17 / (full_ >> 8)), tip = dim + (((4096 - dim) * has) >> 12);
-    const int32_t into = in_[y], hot = (((least(4096, (f_[y] * f_[y]) >> 11) * ((has * has) >> 12)) >> 12) * burns) >> 12;
+    const int32_t z = y & 1, longs = b_[y], meets = most(y ? b_[y - 1] : 0, y < H - 1 ? b_[y + 1] : 0), n = least(H - 1, y + 1), full = q_[y] + (((q_[n] - q_[y]) * part) >> 12), fire = f_[y] + (((f_[n] - f_[y]) * part) >> 12), into = in_[y] + (((in_[n] - in_[y]) * part) >> 12);
+    const int32_t has = least(4480, full * 17 / (full_ >> 8)), tip = dim + (((4096 - dim) * has) >> 12), hot = (((least(4096, (fire * fire) >> 11) * ((has * has) >> 12)) >> 12) * burns) >> 12;
     for (int32_t x = 0; x < W; x++) {
       const int32_t at = z ? W - 1 - x : x, left = longs - at * 1024, c = least(1024, left);
       if (c <= 0) {
         PFCanvas::setPixel(x, y, 0, 0, 0);
         continue;
       }
-      const int32_t by = clip(meets - (W - 1 - at) * 1024, 0, 1024), glow = base + ((tip * sit_[least(260, left >> 8)]) >> 12);
-      const uint32_t v = ink_[z][least(255, (((glow * (4096 - ((SHADE[z] * by) >> 10))) >> 12) + ((((clip(into - ((left * INTO[1]) >> 10), 0, 4096) * hot) >> 12) * by) >> 10)) >> 4)];
+      const int32_t by = clip(meets - (W - 1 - at) * 1024, 0, 1024), glow = base + ((tip * sit_[least(260, left >> 8)]) >> 12), dark = (by * least(4096, left)) >> 12;
+      const uint32_t v = ink_[z][least(255, (((glow * (4096 - ((SHADE[z] * dark) >> 10))) >> 12) + ((((clip(into - ((left * INTO[1]) >> 10), 0, 4096) * hot) >> 12) * by) >> 10)) >> 4)];
       PFCanvas::setPixel(x, y, (uint8_t)(((v & 255) * c) >> 10), (uint8_t)((((v >> 8) & 255) * c) >> 10), (uint8_t)((((v >> 16) & 255) * c) >> 10));
     }
   }
