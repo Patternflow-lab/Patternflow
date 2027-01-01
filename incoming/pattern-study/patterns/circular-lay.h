@@ -65,8 +65,7 @@ static int32_t k_[4], to_[4], left_[4], part_;
 static bool on_;
 static uint32_t seed_, rock_, swing_, turn_, walk_, climb_;
 static int32_t age_[HITS], hard_[HITS], next_, calm_, over_;
-static uint16_t far_[768], share_[768];  // the root of a number from a quarter to one, and how much is heard of a middle that lies farther off, eight to an LED
-static uint16_t log_[513], tan_[257];    // how much lower the level lies for the shares together, and the angle a slope belongs to
+static uint16_t far_[769], blend_[2304], tan_[257];  // the root of a number from a quarter to one, how much nearer two middles are together, 32 to an LED of how much farther off the one is, and the angle a slope belongs to
 static uint16_t loose_[257], side_[512];
 static uint32_t thin_[416];
 static uint16_t bright_[416], bell_[256];
@@ -113,14 +112,13 @@ void setup() {
   for (int32_t i = 0; i < HITS; i++) age_[i] = HIT, hard_[i] = 0;
   rock_ = (uint32_t)deal(65536) << 16, turn_ = (uint32_t)deal(65536) << 16, walk_ = (uint32_t)deal(65536) << 16, climb_ = (uint32_t)deal(65536) << 16;
   swing_ = (uint32_t)(deal(9000) - 4500) << 16, swing_ += (uint32_t)deal(2) << 31;
-  for (int32_t i = 0; i < 768; i++) far_[i] = (uint16_t)root((uint32_t)(513 + 2 * i) * 2097152u);
+  for (int32_t i = 0; i < 768; i++) far_[i] = (uint16_t)root((uint32_t)(256 + i) * 4194304u);
+  far_[768] = 65535;
   uint32_t e = 16777216u;
-  for (int32_t i = 0; i < 768; i++) share_[i] = (uint16_t)(e >> 12), e = (uint32_t)(((uint64_t)e * 64857u) >> 16);
+  for (uint32_t i = 0, v = 139548960u; i < 2304; i++) blend_[i] = (uint16_t)(v >> 16), v -= (uint32_t)(((uint64_t)e << 19) / (16777216u + e)), e = (uint32_t)(((uint64_t)e * 16733582u) >> 24);
   e = 16777216u;
   for (uint32_t i = 0, by = 16775168u; i < 256; i++) bell_[i] = (uint16_t)(e >> 12), e = (uint32_t)(((uint64_t)e * by) >> 24), by = (uint32_t)(((uint64_t)by * 16773121u) >> 24);
   bell_[255] = 0;
-  uint32_t sum = 0;
-  for (int32_t i = 0; i <= 512; i++) log_[i] = (uint16_t)(sum >> 16), sum += 3221225472u / (uint32_t)(4104 + 16 * i);
   for (int32_t i = 0, a = 0; i <= 256; i++) {
     while (a < 8192 && sine(a) * 256 < i * cosine(a)) a++;
     tan_[i] = (uint16_t)a;
@@ -235,28 +233,28 @@ template <bool GLOW_> static void line(int32_t y, const int32_t* at, const int32
     dot<GLOW_>(i * 2 + 1, y, (n + at[i + 1]) >> 5, t + ((int16_t)(to[i + 1] - t) >> 1), (loose + lost[i + 1]) >> 1);
   }
 }
+static inline int32_t away(int32_t x, int32_t yy) {  // how far off a middle is, 256 to an LED
+  const int32_t q = x * x + yy, z = clz(q) >> 1;
+  const uint32_t m = (uint32_t)q << (2 * z), h = m >> 22, a = far_[h - 256];
+  return (int32_t)(a + (((far_[h - 255] - a) * ((m >> 14) & 255)) >> 8)) >> z;
+}
+static inline int32_t both(int32_t a, int32_t b) {  // the nearer of two, and nearer still where they are as near as one another, so that the one runs into the other
+  const int32_t d = a - b;
+  return (d < 0 ? a : b) - blend_[least(2303, (d < 0 ? -d : d) >> 3)];
+}
+static void __attribute__((noinline)) rise() {  // the three middles run into one another, and the level goes up from all of them
+  const int32_t xa = -512 - mx_[0], xb = -512 - mx_[1], xc = -512 - mx_[2];
+  int16_t* to = level_;
+  for (int32_t j = 0; j < DOWN; j++) {
+    const int32_t y = j * 2 - 2, a = y * 256 - my_[0], b = y * 256 - my_[1], c = y * 256 - my_[2], ya = a * a | 1, yb = b * b | 1, yc = c * c | 1;
+    const int32_t up = lift_ + ((ox_ * -34 + oy_ * (y - 64)) >> 6);
+    for (int32_t i = 0; i < ACROSS * 512; i += 512) *to++ = (int16_t)((both(both(away(xa + i, ya), away(xb + i, yb)), away(xc + i, yc)) + up + ((ox_ * (i >> 9)) >> 5)) >> 2);
+  }
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  // the three middles run into one another, and the level goes up from all of them
-  for (int32_t j = 0; j < DOWN; j++) {
-    const int32_t y = j * 2 - 2;
-    int32_t up = lift_ + ((ox_ * -34 + oy_ * (y - 64)) >> 6);
-    int32_t yy[3];
-    for (int32_t i = 0; i < 3; i++) yy[i] = (y * 256 - my_[i]) * (y * 256 - my_[i]) | 1;
-    for (int32_t i = 0; i < ACROSS; i++) {
-      int32_t r[3], low = 65535, sum = 0;
-      for (int32_t k = 0; k < 3; k++) {
-        const int32_t X = i * 512 - 512 - mx_[k], q = X * X + yy[k], z = clz(q) >> 1;
-        r[k] = far_[(int32_t)(((uint32_t)q << (2 * z)) >> 22) - 256] >> z;
-        if (r[k] < low) low = r[k];
-      }
-      for (int32_t k = 0; k < 3; k++) {
-        const int32_t d = (r[k] - low) >> 5;
-        if (d < 768) sum += share_[d];
-      }
-      level_[j * ACROSS + i] = (int16_t)((low - log_[(sum - 4096) >> 4] + up + ((ox_ * i) >> 5)) >> 2);
-    }
-  }
+  rise();
   int32_t at[2][33], to[2][33], lost[2][33];
   across(0, at[0], to[0], lost[0]);
   for (int32_t y = 0; y < FRAME_H; y++) {

@@ -54,19 +54,19 @@ export function setup(params) {
     k: new Int32Array(4), to: new Int32Array(4), left: new Int32Array(4), on: 0, part: 0,
     seed: Math.floor(Math.random() * 4294967296) >>> 0, rock: 0, swing: 0, turn: 0, walk: 0, climb: 0,
     age: new Int32Array(HITS).fill(HIT), hard: new Int32Array(HITS), next: 0, calm: CALM, over: 0,
-    far: new Uint16Array(768), share: new Uint16Array(768), log: new Uint16Array(513), tan: new Uint16Array(257), loose: new Uint16Array(257), side: new Uint16Array(512), // the root of a number from a quarter to one, how much is heard of a middle that lies farther off, eight to an LED, how much lower the level lies for the shares together, and the angle a slope belongs to
+    far: new Uint16Array(769), blend: new Uint16Array(2304), tan: new Uint16Array(257), loose: new Uint16Array(257), side: new Uint16Array(512), // the root of a number from a quarter to one, how much nearer two middles are together, 32 to an LED of how much farther off the one is, and the angle a slope belongs to
     thin: new Uint32Array(416), bright: new Uint16Array(416), bell: new Uint16Array(256), sky: new Uint32Array(448), silver: new Uint32Array(448), // red, green and blue in one number, ten bits each
     way: new Uint16Array(RINGS * 2), wide: new Uint16Array(RINGS * 2), glow: new Uint16Array(RINGS), level: new Int16Array(DOWN * ACROSS), // level: how far up the plate a place lies, 64 to an LED, at every other LED and one beyond the edges
-    mx: new Int32Array(3), my: new Int32Array(3), ox: 0, oy: 0, lift: 0, r: new Int32Array(3), yy: new Int32Array(3), hit: new Int32Array(HITS), glows: new Int32Array(HITS),
+    mx: new Int32Array(3), my: new Int32Array(3), ox: 0, oy: 0, lift: 0, hit: new Int32Array(HITS), glows: new Int32Array(HITS),
     at: [new Int32Array(33), new Int32Array(33)], ways: [new Int32Array(33), new Int32Array(33)], lost: [new Int32Array(33), new Int32Array(33)],
   };
   s.rock = deal(s, 65536) * 65536, s.turn = deal(s, 65536) * 65536, s.walk = deal(s, 65536) * 65536, s.climb = deal(s, 65536) * 65536;
   s.swing = (deal(s, 9000) - 4500 + deal(s, 2) * 32768) * 65536 >>> 0;
-  for (let i = 0; i < 768; i++) s.far[i] = root((513 + 2 * i) * 2097152);
-  for (let i = 0, e = 16777216; i < 768; i++) s.share[i] = e >> 12, e = Math.floor(e * 64857 / 65536);
+  for (let i = 0; i < 768; i++) s.far[i] = root((256 + i) * 4194304);
+  s.far[768] = 65535;
+  for (let i = 0, e = 16777216, v = 139548960; i < 2304; i++) s.blend[i] = v >> 16, v -= Math.floor(e * 524288 / (16777216 + e)), e = Math.floor(e * 16733582 / 16777216);
   for (let i = 0, e = 16777216, by = 16775168; i < 256; i++) s.bell[i] = e >> 12, e = Math.floor(e * by / 16777216), by = Math.floor(by * 16773121 / 16777216);
   s.bell[255] = 0;
-  for (let i = 0, sum = 0; i <= 512; i++) s.log[i] = sum >>> 16, sum += div(3221225472, 4104 + 16 * i);
   for (let i = 0, a = 0; i <= 256; i++) {
     while (a < 8192 && sine(a) * 256 < i * cosine(a)) a++;
     s.tan[i] = a;
@@ -179,25 +179,20 @@ function across(s, j, o) { // how far up the plate every other LED of a line lie
   }
 }
 
+function away(far, x, yy) { // how far off a middle is, 256 to an LED
+  const q = x * x + yy, z = Math.clz32(q) >> 1, m = (q << (2 * z)) >>> 0, h = m >>> 22, a = far[h - 256];
+  return (a + (((far[h - 255] - a) * ((m >>> 14) & 255)) >> 8)) >> z;
+}
+const both = (blend, a, b) => min(a, b) - blend[min(2303, abs(a - b) >> 3)]; // the nearer of two, and nearer still where they are as near as one another, so that the one runs into the other
+
 export function draw(display, params) {
-  const s = params.st, { far, share, log, thin, bright, bell, side, way, wide, glow, sky, silver, r, yy } = s;
+  const s = params.st, { far, blend, thin, bright, bell, side, way, wide, glow, sky, silver } = s;
   // the three middles run into one another, and the level goes up from all of them
-  for (let j = 0; j < DOWN; j++) {
-    const y = j * 2 - 2, up = s.lift + ((s.ox * -34 + s.oy * (y - 64)) >> 6);
-    for (let i = 0; i < 3; i++) yy[i] = (y * 256 - s.my[i]) * (y * 256 - s.my[i]) | 1;
-    for (let i = 0; i < ACROSS; i++) {
-      let low = 65535, sum = 0;
-      for (let k = 0; k < 3; k++) {
-        const x = i * 512 - 512 - s.mx[k], q = x * x + yy[k], z = Math.clz32(q) >> 1;
-        r[k] = far[((q << (2 * z)) >>> 22) - 256] >> z;
-        if (r[k] < low) low = r[k];
-      }
-      for (let k = 0; k < 3; k++) {
-        const d = (r[k] - low) >> 5;
-        if (d < 768) sum += share[d];
-      }
-      s.level[j * ACROSS + i] = (low - log[(sum - 4096) >> 4] + up + ((s.ox * i) >> 5)) >> 2;
-    }
+  const xa = -512 - s.mx[0], xb = -512 - s.mx[1], xc = -512 - s.mx[2];
+  for (let j = 0, p = 0; j < DOWN; j++) {
+    const y = j * 2 - 2, a = y * 256 - s.my[0], b = y * 256 - s.my[1], c = y * 256 - s.my[2], ya = a * a | 1, yb = b * b | 1, yc = c * c | 1;
+    const up = s.lift + ((s.ox * -34 + s.oy * (y - 64)) >> 6);
+    for (let i = 0; i < ACROSS; i++) s.level[p++] = (both(blend, both(blend, away(far, xa + i * 512, ya), away(far, xb + i * 512, yb)), away(far, xc + i * 512, yc)) + up + ((s.ox * i) >> 5)) >> 2;
   }
   across(s, 0, 0);
   for (let y = 0; y < H; y++) {
