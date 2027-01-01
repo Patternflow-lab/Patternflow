@@ -12,10 +12,10 @@
 //
 // Cost. What runs through the blocks is worked out eleven times in four
 // seconds, 42 pieces at a time. A frame works out where every block begins and
-// ends at 256 places across the stack. An LED then looks up how far along the
+// ends at 128 places across the stack. An LED then looks up how far along the
 // stack it is, which takes one step or none from the LED beside it, and reads
 // two pieces of light going down and two going up. An LED in an open joint
-// costs next to nothing. The tables are static, 56 KB, and nothing is asked of
+// costs next to nothing. The tables are static, 29 KB, and nothing is asked of
 // PFMem. None of the knobs costs much more at one end than at the other.
 
 #pragma once
@@ -34,7 +34,7 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W = FRAME_W, H = FRAME_H, WAY = 256, HIST = 32;  // the blocks are worked out at so many places across them, four to an LED while they lie, and the last so many steps are kept, for the places that hear late
+constexpr int32_t W = FRAME_W, H = FRAME_H, WAY = 128, HIST = 32;  // the blocks are worked out at so many places across them, two to an LED while the stack stands upright, and the last so many steps are kept, for the places that hear late
 constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, 0.0f}, SPAN[4] = {65536.0f, 32768.0f, 131072.0f, 131072.0f};  // where the four knobs start, and what takes each from there to 131072
 constexpr int32_t GLIDE = 136;  // the picture goes from one click of a knob to the next. It sets off in the frame the knob moves and gets there in this long, 1024 to a second, at one speed all the way, so a hand that goes on turning meets no steps
 constexpr int32_t N = 15, M = 42;
@@ -53,7 +53,7 @@ constexpr int32_t LATE[5] = {0, 720, 1800, 2400, 3200}, LATEST = 7500;  // how m
 constexpr int32_t FIRST[5] = {0, 0, 0, 5120, 11776};  // how far from the left edge it is heard first, 256 to an LED
 constexpr int32_t TILT[5] = {-280, 190, 410, 560, 760};  // and how far the whole stack leans, 1024 to an LED down for an LED across
 constexpr int32_t SIZE[5] = {540, 840, 1300, 1900, 2600};  // how big the blocks are, K2, 1024 to one
-constexpr int32_t EDGE[5] = {0, 44, 124, 204, 256}, SLIP[4] = {34, -26, 40, -30}, CUT[5] = {0, 440, 740, 920, 1024};  // where the four strips of K3 begin, how many LEDs each slides along the stack, and how far the places in one have gone to its middle, 1024 to all the way
+constexpr int32_t EDGE[5] = {0, 22, 62, 102, 128}, SLIP[4] = {34, -26, 40, -30}, CUT[5] = {0, 440, 740, 920, 1024};  // where the four strips of K3 begin, how many LEDs each slides along the stack, and how far the places in one have gone to its middle, 1024 to all the way
 constexpr int32_t UPRIGHT = 7864;  // where K4 opens. The stack stands upright there, and at the top it lies on its side
 constexpr int32_t KNOCK = 120000, KICK = 80, LOAD = 40, DRAG = 8;  // a tap pushes the joints open so hard for so long, 1024 to a second, and the load pushes them shut
 constexpr int32_t TAPS = 3, RUN = 20, BAND = 4600, GONE = 2000;  // as many taps at once, how far the light of one goes in a 1024th of a second, 256 to an LED, how broad it gets, and when it is out
@@ -62,10 +62,10 @@ constexpr int32_t COLD[5][4] = {{0, 10, 18, 30}, {700, 80, 14, 8}, {2200, 232, 6
 
 float lateK = 0.0f, sizeK = 2.0f, cutK = 0.0f, turnK = 0.06f;  // where the Lab opens them
 
-struct Light { int32_t down, up; };
+struct Light { int16_t down, up; };
 struct Spot { int32_t late, from, part; const Light *was, *is; int32_t ends[N][2]; };  // one place across the stack. How late it hears, where the middle block begins there, how far it is from one step to the next, the two steps, and where every block begins and ends
 static Light light_[HIST][M];  // what runs down and what runs up in every piece of a block, and how far each joint is open, for the last steps
-static int32_t gap_[HIST][N];
+static int16_t gap_[HIST][N];
 static Spot spot_[WAY];
 static int32_t high_[N], over_[N], sn_, cs_;
 static uint32_t ink_[1024];
@@ -116,18 +116,18 @@ static void step() {  // everything in the blocks goes one piece on
   for (int32_t k = 0, i = 0; k < N; k++) {
     const int32_t e = i + BAR[k][0] - 1;
     for (int32_t j = i; j < e; j++) next[j + 1].down = is[j].down, next[j].up = is[j + 1].up;
-    if (!k) next[0].down = REST - is[0].up;  // the two ends of the stack always feel the load
-    if (k == N - 1) next[e].up = REST - is[e].down;
+    if (!k) next[0].down = (int16_t)(REST - is[0].up);  // the two ends of the stack always feel the load
+    if (k == N - 1) next[e].up = (int16_t)(REST - is[e].down);
     else {
       const int32_t p = BAR[k][2], q = BAR[k + 1][2], x = is[e].down, y = is[e + 1].up, both = 2 * (q * x + p * y) / (p + q);  // what comes to the joint from above and from below, and how hard the two press on one another if they touch
       const int32_t blow = blow_ && where_ == k ? HARD : 0, was = gap_[a][k];
       int32_t press = both, open = 0;
       if (blow || was > 0 || both < PULL) press = blow, open = clip(was + (((16 * (blow - 2 * y) / q + 16 * (blow - 2 * x) / p) * OPEN) >> 10), 0, WIDE);  // they do not touch, so an end feels the blow or nothing, and both ends move
-      gap_[b][k] = open, next[e].up = press - x, next[e + 1].down = press - y;
+      gap_[b][k] = (int16_t)open, next[e].up = (int16_t)(press - x), next[e + 1].down = (int16_t)(press - y);
     }
     i = e + 1;
   }
-  for (int32_t j = 0; j < M; j++) next[j].down = (((next[j].down - half) * KEEP) >> 8) + half, next[j].up = (((next[j].up - half) * KEEP) >> 8) + half;
+  for (int32_t j = 0; j < M; j++) next[j].down = (int16_t)((((next[j].down - half) * KEEP) >> 8) + half), next[j].up = (int16_t)((((next[j].up - half) * KEEP) >> 8) + half);
   now_ = (now_ + 1) & 0xfffff;
 }
 
@@ -178,9 +178,9 @@ void update(float dt, const InputFrame& input) {
   for (int32_t i = 0, n = 0; i < WAY; i++) {
     if (i >= EDGE[n + 1]) n++;
     Spot& s = spot_[i];
-    const int32_t at = i * 64 + ((((EDGE[n] + EDGE[n + 1]) * 32 - i * 64) * cut) >> 10), z = mag(at - first), after = late * ((((z * z) >> 8) * 41 + z * 1024) >> 8) / 227000;  // later and later the farther it is, so the fronts bend
+    const int32_t at = i * 128 + ((((EDGE[n] + EDGE[n + 1]) * 64 - i * 128) * cut) >> 10), z = mag(at - first), after = late * ((((z * z) >> 8) * 41 + z * 1024) >> 8) / 227000;  // later and later the farther it is, so the fronts bend
     const int32_t T = now - after, w = T & 255, a = (T >> 8) & 31, b = (a + 1) & 31, from = TOP + (((at - W * 128) * tilt) >> 10) + ((SLIP[n] * slip) >> 2);
-    const int32_t *const g = gap_[a], *const q = gap_[b];
+    const int16_t *const g = gap_[a], *const q = gap_[b];
     s.late = after, s.from = from, s.part = w, s.was = light_[a], s.is = light_[b];
     int32_t k = MID, y = from;
     while (k > 0 && y > -FAR) {  // the blocks above, as far as the panel goes. Those beyond it are put out of the way
@@ -210,7 +210,7 @@ static inline uint32_t lit(const Spot& s, int32_t v0, int32_t b, bool taps) {  /
 }
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t sn = sn_, cs = cs_, wide = 8388608 / ((W * 128 * cs + H * 128 * mag(sn)) >> 14);
+  const int32_t sn = sn_, cs = cs_, wide = 4194304 / ((W * 128 * cs + H * 128 * mag(sn)) >> 14);
   bool taps = false;
   for (int32_t j = 0; j < TAPS; j++) taps |= hits_[j] < 9999;
   int32_t k = MID;
@@ -219,7 +219,7 @@ void draw() {
     int32_t along = Y * cs - (128 - W * 128) * sn, across = (128 - W * 128) * cs + Y * sn;
     for (int32_t x = 0; x < W; x++, along -= 256 * sn, across += 256 * cs) {
       const int32_t v0 = along >> 14;  // how far along the stack, and which place across it
-      const Spot& s = spot_[clip((((across >> 14) * wide) >> 16) + 128, 0, WAY - 1)];
+      const Spot& s = spot_[clip((((across >> 14) * wide) >> 16) + 64, 0, WAY - 1)];
       while (k < N - 1 && s.ends[k + 1][0] < v0 + 128) k++;
       while (k > 0 && s.ends[k][0] >= v0 + 128) k--;
       if (s.ends[k][0] <= v0 - 128 && s.ends[k][1] >= v0 + 128) {  // all of the LED is in one block, as nearly all of them are

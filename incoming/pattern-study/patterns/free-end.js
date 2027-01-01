@@ -32,7 +32,7 @@
 // Knob 3: Cut. It opens at the bottom, where the fronts run smoothly from edge to edge. On the way up the panel is cut into four upright strips that slide past one another, and everything in a strip comes to hear at the same moment, until they are four towers of square blocks, each with its own part of the stack
 // Knob 4: Turn. How far the stack is laid over. It opens near the bottom, where the blocks lie on one another. Every click turns all of it two degrees more, and at the top they stand side by side, the light runs across the panel and the fronts hang down it
 //
-const W = 64, H = 128, WAY = 256, HIST = 32; // the blocks are worked out at so many places across them, four to an LED while they lie, and the last so many steps are kept, for the places that hear late
+const W = 64, H = 128, WAY = 128, HIST = 32; // the blocks are worked out at so many places across them, two to an LED while the stack stands upright, and the last so many steps are kept, for the places that hear late
 const { max, min, abs } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => Math.trunc(a / b);
@@ -53,7 +53,7 @@ const LATE = [0, 720, 1800, 2400, 3200], LATEST = 7500; // how much later the fa
 const FIRST = [0, 0, 0, 5120, 11776]; // how far from the left edge it is heard first, 256 to an LED
 const TILT = [-280, 190, 410, 560, 760]; // and how far the whole stack leans, 1024 to an LED down for an LED across
 const SIZE = [540, 840, 1300, 1900, 2600]; // how big the blocks are, K2, 1024 to one
-const EDGE = [0, 44, 124, 204, 256], SLIP = [34, -26, 40, -30], CUT = [0, 440, 740, 920, 1024]; // where the four strips of K3 begin, how many LEDs each slides along the stack, and how far the places in one have gone to its middle, 1024 to all the way
+const EDGE = [0, 22, 62, 102, 128], SLIP = [34, -26, 40, -30], CUT = [0, 440, 740, 920, 1024]; // where the four strips of K3 begin, how many LEDs each slides along the stack, and how far the places in one have gone to its middle, 1024 to all the way
 const UPRIGHT = 7864; // where K4 opens. The stack stands upright there, and at the top it lies on its side
 const KNOCK = 120000, KICK = 80, LOAD = 40, DRAG = 8; // a tap pushes the joints open so hard for so long, 1024 to a second, and the load pushes them shut
 const TAPS = 3, RUN = 20, BAND = 4600, GONE = 2000; // as many taps at once, how far the light of one goes in a 1024th of a second, 256 to an LED, how broad it gets, and when it is out
@@ -146,7 +146,7 @@ export function update(dt, input, params) {
   for (let k = 0; k < N; k++) s.high[k] = (BAR[k][1] * size) >> 6, s.over[k] = div(16777216, s.high[k]); // how tall a piece of it is, 256 to an LED
   for (let i = 0, n = 0; i < WAY; i++) {
     if (i >= EDGE[n + 1]) n++;
-    const at = i * 64 + ((((EDGE[n] + EDGE[n + 1]) * 32 - i * 64) * cut) >> 10), z = abs(at - first), after = div(late * ((((z * z) >> 8) * 41 + z * 1024) >> 8), 227000); // later and later the farther it is, so the fronts bend
+    const at = i * 128 + ((((EDGE[n] + EDGE[n + 1]) * 64 - i * 128) * cut) >> 10), z = abs(at - first), after = div(late * ((((z * z) >> 8) * 41 + z * 1024) >> 8), 227000); // later and later the farther it is, so the fronts bend
     const T = now - after, w = T & 255, G = ((T >> 8) & 31) * N, Q = (((T >> 8) + 1) & 31) * N, from = TOP + (((at - W * 128) * tilt) >> 10) + ((SLIP[n] * slip) >> 2), e = i * N * 2;
     s.late[i] = after, s.from[i] = from;
     const space = (k) => s.jolt + 4 * (s.gap[G + k] + (((s.gap[Q + k] - s.gap[G + k]) * w) >> 8)); // how wide the joint below a block is here
@@ -157,12 +157,12 @@ export function update(dt, input, params) {
 }
 
 export function draw(display, params) {
-  const s = params.st, { down, up, ink, high, over, ends, sn, cs } = s, now = (s.now - 1) * 256 + (s.time >> 4), wide = div(8388608, (W * 128 * cs + H * 128 * abs(sn)) >> 14);
+  const s = params.st, { down, up, ink, high, over, ends, sn, cs } = s, now = (s.now - 1) * 256 + (s.time >> 4), wide = div(4194304, (W * 128 * cs + H * 128 * abs(sn)) >> 14);
   let k = MID;
   for (let y = 0; y < H; y++) {
     const Y = y * 256 + 128 - H * 128;
     for (let x = 0; x < W; x++) {
-      const X = x * 256 + 128 - W * 128, v0 = (Y * cs - X * sn) >> 14, i = clip(((((X * cs + Y * sn) >> 14) * wide) >> 16) + 128, 0, WAY - 1), e = i * N * 2; // how far along the stack, and which place across it
+      const X = x * 256 + 128 - W * 128, v0 = (Y * cs - X * sn) >> 14, i = clip(((((X * cs + Y * sn) >> 14) * wide) >> 16) + 64, 0, WAY - 1), e = i * N * 2; // how far along the stack, and which place across it
       while (k < N - 1 && ends[e + k * 2 + 2] < v0 + 128) k++;
       while (k > 0 && ends[e + k * 2] >= v0 + 128) k--;
       let R = 0, V = 0, L = 0;
