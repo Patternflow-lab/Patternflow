@@ -42,12 +42,12 @@ constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, 0.06f}, TOP_[4] = {1.0f, 4.0f, 1.0
 constexpr int32_t GLIDE = 41;  // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 constexpr int32_t N = 6, CELL = 4, NX = W / CELL + 1, NY = H / CELL, ROWS = 8;  // how many cuts, how far apart the LEDs are at which the light is worked out, and how many rows of those are kept. Between them it runs on straight, except beside a cut
 constexpr int32_t LIE = 11786, STRAY = 3760, SWING = 4000, TIDE = 2700;  // which way the cuts lie, 65536 to all round, how far apart two may lie, how far the light swings to either side of straight across them, and how fast, 65536 to there and back in a second
-constexpr int32_t BAND = 20, SHORT[3] = {112, 96, 432};  // how far a cut runs to each side of where it starts, 16 to an LED: at least, what chance adds and what luck adds, and how far down the panel from its own place it may start, LEDs
+constexpr int32_t BAND = 20, LONG = 1750, SHORT[3] = {112, 96, 432};  // how far a cut runs to each side of where it starts, 16 to an LED: at least, what chance adds and what luck adds, how far down the panel from its own place it may start, LEDs, and how far it runs once it carries all the light it can, 1024 to that
 constexpr int32_t SLOW = 80, FAST = 736, MOST = 1760, BRAKE = 100;  // how fast an end runs, 16 to an LED: when no light is held up, what the light adds, and at most, in a second, and how soon it stops, 1024 to a second
 constexpr int32_t ZIP = 700, HOLD[2] = {1300, 3000}, WAIT[2] = {100, 2400}, FIRST[6] = {500, 1500, 60, 2300, 1000, 1900};  // how long a cut stays, at least and what chance adds, how long until the next, at least and what bad luck adds, and until each of the first, 1024 to a second, and how fast it zips shut, LEDs in a second, 16 to one
 constexpr int32_t DRAWN = 400, SEAM[2] = {376, 154}, RANK[3] = {228, 464, 320};  // the place of each cut end to end: how far from one to the next and how long to each side. And side by side: how far apart, how long and how far every other one is shifted, 16 to an LED, and how much shorter they are halfway there, 1024 to all
 constexpr int32_t THIN = 5, EDGE = 154;  // half the width of a hairline, 16 to an LED, and how far past its edge a cut still darkens, 256 to an LED
-constexpr int32_t TIP = 72, BENT = 128, REACH = 144;  // how far from the end of a cut every LED is worked out, how far the light bows between four corners, and how far every corner is worked out, 16 to an LED
+constexpr int32_t TIP = 64, BENT = 112, REACH = 112;  // how far from the end of a cut every LED is worked out, how far the light bows between four corners, and how far every corner is worked out, 16 to an LED
 constexpr int32_t YANK = 150, PULL = 1900, SPRING = 80, REST = 11, GAPE = 130, SHARE = 60;  // how long a tap pulls, 1024 to a second, how hard, how hard it is pulled back and how soon it is at rest, how long a cut takes to gape when more light meets it, and how long the light takes to find its way round, 1024 to a second
 constexpr int32_t STEPS = 1408, ONE = 768, PITCH = 54, DENSE = 2248, TRAIL = 92, GONE = 327;  // how many steps of light the tables have, 64 to twice as much, which of them the light in a whole plate is, how close the threads lie, 256 to every other LED, from where on they run together because they are closer than the LEDs, and how far a thread may run ahead of where it was, 1024 to a second ago, before it smears to nothing, 1214 to the next thread
 constexpr uint8_t COLOURS[6][3] = {{0, 0, 0}, {20, 0, 90}, {90, 40, 220}, {215, 170, 255}, {255, 245, 250}, {255, 190, 60}};  // what a fifth more of the light each time looks like
@@ -61,11 +61,11 @@ struct Cut {  // what its dome glows with, the place its light bends round, 16 t
 static Cut cut_[N];
 static int32_t vx_[ROWS * N * NX], vy_[ROWS * N * NX], v_[ROWS * N * NX];  // what each cut does to the light at a few rows of the lattice
 static int32_t sum_[3][ROWS * NX];  // and all of them together
-static int32_t trail_[(NY + 1) * NX], sharp_[ROWS * NX], lag_;  // where the threads were a moment ago, 16 to one, and how sharp they are, 256 to all
+static int32_t trail_[(NY + 1) * NX], sharp_[ROWS * NX], lag_, blur_;  // where the threads were a moment ago, 16 to one, and how sharp they are, 256 to all
 static bool combing_;
 static uint8_t near_[NY * (NX - 1)], over_[NY * (NX - 1)], bent_[NY * (NX - 1)], split_[NY * (NX - 1)], deep_[NY * (NX - 1)];  // which cuts end in a square, darken it, bow the light in it, run through it, and cover all of it, a bit for each
 static int32_t roots_[226], back_[226];
-static int16_t dome_[65], light_[STEPS], comb_[STEPS], thread_[256];
+static int16_t dome_[65], light_[STEPS], comb_[STEPS], thread_[512];
 static uint8_t red_[1472], green_[1472], blue_[1472];  // from 8 under black to well over the brightest, so that a thread needs no stop at either end
 static constexpr int32_t SPARE = 8;
 static uint32_t seed_;
@@ -141,7 +141,7 @@ static int32_t open(int32_t i, int32_t u) {  // how far an end may go on, 256 to
 void setup() {
   seed_ = esp_random();
   k_[0] = k_[1] = 32768, k_[2] = k_[3] = 0;
-  combing_ = false, lag_ = 0, on_ = part_ = tap_ = off_ = push_ = jx_ = jy_ = carry_ = 0, way_ = 1, lit_ = combed_ = -1;
+  combing_ = false, lag_ = 0, blur_ = 1024, on_ = part_ = tap_ = off_ = push_ = jx_ = jy_ = carry_ = 0, way_ = 1, lit_ = combed_ = -1;
   memset(cut_, 0, sizeof(cut_));
   for (int32_t i = 0; i < 226; i++) roots_[i] = slow((uint32_t)(i + 32) * 8388608u), back_[i] = 1073741824 / roots_[i];  // 65536 to the root of 4294967296
   for (int32_t i = 0; i <= 64; i++) dome_[i] = (int16_t)slow((4096 - i * i) * 16);  // 256 to all
@@ -180,7 +180,7 @@ void update(float dt, const InputFrame& input) {
   if (!tap_ && mag(off_) < 1100 && mag(push_) < 4000) off_ = push_ = 0;
   tide_ = (tide_ + TIDE * 256 / 1024 * t) & 16777215;
   const int32_t rank = (k_[0] - 32768) >> 5, rk = mag(rank), cut = clip((k_[1] >> 6) + (off_ >> 6), 0, 1200), carry = ((k_[3] >> 6) * (1946 - (((k_[3] >> 6) * 922) >> 10))) >> 10;  // 1024 to all
-  const int32_t cc = (cut * cut) >> 10, longer = 307 + cut + ((cc * 768) >> 10), wide = 15 + (cut >> 4) + ((most(0, cut - 512) * 330) >> 10), lay = rank < 0 ? least(1147, 461 + ((longer * 563) >> 10)) : longer;
+  const int32_t cc = (cut * cut) >> 10, bare = 307 + cut + ((cc * 768) >> 10), longer = bare + ((most(0, LONG - bare) * clip((((k_[3] >> 6) - 330) * 1511) >> 10, 0, 1024)) >> 10), wide = 15 + (cut >> 4) + ((most(0, cut - 512) * 330) >> 10), lay = rank < 0 ? least(1147, 461 + ((longer * 563) >> 10)) : bare;
   const int32_t lc = sine(LIE + 16384), lq = sine(LIE), slim = 1024 - ((((rk * (1024 - rk)) >> 10) * DRAWN) >> 8);  // they draw in while they pass one another
   for (int32_t i = 0; i < N; i++) {
     Cut& s = cut_[i];
@@ -290,7 +290,7 @@ template <bool V> static void lattice(int32_t j) {  // what each cut does to the
     int32_t *const was = trail_ + r * NX, *const to = sharp_ + (r & (ROWS - 1)) * NX;
     for (int32_t i = 0; i < NX; i++) {
       const int32_t at = now[i] * 16, n = was[i] = combing_ ? was[i] + (((at - was[i]) * lag_) >> 8) : at;
-      to[i] = clip(((GONE - (mag(at - n) >> 4)) * 37) >> 4, 0, 256);
+      to[i] = clip(((GONE - ((mag(at - n) >> 4) * blur_ >> 10)) * 37) >> 4, 0, 256);
     }
   }
 }
@@ -437,7 +437,7 @@ template <bool V> static void special(int32_t i, int32_t j, int32_t up, int32_t 
       for (int32_t h = 0, row = y0 + f; h < CELL; h++, e++) {
         const int32_t at = level(clip(px_[e], -20000, 20000), clip(py_[e], -20000, 20000));
         int32_t b = light_[at];
-        if (V) b += (thread_[((pv_[e] * PITCH) >> 8) & 255] * ((comb_[at] * ps_[e]) >> 8)) >> 14;
+        if (V) b += (thread_[((pv_[e] * PITCH) >> 8) & 511] * ((comb_[at] * ps_[e]) >> 8)) >> 14;
         light(x0 + h, row, b);
       }
     return;
@@ -451,7 +451,7 @@ template <bool V> static void special(int32_t i, int32_t j, int32_t up, int32_t 
     if (shut < 256) {
       const int32_t at = level(px_[e], py_[e]);
       b = light_[at];
-      if (V) b += (thread_[((pv_[e] * PITCH) >> 8) & 255] * ((comb_[at] * ps_[e]) >> 8)) >> 14;
+      if (V) b += (thread_[((pv_[e] * PITCH) >> 8) & 511] * ((comb_[at] * ps_[e]) >> 8)) >> 14;
     }
     if (shut) b = (clip(b, 0, 1023) * (256 - shut) + least(1023, wire_[e]) * shut) >> 8;
     light(x0 + h, row, b);
@@ -506,7 +506,7 @@ template <bool V> static void paint() {
           const int32_t dp = V ? ((pb * 4 + (pd - pb) * f) * PITCH - p) >> 2 : 0, dc = c1 - c0;
 #pragma GCC unroll 4
           for (int32_t h = 0; h < CELL; h++, b += db, p += dp, c += dc) {
-            const int32_t shut = hole_[f * CELL + h], lit = V ? clip((b + ((thread_[(p >> 10) & 255] * c) >> 14)) >> 2, 0, 1023) : b >> 2;
+            const int32_t shut = hole_[f * CELL + h], lit = V ? clip((b + ((thread_[(p >> 10) & 511] * c) >> 14)) >> 2, 0, 1023) : b >> 2;
             light(x0 + h, row, (lit * (256 - shut) + least(1023, wire_[f * CELL + h]) * shut) >> 8);
           }
         } else if (V) {
@@ -514,7 +514,7 @@ template <bool V> static void paint() {
           const int32_t dp = ((pb * 4 + (pd - pb) * f) * PITCH - p) >> 2, dc = c1 - c0;
 #pragma GCC unroll 4
           for (int32_t h = 0; h < CELL; h++, b += db, p += dp, c += dc) {
-            light(x0 + h, row, (b + ((thread_[(p >> 10) & 255] * c) >> 14)) >> 2);
+            light(x0 + h, row, (b + ((thread_[(p >> 10) & 511] * c) >> 14)) >> 2);
           }
         } else
 #pragma GCC unroll 4
@@ -529,14 +529,16 @@ void draw() {
   const int32_t k2 = k_[2] >> 6, carry = carry_;
   if (carry != lit_ || k2 != combed_) {
     const int32_t fall = ((carry * 213) >> 10) - 21, by = 166 + (carry >> 3), deep = (k2 * (2253 - ((k2 * 1229) >> 10))) >> 10;  // the first clicks do the most
+    const int32_t out = clip(((k2 - 400) * 1681) >> 10, 0, 1024), high = 1331 + ((out * 100) >> 10), low = 100 - ((out * 80) >> 10), mean = 1024 - low - ((high * (2048 - out) * 3) >> 14);  // and the upper ones put out every other thread where it is
+    blur_ = 1024 - (out >> 1);
     for (int32_t i = 0; i < STEPS; i++) {  // how bright each step of light is, 1023 to the most. The more the cuts carry, the darker the plate
       const int32_t y = fall - (((i - ONE) * by) >> 8), f = y & 63, p = 1024 + ((f * (43024 + f * 352)) >> 12), n = y >> 6;  // 1024 to one
       const int32_t b = n > 9 ? 0 : 1047552 / (1024 + (n < 0 ? p >> least(20, -n) : p << n));
-      comb_[i] = (int16_t)((b * clip(DENSE - i * 2, 40, 256)) >> 4), light_[i] = (int16_t)(b - ((((425 * deep) >> 10) * comb_[i]) >> 14));
+      comb_[i] = (int16_t)((b * clip(DENSE - i * 2, 40, 256)) >> 4), light_[i] = (int16_t)(b - ((((mean * deep) >> 10) * comb_[i]) >> 14));
     }
-    for (int32_t i = 0; i < 256; i++) {  // and how much brighter or darker a thread is than that, from its middle to the next
+    for (int32_t i = 0; i < 512; i++) {  // and how much brighter or darker a thread is than that, from the middle of one to the next but one
       const int32_t c = (sine((i * 256 + 16384) & 65535) + 16384) >> 5, n = (c * c) >> 10;  // 1024 in the middle of a thread
-      thread_[i] = (int16_t)((((n * 1331) >> 10) - 499) * deep >> 10);
+      thread_[i] = (int16_t)((((n * (i > 127 && i < 384 ? (high * (1024 - out)) >> 10 : high)) >> 10) + low + mean - 1024) * deep >> 10);
     }
     lit_ = carry, combed_ = k2;
   }
