@@ -6,13 +6,13 @@
 //          underneath and leaves black, and a bar marks only what it touches.
 //          From above it touches the peaks of the ground and from below the
 //          pits, so right under a bar everything is taken, and out at its
-//          sides only the highest grains are, one LED at a time. The tray
-//          they lie in tips slowly round. The bars roll down it, each in its
-//          own time, and when one end runs against the side the bar swings
-//          round that end. Where a white one goes over the black one the white
-//          lies on top.
+//          sides only the highest grains are. The tray they lie in tips slowly
+//          round. The bars roll down it, each in its own time, and when one end
+//          runs against the side the bar swings round that end. Where a white
+//          one goes over the black one the white lies on top, and a thin edge
+//          of red stays between them.
 //          (Two rough things laid on one another touch in very few places.
-//          Press harder and the places do not grow, there are more of them.
+//          Press harder and the places hardly grow, there are more of them.
 //          Those who make bearings call how much of a surface is touched at a
 //          given depth its bearing area. From memory)
 // Author:  patternflow-lab
@@ -23,12 +23,12 @@
 // ===============================
 // @matrix 64x128
 // @knobs Load=-1..1, Grain=0..4, Bend=0..1, Stay=0.06..1
-// Buttons: K4 tap knocks the tray. From the frame it is pressed every bar is flung the other way and turns as it goes, and the tray stays tipped to where they went. Tapped again within 1.4 seconds it does so by as much less
+// Buttons: K4 tap knocks the tray. From the frame it is pressed every bar is flung the other way, turns as it goes and leaves a broad pale wake that fades within a second, and the tray stays tipped to where they went. Tapped again within 1.4 seconds it does so by as much less
 //
-// Knob 1: Load. How hard the bars press. Down here they touch only the highest grains and are three rows of dots on bare red. It opens halfway up. On the way to the top they sink in and broaden until white and black share the panel and hardly any red is left
-// Knob 2: Grain. What the ground is made of. Down here it is dust, every LED on its own, and a bar fades out like chalk. It opens halfway up with grains of two or three LEDs. They grow all the way, and up here the ground is broken stone and a bar touches it in splinters as long as a finger
+// Knob 1: Load. How hard the bars press. Down here they touch only the highest grains and are three thin cracked lines on bare red. It opens halfway up. On the way to the top they sink in and broaden until white and black share the panel and hardly any red is left
+// Knob 2: Grain. How rough the ground is. Down here it is polished, and the bars are slim with clean edges and the finest of scratches across. It opens halfway up, where the edges are torn like a woodcut. On the way to the top the grains grow into broken stone as long as a finger, and a bar falls apart into loose pieces
 // Knob 3: Bend. How far the bars are bent. Down here they are straight. On the way up they bow and turn, and at the end each is a ring, the black one broader than the panel
-// Knob 4: Split. How many strands a bar has. Down here it is one. On the way up four come out of it, thinner and farther apart, and at the end the panel is hatched with twelve lines that cross. With K3 up they are rings in rings
+// Knob 4: Stay. How long a bar can still be seen where it was. Down here it is gone at once. Every 0.6 seconds each bar leaves a print, and on the way up the prints stay longer and the bars grow slimmer, until up here they stand in fans behind them, the older the paler. With K3 up they are rings in rings
 
 const W = 64, H = 128;
 const { max, min, abs } = Math;
@@ -37,13 +37,13 @@ const div = (a, b) => Math.trunc(a / b);
 const LOW = [-1, 0, 0, 0.06], SPAN = [32768, 16384, 65536, 69719]; // where the four knobs start, and what takes each from there to 65536
 const GLIDE = 136; // the picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves
 const BARS = 3, WIDE = [20, 13, 6], ROUND = [46, 34, 24]; // the black one and the two white ones: how far each presses to either side, and how broad a ring it is at the end of K3, in LEDs
-const TIP = [0, 21900, 43800], ACROSS = [28, 35, 38], DOWN = [60, 75, 83]; // which way the tray tips for each, 65536 to a turn, and how hard it pulls across and down the panel, LEDs a second in a second
+const TIP = [0, 21900, 43800], ACROSS = [22, 27, 30], DOWN = [47, 58, 64]; // which way the tray tips for each, 65536 to a turn, and how hard it pulls across and down the panel, LEDs a second in a second
 const SWAY = 287000, LILT = 193570, STRAY = 11474; // the tray tips round once in 15 seconds, 2^32 to a round in 1024ths of a second, and now ahead of that and now behind it, once in 22
 const ARM = 24, SIDE = 27, ENDS = 56, STIFF = 11, TWIST = 300; // where a bar meets the sides of the tray: how far from its middle, how far out the sides are, how hard they throw it back, and how fast that turns it
 const DRAG = 333; // a bar loses so much of its speed in a 1024th of a second, 2^18 to all of it
-const CALM = 1434, FLING = [76, 104], SPIN = 4200000, LEAN = 24000, SOON = 56; // a tap: how long before the next counts in full, how fast it flings a bar across and down, how fast it turns it, how far the tray tips round, and how long the half of all that takes
+const CALM = 1434, FLING = [64, 88], SPIN = 4200000, LEAN = 24000, SOON = 56; // a tap: how long before the next counts in full, how fast it flings a bar across and down, how fast it turns it, how far the tray tips round, and how long the half of all that takes
 const DEEP = 1024; // the pressure of a bar is looked up by how far off it is, 8 to an LED
-const STAY = 4200, EVERY = 600, RUB = 800, FRESH = 52; // how long a mark stays at the top of K4, 1024 to a second, and how much longer one does that is made right after a tap
+const STAY = 3800, EVERY = 600, RUB = 800, FRESH = 38; // how long a print stays at the top of K4, 1024 to a second, how long it is from one to the next, how long what a bar leaves behind right after a tap stays, and how strong a mark is when it is new, 64 to all of it
 const NEAR = [[150, 2111], [520, 520], [256, 256]]; // the three grounds of K2 are one stone seen from nearer or farther. How far it is on it from one LED to the next beside it and to the one below, 256 to an LED
 const ROUGH = [60, 210, 256]; // and how far up and down it goes there, 256 to all the way
 const PIECES = 48;
@@ -55,7 +55,7 @@ export function setup(params) {
     sway: 0, lilt: 0, calm: CALM, lean: 0, pu: new Int32Array(BARS), pv: new Int32Array(BARS), ps: new Int32Array(BARS), // what is left to come of a tap
     x: new Int32Array(BARS), y: new Int32Array(BARS), turn: new Uint32Array(BARS), u: new Int32Array(BARS), v: new Int32Array(BARS), spin: new Int32Array(BARS), // where a bar is and how fast it goes, 65536 to an LED, and how it lies, 2^24 to a turn
     bell: new Int16Array(513), press: Array.from({ length: BARS }, () => new Int16Array(DEEP)), last: new Int32Array(BARS), from: new Int32Array(BARS), fine: new Int32Array(BARS), nx: new Int32Array(BARS), ny: new Int32Array(BARS), bow: new Int32Array(BARS), ox: new Int32Array(BARS), oy: new Int32Array(BARS),
-    stone: new Uint8Array(W * H), ground: new Uint8Array(W * H), seen: -1, mark: new Uint16Array(W * H).fill(65534), gone: 0, stay: 0, rub: 0, beat: 0, print: 0, rough: 0, load: 0, echo: 0,  ink: new Uint32Array(130),
+    stone: new Uint8Array(W * H), ground: new Uint8Array(W * H), seen: -1, mark: new Uint16Array(W * H).fill(65534), gone: 0, stay: 0, rub: 0, beat: 0, print: 0, rough: 0, load: 0, echo: 0, ink: new Uint32Array(130),
   };
   s.sway = deal(s, 65536) * 65536, s.lilt = deal(s, 65536) * 65536;
   for (let i = 0; i < BARS; i++) {
@@ -160,7 +160,7 @@ export function update(dt, input, params) {
   const low1 = (k1 * (24576 - (k1 >> 1))) >> 14, up1 = k1 - 16384; // K1 does most in its first clicks
   const rest = 16384 - k4, echo = 16384 - ((rest * rest) >> 14); // and so does K4
   const full = up1 < 0 ? 2000 + ((2588 * low1) >> 14) : 4588 + ((3686 * up1) >> 14), broad = ((up1 < 0 ? 2200 + ((1896 * low1) >> 14) : 4096 + ((4506 * up1) >> 14)) * (16384 - ((k3 * 2458) >> 14))) >> 14; // 4096 takes every grain, and 4096 is as broad as it opens
-  const wider = k2 < 8192 ? 3072 + (k2 >> 3) : 4096 + (((k2 - 8192) * 3) >> 4), fewer = k2 < 8192 ? 4096 : 4096 - (((k2 - 8192) * 13) >> 7); // on rough ground a bar touches farther out and not everywhere
+  const wider = k2 < 8192 ? 2458 + ((k2 * 1638) >> 13) : 4096 + ((k2 - 8192) >> 3), fewer = k2 < 8192 ? 4096 : 4096 - ((k2 - 8192) >> 4); // on rough ground a bar touches farther out and not everywhere
   const load = (full * fewer) >> 12;
   const bent = (k3 * (24576 - (k3 >> 1))) >> 14;
   s.load = load, s.echo = echo, s.stay = (STAY * k4) >> 14, s.gone = min(8191, s.gone + t), s.beat += t;
