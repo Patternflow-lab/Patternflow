@@ -49,7 +49,7 @@ constexpr int32_t DRAWN = 400, SEAM[2] = {376, 154}, RANK[3] = {228, 464, 320}; 
 constexpr int32_t THIN = 5, EDGE = 154;  // half the width of a hairline, 16 to an LED, and how far past its edge a cut still darkens, 256 to an LED
 constexpr int32_t TIP = 72, BENT = 128, REACH = 144;  // how far from the end of a cut every LED is worked out, how far the light bows between four corners, and how far every corner is worked out, 16 to an LED
 constexpr int32_t YANK = 150, PULL = 1900, SPRING = 80, REST = 11, GAPE = 130, SHARE = 60;  // how long a tap pulls, 1024 to a second, how hard, how hard it is pulled back and how soon it is at rest, how long a cut takes to gape when more light meets it, and how long the light takes to find its way round, 1024 to a second
-constexpr int32_t STEPS = 1408, ONE = 768, PITCH = 78, DENSE = 2112, TRAIL = 92, GONE = 226;  // how many steps of light the tables have, 64 to twice as much, which of them the light in a whole plate is, how close the threads lie, 256 to three and a quarter LEDs, from where on they run together because they are closer than the LEDs, and how far a thread may run ahead of where it was, 1024 to a second ago, before it smears to nothing, 840 to the next thread
+constexpr int32_t STEPS = 1408, ONE = 768, PITCH = 54, DENSE = 2248, TRAIL = 92, GONE = 327;  // how many steps of light the tables have, 64 to twice as much, which of them the light in a whole plate is, how close the threads lie, 256 to every other LED, from where on they run together because they are closer than the LEDs, and how far a thread may run ahead of where it was, 1024 to a second ago, before it smears to nothing, 1214 to the next thread
 constexpr uint8_t COLOURS[6][3] = {{0, 0, 0}, {20, 0, 90}, {90, 40, 220}, {215, 170, 255}, {255, 245, 250}, {255, 190, 60}};  // what a fifth more of the light each time looks like
 
 float rankK = 0.0f, cutK = 2.0f, threadsK = 0.0f, carryK = 0.06f;  // where the Lab opens them
@@ -290,7 +290,7 @@ template <bool V> static void lattice(int32_t j) {  // what each cut does to the
     int32_t *const was = trail_ + r * NX, *const to = sharp_ + (r & (ROWS - 1)) * NX;
     for (int32_t i = 0; i < NX; i++) {
       const int32_t at = now[i] * 16, n = was[i] = combing_ ? was[i] + (((at - was[i]) * lag_) >> 8) : at;
-      to[i] = clip(((GONE - (mag(at - n) >> 4)) * 27) >> 3, 0, 256);
+      to[i] = clip(((GONE - (mag(at - n) >> 4)) * 37) >> 4, 0, 256);
     }
   }
 }
