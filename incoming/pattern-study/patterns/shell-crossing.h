@@ -43,12 +43,12 @@ constexpr int32_t WAY[F][2] = {{3664, 1832}, {0, 4096}, {3664, -1832}, {2896, 28
 constexpr int32_t PACE[F] = {1500, 3700, 2400, 5200, 6100}, HOLD = 24000, SPEED = 3000;  // how hard each is drawn back, how hard the strength they share is held, and how fast they go
 constexpr int32_t DEEP[3] = {5600, 12000, 17000};  // how deep the folds are with K1 down, in the middle and up, 4096 where the lights first meet
 constexpr int32_t TURN[2] = {2600, 13000}, FURTHER = 1300;  // how far the push is turned from the way the wave runs with K3 down and up, 65536 to a turn, and how much further it goes up there, 4096 to twice as far
-constexpr int32_t MOVE[4] = {48, 56, -32, 32};  // how far the whole sheet slips to the right on the way up K1 and down on the way up K3 and K4, and how far K4 slips the threads across before they are folded, in LEDs, so that every click is seen at once
+constexpr int32_t MOVE[4] = {48, 72, -32, 32};  // how far the whole sheet slips to the right on the way up K1 and down on the way up K3 and K4, and how far K4 slips the threads across before they are folded, in LEDs, so that every click is seen at once
 constexpr int32_t BEND[2] = {8, 6}, DRIFT[2] = {368, 496};  // the whole sheet sways by this much across and down, in LEDs, so no fold is ever straight, and how fast, 1048576 to a turn in a 64th of a second
 constexpr int32_t RING[4] = {24, 72, 16, 1500};  // how hard the ring pushes, how fast it runs and how wide it is, in LEDs, and how long it lasts, 1024 to a second
 constexpr int32_t FILL[5] = {256, 1300, 330, 110, 120};  // how soon an LED is full, 65536 over this to come two thirds of the way, 64 to a light: in all, for jade, for copper and for yellow, and how much has to lie there before the yellow begins
 constexpr int32_t FRONT[3] = {0, 136, 124}, BACK[3] = {255, 142, 0}, HOT[3] = {200, 255, 170};
-constexpr int32_t LAST = 60, TINT = 180, COPPER = 128;  // how long an LED takes to follow, and how long its colour does, 1024 to a second, and how little of what lies there has to be face down for all of it to be copper, 1024 over this to the whole
+constexpr int32_t LAST = 66, TINT = 90, COPPER = 128;  // how long an LED takes to follow, and how long its colour does, 1024 to a second, and how little of what lies there has to be face down for all of it to be copper, 1024 over this to the whole
 
 float depthK = 0.0f, foldsK = 2.0f, slideK = 0.0f, fewK = 0.06f;  // where the Lab opens them
 
