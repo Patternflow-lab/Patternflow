@@ -1,20 +1,20 @@
 // ===== Patternflow pattern =====
 // Title:   False Contour
 // Family:  false-contour
-// Idea:    One straight light fills the whole panel, black on one side and
-//          white on the other, and it swings like a weight on a spring. An LED
-//          panel makes a brightness out of slices of half, a quarter, an
-//          eighth and so on. Here every slice is later than the one before and
-//          shows the light where it was by then. While the light hangs still
-//          the slices fit and there is no seam anywhere. Once it swings they
-//          come apart along hard edges, and where the half is ahead of all the
-//          rest a black or a white blade opens, as wide as the light is fast.
-//          It is thin near the point the light turns about and widens away
-//          from it. At the end of every swing all of it shuts.
+// Idea:    One light fills the whole panel, black on one side and white on the
+//          other. It swings like a weight on a spring, and the further a row is
+//          from the middle the further it has turned, so it lies in an S. An
+//          LED panel makes a brightness out of slices of half, a quarter, an
+//          eighth and so on. Here each of them is more than half a second later
+//          than the one before and shows the light where it was by then, only
+//          the finest three stay together. While the light hangs still the
+//          slices fit and there is no seam anywhere. Once it swings they come
+//          apart along the bend, and where the half is ahead of all the rest a
+//          black or a white blade opens, as wide as the light is fast. At the
+//          end of every swing it shuts, and on the way back the other one opens.
 //          (On a real panel the slices follow one another within a frame, and
 //          the same edges show when the eye moves over a soft picture. They
-//          are called dynamic false contours. Here a slice is four tenths of
-//          a second late and not a thousandth of that. From memory)
+//          are called dynamic false contours. From memory)
 // Author:  patternflow-lab
 // Date:    2027-01-01
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -23,12 +23,12 @@
 // ===============================
 // @matrix 64x128
 // @knobs Lag=-1..1, Slices=0..2, Spill=0..1, Rows=0.06..1
-// Buttons: K2 tap holds the slices back. They fall out of step with the light and find their way home within a second or two
+// Buttons: K2 tap pushes the slices apart, each a step further than the one before, and they slide home within a few seconds. More taps push them further
 //
-// Knob 1: Lag. How late every slice is for the one before. Down here they are all on time and the light is smooth, with no seam. On the way up blades open along the edges, and up there the slices lie across one another at angles of their own
-// Knob 2: Slices. How finely the light is sliced. Down here every slice is cut in half at the same place, so the panel is black and white with a fan of edges between. On the way up a black and a white piece grow from that place, then from every new one, each half as wide, and up there are six kinds
-// Knob 3: Spill. How far the light runs over. Down here it ends in white. From the first click it is turned up past white, and what is too much starts again from black, so up there the panel is black and white bars
-// Knob 4: Rows. How far every row goes on turning from the one above. Down here all rows lie alike and the blades are straight. On the way up they bend, and up there they curl round on themselves
+// Knob 1: Lag. How late the slices are. Down here they are all on time and the light is smooth, with no seam. In the middle each is more than half a second later than the one before. On the way up the half runs ahead of all the rest, and up there broad black and white blades lie across the bend
+// Knob 2: Slices. How finely the light is sliced. Down here every slice is cut in half at the same place, so the panel is black and white with a few edges between. On the way up a black and a white piece grow from that place, then from every new one, each half as wide
+// Knob 3: Spill. How far the light runs over. Down here it ends in white. From the first click it is turned up past white, and what is too much starts again from black, so up there the panel has the whole light twice
+// Knob 4: Rows. How far the rows towards the top and the bottom are turned from the middle. Down here the light lies in an S. On the way up the S straightens, and then it bends the other way and bulges
 //
 const W = 64, H = 128;
 const { max, min } = Math;
@@ -42,15 +42,15 @@ const PULL = 1250, SPRING = 5, FORCE = 800, STIR = 131; // the weight: how hard 
 const LEAN = 8600, WAVER = 4600, SLOW = 2900; // which way the light hangs, how far that goes to either side, 65536 to a turn, and how slowly
 const SLIDE = 900; // how far the light goes up and down as the weight bounces, 4096 to all of it
 const PX = 30, PY = 58, LONG = 150; // the point it turns about, and how many LEDs there are from black to white
-const LAG = 9200, SPLIT = [32, 0]; // how late a slice is for the one before, 256 to a beat, and what K1 adds to that on the way up, 64 to as much again
-const TWIST = [11700, -16000], ROLL = 27; // how far the last row is turned from the first with K4 down and with it up, 65536 to a turn, and how late it is for it, 32 to a beat for every 256 of that
-const HOLD = 4200, RISE = 160, FALL = 1000; // how far a tap holds each slice back, 256 to a beat, how long it takes to and how soon that goes, 1024 to a second
+const LAG = 9200, GAP = 16000; // how late a slice is for the one before, 256 to a beat, and how far K1 sends the half ahead of all the rest on the way up
+const TWIST = [13000, -16000], ROLL = 27; // how far a row 64 LEDs from that point is turned with K4 down and with it up, 65536 to a turn, and how late the last row is for the first, 32 to as much of a beat as that, 256 to one
+const SHOVE = 250, RISE = 600, FALL = 2200; // how far taps push each part from the one before, 4096 to all from black to white, and how long it takes to and how soon that goes, 1024 to a second
 const SPILL = 4200, BRIM = 240; // how far K3 turns the light up, 4096 to as much again, and how many steps past its end it stays white with K3 down
 const INK = [[4, 0, 3], [50, 12, 32], [110, 46, 72], [132, 178, 206], [186, 216, 234], [252, 254, 255]]; // what a fifth more of the light each time looks like
 
 export function setup(params) {
   const s = params.st = {
-    k: Int32Array.of(65536, 131072, 0, 0), set: 0, part: 0, left: 0, tap: 0, held: 0,
+    k: Int32Array.of(65536, 131072, 0, 0), set: 0, part: 0, left: 0, far: 0, held: 0,
     x: 0, y: 0, u: 0, v: 0, c: 0, n: 0, // where the weight is, how fast it goes, 65536 to one, how long it has, and the last beat that is kept
     hc: new Int16Array(BEATS), hs: new Int16Array(BEATS), ho: new Int16Array(BEATS), // at every beat, which way the light got brighter, 16384 to one, and how far up it was
     t: new Uint8Array(PARTS * STEPS), was: -1, lag: 0, roll: 0, twist: 0, over: 0, brim: 0,
@@ -117,10 +117,11 @@ export function update(dt, input, params) {
     const w = Math.floor(clip(v[i] ?? [0, 2, 0, 0.06][i], LOW[i], TOP[i]) * 65536 + 0.5), to = i === 0 ? w + 65536 : i === 3 ? div(max(0, w - 3932) * 512, 481) : w, d = to - s.k[i];
     if (d) s.k[i] = !s.set || mag(d) < 128 ? to : s.k[i] + div(d * t, t + GLIDE);
   }
-  if (input && input.btnPressed && input.btnPressed[1]) s.tap = RISE;
-  s.held = s.tap > 0 ? min(4096, s.held + div(4096 * t, RISE)) : s.held - div(s.held * t + (s.held ? FALL : 0), t + FALL), s.tap = max(0, s.tap - t);
+  if (input && input.btnPressed && input.btnPressed[1]) s.far += (4096 - s.far) >> 1;
+  s.far -= div(s.far * t + (s.far ? FALL : 0), t + FALL);
+  s.held = min(s.far, s.held + div(4096 * t, RISE));
   const k1 = (s.k[0] - 65536) >> 4, k2 = s.k[1] >> 5, k3 = s.k[2] >> 4, k4 = s.k[3] >> 4, sq = (k2 * k2) >> 12, less = max(0, 4096 - k3 * 4); // 4096 to all
-  s.lag = (k1 < 0 ? LAG - ((LAG * ((k1 * (((k1 * 2867) >> 12) - 1229)) >> 12)) >> 12) : LAG + ((((LAG * k1) >> 12) * (SPLIT[0] + ((SPLIT[1] * k1) >> 12))) >> 6)) + ((HOLD * s.held) >> 12);
+  s.lag = (k1 < 0 ? LAG - ((LAG * ((k1 * (((k1 * 1638) >> 12) - 2458)) >> 12)) >> 12) : LAG), s.shove = (SHOVE * s.held) >> 12, s.gap = (GAP * max(0, k1)) >> 12;
   s.twist = TWIST[0] + (((TWIST[1] - TWIST[0]) * k4) >> 12), s.roll = (mag(s.twist) * ROLL) >> 5;
   s.over = 4096 + ((SPILL * ((k3 * (2458 + ((k3 * 1638) >> 12))) >> 12)) >> 12), s.brim = (((less * less) >> 12) * BRIM) >> 12;
   const is = s.over * 8192 + k2 * 2 + (s.brim ? 1 : 0);
@@ -133,11 +134,11 @@ export function update(dt, input, params) {
 export function draw(display, params) { // every part where the light was when its turn came
   const s = params.st, { hc, hs, ho, t, ink, row, over, brim } = s, now = s.n * 256 + div(s.left, 3907) - 256, by = div(div(262144, LONG) * (over >> 2), 1024); // 1024 to a step, and over an LED 4096 times as much
   for (let y = 0; y < H; y++) {
-    const a = (s.twist * (y - PY)) >> 7, ca = sine((a + 16384) & 65535), sa = sine(a & 65535);
+    const a = (s.twist * (y - PY) * (y - PY)) >> 12, ca = sine((a + 16384) & 65535), sa = sine(a & 65535);
     row.fill(0);
     for (let b = 0; b < PARTS; b++) {
-      const z = now - b * s.lag - ((s.roll * y) >> 7), i = (z >> 8) & (BEATS - 1), j = (i + 1) & (BEATS - 1), g = z & 255;
-      const u = hc[i] + (((hc[j] - hc[i]) * g) >> 8), v = hs[i] + (((hs[j] - hs[i]) * g) >> 8), o = ho[i] + (((ho[j] - ho[i]) * g) >> 8);
+      const z = now - b * s.lag - (b ? s.gap : 0) - ((s.roll * y) >> 7), i = (z >> 8) & (BEATS - 1), j = (i + 1) & (BEATS - 1), g = z & 255;
+      const u = hc[i] + (((hc[j] - hc[i]) * g) >> 8), v = hs[i] + (((hs[j] - hs[i]) * g) >> 8), o = ho[i] + (((ho[j] - ho[i]) * g) >> 8) + b * s.shove;
       const step = (((u * ca - v * sa) >> 14) * by) >> 12, down = (((v * ca + u * sa) >> 14) * by) >> 12, at = b * STEPS;
       let f = over * 128 + ((o * over) >> 4) + down * (y - PY) - step * PX;
       for (let x = 0; x < W; x++, f += step) {
