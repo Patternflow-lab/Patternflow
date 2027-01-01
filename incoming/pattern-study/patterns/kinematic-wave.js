@@ -21,12 +21,12 @@
 // Round:   818
 // ===============================
 // @matrix 64x128
-// @knobs Lean=-1..1, Gather=0..2, Near=0..1, Load=-1..1
-// Buttons: K3 tap knocks. A ring runs out from one place, every grain it passes burns again and every underside it reaches lets go
+// @knobs Linger=-1..1, Gather=0..2, Near=0..1, Load=-1..1
+// Buttons: K3 tap knocks. A white ring runs out from one place, what it passes burns again and every underside it reaches lets a slab go at once
 //
-// Knob 1: Lean. How far the way down leans over. Down here the grains drop nearly straight and nothing is left behind them. On the way up the lanes lean to forty degrees, the masses lean with them, and what falls draws teal veils after it that close most of the dark
-// Knob 2: Gather. How far the lanes the grains fall along stand together. Up here, where it opens, neighbours lie side by side and make masses and slabs. On the way down each lane slides along itself by a length of its own, until all of it is in needles
-// Knob 3: Near. How near it is looked at. Down here a grain is one LED. On the way up it all comes closer, until a grain is two or three LEDs across and one can be followed from where it lets go to where it lands
+// Knob 1: Linger. How long light lasts. Down here only what has just landed burns, and it is out again in half a second, so thin bright pieces climb through the dark and slabs drop past them. On the way up the masses fill in behind, and then everything that falls draws a teal veil down after it that closes most of the dark
+// Knob 2: Gather. How far the lanes the grains fall along stand together. Up here, where it opens, neighbours lie side by side and make masses and slabs. On the way down each bundle of lanes slides along itself by a length of its own, until all of it is in ribbons
+// Knob 3: Near. Where it is looked at from. Down here a grain is one LED and the lanes lean to the right on their way down. On the way up it comes nearly twice as close and the lanes stand up and go over to the left
 // Knob 4: Load. How much light there is. Down here a slab or two falls through the dark and hardly anything is heaped up. From the first click every mass grows at its head, and up there rose fills the panel and what climbs is the gaps
 //
 const W = 64, H = 128, N = 112, ALL = 32768; // how many lanes there are, how long each is, how many grains it has room for, and its length, 256 to an LED. What leaves it at the foot comes in at the head
@@ -38,31 +38,33 @@ const LOW = [-1, 0, 0, -1], TOP = [1, 2, 1, 1]; // where the four knobs end
 const GLIDE = 41; // the picture goes from one step of a knob to the next. It sets off in the frame the knob moves and nine tenths of the way take a tenth of a second, 1024 to a second
 const ONE = 256; // a grain, from its head to its foot
 const PULL = 6720, FAST = 4352; // how hard they are pulled and how fast they fall at most, 64 to an LED a second
-const SLAB = [12, 4, 5], LETS = 80; // how many grains come off at once, by how many that goes up and down and how slowly, and how long it is from one slab to the next for every grain in it, 1024 to a second
+const SLAB = [26, 6, 5], LETS = 60; // how many grains come off at once, by how many that goes up and down and how slowly, and how long it is from one slab to the next for every grain in it, 1024 to a second
 const SWEEP = 1024; // how much later the next lane lets go, 65536 to the time between two slabs
-const SHOCK = 8; // how long the heat takes to go from one grain of a slab to the next when it lands
-const HOLDS = 4, WIDE = [20, 12], LASTS = [1800, 1600], REST = [1800, 1500], TILT = [-300, 240]; // the holds nobody sees: how many at most, half of how many lanes each takes, how long one lasts, how long it is to the next, and how far it goes down from one lane to the next, 256 to an LED
-const MANY = [20, 54, 108]; // how many grains a lane has with K4 down, in the middle and up
-const APART = 22, SLIDE = 10; // how far a lane slides along itself with K2 down, in LEDs, and how far all of them do
-const TRAIL = [0, 96, 480]; // how long the veil is that a falling grain draws after it with K1 down, in the middle and up, as the time it would take to fall that far, 1024 to a second
-const LEAN = [3000, 8500, 14000], BEND = 36, STAYS = 64; // how far the lanes lean with K1 down, in the middle and up, and how they bend, 16384 to an LED for every one further down, and the row they lean about
-const CLOSE = 28672, EYE = [27, 70]; // how much of the panel K3 leaves when it is up, 65536 to all, and the place it goes to
-const COOLS = 1560; // how fast they cool, 65536 to a step of the table in a 1024th of a second
-const OWN = [166, 180]; // no two of them cool alike: how fast the slowest does, and how much faster the fastest, 256 to that
-const KNOCK = [12, 200, 60]; // how wide the ring is when the knob is hit, how fast it goes and where it ends, in LEDs
+const SHOCK = 12; // how long the heat takes to go from one grain of a slab to the next when it lands
+const HOLDS = 4, WIDE = [26, 6], LASTS = [2600, 1600], REST = [2400, 1500], TILT = [-240, 160]; // the holds nobody sees: how many at most, half of how many lanes each takes, how long one lasts, how long it is to the next, and how far it goes down from one lane to the next, 256 to an LED
+const MANY = [18, 54, 108]; // how many grains a lane has with K4 down, in the middle and up
+const APART = 22, SLIDE = 16; // how far a lane slides along itself with K2 down, in LEDs, and how far all of them do
+const TRAIL = [0, 70, 560]; // how long the veil is that a falling grain draws after it with K1 down, in the middle and up, as the time it would take to fall that far, 1024 to a second
+const STAYS = [192, 672, 1344]; // how long what has landed stays hot with K1 down, in the middle and up, as the time it takes to lose a fortieth of its heat, 16384 to a second
+const SPLIT = 5; // how often a lane slides with the one before it, in eighths
+const PUSH = [12, -12]; // how far all of it goes along the lanes while K1 and K4 go from the middle to an end, in LEDs
+const LEAN = [9000, -9000], BEND = 36, STIFF = 230; // how far the lanes lean with K3 down and up, and how they bend, 16384 to an LED for every one further down, and how much less of that K3 does with K2 down, 256 to all
+const CLOSE = 36000, EYE = [28, 70]; // how much of the panel K3 leaves when it is up, 65536 to all, and the place it goes to
+const OWN = [222, 66]; // no two of them cool alike: how fast the slowest does, and how much faster the fastest, 256 to that
+const KNOCK = [1, 150, 64]; // how wide the ring is when the knob is hit, how fast it goes and where it ends, in LEDs
 const INK = [[30, 0, 32], [112, 16, 76], [228, 76, 96], [255, 168, 138], [255, 232, 206]], FALL = [0, 84, 96]; // a grain that lies, from cold to hot, and one that falls
 
 export function setup(params) {
   const s = params.st = {
     k: Int32Array.of(65536, 131072, 0, 69468), set: 0, part: 0, seed: Math.floor(Math.random() * 4294967296) >>> 0,
     n: new Int32Array(W), y: new Int16Array(W * N), a: new Int16Array(W * N), q: new Uint8Array(W * N), g: new Uint8Array(W * N), // of every lane how many there are, and of every grain where it is, how long it has lain, or less than nothing if it falls, and then how fast, how many of its slab are still above it, or how long until the heat reaches it, and its own light
-    hold: Array.from({ length: HOLDS }, () => ({ x: 0, y: 0, wide: 0, lean: 0, left: 0 })), next: 0, clock: 0, beat: 0,
+    hold: Array.from({ length: HOLDS }, () => ({ x: 0, y: 0, wide: 0, lean: 0, left: 0 })), next: 0, clock: 0, beat: 0, cold: 256,
     ring: 0, rx: 0, ry: 0,
-    own: new Int32Array(W), lie: new Int32Array(H), off: new Int32Array(W), ease: new Int32Array(256), b: new Uint8Array(W * H), ink: new Uint32Array(256),
+    own: new Int32Array(W), off: new Int32Array(W), ease: new Int32Array(256), b: new Uint8Array(W * H), ink: new Uint32Array(256),
   };
   for (let i = 0, e = 4096 << 8; i < 256; i++) s.ease[i] = e >> 8, e -= div(e * 3, 128);
-  for (let i = 0; i < 256; i++) s.ink[i] = tone(i);
-  for (let x = 0; x < W; x++) s.own[x] = deal(s, 2 * APART + 1) - APART;
+  for (let i = 0; i < 256; i++) s.ink[i] = tone(i, 256);
+  for (let x = 0; x < W; x++) s.own[x] = x && deal(s, 8) < SPLIT ? s.own[x - 1] : deal(s, 2 * APART + 1) - APART;
   const at = [deal(s, ALL), 0, 0], lean = [0, 0, 0].map(() => TILT[0] + deal(s, TILT[1]));
   at[1] = at[0] + 9000 + deal(s, 4000), at[2] = at[1] + 9000 + deal(s, 4000);
   for (let x = 0; x < W; x++) { // three masses, and then it runs for a while before anyone looks
@@ -86,10 +88,13 @@ function sine(t) { // 65536 to a turn, 16384 to one
   const q = (x * x) >> 14, r = (x * (25733 - ((q * (10538 - ((q * 1189) >> 14))) >> 14))) >> 14;
   return t & 32768 ? -r : r;
 }
-function tone(i) { // the lower half is what falls, and the upper what lies
-  const f = i & 127, j = min(3, f >> 5), g = (f - j * 32) * 8 + (f >> 5 > 3 ? 8 : 0);
+function way(v, k) { // what a knob says, between what it says down, in the middle and up
+  return k < 65536 ? v[0] + (((v[1] - v[0]) * (k >> 4)) >> 12) : v[1] + (((v[2] - v[1]) * ((k - 65536) >> 4)) >> 12);
+}
+function tone(i, cold) { // the lower half is what falls, and the upper what lies
+  const f = i & 127, j = min(3, f >> 5), g = (f - j * 32) * 8, dim = j ? 256 : cold + (((256 - cold) * ((g * g) >> 8)) >> 8);
   let all = 0;
-  for (let z = 0; z < 3; z++) all |= (i < 128 ? div(FALL[z] * f, 127) : INK[j][z] + (((INK[j + 1][z] - INK[j][z]) * g) >> 8)) << (8 * z);
+  for (let z = 0; z < 3; z++) all |= (i < 128 ? div(FALL[z] * f, 127) : ((INK[j][z] + (((INK[j + 1][z] - INK[j][z]) * g) >> 8)) * dim) >> 8) << (8 * z);
   return all;
 }
 
@@ -125,7 +130,7 @@ function step(s, t) {
     s.next = REST[0] + deal(s, REST[1]);
     h.x = deal(s, W), h.y = deal(s, ALL), h.wide = WIDE[0] + deal(s, WIDE[1] + 1), h.lean = TILT[0] + deal(s, TILT[1]), h.left = LASTS[0] + deal(s, LASTS[1]);
   }
-  const many = k4 < 65536 ? MANY[0] * 64 + (((MANY[1] - MANY[0]) * (k4 >> 4)) >> 6) : MANY[1] * 64 + (((MANY[2] - MANY[1]) * ((k4 - 65536) >> 4)) >> 6);
+  const few = k4 >> 4, many = k4 < 65536 ? MANY[0] * 64 + (((MANY[1] - MANY[0]) * ((few * (6144 - (few >> 1))) >> 12)) >> 6) : MANY[1] * 64 + (((MANY[2] - MANY[1]) * ((k4 - 65536) >> 4)) >> 6);
   const was = s.ring, now = s.ring ? s.ring + div(KNOCK[1] * 16 * t, 64) : 0, r0 = was <= KNOCK[0] * 256 ? -1 : (was >> 4) * (was >> 4), r1 = (now >> 4) * (now >> 4); // 256 to an LED, and squared 256
   const at = new Int32Array(HOLDS);
   for (let x = 0; x < W; x++) {
@@ -151,7 +156,7 @@ function step(s, t) {
         }
         if (gap < ONE + 8) continue;
         if (a[j] < 0 && q[j] > 1 && a[j] > -1440 && gap < 3 * ONE) goes = q[j] - 1;
-        else if (lets || hit) goes = hit ? 24 : slab;
+        else if (lets || (hit && gap > 3 * ONE)) goes = slab;
         if (!goes) continue;
         let held = false;
         if (!hit) for (let h = 0; h < holds; h++) if (((at[h] - y[e]) & (ALL - 1)) < ONE) held = true;
@@ -190,32 +195,36 @@ export function update(dt, input, params) {
     if (d) s.k[i] = !s.set || mag(d) < 128 ? to : s.k[i] + div(d * t, t + GLIDE);
   }
   if (input && input.btnPressed && input.btnPressed[2]) s.ring = KNOCK[0] * 256, s.rx = deal(s, W), s.ry = (44 + deal(s, 40)) * 256;
-  if (t) step(s, t);
+  for (let n = div(t + 19, 20), left = t; n > 0; n--) {
+    const d = div(left, n);
+    left -= d, step(s, d);
+  }
   s.set = 1;
 }
 
 export function draw(display, params) {
-  const s = params.st, { y: at, a, q, g, b, ease, ink, off, own, lie } = s;
+  const s = params.st, { y: has, a, q, g, b, ease, ink, off, own } = s;
+  const k1 = s.k[0], k2 = (131072 - s.k[1]) >> 5, k3 = s.k[2] >> 4, trail = way(TRAIL, k1), cools = div(1048576, way(STAYS, k1)), cold = min(256, k1 >> 8);
+  if (cold !== s.cold) for (let i = 128; i < 160; i++) ink[i] = tone(i, cold);
+  s.cold = cold;
   b.fill(0);
-  const k1 = s.k[0], trail = k1 < 65536 ? TRAIL[0] + (((TRAIL[1] - TRAIL[0]) * (k1 >> 4)) >> 12) : TRAIL[1] + (((TRAIL[2] - TRAIL[1]) * ((k1 - 65536) >> 4)) >> 12);
   for (let x = 0; x < W; x++) {
     const o = x * N, to = x * H;
     for (let i = o; i < o + s.n[x]; i++) {
-      const y = at[i] >> 8;
+      const y = has[i] >> 8;
       if (a[i] < 0 || q[i]) { // it leaves a little behind it as it falls
-        const far = a[i] < 0 ? (-a[i] * trail) >> 16 : 0;
-        for (let z = 0; z <= far; z++) { const p = to + ((y - z) & (H - 1)), l = 127 - div(127 * z, far + 1); if (z && b[p] >= l) break; b[p] = l; }
-      } else b[to + y] = 134 + ((ease[min(255, (((a[i] * COOLS) >> 16) * (OWN[0] + ((OWN[1] * g[i]) >> 8))) >> 8)] * 121) >> 12);
+        const far = a[i] < 0 ? (-a[i] * trail) >> 16 : 0, top = a[i] < 0 ? 64 + min(63, -a[i] >> 4) : 127;
+        for (let z = 0; z <= far; z++) { const p = to + ((y - z) & (H - 1)), l = top - div(top * z, far + 1); if (z && b[p] >= l) break; b[p] = l; }
+      } else b[to + y] = 134 + ((ease[min(255, (((a[i] * cools) >> 16) * (OWN[0] + ((OWN[1] * g[i]) >> 8))) >> 8)] * 121) >> 12);
     }
   }
-  const loose = (131072 - s.k[1]) >> 5, near = 65536 - (((65536 - CLOSE) * (s.k[2] >> 4)) >> 12);
-  const lean = k1 < 65536 ? LEAN[0] + (((LEAN[1] - LEAN[0]) * (k1 >> 4)) >> 12) : LEAN[1] + (((LEAN[2] - LEAN[1]) * ((k1 - 65536) >> 4)) >> 12);
-  for (let y = 0; y < H; y++) lie[y] = (lean * (y - STAYS) + BEND * (y - 40) * (y - 40)) >> 14;
-  for (let x = 0; x < W; x++) off[x] = ((own[x] + SLIDE) * loose + 2048) >> 12;
+  const loose = (k2 * (2048 + (k2 >> 1))) >> 12, near = 65536 - (((65536 - CLOSE) * k3) >> 12), lean = LEAN[0] + (((LEAN[1] - LEAN[0]) * ((k3 * (4096 - ((loose * STIFF) >> 8))) >> 12)) >> 12);
+  const push = ((k1 - 65536) * PUSH[0] + (s.k[3] - 65536) * PUSH[1]) >> 8;
+  for (let x = 0; x < W; x++) off[x] = (((own[x] + SLIDE) * loose) >> 4) + push + mag(x - 32) * 7 - 112; // the lanes do not all go on to the next LED at once
   for (let y = 0; y < H; y++) {
-    const cy = (((2 * (y - EYE[1]) + 1) * near) >> 17) + EYE[1], lies = lie[cy];
+    const far = ((2 * (y - EYE[1]) + 1) * near) >> 9, at = far + EYE[1] * 256, bow = (at >> 4) - 640, lies = (lean * far + BEND * bow * bow) >> 14; // 256 to an LED
     for (let x = 0; x < W; x++) {
-      const l = ((((2 * (x - EYE[0]) + 1) * near) >> 17) + EYE[0] - lies) & (W - 1), v = ink[b[l * H + ((cy + off[l]) & (H - 1))]];
+      const l = ((((2 * (x - EYE[0]) + 1) * near) >> 9) + EYE[0] * 256 - lies) >> 8 & (W - 1), v = ink[b[l * H + (((at + off[l]) >> 8) & (H - 1))]];
       display.setPixel(x, y, v & 255, (v >> 8) & 255, v >> 16);
     }
   }
