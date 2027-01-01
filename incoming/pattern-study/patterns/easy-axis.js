@@ -12,8 +12,8 @@
 //          edge between the two is gone. The turns go over the panel one after
 //          another. A line has its colour from the way it lies and from nothing
 //          else, as if the light came from one corner. Across it is coral and
-//          upright it is green. On the way between, the lower half leans to the
-//          light and goes through cream, and the upper half goes through navy.
+//          upright it is green, and on the way between it goes through cream on the
+//          side of the light and through blue in the shade.
 //          (A crystal of iron is magnetised most easily along its edges. Each
 //          part of it has chosen one of them, a field turns them part by part,
 //          and under polarised light each way has its own shade. From memory)
@@ -39,15 +39,15 @@ const LOW = [-1, 0, 0, 0.06], SPAN = [65536 / 3, 16384, 65536, 69719]; // where 
 const GLIDE = 136; // the picture goes from one click of a knob to the next. It sets off in the frame the knob moves and gets there in this long, 1024 to a second, at one speed all the way, so a hand that goes on turning meets no steps
 const SIZES = 4, BASE = [0, 2, 10, 42], PIECES = 170; // sheets of 64 LEDs, of 32, of 16 and of 8, and where each size begins in the lists
 const BEAT = 2341, DRIFT = 78; // in a 1024th of a second, how far it is to the next turn of a sheet, 2^24 to all of it, and how far the way the turns go over the panel comes round, 2^24 to a circle
-const QUICK = [1320, 2000, 2600, 1150]; // the seven seconds from one turn to the next over how long a sheet of each size takes for it, 1024 to one. A sheet of 64 takes its time, and a tile is hardly ever at rest
+const QUICK = [1320, 2000, 1500, 1150]; // the seven seconds from one turn to the next over how long a sheet of each size takes for it, 1024 to one. A sheet of 64 takes its time, and a tile is hardly ever at rest
 const ORDER = [5000, 23000, 28500, 32000, 35500, 39000, 42500, 46000]; // when the sheets of 32 LEDs fall apart
-const STRAY = [9000, 29000, 20000, 8000]; // how far off its time a piece may be, 65536 to a beat
+const STRAY = [9000, 29000, 8000, 8000]; // how far off its time a piece may be, 65536 to a beat
 const BACK = 11500, FAR = 17000; // how far a piece tips back halfway through a turn, and how far K3 tips it. At 16384 the far edge of a sheet that turns comes to the horizon. K3 takes the middle back with it
 const ASIDE = 12; // how far beside the middle of a sheet of 64 LEDs the point is that its lines run to
 const THICK = 384; // half of how broad a line is, 256 to an LED. They lie 8 LEDs apart
 const WHIRL = 33000; // how far K4 twists the middle of a sheet, 65536 to a turn
 const HIT = 1700, RUN = 17, BROAD = 64, PUSH = 11; // a tap: how long it lasts, 1024 to a second, how many half LEDs it goes in a tenth of that, how broad it is, and how far it pushes the lines aside
-const INK = [[255, 165, 145], [255, 250, 235], [0, 145, 112], [16, 50, 120]]; // the colour of a line by the way it lies: across, falling to the right, upright, and the slant that lies in the shade
+const INK = [[255, 165, 145], [255, 250, 235], [0, 145, 112], [28, 76, 165]]; // the colour of a line by the way it lies: across, falling to the right, upright, and the slant that lies in the shade
 
 export function setup(params) {
   const s = params.st = {
@@ -61,7 +61,7 @@ export function setup(params) {
     far: new Uint8Array(32 * 64), aside: new Int32Array(160), shade: new Int32Array(160),
   };
   s.clock = deal(s, 65536) * 1024, s.way = deal(s, 65536) * 256;
-  for (let l = 1; l < SIZES; l++) for (let i = 0, n = 2 << (2 * l); i < n; i++) s.late[BASE[l] + i] = deal(s, STRAY[l]) + l * 24000;
+  for (let l = 1; l < SIZES; l++) for (let i = 0, n = 2 << (2 * l); i < n; i++) s.late[BASE[l] + i] = deal(s, STRAY[l]) + min(l, 2) * 24000;
   s.big[0] = deal(s, 65536) * 512, s.big[1] = (s.big[0] + 7000000 + deal(s, 65536) * 40) & 0x1ffffff;
   const PAIR = [3, 5, 9, 6, 10, 12]; // two of the four pieces of a sheet start a quarter round, so that it is seen to fall apart
   for (let l = 1; l < 3; l++) for (let j = 0, n = 1 << l; j < n; j++) for (let i = 0; i < n >> 1; i++) {
@@ -74,7 +74,11 @@ export function setup(params) {
   for (let q = 0; q < 8; q++) {
     const sheet = q < 4 ? first : 1 - first, at = q < 4 ? own[q] : other[q - 4], n = (sheet * 2 + (at >> 1)) * 2 + (at & 1), four = mix(s, 4);
     s.need[BASE[1] + n] = ORDER[q];
-    for (let i = 0; i < 4; i++) s.need[BASE[2] + ((n >> 1) * 2 + (four[i] >> 1)) * 4 + (n & 1) * 2 + (four[i] & 1)] = 28000 + q * 2600 + i * 450;
+    for (let i = 0; i < 4; i++) {
+      const p = BASE[2] + ((n >> 1) * 2 + (four[i] >> 1)) * 4 + (n & 1) * 2 + (four[i] & 1);
+      s.need[p] = 28000 + q * 2600 + i * 450;
+      if (q) s.half[p] = 0;
+    }
   }
   for (let i = 0; i < 256; i++) for (let c = 0; c < 3; c++) {
     const a = INK[i >> 6][c], b = INK[((i >> 6) + 1) & 3][c];
@@ -131,20 +135,19 @@ export function update(dt, input, params) {
   const k3 = s.k[2] >> 2, fold = (((k3 * (24576 - (k3 >> 1))) >> 14) * FAR) >> 14;
   for (let i = 0; i < BASE[3]; i++) {
     const w = clip(((s.fall - s.need[i]) * (i < 2 ? 60 : 64)) >> 6, 0, 16384);
-    s.cut[i] = (w * 6 + soft(w) * 10) >> 4; // the seam opens slowly
+    s.cut[i] = (((w * (32768 - w)) >> 14) * 3 + soft(w) * 13) >> 4; // the seam opens in the first click and the piece lies down gently
   }
   for (let i = 0; i < 2; i++) if (!s.cut[i] || (((s.big[i] >> 8) & 65535) * QUICK[0]) >> 10 < 65536) s.big[i] = (s.big[i] + BEAT * t) & 0x1ffffff; // a big sheet that is cut turns no more once it has come to rest
   for (let l = 0; l < SIZES; l++) {
-    const way = (s.way >> 8) + l * 20861, c = sine((way + 16384) & 65535), d = sine(way & 65535), n = 1 << l, z = 64 >> l;
+    const way = (s.way >> 8) + min(l, 2) * 20861, c = sine((way + 16384) & 65535), d = sine(way & 65535), n = 1 << l, z = 64 >> l;
     for (let j = 0, i = BASE[l]; j < 2 * n; j++) for (let x = 0; x < n; x++, i++) {
-      const q = !l ? s.big[i] >> 8 : ((s.clock >> 8) + s.late[i] + ((((c * (x * z + (z >> 1) - 32) + d * (j * z + (z >> 1) - 64)) >> 6) * (l > 2 ? 1500 : 819)) >> 8)) & 262143;
+      const q = !l ? s.big[i] >> 8 : ((s.clock >> 8) + s.late[i] + ((((c * (x * z + (z >> 1) - 32) + d * (j * z + (z >> 1) - 64)) >> 6) * (l > 1 ? 1500 : 819)) >> 8)) & 262143;
       let u = soft(min(65536, ((q & 65535) * QUICK[l]) >> 10) >> 2);
       if (((q >> 16) ^ (l < 3 ? s.half[i] : 0)) & 1) u = 16384 - u;
-      if (l > 2 && (q >> 16) & 2) u = -u; // a tile goes a quarter round and back, and then a quarter round the other way
       const w = l ? s.cut[BASE[l - 1] + (j >> 1) * (n >> 1) + (x >> 1)] : 16384;
-      u = (u * w) >> 14, u = (u * (16384 - (l && l < 3 ? s.cut[i] : 0))) >> 14;
-      s.open[i] = w, s.turn[i] = l > 2 || j >> l ? u : -u;
-      s.tip[i] = l < 3 ? (((u * (16384 - u)) >> 12) * (l > 1 ? BACK >> 1 : BACK)) >> 14 : 0;
+      const on = (w * (16384 - (l && l < 3 ? s.cut[i] : 0))) >> 14; // how much of the turning is left to this piece, between the one it was cut from and the ones it is cut into
+      s.open[i] = w, s.turn[i] = ((j >> l ? u : -u) * on) >> 14;
+      s.tip[i] = l < 3 ? (((((u * (16384 - u)) >> 12) * (l > 1 ? BACK >> 1 : BACK)) >> 14) * on) >> 14 : 0; // a piece at rest stays flat while it is cut
     }
   }
   s.fold = fold;

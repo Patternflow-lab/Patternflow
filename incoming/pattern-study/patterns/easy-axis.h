@@ -41,15 +41,15 @@ constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, 0.06f}, SPAN[4] = {65536.0f / 3.0f
 constexpr int32_t GLIDE = 136;  // the picture goes from one click of a knob to the next. It sets off in the frame the knob moves and gets there in this long, 1024 to a second, at one speed all the way, so a hand that goes on turning meets no steps
 constexpr int32_t SIZES = 4, BASE[4] = {0, 2, 10, 42}, PIECES = 170;  // sheets of 64 LEDs, of 32, of 16 and of 8, and where each size begins in the lists
 constexpr int32_t BEAT = 2341, DRIFT = 78;  // in a 1024th of a second, how far it is to the next turn of a sheet, 2^24 to all of it, and how far the way the turns go over the panel comes round, 2^24 to a circle
-constexpr int32_t QUICK[4] = {1320, 2000, 2600, 1150};  // the seven seconds from one turn to the next over how long a sheet of each size takes for it, 1024 to one. A sheet of 64 takes its time, and a tile is hardly ever at rest
+constexpr int32_t QUICK[4] = {1320, 2000, 1500, 1150};  // the seven seconds from one turn to the next over how long a sheet of each size takes for it, 1024 to one. A sheet of 64 takes its time, and a tile is hardly ever at rest
 constexpr int32_t ORDER[8] = {5000, 23000, 28500, 32000, 35500, 39000, 42500, 46000};  // when the sheets of 32 LEDs fall apart
-constexpr int32_t STRAY[4] = {9000, 29000, 20000, 8000};  // how far off its time a piece may be, 65536 to a beat
+constexpr int32_t STRAY[4] = {9000, 29000, 8000, 8000};  // how far off its time a piece may be, 65536 to a beat
 constexpr int32_t BACK = 11500, FAR_ = 17000;  // how far a piece tips back halfway through a turn, and how far K3 tips it. At 16384 the far edge of a sheet that turns comes to the horizon. K3 takes the middle back with it
 constexpr int32_t ASIDE = 12;  // how far beside the middle of a sheet of 64 LEDs the point is that its lines run to
 constexpr int32_t THICK = 384;  // half of how broad a line is, 256 to an LED. They lie 8 LEDs apart
 constexpr int32_t WHIRL = 33000;  // how far K4 twists the middle of a sheet, 65536 to a turn
 constexpr int32_t HIT = 1700, RUN = 17, BROAD = 64, PUSH = 11;  // a tap: how long it lasts, 1024 to a second, how many half LEDs it goes in a tenth of that, how broad it is, and how far it pushes the lines aside
-constexpr int32_t INK[4][3] = {{255, 165, 145}, {255, 250, 235}, {0, 145, 112}, {16, 50, 120}};  // the colour of a line by the way it lies: across, falling to the right, upright, and the slant that lies in the shade
+constexpr int32_t INK[4][3] = {{255, 165, 145}, {255, 250, 235}, {0, 145, 112}, {28, 76, 165}};  // the colour of a line by the way it lies: across, falling to the right, upright, and the slant that lies in the shade
 constexpr int32_t PAIR[6] = {3, 5, 9, 6, 10, 12};  // two of the four pieces of a sheet start a quarter round, so that it is seen to fall apart
 
 float cutK = 0.0f, bendK = 2.0f, tipK = 0.0f, twistK = 0.06f;  // where the Lab opens them
@@ -110,7 +110,7 @@ void setup() {
   for (int32_t i = 0; i < PIECES; i++) half_[i] = 0, need_[i] = 0, cut_[i] = 0;
   clock_ = deal(65536) * 1024, way_ = deal(65536) * 256;
   late_[0] = late_[1] = 0;
-  for (int32_t l = 1; l < SIZES; l++) for (int32_t i = 0, n = 2 << (2 * l); i < n; i++) late_[BASE[l] + i] = deal(STRAY[l]) + l * 24000;
+  for (int32_t l = 1; l < SIZES; l++) for (int32_t i = 0, n = 2 << (2 * l); i < n; i++) late_[BASE[l] + i] = deal(STRAY[l]) + least(l, 2) * 24000;
   big_[0] = deal(65536) * 512, big_[1] = (big_[0] + 7000000 + deal(65536) * 40) & 0x1ffffff;
   for (int32_t l = 1; l < 3; l++) for (int32_t j = 0, n = 1 << l; j < n; j++) for (int32_t i = 0; i < n >> 1; i++) {
     const int32_t p = PAIR[deal(6)];
@@ -125,7 +125,11 @@ void setup() {
     const int32_t sheet = q < 4 ? first : 1 - first, at = q < 4 ? own[q] : other[q - 4], n = (sheet * 2 + (at >> 1)) * 2 + (at & 1);
     mix(four);
     need_[BASE[1] + n] = ORDER[q];
-    for (int32_t i = 0; i < 4; i++) need_[BASE[2] + ((n >> 1) * 2 + (four[i] >> 1)) * 4 + (n & 1) * 2 + (four[i] & 1)] = 28000 + q * 2600 + i * 450;
+    for (int32_t i = 0; i < 4; i++) {
+      const int32_t p = BASE[2] + ((n >> 1) * 2 + (four[i] >> 1)) * 4 + (n & 1) * 2 + (four[i] & 1);
+      need_[p] = 28000 + q * 2600 + i * 450;
+      if (q) half_[p] = 0;
+    }
   }
   for (int32_t i = 0; i < 256; i++) for (int32_t c = 0; c < 3; c++) {
     const int32_t a = INK[i >> 6][c], b = INK[((i >> 6) + 1) & 3][c];
@@ -163,20 +167,19 @@ void update(float dt, const InputFrame& input) {
   fold_ = (((k3 * (24576 - (k3 >> 1))) >> 14) * FAR_) >> 14;
   for (int32_t i = 0; i < BASE[3]; i++) {
     const int32_t w = clip(((fall_ - need_[i]) * (i < 2 ? 60 : 64)) >> 6, 0, 16384);
-    cut_[i] = (w * 6 + soft(w) * 10) >> 4;  // the seam opens slowly
+    cut_[i] = (((w * (32768 - w)) >> 14) * 3 + soft(w) * 13) >> 4;  // the seam opens in the first click and the piece lies down gently
   }
   for (int32_t i = 0; i < 2; i++) if (!cut_[i] || (((big_[i] >> 8) & 65535) * QUICK[0]) >> 10 < 65536) big_[i] = (big_[i] + BEAT * t) & 0x1ffffff;  // a big sheet that is cut turns no more once it has come to rest
   for (int32_t l = 0; l < SIZES; l++) {
-    const int32_t way = (way_ >> 8) + l * 20861, c = sine((way + 16384) & 65535), d = sine(way & 65535), n = 1 << l, z = 64 >> l;
+    const int32_t way = (way_ >> 8) + least(l, 2) * 20861, c = sine((way + 16384) & 65535), d = sine(way & 65535), n = 1 << l, z = 64 >> l;
     for (int32_t j = 0, i = BASE[l]; j < 2 * n; j++) for (int32_t x = 0; x < n; x++, i++) {
-      const int32_t q = !l ? big_[i] >> 8 : ((clock_ >> 8) + late_[i] + ((((c * (x * z + (z >> 1) - 32) + d * (j * z + (z >> 1) - 64)) >> 6) * (l > 2 ? 1500 : 819)) >> 8)) & 262143;
+      const int32_t q = !l ? big_[i] >> 8 : ((clock_ >> 8) + late_[i] + ((((c * (x * z + (z >> 1) - 32) + d * (j * z + (z >> 1) - 64)) >> 6) * (l > 1 ? 1500 : 819)) >> 8)) & 262143;
       int32_t u = soft(least(65536, ((q & 65535) * QUICK[l]) >> 10) >> 2);
       if (((q >> 16) ^ (l < 3 ? half_[i] : 0)) & 1) u = 16384 - u;
-      if (l > 2 && ((q >> 16) & 2)) u = -u;  // a tile goes a quarter round and back, and then a quarter round the other way
       const int32_t w = l ? cut_[BASE[l - 1] + (j >> 1) * (n >> 1) + (x >> 1)] : 16384;
-      u = (u * w) >> 14, u = (u * (16384 - (l && l < 3 ? cut_[i] : 0))) >> 14;
-      open_[i] = w, turn_[i] = l > 2 || j >> l ? u : -u;
-      tip_[i] = l < 3 ? (((u * (16384 - u)) >> 12) * (l > 1 ? BACK >> 1 : BACK)) >> 14 : 0;
+      const int32_t on = (w * (16384 - (l && l < 3 ? cut_[i] : 0))) >> 14;  // how much of the turning is left to this piece, between the one it was cut from and the ones it is cut into
+      open_[i] = w, turn_[i] = ((j >> l ? u : -u) * on) >> 14;
+      tip_[i] = l < 3 ? (((((u * (16384 - u)) >> 12) * (l > 1 ? BACK >> 1 : BACK)) >> 14) * on) >> 14 : 0;  // a piece at rest stays flat while it is cut
     }
   }
   const int32_t k2 = k_[1] - 32768, b = mag(k2) >> 3;
