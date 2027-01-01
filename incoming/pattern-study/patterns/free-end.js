@@ -46,14 +46,14 @@ const BAR = [ // the blocks from the top down. How many steps the light takes th
 const N = BAR.length, M = BAR.reduce((a, b) => a + b[0], 0), MID = 6, TOP = -26 * 256; // MID is the block that stays where it is, with its top this far from the middle of the panel, 256 to an LED. The others are moved by the joints between
 const PLACE = BAR.map((_, k) => BAR.slice(0, k).reduce((a, b) => a + b[0], 0)); // where the pieces of each begin
 const PACE = 11; // steps in four seconds. In every step one front on its way down passes an LED and one on its way up, so the seventh comes three whole steps after the first, and that is more than a second
-const HARD = 4700, REST = 620, KEEP = 228; // how hard a blow is, how hard the load on both ends, and how much of what is not the load is left after a step, 256 to all of it
+const HARD = 4700, REST = 620, KEEP = 223; // how hard a blow is, how hard the load on both ends, and how much of what is not the load is left after a step, 256 to all of it
 const PULL = -80, OPEN = 53, WIDE = 64 * 44; // a joint that is pulled harder than this comes open, this is how fast it does, and it is never wider than this, 64 to an LED before the size
 const WAIT = [2, 4], LONG = [3, 2]; // how many steps from one blow to the next, and up to how many more, and the same for how long it lasts
 const LATE = [0, 720, 1800, 2300, 2500], LATEST = 4600; // how much later the far edge hears of it, for K1 at the bottom, a quarter of the way up and so on, 256 to a step, and no later than this
 const FIRST = [0, 0, 0, 7000, 11776]; // how far from the left edge it is heard first, 256 to an LED
 const TILT = [-280, 190, 410, 720, 960]; // and how far the whole stack leans, 1024 to an LED down for an LED across
 const SIZE = [760, 960, 1300, 1900, 2600], ROOM = [70, 150, 256, 300, 340], CLIMB = [-1000, -480, 0, 200, 400], HEAR = [440, 750, 1024, 700, 512]; // how big the blocks are, K2, 1024 to one, how wide the open joints between them, 256 to one, how much more the stack leans, and how much of Late they hear, 1024 to all of it. Small blocks lie close, climb the other way and hear nearly at once, so that the light lies along them in long bands
-const EDGE = [0, 56, 104, 128], FOLD = [[0, -3072, -4096, 512, 5120], [0, 6144, 10240, 13568, 16896], [0, 512, 768, 1280, 3072], [0, -3072, -4096, 2560, 9216]]; // the panel is folded at these places with K3, and this is how far each of them goes down the stack, 256 to an LED, for five places of the knob, with straight slopes between. Halfway it is one crease, and from there on the right arm breaks as well while all of it goes down
+const EDGE = [0, 56, 104, 128], FOLD = [[0, -3072, -4608, 0, 4096], [0, 5120, 8704, 13824, 18432], [0, 0, -512, 2048, 4096], [0, -3072, -4608, 2048, 9728]], SLIDE = [-1050, 3328, 7168, 10752, 13312]; // the panel is folded at these places with K3, and this is how far each of them goes down the stack, 256 to an LED, for five places of the knob, with straight slopes between. Halfway it is one crease, and from there on the right arm breaks as well while all of it goes down, and how far Turn lets the stack slide along itself. Wherever a knob is, a click takes the middle of the panel an LED or more along
 const UPRIGHT = 7864; // where K4 opens. The stack stands upright there, and at the top it lies on its side
 const KNOCK = 60000, KICK = 160, LOAD = 40, DRAG = 8; // a tap throws the joints that are open wider, so hard for so long, 1024 to a second, and the load pushes them shut
 const TAPS = 3, RUN = 32, BAND = 6400, GONE = 1000; // as many taps at once, how far the light of one goes in a 1024th of a second, 256 to an LED, how broad it gets, and when it is out
@@ -141,13 +141,13 @@ export function update(dt, input, params) {
   while (s.time >= 4096) s.time -= 4096, step(s);
   const size = five(SIZE, s.k[1]), late = min(LATEST, (five(LATE, s.k[0]) * five(HEAR, s.k[1])) >> 10), first = five(FIRST, s.k[0]);
   const tilt = five(TILT, s.k[0]) + five(CLIMB, s.k[1]), now = (s.now - 1) * 256 + (s.time >> 4);
-  const turn = ((s.k[3] - UPRIGHT) * 17) >> 7, slide = s.slide = (turn * 13) >> 4, lift = FOLD.map((v) => five(v, s.k[2])), room = five(ROOM, s.k[1]), wider = 1024 + s.jolt; // turned so far, the stack slides so far along itself, more than an LED a click
+  const turn = ((s.k[3] - UPRIGHT) * 17) >> 7, slide = s.slide = five(SLIDE, s.k[3]), lift = FOLD.map((v) => five(v, s.k[2])), room = five(ROOM, s.k[1]), wider = 1024 + s.jolt;
   s.sn = sine(turn), s.cs = sine(turn + 16384);
   for (let k = 0; k < N; k++) s.high[k] = (BAR[k][1] * size) >> 6, s.over[k] = div(16777216, s.high[k]); // how tall a piece of it is, 256 to an LED
   for (let i = 0, n = 0; i < WAY; i++) {
     if (i >= EDGE[n + 1]) n++;
     const fold = lift[n] + div((lift[n + 1] - lift[n]) * (i - EDGE[n]), EDGE[n + 1] - EDGE[n]); // how far down the fold takes it here
-    const z = abs(i * 128 - first), after = max(0, div(late * ((((z * z) >> 8) * 41 + z * 1024) >> 8), 227000) + ((fold * 12) >> 8)); // later and later the farther it is, so the fronts bend
+    const z = abs(i * 128 - first), after = max(0, div(late * ((((z * z) >> 8) * 41 + z * 1024) >> 8), 227000) + ((fold * 6) >> 8)); // later and later the farther it is, so the fronts bend
     const T = now - after, w = T & 255, G = ((T >> 8) & 31) * N, Q = (((T >> 8) + 1) & 31) * N, from = TOP - slide + (((i * 128 - 4096) * tilt) >> 10) + fold, e = i * N * 2;
     s.late[i] = after, s.from[i] = from;
     const space = (k) => (((((s.gap[G + k] + (((s.gap[Q + k] - s.gap[G + k]) * w) >> 8)) * room) >> 8) * wider) >> 8); // how wide the joint below a block is here

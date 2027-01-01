@@ -46,14 +46,14 @@ constexpr int32_t MID = 6, TOP = -26 * 256;  // MID is the block that stays wher
 constexpr int32_t FAR = 19000;  // a place on the panel is never farther than this from the middle of it, whichever way the stack lies
 constexpr int32_t PLACE[N] = {0, 3, 5, 8, 10, 13, 17, 19, 22, 25, 27, 31, 33, 36, 39};  // where the pieces of each begin
 constexpr int32_t PACE = 11;  // steps in four seconds. In every step one front on its way down passes an LED and one on its way up, so the seventh comes three whole steps after the first, and that is more than a second
-constexpr int32_t HARD = 4700, REST = 620, KEEP = 228;  // how hard a blow is, how hard the load on both ends, and how much of what is not the load is left after a step, 256 to all of it
+constexpr int32_t HARD = 4700, REST = 620, KEEP = 223;  // how hard a blow is, how hard the load on both ends, and how much of what is not the load is left after a step, 256 to all of it
 constexpr int32_t PULL = -80, OPEN = 53, WIDE = 64 * 44;  // a joint that is pulled harder than this comes open, this is how fast it does, and it is never wider than this, 64 to an LED before the size
 constexpr int32_t WAIT[2] = {2, 4}, LONG[2] = {3, 2};  // how many steps from one blow to the next, and up to how many more, and the same for how long it lasts
 constexpr int32_t LATE[5] = {0, 720, 1800, 2300, 2500}, LATEST = 4600;  // how much later the far edge hears of it, for K1 at the bottom, a quarter of the way up and so on, 256 to a step, and no later than this
 constexpr int32_t FIRST[5] = {0, 0, 0, 7000, 11776};  // how far from the left edge it is heard first, 256 to an LED
 constexpr int32_t TILT[5] = {-280, 190, 410, 720, 960};  // and how far the whole stack leans, 1024 to an LED down for an LED across
 constexpr int32_t SIZE[5] = {760, 960, 1300, 1900, 2600}, ROOM[5] = {70, 150, 256, 300, 340}, CLIMB[5] = {-1000, -480, 0, 200, 400}, HEAR[5] = {440, 750, 1024, 700, 512};  // how big the blocks are, K2, 1024 to one, how wide the open joints between them, 256 to one, how much more the stack leans, and how much of Late they hear, 1024 to all of it. Small blocks lie close, climb the other way and hear nearly at once, so that the light lies along them in long bands
-constexpr int32_t EDGE[4] = {0, 56, 104, 128}, FOLD[4][5] = {{0, -3072, -4096, 512, 5120}, {0, 6144, 10240, 13568, 16896}, {0, 512, 768, 1280, 3072}, {0, -3072, -4096, 2560, 9216}};  // the panel is folded at these places with K3, and this is how far each of them goes down the stack, 256 to an LED, for five places of the knob, with straight slopes between. Halfway it is one crease, and from there on the right arm breaks as well while all of it goes down
+constexpr int32_t EDGE[4] = {0, 56, 104, 128}, FOLD[4][5] = {{0, -3072, -4608, 0, 4096}, {0, 5120, 8704, 13824, 18432}, {0, 0, -512, 2048, 4096}, {0, -3072, -4608, 2048, 9728}}, SLIDE[5] = {-1050, 3328, 7168, 10752, 13312};  // the panel is folded at these places with K3, and this is how far each of them goes down the stack, 256 to an LED, for five places of the knob, with straight slopes between. Halfway it is one crease, and from there on the right arm breaks as well while all of it goes down, and how far Turn lets the stack slide along itself. Wherever a knob is, a click takes the middle of the panel an LED or more along
 constexpr int32_t UPRIGHT = 7864;  // where K4 opens. The stack stands upright there, and at the top it lies on its side
 constexpr int32_t KNOCK = 60000, KICK = 160, LOAD = 40, DRAG = 8;  // a tap throws the joints that are open wider, so hard for so long, 1024 to a second, and the load pushes them shut
 constexpr int32_t TAPS = 3, RUN = 32, BAND = 6400, GONE = 1000;  // as many taps at once, how far the light of one goes in a 1024th of a second, 256 to an LED, how broad it gets, and when it is out
@@ -172,7 +172,7 @@ void update(float dt, const InputFrame& input) {
   while (time_ >= 4096) time_ -= 4096, step();
   const int32_t size = five(SIZE, k_[1]), late = least(LATEST, (five(LATE, k_[0]) * five(HEAR, k_[1])) >> 10), first = five(FIRST, k_[0]);
   const int32_t tilt = five(TILT, k_[0]) + five(CLIMB, k_[1]), now = (now_ - 1) * 256 + (time_ >> 4);
-  const int32_t turn = ((k_[3] - UPRIGHT) * 17) >> 7, slide = (turn * 13) >> 4, lift[4] = {five(FOLD[0], k_[2]), five(FOLD[1], k_[2]), five(FOLD[2], k_[2]), five(FOLD[3], k_[2])}, room = five(ROOM, k_[1]), wider = 1024 + jolt_;  // turned so far, the stack slides so far along itself, more than an LED a click
+  const int32_t turn = ((k_[3] - UPRIGHT) * 17) >> 7, slide = five(SLIDE, k_[3]), lift[4] = {five(FOLD[0], k_[2]), five(FOLD[1], k_[2]), five(FOLD[2], k_[2]), five(FOLD[3], k_[2])}, room = five(ROOM, k_[1]), wider = 1024 + jolt_;
   sn_ = sine(turn), cs_ = sine(turn + 16384), mid_ = slide;
   int32_t tall[N];
   for (int32_t k = 0; k < N; k++) high_[k] = (BAR[k][1] * size) >> 6, over_[k] = 16777216 / high_[k], tall[k] = high_[k] * BAR[k][0];  // how tall a piece of it is, 256 to an LED
@@ -181,7 +181,7 @@ void update(float dt, const InputFrame& input) {
     if (i >= EDGE[n + 1]) n++;
     Spot& s = spot_[i];
     const int32_t fold = lift[n] + (lift[n + 1] - lift[n]) * (i - EDGE[n]) / (EDGE[n + 1] - EDGE[n]);  // how far down the fold takes it here
-    const int32_t z = mag(i * 128 - first), after = most(0, late * ((((z * z) >> 8) * 41 + z * 1024) >> 8) / 227000 + ((fold * 12) >> 8));  // later and later the farther it is, so the fronts bend
+    const int32_t z = mag(i * 128 - first), after = most(0, late * ((((z * z) >> 8) * 41 + z * 1024) >> 8) / 227000 + ((fold * 6) >> 8));  // later and later the farther it is, so the fronts bend
     const int32_t T = now - after, w = T & 255, a = (T >> 8) & 31, b = (a + 1) & 31, from = TOP - slide + (((i * 128 - 4096) * tilt) >> 10) + fold;
     const int16_t *const g = gap_[a], *const q = gap_[b];
     s.late = after, s.from = from, s.part = w, s.was = light_[a], s.is = light_[b];
