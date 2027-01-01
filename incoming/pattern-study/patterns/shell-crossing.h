@@ -42,26 +42,27 @@ constexpr int32_t F = 5, T = 1024;  // how many waves there are, and how finely 
 constexpr int32_t WAY[F][2] = {{3664, 1832}, {0, 4096}, {3664, -1832}, {2896, 2896}, {3974, -993}}, LONG[F] = {146, 326, 146, 115, 79};  // which way each of them runs, 4096 to one, and how far it carries a light when they first meet, 16 to an LED
 constexpr int32_t PACE[F] = {1500, 3700, 2400, 5200, 6100}, HOLD = 24000, SPEED = 3000;  // how hard each is drawn back, how hard the strength they share is held, and how fast they go
 constexpr int32_t DEEP[3] = {2600, 12000, 17000};  // how deep the folds are with K1 down, in the middle and up, 4096 where the lights first meet
-constexpr int32_t TURN[2] = {2600, 13000}, FURTHER = 2125;  // how far the push is turned from the way the wave runs with K3 down and up, 65536 to a turn, and how much further it goes up there, 4096 to twice as far
-constexpr int32_t BEND[2] = {6, 5}, DRIFT[2] = {368, 496};  // the whole sheet sways by this much across and down, in LEDs, so no fold is ever straight, and how fast, 1048576 to a turn in a 64th of a second
-constexpr int32_t RING[4] = {12, 64, 7, 1300};  // how hard the ring pushes, how fast it runs and how wide it is, in LEDs, and how long it lasts, 1024 to a second
-constexpr int32_t FILL[5] = {256, 1024, 350, 100, 176};  // how soon an LED is full, 65536 over this to fall to a third, 64 to a light: in all, for green, for gold and for white, and how much has to lie there before white begins
-constexpr int32_t FRONT[3] = {16, 170, 104}, BACK[3] = {255, 185, 10}, HOT[3] = {255, 255, 235};
+constexpr int32_t TURN[2] = {2600, 13000}, FURTHER = 1300;  // how far the push is turned from the way the wave runs with K3 down and up, 65536 to a turn, and how much further it goes up there, 4096 to twice as far
+constexpr int32_t BEND[2] = {8, 6}, DRIFT[2] = {368, 496};  // the whole sheet sways by this much across and down, in LEDs, so no fold is ever straight, and how fast, 1048576 to a turn in a 64th of a second
+constexpr int32_t RING[4] = {24, 72, 16, 1500};  // how hard the ring pushes, how fast it runs and how wide it is, in LEDs, and how long it lasts, 1024 to a second
+constexpr int32_t FILL[5] = {256, 1300, 290, 110, 120};  // how soon an LED is full, 65536 over this to come two thirds of the way, 64 to a light: in all, for jade, for copper and for yellow, and how much has to lie there before the yellow begins
+constexpr int32_t FRONT[3] = {0, 138, 116}, BACK[3] = {255, 142, 0}, HOT[3] = {200, 255, 170};
 constexpr int32_t LAST = 60;  // how long an LED takes to follow, 1024 to a second
 
 float depthK = 0.0f, foldsK = 2.0f, slideK = 0.0f, fewK = 0.06f;  // where the Lab opens them
 
-struct Sheet {  // what every LED gathers from the even rows and from the odd, in the lower half all of it and in the upper half what lies face down, how full it is and how gold, and the colour for every step of both
+struct Sheet {  // what every LED gathers from the even rows and from the odd, in the lower twenty bits all of it and in the upper twelve what lies face down, how full it is and how much copper, and the colour for every step of both
   uint32_t lie[2][N], ink[16 * 256];
-  uint16_t lit[N], gilt[N], dist[33 * 65];
+  uint16_t lit[N], gilt[N], away[2561];
+  int32_t push[2561];
   uint8_t level[1024];
 };
 static Sheet* keep_ = nullptr;
 static int32_t far_[F][T], col_[W], row_[H];
 static uint32_t sum_[3][W];
 static int16_t sin_[T], across_[T], down_[T];
-static int32_t p_[F * 2], v_[F * 2], g_[F], sway_[2], ring_[4], push_[300], k_[4];
-static int32_t on_, part_, left_, since_, any_, many_, turn_, cx_, cy_;
+static int32_t p_[F * 2], v_[F * 2], g_[F], sway_[2], ring_[4], k_[4];
+static int32_t on_, part_, left_, since_, any_, many_, turn_;
 static uint32_t seed_;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -101,7 +102,7 @@ static void lay() {
     if (g_[k]) many_ = k + 1;
     for (int32_t i = 2 * k; i < 2 * k + 2; i++) q[i] = (p_[i] + (((v_[i] >> 6) * left_) >> 4)) >> 4, all += (((q[i] * q[i]) >> 12) * g_[k]) >> 12;
   }
-  const int32_t sum = root(least(all, 524287) << 12), have = sum > 2400 ? sum : 2400, turn = TURN[0] + (((TURN[1] - TURN[0]) * k3) >> 12), ct = sine(turn + 16384) >> 2, st = sine(turn) >> 2;
+  const int32_t sum = root(least(all, 524287) << 12), have = sum > 1900 ? sum : 1900, turn = TURN[0] + (((TURN[1] - TURN[0]) * k3) >> 12), ct = sine(turn + 16384) >> 2, st = sine(turn) >> 2;
   for (int32_t k = 0; k < F; k++) if (g_[k]) {
     const int32_t far = (((deep * g_[k] / have * LONG[k]) >> 8) * (4096 + ((k3 * FURTHER) >> 12))) >> 12, back = -LONG[k] * 65536;
     const int32_t a = clip((clip(q[2 * k], -16384, 16384) * far) >> 12, -23000, 23000), b = clip((clip(q[2 * k + 1], -16384, 16384) * far) >> 12, -23000, 23000);
@@ -119,10 +120,6 @@ static void lay() {
 // Where the light of LED i, j is now.
 static inline __attribute__((always_inline)) uint32_t land(const Sheet& s, int32_t i, int32_t j, int32_t many, int32_t any) {
   uint32_t at = (uint32_t)col_[i] + (uint32_t)row_[j];
-  if (any) {
-    const int32_t u = ((i - cx_ + 96) & 63) - 32, v = ((j - cy_ + 192) & 127) - 64, h = push_[s.dist[mag(v) * 33 + mag(u)] >> 4];
-    at += ((uint32_t)(u * h) << 18) + ((uint32_t)(v * h) << 1);
-  }
   // how far along each wave it stands: one across and one down, one down, one across and one up, one across and two down, two across and one up
   at += (uint32_t)far_[0][(((at >> 16) + at) >> 6) & (T - 1)];
   if (many > 1) at += (uint32_t)far_[1][(at >> 6) & (T - 1)];
@@ -130,14 +127,17 @@ static inline __attribute__((always_inline)) uint32_t land(const Sheet& s, int32
   if (many > 3) at += (uint32_t)far_[3][(((at >> 16) + 2 * at) >> 6) & (T - 1)];
   if (many > 4) at += (uint32_t)far_[4][(((at >> 15) - at) >> 6) & (T - 1)];
   at += (uint32_t)across_[(at >> 6) & (T - 1)] << 16;
-  return at + (uint32_t)down_[at >> 22];
+  at += (uint32_t)down_[at >> 22];
+  if (!any) return at;
+  const int32_t u = (int32_t)(at >> 22) - 512, v = (int32_t)((at >> 5) & 2047) - 1024, h = s.push[(u * u + v * v) >> 9];  // 16 to an LED
+  return at + ((uint32_t)((u * (h >> 1)) >> 4) << 18) + ((uint32_t)((v * (h >> 1)) >> 4) << 1) + (uint32_t)(h & 1);
 }
 // Half of the lights, those of every other row, laid down.
 static inline __attribute__((always_inline)) void cast(const Sheet& s, uint32_t* lie, int32_t many, int32_t any) {
   for (int32_t j = turn_; j < H; j += 2) for (int32_t i = 0; i < W; i++) {
-    // A light lies across four LEDs, 64 in all. Face down it counts once more in the upper half, all on one LED.
+    // A light lies across four LEDs, 64 in all. Face down it counts once more above that, in the upper twelve bits.
     const uint32_t at = land(s, i, j, many, any), x = at >> 26, y = (at >> 3) & 8128, x1 = (x + 1) & 63, y1 = (y + 64) & 8191, u = (at >> 23) & 7, v = (at >> 6) & 7, w = u * v;
-    lie[y + x] += ((at & 1) << 22) + 64 - 8 * u - 8 * v + w, lie[y + x1] += 8 * u - w, lie[y1 + x] += 8 * v - w, lie[y1 + x1] += w;
+    lie[y + x] += ((at & 1) << 20) + 64 - 8 * u - 8 * v + w, lie[y + x1] += 8 * u - w, lie[y1 + x] += 8 * v - w, lie[y1 + x1] += w;
   }
 }
 static void wide(const Sheet& s, int32_t y, uint32_t* to) {  // Each LED takes in the next one across and the two below, so a light is never wider or narrower for where it stands between them.
@@ -148,30 +148,23 @@ static void wide(const Sheet& s, int32_t y, uint32_t* to) {  // Each LED takes i
   for (int32_t x = 0; x < W - 1; x++) to[x] += to[x + 1];
   to[W - 1] += first;
 }
-static void middle(const Sheet& s) {  // the light that stands nearest to the middle of the panel
-  for (int32_t j = 0, best = 1 << 30; j < H; j += 2) for (int32_t i = 0; i < W; i += 2) {
-    const uint32_t at = land(s, i, j, many_, any_);
-    const int32_t x = (int32_t)(at >> 26) - 32, y = (int32_t)((at >> 9) & 127) - 64, d = x * x + y * y;
-    if (d < best) best = d, cx_ = i, cy_ = j;
-  }
-}
-// The rings run through the sheet and not over the panel, so a fold bends them too.
-static void rings(const Sheet& s, int32_t t, bool hit) {
+// Writes down how far the rings push a light, for every distance from the middle. The lowest bit is set where it has been pushed past those in front of it.
+static void rings(Sheet& s, int32_t t, bool hit) {
   any_ = 0;
   for (int32_t j = 0; j < 4; j++) if (ring_[j] >= 0) { ring_[j] += t; if (ring_[j] >= RING[3]) ring_[j] = -1; else any_ = 1; }
   if (hit) {
-    if (!any_) middle(s);
     int32_t j = 0;
     for (int32_t i = 1; i < 4; i++) if (ring_[j] >= 0 && (ring_[i] < 0 || ring_[i] > ring_[j])) j = i;
     ring_[j] = t, any_ = 1;
   }
-  if (any_) for (int32_t i = 0; i < 300; i++) {
+  if (any_) for (int32_t i = 0, last = 0; i < 2561; i++) {
     int32_t h = 0;
-    for (int32_t j = 0; j < 4; j++) if (ring_[j] >= 0) {
-      const int32_t c = 512 - mag((i * 16 + 8 - ((ring_[j] * RING[1]) >> 4)) * 256 / (RING[2] * 64));
-      if (c > 0) h += ((((c * c) >> 9) * (1536 - 2 * c)) >> 9) * least(256, 80 + ring_[j] * 2) / RING[3] * (RING[3] - ring_[j]) >> 8;
+    for (int32_t j = 0; j < 4; j++) if (ring_[j] >= 0) {  // all that it has passed within its width is carried along, the nearer the front the further
+      const int32_t c = ((ring_[j] * RING[1]) >> 4) + RING[2] * 64 - s.away[i], w = c < 0 ? 0 : c < RING[2] * 64 ? c * 256 / (RING[2] * 64) : clip(256 - (c - RING[2] * 64) * 64 / (RING[2] * 64), 0, 256);
+      h += (w * least(256, 64 + ring_[j]) / RING[3] * (RING[3] - ring_[j])) >> 8;
     }
-    push_[i] = h * RING[0] * 128 / (i * 16 + 136);
+    const int32_t push = least(256, h) * RING[0] * 64 / (s.away[i] + 64), now = s.away[i] + ((s.away[i] * push) >> 8);
+    s.push[i] = push * 2 + (now < last ? 1 : 0), last = now;
   }
 }
 
@@ -179,25 +172,25 @@ void setup() {
   if (!keep_) keep_ = (Sheet*)PFMem::alloc(sizeof(Sheet));
   if (!keep_) return;
   Sheet& s = *keep_;
-  on_ = part_ = left_ = since_ = any_ = turn_ = 0, cx_ = 32, cy_ = 64;
+  on_ = part_ = left_ = since_ = any_ = turn_ = 0;
   k_[0] = 65536, k_[1] = 131072, k_[2] = k_[3] = 0;
   for (int32_t i = 0; i < 4; i++) ring_[i] = -1;
   memset(s.lit, 0, sizeof(s.lit)), memset(s.gilt, 0, sizeof(s.gilt));
   for (int32_t i = 0; i < T; i++) sin_[i] = (int16_t)sine(i * 64);
-  // What an LED shows is written down once, for every step of how much lies there and of how gold it is.
+  // What an LED shows is written down once, for every step of how much lies there and of how much of it is copper.
   for (int32_t i = 0, full = 65536, a = 65536, b = 65536, c = 65536; i < 1024; i++) {
-    const int32_t l = ((65536 - full) * 255) >> 16, green = (65536 - a) >> 8, gold = (65536 - b) >> 8, white = (65536 - c) >> 8;
+    const int32_t l = ((65536 - full) * 255) >> 16, jade = (65536 - a) >> 8, copper = (65536 - b) >> 8, yellow = (65536 - c) >> 8;
     s.level[i] = (uint8_t)l;
     for (int32_t j = 0; j < 16; j++) {
-      const int32_t e = green * (15 - j), f = gold * j;
+      const int32_t e = jade * (15 - j), f = copper * j;
       uint32_t ink = 0;
-      for (int32_t k = 0; k < 3; k++) ink |= (uint32_t)least(255, (e * FRONT[k] + f * BACK[k]) / 3840 + ((white * HOT[k]) >> 8)) << (8 * k);
+      for (int32_t k = 0; k < 3; k++) ink |= (uint32_t)least(255, (e * FRONT[k] + f * BACK[k]) / 3840 + yellow * HOT[k] * j / 3840) << (8 * k);
       for (int32_t n = l; n < 256 && (n == l || i == 1023); n++) s.ink[j * 256 + n] = ink;
     }
     full -= (full * FILL[0]) >> 16, a -= (a * FILL[1]) >> 16, b -= (b * FILL[2]) >> 16;
     if (i >= FILL[4]) c -= (c * FILL[3]) >> 16;
   }
-  for (int32_t y = 0; y <= 64; y++) for (int32_t x = 0; x <= 32; x++) s.dist[y * 33 + x] = (uint16_t)root((x * x + y * y) * 4096);
+  for (int32_t i = 0; i < 2561; i++) s.away[i] = (uint16_t)root((i * 512 + 256) * 16);  // how far from the middle a light is, 64 to an LED, from the square of it
   seed_ = esp_random();
   for (int32_t i = 0; i < F * 2; i++) p_[i] = ((deal() & 4095) - 2048) * 24, v_[i] = ((deal() & 4095) - 2048) * 24;
   for (int32_t i = 0; i < 2; i++) sway_[i] = deal() * 16;
@@ -243,10 +236,11 @@ void draw() {
       uint32_t* const b = y + W < N ? sum_[((y >> 6) + 1) & 1] : sum_[2];
       if (y + W < N) wide(s, y + W, b);
       uint16_t *const lit = s.lit + y, *const gilt = s.gilt + y;
-      int32_t was = (int32_t)((a[W - 1] >> 16) + (b[W - 1] >> 16));
+      uint32_t was = a[W - 1] | b[W - 1];
       for (int32_t x = 0; x < W; x++) {
-        const int32_t now = (int32_t)((a[x] >> 16) + (b[x] >> 16)), l = lit[x] + (((s.level[least(1023, (int32_t)((a[x] & 65535) >> 2))] * 128 - lit[x]) * on) >> 8);
-        const int32_t m = gilt[x] + (((least(255, (was + now) * 2) * 128 - gilt[x]) * on) >> 8);  // gold wherever some of what lies here or next to it is face down
+        const uint32_t now = a[x] | b[x];
+        const int32_t l = lit[x] + (((s.level[least(1023, (int32_t)((a[x] & 1048575) >> 2))] * 128 - lit[x]) * on) >> 8);
+        const int32_t m = gilt[x] + ((((was | now) >> 20 ? 32640 : 0) - gilt[x]) * on >> 8);  // copper wherever some of what lies here or next to it is face down
         lit[x] = (uint16_t)l, gilt[x] = (uint16_t)m, was = now;
         const uint32_t c = s.ink[(m >> 11) * 256 + ((l + 64) >> 7)];
         PFCanvas::setPixel(x, y >> 6, (uint8_t)c, (uint8_t)(c >> 8), (uint8_t)(c >> 16));

@@ -5,13 +5,12 @@
 //          None is ever made or put out, they are only carried somewhere else.
 //          Three slow waves go over them one after the other, and each moves
 //          what the one before has already moved. Where they thin out a light
-//          stands by itself and the ground is a net of green specks. Where
-//          those behind have run past those in front the sheet lies over
-//          itself, three deep, then nine. It is gold there and you can see
-//          through it, and along the fold where they turn back they crowd
-//          into a white edge. The waves share one strength between them, so as
-//          one fold opens another is laid somewhere else, and it does not come
-//          round again.
+//          stands nearly by itself and the ground is a net of dim jade beads.
+//          Where those behind have run past those in front the sheet lies over
+//          itself, three deep, then nine. It is copper there and you can see
+//          through it, and where they turn back they crowd into a bright edge.
+//          The waves share one strength between them, so as one fold opens
+//          another is laid somewhere else, and it does not come round again.
 //          (Matter that only drifts ends up in sheets and threads like these,
 //          and the moment one layer runs through the next is called shell
 //          crossing. From memory)
@@ -23,11 +22,11 @@
 // ===============================
 // @matrix 64x128
 // @knobs Depth=-1..1, Folds=0..4, Slide=0..1, Few=0.06..1
-// Buttons: K3 tap sends a ring through the sheet from the middle of the panel, and it pushes the lights ahead of it. Up to four run at once
+// Buttons: K3 tap sends a ring out from the middle of the panel. It sweeps the lights up ahead of it and leaves the dark behind, and they drift back in. Up to four run at once
 //
-// Knob 1: Depth. How far the waves carry the lights. Down here nobody passes anybody, and the sheet is whole, green, and only a little thicker here than there. From the first click it draws together into ridges, they tear open into gold bands, and up there the bands are so wide that they lie across one another over most of the panel
+// Knob 1: Depth. How far the waves carry the lights. Down here nobody passes anybody, and the sheet is whole, jade, and only a little thicker here than there. From the first click it draws together into ridges, they tear open into copper bands, and up there the bands are so wide that they lie across one another over most of the panel
 // Knob 2: Folds. How many waves there are. Down here one is left and it lays a single broad band across the panel. On the way up they come in one at a time, each across the ones before, until five have broken it up into a mesh of narrow ones
-// Knob 3: Slide. Which way a wave pushes, along itself or sideways. Down here it pushes along, and that is what folds the sheet. On the way up it slides them past one another instead and further, the gold closes up into a line, and up there the sheet is flat and green again and the rows of lights lie in tight bent stripes
+// Knob 3: Slide. Which way a wave pushes, along itself or sideways. Down here it pushes along, and that is what folds the sheet. On the way up it slides the lights past one another instead, the copper closes up into a line, and up there the sheet is open and jade again and the rows of lights lie in tight bent stripes
 // Knob 4: Few. How many places the lights set out from. Down here each has its own. On the way up every sixteen draw together, until 512 bright specks are left and you can follow a single one through a fold
 //
 const W = 64, H = 128, N = W * H;
@@ -41,29 +40,29 @@ const F = 5, T = 1024; // how many waves there are, and how finely a turn of one
 const WAY = [[3664, 1832], [0, 4096], [3664, -1832], [2896, 2896], [3974, -993]], LONG = [146, 326, 146, 115, 79]; // which way each of them runs, 4096 to one, and how far it carries a light when they first meet, 16 to an LED
 const PACE = [1500, 3700, 2400, 5200, 6100], HOLD = 24000, SPEED = 3000; // how hard each is drawn back, how hard the strength they share is held, and how fast they go
 const DEEP = [2600, 12000, 17000]; // how deep the folds are with K1 down, in the middle and up, 4096 where the lights first meet
-const TURN = [2600, 13000], FURTHER = 2125; // how far the push is turned from the way the wave runs with K3 down and up, 65536 to a turn, and how much further it goes up there, 4096 to twice as far
-const BEND = [6, 5], DRIFT = [368, 496]; // the whole sheet sways by this much across and down, in LEDs, so no fold is ever straight, and how fast, 1048576 to a turn in a 64th of a second
-const RING = [12, 64, 7, 1300]; // how hard the ring pushes, how fast it runs and how wide it is, in LEDs, and how long it lasts, 1024 to a second
-const FILL = [256, 1024, 350, 100, 176]; // how soon an LED is full, 65536 over this to fall to a third, 64 to a light: in all, for green, for gold and for white, and how much has to lie there before white begins
-const FRONT = [16, 170, 104], BACK = [255, 185, 10], HOT = [255, 255, 235];
+const TURN = [2600, 13000], FURTHER = 1300; // how far the push is turned from the way the wave runs with K3 down and up, 65536 to a turn, and how much further it goes up there, 4096 to twice as far
+const BEND = [8, 6], DRIFT = [368, 496]; // the whole sheet sways by this much across and down, in LEDs, so no fold is ever straight, and how fast, 1048576 to a turn in a 64th of a second
+const RING = [24, 72, 16, 1500]; // how hard the ring pushes, how fast it runs and how wide it is, in LEDs, and how long it lasts, 1024 to a second
+const FILL = [256, 1300, 290, 110, 120]; // how soon an LED is full, 65536 over this to come two thirds of the way, 64 to a light: in all, for jade, for copper and for yellow, and how much has to lie there before the yellow begins
+const FRONT = [0, 138, 116], BACK = [255, 142, 0], HOT = [200, 255, 170];
 const LAST = 60; // how long an LED takes to follow, 1024 to a second
 export function setup(params) {
-  const s = params.st = { k: Int32Array.of(65536, 131072, 0, 0), on: 0, part: 0, left: 0, since: 0, any: 0, cx: 32, cy: 64,
-    p: new Int32Array(F * 2), v: new Int32Array(F * 2), g: new Int32Array(F), sway: new Int32Array(2), ring: new Int32Array(4).fill(-1), push: new Int32Array(300),
-    sin: new Int16Array(T), far: new Int32Array(F * T), across: new Int16Array(T), down: new Int16Array(T), col: new Int32Array(W), row: new Int32Array(H), dist: new Uint16Array(33 * 65),
+  const s = params.st = { k: Int32Array.of(65536, 131072, 0, 0), on: 0, part: 0, left: 0, since: 0, any: 0,
+    p: new Int32Array(F * 2), v: new Int32Array(F * 2), g: new Int32Array(F), sway: new Int32Array(2), ring: new Int32Array(4).fill(-1), push: new Int32Array(2561), away: new Uint16Array(2561),
+    sin: new Int16Array(T), far: new Int32Array(F * T), across: new Int16Array(T), down: new Int16Array(T), col: new Int32Array(W), row: new Int32Array(H), 
     lie: new Uint32Array(N * 2), sum: [new Uint32Array(W), new Uint32Array(W), new Uint32Array(W)], turn: 0, lit: new Uint16Array(N), gilt: new Uint16Array(N), level: new Uint8Array(1024), ink: new Uint32Array(16 * 256) };
   for (let i = 0; i < T; i++) s.sin[i] = sine(i * 64);
-  // What an LED shows is written down once, for every step of how much lies there and of how gold it is.
+  // What an LED shows is written down once, for every step of how much lies there and of how much of it is copper.
   for (let i = 0, full = 65536, a = 65536, b = 65536, c = 65536; i < 1024; i++) {
-    const l = s.level[i] = ((65536 - full) * 255) >> 16, green = (65536 - a) >> 8, gold = (65536 - b) >> 8, white = (65536 - c) >> 8;
+    const l = s.level[i] = ((65536 - full) * 255) >> 16, jade = (65536 - a) >> 8, copper = (65536 - b) >> 8, yellow = (65536 - c) >> 8;
     for (let j = 0; j < 16; j++) {
-      const e = green * (15 - j), f = gold * j, one = (k) => min(255, div(e * FRONT[k] + f * BACK[k], 3840) + ((white * HOT[k]) >> 8));
+      const e = jade * (15 - j), f = copper * j, one = (k) => min(255, div(e * FRONT[k] + f * BACK[k], 3840) + div(yellow * HOT[k] * j, 3840));
       for (let n = l; n < 256 && (n === l || i === 1023); n++) s.ink[j * 256 + n] = one(0) | (one(1) << 8) | (one(2) << 16);
     }
     full -= (full * FILL[0]) >> 16, a -= (a * FILL[1]) >> 16, b -= (b * FILL[2]) >> 16;
     if (i >= FILL[4]) c -= (c * FILL[3]) >> 16;
   }
-  for (let y = 0; y <= 64; y++) for (let x = 0; x <= 32; x++) s.dist[y * 33 + x] = root((x * x + y * y) * 4096);
+  for (let i = 0; i < 2561; i++) s.away[i] = root((i * 512 + 256) * 16); // how far from the middle a light is, 64 to an LED, from the square of it
   let r = Math.floor(Math.random() * 4294967296) >>> 0;
   const deal = () => { r = (Math.imul(r, 1664525) + 1013904223) >>> 0; return r >>> 16; };
   for (let i = 0; i < F * 2; i++) s.p[i] = ((deal() & 4095) - 2048) * 24, s.v[i] = ((deal() & 4095) - 2048) * 24;
@@ -116,7 +115,7 @@ function lay(s) {
     s.g[k] = k ? clip(k2 - (k - 1) * 4096, 0, 4096) : 4096;
     for (let i = 2 * k; i < 2 * k + 2; i++) q[i] = (s.p[i] + (((s.v[i] >> 6) * s.left) >> 4)) >> 4, all += (((q[i] * q[i]) >> 12) * s.g[k]) >> 12;
   }
-  const have = max(2400, root(min(all, 524287) << 12)), turn = TURN[0] + (((TURN[1] - TURN[0]) * k3) >> 12), ct = sine(turn + 16384) >> 2, st = sine(turn) >> 2;
+  const have = max(1900, root(min(all, 524287) << 12)), turn = TURN[0] + (((TURN[1] - TURN[0]) * k3) >> 12), ct = sine(turn + 16384) >> 2, st = sine(turn) >> 2;
   for (let k = 0; k < F; k++) if (s.g[k]) {
     const far = (((div(deep * s.g[k], have) * LONG[k]) >> 8) * (4096 + ((k3 * FURTHER) >> 12))) >> 12, back = -LONG[k] * 65536;
     const a = clip((clip(q[2 * k], -16384, 16384) * far) >> 12, -23000, 23000), b = clip((clip(q[2 * k + 1], -16384, 16384) * far) >> 12, -23000, 23000);
@@ -131,33 +130,29 @@ function lay(s) {
   for (let i = 0; i < W; i++) s.col[i] = (i * 256 + ((((i & 60) * 256 + 384 - i * 256) * few) >> 12)) * 262144 | 0;
   for (let j = 0; j < H; j++) s.row[j] = (j * 256 + ((((j & 124) * 256 + 384 - j * 256) * few) >> 12)) * 2;
 }
-// The rings run through the sheet and not over the panel, so a fold bends them too.
+// Writes down how far the rings push a light, for every distance from the middle. The lowest bit is set where it has been pushed past those in front of it.
 function rings(s, t, hit) {
   s.any = 0;
   for (let j = 0; j < 4; j++) if (s.ring[j] >= 0) { s.ring[j] += t; if (s.ring[j] >= RING[3]) s.ring[j] = -1; else s.any = 1; }
   if (hit) {
-    if (!s.any) middle(s);
     let j = 0;
     for (let i = 1; i < 4; i++) if (s.ring[j] >= 0 && (s.ring[i] < 0 || s.ring[i] > s.ring[j])) j = i;
     s.ring[j] = t, s.any = 1;
   }
-  if (s.any) for (let i = 0; i < 300; i++) {
+  if (s.any) for (let i = 0, last = 0; i < 2561; i++) {
     let h = 0;
-    for (let j = 0; j < 4; j++) if (s.ring[j] >= 0) {
-      const c = 512 - mag(div((i * 16 + 8 - ((s.ring[j] * RING[1]) >> 4)) * 256, RING[2] * 64));
-      if (c > 0) h += (div(((((c * c) >> 9) * (1536 - 2 * c)) >> 9) * min(256, 80 + s.ring[j] * 2), RING[3]) * (RING[3] - s.ring[j])) >> 8;
+    for (let j = 0; j < 4; j++) if (s.ring[j] >= 0) { // all that it has passed within its width is carried along, the nearer the front the further
+      const c = ((s.ring[j] * RING[1]) >> 4) + RING[2] * 64 - s.away[i], w = c < 0 ? 0 : c < RING[2] * 64 ? div(c * 256, RING[2] * 64) : max(0, 256 - div((c - RING[2] * 64) * 64, RING[2] * 64));
+      h += (div(w * min(256, 64 + s.ring[j]), RING[3]) * (RING[3] - s.ring[j])) >> 8;
     }
-    s.push[i] = div(h * RING[0] * 128, i * 16 + 136);
+    const push = div(min(256, h) * RING[0] * 64, s.away[i] + 64), now = s.away[i] + ((s.away[i] * push) >> 8);
+    s.push[i] = push * 2 + (now < last ? 1 : 0), last = now;
   }
 }
 // Where the light of LED i, j is now.
 function land(s, i, j) {
   const { far, g } = s;
   let at = s.col[i] + s.row[j] | 0;
-  if (s.any) {
-    const u = ((i - s.cx + 96) & 63) - 32, v = ((j - s.cy + 192) & 127) - 64, h = s.push[s.dist[mag(v) * 33 + mag(u)] >> 4];
-    at = at + u * h * 262144 + v * h * 2 | 0;
-  }
   // how far along each wave it stands: one across and one down, one down, one across and one up, one across and two down, two across and one up
   at = at + far[((at >> 16) + at >> 6) & (T - 1)] | 0;
   if (g[1]) at = at + far[T + ((at >> 6) & (T - 1))] | 0;
@@ -165,13 +160,10 @@ function land(s, i, j) {
   if (g[3]) at = at + far[3 * T + ((at >> 16) + 2 * at >> 6 & (T - 1))] | 0;
   if (g[4]) at = at + far[4 * T + ((at >> 15) - at >> 6 & (T - 1))] | 0;
   at = at + s.across[(at >> 6) & (T - 1)] * 65536 | 0;
-  return at + s.down[at >>> 22] | 0;
-}
-function middle(s) { // the light that stands nearest to the middle of the panel
-  for (let j = 0, best = 1 << 30; j < H; j += 2) for (let i = 0; i < W; i += 2) {
-    const at = land(s, i, j), x = (at >>> 26) - 32, y = ((at >> 9) & 127) - 64, d = x * x + y * y;
-    if (d < best) best = d, s.cx = i, s.cy = j;
-  }
+  at = at + s.down[at >>> 22] | 0;
+  if (!s.any) return at;
+  const u = (at >>> 22) - 512, v = ((at >> 5) & 2047) - 1024, h = s.push[(u * u + v * v) >> 9]; // 16 to an LED
+  return at + ((u * (h >> 1)) >> 4) * 262144 + ((v * (h >> 1)) >> 4) * 2 + (h & 1) | 0;
 }
 function wide(s, y, to) { // Each LED takes in the next one across and the two below, so a light is never wider or narrower for where it stands between them.
   const { lie } = s, y1 = (y + W) & 8191;
@@ -186,9 +178,9 @@ export function draw(display, params) {
     const o = s.turn * N;
     lie.fill(0, o, o + N);
     for (let j = s.turn; j < H; j += 2) for (let i = 0; i < W; i++) {
-      // A light lies across four LEDs, 64 in all. Face down it counts once more in the upper half, all on one LED.
+      // A light lies across four LEDs, 64 in all. Face down it counts once more above that, in the upper twelve bits.
       const at = land(s, i, j), x = at >>> 26, y = o + ((at >> 3) & 8128), x1 = (x + 1) & 63, y1 = o + ((y + 64) & 8191), u = (at >> 23) & 7, v = (at >> 6) & 7, w = u * v;
-      lie[y + x] += (at & 1) * 4194304 + 64 - 8 * u - 8 * v + w, lie[y + x1] += 8 * u - w, lie[y1 + x] += 8 * v - w, lie[y1 + x1] += w;
+      lie[y + x] += (at & 1) * 1048576 + 64 - 8 * u - 8 * v + w, lie[y + x1] += 8 * u - w, lie[y1 + x] += 8 * v - w, lie[y1 + x1] += w;
     }
     s.turn ^= 1;
   }
@@ -197,9 +189,9 @@ export function draw(display, params) {
   for (let y = 0; y < N; y += W) {
     const a = sum[(y >> 6) & 1], b = y + W < N ? sum[((y >> 6) + 1) & 1] : sum[2];
     if (y + W < N) wide(s, y + W, b);
-    for (let x = 0, was = (a[63] >>> 16) + (b[63] >>> 16); x < W; x++) {
-      const p = y + x, now = (a[x] >>> 16) + (b[x] >>> 16);
-      lit[p] += ((level[min(1023, (a[x] & 65535) >> 2)] * 128 - lit[p]) * on) >> 8, gilt[p] += ((min(255, (was + now) * 2) * 128 - gilt[p]) * on) >> 8; // gold wherever some of what lies here or next to it is face down
+    for (let x = 0, was = a[63] | b[63]; x < W; x++) {
+      const p = y + x, now = a[x] | b[x];
+      lit[p] += ((level[min(1023, (a[x] & 1048575) >> 2)] * 128 - lit[p]) * on) >> 8, gilt[p] += ((((was | now) >>> 20 ? 32640 : 0) - gilt[p]) * on) >> 8; // copper wherever some of what lies here or next to it is face down
       was = now;
       const c = ink[(gilt[p] >> 11) * 256 + ((lit[p] + 64) >> 7)];
       display.setPixel(x, y >> 6, c & 255, (c >> 8) & 255, c >> 16);
