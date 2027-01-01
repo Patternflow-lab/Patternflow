@@ -14,8 +14,8 @@
 // look into its table and one addition, and then it is laid over four LEDs.
 // Two passes over the panel widen that and turn it into colour. The tables
 // are written anew each frame, 1024 places for each wave. They are static,
-// 29 KB with the two that bend the sheet, and the frame-sized buffers and
-// the inks are 117 KB from PFMem in setup(). Each frame carries half of the
+// 28 KB with the two that bend the sheet, and the frame-sized buffers and
+// the inks are 130 KB from PFMem in setup(). Each frame carries half of the
 // lights, every other row. K2 up is the dearest, with all five waves in.
 
 #pragma once
@@ -43,7 +43,7 @@ constexpr int32_t WAY[F][2] = {{3664, 1832}, {0, 4096}, {3664, -1832}, {2896, 28
 constexpr int32_t PACE[F] = {1500, 3700, 2400, 5200, 6100}, HOLD = 24000, SPEED = 3000;  // how hard each is drawn back, how hard the strength they share is held, and how fast they go
 constexpr int32_t DEEP[3] = {5600, 12000, 17000};  // how deep the folds are with K1 down, in the middle and up, 4096 where the lights first meet
 constexpr int32_t TURN[2] = {2600, 13000}, FURTHER = 1300;  // how far the push is turned from the way the wave runs with K3 down and up, 65536 to a turn, and how much further it goes up there, 4096 to twice as far
-constexpr int32_t MOVE[2] = {32, 32};  // how far K3 slips the sheet down on its way up, and K4 the threads across, in LEDs
+constexpr int32_t MOVE[4] = {48, 56, -32, 32};  // how far the whole sheet slips to the right on the way up K1 and down on the way up K3 and K4, and how far K4 slips the threads across before they are folded, in LEDs, so that every click is seen at once
 constexpr int32_t BEND[2] = {8, 6}, DRIFT[2] = {368, 496};  // the whole sheet sways by this much across and down, in LEDs, so no fold is ever straight, and how fast, 1048576 to a turn in a 64th of a second
 constexpr int32_t RING[4] = {24, 72, 16, 1500};  // how hard the ring pushes, how fast it runs and how wide it is, in LEDs, and how long it lasts, 1024 to a second
 constexpr int32_t FILL[5] = {256, 1300, 330, 110, 120};  // how soon an LED is full, 65536 over this to come two thirds of the way, 64 to a light: in all, for jade, for copper and for yellow, and how much has to lie there before the yellow begins
@@ -116,8 +116,8 @@ static void lay() {
       far_[k][i] = (int32_t)(((uint32_t)u << 16) + (uint32_t)v) | (d < back ? 1 : 0), far_[k][T / 2 + i] = (int32_t)(((uint32_t)-u << 16) - (uint32_t)v) | (d > -back ? 1 : 0);
     }
   }
-  const int32_t i0 = (sway_[0] + ((DRIFT[0] * left_) >> 4)) >> 10, i1 = (sway_[1] - ((DRIFT[1] * left_) >> 4)) >> 10, k4 = k_[3] >> 4, rope = soon(least(4096, (k4 * 3) >> 1), 2048), pair = clip((k4 * 3 - 4096) >> 1, 0, 4096), by = (k4 * MOVE[1]) >> 4, slip = ((k_[2] >> 4) * MOVE[0]) >> 4;
-  for (int32_t i = 0; i < T; i++) across_[i] = (int16_t)((sin_[(i + i0) & (T - 1)] * BEND[0]) >> 4), down_[i] = (int16_t)((((sin_[(i + i1) & (T - 1)] * BEND[1]) >> 6) + slip) * 2);
+  const int32_t i0 = (sway_[0] + ((DRIFT[0] * left_) >> 4)) >> 10, i1 = (sway_[1] - ((DRIFT[1] * left_) >> 4)) >> 10, k4 = k_[3] >> 4, rope = soon(least(4096, k4 * 2), 2048), pair = clip((k4 * 3 - 4096) >> 1, 0, 4096), by = (k4 * MOVE[3]) >> 4, side = (k1 * MOVE[0]) >> 3, slip = ((k_[2] >> 4) * MOVE[1] + k4 * MOVE[2]) >> 4;
+  for (int32_t i = 0; i < T; i++) across_[i] = (int16_t)(((sin_[(i + i0) & (T - 1)] * BEND[0]) >> 4) + side), down_[i] = (int16_t)((((sin_[(i + i1) & (T - 1)] * BEND[1]) >> 6) + slip) * 2);
   for (int32_t i = 0; i < W; i++) col_[i] = (int32_t)((uint32_t)(i * 256 + by + ((((i & 60) * 256 + 384 - i * 256) * rope + (i & 4 ? -512 : 512) * pair) >> 12)) << 18);
 }
 // Where the light of LED i, j is now.

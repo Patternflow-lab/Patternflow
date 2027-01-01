@@ -24,10 +24,10 @@
 // @knobs Depth=-1..1, Folds=0..4, Slide=0..1, Few=0.06..1
 // Buttons: K3 tap sends a ring out from the middle of the panel. It sweeps the lights up ahead of it and leaves the dark behind, and they drift back in. Up to four run at once
 //
-// Knob 1: Depth. How far the waves carry the lights. Down here the sheet is jade and nearly whole, with at most one bright line where the first of them have just run past the rest. It opens into a copper band, others tear open beside it, and up there the bands are so wide that they lie across one another over most of the panel
+// Knob 1: Depth. How far the waves carry the lights. Down here the sheet is jade and nearly whole, with at most one bright line where the first of them have just run past the rest. On the way up the sheet slips to the right, the line opens into a copper band, others tear open beside it, and up there the bands are so wide that they lie across one another over most of the panel
 // Knob 2: Folds. How many waves there are. Down here one is left and it lays a single broad band across the panel. On the way up they come in one at a time, each across the ones before, until five have broken it up into a mesh of narrow ones
-// Knob 3: Slide. Which way a wave pushes, along itself or sideways. Down here it pushes along, and that is what folds the sheet. On the way up it slides the lights past one another instead and the whole sheet slips down a quarter of the panel. The copper closes up into a line, and up there the sheet is open and jade again and the rows of lights lie in tight bent stripes
-// Knob 4: Few. How many threads the sheet is strung from. Down here every column of lights is its own. From the first click every four draw together and the threads set off to the right, and a third of the way up they begin to close up in pairs as well, until eight are left with the dark between them and you can follow one of them in and out of a fold
+// Knob 3: Slide. Which way a wave pushes, along itself or sideways. Down here it pushes along, and that is what folds the sheet. On the way up it slides the lights past one another instead and the whole sheet slips down. The copper closes up into a line, and up there the sheet is open and jade again and the rows of lights lie in tight bent stripes
+// Knob 4: Few. How many threads the sheet is strung from. Down here every column of lights is its own. From the first click every four draw together, the threads set off across and the sheet comes up a little. From a third of the way up they close up in pairs as well, until eight are left with the dark between them and you can follow one of them in and out of a fold
 //
 const W = 64, H = 128, N = W * H;
 const { max, min } = Math;
@@ -41,7 +41,7 @@ const WAY = [[3664, 1832], [0, 4096], [3664, -1832], [2896, 2896], [3974, -993]]
 const PACE = [1500, 3700, 2400, 5200, 6100], HOLD = 24000, SPEED = 3000; // how hard each is drawn back, how hard the strength they share is held, and how fast they go
 const DEEP = [5600, 12000, 17000]; // how deep the folds are with K1 down, in the middle and up, 4096 where the lights first meet
 const TURN = [2600, 13000], FURTHER = 1300; // how far the push is turned from the way the wave runs with K3 down and up, 65536 to a turn, and how much further it goes up there, 4096 to twice as far
-const MOVE = [32, 32]; // how far K3 slips the sheet down on its way up, and K4 the threads across, in LEDs
+const MOVE = [48, 56, -32, 32]; // how far the whole sheet slips to the right on the way up K1 and down on the way up K3 and K4, and how far K4 slips the threads across before they are folded, in LEDs, so that every click is seen at once
 const BEND = [8, 6], DRIFT = [368, 496]; // the whole sheet sways by this much across and down, in LEDs, so no fold is ever straight, and how fast, 1048576 to a turn in a 64th of a second
 const RING = [24, 72, 16, 1500]; // how hard the ring pushes, how fast it runs and how wide it is, in LEDs, and how long it lasts, 1024 to a second
 const FILL = [256, 1300, 330, 110, 120]; // how soon an LED is full, 65536 over this to come two thirds of the way, 64 to a light: in all, for jade, for copper and for yellow, and how much has to lie there before the yellow begins
@@ -130,8 +130,8 @@ function lay(s) {
       s.far[k * T + i] = (u * 65536 + v) | (d < back ? 1 : 0), s.far[k * T + T / 2 + i] = (-u * 65536 - v) | (d > -back ? 1 : 0);
     }
   }
-  const i0 = (s.sway[0] + ((DRIFT[0] * s.left) >> 4)) >> 10, i1 = (s.sway[1] - ((DRIFT[1] * s.left) >> 4)) >> 10, k4 = s.k[3] >> 4, rope = soon(min(4096, (k4 * 3) >> 1), 2048), pair = clip((k4 * 3 - 4096) >> 1, 0, 4096), by = (k4 * MOVE[1]) >> 4, slip = ((s.k[2] >> 4) * MOVE[0]) >> 4;
-  for (let i = 0; i < T; i++) s.across[i] = (s.sin[(i + i0) & (T - 1)] * BEND[0]) >> 4, s.down[i] = (((s.sin[(i + i1) & (T - 1)] * BEND[1]) >> 6) + slip) * 2;
+  const i0 = (s.sway[0] + ((DRIFT[0] * s.left) >> 4)) >> 10, i1 = (s.sway[1] - ((DRIFT[1] * s.left) >> 4)) >> 10, k4 = s.k[3] >> 4, rope = soon(min(4096, k4 * 2), 2048), pair = clip((k4 * 3 - 4096) >> 1, 0, 4096), by = (k4 * MOVE[3]) >> 4, side = (k1 * MOVE[0]) >> 3, slip = ((s.k[2] >> 4) * MOVE[1] + k4 * MOVE[2]) >> 4;
+  for (let i = 0; i < T; i++) s.across[i] = ((s.sin[(i + i0) & (T - 1)] * BEND[0]) >> 4) + side, s.down[i] = (((s.sin[(i + i1) & (T - 1)] * BEND[1]) >> 6) + slip) * 2;
   for (let i = 0; i < W; i++) s.col[i] = (i * 256 + by + ((((i & 60) * 256 + 384 - i * 256) * rope + (i & 4 ? -512 : 512) * pair) >> 12)) * 262144 | 0;
 }
 // Writes down how far the rings push a light, for every distance from the middle. The lowest bit is set where it has been pushed past those in front of it.
