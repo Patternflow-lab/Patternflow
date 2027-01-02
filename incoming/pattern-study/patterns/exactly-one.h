@@ -16,7 +16,7 @@
 // Buttons: K1 tap sends a ring of heat through the lace. In the frame it is pressed it starts at the lit stick nearest the middle, runs out to the edges, and every stick it passes flares up and cools again, those that had gone dark too. A tap that comes soon after another has less to give
 // Knob 1: Stretch. How long the sticks are. Down here each is a single point and the lace is a field of dots. It opens in the middle, where each just reaches the next. Up here they run on past their neighbours into the dark and cross one another like the threads of a cloth
 // Knob 2: Glow. How long a stick goes on burning and how much it heats what lies beside it. Down here only the growing rim is lit and rings of it run through the dark. It opens in the middle. From there up the gaps between the sticks begin to glow, and up here nothing goes out and the panel is one hot sheet with a few dark windows
-// Knob 3: Comb. How far the sticks are turned out of the lace. It opens down here, where they stand square to each other. Up to the middle a second set of the same sticks comes up through the lace, each turned about its own middle and all of them combed along curves that part and close round two spots. From there on the lace goes out, and up here only the combed sticks are left
+// Knob 3: Comb. How far the sticks are turned out of the lace. It opens down here, where they stand square to each other. On the way up the lace goes out while a second set of the same sticks comes up through it, each turned about its own middle and all of them combed along curves that part and close round two spots. Up here only those are left
 // Knob 4: Swell. How far the lace is pushed up from behind. It opens down here, where it hangs flat. On the way up a ball rises in the middle and grows until it fills the panel. The squares on top of it get as wide as a thumb and those at its rim are squeezed to hairs
 
 #pragma once
@@ -225,15 +225,19 @@ static inline void stroke(int32_t ax, int32_t ay, int32_t bx, int32_t by, int32_
   const int32_t slope = far ? g * 16384 / e : 0, knee = beyond_ ? far * SP / most(len, SP) : 32, warm = cool_ / most(beyond_ ? knee : far, 64), less = (near_ - past_) * 256 / most(far - knee, 64), step = tall ? WIDE : 1, over = tall ? 1 : WIDE;
   int32_t d = m0 * 64 - c, v = (c1 - 32) * 256 + ((d * slope) >> 6);
   uint8_t* row = key_ + WIDE + 1 + m0 * step;
+  const bool fades = near_ < 256 || past_ < 256;
   for (int32_t m = m0; m <= m1; m++, d += 64, v += slope, row += step) {
-    const int32_t n = v >> 14, b = (v >> 8) & 63, q = mag(d), part = least(64 + far - q, 64), out = q - knee;
-    if (n < -1 || n > edge) continue;
-    const int32_t own = clip(c0 + ((q * warm) >> 8), 0, 255);
-    int32_t h = ((((own + ((most(SHINE - own, 0) * heat) >> 8)) * dim) >> 8) * part) >> 6;
-    if (out > 0) h = (h * (256 - (((256 - most(near_ - ((out * less) >> 8), 0)) * least(out, 32)) >> 5))) >> 8;
+    const int32_t n = v >> 14;
+    if ((uint32_t)(n + 1) > (uint32_t)(edge + 1)) continue;
+    const int32_t b = (v >> 8) & 63, q = mag(d), out = q - knee;
+    int32_t own = clip(c0 + ((q * warm) >> 8), 0, 255);
+    if (heat) own += (most(SHINE - own, 0) * heat) >> 8;
+    int32_t h = (own * dim) >> 8;
+    if (q > far) h = (h * (64 + far - q)) >> 6;
+    if (fades && out > 0) h = (h * (256 - (((256 - most(near_ - ((out * less) >> 8), 0)) * least(out, 32)) >> 5))) >> 8;
     uint8_t* at = row + n * over;
     put(at, h, 64 - b);
-    put(at + over, h, b);
+    if (b) put(at + over, h, b);
   }
 }
 static void stick(int32_t i, int32_t j, int32_t a, int32_t part) {
@@ -271,7 +275,7 @@ void draw() {
   cool_ = 16711680 / glow_;  // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
   const int32_t lost = 255 - ((most(at_[1] - 49152, 0) * 60) >> 16);  // how much colder than a stick the LEDs beside it are
   const int32_t k3 = at_[2] >> 1;
-  combed_ = root(least(k3, 16384) * 4), square_ = root(least(32768 - k3, 16384) * 4);  // how bright the combed sticks and the square ones are, 256 to all of it
+  combed_ = root(least((k3 * 205) >> 6, 65536)), square_ = (32768 - k3) >> 7;  // how bright the combed sticks and the square ones are, 256 to all of it
   const int32_t even = most(least(k4 >> 2, 256), combed_);
   for (int32_t i = 0; i <= 64; i++) ease_[i] = (uint16_t)(i * 4 + (((256 - ((64 - i) * (64 - i) * (64 - i) >> 10) - i * 4) * even) >> 8));  // how bright an LED is that has i 64ths of a stick. As the lace is bent and its lines run between the LEDs, seven eighths for a half, or they would blink on their way from one to the next
   more_ = root(k4 * 4) * SWOLLEN, ball_ = BALL[0] + ((k4 * BALL[1]) >> 14), flat_ = 268435456 / (16384 + more_);  // how much wider the middle is than it was, how far out that goes, and how close together the lines lie at its rim

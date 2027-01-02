@@ -26,7 +26,7 @@
 //
 // Knob 1: Stretch. How long the sticks are. Down here each is a single point and the lace is a field of dots. It opens in the middle, where each just reaches the next. Up here they run on past their neighbours into the dark and cross one another like the threads of a cloth
 // Knob 2: Glow. How long a stick goes on burning and how much it heats what lies beside it. Down here only the growing rim is lit and rings of it run through the dark. It opens in the middle. From there up the gaps between the sticks begin to glow, and up here nothing goes out and the panel is one hot sheet with a few dark windows
-// Knob 3: Comb. How far the sticks are turned out of the lace. It opens down here, where they stand square to each other. Up to the middle a second set of the same sticks comes up through the lace, each turned about its own middle and all of them combed along curves that part and close round two spots. From there on the lace goes out, and up here only the combed sticks are left
+// Knob 3: Comb. How far the sticks are turned out of the lace. It opens down here, where they stand square to each other. On the way up the lace goes out while a second set of the same sticks comes up through it, each turned about its own middle and all of them combed along curves that part and close round two spots. Up here only those are left
 // Knob 4: Swell. How far the lace is pushed up from behind. It opens down here, where it hangs flat. On the way up a ball rises in the middle and grows until it fills the panel. The squares on top of it get as wide as a thumb and those at its rim are squeezed to hairs
 
 const W = 64, H = 128, NX = 35, NY = 57, X0 = 17, Y0 = 28, SP = 192; // the sticks' middles stand on a grid, 192 to a step and 64 to an LED. X0, Y0 is the middle of the panel
@@ -163,7 +163,7 @@ export function draw(display, params) {
   const near = root(open * 4), past = beyond ? (near * open) >> 14 : (near * near * near) >> 16; // how bright a stick is next to its middle and at its end, and past its neighbour and at the end of that, 256 to all of it
   const f = s.f >> 8, cool = div(16711680, glow); // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
   const lost = 255 - ((max(at[1] - 49152, 0) * 60) >> 16); // how much colder than a stick the LEDs beside it are
-  const combed = root(min(k3, 16384) * 4), square = root(min(32768 - k3, 16384) * 4); // how bright the combed sticks and the square ones are, 256 to all of it
+  const combed = root(min((k3 * 205) >> 6, 65536)), square = (32768 - k3) >> 7; // how bright the combed sticks and the square ones are, 256 to all of it
   const even = max(min(k4 >> 2, 256), combed);
   for (let i = 0; i <= 64; i++) ease[i] = i * 4 + (((256 - ((64 - i) ** 3 >> 10) - i * 4) * even) >> 8); // how bright an LED is that has i 64ths of a stick. As the lace is bent and its lines run between the LEDs, seven eighths for a half, or they would blink on their way from one to the next
   const more = root(k4 * 4) * SWOLLEN, ball = BALL[0] + ((k4 * BALL[1]) >> 14), flat = div(268435456, 16384 + more); // how much wider the middle is than it was, how far out that goes, and how close together the lines lie at its rim
