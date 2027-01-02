@@ -37,7 +37,7 @@ const LOW = [-1, 0, 0, 0.06], HIGH = [1, 4, 1, 1];
 const NONE = 255, OLD = [14, 44]; // a spot that never had a stick, and how old one gets before its place is free again, at least and at most
 const RUSH = [224, 4096, 6]; // how fast the ends go, 65536 to a stick's half in a 1024th of a second: always so much, and so much shared by all the ends and six more
 const CALM = [6, 12, 12]; // how many rounds after the last stick was laid another is, when fewer ends than the third are at it, and when there are more
-const WAVES = 3, SPREAD = 215, RISE = 180, LAST = 520, REST = 900, SHINE = 244; // a ring of heat gets so far in a millisecond, 1024 to an LED, warms a stick for so many of them, is over after so many and has all its strength again after so many, and how hot it makes one
+const WAVES = 3, SPREAD = 215, RISE = 180, LAST = 460, REST = 900, SHINE = 244; // a ring of heat gets so far in a millisecond, 1024 to an LED, warms a stick for so many of them, is over after so many and has all its strength again after so many, and how hot it makes one
 const BALL = [448, 3008], SWOLLEN = 116; // how far from the middle the lace is pushed up, 64 to an LED: so far at once, and so much more by the end of the turn. And how much wider the middle gets by then, 64 to as wide again
 const SPOTS = [[-1100, 1700], [900, -2300]], WAY = 7186; // where the combed strokes part and close
 const MORE = 260; // how far past its neighbour half a stick goes
@@ -161,10 +161,10 @@ export function draw(display, params) {
   const s = params.st, { at, age, old, comb, ease, key, glow } = s;
   const k1 = at[0], k3 = at[2] >> 1, k4 = min((max(at[3] - 3932, 0) * 1089) >> 12, 16384);
   const beyond = k1 > 0, open = (beyond ? k1 : 65536 + k1) >> 2;
-  const near = open ? DARK + ((root(min(open * (beyond ? 10 : 4), 65536)) * (256 - DARK)) >> 8) : 0, past = beyond ? (near * open) >> 14 : (near * near * near) >> 16; // how bright a stick is next to its middle and at its end, and past its neighbour and at the end of that, 256 to all of it
+  const near = open ? DARK + (((beyond ? root(min(open * 10, 65536)) : (root(open * 4) + (open >> 6)) >> 1) * (256 - DARK)) >> 8) : 0, past = beyond ? (near * open) >> 14 : (near * (DARK + ((((open * open) >> 14) * (256 - DARK)) >> 14))) >> 8; // how bright a stick is next to its middle and at its end, and past its neighbour and at the end of that, 256 to all of it
   const f = s.f >> 8, cool = div(16711680, glow); // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
   const lost = 255 - ((max(at[1] - 49152, 0) * 60) >> 16); // how much colder than a stick the LEDs beside it are
-  const combed = k3 ? DARK + ((root(min((k3 * 205) >> 6, 65536)) * (256 - DARK)) >> 8) : 0, square = (32768 - k3) >> 7; // how bright the combed sticks and the square ones are, 256 to all of it
+  const combed = k3 ? DARK + ((min(k3, 16384) * (256 - DARK)) >> 14) : 0, square = (32768 - k3) >> 7; // how bright the combed sticks and the square ones are, 256 to all of it
   const even = max(min(k4 >> 2, 256), combed);
   for (let i = 0; i <= 64; i++) ease[i] = i * 4 + (((256 - ((64 - i) ** 3 >> 10) - i * 4) * even) >> 8); // how bright an LED is that has i 64ths of a stick. As the lace is bent and its lines run between the LEDs, seven eighths for a half, or they would blink on their way from one to the next
   const more = root(k4 * 4) * SWOLLEN, ball = BALL[0] + ((k4 * BALL[1]) >> 14), flat = div(268435456, 16384 + more); // how much wider the middle is than it was, how far out that goes, and how close together the lines lie at its rim

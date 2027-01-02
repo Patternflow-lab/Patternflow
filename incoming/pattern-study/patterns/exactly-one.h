@@ -46,7 +46,7 @@ constexpr int32_t RUSH[3] = {224, 4096, 6};
 // How many rounds after the last stick was laid another is, when fewer ends than the third are at it, and when there are more.
 constexpr int32_t CALM[3] = {6, 12, 12};
 // A ring of heat gets so far in a millisecond, 1024 to an LED, warms a stick for so many of them, is over after so many and has all its strength again after so many, and how hot it makes one.
-constexpr int32_t WAVES = 3, SPREAD = 215, RISE = 180, LAST = 520, REST = 900, SHINE = 244;
+constexpr int32_t WAVES = 3, SPREAD = 215, RISE = 180, LAST = 460, REST = 900, SHINE = 244;
 // How far from the middle the lace is pushed up, 64 to an LED: so far at once, and so much more by the end of the turn. And how much wider the middle gets by then, 64 to as wide again.
 constexpr int32_t BALL[2] = {448, 3008}, SWOLLEN = 116;
 // Where the combed strokes part and close.
@@ -274,13 +274,13 @@ void draw() {
   const int32_t k1 = at_[0], k4 = least((most(at_[3] - 3932, 0) * 1089) >> 12, 16384);
   beyond_ = k1 > 0;
   const int32_t open = (beyond_ ? k1 : 65536 + k1) >> 2;
-  near_ = open ? DARK + ((root(least(open * (beyond_ ? 10 : 4), 65536)) * (256 - DARK)) >> 8) : 0;
-  past_ = beyond_ ? (near_ * open) >> 14 : (near_ * near_ * near_) >> 16;  // how bright a stick is next to its middle and at its end, and past its neighbour and at the end of that, 256 to all of it
+  near_ = open ? DARK + (((beyond_ ? root(least(open * 10, 65536)) : (root(open * 4) + (open >> 6)) >> 1) * (256 - DARK)) >> 8) : 0;
+  past_ = beyond_ ? (near_ * open) >> 14 : (near_ * (DARK + ((((open * open) >> 14) * (256 - DARK)) >> 14))) >> 8;  // how bright a stick is next to its middle and at its end, and past its neighbour and at the end of that, 256 to all of it
   const int32_t f = f_ >> 8;
   cool_ = 16711680 / glow_;  // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
   const int32_t lost = 255 - ((most(at_[1] - 49152, 0) * 60) >> 16);  // how much colder than a stick the LEDs beside it are
   const int32_t k3 = at_[2] >> 1;
-  combed_ = k3 ? DARK + ((root(least((k3 * 205) >> 6, 65536)) * (256 - DARK)) >> 8) : 0, square_ = (32768 - k3) >> 7;  // how bright the combed sticks and the square ones are, 256 to all of it
+  combed_ = k3 ? DARK + ((least(k3, 16384) * (256 - DARK)) >> 14) : 0, square_ = (32768 - k3) >> 7;  // how bright the combed sticks and the square ones are, 256 to all of it
   const int32_t even = most(least(k4 >> 2, 256), combed_);
   for (int32_t i = 0; i <= 64; i++) ease_[i] = (uint16_t)(i * 4 + (((256 - ((64 - i) * (64 - i) * (64 - i) >> 10) - i * 4) * even) >> 8));  // how bright an LED is that has i 64ths of a stick. As the lace is bent and its lines run between the LEDs, seven eighths for a half, or they would blink on their way from one to the next
   more_ = root(k4 * 4) * SWOLLEN, ball_ = BALL[0] + ((k4 * BALL[1]) >> 14), flat_ = 268435456 / (16384 + more_);  // how much wider the middle is than it was, how far out that goes, and how close together the lines lie at its rim
