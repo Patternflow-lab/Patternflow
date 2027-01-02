@@ -24,12 +24,12 @@
 // ===============================
 // @matrix 64x128
 // @knobs Again=-1..1, Weight=1.5..4, Pair=-1..1, Turn=-1..1
-// Buttons: K4 tap throws the sheets back through true and over to the other side. They start in the frame it is pressed, the strokes draw in to their points within a fifth of a second and come out wound the other way and in the other colour. Pressed again at once it has less strength.
+// Buttons: K4 tap bends the step from sheet to sheet over to the other side. It starts round the eye in the frame it is pressed and runs outward: the strokes swing open until they are straight and glow ivory, and go on into the other winding and the other colour. All of it is over in half a second. Pressed again at once it swings slower.
 //
-// Knob 1: Again. How many times the sheet is laid on itself. Down here it is three times and there is nothing but points, a great many of them. On the way up each point grows a tail at both ends until the tails run past each other, and the longer they get the fewer there are. At the top there are seventy-two sheets and a few long strokes that go from the one eye to the other without a break.
-// Knob 2: Weight. How broad a stroke is for how far the sheets have slipped. Down here they are threads in a deep colour, and where the points no longer touch they hang on them like beads. On the way up the beads run together and the strokes heat to ivory from the eye outwards, and at the top there are a few bands, broad as a finger at the rim. The broader they are the fewer there is room for.
+// Knob 1: Again. How many times the sheet is laid on itself. Down here it is three times and there is nothing but points, a great many of them. On the way up each point grows a tail at both ends until the tails run past each other, the whole pile turns a little further with every sheet, and the longer the strokes get the fewer there are. At the top there are seventy-two sheets and a few long strokes that go from the one eye to the other without a break.
+// Knob 2: Weight. How broad a stroke is for how far the sheets have slipped. Down here they are threads in violet, and where the points no longer touch they hang on them like beads. On the way up they turn blue, the beads run together and the strokes heat to ivory from the eye outwards, and at the top there are a few bands, broad as a finger at the rim. The broader they are the fewer there is room for.
 // Knob 3: Pair. How near the two eyes are to each other. In the middle, where it opens, they are far apart and the strokes that leave the one arrive at the other. On the way down the second goes off over the edge, the strokes that were tied to it open, and at the bottom everything winds round one eye alone, high up in the panel. On the way up the two draw close together in the middle, the strokes between them curl up tight, and the broad ones run round both.
-// Knob 4: Turn. How much of the step from sheet to sheet is turning and how much is swelling. Near the bottom it all swells, and the strokes run straight out of the one eye and into the other. At the very bottom they already bend a little the other way. In the middle, where it opens, they wind. At the top it all turns, and they close to rings.
+// Knob 4: Turn. How much of the step from sheet to sheet is turning and how much is swelling, and the whole pile turns back a little against it. Near the bottom it all swells, and the strokes run straight out of the one eye and into the other. At the very bottom they already bend a little the other way. In the middle, where it opens, they wind. At the top it all turns, and they close to rings.
 
 const W = 64, H = 128, N = 256, M = 16, C = 8, B = 10, E = M + 1; // how many points a sheet has, through how many of the sheets a stroke can be drawn, with the middle one, and how many rings there are round the eye, each a little later than the one inside it
 const { max, min, abs, floor, imul, trunc } = Math;
@@ -45,8 +45,9 @@ const EYE = [2100, 1500, 4200, 1800], LIES = [7000, -11000, -2200]; // how far t
 const AWAY = [12800, 15200, 5700, 6200]; // where the other eye is: 64 LEDs over how far off it is, 16384 to one, in the middle of K3, and by how much more at its top, how soon it comes in from nowhere at its bottom, 16384 to all at once, and how far it swings round the first, 65536 to a full turn
 const PACE = [157220, 252919, 129877, 280262, 88863]; // how fast those five go, 2^32 to a round in a millisecond
 const SPRING = [943, 210000, 346000, 615200]; // how fast the sheets' own time goes, 2^20 to a second in a millisecond, what slows them, how hard they are shaken, 2^20 to one, and how fast the shaking goes round
-const KICK = 1900000, REST = 1200, PUSH = 64, RUSH = 384, CATCH = 1800000; // how fast a tap throws the sheets, 2^20 to as far as they hang from true in a second, how long until it has all its strength again, how many milliseconds it pushes for, how much faster their time goes right after it, 256 to as fast again, and what slows them then once they are over
-const LATE = 90, RINGS = 22, WIND = [5000, 6000]; // how many milliseconds later each ring is than the one inside it, but for the first three, how many of them there are to an LED, 256 to one, and how far K1 and K4 turn everything round the eyes at their ends, 65536 to a full turn
+const KICK = 896000, PUSH = 64, REST = 1200, LEAST = 100; // how hard a tap throws the sheets further apart, 2^20 to as far as they hang from true in a second, and for how many milliseconds, how long until it has all its strength again, and how little it ever has
+const FAST = 55, EASE = 90; // how fast a tap bends the step over to the other side, 16384 to halfway in a millisecond, and how many milliseconds before the end it slows down
+const LATE = 36, RINGS = 22, WIND = [3000, -3600]; // how many milliseconds later each ring is than the one inside it, how many of them there are to an LED, 256 to one, and how far K1 and K4 turn everything round the eyes at their ends, 65536 to a full turn
 const STREAM = 59, DRIFT = [59, 92]; // how fast the points run up through the sheets, 65536 to one sheet in a millisecond, and how fast the first sheet slides, 65536 to an LED
 const DUST = [1100, 340]; // how many points there are at most, 16 to one: so many at the low end of K2, and how many more a quarter of the way up. Halfway it is four times as many more
 const BEND = 130000; // how much a piece of a stroke may bend: as long as it is and three times its bow, 64 to an LED, by how far it turns, 256 to a radian
@@ -59,9 +60,9 @@ export function setup(params) {
     at: new Int32Array(4), on: 0, part: 0, seed: floor(Math.random() * 4294967296) >>> 0,
     px: new Uint16Array(N), py: new Uint16Array(N), 
     er: new Int32Array(B * E), ei: new Int32Array(B * E), gr: new Int32Array(B * E), gi: new Int32Array(B * E), grow: new Int32Array(B * E), lum: new Int32Array(B * E), blur: new Int32Array(B * E), when: new Int32Array(E), along: new Int32Array(E), // one sheet of each that a stroke is drawn through, ring by ring
-    size: new Int32Array(B), slim: new Int32Array(B), brief: new Int32Array(B), tint: new Int32Array(B), past: new Int32Array(128), head: 0, tick: 0, // and how the pile was wound, every eight milliseconds
+    bent: new Int32Array(B), tint: new Int32Array(B), heat: new Int32Array(B), past: new Int32Array(64), head: 0, tick: 0, // and how the step was bent, every eight milliseconds
     sx: new Int32Array(M + 1), sy: new Int32Array(M + 1), sr: new Int32Array(M + 1), sf: new Int32Array(M + 1), sh: new Int32Array(M + 1), sg: new Int32Array(M + 1), sb: new Int32Array(M + 1), // where a stroke runs, how broad, how bright, what colour, how far the sheets slip there and how blurred it is
-    ph: new Float64Array(5), turn: 0, spin: 0, drive: 0, run: 0, ox: 0, oy: 0, rest: REST, push: 0, left: 0, sway: 0, cool: 0, deep: 0,
+    ph: new Float64Array(5), turn: 0, spin: 0, drive: 0, run: 0, ox: 0, oy: 0, push: 0, left: 0, rest: REST, fast: FAST, face: 16384, to: 16384, sway: 0, cool: 0, deep: 0,
     keep: new Int32Array(LARGE / 4 + 1), tone: new Uint32Array(51 * 54), light: new Int32Array(100), wide: new Int32Array(100), dyed: new Int32Array(100), lit: new Uint16Array(W * H),
   };
   for (let i = 0; i < N; i++) { // each point where it is farthest from those before it, so that the first few already lie evenly
@@ -78,7 +79,7 @@ export function setup(params) {
     s.px[i] = x, s.py[i] = y;
   }
   for (let i = 0; i < 5; i++) s.ph[i] = deal(s, 65536) * 65536;
-  s.turn = deal(s, 2) ? 943718 : -943718, s.drive = deal(s, 65536) * 65536, s.past.fill(s.turn);
+  s.turn = deal(s, 2) ? 943718 : -943718, s.drive = deal(s, 65536) * 65536, s.past.fill(s.face);
   for (let v = 1, j = 1; v < 51; v++) { // the colours, for how bright it is, which way it is wound and how far the sheets have slipped
     const i = ((v * 4 + 2) * 19) >> 4;
     while (i > INK[j][0]) j++;
@@ -127,18 +128,16 @@ export function update(dt, input, params) {
   s.on = 1;
   for (let i = 0; i < 5; i++) s.ph[i] = (s.ph[i] + PACE[i] * ms) % 4294967296;
   s.rest = min(s.rest + ms, REST);
-  if (input && input.btnPressed && input.btnPressed[3]) { // back through true and over to the other side
-    const way = s.turn > 0 ? -1 : 1, all = KICK + clip(-s.spin * way, 0, 1048576); // what they already go the other way has to be made up first
-    s.push = div((all >> 8) * s.rest, REST * PUSH >> 8) * way, s.left = PUSH, s.rest = 0;
-  }
-  const rush = 256 + div((REST - s.rest) * RUSH, REST);
+  if (input && input.btnPressed && input.btnPressed[3]) s.fast = div(FAST * max(s.rest, LEAST), REST), s.push = div(KICK / PUSH * s.rest, REST) * (s.turn < 0 ? -1 : 1), s.left = PUSH, s.rest = 0, s.to = -s.to; // over to the other side
   for (let left = ms; left > 0; left -= 8) { // there are two places where they hang at rest, one wound to the left and one to the right
-    const some = min(left, 8), go = (some * rush) >> 8, x = s.turn, on = min(s.left, some);
+    const some = min(left, 8), x = s.turn, on = min(s.left, some);
     s.drive = (s.drive + SPRING[3] * some) % 4294967296;
-    const pull = x - mul(mul(x, x, 1048576), x, 1048576) - mul(s.spin, s.rest < REST && (x > 0) === (s.push > 0) ? CATCH : SPRING[1], 1048576) + mul(sine(floor(s.drive / 65536)), SPRING[2], 16384);
-    s.spin = clip(s.spin + mul(pull, go * SPRING[0], 1048576) + s.push * on, -2621440, 2621440), s.left -= on;
-    s.turn = clip(s.turn + mul(s.spin, go * SPRING[0], 1048576), -1835008, 1835008), s.tick += some;
-    if (s.tick >= 8) s.tick -= 8, s.head = (s.head + 1) & 127, s.past[s.head] = s.turn;
+    const pull = x - mul(mul(x, x, 1048576), x, 1048576) - mul(s.spin, SPRING[1], 1048576) + mul(sine(floor(s.drive / 65536)), SPRING[2], 16384);
+    s.spin = clip(s.spin + mul(pull, some * SPRING[0], 1048576) + s.push * on, -2621440, 2621440), s.left -= on;
+    s.turn = clip(s.turn + mul(s.spin, some * SPRING[0], 1048576), -1835008, 1835008), s.tick += some;
+    const d = s.to - s.face;
+    s.face = abs(d) < 96 ? s.to : s.face + clip(div(d * some, EASE), -s.fast * some, s.fast * some);
+    if (s.tick >= 8) s.tick -= 8, s.head = (s.head + 1) & 63, s.past[s.head] = s.face;
   }
   s.run = (s.run + STREAM * ms) & 65535;
   s.ox = (s.ox + DRIFT[0] * ms) % (WIDE * 256), s.oy = (s.oy + DRIFT[1] * ms) % (TALL * 256);
@@ -149,11 +148,11 @@ function place(s, x, y, k, j) { // where a point lies on the sheet that k was wo
   const ux = (s.er[j] * x - s.ei[j] * y) >> 14, uy = (s.er[j] * y + s.ei[j] * x) >> 14, over = s.over = div(2147483647, under);
   s.sx[k] = clip(mul(ux * vx + uy * vy, over, 268435456) + s.ax, -16000, 16000), s.sy[k] = clip(mul(uy * vx - ux * vy, over, 268435456) + s.ay, -16000, 20000); // 64 to an LED
 }
-function width(s, k, j, i, slip, edge, slim, tint) { // how broad it is there, how bright and what colour. It is not there at all when there is no room
+function width(s, k, j, i, slip, edge, slim, tint, heat) { // how broad it is there, how bright and what colour. It is not there at all when there is no room
   const gap = s.sg[k] = min(mul(slip * min(s.over, 1048576), s.grow[j], 4294967296), 65536), broad = clip((gap * s.fat) >> 6, slim, LARGE * 16 - 1), at = broad >> 6, full = ((s.keep[at] + (((s.keep[at + 1] - s.keep[at]) * (broad & 63)) >> 6)) * s.share) >> 8; // the map shrinks what it carries by as much as it shrinks the step
   const room = min(full, s.most) - i * 16;
   s.sr[k] = broad >> 4, s.sb[k] = s.blur[j];
-  s.sh[k] = (min(s.cool + ((gap * 14) >> 8), 208) >> 1) + s.deep + tint;
+  s.sh[k] = ((((min(s.cool + ((gap * 14) >> 8), 208) >> 1) + s.deep) * heat) >> 8) + tint;
   s.sf[k] = room <= 0 ? 0 : (((s.lum[j] * min(div(room * 1024, full), 256)) >> 8) * ((edge * clip((20000 - gap) >> 5, 0, 256)) >> 8)) >> 8;
   return room > 0;
 }
@@ -219,14 +218,14 @@ export function draw(display, params) {
   const k1 = at[0] >> 2, k3 = at[2] >> 2, k4 = at[3] >> 2;
   const k2 = (at[1] >> 8) - ((max(512 - (at[1] >> 8), 0) * 230) >> 8), tilt = k4 < 0 ? mul(-k4, 49152 - k4, 65536) : k4; // below where it opens K2 goes nearly twice as fast, and K4 is fastest at the bottom
   const aim = AIM[0] + ((tilt * AIM[k4 < 0 ? 1 : 2]) >> 14), wind = (k1 * WIND[0] + k4 * WIND[1]) >> 14;
+  const side = s.turn < 0 ? -1 : 1, size = mul(abs(s.turn), STEP, 1048576), slim = SMALL * 16 + ((clip(BARE - (abs(s.turn) >> 4), 0, BARE) * PEARL) >> 16); // as they come to lie true the points swell a little, or there would be too little light left
+  const haste = min(div((abs(s.spin) >> 8) * 230, max(abs(s.turn) >> 8, 64)), 65535); // how fast the pile is winding, 256 to as much again in a second
   let reach = 0;
   for (let b = 0; b < B; b++) { // the farther from the eye, the longer ago
-    const ago = max(b - 2, 0) * LATE - s.tick, i = s.head - (max(ago, 0) >> 3), f = ago & 7, one = s.past[i & 127], two = s.past[(i - 1) & 127], turn = ago < 0 ? s.turn : one + (((two - one) * f) >> 3);
-    const move = mul(turn, STEP, 1048576), rate = abs(one - two) * 125; // and how fast it is winding
-    s.size[b] = abs(move), s.tint[b] = turn < 0 ? 0 : 128, s.er[b * E] = move, s.ei[b * E] = min(div((rate >> 8) * 230, max(abs(turn) >> 8, 64)), 65535), reach = max(reach, s.size[b]);
-    s.slim[b] = SMALL * 16 + ((clip(BARE - (abs(turn) >> 4), 0, BARE) * PEARL) >> 16); // as they come to lie true the points swell a little, or there would be too little light left
+    const ago = b * LATE - s.tick, i = s.head - (max(ago, 0) >> 3), f = ago & 7, one = s.past[i & 63], two = s.past[(i - 1) & 63], face = ago < 0 ? s.face : one + (((two - one) * f) >> 3);
+    s.bent[b] = (aim * face * side) >> 14, s.tint[b] = face * side < 0 ? 0 : 128, s.heat[b] = min(abs(face) >> 5, 256), reach = max(reach, mul(size, sine(s.bent[b] + 16384), 16384)); // halfway over the strokes are straight and all ivory
   }
-  const half = min(LAID[0] + ((k1 * LAID[k1 > 0 ? 3 : 1]) >> 14) + ((((k1 * k1) >> 14) * LAID[k1 > 0 ? 4 : 2]) >> 14), div(REACH, (mul(reach, sine(aim + 16384), 16384) >> 8) + 1));
+  const half = min(LAID[0] + ((k1 * LAID[k1 > 0 ? 3 : 1]) >> 14) + ((((k1 * k1) >> 14) * LAID[k1 > 0 ? 4 : 2]) >> 14), div(REACH, (reach >> 8) + 1));
   const fat = s.fat = ((k2 * 82) >> 8) - 38, fine = clip(130 - fat, 0, 20), sway = fine * 2; // how broad a stroke is for how far the sheets have slipped, 128 to where the points touch. And how much of a fine one fades when it runs fast
   s.deep = clip(((max(512 - k2, 0) - 195) * 114) >> 8, 0, 21), s.cool = 48 + min((max(512 - k2, 0) * max(512 - k2, 0) * 172) >> 16, 156); // the finer, the deeper the colour a stroke has from the start
   const few = min(div(786432, half), 640), crowd = 65536 - max(k3, 0);
@@ -235,9 +234,9 @@ export function draw(display, params) {
   const lean = (16384 + ((wave(s, 4) * AWAY[3]) >> 14)) & 65535, close = ((((near * AWAY[2] + ((near * near) >> 14) * (16384 - AWAY[2])) >> 14) * AWAY[0]) >> 14) + ((max(k3, 0) * AWAY[1]) >> 14);
   const cx = (sine(lean + 16384) * close) >> 14, cy = -((sine(lean) * close) >> 14); // one over the way from the one eye to the other
   s.ax = 2016 + (ax >> 2), s.ay = 4064 + (ay >> 2);
+  const brief = div(BEND, mul(half * 2, size, 16777216) + 64); // as long as this, its bow counted three times, 64 to an LED, a stroke can be drawn in two pieces, four times as long in four
   for (let b = 0; b < B; b++) {
-    const move = s.er[b * E], haste = s.ei[b * E], swell = mul(s.size[b], sine(aim + 16384), 16384), spin = mul(mul(move, sine(aim), 16384), 10430, 4096), g = mul(swell, half * 32, 65536);
-    s.brief[b] = div(BEND, mul(half * 2, s.size[b], 16777216) + 64); // as long as this, its bow counted three times, 64 to an LED, a stroke can be drawn in two pieces, four times as long in four
+    const swell = mul(size, sine(s.bent[b] + 16384), 16384), spin = mul(mul(size, sine(s.bent[b]), 16384), 10430, 4096), g = mul(swell, half * 32, 65536);
     let more = Q, less = Q, up = Q, down = Q;
     for (let n = 9; n; n--) more = Q + div(mul(more, g, Q), n), less = Q - div(mul(less, g, Q), n);
     for (let k = 0; k <= C; k++) for (let way = k ? -1 : 1; way < 2; way += 2) {
@@ -256,20 +255,20 @@ export function draw(display, params) {
   for (let i = 0; i < N && i * 16 < s.most; i++) {
     const u = (s.px[i] + ox) % WIDE, v = (s.py[i] + oy) % TALL, edge = min(min(u, WIDE - u, v, TALL - v) >> 3, 256), x = u - WIDE / 2 - ax, y = v - TALL / 2 - ay;
     if (!edge) continue;
-    const b = min((far(x, y) * RINGS) >> 16, B - 1), at0 = b * E, slim = s.slim[b], tint = s.tint[b], brief = s.brief[b]; // the ring it is in
-    const p = 16384 + ((cx * x - cy * y) >> 14), q = (cx * y + cy * x) >> 14, slip = mul(far((x * p - y * q) >> 16, (x * q + y * p) >> 16), s.size[b], 2097152); // how far the next sheet slips from under it, 512 to an LED
+    const b = min((far(x, y) * RINGS) >> 16, B - 1), at0 = b * E, tint = s.tint[b], heat = s.heat[b]; // the ring it is in
+    const p = 16384 + ((cx * x - cy * y) >> 14), q = (cx * y + cy * x) >> 14, slip = mul(far((x * p - y * q) >> 16, (x * q + y * p) >> 16), size, 2097152); // how far the next sheet slips from under it, 512 to an LED
     const dim = (edge * min((s.most - i * 16) >> 1, 256)) >> 8;
     place(s, x, y, C, at0 + C);
-    let room = width(s, C, at0 + C, i, slip, dim, slim, tint);
+    let room = width(s, C, at0 + C, i, slip, dim, slim, tint, heat);
     const X = sx[C], Y = sy[C], way = mul(s.sg[C] * (half >> 8), s.grow[at0 + M], 131072) + 800; // no stroke gets any farther than this
     if (X < -way || X > W * 64 + way || Y < -way || Y > H * 64 + way) continue;
-    place(s, x, y, 0, at0), room = width(s, 0, at0, i, slip, dim, slim, tint) || room;
-    place(s, x, y, M, at0 + M), room = width(s, M, at0 + M, i, slip, dim, slim, tint) || room;
+    place(s, x, y, 0, at0), room = width(s, 0, at0, i, slip, dim, slim, tint, heat) || room;
+    place(s, x, y, M, at0 + M), room = width(s, M, at0 + M, i, slip, dim, slim, tint, heat) || room;
     if (!room) continue; // where it is broadest is never at its ends
     const left = min(X, sx[0], sx[M]), right = max(X, sx[0], sx[M]), top = min(Y, sy[0], sy[M]), low = max(Y, sy[0], sy[M]), span = max(right - left, low - top), pad = 600 + (span >> 2);
     if (right < -pad || left > W * 64 + pad || low < -pad || top > H * 64 + pad) continue;
     const bow = span + 3 * max(abs(X * 2 - sx[0] - sx[M]), abs(Y * 2 - sy[0] - sy[M])), hop = bow < brief ? 8 : bow < brief * 4 ? 4 : bow < brief * 16 ? 2 : 1;
-    for (let k = hop; k < M; k += hop) if (k !== C) place(s, x, y, k, at0 + k), width(s, k, at0 + k, i, slip, dim, slim, tint);
+    for (let k = hop; k < M; k += hop) if (k !== C) place(s, x, y, k, at0 + k), width(s, k, at0 + k, i, slip, dim, slim, tint, heat);
     if (hop === 1) for (let k = 0, was = 256; k <= M; k++) { // one that comes back from far away has no way across the panel
       const next = k < M ? clip((TORN - max(abs(sx[k + 1] - sx[k]), abs(sy[k + 1] - sy[k]))) >> 2, 0, 256) : 256;
       sf[k] = (sf[k] * min(was, next)) >> 8, was = next;
