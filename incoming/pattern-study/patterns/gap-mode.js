@@ -240,7 +240,7 @@ function step(s, t) {
     if (b.sx < 0) b.sx += TX; else if (b.sx >= TX) b.sx -= TX;
     if (b.sy < 0) b.sy += TY; else if (b.sy >= TY) b.sy -= TY;
     b.warm += ((b.held - b.warm) * t) >> 8;
-    b.held += ((push - b.held) * t) >> 8; // it fills until it is pressed too hard, gives way, and fills again
+    b.held += ((push - b.held) * t) >> 8; // it fills until it is pressed too hard. Then it gives way and fills again
     if (b.sink) { b.sink = min(400, b.sink + t), b.full -= min(b.sink >> 3, 6 + (b.full >> 10)) * t; if (b.full < 3000) b.full = 3000, b.sink = 0; }
     else if (b.full += 5 * t, b.held > s.hold || b.full > 75000) b.sink = 1;
   }
