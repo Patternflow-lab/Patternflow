@@ -213,7 +213,7 @@ static Two follow(int32_t t) {  // how fast the rows go over the panel, 256 to a
       if (split_) u = u - by(r.A.r, tr_[63 - x]) + by(r.A.i, ti_[63 - x]), q = q - by(r.C.i, tr_[63 - x]) - by(r.C.r, ti_[63 - x]);
       const int32_t go = most(mag((int32_t)(u - (uint32_t)was_[j])) >> 8, mag((int32_t)(q - (uint32_t)was_[j + 1])) >> 8);  // 2^14 to a point
       const int32_t room = room_[i], far = (least(go, 65536) * least(room, 8192)) >> 14;
-      best = most(best, (far * clip(6656 - room, 0, 4096)) >> 12);  // where the points stand far apart it does not matter how fast they are
+      best = most(best, (far * clip(7424 - room, 0, 4096)) >> 12);  // where the points stand far apart it does not matter how fast they are
       if (room < HOLE[1]) deep = most(deep, far);
       was_[j++] = (int32_t)u, was_[j++] = (int32_t)q;
     }

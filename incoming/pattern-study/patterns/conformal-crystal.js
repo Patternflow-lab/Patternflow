@@ -233,7 +233,7 @@ function follow(s, t) { // how fast the rows go over the panel, 256 to an LED a 
       if (s.split) u = (u - imul(A, s.tr[63 - x]) + imul(B, s.ti[63 - x])) | 0, q = (q - imul(D, s.tr[63 - x]) - imul(C, s.ti[63 - x])) | 0;
       const go = max(abs((u - s.was[j]) | 0), abs((q - s.was[j + 1]) | 0)) >> 8; // 2^14 to a point
       const room = s.room[i], far = (min(go, 65536) * min(room, 8192)) >> 14;
-      most = max(most, (far * clip(6656 - room, 0, 4096)) >> 12); // where the points stand far apart it does not matter how fast they are
+      most = max(most, (far * clip(7424 - room, 0, 4096)) >> 12); // where the points stand far apart it does not matter how fast they are
       if (room < HOLE[1]) deep = max(deep, far);
       s.was[j++] = u, s.was[j++] = q;
     }
