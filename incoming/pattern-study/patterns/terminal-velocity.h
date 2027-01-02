@@ -56,8 +56,8 @@ constexpr int32_t LOOK[4] = {504, 1016, 128, 320};
 constexpr int32_t WALL = 1311, TOP[2] = {84, 150}, CLOSE[2] = {76, 184};
 // A light starts just behind the eye at a speed, and the air holds it to another, 2^20 to one deep and by the 1024th of a second. How deep it is seen, how many there may be, and how long until the next.
 constexpr int32_t DROP[2][2] = {{-1258291, 2560}, {393216, 2560}}, AIR = 6144, LAST = 10485760, LAMPS = 12, AGAIN = 614, KINDLE = 82, WAIT[2] = {3072, 2560};
-// A wall by day, from turned away to turned to the light, and with a light going by.
-constexpr int32_t INK[5][3] = {{4, 4, 7}, {38, 42, 70}, {112, 120, 156}, {204, 206, 218}, {255, 250, 234}}, HOT[5][3] = {{60, 8, 10}, {150, 24, 16}, {236, 76, 26}, {255, 160, 64}, {255, 240, 200}};
+// A wall by day, from turned away to turned to the light, and with a light going by. The dark ones have as much red as green, or the few steps the panel has down there turn the navy purple and back.
+constexpr int32_t INK[5][3] = {{1, 1, 7}, {40, 40, 70}, {112, 120, 156}, {204, 206, 218}, {255, 250, 234}}, HOT[5][3] = {{60, 8, 10}, {150, 24, 16}, {236, 76, 26}, {255, 160, 64}, {255, 240, 200}};
 // How fast the eye sways and the daylight goes round, 2^32 to a round in a 1024th of a second.
 constexpr uint32_t SWAY[5] = {157000, 116000, 212000, 143000, 50000};
 // The slabs in a square times its size may be so many for it to be laid at once.
@@ -184,9 +184,12 @@ void update(float dt, const InputFrame& input) {
     int32_t hot = 0, above = 0;
     for (int32_t i = 0; i < lamps_; i++) {  // it shines farther back than ahead
       const Lamp& q = lamp_[i];
-      const int32_t b = (zm - (q.z >> 8)) >> 2, x = (b * b) >> 8, g = most(0, 4096 - (b < 0 ? x >> 2 : (x * 3) >> 2)), glow = (((g * g) >> 12) * ((q.on * least(256, (LAST - q.z) >> 14)) >> 8)) >> 8;
-      hot += glow;
-      if (b > 0) above += (glow * least(512, b)) >> 9;  // from above, and not at all from below
+      const int32_t b = (zm - (q.z >> 8)) >> 2, x = (b * b) >> 8, g = most(0, 4096 - (b < 0 ? x >> 2 : (x * 3) >> 2)), on = (q.on * least(256, (LAST - q.z) >> 14)) >> 8;
+      hot += (((g * g) >> 12) * on) >> 8;
+      if (b > 0) {  // the top sides from above and from farther off, and not at all from below
+        const int32_t f = most(0, 4096 - (x >> 2));
+        above += (((((f * f) >> 12) * on) >> 8) * least(512, b)) >> 9;
+      }
     }
     hot = least(256, hot >> 4), above = least(256, above >> 4);
     const int32_t close = CLOSE[0] + ((least(8192, zm) * CLOSE[1]) >> 13), faint = (((two(-zm * 3) * least(256, left >> 5)) >> 8) * close) >> 8, flat = TOP[0] + ((TOP[1] * deal(n * 2 + 77)) >> 16);  // 16384 to one
@@ -194,7 +197,7 @@ void update(float dt, const InputFrame& input) {
     s.nx = (nx * (16384 - arc)) >> 14, s.ny = (ny * (16384 - arc)) >> 14, s.wide = mag(s.nx) + mag(s.ny), s.a0 = e0.a, s.a1 = e1.a;
     s.d0 = z < NEAR ? 1000000000 : clip(e0.d, -EDGE, EDGE), s.d1 = clip(d1, -EDGE, EDGE), s.w0 = e0.w, s.slope = steep > 4000 ? 4000 : (int32_t)steep, s.w1 = w1 + s.slope, s.soft = 4194304 / (s.slope + (s.slope >> 2) + 1);  // the first LED of a wall is as near as its top, so that a step is never thinner than that
     s.c = paint(((62 + ((194 * lit) >> 8)) * faint) >> 14, ((41 + ((214 * lit) >> 8)) * (close + 256)) >> 9, hot);
-    s.up = bare ? paint((((flat * faint) >> 14) * bare) >> 14, 90 + flat, (above * bare) >> 14) : Ink{0, 0};
+    s.up = bare ? paint((((flat * faint) >> 14) * bare) >> 14, 40 + (((50 + flat) * bare) >> 14), (above * bare) >> 14) : Ink{0, 0};
   }
 }
 

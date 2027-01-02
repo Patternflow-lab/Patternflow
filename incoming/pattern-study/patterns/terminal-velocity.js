@@ -45,7 +45,7 @@ const REACH = [2540, 1393], ASIDE = [655, 901], ARC = 11141, BOW = 4096, LEAN = 
 const LOOK = [504, 1016, 128, 320]; // where the bottom lies, 16 to an LED, and how far that wanders
 const WALL = 1311, TOP = [84, 150], CLOSE = [76, 184]; // how thick a slab is with K1 down, 65536 to one. How light the top sides are, and how much lighter some. And how light a wall is right at the eye, and how much lighter two deep, 256 to one
 const DROP = [[-1258291, 2560], [393216, 2560], 6144], LAST = 10485760, LAMPS = 12, AGAIN = 614, KINDLE = 82, WAIT = [3072, 2560]; // a light starts just behind the eye at a speed, and the air holds it to another, 2^20 to one deep and by the 1024th of a second. How deep it is seen, how many there may be, and how long until the next
-const INK = [[4, 4, 7], [38, 42, 70], [112, 120, 156], [204, 206, 218], [255, 250, 234]], HOT = [[60, 8, 10], [150, 24, 16], [236, 76, 26], [255, 160, 64], [255, 240, 200]]; // a wall by day, from turned away to turned to the light, and with a light going by
+const INK = [[1, 1, 7], [40, 40, 70], [112, 120, 156], [204, 206, 218], [255, 250, 234]], HOT = [[60, 8, 10], [150, 24, 16], [236, 76, 26], [255, 160, 64], [255, 240, 200]]; // a wall by day, from turned away to turned to the light, and with a light going by. The dark ones have as much red as green, or the few steps the panel has down there turn the navy purple and back
 
 export function setup(params) {
   const s = params.st = {
@@ -128,11 +128,11 @@ export function update(dt, input, params) {
     for (const q of s.lamp) { // it shines farther back than ahead
       const a = (zm - (q.z >> 8)) >> 2, x = (a * a) >> 8, g = max(0, 4096 - (a < 0 ? x >> 2 : (x * 3) >> 2)), on = (q.on * min(256, (LAST - q.z) >> 14)) >> 8;
       hot += (((g * g) >> 12) * on) >> 8;
-      if (a > 0) above += ((((g * g) >> 12) * on >> 8) * min(512, a)) >> 9; // from above, and not at all from below
+      if (a > 0) { const f = max(0, 4096 - (x >> 2)); above += ((((f * f) >> 12) * on >> 8) * min(512, a)) >> 9; } // the top sides from above and from farther off, and not at all from below
     }
     hot = min(256, hot >> 4), above = min(256, above >> 4);
     const close = CLOSE[0] + ((min(8192, zm) * CLOSE[1]) >> 13), faint = (((two(s, -zm * 3) * min(256, left >> 5)) >> 8) * close) >> 8; // 16384 to one
-    const c = paint(((62 + ((194 * lit) >> 8)) * faint) >> 14, (41 + ((214 * lit) >> 8)) * (close + 256) >> 9, hot), flat = TOP[0] + ((TOP[1] * deal(s.seed, imul(n, 2) + 77)) >> 16), up = bare ? paint((((flat * faint) >> 14) * bare) >> 14, 90 + flat, (above * bare) >> 14) : 0;
+    const c = paint(((62 + ((194 * lit) >> 8)) * faint) >> 14, (41 + ((214 * lit) >> 8)) * (close + 256) >> 9, hot), flat = TOP[0] + ((TOP[1] * deal(s.seed, imul(n, 2) + 77)) >> 16), up = bare ? paint((((flat * faint) >> 14) * bare) >> 14, 40 + (((50 + flat) * bare) >> 14), (above * bare) >> 14) : 0;
     const sx = (nx * (16384 - arc)) >> 14, sy = (ny * (16384 - arc)) >> 14;
     s.slab.push({ nx: sx, ny: sy, wide: abs(sx) + abs(sy), a0, a1, d0: z < NEAR ? 1e9 : clip(d0, -EDGE, EDGE), d1: clip(d1, -EDGE, EDGE), w0, w1: w1 + slope, slope, soft: div(4194304, slope + (slope >> 2) + 1), c, up }); // the first LED of a wall is as near as its top, so that a step is never thinner than that
   }
