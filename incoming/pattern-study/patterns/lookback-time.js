@@ -38,7 +38,7 @@ const div = (a, b) => trunc(a / b);
 const LOW = [-1, 0, -1, 0.06], SPAN = [32768, 16384, 32768, 69719]; // where the four knobs start, and what takes each from there to 65536
 const GLIDE = 136; // the picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves
 const START = [-48, 80, 190], PLATES = [13, 9, 17]; // how far out each shell is, 4 to an LED, and how many plates are on it all the way round
-const DRIFT = [460, -380, 310], ROCK = [17800000, 23900000, 15600000], FAR = [2496, 1924, 2539]; // how far a shell turns in a tick, 65536 to a plate and a gap. How fast it swings, 2^32 to a round in a tick, and how far, 8192 to a plate and a gap
+const DRIFT = [400, -340, 280], ROCK = [17800000, 23900000, 15600000], FAR = [2300, 1780, 2340]; // how far a shell turns in a tick, 65536 to a plate and a gap. How fast it swings, 2^32 to a round in a tick, and how far, 8192 to a plate and a gap
 const FOLDS = [[0, -3000], [120, 4500], [320, -4500], [600, 3000]]; // K4 turns the light round the lamp on its way, farther out and farther, and back again. How far out the corners are, 4 to an LED, and how far it has been turned there, 65536 to all the way round
 const SLOW = [4700, 30000]; // how many moments light needs for a quarter of an LED, 65536 to one, with K1 up, and what K1 adds on the way down
 const LX = -160, LY = -288, OUT = 329, SPREAD = [5400, 5600, 700]; // where the lamp is, 16 to an LED, across and down, and how far that is from the corner of the panel. And how far K3 spreads the shells, in doublings, 4096 to one, halfway up and what the knob and its square add

@@ -44,7 +44,7 @@ constexpr int32_t GLIDE = 136;
 // How far out each shell is, 4 to an LED, and how many plates are on it all the way round.
 constexpr int32_t START[SHELLS] = {-48, 80, 190}, PLATES[SHELLS] = {13, 9, 17};
 // How far a shell turns in a tick, 65536 to a plate and a gap. How fast it swings, 2^32 to a round in a tick, and how far, 8192 to a plate and a gap.
-constexpr int32_t DRIFT[SHELLS] = {460, -380, 310}; constexpr uint32_t ROCK[SHELLS] = {17800000, 23900000, 15600000}; constexpr int32_t FAR[SHELLS] = {2496, 1924, 2539};
+constexpr int32_t DRIFT[SHELLS] = {400, -340, 280}; constexpr uint32_t ROCK[SHELLS] = {17800000, 23900000, 15600000}; constexpr int32_t FAR[SHELLS] = {2300, 1780, 2340};
 // K4 turns the light round the lamp on its way, farther out and farther, and back again. How far out the corners are, 4 to an LED, and how far it has been turned there, 65536 to all the way round.
 constexpr int32_t CORNERS = 4, FOLDS[CORNERS][2] = {{0, -3000}, {120, 4500}, {320, -4500}, {600, 3000}};
 // How many moments light needs for a quarter of an LED, 65536 to one, with K1 up, and what K1 adds on the way down.
