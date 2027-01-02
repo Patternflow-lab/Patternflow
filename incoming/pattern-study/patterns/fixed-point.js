@@ -23,7 +23,7 @@
 // Round:   835
 // ===============================
 // @matrix 64x128
-// @knobs Again=-1..1, Weight=1..4, Pair=-1..1, Turn=-1..1
+// @knobs Again=-1..1, Weight=1.5..4, Pair=-1..1, Turn=-1..1
 // Buttons: K4 tap throws the sheets back through true and over to the other side. They start in the frame it is pressed, the strokes draw in to their points within a fifth of a second and come out wound the other way and in the other colour. Pressed again at once it has less strength.
 //
 // Knob 1: Again. How many times the sheet is laid on itself. Down here it is three times and there is nothing but points, a great many of them. On the way up each point grows a tail at both ends until the tails run past each other, and the longer they get the fewer there are. At the top there are seventy-two sheets and a few long strokes that go from the one eye to the other without a break.
@@ -36,21 +36,21 @@ const { max, min, abs, floor, imul, trunc } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => trunc(a / b);
 const mul = (a, b, n) => floor((a * b) / n); // what a 64 bit product holds, shifted down
-const LOW = [-1, 1, -1, -1], HIGH = [1, 4, 1, 1];
+const LOW = [-1, 1.5, -1, -1], HIGH = [1, 4, 1, 1];
 const WIDE = 32256, TALL = 48640; // the sheet, 256 to an LED. It is twice as wide as the panel and half as high again
 const Q = 16777216; // one, where it has to be fine
 const LAID = [3072, 4480, 1792]; // how many sheets lie over the middle one and how many under it, 256 to one: so many at the opening, and K1 adds this, and that at both ends
 const STEP = 1074000, AIM = [9466, -11469, 6918]; // how far a sheet is moved against the one below it as they hang at rest, and how much of that is turning and not swelling, 65536 to a full turn, in the middle of K4 and by how much less and more at its ends
-const EYE = [2100, 1500, 4200, 1800], LIES = [7000, -8500, -2200]; // how far the eye swings, 256 to an LED: across, twice, and up and down, twice. And how far below the middle it lies in the middle of K3, and by how much more at either end
-const AWAY = [12800, 15200, 9800, 6200]; // where the other eye is: 64 LEDs over how far off it is, 16384 to one, in the middle of K3, and by how much more at its top, how soon it comes in from nowhere at its bottom, 16384 to all at once, and how far it swings round the first, 65536 to a full turn
+const EYE = [2100, 1500, 4200, 1800], LIES = [7000, -11000, -2200]; // how far the eye swings, 256 to an LED: across, twice, and up and down, twice. And how far below the middle it lies in the middle of K3, and by how much more at either end
+const AWAY = [12800, 15200, 5700, 6200]; // where the other eye is: 64 LEDs over how far off it is, 16384 to one, in the middle of K3, and by how much more at its top, how soon it comes in from nowhere at its bottom, 16384 to all at once, and how far it swings round the first, 65536 to a full turn
 const PACE = [157220, 252919, 129877, 280262, 88863]; // how fast those five go, 2^32 to a round in a millisecond
 const SPRING = [943, 210000, 346000, 615200]; // how fast the sheets' own time goes, 2^20 to a second in a millisecond, what slows them, how hard they are shaken, 2^20 to one, and how fast the shaking goes round
 const KICK = 1900000, REST = 1200, PUSH = 64, RUSH = 384, CATCH = 1800000; // how fast a tap throws the sheets, 2^20 to as far as they hang from true in a second, how long until it has all its strength again, how many milliseconds it pushes for, how much faster their time goes right after it, 256 to as fast again, and what slows them then once they are over
 const STREAM = 59, DRIFT = [59, 92]; // how fast the points run up through the sheets, 65536 to one sheet in a millisecond, and how fast the first sheet slides, 65536 to an LED
-const DUST = [1700, 250]; // how many points there are at most, 16 to one: so many at the low end of K2, and how many more a quarter of the way up. Halfway it is four times as many more
+const DUST = [1100, 400]; // how many points there are at most, 16 to one: so many at the low end of K2, and how many more a quarter of the way up. Halfway it is four times as many more
 const BEND = 130000; // how much a piece of a stroke may bend: as long as it is and three times its bow, 64 to an LED, by how far it turns, 256 to a radian
 const SMALL = 42, LARGE = 480, BROAD = 144, REACH = 36909875; // half the width of the finest and the broadest stroke, 64 to an LED, from where on it is a broad one, and how far a stroke may swell from its middle, 2^24 to e times as far out
-const BARE = 20000, PEARL = 1400, TORN = 2560; // how near to true the points begin to swell, 65536 to as far as the sheets hang from it, and how steeply, and how far it is from one sheet to the next, 64 to an LED, when a stroke is torn there
+const BARE = 20000, PEARL = 3000, TORN = 2560; // how near to true the points begin to swell, 65536 to as far as the sheets hang from it, and how steeply, and how far it is from one sheet to the next, 64 to an LED, when a stroke is torn there
 const INK = [[0, 0, 0, 0, 0, 0], [46, 0x281a12, 0x3c0614, 0x34002c, 0x00123c, 0x08003c], [128, 0xa08264, 0xc31955, 0xa00a78, 0x0050be, 0x1e14b4], [204, 0xf2dcb9, 0xff5a87, 0xf03cb4, 0x2896ff, 0x4646ff], [255, 0xfffaf0, 0xffd7d7, 0xffc8eb, 0xd7f0ff, 0xc8c8ff]]; // how bright, and what colour: where the sheets lie close, then where they have slipped some way and where they have slipped far when they are wound to the left, and the same to the right
 
 export function setup(params) {
@@ -180,7 +180,7 @@ function stretch(s, k, n) { // the stroke from sheet k to sheet n, LED by LED al
   const wr = sr[n] - sr[k], wf = sf[n] - sf[k], from = s.along[k], wa = s.along[n] - from, wh = sh[n] - sh[k];
   const rel = div((sr[k] + sr[n]) * 2048, sg[k] + sg[n] + 1), lift = clip((rel - 110) * 4, 0, 256), soft = min(rel, 400) + min(div(98304, sg[k] + sg[n] + 1), 400), fall = div(16777216, soft * soft), dim = max(96, lift), blur = (s.blur[k] + s.blur[n]) >> 1, wt = (s.when[n] - s.when[k]) >> 8; // how long a point is for how far it is to the next one, 256 to as long. Where they do not touch they are seen one by one
   if (broad) { // here it can be seen that the light does not change by rows but straight across the stroke. So it is worked out first, step by step from the one end to the other
-    const ends = min((on * over) >> 6, 16384), fine = lift < 256 ? 10 : long > 4096 ? 11 : long > 2048 ? 12 : 13, all = (65536 + ends * 2) >> fine, dg = mul(uq * 64, over, 262144), { light, wide, dyed } = s;
+    const ends = min((on * over) >> 6, 16384), fine = lift < 256 ? (wt < 640 ? 11 : 10) : long > 4096 ? 11 : long > 2048 ? 12 : 13, all = (65536 + ends * 2) >> fine, dg = mul(uq * 64, over, 262144), { light, wide, dyed } = s;
     for (let i = 0; i <= all; i++) {
       const t = ((i << fine) + (1 << (fine - 1)) - ends) >> 6, some = clip(from + ((wa * t) >> 10), 0, 1024), r = min(sr[k] + 32 + ((wr * t) >> 10), out), z = (((s.when[k] >> 8) + ((wt * t) >> 10)) & 255) - 128, w = max(256 - ((z * z * fall) >> 16), lift);
       light[i] = (((clip(sf[k] + ((wf * t) >> 10), 0, 256) * ((some * (1024 - some) * 25) >> 15)) >> 8) * (lift < 256 ? w + (((dim - w) * blur) >> 8) : 256)) >> 8, wide[i] = r * r, dyed[i] = sh[k] + ((wh * t) >> 10);
@@ -215,14 +215,15 @@ function stretch(s, k, n) { // the stroke from sheet k to sheet n, LED by LED al
 
 export function draw(display, params) {
   const s = params.st, { at, lit, sx, sy, sr, sf, tone } = s;
-  const k1 = at[0] >> 2, k2 = at[1] >> 8, k3 = at[2] >> 2, k4 = at[3] >> 2;
-  const aim = AIM[0] + ((abs(k4) * AIM[k4 < 0 ? 1 : 2]) >> 14), move = mul(s.turn, STEP, 1048576), size = abs(move), swell = mul(size, sine(aim + 16384), 16384), spin = mul(mul(move, sine(aim), 16384), 10430, 4096);
+  const k1 = at[0] >> 2, k3 = at[2] >> 2, k4 = at[3] >> 2;
+  const k2 = (at[1] >> 8) - ((max(512 - (at[1] >> 8), 0) * 230) >> 8), tilt = k4 < 0 ? mul(-k4, 49152 - k4, 65536) : k4; // below where it opens K2 goes nearly twice as fast, and K4 is fastest at the bottom
+  const aim = AIM[0] + ((tilt * AIM[k4 < 0 ? 1 : 2]) >> 14), move = mul(s.turn, STEP, 1048576), size = abs(move), swell = mul(size, sine(aim + 16384), 16384), spin = mul(mul(move, sine(aim), 16384), 10430, 4096);
   const half = min(LAID[0] + ((k1 * LAID[1]) >> 14) + ((((k1 * k1) >> 14) * LAID[2]) >> 14), div(REACH, (swell >> 8) + 1));
   const fat = s.fat = ((k2 * 82) >> 8) - 38, fine = clip(130 - fat, 0, 20), sway = fine * 2; // how broad a stroke is for how far the sheets have slipped, 128 to where the points touch. And how much of a fine one fades when it runs fast
-  s.cool = 48 + clip(((512 - k2) * 90) >> 8, 0, 90); // the finer, the deeper the colour a stroke has from the start
+  s.cool = 48 + clip(((512 - k2) * 156) >> 8, 0, 156); // the finer, the deeper the colour a stroke has from the start
   s.slim = SMALL * 16 + ((clip(BARE - (abs(s.turn) >> 4), 0, BARE) * PEARL) >> 16); // as they come to lie true the points swell a little, or there would be too little light left
   const few = min(div(786432, half), 640);
-  s.share = (few * (few + 256)) >> 9, s.most = (DUST[0] + ((k2 * k2 * DUST[1]) >> 16)) * max(few, 128) >> 8; // the longer they are the fewer there is room for
+  s.share = (few * (few + 256)) >> 9, s.most = mul((DUST[0] + ((k2 * k2 * DUST[1]) >> 16)) * max(few, 128), 65536 - max(k3, 0), 16777216); // the longer they are the fewer there is room for, and the nearer the eyes
   const near = 16384 + min(k3, 0), calm = 20480 - ((abs(k3) * 13) >> 4), ax = (((wave(s, 0) * EYE[0] + wave(s, 1) * EYE[1]) >> 14) * calm) >> 14, ay = LIES[0] + (((k3 < 0 ? 16384 - ((near * (16384 - AWAY[2]) + ((near * near) >> 14) * AWAY[2]) >> 14) : k3) * LIES[k3 < 0 ? 1 : 2]) >> 14) + ((((wave(s, 2) * EYE[2] + wave(s, 3) * EYE[3]) >> 14) * calm) >> 14);
   const lean = (16384 + ((wave(s, 4) * AWAY[3]) >> 14)) & 65535, close = ((((near * AWAY[2] + ((near * near) >> 14) * (16384 - AWAY[2])) >> 14) * AWAY[0]) >> 14) + ((max(k3, 0) * AWAY[1]) >> 14);
   const cx = (sine(lean + 16384) * close) >> 14, cy = -((sine(lean) * close) >> 14); // one over the way from the one eye to the other
@@ -268,6 +269,7 @@ export function draw(display, params) {
   const side = s.turn < 0 ? -1 : 1;
   if (side !== s.side) s.side = side, dye(s);
   for (let o = 0; o < W * H; o++) {
+    if (lit[o] < 1024) continue; // dark, and the panel already is
     const c = tone[(lit[o] >> 10) * 32 + ((lit[o] >> 3) & 31)];
     display.setPixel(o & 63, o >> 6, c >>> 16, (c >> 8) & 255, c & 255);
   }

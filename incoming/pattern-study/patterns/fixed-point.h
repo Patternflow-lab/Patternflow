@@ -45,7 +45,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W = FRAME_W, H = FRAME_H, N = 256, M = 16, C = 8;  // how many points a sheet has, and through how many of the sheets a stroke can be drawn, with the middle one
-constexpr float LOW_[4] = {-1.0f, 1.0f, -1.0f, -1.0f}, HIGH_[4] = {1.0f, 4.0f, 1.0f, 1.0f};
+constexpr float LOW_[4] = {-1.0f, 1.5f, -1.0f, -1.0f}, HIGH_[4] = {1.0f, 4.0f, 1.0f, 1.0f};
 // The sheet, 256 to an LED. It is twice as wide as the panel and half as high again. And one, where it has to be fine.
 constexpr int32_t WIDE = 32256, TALL = 48640, Q = 16777216;
 // How many sheets lie over the middle one and how many under it, 256 to one: so many at the opening, and K1 adds this, and that at both ends.
@@ -53,9 +53,9 @@ constexpr int32_t LAID[3] = {3072, 4480, 1792};
 // How far a sheet is moved against the one below it as they hang at rest, and how much of that is turning and not swelling, 65536 to a full turn, in the middle of K4 and by how much less and more at its ends.
 constexpr int32_t STEP = 1074000, AIM[3] = {9466, -11469, 6918};
 // How far the eye swings, 256 to an LED: across, twice, and up and down, twice. And how far below the middle it lies in the middle of K3, and by how much more at either end.
-constexpr int32_t EYE[4] = {2100, 1500, 4200, 1800}, LIES[3] = {7000, -8500, -2200};
+constexpr int32_t EYE[4] = {2100, 1500, 4200, 1800}, LIES[3] = {7000, -11000, -2200};
 // Where the other eye is: 64 LEDs over how far off it is, 16384 to one, in the middle of K3, and by how much more at its top, how soon it comes in from nowhere at its bottom, 16384 to all at once, and how far it swings round the first, 65536 to a full turn. And how fast those five go, 2^32 to a round in a millisecond.
-constexpr int32_t AWAY[4] = {12800, 15200, 9800, 6200}, PACE[5] = {157220, 252919, 129877, 280262, 88863};
+constexpr int32_t AWAY[4] = {12800, 15200, 5700, 6200}, PACE[5] = {157220, 252919, 129877, 280262, 88863};
 // How fast the sheets' own time goes, 2^20 to a second in a millisecond, what slows them, how hard they are shaken, 2^20 to one, and how fast the shaking goes round.
 constexpr int32_t SPRING[4] = {943, 210000, 346000, 615200};
 // How fast a tap throws the sheets, 2^20 to as far as they hang from true in a second, how long until it has all its strength again, how many milliseconds it pushes for, how much faster their time goes right after it, 256 to as fast again, and what slows them then once they are over.
@@ -63,13 +63,13 @@ constexpr int32_t KICK = 1900000, REST = 1200, PUSH = 64, RUSH = 384, CATCH = 18
 // How fast the points run up through the sheets, 65536 to one sheet in a millisecond, and how fast the first sheet slides, 65536 to an LED.
 constexpr int32_t STREAM = 59, DRIFT[2] = {59, 92};
 // How many points there are at most, 16 to one: so many at the low end of K2, and how many more a quarter of the way up. Halfway it is four times as many more.
-constexpr int32_t DUST[2] = {1700, 250};
+constexpr int32_t DUST[2] = {1100, 400};
 // How much a piece of a stroke may bend: as long as it is and three times its bow, 64 to an LED, by how far it turns, 256 to a radian.
 constexpr int32_t BEND = 130000;
 // Half the width of the finest and the broadest stroke, 64 to an LED, from where on it is a broad one, and how far a stroke may swell from its middle, 2^24 to e times as far out.
 constexpr int32_t SMALL = 42, LARGE = 480, BROAD = 144, REACH = 36909875;
 // How near to true the points begin to swell, 65536 to as far as the sheets hang from it, and how steeply, and how far it is from one sheet to the next, 64 to an LED, when a stroke is torn there.
-constexpr int32_t BARE = 20000, PEARL = 1400, TORN = 2560;
+constexpr int32_t BARE = 20000, PEARL = 3000, TORN = 2560;
 struct Stop { int32_t at; uint32_t c[5]; };  // how bright, and what colour: where the sheets lie close, then where they have slipped some way and where they have slipped far when they are wound to the left, and the same to the right
 constexpr Stop INK[5] = {{0, {0, 0, 0, 0, 0}}, {46, {0x281a12, 0x3c0614, 0x34002c, 0x00123c, 0x08003c}}, {128, {0xa08264, 0xc31955, 0xa00a78, 0x0050be, 0x1e14b4}}, {204, {0xf2dcb9, 0xff5a87, 0xf03cb4, 0x2896ff, 0x4646ff}}, {255, {0xfffaf0, 0xffd7d7, 0xffc8eb, 0xd7f0ff, 0xc8c8ff}}};
 
@@ -226,7 +226,7 @@ static void stretch(int32_t k, int32_t n) {  // the stroke from sheet k to sheet
   if (beads) soft = least(rel, 400) + least(98304 / gaps, 400), fall = 16777216 / (soft * soft), blur = (blur_[k] + blur_[n]) >> 1, wt = (when_[n] - when_[k]) >> 8;
   if (broad) {  // here it can be seen that the light does not change by rows but straight across the stroke. So it is worked out first, step by step from the one end to the other
     int32_t light[100], wide[100], dyed[100];
-    const int32_t ends = least((on * over) >> 6, 16384), fine = beads ? 10 : run > 4096 ? 11 : run > 2048 ? 12 : 13, all = (65536 + ends * 2) >> fine, dg = mul(uq * 64, over, 18);
+    const int32_t ends = least((on * over) >> 6, 16384), fine = beads ? (wt < 640 ? 11 : 10) : run > 4096 ? 11 : run > 2048 ? 12 : 13, all = (65536 + ends * 2) >> fine, dg = mul(uq * 64, over, 18);
     for (int32_t i = 0; i <= all; i++) {
       const int32_t t = ((i << fine) + (1 << (fine - 1)) - ends) >> 6, some = clip(from + ((wa * t) >> 10), 0, 1024), r = least(sr_[k] + 32 + ((wr * t) >> 10), out);
       int32_t dot = 256;
@@ -269,15 +269,16 @@ static void stretch(int32_t k, int32_t n) {  // the stroke from sheet k to sheet
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t k1 = at_[0] >> 2, k2 = at_[1] >> 8, k3 = at_[2] >> 2, k4 = at_[3] >> 2;
-  const int32_t aim = AIM[0] + ((mag(k4) * AIM[k4 < 0 ? 1 : 2]) >> 14), move = mul(turn_, STEP, 20), size = mag(move), swell = mul(size, sine(aim + 16384), 14), spin = mul(mul(move, sine(aim), 14), 10430, 12);
+  const int32_t k1 = at_[0] >> 2, k3 = at_[2] >> 2, k4 = at_[3] >> 2;
+  const int32_t k2 = (at_[1] >> 8) - ((most(512 - (at_[1] >> 8), 0) * 230) >> 8), tilt = k4 < 0 ? mul(-k4, 49152 - k4, 16) : k4;  // below where it opens K2 goes nearly twice as fast, and K4 is fastest at the bottom
+  const int32_t aim = AIM[0] + ((tilt * AIM[k4 < 0 ? 1 : 2]) >> 14), move = mul(turn_, STEP, 20), size = mag(move), swell = mul(size, sine(aim + 16384), 14), spin = mul(mul(move, sine(aim), 14), 10430, 12);
   const int32_t half = least(LAID[0] + ((k1 * LAID[1]) >> 14) + ((((k1 * k1) >> 14) * LAID[2]) >> 14), REACH / ((swell >> 8) + 1));
   fat_ = ((k2 * 82) >> 8) - 38;  // how broad a stroke is for how far the sheets have slipped, 128 to where the points touch
   const int32_t fine = clip(130 - fat_, 0, 20), sway = fine * 2;  // how much of a fine one fades when it runs fast
-  cool_ = 48 + clip(((512 - k2) * 90) >> 8, 0, 90);  // the finer, the deeper the colour a stroke has from the start
+  cool_ = 48 + clip(((512 - k2) * 156) >> 8, 0, 156);  // the finer, the deeper the colour a stroke has from the start
   slim_ = SMALL * 16 + ((clip(BARE - (mag(turn_) >> 4), 0, BARE) * PEARL) >> 16);  // as they come to lie true the points swell a little, or there would be too little light left
   const int32_t few = least(786432 / half, 640);
-  share_ = (few * (few + 256)) >> 9, most_ = (DUST[0] + ((k2 * k2 * DUST[1]) >> 16)) * most(few, 128) >> 8;  // the longer they are the fewer there is room for
+  share_ = (few * (few + 256)) >> 9, most_ = mul((DUST[0] + ((k2 * k2 * DUST[1]) >> 16)) * most(few, 128), 65536 - most(k3, 0), 24);  // the longer they are the fewer there is room for, and the nearer the eyes
   const int32_t near = 16384 + least(k3, 0), calm = 20480 - ((mag(k3) * 13) >> 4), ax = (((wave(0) * EYE[0] + wave(1) * EYE[1]) >> 14) * calm) >> 14, ay = LIES[0] + (((k3 < 0 ? 16384 - ((near * (16384 - AWAY[2]) + ((near * near) >> 14) * AWAY[2]) >> 14) : k3) * LIES[k3 < 0 ? 1 : 2]) >> 14) + ((((wave(2) * EYE[2] + wave(3) * EYE[3]) >> 14) * calm) >> 14);
   const int32_t lean = (16384 + ((wave(4) * AWAY[3]) >> 14)) & 65535, close = ((((near * AWAY[2] + ((near * near) >> 14) * (16384 - AWAY[2])) >> 14) * AWAY[0]) >> 14) + ((most(k3, 0) * AWAY[1]) >> 14);
   const int32_t cx = (sine(lean + 16384) * close) >> 14, cy = -((sine(lean) * close) >> 14);  // one over the way from the one eye to the other
@@ -328,6 +329,7 @@ void draw() {
   const uint16_t* o = lit_;
   for (int32_t y = 0; y < H; y++) for (int32_t x = 0; x < W; x++, o++) {
     const int32_t v = *o;
+    if (v < 1024) continue;  // dark, and the panel already is
     const uint32_t c = tone_[((v >> 5) & 2016) + ((v >> 3) & 31)];
     PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
   }
