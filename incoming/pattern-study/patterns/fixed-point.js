@@ -52,7 +52,7 @@ const STREAM = 59, DRIFT = [59, 92]; // how fast the points run up through the s
 const DUST = [1100, 340]; // how many points there are at most, 16 to one: so many at the low end of K2, and how many more a quarter of the way up. Halfway it is four times as many more
 const BEND = 130000; // how much a piece of a stroke may bend: as long as it is and three times its bow, 64 to an LED, by how far it turns, 256 to a radian
 const SMALL = 42, LARGE = 480, BROAD = 144, REACH = 36909875; // half the width of the finest and the broadest stroke, 64 to an LED, from where on it is a broad one, and how far a stroke may swell from its middle, 2^24 to e times as far out
-const BARE = 20000, PEARL = 3000, TORN = 2560; // how near to true the points begin to swell, 65536 to as far as the sheets hang from it, and how steeply, and how far it is from one sheet to the next, 64 to an LED, when a stroke is torn there
+const BARE = 20000, PEARL = 3000, TORN = 2560; // how near to true the points begin to swell, 65536 to as far as the sheets hang from it, and how steeply. And how far it is from one sheet to the next, 64 to an LED, when a stroke is torn there
 const INK = [[0, 0, 0, 0, 0, 0, 0], [46, 0x281a12, 0x3c0614, 0x34002c, 0x00123c, 0x08003c, 0x16003a], [128, 0xa08264, 0xc31955, 0xa00a78, 0x0050be, 0x1e14b4, 0x7a0cc8], [204, 0xf2dcb9, 0xff5a87, 0xf03cb4, 0x2896ff, 0x4646ff, 0xa03cff], [255, 0xfffaf0, 0xffd7d7, 0xffc8eb, 0xd7f0ff, 0xc8c8ff, 0xe0c8ff]]; // how bright, and what colour: where the sheets lie close, then where they have slipped some way and where they have slipped far when they are wound to the left, and the same to the right, and last the finest strokes either way
 
 export function setup(params) {
