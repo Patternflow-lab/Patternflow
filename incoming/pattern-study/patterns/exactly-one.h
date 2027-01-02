@@ -14,9 +14,9 @@
 // Cost. TBD
 //
 // Buttons: K1 tap sends a ring of heat through the lace. In the frame it is pressed it starts at the lit stick nearest the middle, runs out to the edges, and every stick it passes flares up and cools again, those that had gone dark too. A tap that comes soon after another has less to give
-// Knob 1: Stretch. How long the sticks are. Down here each is drawn in to a single point that burns the whiter for it, and the lace is a field of stars. On the way up they cool and run out into lines, the youngest first. It opens in the middle, where each just reaches the next. Up here they run on past their neighbours into the dark and cross one another like the threads of a cloth
+// Knob 1: Stretch. How long the sticks are. Down here each is drawn in to a single point that burns the whiter for it, and the lace is a field of stars. On the way up they cool and the light runs out of them along the sticks. It opens in the middle, where each just reaches the next. Up here they run on past their neighbours into the dark and cross one another like the threads of a cloth
 // Knob 2: Glow. How long a stick goes on burning and how much it heats what lies beside it. Down here only the growing rim is lit and rings of it run through the dark. It opens in the middle, where the whitest sticks have a violet rim. From there up the rims fill the gaps between the sticks, and up here nothing goes out and the panel is one hot sheet with a few dark windows
-// Knob 3: Comb. How far the sticks are turned out of the lace. It opens down here, where they stand square to each other. On the way up each goes out while the same stick comes up again turned about its own middle, and all of them are combed along curves that part and close round two spots. The youngest turn first and what has cooled follows. Up here only those are left, and they have grown until they run into one another like hair
+// Knob 3: Comb. How far the sticks are turned out of the lace. It opens down here, where they stand square to each other. On the way up the light is drawn in from their ends and runs out again along the same sticks turned about their middles, all of them combed along curves that part and close round two spots. Between the two lie small crosses and then short dashes. Up here they have grown until they run into one another like hair
 // Knob 4: Swell. How far the lace is pushed up from behind. It opens down here, where it hangs flat. On the way up a ball rises in the middle and grows until it fills the panel. The squares on top of it get as wide as a thumb and those at its rim are squeezed to hairs
 
 #pragma once
@@ -53,8 +53,12 @@ constexpr int32_t BALL[2] = {448, 3008}, SWOLLEN = 116;
 constexpr int32_t SPOTS[2][2] = {{-1100, 1700}, {900, -2300}}, WAY = 7186;
 // How far past its neighbour half a stick goes.
 constexpr int32_t MORE = 260;
-// Of 256, how much hotter a stick burns when all of it is in one point.
-constexpr int32_t GATHER = 224;
+// Of 256, how near to white heat a stick gets when all of it is in one point, however old it is.
+constexpr int32_t GATHER = 216;
+// How steeply the light falls off along a stick that is not all lit. This much takes an LED and a half.
+constexpr int32_t SOFT = 682;
+// Where K3 has drawn in all of the lace, where the combed sticks start, and how fast the light runs out along them.
+constexpr int32_t COMB[3] = {17500, 5000, 15500};
 // Of 256, what cannot be told from black yet. What a knob brings up starts from there, or its first clicks would show nothing.
 constexpr int32_t DARK = 44;
 // As many as can grow at once.
@@ -191,8 +195,10 @@ void update(float dt, const InputFrame& input) {
   while (f_ >= 65536) f_ -= 65536, round_();
 }
 
-static int32_t near_, past_, burns_, open_, k3_, hair_, cool_, swell_, more_, ball_, flat_, px_, py_, press_;
-static bool running_, beyond_, runs_;
+struct Reach { bool on, beyond; int32_t near, past, dark; };
+static Reach sets_[2], now_;
+static int32_t gather_, cool_, swell_, more_, ball_, flat_, px_, py_, press_;
+static bool running_;
 
 // Where two sticks meet the brighter is seen.
 static inline void put(uint8_t* at, int32_t c, int32_t part) {
@@ -223,49 +229,46 @@ static inline void stroke(int32_t ax, int32_t ay, int32_t bx, int32_t by, int32_
   const int32_t ex = bx - ax, ey = by - ay;
   const bool tall = mag(ey) > mag(ex);
   const int32_t e = (tall ? ey : ex) >> 1, g = (tall ? ex : ey) >> 1, c = ((tall ? ay + by : ax + bx) >> 1) - 32, far = mag(e);
-  const int32_t m0 = most((c - far) >> 6, 0), m1 = least((c + far + 63) >> 6, (tall ? H : W) - 1), edge = (tall ? W : H) - 1;
+  const int32_t knee = now_.beyond ? far * SP / most(len, SP) : 32, less = (now_.near - now_.past) * 256 / most(far - knee, 64), rim = now_.beyond ? 64 : 32;  // what the light has not reached goes dark within an LED past the neighbour, and within half of one next to the middle
+  const int32_t lit = now_.dark ? far : least(far, knee + most(now_.near * 256 / less, rim));  // how far out there is anything to draw
+  const int32_t m0 = most((c - lit) >> 6, 0), m1 = least((c + lit + 63) >> 6, (tall ? H : W) - 1), edge = (tall ? W : H) - 1;
   const int32_t c1 = (tall ? ax + bx : ay + by) >> 1, side = mag(g) + 64;
   if (m0 > m1 || c1 + side < 0 || c1 - side > (edge + 1) * 64) return;
-  const int32_t slope = far ? g * 16384 / e : 0, knee = runs_ ? far * SP / most(len, SP) : 32, warm = cool_ / most(runs_ ? knee : far, 64), less = (near_ - past_) * 256 / most(far - knee, 64), step = tall ? WIDE : 1, over = tall ? 1 : WIDE;
+  const int32_t slope = far ? g * 16384 / e : 0, warm = cool_ / most(now_.beyond ? knee : far, 64), wane = now_.beyond ? 6 : 5, step = tall ? WIDE : 1, over = tall ? 1 : WIDE;
   int32_t d = m0 * 64 - c, v = (c1 - 32) * 256 + ((d * slope) >> 6);
   uint8_t* row = key_ + WIDE + 1 + m0 * step;
-  const bool fades = near_ < 256 || past_ < 256;
+  const bool fades = now_.dark < 256;
   const int32_t tilt = lean ? (e < 0 ? -lean : lean) * 128 / most(far, 64) : 0;
   for (int32_t m = m0; m <= m1; m++, d += 64, v += slope, row += step) {
     const int32_t n = v >> 14;
     if ((uint32_t)(n + 1) > (uint32_t)(edge + 1)) continue;
     const int32_t b = (v >> 8) & 63, q = mag(d), out = q - knee;
-    int32_t own = least((clip(c0 + ((q * warm) >> 8), 0, 255) * burns_) >> 8, 255);
+    int32_t own = clip(c0 + ((q * warm) >> 8), 0, 255);
+    if (gather_) own += (((255 - own) * gather_ >> 8) * least(own * 4, 255)) >> 8;
     if (heat) own += (most(SHINE - own, 0) * clip(heat + ((d * tilt) >> 8), 0, 256)) >> 8;
     int32_t h = (own * dim) >> 8;
     if (q > far) h = (h * (64 + far - q)) >> 6;
-    if (fades && out > 0) h = (h * (256 - (((256 - most(near_ - ((out * less) >> 8), 0)) * least(out, 32)) >> 5))) >> 8;
+    if (fades && out > 0) h = (h * (256 - (((256 - clip(now_.near - ((out * less) >> 8), now_.dark, 256)) * least(out, rim)) >> wane))) >> 8;
     uint8_t* at = row + n * over;
     put(at, h, 64 - b);
     if (b) put(at + over, h, b);
   }
 }
 static void stick(int32_t i, int32_t j, int32_t a, int32_t part) {
-  const int32_t cold = (a * cool_) >> 16, c0 = 255 - cold, was = a >> 8;
+  const int32_t c0 = 255 - ((a * cool_) >> 16), was = a >> 8;
   const int32_t x = (i - X0) * SP + 32, y = (j - Y0) * SP + 32;
   const int32_t warm = running_ && was < 160 ? least(160 - was, 128) : 0;
   if (c0 + (cool_ >> 8) <= 0 && !warm) return;
-  const int32_t late = least(cold, 255) * 64, far = clip(open_ * 3 - late * 2, 0, 16384), bent = clip(k3_ * 2 - late * 3, 0, 16384);  // how much of what K1 and K3 do has come to this one. The hottest go first
-  runs_ = beyond_ && far > 0;
-  near_ = beyond_ && !far ? 256 : far ? DARK + ((least(far * (beyond_ ? 4 : 2), 16384) * (256 - DARK)) >> 14) : 0;
-  burns_ = beyond_ ? 256 : 256 + (((16384 - far) * GATHER) >> 14);
-  past_ = beyond_ ? (far ? (near_ * far) >> 14 : 256) : (near_ * (DARK + ((far * (256 - DARK)) >> 14))) >> 8;  // how bright it is next to its middle and at its end, and past its neighbour and at the end of that, 256 to all of it
-  const int32_t combed = bent ? DARK + ((least((bent * 3) >> 1, 16384) * (256 - DARK)) >> 14) : 0, square = (16384 - bent) >> 6;  // how bright it is where it lies combed and where it stands square
-  const int32_t len = a < 256 || !runs_ ? (SP * part) >> 8 : SP + ((MORE * least(a - 256, 256)) >> 8), across = (i + j) & 1;
-  const int32_t born = beyond_ || a > 255 ? 256 : part + (((256 - part) * near_) >> 8);  // where the sticks are points a new one comes up slowly
+  const int32_t across = (i + j) & 1;
   for (int32_t set = 0; set < 2; set++) {
-    const int32_t lit = ((set ? combed : square) * born) >> 8;
-    if (!lit) continue;
+    if (!sets_[set].on) continue;
+    now_ = sets_[set];
+    const int32_t len = a < 256 || !now_.beyond ? (SP * part) >> 8 : SP + ((MORE * least(a - 256, 256)) >> 8);
+    const int32_t lit = a > 255 ? 256 : set ? part : now_.beyond ? 256 : part + (((256 - part) * least(now_.near, 256)) >> 8);  // where the sticks are points a new one comes up slowly. So does a combed one, as it starts from no other's end
     int32_t ux = across ? 0 : len, uy = across ? len : 0;
     if (set) {
       const int32_t way = (across ? 16384 : 0) + comb_[j * NX + i] * 128;
-      const int32_t out = (len * hair_) >> 8;
-      ux = (sine(way + 16384) * out) >> 14, uy = (sine(way) * out) >> 14;
+      ux = (sine(way + 16384) * len) >> 14, uy = (sine(way) * len) >> 14;
     }
     const int32_t heat = warm ? (ring(x - ux, y - uy) * warm) >> 7 : 0, hotter = warm ? (ring(x + ux, y + uy) * warm) >> 7 : 0;  // at its two ends
     if (c0 + (cool_ >> 8) <= 0 && !heat && !hotter) continue;
@@ -278,16 +281,24 @@ static void stick(int32_t i, int32_t j, int32_t a, int32_t part) {
   }
 }
 
+static Reach reach(int32_t far) {  // how dim a stick is that the light has run so far along. Whether it goes past its neighbour, how bright it is next to its middle or past that and at its end, 256 and over to all of it
+  const bool beyond = far > 16384;
+  const int32_t fall = ((beyond ? MORE : SP - 32) * SOFT) >> 8, open = beyond ? far - 16384 : far, near = open ? DARK + ((open * (256 - DARK + fall)) >> 14) : 0;
+  return {true, beyond, near, near - fall, clip(near - fall, 0, 256)};
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t k1 = at_[0], k4 = least((most(at_[3] - 3932, 0) * 1089) >> 12, 16384);
-  beyond_ = k1 > 0;
-  open_ = (beyond_ ? k1 : 65536 + k1) >> 2, k3_ = at_[2] >> 1;
+  const int32_t k3 = at_[2] >> 1, wide = (65536 + k1) >> 2, shut = most(16384 - wide, 0) >> 6;  // how far the light has run out along the sticks, 16384 to where they meet and as much again to the end of the turn
+  gather_ = (shut * shut * GATHER) >> 16;  // how much of what it lacks to white heat one gets as it is drawn in
+  sets_[0].on = sets_[1].on = false;  // as K3 goes up it is drawn in along the square ones and runs out along the combed
+  if (k3 < COMB[0]) sets_[0] = reach((wide * (16384 - k3 * 16384 / COMB[0])) >> 14);
+  if (k3 > COMB[1]) sets_[1] = reach(least((wide * (((k3 - COMB[1]) * COMB[2]) >> 14)) >> 14, 32768));
   const int32_t f = f_ >> 8;
   cool_ = 16711680 / glow_;  // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
   const int32_t lost = 255 - ((most(at_[1] - 49152, 0) * 60) >> 16);  // how much colder than a stick the LEDs beside it are
-  hair_ = 256 + ((((most(k3_ - 10240, 0) * 160) >> 15) * (beyond_ ? 16384 - open_ : 16384)) >> 14);  // how long the combed ones get, 256 for as long as they were. Those that run on past their neighbours are long enough
-  const int32_t even = most(least(k4 >> 2, 256), least(k3_ >> 3, 256));
+  const int32_t even = least(most(k4, most(k3 - COMB[1], 0)) >> 2, 256);
   for (int32_t i = 0; i <= 64; i++) ease_[i] = (uint16_t)(i * 4 + (((256 - ((64 - i) * (64 - i) * (64 - i) >> 10) - i * 4) * even) >> 8));  // how bright an LED is that has i 64ths of a stick. As the lace is bent and its lines run between the LEDs, seven eighths for a half, or they would blink on their way from one to the next
   more_ = root(k4 * 4) * SWOLLEN, ball_ = BALL[0] + ((k4 * BALL[1]) >> 14), flat_ = 268435456 / (16384 + more_);  // how much wider the middle is than it was, how far out that goes, and how close together the lines lie at its rim
   swell_ = k4, running_ = false;
