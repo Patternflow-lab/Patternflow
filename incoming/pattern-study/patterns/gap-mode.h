@@ -28,7 +28,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 // How many bodies there are, and how many of them only come with K4.
-constexpr int32_t W = FRAME_W, H = FRAME_H, BIG = 10, SMALL = 12, N = BIG + SMALL;
+constexpr int32_t W = FRAME_W, H = FRAME_H, BIG = 10, SMALL = 10, N = BIG + SMALL;
 // The room they are in, 65536 to an LED. What leaves it on one side comes in on the other, outside the panel.
 constexpr int32_t TX = 72 * 65536, TY = 136 * 65536;
 // Where the four knobs start, and what takes each from there to 65536.
@@ -60,13 +60,14 @@ struct Body {
   int32_t x, y, vx, vy; uint32_t a; int32_t w;  // where it is, how fast it goes, 16777216 to an LED in 1024th of a second, and how it is turned, 4294967296 to a turn
   int32_t size, long_;  // how big it is, 256 to an LED, and how long it is beside the others
   int32_t full, sink, held;  // how far it has filled, whether it is giving way, and how hard it is pressed
-  int32_t A, B, R, c, n, much, fx, fy, tq, push;
+  int32_t A, B, R, c, n, much, ex, ey, fx, fy, tq, push;
 };
 struct Wave { int32_t age, x, y, loud, now; };
 struct Seen {  // what is near enough to be seen, and where its middle is from the panel's corner
   const Body* b; int32_t x, y, ex, ey, soft;
   int32_t cu, su, cv, sv;  // along a row, where its long middle line crosses and where the short one does, 65536 to an LED, and how far both move on from row to row
   int32_t lu, lv, gu, gv, iu, iv;  // how far to both sides of those its light goes, its edge, and what is all behind it
+  int32_t y0, y1;  // the rows it is in
 };
 constexpr int32_t ROOM = 96;
 static Body b_[N];
@@ -78,9 +79,10 @@ static uint32_t seed_, stir_[3];
 static int32_t hold_, hard_, pull_, apart_, far_, reach_;
 static uint16_t roots_[769], backs_[769];
 static int16_t glow_[REACH[0] + REACH[1] + 1], bright_[513], half_[257];
-static uint32_t tone_[2][513];
+static uint32_t tone_[2][561];
 constexpr int32_t G = (W >> 2) + 1;  // the light is found at every fourth LED of every fourth row
-static int32_t la_[2][G], lb_[2][G], S_[G], X_[G], Y_[G], L_[G], E_[G], cover_[W], line_[W];
+static int32_t la_[2][G], lb_[2][G], S_[G], X_[G], Y_[G], L_[G], E_[G];
+static int16_t cover_[4][W + 1], line_[4][W + 1], whole_[4][W + 1];  // how much of each LED of four rows is behind the edges of bodies, how much is on the line around them, and where what is all behind one begins and ends
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
 static inline int32_t mag(int32_t v) { return v < 0 ? -v : v; }
@@ -125,7 +127,7 @@ static void shape() {  // what K1, K2 and K4 make of each body
   for (int32_t i = 0; i < N; i++) {
     Body& b = b_[i];
     const bool big = i < BIG;
-    const int32_t much = big ? 65536 - ((some * 7) >> 4) : clip((k4 - (i - BIG) * 4800) * 7, 0, 65536);  // with K4 up the big ones are smaller, and the small ones come one after another
+    const int32_t much = big ? 65536 - ((some * 7) >> 4) : clip((k4 - (i - BIG) * 5700) * 7, 0, 65536);  // with K4 up the big ones are smaller, and the small ones come one after another
     b.much = big ? 4096 : much >> 4;
     int32_t r = (b.size * ((40632 + ((b.full * 24904) >> 16)) >> 2)) >> 14;  // filled or not
     r = (r * (room >> 4)) >> 12, r = (r * (much >> 4)) >> 12;
@@ -135,17 +137,21 @@ static void shape() {  // what K1, K2 and K4 make of each body
   }
 }
 
-static int32_t mx_, my_, me_;  // which way the face looks that the last look found, 16384 to one, and how far into a ridge it is
+struct Face { int32_t x, y, e; };  // which way the face looks that a look found, 16384 to one, and how far into a ridge it is
 // How far off the face of a body is from a place beside its middle, 256 to an LED. u and v are that place along the body and across it.
 static inline int32_t off(const Body& b, int32_t u, int32_t v) {
   const int32_t qx = mag(u) - b.A + b.R, qy = mag(v) - b.B + b.R;
   if (qx > 0 && qy > 0) return root((uint32_t)qx * (uint32_t)qx + (uint32_t)qy * (uint32_t)qy) - b.R;
   return most(qx, qy) - b.R;
 }
-static inline int32_t look(const Body& b, int32_t u, int32_t v, int32_t far) {
+static inline void edge_at(const Body& b, int32_t u, int32_t v, int16_t& cover, int16_t& line) {
+  const int32_t d = off(b, u, v);
+  cover += clip(128 - d, 0, 256), line += most(0, 320 - mag(d));
+}
+static inline __attribute__((always_inline)) int32_t look(const Body& b, int32_t u, int32_t v, int32_t far, Face& face) {
   const int32_t qx = mag(u) - b.A + b.R, qy = mag(v) - b.B + b.R;
   int32_t gx = 0, gy = 0, d;
-  me_ = 0;
+  face.e = 0;
   if (qx > 0 && qy > 0) {
     const uint32_t n = (uint32_t)qx * (uint32_t)qx + (uint32_t)qy * (uint32_t)qy;
     const int32_t s = __builtin_clz(n) & 30, h = s >> 1;
@@ -162,23 +168,25 @@ static inline int32_t look(const Body& b, int32_t u, int32_t v, int32_t far) {
     if (to == 0) gy = 16384; else if (to == 16384) gx = 16384; else gx = root((uint32_t)to * 16384u), gy = root((uint32_t)(16384 - to) * 16384u);
     if (cu < RIDGE) gx = gx * cu / RIDGE;
     if (cv < RIDGE) gy = gy * cv / RIDGE;
-    me_ = most(0, 16384 - ((gx * gx + gy * gy) >> 14));
+    face.e = most(0, 16384 - ((gx * gx + gy * gy) >> 14));
   }
   if (u < 0) gx = -gx;
   if (v < 0) gy = -gy;
-  mx_ = (gx * b.c - gy * b.n) >> 14, my_ = (gx * b.n + gy * b.c) >> 14;
+  face.x = (gx * b.c - gy * b.n) >> 14, face.y = (gx * b.n + gy * b.c) >> 14;
   return d;
 }
 static inline int32_t wrap(int32_t d, int32_t n) { return d > n >> 1 ? d - n : d < -(n >> 1) ? d + n : d; }
 
 static void touch(Body& a, Body& b, int32_t dx, int32_t dy, int32_t turn) {  // the corners of one and a few places between them, along the side that looks at the other
-  if (off(b, (dx * b.c + dy * b.n) >> 14, (dy * b.c - dx * b.n) >> 14) > a.A + (a.B >> 1) + far_ + 32) return;
-  const int32_t u = a.A - a.R, v = a.B - a.R, count = u <= 64 ? 1 : a.A > a.B * 3 ? 5 : 3, q = dy * a.c - dx * a.n < 0 ? -v : v;
+  const int32_t co = mag(a.c * b.c + a.n * b.n) >> 14, si = mag(a.n * b.c - a.c * b.n) >> 14;  // as the other one lies, all of this one is too far off
+  if (mag((dx * b.c + dy * b.n) >> 14) - ((a.A * co + a.B * si) >> 14) - b.A > far_ + 32 || mag((dy * b.c - dx * b.n) >> 14) - ((a.A * si + a.B * co) >> 14) - b.B > far_ + 32) return;
+  const int32_t u = a.A - a.R, v = a.B - a.R, count = u <= 64 ? 1 : a.A > 1536 && a.A > a.B * 3 ? 5 : 3, q = dy * a.c - dx * a.n < 0 ? -v : v;
   for (int32_t i = 0; i < count; i++) {
     const int32_t p = count > 1 ? (i * 2 - count + 1) * u / (count - 1) : 0, ax = (p * a.c - q * a.n) >> 14, ay = (p * a.n + q * a.c) >> 14;
-    const int32_t px = ax - dx, py = ay - dy, g = look(b, (px * b.c + py * b.n) >> 14, (py * b.c - px * b.n) >> 14, far_ + a.R + 1) - a.R;
+    Face face;
+    const int32_t px = ax - dx, py = ay - dy, g = look(b, (px * b.c + py * b.n) >> 14, (py * b.c - px * b.n) >> 14, far_ + a.R + 1, face) - a.R;
     if (g > far_) continue;
-    if (g < -512) { const int32_t r = most(1, root((uint32_t)(dx * dx + dy * dy))); mx_ = -dx * 16384 / r, my_ = -dy * 16384 / r; }  // where one lies right across the other they go straight apart
+    if (g < -512) { const int32_t r = most(1, root((uint32_t)(dx * dx + dy * dy))); face.x = -dx * 16384 / r, face.y = -dy * 16384 / r; }  // where one lies right across the other they go straight apart
     if (g < 900) {  // where two of them are close, nearest to the middle of the panel
       const int32_t x = wrap(a.x + ax * 256 - 32 * 65536, TX) >> 8, y = wrap(a.y + ay * 256 - 64 * 65536, TY) >> 8, away = mag(x) + mag(y);
       if (away < near_) near_ = away, spotx_ = x + 8192, spoty_ = y + 16384;
@@ -187,21 +195,21 @@ static void touch(Body& a, Body& b, int32_t dx, int32_t dy, int32_t turn) {  // 
     const int32_t o = (turn * (far_ - most(0, g))) >> 11;  // and two faces turn until they stand side by side
     a.tq += (o * b.much) >> 12, b.tq -= (o * a.much) >> 12;
     f = most(-80000, count == 1 ? f * 3 : f);
-    const int32_t fx = -(f * mx_) >> 14, fy = -(f * my_) >> 14, fa = b.much, fb = a.much;
+    const int32_t fx = -(f * face.x) >> 14, fy = -(f * face.y) >> 14, fa = b.much, fb = a.much;
     a.fx += (fx * fa) >> 12, a.fy += (fy * fa) >> 12, b.fx -= (fx * fb) >> 12, b.fy -= (fy * fb) >> 12;
     a.tq += ((((ax >> 4) * fy - (ay >> 4) * fx) >> 10) * fa) >> 6, b.tq -= ((((px >> 4) * fy - (py >> 4) * fx) >> 10) * fb) >> 6;
     if (f < 0) a.push -= f, b.push -= f;
   }
 }
 static void step(int32_t t) {
-  for (Body& b : b_) b.fx = b.fy = b.tq = b.push = 0;
+  for (Body& b : b_) b.fx = b.fy = b.tq = b.push = 0, b.ex = (b.A * mag(b.c) + b.B * mag(b.n)) >> 14, b.ey = (b.A * mag(b.n) + b.B * mag(b.c)) >> 14;  // how far it goes to the side and up
   near_ = 1 << 20;
   for (int32_t i = 1; i < N; i++) for (int32_t j = 0; j < i; j++) {
     Body &a = b_[i], &b = b_[j];
-    const int32_t dx = wrap(b.x - a.x, TX) >> 8, far = a.A + b.A + ((a.B + b.B) >> 1) + far_;
-    if (mag(dx) > far) continue;
+    const int32_t dx = wrap(b.x - a.x, TX) >> 8;
+    if (mag(dx) > a.ex + b.ex + far_) continue;
     const int32_t dy = wrap(b.y - a.y, TY) >> 8;
-    if (mag(dy) > far) continue;
+    if (mag(dy) > a.ey + b.ey + far_) continue;
     const int32_t turn = sine((b.a - a.a) >> 15);
     touch(a, b, dx, dy, turn), touch(b, a, -dx, -dy, sine((a.a - b.a) >> 15));
   }
@@ -255,11 +263,12 @@ void setup() {
   }
   for (int32_t i = 0; i <= 512; i++) { const uint32_t v = (uint32_t)root((uint32_t)(i * 37) * 16384u); bright_[i] = (int16_t)least(1120, (int32_t)((v * (uint32_t)root((uint32_t)root(v * 16384u) * 16384u)) >> 18)); }
   for (int32_t i = 0; i <= 256; i++) half_[i] = (int16_t)least(256, root((uint32_t)i * 256u));
-  for (int32_t f = 0; f < 2; f++) for (int32_t n = 0, j = 1; n < 513; n++) {
+  for (int32_t f = 0; f < 2; f++) for (int32_t n = 0, j = 1; n < 561; n++) {
     const int32_t t = least(1023, n * 2);
     while (t >= INK[f][j].at) j++;
     const Stop a = INK[f][j - 1], b = INK[f][j];
-    tone_[f][n] = mix(a.c, b.c, (t - a.at) * 256 / (b.at - a.at));
+    const uint32_t c = mix(a.c, b.c, (t - a.at) * 256 / (b.at - a.at));
+    tone_[f][n] = ((c & 0xff0000u) << 4) | ((c & 0xff00u) << 2) | (c & 255u);  // ten bits to each, so two of them can be put together at once
   }
   shape();
   for (int32_t i = 0; i < 260; i++) step(16);
@@ -301,11 +310,12 @@ static void row(int32_t y, int32_t* la, int32_t* lb, int32_t lx, int32_t ly) {  
     const int32_t i0 = most(0, (most(cu - s.lu, cv - s.lv) + 262143) >> 18), i1 = least(G - 1, least(cu + s.lu, cv + s.lv) >> 18), px = i0 * 1024 - s.x;
     int32_t u = px * b.c + py * b.n, v = py * b.c - px * b.n;
     for (int32_t i = i0; i <= i1; i++, u += 1024 * b.c, v -= 1024 * b.n) {
-      const int32_t d = look(b, u >> 14, v >> 14, far);
+      Face face;
+      const int32_t d = look(b, u >> 14, v >> 14, far, face);
       if (d >= far) continue;
-      const int32_t g = (glow_[most(0, d) >> 4] * s.soft) >> 8, c = (mx_ * lx + my_ * ly) >> 14;
-      if (me_) E_[i] += ((g * g) >> 8) * (me_ >> 6);
-      S_[i] += g, X_[i] += (g * mx_) >> 14, Y_[i] += (g * my_) >> 14, L_[i] += (g * ((c * c) >> 14)) >> 14;
+      const int32_t g = (glow_[most(0, d) >> 4] * s.soft) >> 8, c = (face.x * lx + face.y * ly) >> 14;
+      if (face.e) E_[i] += ((g * g) >> 8) * (face.e >> 6);
+      S_[i] += g, X_[i] += (g * face.x) >> 14, Y_[i] += (g * face.y) >> 14, L_[i] += (g * ((c * c) >> 14)) >> 14;
     }
   }
   for (int32_t i = 0; i < G; i++) {
@@ -331,6 +341,8 @@ void draw() {
   const int32_t lx = sine(lamp + 16384u), ly = sine(lamp), far = reach_ * 16;
   for (Wave& o : waves_) o.now = o.loud * least(UP, o.age) * 3 / UP;  // a tap comes up in a few frames and burns three times brighter where it passes
   const int32_t rim = edge ? 320 : 128;
+  const Seen* seen[ROOM];  // the ones that are on the panel themselves, and not only their light
+  int32_t shown = 0;
   count_ = 0;
   for (const Body& b : b_) {
     if (b.B < 40) continue;
@@ -339,48 +351,60 @@ void draw() {
       if (x + ex + far > 0 && y + ey + far > 0 && count_ < ROOM) {
         Seen& s = list_[count_++];
         s.b = &b, s.x = x, s.y = y, s.ex = ex, s.ey = ey, s.soft = least(256, b.B / 3);
+        s.y0 = (y - ey + 255) >> 8, s.y1 = (y + ey) >> 8;
+        if (x + ex > 0 && x - ex < W * 256 && s.y0 < H && s.y1 >= 0) seen[shown++] = &s;
         const int32_t in = rim + 8 + ((b.R * 77) >> 8);
         s.cu = s.cv = s.su = s.sv = 0, s.lu = s.lv = s.gu = s.gv = 1 << 30, s.iu = s.iv = -1;
         if (ca >= 256) s.su = -b.n * 65536 / b.c, s.cu = x * 256 - span(y * 256, s.su), s.lu = span((b.A + far + 8) * 256, 1073741824 / ca), s.gu = span((b.A + rim + 8) * 256, 1073741824 / ca), s.iu = b.A > in ? span((b.A - in) * 256, 1073741824 / ca) : -1;
         if (na >= 256) s.sv = b.c * 65536 / b.n, s.cv = x * 256 - span(y * 256, s.sv), s.lv = span((b.B + far + 8) * 256, 1073741824 / na), s.gv = span((b.B + rim + 8) * 256, 1073741824 / na), s.iv = b.B > in ? span((b.B - in) * 256, 1073741824 / na) : -1;
       }
   }
-  int32_t top = 0, mid[G], low[G];
+  int16_t weigh[257];  // how much of the light is seen where one is so far behind a body
+  for (int32_t c = 0; c <= 256; c++) weigh[c] = (int16_t)(out + (((inn - out) * c) >> 8));
   row(0, la_[1], lb_[1], lx, ly);
-  for (int32_t y = 0; y < H; y++) {
-    const int32_t yy = y & 3;
-    if (!yy) top ^= 1, row(y + 4, la_[top ^ 1], lb_[top ^ 1], lx, ly);
-    const int32_t *const pa = la_[top], *const pb = lb_[top], *const na = la_[top ^ 1], *const nb = lb_[top ^ 1];
-    for (int32_t i = 0; i < G; i++) mid[i] = pa[i] * (4 - yy) + na[i] * yy, low[i] = pb[i] * (4 - yy) + nb[i] * yy;
-    for (int32_t x = 0; x < W; x++) cover_[x] = line_[x] = 0;
-    for (int32_t n = 0; n < count_; n++) {  // how much of each LED is behind a body. Only along its edge is it looked at
-      const Seen& s = list_[n];
-      const int32_t py = y * 256 - s.y;
-      if (mag(py) > s.ey) continue;
+  for (int32_t y4 = 0, top = 0; y4 < H; y4 += 4) {  // four rows at a time, between one row of light and the next
+    top ^= 1, row(y4 + 4, la_[top ^ 1], lb_[top ^ 1], lx, ly);
+    for (int32_t r = 0; r < 4; r++) for (int32_t x = 0; x <= W; x++) cover_[r][x] = line_[r][x] = whole_[r][x] = 0;
+    for (int32_t n = 0; n < shown; n++) {  // how much of each LED is behind a body. Only along its edge is it looked at
+      const Seen& s = *seen[n];
+      const int32_t r0 = most(0, s.y0 - y4), r1 = least(3, s.y1 - y4);
+      if (r0 > r1) continue;
       const Body& b = *s.b;
-      const int32_t cu = s.cu + s.su * y, cv = s.cv + s.sv * y;
-      const int32_t i0 = most(0, (most(cu - s.gu, cv - s.gv) + 65535) >> 16), i1 = least(W - 1, least(cu + s.gu, cv + s.gv) >> 16);
-      int32_t j0 = most(i0, (most(cu - s.iu, cv - s.iv) + 65535) >> 16), j1 = least(i1, least(cu + s.iu, cv + s.iv) >> 16);
-      if (s.iu < 0 || s.iv < 0 || j0 > j1) j0 = i1 + 1, j1 = i1;
-      for (int32_t j = j0; j <= j1; j++) cover_[j] += 256;
-      const int32_t px = i0 * 256 - s.x, du = 256 * b.c, dv = 256 * b.n;
-      int32_t u = px * b.c + py * b.n, v = py * b.c - px * b.n;
-      for (int32_t i = i0; i <= i1; i++, u += du, v -= dv) {
-        if (i == j0) { const int32_t n = j1 - j0 + 1; i += n, u += n * du, v -= n * dv; if (i > i1) break; }
-        const int32_t d = off(b, u >> 14, v >> 14);
-        cover_[i] += clip(128 - d, 0, 256), line_[i] += most(0, 320 - mag(d));
+      const int32_t du = 256 * b.c, dv = 256 * b.n;
+      for (int32_t r = r0; r <= r1; r++) {
+        const int32_t y = y4 + r, cu = s.cu + s.su * y, cv = s.cv + s.sv * y, py = y * 256 - s.y;
+        const int32_t i0 = most(0, (most(cu - s.gu, cv - s.gv) + 65535) >> 16), i1 = least(W - 1, least(cu + s.gu, cv + s.gv) >> 16);
+        int32_t j0 = most(i0, (most(cu - s.iu, cv - s.iv) + 65535) >> 16), j1 = least(i1, least(cu + s.iu, cv + s.iv) >> 16);
+        if (j0 > j1) j0 = i1 + 1, j1 = i1;
+        whole_[r][j0] += 256, whole_[r][j1 + 1] -= 256;  // it adds up along the row
+        int32_t u = (i0 * 256 - s.x) * b.c + py * b.n, v = py * b.c - (i0 * 256 - s.x) * b.n;
+        for (int32_t i = i0; i < j0; i++, u += du, v -= dv) edge_at(b, u >> 14, v >> 14, cover_[r][i], line_[r][i]);
+        u += (j1 + 1 - j0) * du, v -= (j1 + 1 - j0) * dv;
+        for (int32_t i = j1 + 1; i <= i1; i++, u += du, v -= dv) edge_at(b, u >> 14, v >> 14, cover_[r][i], line_[r][i]);
       }
     }
-    for (int32_t x = 0; x < W; x += 4) {
-      const int32_t i = x >> 2, da = (mid[i + 1] - mid[i]), db = (low[i + 1] - low[i]);
-      for (int32_t j = x, a = mid[i] * 4, b = low[i] * 4; j < x + 4; j++, a += da, b += db) {
-        const int32_t c = least(256, cover_[j]);
-        if (c == 256 && !inn) continue;  // behind a body it stays dark
-        int32_t w = out + (((inn - out) * c) >> 8);
-        if (!w) continue;
-        if (edge) w = (w * (256 - ((least(256, line_[j]) * edge) >> 8))) >> 8;
-        const uint32_t p = tone_[0][least(512, ((a >> 12) * w) >> 9)], q = tone_[1][least(512, ((b >> 12) * w) >> 9)], odd = (p & 0xff00ffu) + (q & 0xff00ffu), even = ((p >> 8) & 255u) + ((q >> 8) & 255u);
-        PFCanvas::setPixel(j, y, (uint8_t)least(255, (int32_t)(odd >> 16)), (uint8_t)least(255, (int32_t)even), (uint8_t)least(255, (int32_t)(odd & 65535u)));
+    const int32_t *const pa = la_[top], *const pb = lb_[top], *const na = la_[top ^ 1], *const nb = lb_[top ^ 1];
+    for (int32_t r = 0; r < 4; r++) {
+      const int16_t *const cover = cover_[r], *const line = line_[r], *const whole = whole_[r];
+      int32_t sum = 0, a1 = pa[0] * (4 - r) + na[0] * r, b1 = pb[0] * (4 - r) + nb[0] * r;
+      for (int32_t x = 0; x < W; x += 4) {
+        const int32_t i = (x >> 2) + 1, a0 = a1, b0 = b1;
+        a1 = pa[i] * (4 - r) + na[i] * r, b1 = pb[i] * (4 - r) + nb[i] * r;
+        const bool even = !(whole[x] | whole[x + 1] | whole[x + 2] | whole[x + 3]), dark = (a0 | a1 | b0 | b1) < 4096;
+        if (dark || (even && (sum ? !inn : !out && !(cover[x] | cover[x + 1] | cover[x + 2] | cover[x + 3])))) {  // nothing to see here
+          if (!even) sum += whole[x] + whole[x + 1] + whole[x + 2] + whole[x + 3];
+          continue;
+        }
+        const int32_t da = a1 - a0, db = b1 - b0;
+        for (int32_t j = x, a = a0 * 4, b = b0 * 4; j < x + 4; j++, a += da, b += db) {
+          sum += whole[j];
+          int32_t w = weigh[least(256, cover[j] + sum)];
+          if (edge) w = (w * (256 - ((least(256, line[j]) * edge) >> 8))) >> 8;
+          uint32_t p = tone_[0][((a >> 12) * w) >> 9] + tone_[1][((b >> 12) * w) >> 9];
+          const uint32_t over = p & 0x10040100u;
+          p |= over - (over >> 8);
+          PFCanvas::setPixel(j, y4 + r, (uint8_t)(p >> 20), (uint8_t)(p >> 10), (uint8_t)p);
+        }
       }
     }
   }

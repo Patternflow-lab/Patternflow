@@ -17,7 +17,7 @@
 // Knob 3: Clear. TODO
 // Knob 4: Crowd. TODO
 
-const W = 64, H = 128, BIG = 10, SMALL = 12, N = BIG + SMALL; // how many bodies there are, and how many of them only come with K4
+const W = 64, H = 128, BIG = 10, SMALL = 10, N = BIG + SMALL; // how many bodies there are, and how many of them only come with K4
 const TX = 72 * 65536, TY = 136 * 65536; // the room they are in, 65536 to an LED. What leaves it on one side comes in on the other, outside the panel
 const { max, min, abs, floor, imul, trunc, clz32 } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -63,7 +63,7 @@ export function setup(params) {
   const s = params.st = {
     k: new Int32Array(4), to: new Int32Array(4), left: new Int32Array(4), on: 0, part: 0, seed: floor(Math.random() * 4294967296) >>> 0,
     waves: [0, 1, 2, 3].map(() => ({ age: LAST, x: 0, y: 0, loud: 0, now: 0 })), next: 0, calm: FULL, near: 0, spotx: 0, spoty: 0,
-    stir: new Uint32Array(3), b: [], glow: new Int32Array(REACH[0] + REACH[1] + 1), reach: 0, far: 0, bright: new Int32Array(513), half: new Int32Array(257), tone: new Uint32Array(1026),
+    stir: new Uint32Array(3), b: [], glow: new Int32Array(REACH[0] + REACH[1] + 1), reach: 0, far: 0, bright: new Int32Array(513), half: new Int32Array(257), tone: new Uint32Array(1122),
   };
   for (let i = 0; i < 3; i++) s.stir[i] = deal(s, 65536) * 65536;
   for (let i = 0; i < N; i++) { // they begin spread out over the room
@@ -73,16 +73,16 @@ export function setup(params) {
       x: x % TX, y: y % TY, vx: 0, vy: 0, a: deal(s, 65536) * 65536, w: 0, // where it is, how fast it goes, 16777216 to an LED in 1024th of a second, and how it is turned, 4294967296 to a turn
       size: big ? (i % 4 ? 2500 + deal(s, 2000) : 3800 + deal(s, 900)) : 1400 + deal(s, 1000), long: big ? 13000 + deal(s, i % 4 ? 52536 : 26000) : 46000 + deal(s, 26000), // how big it is, 256 to an LED, and how long it is beside the others
       full: 20000 + deal(s, 45536), sink: 0, held: 0, // how far it has filled, whether it is giving way, and how hard it is pressed
-      A: 0, B: 0, R: 0, c: 0, n: 0, much: 0, fx: 0, fy: 0, tq: 0, push: 0,
+      A: 0, B: 0, R: 0, c: 0, n: 0, much: 0, ex: 0, ey: 0, fx: 0, fy: 0, tq: 0, push: 0,
     });
   }
   for (let i = 0; i <= 512; i++) { const v = root(i * 37 * 16384); s.bright[i] = min(1120, (v * root(root(v * 16384) * 16384)) >> 18); }
   for (let i = 0; i <= 256; i++) s.half[i] = min(256, root(i * 256));
-  for (let f = 0; f < 2; f++) for (let n = 0, j = 1; n < 513; n++) {
+  for (let f = 0; f < 2; f++) for (let n = 0, j = 1; n < 561; n++) {
     const t = min(1023, n * 2);
     while (t >= INK[f][j][0]) j++;
     const [a, from] = INK[f][j - 1], [b, into] = INK[f][j];
-    s.tone[f * 513 + n] = mix(from, into, div((t - a) * 256, b - a));
+    s.tone[f * 561 + n] = mix(from, into, div((t - a) * 256, b - a));
   }
   [0, 2, 0, 0.06].forEach((v, i) => { s.k[i] = s.to[i] = floor((v - LOW[i]) * SPAN[i] + 0.5); });
   shape(s);
@@ -102,7 +102,7 @@ function shape(s) { // what K1, K2 and K4 make of each body
   s.hold = HOLD + firm * 24 + less * 4, s.hard = 20 + (firm >> 10) - ((less * 13) >> 15), s.pull = 9 - ((max(max(less * 2, thin * 3), some) * 9) >> 16), s.apart = 384 + ((less * 1900) >> 15) + ((some * 500) >> 16) + (thin >> 5), s.far = max(s.apart + 400, FAR - ((some * 1500) >> 16) - (thin >> 5)); // from how close they push each other off, and from how far they feel each other
   const even = k2 >> 2, long = ((((even * even) >> 14) * even) >> 14) * 36, edge = max(3900, 65536 - ((k2 * 3) >> 1)); // how far they are drawn out, and how round their corners are
   for (let i = 0; i < N; i++) {
-    const b = s.b[i], big = i < BIG, much = big ? 65536 - ((some * 7) >> 4) : clip((k4 - (i - BIG) * 4800) * 7, 0, 65536); // with K4 up the big ones are smaller, and the small ones come one after another
+    const b = s.b[i], big = i < BIG, much = big ? 65536 - ((some * 7) >> 4) : clip((k4 - (i - BIG) * 5700) * 7, 0, 65536); // with K4 up the big ones are smaller, and the small ones come one after another
     b.much = big ? 4096 : much >> 4;
     let r = imul(b.size, (40632 + ((b.full * 24904) >>> 16)) >> 2) >> 14; // filled or not
     r = imul(r, room >> 4) >> 12, r = imul(r, much >> 4) >> 12;
@@ -141,7 +141,7 @@ function look(b, px, py) { // from a place beside the middle of a body
 function wrap(d, n) { return d > n >> 1 ? d - n : d < -(n >> 1) ? d + n : d; }
 
 function touch(s, a, b, dx, dy) { // the corners of one and a few places between them, along the side that looks at the other
-  const u = a.A - a.R, v = a.B - a.R, count = u <= 64 ? 1 : a.A > a.B * 3 ? 5 : 3, q = dy * a.c - dx * a.n < 0 ? -v : v;
+  const u = a.A - a.R, v = a.B - a.R, count = u <= 64 ? 1 : a.A > 1536 && a.A > a.B * 3 ? 5 : 3, q = dy * a.c - dx * a.n < 0 ? -v : v;
   for (let i = 0; i < count; i++) {
     const p = count > 1 ? div((i * 2 - count + 1) * u, count - 1) : 0, ax = (p * a.c - q * a.n) >> 14, ay = (p * a.n + q * a.c) >> 14;
     const g = look(b, ax - dx, ay - dy) - a.R;
@@ -162,12 +162,11 @@ function touch(s, a, b, dx, dy) { // the corners of one and a few places between
   }
 }
 function step(s, t) {
-  for (const b of s.b) b.fx = b.fy = b.tq = b.push = 0;
+  for (const b of s.b) b.fx = b.fy = b.tq = b.push = 0, b.ex = (b.A * abs(b.c) + b.B * abs(b.n)) >> 14, b.ey = (b.A * abs(b.n) + b.B * abs(b.c)) >> 14; // how far it goes to the side and up
   s.near = 1 << 20;
   for (let i = 1; i < N; i++) for (let j = 0; j < i; j++) {
     const a = s.b[i], b = s.b[j], dx = wrap(b.x - a.x, TX) >> 8, dy = wrap(b.y - a.y, TY) >> 8;
-    const far = a.A + b.A + ((a.B + b.B) >> 1) + s.far;
-    if (abs(dx) > far || abs(dy) > far) continue;
+    if (abs(dx) > a.ex + b.ex + s.far || abs(dy) > a.ey + b.ey + s.far) continue;
     touch(s, a, b, dx, dy), touch(s, b, a, -dx, -dy);
   }
   for (const o of s.waves) if (o.age < LAST) o.age += t;
@@ -271,7 +270,7 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) {
       const i = x >> 2, xx = x & 3, a = (mid[i] * (4 - xx) + mid[i + 1] * xx) >> 12, b = (low[i] * (4 - xx) + low[i + 1] * xx) >> 12;
       const c = min(256, cover[x]), w = ((out + (((inn - out) * c) >> 8)) * (256 - ((min(256, line[x]) * min(out, inn)) >> 8))) >> 8;
-      const p = tone[min(512, (a * w) >> 9)], q = tone[513 + min(512, (b * w) >> 9)];
+      const p = tone[(a * w) >> 9], q = tone[561 + ((b * w) >> 9)];
       display.setPixel(x, y, min(255, (p >> 16) + (q >> 16)), min(255, ((p >> 8) & 255) + ((q >> 8) & 255)), min(255, (p & 255) + (q & 255)));
     }
   }
