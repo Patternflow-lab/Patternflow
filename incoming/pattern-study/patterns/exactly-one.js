@@ -37,18 +37,19 @@ const LOW = [-1, 0, 0, 0.06], HIGH = [1, 4, 1, 1];
 const NONE = 255, OLD = [14, 44]; // a spot that never had a stick, and how old one gets before its place is free again, at least and at most
 const RUSH = [224, 4096, 6]; // how fast the ends go, 65536 to a stick's half in a 1024th of a second: always so much, and so much shared by all the ends and six more
 const CALM = [6, 12, 12]; // how many rounds after the last stick was laid another is, when fewer ends than the third are at it, and when there are more
-const WAVES = 3, SPREAD = 360, LAST = 330, FAR = 320, SHINE = 214; // a wave gets so far in a millisecond, 1024 to an LED, holds a spot for so many of them, and pushes it so far
+const WAVES = 3, SPREAD = 300, LAST = 450, FAR = 272, SHINE = 214; // a wave gets so far in a millisecond, 1024 to an LED, holds a spot for so many of them, and pushes it so far
 const DEEP = 4480, LAID = 9075, BACK = 1280; // how far the eye is from the floor, how far it is laid down, 65536 to a turn, and how far it is moved up the panel meanwhile
-const SPOTS = [[-1100, 1700], [900, -2300]], WAY = 3000; // where the combed strokes part and close
+const SPOTS = [[-1100, 1700], [900, -2300]], WAY = 3000, EDGE = 24; // where the combed strokes part and close, and how many sticks it is from the middle to where the last of them turn
+const ENDS = 1024; // as many as can grow at once
 const INK = [[0, 0], [36, 0x080024], [87, 0x480054], [138, 0xc4004e], [189, 0xff3668], [230, 0xffc4c4], [255, 0xfffcf6]];
 
 export function setup(params) {
   const n = NX * NY, s = params.st = {
     at: new Int32Array(4), on: 0, part: 0, seed: floor(Math.random() * 4294967296) >>> 0,
-    age: new Uint8Array(n).fill(NONE), old: new Uint8Array(n).fill(NONE), comb: new Int16Array(n),
-    ends: new Uint16Array(n), count: 0, next: new Uint16Array(n), f: 0, rate: 700 * 256, last: 0, seen: 1, glow: 7680, life: 30,
+    age: new Uint8Array(n).fill(NONE), old: new Uint8Array(n).fill(NONE), comb: new Int8Array(n),
+    ends: new Uint16Array(ENDS), count: 0, next: new Uint16Array(ENDS), f: 0, rate: 700 * 256, last: 0, seen: 1, glow: 7680, life: 30,
     wx: new Int32Array(WAVES), wy: new Int32Array(WAVES), wt: new Int32Array(WAVES).fill(-1), wave: 0,
-    tone: new Uint32Array(256), key: new Uint16Array(W * H), hot: new Uint8Array(W * H),
+    tone: new Uint32Array(256), ease: Uint16Array.from({ length: 65 }, (_, i) => (i * (128 - i)) >> 4), key: new Uint8Array(W * H),
   };
   for (let i = 0, j = 1; i < 256; i++) {
     while (i > INK[j][0]) j++;
@@ -58,9 +59,9 @@ export function setup(params) {
   for (let j = 0, o = 0; j < NY; j++) for (let i = 0; i < NX; i++, o++) { // the shortest way round from how a stick lies to how it is combed. A stick has no head, so half a turn is none
     const x = (i - X0) * SP, y = (j - Y0) * SP;
     const way = ((angle(x - SPOTS[0][0], y - SPOTS[0][1]) - angle(x - SPOTS[1][0], y - SPOTS[1][1])) >> 1) + WAY - ((i + j) & 1 ? 16384 : 0);
-    s.comb[o] = ((way + 16384) & 32767) - 16384;
+    s.comb[o] = (((way + 16384) & 32767) >> 7) - 128;
   }
-  const o = (Y0 - 12 + deal(s, 25)) * NX + X0 - 5 + deal(s, 11);
+  const down = deal(s, 25), o = (Y0 - 12 + down) * NX + X0 - 5 + deal(s, 11);
   s.age[o] = 0, s.ends[0] = o, s.count = 1;
 }
 function deal(s, n) { // chance, from 0 to n - 1
@@ -99,14 +100,14 @@ function lay(s) { // a new stick where it has been dark the longest. Every fourt
     const v = m * 8 + deal(s, 48) - (far ? 64 : 0);
     if (m * 5 >= s.life * 4 && v > most) most = v, best = o;
   }
-  if (best < 0) return;
+  if (best < 0 || s.count === ENDS) return;
   s.old[best] = s.age[best], s.age[best] = 0, s.ends[s.count++] = best, s.last = 0;
 }
 function round(s) { // every end that touches nothing gets a stick across it
   const { age, old, ends, next, life } = s;
   for (let o = 0; o < NX * NY; o++) if (age[o] < NONE - 1) age[o]++;
   let n = 0, seen = 0;
-  for (let e = 0; e < s.count; e++) {
+  for (let e = 0; e < s.count && n < ENDS - 1; e++) {
     const o = ends[e], i = o % NX, j = div(o, NX), way = (i + j) & 1 ? NX : 1, over = NX + 1 - way;
     for (let side = -way; side <= way; side += 2 * way) { // what lies across this end can only be reached from the other side of it too
       const q = o + side, x = way === 1 ? i + side : i, y = way === 1 ? j : j + (side > 0 ? 1 : -1);
@@ -130,9 +131,8 @@ export function update(dt, input, params) {
     at[i] = !s.on || abs(d) < 128 ? to : at[i] + div(d * ms, ms + 40);
   }
   s.on = 1;
-  const k2 = at[1];
-  if (k2 < 131072) { const q = 16384 - (k2 >> 3); s.glow = 7680 - ((6144 * ((q * q) >> 14)) >> 14); }
-  else { const q = (k2 - 131072) >> 3; s.glow = 7680 + ((q * (6000 + ((q * 19000) >> 14))) >> 14); }
+  const k2 = (at[1] * 1323) >> 10, of = (k2 >> 2) & 16383; // five rounds at the bottom, thirty in the middle and 180 up here
+  s.glow = ((1280 * (16384 + ((of * (10756 + ((of * 5628) >> 14))) >> 14))) >> 14) << (k2 >> 16);
   s.life = clip(s.glow >> 8, OLD[0], OLD[1]);
   for (let i = 0; i < WAVES; i++) if (s.wt[i] >= 0) s.wt[i] = s.wt[i] + ms > 1000 ? -1 : s.wt[i] + ms;
   if (input && input.btnPressed && input.btnPressed[0]) {
@@ -145,27 +145,30 @@ export function update(dt, input, params) {
   }
   const want = (RUSH[0] + div(RUSH[1], s.seen + RUSH[2])) * 256;
   s.rate += ((want - s.rate) * min(ms, 64)) >> 8;
-  s.f += div((s.rate >> 4) * ms * 64, 1000) >> 2;
+  s.f += div((s.rate >> 4) * ms * 64, 1000);
   while (s.f >= 65536) s.f -= 65536, round(s);
 }
 
 export function draw(display, params) {
-  const s = params.st, { at, age, old, comb, key, hot, glow } = s;
-  const k1 = at[0], comb3 = at[2], k4 = min((max(at[3] - 3932, 0) * 1089) >> 10, 65536);
+  const s = params.st, { at, age, old, comb, key, glow } = s;
+  const k1 = at[0], k3 = (at[2] * 3) >> 2, k4 = min((max(at[3] - 3932, 0) * 1089) >> 10, 65536);
   let half; // how long half a stick is, 64 to an LED
   if (k1 < 0) { const u = (65536 + k1) >> 2; half = (SP * ((u * (22118 - ((u * 5734) >> 14))) >> 14)) >> 14; }
-  else { const u = k1 >> 2; half = SP + ((u * (230 + ((u * 270) >> 14))) >> 14); }
-  const f = s.f >> 8, cool = div(16711680, glow), warm = div(cool, max(half, 64)); // how much a stick cools in a round, and how much warmer it is toward its end, since the end is younger
-  const laid = k4 > 0, tip = (k4 * LAID) >> 16, sa = sine(tip), ca = sine(tip + 16384), up = 4096 - ((BACK * k4) >> 16);
-  const waves = [];
-  for (let i = 0; i < WAVES; i++) if (s.wt[i] >= 0) waves.push(i);
-  const plain = !laid && !comb3, struck = waves.length > 0;
+  else { const u = k1 >> 2; half = SP + ((u * (230 + ((u * 130) >> 14))) >> 14); }
+  const f = s.f >> 8, cool = div(16711680, glow); // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
+  const laid = k4 > 0, tip = (k4 * (LAID >> 1)) >> 15, ca = sine(tip + 16384), fall = div(sine(tip) * 1024, DEEP), up = 4096 - ((BACK * k4) >> 16);
+  let struck = false;
+  for (let i = 0; i < WAVES; i++) if (s.wt[i] >= 0) struck = true;
   key.fill(0);
-  const put = (o, c, al) => { const k = c * al; if (k > key[o]) key[o] = k, hot[o] = c; };
-  let px = 0, py = 0, lit = 0;
+  const put = (o, c, part) => { // where two sticks meet the brighter is seen. Half an LED's worth of a stick is three quarters as bright
+    const k = (c * s.ease[part]) >> 8;
+    if (k > key[o]) key[o] = k;
+  };
+  let px = 0, py = 0, lit = 0, scale = 16384;
   const push = () => { // where the waves have moved a spot to, and how much they light it
     const x0 = px, y0 = py;
-    for (const i of waves) {
+    for (let i = 0; i < WAVES; i++) {
+      if (s.wt[i] < 0) continue;
       const x = x0 - s.wx[i], y = y0 - s.wy[i], r = long(x, y), t = s.wt[i] - div(r * 16, SPREAD);
       if (t <= 0 || t >= LAST) continue;
       const u = div(t * 16384, LAST), b = (u * (16384 - u)) >> 12, q = (b * b) >> 14, d = (FAR * q) >> 14; // up and down again, 16384 at the height of it
@@ -173,45 +176,37 @@ export function draw(display, params) {
       if (r) px += div(x * d, max(r, 64)), py += div(y * d, max(r, 64));
     }
   };
-  let scale = 16384;
   const lean = () => { // and where that is seen once the lace is laid down
-    const z = 16384 - div(py * sa, DEEP);
+    const z = 16384 - ((py * fall) >> 10);
     if (z < 4915) return false;
     scale = div(268435456, z), px = (px * scale) >> 14, py = (((py * ca) >> 14) * scale) >> 14;
     return true;
   };
-  const stroke = (ax, ay, bx, by, wide, on, dim, c0, warm, heat) => { // a line of light from a to b with its edges shared out between LEDs
-    const cx = (ax + bx) >> 1, cy = (ay + by) >> 1;
-    let ex = (bx - ax) >> 1, ey = (by - ay) >> 1;
-    const r = long(ex, ey), hl = r + on;
-    if (r) ex = div(ex * 16384, r), ey = div(ey * 16384, r); else ex = 16384, ey = 0;
-    const tall = abs(ey) > abs(ex), e = tall ? ey : ex, g = tall ? ex : ey, c = tall ? cy : cx, c1 = tall ? cx : cy; // along the way it runs the most, and across
-    const ae = abs(e), reach = ((ae * hl + abs(g) * wide) >> 14) + 32, slope = div(g * 16384, e), thick = div((wide + 32) * 16384, ae);
-    const m0 = max((c - reach + 31) >> 6, 0), m1 = min((c + reach - 32) >> 6, (tall ? H : W) - 1), most = (tall ? W : H) - 1;
-    for (let m = m0; m <= m1; m++) {
-      const d = m * 64 + 32 - c, mid = c1 + ((d * slope) >> 14);
-      for (let n = max((mid - thick + 31) >> 6, 0), n1 = min((mid + thick - 32) >> 6, most); n <= n1; n++) {
-        const v = n * 64 + 32 - c1, along = abs(d * e + v * g) >> 14, off = abs(v * e - d * g) >> 14;
-        const al = (((clip(32 + hl - along, 0, 64) * clip(32 + wide - off, 0, 64)) >> 4) * dim) >> 8;
-        if (al > 0) put(tall ? m * W + n : n * W + m, clip(c0 + ((along * warm) >> 8), heat, 255), al);
-      }
+  const stroke = (ax, ay, bx, by, dim, c0, heat) => { // a line of light from a to b, shared out between the two LEDs it runs between
+    const ex = bx - ax, ey = by - ay, tall = abs(ey) > abs(ex), e = (tall ? ey : ex) >> 1, g = (tall ? ex : ey) >> 1;
+    const c = ((tall ? ay + by : ax + bx) >> 1) - 32, far = abs(e), slope = far ? div(g * 16384, e) : 0, warm = div(cool, max(far, 64));
+    const m0 = max((c - far) >> 6, 0), m1 = min((c + far + 63) >> 6, (tall ? H : W) - 1), most = (tall ? W : H) - 1;
+    const step = tall ? W : 1, over = tall ? 1 : W;
+    const c1 = (tall ? ax + bx : ay + by) >> 1, side = abs(g) + 64;
+    if (c1 + side < 0 || c1 - side > (most + 1) * 64) return;
+    for (let m = m0, d = m0 * 64 - c, v = (c1 - 32) * 256 + ((d * slope) >> 6), o = m0 * step; m <= m1; m++, d += 64, v += slope, o += step) {
+      const n = v >> 14, b = (v >> 8) & 63, q = abs(d), part = min(64 + far - q, 64), h = (clip(c0 + ((q * warm) >> 8), heat, 255) * dim) >> 8;
+      if (n >= 0 && n <= most) put(o + n * over, h, (part * (64 - b)) >> 6);
+      if (b && n >= -1 && n < most) put(o + (n + 1) * over, h, (part * b) >> 6);
     }
   };
   const stick = (i, j, a, part) => {
-    let c0 = 255 - ((a * cool) >> 16);
-    const x = (i - X0) * SP + 32, y = (j - Y0) * SP + 32, len = (half * part) >> 8, across = (i + j) & 1, was = a >> 8;
+    const c0 = 255 - ((a * cool) >> 16), len = (half * part) >> 8, across = (i + j) & 1, was = a >> 8;
     if (c0 + (cool >> 8) <= 0 && !(struck && was < 160)) return;
-    if (plain && !struck) { // the lace as it hangs stands right on the LEDs
-      const cx = 32 + (i - X0) * 3, cy = 64 + (j - Y0) * 3, far = (len + 63) >> 6;
-      for (let d = -far; d <= far; d++) {
-        const u = cx + (across ? 0 : d), v = cy + (across ? d : 0), q = abs(d) * 64;
-        if (u >= 0 && v >= 0 && u < W && v < H) put(v * W + u, clip(c0 + ((q * warm) >> 8), 0, 255), min(64 + len - q, 64) * 4);
-      }
-      return;
-    }
-    const way = (across ? 16384 : 0) + ((comb[j * NX + i] * (comb3 >> 2)) >> 14);
+    const x = (i - X0) * SP + 32, y = (j - Y0) * SP + 32;
     let ux = across ? 0 : len, uy = across ? len : 0;
-    if (comb3) ux = (sine(way + 16384) * len) >> 14, uy = (sine(way) * len) >> 14;
+    if (k3) { // those in the middle turn first
+      const p = abs(i - X0), q = abs(j - Y0), u = clip(k3 - div(min(max(p, q) + ((min(p, q) * 3) >> 3), EDGE) * 32768, EDGE), 0, 16384);
+      if (u) {
+        const way = (across ? 16384 : 0) + ((comb[j * NX + i] * ((u * (32768 - u)) >> 14)) >> 7);
+        ux = (sine(way + 16384) * len) >> 14, uy = (sine(way) * len) >> 14;
+      }
+    }
     lit = 0, px = x - ux, py = y - uy;
     if (struck) push();
     if (laid && !lean()) return;
@@ -219,20 +214,25 @@ export function draw(display, params) {
     px = x + ux, py = y + uy;
     if (struck) push();
     if (laid && !lean()) return;
-    const size = (s0 + scale) >> 1, heat = was < 160 ? (((SHINE * lit) >> 14) * (160 - was)) >> 7 : 0;
+    const heat = was < 160 ? (((SHINE * lit) >> 14) * (160 - was)) >> 7 : 0;
     if (c0 + (cool >> 8) <= 0 && !heat) return;
-    stroke(2048 + ax, up + ay, 2048 + px, up + py, max((32 * size) >> 14, 18), min((32 * size) >> 14, 32), min((((size * size) >> 14) * 410) >> 14, 256), c0, laid ? div(warm * 16384, size) : warm, min(heat, 255));
+    stroke(2048 + ax, up + ay, 2048 + px, up + py, min(64 + (((s0 + scale) * 3) >> 9), 256), c0, min(heat, 255));
   };
-  const wide = laid ? X0 - 1 : 15, j0 = laid ? 1 : Y0 - 25;
-  for (let j = j0; j < NY - 1; j++) for (let i = X0 - wide; i <= min(X0 + wide, NX - 2); i++) {
-    const o = j * NX + i, a = age[o];
-    if (a === NONE) continue;
-    if (!a && old[o] < NONE) stick(i, j, old[o] * 256 + f, 256);
-    stick(i, j, a * 256 + f, a ? 256 : f);
+  for (let j = laid ? 1 : Y0 - 25; j < (laid ? NY - 1 : Y0 + 25); j++) {
+    let wide = 15;
+    if (laid) { // the near rows are wider than the panel
+      px = 0, py = (j - Y0) * SP - half;
+      wide = lean() ? min(div(div(2048 * 16384, scale) + half, SP) + 2, X0 - 1) : 0;
+    }
+    for (let i = X0 - wide; i <= min(X0 + wide, NX - 2); i++) {
+      const o = j * NX + i, a = age[o];
+      if (a === NONE) continue;
+      if (!a && old[o] < NONE) stick(i, j, old[o] * 256 + f, 256);
+      stick(i, j, a * 256 + f, a ? 256 : f);
+    }
   }
   for (let o = 0, y = 0; y < H; y++) for (let x = 0; x < W; x++, o++) {
-    let c = 0;
-    if (key[o]) c = mix(0, s.tone[hot[o]], div(key[o], hot[o]));
+    const c = s.tone[key[o]];
     display.setPixel(x, y, c >>> 16, (c >> 8) & 255, c & 255);
   }
 }
