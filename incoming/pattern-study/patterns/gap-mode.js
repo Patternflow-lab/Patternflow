@@ -276,7 +276,7 @@ export function draw(display, params) { // K3 takes the light from outside the s
         const d = look(b, i * 1024 - x, py);
         if (d >= far) continue;
         if (d < one[i]) two[i] = one[i], one[i] = d; else if (d < two[i]) two[i] = d; // how far off the nearest two faces are, which together is how wide the gap is
-        const g = (glow[max(0, d) >> 4] * (side && met.v * side + mid < 0 ? (soft * s.slit) >> 8 : soft)) >> 8, c = (met.x * lx + met.y * ly) >> 14;
+        const g = (glow[max(0, d) >> 4] * (side ? (soft * (s.slit + (((256 - s.slit) * clip(met.v * side + mid + 128, 0, 256)) >> 8))) >> 8 : soft)) >> 8, c = (met.x * lx + met.y * ly) >> 14;
         if (met.e) E[i] += ((g * g) >> 8) * (met.e >> 6);
         S[i] += g, X[i] += (g * met.x) >> 14, Y[i] += (g * met.y) >> 14, L[i] += (g * ((c * c) >> 14)) >> 14;
       }

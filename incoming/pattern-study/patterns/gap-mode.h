@@ -354,14 +354,13 @@ static void row(int32_t y, int32_t* la, int32_t* lb, int32_t lx, int32_t ly) {  
     const Part& b = *s.b;
     const int32_t cu = s.cu + s.su * y, cv = s.cv + s.sv * y;
     const int32_t i0 = most(0, (most(cu - s.lu, cv - s.lv) + 262143) >> 18), i1 = least(G - 1, least(cu + s.lu, cv + s.lv) >> 18), px = i0 * 1024 - s.x;
-    const int32_t far_side = (s.soft * slit_) >> 8;  // of the two halves of one body the farther one only counts as far as the cut is open
     int32_t u = px * b.c + py * b.n, v = py * b.c - px * b.n;
-    for (int32_t i = i0; i <= i1; i++, u += 1024 * b.c, v -= 1024 * b.n) {
+    for (int32_t i = i0; i <= i1; i++, u += 1024 * b.c, v -= 1024 * b.n) {  // of the two halves of one body the farther one only counts as far as the cut is open
       Face face = {0, 0, 0};
       const int32_t d = look(b, u >> 14, v >> 14, far, face);
       if (d >= far) continue;
       if (d < one_[i]) pair_[i] = one_[i], one_[i] = d; else if (d < pair_[i]) pair_[i] = d;  // how far off the nearest two faces are, which together is how wide the gap is
-      const int32_t g = (glow_[most(0, d) >> 4] * (s.side && (v >> 14) * s.side + s.mid < 0 ? far_side : s.soft)) >> 8, c = (face.x * lx + face.y * ly) >> 14;
+      const int32_t g = (glow_[most(0, d) >> 4] * (s.side ? (s.soft * (slit_ + (((256 - slit_) * clip((v >> 14) * s.side + s.mid + 128, 0, 256)) >> 8))) >> 8 : s.soft)) >> 8, c = (face.x * lx + face.y * ly) >> 14;
       if (face.e) E_[i] += ((g * g) >> 8) * (face.e >> 6);
       S_[i] += g, X_[i] += (g * face.x) >> 14, Y_[i] += (g * face.y) >> 14, L_[i] += (g * ((c * c) >> 14)) >> 14;
     }
