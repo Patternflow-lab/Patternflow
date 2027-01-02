@@ -14,7 +14,7 @@
 // Cost. TBD
 //
 // Buttons: K1 tap sends a ring of heat through the lace. In the frame it is pressed it starts at the lit stick nearest the middle, runs out to the edges, and every stick it passes flares up and cools again, those that had gone dark too. A tap that comes soon after another has less to give
-// Knob 1: Stretch. How long the sticks are. Down here each is a single point and the lace is a field of dots. It opens in the middle, where each just reaches the next. Up here they run on past their neighbours into the dark and cross one another like the threads of a cloth
+// Knob 1: Stretch. How long the sticks are. Down here each is drawn in to a single point that burns the whiter for it, and the lace is a field of stars. On the way up they cool and run out into lines. It opens in the middle, where each just reaches the next. Up here they run on past their neighbours into the dark and cross one another like the threads of a cloth
 // Knob 2: Glow. How long a stick goes on burning and how much it heats what lies beside it. Down here only the growing rim is lit and rings of it run through the dark. It opens in the middle, where the whitest sticks have a violet rim. From there up the rims fill the gaps between the sticks, and up here nothing goes out and the panel is one hot sheet with a few dark windows
 // Knob 3: Comb. How far the sticks are turned out of the lace. It opens down here, where they stand square to each other. On the way up the lace goes out while a second set of the same sticks comes up through it, each turned about its own middle and all of them combed along curves that part and close round two spots. Up here only those are left
 // Knob 4: Swell. How far the lace is pushed up from behind. It opens down here, where it hangs flat. On the way up a ball rises in the middle and grows until it fills the panel. The squares on top of it get as wide as a thumb and those at its rim are squeezed to hairs
@@ -53,6 +53,8 @@ constexpr int32_t BALL[2] = {448, 3008}, SWOLLEN = 116;
 constexpr int32_t SPOTS[2][2] = {{-1100, 1700}, {900, -2300}}, WAY = 7186;
 // How far past its neighbour half a stick goes.
 constexpr int32_t MORE = 260;
+// Of 256, how much hotter a stick burns when all of it is in one point.
+constexpr int32_t GATHER = 224;
 // Of 256, what cannot be told from black yet. What a knob brings up starts from there, or its first clicks would show nothing.
 constexpr int32_t DARK = 44;
 // As many as can grow at once.
@@ -189,7 +191,7 @@ void update(float dt, const InputFrame& input) {
   while (f_ >= 65536) f_ -= 65536, round_();
 }
 
-static int32_t near_, past_, cool_, combed_, square_, swell_, more_, ball_, flat_, px_, py_, press_;
+static int32_t near_, past_, gather_, cool_, combed_, square_, swell_, more_, ball_, flat_, px_, py_, press_;
 static bool running_, beyond_;
 
 // Where two sticks meet the brighter is seen.
@@ -233,7 +235,7 @@ static inline void stroke(int32_t ax, int32_t ay, int32_t bx, int32_t by, int32_
     const int32_t n = v >> 14;
     if ((uint32_t)(n + 1) > (uint32_t)(edge + 1)) continue;
     const int32_t b = (v >> 8) & 63, q = mag(d), out = q - knee;
-    int32_t own = clip(c0 + ((q * warm) >> 8), 0, 255);
+    int32_t own = least((clip(c0 + ((q * warm) >> 8), 0, 255) * gather_) >> 8, 255);
     if (heat) own += (most(SHINE - own, 0) * clip(heat + ((d * tilt) >> 8), 0, 256)) >> 8;
     int32_t h = (own * dim) >> 8;
     if (q > far) h = (h * (64 + far - q)) >> 6;
@@ -276,6 +278,7 @@ void draw() {
   const int32_t open = (beyond_ ? k1 : 65536 + k1) >> 2;
   near_ = open ? DARK + (((beyond_ ? root(least(open * 10, 65536)) : (root(open * 4) + (open >> 6)) >> 1) * (256 - DARK)) >> 8) : 0;
   past_ = beyond_ ? (near_ * open) >> 14 : (near_ * (DARK + ((((open * open) >> 14) * (256 - DARK)) >> 14))) >> 8;  // how bright a stick is next to its middle and at its end, and past its neighbour and at the end of that, 256 to all of it
+  gather_ = beyond_ ? 256 : 256 + (((16384 - open) * GATHER) >> 14);  // how hot it burns as it is drawn in, 256 for as it is
   const int32_t f = f_ >> 8;
   cool_ = 16711680 / glow_;  // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
   const int32_t lost = 255 - ((most(at_[1] - 49152, 0) * 60) >> 16);  // how much colder than a stick the LEDs beside it are

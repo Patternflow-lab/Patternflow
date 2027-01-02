@@ -24,7 +24,7 @@
 // @knobs Stretch=-1..1, Glow=0..4, Comb=0..1, Swell=0.06..1
 // Buttons: K1 tap sends a ring of heat through the lace. In the frame it is pressed it starts at the lit stick nearest the middle, runs out to the edges, and every stick it passes flares up and cools again, those that had gone dark too. A tap that comes soon after another has less to give
 //
-// Knob 1: Stretch. How long the sticks are. Down here each is a single point and the lace is a field of dots. It opens in the middle, where each just reaches the next. Up here they run on past their neighbours into the dark and cross one another like the threads of a cloth
+// Knob 1: Stretch. How long the sticks are. Down here each is drawn in to a single point that burns the whiter for it, and the lace is a field of stars. On the way up they cool and run out into lines. It opens in the middle, where each just reaches the next. Up here they run on past their neighbours into the dark and cross one another like the threads of a cloth
 // Knob 2: Glow. How long a stick goes on burning and how much it heats what lies beside it. Down here only the growing rim is lit and rings of it run through the dark. It opens in the middle, where the whitest sticks have a violet rim. From there up the rims fill the gaps between the sticks, and up here nothing goes out and the panel is one hot sheet with a few dark windows
 // Knob 3: Comb. How far the sticks are turned out of the lace. It opens down here, where they stand square to each other. On the way up the lace goes out while a second set of the same sticks comes up through it, each turned about its own middle and all of them combed along curves that part and close round two spots. Up here only those are left
 // Knob 4: Swell. How far the lace is pushed up from behind. It opens down here, where it hangs flat. On the way up a ball rises in the middle and grows until it fills the panel. The squares on top of it get as wide as a thumb and those at its rim are squeezed to hairs
@@ -43,6 +43,7 @@ const SPOTS = [[-1100, 1700], [900, -2300]], WAY = 7186; // where the combed str
 const MORE = 260; // how far past its neighbour half a stick goes
 const ENDS = 768; // as many as can grow at once
 const INK = [[0, 0], [36, 0x080024], [87, 0x480054], [138, 0xc4004e], [189, 0xff3668], [230, 0xffc4c4], [255, 0xfffcf6]];
+const GATHER = 224; // of 256, how much hotter a stick burns when all of it is in one point
 const DARK = 44; // of 256, what cannot be told from black yet. What a knob brings up starts from there, or its first clicks would show nothing
 
 export function setup(params) {
@@ -162,6 +163,7 @@ export function draw(display, params) {
   const k1 = at[0], k3 = at[2] >> 1, k4 = min((max(at[3] - 3932, 0) * 1089) >> 12, 16384);
   const beyond = k1 > 0, open = (beyond ? k1 : 65536 + k1) >> 2;
   const near = open ? DARK + (((beyond ? root(min(open * 10, 65536)) : (root(open * 4) + (open >> 6)) >> 1) * (256 - DARK)) >> 8) : 0, past = beyond ? (near * open) >> 14 : (near * (DARK + ((((open * open) >> 14) * (256 - DARK)) >> 14))) >> 8; // how bright a stick is next to its middle and at its end, and past its neighbour and at the end of that, 256 to all of it
+  const gather = beyond ? 256 : 256 + (((16384 - open) * GATHER) >> 14); // how hot it burns as it is drawn in, 256 for as it is
   const f = s.f >> 8, cool = div(16711680, glow); // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
   const lost = 255 - ((max(at[1] - 49152, 0) * 60) >> 16); // how much colder than a stick the LEDs beside it are
   const combed = k3 ? DARK + ((min(k3, 16384) * (256 - DARK)) >> 14) : 0, square = (32768 - k3) >> 7; // how bright the combed sticks and the square ones are, 256 to all of it
@@ -206,7 +208,7 @@ export function draw(display, params) {
     const tilt = div(e < 0 ? -lean * 128 : lean * 128, max(far, 64));
     for (let m = m0, d = m0 * 64 - c, v = (c1 - 32) * 256 + ((d * slope) >> 6), o = m0 * step; m <= m1; m++, d += 64, v += slope, o += step) {
       const n = v >> 14, b = (v >> 8) & 63, q = abs(d), part = min(64 + far - q, 64), out = q - knee;
-      const own = clip(c0 + ((q * warm) >> 8), 0, 255);
+      const own = min((clip(c0 + ((q * warm) >> 8), 0, 255) * gather) >> 8, 255);
       const hot = heat ? clip(heat + ((d * tilt) >> 8), 0, 256) : 0;
       let h = (((own + ((max(SHINE - own, 0) * hot) >> 8)) * dim >> 8) * part) >> 6;
       if (out > 0) h = (h * (256 - (((256 - max(near - ((out * less) >> 8), 0)) * min(out, 32)) >> 5))) >> 8;
