@@ -29,7 +29,7 @@ const RUN = 24, LAST = 1100, FULL = 1000, SHOVE = 200000, UP = 200; // how fast 
 const FAST = 280000; // the fastest a body goes, 17 LEDs a second, and its ends hardly turn faster
 const GLIDE = 136; // the picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves
 const FAR = 3584; // from how far off they still draw each other in, 256 to an LED
-const REACH = [256, 160, 72, 56]; // how many sixteenths of an LED the light of a face reaches, and what K1 adds to it when it is down, and how much of it is left every sixteenth of an LED, 16384 to all
+const REACH = [256, 136, 72, 80]; // how many sixteenths of an LED the light of a face reaches, and what K1 adds to it when it is down, and how much of it is left every sixteenth of an LED, 16384 to all
 const INK = [
   [[0, 0], [205, 0x240e00], [410, 0x783200], [614, 0xf07806], [819, 0xffcd5a], [1024, 0xfffae1]],
   [[0, 0], [205, 0x000a28], [410, 0x002878], [614, 0x0a78e6], [819, 0x6ed2ff], [1024, 0xf0fcff]],
@@ -63,7 +63,7 @@ export function setup(params) {
   const s = params.st = {
     k: new Int32Array(4), to: new Int32Array(4), left: new Int32Array(4), on: 0, part: 0, seed: floor(Math.random() * 4294967296) >>> 0,
     waves: [0, 1, 2, 3].map(() => ({ age: LAST, x: 0, y: 0, loud: 0, now: 0 })), next: 0, calm: FULL, near: 0, spotx: 0, spoty: 0,
-    stir: new Uint32Array(3), b: [], glow: new Int32Array(REACH[0] + REACH[1] + 1), reach: 0, far: 0, bright: new Int32Array(513), half: new Int32Array(257), tone: new Uint32Array(1122),
+    stir: new Uint32Array(3), b: [], glow: new Int32Array(REACH[0] + REACH[1] + 1), reach: 0, far: 0, gain: 0, bright: new Int32Array(513), half: new Int32Array(257), tone: new Uint32Array(1122),
   };
   for (let i = 0; i < 3; i++) s.stir[i] = deal(s, 65536) * 65536;
   for (let i = 0; i < N; i++) { // they begin spread out over the room
@@ -99,6 +99,7 @@ function shape(s) { // what K1, K2 and K4 make of each body
     for (let i = 0, e = 65535; i <= reach; i++) s.glow[i] = e, e = (e * fade) >> 14;
     for (let i = 0, last = s.glow[reach]; i <= reach; i++) s.glow[i] = (s.glow[i] - last) >> 4;
   }
+  s.gain = 256 + (some >> 8); // and the less far it gets the brighter it is
   s.hold = HOLD + firm * 24 + less * 4, s.hard = 20 + (firm >> 10) - ((less * 13) >> 15), s.pull = 9 - ((max(max(less * 2, thin * 3), some) * 9) >> 16), s.apart = 384 + ((less * 1900) >> 15) + ((some * 500) >> 16) + (thin >> 5), s.far = max(s.apart + 400, FAR - ((some * 1500) >> 16) - (thin >> 5)); // from how close they push each other off, and from how far they feel each other
   const even = k2 >> 2, long = ((((even * even) >> 14) * even) >> 14) * 36, edge = max(3900, 65536 - ((k2 * 3) >> 1)); // how far they are drawn out, and how round their corners are
   for (let i = 0; i < N; i++) {
@@ -246,6 +247,7 @@ export function draw(display, params) {
       if (q < 8) { la[i] = lb[i] = 0; continue; }
       let n = floor(max(0, q * q - X[i] * X[i] - Y[i] * Y[i] - E[i]) / 131072);
       if (q > 8192) n = div(n * 8192, q); // where three or more meet they do not add up to more than two
+      n = (n * s.gain) >> 8;
       for (const o of s.waves) if (o.age < LAST) {
         const near = max(0, 8192 - abs(root((i * 1024 - o.x) * (i * 1024 - o.x) + (y * 256 - o.y) * (y * 256 - o.y)) - o.age * RUN)) >> 5;
         n += (((n * ((near * near) >> 8)) >> 8) * o.now) >> 8;
@@ -263,8 +265,8 @@ export function draw(display, params) {
     cover.fill(0), line.fill(0);
     for (const { b, x, y: by, ex, ey } of list) { // how much of each LED is behind a body
       const py = y * 256 - by;
-      if (abs(py) > ey) continue;
-      const i0 = max(0, (x - ex + 255) >> 8), i1 = min(W - 1, (x + ex) >> 8);
+      if (abs(py) > ey + 192) continue;
+      const i0 = max(0, (x - ex + 63) >> 8), i1 = min(W - 1, (x + ex + 192) >> 8);
       for (let i = i0; i <= i1; i++) { const d = look(b, i * 256 - x, py); cover[i] += clip(128 - d, 0, 256), line[i] += max(0, 320 - abs(d)); }
     }
     for (let x = 0; x < W; x++) {

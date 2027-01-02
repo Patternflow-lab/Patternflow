@@ -46,7 +46,7 @@ constexpr int32_t GLIDE = 136;
 // From how far off they still draw each other in, 256 to an LED.
 constexpr int32_t FAR_ = 3584;
 // How many sixteenths of an LED the light of a face reaches, and what K1 adds to it when it is down. And how much of it is left every sixteenth of an LED, 16384 to all.
-constexpr int32_t REACH[4] = {256, 160, 72, 56};
+constexpr int32_t REACH[4] = {256, 136, 72, 80};
 // The two lamps, from dark to as bright as they get, 1024 to all.
 struct Stop { int32_t at; uint32_t c; };
 constexpr Stop INK[2][6] = {
@@ -76,7 +76,7 @@ static Seen list_[ROOM];
 static int32_t count_;
 static int32_t k_[4], to_[4], left_[4], on_, part_, next_, calm_, near_, spotx_, spoty_;
 static uint32_t seed_, stir_[3];
-static int32_t hold_, hard_, pull_, apart_, far_, reach_;
+static int32_t hold_, hard_, pull_, apart_, far_, reach_, gain_;
 static uint16_t roots_[769], backs_[769];
 static int16_t glow_[REACH[0] + REACH[1] + 1], bright_[513], half_[257];
 static uint32_t tone_[2][561];
@@ -122,6 +122,7 @@ static void shape() {  // what K1, K2 and K4 make of each body
     for (int32_t i = 0; i < reach; i++) last = (last * fade) >> 14;
     for (int32_t i = 0, e = 65535; i <= reach; i++) glow_[i] = (int16_t)((e - last) >> 4), e = (e * fade) >> 14;
   }
+  gain_ = 256 + (some >> 8);  // and the less far it gets the brighter it is
   hold_ = HOLD + firm * 24 + less * 4, hard_ = 20 + (firm >> 10) - ((less * 13) >> 15), pull_ = 9 - ((most(most(less * 2, thin * 3), some) * 9) >> 16), apart_ = 384 + ((less * 1900) >> 15) + ((some * 500) >> 16) + (thin >> 5), far_ = most(apart_ + 400, FAR_ - ((some * 1500) >> 16) - (thin >> 5));  // from how close they push each other off, and from how far they feel each other
   const int32_t even = k2 >> 2, len = ((((even * even) >> 14) * even) >> 14) * 36, edge = most(3900, 65536 - ((k2 * 3) >> 1));  // how far they are drawn out, and how round their corners are
   for (int32_t i = 0; i < N; i++) {
@@ -183,7 +184,7 @@ static void touch(Body& a, Body& b, int32_t dx, int32_t dy, int32_t turn) {  // 
   const int32_t u = a.A - a.R, v = a.B - a.R, count = u <= 64 ? 1 : a.A > 1536 && a.A > a.B * 3 ? 5 : 3, q = dy * a.c - dx * a.n < 0 ? -v : v;
   for (int32_t i = 0; i < count; i++) {
     const int32_t p = count > 1 ? (i * 2 - count + 1) * u / (count - 1) : 0, ax = (p * a.c - q * a.n) >> 14, ay = (p * a.n + q * a.c) >> 14;
-    Face face;
+    Face face = {0, 0, 0};
     const int32_t px = ax - dx, py = ay - dy, g = look(b, (px * b.c + py * b.n) >> 14, (py * b.c - px * b.n) >> 14, far_ + a.R + 1, face) - a.R;
     if (g > far_) continue;
     if (g < -512) { const int32_t r = most(1, root((uint32_t)(dx * dx + dy * dy))); face.x = -dx * 16384 / r, face.y = -dy * 16384 / r; }  // where one lies right across the other they go straight apart
@@ -310,7 +311,7 @@ static void row(int32_t y, int32_t* la, int32_t* lb, int32_t lx, int32_t ly) {  
     const int32_t i0 = most(0, (most(cu - s.lu, cv - s.lv) + 262143) >> 18), i1 = least(G - 1, least(cu + s.lu, cv + s.lv) >> 18), px = i0 * 1024 - s.x;
     int32_t u = px * b.c + py * b.n, v = py * b.c - px * b.n;
     for (int32_t i = i0; i <= i1; i++, u += 1024 * b.c, v -= 1024 * b.n) {
-      Face face;
+      Face face = {0, 0, 0};
       const int32_t d = look(b, u >> 14, v >> 14, far, face);
       if (d >= far) continue;
       const int32_t g = (glow_[most(0, d) >> 4] * s.soft) >> 8, c = (face.x * lx + face.y * ly) >> 14;
@@ -324,6 +325,7 @@ static void row(int32_t y, int32_t* la, int32_t* lb, int32_t lx, int32_t ly) {  
     const int64_t both = (int64_t)q * q - (int64_t)X_[i] * X_[i] - (int64_t)Y_[i] * Y_[i] - E_[i];
     int32_t n = both > 0 ? (int32_t)(both >> 17) : 0;
     if (q > 8192) n = n * 8192 / q;  // where three or more meet they do not add up to more than two
+    n = (n * gain_) >> 8;
     for (const Wave& o : waves_) if (o.age < LAST) {
       const int32_t dx = i * 1024 - o.x, dy = y * 256 - o.y, near = most(0, 8192 - mag(root((uint32_t)(dx * dx) + (uint32_t)(dy * dy)) - o.age * RUN)) >> 5;
       n += (((n * ((near * near) >> 8)) >> 8) * o.now) >> 8;
@@ -351,8 +353,9 @@ void draw() {
       if (x + ex + far > 0 && y + ey + far > 0 && count_ < ROOM) {
         Seen& s = list_[count_++];
         s.b = &b, s.x = x, s.y = y, s.ex = ex, s.ey = ey, s.soft = least(256, b.B / 3);
-        s.y0 = (y - ey + 255) >> 8, s.y1 = (y + ey) >> 8;
-        if (x + ex > 0 && x - ex < W * 256 && s.y0 < H && s.y1 >= 0) seen[shown++] = &s;
+        const int32_t more = rim - 128;
+        s.y0 = (y - ey - more + 255) >> 8, s.y1 = (y + ey + more) >> 8;
+        if (x + ex + more > 0 && x - ex - more < W * 256 && s.y0 < H && s.y1 >= 0) seen[shown++] = &s;
         const int32_t in = rim + 8 + ((b.R * 77) >> 8);
         s.cu = s.cv = s.su = s.sv = 0, s.lu = s.lv = s.gu = s.gv = 1 << 30, s.iu = s.iv = -1;
         if (ca >= 256) s.su = -b.n * 65536 / b.c, s.cu = x * 256 - span(y * 256, s.su), s.lu = span((b.A + far + 8) * 256, 1073741824 / ca), s.gu = span((b.A + rim + 8) * 256, 1073741824 / ca), s.iu = b.A > in ? span((b.A - in) * 256, 1073741824 / ca) : -1;
