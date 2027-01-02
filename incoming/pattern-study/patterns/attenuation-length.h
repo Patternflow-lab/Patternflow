@@ -46,8 +46,8 @@ constexpr float LOW_[4] = {-0.25f, 0.0f, -1.0f, 0.06f}; constexpr float SPAN[4] 
 constexpr int32_t GLIDE = 136;
 // The three ways a wall goes: up its face, along its edge, and through it to the next one. How much of a round goes by in an LED, 1048576 to all of it, in a step down, and how many steps down a round is.
 constexpr int32_t PER[3] = {6800, 8500, 28600}, RATE[3] = {1862, 1781, 4096}, BACK[3] = {36909876, 9646899, 33554432};
-// How thick a wall is, 65536 to the way to the next one, how much of its round it is tall before the gap to the one under it, and how many boards it is sawn into, as a power of two. How far above its end a whole wall begins to cool, how much farther a sawn one does, and how little of it has to be left before it is seen through, as a power of two.
-constexpr int32_t THICK = 4400, TALL = 56000, MANY = 3, WANE[2] = {4800, 9200}, FADE = 4;
+// How thick a wall is, 65536 to the way to the next one, how much of its round it is tall before the gap to the one under it, and how many boards it is sawn into, as a power of two. How far above its end a whole wall begins to cool and how much farther a sawn one does.
+constexpr int32_t THICK = 4400, TALL = 56000, MANY = 3, WANE[2] = {4800, 9200};
 // How far the walls lie over with K3 down, what the lower half of the knob adds, what the upper half adds and how far they rock, 65536 to a turn. How far the second stack stands from the first, a quarter turn, how much of that K4 takes back and how far it rocks. How far both turn back and forth, how far a wall slants along its edge, and how far that rocks.
 constexpr int32_t LEAN[4] = {3300, 5100, 3500, 1100}, ACROSS[3] = {16384, 14400, 1565}, TURN[3] = {3650, 1300, 600};
 // How fast each of the slow swings goes, 4194304 to a round in 1024ths of a second. The last four run along the bends.
@@ -79,7 +79,7 @@ static bool stale_;  // whether the colours on the way down are to be mixed agai
 struct Stack { int32_t gx[3], gy[3], r[3], inv[3], at0[3], at[3], ex, run, edge; };  // how a stack runs over the panel and down
 static Stack stack_[2];
 static int32_t id_[196], far_[196], into_[196], many_[2];  // what is met along three rows of LEDs, and at one LED more. And how many LEDs are cut
-static int32_t deep_, loose_, half_, left2_, much_, shut_, cool_, wane_;  // the gap between two boards
+static int32_t deep_, loose_, half_, left2_, much_, shut_, cool_, wane_, off_, thin_;  // the gap between two boards
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
 static inline int32_t mag(int32_t v) { return v < 0 ? -v : v; }
@@ -172,10 +172,10 @@ template <bool BUT> static void see(int32_t x, int32_t o, int32_t but) {
     int32_t plate = a >> 16, side = t ? 2 : 3, out = (v * s.inv[2]) >> 15;
     do {  // one wall after another. A way down that is beside one, or in a gap of it, moves to where the wall begins, if it is still in it there
       const int32_t b = u1 - ((s.r[1] * t) >> 8) + slid_[f][plate & 31], c = b * (1 << MANY) - half_, z = c & 65535;
-      const int32_t d = (u0 - ((s.r[0] * t) >> 8) + high_[f][plate & 31] + ((high_[f][((c >> 16) * 7 + plate * 11) & 1023] * loose_) >> 14)) & 65535;
+      const int32_t d = (u0 - ((s.r[0] * t) >> 8) + high_[f][plate & 31] + ((high_[f][((c >> 16) * 7 + plate * 11) & 1023] * loose_) >> 15)) & 65535;
       if ((z <= left2_ + 64) & (d <= TALL + 16)) {
         if (BUT && f * 32 + (plate & 31) == but) t += (((d + 65536 - TALL) * s.inv[0]) >> 14) + 1, side = 0, but = -1;
-        else { hit = ((f * 4 + side) << 16) | ((plate & 31) << 8) | ((c >> much_) & 255), left = clip(((wane_ - d) * cool_) >> 8, t, DEEP - 1), there = (d + ((t * s.inv[0]) >> 8)) >> FADE, end = t; if (side == 3) there = least(there, (v * s.edge) >> 12); break; }
+        else { hit = ((f * 4 + side) << 16) | ((plate & 31) << 8) | ((c >> much_) & 255), left = clip(((wane_ - d) * cool_) >> 8, t, DEEP - 1), there = most(((d + ((t * s.inv[0]) >> 8) - off_) * thin_) >> 12, 0), end = t; if (side == 3) there = least(there, (v * s.edge) >> 12); break; }
       } else if (z > left2_ + 64) t += (((z - left2_) * s.inv[1]) >> (12 + MANY)) + 1, side = 1;
       else {
         const int32_t to = t + (((d - TALL) * s.inv[0]) >> 14) + 1;
@@ -214,7 +214,9 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t over = most(k_[0] - 13107, 0), bend = ((k_[0] * 4608) >> 12) + ((((over * (52429 - over)) >> 15) * 9) >> 5), gone = 65536 - k_[1], x0 = most(gone - 2731, 0) >> 2;  // how far the walls are bent, 65536 to the way to the next, a little sooner above where it opens, and how much of them is sawn away
   const int32_t slit = least(gone, 2731) * 5 + ((x0 * 5) >> 2) + ((((x0 * x0) >> 14) * 3) >> 2);  // how much of a board's room is gap. The first click opens one, and it opens faster again near the end
-  cool_ = 128 - (least(gone, 8192) >> 7), wane_ = WANE[0] + ((least(gone, 8192) * WANE[1]) >> 13), shut_ = (most(32768 - k_[2], 0) * 1400) >> 15, deep_ = DEEP - (gone >> 6), loose_ = gone >> 2, half_ = slit >> 1, left2_ = 65536 - slit, much_ = slit ? 16 : 16 + MANY;
+  const int32_t sawn = least(gone, 8192);  // a whole wall cools and goes in its last few LEDs. A board does both while it is still long, or crumbs of it would be left
+  off_ = sawn >> 1, thin_ = 256 - (sawn >> 6), cool_ = 128 - (sawn >> 7), wane_ = WANE[0] + ((sawn * WANE[1]) >> 13);
+  shut_ = (most(32768 - k_[2], 0) * 1400) >> 15, deep_ = DEEP - (gone >> 6), loose_ = gone >> 2, half_ = slit >> 1, left2_ = 65536 - slit, much_ = slit ? 16 : 16 + MANY;
   bool live = false;
   for (int32_t i = 0; i < PULSES; i++) live |= age_[i] < 8192;
   if (live || stale_) for (int32_t f = 0; f < 2; f++) for (int32_t n = 0; n < STEPS; n++) {  // what comes back from every depth, with the pulses on their way down. It stays as it was while there are none
