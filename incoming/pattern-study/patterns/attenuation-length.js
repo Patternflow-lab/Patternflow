@@ -30,7 +30,7 @@
 // Knob 3: Lean. How far the plates lie over. Down here they stand nearly upright and there is little to see but thin burning edges on black. It opens halfway up. Up here they lie almost flat under the light, and a few wide faces fill the panel
 // Knob 4: Cross. How far the second stack is turned against the first. It opens down here, where the two stand the same way and no edge meets another. Up here they stand across each other, and every plate is cut through by others
 
-const W = 64, H = 128, DEEP = 6144, STEPS = DEEP >> 5; // how deep it is looked, 4096 to the way from one plate to the next, which is 58 LEDs, and how many colours there are on the way down
+const W = 64, H = 128, DEEP = 4096, STEPS = DEEP >> 5; // how deep it is looked, 4096 to the way from one plate to the next, which is 58 LEDs, and how many colours there are on the way down
 const { max, min, abs, floor, imul, trunc } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => trunc(a / b);
@@ -41,17 +41,17 @@ const THICK = 4194, TALL = 55050, LONG = 57672, MANY = 3; // how thick a plate i
 const LEAN = [1900, 9000, 730], ACROSS = [23990, 1565], TURN = [3650, 3960, 1560]; // how far the plates lie over with K3 down, what it adds and how far they rock, 65536 to a turn. How far K4 turns the second stack and how far that rocks. How far both turn back and forth, how far a plate's sides slant, and how far those rock
 const SLOW = [60, 15, 18, 22, 28, 36, 31, 41, 47, 53]; // how fast each of the slow swings goes, 4194304 to a round in 1024ths of a second. The last four run along the bends
 const PUSH = 1258291, HELD = [2867, 6]; // how hard a stack is pushed up, and what holds it back: always so much, and so much for every LED that is being cut
-const RUN = 11, PULSE = 1100, FULL = 1229; // how far down a pulse gets in 1024ths of a second, how long it is, and how long before a tap counts in full
+const RUN = 8, PULSE = 800, FULL = 1229; // how far down a pulse gets in 1024ths of a second, how long it is, and how long before a tap counts in full
 const INK = [
-  [[0, 0xfffaf0], [260, 0xe8ec90], [800, 0xbcc838], [1500, 0x848c18], [2400, 0x3c4208], [3700, 0x121604], [6144, 0]],
-  [[0, 0xfffaf0], [260, 0xc8ccff], [800, 0x8084f8], [1500, 0x4844c8], [2400, 0x221c70], [3700, 0x0c0a2a], [6144, 0]],
+  [[0, 0xfffaf0], [260, 0xe8ec90], [800, 0xbcc838], [1500, 0x848c18], [2400, 0x3c4208], [3000, 0x121604], [4096, 0]],
+  [[0, 0xfffaf0], [260, 0xc8ccff], [800, 0x8084f8], [1500, 0x4844c8], [2400, 0x221c70], [3000, 0x0c0a2a], [4096, 0]],
 ], HOT = [0xf4f8a8, 0xd0d4ff], SIDE = [205, 230, 256]; // the light on its way down, one list to a stack, what a pulse is, and how much of it the end, the side and the face of a plate give back
 
 export function setup(params) {
   const s = params.st = {
     k: new Int32Array(4), to: new Int32Array(4), left: new Int32Array(4), on: 0, part: 0, seed: floor(Math.random() * 4294967296) >>> 0,
     swing: new Uint32Array(SLOW.length), way: 0, pos: new Int32Array(6), m: new Int32Array(18), e: new Int32Array(4), c: new Int32Array(2), cut: new Int32Array(2), lag: new Uint16Array(64), high: new Uint16Array(2048),
-    bow: new Int32Array(300), tone: new Uint32Array(2 * STEPS), ink: new Uint32Array(6 * STEPS), age: new Int32Array(8), loud: new Int32Array(8), next: 0, calm: FULL,
+    bow: new Int32Array(300), tone: new Uint32Array(2 * STEPS), ink: new Uint32Array(9 * STEPS), age: new Int32Array(8), loud: new Int32Array(8), next: 0, calm: FULL,
   };
   for (let i = 0; i < SLOW.length; i++) s.swing[i] = deal(s, 65536) * 64;
   s.way = deal(s, 65536) * 256;
@@ -124,11 +124,12 @@ export function draw(display, params) {
   const bend = k1 < 32768 ? (k1 * 15728) >> 15 : 15728 + (((k1 - 32768) * 10240) >> 12), gone = 65536 - k2, slit = gone < 2622 ? gone * 3 : 7866 + (((gone - 2622) * 10500) >> 14); // how far the plates are bent, 65536 to the way to the next, and how much of a needle's room is gap
   for (let f = 0; f < 2; f++) for (let n = 0; n < STEPS; n++) { // what comes back from every depth, with the pulses on their way down
     let c = s.tone[f * STEPS + n], lit = 0;
-    for (let i = 0; i < 8; i++) lit = max(lit, ((PULSE - abs(n * 32 + 16 - s.age[i])) * s.loud[i]) >> 10);
-    if (lit > 0) c = mix(c, HOT[f], (min(lit, 256) * (DEEP * 2 - n * 32)) >> 14);
-    for (let w = 0; w < 3; w++) ink[(f * 3 + w) * STEPS + n] = mix(0, c, 256 - (((256 - SIDE[w]) * min(n, 24) * 43) >> 10));
+    for (let i = 0; i < 8; i++) if (s.age[i] < DEEP * 2) lit = max(lit, ((PULSE - abs(n * 32 + 16 - s.age[i])) * s.loud[i]) >> 10);
+    if (lit > 0) c = mix(c, HOT[f], (min(lit, 256) * (DEEP * 3 - n * 32)) >> 14);
+    for (let w = 0; w < 3; w++) ink[(f * 4 + w) * STEPS + n] = mix(0, c, 256 - (((256 - SIDE[w]) * min(n, 24) * 43) >> 10));
+    ink[(f * 4 + 3) * STEPS + n] = c;
   }
-  const gx = [], gy = [], r = [], inv = [], at0 = [], edge = [], wide = [TALL, LONG, THICK], from = wide.map((v) => 32768 - (v >> 1)), left = 65536 - slit;
+  const gx = [], gy = [], r = [], inv = [], at0 = [], edge = [], left = 65536 - slit;
   for (let f = 0; f < 2; f++) {
     for (let i = 0; i < 3; i++) {
       const o = f * 9 + i * 3, j = f * 3 + i;
@@ -139,38 +140,68 @@ export function draw(display, params) {
     const a = (s.swing[6 + f] >>> 6) & 65535, c = (s.swing[8 + f] >>> 6) & 65535, b = f * 150;
     for (let i = 0; i < 150; i++) bow[b + i] = (((bend >> 2) * ((27525 * sine(a + i * 490) + 10486 * sine(i * 939 + 65536 - c)) >> 14)) >> 14) + (bend >> 2);
   }
-  const ray = (f, u0, u1, u2, far) => { // how far down the first plate of a stack is met. A way down that is outside jumps straight to where it comes in again
-    const j = f * 3;
-    let t = 0, side = 2;
-    for (let n = 0; n < 24 && t < far; n++) {
-      const a = u2 - ((r[j + 2] * t) >> 8), v = (a - from[2]) & 65535;
-      if (v > wide[2] + 16) { t += (((v - wide[2]) * inv[j + 2]) >> 15) + 1, side = 2; continue; }
-      const plate = (a >> 16) & 31, b = u1 - ((r[j + 1] * t) >> 8) + lag[f * 32 + plate], w = (b - from[1]) & 65535;
-      if (w > wide[1] + 16) { t += (((w - wide[1]) * inv[j + 1]) >> 14) + 1, side = 1; continue; }
-      const z = ((b << MANY) - (slit >> 1)) & 65535;
-      if (z > left + 64) { t += (((z - left) * inv[j + 1]) >> (14 + MANY)) + 1, side = 1; continue; }
-      const d = (u0 - ((r[j] * t) >> 8) + high[f * 1024 + ((b >> 16) & 31) * 32 + plate] - from[0]) & 65535;
-      if (d > wide[0] + 16) { t += (((d - wide[0]) * inv[j]) >> 14) + 1, side = 0; continue; }
-      met.f = f, met.side = side, met.v = v;
-      return t;
+  const id = new Int32Array(196), far = new Int32Array(196), into = new Int32Array(196), much = slit ? 16 : 16 + MANY, half = slit >> 1; // three rows of LEDs, and one more
+  let row = 0, many0 = 0, many1 = 0;
+  const see = (x, o, by0, by1) => { // what is met straight down from an LED: which plate, which side of it, how far down, and how far in from the plate's back. by looks past a plate's back edge
+    let hit = 8 << 16, end = DEEP, v0 = 0;
+    for (let f = 0; f < 2 && end; f++) {
+      const j = f * 3, q = ((e[f * 2] * (2 * x - 63) + e[f * 2 + 1] * (2 * row - 127)) >> 1) + 1228800, i = f * 150 + (q >> 14); // 75 LEDs in is the middle of the panel
+      const a = ((at0[j + 2] + gx[j + 2] * x + gy[j + 2] * row) >> 4) + bow[i] + (((bow[i + 1] - bow[i]) * ((q >> 6) & 255)) >> 8) - (f ? by1 : by0) - (32768 - (THICK >> 1)), v = a & 65535;
+      let t = (max(v - THICK, 0) * inv[j + 2] + 32767) >> 15;
+      if (t >= end) continue;
+      const u0 = ((at0[j] + gx[j] * x + gy[j] * row) >> 4) - (32768 - (TALL >> 1)), u1 = (at0[j + 1] + gx[j + 1] * x + gy[j + 1] * row) >> 4;
+      let plate = a >> 16, side = t ? 2 : 3, out = (v * inv[j + 2]) >> 15;
+      do { // one plate after another. A way down that is beside one, or in a gap of it, moves to where the plate begins, if it is still in it there
+        const b = u1 - ((r[j + 1] * t) >> 8) + lag[f * 32 + (plate & 31)], w = (b - (32768 - (LONG >> 1))) & 65535, c = (b << MANY) - half, z = c & 65535;
+        const d = (u0 - ((r[j] * t) >> 8) + high[f * 1024 + ((b >> 16) & 31) * 32 + (plate & 31)]) & 65535;
+        if (w <= LONG + 16 && z <= left + 64 && d <= TALL + 16) { hit = ((f * 4 + side) << 16) | ((plate & 31) << 8) | ((c >> much) & 255), end = t, v0 = v; break; }
+        if (w > LONG + 16) t += (((w - LONG) * inv[j + 1]) >> 14) + 1, side = 1;
+        else if (z > left + 64) t += (((z - left) * inv[j + 1]) >> (14 + MANY)) + 1, side = 1;
+        else t += (((d - TALL) * inv[j]) >> 14) + 1, side = 0;
+        if (t >= out) plate--, out += inv[j + 2] * 2, t = out - ((THICK * inv[j + 2]) >> 15) + 1, side = 2;
+      } while (t < end);
     }
-    return far;
+    id[o] = hit, far[o] = end & (DEEP - 1), into[o] = v0;
   };
-  const u = new Int32Array(6);
-  let many0 = 0, many1 = 0;
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    for (let f = 0; f < 2; f++) {
-      const j = f * 3, w = ((e[f * 2] * (2 * x - 63) + e[f * 2 + 1] * (2 * y - 127)) >> 1) + 1228800, i = f * 150 + (w >> 14), b = bow[i]; // 75 LEDs in is the middle of the panel
-      u[j] = (at0[j] + gx[j] * x + gy[j] * y) >> 4, u[j + 1] = (at0[j + 1] + gx[j + 1] * x + gy[j + 1] * y) >> 4;
-      u[j + 2] = ((at0[j + 2] + gx[j + 2] * x + gy[j + 2] * y) >> 4) + b + (((bow[i + 1] - b) * ((w >> 6) & 255)) >> 8);
+  const fill = (o, n) => { // between two LEDs that meet the same side of the same plate every LED does
+    for (let i = 1; i < n; i++) id[o + i] = id[o], far[o + i] = far[o] + (((far[o + n] - far[o]) * i) >> (n >> 1)), into[o + i] = into[o] + (((into[o + n] - into[o]) * i) >> (n >> 1));
+  };
+  const seen = (o) => ink[(id[o] >> 16) * STEPS + (far[o] >> 5)];
+  const paint = (o) => {
+    for (let x = 0; x < W; x++, o++) {
+      let c = seen(o);
+      if (((id[o] >> 16) & 3) === 3) { // cut. Along its back the edge of a plate ends in the middle of an LED, and there what is behind it shows too
+        const f = (id[o] >> 18) & 1, q = (into[o] * edge[f]) >> 12, by = into[o] + 40;
+        if (f) many1++; else many0++;
+        if (q < 256) see(x, 195, f ? 0 : by, f ? by : 0), c = mix(seen(195), c, q);
+      }
+      display.setPixel(x, row, c >>> 16, (c >> 8) & 255, c & 255);
     }
-    let t = ray(1, u[3], u[4], u[5], ray(0, u[0], u[1], u[2], DEEP)), c = t < DEEP ? ink[(met.f * 3 + met.side) * STEPS + (t >> 5)] : 0;
-    if (t === 0) { // cut. Along its back the edge of a plate ends in the middle of an LED, and there what is behind it shows too
-      const q = (met.v * edge[met.f]) >> 12, a = met.f ? 0 : met.v + 40, b = met.f ? met.v + 40 : 0;
-      if (met.f) many1++; else many0++;
-      if (q < 256) t = ray(1, u[3], u[4], u[5] - b, ray(0, u[0], u[1], u[2] - a, DEEP)), c = mix(t < DEEP ? ink[(met.f * 3 + met.side) * STEPS + (t >> 5)] : 0, c, q);
+  };
+  for (let y = 0; y <= H; y += 2) {
+    const o = y & 2 ? 65 : 0;
+    row = y;
+    for (let x = 0; x <= W; x += 4) see(x, o + x, 0, 0);
+    for (let x = 0; x < W; x += 4) {
+      if (id[o + x] === id[o + x + 4]) { fill(o + x, 4); continue; }
+      see(x + 2, o + x + 2, 0, 0);
+      for (let i = x; i < x + 4; i += 2) if (id[o + i] === id[o + i + 2]) fill(o + i, 2); else see(i + 1, o + i + 1, 0, 0);
     }
-    display.setPixel(x, y, c >>> 16, (c >> 8) & 255, c & 255);
+    if (y < H) paint(o);
+    if (!y) continue;
+    row = y - 1;
+    for (let x = 0; x < W;) { // the row between two. Where the two differ an edge runs, and it is halfway along
+      if (id[x] === id[65 + x]) { id[130 + x] = id[x], far[130 + x] = (far[x] + far[65 + x]) >> 1, into[130 + x] = (into[x] + into[65 + x]) >> 1, x++; continue; }
+      let n = x + 1;
+      while (n < W && id[n] !== id[65 + n]) n++;
+      const a = x ? id[129 + x] : -1, b = n < W ? id[n] : -1;
+      for (const half = (x + n) >> 1; x < n; x++) {
+        const want = x < half ? a : b, o = id[x] === want ? x : 65 + x;
+        if (id[o] === want) id[130 + x] = want, far[130 + x] = far[o], into[130 + x] = into[o];
+        else see(x, 130 + x, 0, 0);
+      }
+    }
+    paint(130);
   }
   cut[0] += (many0 - cut[0]) >> 3, cut[1] += (many1 - cut[1]) >> 3;
 }
