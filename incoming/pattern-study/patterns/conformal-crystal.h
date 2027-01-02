@@ -53,21 +53,21 @@ constexpr int32_t DRIFT = 46729, HEAVE = 353793;
 // How long until it tips again, at least and up to so much more, and how far round, 65536 to a turn.
 constexpr int32_t STAY[2] = {5000, 1700}, HOP[2] = {10923, 5461};
 // How fast the rows run along themselves and across, 2^22 to a point in a 1024th of a second, and how far K1 rolls them.
-constexpr int32_t ALONG[2] = {1600, 560}, ROLL[2] = {96, 33};
+constexpr int32_t ALONG[2] = {1600, 560}, ROLL[4] = {96, 33, 64, 240};
 // A tap: how long before the next counts in full, how far round the tray tips, how fast it sets off, how much hotter the wave is, 512 to the whole scale, how fast it runs, 256 to an LED in a 1024th of a second, how far ahead it starts, and how soon another may follow.
-constexpr int32_t CALM = 1434, SHOVE = 5215, FLING = 450000, WARM = 102, FRONT = 58, AHEAD = 3072, AGAIN = 1024;
+constexpr int32_t CALM = 1434, SHOVE = 5215, FLING = 330000, WARM = 102, FRONT = 58, AHEAD = 1536, AGAIN = 1024;
 // From one point to the next where the tray pulls nothing, and from the middle of a point to its edge, 256 to an LED, with K2 down. And how often K2 doubles them by itself and by its square, 65536 to once. And the edge as it opens.
-constexpr int32_t ROOM[3] = {1405, 85197, 49152}, GRAIN[3] = {185, 72090, 121242}, GROWN = 374;
+constexpr int32_t ROOM[3] = {1340, 104858, 29491}, GRAIN[3] = {172, 100000, 93000}, GROWN = 374;
 // How close the points stand is counted in steps, 128 to twice as close, from so few and so many of them. With two heaps each is counted up to so many.
 constexpr int32_t LEAST = -448, MANY = 1280, LAST = 832;
 // Points that pass an LED more often than three times a second run together into a sheet of light: from so much to so much of what the rows go in a second, 256 to all of it, and from so close to so close where they hardly move, 256 to an LED. And how soon they do, and how soon they are points again.
-constexpr int32_t BLUR[2] = {22, 86}, STILL[2] = {640, 1178}, SOON = 100;
+constexpr int32_t BLUR[2] = {22, 86}, STILL[2] = {640, 1178}, SOON = 600000;
 // Where on the panel it is measured how fast they go.
 constexpr int32_t PROBE_X[4] = {3, 22, 41, 60}, PROBE_Y[5] = {6, 35, 64, 92, 121};
 // The holes in the sheet are of full size where the points stand so close and gone where they stand so far apart, and by how much they are hotter than the light around them, 512 to the whole scale.
 constexpr int32_t HOLE[3] = {500, 760, 4033}, DEEP = 113;
 // From a loner to the bottom of the heap.
-constexpr int32_t INK[8][3] = {{70, 40, 210}, {140, 70, 245}, {215, 150, 255}, {255, 238, 245}, {255, 232, 170}, {255, 165, 20}, {222, 128, 10}, {140, 78, 14}}; constexpr int32_t DARK[3] = {4, 4, 10};
+constexpr int32_t INK[8][3] = {{70, 40, 210}, {140, 70, 245}, {215, 150, 255}, {255, 238, 245}, {255, 232, 170}, {255, 165, 20}, {210, 118, 24}, {84, 30, 116}}; constexpr int32_t DARK[3] = {4, 4, 10};
 
 float tiltK = 0.0f, sizeK = 2.0f, splitK = 0.0f, linkK = 0.06f;  // where the Lab opens them
 
@@ -277,7 +277,7 @@ void update(float dt, const InputFrame& input) {
     tr_[i] = a + b, tr_[63 - i] = a - b, ti_[i] = c + d, ti_[63 - i] = c - d;
   }
   run({-ki, kr}, H / 2, 63, -1, true), run({ki, -kr}, H / 2, 64, 1, true);
-  du_ = (int32_t)((uint32_t)along_ + by(k1, ROLL[0])), dq_ = (int32_t)((uint32_t)across_ + by(k1, ROLL[1]));
+  du_ = (int32_t)((uint32_t)along_ + by(k1, ROLL[0]) + by(k4, ROLL[2])), dq_ = (int32_t)((uint32_t)across_ + by(k1, ROLL[1]) + by(k4, ROLL[3]));
   split_ = (two(k3) - 16384) >> 1;  // K3 sends the second heap in a little at first, where it comes upon the loners, and most at the end
   link_ = k4 < 2621 ? k4 * 3 : 7864 + (((k4 - 2621) * 3221) >> 12);  // and K4 does most in its first clicks
   const int32_t crowd = (k1 * CROWD[0] + twice * 2 * CROWD[1] + k3 * CROWD[2]) >> 5;
@@ -298,7 +298,7 @@ void update(float dt, const InputFrame& input) {
     if (split_) for (int32_t i = -LAST; i <= LAST; i++) sum_[i + LAST] = part(i, a) + part(-i, b);
   }
   const int32_t fast = follow(t);
-  brisk_ += ((fast - brisk_) * t) / (t + SOON), fast_ += ((brisk_ - fast_) * t) / (t + SOON), fresh_ = false;  // twice through the same delay, so that it neither starts nor ends at once
+  brisk_ += ((fast - brisk_) * t) / (t + SOON / most(6000, brisk_)), fast_ += ((brisk_ - fast_) * t) / (t + SOON / most(6000, fast_)), fresh_ = false;  // twice through the same delay, so that it neither starts nor ends at once
   const int32_t v = most(fast_, 1706) >> 6;  // slower than that nothing runs together that does not anyway
   if (anew || v != seenv_) seenv_ = v, melt();
 }

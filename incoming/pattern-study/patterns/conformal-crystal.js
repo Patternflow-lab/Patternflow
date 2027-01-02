@@ -45,14 +45,14 @@ const CROWD = [42, 42, 16]; // how much closer they all stand for K1, for its sq
 const CRUISE = 136000, GRIP = 3072, LEVEL = [-9437184, 320], CLIMB = 2000; // how fast the tray turns to where it is to be tipped, 2^32 to a round in a 1024th of a second, and how soon it has that speed, 2^20 to at once. And how high up the tray the ridge comes to stand each time, from so low to 65536 times so much higher, and how fast it goes there, 2^24 to twice as close
 const DRIFT = 46729, HEAVE = 353793; // the tray turns on by itself once in 90 seconds and breathes once in 12, 2^32 to a round in a 1024th of a second
 const STAY = [5000, 1700], HOP = [10923, 5461]; // how long until it tips again, at least and up to so much more, and how far round, 65536 to a turn
-const ALONG = [1600, 560], ROLL = [96, 33]; // how fast the rows run along themselves and across, 2^22 to a point in a 1024th of a second, and how far K1 rolls them
-const CALM = 1434, SHOVE = 5215, FLING = 450000, WARM = 102, FRONT = 58, AHEAD = 3072, AGAIN = 1024; // a tap: how long before the next counts in full, how far round the tray tips, how fast it sets off, how much hotter the wave is, 512 to the whole scale, how fast it runs, 256 to an LED in a 1024th of a second, how far ahead it starts, and how soon another may follow
-const ROOM = [1405, 85197, 49152], GRAIN = [185, 72090, 121242], GROWN = 374; // from one point to the next where the tray pulls nothing, and from the middle of a point to its edge, 256 to an LED, with K2 down. And how often K2 doubles them by itself and by its square, 65536 to once. And the edge as it opens
+const ALONG = [1600, 560], ROLL = [96, 33, 64, 240]; // how fast the rows run along themselves and across, 2^22 to a point in a 1024th of a second, and how far K1 rolls them, and K4
+const CALM = 1434, SHOVE = 5215, FLING = 330000, WARM = 102, FRONT = 58, AHEAD = 1536, AGAIN = 1024; // a tap: how long before the next counts in full, how far round the tray tips, how fast it sets off, how much hotter the wave is, 512 to the whole scale, how fast it runs, 256 to an LED in a 1024th of a second, how far ahead it starts, and how soon another may follow
+const ROOM = [1340, 104858, 29491], GRAIN = [172, 100000, 93000], GROWN = 374; // from one point to the next where the tray pulls nothing, and from the middle of a point to its edge, 256 to an LED, with K2 down. And how often K2 doubles them by itself and by its square, 65536 to once. And the edge as it opens
 const LEAST = -448, MANY = 1280, LAST = 832; // how close the points stand is counted in steps, 128 to twice as close, from so few and so many of them. With two heaps each is counted up to so many
-const BLUR = [22, 86], STILL = [640, 1178], SOON = 100; // points that pass an LED more often than three times a second run together into a sheet of light: from so much to so much of what the rows go in a second, 256 to all of it, and from so close to so close where they hardly move, 256 to an LED. And how soon they do, and how soon they are points again, twice over
+const BLUR = [22, 86], STILL = [640, 1178], SOON = 600000; // points that pass an LED more often than three times a second run together into a sheet of light: from so much to so much of what the rows go in a second, 256 to all of it, and from so close to so close where they hardly move, 256 to an LED. And how soon they do, and how soon they are points again, twice over: in a 6000th of this, or sooner the faster they were
 const PROBE = [[3, 22, 41, 60], [6, 35, 64, 92, 121]]; // where on the panel it is measured how fast they go
 const HOLE = [500, 760, 4033], DEEP = 113; // the holes in the sheet are of full size where the points stand so close and gone where they stand so far apart, and by how much they are hotter than the light around them, 512 to the whole scale
-const INK = [[70, 40, 210], [140, 70, 245], [215, 150, 255], [255, 238, 245], [255, 232, 170], [255, 165, 20], [222, 128, 10], [140, 78, 14]], DARK = [4, 4, 10]; // from a loner to the bottom of the heap
+const INK = [[70, 40, 210], [140, 70, 245], [215, 150, 255], [255, 238, 245], [255, 232, 170], [255, 165, 20], [210, 118, 24], [84, 30, 116]], DARK = [4, 4, 10]; // from a loner to the bottom of the heap
 
 export function setup(params) {
   const s = params.st = {
@@ -168,7 +168,7 @@ export function update(dt, input, params) {
   }
   run([-ki, kr], H / 2, (i, a, b, c, d) => { er[63 - i] = a, ei[63 - i] = b, vr[63 - i] = -d, vi[63 - i] = c; });
   run([ki, -kr], H / 2, (i, a, b, c, d) => { er[64 + i] = a, ei[64 + i] = b, vr[64 + i] = d, vi[64 + i] = -c; });
-  s.du = (s.along + k1 * ROLL[0]) | 0, s.dq = (s.across + k1 * ROLL[1]) | 0;
+  s.du = (s.along + k1 * ROLL[0] + k4 * ROLL[2]) | 0, s.dq = (s.across + k1 * ROLL[1] + k4 * ROLL[3]) | 0;
   s.split = (two(s, k3) - 16384) >> 1; // K3 sends the second heap in a little at first, where it comes upon the loners, and most at the end
   s.link = k4 < 2621 ? k4 * 3 : 7864 + (((k4 - 2621) * 3221) >> 12); // and K4 does most in its first clicks
   const crowd = (k1 * CROWD[0] + twice * 2 * CROWD[1] + k3 * CROWD[2]) >> 5, anew = crowd !== s.seen1 || k2 !== s.seen2 || k4 !== s.seen4;
@@ -184,7 +184,7 @@ export function update(dt, input, params) {
     if (s.split) for (let i = -LAST; i <= LAST; i++) s.sum[i + LAST] = part(s, i, a) + part(s, -i, b);
   }
   const fast = follow(s, t);
-  s.brisk += div((fast - s.brisk) * t, t + SOON), s.fast += div((s.brisk - s.fast) * t, t + SOON), s.fresh = 0; // twice through the same delay, so that it neither starts nor ends at once
+  s.brisk += div((fast - s.brisk) * t, t + div(SOON, max(6000, s.brisk))), s.fast += div((s.brisk - s.fast) * t, t + div(SOON, max(6000, s.fast))), s.fresh = 0; // twice through the same delay, so that it neither starts nor ends at once
   const v = max(s.fast, 1706) >> 6; // slower than that nothing runs together that does not anyway
   if (anew || v !== s.seenv) s.seenv = v, melt(s);
 }
