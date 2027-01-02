@@ -23,11 +23,11 @@
 // ===============================
 // @matrix 64x128
 // @knobs Ripple=-1..1, Shutter=0..4, Steps=0..1, Pin=0.06..1
-// Buttons: K2 tap plucks the string halfway down. From the frame it is pressed it swells toward the emptier side, and the bulge parts in two and runs to both ends. A tap within a second and a half of the last one plucks it less
+// Buttons: K2 tap plucks the string halfway down. From the frame it is pressed it swells toward the emptier side, and the bulge parts in two and runs to both ends. The shutter stands open for a third of a second, so the bulge is lit whole. A tap within a second and a half of the last one plucks it less
 //
 // Knob 1: Ripple. How much the string bends. Down here it is as straight as a bar, and it swings about one point and paints a fan to either side of it. It opens halfway up, with a few slow bends. Up here it winds from edge to edge five times over, and the fans have become tongues that reach in from both sides
 // Knob 2: Shutter. How long the light is kept from the panel, twice in a second. Down here never, and what the string sweeps is one piece. It opens halfway up, where dark gaps cut it into leaves. Up here little gets through, and of every sweep a few bright strokes are left
-// Knob 3: Steps. How far the string is broken into steps. It opens down here, where it is whole. On the way up it parts in eight places, every length of it straightens up and slides away from the next, and up here the leaves are bars and the panel is a wall of them
+// Knob 3: Steps. How far the string is broken into steps. It opens down here, where it is whole. On the way up it parts in eight places, every length of it straightens, slides away from the next and leans the other way, and up here the leaves are slanted bars and the panel is a herringbone of them
 // Knob 4: Pin. How tightly the string is held in three places. It opens down here, where it hangs free. On the way up it is drawn to a pin on the left, one on the right and one on the left again, and up here it can only swing between them, and the sweeps are spindles that come to a point at each
 
 const W = 64, H = 128, MODES = 6, PAST = 256, BINS = 512; // the string is a sum of so many partials. So many moments are kept, 32 to a second, and light is so many steps old, 64 to a second
@@ -110,10 +110,14 @@ function rows(s) { // where along the string each row of the panel looks, what i
     for (let m = 0; m < MODES; m++) s.phi[y * MODES + m] = cosine(m * to) >> 2;
   }
 }
+function shutter(s) { // in every round it takes so long to open, and from then on it is open until there
+  const k2 = s.k[1] >> 4, shut = (k2 * (SHUT[0] + ((k2 * (SHUT[1] + ((k2 * SHUT[2]) >> 12))) >> 12))) >> 12;
+  return [max(1, (shut * 3) >> 3), PER - shut];
+}
 function tick(s) { // the moment that is written down is the next one, and the picture is on its way there
   if (--s.next <= 0) { const at = ENDS[0] + deal(s, ENDS[1]), side = deal(s, 2) ? 1 : -1; pluck(s, at, side * (STRONG[0] + deal(s, STRONG[1]))), s.next = WAIT[0] + deal(s, WAIT[1]); }
   s.head = (s.head + 1) & (PAST - 1), s.calm = min(CALM, s.calm + 1);
-  const i = (s.head + 1) & (PAST - 1), step = !s.held ? 64 : s.held === HELD ? (AJAR[0] - s.beat + PER) % PER : AJAR[1]; // how far the shutter goes round
+  const i = (s.head + 1) & (PAST - 1), [rise, open] = shutter(s), apart = s.beat >= rise && s.beat + HELD * AJAR[1] < open, step = !s.held ? 64 : s.held === HELD && !apart ? (AJAR[0] - s.beat + PER) % PER : AJAR[1]; // how far the shutter goes round. If it is open already it has nowhere to jump
   s.step[i] = step, s.beat = (s.beat + step) % PER;
   if (s.held) s.held--;
   for (let m = 0; m < MODES; m++) {
@@ -171,7 +175,7 @@ function moments(s) { // the ones to look at: the last quarter of a second momen
 // not matter.
 export function draw(display, params) {
   const s = params.st, { ink } = s, col = new Uint32Array(W), light = new Int32Array(PER * 2), list = moments(s);
-  const k2 = s.k[1] >> 4, shut = (k2 * (SHUT[0] + ((k2 * (SHUT[1] + ((k2 * SHUT[2]) >> 12))) >> 12))) >> 12, open = PER - shut, rise = max(1, (shut * 3) >> 3), all = open - (rise >> 1);
+  const [rise, open] = shutter(s), all = open - (rise >> 1);
   for (let q = 0; q < PER; q++) light[q] = q < rise ? div(q * q, rise * 2) : q < open ? q - (rise >> 1) : all, light[q + PER] = light[q] + all; // how much light has come through the shutter until then
   const first = list[0][2] + ((s.step[(s.head + 1) & (PAST - 1)] * s.late) >> 5); // where in its round the shutter is now
   for (let y = 0; y < H; y++) {
@@ -183,7 +187,7 @@ export function draw(display, params) {
       for (let c = from; c < end; c++) {
         const u = abs(px - c * 64 - 32), a = old * 256 + u * per; // 256 to a 2048th of a second
         col[c] = full[a >> 13];
-        if (!shut) continue; // the shutter goes by when the light fell, so the gaps stay where they are. While the string crosses an LED it may open and close. From six seconds on they fill up again, since where the string never was there is no line to cut along
+        if (open === PER) continue; // the shutter goes by when the light fell, so the gaps stay where they are. While the string crosses an LED it may open and close. From six seconds on they fill up again, since where the string never was there is no line to cut along
         const q = (((was - (wide >> 1)) * 256 - u * round) >> 8) % PER;
         col[c] = mix(NIGHT, col[c], min(256, max((a >> 12) - 768, ((light[q + wide] - light[q]) * one) >> 8)));
       }

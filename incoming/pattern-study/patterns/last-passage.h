@@ -13,11 +13,12 @@
 //
 // Cost. Eight seconds of the string are kept as the six numbers it is a sum of,
 // 32 times to a second. A row is followed back through them, six products of
-// whole numbers to a moment, until the string has been everywhere in it, which
-// is after some eighty moments where the knobs open. An LED is written once. Its
-// colour comes from a list of 1024 ages, and how much of it the shutter lets
-// through is the difference of two places in another list. There are no floats in
-// the drawing. 24 KB of statics, no PFMem.
+// whole numbers to a moment, until the string has been everywhere in it. The last
+// quarter of a second is looked at moment by moment, the rest every second or
+// fourth one, and that halved the cost. An LED is written once. Its colour comes
+// from a list of 512 ages, and how much of it the shutter lets through is the
+// difference of two places in another list. There are no floats in the drawing.
+// 27 KB of statics, no PFMem.
 
 #pragma once
 #include <Arduino.h>
@@ -78,7 +79,7 @@ float rippleK = 0.0f, shutterK = 2.0f, stepsK = 0.0f, pinK = 0.06f;  // where th
 static int32_t k_[4], to_[4], left_[4], on_, part_, seen_[3];
 static uint32_t seed_, at_[MODES];
 static int32_t far_[MODES], x_[MODES], go_[MODES], push_[MODES], pull_;
-static int32_t head_, late_, beat_, next_, calm_, held_, shut_;
+static int32_t head_, late_, beat_, next_, calm_, held_, rise_, open_;
 static int32_t two_[257];
 static int16_t step_[PAST], raw_[PAST][MODES], bent_[PAST][MODES];  // the moments, and what K1 makes of them
 static int16_t phi_[H][MODES];  // the partials down the panel
@@ -145,7 +146,8 @@ static void tick() {  // the moment that is written down is the next one, and th
     pluck(at, side * (STRONG[0] + deal(STRONG[1]))), next_ = WAIT[0] + deal(WAIT[1]);
   }
   head_ = (head_ + 1) & (PAST - 1), calm_ = least(CALM, calm_ + 1);
-  const int32_t i = (head_ + 1) & (PAST - 1), step = !held_ ? 64 : held_ == HELD ? (AJAR[0] - beat_ + PER) % PER : AJAR[1];  // how far the shutter goes round
+  const bool apart = beat_ >= rise_ && beat_ + HELD * AJAR[1] < open_;
+  const int32_t i = (head_ + 1) & (PAST - 1), step = !held_ ? 64 : held_ == HELD && !apart ? (AJAR[0] - beat_ + PER) % PER : AJAR[1];  // how far the shutter goes round. If it is open already it has nowhere to jump
   step_[i] = (int16_t)step, beat_ = (beat_ + step) % PER;
   if (held_) held_--;
   for (int32_t m = 0; m < MODES; m++) {
@@ -158,11 +160,11 @@ static void tick() {  // the moment that is written down is the next one, and th
   bend(i);
 }
 static void blades() {  // how much light has come through the shutter until then
-  const int32_t k2 = k_[1] >> 4;
-  shut_ = (k2 * (SHUT[0] + ((k2 * (SHUT[1] + ((k2 * SHUT[2]) >> 12))) >> 12))) >> 12;
-  const int32_t open = PER - shut_, rise = most(1, (shut_ * 3) >> 3), all = open - (rise >> 1);
+  const int32_t k2 = k_[1] >> 4, shut = (k2 * (SHUT[0] + ((k2 * (SHUT[1] + ((k2 * SHUT[2]) >> 12))) >> 12))) >> 12;
+  rise_ = most(1, (shut * 3) >> 3), open_ = PER - shut;  // in every round it takes so long to open, and from then on it is open until there
+  const int32_t all = open_ - (rise_ >> 1);
   for (int32_t q = 0; q < PER; q++) {
-    const int32_t v = q < rise ? q * q / (rise * 2) : q < open ? q - (rise >> 1) : all;
+    const int32_t v = q < rise_ ? q * q / (rise_ * 2) : q < open_ ? q - (rise_ >> 1) : all;
     light_[q] = (uint16_t)v, light_[q + PER] = (uint16_t)(v + all);
   }
 }
@@ -177,7 +179,7 @@ static int32_t here(int32_t y) {  // and where it is
 void setup() {
   seed_ = esp_random();
   for (int32_t i = 0; i < 4; i++) k_[i] = to_[i] = left_[i] = 0;
-  on_ = part_ = pull_ = head_ = late_ = beat_ = held_ = shut_ = 0, seen_[0] = seen_[1] = seen_[2] = -1, next_ = 90, calm_ = CALM;
+  on_ = part_ = pull_ = head_ = late_ = beat_ = held_ = rise_ = open_ = 0, seen_[0] = seen_[1] = seen_[2] = -1, next_ = 90, calm_ = CALM;
   for (int32_t i = 0, e = 16777216; i <= 256; i++) two_[i] = e >> 9, e = (int32_t)(((int64_t)e * 16822703) >> 24);  // 2 to the i 256ths
   for (int32_t i = 0; i < BINS; i++) {  // the colour of light so old
     const int32_t v = least(4095, (two(-i * FADE[1]) * 1250 + two(-i * FADE[0]) * (2846 - EMBER) + two(-i * FADE[2]) * EMBER) >> 14);
@@ -205,9 +207,9 @@ void update(float dt, const InputFrame& input) {
   const bool bent = k_[0] != seen_[0];
   if (bent || k_[2] != seen_[1] || k_[3] != seen_[2]) seen_[0] = k_[0], seen_[1] = k_[2], seen_[2] = k_[3], rows();
   if (input.btnPressed[1]) pluck(32768, (where(bent_[head_], phi_[H >> 1], pin_[H >> 1], free_[H >> 1]) > 0 ? -TAP : TAP) * calm_ / CALM), calm_ = 0, held_ = HELD;
+  blades();
   for (late_ += t; late_ >= 32; late_ -= 32) tick();
   if (bent) for (int32_t i = 0; i < PAST; i++) bend(i);
-  blades();
 }
 
 // The LEDs it went over from one moment to the next, from px to x and back in time. The shutter goes by when the light fell, so the gaps stay where they are. While the string crosses an LED it may open and close. From six seconds on they fill up again, since where the string never was there is no line to cut along.
@@ -216,7 +218,7 @@ static void sweep(int32_t from, int32_t end, int32_t px, int32_t x, int32_t old,
   const Ink* const full = ink_[back];
   int32_t a = old * 256 + u * per;  // 256 to a 2048th of a second
   const int32_t on = back ? -64 * per : 64 * per;
-  if (!shut_) {
+  if (open_ == PER) {
     for (int32_t c = from; c < end; c++, a += on) col_[c] = full[a >> 13];
     return;
   }
