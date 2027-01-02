@@ -2,16 +2,16 @@
 // Title:   Attenuation Length
 // Family:  light-sheet
 // Idea:    A sheet of light lies just under the panel, so thin that only what
-//          cuts through it is lit. Two stacks of bent plates come up through
-//          it. Where a plate is cut it burns white, and from there the light
-//          soaks down into the plate and dies away, so every plate is seen
-//          from its bright edge down into the dark. Above the sheet nothing is
-//          seen at all. The two stacks stand at angles of their own and go
-//          straight through each other, and the nearer one hides the other.
-//          Every plate has an end, and the next one comes up dim from below,
-//          reaches the light and catches. A stack is held back by as much of
-//          it as is being cut, so it creeps while a long edge burns and slips
-//          up quickly through a gap.
+//          cuts through it is lit. Two stacks of walls come up through it, one
+//          across the other, and make a field of deep wells to look down into.
+//          Where a wall is cut it burns white, and from there the light soaks
+//          down its side and dies away in the dark. The walls lean, so one side
+//          of each is seen, orange on one stack and magenta on the other, and
+//          the nearer hides the further. Every wall has an end. Its last bit
+//          cools from white to nothing along its whole length, two wells become
+//          one, and the next wall comes up dim from below, reaches the light
+//          and catches. A stack is held back by as much of it as is being cut,
+//          so it creeps while long edges burn and slips up through a gap.
 //          (Light sheet microscopes look at a thing this way, one thin slice
 //          at a time, and the attenuation length is how far light gets into a
 //          stuff before about a third of it is left. Both from memory)
@@ -22,30 +22,30 @@
 // Round:   832
 // ===============================
 // @matrix 64x128
-// @knobs Bend=-1..1, Whole=0..2, Lean=-1..1, Cross=0.06..1
-// Buttons: K2 tap sends a pulse down every plate. From the frame it is pressed it leaves the burning edges and runs down the plates at one speed, lights what lay in the dark below, and is gone in half a second. A tap soon after another is weaker
+// @knobs Bend=-0.25..1, Whole=0..2, Lean=-1..1, Cross=0.06..1
+// Buttons: K2 tap sends a pulse down every wall. From the frame it is pressed it leaves the burning edges and runs down the walls at one speed, lights what lay in the dark below, and is gone in six tenths of a second. A tap soon after another is weaker
 //
-// Knob 1: Bend. How far the plates are bent. Down here they are flat and every edge is a straight line. It opens halfway up, where an edge is one long bow. Up here the plates are folded back and forth and an edge runs in tight turns
-// Knob 2: Whole. How much of a plate is left. Down here it is cut into needles with more gap than plate, and a slanting rain of them comes up. It opens up here, where the plates are whole
-// Knob 3: Lean. How far the plates lie over. Down here they stand nearly upright and there is little to see but thin burning edges on black. It opens halfway up. Up here they lie almost flat under the light, and a few wide faces fill the panel
-// Knob 4: Cross. How far the second stack is turned against the first. It opens down here, where the two stand the same way and no edge meets another. Up here they stand across each other, and every plate is cut through by others
+// Knob 1: Bend. How far the walls are bent. Down here they are flat and every edge is a straight line. It opens a little above, where the edges bow. Up here the walls are folded back and forth, the wells are pinched shut and pulled long, and no two are alike
+// Knob 2: Whole. How much of a wall is left. Down here each is sawn into thin boards that stand apart, every one at a height of its own, and they lie over each other like something woven. It opens up here, where the walls are whole. On the way up the boards widen and slide along until they close
+// Knob 3: Lean. How far the walls lie over. Down here they stand nearly upright and there is little to see but thin burning edges on black. It opens halfway up. Up here they lie almost flat under the light, and a few wide faces fill the panel
+// Knob 4: Cross. How the second stack stands to the first. It opens down here, where the two are square to each other and the wells have four sides. On the way up the second turns where it stands and squeezes the wells to long slits. Up here the two lie along each other and there are no wells
 
-const W = 64, H = 128, DEEP = 5120, STEPS = DEEP >> 5; // how deep it is looked, 4096 to the way from one plate to the next, which is 58 LEDs, and how many colours there are on the way down
+const W = 64, H = 128, DEEP = 4096, STEPS = DEEP >> 5; // how deep it is looked, 4096 to the way from one plate to the next, which is 58 LEDs, and how many colours there are on the way down
 const { max, min, abs, floor, imul, trunc } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => trunc(a / b);
-const LOW = [-1, 0, -1, 0.06], SPAN = [32768, 32768, 32768, 69719]; // where the four knobs start, and what takes each from there to 65536
+const LOW = [-0.25, 0, -1, 0.06], SPAN = [52429, 32768, 32768, 69719]; // where the four knobs start, and what takes each from there to 65536
 const GLIDE = 136; // the picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves
 const PER = [6800, 8500, 28600], RATE = [1862, 1781, 4096], BACK = [36909876, 38587597, 33554432]; // the three ways a plate goes: up and down its face, along its edge, and through it to the next one. How much of a round goes by in an LED, 1048576 to all of it, in a step down, and how many steps down a round is
-const THICK = 4400, TALL = 56000, MANY = 3, WANE = 6000; // how thick a plate is, how tall and how long, 65536 to the way to the next one. And how many needles it can be cut into, as a power of two
+const THICK = 4400, TALL = 56000, MANY = 3, WANE = 3200, FADE = 2; // how thick a plate is, how tall and how long, 65536 to the way to the next one. And how many needles it can be cut into, as a power of two
 const LEAN = [1900, 6500, 3300, 1100], ACROSS = [16384, 14400, 1565], TURN = [3650, 1300, 600]; // how far the plates lie over with K3 down, what it adds and how far they rock, 65536 to a turn. How far K4 turns the second stack and how far that rocks. How far both turn back and forth, how far a plate's sides slant, and how far those rock
 const SLOW = [60, 15, 18, 22, 28, 36, 31, 41, 47, 53]; // how fast each of the slow swings goes, 4194304 to a round in 1024ths of a second. The last four run along the bends
 const PUSH = 3600000, HELD = [2867, 6]; // how hard a stack is pushed up, and what holds it back: always so much, and so much for every LED that is being cut
 const RUN = 8, PULSE = 800, FULL = 1229; // how far down a pulse gets in 1024ths of a second, how long it is, and how long before a tap counts in full
 const INK = [
-  [[0, 0xfcfff8], [260, 0xc0f4f0], [760, 0x48c8cc], [1600, 0x0c7480], [2700, 0x06343e], [4000, 0x010d12], [5120, 0]],
-  [[0, 0xfffaf0], [260, 0xe8d0ff], [760, 0xac68ec], [1600, 0x5c22a4], [2700, 0x280c4c], [4000, 0x0a0314], [5120, 0]],
-], HOT = [0xd0fcf4, 0xf0dcff], SIDE = [205, 230, 256]; // the light on its way down, one list to a stack, what a pulse is, and how much of it the end, the side and the face of a plate give back
+  [[0, 0xfffaf0], [260, 0xffdcb0], [760, 0xff9840], [1600, 0xb84c08], [2600, 0x521a02], [3500, 0x160500], [4096, 0]],
+  [[0, 0xfffaf4], [260, 0xffc8d8], [760, 0xe84880], [1600, 0x8c1448], [2600, 0x3c0620], [3500, 0x100108], [4096, 0]],
+], HOT = [0xffe8b0, 0xffd0e4], SIDE = [205, 230, 256]; // the light on its way down, one list to a stack, what a pulse is, and how much of it the end, the side and the face of a plate give back
 
 export function setup(params) {
   const s = params.st = {
@@ -121,7 +121,8 @@ const met = { f: 0, side: 2, v: 0 }; // what the last look ran into: which stack
 
 export function draw(display, params) {
   const s = params.st, [k1, k2] = s.k, { m, e, lag, high, bow, ink, cut } = s;
-  const bend = k1 < 32768 ? (k1 * 24000) >> 15 : 24000 + (((k1 - 32768) * 8192) >> 12), gone = 65536 - k2, slit = gone < 2731 ? gone * 5 : 13655 + (((gone - 2731) * 7200) >> 14); // how far the plates are bent, 65536 to the way to the next, and how much of a needle's room is gap
+  const bend = (k1 * 4608) >> 12, gone = 65536 - k2, x0 = max(gone - 2731, 0) >> 2; // how far the walls are bent, 65536 to the way to the next, and how much of them is sawn away
+  const slit = min(gone, 2731) * 5 + ((x0 * 5) >> 2) + ((((x0 * x0) >> 14) * 3) >> 2); // how much of a board's room is gap. The first click opens one, and it opens faster again near the end
   for (let f = 0; f < 2; f++) for (let n = 0; n < STEPS; n++) { // what comes back from every depth, with the pulses on their way down
     let c = s.tone[f * STEPS + n], lit = 0;
     for (let i = 0; i < 8; i++) if (s.age[i] < 8192) lit = max(lit, ((PULSE - abs(n * 32 + 16 - s.age[i])) * s.loud[i]) >> 10);
@@ -140,53 +141,56 @@ export function draw(display, params) {
     const a = (s.swing[6 + f] >>> 6) & 65535, c = (s.swing[8 + f] >>> 6) & 65535, b = f * 76;
     for (let i = 0; i < 76; i++) bow[b + i] = (((bend >> 2) * ((27525 * sine(a + i * 980) + 10486 * sine(i * 1878 + 65536 - c)) >> 14)) >> 14) + (bend >> 2);
   }
-  const id = new Int32Array(196), far = new Int32Array(196), into = new Int32Array(196), much = slit ? 16 : 16 + MANY, half = slit >> 1, deep = DEEP - ((gone * 3) >> 7); // three rows of LEDs, and one more
+  const id = new Int32Array(196), far = new Int32Array(196), into = new Int32Array(196), much = slit ? 16 : 16 + MANY, half = slit >> 1, deep = DEEP - (gone >> 6), shut = (max(32768 - s.k[2], 0) * 1400) >> 15; // three rows of LEDs, and one more
   let row = 0, many0 = 0, many1 = 0;
-  const see = (x, o, by0, by1) => { // what is met straight down from an LED: which plate, which side of it, how far down, and how far in from the plate's back. by looks past a plate's back edge
-    let hit = 8 << 16, end = deep, v0 = 0, left0 = 0;
+  const see = (x, o, but) => { // what is met straight down from an LED: which wall, which side of it, how far down, and how much of it is there, 256 to all. It looks past the wall but, as far as its end
+    let hit = 8 << 16, end = deep, there = 256, left0 = 0;
     for (let f = 0; f < 2 && end; f++) {
       const j = f * 3, q = ((e[f * 2] * (2 * x - 63) + e[f * 2 + 1] * (2 * row - 127)) >> 1) + 1228800, i = f * 76 + (q >> 15); // 75 LEDs in is the middle of the panel
-      const a = ((at0[j + 2] + gx[j + 2] * x + gy[j + 2] * row) >> 4) + bow[i] + (((bow[i + 1] - bow[i]) * ((q >> 7) & 255)) >> 8) - (f ? by1 : by0) - (32768 - (THICK >> 1)), v = a & 65535;
+      const a = ((at0[j + 2] + gx[j + 2] * x + gy[j + 2] * row) >> 4) + bow[i] + (((bow[i + 1] - bow[i]) * ((q >> 7) & 255)) >> 8) - (32768 - (THICK >> 1)), v = a & 65535;
       let t = (max(v - THICK, 0) * inv[j + 2] + 32767) >> 15;
       if (t >= end) continue;
       const u0 = ((at0[j] + gx[j] * x + gy[j] * row) >> 4) - (32768 - (TALL >> 1)), u1 = (at0[j + 1] + gx[j + 1] * x + gy[j + 1] * row) >> 4;
       let plate = a >> 16, side = t ? 2 : 3, out = (v * inv[j + 2]) >> 15;
       do { // one plate after another. A way down that is beside one, or in a gap of it, moves to where the plate begins, if it is still in it there
-        const b = u1 - ((r[j + 1] * t) >> 8) + lag[f * 32 + (plate & 31)], c = (b << MANY) - half, z = c & 65535;
+        const b = u1 - ((r[j + 1] * t) >> 8) + ((lag[f * 32 + (plate & 31)] * (gone >> 2)) >> 15), c = (b << MANY) - half, z = c & 65535;
         const d = (u0 - ((r[j] * t) >> 8) + high[f * 1024 + (plate & 31)] + ((high[f * 1024 + (((c >> 16) * 7 + plate * 11) & 1023)] * (gone >> 2)) >> 14)) & 65535;
-        if (z <= left + 64 && d <= TALL + 16) { hit = ((f * 4 + side) << 16) | ((plate & 31) << 8) | ((c >> much) & 255), end = t, v0 = v, left0 = clip((WANE - d) >> 1, t, DEEP - 1); break; }
         if (z > left + 64) t += (((z - left) * inv[j + 1]) >> (14 + MANY)) + 1, side = 1;
-        else t += (((d - TALL) * inv[j]) >> 14) + 1, side = 0;
+        else if (d > TALL + 16) { // over the next wall of the same plate. Where the gap between the two is too thin to be seen whole, the lower one begins at once
+          const to = t + (((d - TALL) * inv[j]) >> 14) + 1;
+          if (t && to >= out && to - out < shut && to < end) { hit = (f * 4) << 16, left0 = end = to, there = 256; break; }
+          t = to, side = 0;
+        }
+        else if (f * 32 + (plate & 31) === but) t += (((d + 65536 - TALL) * inv[j]) >> 14) + 1, side = 0, but = -1;
+        else { hit = ((f * 4 + side) << 16) | ((plate & 31) << 8) | ((c >> much) & 255), left0 = clip((WANE - d) >> 1, t, DEEP - 1), there = (d >> FADE) + max(t - 2400, 0), end = t; if (side === 3) there = min(there, (v * edge[f]) >> 12); break; }
         if (t >= out) plate--, out += inv[j + 2] * 2, t = out - ((THICK * inv[j + 2]) >> 15) + 1, side = 2;
       } while (t < end);
     }
-    id[o] = hit, far[o] = left0, into[o] = v0;
+    id[o] = hit, far[o] = left0, into[o] = there;
   };
   const fill = (o, n) => { // between two LEDs that meet the same side of the same plate every LED does
     for (let i = 1; i < n; i++) id[o + i] = id[o], far[o + i] = far[o] + (((far[o + n] - far[o]) * i) >> (n >> 1)), into[o + i] = into[o] + (((into[o + n] - into[o]) * i) >> (n >> 1));
   };
   const seen = (o) => ink[(id[o] >> 16) * STEPS + (far[o] >> 5)];
-  const paint = (o) => {
+  const paint = (o, count) => { // the cuts are counted on every other row
     for (let x = 0; x < W; x++, o++) {
       let c = seen(o);
-      if (((id[o] >> 16) & 3) === 3) { // cut. Along its back the edge of a plate ends in the middle of an LED, and there what is behind it shows too
-        const f = (id[o] >> 18) & 1, q = (into[o] * edge[f]) >> 12, by = into[o] + 40;
-        if (f) many1++; else many0++;
-        if (q < 256) see(x, 195, f ? 0 : by, f ? by : 0), c = mix(seen(195), c, q);
-      }
+      const f = (id[o] >> 18) & 1, q = into[o];
+      if (count && ((id[o] >> 16) & 3) === 3) if (f) many1 += 2; else many0 += 2;
+      if (q < 256) see(x, 195, f * 32 + ((id[o] >> 8) & 31)), c = mix(seen(195), c, q); // along the back of a cut, and where a wall is about to end, what is behind it shows too
       display.setPixel(x, row, c >>> 16, (c >> 8) & 255, c & 255);
     }
   };
   for (let y = 0; y <= H; y += 2) {
     const o = y & 2 ? 65 : 0;
     row = y;
-    for (let x = 0; x <= W; x += 4) see(x, o + x, 0, 0);
+    for (let x = 0; x <= W; x += 4) see(x, o + x, -1);
     for (let x = 0; x < W; x += 4) {
       if (id[o + x] === id[o + x + 4]) { fill(o + x, 4); continue; }
-      see(x + 2, o + x + 2, 0, 0);
-      for (let i = x; i < x + 4; i += 2) if (id[o + i] === id[o + i + 2]) fill(o + i, 2); else see(i + 1, o + i + 1, 0, 0);
+      see(x + 2, o + x + 2, -1);
+      for (let i = x; i < x + 4; i += 2) if (id[o + i] === id[o + i + 2]) fill(o + i, 2); else see(i + 1, o + i + 1, -1);
     }
-    if (y < H) paint(o);
+    if (y < H) paint(o, true);
     if (!y) continue;
     row = y - 1;
     for (let x = 0; x < W;) { // the row between two. Where the two differ an edge runs, and it is halfway along
@@ -197,10 +201,10 @@ export function draw(display, params) {
       for (const half = (x + n) >> 1; x < n; x++) {
         const want = x < half ? a : b, o = id[x] === want ? x : 65 + x;
         if (id[o] === want) id[130 + x] = want, far[130 + x] = far[o], into[130 + x] = into[o];
-        else see(x, 130 + x, 0, 0);
+        else see(x, 130 + x, -1);
       }
     }
-    paint(130);
+    paint(130, false);
   }
   cut[0] += (many0 - cut[0]) >> 3, cut[1] += (many1 - cut[1]) >> 3;
 }
