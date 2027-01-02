@@ -212,7 +212,7 @@ template <bool COUNT> static void paint(int32_t y, int32_t o) {
     const int32_t hit = id_[o], f = (hit >> 18) & 1, q = into_[o];
     uint32_t c = seen(o);
     if (COUNT && ((hit >> 16) & 3) == 3) many_[f] += 2;
-    if (q < 256) see<true>(x, 195, f * 32 + ((hit >> 8) & 31)), c = mix(mix(0, seen(195), least(into_[195], 256)), c, q);  // along the back of a cut, and where a wall is about to end, what is behind it shows too
+    if (q < 240) see<true>(x, 195, f * 32 + ((hit >> 8) & 31)), c = mix(mix(0, seen(195), least(into_[195], 256)), c, q);  // along the back of a cut, and where a wall is about to end, what is behind it shows too
     PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
   }
 }
@@ -223,7 +223,7 @@ void draw() {
   const int32_t slit = least(gone, 2731) * 5 + ((x0 * 5) >> 2) + ((((x0 * x0) >> 14) * 3) >> 2);  // how much of a board's room is gap. The first click opens one, and it opens faster again near the end
   const int32_t sawn = least(gone, 8192);  // a wall cools first and is seen through after, both while it is still wide, or crumbs of it would be left. Boards take twice as long over it
   off_ = 2048 + (sawn >> 2), thin_ = 192 - (sawn >> 7), cool_ = 64 - (sawn >> 8), wane_ = WANE + sawn;
-  shut_ = (most(32768 - k_[2], 0) * 1400) >> 15, deep_ = DEEP - (gone >> 6), loose_ = gone >> 2, half_ = slit >> 1, left2_ = 65536 - slit, much_ = slit ? 16 : 16 + MANY;
+  shut_ = (most(32768 - k_[2], 0) * 1400) >> 15, deep_ = DEEP - 256 - (gone >> 6), loose_ = gone >> 2, half_ = slit >> 1, left2_ = 65536 - slit, much_ = slit ? 16 : 16 + MANY;
   bool live = false;
   for (int32_t i = 0; i < PULSES; i++) live |= age_[i] < 8192;
   if (live || stale_) for (int32_t f = 0; f < 2; f++) for (int32_t n = 0; n < STEPS; n++) {  // what comes back from every depth, with the pulses on their way down. It stays as it was while there are none

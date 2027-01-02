@@ -142,7 +142,7 @@ export function draw(display, params) {
     const a = (s.swing[6 + f] >>> 6) & 65535, c = (s.swing[8 + f] >>> 6) & 65535, b = f * 76;
     for (let i = 0; i < 76; i++) bow[b + i] = (((bend >> 2) * ((27525 * sine(a + i * 980) + 10486 * sine(i * 1878 + 65536 - c)) >> 14)) >> 14) + (bend >> 2);
   }
-  const id = new Int32Array(196), far = new Int32Array(196), into = new Int32Array(196), much = slit ? 16 : 16 + MANY, half = slit >> 1, deep = DEEP - (gone >> 6), shut = (max(32768 - s.k[2], 0) * 1400) >> 15; // three rows of LEDs, and one more
+  const id = new Int32Array(196), far = new Int32Array(196), into = new Int32Array(196), much = slit ? 16 : 16 + MANY, half = slit >> 1, deep = DEEP - 256 - (gone >> 6), shut = (max(32768 - s.k[2], 0) * 1400) >> 15; // three rows of LEDs, and one more
   const sawn = min(gone, 8192), off = 2048 + (sawn >> 2), thin = 192 - (sawn >> 7), cool = 64 - (sawn >> 8), wane = WANE + sawn; // a wall cools first and is seen through after, both while it is still wide, or crumbs of it would be left. Boards take twice as long over it
   let row = 0, many0 = 0, many1 = 0;
   const see = (x, o, but) => { // what is met straight down from an LED: which wall, which side of it, how far down, and how much of it is there, 256 to all. It looks past the wall but, as far as its end. Where both stacks are cut in the same place the one that has cooled less is seen
@@ -186,7 +186,7 @@ export function draw(display, params) {
       let c = seen(o);
       const f = (id[o] >> 18) & 1, q = into[o];
       if (count && ((id[o] >> 16) & 3) === 3) if (f) many1 += 2; else many0 += 2;
-      if (q < 256) see(x, 195, f * 32 + ((id[o] >> 8) & 31)), c = mix(mix(0, seen(195), min(into[195], 256)), c, q); // along the back of a cut, and where a wall is about to end, what is behind it shows too
+      if (q < 240) see(x, 195, f * 32 + ((id[o] >> 8) & 31)), c = mix(mix(0, seen(195), min(into[195], 256)), c, q); // along the back of a cut, and where a wall is about to end, what is behind it shows too
       display.setPixel(x, row, c >>> 16, (c >> 8) & 255, c & 255);
     }
   };
