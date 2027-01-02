@@ -44,8 +44,8 @@ const MORE = 260; // how far past its neighbour half a stick goes
 const ENDS = 768; // as many as can grow at once
 const INK = [[0, 0], [36, 0x080024], [87, 0x480054], [138, 0xc4004e], [189, 0xff3668], [230, 0xffc4c4], [255, 0xfffcf6]];
 const GATHER = 216; // of 256, how near to white heat a stick gets when all of it is in one point, however old it is
-const SOFT = 450; // how steeply the light falls off along a stick that is not all lit. This much takes a little over two LEDs
-const COMB = [17500, 5000, 15500]; // where K3 has drawn in all of the lace, where the combed sticks start, and how fast the light runs out along them
+const SOFT = 500; // how steeply the light falls off along a stick that is not all lit. This much takes two LEDs
+const COMB = [14000, 4000, 15000]; // where K3 has drawn in all of the lace, where the combed sticks start, and how fast the light runs out along them
 const DARK = 44; // of 256, what cannot be told from black yet. What a knob brings up starts from there, or its first clicks would show nothing
 
 export function setup(params) {
@@ -218,7 +218,10 @@ export function draw(display, params) {
       const bare = clip(c0 + ((q * warm) >> 8), 0, 255), own = bare + ((((255 - bare) * gather) >> 8) * min(bare * 4, 255) >> 8);
       const hot = heat ? clip(heat + ((d * tilt) >> 8), 0, 256) : 0;
       let h = (((own + ((max(SHINE - own, 0) * hot) >> 8)) * dim >> 8) * part) >> 6;
-      if (out > 0) h = (h * (256 - (((256 - clip(near - ((out * less) >> 8), dark, 256)) * min(out, edge)) >> wane))) >> 8;
+      if (out > 0) {
+        const dull = clip(near - ((out * less) >> 8), dark, 256), seen = dull + ((dull * (256 - dull)) >> 9); // quick to leave the black and slow to get white
+        h = (h * (256 - (((256 - seen) * min(out, edge)) >> wane))) >> 8;
+      }
       if (n >= 0 && n <= most) put(o + n * over, h, 64 - b);
       if (b && n >= -1 && n < most) put(o + (n + 1) * over, h, b);
     }

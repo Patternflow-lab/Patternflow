@@ -55,10 +55,10 @@ constexpr int32_t SPOTS[2][2] = {{-1100, 1700}, {900, -2300}}, WAY = 7186;
 constexpr int32_t MORE = 260;
 // Of 256, how near to white heat a stick gets when all of it is in one point, however old it is.
 constexpr int32_t GATHER = 216;
-// How steeply the light falls off along a stick that is not all lit. This much takes a little over two LEDs.
-constexpr int32_t SOFT = 450;
+// How steeply the light falls off along a stick that is not all lit. This much takes two LEDs.
+constexpr int32_t SOFT = 500;
 // Where K3 has drawn in all of the lace, where the combed sticks start, and how fast the light runs out along them.
-constexpr int32_t COMB[3] = {17500, 5000, 15500};
+constexpr int32_t COMB[3] = {14000, 4000, 15000};
 // Of 256, what cannot be told from black yet. What a knob brings up starts from there, or its first clicks would show nothing.
 constexpr int32_t DARK = 44;
 // As many as can grow at once.
@@ -248,7 +248,10 @@ static inline void stroke(int32_t ax, int32_t ay, int32_t bx, int32_t by, int32_
     if (heat) own += (most(SHINE - own, 0) * clip(heat + ((d * tilt) >> 8), 0, 256)) >> 8;
     int32_t h = (own * dim) >> 8;
     if (q > far) h = (h * (64 + far - q)) >> 6;
-    if (fades && out > 0) h = (h * (256 - (((256 - clip(now_.near - ((out * less) >> 8), now_.dark, 256)) * least(out, rim)) >> wane))) >> 8;
+    if (fades && out > 0) {
+      const int32_t dull = clip(now_.near - ((out * less) >> 8), now_.dark, 256), seen = dull + ((dull * (256 - dull)) >> 9);  // quick to leave the black and slow to get white
+      h = (h * (256 - (((256 - seen) * least(out, rim)) >> wane))) >> 8;
+    }
     uint8_t* at = row + n * over;
     put(at, h, 64 - b);
     if (b) put(at + over, h, b);
