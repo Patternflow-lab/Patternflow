@@ -9,7 +9,7 @@
 // Round:   831
 // ===============================
 // @matrix 64x128
-// @knobs Speed=-1..1, Cover=0..4, Clear=-1..1, Steady=0.06..1
+// @knobs Speed=-1..1, Cover=0..4, Clear=-1..1, Ratchet=0.06..1
 // Buttons: K3 tap spins every shell on
 //
 // Knob 1: Speed.
@@ -24,9 +24,10 @@ const div = (a, b) => trunc(a / b);
 const LOW = [-1, 0, -1, 0.06], SPAN = [32768, 16384, 32768, 69719]; // where the four knobs start, and what takes each from there to 65536
 const GLIDE = 136; // the picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second
 const START = [-48, 56, 176, 304, 424], PLATES = [15, 11, 17, 23, 31]; // how far out each shell is, 4 to an LED, and how many plates are on it all the way round
-const DRIFT = [600, -480, 390, -290, 230], ROCK = [17800000, 23900000, 15600000, 20100000, 18300000], FAR = [3932, 3031, 4000, 2600, 2200]; // how far a shell turns in a tick, 65536 to a plate and a gap. How fast it swings, 2^32 to a round in a tick, and how far, 8192 to a plate and a gap
-const SLOW = [4700, 30000], SWUNG = [3600, -3500]; // how many moments light needs for a quarter of an LED, 65536 to one, with K1 up, and what K1 adds on the way down. And how much of the swing there is with K4 down, 4096 to all of it, and what K4 adds
-const LAMP = [96, 0, -544, 0], SPREAD = [5300, 6900, 2400]; // and how far K3 spreads the shells, in doublings, 4096 to one, halfway up and what the knob and its square add // where the lamp is with K3 down, 16 to an LED, across and what K3 adds, and down
+const DRIFT = [600, -480, 390, -290, 230], ROCK = [17800000, 23900000, 15600000, 20100000, 18300000], FAR = [2496, 1924, 2539, 1650, 1396]; // how far a shell turns in a tick, 65536 to a plate and a gap. How fast it swings, 2^32 to a round in a tick, and how far, 8192 to a plate and a gap
+const REST = [28358, 18603, 1385, 17294, 16689], CATCH = 12; // with K4 up a shell stands still every half of a plate and a gap. Where the standing places are, and how many times faster than its turning it goes from one to the next
+const SLOW = [4700, 30000]; // how many moments light needs for a quarter of an LED, 65536 to one, with K1 up, and what K1 adds on the way down
+const LX = 96, LY = -544, SPREAD = [5300, 6900, 2400]; // where the lamp is, 16 to an LED, across and down. And how far K3 spreads the shells, in doublings, 4096 to one, halfway up and what the knob and its square add
 const KICK = 8192, CALM = 40; // how far a tap turns a shell in the first tick, and how many ticks before a tap counts in full
 const HOLD = [150, 130]; // how long until the lamp flares again, at least and up to so much more
 const LITE = [0xfffff0, 0xf4ff9c, 0xbcf04c, 0x48dc78, 0x20c8a0], DIM = [0x140030, 0x0c0020, 0x060014, 0x000010, 0x000010]; // the light and what a plate makes of it, near the lamp and far
@@ -45,8 +46,7 @@ export function setup(params) {
   for (let i = 0; i < PAST; i++) tick(s);
 }
 function arc(i) { // the angle whose tangent is i 1024ths, 65536 to a turn
-  let x = i * 64, y = 65536, a = 0; // turned back by smaller and smaller halvings
-  x = i * 1024, y = 1048576;
+  let x = i * 1024, y = 1048576, a = 0; // turned back by smaller and smaller halvings
   const STEP = [8192, 4836, 2555, 1297, 651, 326, 163, 81, 41, 20, 10, 5, 3, 1];
   for (let n = 0; n < STEP.length; n++) {
     const up = x > 0 ? 1 : -1, nx = x - up * (y >> n), ny = y + up * (x >> n);
@@ -125,10 +125,9 @@ function polar(s, dx, dy) { // how far and which way, 65536 to a turn from strai
 
 export function draw(display, params) {
   const s = params.st, [k1, k2, k3, k4] = s.k, back = 65536 - k1, off = (back >> 4) * (3200 + ((back >> 4) * 896 >> 12)) >> 12;
-  const slow = SLOW[0] + ((SLOW[1] * off) >> 12), rock = SWUNG[0] + ((SWUNG[1] * (k4 >> 4)) >> 12);
+  const slow = SLOW[0] + ((SLOW[1] * off) >> 12), held = k4 >> 4;
   const wide = (k3 >> 3) - 4096, away = two(SPREAD[0] + ((SPREAD[1] * wide) >> 12) + ((SPREAD[2] * ((wide * wide) >> 12)) >> 12)), start = START.map((v) => (v * away) >> 12);
-  const lx = LAMP[0] + ((LAMP[1] * (k3 >> 4)) >> 12), ly = LAMP[2] + ((LAMP[3] * (k3 >> 4)) >> 12);
-  const out = (root(ly * ly + 16384) - ly) >> 1, far = max(64, polar(s, max(lx, W * 16 - lx), H * 16 - ly)[0] - out); // how far off the panel the lamp is, and from there to the corner farthest away
+  const out = 551, far = polar(s, W * 16 - LX, H * 16 - LY)[0] - out; // how far off the panel the lamp is, and from there to the corner farthest away
   const now = (s.head + PAST - 1) * 65536 + s.late * 2048;
   for (let q = 0; q < BINS; q += 4) { // the colours, step by step away from the lamp. Out there is the light that left it some time ago
     const at = now - q * slow, i = at >> 16, f = (at >> 8) & 255, a = i & (PAST - 1), c = (i + 1) & (PAST - 1);
@@ -140,7 +139,9 @@ export function draw(display, params) {
     let was = 0;
     for (let q = first; q < BINS; q++) {
       const at = now - max(0, q - start[b]) * slow, i = at >> 16, f = (at >> 8) & 255, a = g + (i & (PAST - 1)), c = g + ((i + 1) & (PAST - 1));
-      const by = s.gone[a] + ((((s.gone[c] - s.gone[a]) << 16 >> 16) * f) >> 8) + (((s.swung[a] + (((s.swung[c] - s.swung[a]) * f) >> 8)) * rock) >> 9);
+      let by = s.gone[a] + ((((s.gone[c] - s.gone[a]) << 16 >> 16) * f) >> 8) + ((s.swung[a] + (((s.swung[c] - s.swung[a]) * f) >> 8)) << 3);
+      const part = (by + REST[b]) & 32767;
+      by = (by + (((clip((part - 16384) * CATCH + 16384, 0, 32768) - part) * held) >> 12)) & 65535;
       const along = abs(((by - was) << 16) >> 16) * 4, round = div(41722 * PLATES[b], max(4, q + (out >> 2)));
       const steep = q === first ? round : max(round, along) + ((min(round, along) * 3) >> 3);
       s.edge[e + q] = by, s.fine[e + q] = min(65535, div(131072, steep)), was = by;
@@ -148,7 +149,7 @@ export function draw(display, params) {
   }
   const open = PLATES.map((n) => n * 262 + (((65536 - n * 524) * (k2 >> 4)) >> 12)); // how much of a plate and a gap the plate is. A thread of it is always left
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const [r, a] = polar(s, x * 16 + 8 - lx, y * 16 + 8 - ly), q = clip((r - out) >> 2, 0, BINS - 1);
+    const [r, a] = polar(s, x * 16 + 8 - LX, y * 16 + 8 - LY), q = clip((r - out) >> 2, 0, BINS - 1);
     let v = 256; // all of it one way, and -256 is all of it the other
     for (let b = 0; b < SHELLS && q > start[b] - 2; b++) {
       const u = (a * PLATES[b] - s.edge[b * BINS + q]) & 65535, o = open[b], fine = s.fine[b * BINS + q];
