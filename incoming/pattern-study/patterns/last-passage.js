@@ -27,8 +27,8 @@
 //
 // Knob 1: Ripple. How much the string bends. Down here it is as straight as a bar, and it swings about one point and paints a fan to either side of it. It opens halfway up, with a few slow bends. Up here it winds from edge to edge five times over, and the fans have become tongues that reach in from both sides
 // Knob 2: Shutter. How long the light is kept from the panel, twice in a second. Down here never, and what the string sweeps is one piece. It opens halfway up, where dark gaps cut it into leaves. Up here little gets through, and of every sweep a few bright strokes are left
-// Knob 3: Steps. How far the string is broken into steps. It opens down here, where it is whole. On the way up it parts in eight places, every length of it straightens, slides away from the next and leans the other way, and up here the leaves are slanted bars and the panel is a herringbone of them
-// Knob 4: Pin. How tightly the string is held in three places. It opens down here, where it hangs free. On the way up it is drawn to a pin on the left, one on the right and one on the left again, and up here it can only swing between them, and the sweeps are spindles that come to a point at each
+// Knob 3: Steps. How far the string is broken into steps. It opens down here, where it is whole. On the way up it parts in eight places, every length of it straightens, slides away from the next and leans the other way, a little farther with every click, and up here they all but lie down and the panel is a stack of zigzags
+// Knob 4: Pin. How tightly the string is held in three places. It opens down here, where it hangs free. On the way up it is drawn to a pin at the right edge, and then to one above and one below it at the left edge, and up here it can only swing between them, and the sweeps are spindles that come to a point at each
 
 const W = 64, H = 128, MODES = 6, PAST = 256, BINS = 512; // the string is a sum of so many partials. So many moments are kept, 32 to a second, and light is so many steps old, 64 to a second
 const { max, min, abs, floor, imul, trunc } = Math;
@@ -46,9 +46,9 @@ const PER = 896, SHUT = [360, -320, 560]; // the shutter opens anew every so oft
 const HELD = 12, AJAR = [240, 4]; // a tap throws it open and keeps it there for so many ticks, so that what the string sweeps then is lit whole: to where in its round, and how fast it goes on meanwhile
 const FADE = [216, 13108, 400], EMBER = 520; // how fast the light goes, and the pale edge, and the embers, 65536 to a halving. And how much there is of those
 const REST = [3, 13]; // K1 also gives it a bend to sway about, so many half waves of it from top to bottom, and so many LEDs to either side
-const CUTS = [0, 12, 30, 41, 62, 73, 92, 106, 128], SLIDE = [7, -9, 10, -7, 9, -10, 8, -7]; // where K3 breaks the string, and how many LEDs each length of it slides to the right
-const LEAN = [44, -44, 44, -44, 44, -44, 44, -44]; // and how far it leans, 64 to an LED in every row
-const PIN = [[-24, 22], [24, 65], [-22, 108]], HOLD = 22; // where K4 holds it in the end, in LEDs to the right of the middle and down from the top, and how far up and down from there that is felt
+const CUTS = [0, 12, 30, 41, 62, 73, 92, 106, 128], SLIDE = [10, -13, 14, -10, 13, -14, 11, -10]; // where K3 breaks the string, and how many LEDs each length of it slides to the right
+const LEAN = [128, -128, 128, -128, 128, -128, 128, -128]; // and how far it leans, 64 to an LED in every row
+const PIN = [[-30, 22], [30, 65], [-28, 108]], HOLD = 22; // where K4 holds it in the end, in LEDs to the right of the middle and down from the top, and how far up and down from there that is felt
 const NIGHT = 0x080a24;
 const INK = [[NIGHT, 0x083664, 0x0e96a0, 0x82e6be, 0xf5ffe1], [NIGHT, 0x5c0c48, 0xe02c46, 0xff9654, 0xfff0cd]]; // where it went to the left, and where it went to the right
 
@@ -97,16 +97,15 @@ function bend(s, i) { // what K1 makes of one moment of the string
   for (let m = 0; m < MODES; m++) s.bent[i * MODES + m] = (s.raw[i * MODES + m] * (BENT[m][0] + ((BENT[m][1] * k1 + BENT[m][2] * sq) >> 12))) >> 12;
 }
 function rows(s) { // where along the string each row of the panel looks, what it sways about there, and how freely, 4096 to all of it. The knobs work on all of the past at once, so nothing has to wait for the string
-  const quick = (k) => (k * (8192 - k)) >> 12, k1 = quick(s.k[0] >> 4), k3 = s.k[2] >> 4, k4 = s.k[3] >> 4, flat = quick(k3), firm = quick(quick(k4)); // most in the first clicks
+  const quick = (k) => (k * (8192 - k)) >> 12, k1 = quick(s.k[0] >> 4), k3 = s.k[2] >> 4, k4 = s.k[3] >> 4, flat = quick(k3), firm = [k4, quick(quick(k4)), k4].map((k) => (k * 31) >> 5), far = (k) => (k * (1434 + ((k * 2662) >> 12))) >> 12, drawn = [far(k4), k4, far(k4)]; // it straightens in the first clicks. The pin in the middle takes hold first, and the other two go on to the end
   for (let y = 0, c = 0; y < H; y++) {
     if (y >= CUTS[c + 1]) c++;
     const at = y * 256 + 128, mid = (CUTS[c] + CUTS[c + 1]) * 128, to = at + (((mid - at) * flat) >> 12);
     let held = 0, by = 0;
-    for (const [x, d] of PIN) { const h = 4096 - div(abs(to - d * 256) * 16, HOLD); if (h > held) held = h, by = x; }
-    held = (held * firm) >> 12;
+    PIN.forEach(([x, d], i) => { const h = 4096 - div(abs(to - d * 256) * 16, HOLD); if (h > 0) held = (h * firm[i]) >> 12, by = x * drawn[i]; });
     const rest = (((cosine(REST[0] * to) * REST[1]) >> 8) * k1) >> 12;
     s.free[y] = 4096 - held;
-    s.pin[y] = ((((by * k4) >> 6) * held + rest * s.free[y]) >> 12) + (((SLIDE[c] * 64 + (((at - mid) * LEAN[c]) >> 8)) * k3) >> 12);
+    s.pin[y] = (((by >> 6) * held + rest * s.free[y]) >> 12) + (((SLIDE[c] * 64 + (((at - mid) * LEAN[c]) >> 8)) * k3) >> 12);
     for (let m = 0; m < MODES; m++) s.phi[y * MODES + m] = cosine(m * to) >> 2;
   }
 }
@@ -177,11 +176,11 @@ export function draw(display, params) {
   const s = params.st, { ink } = s, col = new Uint32Array(W), light = new Int32Array(PER * 2), list = moments(s);
   const [rise, open] = shutter(s), all = open - (rise >> 1);
   for (let q = 0; q < PER; q++) light[q] = q < rise ? div(q * q, rise * 2) : q < open ? q - (rise >> 1) : all, light[q + PER] = light[q] + all; // how much light has come through the shutter until then
-  const first = list[0][2] + ((s.step[(s.head + 1) & (PAST - 1)] * s.late) >> 5); // where in its round the shutter is now
+  const first = list[0][2] + ((s.step[(s.head + 1) & (PAST - 1)] * s.late) >> 5), q = (first - 8) % PER, edge = mix(NIGHT, ink[0][0], min(256, (light[q + 16] - light[q]) * 16)); // where in its round the shutter is now, and what it leaves of the string itself
   for (let y = 0; y < H; y++) {
     const now = W * 32 + here(s, y), own = now >> 6, part = now & 63;
     let lo = now, hi = now, px = now, old = 0, was = first; // it has covered all from lo to hi
-    if (own >= 0 && own < W) col[own] = ink[0][0];
+    if (own >= 0 && own < W) col[own] = edge;
     const sweep = (from, end, x, age, then) => { // the LEDs it went over from one moment to the next, from px to x and back in time
       const way = abs(px - x), per = div((age - old) * 256, way), round = div((was - then) * 256, way), wide = clip(round >> 2, 16, PER), one = div(65536, wide), full = ink[x < px ? 1 : 0];
       for (let c = from; c < end; c++) {
