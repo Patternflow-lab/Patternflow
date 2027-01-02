@@ -1,7 +1,18 @@
 // ===== Patternflow pattern =====
 // Title:   Gap Mode
 // Family:  gap-mode
-// Idea:    TODO-IDEA
+// Idea:    Nothing that floats here gives any light. They are black slabs on
+//          black, and all there is to see is the space between two of them.
+//          Where two faces look at each other light stands in the gap. As they
+//          come closer it burns white, and as they drift apart it goes dim and
+//          then it is dark. Its colour is the way the faces look, amber one way
+//          and blue across it, and that way slowly turns. The slabs draw each
+//          other in, turn until their long sides stand side by side and push
+//          off when they are too close. Each one slowly swells. Pressed too
+//          hard it gives way, and its neighbours slide into the room it left.
+//          (Light can be squeezed into the gap between two pieces of metal,
+//          brighter the narrower the gap, and that is called a gap mode. From
+//          memory)
 // Author:  patternflow-lab
 // Date:    2027-01-02
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -10,12 +21,12 @@
 // ===============================
 // @matrix 64x128
 // @knobs Press=-1..1, Slab=0..3, Clear=0..1, Crowd=0.06..1
-// Buttons: K4 tap TODO
+// Buttons: K4 tap sends a ring out from the gap nearest the middle. It sets off in the frame it is pressed and runs over the panel at one speed in a second. Every gap it passes burns three times as bright for a moment, and the slabs it passes are shoved outward. A tap soon after another is weaker
 //
-// Knob 1: Press. TODO
-// Knob 2: Slab. TODO
-// Knob 3: Clear. TODO
-// Knob 4: Crowd. TODO
+// Knob 1: Press. How much room the slabs take. Down here they are small and far apart, and the light between them is wide and soft. It opens halfway. Up here they are pressed together and all that is left is thin bright slits
+// Knob 2: Slab. What they are. Down here they are round and only touch at a point, so the light is small crescents. Then they are blocks with corners. It opens at two thirds, where they are planks. Up here they are long thin bars that lie side by side in sheaves
+// Knob 3: Clear. Which side the light is on. It opens down here, where the slabs are black and the gaps are lit. On the way up the light comes through the slabs and only a dark line is left around each. Up here the gaps are black and the slabs glow from their faces inward
+// Knob 4: Crowd. How many there are. It opens down here with a few big ones. On the way up those shrink and small ones come in between, one after another, until there are twice as many and the gaps are short strokes all over
 
 const W = 64, H = 128, BIG = 10, SMALL = 10, N = BIG + SMALL; // how many bodies there are, and how many of them only come with K4
 const TX = 72 * 65536, TY = 136 * 65536; // the room they are in, 65536 to an LED. What leaves it on one side comes in on the other, outside the panel
@@ -29,7 +40,7 @@ const RUN = 24, LAST = 1100, FULL = 1000, SHOVE = 200000, UP = 200; // how fast 
 const FAST = 280000; // the fastest a body goes, 17 LEDs a second, and its ends hardly turn faster
 const GLIDE = 136; // the picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves
 const FAR = 3584; // from how far off they still draw each other in, 256 to an LED
-const REACH = [256, 136, 72, 80]; // how many sixteenths of an LED the light of a face reaches, and what K1 adds to it when it is down, and how much of it is left every sixteenth of an LED, 16384 to all
+const REACH = [256, 136, 72, 80]; // how many sixteenths of an LED the light of a face reaches, what K1 adds to it when it is down and takes from it when it is up, and what K4 takes from it
 const INK = [
   [[0, 0], [205, 0x240e00], [410, 0x783200], [614, 0xf07806], [819, 0xffcd5a], [1024, 0xfffae1]],
   [[0, 0], [205, 0x000a28], [410, 0x002878], [614, 0x0a78e6], [819, 0x6ed2ff], [1024, 0xf0fcff]],

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Gap Mode
 // Author:  patternflow-lab
-// Lineage: TODO-LINEAGE
+// Lineage: original, pattern round 831, sheet 833. Black slabs float and press
+//          on each other, and only the gaps between two faces are lit, the
+//          brighter the narrower. From memory
 // Twin:    incoming/pattern-study/patterns/gap-mode.js (the JavaScript is the source of truth)
 // 
 // The device's copy of Gap Mode, in the form Pattern Lab's C++ export
@@ -9,7 +11,15 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 // 
-// TODO-COST
+// Cost. The light is smooth, so it is found at every fourth LED of every
+// fourth row and drawn straight on in between. Each slab is asked only as far
+// as its light gets along the row, and all of it is sums of whole numbers, with
+// a root and one over it from two tables. The slabs themselves are cut sharp at
+// every LED. Along a row it is worked out where the inside of one begins and
+// ends, so that only the LEDs on its edge are looked at. What moves them is
+// one step to a frame, and two slabs touch at three or five places along the
+// sides that look at each other. No floats in the drawing. 22.2 KB of statics,
+// no PFMem.
 
 #pragma once
 #include <Arduino.h>
@@ -45,7 +55,7 @@ constexpr int32_t FAST = 280000;
 constexpr int32_t GLIDE = 136;
 // From how far off they still draw each other in, 256 to an LED.
 constexpr int32_t FAR_ = 3584;
-// How many sixteenths of an LED the light of a face reaches, and what K1 adds to it when it is down. And how much of it is left every sixteenth of an LED, 16384 to all.
+// How many sixteenths of an LED the light of a face reaches, what K1 adds to it when it is down and takes from it when it is up, and what K4 takes from it.
 constexpr int32_t REACH[4] = {256, 136, 72, 80};
 // The two lamps, from dark to as bright as they get, 1024 to all.
 struct Stop { int32_t at; uint32_t c; };
@@ -377,6 +387,7 @@ void draw() {
       for (int32_t r = r0; r <= r1; r++) {
         const int32_t y = y4 + r, cu = s.cu + s.su * y, cv = s.cv + s.sv * y, py = y * 256 - s.y;
         const int32_t i0 = most(0, (most(cu - s.gu, cv - s.gv) + 65535) >> 16), i1 = least(W - 1, least(cu + s.gu, cv + s.gv) >> 16);
+        if (i0 > i1) continue;
         int32_t j0 = most(i0, (most(cu - s.iu, cv - s.iv) + 65535) >> 16), j1 = least(i1, least(cu + s.iu, cv + s.iv) >> 16);
         if (j0 > j1) j0 = i1 + 1, j1 = i1;
         whole_[r][j0] += 256, whole_[r][j1 + 1] -= 256;  // it adds up along the row
