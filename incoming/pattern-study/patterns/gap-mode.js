@@ -161,18 +161,19 @@ function look(b, px, py, R = b.R, side = 0, whole = 0, in_ = R) { // from a plac
   const u = (px * b.c + py * b.n) >> 14, v = (py * b.c - px * b.n) >> 14, near = v * side;
   if (near < 0) R = in_;
   const qx = abs(u) - b.A + R; let qy = abs(v) - b.B + R;
-  if (near < 0 && whole > 0 && qy <= R) whole = (whole * min(256, div((b.B - abs(v)) * 256, (((256 - whole) * b.B) >> 8) + 1))) >> 8, qy += (near * whole) >> 7; // and as far as the cut is open it has one close to it
+  if (near < 0 && whole > 0 && qy <= R) whole = (whole * min(256, div((b.B - abs(v)) * 256, (((256 - whole) * b.B) >> 7) + 1))) >> 8, qy += (near * whole) >> 7; // and as far as the cut is open it has one close to it
   let gx = 0, gy = 0;
   met.e = 0, met.v = v;
   if (qx > 0 && qy > 0) round(qx, qy), met.d = edge.r - R, gx = edge.x, gy = edge.y;
-  else if (qx > 0) met.d = qx - R, gx = 16384;
-  else if (qy > 0) met.d = qy - R, gy = 16384;
-  else { // inside, the way the nearest face looks, and it turns over from one to the next along the ridges
-    const deep = max(qx, qy), r = clip(-deep * 2, 1, RIDGE), to = 8192 + div(clip(qx - qy, -r, r) * 8192, r), ru = clip(b.A - R, 1, RIDGE), off = v + ((side * whole * b.B) >> 8), rv = clip(b.B + ((whole * b.B) >> 8) - R, 1, RIDGE); // a ridge is as narrow as it is near the face, so nothing jumps where a place goes in
-    met.d = deep - R, gx = root(to * 16384), gy = root((16384 - to) * 16384);
-    if (abs(u) < ru) gx = div(gx * abs(u), ru);
-    if (abs(off) < rv) gy = div(gy * abs(off), rv);
-    if ((off < 0) !== (v < 0)) gy = -gy;
+  else if (qx > qy) met.d = qx - R, gx = 16384;
+  else met.d = qy - R, gy = 16384;
+  if (met.d < 0) { // inside, the way the nearest face looks turns over from one to the next along the ridges, and the deeper in the wider they are
+    const r = clip((R - max(qx, qy)) * 2, 1, RIDGE), to = 8192 + div(clip(qx - qy, -r, r) * 8192, r), ru = clip(b.A - R, 1, RIDGE), off = v + ((side * whole * b.B) >> 8), rv = clip((b.B + ((whole * b.B) >> 8)) >> 1, 1, RIDGE), t = min(256, div(-met.d * 256, max(1, R)));
+    let hx = root(to * 16384), hy = root((16384 - to) * 16384);
+    if (abs(u) < ru) hx = div(hx * abs(u), ru);
+    if (abs(off) < rv) hy = div(hy * abs(off), rv);
+    if ((off < 0) !== (v < 0)) hy = -hy;
+    gx += ((hx - gx) * t) >> 8, gy += ((hy - gy) * t) >> 8;
     met.e = max(0, 16384 - ((gx * gx + gy * gy) >> 14));
   }
   if (u < 0) gx = -gx;
@@ -260,7 +261,7 @@ export function update(dt, input, params) {
 
 export function draw(display, params) { // K3 lights the slabs from their middle line out to their faces, and the gaps go dark with it
   const s = params.st, k3 = s.k[2], { glow, bright, half, tone } = s;
-  const out = (65536 - k3) >> 8, inn = min(250, root(k3 * 8)), still = ((65536 - k3) * 5) >> 3, lamp = s.stir[2] >>> 16, lx = sine(lamp + 16384), ly = sine(lamp);
+  const out = (65536 - k3) >> 8, inn = min(250, root(k3 * 12)), still = ((65536 - k3) * 5) >> 3, lamp = s.stir[2] >>> 16, lx = sine(lamp + 16384), ly = sine(lamp);
   for (const o of s.waves) o.now = div(o.loud * min(UP, o.age) * (480 - (s.k[3] >> 8)), UP << 8); // a tap comes up in a few frames and burns three times brighter where it passes. With K4 up there is more for it to light and it burns less
   const list = []; // what is near enough to be seen, and where its middle is from the panel's corner
   for (let k = 0; k < N * 2; k += 3 - s.two) {
@@ -274,7 +275,7 @@ export function draw(display, params) { // K3 lights the slabs from their middle
   const row = (y, la, lb) => { // the light along every fourth LED of a row. A face alone gives none, only two that look at each other do
     E.fill(0), D.fill(0), S.fill(0), X.fill(0), Y.fill(0), L.fill(0), one.fill(65536), two.fill(65536);
     for (const { b, x, y: by, ex, ey, soft, side, mid } of list) {
-      const whole = side ? 256 - s.slit : 0, R = max(b.R, min(ROUND, ((b.B + ((b.B * whole) >> 8)) * 3) >> 2)), in_ = (R * (256 - whole)) >> 8;
+      const whole = side ? 256 - s.slit : 0, R = max(b.R, min(ROUND, b.B + ((b.B * whole) >> 8))), in_ = (R * (256 - whole)) >> 8;
       const py = y * 256 - by, far = s.reach * 16;
       if (abs(py) > ey + far) continue;
       const i0 = max(0, (x - ex - far + 1023) >> 10), i1 = min(G - 1, (x + ex + far) >> 10);
@@ -298,7 +299,7 @@ export function draw(display, params) { // K3 lights the slabs from their middle
         const near = max(0, 8192 - abs(root((i * 1024 - o.x) * (i * 1024 - o.x) + (y * 256 - o.y) * (y * 256 - o.y)) - o.age * RUN)) >> 5;
         n += (((n * ((near * near) >> 8)) >> 8) * o.now) >> 8;
       }
-      const v = bright[min(512, n)], p = clip(div(L[i] * 768, max(8, q - D[i])) - 256, 0, 256); // mostly the one lamp or the other
+      const v = bright[min(512, n)], p = clip(div(L[i] * 640, max(8, q - D[i])) - 192, 0, 256); // mostly the one lamp or the other
       la[i] = v * half[p], lb[i] = v * half[256 - p]; // 256 x 1024 to all
     }
   };

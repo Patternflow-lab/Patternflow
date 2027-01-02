@@ -18,7 +18,7 @@
 // every LED. Along a row it is worked out where the inside of one begins and
 // ends, so that only the LEDs on its edge are looked at. What moves them is
 // two steps to a frame, and two slabs touch at three or five places along the
-// sides that look at each other. No floats in the drawing. 23.3 KB of statics,
+// sides that look at each other. No floats in the drawing. 23.5 KB of statics,
 // no PFMem.
 
 #pragma once
@@ -194,7 +194,7 @@ static inline __attribute__((always_inline)) int32_t look(const Part& b, int32_t
   if (near < 0) R = in_;
   const int32_t qx = mag(u) - b.A + R;
   int32_t qy = mag(v) - b.B + R;
-  if (near < 0 && whole > 0 && qy <= R) whole = (whole * least(256, (b.B - mag(v)) * 256 / ((((256 - whole) * b.B) >> 8) + 1))) >> 8, qy += (near * whole) >> 7;  // and as far as the cut is open it has one close to it
+  if (near < 0 && whole > 0 && qy <= R) whole = (whole * least(256, (b.B - mag(v)) * 256 / ((((256 - whole) * b.B) >> 7) + 1))) >> 8, qy += (near * whole) >> 7;  // and as far as the cut is open it has one close to it
   int32_t gx = 0, gy = 0, d;
   face.e = 0;
   if (qx > 0 && qy > 0) {
@@ -205,15 +205,15 @@ static inline __attribute__((always_inline)) int32_t look(const Part& b, int32_t
     if (d >= far) return d;
     const uint32_t back = backs_[i] - (((uint32_t)(backs_[i] - backs_[i + 1]) * f) >> 16);
     gx = (int32_t)((((uint32_t)qx << h) * back) >> 17), gy = (int32_t)((((uint32_t)qy << h) * back) >> 17);
-  } else if (qx > 0) d = qx - R, gx = 16384;
-  else if (qy > 0) d = qy - R, gy = 16384;
-  else {  // inside, the way the nearest face looks, and it turns over from one to the next along the ridges
-    const int32_t in = most(qx, qy), r = clip(-in * 2, 1, RIDGE), to = 8192 + clip(qx - qy, -r, r) * 8192 / r, off = v + ((side * whole * b.B) >> 8), cu = mag(u), cv = mag(off), ru = clip(b.A - R, 1, RIDGE), rv = clip(b.B + ((whole * b.B) >> 8) - R, 1, RIDGE);  // a ridge is as narrow as it is near the face, so nothing jumps where a place goes in
-    d = in - R;
-    if (to == 0) gy = 16384; else if (to == 16384) gx = 16384; else gx = root((uint32_t)to * 16384u), gy = root((uint32_t)(16384 - to) * 16384u);
-    if (cu < ru) gx = gx * cu / ru;
-    if (cv < rv) gy = gy * cv / rv;
-    if ((off < 0) != (v < 0)) gy = -gy;
+  } else if (qx > qy) d = qx - R, gx = 16384;
+  else d = qy - R, gy = 16384;
+  if (d < 0) {  // inside, the way the nearest face looks turns over from one to the next along the ridges, and the deeper in the wider they are
+    const int32_t r = clip((R - most(qx, qy)) * 2, 1, RIDGE), to = 8192 + clip(qx - qy, -r, r) * 8192 / r, off = v + ((side * whole * b.B) >> 8), cu = mag(u), cv = mag(off), ru = clip(b.A - R, 1, RIDGE), rv = clip((b.B + ((whole * b.B) >> 8)) >> 1, 1, RIDGE), t = least(256, -d * 256 / most(1, R));
+    int32_t hx = to == 0 ? 0 : to == 16384 ? 16384 : root((uint32_t)to * 16384u), hy = to == 16384 ? 0 : to == 0 ? 16384 : root((uint32_t)(16384 - to) * 16384u);
+    if (cu < ru) hx = hx * cu / ru;
+    if (cv < rv) hy = hy * cv / rv;
+    if ((off < 0) != (v < 0)) hy = -hy;
+    gx += ((hx - gx) * t) >> 8, gy += ((hy - gy) * t) >> 8;
     face.e = most(0, 16384 - ((gx * gx + gy * gy) >> 14));
   }
   if (u < 0) gx = -gx;
@@ -359,7 +359,7 @@ static void row(int32_t y, int32_t* la, int32_t* lb, int32_t lx, int32_t ly) {  
     const int32_t py = y * 256 - s.y;
     if (mag(py) > s.ey + far) continue;
     const Part& b = *s.b;
-    const int32_t cu = s.cu + s.su * y, cv = s.cv + s.sv * y, whole = s.side ? 256 - slit_ : 0, R = most(b.R, least(ROUND, ((b.B + ((b.B * whole) >> 8)) * 3) >> 2)), in_ = (R * (256 - whole)) >> 8;
+    const int32_t cu = s.cu + s.su * y, cv = s.cv + s.sv * y, whole = s.side ? 256 - slit_ : 0, R = most(b.R, least(ROUND, b.B + ((b.B * whole) >> 8))), in_ = (R * (256 - whole)) >> 8;
     const int32_t i0 = most(0, (most(cu - s.lu, cv - s.lv) + 262143) >> 18), i1 = least(G - 1, least(cu + s.lu, cv + s.lv) >> 18), px = i0 * 1024 - s.x;
     int32_t u = px * b.c + py * b.n, v = py * b.c - px * b.n;
     for (int32_t i = i0; i <= i1; i++, u += 1024 * b.c, v -= 1024 * b.n) {  // of the two halves of one body the farther one only counts as far as the cut is open
@@ -385,14 +385,14 @@ static void row(int32_t y, int32_t* la, int32_t* lb, int32_t lx, int32_t ly) {  
       n += (((n * ((near * near) >> 8)) >> 8) * o.now) >> 8;
     }
     if (!n) { la[i] = lb[i] = 0; continue; }
-    const int32_t v = bright_[least(512, n)], p = clip(L_[i] * 768 / most(8, q - D_[i]) - 256, 0, 256);  // mostly the one lamp or the other
+    const int32_t v = bright_[least(512, n)], p = clip(L_[i] * 640 / most(8, q - D_[i]) - 192, 0, 256);  // mostly the one lamp or the other
     la[i] = v * half_[p], lb[i] = v * half_[256 - p];  // 256 x 1024 to all
   }
 }
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t k3 = k_[2], out = (65536 - k3) >> 8, inn = least(250, root((uint32_t)k3 * 8u)), still = ((65536 - k3) * 5) >> 3;  // K3 lights the slabs from their middle line out to their faces, and the gaps go dark with it
+  const int32_t k3 = k_[2], out = (65536 - k3) >> 8, inn = least(250, root((uint32_t)k3 * 12u)), still = ((65536 - k3) * 5) >> 3;  // K3 lights the slabs from their middle line out to their faces, and the gaps go dark with it
   const uint32_t lamp = stir_[2] >> 16;
   const int32_t lx = sine(lamp + 16384u), ly = sine(lamp), far = reach_ * 16;
   for (Wave& o : waves_) o.now = o.loud * least(UP, o.age) * (480 - (k_[3] >> 8)) / (UP << 8);  // a tap comes up in a few frames and burns three times brighter where it passes. With K4 up there is more for it to light and it burns less
