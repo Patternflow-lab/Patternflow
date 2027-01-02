@@ -22,7 +22,7 @@
 // ===============================
 // @matrix 64x128
 // @knobs Press=-1..2, Slab=0..3, Clear=0..1, Split=0.06..1
-// Buttons: K4 tap sends a ring out from the gap nearest the middle. It sets off in the frame it is pressed and runs over the panel at one speed in half a second. Every gap it passes burns three times as bright for a moment, and the slabs it passes are shoved outward. A tap soon after another is weaker
+// Buttons: K4 tap sends a ring out from the gap nearest the middle. It sets off in the frame it is pressed and runs over the panel at one speed in two thirds of a second. Every gap it passes burns three times as bright for a moment, and the slabs it passes are shoved outward. A tap soon after another is weaker
 //
 // Knob 1: Press. How much room the slabs take. Down here they are small and far apart, and the light between them is wide and soft. It opens a third of the way up. Up here they are pressed together and all that is left is thin bright slits
 // Knob 2: Slab. What they are. Down here they are round and only touch at a point, so the light is small crescents. On the way up they are drawn out and get corners. It opens at two thirds, where they are planks. Up here they are long thin bars that lie side by side in sheaves
@@ -38,13 +38,13 @@ const LOW = [-1, 0, 0, 0.06], SPAN = [65536 / 3, 65536 / 3, 65536, 69719]; // wh
 const HOLD = 110000; // how hard a body can be pressed before it gives way
 const RIDGE = 640; // how wide the ridge is between two sides of a body, 256 to an LED
 const ROUND = 640; // the light takes every corner for at least this round, 256 to an LED, or its colour would jump where one goes by
-const RUN = 44, LAST = 520, FULL = 1000, SHOVE = 180000, UP = 170; // how fast a tap runs out, 256 LEDs to 1024, how long it lasts, how long before another counts in full, how hard it shoves what it passes and how long it takes to come up
+const RUN = 34, LAST = 680, FULL = 1000, SHOVE = 180000, UP = 240; // how fast a tap runs out, 256 LEDs to 1024, how long it lasts, how long before another counts in full, how hard it shoves what it passes and how long it takes to come up
 const FAST = 280000; // the fastest a body goes, 17 LEDs a second, and its ends hardly turn faster
 const GLIDE = 110; // the picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves
 const GAP = 384; // how wide a gap is before it is lit in full, 256 to an LED. The narrower it gets from there the dimmer, and where two faces touch it is dark
 const SEAM = 96; // how much farther apart than their faces they are held, 256 to an LED, so a gap that is pressed shut goes dim before it goes out
 const FAR = 3584; // from how far off they still draw each other in, 256 to an LED
-const REACH = [256, 118, 145, 40]; // how many sixteenths of an LED the light of a face reaches, what K1 adds to it when it is down and takes from it when it is up, and what K4 takes from it
+const REACH = [256, 220, 145, 40]; // how many sixteenths of an LED the light of a face reaches, what K1 adds to it when it is down and takes from it when it is up, and what K4 takes from it
 const INK = [
   [[0, 0], [205, 0x240e00], [410, 0x783200], [614, 0xf07806], [819, 0xffcd5a], [1024, 0xfffae1]],
   [[0, 0], [205, 0x000a28], [410, 0x002878], [614, 0x0a78e6], [819, 0x6ed2ff], [1024, 0xf0fcff]],
@@ -108,7 +108,7 @@ export function setup(params) {
 function shape(s) { // what K1, K2 and K4 make of each body
   const [k1, k2, , k4] = s.k;
   const less = (max(0, 21845 - k1) * 3) >> 1, past = (max(0, k1 - 21845) * 3) >> 2, firm = past + ((past * (32768 - past)) >> 17); // the clicks round where it opens do the most
-  const room = 65536 + ((firm * 30000 - less * 35000) >> 15);
+  const room = 65536 + ((firm * 30000 - (less * 20000 + ((less * less) >> 15) * 24000)) >> 15);
   const thin = max(0, k2 - 43691), rest = (65536 - k4) >> 2, some = 65536 - ((rest * rest) >> 12); // the first clicks of K4 do the most
   const reach = REACH[0] + ((less * REACH[1] - firm * REACH[2]) >> 15) - ((some * REACH[3]) >> 16), fade = 16384 - div(51200, reach);
   if (reach !== s.reach) { // how much of the light of a face is left with every sixteenth of an LED, 4096 to all. With K1 down it gets farther
@@ -116,9 +116,9 @@ function shape(s) { // what K1, K2 and K4 make of each body
     for (let i = 0, e = 65535; i <= reach; i++) s.glow[i] = e, e = (e * fade) >> 14;
     for (let i = 0, last = s.glow[reach]; i <= reach; i++) s.glow[i] = (s.glow[i] - last) >> 4;
   }
-  s.gain = 256 + (some >> 8) + ((s.k[2] * 190) >> 16) + ((max(0, k4 - 20000) * 170) >> 16) + ((((past * past) >> 15) * 420 + ((less * less) >> 15) * 300) >> 15); // and the less far it gets the brighter it is
+  s.gain = 256 + (some >> 8) + ((s.k[2] * 190) >> 16) + ((max(0, k4 - 20000) * 170) >> 16) + ((((past * past) >> 15) * 420 + ((less * less) >> 15) * 120) >> 15); // and the less far it gets the brighter it is
   s.hold = HOLD + firm * 24 + less * 4, s.hard = 20 + (firm >> 10) - ((less * 13) >> 15) + ((some * 4) >> 16) - (thin >> 11), s.pull = 9 - ((max(max(less * 2, thin * 3), some) * 9) >> 16), s.apart = 384 + ((less * 1900) >> 15) + ((some * 500) >> 16) + (thin >> 5), s.far = max(s.apart + 400, FAR - ((some * 1500) >> 16) - (thin >> 5)); // from how close they push each other off, and from how far they feel each other
-  const long = (k2 * 40 + max(0, k2 - 26000) * 190 + max(0, k2 - 43691) * 160) >> 4, edge = max(3900, 65536 - ((k2 * 3) >> 1)); // how far they are drawn out, and how round their corners are
+  const long = (k2 * 95 + max(0, k2 - 20000) * 41 + max(0, k2 - 43691) * 250) >> 4, edge = max(3900, 65536 - k2 * 3); // how far they are drawn out, and how round their corners are
   const tilted = (k4 * 10 + max(0, k4 - 24000) * 10) >> 8, shrink = (k4 * 16 + max(0, k4 - 24000) * 14) >> 8, open = min(4096, k4 * 24), cut = (min(8192, k4 * 2) * 35) >> 12, apart = cut + ((k4 * 270 + max(0, k4 - 24000) * 400) >> 16); // the first click of K4 cuts every one of them in two from end to end. The cut comes out of the halves, and from there they move apart, turn and get shorter
   s.slit = min(256, (k4 * 40) >> 10), s.dim = 256 - ((s.slit * max(0, 80 - (k4 >> 10))) >> 8); // the faces in the cut light up as it opens, and while they do all of them give a little less
   s.two = k4 > 0 ? 2 : 1, s.much = k4 > 0 ? 3072 + (min(4096, k4 >> 2) >> 2) : 4096;
@@ -157,18 +157,22 @@ function round(qx, qy) {
   edge.r = (roots[i] + (((roots[i + 1] - roots[i]) * f) >>> 16)) >>> h, edge.x = floor(((qx << h) * back) / 131072), edge.y = floor(((qy << h) * back) / 131072);
 }
 const met = { d: 0, x: 0, y: 0, e: 0, v: 0 }; // what the last look found: how far off the face of a body is, 256 to an LED, which way it looks, 16384 to one, and how far across the body the place is
-function look(b, px, py, R = b.R) { // from a place beside the middle of a body
-  const u = (px * b.c + py * b.n) >> 14, v = (py * b.c - px * b.n) >> 14, qx = abs(u) - b.A + R, qy = abs(v) - b.B + R;
+function look(b, px, py, R = b.R, side = 0, whole = 0, in_ = R) { // from a place beside the middle of a body. A half that is still whole with the other one has no face on that side yet, and no corners there
+  const u = (px * b.c + py * b.n) >> 14, v = (py * b.c - px * b.n) >> 14, near = v * side;
+  if (near < 0) R = in_;
+  const qx = abs(u) - b.A + R; let qy = abs(v) - b.B + R;
+  if (near < 0 && qy <= R) qy += (near * whole) >> 7;
   let gx = 0, gy = 0;
   met.e = 0, met.v = v;
   if (qx > 0 && qy > 0) round(qx, qy), met.d = edge.r - R, gx = edge.x, gy = edge.y;
   else if (qx > 0) met.d = qx - R, gx = 16384;
   else if (qy > 0) met.d = qy - R, gy = 16384;
   else { // inside, the way the nearest face looks, and it turns over from one to the next along the ridges
-    const deep = max(qx, qy), r = clip(-deep * 2, 1, RIDGE), to = 8192 + div(clip(qx - qy, -r, r) * 8192, r), ru = clip(b.A - R, 1, RIDGE), rv = clip(b.B - R, 1, RIDGE); // a ridge is as narrow as it is near the face, so nothing jumps where a place goes in
+    const deep = max(qx, qy), r = clip(-deep * 2, 1, RIDGE), to = 8192 + div(clip(qx - qy, -r, r) * 8192, r), ru = clip(b.A - R, 1, RIDGE), off = v + ((side * whole * b.B) >> 8), rv = clip(b.B + ((whole * b.B) >> 8) - R, 1, RIDGE); // a ridge is as narrow as it is near the face, so nothing jumps where a place goes in
     met.d = deep - R, gx = root(to * 16384), gy = root((16384 - to) * 16384);
     if (abs(u) < ru) gx = div(gx * abs(u), ru);
-    if (abs(v) < rv) gy = div(gy * abs(v), rv);
+    if (abs(off) < rv) gy = div(gy * abs(off), rv);
+    if ((off < 0) !== (v < 0)) gy = -gy;
     met.e = max(0, 16384 - ((gx * gx + gy * gy) >> 14));
   }
   if (u < 0) gx = -gx;
@@ -257,7 +261,7 @@ export function update(dt, input, params) {
 export function draw(display, params) { // K3 lights the slabs from their middle line out to their faces, and the gaps go dark with it
   const s = params.st, k3 = s.k[2], { glow, bright, half, tone } = s;
   const out = (65536 - k3) >> 8, inn = min(250, root(k3 * 8)), still = ((65536 - k3) * 5) >> 3, lamp = s.stir[2] >>> 16, lx = sine(lamp + 16384), ly = sine(lamp);
-  for (const o of s.waves) o.now = div(o.loud * min(UP, o.age) * (512 - (s.k[3] >> 8)), UP << 8); // a tap comes up in a few frames and burns three times brighter where it passes. With K4 up there is more for it to light and it burns less
+  for (const o of s.waves) o.now = div(o.loud * min(UP, o.age) * (480 - (s.k[3] >> 8)), UP << 8); // a tap comes up in a few frames and burns three times brighter where it passes. With K4 up there is more for it to light and it burns less
   const list = []; // what is near enough to be seen, and where its middle is from the panel's corner
   for (let k = 0; k < N * 2; k += 3 - s.two) {
     const b = s.p[k];
@@ -270,14 +274,14 @@ export function draw(display, params) { // K3 lights the slabs from their middle
   const row = (y, la, lb) => { // the light along every fourth LED of a row. A face alone gives none, only two that look at each other do
     E.fill(0), D.fill(0), S.fill(0), X.fill(0), Y.fill(0), L.fill(0), one.fill(65536), two.fill(65536);
     for (const { b, x, y: by, ex, ey, soft, side, mid } of list) {
-      const R = max(b.R, min(ROUND, (b.B * 3) >> 2));
+      const whole = side ? 256 - s.slit : 0, R = max(b.R, min(ROUND, ((b.B + ((b.B * whole) >> 8)) * 3) >> 2)), in_ = (R * (256 - whole)) >> 8;
       const py = y * 256 - by, far = s.reach * 16;
       if (abs(py) > ey + far) continue;
       const i0 = max(0, (x - ex - far + 1023) >> 10), i1 = min(G - 1, (x + ex + far) >> 10);
       for (let i = i0; i <= i1; i++) { // of the two halves of one body the farther one only counts as far as the cut is open
-        const d = look(b, i * 1024 - x, py, R);
+        const d = look(b, i * 1024 - x, py, R, side, whole, in_), h = met.v * side + mid < 0 ? d + whole * 4 : d;
         if (d >= far) continue;
-        if (d < one[i]) two[i] = one[i], one[i] = d; else if (d < two[i]) two[i] = d; // how far off the nearest two faces are, which together is how wide the gap is
+        if (h < one[i]) two[i] = one[i], one[i] = h; else if (h < two[i]) two[i] = h; // how far off the nearest two faces are, which together is how wide the gap is
         const g = (glow[max(0, d) >> 4] * (side ? (soft * (s.slit + (((256 - s.slit) * clip(met.v * side + mid + 128, 0, 256)) >> 8))) >> 8 : soft)) >> 8, c = (met.x * lx + met.y * ly) >> 14;
         if (met.e) E[i] += ((g * g) >> 8) * (met.e >> 6), D[i] += (g * met.e) >> 14;
         S[i] += g, X[i] += (g * met.x) >> 14, Y[i] += (g * met.y) >> 14, L[i] += (g * ((c * c) >> 14)) >> 14;

@@ -50,7 +50,7 @@ constexpr int32_t RIDGE = 640;
 // The light takes every corner for at least this round, 256 to an LED, or its colour would jump where one goes by.
 constexpr int32_t ROUND = 640;
 // How fast a tap runs out, 256 LEDs to 1024, how long it lasts, how long before another counts in full, how hard it shoves what it passes and how long it takes to come up.
-constexpr int32_t RUN = 44, LAST = 520, FULL = 1000, SHOVE = 180000, UP = 170, WAVES = 4;
+constexpr int32_t RUN = 34, LAST = 680, FULL = 1000, SHOVE = 180000, UP = 240, WAVES = 4;
 // The fastest a body goes, 17 LEDs a second, and its ends hardly turn faster.
 constexpr int32_t FAST = 280000;
 // The picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves.
@@ -62,7 +62,7 @@ constexpr int32_t SEAM = 96;
 // From how far off they still draw each other in, 256 to an LED.
 constexpr int32_t FAR_ = 3584;
 // How many sixteenths of an LED the light of a face reaches, what K1 adds to it when it is down and takes from it when it is up, and what K4 takes from it.
-constexpr int32_t REACH[4] = {256, 118, 145, 40};
+constexpr int32_t REACH[4] = {256, 220, 145, 40};
 // The two lamps, from dark to as bright as they get, 1024 to all.
 struct Stop { int32_t at; uint32_t c; };
 constexpr Stop INK[2][6] = {
@@ -148,7 +148,7 @@ static void place() {  // where the halves are
 static void shape() {  // what K1, K2 and K4 make of each body
   const int32_t k1 = k_[0], k2 = k_[1], k4 = k_[3];
   const int32_t less = (most(0, 21845 - k1) * 3) >> 1, past = (most(0, k1 - 21845) * 3) >> 2, firm = past + ((past * (32768 - past)) >> 17);  // the clicks round where it opens do the most
-  const int32_t room = 65536 + ((firm * 30000 - less * 35000) >> 15);
+  const int32_t room = 65536 + ((firm * 30000 - (less * 20000 + ((less * less) >> 15) * 24000)) >> 15);
   const int32_t thin = most(0, k2 - 43691), rest = (65536 - k4) >> 2, some = 65536 - ((rest * rest) >> 12);  // the first clicks of K4 do the most
   const int32_t reach = REACH[0] + ((less * REACH[1] - firm * REACH[2]) >> 15) - ((some * REACH[3]) >> 16), fade = 16384 - 51200 / reach;
   if (reach != reach_) {  // how much of the light of a face is left with every sixteenth of an LED, 4096 to all. With K1 down it gets farther
@@ -157,9 +157,9 @@ static void shape() {  // what K1, K2 and K4 make of each body
     for (int32_t i = 0; i < reach; i++) last = (last * fade) >> 14;
     for (int32_t i = 0, e = 65535; i <= reach; i++) glow_[i] = (int16_t)((e - last) >> 4), e = (e * fade) >> 14;
   }
-  gain_ = 256 + (some >> 8) + ((k_[2] * 190) >> 16) + ((most(0, k4 - 20000) * 170) >> 16) + ((((past * past) >> 15) * 420 + ((less * less) >> 15) * 300) >> 15);  // and the less far it gets the brighter it is
+  gain_ = 256 + (some >> 8) + ((k_[2] * 190) >> 16) + ((most(0, k4 - 20000) * 170) >> 16) + ((((past * past) >> 15) * 420 + ((less * less) >> 15) * 120) >> 15);  // and the less far it gets the brighter it is
   hold_ = HOLD + firm * 24 + less * 4, hard_ = 20 + (firm >> 10) - ((less * 13) >> 15) + ((some * 4) >> 16) - (thin >> 11), pull_ = 9 - ((most(most(less * 2, thin * 3), some) * 9) >> 16), apart_ = 384 + ((less * 1900) >> 15) + ((some * 500) >> 16) + (thin >> 5), far_ = most(apart_ + 400, FAR_ - ((some * 1500) >> 16) - (thin >> 5));  // from how close they push each other off, and from how far they feel each other
-  const int32_t len = (k2 * 40 + most(0, k2 - 26000) * 190 + most(0, k2 - 43691) * 160) >> 4, edge = most(3900, 65536 - ((k2 * 3) >> 1));  // how far they are drawn out, and how round their corners are
+  const int32_t len = (k2 * 95 + most(0, k2 - 20000) * 41 + most(0, k2 - 43691) * 250) >> 4, edge = most(3900, 65536 - k2 * 3);  // how far they are drawn out, and how round their corners are
   const int32_t tilted = (k4 * 10 + most(0, k4 - 24000) * 10) >> 8, shrink = (k4 * 16 + most(0, k4 - 24000) * 14) >> 8, open = least(4096, k4 * 24), cut = (least(8192, k4 * 2) * 35) >> 12, apart = cut + ((k4 * 270 + most(0, k4 - 24000) * 400) >> 16);  // the first click of K4 cuts every one of them in two from end to end. The cut comes out of the halves, and from there they move apart, turn and get shorter
   slit_ = least(256, (k4 * 40) >> 10), dim_ = 256 - ((slit_ * most(0, 80 - (k4 >> 10))) >> 8);  // the faces in the cut light up as it opens, and while they do all of them give a little less
   two_ = k4 > 0 ? 2 : 1, much_ = k4 > 0 ? 3072 + (least(4096, k4 >> 2) >> 2) : 4096;
@@ -189,8 +189,12 @@ static inline void edge_at(const Part& b, int32_t u, int32_t v, int32_t from, in
   const int32_t d = off(b, u, v);
   cover += clip(128 - d, 0, 256), deep = (int16_t)most(deep, least(256, -d - from));
 }
-static inline __attribute__((always_inline)) int32_t look(const Part& b, int32_t u, int32_t v, int32_t far, int32_t R, Face& face) {
-  const int32_t qx = mag(u) - b.A + R, qy = mag(v) - b.B + R;
+static inline __attribute__((always_inline)) int32_t look(const Part& b, int32_t u, int32_t v, int32_t far, int32_t R, int32_t side, int32_t whole, int32_t in_, Face& face) {  // a half that is still whole with the other one has no face on that side yet, and no corners there
+  const int32_t near = v * side;
+  if (near < 0) R = in_;
+  const int32_t qx = mag(u) - b.A + R;
+  int32_t qy = mag(v) - b.B + R;
+  if (near < 0 && qy <= R) qy += (near * whole) >> 7;
   int32_t gx = 0, gy = 0, d;
   face.e = 0;
   if (qx > 0 && qy > 0) {
@@ -204,11 +208,12 @@ static inline __attribute__((always_inline)) int32_t look(const Part& b, int32_t
   } else if (qx > 0) d = qx - R, gx = 16384;
   else if (qy > 0) d = qy - R, gy = 16384;
   else {  // inside, the way the nearest face looks, and it turns over from one to the next along the ridges
-    const int32_t in = most(qx, qy), r = clip(-in * 2, 1, RIDGE), to = 8192 + clip(qx - qy, -r, r) * 8192 / r, cu = mag(u), cv = mag(v), ru = clip(b.A - R, 1, RIDGE), rv = clip(b.B - R, 1, RIDGE);  // a ridge is as narrow as it is near the face, so nothing jumps where a place goes in
+    const int32_t in = most(qx, qy), r = clip(-in * 2, 1, RIDGE), to = 8192 + clip(qx - qy, -r, r) * 8192 / r, off = v + ((side * whole * b.B) >> 8), cu = mag(u), cv = mag(off), ru = clip(b.A - R, 1, RIDGE), rv = clip(b.B + ((whole * b.B) >> 8) - R, 1, RIDGE);  // a ridge is as narrow as it is near the face, so nothing jumps where a place goes in
     d = in - R;
     if (to == 0) gy = 16384; else if (to == 16384) gx = 16384; else gx = root((uint32_t)to * 16384u), gy = root((uint32_t)(16384 - to) * 16384u);
     if (cu < ru) gx = gx * cu / ru;
     if (cv < rv) gy = gy * cv / rv;
+    if ((off < 0) != (v < 0)) gy = -gy;
     face.e = most(0, 16384 - ((gx * gx + gy * gy) >> 14));
   }
   if (u < 0) gx = -gx;
@@ -225,7 +230,7 @@ static void touch(Part& a, Part& b, int32_t dx, int32_t dy, int32_t turn, int32_
   for (int32_t i = 0; i < count; i++) {
     const int32_t p = count > 1 ? (i * 2 - count + 1) * u / (count - 1) : 0, ax = (p * a.c - q * a.n) >> 14, ay = (p * a.n + q * a.c) >> 14;
     Face face = {0, 0, 0};
-    const int32_t px = ax - dx, py = ay - dy, g = look(b, (px * b.c + py * b.n) >> 14, (py * b.c - px * b.n) >> 14, far_ + a.R + SEAM + 1, b.R, face) - a.R - SEAM;
+    const int32_t px = ax - dx, py = ay - dy, g = look(b, (px * b.c + py * b.n) >> 14, (py * b.c - px * b.n) >> 14, far_ + a.R + SEAM + 1, b.R, 0, 0, b.R, face) - a.R - SEAM;
     if (g > far_) continue;
     if (g < -512) { const int32_t r = most(1, root((uint32_t)(dx * dx + dy * dy))); face.x = -dx * 16384 / r, face.y = -dy * 16384 / r; }  // where one lies right across the other they go straight apart
     if (g < 900) {  // where two of them are close, nearest to the middle of the panel
@@ -353,14 +358,14 @@ static void row(int32_t y, int32_t* la, int32_t* lb, int32_t lx, int32_t ly) {  
     const int32_t py = y * 256 - s.y;
     if (mag(py) > s.ey + far) continue;
     const Part& b = *s.b;
-    const int32_t cu = s.cu + s.su * y, cv = s.cv + s.sv * y, R = most(b.R, least(ROUND, (b.B * 3) >> 2));
+    const int32_t cu = s.cu + s.su * y, cv = s.cv + s.sv * y, whole = s.side ? 256 - slit_ : 0, R = most(b.R, least(ROUND, ((b.B + ((b.B * whole) >> 8)) * 3) >> 2)), in_ = (R * (256 - whole)) >> 8;
     const int32_t i0 = most(0, (most(cu - s.lu, cv - s.lv) + 262143) >> 18), i1 = least(G - 1, least(cu + s.lu, cv + s.lv) >> 18), px = i0 * 1024 - s.x;
     int32_t u = px * b.c + py * b.n, v = py * b.c - px * b.n;
     for (int32_t i = i0; i <= i1; i++, u += 1024 * b.c, v -= 1024 * b.n) {  // of the two halves of one body the farther one only counts as far as the cut is open
       Face face = {0, 0, 0};
-      const int32_t d = look(b, u >> 14, v >> 14, far, R, face);
+      const int32_t d = look(b, u >> 14, v >> 14, far, R, s.side, whole, in_, face), h = (v >> 14) * s.side + s.mid < 0 ? d + whole * 4 : d;
       if (d >= far) continue;
-      if (d < one_[i]) pair_[i] = one_[i], one_[i] = d; else if (d < pair_[i]) pair_[i] = d;  // how far off the nearest two faces are, which together is how wide the gap is
+      if (h < one_[i]) pair_[i] = one_[i], one_[i] = h; else if (h < pair_[i]) pair_[i] = h;  // how far off the nearest two faces are, which together is how wide the gap is
       const int32_t g = (glow_[most(0, d) >> 4] * (s.side ? (s.soft * (slit_ + (((256 - slit_) * clip((v >> 14) * s.side + s.mid + 128, 0, 256)) >> 8))) >> 8 : s.soft)) >> 8, c = (face.x * lx + face.y * ly) >> 14;
       if (face.e) E_[i] += ((g * g) >> 8) * (face.e >> 6), D_[i] += (g * face.e) >> 14;
       S_[i] += g, X_[i] += (g * face.x) >> 14, Y_[i] += (g * face.y) >> 14, L_[i] += (g * ((c * c) >> 14)) >> 14;
@@ -389,7 +394,7 @@ void draw() {
   const int32_t k3 = k_[2], out = (65536 - k3) >> 8, inn = least(250, root((uint32_t)k3 * 8u)), still = ((65536 - k3) * 5) >> 3;  // K3 lights the slabs from their middle line out to their faces, and the gaps go dark with it
   const uint32_t lamp = stir_[2] >> 16;
   const int32_t lx = sine(lamp + 16384u), ly = sine(lamp), far = reach_ * 16;
-  for (Wave& o : waves_) o.now = o.loud * least(UP, o.age) * (512 - (k_[3] >> 8)) / (UP << 8);  // a tap comes up in a few frames and burns three times brighter where it passes. With K4 up there is more for it to light and it burns less
+  for (Wave& o : waves_) o.now = o.loud * least(UP, o.age) * (480 - (k_[3] >> 8)) / (UP << 8);  // a tap comes up in a few frames and burns three times brighter where it passes. With K4 up there is more for it to light and it burns less
   const Seen* seen[ROOM];  // the ones that are on the panel themselves, and not only their light
   int32_t shown = 0;
   count_ = 0;
