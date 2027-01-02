@@ -12,15 +12,15 @@
 // @knobs Partials=-1..1, Linger=0..4, Shutter=0..1, Fray=0.06..1
 // Buttons: K3 tap plucks
 //
-const W = 64, H = 128, PAST = 256, MODES = 6, MANY = 3, BINS = 1024;
+const W = 64, H = 128, PAST = 256, MODES = 6, MANY = 2, BINS = 1024;
 const { max, min, abs, floor, imul, trunc } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => trunc(a / b);
 const LOW = [-1, 0, 0, 0.06], SPAN = [32768, 16384, 65536, 69719];
 const GLIDE = 136;
-const SWAY = [17448304, 22817013, 48318382, 76504105, 107374182, 140928614]; // a turn is 2^32, by the tick
+const SWAY = [17448304, 22817013, 46976204, 65766686, 83214991, 99321118]; // a turn is 2^32, by the tick
 const FAR = [1664, 2944, 1408, 896, 576, 448]; // 64 to an LED
-const ROUGH = [[3600, 5400, 0, 0, 0, 0], [4096, 4096, 4096, 4096, 4096, 4096], [3000, 2000, 6000, 8800, 11500, 13000]];
+const ROUGH = [[3600, 5400, 0, 0, 0, 0], [4096, 4096, 4096, 4096, 4096, 4096], [3000, 2000, 6400, 9600, 10000, 8000]];
 const SPRING = [40, 57, 236, 549, 1030, 1720], DRAG = [300, 210, 250, 300, 360, 430], BUMP = [1230, 2370, 2130, 1760, 1350, 980];
 const PER = 14 * 64;
 const NIGHT = 0x080a24, LINE = 0xfffaec;
