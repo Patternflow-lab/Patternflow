@@ -82,7 +82,7 @@ static uint16_t along_[256];
 static uint16_t ease_[65];  // how bright so many 64ths of an LED's worth of a stick are, 256 to a whole one
 constexpr int32_t WIDE = W + 2;  // a line may run half over the rim, so there is one LED more on every side
 static uint8_t key_[WIDE * (H + 2)];  // how warm an LED is
-static uint8_t rows_[5][W], pane_[W * H];  // the warmest LED near each in a row, for five rows, and how warm a pane is
+static uint8_t rows_[5][W], pane_[W * H];  // the warmest LED near each along five of the rows. And how warm a pane is
 static int32_t fray_;  // how far the lines have gone that the longer ones push out, 16384 to all of it. It trails the knob by a tenth of a second, or every click would take a step off half the panel
 static int32_t wait_;
 
